@@ -1,0 +1,342 @@
+diff --git a/qubesctap/client/hidemu.py b/qubesctap/client/hidemu.py
+index 5271066..f748186 100644
+--- a/qubesctap/client/hidemu.py
++++ b/qubesctap/client/hidemu.py
+@@ -51,6 +51,10 @@ class CTAPHID_CID(enum.IntEnum):
+     BROADCAST = 0xffffffff
+     RESERVED = 0x0
+ 
++#: Upper bound on allocated (non-broadcast) channels; the oldest ones are
++#: evicted when a new channel would exceed it.
++MAX_CHANNELS = 128
++
+ def ctaphid_handler(*, expected_cid=None, expected_bcnt=None):
+     """Mark properties of ``handle_ctaphid_*`` methods."""
+     def decorator(obj):
+@@ -80,11 +84,14 @@ class CTAPHIDChannel:
+         """Handle TYPE_INIT CTAPHID packet"""
+         if self.remaining is not None:
+             raise CtapError(CtapError.ERR.CHANNEL_BUSY)
++        if init.bcnt > const.MAX_MSG_SIZE:
++            raise CtapError(CtapError.ERR.INVALID_LENGTH)
+ 
+         self.callback = callback
+         self.data = io.BytesIO()
+         self.remaining = init.bcnt
+-        self.get_data_from_array(init.data)
++        if self.remaining:
++            self.get_data_from_array(init.data)
+         self.expected_seq = 0
+ 
+     def cont(self, cont):
+@@ -92,9 +99,14 @@ class CTAPHIDChannel:
+ 
+         :raises CTAPHIDInvalidSeqError:
+         """
+-        if cont.seq != self.expected_seq:
+-            raise CtapError(CtapError.ERR.INVALID_SEQ)
+-        self.get_data_from_array(cont.data)
++        try:
++            if cont.seq != self.expected_seq:
++                raise CtapError(CtapError.ERR.INVALID_SEQ)
++            self.get_data_from_array(cont.data)
++        except CtapError:
++            # abort the transaction, so the channel can be used again
++            self.sync()
++            raise
+         self.expected_seq += 1
+ 
+     def get_data_from_array(self, array):
+@@ -173,11 +185,16 @@ class CTAPHIDDevice(uhid.UHIDDevice):
+     def handle_hid_output(self, event):
+         # pylint: disable=too-many-branches
+ 
++        size = event.output.size
++        if not const.HID_FRAME_SIZE <= size <= uhid.UHID_DATA_MAX:
++            self.log.getChild('ctaphid').warning(
++                'handle_hid_output() invalid report size %d', size)
++            return
++
+         # This is a workaround against uhid, which sometimes includes one
+         # byte in front of actual data. What it depends on?
+-        packet = qubesctap.client.hid_data.CTAPHIDPacket.from_address(
+-            ctypes.addressof(event.output.data) + event.output.size
+-            - const.HID_FRAME_SIZE)
++        packet = qubesctap.client.hid_data.CTAPHIDPacket.from_buffer_copy(
++            bytes(event.output.data)[size - const.HID_FRAME_SIZE:size])
+         self.log.getChild('ctaphid').debug('handle_hid_output() %r', packet)
+         try:
+             if packet.is_init():
+@@ -298,6 +315,11 @@ class CTAPHIDDevice(uhid.UHIDDevice):
+         while cid in self.channels:
+             cid = functools.reduce(lambda x, y: (x << 8) + y, os.urandom(4))
+         self.channels[cid] = CTAPHIDChannel(cid)
++        if len(self.channels) > MAX_CHANNELS + 1:
++            # dicts keep insertion order, so this is the oldest channel
++            oldest = next(c for c in self.channels
++                          if c != CTAPHID_CID.BROADCAST)
++            del self.channels[oldest]
+         self.log.getChild('ctaphid').debug(
+             'create_new_channel() -> %#08x', cid)
+         return cid
+diff --git a/qubesctap/ctap1.py b/qubesctap/ctap1.py
+index a78685f..2158845 100644
+--- a/qubesctap/ctap1.py
++++ b/qubesctap/ctap1.py
+@@ -52,7 +52,7 @@ class PrintableApduError(ApduError):
+         try:
+             error_str = APDU(self.code).name
+         except ValueError:
+-            error_str = f"{format(self.code, '#x')} {self.data.decode()}"
++            error_str = f"{format(self.code, '#x')} {self.data.decode(errors='replace')}"
+         return error_str
+ 
+ 
+diff --git a/qubesctap/protocol.py b/qubesctap/protocol.py
+index cf6012c..a707307 100644
+--- a/qubesctap/protocol.py
++++ b/qubesctap/protocol.py
+@@ -159,12 +159,16 @@ class RequestWrapper(CommunicatWrapper, ABC):
+                         "remove following files: %s",
+                         ", ".join(CTAP1_DISABLE_PATHS))
+             disable_protocols.add(1)
+-        elif any(pathlib.Path(path).exists() for path in CTAP2_DISABLE_PATHS):
++        if any(pathlib.Path(path).exists() for path in CTAP2_DISABLE_PATHS):
+             disable_protocols.add(2)
+             log.warning("CTAP2 protocol is disabled. To enable this protocol "
+                         "remove following files: %s",
+                         ", ".join(CTAP2_DISABLE_PATHS))
+ 
++        if not untrusted_data:
++            log.warning("Empty request, return InvalidRequest(WRONG_DATA)")
++            return CborRequestWrapper(InvalidRequest(APDU.WRONG_DATA))
++
+         req_type, _ = untrusted_data[0], untrusted_data[1:]
+         if req_type == 0 and 1 not in disable_protocols:
+             req_cls: Type[RequestWrapper] = ApduRequestWrapper
+@@ -299,6 +303,9 @@ class ApduResponseWrapper(ResponseWrapper, ABC):
+         """
+         logging.debug('ApduResponseWrapper.from_buffer(untrusted_data=%r)',
+                       untrusted_data)
++        if len(untrusted_data) < 2:
++            logging.getLogger('ctap').warning("APDU response too short")
++            return ApduResponseWrapper(ApduError(APDU.WRONG_DATA))
+         status = struct.unpack(">H", untrusted_data[-2:])[0]
+         data = untrusted_data[:-2]
+         if status != APDU.OK:
+diff --git a/qubesctap/tests/test_hidemu.py b/qubesctap/tests/test_hidemu.py
+index f4c62a2..f201478 100644
+--- a/qubesctap/tests/test_hidemu.py
++++ b/qubesctap/tests/test_hidemu.py
+@@ -20,11 +20,13 @@
+ # USA.
+ import asyncio
+ import ctypes
++import itertools
+ from types import SimpleNamespace
+-from unittest.mock import AsyncMock, Mock
++from unittest.mock import AsyncMock, Mock, call
+ 
+ import pytest
+ from fido2.ctap import CtapError
++from fido2.hid import CTAPHID
+ 
+ from qubesctap.client import hidemu
+ from qubesctap import const
+@@ -198,4 +200,140 @@ async def test_handle_hid_output_finished_channel_schedules_execute(monkeypatch)
+     assert created, "Expected at least one asyncio task to be scheduled"
+ 
+     # And since PING handler should run, it should try to write a response
+-    dev.write_ctaphid_response.assert_awaited()
+\ No newline at end of file
++    dev.write_ctaphid_response.assert_awaited()
++
++# --- Regression tests: malformed HID output reports and CTAPHID framing ---
++
++BCID = int(hidemu.CTAPHID_CID.BROADCAST)
++
++
++@pytest.fixture
++def scheduled(monkeypatch):
++    """Collect coroutines passed to asyncio.create_task instead of running
++    them, so tests can await them deterministically."""
++    coros = []
++    monkeypatch.setattr(hidemu.asyncio, "create_task", coros.append)
++    return coros
++
++
++async def _drain(coros):
++    while coros:
++        await coros.pop(0)
++
++
++def _init_frame(cid, cmd, bcnt, payload=b""):
++    pkt = hidemu.qubesctap.client.hid_data.CTAPHIDPacket(cid=cid)
++    pkt.init.type = const.CTAPHID_TYPE.INIT
++    pkt.init.cmd = int(cmd)
++    pkt.init.bcnt = bcnt
++    ctypes.memmove(pkt.init.data, payload, len(payload))
++    return bytes(pkt)
++
++
++def _cont_frame(cid, seq):
++    pkt = hidemu.qubesctap.client.hid_data.CTAPHIDPacket(cid=cid)
++    pkt.cont.type = const.CTAPHID_TYPE.CONT
++    pkt.cont.seq = seq
++    return bytes(pkt)
++
++
++def _event(frame, size=const.HID_FRAME_SIZE):
++    """Build a UHID output event whose ``data`` array lives HID_FRAME_SIZE
++    bytes into a larger buffer we own, with ``frame`` stored at the address an
++    unchecked ``data + size - HID_FRAME_SIZE`` computation would read."""
++    backing = (ctypes.c_uint8
++               * (2 * const.HID_FRAME_SIZE + hidemu.uhid.UHID_DATA_MAX))()
++    ctypes.memmove(ctypes.byref(backing, size), frame, len(frame))
++    data = (ctypes.c_uint8 * hidemu.uhid.UHID_DATA_MAX).from_buffer(
++        backing, const.HID_FRAME_SIZE)
++    return SimpleNamespace(output=SimpleNamespace(data=data, size=size))
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("size", (0, 1, const.HID_FRAME_SIZE - 1,
++                                  hidemu.uhid.UHID_DATA_MAX + 1))
++async def test_handle_hid_output_rejects_bad_report_size(size, scheduled):
++    dev = hidemu.CTAPHIDDevice()
++    dev.write_ctaphid_response = AsyncMock()
++
++    dev.handle_hid_output(_event(_init_frame(BCID, CTAPHID.PING, 1, b"A"),
++                                 size=size))
++    await _drain(scheduled)
++
++    dev.write_ctaphid_response.assert_not_awaited()
++    assert dev.channels[BCID].remaining is None
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("size", (const.HID_FRAME_SIZE,
++                                  const.HID_FRAME_SIZE + 1))
++async def test_handle_hid_output_accepts_valid_report_size(size, scheduled):
++    dev = hidemu.CTAPHIDDevice()
++    dev.write_ctaphid_response = AsyncMock()
++
++    dev.handle_hid_output(_event(_init_frame(BCID, CTAPHID.PING, 1, b"A"),
++                                 size=size))
++    await _drain(scheduled)
++
++    assert dev.write_ctaphid_response.await_args_list == [
++        call(BCID, CTAPHID.PING, b"A")]
++
++
++@pytest.mark.asyncio
++async def test_zero_length_message_completes_and_channel_reusable(scheduled):
++    dev = hidemu.CTAPHIDDevice()
++    dev.write_ctaphid_response = AsyncMock()
++
++    for _ in range(2):
++        dev.handle_hid_output(_event(_init_frame(BCID, CTAPHID.PING, 0)))
++        await _drain(scheduled)
++
++    assert dev.write_ctaphid_response.await_args_list == [
++        call(BCID, CTAPHID.PING, b"")] * 2
++
++
++@pytest.mark.asyncio
++async def test_oversize_bcnt_rejected_and_channel_reusable(scheduled):
++    dev = hidemu.CTAPHIDDevice()
++    dev.write_ctaphid_response = AsyncMock()
++
++    dev.handle_hid_output(_event(
++        _init_frame(BCID, CTAPHID.PING, const.MAX_MSG_SIZE + 1)))
++    await _drain(scheduled)
++    dev.handle_hid_output(_event(_init_frame(BCID, CTAPHID.PING, 1, b"A")))
++    await _drain(scheduled)
++
++    assert dev.write_ctaphid_response.await_args_list == [
++        call(BCID, CTAPHID.ERROR, bytes((CtapError.ERR.INVALID_LENGTH,))),
++        call(BCID, CTAPHID.PING, b"A")]
++
++
++@pytest.mark.asyncio
++async def test_invalid_seq_resets_channel(scheduled):
++    dev = hidemu.CTAPHIDDevice()
++    dev.write_ctaphid_response = AsyncMock()
++
++    dev.handle_hid_output(_event(_init_frame(BCID, CTAPHID.PING, 100)))
++    dev.handle_hid_output(_event(_cont_frame(BCID, seq=5)))
++    await _drain(scheduled)
++    dev.handle_hid_output(_event(_init_frame(BCID, CTAPHID.PING, 1, b"A")))
++    await _drain(scheduled)
++
++    assert dev.write_ctaphid_response.await_args_list == [
++        call(BCID, CTAPHID.ERROR, bytes((CtapError.ERR.INVALID_SEQ,))),
++        call(BCID, CTAPHID.PING, b"A")]
++
++
++def test_channel_table_is_bounded(monkeypatch):
++    dev = hidemu.CTAPHIDDevice()
++    counter = itertools.count(1)
++    monkeypatch.setattr(hidemu.os, "urandom",
++                        lambda n: next(counter).to_bytes(n, "big"))
++
++    cids = [dev.create_new_channel()
++            for _ in range(hidemu.MAX_CHANNELS + 10)]
++
++    assert len(dev.channels) == hidemu.MAX_CHANNELS + 1
++    assert BCID in dev.channels
++    assert cids[-1] in dev.channels
++    assert cids[0] not in dev.channels
+diff --git a/qubesctap/tests/test_protocol.py b/qubesctap/tests/test_protocol.py
+index d287f81..157748b 100644
+--- a/qubesctap/tests/test_protocol.py
++++ b/qubesctap/tests/test_protocol.py
+@@ -21,6 +21,8 @@
+ import pytest
+ from fido2.ctap1 import ApduError, APDU
+ 
++from qubesctap import protocol
++from qubesctap.ctap1 import PrintableApduError
+ from qubesctap.protocol import ApduResponseWrapper, CborResponseWrapper, \
+     InvalidCommandError, InvalidRequest, RequestWrapper
+ from qubesctap.tests.conftest import get_response_bytes, \
+@@ -131,3 +133,40 @@ def test_from_bytes_restricts_to_credential():
+         get_request_bytes("GetAssertion"), expected_type=expected)
+     assert not isinstance(unrestricted.data, InvalidRequest)
+     assert list(unrestricted.qrexec_args) == [arg]
++
++
++# --- Regression tests: protocol disable files and malformed input ---
++
++@pytest.mark.parametrize("ctap1_off,ctap2_off", (
++    (False, False), (True, False), (False, True), (True, True)))
++def test_from_bytes_honours_disable_files(
++        tmp_path, monkeypatch, ctap1_off, ctap2_off):
++    ctap1_path = tmp_path / "ctap1-disable"
++    ctap2_path = tmp_path / "ctap2-disable"
++    if ctap1_off:
++        ctap1_path.touch()
++    if ctap2_off:
++        ctap2_path.touch()
++    monkeypatch.setattr(protocol, "CTAP1_DISABLE_PATHS", [str(ctap1_path)])
++    monkeypatch.setattr(protocol, "CTAP2_DISABLE_PATHS", [str(ctap2_path)])
++
++    apdu = RequestWrapper.from_bytes(get_request_bytes("Register"))
++    cbor = RequestWrapper.from_bytes(get_request_bytes("GetInfo"))
++
++    assert isinstance(apdu.data, InvalidRequest) == ctap1_off
++    assert isinstance(cbor.data, InvalidRequest) == ctap2_off
++
++
++def test_request_wrapper_rejects_empty_request():
++    request = RequestWrapper.from_bytes(b"")
++    assert isinstance(request.data, InvalidRequest)
++
++
++@pytest.mark.parametrize("raw", (b"", b"\x90", b"\xff\x6f\x00"))
++def test_apdu_response_wrapper_malformed(raw):
++    response = ApduResponseWrapper.from_bytes(raw)
++    assert not response.is_ok
++
++
++def test_printable_apdu_error_non_utf8_data():
++    assert str(PrintableApduError(0x6f00, b"\xff")).startswith("0x6f00 ")

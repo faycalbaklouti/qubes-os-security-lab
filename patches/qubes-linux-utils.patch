@@ -1,0 +1,676 @@
+From 6541d3f7c21e00f97aac08117e0e45edb1191962 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 22:04:37 +0000
+Subject: [PATCH] Fix GPT, unpack and genfs validation defects
+
+gptfixer:
+- exit with EXIT_IO (not EXIT_SUCCESS) when reading the partition
+  table fails
+- reject partition entries whose StartingLBA is after EndingLBA
+- validate the generated GPT header outside assert() so NDEBUG builds
+  still refuse to write an invalid header (EXIT_CONSTRAINT)
+
+qrexec-lib/unpack.c:
+- report a positive errno for an invalid directory name, matching the
+  regular-file path and the unsigned wire status field
+- free the duplicated path when a new directory is created, and do not
+  close AT_FDCWD for top-level directories
+
+kernel-modules/genfs.c:
+- require an exact length match for root directory names instead of
+  accepting any prefix of vmlinuz, initramfs, lost+found, firmware or
+  the kernel version
+
+Add ASan/UBSan unit tests for these cases under tests/unit.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gptfixer/gpt.c           |  12 ++-
+ kernel-modules/genfs.c   |  15 ++--
+ qrexec-lib/unpack.c      |   6 +-
+ tests/unit/.gitignore    |   4 +
+ tests/unit/Makefile      |  38 ++++++++++
+ tests/unit/genfs-test.c  |  84 ++++++++++++++++++++
+ tests/unit/gpt-test.c    | 160 +++++++++++++++++++++++++++++++++++++++
+ tests/unit/test-runner.h |  66 ++++++++++++++++
+ tests/unit/unpack-test.c | 138 +++++++++++++++++++++++++++++++++
+ 9 files changed, 514 insertions(+), 9 deletions(-)
+ create mode 100644 tests/unit/.gitignore
+ create mode 100644 tests/unit/Makefile
+ create mode 100644 tests/unit/genfs-test.c
+ create mode 100644 tests/unit/gpt-test.c
+ create mode 100644 tests/unit/test-runner.h
+ create mode 100644 tests/unit/unpack-test.c
+
+diff --git a/gptfixer/gpt.c b/gptfixer/gpt.c
+index 124fe46..d8a9dff 100644
+--- a/gptfixer/gpt.c
++++ b/gptfixer/gpt.c
+@@ -680,7 +680,7 @@ static struct GPT *read_and_check_gpt(int fd, uint64_t sector_offset, uint32_t s
+     }
+     ssize_t read = pread64(fd, entries_buffer, needed, (off_t)partition_table_offset);
+     if (read == -1) {
+-        err(EXIT_SUCCESS, "Error reading partition table");
++        err(EXIT_IO, "Error reading partition table");
+     }
+ 
+     if (read != (ssize_t)needed) {
+@@ -703,6 +703,11 @@ static struct GPT *read_and_check_gpt(int fd, uint64_t sector_offset, uint32_t s
+     gpt->used_entries = header->NumberOfPartitionEntries;
+     const struct GPTPartitionEntry *entry;
+     for_each_used_gpt_entry (i, gpt, entry) {
++        if (entry->StartingLBA > entry->EndingLBA) {
++            warnx("Starting LBA %" PRIu64 " greater than ending LBA %" PRIu64, entry->StartingLBA,
++                  entry->EndingLBA);
++            goto fail;
++        }
+         if (entry->StartingLBA < header->FirstUsableLBA) {
+             warnx("Starting LBA %" PRIu64 " less than first usable LBA %" PRIu64, entry->StartingLBA,
+                   header->FirstUsableLBA);
+@@ -786,7 +791,10 @@ static void create_new_gpt(int fd, uint64_t sector_to_write, uint64_t sectors, u
+     uint64_t to_write = 0;
+     new_gpt = gpt_adjust_sectors(sector_to_write, sector_size, sectors, gpt, &to_write, verbose);
+     assert(new_gpt->entries);
+-    assert(check_gpt_header(&new_gpt->header, sector_to_write, sector_size, sectors, false) != 0);
++    // Must not be inside assert(): this validation has to run in NDEBUG builds too.
++    if (check_gpt_header(&new_gpt->header, sector_to_write, sector_size, sectors, false) == 0) {
++        errx(EXIT_CONSTRAINT, "Generated GPT header failed validation, refusing to write it");
++    }
+     assert(new_gpt->entries);
+     if (verbose) {
+         print_gpts(new_gpt);
+diff --git a/kernel-modules/genfs.c b/kernel-modules/genfs.c
+index b3fe1f8..9144638 100644
+--- a/kernel-modules/genfs.c
++++ b/kernel-modules/genfs.c
+@@ -101,6 +101,11 @@ static int recursive_relabel(ext2_ino_t dir __attribute__((unused)),
+                              char *buf __attribute__((unused)),
+                              void *priv_data);
+ 
++/* Exact (not prefix) comparison of a directory entry name. */
++static bool dirent_name_is(const struct ext2_dir_entry *dirent, int name_len, const char *name) {
++    return (size_t)name_len == strlen(name) && !memcmp(dirent->name, name, (size_t)name_len);
++}
++
+ static int root_iterate_callback(ext2_ino_t dir __attribute__((unused)),
+                                  int entry __attribute__((unused)),
+                                  struct ext2_dir_entry *dirent,
+@@ -117,7 +122,7 @@ static int root_iterate_callback(ext2_ino_t dir __attribute__((unused)),
+         return 0;
+     } else if (memchr(dirent->name, '\0', (size_t)name_len)) {
+         errx(1, "Inode %" PRIx64 " has a NUL in its name", (uint64_t)dirent->inode);
+-    } else if (!strncmp(dirent->name, "firmware", (size_t)name_len)) {
++    } else if (dirent_name_is(dirent, name_len, "firmware")) {
+         struct qubes_genfs_data relabel_data = {
+             .fs = data->fs,
+             .uname_or_label = label = label_lib,
+@@ -125,12 +130,12 @@ static int root_iterate_callback(ext2_ino_t dir __attribute__((unused)),
+         if ((err = ext2fs_dir_iterate2(data->fs, dirent->inode, 0, NULL,
+                                        recursive_relabel, &relabel_data)))
+             genfs_err(err, "during recursive relabel");
+-    } else if (!strncmp(dirent->name, data->uname_or_label, (size_t)name_len)) {
++    } else if (dirent_name_is(dirent, name_len, data->uname_or_label)) {
+         if ((err = ext2fs_dir_iterate2(data->fs, dirent->inode, 0, NULL, dir_iterate_callback, data)))
+             genfs_err(err, "processing %s", data->uname_or_label);
+-    } else if (strncmp(dirent->name, "vmlinuz", (size_t)name_len) &&
+-               strncmp(dirent->name, "lost+found", (size_t)name_len) &&
+-               strncmp(dirent->name, "initramfs", (size_t)name_len)) {
++    } else if (!dirent_name_is(dirent, name_len, "vmlinuz") &&
++               !dirent_name_is(dirent, name_len, "lost+found") &&
++               !dirent_name_is(dirent, name_len, "initramfs")) {
+         errx(1, "Unexpected inode %.*s found in root of file system", name_len, dirent->name);
+     }
+ 
+diff --git a/qrexec-lib/unpack.c b/qrexec-lib/unpack.c
+index d4ec192..1000d85 100644
+--- a/qrexec-lib/unpack.c
++++ b/qrexec-lib/unpack.c
+@@ -261,7 +261,7 @@ static void process_one_file_dir(struct file_header *untrusted_hdr,
+     char *path_dup;
+     int rc = qubes_pure_validate_file_name_v2((const uint8_t *)untrusted_name, flags);
+     if (rc != 0)
+-        do_exit(rc, untrusted_name); /* FIXME: better error message */
++        do_exit(-rc, untrusted_name); /* FIXME: better error message */
+     if ((path_dup = strdup(untrusted_name)) == NULL)
+         do_exit(ENOMEM, untrusted_name);
+     safe_dirfd = opendir_safe(AT_FDCWD, path_dup, &last_segment);
+@@ -270,7 +270,9 @@ static void process_one_file_dir(struct file_header *untrusted_hdr,
+     // it allows to transfer r.x directory contents, as we create it rwx initially
+     struct stat buf;
+     if (!mkdirat(safe_dirfd, last_segment, 0700)) {
+-        close(safe_dirfd);
++        if (safe_dirfd != AT_FDCWD)
++            close(safe_dirfd);
++        free(path_dup);
+         return;
+     }
+     if (errno != EEXIST)
+diff --git a/tests/unit/.gitignore b/tests/unit/.gitignore
+new file mode 100644
+index 0000000..984700d
+--- /dev/null
++++ b/tests/unit/.gitignore
+@@ -0,0 +1,4 @@
++gpt-test
++gpt-test-ndebug
++unpack-test
++genfs-test
+diff --git a/tests/unit/Makefile b/tests/unit/Makefile
+new file mode 100644
+index 0000000..2d45cd3
+--- /dev/null
++++ b/tests/unit/Makefile
+@@ -0,0 +1,38 @@
++# Focused unit tests built with AddressSanitizer and UndefinedBehaviorSanitizer.
++# Each test program includes the C file under test so static functions can be
++# exercised directly.  Run with: make -C tests/unit check
++CC ?= gcc
++SANITIZE ?= -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
++CFLAGS += -g -O1 -Wall -Wextra $(SANITIZE)
++LDFLAGS += $(SANITIZE)
++
++QREXEC := ../../qrexec-lib
++PURE_SRCS := $(QREXEC)/unicode.c $(QREXEC)/qube-name.c $(QREXEC)/parse-integer.c
++UNPACK_SRCS := $(QREXEC)/ioall.c $(QREXEC)/copy-file.c $(QREXEC)/crc32.c $(PURE_SRCS)
++
++TESTS := gpt-test gpt-test-ndebug unpack-test genfs-test
++
++all: $(TESTS)
++
++gpt-test: gpt-test.c ../../gptfixer/gpt.c test-runner.h
++	$(CC) $(CFLAGS) -fno-strict-aliasing -o $@ $< $(LDFLAGS) -lz
++
++# Same tests with assertions compiled out, as in release builds.
++gpt-test-ndebug: gpt-test.c ../../gptfixer/gpt.c test-runner.h
++	$(CC) $(CFLAGS) -DNDEBUG -fno-strict-aliasing -o $@ $< $(LDFLAGS) -lz
++
++unpack-test: unpack-test.c $(QREXEC)/unpack.c $(UNPACK_SRCS) test-runner.h
++	$(CC) $(CFLAGS) -I$(QREXEC) -DQUBES_PURE_IMPLEMENTATION $$(pkg-config --cflags icu-uc) \
++		-o $@ $< $(UNPACK_SRCS) $(LDFLAGS) $$(pkg-config --libs icu-uc)
++
++genfs-test: genfs-test.c ../../kernel-modules/genfs.c test-runner.h
++	$(CC) $(CFLAGS) $$(pkg-config --cflags ext2fs com_err) -o $@ $< $(LDFLAGS) \
++		$$(pkg-config --libs ext2fs com_err)
++
++check: $(TESTS)
++	@rc=0; for t in $(TESTS); do echo "== $$t"; ./$$t || rc=1; done; exit $$rc
++
++clean:
++	rm -f $(TESTS)
++
++.PHONY: all check clean
+diff --git a/tests/unit/genfs-test.c b/tests/unit/genfs-test.c
+new file mode 100644
+index 0000000..0caddb8
+--- /dev/null
++++ b/tests/unit/genfs-test.c
+@@ -0,0 +1,84 @@
++/*
++ * Unit tests for root directory name matching in kernel-modules/genfs.c,
++ * built against genfs.c itself.  The first libext2fs call of each accepting
++ * branch is replaced by a hook that exits with a branch-specific status.
++ */
++#define _GNU_SOURCE
++#include <ext2fs/ext2fs.h>
++#include <string.h>
++#include <unistd.h>
++
++#include "test-runner.h"
++
++/* genfs terminates via errx() without freeing; leaks are expected. */
++const char *__asan_default_options(void);
++const char *__asan_default_options(void) {
++    return "detect_leaks=0";
++}
++
++#define ACCEPTED_AS_FILE 42     /* reached process_dirent() */
++#define ACCEPTED_AS_DIR 43      /* reached a directory walk */
++#define REJECTED 1              /* errx(1, "Unexpected inode ...") */
++
++static errcode_t test_xattrs_open(ext2_filsys fs, ext2_ino_t ino,
++                                  struct ext2_xattr_handle **handle) {
++    (void)fs; (void)ino; (void)handle;
++    _exit(ACCEPTED_AS_FILE);
++}
++
++static errcode_t test_dir_iterate2(ext2_filsys fs, ext2_ino_t dir, int flags, char *block_buf,
++                                   int (*func)(ext2_ino_t, int, struct ext2_dir_entry *,
++                                               int, int, char *, void *),
++                                   void *priv_data) {
++    (void)fs; (void)dir; (void)flags; (void)block_buf; (void)func; (void)priv_data;
++    _exit(ACCEPTED_AS_DIR);
++}
++
++#define ext2fs_xattrs_open test_xattrs_open
++#define ext2fs_dir_iterate2 test_dir_iterate2
++#define main genfs_main
++#include "../../kernel-modules/genfs.c"
++#undef main
++
++static void visit_root_entry(const char *name) {
++    struct ext2_dir_entry dirent;
++    struct qubes_genfs_data data = {
++        .fs = NULL,
++        .uname_or_label = "6.1.0-1.qubes",
++    };
++
++    memset(&dirent, 0, sizeof(dirent));
++    dirent.inode = 12;
++    ext2fs_dirent_set_name_len(&dirent, (int)strlen(name));
++    memcpy(dirent.name, name, strlen(name));
++    root_iterate_callback(2, 0, &dirent, 0, 1024, NULL, &data);
++    CHECK(!"root_iterate_callback() returned without visiting the entry");
++}
++
++static void test_vmlinuz(void) { visit_root_entry("vmlinuz"); }
++static void test_initramfs(void) { visit_root_entry("initramfs"); }
++static void test_lost_found(void) { visit_root_entry("lost+found"); }
++static void test_firmware(void) { visit_root_entry("firmware"); }
++static void test_uname(void) { visit_root_entry("6.1.0-1.qubes"); }
++static void test_vmlinuz_prefix(void) { visit_root_entry("vmlinu"); }
++static void test_initramfs_prefix(void) { visit_root_entry("init"); }
++static void test_lost_found_prefix(void) { visit_root_entry("lost"); }
++static void test_firmware_prefix(void) { visit_root_entry("firm"); }
++static void test_uname_prefix(void) { visit_root_entry("6.1"); }
++
++static const struct test_case tests[] = {
++    { "exact vmlinuz accepted", test_vmlinuz, ACCEPTED_AS_FILE },
++    { "exact initramfs accepted", test_initramfs, ACCEPTED_AS_FILE },
++    { "exact lost+found accepted", test_lost_found, ACCEPTED_AS_FILE },
++    { "exact firmware accepted", test_firmware, ACCEPTED_AS_DIR },
++    { "exact uname accepted", test_uname, ACCEPTED_AS_DIR },
++    { "F12 prefix of vmlinuz rejected", test_vmlinuz_prefix, REJECTED },
++    { "F12 prefix of initramfs rejected", test_initramfs_prefix, REJECTED },
++    { "F12 prefix of lost+found rejected", test_lost_found_prefix, REJECTED },
++    { "F12 prefix of firmware rejected", test_firmware_prefix, REJECTED },
++    { "F12 prefix of uname rejected", test_uname_prefix, REJECTED },
++};
++
++int main(void) {
++    return run_tests(tests, sizeof(tests) / sizeof(tests[0]));
++}
+diff --git a/tests/unit/gpt-test.c b/tests/unit/gpt-test.c
+new file mode 100644
+index 0000000..c88114c
+--- /dev/null
++++ b/tests/unit/gpt-test.c
+@@ -0,0 +1,160 @@
++/*
++ * Unit tests for gptfixer GPT validation, built against gpt.c itself.
++ * Block-device I/O and CRC calls are redirected to test hooks; images are
++ * synthetic GPTs in an unlinked temporary file.
++ */
++#define _GNU_SOURCE 1
++#include <errno.h>
++#include <fcntl.h>
++#include <stdint.h>
++#include <string.h>
++#include <unistd.h>
++#include <zlib.h>
++
++#include "test-runner.h"
++
++/* gptfixer terminates via err()/errx() without freeing; leaks are expected. */
++const char *__asan_default_options(void);
++const char *__asan_default_options(void) {
++    return "detect_leaks=0";
++}
++
++static int fail_table_read;      /* make the partition-table pread64() fail */
++static int crc_skew;             /* make every crc32() result differ */
++static unsigned long crc_calls;
++
++static ssize_t test_pread64(int fd, void *buf, size_t count, off_t offset) {
++    if (fail_table_read) {
++        errno = EIO;
++        return -1;
++    }
++    return pread(fd, buf, count, offset);
++}
++
++static ssize_t test_pwrite64(int fd, const void *buf, size_t count, off_t offset) {
++    if (crc_skew)
++        /* a write was attempted although the generated GPT is invalid */
++        _exit(99);
++    return pwrite(fd, buf, count, offset);
++}
++
++static uLong test_crc32(uLong crc, const Bytef *buf, uInt len) {
++    uLong ret = crc32(crc, buf, len);
++    crc_calls++;
++    return crc_skew ? ret + crc_calls : ret;
++}
++
++#define pread64 test_pread64
++#define pwrite64 test_pwrite64
++#define crc32 test_crc32
++#define main gptfix_main
++#include "../../gptfixer/gpt.c"
++#undef main
++
++#define TEST_SECTOR_SIZE 512u
++#define TEST_SECTORS 2048u
++
++/* Build a primary+entries GPT with one used partition [start, end]. */
++static int make_image(uint64_t start, uint64_t end) {
++    char path[] = "/tmp/gpt-unit-test-XXXXXX";
++    static struct GPTPartitionEntry entries[128];
++    struct GPTHeader header;
++    int fd = mkstemp(path);
++
++    CHECK(fd >= 0);
++    CHECK(unlink(path) == 0);
++    CHECK(ftruncate(fd, (off_t)TEST_SECTOR_SIZE * TEST_SECTORS) == 0);
++
++    memset(entries, 0, sizeof(entries));
++    entries[0].PartitionTypeGUID.first = 0x0FC63DAF;   /* Linux filesystem */
++    entries[0].UniquePartitionGUID.first = 1;
++    entries[0].StartingLBA = start;
++    entries[0].EndingLBA = end;
++
++    memset(&header, 0, sizeof(header));
++    memcpy(header.Signature, "EFI PART", 8);
++    header.Revision = 0x00010000;
++    header.HeaderSize = sizeof(header);
++    header.MyLBA = 1;
++    header.AlternateLBA = TEST_SECTORS - 1;
++    header.FirstUsableLBA = 34;
++    header.LastUsableLBA = TEST_SECTORS - 34;
++    header.PartitionEntryLBA = 2;
++    header.NumberOfPartitionEntries = 128;
++    header.SizeOfPartitionEntry = sizeof(struct GPTPartitionEntry);
++    header.PartitionEntryArrayCRC32 =
++        (uint32_t)crc32(0UL, (const Bytef *)entries, sizeof(entries));
++    header.HeaderCRC32 = (uint32_t)crc32(0UL, (const Bytef *)&header, sizeof(header));
++
++    CHECK(pwrite(fd, &header, sizeof(header), TEST_SECTOR_SIZE) == (ssize_t)sizeof(header));
++    CHECK(pwrite(fd, entries, sizeof(entries), 2 * TEST_SECTOR_SIZE) == (ssize_t)sizeof(entries));
++    return fd;
++}
++
++/* F1: an I/O error reading the partition table must exit with EXIT_IO. */
++static void test_f1_table_read_error_exits_io(void) {
++    int fd = make_image(100, 1000);
++
++    fail_table_read = 1;
++    read_and_check_gpt(fd, 1, TEST_SECTOR_SIZE, TEST_SECTORS, false);
++    CHECK(!"read_and_check_gpt() returned after a table read error");
++}
++
++/* F2: reversed partition extents must be rejected. */
++static void test_f2_reversed_extent_rejected(void) {
++    int fd = make_image(1000, 100);
++
++    CHECK(read_and_check_gpt(fd, 1, TEST_SECTOR_SIZE, TEST_SECTORS, false) == NULL);
++}
++
++static void test_f2_single_sector_extent_accepted(void) {
++    int fd = make_image(100, 100);
++    struct GPT *gpt = read_and_check_gpt(fd, 1, TEST_SECTOR_SIZE, TEST_SECTORS, false);
++
++    CHECK(gpt != NULL);
++    CHECK(gpt->used_entries == 1);
++}
++
++static void test_valid_image_accepted(void) {
++    int fd = make_image(100, 1000);
++
++    CHECK(read_and_check_gpt(fd, 1, TEST_SECTOR_SIZE, TEST_SECTORS, false) != NULL);
++}
++
++/* F4: the generated header is validated before writing, NDEBUG or not. */
++static void test_f4_invalid_generated_gpt_not_written(void) {
++    int fd = make_image(100, 1000);
++    struct GPT *gpt = read_and_check_gpt(fd, 1, TEST_SECTOR_SIZE, TEST_SECTORS, false);
++    struct Mbr mbr;
++
++    CHECK(gpt != NULL);
++    memset(&mbr, 0, sizeof(mbr));
++    crc_skew = 1;
++    create_new_gpt(fd, TEST_SECTORS - 1, TEST_SECTORS, TEST_SECTOR_SIZE, gpt, &mbr, false);
++    CHECK(!"create_new_gpt() returned for an invalid generated GPT");
++}
++
++static void test_f4_valid_generated_gpt_written(void) {
++    int fd = make_image(100, 1000);
++    struct GPT *gpt = read_and_check_gpt(fd, 1, TEST_SECTOR_SIZE, TEST_SECTORS, false);
++    struct Mbr mbr;
++
++    CHECK(gpt != NULL);
++    memset(&mbr, 0, sizeof(mbr));
++    create_new_gpt(fd, TEST_SECTORS - 1, TEST_SECTORS, TEST_SECTOR_SIZE, gpt, &mbr, false);
++    CHECK(read_and_check_gpt(fd, TEST_SECTORS - 1, TEST_SECTOR_SIZE, TEST_SECTORS, false) != NULL);
++}
++
++static const struct test_case tests[] = {
++    { "valid GPT accepted", test_valid_image_accepted, 0 },
++    { "F1 table read error exits with EXIT_IO", test_f1_table_read_error_exits_io, EXIT_IO },
++    { "F2 reversed extent rejected", test_f2_reversed_extent_rejected, 0 },
++    { "F2 single-sector extent accepted", test_f2_single_sector_extent_accepted, 0 },
++    { "F4 invalid generated GPT not written", test_f4_invalid_generated_gpt_not_written, EXIT_CONSTRAINT },
++    { "F4 valid generated GPT written", test_f4_valid_generated_gpt_written, 0 },
++};
++
++int main(void) {
++    log_file = stderr;
++    return run_tests(tests, sizeof(tests) / sizeof(tests[0]));
++}
+diff --git a/tests/unit/test-runner.h b/tests/unit/test-runner.h
+new file mode 100644
+index 0000000..68e64a2
+--- /dev/null
++++ b/tests/unit/test-runner.h
+@@ -0,0 +1,66 @@
++/*
++ * Minimal fork-per-case test runner shared by the sanitizer unit tests.
++ * Each case runs in its own process and must exit with its expected status,
++ * so code paths that terminate via err()/exit() can be asserted directly.
++ */
++#ifndef QUBES_TEST_RUNNER_H
++#define QUBES_TEST_RUNNER_H
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <unistd.h>
++#include <sys/wait.h>
++
++#define CHECK(cond) do { \
++    if (!(cond)) { \
++        fprintf(stderr, "  check failed at %s:%d: %s\n", __FILE__, __LINE__, #cond); \
++        fflush(stderr); \
++        _exit(125); \
++    } \
++} while (0)
++
++struct test_case {
++    const char *name;
++    void (*fn)(void);
++    int expected_exit;
++};
++
++static int run_tests(const struct test_case *tests, size_t count) {
++    size_t i;
++    int failed = 0;
++
++    for (i = 0; i < count; i++) {
++        int status;
++        pid_t pid;
++
++        fflush(NULL);
++        pid = fork();
++        if (pid < 0) {
++            perror("fork");
++            return 2;
++        }
++        if (pid == 0) {
++            tests[i].fn();
++            exit(0);
++        }
++        if (waitpid(pid, &status, 0) != pid) {
++            perror("waitpid");
++            return 2;
++        }
++        if (WIFEXITED(status) && WEXITSTATUS(status) == tests[i].expected_exit) {
++            printf("PASS: %s\n", tests[i].name);
++        } else {
++            failed++;
++            if (WIFSIGNALED(status))
++                printf("FAIL: %s (signal %d, expected exit %d)\n", tests[i].name,
++                       WTERMSIG(status), tests[i].expected_exit);
++            else
++                printf("FAIL: %s (exit %d, expected exit %d)\n", tests[i].name,
++                       WEXITSTATUS(status), tests[i].expected_exit);
++        }
++    }
++    printf("%d/%zu passed\n", (int)count - failed, count);
++    return failed ? 1 : 0;
++}
++
++#endif /* QUBES_TEST_RUNNER_H */
+diff --git a/tests/unit/unpack-test.c b/tests/unit/unpack-test.c
+new file mode 100644
+index 0000000..a6ee8a2
+--- /dev/null
++++ b/tests/unit/unpack-test.c
+@@ -0,0 +1,138 @@
++/*
++ * Unit tests for directory handling in qrexec-lib/unpack.c, built against
++ * unpack.c itself.  close() is observed to catch closing AT_FDCWD, and
++ * LeakSanitizer checks per-directory allocations.
++ */
++#define _GNU_SOURCE
++#include <dirent.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++#include <sys/stat.h>
++#include <sanitizer/lsan_interface.h>
++
++#include "test-runner.h"
++
++static int closed_at_fdcwd;
++
++static int test_close(int fd) {
++    if (fd == AT_FDCWD)
++        closed_at_fdcwd = 1;
++    return close(fd);
++}
++
++#define close test_close
++#include "../../qrexec-lib/unpack.c"
++#undef close
++
++static void enter_tmpdir(void) {
++    char dir[] = "/tmp/unpack-unit-test-XXXXXX";
++
++    CHECK(mkdtemp(dir) != NULL);
++    CHECK(chdir(dir) == 0);
++}
++
++static int count_open_fds(void) {
++    DIR *d = opendir("/proc/self/fd");
++    int n = 0;
++
++    CHECK(d != NULL);
++    while (readdir(d))
++        n++;
++    closedir(d);
++    return n;
++}
++
++static struct file_header dir_header(void) {
++    struct file_header hdr;
++
++    memset(&hdr, 0, sizeof(hdr));
++    hdr.mode = S_IFDIR | 0755;
++    return hdr;
++}
++
++/* F6: creating a top-level directory frees the path and never closes AT_FDCWD. */
++static void test_f6_new_top_level_dir(void) {
++    struct file_header hdr = dir_header();
++    struct stat st;
++
++    enter_tmpdir();
++    process_one_file_dir(&hdr, "newdir", 0);
++    CHECK(stat("newdir", &st) == 0 && S_ISDIR(st.st_mode));
++    CHECK(closed_at_fdcwd == 0);
++    CHECK(__lsan_do_recoverable_leak_check() == 0);
++}
++
++/* F6: creating a nested directory frees the path and closes the parent fd. */
++static void test_f6_new_nested_dir(void) {
++    struct file_header hdr = dir_header();
++    struct stat st;
++    int fds_before;
++
++    enter_tmpdir();
++    CHECK(mkdir("parent", 0700) == 0);
++    fds_before = count_open_fds();
++    process_one_file_dir(&hdr, "parent/child", 0);
++    CHECK(stat("parent/child", &st) == 0 && S_ISDIR(st.st_mode));
++    CHECK(count_open_fds() == fds_before);
++    CHECK(__lsan_do_recoverable_leak_check() == 0);
++}
++
++/* Run fn(name) in a child with stdout captured; return the wire status. */
++static uint32_t status_for_invalid_name(int dir, int *exit_status) {
++    struct file_header hdr = dir_header();
++    struct result_header res;
++    int pipefd[2], status;
++    pid_t pid;
++
++    CHECK(pipe(pipefd) == 0);
++    pid = fork();
++    CHECK(pid >= 0);
++    if (pid == 0) {
++        CHECK(dup2(pipefd[1], 1) == 1);
++        if (dir) {
++            process_one_file_dir(&hdr, "bad\xff", 0);
++        } else {
++            hdr.mode = S_IFREG | 0644;
++            process_one_file_reg(&hdr, "bad\xff", 0);
++        }
++        _exit(124);   /* validation did not reject the name */
++    }
++    close(pipefd[1]);
++    CHECK(waitpid(pid, &status, 0) == pid);
++    CHECK(WIFEXITED(status));
++    *exit_status = WEXITSTATUS(status);
++    CHECK(read(pipefd[0], &res, sizeof(res)) == (ssize_t)sizeof(res));
++    close(pipefd[0]);
++    return res.error_code;
++}
++
++/* F7: an invalid directory name reports positive EILSEQ, like regular files. */
++static void test_f7_invalid_dir_name_status(void) {
++    int exit_status;
++
++    enter_tmpdir();
++    CHECK(status_for_invalid_name(1, &exit_status) == EILSEQ);
++    CHECK(exit_status == EILSEQ);
++}
++
++static void test_f7_invalid_file_name_status(void) {
++    int exit_status;
++
++    enter_tmpdir();
++    CHECK(status_for_invalid_name(0, &exit_status) == EILSEQ);
++    CHECK(exit_status == EILSEQ);
++}
++
++static const struct test_case tests[] = {
++    { "F6 new top-level directory: no leak, AT_FDCWD not closed", test_f6_new_top_level_dir, 0 },
++    { "F6 new nested directory: no leak, no fd leak", test_f6_new_nested_dir, 0 },
++    { "F7 invalid directory name reports EILSEQ", test_f7_invalid_dir_name_status, 0 },
++    { "F7 invalid file name reports EILSEQ (control)", test_f7_invalid_file_name_status, 0 },
++};
++
++int main(void) {
++    return run_tests(tests, sizeof(tests) / sizeof(tests[0]));
++}
+-- 
+2.43.0
+
