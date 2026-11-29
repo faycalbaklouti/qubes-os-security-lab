@@ -1,0 +1,408 @@
+diff --git a/qubesadmin/backup/dispvm.py b/qubesadmin/backup/dispvm.py
+index d06ee41..d77d202 100644
+--- a/qubesadmin/backup/dispvm.py
++++ b/qubesadmin/backup/dispvm.py
+@@ -222,9 +222,12 @@ class RestoreInDisposableVM:
+         """Revoke access to backup archive"""
+         assert self.storage_access_proc is not None
+ 
+-        self.backup_storage_vm.tags.discard(self.storage_tag)
+-        typing.cast(typing.IO, self.storage_access_proc.stdin).close()
+-        self.storage_access_proc.wait()
++        try:
++            self.backup_storage_vm.tags.discard(self.storage_tag)
++        finally:
++            # closing the connection invalidates the access
++            typing.cast(typing.IO, self.storage_access_proc.stdin).close()
++            self.storage_access_proc.wait()
+ 
+     def prepare_inner_args(self) -> list:
+         """Prepare arguments for inner (in-DispVM) qvm-backup-restore command"""
+@@ -285,11 +288,45 @@ class RestoreInDisposableVM:
+         backup_log = self.sanitize_log(untrusted_backup_log)
+         return backup_log
+ 
++    def cleanup(self) -> list[Exception]:
++        """Revoke access granted for the restore and remove the DisposableVM.
++
++        Every step is attempted even if an earlier one fails; failures are
++        logged and returned.
++        """
++        errors: list[Exception] = []
++
++        def attempt(step: typing.Callable, *args) -> None:
++            try:
++                step(*args)
++            except Exception as e:  # pylint: disable=broad-except
++                self.log.error('Cleanup after restore failed: %s', e)
++                errors.append(e)
++
++        def remove_dispvm() -> None:
++            assert self.dispvm is not None
++            # autocleanup removes the VM
++            try:
++                self.dispvm.kill()
++            except qubesadmin.exc.QubesVMNotStartedError:
++                # delete it manually
++                del self.app.domains[self.dispvm]
++
++        if self.dispvm is not None:
++            # first revoke permission, then cleanup
++            attempt(self.dispvm.tags.discard, self.dispvm_tag)
++            attempt(remove_dispvm)
++        if self.storage_access_proc is not None:
++            attempt(self.invalidate_backup_access)
++        attempt(self.finalize_tags)
++        return errors
++
+     def run(self) -> bytes | None:
+         """Run the backup restore operation"""
+ 
+         lock = qubesadmin.utils.LockFile(LOCKFILE, True)
+         lock.acquire()
++        succeeded = False
+         try:
+             self.app.log.info("Starting restore process in a DisposableVM...")
+             self.create_dispvm()
+@@ -324,7 +361,8 @@ class RestoreInDisposableVM:
+                                       stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL)
+             backup_log = self.extract_log()
+-            last_line = backup_log.splitlines()[-1]
++            log_lines = backup_log.splitlines()
++            last_line = log_lines[-1] if log_lines else b''
+             if not last_line.startswith(b'exit code:'):
+                 raise qubesadmin.exc.BackupRestoreError(
+                     'qvm-backup-restore did not reported exit code',
+@@ -348,6 +386,7 @@ class RestoreInDisposableVM:
+                 raise qubesadmin.exc.BackupRestoreError(
+                     'qvm-backup-restore failed with {}'.format(exit_code),
+                     backup_log=backup_log)
++            succeeded = True
+             return backup_log
+         except subprocess.CalledProcessError as e:
+             if e.returncode == 127:
+@@ -365,16 +404,12 @@ class RestoreInDisposableVM:
+                 'qvm-backup-restore failed with {}'.format(e.returncode),
+                 backup_log=backup_log)
+         finally:
+-            if self.dispvm is not None:
+-                # first revoke permission, then cleanup
+-                self.dispvm.tags.discard(self.dispvm_tag)
+-                # autocleanup removes the VM
+-                try:
+-                    self.dispvm.kill()
+-                except qubesadmin.exc.QubesVMNotStartedError:
+-                    # delete it manually
+-                    del self.app.domains[self.dispvm]
+-            if self.storage_access_proc is not None:
+-                self.invalidate_backup_access()
+-            self.finalize_tags()
+-            lock.release()
++            try:
++                cleanup_errors = self.cleanup()
++            finally:
++                lock.release()
++            # a restore error takes precedence, cleanup errors are logged
++            if succeeded and cleanup_errors:
++                raise qubesadmin.exc.QubesException(
++                    'Cleanup after restore failed: {}'.format(
++                        '; '.join(str(e) for e in cleanup_errors)))
+diff --git a/qubesadmin/base.py b/qubesadmin/base.py
+index d919c89..2b470b9 100644
+--- a/qubesadmin/base.py
++++ b/qubesadmin/base.py
+@@ -123,12 +123,19 @@ class PropertyHolder:
+         if response_data[0:2] == b'\x30\x00':
+             return response_data[2:]
+         if response_data[0:2] == b'\x32\x00':
+-            (_, exc_type, _traceback, format_string, args) = \
+-                response_data.split(b'\x00', 4)
+-            # drop last field because of terminating '\x00'
+-            args = [arg.decode() for arg in args.split(b'\x00')[:-1]]
+-            format_string = format_string.decode('utf-8')
+-            exc_type = exc_type.decode('ascii')
++            fields = response_data.split(b'\x00', 4)
++            if len(fields) != 5 or not response_data.endswith(b'\x00'):
++                raise qubesadmin.exc.QubesDaemonCommunicationError(
++                    'Invalid error response format')
++            (_, exc_type, _traceback, format_string, args) = fields
++            try:
++                # drop last field because of terminating '\x00'
++                args = [arg.decode() for arg in args.split(b'\x00')[:-1]]
++                format_string = format_string.decode('utf-8')
++                exc_type = exc_type.decode('ascii')
++            except UnicodeDecodeError:
++                raise qubesadmin.exc.QubesDaemonCommunicationError(
++                    'Invalid error response encoding') from None
+             try:
+                 exc_class = getattr(qubesadmin.exc, exc_type)
+             except AttributeError:
+diff --git a/qubesadmin/tests/backup/dispvm.py b/qubesadmin/tests/backup/dispvm.py
+index c71b262..581eeaa 100644
+--- a/qubesadmin/tests/backup/dispvm.py
++++ b/qubesadmin/tests/backup/dispvm.py
+@@ -473,3 +473,78 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+             call.kill()
+         ])
+         obj.transfer_pass_file.assert_not_called()
++
++    def test_051_invalidate_backup_access_tag_error(self):
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'fedora-25 class=TemplateVM state=Halted\n'
++            b'backup-storage class=AppVM state=Running\n'
++        )
++        self.app.expected_calls[
++            ('backup-storage', 'admin.vm.tag.Remove', 'backup-restore-storage',
++             None)] = b'2\0QubesException\0\0tag removal failed\0'
++
++        args = unittest.mock.Mock(backup_location='/backup/path',
++                                  appvm='backup-storage')
++        obj = RestoreInDisposableVM(self.app, args)
++        obj.storage_access_proc = unittest.mock.Mock()
++        with self.assertRaises(qubesadmin.exc.QubesException):
++            obj.invalidate_backup_access()
++        self.assertEqual(obj.storage_access_proc.mock_calls, [
++            call.stdin.close(),
++            call.wait(),
++        ])
++        self.assertAllCalled()
++
++    def _prepare_run(self, backup_log):
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'fedora-25 class=TemplateVM state=Halted\n'
++        )
++        args = unittest.mock.Mock(backup_location='/backup/path',
++            pass_file=None,
++            appvm=None)
++        obj = RestoreInDisposableVM(self.app, args)
++        for m in ['create_dispvm', 'clear_old_tags', 'register_backup_source',
++                  'prepare_inner_args', 'extract_log', 'finalize_tags',
++                  'invalidate_backup_access']:
++            setattr(obj, m, unittest.mock.Mock())
++        obj.extract_log.return_value = backup_log
++        obj.prepare_inner_args.return_value = ['args']
++        obj.terminal_app = ('terminal',)
++        obj.dispvm = unittest.mock.Mock()
++        obj.storage_access_proc = unittest.mock.Mock()
++        return obj
++
++    def _assert_cleaned_up(self, obj, mock_lock):
++        # pylint: disable=no-member
++        obj.dispvm.kill.assert_called_once_with()
++        obj.invalidate_backup_access.assert_called_once_with()
++        obj.finalize_tags.assert_called_once_with()
++        mock_lock.return_value.release.assert_called_once_with()
++
++    @unittest.mock.patch('qubesadmin.utils.LockFile')
++    def test_110_run_empty_log(self, mock_lock):
++        obj = self._prepare_run(b'')
++        with self.assertRaises(qubesadmin.exc.BackupRestoreError) as context:
++            obj.run()
++        self.assertEqual(context.exception.backup_log, b'')
++        self._assert_cleaned_up(obj, mock_lock)
++
++    @unittest.mock.patch('qubesadmin.utils.LockFile')
++    def test_111_run_cleanup_after_tag_error(self, mock_lock):
++        obj = self._prepare_run(b'Some logs\nexit code: 1\n')
++        obj.dispvm.tags.discard.side_effect = \
++            qubesadmin.exc.QubesException('tag removal failed')
++        with self.assertRaises(qubesadmin.exc.BackupRestoreError):
++            obj.run()
++        self._assert_cleaned_up(obj, mock_lock)
++
++    @unittest.mock.patch('qubesadmin.utils.LockFile')
++    def test_112_run_cleanup_error_after_success(self, mock_lock):
++        obj = self._prepare_run(b'Some logs\nexit code: 0\n')
++        obj.dispvm.kill.side_effect = \
++            qubesadmin.exc.QubesException('kill failed')
++        with self.assertRaises(qubesadmin.exc.QubesException):
++            obj.run()
++        self._assert_cleaned_up(obj, mock_lock)
+diff --git a/qubesadmin/tests/errors.py b/qubesadmin/tests/errors.py
+index 3c61997..a70bce8 100644
+--- a/qubesadmin/tests/errors.py
++++ b/qubesadmin/tests/errors.py
+@@ -71,3 +71,25 @@ class TC_00_Errors(qubesadmin.tests.QubesTestCase):
+         self.assertEqual(str(context.exception),
+             'Got empty response from qubesd. '
+             'See journalctl in dom0 for details.')
++
++    def test_020_malformed_error_frame(self):
++        frames = {
++            'truncated': b'2\x00QubesException\x00',
++            'unterminated format string':
++                b'2\x00QubesException\x00\x00An error',
++            'unterminated argument':
++                b'2\x00QubesException\x00\x00An error: %s\x00arg',
++            'invalid format string encoding':
++                b'2\x00QubesException\x00\x00An error \xff\x00',
++            'invalid argument encoding':
++                b'2\x00QubesException\x00\x00An error: %s\x00\xff\x00',
++            'invalid exception type encoding':
++                b'2\x00Qubes\xffException\x00\x00An error\x00',
++        }
++        for name, frame in frames.items():
++            with self.subTest(name):
++                self.app.expected_calls[
++                    ('dom0', 'admin.vm.List', None, None)] = frame
++                with self.assertRaises(
++                        qubesadmin.exc.QubesDaemonCommunicationError):
++                    list(self.app.domains)
+diff --git a/qubesadmin/tests/tools/qvm_notes.py b/qubesadmin/tests/tools/qvm_notes.py
+index 028f270..4711eb9 100644
+--- a/qubesadmin/tests/tools/qvm_notes.py
++++ b/qubesadmin/tests/tools/qvm_notes.py
+@@ -21,6 +21,7 @@
+ 
+ # pylint: disable=missing-docstring
+ 
++import os
+ import tempfile
+ from unittest.mock import patch
+ 
+@@ -263,3 +264,33 @@ class TC_00_qvm_notes(qubesadmin.tests.QubesTestCase):
+             1,
+         )
+         self.assertAllCalled()
++
++    def test_020_edit_temp_path_with_spaces(self):
++        self.app.expected_calls[("dom0", "admin.vm.List", None, None)] = (
++            b"0\x00vm class=AppVM state=Running\n"
++        )
++        self.app.expected_calls[("vm", "admin.vm.notes.Get", None, None)] = (
++            b"0\x00old notes"
++        )
++        self.app.expected_calls[
++            ("vm", "admin.vm.notes.Set", None, b"new notes")
++        ] = b"0\x00"
++        with tempfile.TemporaryDirectory(prefix="notes dir ") as temp_dir, \
++                tempfile.TemporaryDirectory() as editor_dir:
++            editor = os.path.join(editor_dir, "editor")
++            with open(editor, "w", encoding="ascii") as editor_file:
++                editor_file.write(
++                    '#!/bin/sh\n'
++                    '[ "$#" -eq 1 ] || exit 3\n'
++                    'printf "new notes" > "$1"\n'
++                    'touch -d 2000-01-01 "$1"\n'
++                )
++            os.chmod(editor, 0o755)
++            env = {k: v for k, v in os.environ.items() if k != "VISUAL"}
++            env["EDITOR"] = editor
++            with patch.dict(os.environ, env, clear=True), \
++                    patch("tempfile.tempdir", temp_dir):
++                self.assertEqual(
++                    qubesadmin.tools.qvm_notes.main(["vm"], app=self.app), 0
++                )
++        self.assertAllCalled()
+diff --git a/qubesadmin/tests/tools/qvm_template.py b/qubesadmin/tests/tools/qvm_template.py
+index 449740a..612d8c2 100644
+--- a/qubesadmin/tests/tools/qvm_template.py
++++ b/qubesadmin/tests/tools/qvm_template.py
+@@ -26,6 +26,7 @@
+ import re
+ from unittest import mock, skipUnless
+ import argparse
++import base64
+ import datetime
+ import io
+ import os
+@@ -6407,3 +6408,40 @@ gpgkey = file:///etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-$releasever-pri
+             'qubes-template-test-migrated',
+             'qubes-template-test-removed'])
+         self.assertAllCalled()
++
++
++class TC_10_EncodeKey(qubesadmin.tests.QubesTestCase):
++    def setUp(self):
++        super().setUp()
++        tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(tmp.cleanup)
++        self.keys_dir = os.path.join(tmp.name, 'keys')
++        os.mkdir(self.keys_dir)
++        self.key = os.path.join(self.keys_dir, 'RPM-GPG-KEY-test')
++        with open(self.key, 'wb') as key:
++            key.write(b'key data')
++        self.outside = os.path.join(tmp.name, 'outside')
++        with open(self.outside, 'wb') as outside:
++            outside.write(b'not a key')
++        os.symlink(self.outside, os.path.join(self.keys_dir, 'link'))
++        patcher = mock.patch(
++            'qubesadmin.tools.qvm_template.REPO_TEMPLATES_KEYS_DIR',
++            self.keys_dir + '/')
++        patcher.start()
++        self.addCleanup(patcher.stop)
++
++    def test_000_key_in_keys_dir(self):
++        # pylint: disable=protected-access
++        self.assertEqual(
++            qubesadmin.tools.qvm_template._encode_key('file://' + self.key),
++            f'#{self.key}\n#{base64.b64encode(b"key data").decode()}\n')
++
++    def test_001_symlink_out_of_keys_dir(self):
++        # pylint: disable=protected-access
++        self.assertEqual(qubesadmin.tools.qvm_template._encode_key(
++            'file://' + os.path.join(self.keys_dir, 'link')), '')
++
++    def test_002_dotdot_out_of_keys_dir(self):
++        # pylint: disable=protected-access
++        self.assertEqual(qubesadmin.tools.qvm_template._encode_key(
++            os.path.join(self.keys_dir, '..', 'outside')), '')
+diff --git a/qubesadmin/tools/qvm_notes.py b/qubesadmin/tools/qvm_notes.py
+index 4d85c57..03df6a1 100644
+--- a/qubesadmin/tools/qvm_notes.py
++++ b/qubesadmin/tools/qvm_notes.py
+@@ -24,6 +24,7 @@
+ 
+ import logging
+ import os
++import shlex
+ import subprocess
+ import sys
+ import tempfile
+@@ -152,7 +153,8 @@ def main(args=None, app=None):
+                     temp.write(qube.get_notes())
+                     temp.close()
+                     last_modified = os.path.getmtime(temp.name)
+-                    edit_cmd = "${VISUAL:-${EDITOR:-vi}} " + temp.name
++                    edit_cmd = "${VISUAL:-${EDITOR:-vi}} " + shlex.quote(
++                        temp.name)
+                     subprocess.run(edit_cmd, shell=True, check=True)
+                     if last_modified != os.path.getmtime(temp.name):
+                         with open(temp.name, encoding="utf-8") as notes_file:
+diff --git a/qubesadmin/tools/qvm_template.py b/qubesadmin/tools/qvm_template.py
+index a31c91a..9677e8f 100644
+--- a/qubesadmin/tools/qvm_template.py
++++ b/qubesadmin/tools/qvm_template.py
+@@ -62,6 +62,7 @@ DATE_FMT = '%Y-%m-%d %H:%M:%S'
+ TAR_HEADER_BYTES = 512
+ WRAPPER_PAYLOAD_BEGIN = "###!Q!BEGIN-QUBES-WRAPPER!Q!###"
+ WRAPPER_PAYLOAD_END = "###!Q!END-QUBES-WRAPPER!Q!###"
++REPO_TEMPLATES_KEYS_DIR = '/etc/qubes/repo-templates/keys/'
+ 
+ UPDATEVM = str('global UpdateVM')
+ 
+@@ -503,8 +504,10 @@ def qrexec_popen(
+ 
+ def _is_file_in_repo_templates_keys_dir(path: str) -> bool:
+     """Check if the given path is a file located repo-template keys dir"""
+-    return os.path.isfile(path) and path.startswith(
+-        "/etc/qubes/repo-templates/keys/")
++    keys_dir = os.path.realpath(REPO_TEMPLATES_KEYS_DIR)
++    real_path = os.path.realpath(path)
++    return os.path.isfile(real_path) and \
++        os.path.commonpath([keys_dir, real_path]) == keys_dir
+ 
+ def _encode_key(path):
+     """Base64-encoe a file to be placed in qvm-template payload"""
+@@ -515,7 +518,7 @@ def _encode_key(path):
+         return ""
+ 
+     encoded_key = "#" + path + "\n"
+-    with open(path, "rb") as key:
++    with open(os.path.realpath(path), "rb") as key:
+         encoded_key += f"#{base64.b64encode(key.read()).decode('ascii')}\n"
+     return encoded_key
+ 

@@ -1,0 +1,146 @@
+diff --git a/_modules/qubes_dom0_update.py b/_modules/qubes_dom0_update.py
+index 0eea556..e79657f 100644
+--- a/_modules/qubes_dom0_update.py
++++ b/_modules/qubes_dom0_update.py
+@@ -1231,7 +1231,10 @@ def refresh_db(**kwargs):
+     # QUBES-dom0 use --action for qubes_dom0_update
+     clean_cmd = ["--quiet", "--assumeyes", "--clean", "--action=clean", "expire-cache"]
+     clean_cmd.extend(options)
+-    _call_yum(clean_cmd, qubes_dom0_update=True, ignore_retcode=True)
++    clean_ret = _call_yum(clean_cmd, qubes_dom0_update=True, ignore_retcode=True)
++    if clean_ret["retcode"] != 0:
++        log.error("Failed to clean package cache: %s", clean_ret["stderr"])
++        return False
+ 
+     if check_update_:
+         # QUBES-DOM0
+diff --git a/tests/test_dom0_update.py b/tests/test_dom0_update.py
+new file mode 100644
+index 0000000..ba79826
+--- /dev/null
++++ b/tests/test_dom0_update.py
+@@ -0,0 +1,112 @@
++# The Qubes OS Project, http://www.qubes-os.org
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++"""Unit tests for cache cleaning in refresh_db and update/dnf-cleancache.
++
++Salt itself is not needed: the execution module is imported with the salt
++package replaced by mocks, and qubes-dom0-update is replaced by a stub.
++"""
++
++import importlib.util
++import os
++import subprocess
++import sys
++import tempfile
++import unittest
++from unittest import mock
++
++REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++MODULE_PATH = os.path.join(REPO_DIR, '_modules', 'qubes_dom0_update.py')
++CLEANCACHE = os.path.join(REPO_DIR, 'update', 'dnf-cleancache')
++
++SALT_MODULES = [
++    'salt', 'salt.exceptions', 'salt.utils', 'salt.utils.args',
++    'salt.utils.data', 'salt.utils.environment', 'salt.utils.files',
++    'salt.utils.functools', 'salt.utils.itertools', 'salt.utils.lazy',
++    'salt.utils.path', 'salt.utils.pkg', 'salt.utils.pkg.rpm',
++    'salt.utils.systemd', 'salt.utils.versions',
++]
++
++
++def import_module():
++    fake_salt = {name: mock.MagicMock() for name in SALT_MODULES}
++    with mock.patch.dict(sys.modules, fake_salt):
++        spec = importlib.util.spec_from_file_location(
++            'qubes_dom0_update', MODULE_PATH)
++        module = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(module)
++    return module
++
++
++class TC_00_RefreshDb(unittest.TestCase):
++    def setUp(self):
++        self.module = import_module()
++        patcher = mock.patch.object(self.module, '_get_options',
++                                    return_value=[])
++        patcher.start()
++        self.addCleanup(patcher.stop)
++        patcher = mock.patch.object(self.module, '_call_yum')
++        self.call_yum = patcher.start()
++        self.addCleanup(patcher.stop)
++
++    def set_retcodes(self, *retcodes):
++        self.call_yum.side_effect = [
++            {'retcode': retcode, 'stdout': '', 'stderr': ''}
++            for retcode in retcodes]
++
++    def test_000_clean_failed_without_check(self):
++        self.set_retcodes(1)
++        self.assertIs(self.module.refresh_db(check_update=False), False)
++
++    def test_001_clean_failed_skips_check(self):
++        self.set_retcodes(1, 100)
++        self.assertIs(self.module.refresh_db(), False)
++        self.assertEqual(self.call_yum.call_count, 1)
++
++    def test_010_clean_without_check(self):
++        self.set_retcodes(0)
++        self.assertIs(self.module.refresh_db(check_update=False), True)
++
++    def test_011_updates_available(self):
++        self.set_retcodes(0, 100)
++        self.assertIs(self.module.refresh_db(), True)
++        self.assertEqual(self.call_yum.call_count, 2)
++
++    def test_012_no_updates(self):
++        self.set_retcodes(0, 0)
++        self.assertIsNone(self.module.refresh_db())
++
++
++class TC_10_DnfCleancache(unittest.TestCase):
++    def run_cleancache(self, updater_status):
++        with tempfile.TemporaryDirectory() as bin_dir:
++            stub = os.path.join(bin_dir, 'qubes-dom0-update')
++            with open(stub, 'w', encoding='ascii') as stub_file:
++                stub_file.write(f'#!/bin/sh\nexit {updater_status}\n')
++            os.chmod(stub, 0o755)
++            env = dict(os.environ,
++                       PATH=bin_dir + os.pathsep + os.environ.get('PATH', ''))
++            return subprocess.run(['sh', CLEANCACHE], env=env, text=True,
++                                  capture_output=True, check=False)
++
++    def test_000_success(self):
++        result = self.run_cleancache(0)
++        self.assertEqual(result.returncode, 0)
++        self.assertIn('result=True', result.stdout.splitlines()[-1])
++
++    def test_001_failure_status_preserved(self):
++        result = self.run_cleancache(7)
++        self.assertEqual(result.returncode, 7)
++        self.assertIn('result=False', result.stdout.splitlines()[-1])
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/update/dnf-cleancache b/update/dnf-cleancache
+index 5af4119..c66cb72 100644
+--- a/update/dnf-cleancache
++++ b/update/dnf-cleancache
+@@ -2,5 +2,7 @@
+ if qubes-dom0-update --quiet --assumeyes --clean --action=clean expire-cache >/dev/null 2>&1; then
+     echo "result=True comment='Cache cleaned'"
+ else
++    status=$?
+     echo "result=False comment='Could not clean cache'"
++    exit "$status"
+ fi
