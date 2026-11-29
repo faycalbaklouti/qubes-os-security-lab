@@ -1,17 +1,7 @@
-# Qubes Security Bulletin (QSB) Supporting Drafts
+# Moved to Threat-Model Sorted Directory: `advisories/`
 
-Each document below follows the structure of `QubesOS/qubes-secpack/QSBs/qsb-template.txt` and documents **source-verified, defensive security findings** discovered during the Qubes OS 4.3.2 security audit, with **real-life security impact**, exact `file:line` root causes, minimal defensive patches, and deterministic verification evidence (ASan/UBSan/pytest).
+Per Qubes OS's official security policy and threat model, all bulletins have been sorted into clear folders under [`advisories/`](../advisories/README.md):
 
-> **Defensive Material Only:** None of these documents contain exploit scripts or weaponized payloads. They are prepared as supporting technical material for future QSBs and upstream security pull requests.
-
-| Draft | Component(s) | Highest Severity | Real-Life Impact Summary | Patch / Verification Status |
-|---|---|---|---|---|
-| [QSB-DRAFT-01](QSB-DRAFT-01-gui-agent-stack-overflow-and-clipboard.md) | `qubes-gui-agent-linux` | **HIGH** | In-qube non-root X11 app stack buffer overflow in root-running `qubes-gui` (`vmside.c`); heap OOB reads; clipboard-wipe privacy timer bypass; PipeWire UAF & AudioVM XID misrouting to dom0 | Fix & ASan/UBSan DAG active (`audit/phase1/gui-agent.md`) |
-| [QSB-DRAFT-02](QSB-DRAFT-02-split-gpg-stack-oob-and-trustdb-pollution.md) | `qubes-app-linux-split-gpg`, `split-gpg2`, `gpg-sign` | **MEDIUM** | Stack buffer overflow / framing desync in `multiplex.c` on split reads; cross-client vault `trustdb.gpg` pollution via `--trusted-key`; `split-gpg2` curve allow-list & post-`Filtered` command execution bugs | **Patched & ASan/pytest verified** (`6707eea`, `dcb9db5`, `af069f3`) |
-| [QSB-DRAFT-03](QSB-DRAFT-03-u2f-ctaphid-oob-and-ctap2-disable-bypass.md) | `qubes-app-u2f`, `qubes-app-linux-usb-proxy` | **MEDIUM** | Heap OOB read in `hidemu.py` on `<64`-byte UHID writes; `ctap2-disable` silently ignored when `ctap1-disable` is set; USB identity/serial mix-up & detach exit-code masking | **Patched & pytest verified** (`6199b24`, `01acd24`) |
-| [QSB-DRAFT-04](QSB-DRAFT-04-qubesdb-memory-safety-and-framing.md) | `qubes-core-qubesdb` | **MEDIUM** | Heap underflow on empty `QDB_CMD_RM`; OOM NULL-pointer `memcpy` after freeing old value; protocol framing desync on `WATCH`/`UNWATCH`/`OK`; Python binding GIL-release UAF race | **Patched & ASan/UBSan verified** (`8364db1`) |
-| [QSB-DRAFT-05](QSB-DRAFT-05-libvirt-kernel-stubdom-dom0-stability.md) | `qubes-core-libvirt`, `qubes-linux-kernel`, `qubes-vmm-xen-stubdom-linux` | **MEDIUM** | dom0 `libvirtd` double-free/UAF & silent stubdomain drop on `<emulator type>` XML; dom0 kernel NULL-deref panic on suspend (`xen-pciback`); `vchan-socket-proxy` `EAGAIN` `insiz=-1` wrap | Fix & ASan/UBSan DAG active (`audit/phase2/stubdom-virt.md`) |
-| [QSB-DRAFT-06](QSB-DRAFT-06-qrexec-policy-lockout-and-loopback-bypass.md) | `qubes-core-qrexec` | **MEDIUM** | Non-atomic Policy Admin Replace (`!<name>.policy`) can lock out all qrexec calls system-wide; `uuid:<self>` loopback policy guard bypass; dom0 daemon NULL deref, OOB log read, and slot leak | Fix & ASan/pytest DAG active (`audit/phase1/qrexec.md`) |
-| [QSB-DRAFT-07](QSB-DRAFT-07-backup-restore-gpt-and-update-integrity.md) | `qubes-core-agent-linux`, `qubes-linux-utils`, `qubes-core-admin-client`, `qubes-mgmt-salt-dom0-update` | **MEDIUM** | Paranoid restore cleanup aborts on first RPC error leaving DispVM/storage-access active; `tar2qfile` silent exit-0 on corrupt header/OOM; `qvm-template` key path confinement bypass; `gptfixer` exit-0 on I/O error & `NDEBUG` validation drop; Salt cache-clean status swallowing | **Patched & ASan/pytest verified** (`1dc2f83`, `6541d3f`, `e602ba5`, `7cf56a0`) |
-
-*(Additional QSB drafts for `qubes-gui-daemon`, `qubes-core-admin`, and VPN NetVM / `sys-whonix` IP/DNS leaks will be added immediately as their audit lanes settle.)*
+- **In Qubes Official QSB Threat Model:** [`advisories/in-threat-model-qsb/`](../advisories/in-threat-model-qsb/)
+- **Defense-in-Depth & In-VM / Dom0-Local Hardening (outside QSB boundary, still fixed upstream):** [`advisories/defense-in-depth-and-in-vm/`](../advisories/defense-in-depth-and-in-vm/)
+- **Community VPN Gateway Forum Guides Leak Audit:** [`advisories/community-vpn-guides/`](../advisories/community-vpn-guides/)
