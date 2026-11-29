@@ -1,0 +1,1025 @@
+From f54d351b89fc3432d31800baa9283743d3996ffe Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 22:49:13 +0000
+Subject: [PATCH] Harden qrexec against nine reliability and boundary defects
+
+- policy admin: write Replace temp files with a dot prefix (ignored by
+  the policy loader), install with os.replace and always unlink, so an
+  interrupted Replace cannot block all policy loading (F1)
+- daemon: do not dereference a NULL command when a dom0-side command
+  could not be parsed (F2)
+- daemon: treat a policy program killed by a signal as a refusal and
+  always free its policy_pending slot (F3)
+- policy: ignore unknown @dispvm:<name> targets when expanding ask
+  targets, and resolve 'ask target=' like 'allow target=' (F4)
+- policy: compare source and target by name so a uuid: target cannot
+  bypass the loopback check (F5)
+- libqrexec: do not free the caller's out-parameter in the deprecated
+  load_service_config() (F6)
+- daemon: log the received ident instead of reading past
+  policy_pending[] (F7)
+- agent: only close the socket if sscanf() parsed an fd (F8)
+- qrexec-policy-exec: fix --path handling (F9)
+
+Add pytest regression tests and an ASan/UBSan C harness
+(tests/regression, in-memory libvchan stub) covering every fix.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ agent/qrexec-agent.c                     |   2 +-
+ daemon/qrexec-daemon-common.c            |   3 +-
+ daemon/qrexec-daemon.c                   |  15 +-
+ libqrexec/exec.c                         |   1 -
+ qrexec/policy/admin.py                   |  23 ++-
+ qrexec/policy/parser.py                  |  39 ++++-
+ qrexec/tests/policy/admin.py             |  32 ++++
+ qrexec/tests/policy/parser.py            |  64 +++++++
+ qrexec/tests/tools/qrexec_policy_exec.py |  28 +++-
+ qrexec/tools/qrexec_policy_exec.py       |   2 +-
+ tests/regression/.gitignore              |   3 +
+ tests/regression/Makefile                |  45 +++++
+ tests/regression/harness.c               |  67 ++++++++
+ tests/regression/harness.h               |  24 +++
+ tests/regression/libvchan.h              |  43 +++++
+ tests/regression/test-agent.c            |  59 +++++++
+ tests/regression/test-daemon.c           | 203 +++++++++++++++++++++++
+ tests/regression/vchan-stub.c            |  89 ++++++++++
+ 18 files changed, 714 insertions(+), 28 deletions(-)
+ create mode 100644 tests/regression/.gitignore
+ create mode 100644 tests/regression/Makefile
+ create mode 100644 tests/regression/harness.c
+ create mode 100644 tests/regression/harness.h
+ create mode 100644 tests/regression/libvchan.h
+ create mode 100644 tests/regression/test-agent.c
+ create mode 100644 tests/regression/test-daemon.c
+ create mode 100644 tests/regression/vchan-stub.c
+
+diff --git a/agent/qrexec-agent.c b/agent/qrexec-agent.c
+index 94fa05c..4809b2f 100644
+--- a/agent/qrexec-agent.c
++++ b/agent/qrexec-agent.c
+@@ -726,7 +726,7 @@ static void handle_service_refused(struct msg_header *hdr)
+     if (libvchan_recv(ctrl_vchan, &params, sizeof(params)) != sizeof(params))
+         handle_vchan_error("read exec params");
+ 
+-    if (sscanf(params.ident, "SOCKET%d", &socket_fd))
++    if (sscanf(params.ident, "SOCKET%d", &socket_fd) == 1)
+         close(socket_fd);
+     else
+         LOG(WARNING, "Received REFUSED for unknown service request '%s'", params.ident);
+diff --git a/daemon/qrexec-daemon-common.c b/daemon/qrexec-daemon-common.c
+index adf883f..cd682c5 100644
+--- a/daemon/qrexec-daemon-common.c
++++ b/daemon/qrexec-daemon-common.c
+@@ -576,7 +576,8 @@ int handshake_and_go(struct handshake_params *params,
+     if (data_protocol_version >= 0) {
+         if (params->prepare_ret != 0) {
+             rc = params->prepare_ret == -1 ? QREXEC_EXIT_SERVICE_NOT_FOUND : rc;
+-            handle_failed_exec(params->data_vchan, params->remote_send_first, rc, cmd->cmdline);
++            handle_failed_exec(params->data_vchan, params->remote_send_first, rc,
++                               cmd ? cmd->cmdline : "(unparsed)");
+         } else {
+             assert((cmd != NULL) == params->remote_send_first);
+             params->data_protocol_version = data_protocol_version;
+diff --git a/daemon/qrexec-daemon.c b/daemon/qrexec-daemon.c
+index 31986b7..f282712 100644
+--- a/daemon/qrexec-daemon.c
++++ b/daemon/qrexec-daemon.c
+@@ -608,8 +608,8 @@ static int handle_cmdline_body_from_client(int fd, struct msg_header *hdr)
+             }
+         }
+         if (i > policy_pending_max) {
+-            LOG(ERROR, "Connection with ident %s not requested or already handled",
+-                    policy_pending[i].params.ident);
++            LOG(ERROR, "Connection with ident %.*s not requested or already handled",
++                    (int)len, buf);
+             goto terminate;
+         }
+         policy_pending[i].response_sent = RESPONSE_ALLOW;
+@@ -819,9 +819,14 @@ static void reap_children(void)
+     while ((pid=waitpid(-1, &status, WNOHANG)) > 0) {
+         for (i = 0; i <= policy_pending_max; i++) {
+             if (policy_pending[i].pid == pid) {
+-                if (!WIFEXITED(status))
+-                    continue;
+-                status = WEXITSTATUS(status);
++                if (WIFEXITED(status)) {
++                    status = WEXITSTATUS(status);
++                } else {
++                    /* killed by a signal: treat as a failed policy check */
++                    LOG(ERROR, "qrexec-policy-exec for connection %s killed by signal %d",
++                            policy_pending[i].params.ident, WTERMSIG(status));
++                    status = 128 + WTERMSIG(status);
++                }
+                 if (status != 0) {
+                     if (policy_pending[i].response_sent != RESPONSE_PENDING) {
+                         LOG(ERROR, "qrexec-policy-exec for connection %s exited with code %d, but the response (%s) was already sent",
+diff --git a/libqrexec/exec.c b/libqrexec/exec.c
+index 01ebe17..c4be662 100644
+--- a/libqrexec/exec.c
++++ b/libqrexec/exec.c
+@@ -512,7 +512,6 @@ int load_service_config(struct qrexec_parsed_command *cmd,
+     int rc = load_service_config_raw(cmd, user);
+     if (rc >= 0) {
+         *wait_for_session = cmd->wait_for_session;
+-        free(user);
+     }
+     return rc;
+ }
+diff --git a/qrexec/policy/admin.py b/qrexec/policy/admin.py
+index 3582d9a..c158095 100644
+--- a/qrexec/policy/admin.py
++++ b/qrexec/policy/admin.py
+@@ -86,7 +86,9 @@ def method(service_name, *, no_arg=False, no_payload=False):
+     return decorator
+ 
+ 
+-RENAME_PREFIX = "!"
++# Temporary files start with a dot, so the policy loader ignores them
++# (see parser.filter_filepaths).
++RENAME_PREFIX = "."
+ 
+ 
+ class PolicyAdmin:
+@@ -240,15 +242,18 @@ class PolicyAdmin:
+         self._validate(path, data_string)
+ 
+         temp_path = path.with_name(RENAME_PREFIX + path.name)
+-        temp_path.write_bytes(data)
+-        temp_path.chmod(0o664)
+-        uid = getpwnam("root").pw_uid
+         try:
+-            gid = getgrnam("qubes").gr_gid
+-            os.chown(temp_path, uid, gid)
+-        except (PermissionError, KeyError):
+-            pass
+-        temp_path.rename(path)
++            temp_path.write_bytes(data)
++            temp_path.chmod(0o664)
++            uid = getpwnam("root").pw_uid
++            try:
++                gid = getgrnam("qubes").gr_gid
++                os.chown(temp_path, uid, gid)
++            except (PermissionError, KeyError):
++                pass
++            os.replace(temp_path, path)
++        finally:
++            temp_path.unlink(missing_ok=True)
+ 
+     # Remove
+ 
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 43d3e6e..dbeb0c1 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -656,7 +656,7 @@ class DispVMTemplate(Source, Target, Redirect, IntendedTarget):
+         self, *, system_info: FullSystemInfo
+     ) -> Iterable["DispVMTemplate"]:
+         info = system_info["domains"]
+-        if info[self.value]["template_for_dispvms"]:
++        if self.value in info and info[self.value]["template_for_dispvms"]:
+             yield uuid_to_name(info, self)
+         # else: log a warning?
+ 
+@@ -785,7 +785,15 @@ class AllowResolution(AbstractResolution):
+         assert isinstance(self.autostart, bool)
+ 
+         # XXX remove when #951 gets fixed
+-        if request.source == target:
++        # Compare names, so that a uuid: target cannot bypass the check.
++        info = request.system_info["domains"]
++        source_name = (
++            uuid_to_name(info, request.source)
++            if request.source in info
++            else request.source
++        )
++        target_name = uuid_to_name(info, target) if target in info else target
++        if source_name == target_name:
+             raise AccessDenied("loopback qrexec connection not supported")
+ 
+         # Start with the common header lines
+@@ -1287,10 +1295,33 @@ class Ask(ActionType):
+ 
+         targets_for_ask: Iterable[str]
+         if self.target is not None:
+-            if is_dom0(self.target):
++            # resolve the target the same way as Allow.evaluate() does
++            target = IntendedTarget(self.target).verify(
++                system_info=request.system_info
++            )
++            if target == "@default":
++                raise AccessDenied(
++                    "policy define 'ask' action at {}:{} but target {} "
++                    "does not exist".format(
++                        self.rule.filepath, self.rule.lineno, self.target
++                    )
++                )
++            if isinstance(target, DispVM):
++                # pylint: disable=no-member
++                target = target.get_dispvm_template(
++                    request.source, system_info=request.system_info
++                )
++                if target is None:
++                    raise AccessDenied(
++                        "policy define 'ask' action to @dispvm at {}:{} "
++                        "but no DispVM base is set for this VM".format(
++                            self.rule.filepath, self.rule.lineno
++                        )
++                    )
++            if is_dom0(target):
+                 targets_for_ask = ["dom0"]
+             else:
+-                targets_for_ask = [self.target]
++                targets_for_ask = [target]
+         else:
+             targets_for_ask = list(
+                 self.rule.policy.collect_targets_for_ask(request)
+diff --git a/qrexec/tests/policy/admin.py b/qrexec/tests/policy/admin.py
+index aeacac6..2b4fece 100644
+--- a/qrexec/tests/policy/admin.py
++++ b/qrexec/tests/policy/admin.py
+@@ -17,6 +17,7 @@
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ #
+ 
++import errno
+ from pathlib import Path
+ import tempfile
+ 
+@@ -31,6 +32,7 @@ from qrexec.policy.admin import (
+     PolicyAdminTokenException,
+     compute_token,
+ )
++from qrexec.policy.parser import FilePolicy
+ 
+ # Disable warnings that conflict with Pytest's use of fixtures.
+ # pylint: disable=redefined-outer-name
+@@ -172,6 +174,36 @@ def test_api_replace_check_token(policy_dir, api):
+         api.handle_request("policy.Replace", "file2", b"sha256:aaaa\n")
+ 
+ 
++@pytest.mark.parametrize(
++    "service, arg, expected",
++    [
++        ("policy.Replace", "file1", "file1.policy"),
++        ("policy.include.Replace", "inc", "include/inc"),
++    ],
++)
++def test_api_replace_interrupted(
++    policy_dir, api, monkeypatch, service, arg, expected
++):
++    # A failure between writing the temporary file and renaming it must not
++    # leave a file behind that the policy loader would choke on.
++    (policy_dir / "include" / "inc").write_text("")
++    (policy_dir / "file1.policy").write_text("")
++
++    def failing_chmod(self, mode):
++        raise OSError(errno.ENOSPC, "injected failure", str(self))
++
++    with monkeypatch.context() as m:
++        m.setattr(Path, "chmod", failing_chmod)
++        with pytest.raises(OSError, match="injected failure"):
++            api.handle_request(service, arg, b"any\nrpc.Name * * * deny")
++
++    assert sorted(
++        str(p.relative_to(policy_dir)) for p in policy_dir.rglob("*")
++    ) == ["file1.policy", "include", "include/inc"]
++    assert (policy_dir / expected).read_text() == ""
++    FilePolicy(policy_path=policy_dir)
++
++
+ def test_api_replace_validate(api):
+     with pytest.raises(
+         PolicyAdminSyntaxException, match="wrong number of fields"
+diff --git a/qrexec/tests/policy/parser.py b/qrexec/tests/policy/parser.py
+index a5343f3..ca1a47a 100644
+--- a/qrexec/tests/policy/parser.py
++++ b/qrexec/tests/policy/parser.py
+@@ -1880,6 +1880,37 @@ class TC_40_evaluate(ParserTestCase):
+         self.assertEqual(resolution.default_target, "@dispvm:default-dvm")
+         self.assertEqual(resolution.request.target, "test-vm1")
+ 
++    def test_056_eval_ask_ignores_unknown_dispvm_template(self):
++        policy = parser.StringPolicy(policy="""\
++            * * @anyvm @dispvm:no-such-vm allow
++            * * @anyvm @anyvm ask""")
++        resolution = policy.evaluate(self.gen_req("test-vm1", "test-vm2"))
++
++        self.assertIsInstance(resolution, parser.AskResolution)
++        self.assertEqual(resolution.rule, policy.rules[1])
++        self.assertIn("test-vm2", resolution.targets_for_ask)
++        self.assertNotIn("@dispvm:no-such-vm", resolution.targets_for_ask)
++
++    def test_057_eval_ask_resolve_dispvm_from_target(self):
++        policy = parser.StringPolicy(policy="""\
++            * * @anyvm @anyvm ask target=@dispvm""")
++        resolution = policy.evaluate(self.gen_req("test-vm1", "test-vm2"))
++
++        self.assertIsInstance(resolution, parser.AskResolution)
++        self.assertEqual(resolution.targets_for_ask, ["@dispvm:default-dvm"])
++        allow = resolution.handle_user_response(
++            True, resolution.targets_for_ask[0]
++        )
++        result = asyncio.run(allow.execute())
++        self.assertIn("result=allow", result.split("\n"))
++        self.assertIn("target=@dispvm:default-dvm", result.split("\n"))
++
++    def test_058_eval_ask_target_unknown(self):
++        policy = parser.StringPolicy(policy="""\
++            * * @anyvm @anyvm ask target=no-such-vm""")
++        with self.assertRaises(exc.AccessDenied):
++            policy.evaluate(self.gen_req("test-vm1", "test-vm2"))
++
+     def test_060_eval_to_dom0(self):
+         policy = parser.StringPolicy(policy="""\
+             * * test-vm3 @adminvm allow""")
+@@ -2685,6 +2716,39 @@ policy_source=test-remotevm1""",
+             "loopback qrexec connection not supported",
+         )
+ 
++    def test_133a_execute_loopback_uuid(self):
++        asyncio.run(self._test_133a_execute_loopback_uuid())
++
++    async def _test_133a_execute_loopback_uuid(self):
++        rule = parser.Rule.from_line(
++            None,
++            "* * test-vm1 @anyvm allow",
++            filepath=Path("filename"),
++            lineno=12,
++        )
++        source_uuid = "uuid:" + self.system_info["domains"]["test-vm1"]["uuid"]
++        request = parser.Request(
++            "test.Service",
++            "+argument",
++            "test-vm1",
++            source_uuid,
++            system_info=self.system_info,
++        )
++        with self.assertRaises(exc.AccessDenied) as exc_info:
++            resolution = parser.AllowResolution(
++                rule,
++                request,
++                user=None,
++                target=source_uuid,
++                autostart=True,
++            )
++            await resolution.execute()
++
++        self.assertEqual(
++            str(exc_info.exception),
++            "loopback qrexec connection not supported",
++        )
++
+     @unittest.mock.patch("qrexec.policy.parser.logging")
+     def test_134_execute_localvm_to_remotevm_with_user(self, mock_logger):
+         asyncio.run(
+diff --git a/qrexec/tests/tools/qrexec_policy_exec.py b/qrexec/tests/tools/qrexec_policy_exec.py
+index 78288d7..c77b116 100644
+--- a/qrexec/tests/tools/qrexec_policy_exec.py
++++ b/qrexec/tests/tools/qrexec_policy_exec.py
+@@ -42,6 +42,10 @@ class MockPolicy:
+         self.rule.filepath = "file"
+         self.rule.autostart = True
+         self.rulelineno = 42
++        self.expected_policy_path = [
++            PosixPath("/run/qubes/policy.d"),
++            PosixPath("/etc/qubes/policy.d"),
++        ]
+ 
+     def set_ask(self, targets_for_ask, default_target=None, notify=False):
+         self.resolution_type = "ask"
+@@ -99,12 +103,7 @@ def policy():
+         yield policy
+ 
+     assert mock_policy.mock_calls == [
+-        mock.call(
+-            policy_path=[
+-                PosixPath("/run/qubes/policy.d"),
+-                PosixPath("/etc/qubes/policy.d"),
+-            ]
+-        ),
++        mock.call(policy_path=policy.expected_policy_path),
+     ]
+ 
+ 
+@@ -441,6 +440,23 @@ def test_030_just_evaluate_allow(policy, agent_service):
+     assert agent_service.mock_calls == []
+ 
+ 
++def test_030a_just_evaluate_custom_path(policy, agent_service, tmp_path):
++    policy.set_allow("test-vm1")
++    policy.expected_policy_path = [tmp_path]
++    retval = qrexec_policy_exec.get_result(
++        [
++            "--path",
++            str(tmp_path),
++            "--just-evaluate",
++            "source",
++            "test-vm1",
++            "service+arg",
++        ]
++    )
++    assert retval == 0
++    assert agent_service.mock_calls == []
++
++
+ def test_031_just_evaluate_deny(policy, agent_service):
+     policy.set_deny()
+     retval = qrexec_policy_exec.get_result(
+diff --git a/qrexec/tools/qrexec_policy_exec.py b/qrexec/tools/qrexec_policy_exec.py
+index 3b372a7..b18a7a9 100644
+--- a/qrexec/tools/qrexec_policy_exec.py
++++ b/qrexec/tools/qrexec_policy_exec.py
+@@ -244,7 +244,7 @@ argparser.add_argument(
+ def get_result(args: Optional[List[str]]) -> Union[str, int]:
+     parsed_args = argparser.parse_args(args)
+     if len(parsed_args.path) > 2:
+-        parsed_args.path = args.path[2:]
++        parsed_args.path = parsed_args.path[2:]
+ 
+     log = logging.getLogger("policy")
+     log.setLevel(logging.INFO)
+diff --git a/tests/regression/.gitignore b/tests/regression/.gitignore
+new file mode 100644
+index 0000000..cfb1a2f
+--- /dev/null
++++ b/tests/regression/.gitignore
+@@ -0,0 +1,3 @@
++*.o
++test-daemon
++test-agent
+diff --git a/tests/regression/Makefile b/tests/regression/Makefile
+new file mode 100644
+index 0000000..fd59505
+--- /dev/null
++++ b/tests/regression/Makefile
+@@ -0,0 +1,45 @@
++# Regression tests for defects fixed in the daemon, agent and libqrexec.
++# Built against an in-memory libvchan stub, with ASan and UBSan.
++# Run with: make -C tests/regression check
++
++CC = clang
++SANITIZE = -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
++CFLAGS = -g -O1 -Wall -Wextra -std=gnu11 -D_GNU_SOURCE $(SANITIZE) \
++	-I. -I../../libqrexec -I../../daemon -I../../agent
++LDFLAGS = $(SANITIZE)
++
++LIBQREXEC_SRCS = $(wildcard ../../libqrexec/*.c)
++LIBQREXEC_OBJS = $(patsubst ../../libqrexec/%.c,lib-%.o,$(LIBQREXEC_SRCS))
++COMMON_OBJS = vchan-stub.o harness.o $(LIBQREXEC_OBJS)
++
++TESTS = test-daemon test-agent
++
++.PHONY: all check clean
++all: $(TESTS)
++
++check: $(TESTS)
++	status=0; for t in $(TESTS); do ASAN_OPTIONS=detect_leaks=0 ./$$t || status=1; done; exit $$status
++
++test-daemon: test-daemon.o daemon-qrexec-daemon-common.o $(COMMON_OBJS)
++	$(CC) $(LDFLAGS) -o $@ $^
++
++test-agent: test-agent.o agent-qrexec-agent-data.o $(COMMON_OBJS)
++	$(CC) $(LDFLAGS) -o $@ $^
++
++lib-%.o: ../../libqrexec/%.c
++	$(CC) $(CFLAGS) -c -o $@ $<
++
++daemon-%.o: ../../daemon/%.c
++	$(CC) $(CFLAGS) -c -o $@ $<
++
++agent-%.o: ../../agent/%.c
++	$(CC) $(CFLAGS) -c -o $@ $<
++
++%.o: %.c
++	$(CC) $(CFLAGS) -c -o $@ $<
++
++test-daemon.o: ../../daemon/qrexec-daemon.c
++test-agent.o: ../../agent/qrexec-agent.c
++
++clean:
++	rm -f *.o $(TESTS)
+diff --git a/tests/regression/harness.c b/tests/regression/harness.c
+new file mode 100644
+index 0000000..c85624a
+--- /dev/null
++++ b/tests/regression/harness.c
+@@ -0,0 +1,67 @@
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++#include <sys/wait.h>
++#include "harness.h"
++
++static FILE *capture;
++
++bool captured_log_contains(const char *needle) {
++    char buf[65536];
++    size_t len;
++
++    fflush(stderr);
++    rewind(capture);
++    len = fread(buf, 1, sizeof(buf) - 1, capture);
++    buf[len] = '\0';
++    fseek(capture, 0, SEEK_END);
++    return strstr(buf, needle) != NULL;
++}
++
++int run_test_cases(const struct test_case *cases) {
++    int passed = 0, total = 0;
++
++    for (const struct test_case *tc = cases; tc->name; tc++, total++) {
++        char log[65536];
++        size_t len;
++        int status;
++        pid_t pid;
++
++        capture = tmpfile();
++        if (!capture) {
++            perror("tmpfile");
++            return 1;
++        }
++        fflush(stdout);
++        fflush(stderr);
++        pid = fork();
++        if (pid < 0) {
++            perror("fork");
++            return 1;
++        }
++        if (pid == 0) {
++            dup2(fileno(capture), 2);
++            _exit(tc->fn());
++        }
++        if (waitpid(pid, &status, 0) != pid) {
++            perror("waitpid");
++            return 1;
++        }
++        rewind(capture);
++        len = fread(log, 1, sizeof(log) - 1, capture);
++        log[len] = '\0';
++        fclose(capture);
++        fputs(log, stdout);
++        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
++            printf("PASS: %s\n", tc->name);
++            passed++;
++        } else if (WIFEXITED(status)) {
++            printf("FAIL: %s (exit %d)\n", tc->name, WEXITSTATUS(status));
++        } else {
++            printf("FAIL: %s (signal %d)\n", tc->name, WTERMSIG(status));
++        }
++    }
++    printf("%d/%d passed\n", passed, total);
++    return passed == total ? 0 : 1;
++}
+diff --git a/tests/regression/harness.h b/tests/regression/harness.h
+new file mode 100644
+index 0000000..944253b
+--- /dev/null
++++ b/tests/regression/harness.h
+@@ -0,0 +1,24 @@
++/* Forking test runner: each case runs in its own process with stderr
++ * captured, so a sanitizer abort or crash fails only that case. */
++#ifndef REGRESSION_HARNESS_H
++#define REGRESSION_HARNESS_H
++
++#include <stdbool.h>
++
++#define CHECK(cond) do { \
++    if (!(cond)) { \
++        fprintf(stderr, "  check failed at %s:%d: %s\n", __FILE__, __LINE__, #cond); \
++        return 3; \
++    } \
++} while (0)
++
++struct test_case {
++    const char *name;
++    int (*fn)(void);
++};
++
++/* true if the stderr captured so far for the current case contains needle */
++bool captured_log_contains(const char *needle);
++int run_test_cases(const struct test_case *cases);
++
++#endif
+diff --git a/tests/regression/libvchan.h b/tests/regression/libvchan.h
+new file mode 100644
+index 0000000..1279027
+--- /dev/null
++++ b/tests/regression/libvchan.h
+@@ -0,0 +1,43 @@
++/* Minimal in-memory libvchan replacement for the regression tests. */
++#ifndef _LIBVCHAN_H
++#define _LIBVCHAN_H
++
++#include <stdbool.h>
++#include <stddef.h>
++
++typedef int EVTCHN;
++
++#define VCHAN_DISCONNECTED 0
++#define VCHAN_CONNECTED 1
++#define VCHAN_WAITING 2
++
++#define STUB_VCHAN_BUF 8192
++
++typedef struct stub_vchan {
++    unsigned char in[STUB_VCHAN_BUF];
++    size_t in_len, in_pos;
++    unsigned char out[STUB_VCHAN_BUF];
++    size_t out_len;
++    int open;
++} libvchan_t;
++
++libvchan_t *libvchan_server_init(int domain, int port, size_t read_min, size_t write_min);
++libvchan_t *libvchan_client_init(int domain, int port);
++libvchan_t *libvchan_client_init_async(int domain, int port, int *watch_fd);
++int libvchan_client_init_async_finish(libvchan_t *ctrl, bool blocking);
++int libvchan_write(libvchan_t *ctrl, const void *data, size_t size);
++int libvchan_send(libvchan_t *ctrl, const void *data, size_t size);
++int libvchan_read(libvchan_t *ctrl, void *data, size_t size);
++int libvchan_recv(libvchan_t *ctrl, void *data, size_t size);
++int libvchan_wait(libvchan_t *ctrl);
++void libvchan_close(libvchan_t *ctrl);
++EVTCHN libvchan_fd_for_select(libvchan_t *ctrl);
++int libvchan_is_open(libvchan_t *ctrl);
++int libvchan_data_ready(libvchan_t *ctrl);
++int libvchan_buffer_space(libvchan_t *ctrl);
++
++/* test helpers */
++void stub_vchan_init(libvchan_t *v);
++void stub_vchan_feed(libvchan_t *v, const void *data, size_t size);
++
++#endif /* _LIBVCHAN_H */
+diff --git a/tests/regression/test-agent.c b/tests/regression/test-agent.c
+new file mode 100644
+index 0000000..695b395
+--- /dev/null
++++ b/tests/regression/test-agent.c
+@@ -0,0 +1,59 @@
++/* Regression tests for qrexec-agent.  qrexec-agent.c is included so its
++ * static handlers can be driven directly. */
++#define main qrexec_agent_main
++#include "../../agent/qrexec-agent.c"
++#undef main
++
++#include "harness.h"
++
++static libvchan_t test_vchan;
++
++static void send_refused(const char *ident) {
++    struct service_params params;
++    struct msg_header hdr = { .type = MSG_SERVICE_REFUSED, .len = sizeof(params) };
++
++    memset(&params, 0, sizeof(params));
++    memcpy(params.ident, ident, strlen(ident));
++    stub_vchan_init(&test_vchan);
++    stub_vchan_feed(&test_vchan, &params, sizeof(params));
++    ctrl_vchan = &test_vchan;
++    handle_service_refused(&hdr);
++}
++
++/* F8: an ident sscanf() reports as EOF must not close a descriptor */
++static int f8_refused_empty_ident(void) {
++    send_refused("");
++    CHECK(captured_log_contains("Received REFUSED for unknown service request ''"));
++    return 0;
++}
++
++static int f8_refused_prefix_ident(void) {
++    send_refused("SOCK");
++    CHECK(captured_log_contains("Received REFUSED for unknown service request 'SOCK'"));
++    return 0;
++}
++
++/* control: a well-formed ident closes the named socket */
++static int f8_refused_valid_ident_closes_fd(void) {
++    char ident[32];
++    int fds[2];
++
++    CHECK(pipe(fds) == 0);
++    snprintf(ident, sizeof(ident), "SOCKET%d", fds[0]);
++    send_refused(ident);
++    CHECK(fcntl(fds[0], F_GETFD) == -1 && errno == EBADF);
++    CHECK(!captured_log_contains("unknown service request"));
++    return 0;
++}
++
++static const struct test_case cases[] = {
++    { "F8 REFUSED with empty ident warns, closes nothing", f8_refused_empty_ident },
++    { "F8 REFUSED with SOCKET prefix ident warns, closes nothing", f8_refused_prefix_ident },
++    { "F8 REFUSED with valid ident closes socket (control)", f8_refused_valid_ident_closes_fd },
++    { NULL, NULL },
++};
++
++int main(void) {
++    setup_logging("qrexec-agent-regression");
++    return run_test_cases(cases);
++}
+diff --git a/tests/regression/test-daemon.c b/tests/regression/test-daemon.c
+new file mode 100644
+index 0000000..63bdd40
+--- /dev/null
++++ b/tests/regression/test-daemon.c
+@@ -0,0 +1,203 @@
++/* Regression tests for qrexec-daemon, qrexec-daemon-common and libqrexec.
++ * qrexec-daemon.c is included so its static state and handlers can be
++ * driven directly. */
++#define main qrexec_daemon_main
++#include "../../daemon/qrexec-daemon.c"
++#undef main
++
++#include "harness.h"
++
++static libvchan_t test_vchan;
++
++static void feed_hello(libvchan_t *v) {
++    struct msg_header hdr = { .type = MSG_HELLO, .len = sizeof(struct peer_info) };
++    struct peer_info info = { .version = QREXEC_PROTOCOL_VERSION };
++    stub_vchan_feed(v, &hdr, sizeof(hdr));
++    stub_vchan_feed(v, &info, sizeof(info));
++}
++
++/* Return the payload of the first message of the given type sent to the
++ * stub vchan, or NULL. */
++static const unsigned char *find_sent_msg(const libvchan_t *v, uint32_t type,
++                                          uint32_t *len_out) {
++    size_t pos = 0;
++    while (pos + sizeof(struct msg_header) <= v->out_len) {
++        struct msg_header hdr;
++        memcpy(&hdr, v->out + pos, sizeof(hdr));
++        pos += sizeof(hdr);
++        if (pos + hdr.len > v->out_len)
++            return NULL;
++        if (hdr.type == type) {
++            *len_out = hdr.len;
++            return v->out + pos;
++        }
++        pos += hdr.len;
++    }
++    return NULL;
++}
++
++/* F2: handshake_and_go() with an unparsed (NULL) command */
++static int f2_service_call_unparsed_cmd(void) {
++    stub_vchan_init(&test_vchan);
++    feed_hello(&test_vchan);
++    struct buffer stdin_buffer;
++    buffer_init(&stdin_buffer);
++    struct handshake_params params = {
++        .data_vchan = &test_vchan,
++        .stdin_buffer = &stdin_buffer,
++        .remote_send_first = true,
++        .prepare_ret = -1,
++    };
++    int rc = handshake_and_go(&params, NULL);
++    CHECK(rc == QREXEC_EXIT_SERVICE_NOT_FOUND);
++    uint32_t len;
++    const unsigned char *payload = find_sent_msg(&test_vchan, MSG_DATA_EXIT_CODE, &len);
++    CHECK(payload != NULL);
++    CHECK(len == sizeof(int));
++    int code;
++    memcpy(&code, payload, sizeof(code));
++    CHECK(code == QREXEC_EXIT_SERVICE_NOT_FOUND);
++    CHECK(captured_log_contains("failed to spawn process for service (exited 127): (unparsed)"));
++    return 0;
++}
++
++/* F2: qrexec-client -l path (local command could not be prepared) */
++static int f2_local_cmd_unparsed(void) {
++    stub_vchan_init(&test_vchan);
++    feed_hello(&test_vchan);
++    struct buffer stdin_buffer;
++    buffer_init(&stdin_buffer);
++    struct handshake_params params = {
++        .data_vchan = &test_vchan,
++        .stdin_buffer = &stdin_buffer,
++        .remote_send_first = false,
++        .prepare_ret = -2,
++    };
++    int rc = handshake_and_go(&params, NULL);
++    CHECK(rc == QREXEC_EXIT_PROBLEM);
++    CHECK(captured_log_contains("failed to spawn process for socket (skipping exit 125): (unparsed)"));
++    return 0;
++}
++
++/* fork a child that terminates as requested and wait until it is a zombie
++ * without reaping it, so reap_children() sees it */
++static pid_t spawn_policy_child(int kill_signal, int exit_code) {
++    pid_t pid = fork();
++    if (pid == 0) {
++        if (kill_signal)
++            kill(getpid(), kill_signal);
++        _exit(exit_code);
++    }
++    siginfo_t info;
++    if (pid < 0 || waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT) != 0)
++        abort();
++    return pid;
++}
++
++static void setup_pending(pid_t pid, enum policy_response response) {
++    stub_vchan_init(&test_vchan);
++    vchan = &test_vchan;
++    policy_pending[0].pid = pid;
++    snprintf(policy_pending[0].params.ident, sizeof(policy_pending[0].params.ident), "SOCKET42");
++    policy_pending[0].response_sent = response;
++    policy_pending_max = 0;
++}
++
++/* F3: policy program killed by a signal before answering */
++static int f3_signaled_policy_child_refused(void) {
++    setup_pending(spawn_policy_child(SIGKILL, 0), RESPONSE_PENDING);
++    reap_children();
++    uint32_t len;
++    const unsigned char *payload = find_sent_msg(&test_vchan, MSG_SERVICE_REFUSED, &len);
++    CHECK(payload != NULL);
++    CHECK(len == sizeof(struct service_params));
++    CHECK(strcmp(((const struct service_params *)payload)->ident, "SOCKET42") == 0);
++    CHECK(policy_pending[0].pid == 0);
++    CHECK(policy_pending[0].response_sent == RESPONSE_DENY);
++    return 0;
++}
++
++/* F3: signaled after the response was already sent: only free the slot */
++static int f3_signaled_after_allow_frees_slot(void) {
++    setup_pending(spawn_policy_child(SIGKILL, 0), RESPONSE_ALLOW);
++    reap_children();
++    uint32_t len;
++    CHECK(find_sent_msg(&test_vchan, MSG_SERVICE_REFUSED, &len) == NULL);
++    CHECK(policy_pending[0].pid == 0);
++    CHECK(policy_pending[0].response_sent == RESPONSE_ALLOW);
++    return 0;
++}
++
++/* control: policy program exiting with an error is refused */
++static int f3_failed_policy_child_refused(void) {
++    setup_pending(spawn_policy_child(0, 1), RESPONSE_PENDING);
++    reap_children();
++    uint32_t len;
++    CHECK(find_sent_msg(&test_vchan, MSG_SERVICE_REFUSED, &len) != NULL);
++    CHECK(policy_pending[0].pid == 0);
++    return 0;
++}
++
++/* F7: unmatched MSG_SERVICE_CONNECT with every policy slot in use */
++static int f7_unknown_connect_ident_full_table(void) {
++    static const char ident[] = "SOCKET999";
++    unsigned char msg[sizeof(struct exec_params) + sizeof(ident)];
++    struct msg_header hdr = {
++        .type = MSG_SERVICE_CONNECT,
++        .len = sizeof(msg),
++    };
++    int sv[2];
++
++    for (int i = 0; i < MAX_CLIENTS; i++) {
++        policy_pending[i].pid = 1;
++        snprintf(policy_pending[i].params.ident, sizeof(policy_pending[i].params.ident), "SOCKET%d", i);
++        policy_pending[i].response_sent = RESPONSE_DENY;
++    }
++    policy_pending_max = MAX_CLIENTS - 1;
++
++    memset(msg, 0, sizeof(msg));
++    memcpy(msg + sizeof(struct exec_params), ident, sizeof(ident));
++    CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
++    CHECK(write(sv[1], msg, sizeof(msg)) == (ssize_t)sizeof(msg));
++    clients[sv[0]].state = CLIENT_CMDLINE;
++    handle_cmdline_body_from_client(sv[0], &hdr);
++    CHECK(clients[sv[0]].state == CLIENT_INVALID);
++    CHECK(captured_log_contains("Connection with ident SOCKET999 not requested or already handled"));
++    return 0;
++}
++
++/* F6: deprecated load_service_config() must not free the caller's pointer */
++static int f6_load_service_config_stack_user(void) {
++    char config_dir[] = "/tmp/qrexec-regression-XXXXXX";
++    struct qrexec_parsed_command cmd;
++    char *user = NULL;
++    int wait_for_session = -1;
++
++    CHECK(mkdtemp(config_dir) != NULL);
++    CHECK(setenv("QUBES_RPC_CONFIG_PATH", config_dir, 1) == 0);
++    memset(&cmd, 0, sizeof(cmd));
++    cmd.service_descriptor = "qubes.RegressionTest+";
++    cmd.service_name = "qubes.RegressionTest";
++    int rc = load_service_config(&cmd, &wait_for_session, &user);
++    rmdir(config_dir);
++    CHECK(rc == 0);
++    CHECK(user == NULL);
++    CHECK(wait_for_session == 0);
++    return 0;
++}
++
++static const struct test_case cases[] = {
++    { "F2 service call with unparsed command answers 127", f2_service_call_unparsed_cmd },
++    { "F2 local command with unparsed command does not crash", f2_local_cmd_unparsed },
++    { "F3 signaled policy child is refused and slot freed", f3_signaled_policy_child_refused },
++    { "F3 signaled policy child after allow frees slot", f3_signaled_after_allow_frees_slot },
++    { "F3 failed policy child is refused (control)", f3_failed_policy_child_refused },
++    { "F7 unknown connect ident logged from received buffer", f7_unknown_connect_ident_full_table },
++    { "F6 load_service_config keeps caller's user pointer", f6_load_service_config_stack_user },
++    { NULL, NULL },
++};
++
++int main(void) {
++    setup_logging("qrexec-daemon-regression");
++    return run_test_cases(cases);
++}
+diff --git a/tests/regression/vchan-stub.c b/tests/regression/vchan-stub.c
+new file mode 100644
+index 0000000..6776528
+--- /dev/null
++++ b/tests/regression/vchan-stub.c
+@@ -0,0 +1,89 @@
++#include <string.h>
++#include "libvchan.h"
++
++void stub_vchan_init(libvchan_t *v) {
++    memset(v, 0, sizeof(*v));
++    v->open = VCHAN_CONNECTED;
++}
++
++void stub_vchan_feed(libvchan_t *v, const void *data, size_t size) {
++    memcpy(v->in + v->in_len, data, size);
++    v->in_len += size;
++}
++
++libvchan_t *libvchan_server_init(int domain, int port, size_t read_min, size_t write_min) {
++    (void)domain; (void)port; (void)read_min; (void)write_min;
++    return NULL;
++}
++
++libvchan_t *libvchan_client_init(int domain, int port) {
++    (void)domain; (void)port;
++    return NULL;
++}
++
++libvchan_t *libvchan_client_init_async(int domain, int port, int *watch_fd) {
++    (void)domain; (void)port; (void)watch_fd;
++    return NULL;
++}
++
++int libvchan_client_init_async_finish(libvchan_t *ctrl, bool blocking) {
++    (void)ctrl; (void)blocking;
++    return -1;
++}
++
++int libvchan_write(libvchan_t *ctrl, const void *data, size_t size) {
++    if (size > sizeof(ctrl->out) - ctrl->out_len)
++        size = sizeof(ctrl->out) - ctrl->out_len;
++    memcpy(ctrl->out + ctrl->out_len, data, size);
++    ctrl->out_len += size;
++    return (int)size;
++}
++
++int libvchan_send(libvchan_t *ctrl, const void *data, size_t size) {
++    if (size > sizeof(ctrl->out) - ctrl->out_len)
++        return -1;
++    return libvchan_write(ctrl, data, size);
++}
++
++int libvchan_read(libvchan_t *ctrl, void *data, size_t size) {
++    size_t avail = ctrl->in_len - ctrl->in_pos;
++    if (avail == 0)
++        return -1;
++    if (size > avail)
++        size = avail;
++    memcpy(data, ctrl->in + ctrl->in_pos, size);
++    ctrl->in_pos += size;
++    return (int)size;
++}
++
++int libvchan_recv(libvchan_t *ctrl, void *data, size_t size) {
++    if (size > ctrl->in_len - ctrl->in_pos)
++        return -1;
++    return libvchan_read(ctrl, data, size);
++}
++
++int libvchan_wait(libvchan_t *ctrl) {
++    (void)ctrl;
++    return 0;
++}
++
++void libvchan_close(libvchan_t *ctrl) {
++    ctrl->open = VCHAN_DISCONNECTED;
++}
++
++EVTCHN libvchan_fd_for_select(libvchan_t *ctrl) {
++    (void)ctrl;
++    return -1;
++}
++
++int libvchan_is_open(libvchan_t *ctrl) {
++    return ctrl->open;
++}
++
++int libvchan_data_ready(libvchan_t *ctrl) {
++    return (int)(ctrl->in_len - ctrl->in_pos);
++}
++
++int libvchan_buffer_space(libvchan_t *ctrl) {
++    return (int)(sizeof(ctrl->out) - ctrl->out_len);
++}
+-- 
+2.43.0
+
