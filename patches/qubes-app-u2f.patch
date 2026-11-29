@@ -1,3 +1,25 @@
+From 6199b24591c5c7f018efa762de243df8fa0365b4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 21:53:45 +0000
+Subject: [PATCH] fix(ctaphid): bound HID report parsing and harden untrusted
+ input handling
+
+- hidemu: reject HID output reports outside HID_FRAME_SIZE..UHID_DATA_MAX and copy the frame with from_buffer_copy instead of an unchecked from_address (F1)
+- hidemu: reject bcnt > MAX_MSG_SIZE with INVALID_LENGTH, complete bcnt == 0 messages, reset the channel on CONT errors, cap the channel table (F3)
+- protocol: honour ctap2-disable even when ctap1-disable is present (F2)
+- protocol/ctap1: reject empty requests and <2-byte APDU responses, decode error data with errors='replace' (F4)
+
+Adds regression tests for each case.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesctap/client/hidemu.py       |  36 ++++++--
+ qubesctap/ctap1.py               |   2 +-
+ qubesctap/protocol.py            |   9 +-
+ qubesctap/tests/test_hidemu.py   | 142 ++++++++++++++++++++++++++++++-
+ qubesctap/tests/test_protocol.py |  39 +++++++++
+ 5 files changed, 217 insertions(+), 11 deletions(-)
+
 diff --git a/qubesctap/client/hidemu.py b/qubesctap/client/hidemu.py
 index 5271066..f748186 100644
 --- a/qubesctap/client/hidemu.py
@@ -340,3 +362,6 @@ index d287f81..157748b 100644
 +
 +def test_printable_apdu_error_non_utf8_data():
 +    assert str(PrintableApduError(0x6f00, b"\xff")).startswith("0x6f00 ")
+-- 
+2.43.0
+

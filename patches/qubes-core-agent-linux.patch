@@ -1,37 +1,41 @@
-diff --git a/network/qubes-iptables b/network/qubes-iptables
-index 402d2f4..762b0e4 100755
---- a/network/qubes-iptables
-+++ b/network/qubes-iptables
-@@ -35,7 +35,7 @@ start () {
-         ipv6_enabled=true
-     fi
-     # if IPv6 is disabled, load alternative rules file
--    if [ "$ipt" = "ip6tables" ] && [ -z "$ipv6_enabled" ]; then
-+    if [ "$ipt" = "ipv6" ] && [ -z "$ipv6_enabled" ]; then
-         IPTABLES_DATA=$IPTABLES_DATA_DIR/qubes-${ipt}-disabled.nft
-     fi
-     # Do not start if there is no config file.
-diff --git a/network/qubes-nmhook b/network/qubes-nmhook
-index 322b8fd..d856c24 100755
---- a/network/qubes-nmhook
-+++ b/network/qubes-nmhook
-@@ -4,7 +4,8 @@
- # shellcheck source=init/functions
- . /usr/lib/qubes/init/functions
- 
--if [ "$2" = "up" ] || [ "$2" = "vpn-up" ] || [ "$2" = "vpn-down" ] || [ "$2" = "dhcp4-change" ]; then
-+case "$2" in
-+    up|down|vpn-up|vpn-down|dhcp4-change|dhcp6-change|dns-change)
-     /usr/lib/qubes/qubes-setup-dnat-to-ns
- 
-     # Do not restart updates proxy if DNS hasn't changed
-@@ -17,4 +18,5 @@ if [ "$2" = "up" ] || [ "$2" = "vpn-up" ] || [ "$2" = "vpn-down" ] || [ "$2" = "
-             service qubes-updates-proxy try-restart
-         fi
-     fi
--fi
-+        ;;
-+esac
+From 1dc2f83f7b09a8c1bba2997acbb37b34a552249e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 21:59:29 +0000
+Subject: [PATCH 1/2] fix(qubes-rpc): harden tar2qfile, vm-file-editor and
+ helper scripts
+
+- tar2qfile: fail via gui_fatal on invalid headers and allocation
+  failures instead of silently exiting 0, free path/dirbuf and keep the
+  sent-directory table consistent when an allocation fails, match filters
+  on whole path components and reject empty filters
+- vm-file-editor: open /tmp/mimeopen.log write-only, close-on-exec, mode
+  0600, check dup2() and free cleanup paths at exit
+- qubes.GetImageRGBA: remove temporary images on every exit path
+- qubes.GetAppmenus: resolve the home directory with getent instead of eval
+- qvm-template-repo-query: confine extracted keys to the repo keys
+  directory and stop glob-expanding mirror URLs
+- add sanitizer-built C regression tests (qubes-rpc/tests) and script tests
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qubes.GetAppmenus           |   2 +-
+ qubes-rpc/qubes.GetImageRGBA          |  20 +-
+ qubes-rpc/qvm-template-repo-query     |  12 +-
+ qubes-rpc/tar2qfile.c                 |  50 ++-
+ qubes-rpc/tests/.gitignore            |   2 +
+ qubes-rpc/tests/Makefile              |  23 ++
+ qubes-rpc/tests/test-tar2qfile.c      | 428 ++++++++++++++++++++++++++
+ qubes-rpc/tests/test-vm-file-editor.c | 147 +++++++++
+ qubes-rpc/vm-file-editor.c            |  15 +-
+ qubesagent/test_getimgrgba.py         |  13 +
+ qubesagent/test_rpc_scripts.py        | 137 +++++++++
+ 11 files changed, 819 insertions(+), 30 deletions(-)
+ create mode 100644 qubes-rpc/tests/.gitignore
+ create mode 100644 qubes-rpc/tests/Makefile
+ create mode 100644 qubes-rpc/tests/test-tar2qfile.c
+ create mode 100644 qubes-rpc/tests/test-vm-file-editor.c
+ create mode 100644 qubesagent/test_rpc_scripts.py
+
 diff --git a/qubes-rpc/qubes.GetAppmenus b/qubes-rpc/qubes.GetAppmenus
 index 549bcbb..2ba0cf9 100755
 --- a/qubes-rpc/qubes.GetAppmenus
@@ -892,6 +896,234 @@ index c81f02f..b5cea58 100644
              close(log_fd);
  
              execl("/usr/bin/qubes-open", "qubes-open", filename, (char*)NULL);
+diff --git a/qubesagent/test_getimgrgba.py b/qubesagent/test_getimgrgba.py
+index 48812fd..c1d1ef9 100644
+--- a/qubesagent/test_getimgrgba.py
++++ b/qubesagent/test_getimgrgba.py
+@@ -22,6 +22,7 @@ Tests the fix for QubesOS/qubes-issues#9145: SVG images without explicit
+ width/height attributes should be converted successfully.
+ """
+ 
++import glob
+ import os
+ import shutil
+ import subprocess
+@@ -113,6 +114,18 @@ class TestGetImageRGBA(unittest.TestCase):
+         )
+         self.assertNotEqual(result.returncode, 0)
+ 
++    def test_failed_conversion_removes_temp_files(self):
++        """Temporary image files are removed even if conversion fails."""
++        before = set(glob.glob('/tmp/qimg-*'))
++        result = subprocess.run(
++            [SCRIPT_PATH],
++            input=b'-\nthis is not an image\n',
++            capture_output=True,
++            timeout=10,
++        )
++        self.assertNotEqual(result.returncode, 0)
++        self.assertEqual(set(glob.glob('/tmp/qimg-*')) - before, set())
++
+ 
+ if __name__ == '__main__':
+     unittest.main()
+diff --git a/qubesagent/test_rpc_scripts.py b/qubesagent/test_rpc_scripts.py
+new file mode 100644
+index 0000000..aee1ffa
+--- /dev/null
++++ b/qubesagent/test_rpc_scripts.py
+@@ -0,0 +1,137 @@
++#!/usr/bin/env python3
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++"""Tests for the qubes.GetAppmenus and qvm-template-repo-query scripts.
++
++External commands (whoami, qubesdb-read, dnf5, curl) are replaced with stubs
++placed first in PATH.
++"""
++
++import base64
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++RPC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
++                       '..', 'qubes-rpc')
++GET_APPMENUS = os.path.join(RPC_DIR, 'qubes.GetAppmenus')
++REPO_QUERY = os.path.join(RPC_DIR, 'qvm-template-repo-query')
++
++WRAPPER_BEGIN = '###!Q!BEGIN-QUBES-WRAPPER!Q!###'
++WRAPPER_END = '###!Q!END-QUBES-WRAPPER!Q!###'
++KEYS_DIR = '/etc/qubes/repo-templates/keys/'
++
++
++class ScriptTestCase(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.tmp)
++        self.bin = os.path.join(self.tmp, 'bin')
++        os.mkdir(self.bin)
++        self.env = dict(os.environ,
++                        PATH=self.bin + ':' + os.environ.get('PATH', ''))
++
++    def stub(self, name, body):
++        path = os.path.join(self.bin, name)
++        with open(path, 'w', encoding='ascii') as stub:
++            stub.write('#!/bin/bash\n' + body)
++        os.chmod(path, 0o755)
++
++
++@unittest.skipUnless(shutil.which('getent'), 'getent not available')
++class TC_00_GetAppmenus(ScriptTestCase):
++    def test_000_username_not_evaluated(self):
++        name = 'nosuchuser$(echo EVALUATED >&2)'
++        self.stub('whoami', f"echo '{name}'\n")
++        self.stub('qubesdb-read',
++                  f"[ \"$1\" = /default-user ] && echo '{name}' || exit 1\n")
++        data_dir = os.path.join(self.tmp, 'share')
++        os.mkdir(data_dir)
++        self.env['XDG_DATA_DIRS'] = data_dir
++        self.env.pop('XDG_DATA_HOME', None)
++        result = subprocess.run(['bash', GET_APPMENUS], env=self.env,
++                                capture_output=True, timeout=60, check=False)
++        self.assertNotIn(b'EVALUATED', result.stderr)
++        self.assertEqual(result.returncode, 0, result.stderr)
++
++
++class TC_10_TemplateRepoQuery(ScriptTestCase):
++    def setUp(self):
++        super().setUp()
++        self.env['TMPDIR'] = os.path.join(self.tmp, 'tmp')
++        os.mkdir(self.env['TMPDIR'])
++        self.stub('dnf5', '''
++case "$1" in
++download)
++    if [ "$2" = --help ]; then echo '  --allmirrors'; exit 0; fi
++    printf 'mirror? other'
++    ;;
++repoquery)
++    for arg; do
++        case "$arg" in --setopt=reposdir=*) dir="${arg#--setopt=reposdir=}";; esac
++    done
++    cat "$dir/keys/RPM-GPG-KEY-test"
++    ;;
++esac
++''')
++
++    def run_script(self, keys, action='query', cwd=None):
++        repo = ['[test]', f'gpgkey=file://{KEYS_DIR}RPM-GPG-KEY-test',
++                WRAPPER_BEGIN]
++        for path, content in keys:
++            repo += ['#' + path, '#' + base64.b64encode(content).decode()]
++        repo.append(WRAPPER_END)
++        stdin = 'template-name\n---\n' + '\n'.join(repo) + '\n'
++        return subprocess.run(['bash', REPO_QUERY, action],
++                              input=stdin.encode(), env=self.env, cwd=cwd,
++                              capture_output=True, timeout=60, check=False)
++
++    def test_000_key_extracted(self):
++        result = self.run_script(
++            [(KEYS_DIR + 'RPM-GPG-KEY-test', b'test key\n')])
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual(result.stdout, b'test key\n')
++
++    def test_010_key_outside_keys_dir_rejected(self):
++        escaped = os.path.join(self.env['TMPDIR'], 'escaped')
++        outside = os.path.join(self.tmp, 'outside')
++        for path in (KEYS_DIR + '../../escaped', outside):
++            with self.subTest(path=path):
++                result = self.run_script([(path, b'data\n')])
++                self.assertNotEqual(result.returncode, 0)
++                self.assertFalse(os.path.exists(escaped))
++                self.assertFalse(os.path.exists(outside))
++
++    def test_020_mirror_urls_not_globbed(self):
++        log = os.path.join(self.tmp, 'curl.log')
++        self.env['CURL_LOG'] = log
++        self.stub('curl', '''
++while [ $# -gt 0 ]; do
++    [ "$1" = -L ] && printf '%s\\n' "$2" >> "$CURL_LOG"
++    shift
++done
++exit 22
++''')
++        cwd = os.path.join(self.tmp, 'cwd')
++        os.mkdir(cwd)
++        open(os.path.join(cwd, 'mirror1'), 'w', encoding='ascii').close()
++        result = self.run_script([], action='download', cwd=cwd)
++        self.assertEqual(result.returncode, 1, result.stderr)
++        with open(log, encoding='ascii') as urls:
++            self.assertEqual(sorted(urls.read().splitlines()),
++                             ['mirror?', 'other'])
++
++
++if __name__ == '__main__':
++    unittest.main()
+-- 
+2.43.0
+
+
+From 18536291a36ee47632a086bfa6668cc34df2aa90 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 22:45:48 +0000
+Subject: [PATCH 2/2] fix(firewall): fail closed on teardown/script error,
+ handle NM down/dns-change, load ipv6-disabled nft
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ network/qubes-iptables            |   2 +-
+ network/qubes-nmhook              |   6 +-
+ qubesagent/firewall.py            |  34 +++++++-
+ qubesagent/test_firewall.py       |   9 ++-
+ qubesagent/test_firewall_leaks.py | 129 ++++++++++++++++++++++++++++++
+ 5 files changed, 171 insertions(+), 9 deletions(-)
+ create mode 100644 qubesagent/test_firewall_leaks.py
+
+diff --git a/network/qubes-iptables b/network/qubes-iptables
+index 402d2f4..762b0e4 100755
+--- a/network/qubes-iptables
++++ b/network/qubes-iptables
+@@ -35,7 +35,7 @@ start () {
+         ipv6_enabled=true
+     fi
+     # if IPv6 is disabled, load alternative rules file
+-    if [ "$ipt" = "ip6tables" ] && [ -z "$ipv6_enabled" ]; then
++    if [ "$ipt" = "ipv6" ] && [ -z "$ipv6_enabled" ]; then
+         IPTABLES_DATA=$IPTABLES_DATA_DIR/qubes-${ipt}-disabled.nft
+     fi
+     # Do not start if there is no config file.
+diff --git a/network/qubes-nmhook b/network/qubes-nmhook
+index 322b8fd..d856c24 100755
+--- a/network/qubes-nmhook
++++ b/network/qubes-nmhook
+@@ -4,7 +4,8 @@
+ # shellcheck source=init/functions
+ . /usr/lib/qubes/init/functions
+ 
+-if [ "$2" = "up" ] || [ "$2" = "vpn-up" ] || [ "$2" = "vpn-down" ] || [ "$2" = "dhcp4-change" ]; then
++case "$2" in
++    up|down|vpn-up|vpn-down|dhcp4-change|dhcp6-change|dns-change)
+     /usr/lib/qubes/qubes-setup-dnat-to-ns
+ 
+     # Do not restart updates proxy if DNS hasn't changed
+@@ -17,4 +18,5 @@ if [ "$2" = "up" ] || [ "$2" = "vpn-up" ] || [ "$2" = "vpn-down" ] || [ "$2" = "
+             service qubes-updates-proxy try-restart
+         fi
+     fi
+-fi
++        ;;
++esac
 diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
 index b7b8c01..310a6d9 100755
 --- a/qubesagent/firewall.py
@@ -1136,177 +1368,6 @@ index 0000000..a6a4d9f
 +
 +if __name__ == "__main__":
 +    unittest.main()
-diff --git a/qubesagent/test_getimgrgba.py b/qubesagent/test_getimgrgba.py
-index 48812fd..c1d1ef9 100644
---- a/qubesagent/test_getimgrgba.py
-+++ b/qubesagent/test_getimgrgba.py
-@@ -22,6 +22,7 @@ Tests the fix for QubesOS/qubes-issues#9145: SVG images without explicit
- width/height attributes should be converted successfully.
- """
- 
-+import glob
- import os
- import shutil
- import subprocess
-@@ -113,6 +114,18 @@ class TestGetImageRGBA(unittest.TestCase):
-         )
-         self.assertNotEqual(result.returncode, 0)
- 
-+    def test_failed_conversion_removes_temp_files(self):
-+        """Temporary image files are removed even if conversion fails."""
-+        before = set(glob.glob('/tmp/qimg-*'))
-+        result = subprocess.run(
-+            [SCRIPT_PATH],
-+            input=b'-\nthis is not an image\n',
-+            capture_output=True,
-+            timeout=10,
-+        )
-+        self.assertNotEqual(result.returncode, 0)
-+        self.assertEqual(set(glob.glob('/tmp/qimg-*')) - before, set())
-+
- 
- if __name__ == '__main__':
-     unittest.main()
-diff --git a/qubesagent/test_rpc_scripts.py b/qubesagent/test_rpc_scripts.py
-new file mode 100644
-index 0000000..aee1ffa
---- /dev/null
-+++ b/qubesagent/test_rpc_scripts.py
-@@ -0,0 +1,137 @@
-+#!/usr/bin/env python3
-+# The Qubes OS Project, https://www.qubes-os.org/
-+#
-+# This program is free software; you can redistribute it and/or
-+# modify it under the terms of the GNU General Public License
-+# as published by the Free Software Foundation; either version 2
-+# of the License, or (at your option) any later version.
-+#
-+# This program is distributed in the hope that it will be useful,
-+# but WITHOUT ANY WARRANTY; without even the implied warranty of
-+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+# GNU General Public License for more details.
-+"""Tests for the qubes.GetAppmenus and qvm-template-repo-query scripts.
-+
-+External commands (whoami, qubesdb-read, dnf5, curl) are replaced with stubs
-+placed first in PATH.
-+"""
-+
-+import base64
-+import os
-+import shutil
-+import subprocess
-+import tempfile
-+import unittest
-+
-+RPC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-+                       '..', 'qubes-rpc')
-+GET_APPMENUS = os.path.join(RPC_DIR, 'qubes.GetAppmenus')
-+REPO_QUERY = os.path.join(RPC_DIR, 'qvm-template-repo-query')
-+
-+WRAPPER_BEGIN = '###!Q!BEGIN-QUBES-WRAPPER!Q!###'
-+WRAPPER_END = '###!Q!END-QUBES-WRAPPER!Q!###'
-+KEYS_DIR = '/etc/qubes/repo-templates/keys/'
-+
-+
-+class ScriptTestCase(unittest.TestCase):
-+    def setUp(self):
-+        self.tmp = tempfile.mkdtemp()
-+        self.addCleanup(shutil.rmtree, self.tmp)
-+        self.bin = os.path.join(self.tmp, 'bin')
-+        os.mkdir(self.bin)
-+        self.env = dict(os.environ,
-+                        PATH=self.bin + ':' + os.environ.get('PATH', ''))
-+
-+    def stub(self, name, body):
-+        path = os.path.join(self.bin, name)
-+        with open(path, 'w', encoding='ascii') as stub:
-+            stub.write('#!/bin/bash\n' + body)
-+        os.chmod(path, 0o755)
-+
-+
-+@unittest.skipUnless(shutil.which('getent'), 'getent not available')
-+class TC_00_GetAppmenus(ScriptTestCase):
-+    def test_000_username_not_evaluated(self):
-+        name = 'nosuchuser$(echo EVALUATED >&2)'
-+        self.stub('whoami', f"echo '{name}'\n")
-+        self.stub('qubesdb-read',
-+                  f"[ \"$1\" = /default-user ] && echo '{name}' || exit 1\n")
-+        data_dir = os.path.join(self.tmp, 'share')
-+        os.mkdir(data_dir)
-+        self.env['XDG_DATA_DIRS'] = data_dir
-+        self.env.pop('XDG_DATA_HOME', None)
-+        result = subprocess.run(['bash', GET_APPMENUS], env=self.env,
-+                                capture_output=True, timeout=60, check=False)
-+        self.assertNotIn(b'EVALUATED', result.stderr)
-+        self.assertEqual(result.returncode, 0, result.stderr)
-+
-+
-+class TC_10_TemplateRepoQuery(ScriptTestCase):
-+    def setUp(self):
-+        super().setUp()
-+        self.env['TMPDIR'] = os.path.join(self.tmp, 'tmp')
-+        os.mkdir(self.env['TMPDIR'])
-+        self.stub('dnf5', '''
-+case "$1" in
-+download)
-+    if [ "$2" = --help ]; then echo '  --allmirrors'; exit 0; fi
-+    printf 'mirror? other'
-+    ;;
-+repoquery)
-+    for arg; do
-+        case "$arg" in --setopt=reposdir=*) dir="${arg#--setopt=reposdir=}";; esac
-+    done
-+    cat "$dir/keys/RPM-GPG-KEY-test"
-+    ;;
-+esac
-+''')
-+
-+    def run_script(self, keys, action='query', cwd=None):
-+        repo = ['[test]', f'gpgkey=file://{KEYS_DIR}RPM-GPG-KEY-test',
-+                WRAPPER_BEGIN]
-+        for path, content in keys:
-+            repo += ['#' + path, '#' + base64.b64encode(content).decode()]
-+        repo.append(WRAPPER_END)
-+        stdin = 'template-name\n---\n' + '\n'.join(repo) + '\n'
-+        return subprocess.run(['bash', REPO_QUERY, action],
-+                              input=stdin.encode(), env=self.env, cwd=cwd,
-+                              capture_output=True, timeout=60, check=False)
-+
-+    def test_000_key_extracted(self):
-+        result = self.run_script(
-+            [(KEYS_DIR + 'RPM-GPG-KEY-test', b'test key\n')])
-+        self.assertEqual(result.returncode, 0, result.stderr)
-+        self.assertEqual(result.stdout, b'test key\n')
-+
-+    def test_010_key_outside_keys_dir_rejected(self):
-+        escaped = os.path.join(self.env['TMPDIR'], 'escaped')
-+        outside = os.path.join(self.tmp, 'outside')
-+        for path in (KEYS_DIR + '../../escaped', outside):
-+            with self.subTest(path=path):
-+                result = self.run_script([(path, b'data\n')])
-+                self.assertNotEqual(result.returncode, 0)
-+                self.assertFalse(os.path.exists(escaped))
-+                self.assertFalse(os.path.exists(outside))
-+
-+    def test_020_mirror_urls_not_globbed(self):
-+        log = os.path.join(self.tmp, 'curl.log')
-+        self.env['CURL_LOG'] = log
-+        self.stub('curl', '''
-+while [ $# -gt 0 ]; do
-+    [ "$1" = -L ] && printf '%s\\n' "$2" >> "$CURL_LOG"
-+    shift
-+done
-+exit 22
-+''')
-+        cwd = os.path.join(self.tmp, 'cwd')
-+        os.mkdir(cwd)
-+        open(os.path.join(cwd, 'mirror1'), 'w', encoding='ascii').close()
-+        result = self.run_script([], action='download', cwd=cwd)
-+        self.assertEqual(result.returncode, 1, result.stderr)
-+        with open(log, encoding='ascii') as urls:
-+            self.assertEqual(sorted(urls.read().splitlines()),
-+                             ['mirror?', 'other'])
-+
-+
-+if __name__ == '__main__':
-+    unittest.main()
+-- 
+2.43.0
+

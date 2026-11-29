@@ -1,3 +1,31 @@
+From e602ba52048cee81d95efe5a179a520070664b1b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 22:05:38 +0000
+Subject: [PATCH] fix: harden paranoid restore cleanup and qubesd error parsing
+
+- backup/dispvm: attempt every cleanup step (management tag removal,
+  DisposableVM removal, storage access revocation, final tagging) even if
+  an earlier one fails, always release the lock, keep the restore error
+  as the primary one, and close the registration pipe even if removing
+  the storage tag fails; report an empty restore log as BackupRestoreError
+- base: reject truncated, unterminated or undecodable error frames from
+  qubesd with QubesDaemonCommunicationError
+- qvm-notes: quote the temporary file name passed to the editor
+- qvm-template: resolve key paths and require them to stay inside the
+  repo-templates keys directory
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/backup/dispvm.py            | 69 ++++++++++++++++++------
+ qubesadmin/base.py                     | 19 ++++---
+ qubesadmin/tests/backup/dispvm.py      | 75 ++++++++++++++++++++++++++
+ qubesadmin/tests/errors.py             | 22 ++++++++
+ qubesadmin/tests/tools/qvm_notes.py    | 31 +++++++++++
+ qubesadmin/tests/tools/qvm_template.py | 38 +++++++++++++
+ qubesadmin/tools/qvm_notes.py          |  4 +-
+ qubesadmin/tools/qvm_template.py       |  9 ++--
+ 8 files changed, 240 insertions(+), 27 deletions(-)
+
 diff --git a/qubesadmin/backup/dispvm.py b/qubesadmin/backup/dispvm.py
 index d06ee41..d77d202 100644
 --- a/qubesadmin/backup/dispvm.py
@@ -406,3 +434,6 @@ index a31c91a..9677e8f 100644
          encoded_key += f"#{base64.b64encode(key.read()).decode('ascii')}\n"
      return encoded_key
  
+-- 
+2.43.0
+
