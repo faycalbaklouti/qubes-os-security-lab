@@ -17,12 +17,13 @@ Every agent, subagent, and DAG node working in `/home/user` or `/srv/qubes-lab` 
 - **Autonomy (`all authorized dont ask`):** Do not stall for routine confirmations; take safe, verified defaults and keep moving.
 
 ## 3. Code Freshness, Scope & Adversarial Verification
-- **Audit latest upstream code & fully updated Qubes OS:** All 21 cloned repositories under `/srv/qubes-lab/repos/` track latest upstream `main`/`master` HEAD (verified 2026-11-29) and are cross-checked against live Qubes OS 4.3.2 (`qubes-core-dom0-4.3.51`, `qubes-core-qrexec-4.3.15`, `Xen 4.19.5`).
+- **Audit latest upstream code & fully updated Qubes OS (`latest` + `security-testing`):** All 21 cloned repositories under `/srv/qubes-lab/repos/` track latest upstream `main`/`master` HEAD, AND the live AWS Qubes OS 4.3.2 test environment (`dom0` + VM templates) MUST be updated with **latest + `security-testing`** repositories (`qubes-dom0-security-testing`, `qubes-vm-*-security-testing`) before finalizing live reproductions so we never report already-patched bugs.
 - **Include NetVM / VPN / Whonix leak surfaces:** Audit both upstream Qubes OS networking/firewall (`qubes-core-agent-linux/network/`, `qubesagent/firewall.py`), `sys-whonix` (`qubes-core-admin-addon-whonix`, `whonix-firewall`, `qubes-app-linux-tor`), AND the most popular Qubes OS Forum NetVM guides sorted by views (`https://forum.qubes-os.org/c/guides/14?ascending=false&order=views`).
 - **Adversarially challenge EVERY claim and patch:** Run skeptical adversarial verifier subagents on capable models (`anthropic/claude-fable-5-2` and direct `google/gemini-4-carbon`) to actively try to refute/downgrade findings, verify threat-model placement, and catch patch regressions.
-- **Strict verification & defensive discipline:**
+- **Strict verification, reproducible PoCs, & code discipline:**
   - Every patch must be minimal, committed cleanly on `fix/security-hardening` (`GIT_MASTER=1`, `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>`), exported to `/srv/qubes-lab/patches/<repo>.patch`, and proven with **pre-fix failing -> post-fix passing** deterministic tests (`-Wall -Wextra -Werror -fsanitize=address,undefined` for C, `pytest` for Python, `sh -n`/`bash -n` for shell, live `nft -c -f -` / dom0 verification where applicable).
-  - Never suppress compiler warnings, skip failing tests, invent findings, commit secrets (`/home/user/aws`, `/home/user/ghub`, SSH private keys), or ship weaponized exploit scripts. Provide **concrete immediate defensive workarounds** + deterministic regression tests for every issue.
+  - Never suppress compiler warnings, skip failing tests, invent findings, or commit secrets (`/home/user/aws`, `/home/user/ghub`, SSH private keys).
+  - Provide **verified PoCs**, **easy "Am I affected?" self-check commands**, **immediate workarounds**, and **post-mitigation verify commands** for every finding and VPN/Whonix leak so users can assess real impact on their own system and confirm their mitigation took effect.
 
 ## 4. Public GitHub Publication & Most-Critical-First File Organization
 - **Repository:** `https://github.com/faycalbaklouti/qubes-os-security-lab` (publish all verified advisories, patches, evidence, workarounds, and QSB supporting material directly on GitHub; run a secret regex scan before every `git push`).
@@ -33,7 +34,7 @@ Every agent, subagent, and DAG node working in `/home/user` or `/srv/qubes-lab` 
   1. `advisories/01-in-qubes-threat-model-qsb/` — Cross-qube / untrusted-qube -> dom0, vault, global clipboard, firewall fail-open, or Tor/Whonix isolation breaches qualifying for official QSBs.
   2. `advisories/02-outside-threat-model-worth-fixing/` — Intra-VM root/non-root bugs (outside Qubes's standard passwordless-root VM boundary), dom0-local admin/XML/boot/suspend bugs, and backup/update tooling defects still worth fixing upstream.
   3. `advisories/03-community-vpn-guides-leaks/` — Popularity-ranked Qubes Forum VPN/NetVM guide leak audits & fail-closed reference configs.
-  4. `advisories/WORKAROUNDS.md` — Immediately deployable defensive workarounds for Qubes OS 4.3.2 administrators.
+  4. `advisories/WORKAROUNDS.md` — Immediately deployable workarounds with easy "Am I affected?" self-check commands, verified PoCs, and post-mitigation verification checks for Qubes OS 4.3.2 administrators.
 
 ## 5. OmO Memory & Continuity
 - Keep `/home/user/.omo/omo.jsonc` memory active (`memory.recall.enabled: true`, `memory.reflection.trigger: { on_compaction: true, step_count: 15 }`).
