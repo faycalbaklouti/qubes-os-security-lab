@@ -1074,7 +1074,7 @@ index 0000000..aee1ffa
 2.43.0
 
 
-From 6c326eb85e16b7e9cad372d6aa358aa3782d1e41 Mon Sep 17 00:00:00 2001
+From d1ddb7b51fb52bf4c046f568286f86b21b8abf00 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:45:48 +0000
 Subject: [PATCH 2/2] fix(firewall): fail closed on teardown/script error,
@@ -1085,10 +1085,10 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  network/qubes-iptables            |   2 +-
  network/qubes-nmhook              |   6 +-
  qubes-rpc/tests/test-tar2qfile.c  |   1 +
- qubesagent/firewall.py            |  34 ++++++-
+ qubesagent/firewall.py            |  42 ++++++++-
  qubesagent/test_firewall.py       |   9 +-
  qubesagent/test_firewall_leaks.py | 145 ++++++++++++++++++++++++++++++
- 6 files changed, 188 insertions(+), 9 deletions(-)
+ 6 files changed, 196 insertions(+), 9 deletions(-)
  create mode 100644 qubesagent/test_firewall_leaks.py
 
 diff --git a/network/qubes-iptables b/network/qubes-iptables
@@ -1135,7 +1135,7 @@ index f403d53..b328fc6 100644
   * Regression tests for tar2qfile error handling.
   *
 diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
-index b7b8c01..310a6d9 100755
+index b7b8c01..5d46781 100755
 --- a/qubesagent/firewall.py
 +++ b/qubesagent/firewall.py
 @@ -103,14 +103,30 @@ class FirewallWorker(object):
@@ -1171,14 +1171,20 @@ index b7b8c01..310a6d9 100755
  
      def read_rules(self, target):
          """Read rules from QubesDB and return them as a list of dicts"""
-@@ -647,8 +663,16 @@ class NftablesWorker(FirewallWorker):
+@@ -647,8 +663,22 @@ class NftablesWorker(FirewallWorker):
          else:
              self.apply_rules_family(source, rules, 4)
  
 +    def fail_closed_forwarding(self):
 +        self.run_nft(
-+            'add rule ip qubes custom-forward iifgroup 2 drop\n'
-+            'add rule ip6 qubes custom-forward iifgroup 2 drop\n'
++            'table inet qubes-firewall-script-failed {}\n'
++            'delete table inet qubes-firewall-script-failed\n'
++            'table inet qubes-firewall-script-failed {\n'
++            '  chain forward {\n'
++            '    type filter hook forward priority filter; policy accept;\n'
++            '    iifgroup 2 drop\n'
++            '  }\n'
++            '}\n'
 +        )
 +
      def init(self):
@@ -1188,7 +1194,12 @@ index b7b8c01..310a6d9 100755
              'table {family} qubes-firewall {{\n'
              '  set dns-addr {{\n'
              '    type ipv{family_num}_addr\n'
-@@ -680,9 +704,11 @@ class NftablesWorker(FirewallWorker):
+@@ -677,12 +707,16 @@ class NftablesWorker(FirewallWorker):
+                 family_num=family_num,
+                 family='ip6' if family_num == 6 else 'ip')
+             for family_num in (4, 6))
++        nft_init += ('table inet qubes-firewall-script-failed {}\n'
++                     'delete table inet qubes-firewall-script-failed\n')
          self.run_nft(nft_init)
  
      def cleanup(self):
@@ -1245,7 +1256,7 @@ index 2afafa5..d995df9 100644
          super(FirewallWorker, self.obj).run_user_script()
 diff --git a/qubesagent/test_firewall_leaks.py b/qubesagent/test_firewall_leaks.py
 new file mode 100644
-index 0000000..4da50a7
+index 0000000..cc24cd6
 --- /dev/null
 +++ b/qubesagent/test_firewall_leaks.py
 @@ -0,0 +1,145 @@
@@ -1301,8 +1312,8 @@ index 0000000..4da50a7
 +        ):
 +            worker.run_user_script()
 +        joined = "\n".join(worker.loaded_rules)
-+        self.assertIn("add rule ip qubes custom-forward iifgroup 2 drop", joined)
-+        self.assertIn("add rule ip6 qubes custom-forward iifgroup 2 drop", joined)
++        self.assertIn("table inet qubes-firewall-script-failed", joined)
++        self.assertIn("iifgroup 2 drop", joined)
 +
 +    def test_f2_firewall_dir_script_failure_triggers_fail_closed_forwarding(self):
 +        worker = RecordingNftWorker()
@@ -1318,8 +1329,8 @@ index 0000000..4da50a7
 +            ):
 +                worker.run_firewall_dir()
 +        joined = "\n".join(worker.loaded_rules)
-+        self.assertIn("add rule ip qubes custom-forward iifgroup 2 drop", joined)
-+        self.assertIn("add rule ip6 qubes custom-forward iifgroup 2 drop", joined)
++        self.assertIn("table inet qubes-firewall-script-failed", joined)
++        self.assertIn("iifgroup 2 drop", joined)
 +
 +    def test_f2_successful_user_script_does_not_block_forwarding(self):
 +        worker = RecordingNftWorker()

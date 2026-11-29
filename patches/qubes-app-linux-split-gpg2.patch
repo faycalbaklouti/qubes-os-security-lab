@@ -1,4 +1,4 @@
-From a07257e2285e14530f2bd5700f523c38e2f1e665 Mon Sep 17 00:00:00 2001
+From 3d0eb88bd284b50cc6b02580059b0f3c9e986370 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:17:12 +0000
 Subject: [PATCH] Harden client request handling and key descriptions
@@ -21,13 +21,13 @@ Add splitgpg2/test_hardening.py with regression tests for each case.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- splitgpg2/__init__.py       |  56 +++++++---
- splitgpg2/test_hardening.py | 205 ++++++++++++++++++++++++++++++++++++
- 2 files changed, 249 insertions(+), 12 deletions(-)
+ splitgpg2/__init__.py       |  58 +++++++---
+ splitgpg2/test_hardening.py | 206 ++++++++++++++++++++++++++++++++++++
+ 2 files changed, 252 insertions(+), 12 deletions(-)
  create mode 100644 splitgpg2/test_hardening.py
 
 diff --git a/splitgpg2/__init__.py b/splitgpg2/__init__.py
-index 034c85e..22e6543 100755
+index 034c85e..58af55f 100755
 --- a/splitgpg2/__init__.py
 +++ b/splitgpg2/__init__.py
 @@ -257,6 +257,7 @@ class GpgServer:
@@ -63,16 +63,17 @@ index 034c85e..22e6543 100755
          # pylint: disable=protected-access
          cast(Any, self.client_reader)._transport.close()
          self.client_writer.close()
-@@ -527,6 +530,8 @@ class GpgServer:
+@@ -527,6 +530,9 @@ class GpgServer:
              except KeyError as e:
                  raise Filtered from e
              await command(untrusted_args=untrusted_args)
 +            # wait for the client to read responses before the next command
-+            await self.client_writer.drain()
++            if not self.closed and not self.client_writer.is_closing():
++                await self.client_writer.drain()
          except Filtered as e:
              self.log.exception(e)
              self.close_on_filtered_error(e)
-@@ -838,12 +843,16 @@ class GpgServer:
+@@ -838,12 +844,16 @@ class GpgServer:
                  subkey_desc = b''
              assert key is not None, 'no key?'
  
@@ -95,7 +96,7 @@ index 034c85e..22e6543 100755
  
          assert self.agent_writer is not None, "no writer?"
          self.agent_write(b'SETKEYDESC %s\n' % self.percent_plus_escape(desc), self.agent_writer)
-@@ -870,7 +879,7 @@ class GpgServer:
+@@ -870,7 +880,7 @@ class GpgServer:
              char = match.group(1)
              if char in char_map:
                  return char_map[char]
@@ -104,7 +105,7 @@ index 034c85e..22e6543 100755
  
  
          return re.sub(rb'\\(\\|n|r|f|v|b|0|x[0-9a-f]{2})', map_back, escaped)
-@@ -888,6 +897,25 @@ class GpgServer:
+@@ -888,6 +898,25 @@ class GpgServer:
              return b'%%%02x' % char
          return b''.join(esc(c) for c in to_escape)
  
@@ -130,15 +131,16 @@ index 034c85e..22e6543 100755
      def update_keygrip_map(self) -> None:
          out = subprocess.check_output([
              'gpg', *self.homedir_opts(), '--list-secret-keys', '--with-colons'
-@@ -1118,6 +1146,7 @@ class GpgServer:
+@@ -1118,6 +1147,8 @@ class GpgServer:
          if untrusted_res in (b'D', b'S'):
              # passthrough to the client
              self.client_write(untrusted_line + b'\n')
-+            await self.client_writer.drain()
++            if not self.closed and not self.client_writer.is_closing():
++                await self.client_writer.drain()
              return True
          if untrusted_res in (b'OK', b'ERR'):
              # passthrough to the client and signal command complete
-@@ -1280,17 +1309,20 @@ class GpgServer:
+@@ -1280,17 +1311,20 @@ class GpgServer:
              sanitize_int(untrusted_bits, 1024, 4096)
  
          def check_curve_flags(untrusted_curve: bytes, untrusted_flags: List['SExpr']) -> None:
@@ -165,10 +167,10 @@ index 034c85e..22e6543 100755
              if b'comp' not in untrusted_flags:
 diff --git a/splitgpg2/test_hardening.py b/splitgpg2/test_hardening.py
 new file mode 100644
-index 0000000..a4c860e
+index 0000000..c795168
 --- /dev/null
 +++ b/splitgpg2/test_hardening.py
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,206 @@
 +#!/usr/bin/python3
 +#
 +# Regression tests for input handling hardening in split-gpg2.
@@ -186,6 +188,7 @@ index 0000000..a4c860e
 +# You should have received a copy of the GNU Lesser General Public License along
 +# with this program; if not, see <http://www.gnu.org/licenses/>.
 +
++import logging
 +import asyncio  # noqa: ANYIO_OK
 +import contextlib
 +import typing
