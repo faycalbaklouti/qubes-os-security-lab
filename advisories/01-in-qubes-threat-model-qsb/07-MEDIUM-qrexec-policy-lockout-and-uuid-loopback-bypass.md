@@ -3,7 +3,7 @@
 - **Date:** 2026-11-29
 - **Component:** `QubesOS/qubes-core-qrexec` (commit `662cbf0`, 4.4.2)
 - **Severity:** **MEDIUM** (system-wide qrexec DoS/lockout + loopback policy bypass + dom0 daemon crashes/OOB read)
-- **Audit Report:** [audit/phase1/qrexec.md](../audit/phase1/qrexec.md)
+- **Audit Report:** [audit/phase1/qrexec.md](../../audit/phase1/qrexec.md)
 
 ## Summary
 

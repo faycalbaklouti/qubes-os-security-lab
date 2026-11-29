@@ -5,7 +5,7 @@
   - `QubesOS/qubes-core-agent-linux` (`qubesagent/firewall.py`, `network/qubes-nmhook`, `network/qubes-iptables`, `network/vif-route-qubes`, `network/setup-ip`, `network/qubes-ipv6.nft`)
   - Common Qubes OS R4.2/R4.3 Forum VPN ProxyVM (`sys-vpn`) guides (Forum topics `19141`, `38632`, `35168`, `19061`)
 - **Severity:** **HIGH** (cleartext IPv4/IPv6/DNS de-anonymization & killswitch fail-open)
-- **Full Technical Report:** [audit/phase2/vpn-netvm-leaks.md](../audit/phase2/vpn-netvm-leaks.md)
+- **Full Technical Report:** [audit/phase2/vpn-netvm-leaks.md](../../audit/phase2/vpn-netvm-leaks.md)
 
 ## Summary
 
@@ -38,7 +38,8 @@ Audit of upstream Qubes OS R4.3 networking/firewall services together with the m
 
 ```text
 '; ( echo "IyEvYmluL2Jhc2gKZWNobyAiPT09IExJVkUgUVVCRVMgNC4zLjIgUkVQUk86IEY5IChxdWJlcy1pcHY2LWRpc2FibGVkLm5mdCBuZXZlciBsb2FkZWQpID09PSIKcXZtLXJ1biAtdSByb290IC0tcGFzcy1pbyBzeXMtZmlyZXdhbGwgJwplY2hvICJpcHY2IGZlYXR1cmUgLyBxdWJlc2RiOiIKcXViZXNkYi1yZWFkIC9xdWJlcy1pcHY2IDI+JjEgfHwgZWNobyAiKHVuc2V0IC0gaXB2NiBkaXNhYmxlZCkiCmVjaG8gIm5mdCBsaXN0IHRhYmxlIGlwNiBxYnMtZmlsdGVyOiIKbmZ0IGxpc3QgdGFibGUgaXA2IHFicy1maWx0ZXIgMj4mMSB8fCB0cnVlCmVjaG8gIm5mdCBsaXN0IGNoYWluIGlwNiBxdWJlcyBmb3J3YXJkOiIKbmZ0IGxpc3QgY2hhaW4gaXA2IHF1YmVzIGZvcndhcmQgMj4mMSB8fCB0cnVlCicKZWNobyAiPT09IExJVkUgUVVCRVMgNC4zLjIgUkVQUk86IEYxIChzeXN0ZW1jdGwgc3RvcCBxdWJlcy1maXJld2FsbCBkZWxldGVzIHRhYmxlcyAtPiBmYWlsLW9wZW4hKSA9PT0iCnF2bS1ydW4gLXUgcm9vdCAtLXBhc3MtaW8gc3lzLWZpcmV3YWxsICcKZWNobyAiW0JFRk9SRSBzdG9wXSBuZnQgbGlzdCB0YWJsZXM6IgpuZnQgbGlzdCB0YWJsZXMKc3lzdGVtY3RsIHN0b3AgcXViZXMtZmlyZXdhbGwKZWNobyAiW0FGVEVSIHN0b3BdIG5mdCBsaXN0IHRhYmxlczoiCm5mdCBsaXN0IHRhYmxlcwplY2hvICJbQUZURVIgc3RvcF0gbmZ0IGxpc3QgY2hhaW4gaXAgcXViZXMtZmlyZXdhbGwgZm9yd2FyZDoiCm5mdCBsaXN0IGNoYWluIGlwIHF1YmVzLWZpcmV3YWxsIGZvcndhcmQgMj4mMSB8fCB0cnVlCmVjaG8gIltBRlRFUiBzdG9wXSByZW1haW5pbmcgaXAgcXViZXMgZm9yd2FyZCBwb2xpY3k6IgpuZnQgbGlzdCBjaGFpbiBpcCBxdWJlcyBmb3J3YXJkCnN5c3RlbWN0bCBzdGFydCBxdWJlcy1maXJld2FsbAplY2hvICJbUkVTVE9SRURdIG5mdCBsaXN0IHRhYmxlczoiCm5mdCBsaXN0IHRhYmxlcwonCg==" | base64 -d | bash ); rc=$?; printf '\n%s:%d\n' '__END_0c4d43bde8__' "$rc"
-[?2004l__BEGIN_0c4d43bde8__
+[?2004l
+__BEGIN_0c4d43bde8__
 === LIVE QUBES 4.3.2 REPRO: F9 (qubes-ipv6-disabled.nft never loaded) ===
 [0;31m[0;31mipv6 feature / qubesdb:
 Failed to read /qubes-ipv6

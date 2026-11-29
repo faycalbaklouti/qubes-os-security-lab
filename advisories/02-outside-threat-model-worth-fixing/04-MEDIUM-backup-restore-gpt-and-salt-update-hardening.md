@@ -7,14 +7,14 @@
   - `QubesOS/qubes-linux-utils` (base `a760ba7`, fixed in `6541d3f`)
   - `QubesOS/qubes-mgmt-salt-dom0-update` (base `320420b`, fixed in `7cf56a0`)
 - **Severity:** **MEDIUM** (backup isolation teardown leak, silent restore truncation, key-path confinement bypass, boot GPT integrity/error handling, dom0 update freshness)
-- **Audit Reports:** [audit/phase1/core-agent.md](../audit/phase1/core-agent.md), [audit/phase1/linux-utils.md](../audit/phase1/linux-utils.md), [audit/phase2/admin-salt.md](../audit/phase2/admin-salt.md)
+- **Audit Reports:** [audit/phase1/core-agent.md](../../audit/phase1/core-agent.md), [audit/phase1/linux-utils.md](../../audit/phase1/linux-utils.md), [audit/phase2/admin-salt.md](../../audit/phase2/admin-salt.md)
 - **Verified Patches & Evidence:**
-  - [patches/qubes-core-admin-client.patch](../patches/qubes-core-admin-client.patch)
-  - [patches/qubes-core-agent-linux.patch](../patches/qubes-core-agent-linux.patch)
-  - [patches/qubes-linux-utils.patch](../patches/qubes-linux-utils.patch)
-  - [patches/qubes-mgmt-salt-dom0-update.patch](../patches/qubes-mgmt-salt-dom0-update.patch)
-  - [patches/core-agent-admin-client-evidence.md](../patches/core-agent-admin-client-evidence.md)
-  - [patches/qubesdb-linux-utils-evidence.md](../patches/qubesdb-linux-utils-evidence.md)
+  - [patches/qubes-core-admin-client.patch](../../patches/qubes-core-admin-client.patch)
+  - [patches/qubes-core-agent-linux.patch](../../patches/qubes-core-agent-linux.patch)
+  - [patches/qubes-linux-utils.patch](../../patches/qubes-linux-utils.patch)
+  - [patches/qubes-mgmt-salt-dom0-update.patch](../../patches/qubes-mgmt-salt-dom0-update.patch)
+  - [patches/core-agent-admin-client-evidence.md](../../patches/core-agent-admin-client-evidence.md)
+  - [patches/qubesdb-linux-utils-evidence.md](../../patches/qubesdb-linux-utils-evidence.md)
 
 ## Summary
 

@@ -3,7 +3,7 @@
 - **Date:** 2026-11-29
 - **Component:** `QubesOS/qubes-gui-agent-linux` (commit `2ff799ab85421dcbb34a2983c8c4e23dd611fc28`, 4.4.2)
 - **Severity:** **HIGH** (in-qube local privilege escalation to root `qubes-gui` + privacy-control bypass)
-- **Audit Report:** [audit/phase1/gui-agent.md](../audit/phase1/gui-agent.md)
+- **Audit Report:** [audit/phase1/gui-agent.md](../../audit/phase1/gui-agent.md)
 
 ## Summary
 

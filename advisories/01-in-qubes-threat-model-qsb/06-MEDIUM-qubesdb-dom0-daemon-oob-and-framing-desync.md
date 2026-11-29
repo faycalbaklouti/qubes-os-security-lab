@@ -3,10 +3,10 @@
 - **Date:** 2026-11-29
 - **Component:** `QubesOS/qubes-core-qubesdb` (base `0e21ba3`, fixed in `8364db1`)
 - **Severity:** **MEDIUM** (daemon OOB read, OOM NULL deref, protocol framing desync, client/Python concurrency race)
-- **Audit Report:** [audit/phase1/qubesdb.md](../audit/phase1/qubesdb.md)
+- **Audit Report:** [audit/phase1/qubesdb.md](../../audit/phase1/qubesdb.md)
 - **Verified Patch & Evidence:**
-  - [patches/qubes-core-qubesdb.patch](../patches/qubes-core-qubesdb.patch)
-  - [patches/qubesdb-linux-utils-evidence.md](../patches/qubesdb-linux-utils-evidence.md)
+  - [patches/qubes-core-qubesdb.patch](../../patches/qubes-core-qubesdb.patch)
+  - [patches/qubesdb-linux-utils-evidence.md](../../patches/qubesdb-linux-utils-evidence.md)
 
 ## Summary
 

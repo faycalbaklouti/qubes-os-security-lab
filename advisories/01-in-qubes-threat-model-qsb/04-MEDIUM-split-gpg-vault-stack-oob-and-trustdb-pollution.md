@@ -6,12 +6,12 @@
   - `QubesOS/qubes-app-linux-split-gpg2` (base `506ed5d`, fixed in `dcb9db5`)
   - `QubesOS/qubes-app-linux-gpg-sign` (base `22cf787`, fixed in `af069f3`)
 - **Severity:** **MEDIUM** (vault-side stack OOB write & cross-client GPG trust database poisoning)
-- **Audit Report:** [audit/phase2/split-gpg.md](../audit/phase2/split-gpg.md)
+- **Audit Report:** [audit/phase2/split-gpg.md](../../audit/phase2/split-gpg.md)
 - **Verified Patches & Evidence:**
-  - [patches/qubes-app-linux-split-gpg.patch](../patches/qubes-app-linux-split-gpg.patch)
-  - [patches/qubes-app-linux-split-gpg2.patch](../patches/qubes-app-linux-split-gpg2.patch)
-  - [patches/qubes-app-linux-gpg-sign.patch](../patches/qubes-app-linux-gpg-sign.patch)
-  - [patches/split-gpg-evidence.md](../patches/split-gpg-evidence.md)
+  - [patches/qubes-app-linux-split-gpg.patch](../../patches/qubes-app-linux-split-gpg.patch)
+  - [patches/qubes-app-linux-split-gpg2.patch](../../patches/qubes-app-linux-split-gpg2.patch)
+  - [patches/qubes-app-linux-gpg-sign.patch](../../patches/qubes-app-linux-gpg-sign.patch)
+  - [patches/split-gpg-evidence.md](../../patches/split-gpg-evidence.md)
 
 ## Summary
 

@@ -5,11 +5,11 @@
   - `QubesOS/qubes-app-u2f` (base `c3e581b`, fixed in `6199b24`)
   - `QubesOS/qubes-app-linux-usb-proxy` (base `e15ab90`, fixed in `01acd24`)
 - **Severity:** **MEDIUM** (heap OOB read & admin security policy bypass)
-- **Audit Report:** [audit/phase2/usb-u2f.md](../audit/phase2/usb-u2f.md)
+- **Audit Report:** [audit/phase2/usb-u2f.md](../../audit/phase2/usb-u2f.md)
 - **Verified Patches & Evidence:**
-  - [patches/qubes-app-u2f.patch](../patches/qubes-app-u2f.patch)
-  - [patches/qubes-app-linux-usb-proxy.patch](../patches/qubes-app-linux-usb-proxy.patch)
-  - [patches/u2f-usb-evidence.md](../patches/u2f-usb-evidence.md)
+  - [patches/qubes-app-u2f.patch](../../patches/qubes-app-u2f.patch)
+  - [patches/qubes-app-linux-usb-proxy.patch](../../patches/qubes-app-linux-usb-proxy.patch)
+  - [patches/u2f-usb-evidence.md](../../patches/u2f-usb-evidence.md)
 
 ## Summary
 

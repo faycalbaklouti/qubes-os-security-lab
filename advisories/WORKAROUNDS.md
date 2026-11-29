@@ -26,7 +26,7 @@ rpm -q qubes-core-dom0 qubes-core-qrexec-dom0 qubes-gui-dom0 qubes-core-admin-ad
 ## PART 1 - In Official Qubes Threat Model (QSB-Qualifying)
 
 ### 1. `qubes-firewall` Stop/Restart Fail-Open (F1), Silent User-Script Failure (F2), Missing IPv6 Drop (F9), & Stale Conntrack (F7)
-- **Advisory:** [01-HIGH-qubes-firewall-fail-open-and-vpn-leaks.md](01-in-qubes-threat-model-qsb/01-HIGH-qubes-firewall-fail-open-and-vpn-leaks.md)
+- **Advisory:** [01-HIGH-qubes-firewall-fail-open-and-vpn-leaks.md](01-in-qubes-threat-model-qsb/01-HIGH-qubes-firewall-fail-open-and-nmhook-leaks.md)
 - **Patch:** [qubes-core-agent-linux-firewall-leaks.patch](../patches/qubes-core-agent-linux-firewall-leaks.patch)
 - **Live-verified on:** Qubes OS 4.3.2 (`qubes-core-agent-networking-4.3.47-1.fc44.noarch`, `nftables-1.1.6`).
 
@@ -91,7 +91,7 @@ qvm-run -p -u root sys-firewall 'nft list table ip6 qubes-ipv6-block 2>/dev/null
 ---
 
 ### 2. `qubes-core-admin` / `qmemman` Untrusted Guest DoS via 310-Digit Meminfo (M1)
-- **Advisory:** [02-HIGH-qmemman-untrusted-guest-dos-and-dom0-admin.md](01-in-qubes-threat-model-qsb/02-HIGH-qmemman-untrusted-guest-dos-and-dom0-admin.md)
+- **Advisory:** [02-HIGH-qmemman-untrusted-guest-dos-and-dom0-admin.md](01-in-qubes-threat-model-qsb/05-MEDIUM-core-admin-dom0-qmemman-block-vmupdate-dos.md)
 
 **Am I affected? (Run in `dom0`):**
 ```bash
@@ -127,7 +127,7 @@ systemctl show -p Restart qubes-qmemman.service | grep -q "Restart=always" && ec
 ---
 
 ### 3. `qubes-gui-daemon` Cross-Qube Clipboard Spoofing, Memory Exhaustion, & Icon Receiver (F1-F8)
-- **Advisory:** [03-HIGH-gui-daemon-clipboard-spoofing-and-dom0-memory-leak.md](01-in-qubes-threat-model-qsb/03-HIGH-gui-daemon-clipboard-spoofing-and-dom0-memory-leak.md)
+- **Advisory:** [03-HIGH-gui-daemon-clipboard-spoofing-and-dom0-memory-leak.md](01-in-qubes-threat-model-qsb/03-MEDIUM-gui-daemon-dom0-clipboard-injection-and-memory-leak.md)
 
 **Am I affected? (Run in `dom0`):**
 ```bash
@@ -154,7 +154,7 @@ qvm-features untrusted gui-allow-utf8-titles
 ---
 
 ### 4. Split-GPG / Split-GPG2 / GPG-Sign Vault Boundary Hardening
-- **Advisory:** [04-HIGH-split-gpg-vault-boundary-hardening.md](01-in-qubes-threat-model-qsb/04-HIGH-split-gpg-vault-boundary-hardening.md)
+- **Advisory:** [04-HIGH-split-gpg-vault-boundary-hardening.md](01-in-qubes-threat-model-qsb/04-MEDIUM-split-gpg-vault-stack-oob-and-trustdb-pollution.md)
 - **Patches:** [split-gpg](../patches/qubes-app-linux-split-gpg.patch) | [split-gpg2](../patches/qubes-app-linux-split-gpg2.patch) | [gpg-sign](../patches/qubes-app-linux-gpg-sign.patch)
 
 **Am I affected? (Run in `dom0`):**
@@ -184,7 +184,7 @@ grep -n "qubes\.Gpg" /etc/qubes/policy.d/30-user-gpg.policy
 ---
 
 ### 5. `qubes-app-u2f` & `qubes-app-linux-usb-proxy` Cross-VM Device Boundary Hardening
-- **Advisory:** [05-MEDIUM-u2f-and-usb-proxy-boundary-hardening.md](01-in-qubes-threat-model-qsb/05-MEDIUM-u2f-and-usb-proxy-boundary-hardening.md)
+- **Advisory:** [05-MEDIUM-u2f-and-usb-proxy-boundary-hardening.md](01-in-qubes-threat-model-qsb/08-MEDIUM-u2f-ctap2-disable-policy-bypass.md)
 - **Patches:** [u2f](../patches/qubes-app-u2f.patch) | [usb-proxy](../patches/qubes-app-linux-usb-proxy.patch)
 
 **Am I affected? (Run in `dom0`):**
@@ -214,7 +214,7 @@ grep -n "u2f.Register" /etc/qubes/policy.d/30-user-u2f.policy
 ---
 
 ### 6. `qubes-core-qubesdb` & `qubes-linux-utils` Daemon/Helper Boundary Hardening
-- **Advisory:** [06-MEDIUM-qubesdb-and-linux-utils-boundary-hardening.md](01-in-qubes-threat-model-qsb/06-MEDIUM-qubesdb-and-linux-utils-boundary-hardening.md)
+- **Advisory:** [06-MEDIUM-qubesdb-and-linux-utils-boundary-hardening.md](01-in-qubes-threat-model-qsb/06-MEDIUM-qubesdb-dom0-daemon-oob-and-framing-desync.md)
 - **Patches:** [qubesdb](../patches/qubes-core-qubesdb.patch) | [linux-utils](../patches/qubes-linux-utils.patch)
 
 **Am I affected? (Run in `dom0`):**
@@ -259,7 +259,7 @@ grep -rn "policy\." /etc/qubes/policy.d/ 2>/dev/null | grep -v "^#"
 ---
 
 ### 8. `qubes-core-admin-addon-whonix` Clearnet NetVM Guard, Custom Gateway Preservation, & `@dispvm` Update Proxy Guard
-- **Advisory:** [08-MEDIUM-whonix-addon-clearnet-netvm-and-update-proxy.md](01-in-qubes-threat-model-qsb/08-MEDIUM-whonix-addon-clearnet-netvm-and-update-proxy.md)
+- **Advisory:** [08-MEDIUM-whonix-addon-clearnet-netvm-and-update-proxy.md](01-in-qubes-threat-model-qsb/02-HIGH-qubes-whonix-netvm-dispvm-and-gateway-leaks.md)
 - **Patch:** [qubes-core-admin-addon-whonix.patch](../patches/qubes-core-admin-addon-whonix.patch) (**4/4 pytest PASS**)
 
 **Am I affected? (Run in `dom0`):**
@@ -288,7 +288,7 @@ qvm-prefs anon-whonix netvm | grep -qx "sys-whonix" && echo "OK: anon-whonix str
 ## PART 2 - Outside Official Qubes Threat Model (Still Worth Fixing)
 
 ### 9. Intra-VM Local Hardening (`qubes-core-agent-linux` & `qubes-gui-agent-linux`)
-- **Advisory:** [01-HIGH-IN-VM-core-agent-and-gui-agent-local-hardening.md](02-outside-threat-model-worth-fixing/01-HIGH-IN-VM-core-agent-and-gui-agent-local-hardening.md) | **Patch:** [qubes-core-agent-linux.patch](../patches/qubes-core-agent-linux.patch)
+- **Advisory:** [01-HIGH-IN-VM-core-agent-and-gui-agent-local-hardening.md](02-outside-threat-model-worth-fixing/01-HIGH-IN-VM-gui-agent-root-stack-overflow-and-clipboard-wipe.md) | **Patch:** [qubes-core-agent-linux.patch](../patches/qubes-core-agent-linux.patch)
 - **Am I affected? (Inside AppVM):** `rpm -q qubes-core-agent qubes-gui-agent 2>/dev/null || dpkg -l qubes-core-agent qubes-gui-agent 2>/dev/null | grep ^ii`
 - **Workaround:** Qubes OS treats an entire AppVM as one trust domain (passwordless root). Never mix untrusted and sensitive tasks inside one AppVM; use dedicated DisposableVMs.
 
@@ -298,7 +298,7 @@ qvm-prefs anon-whonix netvm | grep -qx "sys-whonix" && echo "OK: anon-whonix str
 - **Workaround:** Avoid raw libvirt `<emulator type>` overrides and avoid suspend/resume while unbound PCI devices remain assigned to `xen-pciback` until patched.
 
 ### 11. `qubes-core-admin-client` Backup/CLI & `qubes-mgmt-salt-dom0-update` Hardening
-- **Advisories:** [03-MEDIUM-admin-client-backup-and-cli-validation.md](02-outside-threat-model-worth-fixing/03-MEDIUM-admin-client-backup-and-cli-validation.md) | [04-MEDIUM-salt-dom0-update-hardening.md](02-outside-threat-model-worth-fixing/04-MEDIUM-salt-dom0-update-hardening.md)
+- **Advisories:** [03-MEDIUM-admin-client-backup-and-cli-validation.md](02-outside-threat-model-worth-fixing/04-MEDIUM-backup-restore-gpt-and-salt-update-hardening.md) | [04-MEDIUM-salt-dom0-update-hardening.md](02-outside-threat-model-worth-fixing/04-MEDIUM-backup-restore-gpt-and-salt-update-hardening.md)
 - **Am I affected? (In `dom0`):** `rpm -q qubes-core-admin-client qubes-mgmt-salt-dom0-update`
 - **Workaround:** Run `qvm-backup-restore --verify-only` on trusted backup archives only and update `dom0` exclusively via official signed `qubes-dom0-update` channels.
 

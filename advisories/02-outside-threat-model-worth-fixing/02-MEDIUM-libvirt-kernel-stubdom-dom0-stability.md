@@ -6,7 +6,7 @@
   - `QubesOS/qubes-linux-kernel` (commit `74975ed`)
   - `QubesOS/qubes-vmm-xen-stubdom-linux` (commit `33cfacf`)
 - **Severity:** **MEDIUM** (dom0 `libvirtd` heap corruption & silent stubdomain bypass; dom0 kernel panic; stubdom proxy OOB)
-- **Audit Report:** [audit/phase2/stubdom-virt.md](../audit/phase2/stubdom-virt.md)
+- **Audit Report:** [audit/phase2/stubdom-virt.md](../../audit/phase2/stubdom-virt.md)
 
 ## Summary
 
