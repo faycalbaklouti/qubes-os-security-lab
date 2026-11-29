@@ -50,7 +50,7 @@ Audited against **latest upstream Qubes OS `main` / `master` HEAD (2026-11-29)**
 
 ## Quick Links
 - **[Immediate Defensive Workarounds](advisories/WORKAROUNDS.md)** — Mitigations deployable today on Qubes OS 4.3.2
-- **[Verified Patches & Test Logs](patches/)** — 16 repositories independently verified fixed (ASan/UBSan/pytest/live Qubes nftables)
+- **[Verified Patches & Test Logs](patches/)** — 18 repositories independently verified fixed (ASan/UBSan/pytest/live Qubes nftables)
 - **[Full Technical Audit Reports](audit/)** — Raw per-repository reviews (`phase1/`, `phase2/`)
 - **[AWS Qubes OS 4.3.2 Lab Docs & Scripts](docs/aws-qubes-lab.md)** — Reproducible remote AWS `m8i.8xlarge` + nested KVM + Xen 4.19.5 lab
 - **[AGENTS.md](AGENTS.md)** — Standing workspace engineering, direct-model-routing, and verification rules

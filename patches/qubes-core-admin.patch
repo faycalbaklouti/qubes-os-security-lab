@@ -1,0 +1,457 @@
+From dbaf566eda1afe75694d54de43fdfe59d59eaabc Mon Sep 17 00:00:00 2001
+From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
+Date: Sun, 29 Nov 2026 23:17:27 +0000
+Subject: [PATCH] security: harden qmemman, vm tags, property sanitize, block
+ parent, backup PTY, ConnectTCP (M1-M4, L1-L3)
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qubes.ConnectTCP             |   2 +-
+ qubes/__init__.py                      |   3 +-
+ qubes/api/admin.py                     |   8 +-
+ qubes/api/misc.py                      |   4 +-
+ qubes/backup.py                        |   2 +
+ qubes/ext/audio.py                     |  16 +++-
+ qubes/ext/block.py                     |  33 +++++---
+ qubes/ext/gui.py                       |  13 ++-
+ qubes/ext/relay.py                     |  14 +++-
+ qubes/qmemman/algo.py                  |   4 +-
+ qubes/tests/test_security_hardening.py | 108 +++++++++++++++++++++++++
+ qubes/vm/dispvm.py                     |   6 +-
+ qubes/vm/mix/dvmtemplate.py            |   4 +-
+ 13 files changed, 188 insertions(+), 29 deletions(-)
+ create mode 100644 qubes/tests/test_security_hardening.py
+
+diff --git a/qubes-rpc/qubes.ConnectTCP b/qubes-rpc/qubes.ConnectTCP
+index c9493d8..a8fa24c 100755
+--- a/qubes-rpc/qubes.ConnectTCP
++++ b/qubes-rpc/qubes.ConnectTCP
+@@ -2,7 +2,7 @@
+ PORT="$1"
+ [[ -z "$PORT" ]] && { echo "Please provide PORT"; exit 1; };
+ 
+-if [[ "$PORT" -ge 1 ]] && [[ "$PORT" -le 65535 ]]; then
++if [[ "$PORT" =~ ^[1-9][0-9]{0,4}$ ]] && [[ "$PORT" -ge 1 ]] && [[ "$PORT" -le 65535 ]]; then
+     socat STDIO TCP:localhost:"$PORT"
+ else
+     echo "Invalid port provided"
+diff --git a/qubes/__init__.py b/qubes/__init__.py
+index bf76a5e..431604e 100644
+--- a/qubes/__init__.py
++++ b/qubes/__init__.py
+@@ -435,8 +435,7 @@ class property:  # pylint: disable=redefined-builtin,invalid-name
+                 )
+         else:
+             # 'str' or not specified type
+-            allowed_set = string.printable
+-            if not all(x in allowed_set for x in untrusted_newvalue):
++            if not all(0x20 <= ord(x) <= 0x7E for x in untrusted_newvalue):
+                 raise qubes.exc.QubesValueError(
+                     "Invalid characters in property value"
+                 )
+diff --git a/qubes/api/admin.py b/qubes/api/admin.py
+index 2e427e2..a73f241 100644
+--- a/qubes/api/admin.py
++++ b/qubes/api/admin.py
+@@ -1728,10 +1728,10 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+             raise untrusted_invalid_pool_exc
+ 
+         vm = self.app.add_new_vm(vm_class, **kwargs)
+-        # TODO: move this to extension (in race-free fashion)
+-        vm.tags.add("created-by-" + str(self.src))
+ 
+         try:
++            # TODO: move this to extension (in race-free fashion)
++            vm.tags.add("created-by-" + str(self.src))
+             if isinstance(vm, qubes.vm.qubesvm.QubesVM):
+                 await vm.create_on_disk(pool=pool, pools=pools)
+         except:
+@@ -2432,8 +2432,8 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+                 # make it foolproof against "echo passphrase" implementation
+                 passphrase = passphrase.strip()
+                 self.enforce(
+-                    b"\n" not in passphrase,
+-                    reason="Passphrase must not contain newline character",
++                    all(b >= 0x20 and b != 0x7F for b in passphrase),
++                    reason="Passphrase must not contain control characters",
+                 )
+             except subprocess.CalledProcessError:
+                 raise qubes.exc.QubesException(
+diff --git a/qubes/api/misc.py b/qubes/api/misc.py
+index 841ab30..50a30be 100644
+--- a/qubes/api/misc.py
++++ b/qubes/api/misc.py
+@@ -134,8 +134,8 @@ class QubesMiscAPI(qubes.api.AbstractQubesAPI):
+ 
+         untrusted_update_count = untrusted_payload.strip()
+         self.enforce(
+-            untrusted_update_count.isdigit(),
+-            reason="Update count is not a digit",
++            untrusted_update_count.isascii() and untrusted_update_count.isdigit() and len(untrusted_update_count) <= 19,
++            reason="Update count is not a valid bounded digit string",
+         )
+         # now sanitized
+         update_count = int(untrusted_update_count)
+diff --git a/qubes/backup.py b/qubes/backup.py
+index 37459d2..ae71f56 100644
+--- a/qubes/backup.py
++++ b/qubes/backup.py
+@@ -215,6 +215,8 @@ async def launch_scrypt(action, input_name, output_name, passphrase):
+     :type passphrase: bytes
+     :return: subprocess.Popen object
+     """
++    if any(b < 0x20 or b == 0x7F for b in passphrase):
++        raise qubes.exc.QubesException("Passphrase must not contain ASCII control characters")
+     command_line = ["scrypt", action, input_name, output_name]
+     p, pty = await launch_proc_with_pty(
+         command_line,
+diff --git a/qubes/ext/audio.py b/qubes/ext/audio.py
+index f181e86..d15e7e3 100644
+--- a/qubes/ext/audio.py
++++ b/qubes/ext/audio.py
+@@ -18,10 +18,14 @@
+ #
+ 
+ import asyncio
++import string
+ import subprocess
+ import qubes.config
++import qubes.exc
+ import qubes.ext
+ 
++_TAG_ALLOWED = frozenset(string.ascii_letters + string.digits + "_-")
++
+ 
+ class AUDIO(qubes.ext.Extension):
+     # pylint: disable=unused-argument
+@@ -84,13 +88,19 @@ class AUDIO(qubes.ext.Extension):
+                 "{}".format(", ".join(vm.name for vm in attached_vms)),
+             )
+ 
++    @qubes.ext.handler("property-pre-set:audiovm")
++    def on_property_pre_set(self, subject, event, name, newvalue, oldvalue=None):
++        if newvalue is not None and any(c not in _TAG_ALLOWED for c in newvalue.name):
++            raise qubes.exc.QubesValueError(f"AudioVM name '{newvalue.name}' contains characters not allowed in tags")
++
+     @qubes.ext.handler("domain-init", "domain-load")
+     def on_domain_init_load(self, vm, event):
+         if getattr(vm, "audiovm", None):
+             if "audiovm-" + vm.audiovm.name not in vm.tags:
+-                self.on_property_set(
+-                    vm, event, name="audiovm", newvalue=vm.audiovm
+-                )
++                try:
++                    self.on_property_set(vm, event, name="audiovm", newvalue=vm.audiovm)
++                except ValueError as err:
++                    vm.log.error("Cannot set audiovm tag for '%s': %s", vm.audiovm.name, err)
+ 
+     @qubes.ext.handler("property-reset:audiovm")
+     def on_property_reset(self, subject, event, name, oldvalue=None):
+diff --git a/qubes/ext/block.py b/qubes/ext/block.py
+index f3cbe4c..5bfff20 100644
+--- a/qubes/ext/block.py
++++ b/qubes/ext/block.py
+@@ -225,6 +225,8 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
+             devclass = "usb" if sep == ":" else "block"
+             if not parent_ident:
+                 return None
++            if devclass == "block" and (parent_ident == self.port_id or not name_re.match(parent_ident)):
++                return None
+             try:
+                 self._parent = self.backend_domain.devices[devclass][
+                     parent_ident
+@@ -266,25 +268,36 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
+                 return True
+         return False
+ 
+-    @property  # type: ignore[misc]
+-    def device_id(self) -> str:
+-        """
+-        Get identification of a device not related to port.
+-        """
++    def _resolve_device_id(self, visited: set) -> str:
++        key = (self.backend_domain.name if self.backend_domain else None, self.port_id)
++        if key in visited:
++            return ""
++        visited.add(key)
+         parent_identity = ""
+         p = self.parent_device
+         if p is not None and p.backend_domain:
+-            p_info = p.backend_domain.devices[p.devclass][p.port_id]
+-            parent_identity = p_info.device_id
+-            if p.devclass == "usb":
+-                parent_identity = f"{parent_identity}"
++            p_key = (p.backend_domain.name, p.port_id)
++            if p_key not in visited:
++                p_info = p.backend_domain.devices[p.devclass][p.port_id]
++                if isinstance(p_info, BlockDevice):
++                    parent_identity = p_info._resolve_device_id(visited)
++                else:
++                    parent_identity = p_info.device_id
++                if p.devclass == "usb":
++                    parent_identity = f"{parent_identity}"
+         if self._interface_num:
+-            # device interface number (not partition)
+             self_id = self._interface_num
+         else:
+             self_id = str(self._get_possible_partition_number())
+         return f"{parent_identity}:{self_id}"
+ 
++    @property  # type: ignore[misc]
++    def device_id(self) -> str:
++        """
++        Get identification of a device not related to port.
++        """
++        return self._resolve_device_id(set())
++
+     def _get_possible_partition_number(self) -> Optional[int]:
+         """
+         If the device is partition return partition number.
+diff --git a/qubes/ext/gui.py b/qubes/ext/gui.py
+index 0b124a7..a504819 100644
+--- a/qubes/ext/gui.py
++++ b/qubes/ext/gui.py
+@@ -22,10 +22,13 @@
+ #
+ 
+ import asyncio
++import string
+ import qubes.config
+ import qubes.ext
+ import qubes.exc
+ 
++_TAG_ALLOWED = frozenset(string.ascii_letters + string.digits + "_-")
++
+ 
+ class GUI(qubes.ext.Extension):
+     # pylint: disable=too-few-public-methods,unused-argument
+@@ -68,6 +71,8 @@ class GUI(qubes.ext.Extension):
+         self, subject, event, name, newvalue, oldvalue=None
+     ):
+         # pylint: disable=unused-argument
++        if newvalue is not None and any(c not in _TAG_ALLOWED for c in newvalue.name):
++            raise qubes.exc.QubesValueError(f"GuiVM name '{newvalue.name}' contains characters not allowed in tags")
+         if self.displays_itself(subject, newvalue, subject.app.default_guivm):
+             raise qubes.exc.QubesValueError("Loops in guivm are unsupported")
+ 
+@@ -127,7 +132,13 @@ class GUI(qubes.ext.Extension):
+             return
+         if newvalue:
+             guivm = "guivm-" + newvalue.name
+-            subject.tags.add(guivm)
++            try:
++                subject.tags.add(guivm)
++            except ValueError as err:
++                if event in ("domain-init", "domain-load"):
++                    subject.log.error("Cannot set guivm tag for '%s': %s", newvalue.name, err)
++                else:
++                    raise
+ 
+     @qubes.ext.handler("property-set:default_guivm", system=True)
+     def on_property_set_default_guivm(
+diff --git a/qubes/ext/relay.py b/qubes/ext/relay.py
+index d4f5b58..a6e5bc7 100644
+--- a/qubes/ext/relay.py
++++ b/qubes/ext/relay.py
+@@ -17,7 +17,11 @@
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ #
+ 
++import string
++import qubes.exc
+ import qubes.ext
++
++_TAG_ALLOWED = frozenset(string.ascii_letters + string.digits + "_-")
+ import qubes.vm.remotevm
+ 
+ 
+@@ -29,7 +33,10 @@ class Relay(qubes.ext.Extension):
+             getattr(vm, "relayvm", None)
+             and "relayvm-" + vm.relayvm.name not in vm.tags
+         ):
+-            self.on_property_set(vm, event, name="relayvm", newvalue=vm.relayvm)
++            try:
++                self.on_property_set(vm, event, name="relayvm", newvalue=vm.relayvm)
++            except ValueError as err:
++                vm.log.error("Cannot set relayvm tag for '%s': %s", vm.relayvm.name, err)
+ 
+     @qubes.ext.handler("domain-start")
+     def on_domain_start(self, vm, event, **kwargs):
+@@ -41,6 +48,11 @@ class Relay(qubes.ext.Extension):
+                     f"/remote/{domain.name}", domain.remote_name or domain.name
+                 )
+ 
++    @qubes.ext.handler("property-pre-set:relayvm", vm=qubes.vm.remotevm.RemoteVM)
++    def on_property_pre_set(self, subject, event, name, newvalue, oldvalue=None):
++        if newvalue is not None and any(c not in _TAG_ALLOWED for c in newvalue.name):
++            raise qubes.exc.QubesValueError(f"RelayVM name '{newvalue.name}' contains characters not allowed in tags")
++
+     @qubes.ext.handler("property-reset:relayvm", vm=qubes.vm.remotevm.RemoteVM)
+     def on_property_reset(self, subject, event, name, oldvalue=None):
+         newvalue = getattr(subject, "relayvm", None)
+diff --git a/qubes/qmemman/algo.py b/qubes/qmemman/algo.py
+index 8289b92..a69d903 100644
+--- a/qubes/qmemman/algo.py
++++ b/qubes/qmemman/algo.py
+@@ -37,9 +37,9 @@ log = logging.getLogger("qmemman.daemon.algo")
+ def sanitize_and_parse_meminfo(untrusted_meminfo) -> Optional[int]:
+     # Untrusted meminfo size is read from xenstore, thus its size is limited
+     # and splits do not require excessive memory.
+-    if not untrusted_meminfo:
++    if not untrusted_meminfo or len(untrusted_meminfo) > 16:
+         return None
+-    if not untrusted_meminfo.isdigit():
++    if not untrusted_meminfo.isascii() or not untrusted_meminfo.isdigit():
+         return None
+     return int(untrusted_meminfo) * 1024
+ 
+diff --git a/qubes/tests/test_security_hardening.py b/qubes/tests/test_security_hardening.py
+new file mode 100644
+index 0000000..e280269
+--- /dev/null
++++ b/qubes/tests/test_security_hardening.py
+@@ -0,0 +1,108 @@
++import asyncio, os, pathlib, subprocess, tempfile
++import unittest.mock as mock
++import pytest
++import qubes, qubes.api, qubes.api.misc, qubes.backup, qubes.exc
++import qubes.ext.audio, qubes.ext.block, qubes.ext.gui, qubes.ext.relay
++import qubes.qmemman.algo as algo
++import qubes.vm.dispvm as dispvm_mod
++import qubes.vm.mix.dvmtemplate as dvm_mod
++
++def test_m1_oversized_meminfo_rejected_no_overflow():
++    assert algo.sanitize_and_parse_meminfo("1024") == 1024 * 1024
++    assert algo.sanitize_and_parse_meminfo("9" * 310) is None
++    assert algo.sanitize_and_parse_meminfo("1" * 17) is None
++    assert algo.sanitize_and_parse_meminfo(chr(0xb2) + chr(0xb3)) is None
++
++def test_m2_dotted_guivm_audiovm_relayvm_rejected_and_load_safe():
++    dotted = mock.MagicMock()
++    dotted.name = "gui.dot"
++    dotted.guivm = None
++    dotted.property_is_default.return_value = False
++    subj = mock.MagicMock()
++    subj.name = "app1"
++    subj.tags = set()
++    subj.app.default_guivm = None
++    gui_ext = qubes.ext.gui.GUI()
++    with pytest.raises(qubes.exc.QubesValueError):
++        gui_ext.on_property_pre_set(subj, "property-pre-set:guivm", "guivm", dotted)
++    audio_ext = qubes.ext.audio.AUDIO()
++    with pytest.raises(qubes.exc.QubesValueError):
++        audio_ext.on_property_pre_set(subj, "property-pre-set:audiovm", "audiovm", dotted)
++    relay_ext = qubes.ext.relay.Relay()
++    with pytest.raises(qubes.exc.QubesValueError):
++        relay_ext.on_property_pre_set(subj, "property-pre-set:relayvm", "relayvm", dotted)
++    class StrictTags(set):
++        def add(self, elem):
++            if "." in elem:
++                raise ValueError("Invalid character in tag")
++            super().add(elem)
++    subj.tags = StrictTags()
++    subj.audiovm = dotted
++    subj.relayvm = dotted
++    audio_ext.on_domain_init_load(subj, "domain-load")
++    relay_ext.on_domain_init_load(subj, "domain-load")
++
++def test_m3_property_sanitize_rejects_xml_breaking_controls():
++    prop = qubes.property("kernelopts", type=str)
++    assert prop.sanitize(untrusted_newvalue=b"quiet splash") == "quiet splash"
++    for code in (0x0b, 0x0c, 0x00, 0x07, 0x1f, 0x7f):
++        with pytest.raises(qubes.exc.QubesValueError):
++            prop.sanitize(untrusted_newvalue=b"a" + bytes([code]) + b"b")
++
++def test_m4_cyclic_block_device_parent_terminates():
++    backend = mock.MagicMock()
++    backend.name = "sys-usb"
++    qdb = {
++        "/qubes-block-devices/sda/parent": b"sda",
++        "/qubes-block-devices/sdb/parent": b"sdc",
++        "/qubes-block-devices/sdc/parent": b"sdb",
++    }
++    backend.untrusted_qdb.read.side_effect = lambda k: qdb.get(k)
++    devs = {}
++    for pid in ("sda", "sdb", "sdc"):
++        devs[pid] = qubes.ext.block.BlockDevice(qubes.ext.block.Port(backend, pid, devclass="block"))
++    backend.devices = {"block": devs}
++    assert isinstance(devs["sda"].device_id, str)
++    assert isinstance(devs["sdb"].device_id, str)
++    assert isinstance(devs["sdc"].device_id, str)
++
++def test_l1_digit_strings_bounded_to_19_digits():
++    huge = "9" * 5000
++    q = mock.MagicMock()
++    q.features = {"preload-dispvm-max": huge}
++    assert dispvm_mod.get_preload_max(q) is None
++    q_ok = mock.MagicMock()
++    q_ok.features = {"preload-dispvm-max": "3"}
++    assert dispvm_mod.get_preload_max(q_ok) == 3
++    mixin = mock.MagicMock()
++    mixin.features.check_with_template.return_value = True
++    mixin.supports_preload.return_value = (True, [])
++    with pytest.raises(qubes.exc.QubesValueError):
++        dvm_mod.DVMTemplateMixin.on_feature_pre_set_preload_dispvm_max(
++            mixin, "domain-feature-pre-set:preload-dispvm-max", "preload-dispvm-max", huge
++        )
++    api_obj = object.__new__(qubes.api.misc.QubesMiscAPI)
++    def _enforce(cond, reason=""):
++        if not cond:
++            raise qubes.api.PermissionDenied(reason)
++    api_obj.enforce = _enforce
++    with pytest.raises(qubes.api.PermissionDenied):
++        asyncio.run(api_obj.qubes_notify_updates(huge.encode()))
++
++def test_l2_backup_passphrase_rejects_pty_control_bytes():
++    for b in (0x15, 0x03, 0x7f, 0x00, 0x0a):
++        with pytest.raises(qubes.exc.QubesException):
++            asyncio.run(qubes.backup.launch_scrypt("enc", "-", "-", b"a" + bytes([b]) + b"b"))
++
++def test_l3_connect_tcp_rejects_octal_hex_and_arithmetic():
++    script = pathlib.Path(__file__).resolve().parents[2] / "qubes-rpc" / "qubes.ConnectTCP"
++    with tempfile.TemporaryDirectory() as td:
++        fake_socat = pathlib.Path(td) / "socat"
++        fake_socat.write_text("#!/bin/sh\necho SOCAT_ARGS:$*\n")
++        fake_socat.chmod(0o755)
++        env = dict(os.environ, PATH=td + ":" + os.environ["PATH"])
++        ok = subprocess.run(["bash", str(script), "22"], env=env, capture_output=True, text=True)
++        assert ok.returncode == 0 and "TCP:localhost:22" in ok.stdout
++        for bad in ("022", "+022", "0177777", "0x16", "0", "65536", "1+1"):
++            r = subprocess.run(["bash", str(script), bad], env=env, capture_output=True, text=True)
++            assert r.returncode != 0, f"ConnectTCP accepted {bad!r}: {r.stdout}"
+diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
+index f2ed295..0fc2331 100644
+--- a/qubes/vm/dispvm.py
++++ b/qubes/vm/dispvm.py
+@@ -82,7 +82,11 @@ def get_preload_max(qube) -> int | None:
+     :rtype: int | None
+     """
+     value = qube.features.get("preload-dispvm-max", None)
+-    return int(value) if value else value
++    if not value:
++        return value
++    if isinstance(value, str) and (not value.isascii() or not value.isdigit() or len(value) > 19):
++        return None
++    return int(value)
+ 
+ 
+ # Keep in sync with linux/aux-tools/preload-dispvm
+diff --git a/qubes/vm/mix/dvmtemplate.py b/qubes/vm/mix/dvmtemplate.py
+index 523c6a5..02e4bd9 100644
+--- a/qubes/vm/mix/dvmtemplate.py
++++ b/qubes/vm/mix/dvmtemplate.py
+@@ -240,9 +240,9 @@ class DVMTemplateMixin(qubes.events.Emitter):
+             )
+ 
+         value = value or "0"
+-        if not value.isdigit():
++        if not value.isascii() or not value.isdigit() or len(value) > 19:
+             raise qubes.exc.QubesValueError(
+-                "Invalid preload-dispvm-max value: not a digit"
++                "Invalid preload-dispvm-max value: must be 1..19 ASCII digits"
+             )
+ 
+     @qubes.events.handler("domain-feature-set:preload-dispvm-max")
+-- 
+2.43.0
+
