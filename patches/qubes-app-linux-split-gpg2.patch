@@ -1,4 +1,4 @@
-From 3d0eb88bd284b50cc6b02580059b0f3c9e986370 Mon Sep 17 00:00:00 2001
+From aea6c77133b950c085edbdee5c2d46ab43ad925a Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:17:12 +0000
 Subject: [PATCH] Harden client request handling and key descriptions
@@ -21,9 +21,9 @@ Add splitgpg2/test_hardening.py with regression tests for each case.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- splitgpg2/__init__.py       |  58 +++++++---
- splitgpg2/test_hardening.py | 206 ++++++++++++++++++++++++++++++++++++
- 2 files changed, 252 insertions(+), 12 deletions(-)
+ splitgpg2/__init__.py       |  58 +++++++--
+ splitgpg2/test_hardening.py | 235 ++++++++++++++++++++++++++++++++++++
+ 2 files changed, 281 insertions(+), 12 deletions(-)
  create mode 100644 splitgpg2/test_hardening.py
 
 diff --git a/splitgpg2/__init__.py b/splitgpg2/__init__.py
@@ -167,10 +167,10 @@ index 034c85e..58af55f 100755
              if b'comp' not in untrusted_flags:
 diff --git a/splitgpg2/test_hardening.py b/splitgpg2/test_hardening.py
 new file mode 100644
-index 0000000..c795168
+index 0000000..5a769f4
 --- /dev/null
 +++ b/splitgpg2/test_hardening.py
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,235 @@
 +#!/usr/bin/python3
 +#
 +# Regression tests for input handling hardening in split-gpg2.
@@ -209,6 +209,12 @@ index 0000000..c795168
 +
 +    def write(self, data: bytes) -> None:
 +        self.data.append(data)
++
++    def close(self) -> None:
++        pass
++
++    async def wait_closed(self) -> None:
++        pass
 +
 +
 +class TC_Hardening(unittest.TestCase):
@@ -377,6 +383,29 @@ index 0000000..c795168
 +                    self.assertTrue(first.startswith(b'UID: '))
 +                    if len(first) - len(b'UID: ') < len(uid):
 +                        self.assertTrue(first.endswith(b'...'))
++
++    def test_006_clean_bye_does_not_raise_on_drain(self) -> None:
++        mock.patch.object(GpgServer, 'connect_agent', mock.AsyncMock()).start()
++        server_sock, client_sock = socket.socketpair()
++        self.addCleanup(client_sock.close)
++
++        async def go() -> tuple[bytes, int]:
++            reader, writer = await asyncio.open_connection(sock=server_sock)
++            client_sock.sendall(b'BYE\n')
++            server = self.make_server(reader, writer)
++            server.agent_writer = typing.cast(asyncio.StreamWriter, RecordingWriter())
++            agent_reader = asyncio.StreamReader()
++            agent_reader.feed_data(b'OK closing connection\n')
++            server.agent_reader = agent_reader
++            with mock.patch.object(GpgServer, 'close', autospec=True, side_effect=GpgServer.close) as close_spy:
++                with self.assertNoLogs(server.log, level=logging.ERROR):
++                    await asyncio.wait_for(server.run(), 5)
++                return client_sock.recv(4096), close_spy.call_count
++
++        response, close_calls = self.loop.run_until_complete(go())
++        self.assertEqual(response, b'OK closing connection\n')
++        self.assertEqual(close_calls, 1)
++
 -- 
 2.43.0
 

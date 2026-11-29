@@ -1,4 +1,4 @@
-From a022088a0468e67723fdd7c621882576b093a3d7 Mon Sep 17 00:00:00 2001
+From 800343e4094132ae87626a625e824b39093d7231 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:54:45 +0000
 Subject: [PATCH] vchan-socket-proxy, init: fix read error handling and
@@ -212,7 +212,7 @@ index 3d428e6..83f426d 100644
          if (strcmp(socket_path, "-") == 0) {
              state.input_fd = 0;
 diff --git a/rootfs/init b/rootfs/init
-index 8a14250..3c8d3a1 100755
+index 8a14250..a27b9c4 100755
 --- a/rootfs/init
 +++ b/rootfs/init
 @@ -16,9 +16,16 @@ printf "%d\n" "$((2**30))" > /sys/module/xen_gntalloc/parameters/limit
@@ -253,7 +253,7 @@ index 8a14250..3c8d3a1 100755
 +for arg do
 +    shift
 +    case "$arg" in
-+        -qubes-audio:*|-qubes-net:*)
++        ""|-qubes-audio:*|-qubes-net:*)
 +            continue
 +            ;;
 +        hda-duplex)
@@ -398,13 +398,13 @@ index 0000000..6b72381
 +#endif
 diff --git a/tests/test-init-dm-argv.sh b/tests/test-init-dm-argv.sh
 new file mode 100755
-index 0000000..55e045a
+index 0000000..1cfaed9
 --- /dev/null
 +++ b/tests/test-init-dm-argv.sh
 @@ -0,0 +1,84 @@
 +#!/bin/sh
-+# Check that rootfs/init passes every dm-argv xenstore entry to qemu as exactly
-+# one argument (including empty ones and ones containing newlines).
++# Check that rootfs/init skips empty dm-argv entries (from libvirt g_strsplit) while
++# preserving spaces and newlines inside non-empty arguments.
 +#
 +# The parts of init that collect dm-argv and start qemu are run with fake
 +# xenstore-list, xenstore-read and qemu commands.
@@ -475,14 +475,14 @@ index 0000000..55e045a
 +}
 +
 +failed=0
-+printf '%s\n' '[-machine]' '[xenfv]' '[-append]' '[]' '[-x]' \
++printf '%s\n' '[-machine]' '[xenfv]' '[-append]' '[-x]' \
 +    '[console=hvc0 root=/dev/xvda]' '[line1' 'line2]' '[-incoming]' '[fd:3]' \
 +    > "$work/expected"
 +run_case "empty and newline arguments" -machine xenfv -append '' -x \
 +    'console=hvc0 root=/dev/xvda' 'line1
 +line2' -incoming '$STUBDOM_RESTORE_INCOMING_ARG'
 +
-+printf '%s\n' '[-incoming]' '[fd:3]' '[]' > "$work/expected"
++printf '%s\n' '[-incoming]' '[fd:3]' > "$work/expected"
 +run_case "trailing empty argument" -incoming '$STUBDOM_RESTORE_INCOMING_ARG' ''
 +
 +exit $failed

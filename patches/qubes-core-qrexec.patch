@@ -1,4 +1,4 @@
-From f54d351b89fc3432d31800baa9283743d3996ffe Mon Sep 17 00:00:00 2001
+From 4e82dcd2faf40042b0f0cafa5ddbea295c1dce2a Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:49:13 +0000
 Subject: [PATCH] Harden qrexec against nine reliability and boundary defects
@@ -26,7 +26,7 @@ Add pytest regression tests and an ASan/UBSan C harness
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- agent/qrexec-agent.c                     |   2 +-
+ agent/qrexec-agent.c                     |   3 +-
  daemon/qrexec-daemon-common.c            |   3 +-
  daemon/qrexec-daemon.c                   |  15 +-
  libqrexec/exec.c                         |   1 -
@@ -44,7 +44,7 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  tests/regression/test-agent.c            |  59 +++++++
  tests/regression/test-daemon.c           | 203 +++++++++++++++++++++++
  tests/regression/vchan-stub.c            |  89 ++++++++++
- 18 files changed, 714 insertions(+), 28 deletions(-)
+ 18 files changed, 715 insertions(+), 28 deletions(-)
  create mode 100644 tests/regression/.gitignore
  create mode 100644 tests/regression/Makefile
  create mode 100644 tests/regression/harness.c
@@ -55,12 +55,14 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  create mode 100644 tests/regression/vchan-stub.c
 
 diff --git a/agent/qrexec-agent.c b/agent/qrexec-agent.c
-index 94fa05c..4809b2f 100644
+index 94fa05c..6391180 100644
 --- a/agent/qrexec-agent.c
 +++ b/agent/qrexec-agent.c
-@@ -726,7 +726,7 @@ static void handle_service_refused(struct msg_header *hdr)
+@@ -725,8 +725,9 @@ static void handle_service_refused(struct msg_header *hdr)
+ 
      if (libvchan_recv(ctrl_vchan, &params, sizeof(params)) != sizeof(params))
          handle_vchan_error("read exec params");
++    params.ident[sizeof(params.ident) - 1] = 0;
  
 -    if (sscanf(params.ident, "SOCKET%d", &socket_fd))
 +    if (sscanf(params.ident, "SOCKET%d", &socket_fd) == 1)

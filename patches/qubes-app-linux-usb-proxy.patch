@@ -1,4 +1,4 @@
-From 01acd24825194f5b4452a2e12ad69b26853fbb9d Mon Sep 17 00:00:00 2001
+From 0f20afc125019debe7719ec7aa87e26b7c53bca3 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 21:53:45 +0000
 Subject: [PATCH] fix(usb): cache device serial and propagate port lookup
@@ -14,8 +14,8 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  qubes-rpc/qubes.USBDetach |   4 +-
  qubesusbproxy/core3ext.py |   2 +-
  qubesusbproxy/tests.py    | 130 +++++++++++++++++++++++++++++++++++++-
- src/usb-import            |  12 ++--
- 4 files changed, 138 insertions(+), 10 deletions(-)
+ src/usb-import            |  14 ++--
+ 4 files changed, 139 insertions(+), 11 deletions(-)
 
 diff --git a/qubes-rpc/qubes.USBDetach b/qubes-rpc/qubes.USBDetach
 index 7e99947..4ce4043 100644
@@ -204,12 +204,15 @@ index e492df2..05f0e48 100644
          tests += [TC_30_USBProxy_core3]
      return tests
 diff --git a/src/usb-import b/src/usb-import
-index ce78a26..5fa7ff9 100755
+index ce78a26..03aaddb 100755
 --- a/src/usb-import
 +++ b/src/usb-import
-@@ -84,10 +84,10 @@ wait_for_attached() {
+@@ -82,12 +82,12 @@ wait_for_attached() {
+     local port="$1"
+     local local_busid="0-0"
      local timeout=25
-     while [ ! -e "/sys/bus/usb/devices/$local_busid" ]; do
+-    while [ ! -e "/sys/bus/usb/devices/$local_busid" ]; do
++    while [ -z "$local_busid" ] || [ ! -e "/sys/bus/usb/devices/$local_busid" ]; do
          sleep 0.2
 -        if ! port_status=$(grep -- "^\\(hs\\|ss\\)\\? *$port" "$DEVPATH/status"); then
 +        port_status=$(grep -- "^\\(hs\\|ss\\)\\? *$port" "$DEVPATH/status") || {
