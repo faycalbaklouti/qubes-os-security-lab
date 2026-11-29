@@ -1,0 +1,168 @@
+From af069f396488e739f3c3ecf977318c05c520795b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 22:18:13 +0000
+Subject: [PATCH] Reject lower-case fingerprints instead of case-folding them
+
+qrexec policy matches the service argument exactly, but the signer
+upper-cased a-f after the policy decision, so every case variant of a
+fingerprint selected the same key and a deny rule written for one
+spelling did not cover the others.  Accept only the canonical
+upper-case form and exit with status 16 otherwise.
+
+Add "make check", which builds the signer with ASan/UBSan and runs it
+with a stub gpg to check that upper case is accepted and lower or
+mixed case is rejected.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ Makefile           | 10 ++++++++-
+ README.md          |  3 ++-
+ qubes-gpg-signer.c | 15 +++++++------
+ test-signer.sh     | 55 ++++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 74 insertions(+), 9 deletions(-)
+ create mode 100755 test-signer.sh
+
+diff --git a/Makefile b/Makefile
+index 8e260da..4e03be4 100644
+--- a/Makefile
++++ b/Makefile
+@@ -1,5 +1,5 @@
+ BUILDDIR ?= _build
+-.PHONY: all clean install
++.PHONY: all check clean install
+ $(BUILDDIR)/%: $(BUILDDIR)/%.o
+ 	$(CC) -Wl,-z,relro,-z,now,-z,noexecstack -fPIC -o $@ $^
+ $(BUILDDIR)/%.o: %.c Makefile | $(BUILDDIR)/
+@@ -29,8 +29,16 @@ all: $(BUILDDIR)/qubes-gpg-signer
+ 	for i in Clear Armor Binary; do ln -f -- $(BUILDDIR)/qubes-gpg-signer $(BUILDDIR)/"qubes.Gpg$${i}Sign"; done
+ $(BUILDDIR)/:
+ 	mkdir -p -m 0700 -- $(BUILDDIR)
++# Regression test, built with sanitizers
++$(BUILDDIR)/test/qubes-gpg-signer: qubes-gpg-signer.c Makefile
++	mkdir -p -m 0700 -- $(BUILDDIR)/test
++	$(CC) -Wall -Wextra -Werror -O1 -g -D_GNU_SOURCE -fno-omit-frame-pointer \
++		-fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ $<
++check: $(BUILDDIR)/test/qubes-gpg-signer
++	./test-signer.sh $<
+ clean:
+ 	rm -f -- $(BUILDDIR)/*.o $(BUILDDIR)/qubes-gpg-signer $(BUILDDIR)/*.dep
++	rm -rf -- $(BUILDDIR)/test
+ install:
+ 	install -D -- $(BUILDDIR)/qubes.GpgBinarySign ${DESTDIR}/etc/qubes-rpc/qubes.GpgBinarySign
+ 	for i in Clear Armor; do ln -sf -- qubes.GpgBinarySign ${DESTDIR}/"etc/qubes-rpc/qubes.Gpg$${i}Sign"; done
+diff --git a/README.md b/README.md
+index ec53f8a..0fa95f4 100644
+--- a/README.md
++++ b/README.md
+@@ -8,7 +8,8 @@ comes back.
+ 
+ The caller passes the 40-character fingerprint of the key it wants to use as the
+ qrexec service argument, so a qrexec policy in dom0 can control which qubes may
+-sign with which keys. Compared to [Split GPG](https://www.qubes-os.org/doc/split-gpg/),
++sign with which keys. The fingerprint must be written in upper case (`0-9`,
++`A-F`), the same form the policy rules use; other spellings are rejected. Compared to [Split GPG](https://www.qubes-os.org/doc/split-gpg/),
+ this service aims for simplicity and a minimal attack surface.
+ 
+ The qube that holds the keys installs the `qubes-gpg-sign` package, which
+diff --git a/qubes-gpg-signer.c b/qubes-gpg-signer.c
+index 19758cb..954e537 100644
+--- a/qubes-gpg-signer.c
++++ b/qubes-gpg-signer.c
+@@ -68,9 +68,9 @@ int main(int argc, char **argv) {
+     validate_argv0(progname, &cleartext, &flag);
+ 
+     /*
+-     * Sanitize the fingerprint and convert it to uppercase.  The argument is
+-     * already somewhat sanitized by qrexec.  It cannot be passed directly
+-     * to GnuPG, but it *is* safe to print.
++     * Sanitize the fingerprint.  The argument is already somewhat sanitized
++     * by qrexec.  It cannot be passed directly to GnuPG, but it *is* safe to
++     * print.
+      */
+     /* sanitize start */
+     size_t const arg_len = strlen(untrusted_arg);
+@@ -89,15 +89,16 @@ int main(int argc, char **argv) {
+      */
+     memcpy(untrusted_uid + arg_len, "!", 2);
+ 
+-    /* Sanitize and uppercase the user ID */
++    /*
++     * Sanitize the user ID.  Only the canonical upper-case form is accepted:
++     * qrexec policy matches the service argument exactly, so case-folding
++     * here would let other spellings bypass a rule written for one of them.
++     */
+     for (size_t i = 0; i < arg_len; ++i) {
+         switch (untrusted_uid[i]) {
+         case '0' ... '9':
+         case 'A' ... 'F':
+             break;
+-        case 'a' ... 'f':
+-            untrusted_uid[i] -= 0x20;
+-            break;
+         default:
+             errx(BAD_ARG_EXIT_STATUS, "Invalid character '%c' at position %zu in argument \"%s\"",
+                  untrusted_uid[i], i + 1, untrusted_arg);
+diff --git a/test-signer.sh b/test-signer.sh
+new file mode 100755
+index 0000000..cef0583
+--- /dev/null
++++ b/test-signer.sh
+@@ -0,0 +1,55 @@
++#!/bin/sh
++#
++# Regression test for qubes-gpg-signer argument validation: only the
++# canonical upper-case fingerprint may be accepted, because qrexec policy
++# matches the service argument exactly.
++#
++# Usage: test-signer.sh <path to signer binary>
++
++set -u
++signer=$1
++tmp=$(mktemp -d)
++trap 'rm -rf "$tmp"' EXIT
++failures=0
++
++# stub gpg records its arguments instead of signing
++mkdir "$tmp/bin"
++cat > "$tmp/bin/gpg" <<EOF
++#!/bin/sh
++printf '%s\n' "\$@" > '$tmp/gpg-args'
++EOF
++chmod 0755 "$tmp/bin/gpg"
++ln -s "$(cd "$(dirname "$signer")" && pwd)/$(basename "$signer")" "$tmp/qubes.GpgBinarySign"
++
++upper=0123456789ABCDEF0123456789ABCDEF01234567
++
++run_signer() {
++    rm -f "$tmp/gpg-args"
++    PATH="$tmp/bin:$PATH" "$tmp/qubes.GpgBinarySign" "$1" < /dev/null > /dev/null 2> "$tmp/stderr"
++}
++
++if run_signer "$upper" && grep -qx -- "$upper!" "$tmp/gpg-args"; then
++    echo "PASS: upper-case fingerprint accepted, gpg called with --local-user $upper!"
++else
++    echo "FAIL: upper-case fingerprint not passed to gpg: $(cat "$tmp/stderr")"
++    failures=$((failures + 1))
++fi
++
++for arg in 0123456789abcdef0123456789abcdef01234567 \
++           0123456789ABCDEf0123456789ABCDEF01234567 \
++           0123456789aBcDeF0123456789AbCdEf01234567; do
++    run_signer "$arg"
++    rc=$?
++    if [ "$rc" -eq 16 ] && [ ! -e "$tmp/gpg-args" ]; then
++        echo "PASS: $arg rejected with exit 16"
++    else
++        echo "FAIL: $arg gave exit $rc$([ -e "$tmp/gpg-args" ] && echo ', gpg was executed')"
++        failures=$((failures + 1))
++    fi
++done
++
++if [ "$failures" -ne 0 ]; then
++    echo "$failures check(s) failed"
++    exit 1
++fi
++echo "all signer checks passed"
+-- 
+2.43.0
+

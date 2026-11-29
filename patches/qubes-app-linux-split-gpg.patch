@@ -1,0 +1,438 @@
+From 6707eea8b21d5c6da1b5abf404c5ec5ab512e494 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 22:13:44 +0000
+Subject: [PATCH] Harden frame header reads and client trust options
+
+multiplex: the header read loop added the byte offset to a struct
+header pointer, so when a frame header arrived in more than one read
+the remainder was stored 8*k bytes past the object on the stack and
+the header kept stale bytes.  Read headers and data blocks through an
+EINTR-safe read_all() helper using a byte pointer, and print unsigned
+lengths with %u.
+
+options: --trusted-key is stored by GnuPG in the backend trustdb.gpg,
+so one client could raise the validity of any key for every other
+client.  Drop it from the allowed options (and from the client
+wrapper), and restrict --trust-model to always, pgp, classic, direct
+and auto so that tofu models cannot create tofu.db in the backend.
+
+Add "make -C src check": a sanitizer-built multiplexer test that splits
+each header at k=1..7 over a SOCK_SEQPACKET socketpair, and a
+trust-option test that drives gpg-client/gpg-server through a stub
+qrexec client.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gpg-client-wrapper        |   1 -
+ src/Makefile              |  16 +++++-
+ src/gpg-common.c          |  10 ++++
+ src/gpg-common.h          |   1 -
+ src/multiplex.c           |  66 ++++++++++++----------
+ src/test-multiplex.c      | 116 ++++++++++++++++++++++++++++++++++++++
+ src/test-trust-options.sh | 102 +++++++++++++++++++++++++++++++++
+ 7 files changed, 279 insertions(+), 33 deletions(-)
+ create mode 100644 src/test-multiplex.c
+ create mode 100755 src/test-trust-options.sh
+
+diff --git a/gpg-client-wrapper b/gpg-client-wrapper
+index 7154072..812e561 100755
+--- a/gpg-client-wrapper
++++ b/gpg-client-wrapper
+@@ -272,7 +272,6 @@ while (( $# )); do
+             --set-filename|\
+             --set-notation|\
+             --trust-model|\
+-            --trusted-key|\
+             --try-secret-key|\
+             --verify-options)
+                 if (( $# >= 2 )); then
+diff --git a/src/Makefile b/src/Makefile
+index d40770e..5b08a21 100644
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -15,5 +15,19 @@ gpg-list-options.o: gpg-list-options.c gpg-common.h
+ 
+ multiplex.o: multiplex.c multiplex.h
+ 
++# Regression tests; build the multiplexer test with sanitizers and without
++# _FORTIFY_SOURCE so that ASan reports out-of-bounds accesses itself.
++TEST_CFLAGS=-Wall -Wextra -Werror -O1 -g -U_FORTIFY_SOURCE -fno-omit-frame-pointer \
++	-fsanitize=address,undefined -fno-sanitize-recover=undefined -pthread
++
++test-multiplex: test-multiplex.c multiplex.c multiplex.h gpg-common.h
++	$(CC) $(TEST_CFLAGS) -o $@ test-multiplex.c multiplex.c
++
++check: all test-multiplex
++	./test-multiplex
++	./test-trust-options.sh
++
++.PHONY: all check clean
++
+ clean:
+-	rm -f ./*.o gpg-client gpg-server
++	rm -f ./*.o gpg-client gpg-server test-multiplex
+diff --git a/src/gpg-common.c b/src/gpg-common.c
+index 9b440db..e577e6b 100644
+--- a/src/gpg-common.c
++++ b/src/gpg-common.c
+@@ -431,6 +431,16 @@ int parse_options(int argc, char *untrusted_argv[], int *input_fds,
+             sanitize_option_list(allowed_verify_options, "verify");
+         } else if (opt == opt_export_options) {
+             sanitize_option_list(allowed_export_options, "export");
++        } else if (opt == opt_trust_model) {
++            // tofu and tofu+pgp create or update tofu.db in the backend
++            static const char *const allowed_trust_models[] = {
++                "always", "pgp", "classic", "direct", "auto", NULL,
++            };
++            const char *const *model = allowed_trust_models;
++            while (*model && strcmp(*model, optarg) != 0)
++                model++;
++            if (!*model)
++                errx(1, "Forbidden --trust-model value: %s", optarg);
+         }
+     }
+     // Only allow key IDs to begin with '-' if the options list was terminated by '--',
+diff --git a/src/gpg-common.h b/src/gpg-common.h
+index c74cec0..4ac30be 100644
+--- a/src/gpg-common.h
++++ b/src/gpg-common.h
+@@ -206,7 +206,6 @@ static const int gpg_allowed_options[] = {
+     opt_store,
+     opt_throw_keyids,
+     opt_trust_model,
+-    opt_trusted_key,
+     opt_try_all_secrets,
+     opt_try_secret_key,
+     opt_unwrap,
+diff --git a/src/multiplex.c b/src/multiplex.c
+index 5180557..8f65492 100644
+--- a/src/multiplex.c
++++ b/src/multiplex.c
+@@ -56,6 +56,30 @@ static void sigchld_handler(int arg __attribute__((__unused__)))
+ 
+ static void sigpipe_handler(int arg __attribute__((__unused__))) {}
+ 
++/*
++ * Read up to len bytes into buf, retrying on short reads and EINTR.
++ * Returns the number of bytes read, which is less than len only on EOF.
++ * Exits on read errors.
++ */
++static size_t read_all(int fd, void *buf, size_t len, const char *what)
++{
++    size_t total = 0;
++
++    while (total < len) {
++        ssize_t n = read(fd, (char *)buf + total, len - total);
++        if (n < 0) {
++            if (errno == EINTR)
++                continue;
++            perror(what);
++            exit(EXIT_FAILURE);
++        }
++        if (n == 0)
++            break;
++        total += (size_t)n;
++    }
++    return total;
++}
++
+ void setup_sigchld(void)
+ {
+     struct sigaction sa;
+@@ -81,29 +105,20 @@ _Noreturn static void *process_in(struct thread_args *args) {
+     int write_fds_len = args->fds_count;
+     char buf[BUF_SIZE];
+     struct header hdr, untrusted_hdr;
+-    int read_len, write_len;
++    int write_len;
+     unsigned total_read_len;
+     unsigned total_write_len;
+ 
+     while (1) {
+-        total_read_len=0;
+-        while (total_read_len < sizeof(untrusted_hdr)) {
+-            read_len = read(fd_input, (&untrusted_hdr)+total_read_len,
+-                    sizeof(struct header)-total_read_len);
+-            switch (read_len) {
+-                case 0:
+-                    fprintf(stderr, "EOF\n");
+-                    exit(is_client ? EXIT_FAILURE : EXIT_SUCCESS);
+-                case -1:
+-                    perror("read(hdr)");
+-                    exit(EXIT_FAILURE);
+-            }
+-            total_read_len += read_len;
++        if (read_all(fd_input, &untrusted_hdr, sizeof(untrusted_hdr),
++                     "read(hdr)") != sizeof(untrusted_hdr)) {
++            fprintf(stderr, "EOF\n");
++            exit(is_client ? EXIT_FAILURE : EXIT_SUCCESS);
+         }
+         /* header sanitization begin */
+         if (untrusted_hdr.len > BUF_SIZE) {
+             fprintf(stderr,
+-                    "ERROR: Invalid block size received (%d)", untrusted_hdr.len);
++                    "ERROR: Invalid block size received (%u)", untrusted_hdr.len);
+             exit(EXIT_FAILURE);
+         }
+         if (untrusted_hdr.fd_num >= write_fds_len) {
+@@ -124,21 +139,12 @@ _Noreturn static void *process_in(struct thread_args *args) {
+         } else {
+             /* data block can be sent in more than one chunk via vchan
+              * (because of vchan buffer size) */
+-            total_read_len = 0;
+-            while (total_read_len < hdr.len) {
+-                read_len = read(fd_input,
+-                        buf+total_read_len,
+-                        hdr.len-total_read_len);
+-                if (read_len < 0) {
+-                    perror("read");
+-                    exit(EXIT_FAILURE);
+-                } else if (read_len == 0) {
+-                    fprintf(stderr,
+-                            "ERROR: received incomplete block "
+-                            "(expected %d, got %d)", hdr.len, total_read_len);
+-                    exit(EXIT_FAILURE);
+-                }
+-                total_read_len += read_len;
++            total_read_len = read_all(fd_input, buf, hdr.len, "read");
++            if (total_read_len != hdr.len) {
++                fprintf(stderr,
++                        "ERROR: received incomplete block "
++                        "(expected %u, got %u)", hdr.len, total_read_len);
++                exit(EXIT_FAILURE);
+             }
+             /* we are not validating data passed to/from gpg */
+             total_write_len=0;
+diff --git a/src/test-multiplex.c b/src/test-multiplex.c
+new file mode 100644
+index 0000000..7283c5c
+--- /dev/null
++++ b/src/test-multiplex.c
+@@ -0,0 +1,116 @@
++/*
++ * Regression test for split header reads in multiplex.c (process_in).
++ *
++ * A SOCK_SEQPACKET socketpair delivers exactly one record per read(2), so
++ * sending each 8-byte frame header as two records (k and 8-k bytes, for
++ * k = 1..7) deterministically forces the header to be assembled from two
++ * reads.  Every frame carries a different payload length; the payloads must
++ * reach the write fd intact and process_in must exit cleanly on EOF.
++ *
++ * Build with -fsanitize=address,undefined to catch out-of-bounds writes.
++ */
++#define _GNU_SOURCE
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <sys/types.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++#include "gpg-common.h"
++#include "multiplex.h"
++
++const bool is_client = false;
++
++#define FRAMES 7
++
++static void send_record(int fd, const void *buf, size_t len)
++{
++    ssize_t n = send(fd, buf, len, 0);
++    if (n < 0 || (size_t)n != len) {
++        perror("send");
++        exit(2);
++    }
++}
++
++int main(void)
++{
++    int sv[2], out_pipe[2];
++    unsigned char expected[FRAMES * 256], received[sizeof(expected) + 1];
++    size_t expected_len = 0, received_len = 0;
++
++    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) || pipe(out_pipe)) {
++        perror("socketpair/pipe");
++        return 2;
++    }
++
++    pid_t pid = fork();
++    if (pid < 0) {
++        perror("fork");
++        return 2;
++    }
++    if (pid == 0) {
++        int devnull = open("/dev/null", O_WRONLY);
++        int write_fds[1] = { out_pipe[1] };
++        close(sv[0]);
++        close(out_pipe[0]);
++        if (devnull < 0)
++            _exit(2);
++        /* No read fds: process_out blocks in ppoll; process_in exits on EOF. */
++        process_io(sv[1], devnull, NULL, 0, write_fds, 1);
++    }
++    close(sv[1]);
++    close(out_pipe[1]);
++
++    for (int k = 1; k <= FRAMES; k++) {
++        unsigned char payload[256];
++        /* differing lengths so stale header bytes cannot go unnoticed */
++        struct header hdr = { .fd_num = 0, .len = (unsigned)(k * 31 + 3) };
++        for (unsigned i = 0; i < hdr.len; i++)
++            payload[i] = (unsigned char)(k * 17 + i);
++        send_record(sv[0], &hdr, (size_t)k);
++        send_record(sv[0], (const char *)&hdr + k, sizeof(hdr) - (size_t)k);
++        send_record(sv[0], payload, hdr.len);
++        memcpy(expected + expected_len, payload, hdr.len);
++        expected_len += hdr.len;
++    }
++    close(sv[0]);
++
++    for (;;) {
++        ssize_t n = read(out_pipe[0], received + received_len,
++                         sizeof(received) - received_len);
++        if (n < 0 && errno == EINTR)
++            continue;
++        if (n < 0) {
++            perror("read");
++            return 2;
++        }
++        if (n == 0)
++            break;
++        received_len += (size_t)n;
++    }
++
++    int status;
++    if (waitpid(pid, &status, 0) != pid) {
++        perror("waitpid");
++        return 2;
++    }
++    int ok = 1;
++    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
++        fprintf(stderr, "FAIL: process_in did not exit cleanly (status 0x%x)\n", status);
++        ok = 0;
++    }
++    if (received_len != expected_len || memcmp(received, expected, expected_len)) {
++        fprintf(stderr, "FAIL: payload mismatch (expected %zu bytes, got %zu)\n",
++                expected_len, received_len);
++        ok = 0;
++    }
++    if (!ok)
++        return 1;
++    printf("PASS: %d frames with headers split at k=1..%d delivered intact\n",
++           FRAMES, FRAMES);
++    return 0;
++}
+diff --git a/src/test-trust-options.sh b/src/test-trust-options.sh
+new file mode 100755
+index 0000000..e236e52
+--- /dev/null
++++ b/src/test-trust-options.sh
+@@ -0,0 +1,102 @@
++#!/bin/bash
++#
++# Regression test: a split-gpg client must not be able to change the trust
++# state of the backend keyring (--trusted-key persists in trustdb.gpg,
++# --trust-model tofu creates tofu.db).
++#
++# Runs without Qubes: QREXEC_CLIENT_PATH points at a stub that execs
++# gpg-server with a temporary backend GNUPGHOME.
++#
++# Usage: test-trust-options.sh  (run from the src directory after "make")
++
++set -u
++srcdir=$(cd "$(dirname "$0")" && pwd)
++tmp=$(mktemp -d /tmp/sgtrust.XXXXXX)
++backend=$tmp/backend
++other=$tmp/other
++failures=0
++
++cleanup() {
++    gpgconf --homedir "$backend" --kill all 2>/dev/null
++    gpgconf --homedir "$other" --kill all 2>/dev/null
++    rm -rf "$tmp"
++}
++trap cleanup EXIT
++
++fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
++pass() { echo "PASS: $*"; }
++
++mkdir -m 700 "$backend" "$other"
++gpg_batch() {
++    gpg --batch --quiet --no-tty --pinentry-mode loopback --passphrase '' "$@"
++}
++gpg_batch --homedir "$backend" --quick-gen-key 'Backend <backend@example.org>' ed25519 sign never 2>/dev/null
++gpg_batch --homedir "$other" --quick-gen-key 'Third Party <third@example.org>' ed25519 sign never 2>/dev/null
++fpr=$(gpg --homedir "$other" --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10; exit }')
++keyid=$(printf '%s' "$fpr" | tail -c 16)
++gpg --homedir "$other" --export --armor "$fpr" | gpg_batch --homedir "$backend" --import 2>/dev/null
++echo 'signed data' | gpg_batch --homedir "$other" --clearsign > "$tmp/signed.asc"
++
++cat > "$tmp/qrexec-client-vm" <<EOF
++#!/bin/sh
++GNUPGHOME='$backend' exec '$srcdir/gpg-server' '$(command -v gpg)' "\$1"
++EOF
++chmod 0755 "$tmp/qrexec-client-vm"
++export QREXEC_CLIENT_PATH=$tmp/qrexec-client-vm QUBES_GPG_DOMAIN=backend
++client=$srcdir/gpg-client
++
++trust_status() {
++    "$client" --status-fd 1 --verify < "$tmp/signed.asc" 2>/dev/null |
++        grep -o 'TRUST_[A-Z]*' | head -n 1
++}
++
++expect_trust_undefined() {
++    local got
++    got=$(trust_status)
++    if [ "$got" = TRUST_UNDEFINED ]; then
++        pass "third-party signature is TRUST_UNDEFINED $1"
++    else
++        fail "third-party signature is '$got' $1, expected TRUST_UNDEFINED"
++    fi
++}
++
++expect_forbidden() {
++    local desc=$1 pattern=$2 out rc
++    shift 2
++    out=$("$client" "$@" 2>&1 >/dev/null)
++    rc=$?
++    if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- "$pattern"; then
++        pass "$desc rejected (exit $rc)"
++    else
++        fail "$desc not rejected (exit $rc): $out"
++    fi
++}
++
++expect_trust_undefined "before any trust option"
++
++expect_forbidden "--trusted-key" "Forbidden option: --trusted-key" --trusted-key "$keyid" -k
++expect_forbidden "--trusted-key=" "Forbidden option: --trusted-key" "--trusted-key=$keyid" -k
++expect_trust_undefined "after --trusted-key attempts"
++
++expect_forbidden "--trust-model tofu" "Forbidden --trust-model" --trust-model tofu -k
++expect_forbidden "--trust-model=tofu+pgp" "Forbidden --trust-model" --trust-model=tofu+pgp -k
++if [ -e "$backend/tofu.db" ]; then
++    fail "backend tofu.db was created"
++else
++    pass "backend tofu.db not created"
++fi
++
++for model in always pgp classic direct auto; do
++    if "$client" --trust-model "$model" -k > /dev/null 2>&1; then
++        pass "--trust-model $model accepted"
++    else
++        fail "--trust-model $model rejected"
++    fi
++done
++expect_trust_undefined "at end of test"
++
++if [ "$failures" -ne 0 ]; then
++    echo "$failures check(s) failed"
++    exit 1
++fi
++echo "all trust-option checks passed"
+-- 
+2.43.0
+
