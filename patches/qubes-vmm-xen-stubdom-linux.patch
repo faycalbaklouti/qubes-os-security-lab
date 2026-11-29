@@ -1,0 +1,800 @@
+From a022088a0468e67723fdd7c621882576b093a3d7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 22:54:45 +0000
+Subject: [PATCH] vchan-socket-proxy, init: fix read error handling and
+ argument parsing
+
+vchan-socket-proxy:
+- Handle read() errors before using the result. On EAGAIN the -1 was
+  logged with a negative precision and added to insiz, so insiz became
+  -1, libxenvchan_write() got SIZE_MAX and the next read() wrote before
+  inbuf. Retry on EAGAIN/EINTR in the next select() round and only add
+  positive results.
+- Accept -r as documented (it was missing from the getopt string), check
+  the whole --reconnect-marker value and its range before narrowing it
+  to int ("abc" and 4294967297 were accepted).
+- Reject empty, negative and >= FD_SETSIZE file descriptor arguments
+  instead of passing them to FD_SET (an empty path used to become fd 0).
+- Initialise ctrl->blocking to 0 after creating the vchan.
+- Print size_t with %zu.
+
+rootfs/init: read each dm-argv xenstore entry into its own positional
+parameter and start qemu with "$@". Joining them with newlines and
+splitting with IFS dropped empty arguments and split arguments
+containing newlines, shifting the qemu command line. The per-argument
+rewrites (restore fd, hda-duplex audiodev, dropping -qubes-audio: and
+-qubes-net:) now happen on the positional parameters.
+
+Add tests/: an ASan/UBSan harness for vchan-socket-proxy.c using stub Xen
+headers and -Wl,--wrap=read to inject EAGAIN, and a shell test running
+the dm-argv parts of init with fake xenstore and qemu commands
+("make -C tests check").
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ helpers/vchan-socket-proxy.c    |  71 ++++++--
+ rootfs/init                     |  39 +++-
+ tests/.gitignore                |   1 +
+ tests/Makefile                  |  20 +++
+ tests/stubs/libxenvchan.h       |  24 +++
+ tests/stubs/xenctrl.h           |  17 ++
+ tests/stubs/xenstore.h          |  17 ++
+ tests/test-init-dm-argv.sh      |  84 +++++++++
+ tests/test-vchan-socket-proxy.c | 303 ++++++++++++++++++++++++++++++++
+ 9 files changed, 552 insertions(+), 24 deletions(-)
+ create mode 100644 tests/.gitignore
+ create mode 100644 tests/Makefile
+ create mode 100644 tests/stubs/libxenvchan.h
+ create mode 100644 tests/stubs/xenctrl.h
+ create mode 100644 tests/stubs/xenstore.h
+ create mode 100755 tests/test-init-dm-argv.sh
+ create mode 100644 tests/test-vchan-socket-proxy.c
+
+diff --git a/helpers/vchan-socket-proxy.c b/helpers/vchan-socket-proxy.c
+index 3d428e6..83f426d 100644
+--- a/helpers/vchan-socket-proxy.c
++++ b/helpers/vchan-socket-proxy.c
+@@ -38,6 +38,7 @@
+ #include <unistd.h>
+ #include <fcntl.h>
+ #include <errno.h>
++#include <sys/select.h>
+ #include <sys/socket.h>
+ #include <sys/un.h>
+ #include <getopt.h>
+@@ -148,19 +149,46 @@ static int set_nonblocking(int fd, int nonblocking) {
+     return 0;
+ }
+ 
++/*
++ * Returns 1 and sets *fd if path_or_fd is a file descriptor number, 0 if it
++ * is not a number (so it is a socket path), -1 if it is invalid.
++ */
++static int parse_fd(const char *path_or_fd, int *fd) {
++    char *endptr;
++    long long value;
++
++    if (path_or_fd[0] == '\0') {
++        fprintf(stderr, "empty socket path\n");
++        return -1;
++    }
++
++    errno = 0;
++    value = strtoll(path_or_fd, &endptr, 0);
++    if (*endptr != '\0')
++        return 0;
++    if (errno != 0 || value < 0 || value >= FD_SETSIZE) {
++        fprintf(stderr, "invalid file descriptor \"%s\"\n", path_or_fd);
++        return -1;
++    }
++
++    *fd = value;
++    return 1;
++}
++
+ static int connect_socket(const char *path_or_fd) {
+     int fd;
+-    char *endptr;
+     struct sockaddr_un addr;
+ 
+-    fd = strtoll(path_or_fd, &endptr, 0);
+-    if (*endptr == '\0') {
++    switch (parse_fd(path_or_fd, &fd)) {
++    case -1:
++        return -1;
++    case 1:
+         set_nonblocking(fd, 1);
+         return fd;
+     }
+ 
+     if (strlen(path_or_fd) >= sizeof(addr.sun_path)) {
+-        fprintf(stderr, "UNIX socket path \"%s\" too long (%zd >= %zd)\n",
++        fprintf(stderr, "UNIX socket path \"%s\" too long (%zu >= %zu)\n",
+                 path_or_fd, strlen(path_or_fd), sizeof(addr.sun_path));
+         return -1;
+     }
+@@ -186,16 +214,17 @@ static int connect_socket(const char *path_or_fd) {
+ 
+ static int listen_socket(const char *path_or_fd) {
+     int fd;
+-    char *endptr;
+     struct sockaddr_un addr;
+ 
+-    fd = strtoll(path_or_fd, &endptr, 0);
+-    if (*endptr == '\0') {
++    switch (parse_fd(path_or_fd, &fd)) {
++    case -1:
++        return -1;
++    case 1:
+         return fd;
+     }
+ 
+     if (strlen(path_or_fd) >= sizeof(addr.sun_path)) {
+-        fprintf(stderr, "UNIX socket path \"%s\" too long (%zd >= %zd)\n",
++        fprintf(stderr, "UNIX socket path \"%s\" too long (%zu >= %zu)\n",
+                 path_or_fd, strlen(path_or_fd), sizeof(addr.sun_path));
+         return -1;
+     }
+@@ -256,8 +285,10 @@ static struct libxenvchan *connect_vchan(int domid, const char *path) {
+         /* don't care about exact which fired the watch */
+         free(watch_ret);
+         ctrl = libxenvchan_client_init(NULL, domid, path);
+-        if (ctrl)
++        if (ctrl) {
++            ctrl->blocking = 0;
+             break;
++        }
+ 
+         ret = xc_domain_getinfo_single(xc, domid, &dominfo);
+         /* break the loop if domain is definitely not there anymore, but
+@@ -343,9 +374,10 @@ int data_loop(struct vchan_proxy_state *state)
+ 
+         if (FD_ISSET(state->input_fd, &rfds)) {
+             ret = read(state->input_fd, inbuf + insiz, BUFSIZE - insiz);
+-            if (ret < 0 && errno != EAGAIN)
++            /* on EAGAIN/EINTR retry on the next select() iteration */
++            if (ret < 0 && errno != EAGAIN && errno != EINTR)
+                 exit(1);
+-            if (verbose)
++            if (verbose && ret > 0)
+                 fprintf(stderr, "from-unix: %.*s\n", ret, inbuf + insiz);
+             if (ret == 0) {
+                 /* EOF on socket, write everything in the buffer and close the
+@@ -361,7 +393,7 @@ int data_loop(struct vchan_proxy_state *state)
+                 /* TODO: maybe signal the vchan client somehow? */
+                 break;
+             }
+-            if (ret)
++            if (ret > 0)
+                 insiz += ret;
+             vchan_wr(state->ctrl);
+         }
+@@ -434,7 +466,7 @@ int main(int argc, char **argv)
+     int opt;
+     int ret;
+ 
+-    while ((opt = getopt_long(argc, argv, "m:vs:", options, NULL)) != -1) {
++    while ((opt = getopt_long(argc, argv, "m:vs:r:", options, NULL)) != -1) {
+         switch (opt) {
+             case 'm':
+                 if (strcmp(optarg, "server") == 0)
+@@ -453,15 +485,21 @@ int main(int argc, char **argv)
+             case 's':
+                 state_path = optarg;
+                 break;
+-            case 'r':
++            case 'r': {
++                char *endptr;
++                long value;
++
+                 errno = 0;
+-                reconnect_marker_value = strtol(optarg, NULL, 0);
+-                if (errno != 0 || reconnect_marker_value < 0 || reconnect_marker_value > 255) {
++                value = strtol(optarg, &endptr, 0);
++                if (errno != 0 || endptr == optarg || *endptr != '\0' ||
++                        value < 0 || value > 255) {
+                     fprintf(stderr, "invalid argument for --reconnect-marker, "
+                                     "must be a number between 0 and 255\n");
+                     usage(argv);
+                 }
++                reconnect_marker_value = value;
+                 break;
++            }
+             case '?':
+                 usage(argv);
+         }
+@@ -480,6 +518,7 @@ int main(int argc, char **argv)
+             perror("libxenvchan_server_init");
+             exit(1);
+         }
++        state.ctrl->blocking = 0;
+     } else {
+         if (strcmp(socket_path, "-") == 0) {
+             state.input_fd = 0;
+diff --git a/rootfs/init b/rootfs/init
+index 8a14250..3c8d3a1 100755
+--- a/rootfs/init
++++ b/rootfs/init
+@@ -16,9 +16,16 @@ printf "%d\n" "$((2**30))" > /sys/module/xen_gntalloc/parameters/limit
+ 
+ domid=$(/bin/xenstore-read "target")
+ vm_path=$(xenstore-read "/local/domain/$domid/vm")
+-# convert multiple keys into \n separated arguments, as shell doesn't handle
+-# NUL well
+-dm_args=$(xenstore-read $(xenstore-list -p "$vm_path/image/dm-argv"|sort))
++# read each dm-argv key into its own positional parameter, so that empty
++# arguments and arguments containing newlines are passed to qemu unchanged
++dm_argv_keys=$(xenstore-list -p "$vm_path/image/dm-argv")
++set --
++for key in $(echo "$dm_argv_keys"|sort); do
++    arg=$(xenstore-read "$key")
++    set -- "$@" "$arg"
++done
++# \n separated copy of the arguments, only used to look for options below
++dm_args=$(printf '%s\n' "$@")
+ 
+ usb_args=
+ if test -e /bin/qrexec-agent; then
+@@ -60,7 +67,6 @@ if [ -n "$audio_model" ] ; then
+             -L "module-null-sink" \
+             -L "module-null-source" &
+     fi
+-    dm_args=$(echo "$dm_args" | sed 's/^\(hda-duplex\)$/\0,audiodev=qemupa/')
+ fi
+ 
+ # Extract network parameters and remove them from dm_args
+@@ -168,8 +174,24 @@ if [ -n "$audio_model" ]; then
+ fi
+ 
+ # replace $STUBDOM_RESTORE_INCOMING_ARG with argument for incoming state - if
+-# applicable
+-dm_args=$(echo "$dm_args" | sed 's/\$STUBDOM_RESTORE_INCOMING_ARG/fd:3/')
++# applicable, attach audiodev to hda-duplex and drop the Qubes-specific options
++for arg do
++    shift
++    case "$arg" in
++        -qubes-audio:*|-qubes-net:*)
++            continue
++            ;;
++        hda-duplex)
++            if [ -n "$audio_model" ]; then
++                arg="$arg,audiodev=qemupa"
++            fi
++            ;;
++        *'$STUBDOM_RESTORE_INCOMING_ARG'*)
++            arg="${arg%%\$STUBDOM_RESTORE_INCOMING_ARG*}fd:3${arg#*\$STUBDOM_RESTORE_INCOMING_ARG}"
++            ;;
++    esac
++    set -- "$@" "$arg"
++done
+ 
+ # setup FD 3 and 4 for migration stream (incoming, outgoing), actual qemu
+ # options are controlled by the toolstack
+@@ -183,13 +205,14 @@ if xenstore-read device/console/1 >/dev/null 2>&1; then
+         stty raw -echo -echoctl <&4
+     fi
+ fi
+-# $dm_args and $kernel are separated with \n to allow for spaces in arguments.
++# $pa_args, $usb_args and $kernel are separated with \n to allow for spaces in
++# arguments; dm-argv entries are passed as "$@".
+ IFS=$'\n'
+ set -f
+ qemu -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny \
+ -chardev pipe,path=/tmp/qmp/qemu,id=m -mon chardev=m,mode=control \
+ -chardev socket,server,nowait,path=/tmp/qemu.qmp,id=m2 -mon chardev=m2,mode=control \
+-    $dm_args $pa_args $usb_args $kernel &
++    "$@" $pa_args $usb_args $kernel &
+ set +f
+ unset IFS
+ 
+diff --git a/tests/.gitignore b/tests/.gitignore
+new file mode 100644
+index 0000000..3f5c2d5
+--- /dev/null
++++ b/tests/.gitignore
+@@ -0,0 +1 @@
++/test-vchan-socket-proxy
+diff --git a/tests/Makefile b/tests/Makefile
+new file mode 100644
+index 0000000..0b36541
+--- /dev/null
++++ b/tests/Makefile
+@@ -0,0 +1,20 @@
++# Regression tests for the stubdomain helpers and rootfs/init.
++CC ?= gcc
++CFLAGS = -std=gnu11 -g -O0 -Wall -Wextra -Werror \
++	-fsanitize=address,undefined -fno-sanitize-recover=all \
++	-fno-omit-frame-pointer -Istubs
++PROXY_SRC ?= ../helpers/vchan-socket-proxy.c
++INIT ?= ../rootfs/init
++
++check: test-vchan-socket-proxy
++	./test-vchan-socket-proxy
++	sh -n $(INIT)
++	sh test-init-dm-argv.sh $(INIT)
++
++test-vchan-socket-proxy: test-vchan-socket-proxy.c $(PROXY_SRC) $(wildcard stubs/*.h)
++	$(CC) $(CFLAGS) -DPROXY_SRC='"$(abspath $(PROXY_SRC))"' $< -o $@ -Wl,--wrap=read
++
++clean:
++	rm -f test-vchan-socket-proxy
++
++.PHONY: check clean
+diff --git a/tests/stubs/libxenvchan.h b/tests/stubs/libxenvchan.h
+new file mode 100644
+index 0000000..12e269c
+--- /dev/null
++++ b/tests/stubs/libxenvchan.h
+@@ -0,0 +1,24 @@
++/* Minimal stand-in for <libxenvchan.h>, for tests/test-vchan-socket-proxy.c.
++ * The flag layout matches the real struct libxenvchan. */
++#ifndef TEST_LIBXENVCHAN_H
++#define TEST_LIBXENVCHAN_H
++#include <stddef.h>
++
++struct libxenvchan {
++    int is_server:1;
++    int server_persist:1;
++    int blocking:1;
++};
++
++struct libxenvchan *libxenvchan_server_init(void *logger, int domain,
++        const char *xs_path, size_t read_min, size_t write_min);
++struct libxenvchan *libxenvchan_client_init(void *logger, int domain,
++        const char *xs_path);
++void libxenvchan_close(struct libxenvchan *ctrl);
++int libxenvchan_read(struct libxenvchan *ctrl, void *data, size_t size);
++int libxenvchan_write(struct libxenvchan *ctrl, const void *data, size_t size);
++int libxenvchan_wait(struct libxenvchan *ctrl);
++int libxenvchan_fd_for_select(struct libxenvchan *ctrl);
++int libxenvchan_is_open(struct libxenvchan *ctrl);
++int libxenvchan_data_ready(struct libxenvchan *ctrl);
++#endif
+diff --git a/tests/stubs/xenctrl.h b/tests/stubs/xenctrl.h
+new file mode 100644
+index 0000000..15f28bc
+--- /dev/null
++++ b/tests/stubs/xenctrl.h
+@@ -0,0 +1,17 @@
++/* Minimal stand-in for <xenctrl.h>, for tests/test-vchan-socket-proxy.c */
++#ifndef TEST_XENCTRL_H
++#define TEST_XENCTRL_H
++#include <stdbool.h>
++#include <stdint.h>
++
++typedef struct xc_interface_core xc_interface;
++typedef struct { uint32_t flags; } xc_domaininfo_t;
++#define XC_OPENFLAG_NON_REENTRANT 1
++#define XEN_DOMINF_dying (1U << 0)
++
++xc_interface *xc_interface_open(void *logger, void *dombuild_logger,
++                                unsigned open_flags);
++int xc_interface_close(xc_interface *xch);
++int xc_domain_getinfo_single(xc_interface *xch, uint32_t domid,
++                             xc_domaininfo_t *info);
++#endif
+diff --git a/tests/stubs/xenstore.h b/tests/stubs/xenstore.h
+new file mode 100644
+index 0000000..6b72381
+--- /dev/null
++++ b/tests/stubs/xenstore.h
+@@ -0,0 +1,17 @@
++/* Minimal stand-in for <xenstore.h>, for tests/test-vchan-socket-proxy.c */
++#ifndef TEST_XENSTORE_H
++#define TEST_XENSTORE_H
++#include <stdbool.h>
++
++struct xs_handle;
++typedef unsigned int xs_transaction_t;
++#define XBT_NULL 0
++#define XS_OPEN_READONLY (1UL << 0)
++
++struct xs_handle *xs_open(unsigned long flags);
++void xs_close(struct xs_handle *xsh);
++bool xs_watch(struct xs_handle *h, const char *path, const char *token);
++char **xs_read_watch(struct xs_handle *h, unsigned int *num);
++bool xs_write(struct xs_handle *h, xs_transaction_t t, const char *path,
++              const void *data, unsigned int len);
++#endif
+diff --git a/tests/test-init-dm-argv.sh b/tests/test-init-dm-argv.sh
+new file mode 100755
+index 0000000..55e045a
+--- /dev/null
++++ b/tests/test-init-dm-argv.sh
+@@ -0,0 +1,84 @@
++#!/bin/sh
++# Check that rootfs/init passes every dm-argv xenstore entry to qemu as exactly
++# one argument (including empty ones and ones containing newlines).
++#
++# The parts of init that collect dm-argv and start qemu are run with fake
++# xenstore-list, xenstore-read and qemu commands.
++#
++# usage: test-init-dm-argv.sh path/to/rootfs/init
++
++set -eu
++init=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
++work=$(mktemp -d)
++trap 'rm -rf "$work"' EXIT
++mkdir "$work/bin" "$work/argv"
++
++cat > "$work/bin/xenstore-list" <<'EOF'
++#!/bin/sh
++[ "$1" = -p ] && shift
++# deliberately unsorted
++for k in $(ls -r "$TEST_ARGV_DIR"); do echo "$1/$k"; done
++EOF
++cat > "$work/bin/xenstore-read" <<'EOF'
++#!/bin/sh
++case "$1" in
++    /local/domain/*/vm) echo /vm/test-uuid ;;
++    /vm/test-uuid/image/dm-argv/*) cat "$TEST_ARGV_DIR/${1##*/}"; echo ;;
++    *) exit 1 ;;
++esac
++EOF
++cat > "$work/bin/qemu" <<'EOF'
++#!/bin/sh
++shift 10 # fixed -sandbox/-chardev/-mon arguments
++for a do printf '[%s]\n' "$a"; done > "$TEST_QEMU_OUT"
++EOF
++chmod +x "$work/bin/"*
++
++# init fragments: dm-argv collection and the qemu invocation
++sed -n '/^vm_path=/,/^usb_args=/p' "$init" | sed '$d' > "$work/collect.sh"
++sed -n '/^# replace \$STUBDOM_RESTORE_INCOMING_ARG/,/^unset IFS/p' "$init" \
++    > "$work/start.sh"
++[ -s "$work/collect.sh" ] && [ -s "$work/start.sh" ]
++
++run_case() {
++    name=$1
++    shift
++    rm -f "$work/argv/"*
++    i=10
++    for a do printf '%s' "$a" > "$work/argv/$i"; i=$((i + 1)); done
++    for sh in "busybox sh" bash; do
++        rm -f "$work/out"
++        (
++            export PATH="$work/bin:$PATH" TEST_ARGV_DIR="$work/argv" \
++                TEST_QEMU_OUT="$work/out"
++            cd "$work"
++            $sh -ec '
++                domid=1 audio_model= pa_args= usb_args= kernel=
++                . ./collect.sh
++                . ./start.sh
++                wait
++            '
++        )
++        if ! cmp -s "$work/expected" "$work/out"; then
++            echo "FAIL $name ($sh)"
++            echo "expected:"; cat "$work/expected"
++            echo "got:"; cat "$work/out" 2>/dev/null || true
++            failed=1
++        else
++            echo "PASS $name ($sh)"
++        fi
++    done
++}
++
++failed=0
++printf '%s\n' '[-machine]' '[xenfv]' '[-append]' '[]' '[-x]' \
++    '[console=hvc0 root=/dev/xvda]' '[line1' 'line2]' '[-incoming]' '[fd:3]' \
++    > "$work/expected"
++run_case "empty and newline arguments" -machine xenfv -append '' -x \
++    'console=hvc0 root=/dev/xvda' 'line1
++line2' -incoming '$STUBDOM_RESTORE_INCOMING_ARG'
++
++printf '%s\n' '[-incoming]' '[fd:3]' '[]' > "$work/expected"
++run_case "trailing empty argument" -incoming '$STUBDOM_RESTORE_INCOMING_ARG' ''
++
++exit $failed
+diff --git a/tests/test-vchan-socket-proxy.c b/tests/test-vchan-socket-proxy.c
+new file mode 100644
+index 0000000..db8273b
+--- /dev/null
++++ b/tests/test-vchan-socket-proxy.c
+@@ -0,0 +1,303 @@
++/*
++ * Regression tests for helpers/vchan-socket-proxy.c. The proxy source is
++ * included directly and linked against stubbed Xen libraries; read() is
++ * wrapped (-Wl,--wrap=read) to inject EAGAIN deterministically.
++ */
++#define _GNU_SOURCE
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <sys/wait.h>
++
++#ifndef PROXY_SRC
++#define PROXY_SRC "../helpers/vchan-socket-proxy.c"
++#endif
++
++#define main proxy_main
++#include PROXY_SRC
++#undef main
++
++/* --- read() wrapper --- */
++ssize_t __real_read(int fd, void *buf, size_t count);
++static int eagain_fd = -1;
++static int eagain_left;
++
++ssize_t __wrap_read(int fd, void *buf, size_t count)
++{
++    if (fd == eagain_fd && eagain_left > 0) {
++        eagain_left--;
++        errno = EAGAIN;
++        return -1;
++    }
++    return __real_read(fd, buf, count);
++}
++
++/* --- libxenvchan stubs --- */
++static int vchan_select_fd = -1;
++static char vchan_written[2 * BUFSIZE];
++static size_t vchan_written_len;
++
++static struct libxenvchan *new_ctrl(void)
++{
++    struct libxenvchan *ctrl = calloc(1, sizeof(*ctrl));
++
++    if (!ctrl)
++        abort();
++    ctrl->blocking = -1; /* garbage, as left by the real init functions */
++    return ctrl;
++}
++
++struct libxenvchan *libxenvchan_server_init(void *logger, int domain,
++        const char *xs_path, size_t read_min, size_t write_min)
++{
++    (void)logger; (void)domain; (void)xs_path; (void)read_min; (void)write_min;
++    return new_ctrl();
++}
++
++struct libxenvchan *libxenvchan_client_init(void *logger, int domain,
++        const char *xs_path)
++{
++    (void)logger; (void)domain; (void)xs_path;
++    return new_ctrl();
++}
++
++void libxenvchan_close(struct libxenvchan *ctrl) { free(ctrl); }
++
++int libxenvchan_read(struct libxenvchan *ctrl, void *data, size_t size)
++{
++    (void)ctrl; (void)data; (void)size;
++    return 0;
++}
++
++int libxenvchan_write(struct libxenvchan *ctrl, const void *data, size_t size)
++{
++    (void)ctrl;
++    if (insiz < 0 || insiz > BUFSIZE || size > BUFSIZE ||
++            vchan_written_len + size > sizeof(vchan_written)) {
++        fprintf(stderr, "FAIL: libxenvchan_write(size=%zu) with insiz=%d\n",
++                size, insiz);
++        _exit(3);
++    }
++    memcpy(vchan_written + vchan_written_len, data, size);
++    vchan_written_len += size;
++    return (int)size;
++}
++
++int libxenvchan_wait(struct libxenvchan *ctrl) { (void)ctrl; return 0; }
++int libxenvchan_fd_for_select(struct libxenvchan *ctrl)
++{
++    (void)ctrl;
++    return vchan_select_fd;
++}
++int libxenvchan_data_ready(struct libxenvchan *ctrl) { (void)ctrl; return 0; }
++
++/* Only reached from proxy_main() once option parsing and vchan setup are
++ * done: report whether the blocking flag was initialised. */
++int libxenvchan_is_open(struct libxenvchan *ctrl)
++{
++    _exit(ctrl->blocking ? 43 : 42);
++}
++
++/* --- xenstore / xenctrl stubs --- */
++static int dummy_handle;
++
++struct xs_handle *xs_open(unsigned long flags)
++{
++    (void)flags;
++    return (struct xs_handle *)&dummy_handle;
++}
++void xs_close(struct xs_handle *xsh) { (void)xsh; }
++bool xs_watch(struct xs_handle *h, const char *path, const char *token)
++{
++    (void)h; (void)path; (void)token;
++    return true;
++}
++char **xs_read_watch(struct xs_handle *h, unsigned int *num)
++{
++    (void)h;
++    *num = 0;
++    return calloc(2, sizeof(char *));
++}
++bool xs_write(struct xs_handle *h, xs_transaction_t t, const char *path,
++              const void *data, unsigned int len)
++{
++    (void)h; (void)t; (void)path; (void)data; (void)len;
++    return true;
++}
++xc_interface *xc_interface_open(void *logger, void *dombuild_logger,
++                                unsigned open_flags)
++{
++    (void)logger; (void)dombuild_logger; (void)open_flags;
++    return (xc_interface *)&dummy_handle;
++}
++int xc_interface_close(xc_interface *xch) { (void)xch; return 0; }
++int xc_domain_getinfo_single(xc_interface *xch, uint32_t domid,
++                             xc_domaininfo_t *info)
++{
++    (void)xch; (void)domid;
++    info->flags = 0;
++    return 0;
++}
++
++/* --- tests, each run in a child process --- */
++#define CHECK(cond) do { \
++    if (!(cond)) { \
++        fprintf(stderr, "FAIL %s:%d: %s\n", __func__, __LINE__, #cond); \
++        _exit(1); \
++    } \
++} while (0)
++
++static void test_eagain_keeps_insiz_in_bounds(void)
++{
++    int in[2], vc[2];
++    struct vchan_proxy_state state;
++
++    CHECK(pipe(in) == 0 && pipe(vc) == 0);
++    CHECK(write(in[1], "hello", 5) == 5);
++    close(in[1]);
++    vchan_select_fd = vc[0];
++    eagain_fd = in[0];
++    eagain_left = 1;
++    verbose = 1;
++
++    state.ctrl = new_ctrl();
++    state.input_fd = state.output_fd = in[0];
++    CHECK(data_loop(&state) == 0);
++    CHECK(eagain_left == 0);
++    CHECK(insiz == 0);
++    CHECK(vchan_written_len == 5 && memcmp(vchan_written, "hello", 5) == 0);
++    _exit(0);
++}
++
++static void test_fd_argument_validation(void)
++{
++    char fdsetsize[32];
++    int fd = dup(2);
++
++    snprintf(fdsetsize, sizeof(fdsetsize), "%d", FD_SETSIZE);
++    CHECK(fd >= 0 && fd < FD_SETSIZE);
++    CHECK(listen_socket("") == -1);
++    CHECK(listen_socket("-1") == -1);
++    CHECK(listen_socket(fdsetsize) == -1);
++    CHECK(listen_socket("4294967296") == -1);
++    CHECK(listen_socket("99999999999999999999") == -1);
++    CHECK(connect_socket("") == -1);
++    CHECK(connect_socket(fdsetsize) == -1);
++    CHECK(listen_socket("7") == 7);
++    CHECK(connect_socket("0x7") == 7);
++    _exit(0);
++}
++
++static void test_client_vchan_nonblocking(void)
++{
++    struct libxenvchan *ctrl = connect_vchan(1, "data/vchan");
++
++    CHECK(ctrl != NULL);
++    CHECK(ctrl->blocking == 0);
++    _exit(0);
++}
++
++static int run_main(const char *const *args)
++{
++    char *argv[16];
++    int argc = 0;
++
++    while (args[argc]) {
++        argv[argc] = (char *)args[argc];
++        argc++;
++    }
++    argv[argc] = NULL;
++    return proxy_main(argc, argv);
++}
++
++static int child_status(void (*fn)(const void *), const void *arg)
++{
++    int status;
++    pid_t pid;
++
++    fflush(stdout);
++    fflush(stderr);
++    pid = fork();
++
++    if (pid == 0) {
++        fn(arg);
++        _exit(0);
++    }
++    if (pid < 0 || waitpid(pid, &status, 0) != pid)
++        return -1;
++    if (WIFEXITED(status))
++        return WEXITSTATUS(status);
++    return 128 + WTERMSIG(status);
++}
++
++static void main_child(const void *arg)
++{
++    int devnull = open("/dev/null", O_WRONLY);
++
++    dup2(devnull, 2);
++    _exit(run_main(arg));
++}
++
++static void test_fn_child(const void *arg)
++{
++    void (*fn)(void);
++
++    memcpy(&fn, &arg, sizeof(fn));
++    fn();
++}
++
++#define SERVER "vchan-socket-proxy", "-m", "server"
++#define TAIL "0", "data/vchan", "/tmp/qemu.qmp", NULL
++
++int main(void)
++{
++    static const struct {
++        const char *name;
++        const char *const argv[10];
++        int expected;
++    } options[] = {
++        { "no marker",              { SERVER, TAIL }, 42 },
++        { "-r 1",                   { SERVER, "-r", "1", TAIL }, 42 },
++        { "--reconnect-marker=255", { SERVER, "--reconnect-marker=255", TAIL }, 42 },
++        { "-r abc",                 { SERVER, "-r", "abc", TAIL }, 1 },
++        { "-r 1x",                  { SERVER, "-r", "1x", TAIL }, 1 },
++        { "-r ''",                  { SERVER, "-r", "", TAIL }, 1 },
++        { "-r 4294967297",          { SERVER, "-r", "4294967297", TAIL }, 1 },
++        { "--reconnect-marker=256", { SERVER, "--reconnect-marker=256", TAIL }, 1 },
++        { "--reconnect-marker=abc", { SERVER, "--reconnect-marker=abc", TAIL }, 1 },
++        { "--reconnect-marker=4294967297",
++          { SERVER, "--reconnect-marker=4294967297", TAIL }, 1 },
++        { "-r -1",                  { SERVER, "-r", "-1", TAIL }, 1 },
++    };
++    static const struct {
++        const char *name;
++        void (*fn)(void);
++    } tests[] = {
++        { "eagain_keeps_insiz_in_bounds", test_eagain_keeps_insiz_in_bounds },
++        { "fd_argument_validation", test_fd_argument_validation },
++        { "client_vchan_nonblocking", test_client_vchan_nonblocking },
++    };
++    int failed = 0;
++
++    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
++        const void *arg;
++        int rc;
++
++        memcpy(&arg, &tests[i].fn, sizeof(arg));
++        rc = child_status(test_fn_child, arg);
++        printf("%s %s (exit %d)\n", rc == 0 ? "PASS" : "FAIL", tests[i].name, rc);
++        failed |= rc != 0;
++    }
++    for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
++        int rc = child_status(main_child, options[i].argv);
++
++        printf("%s options %s (exit %d, expected %d)\n",
++               rc == options[i].expected ? "PASS" : "FAIL", options[i].name,
++               rc, options[i].expected);
++        failed |= rc != options[i].expected;
++    }
++    return failed;
++}
+-- 
+2.43.0
+

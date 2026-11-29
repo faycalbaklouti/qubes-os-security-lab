@@ -1,0 +1,367 @@
+From 34b633a0809383889ed457f6be003cc9f2aef199 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 22:54:45 +0000
+Subject: [PATCH] xen-pciback: skip PM suspend without drvdata; harden
+ kernel-updater
+
+xen-pciback-pm-suspend.patch: xen_pcibk_suspend_noirq() dereferenced the
+driver data unconditionally. A device can stay bound to pciback with NULL
+drvdata (e.g. pcistub_init_device() failing for a device seized at boot
+via xen-pciback.hide=), and the next dom0 suspend then oopses in the
+noirq phase, which panics with CONFIG_PANIC_ON_OOPS=y. Return early when
+there is no driver data, like the sysfs handlers of the same patch do.
+
+kernel-updater.py: give the releases.json request a 30s timeout, match a
+stable-X.Y branch only against X.Y and X.Y.* (stable-6.1 matched 6.12.x
+and 6.18.x before), and return None instead of raising IndexError when
+no release matches.
+
+Add pytest tests for kernel-updater.py and for the suspend callback
+(compiled from the patch under ASan/UBSan), plus a hunk line count check
+for all patches.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ kernel-updater.py                |   8 +-
+ tests/test_kernel_updater.py     |  84 ++++++++++++++++++++
+ tests/test_pciback_pm_suspend.py | 129 +++++++++++++++++++++++++++++++
+ xen-pciback-pm-suspend.patch     |  19 +++--
+ 4 files changed, 229 insertions(+), 11 deletions(-)
+ create mode 100644 tests/test_kernel_updater.py
+ create mode 100644 tests/test_pciback_pm_suspend.py
+
+diff --git a/kernel-updater.py b/kernel-updater.py
+index e2667ff..5fd8a39 100755
+--- a/kernel-updater.py
++++ b/kernel-updater.py
+@@ -19,7 +19,7 @@ class KernelUpdaterClient:
+ 
+     def get_version_upstream(self):
+         url_releases = 'https://www.kernel.org/releases.json'
+-        r = requests.get(url_releases)
++        r = requests.get(url_releases, timeout=30)
+         latest_upstream = None
+         if 200 <= r.status_code < 300:
+             content = json.loads(r.content.decode('utf-8'))
+@@ -30,9 +30,11 @@ class KernelUpdaterClient:
+             if 'stable-' in self.branch:
+                 branch_version = self.branch.split('-')[1]
+                 releases = [rel for rel in releases if
+-                            rel.startswith(branch_version)]
++                            rel == branch_version or
++                            rel.startswith(branch_version + '.')]
+ 
+-            latest_upstream = releases[0]
++            if releases:
++                latest_upstream = releases[0]
+         else:
+             print('An error occurred while downloading "%s"' % url_releases)
+ 
+diff --git a/tests/test_kernel_updater.py b/tests/test_kernel_updater.py
+new file mode 100644
+index 0000000..1cd85cd
+--- /dev/null
++++ b/tests/test_kernel_updater.py
+@@ -0,0 +1,84 @@
++import importlib.util
++import json
++import os
++
++import pytest
++
++REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++
++
++@pytest.fixture
++def updater():
++    spec = importlib.util.spec_from_file_location(
++        "kernel_updater", os.path.join(REPO, "kernel-updater.py"))
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
++
++
++RELEASES = [
++    {"version": "6.18.3", "moniker": "stable", "iseol": False},
++    {"version": "6.12.60", "moniker": "longterm", "iseol": False},
++    {"version": "6.1.158", "moniker": "longterm", "iseol": False},
++    {"version": "6.6.110", "moniker": "longterm", "iseol": False},
++    {"version": "5.15.190", "moniker": "longterm", "iseol": True},
++    {"version": "6.19-rc4", "moniker": "mainline", "iseol": False},
++]
++
++
++class FakeResponse:
++    def __init__(self, releases, status_code=200):
++        self.status_code = status_code
++        self.content = json.dumps({"releases": releases}).encode()
++
++
++@pytest.fixture
++def fake_get(monkeypatch, updater):
++    calls = []
++
++    def install(releases, status_code=200):
++        def get(url, **kwargs):
++            calls.append((url, kwargs))
++            return FakeResponse(releases, status_code)
++        monkeypatch.setattr(updater.requests, "get", get)
++        return calls
++    return install
++
++
++def test_request_uses_timeout(updater, fake_get):
++    calls = fake_get(RELEASES)
++    updater.KernelUpdaterClient("6.12.1", "main").get_version_upstream()
++    assert calls[0][1].get("timeout") == 30
++
++
++def test_branch_matches_version_boundary(updater, fake_get):
++    fake_get(RELEASES)
++    client = updater.KernelUpdaterClient("6.1.150", "stable-6.1")
++    assert client.get_version_upstream() == "6.1.158"
++    assert client.is_update_needed() == "6.1.158"
++
++
++def test_branch_matches_exact_release(updater, fake_get):
++    fake_get([{"version": "6.1", "moniker": "stable", "iseol": False},
++              {"version": "6.10.2", "moniker": "stable", "iseol": False}])
++    client = updater.KernelUpdaterClient("6.0.9", "stable-6.1")
++    assert client.get_version_upstream() == "6.1"
++
++
++def test_branch_without_releases_returns_none(updater, fake_get):
++    fake_get(RELEASES)
++    client = updater.KernelUpdaterClient("5.4.1", "stable-5.4")
++    assert client.get_version_upstream() is None
++    assert client.is_update_needed() is None
++
++
++def test_main_branch_takes_newest(updater, fake_get):
++    fake_get(RELEASES)
++    client = updater.KernelUpdaterClient("6.18.3", "main")
++    assert client.get_version_upstream() == "6.18.3"
++    assert client.is_update_needed() is None
++
++
++def test_empty_release_list_returns_none(updater, fake_get):
++    fake_get([])
++    assert updater.KernelUpdaterClient("6.1.1", "main").get_version_upstream() is None
+diff --git a/tests/test_pciback_pm_suspend.py b/tests/test_pciback_pm_suspend.py
+new file mode 100644
+index 0000000..a91674a
+--- /dev/null
++++ b/tests/test_pciback_pm_suspend.py
+@@ -0,0 +1,129 @@
++# Checks for xen-pciback-pm-suspend.patch and the unified-diff integrity of
++# all patches. The suspend callback added by the patch is extracted from the
++# .patch file and compiled against minimal kernel stubs under ASan/UBSan.
++
++import os
++import re
++import subprocess
++import textwrap
++
++import pytest
++
++REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++PATCH = "xen-pciback-pm-suspend.patch"
++HUNK_RE = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
++
++
++def read_patch(name):
++    with open(os.path.join(REPO, name), encoding="utf-8") as f:
++        return f.read().splitlines()
++
++
++@pytest.mark.parametrize("name", sorted(
++    n for n in os.listdir(REPO) if n.endswith(".patch")))
++def test_patch_hunk_line_counts(name):
++    lines = read_patch(name)
++    i = 0
++    hunks = 0
++    while i < len(lines):
++        m = HUNK_RE.match(lines[i])
++        if not m:
++            i += 1
++            continue
++        hunks += 1
++        old = int(m.group(1) or 1)
++        new = int(m.group(2) or 1)
++        i += 1
++        while old > 0 or new > 0:
++            line = lines[i]
++            if line.startswith("\\"):
++                i += 1
++                continue
++            tag = line[:1]
++            if tag == " " or line == "":
++                old -= 1
++                new -= 1
++            elif tag == "-":
++                old -= 1
++            elif tag == "+":
++                new -= 1
++            else:
++                pytest.fail("%s:%d: unexpected hunk line %r" % (name, i + 1, line))
++            assert old >= 0 and new >= 0, "%s:%d: hunk too long" % (name, i + 1)
++            i += 1
++    assert hunks > 0
++
++
++HARNESS = r'''
++    #include <stddef.h>
++    #include <stdio.h>
++
++    struct device { int unused; };
++    struct pci_dev {
++        struct device dev;
++        void *drvdata;
++        int skip_bus_pm;
++        int current_state;
++        int saved;
++        int prepared;
++    };
++    struct xen_pcibk_dev_data { int pm_suspend; int pm_suspend_force; };
++
++    #define to_pci_dev(d) \
++        ((struct pci_dev *)((char *)(d) - offsetof(struct pci_dev, dev)))
++    static void *pci_get_drvdata(struct pci_dev *p) { return p->drvdata; }
++    static void pci_save_state(struct pci_dev *p) { p->saved = 1; }
++    static int pci_power_manageable(struct pci_dev *p) { (void)p; return 1; }
++    static int pci_prepare_to_sleep(struct pci_dev *p)
++    {
++        p->prepared = 1;
++        p->current_state = 3;
++        return 0;
++    }
++    static const char *pci_power_name(int s) { return s == 3 ? "D3hot" : "D0"; }
++    #define pci_info(p, ...) ((void)(p), printf(__VA_ARGS__))
++    #define pci_err(p, ...) ((void)(p), printf(__VA_ARGS__))
++
++    #include "fragment.inc"
++
++    int main(void)
++    {
++        struct pci_dev unbound = { .drvdata = NULL };
++        struct xen_pcibk_dev_data data = { .pm_suspend = 1 };
++        struct pci_dev bound = { .drvdata = &data };
++
++        if (xen_pcibk_suspend_noirq(&unbound.dev) != 0 || !unbound.saved ||
++            unbound.prepared) {
++            fprintf(stderr, "device without drvdata mishandled\n");
++            return 1;
++        }
++        if (xen_pcibk_suspend_noirq(&bound.dev) != 0 || !bound.prepared) {
++            fprintf(stderr, "opted-in device not suspended\n");
++            return 1;
++        }
++        data.pm_suspend = 0;
++        bound.prepared = 0;
++        if (xen_pcibk_suspend_noirq(&bound.dev) != 0 || bound.prepared) {
++            fprintf(stderr, "device suspended without opt-in\n");
++            return 1;
++        }
++        puts("pciback suspend OK");
++        return 0;
++    }
++'''
++
++
++def test_suspend_noirq_handles_missing_drvdata(tmp_path):
++    lines = read_patch(PATCH)
++    start = lines.index("+static int xen_pcibk_suspend_noirq(struct device *dev) {")
++    end = lines.index("+}", start)
++    (tmp_path / "fragment.inc").write_text(
++        "\n".join(line[1:] for line in lines[start:end + 1]) + "\n")
++    (tmp_path / "harness.c").write_text(textwrap.dedent(HARNESS))
++    exe = tmp_path / "harness"
++    subprocess.run(["gcc", "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra",
++                    "-Werror", "-fsanitize=address,undefined",
++                    "-fno-sanitize-recover=all", "-I", str(tmp_path),
++                    str(tmp_path / "harness.c"), "-o", str(exe)], check=True)
++    res = subprocess.run([str(exe)], capture_output=True, text=True)
++    assert res.returncode == 0, res.stdout + res.stderr
+diff --git a/xen-pciback-pm-suspend.patch b/xen-pciback-pm-suspend.patch
+index a1ee8ff..d9f5ee8 100644
+--- a/xen-pciback-pm-suspend.patch
++++ b/xen-pciback-pm-suspend.patch
+@@ -32,9 +32,9 @@ that since the root ports are bridges they can never be actually
+ passedthrough, they are just assigned to pciback. This way we can spare
+ the effort to write another dummy driver.
+ ---
+- drivers/xen/xen-pciback/pci_stub.c | 165 +++++++++++++++++++++++++++++
++ drivers/xen/xen-pciback/pci_stub.c | 168 +++++++++++++++++++++++++++++
+  drivers/xen/xen-pciback/pciback.h  |   2 +
+- 2 files changed, 167 insertions(+)
++ 2 files changed, 170 insertions(+)
+ 
+ diff --git a/drivers/xen/xen-pciback/pci_stub.c b/drivers/xen/xen-pciback/pci_stub.c
+ index e34b623e4b41..c5570bca0d60 100644
+@@ -48,7 +48,7 @@ index e34b623e4b41..c5570bca0d60 100644
+  
+  #define PCISTUB_DRIVER_NAME "pciback"
+  
+-@@ -978,6 +979,37 @@ static void xen_pcibk_error_resume(struct pci_dev *dev)
++@@ -978,6 +979,40 @@ static void xen_pcibk_error_resume(struct pci_dev *dev)
+  	return;
+  }
+  
+@@ -60,6 +60,9 @@ index e34b623e4b41..c5570bca0d60 100644
+ +
+ +	pci_save_state(pci_dev);
+ +
+++	if (!dev_data)
+++		return 0;
+++
+ +	if (dev_data->pm_suspend) {
+ +		if (pci_dev->skip_bus_pm || !pci_power_manageable(pci_dev)) {
+ +			if (!dev_data->pm_suspend_force) {
+@@ -86,7 +89,7 @@ index e34b623e4b41..c5570bca0d60 100644
+  /*add xen_pcibk AER handling*/
+  static const struct pci_error_handlers xen_pcibk_error_handler = {
+  	.error_detected = xen_pcibk_error_detected,
+-@@ -986,6 +1018,10 @@ static const struct pci_error_handlers xen_pcibk_error_handler = {
++@@ -986,6 +1021,10 @@ static const struct pci_error_handlers xen_pcibk_error_handler = {
+  	.resume = xen_pcibk_error_resume,
+  };
+  
+@@ -97,7 +100,7 @@ index e34b623e4b41..c5570bca0d60 100644
+  /*
+   * Note: There is no MODULE_DEVICE_TABLE entry here because this isn't
+   * for a normal device. I don't want it to be loaded automatically.
+-@@ -999,6 +1035,7 @@ static struct pci_driver xen_pcibk_pci_driver = {
++@@ -999,6 +1038,7 @@ static struct pci_driver xen_pcibk_pci_driver = {
+  	.probe = pcistub_probe,
+  	.remove = pcistub_remove,
+  	.err_handler = &xen_pcibk_error_handler,
+@@ -105,7 +108,7 @@ index e34b623e4b41..c5570bca0d60 100644
+  };
+  
+  static inline int str_to_slot(const char *buf, int *domain, int *bus,
+-@@ -1486,6 +1523,124 @@ static ssize_t allow_interrupt_control_show(struct device_driver *drv,
++@@ -1486,6 +1526,124 @@ static ssize_t allow_interrupt_control_show(struct device_driver *drv,
+  }
+  static DRIVER_ATTR_RW(allow_interrupt_control);
+  
+@@ -230,7 +233,7 @@ index e34b623e4b41..c5570bca0d60 100644
+  static void pcistub_exit(void)
+  {
+  	driver_remove_file(&xen_pcibk_pci_driver.driver, &driver_attr_new_slot);
+-@@ -1497,6 +1652,10 @@ static void pcistub_exit(void)
++@@ -1497,6 +1655,10 @@ static void pcistub_exit(void)
+  			   &driver_attr_permissive);
+  	driver_remove_file(&xen_pcibk_pci_driver.driver,
+  			   &driver_attr_allow_interrupt_control);
+@@ -241,7 +244,7 @@ index e34b623e4b41..c5570bca0d60 100644
+  	driver_remove_file(&xen_pcibk_pci_driver.driver,
+  			   &driver_attr_irq_handlers);
+  	driver_remove_file(&xen_pcibk_pci_driver.driver,
+-@@ -1590,6 +1749,12 @@ static int __init pcistub_init(void)
++@@ -1590,6 +1752,12 @@ static int __init pcistub_init(void)
+  	if (!err)
+  		err = driver_create_file(&xen_pcibk_pci_driver.driver,
+  					 &driver_attr_allow_interrupt_control);
+-- 
+2.43.0
+
