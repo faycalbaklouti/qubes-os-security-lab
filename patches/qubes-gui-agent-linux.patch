@@ -1,0 +1,2095 @@
+From bda9677380cfc605e45c97f5b4a9c770110491ca Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 23:06:17 +0000
+Subject: [PATCH] Harden gui-agent, audio modules and helper scripts against
+ malformed input
+
+gui-agent:
+- handle_window_flags: accept _NET_WM_STATE only as ATOM/format 32, cap it
+  at 10 items and size the merge buffer for the 3 flag atoms (stack
+  overflow / heap over-read).
+- Check property type and format 32 before indexing data as Atom[]/long[]
+  in send_window_state, the TARGETS reply and both _XEMBED_INFO readers.
+- Refuse selection requests before the first paste and for selections
+  other than PRIMARY/CLIPBOARD (NULL dereference via the tray selection).
+- Reject MSG_CLIPBOARD_DATA longer than MAX_CLIPBOARD_BUFFER_SIZE before
+  allocating (len + 1 wrap, int truncation in read_data).
+- Run the clipboard wipe timer on CLOCK_MONOTONIC instead of
+  requestor-chosen or stale X timestamps.
+- Accept 4-byte UTF-8 sequences starting with 0xF4, advertise all 7
+  _NET_SUPPORTED atoms, act on _XEMBED_INFO of docked windows only and
+  drop an abandoned INCR transfer on a new clipboard request.
+
+pipewire: remove the QubesDB watch from the main loop and close the handle
+when the module is freed; store the configured AudioVM XID; return the
+parse error (not a stale errno of 0, i.e. dom0) and reject empty IDs.
+
+pulse: never block the I/O thread on a full control ring (keep the latest
+command per device, send it once there is room); give the source its
+card; no arithmetic on void pointers.
+
+icon-sender: validate _NET_WM_ICON lengths, fix legacy mask indexing,
+contain per-window errors and fix log.exception() without a message.
+
+qubes-set-monitor-layout: require numeric fields and pass xrandr
+arguments without word splitting or globbing.
+
+tests/: ASan/UBSan C harnesses that include the real sources with stubbed
+Xlib/libvchan/QubesDB, plus pytest suites; run with make -C tests check.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ appvm-scripts/usrbin/qubes-set-monitor-layout |  32 +-
+ gui-agent/encoding.c                          |   1 +
+ gui-agent/vmside.c                            |  84 ++-
+ pipewire/qubes-pw-module.c                    |  72 +-
+ pulse/module-vchan-sink.c                     |  38 +-
+ tests/.gitignore                              |   4 +
+ tests/Makefile                                |  76 ++
+ tests/harness.h                               |  70 ++
+ tests/test-pulse-sink.c                       | 126 ++++
+ tests/test-pw-module.c                        | 184 +++++
+ tests/test-vmside.c                           | 692 ++++++++++++++++++
+ tests/test_icon_sender.py                     | 176 +++++
+ tests/test_set_monitor_layout.py              |  63 ++
+ window-icon-updater/icon-sender               |  21 +-
+ 14 files changed, 1576 insertions(+), 63 deletions(-)
+ create mode 100644 tests/.gitignore
+ create mode 100644 tests/Makefile
+ create mode 100644 tests/harness.h
+ create mode 100644 tests/test-pulse-sink.c
+ create mode 100644 tests/test-pw-module.c
+ create mode 100644 tests/test-vmside.c
+ create mode 100644 tests/test_icon_sender.py
+ create mode 100644 tests/test_set_monitor_layout.py
+
+diff --git a/appvm-scripts/usrbin/qubes-set-monitor-layout b/appvm-scripts/usrbin/qubes-set-monitor-layout
+index 3bdee8a..98b5f6b 100755
+--- a/appvm-scripts/usrbin/qubes-set-monitor-layout
++++ b/appvm-scripts/usrbin/qubes-set-monitor-layout
+@@ -12,33 +12,45 @@ fi
+ # Wait for Xorg complete startup
+ while ! xrandr -q &>/dev/null; do sleep 0.1; done
+ 
++is_number() {
++    case "$1" in
++        ''|*[!0-9]*) return 1;;
++    esac
++}
++
+ output_no=0
+ output_base=DUMMY
+ output_max=$[ `xrandr | grep -c ^$output_base` - 1 ]
+ 
+-xrandr_cmd=""
++# final xrandr arguments
++set --
+ 
+ while read w h x y w_mm h_mm extra; do
++    if ! is_number "$w" || ! is_number "$h" || ! is_number "$x" || ! is_number "$y"; then
++        echo "Invalid monitor layout line, ignoring: $w $h $x $y" >&2
++        continue
++    fi
+     output_name=$output_base$output_no
+     mode_name="QB${w}x${h}"
+-    if ! xrandr | grep -q $mode_name; then
+-        cvt=`cvt $w $h | tail -n 1 | cut -d ' ' -f 3-`
+-        xrandr --newmode $mode_name $cvt
++    if ! xrandr | grep -qwF -- "$mode_name"; then
++        cvt=`cvt "$w" "$h" | tail -n 1 | cut -d ' ' -f 3-`
++        # cvt prints a modeline of numbers and sync flags, split it into words
++        xrandr --newmode "$mode_name" $cvt
+     fi
+-    xrandr --addmode $output_name $mode_name
++    xrandr --addmode "$output_name" "$mode_name"
+     # Do not set it at once b/c xserver resets position after output gets
+     # "connected" - the case for first mode set
+-    xrandr_cmd="$xrandr_cmd --output $output_name --mode $mode_name --pos ${x}x${y}"
++    set -- "$@" --output "$output_name" --mode "$mode_name" --pos "${x}x${y}"
+     # Set physical dimensions if provided (for HiDPI being handled automatically)
+-    if [ -n "$w_mm" -a -n "$h_mm" ]; then
+-        xrandr_cmd="$xrandr_cmd --set WIDTH_MM $w_mm --set HEIGHT_MM $h_mm"
++    if is_number "$w_mm" && is_number "$h_mm"; then
++        set -- "$@" --set WIDTH_MM "$w_mm" --set HEIGHT_MM "$h_mm"
+     fi
+     output_no=$[ $output_no + 1]
+ done
+ 
+ for i in `seq $output_no $output_max`; do
+-    xrandr_cmd="$xrandr_cmd --output $output_base$i --off"
++    set -- "$@" --output "$output_base$i" --off
+ done
+ 
+-xrandr $xrandr_cmd
++xrandr "$@"
+ xrandr --query >/dev/null
+diff --git a/gui-agent/encoding.c b/gui-agent/encoding.c
+index dbfe3cd..cbb3a15 100644
+--- a/gui-agent/encoding.c
++++ b/gui-agent/encoding.c
+@@ -89,6 +89,7 @@ static int validate_utf8_char(unsigned char *untrusted_c) {
+             break;
+         case 0xF4:
+             untrusted_c++;
++            total_size = 4;
+             if (*untrusted_c >= 0x80 && *untrusted_c <= 0x8F)
+                 tails_count = 2;
+             else
+diff --git a/gui-agent/vmside.c b/gui-agent/vmside.c
+index c40c604..0a28d65 100644
+--- a/gui-agent/vmside.c
++++ b/gui-agent/vmside.c
+@@ -68,6 +68,9 @@
+ /* Time in milliseconds after which the clipboard data should be wiped */
+ #define CLIPBOARD_WIPE_TIME 60000
+ 
++/* _NET_WM_STATE entries read from a window; the rest are ignored */
++#define MAX_WM_STATE_ITEMS 10
++
+ /* Get the size of an array.  Error out on pointers. */
+ #define QUBES_ARRAY_SIZE(x) (0 * sizeof(struct { \
+     uint8_t tried_to_compute_number_of_array_elements_in_a_pointer: \
+@@ -999,6 +1002,13 @@ static inline uint32_t flags_from_atom(Ghandles * g, Atom a) {
+     return 0;
+ }
+ 
++/* XGetWindowProperty() returns format 32 items as an array of long; data of
++ * any other type or format must not be indexed as Atom[] or long[] */
++static bool is_long_property(Atom act_type, int act_fmt, Atom want_type)
++{
++    return act_type == want_type && act_fmt == 32;
++}
++
+ static void send_window_state(Ghandles * g, XID window)
+ {
+     int ret;
+@@ -1015,6 +1025,8 @@ static void send_window_state(Ghandles * g, XID window)
+             False, XA_ATOM, &act_type, &act_fmt, &nitems, &bytesleft, (unsigned char**)&state_list);
+     if (ret != Success)
+         return;
++    if (!is_long_property(act_type, act_fmt, XA_ATOM))
++        nitems = 0;
+ 
+     flags.flags_set = 0;
+     flags.flags_unset = 0;
+@@ -1317,7 +1329,8 @@ static void process_xevent_selection(Ghandles * g, XSelectionEvent * ev)
+         return;
+ 
+     if (ev->target == g->targets)
+-        handle_targets_list(g, data, len);
++        handle_targets_list(g, data,
++                is_long_property(type, format, XA_ATOM) ? len : 0);
+     // If we receive TARGETS atom in response for TARGETS query, let's assume
+     // that UTF8 is supported.
+     // this is workaround for Opera web browser...
+@@ -1492,18 +1505,42 @@ static bool send_clipboard_png(Ghandles * g, XSelectionRequestEvent * req)
+     return true;
+ }
+ 
++/* Clock of the clipboard wipe timer, in milliseconds.  X timestamps are no
++ * good: the requestor picks req->time (it may be CurrentTime) and g->time is
++ * whatever X event was seen last. */
++static Time clipboard_clock_ms(void)
++{
++    struct timespec ts;
++
++    if (clock_gettime(CLOCK_MONOTONIC, &ts))
++        err(1, "clock_gettime");
++    return (Time)ts.tv_sec * 1000 + (Time)ts.tv_nsec / 1000000;
++}
++
++static bool clipboard_expired(Time now, Time last_access)
++{
++    return now - last_access > CLIPBOARD_WIPE_TIME;
++}
++
+ static void process_xevent_selection_req(Ghandles * g,
+         XSelectionRequestEvent * req)
+ {
+     XSelectionEvent resp;
+     int convert_style = XConverterNotFound;
++    Time now = clipboard_clock_ms();
+     g->time = req->time;
+ 
+-    if (g->clipboard_wipe &&
+-            g->time > g->clipboard_last_access + CLIPBOARD_WIPE_TIME) {
++    resp.property = None;
++    /* Nothing to offer before the first paste from dom0.  The agent also
++     * owns the tray selection, which carries no clipboard data. */
++    if (!g->clipboard_data ||
++            (req->selection != XA_PRIMARY && req->selection != g->clipboard))
++        goto reply;
++
++    if (g->clipboard_wipe && clipboard_expired(now, g->clipboard_last_access)) {
+         if (g->log_level > 0)
+             fprintf(stderr, "wiping %ldms old clipboard data\n",
+-                    g->time - g->clipboard_last_access);
++                    now - g->clipboard_last_access);
+         g->clipboard_data[0] = '\x00';
+         g->clipboard_data_len = 1;
+         g->clipboard_is_image = false;
+@@ -1512,7 +1549,6 @@ static void process_xevent_selection_req(Ghandles * g,
+     if (g->log_level > 0)
+         fprintf(stderr, "selection req event, target=%s\n",
+                 XGetAtomName(g->display, req->target));
+-    resp.property = None;
+     if (req->target == g->targets) {
+         if (g->clipboard_is_image) {
+             Atom tmp[2] = { g->targets, g->image_png };
+@@ -1570,13 +1606,14 @@ static void process_xevent_selection_req(Ghandles * g,
+         fprintf(stderr,
+                 "Not supported selection_req target 0x%lx %s\n",
+                 req->target, XGetAtomName(g->display, req->target));
++    g->clipboard_last_access = now;
++reply:
+     resp.type = SelectionNotify;
+     resp.display = req->display;
+     resp.requestor = req->requestor;
+     resp.selection = req->selection;
+     resp.target = req->target;
+     resp.time = req->time;
+-    g->clipboard_last_access = g->time;
+     XSendEvent(g->display, req->requestor, 0, 0, (XEvent *) & resp);
+ }
+ 
+@@ -1625,14 +1662,16 @@ static void process_xevent_property(Ghandles * g, XID window, XPropertyEvent * e
+         unsigned char *data;
+         int ret, act_fmt;
+ 
+-        if (wd->is_docked)
++        if (!wd->is_docked)
+             /* ignore _XEMBED_INFO change on non-docked windows */
+             return;
+         ret = XGetWindowProperty(g->display, window, g->xembed_info, 0, 2, False,
+                 g->xembed_info, &act_type, &act_fmt, &nitems, &bytesafter,
+                 &data);
+-        if (ret && act_type == g->xembed_info && nitems == 2) {
+-            if (((int*)data)[1] & XEMBED_MAPPED)
++        if (ret == Success &&
++                is_long_property(act_type, act_fmt, g->xembed_info) &&
++                nitems == 2) {
++            if (((unsigned long*)data)[1] & XEMBED_MAPPED)
+                 XMapWindow(g->display, window);
+             else
+                 XUnmapWindow(g->display, window);
+@@ -1686,7 +1725,8 @@ static void process_xevent_message(Ghandles * g, XClientMessageEvent * ev)
+                 if (act_type != g->xembed_info) {
+                     fprintf(stderr, "window 0x%lx havn't proper _XEMBED_INFO property, assuming defaults (workaround for buggy applications)\n", w);
+                 }
+-                if (act_type == g->xembed_info && nitems == 2) {
++                if (is_long_property(act_type, act_fmt, g->xembed_info) &&
++                        nitems == 2) {
+                     mapwindow = ((unsigned long*)data)[1] & XEMBED_MAPPED;
+                     /* TODO: handle version */
+                 }
+@@ -2081,7 +2121,7 @@ static void mkghandles(Ghandles * g)
+             "_NET_SYSTEM_TRAY_S%u", DefaultScreen(g->display)) >=
+         sizeof tray_sel_atom_name)
+         abort();
+-#define SUPPORTED_ATOMS 6
++#define SUPPORTED_ATOMS 7
+     const struct {
+         Atom *const dest;
+         const char *const name;
+@@ -2618,6 +2658,13 @@ static void handle_clipboard_req(Ghandles * g, XID winid)
+     owner = XGetSelectionOwner(g->display, Clp);
+     if (g->log_level > 0)
+         fprintf(stderr, "clipboard req, owner=0x%lx\n", owner);
++    /* a new request supersedes an INCR transfer that never completed */
++    if (g->incr_active) {
++        g->incr_active = false;
++        free(g->incr_data);
++        g->incr_data = NULL;
++        g->incr_data_len = 0;
++    }
+     if (owner == None) {
+         send_clipboard_data(g->vchan, winid, NULL, 0, g->protocol_version);
+         return;
+@@ -2628,9 +2675,10 @@ static void handle_clipboard_req(Ghandles * g, XID winid)
+ static void handle_clipboard_data(Ghandles * g, XID UNUSED(winid),
+         unsigned int len)
+ {
++    if (len > MAX_CLIPBOARD_BUFFER_SIZE)
++        errx(1, "invalid MSG_CLIPBOARD_DATA length %u", len);
+     if (g->clipboard_data)
+         free(g->clipboard_data);
+-    // qubes_guid will not bother to send len==-1, really
+     g->clipboard_data = malloc(len + 1);
+     if (!g->clipboard_data) {
+         perror("malloc");
+@@ -2640,7 +2688,7 @@ static void handle_clipboard_data(Ghandles * g, XID UNUSED(winid),
+     g->clipboard_is_image = false;
+     read_data(g->vchan, (char *) g->clipboard_data, len);
+     g->clipboard_data[len] = 0;
+-    g->clipboard_last_access = g->time;
++    g->clipboard_last_access = clipboard_clock_ms();
+     XSetSelectionOwner(g->display, XA_PRIMARY, g->stub_win, g->time);
+     XSetSelectionOwner(g->display, g->clipboard, g->stub_win, g->time);
+ #ifndef CLIPBOARD_4WAY
+@@ -2671,7 +2719,7 @@ static void handle_clipboard_data_image(Ghandles * g, XID UNUSED(winid),
+     g->clipboard_image = img;
+     g->clipboard_data_len = len;
+     g->clipboard_is_image = true;
+-    g->clipboard_last_access = g->time;
++    g->clipboard_last_access = clipboard_clock_ms();
+     XSetSelectionOwner(g->display, XA_PRIMARY, g->stub_win, g->time);
+     XSetSelectionOwner(g->display, g->clipboard, g->stub_win, g->time);
+ }
+@@ -2681,7 +2729,7 @@ static void handle_window_flags(Ghandles *g, XID winid)
+     int ret, j, changed;
+     unsigned i;
+     Atom *state_list;
+-    Atom new_state_list[12];
++    Atom new_state_list[MAX_WM_STATE_ITEMS + 3]; /* + one per WINDOW_FLAG_* */
+     Atom act_type;
+     int act_fmt;
+     uint32_t tmp_flag;
+@@ -2690,10 +2738,14 @@ static void handle_window_flags(Ghandles *g, XID winid)
+     read_data(g->vchan, (char *) &msg_flags, sizeof(msg_flags));
+ 
+     /* FIXME: only first 10 elements are parsed */
+-    ret = XGetWindowProperty(g->display, winid, g->net_wm_state, 0, 10,
++    ret = XGetWindowProperty(g->display, winid, g->net_wm_state, 0, MAX_WM_STATE_ITEMS,
+             False, XA_ATOM, &act_type, &act_fmt, &nitems, &bytesleft, (unsigned char**)&state_list);
+     if (ret != Success)
+         return;
++    if (!is_long_property(act_type, act_fmt, XA_ATOM))
++        nitems = 0;
++    else if (nitems > MAX_WM_STATE_ITEMS)
++        nitems = MAX_WM_STATE_ITEMS;
+ 
+     j = 0;
+     changed = 0;
+diff --git a/pipewire/qubes-pw-module.c b/pipewire/qubes-pw-module.c
+index 78c8bb8..cfeaf9c 100644
+--- a/pipewire/qubes-pw-module.c
++++ b/pipewire/qubes-pw-module.c
+@@ -175,6 +175,10 @@ static int parse_number(const char *const str,
+ {
+     char *endptr = (void *)1;
+     errno = *res = 0;
++    if (*str == '\0') {
++        pw_log_error("Invalid %s: empty string", msg);
++        return -EINVAL;
++    }
+     unsigned long long value = strtoull(str, &endptr, 0);
+     if (errno) {
+         int i = errno;
+@@ -364,13 +368,14 @@ struct impl {
+ 
+ int get_domid_from_props(struct pw_properties *props) {
+     size_t domid;
++    int res;
+     const char *peer_domain_prop = NULL;
+     if ((peer_domain_prop = pw_properties_get(props, QUBES_AUDIOVM_PW_KEY)) == NULL) {
+         return -EINVAL;
+     }
+-    if (parse_number(peer_domain_prop, INT_MAX / 2, &domid, "domain ID")) {
++    if ((res = parse_number(peer_domain_prop, INT_MAX / 2, &domid, "domain ID"))) {
+         pw_log_debug("Cannot parse domid");
+-        return -errno;
++        return res;
+     }
+     return domid;
+ }
+@@ -381,9 +386,8 @@ int get_domid_from_qdb(qdb_handle_t qdb) {
+     char *qdb_entry = qdb_read(qdb, QUBES_AUDIOVM_QUBESDB_ENTRY, NULL);
+ 
+     if (qdb_entry != NULL) {
+-        if (parse_number(qdb_entry, INT_MAX / 2, &domid, "domain ID")) {
++        if ((res = parse_number(qdb_entry, INT_MAX / 2, &domid, "domain ID"))) {
+             pw_log_error("Cannot parse domid");
+-            res = -errno;
+         } else {
+             res = (int)domid;
+         }
+@@ -784,6 +788,13 @@ static void impl_decref(struct impl *impl)
+             pw_core_disconnect(impl->core);
+     }
+     pw_properties_free(impl->props);
++    if (impl->qdb != NULL) {
++        /* the watch is polled by the main loop and points into impl */
++        if (impl->qdb_watch_source.loop != NULL)
++            spa_loop_remove_source(impl->qdb_watch_source.loop,
++                                   &impl->qdb_watch_source);
++        qdb_close(impl->qdb);
++    }
+     pw_log_debug("%p: free", (void *)impl);
+ #if !QUBES_PW_HAS_SCHEDULE_DESTROY
+     if (impl->work != NULL)
+@@ -988,7 +999,36 @@ static int add_qdb_cb(struct spa_loop *loop, struct impl *impl)
+     impl->qdb_watch_source.fd = qdb_fd;
+     impl->qdb_watch_source.func = qdb_cb;
+ 
+-    return spa_loop_add_source(loop, &impl->qdb_watch_source);
++    int res = spa_loop_add_source(loop, &impl->qdb_watch_source);
++    if (res < 0)
++        impl->qdb_watch_source.loop = NULL;
++    return res;
++}
++
++/* Use the AudioVM XID from the module properties, or follow QubesDB */
++static int init_peer_domain(struct impl *impl, struct pw_properties *props)
++{
++    int res;
++    int domid_from_props = get_domid_from_props(props);
++
++    if (domid_from_props >= 0) {
++        impl->domid = domid_from_props;
++        return 0;
++    }
++    qdb_handle_t qdb = qdb_open(NULL);
++    if (!qdb) {
++        res = -errno;
++        pw_log_error("Could not open QubesDB");
++        return res;
++    }
++    impl->qdb = qdb;
++    if ((res = add_qdb_cb(impl->main_loop, impl)) != 0) {
++        errno = -res;
++        pw_log_error("can't create qubesdb watcher: %m");
++        return res;
++    }
++    impl->domid = get_domid_from_qdb(impl->qdb);
++    return 0;
+ }
+ 
+ /**
+@@ -1796,26 +1836,8 @@ int pipewire__module_init(struct pw_impl_module *module, const char *args)
+     if ((res = pw_impl_module_update_properties(module, &SPA_DICT_INIT_ARRAY(module_props))) < 0)
+         goto error;
+ 
+-    {
+-        int domid_from_props = get_domid_from_props(props);
+-        // If domid is not specified from pipewire module context,
+-        // then start the qubesdb watcher
+-        if (domid_from_props<0) {
+-            qdb_handle_t qdb = qdb_open(NULL);
+-            if (!qdb) {
+-                res = -errno;
+-                pw_log_error("Could not open QubesDB");
+-                goto error;
+-            }
+-            impl->qdb = qdb;
+-            if ((res = add_qdb_cb(impl->main_loop, impl) != 0)) {
+-                errno = -res;
+-                pw_log_error("can't create qubesdb watcher: %m");
+-                goto error;
+-            }
+-            impl->domid = get_domid_from_qdb(impl->qdb);
+-        }
+-    }
++    if ((res = init_peer_domain(impl, props)) != 0)
++        goto error;
+ 
+     for (uint8_t i = 0; i < 2; ++i)
+         if ((res = connect_stream(&impl->stream[i])) != 0)
+diff --git a/pulse/module-vchan-sink.c b/pulse/module-vchan-sink.c
+index 7acd5b4..bc6cfa6 100644
+--- a/pulse/module-vchan-sink.c
++++ b/pulse/module-vchan-sink.c
+@@ -121,6 +121,9 @@ struct userdata {
+     int domid;
+     libvchan_t *play_ctrl;
+     libvchan_t *rec_ctrl;
++    /* control commands waiting for room in rec_ctrl, 0 if none */
++    uint32_t pending_sink_cmd;
++    uint32_t pending_source_cmd;
+ 
+     pa_thread *thread;
+     pa_thread_mq thread_mq;
+@@ -153,6 +156,25 @@ static const char *const valid_modargs[] = {
+ 
+ static int do_conn(struct userdata *u);
+ 
++/* Only the peer drains the control ring, so a send must never wait for room:
++ * that would stall the I/O thread.  Keep the latest command per device and
++ * send it from thread_func() once there is room.  Returns < 0 on error. */
++static int flush_ctrl_cmd(struct userdata *u, uint32_t *pending)
++{
++    uint32_t cmd = *pending;
++
++    if (cmd == 0 || libvchan_buffer_space(u->rec_ctrl) < (int)sizeof(cmd))
++        return 0;
++    *pending = 0;
++    return libvchan_send(u->rec_ctrl, (char*)&cmd, sizeof(cmd));
++}
++
++static int send_ctrl_cmd(struct userdata *u, uint32_t *pending, uint32_t cmd)
++{
++    *pending = cmd;
++    return flush_ctrl_cmd(u, pending);
++}
++
+ #if PA_CHECK_VERSION(12,0,0)
+ static int sink_set_state_in_io_thread_cb(pa_sink *s, pa_sink_state_t new_state,
+         pa_suspend_cause_t suspend_cause __attribute__((unused))) {
+@@ -166,7 +188,7 @@ static int sink_set_state_in_io_thread_cb(pa_sink *s, pa_sink_state_t new_state,
+     else if (s->state != PA_SINK_SUSPENDED && new_state == PA_SINK_SUSPENDED)
+         cmd = QUBES_PA_SINK_CORK_CMD;
+     if (cmd != 0) {
+-        if (libvchan_send(u->rec_ctrl, (char*)&cmd, sizeof(cmd)) < 0) {
++        if (send_ctrl_cmd(u, &u->pending_sink_cmd, cmd) < 0) {
+             pa_log("vchan: failed to send sink cork cmd");
+         }
+     }
+@@ -196,7 +218,7 @@ static int sink_process_msg(pa_msgobject * o, int code, void *data,
+             else if (u->sink->state != PA_SINK_SUSPENDED && state == PA_SINK_SUSPENDED)
+                 cmd = QUBES_PA_SINK_CORK_CMD;
+             if (cmd != 0) {
+-                if (libvchan_send(u->rec_ctrl, (char*)&cmd, sizeof(cmd)) < 0) {
++                if (send_ctrl_cmd(u, &u->pending_sink_cmd, cmd) < 0) {
+                     pa_log("vchan: failed to send sink cork cmd");
+                 }
+             }
+@@ -231,7 +253,7 @@ static int source_set_state_in_io_thread_cb(pa_source *s, pa_source_state_t new_
+     else if (s->state == PA_SOURCE_RUNNING && new_state != PA_SOURCE_RUNNING)
+         cmd = QUBES_PA_SOURCE_STOP_CMD;
+     if (cmd != 0) {
+-        if (libvchan_send(u->rec_ctrl, (char*)&cmd, sizeof(cmd)) < 0) {
++        if (send_ctrl_cmd(u, &u->pending_source_cmd, cmd) < 0) {
+             pa_log("vchan: failed to send record cmd");
+             /* This is a problem in case of enabling recording, in case
+              * of QUBES_PA_SOURCE_STOP_CMD it can happen that remote end
+@@ -271,7 +293,7 @@ static int source_process_msg(pa_msgobject * o, int code, void *data,
+             else if (u->source->state == PA_SOURCE_RUNNING && state != PA_SOURCE_RUNNING)
+                 cmd = QUBES_PA_SOURCE_STOP_CMD;
+             if (cmd != 0) {
+-                if (libvchan_send(u->rec_ctrl, (char*)&cmd, sizeof(cmd)) < 0) {
++                if (send_ctrl_cmd(u, &u->pending_source_cmd, cmd) < 0) {
+                     pa_log("vchan: failed to send record cmd");
+                     /* This is a problem in case of enabling recording, in case
+                      * of QUBES_PA_SOURCE_STOP_CMD it can happen that remote end
+@@ -390,7 +412,7 @@ static int process_source_data(struct userdata *u)
+     pa_assert(pa_memblock_get_length(u->memchunk_source.memblock) > u->memchunk_source.index);
+ 
+     p = pa_memblock_acquire(u->memchunk_source.memblock);
+-    l = libvchan_read(u->rec_ctrl, p + u->memchunk_source.index, pa_memblock_get_length(u->memchunk_source.memblock) - u->memchunk_source.index);
++    l = libvchan_read(u->rec_ctrl, (char *) p + u->memchunk_source.index, pa_memblock_get_length(u->memchunk_source.memblock) - u->memchunk_source.index);
+     pa_memblock_release(u->memchunk_source.memblock);
+     pa_log_debug("process_source_data %lu", l);
+ 
+@@ -462,6 +484,10 @@ static void thread_func(void *userdata)
+             rec_pollfd->revents = 0;
+         }
+ 
++        if (flush_ctrl_cmd(u, &u->pending_sink_cmd) < 0 ||
++                flush_ctrl_cmd(u, &u->pending_source_cmd) < 0)
++            pa_log("vchan: failed to send queued control cmd");
++
+         /* Render some data and write it to the fifo */
+         if (PA_SINK_IS_OPENED(u->sink->thread_info.state)) {
+ 
+@@ -778,7 +804,7 @@ int pa__init(pa_module * m)
+     pa_source_new_data_init(&data_source);
+     data_source.driver = __FILE__;
+     data_source.module = m;
+-    data_sink.card = u->card;
++    data_source.card = u->card;
+     pa_source_new_data_set_name(&data_source, pa_modargs_get_value(ma, "source_name", DEFAULT_SOURCE_NAME));
+     pa_proplist_sets(data_source.proplist, PA_PROP_DEVICE_STRING, DEFAULT_SOURCE_NAME);
+     pa_proplist_sets(data_source.proplist, PA_PROP_DEVICE_DESCRIPTION, 
+diff --git a/tests/.gitignore b/tests/.gitignore
+new file mode 100644
+index 0000000..8cf08cc
+--- /dev/null
++++ b/tests/.gitignore
+@@ -0,0 +1,4 @@
++/build/
++/build-prefix/
++__pycache__/
++.pytest_cache/
+diff --git a/tests/Makefile b/tests/Makefile
+new file mode 100644
+index 0000000..ac00c3d
+--- /dev/null
++++ b/tests/Makefile
+@@ -0,0 +1,76 @@
++# Regression tests, built with AddressSanitizer and UBSan.
++#
++#   make -C tests check
++#
++# SRC selects the source tree under test (default: this checkout).  Building
++# with BASELINE=1 leaves out the cases that call helpers added by the fixes,
++# so the remaining cases can also be run against an unpatched tree.
++
++SRC ?= ..
++GUI_COMMON_INCLUDE ?= ../../qubes-gui-common/include
++VCHAN_INCLUDE ?= ../../qubes-core-vchan-xen/vchan
++QUBESDB_INCLUDE ?= ../../qubes-core-qubesdb/include
++BUILD ?= build
++PA_VER_FULL ?= $(shell pkg-config --modversion libpulse | cut -d "-" -f 1)
++PULSECORE_LIBDIR ?= $(shell pkg-config --variable=libdir libpulse)/pulseaudio
++PYTHON ?= python3
++
++SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
++CFLAGS := -g -O1 -Wall -Wextra -Werror $(SANITIZE) \
++	-I. -I$(SRC) -I$(SRC)/include -I$(GUI_COMMON_INCLUDE) -I$(VCHAN_INCLUDE) \
++	-I$(QUBESDB_INCLUDE) $(if $(BASELINE),-DBASELINE)
++
++GUI_AGENT_SRCS := $(addprefix $(SRC)/gui-agent/,list.c error.c encoding.c clipboard-png.c)
++
++.PHONY: check check-c check-py check-sh clean
++
++check: check-c check-py check-sh
++
++check-c: $(BUILD)/test-vmside $(BUILD)/test-pw-module $(BUILD)/test-pulse-sink \
++		$(BUILD)/pulse-pointer-arith.o
++	$(BUILD)/test-vmside
++	$(BUILD)/test-pw-module
++	$(BUILD)/test-pulse-sink
++
++$(BUILD)/test-vmside: test-vmside.c harness.h $(SRC)/gui-agent/vmside.c $(GUI_AGENT_SRCS)
++	@mkdir -p $(BUILD)
++	$(CC) $(CFLAGS) -o $@ test-vmside.c $(GUI_AGENT_SRCS) \
++		-lX11 -lXdamage -lXcomposite -lXcursor -lXfixes -lunistring \
++		$(shell pkg-config --libs libpng)
++
++$(BUILD)/test-pw-module: test-pw-module.c harness.h $(SRC)/pipewire/qubes-pw-module.c
++	@mkdir -p $(BUILD)
++	$(CC) $(CFLAGS) -Wno-missing-field-initializers -Wno-unused-parameter \
++		$(shell pkg-config --cflags libpipewire-0.3) -o $@ test-pw-module.c \
++		$(shell pkg-config --libs libpipewire-0.3) -lm
++
++# module-vchan-sink.c includes <pulsecore/...>; point it at the in-tree
++# headers matching the installed PulseAudio, as the top-level Makefile does
++$(BUILD)/pulse-include/pulsecore:
++	@mkdir -p $(BUILD)/pulse-include
++	ln -sfn $(abspath $(SRC)/pulse/pulsecore-$(PA_VER_FULL)) $@
++
++PULSE_CFLAGS = -DHAVE_CONFIG_H -DHAVE_QUBESDB_CLIENT_H -I$(SRC)/pulse \
++	-I$(BUILD)/pulse-include
++
++$(BUILD)/test-pulse-sink: test-pulse-sink.c harness.h $(SRC)/pulse/module-vchan-sink.c \
++		$(BUILD)/pulse-include/pulsecore
++	$(CC) $(CFLAGS) $(PULSE_CFLAGS) -o $@ test-pulse-sink.c \
++		-L$(PULSECORE_LIBDIR) -Wl,-rpath,$(PULSECORE_LIBDIR) \
++		-lpulsecore-$(PA_VER_FULL) -lpulsecommon-$(PA_VER_FULL) -lpulse
++
++# finding 9c (pulse): no arithmetic on void pointers
++$(BUILD)/pulse-pointer-arith.o: $(SRC)/pulse/module-vchan-sink.c $(BUILD)/pulse-include/pulsecore
++	$(CC) -Wall -Wextra -Werror -Wpointer-arith -I$(VCHAN_INCLUDE) -I$(QUBESDB_INCLUDE) \
++		$(PULSE_CFLAGS) -fPIC -c -o $@ $<
++
++check-py:
++	PYTHONDONTWRITEBYTECODE=1 SRC=$(SRC) $(PYTHON) -m pytest -v -p no:cacheprovider \
++		test_icon_sender.py test_set_monitor_layout.py
++
++check-sh:
++	sh -n $(SRC)/appvm-scripts/usrbin/qubes-set-monitor-layout
++	bash -n $(SRC)/appvm-scripts/usrbin/qubes-set-monitor-layout
++
++clean:
++	rm -rf $(BUILD)
+diff --git a/tests/harness.h b/tests/harness.h
+new file mode 100644
+index 0000000..6e84a61
+--- /dev/null
++++ b/tests/harness.h
+@@ -0,0 +1,70 @@
++/*
++ * Minimal test runner: every case runs in a forked child, so a sanitizer
++ * report or crash fails that case only and the rest still run.
++ */
++#ifndef QUBES_TEST_HARNESS_H
++#define QUBES_TEST_HARNESS_H
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <sys/types.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++/* distinct from errx()/exit(1), which some cases expect */
++const char *__asan_default_options(void);
++const char *__asan_default_options(void) { return "exitcode=99:detect_leaks=0"; }
++const char *__ubsan_default_options(void);
++const char *__ubsan_default_options(void) { return "print_stacktrace=1:exitcode=98"; }
++
++#define CHECK(cond) do { \
++    if (!(cond)) { \
++        fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
++        exit(2); \
++    } \
++} while (0)
++
++static int test_failures;
++
++static void run_test(const char *name, void (*fn)(void), int want_exit)
++{
++    int status;
++    pid_t pid;
++
++    fflush(NULL);
++    pid = fork();
++    if (pid < 0) {
++        perror("fork");
++        exit(3);
++    }
++    if (pid == 0) {
++        fn();
++        fflush(NULL);
++        _exit(0);
++    }
++    if (waitpid(pid, &status, 0) != pid) {
++        perror("waitpid");
++        exit(3);
++    }
++    if (WIFEXITED(status) && WEXITSTATUS(status) == want_exit) {
++        printf("PASS: %s\n", name);
++        return;
++    }
++    test_failures++;
++    if (WIFSIGNALED(status))
++        printf("FAIL: %s (killed by signal %d)\n", name, WTERMSIG(status));
++    else
++        printf("FAIL: %s (exit status %d, expected %d)\n", name,
++               WEXITSTATUS(status), want_exit);
++}
++
++#define RUN(fn) run_test(#fn, fn, 0)
++#define RUN_EXIT(fn, code) run_test(#fn, fn, code)
++
++static int test_summary(void)
++{
++    printf("%s: %d failure(s)\n", test_failures ? "FAILED" : "OK", test_failures);
++    return test_failures ? 1 : 0;
++}
++
++#endif /* QUBES_TEST_HARNESS_H */
+diff --git a/tests/test-pulse-sink.c b/tests/test-pulse-sink.c
+new file mode 100644
+index 0000000..2e86534
+--- /dev/null
++++ b/tests/test-pulse-sink.c
+@@ -0,0 +1,126 @@
++/*
++ * Regression tests for pulse/module-vchan-sink.c (finding 7): sink/source
++ * state changes must not block the I/O thread on a full control ring.
++ * The module is included as is; libvchan is a fake 8-byte ring, two
++ * commands, whose send aborts where libvchan would wait for the peer.
++ */
++#include <stdint.h>
++#include "harness.h"
++
++#include "pulse/module-vchan-sink.c"
++
++struct libvchan {
++    int capacity;
++    int used;
++    uint32_t sent[16];
++    int nsent;
++};
++
++int libvchan_buffer_space(libvchan_t *ctrl)
++{
++    return ctrl->capacity - ctrl->used;
++}
++
++int libvchan_send(libvchan_t *ctrl, const void *data, size_t size)
++{
++    if ((size_t)libvchan_buffer_space(ctrl) < size) {
++        fprintf(stderr, "libvchan_send would block: ring full\n");
++        abort();
++    }
++    CHECK(size == sizeof(uint32_t) && ctrl->nsent < 16);
++    memcpy(&ctrl->sent[ctrl->nsent++], data, size);
++    ctrl->used += (int)size;
++    return (int)size;
++}
++
++/* not reached: no connection is set up and the I/O thread is not started */
++libvchan_t *libvchan_server_init(int domain, int port, size_t read_min, size_t write_min)
++{
++    (void)domain; (void)port; (void)read_min; (void)write_min;
++    abort();
++}
++void libvchan_close(libvchan_t *ctrl) { (void)ctrl; abort(); }
++int libvchan_is_open(libvchan_t *ctrl) { (void)ctrl; abort(); }
++int libvchan_wait(libvchan_t *ctrl) { (void)ctrl; abort(); }
++EVTCHN libvchan_fd_for_select(libvchan_t *ctrl) { (void)ctrl; abort(); }
++int libvchan_data_ready(libvchan_t *ctrl) { (void)ctrl; abort(); }
++int libvchan_read(libvchan_t *ctrl, void *data, size_t size)
++{
++    (void)ctrl; (void)data; (void)size;
++    abort();
++}
++int libvchan_write(libvchan_t *ctrl, const void *data, size_t size)
++{
++    (void)ctrl; (void)data; (void)size;
++    abort();
++}
++qdb_handle_t qdb_open(char *vmname) { (void)vmname; abort(); }
++void qdb_close(qdb_handle_t h) { (void)h; abort(); }
++char *qdb_read(qdb_handle_t h, char *path, unsigned int *value_len)
++{
++    (void)h; (void)path; (void)value_len;
++    abort();
++}
++
++static struct libvchan ring = { .capacity = 8 };
++static struct userdata u = { .rec_ctrl = &ring };
++static pa_sink sink = { .userdata = &u };
++static pa_source source = { .userdata = &u };
++
++static void set_sink_state(pa_sink_state_t from, pa_sink_state_t to)
++{
++    sink.state = from;
++    CHECK(sink_set_state_in_io_thread_cb(&sink, to, 0) == 0);
++}
++
++static void set_source_state(pa_source_state_t from, pa_source_state_t to)
++{
++    source.state = from;
++    CHECK(source_set_state_in_io_thread_cb(&source, to, 0) == 0);
++}
++
++static void fill_ring(void)
++{
++    set_source_state(PA_SOURCE_SUSPENDED, PA_SOURCE_RUNNING);
++    set_sink_state(PA_SINK_SUSPENDED, PA_SINK_RUNNING);
++    CHECK(ring.nsent == 2 && libvchan_buffer_space(&ring) == 0);
++}
++
++static void state_change_on_full_ring_does_not_block(void)
++{
++    fill_ring();
++    set_source_state(PA_SOURCE_RUNNING, PA_SOURCE_SUSPENDED);
++    set_sink_state(PA_SINK_RUNNING, PA_SINK_SUSPENDED);
++    CHECK(ring.nsent == 2);
++}
++
++#ifndef BASELINE
++static void queued_commands_sent_when_ring_drains(void)
++{
++    fill_ring();
++    set_source_state(PA_SOURCE_RUNNING, PA_SOURCE_SUSPENDED);
++    set_sink_state(PA_SINK_RUNNING, PA_SINK_SUSPENDED);
++    set_sink_state(PA_SINK_SUSPENDED, PA_SINK_RUNNING);
++
++    ring.used = 0; /* the peer read both commands */
++    CHECK(flush_ctrl_cmd(&u, &u.pending_sink_cmd) > 0);
++    CHECK(flush_ctrl_cmd(&u, &u.pending_source_cmd) > 0);
++    CHECK(flush_ctrl_cmd(&u, &u.pending_sink_cmd) == 0);
++
++    CHECK(ring.nsent == 4);
++    CHECK(ring.sent[0] == QUBES_PA_SOURCE_START_CMD);
++    CHECK(ring.sent[1] == QUBES_PA_SINK_UNCORK_CMD);
++    /* only the latest wanted sink state is sent */
++    CHECK(ring.sent[2] == QUBES_PA_SINK_UNCORK_CMD);
++    CHECK(ring.sent[3] == QUBES_PA_SOURCE_STOP_CMD);
++}
++#endif
++
++int main(void)
++{
++    RUN(state_change_on_full_ring_does_not_block);
++#ifndef BASELINE
++    RUN(queued_commands_sent_when_ring_drains);
++#endif
++    return test_summary();
++}
+diff --git a/tests/test-pw-module.c b/tests/test-pw-module.c
+new file mode 100644
+index 0000000..a478715
+--- /dev/null
++++ b/tests/test-pw-module.c
+@@ -0,0 +1,184 @@
++/*
++ * Regression tests for pipewire/qubes-pw-module.c (findings 5 and 6).
++ * The module is included as is; libvchan and QubesDB are stubbed.
++ */
++#include <sys/eventfd.h>
++#include "harness.h"
++
++#include "pipewire/qubes-pw-module.c"
++
++/* ---- stubs -------------------------------------------------------------- */
++
++static char fake_qdb_storage;
++#define FAKE_QDB ((qdb_handle_t)&fake_qdb_storage)
++
++static int qdb_open_calls, qdb_close_calls, qdb_read_calls;
++static int qdb_watch_eventfd = -1;
++static const char *qdb_value;
++
++qdb_handle_t qdb_open(char *vmname)
++{
++    (void)vmname;
++    qdb_open_calls++;
++    return FAKE_QDB;
++}
++
++void qdb_close(qdb_handle_t h)
++{
++    CHECK(h == FAKE_QDB);
++    qdb_close_calls++;
++}
++
++char *qdb_read(qdb_handle_t h, char *path, unsigned int *value_len)
++{
++    (void)h; (void)path; (void)value_len;
++    qdb_read_calls++;
++    if (!qdb_value) {
++        errno = ENOENT;
++        return NULL;
++    }
++    return strdup(qdb_value);
++}
++
++int qdb_watch(qdb_handle_t h, char *path)
++{
++    (void)h; (void)path;
++    return 1;
++}
++
++int qdb_watch_fd(qdb_handle_t h)
++{
++    (void)h;
++    return qdb_watch_eventfd;
++}
++
++/* no vchan is ever connected in these tests */
++libvchan_t *libvchan_server_init(int domain, int port, size_t read_min, size_t write_min)
++{
++    (void)domain; (void)port; (void)read_min; (void)write_min;
++    abort();
++}
++void libvchan_close(libvchan_t *ctrl) { (void)ctrl; abort(); }
++int libvchan_is_open(libvchan_t *ctrl) { (void)ctrl; abort(); }
++int libvchan_wait(libvchan_t *ctrl) { (void)ctrl; abort(); }
++EVTCHN libvchan_fd_for_select(libvchan_t *ctrl) { (void)ctrl; abort(); }
++int libvchan_data_ready(libvchan_t *ctrl) { (void)ctrl; abort(); }
++int libvchan_buffer_space(libvchan_t *ctrl) { (void)ctrl; abort(); }
++int libvchan_send(libvchan_t *ctrl, const void *data, size_t size)
++{
++    (void)ctrl; (void)data; (void)size;
++    abort();
++}
++int libvchan_read(libvchan_t *ctrl, void *data, size_t size)
++{
++    (void)ctrl; (void)data; (void)size;
++    abort();
++}
++int libvchan_recv(libvchan_t *ctrl, void *data, size_t size)
++{
++    (void)ctrl; (void)data; (void)size;
++    abort();
++}
++
++/* ---- finding 6: peer domain parsing ------------------------------------- */
++
++static int domid_from(const char *value)
++{
++    struct pw_properties *props = pw_properties_new(QUBES_AUDIOVM_PW_KEY, value, NULL);
++    int res;
++
++    CHECK(props);
++    res = get_domid_from_props(props);
++    pw_properties_free(props);
++    return res;
++}
++
++static void props_domid_valid(void) { CHECK(domid_from("7") == 7); }
++static void props_domid_trailing_junk(void) { CHECK(domid_from("7x") == -EINVAL); }
++static void props_domid_empty(void) { CHECK(domid_from("") == -EINVAL); }
++static void props_domid_out_of_range(void) { CHECK(domid_from("99999999999") == -ERANGE); }
++
++static void props_domid_missing(void)
++{
++    struct pw_properties *props = pw_properties_new(NULL, NULL);
++
++    CHECK(get_domid_from_props(props) == -EINVAL);
++    pw_properties_free(props);
++}
++
++static void parse_number_rejects_empty(void)
++{
++    size_t value = 1;
++
++    CHECK(parse_number("", 100, &value, "test") == -EINVAL);
++}
++
++static void qdb_domid_trailing_junk(void)
++{
++    qdb_value = "5x";
++    CHECK(get_domid_from_qdb(FAKE_QDB) == -EINVAL);
++}
++
++static void qdb_domid_valid(void)
++{
++    qdb_value = "5";
++    CHECK(get_domid_from_qdb(FAKE_QDB) == 5);
++}
++
++#ifndef BASELINE
++static void configured_domid_is_used(void)
++{
++    struct impl impl = { 0 };
++    struct pw_properties *props = pw_properties_new(QUBES_AUDIOVM_PW_KEY, "7", NULL);
++
++    CHECK(init_peer_domain(&impl, props) == 0);
++    CHECK(impl.domid == 7);
++    CHECK(impl.qdb == NULL && qdb_open_calls == 0);
++    pw_properties_free(props);
++}
++#endif
++
++/* ---- finding 5: QubesDB watch on module unload -------------------------- */
++
++static void qdb_watch_removed_on_unload(void)
++{
++    struct pw_loop *loop = pw_loop_new(NULL);
++    struct impl *impl = calloc(1, sizeof(*impl));
++
++    CHECK(loop && impl);
++    qdb_watch_eventfd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
++    CHECK(qdb_watch_eventfd >= 0);
++    impl->reference_count = 1;
++    impl->stream[0].dead = impl->stream[1].dead = true;
++    impl->qdb = FAKE_QDB;
++    CHECK(add_qdb_cb(loop->loop, impl) == 0);
++
++    impl_decref(impl);
++
++    /* a QubesDB event after unload must not reach the freed impl */
++    CHECK(eventfd_write(qdb_watch_eventfd, 1) == 0);
++    pw_loop_enter(loop);
++    pw_loop_iterate(loop, 0);
++    pw_loop_leave(loop);
++    CHECK(qdb_read_calls == 0);
++    CHECK(qdb_close_calls == 1);
++    pw_loop_destroy(loop);
++}
++
++int main(void)
++{
++    pw_init(NULL, NULL);
++    RUN(props_domid_valid);
++    RUN(props_domid_trailing_junk);
++    RUN(props_domid_empty);
++    RUN(props_domid_out_of_range);
++    RUN(props_domid_missing);
++    RUN(parse_number_rejects_empty);
++    RUN(qdb_domid_trailing_junk);
++    RUN(qdb_domid_valid);
++#ifndef BASELINE
++    RUN(configured_domid_is_used);
++#endif
++    RUN(qdb_watch_removed_on_unload);
++    return test_summary();
++}
+diff --git a/tests/test-vmside.c b/tests/test-vmside.c
+new file mode 100644
+index 0000000..4a486a2
+--- /dev/null
++++ b/tests/test-vmside.c
+@@ -0,0 +1,692 @@
++/*
++ * Regression tests for gui-agent/vmside.c and gui-agent/encoding.c.
++ * vmside.c is included as is; Xlib calls on the tested paths and the vchan
++ * transport are replaced by the recording stubs below.
++ */
++#include <stdbool.h>
++#include <stdint.h>
++#include <string.h>
++#include "harness.h"
++
++#define main vmside_main
++#include "gui-agent/vmside.c"
++#undef main
++
++/* ---- recording stubs ---------------------------------------------------- */
++
++/* property returned by XGetWindowProperty(); items are bytes for format 8
++ * and unsigned long for format 32, as Xlib hands them out */
++static struct {
++    Atom type;
++    int format;
++    unsigned long nitems;
++    const void *items;
++} prop;
++
++static struct {
++    int calls;
++    Atom property, type;
++    int format, nelements;
++    unsigned long items[64];
++} changed;
++
++static Atom converted_target;
++static XEvent sent_event;
++static int sent_events;
++static char text_property[64];
++static int map_calls, unmap_calls, map_raised_calls;
++static Window owner_window;
++
++static const unsigned char *rd_data;
++static size_t rd_len;
++
++static struct {
++    uint32_t type;
++    unsigned char data[64];
++    int len;
++} written[8];
++static int written_count;
++
++int XGetWindowProperty(Display *d, Window w, Atom property, long offset,
++        long length, Bool delete, Atom req_type, Atom *act_type, int *act_fmt,
++        unsigned long *nitems, unsigned long *after, unsigned char **data)
++{
++    unsigned long unit, total, start, n, count, elsize, i;
++    unsigned char *buf;
++
++    (void)d; (void)w; (void)property; (void)delete;
++    *act_type = prop.type;
++    *act_fmt = prop.format;
++    *nitems = 0;
++    *after = 0;
++    *data = NULL;
++    if (prop.type == None) {
++        *act_fmt = 0;
++        return Success;
++    }
++    unit = (unsigned long)prop.format / 8;
++    total = prop.nitems * unit;
++    if (req_type != AnyPropertyType && req_type != prop.type) {
++        *after = total;
++        return Success;
++    }
++    start = (unsigned long)offset * 4;
++    if (start > total)
++        return BadValue;
++    n = total - start;
++    if (n > (unsigned long)length * 4)
++        n = (unsigned long)length * 4;
++    count = n / unit;
++    elsize = prop.format == 32 ? sizeof(long) : 1;
++    buf = malloc(count * elsize + 1);
++    CHECK(buf);
++    for (i = 0; i < count; i++) {
++        if (prop.format == 32)
++            ((unsigned long *)buf)[i] =
++                ((const unsigned long *)prop.items)[start / 4 + i];
++        else
++            buf[i] = ((const unsigned char *)prop.items)[start + i];
++    }
++    buf[count * elsize] = 0;
++    *nitems = count;
++    *after = total - start - count * unit;
++    *data = buf;
++    return Success;
++}
++
++int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
++        int mode, const unsigned char *data, int nelements)
++{
++    (void)d; (void)w; (void)mode;
++    changed.calls++;
++    changed.property = property;
++    changed.type = type;
++    changed.format = format;
++    changed.nelements = nelements;
++    CHECK(nelements >= 0 && nelements <= 64);
++    if (format == 32)
++        memcpy(changed.items, data, (size_t)nelements * sizeof(long));
++    return 1;
++}
++
++int XConvertSelection(Display *d, Atom selection, Atom target, Atom property,
++        Window requestor, Time time)
++{
++    (void)d; (void)selection; (void)property; (void)requestor; (void)time;
++    converted_target = target;
++    return 1;
++}
++
++Status XSendEvent(Display *d, Window w, Bool propagate, long mask, XEvent *ev)
++{
++    (void)d; (void)w; (void)propagate; (void)mask;
++    sent_event = *ev;
++    sent_events++;
++    return 1;
++}
++
++void XSetTextProperty(Display *d, Window w, XTextProperty *tp, Atom property)
++{
++    (void)d; (void)w; (void)property;
++    CHECK(tp->nitems < sizeof(text_property));
++    memcpy(text_property, tp->value, tp->nitems);
++    text_property[tp->nitems] = 0;
++}
++
++char *XGetAtomName(Display *d, Atom a)
++{
++    (void)d; (void)a;
++    return strdup("ATOM");
++}
++
++int XSetSelectionOwner(Display *d, Atom s, Window w, Time t)
++{
++    (void)d; (void)s; (void)w; (void)t;
++    return 1;
++}
++
++Window XGetSelectionOwner(Display *d, Atom s)
++{
++    (void)d; (void)s;
++    return owner_window;
++}
++
++int XMapWindow(Display *d, Window w) { (void)d; (void)w; map_calls++; return 1; }
++int XUnmapWindow(Display *d, Window w) { (void)d; (void)w; unmap_calls++; return 1; }
++int XMapRaised(Display *d, Window w) { (void)d; (void)w; map_raised_calls++; return 1; }
++int XDeleteProperty(Display *d, Window w, Atom a) { (void)d; (void)w; (void)a; return 1; }
++int XSelectInput(Display *d, Window w, long m) { (void)d; (void)w; (void)m; return 1; }
++int XRaiseWindow(Display *d, Window w) { (void)d; (void)w; return 1; }
++int XLowerWindow(Display *d, Window w) { (void)d; (void)w; return 1; }
++int XClearWindow(Display *d, Window w) { (void)d; (void)w; return 1; }
++int XSync(Display *d, Bool discard) { (void)d; (void)discard; return 1; }
++
++int XReparentWindow(Display *d, Window w, Window parent, int x, int y)
++{
++    (void)d; (void)w; (void)parent; (void)x; (void)y;
++    return 1;
++}
++
++int XMoveWindow(Display *d, Window w, int x, int y)
++{
++    (void)d; (void)w; (void)x; (void)y;
++    return 1;
++}
++
++int XMoveResizeWindow(Display *d, Window w, int x, int y, unsigned int width,
++        unsigned int height)
++{
++    (void)d; (void)w; (void)x; (void)y; (void)width; (void)height;
++    return 1;
++}
++
++int XClearArea(Display *d, Window w, int x, int y, unsigned int width,
++        unsigned int height, Bool exposures)
++{
++    (void)d; (void)w; (void)x; (void)y; (void)width; (void)height; (void)exposures;
++    return 1;
++}
++
++Status XGetWindowAttributes(Display *d, Window w, XWindowAttributes *attr)
++{
++    (void)d; (void)w;
++    memset(attr, 0, sizeof(*attr));
++    attr->width = 24;
++    attr->height = 24;
++    return 1;
++}
++
++Window XCreateSimpleWindow(Display *d, Window parent, int x, int y,
++        unsigned int width, unsigned int height, unsigned int border_width,
++        unsigned long border, unsigned long background)
++{
++    (void)d; (void)parent; (void)x; (void)y; (void)width; (void)height;
++    (void)border_width; (void)border; (void)background;
++    return 0x900;
++}
++
++int read_data(libvchan_t *vchan, char *buf, int size)
++{
++    size_t n;
++
++    (void)vchan;
++    if (size <= 0)
++        return 0;
++    n = rd_len < (size_t)size ? rd_len : (size_t)size;
++    if (n)
++        memcpy(buf, rd_data, n);
++    memset(buf + n, 0, (size_t)size - n);
++    rd_data += n;
++    rd_len -= n;
++    return size;
++}
++
++int write_data(libvchan_t *vchan, char *buf, int size)
++{
++    (void)vchan; (void)buf;
++    return size;
++}
++
++int real_write_message(libvchan_t *vchan, char *hdr, int size, char *data,
++        int datasize)
++{
++    (void)vchan; (void)size;
++    CHECK(written_count < 8 && datasize <= 64);
++    written[written_count].type = ((struct msg_hdr *)hdr)->type;
++    memcpy(written[written_count].data, data, (size_t)datasize);
++    written[written_count].len = datasize;
++    written_count++;
++    return 0;
++}
++
++/* vchan setup and the main loop are not exercised */
++int wait_for_vchan_or_argfd(libvchan_t *vchan, struct pollfd *fds, size_t nfds)
++{
++    (void)vchan; (void)fds; (void)nfds;
++    abort();
++}
++
++void vchan_register_at_eof(void (*cb)(void))
++{
++    (void)cb;
++    abort();
++}
++
++libvchan_t *libvchan_server_init(int domain, int port, size_t read_min,
++        size_t write_min)
++{
++    (void)domain; (void)port; (void)read_min; (void)write_min;
++    abort();
++}
++
++int libvchan_is_open(libvchan_t *ctrl)
++{
++    (void)ctrl;
++    abort();
++}
++
++int libvchan_wait(libvchan_t *ctrl)
++{
++    (void)ctrl;
++    abort();
++}
++
++/* ---- fixture ------------------------------------------------------------ */
++
++enum {
++    A_NET_WM_STATE = 300, A_FULLSCREEN, A_DEMANDS_ATTENTION, A_HIDDEN,
++    A_TARGETS = 310, A_UTF8, A_COMPOUND, A_PNG, A_QPROP, A_CLIPBOARD,
++    A_TRAY_SELECTION, A_XEMBED_INFO, A_TRAY_OPCODE, A_XEMBED, A_INCR,
++};
++
++#define STUB_WIN 0x100
++#define APP_WIN 0x200
++#define TRAY_WIN 0x300
++
++static Ghandles G;
++static Screen fake_screen;
++static struct window_data app_wd;
++
++static void setup(void)
++{
++    _XPrivDisplay dpy = calloc(1, sizeof(*dpy));
++
++    CHECK(dpy);
++    dpy->screens = &fake_screen;
++    dpy->nscreens = 1;
++    memset(&G, 0, sizeof(G));
++    G.display = (Display *)dpy;
++    G.net_wm_state = A_NET_WM_STATE;
++    G.wm_state_fullscreen = A_FULLSCREEN;
++    G.wm_state_demands_attention = A_DEMANDS_ATTENTION;
++    G.wm_state_hidden = A_HIDDEN;
++    G.targets = A_TARGETS;
++    G.utf8_string_atom = A_UTF8;
++    G.compound_text = A_COMPOUND;
++    G.image_png = A_PNG;
++    G.qprop = A_QPROP;
++    G.clipboard = A_CLIPBOARD;
++    G.tray_selection = A_TRAY_SELECTION;
++    G.xembed_info = A_XEMBED_INFO;
++    G.tray_opcode = A_TRAY_OPCODE;
++    G.xembed = A_XEMBED;
++    G.incr = A_INCR;
++    G.stub_win = STUB_WIN;
++    G.protocol_version = QUBES_GUID_PROTOCOL_VERSION;
++    windows_list = list_new();
++    embeder_list = list_new();
++    memset(&app_wd, 0, sizeof(app_wd));
++    list_insert(windows_list, APP_WIN, &app_wd);
++}
++
++static void set_prop(Atom type, int format, unsigned long nitems, const void *items)
++{
++    prop.type = type;
++    prop.format = format;
++    prop.nitems = nitems;
++    prop.items = items;
++}
++
++static void feed(const void *data, size_t len)
++{
++    rd_data = data;
++    rd_len = len;
++}
++
++/* a client-owned ATOM property with format 8: 40 bytes, not 40 Atoms */
++static const unsigned char format8_atoms[40] = { 1, 2, 3 };
++
++static Time monotonic_ms(void)
++{
++    struct timespec ts;
++
++    CHECK(clock_gettime(CLOCK_MONOTONIC, &ts) == 0);
++    return (Time)ts.tv_sec * 1000 + (Time)ts.tv_nsec / 1000000;
++}
++
++/* ---- finding 1: handle_window_flags ------------------------------------- */
++
++static void wm_flags_format8_property_ignored(void)
++{
++    struct msg_window_flags f = { .flags_set = WINDOW_FLAG_FULLSCREEN };
++
++    setup();
++    set_prop(XA_ATOM, 8, sizeof(format8_atoms), format8_atoms);
++    feed(&f, sizeof(f));
++    handle_window_flags(&G, APP_WIN);
++    CHECK(changed.calls == 1);
++    CHECK(changed.nelements == 1);
++    CHECK(changed.items[0] == A_FULLSCREEN);
++}
++
++static void wm_flags_ten_atoms_plus_three_flags(void)
++{
++    static const unsigned long atoms[10] = {
++        1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009 };
++    struct msg_window_flags f = { .flags_set = WINDOW_FLAG_FULLSCREEN |
++        WINDOW_FLAG_DEMANDS_ATTENTION | WINDOW_FLAG_MINIMIZE };
++
++    setup();
++    set_prop(XA_ATOM, 32, 10, atoms);
++    feed(&f, sizeof(f));
++    handle_window_flags(&G, APP_WIN);
++    CHECK(changed.calls == 1);
++    CHECK(changed.nelements == 13);
++    CHECK(memcmp(changed.items, atoms, sizeof(atoms)) == 0);
++    CHECK(changed.items[10] == A_FULLSCREEN);
++    CHECK(changed.items[11] == A_DEMANDS_ATTENTION);
++    CHECK(changed.items[12] == A_HIDDEN);
++}
++
++static void wm_flags_no_property(void)
++{
++    struct msg_window_flags f = { .flags_set = WINDOW_FLAG_MINIMIZE };
++
++    setup();
++    set_prop(None, 0, 0, NULL);
++    feed(&f, sizeof(f));
++    handle_window_flags(&G, APP_WIN);
++    CHECK(changed.nelements == 1);
++    CHECK(changed.items[0] == A_HIDDEN);
++}
++
++static void wm_flags_unset_removes_atom(void)
++{
++    static const unsigned long atoms[2] = { A_FULLSCREEN, 1000 };
++    struct msg_window_flags f = { .flags_unset = WINDOW_FLAG_FULLSCREEN };
++
++    setup();
++    set_prop(XA_ATOM, 32, 2, atoms);
++    feed(&f, sizeof(f));
++    handle_window_flags(&G, APP_WIN);
++    CHECK(changed.nelements == 1);
++    CHECK(changed.items[0] == 1000);
++}
++
++/* ---- finding 2: property format at the other sites ---------------------- */
++
++static void window_state_format8_ignored(void)
++{
++    struct msg_window_flags *f;
++
++    setup();
++    set_prop(XA_ATOM, 8, sizeof(format8_atoms), format8_atoms);
++    send_window_state(&G, APP_WIN);
++    CHECK(written_count == 1 && written[0].type == MSG_WINDOW_FLAGS);
++    f = (struct msg_window_flags *)written[0].data;
++    CHECK(f->flags_set == 0);
++}
++
++static void window_state_format32_read(void)
++{
++    static const unsigned long atoms[1] = { A_DEMANDS_ATTENTION };
++    struct msg_window_flags *f;
++
++    setup();
++    set_prop(XA_ATOM, 32, 1, atoms);
++    send_window_state(&G, APP_WIN);
++    f = (struct msg_window_flags *)written[0].data;
++    CHECK(f->flags_set == WINDOW_FLAG_DEMANDS_ATTENTION);
++}
++
++static void selection_notify(Atom target)
++{
++    XSelectionEvent ev = {
++        .type = SelectionNotify, .requestor = STUB_WIN, .property = A_QPROP,
++        .target = target,
++    };
++    process_xevent_selection(&G, &ev);
++}
++
++static void targets_format8_falls_back_to_string(void)
++{
++    setup();
++    set_prop(XA_ATOM, 8, sizeof(format8_atoms), format8_atoms);
++    selection_notify(A_TARGETS);
++    CHECK(converted_target == XA_STRING);
++}
++
++static void targets_format32_prefers_utf8(void)
++{
++    static const unsigned long atoms[2] = { XA_STRING, A_UTF8 };
++
++    setup();
++    set_prop(XA_ATOM, 32, 2, atoms);
++    selection_notify(A_TARGETS);
++    CHECK(converted_target == A_UTF8);
++}
++
++static void dock_request(void)
++{
++    XClientMessageEvent ev = {
++        .type = ClientMessage, .message_type = A_TRAY_OPCODE, .format = 32,
++    };
++    static struct window_data tray_wd;
++
++    memset(&tray_wd, 0, sizeof(tray_wd));
++    list_insert(windows_list, TRAY_WIN, &tray_wd);
++    ev.data.l[1] = SYSTEM_TRAY_REQUEST_DOCK;
++    ev.data.l[2] = TRAY_WIN;
++    process_xevent_message(&G, &ev);
++}
++
++static void dock_xembed_info_format8_ignored(void)
++{
++    static const unsigned char info[2] = { 0, XEMBED_MAPPED };
++
++    setup();
++    set_prop(A_XEMBED_INFO, 8, 2, info);
++    dock_request();
++    CHECK(map_raised_calls == 0);
++}
++
++static void dock_xembed_info_format32_maps(void)
++{
++    static const unsigned long info[2] = { 0, XEMBED_MAPPED };
++
++    setup();
++    set_prop(A_XEMBED_INFO, 32, 2, info);
++    dock_request();
++    CHECK(map_raised_calls == 1);
++}
++
++/* ---- finding 9e: _XEMBED_INFO changes on docked windows ----------------- */
++
++static void xembed_info_change(int docked, const unsigned long *info)
++{
++    XPropertyEvent ev = { .type = PropertyNotify, .atom = A_XEMBED_INFO,
++        .window = APP_WIN };
++
++    setup();
++    app_wd.is_docked = docked;
++    set_prop(A_XEMBED_INFO, 32, 2, info);
++    process_xevent_property(&G, APP_WIN, &ev);
++}
++
++static void xembed_mapped_maps_docked_window(void)
++{
++    static const unsigned long info[2] = { 0, XEMBED_MAPPED };
++
++    xembed_info_change(1, info);
++    CHECK(map_calls == 1 && unmap_calls == 0);
++}
++
++static void xembed_unmapped_unmaps_docked_window(void)
++{
++    static const unsigned long info[2] = { 0, 0 };
++
++    xembed_info_change(1, info);
++    CHECK(map_calls == 0 && unmap_calls == 1);
++}
++
++static void xembed_change_ignored_on_normal_window(void)
++{
++    static const unsigned long info[2] = { 0, XEMBED_MAPPED };
++
++    xembed_info_change(0, info);
++    CHECK(map_calls == 0 && unmap_calls == 0);
++}
++
++/* ---- findings 3 and 8: selection requests ------------------------------- */
++
++static void selection_request(Atom selection, Atom target, Time time)
++{
++    XSelectionRequestEvent req = {
++        .type = SelectionRequest, .requestor = 0x700, .selection = selection,
++        .target = target, .property = 0x777, .time = time,
++    };
++    process_xevent_selection_req(&G, &req);
++    CHECK(sent_events == 1);
++}
++
++static void paste_from_dom0(const char *text)
++{
++    feed(text, strlen(text));
++    handle_clipboard_data(&G, 0, (unsigned int)strlen(text));
++}
++
++static void tray_selection_before_paste_refused(void)
++{
++    setup();
++    selection_request(A_TRAY_SELECTION, A_UTF8, 5000);
++    CHECK(sent_event.xselection.property == None);
++}
++
++static void clipboard_before_paste_refused_with_wipe(void)
++{
++    setup();
++    G.clipboard_wipe = true;
++    selection_request(A_CLIPBOARD, XA_STRING, 5000);
++    CHECK(sent_event.xselection.property == None);
++}
++
++static void tray_selection_after_paste_refused(void)
++{
++    setup();
++    paste_from_dom0("hello");
++    selection_request(A_TRAY_SELECTION, A_UTF8, 5000);
++    CHECK(sent_event.xselection.property == None);
++}
++
++static void primary_after_paste_served(void)
++{
++    setup();
++    paste_from_dom0("hello");
++    selection_request(XA_PRIMARY, A_UTF8, 5000);
++    CHECK(sent_event.xselection.property == 0x777);
++    CHECK(strcmp(text_property, "hello") == 0);
++}
++
++static void wipe_applies_to_currenttime_request(void)
++{
++    setup();
++    G.clipboard_wipe = true;
++    paste_from_dom0("secret");
++    G.clipboard_last_access = monotonic_ms() - (CLIPBOARD_WIPE_TIME + 1000);
++    selection_request(A_CLIPBOARD, A_UTF8, CurrentTime);
++    CHECK(sent_event.xselection.property == 0x777);
++    CHECK(strcmp(text_property, "") == 0);
++}
++
++static void fresh_paste_not_wiped_by_stale_event_time(void)
++{
++    setup();
++    G.clipboard_wipe = true;
++    G.time = 1000; /* last X event seen, long before the paste arrives */
++    paste_from_dom0("fresh");
++    selection_request(A_CLIPBOARD, A_UTF8, 1000 + CLIPBOARD_WIPE_TIME + 1000);
++    CHECK(strcmp(text_property, "fresh") == 0);
++}
++
++#ifndef BASELINE
++static void clipboard_expiry_boundary(void)
++{
++    CHECK(!clipboard_expired(100000 + 59999, 100000));
++    CHECK(!clipboard_expired(100000 + 60000, 100000));
++    CHECK(clipboard_expired(100000 + 60001, 100000));
++}
++#endif
++
++/* ---- finding 4: MSG_CLIPBOARD_DATA length ------------------------------- */
++
++static void clipboard_length(unsigned int len)
++{
++    setup();
++    feed("", 0);
++    handle_clipboard_data(&G, 0, len);
++}
++
++static void clipboard_len_uint32_max_rejected(void) { clipboard_length(0xFFFFFFFFu); }
++static void clipboard_len_2gib_rejected(void) { clipboard_length(0x80000000u); }
++static void clipboard_len_over_max_rejected(void) { clipboard_length(MAX_CLIPBOARD_BUFFER_SIZE + 1); }
++
++static void clipboard_len_max_accepted(void)
++{
++    clipboard_length(MAX_CLIPBOARD_BUFFER_SIZE);
++    CHECK(G.clipboard_data_len == MAX_CLIPBOARD_BUFFER_SIZE);
++    CHECK(G.clipboard_data[MAX_CLIPBOARD_BUFFER_SIZE] == 0);
++}
++
++/* ---- finding 9g: abandoned INCR transfer -------------------------------- */
++
++static void clipboard_req_resets_abandoned_incr(void)
++{
++    setup();
++    owner_window = 0x500;
++    G.incr_active = true;
++    G.incr_data = malloc(16);
++    G.incr_data_len = 16;
++    handle_clipboard_req(&G, APP_WIN);
++    CHECK(!G.incr_active);
++    CHECK(G.incr_data == NULL && G.incr_data_len == 0);
++    CHECK(converted_target == A_TARGETS);
++}
++
++/* ---- finding 9c: 4-byte UTF-8 sequences starting with 0xF4 -------------- */
++
++static void utf8_f4_sequences(void)
++{
++    unsigned char plane16[] = "a\xF4\x80\x80\x80z";
++    unsigned char max_cp[] = "\xF4\x8F\xBF\xBF";
++
++    CHECK(is_valid_clipboard_string_from_vm(plane16));
++    CHECK(is_valid_clipboard_string_from_vm(max_cp));
++    CHECK(is_valid_clipboard_string_from_vm((unsigned char *)"\xF0\x90\x80\x80"));
++    CHECK(!is_valid_clipboard_string_from_vm((unsigned char *)"\xF4\x90\x80\x80"));
++    CHECK(!is_valid_clipboard_string_from_vm((unsigned char *)"\xF4\x80\x80"));
++    sanitize_string_from_vm(plane16, 1);
++    CHECK(memcmp(plane16, "a\xF4\x80\x80\x80z", 7) == 0);
++}
++
++int main(void)
++{
++    RUN(wm_flags_format8_property_ignored);
++    RUN(wm_flags_ten_atoms_plus_three_flags);
++    RUN(wm_flags_no_property);
++    RUN(wm_flags_unset_removes_atom);
++    RUN(window_state_format8_ignored);
++    RUN(window_state_format32_read);
++    RUN(targets_format8_falls_back_to_string);
++    RUN(targets_format32_prefers_utf8);
++    RUN(dock_xembed_info_format8_ignored);
++    RUN(dock_xembed_info_format32_maps);
++    RUN(xembed_mapped_maps_docked_window);
++    RUN(xembed_unmapped_unmaps_docked_window);
++    RUN(xembed_change_ignored_on_normal_window);
++    RUN(tray_selection_before_paste_refused);
++    RUN(clipboard_before_paste_refused_with_wipe);
++    RUN(tray_selection_after_paste_refused);
++    RUN(primary_after_paste_served);
++    RUN(wipe_applies_to_currenttime_request);
++    RUN(fresh_paste_not_wiped_by_stale_event_time);
++#ifndef BASELINE
++    RUN(clipboard_expiry_boundary);
++#endif
++    RUN_EXIT(clipboard_len_uint32_max_rejected, 1);
++    RUN_EXIT(clipboard_len_2gib_rejected, 1);
++    RUN_EXIT(clipboard_len_over_max_rejected, 1);
++    RUN(clipboard_len_max_accepted);
++    RUN(clipboard_req_resets_abandoned_incr);
++    RUN(utf8_f4_sequences);
++    return test_summary();
++}
+diff --git a/tests/test_icon_sender.py b/tests/test_icon_sender.py
+new file mode 100644
+index 0000000..d08e646
+--- /dev/null
++++ b/tests/test_icon_sender.py
+@@ -0,0 +1,176 @@
++"""Regression tests for window-icon-updater/icon-sender (finding 9h)."""
++import asyncio
++import importlib.machinery
++import importlib.util
++import logging
++import os
++import struct
++
++SRC = os.environ.get('SRC', os.path.join(os.path.dirname(__file__), '..'))
++NET_WM_ICON = 400
++WM_HINTS = 35
++PIXMAP, MASK = 0x501, 0x502
++WINDOW = 0x1234
++
++
++def load_icon_sender():
++    path = os.path.join(SRC, 'window-icon-updater', 'icon-sender')
++    loader = importlib.machinery.SourceFileLoader('icon_sender', path)
++    spec = importlib.util.spec_from_loader('icon_sender', loader)
++    module = importlib.util.module_from_spec(spec)
++    loader.exec_module(module)
++    return module
++
++
++icon_sender = load_icon_sender()
++
++
++class Reply:
++    def __init__(self, **fields):
++        self.__dict__.update(fields)
++
++
++class Value:
++    def __init__(self, data=b'', atoms=()):
++        self.data = data
++        self.raw = data
++        self.atoms = list(atoms)
++
++    def buf(self):
++        return self.data
++
++    def to_atoms(self):
++        return self.atoms
++
++
++class Cookie:
++    def __init__(self, reply):
++        self._reply = reply
++
++    def reply(self):
++        return self._reply
++
++
++class FakeCore:
++    def __init__(self, props, geometries=None, images=None):
++        self.props = props
++        self.geometries = geometries or {}
++        self.images = images or {}
++
++    def GetProperty(self, delete, window, atom, prop_type, offset, length):
++        return Cookie(self.props[atom])
++
++    def GetGeometry(self, drawable):
++        return Cookie(self.geometries[drawable])
++
++    def GetImage(self, image_format, drawable, x, y, width, height, plane_mask):
++        return Cookie(self.images[drawable])
++
++
++def retriever(core):
++    r = icon_sender.IconRetriever.__new__(icon_sender.IconRetriever)
++    r.conn = Reply(core=core)
++    r.atom_net_wm_icon = NET_WM_ICON
++    r.window_queue = set()
++    return r
++
++
++def net_wm_icon(data):
++    return FakeCore({NET_WM_ICON: Reply(
++        format=32, value=Value(data), value_len=len(data) // 4,
++        bytes_after=0)})
++
++
++def cardinals(*values):
++    return struct.pack('%dI' % len(values), *values)
++
++
++def pixels(description):
++    header, _, body = description.partition(b'\n')
++    assert header == str(WINDOW).encode()
++    size, _, data = body.partition(b'\n')
++    return size, data
++
++
++def test_valid_icon():
++    data = retriever(net_wm_icon(cardinals(2, 2, 1, 2, 3, 4))).describe_icon(WINDOW)
++    size, body = pixels(data)
++    assert size == b'2 2'
++    assert len(body) == 4 * 4
++
++
++def test_odd_length_property_ignored():
++    assert retriever(net_wm_icon(cardinals(16))).describe_icon(WINDOW) is None
++
++
++def test_truncated_icon_ignored():
++    assert retriever(net_wm_icon(cardinals(4, 4, 1, 2, 3))).describe_icon(WINDOW) is None
++
++
++def test_truncated_icon_after_valid_one_ignored():
++    r = retriever(net_wm_icon(cardinals(1, 1, 0xff00ff00, 4, 4, 1)))
++    assert r.get_icons(WINDOW) == {(1, 1): (0xff00ff00,)}
++
++
++def test_unaligned_property_ignored():
++    assert retriever(net_wm_icon(b'\x01\x00\x00\x00\x01')).describe_icon(WINDOW) is None
++
++
++def legacy_icon(pixmap, mask):
++    flags = icon_sender.IconPixmapHint | icon_sender.IconMaskHint
++    atoms = [flags, 0, 0, PIXMAP, 0, 0, 0, MASK, 0]
++    return FakeCore(
++        {NET_WM_ICON: Reply(format=0),
++         WM_HINTS: Reply(value_len=len(atoms), value=Value(atoms=atoms))},
++        geometries={PIXMAP: pixmap[0], MASK: mask[0]},
++        images={PIXMAP: Reply(data=Value(pixmap[1])),
++                MASK: Reply(data=Value(mask[1]))})
++
++
++def test_legacy_icon_with_8bit_mask():
++    core = legacy_icon(
++        (Reply(depth=24, width=2, height=1), cardinals(0x112233, 0x445566)),
++        (Reply(depth=8, width=2, height=1), bytes([0xff, 0x00])))
++    assert retriever(core).get_icons(WINDOW) == {
++        (2, 1): [0xff112233, 0x00445566]}
++
++
++def test_legacy_icon_with_1bit_mask_not_square():
++    core = legacy_icon(
++        (Reply(depth=24, width=1, height=2), cardinals(0xaaaaaa, 0xbbbbbb)),
++        (Reply(depth=1, width=1, height=2), bytes([0x01, 0x00])))
++    assert retriever(core).get_icons(WINDOW) == {
++        (1, 2): [0xffaaaaaa, 0x00bbbbbb]}
++
++
++class BrokenRetriever:
++    disconnected = False
++
++    async def watch_and_send_icons(self):
++        raise IOError('connection lost')
++        yield
++
++    def disconnect(self):
++        BrokenRetriever.disconnected = True
++
++
++class Writer:
++    closed = False
++
++    def write(self, data):
++        pass
++
++    async def drain(self):
++        pass
++
++    def close(self):
++        self.closed = True
++
++
++def test_send_icons_logs_io_error(monkeypatch, caplog):
++    monkeypatch.setattr(icon_sender, 'IconRetriever', BrokenRetriever)
++    writer = Writer()
++    with caplog.at_level(logging.ERROR, logger='icon-sender'):
++        asyncio.run(icon_sender.IconSender().send_icons(writer))
++    assert writer.closed and BrokenRetriever.disconnected
++    assert any(r.exc_info and r.exc_info[0] is OSError for r in caplog.records)
+diff --git a/tests/test_set_monitor_layout.py b/tests/test_set_monitor_layout.py
+new file mode 100644
+index 0000000..0cb4c75
+--- /dev/null
++++ b/tests/test_set_monitor_layout.py
+@@ -0,0 +1,63 @@
++"""Regression tests for appvm-scripts/usrbin/qubes-set-monitor-layout (9j)."""
++import os
++import subprocess
++
++SRC = os.path.abspath(
++    os.environ.get('SRC', os.path.join(os.path.dirname(__file__), '..')))
++SCRIPT = os.path.join(SRC, 'appvm-scripts', 'usrbin', 'qubes-set-monitor-layout')
++
++XRANDR = r'''#!/bin/sh
++{ printf 'xrandr'; for a in "$@"; do printf ' [%s]' "$a"; done; echo; } >> "$XRANDR_LOG"
++if [ $# -eq 0 ] || [ "$1" = -q ] || [ "$1" = --query ]; then
++    printf 'Screen 0: minimum 1 x 1\nDUMMY0 connected\nDUMMY1 disconnected\n'
++fi
++'''
++
++CVT = r'''#!/bin/sh
++printf '# %sx%s 59.96 Hz\n' "$1" "$2"
++printf 'Modeline "%sx%s_60.00"  173.00  1920 2048 2248 2576  1080 1083 1088 1120 -hsync +vsync\n' "$1" "$2"
++'''
++
++
++def run_layout(tmp_path, layout):
++    bindir = tmp_path / 'bin'
++    bindir.mkdir()
++    for name, body in (('xrandr', XRANDR), ('cvt', CVT)):
++        (bindir / name).write_text(body)
++        (bindir / name).chmod(0o755)
++    workdir = tmp_path / 'cwd'
++    workdir.mkdir()
++    (workdir / 'GLOBBED').write_text('')
++    log = tmp_path / 'xrandr.log'
++    env = {'PATH': '%s:/usr/bin:/bin' % bindir, 'XRANDR_LOG': str(log)}
++    subprocess.run(['bash', SCRIPT], input=layout, text=True, env=env,
++                   cwd=workdir, check=True, timeout=30)
++    return log.read_text().splitlines()
++
++
++def final_call(calls):
++    return calls[-2]
++
++
++def test_valid_layout(tmp_path):
++    calls = run_layout(tmp_path, '1920 1080 0 0 300 200\n')
++    assert 'xrandr [--addmode] [DUMMY0] [QB1920x1080]' in calls
++    assert final_call(calls) == (
++        'xrandr [--output] [DUMMY0] [--mode] [QB1920x1080] [--pos] [0x0]'
++        ' [--set] [WIDTH_MM] [300] [--set] [HEIGHT_MM] [200]'
++        ' [--output] [DUMMY1] [--off]')
++
++
++def test_glob_in_field_not_expanded(tmp_path):
++    calls = run_layout(tmp_path, '1920 1080 0 0 300 *\n')
++    assert not any('GLOBBED' in c for c in calls)
++    assert final_call(calls).startswith(
++        'xrandr [--output] [DUMMY0] [--mode] [QB1920x1080] [--pos] [0x0]')
++
++
++def test_non_numeric_line_ignored(tmp_path):
++    calls = run_layout(tmp_path, 'abc 1080 0 0\n1920 1080 0 0\n')
++    assert not any('QBabc' in c for c in calls)
++    assert final_call(calls) == (
++        'xrandr [--output] [DUMMY0] [--mode] [QB1920x1080] [--pos] [0x0]'
++        ' [--output] [DUMMY1] [--off]')
+diff --git a/window-icon-updater/icon-sender b/window-icon-updater/icon-sender
+index 6330023..403912c 100755
+--- a/window-icon-updater/icon-sender
++++ b/window-icon-updater/icon-sender
+@@ -204,7 +204,7 @@ class IconRetriever(object):
+                         byte = int(icon_mask_data[byte_offset])
+                         byte = byte >> (x % 8)
+                         bit = byte & 0x1
+-                        pixel = x + y * icon_mask_geometry.height
++                        pixel = x + y * icon_mask_geometry.width
+                         if bit:
+                             icon_data[pixel] = icon_data[pixel] & 0xffffffff
+                         else:
+@@ -219,6 +219,7 @@ class IconRetriever(object):
+                         byte_offset = x + offset
+                         byte = int(icon_mask_data[byte_offset])
+                         pixmask = (byte << 24) | 0x00ffffff
++                        pixel = x + y * icon_mask_geometry.width
+                         icon_data[pixel] = icon_data[pixel] & pixmask
+             size = (icon_pixmap_geometry.width, icon_pixmap_geometry.height)
+             icons[size] = icon_data
+@@ -244,12 +245,15 @@ class IconRetriever(object):
+         icons = {}
+         index = 0
+         # split the array into icons
+-        while index < len(icon_data):
++        while index + 2 <= len(icon_data):
+             size = (icon_data[index], icon_data[index + 1])
++            end = index + 2 + (size[0] * size[1])
++            if end > len(icon_data):
++                # truncated icon, the property is malformed from here on
++                break
+             if size[0] <= ICON_MAX_SIZE and size[1] <= ICON_MAX_SIZE:
+-                icons[size] = icon_data[index + 2:
+-                                        index + 2 + (size[0] * size[1])]
+-            index += 2 + (size[0] * size[1])
++                icons[size] = icon_data[index + 2:end]
++            index = end
+         if len(icons.keys()) == 0:
+             # no icon with acceptable size
+             raise NoIconError()
+@@ -276,6 +280,11 @@ class IconRetriever(object):
+             return data
+         except NoIconError:
+             return None
++        except (xcffib.XcffibException, ValueError, IndexError,
++                struct.error):
++            # malformed icon data of one window must not stop the sender
++            log.warning('cannot get icon of window 0x%x', w, exc_info=True)
++            return None
+ 
+     def initial_sync(self):
+         self.conn.core.ChangeWindowAttributesChecked(
+@@ -370,7 +379,7 @@ class IconSender:
+                     writer.write(data)
+                 await writer.drain()
+         except IOError:
+-            log.exception()
++            log.exception('failed to send icons')
+         except asyncio.CancelledError:
+             pass
+         finally:
+-- 
+2.43.0
+
