@@ -1,4 +1,4 @@
-From 76d7c0d0c38146a6974fb25d9d0cc2fa845f64bb Mon Sep 17 00:00:00 2001
+From 1c1abb1622c9697209678535dd38dc439c965dcb Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:13:44 +0000
 Subject: [PATCH] Harden frame header reads and client trust options
@@ -29,8 +29,8 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  src/gpg-common.h          |   1 -
  src/multiplex.c           |  66 ++++++++++++----------
  src/test-multiplex.c      | 116 ++++++++++++++++++++++++++++++++++++++
- src/test-trust-options.sh | 102 +++++++++++++++++++++++++++++++++
- 7 files changed, 279 insertions(+), 33 deletions(-)
+ src/test-trust-options.sh | 104 ++++++++++++++++++++++++++++++++++
+ 7 files changed, 281 insertions(+), 33 deletions(-)
  create mode 100644 src/test-multiplex.c
  create mode 100755 src/test-trust-options.sh
 
@@ -327,10 +327,10 @@ index 0000000..7283c5c
 +}
 diff --git a/src/test-trust-options.sh b/src/test-trust-options.sh
 new file mode 100755
-index 0000000..e236e52
+index 0000000..d37c0d5
 --- /dev/null
 +++ b/src/test-trust-options.sh
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,104 @@
 +#!/bin/bash
 +#
 +# Regression test: a split-gpg client must not be able to change the trust
@@ -419,7 +419,9 @@ index 0000000..e236e52
 +    pass "backend tofu.db not created"
 +fi
 +
-+for model in always pgp classic direct auto; do
++expect_forbidden "--trust-model classic" "Forbidden --trust-model" --trust-model classic -k
++expect_forbidden "--trust-model pgp" "Forbidden --trust-model" --trust-model pgp -k
++for model in always direct auto; do
 +    if "$client" --trust-model "$model" -k > /dev/null 2>&1; then
 +        pass "--trust-model $model accepted"
 +    else
