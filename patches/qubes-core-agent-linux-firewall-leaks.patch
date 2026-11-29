@@ -1,0 +1,278 @@
+diff --git a/network/qubes-iptables b/network/qubes-iptables
+index 402d2f4..762b0e4 100755
+--- a/network/qubes-iptables
++++ b/network/qubes-iptables
+@@ -35,7 +35,7 @@ start () {
+         ipv6_enabled=true
+     fi
+     # if IPv6 is disabled, load alternative rules file
+-    if [ "$ipt" = "ip6tables" ] && [ -z "$ipv6_enabled" ]; then
++    if [ "$ipt" = "ipv6" ] && [ -z "$ipv6_enabled" ]; then
+         IPTABLES_DATA=$IPTABLES_DATA_DIR/qubes-${ipt}-disabled.nft
+     fi
+     # Do not start if there is no config file.
+diff --git a/network/qubes-nmhook b/network/qubes-nmhook
+index 322b8fd..d856c24 100755
+--- a/network/qubes-nmhook
++++ b/network/qubes-nmhook
+@@ -4,7 +4,8 @@
+ # shellcheck source=init/functions
+ . /usr/lib/qubes/init/functions
+ 
+-if [ "$2" = "up" ] || [ "$2" = "vpn-up" ] || [ "$2" = "vpn-down" ] || [ "$2" = "dhcp4-change" ]; then
++case "$2" in
++    up|down|vpn-up|vpn-down|dhcp4-change|dhcp6-change|dns-change)
+     /usr/lib/qubes/qubes-setup-dnat-to-ns
+ 
+     # Do not restart updates proxy if DNS hasn't changed
+@@ -17,4 +18,5 @@ if [ "$2" = "up" ] || [ "$2" = "vpn-up" ] || [ "$2" = "vpn-down" ] || [ "$2" = "
+             service qubes-updates-proxy try-restart
+         fi
+     fi
+-fi
++        ;;
++esac
+diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
+index b7b8c01..310a6d9 100755
+--- a/qubesagent/firewall.py
++++ b/qubesagent/firewall.py
+@@ -103,14 +103,30 @@ class FirewallWorker(object):
+                 d_script_path = os.path.join(script_dir_path, d_script)
+                 if os.path.isfile(d_script_path) and \
+                         os.access(d_script_path, os.X_OK):
+-                    subprocess.call([d_script_path])
++                    rc = subprocess.call([d_script_path])
++                    if rc != 0:
++                        self.log_error(
++                            'Firewall script {} exited with status {}, '
++                            'enforcing fail-closed forwarding'.format(
++                                d_script_path, rc))
++                        self.fail_closed_forwarding()
+ 
+     def run_user_script(self):
+         """Run user script in /rw/config"""
+         user_script_path = '/rw/config/qubes-firewall-user-script'
+         if os.path.isfile(user_script_path) and \
+                 os.access(user_script_path, os.X_OK):
+-            subprocess.call([user_script_path])
++            rc = subprocess.call([user_script_path])
++            if rc != 0:
++                self.log_error(
++                    'User firewall script {} exited with status {}, '
++                    'enforcing fail-closed forwarding'.format(
++                        user_script_path, rc))
++                self.fail_closed_forwarding()
++
++    def fail_closed_forwarding(self):
++        """Block forwarded traffic when a custom firewall script fails"""
++        pass
+ 
+     def read_rules(self, target):
+         """Read rules from QubesDB and return them as a list of dicts"""
+@@ -647,8 +663,16 @@ class NftablesWorker(FirewallWorker):
+         else:
+             self.apply_rules_family(source, rules, 4)
+ 
++    def fail_closed_forwarding(self):
++        self.run_nft(
++            'add rule ip qubes custom-forward iifgroup 2 drop\n'
++            'add rule ip6 qubes custom-forward iifgroup 2 drop\n'
++        )
++
+     def init(self):
+         nft_init = (
++            'table {family} qubes-firewall {{}}\n'
++            'delete table {family} qubes-firewall\n'
+             'table {family} qubes-firewall {{\n'
+             '  set dns-addr {{\n'
+             '    type ipv{family_num}_addr\n'
+@@ -680,9 +704,11 @@ class NftablesWorker(FirewallWorker):
+         self.run_nft(nft_init)
+ 
+     def cleanup(self):
++        # Fail closed on stop/restart: flush per-VM allow jumps while keeping
++        # the default-drop qubes-firewall forward chains intact.
+         nft_cleanup = (
+-            'delete table ip qubes-firewall\n'
+-            'delete table ip6 qubes-firewall\n'
++            'flush chain ip qubes-firewall qubes-forward\n'
++            'flush chain ip6 qubes-firewall qubes-forward\n'
+         )
+         self.run_nft(nft_cleanup)
+ 
+diff --git a/qubesagent/test_firewall.py b/qubesagent/test_firewall.py
+index 2afafa5..d995df9 100644
+--- a/qubesagent/test_firewall.py
++++ b/qubesagent/test_firewall.py
+@@ -318,6 +318,8 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+         self.obj.init()
+         self.assertEqual(self.obj.loaded_rules,
+         [
++            'table ip qubes-firewall {}\n'
++            'delete table ip qubes-firewall\n'
+             'table ip qubes-firewall {\n'
+             '  set dns-addr {\n'
+             '    type ipv4_addr\n'
+@@ -340,6 +342,8 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+             '    policy accept;\n'
+             '  }\n'
+             '}\n'
++            'table ip6 qubes-firewall {}\n'
++            'delete table ip6 qubes-firewall\n'
+             'table ip6 qubes-firewall {\n'
+             '  set dns-addr {\n'
+             '    type ipv6_addr\n'
+@@ -374,8 +378,8 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+         self.obj.loaded_rules = []
+         self.obj.cleanup()
+         self.assertEqual(self.obj.loaded_rules,
+-            ['delete table ip qubes-firewall\n'
+-             'delete table ip6 qubes-firewall\n',
++            ['flush chain ip qubes-firewall qubes-forward\n'
++             'flush chain ip6 qubes-firewall qubes-forward\n',
+             ])
+ 
+     def test_008_update_connected_ips(self):
+@@ -502,6 +506,7 @@ class TestFirewallWorker(TestCase):
+         super(FirewallWorker, self.obj).run_user_script()
+         self.assertFalse(mock_subprocess.called)
+ 
++        mock_subprocess.return_value = 0
+         mock_os_path_isfile.return_value = True
+         mock_os_access.return_value = True
+         super(FirewallWorker, self.obj).run_user_script()
+diff --git a/qubesagent/test_firewall_leaks.py b/qubesagent/test_firewall_leaks.py
+new file mode 100644
+index 0000000..a6a4d9f
+--- /dev/null
++++ b/qubesagent/test_firewall_leaks.py
+@@ -0,0 +1,129 @@
++import logging
++import os
++import stat
++import subprocess
++import tempfile
++import unittest
++from pathlib import Path
++from unittest.mock import patch
++
++import qubesagent.firewall
++
++
++class RecordingNftWorker(qubesagent.firewall.NftablesWorker):
++    def __init__(self):
++        self.loaded_rules = []
++        self.chains = {4: set(), 6: set()}
++        self.log = logging.getLogger('qubes.tests')
++
++    def run_nft(self, nft_input):
++        self.loaded_rules.append(nft_input)
++
++    def log_error(self, msg):
++        self.log.error(msg)
++
++
++class TestFirewallLeaks(unittest.TestCase):
++    def test_f1_cleanup_fails_closed_instead_of_deleting_tables(self):
++        worker = RecordingNftWorker()
++        worker.cleanup()
++        self.assertEqual(len(worker.loaded_rules), 1)
++        rules = worker.loaded_rules[0]
++        self.assertNotIn("delete table ip qubes-firewall", rules)
++        self.assertNotIn("delete table ip6 qubes-firewall", rules)
++        self.assertIn("flush chain ip qubes-firewall qubes-forward", rules)
++        self.assertIn("flush chain ip6 qubes-firewall qubes-forward", rules)
++
++    def test_f1_init_atomically_replaces_existing_tables(self):
++        worker = RecordingNftWorker()
++        worker.init()
++        self.assertEqual(len(worker.loaded_rules), 1)
++        rules = worker.loaded_rules[0]
++        self.assertIn("table ip qubes-firewall {}\ndelete table ip qubes-firewall\ntable ip qubes-firewall {", rules)
++        self.assertIn("table ip6 qubes-firewall {}\ndelete table ip6 qubes-firewall\ntable ip6 qubes-firewall {", rules)
++
++    def test_f2_user_script_failure_triggers_fail_closed_forwarding(self):
++        worker = RecordingNftWorker()
++        with patch("os.path.isfile", return_value=True),              patch("os.access", return_value=True),              patch("subprocess.call", return_value=1):
++            worker.run_user_script()
++        joined = "\n".join(worker.loaded_rules)
++        self.assertIn("add rule ip qubes custom-forward iifgroup 2 drop", joined)
++        self.assertIn("add rule ip6 qubes custom-forward iifgroup 2 drop", joined)
++
++    def test_f2_firewall_dir_script_failure_triggers_fail_closed_forwarding(self):
++        worker = RecordingNftWorker()
++        with tempfile.TemporaryDirectory() as tmpdir:
++            bad_script = Path(tmpdir) / "10-killswitch.sh"
++            bad_script.write_text("#!/bin/sh\nexit 2\n")
++            bad_script.chmod(0o755)
++            with patch.object(worker, "is_custom_persist_enabled", return_value=True),                  patch("os.path.isdir", side_effect=lambda p: p == "/etc/qubes/qubes-firewall.d"),                  patch("os.listdir", return_value=["10-killswitch.sh"]),                  patch("os.path.join", side_effect=lambda _d, f: f"{tmpdir}/{f}"):
++                worker.run_firewall_dir()
++        joined = "\n".join(worker.loaded_rules)
++        self.assertIn("add rule ip qubes custom-forward iifgroup 2 drop", joined)
++        self.assertIn("add rule ip6 qubes custom-forward iifgroup 2 drop", joined)
++
++    def test_f2_successful_user_script_does_not_block_forwarding(self):
++        worker = RecordingNftWorker()
++        with patch("os.path.isfile", return_value=True),              patch("os.access", return_value=True),              patch("subprocess.call", return_value=0):
++            worker.run_user_script()
++        self.assertEqual(worker.loaded_rules, [])
++
++    def test_f6_nmhook_handles_down_dhcp6_and_dns_change(self):
++        repo_root = Path(__file__).resolve().parent.parent
++        nmhook = (repo_root / "network" / "qubes-nmhook").read_text()
++        with tempfile.TemporaryDirectory() as tmpdir:
++            td = Path(tmpdir)
++            marker = td / "dnat-called"
++            fake_lib = td / "qubes"
++            (fake_lib / "init").mkdir(parents=True)
++            (fake_lib / "init" / "functions").write_text("under_systemd() { return 1; }\n")
++            dnat = fake_lib / "qubes-setup-dnat-to-ns"
++            dnat.write_text(f"#!/bin/sh\necho called >> '{marker}'\nexit 100\n")
++            dnat.chmod(0o755)
++            hook = td / "qubes-nmhook"
++            hook.write_text(nmhook.replace("/usr/lib/qubes", str(fake_lib)))
++            hook.chmod(0o755)
++            for event in ("down", "dns-change", "dhcp6-change", "up"):
++                marker.unlink(missing_ok=True)
++                res = subprocess.run(["/bin/sh", str(hook), "wg0", event], capture_output=True, text=True)
++                self.assertEqual(res.returncode, 0, msg=f"event={event} stderr={res.stderr}")
++                self.assertTrue(marker.exists(), msg=f"qubes-setup-dnat-to-ns not invoked on NM event '{event}'")
++            # Unrelated event must not invoke
++            marker.unlink(missing_ok=True)
++            res = subprocess.run(["/bin/sh", str(hook), "wg0", "hostname"], capture_output=True, text=True)
++            self.assertEqual(res.returncode, 0)
++            self.assertFalse(marker.exists())
++
++    def test_f9_qubes_iptables_loads_ipv6_disabled_nft_when_ipv6_off(self):
++        repo_root = Path(__file__).resolve().parent.parent
++        script_src = (repo_root / "network" / "qubes-iptables").read_text()
++        with tempfile.TemporaryDirectory() as tmpdir:
++            td = Path(tmpdir)
++            fake_bin = td / "bin"
++            fake_etc = td / "etc"
++            fake_bin.mkdir()
++            fake_etc.mkdir()
++            for fname in ("qubes-ipv4.nft", "qubes-ipv6.nft", "qubes-ipv6-disabled.nft"):
++                (fake_etc / fname).write_text("# dummy\n")
++            nft_log = td / "nft.log"
++            fake_nft = fake_bin / "nft"
++            fake_nft.write_text(f"#!/bin/sh\necho \"$@\" >> '{nft_log}'\nexit 0\n")
++            fake_nft.chmod(0o755)
++            fake_qdb = fake_bin / "qubesdb-read"
++            fake_qdb.write_text("#!/bin/sh\nexit 2\n")
++            fake_qdb.chmod(0o755)
++            test_script = td / "qubes-iptables"
++            patched = script_src.replace("IPTABLES_DATA_DIR=/etc/qubes", f"IPTABLES_DATA_DIR={fake_etc}")                                 .replace('/sbin/$IPTABLES', str(fake_nft))                                 .replace('nft -f', f'{fake_nft} -f')
++            test_script.write_text(patched)
++            test_script.chmod(0o755)
++            env = {**os.environ, "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"}
++            res = subprocess.run(["/bin/bash", str(test_script), "start"], env=env, capture_output=True, text=True)
++            self.assertEqual(res.returncode, 0, msg=res.stdout + res.stderr)
++            logged = nft_log.read_text()
++            self.assertIn("qubes-ipv4.nft", logged)
++            self.assertIn("qubes-ipv6-disabled.nft", logged)
++            self.assertNotIn("qubes-ipv6.nft", logged)
++
++
++if __name__ == "__main__":
++    unittest.main()

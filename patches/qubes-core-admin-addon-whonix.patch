@@ -1,0 +1,225 @@
+diff --git a/qubes-rpc-policy/80-whonix.policy b/qubes-rpc-policy/80-whonix.policy
+index a237f55..8e1aa4d 100644
+--- a/qubes-rpc-policy/80-whonix.policy
++++ b/qubes-rpc-policy/80-whonix.policy
+@@ -32,17 +32,17 @@ whonix.GatewayCommand *        @anyvm            @anyvm            deny
+ # Harden against potential IP leaks by not allowing a compromised
+ # Whonix-Workstation to open files, URLs, or applications in VMs other than
+ # Whonix-Workstation VMs (typically DispVMs).
+-qubes.OpenInVM        *        @tag:anon-vm      @dispvm           ask    default_target=@dispvm
++qubes.OpenInVM        *        @tag:anon-vm      @dispvm:@tag:anon-vm           ask    default_target=@dispvm
+ qubes.OpenInVM        *        @tag:anon-vm      @tag:anon-vm      ask
+ qubes.OpenInVM        *        @tag:anon-vm      @default          ask
+ qubes.OpenInVM        *        @tag:anon-vm      @anyvm            deny
+ 
+-qubes.OpenURL         *        @tag:anon-vm      @dispvm           ask    default_target=@dispvm
++qubes.OpenURL         *        @tag:anon-vm      @dispvm:@tag:anon-vm           ask    default_target=@dispvm
+ qubes.OpenURL         *        @tag:anon-vm      @tag:anon-vm      ask
+ qubes.OpenURL         *        @tag:anon-vm      @default          ask
+ qubes.OpenURL         *        @tag:anon-vm      @anyvm            deny
+ 
+-qubes.StartApp        *        @tag:anon-vm      @dispvm           ask    default_target=@dispvm
++qubes.StartApp        *        @tag:anon-vm      @dispvm:@tag:anon-vm           ask    default_target=@dispvm
+ qubes.StartApp        *        @tag:anon-vm      @tag:anon-vm      ask
+ qubes.StartApp        *        @tag:anon-vm      @default          ask
+ qubes.StartApp        *        @tag:anon-vm      @anyvm            deny
+diff --git a/qubeswhonix/__init__.py b/qubeswhonix/__init__.py
+index 9c97fe8..16835e4 100644
+--- a/qubeswhonix/__init__.py
++++ b/qubeswhonix/__init__.py
+@@ -20,6 +20,7 @@
+ 
+ """qubes-core-admin extension for handling Whonix related settings"""
+ 
++import qubes.exc
+ import qubes.ext
+ import qubes.vm
+ import qubes.vm.qubesvm
+@@ -52,14 +53,17 @@ class QubesWhonixExtension(qubes.ext.Extension):
+             if (
+                 feature
+                 and feature in app.domains
+-                and app.domains[feature].features.get("whonix-gw", None)
++                and app.domains[feature].features.check_with_template("whonix-gw", None)
+             ):
+                 # If any VM in template chain has the special feature, use it.
+                 netvm = feature
+-            else:
+-                # If all fails, use hardcoded name.
+-                # HARDCODED.
++            elif (
++                "sys-whonix" in app.domains
++                and app.domains["sys-whonix"].features.check_with_template("whonix-gw", None)
++            ):
+                 netvm = "sys-whonix"
++            else:
++                netvm = None
+ 
+         if netvm is None:
+             if getattr(vm, "netvm", None):
+@@ -85,7 +89,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
+             if (
+                 feature
+                 and feature in app.domains
+-                and app.domains[feature].features.get("whonix-ws", None)
++                and app.domains[feature].features.check_with_template("whonix-ws", None)
+             ):
+                 # If any VM in template chain has the special feature, use it.
+                 default_dispvm = feature
+@@ -200,6 +204,12 @@ class QubesWhonixExtension(qubes.ext.Extension):
+             vm.tags.discard("anon-vm")
+             vm.tags.discard("sdwdate-gui-client")
+ 
++        if isinstance(vm, qubes.vm.templatevm.TemplateVM) and (
++            vm.features.check_with_template("whonix-gw", None)
++            or vm.features.check_with_template("whonix-ws", None)
++        ):
++            vm.tags.add("whonix-updatevm")
++
+     @qubes.ext.handler("domain-add", system=True)
+     def on_domain_add(self, app, _event, vm, **_kwargs):
+         """Handle new AppVM created on whonix-ws/whonix-gw template and
+@@ -231,6 +241,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
+         Whonix-Workstation VM
+         """
+         # pylint: disable=unused-argument,too-many-positional-arguments
++        self.apply_tags_and_features(vm)
+         if not value:
+             return
+         self.set_ws_netvm(vm.app, vm)
+@@ -249,6 +260,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
+         Whonix-Gateway VM
+         """
+         # pylint: disable=unused-argument,too-many-positional-arguments
++        self.apply_tags_and_features(vm)
+         if not value:
+             return
+         self.set_gw_dispvm(vm.app, vm)
+@@ -285,3 +297,19 @@ class QubesWhonixExtension(qubes.ext.Extension):
+         # pylint: disable=too-many-positional-arguments,unused-argument
+         """Add tags to AppVMs that become based upon Whonix."""
+         self.apply_tags_and_features(vm)
++
++    @qubes.ext.handler("property-pre-set:netvm", "domain-pre-start")
++    def on_ws_netvm_check(self, vm, event, newvalue=None, **_kwargs):
++        """Prevent Whonix-Workstation VMs from using a non-Whonix-Gateway NetVM."""
++        if isinstance(vm, qubes.vm.templatevm.TemplateVM):
++            return
++        if not vm.features.check_with_template("whonix-ws", None):
++            return
++        if vm.features.get("whonix-allow-clearnet-netvm", None):
++            return
++        netvm = newvalue if event.startswith("property") else getattr(vm, "netvm", None)
++        if netvm is not None and not netvm.features.check_with_template("whonix-gw", None):
++            raise qubes.exc.QubesValueError(
++                "Whonix-Workstation NetVM must be a Whonix-Gateway "
++                "(set feature whonix-allow-clearnet-netvm=1 to override)"
++            )
+diff --git a/tests/test_whonix_hardening.py b/tests/test_whonix_hardening.py
+new file mode 100644
+index 0000000..4fcd117
+--- /dev/null
++++ b/tests/test_whonix_hardening.py
+@@ -0,0 +1,101 @@
++import unittest
++from pathlib import Path
++from unittest.mock import MagicMock
++import qubes
++import qubes.exc
++import qubes.vm
++import qubes.vm.templatevm
++import qubeswhonix
++
++class FakeFeatures(dict):
++    def __init__(self, initial=None, template=None):
++        super().__init__(initial or {})
++        self._template = template
++    def check_with_template(self, feature, default=None):
++        if feature in self:
++            return self[feature]
++        if self._template is not None:
++            return self._template.features.check_with_template(feature, default)
++        return default
++
++class FakeVM(qubes.vm.LocalVM):
++    def __new__(cls, *a, **kw):
++        return object.__new__(cls)
++    def __init__(self, name, features=None, template=None, netvm=None, app=None):
++        self.__dict__['events_enabled'] = False
++        self.__dict__['name'] = name
++        self.__dict__['template'] = template
++        self.__dict__['features'] = FakeFeatures(features, template=template)
++        self.__dict__['tags'] = set()
++        self.__dict__['netvm'] = netvm
++        self.__dict__['default_dispvm'] = None
++        self.__dict__['template_for_dispvms'] = False
++        self.__dict__['log'] = MagicMock()
++        self.__dict__['app'] = app
++    def __setattr__(self, k, v):
++        self.__dict__[k] = v
++    def __getattr__(self, k):
++        if k in self.__dict__:
++            return self.__dict__[k]
++        raise AttributeError(k)
++
++class FakeTemplateVM(FakeVM, qubes.vm.templatevm.TemplateVM):
++    def __new__(cls, *a, **kw):
++        return object.__new__(cls)
++
++class FakeApp:
++    def __init__(self, domains):
++        self.domains = domains
++
++class TestWhonixSecurityHardening(unittest.TestCase):
++    def setUp(self):
++        self.ext = qubeswhonix.QubesWhonixExtension()
++        self.gw_tpl = FakeTemplateVM('whonix-gateway-18', {'whonix-gw': True})
++        self.ws_tpl = FakeTemplateVM('whonix-workstation-18', {'whonix-ws': True})
++        self.fed_tpl = FakeTemplateVM('fedora-44-xfce', {})
++        self.sys_fw = FakeVM('sys-firewall', {}, template=self.fed_tpl)
++        self.sys_whonix = FakeVM('sys-whonix', {}, template=self.gw_tpl)
++        self.gw2 = FakeVM('sys-whonix-bridges', {}, template=self.gw_tpl)
++        self.app = FakeApp({
++            'whonix-gateway-18': self.gw_tpl,
++            'whonix-workstation-18': self.ws_tpl,
++            'fedora-44-xfce': self.fed_tpl,
++            'sys-firewall': self.sys_fw,
++            'sys-whonix': self.sys_whonix,
++            'sys-whonix-bridges': self.gw2,
++        })
++        for vm in self.app.domains.values():
++            vm.app = self.app
++
++    def test_w1_rejects_clearnet_netvm_on_anon_ws(self):
++        anon = FakeVM('anon-whonix', {}, template=self.ws_tpl, netvm=self.sys_whonix, app=self.app)
++        self.assertTrue(hasattr(self.ext, 'on_ws_netvm_check'), 'Missing netvm guard handler (W1)')
++        with self.assertRaises(qubes.exc.QubesValueError):
++            self.ext.on_ws_netvm_check(anon, 'property-pre-set:netvm', newvalue=self.sys_fw)
++        self.ext.on_ws_netvm_check(anon, 'property-pre-set:netvm', newvalue=self.sys_whonix)
++        self.ext.on_ws_netvm_check(anon, 'property-pre-set:netvm', newvalue=None)
++        anon.netvm = self.sys_fw
++        with self.assertRaises(qubes.exc.QubesValueError):
++            self.ext.on_ws_netvm_check(anon, 'domain-pre-start')
++
++    def test_w3_policy_restricts_open_dispvm_to_anon_vm_tag(self):
++        pol = (Path(__file__).resolve().parent.parent / 'qubes-rpc-policy' / '80-whonix.policy').read_text()
++        for svc in ('qubes.OpenInVM', 'qubes.OpenURL', 'qubes.StartApp'):
++            matching = [l for l in pol.splitlines() if l.startswith(svc) and '@tag:anon-vm' in l and '@dispvm' in l]
++            self.assertTrue(matching, f'Missing rule for {svc}')
++            for line in matching:
++                self.assertIn('@dispvm:@tag:anon-vm', line, f'W3 unguarded @dispvm target in: {line}')
++
++    def test_w4_feature_set_applies_whonix_updatevm_and_anon_vm_tags(self):
++        new_tpl = FakeTemplateVM('whonix-ws-custom', {'whonix-ws': True}, app=self.app)
++        self.ext.on_whonix_ws_feature_set(new_tpl, 'domain-feature-set:whonix-ws', 'whonix-ws', True)
++        self.assertIn('whonix-updatevm', new_tpl.tags)
++        new_app = FakeVM('anon-custom', {'whonix-ws': True}, template=self.fed_tpl, app=self.app)
++        self.ext.on_whonix_ws_feature_set(new_app, 'domain-feature-set:whonix-ws', 'whonix-ws', True)
++        self.assertIn('anon-vm', new_app.tags)
++
++    def test_w5_whonix_default_gw_honors_inherited_whonix_gw_feature(self):
++        ws_tpl2 = FakeTemplateVM('whonix-ws-bridges', {'whonix-ws': True, 'whonix-default-gw': 'sys-whonix-bridges'}, app=self.app)
++        anon2 = FakeVM('anon-bridges', {}, template=ws_tpl2, netvm=self.sys_fw, app=self.app)
++        self.ext.set_ws_netvm(self.app, anon2)
++        self.assertEqual(anon2.netvm, 'sys-whonix-bridges')
+\ No newline at end of file
