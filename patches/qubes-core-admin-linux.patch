@@ -1,4 +1,4 @@
-From 30276f8a10cd301c39999d181de9f79ce05808e7 Mon Sep 17 00:00:00 2001
+From 723e6423769bf48dd397c356f88fff116afb6336 Mon Sep 17 00:00:00 2001
 From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
 Date: Sun, 29 Nov 2026 23:17:27 +0000
 Subject: [PATCH] security: preserve qvm-run exit status in dom0-update and
@@ -7,9 +7,9 @@ Subject: [PATCH] security: preserve qvm-run exit status in dom0-update and
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  dom0-updates/qubes-dom0-update            |  2 +-
- vmupdate/qube_connection.py               | 22 ++++++------
- vmupdate/tests/test_security_hardening.py | 41 +++++++++++++++++++++++
- 3 files changed, 54 insertions(+), 11 deletions(-)
+ vmupdate/qube_connection.py               | 22 ++++----
+ vmupdate/tests/test_security_hardening.py | 64 +++++++++++++++++++++++
+ 3 files changed, 77 insertions(+), 11 deletions(-)
  create mode 100644 vmupdate/tests/test_security_hardening.py
 
 diff --git a/dom0-updates/qubes-dom0-update b/dom0-updates/qubes-dom0-update
@@ -67,32 +67,53 @@ index 706bdbd..ec21256 100644
                      progress_finished = True
 diff --git a/vmupdate/tests/test_security_hardening.py b/vmupdate/tests/test_security_hardening.py
 new file mode 100644
-index 0000000..47390a9
+index 0000000..6493d2e
 --- /dev/null
 +++ b/vmupdate/tests/test_security_hardening.py
-@@ -0,0 +1,41 @@
-+import io, os, pathlib, queue, re, subprocess, tempfile
+@@ -0,0 +1,64 @@
++import io, os, pathlib, queue, subprocess, tempfile
 +import unittest.mock as mock
 +from vmupdate.qube_connection import QubeConnection
 +from vmupdate.agent.source.status import StatusInfo
 +
++
 +def test_m5_dom0_update_progress_pipeline_preserves_qvm_run_failure():
 +    script = pathlib.Path(__file__).resolve().parents[2] / "dom0-updates" / "qubes-dom0-update"
-+    text = script.read_text()
-+    target = None
-+    for ln in text.splitlines():
-+        if "| sed" in ln and "RETCODE=" in ln and "qvm-run" in ln:
-+            target = ln.strip()
-+            break
-+    assert target is not None, "progress pipeline line not found"
 +    with tempfile.TemporaryDirectory() as td:
-+        stub = pathlib.Path(td) / "qvm-run"
-+        stub.write_text("#!/bin/sh\necho downloading\nexit 42\n")
-+        stub.chmod(0o755)
-+        env = dict(os.environ, PATH=td + ":" + os.environ["PATH"])
-+        cmd = "QVMRUN_OPTS=(); UPDATEVM=sys-firewall; CMD=true; " + target + "; echo GOT_RC=$RETCODE"
-+        r = subprocess.run(["bash", "-c", cmd], env=env, capture_output=True, text=True, check=True)
-+        assert "GOT_RC=42" in r.stdout, f"Failed download masked: {r.stdout!r}"
++        td_path = pathlib.Path(td)
++        bin_dir = td_path / "bin"
++        bin_dir.mkdir()
++        stubs = {
++            "qubes-prefs": "#!/bin/sh\necho sys-firewall\n",
++            "qvm-check": "#!/bin/sh\nexit 0\n",
++            "qvm-prefs": "#!/bin/sh\necho fedora-42\n",
++            "qvm-features": "#!/bin/sh\necho 4.3\n",
++            "qvm-start": "#!/bin/sh\nexit 0\n",
++            "qvm-ls": "#!/bin/sh\necho sys-firewall\n",
++            "rpm": "#!/bin/sh\necho /var/lib/rpm\n",
++            "tar": "#!/bin/sh\nexit 0\n",
++            "qvm-run": "#!/bin/sh\ncase \"$*\" in\n  *qubes-download-dom0-updates.sh*) echo downloading; exit 42 ;;\n  *) exit 0 ;;\nesac\n",
++        }
++        for name, body in stubs.items():
++            p = bin_dir / name
++            p.write_text(body)
++            p.chmod(0o755)
++        # Relocate only /var/run/qubes lock & /var/lib/qubes paths to tempdir so the real script runs unprivileged
++        runnable = td_path / "qubes-dom0-update"
++        runnable.write_text(
++            script.read_text()
++            .replace("/var/run/qubes/qubes-dom0-update.lock", str(td_path / "lock"))
++            .replace("/var/lib/qubes/updates", str(td_path / "updates"))
++        )
++        runnable.chmod(0o755)
++        env = dict(os.environ, PATH=str(bin_dir) + ":" + os.environ["PATH"])
++        r = subprocess.run(
++            ["bash", str(runnable), "--just-print-progress", "--check-only", "--skip-boot-check"],
++            env=env, capture_output=True, text=True,
++        )
++        assert r.returncode == 42, f"Expected exit 42 from failing qvm-run, got {r.returncode}: out={r.stdout!r} err={r.stderr!r}"
++        assert "done error" in r.stderr
++
 +
 +def test_m6_qube_connection_rejects_nan_inf_negative_and_blank_progress():
 +    q = queue.Queue()
@@ -102,9 +123,11 @@ index 0000000..47390a9
 +    conn.qube = qube
 +    conn.status_notifier = q
 +    conn.logger = mock.MagicMock()
++
 +    class FakeProc:
 +        def __init__(self, lines):
 +            self.stderr = io.BytesIO(lines)
++
 +    payload = b"nan\n-inf\ninf\n1e309\n   \n-5\n150\n50.5\nprogress 100\n"
 +    conn._collect_stderr(FakeProc(payload))
 +    items = []

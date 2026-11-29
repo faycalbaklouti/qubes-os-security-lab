@@ -1,4 +1,4 @@
-From dcb9db5681dd5a138f44cfd93b47ddc1b3741daf Mon Sep 17 00:00:00 2001
+From a07257e2285e14530f2bd5700f523c38e2f1e665 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:17:12 +0000
 Subject: [PATCH] Harden client request handling and key descriptions
@@ -165,7 +165,7 @@ index 034c85e..22e6543 100755
              if b'comp' not in untrusted_flags:
 diff --git a/splitgpg2/test_hardening.py b/splitgpg2/test_hardening.py
 new file mode 100644
-index 0000000..cd581fa
+index 0000000..a4c860e
 --- /dev/null
 +++ b/splitgpg2/test_hardening.py
 @@ -0,0 +1,205 @@
@@ -186,7 +186,9 @@ index 0000000..cd581fa
 +# You should have received a copy of the GNU Lesser General Public License along
 +# with this program; if not, see <http://www.gnu.org/licenses/>.
 +
-+import asyncio
++import asyncio  # noqa: ANYIO_OK
++import contextlib
++import typing
 +import os
 +import socket
 +import unittest
@@ -236,7 +238,7 @@ index 0000000..cd581fa
 +
 +    def keygen(self, server: GpgServer, sexp: bytes) -> RecordingWriter:
 +        agent_writer = RecordingWriter()
-+        server.agent_writer = agent_writer  # type: ignore
++        server.agent_writer = typing.cast(asyncio.StreamWriter, agent_writer)
 +        server.allow_keygen = True
 +        self.loop.run_until_complete(server.inquire_command_D_KEYGEN(
 +            untrusted_args=GpgServer.escape_D(sexp)))
@@ -293,10 +295,8 @@ index 0000000..cd581fa
 +                await asyncio.sleep(0)
 +            buffered = transport.get_write_buffer_size()
 +            task.cancel()
-+            try:
++            with contextlib.suppress(asyncio.CancelledError):
 +                await task
-+            except asyncio.CancelledError:
-+                pass
 +            transport.abort()
 +            sock_writer.close()
 +            return buffered
@@ -336,7 +336,7 @@ index 0000000..cd581fa
 +        server = self.make_server()
 +        server.keygrip_map = keygrip_map
 +        agent_writer = RecordingWriter()
-+        server.agent_writer = agent_writer  # type: ignore
++        server.agent_writer = typing.cast(asyncio.StreamWriter, agent_writer)
 +        agent_reader = asyncio.StreamReader()
 +        agent_reader.feed_data(b'OK\n')
 +        server.agent_reader = agent_reader

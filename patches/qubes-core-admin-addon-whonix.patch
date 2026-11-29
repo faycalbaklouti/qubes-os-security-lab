@@ -1,4 +1,4 @@
-From d2100a23e1189fc1eaa3dea4177a2b5b39400c2e Mon Sep 17 00:00:00 2001
+From 3bde67354294d67cb32a787cd10c7ed3791df29b Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:54:00 +0000
 Subject: [PATCH] fix(whonix): enforce Whonix-Gateway NetVM, restrict DispVM
@@ -7,9 +7,9 @@ Subject: [PATCH] fix(whonix): enforce Whonix-Gateway NetVM, restrict DispVM
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  qubes-rpc-policy/80-whonix.policy |   6 +-
- qubeswhonix/__init__.py           |  38 +++++++++--
- tests/test_whonix_hardening.py    | 101 ++++++++++++++++++++++++++++++
- 3 files changed, 137 insertions(+), 8 deletions(-)
+ qubeswhonix/__init__.py           |  38 ++++++++--
+ tests/test_whonix_hardening.py    | 111 ++++++++++++++++++++++++++++++
+ 3 files changed, 147 insertions(+), 8 deletions(-)
  create mode 100644 tests/test_whonix_hardening.py
 
 diff --git a/qubes-rpc-policy/80-whonix.policy b/qubes-rpc-policy/80-whonix.policy
@@ -131,10 +131,10 @@ index 9c97fe8..16835e4 100644
 +            )
 diff --git a/tests/test_whonix_hardening.py b/tests/test_whonix_hardening.py
 new file mode 100644
-index 0000000..4fcd117
+index 0000000..dc1116d
 --- /dev/null
 +++ b/tests/test_whonix_hardening.py
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,111 @@
 +import unittest
 +from pathlib import Path
 +from unittest.mock import MagicMock
@@ -142,6 +142,7 @@ index 0000000..4fcd117
 +import qubes.exc
 +import qubes.vm
 +import qubes.vm.templatevm
++import qrexec.policy.parser
 +import qubeswhonix
 +
 +class FakeFeatures(dict):
@@ -206,7 +207,6 @@ index 0000000..4fcd117
 +
 +    def test_w1_rejects_clearnet_netvm_on_anon_ws(self):
 +        anon = FakeVM('anon-whonix', {}, template=self.ws_tpl, netvm=self.sys_whonix, app=self.app)
-+        self.assertTrue(hasattr(self.ext, 'on_ws_netvm_check'), 'Missing netvm guard handler (W1)')
 +        with self.assertRaises(qubes.exc.QubesValueError):
 +            self.ext.on_ws_netvm_check(anon, 'property-pre-set:netvm', newvalue=self.sys_fw)
 +        self.ext.on_ws_netvm_check(anon, 'property-pre-set:netvm', newvalue=self.sys_whonix)
@@ -216,12 +216,22 @@ index 0000000..4fcd117
 +            self.ext.on_ws_netvm_check(anon, 'domain-pre-start')
 +
 +    def test_w3_policy_restricts_open_dispvm_to_anon_vm_tag(self):
-+        pol = (Path(__file__).resolve().parent.parent / 'qubes-rpc-policy' / '80-whonix.policy').read_text()
++        import qrexec.exc
++        from qrexec.policy.parser import StringPolicy, AskResolution
++        policy_text = (Path(__file__).resolve().parent.parent / 'qubes-rpc-policy' / '80-whonix.policy').read_text()
++        policy = StringPolicy(policy=policy_text)
++        system_info = {
++            'domains': {
++                'anon-whonix': {'uuid': '00000000-0000-4000-8000-000000000001', 'guivm': 'dom0', 'tags': ['anon-vm'], 'type': 'AppVM', 'default_dispvm': 'whonix-workstation-18-dvm', 'template_for_dispvms': False},
++                'default-dvm': {'uuid': '00000000-0000-4000-8000-000000000002', 'guivm': 'dom0', 'tags': [], 'type': 'AppVM', 'default_dispvm': None, 'template_for_dispvms': True},
++                'whonix-workstation-18-dvm': {'uuid': '00000000-0000-4000-8000-000000000003', 'guivm': 'dom0', 'tags': ['anon-vm'], 'type': 'AppVM', 'default_dispvm': None, 'template_for_dispvms': True},
++            }
++        }
 +        for svc in ('qubes.OpenInVM', 'qubes.OpenURL', 'qubes.StartApp'):
-+            matching = [l for l in pol.splitlines() if l.startswith(svc) and '@tag:anon-vm' in l and '@dispvm' in l]
-+            self.assertTrue(matching, f'Missing rule for {svc}')
-+            for line in matching:
-+                self.assertIn('@dispvm:@tag:anon-vm', line, f'W3 unguarded @dispvm target in: {line}')
++            with self.assertRaises(qrexec.exc.AccessDenied, msg=f'{svc} must deny clearnet @dispvm:default-dvm'):
++                policy.evaluate(qrexec.policy.parser.Request(svc, '+', 'anon-whonix', '@dispvm:default-dvm', system_info=system_info))
++            anon_res = policy.evaluate(qrexec.policy.parser.Request(svc, '+', 'anon-whonix', '@dispvm:whonix-workstation-18-dvm', system_info=system_info))
++            self.assertIsInstance(anon_res, AskResolution, f'{svc} should ask for @dispvm:whonix-workstation-18-dvm')
 +
 +    def test_w4_feature_set_applies_whonix_updatevm_and_anon_vm_tags(self):
 +        new_tpl = FakeTemplateVM('whonix-ws-custom', {'whonix-ws': True}, app=self.app)

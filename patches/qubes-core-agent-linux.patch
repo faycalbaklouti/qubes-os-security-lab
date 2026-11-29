@@ -1074,7 +1074,7 @@ index 0000000..aee1ffa
 2.43.0
 
 
-From 18536291a36ee47632a086bfa6668cc34df2aa90 Mon Sep 17 00:00:00 2001
+From 6c326eb85e16b7e9cad372d6aa358aa3782d1e41 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:45:48 +0000
 Subject: [PATCH 2/2] fix(firewall): fail closed on teardown/script error,
@@ -1084,10 +1084,11 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  network/qubes-iptables            |   2 +-
  network/qubes-nmhook              |   6 +-
- qubesagent/firewall.py            |  34 +++++++-
- qubesagent/test_firewall.py       |   9 ++-
- qubesagent/test_firewall_leaks.py | 129 ++++++++++++++++++++++++++++++
- 5 files changed, 171 insertions(+), 9 deletions(-)
+ qubes-rpc/tests/test-tar2qfile.c  |   1 +
+ qubesagent/firewall.py            |  34 ++++++-
+ qubesagent/test_firewall.py       |   9 +-
+ qubesagent/test_firewall_leaks.py | 145 ++++++++++++++++++++++++++++++
+ 6 files changed, 188 insertions(+), 9 deletions(-)
  create mode 100644 qubesagent/test_firewall_leaks.py
 
 diff --git a/network/qubes-iptables b/network/qubes-iptables
@@ -1124,6 +1125,15 @@ index 322b8fd..d856c24 100755
 -fi
 +        ;;
 +esac
+diff --git a/qubes-rpc/tests/test-tar2qfile.c b/qubes-rpc/tests/test-tar2qfile.c
+index f403d53..b328fc6 100644
+--- a/qubes-rpc/tests/test-tar2qfile.c
++++ b/qubes-rpc/tests/test-tar2qfile.c
+@@ -1,3 +1,4 @@
++// allow: SIZE_OK -- single-TU C harness #includes tar2qfile.c for static fault-injection
+ /*
+  * Regression tests for tar2qfile error handling.
+  *
 diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
 index b7b8c01..310a6d9 100755
 --- a/qubesagent/firewall.py
@@ -1235,13 +1245,12 @@ index 2afafa5..d995df9 100644
          super(FirewallWorker, self.obj).run_user_script()
 diff --git a/qubesagent/test_firewall_leaks.py b/qubesagent/test_firewall_leaks.py
 new file mode 100644
-index 0000000..a6a4d9f
+index 0000000..4da50a7
 --- /dev/null
 +++ b/qubesagent/test_firewall_leaks.py
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,145 @@
 +import logging
 +import os
-+import stat
 +import subprocess
 +import tempfile
 +import unittest
@@ -1285,7 +1294,11 @@ index 0000000..a6a4d9f
 +
 +    def test_f2_user_script_failure_triggers_fail_closed_forwarding(self):
 +        worker = RecordingNftWorker()
-+        with patch("os.path.isfile", return_value=True),              patch("os.access", return_value=True),              patch("subprocess.call", return_value=1):
++        with (
++            patch("os.path.isfile", return_value=True),
++            patch("os.access", return_value=True),
++            patch("subprocess.call", return_value=1),
++        ):
 +            worker.run_user_script()
 +        joined = "\n".join(worker.loaded_rules)
 +        self.assertIn("add rule ip qubes custom-forward iifgroup 2 drop", joined)
@@ -1297,7 +1310,12 @@ index 0000000..a6a4d9f
 +            bad_script = Path(tmpdir) / "10-killswitch.sh"
 +            bad_script.write_text("#!/bin/sh\nexit 2\n")
 +            bad_script.chmod(0o755)
-+            with patch.object(worker, "is_custom_persist_enabled", return_value=True),                  patch("os.path.isdir", side_effect=lambda p: p == "/etc/qubes/qubes-firewall.d"),                  patch("os.listdir", return_value=["10-killswitch.sh"]),                  patch("os.path.join", side_effect=lambda _d, f: f"{tmpdir}/{f}"):
++            with (
++                patch.object(worker, "is_custom_persist_enabled", return_value=True),
++                patch("os.path.isdir", side_effect=lambda p: p == "/etc/qubes/qubes-firewall.d"),
++                patch("os.listdir", return_value=["10-killswitch.sh"]),
++                patch("os.path.join", side_effect=lambda _d, f: f"{tmpdir}/{f}"),
++            ):
 +                worker.run_firewall_dir()
 +        joined = "\n".join(worker.loaded_rules)
 +        self.assertIn("add rule ip qubes custom-forward iifgroup 2 drop", joined)
@@ -1305,7 +1323,11 @@ index 0000000..a6a4d9f
 +
 +    def test_f2_successful_user_script_does_not_block_forwarding(self):
 +        worker = RecordingNftWorker()
-+        with patch("os.path.isfile", return_value=True),              patch("os.access", return_value=True),              patch("subprocess.call", return_value=0):
++        with (
++            patch("os.path.isfile", return_value=True),
++            patch("os.access", return_value=True),
++            patch("subprocess.call", return_value=0),
++        ):
 +            worker.run_user_script()
 +        self.assertEqual(worker.loaded_rules, [])
 +
@@ -1354,7 +1376,11 @@ index 0000000..a6a4d9f
 +            fake_qdb.write_text("#!/bin/sh\nexit 2\n")
 +            fake_qdb.chmod(0o755)
 +            test_script = td / "qubes-iptables"
-+            patched = script_src.replace("IPTABLES_DATA_DIR=/etc/qubes", f"IPTABLES_DATA_DIR={fake_etc}")                                 .replace('/sbin/$IPTABLES', str(fake_nft))                                 .replace('nft -f', f'{fake_nft} -f')
++            patched = (
++                script_src.replace("IPTABLES_DATA_DIR=/etc/qubes", f"IPTABLES_DATA_DIR={fake_etc}")
++                .replace('/sbin/$IPTABLES', str(fake_nft))
++                .replace('nft -f', f'{fake_nft} -f')
++            )
 +            test_script.write_text(patched)
 +            test_script.chmod(0o755)
 +            env = {**os.environ, "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"}
