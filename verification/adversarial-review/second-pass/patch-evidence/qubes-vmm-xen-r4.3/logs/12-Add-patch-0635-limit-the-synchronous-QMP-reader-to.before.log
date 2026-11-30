@@ -1,0 +1,38 @@
+# tests: tests/test_qmp_reader.py from f645cde
+# patches: xen.spec.in order, patch -p1 --fuzz=0, from e3a5a07 Add patch 0634: reject NUL bytes in the synchronous QMP reader
+# tarball: /srv/qubes-lab/runs/2026-11-30-hostile2/scratch/k9-fable/xen-apply/xen-4.19.6.tar.gz (c95ead2c654b848b...)
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-7.4.4, pluggy-1.4.0 -- /usr/bin/python3
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/ev/tests
+collecting ... collected 3 items
+
+tests/test_qmp_reader.py::test_messages_split_across_reads_are_parsed PASSED [ 33%]
+tests/test_qmp_reader.py::test_nul_byte_from_qemu_is_rejected PASSED     [ 66%]
+tests/test_qmp_reader.py::test_unterminated_message_stops_at_the_size_limit FAILED [100%]
+
+=================================== FAILURES ===================================
+______________ test_unterminated_message_stops_at_the_size_limit _______________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_unterminated_message_stop0')
+
+    def test_unterminated_message_stops_at_the_size_limit(xen_src, tmp_path):
+        # QEMU keeps sending data without ever ending a message.
+        out = qmp_next(xen_src, tmp_path, "endless")
+    
+        m = re.fullmatch(r"qmp_next returned (-?\d+) after \d+ of \d+ reads, "
+                         r"largest buffer (\d+) bytes \(limit (\d+)\)", out[-1])
+        assert m, out[-1]
+        rc, largest, limit = map(int, m.groups())
+>       assert rc == -1 and largest <= limit + 1, out[-1]
+E       AssertionError: qmp_next returned -1 after 258 of 258 reads, largest buffer 1056769 bytes (limit 1048576)
+E       assert (-1 == -1 and 1056769 <= (1048576 + 1))
+
+tests/test_qmp_reader.py:262: AssertionError
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_qmp_reader.py::test_messages_split_across_reads_are_parsed
+PASSED tests/test_qmp_reader.py::test_nul_byte_from_qemu_is_rejected
+FAILED tests/test_qmp_reader.py::test_unterminated_message_stops_at_the_size_limit
+========================= 1 failed, 2 passed in 2.52s ==========================
+# pytest exit status: 1

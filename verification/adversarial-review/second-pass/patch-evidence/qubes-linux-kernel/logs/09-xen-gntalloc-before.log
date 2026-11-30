@@ -1,0 +1,103 @@
+# before: parent a6a9fcf Honour the evtchn domain restriction in IOCTL_EVTCHN_BIND_STATIC with the tests of 61ae59d
+# command: python3 -m pytest -v -p no:cacheprovider tests/test_xen_backends_hardening.py -k 'test_gntalloc_failed_allocation_keeps_the_grant_count'
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-7.4.4, pluggy-1.4.0 -- /usr/bin/python3
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/ev-before
+collecting ... collected 5 items / 4 deselected / 1 selected
+
+tests/test_xen_backends_hardening.py::test_gntalloc_failed_allocation_keeps_the_grant_count FAILED [100%]
+
+=================================== FAILURES ===================================
+____________ test_gntalloc_failed_allocation_keeps_the_grant_count _____________
+
+kernel = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-09-xen-gntalloc-before/linux0')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-09-xen-gntalloc-before/test_gntalloc_failed_allocatio0')
+
+    def test_gntalloc_failed_allocation_keeps_the_grant_count(kernel, tmp_path):
+        gntalloc = read(kernel, "drivers/xen/gntalloc.c")
+>       run_harness(
+            tmp_path, "xen-gntalloc-add-grefs",
+            [block(gntalloc, "struct notify_info"),
+             block(gntalloc, "struct gntalloc_gref"),
+             block(gntalloc, "struct gntalloc_file_private_data"),
+             line(gntalloc, r"static unsigned int limit = \d+;"),
+             line(gntalloc, r"static LIST_HEAD\(gref_list\);"),
+             line(gntalloc, r"static DEFINE_MUTEX\(gref_mutex\);"),
+             line(gntalloc, r"static (?:unsigned )?int gref_size;"),
+             line(gntalloc, r"static void __del_gref\(struct gntalloc_gref \*gref\);")],
+            [function(gntalloc, name) for name in (
+                "do_cleanup", "add_grefs", "__del_gref", "gntalloc_release",
+                "gntalloc_ioctl_alloc")],
+            {"xen/gntalloc.h": read(kernel, "include/uapi/xen/gntalloc.h")})
+
+tests/test_xen_backends_hardening.py:203: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-09-xen-gntalloc-before/test_gntalloc_failed_allocatio0')
+harness = 'xen-gntalloc-add-grefs'
+defs = ['struct notify_info {\n\tuint16_t pgoff:12;    /* Bits 0-11: Offset of the byte to clear */\n\tuint16_t flags:2;     ...n', 'static unsigned int limit = 1024;\n', 'static LIST_HEAD(gref_list);\n', 'static DEFINE_MUTEX(gref_mutex);\n', ...]
+code = ['static void do_cleanup(void)\n{\n\tstruct gntalloc_gref *gref, *n;\n\tlist_for_each_entry_safe(gref, n, &gref_list, ... * op.count)) {\n\t\trc = -EFAULT;\n\t\tgoto out_free;\n\t}\n\nout_free:\n\tkfree(gref_ids);\nout:\n\treturn rc;\n}\n']
+headers = {'xen/gntalloc.h': '/******************************************************************************\n * gntalloc.h\n *... on the indicated event channel */\n#define UNMAP_NOTIFY_SEND_EVENT 0x2\n\n#endif /* __LINUX_PUBLIC_GNTALLOC_H__ */\n'}
+
+    def run_harness(tmp_path, harness, defs, code, headers=None):
+        """Build tests/harness/<harness>.c around the kernel source and run it.
+    
+        The harness includes defs as kernel-defs.inc and code as kernel-code.inc;
+        headers maps include paths to the text of kernel headers.
+        """
+        (tmp_path / "kernel-defs.inc").write_text("".join(defs))
+        (tmp_path / "kernel-code.inc").write_text("".join(code))
+        for rel, text in (headers or {}).items():
+            dest = tmp_path / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(text)
+        exe = tmp_path / harness
+        build = subprocess.run(
+            ["gcc", *CFLAGS, "-I", str(tmp_path),
+             str(TESTS / "harness" / (harness + ".c")), "-o", str(exe)],
+            capture_output=True, text=True)
+        assert build.returncode == 0, build.stdout + build.stderr
+        res = subprocess.run([str(exe)], capture_output=True, text=True,
+                             timeout=120)
+>       assert res.returncode == 0 and res.stdout.endswith("RESULT PASS\n"), \
+            "exit status %d\n%s%s" % (res.returncode, res.stdout, res.stderr)
+E       AssertionError: exit status 1
+E         a file with 2 grants, then the grant of the 2nd of 2 more pages fails
+E           ok      2 grants allocated
+E             after the failed allocation: rc -28, gref_size 1, pages held 3
+E           ok      allocation fails with the grant error
+E           NOT OK  gref_size still counts the 2 grants
+E           NOT OK  only the 2 granted pages are held
+E         then alloc_page() fails for the 2nd of 2 more pages
+E             after the failed allocation: rc -12, gref_size 0, pages held 3
+E           ok      allocation fails with -ENOMEM
+E           NOT OK  gref_size still counts the 2 grants
+E           NOT OK  only the 2 granted pages are held
+E         the file is closed
+E             after close: rc 0, gref_size 4294967294, pages held 1
+E           NOT OK  no grant counted and no page held
+E         with no grants left, the grant of the 2nd of 2 pages fails
+E             after the failed allocation: rc -28, gref_size 4294967294, pages held 1
+E           NOT OK  allocation fails, gref_size 0
+E             next allocation of 1 page: rc -28, gref_size 4294967294, pages held 1
+E           NOT OK  the next allocation succeeds
+E           NOT OK  no grant counted and no page held after close
+E         RESULT FAIL: 8 checks failed
+E         
+E         =================================================================
+E         ==573483==ERROR: LeakSanitizer: detected memory leaks
+E         
+E         Direct leak of 64 byte(s) in 1 object(s) allocated from:
+E             #0 0x797ff60fd340 in calloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:77
+E             #1 0x567d443baad1 in alloc_page /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/ev-before/tests/harness/xen-gntalloc-add-grefs.c:117
+E         
+E         SUMMARY: AddressSanitizer: 64 byte(s) leaked in 1 allocation(s).
+E         
+E       assert (1 == 0)
+E        +  where 1 = CompletedProcess(args=['/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-09-xen-gntalloc-before/test_gntalloc_failed_allocatio0/xen-gntalloc-add-grefs'], returncode=1, stdout='a file with 2 grants, then the grant of the 2nd of 2 more pages fails\n  ok      2 grants allocated\n    after the failed allocation: rc -28, gref_size 1, pages held 3\n  ok      allocation fails with the grant error\n  NOT OK  gref_size still counts the 2 grants\n  NOT OK  only the 2 granted pages are held\nthen alloc_page() fails for the 2nd of 2 more pages\n    after the failed allocation: rc -12, gref_size 0, pages held 3\n  ok      allocation fails with -ENOMEM\n  NOT OK  gref_size still counts the 2 grants\n  NOT OK  only the 2 granted pages are held\nthe file is closed\n    after close: rc 0, gref_size 4294967294, pages held 1\n  NOT OK  no grant counted and no page held\nwith no grants left, the grant of the 2nd of 2 pages fails\n    after the failed allocation: rc -28, gref_size 4294967294, pages held 1\n  NOT OK  allocation fails, gref_size 0\n    next allocation of 1 page: rc -28, gref_size 4294967294, pages held 1\n  NOT OK  the next allocation succeeds\n  NOT OK  no grant counted and no page held after close\nRESULT FAIL: 8 checks failed\n', stderr='\n=================================================================\n==573483==ERROR: LeakSanitizer: detected memory leaks\n\nDirect leak of 64 byte(s) in 1 object(s) allocated from:\n    #0 0x797ff60fd340 in calloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:77\n    #1 0x567d443baad1 in alloc_page /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/ev-before/tests/harness/xen-gntalloc-add-grefs.c:117\n\nSUMMARY: AddressSanitizer: 64 byte(s) leaked in 1 allocation(s).\n').returncode
+
+tests/test_xen_backends_hardening.py:131: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_xen_backends_hardening.py::test_gntalloc_failed_allocation_keeps_the_grant_count
+======================= 1 failed, 4 deselected in 1.69s ========================
+# exit status: 1

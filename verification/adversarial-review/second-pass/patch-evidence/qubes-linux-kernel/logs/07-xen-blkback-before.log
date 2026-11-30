@@ -1,0 +1,107 @@
+# before: parent 37c9f37 Disable the xen-netback vif on an impossible control ring index with the tests of 68ffa1e
+# command: python3 -m pytest -v -p no:cacheprovider tests/test_xen_backends_hardening.py -k 'test_blkback_disconnect_after_a_failed_ring_setup'
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-7.4.4, pluggy-1.4.0 -- /usr/bin/python3
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/ev-before
+collecting ... collected 3 items / 2 deselected / 1 selected
+
+tests/test_xen_backends_hardening.py::test_blkback_disconnect_after_a_failed_ring_setup FAILED [100%]
+
+=================================== FAILURES ===================================
+______________ test_blkback_disconnect_after_a_failed_ring_setup _______________
+
+kernel = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-07-xen-blkback-before/linux0')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-07-xen-blkback-before/test_blkback_disconnect_after_0')
+
+    def test_blkback_disconnect_after_a_failed_ring_setup(kernel, tmp_path):
+        xenbus = read(kernel, "drivers/block/xen-blkback/xenbus.c")
+        common = read(kernel, "drivers/block/xen-blkback/common.h")
+        xenbus_h = read(kernel, "include/xen/xenbus.h")
+>       run_harness(
+            tmp_path, "xen-blkback-rings",
+            [block(read(kernel, "include/xen/interface/io/blkif.h"),
+                   "struct blkif_request_segment"),
+             define(xenbus_h, "XENBUS_MAX_RING_GRANT_ORDER"),
+             define(xenbus_h, "XENBUS_MAX_RING_GRANTS"),
+             define(xenbus, "RINGREF_NAME_LEN")] +
+            [define(common, name) for name in (
+                "MAX_INDIRECT_SEGMENTS", "XEN_PAGES_PER_SEGMENT",
+                "XEN_PAGES_PER_INDIRECT_FRAME", "SEGS_PER_INDIRECT_FRAME",
+                "MAX_INDIRECT_PAGES", "XEN_BLKIF_REQS_PER_PAGE")],
+            [function(xenbus, name) for name in (
+                "xen_blkif_alloc_rings", "xen_blkif_disconnect",
+                "read_per_ring_refs")])
+
+tests/test_xen_backends_hardening.py:171: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-07-xen-blkback-before/test_blkback_disconnect_after_0')
+harness = 'xen-blkback-rings'
+defs = ['struct blkif_request_segment {\n\t\tgrant_ref_t gref;        /* reference to I/O buffer frame        */\n\t\t/* @fir...N (20)\n', '#define MAX_INDIRECT_SEGMENTS 256\n', '#define XEN_PAGES_PER_SEGMENT   (PAGE_SIZE / XEN_PAGE_SIZE)\n', ...]
+code = ['static int xen_blkif_alloc_rings(struct xen_blkif *blkif,\n\t\t\t\t unsigned int nr_rings)\n{\n\tunsigned int r;\n\t...rect_pages[j])\n\t\t\t\tbreak;\n\t\t\tkfree(req->indirect_pages[j]);\n\t\t}\n\t\tkfree(req);\n\t}\n\treturn err;\n}\n']
+headers = None
+
+    def run_harness(tmp_path, harness, defs, code, headers=None):
+        """Build tests/harness/<harness>.c around the kernel source and run it.
+    
+        The harness includes defs as kernel-defs.inc and code as kernel-code.inc;
+        headers maps include paths to the text of kernel headers.
+        """
+        (tmp_path / "kernel-defs.inc").write_text("".join(defs))
+        (tmp_path / "kernel-code.inc").write_text("".join(code))
+        for rel, text in (headers or {}).items():
+            dest = tmp_path / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(text)
+        exe = tmp_path / harness
+        build = subprocess.run(
+            ["gcc", *CFLAGS, "-I", str(tmp_path),
+             str(TESTS / "harness" / (harness + ".c")), "-o", str(exe)],
+            capture_output=True, text=True)
+        assert build.returncode == 0, build.stdout + build.stderr
+        res = subprocess.run([str(exe)], capture_output=True, text=True,
+                             timeout=120)
+>       assert res.returncode == 0 and res.stdout.endswith("RESULT PASS\n"), \
+            "exit status %d\n%s%s" % (res.returncode, res.stdout, res.stderr)
+E       AssertionError: exit status 1
+E         one ring, frontend keys complete
+E           ok      connect_ring() result
+E           ok      rings set up
+E           ok      xen_blkif_disconnect() released the rings
+E           ok      every ring set up was unbound
+E           ok      no warning
+E         one ring, the frontend wrote no event-channel
+E             xenbus_dev_fatal(-22): reading /local/domain/5/device/vbd/51712/event-channel
+E           ok      connect_ring() result
+E           ok      rings set up
+E             WARNING: WARN_ON(i != (XEN_BLKIF_REQS_PER_PAGE * blkif->nr_ring_pages)) at /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-07-xen-blkback-before/test_blkback_disconnect_after_0/kernel-code.inc:99
+E           ok      xen_blkif_disconnect() released the rings
+E           ok      every ring set up was unbound
+E           NOT OK  no warning
+E         one ring that cannot be mapped
+E             xenbus_dev_fatal(-5): mapping ring-ref port 11
+E           ok      connect_ring() result
+E           ok      rings set up
+E             WARNING: WARN_ON(i != (XEN_BLKIF_REQS_PER_PAGE * blkif->nr_ring_pages)) at /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-07-xen-blkback-before/test_blkback_disconnect_after_0/kernel-code.inc:99
+E           ok      xen_blkif_disconnect() released the rings
+E           ok      every ring set up was unbound
+E           NOT OK  no warning
+E         three rings, queue-1 has no event-channel
+E             xenbus_dev_fatal(-22): reading /local/domain/5/device/vbd/51712/queue-1/event-channel
+E           ok      connect_ring() result
+E           ok      rings set up
+E             WARNING: WARN_ON(i != (XEN_BLKIF_REQS_PER_PAGE * blkif->nr_ring_pages)) at /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-07-xen-blkback-before/test_blkback_disconnect_after_0/kernel-code.inc:99
+E             WARNING: WARN_ON(i != (XEN_BLKIF_REQS_PER_PAGE * blkif->nr_ring_pages)) at /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-07-xen-blkback-before/test_blkback_disconnect_after_0/kernel-code.inc:99
+E           ok      xen_blkif_disconnect() released the rings
+E           ok      every ring set up was unbound
+E           NOT OK  no warning
+E         RESULT FAIL: 3 checks failed
+E         
+E       assert (1 == 0)
+E        +  where 1 = CompletedProcess(args=['/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-07-xen-blkback-before/test_blkback_disconnect_after_0/xen-blkback-rings'], returncode=1, stdout='one ring, frontend keys complete\n  ok      connect_ring() result\n  ok      rings set up\n  ok      xen_blkif_disconnect() released the rings\n  ok      every ring set up was unbound\n  ok      no warning\none ring, the frontend wrote no event-channel\n    xenbus_dev_fatal(-22): reading /local/domain/5/device/vbd/51712/event-channel\n  ok      connect_ring() result\n  ok      rings set up\n    WARNING: WARN_ON(i != (XEN_BLKIF_REQS_PER_PAGE * blkif->nr_ring_pages)) at /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-07-xen-blkback-before/test_blkback_disconnect_after_0/kernel-code.inc:99\n  ok      xen_blkif_disconnect() released the rings\n  ok      every ring set up was unbound\n  NOT OK  no warning\none ring that cannot be mapped\n    xenbus_dev_fatal(-5): mapping ring-ref port 11\n  ok      connect_ring() result\n  ok      rings set up\n    WARNING: WARN_ON(i != (XEN_BLKIF_REQS_PER_PAGE * blkif->nr_ring_pages)) at /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-07-xen-blkback-before/test_blkback_disconnect_after_0/kernel-code.inc:99\n  ok      xen_blkif_disconnect() released the rings\n  ok      every ring set up was unbound\n  NOT OK  no warning\nthree rings, queue-1 has no event-channel\n    xenbus_dev_fatal(-22): reading /local/domain/5/device/vbd/51712/queue-1/event-channel\n  ok      connect_ring() result\n  ok      rings set up\n    WARNING: WARN_ON(i != (XEN_BLKIF_REQS_PER_PAGE * blkif->nr_ring_pages)) at /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-07-xen-blkback-before/test_blkback_disconnect_after_0/kernel-code.inc:99\n    WARNING: WARN_ON(i != (XEN_BLKIF_REQS_PER_PAGE * blkif->nr_ring_pages)) at /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-07-xen-blkback-before/test_blkback_disconnect_after_0/kernel-code.inc:99\n  ok      xen_blkif_disconnect() released the rings\n  ok      every ring set up was unbound\n  NOT OK  no warning\nRESULT FAIL: 3 checks failed\n', stderr='').returncode
+
+tests/test_xen_backends_hardening.py:127: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_xen_backends_hardening.py::test_blkback_disconnect_after_a_failed_ring_setup
+======================= 1 failed, 2 deselected in 1.70s ========================
+# exit status: 1

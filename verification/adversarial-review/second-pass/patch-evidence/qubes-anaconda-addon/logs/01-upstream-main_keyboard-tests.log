@@ -1,0 +1,136 @@
+# BEFORE the core fix: new tests on upstream origin/main (apply() ignores the USB keyboard box)
+# tree: d19b7de version 4.3.4
+# cwd: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-anaconda-addon/scratch/wt-main
+$ PYTHONDONTWRITEBYTECODE=1 /srv/qubes-lab/.venv/bin/python -m pytest -p no:cacheprovider -v tests/test_qubes_os_spoke.py
+/srv/qubes-lab/.venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/qubes-lab/.venv/bin/python
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-anaconda-addon/scratch/wt-main
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 9 items
+
+tests/test_qubes_os_spoke.py::test_apply_saves_an_unticked_box[choice_allow_usb_keyboard-AllowUsbKeyboard] FAILED [ 11%]
+tests/test_qubes_os_spoke.py::test_apply_saves_an_unticked_box[choice_allow_usb_mouse-AllowUsbMouse] PASSED [ 22%]
+tests/test_qubes_os_spoke.py::test_apply_saves_an_unticked_box[choice_disp_preload-DispPreload] PASSED [ 33%]
+tests/test_qubes_os_spoke.py::test_apply_saves_the_usb_keyboard_box_as_shown[detected-left-ticked] PASSED [ 44%]
+tests/test_qubes_os_spoke.py::test_apply_saves_the_usb_keyboard_box_as_shown[undetected-user-ticks] FAILED [ 55%]
+tests/test_qubes_os_spoke.py::test_apply_saves_the_usb_keyboard_box_as_shown[sys-usb-unticked] PASSED [ 66%]
+tests/test_qubes_os_spoke.py::test_apply_saves_the_usb_keyboard_box_as_shown[box-then-sys-usb-unticked] FAILED [ 77%]
+tests/test_qubes_os_spoke.py::test_usb_keyboard_box_survives_leaving_and_reticking_sys_usb[keyboard-box-ticked] PASSED [ 88%]
+tests/test_qubes_os_spoke.py::test_usb_keyboard_box_survives_leaving_and_reticking_sys_usb[keyboard-box-unticked] FAILED [100%]
+
+=================================== FAILURES ===================================
+_ test_apply_saves_an_unticked_box[choice_allow_usb_keyboard-AllowUsbKeyboard] _
+
+open_screen = <function fixture_open_screen.<locals>.open_screen at 0x72021c8ab880>
+box = 'choice_allow_usb_keyboard', prop = 'AllowUsbKeyboard'
+
+    @pytest.mark.parametrize(
+        "box, prop",
+        [
+            (KEYBOARD, "AllowUsbKeyboard"),
+            ("choice_allow_usb_mouse", "AllowUsbMouse"),
+            ("choice_disp_preload", "DispPreload"),
+        ],
+    )
+    def test_apply_saves_an_unticked_box(open_screen, box, prop):
+        spoke, service = open_screen(**{prop: True})
+        assert getattr(spoke, box).widget.get_active()
+        click(spoke, box)
+        spoke.apply()
+>       assert getattr(service, prop) is False
+E       AssertionError: assert True is False
+E        +  where True = getattr(namespace(TemplatesAliases={'debian-13-xfce': 'Debian 13', 'fedora-44-xfce': 'Fedora 44'}, TemplatesToInstall=['debian-13-xfce', 'fedora-44-xfce'], DefaultTemplate='fedora-44-xfce', WhonixAvailable=False, DispPreloadAvailable=True, UsbvmAvailable=True, LvmSetup=False, SystemVms=True, DispFirewallvmAndUsbvm=True, DispNetvm=False, DispPreload=True, DefaultVms=True, WhonixVms=False, WhonixDefault=False, Usbvm=True, UsbvmWithNetvm=False, AllowUsbMouse=False, AllowUsbKeyboard=True, UsbKeyboardsDetected=['Example USB Keyboard'], Skip=False), 'AllowUsbKeyboard')
+
+tests/test_qubes_os_spoke.py:218: AssertionError
+____ test_apply_saves_the_usb_keyboard_box_as_shown[undetected-user-ticks] _____
+
+open_screen = <function fixture_open_screen.<locals>.open_screen at 0x72021c7840e0>
+state = {'UsbKeyboardsDetected': [], 'AllowUsbKeyboard': False}
+clicks = ['choice_allow_usb_keyboard'], ticked = True
+
+    @pytest.mark.parametrize(
+        "state, clicks, ticked",
+        [
+            pytest.param({}, [], True, id="detected-left-ticked"),
+            pytest.param(NO_USB_KEYBOARD, [KEYBOARD], True, id="undetected-user-ticks"),
+            pytest.param({}, [SYS_USB], True, id="sys-usb-unticked"),
+            pytest.param({}, [KEYBOARD, SYS_USB], False, id="box-then-sys-usb-unticked"),
+        ],
+    )
+    def test_apply_saves_the_usb_keyboard_box_as_shown(open_screen, state, clicks, ticked):
+        """The saved choice is the tick the user sees, also when greyed out."""
+        spoke, service = open_screen(**state)
+        click(spoke, *clicks)
+        assert getattr(spoke, KEYBOARD).widget.get_active() is ticked
+        spoke.apply()
+>       assert service.AllowUsbKeyboard is ticked
+E       AssertionError: assert False is True
+E        +  where False = namespace(TemplatesAliases={'debian-13-xfce': 'Debian 13', 'fedora-44-xfce': 'Fedora 44'}, TemplatesToInstall=['debian-13-xfce', 'fedora-44-xfce'], DefaultTemplate='fedora-44-xfce', WhonixAvailable=False, DispPreloadAvailable=True, UsbvmAvailable=True, LvmSetup=False, SystemVms=True, DispFirewallvmAndUsbvm=True, DispNetvm=False, DispPreload=True, DefaultVms=True, WhonixVms=False, WhonixDefault=False, Usbvm=True, UsbvmWithNetvm=False, AllowUsbMouse=False, AllowUsbKeyboard=False, UsbKeyboardsDetected=[], Skip=False).AllowUsbKeyboard
+
+tests/test_qubes_os_spoke.py:236: AssertionError
+__ test_apply_saves_the_usb_keyboard_box_as_shown[box-then-sys-usb-unticked] ___
+
+open_screen = <function fixture_open_screen.<locals>.open_screen at 0x72021c7c0b80>
+state = {}, clicks = ['choice_allow_usb_keyboard', 'choice_usb'], ticked = False
+
+    @pytest.mark.parametrize(
+        "state, clicks, ticked",
+        [
+            pytest.param({}, [], True, id="detected-left-ticked"),
+            pytest.param(NO_USB_KEYBOARD, [KEYBOARD], True, id="undetected-user-ticks"),
+            pytest.param({}, [SYS_USB], True, id="sys-usb-unticked"),
+            pytest.param({}, [KEYBOARD, SYS_USB], False, id="box-then-sys-usb-unticked"),
+        ],
+    )
+    def test_apply_saves_the_usb_keyboard_box_as_shown(open_screen, state, clicks, ticked):
+        """The saved choice is the tick the user sees, also when greyed out."""
+        spoke, service = open_screen(**state)
+        click(spoke, *clicks)
+        assert getattr(spoke, KEYBOARD).widget.get_active() is ticked
+        spoke.apply()
+>       assert service.AllowUsbKeyboard is ticked
+E       AssertionError: assert True is False
+E        +  where True = namespace(TemplatesAliases={'debian-13-xfce': 'Debian 13', 'fedora-44-xfce': 'Fedora 44'}, TemplatesToInstall=['debian-13-xfce', 'fedora-44-xfce'], DefaultTemplate='fedora-44-xfce', WhonixAvailable=False, DispPreloadAvailable=True, UsbvmAvailable=True, LvmSetup=False, SystemVms=True, DispFirewallvmAndUsbvm=True, DispNetvm=False, DispPreload=True, DefaultVms=True, WhonixVms=False, WhonixDefault=False, Usbvm=False, UsbvmWithNetvm=False, AllowUsbMouse=False, AllowUsbKeyboard=True, UsbKeyboardsDetected=['Example USB Keyboard'], Skip=False).AllowUsbKeyboard
+
+tests/test_qubes_os_spoke.py:236: AssertionError
+_ test_usb_keyboard_box_survives_leaving_and_reticking_sys_usb[keyboard-box-unticked] _
+
+open_screen = <function fixture_open_screen.<locals>.open_screen at 0x72021c7c3ba0>
+clicks = ['choice_allow_usb_keyboard', 'choice_usb']
+
+    @pytest.mark.parametrize(
+        "clicks",
+        [
+            pytest.param([SYS_USB], id="keyboard-box-ticked"),
+            pytest.param([KEYBOARD, SYS_USB], id="keyboard-box-unticked"),
+        ],
+    )
+    def test_usb_keyboard_box_survives_leaving_and_reticking_sys_usb(open_screen, clicks):
+        """Untick sys-usb, leave the screen, come back and tick sys-usb again."""
+        spoke, service = open_screen()
+        click(spoke, *clicks)
+        shown = getattr(spoke, KEYBOARD).widget.get_active()
+        spoke.apply()
+        spoke.refresh()
+        click(spoke, SYS_USB)
+>       assert getattr(spoke, KEYBOARD).widget.get_active() is shown, "box changed"
+E       AssertionError: box changed
+E       assert True is False
+E        +  where True = get_active()
+E        +    where get_active = <test_qubes_os_spoke.FakeCheckButton object at 0x72021c7b51c0>.get_active
+E        +      where <test_qubes_os_spoke.FakeCheckButton object at 0x72021c7b51c0> = <qubes_os_spoke.QubesButtonChoice object at 0x72021c7b50d0>.widget
+E        +        where <qubes_os_spoke.QubesButtonChoice object at 0x72021c7b50d0> = getattr(<qubes_os_spoke.QubesOsSpoke object at 0x72021c783c50>, 'choice_allow_usb_keyboard')
+
+tests/test_qubes_os_spoke.py:254: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_qubes_os_spoke.py::test_apply_saves_an_unticked_box[choice_allow_usb_keyboard-AllowUsbKeyboard]
+FAILED tests/test_qubes_os_spoke.py::test_apply_saves_the_usb_keyboard_box_as_shown[undetected-user-ticks]
+FAILED tests/test_qubes_os_spoke.py::test_apply_saves_the_usb_keyboard_box_as_shown[box-then-sys-usb-unticked]
+FAILED tests/test_qubes_os_spoke.py::test_usb_keyboard_box_survives_leaving_and_reticking_sys_usb[keyboard-box-unticked]
+========================= 4 failed, 5 passed in 0.09s ==========================
+# exit status: 1

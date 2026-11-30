@@ -1,0 +1,623 @@
+# tests: tests from 9193de0
+# patches: xen.spec.in order, patch -p1 --fuzz=0, from 9d37765 version 4.19.6-6
+# tarball: /srv/qubes-lab/runs/2026-11-30-hostile2/scratch/k9-fable/xen-apply/xen-4.19.6.tar.gz (c95ead2c654b848b...)
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-7.4.4, pluggy-1.4.0 -- /usr/bin/python3
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/ev/tests
+collecting ... collected 24 items
+
+tests/test_console_escape.py::test_xenconsole_esc_replacement[default] PASSED [  4%]
+tests/test_console_escape.py::test_xenconsole_esc_replacement[--escape] FAILED [  8%]
+tests/test_console_escape.py::test_xenconsole_esc_replacement[-r] PASSED [ 12%]
+tests/test_console_escape.py::test_xl_console_passes_esc_replacement_setting[default] PASSED [ 16%]
+tests/test_console_escape.py::test_xl_console_passes_esc_replacement_setting[-e] FAILED [ 20%]
+tests/test_console_escape.py::test_xl_console_passes_esc_replacement_setting[-r] PASSED [ 25%]
+tests/test_device_remove.py::test_dom0_removal_uses_the_live_backend_path PASSED [ 29%]
+tests/test_device_remove.py::test_unparseable_backend_path_fails_the_removal_cleanly FAILED [ 33%]
+tests/test_device_remove.py::test_failed_backend_path_lookup_fails_the_removal_cleanly FAILED [ 37%]
+tests/test_device_remove.py::test_driver_domain_removal_uses_the_given_backend_domid FAILED [ 41%]
+tests/test_get_mfn_from_pfn.py::test_translation_drops_all_references PASSED [ 45%]
+tests/test_get_mfn_from_pfn.py::test_too_many_pfns_drops_the_domain_reference FAILED [ 50%]
+tests/test_get_mfn_from_pfn.py::test_allocation_failure_drops_the_domain_reference FAILED [ 54%]
+tests/test_get_mfn_from_pfn.py::test_unmapped_pfn_drops_the_gfn_reference FAILED [ 58%]
+tests/test_igd_opregion.py::test_opregion_is_granted_to_stubdomain_and_guest PASSED [ 62%]
+tests/test_igd_opregion.py::test_unreadable_opregion_register_grants_nothing FAILED [ 66%]
+tests/test_ioreq_nospec.py::test_get_ioreq_server_masks_the_id FAILED    [ 70%]
+tests/test_qmp_reader.py::test_messages_split_across_reads_are_parsed PASSED [ 75%]
+tests/test_qmp_reader.py::test_nul_byte_from_qemu_is_rejected FAILED     [ 79%]
+tests/test_qmp_reader.py::test_unterminated_message_stops_at_the_size_limit FAILED [ 83%]
+tests/test_subpage_mmio_write.py::test_allowed_writes_land_at_their_offset FAILED [ 87%]
+tests/test_vchan.py::test_client_close_unmaps_buffers_with_gnttab FAILED [ 91%]
+tests/test_vchan.py::test_server_close_unshares_buffers_with_gntshr PASSED [ 95%]
+tests/test_vchan.py::test_blocking_write_returns_error_when_notify_fails FAILED [100%]
+
+=================================== FAILURES ===================================
+__________________ test_xenconsole_esc_replacement[--escape] ___________________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_xenconsole_esc_replacemen1')
+options = ('--escape', '^]'), expected = b'A.[31mB.]0;title\x07C\r\n'
+
+    @pytest.mark.parametrize("options, expected", [
+        ((), REPLACED),
+        (("--escape", "^]"), REPLACED),
+        (("-r",), GUEST_OUTPUT),
+    ], ids=["default", "--escape", "-r"])
+    def test_xenconsole_esc_replacement(xen_src, tmp_path, options, expected):
+>       assert console_output(build_xenconsole(xen_src, tmp_path), *options) == expected
+E       AssertionError: assert b'A\x1b[31mB\...itle\x07C\r\n' == b'A.[31mB.]0;title\x07C\r\n'
+E         At index 1 diff: b'\x1b' != b'.'
+E         Full diff:
+E         - b'A.[31mB.]0;title\x07C\r\n'
+E         ?    ^     ^
+E         + b'A\x1b[31mB\x1b]0;title\x07C\r\n'
+E         ?    ^^^^     ^^^^
+
+tests/test_console_escape.py:201: AssertionError
+______________ test_xl_console_passes_esc_replacement_setting[-e] ______________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_xl_console_passes_esc_rep1')
+options = ('-e', '^]'), replace = '1'
+
+    @pytest.mark.parametrize("options, replace", [
+        ((), "1"),
+        (("-e", "^]"), "1"),
+        (("-r",), "0"),
+    ], ids=["default", "-e", "-r"])
+    def test_xl_console_passes_esc_replacement_setting(xen_src, tmp_path, options, replace):
+        exe = build_xl_console(xen_src, tmp_path)
+        env = {k: v for k, v in os.environ.items() if k != "XEN_CONSOLE_REPLACE_ESCAPE"}
+        proc = subprocess.run([str(exe), "console", *options, "7"], capture_output=True,
+                              text=True, timeout=60, env=dict(env, **h.SANITIZER_ENV))
+    
+        h.assert_clean_exit(proc)
+        escape = options[1] if options[:1] == ("-e",) else "(default)"
+>       assert proc.stdout.splitlines() == [
+            f"xenconsole for domain 7, escape {escape}, XEN_CONSOLE_REPLACE_ESCAPE={replace}",
+        ], proc.stdout
+E       AssertionError: xenconsole for domain 7, escape ^], XEN_CONSOLE_REPLACE_ESCAPE=0
+E         
+E       assert ['xenconsole ...ACE_ESCAPE=0'] == ['xenconsole ...ACE_ESCAPE=1']
+E         At index 0 diff: 'xenconsole for domain 7, escape ^], XEN_CONSOLE_REPLACE_ESCAPE=0' != 'xenconsole for domain 7, escape ^], XEN_CONSOLE_REPLACE_ESCAPE=1'
+E         Full diff:
+E         - ['xenconsole for domain 7, escape ^], XEN_CONSOLE_REPLACE_ESCAPE=1']
+E         ?                                                                  ^
+E         + ['xenconsole for domain 7, escape ^], XEN_CONSOLE_REPLACE_ESCAPE=0']
+E         ?                                                                  ^
+
+tests/test_console_escape.py:310: AssertionError
+___________ test_unparseable_backend_path_fails_the_removal_cleanly ____________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_unparseable_backend_path_0')
+
+    def test_unparseable_backend_path_fails_the_removal_cleanly(xen_src, tmp_path):
+        proc = remove(xen_src, tmp_path, 0, 0, "not-a-backend-path")
+    
+>       h.assert_clean_exit(proc)
+
+tests/test_device_remove.py:395: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+proc = CompletedProcess(args=['/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_unparsea...-backend-path unparseable!\nlibxl_dominfo_dispose() called on a libxl_dominfo that was never initialised\n', stderr='')
+
+    def assert_clean_exit(proc):
+        """The program exited with 0 and no sanitizer reported an error."""
+>       assert proc.returncode == 0 and "Sanitizer" not in proc.stderr, (
+            f"exit status {proc.returncode}\n--- stdout\n{proc.stdout}"
+            f"--- stderr\n{proc.stderr}")
+E       AssertionError: exit status -6
+E       --- stdout
+E       read /libxl/7/device/vif/0/backend: not-a-backend-path
+E       log ERROR (domain -1): internal error: backend path not-a-backend-path unparseable!
+E       libxl_dominfo_dispose() called on a libxl_dominfo that was never initialised
+E       --- stderr
+
+tests/xen_harness.py:155: AssertionError
+__________ test_failed_backend_path_lookup_fails_the_removal_cleanly ___________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_failed_backend_path_looku0')
+
+    def test_failed_backend_path_lookup_fails_the_removal_cleanly(xen_src, tmp_path):
+        proc = remove(xen_src, tmp_path, 0, 0, "EACCES")
+    
+>       h.assert_clean_exit(proc)
+
+tests/test_device_remove.py:402: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+proc = CompletedProcess(args=['/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_failed_b...(/lib/x86_64-linux-gnu/libc.so.6+0x19bc5c) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09) \n==732910==ABORTING\n')
+
+    def assert_clean_exit(proc):
+        """The program exited with 0 and no sanitizer reported an error."""
+>       assert proc.returncode == 0 and "Sanitizer" not in proc.stderr, (
+            f"exit status {proc.returncode}\n--- stdout\n{proc.stdout}"
+            f"--- stderr\n{proc.stderr}")
+E       AssertionError: exit status 1
+E       --- stdout
+E       --- stderr
+E       AddressSanitizer:DEADLYSIGNAL
+E       =================================================================
+E       ==732910==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000000 (pc 0x75dff079bc5c bp 0x7fffdc5b5060 sp 0x7fffdc5b5038 T0)
+E       ==732910==The signal is caused by a READ memory access.
+E       ==732910==Hint: address points to the zero page.
+E           #0 0x75dff079bc5c  (/lib/x86_64-linux-gnu/libc.so.6+0x19bc5c) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+E           #1 0x75dff06973b4  (/lib/x86_64-linux-gnu/libc.so.6+0x973b4) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+E           #2 0x75dff06600c0 in __isoc99_vsscanf (/lib/x86_64-linux-gnu/libc.so.6+0x600c0) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+E           #3 0x75dff12cd2d8 in __isoc99_vsscanf ../../../../src/libsanitizer/sanitizer_common/sanitizer_common_interceptors.inc:1493
+E           #4 0x75dff12cdeab in __isoc99_sscanf ../../../../src/libsanitizer/sanitizer_common/sanitizer_common_interceptors.inc:1526
+E           #5 0x56f7c6bbcb46 in libxl__backendpath_parse_domid /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_failed_backend_path_looku0/under_test.c:45
+E           #6 0x56f7c6bbcf88 in libxl__initiate_device_generic_remove /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_failed_backend_path_looku0/under_test.c:73
+E           #7 0x56f7c6bbe6b1 in main /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_failed_backend_path_looku0/driver.c:219
+E           #8 0x75dff062a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+E           #9 0x75dff062a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+E           #10 0x56f7c6bbc544 in _start (/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_failed_backend_path_looku0/remove+0x4544) (BuildId: f681282757ccf02645e9b843f95091d8ed638e28)
+E       
+E       AddressSanitizer can not provide additional info.
+E       SUMMARY: AddressSanitizer: SEGV (/lib/x86_64-linux-gnu/libc.so.6+0x19bc5c) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09) 
+E       ==732910==ABORTING
+
+tests/xen_harness.py:155: AssertionError
+___________ test_driver_domain_removal_uses_the_given_backend_domid ____________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_driver_domain_removal_use0')
+
+    def test_driver_domain_removal_uses_the_given_backend_domid(xen_src, tmp_path):
+        # In a backend domain (xl devd), /libxl/<domid> belongs to dom0 and is
+        # not readable; backend_domid is filled in from the backend path.
+        proc = remove(xen_src, tmp_path, 2, 2, "EACCES")
+    
+        h.assert_clean_exit(proc)
+>       assert outcome(proc.stdout) == [
+            "write /local/domain/2/backend/vif/7/0/online = 0",
+            "write /local/domain/2/backend/vif/7/0/state = 5",
+            "wait for /local/domain/2/backend/vif/7/0/state = 6",
+            "returned, backend_domid=2",
+        ], proc.stdout
+E       AssertionError: read /libxl/7/device/vif/0/backend: permission denied
+E         read (null)/state: (missing)
+E         log INFO (domain -1): backend (null) already removed, cleanup frontend only
+E         done rc=0
+E         returned, backend_domid=2
+E         
+E       assert ['done rc=0',...kend_domid=2'] == ['write /loca...kend_domid=2']
+E         At index 0 diff: 'done rc=0' != 'write /local/domain/2/backend/vif/7/0/online = 0'
+E         Right contains 2 more items, first extra item: 'wait for /local/domain/2/backend/vif/7/0/state = 6'
+E         Full diff:
+E           [
+E         +  'done rc=0',
+E         -  'write /local/domain/2/backend/vif/7/0/online = 0',
+E         -  'write /local/domain/2/backend/vif/7/0/state = 5',...
+E         
+E         ...Full output truncated (3 lines hidden), use '-vv' to show
+
+tests/test_device_remove.py:412: AssertionError
+________________ test_too_many_pfns_drops_the_domain_reference _________________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_too_many_pfns_drops_the_d0')
+
+    def test_too_many_pfns_drops_the_domain_reference(xen_src, tmp_path):
+>       assert call(xen_src, tmp_path, "too-many") == [
+            "rc -12, domain references held 0, gfn references held 0"]
+E       AssertionError: assert ['rc -12, dom...ences held 0'] == ['rc -12, dom...ences held 0']
+E         At index 0 diff: 'rc -12, domain references held 1, gfn references held 0' != 'rc -12, domain references held 0, gfn references held 0'
+E         Full diff:
+E         - ['rc -12, domain references held 0, gfn references held 0']
+E         ?                                  ^
+E         + ['rc -12, domain references held 1, gfn references held 0']
+E         ?                                  ^
+
+tests/test_get_mfn_from_pfn.py:172: AssertionError
+______________ test_allocation_failure_drops_the_domain_reference ______________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_allocation_failure_drops_0')
+
+    def test_allocation_failure_drops_the_domain_reference(xen_src, tmp_path):
+>       assert call(xen_src, tmp_path, "no-memory") == [
+            "rc -12, domain references held 0, gfn references held 0"]
+E       AssertionError: assert ['rc -12, dom...ences held 0'] == ['rc -12, dom...ences held 0']
+E         At index 0 diff: 'rc -12, domain references held 1, gfn references held 0' != 'rc -12, domain references held 0, gfn references held 0'
+E         Full diff:
+E         - ['rc -12, domain references held 0, gfn references held 0']
+E         ?                                  ^
+E         + ['rc -12, domain references held 1, gfn references held 0']
+E         ?                                  ^
+
+tests/test_get_mfn_from_pfn.py:177: AssertionError
+__________________ test_unmapped_pfn_drops_the_gfn_reference ___________________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_unmapped_pfn_drops_the_gf0')
+
+    def test_unmapped_pfn_drops_the_gfn_reference(xen_src, tmp_path):
+>       assert call(xen_src, tmp_path, "unmapped") == [
+            "rc -22, domain references held 0, gfn references held 0"]
+E       AssertionError: assert ['rc -22, dom...ences held 1'] == ['rc -22, dom...ences held 0']
+E         At index 0 diff: 'rc -22, domain references held 0, gfn references held 1' != 'rc -22, domain references held 0, gfn references held 0'
+E         Full diff:
+E         - ['rc -22, domain references held 0, gfn references held 0']
+E         ?                                                         ^
+E         + ['rc -22, domain references held 0, gfn references held 1']
+E         ?                                                         ^
+
+tests/test_get_mfn_from_pfn.py:182: AssertionError
+_______________ test_unreadable_opregion_register_grants_nothing _______________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_unreadable_opregion_regis0')
+
+    def test_unreadable_opregion_register_grants_nothing(xen_src, tmp_path):
+        # Config space shorter than 0x100 bytes: reading register 0xfc fails.
+>       assert grant(xen_src, tmp_path, bytes(64)) == ["result -3"]
+E       AssertionError: assert ['iomem permi...', 'result 0'] == ['result -3']
+E         At index 0 diff: 'iomem permission: domain 6, mfn 0xfefef, 3 pages, allow 1' != 'result -3'
+E         Left contains 2 more items, first extra item: 'iomem permission: domain 5, mfn 0xfefef, 3 pages, allow 1'
+E         Full diff:
+E           [
+E         +  'iomem permission: domain 6, mfn 0xfefef, 3 pages, allow 1',
+E         +  'iomem permission: domain 5, mfn 0xfefef, 3 pages, allow 1',
+E         -  'result -3',...
+E         
+E         ...Full output truncated (4 lines hidden), use '-vv' to show
+
+tests/test_igd_opregion.py:140: AssertionError
+______________________ test_get_ioreq_server_masks_the_id ______________________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_get_ioreq_server_masks_th0')
+
+    def test_get_ioreq_server_masks_the_id(xen_src, tmp_path):
+        # The packaged hypervisor config selects the hardened array_index_nospec().
+        assert "CONFIG_SPECULATIVE_HARDEN_ARRAY=y" in \
+            (h.PACKAGING_DIR / "config").read_text().splitlines()
+        nospec = h.c_define(xen_src / "xen/include/xen/nospec.h", "array_index_nospec")
+        assert "array_index_mask_nospec" in nospec, nospec
+        nospec = h.c_function(xen_src / "xen/arch/x86/include/asm/nospec.h",
+                              r"static inline unsigned long array_index_mask_nospec\(") + nospec
+        ioreq = xen_src / "xen/common/ioreq.c"
+        (tmp_path / "stubs.h").write_text(STUBS_H.replace(
+            "@MAX@", h.c_define(xen_src / "xen/include/xen/sched.h", "MAX_NR_IOREQ_SERVERS")))
+        func = (h.c_define(ioreq, "GET_IOREQ_SERVER")
+                + h.c_function(ioreq, r"static struct ioreq_server \*get_ioreq_server\("))
+        exe = h.compile_and_link(tmp_path, "ioreq", [
+            ("under_test.c", UNDER_TEST.replace("@NOSPEC@", nospec).replace("@FUNC@", func),
+             h.XEN_CFLAGS + ["-O2"]),
+            ("driver.c", DRIVER, h.HARNESS_CFLAGS + h.SANITIZE),
+        ])
+    
+        proc = h.run(exe)
+        h.assert_clean_exit(proc)
+        assert proc.stdout.splitlines() == [f"id {i}: its server" for i in range(8)] + [
+            "id 8: NULL", "id 9: NULL"], proc.stdout
+    
+        asm = subprocess.run(["objdump", "-d", "--no-show-raw-insn",
+                              "--disassemble=harness_get", str(tmp_path / "under_test.o")],
+                             capture_output=True, text=True, check=True).stdout
+        print(asm)
+        mnemonics = re.findall(r"^\s*[0-9a-f]+:\s+([a-z]\S*)", asm, re.M)
+>       assert "sbb" in mnemonics, asm
+E       AssertionError: 
+E         /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_get_ioreq_server_masks_th0/under_test.o:     file format elf64-x86-64
+E         
+E         
+E         Disassembly of section .text:
+E         
+E         0000000000000000 <harness_get>:
+E            0:	endbr64
+E            4:	cmp    $0x7,%esi
+E            7:	ja     10 <harness_get+0x10>
+E            9:	mov    %esi,%esi
+E            b:	mov    (%rdi,%rsi,8),%rax
+E            f:	ret
+E           10:	xor    %eax,%eax
+E           12:	ret
+E         
+E       assert 'sbb' in ['endbr64', 'cmp', 'ja', 'mov', 'mov', 'ret', ...]
+
+tests/test_ioreq_nospec.py:93: AssertionError
+----------------------------- Captured stdout call -----------------------------
+
+/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_get_ioreq_server_masks_th0/under_test.o:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000000000 <harness_get>:
+   0:	endbr64
+   4:	cmp    $0x7,%esi
+   7:	ja     10 <harness_get+0x10>
+   9:	mov    %esi,%esi
+   b:	mov    (%rdi,%rsi,8),%rax
+   f:	ret
+  10:	xor    %eax,%eax
+  12:	ret
+
+_____________________ test_nul_byte_from_qemu_is_rejected ______________________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_nul_byte_from_qemu_is_rej0')
+
+    def test_nul_byte_from_qemu_is_rejected(xen_src, tmp_path):
+>       out = qmp_next(xen_src, tmp_path, "nul")
+
+tests/test_qmp_reader.py:249: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_qmp_reader.py:236: in qmp_next
+    h.assert_clean_exit(proc)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+proc = CompletedProcess(args=['/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_nul_byte...bb\n  ASan internal:           fe\n  Left alloca redzone:     ca\n  Right alloca redzone:    cb\n==733020==ABORTING\n')
+
+    def assert_clean_exit(proc):
+        """The program exited with 0 and no sanitizer reported an error."""
+>       assert proc.returncode == 0 and "Sanitizer" not in proc.stderr, (
+            f"exit status {proc.returncode}\n--- stdout\n{proc.stdout}"
+            f"--- stderr\n{proc.stderr}")
+E       AssertionError: exit status 1
+E       --- stdout
+E       --- stderr
+E       =================================================================
+E       ==733020==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x50200000003b at pc 0x78ead1ef6cf1 bp 0x7ffd061f4970 sp 0x7ffd061f4118
+E       WRITE of size 5 at 0x50200000003b thread T0
+E           #0 0x78ead1ef6cf0 in strncat ../../../../src/libsanitizer/asan/asan_interceptors.cpp:537
+E           #1 0x5ffe7d116beb in strncat /usr/include/x86_64-linux-gnu/bits/string_fortified.h:138
+E           #2 0x5ffe7d116beb in qmp_next /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_nul_byte_from_qemu_is_rej0/under_test.c:70
+E           #3 0x5ffe7d116beb in harness_qmp_next /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_nul_byte_from_qemu_is_rej0/under_test.c:117
+E           #4 0x5ffe7d117ee5 in main /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_nul_byte_from_qemu_is_rej0/driver.c:143
+E           #5 0x78ead122a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+E           #6 0x78ead122a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+E           #7 0x5ffe7d1165a4 in _start (/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_nul_byte_from_qemu_is_rej0/qmp+0x55a4) (BuildId: 9948ba880c757e1ae8130fc30866431d8646679d)
+E       
+E       0x50200000003b is located 0 bytes after 11-byte region [0x502000000030,0x50200000003b)
+E       allocated by thread T0 here:
+E           #0 0x78ead1efc778 in realloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:85
+E           #1 0x5ffe7d117671 in libxl__realloc /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_nul_byte_from_qemu_is_rej0/driver.c:65
+E           #2 0x5ffe7d116b90 in qmp_next /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_nul_byte_from_qemu_is_rej0/under_test.c:68
+E           #3 0x5ffe7d116b90 in harness_qmp_next /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_nul_byte_from_qemu_is_rej0/under_test.c:117
+E           #4 0x5ffe7d117ee5 in main /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_nul_byte_from_qemu_is_rej0/driver.c:143
+E           #5 0x78ead122a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+E           #6 0x78ead122a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+E           #7 0x5ffe7d1165a4 in _start (/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_nul_byte_from_qemu_is_rej0/qmp+0x55a4) (BuildId: 9948ba880c757e1ae8130fc30866431d8646679d)
+E       
+E       SUMMARY: AddressSanitizer: heap-buffer-overflow ../../../../src/libsanitizer/asan/asan_interceptors.cpp:537 in strncat
+E       Shadow bytes around the buggy address:
+E         0x501ffffffd80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E         0x501ffffffe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E         0x501ffffffe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E         0x501fffffff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E         0x501fffffff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E       =>0x502000000000: fa fa fd fa fa fa 00[03]fa fa fa fa fa fa fa fa
+E         0x502000000080: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+E         0x502000000100: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+E         0x502000000180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+E         0x502000000200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+E         0x502000000280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+E       Shadow byte legend (one shadow byte represents 8 application bytes):
+E         Addressable:           00
+E         Partially addressable: 01 02 03 04 05 06 07 
+E         Heap left redzone:       fa
+E         Freed heap region:       fd
+E         Stack left redzone:      f1
+E         Stack mid redzone:       f2
+E         Stack right redzone:     f3
+E         Stack after return:      f5
+E         Stack use after scope:   f8
+E         Global redzone:          f9
+E         Global init order:       f6
+E         Poisoned by user:        f7
+E         Container overflow:      fc
+E         Array cookie:            ac
+E         Intra object redzone:    bb
+E         ASan internal:           fe
+E         Left alloca redzone:     ca
+E         Right alloca redzone:    cb
+E       ==733020==ABORTING
+
+tests/xen_harness.py:155: AssertionError
+______________ test_unterminated_message_stops_at_the_size_limit _______________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_unterminated_message_stop0')
+
+    def test_unterminated_message_stops_at_the_size_limit(xen_src, tmp_path):
+        # QEMU keeps sending data without ever ending a message.
+        out = qmp_next(xen_src, tmp_path, "endless")
+    
+        m = re.fullmatch(r"qmp_next returned (-?\d+) after \d+ of \d+ reads, "
+                         r"largest buffer (\d+) bytes \(limit (\d+)\)", out[-1])
+        assert m, out[-1]
+        rc, largest, limit = map(int, m.groups())
+>       assert rc == -1 and largest <= limit + 1, out[-1]
+E       AssertionError: qmp_next returned -1 after 258 of 258 reads, largest buffer 1056769 bytes (limit 1048576)
+E       assert (-1 == -1 and 1056769 <= (1048576 + 1))
+
+tests/test_qmp_reader.py:262: AssertionError
+___________________ test_allowed_writes_land_at_their_offset ___________________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_allowed_writes_land_at_th0')
+
+    def test_allowed_writes_land_at_their_offset(xen_src, tmp_path):
+        gran = h.c_define(xen_src / "xen/arch/x86/include/asm/mm.h",
+                          "MMIO_RO_SUBPAGE_GRAN")
+        (tmp_path / "stubs.h").write_text(STUBS_H.replace("@GRAN@", gran))
+        func = h.c_function(xen_src / "xen/arch/x86/mm.c",
+                            r"static void subpage_mmio_write_emulate\(")
+        exe = h.compile_and_link(tmp_path, "subpage", [
+            ("under_test.c", '#include "stubs.h"\n' + func + WRAPPER,
+             h.XEN_CFLAGS + h.SANITIZE),
+            ("driver.c", DRIVER, h.HARNESS_CFLAGS + h.SANITIZE),
+        ])
+    
+        proc = h.run(exe)
+    
+        h.assert_clean_exit(proc)
+        page = [line for line in proc.stdout.splitlines() if line.startswith("page[")]
+>       assert page == [
+            "page[0x000]: 00 00 00 00 00 00 00 00",  # nothing written at offset 0
+            "page[0x010]: 00 00 00 00 00 00 00 00",  # read-only bytes unchanged
+            "page[0x018]: 11 22 33 44 55 66 77 88",  # 8-byte write at 0x18
+            "page[0x040]: 44 33 22 11",              # 4-byte write at 0x40
+        ], proc.stdout
+E       AssertionError: warning: ignoring write to R/O MMIO 0x01234010 len 1
+E         page[0x000]: 11 22 33 44 55 66 77 88
+E         page[0x010]: 00 00 00 00 00 00 00 00
+E         page[0x018]: 00 00 00 00 00 00 00 00
+E         page[0x040]: 00 00 00 00
+E         
+E       assert ['page[0x000]... 00 00 00 00'] == ['page[0x000]... 44 33 22 11']
+E         At index 0 diff: 'page[0x000]: 11 22 33 44 55 66 77 88' != 'page[0x000]: 00 00 00 00 00 00 00 00'
+E         Full diff:
+E           [
+E         -  'page[0x000]: 00 00 00 00 00 00 00 00',
+E         +  'page[0x000]: 11 22 33 44 55 66 77 88',
+E            'page[0x010]: 00 00 00 00 00 00 00 00',
+E         -  'page[0x018]: 11 22 33 44 55 66 77 88',...
+E         
+E         ...Full output truncated (4 lines hidden), use '-vv' to show
+
+tests/test_subpage_mmio_write.py:140: AssertionError
+_________________ test_client_close_unmaps_buffers_with_gnttab _________________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_client_close_unmaps_buffe0')
+
+    def test_client_close_unmaps_buffers_with_gnttab(xen_src, tmp_path):
+        proc = h.run(build(xen_src, tmp_path), "close-client")
+    
+        h.assert_clean_exit(proc)
+>       assert grant_calls(proc.stdout) == [
+            "xengnttab_unmap(gnttab-handle, read-buffer, 1)",
+            "xengnttab_unmap(gnttab-handle, write-buffer, 1)",
+            "xengnttab_unmap(gnttab-handle, ring-page, 1)",
+        ], proc.stdout
+E       AssertionError: xengntshr_unshare(gnttab-handle, read-buffer, 1)
+E         xengntshr_unshare(gnttab-handle, write-buffer, 1)
+E         xengnttab_unmap(gnttab-handle, ring-page, 1)
+E         xenevtchn_notify(9)
+E         xenevtchn_close
+E         xengnttab_close(gnttab-handle)
+E         
+E       assert ['xengntshr_u...ing-page, 1)'] == ['xengnttab_u...ing-page, 1)']
+E         At index 0 diff: 'xengntshr_unshare(gnttab-handle, read-buffer, 1)' != 'xengnttab_unmap(gnttab-handle, read-buffer, 1)'
+E         Full diff:
+E           [
+E         -  'xengnttab_unmap(gnttab-handle, read-buffer, 1)',
+E         ?         ^^^   ^ ^
+E         +  'xengntshr_unshare(gnttab-handle, read-buffer, 1)',
+E         ?         ^^^   ^^ ^^...
+E         
+E         ...Full output truncated (6 lines hidden), use '-vv' to show
+
+tests/test_vchan.py:211: AssertionError
+_____________ test_blocking_write_returns_error_when_notify_fails ______________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_blocking_write_returns_er0')
+
+    def test_blocking_write_returns_error_when_notify_fails(xen_src, tmp_path):
+        proc = h.run(build(xen_src, tmp_path), "write-notify-fails")
+    
+>       h.assert_clean_exit(proc)
+
+tests/test_vchan.py:232: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+proc = CompletedProcess(args=['/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_blocking...bb\n  ASan internal:           fe\n  Left alloca redzone:     ca\n  Right alloca redzone:    cb\n==733422==ABORTING\n')
+
+    def assert_clean_exit(proc):
+        """The program exited with 0 and no sanitizer reported an error."""
+>       assert proc.returncode == 0 and "Sanitizer" not in proc.stderr, (
+            f"exit status {proc.returncode}\n--- stdout\n{proc.stdout}"
+            f"--- stderr\n{proc.stderr}")
+E       AssertionError: exit status 1
+E       --- stdout
+E       --- stderr
+E       =================================================================
+E       ==733422==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x51b00000007f at pc 0x78c4034fb42e bp 0x7ffd15bf0220 sp 0x7ffd15bef9c8
+E       READ of size 1024 at 0x51b00000007f thread T0
+E           #0 0x78c4034fb42d in memcpy ../../../../src/libsanitizer/sanitizer_common/sanitizer_common_interceptors_memintrinsics.inc:115
+E           #1 0x5f116e920b15 in memcpy /usr/include/x86_64-linux-gnu/bits/string_fortified.h:29
+E           #2 0x5f116e920b15 in do_send /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_blocking_write_returns_er0/io.c:220
+E           #3 0x5f116e9220cc in libxenvchan_write /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_blocking_write_returns_er0/io.c:266
+E           #4 0x5f116e923db3 in main /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_blocking_write_returns_er0/driver.c:147
+E           #5 0x78c40282a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+E           #6 0x78c40282a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+E           #7 0x5f116e9203a4 in _start (/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_blocking_write_returns_er0/vchan+0x73a4) (BuildId: bfc2025ea7b253b3a8332846e938cecc02cff68f)
+E       
+E       0x51b00000007f is located 1 bytes before 1500-byte region [0x51b000000080,0x51b00000065c)
+E       allocated by thread T0 here:
+E           #0 0x78c4034fd9c7 in malloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:69
+E           #1 0x5f116e923b84 in main /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_blocking_write_returns_er0/driver.c:135
+E           #2 0x78c40282a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+E           #3 0x78c40282a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+E           #4 0x5f116e9203a4 in _start (/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_blocking_write_returns_er0/vchan+0x73a4) (BuildId: bfc2025ea7b253b3a8332846e938cecc02cff68f)
+E       
+E       SUMMARY: AddressSanitizer: heap-buffer-overflow ../../../../src/libsanitizer/sanitizer_common/sanitizer_common_interceptors_memintrinsics.inc:115 in memcpy
+E       Shadow bytes around the buggy address:
+E         0x51affffffd80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E         0x51affffffe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E         0x51affffffe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E         0x51afffffff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E         0x51afffffff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E       =>0x51b000000000: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa[fa]
+E         0x51b000000080: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E         0x51b000000100: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E         0x51b000000180: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E         0x51b000000200: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E         0x51b000000280: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+E       Shadow byte legend (one shadow byte represents 8 application bytes):
+E         Addressable:           00
+E         Partially addressable: 01 02 03 04 05 06 07 
+E         Heap left redzone:       fa
+E         Freed heap region:       fd
+E         Stack left redzone:      f1
+E         Stack mid redzone:       f2
+E         Stack right redzone:     f3
+E         Stack after return:      f5
+E         Stack use after scope:   f8
+E         Global redzone:          f9
+E         Global init order:       f6
+E         Poisoned by user:        f7
+E         Container overflow:      fc
+E         Array cookie:            ac
+E         Intra object redzone:    bb
+E         ASan internal:           fe
+E         Left alloca redzone:     ca
+E         Right alloca redzone:    cb
+E       ==733422==ABORTING
+
+tests/xen_harness.py:155: AssertionError
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_console_escape.py::test_xenconsole_esc_replacement[default]
+PASSED tests/test_console_escape.py::test_xenconsole_esc_replacement[-r]
+PASSED tests/test_console_escape.py::test_xl_console_passes_esc_replacement_setting[default]
+PASSED tests/test_console_escape.py::test_xl_console_passes_esc_replacement_setting[-r]
+PASSED tests/test_device_remove.py::test_dom0_removal_uses_the_live_backend_path
+PASSED tests/test_get_mfn_from_pfn.py::test_translation_drops_all_references
+PASSED tests/test_igd_opregion.py::test_opregion_is_granted_to_stubdomain_and_guest
+PASSED tests/test_qmp_reader.py::test_messages_split_across_reads_are_parsed
+PASSED tests/test_vchan.py::test_server_close_unshares_buffers_with_gntshr
+FAILED tests/test_console_escape.py::test_xenconsole_esc_replacement[--escape]
+FAILED tests/test_console_escape.py::test_xl_console_passes_esc_replacement_setting[-e]
+FAILED tests/test_device_remove.py::test_unparseable_backend_path_fails_the_removal_cleanly
+FAILED tests/test_device_remove.py::test_failed_backend_path_lookup_fails_the_removal_cleanly
+FAILED tests/test_device_remove.py::test_driver_domain_removal_uses_the_given_backend_domid
+FAILED tests/test_get_mfn_from_pfn.py::test_too_many_pfns_drops_the_domain_reference
+FAILED tests/test_get_mfn_from_pfn.py::test_allocation_failure_drops_the_domain_reference
+FAILED tests/test_get_mfn_from_pfn.py::test_unmapped_pfn_drops_the_gfn_reference
+FAILED tests/test_igd_opregion.py::test_unreadable_opregion_register_grants_nothing
+FAILED tests/test_ioreq_nospec.py::test_get_ioreq_server_masks_the_id - Asser...
+FAILED tests/test_qmp_reader.py::test_nul_byte_from_qemu_is_rejected - Assert...
+FAILED tests/test_qmp_reader.py::test_unterminated_message_stops_at_the_size_limit
+FAILED tests/test_subpage_mmio_write.py::test_allowed_writes_land_at_their_offset
+FAILED tests/test_vchan.py::test_client_close_unmaps_buffers_with_gnttab - As...
+FAILED tests/test_vchan.py::test_blocking_write_returns_error_when_notify_fails
+========================= 15 failed, 9 passed in 6.52s =========================
+# pytest exit status: 1

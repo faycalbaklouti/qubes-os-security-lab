@@ -1,0 +1,60 @@
+# tests: tests/test_subpage_mmio_write.py from 261a044
+# patches: xen.spec.in order, patch -p1 --fuzz=0, from 9d37765 version 4.19.6-6
+# tarball: /srv/qubes-lab/runs/2026-11-30-hostile2/scratch/k9-fable/xen-apply/xen-4.19.6.tar.gz (c95ead2c654b848b...)
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-7.4.4, pluggy-1.4.0 -- /usr/bin/python3
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/ev/tests
+collecting ... collected 1 item
+
+tests/test_subpage_mmio_write.py::test_allowed_writes_land_at_their_offset FAILED [100%]
+
+=================================== FAILURES ===================================
+___________________ test_allowed_writes_land_at_their_offset ___________________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_allowed_writes_land_at_th0')
+
+    def test_allowed_writes_land_at_their_offset(xen_src, tmp_path):
+        gran = h.c_define(xen_src / "xen/arch/x86/include/asm/mm.h",
+                          "MMIO_RO_SUBPAGE_GRAN")
+        (tmp_path / "stubs.h").write_text(STUBS_H.replace("@GRAN@", gran))
+        func = h.c_function(xen_src / "xen/arch/x86/mm.c",
+                            r"static void subpage_mmio_write_emulate\(")
+        exe = h.compile_and_link(tmp_path, "subpage", [
+            ("under_test.c", '#include "stubs.h"\n' + func + WRAPPER,
+             h.XEN_CFLAGS + h.SANITIZE),
+            ("driver.c", DRIVER, h.HARNESS_CFLAGS + h.SANITIZE),
+        ])
+    
+        proc = h.run(exe)
+    
+        h.assert_clean_exit(proc)
+        page = [line for line in proc.stdout.splitlines() if line.startswith("page[")]
+>       assert page == [
+            "page[0x000]: 00 00 00 00 00 00 00 00",  # nothing written at offset 0
+            "page[0x010]: 00 00 00 00 00 00 00 00",  # read-only bytes unchanged
+            "page[0x018]: 11 22 33 44 55 66 77 88",  # 8-byte write at 0x18
+            "page[0x040]: 44 33 22 11",              # 4-byte write at 0x40
+        ], proc.stdout
+E       AssertionError: warning: ignoring write to R/O MMIO 0x01234010 len 1
+E         page[0x000]: 11 22 33 44 55 66 77 88
+E         page[0x010]: 00 00 00 00 00 00 00 00
+E         page[0x018]: 00 00 00 00 00 00 00 00
+E         page[0x040]: 00 00 00 00
+E         
+E       assert ['page[0x000]... 00 00 00 00'] == ['page[0x000]... 44 33 22 11']
+E         At index 0 diff: 'page[0x000]: 11 22 33 44 55 66 77 88' != 'page[0x000]: 00 00 00 00 00 00 00 00'
+E         Full diff:
+E           [
+E         -  'page[0x000]: 00 00 00 00 00 00 00 00',
+E         +  'page[0x000]: 11 22 33 44 55 66 77 88',
+E            'page[0x010]: 00 00 00 00 00 00 00 00',
+E         -  'page[0x018]: 11 22 33 44 55 66 77 88',...
+E         
+E         ...Full output truncated (4 lines hidden), use '-vv' to show
+
+tests/test_subpage_mmio_write.py:140: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_subpage_mmio_write.py::test_allowed_writes_land_at_their_offset
+============================== 1 failed in 1.39s ===============================
+# pytest exit status: 1

@@ -1,0 +1,72 @@
+# 2026-11-30T22:12:01Z daemon sources: 3a8fa68 (3a8fa68); tests/regression: 8256174 (8256174); extra CFLAGS: '-DQDB_VM_MAX_QUEUED=1048576'
+cc -DQDB_VM_MAX_QUEUED=1048576 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I. -I../../include -I../../daemon -I../../fuzz -c -o qdb-regression.o qdb-regression.c
+cc -DQDB_VM_MAX_QUEUED=1048576 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I. -I../../include -I../../daemon -I../../fuzz -Wno-error=sign-compare -Wno-error=unused-parameter -c -o db-cmds.o ../../daemon/db-cmds.c
+../../daemon/db-cmds.c: In function ‘discard_data’:
+../../daemon/db-cmds.c:287:31: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
+  287 |         data_to_read = amount < sizeof(buf) ? amount : sizeof(buf);
+      |                               ^
+../../daemon/db-cmds.c:287:47: warning: operand of ‘?:’ changes signedness from ‘int’ to ‘long unsigned int’ due to unsignedness of other operand [-Wsign-compare]
+  287 |         data_to_read = amount < sizeof(buf) ? amount : sizeof(buf);
+      |                                               ^~~~~~
+../../daemon/db-cmds.c: In function ‘write_client_buffered’:
+../../daemon/db-cmds.c:351:20: warning: comparison of integer expressions of different signedness: ‘int’ and ‘size_t’ {aka ‘long unsigned int’} [-Wsign-compare]
+  351 |     while (written < size) {
+      |                    ^
+../../daemon/db-cmds.c: In function ‘handle_vchan_data’:
+../../daemon/db-cmds.c:722:43: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
+  722 |         if (libvchan_data_ready(d->vchan) < sizeof(untrusted_hdr)) {
+      |                                           ^
+../../daemon/db-cmds.c: In function ‘handle_client_data’:
+../../daemon/db-cmds.c:817:18: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
+  817 |     if (data_len > sizeof(hdr)) {
+      |                  ^
+../../daemon/db-cmds.c: In function ‘handle_client_connect’:
+../../daemon/db-cmds.c:897:50: warning: unused parameter ‘d’ [-Wunused-parameter]
+  897 | int handle_client_connect(struct db_daemon_data *d, struct client *client) {
+      |                           ~~~~~~~~~~~~~~~~~~~~~~~^
+../../daemon/db-cmds.c:897:68: warning: unused parameter ‘client’ [-Wunused-parameter]
+  897 | int handle_client_connect(struct db_daemon_data *d, struct client *client) {
+      |                                                     ~~~~~~~~~~~~~~~^~~~~~
+cc -DQDB_VM_MAX_QUEUED=1048576 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I. -I../../include -I../../daemon -I../../fuzz -c -o db-core.o ../../daemon/db-core.c
+cc -DQDB_VM_MAX_QUEUED=1048576 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I. -I../../include -I../../daemon -I../../fuzz -c -o buffer.o ../../daemon/buffer.c
+cc -o qdb-regression qdb-regression.o db-cmds.o db-core.o buffer.o -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -Wl,--wrap=malloc
+./qdb-regression
+FATAL: OK packet contains some unexpected data
+PASS: vchan OK reply with data is a protocol error
+PASS: vchan OK reply without data is accepted
+PASS: core remove of an empty path reads nothing before it
+CMD_RM requires a non-empty path
+PASS: RM with an empty path returns an error
+PASS: RM of a key and of a directory still works
+malloc(3) failed
+failed to write path /k
+PASS: replacing a value under OOM keeps the old value
+malloc(3) failed
+failed to write path /n
+PASS: a new key under OOM is not created
+CMD_WATCH shouldn't have data field
+PASS: WATCH with data is rejected and the data drained
+CMD_UNWATCH shouldn't have data field
+PASS: UNWATCH with data is rejected and the data drained
+PASS: WATCH and UNWATCH without data are accepted
+PASS: request without a prefilled header
+PASS: request with a partly prefilled header
+invalid message received from client 3
+PASS: path without a NUL is rejected, not truncated
+PASS: 63-character path is accepted
+VM quota exceeded, refusing writes that need more room
+PASS: VM write past its entry quota gets an error, daemon keeps serving
+VM quota exceeded, refusing writes that need more room
+PASS: VM write past its byte quota gets an error, daemon keeps serving
+PASS: dom0 writes still succeed after the VM fills its quota
+PASS: dom0 writes do not use up the VM quota
+VM quota exceeded, refusing writes that need more room
+PASS: a key counts against the VM only while the VM wrote it last
+VM quota exceeded, refusing writes that need more room
+PASS: RM of a directory frees the VM quota
+PASS: VM-side daemon does not limit what dom0 sends
+  check failed at qdb-regression.c:579: buffer_datacount(f.d.vchan_buffer) < QDB_VM_MAX_QUEUED + (int)sizeof(hdr)
+FAIL: VM that does not read its replies gets no more messages handled (exit 3)
+21/22 passed
+make: *** [Makefile:33: check] Error 1
+make-exit=2

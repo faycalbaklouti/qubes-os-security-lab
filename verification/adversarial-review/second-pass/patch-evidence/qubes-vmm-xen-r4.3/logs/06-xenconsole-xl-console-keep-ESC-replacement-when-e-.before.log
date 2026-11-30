@@ -1,0 +1,81 @@
+# tests: tests/test_console_escape.py from 70f35da
+# patches: xen.spec.in order, patch -p1 --fuzz=0, from bdfab84 libxl: use the given backend_domid when /libxl cannot be read
+# tarball: /srv/qubes-lab/runs/2026-11-30-hostile2/scratch/k9-fable/xen-apply/xen-4.19.6.tar.gz (c95ead2c654b848b...)
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-7.4.4, pluggy-1.4.0 -- /usr/bin/python3
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/ev/tests
+collecting ... collected 6 items
+
+tests/test_console_escape.py::test_xenconsole_esc_replacement[default] PASSED [ 16%]
+tests/test_console_escape.py::test_xenconsole_esc_replacement[--escape] FAILED [ 33%]
+tests/test_console_escape.py::test_xenconsole_esc_replacement[-r] PASSED [ 50%]
+tests/test_console_escape.py::test_xl_console_passes_esc_replacement_setting[default] PASSED [ 66%]
+tests/test_console_escape.py::test_xl_console_passes_esc_replacement_setting[-e] FAILED [ 83%]
+tests/test_console_escape.py::test_xl_console_passes_esc_replacement_setting[-r] PASSED [100%]
+
+=================================== FAILURES ===================================
+__________________ test_xenconsole_esc_replacement[--escape] ___________________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_xenconsole_esc_replacemen1')
+options = ('--escape', '^]'), expected = b'A.[31mB.]0;title\x07C\r\n'
+
+    @pytest.mark.parametrize("options, expected", [
+        ((), REPLACED),
+        (("--escape", "^]"), REPLACED),
+        (("-r",), GUEST_OUTPUT),
+    ], ids=["default", "--escape", "-r"])
+    def test_xenconsole_esc_replacement(xen_src, tmp_path, options, expected):
+>       assert console_output(build_xenconsole(xen_src, tmp_path), *options) == expected
+E       AssertionError: assert b'A\x1b[31mB\...itle\x07C\r\n' == b'A.[31mB.]0;title\x07C\r\n'
+E         At index 1 diff: b'\x1b' != b'.'
+E         Full diff:
+E         - b'A.[31mB.]0;title\x07C\r\n'
+E         ?    ^     ^
+E         + b'A\x1b[31mB\x1b]0;title\x07C\r\n'
+E         ?    ^^^^     ^^^^
+
+tests/test_console_escape.py:201: AssertionError
+______________ test_xl_console_passes_esc_replacement_setting[-e] ______________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_xl_console_passes_esc_rep1')
+options = ('-e', '^]'), replace = '1'
+
+    @pytest.mark.parametrize("options, replace", [
+        ((), "1"),
+        (("-e", "^]"), "1"),
+        (("-r",), "0"),
+    ], ids=["default", "-e", "-r"])
+    def test_xl_console_passes_esc_replacement_setting(xen_src, tmp_path, options, replace):
+        exe = build_xl_console(xen_src, tmp_path)
+        env = {k: v for k, v in os.environ.items() if k != "XEN_CONSOLE_REPLACE_ESCAPE"}
+        proc = subprocess.run([str(exe), "console", *options, "7"], capture_output=True,
+                              text=True, timeout=60, env=dict(env, **h.SANITIZER_ENV))
+    
+        h.assert_clean_exit(proc)
+        escape = options[1] if options[:1] == ("-e",) else "(default)"
+>       assert proc.stdout.splitlines() == [
+            f"xenconsole for domain 7, escape {escape}, XEN_CONSOLE_REPLACE_ESCAPE={replace}",
+        ], proc.stdout
+E       AssertionError: xenconsole for domain 7, escape ^], XEN_CONSOLE_REPLACE_ESCAPE=0
+E         
+E       assert ['xenconsole ...ACE_ESCAPE=0'] == ['xenconsole ...ACE_ESCAPE=1']
+E         At index 0 diff: 'xenconsole for domain 7, escape ^], XEN_CONSOLE_REPLACE_ESCAPE=0' != 'xenconsole for domain 7, escape ^], XEN_CONSOLE_REPLACE_ESCAPE=1'
+E         Full diff:
+E         - ['xenconsole for domain 7, escape ^], XEN_CONSOLE_REPLACE_ESCAPE=1']
+E         ?                                                                  ^
+E         + ['xenconsole for domain 7, escape ^], XEN_CONSOLE_REPLACE_ESCAPE=0']
+E         ?                                                                  ^
+
+tests/test_console_escape.py:310: AssertionError
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_console_escape.py::test_xenconsole_esc_replacement[default]
+PASSED tests/test_console_escape.py::test_xenconsole_esc_replacement[-r]
+PASSED tests/test_console_escape.py::test_xl_console_passes_esc_replacement_setting[default]
+PASSED tests/test_console_escape.py::test_xl_console_passes_esc_replacement_setting[-r]
+FAILED tests/test_console_escape.py::test_xenconsole_esc_replacement[--escape]
+FAILED tests/test_console_escape.py::test_xl_console_passes_esc_replacement_setting[-e]
+========================= 2 failed, 4 passed in 2.59s ==========================
+# pytest exit status: 1

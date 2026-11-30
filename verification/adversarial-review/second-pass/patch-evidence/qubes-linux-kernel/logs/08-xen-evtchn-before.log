@@ -1,0 +1,76 @@
+# before: parent 68ffa1e Mark xen-blkback rings active only once they are set up with the tests of a6a9fcf
+# command: python3 -m pytest -v -p no:cacheprovider tests/test_xen_backends_hardening.py -k 'test_evtchn_restricted_descriptor_cannot_bind_static_ports'
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-7.4.4, pluggy-1.4.0 -- /usr/bin/python3
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/ev-before
+collecting ... collected 4 items / 3 deselected / 1 selected
+
+tests/test_xen_backends_hardening.py::test_evtchn_restricted_descriptor_cannot_bind_static_ports FAILED [100%]
+
+=================================== FAILURES ===================================
+__________ test_evtchn_restricted_descriptor_cannot_bind_static_ports __________
+
+kernel = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-08-xen-evtchn-before/linux0')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-08-xen-evtchn-before/test_evtchn_restricted_descrip0')
+
+    def test_evtchn_restricted_descriptor_cannot_bind_static_ports(kernel, tmp_path):
+        evtchn = read(kernel, "drivers/xen/evtchn.c")
+>       run_harness(
+            tmp_path, "xen-evtchn-bind-static",
+            [block(evtchn, "struct per_user_data"),
+             define(evtchn, "UNRESTRICTED_DOMID")],
+            [function(evtchn, "evtchn_ioctl")],
+            {"xen/evtchn.h": read(kernel, "include/uapi/xen/evtchn.h")})
+
+tests/test_xen_backends_hardening.py:191: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-08-xen-evtchn-before/test_evtchn_restricted_descrip0')
+harness = 'xen-evtchn-bind-static'
+defs = ['struct per_user_data {\n\tstruct mutex bind_mutex; /* serialize bind/unbind operations */\n\tstruct rb_root evtchns;...hn_async_queue;\n\tconst char *name;\n\n\tdomid_t restrict_domid;\n};\n', '#define UNRESTRICTED_DOMID ((domid_t)-1)\n']
+code = ['static long evtchn_ioctl(struct file *file,\n\t\t\t unsigned int cmd, unsigned long arg)\n{\n\tint rc;\n\tstruct per...\tbreak;\n\t}\n\n\tdefault:\n\t\trc = -ENOSYS;\n\t\tbreak;\n\t}\n\tmutex_unlock(&u->bind_mutex);\n\n\treturn rc;\n}\n']
+headers = {'xen/evtchn.h': '/* SPDX-License-Identifier: ((GPL-2.0 WITH Linux-syscall-note) OR MIT) */\n/************************...ioctl_evtchn_bind))\nstruct ioctl_evtchn_bind {\n\tunsigned int port;\n};\n\n#endif /* __LINUX_PUBLIC_EVTCHN_H__ */\n'}
+
+    def run_harness(tmp_path, harness, defs, code, headers=None):
+        """Build tests/harness/<harness>.c around the kernel source and run it.
+    
+        The harness includes defs as kernel-defs.inc and code as kernel-code.inc;
+        headers maps include paths to the text of kernel headers.
+        """
+        (tmp_path / "kernel-defs.inc").write_text("".join(defs))
+        (tmp_path / "kernel-code.inc").write_text("".join(code))
+        for rel, text in (headers or {}).items():
+            dest = tmp_path / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(text)
+        exe = tmp_path / harness
+        build = subprocess.run(
+            ["gcc", *CFLAGS, "-I", str(tmp_path),
+             str(TESTS / "harness" / (harness + ".c")), "-o", str(exe)],
+            capture_output=True, text=True)
+        assert build.returncode == 0, build.stdout + build.stderr
+        res = subprocess.run([str(exe)], capture_output=True, text=True,
+                             timeout=120)
+>       assert res.returncode == 0 and res.stdout.endswith("RESULT PASS\n"), \
+            "exit status %d\n%s%s" % (res.returncode, res.stdout, res.stderr)
+E       AssertionError: exit status 1
+E         unrestricted file descriptor
+E           ok      BIND_STATIC binds port 7
+E         file descriptor restricted to domain 5
+E           ok      RESTRICT_DOMID accepted
+E             BIND_STATIC port 9: rc 0, port bound 1
+E           NOT OK  BIND_STATIC refused with -EACCES, nothing bound
+E           ok      BIND_VIRQ refused with -EACCES
+E           ok      BIND_INTERDOMAIN to domain 6 refused with -EACCES
+E           ok      BIND_INTERDOMAIN to domain 5 allowed
+E           ok      bind_mutex released after every ioctl
+E         RESULT FAIL: 1 checks failed
+E         
+E       assert (1 == 0)
+E        +  where 1 = CompletedProcess(args=['/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-08-xen-evtchn-before/test_evtchn_restricted_descrip0/xen-evtchn-bind-static'], returncode=1, stdout='unrestricted file descriptor\n  ok      BIND_STATIC binds port 7\nfile descriptor restricted to domain 5\n  ok      RESTRICT_DOMID accepted\n    BIND_STATIC port 9: rc 0, port bound 1\n  NOT OK  BIND_STATIC refused with -EACCES, nothing bound\n  ok      BIND_VIRQ refused with -EACCES\n  ok      BIND_INTERDOMAIN to domain 6 refused with -EACCES\n  ok      BIND_INTERDOMAIN to domain 5 allowed\n  ok      bind_mutex released after every ioctl\nRESULT FAIL: 1 checks failed\n', stderr='').returncode
+
+tests/test_xen_backends_hardening.py:129: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_xen_backends_hardening.py::test_evtchn_restricted_descriptor_cannot_bind_static_ports
+======================= 1 failed, 3 deselected in 1.67s ========================
+# exit status: 1

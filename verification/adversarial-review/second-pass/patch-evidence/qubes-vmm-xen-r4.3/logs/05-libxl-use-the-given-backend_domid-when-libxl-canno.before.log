@@ -1,0 +1,55 @@
+# tests: tests/test_device_remove.py from bdfab84
+# patches: xen.spec.in order, patch -p1 --fuzz=0, from bb69e4e libxl: fail device removal when the backend path lookup fails
+# tarball: /srv/qubes-lab/runs/2026-11-30-hostile2/scratch/k9-fable/xen-apply/xen-4.19.6.tar.gz (c95ead2c654b848b...)
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-7.4.4, pluggy-1.4.0 -- /usr/bin/python3
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/ev/tests
+collecting ... collected 4 items
+
+tests/test_device_remove.py::test_dom0_removal_uses_the_live_backend_path PASSED [ 25%]
+tests/test_device_remove.py::test_unparseable_backend_path_fails_the_removal_cleanly PASSED [ 50%]
+tests/test_device_remove.py::test_failed_backend_path_lookup_fails_the_removal_cleanly PASSED [ 75%]
+tests/test_device_remove.py::test_driver_domain_removal_uses_the_given_backend_domid FAILED [100%]
+
+=================================== FAILURES ===================================
+___________ test_driver_domain_removal_uses_the_given_backend_domid ____________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_driver_domain_removal_use0')
+
+    def test_driver_domain_removal_uses_the_given_backend_domid(xen_src, tmp_path):
+        # In a backend domain (xl devd), /libxl/<domid> belongs to dom0 and is
+        # not readable; backend_domid is filled in from the backend path.
+        proc = remove(xen_src, tmp_path, 2, 2, "EACCES")
+    
+        h.assert_clean_exit(proc)
+>       assert outcome(proc.stdout) == [
+            "write /local/domain/2/backend/vif/7/0/online = 0",
+            "write /local/domain/2/backend/vif/7/0/state = 5",
+            "wait for /local/domain/2/backend/vif/7/0/state = 6",
+            "returned, backend_domid=2",
+        ], proc.stdout
+E       AssertionError: read /libxl/7/device/vif/0/backend: permission denied
+E         done rc=-3
+E         returned, backend_domid=2
+E         
+E       assert ['done rc=-3'...kend_domid=2'] == ['write /loca...kend_domid=2']
+E         At index 0 diff: 'done rc=-3' != 'write /local/domain/2/backend/vif/7/0/online = 0'
+E         Right contains 2 more items, first extra item: 'wait for /local/domain/2/backend/vif/7/0/state = 6'
+E         Full diff:
+E           [
+E         +  'done rc=-3',
+E         -  'write /local/domain/2/backend/vif/7/0/online = 0',
+E         -  'write /local/domain/2/backend/vif/7/0/state = 5',...
+E         
+E         ...Full output truncated (3 lines hidden), use '-vv' to show
+
+tests/test_device_remove.py:412: AssertionError
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/test_device_remove.py::test_dom0_removal_uses_the_live_backend_path
+PASSED tests/test_device_remove.py::test_unparseable_backend_path_fails_the_removal_cleanly
+PASSED tests/test_device_remove.py::test_failed_backend_path_lookup_fails_the_removal_cleanly
+FAILED tests/test_device_remove.py::test_driver_domain_removal_uses_the_given_backend_domid
+========================= 1 failed, 3 passed in 2.67s ==========================
+# pytest exit status: 1

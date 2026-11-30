@@ -1,0 +1,90 @@
+# old-series-39ce628-with-final-tests
+# tree: 39ce628 fix(xen-backends): resolve adversarial catches (netback ctrl wakeup, privcmd vcpus/get_page UAF, pciback cfg_size) (+ worktree changes: 6 files)
+# command: python3 -m pytest -v -p no:cacheprovider tests/test_xen_backends_hardening.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-7.4.4, pluggy-1.4.0 -- /usr/bin/python3
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/ev-old
+collecting ... collected 5 items
+
+tests/test_xen_backends_hardening.py::test_pciback_config_space_accesses_stay_inside_the_device PASSED [ 20%]
+tests/test_xen_backends_hardening.py::test_netback_ctrl_ring_handles_an_impossible_producer_index FAILED [ 40%]
+tests/test_xen_backends_hardening.py::test_blkback_disconnect_after_a_failed_ring_setup PASSED [ 60%]
+tests/test_xen_backends_hardening.py::test_evtchn_restricted_descriptor_cannot_bind_static_ports PASSED [ 80%]
+tests/test_xen_backends_hardening.py::test_gntalloc_failed_allocation_keeps_the_grant_count PASSED [100%]
+
+=================================== FAILURES ===================================
+_________ test_netback_ctrl_ring_handles_an_impossible_producer_index __________
+
+kernel = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/old-series-39ce628-with-final-tests/linux0')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/old-series-39ce628-with-final-tests/test_netback_ctrl_ring_handles0')
+
+    def test_netback_ctrl_ring_handles_an_impossible_producer_index(kernel, tmp_path):
+        netback = read(kernel, "drivers/net/xen-netback/netback.c")
+        common = read(kernel, "drivers/net/xen-netback/common.h")
+>       run_harness(
+            tmp_path, "xen-netback-ctrl-ring",
+            [block(common, "enum state_bit_shift"),
+             define(common, "XEN_NETBK_MAX_HASH_MAPPING_SIZE")],
+            [function(netback, name) for name in (
+                "xenvif_kick_thread", "xenvif_fatal_tx_err", "make_ctrl_response",
+                "push_ctrl_response", "process_ctrl_request", "xenvif_ctrl_action",
+                "xenvif_ctrl_work_todo", "xenvif_ctrl_irq_fn")] +
+            [function(read(kernel, "drivers/net/xen-netback/interface.c"),
+                      "xenvif_carrier_off")],
+            {"xen/interface/grant_table.h": "/* grant_ref_t: see the harness */\n",
+             "xen/interface/io/ring.h": read(kernel, "include/xen/interface/io/ring.h"),
+             "xen/interface/io/netif.h":
+             read(kernel, "include/xen/interface/io/netif.h")})
+
+tests/test_xen_backends_hardening.py:155: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/old-series-39ce628-with-final-tests/test_netback_ctrl_ring_handles0')
+harness = 'xen-netback-ctrl-ring'
+defs = ['enum state_bit_shift {\n\t/* This bit marks that the vif is connected */\n\tVIF_STATUS_CONNECTED,\n};\n', '#define XEN_NETBK_MAX_HASH_MAPPING_SIZE 128\n']
+code = ['void xenvif_kick_thread(struct xenvif_queue *queue)\n{\n\twake_up(&queue->wq);\n}\n', 'static void xenvif_fatal_tx_e...NAL_CHECK_FOR_REQUESTS(&vif->ctrl, more_to_do);\n\t\tif (!more_to_do)\n\t\t\tbreak;\n\t}\n\tcond_resched();\n}\n', ...]
+headers = {'xen/interface/grant_table.h': '/* grant_ref_t: see the harness */\n', 'xen/interface/io/netif.h': '/* SPDX-License-I...                                            \\\nDEFINE_XEN_FLEX_RING(name)\n\n#endif /* __XEN_PUBLIC_IO_RING_H__ */\n'}
+
+    def run_harness(tmp_path, harness, defs, code, headers=None):
+        """Build tests/harness/<harness>.c around the kernel source and run it.
+    
+        The harness includes defs as kernel-defs.inc and code as kernel-code.inc;
+        headers maps include paths to the text of kernel headers.
+        """
+        (tmp_path / "kernel-defs.inc").write_text("".join(defs))
+        (tmp_path / "kernel-code.inc").write_text("".join(code))
+        for rel, text in (headers or {}).items():
+            dest = tmp_path / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(text)
+        exe = tmp_path / harness
+        build = subprocess.run(
+            ["gcc", *CFLAGS, "-I", str(tmp_path),
+             str(TESTS / "harness" / (harness + ".c")), "-o", str(exe)],
+            capture_output=True, text=True)
+        assert build.returncode == 0, build.stdout + build.stderr
+        res = subprocess.run([str(exe)], capture_output=True, text=True,
+                             timeout=120)
+>       assert res.returncode == 0 and res.stdout.endswith("RESULT PASS\n"), \
+            "exit status %d\n%s%s" % (res.returncode, res.stdout, res.stderr)
+E       AssertionError: exit status 1
+E         a frontend queues a full ring of requests, then 3 more
+E           ok      every request handled and answered
+E           ok      the next 3 requests handled and answered
+E           ok      vif still up, nothing logged
+E         connected vif, the frontend moves req_prod 2^31 slots ahead
+E             netdev_err: Frontend provided bogus ctrl ring req_prod (2147483648 - 0 > 128)
+E             netdev_err: Frontend provided bogus ctrl ring req_prod (2147483648 - 0 > 128)
+E             netdev_err: Frontend provided bogus ctrl ring req_prod (2147483648 - 0 > 128)
+E             netdev_err: Frontend provided bogus ctrl ring req_prod (2147483648 - 0 > 128)
+E             netdev_err: Frontend provided bogus ctrl ring req_prod (2147483648 - 0 > 128)
+E         FAIL: the error path runs again and again: the IRQ handler does not return
+E         
+E       assert (1 == 0)
+E        +  where 1 = CompletedProcess(args=['/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/old-series-39ce628-with-final-tests/test_netback_ctrl_ring_handles0/xen-netback-ctrl-ring'], returncode=1, stdout='a frontend queues a full ring of requests, then 3 more\n  ok      every request handled and answered\n  ok      the next 3 requests handled and answered\n  ok      vif still up, nothing logged\nconnected vif, the frontend moves req_prod 2^31 slots ahead\n    netdev_err: Frontend provided bogus ctrl ring req_prod (2147483648 - 0 > 128)\n    netdev_err: Frontend provided bogus ctrl ring req_prod (2147483648 - 0 > 128)\n    netdev_err: Frontend provided bogus ctrl ring req_prod (2147483648 - 0 > 128)\n    netdev_err: Frontend provided bogus ctrl ring req_prod (2147483648 - 0 > 128)\n    netdev_err: Frontend provided bogus ctrl ring req_prod (2147483648 - 0 > 128)\nFAIL: the error path runs again and again: the IRQ handler does not return\n', stderr='').returncode
+
+tests/test_xen_backends_hardening.py:131: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_xen_backends_hardening.py::test_netback_ctrl_ring_handles_an_impossible_producer_index
+========================= 1 failed, 4 passed in 2.23s ==========================
+# exit status: 1

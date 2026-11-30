@@ -1,0 +1,104 @@
+# before: parent 2829394 kernel-updater: return None when no release matches with the tests of f55918d
+# command: python3 -m pytest -v -p no:cacheprovider tests/test_xen_backends_hardening.py -k 'test_pciback_config_space_accesses_stay_inside_the_device'
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-7.4.4, pluggy-1.4.0 -- /usr/bin/python3
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/ev-before
+collecting ... collected 1 item
+
+tests/test_xen_backends_hardening.py::test_pciback_config_space_accesses_stay_inside_the_device FAILED [100%]
+
+=================================== FAILURES ===================================
+__________ test_pciback_config_space_accesses_stay_inside_the_device ___________
+
+kernel = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-05-xen-pciback-before/linux0')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-05-xen-pciback-before/test_pciback_config_space_acce0')
+
+    def test_pciback_config_space_accesses_stay_inside_the_device(kernel, tmp_path):
+        conf_space = read(kernel, "drivers/xen/xen-pciback/conf_space.c")
+>       run_harness(
+            tmp_path, "xen-pciback-conf-space",
+            [define(read(kernel, "drivers/xen/xen-pciback/conf_space.h"), "OFFSET")],
+            [function(conf_space, name) for name in (
+                "get_mask", "valid_request", "merge_value",
+                "xen_pcibios_err_to_errno", "xen_pcibk_config_read",
+                "xen_pcibk_config_write")],
+            {"xen/interface/io/pciif.h":
+             read(kernel, "include/xen/interface/io/pciif.h")})
+
+tests/test_xen_backends_hardening.py:128: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-05-xen-pciback-before/test_pciback_config_space_acce0')
+harness = 'xen-pciback-conf-space'
+defs = ['#define OFFSET(cfg_entry) ((cfg_entry)->base_offset+(cfg_entry)->field->offset)\n']
+code = ['static inline u32 get_mask(int size)\n{\n\tif (size == 1)\n\t\treturn 0xff;\n\telse if (size == 2)\n\t\treturn 0xfff...\t\t\t\t "device obtained from lspci.\\n", offset, size);\n\t\t}\n\t}\n\n\treturn xen_pcibios_err_to_errno(err);\n}\n']
+headers = {'xen/interface/io/pciif.h': '/* SPDX-License-Identifier: MIT */\n/*\n * PCI Backend/Frontend Common Data Structures &...uint32_t flags;\n\tstruct xen_pci_op op;\n\tstruct xen_pcie_aer_op aer_op;\n};\n\n#endif /* __XEN_PCI_COMMON_H__ */\n'}
+
+    def run_harness(tmp_path, harness, defs, code, headers=None):
+        """Build tests/harness/<harness>.c around the kernel source and run it.
+    
+        The harness includes defs as kernel-defs.inc and code as kernel-code.inc;
+        headers maps include paths to the text of kernel headers.
+        """
+        (tmp_path / "kernel-defs.inc").write_text("".join(defs))
+        (tmp_path / "kernel-code.inc").write_text("".join(code))
+        for rel, text in (headers or {}).items():
+            dest = tmp_path / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(text)
+        exe = tmp_path / harness
+        build = subprocess.run(
+            ["gcc", *CFLAGS, "-I", str(tmp_path),
+             str(TESTS / "harness" / (harness + ".c")), "-o", str(exe)],
+            capture_output=True, text=True)
+        assert build.returncode == 0, build.stdout + build.stderr
+        res = subprocess.run([str(exe)], capture_output=True, text=True,
+                             timeout=120)
+>       assert res.returncode == 0 and res.stdout.endswith("RESULT PASS\n"), \
+            "exit status %d\n%s%s" % (res.returncode, res.stdout, res.stderr)
+E       AssertionError: exit status 1
+E         ok      read  cfg_size  256 offset           0 size 4: ret 0, device accesses 1 (must reach the device)
+E         ok      read  cfg_size  256 offset          60 size 1: ret 0, device accesses 1 (must reach the device)
+E         ok      read  cfg_size  256 offset         252 size 4: ret 0, device accesses 1 (must reach the device)
+E         ok      read  cfg_size  256 offset         254 size 2: ret 0, device accesses 1 (must reach the device)
+E         ok      read  cfg_size  256 offset         255 size 1: ret 0, device accesses 1 (must reach the device)
+E         ok      read  cfg_size 4096 offset         256 size 4: ret 0, device accesses 1 (must reach the device)
+E         ok      read  cfg_size 4096 offset        4092 size 4: ret 0, device accesses 1 (must reach the device)
+E         ok      write cfg_size 4096 offset          16 size 4: ret 0, device accesses 1 (must reach the device)
+E         ok      write cfg_size  256 offset         252 size 4: ret 0, device accesses 1 (must reach the device)
+E             device accessed at offset -4, size 4, outside 0..255
+E         NOT OK  read  cfg_size  256 offset          -4 size 4: ret 0, device accesses 1 (must be refused)
+E             device accessed at offset -1, size 1, outside 0..255
+E         NOT OK  read  cfg_size  256 offset          -1 size 1: ret 0, device accesses 1 (must be refused)
+E             device accessed at offset -2, size 2, outside 0..255
+E         NOT OK  read  cfg_size  256 offset          -2 size 2: ret 0, device accesses 1 (must be refused)
+E             device accessed at offset -2147483648, size 4, outside 0..255
+E         NOT OK  read  cfg_size  256 offset -2147483648 size 4: ret 0, device accesses 1 (must be refused)
+E             device accessed at offset 256, size 4, outside 0..255
+E         NOT OK  read  cfg_size  256 offset         256 size 4: ret 0, device accesses 1 (must be refused)
+E             device accessed at offset 256, size 1, outside 0..255
+E         NOT OK  read  cfg_size  256 offset         256 size 1: ret 0, device accesses 1 (must be refused)
+E             device accessed at offset 2147483644, size 4, outside 0..255
+E         NOT OK  read  cfg_size  256 offset  2147483644 size 4: ret 0, device accesses 1 (must be refused)
+E             device accessed at offset 4096, size 4, outside 0..4095
+E         NOT OK  read  cfg_size 4096 offset        4096 size 4: ret 0, device accesses 1 (must be refused)
+E             device accessed at offset 4096, size 1, outside 0..4095
+E         NOT OK  read  cfg_size 4096 offset        4096 size 1: ret 0, device accesses 1 (must be refused)
+E             device accessed at offset -4096, size 4, outside 0..4095
+E         NOT OK  read  cfg_size 4096 offset       -4096 size 4: ret 0, device accesses 1 (must be refused)
+E             device accessed at offset -4, size 4, outside 0..4095
+E         NOT OK  write cfg_size 4096 offset          -4 size 4: ret 0, device accesses 1 (must be refused)
+E             device accessed at offset 4096, size 2, outside 0..4095
+E         NOT OK  write cfg_size 4096 offset        4096 size 2: ret 0, device accesses 1 (must be refused)
+E             device accessed at offset 256, size 4, outside 0..255
+E         NOT OK  write cfg_size  256 offset         256 size 4: ret 0, device accesses 1 (must be refused)
+E         RESULT FAIL: 13 requests handled wrongly
+E         
+E       assert (1 == 0)
+E        +  where 1 = CompletedProcess(args=['/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-linux-kernel/scratch/pytest-tmp/ev-05-xen-pciback-before/test_pciback_config_space_acce0/xen-pciback-conf-space'], returncode=1, stdout='ok      read  cfg_size  256 offset           0 size 4: ret 0, device accesses 1 (must reach the device)\nok      read  cfg_size  256 offset          60 size 1: ret 0, device accesses 1 (must reach the device)\nok      read  cfg_size  256 offset         252 size 4: ret 0, device accesses 1 (must reach the device)\nok      read  cfg_size  256 offset         254 size 2: ret 0, device accesses 1 (must reach the device)\nok      read  cfg_size  256 offset         255 size 1: ret 0, device accesses 1 (must reach the device)\nok      read  cfg_size 4096 offset         256 size 4: ret 0, device accesses 1 (must reach the device)\nok      read  cfg_size 4096 offset        4092 size 4: ret 0, device accesses 1 (must reach the device)\nok      write cfg_size 4096 offset          16 size 4: ret 0, device accesses 1 (must reach the device)\nok      write cfg_size  256 offset         252 size 4: ret 0, device accesses 1 (must reach the device)\n    device accessed at offset -4, size... 1 (must be refused)\n    device accessed at offset 2147483644, size 4, outside 0..255\nNOT OK  read  cfg_size  256 offset  2147483644 size 4: ret 0, device accesses 1 (must be refused)\n    device accessed at offset 4096, size 4, outside 0..4095\nNOT OK  read  cfg_size 4096 offset        4096 size 4: ret 0, device accesses 1 (must be refused)\n    device accessed at offset 4096, size 1, outside 0..4095\nNOT OK  read  cfg_size 4096 offset        4096 size 1: ret 0, device accesses 1 (must be refused)\n    device accessed at offset -4096, size 4, outside 0..4095\nNOT OK  read  cfg_size 4096 offset       -4096 size 4: ret 0, device accesses 1 (must be refused)\n    device accessed at offset -4, size 4, outside 0..4095\nNOT OK  write cfg_size 4096 offset          -4 size 4: ret 0, device accesses 1 (must be refused)\n    device accessed at offset 4096, size 2, outside 0..4095\nNOT OK  write cfg_size 4096 offset        4096 size 2: ret 0, device accesses 1 (must be refused)\n    device accessed at offset 256, size 4, outside 0..255\nNOT OK  write cfg_size  256 offset         256 size 4: ret 0, device accesses 1 (must be refused)\nRESULT FAIL: 13 requests handled wrongly\n', stderr='').returncode
+
+tests/test_xen_backends_hardening.py:118: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_xen_backends_hardening.py::test_pciback_config_space_accesses_stay_inside_the_device
+============================== 1 failed in 1.66s ===============================
+# exit status: 1

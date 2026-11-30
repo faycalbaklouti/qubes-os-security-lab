@@ -1,0 +1,86 @@
+# NOTE: tests/test_whonix_hardening_final.py is c988068:tests/test_whonix_hardening.py; code under test is 446c543 (old branch tip)
+# worktree: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-core-admin-addon-whonix/scratch/wt-446c543 @ 446c543  core-admin origin/main=afb1946  core-qrexec origin/main=662cbf0
+# cmd: PYTHONPATH=/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-core-admin-addon-whonix/scratch/wt-446c543:/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-core-admin-addon-whonix/scratch/deps/qubes-core-admin:/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-core-admin-addon-whonix/scratch/deps/qubes-core-qrexec /srv/qubes-lab/.venv/bin/python -m pytest -p no:cacheprovider -v tests/test_whonix_hardening_final.py
+/srv/qubes-lab/.venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/qubes-lab/.venv/bin/python
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-core-admin-addon-whonix/scratch/wt-446c543
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 10 items
+
+tests/test_whonix_hardening_final.py::TestWhonixSecurityHardening::test_w10_running_qube_template_switch_applied_at_shutdown PASSED [ 10%]
+tests/test_whonix_hardening_final.py::TestWhonixSecurityHardening::test_w1_rejects_clearnet_netvm_on_anon_ws PASSED [ 20%]
+tests/test_whonix_hardening_final.py::TestWhonixSecurityHardening::test_w2_allows_netvm_chain_through_whonix_gateway FAILED [ 30%]
+tests/test_whonix_hardening_final.py::TestWhonixSecurityHardening::test_w3_policy_restricts_open_dispvm_to_anon_vm_tag PASSED [ 40%]
+tests/test_whonix_hardening_final.py::TestWhonixSecurityHardening::test_w4_feature_set_applies_whonix_updatevm_and_anon_vm_tags PASSED [ 50%]
+tests/test_whonix_hardening_final.py::TestWhonixSecurityHardening::test_w5_whonix_default_gw_honors_inherited_whonix_gw_feature PASSED [ 60%]
+tests/test_whonix_hardening_final.py::TestWhonixSecurityHardening::test_w6_unmarked_default_dispvm_no_keyerror PASSED [ 70%]
+tests/test_whonix_hardening_final.py::TestWhonixSecurityHardening::test_w7_kicksecure_and_whonix_no_mutual_bailout PASSED [ 80%]
+tests/test_whonix_hardening_final.py::TestWhonixSecurityHardening::test_w8_template_switch_to_whonix_sets_whonix_netvm_and_dispvm PASSED [ 90%]
+tests/test_whonix_hardening_final.py::TestWhonixSecurityHardening::test_w9_whonix_template_upgrade_keeps_chosen_netvm_and_dispvm FAILED [100%]
+
+=================================== FAILURES ===================================
+_ TestWhonixSecurityHardening.test_w2_allows_netvm_chain_through_whonix_gateway _
+
+self = <test_whonix_hardening_final.TestWhonixSecurityHardening testMethod=test_w2_allows_netvm_chain_through_whonix_gateway>
+
+    def test_w2_allows_netvm_chain_through_whonix_gateway(self):
+        # "Separate VPN-Gateway" setup: anon-vpn -> sys-vpn -> sys-whonix
+        sys_vpn = FakeVM('sys-vpn', {}, template=self.fed_tpl, netvm=self.sys_whonix, app=self.app)
+        self.app.domains['sys-vpn'] = sys_vpn
+        anon = FakeVM('anon-vpn', {}, template=self.ws_tpl, netvm=sys_vpn, app=self.app)
+>       self.ext.on_ws_netvm_check(anon, 'domain-pre-start')
+
+tests/test_whonix_hardening_final.py:87: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <qubeswhonix.QubesWhonixExtension object at 0x7324abd2f560>
+vm = <[AttributeError('qid') raised in repr()] FakeVM object at 0x7324a77a2c60>
+event = 'domain-pre-start', newvalue = None, _kwargs = {}
+
+    @qubes.ext.handler("property-pre-set:netvm", "domain-pre-start")
+    def on_ws_netvm_check(self, vm, event, newvalue=None, **_kwargs):
+        """Prevent Whonix-Workstation VMs from using a non-Whonix-Gateway NetVM."""
+        if isinstance(vm, qubes.vm.templatevm.TemplateVM):
+            return
+        if not vm.features.check_with_template("whonix-ws", None):
+            return
+        if vm.features.get("whonix-allow-clearnet-netvm", None):
+            return
+        netvm = newvalue if event.startswith("property") else getattr(vm, "netvm", None)
+        if netvm is not None and not netvm.features.check_with_template("whonix-gw", None):
+>           raise qubes.exc.QubesValueError(
+                "Whonix-Workstation NetVM must be a Whonix-Gateway "
+                "(set feature whonix-allow-clearnet-netvm=1 to override)"
+            )
+E           qubes.exc.QubesValueError: Whonix-Workstation NetVM must be a Whonix-Gateway (set feature whonix-allow-clearnet-netvm=1 to override)
+
+qubeswhonix/__init__.py:319: QubesValueError
+_ TestWhonixSecurityHardening.test_w9_whonix_template_upgrade_keeps_chosen_netvm_and_dispvm _
+
+self = <test_whonix_hardening_final.TestWhonixSecurityHardening testMethod=test_w9_whonix_template_upgrade_keeps_chosen_netvm_and_dispvm>
+
+    def test_w9_whonix_template_upgrade_keeps_chosen_netvm_and_dispvm(self):
+        ws17 = FakeTemplateVM('whonix-workstation-17', {'whonix-ws': True})
+        gw17 = FakeTemplateVM('whonix-gateway-17', {'whonix-gw': True})
+        plain_dvm = FakeVM('default-dvm', {}, template=self.fed_tpl, app=self.app)
+        sys_vpn = FakeVM('sys-vpn', {}, template=self.fed_tpl, netvm=self.sys_whonix, app=self.app)
+        for vm in (ws17, gw17, plain_dvm, sys_vpn):
+            self.app.domains[vm.name] = vm
+        # Workstation behind a VPN qube that uses sys-whonix, upgraded 17 -> 18
+        anon = FakeVM('anon-vpn', {}, template=self.ws_tpl, netvm=sys_vpn, app=self.app)
+        self.ext.on_property_set_template(anon, 'property-set:template', 'template', newvalue=self.ws_tpl, oldvalue=ws17)
+        self.assertIn('anon-vm', anon.tags)
+>       self.assertIs(anon.netvm, sys_vpn)
+E       AssertionError: 'sys-whonix' is not <test_whonix_hardening_final.FakeVM object at 0x7324a76e7860>
+
+tests/test_whonix_hardening_final.py:194: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_whonix_hardening_final.py::TestWhonixSecurityHardening::test_w2_allows_netvm_chain_through_whonix_gateway
+FAILED tests/test_whonix_hardening_final.py::TestWhonixSecurityHardening::test_w9_whonix_template_upgrade_keeps_chosen_netvm_and_dispvm
+========================= 2 failed, 8 passed in 0.14s ==========================
+# exit=1

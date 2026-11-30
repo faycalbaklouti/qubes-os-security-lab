@@ -1,0 +1,37 @@
+### Live nft check (nftables v1.0.9, each tree in a fresh network namespace via sudo unshare -n)
+
+=== main (573c5c0)
+## nft -f 1-init -> exit 0
+## nft -f 2-rules -> exit 0
+## running: tables:
+   table ip qubes-firewall
+   table ip6 qubes-firewall
+## nft -f 3-cleanup -> exit 0
+## stopped: tables:
+## stopped: NO qubes-firewall table, forwarded traffic is not filtered by qubes-firewall
+## nft -f 4-restart-init -> exit 0
+## restarted: forward chains: 2  (expect 2: ip + ip6, no duplicates)
+## restarted: 'policy drop' lines in ip forward chain: 1
+
+=== new (9002058)
+## nft -f 1-init -> exit 0
+## nft -f 2-rules -> exit 0
+## running: tables:
+   table ip qubes-firewall
+   table ip6 qubes-firewall
+## nft -f 3-cleanup -> exit 0
+## stopped: tables:
+   table ip qubes-firewall
+   table ip6 qubes-firewall
+## stopped: ip qubes-firewall forward chain:
+   	chain forward {
+   		type filter hook forward priority filter; policy drop;
+   		ct state established,related accept
+   		iifname != "vif*" accept
+   		jump qubes-forward
+   	}
+## stopped: rules left in ip qubes-firewall qubes-forward: 0
+## nft -f 4-restart-init -> exit 0
+## restarted: forward chains: 2  (expect 2: ip + ip6, no duplicates)
+## restarted: 'policy drop' lines in ip forward chain: 1
+### Note: the files exercised here (qubes-rpc/tar2qfile.c, qubesagent/firewall.py, network/*) are byte-identical at the final tip 555d488: git diff a7764c6 555d488 changes only qubesagent/test_rpc_scripts.py (qubesagent/test_rpc_scripts.py )

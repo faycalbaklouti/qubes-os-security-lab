@@ -1,0 +1,86 @@
+# tests: tests/test_ioreq_nospec.py from 9193de0
+# patches: xen.spec.in order, patch -p1 --fuzz=0, from f645cde Add patch 0635: limit the synchronous QMP reader to QMP_MAX_SIZE_RX_BUF
+# tarball: /srv/qubes-lab/runs/2026-11-30-hostile2/scratch/k9-fable/xen-apply/xen-4.19.6.tar.gz (c95ead2c654b848b...)
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-7.4.4, pluggy-1.4.0 -- /usr/bin/python3
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/ev/tests
+collecting ... collected 1 item
+
+tests/test_ioreq_nospec.py::test_get_ioreq_server_masks_the_id FAILED    [100%]
+
+=================================== FAILURES ===================================
+______________________ test_get_ioreq_server_masks_the_id ______________________
+
+xen_src = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/xen-src0/xen-4.19.6')
+tmp_path = PosixPath('/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_get_ioreq_server_masks_th0')
+
+    def test_get_ioreq_server_masks_the_id(xen_src, tmp_path):
+        # The packaged hypervisor config selects the hardened array_index_nospec().
+        assert "CONFIG_SPECULATIVE_HARDEN_ARRAY=y" in \
+            (h.PACKAGING_DIR / "config").read_text().splitlines()
+        nospec = h.c_define(xen_src / "xen/include/xen/nospec.h", "array_index_nospec")
+        assert "array_index_mask_nospec" in nospec, nospec
+        nospec = h.c_function(xen_src / "xen/arch/x86/include/asm/nospec.h",
+                              r"static inline unsigned long array_index_mask_nospec\(") + nospec
+        ioreq = xen_src / "xen/common/ioreq.c"
+        (tmp_path / "stubs.h").write_text(STUBS_H.replace(
+            "@MAX@", h.c_define(xen_src / "xen/include/xen/sched.h", "MAX_NR_IOREQ_SERVERS")))
+        func = (h.c_define(ioreq, "GET_IOREQ_SERVER")
+                + h.c_function(ioreq, r"static struct ioreq_server \*get_ioreq_server\("))
+        exe = h.compile_and_link(tmp_path, "ioreq", [
+            ("under_test.c", UNDER_TEST.replace("@NOSPEC@", nospec).replace("@FUNC@", func),
+             h.XEN_CFLAGS + ["-O2"]),
+            ("driver.c", DRIVER, h.HARNESS_CFLAGS + h.SANITIZE),
+        ])
+    
+        proc = h.run(exe)
+        h.assert_clean_exit(proc)
+        assert proc.stdout.splitlines() == [f"id {i}: its server" for i in range(8)] + [
+            "id 8: NULL", "id 9: NULL"], proc.stdout
+    
+        asm = subprocess.run(["objdump", "-d", "--no-show-raw-insn",
+                              "--disassemble=harness_get", str(tmp_path / "under_test.o")],
+                             capture_output=True, text=True, check=True).stdout
+        print(asm)
+        mnemonics = re.findall(r"^\s*[0-9a-f]+:\s+([a-z]\S*)", asm, re.M)
+>       assert "sbb" in mnemonics, asm
+E       AssertionError: 
+E         /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_get_ioreq_server_masks_th0/under_test.o:     file format elf64-x86-64
+E         
+E         
+E         Disassembly of section .text:
+E         
+E         0000000000000000 <harness_get>:
+E            0:	endbr64
+E            4:	cmp    $0x7,%esi
+E            7:	ja     10 <harness_get+0x10>
+E            9:	mov    %esi,%esi
+E            b:	mov    (%rdi,%rsi,8),%rax
+E            f:	ret
+E           10:	xor    %eax,%eax
+E           12:	ret
+E         
+E       assert 'sbb' in ['endbr64', 'cmp', 'ja', 'mov', 'mov', 'ret', ...]
+
+tests/test_ioreq_nospec.py:93: AssertionError
+----------------------------- Captured stdout call -----------------------------
+
+/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-vmm-xen-r4.3/scratch/pt-ev/test_get_ioreq_server_masks_th0/under_test.o:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000000000 <harness_get>:
+   0:	endbr64
+   4:	cmp    $0x7,%esi
+   7:	ja     10 <harness_get+0x10>
+   9:	mov    %esi,%esi
+   b:	mov    (%rdi,%rsi,8),%rax
+   f:	ret
+  10:	xor    %eax,%eax
+  12:	ret
+
+=========================== short test summary info ============================
+FAILED tests/test_ioreq_nospec.py::test_get_ioreq_server_masks_the_id - Asser...
+============================== 1 failed in 1.94s ===============================
+# pytest exit status: 1

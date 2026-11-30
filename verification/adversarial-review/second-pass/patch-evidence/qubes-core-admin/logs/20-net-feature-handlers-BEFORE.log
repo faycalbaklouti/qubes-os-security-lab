@@ -1,0 +1,132 @@
+# BEFORE: tree af756f0 (rebased series before this change) + new test files from final tip 2c6e671
+# worktree: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-core-admin/scratch/before-fix @ af756f0 security(core-admin): harden paranoid restore policy, fix dead net.fake-* validation handl
+# PYTHONPATH=/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-core-admin/scratch/before-fix:/srv/qubes-lab/repos/qubes-core-qrexec:/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-core-admin/scratch/before-fix/test-packages
+# $ python -m pytest -rA qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_152_fake_ip_features qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_153_fake_ip_feature_reset qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_162_ip6_feature_reset
+/srv/qubes-lab/.venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-core-admin/scratch/before-fix
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 3 items
+
+qubes/tests/vm/mix/net.py .FF                                           [100%]
+
+=================================== FAILURES ===================================
+_ TC_00_NetVMMixin.test_152_fake_ip_features (feature='net.fake-netmask', value='25') _
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_152_fake_ip_features>
+
+    def test_152_fake_ip_features(self):
+        vm = self.get_vm()
+        self.setup_netvms(vm)
+        for feature, value in (
+            ("net.fake-ip", "abcd"),
+            ("net.fake-ip", "10.0.0.1 accept; } #"),
+            ("net.fake-gateway", "10.0.0.1\ntable inet evil {}"),
+            ("net.fake-netmask", "a.b.c.d"),
+            ("net.fake-netmask", "99"),
+            ("net.fake-netmask", "25"),
+        ):
+            with self.subTest(feature=feature, value=value):
+>               with self.assertRaises(qubes.exc.QubesValueError):
+E               AssertionError: QubesValueError not raised
+
+qubes/tests/vm/mix/net.py:361: AssertionError
+_______________ TC_00_NetVMMixin.test_153_fake_ip_feature_reset ________________
+
+    def test_153_fake_ip_feature_reset(self):
+        vm = self.get_vm()
+        self.setup_netvms(vm)
+        reset_ip = mock.Mock(return_value=None)
+        reset_gateway = mock.Mock(return_value=None)
+        self.netvm1.add_handler("property-reset:visible_ip", reset_ip)
+        vm.add_handler("property-reset:visible_gateway", reset_gateway)
+    
+        self.netvm1.features["net.fake-ip"] = "192.168.1.1"
+        self.assertEqual(vm.visible_gateway, "192.168.1.1")
+        reset_ip.assert_called_once()
+        reset_gateway.assert_called_once()
+        reset_ip.reset_mock()
+        reset_gateway.reset_mock()
+    
+        # same value again: nothing changed
+        self.netvm1.features["net.fake-ip"] = "192.168.1.1"
+        reset_ip.assert_not_called()
+        reset_gateway.assert_not_called()
+    
+        del self.netvm1.features["net.fake-ip"]
+        self.assertEqual(vm.visible_gateway, self.netvm1.ip)
+>       reset_ip.assert_called_once()
+
+qubes/tests/vm/mix/net.py:398: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def assert_called_once(self):
+        """assert that the mock was called only once.
+        """
+        if not self.call_count == 1:
+            msg = ("Expected '%s' to have been called once. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'mock' to have been called once. Called 0 times.
+
+/usr/lib/python3.12/unittest/mock.py:923: AssertionError
+_________________ TC_00_NetVMMixin.test_162_ip6_feature_reset __________________
+
+    def test_162_ip6_feature_reset(self):
+        vm = self.get_vm()
+        self.setup_netvms(vm)
+        reset_ip6 = mock.Mock(return_value=None)
+        reset_gateway6 = mock.Mock(return_value=None)
+        self.netvm1.add_handler("property-reset:visible_ip6", reset_ip6)
+        vm.add_handler("property-reset:visible_gateway6", reset_gateway6)
+    
+        self.netvm1.features["ipv6"] = True
+        self.assertIsNotNone(vm.visible_gateway6)
+        reset_ip6.assert_called_once()
+        reset_gateway6.assert_called_once()
+        reset_ip6.reset_mock()
+        reset_gateway6.reset_mock()
+    
+        del self.netvm1.features["ipv6"]
+        self.assertIsNone(vm.visible_gateway6)
+>       reset_ip6.assert_called_once()
+
+qubes/tests/vm/mix/net.py:442: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def assert_called_once(self):
+        """assert that the mock was called only once.
+        """
+        if not self.call_count == 1:
+            msg = ("Expected '%s' to have been called once. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'mock' to have been called once. Called 0 times.
+
+/usr/lib/python3.12/unittest/mock.py:923: AssertionError
+=============================== warnings summary ===============================
+qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_152_fake_ip_features
+  /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-core-admin/scratch/before-fix/qubes/tests/__init__.py:516: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+==================================== PASSES ====================================
+__________________ TC_00_NetVMMixin.test_152_fake_ip_features __________________
+----------------------------- Captured stdout call -----------------------------
+u
+=========================== short test summary info ============================
+PASSED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_152_fake_ip_features
+SUBFAILED(feature='net.fake-netmask', value='25') qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_152_fake_ip_features
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_153_fake_ip_feature_reset
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_162_ip6_feature_reset
+==================== 3 failed, 1 passed, 1 warning in 0.38s ====================
+# exit code: 1

@@ -1,0 +1,255 @@
+# label=before-u2f-hunks-removed worktree=/srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-desktop-linux-manager/scratch/wt-old HEAD=937e8d2858906a8660da22b7682c2d2209e84d46 date=2026-11-30T19:13:09Z
+# tree state: 
+# cmd: xvfb-run -a python3 -m pytest -p no:cacheprovider -vv -rA qubes_config/tests/test_usb_devices.py
+/srv/qubes-lab/.venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/qubes-lab/.venv/bin/python
+rootdir: /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-desktop-linux-manager/scratch/wt-old
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 28 items
+
+qubes_config/tests/test_usb_devices.py::test_input_devices_simple_policy PASSED [  3%]
+qubes_config/tests/test_usb_devices.py::test_input_devices_complex_policy PASSED [  7%]
+qubes_config/tests/test_usb_devices.py::test_input_devices_no_policy_one_usb PASSED [ 10%]
+qubes_config/tests/test_usb_devices.py::test_input_devices_faulty_policy_lines PASSED [ 14%]
+qubes_config/tests/test_usb_devices.py::test_input_devices_faulty_policy_lines_2 PASSED [ 17%]
+qubes_config/tests/test_usb_devices.py::test_input_devices_no_usbvm PASSED [ 21%]
+qubes_config/tests/test_usb_devices.py::test_input_devices_faulty_policy_err PASSED [ 25%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_init PASSED     [ 28%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_init_disable PASSED [ 32%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_init_no_u2f_in_sysub PASSED [ 35%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_no_usb_vm PASSED [ 39%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_init_policy PASSED [ 42%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_init_no_policy PASSED [ 46%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_init_policy_2 PASSED [ 50%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_init_policy_mismatch PASSED [ 53%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_2_usbvms PASSED [ 57%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_2_usbvms_switch PASSED [ 60%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_2_usbvms_broken PASSED [ 64%]
+qubes_config/tests/test_usb_devices.py::test_u2f_unsaved_reset PASSED    [ 67%]
+qubes_config/tests/test_usb_devices.py::test_u2f_save_disable FAILED     [ 71%]
+qubes_config/tests/test_usb_devices.py::test_u2f_save_service PASSED     [ 75%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_save_complex PASSED [ 78%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_save_complex_2 FAILED [ 82%]
+qubes_config/tests/test_usb_devices.py::test_u2f_handler_add_without_service PASSED [ 85%]
+qubes_config/tests/test_usb_devices.py::test_devices_handler_unsaved PASSED [ 89%]
+qubes_config/tests/test_usb_devices.py::test_devices_handler_detect_usbvms PASSED [ 92%]
+qubes_config/tests/test_usb_devices.py::test_devices_handler_save_reset PASSED [ 96%]
+qubes_config/tests/test_usb_devices.py::test_devices_handler_no_sys_usb PASSED [100%]
+
+=================================== FAILURES ===================================
+____________________________ test_u2f_save_disable _____________________________
+
+test_qapp = <qubesadmin.tests.mock_app.MockQubesComplete object at 0x7b21b8f6eed0>
+test_policy_manager = <qubes_config.global_config.policy_manager.PolicyManager object at 0x7b21b9b92a50>
+real_builder = <Gtk.Builder object at 0x7b21bc9cc1c0 (GtkBuilder at 0x1013c3f0)>
+
+    def test_u2f_save_disable(test_qapp, test_policy_manager, real_builder):
+        sys_usb = test_qapp.domains["sys-usb"]
+        handler = U2FPolicyHandler(test_qapp, test_policy_manager, real_builder, {sys_usb})
+    
+        handler.enable_check.set_active(False)
+    
+        with patch.object(handler.policy_manager, "save_rules") as mock_save, patch(
+            "qubes_config.global_config.usb_devices.apply_feature_change"
+        ) as mock_apply:
+            handler.save()
+    
+            mock_apply.assert_called_with(
+                test_qapp.domains["test-vm"], handler.SERVICE_FEATURE, None
+            )
+            assert len(mock_apply.mock_calls) == 1
+    
+            expected_rules = handler.policy_manager.text_to_rules("""
+    u2f.Authenticate * @anyvm @anyvm deny
+    u2f.Register * @anyvm @anyvm deny
+    policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+    """)
+            assert len(mock_save.mock_calls) == 1
+            _, rules, _ = mock_save.mock_calls[0].args
+>           assert [str(rule) for rule in expected_rules] == [str(rule) for rule in rules]
+E           AssertionError: assert ['u2f.Authenticate\t*\t@anyvm\t@anyvm\tdeny', 'u2f.Register\t*\t@anyvm\t@anyvm\tdeny', 'policy.RegisterArgument\t+u2f.Register\t@anyvm\t@anyvm\tdeny'] == ['u2f.Authenticate\t*\t@anyvm\t@anyvm\tdeny', 'u2f.Register\t*\t@anyvm\t@anyvm\tdeny', 'policy.RegisterArgument\t+u2f.Authenticate\t@anyvm\t@anyvm\tdeny', 'policy.RegisterArgument\t+u2f.Register\t@anyvm\t@anyvm\tdeny']
+E             
+E             At index 2 diff: 'policy.RegisterArgument\t+u2f.Register\t@anyvm\t@anyvm\tdeny' != 'policy.RegisterArgument\t+u2f.Authenticate\t@anyvm\t@anyvm\tdeny'
+E             Right contains one more item: 'policy.RegisterArgument\t+u2f.Register\t@anyvm\t@anyvm\tdeny'
+E             
+E             Full diff: (-: missing in left side, +: extra in left side)
+E               [
+E                   'u2f.Authenticate\t*\t@anyvm\t@anyvm\tdeny',
+E                   'u2f.Register\t*\t@anyvm\t@anyvm\tdeny',
+E             -     'policy.RegisterArgument\t+u2f.Authenticate\t@anyvm\t@anyvm\tdeny',
+E                   'policy.RegisterArgument\t+u2f.Register\t@anyvm\t@anyvm\tdeny',
+E               ]
+
+qubes_config/tests/test_usb_devices.py:753: AssertionError
+----------------------------- Captured stderr call -----------------------------
+
+(__main__.py:447204): Gtk-WARNING **: 19:13:12.193: Cannot connect attribute 'background' for cell renderer class 'GtkCellRendererPixbuf' since attribute does not exist
+
+(__main__.py:447204): Gtk-WARNING **: 19:13:12.193: Cannot connect attribute 'foreground' for cell renderer class 'GtkCellRendererPixbuf' since attribute does not exist
+_______________________ test_u2f_handler_save_complex_2 ________________________
+
+test_qapp = <qubesadmin.tests.mock_app.MockQubesComplete object at 0x7b21b8cd6480>
+test_policy_manager = <qubes_config.global_config.policy_manager.PolicyManager object at 0x7b21b89e8d40>
+real_builder = <Gtk.Builder object at 0x7b21b8b3a380 (GtkBuilder at 0x10d33050)>
+
+    def test_u2f_handler_save_complex_2(test_qapp, test_policy_manager, real_builder):
+        sys_usb = test_qapp.domains["sys-usb"]
+        testvm = test_qapp.domains["test-vm"]
+        fedora35 = test_qapp.domains["fedora-35"]
+        test_qapp.expected_calls[
+            (
+                "test-vm",
+                "admin.vm.feature.Get",
+                U2FPolicyHandler.SERVICE_FEATURE,
+                None,
+            )
+        ] = (
+            b"2\x00QubesFeatureNotFoundError\x00\x00"
+            + str(U2FPolicyHandler.SERVICE_FEATURE).encode()
+            + b"\x00"
+        )
+    
+        handler = U2FPolicyHandler(test_qapp, test_policy_manager, real_builder, {sys_usb})
+    
+        assert not handler.enable_check.get_active()
+    
+        handler.enable_check.set_active(True)
+        handler.enable_some_handler.add_selected_vm(testvm)
+        handler.enable_some_handler.add_selected_vm(fedora35)
+    
+        handler.register_check.set_active(True)
+        handler.register_some_radio.set_active(True)
+        handler.register_some_handler.add_selected_vm(fedora35)
+        handler.register_some_handler.add_selected_vm(testvm)
+    
+        handler.blanket_check.set_active(False)
+    
+        with patch.object(handler.policy_manager, "save_rules") as mock_save, patch(
+            "qubes_config.global_config.usb_devices.apply_feature_change"
+        ) as mock_apply:
+            handler.save()
+    
+            assert (
+                call(test_qapp.domains["test-vm"], handler.SERVICE_FEATURE, True)
+                in mock_apply.mock_calls
+            )
+            assert (
+                call(test_qapp.domains["fedora-35"], handler.SERVICE_FEATURE, True)
+                in mock_apply.mock_calls
+            )
+            assert len(mock_apply.mock_calls) == 3
+    
+            expected_rules = handler.policy_manager.text_to_rules("""
+    u2f.Register * fedora-35 sys-usb allow
+    u2f.Register * test-vm sys-usb allow
+    policy.RegisterArgument +u2f.Authenticate sys-usb @anyvm allow target=dom0
+    """)
+            assert len(mock_save.mock_calls) == 1
+            _, rules, _ = mock_save.mock_calls[0].args
+>           assert [str(rule) for rule in expected_rules] == [str(rule) for rule in rules]
+E           AssertionError: assert ['u2f.Register\t*\tfedora-35\tsys-usb\tallow', 'u2f.Register\t*\ttest-vm\tsys-usb\tallow', 'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\t@anyvm\tallow target=dom0'] == ['u2f.Register\t*\tfedora-35\tsys-usb\tallow', 'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\tfedora-35\tallow target=dom0', 'u2f.Register\t*\ttest-vm\tsys-usb\tallow', 'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\ttest-vm\tallow target=dom0']
+E             
+E             At index 1 diff: 'u2f.Register\t*\ttest-vm\tsys-usb\tallow' != 'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\tfedora-35\tallow target=dom0'
+E             Right contains one more item: 'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\ttest-vm\tallow target=dom0'
+E             
+E             Full diff: (-: missing in left side, +: extra in left side)
+E               [
+E                   'u2f.Register\t*\tfedora-35\tsys-usb\tallow',
+E             -     'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\tfedora-35\tallow '
+E             -     'target=dom0',
+E                   'u2f.Register\t*\ttest-vm\tsys-usb\tallow',
+E             -     'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\ttest-vm\tallow '
+E             ?                                                           ^^^^^
+E             +     'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\t@anyvm\tallow '
+E             ?                                                           ^^^^
+E                   'target=dom0',
+E               ]
+
+qubes_config/tests/test_usb_devices.py:893: AssertionError
+----------------------------- Captured stderr call -----------------------------
+
+(__main__.py:447204): Gtk-WARNING **: 19:13:12.529: Cannot connect attribute 'background' for cell renderer class 'GtkCellRendererPixbuf' since attribute does not exist
+
+(__main__.py:447204): Gtk-WARNING **: 19:13:12.529: Cannot connect attribute 'foreground' for cell renderer class 'GtkCellRendererPixbuf' since attribute does not exist
+=============================== warnings summary ===============================
+qubes_config/tests/test_usb_devices.py: 27 warnings
+  /srv/qubes-lab/runs/2026-11-30-hostile2/improve/qubes-desktop-linux-manager/scratch/wt-old/qubes_config/global_config/global_config.py:343: Warning: ../../../gobject/gsignal.c:1645: signal "rules-changed" already exists in the 'GtkListBox' class ancestry
+    GObject.signal_new(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+==================================== PASSES ====================================
+____________________________ test_u2f_save_service _____________________________
+----------------------------- Captured stderr call -----------------------------
+
+(__main__.py:447204): Gtk-WARNING **: 19:13:12.315: Cannot connect attribute 'background' for cell renderer class 'GtkCellRendererPixbuf' since attribute does not exist
+
+(__main__.py:447204): Gtk-WARNING **: 19:13:12.315: Cannot connect attribute 'foreground' for cell renderer class 'GtkCellRendererPixbuf' since attribute does not exist
+________________________ test_u2f_handler_save_complex _________________________
+----------------------------- Captured stderr call -----------------------------
+
+(__main__.py:447204): Gtk-WARNING **: 19:13:12.422: Cannot connect attribute 'background' for cell renderer class 'GtkCellRendererPixbuf' since attribute does not exist
+
+(__main__.py:447204): Gtk-WARNING **: 19:13:12.422: Cannot connect attribute 'foreground' for cell renderer class 'GtkCellRendererPixbuf' since attribute does not exist
+=========================== short test summary info ============================
+PASSED qubes_config/tests/test_usb_devices.py::test_input_devices_simple_policy
+PASSED qubes_config/tests/test_usb_devices.py::test_input_devices_complex_policy
+PASSED qubes_config/tests/test_usb_devices.py::test_input_devices_no_policy_one_usb
+PASSED qubes_config/tests/test_usb_devices.py::test_input_devices_faulty_policy_lines
+PASSED qubes_config/tests/test_usb_devices.py::test_input_devices_faulty_policy_lines_2
+PASSED qubes_config/tests/test_usb_devices.py::test_input_devices_no_usbvm
+PASSED qubes_config/tests/test_usb_devices.py::test_input_devices_faulty_policy_err
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_handler_init
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_handler_init_disable
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_handler_init_no_u2f_in_sysub
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_handler_no_usb_vm
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_handler_init_policy
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_handler_init_no_policy
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_handler_init_policy_2
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_handler_init_policy_mismatch
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_handler_2_usbvms
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_handler_2_usbvms_switch
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_handler_2_usbvms_broken
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_unsaved_reset
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_save_service
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_handler_save_complex
+PASSED qubes_config/tests/test_usb_devices.py::test_u2f_handler_add_without_service
+PASSED qubes_config/tests/test_usb_devices.py::test_devices_handler_unsaved
+PASSED qubes_config/tests/test_usb_devices.py::test_devices_handler_detect_usbvms
+PASSED qubes_config/tests/test_usb_devices.py::test_devices_handler_save_reset
+PASSED qubes_config/tests/test_usb_devices.py::test_devices_handler_no_sys_usb
+FAILED qubes_config/tests/test_usb_devices.py::test_u2f_save_disable - AssertionError: assert ['u2f.Authenticate\t*\t@anyvm\t@anyvm\tdeny', 'u2f.Register\t*\t@anyvm\t@anyvm\tdeny', 'policy.RegisterArgument\t+u2f.Register\t@anyvm\t@anyvm\tdeny'] == ['u2f.Authenticate\t*\t@anyvm\t@anyvm\tdeny', 'u2f.Register\t*\t@anyvm\t@anyvm\tdeny', 'policy.RegisterArgument\t+u2f.Authenticate\t@anyvm\t@anyvm\tdeny', 'policy.RegisterArgument\t+u2f.Register\t@anyvm\t@anyvm\tdeny']
+  
+  At index 2 diff: 'policy.RegisterArgument\t+u2f.Register\t@anyvm\t@anyvm\tdeny' != 'policy.RegisterArgument\t+u2f.Authenticate\t@anyvm\t@anyvm\tdeny'
+  Right contains one more item: 'policy.RegisterArgument\t+u2f.Register\t@anyvm\t@anyvm\tdeny'
+  
+  Full diff: (-: missing in left side, +: extra in left side)
+    [
+        'u2f.Authenticate\t*\t@anyvm\t@anyvm\tdeny',
+        'u2f.Register\t*\t@anyvm\t@anyvm\tdeny',
+  -     'policy.RegisterArgument\t+u2f.Authenticate\t@anyvm\t@anyvm\tdeny',
+        'policy.RegisterArgument\t+u2f.Register\t@anyvm\t@anyvm\tdeny',
+    ]
+FAILED qubes_config/tests/test_usb_devices.py::test_u2f_handler_save_complex_2 - AssertionError: assert ['u2f.Register\t*\tfedora-35\tsys-usb\tallow', 'u2f.Register\t*\ttest-vm\tsys-usb\tallow', 'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\t@anyvm\tallow target=dom0'] == ['u2f.Register\t*\tfedora-35\tsys-usb\tallow', 'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\tfedora-35\tallow target=dom0', 'u2f.Register\t*\ttest-vm\tsys-usb\tallow', 'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\ttest-vm\tallow target=dom0']
+  
+  At index 1 diff: 'u2f.Register\t*\ttest-vm\tsys-usb\tallow' != 'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\tfedora-35\tallow target=dom0'
+  Right contains one more item: 'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\ttest-vm\tallow target=dom0'
+  
+  Full diff: (-: missing in left side, +: extra in left side)
+    [
+        'u2f.Register\t*\tfedora-35\tsys-usb\tallow',
+  -     'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\tfedora-35\tallow '
+  -     'target=dom0',
+        'u2f.Register\t*\ttest-vm\tsys-usb\tallow',
+  -     'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\ttest-vm\tallow '
+  ?                                                           ^^^^^
+  +     'policy.RegisterArgument\t+u2f.Authenticate\tsys-usb\t@anyvm\tallow '
+  ?                                                           ^^^^
+        'target=dom0',
+    ]
+================== 2 failed, 26 passed, 27 warnings in 3.09s ===================
+# exit=1
