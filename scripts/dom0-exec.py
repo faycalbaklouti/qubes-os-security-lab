@@ -24,7 +24,7 @@ try:
 except socket.timeout:
     pass
 
-payload = f"printf '%s\\n' '{begin_mark}'; ( {cmd} ); rc=$?; printf '\\n%s:%d\\n' '{end_mark}' \"$rc\"\n"
+payload = f"printf '__BEGIN_%s__\\n' '{tag}'; (\n{cmd}\n); rc=$?; printf '\\n%s:%d\\n' '{end_mark}' \"$rc\"\n"
 s.sendall(payload.encode())
 
 buf = ""

@@ -1,8 +1,8 @@
 From 0fdf7f85c47fcfabf78b18991f3f9abf2c8233b8 Mon Sep 17 00:00:00 2001
 From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
 Date: Mon, 30 Nov 2026 01:58:03 +0000
-Subject: [PATCH] security(qui-devices): escape untrusted device names in dom0
- notifications, ask-to-attach dialog, and tray labels
+Subject: [PATCH 1/2] security(qui-devices): escape untrusted device names in
+ dom0 notifications, ask-to-attach dialog, and tray labels
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
@@ -124,6 +124,109 @@ index 0000000..ab6b8cf
 +    assert "<span" not in captured["body"]
 +    assert "<a " not in captured["body"]
 +    assert "&lt;span" in captured["body"]
+-- 
+2.43.0
+
+
+From 937e8d2858906a8660da22b7682c2d2209e84d46 Mon Sep 17 00:00:00 2001
+From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
+Date: Mon, 30 Nov 2026 15:02:01 +0000
+Subject: [PATCH 2/2] security(desktop-linux-manager): fix U2F
+ deny_all/per-qube RegisterArgument scope and escape untrusted device names in
+ GTK markup
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../global_config/device_attachments.py         | 11 +++++++----
+ qubes_config/global_config/usb_devices.py       | 17 +++++++++--------
+ qui/devices/actionable_widgets.py               |  2 +-
+ 3 files changed, 17 insertions(+), 13 deletions(-)
+
+diff --git a/qubes_config/global_config/device_attachments.py b/qubes_config/global_config/device_attachments.py
+index cac27dd..a1c9196 100644
+--- a/qubes_config/global_config/device_attachments.py
++++ b/qubes_config/global_config/device_attachments.py
+@@ -50,7 +50,7 @@ import qubesadmin.vm
+ import qubesadmin.exc
+ 
+ gi.require_version("Gtk", "3.0")
+-from gi.repository import Gtk, Pango
++from gi.repository import GLib, Gtk, Pango
+ 
+ import gettext
+ 
+@@ -740,16 +740,19 @@ class AssignmentWrapper:
+         if not self.device_identity_required:
+             # we are at port
+             return _("Any {} device attached to <b>{}</b> ").format(
+-                self.device.devclass, str(self.port)
++                GLib.markup_escape_text(str(self.device.devclass)),
++                GLib.markup_escape_text(str(self.port)),
+             )
+         # device ID required
+         if self.port_required:
+             return "<b>({}) {}</b> ".format(
+-                str(self.device.port_id), self.device.long_name
++                GLib.markup_escape_text(str(self.device.port_id)),
++                GLib.markup_escape_text(str(self.device.long_name)),
+             )
+ 
+         return "<b>({}) {}</b> ".format(
+-            self.device.backend_domain, self.device.long_name
++            GLib.markup_escape_text(str(self.device.backend_domain)),
++            GLib.markup_escape_text(str(self.device.long_name)),
+         )
+ 
+     def remove(self):
+diff --git a/qubes_config/global_config/usb_devices.py b/qubes_config/global_config/usb_devices.py
+index dda5fb3..f772a80 100644
+--- a/qubes_config/global_config/usb_devices.py
++++ b/qubes_config/global_config/usb_devices.py
+@@ -267,6 +267,7 @@ class U2FPolicyHandler:
+         self.deny_all_policy = """
+ u2f.Authenticate * @anyvm @anyvm deny
+ u2f.Register * @anyvm @anyvm deny
++policy.RegisterArgument +u2f.Authenticate @anyvm @anyvm deny
+ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+ """
+ 
+@@ -629,15 +630,15 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+                             action="allow",
+                         )
+                     )
+-                rules.append(
+-                    self.policy_manager.new_rule(
+-                        service=self.POLICY_REGISTER_POLICY,
+-                        argument=f"+{self.AUTH_POLICY}",
+-                        source=str(sys_usb),
+-                        target="@anyvm",
+-                        action="allow target=dom0",
++                    rules.append(
++                        self.policy_manager.new_rule(
++                            service=self.POLICY_REGISTER_POLICY,
++                            argument=f"+{self.AUTH_POLICY}",
++                            source=str(sys_usb),
++                            target=str(vm),
++                            action="allow target=dom0",
++                        )
+                     )
+-                )
+ 
+         if self.blanket_check.get_active():
+             for vm in self.blanket_handler.selected_vms:
+diff --git a/qui/devices/actionable_widgets.py b/qui/devices/actionable_widgets.py
+index a38dc40..679583c 100644
+--- a/qui/devices/actionable_widgets.py
++++ b/qui/devices/actionable_widgets.py
+@@ -550,7 +550,7 @@ class MainDeviceWidget(ActionableWidget, Gtk.Grid):
+ 
+         self.device_label = Gtk.Label(xalign=0)
+ 
+-        label_markup = device.name
++        label_markup = GLib.markup_escape_text(str(device.name))
+         if (
+             device.connection_timestamp
+             and int(time.monotonic() - device.connection_timestamp) < 120
 -- 
 2.43.0
 

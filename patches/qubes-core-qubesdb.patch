@@ -1,7 +1,7 @@
 From b24b35c24e5c0984dc7d0871f90fcbe92da4ed5d Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:00:12 +0000
-Subject: [PATCH 1/2] daemon: harden message validation and value replacement
+Subject: [PATCH 1/3] daemon: harden message validation and value replacement
 
 - reject empty RM paths in the handler and guard zero-length paths in
   qubesdb_remove() before indexing path[len - 1]
@@ -663,7 +663,7 @@ index 0000000..da0805c
 From df548f2c8270e058f6d254113eb2e9a5fe39fe8a Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 01:20:34 +0000
-Subject: [PATCH 2/2] security(qubesdb): cap vchan buffer_append with overflow
+Subject: [PATCH 2/3] security(qubesdb): cap vchan buffer_append with overflow
  checks and bound per-VM DB entries/bytes
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
@@ -925,6 +925,145 @@ index 0000000..6618d44
 +    printf("PASS_QUBESDB_CAPS_ASAN\n");
 +    return 0;
 +}
+-- 
+2.43.0
+
+
+From 744b16280ec520d6ea1ad7a1e3455176d8680a9d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 14:30:03 +0000
+Subject: [PATCH 3/3] fix(qubesdb): check buffer_append return values across
+ all callers and cap per-DB watches
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ daemon/db-cmds.c          | 11 ++++-------
+ daemon/db-core.c          |  6 ++++++
+ daemon/qubesdb_internal.h |  2 ++
+ tests/test_qubesdb_caps.c |  9 +++++++++
+ 4 files changed, 21 insertions(+), 7 deletions(-)
+
+diff --git a/daemon/db-cmds.c b/daemon/db-cmds.c
+index 7a24d3d..b5c10b2 100644
+--- a/daemon/db-cmds.c
++++ b/daemon/db-cmds.c
+@@ -194,8 +194,7 @@ int write_vchan_or_client(struct db_daemon_data *d, struct client *c,
+             if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                 /* receiver doesn't have space for more data,
+                  * buffer actual requested data and exit */
+-                buffer_append(write_queue, data, data_len);
+-                return 1;
++                return buffer_append(write_queue, data, data_len);
+             }
+             perror("vchan/client write");
+             return 0;
+@@ -215,8 +214,7 @@ int write_vchan_or_client(struct db_daemon_data *d, struct client *c,
+             if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                 /* receiver doesn't have space for more data,
+                  * buffer remaining requested data and exit */
+-                buffer_append(write_queue, data+count, data_len-count);
+-                return 1;
++                return buffer_append(write_queue, data+count, data_len-count);
+             }
+             perror("vchan/client write");
+             return 0;
+@@ -333,8 +331,7 @@ int write_client_buffered(struct client *client, char *buf, size_t size) {
+         ret = write(client->fd, buffer_data(client->write_queue), buf_datacount);
+         if (ret < 0) {
+             if (errno == EAGAIN || errno == EWOULDBLOCK) {
+-                buffer_append(client->write_queue, buf, size);
+-                ret = 0;
++                ret = buffer_append(client->write_queue, buf, size) ? 0 : -1;
+                 goto out;
+             } else {
+                 /* discard the data, then probably close socket */
+@@ -352,7 +349,7 @@ int write_client_buffered(struct client *client, char *buf, size_t size) {
+         ret = write(client->fd, buf+written, size-written);
+         if (ret < 0) {
+             if (errno == EAGAIN || errno == EWOULDBLOCK) {
+-                buffer_append(client->write_queue, buf+written, size-written);
++                ret = buffer_append(client->write_queue, buf+written, size-written) ? 0 : -1;
+                 goto out;
+             } else {
+                 perror("client write");
+diff --git a/daemon/db-core.c b/daemon/db-core.c
+index d981399..83519e2 100644
+--- a/daemon/db-core.c
++++ b/daemon/db-core.c
+@@ -39,6 +39,7 @@ struct qubesdb *qubesdb_init(send_watch_notify_t send_notify_func) {
+     db->send_watch_notify = send_notify_func;
+     db->entries_count = 0;
+     db->total_value_bytes = 0;
++    db->watches_count = 0;
+ 
+     return db;
+ }
+@@ -226,6 +227,8 @@ int qubesdb_add_watch(struct qubesdb *db, char *path,
+         struct client *client) {
+     struct qubesdb_watch *new_watch;
+ 
++    if (db->watches_count >= QDB_MAX_WATCHES)
++        return 0;
+     new_watch = calloc(1,sizeof(*new_watch));
+     if (!new_watch) {
+         return 0;
+@@ -233,6 +236,7 @@ int qubesdb_add_watch(struct qubesdb *db, char *path,
+     new_watch->next = db->watches;
+     db->watches = new_watch;
+     new_watch->client = client;
++    db->watches_count++;
+     /* path already verified by caller */
+ #ifndef _WIN32
+     strncpy(new_watch->path, path, QDB_MAX_PATH - 1);
+@@ -262,6 +266,8 @@ int qubesdb_remove_watch(struct qubesdb *db, char *path,
+             tmp_watch = watch;
+             watch = watch->next;
+             free(tmp_watch);
++            if (db->watches_count > 0)
++                db->watches_count--;
+             anything_removed = 1;
+             if (path)
+                 /* remove only one matching entry */
+diff --git a/daemon/qubesdb_internal.h b/daemon/qubesdb_internal.h
+index aae77f2..01b840e 100644
+--- a/daemon/qubesdb_internal.h
++++ b/daemon/qubesdb_internal.h
+@@ -52,6 +52,7 @@ struct qubesdb_watch {
+ 
+ #define QDB_MAX_ENTRIES 16384
+ #define QDB_MAX_TOTAL_BYTES (16 * 1024 * 1024)
++#define QDB_MAX_WATCHES 4096
+ 
+ struct qubesdb {
+     struct qubesdb_entry *entries;
+@@ -59,6 +60,7 @@ struct qubesdb {
+     send_watch_notify_t send_watch_notify;
+     size_t entries_count;
+     size_t total_value_bytes;
++    size_t watches_count;
+ #ifdef _WIN32
+     PIPE_SERVER pipe_server; // needed to communicate with clients
+ #endif
+diff --git a/tests/test_qubesdb_caps.c b/tests/test_qubesdb_caps.c
+index 6618d44..63164f1 100644
+--- a/tests/test_qubesdb_caps.c
++++ b/tests/test_qubesdb_caps.c
+@@ -65,6 +65,15 @@ int main(void) {
+     assert(db->entries_count == QDB_MAX_ENTRIES);
+     assert(qubesdb_write(db, "/e/extra", "x", 1) == 0);
+ 
++    int wcnt = 0;
++    struct client fake_c;
++    for (int i = 0; i < QDB_MAX_WATCHES + 5; i++) {
++        snprintf(path, sizeof(path), "/w/%05d", i);
++        if (qubesdb_add_watch(db, path, &fake_c))
++            wcnt++;
++    }
++    assert(wcnt == QDB_MAX_WATCHES && db->watches_count == QDB_MAX_WATCHES);
++    assert(qubesdb_remove_watch(db, NULL, &fake_c) == 1 && db->watches_count == 0);
+     qubesdb_destroy(db);
+     printf("PASS_QUBESDB_CAPS_ASAN\n");
+     return 0;
 -- 
 2.43.0
 

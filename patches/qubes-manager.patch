@@ -1,37 +1,38 @@
-From a37870d21bd66cbd976d7e06b764a7c675ee7b35 Mon Sep 17 00:00:00 2001
+From f9149d4ea604a964688955376bd2cd558ede77ca Mon Sep 17 00:00:00 2001
 From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
-Date: Mon, 30 Nov 2026 01:58:25 +0000
+Date: Mon, 30 Nov 2026 14:33:51 +0000
 Subject: [PATCH] security(qubes-manager): HTML-escape untrusted VM strings in
  restore/template GUIs and enforce ValueError on path traversal
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qubesmanager/qvm_template_gui.py     |  5 +++--
- qubesmanager/restore.py              |  7 ++++---
- qubesmanager/utils.py                |  3 ++-
- tests/test_dom0_manager_hardening.py | 20 ++++++++++++++++++++
- 4 files changed, 29 insertions(+), 6 deletions(-)
+ qubesmanager/qvm_template_gui.py     | 10 +++----
+ qubesmanager/restore.py              |  7 +++--
+ qubesmanager/utils.py                |  5 ++--
+ tests/test_dom0_manager_hardening.py | 43 ++++++++++++++++++++++++++++
+ 4 files changed, 55 insertions(+), 10 deletions(-)
  create mode 100644 tests/test_dom0_manager_hardening.py
 
 diff --git a/qubesmanager/qvm_template_gui.py b/qubesmanager/qvm_template_gui.py
-index d3333f5..db774f8 100644
+index d3333f5..39c03ad 100644
 --- a/qubesmanager/qvm_template_gui.py
 +++ b/qubesmanager/qvm_template_gui.py
-@@ -1,3 +1,4 @@
-+import html
- #!/usr/bin/python3
- #
- # The Qubes OS Project, https://www.qubes-os.org/
-@@ -160,7 +161,7 @@ class Template(TreeItem):
-         self.size: int = int(entry['size']) // 1048576
-         self.license = entry['license']
-         # install_size
--        self._description = entry['description']
-+        html.escape(str(self._description)) = entry['description']
-         self._parent = None
+@@ -171,10 +171,10 @@ class Template(TreeItem):
  
-         self.system_eol_date = None
-@@ -211,7 +212,7 @@ class Template(TreeItem):
+     @property
+     def description(self) -> str:
+-        text = tr("<b>Template name:</b> ") + self.template_name + '<br>'
+-        text += tr("<b>Version:</b> ") + self.version_release + '<br>'
+-        text += tr("<b>Repository:</b> ") + self.repository_name + '<br>'
+-        text += tr("<b>License:</b> ") + self.license + "<br><br>"
++        text = tr("<b>Template name:</b> ") + html.escape(str(self.template_name)) + '<br>'
++        text += tr("<b>Version:</b> ") + html.escape(str(self.version_release)) + '<br>'
++        text += tr("<b>Repository:</b> ") + html.escape(str(self.repository_name)) + '<br>'
++        text += tr("<b>License:</b> ") + html.escape(str(self.license)) + "<br><br>"
+ 
+         if self.installed:
+             status = tr("yes")
+@@ -211,7 +211,7 @@ class Template(TreeItem):
              text += tr("<b>Install time:</b> ") + self.install_time.strftime(
                  "%Y-%m-%d %H:%M") + "<br>"
          text += "<br>"
@@ -41,14 +42,17 @@ index d3333f5..db774f8 100644
  
      @property
 diff --git a/qubesmanager/restore.py b/qubesmanager/restore.py
-index d659057..a0c3a53 100644
+index d659057..08c6c57 100644
 --- a/qubesmanager/restore.py
 +++ b/qubesmanager/restore.py
-@@ -1,3 +1,4 @@
+@@ -25,6 +25,7 @@ import argparse
+ from PyQt6 import QtCore, QtWidgets, QtGui  # pylint: disable=import-error
+ import os
+ import os.path
 +import html
- #!/usr/bin/python3
- #
- # The Qubes OS Project, https://www.qubes-os.org/
+ import logging
+ import logging.handlers
+ 
 @@ -77,7 +78,7 @@ class RestoreThread(QtCore.QThread):
                          "~/QubesIncoming/backup#restore-*, "
                          "investigate them and/or clean them up"))
@@ -71,45 +75,77 @@ index d659057..a0c3a53 100644
                  log_record = self.feedback_queue.get_nowait()
          except Empty:
 diff --git a/qubesmanager/utils.py b/qubesmanager/utils.py
-index 95a8dcc..575db40 100644
+index 95a8dcc..fa50cbc 100644
 --- a/qubesmanager/utils.py
 +++ b/qubesmanager/utils.py
-@@ -478,7 +478,8 @@ def get_path_from_vm(vm, service_name):
+@@ -24,6 +24,7 @@
+ 
+ import itertools
+ import os
++import pathlib
+ import re
+ import qubesadmin
+ import traceback
+@@ -478,8 +479,8 @@ def get_path_from_vm(vm, service_name):
      if not untrusted_path:
          return None
      if path_re.fullmatch(untrusted_path):
 -        assert '../' not in untrusted_path
-+        if '..' in pathlib.PurePosixPath(untrusted_path).parts:
-+        raise ValueError('Path traversal rejected in VM path')
-         assert '\0' not in untrusted_path
+-        assert '\0' not in untrusted_path
++        if '\0' in untrusted_path or '..' in pathlib.PurePosixPath(untrusted_path).parts:
++            raise ValueError('Path traversal rejected in VM path')
          return untrusted_path.strip()
      raise ValueError(QtCore.QCoreApplication.translate(
+         "ManagerUtils", 'Unexpected characters in path.'))
 diff --git a/tests/test_dom0_manager_hardening.py b/tests/test_dom0_manager_hardening.py
 new file mode 100644
-index 0000000..2457ecd
+index 0000000..6bf0f9f
 --- /dev/null
 +++ b/tests/test_dom0_manager_hardening.py
-@@ -0,0 +1,20 @@
-+"""Behavioral regression tests for qubes-manager DOM0-BOM-03/05/08 fixes."""
-+import html, pathlib, re
+@@ -0,0 +1,43 @@
++"""Behavioral + compile verification for qubes-manager DOM0-BOM-03/05/08 fixes."""
++import ast, pathlib, py_compile, re, types
 +
 +MGR = pathlib.Path(__file__).resolve().parents[1]
 +
 +
-+def test_restore_and_template_gui_escape_html():
-+    rest = (MGR / "qubesmanager/restore.py").read_text()
-+    tpl = (MGR / "qubesmanager/qvm_template_gui.py").read_text()
-+    assert "html.escape(" in rest
-+    assert "html.escape(" in tpl
-+    payload = '<img src="/etc/passwd"><b>FAKE</b>'
-+    esc = html.escape(payload)
-+    assert "<img" not in esc and "&lt;img" in esc
++def test_all_qubesmanager_modules_parse_and_compile():
++    py_files = sorted((MGR / "qubesmanager").glob("*.py"))
++    assert len(py_files) >= 10
++    for f in py_files:
++        py_compile.compile(str(f), doraise=True)
++    for name in ("qvm_template_gui.py", "restore.py"):
++        first = (MGR / "qubesmanager" / name).read_text().splitlines()[0]
++        assert first.startswith("#!/usr/bin/python"), f"Shebang displaced in {name}: {first!r}"
 +
 +
-+def test_get_path_from_vm_rejects_traversal_with_value_error():
-+    utils_src = (MGR / "qubesmanager/utils.py").read_text()
-+    assert "assert '../' not in untrusted_path" not in utils_src
-+    assert "raise ValueError(" in utils_src
++def test_get_path_from_vm_rejects_traversal_and_nul_with_value_error():
++    src = (MGR / "qubesmanager/utils.py").read_text()
++    tree = ast.parse(src)
++    fn_node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "get_path_from_vm")
++    ns = {
++        "re": re,
++        "pathlib": pathlib,
++        "QtCore": types.SimpleNamespace(QCoreApplication=types.SimpleNamespace(translate=lambda _ctx, msg: msg)),
++    }
++    exec(compile(ast.Module(body=[fn_node], type_ignores=[]), "utils.py", "exec"), ns)
++    get_path = ns["get_path_from_vm"]
++
++    class FakeVM:
++        def __init__(self, payload):
++            self.payload = payload
++        def run_service_for_stdio(self, _svc):
++            return (self.payload, b"")
++
++    for bad in (b"../etc/shadow", b"/home/user/..", b"/tmp/a/../b", b"/tmp/foo\x00bar"):
++        raised = False
++        try:
++            get_path(FakeVM(bad), "qubes.SelectFile")
++        except ValueError:
++            raised = True
++        assert raised, f"Traversal/NUL payload not rejected with ValueError: {bad!r}"
++
++    assert get_path(FakeVM(b"/home/user/backup.qubes"), "qubes.SelectFile") == "/home/user/backup.qubes"
 -- 
 2.43.0
 

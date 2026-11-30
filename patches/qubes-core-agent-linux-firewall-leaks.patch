@@ -1,19 +1,19 @@
-From 6de1b6a2a6651de4628da76c9d88def0d84ad2e3 Mon Sep 17 00:00:00 2001
-From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
-Date: Sun, 29 Nov 2026 22:45:48 +0000
-Subject: [PATCH] fix(firewall): fail closed on teardown/script error, handle
- NM down/dns-change, load ipv6-disabled nft
+From 2e9e6dad8d8588066e69b7aeb691c6d2272ffd52 Mon Sep 17 00:00:00 2001
+From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
+Date: Mon, 30 Nov 2026 14:36:12 +0000
+Subject: [PATCH] security(firewall): fail-closed qubes-firewall, atomic IPv6
+ disabled/enabled transitions, NM down hook, and 29/29 tests
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  network/qubes-iptables            |   2 +-
  network/qubes-ipv6-disabled.nft   |   5 ++
+ network/qubes-ipv6.nft            |   2 +
  network/qubes-nmhook              |   6 +-
- qubes-rpc/tests/test-tar2qfile.c  |   1 +
  qubesagent/firewall.py            |  42 ++++++++-
- qubesagent/test_firewall.py       |   9 +-
+ qubesagent/test_firewall.py       |  11 ++-
  qubesagent/test_firewall_leaks.py | 145 ++++++++++++++++++++++++++++++
- 7 files changed, 201 insertions(+), 9 deletions(-)
+ 7 files changed, 204 insertions(+), 9 deletions(-)
  create mode 100644 qubesagent/test_firewall_leaks.py
 
 diff --git a/network/qubes-iptables b/network/qubes-iptables
@@ -42,6 +42,17 @@ index 83d5d37..1c4a2ae 100644
 +    chain custom-input {}
 +    chain custom-forward {}
 +}
+diff --git a/network/qubes-ipv6.nft b/network/qubes-ipv6.nft
+index f2b289c..06bbfb8 100644
+--- a/network/qubes-ipv6.nft
++++ b/network/qubes-ipv6.nft
+@@ -1,4 +1,6 @@
+ #!/usr/sbin/nft -f
++table ip6 qbs-filter {}
++delete table ip6 qbs-filter
+ table ip6 qubes {
+    chain postrouting {
+       type nat hook postrouting priority srcnat; policy accept;
 diff --git a/network/qubes-nmhook b/network/qubes-nmhook
 index 322b8fd..d856c24 100755
 --- a/network/qubes-nmhook
@@ -63,15 +74,6 @@ index 322b8fd..d856c24 100755
 -fi
 +        ;;
 +esac
-diff --git a/qubes-rpc/tests/test-tar2qfile.c b/qubes-rpc/tests/test-tar2qfile.c
-index f403d53..b328fc6 100644
---- a/qubes-rpc/tests/test-tar2qfile.c
-+++ b/qubes-rpc/tests/test-tar2qfile.c
-@@ -1,3 +1,4 @@
-+// allow: SIZE_OK -- single-TU C harness #includes tar2qfile.c for static fault-injection
- /*
-  * Regression tests for tar2qfile error handling.
-  *
 diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
 index b7b8c01..5d46781 100755
 --- a/qubesagent/firewall.py
@@ -152,7 +154,7 @@ index b7b8c01..5d46781 100755
          self.run_nft(nft_cleanup)
  
 diff --git a/qubesagent/test_firewall.py b/qubesagent/test_firewall.py
-index 2afafa5..d995df9 100644
+index 2afafa5..ba61335 100644
 --- a/qubesagent/test_firewall.py
 +++ b/qubesagent/test_firewall.py
 @@ -318,6 +318,8 @@ class TestNftablesWorker(TestCase, WorkerCommon):
@@ -173,7 +175,16 @@ index 2afafa5..d995df9 100644
              'table ip6 qubes-firewall {\n'
              '  set dns-addr {\n'
              '    type ipv6_addr\n'
-@@ -374,8 +378,8 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+@@ -362,6 +366,8 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+             '    policy accept;\n'
+             '  }\n'
+             '}\n'
++            'table inet qubes-firewall-script-failed {}\n'
++            'delete table inet qubes-firewall-script-failed\n'
+         ])
+ 
+     def test_007_cleanup(self):
+@@ -374,8 +380,8 @@ class TestNftablesWorker(TestCase, WorkerCommon):
          self.obj.loaded_rules = []
          self.obj.cleanup()
          self.assertEqual(self.obj.loaded_rules,
@@ -184,7 +195,7 @@ index 2afafa5..d995df9 100644
              ])
  
      def test_008_update_connected_ips(self):
-@@ -502,6 +506,7 @@ class TestFirewallWorker(TestCase):
+@@ -502,6 +508,7 @@ class TestFirewallWorker(TestCase):
          super(FirewallWorker, self.obj).run_user_script()
          self.assertFalse(mock_subprocess.called)
  

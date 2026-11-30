@@ -1,7 +1,7 @@
 From 1dc2f83f7b09a8c1bba2997acbb37b34a552249e Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 21:59:29 +0000
-Subject: [PATCH 1/4] fix(qubes-rpc): harden tar2qfile, vm-file-editor and
+Subject: [PATCH 1/6] fix(qubes-rpc): harden tar2qfile, vm-file-editor and
  helper scripts
 
 - tar2qfile: fail via gui_fatal on invalid headers and allocation
@@ -1077,7 +1077,7 @@ index 0000000..aee1ffa
 From 6de1b6a2a6651de4628da76c9d88def0d84ad2e3 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:45:48 +0000
-Subject: [PATCH 2/4] fix(firewall): fail closed on teardown/script error,
+Subject: [PATCH 2/6] fix(firewall): fail closed on teardown/script error,
  handle NM down/dns-change, load ipv6-disabled nft
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
@@ -1426,7 +1426,7 @@ index 0000000..cc24cd6
 From 29280bc42116b2a4c852b26626659c82558af714 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 01:13:19 +0000
-Subject: [PATCH 3/4] tests(firewall): update TestNftablesWorker.test_006_init
+Subject: [PATCH 3/6] tests(firewall): update TestNftablesWorker.test_006_init
  for atomic qubes-firewall-script-failed cleanup
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
@@ -1454,7 +1454,7 @@ index d995df9..ba61335 100644
 From ddad6d011430dfc5d1aab536eb349e158d9ee9bd Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 01:58:03 +0000
-Subject: [PATCH 4/4] security(gui-fatal): pass --no-markup to zenity to
+Subject: [PATCH 4/6] security(gui-fatal): pass --no-markup to zenity to
  prevent Pango markup injection in error dialogs
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
@@ -1475,6 +1475,152 @@ index c3de7f1..7034858 100644
              execlp("/usr/bin/kdialog", "kdialog", "--sorry", dialog_msg, NULL);
              exit(1);
          default:;
+-- 
+2.43.0
+
+
+From 88b1c3cdc7aaf94ad74603a29b6770b43542ae6d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 14:35:06 +0000
+Subject: [PATCH 5/6] fix(network): delete stale ip6 qbs-filter drop table when
+ enabling IPv6 live
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ network/qubes-ipv6.nft | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/network/qubes-ipv6.nft b/network/qubes-ipv6.nft
+index f2b289c..06bbfb8 100644
+--- a/network/qubes-ipv6.nft
++++ b/network/qubes-ipv6.nft
+@@ -1,4 +1,6 @@
+ #!/usr/sbin/nft -f
++table ip6 qbs-filter {}
++delete table ip6 qbs-filter
+ table ip6 qubes {
+    chain postrouting {
+       type nat hook postrouting priority srcnat; policy accept;
+-- 
+2.43.0
+
+
+From a36974c767574f3aea55ba7a1f82cc1ed5f7b1ff Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 15:02:01 +0000
+Subject: [PATCH 6/6] security(core-agent): fix qubes.StartApp bytes-vs-str
+ app-dispvm bypass, validate vif mapped IPv4, and harden qvm-connect-tcp port
+ check
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ network/qvm-connect-tcp                 |  2 +-
+ network/vif-route-qubes                 |  5 +++
+ qubes-rpc/qubes.StartApp                |  2 +-
+ qubesagent/test_cross_software_agent.py | 52 +++++++++++++++++++++++++
+ 4 files changed, 59 insertions(+), 2 deletions(-)
+ create mode 100644 qubesagent/test_cross_software_agent.py
+
+diff --git a/network/qvm-connect-tcp b/network/qvm-connect-tcp
+index 8ac589d..21616f6 100755
+--- a/network/qvm-connect-tcp
++++ b/network/qvm-connect-tcp
+@@ -14,7 +14,7 @@ USAGE
+ }
+ 
+ check_port() {
+-[[ "$1" -ge 1 ]] && [[ "$1" -le 65535 ]]
++[[ "$1" =~ ^[1-9][0-9]*$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 ))
+ }
+ 
+ if [ $# -lt 1 ] ; then
+diff --git a/network/vif-route-qubes b/network/vif-route-qubes
+index 580ddd0..2deddd6 100755
+--- a/network/vif-route-qubes
++++ b/network/vif-route-qubes
+@@ -160,6 +160,11 @@ esac
+ # XXX: supported only for the first IPv4 address, IPv6 is dropped if this
+ # feature is enabled
+ if [ -n "$appvm_ip" ] && [ -n "$appvm_gw_ip" ] && [ "$appvm_ip" != "$netvm_ip" ]; then
++    ipv4_re="^([0-9]{1,3}\.){3}[0-9]{1,3}$"
++    if ! [[ "$appvm_ip" =~ $ipv4_re ]] || ! [[ "$appvm_gw_ip" =~ $ipv4_re ]]; then
++        printf "Rejecting invalid mapped IP/gateway\n" >&2
++        exit 1
++    fi
+     # shellcheck source=network/vif-qubes-nat.sh
+     . "$dir/vif-qubes-nat.sh"
+ fi
+diff --git a/qubes-rpc/qubes.StartApp b/qubes-rpc/qubes.StartApp
+index 645c720..308d15f 100755
+--- a/qubes-rpc/qubes.StartApp
++++ b/qubes-rpc/qubes.StartApp
+@@ -21,7 +21,7 @@ def main(argv):
+         .decode()
+         .rstrip("=")
+     )
+-    if qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg:
++    if qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg.encode():
+         force_open_dvm = True
+     # legacy entry, for short app names only
+     if (
+diff --git a/qubesagent/test_cross_software_agent.py b/qubesagent/test_cross_software_agent.py
+new file mode 100644
+index 0000000..61d2c6e
+--- /dev/null
++++ b/qubesagent/test_cross_software_agent.py
+@@ -0,0 +1,52 @@
++"""Behavioral regression tests for XSW-05 (qubes.StartApp bytes-vs-str) and XSW-11 (qvm-connect-tcp)."""
++import base64, hashlib, importlib.machinery, importlib.util, os, pathlib, subprocess, sys, types
++
++REPO = pathlib.Path(__file__).resolve().parents[1]
++
++
++def test_xsw05_startapp_long_desktop_id_sets_xdg_override_with_bytes_qubesdb(tmp_path, monkeypatch):
++    long_id = "io.gitlab.librewolf-community.librewolf"
++    assert len(long_id) > 37
++    h = base64.urlsafe_b64encode(hashlib.sha256(long_id.encode()).digest()).decode().rstrip("=")
++
++    class FakeQubesDB:
++        def read(self, path):
++            if path == "/hash-app-dispvm/" + h:
++                return long_id.encode()
++            return None
++
++    fake_qdb = types.ModuleType("qubesdb")
++    fake_qdb.QubesDB = FakeQubesDB
++    monkeypatch.setitem(sys.modules, "qubesdb", fake_qdb)
++
++    launched = []
++    fake_xdg = types.ModuleType("qubesagent.xdg")
++    fake_xdg.launch = lambda p: launched.append((p, os.environ.get("XDG_DATA_DIRS")))
++    monkeypatch.setitem(sys.modules, "qubesagent.xdg", fake_xdg)
++    fake_xdg_pkg = types.ModuleType("xdg")
++    fake_xdg_bd = types.ModuleType("xdg.BaseDirectory")
++    fake_xdg_bd.xdg_data_dirs = [str(tmp_path)]
++    monkeypatch.setitem(sys.modules, "xdg", fake_xdg_pkg)
++    monkeypatch.setitem(sys.modules, "xdg.BaseDirectory", fake_xdg_bd)
++
++    apps = tmp_path / "applications"
++    apps.mkdir()
++    (apps / f"{long_id}.desktop").write_text("[Desktop Entry]\nName=Test\n")
++
++    sa_path = REPO / "qubes-rpc/qubes.StartApp"
++    loader = importlib.machinery.SourceFileLoader("qubes_startapp", str(sa_path))
++    spec = importlib.util.spec_from_loader("qubes_startapp", loader)
++    mod = importlib.util.module_from_spec(spec)
++    loader.exec_module(mod)
++
++    monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path))
++    mod.main(["qubes.StartApp", long_id])
++    assert len(launched) == 1
++    assert launched[0][1] == "/usr/share/qubes/xdg-override", f"DispVM override skipped! got {launched[0][1]!r}"
++
++
++def test_xsw11_qvm_connect_tcp_rejects_leading_zero_and_arithmetic():
++    qct = REPO / "network/qvm-connect-tcp"
++    for bad in ("22:vault:0022", "22:vault:+22", "22:vault:1+1", "0022:vault:22"):
++        r = subprocess.run(["bash", str(qct), bad], capture_output=True, text=True)
++        assert r.returncode != 0, f"qvm-connect-tcp accepted non-canonical port {bad!r}"
 -- 
 2.43.0
 

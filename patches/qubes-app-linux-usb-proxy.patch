@@ -1,7 +1,7 @@
 From 0f20afc125019debe7719ec7aa87e26b7c53bca3 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 21:53:45 +0000
-Subject: [PATCH 1/2] fix(usb): cache device serial and propagate port lookup
+Subject: [PATCH] fix(usb): cache device serial and propagate port lookup
  errors
 
 - core3ext: store the sanitized serial in _serial instead of overwriting _name (F5)
@@ -238,83 +238,6 @@ index ce78a26..03aaddb 100755
      local_busid=${port_status##* }
      if [ -z "$local_busid" ]; then
          return
--- 
-2.43.0
-
-
-From 769ec84bb208ccbd962a1e488cf0d0ae1c16ded2 Mon Sep 17 00:00:00 2001
-From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
-Date: Mon, 30 Nov 2026 01:57:32 +0000
-Subject: [PATCH 2/2] security(usb-proxy): exclude XML/Pango markup characters
- from USBDevice.safe_chars
-
-Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
----
- qubesusbproxy/core3ext.py        |  5 ++++-
- tests/test_usb_pango_sanitize.py | 38 ++++++++++++++++++++++++++++++++
- 2 files changed, 42 insertions(+), 1 deletion(-)
- create mode 100644 tests/test_usb_pango_sanitize.py
-
-diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
-index 0b17555..5541c5c 100644
---- a/qubesusbproxy/core3ext.py
-+++ b/qubesusbproxy/core3ext.py
-@@ -126,7 +126,10 @@ class USBDevice(DeviceInfo):
- 
-         # the superclass can restrict the allowed characters
-         self.safe_chars = (
--            string.ascii_letters + string.digits + string.punctuation + " "
-+            string.ascii_letters
-+            + string.digits
-+            + "".join(c for c in string.punctuation if c not in "<>&\"'")
-+            + " "
-         )
- 
-         # init parent class
-diff --git a/tests/test_usb_pango_sanitize.py b/tests/test_usb_pango_sanitize.py
-new file mode 100644
-index 0000000..d4a5cfc
---- /dev/null
-+++ b/tests/test_usb_pango_sanitize.py
-@@ -0,0 +1,38 @@
-+"""Behavioral regression test: USBDevice._sanitize strips XML/Pango markup metacharacters."""
-+import ast, pathlib, string, typing
-+
-+CORE3 = pathlib.Path(__file__).resolve().parents[1] / "qubesusbproxy/core3ext.py"
-+
-+
-+def _load_sanitize_and_safe_chars():
-+    src = CORE3.read_text()
-+    tree = ast.parse(src)
-+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "USBDevice")
-+    init_fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "__init__")
-+    san_fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "_sanitize")
-+    # Execute the exact safe_chars assignment and _sanitize method directly from source AST!
-+    assign_node = next(
-+        n for n in ast.walk(init_fn)
-+        if isinstance(n, ast.Assign)
-+        and any(isinstance(t, ast.Attribute) and t.attr == "safe_chars" for t in n.targets)
-+    )
-+    ns = {"string": string, "Optional": typing.Optional}
-+    class Dummy:
-+        pass
-+    d = Dummy()
-+    ns["self"] = d
-+    exec(compile(ast.Module(body=[assign_node], type_ignores=[]), str(CORE3), "exec"), ns)
-+    exec(compile(ast.Module(body=[san_fn], type_ignores=[]), str(CORE3), "exec"), ns)
-+    return d, ns["_sanitize"]
-+
-+
-+def test_usb_device_sanitize_blocks_pango_and_hex_encoded_markup():
-+    dev, sanitize = _load_sanitize_and_safe_chars()
-+    raw = b'<span foreground="red"><b>CRITICAL:</b></span> <a href="https://evil.invalid">Click</a>'
-+    hex_enc = rb'\x3cspan\x3e\x26amp;\x3c/span\x3e'
-+    out_raw = sanitize(dev, raw)
-+    out_hex = sanitize(dev, hex_enc)
-+    for bad in ("<", ">", "&", '"', "'"):
-+        assert bad not in out_raw, f"Raw payload leaked {bad!r}: {out_raw!r}"
-+        assert bad not in out_hex, f"Hex payload leaked {bad!r}: {out_hex!r}"
-+    assert sanitize(dev, b"Yubico YubiKey 5C (FIDO+CCID)") == "Yubico YubiKey 5C (FIDO+CCID)"
 -- 
 2.43.0
 

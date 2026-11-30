@@ -1,8 +1,8 @@
 From 59956810aeef72a1d834792e684b1524af3487fb Mon Sep 17 00:00:00 2001
 From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
 Date: Sun, 29 Nov 2026 23:17:27 +0000
-Subject: [PATCH] security: harden qmemman, vm tags, property sanitize, block
- parent, backup PTY, ConnectTCP (M1-M4, L1-L3)
+Subject: [PATCH 1/2] security: harden qmemman, vm tags, property sanitize,
+ block parent, backup PTY, ConnectTCP (M1-M4, L1-L3)
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
@@ -454,6 +454,248 @@ index 523c6a5..02e4bd9 100644
              )
  
      @qubes.events.handler("domain-feature-set:preload-dispvm-max")
+-- 
+2.43.0
+
+
+From 8a2166633f9e24e12646864a3247e966f6c89ba4 Mon Sep 17 00:00:00 2001
+From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
+Date: Mon, 30 Nov 2026 15:01:25 +0000
+Subject: [PATCH 2/2] security(core-admin): harden paranoid restore policy, fix
+ dead net.fake-* validation handlers, and invalidate stale preloaded DispVMs
+ on firewall/tag changes
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../85-admin-backup-restore.policy            | 17 +++++
+ qubes/tests/test_cross_software_hardening.py  | 74 +++++++++++++++++++
+ qubes/vm/dispvm.py                            | 12 +++
+ qubes/vm/mix/net.py                           | 58 ++++++++++-----
+ 4 files changed, 141 insertions(+), 20 deletions(-)
+ create mode 100644 qubes/tests/test_cross_software_hardening.py
+
+diff --git a/qubes-rpc-policy/85-admin-backup-restore.policy b/qubes-rpc-policy/85-admin-backup-restore.policy
+index 42b8c33..71cab35 100644
+--- a/qubes-rpc-policy/85-admin-backup-restore.policy
++++ b/qubes-rpc-policy/85-admin-backup-restore.policy
+@@ -14,6 +14,23 @@ admin.vm.List                              *   @tag:backup-restore-mgmt @anyvm
+ admin.vm.property.Get  +provides_network       @tag:backup-restore-mgmt @anyvm               allow target=dom0
+ admin.vm.property.Get  +template_for_dispvms   @tag:backup-restore-mgmt @anyvm               allow target=dom0
+ 
++## Block untrusted paranoid-restore DispVM from escalating restored qubes with privileged tags/features/properties
++admin.vm.tag.Set      +backup-restore-mgmt        @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.tag.Set      +backup-restore-storage     @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.tag.Set      +backup-restore-in-progress @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.tag.Set      +anon-gateway               @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.tag.Set      +whonix-updatevm            @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.feature.Set  +internal                   @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.feature.Set  +whonix-gw                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.feature.Set  +whonix-ws                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.feature.Set  +net.fake-ip                @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.feature.Set  +net.fake-gateway           @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.feature.Set  +net.fake-netmask           @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.property.Set +autostart                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.property.Set +virt_mode                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.property.Set +kernel                     @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.property.Set +provides_network           @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++
+ ## Allow it to configure just created qubes
+ admin.vm.feature.Set            *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+ admin.vm.firewall.Set           *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+diff --git a/qubes/tests/test_cross_software_hardening.py b/qubes/tests/test_cross_software_hardening.py
+new file mode 100644
+index 0000000..cf50568
+--- /dev/null
++++ b/qubes/tests/test_cross_software_hardening.py
+@@ -0,0 +1,74 @@
++"""Behavioral regression tests for XSW-01 (paranoid restore policy), XSW-02 (net.fake-ip), and XSW-06 (DispVM preload firewall/tags)."""
++import pathlib
++import types
++import pytest
++import qubes.exc
++import qubes.features
++import qubes.vm.qubesvm
++from qubes.vm.mix.net import NetVMMixin
++from qubes.vm.dispvm import DispVM
++
++
++class DummyNetVM(NetVMMixin):
++    connected_vms = []
++
++    def __init__(self):
++        super().__init__()
++        self.events_enabled = True
++        self.features = qubes.features.Features(self)
++
++
++def test_xsw02_net_fake_ip_validation_fires_and_blocks_nft_injection():
++    vm = DummyNetVM()
++    with pytest.raises(qubes.exc.QubesValueError):
++        vm.features["net.fake-ip"] = "10.0.0.1 accept; } #"
++    with pytest.raises(qubes.exc.QubesValueError):
++        vm.features["net.fake-gateway"] = "10.0.0.1\ntable inet evil {}"
++    with pytest.raises(qubes.exc.QubesValueError):
++        vm.features["net.fake-netmask"] = "99"
++    vm.features["net.fake-ip"] = "192.168.1.128"
++    assert vm.features["net.fake-ip"] == "192.168.1.128"
++    vm.features["net.fake-ip"] = ""
++    assert vm.features["net.fake-ip"] == ""
++
++
++def test_xsw01_paranoid_restore_policy_denies_privileged_tags_and_props():
++    pol = (pathlib.Path(__file__).resolve().parents[2] / "qubes-rpc-policy/85-admin-backup-restore.policy").read_text()
++    idx_allow_tag = pol.index("admin.vm.tag.Set                *")
++    idx_deny_mgmt = pol.index("admin.vm.tag.Set      +backup-restore-mgmt")
++    assert idx_deny_mgmt < idx_allow_tag
++    assert "admin.vm.property.Set +autostart" in pol
++    assert "admin.vm.feature.Set  +net.fake-ip" in pol
++
++
++def test_xsw06_preload_dispvm_detects_outdated_firewall_and_tags(monkeypatch):
++    class FakeDispVM(DispVM):
++        is_preload = True
++        has_ephemeral_storage = False
++        firewall = None
++        tags = None
++        volumes = None
++        def __init__(self):
++            self.volumes = {"private": types.SimpleNamespace(size=1024, is_outdated=lambda: False)}
++            self.firewall = types.SimpleNamespace(rules=["allow-all"])
++            self.tags = {"created-by-dom0", "anon-vm"}
++        def property_dict(self):
++            return {}
++
++    dvm = FakeDispVM()
++    tpl = types.SimpleNamespace(
++        volumes={"private": types.SimpleNamespace(size=1024)},
++        features={},
++        firewall=types.SimpleNamespace(rules=["drop-all"]),
++        tags={"anon-vm"},
++        property_dict=lambda: {},
++    )
++    monkeypatch.setattr(qubes.vm.qubesvm, "get_active_template", lambda _self: tpl)
++    assert dvm.is_preload_outdated() == {"firewall": ["rules"]}
++
++    tpl.firewall.rules = ["allow-all"]
++    tpl.tags = {"anon-vm", "restricted"}
++    assert dvm.is_preload_outdated() == {"tags": ["restricted"]}
++
++    tpl.tags = {"anon-vm"}
++    assert dvm.is_preload_outdated() == {}
+diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
+index 0fc2331..4745286 100644
+--- a/qubes/vm/dispvm.py
++++ b/qubes/vm/dispvm.py
+@@ -597,6 +597,18 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+                 differed["volumes_outdated"] = [vol_name]
+                 return differed
+ 
++        if hasattr(self, "firewall") and hasattr(appvm, "firewall"):
++            if self.firewall.rules != appvm.firewall.rules:
++                differed["firewall"] = ["rules"]
++                return differed
++
++        ignored_prefixes = ("created-by-", "guivm-", "audiovm-")
++        self_tags = {t for t in self.tags if not t.startswith(ignored_prefixes)}
++        appvm_tags = {t for t in appvm.tags if not t.startswith(ignored_prefixes)}
++        if self_tags != appvm_tags:
++            differed["tags"] = sorted(self_tags ^ appvm_tags)
++            return differed
++
+         appvm_props = appvm.property_dict()
+         props = self.property_dict()
+         differed_props = [
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 56fbf29..615fcea 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -684,37 +684,55 @@ class NetVMMixin(qubes.events.Emitter):
+                 "property-reset:visible_gateway6", name="visible_gateway6"
+             )
+ 
+-    @qubes.events.handler("feature-pre-set:net.fake-ip")
++    @qubes.events.handler("domain-feature-pre-set:net.fake-ip")
+     def on_feature_pre_set_net_fake_ip(
+-        self, event, name, newvalue, oldvalue=None
++        self, event, feature, value, oldvalue=None
+     ):
+         # pylint: disable=unused-argument
+-        # format validation
+-        ipaddress.IPv4Address(newvalue)
++        if not value:
++            return
++        try:
++            ipaddress.IPv4Address(value)
++        except ValueError as err:
++            raise qubes.exc.QubesValueError(
++                f"Invalid IPv4 address for {feature}: {value!r}"
++            ) from err
+ 
+-    @qubes.events.handler("feature-pre-set:net.fake-gateway")
++    @qubes.events.handler("domain-feature-pre-set:net.fake-gateway")
+     def on_feature_pre_set_net_fake_gw(
+-        self, event, name, newvalue, oldvalue=None
++        self, event, feature, value, oldvalue=None
+     ):
+         # pylint: disable=unused-argument
+-        # format validation
+-        ipaddress.IPv4Address(newvalue)
++        if not value:
++            return
++        try:
++            ipaddress.IPv4Address(value)
++        except ValueError as err:
++            raise qubes.exc.QubesValueError(
++                f"Invalid IPv4 gateway for {feature}: {value!r}"
++            ) from err
+ 
+-    @qubes.events.handler("feature-pre-set:net.fake-netmask")
++    @qubes.events.handler("domain-feature-pre-set:net.fake-netmask")
+     def on_feature_pre_set_net_fake_nm(
+-        self, event, name, newvalue, oldvalue=None
++        self, event, feature, value, oldvalue=None
+     ):
+         # pylint: disable=unused-argument
+-        # format validation
+-        if not newvalue.isdigit():
+-            ipaddress.IPv4Address(newvalue)
+-        elif not 0 <= int(newvalue) <= 24:
++        if not value:
++            return
++        if not value.isdigit():
++            try:
++                ipaddress.IPv4Address(value)
++            except ValueError as err:
++                raise qubes.exc.QubesValueError(
++                    f"Invalid IPv4 netmask for {feature}: {value!r}"
++                ) from err
++        elif not 0 <= int(value) <= 32:
+             raise qubes.exc.QubesValueError("Invalid netmask value")
+ 
+-    @qubes.events.handler("feature-set:net.fake-ip")
+-    def on_feature_set_net_fake_ip(self, event, name, newvalue, oldvalue=None):
++    @qubes.events.handler("domain-feature-set:net.fake-ip")
++    def on_feature_set_net_fake_ip(self, event, feature, value, oldvalue=None):
+         # pylint: disable=unused-argument
+-        if oldvalue == newvalue:
++        if oldvalue == value:
+             return
+         self.fire_event("property-reset:visible_ip", name="visible_ip")
+         for vm in self.connected_vms:
+@@ -722,10 +740,10 @@ class NetVMMixin(qubes.events.Emitter):
+                 "property-reset:visible_gateway", name="visible_gateway"
+             )
+ 
+-    @qubes.events.handler("feature-set:ipv6")
+-    def on_feature_set_ipv6(self, event, name, newvalue, oldvalue=None):
++    @qubes.events.handler("domain-feature-set:ipv6")
++    def on_feature_set_ipv6(self, event, feature, value, oldvalue=None):
+         # pylint: disable=unused-argument
+-        if oldvalue == newvalue:
++        if oldvalue == value:
+             return
+         self.fire_event("property-reset:visible_ip6", name="visible_ip6")
+         for vm in self.connected_vms:
 -- 
 2.43.0
 

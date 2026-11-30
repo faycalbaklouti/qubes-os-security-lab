@@ -1,0 +1,85 @@
+From dcb20baecac3dc6e22aa81537fadabb69b36fd22 Mon Sep 17 00:00:00 2001
+From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
+Date: Mon, 30 Nov 2026 14:36:13 +0000
+Subject: [PATCH] security(anaconda-addon): persist user allow_usb_keyboard and
+ disp_preload choices in Firstboot GUI
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../gui/spokes/qubes_os.py                    |  5 ++-
+ tests/test_dom0_rem01_usb_keyboard.py         | 40 +++++++++++++++++++
+ 2 files changed, 44 insertions(+), 1 deletion(-)
+ create mode 100644 tests/test_dom0_rem01_usb_keyboard.py
+
+diff --git a/org_qubes_os_initial_setup/gui/spokes/qubes_os.py b/org_qubes_os_initial_setup/gui/spokes/qubes_os.py
+index 591adbf..a5c75cd 100644
+--- a/org_qubes_os_initial_setup/gui/spokes/qubes_os.py
++++ b/org_qubes_os_initial_setup/gui/spokes/qubes_os.py
+@@ -682,7 +682,7 @@ class QubesOsSpoke(FirstbootOnlySpokeMixIn, NormalSpoke):
+             self.qubes_data.disp_firewallvm_and_usbvm
+         )
+         self.choice_disp_netvm.set_selected(self.qubes_data.disp_netvm)
+-        self.choice_disp_preload.set_selected(self.qubes_data.disp_preload_available)
++        self.choice_disp_preload.set_selected(self.qubes_data.disp_preload)
+ 
+         self.choice_default.set_selected(self.qubes_data.default_vms)
+ 
+@@ -754,6 +754,9 @@ class QubesOsSpoke(FirstbootOnlySpokeMixIn, NormalSpoke):
+         self.qubes_data.usbvm = self.choice_usb.get_selected()
+         self.qubes_data.usbvm_with_netvm = self.choice_usb_with_netvm.get_selected()
+         self.qubes_data.allow_usb_mouse = self.choice_allow_usb_mouse.get_selected()
++        self.qubes_data.allow_usb_keyboard = (
++            self.choice_allow_usb_keyboard.get_selected()
++        )
+ 
+         self.qubes_data.whonix_vms = self.choice_whonix.get_selected()
+         self.qubes_data.whonix_default = self.choice_whonix_updates.get_selected()
+diff --git a/tests/test_dom0_rem01_usb_keyboard.py b/tests/test_dom0_rem01_usb_keyboard.py
+new file mode 100644
+index 0000000..4a758f1
+--- /dev/null
++++ b/tests/test_dom0_rem01_usb_keyboard.py
+@@ -0,0 +1,40 @@
++"""Behavioral test for DOM0-REM-01: QubesOsSpoke.apply() must persist allow_usb_keyboard."""
++import ast, pathlib, types
++
++SRC = pathlib.Path(__file__).resolve().parents[1] / "org_qubes_os_initial_setup/gui/spokes/qubes_os.py"
++
++
++def test_apply_persists_allow_usb_keyboard_and_disp_preload():
++    tree = ast.parse(SRC.read_text())
++    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "QubesOsSpoke")
++    apply_fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "apply")
++    ns = {}
++    exec(compile(ast.Module(body=[apply_fn], type_ignores=[]), str(SRC), "exec"), ns)
++
++    class Widget:
++        def __init__(self, val=False):
++            self._v = val
++        def get_selected(self): return self._v
++        def get_entry(self): return "fedora-42-xfce"
++
++    class FakeSpoke:
++        def __init__(self):
++            self.qubes_data = types.SimpleNamespace(
++                allow_usb_keyboard=True,
++                allow_usb_mouse=True,
++                disp_preload=True,
++                templates_aliases={"fedora-42-xfce": "fedora-42-xfce"},
++                lvm_setup=False,
++            )
++            self.template_choices = {}
++            self.choice_allow_usb_keyboard = Widget(False)
++            self.choice_allow_usb_mouse = Widget(False)
++            self.choice_disp_preload = Widget(False)
++        def __getattr__(self, name):
++            return Widget(False)
++
++    spoke = FakeSpoke()
++    ns["apply"](spoke)
++    assert spoke.qubes_data.allow_usb_keyboard is False, "allow_usb_keyboard stayed True despite user unchecking!"
++    assert spoke.qubes_data.allow_usb_mouse is False
++    assert spoke.qubes_data.disp_preload is False
+-- 
+2.43.0
+

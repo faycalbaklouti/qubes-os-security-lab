@@ -1,7 +1,7 @@
 From aca3554f275ed9b07f830fad6e5e76ad9b006766 Mon Sep 17 00:00:00 2001
 From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
 Date: Mon, 30 Nov 2026 00:20:59 +0000
-Subject: [PATCH 1/3] security(xen-tcb): fix subpage MMIO offset bypass,
+Subject: [PATCH 1/4] security(xen-tcb): fix subpage MMIO offset bypass,
  xenconsole -e/C1 escape bypass, IGD opregion fread, and
  XENMEM_get_mfn_from_pfn lock leaks
 
@@ -425,7 +425,7 @@ index 0000000..6907b59
 From 46f6576dfc7926de5ef071460572002ba7cfdbe0 Mon Sep 17 00:00:00 2001
 From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
 Date: Mon, 30 Nov 2026 00:29:36 +0000
-Subject: [PATCH 2/3] security(xen-tcb): fix Patch0606 NULL be_path, libxl
+Subject: [PATCH 2/4] security(xen-tcb): fix Patch0606 NULL be_path, libxl
  qmp_next heap overflow, ioreq Spectre-v1, and Ice Lake/Lakefield ITS/RFDS
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
@@ -851,7 +851,7 @@ index b96a8a7..77c8fd4 100644
 From 2511303901fe57465aa11365761f9c0479460404 Mon Sep 17 00:00:00 2001
 From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
 Date: Mon, 30 Nov 2026 01:10:26 +0000
-Subject: [PATCH 3/3] security(xen-vchan): fix Patch0602 gntshr/gnttab union
+Subject: [PATCH 3/4] security(xen-vchan): fix Patch0602 gntshr/gnttab union
  confusion and libxenvchan_write error underflow
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
@@ -999,6 +999,315 @@ index d3e0bb0..231953c 100644
 +"""
 +    r = run_c_asan(c_src)
 +    assert r.returncode == 0 and "PASS_VCHAN_WRITE" in r.stdout, r.stdout + r.stderr
+-- 
+2.43.0
+
+
+From d635c94f8f810414726ae4e223b2462f13b490c4 Mon Sep 17 00:00:00 2001
+From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
+Date: Mon, 30 Nov 2026 14:29:41 +0000
+Subject: [PATCH 4/4] fix(xen-tcb): fix Patch0606 --fuzz=0 hunk, UTF-8 safe
+ Patch1009 C1 filter, DDP_CTRL exposure, and eager FPU XGETBV1 protection
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...uire-filling-backend_domid-to-remove.patch |  19 ++-
+ ...-replace-ESC-char-on-xenconsole-outp.patch |   8 +-
+ ...-xen-tcb-microarch-and-qmp-hardening.patch | 126 ++++++++++++++++--
+ tests/test_xen_tcb_patches.py                 |  22 ++-
+ 4 files changed, 147 insertions(+), 28 deletions(-)
+
+diff --git a/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch b/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+index 3fadc85..b6c3fed 100644
+--- a/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
++++ b/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+@@ -25,7 +25,7 @@ Signed-off-by: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+  2 files changed, 32 insertions(+), 1 deletion(-)
+ 
+ diff --git a/tools/libs/light/libxl_device.c b/tools/libs/light/libxl_device.c
+-index 4faa5fa3bd11..36938b16b658 100644
++index 4faa5fa..a5223ae 100644
+ --- a/tools/libs/light/libxl_device.c
+ +++ b/tools/libs/light/libxl_device.c
+ @@ -75,6 +75,25 @@ char *libxl__device_libxl_path(libxl__gc *gc, libxl__device *device)
+@@ -54,7 +54,7 @@ index 4faa5fa3bd11..36938b16b658 100644
+  char *libxl__domain_device_libxl_path(libxl__gc *gc,  uint32_t domid, uint32_t devid,
+                                        libxl__device_kind device_kind)
+  {
+-@@ -1017,7 +1036,7 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
++@@ -1017,9 +1036,9 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
+  {
+      STATE_AO_GC(aodev->ao);
+      xs_transaction_t t = 0;
+@@ -65,12 +65,12 @@ index 4faa5fa3bd11..36938b16b658 100644
+ +    char *state_path;
+ +    char *online_path;
+      const char *state;
+-@@ -1025,6 +1044,24 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
++     libxl_dominfo info;
+      uint32_t my_domid, domid = aodev->dev->domid;
+-     int rc = 0;
++@@ -1027,6 +1046,24 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
+  
+      libxl_dominfo_init(&info);
+-+
++ 
+ +    if (!be_path) {
+ +        rc = ERROR_FAIL;
+ +        goto out;
+@@ -88,10 +88,12 @@ index 4faa5fa3bd11..36938b16b658 100644
+ +                                            &aodev->dev->backend_domid);
+ +        if (rc) goto out;
+ +    }
+- 
+++
+      rc = libxl__get_domid(gc, &my_domid);
++     if (rc) {
++         LOGD(ERROR, domid, "unable to get my domid");
+ diff --git a/tools/libs/light/libxl_internal.h b/tools/libs/light/libxl_internal.h
+-index 96d14f5746e1..b8646ddad364 100644
++index 96d14f5..b8646dd 100644
+ --- a/tools/libs/light/libxl_internal.h
+ +++ b/tools/libs/light/libxl_internal.h
+ @@ -1525,6 +1525,7 @@ _hidden char *libxl__domain_device_backend_path(libxl__gc *gc, uint32_t backend_
+@@ -102,6 +104,3 @@ index 96d14f5746e1..b8646ddad364 100644
+  _hidden int libxl__parse_backend_path(libxl__gc *gc, const char *path,
+                                        libxl__device *dev);
+  _hidden int libxl__console_tty_path(libxl__gc *gc, uint32_t domid, int cons_num,
+--- 
+-2.48.1
+-
+diff --git a/1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch b/1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch
+index d0eb140..80e02c1 100644
+--- a/1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch
++++ b/1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch
+@@ -44,7 +44,7 @@ index d2dcc3ddcac3..3d6cea805908 100644
+  {
+  	int ret, xs_fd = xs_fileno(xs), max_fd = -1;
+  
+-@@ -249,6 +251,14 @@ static int console_loop(int fd, struct xs_handle *xs, char *pty_path,
++@@ -249,6 +251,18 @@ static int console_loop(int fd, struct xs_handle *xs, char *pty_path,
+  				fd = -1;
+  				continue;
+  			}
+@@ -52,8 +52,12 @@ index d2dcc3ddcac3..3d6cea805908 100644
+ +				int i;
+ +				for (i = 0; i < len; i++) {
+ +					unsigned char c = (unsigned char)msg[i];
+-+					if (c == '\033' || (c >= 0x80 && c <= 0x9f))
+++					if (c == '\033') {
+ +						msg[i] = '.';
+++					} else if (c == 0xc2 && i + 1 < len && (unsigned char)msg[i + 1] >= 0x80 && (unsigned char)msg[i + 1] <= 0x9f) {
+++						msg[i] = '.';
+++						msg[++i] = '.';
+++					}
+ +				}
+ +			}
+  
+diff --git a/1203-security-xen-tcb-microarch-and-qmp-hardening.patch b/1203-security-xen-tcb-microarch-and-qmp-hardening.patch
+index 681504a..d982191 100644
+--- a/1203-security-xen-tcb-microarch-and-qmp-hardening.patch
++++ b/1203-security-xen-tcb-microarch-and-qmp-hardening.patch
+@@ -1,12 +1,12 @@
+ From: Qubes OS Security Audit <security@qubes-os.org>
+-Subject: [PATCH] xen/libxl/vchan: harden ioreq Spectre-v1, Ice Lake/Lakefield ITS/RFDS, legacy qmp_next heap overflow, and libxenvchan_write error underflow
++Subject: [PATCH] xen/libxl/vchan: harden ioreq Spectre-v1, ITS/RFDS models, DDP_CTRL, eager-FPU XGETBV1 leak, legacy qmp_next, and libxenvchan_write
+ 
+-1. Add array_index_nospec() to get_ioreq_server() and s->range[type] lookups in xen/common/ioreq.c (UARCH-01).
+-2. Add missing INTEL_FAM6_ICELAKE (0x7D), INTEL_FAM6_ICELAKE_NNPI (0x9D), and INTEL_FAM6_LAKEFIELD (0x8A)
+-   model IDs to its_calculations() and rfds_calculations() (UARCH-03).
+-3. Reject embedded NUL bytes, enforce QMP_MAX_SIZE_RX_BUF, and replace libxl__strndup/strncat with bounded memcpy
+-   in legacy qmp_next() in tools/libs/light/libxl_qmp.c (C-03).
+-4. Check do_send() < 0 before adding to size_t pos in libxenvchan_write() in tools/libs/vchan/io.c (LXV-09).
++1. Add array_index_nospec() in xen/common/ioreq.c (UARCH-01).
++2. Add missing Ice Lake (0x7D, 0x9D) and Lakefield (0x8A) IDs in its_calculations()/rfds_calculations() (UARCH-03).
++3. Expose DDP_CTRL (/*A) and allow SPEC_CTRL_DDP_DIS_U in msr_spec_ctrl_valid_bits() for Intel DMP mitigation.
++4. Default should_use_eager_fpu() to true across all x86 CPUs to close architectural XGETBV(ECX=1) XINUSE cross-VM leaks on AMD Zen 1-5.
++5. Reject embedded NULs & enforce QMP_MAX_SIZE_RX_BUF in legacy qmp_next() (C-03).
++6. Check do_send() < 0 in libxenvchan_write() (LXV-09).
+ ---
+ diff --git a/tools/libs/light/libxl_qmp.c b/tools/libs/light/libxl_qmp.c
+ index 84740bd..e0d417e 100644
+@@ -67,11 +67,104 @@ index 1f201ad..c93e177 100644
+  			if (pos == size)
+  				return pos;
+  			if (libxenvchan_wait(ctrl))
++diff --git a/xen/arch/x86/msr.c b/xen/arch/x86/msr.c
++index 3f612ad..a112ebe 100644
++--- a/xen/arch/x86/msr.c
+++++ b/xen/arch/x86/msr.c
++@@ -338,6 +338,7 @@ uint64_t msr_spec_ctrl_valid_bits(const struct cpu_policy *cp)
++              ? (SPEC_CTRL_IPRED_DIS_U | SPEC_CTRL_IPRED_DIS_S) : 0) |
++             (cp->feat.rrsba_ctrl
++              ? (SPEC_CTRL_RRSBA_DIS_U | SPEC_CTRL_RRSBA_DIS_S) : 0) |
+++            (cp->feat.ddp_ctrl   ? SPEC_CTRL_DDP_DIS_U : 0) |
++             (cp->feat.bhi_ctrl   ? SPEC_CTRL_BHI_DIS_S : 0) |
++             0);
++ }
+ diff --git a/xen/arch/x86/spec_ctrl.c b/xen/arch/x86/spec_ctrl.c
+-index a13e1e1..dbe8baf 100644
++index a13e1e1..ad358d6 100644
+ --- a/xen/arch/x86/spec_ctrl.c
+ +++ b/xen/arch/x86/spec_ctrl.c
+-@@ -1538,6 +1538,7 @@ static void __init rfds_calculations(void)
++@@ -964,76 +964,11 @@ static bool __init rsb_is_full_width(void)
++ static bool __init should_use_eager_fpu(void)
++ {
++     /*
++-     * Assume all unrecognised processors are ok.  This is only known to
++-     * affect Intel Family 6 processors.
+++     * Default to eager FPU restore on all x86 CPUs (including AMD Zen 1-5)
+++     * so unintercepted, CR0.TS-exempt XGETBV(ECX=1) cannot architecturally
+++     * observe the previous domain's live XINUSE bitmap across context switch.
++      */
++-    if ( boot_cpu_data.x86_vendor != X86_VENDOR_INTEL ||
++-         boot_cpu_data.x86 != 6 )
++-        return false;
++-
++-    switch ( boot_cpu_data.x86_model )
++-    {
++-        /*
++-         * Core processors since at least Nehalem are vulnerable.
++-         */
++-    case 0x1e: /* Nehalem */
++-    case 0x1f: /* Auburndale / Havendale */
++-    case 0x1a: /* Nehalem EP */
++-    case 0x2e: /* Nehalem EX */
++-    case 0x25: /* Westmere */
++-    case 0x2c: /* Westmere EP */
++-    case 0x2f: /* Westmere EX */
++-    case 0x2a: /* SandyBridge */
++-    case 0x2d: /* SandyBridge EP/EX */
++-    case 0x3a: /* IvyBridge */
++-    case 0x3e: /* IvyBridge EP/EX */
++-    case 0x3c: /* Haswell */
++-    case 0x3f: /* Haswell EX/EP */
++-    case 0x45: /* Haswell D */
++-    case 0x46: /* Haswell H */
++-    case 0x3d: /* Broadwell */
++-    case 0x47: /* Broadwell H */
++-    case 0x4f: /* Broadwell EP/EX */
++-    case 0x56: /* Broadwell D */
++-    case 0x4e: /* Skylake M */
++-    case 0x55: /* Skylake X */
++-    case 0x5e: /* Skylake D */
++-    case 0x66: /* Cannonlake */
++-    case 0x67: /* Cannonlake? */
++-    case 0x8e: /* Kabylake M */
++-    case 0x9e: /* Kabylake D */
++-        return true;
++-
++-        /*
++-         * Atom processors are not vulnerable.
++-         */
++-    case 0x1c: /* Pineview */
++-    case 0x26: /* Lincroft */
++-    case 0x27: /* Penwell */
++-    case 0x35: /* Cloverview */
++-    case 0x36: /* Cedarview */
++-    case 0x37: /* Baytrail / Valleyview (Silvermont) */
++-    case 0x4d: /* Avaton / Rangely (Silvermont) */
++-    case 0x4c: /* Cherrytrail / Brasswell */
++-    case 0x4a: /* Merrifield */
++-    case 0x5a: /* Moorefield */
++-    case 0x5c: /* Goldmont */
++-    case 0x5f: /* Denverton */
++-    case 0x7a: /* Gemini Lake */
++-        return false;
++-
++-        /*
++-         * Knights processors are not vulnerable.
++-         */
++-    case 0x57: /* Knights Landing */
++-    case 0x85: /* Knights Mill */
++-        return false;
++-
++-    default:
++-        printk("Unrecognised CPU model %#x - assuming vulnerable to LazyFPU\n",
++-               boot_cpu_data.x86_model);
++-        return true;
++-    }
+++    return true;
++ }
++ 
++ /*
++@@ -1538,6 +1473,7 @@ static void __init rfds_calculations(void)
+      case INTEL_FAM6_ATOM_TREMONT:       /* Elkhart Lake */
+      case INTEL_FAM6_ATOM_TREMONT_L:     /* Jasper Lake */
+      case INTEL_FAM6_ATOM_GRACEMONT:     /* Alder Lake N */
+@@ -79,7 +172,7 @@ index a13e1e1..dbe8baf 100644
+          return;
+      }
+  
+-@@ -1960,7 +1961,10 @@ static void __init its_calculations(void)
++@@ -1960,7 +1896,10 @@ static void __init its_calculations(void)
+          /* These Sunny/Willow/Cypress Cove cores suffer case #3. */
+      case INTEL_FAM6_ICELAKE_X:
+      case INTEL_FAM6_ICELAKE_D:
+@@ -137,3 +230,16 @@ index f5fd30c..e5b020f 100644
+  
+          switch ( type )
+          {
++diff --git a/xen/include/public/arch-x86/cpufeatureset.h b/xen/include/public/arch-x86/cpufeatureset.h
++index a05002e..5564618 100644
++--- a/xen/include/public/arch-x86/cpufeatureset.h
+++++ b/xen/include/public/arch-x86/cpufeatureset.h
++@@ -325,7 +325,7 @@ XEN_CPUFEATURE(INTEL_PPIN,         12*32+ 0) /*   Protected Processor Inventory
++ XEN_CPUFEATURE(INTEL_PSFD,         13*32+ 0) /*A  MSR_SPEC_CTRL.PSFD */
++ XEN_CPUFEATURE(IPRED_CTRL,         13*32+ 1) /*S  MSR_SPEC_CTRL.IPRED_DIS_* */
++ XEN_CPUFEATURE(RRSBA_CTRL,         13*32+ 2) /*S  MSR_SPEC_CTRL.RRSBA_DIS_* */
++-XEN_CPUFEATURE(DDP_CTRL,           13*32+ 3) /*   MSR_SPEC_CTRL.DDP_DIS_U */
+++XEN_CPUFEATURE(DDP_CTRL,           13*32+ 3) /*A  MSR_SPEC_CTRL.DDP_DIS_U */
++ XEN_CPUFEATURE(BHI_CTRL,           13*32+ 4) /*S  MSR_SPEC_CTRL.BHI_DIS_S */
++ XEN_CPUFEATURE(MCDT_NO,            13*32+ 5) /*A  MCDT_NO */
++ 
+diff --git a/tests/test_xen_tcb_patches.py b/tests/test_xen_tcb_patches.py
+index 231953c..8346901 100644
+--- a/tests/test_xen_tcb_patches.py
++++ b/tests/test_xen_tcb_patches.py
+@@ -117,15 +117,13 @@ def test_patch1009_xenconsole_e_does_not_fallthrough_and_strips_c1():
+ #include <string.h>
+ int main(void) {{
+     bool replace_escape = true;
+-    unsigned char raw[] = {{ 'A', 0x1b, '[', '3', '1', 'm', 0x9b, '2', 'J', 0x9d, '0', ';', 'X', 0x07, 'Z' }};
++    unsigned char raw[] = {{ 'A', 0x1b, '[', 'm', 0xc2, 0x9b, '2', 'J', 0xe2, 0x80, 0x94, 'Z' }};
+     char *msg = (char *)raw;
+     int len = (int)sizeof(raw);
+     {san_code}
+-    assert(raw[0] == 'A');
+-    assert(raw[1] == '.');
+-    assert(raw[6] == '.');
+-    assert(raw[9] == '.');
+-    assert(raw[14] == 'Z');
++    assert(raw[0] == 'A' && raw[1] == '.');
++    assert(raw[4] == '.' && raw[5] == '.');
++    assert(raw[8] == 0xe2 && raw[9] == 0x80 && raw[10] == 0x94 && raw[11] == 'Z');
+     printf("PASS_1009\\n");
+     return 0;
+ }}
+@@ -229,6 +227,8 @@ def _apply_patch1203_to_temp_xen() -> tempfile.TemporaryDirectory:
+         "xen/arch/x86/spec_ctrl.c",
+         "tools/libs/light/libxl_qmp.c",
+         "tools/libs/vchan/io.c",
++        "xen/arch/x86/msr.c",
++        "xen/include/public/arch-x86/cpufeatureset.h",
+     ):
+         dst = pathlib.Path(td.name) / rel
+         dst.parent.mkdir(parents=True, exist_ok=True)
+@@ -476,3 +476,13 @@ int main(void) {
+ """
+     r = run_c_asan(c_src)
+     assert r.returncode == 0 and "PASS_VCHAN_WRITE" in r.stdout, r.stdout + r.stderr
++
++
++def test_patch1203_ddp_ctrl_and_eager_fpu():
++    with _apply_patch1203_to_temp_xen() as td:
++        cf = (pathlib.Path(td) / "xen/include/public/arch-x86/cpufeatureset.h").read_text()
++        ms = (pathlib.Path(td) / "xen/arch/x86/msr.c").read_text()
++        sc = (pathlib.Path(td) / "xen/arch/x86/spec_ctrl.c").read_text()
++    assert "XEN_CPUFEATURE(DDP_CTRL,           13*32+ 3) /*A" in cf
++    assert "cp->feat.ddp_ctrl   ? SPEC_CTRL_DDP_DIS_U : 0" in ms
++    assert "should_use_eager_fpu(void)" in sc and "return true;" in sc
 -- 
 2.43.0
 

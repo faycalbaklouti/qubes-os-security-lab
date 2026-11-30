@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import socket, json, zlib, struct
 from pathlib import Path
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

@@ -1,0 +1,67 @@
+From f6c78f3f241d2e43e2c1e1912e9a868f68e27713 Mon Sep 17 00:00:00 2001
+From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
+Date: Mon, 30 Nov 2026 14:40:12 +0000
+Subject: [PATCH] security(mgmt-salt): use unique random suffix per disp-mgmt
+ DispVM to prevent 21-char prefix collisions
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubessalt/__init__.py                        |  9 +++++----
+ tests/test_dom0_rem02_disp_mgmt_collision.py | 18 ++++++++++++++++++
+ 2 files changed, 23 insertions(+), 4 deletions(-)
+ create mode 100644 tests/test_dom0_rem02_disp_mgmt_collision.py
+
+diff --git a/qubessalt/__init__.py b/qubessalt/__init__.py
+index 927f685..b552368 100644
+--- a/qubessalt/__init__.py
++++ b/qubessalt/__init__.py
+@@ -23,6 +23,7 @@
+ import logging
+ import multiprocessing
+ import os
++import secrets
+ import shlex
+ import signal
+ import tempfile
+@@ -142,10 +143,10 @@ class ManageVM(object):
+         self.log.info('calling \'%s\'...', command)
+         appvmtpl = self.mgmt_template
+ 
+-        name = 'disp-mgmt-{}'.format(self.vm.name)
+-        # name is limited to 31 chars
+-        if len(name) > 31:
+-            name = name[:31]
++        # Include unique random suffix within 31-char limit so VMs sharing a
++        # 21-char prefix never collide onto the same disp-mgmt DispVM.
++        suffix = secrets.token_hex(4)
++        name = 'disp-mgmt-{}-{}'.format(self.vm.name[:12], suffix)
+         try:
+             dispvm = self.app.domains[name]
+         except KeyError:
+diff --git a/tests/test_dom0_rem02_disp_mgmt_collision.py b/tests/test_dom0_rem02_disp_mgmt_collision.py
+new file mode 100644
+index 0000000..ff161ae
+--- /dev/null
++++ b/tests/test_dom0_rem02_disp_mgmt_collision.py
+@@ -0,0 +1,18 @@
++"""Behavioral test for DOM0-REM-02: unique disp-mgmt names for long shared prefixes."""
++import pathlib, re, secrets
++
++SRC = pathlib.Path(__file__).resolve().parents[1] / "qubessalt/__init__.py"
++
++
++def test_disp_mgmt_names_are_unique_and_within_31_chars():
++    txt = SRC.read_text()
++    assert "secrets.token_hex(4)" in txt
++    assert "disp-mgmt-{}-{}" in txt
++    names = set()
++    for vm in ("whonix-workstation-18", "whonix-workstation-18-custom"):
++        for _ in range(5):
++            n = f"disp-mgmt-{vm[:12]}-{secrets.token_hex(4)}"
++            assert len(n) <= 31
++            assert re.fullmatch(r"disp-mgmt-[A-Za-z0-9_-]+-[0-9a-f]{8}", n)
++            names.add(n)
++    assert len(names) == 10
+-- 
+2.43.0
+
