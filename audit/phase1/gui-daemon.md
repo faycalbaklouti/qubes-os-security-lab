@@ -1,4 +1,4 @@
-> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [Clipboard](../../advisories/01-in-qubes-threat-model-qsb/02-MEDIUM-gui-daemon-stale-clipboard-injection.md).
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [Clipboard](../../advisories/01-in-qubes-threat-model-qsb/05-MEDIUM-gui-daemon-stale-clipboard-injection.md).
 
 # qubes-gui-daemon: phase 1 reliability and boundary review
 

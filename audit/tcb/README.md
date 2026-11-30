@@ -73,21 +73,16 @@ Two of these are documented upstream choices, not oversights. Xen's documentatio
 
 The audit also confirmed, from the build configuration, how much of Xen Qubes does not build or enable at all: 32-bit paravirtual guests, shadow paging, memory paging and sharing, kexec, XSM, Argo, live patching, grant tables version 2, the OCaml `xenstored`, and the old emulator and its mini-OS helper domain. Each of these is a place where bugs have been found in the past.
 
-## Coverage still open
-
-A second source audit, covering the Linux kernel's Xen drivers, the vchan library, the emulator's Xen code and libvirt's Xen driver, was completed on 2026-11-30. Its findings have not been reproduced or put through hostile review, so they are not published here yet. They will be added once that is done and anything serious has been reported privately first, as [`SECURITY.md`](../../SECURITY.md) requires.
-
-
 ## Linux Xen Backends, Vchan, Stubdomain QEMU, and libvirt Audit
 
 Full source-verified report: [`linux-xen-vchan-qemu-tcb.md`](linux-xen-vchan-qemu-tcb.md) (49,635 lines of C/headers and 42 Qubes patches audited across Linux `7.3.5` `drivers/xen/`, `qubes-core-vchan-xen`, `xen-4.19/tools/libs/vchan/`, `qubes-vmm-xen-stubdom-linux`, QEMU `hw/xen/`, and `libvirt` `src/libxl/`).
 
-- **Proof status:** Source-verified (`file:line` confirmed in tree and live `dom0` kernel config/sysctls); all patches C-ASan/UBSan tested and `--fuzz=0` apply-tested, **pending live guest-to-dom0 runtime PoC and independent hostile review**.
+- **Proof status:** Source-verified (`file:line` confirmed in tree and live `dom0` kernel config/sysctls); all patches C-ASan/UBSan tested and `--fuzz=0` apply-tested, **hostile adversarial review completed in [`verification/adversarial-review/05-gemini-carbon-tcb-and-c-patch-challenge.md`](../../verification/adversarial-review/05-gemini-carbon-tcb-and-c-patch-challenge.md) and all caught C/patch defects remediated (`06-master-adversarial-synthesis.md`)**.
 - **Key findings patched in this repo:**
   - `xen-pciback` (`drivers/xen/xen-pciback/conf_space.c:107-113`): missing `offset >= 0 && offset <= dev->cfg_size - size` check -> patched in [`patches/qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch) (`25/25` tests passing, `--fuzz=0` on Linux `7.3.5`).
   - `xen-netback` (`drivers/net/xen-netback/netback.c:1697-1746`): unbounded `SCHED_FIFO` control-ring loop -> patched in [`patches/qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch).
   - `xen-blkback` (`xenbus.c:162, 337`), `privcmd.c` (`alloc_ioreq`), `evtchn.c` (`IOCTL_EVTCHN_BIND_STATIC`), `gntalloc.c` (`undo`) -> patched in [`patches/qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch).
-  - Qubes Xen `Patch0602` (`libxenvchan_close` client union confusion) & `libxenvchan_write` negative `do_send()` underflow -> patched in [`patches/qubes-vmm-xen-r4.3.patch`](../../patches/qubes-vmm-xen-r4.3.patch) (`9/9` C ASan/UBSan tests passing).
+  - Qubes Xen `Patch0602` (`libxenvchan_close` client union confusion) & `libxenvchan_write` negative `do_send()` underflow -> patched in [`patches/qubes-vmm-xen-r4.3.patch`](../../patches/qubes-vmm-xen-r4.3.patch) (`10/10` C ASan/UBSan tests passing).
   - Stubdom QEMU `Patch0005` (`1 << 32` UB / host BAR clobber) & `qubes-gui.c` (`xen_refs` memory leak + `qubesgui_domid` reconnect) -> patched in [`patches/qubes-vmm-xen-stubdom-linux.patch`](../../patches/qubes-vmm-xen-stubdom-linux.patch).
 
 
@@ -103,10 +98,15 @@ To make sure no part of the Qubes OS 4.3.2 Trusted Computing Base was missed, we
      - **`QSB-118` `zenity --no-markup` variant & `unpack.c` fixes:** Added `--no-markup` to `qfile-dom0-agent.c` and `gui-fatal.c`, and normalized `-rc` / `AT_FDCWD` handling in `unpack.c` -> [`patches/qubes-core-admin-linux.patch`](../../patches/qubes-core-admin-linux.patch), [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch), and [`patches/qubes-linux-utils.patch`](../../patches/qubes-linux-utils.patch).
    - **Verified clean:** `qubes-app-linux-input-proxy`, core `qfile-unpacker` chroot/traversal guards, `qubes-core-admin-client` HMAC/XXE checks, `qui-clipboard`/`qui-domains`/`qui-disk-space`, `qubes-app-linux-pdf-converter`, and `qubes-mgmt-salt-dom0-update` `rpmkeys` signature gate.
 
-2. **Final Live-`dom0`-BOM Surface** ([`dom0-bom-remaining-tcb.md`](dom0-bom-remaining-tcb.md), 35.6 KB, independently checked with Fable 5.2):
+2. **Final Live-`dom0`-BOM Surface** ([`dom0-bom-remaining-tcb.md`](dom0-bom-remaining-tcb.md), 35.6 KB, independently audited & verified in [`verification/adversarial-review/`](../../verification/adversarial-review/06-master-adversarial-synthesis.md)):
    - Audited `qubes-rpm-oxide` (Rust/C FFI), `qubes-fwupd`, `qubes-desktop-linux-common`, `qubes-notification-proxy`, `qubes-desktop-linux-menu`, `qubes-manager`, and `qubes-core-admin-addon-whonix`.
    - **Key findings patched in this repo:**
-     - **`qubes-core-admin-addon-whonix` template-switch clearnet leak (`DOM0-BOM-01`):** Switching an existing AppVM's template to `whonix-workstation-18` previously left it wired to clearnet `sys-firewall` and `default-dvm` -> patched in [`patches/qubes-core-admin-addon-whonix.patch`](../../patches/qubes-core-admin-addon-whonix.patch) (4/4 tests pass).
+     - **`qubes-core-admin-addon-whonix` template-switch clearnet leak (`DOM0-BOM-01`):** Switching an existing AppVM's template to `whonix-workstation-18` previously left it wired to clearnet `sys-firewall` and `default-dvm` -> patched in [`patches/qubes-core-admin-addon-whonix.patch`](../../patches/qubes-core-admin-addon-whonix.patch) (6/6 tests pass).
      - **`qubes-manager` Template Manager & Backup Restore Qt Rich-Text HTML injection + path-traversal assert (`DOM0-BOM-03/05/08`):** HTML-escaped untrusted VM strings and replaced `assert '../'` with `ValueError` in [`patches/qubes-manager.patch`](../../patches/qubes-manager.patch) (2/2 tests pass).
      - **Documented for upstream follow-up:** `qubes-notification-proxy` default `@anyvm -> dom0` unbounded task/actions DoS (`DOM0-BOM-02`) and `qubes-fwupd` `update-heads --whonix` missing `whonix=whonix` on `.cab` fetch (`DOM0-BOM-04`).
    - **Verified clean:** `qubes-rpm-oxide` core RPMv4 verification & canonicalization, `qubes-desktop-linux-common` `.desktop`/icon sanitizers, `qubes-desktop-linux-menu`, and `qubes-notification-proxy` markup/image/badge isolation.
+
+
+## Novel Microarchitectural Analysis (Xen `4.19.6-6`)
+
+Full report: [`novel-microarchitectural-flaws-qubes-xen.md`](novel-microarchitectural-flaws-qubes-xen.md). Documents 3 confirmed novel architectural gaps in Qubes Xen `4.19.6-6` (Intel Hybrid 4-core shared-L2 E-core bypass of `smt=off`, unexposed/faulted Intel `DDP_CTRL` / `IA32_SPEC_CTRL[8]`, and AMD Zen 1–5 cross-VM `XINUSE` leak via `CR0.TS`-exempt `XGETBV(ECX=1)`), plus 4 under-mitigated 2024–2026 frontier surfaces, with transparent retraction of the initial Intel `IBPB_ENTRY_HVM` hypothesis refuted by hostile review (`vmcs.c:1386-1388`).
