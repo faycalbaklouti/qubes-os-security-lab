@@ -9,7 +9,7 @@ This repository holds an independent security review of Qubes OS 4.3.2. It has s
 - **No finding meets the bar for a Qubes Security Bulletin.** None was both shown end to end on a live Qubes system and accepted by both reviewers as an attack inside the Qubes threat model. Nothing here has been reported to the Qubes security team.
 - **The clearest live results are leaks in two popular Qubes Forum VPN guides.** These are community setups, not Qubes code. The fail-closed setup in [WORKAROUNDS.md](advisories/WORKAROUNDS.md), section 2, stopped every leak in the same tests.
 - **Of 47 claims, 1 was kept as published, 9 were downgraded, 30 were placed outside the Qubes threat model and 7 were retracted.**
-- **8 patch files were withdrawn in this pass:** 6 because the reviewers found new bugs in them, 1 because upstream fixed the same bug on 30 November 2026 (Split-GPG), and 1 because its claim was retracted. 4 of the 6 are now repaired and re-tested (Xen, Linux kernel, core-agent with its firewall-only subset, gui-daemon), and the Split-GPG patch was rebuilt on top of upstream's fix; QubesDB is still being repaired. See [patches/WITHDRAWN.md](patches/WITHDRAWN.md).
+- **8 patch files were withdrawn in this pass:** 6 because the reviewers found new bugs in them, 1 because upstream fixed the same bug on 30 November 2026 (Split-GPG), and 1 because its claim was retracted (Tor). All 6 with new bugs are now repaired and re-tested (Xen, Linux kernel, core-agent and its firewall-only subset, gui-daemon, QubesDB), and the Split-GPG patch was rebuilt on top of upstream's fix. See [patches/WITHDRAWN.md](patches/WITHDRAWN.md).
 
 ## 1. Shown on a live Qubes OS 4.3.2 system, most important first
 
@@ -38,7 +38,7 @@ These were published in [`advisories/01-in-qubes-threat-model-qsb/`](advisories/
 | [04: Split-GPG](advisories/02-outside-threat-model-worth-fixing/07-LOW-split-gpg-vault-crash-and-trust-poisoning.md) | Both bugs are real but limited. The trust change needs the attacker's key already in the vault and does not happen on plain signing; the header bug stays inside one request's process. The advisory wrongly said the default 4.3 policy lets any qube use the vault. Not shown live. Upstream fixed the header bug on 30 November 2026 (commit `9502b1c`). |
 | [05: clipboard](advisories/02-outside-threat-model-worth-fixing/04-MEDIUM-gui-daemon-stale-clipboard-injection.md) | Shown only in a test harness, and dom0 shows a notification naming the source qube. The first patch stopped copy and paste after about 24.9 days; the repaired [`qubes-gui-daemon.patch`](patches/qubes-gui-daemon.patch) works for any gap. |
 | [06: firewall stop and restart](advisories/02-outside-threat-model-worth-fixing/05-LOW-qubes-firewall-stop-and-restart-ip-leak.md) | Shown live (row 3 above), but stopping the service needs root in the firewall qube. |
-| [07: qmemman and QubesDB](advisories/02-outside-threat-model-worth-fixing/06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md) | Availability only. The QubesDB patch is withdrawn: its limits let a qube block dom0's own writes. |
+| [07: qmemman and QubesDB](advisories/02-outside-threat-model-worth-fixing/06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md) | Availability only. The first QubesDB patch let a qube block dom0's own writes; the rebuilt [`qubes-core-qubesdb.patch`](patches/qubes-core-qubesdb.patch) counts only the qube's own writes. |
 
 ## 3. Retracted
 
@@ -67,7 +67,7 @@ The [`patches/`](patches/) folder has one `git format-patch` file per upstream r
 | Code unchanged; author or commit message corrected | `qubes-core-admin-linux`, `qubes-manager`, `qubes-mgmt-salt`, `qubes-repo-templates`, `qubes-vmm-xen-stubdom-linux` (an embedded patch header named the wrong author) |
 | Unchanged from the first pass, not re-tested in this pass | `qubes-app-linux-gpg-sign`, `qubes-app-linux-split-gpg2`, `qubes-app-linux-usb-proxy`, `qubes-app-u2f`, `qubes-gui-agent-linux`, `qubes-core-qrexec`, `qubes-core-libvirt`, `qubes-linux-utils`, `qubes-mgmt-salt-dom0-update` |
 | Repaired in this pass: the wrong parts removed, one change per commit, a test for each kept change that fails before and passes after | `qubes-vmm-xen-r4.3`, `qubes-linux-kernel`, `qubes-core-agent-linux`, `qubes-core-agent-linux-firewall-leaks`, `qubes-gui-daemon` (and a 4.3 backport in [`patches/backports/`](patches/backports/README.md)) |
-| Withdrawn: new bugs found, repair in progress | `qubes-core-qubesdb` |
+| Rebuilt in this pass: the guest/dom0 shared limits fixed, one change per commit, each with a test that fails before and passes after | `qubes-core-qubesdb` |
 | Rebuilt on upstream's fix (2.0.88): only the trust-option change, with tests that fail before and pass after | `qubes-app-linux-split-gpg` |
 | Removed: claim retracted | `qubes-app-linux-tor` |
 

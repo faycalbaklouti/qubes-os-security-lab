@@ -1,6 +1,6 @@
 # Qubes OS 4.3.2 Security Audit — Historical QSB Component Classes (`QSB-001`..`QSB-125`) & Sibling Surfaces
 
-> **Second review pass (30 November 2026):** first-pass notes. Their severity and reachability statements come from source reading. The second-pass decisions are in the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md): the qmemman and QubesDB items are availability-only and outside the Qubes threat model, and the QubesDB patch was withdrawn for repair.
+> **Second review pass (30 November 2026):** first-pass notes. Their severity and reachability statements come from source reading. The second-pass decisions are in the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md): the qmemman and QubesDB items are availability-only and outside the Qubes threat model, and the QubesDB patch was rebuilt so that only a qube's own writes count against its limits.
 
 **Audit Date:** 2026-11-30  
 **Target Environment:** Live Qubes OS 4.3.2 (`R4.3`, Fedora 41 `dom0`, `latest` + `security-testing`) & Upstream Source Repositories on `<redacted-ip>` (`/srv/qubes-lab/`)  
