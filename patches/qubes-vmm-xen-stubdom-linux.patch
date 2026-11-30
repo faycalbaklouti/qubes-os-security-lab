@@ -1,7 +1,7 @@
 From 800343e4094132ae87626a625e824b39093d7231 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:54:45 +0000
-Subject: [PATCH 1/2] vchan-socket-proxy, init: fix read error handling and
+Subject: [PATCH 1/3] vchan-socket-proxy, init: fix read error handling and
  argument parsing
 
 vchan-socket-proxy:
@@ -802,7 +802,7 @@ index 0000000..db8273b
 From bd86bd6a978631427c5bc8231a56eaab738bba56 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 14:33:51 +0000
-Subject: [PATCH 2/2] security(stubdom-qemu): fix Patch0005 shift/OOB/w1cmask
+Subject: [PATCH 2/3] security(stubdom-qemu): fix Patch0005 shift/OOB/w1cmask
  and track gui-agent xen_refs/domid patch cleanly
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
@@ -995,6 +995,254 @@ index 0000000..672abea
 +    assert "free(opaque);" in pt and "peer_server_init(qubesgui_domid, 6000);" in pt
 +    assert "gui-agent-qubes-gui.patch" in (STUB / "Makefile.stubdom").read_text()
 +    assert "surface->xen_refs);" in (STUB / "qemu/patches/0004-QubesGUI-display-options.patch").read_text()
+-- 
+2.43.0
+
+
+From 058950fd9050b7ff25a1f6384b8294c8cfe11361 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 15:33:16 +0000
+Subject: [PATCH 3/3] test(stubdom-qemu): execute actual patched
+ xen_pt_pci_write_config under C ASan/UBSan and label wiring check
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ tests/test_stubdom_tcb_fixes.py | 208 +++++++++++++++++++++++++++-----
+ 1 file changed, 177 insertions(+), 31 deletions(-)
+
+diff --git a/tests/test_stubdom_tcb_fixes.py b/tests/test_stubdom_tcb_fixes.py
+index 672abea..34e02a1 100644
+--- a/tests/test_stubdom_tcb_fixes.py
++++ b/tests/test_stubdom_tcb_fixes.py
+@@ -1,51 +1,197 @@
+-"""Clean-checkout verification for stubdom QEMU Patch0005 (no shift UB / no OOB) and tracked gui-agent patch."""
+-import pathlib, subprocess, tempfile
++"""Actual-code C ASan/UBSan test of patched xen_pt_pci_write_config + patch-wiring check."""
++import pathlib, re, shutil, subprocess, tempfile
+ 
+ STUB = pathlib.Path(__file__).resolve().parents[1]
++QEMU_XEN_PT = pathlib.Path("/srv/qubes-lab/tcb/qemu-xen/hw/xen/xen_pt.c")
++PATCH0005 = STUB / "qemu/patches/0005-hw-xen-xen_pt-Save-back-data-only-for-declared-regis.patch"
+ 
+ 
+-def test_patch0005_mask_and_bounds_under_asan():
+-    txt = (STUB / "qemu/patches/0005-hw-xen-xen_pt-Save-back-data-only-for-declared-regis.patch").read_text()
+-    assert "(1ULL << (reg->size * 8)) - 1ULL" in txt
+-    assert "emul_mask >>= (addr & 3) << 3;" in txt
+-    assert "memcpy(&write_val, d->config + addr + index, emul_len);" in txt
+-    c_src = """
++def test_actual_patched_xen_pt_pci_write_config_under_asan_ubsan():
++    """Apply Patch0005 with --fuzz=0 to real qemu-xen hw/xen/xen_pt.c and execute xen_pt_pci_write_config under ASan+UBSan."""
++    assert QEMU_XEN_PT.exists(), f"Missing upstream qemu-xen source: {QEMU_XEN_PT}"
++    with tempfile.TemporaryDirectory(prefix="stub0005-real-") as td:
++        tdp = pathlib.Path(td)
++        (tdp / "hw/xen").mkdir(parents=True)
++        patched_c = tdp / "hw/xen/xen_pt.c"
++        shutil.copy2(QEMU_XEN_PT, patched_c)
++
++        rp = subprocess.run(
++            ["patch", "-p1", "--fuzz=0", "-i", str(PATCH0005)],
++            cwd=str(tdp), capture_output=True, text=True,
++        )
++        assert rp.returncode == 0, f"Patch0005 failed --fuzz=0: {rp.stdout}\n{rp.stderr}"
++
++        src = patched_c.read_text()
++        m = re.search(r"static void xen_pt_pci_write_config\(.*?\n\}\n", src, re.S)
++        assert m, "Could not extract xen_pt_pci_write_config from patched xen_pt.c"
++        actual_fn = m.group(0)
++
++        harness = r"""
+ #include <assert.h>
++#include <stdbool.h>
+ #include <stdint.h>
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <string.h>
++
++#define PCI_ROM_SLOT 6
++#define PCI_ROM_ADDRESS_MASK (~0x7ffU)
++#define XEN_PT_BAR_ALLF 0xffffffffU
++#define XEN_PT_BAR_FLAG_UNUSED 0
++#define XEN_PT_GRP_TYPE_HARDWIRED 1
++
++typedef struct PCIDevice {
++    uint8_t *config;
++    uint8_t *w1cmask;
++} PCIDevice;
++
++typedef struct XenPTBase { int bar_flag; } XenPTBase;
++struct XenPCIPassthroughState;
++struct XenPTReg;
++typedef int (*b_write_fn)(struct XenPCIPassthroughState *, struct XenPTReg *, uint8_t *, uint8_t, uint32_t);
++typedef int (*w_write_fn)(struct XenPCIPassthroughState *, struct XenPTReg *, uint16_t *, uint16_t, uint32_t);
++typedef int (*dw_write_fn)(struct XenPCIPassthroughState *, struct XenPTReg *, uint32_t *, uint32_t, uint32_t);
++
++typedef struct XenPTRegInfo {
++    uint32_t offset;
++    uint32_t size;
++    uint32_t emu_mask;
++    uint32_t ro_mask;
++    uint32_t res_mask;
++    union {
++        struct { b_write_fn write; } b;
++        struct { w_write_fn write; } w;
++        struct { dw_write_fn write; } dw;
++    } u;
++} XenPTRegInfo;
++
++typedef struct XenPTReg {
++    XenPTRegInfo *reg;
++    uint32_t data;
++} XenPTReg;
++
++typedef struct XenPTRegGroupInfo { int grp_type; } XenPTRegGroupInfo;
++typedef struct XenPTRegGroup {
++    XenPTRegGroupInfo *reg_grp;
++    uint32_t base_offset;
++    XenPTReg *only_reg;
++} XenPTRegGroup;
++
++typedef struct XenPCIPassthroughState {
++    PCIDevice dev;
++    XenPTBase bases[7];
++    int real_device;
++    bool permissive;
++    bool permissive_warned;
++    XenPTRegGroup *grp;
++} XenPCIPassthroughState;
++
++#define XEN_PT_DEVICE(d) ((XenPCIPassthroughState *)(d))
++#define XEN_PT_LOG_CONFIG(d,a,v,l) ((void)0)
++#define XEN_PT_WARN(d, ...) ((void)0)
++#define XEN_PT_ERR(d, ...) ((void)0)
++#define xen_pt_log(d, ...) ((void)0)
++#define xen_shutdown_fatal_error(...) abort()
++
++static int xen_pt_pci_config_access_check(PCIDevice *d, uint32_t addr, int len) {
++    (void)d; return (addr + (uint32_t)len > 256) ? -1 : 0;
++}
++static int xen_pt_bar_offset_to_index(uint32_t addr) { (void)addr; return -1; }
++static XenPTRegGroup *xen_pt_find_reg_grp(XenPCIPassthroughState *s, uint32_t addr) { (void)addr; return s->grp; }
++static XenPTReg *xen_pt_find_reg(XenPTRegGroup *g, uint32_t addr) {
++    if (g && g->only_reg && addr == g->base_offset + g->only_reg->reg->offset) return g->only_reg;
++    return NULL;
++}
++static int xen_host_pci_get_block(int *dev, uint32_t addr, uint8_t *buf, int len) {
++    (void)dev; (void)addr; memset(buf, 0, (size_t)len); return 0;
++}
++static int xen_host_pci_set_block(int *dev, uint32_t addr, uint8_t *buf, int len) {
++    (void)dev; (void)addr; (void)buf; (void)len; return 0;
++}
++static void memory_region_transaction_begin(void) {}
++static void memory_region_transaction_commit(void) {}
++
++static int g_default_write_calls = 0;
++static uint32_t g_last_write_addr = 0, g_last_write_val = 0;
++static int g_last_write_len = 0;
++static uint32_t g_last_w1cmask_seen = 0xdeadbeefU;
++
++static void pci_default_write_config(PCIDevice *d, uint32_t addr, uint32_t val, int len) {
++    g_default_write_calls++;
++    g_last_write_addr = addr;
++    g_last_write_val = val;
++    g_last_write_len = len;
++    g_last_w1cmask_seen = 0;
++    memcpy(&g_last_w1cmask_seen, d->w1cmask + addr, (size_t)len);
++    memcpy(d->config + addr, &val, (size_t)len);
++}
++
++""" + actual_fn + r"""
++
+ int main(void) {
+-    uint8_t cfg[256];
+-    memset(cfg, 0x5A, sizeof(cfg));
+-    uint32_t emul_mask = 0;
+-    unsigned int addr = 0xFE, len = 2, reg_size = 2;
+-    emul_mask |= (uint32_t)(((1ULL << (reg_size * 8)) - 1ULL) << ((addr & 3) * 8));
+-    emul_mask >>= (addr & 3) << 3;
+-    uint32_t write_val = 0;
+-    memcpy(&write_val, cfg + addr, len);
+-    assert(emul_mask == 0xFFFFU && write_val == 0x5A5AU);
+-    uint32_t mask4 = (uint32_t)(((1ULL << (4 * 8)) - 1ULL) << ((0x10 & 3) * 8));
+-    assert(mask4 == 0xFFFFFFFFU);
+-    printf("PASS_0005_CLEAN\\n");
++    XenPCIPassthroughState s;
++    memset(&s, 0, sizeof(s));
++    /* Exact 256-byte heap buffers so ASan catches ANY 1-byte OOB read past 0xFF! */
++    s.dev.config = calloc(1, 256);
++    s.dev.w1cmask = calloc(1, 256);
++    XenPTRegGroupInfo ginfo = { .grp_type = 0 };
++    XenPTRegInfo rinfo;
++    XenPTReg reg = { .reg = &rinfo, .data = 0 };
++    XenPTRegGroup grp = { .reg_grp = &ginfo, .base_offset = 0, .only_reg = &reg };
++    s.grp = &grp;
++
++    /* Case 1: 4-byte BAR write at offset 0x10 (old Patch0005 triggered UBSan 1 << 32) */
++    memset(&rinfo, 0, sizeof(rinfo));
++    rinfo.offset = 0x10; rinfo.size = 4; rinfo.emu_mask = 0xffffffffU;
++    s.dev.config[0x10] = 0x11; s.dev.config[0x11] = 0x22;
++    s.dev.config[0x12] = 0x33; s.dev.config[0x13] = 0x44;
++    g_default_write_calls = 0;
++    xen_pt_pci_write_config(&s.dev, 0x10, 0xaabbccddU, 4);
++    assert(g_default_write_calls == 1 && g_last_write_addr == 0x10 && g_last_write_len == 4);
++    assert(g_last_write_val == 0x44332211U);
++
++    /* Case 2: Unaligned 2-byte write at end of 256-byte legacy config space (0xFE..0xFF):
++     * old pci_get_long() read 2 bytes OOB past 256; old unshifted emul_mask missed offset 0xFE! */
++    memset(&rinfo, 0, sizeof(rinfo));
++    rinfo.offset = 0xFE; rinfo.size = 2; rinfo.emu_mask = 0xffffU;
++    s.dev.config[0xFE] = 0x5A; s.dev.config[0xFF] = 0xA5;
++    s.dev.w1cmask[0xFE] = 0xFF; s.dev.w1cmask[0xFF] = 0xFF;
++    g_default_write_calls = 0;
++    xen_pt_pci_write_config(&s.dev, 0xFE, 0x1234U, 2);
++    assert(g_default_write_calls == 1 && g_last_write_addr == 0xFE && g_last_write_len == 2);
++    assert(g_last_write_val == 0xA55AU);
++    /* Verify w1cmask was zeroed during pci_default_write_config and restored afterward! */
++    assert(g_last_w1cmask_seen == 0);
++    assert(s.dev.w1cmask[0xFE] == 0xFF && s.dev.w1cmask[0xFF] == 0xFF);
++
++    free(s.dev.config);
++    free(s.dev.w1cmask);
++    printf("PASS_ACTUAL_XEN_PT_PATCH0005_ASAN_UBSAN\n");
+     return 0;
+ }
+ """
+-    with tempfile.TemporaryDirectory(prefix="stub0005-") as td:
+-        src, exe = pathlib.Path(td) / "t.c", pathlib.Path(td) / "t"
+-        src.write_text(c_src)
+-        subprocess.run(
++        c_file = tdp / "harness.c"
++        exe = tdp / "harness"
++        c_file.write_text(harness)
++        rc = subprocess.run(
+             ["cc", "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror",
+-             "-fsanitize=address,undefined", "-fno-sanitize-recover=all", str(src), "-o", str(exe)],
+-            check=True,
++             "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
++             str(c_file), "-o", str(exe)],
++            capture_output=True, text=True,
+         )
+-        r = subprocess.run([str(exe)], capture_output=True, text=True)
+-        assert r.returncode == 0 and "PASS_0005_CLEAN" in r.stdout, r.stdout + r.stderr
++        assert rc.returncode == 0, f"Compile failed:\n{rc.stderr}"
++        rr = subprocess.run([str(exe)], capture_output=True, text=True)
++        assert rr.returncode == 0 and "PASS_ACTUAL_XEN_PT_PATCH0005_ASAN_UBSAN" in rr.stdout, rr.stdout + rr.stderr
+ 
+ 
+-def test_gui_agent_patch_tracked_and_wired_in_makefile():
++def test_gui_agent_patch_wiring_and_dry_run_apply():
++    """Packaging/wiring check (not a sanitizer run): confirms tracked gui-agent patch applies cleanly and is wired in Makefile.stubdom."""
+     p = STUB / "qemu/gui-agent-qubes-gui.patch"
+     assert p.exists()
+-    pt = p.read_text()
+-    assert "free(opaque);" in pt and "peer_server_init(qubesgui_domid, 6000);" in pt
++    r = subprocess.run(
++        ["patch", "-d", str(STUB / "qemu/gui-agent"), "-p1", "--dry-run", "--fuzz=0", "-i", str(p)],
++        capture_output=True, text=True,
++    )
++    assert r.returncode == 0, r.stdout + r.stderr
+     assert "gui-agent-qubes-gui.patch" in (STUB / "Makefile.stubdom").read_text()
+     assert "surface->xen_refs);" in (STUB / "qemu/patches/0004-QubesGUI-display-options.patch").read_text()
 -- 
 2.43.0
 

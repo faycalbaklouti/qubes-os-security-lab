@@ -52,7 +52,7 @@ Run the same test on your own system in three terminals: [WORKAROUNDS.md, sectio
 
 ## Verified fix
 
-[`patches/qubes-core-agent-linux-firewall-leaks.patch`](../../patches/qubes-core-agent-linux-firewall-leaks.patch) (commit `6de1b6a`, 7 files).
+[`patches/qubes-core-agent-linux-firewall-leaks.patch`](../../patches/qubes-core-agent-linux-firewall-leaks.patch) (standalone rebased commit `2e9e6da`, 7 files; full series in `patches/qubes-core-agent-linux.patch`).
 
 The part that fixes this advisory:
 
@@ -67,7 +67,7 @@ How it was tested:
 
 **Known problems. Read these before applying the patch:**
 
-1. **One existing upstream unit test fails with the patch.** `qubesagent/test_firewall.py::TestNftablesWorker::test_006_init` has been updated for the atomic `qubes-firewall-script-failed` cleanup (`22/22` upstream + `7/7` new firewall tests pass).
+1. **Historical upstream test failure now resolved:** On the earlier `6de1b6a` revision, `qubesagent/test_firewall.py::TestNftablesWorker::test_006_init` failed against the atomic cleanup rules; the current patch updates `test_006_init` so all `22/22` upstream + `7/7` new firewall tests (**`29/29 PASS`**) pass cleanly after `git am` onto upstream `573c5c0`.
 2. **The patch bundles three other behaviour changes** that are not needed for this advisory:
    - If a user firewall script (`/rw/config/qubes-firewall-user-script` or a file in `qubes-firewall.d`) exits with an error, all forwarding is now blocked. The third review left this open: existing scripts that end in a harmless failing command would lose networking, and the only warning is a desktop notification inside the qube. It needs an opt-out.
    - The NetworkManager hook now reacts when a connection goes down. The third review left this open too: when a NetworkManager WireGuard tunnel drops, DNS forwarding is pointed back at the normal upstream resolvers. Combined with a dom0 firewall that still allows DNS, that can create a DNS leak the unpatched code did not have. This is reasoning from source and was not replayed.

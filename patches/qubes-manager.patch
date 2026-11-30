@@ -1,8 +1,8 @@
 From f9149d4ea604a964688955376bd2cd558ede77ca Mon Sep 17 00:00:00 2001
 From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
 Date: Mon, 30 Nov 2026 14:33:51 +0000
-Subject: [PATCH] security(qubes-manager): HTML-escape untrusted VM strings in
- restore/template GUIs and enforce ValueError on path traversal
+Subject: [PATCH 1/2] security(qubes-manager): HTML-escape untrusted VM strings
+ in restore/template GUIs and enforce ValueError on path traversal
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
@@ -146,6 +146,90 @@ index 0000000..6bf0f9f
 +        assert raised, f"Traversal/NUL payload not rejected with ValueError: {bad!r}"
 +
 +    assert get_path(FakeVM(b"/home/user/backup.qubes"), "qubes.SelectFile") == "/home/user/backup.qubes"
+-- 
+2.43.0
+
+
+From 17cf778a0353b3cefa8e29941f5d881d5f168ab7 Mon Sep 17 00:00:00 2001
+From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
+Date: Mon, 30 Nov 2026 15:33:14 +0000
+Subject: [PATCH 2/2] fix(qubes-manager): import html in qvm_template_gui.py
+ and add behavioral Template.description rendering test
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesmanager/qvm_template_gui.py     |  1 +
+ tests/test_dom0_manager_hardening.py | 45 ++++++++++++++++++++++++++++
+ 2 files changed, 46 insertions(+)
+
+diff --git a/qubesmanager/qvm_template_gui.py b/qubesmanager/qvm_template_gui.py
+index 39c03ad..18264a5 100644
+--- a/qubesmanager/qvm_template_gui.py
++++ b/qubesmanager/qvm_template_gui.py
+@@ -28,6 +28,7 @@ import abc
+ import asyncio
+ import collections
+ import functools
++import html
+ import subprocess
+ import threading
+ from datetime import datetime
+diff --git a/tests/test_dom0_manager_hardening.py b/tests/test_dom0_manager_hardening.py
+index 6bf0f9f..7897dbc 100644
+--- a/tests/test_dom0_manager_hardening.py
++++ b/tests/test_dom0_manager_hardening.py
+@@ -14,6 +14,51 @@ def test_all_qubesmanager_modules_parse_and_compile():
+         assert first.startswith("#!/usr/bin/python"), f"Shebang displaced in {name}: {first!r}"
+ 
+ 
++def test_template_description_renders_and_escapes_html_using_module_imports():
++    """Execute real Template class using qvm_template_gui.py's own stdlib imports (catches missing `import html`)."""
++    src = (MGR / "qubesmanager/qvm_template_gui.py").read_text()
++    tree = ast.parse(src)
++    stdlib_imports = [
++        n for n in tree.body
++        if (isinstance(n, ast.Import) and all(not a.name.startswith(("PyQt", "qubes", "qui", "qasync")) for a in n.names))
++        or (isinstance(n, ast.ImportFrom) and n.module and not n.module.startswith(("PyQt", "qubes", "qui", "qasync")))
++    ]
++    cls_node = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Template")
++    ns = {"TreeItem": object, "tr": lambda s: s, "SUFFIXES": ["MiB", "GiB", "TiB"], "EOL_DATES": {}}
++    exec(compile(ast.Module(body=stdlib_imports + [cls_node], type_ignores=[]), "qvm_template_gui.py", "exec"), ns)
++    Template = ns["Template"]
++
++    base = {
++        "status": "available",
++        "name": "fedora-42-xfce",
++        "buildtime": "2026-01-01 00:00:00",
++        "installtime": "",
++        "epoch": "0",
++        "version": "4.3.0",
++        "release": "20260101",
++        "reponame": "qubes-templates-itl",
++        "size": "104857600",
++        "license": "GPLv2+",
++        "description": "Standard Fedora template.",
++    }
++    rendered_ok = Template(base).description
++    assert "fedora-42-xfce" in rendered_ok and "Standard Fedora template." in rendered_ok
++
++    hostile = dict(
++        base,
++        name="evil<img src=x>",
++        version="1.0&2",
++        reponame="repo<b>x</b>",
++        license="MIT<a href=evil>",
++        description="<script>alert(1)</script> & <b>spoof</b>",
++    )
++    rendered_bad = Template(hostile).description
++    assert "<img" not in rendered_bad and "&lt;img" in rendered_bad
++    assert "<script>" not in rendered_bad and "&lt;script&gt;" in rendered_bad
++    assert "<b>spoof</b>" not in rendered_bad and "&lt;b&gt;spoof&lt;/b&gt;" in rendered_bad
++    assert "<a href=evil>" not in rendered_bad and "&lt;a href=evil&gt;" in rendered_bad
++
++
+ def test_get_path_from_vm_rejects_traversal_and_nul_with_value_error():
+     src = (MGR / "qubesmanager/utils.py").read_text()
+     tree = ast.parse(src)
 -- 
 2.43.0
 

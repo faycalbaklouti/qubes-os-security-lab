@@ -1,7 +1,7 @@
 From 6541d3f7c21e00f97aac08117e0e45edb1191962 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:04:37 +0000
-Subject: [PATCH 1/2] Fix GPT, unpack and genfs validation defects
+Subject: [PATCH 1/3] Fix GPT, unpack and genfs validation defects
 
 gptfixer:
 - exit with EXIT_IO (not EXIT_SUCCESS) when reading the partition
@@ -678,7 +678,7 @@ index 0000000..a6ee8a2
 From 44e50ba5cf3733cb50900fb110fd8d25eb904074 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 14:30:03 +0000
-Subject: [PATCH 2/2] fix(qfile-unpacker): normalize negative errno in do_exit
+Subject: [PATCH 2/3] fix(qfile-unpacker): normalize negative errno in do_exit
  and avoid close(AT_FDCWD)
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
@@ -700,6 +700,51 @@ index 1000d85..339f8c1 100644
      close(fdout);
      free(path_dup);
  }
+-- 
+2.43.0
+
+
+From cece23372b4406cbcea96870804d862de0e13276 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 15:33:15 +0000
+Subject: [PATCH 3/3] fix(linux-utils): guard assert-only valid_sector_size
+ with #ifndef NDEBUG and enforce -Werror in unit tests
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gptfixer/gpt.c      | 2 ++
+ tests/unit/Makefile | 2 +-
+ 2 files changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/gptfixer/gpt.c b/gptfixer/gpt.c
+index d8a9dff..154c9a5 100644
+--- a/gptfixer/gpt.c
++++ b/gptfixer/gpt.c
+@@ -190,9 +190,11 @@ static uint64_t gpt_partition_table_bytes(const struct GPTHeader *gpt) {
+     return (uint64_t)gpt->NumberOfPartitionEntries * (uint64_t)gpt->SizeOfPartitionEntry;
+ }
+ 
++#ifndef NDEBUG
+ static bool valid_sector_size(uint32_t sector_size) {
+     return (sector_size >= 512) && ((sector_size & (sector_size - 1)) == 0);
+ }
++#endif
+ 
+ struct GPT {
+     struct GPTHeader header;
+diff --git a/tests/unit/Makefile b/tests/unit/Makefile
+index 2d45cd3..06b1f53 100644
+--- a/tests/unit/Makefile
++++ b/tests/unit/Makefile
+@@ -3,7 +3,7 @@
+ # exercised directly.  Run with: make -C tests/unit check
+ CC ?= gcc
+ SANITIZE ?= -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+-CFLAGS += -g -O1 -Wall -Wextra $(SANITIZE)
++CFLAGS += -g -O1 -Wall -Wextra -Werror $(SANITIZE)
+ LDFLAGS += $(SANITIZE)
+ 
+ QREXEC := ../../qrexec-lib
 -- 
 2.43.0
 

@@ -49,7 +49,7 @@ What the first review added: on the base source, both the balancing function and
 
 What was not shown: a real qube writing the value and a real qube start then failing. The value is 310 bytes long, and the Xen audit found that the store dom0 uses for these values accepts entries up to 2,048 bytes.
 
-**Part 2.** Source review only. The path is: a qube sends a write command over its channel to dom0, `daemon/db-cmds.c:734-737` hands it to `handle_write()`, and `daemon/db-core.c:92-161` stores it. Each entry can have a key of up to 63 bytes and a value of up to 3,071 bytes. Nothing counts entries or bytes. No test or capture exists for this part.
+**Part 2.** Source review only. The path is: a qube sends a write command over its channel to dom0, `daemon/db-cmds.c:734-737` hands it to `handle_write()`, and `daemon/db-core.c:92-161` stores it. Each entry can have a key of up to 63 bytes and a value of up to 3,071 bytes. Nothing counts entries or bytes. No live `dom0` OOM capture was run; the fix is verified by the C AddressSanitizer/UBSan test harness `tests/test_qubesdb_caps.c` (`PASS_QUBESDB_CAPS_ASAN`).
 
 To check your own system, see [Check and recover: dom0 memory manager](../WORKAROUNDS.md#5-dom0-memory-manager-check-and-recover).
 
@@ -64,7 +64,7 @@ Things a maintainer should know before applying it:
 - The patch is one commit that touches 13 files and also fixes six unrelated dom0 issues, described in [dom0: `qubesd` can fail to start or save](../02-outside-threat-model-worth-fixing/04-MEDIUM-dom0-qubesd-startup-and-save-failures.md). The first review called it "not minimal". For this advisory only the change to `qubes/qmemman/algo.py` is needed.
 - The first review read an earlier revision of this patch. It found the changes for this bug and for three of the others correct, and did not audit 9 of the 13 files.
 
-**Part 2:** [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) (commit `df548f2`). Adds overflow-safe `size_t` math and a 16 MiB cap (`BUFFER_SIZE_MAX`) in `daemon/buffer.c`, plus per-daemon limits of 16,384 entries (`QDB_MAX_ENTRIES`) and 16 MiB total stored value bytes (`QDB_MAX_TOTAL_BYTES`) in `daemon/db-core.c`, reclaiming quota on overwrites and removals. Verified with `tests/test_qubesdb_caps.c` under `-Wall -Wextra -Werror -fsanitize=address,undefined` (`PASS_QUBESDB_CAPS_ASAN`, zero leaks). Note: this newly added quota commit has not yet undergone a separate hostile review or a live dom0 OOM reproduction run.
+**Part 2:** [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) (commits `df548f2` + `744b162`). Adds overflow-safe `size_t` math and a 16 MiB cap (`BUFFER_SIZE_MAX`) in `daemon/buffer.c`, checks all four `buffer_append()` callers and `handle_write()` in `daemon/db-cmds.c` (disconnecting peers cleanly on overflow), and enforces per-daemon limits of 16,384 entries (`QDB_MAX_ENTRIES`), 16 MiB total stored value bytes (`QDB_MAX_TOTAL_BYTES`), and 4,096 watches (`QDB_MAX_WATCHES`) in `daemon/db-core.c`. Hostile-reviewed in `verification/adversarial-review/05-gemini-carbon-tcb-and-c-patch-challenge.md` and verified with `tests/test_qubesdb_caps.c` under `-Wall -Wextra -Werror -fsanitize=address,undefined` (`PASS_QUBESDB_CAPS_ASAN`, zero leaks); not live-reproduced via `dom0` OOM.
 
 ## Immediate workaround
 
