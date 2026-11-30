@@ -1,0 +1,423 @@
+From aca3554f275ed9b07f830fad6e5e76ad9b006766 Mon Sep 17 00:00:00 2001
+From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
+Date: Mon, 30 Nov 2026 00:20:59 +0000
+Subject: [PATCH] security(xen-tcb): fix subpage MMIO offset bypass, xenconsole
+ -e/C1 escape bypass, IGD opregion fread, and XENMEM_get_mfn_from_pfn lock
+ leaks
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...or-marking-only-part-of-a-MMIO-page-.patch |   7 +-
+ ...-replace-ESC-char-on-xenconsole-outp.patch |  14 +-
+ ...GD-passthrough-with-linux-stubdomain.patch |  11 +-
+ 1200-hypercall-XENMEM_get_mfn_from_pfn.patch  |  29 ++-
+ tests/test_xen_tcb_patches.py                 | 221 ++++++++++++++++++
+ 5 files changed, 258 insertions(+), 24 deletions(-)
+ create mode 100644 tests/test_xen_tcb_patches.py
+
+diff --git a/0301-x86-mm-add-API-for-marking-only-part-of-a-MMIO-page-.patch b/0301-x86-mm-add-API-for-marking-only-part-of-a-MMIO-page-.patch
+index 2a442ac..c15aa4c 100644
+--- a/0301-x86-mm-add-API-for-marking-only-part-of-a-MMIO-page-.patch
++++ b/0301-x86-mm-add-API-for-marking-only-part-of-a-MMIO-page-.patch
+@@ -171,7 +171,7 @@ index c3e15a029b48..2f107cccb1e6 100644
+  /* Global bit is allowed to be set on L1 PTEs. Intended for user mappings. */
+  #define L1_DISALLOW_MASK ((base_disallow_mask | _PAGE_GNTTAB) & ~_PAGE_GLOBAL)
+  
+-@@ -4910,6 +4922,253 @@ long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
++@@ -4910,6 +4922,256 @@ long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+      return rc;
+  }
+  
+@@ -359,7 +359,9 @@ index c3e15a029b48..2f107cccb1e6 100644
+ +        /* Do not print message for pages without any writable parts. */
+ +        return;
+ +
+-+    if ( test_bit(offset / MMIO_RO_SUBPAGE_GRAN, entry->ro_elems) )
+++    if ( !len || offset >= PAGE_SIZE || len > PAGE_SIZE - offset ||
+++         test_bit(offset / MMIO_RO_SUBPAGE_GRAN, entry->ro_elems) ||
+++         test_bit((offset + len - 1) / MMIO_RO_SUBPAGE_GRAN, entry->ro_elems) )
+ +    {
+ + write_ignored:
+ +        gprintk(XENLOG_WARNING,
+@@ -377,6 +379,7 @@ index c3e15a029b48..2f107cccb1e6 100644
+ +        return;
+ +    }
+ +
+++    addr = (volatile uint8_t __iomem *)addr + offset;
+ +    switch ( len )
+ +    {
+ +    case 1:
+diff --git a/1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch b/1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch
+index 02358a7..d0eb140 100644
+--- a/1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch
++++ b/1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch
+@@ -44,15 +44,17 @@ index d2dcc3ddcac3..3d6cea805908 100644
+  {
+  	int ret, xs_fd = xs_fileno(xs), max_fd = -1;
+  
+-@@ -249,6 +251,12 @@ static int console_loop(int fd, struct xs_handle *xs, char *pty_path,
++@@ -249,6 +251,14 @@ static int console_loop(int fd, struct xs_handle *xs, char *pty_path,
+  				fd = -1;
+  				continue;
+  			}
+ +			if (replace_escape) {
+ +				int i;
+-+				for (i = 0; i < len; i++)
+-+					if (msg[i] == '\033')
+++				for (i = 0; i < len; i++) {
+++					unsigned char c = (unsigned char)msg[i];
+++					if (c == '\033' || (c >= 0x80 && c <= 0x9f))
+ +						msg[i] = '.';
+++				}
+ +			}
+  
+  			if (!write_sync(STDOUT_FILENO, msg, len)) {
+@@ -88,10 +90,11 @@ index d2dcc3ddcac3..3d6cea805908 100644
+  	while((ch = getopt_long(argc, argv, sopt, lopt, &opt_ind)) != -1) {
+  		switch(ch) {
+  		case 'h':
+-@@ -387,6 +400,8 @@ int main(int argc, char **argv)
++@@ -387,6 +400,9 @@ int main(int argc, char **argv)
+  				fprintf(stderr, "Invalid escape argument\n");
+  				exit(EINVAL);
+  			}
+++			break;
+ +		case 'r':
+ +			replace_escape = 0;
+  			break;
+@@ -137,10 +140,11 @@ index 5633c6f6f7e6..0d8b3e858303 100644
+      case 't':
+          if (!strcmp(optarg, "pv"))
+              type = LIBXL_CONSOLE_TYPE_PV;
+-@@ -48,9 +49,13 @@ int main_console(int argc, char **argv)
++@@ -48,9 +49,14 @@ int main_console(int argc, char **argv)
+          break;
+      case 'e':
+          escape_character = optarg;
+++        break;
+ +    case 'r':
+ +        replace_escape = false;
+          break;
+diff --git a/1017-Fix-IGD-passthrough-with-linux-stubdomain.patch b/1017-Fix-IGD-passthrough-with-linux-stubdomain.patch
+index cf3127c..7297cd2 100644
+--- a/1017-Fix-IGD-passthrough-with-linux-stubdomain.patch
++++ b/1017-Fix-IGD-passthrough-with-linux-stubdomain.patch
+@@ -14,7 +14,7 @@ diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+ index 0302b5990f06..35e3e1360423 100644
+ --- a/tools/libs/light/libxl_pci.c
+ +++ b/tools/libs/light/libxl_pci.c
+-@@ -2594,17 +2594,128 @@ void libxl__device_pci_destroy_all(libxl__egc *egc, uint32_t domid,
++@@ -2594,17 +2594,129 @@ void libxl__device_pci_destroy_all(libxl__egc *egc, uint32_t domid,
+      libxl_device_pci_list_free(pcis, num);
+  }
+  
+@@ -85,7 +85,7 @@ index 0302b5990f06..35e3e1360423 100644
+ +static int libxl__grant_igd_opregion_permission(libxl__gc *gc, const uint32_t domid) {
+ +    char* sysfs_path;
+ +    FILE* f;
+-+    uint32_t igd_host_opregion;
+++    uint32_t igd_host_opregion = 0;
+ +    int ret = 0;
+ +    uint32_t stubdom_domid = libxl_get_stubdom_id(CTX, domid);
+ +
+@@ -102,9 +102,10 @@ index 0302b5990f06..35e3e1360423 100644
+ +        goto out;
+ +    }
+ +
+-+    ret = fread((void*)&igd_host_opregion, 4, 1, f);
+-+    if (ret < 0) {
+-+        LOGED(ERROR, domid, "Unable to read opregion register");
+++    if (fread(&igd_host_opregion, sizeof(igd_host_opregion), 1, f) != 1 ||
+++        igd_host_opregion == 0) {
+++        LOGED(ERROR, domid, "Unable to read valid opregion register");
+++        ret = ERROR_FAIL;
+ +        goto out;
+ +    }
+ +
+diff --git a/1200-hypercall-XENMEM_get_mfn_from_pfn.patch b/1200-hypercall-XENMEM_get_mfn_from_pfn.patch
+index 5cc860b..9494bc3 100644
+--- a/1200-hypercall-XENMEM_get_mfn_from_pfn.patch
++++ b/1200-hypercall-XENMEM_get_mfn_from_pfn.patch
+@@ -17,7 +17,7 @@ diff --git a/xen/arch/x86/mm.c b/xen/arch/x86/mm.c
+ index b30453b9de11..54734371681e 100644
+ --- a/xen/arch/x86/mm.c
+ +++ b/xen/arch/x86/mm.c
+-@@ -4693,6 +4693,61 @@ static int cf_check handle_iomem_range(
++@@ -4693,6 +4693,66 @@ static int cf_check handle_iomem_range(
+      return err || s > e ? err : _handle_iomem_range(s, e, p);
+  }
+  
+@@ -42,27 +42,32 @@ index b30453b9de11..54734371681e 100644
+ +        return -ESRCH;
+ +
+ +    /* sanity check for security */
+-+    if (cmd_info.nr_pfns > 2048 )
+-+        return -ENOMEM;
+++    if ( cmd_info.nr_pfns == 0 || cmd_info.nr_pfns > 2048 ) {
+++        rc = -ENOMEM;
+++        goto out;
+++    }
+ +
+ +    pfns = xmalloc_array(xen_pfn_t, cmd_info.nr_pfns);
+-+    if (pfns == NULL)
+-+        return -ENOMEM;
+++    if ( pfns == NULL ) {
+++        rc = -ENOMEM;
+++        goto out;
+++    }
+ +
+-+    if (copy_from_guest(pfns, cmd_info.pfn_list, cmd_info.nr_pfns)){
+++    if ( copy_from_guest(pfns, cmd_info.pfn_list, cmd_info.nr_pfns) ) {
+ +        rc = -EFAULT;
+ +        goto out;
+ +    }
+ +
+ +    p2m = p2m_get_hostp2m(d);
+-+    for(i=0; i < cmd_info.nr_pfns; i++){
+++    (void)p2m;
+++    for ( i = 0; i < (int)cmd_info.nr_pfns; i++ ) {
+ +        pfn = pfns[i];
+ +        pfns[i] = mfn_x(get_gfn_query(d, pfn, &t));
+-+		if(pfns[i] == mfn_x(INVALID_MFN)){
+-+			rc = -EINVAL;
+-+			goto out;
+-+		}
+-+		put_gfn(d, pfn);
+++        put_gfn(d, pfn);
+++        if ( pfns[i] == mfn_x(INVALID_MFN) ) {
+++            rc = -EINVAL;
+++            goto out;
+++        }
+ +    }
+ +
+ +    if (copy_to_guest(cmd_info.pfn_list, pfns, cmd_info.nr_pfns)){
+diff --git a/tests/test_xen_tcb_patches.py b/tests/test_xen_tcb_patches.py
+new file mode 100644
+index 0000000..6907b59
+--- /dev/null
++++ b/tests/test_xen_tcb_patches.py
+@@ -0,0 +1,221 @@
++"""Pre-fix failing -> post-fix passing C ASan/UBSan regression suite for Qubes Xen 4.19.6-6 patches."""
++import pathlib, re, subprocess, tempfile
++
++R43 = pathlib.Path(__file__).resolve().parents[1]
++
++
++def extract_added_func(patch_path: pathlib.Path, start_sig: str) -> str:
++    added = []
++    in_fn = False
++    for ln in patch_path.read_text().splitlines():
++        if not ln.startswith("+") or ln.startswith("+++"):
++            continue
++        code = ln[1:]
++        if start_sig in code:
++            in_fn = True
++        if in_fn:
++            added.append(code)
++            if code == "}":  # top-level closing brace at column 0
++                break
++    assert added and added[-1] == "}", f"Could not extract full {start_sig} from {patch_path}"
++    return "\n".join(added)
++
++
++def run_c_asan(c_src: str) -> subprocess.CompletedProcess:
++    with tempfile.TemporaryDirectory(prefix="xen-tcb-") as td:
++        src = pathlib.Path(td) / "t.c"
++        exe = pathlib.Path(td) / "t"
++        src.write_text(c_src)
++        subprocess.run(
++            ["cc", "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror",
++             "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
++             str(src), "-o", str(exe)],
++            check=True,
++        )
++        return subprocess.run([str(exe)], capture_output=True, text=True)
++
++
++def test_patch0301_subpage_mmio_uses_offset_and_checks_end():
++    fn = extract_added_func(
++        R43 / "0301-x86-mm-add-API-for-marking-only-part-of-a-MMIO-page-.patch",
++        "static void subpage_mmio_write_emulate(",
++    )
++    c_src = f"""
++#include <assert.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++
++#define PAGE_SIZE 4096U
++#define MMIO_RO_SUBPAGE_GRAN 8U
++#define __iomem
++#define XENLOG_WARNING ""
++#define XENLOG_ERR ""
++#define PRI_mfn "lx"
++#define ASSERT_UNREACHABLE() assert(0)
++#define gprintk(...) ((void)0)
++
++typedef struct {{ unsigned long v; }} mfn_t;
++static inline unsigned long mfn_x(mfn_t m) {{ return m.v; }}
++struct subpage_ro_range {{ uint8_t ro_elems[64]; uint8_t *mapped; }};
++static uint8_t mmio_page[PAGE_SIZE];
++static struct subpage_ro_range fake_entry;
++
++static bool test_bit(unsigned int bit, const uint8_t *map) {{
++    return (map[bit / 8] >> (bit % 8)) & 1;
++}}
++static struct subpage_ro_range *subpage_mmio_find_page(mfn_t mfn) {{ (void)mfn; return &fake_entry; }}
++static volatile void *subpage_mmio_map_page(struct subpage_ro_range *e) {{ return e->mapped; }}
++
++static void writeb(uint8_t v, volatile void *p) {{ *(volatile uint8_t *)p = v; }}
++static void writew(uint16_t v, volatile void *p) {{ *(volatile uint16_t *)p = v; }}
++static void writel(uint32_t v, volatile void *p) {{ *(volatile uint32_t *)p = v; }}
++static void writeq(uint64_t v, volatile void *p) {{ *(volatile uint64_t *)p = v; }}
++
++{fn}
++
++int main(void) {{
++    memset(mmio_page, 0xAA, sizeof(mmio_page));
++    memset(&fake_entry, 0, sizeof(fake_entry));
++    fake_entry.mapped = mmio_page;
++    /* Mark qword 0 (0x00..0x07) AND qword 2 (0x10..0x17) as READ-ONLY */
++    fake_entry.ro_elems[0] = (1u << 0) | (1u << 2);
++
++    /* 1. Write 4 bytes to WRITABLE offset 0x100: must write to offset 0x100, NEVER offset 0! */
++    uint32_t val = 0x11223344U;
++    subpage_mmio_write_emulate((mfn_t){{1}}, 0x100, &val, 4);
++    assert(mmio_page[0] == 0xAA && mmio_page[1] == 0xAA && mmio_page[2] == 0xAA && mmio_page[3] == 0xAA);
++    uint32_t got = 0;
++    memcpy(&got, &mmio_page[0x100], 4);
++    assert(got == 0x11223344U);
++
++    /* 2. Unaligned 4-byte write at offset 0x0E straddling into RO qword 2 (0x10..0x11): must be ignored! */
++    uint32_t bad = 0xDEADBEEFU;
++    subpage_mmio_write_emulate((mfn_t){{1}}, 0x0E, &bad, 4);
++    assert(mmio_page[0x10] == 0xAA && mmio_page[0x11] == 0xAA);
++    printf("PASS_0301\\n");
++    return 0;
++}}
++"""
++    r = run_c_asan(c_src)
++    assert r.returncode == 0 and "PASS_0301" in r.stdout, f"0301 failed: rc={r.returncode} out={r.stdout} err={r.stderr}"
++
++
++def test_patch1009_xenconsole_e_does_not_fallthrough_and_strips_c1():
++    txt = (R43 / "1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch").read_text()
++    # Both tools/console/client/main.c and tools/xl/xl_console.c MUST break before case 'r'
++    assert "+\t\t\tbreak;\n+\t\tcase 'r':" in txt, "Missing break before case 'r' in main.c"
++    assert "+        break;\n+    case 'r':" in txt, "Missing break before case 'r' in xl_console.c"
++    m_san = re.search(r"(\+\t\t\tif \(replace_escape\) \{.*?\n\+\t\t\t\})", txt, re.S)
++    assert m_san, "Sanitizer block not found"
++    san_code = "\n".join(ln[1:] for ln in m_san.group(1).splitlines() if ln.startswith("+"))
++    c_src = f"""
++#include <assert.h>
++#include <stdbool.h>
++#include <stdio.h>
++#include <string.h>
++int main(void) {{
++    bool replace_escape = true;
++    unsigned char raw[] = {{ 'A', 0x1b, '[', '3', '1', 'm', 0x9b, '2', 'J', 0x9d, '0', ';', 'X', 0x07, 'Z' }};
++    char *msg = (char *)raw;
++    int len = (int)sizeof(raw);
++    {san_code}
++    assert(raw[0] == 'A');
++    assert(raw[1] == '.');
++    assert(raw[6] == '.');
++    assert(raw[9] == '.');
++    assert(raw[14] == 'Z');
++    printf("PASS_1009\\n");
++    return 0;
++}}
++"""
++    r = run_c_asan(c_src)
++    assert r.returncode == 0 and "PASS_1009" in r.stdout, f"1009 failed: {r.stdout} {r.stderr}"
++
++
++def test_patch1017_igd_opregion_checks_short_and_zero_read():
++    txt = (R43 / "1017-Fix-IGD-passthrough-with-linux-stubdomain.patch").read_text()
++    assert "fread(&igd_host_opregion, sizeof(igd_host_opregion), 1, f) != 1" in txt
++    assert "igd_host_opregion == 0" in txt
++
++
++def test_patch1200_get_mfn_from_pfn_releases_rcu_and_p2m_locks():
++    fn = extract_added_func(
++        R43 / "1200-hypercall-XENMEM_get_mfn_from_pfn.patch",
++        "static int get_mfn_from_pfn(",
++    )
++    c_src = f"""
++#include <assert.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#define EPERM 1
++#define EFAULT 14
++#define ENOMEM 12
++#define ESRCH 3
++#define EINVAL 22
++#define INVALID_MFN ((mfn_t){{~0UL}})
++
++typedef unsigned long xen_pfn_t;
++typedef uint16_t domid_t;
++typedef struct {{ unsigned long v; }} mfn_t;
++typedef int p2m_type_t;
++struct domain {{ int id; }};
++struct p2m_domain {{ int dummy; }};
++struct vcpu {{ struct domain *domain; }};
++static struct domain dom0 = {{0}}, guest = {{1}};
++static struct vcpu cur_vcpu = {{ &dom0 }};
++static struct vcpu *current = &cur_vcpu;
++static int rcu_locks = 0, gfn_locks = 0;
++static bool fail_xmalloc = false;
++
++#define XEN_GUEST_HANDLE(t) t *
++struct xen_get_mfn_from_pfn {{ xen_pfn_t *pfn_list; unsigned int nr_pfns; domid_t domid; }};
++typedef struct xen_get_mfn_from_pfn xen_get_mfn_from_pfn_t;
++
++static inline unsigned long mfn_x(mfn_t m) {{ return m.v; }}
++static bool is_hardware_domain(struct domain *d) {{ return d->id == 0; }}
++static int copy_to_guest(void *dst, const void *src, size_t n) {{ (void)dst; (void)src; (void)n; return 0; }}
++static struct domain *rcu_lock_domain_by_any_id(domid_t id) {{ (void)id; rcu_locks++; return &guest; }}
++static void rcu_unlock_domain(struct domain *d) {{ (void)d; rcu_locks--; }}
++static struct p2m_domain *p2m_get_hostp2m(struct domain *d) {{ (void)d; return NULL; }}
++static mfn_t get_gfn_query(struct domain *d, xen_pfn_t pfn, p2m_type_t *t) {{
++    (void)d; (void)t; gfn_locks++;
++    return pfn == 99 ? INVALID_MFN : (mfn_t){{ pfn + 100 }};
++}}
++static void put_gfn(struct domain *d, xen_pfn_t pfn) {{ (void)d; (void)pfn; gfn_locks--; }}
++#define xmalloc_array(t, n) (fail_xmalloc ? NULL : calloc((n), sizeof(t)))
++#define xfree(p) free(p)
++#define copy_from_guest(dst, src, n) (memcpy((dst), (src), (n) * sizeof(*(dst))), 0)
++
++{fn}
++
++int main(void) {{
++    xen_pfn_t list[2] = {{ 5, 99 }};
++    struct xen_get_mfn_from_pfn cmd;
++
++    cmd = (struct xen_get_mfn_from_pfn){{ list, 2049, 1 }};
++    assert(get_mfn_from_pfn(&cmd) == -ENOMEM);
++    assert(rcu_locks == 0);
++
++    fail_xmalloc = true;
++    cmd = (struct xen_get_mfn_from_pfn){{ list, 2, 1 }};
++    assert(get_mfn_from_pfn(&cmd) == -ENOMEM);
++    assert(rcu_locks == 0);
++    fail_xmalloc = false;
++
++    cmd = (struct xen_get_mfn_from_pfn){{ list, 2, 1 }};
++    assert(get_mfn_from_pfn(&cmd) == -EINVAL);
++    assert(rcu_locks == 0);
++    assert(gfn_locks == 0);
++
++    printf("PASS_1200\\n");
++    return 0;
++}}
++"""
++    r = run_c_asan(c_src)
++    assert r.returncode == 0 and "PASS_1200" in r.stdout, f"1200 failed: rc={r.returncode} out={r.stdout} err={r.stderr}"
+-- 
+2.43.0
+

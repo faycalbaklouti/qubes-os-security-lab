@@ -1,6 +1,6 @@
 # Adversarial verification: folder 02 (outside threat model) and folder 03 (VPN guides)
 
-Stance: skeptical maintainer. Another agent amended six fix commits while this review ran; everything below was re-checked at remote time 2026-11-30 00:10 against the current exports: gui-agent `2b814c9`, core-agent `d1ddb7b`, core-admin `92dbd71`, core-admin-linux `723e642`, stubdom `800343e`, usb-proxy `0f20afc` (other repos unchanged). Method: read-only `git show`/`git diff` of each repo's `origin/main` against `fix/security-hardening`, release-tag greps, the guide texts captured in `reports/vpn-forum-guides/`, one lxml one-liner, and an nft replay in a throwaway `unshare -n` namespace (nothing persisted). Not read (out of scope): `WORKAROUNDS.md`, `audit/`, upstream libvirt and kernel trees, live dom0. Every proof found for these folders is harness or source level (stubbed Xlib, vchan, kernel, Salt); none is a live Qubes 4.3.2 reproduction, and the guide directory holds no leak captures.
+Stance: skeptical maintainer. Another agent amended the fix commits three times while this review ran; verdicts and section 4 apply to the commits named there. Method: read-only `git show`/`git diff` of `origin/main` against `fix/security-hardening`, release-tag greps, the captured guide texts, an lxml one-liner, and an nft replay in a throwaway `unshare -n` namespace (nothing persisted). Not read (out of scope): `WORKAROUNDS.md`, `audit/`, upstream libvirt and kernel trees, live dom0. Every proof found for these folders is harness or source level (stubbed Xlib, vchan, kernel, Salt); none is a live Qubes 4.3.2 reproduction, and the guide directory holds no leak captures.
 
 Totals over 41 rows: CONFIRMED 12, CONFIRMED_WITH_CAVEAT 15, DOWNGRADED 11, REFUTED 3.
 
@@ -13,7 +13,7 @@ Totals over 41 rows: CONFIRMED 12, CONFIRMED_WITH_CAVEAT 15, DOWNGRADED 11, REFU
 | D1.3 | Clipboard wipe bypass via `CurrentTime` (MEDIUM) | CONFIRMED_WITH_CAVEAT | `vmside.c:1500-1503,1579`. The wipe is opt-in (`gui-agent-clipboard-wipe`, line 3013); the advisory reads as default. |
 | D1.4 | NULL deref before first paste (MEDIUM) | CONFIRMED | Self-DoS only. LOW. |
 | D1.5 | `MSG_CLIPBOARD_DATA` length wrap (MEDIUM) | DOWNGRADED | Sender is the trusted gui-daemon. Hardening, not a vulnerability. |
-| D1.6 | PipeWire UAF, AudioVM XID dropped (MEDIUM) | CONFIRMED_WITH_CAVEAT | UAF real on unload, no attacker trigger. "Audio misrouting" is wrong: unset domid is 0 = dom0, fail-safe; stock `30_qubes.conf` never sets the property. LOW. |
+| D1.6 | PipeWire UAF, AudioVM XID dropped (MEDIUM) | CONFIRMED_WITH_CAVEAT | UAF real on unload, no attacker trigger. "Audio misrouting" is wrong: unset domid is 0 = dom0, fail-safe, and the stock config never sets the property. LOW. |
 | D2.1 | libvirt `tmp` double free, fail-open stubdom (MEDIUM) | CONFIRMED_WITH_CAVEAT | `0003:76-84`: unsigned enum makes `< 0` dead, no `return NULL`. Double free only on an error return before `tmp` is reassigned, and assumes `g_autofree char *tmp` in libvirt 12.8.0, which the test stubs instead of quoting. Fail-open needs a dom0 template typo: `xen.xml:195-200` emits literals only. |
 | D2.2 | xen-pciback suspend NULL deref (MEDIUM) | CONFIRMED_WITH_CAVEAT | Missing check real; harness passes NULL directly. Qubes binds through `modprobe` then sysfs `new_slot`/`bind` (`qubes-pciback.sh:65,92-93`), where failed init fails the probe. Needs `xen-pciback.hide=` deferred init failing. "Any host" overstated. |
 | D2.3 | `vchan-socket-proxy` `insiz += -1` (LOW) | CONFIRMED_WITH_CAVEAT | Needs EAGAIN after `select()` on a UNIX socket; shown only with `--wrap=read`. Peer is dom0. |
@@ -55,7 +55,7 @@ Totals over 41 rows: CONFIRMED 12, CONFIRMED_WITH_CAVEAT 15, DOWNGRADED 11, REFU
 | R13 | 19072 MAC (MEDIUM) | DOWNGRADED | Restates the guide; its `${CONNECTION}/${BOOT}` config rotates per boot. Informational. |
 | R15 | 20933 nft guide (LOW) | CONFIRMED | Informational. |
 
-Header: ">250,000 views" holds only for the 27-entry catalog (302,598), which includes printer, Kickstart and MFA guides; the 14 ranked rows with counts total 206,679. The file says "top-20" and lists 15. Views are not deployments.
+Header: ">250,000 views" holds only for the 27-entry catalog (302,598); the 14 ranked rows with counts total 206,679. The file says "top-20" and lists 15. Views are not deployments.
 
 ## 3. Threat-model placement
 
@@ -67,14 +67,16 @@ Header: ">250,000 views" holds only for the 27-entry catalog (302,598), which in
 
 ## 4. Patch regression review
 
-1. **Blocker, `qubes-core-agent-linux-firewall-leaks.patch` (`d1ddb7b`), reproduced with nft 1.0.9.** The `qubes-iptables` fix (`ip6tables` to `ipv6`) makes every IPv6-disabled qube, the default, load `qubes-ipv6-disabled.nft`: table `ip6 qbs-filter`, no `ip6 qubes`. The end-user chain `ip6 qubes custom-forward` disappears, so `nft add rule ip6 qubes custom-forward oifname eth0 counter drop` (killswitch in guides 19141, 25107, 23694, 39005, 23804) returns 1. A user script ending with that line exits 1, and the new `fail_closed_forwarding()` then installs `table inet qubes-firewall-script-failed` with `iifgroup 2 drop`: the VPN qube forwards nothing. No leak, but a working documented setup loses all networking. With the base ruleset the line succeeds. Fix: keep an `ip6 qubes` table with empty custom chains in the disabled ruleset. The earlier revision `1853629` also crashed here; the amend fixed that part.
-2. Same patch: any non-zero user script now blocks all forwarding. Existing scripts ending in a harmless non-zero command lose networking with no dom0-visible notice. Needs an opt-out.
-3. Same patch: `qubes-nmhook` now handles `down` and `dns-change`. When an NM WireGuard tunnel drops, `dnat-dns` is pointed back at upstream resolvers. With 19141's GUI firewall this creates the ISP-DNS leak that the top-20 file calls "Bug A" in 25107. Base left the DNAT on the VPN resolver. Source-level reasoning, not replayed.
-4. Stubdom `rootfs/init` (`800343e`): the amend drops empty arguments again, so QEMU no longer receives them, but the advisory still lists that dropping as a defect and the patch no longer fixes it (`-append ""` still shifts the next argument). The rewrite sits on every HVM boot path and has had no live HVM boot. Hold.
-5. gui-agent: two unrelated behaviour changes ride along (`SUPPORTED_ATOMS` 6 to 7 now advertises `_NET_WM_STATE_HIDDEN`; the dead `_XEMBED_INFO` branch is switched on). `errx(1)` for `len > 256000` kills the GUI agent, yet the daemon has no sender cap (`xside.c:1047`); drain and ignore instead. The TARGETS check needs only format 32, not type `XA_ATOM`. One 71 KB commit with 15+ fixes is not minimal.
-6. core-admin: `sanitize` now also rejects tab, LF and CR, though only VT/FF were needed, so `echo value |` clients break. `default_guivm`/`default_audiovm` get no pre-set check. `core-admin-evidence.md` is 544 bytes with no test names or logs.
-7. admin-client: the realpath check silently skips a key symlinked outside the keys directory; confirm in dom0 with `ls -l /etc/qubes/repo-templates/keys/`.
-8. u2f: FIFO eviction at 128 channels lets a local writer invalidate an active channel; use LRU. Salt: the new `return False` in `refresh_db` skips check-update, and all three internal callers discard it (lines 1501, 2082, 3611). `qvm-template-repo-query`: `read -r -a` reads the first line only.
+Status as of remote 2026-11-30 00:10 UTC at gui-agent `2b814c9`, core-agent `6de1b6a`, core-admin `5995681`, core-admin-linux `723e642`, stubdom `800343e`, usb-proxy `0f20afc`; other repos unchanged. Later amends are not covered.
+
+1. **FIXED at `6de1b6a`, re-tested with nft 1.0.9** (`qubes-core-agent-linux-firewall-leaks.patch`). At `1853629` and `d1ddb7b` the `qubes-iptables` change (`ip6tables` to `ipv6`) made every IPv6-disabled qube, the default, load a ruleset with no `ip6 qubes` table. The killswitch line `nft add rule ip6 qubes custom-forward oifname eth0 counter drop` (guides 19141, 25107, 23694, 39005, 23804) then failed, the user script exited 1, and the new fail-closed hook blocked all forwarding. `6de1b6a` adds an `ip6 qubes` table with empty custom chains: the line returns 0 and the IPv6 forward policy stays drop.
+2. OPEN, same patch: any non-zero user script now blocks all forwarding. Existing scripts ending in a harmless non-zero command lose networking; the only signal is a `notify-send` popup raised inside the qube. Needs an opt-out.
+3. OPEN, same patch: `qubes-nmhook` now handles `down` and `dns-change`. When an NM WireGuard tunnel drops, `dnat-dns` is pointed back at upstream resolvers. With 19141's GUI firewall this creates the ISP-DNS leak that the top-20 file calls "Bug A" in 25107. Base left the DNAT on the VPN resolver. Source-level reasoning, not replayed.
+4. PARTLY FIXED at `800343e`, stubdom `rootfs/init`: empty arguments are dropped again, so QEMU no longer receives them, but the advisory still lists that dropping as a defect and the patch no longer fixes it. The rewrite sits on every HVM boot path and has had no live HVM boot. Hold.
+5. OPEN, gui-agent: two unrelated behaviour changes ride along (`SUPPORTED_ATOMS` 6 to 7 now advertises `_NET_WM_STATE_HIDDEN`; the dead `_XEMBED_INFO` branch is switched on). `errx(1)` for `len > 256000` kills the GUI agent, yet the daemon has no sender cap (`xside.c:1047`); drain and ignore instead. The TARGETS check needs only format 32, not type `XA_ATOM`. One 71 KB commit with 15+ fixes is not minimal.
+6. core-admin. FIXED at `5995681`: `sanitize` accepts tab, LF and CR again (earlier revisions rejected them, breaking `echo value |` clients). OPEN: `default_guivm`/`default_audiovm` get no pre-set check; `core-admin-evidence.md` is 544 bytes with no test names or logs.
+7. OPEN, admin-client: the realpath check silently skips a key symlinked outside the keys directory; confirm in dom0 with `ls -l /etc/qubes/repo-templates/keys/`.
+8. OPEN. u2f: FIFO eviction at 128 channels lets a local writer invalidate an active channel; use LRU. Salt: the new `return False` in `refresh_db` skips check-update, and all three internal callers discard it (lines 1501, 2082, 3611). `qvm-template-repo-query`: `read -r -a` reads the first line only.
 9. No regression found: libvirt (applies with `patch --fuzz=0` on 12.8.0), kernel (+3 lines), usb-proxy, linux-utils, `${PIPESTATUS[0]}`.
 
 ## 5. Workaround check
@@ -88,5 +90,4 @@ Header: ">250,000 views" holds only for the 27-entry catalog (302,598), which in
 - V1.2 fix: `disable-default-route` is real (`setup-ip:49,123`). `nft add rule inet user-vpn forward-filter ...` fails as written: that table exists only in guide 38632. Create table and chain first.
 - V1.3 fix (`qvm-features sys-vpn ipv6 ''`): valid and harmless.
 - V1.4 fix: `DefaultDependencies=no` with a script under `/rw/config` needs `RequiresMountsFor=/rw`, or the unit can run before `/rw` is mounted.
-- V1.5 fix: `conntrack -F` needs `conntrack-tools`, absent from minimal templates.
-- Top-20 fixes that write to `ip6 qubes custom-forward` fail on a patched IPv6-disabled qube (section 4, item 1).
+- V1.5 fix: `conntrack -F` needs the `conntrack` tool; check with `command -v conntrack`.
