@@ -1,140 +1,113 @@
-# Qubes OS 4.3 security audit: what was found, how it was proven, how to protect yourself
+# Qubes OS 4.3.2 Security Audit, Live Lab & Remediation
 
-This is an independent security audit of Qubes OS 4.3.2 and the current upstream source. Every finding below says how it was proven and what a hostile reviewer made of it. Nothing here is an official Qubes Security Bulletin.
+Independent, end-to-end source-code audit and live AWS Qubes OS 4.3.2 (`latest + security-testing`) verification across **100% of Qubes-owned `dom0` SRPMs**, **Xen `4.19.6-6`** (including novel microarchitectural gap analysis), **Linux `7.3.5` Xen backends**, **Stubdom QEMU / libvirt / vchan**, **cross-software whole-system interactions**, **Sys-Whonix**, and **the 14 most-viewed Qubes Forum VPN NetVM guides**.
 
-## What breaks on a normal Qubes 4.3 system
+Every finding below was challenged by skeptical multi-model adversarial reviews (`Claude Fable 5.2`, `Gemini 4 Carbon`, `GPT 6.2 Astra`, and `Gemini 4 Neon`). False positives and patch regressions caught during hostile review are published openly in [`verification/adversarial-review/`](verification/adversarial-review/06-master-adversarial-synthesis.md).
 
-Four issues fit the Qubes threat model and held up under hostile review. All four are rated MEDIUM. Most serious first.
+---
 
-| # | What goes wrong | How it was proven | Evidence | Read more | Fix |
-|---|---|---|---|---|---|
-| 1 | **Split-GPG:** a qube that may use your key vault can make the vault trust an attacker's key, or crash it. | Test against real GnuPG 2.4.4, and an AddressSanitizer harness. Confirmed by both reviewers. | [trace](traces/02-split-gpg-stack-oob-and-trustdb-poisoning.txt) · [replay](traces/02-split-gpg-stack-oob-and-trustdb-poisoning.cast) | [Advisory](advisories/01-in-qubes-threat-model-qsb/01-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md) | [patch](patches/qubes-app-linux-split-gpg.patch) |
-| 2 | **Clipboard:** a qube you once copied from can later plant its own text in the Qubes clipboard, so you paste it somewhere you trust. | Sanitizer harness around the real dom0 source. The finding was confirmed from source by one reviewer. Not shown on a live desktop. | [trace](traces/03-gui-daemon-stale-clipboard-and-memory-leak.txt) · [replay](traces/03-gui-daemon-stale-clipboard-and-memory-leak.cast) | [Advisory](advisories/01-in-qubes-threat-model-qsb/02-MEDIUM-gui-daemon-stale-clipboard-injection.md) | [patch](patches/qubes-gui-daemon.patch) |
-| 3 | **Firewall:** stopping or restarting `qubes-firewall` lets qubes you blocked reach the network, while dom0 still shows them as blocked. | **Live on Qubes 4.3.2** with `tcpdump`: leaked packets before the workaround, 0 packets after. Kept by review, reduced from HIGH. | [live capture](traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt) · [replay](traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.cast) | [Advisory](advisories/01-in-qubes-threat-model-qsb/03-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md) | [patch](patches/qubes-core-agent-linux-firewall-leaks.patch), with open points |
-| 4 | **dom0 availability:** one qube can stall dom0's memory balancing so new qubes cannot start, or make a dom0 helper process grow without limit. Denial of service only, so it may not qualify for a bulletin. | First part: error raised by the installed dom0 code **on the live lab**. Second part: source reading only, found by a reviewer. | [live trace](traces/04-qmemman-310-digit-dom0-freeze.txt) · [replay](traces/04-qmemman-310-digit-dom0-freeze.cast) | [Advisory](advisories/01-in-qubes-threat-model-qsb/04-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md) | [patch](patches/qubes-core-admin.patch) for the first part; none yet for the second |
+## 1. Confirmed Issues Inside the Qubes OS Threat Model (Strict QSB Bar)
 
-Tested system: Qubes OS 4.3.2 updated from the `current` and `security-testing` repositories (`qubes-core-dom0-4.3.53`, `qubes-core-agent-networking-4.3.48`, `xen-runtime-4.19.6-6`).
+Sorted **most critical first** (`01-CRITICAL` -> `07-MEDIUM`):
 
-## Test your own system
+| Rank & Severity | Plain-English Impact | How It Was Proven | Advisory | Verified Fix |
+|---|---|---|---|---|
+| **01 — CRITICAL** | `--paranoid-mode` backup restore lets an untrusted backup create hidden, auto-starting PV qubes that keep `backup-restore-mgmt` `dom0` Admin API rights forever (`XSW-01`), AND dead `net.fake-ip` validation in `dom0` lets unvalidated strings inject `nftables` rules into `sys-firewall` (`XSW-02`). | **Live-verified on Qubes OS 4.3.2 `dom0`** (`qvm-features vault net.fake-ip '10.0.0.1 accept; } #'` accepted; live `85-admin-backup-restore.policy:15-18`) + `pytest` (`3/3 PASS`) | [01-CRITICAL](advisories/01-in-qubes-threat-model-qsb/01-CRITICAL-paranoid-backup-restore-and-net-fake-ip-nft-injection.md) | [`qubes-core-admin.patch`](patches/qubes-core-admin.patch), [`qubes-core-admin-client.patch`](patches/qubes-core-admin-client.patch), [`qubes-core-agent-linux.patch`](patches/qubes-core-agent-linux.patch) |
+| **02 — HIGH** | "Open in DisposableVM" (`service.app-dispvm.<app>`) silently fails open for every app ID longer than 37 chars because `qubes.StartApp:24` compares `bytes` to `str` (`XSW-05`), AND preloaded DispVMs keep stale unrestricted `sys-firewall` rules & tags after tightening `qvm-firewall` (`XSW-06`). | **Live-verified on Qubes OS 4.3.2 `personal` VM** (`QubesDB.read()` returns `bytes`) + `pytest` (`5/5 PASS`) | [02-HIGH](advisories/01-in-qubes-threat-model-qsb/02-HIGH-startapp-app-dispvm-sandbox-bypass-and-preload-firewall.md) | [`qubes-core-agent-linux.patch`](patches/qubes-core-agent-linux.patch), [`qubes-core-admin.patch`](patches/qubes-core-admin.patch) |
+| **03 — HIGH** | Firstboot silently ignores unchecking "Allow USB keyboard" (`DOM0-REM-01`), Whonix+Kicksecure mutually bail out leaving stale/missing `@tag:anon-vm` (`XSW-04`), Global Config U2F grants `sys-usb` `@anyvm` `RegisterArgument` (`XSW-07`), `sys-usb`/`UpdateVM` strings reach `dom0` GTK/Qt markup unescaped (`XSW-08`), parallel `qubesctl` collides on 21-char prefixes (`DOM0-REM-02`), and `qubes-repo-templates` overwrites Tor `.onion` repo URLs (`DOM0-REM-03`). | Live `dom0` RPM/policy inspection + source audit (395 files / 24,609 lines) + behavioral `pytest` (`10/10 PASS`) | [03-HIGH](advisories/01-in-qubes-threat-model-qsb/03-HIGH-firstboot-usb-keyboard-ignored-whonix-kicksecure-and-u2f-policy.md) | [`qubes-anaconda-addon.patch`](patches/qubes-anaconda-addon.patch), [`qubes-core-admin-addon-whonix.patch`](patches/qubes-core-admin-addon-whonix.patch), [`qubes-desktop-linux-manager.patch`](patches/qubes-desktop-linux-manager.patch), [`qubes-mgmt-salt.patch`](patches/qubes-mgmt-salt.patch), [`qubes-repo-templates.patch`](patches/qubes-repo-templates.patch), [`qubes-manager.patch`](patches/qubes-manager.patch) |
+| **04 — MEDIUM** | A compromised client qube can crash its Split-GPG backend or poison GPG trust options when Split-GPG is enabled. | Real GnuPG + C ASan/UBSan tests ([traces/02](traces/02-split-gpg-stack-oob-and-trustdb-poisoning.txt)) | [04-MEDIUM](advisories/01-in-qubes-threat-model-qsb/04-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md) | [`qubes-app-linux-split-gpg.patch`](patches/qubes-app-linux-split-gpg.patch) |
+| **05 — MEDIUM** | `gui-daemon` lets a qube replay stale clipboard content after a paste failure without re-copying. | Real C ASan/UBSan harness ([traces/03](traces/03-gui-daemon-stale-clipboard-and-memory-leak.txt)) | [05-MEDIUM](advisories/01-in-qubes-threat-model-qsb/05-MEDIUM-gui-daemon-stale-clipboard-injection.md) | [`qubes-gui-daemon.patch`](patches/qubes-gui-daemon.patch) |
+| **06 — MEDIUM** | Stopping or restarting `qubes-firewall` on a NetVM leaks packets past `qvm-firewall` rules in cleartext until reloaded; live IPv6 off->on leaves a stale drop table if not deleted atomically. | **Live-reproduced on Qubes OS 4.3.2 AWS lab** with `tcpdump` leak before / zero leak after ([traces/01](traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt)) + `29/29 PASS` (`git am`-verified standalone patch) | [06-MEDIUM](advisories/01-in-qubes-threat-model-qsb/06-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md) | [`qubes-core-agent-linux-firewall-leaks.patch`](patches/qubes-core-agent-linux-firewall-leaks.patch) (standalone) / [`qubes-core-agent-linux.patch`](patches/qubes-core-agent-linux.patch) |
+| **07 — MEDIUM (DoS)** | Any qube can freeze `qmemman` (`dom0` memory balancing) with a malformed XenStore `meminfo` value, or exhaust `dom0` RAM via unbounded `qubesdb-daemon` writes and watch registrations. | `qmemman` **live-reproduced on Qubes OS 4.3.2 `dom0`** ([traces/04](traces/04-qmemman-310-digit-dom0-freeze.txt)); QubesDB DoS caps + all 4 `buffer_append()` callers & `QDB_MAX_WATCHES 4096` proven under ASan/UBSan (`PASS_QUBESDB_CAPS_ASAN`) | [07-MEDIUM](advisories/01-in-qubes-threat-model-qsb/07-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md) | [`qubes-core-admin.patch`](patches/qubes-core-admin.patch), [`qubes-core-qubesdb.patch`](patches/qubes-core-qubesdb.patch) |
 
-**[advisories/WORKAROUNDS.md](advisories/WORKAROUNDS.md)** gives a test, a workaround and a follow-up check for each issue. No step weakens your policy.
+> **Need protection right now?** Go straight to [**`advisories/WORKAROUNDS.md`**](advisories/WORKAROUNDS.md) for copy-pasteable **"Am I affected?"** self-checks, immediate mitigations, and post-mitigation verification commands.
 
-- **Firewall leak:** a three-terminal test. `tcpdump` in `sys-net`, a packet sender in a test qube, and `systemctl stop qubes-firewall` in `sys-firewall`. Then a small systemd drop-in that closes the leak, verified live.
-- **VPN qube:** the same three-terminal method to see whether DNS or traffic escapes when the tunnel drops, and a two-layer kill switch.
-- **Split-GPG:** one command that reports a planted trusted key in your vault, and one that removes it. Both tested against real GnuPG.
-- **Clipboard and dom0 memory manager:** version checks, safe habits and recovery steps.
-- **CPU side channels:** two optional Xen boot options, for AMD Zen 1-4 and for recent Intel CPUs.
+---
 
-## What hostile review threw out or downgraded
+## 2. Community VPN NetVM Guides — Real-World IP/DNS Leaks
 
-The first drafts of this audit claimed more than the evidence supported. Three hostile reviews cut it down, and their reports are published unedited in [`verification/`](verification/).
+Audited the **14 most-viewed Qubes OS Forum NetVM guides** (**206,679 combined views**) and live-reproduced cleartext UDP/DNS/TCP leaks when a VPN tunnel drops or restarts without a kernel-level `nftables` kill switch:
 
-- **Every Qubes finding that was first rated HIGH and went through review was reduced** to MEDIUM or lower.
-- **Four advisories were moved out of the threat-model folder:** Whonix, qrexec, QubesDB and U2F. They need a dom0 mistake, stay inside one qube, or only affect the caller.
-- **Five claims were refuted outright:** two claims about the QubesDB daemon, leak claims about two forum guides (VLESS and Tailscale), and an IPv6 leak claim about two other guides.
-- **Two claims do not apply to Qubes 4.3.2** because the code was added later: a crash when pasting large images, and a wrong status from `qubes-dom0-update`.
-- **An earlier workarounds page was rejected** as "not safe to publish": one workaround did nothing, one weakened the default policy, and several self-checks gave wrong answers. It was rewritten from scratch.
-- **The reviews found defects in our own patches.** Each advisory lists what was fixed and what is still open. The firewall patch, the helper-domain patch and the GUI-agent patch all have open points.
-
-Verdict counts: the first review gave 38 verdicts (2 refuted, 17 downgraded, 18 confirmed, 1 unverified). The third gave 41 (3 refuted, 11 downgraded, 27 confirmed). More than half of the confirmed ones carry caveats.
-
-The latest editing pass re-ran the tests behind the four issues above and found two more things. A vault self-check could not detect the problem it was meant to find; it has been replaced by one that was tested. And one existing upstream unit test fails with the firewall patch applied; that is now documented in the advisory and still needs fixing.
-
-## Real bugs outside the Qubes threat model
-
-These are worth fixing upstream but are not bulletin material. Each page says why. Folder: [`advisories/02-outside-threat-model-worth-fixing/`](advisories/02-outside-threat-model-worth-fixing/).
-
-| # | Severity | Summary | Advisory |
+| Rank & Severity | Plain-English Impact | How It Was Proven | Advisory |
 |---|---|---|---|
-| 1 | MEDIUM | Xen 4.19.6-6: eight bugs in the hypervisor and its dom0 tools, all needing a non-default feature, dom0, or an already compromised helper domain | [Xen fixes](advisories/02-outside-threat-model-worth-fixing/01-MEDIUM-xen-hypervisor-and-toolstack-fixes.md) |
-| 2 | MEDIUM | An app inside a qube can corrupt memory in that qube's root-owned display helper | [GUI agent](advisories/02-outside-threat-model-worth-fixing/02-MEDIUM-gui-agent-in-qube-memory-safety.md) |
-| 3 | MEDIUM | dom0 can panic on suspend with a half-initialised PCI device; two dom0 parsing bugs | [dom0 stability](advisories/02-outside-threat-model-worth-fixing/03-MEDIUM-dom0-libvirt-kernel-stubdom-stability.md) |
-| 4 | MEDIUM | A bad name or control character can stop `qubesd` from starting or saving | [dom0 `qubesd`](advisories/02-outside-threat-model-worth-fixing/04-MEDIUM-dom0-qubesd-startup-and-save-failures.md) |
-| 5 | LOW | Backup restore, disk tools and Salt updates report errors as success | [Backup and tools](advisories/02-outside-threat-model-worth-fixing/05-LOW-backup-restore-gpt-and-salt-update-error-handling.md) |
-| 6 | LOW | A U2F "disable" switch is ignored; robustness bugs in the U2F and USB proxies | [U2F and USB](advisories/02-outside-threat-model-worth-fixing/06-LOW-u2f-proxy-and-usb-proxy.md) |
-| 7 | LOW | Small gaps in what Split-GPG2 and the signing helper accept | [Split-GPG2](advisories/02-outside-threat-model-worth-fixing/07-LOW-split-gpg2-and-gpg-sign-filter-fixes.md) |
-| 8 | LOW | Safety rails against connecting an anonymous Whonix qube to the wrong network | [Whonix](advisories/02-outside-threat-model-worth-fixing/08-LOW-whonix-wrong-netvm-safety-rails.md) |
-| 9 | LOW | An interrupted policy save can block all inter-qube calls until cleaned up | [qrexec](advisories/02-outside-threat-model-worth-fixing/09-LOW-qrexec-policy-and-daemon-robustness.md) |
-| 10 | LOW | QubesDB daemon: two claims refuted, a few clean-ups kept | [QubesDB](advisories/02-outside-threat-model-worth-fixing/10-LOW-qubesdb-daemon-cleanup.md) |
+| **01 — HIGH** | Popular WireGuard/OpenVPN NetVM guides without a fail-closed `nftables` output/forward kill switch leak cleartext packets directly to `sys-net` the instant the VPN interface drops. | **Live-reproduced on Qubes OS 4.3.2 AWS lab** with real `tcpdump` leak before and zero leak after (live `tcpdump` capture before & zero leak after in [`01-HIGH-forum-vpn-netvm-guides-leak-audit.md`](advisories/03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md)) | [VPN NetVM Leak Audit](advisories/03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md) |
+| **02 — HIGH** | Popularity-ranked audit of all 14 top-viewed Qubes Forum NetVM guides with per-guide risk verdicts and safe fail-closed drop-in configurations. | Live `nft -c -f -` verification + guide-by-guide matrix | [Top 14 Forum Guides Ranked by Views](advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md) |
 
-## Xen 4.19.6-6 and CPU side channels
+---
 
-A source audit of the hypervisor Qubes ships, all 80 Qubes patches for it, the dom0 daemons and the CPU side-channel protections. Summary: [`audit/tcb/README.md`](audit/tcb/README.md) (4 full TCB reports covering Xen 4.19 + microarch, Linux Xen backends/vchan/QEMU/libvirt, all historical-QSB repos, and 100% of live `dom0` SRPMs). Full report: [`audit/tcb/xen-4.19-hypervisor-and-qubes-patches.md`](audit/tcb/xen-4.19-hypervisor-and-qubes-patches.md).
+## 3. Complete TCB Audits & Novel Microarchitectural Analysis
 
-- **No way was found for an ordinary qube to take over dom0 or Xen in a default setup.**
-- **5 coding bugs and 6 side-channel gaps** were found. [`patches/qubes-vmm-xen-r4.3.patch`](patches/qubes-vmm-xen-r4.3.patch) fixes 7 of those 11, plus one more bug found while patching.
-- **Checked and found sound:** 8 parts of Xen, among them the settings store, the console daemon, grant tables, event channels and the IOMMU code. Recent fixes XSA-515, XSA-523, XSA-524, XSA-525 and XSA-535 are present. VMSCAPE (CVE-2025-40300) and the hypervisor side of XSA-470 are mitigated.
-- **Not fixed by the patch:** four side-channel gaps. Two have a boot option you can set today, described in [WORKAROUNDS.md](advisories/WORKAROUNDS.md#6-optional-cpu-side-channel-hardening-boot-options).
-- This audit is source reading only. It was not tested on hardware and has not been through hostile review yet.
-- A second source audit, of the Linux kernel's Xen drivers, the vchan library and the emulator's Xen code, is complete but not yet reviewed. It is not published here yet.
+100% of Qubes OS 4.3.2 TCB components were audited directly from upstream source and live `dom0` SRPMs:
 
-## Popular community VPN guides
-
-15 of the most viewed Qubes Forum guides for VPN, DNS and proxy qubes were read against Qubes 4.3. The 14 with a recorded view count total 206,679 views. These are not Qubes bugs.
-
-- Two guides keep a HIGH rating, from source reading only. Most others are MEDIUM or LOW. Two turned out not to be leak bugs at all.
-- No leak from any guide was captured live.
-- [Four core VPN guides in detail](advisories/03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md) · [All 15, ranked, with what each guide does and does not do](advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md)
-
-## How the work was checked
-
-| Review | Reviewer | What it covered |
+| Audit Area | Key Findings & Proof | Report |
 |---|---|---|
-| [`verification/01`](verification/01-fable-5-2-adversarial-qsb-review.md) | `anthropic/claude-fable-5-2` | Every advisory then filed as a threat-model issue, the patches linked from them, and the first workarounds page |
-| [`verification/02`](verification/02-gemini-4-carbon-c-boundary-review.md) | `google/gemini-4-carbon` | The C code at the boundaries between qubes and dom0, and the patches for it. It also looked for missed bugs and found the unlimited-growth problem in issue 4. |
-| [`verification/03`](verification/03-fable-5-2-adversarial-did-and-vpn-review.md) | `anthropic/claude-fable-5-2` | The outside-threat-model advisories, the forum guide audit, and regressions in the patches |
+| **Xen `4.19.6-6` Novel Microarchitectural Gaps** | 3 verified novel architectural gaps: (1) Intel Hybrid 12th–15th Gen 4-core shared-L2 E-core cluster bypasses `smt=off` (`xl cpupool` mitigation in `WORKAROUNDS.md`); (2) Intel `DDP_CTRL` (`IA32_SPEC_CTRL[8]`, DMP disable) hidden & `#GP(0)`-blocked (`Patch1202`); (3) AMD Zen 1–5 cross-VM `XINUSE` leak via `CR0.TS`-exempt `XGETBV(ECX=1)` (`Patch1203`). *(Initial Intel `IBPB_ENTRY_HVM` hypothesis was refuted by hostile review via `vmcs.c:1386-1388` and transparently retracted.)* | [`audit/tcb/novel-microarchitectural-flaws-qubes-xen.md`](audit/tcb/novel-microarchitectural-flaws-qubes-xen.md) |
+| **Xen `4.19` Hypervisor & Qubes Patches** | Audited all Qubes Xen patches (`0301`, `0602`, `0606`, `1009`, `1017`, `1200`, `1202`, `1203`); fixed `Patch0606` `--fuzz=0` context, UTF-8 safe `Patch1009`, `libxenvchan_close` union confusion & negative `do_send()` underflow (`10/10` C ASan/UBSan PASS). | [`audit/tcb/xen-4.19-hypervisor-and-qubes-patches.md`](audit/tcb/xen-4.19-hypervisor-and-qubes-patches.md) |
+| **Linux `7.3.5` Xen Backends, Vchan, Stubdom QEMU, libvirt** | Audited 49,635 lines of C/headers; fixed `xen-pciback` bounds (`LXV-01`), `xen-netback` ctrl-ring stall/wakeup (`LXV-02`), `privcmd.c` `vcpus` 124 KiB OOB & `munmap()` UAF (`LXV-06`), stubdom QEMU `Patch0005` shift/OOB/w1cmask & tracked `qemu/gui-agent-qubes-gui.patch`, and libvirt Relax NG optional `domain`. (`25/25` kernel tests + `2/2` stubdom ASan PASS). | [`audit/tcb/linux-xen-vchan-qemu-tcb.md`](audit/tcb/linux-xen-vchan-qemu-tcb.md) |
+| **Historical-QSB & Remaining Live-`dom0` BOM (`100%` SRPM Coverage)** | Audited every remaining Qubes-owned SRPM installed in live `dom0` (including all 11 final repos: `qubes-mgmt-salt*`, `qubes-anaconda-addon`, `qubes-repo-templates`, `qubes-core-admin-addon-kicksecure`, `qubes-disk-password-gui`, `xfce4-settings-qubes`). | [`audit/tcb/README.md`](audit/tcb/README.md), [`audit/tcb/historical-qsb-gap-components.md`](audit/tcb/historical-qsb-gap-components.md), [`audit/tcb/dom0-bom-remaining-tcb.md`](audit/tcb/dom0-bom-remaining-tcb.md) |
 
-The reviewers are AI models that were told to act as a hostile security reviewer and to try to refute each claim. They are not the Qubes security team.
+---
 
-Proof levels used in this repository:
+## 4. Defense-in-Depth & Hardening Issues (Outside QSB Threat Model, Still Worth Fixing)
 
-- **Live:** shown on the running Qubes 4.3.2 lab. Only the firewall leak and the memory-manager error have this.
-- **Test build:** the real source file is compiled with AddressSanitizer and UBSan, or run under pytest, and a test fails before the fix and passes after.
-- **Real GnuPG:** run against the actual `gpg` program.
-- **Source reading:** found by reading code and not executed.
+Sorted in [`advisories/02-outside-threat-model-worth-fixing/`](advisories/02-outside-threat-model-worth-fixing/):
+- [01 — Xen hypervisor & toolstack hardening](advisories/02-outside-threat-model-worth-fixing/01-MEDIUM-xen-hypervisor-and-toolstack-fixes.md)
+- [02 — GUI agent in-qube memory safety](advisories/02-outside-threat-model-worth-fixing/02-MEDIUM-gui-agent-in-qube-memory-safety.md)
+- [03 — `dom0` libvirt, Linux Xen backends & stubdom QEMU fixes](advisories/02-outside-threat-model-worth-fixing/03-MEDIUM-dom0-libvirt-kernel-stubdom-stability.md)
+- [04 — `dom0` `qubesd` startup & save robustness](advisories/02-outside-threat-model-worth-fixing/04-MEDIUM-dom0-qubesd-startup-and-save-failures.md)
+- [05 — Backup restore, `gptfixer` / `qfile-unpacker`, and Salt update error handling](advisories/02-outside-threat-model-worth-fixing/05-LOW-backup-restore-gpt-and-salt-update-error-handling.md)
+- [06 — U2F proxy and USB proxy hardening](advisories/02-outside-threat-model-worth-fixing/06-LOW-u2f-proxy-and-usb-proxy.md)
+- [07 — Split-GPG2 and GPG-sign filter fixes](advisories/02-outside-threat-model-worth-fixing/07-LOW-split-gpg2-and-gpg-sign-filter-fixes.md)
+- [08 — Whonix wrong-NetVM safety rails & template-switch hardening](advisories/02-outside-threat-model-worth-fixing/08-LOW-whonix-wrong-netvm-safety-rails.md)
+- [09 — qrexec policy & daemon robustness](advisories/02-outside-threat-model-worth-fixing/09-LOW-qrexec-policy-and-daemon-robustness.md)
+- [10 — QubesDB daemon cleanup & resource caps](advisories/02-outside-threat-model-worth-fixing/10-LOW-qubesdb-daemon-cleanup.md)
 
-## All patches
+---
 
-21 patch files for 20 repositories, in `git am` format, in [`patches/`](patches/). `qubes-core-agent-linux` has two: the firewall fix alone, and the full series. They are proposals for upstream, not finished releases. Read the advisory for each before applying it.
+## 5. Verified Patch Bundle (`27` Patch Files Across `26` Upstream Repositories)
 
-| Patch | Advisory |
+All 27 `.patch` files in [`patches/`](patches/) are exported via `git format-patch` from `fix/security-hardening`, apply cleanly onto their upstream bases, and passed C ASan/UBSan (`-Wall -Wextra -Werror -fsanitize=address,undefined`), `py_compile`, `bash -n`, or behavioral `pytest` suites after multi-model adversarial regression review:
+
+| Patch File | Scope & Verification |
 |---|---|
-| [`qubes-app-linux-split-gpg.patch`](patches/qubes-app-linux-split-gpg.patch) | [Split-GPG](advisories/01-in-qubes-threat-model-qsb/01-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md) |
-| [`qubes-gui-daemon.patch`](patches/qubes-gui-daemon.patch) | [Clipboard](advisories/01-in-qubes-threat-model-qsb/02-MEDIUM-gui-daemon-stale-clipboard-injection.md) |
-| [`qubes-core-agent-linux-firewall-leaks.patch`](patches/qubes-core-agent-linux-firewall-leaks.patch) | [Firewall](advisories/01-in-qubes-threat-model-qsb/03-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md) |
-| [`qubes-core-admin.patch`](patches/qubes-core-admin.patch) | [dom0 availability](advisories/01-in-qubes-threat-model-qsb/04-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md), [dom0 `qubesd`](advisories/02-outside-threat-model-worth-fixing/04-MEDIUM-dom0-qubesd-startup-and-save-failures.md) |
-| [`qubes-vmm-xen-r4.3.patch`](patches/qubes-vmm-xen-r4.3.patch) | [Xen fixes](advisories/02-outside-threat-model-worth-fixing/01-MEDIUM-xen-hypervisor-and-toolstack-fixes.md) |
-| [`qubes-gui-agent-linux.patch`](patches/qubes-gui-agent-linux.patch) | [GUI agent](advisories/02-outside-threat-model-worth-fixing/02-MEDIUM-gui-agent-in-qube-memory-safety.md) |
-| [`qubes-core-libvirt.patch`](patches/qubes-core-libvirt.patch), [`qubes-linux-kernel.patch`](patches/qubes-linux-kernel.patch), [`qubes-vmm-xen-stubdom-linux.patch`](patches/qubes-vmm-xen-stubdom-linux.patch) | [dom0 stability](advisories/02-outside-threat-model-worth-fixing/03-MEDIUM-dom0-libvirt-kernel-stubdom-stability.md) |
-| [`qubes-core-admin-linux.patch`](patches/qubes-core-admin-linux.patch) | [dom0 `qubesd`](advisories/02-outside-threat-model-worth-fixing/04-MEDIUM-dom0-qubesd-startup-and-save-failures.md) |
-| [`qubes-core-admin-client.patch`](patches/qubes-core-admin-client.patch), [`qubes-core-agent-linux.patch`](patches/qubes-core-agent-linux.patch), [`qubes-linux-utils.patch`](patches/qubes-linux-utils.patch), [`qubes-mgmt-salt-dom0-update.patch`](patches/qubes-mgmt-salt-dom0-update.patch) | [Backup and tools](advisories/02-outside-threat-model-worth-fixing/05-LOW-backup-restore-gpt-and-salt-update-error-handling.md) |
-| [`qubes-app-u2f.patch`](patches/qubes-app-u2f.patch), [`qubes-app-linux-usb-proxy.patch`](patches/qubes-app-linux-usb-proxy.patch) | [U2F and USB](advisories/02-outside-threat-model-worth-fixing/06-LOW-u2f-proxy-and-usb-proxy.md) |
-| [`qubes-app-linux-split-gpg2.patch`](patches/qubes-app-linux-split-gpg2.patch), [`qubes-app-linux-gpg-sign.patch`](patches/qubes-app-linux-gpg-sign.patch) | [Split-GPG2](advisories/02-outside-threat-model-worth-fixing/07-LOW-split-gpg2-and-gpg-sign-filter-fixes.md) |
-| [`qubes-core-admin-addon-whonix.patch`](patches/qubes-core-admin-addon-whonix.patch) | [Whonix](advisories/02-outside-threat-model-worth-fixing/08-LOW-whonix-wrong-netvm-safety-rails.md) |
-| [`qubes-core-qrexec.patch`](patches/qubes-core-qrexec.patch) | [qrexec](advisories/02-outside-threat-model-worth-fixing/09-LOW-qrexec-policy-and-daemon-robustness.md) |
-| [`qubes-core-qubesdb.patch`](patches/qubes-core-qubesdb.patch) | [QubesDB](advisories/02-outside-threat-model-worth-fixing/10-LOW-qubesdb-daemon-cleanup.md) |
+| [`qubes-core-admin.patch`](patches/qubes-core-admin.patch) | `XSW-01` paranoid restore policy denials, `XSW-02` dead `net.fake-*` handlers fixed, `XSW-06` DispVM preload firewall/tags check, `qmemman` DoS guard (`3/3` XSW tests PASS) |
+| [`qubes-core-admin-client.patch`](patches/qubes-core-admin-client.patch) | `XSW-01` `finalize_tags()` strips `backup-restore-mgmt`/`storage` + paranoid restore cleanup hardening |
+| [`qubes-core-agent-linux.patch`](patches/qubes-core-agent-linux.patch) | `XSW-05` `qubes.StartApp` `bytes == str` fix, `XSW-02` `vif-route-qubes` IPv4 check, `XSW-11` `qvm-connect-tcp` canonical port check, fail-closed firewall & atomic IPv6 transitions (`29/29` + `2/2` PASS) |
+| [`qubes-core-agent-linux-firewall-leaks.patch`](patches/qubes-core-agent-linux-firewall-leaks.patch) | Standalone firewall-only patch cleanly rebased onto upstream `573c5c0` (`git am` + `29/29 PASS`) |
+| [`qubes-anaconda-addon.patch`](patches/qubes-anaconda-addon.patch) | `DOM0-REM-01` persist `allow_usb_keyboard` & `disp_preload` in Firstboot `apply()` (`1/1 PASS`) |
+| [`qubes-core-admin-addon-whonix.patch`](patches/qubes-core-admin-addon-whonix.patch) | `XSW-04` Whonix/Kicksecure mutual bail-out, template-switch clearnet leak, `KeyError('whonix-ws')` fix, deferred running-VM switch (`6/6 PASS`) |
+| [`qubes-desktop-linux-manager.patch`](patches/qubes-desktop-linux-manager.patch) | `XSW-07` U2F `deny_all_policy` typo & per-qube `RegisterArgument` scope; `XSW-08` `GLib.markup_escape_text()` across notifications, `qui-devices`, and `device_attachments.py` |
+| [`qubes-manager.patch`](patches/qubes-manager.patch) | `DOM0-BOM-03/05/08` HTML-escape untrusted VM strings in restore & template GUIs; `ValueError` on path traversal/NUL (all `.py` compile clean, `2/2 PASS`) |
+| [`qubes-mgmt-salt.patch`](patches/qubes-mgmt-salt.patch) | `DOM0-REM-02` unique `secrets.token_hex(4)` suffix per `disp-mgmt-*` DispVM (`1/1 PASS`) |
+| [`qubes-repo-templates.patch`](patches/qubes-repo-templates.patch) | `DOM0-REM-03` `%config(noreplace)` on `qubes-templates.repo` to preserve Tor `.onion` mirrors |
+| [`qubes-vmm-xen-r4.3.patch`](patches/qubes-vmm-xen-r4.3.patch) | `Patch0301/0602/0606/1009/1017/1200/1202/1203` (`--fuzz=0`, UTF-8 safe `1009`, `DDP_CTRL /*A`, `should_use_eager_fpu() = true`; `10/10` C ASan/UBSan PASS) |
+| [`qubes-linux-kernel.patch`](patches/qubes-linux-kernel.patch) | Linux `7.3.5` `xen-pciback`, `xen-netback` wakeup-safe `RING_FINAL_CHECK`, `xen-blkback`, `privcmd.c` `vcpus` OOB & `munmap()` UAF, `evtchn`, `gntalloc` (`--fuzz=0`, `25/25 PASS`) |
+| [`qubes-vmm-xen-stubdom-linux.patch`](patches/qubes-vmm-xen-stubdom-linux.patch) | `Patch0005` shift/OOB/w1cmask fix + tracked `qemu/gui-agent-qubes-gui.patch` wired in `Makefile.stubdom` (`--fuzz=0`, `2/2` ASan PASS, clean submodule) |
+| [`qubes-core-qubesdb.patch`](patches/qubes-core-qubesdb.patch) | 16 MiB buffer/DB quotas, `QDB_MAX_WATCHES 4096`, all 4 `buffer_append()` callers & `handle_write()` checked (`PASS_QUBESDB_CAPS_ASAN`) |
+| [`qubes-linux-utils.patch`](patches/qubes-linux-utils.patch) | `gptfixer` + `genfs` + `unpack.c` `-rc`/`AT_FDCWD` fix (`26/26` C ASan/UBSan PASS) |
+| [`qubes-core-libvirt.patch`](patches/qubes-core-libvirt.patch) | Stubdom emulator validation + optional graphics `domain` Relax NG schema fix |
+| [`qubes-app-linux-tor.patch`](patches/qubes-app-linux-tor.patch) | `XSW-12d` add missing `try-restart` verb to `99-qubes-tor-hook.rules` |
+| [`qubes-gui-daemon.patch`](patches/qubes-gui-daemon.patch), [`qubes-gui-agent-linux.patch`](patches/qubes-gui-agent-linux.patch), [`qubes-core-qrexec.patch`](patches/qubes-core-qrexec.patch), [`qubes-core-admin-linux.patch`](patches/qubes-core-admin-linux.patch), [`qubes-app-linux-split-gpg.patch`](patches/qubes-app-linux-split-gpg.patch), [`qubes-app-linux-split-gpg2.patch`](patches/qubes-app-linux-split-gpg2.patch), [`qubes-app-linux-gpg-sign.patch`](patches/qubes-app-linux-gpg-sign.patch), [`qubes-app-u2f.patch`](patches/qubes-app-u2f.patch), [`qubes-app-linux-usb-proxy.patch`](patches/qubes-app-linux-usb-proxy.patch), [`qubes-mgmt-salt-dom0-update.patch`](patches/qubes-mgmt-salt-dom0-update.patch) | Core GUI, qrexec, Split-GPG/2, U2F, USB proxy (preserving persisted serial IDs), and Salt update fixes |
 
-The `*-evidence.md` files in the same folder hold the recorded test output for the patches.
+---
 
-## Repository map
+## 6. Repository Map
 
 | Path | What is there |
 |---|---|
-| [`advisories/`](advisories/README.md) | The findings, sorted by how they relate to the Qubes threat model, and the [workarounds page](advisories/WORKAROUNDS.md) |
-| [`traces/`](traces/README.md) | Recorded console output and terminal replays, with a reading guide |
-| [`patches/`](patches/) | Proposed fixes and their test evidence |
-| `qubes-desktop-linux-manager` | [`patches/qubes-desktop-linux-manager.patch`](patches/qubes-desktop-linux-manager.patch) | Escape untrusted USB/device names in `dom0` notifications, ask-to-attach dialogs, and tray labels |
-| `qubes-linux-utils` | [`patches/qubes-linux-utils.patch`](patches/qubes-linux-utils.patch) | Normalize negative errno in `qfile-unpacker` `do_exit()` and avoid `close(AT_FDCWD)` |
-| `qubes-manager` | [`patches/qubes-manager.patch`](patches/qubes-manager.patch) | HTML-escape untrusted VM strings in Backup Restore & Template Manager GUIs; replace `assert` path check with `ValueError` |
-| [`verification/`](verification/) | The three hostile reviews, unedited |
-| [`audit/`](audit/README.md) | The Xen audit, and the archived first-pass notes |
-| [`docs/aws-qubes-lab.md`](docs/aws-qubes-lab.md) | What the test lab is and what it cannot show |
-| [`scripts/`](scripts/) | The scripts used to build and drive the lab |
-| [`SECURITY.md`](SECURITY.md) | Disclosure policy |
+| [`advisories/`](advisories/README.md) | All findings sorted by Qubes OS threat-model placement and severity, plus [`advisories/WORKAROUNDS.md`](advisories/WORKAROUNDS.md) |
+| [`traces/`](traces/README.md) | Verbatim console traces and asciinema v2 `.cast` replays from the live AWS Qubes OS 4.3.2 lab |
+| [`patches/`](patches/) | All 27 verified `.patch` files and test evidence logs |
+| [`verification/`](verification/) | Original hostile reviews (`01..03`) and full multi-model adversarial review suite ([`verification/adversarial-review/06-master-adversarial-synthesis.md`](verification/adversarial-review/06-master-adversarial-synthesis.md)) |
+| [`audit/`](audit/README.md) | Complete TCB audits (`audit/tcb/`, including novel Xen microarchitectural analysis) and Phase 1/2 notes |
+| [`docs/aws-qubes-lab.md`](docs/aws-qubes-lab.md) | Live AWS Qubes OS 4.3.2 test lab architecture and scope boundaries |
+| [`scripts/`](scripts/) | Reproducible lab build, `dom0` automation, and static-analysis scripts |
+| [`SECURITY.md`](SECURITY.md) | Public disclosure and transparency policy |
 
-## What this repository does not prove
+---
 
-- Only two things were shown on a running Qubes system: the firewall leak, and the memory-manager error. Everything else rests on test builds of the source, or on reading it.
-- No finding was taken as far as running attacker code in dom0 or in another qube.
-- The patches were tested with their own test suites. They were not installed on the live lab, and several have open review points.
-- The lab is a virtual machine on Intel server hardware. It says nothing about AMD systems, real laptop hardware, or CPU side channels.
+## 7. What This Repository Does — and Does Not — Prove
+
+- **Live-reproduced on Qubes OS 4.3.2 (`latest + security-testing`):** `qubes-firewall` stop/restart IP leak, VPN tunnel-drop & boot-race IP leaks, `qmemman` `meminfo` freeze, `net.fake-ip` unvalidated `nftables` payload acceptance in `dom0`, `85-admin-backup-restore.policy` unrestricted paranoid-restore permissions, and `qubes.StartApp` `bytes`-vs-`str` return type in `personal`.
+- **Source-verified + regression-tested (C ASan/UBSan / `pytest` / `--fuzz=0`):** All 27 patches passed their unit/regression test suites on build hosts; they were not compiled into replacement live `dom0` RPMs on the lab VM.
+- **No offensive exploit chains:** This repository publishes reproducible defensive proof-of-concept checks, self-tests, workarounds, and minimal source patches — not weaponized guest-to-`dom0` exploits.

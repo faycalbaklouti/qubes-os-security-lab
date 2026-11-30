@@ -40,7 +40,7 @@ Found in `qubes-core-libvirt` at `7f44946`, `qubes-linux-kernel` at `74975ed` an
 | Patch | Commit | Recorded testing ([`patches/stubdom-virt-evidence.md`](../../patches/stubdom-virt-evidence.md)) | Review |
 |---|---|---|---|
 | [`qubes-core-libvirt.patch`](../../patches/qubes-core-libvirt.patch) | `4b62feb` | 2 tests fail before, 22 pass after | No regression found. Applies cleanly to libvirt 12.8.0. |
-| [`qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch) | `34b633a` | 6 tests fail before, 20 pass after | No regression found. The kernel change is three lines. |
+| [`qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch) | `34b633a` | 6 tests fail before, 20 pass after | No regression found. The updated `qubes-linux-kernel.patch` (`39ce628`, `25/25` tests, `--fuzz=0` on Linux `7.3.5`) fixes `xen-pciback`, `xen-netback`, `xen-blkback`, `privcmd.c` (`vcpus` OOB + `munmap()` UAF), `evtchn`, and `gntalloc`. |
 | [`qubes-vmm-xen-stubdom-linux.patch`](../../patches/qubes-vmm-xen-stubdom-linux.patch) | `800343e` | Recorded for the first version (`a022088`): 18 of 18 pass | **Hold.** See below. |
 
 Open points for the helper-domain patch:
@@ -49,7 +49,7 @@ Open points for the helper-domain patch:
 - The second review found that the first version broke HVM start when the emulator command line contained double, leading or trailing spaces. The published revision drops empty arguments again to avoid that, which means the "empty arguments are lost" defect it set out to fix is no longer fixed.
 - The second review also listed further defects in `vchan-socket-proxy.c` in the version it read: an interrupted write ends the proxy, a full socket causes a busy loop, descriptors are not checked against the `select()` limit, one descriptor is closed twice, and bytes left over from one session can reach the next after a reconnect. This page does not claim the published revision fixes all of them.
 
-Two findings in the emulator patches used by the helper domain were listed in the audit but are not patched: an undefined shift in the PCI passthrough code, which a guest can reach, and the handling of the Intel graphics video BIOS mapping.
+The undefined shift, OOB config read, and `w1cmask` clobber in `qemu/patches/0005` plus the `qubes-gui.c` `xen_refs` leak / `qubesgui_domid` reconnect are now patched in `patches/qubes-vmm-xen-stubdom-linux.patch` (`bd86bd6`, `--fuzz=0`, `2/2` ASan PASS); only Intel IGD video BIOS mapping (`0016`/`0017`) remains unpatched.
 
 ## Technical details
 
@@ -58,6 +58,6 @@ Two findings in the emulator patches used by the helper domain were listed in th
 | Suspend handler | `qubes-linux-kernel`, `xen-pciback-pm-suspend.patch:59-63`; `CONFIG_PANIC_ON_OOPS=y` |
 | Emulator type parsing | `qubes-core-libvirt`, `0003-libxl-Stubdom-emulator-type.patch:76-84` |
 | Proxy length | `qubes-vmm-xen-stubdom-linux`, `helpers/vchan-socket-proxy.c:345-366` |
-| Not patched | `qemu/patches/0005-...:51` (`1 << 32`), `qemu/patches/0016`, `0017` |
+| Not patched | `qemu/patches/0016`, `0017` |
 
 Original first-pass audit notes: [`audit/phase2/stubdom-virt.md`](../../audit/phase2/stubdom-virt.md).

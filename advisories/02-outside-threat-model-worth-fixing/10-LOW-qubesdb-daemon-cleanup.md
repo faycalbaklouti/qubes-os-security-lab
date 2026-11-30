@@ -12,7 +12,7 @@
 
 QubesDB is a small key and value store that dom0 uses to hand settings to each qube. The first audit of its daemon reported two memory-safety problems reachable from a qube. Both hostile reviews checked them and found they do not happen in the real program. This page records that, and lists the minor clean-ups that are still worth taking.
 
-The one real problem found in this daemon is different: a qube can make its dom0 helper grow without limit. It was found later, by the second review, and is described in [the dom0 denial-of-service advisory](../01-in-qubes-threat-model-qsb/04-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md). This patch does not fix it.
+The one real problem found in this daemon is different: a qube can make its dom0 helper grow without limit. It was found later, by the second review, and is described in [the dom0 denial-of-service advisory](../01-in-qubes-threat-model-qsb/07-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md). Subsequent remediation (`744b162`) updated `patches/qubes-core-qubesdb.patch` to fix that DoS as well (16 MiB buffer/DB quotas, `QDB_MAX_WATCHES 4096`, and checked `buffer_append()` callers, verified by `PASS_QUBESDB_CAPS_ASAN`).
 
 ## Refuted claims
 

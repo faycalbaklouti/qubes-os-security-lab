@@ -1,0 +1,47 @@
+# Firstboot USB Keyboard Trust Ignored, Whonix/Kicksecure Tag Bail-Out, U2F Policy Scope & Remaining `dom0` Fixes
+
+| | |
+|---|---|
+| **Severity** | **HIGH** (`DOM0-REM-01`, `XSW-04`, `XSW-07`) / **MEDIUM-HIGH** (`DOM0-REM-02`, `XSW-08`) / **MEDIUM** (`DOM0-REM-03`) |
+| **Qubes Threat-Model Scope** | **In Qubes Threat Model** (`sys-usb` -> `dom0` keystroke injection policy, Whonix `@tag:anon-vm` Tor confinement, `sys-usb` U2F registration scope, Salt per-VM isolation, Tor `.onion` template updates) |
+| **How It Was Proven** | 100% line-by-line review of all 11 remaining live-`dom0` SRPM repositories (395 files / 24,609 lines) + live `dom0` RPM/policy inspection + behavioral `pytest` verification |
+| **Interacting Packages** | `qubes-anaconda-addon`, `qubes-core-admin-addon-whonix`, `qubes-desktop-linux-manager`, `qubes-mgmt-salt`, `qubes-repo-templates`, `qubes-manager`, `qubes-app-linux-tor` |
+| **Verified Fix** | [`patches/qubes-anaconda-addon.patch`](../../patches/qubes-anaconda-addon.patch), [`patches/qubes-core-admin-addon-whonix.patch`](../../patches/qubes-core-admin-addon-whonix.patch), [`patches/qubes-desktop-linux-manager.patch`](../../patches/qubes-desktop-linux-manager.patch), [`patches/qubes-mgmt-salt.patch`](../../patches/qubes-mgmt-salt.patch), [`patches/qubes-repo-templates.patch`](../../patches/qubes-repo-templates.patch), [`patches/qubes-manager.patch`](../../patches/qubes-manager.patch), [`patches/qubes-app-linux-tor.patch`](../../patches/qubes-app-linux-tor.patch) |
+
+## Plain-English summary
+
+Completing 100% coverage of every Qubes-owned SRPM installed in `dom0` and auditing cross-package policy interactions uncovered six concrete security defects that affect real Qubes OS 4.3.2 installations:
+
+1. **Firstboot installer silently ignores unchecking "Allow USB keyboard" (`DOM0-REM-01` — HIGH):**
+   In `qubes-anaconda-addon` (`org_qubes_os_initial_setup/gui/spokes/qubes_os.py`), `QubesOsSpoke.apply()` saves `allow_usb_mouse` but **completely omits `self.qubes_data.allow_usb_keyboard = self.choice_allow_usb_keyboard.get_selected()`**. On any machine where a USB device advertises `ID_INPUT_KEYBOARD=1` during Firstboot (including YubiKeys, wireless dongles, or USB-C docks on laptops with a built-in PS/2 keyboard), Firstboot pre-selects `allow_usb_keyboard = True` and silently ignores the user unchecking it — installing `qubes.InputKeyboard * sys-usb dom0 allow` (unprompted BadUSB keystroke injection into `dom0`) and replacing `rd.qubes.hide_all_usb` with `usbcore.authorized_default=0`.
+
+2. **Whonix + Kicksecure extensions mutually bail out, suppressing or leaking `@tag:anon-vm` (`XSW-04` — HIGH):**
+   `qubes-core-admin-addon-whonix` (`qubeswhonix/__init__.py:188`) returns immediately if `kicksecure` is set, while `qubes-core-admin-addon-kicksecure` (`qubeskicksecure/__init__.py:35`) returns immediately if `whonix-gw` or `whonix-ws` is set. When both features coexist, `@tag:anon-vm` is never added (bypassing `80-whonix.policy`); when an AppVM switches from Whonix to Kicksecure, `whonix` returns before discarding `@tag:anon-vm`, leaving a clearnet VM tagged as anonymous. (Also fixed in `qubes-core-admin-addon-whonix.patch`: template-switch clearnet leak `DOM0-BOM-01`, `KeyError('whonix-ws')` on unmarked `default_dispvm`, and deferring `netvm` switch while an AppVM is running.)
+
+3. **Global Config U2F proxy grants `sys-usb` `@anyvm` `policy.RegisterArgument` and has a typo in `deny_all_policy` (`XSW-07` — HIGH):**
+   In `qubes-desktop-linux-manager` (`qubes_config/global_config/usb_devices.py:270, 632-640`), restricting U2F registration to specific qubes still emits `policy.RegisterArgument +u2f.Authenticate sys-usb @anyvm allow target=dom0` (letting compromised `sys-usb` register auth arguments for **any** qube, including `vault`), and disabling U2F writes `policy.RegisterArgument +u2f.Register @anyvm @anyvm deny` (typo — fails to deny `+u2f.Authenticate`).
+
+4. **Untrusted `sys-usb` / `UpdateVM` strings reach `dom0` GTK Pango and Qt RichText markup unescaped (`XSW-08` & `DOM0-BOM-03/05/08` — MEDIUM-HIGH):**
+   - `qubes-desktop-linux-manager`: `qui/devices/actionable_widgets.py:553,559` and `qubes_config/global_config/device_attachments.py:742-753` pass untrusted device names/descriptions directly into `Gtk.Label.set_markup()` without `GLib.markup_escape_text()`.
+   - `qubes-manager`: `qubesmanager/qvm_template_gui.py` and `qubesmanager/restore.py` render untrusted `TemplateSearch` metadata and backup-restore errors in Qt RichText without `html.escape()`, and `utils.py` used strippable `assert '../'` instead of `ValueError`.
+
+5. **Parallel `qubesctl` Salt runs collide onto one shared `disp-mgmt-*` DispVM for VMs sharing a 21-char prefix (`DOM0-REM-02` — MEDIUM-HIGH):**
+   `qubes-mgmt-salt` (`qubessalt/__init__.py:145-148`) truncates `disp-mgmt-<vm.name>` to 31 chars and reuses an existing domain of that name across its 4-worker parallel pool. Two VMs sharing a 21-char prefix (e.g. `whonix-workstation-18` and `whonix-workstation-18-custom`) share one running `disp-mgmt-*` DispVM, grant it simultaneous `qubes.VMRootShell allow user=root` access to both VMs (breaking QSB-045 per-VM isolation), and race over `/srv/pillar/combined.sls`. Fixed with a unique `secrets.token_hex(4)` suffix per run.
+
+6. **Template repository RPM overwrites user Tor `.onion` mirror settings on update (`DOM0-REM-03` — MEDIUM):**
+   `qubes-repo-templates` (`rpm_spec/qubes-repo-templates.spec.in:26`) installs `/etc/qubes/repo-templates/qubes-templates.repo` without `%config(noreplace)` (confirmed on live `dom0`), silently reverting Tor `.onion` template repository URLs back to clearnet URLs whenever the package updates.
+
+## Am I affected? (Safe `dom0` self-checks)
+
+```bash
+# 1. Check if Firstboot left unprompted USB keyboard access to dom0 enabled:
+grep -rn 'qubes.InputKeyboard' /etc/qubes/policy.d/
+
+# 2. Check if Global Config U2F policy has @anyvm RegisterArgument or +u2f.Register typo:
+cat /etc/qubes/policy.d/50-config-u2f.policy 2>/dev/null || echo "No 50-config-u2f.policy"
+
+# 3. Check if qubes-templates.repo lacks RPM %config(noreplace):
+rpm -q --qf '[%{FILENAMES} flags=%{FILEFLAGS:fflags}\n]' qubes-repo-templates | grep qubes-templates.repo
+```
+
+See [`advisories/WORKAROUNDS.md`](../WORKAROUNDS.md) and [`verification/adversarial-review/06-master-adversarial-synthesis.md`](../../verification/adversarial-review/06-master-adversarial-synthesis.md) for step-by-step workarounds and test evidence.

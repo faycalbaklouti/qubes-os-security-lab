@@ -48,7 +48,7 @@ Found in `qubes-core-admin` at `525f223` and `qubes-core-admin-linux` at `27643a
 | [`qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) | `5995681`, 13 files | 7 tests in `qubes/tests/test_security_hardening.py`. All 7 fail on the base commit and pass with the patch. Run again while this page was written. |
 | [`qubes-core-admin-linux.patch`](../../patches/qubes-core-admin-linux.patch) | `723e642`, 3 files | [`patches/core-admin-evidence.md`](../../patches/core-admin-evidence.md) records the first version: 2 new tests fail before and pass after. |
 
-The same `qubes-core-admin.patch` also carries the fix for the memory-manager stall described in [the dom0 denial-of-service advisory](../01-in-qubes-threat-model-qsb/04-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md).
+The same `qubes-core-admin.patch` also carries the fix for the memory-manager stall described in [the dom0 denial-of-service advisory](../01-in-qubes-threat-model-qsb/07-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md).
 
 Open points from the reviews:
 

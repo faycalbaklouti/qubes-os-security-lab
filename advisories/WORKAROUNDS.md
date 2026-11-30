@@ -23,7 +23,7 @@ Where a command must run is always stated: **dom0**, or the name of a qube.
 
 ## 1. Firewall: test the leak and close it
 
-**What happens.** When the `qubes-firewall` service inside your firewall qube stops or restarts, your `qvm-firewall` rules stop being enforced, while dom0 still shows them. Full explanation: [firewall advisory](01-in-qubes-threat-model-qsb/03-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md).
+**What happens.** When the `qubes-firewall` service inside your firewall qube stops or restarts, your `qvm-firewall` rules stop being enforced, while dom0 still shows them. Full explanation: [firewall advisory](01-in-qubes-threat-model-qsb/06-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md).
 
 **Am I affected?** The tested affected version is `qubes-core-agent-networking-4.3.48`. Check yours inside the firewall qube with `rpm -q qubes-core-agent-networking` (Fedora) or `dpkg -l qubes-core-agent-networking` (Debian). The test below tells you for certain.
 
@@ -241,7 +241,7 @@ If you ever load kill-switch rules by hand while traffic is already flowing, als
 
 ## 3. Split-GPG: check who your vault trusts
 
-**What happens.** With classic Split-GPG (the `qubes.Gpg` service), a client qube can make the vault treat a key of its choice as ultimately trusted, and can corrupt memory in the vault process. Full explanation: [Split-GPG advisory](01-in-qubes-threat-model-qsb/01-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md).
+**What happens.** With classic Split-GPG (the `qubes.Gpg` service), a client qube can make the vault treat a key of its choice as ultimately trusted, and can corrupt memory in the vault process. Full explanation: [Split-GPG advisory](01-in-qubes-threat-model-qsb/04-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md).
 
 ### Am I affected?
 
@@ -289,7 +289,7 @@ There is no safe way to test the memory bug on your own vault. Use the version c
 
 ## 4. Clipboard: copy again before every paste
 
-**What happens.** A qube in which you once pressed `Ctrl+Shift+C` can answer that request much later and put its own text into the Qubes clipboard. Full explanation: [clipboard advisory](01-in-qubes-threat-model-qsb/02-MEDIUM-gui-daemon-stale-clipboard-injection.md).
+**What happens.** A qube in which you once pressed `Ctrl+Shift+C` can answer that request much later and put its own text into the Qubes clipboard. Full explanation: [clipboard advisory](01-in-qubes-threat-model-qsb/05-MEDIUM-gui-daemon-stale-clipboard-injection.md).
 
 **Am I affected?** In dom0: `rpm -q qubes-gui-dom0`. Version 4.3.18 is the one installed on the tested system.
 
@@ -305,7 +305,7 @@ This was shown in a test harness, not on a live desktop, so there is no live tes
 
 ## 5. dom0 memory manager: check and recover
 
-**What happens.** Any qube can report an absurdly long number as its memory use. dom0's memory manager then fails on every balancing round until that qube is shut down. Full explanation: [dom0 denial-of-service advisory](01-in-qubes-threat-model-qsb/04-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md).
+**What happens.** Any qube can report an absurdly long number as its memory use. dom0's memory manager then fails on every balancing round until that qube is shut down. Full explanation: [dom0 denial-of-service advisory](01-in-qubes-threat-model-qsb/07-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md).
 
 ### Am I affected?
 
@@ -376,3 +376,84 @@ Two notes on spelling:
 
 - There is **no** `spec-ctrl=ibpb-entry=dom0` option in Xen 4.19.6. After `ibpb-entry=` the parser accepts only `pv` or `hvm`. Anything else is rejected and has no effect.
 - Xen's documentation also offers plain `spec-ctrl=ibpb-entry`, which adds a flush on every entry from dom0 into Xen. That is a heavier alternative to `ibpb=1`.
+
+
+---
+
+## 7. Harden Paranoid Backup Restore Policy and Verify `net.fake-ip` (`01-CRITICAL`)
+
+### Am I affected?
+Run in `dom0`:
+```bash
+grep -n 'feature-pre-set:net.fake-ip' /usr/lib/python3.*/site-packages/qubes/vm/mix/net.py
+qvm-ls --tags | grep -E 'backup-restore-mgmt|backup-restore-storage'
+```
+If the first command matches `@qubes.events.handler("feature-pre-set:net.fake-ip")` (missing the `domain-` prefix), `dom0` skips IPv4 validation on `net.fake-ip`.
+
+### Immediate Workaround (No RPM Rebuild Required)
+Create `/etc/qubes/policy.d/30-hardened-backup-restore.policy` in `dom0` so an untrusted `--paranoid-mode` restore DispVM cannot persist `backup-restore-mgmt`, hide auto-starting PV qubes, or inject `net.fake-ip`:
+```text
+admin.vm.tag.Set      +backup-restore-mgmt        @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.tag.Set      +backup-restore-storage     @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.tag.Set      +backup-restore-in-progress @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.tag.Set      +anon-gateway               @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.tag.Set      +whonix-updatevm            @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.feature.Set  +internal                   @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.feature.Set  +whonix-gw                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.feature.Set  +whonix-ws                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.feature.Set  +net.fake-ip                @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.feature.Set  +net.fake-gateway           @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.feature.Set  +net.fake-netmask           @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.property.Set +autostart                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.property.Set +virt_mode                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.property.Set +kernel                     @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+admin.vm.property.Set +provides_network           @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+```
+
+### Verify After Mitigation
+```bash
+qubes-policy-lint /etc/qubes/policy.d/30-hardened-backup-restore.policy
+```
+
+---
+
+## 8. Fix `qubes.StartApp` Long App-ID DispVM Bypass and Flush Stale Preloaded DispVMs (`02-HIGH`)
+
+### Am I affected?
+Run in any TemplateVM:
+```bash
+grep -n 'hash-app-dispvm' /etc/qubes-rpc/qubes.StartApp
+```
+If line 24 reads `== arg:` instead of `== arg.encode():`, any `service.app-dispvm.<app>` rule whose `.desktop` ID exceeds 37 characters silently fails open.
+
+### Immediate Workaround
+1. Inside each TemplateVM (as `root`):
+   ```bash
+   sed -i 's|qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg:|qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg.encode():|' /etc/qubes-rpc/qubes.StartApp
+   ```
+2. Whenever you tighten `qvm-firewall` or policy tags on a Disposable VM template (e.g. `default-dvm`) with preloading enabled, flush stale preloaded DispVMs immediately in `dom0`:
+   ```bash
+   qvm-features default-dvm preload-dispvm-max 0 && sleep 2 && qvm-features -D default-dvm preload-dispvm-max
+   ```
+
+---
+
+## 9. Check Firstboot USB Keyboard Trust, U2F Policy and Intel Hybrid E-Core Isolation (`03-HIGH`)
+
+### Am I affected?
+Run in `dom0`:
+```bash
+# 1. Check unintended USB keyboard allow rules left by Firstboot:
+grep -rn 'qubes.InputKeyboard' /etc/qubes/policy.d/
+
+# 2. Check Global Config U2F policy for overly broad @anyvm RegisterArgument:
+cat /etc/qubes/policy.d/50-config-u2f.policy 2>/dev/null || echo "No 50-config-u2f.policy"
+
+# 3. Check if running on an Intel 12th-15th Gen Hybrid CPU with shared-L2 E-core modules:
+xl info | grep -E 'nr_cpus|threads_per_core|xen_commandline'
+```
+
+### Immediate Workarounds
+- **USB keyboard (`DOM0-REM-01`):** If you do **not** use a USB keyboard for `dom0`, change `qubes.InputKeyboard * sys-usb dom0 allow` in `/etc/qubes/policy.d/50-config-input.policy` to `ask` or `deny`.
+- **U2F (`XSW-07`):** Replace `target=@anyvm` on `policy.RegisterArgument +u2f.Authenticate` in `/etc/qubes/policy.d/50-config-u2f.policy` with explicit per-qube targets, and if U2F is disabled add `policy.RegisterArgument +u2f.Authenticate @anyvm @anyvm deny`.
+- **Intel Hybrid E-core L2 isolation (`MICROARCH-02`):** Separate P-cores (`Pool-0` for `dom0`/`vault`/`sys-whonix`) from 4-core shared-L2 E-core clusters (`Pool-Ecore` for `untrusted`/`sys-net`) using `xl cpupool-create` and `xl cpupool-cpu-remove`/`add` as documented in [`audit/tcb/novel-microarchitectural-flaws-qubes-xen.md`](../audit/tcb/novel-microarchitectural-flaws-qubes-xen.md).

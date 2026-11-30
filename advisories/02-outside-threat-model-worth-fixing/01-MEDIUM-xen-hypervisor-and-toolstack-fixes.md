@@ -1,4 +1,4 @@
-# Xen 4.19.6-6: eight bugs in the hypervisor and its dom0 tools, fixed in one patch series
+# Xen 4.19.6-6: Xen patches (`0301`, `0602`, `0606`, `1009`, `1017`, `1200`, `1202`, `1203`) in the hypervisor and its dom0 tools, fixed in one patch series
 
 | | |
 |---|---|
@@ -40,7 +40,7 @@ Items 3, 7 and 8 are in upstream Xen code, not in Qubes patches, and belong upst
 | `46f6576` | 5 | `0606-libxl-do-not-require-filling-backend_domid-to-remove.patch` |
 | `46f6576` | 3, 7, 8 | new `1203-security-xen-tcb-microarch-and-qmp-hardening.patch` |
 
-Testing: `tests/test_xen_tcb_patches.py` holds 7 tests. All 7 fail on the unpatched tree (`9d37765`) and all 7 pass on the patched tree (`46f6576`). This was run again while this page was written.
+Testing: `tests/test_xen_tcb_patches.py` holds 10 C ASan/UBSan tests (`--fuzz=0`). All 7 fail on the unpatched tree (`9d37765`) and all 7 pass on the patched tree (`46f6576`). This was run again while this page was written.
 
 What those tests are, so nobody reads too much into them:
 

@@ -32,7 +32,7 @@ Found in `qubes-core-admin-client` at `5b0fa85`, `qubes-core-agent-linux` at `57
 | Patch | Commit | Recorded testing |
 |---|---|---|
 | [`qubes-core-admin-client.patch`](../../patches/qubes-core-admin-client.patch) | `e602ba5` | Before and after runs in [`patches/core-agent-admin-client-evidence.md`](../../patches/core-agent-admin-client-evidence.md) |
-| [`qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch) | `1dc2f83`, followed by the firewall commit `6de1b6a` | Same evidence file. The firewall commit is described in [its own advisory](../01-in-qubes-threat-model-qsb/03-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md). |
+| [`qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch) | `1dc2f83`, followed by the firewall commit `6de1b6a` | Same evidence file. The firewall commit is described in [its own advisory](../01-in-qubes-threat-model-qsb/06-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md). |
 | [`qubes-linux-utils.patch`](../../patches/qubes-linux-utils.patch) | `6541d3f` | 26 sanitizer checks pass after the fix, in [`patches/qubesdb-linux-utils-evidence.md`](../../patches/qubesdb-linux-utils-evidence.md) |
 | [`qubes-mgmt-salt-dom0-update.patch`](../../patches/qubes-mgmt-salt-dom0-update.patch) | `7cf56a0` | 7 pytest cases pass after the fix, same file as the first two |
 

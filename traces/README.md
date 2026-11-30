@@ -50,24 +50,24 @@ Things to know:
 - The step at lines 92-108 is labelled with forum guide #21172. The trace does not record the script that was run, so it is not proof about that guide. See [the guide audit](../advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md#a-note-on-the-live-capture).
 - Section headings inside the trace use short labels from the first audit pass. `F1` is the firewall stop and restart leak, `F2` the failed user script, `F7` the established-connection fast path, `F9` the IPv6 rule file, and `M1` the memory manager.
 
-What it supports: [firewall advisory](../advisories/01-in-qubes-threat-model-qsb/03-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md), [dom0 denial-of-service advisory](../advisories/01-in-qubes-threat-model-qsb/04-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md), and the test steps in [WORKAROUNDS.md](../advisories/WORKAROUNDS.md).
+What it supports: [firewall advisory](../advisories/01-in-qubes-threat-model-qsb/06-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md), [dom0 denial-of-service advisory](../advisories/01-in-qubes-threat-model-qsb/07-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md), and the test steps in [WORKAROUNDS.md](../advisories/WORKAROUNDS.md).
 
 ## How to read trace 02
 
 - **Part 1 (lines 4-10)** is a three-line summary of what happens before the fix. It is not console output. The verbatim output from before the fix is in [`patches/split-gpg-evidence.md`](../patches/split-gpg-evidence.md).
 - **Part 2 (lines 12-44)** is the verbatim output of `make -C src clean check` on the patched source (commit `1c1abb1`): the build, one memory test, and 13 trust-option checks, all `PASS`.
 
-What it supports: [Split-GPG advisory](../advisories/01-in-qubes-threat-model-qsb/01-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md).
+What it supports: [Split-GPG advisory](../advisories/01-in-qubes-threat-model-qsb/04-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md).
 
 ## How to read trace 03
 
 This is an excerpt of the log printed by the clipboard test harness, first on the unpatched source and then on the patched source. Most lines are the daemon's own messages as the tests feed it late replies. The file ends in the middle of a line. For the full before and after results, use [`patches/gui-daemon-evidence.md`](../patches/gui-daemon-evidence.md).
 
-What it supports: [clipboard advisory](../advisories/01-in-qubes-threat-model-qsb/02-MEDIUM-gui-daemon-stale-clipboard-injection.md).
+What it supports: [clipboard advisory](../advisories/01-in-qubes-threat-model-qsb/05-MEDIUM-gui-daemon-stale-clipboard-injection.md).
 
 ## How to read trace 04
 
 - **Part 1 (lines 4-10)** is the command and its output in dom0 of the live lab, on the installed package `qubes-core-dom0-4.3.53`.
 - **Part 2 (lines 12-13)** is a one-line summary of the behaviour after the fix. It is not console output.
 
-What it supports: [dom0 denial-of-service advisory](../advisories/01-in-qubes-threat-model-qsb/04-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md).
+What it supports: [dom0 denial-of-service advisory](../advisories/01-in-qubes-threat-model-qsb/07-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md).

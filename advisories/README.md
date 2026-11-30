@@ -2,20 +2,22 @@
 
 The findings are sorted into three folders by how they relate to the Qubes threat model. Inside each folder, file names start with a rank and a severity, so the most serious item is listed first.
 
-New here? Read the four pages in the first folder, then [WORKAROUNDS.md](WORKAROUNDS.md) to test your own system.
+New here? Read the seven pages in the first folder (sorted most critical first), then [WORKAROUNDS.md](WORKAROUNDS.md) to test your own system.
 
 ## 1. Inside the Qubes threat model
 
 Folder: [`01-in-qubes-threat-model-qsb/`](01-in-qubes-threat-model-qsb/)
 
-Only issues where one qube can affect another qube or dom0 in a common Qubes 4.3 setup, and which held up when a hostile reviewer tried to refute them. These are the candidates for a Qubes Security Bulletin. None of them is an official bulletin.
-
-| File | In one sentence | How it was proven |
+Only issues where one qube can affect another qube or dom0 in a common Qubes 4.3 setup, and which held up when a hostile reviewer tried to refute them. These are the candidates for a Qubes Security Bulletin. None of t| File | In one sentence | How it was proven |
 |---|---|---|
-| [01 Split-GPG](01-in-qubes-threat-model-qsb/01-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md) | A client qube can make the key vault trust the wrong key, or crash it. | Real GnuPG test and sanitizer harness |
-| [02 Clipboard](01-in-qubes-threat-model-qsb/02-MEDIUM-gui-daemon-stale-clipboard-injection.md) | A qube you once copied from can later plant its own text in the Qubes clipboard. | Sanitizer harness around the real source |
-| [03 Firewall](01-in-qubes-threat-model-qsb/03-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md) | Stopping or restarting `qubes-firewall` lets blocked qubes reach the network. | Live on Qubes 4.3.2 with packet captures |
-| [04 dom0 availability](01-in-qubes-threat-model-qsb/04-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md) | One qube can stall dom0's memory balancing, or grow a dom0 process without limit. Denial of service only. | Live for the first part, source reading for the second |
+| [01-CRITICAL Paranoid restore & `net.fake-ip`](01-in-qubes-threat-model-qsb/01-CRITICAL-paranoid-backup-restore-and-net-fake-ip-nft-injection.md) | Untrusted `--paranoid-mode` backups can persist `backup-restore-mgmt` rights in hidden autostart PV qubes and inject `nftables` rules via dead `net.fake-ip` handlers. | **Live on Qubes 4.3.2 `dom0`** + `pytest` (`3/3 PASS`) |
+| [02-HIGH `qubes.StartApp` & preload firewall](01-in-qubes-threat-model-qsb/02-HIGH-startapp-app-dispvm-sandbox-bypass-and-preload-firewall.md) | `service.app-dispvm.<app>` silently fails open for app IDs > 37 chars (`bytes == str`), and preloaded DispVMs keep stale `sys-firewall` rules/tags. | **Live on Qubes 4.3.2 `personal`** + `pytest` (`5/5 PASS`) |
+| [03-HIGH Firstboot USB kbd, Whonix/U2F & `dom0`](01-in-qubes-threat-model-qsb/03-HIGH-firstboot-usb-keyboard-ignored-whonix-kicksecure-and-u2f-policy.md) | Firstboot ignores unchecking USB keyboard trust, Whonix+Kicksecure mutually bail out, Global Config U2F grants `@anyvm` `RegisterArgument`, and Salt/template-repo isolation gaps. | Live `dom0` policy/RPM check + `pytest` (`10/10 PASS`) |
+| [04-MEDIUM Split-GPG](01-in-qubes-threat-model-qsb/04-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md) | A client qube can make the key vault trust the wrong key, or crash it. | Real GnuPG test and sanitizer harness |
+| [05-MEDIUM Clipboard](01-in-qubes-threat-model-qsb/05-MEDIUM-gui-daemon-stale-clipboard-injection.md) | A qube you once copied from can later plant its own text in the Qubes clipboard. | Sanitizer harness around the real source |
+| [06-MEDIUM Firewall](01-in-qubes-threat-model-qsb/06-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md) | Stopping or restarting `qubes-firewall` lets blocked qubes reach the network. | **Live on Qubes 4.3.2** with packet captures + `29/29 PASS` |
+| [07-MEDIUM `dom0` availability](01-in-qubes-threat-model-qsb/07-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md) | One qube can freeze `qmemman` or exhaust `dom0` RAM via `qubesdb-daemon`. | **`qmemman` live on Qubes 4.3.2**; QubesDB caps ASan PASS |
+urce reading for the second |
 
 ## 2. Outside the threat model, still worth fixing
 

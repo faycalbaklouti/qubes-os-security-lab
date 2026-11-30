@@ -1,0 +1,62 @@
+# Paranoid Backup Restore Privilege Persistence & `net.fake-ip` `sys-firewall` `nftables` Injection
+
+| | |
+|---|---|
+| **Severity** | **CRITICAL** (chain) / **HIGH** (each bug independently) |
+| **Qubes Threat-Model Scope** | **In Qubes Threat Model** (`--paranoid-mode` explicitly isolates untrusted backups; `sys-firewall` enforces inter-qube network isolation) |
+| **How It Was Proven** | **Live-verified on fully updated Qubes OS 4.3.2 (`latest + security-testing`) `dom0`** + source trace across 4 repositories + behavioral `pytest` regression tests (`3/3 PASS`) |
+| **Interacting Packages** | `qubes-core-admin`, `qubes-core-admin-client`, `qubes-core-agent-linux` |
+| **Verified Fix** | [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch), [`patches/qubes-core-admin-client.patch`](../../patches/qubes-core-admin-client.patch), [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch) |
+
+## Plain-English summary
+
+Two cross-package defects combine to break Qubes OS's `--paranoid-mode` untrusted-backup isolation and allow arbitrary `nftables` ruleset injection inside `sys-firewall`:
+
+1. **Paranoid backup restore lets an untrusted backup create hidden, auto-starting qubes that keep `backup-restore-mgmt` `dom0` Admin API privileges forever (`XSW-01`):**
+   When you restore an untrusted backup with `qvm-backup-restore --paranoid-mode`, Qubes runs the restore inside a throwaway Disposable VM tagged `@tag:backup-restore-mgmt`. Live `/etc/qubes/policy.d/85-admin-backup-restore.policy:15-18` grants that untrusted Disposable VM unrestricted `admin.vm.tag.Set *`, `admin.vm.property.Set *`, and `admin.vm.feature.Set *` on every restored qube. When restore finishes, `qubesadmin/backup/dispvm.py:254-271` removes `backup-restore-mgmt` **only from the Disposable VM**, never from the newly restored qubes. A malicious backup can tag a restored qube with `backup-restore-mgmt` (plus `anon-gateway` or any policy tag), hide it with `internal=1`, enable `autostart=True`, and set `virt_mode=pv` + `kernel=""`. On reboot, that hidden qube starts automatically and permanently holds `dom0` Admin API privileges (`admin.vm.Create.*`, `admin.vm.property.Set`, `admin.vm.feature.Set`, `admin.vm.volume.Import`, `qubes.RestoreById`).
+
+2. **Dead IPv4 validation handlers in `qubes-core-admin` let unvalidated `net.fake-ip` values inject `nftables` rules into `sys-firewall` (`XSW-02`):**
+   `qubes-core-admin/qubes/vm/mix/net.py:689-735` registers five handlers under `"feature-pre-set:net.fake-ip"`, `"feature-pre-set:net.fake-gateway"`, `"feature-pre-set:net.fake-netmask"`, `"feature-set:net.fake-ip"`, and `"feature-set:ipv6"`. However, `qubes/features.py:71,87` fires `"domain-feature-pre-set:*"` and `"domain-feature-set:*"` (with `feature=`, `value=`, not `name=`, `newvalue=`). All five handlers are completely dead code. Any caller with `admin.vm.feature.Set` (including a `--paranoid-mode` restore VM) can write arbitrary strings into `net.fake-ip`, which `dom0` copies to `sys-firewall`'s QubesDB (`/mapped-ip/<ip>/visible-ip`) and `vif-route-qubes` -> `vif-qubes-nat.sh:77` interpolates **unquoted** inside `netns nft "table netdev antispoof { ... ip saddr $appvm_ip ... }"`.
+
+## Live Qubes OS 4.3.2 (`latest + security-testing`) Verification
+
+Confirmed directly on the running Qubes OS 4.3.2 `dom0` lab (2026-11-30):
+
+```text
+# 1. Live dom0 policy grants unrestricted tag/feature/property Set to paranoid restore DispVM:
+$ nl -ba /etc/qubes/policy.d/85-admin-backup-restore.policy | sed -n '15,18p'
+    15  admin.vm.feature.Set            *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+    16  admin.vm.firewall.Set           *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+    17  admin.vm.property.Set           *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+    18  admin.vm.tag.Set                *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+
+# 2. Live dom0 accepts an arbitrary nftables injection payload in net.fake-ip with zero error:
+$ qvm-features vault net.fake-ip '10.0.0.1 accept; } #' && echo ACCEPTED_PAYLOAD=$(qvm-features vault net.fake-ip)
+ACCEPTED_PAYLOAD=10.0.0.1 accept; } #
+$ qvm-features -D vault net.fake-ip
+```
+
+## Am I affected? (Safe `dom0` self-check)
+
+```bash
+# Check 1: Are any restored qubes unexpectedly carrying backup-restore-mgmt or invalid net.fake-ip?
+qvm-ls --tags | grep -E 'backup-restore-mgmt|backup-restore-storage'
+qvm-ls --raw-list | while read -r vm; do
+  val=$(qvm-features "$vm" net.fake-ip 2>/dev/null || true)
+  [ -n "$val" ] && echo "$vm: net.fake-ip=$val"
+done
+
+# Check 2: Does your dom0 net.py have the dead event handler name?
+grep -n 'feature-pre-set:net.fake-ip' /usr/lib/python3.*/site-packages/qubes/vm/mix/net.py
+```
+
+If Check 2 prints `@qubes.events.handler("feature-pre-set:net.fake-ip")` (without `domain-`), your system is affected.
+
+## Immediate Workaround & Fix
+
+See [Workaround #7 in `advisories/WORKAROUNDS.md`](../WORKAROUNDS.md#7-harden-paranoid-backup-restore-policy-and-verify-netfake-ip-01-critical) for the drop-in `/etc/qubes/policy.d/30-hardened-backup-restore.policy` rule set you can deploy today without patching RPMs.
+
+Permanent fixes in this repository:
+- [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch): Denies privileged tags (`backup-restore-*`, `anon-gateway`, `whonix-updatevm`), sensitive features (`internal`, `whonix-*`, `net.fake-*`), and dangerous properties (`autostart`, `virt_mode`, `kernel`, `provides_network`) in `85-admin-backup-restore.policy`, and fixes all 5 dead handlers in `qubes/vm/mix/net.py` to `domain-feature-pre-set:*` / `domain-feature-set:*` with strict `ipaddress.IPv4Address` validation.
+- [`patches/qubes-core-admin-client.patch`](../../patches/qubes-core-admin-client.patch): Strips `backup-restore-mgmt` and `backup-restore-storage` from restored qubes in `qubesadmin/backup/dispvm.py:finalize_tags()`.
+- [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch): Validates `appvm_ip` and `appvm_gw_ip` against a strict IPv4 regex in `network/vif-route-qubes` before sourcing `vif-qubes-nat.sh`.
