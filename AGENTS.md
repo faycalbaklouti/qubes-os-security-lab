@@ -23,16 +23,18 @@ Every agent, subagent, and DAG node working in `/home/user` or `/srv/qubes-lab` 
 - **Strict verification, reproducible PoCs, & code discipline:**
   - Every patch must be minimal, committed cleanly on `fix/security-hardening` (`GIT_MASTER=1`, `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>`), exported to `/srv/qubes-lab/patches/<repo>.patch`, and proven with **pre-fix failing -> post-fix passing** deterministic tests (`-Wall -Wextra -Werror -fsanitize=address,undefined` for C, `pytest` for Python, `sh -n`/`bash -n` for shell, live `nft -c -f -` / dom0 verification where applicable).
   - Never suppress compiler warnings, skip failing tests, invent findings, or commit secrets (`/home/user/aws`, `/home/user/ghub`, SSH private keys).
-  - Provide **verified PoCs**, **easy "Am I affected?" self-check commands**, **immediate workarounds**, and **post-mitigation verify commands** for every finding and VPN/Whonix leak so users can assess real impact on their own system and confirm their mitigation took effect.
+  - Provide **real, executable PoCs** that genuinely reproduce each security issue (for IP/DNS leaks, actually triggering and observing leaked packets/HTTP/DNS traffic before mitigation, then proving zero leak after), alongside easy **"Am I affected?"** checks, **immediate workarounds**, and **post-mitigation verify commands** so users can confirm real impact on their own system. Never substitute static code greps for a PoC.
 
 ## 4. Public GitHub Publication & Most-Critical-First File Organization
 - **Repository:** `https://github.com/faycalbaklouti/qubes-os-security-lab` (publish all verified advisories, patches, evidence, workarounds, and QSB supporting material directly on GitHub; run a secret regex scan before every `git push`).
-- **Most-critical-first browsability:**
-  - Root `README.md` MUST open immediately with ranked tables (**HIGH -> MEDIUM -> LOW**) showing **Proof Level** (`LIVE QUBES 4.3.2 CONFIRMED`, `ASAN/UBSAN CONFIRMED`, `PYTEST/GNUPG CONFIRMED`, `HARNESS/SOURCE CONFIRMED`), **1-line Real-World Impact**, **Advisory link**, and **Verified Patch link**.
+- **Most-critical-first browsability & plain English:**
+  - Write all reports, advisories, workarounds, and summaries in **simple, plain, human-readable English** — avoid cryptic IDs, jargon, or dense phrasing. Explain what breaks and how a normal Qubes OS user is affected in one clear sentence.
+  - Include **clean verbatim console traces** (and `.cast` asciinema recordings) from the live AWS Qubes OS 4.3.2 (`latest + security-testing`) tests showing real `tcpdump` leaked packets before mitigation and zero leaked packets after.
+  - Root `README.md` MUST open immediately with ranked tables (**most important real issues first**) showing **How It Was Proven**, **Plain-English Impact**, **Advisory**, and **Verified Fix**.
   - Prefix all advisory filenames with severity rank (`01-HIGH-...`, `02-HIGH-...`, `03-MEDIUM-...`) so GitHub's directory view ALWAYS puts the most critical real issues at the top.
 - **Official Qubes Threat-Model Folder Sorting:**
-  1. `advisories/01-in-qubes-threat-model-qsb/` — Cross-qube / untrusted-qube -> dom0, vault, global clipboard, firewall fail-open, or Tor/Whonix isolation breaches qualifying for official QSBs.
-  2. `advisories/02-outside-threat-model-worth-fixing/` — Intra-VM root/non-root bugs (outside Qubes's standard passwordless-root VM boundary), dom0-local admin/XML/boot/suspend bugs, and backup/update tooling defects still worth fixing upstream.
+  1. `advisories/01-in-qubes-threat-model-qsb/` — **STRICT QSB BAR:** ONLY realistically exploitable issues with clear, demonstrated real-world impact in **common Qubes OS installations** that survived hostile adversarial verification (`anthropic/claude-fable-5-2` + `google/gemini-4-carbon`). NEVER publish unexploitable, synthetic-only, dom0-self-inflicted, or unrealistic issues as QSBs.
+  2. `advisories/02-outside-threat-model-worth-fixing/` — Defense-in-depth / hardening / intra-VM / dom0-local / stability bugs still worth fixing upstream (explicitly labeled non-QSB).
   3. `advisories/03-community-vpn-guides-leaks/` — Popularity-ranked Qubes Forum VPN/NetVM guide leak audits & fail-closed reference configs.
   4. `advisories/WORKAROUNDS.md` — Immediately deployable workarounds with easy "Am I affected?" self-check commands, verified PoCs, and post-mitigation verification checks for Qubes OS 4.3.2 administrators.
 

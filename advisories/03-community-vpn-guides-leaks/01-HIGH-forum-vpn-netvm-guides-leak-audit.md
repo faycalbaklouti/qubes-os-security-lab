@@ -1,6 +1,6 @@
 # VPN-GUIDES-01: Real-Life IP, DNS, IPv6, Boot-Race, and Flowtable Leaks in Common Qubes OS Forum VPN NetVM Setups
 
-- **Threat-Model Classification:** **COMMUNITY VPN GUIDES** (paired with upstream R4.3 `qubes-core-agent-linux` fixes in [QSB-03](../01-in-qubes-threat-model-qsb/01-HIGH-qubes-firewall-fail-open-and-nmhook-leaks.md))
+- **Threat-Model Classification:** **COMMUNITY VPN GUIDES** (paired with upstream R4.3 `qubes-core-agent-linux` fixes in [QSB-03](../01-in-qubes-threat-model-qsb/03-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md))
 - **Date:** 2026-11-29
 - **Audited Guides:** Qubes OS Forum Topics `19141` (WireGuard 4.2/4.3), `38632` (OpenVPN 4.2/4.3), `35168` (WireGuard netns killswitch), `19061` (Legacy ProxyVM)
 - **Severity:** **HIGH** (real ISP IPv4/IPv6 & DNS query disclosure)

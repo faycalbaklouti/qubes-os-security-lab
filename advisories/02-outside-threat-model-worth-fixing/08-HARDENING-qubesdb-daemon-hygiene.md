@@ -1,3 +1,5 @@
+> **Adversarial Review Note:** Moved out of `01-in-qubes-threat-model-qsb/` after Fable 5.2 and Gemini 4 Carbon proved the original `db-core.c:165` `path[-1]` underflow and `WATCH`/`UNWATCH` vchan framing claims were not exploitable in `qubesdb-daemon`. Retained here as low-severity daemon hygiene; see `04-MEDIUM-DOS` for the real unbounded dom0 heap growth bug Gemini 4 Carbon discovered.
+
 # QSB-DRAFT-04: Memory-safety defects, protocol framing desynchronization, and Python GIL race in qubes-core-qubesdb
 
 - **Date:** 2026-11-29

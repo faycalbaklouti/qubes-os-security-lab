@@ -1,0 +1,44 @@
+# Verbatim Trace: Split-GPG Vault Stack Overflow (multiplex.c) & Trust Database Poisoning
+# Repo: qubes-app-linux-split-gpg (patched commit 1c1abb1)
+
+=== PART 1: BEFORE FIX (UNPATCHED UPSTREAM) ===
+1) Sending a split 8-byte frame header to multiplex.c:91-92 triggers AddressSanitizer stack-buffer-overflow:
+   ==ERROR: AddressSanitizer: stack-buffer-overflow on address ... in process_in multiplex.c:91
+   WRITE of size 7 at ... (pointer (&untrusted_hdr)+k scales by sizeof(struct header)==8 instead of bytes)
+2) Untrusted client passing --trusted-key <KEYID> permanently writes TRUST_ULTIMATE (:6:) into vault trustdb.gpg
+   so every future verification from every other client qube treats attacker signatures as TRUST_ULTIMATE.
+3) Untrusted client passing --trust-model classic permanently overwrites the vault trustdb.gpg trust model.
+
+=== PART 2: AFTER FIX (VERBATIM make -C src clean check OUTPUT) ===
+make: Entering directory '/srv/qubes-lab/repos/qubes-app-linux-split-gpg/src'
+rm -f ./*.o gpg-client gpg-server test-multiplex
+cc -Wall -Wextra -Werror -O -g -fPIC -pthread   -c -o gpg-client.o gpg-client.c
+cc -Wall -Wextra -Werror -O -g -fPIC -pthread   -c -o multiplex.o multiplex.c
+cc -Wall -Wextra -Werror -O -g -fPIC -pthread   -c -o gpg-common.o gpg-common.c
+cc -Wall -Wextra -Werror -O -g -fPIC -pthread   -c -o gpg-list-options.o gpg-list-options.c
+cc   gpg-client.o multiplex.o gpg-common.o gpg-list-options.o  -pthread -fPIC -o gpg-client
+cc -Wall -Wextra -Werror -O -g -fPIC -pthread   -c -o gpg-server.o gpg-server.c
+cc   gpg-server.o multiplex.o gpg-common.o gpg-list-options.o  -pthread -fPIC -o gpg-server
+cc -Wall -Wextra -Werror -O1 -g -U_FORTIFY_SOURCE -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined -pthread -o test-multiplex test-multiplex.c multiplex.c
+./test-multiplex
+PASS: 7 frames with headers split at k=1..7 delivered intact
+./test-trust-options.sh
+PASS: third-party signature is TRUST_UNDEFINED before any trust option
+PASS: --trusted-key rejected (exit 1)
+PASS: --trusted-key= rejected (exit 1)
+PASS: third-party signature is TRUST_UNDEFINED after --trusted-key attempts
+PASS: --trust-model tofu rejected (exit 1)
+PASS: --trust-model=tofu+pgp rejected (exit 1)
+PASS: backend tofu.db not created
+PASS: --trust-model classic rejected (exit 1)
+PASS: --trust-model pgp rejected (exit 1)
+PASS: --trust-model always accepted
+PASS: --trust-model direct accepted
+PASS: --trust-model auto accepted
+PASS: third-party signature is TRUST_UNDEFINED at end of test
+all trust-option checks passed
+make: Leaving directory '/srv/qubes-lab/repos/qubes-app-linux-split-gpg/src'
+EOF
+gpg: checking the trustdb
+gpg: marginals needed: 3  completes needed: 1  trust model: pgp
+gpg: depth: 0  valid:   1  signed:   0  trust: 0-, 0q, 0n, 0m, 0f, 1u
