@@ -5,7 +5,7 @@ Everything in this repository was tested against **latest upstream Qubes OS code
 > **How this repository is organized (most important real issues first):**
 > 1. **Strict QSB bar (`advisories/01-in-qubes-threat-model-qsb/`):** Only real, realistically triggerable issues with **clear impact in common Qubes OS 4.3 installations** that survived adversarial review. Unexploitable, synthetic-only, and dom0-misconfiguration items were removed or moved out.
 > 2. **Hardening outside QSB scope (`advisories/02-outside-threat-model-worth-fixing/`):** Real bugs worth fixing upstream that sit outside Qubes's official cross-qube QSB threat model (intra-VM bugs, dom0 admin/local bugs, backup/update tooling).
-> 3. **Popular Community VPN Guides (`advisories/03-community-vpn-guides-leaks/`):** IP and DNS leaks in the most-viewed Qubes Forum VPN/DNS/Proxy guides (>250,000 combined views).
+> 3. **Popular Community VPN Guides (`advisories/03-community-vpn-guides-leaks/`):** IP and DNS leaks in the most-viewed Qubes Forum VPN/DNS/Proxy guides (>200,000 combined views across 15 audited guides).
 > 4. **Live PoCs, Verbatim `tcpdump` Traces & Workarounds:** Every real issue includes step-by-step reproduction commands ([`advisories/WORKAROUNDS.md`](WORKAROUNDS.md)) and clean verbatim console captures + playable asciinema `.cast` recordings ([`traces/`](../traces/)).
 
 ---
@@ -23,11 +23,11 @@ Everything in this repository was tested against **latest upstream Qubes OS code
 ---
 
 ## 2. Popular Community VPN / DNS / Proxy Guides (Real IP & DNS Leaks)
-*Audited the top-viewed NetVM guides on `forum.qubes-os.org` (>250,000 combined views) against Qubes OS 4.3 nftables.*
+*Audited the top-viewed NetVM guides on `forum.qubes-os.org` (>200,000 combined views across 15 audited guides) against Qubes OS 4.3 nftables.*
 
 | # | Risk | Guides Affected | What Leaks in Plain English | Live `tcpdump` Proof & Report |
 |---|---|---|---|---|
-| 1 | **HIGH** | Mullvad App (`#25107`), `sys-dns` (`#13749`), Mullvad WG (`#21172`), Transparent Proxy (`#19902`), ProxyVM (`#19061`), WireGuard (`#19141`), Amnezia/VLESS (`#39005`, `#20438`), Tailscale (`#19004`), ProtonVPN (`#23694`), IVPN (`#23804`), OpenVPN (`#38632`) | Several top guides use old `iptables` / `PR-QBS` commands that fail silently on Qubes 4.2/4.3 (leaving `qubes-firewall` `active` while leaking full HTTP & DNS traffic — reproduced live with `tcpdump`!), or actively restore ISP DNS whenever Mullvad disconnects, or allow clearnet traffic before the VPN starts. | [Live `tcpdump` Trace](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt) · [Core VPN Guide Audit](03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md) · [Top-20 by Views Audit](03-community-vpn-guides-leaks/02-HIGH-top-20-forum-netvm-guides-by-views.md) |
+| 1 | **HIGH** | Mullvad App (`#25107`), `sys-dns` (`#13749`), Mullvad WG (`#21172`), Transparent Proxy (`#19902`), ProxyVM (`#19061`), WireGuard (`#19141`), Amnezia (`#39005`), ProtonVPN (`#23694`), IVPN (`#23804`), OpenVPN (`#38632`) | Several top guides use old `iptables` / `PR-QBS` commands that fail silently on Qubes 4.2/4.3 (leaving `qubes-firewall` `active` while leaking full HTTP & DNS traffic — reproduced live with `tcpdump`!), or actively restore ISP DNS whenever Mullvad disconnects, or allow clearnet traffic before the VPN starts. | [Live `tcpdump` Trace](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt) · [Core VPN Guide Audit](03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md) · [Top-20 by Views Audit](03-community-vpn-guides-leaks/02-HIGH-top-20-forum-netvm-guides-by-views.md) |
 
 ---
 

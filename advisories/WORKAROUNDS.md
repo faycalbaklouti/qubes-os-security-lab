@@ -124,6 +124,7 @@ Description=Drop forwarded clearnet traffic before networking starts
 DefaultDependencies=no
 Before=network-pre.target qubes-network.service
 Wants=network-pre.target
+RequiresMountsFor=/rw
 
 [Service]
 Type=oneshot

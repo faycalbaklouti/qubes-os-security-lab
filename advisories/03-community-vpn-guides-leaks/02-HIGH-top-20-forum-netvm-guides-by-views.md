@@ -1,3 +1,9 @@
+> **Adversarial Review Corrections (Fable 5.2 Max, `verification/03-fable-5-2-adversarial-did-and-vpn-review.md`):**
+> - Combined view total for the 14 ranked VPN/DNS/proxy guides with counts is **206,679 views** (15 guides audited in this table).
+> - **`#20438` (VLESS) REFUTED:** The `After=network.target` unit is on the remote VPS server, and the guide *does* configure dom0 `qvm-firewall` rules.
+> - **`#19004` (Tailscale) REFUTED:** Mesh VPN client without exit-node or anonymity claims; direct traffic is by design.
+> - **`#25107` (Mullvad App) & `#38632` (OpenVPN) & `#21172` (Mullvad WG) CALIBRATED:** `#25107` and `#38632` *do* include IPv6 forward drops (the real issues are `#25107` `mullvad-dns.sh` restoring ISP DNS on disconnect, and `#38632` lowercase `type=oneshot` -> `Type=simple` boot race). `#21172` lacks `set -e` so its `FORWARD` drops still execute when `iptables-nft` is present; full clearnet leak occurs when `iptables` is absent or `set -e` is used.
+
 # Popularity-Ranked Deanonymization & IP/DNS Leak Audit: Top Qubes OS Forum NetVM Guides (by Views)
 
 Source catalog: `https://forum.qubes-os.org/c/guides/14?ascending=false&order=views` (top 120 community guides harvested on 2026-11-29 -> 27 NetVM / VPN / DNS / Tor / MAC / Proxy guides identified and audited against latest upstream Qubes OS R4.3 `qubes-core-agent-linux/network/` and `qubesagent/firewall.py`).

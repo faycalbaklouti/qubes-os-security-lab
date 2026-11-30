@@ -1,4 +1,4 @@
-From 92dbd7131fc95e69f98e8caab3870b4b29cac7a0 Mon Sep 17 00:00:00 2001
+From 59956810aeef72a1d834792e684b1524af3487fb Mon Sep 17 00:00:00 2001
 From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
 Date: Sun, 29 Nov 2026 23:17:27 +0000
 Subject: [PATCH] security: harden qmemman, vm tags, property sanitize, block
@@ -16,10 +16,10 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  qubes/ext/gui.py                       |  13 ++-
  qubes/ext/relay.py                     |  14 +++-
  qubes/qmemman/algo.py                  |   4 +-
- qubes/tests/test_security_hardening.py | 109 +++++++++++++++++++++++++
+ qubes/tests/test_security_hardening.py | 110 +++++++++++++++++++++++++
  qubes/vm/dispvm.py                     |   6 +-
  qubes/vm/mix/dvmtemplate.py            |   4 +-
- 13 files changed, 189 insertions(+), 29 deletions(-)
+ 13 files changed, 190 insertions(+), 29 deletions(-)
  create mode 100644 qubes/tests/test_security_hardening.py
 
 diff --git a/qubes-rpc/qubes.ConnectTCP b/qubes-rpc/qubes.ConnectTCP
@@ -36,7 +36,7 @@ index c9493d8..a8fa24c 100755
  else
      echo "Invalid port provided"
 diff --git a/qubes/__init__.py b/qubes/__init__.py
-index bf76a5e..431604e 100644
+index bf76a5e..289d61d 100644
 --- a/qubes/__init__.py
 +++ b/qubes/__init__.py
 @@ -435,8 +435,7 @@ class property:  # pylint: disable=redefined-builtin,invalid-name
@@ -45,7 +45,7 @@ index bf76a5e..431604e 100644
              # 'str' or not specified type
 -            allowed_set = string.printable
 -            if not all(x in allowed_set for x in untrusted_newvalue):
-+            if not all(0x20 <= ord(x) <= 0x7E for x in untrusted_newvalue):
++            if not all(x in '\t\n\r' or 0x20 <= ord(x) <= 0x7E for x in untrusted_newvalue):
                  raise qubes.exc.QubesValueError(
                      "Invalid characters in property value"
                  )
@@ -307,10 +307,10 @@ index 8289b92..a69d903 100644
  
 diff --git a/qubes/tests/test_security_hardening.py b/qubes/tests/test_security_hardening.py
 new file mode 100644
-index 0000000..1de641c
+index 0000000..ede246f
 --- /dev/null
 +++ b/qubes/tests/test_security_hardening.py
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,110 @@
 +import asyncio  # noqa: ANYIO_OK
 +import os, pathlib, subprocess, tempfile
 +import unittest.mock as mock
@@ -359,6 +359,7 @@ index 0000000..1de641c
 +def test_m3_property_sanitize_rejects_xml_breaking_controls():
 +    prop = qubes.property("kernelopts", type=str)
 +    assert prop.sanitize(untrusted_newvalue=b"quiet splash") == "quiet splash"
++    assert prop.sanitize(untrusted_newvalue=b"quiet\tsplash\n") == "quiet\tsplash\n"
 +    for code in (0x0b, 0x0c, 0x00, 0x07, 0x1f, 0x7f):
 +        with pytest.raises(qubes.exc.QubesValueError):
 +            prop.sanitize(untrusted_newvalue=b"a" + bytes([code]) + b"b")
