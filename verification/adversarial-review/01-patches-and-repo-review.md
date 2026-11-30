@@ -1,5 +1,7 @@
 # Adversarial QA Review: `/srv/qubes-lab/tracker` Documentation, Scripts, Traces & Patches
 
+> **Second review pass (30 November 2026):** this is a first-pass review, kept unchanged as a record. Several of its statements were later refuted or downgraded, for example coverage claims, "no remaining blockers" statements and many severity ratings. The current decision for every claim is in the [second-pass ledger](07-second-pass-hostile-review.md).
+
 - **Review Date:** 2026-11-30
 - **Audited Commit:** `78ad0c8` (`main`, `/srv/qubes-lab/tracker` on `<redacted-ip>`)
 - **Mode:** Read-only hostile QA verification (0 tracker files modified; local dispVM `/tmp` untouched)

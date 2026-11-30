@@ -1,5 +1,7 @@
 # Qubes OS 4.3.2 `dom0` Source-Code Security Audit — Remaining 11 Live-`dom0` SRPM Repositories
 
+> **Second review pass (30 November 2026):** this is a first-pass review, kept unchanged as a record. Several of its statements were later refuted or downgraded, for example coverage claims, "no remaining blockers" statements and many severity ratings. The current decision for every claim is in the [second-pass ledger](07-second-pass-hostile-review.md).
+
 - **Audit Date:** 2026-11-30
 - **Target Environment:** Qubes OS 4.3.2 (`Xen 4.19.5`, Fedora 41 `dom0`, `salt-3007.15-2.fc41`, live KVM lab on `<redacted-ip>` verified via `/srv/qubes-lab/scripts/dom0-exec.py`)
 - **Source Root Audited:** `/srv/qubes-lab/tcb/remaining-dom0-srpms/` (11 repositories, **395 files / 24,609 lines** — 100% read line-by-line, excluding `.git` metadata and `.pyc` bytecode)

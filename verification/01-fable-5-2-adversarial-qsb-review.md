@@ -1,5 +1,7 @@
 # Adversarial verification: advisories/01-in-qubes-threat-model-qsb (2026-11-29)
 
+> **Second review pass (30 November 2026):** this is a first-pass review, kept unchanged as a record. Several of its statements were later refuted or downgraded, for example coverage claims, "no remaining blockers" statements and many severity ratings. The current decision for every claim is in the [second-pass ledger](adversarial-review/07-second-pass-hostile-review.md).
+
 Stance: hostile Qubes Security Team review. Read all 8 advisories, WORKAROUNDS.md (as rewritten 23:19), each linked patch, and base source via `git show main:` and release tags. Read-only checks run: real qrexec policy engine, real nftables in a throwaway netns, base qmemman `algo.py`, socat, asyncio. No exploit code.
 
 QSB test applied: an untrusted qube must gain a confidentiality/integrity breach across a qube or dom0 boundary. The Qubes XSA tracker says it does "not classify mere denial-of-service (DoS) attacks as" affecting Qubes security (qubes-os.org/security/xsa). Actions by the dom0 user, or by root inside the qube that is harmed, are not attacker actions.

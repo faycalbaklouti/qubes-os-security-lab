@@ -1,5 +1,7 @@
 # Master Adversarial Review Synthesis & Deduplicated Blocker/Fix Ledger (06)
 
+> **Second review pass (30 November 2026):** this is a first-pass review, kept unchanged as a record. Several of its statements were later refuted or downgraded, for example coverage claims, "no remaining blockers" statements and many severity ratings. The current decision for every claim is in the [second-pass ledger](07-second-pass-hostile-review.md).
+
 - **Review Date:** 2026-11-30
 - **Scope:** Full multi-model (`Claude Fable 5.2`, `Gemini 4 Carbon`, `GPT 6.2 Astra`, `Gemini 4 Neon`) adversarial review of 100% of Qubes OS 4.3.2 TCB code (including all 11 remaining live-`dom0` SRPM repositories), all cross-software interactions across 50+ repositories, novel Xen `4.19.6-6` microarchitectural surfaces, and every patch, advisory, trace, and script in `https://github.com/faycalbaklouti/qubes-os-security-lab`.
 - **Source Reports Synthesized:**

@@ -1,5 +1,7 @@
 # Adversarial verification: folder 02 (outside threat model) and folder 03 (VPN guides)
 
+> **Second review pass (30 November 2026):** this is a first-pass review, kept unchanged as a record. Several of its statements were later refuted or downgraded, for example coverage claims, "no remaining blockers" statements and many severity ratings. The current decision for every claim is in the [second-pass ledger](adversarial-review/07-second-pass-hostile-review.md).
+
 Stance: skeptical maintainer. Another agent amended the fix commits three times while this review ran; verdicts and section 4 apply to the commits named there. Method: read-only `git show`/`git diff` of `origin/main` against `fix/security-hardening`, release-tag greps, the captured guide texts, an lxml one-liner, and an nft replay in a throwaway `unshare -n` namespace (nothing persisted). Not read (out of scope): `WORKAROUNDS.md`, `audit/`, upstream libvirt and kernel trees, live dom0. Every proof found for these folders is harness or source level (stubbed Xlib, vchan, kernel, Salt); none is a live Qubes 4.3.2 reproduction, and the guide directory holds no leak captures.
 
 Totals over 41 rows: CONFIRMED 12, CONFIRMED_WITH_CAVEAT 15, DOWNGRADED 11, REFUTED 3.

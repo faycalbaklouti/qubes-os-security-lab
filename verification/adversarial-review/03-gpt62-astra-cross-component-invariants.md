@@ -1,5 +1,7 @@
 # Fedora/Xen integration review: 23 Qubes patch exports
 
+> **Second review pass (30 November 2026):** this is a first-pass review, kept unchanged as a record. Several of its statements were later refuted or downgraded, for example coverage claims, "no remaining blockers" statements and many severity ratings. The current decision for every claim is in the [second-pass ledger](07-second-pass-hostile-review.md).
+
 **Release decision: HOLD.** The diffs match their recorded Git revisions, but they do not form a clean, independently deployable set. The Qt manager has two new import-blocking errors; a clean stubdomain build lacks changes present in the review checkout; and the Whonix template hook fails on a legitimate disposable-base configuration. There is also one duplicate patch and a verified migration issue for exact USB assignments. These conclusions do not depend on running an attack or on assuming that an unexecuted test passes.
 
 **What changes the decision:** repair the manager modules and test imports; pin the missing stubdomain dependency; fix the template hook and its event timing; publish a deduplicated manifest; and pass the compatibility and target-platform gates at the end. Applying every mailbox, or simply running the checked-out unit tests, is not an acceptable substitute.

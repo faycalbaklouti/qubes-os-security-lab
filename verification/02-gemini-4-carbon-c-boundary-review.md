@@ -1,5 +1,7 @@
 # Adversarial Security & Patch Verification Report — C, Virtualization & Cross-VM Boundary Repositories
 
+> **Second review pass (30 November 2026):** this is a first-pass review, kept unchanged as a record. Several of its statements were later refuted or downgraded, for example coverage claims, "no remaining blockers" statements and many severity ratings. The current decision for every claim is in the [second-pass ledger](adversarial-review/07-second-pass-hostile-review.md).
+
 - **Reviewer:** Skeptical Red-Team / Qubes Security Team Adversarial Verifier (`google/gemini-4-carbon`)
 - **Date:** 2026-11-29
 - **Workspace Audited:** `<redacted-ip>:/srv/qubes-lab/` (`repos/`, `patches/`, `reports/phase1/`, `reports/phase2/`, `tracker/advisories/`)
