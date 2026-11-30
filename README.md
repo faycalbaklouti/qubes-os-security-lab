@@ -59,7 +59,7 @@ These are worth fixing upstream but are not bulletin material. Each page says wh
 
 ## Xen 4.19.6-6 and CPU side channels
 
-A source audit of the hypervisor Qubes ships, all 80 Qubes patches for it, the dom0 daemons and the CPU side-channel protections. Summary: [`audit/tcb/README.md`](audit/tcb/README.md). Full report: [`audit/tcb/xen-4.19-hypervisor-and-qubes-patches.md`](audit/tcb/xen-4.19-hypervisor-and-qubes-patches.md).
+A source audit of the hypervisor Qubes ships, all 80 Qubes patches for it, the dom0 daemons and the CPU side-channel protections. Summary: [`audit/tcb/README.md`](audit/tcb/README.md) (4 full TCB reports covering Xen 4.19 + microarch, Linux Xen backends/vchan/QEMU/libvirt, all historical-QSB repos, and 100% of live `dom0` SRPMs). Full report: [`audit/tcb/xen-4.19-hypervisor-and-qubes-patches.md`](audit/tcb/xen-4.19-hypervisor-and-qubes-patches.md).
 
 - **No way was found for an ordinary qube to take over dom0 or Xen in a default setup.**
 - **5 coding bugs and 6 side-channel gaps** were found. [`patches/qubes-vmm-xen-r4.3.patch`](patches/qubes-vmm-xen-r4.3.patch) fixes 7 of those 11, plus one more bug found while patching.
@@ -123,6 +123,9 @@ The `*-evidence.md` files in the same folder hold the recorded test output for t
 | [`advisories/`](advisories/README.md) | The findings, sorted by how they relate to the Qubes threat model, and the [workarounds page](advisories/WORKAROUNDS.md) |
 | [`traces/`](traces/README.md) | Recorded console output and terminal replays, with a reading guide |
 | [`patches/`](patches/) | Proposed fixes and their test evidence |
+| `qubes-desktop-linux-manager` | [`patches/qubes-desktop-linux-manager.patch`](patches/qubes-desktop-linux-manager.patch) | Escape untrusted USB/device names in `dom0` notifications, ask-to-attach dialogs, and tray labels |
+| `qubes-linux-utils` | [`patches/qubes-linux-utils.patch`](patches/qubes-linux-utils.patch) | Normalize negative errno in `qfile-unpacker` `do_exit()` and avoid `close(AT_FDCWD)` |
+| `qubes-manager` | [`patches/qubes-manager.patch`](patches/qubes-manager.patch) | HTML-escape untrusted VM strings in Backup Restore & Template Manager GUIs; replace `assert` path check with `ValueError` |
 | [`verification/`](verification/) | The three hostile reviews, unedited |
 | [`audit/`](audit/README.md) | The Xen audit, and the archived first-pass notes |
 | [`docs/aws-qubes-lab.md`](docs/aws-qubes-lab.md) | What the test lab is and what it cannot show |

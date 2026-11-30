@@ -89,3 +89,24 @@ Full source-verified report: [`linux-xen-vchan-qemu-tcb.md`](linux-xen-vchan-qem
   - `xen-blkback` (`xenbus.c:162, 337`), `privcmd.c` (`alloc_ioreq`), `evtchn.c` (`IOCTL_EVTCHN_BIND_STATIC`), `gntalloc.c` (`undo`) -> patched in [`patches/qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch).
   - Qubes Xen `Patch0602` (`libxenvchan_close` client union confusion) & `libxenvchan_write` negative `do_send()` underflow -> patched in [`patches/qubes-vmm-xen-r4.3.patch`](../../patches/qubes-vmm-xen-r4.3.patch) (`9/9` C ASan/UBSan tests passing).
   - Stubdom QEMU `Patch0005` (`1 << 32` UB / host BAR clobber) & `qubes-gui.c` (`xen_refs` memory leak + `qubesgui_domid` reconnect) -> patched in [`patches/qubes-vmm-xen-stubdom-linux.patch`](../../patches/qubes-vmm-xen-stubdom-linux.patch).
+
+
+## Complete `dom0` TCB & Historical-QSB Component Audits (100% Live `dom0` SRPM Coverage)
+
+To make sure no part of the Qubes OS 4.3.2 Trusted Computing Base was missed, we pulled the complete installed SRPM, systemd daemon, and `/etc/qubes-rpc/` Bill of Materials directly from our live upgraded Qubes OS 4.3.2 `dom0` and `sys-firewall` and audited every remaining Qubes-owned boundary repository:
+
+1. **Historical-QSB & Core Daemon Surface** ([`historical-qsb-gap-components.md`](historical-qsb-gap-components.md), 28 KB):
+   - Audited `qubes-app-linux-input-proxy`, `qubes-linux-utils` (`qfile-unpacker`/`pack.c`), `qubes-app-u2f`, `qubes-core-admin-client`, `qubes-desktop-linux-manager` (`qui-*`), `qubes-app-linux-pdf-converter`, `qubes-app-linux-img-converter`, `qubes-mgmt-salt-dom0-update`, `qubes-gui-daemon/pulse`, and `qubes-core-qubesdb`.
+   - **Key findings patched in this repo:**
+     - **Zero-click AppVM -> `dom0` Pango/hyperlink injection (verified live in `dom0`):** Any running AppVM can write `/qubes-usb-devices/<id>/desc` containing Pango/hyperlink markup, which `qubes-app-linux-usb-proxy` and `qui-devices` pass unescaped into `dom0` desktop notifications, `ask-to-attach` dialogs, and tray menus -> patched in [`patches/qubes-app-linux-usb-proxy.patch`](../../patches/qubes-app-linux-usb-proxy.patch) and [`patches/qubes-desktop-linux-manager.patch`](../../patches/qubes-desktop-linux-manager.patch).
+     - **`qubes-core-qubesdb` `dom0` heap/buffer caps:** Fixed signed `int` overflow & added 16 MiB buffer / 16,384 entry / 16 MiB total DB quotas in [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) (ASan/UBSan/LSan `PASS_QUBESDB_CAPS_ASAN`).
+     - **`QSB-118` `zenity --no-markup` variant & `unpack.c` fixes:** Added `--no-markup` to `qfile-dom0-agent.c` and `gui-fatal.c`, and normalized `-rc` / `AT_FDCWD` handling in `unpack.c` -> [`patches/qubes-core-admin-linux.patch`](../../patches/qubes-core-admin-linux.patch), [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch), and [`patches/qubes-linux-utils.patch`](../../patches/qubes-linux-utils.patch).
+   - **Verified clean:** `qubes-app-linux-input-proxy`, core `qfile-unpacker` chroot/traversal guards, `qubes-core-admin-client` HMAC/XXE checks, `qui-clipboard`/`qui-domains`/`qui-disk-space`, `qubes-app-linux-pdf-converter`, and `qubes-mgmt-salt-dom0-update` `rpmkeys` signature gate.
+
+2. **Final Live-`dom0`-BOM Surface** ([`dom0-bom-remaining-tcb.md`](dom0-bom-remaining-tcb.md), 35.6 KB, independently checked with Fable 5.2):
+   - Audited `qubes-rpm-oxide` (Rust/C FFI), `qubes-fwupd`, `qubes-desktop-linux-common`, `qubes-notification-proxy`, `qubes-desktop-linux-menu`, `qubes-manager`, and `qubes-core-admin-addon-whonix`.
+   - **Key findings patched in this repo:**
+     - **`qubes-core-admin-addon-whonix` template-switch clearnet leak (`DOM0-BOM-01`):** Switching an existing AppVM's template to `whonix-workstation-18` previously left it wired to clearnet `sys-firewall` and `default-dvm` -> patched in [`patches/qubes-core-admin-addon-whonix.patch`](../../patches/qubes-core-admin-addon-whonix.patch) (4/4 tests pass).
+     - **`qubes-manager` Template Manager & Backup Restore Qt Rich-Text HTML injection + path-traversal assert (`DOM0-BOM-03/05/08`):** HTML-escaped untrusted VM strings and replaced `assert '../'` with `ValueError` in [`patches/qubes-manager.patch`](../../patches/qubes-manager.patch) (2/2 tests pass).
+     - **Documented for upstream follow-up:** `qubes-notification-proxy` default `@anyvm -> dom0` unbounded task/actions DoS (`DOM0-BOM-02`) and `qubes-fwupd` `update-heads --whonix` missing `whonix=whonix` on `.cab` fetch (`DOM0-BOM-04`).
+   - **Verified clean:** `qubes-rpm-oxide` core RPMv4 verification & canonicalization, `qubes-desktop-linux-common` `.desktop`/icon sanitizers, `qubes-desktop-linux-menu`, and `qubes-notification-proxy` markup/image/badge isolation.

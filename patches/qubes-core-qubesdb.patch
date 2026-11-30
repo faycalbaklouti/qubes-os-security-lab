@@ -1,7 +1,7 @@
 From b24b35c24e5c0984dc7d0871f90fcbe92da4ed5d Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:00:12 +0000
-Subject: [PATCH] daemon: harden message validation and value replacement
+Subject: [PATCH 1/2] daemon: harden message validation and value replacement
 
 - reject empty RM paths in the handler and guard zero-length paths in
   qubesdb_remove() before indexing path[len - 1]
@@ -655,6 +655,275 @@ index 0000000..da0805c
 +    printf("%d/%zu passed\n", (int)(sizeof(tests) / sizeof(tests[0])) - failed,
 +           sizeof(tests) / sizeof(tests[0]));
 +    return failed ? 1 : 0;
++}
+-- 
+2.43.0
+
+
+From df548f2c8270e058f6d254113eb2e9a5fe39fe8a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 01:20:34 +0000
+Subject: [PATCH 2/2] security(qubesdb): cap vchan buffer_append with overflow
+ checks and bound per-VM DB entries/bytes
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ daemon/buffer.c           | 40 +++++++++++++++++-----
+ daemon/buffer.h           |  1 +
+ daemon/db-core.c          | 32 ++++++++++++++++--
+ daemon/qubesdb_internal.h |  5 +++
+ tests/test_qubesdb_caps.c | 71 +++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 137 insertions(+), 12 deletions(-)
+ create mode 100644 tests/test_qubesdb_caps.c
+
+diff --git a/daemon/buffer.c b/daemon/buffer.c
+index a8defe1..2f5a191 100644
+--- a/daemon/buffer.c
++++ b/daemon/buffer.c
+@@ -60,23 +60,45 @@ void buffer_free(struct buffer *b) {
+ 
+ int buffer_append(struct buffer *b, char *buf, int size)
+ {
+-    if (size + b->data_offset + b->data_count > b->buffer_size) {
+-        int newsize = b->data_count + size + BUFFER_SIZE_MIN;
+-        char *newbuf;
+-        newbuf = malloc(newsize);
++    size_t cur_count, cur_offset, cur_size, add_size;
++
++    if (!b || size < 0 || (size > 0 && !buf))
++        return 0;
++    if (size == 0)
++        return 1;
++    if (b->data_count < 0 || b->data_offset < 0 || b->buffer_size < 0)
++        return 0;
++
++    cur_count = (size_t)b->data_count;
++    cur_offset = (size_t)b->data_offset;
++    cur_size = (size_t)b->buffer_size;
++    add_size = (size_t)size;
++
++    if (add_size > (size_t)(BUFFER_SIZE_MAX - BUFFER_SIZE_MIN) ||
++        cur_count > (size_t)(BUFFER_SIZE_MAX - BUFFER_SIZE_MIN) - add_size) {
++        fprintf(stderr, "buffer_append: maximum buffer size exceeded\n");
++        return 0;
++    }
++
++    if (cur_offset > cur_size || cur_count > cur_size - cur_offset ||
++        add_size > cur_size - cur_offset - cur_count) {
++        size_t newsize = cur_count + add_size + BUFFER_SIZE_MIN;
++        char *newbuf = malloc(newsize);
+         if (!newbuf) {
+             perror("malloc");
+             return 0;
+         }
+-        memcpy(newbuf, b->buffer + b->data_offset, b->data_count);
+-        buffer_secure_zero(b->buffer, b->buffer_size);
++        if (cur_count > 0)
++            memcpy(newbuf, b->buffer + cur_offset, cur_count);
++        buffer_secure_zero(b->buffer, cur_size);
+         free(b->buffer);
+         b->buffer = newbuf;
+-        b->buffer_size = newsize;
++        b->buffer_size = (int)newsize;
+         b->data_offset = 0;
++        cur_offset = 0;
+     }
+-    memcpy(b->buffer + b->data_offset + b->data_count, buf, size);
+-    b->data_count += size;
++    memcpy(b->buffer + cur_offset + cur_count, buf, add_size);
++    b->data_count = (int)(cur_count + add_size);
+     return 1;
+ }
+ 
+diff --git a/daemon/buffer.h b/daemon/buffer.h
+index 6a8cc9b..98ee2d9 100644
+--- a/daemon/buffer.h
++++ b/daemon/buffer.h
+@@ -36,6 +36,7 @@ struct buffer {
+ };
+ 
+ #define BUFFER_SIZE_MIN 8192
++#define BUFFER_SIZE_MAX (16 * 1024 * 1024)
+ 
+ struct buffer *buffer_create(void);
+ void buffer_free(struct buffer *b);
+diff --git a/daemon/db-core.c b/daemon/db-core.c
+index c3f264e..d981399 100644
+--- a/daemon/db-core.c
++++ b/daemon/db-core.c
+@@ -37,6 +37,8 @@ struct qubesdb *qubesdb_init(send_watch_notify_t send_notify_func) {
+     db->watches = NULL;
+ 
+     db->send_watch_notify = send_notify_func;
++    db->entries_count = 0;
++    db->total_value_bytes = 0;
+ 
+     return db;
+ }
+@@ -111,6 +113,10 @@ struct qubesdb_entry *qubesdb_insert(struct qubesdb *db, char *path) {
+         /* entry already exists */
+         return entry;
+     } else {
++        if (db->entries_count >= QDB_MAX_ENTRIES) {
++            fputs("qubesdb: maximum entry count exceeded\n", stderr);
++            return NULL;
++        }
+         new_entry = calloc(1,sizeof(*new_entry));
+         if (!new_entry)
+             return NULL;
+@@ -125,19 +131,34 @@ struct qubesdb_entry *qubesdb_insert(struct qubesdb *db, char *path) {
+         new_entry->prev = entry->prev;
+         entry->prev->next = new_entry;
+         entry->prev = new_entry;
++        db->entries_count++;
+         return new_entry;
+     }
+ }
+ 
+ int qubesdb_write(struct qubesdb *db, char *path, char *data, int data_len) {
+-    struct qubesdb_entry *db_entry;
++    struct qubesdb_entry *db_entry, *existing;
++    size_t old_len = 0, new_total;
+     char *new_value;
+ 
++    if (!db || !path || data_len < 0 || (data_len > 0 && !data))
++        return 0;
++
++    existing = qubesdb_search(db, path, 1);
++    if (existing && existing->value)
++        old_len = (size_t)existing->value_len;
++    if ((size_t)data_len > QDB_MAX_TOTAL_BYTES ||
++        db->total_value_bytes - old_len > QDB_MAX_TOTAL_BYTES - (size_t)data_len) {
++        fputs("qubesdb: maximum total memory exceeded\n", stderr);
++        return 0;
++    }
++    new_total = db->total_value_bytes - old_len + (size_t)data_len;
++
+     /* prepare the new value first, so a failure leaves the DB unchanged */
+     if (data_len) {
+-        new_value = malloc(data_len);
++        new_value = malloc((size_t)data_len);
+         if (new_value)
+-            memcpy(new_value, data, data_len);
++            memcpy(new_value, data, (size_t)data_len);
+     } else {
+         new_value = strdup("");
+     }
+@@ -157,6 +178,7 @@ int qubesdb_write(struct qubesdb *db, char *path, char *data, int data_len) {
+     }
+     db_entry->value = new_value;
+     db_entry->value_len = data_len;
++    db->total_value_bytes = new_total;
+     return 1;
+ }
+ 
+@@ -188,6 +210,10 @@ int qubesdb_remove(struct qubesdb *db, char *path) {
+ 
+         tmp_entry->prev->next = tmp_entry->next;
+         tmp_entry->next->prev = tmp_entry->prev;
++        if (db->entries_count > 0)
++            db->entries_count--;
++        if (tmp_entry->value && db->total_value_bytes >= (size_t)tmp_entry->value_len)
++            db->total_value_bytes -= (size_t)tmp_entry->value_len;
+         buffer_secure_zero(tmp_entry->value, tmp_entry->value_len);
+         free(tmp_entry->value);
+         free(tmp_entry);
+diff --git a/daemon/qubesdb_internal.h b/daemon/qubesdb_internal.h
+index a64a45e..aae77f2 100644
+--- a/daemon/qubesdb_internal.h
++++ b/daemon/qubesdb_internal.h
+@@ -50,10 +50,15 @@ struct qubesdb_watch {
+     struct client *client;
+ };
+ 
++#define QDB_MAX_ENTRIES 16384
++#define QDB_MAX_TOTAL_BYTES (16 * 1024 * 1024)
++
+ struct qubesdb {
+     struct qubesdb_entry *entries;
+     struct qubesdb_watch *watches;
+     send_watch_notify_t send_watch_notify;
++    size_t entries_count;
++    size_t total_value_bytes;
+ #ifdef _WIN32
+     PIPE_SERVER pipe_server; // needed to communicate with clients
+ #endif
+diff --git a/tests/test_qubesdb_caps.c b/tests/test_qubesdb_caps.c
+new file mode 100644
+index 0000000..6618d44
+--- /dev/null
++++ b/tests/test_qubesdb_caps.c
+@@ -0,0 +1,71 @@
++
++#include <assert.h>
++#include <limits.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include "buffer.h"
++#include "qubesdb.h"
++#include "qubesdb_internal.h"
++
++int main(void) {
++    /* 1. buffer_append rejects negative size, signed int overflow, and > BUFFER_SIZE_MAX */
++    struct buffer *b = buffer_create();
++    assert(b != NULL);
++    char chunk[1024];
++    memset(chunk, 'A', sizeof(chunk));
++    assert(buffer_append(b, chunk, -1) == 0);
++    assert(buffer_append(b, chunk, INT_MAX) == 0);
++    assert(buffer_append(b, chunk, BUFFER_SIZE_MAX) == 0);
++    assert(buffer_append(b, chunk, sizeof(chunk)) == 1);
++    assert(buffer_datacount(b) == 1024);
++    /* Simulate near-overflow data_count to verify int-overflow check */
++    b->data_count = BUFFER_SIZE_MAX - BUFFER_SIZE_MIN;
++    assert(buffer_append(b, chunk, 1) == 0);
++    b->data_count = 1024;
++    buffer_substract(b, 1024);
++    assert(buffer_datacount(b) == 0);
++    buffer_free(b);
++
++    /* 2. qubesdb_write enforces QDB_MAX_ENTRIES and QDB_MAX_TOTAL_BYTES and reclaims on remove */
++    struct qubesdb *db = qubesdb_init(NULL);
++    assert(db != NULL);
++    assert(qubesdb_write(db, "/neg", "x", -5) == 0);
++
++    /* Fill up to QDB_MAX_TOTAL_BYTES (using 4096-byte entries -> 4096 entries = 16 MiB) */
++    char big[4096];
++    memset(big, 'B', sizeof(big));
++    char path[64];
++    int inserted = 0;
++    for (int i = 0; i < (QDB_MAX_TOTAL_BYTES / 4096) + 5; i++) {
++        snprintf(path, sizeof(path), "/k/%05d", i);
++        if (qubesdb_write(db, path, big, sizeof(big)))
++            inserted++;
++    }
++    assert(inserted == QDB_MAX_TOTAL_BYTES / 4096);
++    assert(db->total_value_bytes == QDB_MAX_TOTAL_BYTES);
++    /* Next write MUST fail cleanly without growing heap */
++    assert(qubesdb_write(db, "/k/overflow", big, 16) == 0);
++    /* Overwriting an existing key with smaller value MUST succeed and reclaim bytes */
++    assert(qubesdb_write(db, "/k/00000", "ok", 2) == 1);
++    assert(db->total_value_bytes == QDB_MAX_TOTAL_BYTES - 4096 + 2);
++    /* Removing the whole /k/ directory MUST reclaim ALL entries and bytes */
++    assert(qubesdb_remove(db, "/k/") == 1);
++    assert(db->entries_count == 0);
++    assert(db->total_value_bytes == 0);
++
++    /* Now verify QDB_MAX_ENTRIES cap with 1-byte entries */
++    int cnt = 0;
++    for (int i = 0; i < QDB_MAX_ENTRIES + 5; i++) {
++        snprintf(path, sizeof(path), "/e/%06d", i);
++        if (qubesdb_write(db, path, "x", 1))
++            cnt++;
++    }
++    assert(cnt == QDB_MAX_ENTRIES);
++    assert(db->entries_count == QDB_MAX_ENTRIES);
++    assert(qubesdb_write(db, "/e/extra", "x", 1) == 0);
++
++    qubesdb_destroy(db);
++    printf("PASS_QUBESDB_CAPS_ASAN\n");
++    return 0;
 +}
 -- 
 2.43.0

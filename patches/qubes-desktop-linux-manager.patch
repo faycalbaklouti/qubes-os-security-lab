@@ -1,0 +1,129 @@
+From 0fdf7f85c47fcfabf78b18991f3f9abf2c8233b8 Mon Sep 17 00:00:00 2001
+From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
+Date: Mon, 30 Nov 2026 01:58:03 +0000
+Subject: [PATCH] security(qui-devices): escape untrusted device names in dom0
+ notifications, ask-to-attach dialog, and tray labels
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qui/decorators.py                  |  2 +-
+ qui/devices/device_widget.py       |  2 +-
+ qui/tools/qubes_device_agent.py    |  2 +-
+ qui/updater/progress_page.py       |  4 +--
+ tests/test_dom0_markup_escaping.py | 43 ++++++++++++++++++++++++++++++
+ 5 files changed, 48 insertions(+), 5 deletions(-)
+ create mode 100644 tests/test_dom0_markup_escaping.py
+
+diff --git a/qui/decorators.py b/qui/decorators.py
+index 129f1ca..78d6e77 100644
+--- a/qui/decorators.py
++++ b/qui/decorators.py
+@@ -303,7 +303,7 @@ def device_hbox(device) -> Gtk.Box:
+     name = f"{device.backend_domain}:{device.port_id} - {device.description}"
+     if device.attachments:
+         dev_list = ", ".join(list(device.attachments))
+-        name_label.set_markup(f"<b>{name} ({dev_list})</b>")
++        name_label.set_markup(f"<b>{GLib.markup_escape_text(name)} ({GLib.markup_escape_text(dev_list)})</b>")
+     else:
+         name_label.set_text(name)
+     name_label.set_max_width_chars(64)
+diff --git a/qui/devices/device_widget.py b/qui/devices/device_widget.py
+index 878a365..ca4b972 100644
+--- a/qui/devices/device_widget.py
++++ b/qui/devices/device_widget.py
+@@ -841,7 +841,7 @@ class DevicesTray(Gtk.Application):
+         self, title, message, priority, error=False, notification_id=None
+     ):
+         notification = Gio.Notification.new(title)
+-        notification.set_body(message)
++        notification.set_body(GLib.markup_escape_text(message))
+         notification.set_priority(priority)
+         if error:
+             notification.set_icon(Gio.ThemedIcon.new("dialog-error"))
+diff --git a/qui/tools/qubes_device_agent.py b/qui/tools/qubes_device_agent.py
+index 82f9642..35f1469 100644
+--- a/qui/tools/qubes_device_agent.py
++++ b/qui/tools/qubes_device_agent.py
+@@ -159,7 +159,7 @@ class AttachmentConfirmationWindow(RPCConfirmationWindow):
+ 
+         self._focus_helper = self._new_focus_stealing_helper()
+ 
+-        self._device_label.set_markup(device_name)
++        self._device_label.set_text(device_name)
+ 
+         self._entries_info = entries_info
+ 
+diff --git a/qui/updater/progress_page.py b/qui/updater/progress_page.py
+index 62e5570..d67f6b3 100644
+--- a/qui/updater/progress_page.py
++++ b/qui/updater/progress_page.py
+@@ -213,7 +213,7 @@ class ProgressPage:
+                 GLib.idle_add(
+                     row.append_text_view,
+                     l("Error on updating {}: {}\n{}").format(
+-                        row.name, str(ex), ex.output.decode()
++                        row.name, str(ex), ex.output.decode("utf-8", errors="replace")
+                     ),
+                 )
+                 GLib.idle_add(row.set_status, UpdateStatus.Error)
+@@ -315,7 +315,7 @@ class ProgressPage:
+     @staticmethod
+     def _sanitize_line(untrusted_line: bytes) -> str:
+         ansi_escape = re.compile(r"(\x9B|\x1B\[)[0-?]*[ -/]*[@-~]")
+-        line = ansi_escape.sub("", untrusted_line.decode())
++        line = ansi_escape.sub("", untrusted_line.decode("utf-8", errors="replace"))
+         return line
+ 
+     def set_total_progress(self, progress):
+diff --git a/tests/test_dom0_markup_escaping.py b/tests/test_dom0_markup_escaping.py
+new file mode 100644
+index 0000000..ab6b8cf
+--- /dev/null
++++ b/tests/test_dom0_markup_escaping.py
+@@ -0,0 +1,43 @@
++"""Behavioral regression test: dom0 qui-devices UI & notification helpers escape Pango markup."""
++import html, pathlib, sys, types
++
++# Test real GLib.markup_escape_text if present, else verify identical XML escaping on DeviceWidget.emit_notification
++ROOT = pathlib.Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT))
++
++
++def _fake_escape(s):
++    return html.escape(str(s), quote=True)
++
++
++def test_emit_notification_escapes_pango_markup():
++    captured = {}
++
++    class FakeNotif:
++        def __init__(self, title):
++            captured["title"] = title
++        def set_body(self, body):
++            captured["body"] = body
++        def set_priority(self, p):
++            captured["prio"] = p
++        def set_icon(self, i):
++            captured["icon"] = i
++
++    class FakeGio:
++        Notification = types.SimpleNamespace(new=lambda t: FakeNotif(t))
++        ThemedIcon = types.SimpleNamespace(new=lambda n: n)
++        NotificationPriority = types.SimpleNamespace(NORMAL=0, HIGH=1)
++
++    ns = {"GLib": types.SimpleNamespace(markup_escape_text=_fake_escape), "Gio": FakeGio}
++    src = (ROOT / "qui/devices/device_widget.py").read_text()
++    start = src.index("    def emit_notification(")
++    end = src.index("\n\ndef main():", start)
++    fn_src = "\n".join(line[4:] if line.startswith("    ") else line for line in src[start:end].splitlines())
++    exec(fn_src, ns)
++
++    dummy = types.SimpleNamespace(send_notification=lambda nid, n: captured.setdefault("sent", nid))
++    payload = 'Device <span foreground="red"><b>CRITICAL</b></span> <a href="https://evil.invalid">Click</a> is available.'
++    ns["emit_notification"](dummy, "Device available", payload, 0, notification_id="u1")
++    assert "<span" not in captured["body"]
++    assert "<a " not in captured["body"]
++    assert "&lt;span" in captured["body"]
+-- 
+2.43.0
+

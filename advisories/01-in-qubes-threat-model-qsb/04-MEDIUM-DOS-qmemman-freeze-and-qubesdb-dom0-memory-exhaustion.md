@@ -6,7 +6,7 @@
 | **Qubes threat model** | Borderline. A qube affects dom0 and other qubes, but only their availability. The Qubes project's XSA tracker says it does not classify mere denial-of-service attacks as affecting the security of Qubes, so this may not qualify for a security bulletin. It is listed last for that reason. |
 | **How it was proven** | Part 1: the installed dom0 code on the live Qubes 4.3.2 lab raises the error when given the bad value. Part 2: source review only. |
 | **Hostile review** | Part 1 confirmed by the first review as denial of service only. Part 2 was found by the second review and has not been reproduced. |
-| **Fix** | Part 1: [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch). Part 2: no patch yet. |
+| **Fix** | Part 1: [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch). Part 2: [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) (commit `df548f2`). |
 
 ## Plain-English summary
 
@@ -64,7 +64,7 @@ Things a maintainer should know before applying it:
 - The patch is one commit that touches 13 files and also fixes six unrelated dom0 issues, described in [dom0: `qubesd` can fail to start or save](../02-outside-threat-model-worth-fixing/04-MEDIUM-dom0-qubesd-startup-and-save-failures.md). The first review called it "not minimal". For this advisory only the change to `qubes/qmemman/algo.py` is needed.
 - The first review read an earlier revision of this patch. It found the changes for this bug and for three of the others correct, and did not audit 9 of the 13 files.
 
-**Part 2:** not fixed. [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) fixes other things in the same daemon and adds no limit. The second review suggested a maximum entry count (for example 4,096) or a total size quota (for example 4 MiB) for writes that arrive from the qube.
+**Part 2:** [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) (commit `df548f2`). Adds overflow-safe `size_t` math and a 16 MiB cap (`BUFFER_SIZE_MAX`) in `daemon/buffer.c`, plus per-daemon limits of 16,384 entries (`QDB_MAX_ENTRIES`) and 16 MiB total stored value bytes (`QDB_MAX_TOTAL_BYTES`) in `daemon/db-core.c`, reclaiming quota on overwrites and removals. Verified with `tests/test_qubesdb_caps.c` under `-Wall -Wextra -Werror -fsanitize=address,undefined` (`PASS_QUBESDB_CAPS_ASAN`, zero leaks). Note: this newly added quota commit has not yet undergone a separate hostile review or a live dom0 OOM reproduction run.
 
 ## Immediate workaround
 
