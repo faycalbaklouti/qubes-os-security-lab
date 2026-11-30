@@ -49,7 +49,7 @@ Open points for the helper-domain patch:
 - The second review found that the first version broke HVM start when the emulator command line contained double, leading or trailing spaces. The published revision drops empty arguments again to avoid that, which means the "empty arguments are lost" defect it set out to fix is no longer fixed.
 - The second review also listed further defects in `vchan-socket-proxy.c` in the version it read: an interrupted write ends the proxy, a full socket causes a busy loop, descriptors are not checked against the `select()` limit, one descriptor is closed twice, and bytes left over from one session can reach the next after a reconnect. This page does not claim the published revision fixes all of them.
 
-The undefined shift, OOB config read, and `w1cmask` clobber in `qemu/patches/0005` plus the `qubes-gui.c` `xen_refs` leak / `qubesgui_domid` reconnect are now patched in `patches/qubes-vmm-xen-stubdom-linux.patch` (`bd86bd6`, `--fuzz=0`, `2/2` ASan PASS); only Intel IGD video BIOS mapping (`0016`/`0017`) remains unpatched.
+The undefined shift, OOB config read, and `w1cmask` clobber in `qemu/patches/0005` plus the `qubes-gui.c` `xen_refs` leak / `qubesgui_domid` reconnect are now patched in `patches/qubes-vmm-xen-stubdom-linux.patch` (`058950f`, `--fuzz=0`, 1 actual-code C ASan/UBSan test of patched `xen_pt_pci_write_config` + 1 patch-wiring/dry-run check); only Intel IGD video BIOS mapping (`0016`/`0017`) remains unpatched.
 
 ## Technical details
 

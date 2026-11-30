@@ -102,7 +102,7 @@ To make sure no part of the Qubes OS 4.3.2 Trusted Computing Base was missed, we
    - Audited `qubes-rpm-oxide` (Rust/C FFI), `qubes-fwupd`, `qubes-desktop-linux-common`, `qubes-notification-proxy`, `qubes-desktop-linux-menu`, `qubes-manager`, and `qubes-core-admin-addon-whonix`.
    - **Key findings patched in this repo:**
      - **`qubes-core-admin-addon-whonix` template-switch clearnet leak (`DOM0-BOM-01`):** Switching an existing AppVM's template to `whonix-workstation-18` previously left it wired to clearnet `sys-firewall` and `default-dvm` -> patched in [`patches/qubes-core-admin-addon-whonix.patch`](../../patches/qubes-core-admin-addon-whonix.patch) (6/6 tests pass).
-     - **`qubes-manager` Template Manager & Backup Restore Qt Rich-Text HTML injection + path-traversal assert (`DOM0-BOM-03/05/08`):** HTML-escaped untrusted VM strings and replaced `assert '../'` with `ValueError` in [`patches/qubes-manager.patch`](../../patches/qubes-manager.patch) (2/2 tests pass).
+     - **`qubes-manager` Template Manager & Backup Restore Qt Rich-Text HTML injection + path-traversal assert (`DOM0-BOM-03/05/08`):** HTML-escaped untrusted VM strings and replaced `assert '../'` with `ValueError` in [`patches/qubes-manager.patch`](../../patches/qubes-manager.patch) (3/3 tests pass).
      - **Documented for upstream follow-up:** `qubes-notification-proxy` default `@anyvm -> dom0` unbounded task/actions DoS (`DOM0-BOM-02`) and `qubes-fwupd` `update-heads --whonix` missing `whonix=whonix` on `.cab` fetch (`DOM0-BOM-04`).
    - **Verified clean:** `qubes-rpm-oxide` core RPMv4 verification & canonicalization, `qubes-desktop-linux-common` `.desktop`/icon sanitizers, `qubes-desktop-linux-menu`, and `qubes-notification-proxy` markup/image/badge isolation.
 
