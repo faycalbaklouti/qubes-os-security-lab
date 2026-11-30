@@ -4,7 +4,7 @@
 
 **Audit Date:** 2026-11-30  
 **Auditor:** Senior Kernel & Virtualization Code Auditor (`google/gemini-4-carbon`)  
-**Target Environment:** Qubes OS 4.3.2 TCB trees on `<redacted-ip>` (`/srv/qubes-lab/`)
+**Target Environment:** Qubes OS 4.3.2 TCB trees on `the lab host` (`/srv/qubes-lab/`)
 - Linux 7.3.5 Xen backends & drivers (`/srv/qubes-lab/tcb/linux-xen/` + `/srv/qubes-lab/repos/qubes-linux-kernel/`)
 - `qubes-core-vchan-xen` (`/srv/qubes-lab/repos/qubes-core-vchan-xen/`) & Xen 4.19 `libxenvchan` (`/srv/qubes-lab/tcb/xen-4.19/tools/libs/vchan/` + Qubes `0602`/`0609`/`0610` patches)
 - Qubes Linux Stubdomain QEMU patches & GUI agent (`/srv/qubes-lab/repos/qubes-vmm-xen-stubdom-linux/`) + Upstream QEMU `hw/xen/` (`/srv/qubes-lab/tcb/qemu-xen/hw/xen/`)

@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| **Severity** | MEDIUM |
-| **Qubes threat model** | In scope. Per-qube firewall rules set in dom0 stop being enforced while dom0 still shows them. |
+| **Severity** | LOW in the second pass (the first pass rated it MEDIUM) |
+| **Qubes threat model** | Outside, as decided in the second review pass: stopping or restarting the service needs root, or an administrator, in the firewall qube, and no outside trigger was found. Per-qube firewall rules set in dom0 stop being enforced while dom0 still shows them. |
 | **How it was proven** | Live on Qubes 4.3.2 with `tcpdump` on the outgoing interface of `sys-net`: leaked packets before the workaround, 0 packets after. |
-| **Hostile review** | Kept in the threat-model folder by the first review, reduced from HIGH to MEDIUM. |
-| **Fix** | [`patches/qubes-core-agent-linux-firewall-leaks.patch`](../../patches/qubes-core-agent-linux-firewall-leaks.patch). Not ready to ship as is; see [Verified fix](#verified-fix). |
+| **Hostile review** | Second pass: the Claude lane confirmed the code path, and Gemini placed it outside the threat model (ledger rows QSB06-FW-STOP and QSB06-FW-RESTART). |
+| **Fix** | [`patches/qubes-core-agent-linux-firewall-leaks.patch`](../../patches/qubes-core-agent-linux-firewall-leaks.patch). Repaired in the second pass (2 commits); see [Verified fix](#verified-fix). |
 
 ## Plain-English summary
 
@@ -53,6 +53,8 @@ Two notes on reading the trace. The line `PING: BLOCKED` in the second step mean
 Run the same test on your own system in three terminals: [WORKAROUNDS.md, section 1](../WORKAROUNDS.md#1-firewall-test-the-leak-and-close-it).
 
 ## Verified fix
+
+> **Second review pass:** this section describes the first version. The repaired patch (2 commits on current upstream) removes the user-script and NetworkManager-hook changes listed under "Known problems" below, keeps the stop and start fix and the IPv6-disabled rules, changes the expected output of upstream's `test_006_init` and `test_007_cleanup` to the new start and stop behaviour, and passes the full upstream `qubesagent/test_firewall.py` ([evidence](../../verification/adversarial-review/second-pass/patch-evidence/qubes-core-agent-linux/summary.md)).
 
 [`patches/qubes-core-agent-linux-firewall-leaks.patch`](../../patches/qubes-core-agent-linux-firewall-leaks.patch) (standalone rebased commit `2e9e6da`, 7 files; full series in `patches/qubes-core-agent-linux.patch`).
 

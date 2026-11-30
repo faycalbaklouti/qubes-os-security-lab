@@ -69,7 +69,7 @@ The pre-fix run uses the final test files against the original sources, plus the
 - `pulse/tests/test-pacat.c` compiles the real `pacat-simple-vchan.c` with fake libvchan, QubesDB and `pa_mainloop_api` (it tracks live io events), and wraps `pa_context_new_with_proplist`, `pa_context_set_state_callback` and `pa_context_connect`. The real libpulse supplies the NULL-stream assertions.
 - `window-icon-updater/tests/test_icon_receiver.py` loads `icon-receiver` with `SourceFileLoader`, bypasses `__init__` (which opens X and qubesd), feeds a real `asyncio.StreamReader` through the real `qubesimgconverter.Image`, and uses a fake connection with `get_maximum_request_length() = 4194303`.
 
-## Reproduce (on <redacted-ip>)
+## Reproduce (on the lab host)
 
 ```sh
 cd /srv/qubes-lab/repos/qubes-gui-daemon

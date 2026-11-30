@@ -4,7 +4,7 @@
 
 **Audit Date:** 2026-11-30  
 **Auditor:** Senior Qubes OS Security Researcher (`google/gemini-4-carbon`)  
-**Target Environment:** Remote AWS Lab `<redacted-ip>` (`/srv/qubes-lab/tcb/dom0-bom-repos/` + live Qubes OS 4.3.2 `dom0` verification)  
+**Target Environment:** Remote AWS Lab `the lab host` (`/srv/qubes-lab/tcb/dom0-bom-repos/` + live Qubes OS 4.3.2 `dom0` verification)  
 
 ### Audited Repositories & Live `dom0` Package Versions
 1. `qubes-rpm-oxide/` — commit `7d453a2` (`0.2.9`), live `dom0`: `qubes-rpm-oxide-0.2.9-1.fc41.x86_64` (5,303 LOC)

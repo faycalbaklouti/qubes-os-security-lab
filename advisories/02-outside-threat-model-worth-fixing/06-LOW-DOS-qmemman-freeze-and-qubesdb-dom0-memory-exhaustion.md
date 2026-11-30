@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| **Severity** | MEDIUM, denial of service only |
-| **Qubes threat model** | Borderline. A qube affects dom0 and other qubes, but only their availability. The Qubes project's XSA tracker says it does not classify mere denial-of-service attacks as affecting the security of Qubes, so this may not qualify for a security bulletin. It is listed last for that reason. |
+| **Severity** | LOW, denial of service only (the first pass rated it MEDIUM) |
+| **Qubes threat model** | Outside, as decided in the second review pass: availability only. The Qubes project's XSA tracker says it does not classify mere denial-of-service attacks as affecting the security of Qubes. |
 | **How it was proven** | Part 1: the installed dom0 code on the live Qubes 4.3.2 lab raises the error when given the bad value. Part 2: source review only. |
-| **Hostile review** | Part 1 confirmed by the first review as denial of service only. Part 2 was found by the second review and has not been reproduced. |
-| **Fix** | Part 1: [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch). Part 2: [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) (commit `df548f2`). |
+| **Hostile review** | Second pass: both reviewers confirmed both mechanisms and placed them outside the threat model (ledger rows QSB07-QMEMMAN and QSB07-QUBESDB). |
+| **Fix** | Part 1: [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch). Part 2: [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch), rebuilt in the second pass (8 commits; only a qube's own writes count against its limits). |
 
 ## Plain-English summary
 
@@ -34,6 +34,8 @@ Tested on Qubes OS 4.3.2 updated from the `current` and `security-testing` repos
 
 ## Step-by-step verification
 
+> **Second review pass:** the test files named below belong to the first version of the patch. For the rebuilt patch, follow its [evidence summary](../../verification/adversarial-review/second-pass/patch-evidence/qubes-core-qubesdb/summary.md).
+
 **Part 1.**
 
 What was shown live, in dom0 of the updated lab ([`traces/04-qmemman-310-digit-dom0-freeze.txt`](../../traces/04-qmemman-310-digit-dom0-freeze.txt), replay [`.cast`](../../traces/04-qmemman-310-digit-dom0-freeze.cast)):
@@ -56,6 +58,8 @@ What was not shown: a real qube writing the value and a real qube start then fai
 To check your own system, see [Check and recover: dom0 memory manager](../WORKAROUNDS.md#5-dom0-memory-manager-check-and-recover).
 
 ## Verified fix
+
+> **Second review pass:** this section describes the first versions. The Part 1 fix is in the rebuilt `qubes-core-admin.patch`. The Part 2 patch described below (commits `df548f2` + `744b162`) was withdrawn because its limits were shared between a qube's writes and dom0's own writes; the rebuilt patch counts only the qube's own writes and answers a qube over its limit with an error ([evidence](../../verification/adversarial-review/second-pass/patch-evidence/qubes-core-qubesdb/summary.md)).
 
 **Part 1:** [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) (commit `5995681`). In `qubes/qmemman/algo.py` a reported value longer than 16 digits is now rejected, the same way a non-numeric value already was.
 

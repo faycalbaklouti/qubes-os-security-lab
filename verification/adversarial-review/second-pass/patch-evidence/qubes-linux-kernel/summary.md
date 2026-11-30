@@ -85,4 +85,26 @@ f55918d faycalbaklouti <faycalbaklouti@users.noreply.github.com> Check xen-pciba
 - Follow-up (not demonstrated, source reading only): a frontend that keeps refilling the control ring within bounds can still keep the control IRQ thread busy. This series does not change that.
 - Scratch worktrees and build trees under `scratch/` were removed after the runs. `logs/scripts/` holds the scripts that produced every log.
 
+## Rebased onto QubesOS upstream (second-pass gate review)
+
+The lab repository's `origin` was a fork 4 commits behind QubesOS main. The branch was rebased onto QubesOS upstream `3510738` (which updates to kernel 7.3.6) and re-tested on the signature-verified linux-7.3.6 source. Logs: `logs/upstream-rebase/`.
+
+```
+origin (fork) main: 74975ed; QubesOS upstream main: 3510738; commits upstream has that the fork lacks: 4
+  3510738 Merge remote-tracking branch 'origin/pr/1417'
+  fbc2642 Fix reinstalling kernel-qubes-vm
+  35c4bb4 Run kernel-install remove in %postun
+  157df89 Update to kernel-7.3.6
+rebase onto upstream/main: exit=0
+branch now: 331d012 59447fa 7d5ea9a 66e9624 26eeb76 1e0521d 6b89c85 fc57dac 3377869 ; trailers 9/9
+kernel version in upstream: 7.3.6
+downloaded linux-7.3.6.tar.xz: exit=0 size=162613036
+signature check: Good signature from "Greg Kroah-Hartman <gregkh@linuxfoundation.org>"
+[up] tests/ on linux-7.3.6: 11 failed, 14 passed in 10.58s
+[fx] tests/ on linux-7.3.6: 30 passed in 10.52s
+failing only on the branch: 0; fixed by the branch: 11
+git am on fresh upstream/main 3510738: exit=0; tree equal: yes
+patch: commits=9 bad=0
+```
+
 IMPROVE_COMPLETE

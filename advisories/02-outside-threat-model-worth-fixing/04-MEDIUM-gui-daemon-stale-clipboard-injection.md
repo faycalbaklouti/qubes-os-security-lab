@@ -5,10 +5,10 @@
 | | |
 |---|---|
 | **Severity** | MEDIUM |
-| **Qubes threat model** | In scope. An untrusted qube changes what gets pasted into another qube. |
+| **Qubes threat model** | Outside, as decided in the second review pass: it was shown only in a test harness, and dom0 shows a notification naming the source qube. |
 | **How it was proven** | Test harness that compiles the real dom0 source (`xside.c`) with AddressSanitizer, UBSan and LeakSanitizer. Not reproduced on the live Qubes lab. |
-| **Hostile review** | The finding was confirmed from source by one review, with caveats. The patch was written afterwards and has not had its own hostile review. |
-| **Fix** | [`patches/qubes-gui-daemon.patch`](../../patches/qubes-gui-daemon.patch) |
+| **Hostile review** | Second pass: both reviewers placed it outside the threat model (Claude lane MEDIUM, Gemini LOW; ledger rows QSB05-CLIPBOARD and QSB05-LEAK). The repaired patch had no separate code review; the maintainer re-ran its tests commit by commit. |
+| **Fix** | [`patches/qubes-gui-daemon.patch`](../../patches/qubes-gui-daemon.patch), repaired in the second pass (15 single-change commits); a 4.3 backport is in [`patches/backports/`](../../patches/backports/README.md) |
 
 ## Plain-English summary
 
@@ -62,6 +62,8 @@ What has not been done: nobody pressed the keys on a real Qubes desktop and watc
 To check your own system, see [Check and protect: clipboard](../WORKAROUNDS.md#4-clipboard-copy-again-before-every-paste).
 
 ## Verified fix
+
+> **Second review pass:** the patch described below (commit `8d1ecfd`) was withdrawn: its timestamp comparison refused all copy and paste once the last clipboard use was more than about 24.9 days old. The repaired patch keeps these fixes as 15 separate commits, with a time check that works for any gap ([evidence](../../verification/adversarial-review/second-pass/patch-evidence/qubes-gui-daemon/summary.md)). The list below describes the first version.
 
 [`patches/qubes-gui-daemon.patch`](../../patches/qubes-gui-daemon.patch) (commit `8d1ecfd`, 13 files):
 

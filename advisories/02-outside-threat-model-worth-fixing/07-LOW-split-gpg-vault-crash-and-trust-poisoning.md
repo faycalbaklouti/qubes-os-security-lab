@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| **Severity** | MEDIUM |
-| **Qubes threat model** | In scope. A less-trusted client qube attacks the vault qube that holds your private keys. |
+| **Severity** | LOW in the second pass (the first pass rated it MEDIUM) |
+| **Qubes threat model** | Outside, as decided in the second review pass: the trust change needs the attacker's key already in the vault's keyring and does not happen on plain signing, and the header bug stays inside one request's process. Neither was shown live. |
 | **How it was proven** | Trust change: test against the real `gpg` binary (GnuPG 2.4.4). Memory bug: AddressSanitizer test harness. Neither was attacked on the live Qubes lab. |
-| **Hostile review** | Held up in both independent reviews, with caveats. See [What the reviews said](#what-the-reviews-said). |
-| **Fix** | [`patches/qubes-app-linux-split-gpg.patch`](../../patches/qubes-app-linux-split-gpg.patch) |
+| **Hostile review** | Second pass: both reviewers downgraded both items (ledger rows QSB04-TRUST and QSB04-OOB). [What the reviews said](#what-the-reviews-said) covers the first pass. |
+| **Fix** | [`patches/qubes-app-linux-split-gpg.patch`](../../patches/qubes-app-linux-split-gpg.patch), rebuilt in the second pass on upstream 2.0.88, which fixed the header bug itself (commit `9502b1c`). It keeps only the trust-option change and keeps sops working. |
 
 ## Plain-English summary
 
@@ -42,6 +42,8 @@ You are affected only if you use classic Split-GPG, meaning you have a vault qub
 - **Limits:** neither bug was shown to expose private keys, and no code execution was demonstrated.
 
 ## Step-by-step verification
+
+> **Second review pass:** the test files named below belong to the first version of the patch. For the rebuilt patch, follow its [evidence summary](../../verification/adversarial-review/second-pass/patch-evidence/qubes-app-linux-split-gpg/summary.md).
 
 What the recorded evidence shows:
 
@@ -77,6 +79,8 @@ These commands were run again while this page was written, against patch commit 
 To check your own Qubes system, see [Check and protect: Split-GPG](../WORKAROUNDS.md#3-split-gpg-check-who-your-vault-trusts).
 
 ## Verified fix
+
+> **Second review pass:** this section describes the first version. Upstream fixed the header-read bug on 30 November 2026 (`9502b1c`, tag `v2.0.88`). The rebuilt patch (2 commits on `v2.0.88`) keeps only the trust-option change: `--trusted-key` is refused, `--trust-model` accepts only always, direct and auto in any case, and `qubes-gpg-client-wrapper` passes `--always-trust` in place of `--trusted-key` so sops keeps working ([evidence](../../verification/adversarial-review/second-pass/patch-evidence/qubes-app-linux-split-gpg/summary.md)).
 
 [`patches/qubes-app-linux-split-gpg.patch`](../../patches/qubes-app-linux-split-gpg.patch) (commit `1c1abb1`, 7 files):
 

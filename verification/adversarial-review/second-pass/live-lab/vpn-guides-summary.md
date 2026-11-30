@@ -1,3 +1,5 @@
+> Correction (maintainer, 30 November 2026): #35168 has 1,735 views, so it is not one of the most-viewed guides; #19141 (37,589 views) is.
+
 > Published copies of the traces named on this page: `traces/B-35168-netns-reattach.*` is 05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change (`../../../../traces/05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt`), `traces/A-19141-gui-method.*` is 06-live-vpn-guide-19141-gui-firewall-method-tunnel-stopped (`../../../../traces/06-live-vpn-guide-19141-gui-firewall-method-tunnel-stopped.txt`), `traces/A-19141-gui-after-reboot.*` is 07-live-vpn-guide-19141-gui-method-after-vpn-qube-restart (`../../../../traces/07-live-vpn-guide-19141-gui-method-after-vpn-qube-restart.txt`), `traces/A-19141-cli-method.*` is 08-live-vpn-guide-19141-strict-command-line-method (`../../../../traces/08-live-vpn-guide-19141-strict-command-line-method.txt`). In the published copy of B-35168 the lab's throwaway WireGuard keys are replaced by `<redacted>`.
 
 # VPN lane: live leak tests of the two most-viewed Qubes Forum WireGuard guides

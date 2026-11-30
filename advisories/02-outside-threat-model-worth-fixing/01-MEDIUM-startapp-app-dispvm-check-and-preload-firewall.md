@@ -1,6 +1,23 @@
-# Silent Bypass of "Open in DisposableVM" (`qubes.StartApp`) & Stale Preloaded DispVM Firewalls
+# Preloaded disposables can keep an old firewall; long app IDs skip "Open in DisposableVM"
 
 > **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** `qubes.StartApp` (XSW-05): the check fails only for app IDs longer than 37 characters, which no default template ships; no security impact was shown. Preloaded disposables (XSW-06): shown live ([trace 09](../../traces/09-live-preloaded-disposables-keep-old-firewall.txt)): 2 of 2 disposables preloaded before the template's firewall was tightened still reached the network. It needs a dom0 settings change and an attacker cannot trigger it, so it is outside the threat model. **The workaround in WORKAROUNDS.md section 8 was wrong and has been corrected.** Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
+
+## Status after the second review pass
+
+| | |
+|---|---|
+| **Severity** | MEDIUM for the preloaded disposables (XSW-06), the highest rating a reviewer gave; LOW and no security impact demonstrated for `qubes.StartApp` (XSW-05). The first pass rated this HIGH. |
+| **Qubes threat model** | Outside. The preloaded-disposable gap needs a dom0 settings change (tightening the disposable template's firewall or tags), affects only the 1 or 2 disposables preloaded before it, and an attacker cannot trigger it. The `qubes.StartApp` check fails only for app IDs longer than 37 characters, which no default template ships. |
+| **How it was shown** | XSW-06 live on Qubes OS 4.3.2: 2 of 2 disposables preloaded before the change reached the test server, and a disposable made after it was blocked ([trace 09](../../traces/09-live-preloaded-disposables-keep-old-firewall.txt)). XSW-05: test harness only. |
+| **Reviews** | Both reviewers placed both items outside the threat model: ledger rows XSW-05 and XSW-06 in the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md). |
+| **Fix** | [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) discards preloaded disposables whose firewall or tags are out of date; [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch) compares the app ID as bytes. Both were rebuilt and re-tested in the second pass. |
+| **Workaround** | [WORKAROUNDS.md, section 8](../WORKAROUNDS.md#8-qubesstartapp-long-app-ids-and-replacing-preloaded-disposables-after-a-firewall-change), corrected after a live test |
+
+## First-pass text, superseded, kept for the record
+
+> The text below is the first-pass advisory as published before the second review pass. Its ratings, threat-model placement, proof claims and patch descriptions are out of date. Where it disagrees with the status above, the status above is correct.
+
+### First-pass title: Silent Bypass of "Open in DisposableVM" (`qubes.StartApp`) & Stale Preloaded DispVM Firewalls
 
 | | |
 |---|---|
@@ -10,7 +27,7 @@
 | **Interacting Packages** | `qubes-core-admin`, `qubes-core-qubesdb`, `qubes-core-agent-linux` |
 | **Verified Fix** | [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch), [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) |
 
-## Plain-English summary
+### Plain-English summary
 
 Two cross-package bugs silently disable Disposable VM isolation that the user explicitly configured:
 
@@ -24,7 +41,7 @@ Two cross-package bugs silently disable Disposable VM isolation that the user ex
 2. **Preloaded Disposable VMs (`preload-dispvm`) ignore `qvm-firewall` and tag changes on their DispVM template (`XSW-06`):**
    When `preload-dispvm-max >= 1` is enabled (new in Qubes 4.3), `dom0` starts paused Disposable VMs ahead of time and pushes their initial firewall rules to `sys-firewall`. `DispVM.is_preload_outdated()` (`qubes/vm/dispvm.py:574-612`) checks volume size, `ephemeral-storage`, volume outdatedness, and `property_dict()`, but **never compares `firewall.rules` or `tags`** against the DispVM template. If a user tightens `qvm-firewall default-dvm` (for example, blocking network access before opening a suspicious attachment) or updates qrexec policy tags on `default-dvm`, the next preloaded DispVM launches with the **old unrestricted firewall rules and old policy tags**.
 
-## Live Qubes OS 4.3.2 (`latest + security-testing`) Verification
+### Live Qubes OS 4.3.2 (`latest + security-testing`) Verification
 
 Confirmed directly inside the live `personal` VM on Qubes OS 4.3.2 (2026-11-30):
 
@@ -43,7 +60,7 @@ $ qvm-run -p personal 'sed -n "24,31p" /etc/qubes-rpc/qubes.StartApp'
         force_open_dvm = True
 ```
 
-## Am I affected? (Safe self-check)
+### Am I affected? (Safe self-check)
 
 ```bash
 # In any AppVM or TemplateVM:
@@ -54,9 +71,9 @@ grep -n 'hash-app-dispvm' /etc/qubes-rpc/qubes.StartApp
 qvm-features dom0 preload-dispvm-max
 ```
 
-## Immediate Workaround & Fix
+### Immediate Workaround & Fix
 
-- See [Workaround #8 in `advisories/WORKAROUNDS.md`](../WORKAROUNDS.md#8-fix-qubesstartapp-long-app-id-dispvm-bypass-and-flush-stale-preloaded-dispvms-02-high).
+- See [Workaround #8 in `advisories/WORKAROUNDS.md`](../WORKAROUNDS.md#8-qubesstartapp-long-app-ids-and-replacing-preloaded-disposables-after-a-firewall-change).
 - Permanent fixes:
   - [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch): Compares against `arg.encode()` in `qubes-rpc/qubes.StartApp:24` (proven by `test_xsw05_startapp_long_desktop_id_sets_xdg_override_with_bytes_qubesdb`).
   - [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch): Extends `DispVM.is_preload_outdated()` to detect `firewall.rules` and non-internal `tags` drift against `appvm` (proven by `test_xsw06_preload_dispvm_detects_outdated_firewall_and_tags`).

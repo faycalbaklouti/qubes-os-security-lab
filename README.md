@@ -2,12 +2,12 @@
 
 This repository holds an independent security review of Qubes OS 4.3.2. It has source reading, tests on a live Qubes OS 4.3.2 system, proposed patches, and workarounds you can apply today.
 
-**Status on 30 November 2026: second review pass.** Every published claim was checked again by two independent reviewers who tried to disprove it, and in the live lab where a test was possible. Where this pass and the first one differ, this pass wins. The decision and the evidence for each claim are in the [second-pass ledger](verification/adversarial-review/07-second-pass-hostile-review.md).
+**Status on 30 November 2026: second review pass.** The 47 claims in the [second-pass ledger](verification/adversarial-review/07-second-pass-hostile-review.md) (every claim in the first pass's threat-model folder, the four VPN guide claims, the CPU claims and the Linux and Xen backend claims) were each checked again by two independent reviewers who tried to disprove them, and in the live lab where a test was possible. The other folder-02 pages were checked by one reviewer. The other 11 forum guides and the first-pass audit notes were not re-reviewed, and the new observation in row 5 below has not been reviewed yet. Where this pass and the first one differ, this pass wins. The decision and the evidence for each claim are in the [second-pass ledger](verification/adversarial-review/07-second-pass-hostile-review.md).
 
 ## Bottom line
 
 - **No finding meets the bar for a Qubes Security Bulletin.** None was both shown end to end on a live Qubes system and accepted by both reviewers as an attack inside the Qubes threat model. Nothing here has been reported to the Qubes security team.
-- **The clearest live results are leaks in two popular Qubes Forum VPN guides.** These are community setups, not Qubes code. The fail-closed setup in [WORKAROUNDS.md](advisories/WORKAROUNDS.md), section 2, stopped every leak in the same tests.
+- **The clearest live results are leaks in two Qubes Forum VPN guides:** #19141, one of the most viewed (37,589 views), and #35168 (1,735 views). These are community setups, not Qubes code. The fail-closed setup in [WORKAROUNDS.md](advisories/WORKAROUNDS.md), section 2, stopped every leak in the same tests.
 - **Of 47 claims, 1 was kept as published, 9 were downgraded, 30 were placed outside the Qubes threat model and 7 were retracted.**
 - **8 patch files were withdrawn in this pass:** 6 because the reviewers found new bugs in them, 1 because upstream fixed the same bug on 30 November 2026 (Split-GPG), and 1 because its claim was retracted (Tor). All 6 with new bugs are now repaired and re-tested (Xen, Linux kernel, core-agent and its firewall-only subset, gui-daemon, QubesDB), and the Split-GPG patch was rebuilt on top of upstream's fix. See [patches/WITHDRAWN.md](patches/WITHDRAWN.md).
 
@@ -71,11 +71,19 @@ The [`patches/`](patches/) folder has one `git format-patch` file per upstream r
 | Rebuilt on upstream's fix (2.0.88): only the trust-option change, with tests that fail before and pass after | `qubes-app-linux-split-gpg` |
 | Removed: claim retracted | `qubes-app-linux-tor` |
 
+**Known limits of this patch set:**
+
+- Five patch files left unchanged from the first pass still bundle several fixes in one commit: `qubes-core-qrexec` (nine fixes in one commit), `qubes-gui-agent-linux`, `qubes-app-u2f`, `qubes-app-linux-split-gpg2` and `qubes-app-linux-usb-proxy`. They were not split in this pass.
+- Lint and warning markers added by the patches: in production code, one `# pylint: disable=broad-except` (`qubes-core-admin-client`, `qubesadmin/backup/dispvm.py`), one `# type: ignore[misc]` (`qubes-core-admin`, `qubes/ext/block.py`) and one `# pylint: disable=no-member` (`qubes-core-qrexec`, `qrexec/policy/parser.py`). In tests: `pylint` markers and `# noqa: ANYIO_OK` on `asyncio` imports. Two test harnesses compile unchanged upstream code under stricter flags than upstream's own build: `qubes-core-qubesdb` with `-Wno-error=sign-compare -Wno-error=unused-parameter`, and `qubes-linux-kernel` with `#pragma GCC diagnostic` lines. For QubesDB the maintainer checked that the patch adds no warning (the same 12 with `-Wall -Wextra` on upstream and on the branch).
+- The firewall patch changes the expected output of two upstream tests, `test_006_init` and `test_007_cleanup`, because it changes what the service does on start and stop.
+- Independent code review in this pass covered the Split-GPG patch (two reviews) and the QubesDB patch (one). The other rebuilt or repaired patches were checked by their own before and after tests and by the maintainer's separate re-runs.
+- Branches: the Xen packaging patch targets `release4.3`, the branch Qubes 4.3 ships. The kernel patch is rebased on QubesOS upstream `3510738` (kernel 7.3.6).
+
 Every patch file left in `patches/` was applied with `git am` to its repository's current upstream branch on 30 November 2026: [git-am-check.log](verification/adversarial-review/second-pass/patch-evidence/git-am-check.log). Test logs for the rebuilt patches: [second-pass patch evidence](verification/adversarial-review/second-pass/patch-evidence/).
 
 ## 5. Who reviewed what
 
-Each claim had two independent reviewers who were asked to disprove it: a Claude lane and a Gemini 4 Carbon lane. The Claude lane was meant to be Claude Fable 5.2. Where Fable 5.2 refused a request, the same task ran on Claude Opus 5.5 or Claude Fable 5.1, and the ledger names the model in every row. The live tests were scripted and recorded in the lab by separate agents. One planned live test, of paranoid backup restore, could not be run because every model refused it.
+Each of the 47 ledger claims had two independent reviewers who were asked to disprove it: a Claude lane and a Gemini 4 Carbon lane. The folder-02 pages had one reviewer (the Claude lane, run on Claude Opus 5.5 after Fable 5.2 refused). The other 11 forum guides and the first-pass audit notes were not re-reviewed. The Claude lane was meant to be Claude Fable 5.2. Where Fable 5.2 refused a request, the same task ran on Claude Opus 5.5 or Claude Fable 5.1, and the ledger names the model in every row. The live tests were scripted and recorded in the lab by separate agents. One planned live test, of paranoid backup restore, could not be run because every model refused it.
 
 ## 6. Limits of this lab
 

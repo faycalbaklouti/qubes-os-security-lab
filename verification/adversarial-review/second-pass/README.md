@@ -1,6 +1,6 @@
 # Second review pass: reviewer answers and evidence
 
-Each claim had two reviewers working separately: a Claude lane and a Gemini 4 Carbon lane. Each file below is one reviewer's full answer and ends with the line `VERDICT_FILE_COMPLETE` when the reviewer finished it.
+Each of the 47 ledger claims had two reviewers working separately: a Claude lane and a Gemini 4 Carbon lane. The folder-02 sweep (`k9-fable.md`) had one reviewer. Each file below is one reviewer's full answer and ends with the line `VERDICT_FILE_COMPLETE` when the reviewer finished it.
 
 | File | Claims covered | Model |
 |---|---|---|

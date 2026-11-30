@@ -3,7 +3,7 @@
 Every agent, subagent, and DAG node working in `/home/user` or `/srv/qubes-lab` MUST enforce ALL of the following standing instructions from the user until the work is finished:
 
 ## 1. Compute, Memory & Disk Hygiene (NEVER OOM / NEVER Fill `/tmp`)
-- **Offload ALL heavy compute, memory, and disk work to remote AWS:** `<redacted-ip>` (`<aws-resource-id>`, `m8i.8xlarge`, 32 vCPU / 128 GiB RAM / 300 GB gp3, `/srv/qubes-lab/`, SSH key `/home/user/.ssh/qubes-aws-ed25519`). Never touch pre-existing AWS instance `<aws-resource-id>` (`g7.2xlarge`).
+- **Offload ALL heavy compute, memory, and disk work to remote AWS:** the lab host (an `m8i.8xlarge` instance: 32 vCPU / 128 GiB RAM / 300 GB gp3, `/srv/qubes-lab/`). Never touch the other, pre-existing AWS instance.
 - **Protect the local Qubes dispVM (`disp4869`):** Local `/tmp` is a **1.0 GiB tmpfs** and RAM is **~4.4 GiB**. NEVER write large artifacts, clones, builds, or logs locally; keep `/tmp` usage minimal (<10%) and monitor `free -h` / `df -h /tmp` so local processes NEVER OOM.
 - **Full Remote Qubes OS 4.3.2 Test Environment:** Keep full Qubes OS 4.3.2 (`Xen 4.19.6-6`, `sys-net`, `sys-firewall`, `sys-whonix`, `personal`, `vault`) running inside KVM on AWS and drive dom0 via `/srv/qubes-lab/scripts/dom0-exec.py` over `/srv/qubes-lab/vm/hvc1.sock`.
 

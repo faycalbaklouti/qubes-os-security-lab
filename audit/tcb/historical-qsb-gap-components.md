@@ -3,7 +3,7 @@
 > **Second review pass (30 November 2026):** first-pass notes. Their severity and reachability statements come from source reading. The second-pass decisions are in the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md): the qmemman and QubesDB items are availability-only and outside the Qubes threat model, and the QubesDB patch was rebuilt so that only a qube's own writes count against its limits.
 
 **Audit Date:** 2026-11-30  
-**Target Environment:** Live Qubes OS 4.3.2 (`R4.3`, Fedora 41 `dom0`, `latest` + `security-testing`) & Upstream Source Repositories on `<redacted-ip>` (`/srv/qubes-lab/`)  
+**Target Environment:** Live Qubes OS 4.3.2 (`R4.3`, Fedora 41 `dom0`, `latest` + `security-testing`) & Upstream Source Repositories on `the lab host` (`/srv/qubes-lab/`)  
 **Threat-Model Filter:** Strict Qubes OS Threat Model — untrusted AppVM / DispVM / `sys-net` / `sys-usb` $\rightarrow$ `dom0`, untrusted VM $\rightarrow$ target VM / `vault`, qrexec / policy enforcement, C memory safety, integer overflow, path traversal / symlink races, UI / notification spoofing in `dom0`, and unbounded `dom0` resource exhaustion. Zero speculative or synthetic findings.
 
 ---

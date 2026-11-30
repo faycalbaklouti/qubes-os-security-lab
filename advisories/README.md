@@ -49,9 +49,9 @@ A reading of popular Qubes Forum guides for VPN, DNS and proxy qubes. These are 
 | File | In one sentence |
 |---|---|
 | [01 Four core VPN guides](03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md) | What each of four widely used guides does, and where it can leak |
-| [02 Guides ranked by views](03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md) | 15 guides: 9 with a confirmed problem, 4 downgraded, 2 that are not leak bugs |
+| [02 Guides ranked by views](03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md) | 15 guides ranked by views: 2 confirmed live in the second pass (#35168, #19141), 2 more re-reviewed (#38632, not tested live; #19061, retracted), and 11 not re-reviewed in the second pass (source reading only) |
 
-The `HIGH` in these two file names is the highest rating that survived review for any single guide, and it rests on source reading only.
+The `HIGH` in these two file names is the rating of guide #35168, whose leak was confirmed live in the second pass (trace 05).
 
 ## Workarounds and self-tests
 
@@ -59,12 +59,12 @@ The `HIGH` in these two file names is the highest rating that survived review fo
 
 ## How to read an advisory
 
-Every advisory starts with the same small table:
+Every advisory starts with a note from the second review pass, then a small table. On pages 01 to 03 of folder 02 that table is under "Status after the second review pass", and their first-pass text follows under a "superseded" heading.
 
 - **Severity** after review, not as first filed.
 - **Qubes threat model** or **Why this is not a security bulletin**: where the issue sits and why.
 - **How it was proven:** live on the Qubes 4.3.2 lab, in a test build of the source, or by reading source only.
-- **Hostile review:** which of the three reviews in [`verification/`](../verification/) covered it, and what they concluded.
+- **Hostile review** or **Reviews:** which reviews covered it. The second-pass decision for each claim is in the [second-pass ledger](../verification/adversarial-review/07-second-pass-hostile-review.md).
 - **Fix:** the patch, and whether review left points open on it.
 
 Short labels such as `F1` or `M2` appear in the reviews and in the archived first-pass notes under [`audit/`](../audit/README.md). The advisories use plain titles instead and give file and line references in a "Technical details" section at the end.

@@ -2,7 +2,7 @@
 
 > **Second review pass (30 November 2026):** this file describes the first-pass versions. `qubes-linux-kernel.patch` was repaired: the first netback fix could make an interrupt thread loop forever, and the privcmd change was dropped because Qubes kernels do not build that code ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-linux-kernel/summary.md)). `qubes-vmm-xen-stubdom-linux.patch` has the same code, with the author line of an embedded patch header corrected ([authorship](../verification/adversarial-review/second-pass/patch-evidence/authorship/summary.md)). `qubes-core-libvirt.patch` is unchanged in the second pass and was not re-tested in it; it still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
 
-Source report: `/srv/qubes-lab/reports/phase2/stubdom-virt.md`. All work ran on <redacted-ip> under `/srv/qubes-lab/`.
+Source report: `/srv/qubes-lab/reports/phase2/stubdom-virt.md`. All work ran on the lab host under `/srv/qubes-lab/`.
 Toolchain: gcc 13.3.0, glib 2.80.0, pytest 7.4.4, Python 3.12, busybox sh, bash, cppcheck.
 
 ## Commits (branch `fix/security-hardening`, base `main`)

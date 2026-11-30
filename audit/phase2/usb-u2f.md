@@ -2,7 +2,7 @@
 
 # Phase 2 review: qubes-app-linux-usb-proxy and qubes-app-u2f
 
-Scope: read-only inspection of `/srv/qubes-lab/repos/qubes-app-linux-usb-proxy` (HEAD e15ab90) and `/srv/qubes-lab/repos/qubes-app-u2f` (HEAD c3e581b), plus `/srv/qubes-lab/reports/static/<repo>/`. Paths below are relative to each repo root. All snippets were copied verbatim from the checkouts on <redacted-ip>.
+Scope: read-only inspection of `/srv/qubes-lab/repos/qubes-app-linux-usb-proxy` (HEAD e15ab90) and `/srv/qubes-lab/repos/qubes-app-u2f` (HEAD c3e581b), plus `/srv/qubes-lab/reports/static/<repo>/`. Paths below are relative to each repo root. All snippets were copied verbatim from the checkouts on the lab host.
 
 ## Summary
 

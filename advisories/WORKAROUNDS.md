@@ -1,6 +1,6 @@
 # Test your own Qubes 4.3 system, and protect it today
 
-> **Updated 30 November 2026 (second review pass).** Section 2 (VPN fail-closed setup) was tested live: 0 leaked lines in every tunnel-down test. Section 8, step 2, was wrong and is corrected. The U2F part of section 9 is no longer needed, because that claim is retracted. Sections 6 and 9 (CPU options) are optional hardening: no security impact was shown for the CPU items behind them.
+> **Updated 30 November 2026 (second review pass).** Section 2 (VPN fail-closed setup) was tested live: 0 leaked lines in every tunnel-down test. Section 8, step 2, was wrong and is corrected. The U2F part of section 9 was removed, because that claim is retracted, and sections 7 to 9 no longer carry first-pass ratings. Sections 6 and 9 (CPU options) are optional hardening: no security impact was shown for the CPU items behind them.
 
 This page is for Qubes OS users. For each issue it gives you three things:
 
@@ -13,7 +13,7 @@ Nothing here weakens your security policy. No step adds an `allow` rule or opens
 | Section | Applies to you if | What the workaround is based on |
 |---|---|---|
 | [1. Firewall](#1-firewall-test-the-leak-and-close-it) | You rely on `qvm-firewall` rules, for example to block a qube or as a VPN kill switch | Tested live: leaked packets before, 0 packets after |
-| [2. VPN qube](#2-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) | You route qubes through a VPN qube | Reference configuration, syntax-checked and loaded with `nft`. Not leak-tested live, so run the test. |
+| [2. VPN qube](#2-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) | You route qubes through a VPN qube | Tested live with guides #19141 and #35168: leaked lines before, 0 after (traces 05 to 08). Still run the test on your own setup. |
 | [3. Split-GPG](#3-split-gpg-check-who-your-vault-trusts) | You keep GnuPG keys in a vault qube with classic Split-GPG | Check and clean-up tested against real GnuPG 2.4.4 |
 | [4. Clipboard](#4-clipboard-copy-again-before-every-paste) | You copy text between qubes | Habits that follow from how the bug works. No setting exists. |
 | [5. dom0 memory manager](#5-dom0-memory-manager-check-and-recover) | Everyone | Self-check run on the live lab. Recovery only, no prevention. |
@@ -386,7 +386,9 @@ Two notes on spelling:
 
 ---
 
-## 7. Harden Paranoid Backup Restore Policy and Verify `net.fake-ip` (`01-CRITICAL`)
+## 7. Paranoid backup restore: limit what a restore may set, and check `net.fake-ip`
+
+> Second review pass: the CRITICAL rating is withdrawn (ledger rows XSW-01 and XSW-02). A paranoid restore keeps some settings and the `backup-restore-mgmt` tag, but the leftover Admin API rights reach only `admin.vm.List` and `admin.vm.Create.*`; `net.fake-ip` values are not validated but reach only that qube's own network rules. The policy below is hardening, not a fix for a shown attack. The rebuilt `qubes-core-admin.patch` lets only dom0 set or remove `backup-restore-*` tags.
 
 ### Am I affected?
 Run in `dom0`:
@@ -397,7 +399,7 @@ qvm-ls --tags | grep -E 'backup-restore-mgmt|backup-restore-storage'
 If the first command matches `@qubes.events.handler("feature-pre-set:net.fake-ip")` (missing the `domain-` prefix), `dom0` skips IPv4 validation on `net.fake-ip`.
 
 ### Immediate Workaround (No RPM Rebuild Required)
-Create `/etc/qubes/policy.d/30-hardened-backup-restore.policy` in `dom0` so an untrusted `--paranoid-mode` restore DispVM cannot persist `backup-restore-mgmt`, hide auto-starting PV qubes, or inject `net.fake-ip`:
+Create `/etc/qubes/policy.d/30-hardened-backup-restore.policy` in `dom0` so that a `--paranoid-mode` restore cannot set these tags, features and properties on the qubes it restores:
 ```text
 admin.vm.tag.Set      +backup-restore-mgmt        @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
 admin.vm.tag.Set      +backup-restore-storage     @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
@@ -423,7 +425,7 @@ qubes-policy-lint /etc/qubes/policy.d/30-hardened-backup-restore.policy
 
 ---
 
-## 8. Fix `qubes.StartApp` Long App-ID DispVM Bypass and Flush Stale Preloaded DispVMs (`02-HIGH`)
+## 8. `qubes.StartApp` long app IDs, and replacing preloaded disposables after a firewall change
 
 > Second review pass: the preloaded-disposable problem was shown live ([trace 09](../traces/09-live-preloaded-disposables-keep-old-firewall.txt)). Step 2 below is corrected: the earlier command did not remove the old preloads.
 
@@ -432,7 +434,7 @@ Run in any TemplateVM:
 ```bash
 grep -n 'hash-app-dispvm' /etc/qubes-rpc/qubes.StartApp
 ```
-If line 24 reads `== arg:` instead of `== arg.encode():`, any `service.app-dispvm.<app>` rule whose `.desktop` ID exceeds 37 characters silently fails open.
+If line 24 reads `== arg:` instead of `== arg.encode():`, a `service.app-dispvm.<app>` rule does not take effect for apps whose `.desktop` ID is longer than 37 characters (no default template ships such an ID; no security impact demonstrated).
 
 ### Immediate Workaround
 1. Inside each TemplateVM (as `root`):
@@ -454,9 +456,9 @@ If line 24 reads `== arg:` instead of `== arg.encode():`, any `service.app-dispv
 
 ---
 
-## 9. Check Firstboot USB Keyboard Trust, U2F Policy and Intel Hybrid E-Core Isolation (`03-HIGH`)
+## 9. Firstboot USB keyboard, and optional E-core isolation
 
-> Second review pass: the U2F policy claim (XSW-07) is retracted, so the U2F part of this section is not needed. The E-core item (MA-02) has no demonstrated security impact.
+> Second review pass: the U2F policy claim (XSW-07) is retracted, so its check and workaround were removed from this section. The E-core item (MA-02) has no demonstrated security impact.
 
 ### Am I affected?
 Run in `dom0`:
@@ -464,14 +466,10 @@ Run in `dom0`:
 # 1. Check unintended USB keyboard allow rules left by Firstboot:
 grep -rn 'qubes.InputKeyboard' /etc/qubes/policy.d/
 
-# 2. Check Global Config U2F policy for overly broad @anyvm RegisterArgument:
-cat /etc/qubes/policy.d/50-config-u2f.policy 2>/dev/null || echo "No 50-config-u2f.policy"
-
-# 3. Check if running on an Intel 12th-15th Gen Hybrid CPU with shared-L2 E-core modules:
+# 2. Check if running on an Intel 12th-15th Gen Hybrid CPU with shared-L2 E-core modules:
 xl info | grep -E 'nr_cpus|threads_per_core|xen_commandline'
 ```
 
 ### Immediate Workarounds
 - **USB keyboard (`DOM0-REM-01`):** If you do **not** use a USB keyboard for `dom0`, change `qubes.InputKeyboard * sys-usb dom0 allow` in `/etc/qubes/policy.d/50-config-input.policy` to `ask` or `deny`.
-- **U2F (`XSW-07`):** Replace `target=@anyvm` on `policy.RegisterArgument +u2f.Authenticate` in `/etc/qubes/policy.d/50-config-u2f.policy` with explicit per-qube targets, and if U2F is disabled add `policy.RegisterArgument +u2f.Authenticate @anyvm @anyvm deny`.
 - **Intel Hybrid E-core L2 isolation (`MICROARCH-02`):** Separate P-cores (`Pool-0` for `dom0`/`vault`/`sys-whonix`) from 4-core shared-L2 E-core clusters (`Pool-Ecore` for `untrusted`/`sys-net`) using `xl cpupool-create` and `xl cpupool-cpu-remove`/`add` as documented in [`audit/tcb/novel-microarchitectural-flaws-qubes-xen.md`](../audit/tcb/novel-microarchitectural-flaws-qubes-xen.md).

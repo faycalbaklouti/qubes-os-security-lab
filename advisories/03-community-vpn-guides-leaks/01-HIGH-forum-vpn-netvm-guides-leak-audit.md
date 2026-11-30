@@ -12,19 +12,19 @@
 | | |
 |---|---|
 | **What this is** | A reading of four community guides against the networking code in Qubes 4.3. These are not Qubes bugs. They are gaps between what a guide sets up and what a reader may assume it protects. |
-| **Highest rating that survived review** | HIGH for one guide (the network-namespace kill switch), from source reading only. The others are MEDIUM, LOW, or not applicable to Qubes 4.3. |
-| **How it was proven** | Source reading of the guides and of `qubes-core-agent-linux`. **No leak from any guide was captured live.** One general Qubes behaviour that affects kill switches was captured live and is described at the end. |
-| **Hostile review** | Third review ([`verification/03`](../../verification/03-fable-5-2-adversarial-did-and-vpn-review.md), section 2). It refuted one claim outright and downgraded two guides. |
+| **Highest rating that survived review** | HIGH for one guide (#35168, the network-namespace kill switch), confirmed live in the second pass. The others are MEDIUM, LOW, or retracted for Qubes 4.3. |
+| **How it was proven** | First pass: source reading of the guides and of `qubes-core-agent-linux`. Second pass: guides #35168 and #19141 were set up in the live lab and their leaks captured with `tcpdump` in sys-net (traces 05 to 08); #38632 was not tested live. One general Qubes behaviour that affects kill switches was also captured live and is described at the end. |
+| **Hostile review** | Third review ([`verification/03`](../../verification/03-fable-5-2-adversarial-did-and-vpn-review.md), section 2), in the first pass. Second pass: both reviewers for all four guides; decisions in the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md) (rows VPN-35168, VPN-19141, VPN-38632, VPN-19061). |
 | **Test your own setup** | [WORKAROUNDS.md, section 2](../WORKAROUNDS.md#2-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) |
 
 ## Summary
 
 | Guide | Views | After review | In one sentence |
 |---|---:|---|---|
-| [#35168](https://forum.qubes-os.org/t/35168) WireGuard with a network-namespace kill switch | not recorded | HIGH as filed, source reading only | Restarting `sys-firewall` or changing the VPN qube's network qube can undo the kill switch until the VPN qube is restarted. |
-| [#19141](https://forum.qubes-os.org/t/19141) WireGuard VPN setup (4.2 and 4.3) | 37,589 | MEDIUM, down from HIGH | The graphical firewall method lets DNS and ping out when the tunnel is down. The guide says so and also gives a strict command-line method. |
-| [#38632](https://forum.qubes-os.org/t/38632) OpenVPN gateway (4.2, 4.3) | 4,088 | LOW, down from MEDIUM | A one-letter mistake in a systemd unit makes the kill switch load slightly late at boot. Otherwise the strongest of the four. |
-| [#19061](https://forum.qubes-os.org/t/19061) Configuring a ProxyVM VPN gateway | 27,165 | Downgraded | The guide's first line says it is for Qubes 4.1 only and points to #38632. Its commands do not work on 4.2 or 4.3. |
+| [#35168](https://forum.qubes-os.org/t/35168) WireGuard with a network-namespace kill switch | 1,735 | HIGH, LIVE-CONFIRMED (trace 05) | Changing the VPN qube's network qube undid the kill switch in the live test. A `sys-firewall` restart was not tested. |
+| [#19141](https://forum.qubes-os.org/t/19141) WireGuard VPN setup (4.2 and 4.3) | 37,589 | MEDIUM, LIVE-CONFIRMED for the GUI method (traces 06, 07) | The graphical firewall method lets DNS and ping out when the tunnel is down. The guide says so and also gives a strict command-line method. |
+| [#38632](https://forum.qubes-os.org/t/38632) OpenVPN gateway (4.2, 4.3) | 4,088 | LOW, NOT-REPRODUCED (not tested live) | A one-letter mistake in a systemd unit makes the kill switch load slightly late at boot. Otherwise the strongest of the four. |
+| [#19061](https://forum.qubes-os.org/t/19061) Configuring a ProxyVM VPN gateway | 27,165 | RETRACTED for Qubes 4.3 | The guide's first line says it is for Qubes 4.1 only and points to #38632. Its commands do not work on 4.2 or 4.3. |
 
 ## Guide by guide
 
@@ -32,7 +32,7 @@
 
 - **What the guide does:** it runs WireGuard so that forwarded traffic can only leave through the tunnel interface.
 - **What it does not cover:** when the uplink interface of the VPN qube is re-attached, Qubes runs its normal interface set-up again, and that set-up replaces the default route. This happens when `sys-firewall` restarts or when you change the VPN qube's network qube. Traffic then follows the new route outside the tunnel until the VPN qube is restarted.
-- **How sure are we:** read in the source (`network/setup-ip` replaces the default route when the uplink service restarts). Nobody captured this leak live. The original HIGH rating was kept with that caveat.
+- **How sure are we:** read in the source (`network/setup-ip` replaces the default route when the uplink service restarts). Confirmed live in the second pass: after the VPN qube's network qube was changed to sys-net and back, 154 and 116 lines leaked in sys-net, and 0 with the fix below ([trace 05](../../traces/05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt)). A `sys-firewall` restart was not tested.
 - **What to do:** in dom0, stop Qubes from installing a default route in that qube: `qvm-service sys-vpn disable-default-route on`. Add the dom0 firewall layer from the workarounds page. Then test.
 
 ### #19141: WireGuard VPN setup (4.2 and 4.3)
@@ -53,7 +53,7 @@
 ### #19061: Configuring a ProxyVM VPN gateway
 
 - **What the guide does:** it uses the older `iptables` chains that Qubes 4.1 had.
-- **Why it is not rated:** its first line says it applies to Qubes 4.1 only and sends 4.2 and 4.3 users to #38632. On 4.2 and 4.3 the chain it edits does not exist, so its DNS redirection is not installed.
+- **Retracted in the second review pass:** its first line says it applies to Qubes 4.1 only and sends 4.2 and 4.3 users to #38632. On 4.2 and 4.3 the chain it edits does not exist, so its DNS redirection is not installed.
 - **What to do:** follow the guide's own advice and use #38632.
 
 ## One general Qubes behaviour that affects every kill switch

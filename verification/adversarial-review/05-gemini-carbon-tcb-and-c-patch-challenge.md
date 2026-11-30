@@ -2,7 +2,7 @@
 
 > **Second review pass (30 November 2026):** this is a first-pass review, kept unchanged as a record. Several of its statements were later refuted or downgraded, for example coverage claims, "no remaining blockers" statements and many severity ratings. The current decision for every claim is in the [second-pass ledger](07-second-pass-hostile-review.md).
 
-**Target Host:** `<redacted-ip>` (`/srv/qubes-lab/`)
+**Target Host:** `the lab host` (`/srv/qubes-lab/`)
 **Scope:** Direct source-level verification of Xen 4.19, Linux 7.3.5 Xen backends, Stubdom QEMU/GUI, QubesDB, and Qubes Manager claims and `fix/security-hardening` patches.
 
 ## Summary Verdict Matrix

@@ -3,7 +3,7 @@
 > **Second review pass (30 November 2026):** this is a first-pass review, kept unchanged as a record. Several of its statements were later refuted or downgraded, for example coverage claims, "no remaining blockers" statements and many severity ratings. The current decision for every claim is in the [second-pass ledger](07-second-pass-hostile-review.md).
 
 **Audit Date:** 2026-11-30  
-**Target Environment:** AWS Qubes OS 4.3.2 Lab (`<redacted-ip>`, live `dom0` `/etc/qubes/policy.d/` + upstream source trees across `/srv/qubes-lab/repos/` and `/srv/qubes-lab/tcb/`)  
+**Target Environment:** AWS Qubes OS 4.3.2 Lab (`the lab host`, live `dom0` `/etc/qubes/policy.d/` + upstream source trees across `/srv/qubes-lab/repos/` and `/srv/qubes-lab/tcb/`)  
 **Audit Scope:** Whole-system seams across >=2 interacting Qubes OS packages (Networking/Firewall/Whonix/DispVM Preload/Suspend; VM-to-`dom0` Producer-vs-Consumer Sanitization; Qrexec Policy Defaults vs Service Handlers).
 
 ---

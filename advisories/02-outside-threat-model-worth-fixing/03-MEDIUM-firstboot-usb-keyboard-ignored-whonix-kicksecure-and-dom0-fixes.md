@@ -1,6 +1,23 @@
-# Firstboot USB Keyboard Trust Ignored, Whonix/Kicksecure Tag Bail-Out, U2F Policy Scope & Remaining `dom0` Fixes
+# Firstboot ignores the USB-keyboard choice; smaller dom0 packaging and policy fixes
 
 > **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** The firstboot USB-keyboard choice is really ignored (DOM0-REM-01, MEDIUM), but this was not shown on a live first boot. The other items need dom0 administrator actions or non-default setups, or have no security impact (XSW-04, XSW-08, DOM0-REM-02, DOM0-REM-03, DOM0-BOM-01, DOM0-BOM-03). **The U2F policy claim (XSW-07) is retracted:** it is upstream's intended design, and its patch hunk was removed. The "100%" coverage statements in this file are retracted too. Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
+
+## Status after the second review pass
+
+| | |
+|---|---|
+| **Severity** | MEDIUM for the firstboot USB keyboard (DOM0-REM-01), rated MEDIUM by both reviewers; the other items LOW or no security impact demonstrated. The first pass rated several of them HIGH. |
+| **Qubes threat model** | Outside. The firstboot bug is real but was not shown on a live first boot. XSW-04, DOM0-BOM-01, DOM0-REM-02 and DOM0-REM-03 need a dom0 administrator action or a non-default setup. XSW-08 and DOM0-BOM-03 are styled text with no security impact demonstrated. The U2F policy claim (XSW-07) is retracted. |
+| **How it was shown** | Source reading and unit tests. Nothing on this page was shown on a live system. The first pass's "100%" coverage statement is retracted. |
+| **Reviews** | Both reviewers ([second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md), rows DOM0-REM-01 to DOM0-REM-03, XSW-04, XSW-07, XSW-08, DOM0-BOM-01 and DOM0-BOM-03). |
+| **Fix** | [`qubes-anaconda-addon.patch`](../../patches/qubes-anaconda-addon.patch), [`qubes-core-admin-addon-whonix.patch`](../../patches/qubes-core-admin-addon-whonix.patch), [`qubes-desktop-linux-manager.patch`](../../patches/qubes-desktop-linux-manager.patch) (its U2F changes were removed), [`qubes-mgmt-salt.patch`](../../patches/qubes-mgmt-salt.patch), [`qubes-repo-templates.patch`](../../patches/qubes-repo-templates.patch), [`qubes-manager.patch`](../../patches/qubes-manager.patch). The Tor patch was removed. |
+| **Workaround** | [WORKAROUNDS.md, section 9](../WORKAROUNDS.md#9-firstboot-usb-keyboard-and-optional-e-core-isolation) |
+
+## First-pass text, superseded, kept for the record
+
+> The text below is the first-pass advisory as published before the second review pass. Its ratings, threat-model placement, proof claims and patch descriptions are out of date. Where it disagrees with the status above, the status above is correct.
+
+### First-pass title: Firstboot USB Keyboard Trust Ignored, Whonix/Kicksecure Tag Bail-Out, U2F Policy Scope & Remaining `dom0` Fixes
 
 | | |
 |---|---|
@@ -10,7 +27,7 @@
 | **Interacting Packages** | `qubes-anaconda-addon`, `qubes-core-admin-addon-whonix`, `qubes-desktop-linux-manager`, `qubes-mgmt-salt`, `qubes-repo-templates`, `qubes-manager`, `qubes-app-linux-tor` |
 | **Verified Fix** | [`patches/qubes-anaconda-addon.patch`](../../patches/qubes-anaconda-addon.patch), [`patches/qubes-core-admin-addon-whonix.patch`](../../patches/qubes-core-admin-addon-whonix.patch), [`patches/qubes-desktop-linux-manager.patch`](../../patches/qubes-desktop-linux-manager.patch), [`patches/qubes-mgmt-salt.patch`](../../patches/qubes-mgmt-salt.patch), [`patches/qubes-repo-templates.patch`](../../patches/qubes-repo-templates.patch), [`patches/qubes-manager.patch`](../../patches/qubes-manager.patch), [`patches/qubes-app-linux-tor.patch` (withdrawn)](../../patches/WITHDRAWN.md) |
 
-## Plain-English summary
+### Plain-English summary
 
 Completing 100% coverage of every Qubes-owned SRPM installed in `dom0` and auditing cross-package policy interactions uncovered six concrete security defects that affect real Qubes OS 4.3.2 installations:
 
@@ -33,7 +50,7 @@ Completing 100% coverage of every Qubes-owned SRPM installed in `dom0` and audit
 6. **Template repository RPM overwrites user Tor `.onion` mirror settings on update (`DOM0-REM-03` — MEDIUM):**
    `qubes-repo-templates` (`rpm_spec/qubes-repo-templates.spec.in:26`) installs `/etc/qubes/repo-templates/qubes-templates.repo` without `%config(noreplace)` (confirmed on live `dom0`), silently reverting Tor `.onion` template repository URLs back to clearnet URLs whenever the package updates.
 
-## Am I affected? (Safe `dom0` self-checks)
+### Am I affected? (Safe `dom0` self-checks)
 
 ```bash
 # 1. Check if Firstboot left unprompted USB keyboard access to dom0 enabled:

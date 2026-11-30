@@ -10,7 +10,7 @@
 | Author / trailer | `faycalbaklouti <faycalbaklouti@users.noreply.github.com>`, `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>` |
 | Patch | `/srv/qubes-lab/patches/qubes-gui-agent-linux.patch` (71271 bytes, `git format-patch -1`; `git apply --check` succeeds on `main`) |
 | Source report | `/srv/qubes-lab/reports/phase1/gui-agent.md` |
-| Host / toolchain | AWS lab host <redacted-ip>, Linux 7.0.0-1018-aws x86_64, gcc 13.3.0, pytest 7.4.4, PipeWire 1.0.5, PulseAudio 16.1 |
+| Host / toolchain | AWS lab host the lab host, Linux 7.0.0-1018-aws x86_64, gcc 13.3.0, pytest 7.4.4, PipeWire 1.0.5, PulseAudio 16.1 |
 | External headers | `qubes-gui-common` `f8237f6` (protocol + tray defs), `qubes-core-vchan-xen` `6a629c8` (`libvchan.h`), `qubes-core-qubesdb/include` |
 | Raw logs | `/srv/qubes-lab/build/gui-agent-logs/{pre-*.log,post-check.log}` |
 

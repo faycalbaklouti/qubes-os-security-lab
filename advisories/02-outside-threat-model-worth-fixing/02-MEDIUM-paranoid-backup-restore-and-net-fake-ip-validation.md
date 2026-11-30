@@ -1,6 +1,23 @@
-# Paranoid Backup Restore Privilege Persistence & `net.fake-ip` `sys-firewall` `nftables` Injection
+# Paranoid backup restore keeps some settings, and `net.fake-ip` values are not validated
 
 > **Second review pass (30 November 2026): moved out of the Qubes threat-model folder; the CRITICAL rating is withdrawn.** Both reviewers confirmed that a paranoid restore keeps some settings and the `backup-restore-mgmt` tag (XSW-01), but the leftover Admin API rights reach only `admin.vm.List` and `admin.vm.Create.*`, and this was not shown on a live system. `net.fake-ip` values are not validated (XSW-02), but they reach only that qube's own network rules; no security impact was shown. The reworked [`qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) lets only dom0 set or remove `backup-restore-*` tags. Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
+
+## Status after the second review pass
+
+| | |
+|---|---|
+| **Severity** | MEDIUM for the paranoid restore (XSW-01), the highest rating a reviewer gave; LOW and no security impact demonstrated for `net.fake-ip` (XSW-02). The first pass rated this CRITICAL; that rating is withdrawn. |
+| **Qubes threat model** | Outside. A paranoid restore keeps some settings and the `backup-restore-mgmt` tag, but the leftover Admin API rights reach only `admin.vm.List` and `admin.vm.Create.*`, and this was not shown on a live system. `net.fake-ip` values are not validated, but they reach only that qube's own network rules. |
+| **How it was shown** | Source reading by both reviewers. Anyone can check the missing `net.fake-ip` validation: in dom0, `qvm-features <qube> net.fake-ip not-an-address` exits 0. No live test of a paranoid restore was run: every model refused it. |
+| **Reviews** | Both reviewers: XSW-01 downgraded, XSW-02 placed outside the threat model ([second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md)). |
+| **Fix** | [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) lets only dom0 set or remove `backup-restore-*` tags and makes the `net.fake-*` validators run; [`patches/qubes-core-admin-client.patch`](../../patches/qubes-core-admin-client.patch); [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch) rejects a mapped address that is not IPv4. All were rebuilt or repaired and re-tested in the second pass. |
+| **Workaround** | [WORKAROUNDS.md, section 7](../WORKAROUNDS.md#7-paranoid-backup-restore-limit-what-a-restore-may-set-and-check-netfake-ip): hardening, not a fix for a shown attack |
+
+## First-pass text, superseded, kept for the record
+
+> The text below is the first-pass advisory as published before the second review pass. Its ratings, threat-model placement, proof claims and patch descriptions are out of date. Where it disagrees with the status above, the status above is correct.
+
+### First-pass title: Paranoid Backup Restore Privilege Persistence & `net.fake-ip` `sys-firewall` `nftables` Injection
 
 | | |
 |---|---|
@@ -10,7 +27,7 @@
 | **Interacting Packages** | `qubes-core-admin`, `qubes-core-admin-client`, `qubes-core-agent-linux` |
 | **Verified Fix** | [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch), [`patches/qubes-core-admin-client.patch`](../../patches/qubes-core-admin-client.patch), [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch) |
 
-## Plain-English summary
+### Plain-English summary
 
 Two cross-package defects combine to break Qubes OS's `--paranoid-mode` untrusted-backup isolation and allow arbitrary `nftables` ruleset injection inside `sys-firewall`:
 
@@ -20,7 +37,7 @@ Two cross-package defects combine to break Qubes OS's `--paranoid-mode` untruste
 2. **Dead IPv4 validation handlers in `qubes-core-admin` let unvalidated `net.fake-ip` values inject `nftables` rules into `sys-firewall` (`XSW-02`):**
    `qubes-core-admin/qubes/vm/mix/net.py:689-735` registers five handlers under `"feature-pre-set:net.fake-ip"`, `"feature-pre-set:net.fake-gateway"`, `"feature-pre-set:net.fake-netmask"`, `"feature-set:net.fake-ip"`, and `"feature-set:ipv6"`. However, `qubes/features.py:71,87` fires `"domain-feature-pre-set:*"` and `"domain-feature-set:*"` (with `feature=`, `value=`, not `name=`, `newvalue=`). All five handlers are completely dead code. Any caller with `admin.vm.feature.Set` (including a `--paranoid-mode` restore VM) can write arbitrary strings into `net.fake-ip`, which `dom0` copies to `sys-firewall`'s QubesDB (`/mapped-ip/<ip>/visible-ip`) and `vif-route-qubes` -> `vif-qubes-nat.sh:77` interpolates **unquoted** inside `netns nft "table netdev antispoof { ... ip saddr $appvm_ip ... }"`.
 
-## Live Qubes OS 4.3.2 (`latest + security-testing`) Verification
+### Live Qubes OS 4.3.2 (`latest + security-testing`) Verification
 
 Confirmed directly on the running Qubes OS 4.3.2 `dom0` lab (2026-11-30):
 
@@ -38,7 +55,7 @@ ACCEPTED_PAYLOAD=10.0.0.1 accept; } #
 $ qvm-features -D vault net.fake-ip
 ```
 
-## Am I affected? (Safe `dom0` self-check)
+### Am I affected? (Safe `dom0` self-check)
 
 ```bash
 # Check 1: Are any restored qubes unexpectedly carrying backup-restore-mgmt or invalid net.fake-ip?
@@ -54,9 +71,9 @@ grep -n 'feature-pre-set:net.fake-ip' /usr/lib/python3.*/site-packages/qubes/vm/
 
 If Check 2 prints `@qubes.events.handler("feature-pre-set:net.fake-ip")` (without `domain-`), your system is affected.
 
-## Immediate Workaround & Fix
+### Immediate Workaround & Fix
 
-See [Workaround #7 in `advisories/WORKAROUNDS.md`](../WORKAROUNDS.md#7-harden-paranoid-backup-restore-policy-and-verify-netfake-ip-01-critical) for the drop-in `/etc/qubes/policy.d/30-hardened-backup-restore.policy` rule set you can deploy today without patching RPMs.
+See [Workaround #7 in `advisories/WORKAROUNDS.md`](../WORKAROUNDS.md#7-paranoid-backup-restore-limit-what-a-restore-may-set-and-check-netfake-ip) for the drop-in `/etc/qubes/policy.d/30-hardened-backup-restore.policy` rule set you can deploy today without patching RPMs.
 
 Permanent fixes in this repository:
 - [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch): Denies privileged tags (`backup-restore-*`, `anon-gateway`, `whonix-updatevm`), sensitive features (`internal`, `whonix-*`, `net.fake-*`), and dangerous properties (`autostart`, `virt_mode`, `kernel`, `provides_network`) in `85-admin-backup-restore.policy`, and fixes all 5 dead handlers in `qubes/vm/mix/net.py` to `domain-feature-pre-set:*` / `domain-feature-set:*` with strict `ipaddress.IPv4Address` validation.
