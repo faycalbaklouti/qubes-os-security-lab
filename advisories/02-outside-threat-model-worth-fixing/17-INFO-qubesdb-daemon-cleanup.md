@@ -4,17 +4,17 @@
 
 | | |
 |---|---|
-| **Severity** | LOW, code hygiene. An earlier MEDIUM label and "in threat model" placement were rejected by two reviews. |
+| **Severity** | INFO, code hygiene. An earlier MEDIUM label and "in threat model" placement were rejected by two reviews. |
 | **Why this is not a security bulletin** | The two headline claims turned out to be wrong. What remains cannot be reached by a qube in a harmful way: each qube has its own daemon in dom0, so the worst case is that a qube breaks its own channel. |
 | **How it was proven** | A C test harness built with AddressSanitizer and UBSan. Not reproduced on the live Qubes lab. |
 | **Hostile review** | Covered by the first and second reviews ([`verification/01`](../../verification/01-fable-5-2-adversarial-qsb-review.md), [`verification/02`](../../verification/02-gemini-4-carbon-c-boundary-review.md)). |
-| **Fix** | [`patches/qubes-core-qubesdb.patch`](../../patches/WITHDRAWN.md) |
+| **Fix** | [`patches/qubes-core-qubesdb.patch` (withdrawn)](../../patches/WITHDRAWN.md) |
 
 ## Plain-English summary
 
 QubesDB is a small key and value store that dom0 uses to hand settings to each qube. The first audit of its daemon reported two memory-safety problems reachable from a qube. Both hostile reviews checked them and found they do not happen in the real program. This page records that, and lists the minor clean-ups that are still worth taking.
 
-The one real problem found in this daemon is different: a qube can make its dom0 helper grow without limit. It was found later, by the second review, and is described in [the dom0 denial-of-service advisory](../01-in-qubes-threat-model-qsb/07-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md). Subsequent remediation (`744b162`) updated `patches/qubes-core-qubesdb.patch` to fix that DoS as well (16 MiB buffer/DB quotas, `QDB_MAX_WATCHES 4096`, and checked `buffer_append()` callers, verified by `PASS_QUBESDB_CAPS_ASAN`).
+The one real problem found in this daemon is different: a qube can make its dom0 helper grow without limit. It was found later, by the second review, and is described in [the dom0 denial-of-service advisory](06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md). Subsequent remediation (`744b162`) updated `patches/qubes-core-qubesdb.patch` to fix that DoS as well (16 MiB buffer/DB quotas, `QDB_MAX_WATCHES 4096`, and checked `buffer_append()` callers, verified by `PASS_QUBESDB_CAPS_ASAN`).
 
 ## Refuted claims
 
@@ -28,12 +28,11 @@ The one real problem found in this daemon is different: a qube can make its dom0
 | What | Result of review |
 |---|---|
 | A copy from a null pointer when memory runs out while replacing a value. | The daemon already exits on out-of-memory. Same outcome. Hygiene. |
-| A zero-length copy from a null pointer. | Undefined by the C standard, harmless in practice. Hygiene. |
 | A key that fills its whole field without a terminator is silently cut. | Fixed by the patch. |
 
 ## Fix and how it was tested
 
-[`patches/qubes-core-qubesdb.patch`](../../patches/WITHDRAWN.md) (commit `b24b35c`, 5 files).
+[`patches/qubes-core-qubesdb.patch` (withdrawn)](../../patches/WITHDRAWN.md) (commit `b24b35c`, 5 files).
 
 [`patches/qubesdb-linux-utils-evidence.md`](../../patches/qubesdb-linux-utils-evidence.md) records the first version (commit `8364db1`): 5 of 14 harness cases pass before, 14 of 14 after. The published patch is a later revision. Note that the "before" failures include the refuted case above.
 

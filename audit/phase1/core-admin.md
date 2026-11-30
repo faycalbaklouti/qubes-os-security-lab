@@ -1,4 +1,4 @@
-> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [dom0 denial of service](../../advisories/01-in-qubes-threat-model-qsb/07-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md) and [dom0 `qubesd`](../../advisories/02-outside-threat-model-worth-fixing/04-MEDIUM-dom0-qubesd-startup-and-save-failures.md).
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [dom0 denial of service](../../advisories/02-outside-threat-model-worth-fixing/06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md) and [dom0 `qubesd`](../../advisories/02-outside-threat-model-worth-fixing/11-LOW-dom0-qubesd-startup-and-save-failures.md).
 
 # Phase 1 review: qubes-core-admin, qubes-core-admin-linux
 

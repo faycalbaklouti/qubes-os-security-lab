@@ -1,45 +1,44 @@
 # Advisories
 
-> **Second review pass (30 November 2026):** no finding meets the bar for a Qubes Security Bulletin, so nothing in [`01-in-qubes-threat-model-qsb/`](01-in-qubes-threat-model-qsb/) stands as published: each file there opens with its decision. Live VPN guide results are in [`03-community-vpn-guides-leaks/`](03-community-vpn-guides-leaks/). Ranked summary: the [main README](../README.md).
+> **Second review pass (30 November 2026):** no finding meets the bar for a Qubes Security Bulletin. The seven pages that were in [`01-in-qubes-threat-model-qsb/`](01-in-qubes-threat-model-qsb/README.md) are now in [`02-outside-threat-model-worth-fixing/`](02-outside-threat-model-worth-fixing/), ranked again with the pages already there, and each opens with its decision. The first folder's [README](01-in-qubes-threat-model-qsb/README.md) says where each one went. Live VPN guide results are in [`03-community-vpn-guides-leaks/`](03-community-vpn-guides-leaks/). Ranked summary: the [main README](../README.md).
 
 The findings are sorted into three folders by how they relate to the Qubes threat model. Inside each folder, file names start with a rank and a severity, so the most serious item is listed first.
 
-New here? Read the seven pages in the first folder (sorted most critical first), then [WORKAROUNDS.md](WORKAROUNDS.md) to test your own system.
+New here? Read the first pages of the second folder (sorted most important first), then [WORKAROUNDS.md](WORKAROUNDS.md) to test your own system.
 
 ## 1. Inside the Qubes threat model
 
-Folder: [`01-in-qubes-threat-model-qsb/`](01-in-qubes-threat-model-qsb/)
+Folder: [`01-in-qubes-threat-model-qsb/`](01-in-qubes-threat-model-qsb/README.md)
 
 Only issues where one qube can affect another qube or dom0 in a common Qubes 4.3 setup, and which held up when a hostile reviewer tried to refute them. These are the candidates for a Qubes Security Bulletin. None of them is an official bulletin.
 
-| File | In one sentence | How it was proven |
-|---|---|---|
-| [01-CRITICAL Paranoid restore & `net.fake-ip`](01-in-qubes-threat-model-qsb/01-CRITICAL-paranoid-backup-restore-and-net-fake-ip-nft-injection.md) | Untrusted `--paranoid-mode` backups can persist `backup-restore-mgmt` rights in hidden autostart PV qubes and inject `nftables` rules via dead `net.fake-ip` handlers. | **Live on Qubes 4.3.2 `dom0`** + `pytest` (`3/3 PASS`) |
-| [02-HIGH `qubes.StartApp` & preload firewall](01-in-qubes-threat-model-qsb/02-HIGH-startapp-app-dispvm-sandbox-bypass-and-preload-firewall.md) | `service.app-dispvm.<app>` silently fails open for app IDs > 37 chars (`bytes == str`), and preloaded DispVMs keep stale `sys-firewall` rules/tags. | **Live on Qubes 4.3.2 `personal`** + `pytest` (`5/5 PASS`) |
-| [03-HIGH Firstboot USB kbd, Whonix/U2F & `dom0`](01-in-qubes-threat-model-qsb/03-HIGH-firstboot-usb-keyboard-ignored-whonix-kicksecure-and-u2f-policy.md) | Firstboot ignores unchecking USB keyboard trust, Whonix+Kicksecure mutually bail out, Global Config U2F grants `@anyvm` `RegisterArgument`, and Salt/template-repo isolation gaps. | Live `dom0` policy/RPM check + `pytest` (`10/10 PASS`) |
-| [04-MEDIUM Split-GPG](01-in-qubes-threat-model-qsb/04-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md) | A client qube can make the key vault trust the wrong key, or crash it. | Real GnuPG test and sanitizer harness |
-| [05-MEDIUM Clipboard](01-in-qubes-threat-model-qsb/05-MEDIUM-gui-daemon-stale-clipboard-injection.md) | A qube you once copied from can later plant its own text in the Qubes clipboard. | Sanitizer harness around the real source |
-| [06-MEDIUM Firewall](01-in-qubes-threat-model-qsb/06-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md) | Stopping or restarting `qubes-firewall` lets blocked qubes reach the network. | **Live on Qubes 4.3.2** with packet captures + `29/29 PASS` |
-| [07-MEDIUM `dom0` availability](01-in-qubes-threat-model-qsb/07-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md) | One qube can freeze `qmemman` or exhaust `dom0` RAM via `qubesdb-daemon`. | **`qmemman` live on Qubes 4.3.2**; QubesDB caps ASan PASS |
+As of 30 November 2026 this folder holds no advisories. Its [README](01-in-qubes-threat-model-qsb/README.md) lists where each former page went.
 
 ## 2. Outside the threat model, still worth fixing
 
 Folder: [`02-outside-threat-model-worth-fixing/`](02-outside-threat-model-worth-fixing/)
 
-Real bugs that are not bulletin material: they stay inside one qube, need the dom0 user to make a mistake, need a feature that is off by default, or only affect reliability. Each page has a line saying why.
+Real bugs that are not bulletin material: they stay inside one qube, need the dom0 user to make a mistake, need a feature that is off by default, or only affect reliability. Each page has a line saying why. Pages 01 to 07 were in the first folder until the second review pass.
 
 | File | In one sentence |
 |---|---|
-| [01 Xen fixes](02-outside-threat-model-worth-fixing/01-MEDIUM-xen-hypervisor-and-toolstack-fixes.md) | Eight bugs in Xen 4.19.6-6 and its dom0 tools, fixed in one patch series |
-| [02 GUI agent](02-outside-threat-model-worth-fixing/02-MEDIUM-gui-agent-in-qube-memory-safety.md) | An app inside a qube can corrupt memory in that qube's root-owned display helper |
-| [03 dom0 stability](02-outside-threat-model-worth-fixing/03-MEDIUM-dom0-libvirt-kernel-stubdom-stability.md) | A dom0 panic on suspend with a half-initialised PCI device, and two parsing bugs |
-| [04 dom0 `qubesd`](02-outside-threat-model-worth-fixing/04-MEDIUM-dom0-qubesd-startup-and-save-failures.md) | A bad name or control character can stop `qubesd` from starting or saving |
-| [05 Backup and tools](02-outside-threat-model-worth-fixing/05-LOW-backup-restore-gpt-and-salt-update-error-handling.md) | Backup restore, disk tools and Salt updates report errors as success |
-| [06 U2F and USB](02-outside-threat-model-worth-fixing/06-LOW-u2f-proxy-and-usb-proxy.md) | A "disable" switch that is ignored, and robustness bugs |
-| [07 Split-GPG2](02-outside-threat-model-worth-fixing/07-LOW-split-gpg2-and-gpg-sign-filter-fixes.md) | Small gaps in what Split-GPG2 and the signing helper accept |
-| [08 Whonix](02-outside-threat-model-worth-fixing/08-LOW-whonix-wrong-netvm-safety-rails.md) | Safety rails against connecting an anonymous qube to the wrong network |
-| [09 qrexec](02-outside-threat-model-worth-fixing/09-LOW-qrexec-policy-and-daemon-robustness.md) | An interrupted policy save can block all inter-qube calls |
-| [10 QubesDB](02-outside-threat-model-worth-fixing/10-LOW-qubesdb-daemon-cleanup.md) | Two claims refuted, a few clean-ups kept |
+| [01 `qubes.StartApp` and preloaded disposables](02-outside-threat-model-worth-fixing/01-MEDIUM-startapp-app-dispvm-check-and-preload-firewall.md) | Disposables preloaded before you tighten their template's firewall keep the old rules (shown live), and the `qubes.StartApp` check fails for app IDs over 37 characters |
+| [02 Paranoid restore and `net.fake-ip`](02-outside-threat-model-worth-fixing/02-MEDIUM-paranoid-backup-restore-and-net-fake-ip-validation.md) | A paranoid restore keeps some settings and a management tag, and `net.fake-ip` values are not validated; not shown live |
+| [03 Firstboot, Whonix and Kicksecure, dom0 fixes](02-outside-threat-model-worth-fixing/03-MEDIUM-firstboot-usb-keyboard-ignored-whonix-kicksecure-and-dom0-fixes.md) | The firstboot USB-keyboard choice is ignored, plus items that need dom0 actions; the U2F policy claim is retracted |
+| [04 Clipboard](02-outside-threat-model-worth-fixing/04-MEDIUM-gui-daemon-stale-clipboard-injection.md) | A qube you once copied from can later refill the clipboard for the next paste; shown only in a test harness |
+| [05 Firewall stop and restart](02-outside-threat-model-worth-fixing/05-LOW-qubes-firewall-stop-and-restart-ip-leak.md) | Stopping or restarting `qubes-firewall` lets blocked qubes reach the network (shown live); it needs root in the firewall qube |
+| [06 qmemman and QubesDB](02-outside-threat-model-worth-fixing/06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md) | A bad memory value stops dom0 memory balancing, and the QubesDB daemon has no size limits; availability only |
+| [07 Split-GPG](02-outside-threat-model-worth-fixing/07-LOW-split-gpg-vault-crash-and-trust-poisoning.md) | A client qube can change the vault's stored trust data or hit a header bug; both limited, neither shown live |
+| [08 Xen fixes](02-outside-threat-model-worth-fixing/08-LOW-xen-hypervisor-and-toolstack-fixes.md) | Bugs in Xen 4.19.6-6 and its dom0 tools: five in non-default or dom0-only paths, one unreachable, one unverified, one retracted |
+| [09 GUI agent](02-outside-threat-model-worth-fixing/09-LOW-gui-agent-in-qube-memory-safety.md) | An app inside a qube can corrupt memory in that qube's root-owned display helper |
+| [10 dom0 stability](02-outside-threat-model-worth-fixing/10-LOW-dom0-libvirt-kernel-stubdom-stability.md) | A dom0 panic on suspend with a half-initialised PCI device, and two parsing bugs |
+| [11 dom0 `qubesd`](02-outside-threat-model-worth-fixing/11-LOW-dom0-qubesd-startup-and-save-failures.md) | A bad name or control character can stop `qubesd` from starting or saving |
+| [12 Backup and tools](02-outside-threat-model-worth-fixing/12-LOW-backup-restore-gpt-and-salt-update-error-handling.md) | Backup restore, disk tools and Salt updates report errors as success |
+| [13 U2F and USB](02-outside-threat-model-worth-fixing/13-LOW-u2f-proxy-and-usb-proxy.md) | A "disable" switch that is ignored, and robustness bugs |
+| [14 Split-GPG2](02-outside-threat-model-worth-fixing/14-LOW-split-gpg2-and-gpg-sign-filter-fixes.md) | Small gaps in what Split-GPG2 and the signing helper accept |
+| [15 Whonix](02-outside-threat-model-worth-fixing/15-LOW-whonix-wrong-netvm-safety-rails.md) | Safety rails against connecting an anonymous qube to the wrong network |
+| [16 qrexec](02-outside-threat-model-worth-fixing/16-LOW-qrexec-policy-and-daemon-robustness.md) | An interrupted policy save can block all inter-qube calls |
+| [17 QubesDB](02-outside-threat-model-worth-fixing/17-INFO-qubesdb-daemon-cleanup.md) | Two claims refuted, a few clean-ups kept |
 
 ## 3. Community VPN guides
 

@@ -1,4 +1,4 @@
-> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [Whonix safety rails](../../advisories/02-outside-threat-model-worth-fixing/08-LOW-whonix-wrong-netvm-safety-rails.md).
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [Whonix safety rails](../../advisories/02-outside-threat-model-worth-fixing/15-LOW-whonix-wrong-netvm-safety-rails.md).
 
 # Phase 2 - Qubes-Whonix / sys-whonix / Tor ProxyVM leak review
 

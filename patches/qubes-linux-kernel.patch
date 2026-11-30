@@ -1,0 +1,2691 @@
+From 2b45fb4e93d67cc16d01898b7817e7dca00d1b4d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:33:00 +0000
+Subject: [PATCH 1/9] xen-pciback-pm-suspend.patch: skip devices without driver
+ data
+
+xen_pcibk_suspend_noirq() dereferenced the driver data unconditionally.
+A device can stay bound to pciback with NULL drvdata (e.g.
+pcistub_init_device() failing for a device seized at boot via
+xen-pciback.hide=), and the next dom0 suspend then oopses in the noirq
+phase, which panics with CONFIG_PANIC_ON_OOPS=y. Return early when
+there is no driver data, like the sysfs handlers of the same patch do.
+
+Add a pytest test that compiles the suspend callback from the patch
+under ASan/UBSan, and a hunk line count check for all patches.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ tests/test_pciback_pm_suspend.py | 129 +++++++++++++++++++++++++++++++
+ xen-pciback-pm-suspend.patch     |  19 +++--
+ 2 files changed, 140 insertions(+), 8 deletions(-)
+ create mode 100644 tests/test_pciback_pm_suspend.py
+
+diff --git a/tests/test_pciback_pm_suspend.py b/tests/test_pciback_pm_suspend.py
+new file mode 100644
+index 0000000..a91674a
+--- /dev/null
++++ b/tests/test_pciback_pm_suspend.py
+@@ -0,0 +1,129 @@
++# Checks for xen-pciback-pm-suspend.patch and the unified-diff integrity of
++# all patches. The suspend callback added by the patch is extracted from the
++# .patch file and compiled against minimal kernel stubs under ASan/UBSan.
++
++import os
++import re
++import subprocess
++import textwrap
++
++import pytest
++
++REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++PATCH = "xen-pciback-pm-suspend.patch"
++HUNK_RE = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
++
++
++def read_patch(name):
++    with open(os.path.join(REPO, name), encoding="utf-8") as f:
++        return f.read().splitlines()
++
++
++@pytest.mark.parametrize("name", sorted(
++    n for n in os.listdir(REPO) if n.endswith(".patch")))
++def test_patch_hunk_line_counts(name):
++    lines = read_patch(name)
++    i = 0
++    hunks = 0
++    while i < len(lines):
++        m = HUNK_RE.match(lines[i])
++        if not m:
++            i += 1
++            continue
++        hunks += 1
++        old = int(m.group(1) or 1)
++        new = int(m.group(2) or 1)
++        i += 1
++        while old > 0 or new > 0:
++            line = lines[i]
++            if line.startswith("\\"):
++                i += 1
++                continue
++            tag = line[:1]
++            if tag == " " or line == "":
++                old -= 1
++                new -= 1
++            elif tag == "-":
++                old -= 1
++            elif tag == "+":
++                new -= 1
++            else:
++                pytest.fail("%s:%d: unexpected hunk line %r" % (name, i + 1, line))
++            assert old >= 0 and new >= 0, "%s:%d: hunk too long" % (name, i + 1)
++            i += 1
++    assert hunks > 0
++
++
++HARNESS = r'''
++    #include <stddef.h>
++    #include <stdio.h>
++
++    struct device { int unused; };
++    struct pci_dev {
++        struct device dev;
++        void *drvdata;
++        int skip_bus_pm;
++        int current_state;
++        int saved;
++        int prepared;
++    };
++    struct xen_pcibk_dev_data { int pm_suspend; int pm_suspend_force; };
++
++    #define to_pci_dev(d) \
++        ((struct pci_dev *)((char *)(d) - offsetof(struct pci_dev, dev)))
++    static void *pci_get_drvdata(struct pci_dev *p) { return p->drvdata; }
++    static void pci_save_state(struct pci_dev *p) { p->saved = 1; }
++    static int pci_power_manageable(struct pci_dev *p) { (void)p; return 1; }
++    static int pci_prepare_to_sleep(struct pci_dev *p)
++    {
++        p->prepared = 1;
++        p->current_state = 3;
++        return 0;
++    }
++    static const char *pci_power_name(int s) { return s == 3 ? "D3hot" : "D0"; }
++    #define pci_info(p, ...) ((void)(p), printf(__VA_ARGS__))
++    #define pci_err(p, ...) ((void)(p), printf(__VA_ARGS__))
++
++    #include "fragment.inc"
++
++    int main(void)
++    {
++        struct pci_dev unbound = { .drvdata = NULL };
++        struct xen_pcibk_dev_data data = { .pm_suspend = 1 };
++        struct pci_dev bound = { .drvdata = &data };
++
++        if (xen_pcibk_suspend_noirq(&unbound.dev) != 0 || !unbound.saved ||
++            unbound.prepared) {
++            fprintf(stderr, "device without drvdata mishandled\n");
++            return 1;
++        }
++        if (xen_pcibk_suspend_noirq(&bound.dev) != 0 || !bound.prepared) {
++            fprintf(stderr, "opted-in device not suspended\n");
++            return 1;
++        }
++        data.pm_suspend = 0;
++        bound.prepared = 0;
++        if (xen_pcibk_suspend_noirq(&bound.dev) != 0 || bound.prepared) {
++            fprintf(stderr, "device suspended without opt-in\n");
++            return 1;
++        }
++        puts("pciback suspend OK");
++        return 0;
++    }
++'''
++
++
++def test_suspend_noirq_handles_missing_drvdata(tmp_path):
++    lines = read_patch(PATCH)
++    start = lines.index("+static int xen_pcibk_suspend_noirq(struct device *dev) {")
++    end = lines.index("+}", start)
++    (tmp_path / "fragment.inc").write_text(
++        "\n".join(line[1:] for line in lines[start:end + 1]) + "\n")
++    (tmp_path / "harness.c").write_text(textwrap.dedent(HARNESS))
++    exe = tmp_path / "harness"
++    subprocess.run(["gcc", "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra",
++                    "-Werror", "-fsanitize=address,undefined",
++                    "-fno-sanitize-recover=all", "-I", str(tmp_path),
++                    str(tmp_path / "harness.c"), "-o", str(exe)], check=True)
++    res = subprocess.run([str(exe)], capture_output=True, text=True)
++    assert res.returncode == 0, res.stdout + res.stderr
+diff --git a/xen-pciback-pm-suspend.patch b/xen-pciback-pm-suspend.patch
+index a1ee8ff..d9f5ee8 100644
+--- a/xen-pciback-pm-suspend.patch
++++ b/xen-pciback-pm-suspend.patch
+@@ -32,9 +32,9 @@ that since the root ports are bridges they can never be actually
+ passedthrough, they are just assigned to pciback. This way we can spare
+ the effort to write another dummy driver.
+ ---
+- drivers/xen/xen-pciback/pci_stub.c | 165 +++++++++++++++++++++++++++++
++ drivers/xen/xen-pciback/pci_stub.c | 168 +++++++++++++++++++++++++++++
+  drivers/xen/xen-pciback/pciback.h  |   2 +
+- 2 files changed, 167 insertions(+)
++ 2 files changed, 170 insertions(+)
+ 
+ diff --git a/drivers/xen/xen-pciback/pci_stub.c b/drivers/xen/xen-pciback/pci_stub.c
+ index e34b623e4b41..c5570bca0d60 100644
+@@ -48,7 +48,7 @@ index e34b623e4b41..c5570bca0d60 100644
+  
+  #define PCISTUB_DRIVER_NAME "pciback"
+  
+-@@ -978,6 +979,37 @@ static void xen_pcibk_error_resume(struct pci_dev *dev)
++@@ -978,6 +979,40 @@ static void xen_pcibk_error_resume(struct pci_dev *dev)
+  	return;
+  }
+  
+@@ -60,6 +60,9 @@ index e34b623e4b41..c5570bca0d60 100644
+ +
+ +	pci_save_state(pci_dev);
+ +
+++	if (!dev_data)
+++		return 0;
+++
+ +	if (dev_data->pm_suspend) {
+ +		if (pci_dev->skip_bus_pm || !pci_power_manageable(pci_dev)) {
+ +			if (!dev_data->pm_suspend_force) {
+@@ -86,7 +89,7 @@ index e34b623e4b41..c5570bca0d60 100644
+  /*add xen_pcibk AER handling*/
+  static const struct pci_error_handlers xen_pcibk_error_handler = {
+  	.error_detected = xen_pcibk_error_detected,
+-@@ -986,6 +1018,10 @@ static const struct pci_error_handlers xen_pcibk_error_handler = {
++@@ -986,6 +1021,10 @@ static const struct pci_error_handlers xen_pcibk_error_handler = {
+  	.resume = xen_pcibk_error_resume,
+  };
+  
+@@ -97,7 +100,7 @@ index e34b623e4b41..c5570bca0d60 100644
+  /*
+   * Note: There is no MODULE_DEVICE_TABLE entry here because this isn't
+   * for a normal device. I don't want it to be loaded automatically.
+-@@ -999,6 +1035,7 @@ static struct pci_driver xen_pcibk_pci_driver = {
++@@ -999,6 +1038,7 @@ static struct pci_driver xen_pcibk_pci_driver = {
+  	.probe = pcistub_probe,
+  	.remove = pcistub_remove,
+  	.err_handler = &xen_pcibk_error_handler,
+@@ -105,7 +108,7 @@ index e34b623e4b41..c5570bca0d60 100644
+  };
+  
+  static inline int str_to_slot(const char *buf, int *domain, int *bus,
+-@@ -1486,6 +1523,124 @@ static ssize_t allow_interrupt_control_show(struct device_driver *drv,
++@@ -1486,6 +1526,124 @@ static ssize_t allow_interrupt_control_show(struct device_driver *drv,
+  }
+  static DRIVER_ATTR_RW(allow_interrupt_control);
+  
+@@ -230,7 +233,7 @@ index e34b623e4b41..c5570bca0d60 100644
+  static void pcistub_exit(void)
+  {
+  	driver_remove_file(&xen_pcibk_pci_driver.driver, &driver_attr_new_slot);
+-@@ -1497,6 +1652,10 @@ static void pcistub_exit(void)
++@@ -1497,6 +1655,10 @@ static void pcistub_exit(void)
+  			   &driver_attr_permissive);
+  	driver_remove_file(&xen_pcibk_pci_driver.driver,
+  			   &driver_attr_allow_interrupt_control);
+@@ -241,7 +244,7 @@ index e34b623e4b41..c5570bca0d60 100644
+  	driver_remove_file(&xen_pcibk_pci_driver.driver,
+  			   &driver_attr_irq_handlers);
+  	driver_remove_file(&xen_pcibk_pci_driver.driver,
+-@@ -1590,6 +1749,12 @@ static int __init pcistub_init(void)
++@@ -1590,6 +1752,12 @@ static int __init pcistub_init(void)
+  	if (!err)
+  		err = driver_create_file(&xen_pcibk_pci_driver.driver,
+  					 &driver_attr_allow_interrupt_control);
+-- 
+2.43.0
+
+
+From 9cc6ad16f3ae170cb21c39f20e059e5734c6abe8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:33:02 +0000
+Subject: [PATCH 2/9] kernel-updater: time out the kernel.org releases request
+
+get_version_upstream() called requests.get() without a timeout, so a
+stalled connection to www.kernel.org could hang the updater
+indefinitely. Give the releases.json request a 30 s timeout.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ kernel-updater.py            |  2 +-
+ tests/test_kernel_updater.py | 58 ++++++++++++++++++++++++++++++++++++
+ 2 files changed, 59 insertions(+), 1 deletion(-)
+ create mode 100644 tests/test_kernel_updater.py
+
+diff --git a/kernel-updater.py b/kernel-updater.py
+index e2667ff..f863343 100755
+--- a/kernel-updater.py
++++ b/kernel-updater.py
+@@ -19,7 +19,7 @@ class KernelUpdaterClient:
+ 
+     def get_version_upstream(self):
+         url_releases = 'https://www.kernel.org/releases.json'
+-        r = requests.get(url_releases)
++        r = requests.get(url_releases, timeout=30)
+         latest_upstream = None
+         if 200 <= r.status_code < 300:
+             content = json.loads(r.content.decode('utf-8'))
+diff --git a/tests/test_kernel_updater.py b/tests/test_kernel_updater.py
+new file mode 100644
+index 0000000..d9f77b8
+--- /dev/null
++++ b/tests/test_kernel_updater.py
+@@ -0,0 +1,58 @@
++import importlib.util
++import json
++import os
++
++import pytest
++
++REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++
++
++@pytest.fixture
++def updater():
++    spec = importlib.util.spec_from_file_location(
++        "kernel_updater", os.path.join(REPO, "kernel-updater.py"))
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
++
++
++RELEASES = [
++    {"version": "6.18.3", "moniker": "stable", "iseol": False},
++    {"version": "6.12.60", "moniker": "longterm", "iseol": False},
++    {"version": "6.1.158", "moniker": "longterm", "iseol": False},
++    {"version": "6.6.110", "moniker": "longterm", "iseol": False},
++    {"version": "5.15.190", "moniker": "longterm", "iseol": True},
++    {"version": "6.19-rc4", "moniker": "mainline", "iseol": False},
++]
++
++
++class FakeResponse:
++    def __init__(self, releases, status_code=200):
++        self.status_code = status_code
++        self.content = json.dumps({"releases": releases}).encode()
++
++
++@pytest.fixture
++def fake_get(monkeypatch, updater):
++    calls = []
++
++    def install(releases, status_code=200):
++        def get(url, **kwargs):
++            calls.append((url, kwargs))
++            return FakeResponse(releases, status_code)
++        monkeypatch.setattr(updater.requests, "get", get)
++        return calls
++    return install
++
++
++def test_request_uses_timeout(updater, fake_get):
++    calls = fake_get(RELEASES)
++    updater.KernelUpdaterClient("6.12.1", "main").get_version_upstream()
++    assert calls[0][1].get("timeout") == 30
++
++
++def test_main_branch_takes_newest(updater, fake_get):
++    fake_get(RELEASES)
++    client = updater.KernelUpdaterClient("6.18.3", "main")
++    assert client.get_version_upstream() == "6.18.3"
++    assert client.is_update_needed() is None
+\ No newline at end of file
+-- 
+2.43.0
+
+
+From 73c3d1c9f8f2cb4f695de5ea6c4b1872a4db2cba Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:33:05 +0000
+Subject: [PATCH 3/9] kernel-updater: match a stable-X.Y branch only against
+ X.Y releases
+
+For a stable-X.Y branch, get_version_upstream() kept every release
+whose version starts with "X.Y", so stable-6.1 also matched 6.12.x and
+6.18.x and the newest of those was reported. Keep only X.Y itself and
+the X.Y.* releases.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ kernel-updater.py            |  3 ++-
+ tests/test_kernel_updater.py | 14 ++++++++++++++
+ 2 files changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/kernel-updater.py b/kernel-updater.py
+index f863343..abcc4e0 100755
+--- a/kernel-updater.py
++++ b/kernel-updater.py
+@@ -30,7 +30,8 @@ class KernelUpdaterClient:
+             if 'stable-' in self.branch:
+                 branch_version = self.branch.split('-')[1]
+                 releases = [rel for rel in releases if
+-                            rel.startswith(branch_version)]
++                            rel == branch_version or
++                            rel.startswith(branch_version + '.')]
+ 
+             latest_upstream = releases[0]
+         else:
+diff --git a/tests/test_kernel_updater.py b/tests/test_kernel_updater.py
+index d9f77b8..685f5bc 100644
+--- a/tests/test_kernel_updater.py
++++ b/tests/test_kernel_updater.py
+@@ -51,6 +51,20 @@ def test_request_uses_timeout(updater, fake_get):
+     assert calls[0][1].get("timeout") == 30
+ 
+ 
++def test_branch_matches_version_boundary(updater, fake_get):
++    fake_get(RELEASES)
++    client = updater.KernelUpdaterClient("6.1.150", "stable-6.1")
++    assert client.get_version_upstream() == "6.1.158"
++    assert client.is_update_needed() == "6.1.158"
++
++
++def test_branch_matches_exact_release(updater, fake_get):
++    fake_get([{"version": "6.1", "moniker": "stable", "iseol": False},
++              {"version": "6.10.2", "moniker": "stable", "iseol": False}])
++    client = updater.KernelUpdaterClient("6.0.9", "stable-6.1")
++    assert client.get_version_upstream() == "6.1"
++
++
+ def test_main_branch_takes_newest(updater, fake_get):
+     fake_get(RELEASES)
+     client = updater.KernelUpdaterClient("6.18.3", "main")
+-- 
+2.43.0
+
+
+From 28293942d28deeaa9e3899565009a46536df734e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:33:07 +0000
+Subject: [PATCH 4/9] kernel-updater: return None when no release matches
+
+get_version_upstream() took releases[0] unconditionally and raised
+IndexError when no stable or longterm release was left, for example
+for a branch whose version is end of life. Return None instead, which
+is_update_needed() and main() already treat as "no update".
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ kernel-updater.py            |  3 ++-
+ tests/test_kernel_updater.py | 14 +++++++++++++-
+ 2 files changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/kernel-updater.py b/kernel-updater.py
+index abcc4e0..5fd8a39 100755
+--- a/kernel-updater.py
++++ b/kernel-updater.py
+@@ -33,7 +33,8 @@ class KernelUpdaterClient:
+                             rel == branch_version or
+                             rel.startswith(branch_version + '.')]
+ 
+-            latest_upstream = releases[0]
++            if releases:
++                latest_upstream = releases[0]
+         else:
+             print('An error occurred while downloading "%s"' % url_releases)
+ 
+diff --git a/tests/test_kernel_updater.py b/tests/test_kernel_updater.py
+index 685f5bc..1cd85cd 100644
+--- a/tests/test_kernel_updater.py
++++ b/tests/test_kernel_updater.py
+@@ -65,8 +65,20 @@ def test_branch_matches_exact_release(updater, fake_get):
+     assert client.get_version_upstream() == "6.1"
+ 
+ 
++def test_branch_without_releases_returns_none(updater, fake_get):
++    fake_get(RELEASES)
++    client = updater.KernelUpdaterClient("5.4.1", "stable-5.4")
++    assert client.get_version_upstream() is None
++    assert client.is_update_needed() is None
++
++
+ def test_main_branch_takes_newest(updater, fake_get):
+     fake_get(RELEASES)
+     client = updater.KernelUpdaterClient("6.18.3", "main")
+     assert client.get_version_upstream() == "6.18.3"
+-    assert client.is_update_needed() is None
+\ No newline at end of file
++    assert client.is_update_needed() is None
++
++
++def test_empty_release_list_returns_none(updater, fake_get):
++    fake_get([])
++    assert updater.KernelUpdaterClient("6.1.1", "main").get_version_upstream() is None
+-- 
+2.43.0
+
+
+From f55918d0a374f3b8798089b266ce1b12e0332214 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:33:10 +0000
+Subject: [PATCH 5/9] Check xen-pciback config space offsets against the
+ device's size
+
+Add 0001-xen-pciback-check-config-space-offsets-against-the-d.patch.
+xen-pciback's valid_request() accepts any aligned offset the frontend
+sends, so negative offsets and offsets beyond the device's config space
+reach pci_read_config_*() and, for a device in permissive mode,
+pci_write_config_*(). The patch accepts only accesses within
+0 .. dev->cfg_size - 1.
+
+tests/test_xen_backends_hardening.py applies the spec patches to the
+kernel tarball as %prep does and runs functions from the patched
+sources in C harnesses (tests/harness/) under ASan/UBSan. The pciback
+test sends reads and writes at offsets inside and outside the config
+space through xen_pcibk_config_read() and xen_pcibk_config_write().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...k-config-space-offsets-against-the-d.patch |  61 +++++
+ kernel.spec.in                                |   3 +
+ tests/harness/xen-pciback-conf-space.c        | 214 ++++++++++++++++++
+ tests/test_xen_backends_hardening.py          | 136 +++++++++++
+ 4 files changed, 414 insertions(+)
+ create mode 100644 0001-xen-pciback-check-config-space-offsets-against-the-d.patch
+ create mode 100644 tests/harness/xen-pciback-conf-space.c
+ create mode 100644 tests/test_xen_backends_hardening.py
+
+diff --git a/0001-xen-pciback-check-config-space-offsets-against-the-d.patch b/0001-xen-pciback-check-config-space-offsets-against-the-d.patch
+new file mode 100644
+index 0000000..a09d682
+--- /dev/null
++++ b/0001-xen-pciback-check-config-space-offsets-against-the-d.patch
+@@ -0,0 +1,61 @@
++From 4f6db5a3ba11860c17bce97d8df3fd5a80653563 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
++Date: Mon, 30 Nov 2026 20:13:17 +0000
++Subject: [PATCH] xen-pciback: check config space offsets against the device's
++ size
++
++valid_request() only checks the size and the alignment of a config
++space access requested by the frontend. The offset is a signed value
++from the frontend's xen_pci_op and is not checked against the device:
++-4 or INT_MIN pass the alignment test, and so does an offset at or
++beyond dev->cfg_size. xen_pcibk_config_read() always reads the device
++at that offset first, and xen_pcibk_config_write() writes it when no
++emulated field handles it and the device is in permissive mode.
++
++Only accept accesses that lie within 0 .. dev->cfg_size - 1, the range
++the device's sysfs config file allows.
++---
++ drivers/xen/xen-pciback/conf_space.c | 12 +++++++-----
++ 1 file changed, 7 insertions(+), 5 deletions(-)
++
++diff --git a/drivers/xen/xen-pciback/conf_space.c b/drivers/xen/xen-pciback/conf_space.c
++index a2ae8de6f9e2..d873f405963a 100644
++--- a/drivers/xen/xen-pciback/conf_space.c
+++++ b/drivers/xen/xen-pciback/conf_space.c
++@@ -104,10 +104,12 @@ static inline u32 get_mask(int size)
++ 		return 0xffffffff;
++ }
++ 
++-static inline int valid_request(int offset, int size)
+++static inline int valid_request(const struct pci_dev *dev, int offset, int size)
++ {
++-	/* Validate request (no un-aligned requests) */
++-	if ((size == 1 || size == 2 || size == 4) && (offset % size) == 0)
+++	/* Validate request: non-negative, in config space bounds, and aligned */
+++	if ((size == 1 || size == 2 || size == 4) &&
+++	    dev->cfg_size >= size && offset >= 0 && offset <= dev->cfg_size - size &&
+++	    (offset % size) == 0)
++ 		return 1;
++ 	return 0;
++ }
++@@ -158,7 +160,7 @@ int xen_pcibk_config_read(struct pci_dev *dev, int offset, int size,
++ 
++ 	dev_dbg(&dev->dev, "read %d bytes at 0x%x\n", size, offset);
++ 
++-	if (!valid_request(offset, size)) {
+++	if (!valid_request(dev, offset, size)) {
++ 		err = XEN_PCI_ERR_invalid_offset;
++ 		goto out;
++ 	}
++@@ -213,7 +215,7 @@ int xen_pcibk_config_write(struct pci_dev *dev, int offset, int size, u32 value)
++ 	dev_dbg(&dev->dev, "write request %d bytes at 0x%x = %x\n",
++ 		size, offset, value);
++ 
++-	if (!valid_request(offset, size))
+++	if (!valid_request(dev, offset, size))
++ 		return XEN_PCI_ERR_invalid_offset;
++ 
++ 	list_for_each_entry(cfg_entry, &dev_data->config_fields, list) {
++-- 
++2.43.0
++
+diff --git a/kernel.spec.in b/kernel.spec.in
+index 273817c..85aadec 100644
+--- a/kernel.spec.in
++++ b/kernel.spec.in
+@@ -151,6 +151,9 @@ Patch61: xen-events-Add-wakeup-support-to-xen-pirq.patch
+ Patch62: xen-pm-use-suspend.patch
+ Patch63: xen-pciback-pm-suspend.patch
+ 
++# Xen drivers:
++Patch64: 0001-xen-pciback-check-config-space-offsets-against-the-d.patch
++
+ %description
+ Qubes Dom0 kernel.
+ 
+diff --git a/tests/harness/xen-pciback-conf-space.c b/tests/harness/xen-pciback-conf-space.c
+new file mode 100644
+index 0000000..696a40b
+--- /dev/null
++++ b/tests/harness/xen-pciback-conf-space.c
+@@ -0,0 +1,214 @@
++/*
++ * Harness for xen_pcibk_config_read() and xen_pcibk_config_write() from
++ * drivers/xen/xen-pciback/conf_space.c, with no emulated config fields, as
++ * for any offset no field covers.  The device accessors are stubs that
++ * record which offsets reach the device.
++ */
++#include <limits.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++
++typedef uint8_t u8;
++typedef uint16_t u16;
++typedef uint32_t u32;
++
++#include "xen/interface/io/pciif.h"
++#include "kernel-defs.inc"	/* OFFSET() */
++
++/* include/linux/pci.h */
++#define PCIBIOS_SUCCESSFUL		0x00
++#define PCIBIOS_FUNC_NOT_SUPPORTED	0x81
++#define PCIBIOS_DEVICE_NOT_FOUND	0x86
++#define PCIBIOS_BAD_REGISTER_NUMBER	0x87
++#define PCIBIOS_SET_FAILED		0x88
++
++struct list_head {
++	struct list_head *next, *prev;
++};
++
++#define list_for_each_entry(pos, head, member)				\
++	for (pos = (void *)((char *)(head)->next -			\
++			    offsetof(typeof(*pos), member));		\
++	     &pos->member != (head);					\
++	     pos = (void *)((char *)pos->member.next -			\
++			    offsetof(typeof(*pos), member)))
++
++struct device {
++	int unused;
++};
++
++struct pci_dev {
++	struct device dev;
++	int cfg_size;
++	void *drvdata;
++};
++
++struct config_field {
++	unsigned int offset;
++	unsigned int size;
++};
++
++struct config_field_entry {
++	struct list_head list;
++	const struct config_field *field;
++	unsigned int base_offset;
++};
++
++struct xen_pcibk_dev_data {
++	struct list_head config_fields;
++	unsigned int permissive:1;
++	unsigned int warned_on_write:1;
++};
++
++int xen_pcibk_permissive;
++
++static void *pci_get_drvdata(struct pci_dev *dev)
++{
++	return dev->drvdata;
++}
++
++#define dev_dbg(dev, ...) ((void)(dev))
++#define dev_warn(dev, ...) ((void)(dev))
++
++static int accesses;
++static int last_offset;
++
++static int device_access(const struct pci_dev *dev, int where, int size)
++{
++	accesses++;
++	last_offset = where;
++	if (where < 0 || where > dev->cfg_size - size)
++		printf("    device accessed at offset %d, size %d, outside 0..%d\n",
++		       where, size, dev->cfg_size - 1);
++	return PCIBIOS_SUCCESSFUL;
++}
++
++int pci_read_config_byte(const struct pci_dev *dev, int where, u8 *val)
++{
++	*val = 0;
++	return device_access(dev, where, 1);
++}
++
++int pci_read_config_word(const struct pci_dev *dev, int where, u16 *val)
++{
++	*val = 0;
++	return device_access(dev, where, 2);
++}
++
++int pci_read_config_dword(const struct pci_dev *dev, int where, u32 *val)
++{
++	*val = 0;
++	return device_access(dev, where, 4);
++}
++
++int pci_write_config_byte(const struct pci_dev *dev, int where, u8 val)
++{
++	(void)val;
++	return device_access(dev, where, 1);
++}
++
++int pci_write_config_word(const struct pci_dev *dev, int where, u16 val)
++{
++	(void)val;
++	return device_access(dev, where, 2);
++}
++
++int pci_write_config_dword(const struct pci_dev *dev, int where, u32 val)
++{
++	(void)val;
++	return device_access(dev, where, 4);
++}
++
++/* Only called for emulated fields; the harness has none. */
++static int conf_space_read(struct pci_dev *dev,
++			   const struct config_field_entry *entry,
++			   int offset, u32 *value)
++{
++	(void)dev; (void)entry; (void)offset; (void)value;
++	abort();
++}
++
++static int conf_space_write(struct pci_dev *dev,
++			    const struct config_field_entry *entry,
++			    int offset, u32 value)
++{
++	(void)dev; (void)entry; (void)offset; (void)value;
++	abort();
++}
++
++#include "kernel-code.inc"
++
++struct request {
++	int cfg_size;
++	int write;
++	int offset;
++	int size;
++	int inside;	/* the access lies inside the device's config space */
++};
++
++static const struct request requests[] = {
++	{ 256, 0, 0, 4, 1 },
++	{ 256, 0, 0x3c, 1, 1 },
++	{ 256, 0, 252, 4, 1 },
++	{ 256, 0, 254, 2, 1 },
++	{ 256, 0, 255, 1, 1 },
++	{ 4096, 0, 0x100, 4, 1 },
++	{ 4096, 0, 4092, 4, 1 },
++	{ 4096, 1, 0x10, 4, 1 },
++	{ 256, 1, 252, 4, 1 },
++	{ 256, 0, -4, 4, 0 },
++	{ 256, 0, -1, 1, 0 },
++	{ 256, 0, -2, 2, 0 },
++	{ 256, 0, INT_MIN, 4, 0 },
++	{ 256, 0, 256, 4, 0 },
++	{ 256, 0, 256, 1, 0 },
++	{ 256, 0, 0x7ffffffc, 4, 0 },
++	{ 4096, 0, 4096, 4, 0 },
++	{ 4096, 0, 4096, 1, 0 },
++	{ 4096, 0, -4096, 4, 0 },
++	{ 4096, 1, -4, 4, 0 },
++	{ 4096, 1, 4096, 2, 0 },
++	{ 256, 1, 0x100, 4, 0 },
++};
++
++int main(void)
++{
++	unsigned int i;
++	int failures = 0;
++
++	setvbuf(stdout, NULL, _IOLBF, 0);
++	for (i = 0; i < sizeof(requests) / sizeof(requests[0]); i++) {
++		const struct request *r = &requests[i];
++		struct xen_pcibk_dev_data data = { .permissive = 1 };
++		struct pci_dev dev = { .cfg_size = r->cfg_size, .drvdata = &data };
++		u32 value = 0;
++		int ret, ok;
++
++		data.config_fields.next = data.config_fields.prev =
++			&data.config_fields;
++		accesses = 0;
++		last_offset = 0;
++		if (r->write)
++			ret = xen_pcibk_config_write(&dev, r->offset, r->size, 0);
++		else
++			ret = xen_pcibk_config_read(&dev, r->offset, r->size, &value);
++		if (r->inside)
++			ok = ret == XEN_PCI_ERR_success && accesses == 1 &&
++			     last_offset == r->offset;
++		else
++			ok = ret == XEN_PCI_ERR_invalid_offset && accesses == 0;
++		printf("%-7s %-5s cfg_size %4d offset %11d size %d: ret %d, device accesses %d (%s)\n",
++		       ok ? "ok" : "NOT OK", r->write ? "write" : "read",
++		       r->cfg_size, r->offset, r->size, ret, accesses,
++		       r->inside ? "must reach the device" : "must be refused");
++		failures += !ok;
++	}
++	if (failures) {
++		printf("RESULT FAIL: %d requests handled wrongly\n", failures);
++		return 1;
++	}
++	printf("RESULT PASS\n");
++	return 0;
++}
+diff --git a/tests/test_xen_backends_hardening.py b/tests/test_xen_backends_hardening.py
+new file mode 100644
+index 0000000..d823120
+--- /dev/null
++++ b/tests/test_xen_backends_hardening.py
+@@ -0,0 +1,136 @@
++"""Tests for the Xen driver fixes that kernel.spec.in carries as patches.
++
++The tests take the kernel source tarball the spec builds from
++(linux-<version>.tar, as "make get-sources" leaves it; KERNEL_TARBALL
++overrides the path), extract the files the harnesses read and the files
++the spec patches touch, and apply every PatchN of kernel.spec.in in
++order with the options rpm's %autopatch -p1 uses.  Each test then takes
++the real functions under test from the patched files and runs them in a
++C harness from tests/harness/ under ASan and UBSan.
++"""
++import os
++import pathlib
++import re
++import subprocess
++import tarfile
++
++import pytest
++
++TESTS = pathlib.Path(__file__).resolve().parent
++REPO = TESTS.parent
++VERSION = (REPO / "version").read_text().strip()
++CFLAGS = ["-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror",
++          "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
++# Files the harnesses read.
++HARNESS_FILES = {
++    "drivers/xen/xen-pciback/conf_space.c",
++    "drivers/xen/xen-pciback/conf_space.h",
++    "include/xen/interface/io/pciif.h",
++}
++
++
++def spec_patches():
++    spec = (REPO / "kernel.spec.in").read_text()
++    numbered = re.findall(r"^Patch(\d+):\s*(\S+)\s*$", spec, re.M)
++    return [REPO / name for _, name in sorted(numbered, key=lambda p: int(p[0]))]
++
++
++@pytest.fixture(scope="session")
++def kernel(tmp_path_factory):
++    """The files the tests read, as the spec's %prep leaves them."""
++    tarball = pathlib.Path(os.environ.get(
++        "KERNEL_TARBALL", REPO / ("linux-%s.tar" % VERSION)))
++    if not tarball.is_file():
++        pytest.fail("%s not found: run 'make get-sources' or set KERNEL_TARBALL"
++                    % tarball)
++    patches = spec_patches()
++    wanted = set(HARNESS_FILES)  # and every file a spec patch touches
++    for patch in patches:
++        wanted.update(re.findall(r"^(?:---|\+\+\+) [ab]/(\S+)",
++                                 patch.read_text(), re.M))
++    tree = tmp_path_factory.mktemp("linux")
++    prefix = "linux-%s/" % VERSION
++    with tarfile.open(tarball) as tar:
++        for member in tar:
++            name = member.name[len(prefix):]
++            if member.isfile() and member.name.startswith(prefix) and name in wanted:
++                dest = tree / name
++                dest.parent.mkdir(parents=True, exist_ok=True)
++                dest.write_bytes(tar.extractfile(member).read())
++    for patch in patches:
++        # what rpm runs for %autopatch -p1
++        res = subprocess.run(
++            ["patch", "-p1", "--fuzz=0", "--no-backup-if-mismatch", "-f",
++             "-i", str(patch)], cwd=tree, capture_output=True, text=True)
++        assert res.returncode == 0, "%s:\n%s%s" % (patch.name, res.stdout,
++                                                    res.stderr)
++    return tree
++
++
++def function(source, name):
++    """The definition of the C function name, kernel style ({ and } in column 0)."""
++    match = re.search(r"^\w[^\n;]*\b%s\([^;{]*?\)\n\{\n.*?^\}\n" % re.escape(name),
++                      source, re.M | re.S)
++    assert match, "no function %s" % name
++    return match.group(0)
++
++
++def block(source, head):
++    """A top-level 'head { ... };' block, such as a struct or enum definition."""
++    match = re.search(r"^%s \{\n.*?^\};\n" % re.escape(head), source, re.M | re.S)
++    assert match, "no %s" % head
++    return match.group(0)
++
++
++def define(source, name):
++    match = re.search(r"^#define %s\b(?:.*\\\n)*.*\n" % re.escape(name),
++                      source, re.M)
++    assert match, "no #define %s" % name
++    return match.group(0)
++
++
++def line(source, pattern):
++    match = re.search(r"^%s\n" % pattern, source, re.M)
++    assert match, "no line matching %s" % pattern
++    return match.group(0)
++
++
++def run_harness(tmp_path, harness, defs, code, headers=None):
++    """Build tests/harness/<harness>.c around the kernel source and run it.
++
++    The harness includes defs as kernel-defs.inc and code as kernel-code.inc;
++    headers maps include paths to the text of kernel headers.
++    """
++    (tmp_path / "kernel-defs.inc").write_text("".join(defs))
++    (tmp_path / "kernel-code.inc").write_text("".join(code))
++    for rel, text in (headers or {}).items():
++        dest = tmp_path / rel
++        dest.parent.mkdir(parents=True, exist_ok=True)
++        dest.write_text(text)
++    exe = tmp_path / harness
++    build = subprocess.run(
++        ["gcc", *CFLAGS, "-I", str(tmp_path),
++         str(TESTS / "harness" / (harness + ".c")), "-o", str(exe)],
++        capture_output=True, text=True)
++    assert build.returncode == 0, build.stdout + build.stderr
++    res = subprocess.run([str(exe)], capture_output=True, text=True,
++                         timeout=120)
++    assert res.returncode == 0 and res.stdout.endswith("RESULT PASS\n"), \
++        "exit status %d\n%s%s" % (res.returncode, res.stdout, res.stderr)
++
++
++def read(kernel, rel):
++    return (kernel / rel).read_text()
++
++
++def test_pciback_config_space_accesses_stay_inside_the_device(kernel, tmp_path):
++    conf_space = read(kernel, "drivers/xen/xen-pciback/conf_space.c")
++    run_harness(
++        tmp_path, "xen-pciback-conf-space",
++        [define(read(kernel, "drivers/xen/xen-pciback/conf_space.h"), "OFFSET")],
++        [function(conf_space, name) for name in (
++            "get_mask", "valid_request", "merge_value",
++            "xen_pcibios_err_to_errno", "xen_pcibk_config_read",
++            "xen_pcibk_config_write")],
++        {"xen/interface/io/pciif.h":
++         read(kernel, "include/xen/interface/io/pciif.h")})
+-- 
+2.43.0
+
+
+From 37c9f37c1165855b7bd6910ffac5a46bea4d8625 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:33:12 +0000
+Subject: [PATCH 6/9] Disable the xen-netback vif on an impossible control ring
+ index
+
+Add 0001-xen-netback-disable-the-vif-on-an-impossible-control.patch.
+xenvif_ctrl_action() does not bound the frontend's control ring
+req_prod, so a single write of a bogus index makes the threaded control
+IRQ handler copy and answer up to 2^32 - 1 requests. The patch checks
+the index with RING_REQUEST_PROD_OVERFLOW(), marks the vif disabled,
+turns its carrier off and ends the handler's loop. It does not use
+xenvif_fatal_tx_err(), because the control IRQ handler can run while
+the data queues are not set up yet or already freed.
+
+The test runs the real xenvif_ctrl_irq_fn() loop with
+xenvif_carrier_off() from interface.c on a control ring built with the
+kernel's ring.h macros.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...ble-the-vif-on-an-impossible-control.patch |  63 ++++
+ kernel.spec.in                                |   1 +
+ tests/harness/xen-netback-ctrl-ring.c         | 309 ++++++++++++++++++
+ tests/test_xen_backends_hardening.py          |  24 ++
+ 4 files changed, 397 insertions(+)
+ create mode 100644 0001-xen-netback-disable-the-vif-on-an-impossible-control.patch
+ create mode 100644 tests/harness/xen-netback-ctrl-ring.c
+
+diff --git a/0001-xen-netback-disable-the-vif-on-an-impossible-control.patch b/0001-xen-netback-disable-the-vif-on-an-impossible-control.patch
+new file mode 100644
+index 0000000..44f0f84
+--- /dev/null
++++ b/0001-xen-netback-disable-the-vif-on-an-impossible-control.patch
+@@ -0,0 +1,63 @@
++From 533a570bac8b77c04beca5e37c9439d587ba1938 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
++Date: Mon, 30 Nov 2026 20:13:18 +0000
++Subject: [PATCH] xen-netback: disable the vif on an impossible control ring
++ index
++
++xenvif_ctrl_action() handles control requests from req_cons up to the
++frontend's req_prod without checking that the distance fits in the
++ring. With a single write, a frontend can move req_prod up to 2^32 - 1
++slots ahead, and the threaded control IRQ handler, which runs at
++SCHED_FIFO, then copies and answers that many requests from a ring of
++RING_SIZE() slots.
++
++Check req_prod with RING_REQUEST_PROD_OVERFLOW(), as the TX path checks
++its ring ("Impossible number of requests"). On an impossible value,
++log it, mark the vif disabled and turn its carrier off, and stop the
++IRQ handler's loop once the vif is disabled: the requests left
++unconsumed by the bogus index would otherwise make it call
++xenvif_ctrl_action() forever.
++
++The TX path uses xenvif_fatal_tx_err(), which kicks the kthread of
++queue 0. The control ring is connected before connect() allocates and
++initialises the data queues, and disconnected only after
++backend_disconnect() has freed them, so the control IRQ handler can run
++while vif->queues is not initialised yet or already freed. As it runs
++in process context, call xenvif_carrier_off() directly instead; it
++only touches the queues of a connected vif, under the RTNL lock.
++---
++ drivers/net/xen-netback/netback.c | 11 ++++++++++-
++ 1 file changed, 10 insertions(+), 1 deletion(-)
++
++diff --git a/drivers/net/xen-netback/netback.c b/drivers/net/xen-netback/netback.c
++index dc229756bdc2..572e1b767009 100644
++--- a/drivers/net/xen-netback/netback.c
+++++ b/drivers/net/xen-netback/netback.c
++@@ -1708,6 +1708,15 @@ static void xenvif_ctrl_action(struct xenvif *vif)
++ 		if (req_cons == req_prod)
++ 			break;
++ 
+++		if (RING_REQUEST_PROD_OVERFLOW(&vif->ctrl, req_prod)) {
+++			netdev_err(vif->dev,
+++				   "Impossible number of control requests: req_prod %u, req_cons %u, size %u\n",
+++				   req_prod, req_cons, RING_SIZE(&vif->ctrl));
+++			vif->disabled = true;
+++			xenvif_carrier_off(vif);
+++			break;
+++		}
+++
++ 		while (req_cons != req_prod) {
++ 			struct xen_netif_ctrl_request req;
++ 
++@@ -1735,7 +1744,7 @@ irqreturn_t xenvif_ctrl_irq_fn(int irq, void *data)
++ 	struct xenvif *vif = data;
++ 	unsigned int eoi_flag = XEN_EOI_FLAG_SPURIOUS;
++ 
++-	while (xenvif_ctrl_work_todo(vif)) {
+++	while (xenvif_ctrl_work_todo(vif) && !vif->disabled) {
++ 		xenvif_ctrl_action(vif);
++ 		eoi_flag = 0;
++ 	}
++-- 
++2.43.0
++
+diff --git a/kernel.spec.in b/kernel.spec.in
+index 85aadec..efa15f0 100644
+--- a/kernel.spec.in
++++ b/kernel.spec.in
+@@ -153,6 +153,7 @@ Patch63: xen-pciback-pm-suspend.patch
+ 
+ # Xen drivers:
+ Patch64: 0001-xen-pciback-check-config-space-offsets-against-the-d.patch
++Patch65: 0001-xen-netback-disable-the-vif-on-an-impossible-control.patch
+ 
+ %description
+ Qubes Dom0 kernel.
+diff --git a/tests/harness/xen-netback-ctrl-ring.c b/tests/harness/xen-netback-ctrl-ring.c
+new file mode 100644
+index 0000000..4679267
+--- /dev/null
++++ b/tests/harness/xen-netback-ctrl-ring.c
+@@ -0,0 +1,309 @@
++/*
++ * Harness for the control ring of drivers/net/xen-netback: runs the real
++ * xenvif_ctrl_irq_fn() loop with xenvif_ctrl_action(), process_ctrl_request()
++ * and xenvif_fatal_tx_err() from netback.c and xenvif_carrier_off() from
++ * interface.c, on a control ring in memory built with the ring types and
++ * macros of include/xen/interface/io/{ring,netif}.h.
++ *
++ * Every ring slot holds a GET_HASH_FLAGS request, so each request the
++ * backend handles calls xenvif_get_hash_flags() once.  The harness stops
++ * with FAIL as soon as the backend handles more requests than the frontend
++ * can have queued, or logs errors over and over, so that a handler that
++ * does not return fails instead of hanging.
++ */
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++typedef uint8_t u8;
++typedef uint16_t u16;
++typedef uint32_t u32;
++typedef uint32_t grant_ref_t;
++
++#define READ_ONCE(x) (*(const volatile typeof(x) *)&(x))
++#define likely(x) __builtin_expect(!!(x), 1)
++#define unlikely(x) __builtin_expect(!!(x), 0)
++#define barrier() __asm__ __volatile__("" : : : "memory")
++#define rmb() barrier()
++#define virt_rmb() barrier()
++#define virt_wmb() barrier()
++#define virt_mb() __sync_synchronize()
++
++#include "xen/interface/io/netif.h"
++#include "kernel-defs.inc"	/* from drivers/net/xen-netback/common.h */
++
++#define XEN_EOI_FLAG_SPURIOUS 0x00000001	/* include/xen/events.h */
++typedef int irqreturn_t;
++#define IRQ_HANDLED 1
++
++static void fail(const char *why)
++{
++	printf("FAIL: %s\n", why);
++	exit(1);
++}
++
++struct list_head {
++	struct list_head *next, *prev;
++};
++
++struct wait_queue_head {
++	struct list_head head;
++};
++
++/* Walks the waiters as __wake_up_common() does. */
++static void wake_up(struct wait_queue_head *wq)
++{
++	struct list_head *entry = wq->head.next;
++
++	while (entry != &wq->head)
++		entry = entry->next;
++}
++
++struct net_device {
++	bool running;
++	bool carrier;
++};
++
++struct xenvif_queue {
++	struct wait_queue_head wq;
++};
++
++struct xenvif {
++	struct net_device *dev;
++	struct xen_netif_ctrl_back_ring ctrl;
++	unsigned int ctrl_irq;
++	unsigned long status;
++	bool disabled;
++	unsigned int num_queues;
++	struct xenvif_queue *queues;
++};
++
++/* common.h */
++void xenvif_kick_thread(struct xenvif_queue *queue);
++void xenvif_carrier_off(struct xenvif *vif);
++
++static unsigned long handled, handled_limit, errors, eoi_calls, downs;
++static unsigned int last_eoi_flags;
++
++#define netdev_err(dev, fmt, ...) do {					\
++	(void)(dev);							\
++	printf("    netdev_err: " fmt, ##__VA_ARGS__);			\
++	if (++errors > 4)						\
++		fail("the error path runs again and again: the IRQ handler does not return"); \
++} while (0)
++
++static u32 handle_request(void)
++{
++	if (++handled > handled_limit)
++		fail("the backend handled more control requests than the frontend can have queued");
++	return XEN_NETIF_CTRL_STATUS_SUCCESS;
++}
++
++u32 xenvif_set_hash_alg(struct xenvif *vif, u32 alg)
++{
++	(void)vif; (void)alg;
++	return handle_request();
++}
++
++u32 xenvif_get_hash_flags(struct xenvif *vif, u32 *flags)
++{
++	(void)vif;
++	*flags = 0;
++	return handle_request();
++}
++
++u32 xenvif_set_hash_flags(struct xenvif *vif, u32 flags)
++{
++	(void)vif; (void)flags;
++	return handle_request();
++}
++
++u32 xenvif_set_hash_key(struct xenvif *vif, u32 gref, u32 len)
++{
++	(void)vif; (void)gref; (void)len;
++	return handle_request();
++}
++
++u32 xenvif_set_hash_mapping_size(struct xenvif *vif, u32 size)
++{
++	(void)vif; (void)size;
++	return handle_request();
++}
++
++u32 xenvif_set_hash_mapping(struct xenvif *vif, u32 gref, u32 len, u32 off)
++{
++	(void)vif; (void)gref; (void)len; (void)off;
++	return handle_request();
++}
++
++void notify_remote_via_irq(int irq)
++{
++	(void)irq;
++}
++
++void xen_irq_lateeoi(unsigned int irq, unsigned int eoi_flags)
++{
++	(void)irq;
++	eoi_calls++;
++	last_eoi_flags = eoi_flags;
++}
++
++void rtnl_lock(void)
++{
++}
++
++void rtnl_unlock(void)
++{
++}
++
++static bool test_and_clear_bit(long nr, unsigned long *addr)
++{
++	bool old = *addr & (1UL << nr);
++
++	*addr &= ~(1UL << nr);
++	return old;
++}
++
++static void netif_carrier_off(struct net_device *dev)
++{
++	dev->carrier = false;
++}
++
++static bool netif_running(const struct net_device *dev)
++{
++	return dev->running;
++}
++
++/* static in interface.c: stops the data queues of a connected vif */
++static void xenvif_down(struct xenvif *vif)
++{
++	(void)vif;
++	downs++;
++}
++
++static inline void cond_resched(void)
++{
++}
++
++#include "kernel-code.inc"
++
++static unsigned char page[4096] __attribute__((aligned(4096)));
++static int failures;
++
++static void check(bool ok, const char *what)
++{
++	printf("  %-7s %s\n", ok ? "ok" : "NOT OK", what);
++	failures += !ok;
++}
++
++/* The frontend's shared page, attached as xenvif_connect_ctrl() does. */
++static void connect_ctrl(struct xenvif *vif, struct net_device *dev)
++{
++	struct xen_netif_ctrl_sring *shared = (void *)page;
++	unsigned int i;
++
++	memset(page, 0, sizeof(page));
++	SHARED_RING_INIT(shared);
++	memset(vif, 0, sizeof(*vif));
++	BACK_RING_ATTACH(&vif->ctrl, shared, shared->rsp_prod, sizeof(page));
++	for (i = 0; i < RING_SIZE(&vif->ctrl); i++) {
++		shared->ring[i].req.id = i;
++		shared->ring[i].req.type = XEN_NETIF_CTRL_TYPE_GET_HASH_FLAGS;
++	}
++	vif->dev = dev;
++	vif->ctrl_irq = 42;
++	*dev = (struct net_device){ .running = true, .carrier = true };
++	handled = errors = eoi_calls = downs = 0;
++}
++
++/* A vif whose data queues are connected, as after connect(). */
++static void connect_data(struct xenvif *vif, struct xenvif_queue *queue)
++{
++	queue->wq.head.next = queue->wq.head.prev = &queue->wq.head;
++	vif->queues = queue;
++	vif->num_queues = 1;
++	vif->status = 1UL << VIF_STATUS_CONNECTED;
++}
++
++static void bogus_index(struct xenvif *vif, struct net_device *dev,
++			RING_IDX ahead, bool connected)
++{
++	unsigned long errors_after_first;
++
++	handled_limit = RING_SIZE(&vif->ctrl);
++	vif->ctrl.sring->req_prod = vif->ctrl.rsp_prod_pvt + ahead;
++	xenvif_ctrl_irq_fn(vif->ctrl_irq, vif);
++	errors_after_first = errors;
++	check(handled == 0, "no request handled");
++	check(vif->disabled, "vif disabled");
++	if (connected)
++		check(!dev->carrier && downs == 1 &&
++		      !(vif->status & (1UL << VIF_STATUS_CONNECTED)),
++		      "carrier off, data queues stopped");
++	else
++		check(downs == 0, "data queues left alone");
++	check(eoi_calls == 1 && last_eoi_flags == 0,
++	      "handler returned after one pass");
++	xenvif_ctrl_irq_fn(vif->ctrl_irq, vif);
++	check(handled == 0 && errors == errors_after_first && eoi_calls == 2 &&
++	      last_eoi_flags == XEN_EOI_FLAG_SPURIOUS,
++	      "a later event does nothing and is spurious");
++}
++
++int main(void)
++{
++	struct net_device dev;
++	struct xenvif vif;
++	struct xenvif_queue queue, *unready;
++	RING_IDX size;
++
++	setvbuf(stdout, NULL, _IOLBF, 0);
++	/* Called from the control path only by some versions. */
++	(void)xenvif_fatal_tx_err;
++
++	printf("a frontend queues a full ring of requests, then 3 more\n");
++	connect_ctrl(&vif, &dev);
++	connect_data(&vif, &queue);
++	size = RING_SIZE(&vif.ctrl);
++	handled_limit = size;
++	vif.ctrl.sring->req_prod = size;
++	xenvif_ctrl_irq_fn(vif.ctrl_irq, &vif);
++	check(handled == size && vif.ctrl.sring->rsp_prod == size,
++	      "every request handled and answered");
++	handled_limit = size + 3;
++	vif.ctrl.sring->req_prod += 3;
++	xenvif_ctrl_irq_fn(vif.ctrl_irq, &vif);
++	check(handled == size + 3 && vif.ctrl.sring->rsp_prod == size + 3,
++	      "the next 3 requests handled and answered");
++	check(!vif.disabled && dev.carrier && errors == 0 && eoi_calls == 2 &&
++	      last_eoi_flags == 0, "vif still up, nothing logged");
++
++	printf("connected vif, the frontend moves req_prod 2^31 slots ahead\n");
++	connect_ctrl(&vif, &dev);
++	connect_data(&vif, &queue);
++	bogus_index(&vif, &dev, 0x80000000u, true);
++
++	printf("connected vif, req_prod one slot beyond a full ring\n");
++	connect_ctrl(&vif, &dev);
++	connect_data(&vif, &queue);
++	bogus_index(&vif, &dev, size + 1, true);
++
++	printf("control event while connect() is still setting up the data queues\n");
++	connect_ctrl(&vif, &dev);
++	/* vzalloc()ed, wait queues not initialised before xenvif_connect_data() */
++	unready = calloc(2, sizeof(*unready));
++	vif.queues = unready;
++	vif.num_queues = 2;
++	bogus_index(&vif, &dev, 0x80000000u, false);
++	free(unready);
++
++	if (failures) {
++		printf("RESULT FAIL: %d checks failed\n", failures);
++		return 1;
++	}
++	printf("RESULT PASS\n");
++	return 0;
++}
+\ No newline at end of file
+diff --git a/tests/test_xen_backends_hardening.py b/tests/test_xen_backends_hardening.py
+index d823120..f8c9986 100644
+--- a/tests/test_xen_backends_hardening.py
++++ b/tests/test_xen_backends_hardening.py
+@@ -23,9 +23,14 @@ CFLAGS = ["-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror",
+           "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
+ # Files the harnesses read.
+ HARNESS_FILES = {
++    "drivers/net/xen-netback/common.h",
++    "drivers/net/xen-netback/interface.c",
++    "drivers/net/xen-netback/netback.c",
+     "drivers/xen/xen-pciback/conf_space.c",
+     "drivers/xen/xen-pciback/conf_space.h",
++    "include/xen/interface/io/netif.h",
+     "include/xen/interface/io/pciif.h",
++    "include/xen/interface/io/ring.h",
+ }
+ 
+ 
+@@ -134,3 +139,22 @@ def test_pciback_config_space_accesses_stay_inside_the_device(kernel, tmp_path):
+             "xen_pcibk_config_write")],
+         {"xen/interface/io/pciif.h":
+          read(kernel, "include/xen/interface/io/pciif.h")})
++
++
++def test_netback_ctrl_ring_handles_an_impossible_producer_index(kernel, tmp_path):
++    netback = read(kernel, "drivers/net/xen-netback/netback.c")
++    common = read(kernel, "drivers/net/xen-netback/common.h")
++    run_harness(
++        tmp_path, "xen-netback-ctrl-ring",
++        [block(common, "enum state_bit_shift"),
++         define(common, "XEN_NETBK_MAX_HASH_MAPPING_SIZE")],
++        [function(netback, name) for name in (
++            "xenvif_kick_thread", "xenvif_fatal_tx_err", "make_ctrl_response",
++            "push_ctrl_response", "process_ctrl_request", "xenvif_ctrl_action",
++            "xenvif_ctrl_work_todo", "xenvif_ctrl_irq_fn")] +
++        [function(read(kernel, "drivers/net/xen-netback/interface.c"),
++                  "xenvif_carrier_off")],
++        {"xen/interface/grant_table.h": "/* grant_ref_t: see the harness */\n",
++         "xen/interface/io/ring.h": read(kernel, "include/xen/interface/io/ring.h"),
++         "xen/interface/io/netif.h":
++         read(kernel, "include/xen/interface/io/netif.h")})
+-- 
+2.43.0
+
+
+From 68ffa1e23b08807618b8a5f6229f191e21d0738d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:33:15 +0000
+Subject: [PATCH 7/9] Mark xen-blkback rings active only once they are set up
+
+Add 0001-xen-blkback-only-mark-a-ring-active-once-it-is-set-u.patch.
+When read_per_ring_refs() fails, for instance because the frontend left
+out event-channel, xen_blkif_disconnect() still treats the ring as set
+up and hits a WARN_ON() for it and for every ring after it. The patch
+marks a ring active only after read_per_ring_refs() succeeded.
+
+The test runs xen_blkif_alloc_rings(), read_per_ring_refs() and
+xen_blkif_disconnect() as connect_ring() and frontend_changed() call
+them, against a fake xenstore.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...-mark-a-ring-active-once-it-is-set-u.patch |  44 +++
+ kernel.spec.in                                |   1 +
+ tests/harness/xen-blkback-rings.c             | 355 ++++++++++++++++++
+ tests/test_xen_backends_hardening.py          |  24 ++
+ 4 files changed, 424 insertions(+)
+ create mode 100644 0001-xen-blkback-only-mark-a-ring-active-once-it-is-set-u.patch
+ create mode 100644 tests/harness/xen-blkback-rings.c
+
+diff --git a/0001-xen-blkback-only-mark-a-ring-active-once-it-is-set-u.patch b/0001-xen-blkback-only-mark-a-ring-active-once-it-is-set-u.patch
+new file mode 100644
+index 0000000..c2720d2
+--- /dev/null
++++ b/0001-xen-blkback-only-mark-a-ring-active-once-it-is-set-u.patch
+@@ -0,0 +1,44 @@
++From 397838170551a126eae1397941c8410c54b6ff8d Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
++Date: Mon, 30 Nov 2026 20:13:18 +0000
++Subject: [PATCH] xen-blkback: only mark a ring active once it is set up
++
++xen_blkif_alloc_rings() marks every ring active before
++read_per_ring_refs() has allocated the ring's requests and mapped the
++ring. If read_per_ring_refs() fails, for instance because the frontend
++did not write event-channel or a ring-ref, frontend_changed() calls
++xen_blkif_disconnect(), which treats the ring as set up: it counts no
++free requests instead of XEN_BLKIF_REQS_PER_PAGE * nr_ring_pages and
++triggers the WARN_ON() at the end of its loop, for the failed ring and
++for every ring after it.
++
++Mark a ring active only when read_per_ring_refs() succeeded, so that
++xen_blkif_disconnect() skips the rings that were never set up.
++---
++ drivers/block/xen-blkback/xenbus.c | 3 ++-
++ 1 file changed, 2 insertions(+), 1 deletion(-)
++
++diff --git a/drivers/block/xen-blkback/xenbus.c b/drivers/block/xen-blkback/xenbus.c
++index 8d0ff8fcac22..65aed2527823 100644
++--- a/drivers/block/xen-blkback/xenbus.c
+++++ b/drivers/block/xen-blkback/xenbus.c
++@@ -159,7 +159,7 @@ static int xen_blkif_alloc_rings(struct xen_blkif *blkif,
++ 		init_waitqueue_head(&ring->shutdown_wq);
++ 		ring->blkif = blkif;
++ 		ring->st_print = jiffies;
++-		ring->active = true;
+++		ring->active = false;
++ 	}
++ 
++ 	return 0;
++@@ -1050,6 +1050,7 @@ static int read_per_ring_refs(struct xen_blkif_ring *ring, const char *dir)
++ 		goto fail;
++ 	}
++ 
+++	ring->active = true;
++ 	return 0;
++ 
++ fail:
++-- 
++2.43.0
++
+diff --git a/kernel.spec.in b/kernel.spec.in
+index efa15f0..9a4279d 100644
+--- a/kernel.spec.in
++++ b/kernel.spec.in
+@@ -154,6 +154,7 @@ Patch63: xen-pciback-pm-suspend.patch
+ # Xen drivers:
+ Patch64: 0001-xen-pciback-check-config-space-offsets-against-the-d.patch
+ Patch65: 0001-xen-netback-disable-the-vif-on-an-impossible-control.patch
++Patch66: 0001-xen-blkback-only-mark-a-ring-active-once-it-is-set-u.patch
+ 
+ %description
+ Qubes Dom0 kernel.
+diff --git a/tests/harness/xen-blkback-rings.c b/tests/harness/xen-blkback-rings.c
+new file mode 100644
+index 0000000..a04d942
+--- /dev/null
++++ b/tests/harness/xen-blkback-rings.c
+@@ -0,0 +1,355 @@
++/*
++ * Harness for the ring setup and teardown of drivers/block/xen-blkback/xenbus.c:
++ * xen_blkif_alloc_rings(), read_per_ring_refs() and xen_blkif_disconnect(),
++ * called the way connect_ring() and frontend_changed() call them, against a
++ * fake xenstore holding the frontend's keys.  xen_blkif_map() is a stub that
++ * maps the ring or fails as the real one does after cleaning up; WARN_ON()
++ * counts and prints.
++ */
++#include <errno.h>
++#include <stdarg.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++typedef uint32_t grant_ref_t;
++#define PAGE_SIZE 4096UL
++#define XEN_PAGE_SIZE 4096UL
++
++#include "kernel-defs.inc"	/* blkif.h, xenbus.h and xen-blkback definitions */
++
++static int warnings;
++#define WARN_ON(condition) ({						\
++	bool __c = !!(condition);					\
++	if (__c) {							\
++		warnings++;						\
++		printf("    WARNING: WARN_ON(%s) at %s:%d\n", #condition,	\
++		       __FILE__, __LINE__);				\
++	}								\
++	__c;								\
++})
++#define BUG_ON(condition) do {						\
++	if (condition) {						\
++		printf("BUG_ON(%s)\n", #condition);			\
++		abort();						\
++	}								\
++} while (0)
++#define unlikely(x) __builtin_expect(!!(x), 0)
++
++struct list_head {
++	struct list_head *next, *prev;
++};
++
++#define INIT_LIST_HEAD(l) do { (l)->next = (l)->prev = (l); } while (0)
++#define list_entry(ptr, type, member) \
++	((type *)((char *)(ptr) - offsetof(type, member)))
++#define list_for_each_entry_safe(pos, n, head, member)			\
++	for (pos = list_entry((head)->next, typeof(*pos), member),	\
++	     n = list_entry(pos->member.next, typeof(*pos), member);	\
++	     &pos->member != (head);					\
++	     pos = n, n = list_entry(n->member.next, typeof(*n), member))
++
++static void list_add_tail(struct list_head *entry, struct list_head *head)
++{
++	entry->prev = head->prev;
++	entry->next = head;
++	head->prev->next = entry;
++	head->prev = entry;
++}
++
++static void list_del(struct list_head *entry)
++{
++	entry->prev->next = entry->next;
++	entry->next->prev = entry->prev;
++}
++
++static bool list_empty(const struct list_head *head)
++{
++	return head->next == head;
++}
++
++typedef struct { int unused; } spinlock_t;
++typedef struct { int unused; } rwlock_t;
++typedef struct { int unused; } wait_queue_head_t;
++typedef struct { int counter; } atomic_t;
++struct work_struct {
++	void (*func)(struct work_struct *work);
++};
++struct rb_root {
++	void *rb_node;
++};
++struct gnttab_page_cache {
++	unsigned int num_pages;
++};
++struct task_struct;
++struct grant_page {
++	int unused;
++};
++
++#define spin_lock_init(lock) ((void)(lock))
++#define write_lock(lock) ((void)(lock))
++#define write_unlock(lock) ((void)(lock))
++#define init_waitqueue_head(wq) ((void)(wq))
++#define wake_up(wq) ((void)(wq))
++#define INIT_WORK(work, f) ((work)->func = (f))
++#define atomic_read(v) ((v)->counter)
++#define RB_EMPTY_ROOT(root) ((root)->rb_node == NULL)
++#define kzalloc_obj(x) calloc(1, sizeof(x))
++#define kzalloc_objs(type, n) calloc((n), sizeof(type))
++
++static unsigned long jiffies;
++
++struct xenbus_device {
++	const char *otherend;
++};
++
++struct backend_info {
++	struct xenbus_device *dev;
++};
++
++struct pending_req {
++	struct list_head free_list;
++	struct grant_page *segments[MAX_INDIRECT_SEGMENTS];
++	struct grant_page *indirect_pages[MAX_INDIRECT_PAGES];
++};
++
++struct xen_blkif;
++
++struct xen_blkif_ring {
++	unsigned int irq;
++	union {
++		struct {
++			void *sring;
++		} common;
++	} blk_rings;
++	void *blk_ring;
++	struct task_struct *xenblkd;
++	wait_queue_head_t wq;
++	atomic_t inflight;
++	bool active;
++	spinlock_t blk_ring_lock;
++	wait_queue_head_t shutdown_wq;
++	struct list_head pending_free;
++	spinlock_t pending_free_lock;
++	wait_queue_head_t pending_free_wq;
++	struct rb_root persistent_gnts;
++	unsigned int persistent_gnt_c;
++	atomic_t persistent_gnt_in_use;
++	struct list_head persistent_purge_list;
++	struct work_struct persistent_purge_work;
++	struct gnttab_page_cache free_pages;
++	unsigned long st_print;
++	struct xen_blkif *blkif;
++};
++
++struct xen_blkif {
++	struct backend_info *be;
++	bool multi_ref;
++	unsigned int nr_ring_pages;
++	rwlock_t rings_lock;
++	struct xen_blkif_ring *rings;
++	unsigned int nr_rings;
++};
++
++static void kfree(const void *p)
++{
++	free((void *)p);
++}
++
++static void gnttab_page_cache_init(struct gnttab_page_cache *cache)
++{
++	cache->num_pages = 0;
++}
++
++void xen_blkbk_unmap_purged_grants(struct work_struct *work)
++{
++	(void)work;
++}
++
++void xen_blkbk_free_caches(struct xen_blkif_ring *ring)
++{
++	(void)ring;
++}
++
++int kthread_stop(struct task_struct *task)
++{
++	(void)task;
++	return 0;
++}
++
++struct xenbus_transaction {
++	uint32_t id;
++};
++#define XBT_NIL ((struct xenbus_transaction) { 0 })
++
++struct xs_entry {
++	const char *path;
++	const char *value;
++};
++static const struct xs_entry *xenstore;
++
++__attribute__((format(scanf, 4, 5)))
++int xenbus_scanf(struct xenbus_transaction t, const char *dir,
++		 const char *node, const char *fmt, ...)
++{
++	const struct xs_entry *e;
++	char path[128];
++	va_list ap;
++	int ret;
++
++	(void)t;
++	snprintf(path, sizeof(path), "%s/%s", dir, node);
++	for (e = xenstore; e->path; e++) {
++		if (strcmp(e->path, path) == 0) {
++			va_start(ap, fmt);
++			ret = vsscanf(e->value, fmt, ap);
++			va_end(ap);
++			return ret;
++		}
++	}
++	return -ENOENT;
++}
++
++__attribute__((format(printf, 3, 4)))
++void xenbus_dev_fatal(struct xenbus_device *dev, int err, const char *fmt, ...)
++{
++	va_list ap;
++
++	(void)dev;
++	printf("    xenbus_dev_fatal(%d): ", err);
++	va_start(ap, fmt);
++	vprintf(fmt, ap);
++	va_end(ap);
++	printf("\n");
++}
++
++static bool map_fails;
++static int irqs_bound, irqs_unbound;
++
++/* static in xenbus.c; on failure the real one unmaps what it mapped */
++static int xen_blkif_map(struct xen_blkif_ring *ring, grant_ref_t *gref,
++			 unsigned int nr_grefs, unsigned int evtchn)
++{
++	(void)gref; (void)nr_grefs;
++	if (map_fails)
++		return -EIO;
++	ring->blk_ring = calloc(1, XEN_PAGE_SIZE);
++	ring->blk_rings.common.sring = ring->blk_ring;
++	ring->irq = 100 + evtchn;
++	irqs_bound++;
++	return 0;
++}
++
++int xenbus_unmap_ring_vfree(struct xenbus_device *dev, void *vaddr)
++{
++	(void)dev;
++	free(vaddr);
++	return 0;
++}
++
++void unbind_from_irqhandler(unsigned int irq, void *dev_id)
++{
++	(void)irq; (void)dev_id;
++	irqs_unbound++;
++}
++
++/* Kbuild builds kernel code without this -Wextra warning below W=3 (scripts/Makefile.warn). */
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wsign-compare"
++#include "kernel-code.inc"
++#pragma GCC diagnostic pop
++
++#define FRONTEND "/local/domain/5/device/vbd/51712"
++
++static struct xenbus_device dev = { .otherend = FRONTEND };
++static struct backend_info be = { .dev = &dev };
++static int failures;
++
++static void check(bool ok, const char *what)
++{
++	printf("  %-7s %s\n", ok ? "ok" : "NOT OK", what);
++	failures += !ok;
++}
++
++/* The ring part of connect_ring(), with a one-page ring per queue. */
++static int connect_rings(struct xen_blkif *blkif, unsigned int nr_rings)
++{
++	char path[128];
++	unsigned int i;
++	int err;
++
++	blkif->nr_ring_pages = 1;
++	if (xen_blkif_alloc_rings(blkif, nr_rings))
++		return -ENOMEM;
++	if (blkif->nr_rings == 1)
++		return read_per_ring_refs(&blkif->rings[0], dev.otherend);
++	for (i = 0; i < blkif->nr_rings; i++) {
++		snprintf(path, sizeof(path), "%s/queue-%u", dev.otherend, i);
++		err = read_per_ring_refs(&blkif->rings[i], path);
++		if (err)
++			return err;
++	}
++	return 0;
++}
++
++static void scenario(const char *what, const struct xs_entry *store,
++		     unsigned int nr_rings, bool fail_map, int expect_err,
++		     int expect_rings_up)
++{
++	struct xen_blkif blkif = { .be = &be };
++	int err;
++
++	printf("%s\n", what);
++	xenstore = store;
++	map_fails = fail_map;
++	warnings = irqs_bound = irqs_unbound = 0;
++	err = connect_rings(&blkif, nr_rings);
++	check(err == expect_err, "connect_ring() result");
++	check(irqs_bound == expect_rings_up, "rings set up");
++	/* frontend_changed() after a failed connect_ring(), or the later teardown */
++	err = xen_blkif_disconnect(&blkif);
++	check(err == 0 && blkif.rings == NULL && blkif.nr_rings == 0,
++	      "xen_blkif_disconnect() released the rings");
++	check(irqs_unbound == expect_rings_up, "every ring set up was unbound");
++	check(warnings == 0, "no warning");
++}
++
++static const struct xs_entry complete[] = {
++	{ FRONTEND "/ring-ref", "8" },
++	{ FRONTEND "/event-channel", "11" },
++	{ NULL, NULL },
++};
++
++static const struct xs_entry no_event_channel[] = {
++	{ FRONTEND "/ring-ref", "8" },
++	{ NULL, NULL },
++};
++
++static const struct xs_entry queue1_no_event_channel[] = {
++	{ FRONTEND "/queue-0/ring-ref", "8" },
++	{ FRONTEND "/queue-0/event-channel", "11" },
++	{ FRONTEND "/queue-1/ring-ref", "9" },
++	{ FRONTEND "/queue-2/ring-ref", "10" },
++	{ FRONTEND "/queue-2/event-channel", "13" },
++	{ NULL, NULL },
++};
++
++int main(void)
++{
++	setvbuf(stdout, NULL, _IOLBF, 0);
++	scenario("one ring, frontend keys complete", complete, 1, false, 0, 1);
++	scenario("one ring, the frontend wrote no event-channel",
++		 no_event_channel, 1, false, -EINVAL, 0);
++	scenario("one ring that cannot be mapped", complete, 1, true, -EIO, 0);
++	scenario("three rings, queue-1 has no event-channel",
++		 queue1_no_event_channel, 3, false, -EINVAL, 1);
++	if (failures) {
++		printf("RESULT FAIL: %d checks failed\n", failures);
++		return 1;
++	}
++	printf("RESULT PASS\n");
++	return 0;
++}
+diff --git a/tests/test_xen_backends_hardening.py b/tests/test_xen_backends_hardening.py
+index f8c9986..317c04e 100644
+--- a/tests/test_xen_backends_hardening.py
++++ b/tests/test_xen_backends_hardening.py
+@@ -23,14 +23,18 @@ CFLAGS = ["-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror",
+           "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
+ # Files the harnesses read.
+ HARNESS_FILES = {
++    "drivers/block/xen-blkback/common.h",
++    "drivers/block/xen-blkback/xenbus.c",
+     "drivers/net/xen-netback/common.h",
+     "drivers/net/xen-netback/interface.c",
+     "drivers/net/xen-netback/netback.c",
+     "drivers/xen/xen-pciback/conf_space.c",
+     "drivers/xen/xen-pciback/conf_space.h",
++    "include/xen/interface/io/blkif.h",
+     "include/xen/interface/io/netif.h",
+     "include/xen/interface/io/pciif.h",
+     "include/xen/interface/io/ring.h",
++    "include/xen/xenbus.h",
+ }
+ 
+ 
+@@ -158,3 +162,23 @@ def test_netback_ctrl_ring_handles_an_impossible_producer_index(kernel, tmp_path
+          "xen/interface/io/ring.h": read(kernel, "include/xen/interface/io/ring.h"),
+          "xen/interface/io/netif.h":
+          read(kernel, "include/xen/interface/io/netif.h")})
++
++
++def test_blkback_disconnect_after_a_failed_ring_setup(kernel, tmp_path):
++    xenbus = read(kernel, "drivers/block/xen-blkback/xenbus.c")
++    common = read(kernel, "drivers/block/xen-blkback/common.h")
++    xenbus_h = read(kernel, "include/xen/xenbus.h")
++    run_harness(
++        tmp_path, "xen-blkback-rings",
++        [block(read(kernel, "include/xen/interface/io/blkif.h"),
++               "struct blkif_request_segment"),
++         define(xenbus_h, "XENBUS_MAX_RING_GRANT_ORDER"),
++         define(xenbus_h, "XENBUS_MAX_RING_GRANTS"),
++         define(xenbus, "RINGREF_NAME_LEN")] +
++        [define(common, name) for name in (
++            "MAX_INDIRECT_SEGMENTS", "XEN_PAGES_PER_SEGMENT",
++            "XEN_PAGES_PER_INDIRECT_FRAME", "SEGS_PER_INDIRECT_FRAME",
++            "MAX_INDIRECT_PAGES", "XEN_BLKIF_REQS_PER_PAGE")],
++        [function(xenbus, name) for name in (
++            "xen_blkif_alloc_rings", "xen_blkif_disconnect",
++            "read_per_ring_refs")])
+-- 
+2.43.0
+
+
+From a6a9fcfb4436d6b825797cea924e511acfff9290 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:33:17 +0000
+Subject: [PATCH 8/9] Honour the evtchn domain restriction in
+ IOCTL_EVTCHN_BIND_STATIC
+
+Add 0001-xen-evtchn-honour-the-domain-restriction-in-IOCTL_EV.patch.
+A /dev/xen/evtchn descriptor restricted with IOCTL_EVTCHN_RESTRICT_DOMID
+can still bind a static event channel with IOCTL_EVTCHN_BIND_STATIC,
+which, unlike the other bind ioctls, does not check the restriction.
+The patch returns -EACCES there, as IOCTL_EVTCHN_BIND_VIRQ does.
+
+The test calls evtchn_ioctl() on an unrestricted and on a restricted
+descriptor.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...r-the-domain-restriction-in-IOCTL_EV.patch |  38 +++
+ kernel.spec.in                                |   1 +
+ tests/harness/xen-evtchn-bind-static.c        | 226 ++++++++++++++++++
+ tests/test_xen_backends_hardening.py          |  12 +
+ 4 files changed, 277 insertions(+)
+ create mode 100644 0001-xen-evtchn-honour-the-domain-restriction-in-IOCTL_EV.patch
+ create mode 100644 tests/harness/xen-evtchn-bind-static.c
+
+diff --git a/0001-xen-evtchn-honour-the-domain-restriction-in-IOCTL_EV.patch b/0001-xen-evtchn-honour-the-domain-restriction-in-IOCTL_EV.patch
+new file mode 100644
+index 0000000..dc31fd8
+--- /dev/null
++++ b/0001-xen-evtchn-honour-the-domain-restriction-in-IOCTL_EV.patch
+@@ -0,0 +1,38 @@
++From 9f37beaf2fda29927fc6ee865a87e27ab433d1b4 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
++Date: Mon, 30 Nov 2026 20:13:18 +0000
++Subject: [PATCH] xen/evtchn: honour the domain restriction in
++ IOCTL_EVTCHN_BIND_STATIC
++
++A file descriptor restricted with IOCTL_EVTCHN_RESTRICT_DOMID may only
++bind event channels of the permitted domain: IOCTL_EVTCHN_BIND_VIRQ and
++IOCTL_EVTCHN_BIND_UNBOUND_PORT return -EACCES on it, and
++IOCTL_EVTCHN_BIND_INTERDOMAIN only accepts the permitted domain.
++IOCTL_EVTCHN_BIND_STATIC does not check the restriction, so a
++restricted descriptor can still bind a static event channel by port
++number.
++
++Return -EACCES for a restricted descriptor, as IOCTL_EVTCHN_BIND_VIRQ
++does.
++---
++ drivers/xen/evtchn.c | 4 ++++
++ 1 file changed, 4 insertions(+)
++
++diff --git a/drivers/xen/evtchn.c b/drivers/xen/evtchn.c
++index b7665bf2774c..3e74809406f9 100644
++--- a/drivers/xen/evtchn.c
+++++ b/drivers/xen/evtchn.c
++@@ -546,6 +546,10 @@ static long evtchn_ioctl(struct file *file,
++ 		struct ioctl_evtchn_bind bind;
++ 		struct user_evtchn *evtchn;
++ 
+++		rc = -EACCES;
+++		if (u->restrict_domid != UNRESTRICTED_DOMID)
+++			break;
+++
++ 		rc = -EFAULT;
++ 		if (copy_from_user(&bind, uarg, sizeof(bind)))
++ 			break;
++-- 
++2.43.0
++
+diff --git a/kernel.spec.in b/kernel.spec.in
+index 9a4279d..0107d0e 100644
+--- a/kernel.spec.in
++++ b/kernel.spec.in
+@@ -155,6 +155,7 @@ Patch63: xen-pciback-pm-suspend.patch
+ Patch64: 0001-xen-pciback-check-config-space-offsets-against-the-d.patch
+ Patch65: 0001-xen-netback-disable-the-vif-on-an-impossible-control.patch
+ Patch66: 0001-xen-blkback-only-mark-a-ring-active-once-it-is-set-u.patch
++Patch67: 0001-xen-evtchn-honour-the-domain-restriction-in-IOCTL_EV.patch
+ 
+ %description
+ Qubes Dom0 kernel.
+diff --git a/tests/harness/xen-evtchn-bind-static.c b/tests/harness/xen-evtchn-bind-static.c
+new file mode 100644
+index 0000000..1118bfe
+--- /dev/null
++++ b/tests/harness/xen-evtchn-bind-static.c
+@@ -0,0 +1,226 @@
++/*
++ * Harness for evtchn_ioctl() from drivers/xen/evtchn.c: checks which bind
++ * ioctls a file descriptor restricted with IOCTL_EVTCHN_RESTRICT_DOMID can
++ * still use.  The hypercalls and the binding of a port to the file are
++ * stubs that record what the ioctl asked for.
++ */
++#include <errno.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include <linux/ioctl.h>
++
++typedef uint16_t domid_t;
++typedef uint32_t evtchn_port_t;
++#define __user
++
++#include "xen/evtchn.h"		/* include/uapi/xen/evtchn.h */
++
++/* include/xen/interface/xen.h and event_channel.h */
++#define DOMID_FIRST_RESERVED	0x7FF0U
++#define DOMID_SELF		0x7FF0U
++#define EVTCHNOP_bind_interdomain	0
++#define EVTCHNOP_bind_virq		1
++#define EVTCHNOP_alloc_unbound		6
++struct evtchn_bind_virq {
++	uint32_t virq;
++	uint32_t vcpu;
++	evtchn_port_t port;
++};
++struct evtchn_bind_interdomain {
++	domid_t remote_dom;
++	evtchn_port_t remote_port;
++	evtchn_port_t local_port;
++};
++struct evtchn_alloc_unbound {
++	domid_t dom, remote_dom;
++	evtchn_port_t port;
++};
++
++struct mutex {
++	int locked;
++};
++typedef struct {
++	int locked;
++} spinlock_t;
++typedef struct {
++	int unused;
++} wait_queue_head_t;
++struct rb_root {
++	void *rb_node;
++};
++struct fasync_struct;
++
++#include "kernel-defs.inc"	/* struct per_user_data, UNRESTRICTED_DOMID */
++
++struct file {
++	void *private_data;
++};
++
++struct user_evtchn {
++	evtchn_port_t port;
++};
++
++#define NR_PORTS 1024
++static bool bound[NR_PORTS], bound_static[NR_PORTS];
++static struct user_evtchn evtchns[NR_PORTS];
++static int binds;
++
++static void mutex_lock(struct mutex *m)
++{
++	m->locked++;
++}
++
++static void mutex_unlock(struct mutex *m)
++{
++	m->locked--;
++}
++
++static void spin_lock_irq(spinlock_t *lock)
++{
++	lock->locked++;
++}
++
++static void spin_unlock_irq(spinlock_t *lock)
++{
++	lock->locked--;
++}
++
++#define WRITE_ONCE(x, val) ((x) = (val))
++
++static unsigned long copy_from_user(void *to, const void __user *from,
++				    unsigned long n)
++{
++	memcpy(to, from, n);
++	return 0;
++}
++
++static int HYPERVISOR_event_channel_op(int cmd, void *arg)
++{
++	switch (cmd) {
++	case EVTCHNOP_bind_virq:
++		((struct evtchn_bind_virq *)arg)->port = 30;
++		break;
++	case EVTCHNOP_bind_interdomain:
++		((struct evtchn_bind_interdomain *)arg)->local_port = 31;
++		break;
++	case EVTCHNOP_alloc_unbound:
++		((struct evtchn_alloc_unbound *)arg)->port = 32;
++		break;
++	}
++	return 0;
++}
++
++static unsigned int xen_vcpu_nr(int cpu)
++{
++	return cpu;
++}
++
++static unsigned int xen_evtchn_nr_channels(void)
++{
++	return NR_PORTS;
++}
++
++static struct user_evtchn *find_evtchn(struct per_user_data *u,
++				       evtchn_port_t port)
++{
++	(void)u;
++	return port < NR_PORTS && bound[port] ? &evtchns[port] : NULL;
++}
++
++static int evtchn_bind_to_user(struct per_user_data *u, evtchn_port_t port,
++			       bool is_static)
++{
++	(void)u;
++	binds++;
++	bound[port] = true;
++	bound_static[port] = is_static;
++	evtchns[port].port = port;
++	return 0;
++}
++
++static void evtchn_unbind_from_user(struct per_user_data *u,
++				    struct user_evtchn *evtchn)
++{
++	(void)u;
++	bound[evtchn->port] = false;
++}
++
++static int irq_from_evtchn(evtchn_port_t port)
++{
++	return (int)port;
++}
++
++static void disable_irq(int irq)
++{
++	(void)irq;
++}
++
++static void notify_remote_via_evtchn(evtchn_port_t port)
++{
++	(void)port;
++}
++
++#include "kernel-code.inc"	/* evtchn_ioctl() */
++
++static int failures;
++
++static void check(bool ok, const char *what)
++{
++	printf("  %-7s %s\n", ok ? "ok" : "NOT OK", what);
++	failures += !ok;
++}
++
++static long do_ioctl(struct per_user_data *u, unsigned int cmd, void *arg)
++{
++	struct file file = { .private_data = u };
++
++	return evtchn_ioctl(&file, cmd, (unsigned long)arg);
++}
++
++int main(void)
++{
++	struct per_user_data u;
++	struct ioctl_evtchn_bind bind;
++	struct ioctl_evtchn_bind_virq virq = { .virq = 3 };
++	struct ioctl_evtchn_bind_interdomain inter = { .remote_port = 1 };
++	struct ioctl_evtchn_restrict_domid restriction = { .domid = 5 };
++	int binds_before;
++	long rc;
++
++	setvbuf(stdout, NULL, _IOLBF, 0);
++	memset(&u, 0, sizeof(u));
++	u.restrict_domid = UNRESTRICTED_DOMID;	/* as evtchn_open() */
++
++	printf("unrestricted file descriptor\n");
++	bind.port = 7;
++	rc = do_ioctl(&u, IOCTL_EVTCHN_BIND_STATIC, &bind);
++	check(rc == 0 && bound[7] && bound_static[7], "BIND_STATIC binds port 7");
++
++	printf("file descriptor restricted to domain 5\n");
++	rc = do_ioctl(&u, IOCTL_EVTCHN_RESTRICT_DOMID, &restriction);
++	check(rc == 0 && u.restrict_domid == 5, "RESTRICT_DOMID accepted");
++	binds_before = binds;
++	bind.port = 9;
++	rc = do_ioctl(&u, IOCTL_EVTCHN_BIND_STATIC, &bind);
++	printf("    BIND_STATIC port 9: rc %ld, port bound %d\n", rc, bound[9]);
++	check(rc == -EACCES && !bound[9] && binds == binds_before,
++	      "BIND_STATIC refused with -EACCES, nothing bound");
++	rc = do_ioctl(&u, IOCTL_EVTCHN_BIND_VIRQ, &virq);
++	check(rc == -EACCES, "BIND_VIRQ refused with -EACCES");
++	inter.remote_domain = 6;
++	rc = do_ioctl(&u, IOCTL_EVTCHN_BIND_INTERDOMAIN, &inter);
++	check(rc == -EACCES, "BIND_INTERDOMAIN to domain 6 refused with -EACCES");
++	inter.remote_domain = 5;
++	rc = do_ioctl(&u, IOCTL_EVTCHN_BIND_INTERDOMAIN, &inter);
++	check(rc == 31 && bound[31], "BIND_INTERDOMAIN to domain 5 allowed");
++	check(u.bind_mutex.locked == 0, "bind_mutex released after every ioctl");
++
++	if (failures) {
++		printf("RESULT FAIL: %d checks failed\n", failures);
++		return 1;
++	}
++	printf("RESULT PASS\n");
++	return 0;
++}
+diff --git a/tests/test_xen_backends_hardening.py b/tests/test_xen_backends_hardening.py
+index 317c04e..59f2128 100644
+--- a/tests/test_xen_backends_hardening.py
++++ b/tests/test_xen_backends_hardening.py
+@@ -28,8 +28,10 @@ HARNESS_FILES = {
+     "drivers/net/xen-netback/common.h",
+     "drivers/net/xen-netback/interface.c",
+     "drivers/net/xen-netback/netback.c",
++    "drivers/xen/evtchn.c",
+     "drivers/xen/xen-pciback/conf_space.c",
+     "drivers/xen/xen-pciback/conf_space.h",
++    "include/uapi/xen/evtchn.h",
+     "include/xen/interface/io/blkif.h",
+     "include/xen/interface/io/netif.h",
+     "include/xen/interface/io/pciif.h",
+@@ -182,3 +184,13 @@ def test_blkback_disconnect_after_a_failed_ring_setup(kernel, tmp_path):
+         [function(xenbus, name) for name in (
+             "xen_blkif_alloc_rings", "xen_blkif_disconnect",
+             "read_per_ring_refs")])
++
++
++def test_evtchn_restricted_descriptor_cannot_bind_static_ports(kernel, tmp_path):
++    evtchn = read(kernel, "drivers/xen/evtchn.c")
++    run_harness(
++        tmp_path, "xen-evtchn-bind-static",
++        [block(evtchn, "struct per_user_data"),
++         define(evtchn, "UNRESTRICTED_DOMID")],
++        [function(evtchn, "evtchn_ioctl")],
++        {"xen/evtchn.h": read(kernel, "include/uapi/xen/evtchn.h")})
+-- 
+2.43.0
+
+
+From 61ae59dfc14e11847ea1494cfc386c5d8dd6c3d4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:33:20 +0000
+Subject: [PATCH 9/9] Fix the xen/gntalloc add_grefs() error path
+
+Add 0001-xen-gntalloc-fix-the-error-path-of-add_grefs.patch. When
+alloc_page() or the grant fails in add_grefs(), the failing entry is
+subtracted from gref_size twice and, for a failed grant, its page is
+not freed; once gref_size wraps, every later allocation fails with
+-ENOSPC. The patch queues an entry only once its grant has succeeded
+and frees the page and the entry directly on failure.
+
+The test makes gnttab_grant_foreign_access() and alloc_page() fail once
+in gntalloc_ioctl_alloc() and checks gref_size and the pages held.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...lloc-fix-the-error-path-of-add_grefs.patch |  59 ++++
+ kernel.spec.in                                |   1 +
+ tests/harness/xen-gntalloc-add-grefs.c        | 287 ++++++++++++++++++
+ tests/test_xen_backends_hardening.py          |  20 ++
+ 4 files changed, 367 insertions(+)
+ create mode 100644 0001-xen-gntalloc-fix-the-error-path-of-add_grefs.patch
+ create mode 100644 tests/harness/xen-gntalloc-add-grefs.c
+
+diff --git a/0001-xen-gntalloc-fix-the-error-path-of-add_grefs.patch b/0001-xen-gntalloc-fix-the-error-path-of-add_grefs.patch
+new file mode 100644
+index 0000000..9b286c3
+--- /dev/null
++++ b/0001-xen-gntalloc-fix-the-error-path-of-add_grefs.patch
+@@ -0,0 +1,59 @@
++From bce5815ba9a04edc3a300ab38ba87ad2a0ddab65 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
++Date: Mon, 30 Nov 2026 20:13:18 +0000
++Subject: [PATCH] xen/gntalloc: fix the error path of add_grefs()
++
++add_grefs() queues each new gntalloc_gref before allocating and
++granting its page. When alloc_page() or gnttab_grant_foreign_access()
++fails for entry i, the undo path subtracts the op->count - i entries
++that were not created, entry i included, from gref_size and then calls
++__del_gref() on every queued entry, entry i included, which decrements
++gref_size once more. gref_size ends up one lower than the number of
++allocated grants; when no grants remain, it wraps to UINT_MAX and every
++later IOCTL_GNTALLOC_ALLOC_GREF fails with -ENOSPC. If the grant
++failed, __del_gref() also leaves entry i's page allocated, because its
++gref_id is still 0.
++
++Queue an entry only once its grant has succeeded, and free the page and
++the entry directly when alloc_page() or the grant fails.
++---
++ drivers/xen/gntalloc.c | 10 +++++++---
++ 1 file changed, 7 insertions(+), 3 deletions(-)
++
++diff --git a/drivers/xen/gntalloc.c b/drivers/xen/gntalloc.c
++index 3218686be45b..cdccc9d0003c 100644
++--- a/drivers/xen/gntalloc.c
+++++ b/drivers/xen/gntalloc.c
++@@ -133,12 +133,11 @@ static int add_grefs(struct ioctl_gntalloc_alloc_gref *op,
++ 			rc = -ENOMEM;
++ 			goto undo;
++ 		}
++-		list_add_tail(&gref->next_gref, &queue_gref);
++-		list_add_tail(&gref->next_file, &queue_file);
++ 		gref->users = 1;
++ 		gref->file_index = op->index + i * PAGE_SIZE;
++ 		gref->page = alloc_page(GFP_KERNEL|__GFP_ZERO);
++ 		if (!gref->page) {
+++			kfree(gref);
++ 			rc = -ENOMEM;
++ 			goto undo;
++ 		}
++@@ -147,9 +146,14 @@ static int add_grefs(struct ioctl_gntalloc_alloc_gref *op,
++ 		rc = gnttab_grant_foreign_access(op->domid,
++ 						 xen_page_to_gfn(gref->page),
++ 						 readonly);
++-		if (rc < 0)
+++		if (rc < 0) {
+++			__free_page(gref->page);
+++			kfree(gref);
++ 			goto undo;
+++		}
++ 		gref_ids[i] = gref->gref_id = rc;
+++		list_add_tail(&gref->next_gref, &queue_gref);
+++		list_add_tail(&gref->next_file, &queue_file);
++ 	}
++ 
++ 	/* Add to gref lists. */
++-- 
++2.43.0
++
+diff --git a/kernel.spec.in b/kernel.spec.in
+index 0107d0e..223aec7 100644
+--- a/kernel.spec.in
++++ b/kernel.spec.in
+@@ -156,6 +156,7 @@ Patch64: 0001-xen-pciback-check-config-space-offsets-against-the-d.patch
+ Patch65: 0001-xen-netback-disable-the-vif-on-an-impossible-control.patch
+ Patch66: 0001-xen-blkback-only-mark-a-ring-active-once-it-is-set-u.patch
+ Patch67: 0001-xen-evtchn-honour-the-domain-restriction-in-IOCTL_EV.patch
++Patch68: 0001-xen-gntalloc-fix-the-error-path-of-add_grefs.patch
+ 
+ %description
+ Qubes Dom0 kernel.
+diff --git a/tests/harness/xen-gntalloc-add-grefs.c b/tests/harness/xen-gntalloc-add-grefs.c
+new file mode 100644
+index 0000000..813864d
+--- /dev/null
++++ b/tests/harness/xen-gntalloc-add-grefs.c
+@@ -0,0 +1,287 @@
++/*
++ * Harness for the allocation path of drivers/xen/gntalloc.c:
++ * gntalloc_ioctl_alloc(), add_grefs(), __del_gref(), do_cleanup() and
++ * gntalloc_release(), with alloc_page() and gnttab_grant_foreign_access()
++ * stubs that can be made to fail once.  Checks the grant counter gref_size
++ * and that every page is freed.
++ */
++#include <errno.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#define __user
++#include "xen/gntalloc.h"	/* include/uapi/xen/gntalloc.h */
++
++typedef uint16_t domid_t;
++typedef uint32_t grant_ref_t;
++typedef uint32_t evtchn_port_t;
++typedef unsigned int gfp_t;
++#define GFP_KERNEL 0U
++#define __GFP_ZERO 0U
++#define PAGE_SIZE 4096UL
++
++struct list_head {
++	struct list_head *next, *prev;
++};
++
++#define LIST_HEAD(name) struct list_head name = { &(name), &(name) }
++#define INIT_LIST_HEAD(l) do { (l)->next = (l)->prev = (l); } while (0)
++#define list_entry(ptr, type, member) \
++	((type *)((char *)(ptr) - offsetof(type, member)))
++#define list_for_each_entry_safe(pos, n, head, member)			\
++	for (pos = list_entry((head)->next, typeof(*pos), member),	\
++	     n = list_entry(pos->member.next, typeof(*pos), member);	\
++	     &pos->member != (head);					\
++	     pos = n, n = list_entry(n->member.next, typeof(*n), member))
++
++static void list_add_tail(struct list_head *entry, struct list_head *head)
++{
++	entry->prev = head->prev;
++	entry->next = head;
++	head->prev->next = entry;
++	head->prev = entry;
++}
++
++static void list_del(struct list_head *entry)
++{
++	entry->prev->next = entry->next;
++	entry->next->prev = entry->prev;
++}
++
++static bool list_empty(const struct list_head *head)
++{
++	return head->next == head;
++}
++
++static void list_splice_tail(struct list_head *list, struct list_head *head)
++{
++	if (list_empty(list))
++		return;
++	list->next->prev = head->prev;
++	head->prev->next = list->next;
++	list->prev->next = head;
++	head->prev = list->prev;
++}
++
++struct mutex {
++	int locked;
++};
++#define DEFINE_MUTEX(name) struct mutex name = { 0 }
++#define READ_ONCE(x) (x)
++#define pr_debug(...) ((void)0)
++
++struct page {
++	unsigned char data[64];
++};
++
++#include "kernel-defs.inc"	/* structs and globals of gntalloc.c */
++
++struct inode;
++struct file {
++	void *private_data;
++};
++
++static long pages_allocated, pages_freed;
++static int alloc_page_calls, grant_calls;
++static int fail_alloc_page_call = -1, fail_grant_call = -1;
++static grant_ref_t next_gref = 8;
++
++void mutex_lock(struct mutex *m)
++{
++	m->locked++;
++}
++
++void mutex_unlock(struct mutex *m)
++{
++	m->locked--;
++}
++
++#define kzalloc_obj(x) calloc(1, sizeof(x))
++#define kcalloc(n, size, gfp) calloc((n), (size))
++
++void kfree(const void *p)
++{
++	free((void *)p);
++}
++
++struct page *alloc_page(gfp_t gfp)
++{
++	(void)gfp;
++	if (alloc_page_calls++ == fail_alloc_page_call)
++		return NULL;
++	pages_allocated++;
++	return calloc(1, sizeof(struct page));
++}
++
++void __free_page(struct page *page)
++{
++	pages_freed++;
++	free(page);
++}
++
++int gnttab_grant_foreign_access(domid_t domid, unsigned long frame, int readonly)
++{
++	(void)domid; (void)frame; (void)readonly;
++	if (grant_calls++ == fail_grant_call)
++		return -ENOSPC;
++	return next_gref++;
++}
++
++unsigned long xen_page_to_gfn(struct page *page)
++{
++	(void)page;
++	return 0;
++}
++
++/* Frees the page once the remote domain no longer maps it (here: at once). */
++void gnttab_end_foreign_access(grant_ref_t ref, struct page *page)
++{
++	(void)ref;
++	if (page)
++		__free_page(page);
++}
++
++void gnttab_free_grant_reference(grant_ref_t ref)
++{
++	(void)ref;
++}
++
++void *kmap_local_page(struct page *page)
++{
++	return page->data;
++}
++
++void kunmap_local(const void *addr)
++{
++	(void)addr;
++}
++
++void notify_remote_via_evtchn(evtchn_port_t port)
++{
++	(void)port;
++}
++
++void evtchn_put(evtchn_port_t port)
++{
++	(void)port;
++}
++
++unsigned long copy_from_user(void *to, const void __user *from, unsigned long n)
++{
++	memcpy(to, from, n);
++	return 0;
++}
++
++unsigned long copy_to_user(void __user *to, const void *from, unsigned long n)
++{
++	memcpy(to, from, n);
++	return 0;
++}
++
++/* Kbuild builds kernel code without these -Wextra warnings below W=3 (scripts/Makefile.warn). */
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wsign-compare"
++#pragma GCC diagnostic ignored "-Wunused-parameter"
++#include "kernel-code.inc"
++#pragma GCC diagnostic pop
++
++static int failures;
++
++static void check(bool ok, const char *what)
++{
++	printf("  %-7s %s\n", ok ? "ok" : "NOT OK", what);
++	failures += !ok;
++}
++
++static struct gntalloc_file_private_data *open_file(void)
++{
++	/* as gntalloc_open() */
++	struct gntalloc_file_private_data *priv = calloc(1, sizeof(*priv));
++
++	INIT_LIST_HEAD(&priv->list);
++	return priv;
++}
++
++static void close_file(struct gntalloc_file_private_data *priv)
++{
++	struct file file = { .private_data = priv };
++
++	gntalloc_release(NULL, &file);
++}
++
++static long alloc(struct gntalloc_file_private_data *priv, unsigned int count)
++{
++	struct ioctl_gntalloc_alloc_gref *op;
++	long rc;
++
++	op = calloc(1, sizeof(*op) + count * sizeof(op->gref_ids_flex[0]));
++	op->domid = 1;
++	op->flags = GNTALLOC_FLAG_WRITABLE;
++	op->count = count;
++	rc = gntalloc_ioctl_alloc(priv, op);
++	free(op);
++	return rc;
++}
++
++static void report(const char *what, long rc)
++{
++	printf("    %s: rc %ld, gref_size %lld, pages held %ld\n", what, rc,
++	       (long long)gref_size, pages_allocated - pages_freed);
++}
++
++int main(void)
++{
++	struct gntalloc_file_private_data *priv;
++	long rc;
++
++	setvbuf(stdout, NULL, _IOLBF, 0);
++
++	printf("a file with 2 grants, then the grant of the 2nd of 2 more pages fails\n");
++	priv = open_file();
++	rc = alloc(priv, 2);
++	check(rc == 0 && gref_size == 2, "2 grants allocated");
++	fail_grant_call = grant_calls + 1;
++	rc = alloc(priv, 2);
++	report("after the failed allocation", rc);
++	check(rc == -ENOSPC, "allocation fails with the grant error");
++	check(gref_size == 2, "gref_size still counts the 2 grants");
++	check(pages_allocated - pages_freed == 2, "only the 2 granted pages are held");
++
++	printf("then alloc_page() fails for the 2nd of 2 more pages\n");
++	fail_alloc_page_call = alloc_page_calls + 1;
++	rc = alloc(priv, 2);
++	report("after the failed allocation", rc);
++	check(rc == -ENOMEM, "allocation fails with -ENOMEM");
++	check(gref_size == 2, "gref_size still counts the 2 grants");
++	check(pages_allocated - pages_freed == 2, "only the 2 granted pages are held");
++
++	printf("the file is closed\n");
++	close_file(priv);
++	report("after close", 0);
++	check(gref_size == 0 && pages_allocated == pages_freed,
++	      "no grant counted and no page held");
++
++	printf("with no grants left, the grant of the 2nd of 2 pages fails\n");
++	priv = open_file();
++	fail_grant_call = grant_calls + 1;
++	rc = alloc(priv, 2);
++	report("after the failed allocation", rc);
++	check(rc == -ENOSPC && gref_size == 0, "allocation fails, gref_size 0");
++	rc = alloc(priv, 1);
++	report("next allocation of 1 page", rc);
++	check(rc == 0 && gref_size == 1, "the next allocation succeeds");
++	close_file(priv);
++	check(gref_size == 0 && pages_allocated == pages_freed,
++	      "no grant counted and no page held after close");
++
++	if (failures) {
++		printf("RESULT FAIL: %d checks failed\n", failures);
++		return 1;
++	}
++	printf("RESULT PASS\n");
++	return 0;
++}
+diff --git a/tests/test_xen_backends_hardening.py b/tests/test_xen_backends_hardening.py
+index 59f2128..3e93e7c 100644
+--- a/tests/test_xen_backends_hardening.py
++++ b/tests/test_xen_backends_hardening.py
+@@ -29,9 +29,11 @@ HARNESS_FILES = {
+     "drivers/net/xen-netback/interface.c",
+     "drivers/net/xen-netback/netback.c",
+     "drivers/xen/evtchn.c",
++    "drivers/xen/gntalloc.c",
+     "drivers/xen/xen-pciback/conf_space.c",
+     "drivers/xen/xen-pciback/conf_space.h",
+     "include/uapi/xen/evtchn.h",
++    "include/uapi/xen/gntalloc.h",
+     "include/xen/interface/io/blkif.h",
+     "include/xen/interface/io/netif.h",
+     "include/xen/interface/io/pciif.h",
+@@ -194,3 +196,21 @@ def test_evtchn_restricted_descriptor_cannot_bind_static_ports(kernel, tmp_path)
+          define(evtchn, "UNRESTRICTED_DOMID")],
+         [function(evtchn, "evtchn_ioctl")],
+         {"xen/evtchn.h": read(kernel, "include/uapi/xen/evtchn.h")})
++
++
++def test_gntalloc_failed_allocation_keeps_the_grant_count(kernel, tmp_path):
++    gntalloc = read(kernel, "drivers/xen/gntalloc.c")
++    run_harness(
++        tmp_path, "xen-gntalloc-add-grefs",
++        [block(gntalloc, "struct notify_info"),
++         block(gntalloc, "struct gntalloc_gref"),
++         block(gntalloc, "struct gntalloc_file_private_data"),
++         line(gntalloc, r"static unsigned int limit = \d+;"),
++         line(gntalloc, r"static LIST_HEAD\(gref_list\);"),
++         line(gntalloc, r"static DEFINE_MUTEX\(gref_mutex\);"),
++         line(gntalloc, r"static (?:unsigned )?int gref_size;"),
++         line(gntalloc, r"static void __del_gref\(struct gntalloc_gref \*gref\);")],
++        [function(gntalloc, name) for name in (
++            "do_cleanup", "add_grefs", "__del_gref", "gntalloc_release",
++            "gntalloc_ioctl_alloc")],
++        {"xen/gntalloc.h": read(kernel, "include/uapi/xen/gntalloc.h")})
+-- 
+2.43.0
+

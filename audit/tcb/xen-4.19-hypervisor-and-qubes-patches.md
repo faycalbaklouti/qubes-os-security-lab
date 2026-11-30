@@ -1,6 +1,6 @@
 # Qubes OS 4.3.2 Xen 4.19.6-6 Hypervisor, Custom Patches & Microarchitectural Security Audit
 
-> **Second review pass (30 November 2026):** the Xen patch described here is withdrawn for repair. See [WITHDRAWN.md](../../patches/WITHDRAWN.md) and the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
+> **Second review pass (30 November 2026):** the Xen patch described here was rebuilt in the second pass as 13 single-change commits. See [WITHDRAWN.md](../../patches/WITHDRAWN.md) and the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
 **Target Environment:** Qubes OS 4.3.2 (`xen-4.19.6-6.fc41`, `x86_64`) compared against Qubes OS R4.4/devel (`qubes-vmm-xen` `4.22.0-1`)  
 **Audited Source Trees on `<redacted-ip>`:**

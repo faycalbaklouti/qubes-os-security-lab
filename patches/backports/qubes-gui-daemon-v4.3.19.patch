@@ -1,0 +1,992 @@
+From 0b1691e4745a7c2bac22cec58a1623c9dadd7fb6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:35:12 +0000
+Subject: [PATCH 1/2] gui-daemon: free clipboard replies discarded as stale
+
+handle_clipboard_data() returned without freeing the reply buffer when
+it discarded a reply because the clipboard metadata already recorded an
+operation at or after the copy request's time. That path also leaves the
+request pending, so a qube that got one copy request can repeat such
+replies, each leaking up to its clipboard buffer size in qubes-guid.
+Free the buffer there.
+
+Add gui-daemon/tests: a harness that builds xside.c with ASan and UBSan
+against a fake vchan. xside.h lets the test build redirect
+QUBES_CLIPBOARD_FILENAME to a scratch directory.
+
+Backport for the 4.3 branch of commit c2e798a on fix/security-hardening.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-daemon/tests/.gitignore   |   1 +
+ gui-daemon/tests/Makefile     |  29 ++++++
+ gui-daemon/tests/test-xside.c | 175 ++++++++++++++++++++++++++++++++++
+ gui-daemon/xside.c            |   1 +
+ gui-daemon/xside.h            |   2 +
+ 5 files changed, 208 insertions(+)
+ create mode 100644 gui-daemon/tests/.gitignore
+ create mode 100644 gui-daemon/tests/Makefile
+ create mode 100644 gui-daemon/tests/test-xside.c
+
+diff --git a/gui-daemon/tests/.gitignore b/gui-daemon/tests/.gitignore
+new file mode 100644
+index 0000000..90904e4
+--- /dev/null
++++ b/gui-daemon/tests/.gitignore
+@@ -0,0 +1 @@
++test-xside
+diff --git a/gui-daemon/tests/Makefile b/gui-daemon/tests/Makefile
+new file mode 100644
+index 0000000..2ed84a2
+--- /dev/null
++++ b/gui-daemon/tests/Makefile
+@@ -0,0 +1,29 @@
++# Regression tests for the GUI daemon, built with ASan and UBSan.
++# Extra include paths (e.g. for libvchan.h or qubes-gui-protocol.h when not
++# installed system-wide) can be passed in EXTRA_CFLAGS.
++CC ?= gcc
++comma := ,
++pkgs := x11 x11-xcb xcb xcb-shm xcb-aux glib-2.0 libpng libnotify libconfig
++SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all
++CFLAGS := -g -O1 -Wall -Wextra -Werror $(SANITIZE) -Wp,-D_GNU_SOURCE \
++	-I../../include $(shell pkg-config --cflags $(pkgs)) $(EXTRA_CFLAGS)
++LDLIBS := $(shell pkg-config --libs $(pkgs)) -lm
++XSIDE_WRAP := XKeysymToKeycode
++
++TESTS := test-xside
++
++all: $(TESTS)
++
++check: $(TESTS)
++	./test-xside
++
++test-xside: test-xside.c ../xside.c ../xside.h ../png.c ../trayicon.c
++	$(CC) $(CFLAGS) -DQUBES_CLIPBOARD_FILENAME='"qubes-clipboard.bin"' -o $@ \
++		test-xside.c ../png.c ../trayicon.c ../../common/list.c \
++		../../gui-common/double-buffer.c ../../gui-common/error.c \
++		$(addprefix -Wl$(comma)--wrap=,$(XSIDE_WRAP)) $(LDLIBS)
++
++clean:
++	rm -f $(TESTS)
++
++.PHONY: all check clean
+diff --git a/gui-daemon/tests/test-xside.c b/gui-daemon/tests/test-xside.c
+new file mode 100644
+index 0000000..abb4732
+--- /dev/null
++++ b/gui-daemon/tests/test-xside.c
+@@ -0,0 +1,175 @@
++/*
++ * Regression tests for gui-daemon/xside.c.
++ *
++ * The daemon source is compiled into this file; the vchan and the few Xlib
++ * calls the tested paths make are replaced by fakes (see Makefile for the
++ * --wrap list). Every test runs in its own child process and its own
++ * scratch directory, and the clipboard files are redirected there through
++ * QUBES_CLIPBOARD_FILENAME.
++ */
++#define main xside_main
++#include "../xside.c"
++#undef main
++
++#include <X11/keysym.h>
++
++/* from the ASan runtime (sanitizer/allocator_interface.h) */
++size_t __sanitizer_get_current_allocated_bytes(void);
++
++#define CHECK(cond) do { \
++    if (!(cond)) { \
++        fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #cond); \
++        exit(1); \
++    } } while (0)
++
++/* ---- fake vchan ---- */
++static char rx_buf[1 << 20];
++static size_t rx_len, rx_pos;
++
++static void queue_rx(const void *data, size_t len)
++{
++    CHECK(rx_len + len <= sizeof rx_buf);
++    memcpy(rx_buf + rx_len, data, len);
++    rx_len += len;
++}
++
++int read_data(libvchan_t *vchan, char *buf, int size)
++{
++    (void)vchan;
++    CHECK(size >= 0 && rx_pos + (size_t)size <= rx_len);
++    memcpy(buf, rx_buf + rx_pos, (size_t)size);
++    rx_pos += (size_t)size;
++    if (rx_pos == rx_len)
++        rx_pos = rx_len = 0;
++    return size;
++}
++
++int write_data(libvchan_t *vchan, char *buf, int size)
++{
++    (void)vchan; (void)buf;
++    return size;
++}
++
++int real_write_message(libvchan_t *vchan, char *hdr, int size, char *data, int datasize)
++{
++    (void)vchan; (void)hdr; (void)size; (void)data; (void)datasize;
++    abort();
++}
++
++int wait_for_vchan_or_argfd_once(libvchan_t *vchan, int fd, int timeout)
++{
++    (void)vchan; (void)fd; (void)timeout;
++    abort();
++}
++
++void vchan_register_at_eof(void (*new_vchan_at_eof)(void)) { (void)new_vchan_at_eof; }
++libvchan_t *libvchan_client_init(int domain, int port) { (void)domain; (void)port; abort(); }
++void libvchan_close(libvchan_t *ctrl) { (void)ctrl; }
++int libvchan_data_ready(libvchan_t *ctrl) { (void)ctrl; return 0; }
++int libvchan_fd_for_select(libvchan_t *ctrl) { (void)ctrl; return -1; }
++int libvchan_is_open(libvchan_t *ctrl) { (void)ctrl; return 1; }
++
++enum QubeNameValidationError qubes_pure_is_valid_qube_name(const struct QubesSlice s)
++{
++    (void)s;
++    return QUBE_NAME_OK;
++}
++
++/* ---- wrapped Xlib calls ---- */
++KeyCode __wrap_XKeysymToKeycode(Display *d, KeySym k) { (void)d; return (KeyCode)k; }
++
++/* ---- helpers ---- */
++static void init_handles(Ghandles *g, const char *name)
++{
++    memset(g, 0, sizeof *g);
++    snprintf(g->vmname, sizeof g->vmname, "%s", name);
++    g->inter_appviewer_lock_fd = open("lock", O_RDWR | O_CREAT | O_CLOEXEC, 0600);
++    CHECK(g->inter_appviewer_lock_fd >= 0);
++    g->protocol_version = PROTOCOL_VERSION(PROTOCOL_VERSION_MAJOR, PROTOCOL_VERSION_MINOR);
++    g->clipboard_buffer_size = 64000;
++    g->copy_seq_mask = ControlMask | ShiftMask;
++    g->copy_seq_key = XK_c;
++    g->paste_seq_mask = ControlMask | ShiftMask;
++    g->paste_seq_key = XK_v;
++    g->in_dom0 = true;
++}
++
++/* the user presses Ctrl+Shift+<key> in a window of qube g at X time t */
++static void press(Ghandles *g, KeySym key, Time t)
++{
++    XKeyEvent ev = {0};
++
++    ev.type = KeyPress;
++    ev.state = ControlMask | ShiftMask;
++    ev.keycode = (KeyCode)key;
++    ev.time = t;
++    CHECK(is_special_keypress(g, &ev, 0x42) == 1);
++}
++
++/* qube g sends MSG_CLIPBOARD_DATA */
++static void vm_sends_text(Ghandles *g, const char *data, size_t len)
++{
++    queue_rx(data, len);
++    handle_clipboard_data(g, (unsigned)len);
++}
++
++/* ---- tests ---- */
++static void test_discarded_replies_are_freed(void)
++{
++    Ghandles a;
++    char chunk[1000];
++    size_t before, after;
++
++    init_handles(&a, "work");
++    press(&a, XK_c, 1000);
++    /* an empty reply records the request's own time as the latest clipboard
++     * operation; the replies that follow are discarded */
++    vm_sends_text(&a, "", 0);
++
++    memset(chunk, 'x', sizeof chunk);
++    before = __sanitizer_get_current_allocated_bytes();
++    for (int i = 0; i < 100; i++)
++        vm_sends_text(&a, chunk, sizeof chunk);
++    after = __sanitizer_get_current_allocated_bytes();
++    fprintf(stderr, "live heap growth after 100 discarded replies: %ld bytes\n",
++            (long)(after - before));
++    CHECK((long)(after - before) < (long)(10 * sizeof chunk));
++}
++
++static const struct {
++    const char *name;
++    void (*fn)(void);
++} tests[] = {
++    { "discarded clipboard replies are freed", test_discarded_replies_are_freed },
++};
++
++int main(void)
++{
++    int failed = 0;
++
++    for (size_t i = 0; i < QUBES_ARRAY_SIZE(tests); i++) {
++        char dir[] = "/tmp/test-xside.XXXXXX";
++        char cmd[64];
++        int status;
++        pid_t pid;
++        bool ok;
++
++        CHECK(mkdtemp(dir));
++        fflush(NULL);
++        pid = fork();
++        CHECK(pid >= 0);
++        if (pid == 0) {
++            CHECK(chdir(dir) == 0);
++            tests[i].fn();
++            exit(0);
++        }
++        CHECK(waitpid(pid, &status, 0) == pid);
++        ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
++        printf("%s: %s\n", ok ? "PASS" : "FAIL", tests[i].name);
++        failed += !ok;
++        snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
++        CHECK(system(cmd) == 0);
++    }
++    printf("%d/%zu tests failed\n", failed, QUBES_ARRAY_SIZE(tests));
++    return failed != 0;
++}
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index b1b1e90..39c243c 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -1294,6 +1294,7 @@ static void handle_clipboard_data(Ghandles * g, unsigned int untrusted_len)
+         /* some other clipboard operation happened in the meantime, discard
+          * request */
+         inter_appviewer_lock(g, 0);
++        free(untrusted_data);
+         fprintf(stderr,
+             "received clipboard data after some other clipboard op, discarding\n");
+         return;
+diff --git a/gui-daemon/xside.h b/gui-daemon/xside.h
+index 44a034d..f6861a3 100644
+--- a/gui-daemon/xside.h
++++ b/gui-daemon/xside.h
+@@ -26,7 +26,9 @@
+ /* various file paths */
+ #define GUID_CONFIG_FILE "/etc/qubes/guid.conf"
+ #define GUID_CONFIG_DIR "/etc/qubes"
++#ifndef QUBES_CLIPBOARD_FILENAME
+ #define QUBES_CLIPBOARD_FILENAME "/var/run/qubes/qubes-clipboard.bin"
++#endif
+ #define QREXEC_CLIENT "qrexec-client"
+ #define QREXEC_CLIENT_VM QREXEC_CLIENT "-vm"
+ #define QREXEC_CLIENT_PATH "/usr/lib/qubes/" QREXEC_CLIENT
+-- 
+2.43.0
+
+
+From 5ede3b97dfb78e6a868699ba1601841b36fc6eb2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:36:21 +0000
+Subject: [PATCH 2/2] gui-daemon: bound the lifetime of a clipboard copy
+ request
+
+A secure copy request stayed pending until a reply was stored, a reply
+was checked against later clipboard operations only after the empty and
+oversized cases had already cleared the clipboard, and a paste recorded
+the pasting qube's last copy time instead of the paste time. So a qube
+could answer a copy request at any later time, an empty or oversized
+reply could wipe a newer copy, and after a paste into a qube that had
+not copied since, a late reply could refill the global clipboard.
+
+- Every reply ends its request, whether it is stored or not.
+- A request expires CLIPBOARD_REQUEST_TIMEOUT (30) seconds of
+  CLOCK_MONOTONIC after the copy key.
+- Empty and oversized replies take inter_appviewer_lock and check for
+  newer clipboard operations before clearing the clipboard.
+- Pastes record the paste key time.
+- The check for newer operations is correct across the 32-bit X time
+  wrap and after any gap: the metadata now carries the CLOCK_MONOTONIC
+  time it was saved at, an operation saved more than 12 days ago is
+  older than the keypress being handled, and the wrap-aware 32-bit X
+  time compare is only used for operations saved more recently.
+  Metadata saved by an older qubes-guid, which lacks that time, is
+  compared as before.
+
+Backport for the 4.3 branch of commit 96bbdca on fix/security-hardening,
+without the image clipboard parts, which 4.3 does not have.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-daemon/tests/Makefile     |   2 +-
+ gui-daemon/tests/test-xside.c | 303 +++++++++++++++++++++++++++++++++-
+ gui-daemon/xside.c            | 120 +++++++++-----
+ gui-daemon/xside.h            |   5 +
+ 4 files changed, 385 insertions(+), 45 deletions(-)
+
+diff --git a/gui-daemon/tests/Makefile b/gui-daemon/tests/Makefile
+index 2ed84a2..44ed2ce 100644
+--- a/gui-daemon/tests/Makefile
++++ b/gui-daemon/tests/Makefile
+@@ -8,7 +8,7 @@ SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all
+ CFLAGS := -g -O1 -Wall -Wextra -Werror $(SANITIZE) -Wp,-D_GNU_SOURCE \
+ 	-I../../include $(shell pkg-config --cflags $(pkgs)) $(EXTRA_CFLAGS)
+ LDLIBS := $(shell pkg-config --libs $(pkgs)) -lm
+-XSIDE_WRAP := XKeysymToKeycode
++XSIDE_WRAP := clock_gettime flock truncate connect XKeysymToKeycode
+ 
+ TESTS := test-xside
+ 
+diff --git a/gui-daemon/tests/test-xside.c b/gui-daemon/tests/test-xside.c
+index abb4732..548d720 100644
+--- a/gui-daemon/tests/test-xside.c
++++ b/gui-daemon/tests/test-xside.c
+@@ -1,9 +1,9 @@
+ /*
+  * Regression tests for gui-daemon/xside.c.
+  *
+- * The daemon source is compiled into this file; the vchan and the few Xlib
+- * calls the tested paths make are replaced by fakes (see Makefile for the
+- * --wrap list). Every test runs in its own child process and its own
++ * The daemon source is compiled into this file; the vchan, the dom0 policy
++ * socket and the few Xlib calls the tested paths make are replaced by fakes
++ * (see Makefile for the --wrap list). Every test runs in its own child process and its own
+  * scratch directory, and the clipboard files are redirected there through
+  * QUBES_CLIPBOARD_FILENAME.
+  */
+@@ -25,6 +25,10 @@ size_t __sanitizer_get_current_allocated_bytes(void);
+ /* ---- fake vchan ---- */
+ static char rx_buf[1 << 20];
+ static size_t rx_len, rx_pos;
++static int body_messages;          /* real_write_message() calls */
++static uint32_t last_body_type;
++static char last_body[4096];
++static int last_body_len;
+ 
+ static void queue_rx(const void *data, size_t len)
+ {
+@@ -52,8 +56,13 @@ int write_data(libvchan_t *vchan, char *buf, int size)
+ 
+ int real_write_message(libvchan_t *vchan, char *hdr, int size, char *data, int datasize)
+ {
+-    (void)vchan; (void)hdr; (void)size; (void)data; (void)datasize;
+-    abort();
++    (void)vchan;
++    CHECK(size == sizeof(struct msg_hdr));
++    body_messages++;
++    last_body_type = ((struct msg_hdr *)hdr)->type;
++    last_body_len = datasize < (int)sizeof last_body ? datasize : (int)sizeof last_body;
++    memcpy(last_body, data, (size_t)last_body_len);
++    return 0;
+ }
+ 
+ int wait_for_vchan_or_argfd_once(libvchan_t *vchan, int fd, int timeout)
+@@ -75,7 +84,61 @@ enum QubeNameValidationError qubes_pure_is_valid_qube_name(const struct QubesSli
+     return QUBE_NAME_OK;
+ }
+ 
+-/* ---- wrapped Xlib calls ---- */
++/* ---- wrapped libc / Xlib calls ---- */
++static time_t fake_monotonic_offset;
++int __real_clock_gettime(clockid_t clk, struct timespec *ts);
++int __wrap_clock_gettime(clockid_t clk, struct timespec *ts)
++{
++    int ret = __real_clock_gettime(clk, ts);
++    if (ret == 0 && clk == CLOCK_MONOTONIC)
++        ts->tv_sec += fake_monotonic_offset;
++    return ret;
++}
++
++static int lock_held;
++static int unlocked_truncates;
++int __real_flock(int fd, int op);
++int __wrap_flock(int fd, int op)
++{
++    int ret = __real_flock(fd, op);
++    if (ret == 0)
++        lock_held = (op == LOCK_EX);
++    return ret;
++}
++
++int __real_truncate(const char *path, off_t len);
++int __wrap_truncate(const char *path, off_t len)
++{
++    if (!lock_held) {
++        fprintf(stderr, "truncate(%s) without inter_appviewer_lock\n", path);
++        unlocked_truncates++;
++    }
++    return __real_truncate(path, len);
++}
++
++/* dom0 policy daemon: always answers "allow" */
++static int policy_peer_fd = -1;
++int __real_connect(int fd, const struct sockaddr *addr, socklen_t len);
++int __wrap_connect(int fd, const struct sockaddr *addr, socklen_t len)
++{
++    const struct sockaddr_un *un = (const struct sockaddr_un *)addr;
++    int sp[2];
++
++    if (addr->sa_family != AF_UNIX ||
++            strcmp(un->sun_path, QUBES_POLICY_EVAL_SIMPLE_SOCKET) != 0)
++        return __real_connect(fd, addr, len);
++    CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, sp) == 0);
++    CHECK(dup2(sp[0], fd) == fd);
++    close(sp[0]);
++    CHECK(write(sp[1], QUBES_POLICY_ACCESS_ALLOWED, QUBES_POLICY_ACCESS_ALLOWED_LEN)
++            == (ssize_t)QUBES_POLICY_ACCESS_ALLOWED_LEN);
++    CHECK(shutdown(sp[1], SHUT_WR) == 0);
++    if (policy_peer_fd >= 0)
++        close(policy_peer_fd);
++    policy_peer_fd = sp[1];
++    return 0;
++}
++
+ KeyCode __wrap_XKeysymToKeycode(Display *d, KeySym k) { (void)d; return (KeyCode)k; }
+ 
+ /* ---- helpers ---- */
+@@ -113,6 +176,43 @@ static void vm_sends_text(Ghandles *g, const char *data, size_t len)
+     handle_clipboard_data(g, (unsigned)len);
+ }
+ 
++/* nobody touches the clipboard for ms milliseconds after X time t; returns
++ * the X time then, which wraps at 2^32 like the X server's */
++static Time idle(Time t, unsigned long long ms)
++{
++    fake_monotonic_offset += (time_t)((ms + 999) / 1000);
++    return (Time)(uint32_t)(t + ms);
++}
++
++/* file contents as a NUL-terminated string; "" when missing */
++static char *slurp(const char *path)
++{
++    static char buf[4096];
++    FILE *f = fopen(path, "r");
++    size_t n = 0;
++
++    if (f) {
++        n = fread(buf, 1, sizeof buf - 1, f);
++        fclose(f);
++    }
++    buf[n] = 0;
++    return buf;
++}
++
++/* clipboard metadata as saved by a qubes-guid without monotonic_save_time */
++static void write_legacy_metadata(Time t)
++{
++    FILE *f = fopen(QUBES_CLIPBOARD_FILENAME ".metadata", "w");
++
++    CHECK(f);
++    fprintf(f, "{\n\"vmname\":\"personal\",\n\"xevent_timestamp\":%lu,\n"
++            "\"successful\":1,\n\"copy_action\":1\n}\n", t);
++    CHECK(fclose(f) == 0);
++}
++
++/* just over 2^31 ms (24.8 days): a 32-bit X time compare turns around here */
++#define LONG_GAP_MS ((1ULL << 31) + 5000)
++
+ /* ---- tests ---- */
+ static void test_discarded_replies_are_freed(void)
+ {
+@@ -136,11 +236,202 @@ static void test_discarded_replies_are_freed(void)
+     CHECK((long)(after - before) < (long)(10 * sizeof chunk));
+ }
+ 
++static void test_every_reply_ends_its_request(void)
++{
++    Ghandles a, b;
++
++    init_handles(&a, "work");
++    init_handles(&b, "personal");
++    a.clipboard_buffer_size = 4;
++    press(&a, XK_c, 1000);
++    vm_sends_text(&a, "", 0);                  /* empty */
++    CHECK(!a.clipboard_requested);
++    press(&a, XK_c, 2000);
++    vm_sends_text(&a, "too-long", 8);          /* oversized */
++    CHECK(!a.clipboard_requested);
++    press(&a, XK_c, 3000);
++    press(&b, XK_c, 4000);
++    vm_sends_text(&b, "from-personal", 13);
++    vm_sends_text(&a, "stale", 5);             /* older than the copy in b */
++    CHECK(!a.clipboard_requested);
++}
++
++static void test_empty_stale_reply_keeps_newer_clipboard(void)
++{
++    Ghandles a, b;
++
++    init_handles(&a, "work");
++    init_handles(&b, "personal");
++    press(&a, XK_c, 1000);
++    press(&b, XK_c, 2000);
++    vm_sends_text(&b, "from-personal", 13);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME), "from-personal") == 0);
++
++    vm_sends_text(&a, "", 0);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME), "from-personal") == 0);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME ".source"), "personal") == 0);
++    CHECK(unlocked_truncates == 0);
++}
++
++static void test_oversized_stale_reply_keeps_newer_clipboard(void)
++{
++    Ghandles a, b;
++
++    init_handles(&a, "work");
++    init_handles(&b, "personal");
++    a.clipboard_buffer_size = 4;
++    press(&a, XK_c, 1000);
++    press(&b, XK_c, 2000);
++    vm_sends_text(&b, "from-personal", 13);
++
++    vm_sends_text(&a, "too-long", 8);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME), "from-personal") == 0);
++    CHECK(unlocked_truncates == 0);
++}
++
++static void test_reply_after_paste_is_discarded(void)
++{
++    Ghandles a, b, c;
++
++    init_handles(&a, "work");
++    init_handles(&b, "personal");
++    init_handles(&c, "untrusted");
++    press(&a, XK_c, 1000);            /* work does not answer yet */
++    press(&b, XK_c, 2000);
++    vm_sends_text(&b, "from-personal", 13);
++    press(&c, XK_v, 3000);            /* untrusted never copied anything */
++    CHECK(body_messages == 1 && last_body_type == MSG_CLIPBOARD_DATA);
++    CHECK(last_body_len == 13 && memcmp(last_body, "from-personal", 13) == 0);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME), "") == 0);
++
++    vm_sends_text(&a, "planted-by-work", 15);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME), "") == 0);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME ".source"), "") == 0);
++}
++
++static void test_expired_request_is_discarded(void)
++{
++    Ghandles a;
++
++    init_handles(&a, "work");
++    press(&a, XK_c, 1000);
++    fake_monotonic_offset += 3600;
++    vm_sends_text(&a, "an-hour-late", 12);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME), "") == 0);
++}
++
++static void test_reply_within_timeout_is_accepted(void)
++{
++    Ghandles a;
++
++    init_handles(&a, "work");
++    press(&a, XK_c, 1000);
++    fake_monotonic_offset += 1;
++    vm_sends_text(&a, "prompt", 6);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME), "prompt") == 0);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME ".source"), "work") == 0);
++}
++
++static void test_reply_across_x_time_wrap_is_discarded(void)
++{
++    Ghandles a, b;
++
++    init_handles(&a, "work");
++    init_handles(&b, "personal");
++    press(&a, XK_c, 0xFFFFFF00UL);    /* just before the 32-bit wrap */
++    press(&b, XK_c, 0x50);            /* 336 ms later, just after it */
++    vm_sends_text(&b, "from-personal", 13);
++
++    vm_sends_text(&a, "planted-by-work", 15);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME), "from-personal") == 0);
++}
++
++static void copy_after_gap(Time t, unsigned long long gap_ms)
++{
++    Ghandles a, b;
++
++    init_handles(&a, "work");
++    init_handles(&b, "personal");
++    press(&a, XK_c, t);
++    vm_sends_text(&a, "old", 3);
++    t = idle(t, gap_ms);
++    press(&b, XK_c, t);
++    vm_sends_text(&b, "after-the-gap", 13);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME), "after-the-gap") == 0);
++}
++
++static void paste_after_gap(Time t, unsigned long long gap_ms)
++{
++    Ghandles a, c;
++
++    init_handles(&a, "work");
++    init_handles(&c, "untrusted");
++    press(&a, XK_c, t);
++    vm_sends_text(&a, "from-work", 9);
++    t = idle(t, gap_ms);
++    press(&c, XK_v, t);
++    CHECK(body_messages == 1 && last_body_type == MSG_CLIPBOARD_DATA);
++    CHECK(last_body_len == 9 && memcmp(last_body, "from-work", 9) == 0);
++}
++
++static void test_copy_after_long_gap_is_stored(void)
++{
++    copy_after_gap(1000, LONG_GAP_MS);
++}
++
++static void test_copy_after_long_gap_across_x_time_wrap_is_stored(void)
++{
++    /* 46.6 days, from X time 0x20000000 to 0x10000000 */
++    copy_after_gap(0x20000000UL, 0xF0000000ULL);
++}
++
++static void test_paste_after_long_gap_is_delivered(void)
++{
++    paste_after_gap(1000, LONG_GAP_MS);
++}
++
++static void test_paste_after_long_gap_across_x_time_wrap_is_delivered(void)
++{
++    paste_after_gap(0x20000000UL, 0xF0000000ULL);
++}
++
++static void test_legacy_metadata_is_compared_as_before(void)
++{
++    Ghandles a;
++
++    init_handles(&a, "work");
++    /* a newer copy saved by an older qubes-guid still wins */
++    write_legacy_metadata(2000);
++    press(&a, XK_c, 1000);
++    vm_sends_text(&a, "stale", 5);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME), "") == 0);
++    /* and does not block a copy made long after it */
++    write_legacy_metadata(1000);
++    press(&a, XK_c, idle(1000, LONG_GAP_MS));
++    vm_sends_text(&a, "after-the-gap", 13);
++    CHECK(strcmp(slurp(QUBES_CLIPBOARD_FILENAME), "after-the-gap") == 0);
++}
++
+ static const struct {
+     const char *name;
+     void (*fn)(void);
+ } tests[] = {
+     { "discarded clipboard replies are freed", test_discarded_replies_are_freed },
++    { "every reply ends its request", test_every_reply_ends_its_request },
++    { "empty stale reply keeps newer clipboard", test_empty_stale_reply_keeps_newer_clipboard },
++    { "oversized stale reply keeps newer clipboard", test_oversized_stale_reply_keeps_newer_clipboard },
++    { "reply after paste is discarded", test_reply_after_paste_is_discarded },
++    { "expired request is discarded", test_expired_request_is_discarded },
++    { "reply within timeout is accepted", test_reply_within_timeout_is_accepted },
++    { "reply across X time wrap is discarded", test_reply_across_x_time_wrap_is_discarded },
++    { "copy after a gap over 2^31 ms is stored", test_copy_after_long_gap_is_stored },
++    { "copy after a gap over 2^31 ms across the X time wrap is stored",
++        test_copy_after_long_gap_across_x_time_wrap_is_stored },
++    { "paste after a gap over 2^31 ms is delivered", test_paste_after_long_gap_is_delivered },
++    { "paste after a gap over 2^31 ms across the X time wrap is delivered",
++        test_paste_after_long_gap_across_x_time_wrap_is_delivered },
++    { "metadata from an older qubes-guid is compared as before",
++        test_legacy_metadata_is_compared_as_before },
+ };
+ 
+ int main(void)
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 39c243c..259b273 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -857,11 +857,23 @@ static void save_clipboard_source_vmname(const char *vmname) {
+     umask(old_umask);
+ }
+ 
++static time_t monotonic_seconds(void)
++{
++    struct timespec now;
++
++    if (clock_gettime(CLOCK_MONOTONIC, &now)) {
++        perror("clock_gettime");
++        exit(1);
++    }
++    return now.tv_sec;
++}
++
+ /* caller must take inter_appviewer_lock first */
+ static void save_clipboard_metadata(struct clipboard_metadata *metadata) {
+     FILE *file;
+     mode_t old_umask;
+ 
++    metadata->monotonic_save_time = monotonic_seconds();
+     /* grant group write */
+     old_umask = umask(0002);
+     file = fopen(QUBES_CLIPBOARD_FILENAME ".metadata", "w");
+@@ -874,6 +886,7 @@ static void save_clipboard_metadata(struct clipboard_metadata *metadata) {
+     fprintf(file, "{\n");
+     fprintf(file, "\"vmname\":\"%s\",\n", metadata->vmname);
+     fprintf(file, "\"xevent_timestamp\":%lu,\n", metadata->xevent_timestamp);
++    fprintf(file, "\"monotonic_save_time\":%lld,\n", (long long)metadata->monotonic_save_time);
+     fprintf(file, "\"successful\":%d,\n", metadata->successful);
+     fprintf(file, "\"copy_action\":%d,\n", metadata->copy_action);
+     fprintf(file, "\"paste_action\":%d,\n", metadata->paste_action);
+@@ -942,6 +955,8 @@ static bool load_clipboard_metadata(struct clipboard_metadata *metadata, bool lo
+ 
+         if (strcmp(key, "xevent_timestamp") == 0) {
+             metadata->xevent_timestamp = dummy;
++        } else if (strcmp(key, "monotonic_save_time") == 0) {
++            metadata->monotonic_save_time = dummy;
+         } else if (strcmp(key, "successful") == 0) {
+             metadata->successful = dummy;
+         } else if (strcmp(key, "copy_action") == 0) {
+@@ -981,11 +996,14 @@ static void clear_clipboard(struct clipboard_metadata *metadata) {
+     save_clipboard_source_vmname("");
+ }
+ 
+-/* caller must take inter_appviewer_lock first */
+-static Time get_clipboard_xevent_timestamp(bool logging) {
++/* caller must take inter_appviewer_lock first
++ * *save_time is set to the CLOCK_MONOTONIC seconds the metadata was saved at,
++ * or 0 if that is unknown */
++static Time get_clipboard_xevent_timestamp(bool logging, time_t *save_time) {
+     struct clipboard_metadata metadata = {0};
+     FILE *file;
+ 
++    *save_time = 0;
+     /* do not do a detailed logging for metadata parsing. handle non-existent
+      * .metadata file independently here */
+     file = fopen(QUBES_CLIPBOARD_FILENAME ".metadata", "r");
+@@ -1002,20 +1020,21 @@ static Time get_clipboard_xevent_timestamp(bool logging) {
+             perror("Can not get xevent timestamp from " QUBES_CLIPBOARD_FILENAME ".metadata");
+         return 0;
+     } else {
++        *save_time = metadata.monotonic_save_time;
+         return metadata.xevent_timestamp;
+     }
+ }
+ 
+ /* fetch clippboard content from file */
+ /* lock already taken in is_special_keypress() */
+-static void get_qubes_clipboard(Ghandles *g, char **data, int *len)
++static void get_qubes_clipboard(Ghandles *g, char **data, int *len, Time paste_time)
+ {
+     FILE *file;
+     *len = 0;
+     struct clipboard_metadata metadata = {0};
+     strcpy(metadata.vmname, g->vmname);
+     metadata.paste_action = true;
+-    metadata.xevent_timestamp = g->clipboard_xevent_time;
++    metadata.xevent_timestamp = paste_time;
+     metadata.buffer_size = g->clipboard_buffer_size;
+     metadata.protocol_version_vmside = g->protocol_version;
+     metadata.protocol_version_xside = PROTOCOL_VERSION(
+@@ -1181,14 +1200,14 @@ static int fetch_qubes_clipboard_using_qrexec(Ghandles * g) {
+ }
+ 
+ /* lock already taken in is_special_keypress() */
+-static int paste_qubes_clipboard_using_qrexec(Ghandles * g) {
++static int paste_qubes_clipboard_using_qrexec(Ghandles * g, Time paste_time) {
+     struct stat statbuf;
+     int ret;
+     struct clipboard_metadata metadata = {0};
+     strcpy(metadata.vmname, g->vmname);
+     metadata.paste_action = true;
+     metadata.qrexec_clipboard = true;
+-    metadata.xevent_timestamp = g->clipboard_xevent_time;
++    metadata.xevent_timestamp = paste_time;
+     metadata.buffer_size = g->clipboard_buffer_size;
+     metadata.protocol_version_vmside = g->protocol_version;
+     metadata.protocol_version_xside = PROTOCOL_VERSION(
+@@ -1215,6 +1234,53 @@ static int paste_qubes_clipboard_using_qrexec(Ghandles * g) {
+ }
+ 
+ 
++/* caller must take inter_appviewer_lock first
++ * Returns true if the clipboard metadata records an operation made at or
++ * after X time t, the time of a keypress handled at most
++ * CLIPBOARD_REQUEST_TIMEOUT seconds ago. */
++static bool clipboard_changed_since(Ghandles *g, Time t)
++{
++    time_t save_time;
++    Time clipboard_file_xevent_time =
++        get_clipboard_xevent_timestamp(g->log_level > 0, &save_time);
++
++    if (!save_time)
++        /* no metadata, or metadata saved by an older qubes-guid */
++        return clipboard_file_xevent_time - t < (1UL<<31);
++    /* X11 time is just 32-bit miliseconds counter, which make it wrap every
++     * ~50 days - something that is realistic. Two X times compare correctly
++     * only when they are less than 2^31 ms (24.8 days) apart, so an operation
++     * saved more than 12 days ago is older than t, whatever its X time. */
++    if (monotonic_seconds() - save_time > 12 * 24 * 3600)
++        return false;
++    return (int32_t)(uint32_t)(clipboard_file_xevent_time - t) >= 0;
++}
++
++/* A qube's reply to a secure copy request; every reply ends the request.
++ * Returns true, with inter_appviewer_lock taken, if the reply may be stored. */
++static bool accept_clipboard_reply(Ghandles *g)
++{
++    if (!g->clipboard_requested) {
++        fprintf(stderr, "received clipboard data when not requested\n");
++        return false;
++    }
++    g->clipboard_requested = 0;
++    if (monotonic_seconds() - g->clipboard_request_time > CLIPBOARD_REQUEST_TIMEOUT) {
++        fprintf(stderr, "received clipboard data after the request expired, discarding\n");
++        return false;
++    }
++    inter_appviewer_lock(g, 1);
++    if (clipboard_changed_since(g, g->clipboard_xevent_time)) {
++        /* some other clipboard operation happened in the meantime, discard
++         * request */
++        inter_appviewer_lock(g, 0);
++        fprintf(stderr,
++            "received clipboard data after some other clipboard op, discarding\n");
++        return false;
++    }
++    return true;
++}
++
+ /* handle VM message: MSG_CLIPBOARD_DATA
+  *  - checks if clipboard data was requested
+  *  - store it in file (+ its metadata)
+@@ -1224,7 +1290,6 @@ static void handle_clipboard_data(Ghandles * g, unsigned int untrusted_len)
+     FILE *file;
+     char *untrusted_data;
+     size_t untrusted_data_sz;
+-    Time clipboard_file_xevent_time;
+     mode_t old_umask;
+ 
+     struct clipboard_metadata metadata = {0};
+@@ -1267,37 +1332,18 @@ static void handle_clipboard_data(Ghandles * g, unsigned int untrusted_len)
+         exit(1);
+     }
+     read_data(g->vchan, untrusted_data, untrusted_data_sz);
+-    if (!g->clipboard_requested) {
+-        free(untrusted_data);
+-        fprintf(stderr,
+-            "received clipboard data when not requested\n");
+-        return;
+-    }
++    if (!accept_clipboard_reply(g))
++        goto out;
+     if (metadata.oversized_request) {
+-        free(untrusted_data);
+         metadata.successful = false;
+         clear_clipboard(&metadata);
+-        return;
++        goto unlock;
+     }
+     if (metadata.sent_size == 0) {
+         /* source vm clipboard is empty. clear .data and update .metadata */
+-        free(untrusted_data);
+         metadata.successful = true;
+         clear_clipboard(&metadata);
+-        return;
+-    }
+-    inter_appviewer_lock(g, 1);
+-    clipboard_file_xevent_time = get_clipboard_xevent_timestamp(g->log_level > 0);
+-    /* X11 time is just 32-bit miliseconds counter, which make it wrap every
+-     * ~50 days - something that is realistic. Handle that wrapping too. */
+-    if (clipboard_file_xevent_time - g->clipboard_xevent_time < (1UL<<31)) {
+-        /* some other clipboard operation happened in the meantime, discard
+-         * request */
+-        inter_appviewer_lock(g, 0);
+-        free(untrusted_data);
+-        fprintf(stderr,
+-            "received clipboard data after some other clipboard op, discarding\n");
+-        return;
++        goto unlock;
+     }
+     /* grant group write */
+     old_umask = umask(0007);
+@@ -1321,8 +1367,9 @@ static void handle_clipboard_data(Ghandles * g, unsigned int untrusted_len)
+     save_clipboard_metadata(&metadata);
+ error:
+     umask(old_umask);
++unlock:
+     inter_appviewer_lock(g, 0);
+-    g->clipboard_requested = 0;
++out:
+     free(untrusted_data);
+ }
+ 
+@@ -1543,7 +1590,6 @@ static int is_special_keypress(Ghandles * g, const XKeyEvent * ev, XID remote_wi
+     struct msg_hdr hdr;
+     char *data;
+     int len;
+-    Time clipboard_file_xevent_time;
+ 
+     /* copy */
+     if (((int)ev->state & SPECIAL_KEYS_MASK) == g->copy_seq_mask
+@@ -1556,6 +1602,7 @@ static int is_special_keypress(Ghandles * g, const XKeyEvent * ev, XID remote_wi
+             if (g->log_level > 0)
+                 fprintf(stderr, "secure copy: %s\n", ret?"success":"failed");
+         } else {
++            g->clipboard_request_time = monotonic_seconds();
+             g->clipboard_requested = 1;
+             hdr.type = MSG_CLIPBOARD_REQ;
+             hdr.window = remote_winid;
+@@ -1573,10 +1620,7 @@ static int is_special_keypress(Ghandles * g, const XKeyEvent * ev, XID remote_wi
+         if (ev->type != KeyPress)
+             return 1;
+         inter_appviewer_lock(g, 1);
+-        clipboard_file_xevent_time = get_clipboard_xevent_timestamp(g->log_level > 0);
+-        /* X11 time is just 32-bit miliseconds counter, which make it wrap every
+-         * ~50 days - something that is realistic. Handle that wrapping too. */
+-        if (clipboard_file_xevent_time - ev->time < (1UL<<31)) {
++        if (clipboard_changed_since(g, ev->time)) {
+             /* some other clipboard operation happened in the meantime, discard
+              * request */
+             inter_appviewer_lock(g, 0);
+@@ -1589,14 +1633,14 @@ static int is_special_keypress(Ghandles * g, const XKeyEvent * ev, XID remote_wi
+             return 1;
+         }
+         if (g->qrexec_clipboard) {
+-            int ret = paste_qubes_clipboard_using_qrexec(g);
++            int ret = paste_qubes_clipboard_using_qrexec(g, ev->time);
+             if (g->log_level > 0)
+                 fprintf(stderr, "secure paste: %s\n", ret?"success":"failed");
+         } else {
+             hdr.type = MSG_CLIPBOARD_DATA;
+             if (g->log_level > 0)
+                 fprintf(stderr, "secure paste\n");
+-            get_qubes_clipboard(g, &data, &len);
++            get_qubes_clipboard(g, &data, &len, ev->time);
+             if (len > 0) {
+                 /* MSG_CLIPBOARD_DATA used to use the window field to pass the length
+                    of the blob, be aware when working with old implementations. */
+diff --git a/gui-daemon/xside.h b/gui-daemon/xside.h
+index f6861a3..d3eb4ce 100644
+--- a/gui-daemon/xside.h
++++ b/gui-daemon/xside.h
+@@ -71,6 +71,8 @@
+ #define FULLSCREEN_WINDOW_ID 0
+ 
+ #define MAX_EXTRA_PROPS 10
++/* seconds a qube has to answer a secure copy request */
++#define CLIPBOARD_REQUEST_TIMEOUT 30
+ 
+ #define MAX_SCREENSAVER_NAMES 10
+ 
+@@ -87,6 +89,7 @@
+ #include <assert.h>
+ #include <unistd.h>
+ #include <sys/queue.h>
++#include <time.h>
+ #include <libvchan.h>
+ #include <X11/Xlib.h>
+ #include <xcb/xcb.h>
+@@ -223,6 +226,7 @@ struct _global_handles {
+     /* counters and other state */
+     int clipboard_requested;    /* if clippoard content was requested by dom0 */
+     Time clipboard_xevent_time;  /* timestamp of keypress which triggered last copy/paste */
++    time_t clipboard_request_time; /* CLOCK_MONOTONIC seconds of the pending clipboard request */
+     Window time_win; /* Window to set _NET_WM_USER_TIME on */
+     /* signal was caught */
+     int volatile reload_requested;
+@@ -340,6 +344,7 @@ static inline void put_shm_image(
+ struct clipboard_metadata {
+     char vmname[32];            /* VM which global clipboard was copied from or pasted to */
+     Time xevent_timestamp;      /* timestamp of keypress which triggered copy or paste event */
++    time_t monotonic_save_time; /* CLOCK_MONOTONIC seconds when saved, 0 if saved by an older qubes-guid */
+     bool successful;            /* if operation was successful */
+     bool copy_action;           /* if it was a copy action */
+     bool paste_action;          /* if it was a paste action */
+-- 
+2.43.0
+

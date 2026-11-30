@@ -12,7 +12,7 @@
 
 Split-GPG2 is the newer way to keep GnuPG keys in a vault qube. It sits between client qubes and the key agent and filters what clients may ask for. A separate small helper, `qubes-gpg-signer`, lets a qube request a signature with one specific key. Both had minor gaps.
 
-These are separate from the two more serious bugs in classic Split-GPG, which are described in [their own advisory](../01-in-qubes-threat-model-qsb/04-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md).
+These are separate from the two more serious bugs in classic Split-GPG, which are described in [their own advisory](07-LOW-split-gpg-vault-crash-and-trust-poisoning.md).
 
 ## What goes wrong
 

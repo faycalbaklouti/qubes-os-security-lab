@@ -1,4 +1,4 @@
-> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [GUI agent](../../advisories/02-outside-threat-model-worth-fixing/02-MEDIUM-gui-agent-in-qube-memory-safety.md).
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [GUI agent](../../advisories/02-outside-threat-model-worth-fixing/09-LOW-gui-agent-in-qube-memory-safety.md).
 
 # qubes-gui-agent-linux defensive review
 

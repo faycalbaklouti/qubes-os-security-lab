@@ -1,6 +1,6 @@
 # Clipboard: a qube you once copied from can later plant its own text in the Qubes clipboard
 
-> **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** Shown only in a test harness, and dom0 shows a notification naming the source qube. **The patch is withdrawn:** its new time check stops all copy and paste once the last clipboard use is more than about 24.9 days old. See [WITHDRAWN.md](../../patches/WITHDRAWN.md). Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md). This file stays in this folder until the folders are reorganised; read it as outside the Qubes threat model.
+> **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** Shown only in a test harness, and dom0 shows a notification naming the source qube. **The first patch was withdrawn and has now been repaired:** its time check stopped all copy and paste once the last clipboard use was more than about 24.9 days old. The repaired [`qubes-gui-daemon.patch`](../../patches/qubes-gui-daemon.patch) works for any gap and was re-tested; a backport for the 4.3 line is in [`patches/backports/`](../../patches/backports/README.md). Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
 | | |
 |---|---|
@@ -8,7 +8,7 @@
 | **Qubes threat model** | In scope. An untrusted qube changes what gets pasted into another qube. |
 | **How it was proven** | Test harness that compiles the real dom0 source (`xside.c`) with AddressSanitizer, UBSan and LeakSanitizer. Not reproduced on the live Qubes lab. |
 | **Hostile review** | The finding was confirmed from source by one review, with caveats. The patch was written afterwards and has not had its own hostile review. |
-| **Fix** | [`patches/qubes-gui-daemon.patch`](../../patches/WITHDRAWN.md) |
+| **Fix** | [`patches/qubes-gui-daemon.patch`](../../patches/qubes-gui-daemon.patch) |
 
 ## Plain-English summary
 
@@ -63,7 +63,7 @@ To check your own system, see [Check and protect: clipboard](../WORKAROUNDS.md#4
 
 ## Verified fix
 
-[`patches/qubes-gui-daemon.patch`](../../patches/WITHDRAWN.md) (commit `8d1ecfd`, 13 files):
+[`patches/qubes-gui-daemon.patch`](../../patches/qubes-gui-daemon.patch) (commit `8d1ecfd`, 13 files):
 
 - A copy request now expires after 30 seconds.
 - Every answer clears the pending request.

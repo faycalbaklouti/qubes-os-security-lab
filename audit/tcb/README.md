@@ -10,7 +10,7 @@ This page summarises [`xen-4.19-hypervisor-and-qubes-patches.md`](xen-4.19-hyper
 - **5 coding bugs** were found: 4 in patches that Qubes adds to Xen, 1 in Xen's own dom0 library. All need a non-default feature, dom0 access, or an already compromised helper domain.
 - **6 gaps in the protection against CPU side-channel attacks** were found. They depend on the processor: some Intel 12th generation and newer laptops, a few older Intel models, and AMD Zen 1 to Zen 4.
 - **8 parts of Xen were checked and found sound**, and 9 known CPU attack classes were confirmed as mitigated.
-- Our patch fixes 7 of these 11 findings, plus one further bug found while patching. See [the Xen advisory](../../advisories/02-outside-threat-model-worth-fixing/01-MEDIUM-xen-hypervisor-and-toolstack-fixes.md).
+- Our patch fixes 7 of these 11 findings, plus one further bug found while patching. See [the Xen advisory](../../advisories/02-outside-threat-model-worth-fixing/08-LOW-xen-hypervisor-and-toolstack-fixes.md).
 
 ## How much weight to give this
 
@@ -81,10 +81,10 @@ Full source-verified report: [`linux-xen-vchan-qemu-tcb.md`](linux-xen-vchan-qem
 
 - **Proof status:** Source-verified (`file:line` confirmed in tree and live `dom0` kernel config/sysctls); all patches C-ASan/UBSan tested and `--fuzz=0` apply-tested, **hostile adversarial review completed in [`verification/adversarial-review/05-gemini-carbon-tcb-and-c-patch-challenge.md`](../../verification/adversarial-review/05-gemini-carbon-tcb-and-c-patch-challenge.md) and all caught C/patch defects remediated (`06-master-adversarial-synthesis.md`)**.
 - **Key findings patched in this repo:**
-  - `xen-pciback` (`drivers/xen/xen-pciback/conf_space.c:107-113`): missing `offset >= 0 && offset <= dev->cfg_size - size` check -> patched in [`patches/qubes-linux-kernel.patch`](../../patches/WITHDRAWN.md) (`25/25` tests passing, `--fuzz=0` on Linux `7.3.5`).
-  - `xen-netback` (`drivers/net/xen-netback/netback.c:1697-1746`): unbounded `SCHED_FIFO` control-ring loop -> patched in [`patches/qubes-linux-kernel.patch`](../../patches/WITHDRAWN.md).
-  - `xen-blkback` (`xenbus.c:162, 337`), `privcmd.c` (`alloc_ioreq`), `evtchn.c` (`IOCTL_EVTCHN_BIND_STATIC`), `gntalloc.c` (`undo`) -> patched in [`patches/qubes-linux-kernel.patch`](../../patches/WITHDRAWN.md).
-  - Qubes Xen `Patch0602` (`libxenvchan_close` client union confusion) & `libxenvchan_write` negative `do_send()` underflow -> patched in [`patches/qubes-vmm-xen-r4.3.patch`](../../patches/WITHDRAWN.md) (`10/10` C ASan/UBSan tests passing).
+  - `xen-pciback` (`drivers/xen/xen-pciback/conf_space.c:107-113`): missing `offset >= 0 && offset <= dev->cfg_size - size` check -> patched in [`patches/qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch) (`25/25` tests passing, `--fuzz=0` on Linux `7.3.5`).
+  - `xen-netback` (`drivers/net/xen-netback/netback.c:1697-1746`): unbounded `SCHED_FIFO` control-ring loop -> patched in [`patches/qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch).
+  - `xen-blkback` (`xenbus.c:162, 337`), `privcmd.c` (`alloc_ioreq`), `evtchn.c` (`IOCTL_EVTCHN_BIND_STATIC`), `gntalloc.c` (`undo`) -> patched in [`patches/qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch).
+  - Qubes Xen `Patch0602` (`libxenvchan_close` client union confusion) & `libxenvchan_write` negative `do_send()` underflow -> patched in [`patches/qubes-vmm-xen-r4.3.patch`](../../patches/qubes-vmm-xen-r4.3.patch) (`10/10` C ASan/UBSan tests passing).
   - Stubdom QEMU `Patch0005` (`1 << 32` UB / host BAR clobber) & `qubes-gui.c` (`xen_refs` memory leak + `qubesgui_domid` reconnect) -> patched in [`patches/qubes-vmm-xen-stubdom-linux.patch`](../../patches/qubes-vmm-xen-stubdom-linux.patch).
 
 
@@ -96,8 +96,8 @@ To make sure no part of the Qubes OS 4.3.2 Trusted Computing Base was missed, we
    - Audited `qubes-app-linux-input-proxy`, `qubes-linux-utils` (`qfile-unpacker`/`pack.c`), `qubes-app-u2f`, `qubes-core-admin-client`, `qubes-desktop-linux-manager` (`qui-*`), `qubes-app-linux-pdf-converter`, `qubes-app-linux-img-converter`, `qubes-mgmt-salt-dom0-update`, `qubes-gui-daemon/pulse`, and `qubes-core-qubesdb`.
    - **Key findings patched in this repo:**
      - **Zero-click AppVM -> `dom0` Pango/hyperlink injection (verified live in `dom0`):** Any running AppVM can write `/qubes-usb-devices/<id>/desc` containing Pango/hyperlink markup, which `qubes-app-linux-usb-proxy` and `qui-devices` pass unescaped into `dom0` desktop notifications, `ask-to-attach` dialogs, and tray menus -> patched in [`patches/qubes-app-linux-usb-proxy.patch`](../../patches/qubes-app-linux-usb-proxy.patch) and [`patches/qubes-desktop-linux-manager.patch`](../../patches/qubes-desktop-linux-manager.patch).
-     - **`qubes-core-qubesdb` `dom0` heap/buffer caps:** Fixed signed `int` overflow & added 16 MiB buffer / 16,384 entry / 16 MiB total DB quotas in [`patches/qubes-core-qubesdb.patch`](../../patches/WITHDRAWN.md) (ASan/UBSan/LSan `PASS_QUBESDB_CAPS_ASAN`).
-     - **`QSB-118` `zenity --no-markup` variant & `unpack.c` fixes:** Added `--no-markup` to `qfile-dom0-agent.c` and `gui-fatal.c`, and normalized `-rc` / `AT_FDCWD` handling in `unpack.c` -> [`patches/qubes-core-admin-linux.patch`](../../patches/qubes-core-admin-linux.patch), [`patches/qubes-core-agent-linux.patch`](../../patches/WITHDRAWN.md), and [`patches/qubes-linux-utils.patch`](../../patches/qubes-linux-utils.patch).
+     - **`qubes-core-qubesdb` `dom0` heap/buffer caps:** Fixed signed `int` overflow & added 16 MiB buffer / 16,384 entry / 16 MiB total DB quotas in [`patches/qubes-core-qubesdb.patch` (withdrawn)](../../patches/WITHDRAWN.md) (ASan/UBSan/LSan `PASS_QUBESDB_CAPS_ASAN`).
+     - **`QSB-118` `zenity --no-markup` variant & `unpack.c` fixes:** Added `--no-markup` to `qfile-dom0-agent.c` and `gui-fatal.c`, and normalized `-rc` / `AT_FDCWD` handling in `unpack.c` -> [`patches/qubes-core-admin-linux.patch`](../../patches/qubes-core-admin-linux.patch), [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch), and [`patches/qubes-linux-utils.patch`](../../patches/qubes-linux-utils.patch).
    - **Verified clean:** `qubes-app-linux-input-proxy`, core `qfile-unpacker` chroot/traversal guards, `qubes-core-admin-client` HMAC/XXE checks, `qui-clipboard`/`qui-domains`/`qui-disk-space`, `qubes-app-linux-pdf-converter`, and `qubes-mgmt-salt-dom0-update` `rpmkeys` signature gate.
 
 2. **Final Live-`dom0`-BOM Surface** ([`dom0-bom-remaining-tcb.md`](dom0-bom-remaining-tcb.md), 35.6 KB, independently audited & verified in [`verification/adversarial-review/`](../../verification/adversarial-review/06-master-adversarial-synthesis.md)):

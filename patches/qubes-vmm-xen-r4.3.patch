@@ -1,0 +1,3037 @@
+From 261a0440cadffb6add71b0b7b560e9a1bb76056a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:15:09 +0000
+Subject: [PATCH 01/13] Backport fix for the sub-page r/o MMIO write offset
+
+Add upstream commit 38d07809794e ("x86/mm: account for the offset when
+performing subpage r/o MMIO access") as patch 0308.
+
+Patch 0301 (marking only part of an MMIO page read-only) performs an
+allowed write to such a page at offset 0 of the page instead of at the
+offset of the access. In this package only the XHCI debug console
+(patch 0302, dbgp=xhci) uses this API.
+
+tests/test_subpage_mmio_write.py compiles subpage_mmio_write_emulate()
+from the patched tree and checks where the writes land. This commit also
+adds the shared test helpers (tests/xen_harness.py, tests/conftest.py).
+The tests need the xen-4.19.6 release tarball (see XEN_TARBALL there).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...or-the-offset-when-performing-subpag.patch |  34 ++++
+ tests/conftest.py                             |   9 +
+ tests/test_subpage_mmio_write.py              | 145 ++++++++++++++++
+ tests/xen_harness.py                          | 157 ++++++++++++++++++
+ xen.spec.in                                   |   1 +
+ 5 files changed, 346 insertions(+)
+ create mode 100644 0308-x86-mm-account-for-the-offset-when-performing-subpag.patch
+ create mode 100644 tests/conftest.py
+ create mode 100644 tests/test_subpage_mmio_write.py
+ create mode 100644 tests/xen_harness.py
+
+diff --git a/0308-x86-mm-account-for-the-offset-when-performing-subpag.patch b/0308-x86-mm-account-for-the-offset-when-performing-subpag.patch
+new file mode 100644
+index 0000000..45dc539
+--- /dev/null
++++ b/0308-x86-mm-account-for-the-offset-when-performing-subpag.patch
+@@ -0,0 +1,34 @@
++From 38d07809794e3c723a4de7e10c25c1f6cb590dc6 Mon Sep 17 00:00:00 2001
++From: Roger Pau Monne <roger.pau@citrix.com>
++Date: Wed, 9 Apr 2025 18:51:31 +0200
++Subject: [PATCH] x86/mm: account for the offset when performing subpage r/o
++ MMIO access
++MIME-Version: 1.0
++Content-Type: text/plain; charset=UTF-8
++Content-Transfer-Encoding: 8bit
++
++The current logic in subpage_mmio_write_emulate() doesn't take into account
++the page offset, and always performs the writes at offset 0 (start of the
++page).
++
++Fix this by accounting for the offset before performing the write.
++
++Fixes: 8847d6e23f97 ('x86/mm: add API for marking only part of a MMIO page read only')
++Signed-off-by: Roger Pau Monné <roger.pau@citrix.com>
++Reviewed-by: Andrew Cooper <andrew.cooper3@citrix.com>
++---
++ xen/arch/x86/mm.c | 1 +
++ 1 file changed, 1 insertion(+)
++
++diff --git a/xen/arch/x86/mm.c b/xen/arch/x86/mm.c
++index 4fecd37aeca0..1cf236516789 100644
++--- a/xen/arch/x86/mm.c
+++++ b/xen/arch/x86/mm.c
++@@ -5131,6 +5131,7 @@ static void subpage_mmio_write_emulate(
++         return;
++     }
++ 
+++    addr += offset;
++     switch ( len )
++     {
++     case 1:
+diff --git a/tests/conftest.py b/tests/conftest.py
+new file mode 100644
+index 0000000..7286a05
+--- /dev/null
++++ b/tests/conftest.py
+@@ -0,0 +1,9 @@
++import pytest
++
++import xen_harness
++
++
++@pytest.fixture(scope="session")
++def xen_src(tmp_path_factory):
++    """The Xen source tree with every patch of xen.spec.in applied."""
++    return xen_harness.prepare_tree(tmp_path_factory.mktemp("xen-src"))
+diff --git a/tests/test_subpage_mmio_write.py b/tests/test_subpage_mmio_write.py
+new file mode 100644
+index 0000000..e59ffc4
+--- /dev/null
++++ b/tests/test_subpage_mmio_write.py
+@@ -0,0 +1,145 @@
++"""Sub-page read-only MMIO write emulation (patch 0301).
++
++When a guest writes to the writable part of a page that is only partly
++read-only, subpage_mmio_write_emulate() must perform the write at the
++offset of the access.  Patch 0301 as shipped always writes at offset 0 of
++the page; upstream fixed this in 38d07809794e (added here as patch 0308).
++"""
++
++import xen_harness as h
++
++STUBS_H = r"""
++#include <stdbool.h>
++#include <stdint.h>
++#define PAGE_SIZE 4096
++@GRAN@
++#define __iomem
++#define PRI_mfn "05lx"
++#define XENLOG_WARNING "warning: "
++#define XENLOG_ERR "error: "
++#define gprintk(lvl, fmt, ...) harness_log(lvl fmt, ##__VA_ARGS__)
++#define ASSERT_UNREACHABLE() harness_unreachable()
++typedef struct { unsigned long mfn; } mfn_t;
++#define mfn_x(m) ((m).mfn)
++struct subpage_ro_range {
++    unsigned long ro_elems[PAGE_SIZE / MMIO_RO_SUBPAGE_GRAN /
++                           (8 * sizeof(unsigned long))];
++};
++struct subpage_ro_range *subpage_mmio_find_page(mfn_t mfn);
++void __iomem *subpage_mmio_map_page(struct subpage_ro_range *entry);
++bool test_bit(unsigned int nr, const unsigned long *addr);
++void writeb(uint8_t val, volatile void __iomem *addr);
++void writew(uint16_t val, volatile void __iomem *addr);
++void writel(uint32_t val, volatile void __iomem *addr);
++void writeq(uint64_t val, volatile void __iomem *addr);
++void harness_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
++void harness_unreachable(void);
++void harness_write(unsigned long mfn, unsigned int offset, const void *data,
++                   unsigned int len);
++"""
++
++WRAPPER = r"""
++void harness_write(unsigned long mfn, unsigned int offset, const void *data,
++                   unsigned int len)
++{
++    subpage_mmio_write_emulate((mfn_t){ mfn }, offset, data, len);
++}
++"""
++
++DRIVER = r"""
++#include <stdarg.h>
++#include <stdio.h>
++#include "stubs.h"
++
++#define TEST_MFN 0x1234
++static uint8_t page[PAGE_SIZE] __attribute__((aligned(PAGE_SIZE)));
++static struct subpage_ro_range entry;
++
++struct subpage_ro_range *subpage_mmio_find_page(mfn_t mfn)
++{
++    return mfn_x(mfn) == TEST_MFN ? &entry : NULL;
++}
++
++void __iomem *subpage_mmio_map_page(struct subpage_ro_range *e)
++{
++    return e == &entry ? page : NULL;
++}
++
++bool test_bit(unsigned int nr, const unsigned long *addr)
++{
++    const unsigned int bits = 8 * sizeof(unsigned long);
++
++    return (addr[nr / bits] >> (nr % bits)) & 1;
++}
++
++void writeb(uint8_t val, volatile void __iomem *addr) { *(volatile uint8_t *)addr = val; }
++void writew(uint16_t val, volatile void __iomem *addr) { *(volatile uint16_t *)addr = val; }
++void writel(uint32_t val, volatile void __iomem *addr) { *(volatile uint32_t *)addr = val; }
++void writeq(uint64_t val, volatile void __iomem *addr) { *(volatile uint64_t *)addr = val; }
++
++void harness_log(const char *fmt, ...)
++{
++    va_list ap;
++
++    va_start(ap, fmt);
++    vprintf(fmt, ap);
++    va_end(ap);
++}
++
++void harness_unreachable(void)
++{
++    puts("unreachable");
++}
++
++static void dump(unsigned int offset, unsigned int len)
++{
++    printf("page[0x%03x]:", offset);
++    for (unsigned int i = 0; i < len; i++)
++        printf(" %02x", page[offset + i]);
++    printf("\n");
++}
++
++int main(void)
++{
++    const uint32_t v4 = 0x11223344;
++    const uint64_t v8 = 0x8877665544332211ULL;
++    const uint8_t v1 = 0xaa;
++
++    /* Bytes 0x10-0x17 of the page are read-only, the rest is writable. */
++    entry.ro_elems[0] = 1UL << (0x10 / MMIO_RO_SUBPAGE_GRAN);
++
++    harness_write(TEST_MFN, 0x40, &v4, sizeof(v4));
++    harness_write(TEST_MFN, 0x18, &v8, sizeof(v8));
++    harness_write(TEST_MFN, 0x10, &v1, sizeof(v1));
++
++    dump(0x00, 8);
++    dump(0x10, 8);
++    dump(0x18, 8);
++    dump(0x40, 4);
++    return 0;
++}
++"""
++
++
++def test_allowed_writes_land_at_their_offset(xen_src, tmp_path):
++    gran = h.c_define(xen_src / "xen/arch/x86/include/asm/mm.h",
++                      "MMIO_RO_SUBPAGE_GRAN")
++    (tmp_path / "stubs.h").write_text(STUBS_H.replace("@GRAN@", gran))
++    func = h.c_function(xen_src / "xen/arch/x86/mm.c",
++                        r"static void subpage_mmio_write_emulate\(")
++    exe = h.compile_and_link(tmp_path, "subpage", [
++        ("under_test.c", '#include "stubs.h"\n' + func + WRAPPER,
++         h.XEN_CFLAGS + h.SANITIZE),
++        ("driver.c", DRIVER, h.HARNESS_CFLAGS + h.SANITIZE),
++    ])
++
++    proc = h.run(exe)
++
++    h.assert_clean_exit(proc)
++    page = [line for line in proc.stdout.splitlines() if line.startswith("page[")]
++    assert page == [
++        "page[0x000]: 00 00 00 00 00 00 00 00",  # nothing written at offset 0
++        "page[0x010]: 00 00 00 00 00 00 00 00",  # read-only bytes unchanged
++        "page[0x018]: 11 22 33 44 55 66 77 88",  # 8-byte write at 0x18
++        "page[0x040]: 44 33 22 11",              # 4-byte write at 0x40
++    ], proc.stdout
+diff --git a/tests/xen_harness.py b/tests/xen_harness.py
+new file mode 100644
+index 0000000..169d37a
+--- /dev/null
++++ b/tests/xen_harness.py
+@@ -0,0 +1,157 @@
++"""Helpers shared by the patch regression tests.
++
++Each test rebuilds the Xen source tree the way the rpm build does
++(xen.spec.in uses "%autosetup -p1": every PatchNNNN line in order, applied
++with "patch -p1 --fuzz=0"), then compiles real code from that tree against
++small stubs and checks how it behaves.
++
++Environment variables:
++  XEN_TARBALL        the xen-<version>.tar.gz release tarball
++                     (default: xen-<version>.tar.gz in the packaging dir)
++  XEN_PACKAGING_DIR  packaging checkout whose spec and patches are applied
++                     (default: the checkout containing this file); point it
++                     at an older checkout to run the tests against the
++                     patches from before a fix
++"""
++
++import os
++import pathlib
++import re
++import subprocess
++
++PACKAGING_DIR = pathlib.Path(
++    os.environ.get("XEN_PACKAGING_DIR") or pathlib.Path(__file__).resolve().parents[1])
++
++CC = os.environ.get("CC", "gcc")
++
++# Warning flags of the package build: Config.mk sets -Wall -Wstrict-prototypes
++# -Wno-unused-but-set-variable -Wno-unused-local-typedefs, tools/Rules.mk and
++# xen/Makefile add -Werror, and xen/Makefile adds the rest of XEN_CFLAGS.
++# Code taken from the patched tree is compiled with these flags, so a test
++# cannot fail on a warning that the package build does not enable.
++TOOLS_CFLAGS = [
++    "-std=gnu99", "-fno-strict-aliasing", "-Wall", "-Wstrict-prototypes",
++    "-Wno-unused-but-set-variable", "-Wno-unused-local-typedefs", "-Werror",
++]
++XEN_CFLAGS = TOOLS_CFLAGS + [
++    "-Wredundant-decls", "-Wwrite-strings", "-Wno-pointer-arith",
++    "-Wdeclaration-after-statement", "-Wuninitialized", "-Wvla", "-Winit-self",
++]
++# Drivers and stubs written for these tests.
++HARNESS_CFLAGS = ["-std=gnu99", "-Wall", "-Wextra", "-Werror"]
++SANITIZE = [
++    "-g", "-O1", "-fno-omit-frame-pointer",
++    "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
++]
++SANITIZER_ENV = {
++    "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=0",
++    "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1",
++}
++
++
++def version(pkg_dir=PACKAGING_DIR):
++    return (pkg_dir / "version").read_text().strip()
++
++
++def spec_patches(pkg_dir=PACKAGING_DIR):
++    """Patch file names, in xen.spec.in order."""
++    spec = (pkg_dir / "xen.spec.in").read_text()
++    return re.findall(r"^Patch\d+:\s+(\S+)", spec, re.M)
++
++
++def prepare_tree(dest):
++    """Unpack the release tarball into dest and apply the patches like rpm."""
++    ver = version()
++    tarball = pathlib.Path(
++        os.environ.get("XEN_TARBALL") or PACKAGING_DIR / f"xen-{ver}.tar.gz")
++    if not tarball.is_file():
++        raise FileNotFoundError(
++            f"{tarball} not found; set XEN_TARBALL to the xen-{ver} release tarball")
++    subprocess.run(["tar", "-xzf", str(tarball), "-C", str(dest)], check=True)
++    src = pathlib.Path(dest) / f"xen-{ver}"
++    for name in spec_patches():
++        subprocess.run(
++            ["patch", "-p1", "-s", "--fuzz=0", "--no-backup-if-mismatch", "-f",
++             "-i", str(PACKAGING_DIR / name)],
++            cwd=src, check=True)
++    return src
++
++
++def _lines(path):
++    return pathlib.Path(path).read_text().splitlines(keepends=True)
++
++
++def _one_match(path, lines, start):
++    hits = [i for i, line in enumerate(lines) if re.match(start, line)]
++    assert len(hits) == 1, f"{path}: {len(hits)} lines match {start!r}"
++    return hits[0]
++
++
++def c_function(path, start):
++    """The function whose first line matches the regex start, up to its
++    closing brace in column 0."""
++    lines = _lines(path)
++    first = _one_match(path, lines, start)
++    for end in range(first, len(lines)):
++        if lines[end].rstrip("\n") == "}":
++            return "".join(lines[first:end + 1])
++    raise AssertionError(f"{path}: no closing brace after {start!r}")
++
++
++def c_block(path, start, end=r"\};"):
++    """The lines from the one matching start to the next one matching end."""
++    lines = _lines(path)
++    first = _one_match(path, lines, start)
++    for last in range(first, len(lines)):
++        if re.match(end, lines[last]):
++            return "".join(lines[first:last + 1])
++    raise AssertionError(f"{path}: no {end!r} after {start!r}")
++
++
++def c_define(path, name):
++    """The first #define of macro name in path, with its continuation lines."""
++    lines = _lines(path)
++    pattern = re.compile(r"\s*#\s*define\s+" + re.escape(name) + r"\b")
++    for i, line in enumerate(lines):
++        if pattern.match(line):
++            out = [line]
++            while out[-1].rstrip("\n").endswith("\\"):
++                i += 1
++                out.append(lines[i])
++            return "".join(out)
++    raise AssertionError(f"{path}: no #define {name}")
++
++
++def _cc(args, cwd):
++    proc = subprocess.run([CC, *args], cwd=cwd, capture_output=True, text=True)
++    assert proc.returncode == 0, f"{CC} {' '.join(args)}\n{proc.stderr}"
++
++
++def compile_and_link(workdir, name, units, link=()):
++    """Compile units, a list of (file name, source text, cflags), in workdir
++    and link them with the sanitizer runtimes into the program name."""
++    workdir = pathlib.Path(workdir)
++    objects = []
++    for filename, text, cflags in units:
++        src = workdir / filename
++        src.write_text(text)
++        obj = src.with_suffix(".o")
++        _cc([*cflags, "-c", str(src), "-o", str(obj)], workdir)
++        objects.append(str(obj))
++    exe = workdir / name
++    _cc([*SANITIZE, *objects, "-o", str(exe), *link], workdir)
++    return exe
++
++
++def run(exe, *args, env=None, timeout=60):
++    """Run a test program with the sanitizer settings."""
++    full_env = dict(os.environ, **SANITIZER_ENV, **(env or {}))
++    return subprocess.run([str(exe), *map(str, args)], capture_output=True,
++                          text=True, timeout=timeout, env=full_env)
++
++
++def assert_clean_exit(proc):
++    """The program exited with 0 and no sanitizer reported an error."""
++    assert proc.returncode == 0 and "Sanitizer" not in proc.stderr, (
++        f"exit status {proc.returncode}\n--- stdout\n{proc.stdout}"
++        f"--- stderr\n{proc.stderr}")
+diff --git a/xen.spec.in b/xen.spec.in
+index b96a8a7..084a106 100644
+--- a/xen.spec.in
++++ b/xen.spec.in
+@@ -104,6 +104,7 @@ Patch0304: 0304-x86-time-do-not-kill-calibration-timer-on-suspend.patch
+ Patch0305: 0305-x86-time-use-native-TSC-scaling-factors-when-TSC-is-.patch
+ Patch0306: 0306-drivers-char-add-timeout-for-XHCI-console-cable.patch
+ Patch0307: 0307-drivers-char-Add-several-newer-PCI-IDs-for-Intel-LPS.patch
++Patch0308: 0308-x86-mm-account-for-the-offset-when-performing-subpag.patch
+ 
+ # Security fixes (500+)
+ Patch0500: 0500-xsa515.patch
+-- 
+2.43.0
+
+
+From 4aa44308d239ed59753d4720776f1bfb5a35e382 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:18:19 +0000
+Subject: [PATCH 02/13] libvchan: unmap client ring buffers with
+ xengnttab_unmap()
+
+Patch 0602 replaced munmap() of the ring buffers in libxenvchan_close()
+with xengntshr_unshare(ctrl->gntshr, ...) for both ends of the vchan.
+gntshr and gnttab share a union in struct libxenvchan, so on the client
+side this passes the grant table handle to the grant sharing API. Use
+xengnttab_unmap() on the client side, as libxenvchan_close() already
+does for the ring page.
+
+On Linux the grant sharing call only does munmap(), so the old client
+path did not misbehave there; this is a correctness fix and no security
+impact is claimed.
+
+tests/test_vchan.py compiles tools/libs/vchan/io.c from the patched tree
+against logging stubs and checks the calls made when each end closes.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...gntshr_unshare-instead-of-munmap-dir.patch |  26 ++-
+ tests/test_vchan.py                           | 196 ++++++++++++++++++
+ 2 files changed, 215 insertions(+), 7 deletions(-)
+ create mode 100644 tests/test_vchan.py
+
+diff --git a/0602-libvchan-use-xengntshr_unshare-instead-of-munmap-dir.patch b/0602-libvchan-use-xengntshr_unshare-instead-of-munmap-dir.patch
+index 433e4f1..07e62d1 100644
+--- a/0602-libvchan-use-xengntshr_unshare-instead-of-munmap-dir.patch
++++ b/0602-libvchan-use-xengntshr_unshare-instead-of-munmap-dir.patch
+@@ -12,17 +12,29 @@ diff --git a/tools/libs/vchan/io.c b/tools/libs/vchan/io.c
+ index 1f201ad554f2..9339e97c79d0 100644
+ --- a/tools/libs/vchan/io.c
+ +++ b/tools/libs/vchan/io.c
+-@@ -362,9 +362,11 @@ void libxenvchan_close(struct libxenvchan *ctrl)
++@@ -362,9 +362,21 @@ void libxenvchan_close(struct libxenvchan *ctrl)
+  	if (!ctrl)
+  		return;
+- 	if (ctrl->read.order >= PAGE_SHIFT)
++-	if (ctrl->read.order >= PAGE_SHIFT)
+ -		munmap(ctrl->read.buffer, 1 << ctrl->read.order);
+-+		xengntshr_unshare(ctrl->gntshr, ctrl->read.buffer,
+-+				1 << (ctrl->read.order - PAGE_SHIFT));
+- 	if (ctrl->write.order >= PAGE_SHIFT)
++-	if (ctrl->write.order >= PAGE_SHIFT)
+ -		munmap(ctrl->write.buffer, 1 << ctrl->write.order);
+-+		xengntshr_unshare(ctrl->gntshr, ctrl->write.buffer,
+-+				1 << (ctrl->write.order - PAGE_SHIFT));
+++	if (ctrl->read.order >= PAGE_SHIFT) {
+++		if (ctrl->is_server)
+++			xengntshr_unshare(ctrl->gntshr, ctrl->read.buffer,
+++					1 << (ctrl->read.order - PAGE_SHIFT));
+++		else
+++			xengnttab_unmap(ctrl->gnttab, ctrl->read.buffer,
+++					1 << (ctrl->read.order - PAGE_SHIFT));
+++	}
+++	if (ctrl->write.order >= PAGE_SHIFT) {
+++		if (ctrl->is_server)
+++			xengntshr_unshare(ctrl->gntshr, ctrl->write.buffer,
+++					1 << (ctrl->write.order - PAGE_SHIFT));
+++		else
+++			xengnttab_unmap(ctrl->gnttab, ctrl->write.buffer,
+++					1 << (ctrl->write.order - PAGE_SHIFT));
+++	}
+  	if (ctrl->ring) {
+  		if (ctrl->is_server) {
+  			ctrl->ring->srv_live = 0;
+diff --git a/tests/test_vchan.py b/tests/test_vchan.py
+new file mode 100644
+index 0000000..5f0d835
+--- /dev/null
++++ b/tests/test_vchan.py
+@@ -0,0 +1,196 @@
++"""libxenvchan (patch 0602 and later fixes).
++
++The tests compile the real tools/libs/vchan/io.c from the patched tree
++against stub event channel and grant table libraries that log each call.
++"""
++
++import xen_harness as h
++
++XENCTRL_H = r"""
++/* Stub: io.c needs only the memory barriers from xenctrl.h. */
++#define xen_mb() __sync_synchronize()
++#define xen_rmb() __sync_synchronize()
++#define xen_wmb() __sync_synchronize()
++"""
++
++DRIVER = r"""
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <libxenvchan.h>
++
++void close_xs_srv(struct libxenvchan *ctrl);
++
++static char fake_gntshr, fake_gnttab, fake_evtchn;
++#define GNTSHR ((xengntshr_handle *)&fake_gntshr)
++#define GNTTAB ((xengnttab_handle *)&fake_gnttab)
++#define EVTCHN ((xenevtchn_handle *)&fake_evtchn)
++
++static void *read_buf, *write_buf, *ring_page;
++
++static const char *name(const void *p)
++{
++    if (p == GNTSHR)
++        return "gntshr-handle";
++    if (p == GNTTAB)
++        return "gnttab-handle";
++    if (p == read_buf)
++        return "read-buffer";
++    if (p == write_buf)
++        return "write-buffer";
++    if (p == ring_page)
++        return "ring-page";
++    return "unknown";
++}
++
++int xengntshr_unshare(xengntshr_handle *xgs, void *start_address, uint32_t count)
++{
++    printf("xengntshr_unshare(%s, %s, %u)\n", name(xgs), name(start_address), count);
++    return 0;
++}
++
++int xengnttab_unmap(xengnttab_handle *xgt, void *start_address, uint32_t count)
++{
++    printf("xengnttab_unmap(%s, %s, %u)\n", name(xgt), name(start_address), count);
++    return 0;
++}
++
++int xengntshr_close(xengntshr_handle *xgs)
++{
++    printf("xengntshr_close(%s)\n", name(xgs));
++    return 0;
++}
++
++int xengnttab_close(xengnttab_handle *xgt)
++{
++    printf("xengnttab_close(%s)\n", name(xgt));
++    return 0;
++}
++
++int xenevtchn_notify(xenevtchn_handle *xce, evtchn_port_t port)
++{
++    (void)xce;
++    printf("xenevtchn_notify(%u)\n", port);
++    return 0;
++}
++
++xenevtchn_port_or_error_t xenevtchn_pending(xenevtchn_handle *xce)
++{
++    (void)xce;
++    return 1;
++}
++
++int xenevtchn_unmask(xenevtchn_handle *xce, evtchn_port_t port)
++{
++    (void)xce;
++    (void)port;
++    return 0;
++}
++
++int xenevtchn_close(xenevtchn_handle *xce)
++{
++    (void)xce;
++    printf("xenevtchn_close\n");
++    return 0;
++}
++
++int xenevtchn_fd(xenevtchn_handle *xce)
++{
++    (void)xce;
++    return -1;
++}
++
++void close_xs_srv(struct libxenvchan *ctrl)
++{
++    (void)ctrl;
++    printf("close_xs_srv\n");
++}
++
++/* A connected vchan end whose two rings each use their own 4 KiB grant. */
++static struct libxenvchan *open_end(int is_server)
++{
++    struct libxenvchan *ctrl = calloc(1, sizeof(*ctrl));
++
++    ring_page = calloc(1, 4096);
++    read_buf = calloc(1, 4096);
++    write_buf = calloc(1, 4096);
++    if (!ctrl || !ring_page || !read_buf || !write_buf)
++        abort();
++    ctrl->is_server = is_server;
++    if (is_server)
++        ctrl->gntshr = GNTSHR;
++    else
++        ctrl->gnttab = GNTTAB;
++    ctrl->ring = ring_page;
++    ctrl->ring->cli_live = ctrl->ring->srv_live = 1;
++    ctrl->event = EVTCHN;
++    ctrl->event_port = 9;
++    ctrl->read.order = ctrl->write.order = 12;
++    ctrl->read.buffer = read_buf;
++    ctrl->write.buffer = write_buf;
++    return ctrl;
++}
++
++int main(int argc, char **argv)
++{
++    if (argc == 2 && !strcmp(argv[1], "close-client")) {
++        libxenvchan_close(open_end(0));
++    } else if (argc == 2 && !strcmp(argv[1], "close-server")) {
++        libxenvchan_close(open_end(1));
++    } else {
++        fprintf(stderr, "usage: %s close-client|close-server\n", argv[0]);
++        return 2;
++    }
++    free(read_buf);
++    free(write_buf);
++    free(ring_page);
++    return 0;
++}
++"""
++
++
++def build(xen_src, tmp_path):
++    stub = tmp_path / "stubinc"
++    stub.mkdir()
++    (stub / "xenctrl.h").write_text(XENCTRL_H)
++    # The public headers as <xen/...>, laid out like tools/include/xen.
++    xen_dir = tmp_path / "inc" / "xen"
++    xen_dir.mkdir(parents=True)
++    for entry in (xen_src / "xen/include/public").iterdir():
++        (xen_dir / entry.name).symlink_to(entry)
++    (xen_dir / "sys").symlink_to(xen_src / "tools/include/xen-sys/Linux")
++    vchan = xen_src / "tools/libs/vchan"
++    (tmp_path / "vchan.h").write_text((vchan / "vchan.h").read_text())
++    inc = ["-D__XEN_TOOLS__", f"-I{stub}", f"-I{tmp_path / 'inc'}",
++           f"-I{xen_src / 'tools/include'}"]
++    return h.compile_and_link(tmp_path, "vchan", [
++        ("io.c", (vchan / "io.c").read_text(), h.TOOLS_CFLAGS + h.SANITIZE + inc),
++        ("driver.c", DRIVER, h.HARNESS_CFLAGS + h.SANITIZE + inc),
++    ])
++
++
++def grant_calls(stdout):
++    return [line for line in stdout.splitlines()
++            if line.startswith(("xengntshr_unshare", "xengnttab_unmap"))]
++
++
++def test_client_close_unmaps_buffers_with_gnttab(xen_src, tmp_path):
++    proc = h.run(build(xen_src, tmp_path), "close-client")
++
++    h.assert_clean_exit(proc)
++    assert grant_calls(proc.stdout) == [
++        "xengnttab_unmap(gnttab-handle, read-buffer, 1)",
++        "xengnttab_unmap(gnttab-handle, write-buffer, 1)",
++        "xengnttab_unmap(gnttab-handle, ring-page, 1)",
++    ], proc.stdout
++
++
++def test_server_close_unshares_buffers_with_gntshr(xen_src, tmp_path):
++    proc = h.run(build(xen_src, tmp_path), "close-server")
++
++    h.assert_clean_exit(proc)
++    assert grant_calls(proc.stdout) == [
++        "xengntshr_unshare(gntshr-handle, read-buffer, 1)",
++        "xengntshr_unshare(gntshr-handle, write-buffer, 1)",
++        "xengntshr_unshare(gntshr-handle, ring-page, 1)",
++    ], proc.stdout
+-- 
+2.43.0
+
+
+From dbebc8f5b2e0cc33674a1c4e731821303c1d71ee Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:22:49 +0000
+Subject: [PATCH 03/13] libxl: initialise dominfo before the first exit of
+ device removal
+
+Patch 0606 added a backend_domid lookup at the start of
+libxl__initiate_device_generic_remove() that can "goto out" before
+libxl_dominfo_init(&info), and the out path calls
+libxl_dominfo_dispose(&info) on the uninitialised struct. This happens
+when the backend path read from /libxl/<domid>/device/... cannot be
+parsed. Initialise info before the lookup.
+
+tests/test_device_remove.py compiles the removal function and the
+backend path helpers from the patched libxl_device.c against xenstore
+stubs, and checks a normal removal from dom0 and a removal with an
+unparseable backend path.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...uire-filling-backend_domid-to-remove.patch |  12 +-
+ tests/test_device_remove.py                   | 396 ++++++++++++++++++
+ 2 files changed, 402 insertions(+), 6 deletions(-)
+ create mode 100644 tests/test_device_remove.py
+
+diff --git a/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch b/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+index 38fb0d1..c81b95c 100644
+--- a/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
++++ b/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+@@ -25,7 +25,7 @@ Signed-off-by: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+  2 files changed, 32 insertions(+), 1 deletion(-)
+ 
+ diff --git a/tools/libs/light/libxl_device.c b/tools/libs/light/libxl_device.c
+-index 4faa5fa3bd11..36938b16b658 100644
++index 4faa5fa3bd11..9bc779f3b111 100644
+ --- a/tools/libs/light/libxl_device.c
+ +++ b/tools/libs/light/libxl_device.c
+ @@ -75,6 +75,25 @@ char *libxl__device_libxl_path(libxl__gc *gc, libxl__device *device)
+@@ -63,9 +63,9 @@ index 4faa5fa3bd11..36938b16b658 100644
+      char *state_path = GCSPRINTF("%s/state", be_path);
+      char *online_path = GCSPRINTF("%s/online", be_path);
+      const char *state;
+-@@ -1025,6 +1044,17 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
+-     uint32_t my_domid, domid = aodev->dev->domid;
+-     int rc = 0;
++@@ -1027,6 +1046,17 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
++ 
++     libxl_dominfo_init(&info);
+  
+ +    if (!aodev->dev->backend_domid) {
+ +        /*
+@@ -78,9 +78,9 @@ index 4faa5fa3bd11..36938b16b658 100644
+ +        if (rc) goto out;
+ +    }
+ +
+-     libxl_dominfo_init(&info);
+- 
+      rc = libxl__get_domid(gc, &my_domid);
++     if (rc) {
++         LOGD(ERROR, domid, "unable to get my domid");
+ diff --git a/tools/libs/light/libxl_internal.h b/tools/libs/light/libxl_internal.h
+ index 96d14f5746e1..b8646ddad364 100644
+ --- a/tools/libs/light/libxl_internal.h
+diff --git a/tests/test_device_remove.py b/tests/test_device_remove.py
+new file mode 100644
+index 0000000..add4b71
+--- /dev/null
++++ b/tests/test_device_remove.py
+@@ -0,0 +1,396 @@
++"""Device removal with patch 0606 ("do not require filling backend_domid").
++
++The tests compile libxl__initiate_device_generic_remove() and the backend
++path helpers from the patched libxl_device.c against stubs that play the
++xenstore contents of one vif (frontend domain 7, devid 0) and log every
++write, wait and completion.  Run as: remove MY_DOMID BACKEND_DOMID VALUE,
++where VALUE is the content of /libxl/7/device/vif/0/backend or EACCES to
++make reading it fail.
++"""
++
++import xen_harness as h
++
++STUBS_H = r"""
++#include <errno.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/time.h>
++
++typedef struct libxl__gc libxl__gc;
++typedef struct libxl__egc libxl__egc;
++typedef struct libxl__ao libxl__ao;
++typedef struct libxl__ctx libxl_ctx;
++typedef uint32_t libxl_domid;
++typedef uint32_t xs_transaction_t;
++#define XBT_NULL 0
++#define ERROR_FAIL -3
++
++typedef enum {
++    LIBXL__DEVICE_KIND_NONE,
++    LIBXL__DEVICE_KIND_VIF,
++    LIBXL__DEVICE_KIND_QDISK,
++    LIBXL__DEVICE_KIND_VFB,
++    LIBXL__DEVICE_KIND_VKBD,
++    LIBXL__DEVICE_KIND_QUSB,
++    LIBXL__DEVICE_KIND_9PFS,
++} libxl__device_kind;
++
++typedef struct libxl__device {
++    libxl__device_kind backend_kind;
++    uint32_t backend_devid;
++    uint32_t backend_domid;
++    uint32_t devid;
++    uint32_t domid;
++    libxl__device_kind kind;
++} libxl__device;
++
++enum { LIBXL__FORCE_AUTO, LIBXL__FORCE_ON, LIBXL__FORCE_OFF };
++typedef struct { int flag; } libxl__device_force;
++typedef struct libxl__ev_time { int registered; } libxl__ev_time;
++typedef struct libxl__ev_devstate { int waiting; } libxl__ev_devstate;
++typedef void libxl__ev_time_callback(libxl__egc *egc, libxl__ev_time *ev,
++                                     const struct timeval *requested_abs, int rc);
++typedef void libxl__ev_devstate_callback(libxl__egc *egc, libxl__ev_devstate *ds,
++                                         int rc);
++
++typedef struct libxl__ao_device {
++    libxl__ao *ao;
++    libxl__device *dev;
++    int rc;
++    libxl__device_force force;
++    libxl__ev_time timeout;
++    libxl__ev_devstate backend_ds;
++} libxl__ao_device;
++
++typedef struct {
++    uint64_t harness_initialised;
++    bool paused, dying, shutdown;
++} libxl_dominfo;
++
++enum { XenbusStateClosing = 5, XenbusStateClosed = 6 };
++
++@MACROS@
++#define CTX ((libxl_ctx *)NULL)
++void harness_log(const char *level, int domid, const char *fmt, ...)
++    __attribute__((format(printf, 3, 4)));
++#define LOG(l, f, ...) harness_log(#l, -1, (f), ##__VA_ARGS__)
++#define LOGE(l, f, ...) harness_log(#l, -1, (f), ##__VA_ARGS__)
++#define LOGD(l, d, f, ...) harness_log(#l, (d), (f), ##__VA_ARGS__)
++#define LOGED(l, d, f, ...) harness_log(#l, (d), (f), ##__VA_ARGS__)
++
++libxl__gc *libxl__ao_inprogress_gc(libxl__ao *ao);
++char *libxl__sprintf(libxl__gc *gc, const char *fmt, ...)
++    __attribute__((format(printf, 2, 3)));
++char *libxl__xs_libxl_path(libxl__gc *gc, uint32_t domid);
++char *libxl__xs_get_dompath(libxl__gc *gc, uint32_t domid);
++const char *libxl__device_kind_to_string(libxl__device_kind kind);
++char *libxl__device_frontend_path(libxl__gc *gc, libxl__device *device);
++int libxl__xs_read_checked(libxl__gc *gc, xs_transaction_t t, const char *path,
++                           const char **result_out);
++int libxl__xs_write_checked(libxl__gc *gc, xs_transaction_t t, const char *path,
++                            const char *string);
++int libxl__xs_transaction_start(libxl__gc *gc, xs_transaction_t *t);
++int libxl__xs_transaction_commit(libxl__gc *gc, xs_transaction_t *t);
++void libxl__xs_transaction_abort(libxl__gc *gc, xs_transaction_t *t);
++int libxl__xs_path_cleanup(libxl__gc *gc, xs_transaction_t t, const char *user_path);
++int libxl__get_domid(libxl__gc *gc, uint32_t *domid);
++int libxl_domain_info(libxl_ctx *ctx, libxl_dominfo *info_r, uint32_t domid);
++void libxl_dominfo_init(libxl_dominfo *p);
++void libxl_dominfo_dispose(libxl_dominfo *p);
++int libxl__ev_time_register_rel(libxl__ao *ao, libxl__ev_time *ev_out,
++                                libxl__ev_time_callback *func, int milliseconds);
++int libxl__ev_devstate_wait(libxl__ao *ao, libxl__ev_devstate *ds,
++                            libxl__ev_devstate_callback cb, const char *state_path,
++                            int state, int milliseconds);
++void device_qemu_timeout(libxl__egc *egc, libxl__ev_time *ev,
++                         const struct timeval *requested_abs, int rc);
++void device_backend_callback(libxl__egc *egc, libxl__ev_devstate *ds, int rc);
++void device_hotplug_done(libxl__egc *egc, libxl__ao_device *aodev);
++
++/* Taken from the patched libxl_device.c. */
++char *libxl__device_libxl_path(libxl__gc *gc, libxl__device *device);
++char *libxl__device_backend_path(libxl__gc *gc, libxl__device *device);
++const char *libxl__live_device_backend_path(libxl__gc *gc, libxl__device *device);
++int libxl__backendpath_parse_domid(libxl__gc *gc, const char *be_path,
++                                   libxl_domid *domid_out);
++void libxl__initiate_device_generic_remove(libxl__egc *egc,
++                                           libxl__ao_device *aodev);
++"""
++
++DRIVER = r"""
++#define _GNU_SOURCE
++#include <stdarg.h>
++#include "stubs.h"
++
++#define DOMINFO_INITIALISED 0x696e697469616c69ULL
++
++static uint32_t my_domid;
++static const char *libxl_backend;
++static void *allocated[256];
++static int nallocated;
++
++libxl__gc *libxl__ao_inprogress_gc(libxl__ao *ao)
++{
++    (void)ao;
++    return NULL;
++}
++
++char *libxl__sprintf(libxl__gc *gc, const char *fmt, ...)
++{
++    va_list ap;
++    char *s;
++
++    (void)gc;
++    va_start(ap, fmt);
++    if (vasprintf(&s, fmt, ap) < 0 || nallocated == 256)
++        abort();
++    va_end(ap);
++    allocated[nallocated++] = s;
++    return s;
++}
++
++char *libxl__xs_libxl_path(libxl__gc *gc, uint32_t domid)
++{
++    return libxl__sprintf(gc, "/libxl/%u", domid);
++}
++
++char *libxl__xs_get_dompath(libxl__gc *gc, uint32_t domid)
++{
++    return libxl__sprintf(gc, "/local/domain/%u", domid);
++}
++
++const char *libxl__device_kind_to_string(libxl__device_kind kind)
++{
++    return kind == LIBXL__DEVICE_KIND_VIF ? "vif" : "other";
++}
++
++char *libxl__device_frontend_path(libxl__gc *gc, libxl__device *device)
++{
++    return libxl__sprintf(gc, "/local/domain/%u/device/vif/%u", device->domid,
++                          device->devid);
++}
++
++int libxl__xs_read_checked(libxl__gc *gc, xs_transaction_t t, const char *path,
++                           const char **result_out)
++{
++    size_t len = strlen(path);
++
++    (void)gc;
++    (void)t;
++    if (!strcmp(path, "/libxl/7/device/vif/0/backend")) {
++        if (!strcmp(libxl_backend, "EACCES")) {
++            printf("read %s: permission denied\n", path);
++            errno = EACCES;
++            return ERROR_FAIL;
++        }
++        *result_out = libxl_backend;
++    } else if (!strncmp(path, "/local/domain/", 14) && len > 6 &&
++               !strcmp(path + len - 6, "/state")) {
++        *result_out = "4"; /* XenbusStateConnected */
++    } else {
++        *result_out = NULL; /* ENOENT */
++    }
++    printf("read %s: %s\n", path, *result_out ? *result_out : "(missing)");
++    return 0;
++}
++
++int libxl__xs_write_checked(libxl__gc *gc, xs_transaction_t t, const char *path,
++                            const char *string)
++{
++    (void)gc;
++    (void)t;
++    printf("write %s = %s\n", path, string);
++    return 0;
++}
++
++int libxl__xs_transaction_start(libxl__gc *gc, xs_transaction_t *t)
++{
++    (void)gc;
++    *t = 1;
++    return 0;
++}
++
++int libxl__xs_transaction_commit(libxl__gc *gc, xs_transaction_t *t)
++{
++    (void)gc;
++    *t = 0;
++    return 0;
++}
++
++void libxl__xs_transaction_abort(libxl__gc *gc, xs_transaction_t *t)
++{
++    (void)gc;
++    *t = 0;
++}
++
++int libxl__xs_path_cleanup(libxl__gc *gc, xs_transaction_t t, const char *user_path)
++{
++    (void)gc;
++    (void)t;
++    printf("cleanup %s\n", user_path);
++    return 0;
++}
++
++int libxl__get_domid(libxl__gc *gc, uint32_t *domid)
++{
++    (void)gc;
++    *domid = my_domid;
++    return 0;
++}
++
++int libxl_domain_info(libxl_ctx *ctx, libxl_dominfo *info_r, uint32_t domid)
++{
++    (void)ctx;
++    (void)domid;
++    info_r->paused = info_r->dying = info_r->shutdown = false;
++    return 0;
++}
++
++void libxl_dominfo_init(libxl_dominfo *p)
++{
++    memset(p, 0, sizeof(*p));
++    p->harness_initialised = DOMINFO_INITIALISED;
++}
++
++void libxl_dominfo_dispose(libxl_dominfo *p)
++{
++    if (p->harness_initialised != DOMINFO_INITIALISED) {
++        printf("libxl_dominfo_dispose() called on a libxl_dominfo that was "
++               "never initialised\n");
++        fflush(stdout);
++        abort();
++    }
++}
++
++int libxl__ev_time_register_rel(libxl__ao *ao, libxl__ev_time *ev_out,
++                                libxl__ev_time_callback *func, int milliseconds)
++{
++    (void)ao;
++    (void)ev_out;
++    (void)func;
++    printf("timeout %d ms\n", milliseconds);
++    return 0;
++}
++
++int libxl__ev_devstate_wait(libxl__ao *ao, libxl__ev_devstate *ds,
++                            libxl__ev_devstate_callback cb, const char *state_path,
++                            int state, int milliseconds)
++{
++    (void)ao;
++    (void)ds;
++    (void)cb;
++    (void)milliseconds;
++    printf("wait for %s = %d\n", state_path, state);
++    return 0;
++}
++
++void device_qemu_timeout(libxl__egc *egc, libxl__ev_time *ev,
++                         const struct timeval *requested_abs, int rc)
++{
++    (void)egc;
++    (void)ev;
++    (void)requested_abs;
++    (void)rc;
++}
++
++void device_backend_callback(libxl__egc *egc, libxl__ev_devstate *ds, int rc)
++{
++    (void)egc;
++    (void)ds;
++    (void)rc;
++}
++
++void device_hotplug_done(libxl__egc *egc, libxl__ao_device *aodev)
++{
++    (void)egc;
++    printf("done rc=%d\n", aodev->rc);
++}
++
++void harness_log(const char *level, int domid, const char *fmt, ...)
++{
++    va_list ap;
++
++    printf("log %s (domain %d): ", level, domid);
++    va_start(ap, fmt);
++    vprintf(fmt, ap);
++    va_end(ap);
++    printf("\n");
++}
++
++int main(int argc, char **argv)
++{
++    libxl__device dev = {
++        .backend_kind = LIBXL__DEVICE_KIND_VIF,
++        .kind = LIBXL__DEVICE_KIND_VIF,
++        .domid = 7,
++        .devid = 0,
++    };
++    libxl__ao_device aodev = { .dev = &dev, .force = { LIBXL__FORCE_AUTO } };
++
++    if (argc != 5 || strcmp(argv[1], "remove")) {
++        fprintf(stderr, "usage: %s remove MY_DOMID BACKEND_DOMID VALUE\n", argv[0]);
++        return 2;
++    }
++    my_domid = strtoul(argv[2], NULL, 10);
++    dev.backend_domid = strtoul(argv[3], NULL, 10);
++    libxl_backend = argv[4];
++
++    libxl__initiate_device_generic_remove(NULL, &aodev);
++    printf("returned, backend_domid=%u\n", dev.backend_domid);
++
++    while (nallocated)
++        free(allocated[--nallocated]);
++    return 0;
++}
++"""
++
++FUNCTIONS = [
++    r"char \*libxl__device_libxl_path\(",
++    r"char \*libxl__device_backend_path\(",
++    r"const char \*libxl__live_device_backend_path\(",
++    r"int libxl__backendpath_parse_domid\(",
++    r"void libxl__initiate_device_generic_remove\(",
++]
++MACROS = ["LIBXL_TOOLSTACK_DOMID", "LIBXL_DESTROY_TIMEOUT", "LIBXL_QEMU_BODGE_TIMEOUT",
++          "QEMU_BACKEND", "STATE_AO_GC", "GCSPRINTF"]
++
++
++def remove(xen_src, tmp_path, my_domid, backend_domid, value):
++    light = xen_src / "tools/libs/light"
++    macros = "".join(h.c_define(light / "libxl_internal.h", m) for m in MACROS)
++    (tmp_path / "stubs.h").write_text(STUBS_H.replace("@MACROS@", macros))
++    funcs = "".join(h.c_function(light / "libxl_device.c", f) + "\n" for f in FUNCTIONS)
++    # The pattern fill makes reads of uninitialised locals deterministic.
++    exe = h.compile_and_link(tmp_path, "remove", [
++        ("under_test.c", '#include "stubs.h"\n' + funcs,
++         h.TOOLS_CFLAGS + h.SANITIZE + ["-ftrivial-auto-var-init=pattern"]),
++        ("driver.c", DRIVER, h.HARNESS_CFLAGS + h.SANITIZE),
++    ])
++    return h.run(exe, "remove", my_domid, backend_domid, value)
++
++
++def outcome(stdout):
++    return [line for line in stdout.splitlines()
++            if line.startswith(("write ", "wait ", "done ", "returned"))]
++
++
++def test_dom0_removal_uses_the_live_backend_path(xen_src, tmp_path):
++    proc = remove(xen_src, tmp_path, 0, 0, "/local/domain/3/backend/vif/7/0")
++
++    h.assert_clean_exit(proc)
++    assert outcome(proc.stdout) == [
++        "write /local/domain/3/backend/vif/7/0/online = 0",
++        "write /local/domain/3/backend/vif/7/0/state = 5",
++        "wait for /local/domain/3/backend/vif/7/0/state = 6",
++        "returned, backend_domid=3",
++    ], proc.stdout
++
++
++def test_unparseable_backend_path_fails_the_removal_cleanly(xen_src, tmp_path):
++    proc = remove(xen_src, tmp_path, 0, 0, "not-a-backend-path")
++
++    h.assert_clean_exit(proc)
++    assert outcome(proc.stdout) == ["done rc=-3", "returned, backend_domid=0"], proc.stdout
+-- 
+2.43.0
+
+
+From bb69e4ed8dc347f2868faba5321ab5d32d76a4fb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:24:00 +0000
+Subject: [PATCH 04/13] libxl: fail device removal when the backend path lookup
+ fails
+
+libxl__live_device_backend_path() (patch 0606) returns NULL when reading
+/libxl/<domid>/device/<kind>/<devid>/backend fails with an error other
+than ENOENT. libxl__initiate_device_generic_remove() then formats NULL
+into the state and online paths and, when backend_domid is 0, passes it
+to libxl__backendpath_parse_domid(), which crashes in sscanf(). Fail the
+removal with ERROR_FAIL instead, and build the two paths only once the
+backend path is known.
+
+The new test reads the backend path with an EACCES error and checks that
+the removal fails with ERROR_FAIL instead of crashing.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...uire-filling-backend_domid-to-remove.patch | 21 ++++++++++++++-----
+ tests/test_device_remove.py                   |  7 +++++++
+ 2 files changed, 23 insertions(+), 5 deletions(-)
+
+diff --git a/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch b/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+index c81b95c..fa6e488 100644
+--- a/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
++++ b/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+@@ -25,7 +25,7 @@ Signed-off-by: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+  2 files changed, 32 insertions(+), 1 deletion(-)
+ 
+ diff --git a/tools/libs/light/libxl_device.c b/tools/libs/light/libxl_device.c
+-index 4faa5fa3bd11..9bc779f3b111 100644
++index 4faa5fa3bd11..a5223aee97e9 100644
+ --- a/tools/libs/light/libxl_device.c
+ +++ b/tools/libs/light/libxl_device.c
+ @@ -75,6 +75,25 @@ char *libxl__device_libxl_path(libxl__gc *gc, libxl__device *device)
+@@ -54,19 +54,30 @@ index 4faa5fa3bd11..9bc779f3b111 100644
+  char *libxl__domain_device_libxl_path(libxl__gc *gc,  uint32_t domid, uint32_t devid,
+                                        libxl__device_kind device_kind)
+  {
+-@@ -1017,7 +1036,7 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
++@@ -1017,9 +1036,9 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
+  {
+      STATE_AO_GC(aodev->ao);
+      xs_transaction_t t = 0;
+ -    char *be_path = libxl__device_backend_path(gc, aodev->dev);
++-    char *state_path = GCSPRINTF("%s/state", be_path);
++-    char *online_path = GCSPRINTF("%s/online", be_path);
+ +    const char *be_path = libxl__live_device_backend_path(gc, aodev->dev);
+-     char *state_path = GCSPRINTF("%s/state", be_path);
+-     char *online_path = GCSPRINTF("%s/online", be_path);
+++    char *state_path;
+++    char *online_path;
+      const char *state;
+-@@ -1027,6 +1046,17 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
++     libxl_dominfo info;
++     uint32_t my_domid, domid = aodev->dev->domid;
++@@ -1027,6 +1046,24 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
+  
+      libxl_dominfo_init(&info);
+  
+++    if (!be_path) {
+++        rc = ERROR_FAIL;
+++        goto out;
+++    }
+++    state_path = GCSPRINTF("%s/state", be_path);
+++    online_path = GCSPRINTF("%s/online", be_path);
+++
+ +    if (!aodev->dev->backend_domid) {
+ +        /*
+ +         * Deduce backend_domid if not given explicitly (left as 0), but don't
+diff --git a/tests/test_device_remove.py b/tests/test_device_remove.py
+index add4b71..4101766 100644
+--- a/tests/test_device_remove.py
++++ b/tests/test_device_remove.py
+@@ -394,3 +394,10 @@ def test_unparseable_backend_path_fails_the_removal_cleanly(xen_src, tmp_path):
+ 
+     h.assert_clean_exit(proc)
+     assert outcome(proc.stdout) == ["done rc=-3", "returned, backend_domid=0"], proc.stdout
++
++
++def test_failed_backend_path_lookup_fails_the_removal_cleanly(xen_src, tmp_path):
++    proc = remove(xen_src, tmp_path, 0, 0, "EACCES")
++
++    h.assert_clean_exit(proc)
++    assert outcome(proc.stdout) == ["done rc=-3", "returned, backend_domid=0"], proc.stdout
+-- 
+2.43.0
+
+
+From bdfab848e3f4791a02ed193c3b5dcae9276b52b9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:24:41 +0000
+Subject: [PATCH 05/13] libxl: use the given backend_domid when /libxl cannot
+ be read
+
+Patch 0606 says device removal should keep working in a backend domain
+running xendriverdomain (xl devd), where remove_device() passes a device
+with backend_domid filled in from the backend path. There the read of
+/libxl/<domid>/device/<kind>/<devid>/backend fails with EACCES, because
+libxl creates /libxl/<domid> readable by dom0 only (libxl_create.c), so
+libxl__live_device_backend_path() returns NULL and the removal fails
+(and before the previous change it went on with a "(null)/state" path
+and skipped the backend close). When the read fails and backend_domid
+was given, use the backend path built from it, as before patch 0606.
+
+The new test removes a vif from domain 2 acting as its backend and
+checks that the backend's online and state nodes are written. This was
+checked with the test harness only, not in a live driver domain.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...uire-filling-backend_domid-to-remove.patch | 20 ++++++++++++-------
+ tests/test_device_remove.py                   | 14 +++++++++++++
+ 2 files changed, 27 insertions(+), 7 deletions(-)
+
+diff --git a/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch b/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+index fa6e488..5a020f8 100644
+--- a/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
++++ b/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+@@ -25,10 +25,10 @@ Signed-off-by: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+  2 files changed, 32 insertions(+), 1 deletion(-)
+ 
+ diff --git a/tools/libs/light/libxl_device.c b/tools/libs/light/libxl_device.c
+-index 4faa5fa3bd11..a5223aee97e9 100644
++index 4faa5fa3bd11..5586f090b536 100644
+ --- a/tools/libs/light/libxl_device.c
+ +++ b/tools/libs/light/libxl_device.c
+-@@ -75,6 +75,25 @@ char *libxl__device_libxl_path(libxl__gc *gc, libxl__device *device)
++@@ -75,6 +75,31 @@ char *libxl__device_libxl_path(libxl__gc *gc, libxl__device *device)
+                       device->devid);
+  }
+  
+@@ -41,9 +41,15 @@ index 4faa5fa3bd11..a5223aee97e9 100644
+ +    rc = libxl__xs_read_checked(gc, XBT_NULL,
+ +                                GCSPRINTF("%s/backend", libxl_dom_path),
+ +                                &be_path);
+-+    if (rc)
+-+        /* read failure */
+-+        return NULL;
+++    if (rc) {
+++        /*
+++         * read failure; /libxl is not readable outside the toolstack
+++         * domain, use the backend_domid given by the caller there
+++         */
+++        if (!device->backend_domid)
+++            return NULL;
+++        return libxl__device_backend_path(gc, device);
+++    }
+ +    if (be_path)
+ +        return be_path;
+ +
+@@ -54,7 +60,7 @@ index 4faa5fa3bd11..a5223aee97e9 100644
+  char *libxl__domain_device_libxl_path(libxl__gc *gc,  uint32_t domid, uint32_t devid,
+                                        libxl__device_kind device_kind)
+  {
+-@@ -1017,9 +1036,9 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
++@@ -1017,9 +1042,9 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
+  {
+      STATE_AO_GC(aodev->ao);
+      xs_transaction_t t = 0;
+@@ -67,7 +73,7 @@ index 4faa5fa3bd11..a5223aee97e9 100644
+      const char *state;
+      libxl_dominfo info;
+      uint32_t my_domid, domid = aodev->dev->domid;
+-@@ -1027,6 +1046,24 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
++@@ -1027,6 +1052,24 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
+  
+      libxl_dominfo_init(&info);
+  
+diff --git a/tests/test_device_remove.py b/tests/test_device_remove.py
+index 4101766..97b7f97 100644
+--- a/tests/test_device_remove.py
++++ b/tests/test_device_remove.py
+@@ -401,3 +401,17 @@ def test_failed_backend_path_lookup_fails_the_removal_cleanly(xen_src, tmp_path)
+ 
+     h.assert_clean_exit(proc)
+     assert outcome(proc.stdout) == ["done rc=-3", "returned, backend_domid=0"], proc.stdout
++
++
++def test_driver_domain_removal_uses_the_given_backend_domid(xen_src, tmp_path):
++    # In a backend domain (xl devd), /libxl/<domid> belongs to dom0 and is
++    # not readable; backend_domid is filled in from the backend path.
++    proc = remove(xen_src, tmp_path, 2, 2, "EACCES")
++
++    h.assert_clean_exit(proc)
++    assert outcome(proc.stdout) == [
++        "write /local/domain/2/backend/vif/7/0/online = 0",
++        "write /local/domain/2/backend/vif/7/0/state = 5",
++        "wait for /local/domain/2/backend/vif/7/0/state = 6",
++        "returned, backend_domid=2",
++    ], proc.stdout
+-- 
+2.43.0
+
+
+From 70f35da4341df16daff00b84c6cdaeb121d9db16 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:31:52 +0000
+Subject: [PATCH 06/13] xenconsole, xl console: keep ESC replacement when -e is
+ given
+
+Patch 1009 added "case 'r':" right after the escape character option
+of both xenconsole (--escape) and "xl console" (-e), without a break.
+Choosing an escape character therefore also turns the ESC replacement
+off, and ESC characters from the guest reach the terminal unchanged.
+Add the missing breaks.
+
+tests/test_console_escape.py runs the real xenconsole client on a pty
+(with stub libxenstore calls) and checks what it prints, and runs the
+option handling of xl's main_console() and checks the
+XEN_CONSOLE_REPLACE_ESCAPE value it would pass to xenconsole.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...-replace-ESC-char-on-xenconsole-outp.patch |   8 +-
+ tests/test_console_escape.py                  | 312 ++++++++++++++++++
+ 2 files changed, 317 insertions(+), 3 deletions(-)
+ create mode 100644 tests/test_console_escape.py
+
+diff --git a/1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch b/1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch
+index 02358a7..4fddc7e 100644
+--- a/1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch
++++ b/1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch
+@@ -88,16 +88,17 @@ index d2dcc3ddcac3..3d6cea805908 100644
+  	while((ch = getopt_long(argc, argv, sopt, lopt, &opt_ind)) != -1) {
+  		switch(ch) {
+  		case 'h':
+-@@ -387,6 +400,8 @@ int main(int argc, char **argv)
++@@ -387,6 +400,9 @@ int main(int argc, char **argv)
+  				fprintf(stderr, "Invalid escape argument\n");
+  				exit(EINVAL);
+  			}
+++			break;
+ +		case 'r':
+ +			replace_escape = 0;
+  			break;
+  		default:
+  			fprintf(stderr, "Invalid argument\n");
+-@@ -506,7 +521,7 @@ int main(int argc, char **argv)
++@@ -506,7 +522,7 @@ int main(int argc, char **argv)
+  		close(start_notify_fd);
+  	}
+  
+@@ -137,10 +138,11 @@ index 5633c6f6f7e6..0d8b3e858303 100644
+      case 't':
+          if (!strcmp(optarg, "pv"))
+              type = LIBXL_CONSOLE_TYPE_PV;
+-@@ -48,9 +49,13 @@ int main_console(int argc, char **argv)
++@@ -48,9 +49,14 @@ int main_console(int argc, char **argv)
+          break;
+      case 'e':
+          escape_character = optarg;
+++        break;
+ +    case 'r':
+ +        replace_escape = false;
+          break;
+diff --git a/tests/test_console_escape.py b/tests/test_console_escape.py
+new file mode 100644
+index 0000000..a696309
+--- /dev/null
++++ b/tests/test_console_escape.py
+@@ -0,0 +1,312 @@
++"""ESC replacement in xenconsole and "xl console" (patch 1009).
++
++Patch 1009 makes xenconsole replace ESC (0x1b) in guest console output
++with '.', unless -r/--no-replace-escape is given ("xl console -r" passes
++XEN_CONSOLE_REPLACE_ESCAPE=0).  Choosing an escape character with -e must
++not turn the replacement off.
++
++The xenconsole tests build the real tools/console/client/main.c against a
++stub libxenstore that hands it a pty; the test plays the guest on the other
++side of the pty.  The "xl console" tests build the real option handling of
++main_console() against stub libxl calls that report the environment
++xenconsole would be started with.
++"""
++
++import os
++import select
++import subprocess
++
++import pytest
++
++import xen_harness as h
++
++XENSTORE_H = r"""
++/* Stub: the libxenstore calls made by the xenconsole client. */
++#include <stdbool.h>
++#include <stdint.h>
++struct xs_handle;
++typedef uint32_t xs_transaction_t;
++#define XBT_NULL 0
++struct xs_handle *xs_open(unsigned long flags);
++char *xs_get_domain_path(struct xs_handle *h, unsigned int domid);
++void *xs_read(struct xs_handle *h, xs_transaction_t t, const char *path,
++              unsigned int *len);
++bool xs_watch(struct xs_handle *h, const char *path, const char *token);
++int xs_fileno(struct xs_handle *h);
++char **xs_read_watch(struct xs_handle *h, unsigned int *num);
++"""
++
++XENCTRL_H = r"""
++/* Stub: xenconsole only uses libxenctrl when no --type is given. */
++#include <stdint.h>
++typedef struct xc_interface_core xc_interface;
++typedef struct { uint32_t flags; } xc_domaininfo_t;
++#define XEN_DOMINF_hvm_guest (1U << 1)
++xc_interface *xc_interface_open(void *logger, void *dombuild_logger,
++                                unsigned int open_flags);
++int xc_domain_getinfo_single(xc_interface *xch, uint32_t domid,
++                             xc_domaininfo_t *info);
++int xc_interface_close(xc_interface *xch);
++"""
++
++XENSTORE_C = r"""
++/* The console tty path comes from $HARNESS_PTY; the watch fires once. */
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++#include "xenstore.h"
++#include "xenctrl.h"
++
++static int watch_fds[2] = { -1, -1 };
++
++struct xs_handle *xs_open(unsigned long flags)
++{
++    (void)flags;
++    if (pipe(watch_fds) || write(watch_fds[1], "w", 1) != 1)
++        return NULL;
++    return (struct xs_handle *)watch_fds;
++}
++
++int xs_fileno(struct xs_handle *h)
++{
++    (void)h;
++    return watch_fds[0];
++}
++
++char **xs_read_watch(struct xs_handle *h, unsigned int *num)
++{
++    char c;
++
++    (void)h;
++    if (read(watch_fds[0], &c, 1) != 1)
++        return NULL;
++    *num = 0;
++    return calloc(1, sizeof(char *));
++}
++
++char *xs_get_domain_path(struct xs_handle *h, unsigned int domid)
++{
++    (void)h;
++    (void)domid;
++    return strdup("/local/domain/7");
++}
++
++void *xs_read(struct xs_handle *h, xs_transaction_t t, const char *path,
++              unsigned int *len)
++{
++    const char *pty = getenv("HARNESS_PTY");
++
++    (void)h;
++    (void)t;
++    if (!pty || strcmp(path, "/local/domain/7/console/tty"))
++        return NULL;
++    if (len)
++        *len = strlen(pty);
++    return strdup(pty);
++}
++
++bool xs_watch(struct xs_handle *h, const char *path, const char *token)
++{
++    (void)h;
++    (void)path;
++    (void)token;
++    return true;
++}
++
++xc_interface *xc_interface_open(void *logger, void *dombuild_logger,
++                                unsigned int open_flags)
++{
++    (void)logger;
++    (void)dombuild_logger;
++    (void)open_flags;
++    return NULL;
++}
++
++int xc_domain_getinfo_single(xc_interface *xch, uint32_t domid,
++                             xc_domaininfo_t *info)
++{
++    (void)xch;
++    (void)domid;
++    (void)info;
++    return -1;
++}
++
++int xc_interface_close(xc_interface *xch)
++{
++    (void)xch;
++    return 0;
++}
++"""
++
++GUEST_OUTPUT = b"A\x1b[31mB\x1b]0;title\x07C\r\n"
++REPLACED = b"A.[31mB.]0;title\x07C\r\n"
++
++
++def build_xenconsole(xen_src, tmp_path):
++    stub = tmp_path / "stubinc"
++    stub.mkdir()
++    (stub / "xenstore.h").write_text(XENSTORE_H)
++    (stub / "xenctrl.h").write_text(XENCTRL_H)
++    lock_dir = tmp_path / "lock"
++    lock_dir.mkdir()
++    main_c = (xen_src / "tools/console/client/main.c").read_text()
++    flags = [f"-I{stub}", f'-DXEN_LOCK_DIR="{lock_dir}"']
++    return h.compile_and_link(tmp_path, "xenconsole", [
++        ("main.c", main_c, h.TOOLS_CFLAGS + h.SANITIZE + flags),
++        ("xenstore.c", XENSTORE_C, h.HARNESS_CFLAGS + h.SANITIZE + flags),
++    ])
++
++
++def console_output(exe, *options):
++    """Run xenconsole on a pty, write GUEST_OUTPUT as the guest and return
++    what xenconsole prints."""
++    master, slave = os.openpty()
++    pty_path = os.ttyname(slave)
++    os.close(slave)
++    ready_r, ready_w = os.pipe()
++    env = dict(os.environ, HARNESS_PTY=pty_path, **h.SANITIZER_ENV)
++    env.pop("XEN_CONSOLE_REPLACE_ESCAPE", None)
++    proc = subprocess.Popen(
++        [str(exe), "--type", "pv", "--start-notify-fd", str(ready_w), *options, "7"],
++        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
++        pass_fds=(ready_w,), env=env)
++    os.close(ready_w)
++    out = b""
++    try:
++        # xenconsole writes a 0 byte to --start-notify-fd once the pty is
++        # open and in raw mode; only then may the guest write.
++        assert select.select([ready_r], [], [], 30)[0], "xenconsole did not start"
++        assert os.read(ready_r, 1) == b"\0", "xenconsole did not start"
++        os.write(master, GUEST_OUTPUT)
++        while len(out) < len(GUEST_OUTPUT):
++            assert select.select([proc.stdout], [], [], 30)[0], f"stalled after {out!r}"
++            chunk = os.read(proc.stdout.fileno(), 4096)
++            assert chunk, f"xenconsole exited after {out!r}"
++            out += chunk
++    finally:
++        proc.terminate()
++        _, err = proc.communicate(timeout=30)
++        os.close(master)
++        os.close(ready_r)
++    assert proc.returncode == 0 and b"Sanitizer" not in err, err.decode(errors="replace")
++    return out
++
++
++@pytest.mark.parametrize("options, expected", [
++    ((), REPLACED),
++    (("--escape", "^]"), REPLACED),
++    (("-r",), GUEST_OUTPUT),
++], ids=["default", "--escape", "-r"])
++def test_xenconsole_esc_replacement(xen_src, tmp_path, options, expected):
++    assert console_output(build_xenconsole(xen_src, tmp_path), *options) == expected
++
++
++XL_STUBS_H = r"""
++#include <getopt.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++typedef struct libxl__ctx libxl_ctx;
++typedef enum {
++    LIBXL_CONSOLE_TYPE_UNKNOWN = 0,
++    LIBXL_CONSOLE_TYPE_SERIAL = 1,
++    LIBXL_CONSOLE_TYPE_PV = 2,
++    LIBXL_CONSOLE_TYPE_VUART = 3,
++} libxl_console_type;
++extern libxl_ctx *ctx;
++void help(const char *command);
++uint32_t find_domain(const char *p);
++int libxl_primary_console_exec(libxl_ctx *ctx, uint32_t domid_vm, int notify_fd,
++                               char *escape_character);
++int libxl_console_exec(libxl_ctx *ctx, uint32_t domid, int cons_num,
++                       libxl_console_type type, int notify_fd,
++                       char *escape_character);
++int main_console(int argc, char **argv);
++@MACROS@
++"""
++
++XL_DRIVER = r"""
++#include "stubs.h"
++
++libxl_ctx *ctx;
++
++void help(const char *command)
++{
++    printf("help %s\n", command);
++}
++
++uint32_t find_domain(const char *p)
++{
++    return strtoul(p, NULL, 10);
++}
++
++static int report(uint32_t domid, const char *escape_character)
++{
++    const char *replace = getenv("XEN_CONSOLE_REPLACE_ESCAPE");
++
++    printf("xenconsole for domain %u, escape %s, XEN_CONSOLE_REPLACE_ESCAPE=%s\n",
++           domid, escape_character ? escape_character : "(default)",
++           replace ? replace : "(unset)");
++    return 0;
++}
++
++int libxl_primary_console_exec(libxl_ctx *c, uint32_t domid_vm, int notify_fd,
++                               char *escape_character)
++{
++    (void)c;
++    (void)notify_fd;
++    return report(domid_vm, escape_character);
++}
++
++int libxl_console_exec(libxl_ctx *c, uint32_t domid, int cons_num,
++                       libxl_console_type type, int notify_fd,
++                       char *escape_character)
++{
++    (void)c;
++    (void)cons_num;
++    (void)type;
++    (void)notify_fd;
++    return report(domid, escape_character);
++}
++
++int main(int argc, char **argv)
++{
++    /* Like xl, pass the command name as argv[0].  The stubbed exec returns,
++       so main_console() then reports failure. */
++    return main_console(argc - 1, argv + 1) == EXIT_FAILURE ? 0 : 1;
++}
++"""
++
++
++def build_xl_console(xen_src, tmp_path):
++    xl = xen_src / "tools/xl"
++    macros = (h.c_define(xl / "xl_utils.h", "SWITCH_FOREACH_OPT")
++              + h.c_define(xl / "xl_utils.h", "COMMON_LONG_OPTS"))
++    (tmp_path / "stubs.h").write_text(XL_STUBS_H.replace("@MACROS@", macros))
++    under_test = ('#include "stubs.h"\n'
++                  + h.c_function(xl / "xl_utils.c", r"int def_getopt\(") + "\n"
++                  + h.c_function(xl / "xl_console.c", r"int main_console\("))
++    return h.compile_and_link(tmp_path, "xl-console", [
++        ("under_test.c", under_test, h.TOOLS_CFLAGS + h.SANITIZE),
++        ("driver.c", XL_DRIVER, h.HARNESS_CFLAGS + h.SANITIZE),
++    ])
++
++
++@pytest.mark.parametrize("options, replace", [
++    ((), "1"),
++    (("-e", "^]"), "1"),
++    (("-r",), "0"),
++], ids=["default", "-e", "-r"])
++def test_xl_console_passes_esc_replacement_setting(xen_src, tmp_path, options, replace):
++    exe = build_xl_console(xen_src, tmp_path)
++    env = {k: v for k, v in os.environ.items() if k != "XEN_CONSOLE_REPLACE_ESCAPE"}
++    proc = subprocess.run([str(exe), "console", *options, "7"], capture_output=True,
++                          text=True, timeout=60, env=dict(env, **h.SANITIZER_ENV))
++
++    h.assert_clean_exit(proc)
++    escape = options[1] if options[:1] == ("-e",) else "(default)"
++    assert proc.stdout.splitlines() == [
++        f"xenconsole for domain 7, escape {escape}, XEN_CONSOLE_REPLACE_ESCAPE={replace}",
++    ], proc.stdout
+-- 
+2.43.0
+
+
+From 888b75a284a8dde06800bc2c72affd6b2081e83a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:32:44 +0000
+Subject: [PATCH 07/13] libxl: fail IGD passthrough setup if the OpRegion
+ register is unreadable
+
+libxl__grant_igd_opregion_permission() (patch 1017) checks the result of
+fread() with "ret < 0", but fread() returns the number of items read and
+0 on a short read or error. The function then grants the stubdomain and
+the guest access to 3 pages at the address in the uninitialised
+igd_host_opregion and reports success. Treat anything but one complete
+item as an error, so domain start fails.
+
+A register value of 0 still results in a grant at address 0, as before;
+this change does not alter that.
+
+tests/test_igd_opregion.py compiles the function against a test copy of
+the IGD's sysfs config file and checks the iomem permissions it grants.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...GD-passthrough-with-linux-stubdomain.patch |   7 +-
+ tests/test_igd_opregion.py                    | 140 ++++++++++++++++++
+ 2 files changed, 144 insertions(+), 3 deletions(-)
+ create mode 100644 tests/test_igd_opregion.py
+
+diff --git a/1017-Fix-IGD-passthrough-with-linux-stubdomain.patch b/1017-Fix-IGD-passthrough-with-linux-stubdomain.patch
+index cf3127c..2f5108f 100644
+--- a/1017-Fix-IGD-passthrough-with-linux-stubdomain.patch
++++ b/1017-Fix-IGD-passthrough-with-linux-stubdomain.patch
+@@ -14,7 +14,7 @@ diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+ index 0302b5990f06..35e3e1360423 100644
+ --- a/tools/libs/light/libxl_pci.c
+ +++ b/tools/libs/light/libxl_pci.c
+-@@ -2594,17 +2594,128 @@ void libxl__device_pci_destroy_all(libxl__egc *egc, uint32_t domid,
++@@ -2594,17 +2594,129 @@ void libxl__device_pci_destroy_all(libxl__egc *egc, uint32_t domid,
+      libxl_device_pci_list_free(pcis, num);
+  }
+  
+@@ -103,8 +103,9 @@ index 0302b5990f06..35e3e1360423 100644
+ +    }
+ +
+ +    ret = fread((void*)&igd_host_opregion, 4, 1, f);
+-+    if (ret < 0) {
+++    if (ret != 1) {
+ +        LOGED(ERROR, domid, "Unable to read opregion register");
+++        ret = ERROR_FAIL;
+ +        goto out;
+ +    }
+ +
+@@ -147,7 +148,7 @@ index 0302b5990f06..35e3e1360423 100644
+          libxl_device_pci *pci = &d_config->pcidevs[i];
+          unsigned long pci_device_class;
+  
+-@@ -2613,30 +2724,19 @@ int libxl__grant_vga_iomem_permission(libxl__gc *gc, const uint32_t domid,
++@@ -2613,30 +2725,19 @@ int libxl__grant_vga_iomem_permission(libxl__gc *gc, const uint32_t domid,
+                  pci_device_class != 0x038000) /* Display class */
+              continue;
+  
+diff --git a/tests/test_igd_opregion.py b/tests/test_igd_opregion.py
+new file mode 100644
+index 0000000..076c4c8
+--- /dev/null
++++ b/tests/test_igd_opregion.py
+@@ -0,0 +1,140 @@
++"""IGD OpRegion permission for a Linux stubdomain (patch 1017).
++
++libxl__grant_igd_opregion_permission() reads the OpRegion address from
++register 0xfc of the IGD's PCI config space and grants the stubdomain and
++the guest access to those 3 pages.  If the register cannot be read, the
++grant must not happen and domain start must fail.
++
++The test compiles the function from the patched libxl_pci.c with the sysfs
++directory pointed at a test directory and stub libxl/libxc calls that log
++every iomem permission granted.
++"""
++
++import struct
++
++import xen_harness as h
++
++STUBS_H = r"""
++#include <inttypes.h>
++#include <stdint.h>
++#include <stdio.h>
++typedef struct libxl__gc libxl__gc;
++typedef struct { void *xch; } libxl_ctx;
++libxl_ctx *harness_ctx(void);
++#define CTX harness_ctx()
++#define ERROR_FAIL -3
++#define XC_PAGE_SHIFT 12
++@PCI_BDF@
++char *harness_sprintf(libxl__gc *gc, const char *fmt, ...)
++    __attribute__((format(printf, 2, 3)));
++#define GCSPRINTF(fmt, ...) harness_sprintf(gc, (fmt), __VA_ARGS__)
++void harness_log(uint32_t domid, const char *fmt, ...)
++    __attribute__((format(printf, 2, 3)));
++#define LOGED(l, d, f, ...) harness_log((d), (f), ##__VA_ARGS__)
++uint32_t libxl_get_stubdom_id(libxl_ctx *ctx, uint32_t guest_domid);
++int xc_domain_iomem_permission(void *xch, uint32_t domid, unsigned long first_mfn,
++                               unsigned long nr_mfns, uint8_t allow_access);
++int harness_grant(uint32_t domid);
++"""
++
++WRAPPER = r"""
++int harness_grant(uint32_t domid)
++{
++    return libxl__grant_igd_opregion_permission(NULL, domid);
++}
++"""
++
++DRIVER = r"""
++#include <stdarg.h>
++#include <stdlib.h>
++#include "stubs.h"
++
++static libxl_ctx ctx;
++static char path[4096];
++
++libxl_ctx *harness_ctx(void)
++{
++    return &ctx;
++}
++
++char *harness_sprintf(libxl__gc *gc, const char *fmt, ...)
++{
++    va_list ap;
++
++    (void)gc;
++    va_start(ap, fmt);
++    vsnprintf(path, sizeof(path), fmt, ap);
++    va_end(ap);
++    return path;
++}
++
++void harness_log(uint32_t domid, const char *fmt, ...)
++{
++    va_list ap;
++
++    printf("log (domain %u): ", domid);
++    va_start(ap, fmt);
++    vprintf(fmt, ap);
++    va_end(ap);
++    printf("\n");
++}
++
++uint32_t libxl_get_stubdom_id(libxl_ctx *c, uint32_t guest_domid)
++{
++    (void)c;
++    return guest_domid + 1;
++}
++
++int xc_domain_iomem_permission(void *xch, uint32_t domid, unsigned long first_mfn,
++                               unsigned long nr_mfns, uint8_t allow_access)
++{
++    (void)xch;
++    printf("iomem permission: domain %u, mfn %#lx, %lu pages, allow %u\n",
++           domid, first_mfn, nr_mfns, allow_access);
++    return 0;
++}
++
++int main(void)
++{
++    printf("result %d\n", harness_grant(5));
++    return 0;
++}
++"""
++
++
++def grant(xen_src, tmp_path, config_space):
++    device = tmp_path / "devices" / "0000:00:02.0"
++    device.mkdir(parents=True)
++    (device / "config").write_bytes(config_space)
++    light = xen_src / "tools/libs/light"
++    (tmp_path / "stubs.h").write_text(
++        STUBS_H.replace("@PCI_BDF@", h.c_define(light / "libxl_pci.c", "PCI_BDF")))
++    func = h.c_function(light / "libxl_pci.c",
++                        r"static int libxl__grant_igd_opregion_permission\(")
++    # The pattern fill makes reads of uninitialised locals deterministic.
++    flags = [f'-DSYSFS_PCI_DEV="{tmp_path / "devices"}"',
++             "-ftrivial-auto-var-init=pattern"]
++    exe = h.compile_and_link(tmp_path, "igd", [
++        ("under_test.c", '#include "stubs.h"\n' + func + WRAPPER,
++         h.TOOLS_CFLAGS + h.SANITIZE + flags),
++        ("driver.c", DRIVER, h.HARNESS_CFLAGS + h.SANITIZE),
++    ])
++    proc = h.run(exe)
++    h.assert_clean_exit(proc)
++    return [line for line in proc.stdout.splitlines() if not line.startswith("log ")]
++
++
++def test_opregion_is_granted_to_stubdomain_and_guest(xen_src, tmp_path):
++    config = bytearray(256)
++    config[0xfc:0x100] = struct.pack("<I", 0xcafe0000)
++
++    assert grant(xen_src, tmp_path, bytes(config)) == [
++        "iomem permission: domain 6, mfn 0xcafe0, 3 pages, allow 1",
++        "iomem permission: domain 5, mfn 0xcafe0, 3 pages, allow 1",
++        "result 0",
++    ]
++
++
++def test_unreadable_opregion_register_grants_nothing(xen_src, tmp_path):
++    # Config space shorter than 0x100 bytes: reading register 0xfc fails.
++    assert grant(xen_src, tmp_path, bytes(64)) == ["result -3"]
+-- 
+2.43.0
+
+
+From ddc1e0e6c6ec4c1c74ce9f2736a1f9df2b64f109 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:33:45 +0000
+Subject: [PATCH 08/13] XENMEM_get_mfn_from_pfn: drop the domain reference on
+ early errors
+
+get_mfn_from_pfn() (patch 1200) returns -ENOMEM for more than 2048 pfns
+and when the allocation fails without calling rcu_unlock_domain(), so the
+RCU reference on the target domain taken by rcu_lock_domain_by_any_id()
+is never dropped. Leave through the out label instead. The hypercall is
+only allowed for the hardware domain.
+
+tests/test_get_mfn_from_pfn.py compiles the function from the patched
+mm.c with the hypervisor's own warning flags, against stubs that count
+the references still held when it returns.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ 1200-hypercall-XENMEM_get_mfn_from_pfn.patch |  16 +-
+ tests/test_get_mfn_from_pfn.py               | 178 +++++++++++++++++++
+ 2 files changed, 188 insertions(+), 6 deletions(-)
+ create mode 100644 tests/test_get_mfn_from_pfn.py
+
+diff --git a/1200-hypercall-XENMEM_get_mfn_from_pfn.patch b/1200-hypercall-XENMEM_get_mfn_from_pfn.patch
+index 5cc860b..f30ebba 100644
+--- a/1200-hypercall-XENMEM_get_mfn_from_pfn.patch
++++ b/1200-hypercall-XENMEM_get_mfn_from_pfn.patch
+@@ -17,7 +17,7 @@ diff --git a/xen/arch/x86/mm.c b/xen/arch/x86/mm.c
+ index b30453b9de11..54734371681e 100644
+ --- a/xen/arch/x86/mm.c
+ +++ b/xen/arch/x86/mm.c
+-@@ -4693,6 +4693,61 @@ static int cf_check handle_iomem_range(
++@@ -4693,6 +4693,65 @@ static int cf_check handle_iomem_range(
+      return err || s > e ? err : _handle_iomem_range(s, e, p);
+  }
+  
+@@ -42,12 +42,16 @@ index b30453b9de11..54734371681e 100644
+ +        return -ESRCH;
+ +
+ +    /* sanity check for security */
+-+    if (cmd_info.nr_pfns > 2048 )
+-+        return -ENOMEM;
+++    if (cmd_info.nr_pfns > 2048 ) {
+++        rc = -ENOMEM;
+++        goto out;
+++    }
+ +
+ +    pfns = xmalloc_array(xen_pfn_t, cmd_info.nr_pfns);
+-+    if (pfns == NULL)
+-+        return -ENOMEM;
+++    if (pfns == NULL) {
+++        rc = -ENOMEM;
+++        goto out;
+++    }
+ +
+ +    if (copy_from_guest(pfns, cmd_info.pfn_list, cmd_info.nr_pfns)){
+ +        rc = -EFAULT;
+@@ -79,7 +83,7 @@ index b30453b9de11..54734371681e 100644
+  long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+  {
+      int rc;
+-@@ -4915,6 +4970,15 @@ long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
++@@ -4915,6 +4974,15 @@ long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+      }
+  #endif
+  
+diff --git a/tests/test_get_mfn_from_pfn.py b/tests/test_get_mfn_from_pfn.py
+new file mode 100644
+index 0000000..550db0f
+--- /dev/null
++++ b/tests/test_get_mfn_from_pfn.py
+@@ -0,0 +1,178 @@
++"""XENMEM_get_mfn_from_pfn (patch 1200).
++
++get_mfn_from_pfn() takes an RCU reference on the target domain and one
++p2m reference per looked-up gfn; every return path must drop them.  The
++hypercall is only allowed for the hardware domain.
++
++The test compiles the function from the patched xen/arch/x86/mm.c against
++stubs that count the references still held when it returns.
++"""
++
++import xen_harness as h
++
++STUBS_H = r"""
++#include <errno.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++typedef uint16_t domid_t;
++typedef unsigned long xen_pfn_t;
++#define XEN_GUEST_HANDLE(type) type *
++typedef struct { unsigned long mfn; } mfn_t;
++#define mfn_x(m) ((m).mfn)
++#define _mfn(n) ((mfn_t){ (n) })
++#define INVALID_MFN _mfn(~0UL)
++typedef int p2m_type_t;
++struct p2m_domain;
++struct domain { int domain_id; };
++struct vcpu { struct domain *domain; };
++extern struct vcpu *current;
++bool is_hardware_domain(const struct domain *d);
++int harness_copy(void *dst, const void *src, size_t n);
++#define copy_from_guest(dst, src, nr) harness_copy((dst), (src), (nr) * sizeof(*(dst)))
++#define copy_to_guest(dst, src, nr) harness_copy((dst), (src), (nr) * sizeof(*(src)))
++struct domain *rcu_lock_domain_by_any_id(domid_t dom);
++void rcu_unlock_domain(struct domain *d);
++void *harness_xmalloc_array(size_t size, size_t nr);
++#define xmalloc_array(type, nr) ((type *)harness_xmalloc_array(sizeof(type), (nr)))
++void xfree(void *p);
++struct p2m_domain *p2m_get_hostp2m(struct domain *d);
++mfn_t get_gfn_query(struct domain *d, unsigned long gfn, p2m_type_t *t);
++void put_gfn(struct domain *d, unsigned long gfn);
++@STRUCT@
++typedef struct xen_get_mfn_from_pfn xen_get_mfn_from_pfn_t;
++int harness_call(xen_get_mfn_from_pfn_t *arg);
++"""
++
++WRAPPER = r"""
++int harness_call(xen_get_mfn_from_pfn_t *arg)
++{
++    return get_mfn_from_pfn(arg);
++}
++"""
++
++DRIVER = r"""
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include "stubs.h"
++
++static struct domain dom = { 7 };
++static struct vcpu vcpu0 = { &dom };
++struct vcpu *current = &vcpu0;
++static int domain_refs, gfn_refs, fail_alloc;
++
++bool is_hardware_domain(const struct domain *d)
++{
++    return d == &dom;
++}
++
++int harness_copy(void *dst, const void *src, size_t n)
++{
++    memcpy(dst, src, n);
++    return 0;
++}
++
++struct domain *rcu_lock_domain_by_any_id(domid_t id)
++{
++    if (id != 7)
++        return NULL;
++    domain_refs++;
++    return &dom;
++}
++
++void rcu_unlock_domain(struct domain *d)
++{
++    (void)d;
++    domain_refs--;
++}
++
++void *harness_xmalloc_array(size_t size, size_t nr)
++{
++    return fail_alloc ? NULL : calloc(nr ? nr : 1, size);
++}
++
++void xfree(void *p)
++{
++    free(p);
++}
++
++struct p2m_domain *p2m_get_hostp2m(struct domain *d)
++{
++    (void)d;
++    return NULL;
++}
++
++/* gfn 0xbad has no mapping; every other gfn maps to mfn gfn + 0x100000. */
++mfn_t get_gfn_query(struct domain *d, unsigned long gfn, p2m_type_t *t)
++{
++    (void)d;
++    *t = 0;
++    gfn_refs++;
++    return gfn == 0xbad ? INVALID_MFN : _mfn(gfn + 0x100000);
++}
++
++void put_gfn(struct domain *d, unsigned long gfn)
++{
++    (void)d;
++    (void)gfn;
++    gfn_refs--;
++}
++
++int main(int argc, char **argv)
++{
++    xen_pfn_t list[4] = { 0x10, 0x11, 0x12, 0x13 };
++    xen_get_mfn_from_pfn_t arg = { .pfn_list = list, .nr_pfns = 4, .domid = 7 };
++    int rc;
++
++    if (argc != 2)
++        return 2;
++    if (!strcmp(argv[1], "too-many"))
++        arg.nr_pfns = 2049;
++    else if (!strcmp(argv[1], "no-memory"))
++        fail_alloc = 1;
++    else if (!strcmp(argv[1], "unmapped"))
++        list[2] = 0xbad;
++    else if (strcmp(argv[1], "ok"))
++        return 2;
++
++    rc = harness_call(&arg);
++    printf("rc %d, domain references held %d, gfn references held %d\n",
++           rc, domain_refs, gfn_refs);
++    if (rc == 0)
++        printf("mfns %#lx %#lx %#lx %#lx\n", list[0], list[1], list[2], list[3]);
++    return 0;
++}
++"""
++
++
++def call(xen_src, tmp_path, case):
++    struct = h.c_block(xen_src / "xen/include/public/memory.h",
++                       r"struct xen_get_mfn_from_pfn \{")
++    (tmp_path / "stubs.h").write_text(STUBS_H.replace("@STRUCT@", struct))
++    func = h.c_function(xen_src / "xen/arch/x86/mm.c", r"static int get_mfn_from_pfn\(")
++    exe = h.compile_and_link(tmp_path, "get-mfn", [
++        ("under_test.c", '#include "stubs.h"\n' + func + WRAPPER,
++         h.XEN_CFLAGS + h.SANITIZE),
++        ("driver.c", DRIVER, h.HARNESS_CFLAGS + h.SANITIZE),
++    ])
++    proc = h.run(exe, case)
++    h.assert_clean_exit(proc)
++    return proc.stdout.splitlines()
++
++
++def test_translation_drops_all_references(xen_src, tmp_path):
++    assert call(xen_src, tmp_path, "ok") == [
++        "rc 0, domain references held 0, gfn references held 0",
++        "mfns 0x100010 0x100011 0x100012 0x100013",
++    ]
++
++
++def test_too_many_pfns_drops_the_domain_reference(xen_src, tmp_path):
++    assert call(xen_src, tmp_path, "too-many") == [
++        "rc -12, domain references held 0, gfn references held 0"]
++
++
++def test_allocation_failure_drops_the_domain_reference(xen_src, tmp_path):
++    assert call(xen_src, tmp_path, "no-memory") == [
++        "rc -12, domain references held 0, gfn references held 0"]
+-- 
+2.43.0
+
+
+From 3b18f983924d624c5b4156229c81bb2923c3307d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:34:06 +0000
+Subject: [PATCH 09/13] XENMEM_get_mfn_from_pfn: drop the gfn reference for
+ unmapped pfns
+
+When a pfn has no mapping, get_mfn_from_pfn() (patch 1200) leaves the
+loop without the put_gfn() that must follow every get_gfn_query(), so the
+p2m lock that get_gfn_query() took for that pfn stays held. Call
+put_gfn() before checking the result.
+
+The new test asks for one unmapped pfn and checks that no gfn reference
+is left when the hypercall returns -EINVAL.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ 1200-hypercall-XENMEM_get_mfn_from_pfn.patch | 2 +-
+ tests/test_get_mfn_from_pfn.py               | 5 +++++
+ 2 files changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/1200-hypercall-XENMEM_get_mfn_from_pfn.patch b/1200-hypercall-XENMEM_get_mfn_from_pfn.patch
+index f30ebba..236e958 100644
+--- a/1200-hypercall-XENMEM_get_mfn_from_pfn.patch
++++ b/1200-hypercall-XENMEM_get_mfn_from_pfn.patch
+@@ -62,11 +62,11 @@ index b30453b9de11..54734371681e 100644
+ +    for(i=0; i < cmd_info.nr_pfns; i++){
+ +        pfn = pfns[i];
+ +        pfns[i] = mfn_x(get_gfn_query(d, pfn, &t));
+++		put_gfn(d, pfn);
+ +		if(pfns[i] == mfn_x(INVALID_MFN)){
+ +			rc = -EINVAL;
+ +			goto out;
+ +		}
+-+		put_gfn(d, pfn);
+ +    }
+ +
+ +    if (copy_to_guest(cmd_info.pfn_list, pfns, cmd_info.nr_pfns)){
+diff --git a/tests/test_get_mfn_from_pfn.py b/tests/test_get_mfn_from_pfn.py
+index 550db0f..63572dd 100644
+--- a/tests/test_get_mfn_from_pfn.py
++++ b/tests/test_get_mfn_from_pfn.py
+@@ -176,3 +176,8 @@ def test_too_many_pfns_drops_the_domain_reference(xen_src, tmp_path):
+ def test_allocation_failure_drops_the_domain_reference(xen_src, tmp_path):
+     assert call(xen_src, tmp_path, "no-memory") == [
+         "rc -12, domain references held 0, gfn references held 0"]
++
++
++def test_unmapped_pfn_drops_the_gfn_reference(xen_src, tmp_path):
++    assert call(xen_src, tmp_path, "unmapped") == [
++        "rc -22, domain references held 0, gfn references held 0"]
+-- 
+2.43.0
+
+
+From bba905bf5e4bf7b85f9ed6d5abbce3b28b79c357 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:35:45 +0000
+Subject: [PATCH 10/13] Add patch 0633: fail a blocking vchan write when the
+ notify fails
+
+do_send() returns -1 when notifying the other end fails, after the data
+was already copied into the ring. In blocking mode libxenvchan_write()
+adds this -1 to its size_t position, so the position moves back by one
+byte, or wraps to SIZE_MAX when it was 0. In the second case the next
+do_send() copies from one byte before the caller's buffer. The new patch
+returns -1 instead, as the non-blocking path does.
+
+The new test in tests/test_vchan.py makes the first notify of a blocking
+1500-byte write into an empty 1 KiB ring fail. Without the patch
+AddressSanitizer reports the read before the caller's buffer.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...ail-a-blocking-write-when-the-notify.patch | 38 +++++++++++++++++
+ tests/test_vchan.py                           | 42 ++++++++++++++++++-
+ xen.spec.in                                   |  1 +
+ 3 files changed, 79 insertions(+), 2 deletions(-)
+ create mode 100644 0633-tools-libvchan-fail-a-blocking-write-when-the-notify.patch
+
+diff --git a/0633-tools-libvchan-fail-a-blocking-write-when-the-notify.patch b/0633-tools-libvchan-fail-a-blocking-write-when-the-notify.patch
+new file mode 100644
+index 0000000..a3ce007
+--- /dev/null
++++ b/0633-tools-libvchan-fail-a-blocking-write-when-the-notify.patch
+@@ -0,0 +1,38 @@
++From 3e2fcdb86acbf95e5e9712fe7e5b9764573302fe Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
++Date: Mon, 30 Nov 2026 20:35:31 +0000
++Subject: [PATCH] tools/libvchan: fail a blocking write when the notify fails
++
++do_send() returns -1 when notifying the other end fails, after the data
++was already copied into the ring. In blocking mode libxenvchan_write()
++adds this -1 to its size_t position: the position moves back by one
++byte, or wraps to SIZE_MAX when it was 0. In the second case the next
++do_send() copies from one byte before the caller's buffer, with a length
++that ignores the free space in the ring. Return -1 instead, as the
++non-blocking path does.
++---
++ tools/libs/vchan/io.c | 8 ++++++--
++ 1 file changed, 6 insertions(+), 2 deletions(-)
++
++diff --git a/tools/libs/vchan/io.c b/tools/libs/vchan/io.c
++index 260eee313d18..dd01a22038de 100644
++--- a/tools/libs/vchan/io.c
+++++ b/tools/libs/vchan/io.c
++@@ -262,8 +262,12 @@ int libxenvchan_write(struct libxenvchan *ctrl, const void *data, size_t size)
++ 			avail = fast_get_buffer_space(ctrl, size - pos);
++ 			if (pos + avail > size)
++ 				avail = size - pos;
++-			if (avail)
++-				pos += do_send(ctrl, data + pos, avail);
+++			if (avail) {
+++				int sent = do_send(ctrl, data + pos, avail);
+++				if (sent < 0)
+++					return -1;
+++				pos += sent;
+++			}
++ 			if (pos == size)
++ 				return pos;
++ 			if (libxenvchan_wait(ctrl))
++-- 
++2.43.0
++
+diff --git a/tests/test_vchan.py b/tests/test_vchan.py
+index 5f0d835..2595eb7 100644
+--- a/tests/test_vchan.py
++++ b/tests/test_vchan.py
+@@ -27,6 +27,7 @@ static char fake_gntshr, fake_gnttab, fake_evtchn;
+ #define EVTCHN ((xenevtchn_handle *)&fake_evtchn)
+ 
+ static void *read_buf, *write_buf, *ring_page;
++static int notify_failures; /* the next notify calls that fail */
+ 
+ static const char *name(const void *p)
+ {
+@@ -70,7 +71,11 @@ int xengnttab_close(xengnttab_handle *xgt)
+ int xenevtchn_notify(xenevtchn_handle *xce, evtchn_port_t port)
+ {
+     (void)xce;
+-    printf("xenevtchn_notify(%u)\n", port);
++    printf("xenevtchn_notify(%u)%s\n", port, notify_failures ? " fails" : "");
++    if (notify_failures) {
++        notify_failures--;
++        return -1;
++    }
+     return 0;
+ }
+ 
+@@ -137,8 +142,33 @@ int main(int argc, char **argv)
+         libxenvchan_close(open_end(0));
+     } else if (argc == 2 && !strcmp(argv[1], "close-server")) {
+         libxenvchan_close(open_end(1));
++    } else if (argc == 2 && !strcmp(argv[1], "write-notify-fails")) {
++        /* Blocking write of 1500 bytes by the server into an empty 1 KiB
++           ring; the client asked to be notified and that notify fails. */
++        struct libxenvchan *ctrl = open_end(1);
++        size_t size = 1500;
++        unsigned char *data = malloc(size);
++        int rc;
++
++        if (!data)
++            abort();
++        for (size_t i = 0; i < size; i++)
++            data[i] = i;
++        ctrl->blocking = 1;
++        ctrl->write.order = 10;
++        ctrl->write.shr = &ctrl->ring->right;
++        ctrl->ring->srv_notify = VCHAN_NOTIFY_WRITE;
++        notify_failures = 1;
++        rc = libxenvchan_write(ctrl, data, size);
++        printf("libxenvchan_write returned %d, %u bytes in the ring, %s\n", rc,
++               ctrl->ring->right.prod - ctrl->ring->right.cons,
++               memcmp(write_buf, data, 1024) ? "not the first 1024 bytes"
++                                             : "the first 1024 bytes");
++        free(data);
++        libxenvchan_close(ctrl);
+     } else {
+-        fprintf(stderr, "usage: %s close-client|close-server\n", argv[0]);
++        fprintf(stderr, "usage: %s close-client|close-server|write-notify-fails\n",
++                argv[0]);
+         return 2;
+     }
+     free(read_buf);
+@@ -194,3 +224,11 @@ def test_server_close_unshares_buffers_with_gntshr(xen_src, tmp_path):
+         "xengntshr_unshare(gntshr-handle, write-buffer, 1)",
+         "xengntshr_unshare(gntshr-handle, ring-page, 1)",
+     ], proc.stdout
++
++
++def test_blocking_write_returns_error_when_notify_fails(xen_src, tmp_path):
++    proc = h.run(build(xen_src, tmp_path), "write-notify-fails")
++
++    h.assert_clean_exit(proc)
++    assert "libxenvchan_write returned -1, 1024 bytes in the ring, " \
++        "the first 1024 bytes" in proc.stdout.splitlines(), proc.stdout
+diff --git a/xen.spec.in b/xen.spec.in
+index 084a106..89825ee 100644
+--- a/xen.spec.in
++++ b/xen.spec.in
+@@ -154,6 +154,7 @@ Patch0629: 0629-python-avoid-conflicting-_FORTIFY_SOURCE-values.patch
+ Patch0630: 0630-libxl-extend-IGD-check.patch
+ Patch0631: 0631-libxl-Skip-missing-legacy-IRQ.patch
+ Patch0632: 0632-libxl-do-not-consider-IGD-VF-a-VGA-passthru.patch
++Patch0633: 0633-tools-libvchan-fail-a-blocking-write-when-the-notify.patch
+ 
+ # Qubes specific patches
+ Patch1000: 1000-Do-not-access-network-during-the-build.patch
+-- 
+2.43.0
+
+
+From e3a5a07ff7f1571656bae2cb12c4f08e55361366 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:38:30 +0000
+Subject: [PATCH 11/13] Add patch 0634: reject NUL bytes in the synchronous QMP
+ reader
+
+qmp_next() in libxl_qmp.c copies what it reads with libxl__strndup() and
+strncat(), which stop at a NUL byte, but advances its end pointer and
+buffer size by the number of bytes read. After a NUL byte from QEMU (in
+Qubes, QEMU runs in the stubdomain) the end pointer is past the copied
+data, and the next strncat() starts at an uninitialised byte of the
+reallocated buffer and can read past its end. The new patch treats a NUL
+byte as an error, since QMP messages are JSON text.
+
+tests/test_qmp_reader.py compiles qmp_next() against a scripted QMP
+stream. With a NUL byte in the first read, AddressSanitizer reports a
+heap buffer overflow in strncat() without the patch.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...-bytes-in-the-synchronous-QMP-reader.patch |  33 +++
+ tests/test_qmp_reader.py                      | 249 ++++++++++++++++++
+ xen.spec.in                                   |   1 +
+ 3 files changed, 283 insertions(+)
+ create mode 100644 0634-libxl-reject-NUL-bytes-in-the-synchronous-QMP-reader.patch
+ create mode 100644 tests/test_qmp_reader.py
+
+diff --git a/0634-libxl-reject-NUL-bytes-in-the-synchronous-QMP-reader.patch b/0634-libxl-reject-NUL-bytes-in-the-synchronous-QMP-reader.patch
+new file mode 100644
+index 0000000..3a0328f
+--- /dev/null
++++ b/0634-libxl-reject-NUL-bytes-in-the-synchronous-QMP-reader.patch
+@@ -0,0 +1,33 @@
++From 577b475af87f7ba9d7a051f854dbdedc4b8ece56 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
++Date: Mon, 30 Nov 2026 20:37:14 +0000
++Subject: [PATCH] libxl: reject NUL bytes in the synchronous QMP reader
++
++qmp_next() copies what it reads with libxl__strndup() and strncat(),
++which stop at a NUL byte, but advances its end pointer and buffer size
++by the number of bytes read. After a NUL byte from QEMU the end pointer
++is past the copied data, and the next strncat() starts at an
++uninitialised byte of the reallocated buffer and can read past its end.
++QMP messages are JSON text, so treat a NUL byte as an error.
++---
++ tools/libs/light/libxl_qmp.c | 4 ++++
++ 1 file changed, 4 insertions(+)
++
++diff --git a/tools/libs/light/libxl_qmp.c b/tools/libs/light/libxl_qmp.c
++index 84740bd4b363..8e1183efab1b 100644
++--- a/tools/libs/light/libxl_qmp.c
+++++ b/tools/libs/light/libxl_qmp.c
++@@ -429,6 +429,10 @@ static int qmp_next(libxl__gc *gc, libxl__qmp_handler *qmp)
++             LOGED(ERROR, qmp->domid, "Socket read error");
++             return rd;
++         }
+++        if (memchr(qmp->buffer, '\0', rd)) {
+++            LOGD(ERROR, qmp->domid, "Unexpected NUL byte in QMP message");
+++            return -1;
+++        }
++         qmp->buffer[rd] = '\0';
++ 
++         DEBUG_REPORT_RECEIVED(qmp->domid, qmp->buffer, (int)rd);
++-- 
++2.43.0
++
+diff --git a/tests/test_qmp_reader.py b/tests/test_qmp_reader.py
+new file mode 100644
+index 0000000..423ab54
+--- /dev/null
++++ b/tests/test_qmp_reader.py
+@@ -0,0 +1,249 @@
++"""The synchronous QMP reader qmp_next() in libxl_qmp.c (patches 0634, 0635).
++
++qmp_next() reads QMP messages ("...\r\n"-terminated JSON) from QEMU, which
++in Qubes runs in the stubdomain, and passes each complete message to the
++JSON parser.
++
++The tests compile qmp_next() from the patched tree against stubs.  read()
++on the QMP socket is answered from a script (the program is linked with
++--wrap=read and --wrap=__read_chk); the allocator stub gives new memory from libxl__realloc() a
++non-zero fill, as reused heap memory can have, and records the largest
++buffer; the JSON parser stub prints each message it gets.
++"""
++
++import xen_harness as h
++
++STUBS_H = r"""
++#include <errno.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/select.h>
++#include <sys/types.h>
++#include <time.h>
++#include <unistd.h>
++typedef struct libxl__gc libxl__gc;
++typedef struct libxl__ctx libxl_ctx;
++typedef struct libxl__qmp_handler libxl__qmp_handler;
++typedef struct libxl__json_object libxl__json_object;
++#define XEN_STAILQ_HEAD(name, type) \
++    struct name { struct type *stqh_first; struct type **stqh_last; }
++#define DEBUG_REPORT_RECEIVED(dom, buf, len) ((void)0)
++void harness_log(const char *level, uint32_t domid, const char *fmt, ...)
++    __attribute__((format(printf, 3, 4)));
++#define LOGD(l, d, f, ...) harness_log(#l, (d), (f), ##__VA_ARGS__)
++#define LOGED(l, d, f, ...) harness_log(#l, (d), (f), ##__VA_ARGS__)
++void *libxl__realloc(libxl__gc *gc, void *ptr, size_t new_size);
++char *libxl__strndup(libxl__gc *gc, const char *c, size_t n);
++libxl__json_object *libxl__json_parse(libxl__gc *gc, const char *s);
++int qmp_handle_response(libxl__gc *gc, libxl__qmp_handler *qmp,
++                        const libxl__json_object *resp);
++int harness_qmp_next(int fd);
++unsigned long long harness_rx_limit(void);
++@MACROS@
++"""
++
++WRAPPER = r"""
++int harness_qmp_next(int fd)
++{
++    static libxl__qmp_handler qmp;
++
++    qmp.qmp_fd = fd;
++    qmp.timeout = 5;
++    qmp.domid = 3;
++    return qmp_next(NULL, &qmp);
++}
++
++unsigned long long harness_rx_limit(void)
++{
++    return QMP_MAX_SIZE_RX_BUF;
++}
++"""
++
++DRIVER = r"""
++#include <stdarg.h>
++#include <stdlib.h>
++#include <sys/socket.h>
++#include "stubs.h"
++
++#define MAX_CHUNKS 300
++static int qmp_fd = -1;
++static const char *chunk[MAX_CHUNKS];
++static size_t chunk_len[MAX_CHUNKS];
++static int nchunks, nread;
++
++static void add(const char *data, size_t len)
++{
++    if (nchunks == MAX_CHUNKS)
++        abort();
++    chunk[nchunks] = data;
++    chunk_len[nchunks++] = len;
++}
++
++ssize_t __real_read(int fd, void *buf, size_t count);
++ssize_t __wrap_read(int fd, void *buf, size_t count);
++ssize_t __wrap___read_chk(int fd, void *buf, size_t count, size_t buflen);
++
++/* With _FORTIFY_SOURCE the compiler may call __read_chk() instead. */
++ssize_t __wrap___read_chk(int fd, void *buf, size_t count, size_t buflen)
++{
++    if (count > buflen)
++        abort();
++    return __wrap_read(fd, buf, count);
++}
++
++ssize_t __wrap_read(int fd, void *buf, size_t count)
++{
++    if (fd != qmp_fd)
++        return __real_read(fd, buf, count);
++    if (nread == nchunks)
++        return 0;
++    if (chunk_len[nread] > count)
++        abort();
++    memcpy(buf, chunk[nread], chunk_len[nread]);
++    return chunk_len[nread++];
++}
++
++static struct { void *p; size_t size; } allocs[64];
++static int nallocs;
++static size_t largest;
++
++void *libxl__realloc(libxl__gc *gc, void *ptr, size_t new_size)
++{
++    int i = nallocs;
++    size_t old = 0;
++    void *p;
++
++    (void)gc;
++    if (ptr) {
++        for (i = 0; i < nallocs && allocs[i].p != ptr; i++)
++            ;
++        if (i == nallocs)
++            abort();
++        old = allocs[i].size;
++    } else if (nallocs++ == 64) {
++        abort();
++    }
++    p = realloc(ptr, new_size);
++    if (!p)
++        abort();
++    if (new_size > old)
++        memset((char *)p + old, 0xa5, new_size - old);
++    allocs[i].p = p;
++    allocs[i].size = new_size;
++    if (new_size > largest)
++        largest = new_size;
++    return p;
++}
++
++/* Same semantics as libxl__strndup(), which uses strndup(). */
++char *libxl__strndup(libxl__gc *gc, const char *c, size_t n)
++{
++    size_t len = strnlen(c, n);
++    char *s = libxl__realloc(gc, NULL, len + 1);
++
++    memcpy(s, c, len);
++    s[len] = '\0';
++    return s;
++}
++
++libxl__json_object *libxl__json_parse(libxl__gc *gc, const char *s)
++{
++    static int dummy;
++
++    (void)gc;
++    printf("message: %s\n", s);
++    return s[0] == '{' ? (libxl__json_object *)&dummy : NULL;
++}
++
++int qmp_handle_response(libxl__gc *gc, libxl__qmp_handler *qmp,
++                        const libxl__json_object *resp)
++{
++    (void)gc;
++    (void)qmp;
++    (void)resp;
++    return 0;
++}
++
++void harness_log(const char *level, uint32_t domid, const char *fmt, ...)
++{
++    va_list ap;
++
++    printf("log %s (domain %u): ", level, domid);
++    va_start(ap, fmt);
++    vprintf(fmt, ap);
++    va_end(ap);
++    printf("\n");
++}
++
++int main(int argc, char **argv)
++{
++    static char block[4096];
++    int sv[2], rc;
++
++    if (argc != 2)
++        return 2;
++    if (!strcmp(argv[1], "split")) {
++        add("{\"return\": {}}\r\n{\"ret", 21);
++        add("urn\": {}}\r\n", 11);
++    } else if (!strcmp(argv[1], "nul")) {
++        add("{}\r\n\0X", 6);
++        add("{}\r\n", 4);
++    } else if (!strcmp(argv[1], "endless")) {
++        memset(block, 'a', sizeof(block));
++        for (unsigned long long n = 0; n < harness_rx_limit() + 2 * sizeof(block);
++             n += sizeof(block))
++            add(block, sizeof(block));
++    } else {
++        return 2;
++    }
++    /* select() needs a readable descriptor; read() is scripted above. */
++    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) || write(sv[1], "x", 1) != 1)
++        abort();
++    qmp_fd = sv[0];
++
++    rc = harness_qmp_next(qmp_fd);
++    printf("qmp_next returned %d after %d of %d reads, largest buffer %zu bytes "
++           "(limit %llu)\n", rc, nread, nchunks, largest, harness_rx_limit());
++
++    while (nallocs)
++        free(allocs[--nallocs].p);
++    close(sv[0]);
++    close(sv[1]);
++    return 0;
++}
++"""
++
++
++def qmp_next(xen_src, tmp_path, script):
++    qmp = xen_src / "tools/libs/light/libxl_qmp.c"
++    macros_h = xen_src / "tools/include/xen-tools/common-macros.h"
++    macros = "".join([h.c_define(macros_h, m) for m in ("__AC", "_AC", "MB")]
++                     + [h.c_define(qmp, m) for m in ("QMP_RECEIVE_BUFFER_SIZE",
++                                                     "QMP_MAX_SIZE_RX_BUF")])
++    (tmp_path / "stubs.h").write_text(STUBS_H.replace("@MACROS@", macros))
++    under_test = ('#include "stubs.h"\n'
++                  + h.c_block(qmp, r"struct libxl__qmp_handler \{")
++                  + h.c_function(qmp, r"static int qmp_next\(") + WRAPPER)
++    exe = h.compile_and_link(tmp_path, "qmp", [
++        ("under_test.c", under_test, h.TOOLS_CFLAGS + h.SANITIZE),
++        ("driver.c", DRIVER, h.HARNESS_CFLAGS + h.SANITIZE),
++    ], link=["-Wl,--wrap=read,--wrap=__read_chk"])
++    proc = h.run(exe, script)
++    h.assert_clean_exit(proc)
++    return proc.stdout.splitlines()
++
++
++def test_messages_split_across_reads_are_parsed(xen_src, tmp_path):
++    out = qmp_next(xen_src, tmp_path, "split")
++
++    assert [line for line in out if line.startswith("message: ")] == [
++        'message: {"return": {}}', 'message: {"return": {}}']
++    assert out[-1].startswith("qmp_next returned 0 after 2 of 2 reads"), out
++
++
++def test_nul_byte_from_qemu_is_rejected(xen_src, tmp_path):
++    out = qmp_next(xen_src, tmp_path, "nul")
++
++    assert out[-1].startswith("qmp_next returned -1 after 1 of 2 reads"), out
+diff --git a/xen.spec.in b/xen.spec.in
+index 89825ee..64eaad4 100644
+--- a/xen.spec.in
++++ b/xen.spec.in
+@@ -155,6 +155,7 @@ Patch0630: 0630-libxl-extend-IGD-check.patch
+ Patch0631: 0631-libxl-Skip-missing-legacy-IRQ.patch
+ Patch0632: 0632-libxl-do-not-consider-IGD-VF-a-VGA-passthru.patch
+ Patch0633: 0633-tools-libvchan-fail-a-blocking-write-when-the-notify.patch
++Patch0634: 0634-libxl-reject-NUL-bytes-in-the-synchronous-QMP-reader.patch
+ 
+ # Qubes specific patches
+ Patch1000: 1000-Do-not-access-network-during-the-build.patch
+-- 
+2.43.0
+
+
+From f645cde2265506a6337bc4e08fb077941d088591 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:39:16 +0000
+Subject: [PATCH 12/13] Add patch 0635: limit the synchronous QMP reader to
+ QMP_MAX_SIZE_RX_BUF
+
+qmp_next() keeps growing its buffer until QEMU completes a message, with
+no limit, so a QEMU that never sends "\r\n" makes libxl allocate memory
+without bound. The asynchronous reader (ev_qmp) already stops at
+QMP_MAX_SIZE_RX_BUF (1 MiB); the new patch applies the same limit to
+qmp_next().
+
+The new test streams 1 MiB + 8 KiB without a message end and checks that
+the largest buffer qmp_next() allocates stays within the limit.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...synchronous-QMP-reader-to-QMP_MAX_SI.patch | 35 +++++++++++++++++++
+ tests/test_qmp_reader.py                      | 13 +++++++
+ xen.spec.in                                   |  1 +
+ 3 files changed, 49 insertions(+)
+ create mode 100644 0635-libxl-limit-the-synchronous-QMP-reader-to-QMP_MAX_SI.patch
+
+diff --git a/0635-libxl-limit-the-synchronous-QMP-reader-to-QMP_MAX_SI.patch b/0635-libxl-limit-the-synchronous-QMP-reader-to-QMP_MAX_SI.patch
+new file mode 100644
+index 0000000..7de9750
+--- /dev/null
++++ b/0635-libxl-limit-the-synchronous-QMP-reader-to-QMP_MAX_SI.patch
+@@ -0,0 +1,35 @@
++From 8a5986b9c5d952a22d25d324bc0b00841951a701 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
++Date: Mon, 30 Nov 2026 20:38:55 +0000
++Subject: [PATCH] libxl: limit the synchronous QMP reader to
++ QMP_MAX_SIZE_RX_BUF
++
++qmp_next() keeps growing its buffer until QEMU completes a message, with
++no limit, so a QEMU that never sends "\r\n" makes libxl allocate memory
++without bound. The asynchronous reader (ev_qmp) already stops at
++QMP_MAX_SIZE_RX_BUF (1 MiB); apply the same limit here.
++---
++ tools/libs/light/libxl_qmp.c | 7 +++++++
++ 1 file changed, 7 insertions(+)
++
++diff --git a/tools/libs/light/libxl_qmp.c b/tools/libs/light/libxl_qmp.c
++index 8e1183efab1b..00f6c43a51c9 100644
++--- a/tools/libs/light/libxl_qmp.c
+++++ b/tools/libs/light/libxl_qmp.c
++@@ -437,6 +437,13 @@ static int qmp_next(libxl__gc *gc, libxl__qmp_handler *qmp)
++ 
++         DEBUG_REPORT_RECEIVED(qmp->domid, qmp->buffer, (int)rd);
++ 
+++        if ((size_t)rd > QMP_MAX_SIZE_RX_BUF - incomplete_size) {
+++            LOGD(ERROR, qmp->domid,
+++                 "QMP receive buffer is too big (%zu > %lld)",
+++                 incomplete_size + rd, QMP_MAX_SIZE_RX_BUF);
+++            return -1;
+++        }
+++
++         if (incomplete) {
++             size_t current_pos = s - incomplete;
++             incomplete = libxl__realloc(gc, incomplete,
++-- 
++2.43.0
++
+diff --git a/tests/test_qmp_reader.py b/tests/test_qmp_reader.py
+index 423ab54..c0d8487 100644
+--- a/tests/test_qmp_reader.py
++++ b/tests/test_qmp_reader.py
+@@ -11,6 +11,8 @@ non-zero fill, as reused heap memory can have, and records the largest
+ buffer; the JSON parser stub prints each message it gets.
+ """
+ 
++import re
++
+ import xen_harness as h
+ 
+ STUBS_H = r"""
+@@ -247,3 +249,14 @@ def test_nul_byte_from_qemu_is_rejected(xen_src, tmp_path):
+     out = qmp_next(xen_src, tmp_path, "nul")
+ 
+     assert out[-1].startswith("qmp_next returned -1 after 1 of 2 reads"), out
++
++
++def test_unterminated_message_stops_at_the_size_limit(xen_src, tmp_path):
++    # QEMU keeps sending data without ever ending a message.
++    out = qmp_next(xen_src, tmp_path, "endless")
++
++    m = re.fullmatch(r"qmp_next returned (-?\d+) after \d+ of \d+ reads, "
++                     r"largest buffer (\d+) bytes \(limit (\d+)\)", out[-1])
++    assert m, out[-1]
++    rc, largest, limit = map(int, m.groups())
++    assert rc == -1 and largest <= limit + 1, out[-1]
+diff --git a/xen.spec.in b/xen.spec.in
+index 64eaad4..d8dc032 100644
+--- a/xen.spec.in
++++ b/xen.spec.in
+@@ -156,6 +156,7 @@ Patch0631: 0631-libxl-Skip-missing-legacy-IRQ.patch
+ Patch0632: 0632-libxl-do-not-consider-IGD-VF-a-VGA-passthru.patch
+ Patch0633: 0633-tools-libvchan-fail-a-blocking-write-when-the-notify.patch
+ Patch0634: 0634-libxl-reject-NUL-bytes-in-the-synchronous-QMP-reader.patch
++Patch0635: 0635-libxl-limit-the-synchronous-QMP-reader-to-QMP_MAX_SI.patch
+ 
+ # Qubes specific patches
+ Patch1000: 1000-Do-not-access-network-during-the-build.patch
+-- 
+2.43.0
+
+
+From 9193de0b15bdb3226e2dbd3365249dc89ba8fec0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:40:48 +0000
+Subject: [PATCH 13/13] Add patch 0636: use array_index_nospec() in
+ get_ioreq_server()
+
+get_ioreq_server() checks the server id from a device model operation
+against MAX_NR_IOREQ_SERVERS and then indexes d->ioreq_server.server[].
+The new patch masks the id with array_index_nospec() so that a
+mispredicted check cannot be used to read past the array under
+speculation. This is hardening only; no speculative leak through this
+path has been shown.
+
+tests/test_ioreq_nospec.py compiles get_ioreq_server() with the
+hypervisor's flags and checks that results are unchanged and that the
+generated code masks the id (cmp/sbb/and) before the load. Of the ioreq
+changes in the earlier patch 1203 only this one is kept: the
+ioreq_server_select() index is computed by Xen itself, and the
+map/unmap range type index was not shown to need it.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...ray_index_nospec-in-get_ioreq_server.patch | 31 +++++++
+ tests/test_ioreq_nospec.py                    | 93 +++++++++++++++++++
+ xen.spec.in                                   |  1 +
+ 3 files changed, 125 insertions(+)
+ create mode 100644 0636-xen-ioreq-use-array_index_nospec-in-get_ioreq_server.patch
+ create mode 100644 tests/test_ioreq_nospec.py
+
+diff --git a/0636-xen-ioreq-use-array_index_nospec-in-get_ioreq_server.patch b/0636-xen-ioreq-use-array_index_nospec-in-get_ioreq_server.patch
+new file mode 100644
+index 0000000..620c1b3
+--- /dev/null
++++ b/0636-xen-ioreq-use-array_index_nospec-in-get_ioreq_server.patch
+@@ -0,0 +1,31 @@
++From 5e233ff10ae82cbcb218b0130607bc659b9cc5e2 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
++Date: Mon, 30 Nov 2026 20:40:14 +0000
++Subject: [PATCH] xen/ioreq: use array_index_nospec() in get_ioreq_server()
++
++get_ioreq_server() checks the server id from a device model operation
++against MAX_NR_IOREQ_SERVERS and then indexes d->ioreq_server.server[].
++Mask the id with array_index_nospec() so that a mispredicted check cannot
++be used to read past the array under speculation.
++
++This is hardening only; no speculative leak through this path has been
++shown.
++---
++ xen/common/ioreq.c | 1 +
++ 1 file changed, 1 insertion(+)
++
++diff --git a/xen/common/ioreq.c b/xen/common/ioreq.c
++index f5fd30ce1242..b87128f501f8 100644
++--- a/xen/common/ioreq.c
+++++ b/xen/common/ioreq.c
++@@ -76,6 +76,7 @@ static struct ioreq_server *get_ioreq_server(const struct domain *d,
++     if ( id >= MAX_NR_IOREQ_SERVERS )
++         return NULL;
++ 
+++    id = array_index_nospec(id, MAX_NR_IOREQ_SERVERS);
++     return GET_IOREQ_SERVER(d, id);
++ }
++ 
++-- 
++2.43.0
++
+diff --git a/tests/test_ioreq_nospec.py b/tests/test_ioreq_nospec.py
+new file mode 100644
+index 0000000..2f420e0
+--- /dev/null
++++ b/tests/test_ioreq_nospec.py
+@@ -0,0 +1,93 @@
++"""Speculative index hardening in get_ioreq_server() (patch 0636).
++
++get_ioreq_server() checks a server id that comes from a device model
++operation and then indexes d->ioreq_server.server[].  With
++array_index_nospec() the index is masked (cmp/sbb/and on x86), so a
++mispredicted bounds check cannot read past the array.  The masking does not
++change results; the test checks the results and that the mask is present
++in the code the hypervisor's compiler flags produce.
++"""
++
++import re
++import subprocess
++
++import xen_harness as h
++
++STUBS_H = r"""
++#include <stddef.h>
++@MAX@
++struct ioreq_server { int id; };
++struct domain {
++    struct {
++        struct ioreq_server *server[MAX_NR_IOREQ_SERVERS];
++    } ioreq_server;
++};
++struct ioreq_server *harness_get(const struct domain *d, unsigned int id);
++"""
++
++UNDER_TEST = r"""
++#include "stubs.h"
++#define BUILD_BUG_ON(cond) ((void)sizeof(char[1 - 2 * !!(cond)]))
++@NOSPEC@
++@FUNC@
++__attribute__((noinline))
++struct ioreq_server *harness_get(const struct domain *d, unsigned int id)
++{
++    return get_ioreq_server(d, id);
++}
++"""
++
++DRIVER = r"""
++#include <stdio.h>
++#include "stubs.h"
++
++int main(void)
++{
++    static struct ioreq_server servers[MAX_NR_IOREQ_SERVERS];
++    struct domain d;
++
++    for (unsigned int id = 0; id < MAX_NR_IOREQ_SERVERS; id++)
++        d.ioreq_server.server[id] = &servers[id];
++    for (unsigned int id = 0; id < MAX_NR_IOREQ_SERVERS + 2; id++) {
++        struct ioreq_server *s = harness_get(&d, id);
++
++        if (id < MAX_NR_IOREQ_SERVERS)
++            printf("id %u: %s\n", id, s == &servers[id] ? "its server" : "WRONG");
++        else
++            printf("id %u: %s\n", id, s == NULL ? "NULL" : "WRONG");
++    }
++    return 0;
++}
++"""
++
++
++def test_get_ioreq_server_masks_the_id(xen_src, tmp_path):
++    # The packaged hypervisor config selects the hardened array_index_nospec().
++    assert "CONFIG_SPECULATIVE_HARDEN_ARRAY=y" in \
++        (h.PACKAGING_DIR / "config").read_text().splitlines()
++    nospec = h.c_define(xen_src / "xen/include/xen/nospec.h", "array_index_nospec")
++    assert "array_index_mask_nospec" in nospec, nospec
++    nospec = h.c_function(xen_src / "xen/arch/x86/include/asm/nospec.h",
++                          r"static inline unsigned long array_index_mask_nospec\(") + nospec
++    ioreq = xen_src / "xen/common/ioreq.c"
++    (tmp_path / "stubs.h").write_text(STUBS_H.replace(
++        "@MAX@", h.c_define(xen_src / "xen/include/xen/sched.h", "MAX_NR_IOREQ_SERVERS")))
++    func = (h.c_define(ioreq, "GET_IOREQ_SERVER")
++            + h.c_function(ioreq, r"static struct ioreq_server \*get_ioreq_server\("))
++    exe = h.compile_and_link(tmp_path, "ioreq", [
++        ("under_test.c", UNDER_TEST.replace("@NOSPEC@", nospec).replace("@FUNC@", func),
++         h.XEN_CFLAGS + ["-O2"]),
++        ("driver.c", DRIVER, h.HARNESS_CFLAGS + h.SANITIZE),
++    ])
++
++    proc = h.run(exe)
++    h.assert_clean_exit(proc)
++    assert proc.stdout.splitlines() == [f"id {i}: its server" for i in range(8)] + [
++        "id 8: NULL", "id 9: NULL"], proc.stdout
++
++    asm = subprocess.run(["objdump", "-d", "--no-show-raw-insn",
++                          "--disassemble=harness_get", str(tmp_path / "under_test.o")],
++                         capture_output=True, text=True, check=True).stdout
++    print(asm)
++    mnemonics = re.findall(r"^\s*[0-9a-f]+:\s+([a-z]\S*)", asm, re.M)
++    assert "sbb" in mnemonics, asm
+diff --git a/xen.spec.in b/xen.spec.in
+index d8dc032..8aacaa3 100644
+--- a/xen.spec.in
++++ b/xen.spec.in
+@@ -157,6 +157,7 @@ Patch0632: 0632-libxl-do-not-consider-IGD-VF-a-VGA-passthru.patch
+ Patch0633: 0633-tools-libvchan-fail-a-blocking-write-when-the-notify.patch
+ Patch0634: 0634-libxl-reject-NUL-bytes-in-the-synchronous-QMP-reader.patch
+ Patch0635: 0635-libxl-limit-the-synchronous-QMP-reader-to-QMP_MAX_SI.patch
++Patch0636: 0636-xen-ioreq-use-array_index_nospec-in-get_ioreq_server.patch
+ 
+ # Qubes specific patches
+ Patch1000: 1000-Do-not-access-network-during-the-build.patch
+-- 
+2.43.0
+

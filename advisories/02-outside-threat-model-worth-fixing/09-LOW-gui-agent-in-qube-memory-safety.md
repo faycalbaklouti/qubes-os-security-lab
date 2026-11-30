@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Severity** | MEDIUM for the first item, LOW for the rest. An earlier HIGH label was reduced by review. |
+| **Severity** | LOW. Earlier HIGH and MEDIUM labels were reduced by review. |
 | **Why this is not a security bulletin** | Everything here stays inside one qube. Qubes treats a qube as a single security domain, and in standard templates any app can already become root without a password. |
 | **How it was proven** | AddressSanitizer and UBSan test harnesses around the real source, plus pytest. Not reproduced on the live Qubes lab. |
 | **Hostile review** | Covered by the third review ([`verification/03`](../../verification/03-fable-5-2-adversarial-did-and-vpn-review.md), section 1 and section 4 item 5). |
@@ -18,7 +18,7 @@ This matters mainly if you have removed passwordless root from a qube and rely o
 
 | What | Result of review |
 |---|---|
-| **Stack overflow when reading a window's state list.** A property declared with 8-bit items yields up to 40 entries, which are copied into space for 12. | Real. The bytes written come from neighbouring heap memory and are not chosen by the attacker. Templates built with stack protection abort instead. Nobody showed privilege escalation. MEDIUM. |
+| **Stack overflow when reading a window's state list.** A property declared with 8-bit items yields up to 40 entries, which are copied into space for 12. | Real. The bytes written come from neighbouring heap memory and are not chosen by the attacker. Templates built with stack protection abort instead. Nobody showed privilege escalation. It stays inside one qube. LOW. |
 | **Property format not checked at four other places.** | Real out-of-bounds reads. Only one of them can crash the helper. The qube only hurts itself. LOW. |
 | **The automatic clipboard wipe can be bypassed** by an app that asks for the clipboard with a zero timestamp. | Real, but the wipe is an opt-in feature (the `gui-agent-clipboard-wipe` service), not a default. |
 | **Crash if the clipboard is requested before the first paste.** | Real. The qube only hurts itself. LOW. |

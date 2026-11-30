@@ -1,6 +1,6 @@
 # Paranoid Backup Restore Privilege Persistence & `net.fake-ip` `sys-firewall` `nftables` Injection
 
-> **Second review pass (30 November 2026): moved out of the Qubes threat-model folder; the CRITICAL rating is withdrawn.** Both reviewers confirmed that a paranoid restore keeps some settings and the `backup-restore-mgmt` tag (XSW-01), but the leftover Admin API rights reach only `admin.vm.List` and `admin.vm.Create.*`, and this was not shown on a live system. `net.fake-ip` values are not validated (XSW-02), but they reach only that qube's own network rules; no security impact was shown. The reworked [`qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) lets only dom0 set or remove `backup-restore-*` tags. Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md). This file stays in this folder until the folders are reorganised; read it as outside the Qubes threat model.
+> **Second review pass (30 November 2026): moved out of the Qubes threat-model folder; the CRITICAL rating is withdrawn.** Both reviewers confirmed that a paranoid restore keeps some settings and the `backup-restore-mgmt` tag (XSW-01), but the leftover Admin API rights reach only `admin.vm.List` and `admin.vm.Create.*`, and this was not shown on a live system. `net.fake-ip` values are not validated (XSW-02), but they reach only that qube's own network rules; no security impact was shown. The reworked [`qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) lets only dom0 set or remove `backup-restore-*` tags. Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
 | | |
 |---|---|
@@ -8,7 +8,7 @@
 | **Qubes Threat-Model Scope** | **In Qubes Threat Model** (`--paranoid-mode` explicitly isolates untrusted backups; `sys-firewall` enforces inter-qube network isolation) |
 | **How It Was Proven** | **Live-verified on fully updated Qubes OS 4.3.2 (`latest + security-testing`) `dom0`** + source trace across 4 repositories + behavioral `pytest` regression tests (`3/3 PASS`) |
 | **Interacting Packages** | `qubes-core-admin`, `qubes-core-admin-client`, `qubes-core-agent-linux` |
-| **Verified Fix** | [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch), [`patches/qubes-core-admin-client.patch`](../../patches/qubes-core-admin-client.patch), [`patches/qubes-core-agent-linux.patch`](../../patches/WITHDRAWN.md) |
+| **Verified Fix** | [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch), [`patches/qubes-core-admin-client.patch`](../../patches/qubes-core-admin-client.patch), [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch) |
 
 ## Plain-English summary
 
@@ -61,4 +61,4 @@ See [Workaround #7 in `advisories/WORKAROUNDS.md`](../WORKAROUNDS.md#7-harden-pa
 Permanent fixes in this repository:
 - [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch): Denies privileged tags (`backup-restore-*`, `anon-gateway`, `whonix-updatevm`), sensitive features (`internal`, `whonix-*`, `net.fake-*`), and dangerous properties (`autostart`, `virt_mode`, `kernel`, `provides_network`) in `85-admin-backup-restore.policy`, and fixes all 5 dead handlers in `qubes/vm/mix/net.py` to `domain-feature-pre-set:*` / `domain-feature-set:*` with strict `ipaddress.IPv4Address` validation.
 - [`patches/qubes-core-admin-client.patch`](../../patches/qubes-core-admin-client.patch): Strips `backup-restore-mgmt` and `backup-restore-storage` from restored qubes in `qubesadmin/backup/dispvm.py:finalize_tags()`.
-- [`patches/qubes-core-agent-linux.patch`](../../patches/WITHDRAWN.md): Validates `appvm_ip` and `appvm_gw_ip` against a strict IPv4 regex in `network/vif-route-qubes` before sourcing `vif-qubes-nat.sh`.
+- [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch): Validates `appvm_ip` and `appvm_gw_ip` against a strict IPv4 regex in `network/vif-route-qubes` before sourcing `vif-qubes-nat.sh`.

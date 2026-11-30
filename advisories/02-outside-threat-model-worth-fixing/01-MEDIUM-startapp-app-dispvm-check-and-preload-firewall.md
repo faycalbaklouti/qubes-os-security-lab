@@ -1,6 +1,6 @@
 # Silent Bypass of "Open in DisposableVM" (`qubes.StartApp`) & Stale Preloaded DispVM Firewalls
 
-> **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** `qubes.StartApp` (XSW-05): the check fails only for app IDs longer than 37 characters, which no default template ships; no security impact was shown. Preloaded disposables (XSW-06): shown live ([trace 09](../../traces/09-live-preloaded-disposables-keep-old-firewall.txt)): 2 of 2 disposables preloaded before the template's firewall was tightened still reached the network. It needs a dom0 settings change and an attacker cannot trigger it, so it is outside the threat model. **The workaround in WORKAROUNDS.md section 8 was wrong and has been corrected.** Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md). This file stays in this folder until the folders are reorganised; read it as outside the Qubes threat model.
+> **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** `qubes.StartApp` (XSW-05): the check fails only for app IDs longer than 37 characters, which no default template ships; no security impact was shown. Preloaded disposables (XSW-06): shown live ([trace 09](../../traces/09-live-preloaded-disposables-keep-old-firewall.txt)): 2 of 2 disposables preloaded before the template's firewall was tightened still reached the network. It needs a dom0 settings change and an attacker cannot trigger it, so it is outside the threat model. **The workaround in WORKAROUNDS.md section 8 was wrong and has been corrected.** Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
 | | |
 |---|---|
@@ -8,7 +8,7 @@
 | **Qubes Threat-Model Scope** | **In Qubes Threat Model** (silent bypass of configured Disposable VM sandboxing and `qvm-firewall` restrictions on Disposable VMs) |
 | **How It Was Proven** | **Live-verified on fully updated Qubes OS 4.3.2 (`latest + security-testing`) `personal` VM & `dom0`** + behavioral `pytest` regression tests (`5/5 PASS`) |
 | **Interacting Packages** | `qubes-core-admin`, `qubes-core-qubesdb`, `qubes-core-agent-linux` |
-| **Verified Fix** | [`patches/qubes-core-agent-linux.patch`](../../patches/WITHDRAWN.md), [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) |
+| **Verified Fix** | [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch), [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) |
 
 ## Plain-English summary
 
@@ -58,5 +58,5 @@ qvm-features dom0 preload-dispvm-max
 
 - See [Workaround #8 in `advisories/WORKAROUNDS.md`](../WORKAROUNDS.md#8-fix-qubesstartapp-long-app-id-dispvm-bypass-and-flush-stale-preloaded-dispvms-02-high).
 - Permanent fixes:
-  - [`patches/qubes-core-agent-linux.patch`](../../patches/WITHDRAWN.md): Compares against `arg.encode()` in `qubes-rpc/qubes.StartApp:24` (proven by `test_xsw05_startapp_long_desktop_id_sets_xdg_override_with_bytes_qubesdb`).
+  - [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch): Compares against `arg.encode()` in `qubes-rpc/qubes.StartApp:24` (proven by `test_xsw05_startapp_long_desktop_id_sets_xdg_override_with_bytes_qubesdb`).
   - [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch): Extends `DispVM.is_preload_outdated()` to detect `firewall.rules` and non-internal `tags` drift against `appvm` (proven by `test_xsw06_preload_dispvm_detects_outdated_firewall_and_tags`).

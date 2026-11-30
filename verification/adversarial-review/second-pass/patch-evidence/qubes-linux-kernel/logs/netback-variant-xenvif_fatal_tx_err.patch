@@ -1,0 +1,39 @@
+From 9a1a6fb3cf1837adee49c338c50d75fa35359bdf Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:20:32 +0000
+Subject: [PATCH] scratch only: ctrl ring overflow handled with
+ xenvif_fatal_tx_err()
+
+---
+ drivers/net/xen-netback/netback.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/xen-netback/netback.c b/drivers/net/xen-netback/netback.c
+index dc229756bdc2..45cc7b262082 100644
+--- a/drivers/net/xen-netback/netback.c
++++ b/drivers/net/xen-netback/netback.c
+@@ -1708,6 +1708,12 @@ static void xenvif_ctrl_action(struct xenvif *vif)
+ 		if (req_cons == req_prod)
+ 			break;
+ 
++		if (RING_REQUEST_PROD_OVERFLOW(&vif->ctrl, req_prod)) {
++			netdev_err(vif->dev, "Impossible number of control requests\n");
++			xenvif_fatal_tx_err(vif);
++			break;
++		}
++
+ 		while (req_cons != req_prod) {
+ 			struct xen_netif_ctrl_request req;
+ 
+@@ -1735,7 +1741,7 @@ irqreturn_t xenvif_ctrl_irq_fn(int irq, void *data)
+ 	struct xenvif *vif = data;
+ 	unsigned int eoi_flag = XEN_EOI_FLAG_SPURIOUS;
+ 
+-	while (xenvif_ctrl_work_todo(vif)) {
++	while (xenvif_ctrl_work_todo(vif) && !vif->disabled) {
+ 		xenvif_ctrl_action(vif);
+ 		eoi_flag = 0;
+ 	}
+-- 
+2.43.0
+

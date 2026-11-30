@@ -1,6 +1,6 @@
 # dom0 denial of service: one qube can stall memory balancing, or grow a dom0 process without limit
 
-> **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** Availability only. The qmemman parser bug was shown on the installed dom0 code but was not triggered from a running qube. **The QubesDB patch is withdrawn:** its limits are shared with dom0's own writes, so a qube could block them. The qmemman fix stays in [`qubes-core-admin.patch`](../../patches/qubes-core-admin.patch). Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md). This file stays in this folder until the folders are reorganised; read it as outside the Qubes threat model.
+> **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** Availability only. The qmemman parser bug was shown on the installed dom0 code but was not triggered from a running qube. **The QubesDB patch is withdrawn:** its limits are shared with dom0's own writes, so a qube could block them. The qmemman fix stays in [`qubes-core-admin.patch`](../../patches/qubes-core-admin.patch). Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
 | | |
 |---|---|
@@ -8,7 +8,7 @@
 | **Qubes threat model** | Borderline. A qube affects dom0 and other qubes, but only their availability. The Qubes project's XSA tracker says it does not classify mere denial-of-service attacks as affecting the security of Qubes, so this may not qualify for a security bulletin. It is listed last for that reason. |
 | **How it was proven** | Part 1: the installed dom0 code on the live Qubes 4.3.2 lab raises the error when given the bad value. Part 2: source review only. |
 | **Hostile review** | Part 1 confirmed by the first review as denial of service only. Part 2 was found by the second review and has not been reproduced. |
-| **Fix** | Part 1: [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch). Part 2: [`patches/qubes-core-qubesdb.patch`](../../patches/WITHDRAWN.md) (commit `df548f2`). |
+| **Fix** | Part 1: [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch). Part 2: [`patches/qubes-core-qubesdb.patch` (withdrawn)](../../patches/WITHDRAWN.md) (commit `df548f2`). |
 
 ## Plain-English summary
 
@@ -63,10 +63,10 @@ How it was tested: 7 tests in `qubes/tests/test_security_hardening.py`, of which
 
 Things a maintainer should know before applying it:
 
-- The patch is one commit that touches 13 files and also fixes six unrelated dom0 issues, described in [dom0: `qubesd` can fail to start or save](../02-outside-threat-model-worth-fixing/04-MEDIUM-dom0-qubesd-startup-and-save-failures.md). The first review called it "not minimal". For this advisory only the change to `qubes/qmemman/algo.py` is needed.
+- The patch is one commit that touches 13 files and also fixes six unrelated dom0 issues, described in [dom0: `qubesd` can fail to start or save](11-LOW-dom0-qubesd-startup-and-save-failures.md). The first review called it "not minimal". For this advisory only the change to `qubes/qmemman/algo.py` is needed.
 - The first review read an earlier revision of this patch. It found the changes for this bug and for three of the others correct, and did not audit 9 of the 13 files.
 
-**Part 2:** [`patches/qubes-core-qubesdb.patch`](../../patches/WITHDRAWN.md) (commits `df548f2` + `744b162`). Adds overflow-safe `size_t` math and a 16 MiB cap (`BUFFER_SIZE_MAX`) in `daemon/buffer.c`, checks all four `buffer_append()` callers and `handle_write()` in `daemon/db-cmds.c` (disconnecting peers cleanly on overflow), and enforces per-daemon limits of 16,384 entries (`QDB_MAX_ENTRIES`), 16 MiB total stored value bytes (`QDB_MAX_TOTAL_BYTES`), and 4,096 watches (`QDB_MAX_WATCHES`) in `daemon/db-core.c`. Hostile-reviewed in `verification/adversarial-review/05-gemini-carbon-tcb-and-c-patch-challenge.md` and verified with `tests/test_qubesdb_caps.c` under `-Wall -Wextra -Werror -fsanitize=address,undefined` (`PASS_QUBESDB_CAPS_ASAN`, zero leaks); not live-reproduced via `dom0` OOM.
+**Part 2:** [`patches/qubes-core-qubesdb.patch` (withdrawn)](../../patches/WITHDRAWN.md) (commits `df548f2` + `744b162`). Adds overflow-safe `size_t` math and a 16 MiB cap (`BUFFER_SIZE_MAX`) in `daemon/buffer.c`, checks all four `buffer_append()` callers and `handle_write()` in `daemon/db-cmds.c` (disconnecting peers cleanly on overflow), and enforces per-daemon limits of 16,384 entries (`QDB_MAX_ENTRIES`), 16 MiB total stored value bytes (`QDB_MAX_TOTAL_BYTES`), and 4,096 watches (`QDB_MAX_WATCHES`) in `daemon/db-core.c`. Hostile-reviewed in `verification/adversarial-review/05-gemini-carbon-tcb-and-c-patch-challenge.md` and verified with `tests/test_qubesdb_caps.c` under `-Wall -Wextra -Werror -fsanitize=address,undefined` (`PASS_QUBESDB_CAPS_ASAN`, zero leaks); not live-reproduced via `dom0` OOM.
 
 ## Immediate workaround
 

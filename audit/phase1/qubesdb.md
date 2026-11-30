@@ -1,4 +1,4 @@
-> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [QubesDB daemon](../../advisories/02-outside-threat-model-worth-fixing/10-LOW-qubesdb-daemon-cleanup.md).
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [QubesDB daemon](../../advisories/02-outside-threat-model-worth-fixing/17-INFO-qubesdb-daemon-cleanup.md).
 
 # QubesDB defensive review
 

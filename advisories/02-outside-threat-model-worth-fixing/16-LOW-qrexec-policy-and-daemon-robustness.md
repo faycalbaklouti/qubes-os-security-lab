@@ -20,12 +20,10 @@ It fails safe: calls are denied, not allowed. It is a reliability problem.
 |---|---|
 | **An interrupted policy save leaves a file that blocks all policy loading.** | Real, but it fails closed and needs an authorised policy change plus a crash. Not attacker-triggerable. LOW. |
 | **A qube can name itself as the target using its UUID** and get past the "no calls to yourself" check. | The qube only reaches itself, where it already runs. LOW. |
-| **A dom0 helper crashes on a service name longer than 255 bytes.** | Needs a dom0 policy that allows arbitrary service names to dom0, which no default policy does. Only the helper for that one call dies. LOW. |
+| **A dom0 helper crashes on a service name longer than 255 bytes.** | Not in Qubes 4.3.2: the defect exists only on the 4.4 line (upstream `main`), and the installed version 4.3.15 does not have it. On 4.4 it needs a dom0 policy that allows arbitrary service names to dom0, which no default policy does. No impact on Qubes 4.3.2. |
 | **A policy helper killed by a signal leaves its slot occupied.** After 256 of those, that qube's calls are refused. | Affects only the calling qube's own daemon. LOW. |
 | **`qrexec-policy-exec --path` crashes** with an error instead of evaluating. | A dom0 command-line bug, not a security issue. Seen live on `qubes-core-qrexec-dom0-4.3.15-1.fc41`: [`traces/01`](../../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt), lines 207-210. |
 | **Smaller C defects:** an off-by-one read in an error message, a wrong `free` in a function nothing calls, closing an unset descriptor. | Not reachable by a guest, or dead code. LOW. |
-
-The second review also found two things in qrexec that the first audit missed, both LOW: a pointer that is not reset between two attempts to read a policy answer, and a blocking dom0 dialog that a qube can cause by announcing an old protocol version, which holds up that qube's own daemon and lets it pop up dialogs on the dom0 desktop. This page does not claim the patch fixes those.
 
 ## Who is affected
 

@@ -25,7 +25,7 @@ Where a command must run is always stated: **dom0**, or the name of a qube.
 
 ## 1. Firewall: test the leak and close it
 
-**What happens.** When the `qubes-firewall` service inside your firewall qube stops or restarts, your `qvm-firewall` rules stop being enforced, while dom0 still shows them. Full explanation: [firewall advisory](01-in-qubes-threat-model-qsb/06-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md).
+**What happens.** When the `qubes-firewall` service inside your firewall qube stops or restarts, your `qvm-firewall` rules stop being enforced, while dom0 still shows them. Full explanation: [firewall advisory](02-outside-threat-model-worth-fixing/05-LOW-qubes-firewall-stop-and-restart-ip-leak.md).
 
 **Am I affected?** The tested affected version is `qubes-core-agent-networking-4.3.48`. Check yours inside the firewall qube with `rpm -q qubes-core-agent-networking` (Fedora) or `dpkg -l qubes-core-agent-networking` (Debian). The test below tells you for certain.
 
@@ -245,7 +245,7 @@ If you ever load kill-switch rules by hand while traffic is already flowing, als
 
 ## 3. Split-GPG: check who your vault trusts
 
-**What happens.** With classic Split-GPG (the `qubes.Gpg` service), a client qube can make the vault treat a key of its choice as ultimately trusted, and can corrupt memory in the vault process. Full explanation: [Split-GPG advisory](01-in-qubes-threat-model-qsb/04-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md).
+**What happens.** With classic Split-GPG (the `qubes.Gpg` service), a client qube can make the vault treat a key of its choice as ultimately trusted, and can corrupt memory in the vault process. Full explanation: [Split-GPG advisory](02-outside-threat-model-worth-fixing/07-LOW-split-gpg-vault-crash-and-trust-poisoning.md).
 
 ### Am I affected?
 
@@ -293,7 +293,7 @@ There is no safe way to test the memory bug on your own vault. Use the version c
 
 ## 4. Clipboard: copy again before every paste
 
-**What happens.** A qube in which you once pressed `Ctrl+Shift+C` can answer that request much later and put its own text into the Qubes clipboard. Full explanation: [clipboard advisory](01-in-qubes-threat-model-qsb/05-MEDIUM-gui-daemon-stale-clipboard-injection.md).
+**What happens.** A qube in which you once pressed `Ctrl+Shift+C` can answer that request much later and put its own text into the Qubes clipboard. Full explanation: [clipboard advisory](02-outside-threat-model-worth-fixing/04-MEDIUM-gui-daemon-stale-clipboard-injection.md).
 
 **Am I affected?** In dom0: `rpm -q qubes-gui-dom0`. Version 4.3.18 is the one installed on the tested system.
 
@@ -309,7 +309,7 @@ This was shown in a test harness, not on a live desktop, so there is no live tes
 
 ## 5. dom0 memory manager: check and recover
 
-**What happens.** Any qube can report an absurdly long number as its memory use. dom0's memory manager then fails on every balancing round until that qube is shut down. Full explanation: [dom0 denial-of-service advisory](01-in-qubes-threat-model-qsb/07-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md).
+**What happens.** Any qube can report an absurdly long number as its memory use. dom0's memory manager then fails on every balancing round until that qube is shut down. Full explanation: [dom0 denial-of-service advisory](02-outside-threat-model-worth-fixing/06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md).
 
 ### Am I affected?
 

@@ -1,0 +1,62 @@
+diff --git a/drivers/net/xen-netback/netback.c b/drivers/net/xen-netback/netback.c
+index dc22975..ac9234e 100644
+--- a/drivers/net/xen-netback/netback.c
++++ b/drivers/net/xen-netback/netback.c
+@@ -1696,10 +1696,13 @@ static void process_ctrl_request(struct xenvif *vif,
+ 
+ static void xenvif_ctrl_action(struct xenvif *vif)
+ {
+-	for (;;) {
++	unsigned int budget = RING_SIZE(&vif->ctrl);
++	int more_to_do;
++
++	while (budget && !vif->disabled) {
+ 		RING_IDX req_prod, req_cons;
+ 
+-		req_prod = vif->ctrl.sring->req_prod;
++		req_prod = READ_ONCE(vif->ctrl.sring->req_prod);
+ 		req_cons = vif->ctrl.req_cons;
+ 
+ 		/* Make sure we can see requests before we process them. */
+@@ -1708,18 +1711,30 @@ static void xenvif_ctrl_action(struct xenvif *vif)
+ 		if (req_cons == req_prod)
+ 			break;
+ 
+-		while (req_cons != req_prod) {
++		if (RING_REQUEST_PROD_OVERFLOW(&vif->ctrl, req_prod)) {
++			netdev_err(vif->dev,
++				   "Frontend provided bogus ctrl ring req_prod (%u - %u > %u)\n",
++				   req_prod, req_cons, RING_SIZE(&vif->ctrl));
++			xenvif_carrier_off(vif);
++			return;
++		}
++
++		while (req_cons != req_prod && budget) {
+ 			struct xen_netif_ctrl_request req;
+ 
+ 			RING_COPY_REQUEST(&vif->ctrl, req_cons, &req);
+ 			req_cons++;
++			budget--;
+ 
+ 			process_ctrl_request(vif, &req);
+ 		}
+ 
+ 		vif->ctrl.req_cons = req_cons;
+-		vif->ctrl.sring->req_event = req_cons + 1;
++		RING_FINAL_CHECK_FOR_REQUESTS(&vif->ctrl, more_to_do);
++		if (!more_to_do)
++			break;
+ 	}
++	cond_resched();
+ }
+ 
+ static bool xenvif_ctrl_work_todo(struct xenvif *vif)
+@@ -1735,7 +1750,7 @@ irqreturn_t xenvif_ctrl_irq_fn(int irq, void *data)
+ 	struct xenvif *vif = data;
+ 	unsigned int eoi_flag = XEN_EOI_FLAG_SPURIOUS;
+ 
+-	while (xenvif_ctrl_work_todo(vif)) {
++	while (xenvif_ctrl_work_todo(vif) && !vif->disabled) {
+ 		xenvif_ctrl_action(vif);
+ 		eoi_flag = 0;
+ 	}

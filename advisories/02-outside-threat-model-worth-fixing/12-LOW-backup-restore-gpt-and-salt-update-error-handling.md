@@ -6,7 +6,7 @@
 | **Why this is not a security bulletin** | These are error-handling bugs in tools the dom0 user runs. No qube gains access to anything. One item can be triggered by the untrusted restore qube, which is why review called it borderline. |
 | **How it was proven** | pytest and sanitizer test harnesses around the changed code. Not reproduced on the live Qubes lab. |
 | **Hostile review** | Covered by the second and third reviews ([`verification/02`](../../verification/02-gemini-4-carbon-c-boundary-review.md), [`verification/03`](../../verification/03-fable-5-2-adversarial-did-and-vpn-review.md)). |
-| **Fix** | [`qubes-core-admin-client.patch`](../../patches/qubes-core-admin-client.patch), [`qubes-core-agent-linux.patch` (withdrawn)](../../patches/WITHDRAWN.md), [`qubes-linux-utils.patch`](../../patches/qubes-linux-utils.patch), [`qubes-mgmt-salt-dom0-update.patch`](../../patches/qubes-mgmt-salt-dom0-update.patch) |
+| **Fix** | [`qubes-core-admin-client.patch`](../../patches/qubes-core-admin-client.patch), [`qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch), [`qubes-linux-utils.patch`](../../patches/qubes-linux-utils.patch), [`qubes-mgmt-salt-dom0-update.patch`](../../patches/qubes-mgmt-salt-dom0-update.patch) |
 
 ## Plain-English summary
 
@@ -32,7 +32,7 @@ Found in `qubes-core-admin-client` at `5b0fa85`, `qubes-core-agent-linux` at `57
 | Patch | Commit | Recorded testing |
 |---|---|---|
 | [`qubes-core-admin-client.patch`](../../patches/qubes-core-admin-client.patch) | `e602ba5` | Before and after runs in [`patches/core-agent-admin-client-evidence.md`](../../patches/core-agent-admin-client-evidence.md) |
-| [`qubes-core-agent-linux.patch` (withdrawn)](../../patches/WITHDRAWN.md) | `1dc2f83`, followed by the firewall commit `6de1b6a` | Same evidence file. The firewall commit is described in [its own advisory](../01-in-qubes-threat-model-qsb/06-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md). |
+| [`qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch) | `1dc2f83`, followed by the firewall commit `6de1b6a` | Same evidence file. The firewall commit is described in [its own advisory](05-LOW-qubes-firewall-stop-and-restart-ip-leak.md). |
 | [`qubes-linux-utils.patch`](../../patches/qubes-linux-utils.patch) | `6541d3f` | 26 sanitizer checks pass after the fix, in [`patches/qubesdb-linux-utils-evidence.md`](../../patches/qubesdb-linux-utils-evidence.md) |
 | [`qubes-mgmt-salt-dom0-update.patch`](../../patches/qubes-mgmt-salt-dom0-update.patch) | `7cf56a0` | 7 pytest cases pass after the fix, same file as the first two |
 
