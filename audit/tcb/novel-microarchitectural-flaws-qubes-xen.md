@@ -1,5 +1,7 @@
 # Novel Microarchitectural Isolation Flaws & Unaddressed Attack Surfaces in Qubes OS 4.3.2 (`xen-4.19.6-6`) on 2023–2026 x86_64 CPUs
 
+> **Second review pass (30 November 2026):** the "novel" label is withdrawn. MA-03 (DDP control) and MA-05 (lock hardening) are retracted; for the other CPU items the code facts hold but no security impact was shown. See the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
+
 **Target Audited:** Qubes OS 4.3.2 Hypervisor TCB (`xen-4.19.6-6`, `/srv/qubes-lab/tcb/xen-4.19/` + `/srv/qubes-lab/tcb/qubes-vmm-xen-r4.3/`, cross-checked against `/srv/qubes-lab/tcb/qubes-vmm-xen/` `4.22.0-1`)  
 **Hardware Scope:** Intel 12th–15th Gen Hybrid (Alder Lake, Raptor Lake, Meteor Lake, Arrow Lake, Lunar Lake), Intel Xeon Granite Rapids, AMD Zen 4 (`Fam19h`) & Zen 5 (`Fam1Ah`)  
 **Audit Posture:** Defensive hypervisor architecture & source-code verification (`file:line`), threat-model impact analysis, and concrete Xen/Qubes OS mitigations (no offensive exploit payloads)

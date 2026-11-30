@@ -1,5 +1,7 @@
 # Test your own Qubes 4.3 system, and protect it today
 
+> **Updated 30 November 2026 (second review pass).** Section 2 (VPN fail-closed setup) was tested live: 0 leaked lines in every tunnel-down test. Section 8, step 2, was wrong and is corrected. The U2F part of section 9 is no longer needed, because that claim is retracted. Sections 6 and 9 (CPU options) are optional hardening: no security impact was shown for the CPU items behind them.
+
 This page is for Qubes OS users. For each issue it gives you three things:
 
 1. **A test** you can run on your own machine to see whether you are affected.
@@ -112,6 +114,8 @@ sudo nft list table inet qubes-firewall-failclosed
 ---
 
 ## 2. VPN qube: test for leaks and add a fail-closed kill switch
+
+> Tested live on 30 November 2026 with guides #19141 and #35168: with this setup, 0 leaked lines in sys-net in every tunnel-down test (traces [05](../traces/05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt) to [08](../traces/08-live-vpn-guide-19141-strict-command-line-method.txt)).
 
 **What happens.** Several popular community guides leave gaps: DNS or ping allowed past the tunnel, a kill switch that loads late, or no protection outside the VPN qube. What each guide does and does not do: [guide audit](03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md).
 
@@ -343,6 +347,8 @@ The related problem in the same advisory, a qube growing its helper process in d
 
 ## 6. Optional CPU side-channel hardening (boot options)
 
+> Second review pass: no security impact was shown for the CPU items behind these options (ledger rows MA-02 to MA-08). They remain optional hardening that costs performance.
+
 These come from a source audit of Xen 4.19.6-6, summarised in [`audit/tcb/README.md`](../audit/tcb/README.md). They were **not tested on real hardware**, and each costs some performance. The option names below were checked against the Xen 4.19.6 command-line parser and documentation.
 
 | Your CPU | Check in dom0 (run soon after boot) | If affected, add this Xen option | After reboot you should see |
@@ -419,6 +425,8 @@ qubes-policy-lint /etc/qubes/policy.d/30-hardened-backup-restore.policy
 
 ## 8. Fix `qubes.StartApp` Long App-ID DispVM Bypass and Flush Stale Preloaded DispVMs (`02-HIGH`)
 
+> Second review pass: the preloaded-disposable problem was shown live ([trace 09](../traces/09-live-preloaded-disposables-keep-old-firewall.txt)). Step 2 below is corrected: the earlier command did not remove the old preloads.
+
 ### Am I affected?
 Run in any TemplateVM:
 ```bash
@@ -431,14 +439,24 @@ If line 24 reads `== arg:` instead of `== arg.encode():`, any `service.app-dispv
    ```bash
    sed -i 's|qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg:|qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg.encode():|' /etc/qubes-rpc/qubes.StartApp
    ```
-2. Whenever you tighten `qvm-firewall` or policy tags on a Disposable VM template (e.g. `default-dvm`) with preloading enabled, flush stale preloaded DispVMs immediately in `dom0`:
+2. If disposables are preloaded, replace them whenever you tighten the firewall rules or tags of their disposable template (for example `default-dvm`). **Corrected on 30 November 2026:** the earlier command here (setting `preload-dispvm-max` on `default-dvm`) does not do this. In a live test both old preloads stayed and both still reached the network ([trace 09](../traces/09-live-preloaded-disposables-keep-old-firewall.txt)). The sequence below worked in the same test: 0 of 3 requests got out. In `dom0`:
    ```bash
-   qvm-features default-dvm preload-dispvm-max 0 && sleep 2 && qvm-features -D default-dvm preload-dispvm-max
+   qvm-features dom0 preload-dispvm-max          # note this number, for example 2
+   qvm-features dom0 preload-dispvm-max 0
+   qvm-features default-dvm preload-dispvm       # repeat until this prints nothing
+   qvm-features dom0 preload-dispvm-max 2        # put back the number you noted
+   ```
+   **Check that it worked** (once new preloads exist): each preloaded disposable must list the same rules as its template.
+   ```bash
+   qvm-firewall default-dvm list
+   for vm in $(qvm-features default-dvm preload-dispvm); do echo "== $vm"; qvm-firewall "$vm" list; done
    ```
 
 ---
 
 ## 9. Check Firstboot USB Keyboard Trust, U2F Policy and Intel Hybrid E-Core Isolation (`03-HIGH`)
+
+> Second review pass: the U2F policy claim (XSW-07) is retracted, so the U2F part of this section is not needed. The E-core item (MA-02) has no demonstrated security impact.
 
 ### Am I affected?
 Run in `dom0`:

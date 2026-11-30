@@ -439,30 +439,118 @@ index a31c91a..9677e8f 100644
 2.43.0
 
 
-From 085ddf88a72e345d2245f24f451f8926e209695e Mon Sep 17 00:00:00 2001
+From 05b48e0df07b605672e50ffe55fe7819be3dc9a1 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 15:01:25 +0000
-Subject: [PATCH 2/2] security(backup): strip privileged
- backup-restore-mgmt/storage tags from restored qubes in finalize_tags()
+Subject: [PATCH 2/2] backup: strip restore privilege tags from restored qubes
+
+In paranoid mode the restore DisposableVM creates the restored qubes, and
+the default 85-admin-backup-restore policy allows it to set any tag on
+qubes tagged backup-restore-in-progress. backup-restore-mgmt grants the
+Admin API access used by the restore DisposableVM, and
+backup-restore-storage lets qubes tagged backup-restore-mgmt call
+qubes.RestoreById in the tagged qube. Make finalize_tags() remove both
+tags from every restored qube before removing backup-restore-in-progress.
+
+Remove only the tags the qube has, as listed for the
+restored-from-backup-* check, so restored qubes without them get no
+extra admin.vm.tag.Remove calls.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qubesadmin/backup/dispvm.py | 2 ++
- 1 file changed, 2 insertions(+)
+ qubesadmin/backup/dispvm.py       | 12 ++++++---
+ qubesadmin/tests/backup/dispvm.py | 44 +++++++++++++++++++++++++++++++
+ 2 files changed, 53 insertions(+), 3 deletions(-)
 
 diff --git a/qubesadmin/backup/dispvm.py b/qubesadmin/backup/dispvm.py
-index d77d202..f69a750 100644
+index d77d202..8f88b0a 100644
 --- a/qubesadmin/backup/dispvm.py
 +++ b/qubesadmin/backup/dispvm.py
-@@ -267,6 +267,8 @@ class RestoreInDisposableVM:
+@@ -253,20 +253,26 @@ class RestoreInDisposableVM:
+ 
+     def finalize_tags(self) -> None:
+         """Make sure all the restored VMs are marked with
+-        restored-from-backup-xxx tag, then remove backup-restore-in-progress
+-        tag"""
++        restored-from-backup-xxx tag, remove the tags granting restore
++        privileges (backup-restore-mgmt, backup-restore-storage), then remove
++        backup-restore-in-progress tag"""
+         self.app.domains.clear_cache()
+         for domain in self.app.domains:
+             if 'backup-restore-in-progress' not in domain.tags:
+                 continue
++            tags = list(domain.tags)
+             if not any(t.startswith('restored-from-backup-')
+-                       for t in domain.tags):
++                       for t in tags):
+                 self.log.warning('Restored domain %s was not tagged with '
+                                  'restored-from-backup-* tag',
+                                  domain.name)
                  # add fallback tag
                  domain.tags.add('restored-from-backup-at-{}'.format(
                      datetime.date.strftime(datetime.date.today(), '%F')))
-+            domain.tags.discard('backup-restore-mgmt')
-+            domain.tags.discard('backup-restore-storage')
++            # a restored qube must not keep tags granting restore privileges
++            for tag in (self.dispvm_tag, self.storage_tag):
++                if tag in tags:
++                    domain.tags.discard(tag)
              domain.tags.discard('backup-restore-in-progress')
  
      @staticmethod
+diff --git a/qubesadmin/tests/backup/dispvm.py b/qubesadmin/tests/backup/dispvm.py
+index 581eeaa..9638d22 100644
+--- a/qubesadmin/tests/backup/dispvm.py
++++ b/qubesadmin/tests/backup/dispvm.py
+@@ -289,6 +289,50 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+         obj.finalize_tags()
+         self.assertAllCalled()
+ 
++    def test_061_finalize_tags_remove_privileged_tags(self):
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'restored1 class=AppVM state=Halted\n'
++            b'restored2 class=AppVM state=Halted\n'
++        )
++        self.app.expected_calls[
++            ('dom0', 'admin.vm.tag.Get', 'backup-restore-in-progress',
++             None)] = b'0\x000'
++        self.app.expected_calls[
++            ('restored1', 'admin.vm.tag.Get', 'backup-restore-in-progress',
++             None)] = b'0\x001'
++        self.app.expected_calls[
++            ('restored1', 'admin.vm.tag.List', None, None)] = \
++            b'0\0backup-restore-in-progress\n' \
++            b'restored-from-backup-12345678\n' \
++            b'backup-restore-mgmt\n'
++        self.app.expected_calls[
++            ('restored1', 'admin.vm.tag.Remove', 'backup-restore-mgmt',
++             None)] = b'0\0'
++        self.app.expected_calls[
++            ('restored1', 'admin.vm.tag.Remove', 'backup-restore-in-progress',
++             None)] = b'0\0'
++        self.app.expected_calls[
++            ('restored2', 'admin.vm.tag.Get', 'backup-restore-in-progress',
++             None)] = b'0\x001'
++        self.app.expected_calls[
++            ('restored2', 'admin.vm.tag.List', None, None)] = \
++            b'0\0backup-restore-in-progress\n' \
++            b'restored-from-backup-12345678\n' \
++            b'backup-restore-storage\n'
++        self.app.expected_calls[
++            ('restored2', 'admin.vm.tag.Remove', 'backup-restore-storage',
++             None)] = b'0\0'
++        self.app.expected_calls[
++            ('restored2', 'admin.vm.tag.Remove', 'backup-restore-in-progress',
++             None)] = b'0\0'
++
++        args = unittest.mock.Mock(backup_location='/backup/path',
++                                  appvm=None)
++        obj = RestoreInDisposableVM(self.app, args)
++        obj.finalize_tags()
++        self.assertAllCalled()
++
+     def test_070_sanitize_log(self):
+         sanitized = RestoreInDisposableVM.sanitize_log(b'sample message')
+         self.assertEqual(sanitized, b'sample message')
 -- 
 2.43.0
 

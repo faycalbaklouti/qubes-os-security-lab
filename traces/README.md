@@ -11,7 +11,7 @@ Play one from a clone of this repository:
 asciinema play traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.cast
 ```
 
-The `.cast` files were generated from the `.txt` files. They carry exactly the same text, replayed line by line with evenly spaced timing. They are not screen recordings of the original session, and their timing is not the original timing. Read the `.txt` file when you want to check a detail.
+For traces 01 to 04, the `.cast` files were generated from the `.txt` files. They carry exactly the same text, replayed line by line with evenly spaced timing. They are not screen recordings of the original session, and their timing is not the original timing. Read the `.txt` file when you want to check a detail.
 
 ## Index
 
@@ -21,8 +21,16 @@ The `.cast` files were generated from the `.txt` files. They carry exactly the s
 | 02 | Split-GPG: the test suite passing after the fix, including the checks that `--trusted-key` and unsafe trust models are refused. | Build of the patched source on the lab host, real GnuPG 2.4.4 | [`.txt`](02-split-gpg-stack-oob-and-trustdb-poisoning.txt) | [`.cast`](02-split-gpg-stack-oob-and-trustdb-poisoning.cast) |
 | 03 | Clipboard: an excerpt of the test harness log before and after the fix. | Sanitizer build of the dom0 GUI daemon source on the lab host | [`.txt`](03-gui-daemon-stale-clipboard-and-memory-leak.txt) | [`.cast`](03-gui-daemon-stale-clipboard-and-memory-leak.cast) |
 | 04 | dom0 memory manager: the installed code raising `OverflowError` on a 310-digit value. | dom0 of the live Qubes OS 4.3.2 lab | [`.txt`](04-qmemman-310-digit-dom0-freeze.txt) | [`.cast`](04-qmemman-310-digit-dom0-freeze.cast) |
+| 05 | VPN guide #35168 (namespace kill switch): client traffic leaves outside the tunnel after the VPN qube's net qube is changed; 0 leaked lines with the fix. | Live Qubes OS 4.3.2 lab, second pass; `tcpdump` in sys-net | [`.txt`](05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt) | [`.cast`](05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.cast) |
+| 06 | VPN guide #19141, GUI firewall method: DNS queries and a ping leak with the tunnel stopped; 0 with the fail-closed setup. | Live lab, second pass | [`.txt`](06-live-vpn-guide-19141-gui-firewall-method-tunnel-stopped.txt) | [`.cast`](06-live-vpn-guide-19141-gui-firewall-method-tunnel-stopped.cast) |
+| 07 | The same as 06, after a restart of the VPN qube. | Live lab, second pass | [`.txt`](07-live-vpn-guide-19141-gui-method-after-vpn-qube-restart.txt) | [`.cast`](07-live-vpn-guide-19141-gui-method-after-vpn-qube-restart.cast) |
+| 08 | VPN guide #19141, strict command-line method: no leak with the tunnel stopped. | Live lab, second pass | [`.txt`](08-live-vpn-guide-19141-strict-command-line-method.txt) | [`.cast`](08-live-vpn-guide-19141-strict-command-line-method.cast) |
+| 09 | Preloaded disposables keep the old firewall after their template's firewall is tightened; the old workaround fails and the corrected one works. | Live lab, second pass; `tcpdump` in sys-net and the test server's log | [`.txt`](09-live-preloaded-disposables-keep-old-firewall.txt) | [`.cast`](09-live-preloaded-disposables-keep-old-firewall.cast) |
+| 10 | A named disposable loses its template's firewall rule after `qubesd` restarts; a rule saved on the disposable itself stays. | Live lab, second pass | [`.txt`](10-live-named-disposable-firewall-after-qubesd-restart.txt) | [`.cast`](10-live-named-disposable-firewall-after-qubesd-restart.cast) |
 
-Only traces 01 and 04 come from the running Qubes system. Traces 02 and 03 come from test builds of the source code.
+Traces 01, 04 and 05 to 10 come from the running Qubes system. Traces 02 and 03 come from test builds of the source code.
+
+Traces 05 to 10 were added in the second review pass (30 November 2026). They are terminal recordings made with asciinema in the live lab; each `.txt` file is the same output with carriage returns removed. In trace 05 the lab's throwaway WireGuard keys are replaced by `<redacted>`.
 
 ## How to read trace 01
 

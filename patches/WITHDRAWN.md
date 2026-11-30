@@ -1,0 +1,15 @@
+# Withdrawn patches
+
+The second review pass (30 November 2026) removed eight patch files from `patches/`: six because the reviewers found new bugs in them, one because upstream fixed the same bug on the same day so the patch no longer applies, and one because the claim it addressed was retracted. Repaired versions return only after they are tested. Earlier versions stay in the git history: `git log -- patches/<name>.patch`.
+
+| Patch | Why it was withdrawn | Status |
+|---|---|---|
+| `qubes-core-agent-linux.patch` and `qubes-core-agent-linux-firewall-leaks.patch` | A change to `network/qubes-nmhook` rewrites the DNS redirect when a tunnel goes down, which can send DNS to the ISP's resolver: a new DNS leak. Another change keeps forwarding closed whenever a user firewall script exits with an error, which breaks existing scripts. The full patch also carried a change for a retracted claim (`qvm-connect-tcp`). | Repair in progress |
+| `qubes-gui-daemon.patch` | The new clipboard time check uses a 32-bit comparison: once the last clipboard use is more than about 24.9 days old, every copy and paste is refused. The patch also bundled unrelated changes and does not apply to the 4.3 release line. | Repair in progress |
+| `qubes-linux-kernel.patch` | The netback control-ring fix turns the carrier off but does not mark the interface disabled, so the interrupt thread can loop forever at real-time priority (shown in a test harness; the branch's own test hid it with a stub). The privcmd change does not fix the use-after-free it names. An embedded patch header named the Qubes security team as its author, which was wrong. | Repair in progress |
+| `qubes-core-qubesdb.patch` | The new limits on entries, data size and watches are shared between a qube's writes and dom0's own writes, so a qube that fills them can block dom0's writes or make the daemon exit. | Repair in progress |
+| `qubes-vmm-xen-r4.3.patch` | Two of its four commits do not apply on their own. The console filter for control characters can be bypassed when the two bytes arrive in separate reads. It changes defaults without saying so: eager FPU switching on every CPU, a CPU feature exposed to guests, and extra CPU model lists. An embedded patch header named the Qubes security team as its author, which was wrong. | Repair in progress |
+| `qubes-app-linux-split-gpg.patch` | Upstream fixed the header-read bug (QSB04-OOB) on 30 November 2026 in commit `9502b1c` ("Fix OOB write in process_in"), followed by the version 2.0.88 commit. Our patch changes the same lines, so it no longer applies. It is being rebuilt to keep only the trust-option change (QSB04-TRUST), which upstream has not changed. | Rebuild in progress |
+| `qubes-app-linux-tor.patch` | The claim it addressed (XSW-12d) was retracted: the package is not shipped in Qubes 4.3, and its hook fails closed. | Removed for good |
+
+The reviews behind each entry: the [second-pass ledger](../verification/adversarial-review/07-second-pass-hostile-review.md) and the reviewer answers in [`verification/adversarial-review/second-pass/`](../verification/adversarial-review/second-pass/README.md).

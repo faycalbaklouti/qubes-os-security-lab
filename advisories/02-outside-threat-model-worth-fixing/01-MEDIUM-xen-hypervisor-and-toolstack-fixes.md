@@ -1,12 +1,14 @@
 # Xen 4.19.6-6: Xen patches (`0301`, `0602`, `0606`, `1009`, `1017`, `1200`, `1202`, `1203`) in the hypervisor and its dom0 tools, fixed in one patch series
 
+> **Second review pass (30 November 2026).** The Xen patch described here is **withdrawn for repair** ([WITHDRAWN.md](../../patches/WITHDRAWN.md)). Two of its four commits did not apply on their own, the console filter could be bypassed across reads, and it changed defaults without saying so (eager FPU switching on every CPU, a CPU feature exposed to guests, extra CPU model lists). The test counts and commit list below are out of date. Item C-05 (libxl NULL backend path) does not happen as described: a missing backend node falls back to the built path. Of the CPU items, MA-03 and MA-05 are retracted and the others have no demonstrated security impact. Ledger: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
+
 | | |
 |---|---|
 | **Severity** | MEDIUM at most. Ratings below are the audit's own. |
 | **Why this is not a security bulletin** | None of the eight gives a qube control of dom0 or Xen in a default Qubes 4.3 setup. Most need a feature that is off by default, dom0 access, or an already compromised helper domain. The audit report says the same: none "should be overstated as a default-config QSB". |
 | **How it was proven** | Source audit of Xen 4.19.6 and the Qubes R4.3 Xen patches, plus 7 regression tests on the fixed code. No Xen build was booted and nothing was tested on affected hardware. |
 | **Hostile review** | Not yet. This audit finished after the three hostile reviews in [`verification/`](../../verification/). |
-| **Fix** | [`patches/qubes-vmm-xen-r4.3.patch`](../../patches/qubes-vmm-xen-r4.3.patch) |
+| **Fix** | [`patches/qubes-vmm-xen-r4.3.patch`](../../patches/WITHDRAWN.md) |
 
 ## Plain-English summary
 
@@ -29,7 +31,7 @@ Items 3, 7 and 8 are in upstream Xen code, not in Qubes patches, and belong upst
 
 ## Fix and how it was tested
 
-[`patches/qubes-vmm-xen-r4.3.patch`](../../patches/qubes-vmm-xen-r4.3.patch) is two commits on top of `qubes-vmm-xen` R4.3 at `version 4.19.6-6` (`9d37765`):
+[`patches/qubes-vmm-xen-r4.3.patch`](../../patches/WITHDRAWN.md) is two commits on top of `qubes-vmm-xen` R4.3 at `version 4.19.6-6` (`9d37765`):
 
 | Commit | Fixes | Qubes patch file changed |
 |---|---|---|

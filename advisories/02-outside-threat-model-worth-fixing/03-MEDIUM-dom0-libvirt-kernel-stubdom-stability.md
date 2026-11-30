@@ -1,12 +1,14 @@
 # dom0 stability: a crash on suspend with a half-initialised PCI device, and two parsing bugs
 
+> **Second review pass (30 November 2026).** The Linux kernel patch is **withdrawn for repair** ([WITHDRAWN.md](../../patches/WITHDRAWN.md)): its netback fix could make an interrupt thread loop forever, and its privcmd change does not fix the use-after-free it names. None of the Linux and Xen backend claims LXV-01 to LXV-11 is inside the Qubes threat model ([second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md)). This page names Linux 7.3.5, but dom0 runs 6.18.
+
 | | |
 |---|---|
 | **Severity** | MEDIUM for the first two items, LOW for the rest |
 | **Why this is not a security bulletin** | No qube can trigger any of these. They need a hardware fault at boot, a mistake in a dom0 configuration template, or dom0 itself as the peer. |
 | **How it was proven** | Test harnesses and pytest around the changed code. Not reproduced on the live Qubes lab. |
 | **Hostile review** | Covered by the second and third reviews ([`verification/02`](../../verification/02-gemini-4-carbon-c-boundary-review.md), [`verification/03`](../../verification/03-fable-5-2-adversarial-did-and-vpn-review.md)). |
-| **Fix** | [`qubes-core-libvirt.patch`](../../patches/qubes-core-libvirt.patch), [`qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch), [`qubes-vmm-xen-stubdom-linux.patch`](../../patches/qubes-vmm-xen-stubdom-linux.patch) |
+| **Fix** | [`qubes-core-libvirt.patch`](../../patches/qubes-core-libvirt.patch), [`qubes-linux-kernel.patch` (withdrawn)](../../patches/WITHDRAWN.md), [`qubes-vmm-xen-stubdom-linux.patch`](../../patches/qubes-vmm-xen-stubdom-linux.patch) |
 
 ## Plain-English summary
 
@@ -40,7 +42,7 @@ Found in `qubes-core-libvirt` at `7f44946`, `qubes-linux-kernel` at `74975ed` an
 | Patch | Commit | Recorded testing ([`patches/stubdom-virt-evidence.md`](../../patches/stubdom-virt-evidence.md)) | Review |
 |---|---|---|---|
 | [`qubes-core-libvirt.patch`](../../patches/qubes-core-libvirt.patch) | `4b62feb` | 2 tests fail before, 22 pass after | No regression found. Applies cleanly to libvirt 12.8.0. |
-| [`qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch) | `34b633a` | 6 tests fail before, 20 pass after | No regression found. The updated `qubes-linux-kernel.patch` (`39ce628`, `25/25` tests, `--fuzz=0` on Linux `7.3.5`) fixes `xen-pciback`, `xen-netback`, `xen-blkback`, `privcmd.c` (`vcpus` OOB + `munmap()` UAF), `evtchn`, and `gntalloc`. |
+| [`qubes-linux-kernel.patch` (withdrawn)](../../patches/WITHDRAWN.md) | `34b633a` | 6 tests fail before, 20 pass after | No regression found. The updated `qubes-linux-kernel.patch` (`39ce628`, `25/25` tests, `--fuzz=0` on Linux `7.3.5`) fixes `xen-pciback`, `xen-netback`, `xen-blkback`, `privcmd.c` (`vcpus` OOB + `munmap()` UAF), `evtchn`, and `gntalloc`. |
 | [`qubes-vmm-xen-stubdom-linux.patch`](../../patches/qubes-vmm-xen-stubdom-linux.patch) | `800343e` | Recorded for the first version (`a022088`): 18 of 18 pass | **Hold.** See below. |
 
 Open points for the helper-domain patch:

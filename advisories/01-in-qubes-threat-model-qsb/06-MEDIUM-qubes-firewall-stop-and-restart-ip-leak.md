@@ -1,12 +1,14 @@
 # Firewall: stopping or restarting `qubes-firewall` lets blocked qubes reach the network
 
+> **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** Shown live (first pass, [trace 01](../../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt)), but stopping or restarting the service needs root, or an administrator, in the firewall qube, and no outside trigger was found. **The firewall patches are withdrawn for repair:** one of their changes added a new DNS leak when a tunnel goes down. See [WITHDRAWN.md](../../patches/WITHDRAWN.md). Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md). This file stays in this folder until the folders are reorganised; read it as outside the Qubes threat model.
+
 | | |
 |---|---|
 | **Severity** | MEDIUM |
 | **Qubes threat model** | In scope. Per-qube firewall rules set in dom0 stop being enforced while dom0 still shows them. |
 | **How it was proven** | Live on Qubes 4.3.2 with `tcpdump` on the outgoing interface of `sys-net`: leaked packets before the workaround, 0 packets after. |
 | **Hostile review** | Kept in the threat-model folder by the first review, reduced from HIGH to MEDIUM. |
-| **Fix** | [`patches/qubes-core-agent-linux-firewall-leaks.patch`](../../patches/qubes-core-agent-linux-firewall-leaks.patch). Not ready to ship as is; see [Verified fix](#verified-fix). |
+| **Fix** | [`patches/qubes-core-agent-linux-firewall-leaks.patch`](../../patches/WITHDRAWN.md). Not ready to ship as is; see [Verified fix](#verified-fix). |
 
 ## Plain-English summary
 
@@ -52,7 +54,7 @@ Run the same test on your own system in three terminals: [WORKAROUNDS.md, sectio
 
 ## Verified fix
 
-[`patches/qubes-core-agent-linux-firewall-leaks.patch`](../../patches/qubes-core-agent-linux-firewall-leaks.patch) (standalone rebased commit `2e9e6da`, 7 files; full series in `patches/qubes-core-agent-linux.patch`).
+[`patches/qubes-core-agent-linux-firewall-leaks.patch`](../../patches/WITHDRAWN.md) (standalone rebased commit `2e9e6da`, 7 files; full series in `patches/qubes-core-agent-linux.patch`).
 
 The part that fixes this advisory:
 

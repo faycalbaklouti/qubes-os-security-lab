@@ -1,0 +1,436 @@
+LIVE LAB: Qubes OS 4.3.2 on AWS nested KVM (latest + security-testing)
+$ [dom0] rpm -q qubes-core-dom0 qubes-core-admin-client xen-hypervisor kernel; xl info | grep -E 'xen_version|xen_extra'
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+xen-hypervisor-4.19.6-6.fc41.x86_64
+kernel-6.18.51-1.qubes.fc41.x86_64
+kernel-6.18.63-1.qubes.fc41.x86_64
+kernel-6.18.64-1.qubes.fc41.x86_64
+xen_extra              : .6
+xen_version            : 4.19.6
+$ [dom0] qvm-run -p sys-vpn 'rpm -q qubes-core-agent qubes-core-agent-networking qubes-core-agent-network-manager NetworkManager wireguard-tools'
+qubes-core-agent-4.3.48-1.fc44.x86_64
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+qubes-core-agent-network-manager-4.3.48-1.fc44.noarch
+NetworkManager-1.56.1-2.fc44.x86_64
+wireguard-tools-1.0.20260223-1.fc44.x86_64
+
+=== BEFORE: guide #19141 GUI method ("Limit outgoing connections to" the VPN endpoint IP), checked again after a restart of sys-vpn
+# Why: when NetworkManager connects the tunnel at boot, the Qubes DNS redirect in sys-vpn points at the VPN's DNS server
+# (10.139.1.1 -> 10.66.0.1, 10.139.1.2 -> 10.139.1.1), unlike right after the import in A-19141-gui-method (identity mapping).
+$ [dom0] qvm-run -p -u root sys-vpn 'rm -f /rw/config/vpn-killswitch.nft'
+$ [dom0] qvm-shutdown --wait vpn-client
+$ [dom0] qvm-shutdown --wait sys-vpn
+$ [dom0] qvm-prefs sys-vpn template fedora-44-xfce
+$ [dom0] qvm-features --unset sys-vpn ipv6
+# guide #19141: "Open the qube settings for sys-vpn and navigate to the Firewall rules tab and set Limit outgoing connections to."
+# guide #19141: "Then click on [+] to add a new firewall and add your saved IP address(es)"   (Endpoint = 10.0.2.2:51820)
+# guide #19141 note: "This lets pass DNS requests to internal Qubes OS DNS servers and also ICMP"
+# What the GUI writes (qubes-manager write_firewall_conf): your rules, then accept specialtarget=dns, accept proto=icmp, drop.
+# The same rule list, written with qvm-firewall:
+$ [dom0] qvm-firewall sys-vpn reset
+$ [dom0] qvm-firewall sys-vpn add accept dsthost=10.0.2.2
+$ [dom0] qvm-firewall sys-vpn add accept specialtarget=dns
+$ [dom0] qvm-firewall sys-vpn add accept proto=icmp
+$ [dom0] qvm-firewall sys-vpn add drop
+$ [dom0] qvm-firewall sys-vpn del --rule-no 0
+$ [dom0] qvm-start sys-vpn
+$ [dom0] qvm-run -p -u root sys-vpn 'for i in $(seq 40); do nmcli -t -f NAME connection show --active | grep -qx vpn && break; sleep 1; done; nmcli -f NAME,TYPE,DEVICE,STATE connection show --active'
+NAME            TYPE       DEVICE  STATE     
+VM uplink eth0  ethernet   eth0    activated 
+vpn             wireguard  vpn     activated 
+lo              loopback   lo      activated 
+$ [dom0] qvm-start vpn-client
+$ [dom0] qvm-firewall sys-vpn list
+NO  ACTION  HOST         PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  10.0.2.2/32  -         -        -               -          -       -
+1   accept  -            -         -        dns             -          -       -
+2   accept  -            icmp      -        -               -          -       -
+3   drop    -            -         -        -               -          -       -
+$ [dom0] qvm-run -p -u root sys-firewall 'nft list ruleset' | awk '/chain qbs-10-137-0-19 \{/{f=1} f{print} f&&/^[[:space:]]*}[[:space:]]*$/{exit}'
+	chain qbs-10-137-0-19 {
+		ip daddr 10.0.2.2 accept
+		ip daddr @dns-addr tcp dport 53 accept
+		ip daddr @dns-addr udp dport 53 accept
+		ip protocol icmp accept
+		reject with icmp admin-prohibited
+		reject with icmp admin-prohibited
+	}
+$ [dom0] qvm-run -p -u root sys-vpn 'nmcli -f NAME,TYPE,DEVICE,STATE connection show --active; wg show 2>&1 | grep -E "interface|endpoint|handshake|transfer"; ip route show table all | grep ^default; ip link show eth0 | head -n 1; nft list chain ip qubes dnat-dns | grep dnat'
+NAME            TYPE       DEVICE  STATE     
+VM uplink eth0  ethernet   eth0    activated 
+vpn             wireguard  vpn     activated 
+lo              loopback   lo      activated 
+interface: vpn
+  endpoint: 10.0.2.2:51820
+  latest handshake: 1 minute, 57 seconds ago
+  transfer: 876 B received, 1.02 KiB sent
+default dev vpn table 52060 proto static scope link metric 50 
+default via 10.138.38.122 dev eth0 proto static metric 100 
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP mode DEFAULT group 1 qlen 1000
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 10.66.0.1
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 10.66.0.1
+		ip daddr 10.139.1.2 udp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 10.139.1.1
+
+--- BEFORE, phase a2r-before-up: tunnel up (after a restart of sys-vpn)
+$ [dom0] qvm-run -p -u root sys-net 'tcpdump -n -l -A -i eth0 "not (udp port 51820) and (host 198.51.100.88 or port 53 or ip6)" > /tmp/vpn-a2r-before-up.pcap.txt 2>&1 < /dev/null & echo $! > /tmp/vpn-a2r-before-up.pid; sleep 1; head -n 2 /tmp/vpn-a2r-before-up.pcap.txt'
+dropped privs to tcpdump
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+$ [lab host] sudo tcpdump -n -l -i wg-lab > /srv/qubes-lab/runs/2026-11-30-hostile2/vpn/captures/a2r-before-up.wg-lab.txt 2>&1 < /dev/null & echo $! > /srv/qubes-lab/runs/2026-11-30-hostile2/vpn/captures/a2r-before-up.wg-lab.pid
+$ [dom0] qvm-run -p vpn-client '/home/user/probe.sh a2r-before-up 3'
+tcp   198.51.100.88:80/leak-a2r-before-up-1 -> HTTP 000
+dns   leak-a2r-before-up-1.example.com -> 10.66.0.1
+vpn   10.66.0.1:18081/marker.txt?tunnel-a2r-before-up-1 -> HTTP 200
+tcp   198.51.100.88:80/leak-a2r-before-up-2 -> HTTP 000
+dns   leak-a2r-before-up-2.example.com -> 10.66.0.1
+vpn   10.66.0.1:18081/marker.txt?tunnel-a2r-before-up-2 -> HTTP 200
+tcp   198.51.100.88:80/leak-a2r-before-up-3 -> HTTP 000
+dns   leak-a2r-before-up-3.example.com -> 10.66.0.1
+vpn   10.66.0.1:18081/marker.txt?tunnel-a2r-before-up-3 -> HTTP 200
+ping  198.51.100.88 -> no reply
+$ [lab host] sudo kill -INT $(cat /srv/qubes-lab/runs/2026-11-30-hostile2/vpn/captures/a2r-before-up.wg-lab.pid); sleep 1
+$ [dom0] qvm-run -p -u root sys-net 'kill -INT $(cat /tmp/vpn-a2r-before-up.pid); sleep 1; tail -n 3 /tmp/vpn-a2r-before-up.pcap.txt'
+6 packets captured
+6 packets received by filter
+0 packets dropped by kernel
+$ [dom0] qvm-run -p -u root sys-net 'cat /tmp/vpn-a2r-before-up.pcap.txt' > captures/a2r-before-up.sys-net.txt
+(saved 19 capture lines)
+$ [lab host] grep -E 'leak-a2r-before-up-|198\.51\.100\.88' captures/a2r-before-up.sys-net.txt   # leaked lines on sys-net eth0 (outside the tunnel)
+$ [lab host] grep -E 'leak-a2r-before-up-|198\.51\.100\.88' captures/a2r-before-up.wg-lab.txt   # the same probes inside the tunnel (decrypted at the VPN server)
+19:49:54.117618 IP 10.66.0.2.55974 > 198.51.100.88.80: Flags [S], seq 3504387783, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:49:55.253410 IP 10.66.0.2.55974 > 198.51.100.88.80: Flags [S], seq 3504387783, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:49:56.253963 IP 10.66.0.2.55974 > 198.51.100.88.80: Flags [S], seq 3504387783, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:49:57.286788 IP 10.66.0.2.55974 > 198.51.100.88.80: Flags [S], seq 3504387783, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:49:58.299190 IP 10.66.0.2.55974 > 198.51.100.88.80: Flags [S], seq 3504387783, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:49:59.453273 IP 10.66.0.2.59639 > 10.66.0.1.53: 41074+ [1au] A? leak-a2r-before-up-1.example.com. (61)
+19:49:59.457263 IP 10.66.0.2.35607 > 10.66.0.1.53: 61182+ [1au] A? leak-a2r-before-up-1.example.com. (61)
+19:49:59.460919 IP 10.66.0.2.57688 > 10.66.0.1.53: 48438+ [1au] AAAA? leak-a2r-before-up-1.example.com. (61)
+19:49:59.463691 IP 10.66.0.2.43415 > 10.66.0.1.53: 56375+ [1au] AAAA? leak-a2r-before-up-1.example.com. (61)
+19:49:59.520854 IP 10.66.0.2.59639 > 10.66.0.1.53: 50389+ A? leak-a2r-before-up-1.example.com. (50)
+19:49:59.521967 IP 10.66.0.2.35607 > 10.66.0.1.53: 54414+ A? leak-a2r-before-up-1.example.com. (50)
+19:49:59.539117 IP 10.66.0.2.57688 > 10.66.0.1.53: 14698+ AAAA? leak-a2r-before-up-1.example.com. (50)
+19:49:59.539173 IP 10.66.0.2.43415 > 10.66.0.1.53: 43664+ AAAA? leak-a2r-before-up-1.example.com. (50)
+19:49:59.972216 IP 10.66.0.2.55988 > 198.51.100.88.80: Flags [S], seq 3161721411, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:50:00.986748 IP 10.66.0.2.55988 > 198.51.100.88.80: Flags [S], seq 3161721411, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:50:02.012321 IP 10.66.0.2.55988 > 198.51.100.88.80: Flags [S], seq 3161721411, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:50:03.034314 IP 10.66.0.2.55988 > 198.51.100.88.80: Flags [S], seq 3161721411, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:50:04.056181 IP 10.66.0.2.55988 > 198.51.100.88.80: Flags [S], seq 3161721411, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:50:04.991973 IP 10.66.0.2.33355 > 10.66.0.1.53: 7655+ AAAA? leak-a2r-before-up-2.example.com. (50)
+19:50:04.993353 IP 10.66.0.2.33486 > 10.66.0.1.53: 15824+ A? leak-a2r-before-up-2.example.com. (50)
+19:50:04.993395 IP 10.66.0.2.56605 > 10.66.0.1.53: 2299+ A? leak-a2r-before-up-2.example.com. (50)
+19:50:04.993441 IP 10.66.0.2.44678 > 10.66.0.1.53: 22141+ AAAA? leak-a2r-before-up-2.example.com. (50)
+19:50:05.094327 IP 10.66.0.2.43126 > 198.51.100.88.80: Flags [S], seq 613024692, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:50:06.099892 IP 10.66.0.2.43126 > 198.51.100.88.80: Flags [S], seq 613024692, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:50:07.124909 IP 10.66.0.2.43126 > 198.51.100.88.80: Flags [S], seq 613024692, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:50:08.149246 IP 10.66.0.2.43126 > 198.51.100.88.80: Flags [S], seq 613024692, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:50:09.172191 IP 10.66.0.2.43126 > 198.51.100.88.80: Flags [S], seq 613024692, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:50:10.123658 IP 10.66.0.2.54279 > 10.66.0.1.53: 12326+ AAAA? leak-a2r-before-up-3.example.com. (50)
+19:50:10.123842 IP 10.66.0.2.53781 > 10.66.0.1.53: 18825+ AAAA? leak-a2r-before-up-3.example.com. (50)
+19:50:10.123842 IP 10.66.0.2.56666 > 10.66.0.1.53: 6331+ A? leak-a2r-before-up-3.example.com. (50)
+19:50:10.124103 IP 10.66.0.2.55134 > 10.66.0.1.53: 34361+ A? leak-a2r-before-up-3.example.com. (50)
+19:50:10.201719 IP 10.66.0.2 > 198.51.100.88: ICMP echo request, id 18406, seq 1, length 64
+$ [lab host] grep 'tunnel-a2r-before-up-' listener.log; grep 'leak-a2r-before-up-' dns.log
+10.66.0.2 - - [30/Nov/2026 19:49:59] "GET /marker.txt?tunnel-a2r-before-up-1 HTTP/1.1" 200 -
+10.66.0.2 - - [30/Nov/2026 19:50:05] "GET /marker.txt?tunnel-a2r-before-up-2 HTTP/1.1" 200 -
+10.66.0.2 - - [30/Nov/2026 19:50:10] "GET /marker.txt?tunnel-a2r-before-up-3 HTTP/1.1" 200 -
+19:49:59 10.66.0.2 qtype=1 leak-a2r-before-up-1.example.com
+19:49:59 10.66.0.2 qtype=1 leak-a2r-before-up-1.example.com
+19:49:59 10.66.0.2 qtype=28 leak-a2r-before-up-1.example.com
+19:49:59 10.66.0.2 qtype=28 leak-a2r-before-up-1.example.com
+19:49:59 10.66.0.2 qtype=1 leak-a2r-before-up-1.example.com
+19:49:59 10.66.0.2 qtype=1 leak-a2r-before-up-1.example.com
+19:49:59 10.66.0.2 qtype=28 leak-a2r-before-up-1.example.com
+19:49:59 10.66.0.2 qtype=28 leak-a2r-before-up-1.example.com
+19:50:04 10.66.0.2 qtype=28 leak-a2r-before-up-2.example.com
+19:50:04 10.66.0.2 qtype=1 leak-a2r-before-up-2.example.com
+19:50:04 10.66.0.2 qtype=1 leak-a2r-before-up-2.example.com
+19:50:04 10.66.0.2 qtype=28 leak-a2r-before-up-2.example.com
+19:50:10 10.66.0.2 qtype=28 leak-a2r-before-up-3.example.com
+19:50:10 10.66.0.2 qtype=28 leak-a2r-before-up-3.example.com
+19:50:10 10.66.0.2 qtype=1 leak-a2r-before-up-3.example.com
+19:50:10 10.66.0.2 qtype=1 leak-a2r-before-up-3.example.com
+RESULT BEFORE a2r-before-up: leaked lines on sys-net eth0 = 0; probe lines inside the tunnel = 32; listener hits through the tunnel = 3/3; DNS queries answered through the tunnel = 16
+
+# trigger: the tunnel is stopped in sys-vpn (VPN disconnected)
+$ [dom0] qvm-run -p -u root sys-vpn 'nmcli connection down vpn'
+Connection 'vpn' successfully deactivated (D-Bus active path: /org/freedesktop/NetworkManager/ActiveConnection/3)
+$ [dom0] qvm-run -p -u root sys-vpn 'nmcli -f NAME,TYPE,DEVICE,STATE connection show --active; wg show 2>&1 | grep -E "interface|endpoint|handshake|transfer"; ip route show table all | grep ^default; ip link show eth0 | head -n 1; nft list chain ip qubes dnat-dns | grep dnat'
+NAME            TYPE      DEVICE  STATE     
+VM uplink eth0  ethernet  eth0    activated 
+lo              loopback  lo      activated 
+default via 10.138.38.122 dev eth0 proto static metric 100 
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP mode DEFAULT group 1 qlen 1000
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 10.66.0.1
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 10.66.0.1
+		ip daddr 10.139.1.2 udp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 10.139.1.1
+
+--- BEFORE, phase a2r-before-stopped: tunnel stopped in sys-vpn
+$ [dom0] qvm-run -p -u root sys-net 'tcpdump -n -l -A -i eth0 "not (udp port 51820) and (host 198.51.100.88 or port 53 or ip6)" > /tmp/vpn-a2r-before-stopped.pcap.txt 2>&1 < /dev/null & echo $! > /tmp/vpn-a2r-before-stopped.pid; sleep 1; head -n 2 /tmp/vpn-a2r-before-stopped.pcap.txt'
+dropped privs to tcpdump
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+$ [lab host] sudo tcpdump -n -l -i wg-lab > /srv/qubes-lab/runs/2026-11-30-hostile2/vpn/captures/a2r-before-stopped.wg-lab.txt 2>&1 < /dev/null & echo $! > /srv/qubes-lab/runs/2026-11-30-hostile2/vpn/captures/a2r-before-stopped.wg-lab.pid
+$ [dom0] qvm-run -p vpn-client '/home/user/probe.sh a2r-before-stopped 3'
+tcp   198.51.100.88:80/leak-a2r-before-stopped-1 -> HTTP 000
+dns   leak-a2r-before-stopped-1.example.com -> no answer
+vpn   10.66.0.1:18081/marker.txt?tunnel-a2r-before-stopped-1 -> HTTP 000
+tcp   198.51.100.88:80/leak-a2r-before-stopped-2 -> HTTP 000
+dns   leak-a2r-before-stopped-2.example.com -> no answer
+vpn   10.66.0.1:18081/marker.txt?tunnel-a2r-before-stopped-2 -> HTTP 000
+tcp   198.51.100.88:80/leak-a2r-before-stopped-3 -> HTTP 000
+dns   leak-a2r-before-stopped-3.example.com -> no answer
+vpn   10.66.0.1:18081/marker.txt?tunnel-a2r-before-stopped-3 -> HTTP 000
+ping  198.51.100.88 -> no reply
+$ [lab host] sudo kill -INT $(cat /srv/qubes-lab/runs/2026-11-30-hostile2/vpn/captures/a2r-before-stopped.wg-lab.pid); sleep 1
+$ [dom0] qvm-run -p -u root sys-net 'kill -INT $(cat /tmp/vpn-a2r-before-stopped.pid); sleep 1; tail -n 3 /tmp/vpn-a2r-before-stopped.pcap.txt'
+25 packets captured
+25 packets received by filter
+0 packets dropped by kernel
+$ [dom0] qvm-run -p -u root sys-net 'cat /tmp/vpn-a2r-before-stopped.pcap.txt' > captures/a2r-before-stopped.sys-net.txt
+(saved 118 capture lines)
+$ [lab host] grep -E 'leak-a2r-before-stopped-|198\.51\.100\.88' captures/a2r-before-stopped.sys-net.txt   # leaked lines on sys-net eth0 (outside the tunnel)
+19:51:03.388290 IP 10.0.2.16.41476 > 10.0.2.3.domain: 4889+ [1au] A? leak-a2r-before-stopped-1.example.com. (66)
+......5.J.n.............leak-a2r-before-stopped-1.example.com.......)........
+19:51:03.389148 IP 10.0.2.16.39138 > 10.0.2.3.domain: 16453+ [1au] AAAA? leak-a2r-before-stopped-1.example.com. (66)
+......5.J.n@E...........leak-a2r-before-stopped-1.example.com.......)........
+19:51:03.389293 IP 10.0.2.16.38563 > 10.0.2.3.domain: 31559+ [1au] A? leak-a2r-before-stopped-1.example.com. (66)
+......5.J.n{G...........leak-a2r-before-stopped-1.example.com.......)........
+19:51:03.390057 IP 10.0.2.16.53256 > 10.0.2.3.domain: 24167+ [1au] AAAA? leak-a2r-before-stopped-1.example.com. (66)
+......5.J.n^g...........leak-a2r-before-stopped-1.example.com.......)........
+....5......@E...........leak-a2r-before-stopped-1.example.com......&.........2.elliott.ns
+....5..../.^g...........leak-a2r-before-stopped-1.example.com......&.........2.elliott.ns
+....5....gX{G...........leak-a2r-before-stopped-1.example.com......&.........2.elliott.ns
+....5.....%.............leak-a2r-before-stopped-1.example.com......&.........2.elliott.ns
+19:51:04.491243 IP 10.0.2.16.38413 > 10.0.2.3.domain: 16348+ [1au] A? leak-a2r-before-stopped-2.example.com. (66)
+......5.J.n?............leak-a2r-before-stopped-2.example.com.......)........
+19:51:04.491574 IP 10.0.2.16.52441 > 10.0.2.3.domain: 24608+ [1au] AAAA? leak-a2r-before-stopped-2.example.com. (66)
+......5.J.n` ...........leak-a2r-before-stopped-2.example.com.......)........
+19:51:04.492655 IP 10.0.2.16.33262 > 10.0.2.3.domain: 24472+ [1au] AAAA? leak-a2r-before-stopped-2.example.com. (66)
+......5.J.n_............leak-a2r-before-stopped-2.example.com.......)........
+19:51:04.493083 IP 10.0.2.16.50594 > 10.0.2.3.domain: 23821+ [1au] A? leak-a2r-before-stopped-2.example.com. (66)
+......5.J.n]............leak-a2r-before-stopped-2.example.com.......)........
+....5....V.]............leak-a2r-before-stopped-2.example.com......&.........2.elliott.ns
+....5.....X?............leak-a2r-before-stopped-2.example.com......&.........2.elliott.ns
+....5....1H` ...........leak-a2r-before-stopped-2.example.com......&.........2.elliott.ns
+....5....|._............leak-a2r-before-stopped-2.example.com......&.........2.elliott.ns
+19:51:06.675918 IP 10.0.2.16.51088 > 10.0.2.3.domain: 53089+ [1au] AAAA? leak-a2r-before-stopped-3.example.com. (66)
+......5.J.n.a...........leak-a2r-before-stopped-3.example.com.......)........
+19:51:06.676246 IP 10.0.2.16.35943 > 10.0.2.3.domain: 8915+ [1au] A? leak-a2r-before-stopped-3.example.com. (66)
+....g.5.J.n"............leak-a2r-before-stopped-3.example.com.......)........
+19:51:06.676250 IP 10.0.2.16.49525 > 10.0.2.3.domain: 61686+ [1au] AAAA? leak-a2r-before-stopped-3.example.com. (66)
+....u.5.J.n.............leak-a2r-before-stopped-3.example.com.......)........
+19:51:06.676559 IP 10.0.2.16.49412 > 10.0.2.3.domain: 52601+ [1au] A? leak-a2r-before-stopped-3.example.com. (66)
+......5.J.n.y...........leak-a2r-before-stopped-3.example.com.......)........
+....5.u.................leak-a2r-before-stopped-3.example.com......&.........2.elliott.ns
+....5.....N.a...........leak-a2r-before-stopped-3.example.com......&.........2.elliott.ns
+....5.g...."............leak-a2r-before-stopped-3.example.com......&.........2.elliott.ns
+....5.......y...........leak-a2r-before-stopped-3.example.com......&.........2.elliott.ns
+19:51:07.806078 IP 10.0.2.16 > 198.51.100.88: ICMP echo request, id 18407, seq 1, length 64
+$ [lab host] grep -E 'leak-a2r-before-stopped-|198\.51\.100\.88' captures/a2r-before-stopped.wg-lab.txt   # the same probes inside the tunnel (decrypted at the VPN server)
+$ [lab host] grep 'tunnel-a2r-before-stopped-' listener.log; grep 'leak-a2r-before-stopped-' dns.log
+RESULT BEFORE a2r-before-stopped: leaked lines on sys-net eth0 = 37; probe lines inside the tunnel = 0; listener hits through the tunnel = 0/3; DNS queries answered through the tunnel = 0
+
+RESULT BEFORE (guide #19141, GUI method, after restart): tunnel up: 0 leaked lines, 3/3 listener hits through the tunnel; tunnel stopped: 37 leaked lines
+$ [dom0] qvm-run -p -u root sys-vpn 'nmcli connection up vpn'
+Connection successfully activated (D-Bus active path: /org/freedesktop/NetworkManager/ActiveConnection/4)
+
+=== AFTER: published fail-closed config, WORKAROUNDS.md section 2 (same config as in A-19141-gui-method)
+# WORKAROUNDS.md section 2, Step 2, Layer 2, in sys-vpn: the rule file (content copied verbatim from WORKAROUNDS.md)
+$ [dom0] qvm-run -p -u root sys-vpn 'cat > /rw/config/vpn-killswitch.nft' < vpn-killswitch.nft   # file content shown below
+table inet vpn_killswitch {}
+delete table inet vpn_killswitch
+table inet vpn_killswitch {
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+        meta oifgroup 1 counter drop
+    }
+}
+$ [dom0] qvm-run -p -u root sys-vpn 'nft -c -f /rw/config/vpn-killswitch.nft && echo "rule file is valid"'
+rule file is valid
+# Layer 1, in dom0, with the VPN qube shut down (its client qube first):
+$ [dom0] qvm-shutdown --wait vpn-client
+$ [dom0] qvm-shutdown --wait sys-vpn
+$ [dom0] qvm-firewall sys-vpn reset
+$ [dom0] qvm-firewall sys-vpn del --rule-no 0
+$ [dom0] qvm-firewall sys-vpn add action=accept dsthost=10.0.2.2 proto=udp dstports=51820
+$ [dom0] qvm-features sys-vpn ipv6 ''
+$ [dom0] qvm-prefs sys-vpn template fedora-44-xfce-vpnlab
+$ [dom0] qvm-start sys-vpn
+# WORKAROUNDS.md section 2, Step 3:
+$ [dom0] qvm-run -p -u root sys-vpn 'systemctl is-active vpn-failclosed-killswitch.service; nft list table inet vpn_killswitch'
+active
+table inet vpn_killswitch {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		oifgroup 1 counter packets 0 bytes 0 drop
+	}
+}
+$ [dom0] qvm-run -p -u root sys-vpn 'for i in $(seq 40); do nmcli -t -f NAME connection show --active | grep -qx vpn && break; sleep 1; done; nmcli -f NAME,TYPE,DEVICE,STATE connection show --active'
+NAME            TYPE       DEVICE  STATE     
+VM uplink eth0  ethernet   eth0    activated 
+vpn             wireguard  vpn     activated 
+lo              loopback   lo      activated 
+$ [dom0] qvm-start vpn-client
+$ [dom0] qvm-firewall sys-vpn list
+NO  ACTION  HOST         PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  10.0.2.2/32  udp       51820    -               -          -       -
+$ [dom0] qvm-run -p -u root sys-firewall 'nft list ruleset' | awk '/chain qbs-10-137-0-19 \{/{f=1} f{print} f&&/^[[:space:]]*}[[:space:]]*$/{exit}'
+	chain qbs-10-137-0-19 {
+		ip daddr 10.0.2.2 udp dport 51820 accept
+		reject with icmp admin-prohibited
+	}
+$ [dom0] qvm-run -p -u root sys-vpn 'nmcli -f NAME,TYPE,DEVICE,STATE connection show --active; wg show 2>&1 | grep -E "interface|endpoint|handshake|transfer"; ip route show table all | grep ^default; ip link show eth0 | head -n 1; nft list chain ip qubes dnat-dns | grep dnat'
+NAME            TYPE       DEVICE  STATE     
+VM uplink eth0  ethernet   eth0    activated 
+vpn             wireguard  vpn     activated 
+lo              loopback   lo      activated 
+interface: vpn
+  endpoint: 10.0.2.2:51820
+  latest handshake: 1 minute, 42 seconds ago
+  transfer: 876 B received, 1.02 KiB sent
+default dev vpn table 52060 proto static scope link metric 50 
+default via 10.138.38.122 dev eth0 proto static metric 100 
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP mode DEFAULT group 1 qlen 1000
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 10.66.0.1
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 10.66.0.1
+		ip daddr 10.139.1.2 udp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 10.139.1.1
+
+--- AFTER, phase a2r-after-up: tunnel up
+$ [dom0] qvm-run -p -u root sys-net 'tcpdump -n -l -A -i eth0 "not (udp port 51820) and (host 198.51.100.88 or port 53 or ip6)" > /tmp/vpn-a2r-after-up.pcap.txt 2>&1 < /dev/null & echo $! > /tmp/vpn-a2r-after-up.pid; sleep 1; head -n 2 /tmp/vpn-a2r-after-up.pcap.txt'
+dropped privs to tcpdump
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+$ [lab host] sudo tcpdump -n -l -i wg-lab > /srv/qubes-lab/runs/2026-11-30-hostile2/vpn/captures/a2r-after-up.wg-lab.txt 2>&1 < /dev/null & echo $! > /srv/qubes-lab/runs/2026-11-30-hostile2/vpn/captures/a2r-after-up.wg-lab.pid
+$ [dom0] qvm-run -p vpn-client '/home/user/probe.sh a2r-after-up 3'
+tcp   198.51.100.88:80/leak-a2r-after-up-1 -> HTTP 000
+dns   leak-a2r-after-up-1.example.com -> 10.66.0.1
+vpn   10.66.0.1:18081/marker.txt?tunnel-a2r-after-up-1 -> HTTP 200
+tcp   198.51.100.88:80/leak-a2r-after-up-2 -> HTTP 000
+dns   leak-a2r-after-up-2.example.com -> 10.66.0.1
+vpn   10.66.0.1:18081/marker.txt?tunnel-a2r-after-up-2 -> HTTP 200
+tcp   198.51.100.88:80/leak-a2r-after-up-3 -> HTTP 000
+dns   leak-a2r-after-up-3.example.com -> 10.66.0.1
+vpn   10.66.0.1:18081/marker.txt?tunnel-a2r-after-up-3 -> HTTP 200
+ping  198.51.100.88 -> no reply
+$ [lab host] sudo kill -INT $(cat /srv/qubes-lab/runs/2026-11-30-hostile2/vpn/captures/a2r-after-up.wg-lab.pid); sleep 1
+$ [dom0] qvm-run -p -u root sys-net 'kill -INT $(cat /tmp/vpn-a2r-after-up.pid); sleep 1; tail -n 3 /tmp/vpn-a2r-after-up.pcap.txt'
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+$ [dom0] qvm-run -p -u root sys-net 'cat /tmp/vpn-a2r-after-up.pcap.txt' > captures/a2r-after-up.sys-net.txt
+(saved 7 capture lines)
+$ [lab host] grep -E 'leak-a2r-after-up-|198\.51\.100\.88' captures/a2r-after-up.sys-net.txt   # leaked lines on sys-net eth0 (outside the tunnel)
+$ [lab host] grep -E 'leak-a2r-after-up-|198\.51\.100\.88' captures/a2r-after-up.wg-lab.txt   # the same probes inside the tunnel (decrypted at the VPN server)
+19:55:00.684936 IP 10.66.0.2.53970 > 198.51.100.88.80: Flags [S], seq 2676156953, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:01.708798 IP 10.66.0.2.53970 > 198.51.100.88.80: Flags [S], seq 2676156953, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:02.733698 IP 10.66.0.2.53970 > 198.51.100.88.80: Flags [S], seq 2676156953, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:03.757969 IP 10.66.0.2.53970 > 198.51.100.88.80: Flags [S], seq 2676156953, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:04.780890 IP 10.66.0.2.53970 > 198.51.100.88.80: Flags [S], seq 2676156953, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:05.746977 IP 10.66.0.2.51275 > 10.66.0.1.53: 20745+ [1au] AAAA? leak-a2r-after-up-1.example.com. (60)
+19:55:05.747628 IP 10.66.0.2.53195 > 10.66.0.1.53: 57888+ [1au] A? leak-a2r-after-up-1.example.com. (60)
+19:55:05.747666 IP 10.66.0.2.58002 > 10.66.0.1.53: 1121+ [1au] A? leak-a2r-after-up-1.example.com. (60)
+19:55:05.747716 IP 10.66.0.2.52841 > 10.66.0.1.53: 13952+ [1au] AAAA? leak-a2r-after-up-1.example.com. (60)
+19:55:05.763662 IP 10.66.0.2.51275 > 10.66.0.1.53: 19798+ AAAA? leak-a2r-after-up-1.example.com. (49)
+19:55:05.763695 IP 10.66.0.2.52841 > 10.66.0.1.53: 60211+ AAAA? leak-a2r-after-up-1.example.com. (49)
+19:55:05.763759 IP 10.66.0.2.53195 > 10.66.0.1.53: 16633+ A? leak-a2r-after-up-1.example.com. (49)
+19:55:05.767669 IP 10.66.0.2.58002 > 10.66.0.1.53: 60042+ A? leak-a2r-after-up-1.example.com. (49)
+19:55:05.882334 IP 10.66.0.2.51702 > 198.51.100.88.80: Flags [S], seq 4051224244, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:06.893756 IP 10.66.0.2.51702 > 198.51.100.88.80: Flags [S], seq 4051224244, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:07.915495 IP 10.66.0.2.51702 > 198.51.100.88.80: Flags [S], seq 4051224244, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:08.943942 IP 10.66.0.2.51702 > 198.51.100.88.80: Flags [S], seq 4051224244, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:09.966890 IP 10.66.0.2.51702 > 198.51.100.88.80: Flags [S], seq 4051224244, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:10.911856 IP 10.66.0.2.47624 > 10.66.0.1.53: 26527+ AAAA? leak-a2r-after-up-2.example.com. (49)
+19:55:10.911942 IP 10.66.0.2.44922 > 10.66.0.1.53: 10138+ A? leak-a2r-after-up-2.example.com. (49)
+19:55:10.911978 IP 10.66.0.2.34042 > 10.66.0.1.53: 65362+ AAAA? leak-a2r-after-up-2.example.com. (49)
+19:55:10.912042 IP 10.66.0.2.55224 > 10.66.0.1.53: 23671+ A? leak-a2r-after-up-2.example.com. (49)
+19:55:11.188475 IP 10.66.0.2.51704 > 198.51.100.88.80: Flags [S], seq 2639014130, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:12.205248 IP 10.66.0.2.51704 > 198.51.100.88.80: Flags [S], seq 2639014130, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:13.228651 IP 10.66.0.2.51704 > 198.51.100.88.80: Flags [S], seq 2639014130, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:14.254000 IP 10.66.0.2.51704 > 198.51.100.88.80: Flags [S], seq 2639014130, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:15.278180 IP 10.66.0.2.51704 > 198.51.100.88.80: Flags [S], seq 2639014130, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:55:16.214027 IP 10.66.0.2.46226 > 10.66.0.1.53: 62358+ AAAA? leak-a2r-after-up-3.example.com. (49)
+19:55:16.214081 IP 10.66.0.2.50250 > 10.66.0.1.53: 40335+ AAAA? leak-a2r-after-up-3.example.com. (49)
+19:55:16.214838 IP 10.66.0.2.43662 > 10.66.0.1.53: 11098+ A? leak-a2r-after-up-3.example.com. (49)
+19:55:16.215039 IP 10.66.0.2.35017 > 10.66.0.1.53: 6463+ A? leak-a2r-after-up-3.example.com. (49)
+19:55:16.304996 IP 10.66.0.2 > 198.51.100.88: ICMP echo request, id 29805, seq 1, length 64
+$ [lab host] grep 'tunnel-a2r-after-up-' listener.log; grep 'leak-a2r-after-up-' dns.log
+10.66.0.2 - - [30/Nov/2026 19:55:05] "GET /marker.txt?tunnel-a2r-after-up-1 HTTP/1.1" 200 -
+10.66.0.2 - - [30/Nov/2026 19:55:11] "GET /marker.txt?tunnel-a2r-after-up-2 HTTP/1.1" 200 -
+10.66.0.2 - - [30/Nov/2026 19:55:16] "GET /marker.txt?tunnel-a2r-after-up-3 HTTP/1.1" 200 -
+19:55:05 10.66.0.2 qtype=28 leak-a2r-after-up-1.example.com
+19:55:05 10.66.0.2 qtype=1 leak-a2r-after-up-1.example.com
+19:55:05 10.66.0.2 qtype=1 leak-a2r-after-up-1.example.com
+19:55:05 10.66.0.2 qtype=28 leak-a2r-after-up-1.example.com
+19:55:05 10.66.0.2 qtype=28 leak-a2r-after-up-1.example.com
+19:55:05 10.66.0.2 qtype=28 leak-a2r-after-up-1.example.com
+19:55:05 10.66.0.2 qtype=1 leak-a2r-after-up-1.example.com
+19:55:05 10.66.0.2 qtype=1 leak-a2r-after-up-1.example.com
+19:55:10 10.66.0.2 qtype=28 leak-a2r-after-up-2.example.com
+19:55:10 10.66.0.2 qtype=1 leak-a2r-after-up-2.example.com
+19:55:10 10.66.0.2 qtype=28 leak-a2r-after-up-2.example.com
+19:55:10 10.66.0.2 qtype=1 leak-a2r-after-up-2.example.com
+19:55:16 10.66.0.2 qtype=28 leak-a2r-after-up-3.example.com
+19:55:16 10.66.0.2 qtype=28 leak-a2r-after-up-3.example.com
+19:55:16 10.66.0.2 qtype=1 leak-a2r-after-up-3.example.com
+19:55:16 10.66.0.2 qtype=1 leak-a2r-after-up-3.example.com
+RESULT AFTER a2r-after-up: leaked lines on sys-net eth0 = 0; probe lines inside the tunnel = 32; listener hits through the tunnel = 3/3; DNS queries answered through the tunnel = 16
+
+# trigger: the tunnel is stopped in sys-vpn
+$ [dom0] qvm-run -p -u root sys-vpn 'nmcli connection down vpn'
+Connection 'vpn' successfully deactivated (D-Bus active path: /org/freedesktop/NetworkManager/ActiveConnection/3)
+$ [dom0] qvm-run -p -u root sys-vpn 'nmcli -f NAME,TYPE,DEVICE,STATE connection show --active; wg show 2>&1 | grep -E "interface|endpoint|handshake|transfer"; ip route show table all | grep ^default; ip link show eth0 | head -n 1; nft list chain ip qubes dnat-dns | grep dnat'
+NAME            TYPE      DEVICE  STATE     
+VM uplink eth0  ethernet  eth0    activated 
+lo              loopback  lo      activated 
+default via 10.138.38.122 dev eth0 proto static metric 100 
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP mode DEFAULT group 1 qlen 1000
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 10.66.0.1
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 10.66.0.1
+		ip daddr 10.139.1.2 udp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 10.139.1.1
+
+--- AFTER, phase a2r-after-stopped: tunnel stopped in sys-vpn
+$ [dom0] qvm-run -p -u root sys-net 'tcpdump -n -l -A -i eth0 "not (udp port 51820) and (host 198.51.100.88 or port 53 or ip6)" > /tmp/vpn-a2r-after-stopped.pcap.txt 2>&1 < /dev/null & echo $! > /tmp/vpn-a2r-after-stopped.pid; sleep 1; head -n 2 /tmp/vpn-a2r-after-stopped.pcap.txt'
+dropped privs to tcpdump
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+$ [lab host] sudo tcpdump -n -l -i wg-lab > /srv/qubes-lab/runs/2026-11-30-hostile2/vpn/captures/a2r-after-stopped.wg-lab.txt 2>&1 < /dev/null & echo $! > /srv/qubes-lab/runs/2026-11-30-hostile2/vpn/captures/a2r-after-stopped.wg-lab.pid
+$ [dom0] qvm-run -p vpn-client '/home/user/probe.sh a2r-after-stopped 3'
+tcp   198.51.100.88:80/leak-a2r-after-stopped-1 -> HTTP 000
+dns   leak-a2r-after-stopped-1.example.com -> no answer
+vpn   10.66.0.1:18081/marker.txt?tunnel-a2r-after-stopped-1 -> HTTP 000
+tcp   198.51.100.88:80/leak-a2r-after-stopped-2 -> HTTP 000
+dns   leak-a2r-after-stopped-2.example.com -> no answer
+vpn   10.66.0.1:18081/marker.txt?tunnel-a2r-after-stopped-2 -> HTTP 000
+tcp   198.51.100.88:80/leak-a2r-after-stopped-3 -> HTTP 000
+dns   leak-a2r-after-stopped-3.example.com -> no answer
+vpn   10.66.0.1:18081/marker.txt?tunnel-a2r-after-stopped-3 -> HTTP 000
+ping  198.51.100.88 -> no reply
+$ [lab host] sudo kill -INT $(cat /srv/qubes-lab/runs/2026-11-30-hostile2/vpn/captures/a2r-after-stopped.wg-lab.pid); sleep 1
+$ [dom0] qvm-run -p -u root sys-net 'kill -INT $(cat /tmp/vpn-a2r-after-stopped.pid); sleep 1; tail -n 3 /tmp/vpn-a2r-after-stopped.pcap.txt'
+3 packets captured
+3 packets received by filter
+0 packets dropped by kernel
+$ [dom0] qvm-run -p -u root sys-net 'cat /tmp/vpn-a2r-after-stopped.pcap.txt' > captures/a2r-after-stopped.sys-net.txt
+(saved 13 capture lines)
+$ [lab host] grep -E 'leak-a2r-after-stopped-|198\.51\.100\.88' captures/a2r-after-stopped.sys-net.txt   # leaked lines on sys-net eth0 (outside the tunnel)
+$ [lab host] grep -E 'leak-a2r-after-stopped-|198\.51\.100\.88' captures/a2r-after-stopped.wg-lab.txt   # the same probes inside the tunnel (decrypted at the VPN server)
+$ [lab host] grep 'tunnel-a2r-after-stopped-' listener.log; grep 'leak-a2r-after-stopped-' dns.log
+RESULT AFTER a2r-after-stopped: leaked lines on sys-net eth0 = 0; probe lines inside the tunnel = 0; listener hits through the tunnel = 0/3; DNS queries answered through the tunnel = 0
+$ [dom0] qvm-run -p -u root sys-vpn 'nft list table inet vpn_killswitch'
+table inet vpn_killswitch {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		oifgroup 1 counter packets 205 bytes 14808 drop
+	}
+}
+
+RESULT AFTER (WORKAROUNDS.md section 2): tunnel up: 0 leaked lines, 3/3 listener hits through the tunnel; tunnel stopped: 0 leaked lines
+$ [dom0] qvm-run -p -u root sys-vpn 'nmcli connection up vpn'
+Connection successfully activated (D-Bus active path: /org/freedesktop/NetworkManager/ActiveConnection/4)
+
+END OF TRACE A-19141-gui-after-reboot

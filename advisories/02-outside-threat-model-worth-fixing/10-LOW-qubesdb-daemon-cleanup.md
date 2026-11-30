@@ -1,12 +1,14 @@
 # QubesDB daemon: two claims refuted, a few clean-ups kept
 
+> **Second review pass (30 November 2026).** The QubesDB patch is **withdrawn for repair**: its limits are shared between a qube's writes and dom0's own writes ([WITHDRAWN.md](../../patches/WITHDRAWN.md)).
+
 | | |
 |---|---|
 | **Severity** | LOW, code hygiene. An earlier MEDIUM label and "in threat model" placement were rejected by two reviews. |
 | **Why this is not a security bulletin** | The two headline claims turned out to be wrong. What remains cannot be reached by a qube in a harmful way: each qube has its own daemon in dom0, so the worst case is that a qube breaks its own channel. |
 | **How it was proven** | A C test harness built with AddressSanitizer and UBSan. Not reproduced on the live Qubes lab. |
 | **Hostile review** | Covered by the first and second reviews ([`verification/01`](../../verification/01-fable-5-2-adversarial-qsb-review.md), [`verification/02`](../../verification/02-gemini-4-carbon-c-boundary-review.md)). |
-| **Fix** | [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) |
+| **Fix** | [`patches/qubes-core-qubesdb.patch`](../../patches/WITHDRAWN.md) |
 
 ## Plain-English summary
 
@@ -31,7 +33,7 @@ The one real problem found in this daemon is different: a qube can make its dom0
 
 ## Fix and how it was tested
 
-[`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) (commit `b24b35c`, 5 files).
+[`patches/qubes-core-qubesdb.patch`](../../patches/WITHDRAWN.md) (commit `b24b35c`, 5 files).
 
 [`patches/qubesdb-linux-utils-evidence.md`](../../patches/qubesdb-linux-utils-evidence.md) records the first version (commit `8364db1`): 5 of 14 harness cases pass before, 14 of 14 after. The published patch is a later revision. Note that the "before" failures include the refuted case above.
 

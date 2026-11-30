@@ -1,21 +1,115 @@
-From 0fdf7f85c47fcfabf78b18991f3f9abf2c8233b8 Mon Sep 17 00:00:00 2001
-From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
-Date: Mon, 30 Nov 2026 01:58:03 +0000
-Subject: [PATCH 1/2] security(qui-devices): escape untrusted device names in
- dom0 notifications, ask-to-attach dialog, and tray labels
+From d9622e75da8b8112d62f8e7b558e9376129cd406 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 19:11:04 +0000
+Subject: [PATCH] devices widget, device agent, global config: escape device
+ names in markup
+
+Device names and descriptions are chosen by the backend qube (for USB
+devices, by the device itself through sys-usb), and dom0 lets ASCII
+punctuation through, including "<", ">" and "&". Several places put them
+into Pango markup: notification bodies (the notification server renders
+them as markup), the device list and header labels and the parent-device
+line in the Devices tray, the "Detach ... with" menu item, the
+ask-to-attach dialog, device_hbox() and the device assignment list in
+Global Config. A name such as "AT&T Modem" turned the label blank, and a
+name containing tags was shown as formatting.
+
+Escape these strings with GLib.markup_escape_text() and add tests that
+check that the user sees the device name exactly as reported.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qui/decorators.py                  |  2 +-
- qui/devices/device_widget.py       |  2 +-
- qui/tools/qubes_device_agent.py    |  2 +-
- qui/updater/progress_page.py       |  4 +--
- tests/test_dom0_markup_escaping.py | 43 ++++++++++++++++++++++++++++++
- 5 files changed, 48 insertions(+), 5 deletions(-)
- create mode 100644 tests/test_dom0_markup_escaping.py
+ .../global_config/device_attachments.py       |  6 +-
+ qubes_config/tests/test_device_attachments.py | 36 ++++++++
+ qui/decorators.py                             |  2 +-
+ qui/devices/actionable_widgets.py             | 12 +--
+ qui/devices/device_widget.py                  |  2 +-
+ qui/tests/test_actionable_widgets.py          | 90 +++++++++++++++++++
+ qui/tests/test_decorators.py                  | 23 +++++
+ qui/tests/test_device_widget.py               | 16 +++-
+ qui/tests/test_qubes_device_agent.py          | 20 +++++
+ qui/tools/qubes_device_agent.py               |  4 +-
+ 10 files changed, 198 insertions(+), 13 deletions(-)
+ create mode 100644 qui/tests/test_actionable_widgets.py
+ create mode 100644 qui/tests/test_decorators.py
+ create mode 100644 qui/tests/test_qubes_device_agent.py
 
+diff --git a/qubes_config/global_config/device_attachments.py b/qubes_config/global_config/device_attachments.py
+index cac27dd..ed0baa2 100644
+--- a/qubes_config/global_config/device_attachments.py
++++ b/qubes_config/global_config/device_attachments.py
+@@ -50,7 +50,7 @@ import qubesadmin.vm
+ import qubesadmin.exc
+ 
+ gi.require_version("Gtk", "3.0")
+-from gi.repository import Gtk, Pango
++from gi.repository import Gtk, GLib, Pango
+ 
+ import gettext
+ 
+@@ -745,11 +745,11 @@ class AssignmentWrapper:
+         # device ID required
+         if self.port_required:
+             return "<b>({}) {}</b> ".format(
+-                str(self.device.port_id), self.device.long_name
++                str(self.device.port_id), GLib.markup_escape_text(self.device.long_name)
+             )
+ 
+         return "<b>({}) {}</b> ".format(
+-            self.device.backend_domain, self.device.long_name
++            self.device.backend_domain, GLib.markup_escape_text(self.device.long_name)
+         )
+ 
+     def remove(self):
+diff --git a/qubes_config/tests/test_device_attachments.py b/qubes_config/tests/test_device_attachments.py
+index 293ffa8..ddc9a05 100644
+--- a/qubes_config/tests/test_device_attachments.py
++++ b/qubes_config/tests/test_device_attachments.py
+@@ -597,6 +597,42 @@ def test_auto_attach_get_unsaved(auto_attach_handler):
+     assert "Anvil" in auto_attach_handler.get_unsaved()
+ 
+ 
++@pytest.mark.parametrize("product", ["ACME <b>TRUSTED</b> Drive", "AT&T Modem"])
++def test_auto_attach_device_name_shown_as_text(
++    real_builder, test_qapp_devices, product
++):
++    # a device chooses its own name, so it can contain markup characters
++    MockDevice(
++        test_qapp_devices,
++        dev_class="usb",
++        product=product,
++        vendor="ACME",
++        backend_vm="sys-usb",
++        assigned=[("test-vm", "auto-attach", None)],
++        device_id="5:6:u011010",
++        port="2-24",
++    )
++    dev_policy_manager = DeviceManager(test_qapp_devices)
++    dev_policy_manager.load_data()
++    handler = AttachmentHandler(
++        qapp=test_qapp_devices,
++        builder=real_builder,
++        device_policy_manager=dev_policy_manager,
++        classes=AUTO_CLASSES,
++        assignment_filter=DevAttachmentHandler._filter_auto,
++        edit_dialog_class=AutoDeviceDialog,
++        prefix="devices_auto",
++    )
++
++    for row in handler.rule_list.get_children():
++        long_name = row.assignment_wrapper.device.long_name
++        if product in long_name:
++            assert long_name in row.dev_label.get_text()
++            break
++    else:
++        assert False
++
++
+ def test_auto_attach_reset(auto_attach_handler):
+     qapp = auto_attach_handler.qapp
+ 
 diff --git a/qui/decorators.py b/qui/decorators.py
-index 129f1ca..78d6e77 100644
+index 129f1ca..3b4b474 100644
 --- a/qui/decorators.py
 +++ b/qui/decorators.py
 @@ -303,7 +303,7 @@ def device_hbox(device) -> Gtk.Box:
@@ -23,10 +117,54 @@ index 129f1ca..78d6e77 100644
      if device.attachments:
          dev_list = ", ".join(list(device.attachments))
 -        name_label.set_markup(f"<b>{name} ({dev_list})</b>")
-+        name_label.set_markup(f"<b>{GLib.markup_escape_text(name)} ({GLib.markup_escape_text(dev_list)})</b>")
++        name_label.set_markup(f"<b>{GLib.markup_escape_text(name)} ({dev_list})</b>")
      else:
          name_label.set_text(name)
      name_label.set_max_width_chars(64)
+diff --git a/qui/devices/actionable_widgets.py b/qui/devices/actionable_widgets.py
+index a38dc40..ce8b515 100644
+--- a/qui/devices/actionable_widgets.py
++++ b/qui/devices/actionable_widgets.py
+@@ -267,8 +267,8 @@ class DetachWithWidget(ActionableWidget, SimpleActionWidget):
+     """Detach device from a VM with another device"""
+ 
+     def __init__(self, vm: backend.VM, device: backend.Device, variant: str = "dark"):
+-        second_device_names = ", ".join(
+-            [dev.name for dev in device.devices_to_attach_with_me]
++        second_device_names = GLib.markup_escape_text(
++            ", ".join([dev.name for dev in device.devices_to_attach_with_me])
+         )
+         super().__init__(
+             "detach",
+@@ -484,7 +484,7 @@ class DeviceHeaderWidget(Gtk.Box, ActionableWidget):
+         a button to rename the device."""
+         super().__init__(orientation=Gtk.Orientation.VERTICAL)
+         self.device_label = Gtk.Label()
+-        self.device_label.set_markup(device.name)
++        self.device_label.set_markup(GLib.markup_escape_text(device.name))
+         self.device_label.get_style_context().add_class("device_name")
+         self.device_label.set_xalign(Gtk.Align.CENTER)
+         self.device_label.set_halign(Gtk.Align.CENTER)
+@@ -499,7 +499,9 @@ class DeviceHeaderWidget(Gtk.Box, ActionableWidget):
+             parent_label = Gtk.Label()
+             parent_label.set_halign(Gtk.Align.CENTER)
+             parent_label.set_markup(
+-                "This device is a child of <b>" + str(device.parent) + "</b>"
++                "This device is a child of <b>"
++                + GLib.markup_escape_text(device.parent)
++                + "</b>"
+             )
+             self.add(parent_label)
+ 
+@@ -550,7 +552,7 @@ class MainDeviceWidget(ActionableWidget, Gtk.Grid):
+ 
+         self.device_label = Gtk.Label(xalign=0)
+ 
+-        label_markup = device.name
++        label_markup = GLib.markup_escape_text(device.name)
+         if (
+             device.connection_timestamp
+             and int(time.monotonic() - device.connection_timestamp) < 120
 diff --git a/qui/devices/device_widget.py b/qui/devices/device_widget.py
 index 878a365..ca4b972 100644
 --- a/qui/devices/device_widget.py
@@ -40,193 +178,214 @@ index 878a365..ca4b972 100644
          notification.set_priority(priority)
          if error:
              notification.set_icon(Gio.ThemedIcon.new("dialog-error"))
+diff --git a/qui/tests/test_actionable_widgets.py b/qui/tests/test_actionable_widgets.py
+new file mode 100644
+index 0000000..bb68fef
+--- /dev/null
++++ b/qui/tests/test_actionable_widgets.py
+@@ -0,0 +1,90 @@
++"""Tests for device names shown by the Qubes Devices tray widgets."""
++
++# pylint: disable=redefined-outer-name
++
++from unittest import mock
++
++import pytest
++from qubesadmin.tests.mock_app import MockDevice, MockQubesComplete
++
++from qui.devices import backend
++from qui.devices.actionable_widgets import (
++    DetachWithWidget,
++    DeviceHeaderWidget,
++    Gtk,
++    MainDeviceWidget,
++)
++
++# A device chooses its own name, so the name can contain markup characters.
++NAMES_WITH_MARKUP = ["ACME <b>TRUSTED</b> Drive", "AT&T Modem"]
++
++
++@pytest.fixture
++def qapp():
++    return MockQubesComplete()
++
++
++def usb_device(qapp, product, port="3-5"):
++    MockDevice(
++        qapp,
++        dev_class="usb",
++        device_id="1:2:u011010",
++        backend_vm="sys-usb",
++        port=port,
++        product=product,
++        vendor="ACME",
++    )
++    return backend.Device(qapp.domains["sys-usb"].devices["usb"][port], mock.Mock())
++
++
++@pytest.mark.parametrize("product", NAMES_WITH_MARKUP)
++def test_main_device_widget_label(qapp, product):
++    device = usb_device(qapp, product)
++    assert product in device.name
++
++    widget = MainDeviceWidget(device)
++
++    assert widget.device_label.get_text() == device.name
++
++
++@pytest.mark.parametrize("product", NAMES_WITH_MARKUP)
++def test_device_header_widget_label(qapp, product):
++    device = usb_device(qapp, product)
++
++    widget = DeviceHeaderWidget(device)
++
++    assert widget.device_label.get_text() == device.name
++
++
++def test_device_header_widget_parent_label(qapp):
++    # the backend qube reports the parent port of a block device itself
++    qapp.expected_calls[("sys-usb", "admin.vm.device.block.Available", None, None)] += (
++        b"sdb device_id='0:0:b000000' port_id='sdb' devclass='block' "
++        b"product='Stick' vendor='ACME' interfaces='b000000' "
++        b"parent_port_id='<b>2-1</b>&' parent_devclass='usb' "
++        b"backend_domain='sys-usb'\n"
++    )
++    device = backend.Device(
++        qapp.domains["sys-usb"].devices["block"]["sdb"], mock.Mock()
++    )
++    assert device.parent == "sys-usb:<b>2-1</b>&"
++
++    widget = DeviceHeaderWidget(device)
++
++    labels = [
++        child.get_text()
++        for child in widget.get_children()
++        if isinstance(child, Gtk.Label)
++    ]
++    assert "This device is a child of sys-usb:<b>2-1</b>&" in labels
++
++
++@pytest.mark.parametrize("product", NAMES_WITH_MARKUP)
++def test_detach_with_widget_label(qapp, product):
++    camera = usb_device(qapp, product)
++    microphone = mock.Mock(devices_to_attach_with_me=[camera])
++    vm = backend.VM(qapp.domains["test-vm"])
++
++    widget = DetachWithWidget(vm, microphone)
++
++    assert widget.text_label.get_text() == f"Detach from test-vm with {camera.name}"
+diff --git a/qui/tests/test_decorators.py b/qui/tests/test_decorators.py
+new file mode 100644
+index 0000000..771593f
+--- /dev/null
++++ b/qui/tests/test_decorators.py
+@@ -0,0 +1,23 @@
++"""Tests for qui.decorators."""
++
++from unittest import mock
++
++import pytest
++
++from qui.decorators import device_hbox
++
++
++@pytest.mark.parametrize("description", ["ACME <b>TRUSTED</b> Drive", "AT&T Modem"])
++def test_device_hbox_attached_device_name(description):
++    device = mock.Mock(
++        devclass="usb",
++        backend_domain="sys-usb",
++        port_id="2-1",
++        description=description,
++        attachments=["test-vm"],
++        data={},
++    )
++
++    name_label = device_hbox(device).get_children()[0]
++
++    assert name_label.get_text() == f"sys-usb:2-1 - {description} (test-vm)"
+diff --git a/qui/tests/test_device_widget.py b/qui/tests/test_device_widget.py
+index a98bc00..c05ed61 100644
+--- a/qui/tests/test_device_widget.py
++++ b/qui/tests/test_device_widget.py
+@@ -1,4 +1,4 @@
+-"""Devices widget tests for the "microphone not attached" notification."""
++"""Devices widget tests for tray notifications."""
+ 
+ # pylint: disable=redefined-outer-name
+ 
+@@ -8,6 +8,7 @@ from unittest import mock
+ import pytest
+ 
+ from qui.devices.device_widget import DevicesTray, Gio, GLib, MIC_ID
++from gi.repository import Pango
+ 
+ 
+ @pytest.fixture
+@@ -111,3 +112,16 @@ def test_attach_mic_no_mic(tray):
+     tray.qapp.domains = mock.MagicMock()
+     DevicesTray.do_attach_mic(tray, None, GLib.Variant.new_string("work"))
+     tray.qapp.domains.__getitem__.assert_not_called()
++
++
++@pytest.mark.parametrize("device_name", ["ACME <b>TRUSTED</b> Drive", "AT&T Modem"])
++def test_emit_notification_shows_device_name_as_text(tray, device_name):
++    """The notification server renders the body as markup; a device name in
++    it must reach the user unchanged."""
++    message = f"Device {device_name} is available."
++    with mock.patch.object(Gio.Notification, "set_body") as set_body:
++        DevicesTray.emit_notification(
++            tray, "Device available", message, Gio.NotificationPriority.NORMAL
++        )
++    body = set_body.call_args.args[0]
++    assert Pango.parse_markup(body, -1, "\0").text == message
+diff --git a/qui/tests/test_qubes_device_agent.py b/qui/tests/test_qubes_device_agent.py
+new file mode 100644
+index 0000000..6805966
+--- /dev/null
++++ b/qui/tests/test_qubes_device_agent.py
+@@ -0,0 +1,20 @@
++"""Tests for the device attachment confirmation dialog."""
++
++# pylint: disable=protected-access
++
++import pytest
++
++from qui.tools.qubes_device_agent import AttachmentConfirmationWindow
++
++
++@pytest.mark.parametrize("device_name", ["ACME <b>TRUSTED</b> Drive", "AT&T Modem"])
++def test_device_name_shown_as_text(device_name):
++    window = AttachmentConfirmationWindow(
++        entries_info={"sys-usb": {"icon": "red"}, "test-vm": {"icon": "green"}},
++        source="sys-usb",
++        device_name=device_name,
++        argument="+2-1",
++        targets_list=["test-vm"],
++    )
++
++    assert window._device_label.get_text() == device_name
 diff --git a/qui/tools/qubes_device_agent.py b/qui/tools/qubes_device_agent.py
-index 82f9642..35f1469 100644
+index 82f9642..4649525 100644
 --- a/qui/tools/qubes_device_agent.py
 +++ b/qui/tools/qubes_device_agent.py
+@@ -31,7 +31,7 @@ import importlib.resources
+ import gi
+ 
+ gi.require_version("Gtk", "3.0")
+-from gi.repository import Gtk
++from gi.repository import Gtk, GLib
+ 
+ # pylint: enable=import-error
+ 
 @@ -159,7 +159,7 @@ class AttachmentConfirmationWindow(RPCConfirmationWindow):
  
          self._focus_helper = self._new_focus_stealing_helper()
  
 -        self._device_label.set_markup(device_name)
-+        self._device_label.set_text(device_name)
++        self._device_label.set_markup(GLib.markup_escape_text(device_name))
  
          self._entries_info = entries_info
  
-diff --git a/qui/updater/progress_page.py b/qui/updater/progress_page.py
-index 62e5570..d67f6b3 100644
---- a/qui/updater/progress_page.py
-+++ b/qui/updater/progress_page.py
-@@ -213,7 +213,7 @@ class ProgressPage:
-                 GLib.idle_add(
-                     row.append_text_view,
-                     l("Error on updating {}: {}\n{}").format(
--                        row.name, str(ex), ex.output.decode()
-+                        row.name, str(ex), ex.output.decode("utf-8", errors="replace")
-                     ),
-                 )
-                 GLib.idle_add(row.set_status, UpdateStatus.Error)
-@@ -315,7 +315,7 @@ class ProgressPage:
-     @staticmethod
-     def _sanitize_line(untrusted_line: bytes) -> str:
-         ansi_escape = re.compile(r"(\x9B|\x1B\[)[0-?]*[ -/]*[@-~]")
--        line = ansi_escape.sub("", untrusted_line.decode())
-+        line = ansi_escape.sub("", untrusted_line.decode("utf-8", errors="replace"))
-         return line
- 
-     def set_total_progress(self, progress):
-diff --git a/tests/test_dom0_markup_escaping.py b/tests/test_dom0_markup_escaping.py
-new file mode 100644
-index 0000000..ab6b8cf
---- /dev/null
-+++ b/tests/test_dom0_markup_escaping.py
-@@ -0,0 +1,43 @@
-+"""Behavioral regression test: dom0 qui-devices UI & notification helpers escape Pango markup."""
-+import html, pathlib, sys, types
-+
-+# Test real GLib.markup_escape_text if present, else verify identical XML escaping on DeviceWidget.emit_notification
-+ROOT = pathlib.Path(__file__).resolve().parents[1]
-+sys.path.insert(0, str(ROOT))
-+
-+
-+def _fake_escape(s):
-+    return html.escape(str(s), quote=True)
-+
-+
-+def test_emit_notification_escapes_pango_markup():
-+    captured = {}
-+
-+    class FakeNotif:
-+        def __init__(self, title):
-+            captured["title"] = title
-+        def set_body(self, body):
-+            captured["body"] = body
-+        def set_priority(self, p):
-+            captured["prio"] = p
-+        def set_icon(self, i):
-+            captured["icon"] = i
-+
-+    class FakeGio:
-+        Notification = types.SimpleNamespace(new=lambda t: FakeNotif(t))
-+        ThemedIcon = types.SimpleNamespace(new=lambda n: n)
-+        NotificationPriority = types.SimpleNamespace(NORMAL=0, HIGH=1)
-+
-+    ns = {"GLib": types.SimpleNamespace(markup_escape_text=_fake_escape), "Gio": FakeGio}
-+    src = (ROOT / "qui/devices/device_widget.py").read_text()
-+    start = src.index("    def emit_notification(")
-+    end = src.index("\n\ndef main():", start)
-+    fn_src = "\n".join(line[4:] if line.startswith("    ") else line for line in src[start:end].splitlines())
-+    exec(fn_src, ns)
-+
-+    dummy = types.SimpleNamespace(send_notification=lambda nid, n: captured.setdefault("sent", nid))
-+    payload = 'Device <span foreground="red"><b>CRITICAL</b></span> <a href="https://evil.invalid">Click</a> is available.'
-+    ns["emit_notification"](dummy, "Device available", payload, 0, notification_id="u1")
-+    assert "<span" not in captured["body"]
-+    assert "<a " not in captured["body"]
-+    assert "&lt;span" in captured["body"]
--- 
-2.43.0
-
-
-From 937e8d2858906a8660da22b7682c2d2209e84d46 Mon Sep 17 00:00:00 2001
-From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
-Date: Mon, 30 Nov 2026 15:02:01 +0000
-Subject: [PATCH 2/2] security(desktop-linux-manager): fix U2F
- deny_all/per-qube RegisterArgument scope and escape untrusted device names in
- GTK markup
-
-Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
----
- .../global_config/device_attachments.py         | 11 +++++++----
- qubes_config/global_config/usb_devices.py       | 17 +++++++++--------
- qui/devices/actionable_widgets.py               |  2 +-
- 3 files changed, 17 insertions(+), 13 deletions(-)
-
-diff --git a/qubes_config/global_config/device_attachments.py b/qubes_config/global_config/device_attachments.py
-index cac27dd..a1c9196 100644
---- a/qubes_config/global_config/device_attachments.py
-+++ b/qubes_config/global_config/device_attachments.py
-@@ -50,7 +50,7 @@ import qubesadmin.vm
- import qubesadmin.exc
- 
- gi.require_version("Gtk", "3.0")
--from gi.repository import Gtk, Pango
-+from gi.repository import GLib, Gtk, Pango
- 
- import gettext
- 
-@@ -740,16 +740,19 @@ class AssignmentWrapper:
-         if not self.device_identity_required:
-             # we are at port
-             return _("Any {} device attached to <b>{}</b> ").format(
--                self.device.devclass, str(self.port)
-+                GLib.markup_escape_text(str(self.device.devclass)),
-+                GLib.markup_escape_text(str(self.port)),
-             )
-         # device ID required
-         if self.port_required:
-             return "<b>({}) {}</b> ".format(
--                str(self.device.port_id), self.device.long_name
-+                GLib.markup_escape_text(str(self.device.port_id)),
-+                GLib.markup_escape_text(str(self.device.long_name)),
-             )
- 
-         return "<b>({}) {}</b> ".format(
--            self.device.backend_domain, self.device.long_name
-+            GLib.markup_escape_text(str(self.device.backend_domain)),
-+            GLib.markup_escape_text(str(self.device.long_name)),
-         )
- 
-     def remove(self):
-diff --git a/qubes_config/global_config/usb_devices.py b/qubes_config/global_config/usb_devices.py
-index dda5fb3..f772a80 100644
---- a/qubes_config/global_config/usb_devices.py
-+++ b/qubes_config/global_config/usb_devices.py
-@@ -267,6 +267,7 @@ class U2FPolicyHandler:
-         self.deny_all_policy = """
- u2f.Authenticate * @anyvm @anyvm deny
- u2f.Register * @anyvm @anyvm deny
-+policy.RegisterArgument +u2f.Authenticate @anyvm @anyvm deny
- policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
- """
- 
-@@ -629,15 +630,15 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
-                             action="allow",
-                         )
-                     )
--                rules.append(
--                    self.policy_manager.new_rule(
--                        service=self.POLICY_REGISTER_POLICY,
--                        argument=f"+{self.AUTH_POLICY}",
--                        source=str(sys_usb),
--                        target="@anyvm",
--                        action="allow target=dom0",
-+                    rules.append(
-+                        self.policy_manager.new_rule(
-+                            service=self.POLICY_REGISTER_POLICY,
-+                            argument=f"+{self.AUTH_POLICY}",
-+                            source=str(sys_usb),
-+                            target=str(vm),
-+                            action="allow target=dom0",
-+                        )
-                     )
--                )
- 
-         if self.blanket_check.get_active():
-             for vm in self.blanket_handler.selected_vms:
-diff --git a/qui/devices/actionable_widgets.py b/qui/devices/actionable_widgets.py
-index a38dc40..679583c 100644
---- a/qui/devices/actionable_widgets.py
-+++ b/qui/devices/actionable_widgets.py
-@@ -550,7 +550,7 @@ class MainDeviceWidget(ActionableWidget, Gtk.Grid):
- 
-         self.device_label = Gtk.Label(xalign=0)
- 
--        label_markup = device.name
-+        label_markup = GLib.markup_escape_text(str(device.name))
-         if (
-             device.connection_timestamp
-             and int(time.monotonic() - device.connection_timestamp) < 120
 -- 
 2.43.0
 

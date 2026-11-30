@@ -1,12 +1,14 @@
 # Split-GPG: a client qube can make the key vault trust the wrong key, or crash it
 
+> **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** Both bugs are real but limited. The trust change (QSB04-TRUST) needs the attacker's key already in the vault's keyring and does not happen on plain signing, and this advisory wrongly said the default Qubes 4.3 policy lets any qube use the vault. The header bug (QSB04-OOB) stays inside one request's process; whether the shipped binary stops it at run time was not settled. **Upstream fixed the header bug on 30 November 2026** in commit `9502b1c` ("Fix OOB write in process_in"), followed by the version 2.0.88 commit; packages built from it were not checked here. The trust-option part of our patch is being rebuilt on top of that fix. Neither was shown live. Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md). This file stays in this folder until the folders are reorganised; read it as outside the Qubes threat model.
+
 | | |
 |---|---|
 | **Severity** | MEDIUM |
 | **Qubes threat model** | In scope. A less-trusted client qube attacks the vault qube that holds your private keys. |
 | **How it was proven** | Trust change: test against the real `gpg` binary (GnuPG 2.4.4). Memory bug: AddressSanitizer test harness. Neither was attacked on the live Qubes lab. |
 | **Hostile review** | Held up in both independent reviews, with caveats. See [What the reviews said](#what-the-reviews-said). |
-| **Fix** | [`patches/qubes-app-linux-split-gpg.patch`](../../patches/qubes-app-linux-split-gpg.patch) |
+| **Fix** | [`patches/qubes-app-linux-split-gpg.patch`](../../patches/WITHDRAWN.md) |
 
 ## Plain-English summary
 
@@ -76,7 +78,7 @@ To check your own Qubes system, see [Check and protect: Split-GPG](../WORKAROUND
 
 ## Verified fix
 
-[`patches/qubes-app-linux-split-gpg.patch`](../../patches/qubes-app-linux-split-gpg.patch) (commit `1c1abb1`, 7 files):
+[`patches/qubes-app-linux-split-gpg.patch`](../../patches/WITHDRAWN.md) (commit `1c1abb1`, 7 files):
 
 - Frame headers and data are read through a byte-pointer helper that loops until the full length has arrived (`src/multiplex.c`).
 - `--trusted-key` is removed from the allowed options (`src/gpg-common.h`, `gpg-client-wrapper`).

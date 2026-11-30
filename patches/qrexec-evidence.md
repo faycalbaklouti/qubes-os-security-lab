@@ -1,6 +1,6 @@
 # qubes-core-qrexec hardening: verification evidence
 
-Generated 2026-11-29T22:49:55Z on aws-lab-host (Ubuntu 24.04, Ubuntu clang version 18.1.3 (1ubuntu1), Python 3.12.3, pytest 9.2.0).
+Generated 2026-11-29T22:49:55Z on the AWS lab host (Ubuntu 24.04, Ubuntu clang version 18.1.3 (1ubuntu1), Python 3.12.3, pytest 9.2.0).
 Source report: `/srv/qubes-lab/reports/phase1/qrexec.md`. Raw logs: `/srv/qubes-lab/patches/logs/qrexec-*.log`.
 
 ## Commit

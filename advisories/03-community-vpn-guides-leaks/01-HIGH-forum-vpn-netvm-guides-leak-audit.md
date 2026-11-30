@@ -1,5 +1,14 @@
 # Four widely used Qubes Forum VPN guides: what each one does and where it can leak
 
+> **Second review pass and live lab (30 November 2026).** Results per guide, from `tcpdump` in sys-net:
+>
+> - **#35168 (namespace kill switch): LIVE-CONFIRMED.** After the VPN qube's net qube was changed to sys-net and back, client traffic left outside the tunnel: 154 and 116 leaked lines (DNS queries, TCP connection attempts, ping). With `qvm-service sys-vpn disable-default-route on` plus WORKAROUNDS.md section 2: 0. [Trace 05](../../traces/05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt)
+> - **#19141 (WireGuard, 4.2 and 4.3): LIVE-CONFIRMED for the GUI firewall method only.** With the tunnel stopped, DNS queries and a ping leaked (37 lines; TCP did not leak). The guide's strict command-line method leaked nothing. Traces [06](../../traces/06-live-vpn-guide-19141-gui-firewall-method-tunnel-stopped.txt), [07](../../traces/07-live-vpn-guide-19141-gui-method-after-vpn-qube-restart.txt), [08](../../traces/08-live-vpn-guide-19141-strict-command-line-method.txt)
+> - **#38632 (OpenVPN): NOT-REPRODUCED.** Not tested live in this pass.
+> - **#19061: RETRACTED.** The guide is for Qubes 4.1 only; on 4.3 its setup fails and blocks traffic instead of leaking.
+>
+> The fail-closed setup in [WORKAROUNDS.md](../WORKAROUNDS.md), section 2, gave 0 leaked lines in every tunnel-down test. Decisions: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
+
 | | |
 |---|---|
 | **What this is** | A reading of four community guides against the networking code in Qubes 4.3. These are not Qubes bugs. They are gaps between what a guide sets up and what a reader may assume it protects. |

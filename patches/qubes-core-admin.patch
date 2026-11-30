@@ -1,25 +1,25 @@
-From 59956810aeef72a1d834792e684b1524af3487fb Mon Sep 17 00:00:00 2001
-From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
+From 1dd5be1dde575abb8ab6698c52675f779e61f90b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 23:17:27 +0000
-Subject: [PATCH 1/2] security: harden qmemman, vm tags, property sanitize,
+Subject: [PATCH 1/4] security: harden qmemman, vm tags, property sanitize,
  block parent, backup PTY, ConnectTCP (M1-M4, L1-L3)
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  qubes-rpc/qubes.ConnectTCP             |   2 +-
- qubes/__init__.py                      |   3 +-
+ qubes/__init__.py                      |   6 +-
  qubes/api/admin.py                     |   8 +-
- qubes/api/misc.py                      |   4 +-
- qubes/backup.py                        |   2 +
- qubes/ext/audio.py                     |  16 +++-
- qubes/ext/block.py                     |  33 +++++---
- qubes/ext/gui.py                       |  13 ++-
- qubes/ext/relay.py                     |  14 +++-
+ qubes/api/misc.py                      |   6 +-
+ qubes/backup.py                        |   4 +
+ qubes/ext/audio.py                     |  29 ++++-
+ qubes/ext/block.py                     |  39 +++++--
+ qubes/ext/gui.py                       |  20 +++-
+ qubes/ext/relay.py                     |  27 ++++-
  qubes/qmemman/algo.py                  |   4 +-
- qubes/tests/test_security_hardening.py | 110 +++++++++++++++++++++++++
- qubes/vm/dispvm.py                     |   6 +-
+ qubes/tests/test_security_hardening.py | 150 +++++++++++++++++++++++++
+ qubes/vm/dispvm.py                     |   8 +-
  qubes/vm/mix/dvmtemplate.py            |   4 +-
- 13 files changed, 190 insertions(+), 29 deletions(-)
+ 13 files changed, 280 insertions(+), 27 deletions(-)
  create mode 100644 qubes/tests/test_security_hardening.py
 
 diff --git a/qubes-rpc/qubes.ConnectTCP b/qubes-rpc/qubes.ConnectTCP
@@ -36,24 +36,27 @@ index c9493d8..a8fa24c 100755
  else
      echo "Invalid port provided"
 diff --git a/qubes/__init__.py b/qubes/__init__.py
-index bf76a5e..289d61d 100644
+index bf76a5e..c712d46 100644
 --- a/qubes/__init__.py
 +++ b/qubes/__init__.py
-@@ -435,8 +435,7 @@ class property:  # pylint: disable=redefined-builtin,invalid-name
+@@ -435,8 +435,10 @@ class property:  # pylint: disable=redefined-builtin,invalid-name
                  )
          else:
              # 'str' or not specified type
 -            allowed_set = string.printable
 -            if not all(x in allowed_set for x in untrusted_newvalue):
-+            if not all(x in '\t\n\r' or 0x20 <= ord(x) <= 0x7E for x in untrusted_newvalue):
++            if not all(
++                x in "\t\n\r" or 0x20 <= ord(x) <= 0x7E
++                for x in untrusted_newvalue
++            ):
                  raise qubes.exc.QubesValueError(
                      "Invalid characters in property value"
                  )
 diff --git a/qubes/api/admin.py b/qubes/api/admin.py
-index 2e427e2..a73f241 100644
+index 2a5043f..de48a40 100644
 --- a/qubes/api/admin.py
 +++ b/qubes/api/admin.py
-@@ -1728,10 +1728,10 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+@@ -1730,10 +1730,10 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
              raise untrusted_invalid_pool_exc
  
          vm = self.app.add_new_vm(vm_class, **kwargs)
@@ -66,7 +69,7 @@ index 2e427e2..a73f241 100644
              if isinstance(vm, qubes.vm.qubesvm.QubesVM):
                  await vm.create_on_disk(pool=pool, pools=pools)
          except:
-@@ -2432,8 +2432,8 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+@@ -2434,8 +2434,8 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
                  # make it foolproof against "echo passphrase" implementation
                  passphrase = passphrase.strip()
                  self.enforce(
@@ -78,35 +81,39 @@ index 2e427e2..a73f241 100644
              except subprocess.CalledProcessError:
                  raise qubes.exc.QubesException(
 diff --git a/qubes/api/misc.py b/qubes/api/misc.py
-index 841ab30..50a30be 100644
+index 841ab30..982c915 100644
 --- a/qubes/api/misc.py
 +++ b/qubes/api/misc.py
-@@ -134,8 +134,8 @@ class QubesMiscAPI(qubes.api.AbstractQubesAPI):
+@@ -134,8 +134,10 @@ class QubesMiscAPI(qubes.api.AbstractQubesAPI):
  
          untrusted_update_count = untrusted_payload.strip()
          self.enforce(
 -            untrusted_update_count.isdigit(),
 -            reason="Update count is not a digit",
-+            untrusted_update_count.isascii() and untrusted_update_count.isdigit() and len(untrusted_update_count) <= 19,
++            untrusted_update_count.isascii()
++            and untrusted_update_count.isdigit()
++            and len(untrusted_update_count) <= 19,
 +            reason="Update count is not a valid bounded digit string",
          )
          # now sanitized
          update_count = int(untrusted_update_count)
 diff --git a/qubes/backup.py b/qubes/backup.py
-index 37459d2..ae71f56 100644
+index 59f4d08..87bf7e4 100644
 --- a/qubes/backup.py
 +++ b/qubes/backup.py
-@@ -215,6 +215,8 @@ async def launch_scrypt(action, input_name, output_name, passphrase):
+@@ -214,6 +214,10 @@ async def launch_scrypt(action, input_name, output_name, passphrase):
      :type passphrase: bytes
      :return: subprocess.Popen object
      """
 +    if any(b < 0x20 or b == 0x7F for b in passphrase):
-+        raise qubes.exc.QubesException("Passphrase must not contain ASCII control characters")
++        raise qubes.exc.QubesException(
++            "Passphrase must not contain ASCII control characters"
++        )
      command_line = ["scrypt", action, input_name, output_name]
      p, pty = await launch_proc_with_pty(
          command_line,
 diff --git a/qubes/ext/audio.py b/qubes/ext/audio.py
-index f181e86..d15e7e3 100644
+index f181e86..6c33e34 100644
 --- a/qubes/ext/audio.py
 +++ b/qubes/ext/audio.py
 @@ -18,10 +18,14 @@
@@ -124,14 +131,21 @@ index f181e86..d15e7e3 100644
  
  class AUDIO(qubes.ext.Extension):
      # pylint: disable=unused-argument
-@@ -84,13 +88,19 @@ class AUDIO(qubes.ext.Extension):
+@@ -84,13 +88,32 @@ class AUDIO(qubes.ext.Extension):
                  "{}".format(", ".join(vm.name for vm in attached_vms)),
              )
  
 +    @qubes.ext.handler("property-pre-set:audiovm")
-+    def on_property_pre_set(self, subject, event, name, newvalue, oldvalue=None):
-+        if newvalue is not None and any(c not in _TAG_ALLOWED for c in newvalue.name):
-+            raise qubes.exc.QubesValueError(f"AudioVM name '{newvalue.name}' contains characters not allowed in tags")
++    def on_property_pre_set(
++        self, subject, event, name, newvalue, oldvalue=None
++    ):
++        if newvalue is not None and any(
++            c not in _TAG_ALLOWED for c in newvalue.name
++        ):
++            raise qubes.exc.QubesValueError(
++                f"AudioVM name '{newvalue.name}' contains characters "
++                "not allowed in tags"
++            )
 +
      @qubes.ext.handler("domain-init", "domain-load")
      def on_domain_init_load(self, vm, event):
@@ -141,36 +155,50 @@ index f181e86..d15e7e3 100644
 -                    vm, event, name="audiovm", newvalue=vm.audiovm
 -                )
 +                try:
-+                    self.on_property_set(vm, event, name="audiovm", newvalue=vm.audiovm)
++                    self.on_property_set(
++                        vm, event, name="audiovm", newvalue=vm.audiovm
++                    )
 +                except ValueError as err:
-+                    vm.log.error("Cannot set audiovm tag for '%s': %s", vm.audiovm.name, err)
++                    vm.log.error(
++                        "Cannot set audiovm tag for '%s': %s",
++                        vm.audiovm.name,
++                        err,
++                    )
  
      @qubes.ext.handler("property-reset:audiovm")
      def on_property_reset(self, subject, event, name, oldvalue=None):
 diff --git a/qubes/ext/block.py b/qubes/ext/block.py
-index f3cbe4c..5bfff20 100644
+index f3cbe4c..bd6a850 100644
 --- a/qubes/ext/block.py
 +++ b/qubes/ext/block.py
-@@ -225,6 +225,8 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
+@@ -225,6 +225,10 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
              devclass = "usb" if sep == ":" else "block"
              if not parent_ident:
                  return None
-+            if devclass == "block" and (parent_ident == self.port_id or not name_re.match(parent_ident)):
++            if devclass == "block" and (
++                parent_ident == self.port_id or not name_re.match(parent_ident)
++            ):
 +                return None
              try:
                  self._parent = self.backend_domain.devices[devclass][
                      parent_ident
-@@ -266,25 +268,36 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
+@@ -266,25 +270,44 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
                  return True
          return False
  
 -    @property  # type: ignore[misc]
 -    def device_id(self) -> str:
--        """
++    def resolve_device_id(self, visited: set) -> str:
+         """
 -        Get identification of a device not related to port.
--        """
-+    def _resolve_device_id(self, visited: set) -> str:
-+        key = (self.backend_domain.name if self.backend_domain else None, self.port_id)
++        Get :py:attr:`device_id`, without following parent devices that
++        are already in *visited* (a set of (backend name, port id) pairs,
++        updated in place), so that a loop of parent devices ends.
+         """
++        key = (
++            self.backend_domain.name if self.backend_domain else None,
++            self.port_id,
++        )
 +        if key in visited:
 +            return ""
 +        visited.add(key)
@@ -185,7 +213,7 @@ index f3cbe4c..5bfff20 100644
 +            if p_key not in visited:
 +                p_info = p.backend_domain.devices[p.devclass][p.port_id]
 +                if isinstance(p_info, BlockDevice):
-+                    parent_identity = p_info._resolve_device_id(visited)
++                    parent_identity = p_info.resolve_device_id(visited)
 +                else:
 +                    parent_identity = p_info.device_id
 +                if p.devclass == "usb":
@@ -202,13 +230,13 @@ index f3cbe4c..5bfff20 100644
 +        """
 +        Get identification of a device not related to port.
 +        """
-+        return self._resolve_device_id(set())
++        return self.resolve_device_id(set())
 +
      def _get_possible_partition_number(self) -> Optional[int]:
          """
          If the device is partition return partition number.
 diff --git a/qubes/ext/gui.py b/qubes/ext/gui.py
-index 0b124a7..a504819 100644
+index 0b124a7..456cad3 100644
 --- a/qubes/ext/gui.py
 +++ b/qubes/ext/gui.py
 @@ -22,10 +22,13 @@
@@ -225,16 +253,21 @@ index 0b124a7..a504819 100644
  
  class GUI(qubes.ext.Extension):
      # pylint: disable=too-few-public-methods,unused-argument
-@@ -68,6 +71,8 @@ class GUI(qubes.ext.Extension):
+@@ -68,6 +71,13 @@ class GUI(qubes.ext.Extension):
          self, subject, event, name, newvalue, oldvalue=None
      ):
          # pylint: disable=unused-argument
-+        if newvalue is not None and any(c not in _TAG_ALLOWED for c in newvalue.name):
-+            raise qubes.exc.QubesValueError(f"GuiVM name '{newvalue.name}' contains characters not allowed in tags")
++        if newvalue is not None and any(
++            c not in _TAG_ALLOWED for c in newvalue.name
++        ):
++            raise qubes.exc.QubesValueError(
++                f"GuiVM name '{newvalue.name}' contains characters "
++                "not allowed in tags"
++            )
          if self.displays_itself(subject, newvalue, subject.app.default_guivm):
              raise qubes.exc.QubesValueError("Loops in guivm are unsupported")
  
-@@ -127,7 +132,13 @@ class GUI(qubes.ext.Extension):
+@@ -127,7 +137,15 @@ class GUI(qubes.ext.Extension):
              return
          if newvalue:
              guivm = "guivm-" + newvalue.name
@@ -243,48 +276,65 @@ index 0b124a7..a504819 100644
 +                subject.tags.add(guivm)
 +            except ValueError as err:
 +                if event in ("domain-init", "domain-load"):
-+                    subject.log.error("Cannot set guivm tag for '%s': %s", newvalue.name, err)
++                    subject.log.error(
++                        "Cannot set guivm tag for '%s': %s", newvalue.name, err
++                    )
 +                else:
 +                    raise
  
      @qubes.ext.handler("property-set:default_guivm", system=True)
      def on_property_set_default_guivm(
 diff --git a/qubes/ext/relay.py b/qubes/ext/relay.py
-index d4f5b58..a6e5bc7 100644
+index d4f5b58..3c71e87 100644
 --- a/qubes/ext/relay.py
 +++ b/qubes/ext/relay.py
-@@ -17,7 +17,11 @@
+@@ -17,9 +17,13 @@
  # License along with this library; if not, see <https://www.gnu.org/licenses/>.
  #
  
 +import string
 +import qubes.exc
  import qubes.ext
-+
-+_TAG_ALLOWED = frozenset(string.ascii_letters + string.digits + "_-")
  import qubes.vm.remotevm
  
++_TAG_ALLOWED = frozenset(string.ascii_letters + string.digits + "_-")
++
  
-@@ -29,7 +33,10 @@ class Relay(qubes.ext.Extension):
+ class Relay(qubes.ext.Extension):
+     # pylint: disable=unused-argument
+@@ -29,7 +33,14 @@ class Relay(qubes.ext.Extension):
              getattr(vm, "relayvm", None)
              and "relayvm-" + vm.relayvm.name not in vm.tags
          ):
 -            self.on_property_set(vm, event, name="relayvm", newvalue=vm.relayvm)
 +            try:
-+                self.on_property_set(vm, event, name="relayvm", newvalue=vm.relayvm)
++                self.on_property_set(
++                    vm, event, name="relayvm", newvalue=vm.relayvm
++                )
 +            except ValueError as err:
-+                vm.log.error("Cannot set relayvm tag for '%s': %s", vm.relayvm.name, err)
++                vm.log.error(
++                    "Cannot set relayvm tag for '%s': %s", vm.relayvm.name, err
++                )
  
      @qubes.ext.handler("domain-start")
      def on_domain_start(self, vm, event, **kwargs):
-@@ -41,6 +48,11 @@ class Relay(qubes.ext.Extension):
+@@ -41,6 +52,20 @@ class Relay(qubes.ext.Extension):
                      f"/remote/{domain.name}", domain.remote_name or domain.name
                  )
  
-+    @qubes.ext.handler("property-pre-set:relayvm", vm=qubes.vm.remotevm.RemoteVM)
-+    def on_property_pre_set(self, subject, event, name, newvalue, oldvalue=None):
-+        if newvalue is not None and any(c not in _TAG_ALLOWED for c in newvalue.name):
-+            raise qubes.exc.QubesValueError(f"RelayVM name '{newvalue.name}' contains characters not allowed in tags")
++    @qubes.ext.handler(
++        "property-pre-set:relayvm", vm=qubes.vm.remotevm.RemoteVM
++    )
++    def on_property_pre_set(
++        self, subject, event, name, newvalue, oldvalue=None
++    ):
++        if newvalue is not None and any(
++            c not in _TAG_ALLOWED for c in newvalue.name
++        ):
++            raise qubes.exc.QubesValueError(
++                f"RelayVM name '{newvalue.name}' contains characters "
++                "not allowed in tags"
++            )
 +
      @qubes.ext.handler("property-reset:relayvm", vm=qubes.vm.remotevm.RemoteVM)
      def on_property_reset(self, subject, event, name, oldvalue=None):
@@ -307,10 +357,10 @@ index 8289b92..a69d903 100644
  
 diff --git a/qubes/tests/test_security_hardening.py b/qubes/tests/test_security_hardening.py
 new file mode 100644
-index 0000000..ede246f
+index 0000000..c169074
 --- /dev/null
 +++ b/qubes/tests/test_security_hardening.py
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,150 @@
 +import asyncio  # noqa: ANYIO_OK
 +import os, pathlib, subprocess, tempfile
 +import unittest.mock as mock
@@ -321,11 +371,13 @@ index 0000000..ede246f
 +import qubes.vm.dispvm as dispvm_mod
 +import qubes.vm.mix.dvmtemplate as dvm_mod
 +
++
 +def test_m1_oversized_meminfo_rejected_no_overflow():
 +    assert algo.sanitize_and_parse_meminfo("1024") == 1024 * 1024
 +    assert algo.sanitize_and_parse_meminfo("9" * 310) is None
 +    assert algo.sanitize_and_parse_meminfo("1" * 17) is None
-+    assert algo.sanitize_and_parse_meminfo(chr(0xb2) + chr(0xb3)) is None
++    assert algo.sanitize_and_parse_meminfo(chr(0xB2) + chr(0xB3)) is None
++
 +
 +def test_m2_dotted_guivm_audiovm_relayvm_rejected_and_load_safe():
 +    dotted = mock.MagicMock()
@@ -338,31 +390,44 @@ index 0000000..ede246f
 +    subj.app.default_guivm = None
 +    gui_ext = qubes.ext.gui.GUI()
 +    with pytest.raises(qubes.exc.QubesValueError):
-+        gui_ext.on_property_pre_set(subj, "property-pre-set:guivm", "guivm", dotted)
++        gui_ext.on_property_pre_set(
++            subj, "property-pre-set:guivm", "guivm", dotted
++        )
 +    audio_ext = qubes.ext.audio.AUDIO()
 +    with pytest.raises(qubes.exc.QubesValueError):
-+        audio_ext.on_property_pre_set(subj, "property-pre-set:audiovm", "audiovm", dotted)
++        audio_ext.on_property_pre_set(
++            subj, "property-pre-set:audiovm", "audiovm", dotted
++        )
 +    relay_ext = qubes.ext.relay.Relay()
 +    with pytest.raises(qubes.exc.QubesValueError):
-+        relay_ext.on_property_pre_set(subj, "property-pre-set:relayvm", "relayvm", dotted)
++        relay_ext.on_property_pre_set(
++            subj, "property-pre-set:relayvm", "relayvm", dotted
++        )
++
 +    class StrictTags(set):
 +        def add(self, elem):
 +            if "." in elem:
 +                raise ValueError("Invalid character in tag")
 +            super().add(elem)
++
 +    subj.tags = StrictTags()
 +    subj.audiovm = dotted
 +    subj.relayvm = dotted
 +    audio_ext.on_domain_init_load(subj, "domain-load")
 +    relay_ext.on_domain_init_load(subj, "domain-load")
 +
++
 +def test_m3_property_sanitize_rejects_xml_breaking_controls():
 +    prop = qubes.property("kernelopts", type=str)
 +    assert prop.sanitize(untrusted_newvalue=b"quiet splash") == "quiet splash"
-+    assert prop.sanitize(untrusted_newvalue=b"quiet\tsplash\n") == "quiet\tsplash\n"
-+    for code in (0x0b, 0x0c, 0x00, 0x07, 0x1f, 0x7f):
++    assert (
++        prop.sanitize(untrusted_newvalue=b"quiet\tsplash\n")
++        == "quiet\tsplash\n"
++    )
++    for code in (0x0B, 0x0C, 0x00, 0x07, 0x1F, 0x7F):
 +        with pytest.raises(qubes.exc.QubesValueError):
 +            prop.sanitize(untrusted_newvalue=b"a" + bytes([code]) + b"b")
++
 +
 +def test_m4_cyclic_block_device_parent_terminates():
 +    backend = mock.MagicMock()
@@ -375,11 +440,14 @@ index 0000000..ede246f
 +    backend.untrusted_qdb.read.side_effect = lambda k: qdb.get(k)
 +    devs = {}
 +    for pid in ("sda", "sdb", "sdc"):
-+        devs[pid] = qubes.ext.block.BlockDevice(qubes.ext.block.Port(backend, pid, devclass="block"))
++        devs[pid] = qubes.ext.block.BlockDevice(
++            qubes.ext.block.Port(backend, pid, devclass="block")
++        )
 +    backend.devices = {"block": devs}
 +    assert isinstance(devs["sda"].device_id, str)
 +    assert isinstance(devs["sdb"].device_id, str)
 +    assert isinstance(devs["sdc"].device_id, str)
++
 +
 +def test_l1_digit_strings_bounded_to_19_digits():
 +    huge = "9" * 5000
@@ -394,45 +462,69 @@ index 0000000..ede246f
 +    mixin.supports_preload.return_value = (True, [])
 +    with pytest.raises(qubes.exc.QubesValueError):
 +        dvm_mod.DVMTemplateMixin.on_feature_pre_set_preload_dispvm_max(
-+            mixin, "domain-feature-pre-set:preload-dispvm-max", "preload-dispvm-max", huge
++            mixin,
++            "domain-feature-pre-set:preload-dispvm-max",
++            "preload-dispvm-max",
++            huge,
 +        )
 +    api_obj = object.__new__(qubes.api.misc.QubesMiscAPI)
++
 +    def _enforce(cond, reason=""):
 +        if not cond:
 +            raise qubes.api.PermissionDenied(reason)
++
 +    api_obj.enforce = _enforce
 +    with pytest.raises(qubes.api.PermissionDenied):
 +        asyncio.run(api_obj.qubes_notify_updates(huge.encode()))
 +
++
 +def test_l2_backup_passphrase_rejects_pty_control_bytes():
-+    for b in (0x15, 0x03, 0x7f, 0x00, 0x0a):
++    for b in (0x15, 0x03, 0x7F, 0x00, 0x0A):
 +        with pytest.raises(qubes.exc.QubesException):
-+            asyncio.run(qubes.backup.launch_scrypt("enc", "-", "-", b"a" + bytes([b]) + b"b"))
++            asyncio.run(
++                qubes.backup.launch_scrypt(
++                    "enc", "-", "-", b"a" + bytes([b]) + b"b"
++                )
++            )
++
 +
 +def test_l3_connect_tcp_rejects_octal_hex_and_arithmetic():
-+    script = pathlib.Path(__file__).resolve().parents[2] / "qubes-rpc" / "qubes.ConnectTCP"
++    script = (
++        pathlib.Path(__file__).resolve().parents[2]
++        / "qubes-rpc"
++        / "qubes.ConnectTCP"
++    )
 +    with tempfile.TemporaryDirectory() as td:
 +        fake_socat = pathlib.Path(td) / "socat"
 +        fake_socat.write_text("#!/bin/sh\necho SOCAT_ARGS:$*\n")
 +        fake_socat.chmod(0o755)
 +        env = dict(os.environ, PATH=td + ":" + os.environ["PATH"])
-+        ok = subprocess.run(["bash", str(script), "22"], env=env, capture_output=True, text=True)
++        ok = subprocess.run(
++            ["bash", str(script), "22"], env=env, capture_output=True, text=True
++        )
 +        assert ok.returncode == 0 and "TCP:localhost:22" in ok.stdout
 +        for bad in ("022", "+022", "0177777", "0x16", "0", "65536", "1+1"):
-+            r = subprocess.run(["bash", str(script), bad], env=env, capture_output=True, text=True)
++            r = subprocess.run(
++                ["bash", str(script), bad],
++                env=env,
++                capture_output=True,
++                text=True,
++            )
 +            assert r.returncode != 0, f"ConnectTCP accepted {bad!r}: {r.stdout}"
 diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
-index f2ed295..0fc2331 100644
+index f2ed295..1b2906b 100644
 --- a/qubes/vm/dispvm.py
 +++ b/qubes/vm/dispvm.py
-@@ -82,7 +82,11 @@ def get_preload_max(qube) -> int | None:
+@@ -82,7 +82,13 @@ def get_preload_max(qube) -> int | None:
      :rtype: int | None
      """
      value = qube.features.get("preload-dispvm-max", None)
 -    return int(value) if value else value
 +    if not value:
 +        return value
-+    if isinstance(value, str) and (not value.isascii() or not value.isdigit() or len(value) > 19):
++    if isinstance(value, str) and (
++        not value.isascii() or not value.isdigit() or len(value) > 19
++    ):
 +        return None
 +    return int(value)
  
@@ -458,97 +550,38 @@ index 523c6a5..02e4bd9 100644
 2.43.0
 
 
-From 8a2166633f9e24e12646864a3247e966f6c89ba4 Mon Sep 17 00:00:00 2001
-From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
-Date: Mon, 30 Nov 2026 15:01:25 +0000
-Subject: [PATCH 2/2] security(core-admin): harden paranoid restore policy, fix
- dead net.fake-* validation handlers, and invalidate stale preloaded DispVMs
- on firewall/tag changes
+From db6711cbd3d055882cb269f41963d5b8a0b8cf62 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 18:50:31 +0000
+Subject: [PATCH 2/4] dispvm: discard preloaded disposables with outdated
+ firewall or tags
+
+A preloaded disposable copies the firewall rules and the tags of its
+disposable template when it is created. is_preload_outdated() did not
+compare them, so after the firewall or the tags of the template were
+changed, request_preload() still handed out preloaded disposables with
+the old rules and tags. Compare the firewall rules and the tags (except
+the per-qube created-by-, guivm- and audiovm- tags), so that
+request_preload() discards such a disposable instead of handing it out.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- .../85-admin-backup-restore.policy            | 17 +++++
- qubes/tests/test_cross_software_hardening.py  | 74 +++++++++++++++++++
- qubes/vm/dispvm.py                            | 12 +++
- qubes/vm/mix/net.py                           | 58 ++++++++++-----
- 4 files changed, 141 insertions(+), 20 deletions(-)
+ qubes/tests/test_cross_software_hardening.py | 46 ++++++++++++++++++++
+ qubes/vm/dispvm.py                           | 24 ++++++++--
+ 2 files changed, 67 insertions(+), 3 deletions(-)
  create mode 100644 qubes/tests/test_cross_software_hardening.py
 
-diff --git a/qubes-rpc-policy/85-admin-backup-restore.policy b/qubes-rpc-policy/85-admin-backup-restore.policy
-index 42b8c33..71cab35 100644
---- a/qubes-rpc-policy/85-admin-backup-restore.policy
-+++ b/qubes-rpc-policy/85-admin-backup-restore.policy
-@@ -14,6 +14,23 @@ admin.vm.List                              *   @tag:backup-restore-mgmt @anyvm
- admin.vm.property.Get  +provides_network       @tag:backup-restore-mgmt @anyvm               allow target=dom0
- admin.vm.property.Get  +template_for_dispvms   @tag:backup-restore-mgmt @anyvm               allow target=dom0
- 
-+## Block untrusted paranoid-restore DispVM from escalating restored qubes with privileged tags/features/properties
-+admin.vm.tag.Set      +backup-restore-mgmt        @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.tag.Set      +backup-restore-storage     @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.tag.Set      +backup-restore-in-progress @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.tag.Set      +anon-gateway               @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.tag.Set      +whonix-updatevm            @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.feature.Set  +internal                   @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.feature.Set  +whonix-gw                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.feature.Set  +whonix-ws                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.feature.Set  +net.fake-ip                @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.feature.Set  +net.fake-gateway           @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.feature.Set  +net.fake-netmask           @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.property.Set +autostart                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.property.Set +virt_mode                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.property.Set +kernel                     @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+admin.vm.property.Set +provides_network           @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-+
- ## Allow it to configure just created qubes
- admin.vm.feature.Set            *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
- admin.vm.firewall.Set           *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
 diff --git a/qubes/tests/test_cross_software_hardening.py b/qubes/tests/test_cross_software_hardening.py
 new file mode 100644
-index 0000000..cf50568
+index 0000000..cd17025
 --- /dev/null
 +++ b/qubes/tests/test_cross_software_hardening.py
-@@ -0,0 +1,74 @@
-+"""Behavioral regression tests for XSW-01 (paranoid restore policy), XSW-02 (net.fake-ip), and XSW-06 (DispVM preload firewall/tags)."""
-+import pathlib
+@@ -0,0 +1,46 @@
++"""Behavioral regression test for XSW-06 (DispVM preload firewall/tags)."""
++
 +import types
-+import pytest
-+import qubes.exc
-+import qubes.features
 +import qubes.vm.qubesvm
-+from qubes.vm.mix.net import NetVMMixin
 +from qubes.vm.dispvm import DispVM
-+
-+
-+class DummyNetVM(NetVMMixin):
-+    connected_vms = []
-+
-+    def __init__(self):
-+        super().__init__()
-+        self.events_enabled = True
-+        self.features = qubes.features.Features(self)
-+
-+
-+def test_xsw02_net_fake_ip_validation_fires_and_blocks_nft_injection():
-+    vm = DummyNetVM()
-+    with pytest.raises(qubes.exc.QubesValueError):
-+        vm.features["net.fake-ip"] = "10.0.0.1 accept; } #"
-+    with pytest.raises(qubes.exc.QubesValueError):
-+        vm.features["net.fake-gateway"] = "10.0.0.1\ntable inet evil {}"
-+    with pytest.raises(qubes.exc.QubesValueError):
-+        vm.features["net.fake-netmask"] = "99"
-+    vm.features["net.fake-ip"] = "192.168.1.128"
-+    assert vm.features["net.fake-ip"] == "192.168.1.128"
-+    vm.features["net.fake-ip"] = ""
-+    assert vm.features["net.fake-ip"] == ""
-+
-+
-+def test_xsw01_paranoid_restore_policy_denies_privileged_tags_and_props():
-+    pol = (pathlib.Path(__file__).resolve().parents[2] / "qubes-rpc-policy/85-admin-backup-restore.policy").read_text()
-+    idx_allow_tag = pol.index("admin.vm.tag.Set                *")
-+    idx_deny_mgmt = pol.index("admin.vm.tag.Set      +backup-restore-mgmt")
-+    assert idx_deny_mgmt < idx_allow_tag
-+    assert "admin.vm.property.Set +autostart" in pol
-+    assert "admin.vm.feature.Set  +net.fake-ip" in pol
 +
 +
 +def test_xsw06_preload_dispvm_detects_outdated_firewall_and_tags(monkeypatch):
@@ -558,10 +591,16 @@ index 0000000..cf50568
 +        firewall = None
 +        tags = None
 +        volumes = None
++
 +        def __init__(self):
-+            self.volumes = {"private": types.SimpleNamespace(size=1024, is_outdated=lambda: False)}
++            self.volumes = {
++                "private": types.SimpleNamespace(
++                    size=1024, is_outdated=lambda: False
++                )
++            }
 +            self.firewall = types.SimpleNamespace(rules=["allow-all"])
 +            self.tags = {"created-by-dom0", "anon-vm"}
++
 +        def property_dict(self):
 +            return {}
 +
@@ -573,7 +612,9 @@ index 0000000..cf50568
 +        tags={"anon-vm"},
 +        property_dict=lambda: {},
 +    )
-+    monkeypatch.setattr(qubes.vm.qubesvm, "get_active_template", lambda _self: tpl)
++    monkeypatch.setattr(
++        qubes.vm.qubesvm, "get_active_template", lambda _self: tpl
++    )
 +    assert dvm.is_preload_outdated() == {"firewall": ["rules"]}
 +
 +    tpl.firewall.rules = ["allow-all"]
@@ -583,33 +624,171 @@ index 0000000..cf50568
 +    tpl.tags = {"anon-vm"}
 +    assert dvm.is_preload_outdated() == {}
 diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
-index 0fc2331..4745286 100644
+index 1b2906b..b74e45c 100644
 --- a/qubes/vm/dispvm.py
 +++ b/qubes/vm/dispvm.py
-@@ -597,6 +597,18 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+@@ -599,6 +599,25 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
                  differed["volumes_outdated"] = [vol_name]
                  return differed
  
-+        if hasattr(self, "firewall") and hasattr(appvm, "firewall"):
-+            if self.firewall.rules != appvm.firewall.rules:
-+                differed["firewall"] = ["rules"]
-+                return differed
-+
-+        ignored_prefixes = ("created-by-", "guivm-", "audiovm-")
-+        self_tags = {t for t in self.tags if not t.startswith(ignored_prefixes)}
-+        appvm_tags = {t for t in appvm.tags if not t.startswith(ignored_prefixes)}
-+        if self_tags != appvm_tags:
-+            differed["tags"] = sorted(self_tags ^ appvm_tags)
++        if (
++            hasattr(self, "firewall")
++            and hasattr(appvm, "firewall")
++            and self.firewall.rules != appvm.firewall.rules
++        ):
++            differed["firewall"] = ["rules"]
++        else:
++            ignored_prefixes = ("created-by-", "guivm-", "audiovm-")
++            self_tags = {
++                t for t in self.tags if not t.startswith(ignored_prefixes)
++            }
++            appvm_tags = {
++                t for t in appvm.tags if not t.startswith(ignored_prefixes)
++            }
++            if self_tags != appvm_tags:
++                differed["tags"] = sorted(self_tags ^ appvm_tags)
++        if differed:
 +            return differed
 +
          appvm_props = appvm.property_dict()
          props = self.property_dict()
          differed_props = [
+@@ -607,10 +626,9 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+             if k not in PRELOAD_OUTDATED_IGNORED_PROPERTIES
+             and getattr(self, k, None) != getattr(appvm, k, None)
+         ]
+-        if not differed_props:
+-            return differed
+         # Not using any() cause it is nice to know the property for debugging.
+-        differed["properties"] = differed_props
++        if differed_props:
++            differed["properties"] = differed_props
+         return differed
+ 
+     @qubes.events.handler("domain-load")
+-- 
+2.43.0
+
+
+From 10f2d451c15f330952c9002984afd8f71ee8f982 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 18:50:31 +0000
+Subject: [PATCH 3/4] net: make the net.fake-* and ipv6 feature handlers run
+
+The handlers that validate net.fake-ip, net.fake-gateway and
+net.fake-netmask, and the ones that announce visible_ip and visible_ip6
+changes, listened for "feature-pre-set:" and "feature-set:" events with
+name/newvalue arguments. Features fires "domain-feature-pre-set:",
+"domain-feature-set:" and "domain-feature-delete:" events with
+feature/value arguments, so none of these handlers ever ran: any
+printable value was accepted, and no property-reset event was sent.
+
+Listen for the events that are actually fired, raise QubesValueError
+for an invalid value (an empty value still means "not set"), keep the
+0-24 limit for a numeric netmask, and also announce the change when
+net.fake-ip or ipv6 is removed.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/tests/vm/mix/net.py | 72 +++++++++++++++++++++++++++++++++++++++
+ qubes/vm/mix/net.py       | 66 ++++++++++++++++++++++++-----------
+ 2 files changed, 118 insertions(+), 20 deletions(-)
+
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 9b1f891..7faeb1b 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -346,6 +346,58 @@ class TC_00_NetVMMixin(
+         self.assertPropertyInvalidValue(vm, "ip", "1111.2222.3333.4444")
+         # TODO: implement and add here: 0.0.0.0, 333.333.333.333
+ 
++    def test_152_fake_ip_features(self):
++        vm = self.get_vm()
++        self.setup_netvms(vm)
++        for feature, value in (
++            ("net.fake-ip", "abcd"),
++            ("net.fake-ip", "10.0.0.1 accept; } #"),
++            ("net.fake-gateway", "10.0.0.1\ntable inet evil {}"),
++            ("net.fake-netmask", "a.b.c.d"),
++            ("net.fake-netmask", "99"),
++            ("net.fake-netmask", "25"),
++        ):
++            with self.subTest(feature=feature, value=value):
++                with self.assertRaises(qubes.exc.QubesValueError):
++                    vm.features[feature] = value
++                self.assertNotIn(feature, vm.features)
++        vm.features["net.fake-ip"] = "192.168.1.128"
++        vm.features["net.fake-gateway"] = "192.168.1.1"
++        vm.features["net.fake-netmask"] = "24"
++        self.assertEqual(vm.visible_ip, "192.168.1.128")
++        self.assertEqual(vm.visible_gateway, "192.168.1.1")
++        self.assertEqual(vm.visible_netmask, "24")
++        vm.features["net.fake-netmask"] = "255.255.255.0"
++        self.assertEqual(vm.visible_netmask, "255.255.255.0")
++        # an empty value means no fake address
++        vm.features["net.fake-ip"] = ""
++        self.assertEqual(vm.visible_ip, vm.ip)
++
++    def test_153_fake_ip_feature_reset(self):
++        vm = self.get_vm()
++        self.setup_netvms(vm)
++        reset_ip = mock.Mock(return_value=None)
++        reset_gateway = mock.Mock(return_value=None)
++        self.netvm1.add_handler("property-reset:visible_ip", reset_ip)
++        vm.add_handler("property-reset:visible_gateway", reset_gateway)
++
++        self.netvm1.features["net.fake-ip"] = "192.168.1.1"
++        self.assertEqual(vm.visible_gateway, "192.168.1.1")
++        reset_ip.assert_called_once()
++        reset_gateway.assert_called_once()
++        reset_ip.reset_mock()
++        reset_gateway.reset_mock()
++
++        # same value again: nothing changed
++        self.netvm1.features["net.fake-ip"] = "192.168.1.1"
++        reset_ip.assert_not_called()
++        reset_gateway.assert_not_called()
++
++        del self.netvm1.features["net.fake-ip"]
++        self.assertEqual(vm.visible_gateway, self.netvm1.ip)
++        reset_ip.assert_called_once()
++        reset_gateway.assert_called_once()
++
+     def test_160_ip6(self):
+         vm = self.get_vm()
+         self.setup_netvms(vm)
+@@ -370,6 +422,26 @@ class TC_00_NetVMMixin(
+             vm, "ip", "1:2:3:4:5:6:7:8:0:a:b:c:d:e:f:0"
+         )
+ 
++    def test_162_ip6_feature_reset(self):
++        vm = self.get_vm()
++        self.setup_netvms(vm)
++        reset_ip6 = mock.Mock(return_value=None)
++        reset_gateway6 = mock.Mock(return_value=None)
++        self.netvm1.add_handler("property-reset:visible_ip6", reset_ip6)
++        vm.add_handler("property-reset:visible_gateway6", reset_gateway6)
++
++        self.netvm1.features["ipv6"] = True
++        self.assertIsNotNone(vm.visible_gateway6)
++        reset_ip6.assert_called_once()
++        reset_gateway6.assert_called_once()
++        reset_ip6.reset_mock()
++        reset_gateway6.reset_mock()
++
++        del self.netvm1.features["ipv6"]
++        self.assertIsNone(vm.visible_gateway6)
++        reset_ip6.assert_called_once()
++        reset_gateway6.assert_called_once()
++
+     def test_170_provides_network_netvm(self):
+         vm = self.get_vm()
+         vm2 = self.get_vm("test2", qid=3)
 diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
-index 56fbf29..615fcea 100644
+index 56fbf29..a2d787e 100644
 --- a/qubes/vm/mix/net.py
 +++ b/qubes/vm/mix/net.py
-@@ -684,37 +684,55 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -684,37 +684,60 @@ class NetVMMixin(qubes.events.Emitter):
                  "property-reset:visible_gateway6", name="visible_gateway6"
              )
  
@@ -669,33 +848,173 @@ index 56fbf29..615fcea 100644
 +                raise qubes.exc.QubesValueError(
 +                    f"Invalid IPv4 netmask for {feature}: {value!r}"
 +                ) from err
-+        elif not 0 <= int(value) <= 32:
++        elif not 0 <= int(value) <= 24:
              raise qubes.exc.QubesValueError("Invalid netmask value")
  
 -    @qubes.events.handler("feature-set:net.fake-ip")
 -    def on_feature_set_net_fake_ip(self, event, name, newvalue, oldvalue=None):
-+    @qubes.events.handler("domain-feature-set:net.fake-ip")
-+    def on_feature_set_net_fake_ip(self, event, feature, value, oldvalue=None):
++    @qubes.events.handler(
++        "domain-feature-set:net.fake-ip", "domain-feature-delete:net.fake-ip"
++    )
++    def on_feature_set_net_fake_ip(
++        self, event, feature, value=None, oldvalue=None
++    ):
          # pylint: disable=unused-argument
 -        if oldvalue == newvalue:
-+        if oldvalue == value:
++        # a deleted feature has no value to compare with
++        if event.startswith("domain-feature-set:") and oldvalue == value:
              return
          self.fire_event("property-reset:visible_ip", name="visible_ip")
          for vm in self.connected_vms:
-@@ -722,10 +740,10 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -722,10 +745,13 @@ class NetVMMixin(qubes.events.Emitter):
                  "property-reset:visible_gateway", name="visible_gateway"
              )
  
 -    @qubes.events.handler("feature-set:ipv6")
 -    def on_feature_set_ipv6(self, event, name, newvalue, oldvalue=None):
-+    @qubes.events.handler("domain-feature-set:ipv6")
-+    def on_feature_set_ipv6(self, event, feature, value, oldvalue=None):
++    @qubes.events.handler(
++        "domain-feature-set:ipv6", "domain-feature-delete:ipv6"
++    )
++    def on_feature_set_ipv6(self, event, feature, value=None, oldvalue=None):
          # pylint: disable=unused-argument
 -        if oldvalue == newvalue:
-+        if oldvalue == value:
++        # a deleted feature has no value to compare with
++        if event.startswith("domain-feature-set:") and oldvalue == value:
              return
          self.fire_event("property-reset:visible_ip6", name="visible_ip6")
          for vm in self.connected_vms:
+-- 
+2.43.0
+
+
+From 2a68bab0d3d6d188b0bf08c0cbbcb3e71eb50115 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 18:50:31 +0000
+Subject: [PATCH 4/4] ext/admin: let only dom0 change backup-restore-* tags
+
+qvm-backup-restore --paranoid-mode restores an untrusted backup inside a
+DisposableVM tagged backup-restore-mgmt. 85-admin-backup-restore.policy
+allows that DisposableVM to set any tag on the qubes it creates (tagged
+backup-restore-in-progress), so restoring the tags from the backup could
+put backup-restore-mgmt on a restored qube. That tag lets a qube create
+and list qubes through the Admin API, and the restore removes only
+backup-restore-in-progress when it finishes.
+
+Treat the backup-restore- prefix like the other protected tag prefixes:
+only dom0 can set or remove such tags. qvm-backup-restore manages them
+from dom0, and qubesd itself adds backup-restore-in-progress to new
+qubes through the tag-created-vm-with feature, so paranoid restores keep
+working. qvm-backup-restore logs a refused tag and continues.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/ext/admin.py       | 10 +++++++++-
+ qubes/tests/api_admin.py | 42 ++++++++++++++++++++++++++++++++++++++++
+ qubes/tests/ext_admin.py | 20 +++++++++++++++++++
+ 3 files changed, 71 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index f20cebc..80e2971 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -49,7 +49,15 @@ class JustEvaluateAllowResolution(parser.AllowResolution):
+         pass
+ 
+ 
+-PROTECTED_TAG_PREFIXES = ("created-by-", "guivm-", "audiovm-", "relayvm-")
++PROTECTED_TAG_PREFIXES = (
++    "created-by-",
++    "guivm-",
++    "audiovm-",
++    "relayvm-",
++    # paranoid backup restore tags, they grant Admin API access in
++    # 85-admin-backup-restore.policy
++    "backup-restore-",
++)
+ 
+ 
+ class AdminExtension(qubes.ext.Extension):
+diff --git a/qubes/tests/api_admin.py b/qubes/tests/api_admin.py
+index 2a80c9d..193afe3 100644
+--- a/qubes/tests/api_admin.py
++++ b/qubes/tests/api_admin.py
+@@ -3872,6 +3872,48 @@ updatevm default=True type=vm \n""".format(maxmem=self.app.maxmem)
+         self.assertNotIn("", self.vm.tags)
+         self.assertFalse(self.app.save.called)
+ 
++    @unittest.mock.patch("qubes.storage.Storage.create")
++    def test_563_tag_set_backup_restore_by_helper(self, storage_mock):
++        # paranoid backup restore: dom0 gives the restore DisposableVM
++        # the backup-restore-mgmt tag and the tag-created-vm-with feature
++        storage_mock.side_effect = self.dummy_coro
++        helper = self.app.add_new_vm(
++            "AppVM", label="red", name="test-helper", template="test-template"
++        )
++        helper.tags.add("backup-restore-mgmt")
++        helper.features["tag-created-vm-with"] = "backup-restore-in-progress"
++
++        def call_from_helper(method, dest, arg, payload=b""):
++            mgmt_obj = qubes.api.admin.QubesAdminAPI(
++                self.app, b"test-helper", method, dest, arg
++            )
++            return self.loop.run_until_complete(
++                mgmt_obj.execute(untrusted_payload=payload)
++            )
++
++        call_from_helper(
++            b"admin.vm.Create.AppVM",
++            b"dom0",
++            b"test-template",
++            b"name=test-vm2 label=red",
++        )
++        vm = self.app.domains["test-vm2"]
++        self.assertIn("created-by-test-helper", vm.tags)
++        self.assertIn("backup-restore-in-progress", vm.tags)
++
++        # tags restored from the backup are still set
++        call_from_helper(b"admin.vm.tag.Set", b"test-vm2", b"tag1")
++        self.assertIn("tag1", vm.tags)
++
++        # but not those granting access in 85-admin-backup-restore.policy
++        for tag in ("backup-restore-mgmt", "backup-restore-storage"):
++            with self.subTest(tag=tag):
++                with self.assertRaises(qubes.exc.PermissionDenied):
++                    call_from_helper(
++                        b"admin.vm.tag.Set", b"test-vm2", tag.encode()
++                    )
++                self.assertNotIn(tag, vm.tags)
++
+     def test_570_firewall_get(self):
+         self.vm.firewall.save = unittest.mock.Mock()
+         value = self.call_mgmt_func(b"admin.vm.firewall.Get", b"test-vm1", b"")
+diff --git a/qubes/tests/ext_admin.py b/qubes/tests/ext_admin.py
+index 9f80610..c3363d9 100644
+--- a/qubes/tests/ext_admin.py
++++ b/qubes/tests/ext_admin.py
+@@ -84,3 +84,23 @@ class TC_50_Admin(qubes.tests.QubesTestCase):
+         self.ext.on_tag_set_or_remove(
+             "test-vm1", "admin-permission:admin.vm.tag.Set", "work"
+         )
++
++    def test_002_backup_restore_tags_permission(self):
++        dom0 = mock.MagicMock(spec=qubes.vm.adminvm.AdminVM)
++        for tag in (
++            "backup-restore-mgmt",
++            "backup-restore-in-progress",
++            "backup-restore-storage",
++        ):
++            for event in (
++                "admin-permission:admin.vm.tag.Set",
++                "admin-permission:admin.vm.tag.Remove",
++            ):
++                with self.subTest(tag=tag, event=event):
++                    # the paranoid restore DisposableVM cannot change them
++                    with self.assertRaises(qubes.exc.PermissionDenied):
++                        self.ext.on_tag_set_or_remove(
++                            "disp-backup-restore", event, tag
++                        )
++                    # qvm-backup-restore --paranoid-mode in dom0 can
++                    self.ext.on_tag_set_or_remove(dom0, event, tag)
 -- 
 2.43.0
 

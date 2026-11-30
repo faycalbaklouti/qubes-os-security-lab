@@ -1,5 +1,7 @@
 # Advisories
 
+> **Second review pass (30 November 2026):** no finding meets the bar for a Qubes Security Bulletin, so nothing in [`01-in-qubes-threat-model-qsb/`](01-in-qubes-threat-model-qsb/) stands as published: each file there opens with its decision. Live VPN guide results are in [`03-community-vpn-guides-leaks/`](03-community-vpn-guides-leaks/). Ranked summary: the [main README](../README.md).
+
 The findings are sorted into three folders by how they relate to the Qubes threat model. Inside each folder, file names start with a rank and a severity, so the most serious item is listed first.
 
 New here? Read the seven pages in the first folder (sorted most critical first), then [WORKAROUNDS.md](WORKAROUNDS.md) to test your own system.

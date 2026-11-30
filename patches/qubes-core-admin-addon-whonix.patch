@@ -1,15 +1,34 @@
-From 3bde67354294d67cb32a787cd10c7ed3791df29b Mon Sep 17 00:00:00 2001
+From af9bb8578b393feffd522e2822236d972bd2f46a Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:54:00 +0000
 Subject: [PATCH 1/4] fix(whonix): enforce Whonix-Gateway NetVM, restrict
  DispVM policy, fix tags and inherited whonix-default-gw
 
+Harden the Whonix extension:
+
+- Refuse to set a NetVM for a Whonix-Workstation qube, or to start one,
+  unless that NetVM is a Whonix-Gateway or reaches one through its own
+  NetVM chain (for example Workstation -> VPN qube -> sys-whonix, the
+  "Separate VPN-Gateway" setup of the Whonix documentation). The qube
+  feature whonix-allow-clearnet-netvm=1 turns the check off.
+- Let anon-vm qubes open files, URLs and applications only in disposables
+  of a DispVM template tagged anon-vm.
+- Honour whonix-gw/whonix-ws inherited from a template when resolving
+  whonix-default-gw and whonix-default-dispvm, and fall back to
+  sys-whonix only if it exists and is a Whonix-Gateway.
+- Re-apply tags when the whonix-ws/whonix-gw feature is set, and tag
+  Whonix templates whonix-updatevm.
+- Add a qubes.exc stub to test-packages so that the pylint CI job can
+  resolve the new import.
+
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  qubes-rpc-policy/80-whonix.policy |   6 +-
- qubeswhonix/__init__.py           |  38 ++++++++--
- tests/test_whonix_hardening.py    | 111 ++++++++++++++++++++++++++++++
- 3 files changed, 147 insertions(+), 8 deletions(-)
+ qubeswhonix/__init__.py           |  53 ++++++++++++-
+ test-packages/qubes/exc.py        |   2 +
+ tests/test_whonix_hardening.py    | 125 ++++++++++++++++++++++++++++++
+ 4 files changed, 179 insertions(+), 7 deletions(-)
+ create mode 100644 test-packages/qubes/exc.py
  create mode 100644 tests/test_whonix_hardening.py
 
 diff --git a/qubes-rpc-policy/80-whonix.policy b/qubes-rpc-policy/80-whonix.policy
@@ -38,7 +57,7 @@ index a237f55..8e1aa4d 100644
  qubes.StartApp        *        @tag:anon-vm      @default          ask
  qubes.StartApp        *        @tag:anon-vm      @anyvm            deny
 diff --git a/qubeswhonix/__init__.py b/qubeswhonix/__init__.py
-index 9c97fe8..16835e4 100644
+index 9c97fe8..9fbbbeb 100644
 --- a/qubeswhonix/__init__.py
 +++ b/qubeswhonix/__init__.py
 @@ -20,6 +20,7 @@
@@ -49,38 +68,42 @@ index 9c97fe8..16835e4 100644
  import qubes.ext
  import qubes.vm
  import qubes.vm.qubesvm
-@@ -52,14 +53,17 @@ class QubesWhonixExtension(qubes.ext.Extension):
+@@ -52,14 +53,20 @@ class QubesWhonixExtension(qubes.ext.Extension):
              if (
                  feature
                  and feature in app.domains
 -                and app.domains[feature].features.get("whonix-gw", None)
-+                and app.domains[feature].features.check_with_template("whonix-gw", None)
++                and app.domains[feature].features.check_with_template(
++                    "whonix-gw", None
++                )
              ):
                  # If any VM in template chain has the special feature, use it.
                  netvm = feature
 -            else:
 -                # If all fails, use hardcoded name.
--                # HARDCODED.
-+            elif (
-+                "sys-whonix" in app.domains
-+                and app.domains["sys-whonix"].features.check_with_template("whonix-gw", None)
-+            ):
++            elif "sys-whonix" in app.domains and app.domains[
++                "sys-whonix"
++            ].features.check_with_template("whonix-gw", None):
++                # If all fails, use hardcoded name, if it is a Gateway.
+                 # HARDCODED.
                  netvm = "sys-whonix"
 +            else:
 +                netvm = None
  
          if netvm is None:
              if getattr(vm, "netvm", None):
-@@ -85,7 +89,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
+@@ -85,7 +92,9 @@ class QubesWhonixExtension(qubes.ext.Extension):
              if (
                  feature
                  and feature in app.domains
 -                and app.domains[feature].features.get("whonix-ws", None)
-+                and app.domains[feature].features.check_with_template("whonix-ws", None)
++                and app.domains[feature].features.check_with_template(
++                    "whonix-ws", None
++                )
              ):
                  # If any VM in template chain has the special feature, use it.
                  default_dispvm = feature
-@@ -200,6 +204,12 @@ class QubesWhonixExtension(qubes.ext.Extension):
+@@ -200,6 +209,12 @@ class QubesWhonixExtension(qubes.ext.Extension):
              vm.tags.discard("anon-vm")
              vm.tags.discard("sdwdate-gui-client")
  
@@ -93,7 +116,7 @@ index 9c97fe8..16835e4 100644
      @qubes.ext.handler("domain-add", system=True)
      def on_domain_add(self, app, _event, vm, **_kwargs):
          """Handle new AppVM created on whonix-ws/whonix-gw template and
-@@ -231,6 +241,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
+@@ -231,6 +246,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
          Whonix-Workstation VM
          """
          # pylint: disable=unused-argument,too-many-positional-arguments
@@ -101,7 +124,7 @@ index 9c97fe8..16835e4 100644
          if not value:
              return
          self.set_ws_netvm(vm.app, vm)
-@@ -249,6 +260,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
+@@ -249,6 +265,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
          Whonix-Gateway VM
          """
          # pylint: disable=unused-argument,too-many-positional-arguments
@@ -109,32 +132,52 @@ index 9c97fe8..16835e4 100644
          if not value:
              return
          self.set_gw_dispvm(vm.app, vm)
-@@ -285,3 +297,19 @@ class QubesWhonixExtension(qubes.ext.Extension):
+@@ -285,3 +302,31 @@ class QubesWhonixExtension(qubes.ext.Extension):
          # pylint: disable=too-many-positional-arguments,unused-argument
          """Add tags to AppVMs that become based upon Whonix."""
          self.apply_tags_and_features(vm)
 +
 +    @qubes.ext.handler("property-pre-set:netvm", "domain-pre-start")
 +    def on_ws_netvm_check(self, vm, event, newvalue=None, **_kwargs):
-+        """Prevent Whonix-Workstation VMs from using a non-Whonix-Gateway NetVM."""
++        """Prevent Whonix-Workstation VMs from using a NetVM that is not a
++        Whonix-Gateway and does not connect through one."""
 +        if isinstance(vm, qubes.vm.templatevm.TemplateVM):
 +            return
 +        if not vm.features.check_with_template("whonix-ws", None):
 +            return
 +        if vm.features.get("whonix-allow-clearnet-netvm", None):
 +            return
-+        netvm = newvalue if event.startswith("property") else getattr(vm, "netvm", None)
-+        if netvm is not None and not netvm.features.check_with_template("whonix-gw", None):
-+            raise qubes.exc.QubesValueError(
-+                "Whonix-Workstation NetVM must be a Whonix-Gateway "
-+                "(set feature whonix-allow-clearnet-netvm=1 to override)"
-+            )
++        if event.startswith("property"):
++            netvm = newvalue
++        else:
++            netvm = getattr(vm, "netvm", None)
++        if netvm is None:
++            return
++        # Follow the NetVM chain, so that a Workstation behind a VPN qube
++        # that uses sys-whonix ("Separate VPN-Gateway") keeps working.
++        while netvm is not None:
++            if netvm.features.check_with_template("whonix-gw", None):
++                return
++            netvm = netvm.netvm
++        raise qubes.exc.QubesValueError(
++            "Whonix-Workstation NetVM must be a Whonix-Gateway or connect "
++            "through one (set feature whonix-allow-clearnet-netvm=1 to "
++            "override)"
++        )
+diff --git a/test-packages/qubes/exc.py b/test-packages/qubes/exc.py
+new file mode 100644
+index 0000000..28421bc
+--- /dev/null
++++ b/test-packages/qubes/exc.py
+@@ -0,0 +1,2 @@
++class QubesValueError(ValueError):
++    pass
 diff --git a/tests/test_whonix_hardening.py b/tests/test_whonix_hardening.py
 new file mode 100644
-index 0000000..dc1116d
+index 0000000..982b342
 --- /dev/null
 +++ b/tests/test_whonix_hardening.py
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,125 @@
 +import unittest
 +from pathlib import Path
 +from unittest.mock import MagicMock
@@ -215,6 +258,20 @@ index 0000000..dc1116d
 +        with self.assertRaises(qubes.exc.QubesValueError):
 +            self.ext.on_ws_netvm_check(anon, 'domain-pre-start')
 +
++    def test_w2_allows_netvm_chain_through_whonix_gateway(self):
++        # "Separate VPN-Gateway" setup: anon-vpn -> sys-vpn -> sys-whonix
++        sys_vpn = FakeVM('sys-vpn', {}, template=self.fed_tpl, netvm=self.sys_whonix, app=self.app)
++        self.app.domains['sys-vpn'] = sys_vpn
++        anon = FakeVM('anon-vpn', {}, template=self.ws_tpl, netvm=sys_vpn, app=self.app)
++        self.ext.on_ws_netvm_check(anon, 'domain-pre-start')
++        self.ext.on_ws_netvm_check(anon, 'property-pre-set:netvm', newvalue=sys_vpn)
++        # a chain that never reaches a Whonix-Gateway is still refused
++        sys_vpn.netvm = self.sys_fw
++        with self.assertRaises(qubes.exc.QubesValueError):
++            self.ext.on_ws_netvm_check(anon, 'domain-pre-start')
++        with self.assertRaises(qubes.exc.QubesValueError):
++            self.ext.on_ws_netvm_check(anon, 'property-pre-set:netvm', newvalue=sys_vpn)
++
 +    def test_w3_policy_restricts_open_dispvm_to_anon_vm_tag(self):
 +        import qrexec.exc
 +        from qrexec.policy.parser import StringPolicy, AskResolution
@@ -246,59 +303,149 @@ index 0000000..dc1116d
 +        anon2 = FakeVM('anon-bridges', {}, template=ws_tpl2, netvm=self.sys_fw, app=self.app)
 +        self.ext.set_ws_netvm(self.app, anon2)
 +        self.assertEqual(anon2.netvm, 'sys-whonix-bridges')
-\ No newline at end of file
 -- 
 2.43.0
 
 
-From 6bd9d874a0dfe042ec03ac28a750f6585c6973a0 Mon Sep 17 00:00:00 2001
+From 8a6dfac95f82345c4134a2b16165705f634f18ed Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 01:58:03 +0000
 Subject: [PATCH 2/4] security(whonix-addon): enforce Whonix netvm/dispvm when
  switching an existing qube template to whonix-ws
 
+When an AppVM is switched from a non-Whonix template to a
+Whonix-Workstation template, set its NetVM and default DispVM the same
+way as for a new Workstation qube. When it is switched to a
+Whonix-Gateway template, drop a default DispVM that is not a
+Whonix-Workstation.
+
+A switch between two Whonix templates (for example
+whonix-workstation-17 -> whonix-workstation-18), or a qube that carries
+the whonix-ws/whonix-gw feature itself, keeps the NetVM and DispVM the
+user chose, such as a VPN qube that uses sys-whonix.
+
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qubeswhonix/__init__.py | 5 +++++
- 1 file changed, 5 insertions(+)
+ qubeswhonix/__init__.py        | 24 ++++++++++++++++++++++-
+ tests/test_whonix_hardening.py | 36 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 59 insertions(+), 1 deletion(-)
 
 diff --git a/qubeswhonix/__init__.py b/qubeswhonix/__init__.py
-index 16835e4..9ca6cf2 100644
+index 9fbbbeb..c2d7675 100644
 --- a/qubeswhonix/__init__.py
 +++ b/qubeswhonix/__init__.py
-@@ -297,6 +297,11 @@ class QubesWhonixExtension(qubes.ext.Extension):
+@@ -184,6 +184,22 @@ class QubesWhonixExtension(qubes.ext.Extension):
+         if not default_dispvm.features.check_with_template("whonix-ws", None):
+             vm.default_dispvm = None
+ 
++    @staticmethod
++    def became_whonix(vm, old_template, feature):
++        """Tell whether switching *vm* from *old_template* to its current
++        template gave it *feature* (whonix-ws or whonix-gw). A switch between
++        two Whonix templates, such as an upgrade from 17 to 18, does not
++        count, and neither does a qube that sets the feature itself: their
++        NetVM and DispVM stay as the user set them."""
++        if feature in vm.features:
++            return False
++        if (
++            old_template is not None
++            and old_template.features.check_with_template(feature, None)
++        ):
++            return False
++        return bool(vm.features.check_with_template(feature, None))
++
+     def apply_tags_and_features(self, vm):
+         """Apply the appropriate tags and features to Whonix-Gateway and
+         Whonix-Workstation VMs."""
+@@ -300,8 +316,14 @@ class QubesWhonixExtension(qubes.ext.Extension):
+     ):
+         # pylint: disable=too-many-function-args
          # pylint: disable=too-many-positional-arguments,unused-argument
-         """Add tags to AppVMs that become based upon Whonix."""
+-        """Add tags to AppVMs that become based upon Whonix."""
++        """Add tags to AppVMs that become based upon Whonix. Give AppVMs
++        that switch from a non-Whonix template the Whonix NetVM and DispVM."""
          self.apply_tags_and_features(vm)
-+        if vm.features.check_with_template("whonix-ws", None):
++        if self.became_whonix(vm, oldvalue, "whonix-ws"):
 +            self.set_ws_netvm(vm.app, vm)
 +            self.set_ws_dispvm(vm.app, vm)
-+        elif vm.features.check_with_template("whonix-gw", None):
++        elif self.became_whonix(vm, oldvalue, "whonix-gw"):
 +            self.set_gw_dispvm(vm.app, vm)
  
      @qubes.ext.handler("property-pre-set:netvm", "domain-pre-start")
      def on_ws_netvm_check(self, vm, event, newvalue=None, **_kwargs):
+diff --git a/tests/test_whonix_hardening.py b/tests/test_whonix_hardening.py
+index 982b342..bf3c5f4 100644
+--- a/tests/test_whonix_hardening.py
++++ b/tests/test_whonix_hardening.py
+@@ -123,3 +123,39 @@ class TestWhonixSecurityHardening(unittest.TestCase):
+         anon2 = FakeVM('anon-bridges', {}, template=ws_tpl2, netvm=self.sys_fw, app=self.app)
+         self.ext.set_ws_netvm(self.app, anon2)
+         self.assertEqual(anon2.netvm, 'sys-whonix-bridges')
++
++    def test_w8_template_switch_to_whonix_sets_whonix_netvm_and_dispvm(self):
++        ws_dvm = FakeVM('whonix-workstation-18-dvm', {}, template=self.ws_tpl, app=self.app)
++        plain_dvm = FakeVM('default-dvm', {}, template=self.fed_tpl, app=self.app)
++        self.app.domains.update({ws_dvm.name: ws_dvm, plain_dvm.name: plain_dvm})
++        # qvm-prefs work template whonix-workstation-18 (was fedora-44-xfce)
++        work = FakeVM('work', {}, template=self.ws_tpl, netvm=self.sys_fw, app=self.app)
++        work.default_dispvm = plain_dvm
++        self.ext.on_property_set_template(work, 'property-set:template', 'template', newvalue=self.ws_tpl, oldvalue=self.fed_tpl)
++        self.assertIn('anon-vm', work.tags)
++        self.assertEqual(work.netvm, 'sys-whonix')
++        self.assertEqual(work.default_dispvm, 'whonix-workstation-18-dvm')
++        # qvm-prefs my-gateway template whonix-gateway-18 (was fedora-44-xfce)
++        gw = FakeVM('my-gateway', {}, template=self.gw_tpl, netvm=self.sys_fw, app=self.app)
++        gw.default_dispvm = plain_dvm
++        self.ext.on_property_set_template(gw, 'property-set:template', 'template', newvalue=self.gw_tpl, oldvalue=self.fed_tpl)
++        self.assertIn('anon-gateway', gw.tags)
++        self.assertIsNone(gw.default_dispvm)
++
++    def test_w9_whonix_template_upgrade_keeps_chosen_netvm_and_dispvm(self):
++        ws17 = FakeTemplateVM('whonix-workstation-17', {'whonix-ws': True})
++        gw17 = FakeTemplateVM('whonix-gateway-17', {'whonix-gw': True})
++        plain_dvm = FakeVM('default-dvm', {}, template=self.fed_tpl, app=self.app)
++        sys_vpn = FakeVM('sys-vpn', {}, template=self.fed_tpl, netvm=self.sys_whonix, app=self.app)
++        for vm in (ws17, gw17, plain_dvm, sys_vpn):
++            self.app.domains[vm.name] = vm
++        # Workstation behind a VPN qube that uses sys-whonix, upgraded 17 -> 18
++        anon = FakeVM('anon-vpn', {}, template=self.ws_tpl, netvm=sys_vpn, app=self.app)
++        self.ext.on_property_set_template(anon, 'property-set:template', 'template', newvalue=self.ws_tpl, oldvalue=ws17)
++        self.assertIn('anon-vm', anon.tags)
++        self.assertIs(anon.netvm, sys_vpn)
++        # Gateway whose user picked a DispVM, upgraded 17 -> 18
++        gw = FakeVM('my-gateway', {}, template=self.gw_tpl, app=self.app)
++        gw.default_dispvm = plain_dvm
++        self.ext.on_property_set_template(gw, 'property-set:template', 'template', newvalue=self.gw_tpl, oldvalue=gw17)
++        self.assertIs(gw.default_dispvm, plain_dvm)
 -- 
 2.43.0
 
 
-From b0133537a19745a1a9251b686fb2093578253784 Mon Sep 17 00:00:00 2001
+From 003a0ae5e1c83cf2167bc6136a1da126fc3c5bb5 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 14:35:06 +0000
 Subject: [PATCH 3/4] fix(whonix-addon): avoid KeyError on unmarked
  default_dispvm and defer netvm switch while AppVM is running
 
+- Pass a default to check_with_template("whonix-ws") so that a template
+  whose default DispVM is not a Whonix-Workstation does not raise
+  KeyError.
+- core-admin defers the template switch of a running qube until the
+  qube shuts down and then fires property-reset:active_template; set
+  the Whonix NetVM/DispVM only then, not while the qube still runs its
+  old template.
+
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qubeswhonix/__init__.py        |  4 +++-
- tests/test_whonix_hardening.py | 20 +++++++++++++++++++-
- 2 files changed, 22 insertions(+), 2 deletions(-)
+ qubeswhonix/__init__.py        |  6 +++++-
+ tests/test_whonix_hardening.py | 31 +++++++++++++++++++++++++++++++
+ 2 files changed, 36 insertions(+), 1 deletion(-)
 
 diff --git a/qubeswhonix/__init__.py b/qubeswhonix/__init__.py
-index 9ca6cf2..09b9229 100644
+index c2d7675..a498fd6 100644
 --- a/qubeswhonix/__init__.py
 +++ b/qubeswhonix/__init__.py
-@@ -137,7 +137,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
+@@ -142,7 +142,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
              if (
                  template_default_dispvm
                  and not template_default_dispvm.features.check_with_template(
@@ -307,27 +454,33 @@ index 9ca6cf2..09b9229 100644
                  )
              ):
                  template.default_dispvm = vm
-@@ -297,6 +297,8 @@ class QubesWhonixExtension(qubes.ext.Extension):
-         # pylint: disable=too-many-positional-arguments,unused-argument
-         """Add tags to AppVMs that become based upon Whonix."""
+@@ -319,6 +319,10 @@ class QubesWhonixExtension(qubes.ext.Extension):
+         """Add tags to AppVMs that become based upon Whonix. Give AppVMs
+         that switch from a non-Whonix template the Whonix NetVM and DispVM."""
          self.apply_tags_and_features(vm)
-+        if event == "property-set:template" and getattr(vm, "is_running", lambda: False)():
++        if event == "property-set:template" and vm.is_running():
++            # core-admin switches the template of a running qube when it
++            # shuts down, and then fires property-reset:active_template.
 +            return
-         if vm.features.check_with_template("whonix-ws", None):
+         if self.became_whonix(vm, oldvalue, "whonix-ws"):
              self.set_ws_netvm(vm.app, vm)
              self.set_ws_dispvm(vm.app, vm)
 diff --git a/tests/test_whonix_hardening.py b/tests/test_whonix_hardening.py
-index dc1116d..8e17155 100644
+index bf3c5f4..53ce670 100644
 --- a/tests/test_whonix_hardening.py
 +++ b/tests/test_whonix_hardening.py
-@@ -108,4 +108,22 @@ class TestWhonixSecurityHardening(unittest.TestCase):
-         ws_tpl2 = FakeTemplateVM('whonix-ws-bridges', {'whonix-ws': True, 'whonix-default-gw': 'sys-whonix-bridges'}, app=self.app)
-         anon2 = FakeVM('anon-bridges', {}, template=ws_tpl2, netvm=self.sys_fw, app=self.app)
+@@ -32,6 +32,7 @@ class FakeVM(qubes.vm.LocalVM):
+         self.__dict__['default_dispvm'] = None
+         self.__dict__['template_for_dispvms'] = False
+         self.__dict__['log'] = MagicMock()
++        self.__dict__['is_running'] = lambda: False
+         self.__dict__['app'] = app
+     def __setattr__(self, k, v):
+         self.__dict__[k] = v
+@@ -124,6 +125,24 @@ class TestWhonixSecurityHardening(unittest.TestCase):
          self.ext.set_ws_netvm(self.app, anon2)
--        self.assertEqual(anon2.netvm, 'sys-whonix-bridges')
-\ No newline at end of file
-+        self.assertEqual(anon2.netvm, 'sys-whonix-bridges')
-+
+         self.assertEqual(anon2.netvm, 'sys-whonix-bridges')
+ 
 +    def test_w6_unmarked_default_dispvm_no_keyerror(self):
 +        from qubeswhonix import QubesWhonixExtension
 +        class StrictFeatures(dict):
@@ -345,11 +498,31 @@ index dc1116d..8e17155 100644
 +        domains['my-ws-dvm'] = vm
 +        ext.set_ws_dispvm(vm.app, vm)
 +        assert ws_tpl.default_dispvm is vm
++
+     def test_w8_template_switch_to_whonix_sets_whonix_netvm_and_dispvm(self):
+         ws_dvm = FakeVM('whonix-workstation-18-dvm', {}, template=self.ws_tpl, app=self.app)
+         plain_dvm = FakeVM('default-dvm', {}, template=self.fed_tpl, app=self.app)
+@@ -159,3 +178,15 @@ class TestWhonixSecurityHardening(unittest.TestCase):
+         gw.default_dispvm = plain_dvm
+         self.ext.on_property_set_template(gw, 'property-set:template', 'template', newvalue=self.gw_tpl, oldvalue=gw17)
+         self.assertIs(gw.default_dispvm, plain_dvm)
++
++    def test_w10_running_qube_template_switch_applied_at_shutdown(self):
++        work = FakeVM('work', {}, template=self.ws_tpl, netvm=self.sys_fw, app=self.app)
++        work.is_running = lambda: True
++        # qvm-prefs work template whonix-workstation-18 while work is running
++        self.ext.on_property_set_template(work, 'property-set:template', 'template', newvalue=self.ws_tpl, oldvalue=self.fed_tpl)
++        self.assertIs(work.netvm, self.sys_fw)
++        # at shutdown core-admin applies the deferred template and resets
++        # active_template
++        work.is_running = lambda: False
++        self.ext.on_property_set_template(work, 'property-reset:active_template', 'active_template', oldvalue=self.fed_tpl)
++        self.assertEqual(work.netvm, 'sys-whonix')
 -- 
 2.43.0
 
 
-From 446c5432786e7074dfeaad72767a829a34b28a38 Mon Sep 17 00:00:00 2001
+From c9880682d9afac184a61ee824dc852090c0b4b7d Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 15:02:28 +0000
 Subject: [PATCH 4/4] security(whonix-addon): fix Whonix+Kicksecure mutual
@@ -357,25 +530,27 @@ Subject: [PATCH 4/4] security(whonix-addon): fix Whonix+Kicksecure mutual
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qubeswhonix/__init__.py        |  6 +++---
+ qubeswhonix/__init__.py        |  8 +++++---
  tests/test_whonix_hardening.py | 19 +++++++++++++++++++
- 2 files changed, 22 insertions(+), 3 deletions(-)
+ 2 files changed, 24 insertions(+), 3 deletions(-)
 
 diff --git a/qubeswhonix/__init__.py b/qubeswhonix/__init__.py
-index 09b9229..0b8a5d9 100644
+index a498fd6..dbe5bdb 100644
 --- a/qubeswhonix/__init__.py
 +++ b/qubeswhonix/__init__.py
-@@ -185,8 +185,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
+@@ -206,8 +206,9 @@ class QubesWhonixExtension(qubes.ext.Extension):
          if not isinstance(vm, qubes.vm.LocalVM):
              return
  
 -        if vm.features.check_with_template("kicksecure", None):
 -            return
-+        is_kicksecure = bool(vm.features.check_with_template("kicksecure", None))
++        is_kicksecure = bool(
++            vm.features.check_with_template("kicksecure", None)
++        )
  
          if vm.features.check_with_template("whonix-gw", None):
              vm.tags.add("anon-gateway")
-@@ -202,7 +201,8 @@ class QubesWhonixExtension(qubes.ext.Extension):
+@@ -223,7 +224,8 @@ class QubesWhonixExtension(qubes.ext.Extension):
                  vm.features["gui-events-max-delay"] = 100
          else:
              vm.tags.discard("anon-vm")
@@ -386,14 +561,13 @@ index 09b9229..0b8a5d9 100644
          if isinstance(vm, qubes.vm.templatevm.TemplateVM) and (
              vm.features.check_with_template("whonix-gw", None)
 diff --git a/tests/test_whonix_hardening.py b/tests/test_whonix_hardening.py
-index 8e17155..c4aa0ad 100644
+index 53ce670..272f2a5 100644
 --- a/tests/test_whonix_hardening.py
 +++ b/tests/test_whonix_hardening.py
-@@ -127,3 +127,22 @@ class TestWhonixSecurityHardening(unittest.TestCase):
-         domains['my-ws-dvm'] = vm
+@@ -143,6 +143,25 @@ class TestWhonixSecurityHardening(unittest.TestCase):
          ext.set_ws_dispvm(vm.app, vm)
          assert ws_tpl.default_dispvm is vm
-+
+ 
 +    def test_w7_kicksecure_and_whonix_no_mutual_bailout(self):
 +        from qubeswhonix import QubesWhonixExtension
 +        import qubes.vm
@@ -412,6 +586,10 @@ index 8e17155..c4aa0ad 100644
 +        vm2 = FakeLocalVM({'kicksecure': True}, {'anon-vm', 'sdwdate-gui-client'})
 +        ext.apply_tags_and_features(vm2)
 +        assert 'anon-vm' not in vm2.tags and 'sdwdate-gui-client' in vm2.tags
++
+     def test_w8_template_switch_to_whonix_sets_whonix_netvm_and_dispvm(self):
+         ws_dvm = FakeVM('whonix-workstation-18-dvm', {}, template=self.ws_tpl, app=self.app)
+         plain_dvm = FakeVM('default-dvm', {}, template=self.fed_tpl, app=self.app)
 -- 
 2.43.0
 

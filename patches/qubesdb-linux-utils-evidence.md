@@ -1,6 +1,6 @@
 # QubesDB and qubes-linux-utils hardening: verification evidence
 
-Generated 2026-11-29T22:05:21Z on aws-lab-host with gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0.
+Generated 2026-11-29T22:05:21Z on the AWS lab host with gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0.
 Sanitizer flags: `-Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`. Every test case runs in its own forked process, so a sanitizer abort fails only that case.
 Raw logs: `/srv/qubes-lab/patches/logs/`.
 

@@ -1,5 +1,7 @@
 # Qubes OS 4.3.2 C-Level Security & Microarchitectural Audit: Linux Xen Backends, `qubes-core-vchan-xen`, Stubdomain QEMU `hw/xen/`, and Libvirt `src/libxl/`
 
+> **Second review pass (30 November 2026):** the HIGH ratings on this page are withdrawn. None of LXV-01 to LXV-11 is inside the Qubes threat model, and the Linux kernel patch is withdrawn for repair. See the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md) and [WITHDRAWN.md](../../patches/WITHDRAWN.md).
+
 **Audit Date:** 2026-11-30  
 **Auditor:** Senior Kernel & Virtualization Code Auditor (`google/gemini-4-carbon`)  
 **Target Environment:** Qubes OS 4.3.2 TCB trees on `<redacted-ip>` (`/srv/qubes-lab/`)
