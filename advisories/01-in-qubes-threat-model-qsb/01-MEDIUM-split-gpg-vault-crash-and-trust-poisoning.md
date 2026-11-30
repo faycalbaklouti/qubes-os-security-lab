@@ -1,16 +1,114 @@
-# Split-GPG: Vault Stack Overflow and Permanent Trust Database Poisoning
+# Split-GPG: a client qube can make the key vault trust the wrong key, or crash it
 
-- **Severity:** MEDIUM (Official Qubes Threat Model — untrusted client qube -> GPG vault)
-- **Affected package:** `qubes-app-linux-split-gpg` (Split-GPG v1)
-- **Adversarial verification:** Confirmed by both `anthropic/claude-fable-5-2` and `google/gemini-4-carbon`.
-- **Verbatim trace & replay:** [`.txt`](../../traces/02-split-gpg-stack-oob-and-trustdb-poisoning.txt) · [`.cast`](../../traces/02-split-gpg-stack-oob-and-trustdb-poisoning.cast)
-- **Verified patch:** [`patches/qubes-app-linux-split-gpg.patch`](../../patches/qubes-app-linux-split-gpg.patch) (ASan + real GnuPG `make check` 100% pass)
+| | |
+|---|---|
+| **Severity** | MEDIUM |
+| **Qubes threat model** | In scope. A less-trusted client qube attacks the vault qube that holds your private keys. |
+| **How it was proven** | Trust change: test against the real `gpg` binary (GnuPG 2.4.4). Memory bug: AddressSanitizer test harness. Neither was attacked on the live Qubes lab. |
+| **Hostile review** | Held up in both independent reviews, with caveats. See [What the reviews said](#what-the-reviews-said). |
+| **Fix** | [`patches/qubes-app-linux-split-gpg.patch`](../../patches/qubes-app-linux-split-gpg.patch) |
 
-## What Goes Wrong in Plain English
-1. **Stack buffer overflow in the GPG vault (`src/multiplex.c:91-92`):** When the vault reads an 8-byte message header in chunks, it adds the byte count to `&untrusted_hdr` (a pointer to an 8-byte struct instead of a byte pointer). C multiplies the offset by 8, writing up to 56 bytes past the end of the stack buffer. A compromised client qube with Split-GPG access can send a split header to crash or corrupt stack memory inside `gpg-server` in your vault.
-2. **Permanent trust poisoning across all qubes (`src/gpg-common.h:209`, `src/gpg-common.c:436`):** The option allow-list lets an untrusted client pass `--trusted-key <KEYID>`, which permanently writes that key as `TRUST_ULTIMATE` into the vault's `trustdb.gpg`. It also allowed `--trust-model classic` and `--trust-model pgp`, which permanently overwrite the stored trust model in `trustdb.gpg` (verified live with GnuPG 2.4.4). Every other qube sharing the vault then trusts the attacker's signatures.
+## Plain-English summary
 
-## How It Was Fixed & Verified
-- Cast `&untrusted_hdr` to `unsigned char *` before adding the byte offset in `multiplex.c`, and added a C ASan/UBSan test (`src/test-multiplex.c`) splitting headers at every byte offset `k = 1..7`.
-- Removed `--trusted-key` from the allow-list and restricted `--trust-model` to non-mutating modes (`always`, `direct`, `auto`), verified with real `gpg` (`src/test-trust-options.sh`).
-- Full reproduction and mitigation instructions: [`advisories/WORKAROUNDS.md`](../WORKAROUNDS.md).
+Split-GPG keeps your private keys in an offline "vault" qube. Other qubes, such as a mail qube, send it signing and decryption requests. The vault is supposed to accept only harmless GnuPG options from those client qubes.
+
+Two things go wrong in classic Split-GPG (the `qubes.Gpg` service):
+
+1. **A client can change who the vault trusts, and the change sticks.** The vault lets a client pass `--trusted-key <key>`. GnuPG then treats that key as "ultimately trusted" and stores the result in the vault's trust database (`trustdb.gpg`). From then on, the vault reports signatures made with the attacker's key as fully valid, to every client qube, until the trust database is rebuilt.
+2. **A client can corrupt memory in the vault process.** If the 8-byte message header arrives in two pieces, the vault writes up to 56 bytes past the end of a small buffer on its stack. On hardened Fedora builds this aborts the request. Nobody demonstrated code execution.
+
+Split-GPG2 (the `qubes.Gpg2` service) is a different program and contains none of this code.
+
+## Affected shipped packages
+
+| Where | Package | What we know |
+|---|---|---|
+| Qube templates (the vault and its clients) | `qubes-gpg-split` | Found in upstream `main` (commit `36bffc2`). The same code is in source tag `v2.0.87`, which is the version installed in the lab's `fedora-44-xfce` template (`qubes-gpg-split-2.0.87-1.fc44`). |
+| dom0 | `qubes-gpg-split-dom0` | `2.0.86-1.fc41` is installed on the lab. The vulnerable code runs in the vault qube, not in dom0. |
+
+The tests ran against a build of the source. The installed binary in the lab's vault was not attacked.
+
+You are affected only if you use classic Split-GPG, meaning you have a vault qube with keys and another qube that calls `qubes.Gpg` on it. The dom0 package ships the rule `$anyvm $anyvm ask` in `/etc/qubes-rpc/policy/qubes.Gpg`, so by default any qube may ask and dom0 prompts you. The prompt cannot show which GnuPG options a request carries.
+
+## Real-world impact
+
+- **Who can attack:** any qube your dom0 policy allows to use the vault through `qubes.Gpg`. A typical case is a mail qube that was compromised by a malicious attachment.
+- **Trust change:** the attacker's key is treated as ultimately trusted in the vault, and that is stored on disk, so it survives reboots. Signature checks that any other qube runs through the vault then report the attacker's signatures as valid. A forged email or a tampered download can look correctly signed in a more trusted qube.
+- **How long it lasts:** in a test with GnuPG 2.4.4 the planted trust survived later normal use and an unrelated key import. It was cleared by rebuilding the trust database (`gpg --batch --update-trustdb`). It does **not** appear in `gpg --export-ownertrust`, so that command cannot be used to look for it.
+- **Related trust settings:** the same client could also pass `--trust-model tofu` (which created a `tofu.db` in the vault) and `--trust-model classic` or `pgp` (which rewrite the trust model stored in `trustdb.gpg` for later requests).
+- **Memory bug:** the attacker can at least make the vault's `gpg-server` process fail for its own request. On builds without `_FORTIFY_SOURCE`, the stack is corrupted and the message stream goes out of step.
+- **Limits:** neither bug was shown to expose private keys, and no code execution was demonstrated.
+
+## Step-by-step verification
+
+What the recorded evidence shows:
+
+- **Before the fix, real `gpg`:** the test reports
+  `FAIL: --trusted-key not rejected (exit 0): gpg: key 8AEF7ECECB6ED2FA marked as ultimately trusted` and
+  `FAIL: third-party signature is 'TRUST_ULTIMATE' after --trusted-key attempts, expected TRUST_UNDEFINED`.
+- **Before the fix, AddressSanitizer:** `stack-buffer-overflow`, `WRITE of size 7`, in `process_in` at `src/multiplex.c:91`, with `'untrusted_hdr' (line 83) <== Memory access at offset 40 overflows this variable`.
+- **After the fix:** every check passes.
+
+Where to read it:
+
+- Full output before the fix: [`patches/split-gpg-evidence.md`](../../patches/split-gpg-evidence.md) (sections "F1 pre-fix" and "F2 pre-fix").
+- Full output after the fix: [`traces/02-split-gpg-stack-oob-and-trustdb-poisoning.txt`](../../traces/02-split-gpg-stack-oob-and-trustdb-poisoning.txt) and its replay [`.cast`](../../traces/02-split-gpg-stack-oob-and-trustdb-poisoning.cast). Part 1 of that trace is a short summary; Part 2 is the verbatim `make check` output.
+
+Reproduce it yourself on a development machine with `gcc`, `make` and `gpg` (not on your Qubes system):
+
+```bash
+git clone https://github.com/QubesOS/qubes-app-linux-split-gpg
+cd qubes-app-linux-split-gpg
+git am /path/to/patches/qubes-app-linux-split-gpg.patch
+
+# After the fix: every line says PASS.
+make -C src clean check
+
+# Before the fix: put the old code back but keep the new tests.
+git checkout HEAD~1 -- src/multiplex.c src/gpg-common.c src/gpg-common.h gpg-client-wrapper
+make -C src clean check                      # AddressSanitizer: stack-buffer-overflow
+(cd src && ./test-trust-options.sh)          # "--trusted-key not rejected", 8 checks fail
+```
+
+These commands were run again while this page was written, against patch commit `1c1abb1` and base `36bffc2`, with the results shown above.
+
+To check your own Qubes system, see [Check and protect: Split-GPG](../WORKAROUNDS.md#3-split-gpg-check-who-your-vault-trusts).
+
+## Verified fix
+
+[`patches/qubes-app-linux-split-gpg.patch`](../../patches/qubes-app-linux-split-gpg.patch) (commit `1c1abb1`, 7 files):
+
+- Frame headers and data are read through a byte-pointer helper that loops until the full length has arrived (`src/multiplex.c`).
+- `--trusted-key` is removed from the allowed options (`src/gpg-common.h`, `gpg-client-wrapper`).
+- `--trust-model` is limited to `always`, `direct` and `auto`. `tofu`, `tofu+pgp`, `classic` and `pgp` are refused (`src/gpg-common.c`).
+- Two tests are added: `src/test-multiplex.c` splits the header at every byte offset, and `src/test-trust-options.sh` drives the real `gpg`.
+
+Things a maintainer should know before applying it:
+
+- A client that passes `--trust-model pgp` or `classic` explicitly is now refused. Omitting the option still works.
+- The independent C review noted two remaining gaps in the version it read: `src/gpg-server.c:38` still reads the 1028-byte command header with a single `read()`, and `process_out` in `src/multiplex.c` still uses single `write()` calls. The published patch does not change `src/gpg-server.c`.
+
+## Immediate workaround
+
+Until a fixed package ships:
+
+1. Move client qubes to Split-GPG2 (`qubes.Gpg2`) where you can.
+2. In dom0, look at which qubes may call classic Split-GPG, and remove access you do not need. Only tighten rules. Do not add new `allow` rules.
+3. In the vault, run the check for keys that are treated as ultimately trusted although you never marked them so, and rebuild the trust database if it finds one.
+
+Exact commands: [WORKAROUNDS.md, section 3](../WORKAROUNDS.md#3-split-gpg-check-who-your-vault-trusts). The check and the clean-up were both tested against real GnuPG 2.4.4 while this page was written: the check flags a planted key and stays silent on a clean keyring, and the rebuild removes the planted trust while leaving your own keys ultimately trusted.
+
+## Technical details
+
+| Item | Location | Notes |
+|---|---|---|
+| Pointer arithmetic on a struct pointer | `src/multiplex.c:91-92` | `read(fd_input, (&untrusted_hdr)+total_read_len, ...)` advances in steps of the 8-byte struct instead of one byte, so a header split after `k` bytes is written `8*k` bytes in. |
+| `--trusted-key` allowed from clients | `src/gpg-common.h:209` (line 207 in tag `v2.0.87`) | Listed in the option allow-list. |
+| `--trust-model` values | `src/gpg-common.c:434-444` | Allowed models included ones that write to the vault's trust files. |
+
+## What the reviews said
+
+- First review ([`verification/01`](../../verification/01-fable-5-2-adversarial-qsb-review.md)): both bugs confirmed from source, with the caveat that exploitability of the memory bug was not shown, that fortified builds abort, and that the test harness is built with `-U_FORTIFY_SOURCE`.
+- Second review ([`verification/02`](../../verification/02-gemini-4-carbon-c-boundary-review.md)): both confirmed as inside the Qubes threat model at MEDIUM. It also found that `--trust-model classic` and `pgp` still changed the stored trust model in the first version of the patch. The published patch refuses both.
+
+Original first-pass audit notes: [`audit/phase2/split-gpg.md`](../../audit/phase2/split-gpg.md).

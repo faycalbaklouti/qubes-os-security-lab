@@ -1,3 +1,5 @@
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [Backup, disk tools and Salt](../../advisories/02-outside-threat-model-worth-fixing/05-LOW-backup-restore-gpt-and-salt-update-error-handling.md).
+
 # Phase 2 — Admin client and Salt dom0 update
 
 **Scope.** SSH review of `qubes-core-admin-client` at `5b0fa8514bfe7f8353abd6eec0156fde65234524` and `qubes-mgmt-salt-dom0-update` at `320420b88ee3da50b62e37408c65cb2aa8135a1b`, under `/srv/qubes-lab/repos/`. Findings are defensive reliability/boundary defects; no CRITICAL or HIGH issue confirmed. No live Qubes, package transaction, or hostile inputs used. Paths in findings are absolute; test and scanner paths are relative to their named repo.

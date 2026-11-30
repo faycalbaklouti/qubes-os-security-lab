@@ -1,3 +1,5 @@
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [Backup, disk tools and Salt](../../advisories/02-outside-threat-model-worth-fixing/05-LOW-backup-restore-gpt-and-salt-update-error-handling.md).
+
 # Phase 1 - qubes-core-agent-linux defensive review
 
 Repo: /srv/qubes-lab/repos/qubes-core-agent-linux @ 573c5c0 (read-only). Line numbers verified with `cat -n`.

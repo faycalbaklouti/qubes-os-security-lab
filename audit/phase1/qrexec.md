@@ -1,3 +1,5 @@
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [qrexec](../../advisories/02-outside-threat-model-worth-fixing/09-LOW-qrexec-policy-and-daemon-robustness.md).
+
 # qubes-core-qrexec: phase 1 reliability and boundary review
 
 Commit `662cbf0` (4.4.2). Paths are relative to `/srv/qubes-lab/repos/qubes-core-qrexec`; `daemon.py` and `agent.py` are the files in `qrexec/tests/socket/`; a bare `:N` refers to the file cited just before it. Snippets are verbatim, dedented.

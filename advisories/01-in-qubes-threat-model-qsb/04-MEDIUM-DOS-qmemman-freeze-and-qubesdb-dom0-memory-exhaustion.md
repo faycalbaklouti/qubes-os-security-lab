@@ -1,15 +1,93 @@
-# Dom0 Denial of Service: Any Compromised Qube Can Freeze `qmemman` or Exhaust `qubesdb-daemon` Memory
+# dom0 denial of service: one qube can stall memory balancing, or grow a dom0 process without limit
 
-- **Severity:** MEDIUM — **DoS-Only** *(Borderline under Qubes XSA policy, which notes it generally does not classify pure DoS as a confidentiality/integrity QSB; kept visible because any unprivileged qube in a default Qubes OS 4.3 installation triggers it with zero user interaction.)*
-- **Affected packages (verified live on Qubes OS 4.3.2 + `security-testing`):** `qubes-core-dom0-4.3.53-1.fc41.noarch` and `qubes-db-dom0-4.3.3-1.fc41.x86_64`
-- **Adversarial verification:** `qmemman` freeze confirmed by `anthropic/claude-fable-5-2`; unbounded `qubesdb-daemon` dom0 memory growth newly discovered and verified by `google/gemini-4-carbon`.
-- **Live `dom0` trace & replay:** [`.txt`](../../traces/04-qmemman-310-digit-dom0-freeze.txt) · [`.cast`](../../traces/04-qmemman-310-digit-dom0-freeze.cast)
-- **Verified patch (`qmemman`):** [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch)
+| | |
+|---|---|
+| **Severity** | MEDIUM, denial of service only |
+| **Qubes threat model** | Borderline. A qube affects dom0 and other qubes, but only their availability. The Qubes project's XSA tracker says it does not classify mere denial-of-service attacks as affecting the security of Qubes, so this may not qualify for a security bulletin. It is listed last for that reason. |
+| **How it was proven** | Part 1: the installed dom0 code on the live Qubes 4.3.2 lab raises the error when given the bad value. Part 2: source review only. |
+| **Hostile review** | Part 1 confirmed by the first review as denial of service only. Part 2 was found by the second review and has not been reproduced. |
+| **Fix** | Part 1: [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch). Part 2: no patch yet. |
 
-## What Goes Wrong in Plain English
-1. **Freezing Qubes's memory manager (`qubes/qmemman/algo.py:42-56`):** Every qube with dynamic memory balancing owns its XenStore `memory/meminfo` key. `sanitize_and_parse_meminfo()` checks `.isdigit()` with no length limit. Writing 310 digits makes `dom.mem_used * CACHE_FACTOR` raise `OverflowError: int too large to convert to float` on every memory balance cycle, blocking Qubes from rebalancing memory or starting new qubes until the offending qube is shut down.
-2. **Unbounded `dom0` memory growth in `qubesdb-daemon` (`daemon/db-cmds.c:734-737` -> `db-core.c:92-161`):** Discovered during Gemini 4 Carbon's deep C audit — untrusted guests can send `QDB_CMD_WRITE` messages over vchan to create unlimited 63-byte keys with 3,071-byte values in their `dom0` `qubesdb-daemon` process with no cap on total entry count or heap bytes, allowing a compromised qube to grow `dom0` memory until `dom0` runs out of RAM.
+## Plain-English summary
 
-## Immediate Protection & Fix
-- `qubes-core-admin.patch` caps `sanitize_and_parse_meminfo()` at 16 ASCII digits (verified 7/7 pytest pass + mutation proof).
-- For immediate mitigation before patching, set `qvm-prefs <untrusted-vm> maxmem 0` on high-risk qubes. See [`advisories/WORKAROUNDS.md`](../WORKAROUNDS.md).
+**Part 1: stalling the memory manager.** dom0 runs a service (`qmemman`) that moves spare memory between qubes. Each qube reports how much memory it uses by writing a number into a place it owns. dom0 accepts any string of digits, with no length limit. A number about 310 digits long makes the calculation fail with an error. The bad value stays in place, so every later balancing round fails too. While this lasts, memory is no longer rebalanced, and a new qube that needs memory freed for it cannot start. Shutting down the offending qube ends it.
+
+**Part 2: unlimited memory growth.** Each running qube has a small helper process in dom0 (`qubesdb-daemon`) that stores key and value settings for it. The qube itself is allowed to write entries. There is no cap on how many. A compromised qube can keep writing new entries and make its helper process in dom0 grow until dom0 runs short of memory.
+
+## Affected shipped packages
+
+Tested on Qubes OS 4.3.2 updated from the `current` and `security-testing` repositories:
+
+| Part | Where | Package | What we know |
+|---|---|---|---|
+| 1 | dom0 | `qubes-core-dom0-4.3.53-1.fc41.noarch` | The error was raised by this installed package on the live lab. |
+| 2 | dom0 | `qubes-db-dom0-4.3.3-1.fc41.x86_64` | Installed on the lab. The missing limit was read in the source; tag `v4.3.3` has no entry or size cap in `daemon/db-core.c`. Not reproduced. |
+
+## Real-world impact
+
+- **Who can attack:** any running qube that is compromised. No user action is needed.
+- **Part 1 effect:** memory balancing stops for the whole system and qubes that need memory freed cannot start, until the offending qube is shut down. Running qubes keep running.
+- **Part 2 effect:** dom0 memory use grows. In the worst case dom0 runs out of memory. The second review noted that a systemd memory limit on the service would contain it.
+- **Limits:** nothing is read or modified across qubes. The attacker gains no access.
+
+## Step-by-step verification
+
+**Part 1.**
+
+What was shown live, in dom0 of the updated lab ([`traces/04-qmemman-310-digit-dom0-freeze.txt`](../../traces/04-qmemman-310-digit-dom0-freeze.txt), replay [`.cast`](../../traces/04-qmemman-310-digit-dom0-freeze.cast)):
+
+```
+$ python3 -c 'import qubes.qmemman.algo as a; d=type("D",(),{"domid":"9","mem_used":a.sanitize_and_parse_meminfo("9"*310),"mem_max":2**31})(); a.pref_mem(d)'
+  File "/usr/lib/python3.13/site-packages/qubes/qmemman/algo.py", line 56, in pref_mem
+    mem_used = dom.mem_used * CACHE_FACTOR
+OverflowError: int too large to convert to float
+```
+
+This runs the installed parser and calculation in a separate Python process. It does not touch the running memory manager, so it is safe to run. The same traceback appears in the full live capture, [`traces/01`](../../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt), lines 203-206.
+
+What the first review added: on the base source, both the balancing function and the function that frees memory for a new qube raise this error once one qube has a poisoned value.
+
+What was not shown: a real qube writing the value and a real qube start then failing. The value is 310 bytes long, and the Xen audit found that the store dom0 uses for these values accepts entries up to 2,048 bytes.
+
+**Part 2.** Source review only. The path is: a qube sends a write command over its channel to dom0, `daemon/db-cmds.c:734-737` hands it to `handle_write()`, and `daemon/db-core.c:92-161` stores it. Each entry can have a key of up to 63 bytes and a value of up to 3,071 bytes. Nothing counts entries or bytes. No test or capture exists for this part.
+
+To check your own system, see [Check and recover: dom0 memory manager](../WORKAROUNDS.md#5-dom0-memory-manager-check-and-recover).
+
+## Verified fix
+
+**Part 1:** [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) (commit `5995681`). In `qubes/qmemman/algo.py` a reported value longer than 16 digits is now rejected, the same way a non-numeric value already was.
+
+How it was tested: 7 tests in `qubes/tests/test_security_hardening.py`, of which `test_m1_oversized_meminfo_rejected_no_overflow` covers this bug. All 7 fail on the unpatched code and all 7 pass with the patch. This was run again against commit `5995681` while this page was written.
+
+Things a maintainer should know before applying it:
+
+- The patch is one commit that touches 13 files and also fixes six unrelated dom0 issues, described in [dom0: `qubesd` can fail to start or save](../02-outside-threat-model-worth-fixing/04-MEDIUM-dom0-qubesd-startup-and-save-failures.md). The first review called it "not minimal". For this advisory only the change to `qubes/qmemman/algo.py` is needed.
+- The first review read an earlier revision of this patch. It found the changes for this bug and for three of the others correct, and did not audit 9 of the 13 files.
+
+**Part 2:** not fixed. [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) fixes other things in the same daemon and adds no limit. The second review suggested a maximum entry count (for example 4,096) or a total size quota (for example 4 MiB) for writes that arrive from the qube.
+
+## Immediate workaround
+
+**Part 1.** There is no tested way to prevent it before the fix. Recovery is simple: shut down the offending qube, and balancing resumes. If you do not know which qube it is, shut down the least trusted running qubes first.
+
+One idea that is sometimes suggested is to turn off memory balancing for untrusted qubes with `qvm-prefs <qube> maxmem 0`. The first review marked that as unverified, and it was not tested here, so it is not offered as a workaround.
+
+**Part 2.** No workaround was tested. Shutting down the qube ends its helper process in dom0 and frees the memory.
+
+Commands for the self-check: [WORKAROUNDS.md, section 5](../WORKAROUNDS.md#5-dom0-memory-manager-check-and-recover).
+
+## Technical details
+
+| Item | Location | Notes |
+|---|---|---|
+| No length limit on the reported value | `qubes/qmemman/algo.py:42-44` | `isdigit()` is the only check before `int(...) * 1024`. |
+| Overflow | `qubes/qmemman/algo.py:56` | `dom.mem_used * CACHE_FACTOR` converts to float. About 306 digits or more overflow; 300 digits still work. |
+| Error is swallowed, value stays | `qubes/tools/qmemmand.py:167` | The service catches the error and keeps running, so it never exits and is never restarted. |
+| Unlimited entries | `qubes-core-qubesdb`, `daemon/db-cmds.c:734-737`, `daemon/db-core.c:92-161` | Writes from the qube are accepted for any valid path. |
+
+## What the reviews said
+
+- First review ([`verification/01`](../../verification/01-fable-5-2-adversarial-qsb-review.md)): Part 1 "confirmed (DoS only)", to be kept in the threat-model folder only "if DoS is accepted". It also rejected an earlier workaround that relied on systemd restarting the service, because the service never exits.
+- Second review ([`verification/02`](../../verification/02-gemini-4-carbon-c-boundary-review.md), "Missed" item 1): found Part 2 and rated it MEDIUM, denial of service.
+
+Original first-pass audit notes: [`audit/phase1/core-admin.md`](../../audit/phase1/core-admin.md) and [`audit/phase1/qubesdb.md`](../../audit/phase1/qubesdb.md).

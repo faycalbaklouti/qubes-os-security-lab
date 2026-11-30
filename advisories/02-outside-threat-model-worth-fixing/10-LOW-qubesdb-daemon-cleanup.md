@@ -1,0 +1,52 @@
+# QubesDB daemon: two claims refuted, a few clean-ups kept
+
+| | |
+|---|---|
+| **Severity** | LOW, code hygiene. An earlier MEDIUM label and "in threat model" placement were rejected by two reviews. |
+| **Why this is not a security bulletin** | The two headline claims turned out to be wrong. What remains cannot be reached by a qube in a harmful way: each qube has its own daemon in dom0, so the worst case is that a qube breaks its own channel. |
+| **How it was proven** | A C test harness built with AddressSanitizer and UBSan. Not reproduced on the live Qubes lab. |
+| **Hostile review** | Covered by the first and second reviews ([`verification/01`](../../verification/01-fable-5-2-adversarial-qsb-review.md), [`verification/02`](../../verification/02-gemini-4-carbon-c-boundary-review.md)). |
+| **Fix** | [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) |
+
+## Plain-English summary
+
+QubesDB is a small key and value store that dom0 uses to hand settings to each qube. The first audit of its daemon reported two memory-safety problems reachable from a qube. Both hostile reviews checked them and found they do not happen in the real program. This page records that, and lists the minor clean-ups that are still worth taking.
+
+The one real problem found in this daemon is different: a qube can make its dom0 helper grow without limit. It was found later, by the second review, and is described in [the dom0 denial-of-service advisory](../01-in-qubes-threat-model-qsb/04-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md). This patch does not fix it.
+
+## Refuted claims
+
+| Earlier claim | Why it is wrong |
+|---|---|
+| "Removing an empty key reads before a heap buffer." | In the daemon, the key is never on the heap. It sits inside a message header on the stack, directly after a one-byte type field. The read lands on that type byte, finds no match, and the function returns cleanly. The sanitizer report existed only because the test called the function directly with a heap string. |
+| "A qube can desynchronise the message stream with watch commands that carry a body." | The daemon rejects watch and unwatch commands that arrive from a qube. A qube that sends extra bytes after an OK reply only confuses its own stream. |
+
+## What remains
+
+| What | Result of review |
+|---|---|
+| A copy from a null pointer when memory runs out while replacing a value. | The daemon already exits on out-of-memory. Same outcome. Hygiene. |
+| A zero-length copy from a null pointer. | Undefined by the C standard, harmless in practice. Hygiene. |
+| A key that fills its whole field without a terminator is silently cut. | Fixed by the patch. |
+
+## Fix and how it was tested
+
+[`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) (commit `b24b35c`, 5 files).
+
+[`patches/qubesdb-linux-utils-evidence.md`](../../patches/qubesdb-linux-utils-evidence.md) records the first version (commit `8364db1`): 5 of 14 harness cases pass before, 14 of 14 after. The published patch is a later revision. Note that the "before" failures include the refuted case above.
+
+Open points from the reviews:
+
+- The harness is not built with `-Werror`.
+- The new "discard the body" path uses a blocking read, so a local client that announces a body and never sends it can stall the daemon.
+- A length check in the daemon still differs by one from the client's, and the Python binding is not touched, although the first audit listed findings in it.
+
+## Technical details
+
+| Item | Location |
+|---|---|
+| Empty-key removal | `daemon/db-core.c:163-166`; header layout in `include/qubesdb.h:123-132` |
+| Watch commands from a qube rejected | `daemon/db-cmds.c`, `verify_hdr()`, lines 100-104 |
+| Out-of-memory copy | `daemon/db-core.c:139-152` |
+
+Original first-pass audit notes: [`audit/phase1/qubesdb.md`](../../audit/phase1/qubesdb.md).

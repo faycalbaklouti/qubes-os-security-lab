@@ -1,3 +1,5 @@
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [QubesDB daemon](../../advisories/02-outside-threat-model-worth-fixing/10-LOW-qubesdb-daemon-cleanup.md).
+
 # QubesDB defensive review
 
 Checkout: `0e21ba358084e873812e14065633cbc4d3cf6971`. Paths below are relative to `/srv/qubes-lab/repos/qubes-core-qubesdb`. Source-confirmed; no live protocol tests run. No HIGH or CRITICAL impact established.

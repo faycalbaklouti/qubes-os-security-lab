@@ -1,17 +1,105 @@
-# GUI Daemon: Untrusted Qube Can Silently Replace Your Qubes Global Clipboard
+# Clipboard: a qube you once copied from can later plant its own text in the Qubes clipboard
 
-- **Severity:** MEDIUM (Official Qubes Threat Model — untrusted qube -> global clipboard -> trusted qube)
-- **Affected package:** `qubes-gui-daemon` (verified installed on live updated Qubes OS 4.3.2: `qubes-gui-dom0-4.3.18-1.fc41.x86_64`)
-- **Adversarial verification:** Stale clipboard injection (`F1`) confirmed as QSB-grade by `anthropic/claude-fable-5-2`. *(Note: the dom0 memory leak `F2` is DoS-only; the >10 MB image paste bug `F3` affects `main`/R4.4 only, not Qubes 4.3.2.)*
-- **Verbatim trace & replay:** [`.txt`](../../traces/03-gui-daemon-stale-clipboard-and-memory-leak.txt) · [`.cast`](../../traces/03-gui-daemon-stale-clipboard-and-memory-leak.cast)
-- **Verified patch:** [`patches/qubes-gui-daemon.patch`](../../patches/qubes-gui-daemon.patch) (36/36 ASan/UBSan/LSan + pytest pass)
+| | |
+|---|---|
+| **Severity** | MEDIUM |
+| **Qubes threat model** | In scope. An untrusted qube changes what gets pasted into another qube. |
+| **How it was proven** | Test harness that compiles the real dom0 source (`xside.c`) with AddressSanitizer, UBSan and LeakSanitizer. Not reproduced on the live Qubes lab. |
+| **Hostile review** | The finding was confirmed from source by one review, with caveats. The patch was written afterwards and has not had its own hostile review. |
+| **Fix** | [`patches/qubes-gui-daemon.patch`](../../patches/qubes-gui-daemon.patch) |
 
-## What Goes Wrong in Plain English
-When you press `Ctrl+Shift+C` in a qube, `dom0` sets `clipboard_requested` and waits for that qube to send its clipboard contents. That request **never expires**, and pasting into another qube does not properly invalidate an earlier unfulfilled copy request from a different qube. A compromised qube you copied from once can hold back its reply and send attacker-controlled text much later, silently overwriting the global clipboard right before you press `Ctrl+Shift+V` into `vault` or a terminal.
+## Plain-English summary
 
-Additionally, discarded clipboard replies return without calling `free(untrusted_data)`, letting a compromised qube leak unbounded heap memory in its `dom0` `qubes-guid` process (100 KB per 100 replies in our ASan/LSan test).
+When you press `Ctrl+Shift+C` in a qube, dom0 asks that qube for its clipboard and waits for the answer. That request never expires.
 
-## How It Was Fixed & Verified
-- Added a 30-second monotonic timeout on `clipboard_requested`, checked the clipboard timestamp under `inter_appviewer_lock` before clearing, handled 32-bit X11 timestamp wraparound safely, stamped paste operations so late replies after a paste are discarded, and freed `untrusted_data` on every exit path.
-- Verified pre-fix (14/15 `test-xside` failures, 100 KB live leak) -> post-fix (15/15 `test-xside`, 4/4 `test-double-buffer`, 6/6 `test-pacat`, 11/11 pytest PASS with 0 bytes leaked under LeakSanitizer).
-- Immediate operational guidance: [`advisories/WORKAROUNDS.md`](../WORKAROUNDS.md).
+A compromised qube can stay silent after you press `Ctrl+Shift+C` in it, and answer much later. Under the right conditions dom0 accepts that late answer as the new Qubes global clipboard. If you then press `Ctrl+Shift+V` without copying again, you paste the attacker's text into another qube.
+
+The same weakness lets the late answer wipe something you copied from another qube in the meantime.
+
+The attacker cannot read another qube's clipboard this way. They can only replace or erase it.
+
+## Affected shipped packages
+
+| Where | Package | What we know |
+|---|---|---|
+| dom0 | `qubes-gui-dom0` | `4.3.18-1.fc41.x86_64` is installed on the updated lab. The review confirmed the logic in upstream `main` and in source tag `v4.3.19`. In tag `v4.3.18` the pending request is likewise cleared in only one place after start-up (`gui-daemon/xside.c:1324`). |
+
+The tests ran against a build of the upstream source (base commit `9d1dc96`), not against the installed dom0 binary.
+
+## Real-world impact
+
+- **Who can attack:** a compromised qube in which you pressed `Ctrl+Shift+C` at least once since it started.
+- **What has to happen:** the sequence from the test harness is:
+  1. You press `Ctrl+Shift+C` in qube A. A is compromised and does not answer.
+  2. You copy something in qube B and paste it into qube C. This works normally.
+  3. A now sends its late answer. dom0 accepts it, and A's text becomes the global clipboard.
+  4. You press `Ctrl+Shift+V` again without a new copy. A's text is pasted.
+- **What the attacker gains:** text of their choice lands in a qube you trust, for example a command in a terminal or a different payment address.
+- **Limits:** it needs your earlier copy in the attacker qube and a paste that is not preceded by a fresh copy. The `qubes.ClipboardPaste` policy still applies.
+
+### Related, lower severity: memory growth in dom0
+
+Clipboard answers that dom0 discards were not freed. In the harness, 100 discarded answers left 100,000 bytes allocated. A compromised qube can repeat this to use up memory in dom0 (or the GUI qube) once you have pressed `Ctrl+Shift+C` in it. This only affects availability. The review placed it outside the threat-model folder. The same patch fixes it.
+
+One further claim from the first audit does not apply to Qubes 4.3.2: the crash when pasting an image larger than about 10 MB. Image clipboard support is absent in `v4.3.19`.
+
+## Step-by-step verification
+
+What the recorded evidence shows:
+
+- **Before the fix:** 14 of 15 `test-xside` cases fail. Among them: "reply after paste is discarded" (the injection above), "empty stale reply keeps newer clipboard" (the wipe), "expired request is discarded" (a reply one hour late is accepted), and the leak of 100,000 bytes.
+- **After the fix:** all 36 checks pass: 15 `test-xside`, 4 `test-double-buffer`, 6 `test-pacat`, 11 pytest. The leak test reports `live heap growth after 100 replies: 0 bytes`.
+
+Where to read it:
+
+- Before and after table, and how the harness works: [`patches/gui-daemon-evidence.md`](../../patches/gui-daemon-evidence.md). That file was written for the first version of the fix (commit `4210829`). The published patch is a later revision (commit `8d1ecfd`). The 36 checks were run again against `8d1ecfd` while this page was written, and all passed.
+- Harness log excerpt: [`traces/03-gui-daemon-stale-clipboard-and-memory-leak.txt`](../../traces/03-gui-daemon-stale-clipboard-and-memory-leak.txt) and its replay [`.cast`](../../traces/03-gui-daemon-stale-clipboard-and-memory-leak.cast). The excerpt is short and ends mid-line; use the evidence file for the full picture.
+
+What has not been done: nobody pressed the keys on a real Qubes desktop and watched the wrong text arrive. The evidence file says so itself.
+
+To check your own system, see [Check and protect: clipboard](../WORKAROUNDS.md#4-clipboard-copy-again-before-every-paste).
+
+## Verified fix
+
+[`patches/qubes-gui-daemon.patch`](../../patches/qubes-gui-daemon.patch) (commit `8d1ecfd`, 13 files):
+
+- A copy request now expires after 30 seconds.
+- Every answer clears the pending request.
+- dom0 takes the clipboard lock and checks the timestamp before it clears anything.
+- A paste is recorded as a clipboard operation, so an answer that arrives after a paste is discarded.
+- The timestamp comparison handles the 32-bit X11 clock wrapping around.
+- Discarded answers are freed.
+
+Things a maintainer should know before applying it:
+
+- The patch also carries unrelated fixes in the same commit (icon receiver size check, audio proxy error paths, window placement). It is not minimal.
+- The 30-second timeout is a judgment call. The evidence file explains the choice.
+- It has unit and harness proof only. It has not run on a live dom0 and has not been through hostile review.
+
+## Immediate workaround
+
+There is no setting that turns this off. Until a fixed package ships, three habits remove the conditions the attack needs:
+
+1. Copy again immediately before every paste. Do not press `Ctrl+Shift+V` a second time for the same copy.
+2. Avoid `Ctrl+Shift+C` inside qubes you do not trust.
+3. If you did copy from an untrusted qube, shut that qube down when you are finished. The pending request is held by that qube's own GUI daemon process in dom0 and disappears with it.
+
+Details and the version check: [WORKAROUNDS.md, section 4](../WORKAROUNDS.md#4-clipboard-copy-again-before-every-paste).
+
+## Technical details
+
+Line numbers refer to upstream `main` at `9d1dc96`, `gui-daemon/xside.c`.
+
+| Item | Location | Notes |
+|---|---|---|
+| Request never expires | `1357-1368`, `1374-1380`, `1409` | The pending-request flag is cleared only on the success path at `1409`. The oversized, empty and discard exits leave it set. |
+| Clear before check | `1357-1370` | The oversized and empty exits clear the clipboard before taking the lock and without the timestamp check, so a stale answer can wipe a newer clipboard. |
+| Paste moves the stored time backwards | `1032`, `1122`, `1272`, `1761` | Paste stamps the clipboard with the pasting daemon's last copy time, so an older request passes the freshness check afterwards. |
+| Discarded answers not freed | `1374-1380` | The buffer allocated at `1345` is not released on this exit. |
+
+## What the reviews said
+
+- First review ([`verification/01`](../../verification/01-fable-5-2-adversarial-qsb-review.md)): the stale clipboard injection is confirmed from source in `main` and `v4.3.19`, kept in the threat-model folder, with the caveat that it "needs an earlier user copy on the attacker qube and a second paste without a new copy" and that no runtime reproduction was seen. The memory growth is confirmed as denial of service only. The 10 MB image claim was downgraded because it does not affect 4.3.2. At the time of that review no patch existed.
+- The second and third reviews did not cover this component.
+
+Original first-pass audit notes: [`audit/phase1/gui-daemon.md`](../../audit/phase1/gui-daemon.md).

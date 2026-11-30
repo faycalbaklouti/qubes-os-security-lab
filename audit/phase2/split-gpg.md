@@ -1,3 +1,5 @@
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [Split-GPG](../../advisories/01-in-qubes-threat-model-qsb/01-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md) and [Split-GPG2 and signing helper](../../advisories/02-outside-threat-model-worth-fixing/07-LOW-split-gpg2-and-gpg-sign-filter-fixes.md).
+
 # Phase 2 review: split-gpg2, split-gpg, gpg-sign
 
 Scope: read-only review of `qubes-app-linux-split-gpg2@506ed5d`, `qubes-app-linux-split-gpg@36bffc2`, `qubes-app-linux-gpg-sign@22cf787`. Paths are relative to `/srv/qubes-lab/repos/`. Every finding was reproduced off-host in a scratch copy (gcc 16.2.1, Python 3.14, GnuPG 2.4.9); no repository was modified.

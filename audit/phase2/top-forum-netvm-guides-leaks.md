@@ -1,8 +1,10 @@
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [Forum guides ranked by views](../../advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md).
+
 # Popularity-Ranked Deanonymization & IP/DNS Leak Audit: Top Qubes OS Forum NetVM Guides (by Views)
 
 Source catalog: `https://forum.qubes-os.org/c/guides/14?ascending=false&order=views` (top 120 community guides harvested on 2026-11-29 -> 27 NetVM / VPN / DNS / Tor / MAC / Proxy guides identified and audited against latest upstream Qubes OS R4.3 `qubes-core-agent-linux/network/` and `qubesagent/firewall.py`).
 
-> **Why this matters:** Collectively these guides represent **>250,000 views** from Qubes OS users actively deploying VPN, DNS, Tor, and anti-censorship gateways. Several of the highest-traffic guides either silently fail open on Qubes OS R4.2/R4.3 (due to the iptables -> nftables migration and upstream `qubes-firewall` bugs) or actively re-enable clearnet ISP DNS on disconnect.
+> **Why this matters:** Collectively these guides represent **206,679 views across the 14 ranked guides that have a view count (302,598 across the whole 27-guide catalog)** from Qubes OS users actively deploying VPN, DNS, Tor, and anti-censorship gateways. Several of the highest-traffic guides either silently fail open on Qubes OS R4.2/R4.3 (due to the iptables -> nftables migration and upstream `qubes-firewall` bugs) or actively re-enable clearnet ISP DNS on disconnect.
 
 ## Master Risk Table (Sorted by Popularity x Real-World Leak Severity)
 

@@ -1,3 +1,5 @@
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [dom0 stability](../../advisories/02-outside-threat-model-worth-fixing/03-MEDIUM-dom0-libvirt-kernel-stubdom-stability.md).
+
 # Phase 2 review: stubdom-linux, core-libvirt, linux-kernel
 
 Scope: read-only review of `qubes-vmm-xen-stubdom-linux` (33cfacf), `qubes-core-libvirt` (7f44946), `qubes-linux-kernel` (74975ed). Paths are relative to `/srv/qubes-lab/repos/`; snippets are verbatim. Patches were read against QEMU v11.1.3, libvirt v12.8.0 and upstream Linux/Xen, where they apply cleanly.

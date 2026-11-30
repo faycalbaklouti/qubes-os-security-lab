@@ -1,3 +1,5 @@
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [Backup, disk tools and Salt](../../advisories/02-outside-threat-model-worth-fixing/05-LOW-backup-restore-gpt-and-salt-update-error-handling.md).
+
 # qubes-linux-utils — defensive boundary review
 
 Checkout: `a760ba7cd959279a9644a47e62c958d10375d600`. Paths below are relative to `/srv/qubes-lab/repos/qubes-linux-utils/`. No critical/high findings confirmed. Findings are source-traced unless otherwise noted; proposed tests were not run. No source changes.

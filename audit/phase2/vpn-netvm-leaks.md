@@ -1,3 +1,5 @@
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [Firewall](../../advisories/01-in-qubes-threat-model-qsb/03-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md) and [Four VPN guides](../../advisories/03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md).
+
 # Phase 2 - VPN ProxyVM (sys-vpn) / NetVM leak audit - Qubes R4.3
 
 Scope: `qubes-core-agent-linux` @ `1dc2f83` (upstream base `a580132`) and `/srv/qubes-lab/reports/vpn-forum-guides/`. These findings come from reading the source and have not been reproduced live yet; each one ends with a deterministic check for the 4.3.2 lab (dom0: `qvm-run -u root -p <vm> '...'`).

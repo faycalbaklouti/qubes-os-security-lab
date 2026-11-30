@@ -1,3 +1,5 @@
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [dom0 denial of service](../../advisories/01-in-qubes-threat-model-qsb/04-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md) and [dom0 `qubesd`](../../advisories/02-outside-threat-model-worth-fixing/04-MEDIUM-dom0-qubesd-startup-and-save-failures.md).
+
 # Phase 1 review: qubes-core-admin, qubes-core-admin-linux
 
 Scope: qubes-core-admin @ 525f223 (`CA/`) and qubes-core-admin-linux @ 27643ac (`CAL/`) under /srv/qubes-lab/repos/, read-only. "Reproduced" means run against the unmodified sources in memory with fake Xen and QubesDB objects.
@@ -53,13 +55,13 @@ Cause: `parent` comes from the backend qube's QubesDB, is only character-filtere
 Tests: `CA/qubes/tests/devices_block.py:233` has one acyclic USB parent.
 Fix: ignore a parent equal to `self.port_id` or not matching `name_re`; pass a visited set through `device_id`. Tests: self-parent and two-device cycle; `device_id`, `serialize()` and `on_qdb_change` return.
 
-### M5. qubes-dom0-update reports a failed download as success in progress mode
+### M5. qubes-dom0-update reports a failed download as success when progress reporting is on
 MEDIUM. Class: pipeline exit status. `CAL/dom0-updates/qubes-dom0-update:400`
 ```bash
         qvm-run "${QVMRUN_OPTS[@]}" -- "$UPDATEVM" "$CMD" < /dev/null | sed "s/^/$(hostname):out: /" ; RETCODE=$?
 ```
 Cause: without `pipefail`, `$?` is the status of `sed`, always 0 (confirmed with bash). The branch runs with `--just-print-progress` and an UpdateVM template older than 4.4; `qubes-vm-update` updates dom0 this way (`CAL/vmupdate/update_manager.py:485-487`). A failed download reaches "No updates available", clears `updates-available` (`CAL/dom0-updates/qubes-dom0-update:505`) and exits 0.
-Tests: none for this script; `CA/qubes/tests/integ/dom0_update.py` has no failing-download case in progress mode.
+Tests: none for this script; `CA/qubes/tests/integ/dom0_update.py` has no failing-download case with progress reporting on.
 Fix: `RETCODE=${PIPESTATUS[0]}`. Test: stub `qvm-run` exiting 1 with an old agent version; expect a non-zero exit and the feature untouched.
 
 ### M6. Progress text from a qube being updated aborts qubes-vm-update

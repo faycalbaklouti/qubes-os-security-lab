@@ -1,47 +1,80 @@
-# How to Test Your Own Qubes OS 4.3 System & Protect Yourself Today
+# Test your own Qubes 4.3 system, and protect it today
 
-Every issue below gives you **plain-English instructions** to:
-1. **Reproduce the actual leak or bug safely** (using real multi-terminal commands like `tcpdump` in `sys-net` + a test sender loop in `personal` + the trigger in `sys-firewall` — never just a code check).
-2. **Apply an immediate workaround** today before upstream updates ship.
-3. **Re-run the exact same test** to verify **0 packets leak** (or the bug no longer triggers).
+This page is for Qubes OS users. For each issue it gives you three things:
+
+1. **A test** you can run on your own machine to see whether you are affected.
+2. **A workaround** you can apply now, before fixed packages exist.
+3. **A check** that the workaround worked.
+
+Nothing here weakens your security policy. No step adds an `allow` rule or opens a service.
+
+| Section | Applies to you if | What the workaround is based on |
+|---|---|---|
+| [1. Firewall](#1-firewall-test-the-leak-and-close-it) | You rely on `qvm-firewall` rules, for example to block a qube or as a VPN kill switch | Tested live: leaked packets before, 0 packets after |
+| [2. VPN qube](#2-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) | You route qubes through a VPN qube | Reference configuration, syntax-checked and loaded with `nft`. Not leak-tested live, so run the test. |
+| [3. Split-GPG](#3-split-gpg-check-who-your-vault-trusts) | You keep GnuPG keys in a vault qube with classic Split-GPG | Check and clean-up tested against real GnuPG 2.4.4 |
+| [4. Clipboard](#4-clipboard-copy-again-before-every-paste) | You copy text between qubes | Habits that follow from how the bug works. No setting exists. |
+| [5. dom0 memory manager](#5-dom0-memory-manager-check-and-recover) | Everyone | Self-check run on the live lab. Recovery only, no prevention. |
+| [6. CPU side-channel boot options](#6-optional-cpu-side-channel-hardening-boot-options) | AMD Zen 1-4, or Intel 12th generation and newer | From a source audit of Xen. Option names checked against the Xen 4.19.6 source. Not tested on hardware. |
+
+Where a command must run is always stated: **dom0**, or the name of a qube.
 
 ---
 
-## 1. Test & Fix: Stopping or Restarting `qubes-firewall` Leaks Traffic From Blocked Qubes
+## 1. Firewall: test the leak and close it
 
-**What happens:** When `qubes-firewall` stops or restarts inside `sys-firewall` (or a VPN qube), it deletes its nftables enforcement tables. Even though `dom0` still shows `action=drop` for a qube, packets flow straight out through `sys-net` to the internet.
+**What happens.** When the `qubes-firewall` service inside your firewall qube stops or restarts, your `qvm-firewall` rules stop being enforced, while dom0 still shows them. Full explanation: [firewall advisory](01-in-qubes-threat-model-qsb/03-MEDIUM-qubes-firewall-stop-and-restart-ip-leak.md).
 
-**Verbatim live proof from our upgraded Qubes OS 4.3.2 (`qubes-core-agent-networking-4.3.48`) lab:** [`.txt` trace](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt) · [`.cast` replay](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.cast)
+**Am I affected?** The tested affected version is `qubes-core-agent-networking-4.3.48`. Check yours inside the firewall qube with `rpm -q qubes-core-agent-networking` (Fedora) or `dpkg -l qubes-core-agent-networking` (Debian). The test below tells you for certain.
 
-### Step 1 — Reproduce the leak live (3 terminals)
-1. **In `dom0`**, lock down a test qube (for example `personal` or a disposable test qube) so it should have **zero** internet access:
-   ```bash
-   qvm-firewall personal reset
-   qvm-firewall personal del --rule-no 0
-   qvm-firewall personal add action=drop
-   qvm-firewall personal list   # Should show only: 0  drop
-   ```
-2. **Terminal 1 (in `sys-net` — watches what actually leaves your computer toward the ISP):**
-   ```bash
-   sudo tcpdump -n -l -i eth0 "host 198.51.100.77 and udp port 53532"
-   ```
-3. **Terminal 2 (in `personal` — sends one tiny test UDP packet every 50 ms to a documentation-only test IP):**
-   ```bash
-   python3 -c 'import socket,time; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);
-   while True: s.sendto(b"LEAK",("198.51.100.77",53532)); time.sleep(0.05)'
-   ```
-   *(Check Terminal 1: while `qubes-firewall` is running normally, you should see **0 packets**.)*
-4. **Terminal 3 (in `sys-firewall` — trigger a normal restart or stop):**
-   ```bash
-   sudo systemctl restart qubes-firewall
-   # Or to see sustained leaking (even HTTP 200 OK & DNS): sudo systemctl stop qubes-firewall
-   ```
-   **What you will see in Terminal 1 (`sys-net`):** Even on a normal `systemctl restart qubes-firewall`, several `UDP` packets from your "blocked" qube immediately appear on `eth0` (in our live AWS Qubes 4.3.2 test, **9 packets leaked across two restarts**, and `systemctl stop` let full `ICMP`, `UDP`, `DNS`, and `HTTP/1.1 200 OK` pass straight through).
-5. When done testing, press `Ctrl+C` in Terminals 1 and 2, start `qubes-firewall` if you stopped it, and run `qvm-firewall personal reset` in `dom0`.
+### Step 1: see the leak (three terminals)
 
-### Step 2 — Immediate workaround (install inside the template used by `sys-firewall` and every VPN qube)
+Use a spare test qube, because the first commands replace its firewall rules. Here it is called `personal` and sits behind `sys-firewall`.
+
+**dom0** - give the test qube a single rule, "drop everything":
+
 ```bash
-# 1) Create a real nftables rule file that drops all forwarded traffic from downstream qubes:
+qvm-firewall personal reset
+qvm-firewall personal del --rule-no 0
+qvm-firewall personal add action=drop
+qvm-firewall personal list        # must show exactly one rule: drop
+```
+
+**Terminal 1, in `sys-net`** - watch what really leaves your machine:
+
+```bash
+sudo tcpdump -n -l -i any 'host 198.51.100.77 and udp port 53532'
+```
+
+`198.51.100.77` is an address reserved for documentation, so nothing real is contacted. The lab used `-i eth0`; on a laptop the outgoing interface of `sys-net` has another name, which is why `any` is used here. With `any`, one leaked packet may be printed twice. If `tcpdump` is missing, install it in the template (`sudo dnf install tcpdump` or `sudo apt install tcpdump`).
+
+**Terminal 2, in `personal`** - send a small test packet every 50 ms:
+
+```bash
+python3 -c 'import socket,time; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+while True: s.sendto(b"LEAK-TEST",("198.51.100.77",53532)); time.sleep(0.05)'
+```
+
+Terminal 1 should stay silent. The rule works.
+
+**Terminal 3, in `sys-firewall`** - stop the service, then start it again:
+
+```bash
+sudo systemctl stop qubes-firewall      # watch Terminal 1: packets appear
+sudo systemctl start qubes-firewall     # Terminal 1 goes silent again
+sudo systemctl restart qubes-firewall   # a few packets can slip out during the restart
+```
+
+**What the lab saw:** after `stop`, ping requests, a UDP test packet and a full web request (`HTTP/1.1 200 OK`) left `sys-net`, while `qvm-firewall personal list` still showed only `drop`. During restarts, 9 test packets escaped. Capture: [`traces/01`](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt).
+
+When you are done: press `Ctrl+C` in Terminals 1 and 2, make sure the service is started, and in dom0 run `qvm-firewall personal reset` to give the test qube its default rule back.
+
+### Step 2: workaround
+
+Run this in the **template** your firewall qube is based on (for example `fedora-44-xfce`), and in the template of every VPN qube. Then shut the template down and restart the firewall qube.
+
+```bash
+# 1) A rule file that drops everything forwarded from downstream qubes:
 sudo tee /etc/qubes/qubes-firewall-failclosed.nft >/dev/null <<'EOF'
 table inet qubes-firewall-failclosed {}
 delete table inet qubes-firewall-failclosed
@@ -52,9 +85,9 @@ table inet qubes-firewall-failclosed {
     }
 }
 EOF
-sudo nft -c -f /etc/qubes/qubes-firewall-failclosed.nft
+sudo nft -c -f /etc/qubes/qubes-firewall-failclosed.nft && echo "rule file is valid"
 
-# 2) Tell systemd to load that file whenever qubes-firewall stops, and remove it on clean start:
+# 2) Load it whenever qubes-firewall stops; remove it when the service starts:
 sudo mkdir -p /etc/systemd/system/qubes-firewall.service.d
 sudo tee /etc/systemd/system/qubes-firewall.service.d/fail-closed.conf >/dev/null <<'EOF'
 [Service]
@@ -64,49 +97,90 @@ EOF
 sudo systemctl daemon-reload
 ```
 
-### Step 3 — Verify fixed
-Re-run Step 1 with `sudo systemctl stop qubes-firewall` in `sys-firewall`. Terminal 1 (`sys-net` `tcpdump`) must show **`0 packets captured`** and `curl` inside `personal` must time out.
+### Step 3: check that it worked
+
+Repeat Step 1 and run `sudo systemctl stop qubes-firewall` in `sys-firewall`. Terminal 1 must stay silent. In the lab this showed `0 packets captured`.
+
+While the service is stopped you can also see the rule in `sys-firewall`:
+
+```bash
+sudo nft list table inet qubes-firewall-failclosed
+```
+
+**What this does not cover.** The workaround was tested for the stopped state. It was not tested for the short restart window, and it removes its rule just before the service starts, so a brief gap during a restart may remain. Until fixed packages exist, do not restart `qubes-firewall` while qubes that must stay blocked are running behind it. Shut them down first.
 
 ---
 
-## 2. Test & Fix: Popular Community VPN / DNS / Proxy Guides Leaking Real IP & DNS
+## 2. VPN qube: test for leaks and add a fail-closed kill switch
 
-**What happens:** Many top-viewed Qubes Forum VPN/DNS guides (Mullvad `#25107`/`#21172`, `sys-dns` `#13749`, WireGuard `#19141`, ProtonVPN `#23694`, Amnezia/VLESS `#39005`/`#20438`, Tailscale `#19004`, Transparent Proxy `#19902`, OpenVPN `#38632`) either use old `iptables` / `PR-QBS` commands that fail silently on Qubes 4.2/4.3 (while `qubes-firewall` still reports `active`!), restore ISP DNS when the VPN drops, or have no outer `dom0` killswitch.
+**What happens.** Several popular community guides leave gaps: DNS or ping allowed past the tunnel, a kill switch that loads late, or no protection outside the VPN qube. What each guide does and does not do: [guide audit](03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md).
 
-### Step 1 — Test if your VPN qube leaks right now (3 terminals)
-1. **Terminal 1 (in `sys-net` — watches what leaves toward your ISP):**
-   ```bash
-   sudo tcpdump -n -l -i eth0 "udp port 53 or host 198.51.100.77 or icmp"
-   ```
-2. **Terminal 2 (in an AppVM behind your `sys-vpn` qube — continuous probe loop):**
-   ```bash
-   while true; do
-     date +%H:%M:%S
-     curl -4s --max-time 3 https://ifconfig.me && echo " <-- LEAKED IPv4!" || echo "IPv4 blocked"
-     dig +short +time=2 example.com | head -n1 | grep . && echo " <-- LEAKED DNS!" || echo "DNS blocked"
-     sleep 2
-   done
-   ```
-3. **Terminal 3 (in `sys-vpn` — drop the VPN connection):**
-   ```bash
-   # Use whichever matches your VPN: mullvad disconnect | sudo wg-quick down wg0 | sudo systemctl stop openvpn
-   ```
-   **What to watch:** If Terminal 2 prints an IP/domain or Terminal 1 (`sys-net` `tcpdump`) shows any `UDP/53` or non-VPN-server packets while the VPN is down, **your VPN setup is leaking**. Also check `qvm-firewall sys-vpn list` in `dom0` — it should allow **only** your VPN server IP and port, with **no** `dns` or `icmp` allow rules.
+### Step 1: test your VPN qube (three terminals)
 
-### Step 2 — Fail-closed two-layer fix (works on Qubes OS 4.2 & 4.3)
+Names used here: `sys-vpn` is your VPN qube, and `work` is a qube whose network qube is `sys-vpn`.
+
+**Terminal 1, in `sys-net`** - watch for traffic that should be inside the tunnel:
+
 ```bash
-# LAYER 1 (in dom0 — enforced OUTSIDE sys-vpn in sys-firewall so a crashed VPN app cannot bypass it):
-VPN_VM="sys-vpn"
-VPN_SERVER_IP="203.0.113.10"   # Put your VPN server IP here
-VPN_PORT="51820"               # Put your VPN port here
-VPN_PROTO="udp"                # udp or tcp
+sudo tcpdump -n -l -i any 'host 198.51.100.77 or udp port 53 or icmp'
+```
+
+Other qubes that use the network directly also produce DNS and ping here. Shut them down for the test, or only count packets to `198.51.100.77`.
+
+**Terminal 2, in `work`** - keep probing:
+
+```bash
+python3 -c 'import socket,time; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+while True: s.sendto(b"VPN-TEST",("198.51.100.77",53533)); time.sleep(0.25)' &
+while true; do
+  printf '%s  ip=%s  dns=%s\n' "$(date +%T)" \
+    "$(curl -4s --max-time 3 https://ifconfig.me || echo blocked)" \
+    "$(getent hosts example.com | awk '{print $1; exit}' | grep . || echo blocked)"
+  sleep 2
+done
+```
+
+While the VPN is connected, `ip=` shows the VPN's address and Terminal 1 shows nothing for the test address.
+
+**Terminal 3, in `sys-vpn`** - disconnect the VPN the way you normally would, for example `mullvad disconnect`, `sudo wg-quick down wg0`, or `sudo systemctl stop openvpn-client@<name>`.
+
+**How to read the result.** After the disconnect, Terminal 2 must print `ip=blocked`. Terminal 1 is the ground truth: if it shows packets to `198.51.100.77`, DNS queries on port 53, or pings, your setup leaks. A `dns=` answer in Terminal 2 right after the disconnect can come from a cache; trust Terminal 1.
+
+Stop the background sender in `work` with `kill %1` when you are done.
+
+Also check the rules in **dom0**:
+
+```bash
+qvm-firewall sys-vpn list
+```
+
+It should allow only your VPN server. A line with `dns` or `icmp` in the "SPECIAL TARGET" or "PROTOCOL" column means DNS or ping may leave outside the tunnel.
+
+### Step 2: two layers that fail closed
+
+**Layer 1, in dom0.** Allow the VPN qube to reach only the VPN server. Run it with the VPN qube shut down, because `reset` briefly allows everything.
+
+```bash
+VPN_VM=sys-vpn
+VPN_SERVER_IP=203.0.113.10     # your VPN server's address
+VPN_PORT=51820                 # your VPN server's port
+VPN_PROTO=udp                  # udp or tcp
+
+qvm-shutdown --wait "$VPN_VM"
 qvm-firewall "$VPN_VM" reset
 qvm-firewall "$VPN_VM" del --rule-no 0
 qvm-firewall "$VPN_VM" add action=accept dsthost="$VPN_SERVER_IP" proto="$VPN_PROTO" dstports="$VPN_PORT"
-qvm-firewall "$VPN_VM" add action=drop
-qvm-features "$VPN_VM" ipv6 ""   # Turn off IPv6 if your VPN only tunnels IPv4
+qvm-firewall "$VPN_VM" list    # one accept line for your server, no dns, no icmp
+qvm-features "$VPN_VM" ipv6 '' # switch IPv6 off unless your VPN carries it
+```
 
-# LAYER 2 (inside sys-vpn — blocks forwarding out eth0 BEFORE networking starts):
+Anything not listed is dropped. This layer is enforced in `sys-firewall`, outside the VPN qube, so it holds even if the VPN program crashes. It depends on the firewall service described in section 1, so apply that workaround too.
+
+**Layer 2, inside the VPN qube.** A kill switch that is loaded before the qube starts forwarding.
+
+In **`sys-vpn`**, create the rule file. `/rw/config` survives restarts:
+
+```bash
 sudo tee /rw/config/vpn-killswitch.nft >/dev/null <<'EOF'
 table inet vpn_killswitch {}
 delete table inet vpn_killswitch
@@ -117,14 +191,22 @@ table inet vpn_killswitch {
     }
 }
 EOF
-sudo nft -c -f /rw/config/vpn-killswitch.nft
+sudo nft -c -f /rw/config/vpn-killswitch.nft && echo "rule file is valid"
+```
+
+`oifgroup 1` is how Qubes marks the uplink interface, so the rule drops everything forwarded towards the uplink for IPv4 and IPv6. Traffic forwarded into the tunnel is not touched.
+
+In the **template of `sys-vpn`**, create and enable the service that loads the file. A file under `/etc` in an ordinary app qube is lost at shutdown, which is why this goes into the template. If `sys-vpn` is a standalone qube, do this in `sys-vpn` itself.
+
+```bash
 sudo tee /etc/systemd/system/vpn-failclosed-killswitch.service >/dev/null <<'EOF'
 [Unit]
 Description=Drop forwarded clearnet traffic before networking starts
 DefaultDependencies=no
+ConditionPathExists=/rw/config/vpn-killswitch.nft
+RequiresMountsFor=/rw
 Before=network-pre.target qubes-network.service
 Wants=network-pre.target
-RequiresMountsFor=/rw
 
 [Service]
 Type=oneshot
@@ -134,40 +216,163 @@ ExecStart=/usr/sbin/nft -f /rw/config/vpn-killswitch.nft
 [Install]
 WantedBy=multi-user.target
 EOF
-sudo systemctl daemon-reload && sudo systemctl enable --now vpn-failclosed-killswitch.service
+sudo systemctl daemon-reload
+sudo systemctl enable vpn-failclosed-killswitch.service
 ```
 
-### Step 3 — Verify fixed
-Re-run Step 1 (disconnect VPN while Terminal 1 runs `tcpdump` in `sys-net` and Terminal 2 runs the loop). Terminal 2 must show **blocked** on IPv4, IPv6, and DNS, and Terminal 1 must show **0 packets** to any address other than your VPN server IP.
+`ConditionPathExists` means the service does nothing in other qubes based on the same template. `RequiresMountsFor=/rw` makes it wait until `/rw` is mounted. Note the capital `T` in `Type=oneshot`; a lower-case `type=` is silently ignored by systemd.
+
+Shut the template down, then start `sys-vpn`.
+
+### Step 3: check that it worked
+
+In **`sys-vpn`**, after it has started:
+
+```bash
+systemctl is-active vpn-failclosed-killswitch.service   # active
+sudo nft list table inet vpn_killswitch                 # shows the drop rule and its counter
+```
+
+Then repeat Step 1. After the disconnect, Terminal 2 must print `ip=blocked` and Terminal 1 must show nothing for the test address, port 53 or ping.
+
+If you ever load kill-switch rules by hand while traffic is already flowing, also clear existing connections with `sudo conntrack -F` (check that the tool exists with `command -v conntrack`). Connections that were already established can otherwise keep flowing past a rule added later; the lab captured exactly that in [`traces/01`](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt), lines 110-165.
 
 ---
 
-## 3. Test & Protect Against: Split-GPG Vault Stack Overflow & Trust Database Poisoning
+## 3. Split-GPG: check who your vault trusts
 
-**What happens:** In legacy Split-GPG v1 (`qubes.Gpg`), a compromised client qube can overflow stack memory in the GPG vault (`multiplex.c:91-92`) or pass `--trusted-key` / `--trust-model classic` to permanently alter trust in your vault's `trustdb.gpg` for every other qube. See [verbatim trace](../traces/02-split-gpg-stack-oob-and-trustdb-poisoning.txt).
-- **Check if affected (in `dom0` and your GPG vault):**
-  ```bash
-  grep -rn "qubes\.Gpg" /etc/qubes/policy.d/ 2>/dev/null || echo "No custom Split-GPG rules"
-  qvm-run -p vault 'gpg --export-ownertrust 2>/dev/null | grep ":6:" || true'
-  ```
-- **Immediate protection:** Switch untrusted client qubes from Split-GPG v1 to **Split-GPG2 (`qubes.Gpg2`)** (which does not use `multiplex.c` or `--trusted-key`), and change any existing `allow` rule for untrusted Split-GPG v1 clients to `ask` (do **not** add new `@anyvm` rules, which would widen default-deny `qubes.Gpg2`). Apply [`patches/qubes-app-linux-split-gpg.patch`](../patches/qubes-app-linux-split-gpg.patch).
+**What happens.** With classic Split-GPG (the `qubes.Gpg` service), a client qube can make the vault treat a key of its choice as ultimately trusted, and can corrupt memory in the vault process. Full explanation: [Split-GPG advisory](01-in-qubes-threat-model-qsb/01-MEDIUM-split-gpg-vault-crash-and-trust-poisoning.md).
+
+### Am I affected?
+
+**dom0** - which qubes may use classic Split-GPG?
+
+```bash
+cat /etc/qubes-rpc/policy/qubes.Gpg 2>/dev/null
+grep -rn '^qubes\.Gpg\b' /etc/qubes/policy.d/
+```
+
+The first file is installed by the `qubes-gpg-split-dom0` package. As shipped it holds one rule, `$anyvm $anyvm ask`: any qube may ask to use any other qube as its vault, and dom0 asks you each time. That prompt cannot show which GnuPG options the request carries, so approving a request from a compromised qube is enough for the attack.
+
+No output from either command means no qube is allowed and you are not exposed. Lines with `allow` or `ask` name the qubes that could attack the vault. Rules for `qubes.Gpg2` are Split-GPG2 and are not affected.
+
+**In the vault qube** - has trust already been planted?
+
+```bash
+gpg --with-colons --list-keys | awk -F: '$1=="pub" && $2=="u" && $9!="u" {print "SUSPICIOUS: key " $5 " is treated as ultimately trusted, but was never marked so"}'
+```
+
+No output is the good result. Your own keys are not reported, because you marked them as trusted yourself.
+
+Do not use `gpg --export-ownertrust` for this. A planted key does not show up there.
+
+### Clean up, if the check reported a key
+
+In the vault qube:
+
+```bash
+gpg --batch --update-trustdb
+```
+
+Then run the check again. It must print nothing. This rebuilds the trust database from the trust values you set yourself.
+
+The key can be planted again for as long as a compromised client keeps its access, so also do the next step.
+
+### Workaround
+
+1. Move client qubes to Split-GPG2 (`qubes.Gpg2`) where you can. It is a different program without this code.
+2. In dom0, narrow the `qubes.Gpg` rules so that only the client qubes that really need the vault are listed, and prefer `ask` over `allow`. The Qubes Split-GPG documentation describes the rule format. Only tighten rules. Do not add new `allow` rules, and do not add rules for all qubes.
+
+There is no safe way to test the memory bug on your own vault. Use the version check instead: in the vault, `rpm -q qubes-gpg-split` or `dpkg -l qubes-gpg-split`. Version 2.0.87 contains the bug.
 
 ---
 
-## 4. Test & Protect Against: Untrusted Qube Silently Replacing Your Global Clipboard (`qubes-gui-daemon`)
+## 4. Clipboard: copy again before every paste
 
-**What happens:** If you copy (`Ctrl+Shift+C`) from an untrusted qube once, a malicious process in that qube can delay its reply and overwrite the Qubes global clipboard right after you paste from a trusted qube. See [verbatim trace](../traces/03-gui-daemon-stale-clipboard-and-memory-leak.txt).
-- **Check if affected (in `dom0`):** `rpm -q qubes-gui-dom0` (`qubes-gui-dom0-4.3.18` is affected).
-- **Immediate protection:** Before pressing `Ctrl+Shift+V` into `vault` or a sensitive qube, glance at the top-right **Qubes Clipboard icon** to confirm the source qube name and byte count, and click **Clear Qubes clipboard** if you copied from an untrusted qube earlier. Apply [`patches/qubes-gui-daemon.patch`](../patches/qubes-gui-daemon.patch).
+**What happens.** A qube in which you once pressed `Ctrl+Shift+C` can answer that request much later and put its own text into the Qubes clipboard. Full explanation: [clipboard advisory](01-in-qubes-threat-model-qsb/02-MEDIUM-gui-daemon-stale-clipboard-injection.md).
+
+**Am I affected?** In dom0: `rpm -q qubes-gui-dom0`. Version 4.3.18 is the one installed on the tested system.
+
+**Workaround.** There is no setting for this. Three habits remove what the attack needs:
+
+1. **Copy again right before each paste.** Do not press `Ctrl+Shift+V` twice for one copy. The planted text is only delivered by a paste that has no fresh copy before it.
+2. **Avoid `Ctrl+Shift+C` in qubes you do not trust.** The attack needs one earlier copy request in the attacker's qube.
+3. **Shut down an untrusted qube after copying from it.** The pending request belongs to that qube's own GUI process in dom0 and ends with it.
+
+This was shown in a test harness, not on a live desktop, so there is no live test to run here.
 
 ---
 
-## 5. Test & Protect Against: Any Qube Freezing `dom0`'s Memory Manager (`qmemman`)
+## 5. dom0 memory manager: check and recover
 
-**What happens:** Any compromised qube can write a 310-digit number into its own XenStore memory counter, causing `dom0`'s memory balancer (`qmemman`) to hit `OverflowError` on every loop so new qubes cannot start. See [live `dom0` trace](../traces/04-qmemman-310-digit-dom0-freeze.txt).
-- **Safe reproduction in `dom0` (runs the real parser in memory without affecting live `qmemmand`):**
-  ```bash
-  python3 -c 'import qubes.qmemman.algo as a; d=type("D",(),{"domid":"9","mem_used":a.sanitize_and_parse_meminfo("9"*310),"mem_max":2**31})(); a.pref_mem(d)'
-  # Unpatched dom0 (including 4.3.53) raises: OverflowError: int too large to convert to float
-  ```
-- **Immediate protection (in `dom0`):** On high-risk untrusted qubes, set static memory (`qvm-prefs untrusted maxmem 0`) so `qmemman` ignores their XenStore memory counter. If triggered before patching, shutting down the offending qube immediately unfreezes `qmemman`. Apply [`patches/qubes-core-admin.patch`](../patches/qubes-core-admin.patch).
+**What happens.** Any qube can report an absurdly long number as its memory use. dom0's memory manager then fails on every balancing round until that qube is shut down. Full explanation: [dom0 denial-of-service advisory](01-in-qubes-threat-model-qsb/04-MEDIUM-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md).
+
+### Am I affected?
+
+**dom0** - this only calls the parser in a separate process. It does not touch the running memory manager.
+
+```bash
+python3 -c 'import qubes.qmemman.algo as a; print(a.sanitize_and_parse_meminfo("9"*310))'
+```
+
+- A very long number is printed: affected. The value is accepted.
+- `None` is printed: fixed. The value is rejected.
+
+To see the actual error on an affected system (also harmless):
+
+```bash
+python3 -c 'import qubes.qmemman.algo as a; d=type("D",(),{"domid":"9","mem_used":a.sanitize_and_parse_meminfo("9"*310),"mem_max":2**31})(); a.pref_mem(d)'
+# OverflowError: int too large to convert to float
+```
+
+The lab ran this on `qubes-core-dom0-4.3.53`: [`traces/04`](../traces/04-qmemman-310-digit-dom0-freeze.txt).
+
+### Recover
+
+There is no tested way to prevent this before the fix. If new qubes stop starting and memory is no longer shared out, shut down your least trusted running qubes one at a time, in dom0:
+
+```bash
+qvm-shutdown --wait untrusted      # replace "untrusted" with the qube's name
+```
+
+Balancing resumes once the offending qube is gone.
+
+The related problem in the same advisory, a qube growing its helper process in dom0, has no tested workaround either. Shutting the qube down ends that process.
+
+---
+
+## 6. Optional CPU side-channel hardening (boot options)
+
+These come from a source audit of Xen 4.19.6-6, summarised in [`audit/tcb/README.md`](../audit/tcb/README.md). They were **not tested on real hardware**, and each costs some performance. The option names below were checked against the Xen 4.19.6 command-line parser and documentation.
+
+| Your CPU | Check in dom0 (run soon after boot) | If affected, add this Xen option | After reboot you should see |
+|---|---|---|---|
+| **AMD Zen 1 to Zen 4** | `xl dmesg \| grep 'Xen settings'` does not contain `IBPB-ctxt` | `spec-ctrl=ibpb=1` | `IBPB-ctxt` in that line |
+| **Intel 12th generation or newer** | `xl dmesg \| grep 'Xen settings'` shows `BHB-Seq: SHORT` and no `BHI_DIS_S+` | `spec-ctrl=bhb-seq=long` | `BHB-Seq: LONG` in that line |
+
+What they do:
+
+- **AMD Zen 1 to Zen 4:** by default Xen does not flush the branch predictor when a CPU core switches from dom0 to a qube, so a qube may be able to learn something about code that dom0 just ran. `spec-ctrl=ibpb=1` makes Xen flush on every switch between virtual CPUs. Xen's documentation describes leaving dom0 out as a deliberate performance choice.
+- **Intel 12th generation or newer without the `BHI_DIS_S` control:** Xen uses the short version of a branch-history clearing sequence. Intel's longer version is available but only on request. If the line shows `BHI_DIS_S+`, the hardware control is active and you do not need this.
+
+How to set a Xen option, in **dom0**:
+
+```bash
+sudo nano /etc/default/grub                    # or any editor: append the option inside GRUB_CMDLINE_XEN_DEFAULT="..."
+sudo grub2-mkconfig -o /boot/grub2/grub.cfg
+sudo reboot
+```
+
+On an older UEFI installation where `/boot/efi/EFI/qubes/grub.cfg` is a full configuration instead of a short stub, regenerate that file as well.
+
+After the reboot, confirm that Xen accepted the option:
+
+```bash
+xl info | grep xen_commandline
+xl dmesg | grep 'has invalid value'            # must print nothing
+```
+
+Two notes on spelling:
+
+- There is **no** `spec-ctrl=ibpb-entry=dom0` option in Xen 4.19.6. After `ibpb-entry=` the parser accepts only `pv` or `hvm`. Anything else is rejected and has no effect.
+- Xen's documentation also offers plain `spec-ctrl=ibpb-entry`, which adds a flush on every entry from dom0 into Xen. That is a heavier alternative to `ibpb=1`.

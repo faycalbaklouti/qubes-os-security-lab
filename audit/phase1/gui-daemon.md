@@ -1,3 +1,5 @@
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [Clipboard](../../advisories/01-in-qubes-threat-model-qsb/02-MEDIUM-gui-daemon-stale-clipboard-injection.md).
+
 # qubes-gui-daemon: phase 1 reliability and boundary review
 
 Repo `/srv/qubes-lab/repos/qubes-gui-daemon` @ `9d1dc96` (4.4.0); paths are relative to it. All C and Python sources were read in full; the files cited in F1-F8 are identical to upstream `main`.

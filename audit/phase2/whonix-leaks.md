@@ -1,3 +1,5 @@
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [Whonix safety rails](../../advisories/02-outside-threat-model-worth-fixing/08-LOW-whonix-wrong-netvm-safety-rails.md).
+
 # Phase 2 - Qubes-Whonix / sys-whonix / Tor ProxyVM leak review
 
 Paths are relative to `/srv/qubes-lab/repos/`. HEADs: addon-whonix cc2b368, app-linux-tor c1a9dc8, whonix-firewall 989ce72, core-agent-linux 1dc2f83, core-admin 525f223, core-qrexec 662cbf0.

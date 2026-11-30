@@ -1,3 +1,5 @@
+> **Archived first-pass audit notes.** Written before the hostile reviews. Some claims and severity labels below were later lowered or refuted. Reviewed version: [GUI agent](../../advisories/02-outside-threat-model-worth-fixing/02-MEDIUM-gui-agent-in-qube-memory-safety.md).
+
 # qubes-gui-agent-linux defensive review
 
 Checkout `2ff799ab85421dcbb34a2983c8c4e23dd611fc28` (4.4.2); paths relative to `/srv/qubes-lab/repos/qubes-gui-agent-linux`. Source-confirmed only: nothing was built or run (host lacks `qubes-gui-protocol.h`, libvchan, PipeWire headers, Xvfb); Xlib and libvchan behaviour is cited from API contracts. All impact stays inside the qube.
