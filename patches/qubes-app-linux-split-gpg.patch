@@ -1,34 +1,87 @@
-From 5c68781de9d101dd0dadf14bf53018ea5631c001 Mon Sep 17 00:00:00 2001
+From 1ab4b590424e35dbbc5c414b040a738d73b05f5a Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
-Date: Mon, 30 Nov 2026 21:52:15 +0000
+Date: Mon, 30 Nov 2026 22:48:59 +0000
 Subject: [PATCH 1/2] Disallow --trusted-key
 
-In a backend whose gpg.conf has no trusted-key option (the default),
-GnuPG writes the key given with --trusted-key into the backend's
-trustdb.gpg with ultimate owner trust, and the entry stays after the
-request: a later --verify from any client of the same backend, without
---trusted-key, reports TRUST_ULTIMATE for signatures made with that
-key.  This needs the key's public key in the backend's keyring.
+In a default backend (its gpg.conf sets neither trust-model nor
+trusted-key), a request that uses the trustdb (for example -k or
+--verify) makes GnuPG write the key given with --trusted-key into the
+backend's trustdb.gpg as ultimately trusted, and store ultimate validity
+for its user IDs.  That outlasts the request: a later --verify from any
+client of the same backend, without --trusted-key, reports TRUST_ULTIMATE
+for signatures made with that key.  GnuPG 2.4.4 (tested) resets the
+owner trust entry on the next request but keeps the stored validity, so
+the result is the same until the trustdb is rebuilt; GnuPG 2.4.5 and
+later keep the entry as well (from their source).  This needs the key's
+public key in the backend's keyring.
 
 Remove --trusted-key from the allowed options, so that gpg-client and
 gpg-server reject it with "Forbidden option: --trusted-key".
+
+sops passes "--trusted-key KEYID" on every encryption, to encrypt to a
+key the backend does not trust; the option was allowed for sops in
+d1b3dff.  To keep sops working, gpg-client-wrapper, which sops has to
+use anyway, now passes --always-trust in its place.  That has the same
+effect for the request and stores nothing.  A client could already ask
+for --always-trust, so this gives no new power.  Callers of the wrapper
+that relied on --trusted-key for a single key now get --always-trust
+for that request.
 
 Add src/test_trust_options.py, run by "make -C src check".  It starts
 gpg-server with real GnuPG and a temporary backend GNUPGHOME, sends
 --trusted-key straight to gpg-server (as a client that skips
 gpg-client's checks would), and checks that a later --verify of a
 third-party signature still reports TRUST_UNDEFINED.  It also checks
-that gpg-client rejects the option on its own: there, a stub
-qrexec-client-vm reports it if gpg-client starts it.
+that gpg-client rejects the option on its own (a stub qrexec-client-vm
+reports it if gpg-client starts it), and that the command line sops
+builds still encrypts through gpg-client-wrapper without leaving the
+recipient trusted for later requests.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
+ gpg-client-wrapper        |  18 ++-
  src/Makefile              |   3 +
  src/gpg-common.h          |   1 -
- src/test_trust_options.py | 203 ++++++++++++++++++++++++++++++++++++++
- 3 files changed, 206 insertions(+), 1 deletion(-)
+ src/test_trust_options.py | 248 ++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 268 insertions(+), 2 deletions(-)
  create mode 100755 src/test_trust_options.py
 
+diff --git a/gpg-client-wrapper b/gpg-client-wrapper
+index 7154072..fc24d6a 100755
+--- a/gpg-client-wrapper
++++ b/gpg-client-wrapper
+@@ -242,6 +242,23 @@ while (( $# )); do
+                     exit 1
+                 fi
+                 ;;
++            --trusted-key)
++                # The backend refuses --trusted-key: GnuPG would keep the key
++                # as ultimately trusted for later requests.  sops passes it to
++                # encrypt to a key the backend does not trust; --always-trust
++                # does that for this request only.
++                if (( $# >= 2 )); then
++                    options+=( --always-trust )
++                    shift 2
++                else # let qubes-gpg-client error out
++                    options+=("$1")
++                    shift
++                fi
++                ;;
++            --trusted-key=*)
++                options+=( --always-trust )
++                shift
++                ;;
+             --cert-digest-algo|\
+             --cert-notation|\
+             --cipher-algo|\
+@@ -272,7 +289,6 @@ while (( $# )); do
+             --set-filename|\
+             --set-notation|\
+             --trust-model|\
+-            --trusted-key|\
+             --try-secret-key|\
+             --verify-options)
+                 if (( $# >= 2 )); then
 diff --git a/src/Makefile b/src/Makefile
 index d40770e..b2e47ef 100644
 --- a/src/Makefile
@@ -56,10 +109,10 @@ index c74cec0..4ac30be 100644
      opt_unwrap,
 diff --git a/src/test_trust_options.py b/src/test_trust_options.py
 new file mode 100755
-index 0000000..ae21763
+index 0000000..6bb8d80
 --- /dev/null
 +++ b/src/test_trust_options.py
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,248 @@
 +#!/usr/bin/python3
 +#
 +# The Qubes OS Project, https://www.qubes-os.org/
@@ -141,6 +194,16 @@ index 0000000..ae21763
 +        cls.fpr = next(line.split(":")[9] for line in listing.splitlines()
 +                       if line.startswith("fpr:"))
 +        gpg(cls.template, "--import", stdin=gpg(third_party, "--export"))
++        recipient = os.path.join(cls.tmpdir, "recipient")
++        os.mkdir(recipient, 0o700)
++        cls.addClassCleanup(stop_gpg_agent, recipient)
++        gpg(recipient, "--pinentry-mode", "loopback", "--passphrase", "",
++            "--quick-gen-key", "Recipient <recipient@example.org>",
++            "default", "default", "never")
++        listing = gpg(recipient, "--with-colons", "--list-keys").decode()
++        cls.recipient = next(line.split(":")[9] for line in listing.splitlines()
++                             if line.startswith("fpr:"))
++        gpg(cls.template, "--import", stdin=gpg(recipient, "--export"))
 +        cls.signed = gpg(third_party, "--clearsign", stdin=b"message\n")
 +        # update the trustdb after the import, as the owner's next
 +        # request would
@@ -158,6 +221,10 @@ index 0000000..ae21763
 +        with open(cls.no_backend, "w", encoding="utf-8") as stub:
 +            stub.write('#!/bin/sh\necho "backend contacted" >&2\nexit 99\n')
 +        os.chmod(cls.no_backend, 0o755)
++        cls.bindir = os.path.join(cls.tmpdir, "bin")
++        os.mkdir(cls.bindir)
++        os.symlink(os.path.join(SRCDIR, "gpg-client"),
++                   os.path.join(cls.bindir, "qubes-gpg-client"))
 +
 +    def setUp(self):
 +        # each test gets its own copy of the backend GNUPGHOME
@@ -172,6 +239,17 @@ index 0000000..ae21763
 +            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
 +            env=dict(ENV, GNUPGHOME=self.backend, QUBES_GPG_DOMAIN=domain,
 +                     QREXEC_CLIENT_PATH=stub or self.stub), check=False)
++        return proc.returncode, proc.stdout.decode(), proc.stderr.decode()
++
++    def wrapper(self, *args, stdin=b""):
++        """Run gpg-client-wrapper, which runs qubes-gpg-client from PATH."""
++        proc = subprocess.run(
++            [os.path.join(SRCDIR, "..", "gpg-client-wrapper"), *args],
++            input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
++            env=dict(ENV, GNUPGHOME=self.backend, QUBES_GPG_DOMAIN="client-b",
++                     QREXEC_CLIENT_PATH=self.stub,
++                     PATH=self.bindir + os.pathsep + ENV.get("PATH", "")),
++            check=False)
 +        return proc.returncode, proc.stdout.decode(), proc.stderr.decode()
 +
 +    def server(self, *args, domain="client-a"):
@@ -260,6 +338,26 @@ index 0000000..ae21763
 +            "Forbidden option: --trusted-key", self.trust, "TRUST_UNDEFINED",
 +            via_client=True)
 +
++    def test_013_sops_through_wrapper(self):
++        """sops still encrypts through gpg-client-wrapper, storing no trust"""
++        # the command line sops builds (getsops/sops pgp/keysource.go)
++        status, out, err = self.wrapper(
++            "--no-default-recipient", "--yes", "--encrypt", "-a",
++            "-r", self.recipient, "--trusted-key", self.recipient[-16:],
++            "--no-encrypt-to", stdin=b"secret\n")
++        later, _, later_err = self.client(
++            "--no-default-recipient", "--encrypt", "-a", "-r", self.recipient,
++            "--no-encrypt-to", stdin=b"secret\n")
++        self.assertEqual(
++            {"exit status": status,
++             "encrypted": "-----BEGIN PGP MESSAGE-----" in out,
++             "later request without --trusted-key":
++                 "refused" if later else "encrypted"},
++            {"exit status": 0,
++             "encrypted": True,
++             "later request without --trusted-key": "refused"},
++            err + later_err)
++
 +
 +if __name__ == "__main__":
 +    unittest.main()
@@ -267,43 +365,56 @@ index 0000000..ae21763
 2.43.0
 
 
-From 6b15a63bab9f19fdded3637eeef36a16255cd0c2 Mon Sep 17 00:00:00 2001
+From 28c4b75b92a340a6e0933936643f4911160147d9 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
-Date: Mon, 30 Nov 2026 21:52:15 +0000
+Date: Mon, 30 Nov 2026 22:48:59 +0000
 Subject: [PATCH 2/2] Allow only always, direct and auto as --trust-model
 
 A trust model chosen with --trust-model can change trust data stored in
 the backend that later requests use:
 
-- pgp and classic: if the model differs from the one stored in the
-  backend's trustdb.gpg, GnuPG checks the trustdb and stores the
-  requested model.  Later requests without --trust-model use auto, the
-  default when the backend's gpg.conf sets no trust-model, and auto
-  takes the stored model.  So one request with classic switches a
-  default backend to the classic model, and one with pgp switches a
-  backend whose owner chose classic to pgp.
-- tofu and tofu+pgp: GnuPG creates tofu.db in the backend's GNUPGHOME.
+- pgp and classic: in a request that lists keys or checks a signature,
+  if the model differs from the one stored in the backend's
+  trustdb.gpg, GnuPG checks the trustdb and stores the requested model.
+  Later requests without --trust-model use auto, the default when the
+  backend's gpg.conf sets no trust-model, and auto takes the stored
+  model.  So one request with classic switches a default backend to the
+  classic model, and one with pgp switches a backend whose owner chose
+  classic to pgp.
+- tofu and tofu+pgp: GnuPG stores them as pgp, so they switch a classic
+  backend to pgp in the same way.  When tofu runs a due trustdb check,
+  keys that were valid because the owner certified them lose their
+  stored validity until the next check.  Both also record the keys they
+  see in tofu.db in the backend's GNUPGHOME, and create that file if it
+  is missing.
 
 always, direct and auto stay allowed: none of them changes the model
-stored in trustdb.gpg or creates tofu.db.  With always, GnuPG does not
-touch trustdb.gpg.  With direct and auto, GnuPG creates trustdb.gpg with
-the default pgp model if the backend has none yet, as a request without
---trust-model does.  A client can still pick one of these three for its
-own request, even if the backend's gpg.conf sets another trust-model,
-as before this change.  --always-trust, which is the same as
-"--trust-model always", is unchanged.
+stored in trustdb.gpg or writes to tofu.db.  With always and direct,
+GnuPG runs no trustdb check, so trustdb.gpg stays as it was, even when a
+check is due.  auto takes the stored model and runs a check that is due,
+as a request without --trust-model does.  With direct and auto, GnuPG
+creates trustdb.gpg with the default pgp model if the backend has none
+yet.  A client can still pick one of these three for its own request,
+even if the backend's gpg.conf sets another trust-model, as before this
+change.  --always-trust, which is the same as "--trust-model always", is
+unchanged.
 
 Reject every other value with "Forbidden --trust-model value: ...".
 Like GnuPG, compare model names without regard to case, so "ALWAYS" is
-allowed and "CLASSIC" is rejected.
+allowed and "CLASSIC" is rejected.  Applications that set GPGME's
+trust-model flag to another model (for example tofu+pgp) now fail
+through Split GPG.
 
 Extend src/test_trust_options.py: each rejected model is sent straight
 to gpg-server (classic also through gpg-client, which must reject it
 without contacting the backend), and a later request checks that the
 stored model is unchanged or that no tofu.db was created.  For always,
 direct and auto, --verify still works, reports the status of the chosen
-model, and leaves trustdb.gpg and the stored model unchanged, also in a
-backend that has no trustdb.gpg yet.
+model, and leaves the stored model unchanged in a backend whose owner
+chose classic; always and direct leave trustdb.gpg unchanged even with a
+check due, and a control test shows that pgp changes that backend.  In a
+backend that has no trustdb.gpg yet, later requests still use pgp after
+direct and auto.
 
 Update the option parser check in tests/splitgpg/tests.py, which now
 gets "Forbidden --trust-model value: --garbage-1" from qubes-gpg-client,
@@ -312,10 +423,10 @@ and document the restriction in doc/qubes-gpg-client.rst.
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  doc/qubes-gpg-client.rst  |   2 +
- src/gpg-common.c          |  10 ++++
- src/test_trust_options.py | 100 ++++++++++++++++++++++++++++++++++++++
- tests/splitgpg/tests.py   |   6 +++
- 4 files changed, 118 insertions(+)
+ src/gpg-common.c          |  11 ++++
+ src/test_trust_options.py | 132 ++++++++++++++++++++++++++++++++++++++
+ tests/splitgpg/tests.py   |   6 ++
+ 4 files changed, 151 insertions(+)
 
 diff --git a/doc/qubes-gpg-client.rst b/doc/qubes-gpg-client.rst
 index b309fe5..f532d46 100644
@@ -331,7 +442,7 @@ index b309fe5..f532d46 100644
  --use-agent
  
 diff --git a/src/gpg-common.c b/src/gpg-common.c
-index 9b440db..bfa14c9 100644
+index 9b440db..cdc43cd 100644
 --- a/src/gpg-common.c
 +++ b/src/gpg-common.c
 @@ -30,6 +30,7 @@
@@ -342,15 +453,16 @@ index 9b440db..bfa14c9 100644
  #include <errno.h>
  
  
-@@ -431,6 +432,15 @@ int parse_options(int argc, char *untrusted_argv[], int *input_fds,
+@@ -431,6 +432,16 @@ int parse_options(int argc, char *untrusted_argv[], int *input_fds,
              sanitize_option_list(allowed_verify_options, "verify");
          } else if (opt == opt_export_options) {
              sanitize_option_list(allowed_export_options, "export");
 +        } else if (opt == opt_trust_model) {
 +            // Allow only models that do not change the trust model stored
-+            // in trustdb.gpg and do not create tofu.db: pgp and classic
-+            // can change the stored model, and tofu and tofu+pgp create
-+            // tofu.db.  GnuPG reads model names in any case.
++            // in trustdb.gpg and do not write to tofu.db: pgp, classic,
++            // tofu and tofu+pgp can change the stored model (GnuPG stores
++            // tofu as pgp), and tofu and tofu+pgp also write to tofu.db.
++            // GnuPG reads model names in any case.
 +            if (strcasecmp(optarg, "always") != 0 &&
 +                strcasecmp(optarg, "direct") != 0 &&
 +                strcasecmp(optarg, "auto") != 0)
@@ -359,10 +471,24 @@ index 9b440db..bfa14c9 100644
      }
      // Only allow key IDs to begin with '-' if the options list was terminated by '--',
 diff --git a/src/test_trust_options.py b/src/test_trust_options.py
-index ae21763..91cd718 100755
+index 6bb8d80..ef97099 100755
 --- a/src/test_trust_options.py
 +++ b/src/test_trust_options.py
-@@ -150,6 +150,19 @@ class TC_TrustOptions(unittest.TestCase):
+@@ -90,6 +90,13 @@ class TC_TrustOptions(unittest.TestCase):
+                              if line.startswith("fpr:"))
+         gpg(cls.template, "--import", stdin=gpg(recipient, "--export"))
+         cls.signed = gpg(third_party, "--clearsign", stdin=b"message\n")
++        later = os.path.join(cls.tmpdir, "later")
++        os.mkdir(later, 0o700)
++        cls.addClassCleanup(stop_gpg_agent, later)
++        gpg(later, "--pinentry-mode", "loopback", "--passphrase", "",
++            "--quick-gen-key", "Later <later@example.org>", "ed25519",
++            "sign", "never")
++        cls.later_key = gpg(later, "--export")
+         # update the trustdb after the import, as the owner's next
+         # request would
+         gpg(cls.template, "--check-trustdb")
+@@ -175,6 +182,19 @@ class TC_TrustOptions(unittest.TestCase):
          found = re.findall(r"^\[GNUPG:\] (TRUST_[A-Z]+)", out, re.M)
          return found[0] if found else "exit {}: {}".format(status, err)
  
@@ -382,9 +508,9 @@ index ae21763..91cd718 100755
      def assert_rejected(self, args, message, later_state, expected,
                          via_client=False):
          """The backend must reject args and later_state() stay expected."""
-@@ -198,6 +211,93 @@ class TC_TrustOptions(unittest.TestCase):
-             "Forbidden option: --trusted-key", self.trust, "TRUST_UNDEFINED",
-             via_client=True)
+@@ -243,6 +263,118 @@ class TC_TrustOptions(unittest.TestCase):
+              "later request without --trusted-key": "refused"},
+             err + later_err)
  
 +    def test_020_trust_model_classic(self):
 +        """classic would switch a default backend to the classic model"""
@@ -430,20 +556,34 @@ index ae21763..91cd718 100755
 +            "Forbidden --trust-model value: classic", self.trust_model, "pgp",
 +            via_client=True)
 +
++    def classic_backend(self, check_due):
++        """Fresh backend whose owner chose the classic trust model."""
++        shutil.rmtree(self.backend)
++        shutil.copytree(self.template, self.backend,
++                        ignore=shutil.ignore_patterns("S.*"))
++        # --yes: in batch mode, --check-trustdb skips an up-to-date trustdb
++        gpg(self.backend, "--yes", "--trust-model", "classic",
++            "--check-trustdb")
++        if check_due:
++            # a new key makes the next pgp or classic request check the trustdb
++            gpg(self.backend, "--import", stdin=self.later_key)
++        with open(os.path.join(self.backend, "trustdb.gpg"), "rb") as db:
++            return db.read()
++
 +    def test_030_allowed_trust_models(self):
-+        """always, direct and auto still work and leave trustdb.gpg alone"""
-+        trustdb = os.path.join(self.backend, "trustdb.gpg")
++        """always, direct and auto keep the owner's model and trustdb.gpg"""
 +        expected_trust = {"always": [], "ALWAYS": [],
 +                          "direct": ["TRUST_UNDEFINED 0 direct"],
-+                          "auto": ["TRUST_UNDEFINED 0 pgp"]}
++                          "auto": ["TRUST_UNDEFINED 0 classic"]}
 +        for model, trust_lines in expected_trust.items():
 +            with self.subTest(model=model):
-+                with open(trustdb, "rb") as db:
-+                    before = db.read()
++                before = self.classic_backend(
++                    check_due=model.lower() != "auto")
 +                status, out, err = self.client(
 +                    "--trust-model", model, "--status-fd", "1", "--verify",
 +                    stdin=self.signed, domain="client-a")
-+                with open(trustdb, "rb") as db:
++                with open(os.path.join(self.backend, "trustdb.gpg"),
++                          "rb") as db:
 +                    unchanged = db.read() == before
 +                self.assertEqual(
 +                    {"exit status": status,
@@ -458,11 +598,11 @@ index ae21763..91cd718 100755
 +                     "trust status": trust_lines,
 +                     "trustdb.gpg unchanged": True,
 +                     "tofu.db": "no tofu.db",
-+                     "later request": "pgp"},
++                     "later request": "classic"},
 +                    err)
 +
 +    def test_031_allowed_trust_models_without_trustdb(self):
-+        """direct and auto in a backend without trustdb.gpg store no model"""
++        """direct and auto in a backend without trustdb.gpg keep pgp"""
 +        for model in ("direct", "auto"):
 +            with self.subTest(model=model):
 +                os.remove(os.path.join(self.backend, "trustdb.gpg"))
@@ -473,6 +613,17 @@ index ae21763..91cd718 100755
 +                    {"exit status": status,
 +                     "later request": self.trust_model()},
 +                    {"exit status": 0, "later request": "pgp"}, err)
++
++    def test_032_control_rejected_model_would_change_backend(self):
++        """control: in test_030's backend, pgp changes trustdb.gpg"""
++        before = self.classic_backend(check_due=True)
++        gpg(self.backend, "--trust-model", "pgp", "--verify", stdin=self.signed)
++        with open(os.path.join(self.backend, "trustdb.gpg"), "rb") as db:
++            changed = db.read() != before
++        self.assertEqual(
++            {"trustdb.gpg changed": changed,
++             "later request": self.trust_model()},
++            {"trustdb.gpg changed": True, "later request": "pgp"})
  
  if __name__ == "__main__":
      unittest.main()
