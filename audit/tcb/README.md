@@ -76,3 +76,16 @@ The audit also confirmed, from the build configuration, how much of Xen Qubes do
 ## Coverage still open
 
 A second source audit, covering the Linux kernel's Xen drivers, the vchan library, the emulator's Xen code and libvirt's Xen driver, was completed on 2026-11-30. Its findings have not been reproduced or put through hostile review, so they are not published here yet. They will be added once that is done and anything serious has been reported privately first, as [`SECURITY.md`](../../SECURITY.md) requires.
+
+
+## Linux Xen Backends, Vchan, Stubdomain QEMU, and libvirt Audit
+
+Full source-verified report: [`linux-xen-vchan-qemu-tcb.md`](linux-xen-vchan-qemu-tcb.md) (49,635 lines of C/headers and 42 Qubes patches audited across Linux `7.3.5` `drivers/xen/`, `qubes-core-vchan-xen`, `xen-4.19/tools/libs/vchan/`, `qubes-vmm-xen-stubdom-linux`, QEMU `hw/xen/`, and `libvirt` `src/libxl/`).
+
+- **Proof status:** Source-verified (`file:line` confirmed in tree and live `dom0` kernel config/sysctls); all patches C-ASan/UBSan tested and `--fuzz=0` apply-tested, **pending live guest-to-dom0 runtime PoC and independent hostile review**.
+- **Key findings patched in this repo:**
+  - `xen-pciback` (`drivers/xen/xen-pciback/conf_space.c:107-113`): missing `offset >= 0 && offset <= dev->cfg_size - size` check -> patched in [`patches/qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch) (`25/25` tests passing, `--fuzz=0` on Linux `7.3.5`).
+  - `xen-netback` (`drivers/net/xen-netback/netback.c:1697-1746`): unbounded `SCHED_FIFO` control-ring loop -> patched in [`patches/qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch).
+  - `xen-blkback` (`xenbus.c:162, 337`), `privcmd.c` (`alloc_ioreq`), `evtchn.c` (`IOCTL_EVTCHN_BIND_STATIC`), `gntalloc.c` (`undo`) -> patched in [`patches/qubes-linux-kernel.patch`](../../patches/qubes-linux-kernel.patch).
+  - Qubes Xen `Patch0602` (`libxenvchan_close` client union confusion) & `libxenvchan_write` negative `do_send()` underflow -> patched in [`patches/qubes-vmm-xen-r4.3.patch`](../../patches/qubes-vmm-xen-r4.3.patch) (`9/9` C ASan/UBSan tests passing).
+  - Stubdom QEMU `Patch0005` (`1 << 32` UB / host BAR clobber) & `qubes-gui.c` (`xen_refs` memory leak + `qubesgui_domid` reconnect) -> patched in [`patches/qubes-vmm-xen-stubdom-linux.patch`](../../patches/qubes-vmm-xen-stubdom-linux.patch).

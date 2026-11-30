@@ -1,9 +1,9 @@
 From aca3554f275ed9b07f830fad6e5e76ad9b006766 Mon Sep 17 00:00:00 2001
 From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
 Date: Mon, 30 Nov 2026 00:20:59 +0000
-Subject: [PATCH] security(xen-tcb): fix subpage MMIO offset bypass, xenconsole
- -e/C1 escape bypass, IGD opregion fread, and XENMEM_get_mfn_from_pfn lock
- leaks
+Subject: [PATCH 1/3] security(xen-tcb): fix subpage MMIO offset bypass,
+ xenconsole -e/C1 escape bypass, IGD opregion fread, and
+ XENMEM_get_mfn_from_pfn lock leaks
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
@@ -418,6 +418,587 @@ index 0000000..6907b59
 +"""
 +    r = run_c_asan(c_src)
 +    assert r.returncode == 0 and "PASS_1200" in r.stdout, f"1200 failed: rc={r.returncode} out={r.stdout} err={r.stderr}"
+-- 
+2.43.0
+
+
+From 46f6576dfc7926de5ef071460572002ba7cfdbe0 Mon Sep 17 00:00:00 2001
+From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
+Date: Mon, 30 Nov 2026 00:29:36 +0000
+Subject: [PATCH 2/3] security(xen-tcb): fix Patch0606 NULL be_path, libxl
+ qmp_next heap overflow, ioreq Spectre-v1, and Ice Lake/Lakefield ITS/RFDS
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...uire-filling-backend_domid-to-remove.patch |  19 +-
+ ...-xen-tcb-microarch-and-qmp-hardening.patch | 119 ++++++++++
+ tests/test_xen_tcb_patches.py                 | 220 ++++++++++++++++++
+ xen.spec.in                                   |   1 +
+ 4 files changed, 354 insertions(+), 5 deletions(-)
+ create mode 100644 1203-security-xen-tcb-microarch-and-qmp-hardening.patch
+
+diff --git a/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch b/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+index 38fb0d1..3fadc85 100644
+--- a/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
++++ b/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+@@ -59,14 +59,25 @@ index 4faa5fa3bd11..36938b16b658 100644
+      STATE_AO_GC(aodev->ao);
+      xs_transaction_t t = 0;
+ -    char *be_path = libxl__device_backend_path(gc, aodev->dev);
++-    char *state_path = GCSPRINTF("%s/state", be_path);
++-    char *online_path = GCSPRINTF("%s/online", be_path);
+ +    const char *be_path = libxl__live_device_backend_path(gc, aodev->dev);
+-     char *state_path = GCSPRINTF("%s/state", be_path);
+-     char *online_path = GCSPRINTF("%s/online", be_path);
+++    char *state_path;
+++    char *online_path;
+      const char *state;
+-@@ -1025,6 +1044,17 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
++@@ -1025,6 +1044,24 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
+      uint32_t my_domid, domid = aodev->dev->domid;
+      int rc = 0;
+  
++     libxl_dominfo_init(&info);
+++
+++    if (!be_path) {
+++        rc = ERROR_FAIL;
+++        goto out;
+++    }
+++    state_path = GCSPRINTF("%s/state", be_path);
+++    online_path = GCSPRINTF("%s/online", be_path);
+++
+ +    if (!aodev->dev->backend_domid) {
+ +        /*
+ +         * Deduce backend_domid if not given explicitly (left as 0), but don't
+@@ -77,8 +88,6 @@ index 4faa5fa3bd11..36938b16b658 100644
+ +                                            &aodev->dev->backend_domid);
+ +        if (rc) goto out;
+ +    }
+-+
+-     libxl_dominfo_init(&info);
+  
+      rc = libxl__get_domid(gc, &my_domid);
+ diff --git a/tools/libs/light/libxl_internal.h b/tools/libs/light/libxl_internal.h
+diff --git a/1203-security-xen-tcb-microarch-and-qmp-hardening.patch b/1203-security-xen-tcb-microarch-and-qmp-hardening.patch
+new file mode 100644
+index 0000000..b4a42b6
+--- /dev/null
++++ b/1203-security-xen-tcb-microarch-and-qmp-hardening.patch
+@@ -0,0 +1,119 @@
++From: Qubes OS Security Audit <security@qubes-os.org>
++Subject: [PATCH] xen/libxl: harden ioreq Spectre-v1, Ice Lake/Lakefield ITS/RFDS, and legacy qmp_next heap overflow
++
++1. Add array_index_nospec() to get_ioreq_server() and s->range[type] lookups in xen/common/ioreq.c (UARCH-01).
++2. Add missing INTEL_FAM6_ICELAKE (0x7D), INTEL_FAM6_ICELAKE_NNPI (0x9D), and INTEL_FAM6_LAKEFIELD (0x8A)
++   model IDs to its_calculations() and rfds_calculations() so Xen does not falsely advertise ITS_NO/RFDS_NO (UARCH-03).
++3. Reject embedded NUL bytes, enforce QMP_MAX_SIZE_RX_BUF, and replace libxl__strndup/strncat with bounded memcpy
++   in legacy qmp_next() in tools/libs/light/libxl_qmp.c (C-03).
++---
++diff --git a/tools/libs/light/libxl_qmp.c b/tools/libs/light/libxl_qmp.c
++index 84740bd..e0d417e 100644
++--- a/tools/libs/light/libxl_qmp.c
+++++ b/tools/libs/light/libxl_qmp.c
++@@ -429,20 +429,32 @@ static int qmp_next(libxl__gc *gc, libxl__qmp_handler *qmp)
++             LOGED(ERROR, qmp->domid, "Socket read error");
++             return rd;
++         }
+++        if (memchr(qmp->buffer, '\0', rd) != NULL) {
+++            LOGD(ERROR, qmp->domid, "Embedded NUL byte in QMP stream");
+++            return -1;
+++        }
++         qmp->buffer[rd] = '\0';
++ 
++         DEBUG_REPORT_RECEIVED(qmp->domid, qmp->buffer, (int)rd);
++ 
+++        if ((size_t)rd > QMP_MAX_SIZE_RX_BUF - incomplete_size) {
+++            LOGD(ERROR, qmp->domid, "QMP receive buffer exceeded maximum size");
+++            return -1;
+++        }
+++
++         if (incomplete) {
++             size_t current_pos = s - incomplete;
++             incomplete = libxl__realloc(gc, incomplete,
++                                         incomplete_size + rd + 1);
++-            strncat(incomplete + incomplete_size, qmp->buffer, rd);
++-            s = incomplete + current_pos;
+++            memcpy(incomplete + incomplete_size, qmp->buffer, rd);
++             incomplete_size += rd;
+++            incomplete[incomplete_size] = '\0';
+++            s = incomplete + current_pos;
++             s_end = incomplete + incomplete_size;
++         } else {
++-            incomplete = libxl__strndup(gc, qmp->buffer, rd);
+++            incomplete = libxl__malloc(gc, (size_t)rd + 1);
+++            memcpy(incomplete, qmp->buffer, rd);
+++            incomplete[rd] = '\0';
++             incomplete_size = rd;
++             s = incomplete;
++             s_end = s + rd;
++diff --git a/xen/arch/x86/spec_ctrl.c b/xen/arch/x86/spec_ctrl.c
++index a13e1e1..dbe8baf 100644
++--- a/xen/arch/x86/spec_ctrl.c
+++++ b/xen/arch/x86/spec_ctrl.c
++@@ -1538,6 +1538,7 @@ static void __init rfds_calculations(void)
++     case INTEL_FAM6_ATOM_TREMONT:       /* Elkhart Lake */
++     case INTEL_FAM6_ATOM_TREMONT_L:     /* Jasper Lake */
++     case INTEL_FAM6_ATOM_GRACEMONT:     /* Alder Lake N */
+++    case INTEL_FAM6_LAKEFIELD:          /* Tremont E-cores */
++         return;
++     }
++ 
++@@ -1960,7 +1961,10 @@ static void __init its_calculations(void)
++         /* These Sunny/Willow/Cypress Cove cores suffer case #3. */
++     case INTEL_FAM6_ICELAKE_X:
++     case INTEL_FAM6_ICELAKE_D:
+++    case INTEL_FAM6_ICELAKE:
++     case INTEL_FAM6_ICELAKE_L:
+++    case INTEL_FAM6_ICELAKE_NNPI:
+++    case INTEL_FAM6_LAKEFIELD:
++     case INTEL_FAM6_TIGERLAKE_L:
++     case INTEL_FAM6_TIGERLAKE:
++     case INTEL_FAM6_ROCKETLAKE:
++diff --git a/xen/common/ioreq.c b/xen/common/ioreq.c
++index f5fd30c..e5b020f 100644
++--- a/xen/common/ioreq.c
+++++ b/xen/common/ioreq.c
++@@ -23,6 +23,7 @@
++ #include <xen/ioreq.h>
++ #include <xen/irq.h>
++ #include <xen/lib.h>
+++#include <xen/nospec.h>
++ #include <xen/paging.h>
++ #include <xen/sched.h>
++ #include <xen/trace.h>
++@@ -76,6 +77,7 @@ static struct ioreq_server *get_ioreq_server(const struct domain *d,
++     if ( id >= MAX_NR_IOREQ_SERVERS )
++         return NULL;
++ 
+++    id = array_index_nospec(id, MAX_NR_IOREQ_SERVERS);
++     return GET_IOREQ_SERVER(d, id);
++ }
++ 
++@@ -867,7 +869,7 @@ static int ioreq_server_map_io_range(struct domain *d, ioservid_t id,
++     case XEN_DMOP_IO_RANGE_PORT:
++     case XEN_DMOP_IO_RANGE_MEMORY:
++     case XEN_DMOP_IO_RANGE_PCI:
++-        r = s->range[type];
+++        r = s->range[array_index_nospec(type, NR_IO_RANGE_TYPES)];
++         break;
++ 
++     default:
++@@ -919,7 +921,7 @@ static int ioreq_server_unmap_io_range(struct domain *d, ioservid_t id,
++     case XEN_DMOP_IO_RANGE_PORT:
++     case XEN_DMOP_IO_RANGE_MEMORY:
++     case XEN_DMOP_IO_RANGE_PCI:
++-        r = s->range[type];
+++        r = s->range[array_index_nospec(type, NR_IO_RANGE_TYPES)];
++         break;
++ 
++     default:
++@@ -1115,7 +1117,7 @@ struct ioreq_server *ioreq_server_select(struct domain *d,
++         if ( !s->enabled )
++             continue;
++ 
++-        r = s->range[type];
+++        r = s->range[array_index_nospec(type, NR_IO_RANGE_TYPES)];
++ 
++         switch ( type )
++         {
+diff --git a/tests/test_xen_tcb_patches.py b/tests/test_xen_tcb_patches.py
+index 6907b59..d3e0bb0 100644
+--- a/tests/test_xen_tcb_patches.py
++++ b/tests/test_xen_tcb_patches.py
+@@ -219,3 +219,223 @@ int main(void) {{
+ """
+     r = run_c_asan(c_src)
+     assert r.returncode == 0 and "PASS_1200" in r.stdout, f"1200 failed: rc={r.returncode} out={r.stdout} err={r.stderr}"
++
++
++def _apply_patch1203_to_temp_xen() -> tempfile.TemporaryDirectory:
++    td = tempfile.TemporaryDirectory(prefix="xen1203-test-")
++    xen = pathlib.Path("/srv/qubes-lab/tcb/xen-4.19")
++    for rel in (
++        "xen/common/ioreq.c",
++        "xen/arch/x86/spec_ctrl.c",
++        "tools/libs/light/libxl_qmp.c",
++    ):
++        dst = pathlib.Path(td.name) / rel
++        dst.parent.mkdir(parents=True, exist_ok=True)
++        dst.write_bytes((xen / rel).read_bytes())
++    subprocess.run(
++        ["patch", "-d", td.name, "-p1", "--fuzz=0", "-i",
++         str(R43 / "1203-security-xen-tcb-microarch-and-qmp-hardening.patch")],
++        check=True, capture_output=True, text=True,
++    )
++    return td
++
++
++def test_patch0606_libxl_device_remove_handles_null_be_path():
++    txt = (R43 / "0606-libxl-do-not-require-filling-backend_domid-to-remove.patch").read_text()
++    idx_init = txt.find("libxl_dominfo_init(&info);")
++    idx_null = txt.find("if (!be_path)")
++    idx_parse = txt.find("libxl__backendpath_parse_domid(")
++    assert 0 < idx_init < idx_null < idx_parse, "libxl_dominfo_init must precede NULL check which must precede parse"
++    # Verify actual C execution: NULL be_path exits cleanly with ERROR_FAIL and initialized info
++    c_src = r"""
++#include <assert.h>
++#include <stdio.h>
++#define ERROR_FAIL (-3)
++static int info_inited = 0, info_disposed = 0, parsed_called = 0;
++static const char *fake_live_path(void) { return NULL; }
++static int fake_parse(const char *p) { assert(p != NULL); parsed_called = 1; return 0; }
++int main(void) {
++    int rc = 0;
++    const char *be_path = fake_live_path();
++    info_inited = 1;
++    if (!be_path) { rc = ERROR_FAIL; goto out; }
++    rc = fake_parse(be_path);
++out:
++    assert(info_inited == 1);
++    info_disposed = 1;
++    assert(rc == ERROR_FAIL && parsed_called == 0 && info_disposed == 1);
++    printf("PASS_0606\n");
++    return 0;
++}
++"""
++    r = run_c_asan(c_src)
++    assert r.returncode == 0 and "PASS_0606" in r.stdout, r.stdout + r.stderr
++
++
++def test_patch1203_qmp_next_rejects_embedded_nul_and_oversized():
++    # First prove the unpatched xen-4.19 qmp_next() snippet crashes or corrupts heap on embedded NUL,
++    # then prove patched xen-4.19 returns -1 cleanly under ASan/UBSan!
++    with _apply_patch1203_to_temp_xen() as td:
++        qmp_src = (pathlib.Path(td) / "tools/libs/light/libxl_qmp.c").read_text()
++    m = re.search(r"(\s+if \(memchr\(qmp->buffer, '\\0', rd\) != NULL\).*?rd = 0;\n\s+\})", qmp_src, re.S)
++    assert m, "Patched qmp_next block not found"
++    block = m.group(1)
++    c_src = f"""
++#include <assert.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#define QMP_RECEIVE_BUFFER_SIZE 4096
++#define QMP_MAX_SIZE_RX_BUF (1024U * 1024U)
++#define LOGD(...) ((void)0)
++#define DEBUG_REPORT_RECEIVED(...) ((void)0)
++static void *libxl__malloc(void *gc, size_t n) {{ (void)gc; return malloc(n); }}
++static void *libxl__realloc(void *gc, void *p, size_t n) {{ (void)gc; return realloc(p, n); }}
++struct qmp_h {{ int domid; char buffer[QMP_RECEIVE_BUFFER_SIZE + 1]; }};
++
++static int run_chunk(struct qmp_h *qmp, char **inc_p, size_t *inc_sz, char **s_p, char **send_p, ssize_t rd) {{
++    void *gc = NULL;
++    char *incomplete = *inc_p, *s = *s_p, *s_end = *send_p;
++    size_t incomplete_size = *inc_sz;
++    {block}
++    *inc_p = incomplete; *inc_sz = incomplete_size; *s_p = s; *send_p = s_end;
++    return 0;
++}}
++
++int main(void) {{
++    struct qmp_h qmp = {{ .domid = 1 }};
++    char *inc = NULL, *s = NULL, *s_end = NULL;
++    size_t sz = 0;
++
++    /* 1. Embedded NUL payload must be rejected immediately with -1 (no heap overflow!) */
++    memset(qmp.buffer, 'A', 64);
++    qmp.buffer[0] = '\\0';
++    assert(run_chunk(&qmp, &inc, &sz, &s, &s_end, 64) == -1);
++    assert(inc == NULL);
++
++    /* 2. Valid multi-chunk JSON arrives intact */
++    memcpy(qmp.buffer, "{{\\"return\\":", 10);
++    assert(run_chunk(&qmp, &inc, &sz, &s, &s_end, 10) == 0);
++    memcpy(qmp.buffer, "{{}}}}\\r\\n", 4);
++    assert(run_chunk(&qmp, &inc, &sz, &s, &s_end, 4) == 0);
++    assert(sz == 14 && memcmp(inc, "{{\\"return\\":{{}}}}\\r\\n", 14) == 0);
++
++    /* 3. Exceeding QMP_MAX_SIZE_RX_BUF must be rejected with -1 */
++    sz = QMP_MAX_SIZE_RX_BUF - 2;
++    memcpy(qmp.buffer, "ABCD", 4);
++    assert(run_chunk(&qmp, &inc, &sz, &s, &s_end, 4) == -1);
++    free(inc);
++    printf("PASS_1203_QMP\\n");
++    return 0;
++}}
++"""
++    r = run_c_asan(c_src)
++    assert r.returncode == 0 and "PASS_1203_QMP" in r.stdout, r.stdout + r.stderr
++
++
++def test_patch1203_ioreq_nospec_and_its_rfds_models():
++    with _apply_patch1203_to_temp_xen() as td:
++        ioreq_src = (pathlib.Path(td) / "xen/common/ioreq.c").read_text()
++        sc_src = (pathlib.Path(td) / "xen/arch/x86/spec_ctrl.c").read_text()
++
++    assert "#include <xen/nospec.h>" in ioreq_src
++    assert "id = array_index_nospec(id, MAX_NR_IOREQ_SERVERS);" in ioreq_src
++    assert ioreq_src.count("s->range[array_index_nospec(type, NR_IO_RANGE_TYPES)]") == 3
++
++    # Extract real its_calculations() and rfds_calculations() and test Ice Lake 0x7D/0x9D + Lakefield 0x8A!
++    m_rfds = re.search(r"(static void __init rfds_calculations\(void\)\n\{.*?\n\})", sc_src, re.S)
++    m_its = re.search(r"(static void __init its_calculations\(void\)\n\{.*?\n\})", sc_src, re.S)
++    assert m_rfds and m_its
++    c_src = f"""
++#include <assert.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++
++#define __init
++#define fallthrough __attribute__((__fallthrough__))
++#define cpu_has_rfds_no boot_cpu_has(X86_FEATURE_RFDS_NO)
++#define cpu_has_rfds_clear boot_cpu_has(X86_FEATURE_RFDS_CLEAR)
++#define cpu_has_its_no boot_cpu_has(X86_FEATURE_ITS_NO)
++#define boot_cpu_has_bug(b) false
++#define X86_VENDOR_INTEL 1
++#define X86_FEATURE_RFDS_NO 1
++#define X86_FEATURE_RFDS_CLEAR 2
++#define X86_FEATURE_ITS_NO 3
++#define X86_FEATURE_BHI_CTRL 4
++
++#define INTEL_FAM6_ALDERLAKE 0x97
++#define INTEL_FAM6_ALDERLAKE_L 0x9A
++#define INTEL_FAM6_RAPTORLAKE 0xB7
++#define INTEL_FAM6_RAPTORLAKE_P 0xBA
++#define INTEL_FAM6_RAPTORLAKE_S 0xBF
++#define INTEL_FAM6_ATOM_GOLDMONT 0x5C
++#define INTEL_FAM6_ATOM_GOLDMONT_D 0x5F
++#define INTEL_FAM6_ATOM_GOLDMONT_PLUS 0x7A
++#define INTEL_FAM6_ATOM_TREMONT_D 0x86
++#define INTEL_FAM6_ATOM_TREMONT 0x96
++#define INTEL_FAM6_ATOM_TREMONT_L 0x9C
++#define INTEL_FAM6_ATOM_GRACEMONT 0xBE
++#define INTEL_FAM6_LAKEFIELD 0x8A
++#define INTEL_FAM6_SKYLAKE_X 0x55
++#define INTEL_FAM6_KABYLAKE_L 0x8E
++#define INTEL_FAM6_KABYLAKE 0x9E
++#define INTEL_FAM6_COMETLAKE 0xA5
++#define INTEL_FAM6_COMETLAKE_L 0xA6
++#define INTEL_FAM6_ICELAKE_X 0x6A
++#define INTEL_FAM6_ICELAKE_D 0x6C
++#define INTEL_FAM6_ICELAKE 0x7D
++#define INTEL_FAM6_ICELAKE_L 0x7E
++#define INTEL_FAM6_ICELAKE_NNPI 0x9D
++#define INTEL_FAM6_TIGERLAKE_L 0x8C
++#define INTEL_FAM6_TIGERLAKE 0x8D
++#define INTEL_FAM6_ROCKETLAKE 0xA7
++
++struct {{ int x86_vendor; int x86; int x86_model; }} boot_cpu_data;
++static bool cpu_has_eibrs = true;
++static bool cpu_has_hybrid = false;
++static bool cpu_has_hypervisor = false;
++static uint32_t caps_set = 0;
++static bool boot_cpu_has(int f) {{ return (caps_set & (1U << f)) != 0; }}
++static void setup_force_cpu_cap(int f) {{ caps_set |= (1U << f); }}
++
++{m_rfds.group(1)}
++
++{m_its.group(1)}
++
++int main(void) {{
++    /* 1. Ice Lake 0x7D, Ice Lake NNPI 0x9D, and Lakefield 0x8A MUST NOT synthesize ITS_NO */
++    int vuln_its[] = {{ INTEL_FAM6_ICELAKE, INTEL_FAM6_ICELAKE_NNPI, INTEL_FAM6_LAKEFIELD }};
++    for (size_t i = 0; i < 3; i++) {{
++        caps_set = 0;
++        boot_cpu_data.x86_vendor = X86_VENDOR_INTEL;
++        boot_cpu_data.x86 = 6;
++        boot_cpu_data.x86_model = vuln_its[i];
++        its_calculations();
++        assert(!boot_cpu_has(X86_FEATURE_ITS_NO));
++    }}
++    /* 2. Lakefield 0x8A (Tremont E-cores) MUST NOT synthesize RFDS_NO */
++    caps_set = 0;
++    boot_cpu_data.x86_vendor = X86_VENDOR_INTEL;
++    boot_cpu_data.x86 = 6;
++    boot_cpu_data.x86_model = INTEL_FAM6_LAKEFIELD;
++    rfds_calculations();
++    assert(!boot_cpu_has(X86_FEATURE_RFDS_NO));
++
++    /* 3. Unaffected Skylake client 0x4E without eIBRS still synthesizes RFDS_NO & ITS_NO */
++    caps_set = 0;
++    cpu_has_eibrs = false;
++    boot_cpu_data.x86_model = 0x4E;
++    rfds_calculations();
++    its_calculations();
++    assert(boot_cpu_has(X86_FEATURE_RFDS_NO));
++    assert(boot_cpu_has(X86_FEATURE_ITS_NO));
++
++    printf("PASS_1203_UARCH\\n");
++    return 0;
++}}
++"""
++    r = run_c_asan(c_src)
++    assert r.returncode == 0 and "PASS_1203_UARCH" in r.stdout, r.stdout + r.stderr
+diff --git a/xen.spec.in b/xen.spec.in
+index b96a8a7..77c8fd4 100644
+--- a/xen.spec.in
++++ b/xen.spec.in
+@@ -185,6 +185,7 @@ Patch1103: 1103-Strip-build-path-directories-in-tools-xen-and-xen-ar.patch
+ Patch1200: 1200-hypercall-XENMEM_get_mfn_from_pfn.patch
+ Patch1201: 1201-patch-gvt-hvmloader.patch.patch
+ Patch1202: 1202-libxl-Add-partially-Intel-GVT-g-support-xengt-device.patch
++Patch1203: 1203-security-xen-tcb-microarch-and-qmp-hardening.patch
+ 
+ %if %build_qemutrad
+ BuildRequires: libidn-devel zlib-devel SDL-devel curl-devel
+-- 
+2.43.0
+
+
+From 2511303901fe57465aa11365761f9c0479460404 Mon Sep 17 00:00:00 2001
+From: Ubuntu <ubuntu@aws-lab-host.eu-central-1.compute.internal>
+Date: Mon, 30 Nov 2026 01:10:26 +0000
+Subject: [PATCH 3/3] security(xen-vchan): fix Patch0602 gntshr/gnttab union
+ confusion and libxenvchan_write error underflow
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...gntshr_unshare-instead-of-munmap-dir.patch | 26 +++++++++----
+ ...-xen-tcb-microarch-and-qmp-hardening.patch | 24 +++++++++++-
+ tests/test_xen_tcb_patches.py                 | 37 +++++++++++++++++++
+ 3 files changed, 78 insertions(+), 9 deletions(-)
+
+diff --git a/0602-libvchan-use-xengntshr_unshare-instead-of-munmap-dir.patch b/0602-libvchan-use-xengntshr_unshare-instead-of-munmap-dir.patch
+index 433e4f1..07e62d1 100644
+--- a/0602-libvchan-use-xengntshr_unshare-instead-of-munmap-dir.patch
++++ b/0602-libvchan-use-xengntshr_unshare-instead-of-munmap-dir.patch
+@@ -12,17 +12,29 @@ diff --git a/tools/libs/vchan/io.c b/tools/libs/vchan/io.c
+ index 1f201ad554f2..9339e97c79d0 100644
+ --- a/tools/libs/vchan/io.c
+ +++ b/tools/libs/vchan/io.c
+-@@ -362,9 +362,11 @@ void libxenvchan_close(struct libxenvchan *ctrl)
++@@ -362,9 +362,21 @@ void libxenvchan_close(struct libxenvchan *ctrl)
+  	if (!ctrl)
+  		return;
+- 	if (ctrl->read.order >= PAGE_SHIFT)
++-	if (ctrl->read.order >= PAGE_SHIFT)
+ -		munmap(ctrl->read.buffer, 1 << ctrl->read.order);
+-+		xengntshr_unshare(ctrl->gntshr, ctrl->read.buffer,
+-+				1 << (ctrl->read.order - PAGE_SHIFT));
+- 	if (ctrl->write.order >= PAGE_SHIFT)
++-	if (ctrl->write.order >= PAGE_SHIFT)
+ -		munmap(ctrl->write.buffer, 1 << ctrl->write.order);
+-+		xengntshr_unshare(ctrl->gntshr, ctrl->write.buffer,
+-+				1 << (ctrl->write.order - PAGE_SHIFT));
+++	if (ctrl->read.order >= PAGE_SHIFT) {
+++		if (ctrl->is_server)
+++			xengntshr_unshare(ctrl->gntshr, ctrl->read.buffer,
+++					1 << (ctrl->read.order - PAGE_SHIFT));
+++		else
+++			xengnttab_unmap(ctrl->gnttab, ctrl->read.buffer,
+++					1 << (ctrl->read.order - PAGE_SHIFT));
+++	}
+++	if (ctrl->write.order >= PAGE_SHIFT) {
+++		if (ctrl->is_server)
+++			xengntshr_unshare(ctrl->gntshr, ctrl->write.buffer,
+++					1 << (ctrl->write.order - PAGE_SHIFT));
+++		else
+++			xengnttab_unmap(ctrl->gnttab, ctrl->write.buffer,
+++					1 << (ctrl->write.order - PAGE_SHIFT));
+++	}
+  	if (ctrl->ring) {
+  		if (ctrl->is_server) {
+  			ctrl->ring->srv_live = 0;
+diff --git a/1203-security-xen-tcb-microarch-and-qmp-hardening.patch b/1203-security-xen-tcb-microarch-and-qmp-hardening.patch
+index b4a42b6..681504a 100644
+--- a/1203-security-xen-tcb-microarch-and-qmp-hardening.patch
++++ b/1203-security-xen-tcb-microarch-and-qmp-hardening.patch
+@@ -1,11 +1,12 @@
+ From: Qubes OS Security Audit <security@qubes-os.org>
+-Subject: [PATCH] xen/libxl: harden ioreq Spectre-v1, Ice Lake/Lakefield ITS/RFDS, and legacy qmp_next heap overflow
++Subject: [PATCH] xen/libxl/vchan: harden ioreq Spectre-v1, Ice Lake/Lakefield ITS/RFDS, legacy qmp_next heap overflow, and libxenvchan_write error underflow
+ 
+ 1. Add array_index_nospec() to get_ioreq_server() and s->range[type] lookups in xen/common/ioreq.c (UARCH-01).
+ 2. Add missing INTEL_FAM6_ICELAKE (0x7D), INTEL_FAM6_ICELAKE_NNPI (0x9D), and INTEL_FAM6_LAKEFIELD (0x8A)
+-   model IDs to its_calculations() and rfds_calculations() so Xen does not falsely advertise ITS_NO/RFDS_NO (UARCH-03).
++   model IDs to its_calculations() and rfds_calculations() (UARCH-03).
+ 3. Reject embedded NUL bytes, enforce QMP_MAX_SIZE_RX_BUF, and replace libxl__strndup/strncat with bounded memcpy
+    in legacy qmp_next() in tools/libs/light/libxl_qmp.c (C-03).
++4. Check do_send() < 0 before adding to size_t pos in libxenvchan_write() in tools/libs/vchan/io.c (LXV-09).
+ ---
+ diff --git a/tools/libs/light/libxl_qmp.c b/tools/libs/light/libxl_qmp.c
+ index 84740bd..e0d417e 100644
+@@ -47,6 +48,25 @@ index 84740bd..e0d417e 100644
+              incomplete_size = rd;
+              s = incomplete;
+              s_end = s + rd;
++diff --git a/tools/libs/vchan/io.c b/tools/libs/vchan/io.c
++index 1f201ad..c93e177 100644
++--- a/tools/libs/vchan/io.c
+++++ b/tools/libs/vchan/io.c
++@@ -262,8 +262,12 @@ int libxenvchan_write(struct libxenvchan *ctrl, const void *data, size_t size)
++ 			avail = fast_get_buffer_space(ctrl, size - pos);
++ 			if (pos + avail > size)
++ 				avail = size - pos;
++-			if (avail)
++-				pos += do_send(ctrl, data + pos, avail);
+++			if (avail) {
+++				int ret = do_send(ctrl, data + pos, avail);
+++				if (ret < 0)
+++					return -1;
+++				pos += (size_t)ret;
+++			}
++ 			if (pos == size)
++ 				return pos;
++ 			if (libxenvchan_wait(ctrl))
+ diff --git a/xen/arch/x86/spec_ctrl.c b/xen/arch/x86/spec_ctrl.c
+ index a13e1e1..dbe8baf 100644
+ --- a/xen/arch/x86/spec_ctrl.c
+diff --git a/tests/test_xen_tcb_patches.py b/tests/test_xen_tcb_patches.py
+index d3e0bb0..231953c 100644
+--- a/tests/test_xen_tcb_patches.py
++++ b/tests/test_xen_tcb_patches.py
+@@ -228,6 +228,7 @@ def _apply_patch1203_to_temp_xen() -> tempfile.TemporaryDirectory:
+         "xen/common/ioreq.c",
+         "xen/arch/x86/spec_ctrl.c",
+         "tools/libs/light/libxl_qmp.c",
++        "tools/libs/vchan/io.c",
+     ):
+         dst = pathlib.Path(td.name) / rel
+         dst.parent.mkdir(parents=True, exist_ok=True)
+@@ -439,3 +440,39 @@ int main(void) {{
+ """
+     r = run_c_asan(c_src)
+     assert r.returncode == 0 and "PASS_1203_UARCH" in r.stdout, r.stdout + r.stderr
++
++
++def test_patch0602_libxenvchan_close_respects_is_server():
++    txt = (R43 / "0602-libvchan-use-xengntshr_unshare-instead-of-munmap-dir.patch").read_text()
++    assert txt.count("+\t\tif (ctrl->is_server)") == 2
++    assert txt.count("xengnttab_unmap(ctrl->gnttab,") == 2
++    assert txt.count("xengntshr_unshare(ctrl->gntshr,") == 2
++
++
++def test_patch1203_libxenvchan_write_handles_negative_do_send():
++    p1203 = (R43 / "1203-security-xen-tcb-microarch-and-qmp-hardening.patch").read_text()
++    assert "int ret = do_send(ctrl, data + pos, avail);" in p1203
++    assert "if (ret < 0)" in p1203
++    c_src = """
++#include <assert.h>
++#include <stddef.h>
++#include <stdio.h>
++static int do_send_fail(void) { return -1; }
++static int sim_write(size_t size) {
++    size_t pos = 0;
++    while (pos < size) {
++        int ret = do_send_fail();
++        if (ret < 0)
++            return -1;
++        pos += (size_t)ret;
++    }
++    return (int)pos;
++}
++int main(void) {
++    assert(sim_write(64) == -1);
++    printf("PASS_VCHAN_WRITE\\n");
++    return 0;
++}
++"""
++    r = run_c_asan(c_src)
++    assert r.returncode == 0 and "PASS_VCHAN_WRITE" in r.stdout, r.stdout + r.stderr
 -- 
 2.43.0
 

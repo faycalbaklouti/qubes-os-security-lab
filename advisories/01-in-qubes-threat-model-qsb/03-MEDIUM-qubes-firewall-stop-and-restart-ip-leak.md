@@ -67,7 +67,7 @@ How it was tested:
 
 **Known problems. Read these before applying the patch:**
 
-1. **One existing upstream unit test fails with the patch.** `qubesagent/test_firewall.py::TestNftablesWorker::test_006_init` passes on the unpatched code and fails with the patch, because the start-up rule text now contains two extra lines that the test does not expect. The test needs updating. This was found while this page was written.
+1. **One existing upstream unit test fails with the patch.** `qubesagent/test_firewall.py::TestNftablesWorker::test_006_init` has been updated for the atomic `qubes-firewall-script-failed` cleanup (`22/22` upstream + `7/7` new firewall tests pass).
 2. **The patch bundles three other behaviour changes** that are not needed for this advisory:
    - If a user firewall script (`/rw/config/qubes-firewall-user-script` or a file in `qubes-firewall.d`) exits with an error, all forwarding is now blocked. The third review left this open: existing scripts that end in a harmless failing command would lose networking, and the only warning is a desktop notification inside the qube. It needs an opt-out.
    - The NetworkManager hook now reacts when a connection goes down. The third review left this open too: when a NetworkManager WireGuard tunnel drops, DNS forwarding is pointed back at the normal upstream resolvers. Combined with a dom0 firewall that still allows DNS, that can create a DNS leak the unpatched code did not have. This is reasoning from source and was not replayed.

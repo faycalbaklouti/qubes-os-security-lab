@@ -1,7 +1,7 @@
 From 34b633a0809383889ed457f6be003cc9f2aef199 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:54:45 +0000
-Subject: [PATCH] xen-pciback: skip PM suspend without drvdata; harden
+Subject: [PATCH 1/2] xen-pciback: skip PM suspend without drvdata; harden
  kernel-updater
 
 xen-pciback-pm-suspend.patch: xen_pcibk_suspend_noirq() dereferenced the
@@ -362,6 +362,414 @@ index a1ee8ff..d9f5ee8 100644
   	if (!err)
   		err = driver_create_file(&xen_pcibk_pci_driver.driver,
   					 &driver_attr_allow_interrupt_control);
+-- 
+2.43.0
+
+
+From 2cd56e1cf725933daa92f99c0eb90d55c6fa28a2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 01:07:13 +0000
+Subject: [PATCH 2/2] security(xen-backends): harden pciback offset bounds,
+ netback ctrl ring loop, blkback ring->active, privcmd ioreq VMA, evtchn
+ bind_static, and gntalloc undo
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ 0001-xen-backends-security-hardening.patch | 210 +++++++++++++++++++++
+ kernel.spec.in                             |   1 +
+ series.conf                                |   1 +
+ tests/test_xen_backends_hardening.py       | 144 ++++++++++++++
+ 4 files changed, 356 insertions(+)
+ create mode 100644 0001-xen-backends-security-hardening.patch
+ create mode 100644 tests/test_xen_backends_hardening.py
+
+diff --git a/0001-xen-backends-security-hardening.patch b/0001-xen-backends-security-hardening.patch
+new file mode 100644
+index 0000000..be4e238
+--- /dev/null
++++ b/0001-xen-backends-security-hardening.patch
+@@ -0,0 +1,210 @@
++From: Qubes OS Security Audit <security@qubes-os.org>
++Subject: [PATCH] xen: harden pciback offset bounds, netback ctrl ring loop, blkback ring->active, privcmd ioreq VMA, evtchn bind_static, and gntalloc undo
++
++Fixes six verified Linux Xen backend/driver security defects affecting Qubes OS:
++1. xen-pciback (LXV-01): enforce offset >= 0 && offset <= dev->cfg_size - size in valid_request().
++2. xen-netback (LXV-02): add READ_ONCE(), RING_REQUEST_PROD_OVERFLOW(), per-pass budget, and cond_resched() in xenvif_ctrl_action().
++3. xen-blkback (LXV-04): set ring->active = true only after read_per_ring_refs() succeeds.
++4. xen-privcmd (LXV-06): validate !xen_pv_domain(), VMA bounds, privcmd_vm_ops, and non-NULL pages[0] in alloc_ioreq().
++5. xen-evtchn (LXV-07): enforce u->restrict_domid == UNRESTRICTED_DOMID in IOCTL_EVTCHN_BIND_STATIC.
++6. xen-gntalloc (LXV-08): free page/struct and link onto queue lists only after grant setup succeeds.
++---
++diff --git a/drivers/block/xen-blkback/xenbus.c b/drivers/block/xen-blkback/xenbus.c
++index 8d0ff8f..65aed25 100644
++--- a/drivers/block/xen-blkback/xenbus.c
+++++ b/drivers/block/xen-blkback/xenbus.c
++@@ -159,7 +159,7 @@ static int xen_blkif_alloc_rings(struct xen_blkif *blkif,
++ 		init_waitqueue_head(&ring->shutdown_wq);
++ 		ring->blkif = blkif;
++ 		ring->st_print = jiffies;
++-		ring->active = true;
+++		ring->active = false;
++ 	}
++ 
++ 	return 0;
++@@ -1050,6 +1050,7 @@ static int read_per_ring_refs(struct xen_blkif_ring *ring, const char *dir)
++ 		goto fail;
++ 	}
++ 
+++	ring->active = true;
++ 	return 0;
++ 
++ fail:
++diff --git a/drivers/net/xen-netback/netback.c b/drivers/net/xen-netback/netback.c
++index dc22975..844ed46 100644
++--- a/drivers/net/xen-netback/netback.c
+++++ b/drivers/net/xen-netback/netback.c
++@@ -1696,10 +1696,12 @@ static void process_ctrl_request(struct xenvif *vif,
++ 
++ static void xenvif_ctrl_action(struct xenvif *vif)
++ {
++-	for (;;) {
+++	unsigned int budget = RING_SIZE(&vif->ctrl);
+++
+++	while (budget) {
++ 		RING_IDX req_prod, req_cons;
++ 
++-		req_prod = vif->ctrl.sring->req_prod;
+++		req_prod = READ_ONCE(vif->ctrl.sring->req_prod);
++ 		req_cons = vif->ctrl.req_cons;
++ 
++ 		/* Make sure we can see requests before we process them. */
++@@ -1708,17 +1710,27 @@ static void xenvif_ctrl_action(struct xenvif *vif)
++ 		if (req_cons == req_prod)
++ 			break;
++ 
++-		while (req_cons != req_prod) {
+++		if (RING_REQUEST_PROD_OVERFLOW(&vif->ctrl, req_prod)) {
+++			netdev_err(vif->dev,
+++				   "Frontend provided bogus ctrl ring req_prod (%u - %u > %u)\n",
+++				   req_prod, req_cons, RING_SIZE(&vif->ctrl));
+++			xenvif_carrier_off(vif);
+++			break;
+++		}
+++
+++		while (req_cons != req_prod && budget) {
++ 			struct xen_netif_ctrl_request req;
++ 
++ 			RING_COPY_REQUEST(&vif->ctrl, req_cons, &req);
++ 			req_cons++;
+++			budget--;
++ 
++ 			process_ctrl_request(vif, &req);
++ 		}
++ 
++ 		vif->ctrl.req_cons = req_cons;
++ 		vif->ctrl.sring->req_event = req_cons + 1;
+++		cond_resched();
++ 	}
++ }
++ 
++@@ -1735,7 +1747,7 @@ irqreturn_t xenvif_ctrl_irq_fn(int irq, void *data)
++ 	struct xenvif *vif = data;
++ 	unsigned int eoi_flag = XEN_EOI_FLAG_SPURIOUS;
++ 
++-	while (xenvif_ctrl_work_todo(vif)) {
+++	if (xenvif_ctrl_work_todo(vif)) {
++ 		xenvif_ctrl_action(vif);
++ 		eoi_flag = 0;
++ 	}
++diff --git a/drivers/xen/evtchn.c b/drivers/xen/evtchn.c
++index b7665bf..3e74809 100644
++--- a/drivers/xen/evtchn.c
+++++ b/drivers/xen/evtchn.c
++@@ -546,6 +546,10 @@ static long evtchn_ioctl(struct file *file,
++ 		struct ioctl_evtchn_bind bind;
++ 		struct user_evtchn *evtchn;
++ 
+++		rc = -EACCES;
+++		if (u->restrict_domid != UNRESTRICTED_DOMID)
+++			break;
+++
++ 		rc = -EFAULT;
++ 		if (copy_from_user(&bind, uarg, sizeof(bind)))
++ 			break;
++diff --git a/drivers/xen/gntalloc.c b/drivers/xen/gntalloc.c
++index 3218686..cdccc9d 100644
++--- a/drivers/xen/gntalloc.c
+++++ b/drivers/xen/gntalloc.c
++@@ -133,12 +133,11 @@ static int add_grefs(struct ioctl_gntalloc_alloc_gref *op,
++ 			rc = -ENOMEM;
++ 			goto undo;
++ 		}
++-		list_add_tail(&gref->next_gref, &queue_gref);
++-		list_add_tail(&gref->next_file, &queue_file);
++ 		gref->users = 1;
++ 		gref->file_index = op->index + i * PAGE_SIZE;
++ 		gref->page = alloc_page(GFP_KERNEL|__GFP_ZERO);
++ 		if (!gref->page) {
+++			kfree(gref);
++ 			rc = -ENOMEM;
++ 			goto undo;
++ 		}
++@@ -147,9 +146,14 @@ static int add_grefs(struct ioctl_gntalloc_alloc_gref *op,
++ 		rc = gnttab_grant_foreign_access(op->domid,
++ 						 xen_page_to_gfn(gref->page),
++ 						 readonly);
++-		if (rc < 0)
+++		if (rc < 0) {
+++			__free_page(gref->page);
+++			kfree(gref);
++ 			goto undo;
+++		}
++ 		gref_ids[i] = gref->gref_id = rc;
+++		list_add_tail(&gref->next_gref, &queue_gref);
+++		list_add_tail(&gref->next_file, &queue_file);
++ 	}
++ 
++ 	/* Add to gref lists. */
++diff --git a/drivers/xen/privcmd.c b/drivers/xen/privcmd.c
++index c67ec6d..20052a2 100644
++--- a/drivers/xen/privcmd.c
+++++ b/drivers/xen/privcmd.c
++@@ -1244,16 +1244,27 @@ struct privcmd_kernel_ioreq *alloc_ioreq(struct privcmd_ioeventfd *ioeventfd)
++ 	INIT_LIST_HEAD(&kioreq->ioeventfds);
++ 
++ 	/* The memory for ioreq server must have been mapped earlier */
+++	if (xen_pv_domain()) {
+++		ret = -EOPNOTSUPP;
+++		goto error_kfree;
+++	}
+++
++ 	mmap_write_lock(mm);
++ 	vma = find_vma(mm, (unsigned long)ioeventfd->ioreq);
++-	if (!vma) {
++-		pr_err("Failed to find vma for ioreq page!\n");
+++	if (!vma || vma->vm_start > (unsigned long)ioeventfd->ioreq ||
+++	    vma->vm_ops != &privcmd_vm_ops || !vma->vm_private_data) {
+++		pr_err("Failed to find valid privcmd vma for ioreq page!\n");
++ 		mmap_write_unlock(mm);
++ 		ret = -EFAULT;
++ 		goto error_kfree;
++ 	}
++ 
++ 	pages = vma->vm_private_data;
+++	if (!pages[0]) {
+++		mmap_write_unlock(mm);
+++		ret = -EFAULT;
+++		goto error_kfree;
+++	}
++ 	kioreq->ioreq = (struct ioreq *)(page_to_virt(pages[0]));
++ 	mmap_write_unlock(mm);
++ 
++diff --git a/drivers/xen/xen-pciback/conf_space.c b/drivers/xen/xen-pciback/conf_space.c
++index a2ae8de..2ad6c05 100644
++--- a/drivers/xen/xen-pciback/conf_space.c
+++++ b/drivers/xen/xen-pciback/conf_space.c
++@@ -104,10 +104,12 @@ static inline u32 get_mask(int size)
++ 		return 0xffffffff;
++ }
++ 
++-static inline int valid_request(int offset, int size)
+++static inline int valid_request(const struct pci_dev *dev, int offset, int size)
++ {
++-	/* Validate request (no un-aligned requests) */
++-	if ((size == 1 || size == 2 || size == 4) && (offset % size) == 0)
+++	/* Validate request: non-negative, in config space bounds, and aligned */
+++	if ((size == 1 || size == 2 || size == 4) &&
+++	    offset >= 0 && offset <= dev->cfg_size - size &&
+++	    (offset % size) == 0)
++ 		return 1;
++ 	return 0;
++ }
++@@ -158,7 +160,7 @@ int xen_pcibk_config_read(struct pci_dev *dev, int offset, int size,
++ 
++ 	dev_dbg(&dev->dev, "read %d bytes at 0x%x\n", size, offset);
++ 
++-	if (!valid_request(offset, size)) {
+++	if (!valid_request(dev, offset, size)) {
++ 		err = XEN_PCI_ERR_invalid_offset;
++ 		goto out;
++ 	}
++@@ -213,7 +215,7 @@ int xen_pcibk_config_write(struct pci_dev *dev, int offset, int size, u32 value)
++ 	dev_dbg(&dev->dev, "write request %d bytes at 0x%x = %x\n",
++ 		size, offset, value);
++ 
++-	if (!valid_request(offset, size))
+++	if (!valid_request(dev, offset, size))
++ 		return XEN_PCI_ERR_invalid_offset;
++ 
++ 	list_for_each_entry(cfg_entry, &dev_data->config_fields, list) {
+diff --git a/kernel.spec.in b/kernel.spec.in
+index 273817c..55774ba 100644
+--- a/kernel.spec.in
++++ b/kernel.spec.in
+@@ -150,6 +150,7 @@ Patch40: 0001-asus-wmi-without-pci-hotplug.patch
+ Patch61: xen-events-Add-wakeup-support-to-xen-pirq.patch
+ Patch62: xen-pm-use-suspend.patch
+ Patch63: xen-pciback-pm-suspend.patch
++Patch64: 0001-xen-backends-security-hardening.patch
+ 
+ %description
+ Qubes Dom0 kernel.
+diff --git a/series.conf b/series.conf
+index f64694e..baa3187 100644
+--- a/series.conf
++++ b/series.conf
+@@ -20,3 +20,4 @@
+ 
+ # Fix for MSI support with stubdoms
+ 0015-xen-pciback-add-attribute-to-allow-MSI-enable-flag-w.patch
++0001-xen-backends-security-hardening.patch
+diff --git a/tests/test_xen_backends_hardening.py b/tests/test_xen_backends_hardening.py
+new file mode 100644
+index 0000000..56f919e
+--- /dev/null
++++ b/tests/test_xen_backends_hardening.py
+@@ -0,0 +1,144 @@
++"""C ASan/UBSan + --fuzz=0 apply regression tests for 0001-xen-backends-security-hardening.patch."""
++import pathlib, re, subprocess, tempfile
++
++REPO = pathlib.Path(__file__).resolve().parents[1]
++PATCH = REPO / "0001-xen-backends-security-hardening.patch"
++LINUX = pathlib.Path("/srv/qubes-lab/tcb/linux-xen")
++
++
++def run_c_asan(c_src: str) -> subprocess.CompletedProcess:
++    with tempfile.TemporaryDirectory(prefix="lxv-asan-") as td:
++        src = pathlib.Path(td) / "t.c"
++        exe = pathlib.Path(td) / "t"
++        src.write_text(c_src)
++        subprocess.run(
++            ["cc", "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror",
++             "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
++             str(src), "-o", str(exe)],
++            check=True,
++        )
++        return subprocess.run([str(exe)], capture_output=True, text=True)
++
++
++def _patched_linux() -> tempfile.TemporaryDirectory:
++    td = tempfile.TemporaryDirectory(prefix="lxv-apply-")
++    for rel in (
++        "drivers/xen/xen-pciback/conf_space.c",
++        "drivers/net/xen-netback/netback.c",
++        "drivers/block/xen-blkback/xenbus.c",
++        "drivers/xen/privcmd.c",
++        "drivers/xen/evtchn.c",
++        "drivers/xen/gntalloc.c",
++    ):
++        dst = pathlib.Path(td.name) / rel
++        dst.parent.mkdir(parents=True, exist_ok=True)
++        dst.write_bytes((LINUX / rel).read_bytes())
++    r = subprocess.run(
++        ["patch", "-d", td.name, "-p1", "--fuzz=0", "-i", str(PATCH)],
++        capture_output=True, text=True,
++    )
++    assert r.returncode == 0, r.stdout + r.stderr
++    return td
++
++
++def test_patch_applies_fuzz0_to_linux_7_3_5():
++    with _patched_linux():
++        pass
++
++
++def test_lxv01_pciback_valid_request_rejects_negative_and_oob():
++    with _patched_linux() as td:
++        src = (pathlib.Path(td) / "drivers/xen/xen-pciback/conf_space.c").read_text()
++    m = re.search(r"(static inline int valid_request\(.*?\n\})", src, re.S)
++    assert m
++    c_src = f"""
++#include <assert.h>
++#include <limits.h>
++#include <stdio.h>
++struct pci_dev {{ int cfg_size; }};
++{m.group(1)}
++int main(void) {{
++    struct pci_dev dev = {{ .cfg_size = 4096 }};
++    assert(valid_request(&dev, -4080, 4) == 0);
++    assert(valid_request(&dev, -4, 4) == 0);
++    assert(valid_request(&dev, INT_MIN, 4) == 0);
++    assert(valid_request(&dev, INT_MAX - 3, 4) == 0);
++    assert(valid_request(&dev, 4096, 4) == 0);
++    assert(valid_request(&dev, 4094, 4) == 0);
++    assert(valid_request(&dev, 2, 4) == 0);
++    assert(valid_request(&dev, 0, 3) == 0);
++    assert(valid_request(&dev, 0, 4) == 1);
++    assert(valid_request(&dev, 0x10, 4) == 1);
++    assert(valid_request(&dev, 4092, 4) == 1);
++    assert(valid_request(&dev, 4095, 1) == 1);
++    printf("PASS_LXV01\\n");
++    return 0;
++}}
++"""
++    r = run_c_asan(c_src)
++    assert r.returncode == 0 and "PASS_LXV01" in r.stdout, r.stdout + r.stderr
++
++
++def test_lxv02_netback_ctrl_action_bounds_malicious_req_prod():
++    with _patched_linux() as td:
++        src = (pathlib.Path(td) / "drivers/net/xen-netback/netback.c").read_text()
++    m = re.search(r"(static void xenvif_ctrl_action\(struct xenvif \*vif\)\n\{.*?\n\})", src, re.S)
++    assert m
++    c_src = f"""
++#include <assert.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++typedef uint32_t RING_IDX;
++struct xen_netif_ctrl_request {{ uint32_t id; }};
++struct ctrl_sring {{ RING_IDX req_prod; RING_IDX req_event; }};
++struct ctrl_ring {{ struct ctrl_sring *sring; RING_IDX req_cons; unsigned int nr_ents; }};
++struct xenvif {{ struct ctrl_ring ctrl; void *dev; }};
++#define READ_ONCE(x) (*(volatile typeof(x) *)&(x))
++#define rmb() __sync_synchronize()
++#define RING_SIZE(r) ((r)->nr_ents)
++#define RING_REQUEST_PROD_OVERFLOW(r, prod) (((prod) - (r)->req_cons) > RING_SIZE(r))
++#define RING_COPY_REQUEST(r, idx, req) ((req)->id = (idx))
++#define netdev_err(...) ((void)0)
++static int processed = 0, carrier_off_calls = 0, rescheds = 0;
++static void xenvif_carrier_off(struct xenvif *vif) {{ (void)vif; carrier_off_calls++; }}
++static void cond_resched(void) {{ rescheds++; }}
++static void process_ctrl_request(struct xenvif *vif, const struct xen_netif_ctrl_request *req) {{
++    (void)vif; (void)req; processed++;
++    if (vif->ctrl.sring->req_prod < 10000) vif->ctrl.sring->req_prod++;
++}}
++{m.group(1)}
++int main(void) {{
++    struct ctrl_sring sr = {{ 0, 0 }};
++    struct xenvif vif = {{ .ctrl = {{ .sring = &sr, .req_cons = 0, .nr_ents = 64 }}, .dev = NULL }};
++
++    sr.req_prod = 0xFFFFFFFFU;
++    xenvif_ctrl_action(&vif);
++    assert(carrier_off_calls == 1 && processed == 0);
++
++    sr.req_prod = 10;
++    vif.ctrl.req_cons = 0;
++    carrier_off_calls = 0;
++    xenvif_ctrl_action(&vif);
++    assert(processed == 64 && rescheds >= 1 && carrier_off_calls == 0);
++    printf("PASS_LXV02\\n");
++    return 0;
++}}
++"""
++    r = run_c_asan(c_src)
++    assert r.returncode == 0 and "PASS_LXV02" in r.stdout, r.stdout + r.stderr
++
++
++def test_lxv04_06_07_08_blkback_privcmd_evtchn_gntalloc():
++    with _patched_linux() as td:
++        blk = (pathlib.Path(td) / "drivers/block/xen-blkback/xenbus.c").read_text()
++        prv = (pathlib.Path(td) / "drivers/xen/privcmd.c").read_text()
++        evt = (pathlib.Path(td) / "drivers/xen/evtchn.c").read_text()
++        gnt = (pathlib.Path(td) / "drivers/xen/gntalloc.c").read_text()
++    assert "\t\tring->st_print = jiffies;\n\t\tring->active = false;\n" in blk
++    assert "\tring->active = true;\n\treturn 0;" in blk
++    assert "if (xen_pv_domain())" in prv and "vma->vm_ops != &privcmd_vm_ops" in prv and "if (!pages[0])" in prv
++    m_ev = re.search(r"case IOCTL_EVTCHN_BIND_STATIC:.*?break;", evt, re.S)
++    assert m_ev and "u->restrict_domid != UNRESTRICTED_DOMID" in m_ev.group(0)
++    assert "__free_page(gref->page);\n\t\t\tkfree(gref);" in gnt
++    assert gnt.index("gref_ids[i] = gref->gref_id = rc;") < gnt.index("list_add_tail(&gref->next_gref, &queue_gref);")
 -- 
 2.43.0
 

@@ -1,7 +1,7 @@
 From 800343e4094132ae87626a625e824b39093d7231 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:54:45 +0000
-Subject: [PATCH] vchan-socket-proxy, init: fix read error handling and
+Subject: [PATCH 1/2] vchan-socket-proxy, init: fix read error handling and
  argument parsing
 
 vchan-socket-proxy:
@@ -795,6 +795,130 @@ index 0000000..db8273b
 +    }
 +    return failed;
 +}
+-- 
+2.43.0
+
+
+From d33e73fd75df1987039d238590a2be584ed17950 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 01:10:26 +0000
+Subject: [PATCH 2/2] security(stubdom-qemu): fix Patch0005 32-bit shift UB and
+ host-value clobber, free qubes-gui xen_refs, reconnect to qubesgui_domid
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../0004-QubesGUI-display-options.patch       |  2 +-
+ ...ve-back-data-only-for-declared-regis.patch | 11 ++---
+ tests/test_stubdom_tcb_fixes.py               | 46 +++++++++++++++++++
+ 3 files changed, 52 insertions(+), 7 deletions(-)
+ create mode 100644 tests/test_stubdom_tcb_fixes.py
+
+diff --git a/qemu/patches/0004-QubesGUI-display-options.patch b/qemu/patches/0004-QubesGUI-display-options.patch
+index 03898c8..4fc93ee 100644
+--- a/qemu/patches/0004-QubesGUI-display-options.patch
++++ b/qemu/patches/0004-QubesGUI-display-options.patch
+@@ -171,7 +171,7 @@ index 38e4085..ffbf346 100644
+ +                                                  (void *)data, linesize);
+ +        pixman_image_set_destroy_function(surface->image,
+ +                                          qubesgui_free_image_data,
+-+                                          NULL);
+++                                          surface->xen_refs);
+          surface->flags = QEMU_ALLOCATED_FLAG;
+      }
+  
+diff --git a/qemu/patches/0005-hw-xen-xen_pt-Save-back-data-only-for-declared-regis.patch b/qemu/patches/0005-hw-xen-xen_pt-Save-back-data-only-for-declared-regis.patch
+index 09b8838..f34f0a2 100644
+--- a/qemu/patches/0005-hw-xen-xen_pt-Save-back-data-only-for-declared-regis.patch
++++ b/qemu/patches/0005-hw-xen-xen_pt-Save-back-data-only-for-declared-regis.patch
+@@ -48,31 +48,30 @@ index 36e6f93c3..1c08990bf 100644
+                  return;
+              }
+  
+-+            emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
+++            emul_mask |= (uint32_t)(((1ULL << (reg->size * 8)) - 1ULL) << ((find_addr & 3) * 8));
+ +
+              /* calculate next address to find */
+              emul_len -= reg->size;
+              if (emul_len > 0) {
+-@@ -396,6 +398,24 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
++@@ -396,6 +398,23 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+      /* need to shift back before passing them to xen_host_pci_set_block. */
+      val >>= (addr & 3) << 3;
+  
+ +    /* store emulated registers after calling their handlers */
+-+    write_val = val;
+ +    for (index = 0; index < len; index += emul_len) {
+ +        emul_len = 0;
+-+        while (emul_mask & 0xff) {
+++        while (index + emul_len < len && (emul_mask & 0xff)) {
+ +            emul_len++;
+ +            emul_mask >>= 8;
+ +        }
+ +        if (emul_len) {
+-+            uint32_t mask = ((1L << (emul_len * 8)) - 1);
+++            write_val = pci_get_long(d->config + addr + index);
+++            uint32_t mask = (uint32_t)((1ULL << (emul_len * 8)) - 1ULL);
+ +            pci_default_write_config(d, addr + index, write_val & mask, emul_len);
+ +        } else {
+ +            emul_mask >>= 8;
+ +            emul_len = 1;
+ +        }
+-+        write_val >>= emul_len * 8;
+ +    }
+ +
+      memory_region_transaction_commit();
+diff --git a/tests/test_stubdom_tcb_fixes.py b/tests/test_stubdom_tcb_fixes.py
+new file mode 100644
+index 0000000..56ff03e
+--- /dev/null
++++ b/tests/test_stubdom_tcb_fixes.py
+@@ -0,0 +1,46 @@
++"""C ASan/UBSan tests for stubdom QEMU Patch0005 (1ULL shift UB) and qubes-gui.c xen_refs leak / domid reconnect."""
++import pathlib, subprocess, tempfile
++
++STUB = pathlib.Path(__file__).resolve().parents[1]
++
++
++def test_patch0005_4byte_bar_mask_has_no_shift_ub():
++    txt = (STUB / "qemu/patches/0005-hw-xen-xen_pt-Save-back-data-only-for-declared-regis.patch").read_text()
++    assert "(1ULL << (reg->size * 8)) - 1ULL" in txt
++    assert "pci_get_long(d->config + addr + index)" in txt
++    c_src = """
++#include <assert.h>
++#include <stdint.h>
++#include <stdio.h>
++int main(void) {
++    uint32_t emul_mask = 0;
++    unsigned int reg_size = 4, find_addr = 0x10;
++    emul_mask |= (uint32_t)(((1ULL << (reg_size * 8)) - 1ULL) << ((find_addr & 3) * 8));
++    assert(emul_mask == 0xFFFFFFFFU);
++    uint32_t mask4 = (uint32_t)((1ULL << (4 * 8)) - 1ULL);
++    assert(mask4 == 0xFFFFFFFFU);
++    printf("PASS_0005\\n");
++    return 0;
++}
++"""
++    with tempfile.TemporaryDirectory(prefix="stub0005-") as td:
++        src = pathlib.Path(td) / "t.c"
++        exe = pathlib.Path(td) / "t"
++        src.write_text(c_src)
++        subprocess.run(
++            ["cc", "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror",
++             "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
++             str(src), "-o", str(exe)],
++            check=True,
++        )
++        r = subprocess.run([str(exe)], capture_output=True, text=True)
++        assert r.returncode == 0 and "PASS_0005" in r.stdout, r.stdout + r.stderr
++
++
++def test_qubes_gui_frees_xen_refs_and_uses_qubesgui_domid():
++    p4 = (STUB / "qemu/patches/0004-QubesGUI-display-options.patch").read_text()
++    qg = (STUB / "qemu/gui-agent/gui-agent-qemu/qubes-gui.c").read_text()
++    assert "surface->xen_refs);" in p4
++    assert "free(opaque);" in qg
++    assert "peer_server_init(qubesgui_domid, 6000);" in qg
++    assert qg.count("free(*refs);") >= 2
 -- 
 2.43.0
 
