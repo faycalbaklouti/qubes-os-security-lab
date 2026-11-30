@@ -9,7 +9,7 @@ This repository holds an independent security review of Qubes OS 4.3.2. It has s
 - **No finding meets the bar for a Qubes Security Bulletin.** None was both shown end to end on a live Qubes system and accepted by both reviewers as an attack inside the Qubes threat model. Nothing here has been reported to the Qubes security team.
 - **The clearest live results are leaks in two popular Qubes Forum VPN guides.** These are community setups, not Qubes code. The fail-closed setup in [WORKAROUNDS.md](advisories/WORKAROUNDS.md), section 2, stopped every leak in the same tests.
 - **Of 47 claims, 1 was kept as published, 9 were downgraded, 30 were placed outside the Qubes threat model and 7 were retracted.**
-- **8 patch files were withdrawn in this pass:** 6 because the reviewers found new bugs in them, 1 because upstream fixed the same bug on 30 November 2026 (Split-GPG), and 1 because its claim was retracted. 4 of the 6 are now repaired and re-tested (Xen, Linux kernel, core-agent with its firewall-only subset, gui-daemon); QubesDB and Split-GPG are still being repaired. See [patches/WITHDRAWN.md](patches/WITHDRAWN.md).
+- **8 patch files were withdrawn in this pass:** 6 because the reviewers found new bugs in them, 1 because upstream fixed the same bug on 30 November 2026 (Split-GPG), and 1 because its claim was retracted. 4 of the 6 are now repaired and re-tested (Xen, Linux kernel, core-agent with its firewall-only subset, gui-daemon), and the Split-GPG patch was rebuilt on top of upstream's fix; QubesDB is still being repaired. See [patches/WITHDRAWN.md](patches/WITHDRAWN.md).
 
 ## 1. Shown on a live Qubes OS 4.3.2 system, most important first
 
@@ -68,7 +68,7 @@ The [`patches/`](patches/) folder has one `git format-patch` file per upstream r
 | Unchanged from the first pass, not re-tested in this pass | `qubes-app-linux-gpg-sign`, `qubes-app-linux-split-gpg2`, `qubes-app-linux-usb-proxy`, `qubes-app-u2f`, `qubes-gui-agent-linux`, `qubes-core-qrexec`, `qubes-core-libvirt`, `qubes-linux-utils`, `qubes-mgmt-salt-dom0-update` |
 | Repaired in this pass: the wrong parts removed, one change per commit, a test for each kept change that fails before and passes after | `qubes-vmm-xen-r4.3`, `qubes-linux-kernel`, `qubes-core-agent-linux`, `qubes-core-agent-linux-firewall-leaks`, `qubes-gui-daemon` (and a 4.3 backport in [`patches/backports/`](patches/backports/README.md)) |
 | Withdrawn: new bugs found, repair in progress | `qubes-core-qubesdb` |
-| Withdrawn: upstream fixed the same bug on 30 November 2026; the remaining trust-option change is being rebuilt | `qubes-app-linux-split-gpg` |
+| Rebuilt on upstream's fix (2.0.88): only the trust-option change, with tests that fail before and pass after | `qubes-app-linux-split-gpg` |
 | Removed: claim retracted | `qubes-app-linux-tor` |
 
 Every patch file left in `patches/` was applied with `git am` to its repository's current upstream branch on 30 November 2026: [git-am-check.log](verification/adversarial-review/second-pass/patch-evidence/git-am-check.log). Test logs for the rebuilt patches: [second-pass patch evidence](verification/adversarial-review/second-pass/patch-evidence/).
