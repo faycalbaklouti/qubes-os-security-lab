@@ -1,5 +1,7 @@
 # split-gpg / split-gpg2 / gpg-sign hardening: verification evidence
 
+> **Second review pass (30 November 2026):** this file describes the first-pass versions. `qubes-app-linux-split-gpg.patch` was rebuilt on upstream 2.0.88, after upstream fixed the header-read bug itself, and now holds only the trust-option change ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-app-linux-split-gpg/summary.md)). `qubes-app-linux-split-gpg2.patch` and `qubes-app-linux-gpg-sign.patch` are unchanged in the second pass and were not re-tested in it; they still apply with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
+
 Source report: /srv/qubes-lab/reports/phase2/split-gpg.md (F1-F8). Host: <redacted-ip>, gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, Python 3.12.3, gpg (GnuPG) 2.4.4.
 Raw logs: /srv/qubes-lab/patches/logs/.
 

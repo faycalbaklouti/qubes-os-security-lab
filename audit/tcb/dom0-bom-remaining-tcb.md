@@ -1,5 +1,7 @@
 # Qubes OS 4.3.2 Dom0 TCB Security Audit: Final 7 Qubes-Owned `dom0` BOM Packages
 
+> **Second review pass (30 November 2026):** first-pass notes. In the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md), none of the DOM0-BOM and DOM0-REM items is inside the Qubes threat model, and DOM0-BOM-08 is retracted.
+
 **Audit Date:** 2026-11-30  
 **Auditor:** Senior Qubes OS Security Researcher (`google/gemini-4-carbon`)  
 **Target Environment:** Remote AWS Lab `<redacted-ip>` (`/srv/qubes-lab/tcb/dom0-bom-repos/` + live Qubes OS 4.3.2 `dom0` verification)  

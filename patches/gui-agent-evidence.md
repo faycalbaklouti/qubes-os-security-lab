@@ -1,5 +1,7 @@
 # qubes-gui-agent-linux: defensive fixes and regression evidence
 
+> **Second review pass (30 November 2026):** `qubes-gui-agent-linux.patch` is unchanged in the second pass and was not re-tested in it; it still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
+
 | Item | Value |
 |---|---|
 | Repository | `/srv/qubes-lab/repos/qubes-gui-agent-linux` |

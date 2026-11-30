@@ -1,5 +1,7 @@
 # U2F / USB-proxy security hardening - verification evidence
 
+> **Second review pass (30 November 2026):** `qubes-app-u2f.patch` and `qubes-app-linux-usb-proxy.patch` are unchanged in the second pass and were not re-tested in it; they still apply with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
+
 Source report: `/srv/qubes-lab/reports/phase2/usb-u2f.md` (findings F1-F6; F7 was out of scope for this task and is not addressed).
 Host: <redacted-ip>. Branch in both repos: `fix/security-hardening`, author `faycalbaklouti <faycalbaklouti@users.noreply.github.com>`.
 

@@ -1,6 +1,6 @@
 # Xen 4.19.6-6 and CPU side channels: what the audit found, in plain English
 
-> **Second review pass (30 November 2026):** the "100% coverage" statement is retracted: some Qubes-built dom0 packages have no audit record, and the kernel that was read (7.3.5) is not the one dom0 runs. See the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
+> **Second review pass (30 November 2026):** the "100% coverage" statement is retracted: some Qubes-built dom0 packages have no audit record, and the kernel that was read (7.3.5) is not the one dom0 runs. The patch lists on this page describe the first-pass patches: the kernel patch no longer changes `privcmd.c`, and the Xen patch was rebuilt ([WITHDRAWN.md](../../patches/WITHDRAWN.md)). See the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
 This page summarises [`xen-4.19-hypervisor-and-qubes-patches.md`](xen-4.19-hypervisor-and-qubes-patches.md), the full audit report, for readers who do not want to read 37 KB of source references.
 
@@ -88,7 +88,7 @@ Full source-verified report: [`linux-xen-vchan-qemu-tcb.md`](linux-xen-vchan-qem
   - Stubdom QEMU `Patch0005` (`1 << 32` UB / host BAR clobber) & `qubes-gui.c` (`xen_refs` memory leak + `qubesgui_domid` reconnect) -> patched in [`patches/qubes-vmm-xen-stubdom-linux.patch`](../../patches/qubes-vmm-xen-stubdom-linux.patch).
 
 
-## Complete `dom0` TCB & Historical-QSB Component Audits (100% Live `dom0` SRPM Coverage)
+## `dom0` TCB & Historical-QSB Component Audits
 
 To make sure no part of the Qubes OS 4.3.2 Trusted Computing Base was missed, we pulled the complete installed SRPM, systemd daemon, and `/etc/qubes-rpc/` Bill of Materials directly from our live upgraded Qubes OS 4.3.2 `dom0` and `sys-firewall` and audited every remaining Qubes-owned boundary repository:
 

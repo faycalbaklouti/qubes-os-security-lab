@@ -1,5 +1,7 @@
 # Qubes OS 4.3.2 Security Audit — Historical QSB Component Classes (`QSB-001`..`QSB-125`) & Sibling Surfaces
 
+> **Second review pass (30 November 2026):** first-pass notes. Their severity and reachability statements come from source reading. The second-pass decisions are in the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md): the qmemman and QubesDB items are availability-only and outside the Qubes threat model, and the QubesDB patch was withdrawn for repair.
+
 **Audit Date:** 2026-11-30  
 **Target Environment:** Live Qubes OS 4.3.2 (`R4.3`, Fedora 41 `dom0`, `latest` + `security-testing`) & Upstream Source Repositories on `<redacted-ip>` (`/srv/qubes-lab/`)  
 **Threat-Model Filter:** Strict Qubes OS Threat Model — untrusted AppVM / DispVM / `sys-net` / `sys-usb` $\rightarrow$ `dom0`, untrusted VM $\rightarrow$ target VM / `vault`, qrexec / policy enforcement, C memory safety, integer overflow, path traversal / symlink races, UI / notification spoofing in `dom0`, and unbounded `dom0` resource exhaustion. Zero speculative or synthetic findings.
@@ -49,7 +51,7 @@ All **8 historical-QSB target repository groups**, **6 recent QSB advisories** (
      When an untrusted VM stops reading its incoming `dom0 -> VM` vchan ring while continuing to push `QDB_CMD_WRITE` or `QDB_CMD_RM` packets on its outgoing `VM -> dom0` ring, `libvchan_data_ready()` remains non-zero while `write_vchan_all()` sees `libvchan_buffer_space() == 0` and queues every 72-byte `QDB_RESP_OK` header into `d->vchan_buffer` via `buffer_append()` (`daemon/db-cmds.c:354`) with **no `BUFFER_SIZE_MAX` cap**. On standard Qubes 4.3 systems where `dom0` has 4 GiB default RAM, once `b->data_count` reaches `2,147,483,580` (`INT_MAX - 67`) and another 72-byte response is appended:
      - `b->data_count + size + BUFFER_SIZE_MIN` (`2147483580 + 72 + 1024`) overflows signed 32-bit `int` to `-2147482620`; and
      - When `b->buflen` was previously grown near `INT_MAX` (or when `size + b->data_offset + b->data_count` wraps negative to `-2147483644 < b->buflen`), **the `if (... > b->buflen)` check at `buffer.c:63` evaluates to FALSE**, skipping reallocation entirely and executing `memcpy()` (`buffer.c:78`) with an out-of-bounds/wrapped offset on the `dom0` heap using attacker-controlled `hdr.path` bytes.
-- **Default Qubes OS 4.3.2 Reachability:** **100% Default Reachable** from any running AppVM (`personal`, `untrusted`, DispVM, `sys-net`, `sys-usb`) over its built-in QubesDB vchan.
+- **Default Qubes OS 4.3.2 Reachability:** every running qube has its own QubesDB connection to dom0, so any qube can send these requests (source reading; availability only; not shown on a live system).
 - **Minimal Fix Recommendation:**
   1. In `daemon/db-cmds.c` (when `!client`, i.e., untrusted remote vchan peer), enforce hard quotas on entry count (e.g., `QDB_MAX_VM_ENTRIES = 4096`), total stored bytes (e.g., `QDB_MAX_VM_BYTES = 8 * 1024 * 1024`), and watch count (`QDB_MAX_VM_WATCHES = 512`).
   2. In `daemon/buffer.c`, change `buflen`, `data_offset`, `data_count`, and `size` to `size_t`, enforce a hard cap (e.g., `BUFFER_MAX_SIZE = 4 * 1024 * 1024`), and disconnect/abort a vchan peer that refuses to drain its ring.

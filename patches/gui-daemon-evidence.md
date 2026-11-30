@@ -1,5 +1,7 @@
 # qubes-gui-daemon - fixes and regression evidence (F1-F8)
 
+> **Second review pass (30 November 2026):** this file describes the first-pass patch, which was withdrawn: its clipboard time check stopped all copy and paste once the last clipboard use was more than about 24.9 days old. The repaired 15-commit patch and its evidence: [second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-gui-daemon/summary.md).
+
 - Repo: `/srv/qubes-lab/repos/qubes-gui-daemon`, base `main` @ `9d1dc96` (= `origin/main` after `git fetch` on 2026-11-29)
 - Commit: `42108294df4f63940c3af0e79168e2f1f5ecfccf` on `fix/security-hardening` (author faycalbaklouti, trailer `Co-authored-by: sisyphus-dev-ai`)
 - Patch: `/srv/qubes-lab/patches/qubes-gui-daemon.patch` (`git format-patch main..HEAD`, 63362 bytes, sha256 `fda8cc04c88d427593c713ea32f17b85874403b811ee6a0af5ca3551928fe957`), 13 files, +1177/-82. Secret regex scan: no matches.

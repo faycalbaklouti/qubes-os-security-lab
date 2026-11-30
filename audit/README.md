@@ -4,7 +4,7 @@ This folder holds the working papers behind the advisories. Start with the advis
 
 | Folder | What it is | Status |
 |---|---|---|
-| [`tcb/`](tcb/README.md) | Source audit of Xen 4.19.6-6, the Qubes patches for it, and CPU side-channel protections. Has a plain-English summary and the full report. | Complete. Not yet through hostile review. |
+| [`tcb/`](tcb/README.md) | Source audit of Xen 4.19.6-6, the Qubes patches for it, and CPU side-channel protections. Has a plain-English summary and the full report. | Reviewed in the second pass: the "complete" and "100% coverage" statements are retracted, and its pages note what changed. Decisions: [second-pass ledger](../verification/adversarial-review/07-second-pass-hostile-review.md). |
 | [`phase1/`](phase1/) and [`phase2/`](phase2/) | First-pass audit notes for the Qubes components, written **before** the hostile reviews. | Archived as written. |
 
 ## Read this before opening the first-pass notes

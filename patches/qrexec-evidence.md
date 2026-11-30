@@ -1,5 +1,7 @@
 # qubes-core-qrexec hardening: verification evidence
 
+> **Second review pass (30 November 2026):** `qubes-core-qrexec.patch` is unchanged in the second pass and was not re-tested in it; it still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
+
 Generated 2026-11-29T22:49:55Z on the AWS lab host (Ubuntu 24.04, Ubuntu clang version 18.1.3 (1ubuntu1), Python 3.12.3, pytest 9.2.0).
 Source report: `/srv/qubes-lab/reports/phase1/qrexec.md`. Raw logs: `/srv/qubes-lab/patches/logs/qrexec-*.log`.
 

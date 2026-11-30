@@ -1,5 +1,7 @@
 # QubesDB and qubes-linux-utils hardening: verification evidence
 
+> **Second review pass (30 November 2026):** this file describes the first-pass versions. `qubes-core-qubesdb.patch` was withdrawn for repair: its limits were shared between a qube's writes and dom0's own writes ([WITHDRAWN.md](WITHDRAWN.md)), and the QubesDB harness below was built without `-Werror`. `qubes-linux-utils.patch` is unchanged in the second pass and was not re-tested in it; it still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
+
 Generated 2026-11-29T22:05:21Z on the AWS lab host with gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0.
 Sanitizer flags: `-Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`. Every test case runs in its own forked process, so a sanitizer abort fails only that case.
 Raw logs: `/srv/qubes-lab/patches/logs/`.

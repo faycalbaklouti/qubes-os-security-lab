@@ -1,5 +1,7 @@
 # Security hardening evidence: core-agent-linux, core-admin-client, mgmt-salt-dom0-update
 
+> **Second review pass (30 November 2026):** this file describes the first-pass versions. `qubes-core-agent-linux.patch` was repaired: the first version added a DNS leak when a tunnel goes down and broke existing user firewall scripts ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-agent-linux/summary.md)). `qubes-core-admin-client.patch` was rebuilt and re-tested ([second-pass evidence](../verification/adversarial-review/second-pass/patch-evidence/qubes-core-admin-client/summary.md)). `qubes-mgmt-salt-dom0-update.patch` is unchanged in the second pass and was not re-tested in it; it still applies to current upstream with `git am` ([`git am` check](../verification/adversarial-review/second-pass/patch-evidence/git-am-check.log)).
+
 Host: <redacted-ip> (Ubuntu, gcc, Python 3.12.3). All edits, builds and tests ran on this host.
 Reports: `/srv/qubes-lab/reports/phase1/core-agent.md`, `/srv/qubes-lab/reports/phase2/admin-salt.md`.
 
