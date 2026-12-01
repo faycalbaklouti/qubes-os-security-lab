@@ -1,0 +1,35 @@
+{
+ "findings": [
+  {
+   "title": "Pointer arithmetic on struct header * in process_in() causes stack out-of-bounds write and use of uninitialized header fields on partial reads",
+   "file": "src/multiplex.c",
+   "line": 91,
+   "severity": "MEDIUM",
+   "attacker": "Any compromised client qube permitted to invoke qubes.Gpg (attacking gpg-server), or a compromised GPG backend qube configured as QUBES_GPG_DOMAIN (attacking gpg-client)",
+   "boundary": "client app qube to GPG backend (vault) qube via qubes.Gpg stdin, and GPG backend qube to client app qube via qubes.Gpg stdout",
+   "source": "Cross-qube qrexec stream read via fd_input in process_in() at src/multiplex.c:91 (passed as fd 0 from prepare_pipes_and_run() at src/gpg-common.c:551 via src/gpg-server.c:92, or as pipe_out[0] from src/gpg-client.c:121)",
+   "sink": "Out-of-bounds stack write in read() at src/multiplex.c:91 and subsequent dispatch/leak on uninitialized or stale untrusted_hdr fields at src/multiplex.c:104-123",
+   "decisive_lines": [
+    "src/multiplex.h:27: struct header { int fd_num; unsigned int len; };",
+    "src/multiplex.c:83: struct header hdr, untrusted_hdr;",
+    "src/multiplex.c:90: while (total_read_len < sizeof(untrusted_hdr)) {",
+    "src/multiplex.c:91: read_len = read(fd_input, (&untrusted_hdr)+total_read_len,",
+    "src/multiplex.c:92: sizeof(struct header)-total_read_len);",
+    "src/multiplex.c:104: if (untrusted_hdr.len > BUF_SIZE) {",
+    "src/multiplex.c:109: if (untrusted_hdr.fd_num >= write_fds_len) {",
+    "src/multiplex.c:116: if (hdr.fd_num < 0) {",
+    "src/multiplex.c:118: exit(-(hdr.fd_num + 1));"
+   ],
+   "exploit_scenario": "Split GPG must be enabled in qrexec policy between a client qube and a GPG backend qube (in Qubes OS 4.3, default 90-default.policy denies qubes.Gpg until configured via Split GPG policy or qubes.Gpg.policy's '$anyvm $anyvm ask', with qubes.Gpg.service caching interactive zenity approval for QUBES_GPG_AUTOACCEPT=300 seconds; in the reverse direction, a client qube invoking qubes-gpg-client connects to its configured QUBES_GPG_DOMAIN). After sending the initial 1028-byte command_hdr (e.g., '-k' or '-s'), a compromised client qube sends an 8-byte multiplex struct header split across two or more writes (for example, 1 byte followed after a brief pause by 7 bytes, or 4 bytes followed by 4 bytes) so that the first read() on the qrexec pipe/socketpair returns total_read_len < 8. Because (&untrusted_hdr) has type 'struct header *' (sizeof(struct header) == 8) rather than 'char *', the second read() writes to (&untrusted_hdr) + total_read_len * 8, writing up to 49 attacker-controlled bytes past the end of untrusted_hdr on thread_in's stack (up to offset +56 bytes when sent 1 byte at a time). On Debian 12 and Whonix 17 templates (built with _FORTIFY_SOURCE=2 via debian/rules), __builtin_object_size((&untrusted_hdr)+total_read_len, 0) evaluates at compile time to 8 while sizeof(struct header)-total_read_len <= 7, completely bypassing glibc's __read_chk fortification (whereas Fedora templates with _FORTIFY_SOURCE=3 abort in __read_chk). On x86_64 GCC/Clang -O/-O2 builds, buf[4096] sits immediately above untrusted_hdr and absorbs the out-of-bounds bytes, mitigating direct return-address overwrite on that layout, while builds or architectures placing pointer/frame locals above untrusted_hdr suffer stack variable corruption. In addition, bytes [read_len, 8) of untrusted_hdr itself are never written: on the first packet untrusted_hdr holds uninitialized thread stack memory, allowing a compromised client qube to probe uninitialized 32-bit stack values of gpg-server in the vault qube across the qrexec boundary (by writing 4 zero bytes to set fd_num=0 while leaving untrusted_hdr.len uninitialized, then observing whether gpg-server exits immediately for len > 4096 or how many payload bytes 1..4096 it consumes before EOF, or writing 1 byte to probe the sign of uninitialized fd_num via gpg-server's qrexec exit code), and on subsequent packets stale header fields from the prior packet are reused, desynchronizing protocol framing and EOF handling.",
+   "verification": "Compiled and ran .qsr-scratch/test_multiplex.c against src/multiplex.c sending a 1-byte write followed after 50 ms by a 7-byte write into process_io(): (1) 'gcc -Isrc -U_FORTIFY_SOURCE -Wall -Wextra -O -g -fPIC -pthread -fsanitize=address,undefined .qsr-scratch/test_multiplex.c src/multiplex.c -o .qsr-scratch/test_multiplex_nf && ./.qsr-scratch/test_multiplex_nf' printed 'ERROR: AddressSanitizer: stack-buffer-overflow ... WRITE of size 7 ... in process_in src/multiplex.c:91 ... [32, 40) untrusted_hdr (line 83) <== Memory access at offset 40 overflows this variable'; (2) 'gcc -Isrc -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -Wall -Wextra -O2 -g -fPIC -pthread .qsr-scratch/test_multiplex.c src/multiplex.c -o .qsr-scratch/test_multiplex_f2 && ./.qsr-scratch/test_multiplex_f2' emitted plain 'call read@PLT' in assembly (bypassing _FORTIFY_SOURCE=2) and printed 'ERROR: invalid fd number' instead of exiting 0 on pkt={-1, 0} because bytes 1..7 were written out-of-bounds past untrusted_hdr while untrusted_hdr retained uninitialized stack bytes; (3) default _FORTIFY_SOURCE=3 build printed '*** buffer overflow detected ***: terminated'.",
+   "recommendation": "Cast &untrusted_hdr to 'char *' (or 'uint8_t *') before adding total_read_len so byte offsets are used: 'read(fd_input, (char *)&untrusted_hdr + total_read_len, sizeof(untrusted_hdr) - total_read_len);'. Also handle EINTR when read_len == -1 if signals may ever be unblocked in thread_in.",
+   "confidence": 0.95
+  }
+ ],
+ "outside_threat_model": [],
+ "files_reviewed": [
+  "src/multiplex.c",
+  "src/multiplex.h"
+ ],
+ "summary": "Reviewed src/multiplex.c and src/multiplex.h along with their callers in src/gpg-server.c, src/gpg-client.c, and src/gpg-common.c. Identified and locally verified one security defect at src/multiplex.c:91 in process_in(): pointer arithmetic on (&untrusted_hdr) + total_read_len scales offsets by sizeof(struct header) (8 bytes) instead of 1 byte whenever a header arrives across partial reads, causing an out-of-bounds stack write of up to 49 bytes past untrusted_hdr (unmitigated under _FORTIFY_SOURCE=2 as used on Debian/Whonix builds, aborting under _FORTIFY_SOURCE=3) as well as leaving untrusted_hdr partially uninitialized or stale across cross-qube multiplex packets."
+}

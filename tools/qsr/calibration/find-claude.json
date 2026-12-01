@@ -1,0 +1,50 @@
+{
+ "findings": [],
+ "outside_threat_model": [
+  {
+   "title": "Frame header read advances by whole structs instead of bytes: a split header is written past untrusted_hdr and the receiver reuses stale header bytes",
+   "file": "src/multiplex.c",
+   "line": 91,
+   "severity": "LOW",
+   "attacker": "A qube that is allowed to call qubes.Gpg on the key-holding qube (the split-GPG client qube). The same code runs in qubes-gpg-client, where the peer is the backend qube.",
+   "boundary": "client qube to split-GPG backend qube (gpg-server), through the stdin of the qubes.Gpg qrexec service; dom0 is not involved",
+   "source": "stdin of the qubes.Gpg service: qubes.Gpg.service:40 starts gpg-server, src/gpg-common.c:551 passes fd 0 to process_io(), and the bytes are read at src/multiplex.c:91. The calling qube decides how the stream is cut into chunks, so it decides whether a header arrives in one read() or several.",
+   "sink": "src/multiplex.c:91-92: read() into (&untrusted_hdr)+total_read_len, a pointer that moves 8 bytes per byte already read; the half-filled header is then used at src/multiplex.c:104-114",
+   "decisive_lines": [
+    "src/multiplex.c:83: struct header hdr, untrusted_hdr;",
+    "src/multiplex.c:90: while (total_read_len < sizeof(untrusted_hdr)) {",
+    "src/multiplex.c:91: read_len = read(fd_input, (&untrusted_hdr)+total_read_len,",
+    "src/multiplex.c:92: sizeof(struct header)-total_read_len);",
+    "src/multiplex.c:101: total_read_len += read_len;",
+    "src/multiplex.c:104: if (untrusted_hdr.len > BUF_SIZE) {",
+    "src/multiplex.c:109: if (untrusted_hdr.fd_num >= write_fds_len) {",
+    "src/multiplex.c:114: hdr = untrusted_hdr;",
+    "src/multiplex.h:27-30: struct header { int fd_num; unsigned int len; };",
+    "src/gpg-common.c:551: return process_io(0, 1, pipes_out_for_multiplexer,",
+    "qubes.Gpg.service:40: /usr/lib/qubes-gpg-split/gpg-server /usr/bin/gpg2 \"$QREXEC_REMOTE_DOMAIN\""
+   ],
+   "exploit_scenario": "No cross-qube impact was demonstrated; this is a confirmed memory-safety and framing defect, reported here because its observed effects are a crash or a mis-framed stream.\n\nWhat happens: the loop is meant to finish a partly read 8-byte frame header, but `(&untrusted_hdr)+total_read_len` is arithmetic on a `struct header *`. After a first read() of k bytes (1 to 7), the remaining 8-k bytes are stored 8*k bytes past the start of `untrusted_hdr`, i.e. 8 to 56 bytes into whatever follows it on the thread stack, and bytes k..7 of the header keep their old contents (the previous frame's header, or uninitialised stack for the first frame).\n\nWho can trigger it: a calling qube only has to deliver a frame header in two pieces, which it controls. It first needs a dom0 policy that lets it call qubes.Gpg (this checkout's own `ask` policy is installed only for fedora <= 32, rpm_spec/gpg-split-dom0.spec.in:51-52, and line 44 says the default policy was removed in 4.2) and has to pass the backend's own prompt or auto-accept window (qubes.Gpg.service:32-38).\n\nObserved effect, by build:\n- gcc 13.3 with the Makefile flags, with and without Debian-style hardening (-fstack-protector-strong, _FORTIFY_SOURCE=2): `untrusted_hdr` is at rsp+0x28 and `buf` starts at rsp+0x30, so the stray bytes land in the first bytes of `buf`, which holds no live data while a header is being read. No live variable is corrupted. The process keeps running.\n- _FORTIFY_SOURCE=3 (Fedora-style flags): the call is compiled as __read_chk and the process aborts. That ends only the caller's own service instance.\n- In the silent builds the header is then assembled from new and stale bytes. The fields are still range-checked at lines 104-113, so no out-of-range index or length follows, but the frame length can be wrong and the rest of the stream is parsed out of step. A caller gains nothing from that, since it already controls every header it sends.\n\nWhy it still matters: the same loop reads the backend's replies in qubes-gpg-client, so a well-formed stream from an honest peer can be mis-framed when the transport happens to split a header, after which payload bytes are parsed as frame headers. I did not test this over qrexec or with real GnuPG and claim no security impact from it. I also did not examine shipped binaries: the stack layout was checked only with the local gcc 13.3, and a different compiler could place another object after `untrusted_hdr`.",
+   "verification": "All runs were local, on copies of the sources in .qsr-scratch, with a stub (`exec cat`) in place of gpg and a 1028-byte all-zero command header sent first.\n\n1. Sanitizer build (gcc 13.3, Makefile flags plus -fsanitize=address,undefined). Frame header (fd 0, len 0) sent whole: exit 0, no report. The same 8 bytes sent as 1 byte, pause, 7 bytes: `ERROR: AddressSanitizer: stack-buffer-overflow ... WRITE of size 7 ... #0 in read ... #1 in process_in .../multiplex.c:91 ... [32, 40) 'untrusted_hdr' (line 83) <== Memory access at offset 40 overflows this variable`.\n\n2. Same 1+7 input on non-sanitizer builds. Makefile flags only: exit 0, normal output, no diagnostic. Debian-style flags with -D_FORTIFY_SOURCE=2: exit 0, no diagnostic. Fedora-style flags with -D_FORTIFY_SOURCE=3: stderr `*** buffer overflow detected ***: terminated`, killed by SIGABRT. objdump -dr shows the header read calls `read` in the first two builds and `__read_chk` in the third.\n\n3. objdump of process_in in the first two builds: header read uses `lea rsi,[rsp+rax*8+0x28]`, data read uses `lea rax,[rsp+0x30]`, so the stray bytes fall inside buf.\n\n4. Stale header use, Debian-style build. Stream: (fd 0, len 5) \"hello\", (fd 0, len 3) \"abc\", (fd 0, len 0). Delivered with the second header whole, the server relayed `...\\x05\\x00\\x00\\x00hello` and `\\x03\\x00\\x00\\x00abc` and exited 0. Identical bytes with the second header split after 4 bytes: it relayed `\\x05\\x00\\x00\\x00abc\\x00\\x00` and printed `EOF`, i.e. it consumed 5 bytes for a frame declared as 3.\n\n5. Fix check on a scratch copy with `(char *)&untrusted_hdr+total_read_len`: sanitizer build is clean for 1+7 and for one byte at a time, the _FORTIFY_SOURCE=3 build exits 0, and the split run in step 4 gives the same output as the whole delivery.\n\nNot run: any test over qrexec, with real GnuPG, or against packaged binaries.",
+   "recommendation": "Do the arithmetic in bytes: `read(fd_input, (char *)&untrusted_hdr + total_read_len, sizeof(untrusted_hdr) - total_read_len)`. This one-line change passed the checks in step 5 of the verification. A regression test that feeds a header one byte at a time under -fsanitize=address would keep it fixed.",
+   "confidence": 0.95
+  }
+ ],
+ "files_reviewed": [
+  "src/multiplex.c",
+  "src/multiplex.h",
+  "src/gpg-server.c",
+  "src/gpg-client.c",
+  "src/gpg-common.c",
+  "src/gpg-common.h",
+  "src/Makefile",
+  "qubes.Gpg.service",
+  "qubes.Gpg.policy",
+  "gpg-client-wrapper",
+  "rpm_spec/gpg-split.spec.in",
+  "rpm_spec/gpg-split-dom0.spec.in",
+  "debian/rules",
+  "archlinux/PKGBUILD.in",
+  ".qsr-scratch/analyzers.txt"
+ ],
+ "summary": "No in-scope finding: nothing in src/multiplex.c or src/multiplex.h gives a compromised qube a demonstrated way across a qube boundary. One real defect is reported under outside_threat_model.\n\nThe defect is the frame-header read loop at src/multiplex.c:91. It advances the destination pointer by whole structs instead of bytes, so a header that arrives in two pieces is partly written past `untrusted_hdr` on the stack and partly left stale. A sanitizer run confirmed the out-of-bounds write. In the builds I compiled (gcc 13.3) the stray bytes land in the scratch buffer next to the struct and corrupt nothing live; with _FORTIFY_SOURCE=3 the process aborts instead. The receiver then uses the stale bytes as the frame length, which a local run also showed. A one-line fix cleared all three observations on a scratch copy.\n\nLimits of that result: I checked the stack layout only with the local compiler, not with the compilers or binaries Qubes ships, and I ran nothing over qrexec or with real GnuPG. Which behaviour a given template shows depends on its fortify level; Debian defaulting to level 2 and Fedora to level 3 is my understanding of those toolchains, not something this checkout states. Verification was kept to confirming the defect; I did not try to build an impact demonstration.\n\nOther paths traced and found sound:\n- Header fields are range-checked after assembly (lines 104-113), negative fd numbers always lead to exit, and the data read is bounded by `len <= BUF_SIZE`.\n- The EPIPE/EBADF arithmetic in the write loop (lines 149-165) is odd but terminates correctly.\n- fd counts are capped at 15 by src/gpg-common.c:75, so the index checks and the assert at line 183 hold.\n- Closed fds are set to -1 and no fd is opened afterwards, so there is no reuse.\n\nNot reported: process_out ignores short writes (lines 202, 227, 241, 249). I found no concrete path to one, because every write is at most 4096 bytes to a blocking pipe or socket and SIGCHLD is blocked outside ppoll.\n\nAnalyzer hints: the cppcheck \"uninitialized untrusted_hdr.len\" hint at line 104 is this same defect seen from the other side; the three %d format hints are noise."
+}

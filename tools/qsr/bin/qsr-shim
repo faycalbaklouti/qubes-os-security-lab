@@ -1,0 +1,15 @@
+#!/bin/bash
+# Inside the "qsr" network namespace, forwards 127.0.0.1:4001 to the SSH tunnel
+# socket that reaches omo's model gateway. Run as ubuntu after the tunnel is up.
+set -u
+SOCK=/home/ubuntu/.omo-gw/gw.sock
+pkill -u ubuntu -f 'socat TCP-LISTEN:4001,bind=127.0.0.1' 2>/dev/null
+for i in 1 2 3 4 5; do pgrep -u ubuntu -f 'socat TCP-LISTEN:4001,bind=127.0.0.1' >/dev/null || break; sleep 1; done
+[ -S "$SOCK" ] || { echo "tunnel socket $SOCK missing: start qsr-tunnel on the omo machine first"; exit 1; }
+sudo ip netns exec qsr sudo -u ubuntu setsid nohup socat TCP-LISTEN:4001,bind=127.0.0.1,reuseaddr,fork "UNIX-CONNECT:$SOCK" > /home/ubuntu/.omo-gw/shim.log 2>&1 < /dev/null &
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  sudo ip netns exec qsr ss -ltn | grep -q '127.0.0.1:4001 ' && { echo "shim listening on 127.0.0.1:4001 in netns qsr"; exit 0; }
+  sleep 1
+done
+echo "shim did not start; see /home/ubuntu/.omo-gw/shim.log"; exit 1
+

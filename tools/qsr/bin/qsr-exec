@@ -1,0 +1,19 @@
+#!/bin/bash
+# Runs a reviewer program as one lane's user, in DIR, inside the "qsr" network namespace.
+# That namespace has only a loopback interface: 127.0.0.1:4001 there is the model gateway
+# (see qsr-shim), and nothing else is reachable. The lane's key is read from
+# ~/.config/qsr/gateway.env (mode 0600) and never appears on a command line.
+set -euo pipefail
+case "${1:-}" in
+  qsr-claude | qsr-gemini) ;;
+  *) echo "usage: qsr-exec qsr-claude|qsr-gemini DIR COMMAND [ARGS...]" >&2; exit 2 ;;
+esac
+U=$1
+D=$2
+shift 2
+H=/srv/qubes-lab/harness
+cd /
+exec sudo ip netns exec qsr sudo -u "$U" -H -- env -i \
+  HOME="/home/$U" USER="$U" LOGNAME="$U" LANG=C.UTF-8 TERM=dumb QSR_DIR="$D" \
+  PATH="$H/npm/bin:$H/node/bin:/usr/local/bin:/usr/bin:/bin" \
+  bash -c 'set -a; . /srv/qubes-lab/harness/etc/qsr.env; . "$HOME/.config/qsr/gateway.env"; set +a; cd "$QSR_DIR"; exec "$@"' qsr-exec "$@"

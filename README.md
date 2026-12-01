@@ -105,6 +105,7 @@ Each of the 47 ledger claims had two independent reviewers who were asked to dis
 | [`audit/`](audit/README.md) | First-pass audit notes by component |
 | [`docs/aws-qubes-lab.md`](docs/aws-qubes-lab.md) | How the AWS lab is built |
 | [`scripts/`](scripts/) | Lab build and dom0 automation scripts |
+| [`tools/qsr/`](tools/qsr/README.md) | Security review harness: two model families look for defects, then try to disprove each other's findings ([calibration](tools/qsr/CALIBRATION.md)) |
 | [`SECURITY.md`](SECURITY.md) | Disclosure policy |
 
 The first-pass README is in the git history (commit `85a240d`).
