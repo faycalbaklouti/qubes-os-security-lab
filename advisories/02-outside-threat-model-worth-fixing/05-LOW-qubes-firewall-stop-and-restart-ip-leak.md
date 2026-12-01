@@ -33,7 +33,7 @@ Tested on Qubes OS 4.3.2 updated from the `current` and `security-testing` repos
 - **What leaks:** traffic from qubes behind that firewall qube which your rules should block. In the test, a qube whose only rule was `drop` reached the internet.
 - **How long:** for as long as the service is stopped. During a restart, the window is short but real: 9 test packets escaped while the service was being restarted.
 - **What does not trigger it:** package upgrades do not restart the service (the first review checked the package scripts). The review also noted that a crash of the service does not appear to run the code that deletes the tables.
-- **Why MEDIUM and not HIGH:** an attacker who can already run commands as root in the firewall qube controls forwarding anyway. The real problem is that a routine stop or restart silently opens the firewall.
+- **Why LOW:** an attacker who can already run commands as root in the firewall qube controls forwarding anyway, and no outside trigger was found. The real problem is that a routine stop or restart silently opens the firewall.
 
 ## Step-by-step verification
 

@@ -4,7 +4,7 @@ Every agent, subagent, and DAG node working in `/home/user` or `/srv/qubes-lab` 
 
 ## 1. Compute, Memory & Disk Hygiene (NEVER OOM / NEVER Fill `/tmp`)
 - **Offload ALL heavy compute, memory, and disk work to remote AWS:** the lab host (an `m8i.8xlarge` instance: 32 vCPU / 128 GiB RAM / 300 GB gp3, `/srv/qubes-lab/`). Never touch the other, pre-existing AWS instance.
-- **Protect the local Qubes dispVM (`disp4869`):** Local `/tmp` is a **1.0 GiB tmpfs** and RAM is **~4.4 GiB**. NEVER write large artifacts, clones, builds, or logs locally; keep `/tmp` usage minimal (<10%) and monitor `free -h` / `df -h /tmp` so local processes NEVER OOM.
+- **Protect the local Qubes dispVM:** Local `/tmp` is a **1.0 GiB tmpfs** and RAM is **~4.4 GiB**. NEVER write large artifacts, clones, builds, or logs locally; keep `/tmp` usage minimal (<10%) and monitor `free -h` / `df -h /tmp` so local processes NEVER OOM.
 - **Full Remote Qubes OS 4.3.2 Test Environment:** Keep full Qubes OS 4.3.2 (`Xen 4.19.6-6`, `sys-net`, `sys-firewall`, `sys-whonix`, `personal`, `vault`) running inside KVM on AWS and drive dom0 via `/srv/qubes-lab/scripts/dom0-exec.py` over `/srv/qubes-lab/vm/hvc1.sock`.
 
 ## 2. Subagent Model Routing & Concurrency
@@ -22,7 +22,7 @@ Every agent, subagent, and DAG node working in `/home/user` or `/srv/qubes-lab` 
 - **Adversarially challenge EVERY claim and patch:** Run skeptical adversarial verifier subagents on capable models (`anthropic/claude-fable-5-2` and direct `google/gemini-4-carbon`) to actively try to refute/downgrade findings, verify threat-model placement, and catch patch regressions.
 - **Strict verification, reproducible PoCs, & code discipline:**
   - Every patch must be minimal, committed cleanly on `fix/security-hardening` (`GIT_MASTER=1`, `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>`), exported to `/srv/qubes-lab/patches/<repo>.patch`, and proven with **pre-fix failing -> post-fix passing** deterministic tests (`-Wall -Wextra -Werror -fsanitize=address,undefined` for C, `pytest` for Python, `sh -n`/`bash -n` for shell, live `nft -c -f -` / dom0 verification where applicable).
-  - Never suppress compiler warnings, skip failing tests, invent findings, or commit secrets (`/home/user/aws`, `/home/user/ghub`, SSH private keys).
+  - Never suppress compiler warnings, skip failing tests, invent findings, or commit secrets (cloud and GitHub credential files, SSH private keys).
   - Provide **real, executable PoCs** that genuinely reproduce each security issue (for IP/DNS leaks, actually triggering and observing leaked packets/HTTP/DNS traffic before mitigation, then proving zero leak after), alongside easy **"Am I affected?"** checks, **immediate workarounds**, and **post-mitigation verify commands** so users can confirm real impact on their own system. Never substitute static code greps for a PoC.
 
 ## 4. Public GitHub Publication & Most-Critical-First File Organization

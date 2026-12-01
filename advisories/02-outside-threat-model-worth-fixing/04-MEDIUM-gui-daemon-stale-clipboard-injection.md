@@ -7,7 +7,7 @@
 | **Severity** | MEDIUM |
 | **Qubes threat model** | Outside, as decided in the second review pass: it was shown only in a test harness, and dom0 shows a notification naming the source qube. |
 | **How it was proven** | Test harness that compiles the real dom0 source (`xside.c`) with AddressSanitizer, UBSan and LeakSanitizer. Not reproduced on the live Qubes lab. |
-| **Hostile review** | Second pass: both reviewers placed it outside the threat model (Claude lane MEDIUM, Gemini LOW; ledger rows QSB05-CLIPBOARD and QSB05-LEAK). The repaired patch had no separate code review; the maintainer re-ran its tests commit by commit. |
+| **Hostile review** | Second pass: both reviewers downgraded the clipboard issue (QSB05-CLIPBOARD: Claude lane MEDIUM, Gemini LOW) and placed the memory growth (QSB05-LEAK) outside the threat model as LOW. The ledger moved both out of the threat-model folder. The repaired patch had no separate code review; the maintainer re-ran its tests commit by commit. |
 | **Fix** | [`patches/qubes-gui-daemon.patch`](../../patches/qubes-gui-daemon.patch), repaired in the second pass (15 single-change commits); a 4.3 backport is in [`patches/backports/`](../../patches/backports/README.md) |
 
 ## Plain-English summary

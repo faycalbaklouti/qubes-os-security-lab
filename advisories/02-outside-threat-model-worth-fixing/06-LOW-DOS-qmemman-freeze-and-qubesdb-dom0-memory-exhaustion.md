@@ -7,7 +7,7 @@
 | **Severity** | LOW, denial of service only (the first pass rated it MEDIUM) |
 | **Qubes threat model** | Outside, as decided in the second review pass: availability only. The Qubes project's XSA tracker says it does not classify mere denial-of-service attacks as affecting the security of Qubes. |
 | **How it was proven** | Part 1: the installed dom0 code on the live Qubes 4.3.2 lab raises the error when given the bad value. Part 2: source review only. |
-| **Hostile review** | Second pass: both reviewers confirmed both mechanisms and placed them outside the threat model (ledger rows QSB07-QMEMMAN and QSB07-QUBESDB). |
+| **Hostile review** | Second pass: the Claude lane confirmed both mechanisms, and Gemini placed both outside the threat model as LOW (ledger rows QSB07-QMEMMAN and QSB07-QUBESDB). The ledger moved both out of the threat-model folder. |
 | **Fix** | Part 1: [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch). Part 2: [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch), rebuilt in the second pass (8 commits; only a qube's own writes count against its limits). |
 
 ## Plain-English summary

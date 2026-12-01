@@ -1,6 +1,6 @@
 # Withdrawn and repaired patches
 
-The second review pass (30 November 2026) removed eight patch files from `patches/`. Six had new bugs found by the reviewers, one was overtaken by an upstream fix made the same day, and one addressed a retracted claim. Earlier versions stay in the git history: `git log -- patches/<name>.patch`.
+The second review pass (30 November 2026) removed nine patch files from `patches/`. Seven had new bugs found by the reviewers, one was overtaken by an upstream fix made the same day, and one addressed a retracted claim. Earlier versions stay in the git history: `git log -- patches/<name>.patch`.
 
 ## Repaired and back in `patches/`
 
@@ -20,5 +20,6 @@ Each repaired patch drops the parts the reviewers found wrong, has one change pe
 | Patch | Why | Status |
 |---|---|---|
 | `qubes-app-linux-tor.patch` | The claim it addressed (XSW-12d) was retracted: the package is not shipped in Qubes 4.3, and its hook fails closed. | Removed for good |
+| `qubes-manager.patch` | A reviewer showed with real Qt that it makes normal lines in the backup restore log show `&#x27;` where a quote character belongs, and that it leaves the restore error dialog (`qubesmanager/restore.py:204-206`) unescaped ([review](../verification/adversarial-review/second-pass/k4-fable.md)). The claims it addressed have no demonstrated security impact (DOM0-BOM-03, DOM0-BOM-05) or were retracted (DOM0-BOM-08). | Withdrawn, not repaired |
 
 The reviews behind each entry: the [second-pass ledger](../verification/adversarial-review/07-second-pass-hostile-review.md) and the reviewer answers in [`verification/adversarial-review/second-pass/`](../verification/adversarial-review/second-pass/README.md).

@@ -245,7 +245,9 @@ If you ever load kill-switch rules by hand while traffic is already flowing, als
 
 ## 3. Split-GPG: check who your vault trusts
 
-**What happens.** With classic Split-GPG (the `qubes.Gpg` service), a client qube can make the vault treat a key of its choice as ultimately trusted, and can corrupt memory in the vault process. Full explanation: [Split-GPG advisory](02-outside-threat-model-worth-fixing/07-LOW-split-gpg-vault-crash-and-trust-poisoning.md).
+> Second review pass: both problems were moved out of the threat-model folder (ledger rows QSB04-TRUST and QSB04-OOB). The trust change needs the attacker's key to be in the vault's keyring already, and it does not happen on plain signing. Upstream fixed the memory bug in version 2.0.88. Neither problem was shown on a live system. An earlier version of this section said the dom0 package gives every qube an `ask` rule; that is true only for old dom0 releases (Fedora 32 and older), not for Qubes 4.3.
+
+**What happens.** With classic Split-GPG (the `qubes.Gpg` service), a client qube can make the vault treat a key as ultimately trusted, if that key is already in the vault's keyring, and in version 2.0.87 it can corrupt memory in the vault process. Full explanation: [Split-GPG advisory](02-outside-threat-model-worth-fixing/07-LOW-split-gpg-vault-crash-and-trust-poisoning.md).
 
 ### Am I affected?
 
@@ -256,7 +258,7 @@ cat /etc/qubes-rpc/policy/qubes.Gpg 2>/dev/null
 grep -rn '^qubes\.Gpg\b' /etc/qubes/policy.d/
 ```
 
-The first file is installed by the `qubes-gpg-split-dom0` package. As shipped it holds one rule, `$anyvm $anyvm ask`: any qube may ask to use any other qube as its vault, and dom0 asks you each time. That prompt cannot show which GnuPG options the request carries, so approving a request from a compromised qube is enough for the attack.
+Qubes 4.3 installs no `qubes.Gpg` rule. The `qubes-gpg-split-dom0` package installs its old rule (`$anyvm $anyvm ask`) only on Fedora 32 and older dom0 releases (`rpm_spec/gpg-split-dom0.spec.in`, lines 51 to 54), and the lab's Qubes 4.3 dom0 has no `qubes.Gpg` rule at all. Classic Split-GPG works only after you, or a guide you followed, added a rule. If such a rule says `ask`, the dom0 prompt cannot show which GnuPG options a request carries, so approving a request from a compromised qube is enough for the attack.
 
 No output from either command means no qube is allowed and you are not exposed. Lines with `allow` or `ask` name the qubes that could attack the vault. Rules for `qubes.Gpg2` are Split-GPG2 and are not affected.
 
@@ -287,7 +289,7 @@ The key can be planted again for as long as a compromised client keeps its acces
 1. Move client qubes to Split-GPG2 (`qubes.Gpg2`) where you can. It is a different program without this code.
 2. In dom0, narrow the `qubes.Gpg` rules so that only the client qubes that really need the vault are listed, and prefer `ask` over `allow`. The Qubes Split-GPG documentation describes the rule format. Only tighten rules. Do not add new `allow` rules, and do not add rules for all qubes.
 
-There is no safe way to test the memory bug on your own vault. Use the version check instead: in the vault, `rpm -q qubes-gpg-split` or `dpkg -l qubes-gpg-split`. Version 2.0.87 contains the bug.
+There is no safe way to test the memory bug on your own vault. Use the version check instead: in the vault, `rpm -q qubes-gpg-split` or `dpkg -l qubes-gpg-split`. Version 2.0.87 contains the bug; upstream fixed it in 2.0.88.
 
 ---
 

@@ -7,7 +7,7 @@
 | **Severity** | LOW in the second pass (the first pass rated it MEDIUM) |
 | **Qubes threat model** | Outside, as decided in the second review pass: the trust change needs the attacker's key already in the vault's keyring and does not happen on plain signing, and the header bug stays inside one request's process. Neither was shown live. |
 | **How it was proven** | Trust change: test against the real `gpg` binary (GnuPG 2.4.4). Memory bug: AddressSanitizer test harness. Neither was attacked on the live Qubes lab. |
-| **Hostile review** | Second pass: both reviewers downgraded both items (ledger rows QSB04-TRUST and QSB04-OOB). [What the reviews said](#what-the-reviews-said) covers the first pass. |
+| **Hostile review** | Second pass: both reviewers downgraded the trust change (QSB04-TRUST; Gemini to LOW). For the header bug (QSB04-OOB) the Claude lane downgraded it, and Gemini placed it outside the threat model as LOW. The ledger moved both out of the threat-model folder. [What the reviews said](#what-the-reviews-said) covers the first pass. |
 | **Fix** | [`patches/qubes-app-linux-split-gpg.patch`](../../patches/qubes-app-linux-split-gpg.patch), rebuilt in the second pass on upstream 2.0.88, which fixed the header bug itself (commit `9502b1c`). It keeps only the trust-option change and keeps sops working. |
 
 ## Plain-English summary
@@ -17,7 +17,7 @@ Split-GPG keeps your private keys in an offline "vault" qube. Other qubes, such 
 Two things go wrong in classic Split-GPG (the `qubes.Gpg` service):
 
 1. **A client can change who the vault trusts, and the change sticks.** The vault lets a client pass `--trusted-key <key>`. GnuPG then treats that key as "ultimately trusted" and stores the result in the vault's trust database (`trustdb.gpg`). From then on, the vault reports signatures made with the attacker's key as fully valid, to every client qube, until the trust database is rebuilt.
-2. **A client can corrupt memory in the vault process.** If the 8-byte message header arrives in two pieces, the vault writes up to 56 bytes past the end of a small buffer on its stack. On hardened Fedora builds this aborts the request. Nobody demonstrated code execution.
+2. **A client can corrupt memory in the vault process.** If the 8-byte message header arrives in two pieces, the vault writes up to 49 bytes past the end of the 8-byte header buffer on its stack. On hardened Fedora builds this aborts the request. Nobody demonstrated code execution. Upstream fixed this in version 2.0.88 (commit `9502b1c`).
 
 Split-GPG2 (the `qubes.Gpg2` service) is a different program and contains none of this code.
 
@@ -26,11 +26,11 @@ Split-GPG2 (the `qubes.Gpg2` service) is a different program and contains none o
 | Where | Package | What we know |
 |---|---|---|
 | Qube templates (the vault and its clients) | `qubes-gpg-split` | Found in upstream `main` (commit `36bffc2`). The same code is in source tag `v2.0.87`, which is the version installed in the lab's `fedora-44-xfce` template (`qubes-gpg-split-2.0.87-1.fc44`). |
-| dom0 | `qubes-gpg-split-dom0` | `2.0.86-1.fc41` is installed on the lab. The vulnerable code runs in the vault qube, not in dom0. |
+| dom0 | `qubes-gpg-split-dom0` | `2.0.87-1.fc41` is installed on the lab. The vulnerable code runs in the vault qube, not in dom0. |
 
 The tests ran against a build of the source. The installed binary in the lab's vault was not attacked.
 
-You are affected only if you use classic Split-GPG, meaning you have a vault qube with keys and another qube that calls `qubes.Gpg` on it. The dom0 package ships the rule `$anyvm $anyvm ask` in `/etc/qubes-rpc/policy/qubes.Gpg`, so by default any qube may ask and dom0 prompts you. The prompt cannot show which GnuPG options a request carries.
+You are affected only if you use classic Split-GPG, meaning you have a vault qube with keys and another qube that calls `qubes.Gpg` on it. Qubes 4.3 installs no `qubes.Gpg` rule: the dom0 package installs its old `$anyvm $anyvm ask` rule only on Fedora 32 and older dom0 releases (`rpm_spec/gpg-split-dom0.spec.in`, lines 51 to 54), and the lab's dom0 has no `qubes.Gpg` rule. A client can reach the vault only through a rule you, or a guide you followed, added. If that rule says `ask`, the dom0 prompt cannot show which GnuPG options a request carries.
 
 ## Real-world impact
 
