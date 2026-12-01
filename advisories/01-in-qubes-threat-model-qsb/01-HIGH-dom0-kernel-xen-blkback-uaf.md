@@ -1,0 +1,129 @@
+# Guest-triggerable dom0 kernel use-after-free in `xen-blkback` and `events_base.c`
+
+Any ordinary Linux qube on a default Qubes OS 4.3.2 installation can force the dom0 Linux kernel (`6.18.64-1.qubes`) to free a virtual block device's `struct xenbus_device` (`kmalloc-1k`) while dom0's event-channel IRQ bindings still hold dangling pointers to it, causing post-free atomic writes to freed dom0 kernel slab memory.
+
+| | |
+|---|---|
+| **Finding ID** | `H10-01` |
+| **Severity** | **HIGH** |
+| **Packages / Versions tested** | `kernel-6.18.64-1.qubes.fc41.x86_64` on live Qubes OS 4.3.2 (`latest + security-testing`); Linux `6.18.63`/`6.18.64` (`drivers/block/xen-blkback/xenbus.c`, `drivers/xen/events/events_base.c`) |
+| **Threat-model placement** | **Inside the Qubes threat model (QSB candidate)** — any single compromised default PVH/HVM Linux qube has write permission (`n<domid>,r0`) to its own XenStore `device/vbd/*/state` node and can trigger this dom0 kernel memory-lifetime defect without special privileges, non-default features, or user interaction. |
+| **Reporting posture** | **Guest-triggerable dom0 kernel use-after-free with bounded memory-corruption and denial-of-service / integrity risk.** No controlled write, no controlled instruction pointer, and no guest-to-dom0 remote code execution (RCE) were identified or demonstrated. *(We do not claim RCE is impossible; only that no RCE primitive was identified or demonstrated.)* |
+| **Proof method** | **Live Qubes OS 4.3.2 dom0 kprobe/ftrace pointer-matched UAF proof** on `kernel-6.18.64-1.qubes.fc41.x86_64` (`xenbus_dev_release` freeing `xendev=0xffff888105cb1c00`, followed by 2 pointer-matched `__unbind_from_irq` calls on dom0 local ports `582`/`583` (`0x246`/`0x247`), `POST_FREE_LATEEOI_ACKS_ON_TARGET_IRQS=0`, `RECLAIMS=0`), plus **ASan/UBSan pre-fix FAIL -> post-fix PASS** C harness ([Trace 17](../../traces/17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.txt)). |
+| **Independent reviewers** | Hunter [`h10-xen-kernel-tcb`](../../verification/adversarial-review/third-pass/h10-xen-kernel-tcb-result.json) -> Opposite-family verifier [`v10-xen-kernel-tcb`](../../verification/adversarial-review/third-pass/v10-xen-kernel-tcb-verdict.json) (`CONFIRMED_QSB`, `HIGH`) -> Defensive exploitability review [`assess-h10-01-rce`](../../verification/adversarial-review/third-pass/assess-h10-01-rce-assessment.json) -> Live demonstrator [`h09h10-chain`](../../verification/adversarial-review/third-pass/h09h10-chain-result.json) |
+| **Reproducers** | [`reproducers/H09-01-H10-01-live-chain/`](../../reproducers/H09-01-H10-01-live-chain/README.md) (live AWS lab kprobe demonstrator + [`CORRECTIONS.md`](../../reproducers/H09-01-H10-01-live-chain/CORRECTIONS.md)) and [`reproducers/H10-01-H10-02-xen-blkback-uaf-and-physmap/test_h10_01_blkback_xendev_uaf.c`](../../reproducers/H10-01-H10-02-xen-blkback-uaf-and-physmap/test_h10_01_blkback_xendev_uaf.c) |
+| **Trace** | [`17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.txt`](../../traces/17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.txt) ([`.cast`](../../traces/17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.cast)) |
+| **Verified patch** | [`01-linux-xen-blkback-and-events-uaf.patch`](../../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) ([`verification.log`](../../patches/third-pass/verification.log)) |
+| **Master ledger** | [`08-third-pass-deep-hunt-ledger.md`](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) |
+
+*(None of the advisories in this repository is an official Qubes Security Bulletin, and nothing here has been submitted to the Qubes security team without meeting full verification standards. Note that this is a Linux kernel dom0-side defect — Linux kernel security + Qubes dom0 kernel — not a Xen hypervisor XSA.)*
+
+## How a Qubes OS user is affected
+
+Every running Linux qube in Qubes OS 4.3.2 uses dom0's `xen-blkback` kernel driver to serve its virtual disks (root, private, volatile, and kernel modules). Each guest is allowed to write its own XenStore frontend state node (`/local/domain/<domid>/device/vbd/<vdev>/state`, permissions `n<domid>,r0`).
+
+If a compromised qube keeps disk I/O requests in flight and then writes `0` (`XenbusStateUnknown`) to its own VBD `state` node:
+
+1. dom0's `frontend_changed()` handles `XenbusStateUnknown` by immediately calling `device_unregister(&dev->dev)` **without** checking `xenbus_dev_is_online(dev)` (unlike the `XenbusStateClosed` path).
+2. `xen_blkbk_remove()` calls `xen_blkif_disconnect()`, which sees `ring->inflight > 0`, returns `-EBUSY`, and **skips** `unbind_from_irqhandler()` and `xenbus_unmap_ring_vfree()`.
+3. `xen_blkbk_remove()` ignores the `-EBUSY` return value, and `device_unregister()` drops the last reference on `struct xenbus_device`, calling `xenbus_dev_release()` -> `kfree(xendev)` synchronously (because `CONFIG_DEBUG_KOBJECT` is disabled in Qubes dom0 kernels).
+4. dom0's event-channel IRQ bindings (`events_base.c` `info->u.interdomain`) and deferred block teardown (`blkif->be->dev`) **never called `get_device(&dev->dev)`**. When the in-flight I/O finishes and deferred `xen_blkif_free()` runs, `__unbind_from_irq()` executes `atomic_dec(&dev->event_channels)` (a 4-byte write at offset `960`) on the **already-freed `kmalloc-1k` object** (and `xenbus_unmap_ring_vfree()` / `handle_irq_for_port()` also reference the freed `struct xenbus_device`).
+
+Because stock Qubes dom0 kernels run without KASAN, this use-after-free happens silently. Repeated triggering across a qube's VBDs corrupts freed/reused `kmalloc-1k` slab memory in dom0, creating dom0 kernel memory-corruption and stability/integrity risk.
+
+## Am I affected?
+
+Run this read-only check in `dom0` (does not trigger the bug or modify anything):
+
+```bash
+uname -r
+lsmod | grep xen_blkback
+grep -E 'CONFIG_DEBUG_KOBJECT|CONFIG_RANDOM_KMALLOC_CACHES' "/boot/config-$(uname -r)"
+# Check guest write permissions on a running qube's VBD state node (replace 'personal' with any running qube):
+DOMID=$(xl domid personal)
+xenstore-ls -p "/local/domain/${DOMID}/device/vbd" | grep -E 'state =|n'"${DOMID}"
+```
+
+A Qubes OS 4.3.2 dom0 running `kernel-6.18.64-1.qubes.fc41.x86_64` (or earlier `6.18.x`) with `xen_blkback` loaded, `# CONFIG_DEBUG_KOBJECT is not set`, and guest-writable `n<domid>,r0` VBD `state` nodes is affected.
+
+## Reproducer & Verification
+
+### 1. Live Qubes OS 4.3.2 dom0 kprobe/ftrace verification (`Trace 17`)
+
+Using the non-weaponized live demonstrator in [`reproducers/H09-01-H10-01-live-chain/`](../../reproducers/H09-01-H10-01-live-chain/README.md) against a disposable delayed read-only test VBD attached to an isolated `h10-lab` AppVM on `kernel-6.18.64-1.qubes.fc41.x86_64`, dom0 kprobes directly recorded the `kfree()` (`xenbus_dev_release`) followed by two pointer-matched post-free `__unbind_from_irq()` calls on the exact same `struct xenbus_device` address:
+
+```text
+RELEASE_EVENTS count=1
+  t=50728.081909 dev=0xffff888105cb1c50 xendev=0xffff888105cb1c00
+
+MATCHING_POST_FREE_UNBINDS count=2
+  t=50728.867164 xendev=0xffff888105cb1c00 irq=109 local_port=246 (582)
+  t=50728.867172 xendev=0xffff888105cb1c00 irq=110 local_port=247 (583)
+
+GUEST_REMOTE_PORTS p0=23 p1=25
+POST_FREE_LATEEOI_ACKS_ON_TARGET_IRQS count=0
+RECLAIMS_OF_FREED_ADDRESS count=0
+POST_FREE_SAME_CPU_1K_ALLOCS count=332
+```
+
+Notice the exact `container_of` pointer match (`offsetof(struct xenbus_device, dev) == 0x50`):
+- `dev = 0xffff888105cb1c50` -> `xendev = dev - 0x50 = 0xffff888105cb1c00` (freed at `t=50728.081909`).
+- 785 ms later (`t=50728.867164` and `t=50728.867172`), both queues' `__unbind_from_irq()` dereferenced the freed `xendev=0xffff888105cb1c00` (local ports `582` and `583`) and executed `atomic_dec(&dev->event_channels)` at offset `960`.
+
+### 2. Explicit retractions & corrections from earlier lab runs
+
+See [`reproducers/H09-01-H10-01-live-chain/CORRECTIONS.md`](../../reproducers/H09-01-H10-01-live-chain/CORRECTIONS.md). Earlier draft notes are explicitly corrected as follows:
+
+- **Remote vs. local event-channel ports:** Earlier logs filtered dom0 upcalls using guest-side remote ports (`23`, `25`) instead of dom0's local ports (`582`, `583`). Earlier counts claiming 2,151–8,426 post-free target-port upcalls are **retracted**.
+- **Bounded write primitive (not unbounded W1 in the decisive run):** Because blkback stops its worker threads before free while `info->is_active` remains set and the port masked on the late-EOI path, the decisive run observed **`POST_FREE_LATEEOI_ACKS_ON_TARGET_IRQS = 0`**. Earlier claims of an unbounded post-free `+1` increment primitive are **retracted**.
+- **XenStore error buffer:** `xenbus_vprintf()` uses `PRINTF_BUFFER_SIZE = 4096` (not `1024`), so it does not allocate from `kmalloc-1k`.
+- **No synergy with `H09-01`:** `H09-01` leaks dom0 **userspace** (`qubesdb-daemon`) residual bytes only — not kernel KASLR, direct-map, or SLUB pointers.
+
+### 3. Second-order exploitability assessment (defensive analysis)
+
+A dedicated defensive assessment ([`assess-h10-01-rce-assessment.json`](../../verification/adversarial-review/third-pass/assess-h10-01-rce-assessment.json)) and follow-up live reclaim measurements examined whether the bounded fixed-offset `-m` decrement at offset `960` (`event_channels`, where multi-queue count `m = 1..num_online_cpus()`, up to `16` queues on a 16-vCPU dom0, or `2` per VBD in default configs) can reach useful `kmalloc-1k` victim fields:
+
+- **Victim object geometry on live `6.18.64-1.qubes`:** `sizeof(struct xenbus_device) = 984` bytes; `kzalloc(sizeof(*xendev) + stringlen)` requests `~1006` bytes -> `kmalloc-1k` (`object_size = 1024`, `objs_per_slab = 32`), with `event_channels` at offset `960` and `events` at offset `964`.
+- **Steelmanned candidate reclaim surface:** In `KMALLOC_NORMAL` `kmalloc-1k`, guest-driven allocations such as `gntdev` (`map->pages[120]` / `map_ops[30]` where `host_addr` / page pointers span offsets near `960`) or storage-stack allocations exist in the same size class, and `CONFIG_CFI_CLANG` is not enabled on stock dom0.
+- **Live dom0 mitigations & obstacles observed:**
+  - `CONFIG_RANDOM_KMALLOC_CACHES=y` (`RANDOM_KMALLOC_CACHES_NR=15`, 16 per-boot randomized `kmalloc-1k` buckets): any cross-callsite allocation hits the victim `xenbus_probe_node()` bucket with probability `1/16`, and repeating the same callsite does not re-roll the bucket.
+  - `CONFIG_SLAB_FREELIST_RANDOM=y`, `CONFIG_SLAB_FREELIST_HARDENED=y`, `CONFIG_INIT_ON_FREE_DEFAULT_ON=y`, `CONFIG_HARDENED_USERCOPY=y`, and `CONFIG_RANDOMIZE_BASE=y` (KASLR).
+  - Default qubes have only 3–4 VBDs (and `<8` active queues in typical configurations), blind SLUB timing with zero kernel memory-read oracle, and **no post-free indirect function-pointer call** (`dev->release` runs before the free).
+  - In the decisive live run (`RECLAIMS_OF_FREED_ADDRESS = 0`), the 332 post-free same-CPU 1 KiB allocations had requested sizes `544`, `576`, `616`, and `728` bytes — placing offsets `960`/`964` inside trailing slab padding rather than live fields.
+- **Conclusion:** Rated **HIGH** as a confirmed default-install guest-triggerable dom0 kernel UAF with bounded memory-corruption and DoS/integrity risk. No controlled write, controlled PC, or guest-to-dom0 RCE primitive was identified or demonstrated.
+
+### 4. Standalone ASan/UBSan pre-fix -> post-fix verification
+
+```bash
+# Pre-fix (triggers ASan heap-use-after-free 4-byte WRITE in both modes):
+clang -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+  reproducers/H10-01-H10-02-xen-blkback-uaf-and-physmap/test_h10_01_blkback_xendev_uaf.c \
+  -o /tmp/test_h10_01_pre
+/tmp/test_h10_01_pre        # fails with ASan heap-use-after-free (unbind_from_irqhandler)
+/tmp/test_h10_01_pre irq    # fails with ASan heap-use-after-free (handle_irq_for_port)
+
+# Post-fix (-DFIX_APPLIED):
+clang -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -DFIX_APPLIED \
+  reproducers/H10-01-H10-02-xen-blkback-uaf-and-physmap/test_h10_01_blkback_xendev_uaf.c \
+  -o /tmp/test_h10_01_post
+/tmp/test_h10_01_post
+# Expected: PASS: FIX_APPLIED prevented all UAFs in both online=1 and online=0 paths.
+```
+
+## Immediate Workaround
+
+There is **no runtime sysctl, qrexec policy, or firewall workaround** that prevents a running Linux qube from writing to its own VBD `state` node while disk I/O is active. Applying the Linux kernel patch [`01-linux-xen-blkback-and-events-uaf.patch`](../../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) (and rebuilding/updating the dom0 kernel) is required to eliminate the UAF. Until patched, minimize running untrusted workloads in qubes alongside high-value sessions and watch `dmesg` for unexpected `xen-blkback` disconnects or KFENCE slab warnings.
+
+## Technical Details
+
+### Upstream locations
+
+- `drivers/block/xen-blkback/xenbus.c` (`frontend_changed()` `case XenbusStateUnknown:` calls `device_unregister(&dev->dev)` without checking `xenbus_dev_is_online(dev)`; `xen_blkbk_remove()` ignores `-EBUSY` from `xen_blkif_disconnect()` and drops `xen_blkif_put()` without pinning `be->dev` via `get_device()`)
+- `drivers/xen/events/events_base.c` (`xen_irq_info_evtchn_setup()` stores raw `info->u.interdomain = dev` without `get_device(&dev->dev)`, while `__unbind_from_irq()` and `handle_irq_for_port()` dereference `info->u.interdomain` without a guaranteed lifetime pin)
+- `drivers/xen/xenbus/xenbus_probe.c` (`xenbus_dev_release()` calls `kfree()` immediately when `kref` drops to `0`)
+
+### Fix summary
+
+[`01-linux-xen-blkback-and-events-uaf.patch`](../../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) (verified clean with `git apply --check` / `git am` against Linux `6.18.63`/`6.18.64`, ASan/UBSan pre-fix FAIL -> post-fix PASS in [`verification.log`](../../patches/third-pass/verification.log)):
+1. In `drivers/xen/events/events_base.c`: acquire `get_device(&dev->dev)` when binding an interdomain event channel in `xen_irq_info_evtchn_setup()` and release `put_device(&dev->dev)` after teardown in `delayed_free_irq()`.
+2. In `drivers/block/xen-blkback/xenbus.c`: acquire `get_device(&dev->dev)` for `be->dev` (released at the end of `xen_blkif_free()`) and require `!xenbus_dev_is_online(dev)` before `device_unregister(&dev->dev)` under `XenbusStateUnknown`.

@@ -1,0 +1,93 @@
+{
+  "verifier": "v05a-admin-fw-api (Adversarial Verifier, disprove-first)",
+  "verified_against": {
+    "upstream": "qubes-core-admin main (4.4.1, snapshot afb1946) + cross-repos (qubes-manager, qubes-desktop-linux-manager, qubes-core-agent-linux, qubes-mgmt-salt-dom0-virtual-machines, qubes-app-linux-usb-proxy)",
+    "live_dom0": "Qubes OS 4.3.2 (qubes-core-dom0-4.3.53-1.fc41, latest + security-testing) via READ-ONLY dom0-exec.py: /usr/lib/python3.*/site-packages/qubes/{ext/admin.py,api/admin.py,devices.py,device_protocol.py,firewall.py,vm/dispvm.py,ext/utils.py,ext/block.py,ext/pci.py} and /etc/qubes/policy.d/*",
+    "tests": "independently re-ran h05a test_invariants.py: 5/5 OK in 3.5s",
+    "live_trace": "/srv/qubes-lab/tracker/traces/10-live-named-disposable-firewall-after-qubesd-restart.txt"
+  },
+  "candidates": {
+    "H05A-01": {
+      "verdict": "CONFIRMED_QSB",
+      "severity": "high",
+      "in_default_qubes_4_3": true,
+      "in_installed_4_3_53": true,
+      "disproof_attempts": [
+        "FAIL: searched entire dom0 codebase for firewall.save() outside admin.vm.firewall.Set - the ONLY call site is qubes/api/admin.py:2358; dispvm.py has exactly ONE firewall reference (clone at live line 397 / upstream 411); qubesvm.create_on_disk() and DispVM.gen_disposable() (live, verified) never call it",
+        "FAIL: checked Firewall.load() fallbacks - missing firewall.xml -> load_defaults() -> [Rule(action=accept)]; live firewall.py:528-547 identical to upstream",
+        "FAIL: checked qubes/backup.py:434-436 (upstream) - firewall.xml only added to archive when os.path.exists(); DispVM.include_in_backups (live dispvm.py:272-276) defaults to (not auto_cleanup) = True for NAMED disposables, so they enter backups without firewall.xml",
+        "FAIL: checked GUI/CLI deception claim - new_qube_app.py:129-130,174,294 top-level 'named-disposable' radio button (first-class 4.3 feature); qubesmanager/firewall.py:391 loads rules with fw_changed=False and line 417 only writes when fw_changed - clicking OK in Qube Settings never persists firewall.xml for a DispVM whose rules were merely inherited",
+        "FAIL: live end-to-end trace 10 on 4.3.53 latest+security-testing: k2-dvm(drop)->k2-named shows 'drop' and is blocked (HTTP=000, 0 pkts on sys-net eth0); after 'systemctl restart qubesd' qvm-firewall shows 'accept', /var/lib/qubes/appvms/k2-named/ still has NO firewall.xml, curl HTTP=200 with 12 tcpdump lines on sys-net eth0; workaround (qvm-firewall on k2-named itself -> firewall.xml written) restores drop after 2nd restart (HTTP=000)"
+      ],
+      "real_code_evidence": "LIVE dom0 4.3.53 + upstream main parity on every decisive line. Named (and running/preloaded unnamed) DispVMs clone template.firewall in RAM only; nothing persists firewall.xml; qubesd restart/reboot => default 'accept'; backup archives silently drop the ruleset. ATTACKER: compromised disposable escapes the dom0-configured NetVM boundary after a ROUTINE event (reboot or qubes-core-dom0 update restarts qubesd per rpm postun).",
+      "live_test_plan": "ALREADY DEMONSTRATED LIVE (trace 10, before/after observable HTTP=000->HTTP=200 + 12 tcpdump lines). One honest caveat: the preloaded-unnamed sibling (dispXXXX) was observed with qubesd-side accept + stale sys-firewall QubesDB drop and HTTP=000 - its enforcement loss additionally needs a subsequent sys-firewall restart/reload or unpause deferred-netvm sync; publish that path as 'expected, code-verified, not yet live-observed' or run: restart qubesd, then 'qvm-shutdown --wait sys-firewall && qvm-start sys-firewall', then curl from a preloaded disposable and tcpdump sys-net eth0.",
+      "qsb_note": "Survives hostile review: first-class GUI/CLI feature, silent fail-open of a firewall ruleset the user can SEE differently (GUI+CLI show drop, enforcement is accept), routine trigger. In-Qubes-threat-model defect class 'bypassing a firewall rule set in dom0'."
+    },
+    "H05A-02": {
+      "verdict": "CONFIRMED_QSB",
+      "severity": "medium",
+      "in_default_qubes_4_3": true,
+      "in_installed_4_3_53": true,
+      "disproof_attempts": [
+        "FAIL: searched for any other _expire_rules scheduler - live firewall.py:640 (save) is the ONLY loop.call_later; load_v2 (live:583) and clone (live:513) contain none",
+        "FAIL: checked whether sys-firewall enforces expire locally - qubes-core-agent-linux/qubesagent/firewall.py contains ZERO 'expire' references; Expire.rule returns None (upstream firewall.py:235-236, live identical) so the timestamp NEVER reaches QubesDB; enforcement is 100% qubesd-timer-driven",
+        "FAIL: checked whether qdb_entries() would mask the stale rule - live qdb_entries skips expired rules but ONLY runs on 'firewall-changed', which requires the never-scheduled timer",
+        "FAIL: checked CLI/GUI misreporting - Rule.api_rule returns None once expired -> admin.vm.firewall.Get hides the expired accept and prints only 'action=drop'; confirmed deterministically in re-run test_2 (api_out == 'action=drop\\n' while NetVM kept '0000 = action=accept', 0 firewall-changed events past deadline)",
+        "FAIL: checked the feature is real and reachable - qubesmanager/firewall.py apply_rules(temp_full_access=True) writes exactly 'accept expire=<ts>' (GUI 'allow full access for X min'); qvm-firewall accepts expire=+600; trigger is a routine qubesd restart (rpm update) or reboot while an expiring rule is pending"
+      ],
+      "real_code_evidence": "LIVE 4.3.53 parity on all decisive lines (firewall.py load:528/load_v2:583/clone:513/save:597-640/qdb_entries; api_rule gating; agent-side has no expire support). After qubesd restart, a temporary 'accept' becomes PERMANENT in sys-firewall while qvm-firewall and Qube Settings both show only 'drop' - silent fail-open plus active misreporting.",
+      "live_test_plan": "On live dom0: qvm-firewall <vm> add --before 0 accept expire=+<X>; systemctl restart qubesd BEFORE expiry; wait past expiry; (a) qvm-firewall <vm> list shows only drop (misreport), (b) qubesdb-multiread /qubes-firewall/<ip>/ in sys-firewall still shows '0000 = action=accept', (c) curl to previously blocked host succeeds with tcpdump on sys-net eth0. All steps pre-staged; code path already proven deterministically in re-run unit test.",
+      "qsb_note": "Medium rather than high: requires an in-flight expiring rule at qubesd-restart time and an attacker positioned to use the extended window; still a dom0-set fail-open firewall boundary with deceptive tooling, which is the firewall-bypass defect class."
+    },
+    "H05A-03": {
+      "verdict": "CONFIRMED_NON_QSB",
+      "severity": "medium",
+      "in_default_qubes_4_3": "partial: devices_denied feature SHIPS in default 4.3 (vm_device_denied APIs + on_device_attach handler present in live 4.3.53), but exploitation requires the user to have configured Device Blocks AND a port assignment in auto/ask mode (physical-device path), or a restricted caller holding Attach rights (payload path)",
+      "in_installed_4_3_53": true,
+      "disproof_attempts": [
+        "FAIL: grep devices_denied across LIVE devices.py, ext/utils.py, ext/block.py, ext/pci.py - zero references; the deny check exists ONLY in ext/admin.py on_device_attach (live:206-229) and nowhere else",
+        "FAIL: on_device_attach in LIVE 4.3.53 line 209-210: 'if mode != \"manual\": return'; vm_device_attach passes assignment.mode.value deserialized from untrusted_payload; DeviceAssignment mode default 'manual' but accepts mode='auto-attach' from payload; attach() itself (live devices.py:181) never requires MANUAL mode and never consults devices_denied",
+        "FAIL: auto-attach helper device_list_change (upstream ext/utils.py, live confirmed identical) walks assigned devices -> resolve_conflicts_and_attach -> attach_and_notify with NO denied check; qubesusbproxy core3ext and qubesguidaemon mic extensions likewise contain no devices_denied logic",
+        "FAIL: independently re-ran test_4 - empty Attach payload raises PermissionDenied('Device exposes a banned interface: u030101') while payload b\"mode='auto-attach'\" ATTACHES the banned u030101 keyboard, and a 2-1 port auto-attach assignment auto-attached the same banned keyboard (usb_ext.auto_attached == [('work','dead:beef::u030101')])"
+      ],
+      "real_code_evidence": "The dom0-enforced per-qube device blocklist is enforced at exactly ONE choke point (Attach+manual) and bypassed by (a) Attach payload mode!='manual', (b) Assign (no handler at all), (c) all auto-attach paths (utils/block/usb/mic). Live-verified code + deterministic tests.",
+      "live_test_plan": "On live dom0: set devices_denied u03**** on work; assign a USB port (e.g. sys-usb:2-1, auto-attach) to work; plug/present a HID keyboard on that port in sys-usb -> keyboard attaches despite the block (observe device-list-attached handler). Alternate: admin.vm.device.usb.Attach sys-usb+2-1 with payload mode='auto-attach' from a caller holding local-rwx Attach -> attaches. Post-fix: both rejected with 'banned interface'.",
+      "qsb_note": "DOWNGRADED from candidate QSB claim: real boundary failure but not in 'common installations' - it needs a user who both configures Device Blocks and assigns ports, or a pre-existing restricted Attach-capable caller. Defense-in-depth/policy-integrity class: very worth fixing upstream (centralize denied check in DeviceCollection.attach + auto-attach helpers; require mode==manual in Attach), explicitly non-QSB."
+    },
+    "H05A-04": {
+      "verdict": "CONFIRMED_NON_QSB",
+      "severity": "high (in affected GUI-domain/partitioned-mgmt configurations)",
+      "in_default_qubes_4_3": "false: lab default install verified - include/admin-local-rwx is comments-only EMPTY and no sys-gui policy files exist; exploitation needs official qvm.sys-gui[-gpu|-vnc] salt state or a custom partitioned mgmt qube",
+      "in_installed_4_3_53": true,
+      "disproof_attempts": [
+        "FAIL: read LIVE /etc/qubes/policy.d/90-admin-default.policy - admin.vm.device.{mic,usb,block,pci}.{Assign,Attach,Detach,Unassign,Set.assignment} ALL resolve to 'include/admin-local-rwx', i.e. caller->DESTINATION-only grants with argument '*'",
+        "FAIL: read LIVE include/admin-local-rwx + 91-admin-default-deny.policy + 90-admin-policy-default.policy - no device-backend restriction exists anywhere; default-deny file only mutes GetAll notifications",
+        "FAIL: upstream salt template-gui.jinja gui_common() appends '<sys-gui> @tag:guivm-<sys-gui> allow target=dom0' and '<sys-gui> <sys-gui> allow target=dom0' to include/admin-local-rwx for EVERY GUI-domain variant (sys-gui, sys-gui-gpu, sys-gui-vnc all call gui_common)",
+        "FAIL: searched LIVE ext/admin.py + api/admin.py for ANY admin-permission handler on device Assign/Unassign/Detach/Set.assignment - only on_device_attach exists (Attach, devices_denied-only); zero handlers evaluate backend_domain authorization; vm_device_assign takes backend from self.arg via load_device_info()",
+        "FAIL: KeyError oracle verified in LIVE device_protocol.py:319-327/551+: from_qarg blind default False -> domains.__getitem__ raises KeyError for nonexistent backend BEFORE fire_event_for_permission; existing (hidden) backend proceeds to structured response - VM-existence side channel stands",
+        "FAIL: dom0 PCI seizure chain fully traced - 50-gui policy additionally grants sys-gui 'admin.vm.device.pci.Available * dom0 allow' (enumerate dom0 BDFs) then Assign+dom0+<bdf> on a managed HVM + Start -> ext/pci.py on_domain_pre_start -> bind_pci_to_pciback -> libvirt nodeDeviceLookupByName().dettach() unbinds the controller from dom0, passing DMA-capable hardware into an attacker VM",
+        "Independently re-ran test_3 OK: with policy_allows mocked False, sys-gui assigned sys-usb+_+_ (wildcard matching sys-usb's YubiKey) to work, and distinguished no-such-vm (KeyError) from secret-vault"
+      ],
+      "real_code_evidence": "COMPLETE missing-authorization proof built from live policy bytes + live code + official salt formula + deterministic test: device mutation calls check caller->frontend only; backend_domain in the argument is unauthenticated; sys-gui-class callers can seize sys-usb/other-qube USB+block devices wildcards (sys-usb+_+_: writes qubes.USB rpc policy and attaches everything) and dom0 PCI controllers (storage/SPI/halted sys-* controllers -> dom0 compromise via DMA).",
+      "live_test_plan": "Lab has no sys-gui; to demonstrate end-to-end: 1) qubesctl state.apply qvm.sys-gui (adds the include/admin-local-rwx lines), 2) from sys-gui: qrexec-client-vm dom0 admin.vm.device.pci.Assign+dom0+<storage-bdf>+_ work (payload mode='required') -> succeeds, 3) qvm-start work -> observe pciback seize the BDF in dom0 (xl pci-list-assignable / ls /sys/bus/pci/drivers/pciback), 4) USB variant: assign sys-usb+_+_ and inspect /etc/qubes-rpc/policy/qubes.USB+* gaining allow rules. Publish as 'verified by policy bytes + code trace + deterministic unit test; end-to-end sys-gui live PoC pending' per claim bar.",
+      "qsb_note": "DOWNGRADED to non-QSB under the strict common-installation bar: requires GUI-domain or partitioned-mgmt setup (real, official, documented - but not common). Severity remains HIGH for that population (sys-gui compromise -> dom0 hardware seizure); if the Qubes security team counts GUI-domain deployments as in-scope supported configurations this is QSB-eligible. Recommend publishing in 02-outside-threat-model-worth-fixing with an explicit 'escalate if sys-gui in scope' note."
+    },
+    "H05A-05": {
+      "verdict": "CONFIRMED_NON_QSB",
+      "severity": "medium",
+      "in_default_qubes_4_3": "false: needs a caller holding BOTH admin.vm.feature.Set on itself (local-rwx self-line) AND admin.vm.Create.* (global-rwx); default sys-gui has only local-rwx; default installs have neither caller",
+      "in_installed_4_3_53": true,
+      "disproof_attempts": [
+        "FAIL: LIVE 4.3.53 ext/admin.py:30-35 PROHIBITED_FEATURES omits tag-created-vm-with AND set-created-guivm; on_tag_add (live:192-198) applies every token of creator's feature via vm.tags.add() with NO filtering",
+        "FAIL: 4.3.53 parity gap INDEPENDENTLY VERIFIED - live ext/admin.py has NO PROTECTED_TAG_PREFIXES symbol at all (grep empty), and no PROHIBITED_PROPERTIES/admin_vm_stats filter present in upstream main; so in 4.3.53 even direct tag.Set of created-by-*/guivm-* is extension-unblocked (policy-only)",
+        "FAIL: create ordering identical in live api/admin.py:1303-1314 and upstream 1732-1743 - vm.tags.add('created-by-'+src) runs AFTER add_new_vm and BEFORE the try/create_on_disk cleanup block (bonus sibling: a raising token leaves an uncreated VM in app.domains until qubesd restart - minor integrity note, non-security)",
+        "FAIL: privilege of forged tag verified in LIVE /etc/qubes/policy.d/85-admin-backup-restore.policy - @tag:backup-restore-mgmt gets admin.vm.List @anyvm, Create.AppVM/StandaloneVM/TemplateVM, full config of backup-restore-in-progress VMs, qubes.RestoreById to @tag:backup-restore-storage - real cross-qube enumeration + restore-data access",
+        "Independently re-ran test_5 OK: direct tag.Set guivm-dom0 denied (upstream), but feature.Set tag-created-vm-with='created-by-dom0 guivm-dom0 backup-restore-mgmt' + Create.AppVM yields all three forged tags on the new VM"
+      ],
+      "real_code_evidence": "Bypass of the tag-protection design (upstream PROTECTED_TAG_PREFIXES guards only admin-permission:tag.Set, not the internal on_tag_add path) plus a verified 4.3.53 backport gap (prefix protection entirely absent). Exploitation strictly requires a partitioned-mgmt/global-rwx caller.",
+      "live_test_plan": "From a qube with local-rwx(self)+global-rwx: admin.vm.feature.Set+tag-created-vm-with on self (payload 'backup-restore-mgmt'), then admin.vm.Create.AppVM -> qvm-tags <newvm> list shows backup-restore-mgmt; then admin.vm.List targeting @anyvm succeeds from the new qube. Post-fix: feature.Set rejected with PermissionDenied. Also verify 4.3.53 gap: grep PROTECTED_TAG_PREFIXES /usr/lib/python3.*/site-packages/qubes/ext/admin.py (currently zero matches).",
+      "qsb_note": "Confirmed as the candidate itself assessed (qsb_worthy:false): configuration-dependent policy-integrity/design-hardening issue + a concrete 4.3.53-vs-main backport gap worth an upstream issue. Not a QSB."
+    }
+  },
+  "overall": "5/5 candidates survive disprove-first review with live-file parity and independently re-run deterministic tests (5/5 OK). Amended verdicts: H05A-01 CONFIRMED_QSB (high, live-demonstrated incl. trace 10); H05A-02 CONFIRMED_QSB (medium, deterministic proof + live-staged plan); H05A-03 DOWNGRADED to CONFIRMED_NON_QSB (medium, real deny bypass but config-dependent); H05A-04 DOWNGRADED to CONFIRMED_NON_QSB (high in GUI-domain configs; strongest missing-auth chain of the batch; end-to-end sys-gui live PoC still pending - publish with that caveat); H05A-05 CONFIRMED_NON_QSB (medium, as candidate itself judged; includes verified 4.3.53 backport gaps)."
+}

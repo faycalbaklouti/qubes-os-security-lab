@@ -1,0 +1,92 @@
+From 09b56975712a65a65427c021aa831bd525073f8b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 21:26:50 +0000
+Subject: [PATCH] x86/mm: hold page reference across set_gpfn_from_mfn() in
+ guest_physmap_add_page()
+
+For non-translated (PV) domains, guest_physmap_add_page() previously
+skipped page ownership and reference verification when
+!need_iommu_pt_sync(d), and released the writable type reference before
+updating the global M2P table when need_iommu_pt_sync(d). A concurrent
+XENMEM_decrease_reservation between assign_pages() and
+guest_physmap_add_page() in gnttab_transfer() or memory_exchange() could
+free and reallocate the page to another domain (such as PV dom0), after
+which guest_physmap_add_page() overwrote machine_to_phys_mapping[mfn]
+for the reallocated frame.
+
+Acquire a page reference via get_page(page, d) (or hold the existing
+get_page_and_type() reference) across set_gpfn_from_mfn(), returning
+-EINVAL if ownership was lost, and avoid publishing GTF_transfer_completed
+or sha->frame in gnttab_transfer() when guest_physmap_add_page() fails.
+
+Fixes H10-02.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/mm/physmap.c | 12 +++++++++---
+ xen/common/grant_table.c  | 13 ++++++++-----
+ 2 files changed, 17 insertions(+), 8 deletions(-)
+
+diff --git a/xen/arch/x86/mm/physmap.c b/xen/arch/x86/mm/physmap.c
+index 098ccdf..70704e7 100644
+--- a/xen/arch/x86/mm/physmap.c
++++ b/xen/arch/x86/mm/physmap.c
+@@ -38,13 +38,19 @@ guest_physmap_add_page(struct domain *d, gfn_t gfn, mfn_t mfn,
+         for ( i = 0; i < (1UL << page_order); ++i, ++page )
+         {
+             if ( !need_iommu_pt_sync(d) )
+-                /* nothing */;
++            {
++                if ( !get_page(page, d) )
++                    return -EINVAL;
++                set_gpfn_from_mfn(mfn_x(mfn) + i, gfn_x(gfn) + i);
++                put_page(page);
++            }
+             else if ( get_page_and_type(page, d, PGT_writable_page) )
++            {
++                set_gpfn_from_mfn(mfn_x(mfn) + i, gfn_x(gfn) + i);
+                 put_page_and_type(page);
++            }
+             else
+                 return -EINVAL;
+-
+-            set_gpfn_from_mfn(mfn_x(mfn) + i, gfn_x(gfn) + i);
+         }
+ 
+         return 0;
+diff --git a/xen/common/grant_table.c b/xen/common/grant_table.c
+index c93a243..e3b29c9 100644
+--- a/xen/common/grant_table.c
++++ b/xen/common/grant_table.c
+@@ -2499,7 +2499,7 @@ gnttab_transfer(
+             grant_entry_v1_t *sha = &shared_entry_v1(e->grant_table, gop.ref);
+ 
+             rc = guest_physmap_add_page(e, _gfn(sha->frame), mfn, 0);
+-            if ( !paging_mode_translate(e) )
++            if ( !rc && !paging_mode_translate(e) )
+                 sha->frame = mfn_x(mfn);
+         }
+         else
+@@ -2507,12 +2507,15 @@ gnttab_transfer(
+             grant_entry_v2_t *sha = &shared_entry_v2(e->grant_table, gop.ref);
+ 
+             rc = guest_physmap_add_page(e, _gfn(sha->full_page.frame), mfn, 0);
+-            if ( !paging_mode_translate(e) )
++            if ( !rc && !paging_mode_translate(e) )
+                 sha->full_page.frame = mfn_x(mfn);
+         }
+-        smp_wmb();
+-        shared_entry_header(e->grant_table, gop.ref)->flags |=
+-            GTF_transfer_completed;
++        if ( !rc )
++        {
++            smp_wmb();
++            shared_entry_header(e->grant_table, gop.ref)->flags |=
++                GTF_transfer_completed;
++        }
+ 
+     release:
+         active_entry_release(act);
+-- 
+2.43.0
+

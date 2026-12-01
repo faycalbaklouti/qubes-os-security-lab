@@ -1,0 +1,101 @@
+LIVE LAB: Qubes OS 4.3.2 on AWS nested KVM (latest + security-testing)
+TEST: H05A-02 — Expiring firewall rule (expire=...) never expires in sys-firewall after qubesd restart, while qvm-firewall hides it
+$ rpm -q qubes-core-dom0 ... && qvm-run -p sys-firewall 'rpm -q qubes-core-agent ...'
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-core-qrexec-4.3.15-1.fc41.x86_64
+qubes-gui-dom0-4.3.18-1.fc41.x86_64
+qubes-db-libs-4.3.3-1.fc41.x86_64
+xen-hypervisor-4.19.6-6.fc41.x86_64
+kernel-6.18.51-1.qubes.fc41.x86_64
+kernel-6.18.63-1.qubes.fc41.x86_64
+kernel-6.18.64-1.qubes.fc41.x86_64
+qubes-core-agent-4.3.48-1.fc44.x86_64
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+
+(rc=0)
+
+$ qvm-firewall personal reset
+(rc=0)
+
+$ qvm-firewall personal add drop && qvm-firewall personal del --rule-no 0
+(rc=0)
+
+$ qvm-firewall personal add --before 0 accept expire=+20
+(rc=0)
+
+$ qvm-firewall personal list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          +17s    -
+1   drop    -     -         -        -               -          -       -
+
+(rc=0)
+
+$ qvm-run -p -u root sys-firewall 'qubesdb-multiread /qubes-firewall/10.137.0.10/'
+0000 = action=accept
+0001 = action=drop
+policy = drop
+
+(rc=0)
+
+# Restart qubesd before the 20s timer expires (Firewall.load() fails to schedule _expire_rules):
+$ systemctl restart qubesd
+(rc=0)
+
+# Sleep 25s so the 20s expire deadline passes completely...
+$ date +%s
+1796160255
+
+(rc=0)
+
+# BEFORE workaround: dom0 qvm-firewall hides the expired rule and shows ONLY '0 drop', yet sys-firewall QubesDB still has '0000 = action=accept' and live ICMP packets pass through!
+$ qvm-firewall personal list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+
+(rc=0)
+
+$ qvm-run -p -u root sys-firewall 'qubesdb-multiread /qubes-firewall/10.137.0.10/'
+0000 = action=accept
+0001 = action=drop
+policy = drop
+
+(rc=0)
+
+$ qvm-run -p personal 'ping -c 2 -W 2 -n 10.0.2.2'
+PING 10.0.2.2 (10.0.2.2) 56(84) bytes of data.
+64 bytes from 10.0.2.2: icmp_seq=1 ttl=253 time=8.23 ms
+64 bytes from 10.0.2.2: icmp_seq=2 ttl=253 time=6.05 ms
+
+--- 10.0.2.2 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1003ms
+rtt min/avg/max/mdev = 6.054/7.143/8.233/1.089 ms
+
+(rc=0)
+
+# AFTER workaround (re-saving firewall rules triggers QubesDB reload to drop):
+$ qvm-firewall personal add drop && qvm-firewall personal del --rule-no 0
+(rc=0)
+
+$ qvm-firewall personal list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+
+(rc=0)
+
+$ qvm-run -p -u root sys-firewall 'qubesdb-multiread /qubes-firewall/10.137.0.10/'
+0000 = action=drop
+policy = drop
+
+(rc=0)
+
+$ qvm-run -p personal 'ping -c 2 -W 2 -n 10.0.2.2 || true'
+PING 10.0.2.2 (10.0.2.2) 56(84) bytes of data.
+From 10.138.38.122 icmp_seq=1 Packet filtered
+From 10.138.38.122 icmp_seq=2 Packet filtered
+
+--- 10.0.2.2 ping statistics ---
+2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 1003ms
+
+
+(rc=0)

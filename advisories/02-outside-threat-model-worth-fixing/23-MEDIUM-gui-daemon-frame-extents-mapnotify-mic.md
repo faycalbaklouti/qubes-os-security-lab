@@ -1,0 +1,70 @@
+# GUI daemon hardening: stale `_NET_FRAME_EXTENTS` panel overlap, 4-byte `MapNotify` stack leak, and untrusted AudioVM QubesDB mic state
+
+| | |
+|---|---|
+| **Finding IDs** | `H03-02` (**LOW-MEDIUM**), `H03-03` (**LOW**), `H03-04` (**LOW-MEDIUM**) *(sibling `H03-01` — full 2px colored border bypass — survived as `CONFIRMED_QSB` in folder 01)* |
+| **Severity** | **MEDIUM** combined hardening page (`H03-02` `LOW-MEDIUM`, `H03-03` `LOW`, `H03-04` `LOW-MEDIUM`) |
+| **Why these are outside the QSB folder** | All three mechanisms were confirmed in live `qubes-gui-daemon-4.3.18-1.fc41` (byte-identical to `v4.3.19` and upstream `origin/main` `9d1dc9648e7f`) and reproduced in [Trace 16](../../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt), but opposite-family verifier `v03-gui-daemon` downgraded all three below the strict QSB bar: **1)** `H03-02` leaves 3 of the 4 colored frame borders visible on screen and needs a prior decorated map/unmap cycle; **2)** `H03-03` leaks only 4 bytes of nondeterministic `qubes-guid` stack residue per docked `MapNotify` with no memory-corruption primitive to chain with; **3)** `H03-04` requires a non-default AudioVM (`sys-audio`, already trusted with audio), an explicit admin switch of a running qube's `audiovm` back to `dom0`, and microphone hardware still attached to `dom0`. |
+| **How it was proven** | Live `dom0` package parity & `/usr/bin/xfwm4` (`4.18.0-4.fc41`) disassembly + `rpm --eval %{optflags}` (`-O2 -g`) + XFCE panel config check + deterministic Xvfb / ASan / UBSan / MSan / Python unit tests ([Trace 16](../../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt), `reproducers/H03-01-to-04-gui-daemon-invariants/`). |
+| **Affected packages** | `qubes-gui-daemon` (`origin/HEAD` `9d1dc9648e7f`, live `qubes-gui-daemon-4.3.18-1.fc41`), `qubes-gui-common` (`f8237f662f1b`) |
+| **Adversarial review** | Hunter [`h03-gui-daemon`](../../verification/adversarial-review/third-pass/h03-gui-daemon-result.json) -> Opposite-family verifier [`v03-gui-daemon`](../../verification/adversarial-review/third-pass/v03-gui-daemon-verdict.json) (`DOWNGRADED` on `H03-02`, `H03-03`, `H03-04`) |
+| **Reproducers & trace** | [`reproducers/H03-01-to-04-gui-daemon-invariants/`](../../reproducers/H03-01-to-04-gui-daemon-invariants/) (`test_frame_extents_invariant.c`, `test_mapnotify_uninit.c`, `test_mic_untrusted_qdb.py`), [Trace 16](../../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt) |
+| **Verified fix** | [`patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](../../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) |
+
+## Plain-English summary
+
+Three non-QSB bugs in `qubes-gui-daemon` weaken `dom0` window-placement enforcement, leak 4 bytes of `dom0` stack memory per tray map event, and misplace trust in an AudioVM's QubesDB:
+
+1. **Stale `_NET_FRAME_EXTENTS` shifts `override_redirect` popups over the `dom0` panel and pushes the left border off-screen (`H03-02`):** If a qube maps a normal framed window, unmaps it, and remaps the same window as `override_redirect=1`, `xfwm4` leaves `_NET_FRAME_EXTENTS=[2, 2, 28, 2]` attached to the window. `moveresize_vm_window()` blindly subtracts those stale extents even though no frame exists, placing the window at `(-2, 0)` — overlapping the `dom0` top panel (`y = 0..27`) and pushing its 2-pixel left colored border off-screen (`x = -2..-1`), while the other 3 colored sides remain visible.
+2. **Uninitialized `map_info.transient_for` leaks 4 bytes of `qubes-guid` stack memory to guests (`H03-03`):** When a docked tray icon receives `MapNotify`, `process_xevent_mapnotify()` sends an 8-byte `struct msg_map_info` whose first 4 bytes (`transient_for`) were never initialized.
+3. **`MicDeviceExtension` treats untrusted AudioVM QubesDB as microphone authorization state (`H03-04`):** In opt-in `sys-audio` setups, `mic.py` reads `/audio-input-config/<vm>` from the untrusted AudioVM's `untrusted_qdb` both for `qvm-device mic list` and when migrating a running qube's `audiovm` property back to `dom0` — copying a forged `1` straight into `dom0`'s own QubesDB (watched by `pacat-simple-vchan`) without user consent or `devices_denied` checks.
+
+## Technical details & verification ([Trace 16](../../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt))
+
+### 1. Stale `_NET_FRAME_EXTENTS` subtraction (`H03-02`)
+
+- **Code paths:** `qubes-gui-daemon/gui-daemon/xside.c:470` (`override_redirect_padding = 0`), `2019-2077` (`moveresize_vm_window()` unconditionally calls `XGetWindowProperty(frame_extents)` whenever `!vm_window->is_docked`), `2082-2176` (`force_on_screen()`), `2245-2310` (`process_xevent_configure()`), `3778-3803` (`handle_map()`).
+- **Live `xfwm4` check:** Disassembly of live `dom0` `/usr/bin/xfwm4` (`xfwm4-4.18.0-4.fc41.x86_64`) and upstream `src/client.c` `clientUnframe()` confirms `xfwm4` deletes only `_NET_WM_STATE`, `_NET_WM_DESKTOP`, and `_NET_WM_ALLOWED_ACTIONS` on unmap — never `_NET_FRAME_EXTENTS`.
+- **Verification (Xvfb + ASan/UBSan):**
+  ```text
+  === 2. H03-02: stale _NET_FRAME_EXTENTS panel overlap (Xvfb + ASan/UBSan) ===
+  [PRE-FIX ] actual X11 position = (-2, 0) (workarea starts at (0, 28))
+  [POST-FIX] actual X11 position = (0, 28) (workarea starts at (0, 28))
+  ```
+
+### 2. Uninitialized `transient_for` in `process_xevent_mapnotify()` (`H03-03`)
+
+- **Code paths:** `gui-daemon/xside.c:2747-2753` (`struct msg_map_info map_info; map_info.override_redirect = attr.override_redirect; write_message(g->vchan, hdr, map_info);`), `2856-2860` (`process_xevent_xembed`), `3830-3834` (`handle_dock`), `qubes-gui-common/include/qubes-gui-protocol.h:186-189` (`{ uint32_t transient_for; uint32_t override_redirect; }`).
+- **Default reachability:** Confirmed in live `dom0`: `/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml` includes `plugin-6='systray'`, and `rpm --eval %{optflags}` is `-O2 -g` with no `-ftrivial-auto-var-init`. A guest sending `MSG_CREATE` + `MSG_DOCK` triggers `XMapWindow()` via `process_xevent_xembed()` with `is_mapped == 0`, entering the `else` branch and sending 4 uninitialized stack bytes over vchan.
+- **Verification (MSan + `-O2`):** Clang MemorySanitizer (`-fsanitize=memory -fsanitize-memory-track-origins=2`) deterministically reports `Uninitialized bytes in write at offset 0 inside [..., 8) ... map_info`; native `-O2` run in Trace 16:
+  ```text
+  === 3. H03-03: process_xevent_mapnotify uninitialized transient_for (-O2) ===
+  [PRE-FIX ] wire transient_for = 0xdeadbeef, override_redirect = 0x00000000
+  ```
+  Post-fix (`struct msg_map_info map_info = { .transient_for = 0, .override_redirect = attr.override_redirect };`): `0x00000000`, MSan clean.
+
+### 3. Untrusted AudioVM QubesDB in `MicDeviceExtension` (`H03-04`)
+
+- **Code paths:** `qubes-gui-daemon/qubesguidaemon/mic.py:102-120` (`on_device_list_attached_mic`), `205-242` (`on_property_set` — copies `oldvalue.untrusted_qdb` to `newvalue.untrusted_qdb`; omits `property-reset:audiovm`), `qubes-core-admin/qubes/vm/adminvm.py:335-341` (`AdminVM.untrusted_qdb` returns `qubesdb.QubesDB('dom0')`), `pulse/pacat-simple-vchan.c:910-934, 997-1024`.
+- **Verification (Python unit test against upstream `mic.py`, Trace 16):**
+  ```text
+  === 4. H03-04: MicDeviceExtension untrusted_qdb test ===
+  [PRE-FIX ] forged device-list-attached:mic count = 1
+  [PRE-FIX ] dom0 QubesDB /audio-input-config/work after switch = b'1'
+  [POST-FIX] forged device-list-attached:mic count = 0
+  [POST-FIX] dom0 QubesDB /audio-input-config/work after unattached switch = b'0'
+  [POST-FIX] dom0 QubesDB /audio-input-config/work after authorized attach + switch = b'1'
+  ```
+
+## Am I affected? (Safe `dom0` self-check)
+
+```bash
+# Check installed qubes-gui-daemon version and whether any qube uses a non-dom0 AudioVM:
+rpm -q qubes-gui-daemon xfwm4
+qvm-ls -O NAME,AUDIOVM | grep -Ev '^(NAME|dom0)\b.*dom0$'
+```
+
+## Fix and post-mitigation verification
+
+- **Permanent fix:** [`patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](../../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) fixes all four `H03` issues together (`H03-01` border invariant, guarding `_NET_FRAME_EXTENTS` on `!vm_window->override_redirect && vm_window->local_frame_winid != 0`, zero-initializing `struct msg_map_info`, and tracking authorized mic attachments in trusted `dom0` state inside `MicDeviceExtension` with `property-reset:audiovm` support).
+- **Verify after patching:** Run all reproducers in `reproducers/H03-01-to-04-gui-daemon-invariants/` under `clang -Wall -Wextra -Werror -fsanitize=address,undefined` (and MSan for `test_mapnotify_uninit.c`) and `python3 test_mic_untrusted_qdb.py`.

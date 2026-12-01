@@ -1,0 +1,113 @@
+LIVE DOM0 KPROBE + ASan/UBSan VERIFICATION: H10-01 (xen-blkback dom0 UAF) & H10-02 (Xen 4.19.6 M2P race)
+
+=== Live Qubes OS 4.3.2 dom0 (kernel-6.18.64-1.qubes.fc41.x86_64) kprobe/ftrace Proof (h10-decisive-summary.txt) ===
+H10_TRACE_SUMMARY
+release_events=1 kmalloc_1k_events=13018 unbind_events=4 bind_events=0 ack_events=20001 unmatched_entries=0
+TARGET_RELEASE ts=95031.229386 cpu=004 dev=0xffff888105cb1c50 xendev=0xffff888105cb1c00
+        xenwatch-119     [004] ..... 95031.229386: h09h10_release: (xenbus_dev_release+0x4/0x20) dev=0xffff888105cb1c50
+DOM0_LOCAL_PORTS_FROM_UNBIND count=2
+  local_port=582
+  local_port=583
+W2_POINTER_MATCHES count=2
+    kworker/10:2-791731  [010] ..... 95031.906563: h09h10_unbind: (__unbind_from_irq+0x0/0x280) info=0xffff88810104fc80 irq=0x107 xendev=0xffff888105cb1c00 local=246
+    kworker/10:2-791731  [010] ..... 95031.910515: h09h10_unbind: (__unbind_from_irq+0x0/0x280) info=0xffff88810104f8c0 irq=0x108 xendev=0xffff888105cb1c00 local=247
+POST_FREE_LATEEOI_ACKS_ON_TARGET_IRQS count=0
+RECLAIMS_OF_FREED_ADDRESS count=0
+POST_FREE_SAME_CPU_1K_ALLOCS count=332
+     221 size= 576 virtqueue_add_split
+      37 size= 544 virtqueue_add_split
+      37 size= 728 load_elf_phdrs
+      37 size= 616 load_elf_phdrs
+TOP_1K_ALLOCATION_CALLERS
+   10074 size= 576 virtqueue_add_split
+    1833 size= 544 virtqueue_add_split
+     551 size= 728 load_elf_phdrs
+     551 size= 616 load_elf_phdrs
+       3 size= 640 virtqueue_add_split
+       1 size= 992 virtqueue_add_split
+       1 size= 928 virtqueue_add_split
+       1 size= 736 virtqueue_add_split
+       1 size= 800 virtqueue_add_split
+       1 size= 608 virtqueue_add_split
+       1 size= 896 virtqueue_add_split
+END_H10_TRACE_SUMMARY
+
+=== Live Qubes OS 4.3.2 dom0 (kernel-6.18.64-1.qubes.fc41.x86_64) kprobe/ftrace Proof (h10-decisive-raw.txt) ===
+        xenwatch-119     [004] ..... 95031.229386: h09h10_release: (xenbus_dev_release+0x4/0x20) dev=0xffff888105cb1c50
+    kworker/10:2-791731  [010] ..... 95031.906563: h09h10_unbind: (__unbind_from_irq+0x0/0x280) info=0xffff88810104fc80 irq=0x107 xendev=0xffff888105cb1c00 local=246
+    kworker/10:2-791731  [010] ..... 95031.910515: h09h10_unbind: (__unbind_from_irq+0x0/0x280) info=0xffff88810104f8c0 irq=0x108 xendev=0xffff888105cb1c00 local=247
+CLEAN_STATE
+TRACE_INSTANCE_CLEAN
+pid 119's current affinity list: 0-15
+H10_LAB_STOPPED
+
+=== 1. H10-01: xen-blkback + events_base.c struct xenbus_device UAF (ASan/UBSan PRE-FIX) ===
+=================================================================
+==3736176==ERROR: AddressSanitizer: heap-use-after-free on address 0x50c000000088 at pc 0x6200c427d6ec bp 0x7ffd9f30ec70 sp 0x7ffd9f30ec68
+WRITE of size 4 at 0x50c000000088 thread T0
+    #0 0x6200c427d6eb in unbind_from_irqhandler /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:140:9
+    #1 0x6200c427d6eb in xen_blkif_disconnect /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:193:13
+    #2 0x6200c427c052 in xen_blkif_free /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:215:14
+    #3 0x6200c427c052 in xen_blkif_put /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:231:9
+    #4 0x6200c427b195 in main /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:344:5
+    #5 0x779a88c2a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+    #6 0x779a88c2a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+    #7 0x6200c41a1354 in _start (/tmp/t_h10_1_pre+0x2e354) (BuildId: 0bf59b096e957ed9443c7278430b9eff3fb45dfb)
+
+0x50c000000088 is located 72 bytes inside of 113-byte region [0x50c000000040,0x50c0000000b1)
+freed by thread T0 here:
+    #0 0x6200c423bf0a in free (/tmp/t_h10_1_pre+0xc8f0a) (BuildId: 0bf59b096e957ed9443c7278430b9eff3fb45dfb)
+    #1 0x6200c427b085 in put_device /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:62:13
+    #2 0x6200c427b085 in device_unregister /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:70:5
+    #3 0x6200c427b085 in frontend_changed /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:265:9
+    #4 0x6200c427b085 in main /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:335:5
+
+previously allocated by thread T0 here:
+    #0 0x6200c423c38d in calloc (/tmp/t_h10_1_pre+0xc938d) (BuildId: 0bf59b096e957ed9443c7278430b9eff3fb45dfb)
+    #1 0x6200c427a7c5 in setup_connected_vbd /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:277:36
+    #2 0x6200c427a7c5 in main /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:326:36
+    #3 0x779a88c2a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+    #4 0x6200c41a1354 in _start (/tmp/t_h10_1_pre+0x2e354) (BuildId: 0bf59b096e957ed9443c7278430b9eff3fb45dfb)
+
+SUMMARY: AddressSanitizer: heap-use-after-free /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:140:9 in unbind_from_irqhandler
+Shadow bytes around the buggy address:
+  0x50bffffffe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x50bffffffe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x50bfffffff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x50bfffffff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x50c000000000: fa fa fa fa fa fa fa fa fd fd fd fd fd fd fd fd
+=>0x50c000000080: fd[fd]fd fd fd fd fd fa fa fa fa fa fa fa fa fa
+  0x50c000000100: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x50c000000180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x50c000000200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x50c000000280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x50c000000300: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==3736176==ABORTING
+
+=== 2. H10-01: POST-FIX (-DFIX_APPLIED, ASan/UBSan) ===
+PASS: FIX_APPLIED prevented all UAFs in both online=1 and online=0 paths.
+
+=== 3. H10-02: Xen 4.19.6 guest_physmap_add_page M2P race (PRE-FIX, ASan/UBSan) ===
+UNPATCHED: guest_physmap_add_page rc=0, dom0 page owner=0, corrupted M2P[17]=0xfffffffffffffffe (expected 5), dom0 linux_pte=0x62 (PRESENT=0, non-zero swap-like flags=0x62)
+
+=== 4. H10-02: POST-FIX (-DFIX_APPLIED, ASan/UBSan) ===
+PASS: FIX_APPLIED rejected freed/reallocated page (rc=-22), preserved dom0 M2P=5 and PTE=0x5063.

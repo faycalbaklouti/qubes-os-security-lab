@@ -1,0 +1,287 @@
+From 398a41ef5ee949b23b39d3f160e843207e89ec59 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 21:34:32 +0000
+Subject: [PATCH] policy: fix RemoteVM target/source resolution, GuiVM ask
+ scoping, and @dispvm source/deny normalization
+
+1. H02-01: In AllowResolution.execute(), format RemoteVM relayed service
+   strings with the resolved self.target (via uuid_to_name) instead of
+   untrusted request.target, and emit policy_source= in the dom0 branch
+   (normalized via uuid_to_name across all branches).
+2. H02-02: In AgentAskResolution.execute(), when delegating policy.Ask
+   to a non-dom0 GuiVM, restrict targets_for_ask to domains managed by
+   that GuiVM (excluding dom0 and other GuiVMs\x27 qubes) and restrict the
+   icons dictionary to in-scope domains so hidden/other-GuiVM domains
+   are neither leaked nor approvable.
+3. H02-03: In DispVMTemplate.match() and DispVMTag.match(), support
+   matching DispVM source domain strings so documented @dispvm:<tpl> and
+   @dispvm:@tag:<tag> Source deny rules evaluate properly instead of
+   failing open.
+4. H02-04: Slice the @dispvm: prefix in DispVMTemplate.match() before
+   calling match_strings() so @dispvm:uuid:<uuid> deny rules match
+   @dispvm requests, and normalize @dispvm and @adminvm tokens inside
+   each rule\x27s expansion in collect_targets_for_ask() so deny rules take
+   precedence over fallback ask rules.
+
+Fixes H02-01, H02-02, H02-03, H02-04.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qrexec/policy/parser.py                  | 74 +++++++++++++++++-------
+ qrexec/tests/tools/qrexec_policy_exec.py |  8 +--
+ qrexec/tools/qrexec_policy_exec.py       | 61 ++++++++++++++-----
+ 3 files changed, 104 insertions(+), 39 deletions(-)
+
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 43d3e6e..95dc033 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -645,9 +645,22 @@ class DispVMTemplate(Source, Target, Redirect, IntendedTarget):
+                 return False
+             return match_strings(
+                 system_info["domains"],
+-                self,
+-                other_template,
++                self[8:],
++                other_template[8:],
+             )
++        if source is None and not isinstance(other, (DispVM, DispVMTemplate)):
++            dom = system_info["domains"].get(other)
++            if dom and dom.get("type") == "DispVM":
++                dispvm_tpl = (
++                    dom.get("template")
++                    if "template" in dom
++                    else dom.get("default_dispvm")
++                )
++                if dispvm_tpl is not None:
++                    return match_strings(
++                        system_info["domains"], self[8:], dispvm_tpl
++                    )
++            return False
+         if not isinstance(other, DispVMTemplate):
+             return False  # not a disposable VM template
+         return match_strings(system_info["domains"], self[8:], other[8:])
+@@ -687,6 +700,15 @@ class DispVMTag(Source, Target):
+             assert source is not None
+             other = other.get_dispvm_template(source, system_info=system_info)
+ 
++        if source is None and not isinstance(other, (DispVM, DispVMTemplate)):
++            dom = system_info["domains"].get(other)
++            if dom and dom.get("type") == "DispVM":
++                if "template" in dom and dom["template"] in system_info["domains"]:
++                    tpl_dom = system_info["domains"][dom["template"]]
++                    return self.value in tpl_dom["tags"]
++                return self.value in dom["tags"]
++            return False
++
+         if not isinstance(other, DispVMTemplate):
+             # 1) original other may have been neither @dispvm:<name> nor @dispvm
+             # 2) other.get_dispvm_template() may have been None
+@@ -802,6 +824,11 @@ class AllowResolution(AbstractResolution):
+                     f"requested_target={request.target}",
+                 ]
+             )
++            if request.requested_source:
++                policy_source = uuid_to_name(
++                    request.system_info["domains"], request.source
++                )
++                lines.append(f"policy_source={policy_source}")
+             return "\n".join(lines)
+ 
+         # DispVM case
+@@ -818,7 +845,10 @@ class AllowResolution(AbstractResolution):
+                 ]
+             )
+             if request.requested_source:
+-                lines.append(f"policy_source={request.source}")
++                policy_source = uuid_to_name(
++                    request.system_info["domains"], request.source
++                )
++                lines.append(f"policy_source={policy_source}")
+             return "\n".join(lines)
+ 
+         # Lookup target information for the remaining cases
+@@ -846,7 +876,10 @@ class AllowResolution(AbstractResolution):
+             relayvm_info = request.system_info["domains"][relayvm_name]
+             transport_rpc = target_info["transport_rpc"]
+ 
+-            service = f"{transport_rpc}+{request.target}+{request.service}"
++            resolved_target = uuid_to_name(
++                request.system_info["domains"], self.target
++            )
++            service = f"{transport_rpc}+{resolved_target}+{request.service}"
+             service += f"{request.argument}"
+             lines.extend(
+                 [
+@@ -858,7 +891,10 @@ class AllowResolution(AbstractResolution):
+                 ]
+             )
+             if request.requested_source:
+-                lines.append(f"policy_source={request.source}")
++                policy_source = uuid_to_name(
++                    request.system_info["domains"], request.source
++                )
++                lines.append(f"policy_source={policy_source}")
+             return "\n".join(lines)
+ 
+         # Default case
+@@ -871,7 +907,10 @@ class AllowResolution(AbstractResolution):
+             ]
+         )
+         if request.requested_source:
+-            lines.append(f"policy_source={request.source}")
++            policy_source = uuid_to_name(
++                request.system_info["domains"], request.source
++            )
++            lines.append(f"policy_source={policy_source}")
+         return "\n".join(lines)
+ 
+ 
+@@ -1887,6 +1926,15 @@ class AbstractPolicy(AbstractParser):
+                 for potential_target in rule_target.expand(
+                     system_info=request.system_info
+                 ):
++                    if potential_target == "@dispvm":
++                        dispvm = DispVM("@dispvm").get_dispvm_template(
++                            source, system_info=request.system_info
++                        )
++                        if dispvm is None:
++                            continue
++                        potential_target = dispvm
++                    elif potential_target == "@adminvm":
++                        potential_target = "dom0"
+                     try:
+                         # The policy agent cannot handle UUIDs (and rightly so,
+                         # those are meaningless to humans). Convert them to
+@@ -1902,20 +1950,6 @@ class AbstractPolicy(AbstractParser):
+                 else:
+                     targets.update(expansion)
+ 
+-        # expand default DispVM
+-        if "@dispvm" in targets:
+-            targets.remove("@dispvm")
+-            dispvm = DispVM("@dispvm").get_dispvm_template(
+-                source, system_info=request.system_info
+-            )
+-            if dispvm is not None:
+-                targets.add(dispvm)
+-
+-        # expand other keywords
+-        if "@adminvm" in targets:
+-            targets.remove("@adminvm")
+-            targets.add("dom0")
+-
+         # XXX remove when #951 gets fixed
+         if source_name in targets:
+             targets.remove(source_name)
+diff --git a/qrexec/tests/tools/qrexec_policy_exec.py b/qrexec/tests/tools/qrexec_policy_exec.py
+index 78288d7..d8a17e6 100644
+--- a/qrexec/tests/tools/qrexec_policy_exec.py
++++ b/qrexec/tests/tools/qrexec_policy_exec.py
+@@ -126,13 +126,13 @@ def system_info():
+         "test-vm1": {
+             "icon": "red",
+             "template_for_dispvms": False,
+-            "guivm": None,
++            "guivm": "gui",
+             "uuid": "42d488d0-1168-44eb-9829-81bde8f43065",
+         },
+         "test-vm2": {
+             "icon": "red",
+             "template_for_dispvms": False,
+-            "guivm": None,
++            "guivm": "gui",
+             "uuid": "5b92449a-e783-4566-a1bc-67b6389be5cc",
+         },
+         "test-vm3": {
+@@ -158,13 +158,9 @@ def system_info():
+ 
+ def icons():
+     return {
+-        "dom0": "black",
+         "source": "red",
+         "test-vm1": "red",
+         "test-vm2": "red",
+-        "test-vm3": "green",
+-        "gui": "orange",
+-        "@dispvm:test-vm3": "green",
+     }
+ 
+ 
+diff --git a/qrexec/tools/qrexec_policy_exec.py b/qrexec/tools/qrexec_policy_exec.py
+index 3b372a7..df44695 100644
+--- a/qrexec/tools/qrexec_policy_exec.py
++++ b/qrexec/tools/qrexec_policy_exec.py
+@@ -73,21 +73,56 @@ class AgentAskResolution(parser.AskResolution):
+             self.handle_user_response(False, None)
+             assert False, "handle_user_response should throw"
+ 
+-        # prepare icons
+-        icons = {
+-            name: domains[name]["icon"]
+-            for name in domains.keys()
+-            if not name.startswith("uuid:")
+-        }
+-        for dispvm_base in domains:
+-            if (
+-                dispvm_base.startswith("uuid:")
+-                or not domains[dispvm_base]["template_for_dispvms"]
+-            ):
++        if not parser.is_dom0(guivm):
++            filtered_targets = []
++            for target_name in self.targets_for_ask:
++                base_name = (
++                    target_name[len("@dispvm:") :]
++                    if target_name.startswith("@dispvm:")
++                    else target_name
++                )
++                if parser.is_dom0(base_name):
++                    continue
++                target_info = domains.get(base_name)
++                if target_info and target_info.get("guivm") == guivm:
++                    filtered_targets.append(target_name)
++            self.targets_for_ask = filtered_targets
++            if self.default_target not in self.targets_for_ask:
++                self.default_target = None
++            if not self.targets_for_ask:
++                log = logging.getLogger("policy")
++                log.error(
++                    '%s not allowed from %s: no ask targets managed by GuiVM %s',
++                    self.request.service,
++                    self.request.source,
++                    guivm,
++                )
++                self.handle_user_response(False, None)
++                assert False, "handle_user_response should throw"
++
++        # prepare icons (non-dom0 GuiVMs only receive domains in scope)
++        if parser.is_dom0(guivm):
++            icon_domains = [
++                name for name in domains.keys() if not name.startswith("uuid:")
++            ]
++        else:
++            icon_domains_set = {self.request.source}
++            for target_name in self.targets_for_ask:
++                base_name = (
++                    target_name[len("@dispvm:") :]
++                    if target_name.startswith("@dispvm:")
++                    else target_name
++                )
++                if base_name in domains and not base_name.startswith("uuid:"):
++                    icon_domains_set.add(base_name)
++            icon_domains = sorted(icon_domains_set)
++
++        icons = {name: domains[name]["icon"] for name in icon_domains}
++        for dispvm_base in icon_domains:
++            if not domains[dispvm_base]["template_for_dispvms"]:
+                 continue
+             dispvm_api_name = "@dispvm:" + dispvm_base
+-            icons[dispvm_api_name] = domains[dispvm_base]["icon"]
+-            icons[dispvm_api_name] = icons[dispvm_api_name].replace(
++            icons[dispvm_api_name] = domains[dispvm_base]["icon"].replace(
+                 "app", "disp"
+             )
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,76 @@
+# QubesDB leaks uninitialized dom0 stack memory (including ASLR pointers) to untrusted qubes
+
+| | |
+|---|---|
+| **Finding ID** | `H09-01` |
+| **Severity** | **MEDIUM** (cross-boundary `dom0` userspace memory disclosure; information leak only) |
+| **Why this is outside the QSB folder** | This is a real, live-proven memory disclosure across the `dom0` -> guest boundary, and it is worth fixing upstream immediately. It is placed here rather than in `01-in-qubes-threat-model-qsb/` because it leaks only nondeterministic `dom0` **userspace** stack remnants (including ASLR pointers), not kernel KASLR and not demonstrated cleartext secrets, and has no demonstrated code-execution or memory-corruption chain (`guest_to_dom0_rce: false`). Under the strict QSB bar (`v09-qubesdb-leak`: `CONFIRMED_NON_QSB`), it sits just below QSB — though borderline upward given the QSB-106-2024 / XSA-464 uninitialized-memory precedent. |
+| **How it was proven** | **Live on Qubes OS 4.3.2 (`latest + security-testing`)** ([Trace 15](../../traces/15-live-qubesdb-dom0-stack-aslr-leak.txt)): raw guest vchan capture received **`29/48` non-zero post-NUL + alignment-padding bytes** (live `dom0` stack, heap/PIE, and libc/mmap ASLR pointers) before the fix, and **`0/48` non-zero bytes** with a patched `libqubesdb.so` (`LD_PRELOAD`). Also verified via disassembly of shipped `/usr/lib64/libqubesdb.so` (`0` calls to `memset`), MemorySanitizer (`-fsanitize=memory -fsanitize-memory-track-origins=2`), and ASan/UBSan harnesses (`56/57` leaked bytes pre-fix -> `0/57` post-fix). |
+| **Affected packages** | `qubes-core-qubesdb` (`origin/HEAD` `0e21ba358084`); live dom0 `qubes-db-4.3.3-1.fc41`, `qubes-db-dom0-4.3.3-1.fc41`, `qubes-db-libs-4.3.3-1.fc41`, `python3-qubesdb-4.3.3-1.fc41` |
+| **Adversarial review** | Hunter [`h09-stubdom-vchan-qdb`](../../verification/adversarial-review/third-pass/h09-stubdom-vchan-qdb-result.json) -> Opposite-family verifier [`v09-qubesdb-leak`](../../verification/adversarial-review/third-pass/v09-qubesdb-leak-verdict.json) (`CONFIRMED_NON_QSB`, `MEDIUM`, 11 disproof attempts) + combined chain check [`h09h10-chain`](../../verification/adversarial-review/third-pass/h09h10-chain-result.json) |
+| **Reproducers** | [`reproducers/H09-01-qubesdb-dom0-stack-leak/`](../../reproducers/H09-01-qubesdb-dom0-stack-leak/) (`qdb_leak_e2e.c`, `tap.c`, `vmtap.py`), [`reproducers/H09-01-H10-01-live-chain/`](../../reproducers/H09-01-H10-01-live-chain/) |
+| **Verified fix** | [`patches/third-pass/06-qubes-core-qubesdb-zero-init-qdb-hdr.patch`](../../patches/third-pass/06-qubes-core-qubesdb-zero-init-qdb-hdr.patch) |
+
+## Plain-English summary
+
+Every time `dom0` writes or deletes a QubesDB entry for a running qube (for example, from `qubesd` via `python3-qubesdb` or from `/usr/bin/qubesdb-write`), the `dom0` client builds a 72-byte `struct qdb_hdr` on its stack without zeroing the unused part of the 64-byte `path` buffer or the 3 bytes of struct alignment padding. The per-qube `qubesdb-daemon` in `dom0` then forwards all 72 bytes verbatim over Xen vchan to the untrusted qube. Root inside any compromised qube reading raw vchan port-111 frames receives roughly 45 to 56 bytes of `dom0` userspace stack memory — including live `dom0` stack, heap/PIE, and shared-library ASLR addresses — on every runtime QubesDB update.
+
+## Technical details
+
+### Root cause
+
+`struct qdb_hdr` (`qubes-core-qubesdb/include/qubesdb.h:123-132`) is 72 bytes on x86_64:
+
+- byte `0`: `uint8_t type`
+- bytes `1..64`: `char path[64]`
+- bytes `65..67`: 3 bytes of unnamed compiler alignment padding
+- bytes `68..71`: `uint32_t data_len`
+
+Two defects combine across the `dom0` client library and daemon:
+
+1. **Uninitialized stack header in `libqubesdb.so` (`client/qdb-client.c:233, 667-688, 708-726, 753-755`):** `qdb_write()` and `qdb__simple_cmd()` / `qdb_rm()` (as well as `qdb_read()`, `qdb_list()`, `qdb_multiread()`, and the Python bindings `qdbpy_write`/`qdbpy_rm` in `python/qubesdb.c`) declare `struct qdb_hdr hdr;` on the stack without `memset(&hdr, 0, sizeof(hdr))`. They assign `hdr.type`, copy only `strlen(path) + 1` bytes via `strcpy(hdr.path, path)`, assign `hdr.data_len`, and `write()` all 72 bytes to the local `dom0` daemon UNIX socket. Disassembly of the live Qubes OS 4.3.2 library (`/usr/lib64/libqubesdb.so`, md5 `b70f00269c56774095a0c172f14cea8b`, identical to the R4.3.2 ISO RPM) confirms zero `memset` calls (`sub $0x50, %rsp`, inline `strcpy` of `strlen+1` bytes, no `-ftrivial-auto-var-init=zero`).
+2. **Verbatim vchan replication in `qubesdb-daemon` (`daemon/db-cmds.c:96-129, 395-432, 456-484, 786-820`):** `handle_client_data()` reads all 72 bytes into `hdr`. `verify_hdr()` only ensures `hdr.path[63] = '\0'` (upstream `HEAD` rejects non-NUL) and validates bytes up to the first NUL terminator, leaving `hdr.path[strlen(path)+1 .. 62]` and padding `[65..67]` untouched. Once initial boot sync finishes (`d->remote_connected == 1`, `db-cmds.c:741`), `handle_write()` and `handle_rm()` replicate `(char *)hdr, sizeof(*hdr)` verbatim over vchan to the guest VM.
+
+*(The same patch also cleans up smaller same-direction/local-only uninitialized sites in `daemon/db-cmds.c:588, 640, 871-879` (`request_full_db_sync()` and end-of-data trailers) and `daemon/db-core.c:244-275` (`qubesdb_fire_watches()`).)*
+
+### Reachable triggers in default Qubes OS 4.3.2
+
+- **`qubesd` stack disclosure:** Whenever downstream VMs or DispVMs start/stop on a NetVM (`sys-net`, `sys-firewall`, `sys-whonix`) or runtime features/keyboard/mic entries change, `qubesd` calls `untrusted_qdb.write()` / `.rm()` (for example `qubes/vm/mix/net.py:515-562` `/connected-ips` and `/qubes-firewall/*`, `qubes/ext/gui.py:150,157`, `qubes/ext/vm_config.py:73,85`, `qubesguidaemon/mic.py:159,194,289-291`).
+- **On-demand guest trigger (source-verified):** `qubes-guid` registers `vchan_register_at_eof(restart_guid)` (`qubes-gui-daemon/gui-daemon/xside.c:5313` / live `5348`) and runs `/usr/bin/qubesdb-write -d <vmname> /qubes-keyboard ...` on restart (`xside.c:5299-5304` / live `5334`). Closing the GUI vchan (port 6000) while keeping the QubesDB vchan (port 111) open forces a fresh `dom0` `qubesdb-write` frame per reconnect (50 potentially uninitialized bytes for `/qubes-keyboard`).
+
+## Live Qubes OS 4.3.2 (`latest + security-testing`) verification
+
+From [Trace 15](../../traces/15-live-qubesdb-dom0-stack-aslr-leak.txt) (`h10-lab` reading raw Xen vchan port 111 via `vmtap.py` during a stock `dom0` `qubesdb-write -d h10-lab /qubesdb-leak-poc chain01`):
+
+```text
+# Initial sync frames (MULTIREAD, type=11) use strncpy and carry 0 leaked tail bytes:
+[VMTAP] hdr type=11 path=b'/default-user' dlen=4 postNUL+pad_nonzero=0/52 ...
+[VMTAP] hdr type=11 path=b'' dlen=0 postNUL+pad_nonzero=12/65 ...  <-- initial sync done; dom0 remote_connected=1 now
+
+# Replicated runtime WRITE (type=1) carries 29/48 non-zero dom0 stack bytes (including ASLR pointers):
+[VMTAP] hdr type=1 path=b'/qubesdb-leak-poc' dlen=7 postNUL+pad_nonzero=29/48 rawtail=012f717562657364622d6c65616b2d706f63005efe7f00000800000000000000c154bd5efe7f00000096ca9169de63dba022def22a630000d022def22a6300000000000007000000
+[VMTAP] GOT_REPLICATION_FRAME
+```
+
+Independent live captures by `v09-qubesdb-leak` on `untrusted` (domid 73) also confirmed live `dom0` pointers from both `qubesdb-write` (`0x00007ffeb43b94a1` stack, `0x0000586af4a7b2a0` heap/PIE) and `python3` using `qubesdb.QubesDB` (`0x00007ffc62303ba0` stack, `0x0000702510f5e9d0` mmap/libc), and confirmed **0 leaked bytes** (`PASS_ZERO_LEAK`) when `LD_PRELOAD=/root/qdb-tap/libqubesdb-fixed.so` (patched `qdb-client.c`) was loaded.
+
+### Scope bound: no RCE chain with `H10-01`
+
+The combined demonstrator in [`reproducers/H09-01-H10-01-live-chain/`](../../reproducers/H09-01-H10-01-live-chain/) explicitly tested whether `H09-01` helps exploit the `dom0` kernel UAF `H10-01`. It does not: `H09-01` leaks `dom0` **userspace** pointers only (`kernel_kaslr_or_heap_leak: false`), never kernel KASLR, direct-map, or SLUB randomization state.
+
+## Am I affected? (Safe `dom0` self-check)
+
+```bash
+# In dom0: check whether shipped libqubesdb.so zeroes struct qdb_hdr
+rpm -q qubes-db-libs qubes-db-dom0
+objdump -d /usr/lib64/libqubesdb.so | grep -c memset
+```
+
+On unpatched Qubes OS 4.3.2 (`qubes-db-libs-4.3.3-1.fc41`), `grep -c memset` returns `0`.
+
+## Fix and post-mitigation verification
+
+No practical user workaround exists without patching either `libqubesdb.so` or `qubesdb-daemon` (rebuilding `qubes-db-libs` with `-ftrivial-auto-var-init=zero` mitigates the client side, but the daemon should also sanitize replicated headers).
+
+- **Permanent fix:** [`patches/third-pass/06-qubes-core-qubesdb-zero-init-qdb-hdr.patch`](../../patches/third-pass/06-qubes-core-qubesdb-zero-init-qdb-hdr.patch) adds `memset(&hdr, 0, sizeof(hdr))` across `client/qdb-client.c`, reconstructs a zero-initialized `clean_hdr` inside `daemon/db-cmds.c:verify_hdr()` so even unpatched `dom0` clients cannot leak stack bytes over vchan, and clears trailers/watch headers.
+- **Verify after patching:** Re-run `reproducers/H09-01-qubesdb-dom0-stack-leak/qdb_leak_e2e.c` under `clang -O2 -g -Wall -Wextra -Werror -fsanitize=memory -fsanitize-memory-track-origins=2` (expect `PASS_ZERO_UNINIT_LEAK`, 0 MSan errors) or repeat the live `vmtap.py` check (expect `postNUL+pad_nonzero=0/48`).

@@ -1,0 +1,215 @@
+{
+  "agent_id": "h01-qrexec-c",
+  "target": {
+    "repo": "qubes-core-qrexec",
+    "snapshot_sha": "662cbf08f743 (upstream main, version 4.4.2)",
+    "also_compared_against": "v4.3.15 (release4.3 branch; the version installed in the live lab dom0: qubes-core-qrexec-dom0-4.3.15-1.fc41)",
+    "note": "Daemon lines 612/681/822 and agent lines 411/606 are byte-identical in v4.3.15; the NULL dereference at qrexec-daemon-common.c:579 exists only in main/4.4.x."
+  },
+  "verdict": "0 QSB-worthy candidates. No memory corruption, policy bypass, argument/shell/environment injection or cross-qube data disclosure reachable by a compromised qube was found in the C components. Five real but non-QSB defects (availability / robustness / defence-in-depth) are documented under rejected_leads.",
+  "files_audited": [
+    "qubes-core-qrexec/daemon/qrexec-daemon.c",
+    "qubes-core-qrexec/daemon/qrexec-client.c",
+    "qubes-core-qrexec/daemon/qrexec-daemon-common.c",
+    "qubes-core-qrexec/daemon/qrexec-daemon-common.h",
+    "qubes-core-qrexec/agent/qrexec-agent.c",
+    "qubes-core-qrexec/agent/qrexec-agent-data.c",
+    "qubes-core-qrexec/agent/qrexec-client-vm.c",
+    "qubes-core-qrexec/agent/qrexec-fork-server.c",
+    "qubes-core-qrexec/agent/qrexec-agent.h",
+    "qubes-core-qrexec/libqrexec/exec.c",
+    "qubes-core-qrexec/libqrexec/ioall.c",
+    "qubes-core-qrexec/libqrexec/process_io.c",
+    "qubes-core-qrexec/libqrexec/remote.c",
+    "qubes-core-qrexec/libqrexec/remote.h",
+    "qubes-core-qrexec/libqrexec/txrx-vchan.c",
+    "qubes-core-qrexec/libqrexec/unix-server.c",
+    "qubes-core-qrexec/libqrexec/vchan_timeout.c",
+    "qubes-core-qrexec/libqrexec/buffer.c",
+    "qubes-core-qrexec/libqrexec/write-stdin.c",
+    "qubes-core-qrexec/libqrexec/replace.c",
+    "qubes-core-qrexec/libqrexec/toml.c",
+    "qubes-core-qrexec/libqrexec/log.c",
+    "qubes-core-qrexec/libqrexec/open_logger.c",
+    "qubes-core-qrexec/libqrexec/qrexec.h",
+    "qubes-core-qrexec/libqrexec/libqrexec-utils.h",
+    "qubes-core-qrexec/libqrexec/private.h",
+    "qubes-core-qrexec/libqrexec/ioall.h",
+    "qubes-core-qrexec/fuzz/*.c (upstream harness review)",
+    "qubes-core-qrexec/lib/qubes-rpc-multiplexer",
+    "qubes-core-qrexec/systemd/qubes-qrexec-agent.service",
+    "qubes-core-qrexec/rpm_spec/qubes-qrexec-vm.spec.in (scriptlets)",
+    "supporting (read for transport / caller semantics only): qubes-core-vchan-xen/vchan/{init.c,io.c}, xen-4.19 tools/libs/vchan/{init.c,io.c}, qubes-core-qrexec/qrexec/policy/parser.py (requested_source / policy_source), qubes-core-qrexec/qrexec/tools/qrexec_policy_daemon.py (request parsing), qubes-core-agent-linux/qubes-rpc/{Makefile,*.config}"
+  ],
+  "fuzzing_or_tests_run": [
+    {
+      "what": "Upstream libFuzzer targets, ASan, 60 s each (fuzz/Makefile, clang 18)",
+      "result": "qubesrpc_parse_fuzzer 39.7M execs, qrexec_remote_fuzzer 31.0M execs, qrexec_daemon_fuzzer 4.69M execs: no crash. Test-quality observation: all three declare 'void LLVMFuzzerTestOneInput' (fuzz/*.c:15,16,33); with this toolchain the remote fuzzer ended with 'corp: 1/1b' (every input rejected, no coverage growth), and the daemon fuzzer skips protocol 4 (qrexec_daemon_fuzzer.c:23-25), so MSG_TRIGGER_SERVICE4 is never fuzzed upstream."
+    },
+    {
+      "what": "h01_daemon_stateful_fuzzer (own harness, ASan+UBSan): real daemon/qrexec-daemon.c #included; agent messages for protocol 2/3/4, dom0 client messages (HELLO, EXEC_CMDLINE, JUST_EXEC, SERVICE_CONNECT), scripted child exits, invariants on port/notify/pending tables",
+      "command": "scratch/src/fuzz/h01_daemon_stateful_fuzzer -max_total_time=120 -max_len=70000 -jobs=8 (plus an earlier 90 s x4 run)",
+      "result": "18.9M execs in the logged 120 s x8 run (cov 375); an earlier 90 s x4 run also ended without findings. No sanitizer report, no invariant failure. (LOG() is compiled out in fuzzing mode, so the log-only out-of-bounds read of lead 3 is invisible here; it is shown by the deterministic test below.)"
+    },
+    {
+      "what": "h01_remote_fuzzer (own harness, ASan+UBSan): libqrexec handle_remote_data_v2 + write_stdin + buffer with short vchan reads, partial/EAGAIN/EPIPE local writes, both roles (service/client), 4 KiB and 64 KiB chunk limits",
+      "command": "scratch/src/fuzz/h01_remote_fuzzer -max_total_time=120 -max_len=70000 -jobs=8",
+      "result": "71.4M execs, no finding."
+    },
+    {
+      "what": "h01_parse_fuzzer (own harness, ASan+UBSan): parse_qubes_rpc_command with strip_username true/false and structural invariants",
+      "result": "172.8M execs in 60 s x4, no assertion or sanitizer failure."
+    },
+    {
+      "what": "Integration, real binaries built with clang -fsanitize=address,undefined against libvchan-socket (upstream test transport): it_daemon.py boundary - 24 hostile control-channel cases against the real qrexec-daemon (lengths at/over limits, missing/embedded NUL, bad idents, wrong message for negotiated version, bad ports, unknown types, version 0xffffffff)",
+      "result": "No sanitizer report; every case ended in MSG_SERVICE_REFUSED or a clean daemon exit. artifacts/logs/it_daemon_boundary.log"
+    },
+    {
+      "what": "Integration: it_data.py a/b and it_data_c.py - hostile data-vchan peer against real qrexec-client-vm (800 sessions), dom0 qrexec-client (800 sessions) and qrexec-agent + per-connection child with a real service process (600 sessions): malformed/oversized/truncated frames, bad HELLO, data after EOF/exit code, wrong-direction and unknown message types",
+      "result": "2200 sessions, 0 sanitizer/assert reports; only clean error exits and 13 peer-induced hangs (availability only). artifacts/logs/it_data_{a,b,c}.log"
+    },
+    {
+      "what": "Deterministic tests for the individual leads (t1_policy_pending_oob.c, it_daemon.py oob / nullderef / stale)",
+      "result": "See rejected_leads 2-4. artifacts/logs/t1_policy_pending_oob.log, it_daemon_{oob,nullderef,stale}.log"
+    },
+    {
+      "what": "Read-only live check in lab dom0 (Qubes 4.3.2, qrexec 4.3.15): grep gntdev /proc/<qrexec-daemon pid>/maps",
+      "result": "Each qrexec-daemon (sys-usb, vault) has exactly three 4096-byte gntdev mappings (one r--s read ring, one rw-s write ring, one rw-s control page): the daemon<->agent control vchan rings are 4096 bytes each. No live VM state was modified."
+    }
+  ],
+  "candidates": [],
+  "rejected_leads": [
+    {
+      "id": "L1",
+      "lead": "A qube that policy allows to call any service on qube B can stop all qrexec to B by sending a service argument longer than about 4 KiB.",
+      "class": "cross-qube denial of service (availability only)",
+      "file_lines": [
+        "daemon/qrexec-daemon.c:681",
+        "daemon/qrexec-daemon.c:1501",
+        "daemon/qrexec-daemon.c:1546",
+        "agent/qrexec-agent.c:411",
+        "agent/qrexec-agent.c:606",
+        "xen tools/libs/vchan/io.c:236-252,313-328",
+        "xen tools/libs/vchan/init.c:347-361"
+      ],
+      "detail": "The agent creates the control vchan with 4096-byte rings (libvchan_server_init(0, 512, 4096, 4096)). The daemon forwards MSG_EXEC_CMDLINE with one libvchan_send(vchan, params, hdr->len) of up to 65535 bytes; libxenvchan_send/recv return -1 at once when size exceeds the ring size, so B's daemon runs handle_vchan_error() and exits (unlinking its sockets), and B's agent exits the same way at qrexec-agent.c:606. As far as I could see neither is restarted automatically (the agent unit has no Restart=, and the daemon is started once when the qube starts), so B has no qrexec until it is rebooted. The attacker needs root in its own qube (to give its own control vchan a larger ring so its own daemon accepts the long request) and a policy rule that lets it reach B with a free-form argument. Default 4.3 rules that qualify without a prompt: qubes.UpdatesProxy from any TemplateVM to sys-net / sys-whonix, whonix.NewStatus from any anon-vm to its gateway; with a prompt: qubes.Filecopy, OpenInVM, OpenURL, StartApp to the qube the user picks. A stock (unmodified) agent hits the same limit one hop earlier and only kills its own qube's daemon (daemon lines 1501/1546).",
+      "why_rejected": "Pure denial of service, which the task and the Qubes threat model exclude. I looked for a fail-open consequence and found none: no systemd unit Requires/BindsTo the agent, firewall rules travel over QubesDB, and callers of the dead qube fail closed. Verified by source and by the read-only ring-size check; NOT reproduced end to end on real Xen because that would have killed a live qube's qrexec (read-only constraint), so treat the live effect as needs_validation: on a throw-away pair of qubes with a rule allowing A->B, run a patched agent in A with 64 KiB rings and call 'qrexec-client-vm B test.Svc+<5000 x a>'; expected: /var/log/qubes/qrexec.B.log ends with 'Error while vchan send buf, exiting' and /var/run/qubes/qrexec.B disappears.",
+      "suggested_fix": "Send and receive control-message bodies in pieces (write_vchan_all / read_vchan_all) on both sides, as commit dbc3ac8 already did for the agent->daemon direction only, or reject bodies larger than the ring before touching the vchan. Worth fixing upstream as a non-QSB bug: upstream advertises 65000-byte arguments (commit 662cbf0) that cannot actually cross a 4096-byte ring."
+    },
+    {
+      "id": "L2",
+      "lead": "After a qube's qrexec-agent reconnects, a policy child forked before the reconnect can complete a different, newer request that re-uses the same request id (SOCKET<fd>), wiring that client to the wrong service/target.",
+      "class": "reply-correlation flaw, defence in depth",
+      "file_lines": [
+        "daemon/qrexec-daemon.c:599-615",
+        "daemon/qrexec-daemon.c:1620-1625",
+        "agent/qrexec-agent.c:917-918",
+        "agent/qrexec-agent.c:665-687"
+      ],
+      "detail": "handle_agent_restart() forgets pending requests (pid = 0, policy_pending_max = -1) but leaves their children running. MSG_SERVICE_CONNECT is matched to a pending slot by the qube-chosen ident only, and a restarted agent hands out the same idents again. Reproduced with the real daemon over libvchan-socket: request 'old.Service+a' -> dom0 (allowed, slow), agent reconnect, request 'new.Service+b' -> vault with the same ident (policy would deny it); the new agent connection received MSG_SERVICE_CONNECT for that ident (artifacts/logs/it_daemon_stale.log).",
+      "why_rejected": "Every request on one daemon belongs to the same qube, and the connection that gets established is one that policy allowed for that qube, so a compromised qube gains nothing. Hurting an honest qube needs three things together: its agent restarts (only on an in-qube upgrade of qubes-core-qrexec in a TemplateVM/StandaloneVM or a manual restart - the unit has no Restart= and nothing a remote qube sends can trigger it), one of its requests to an attacker-controlled target is still in flight (the target can stall its own daemon handshake to hold it there), and a sensitive follow-up request lands on the same fd number. In the common template-update case the follow-up requests are data-free notifications to dom0. That does not meet the strict QSB bar (realistic exploitation in common installations). Only shown on the socket transport, not on Xen.",
+      "suggested_fix": "In handle_agent_restart() kill and reap the still-running policy children (or tag each pending slot with a per-connection generation and have the child present it), so a MSG_SERVICE_CONNECT from an earlier agent connection can never match."
+    },
+    {
+      "id": "L3",
+      "lead": "Out-of-bounds read of policy_pending[256] in the 'Connection with ident %s not requested' log line.",
+      "class": "1-element global over-read, dom0 log only",
+      "file_lines": [
+        "daemon/qrexec-daemon.c:603-613"
+      ],
+      "detail": "When no slot matches, the loop leaves i == policy_pending_max + 1 and the LOG() prints policy_pending[i].params.ident - the wrong entry in every case, and one element past the static array when all 256 slots are in use. A qube can keep 256 requests pending; the unmatched MSG_SERVICE_CONNECT must come from a dom0 client (e.g. the stale child of L2). UBSan on the real daemon: 'qrexec-daemon.c:611:13: runtime error: index 256 out of bounds for type struct _policy_pending[256]' (artifacts/logs/it_daemon_oob.log, t1_policy_pending_oob.log).",
+      "why_rejected": "Read only; the bytes go to /var/log/qubes/qrexec.<vm>.log in dom0 and are never sent to any qube. No memory is written and nothing attacker-visible is disclosed.",
+      "suggested_fix": "Log the ident received from the client (buf) instead of policy_pending[i]."
+    },
+    {
+      "id": "L4",
+      "lead": "NULL dereference in handshake_and_go() and permanent loss of the request slot when a dom0-targeted call has a service name longer than 255 bytes (upstream main / 4.4.x only).",
+      "class": "robustness / self denial of service",
+      "file_lines": [
+        "daemon/qrexec-daemon-common.c:528-531",
+        "daemon/qrexec-daemon-common.c:579",
+        "daemon/qrexec-daemon.c:822-823"
+      ],
+      "detail": "Commit 489e256 added 'cmd->cmdline' as an argument at line 579; when parse_qubes_rpc_command() returned NULL the per-request child crashes (UBSan: 'member access within null pointer of type const struct qrexec_parsed_command', artifacts/logs/it_daemon_nullderef.log). reap_children() then skips the slot because of 'if (!WIFEXITED(status)) continue;', so the slot is never freed and the qube never receives MSG_SERVICE_REFUSED. The same 'continue' leaks a slot for any child killed by a signal (e.g. the OOM killer), and a later child that re-uses the PID is then matched to the stale slot.",
+      "why_rejected": "Only the forked per-request child crashes, never the daemon. Reaching it needs a policy rule that allows a service name longer than 255 characters to dom0; no default rule can match such a name (all default rules name specific services). The effect is limited to the calling qube's own requests. Not present in 4.3.15.",
+      "suggested_fix": "Pass a fallback string when cmd is NULL; in reap_children() treat a signalled child like a failed one (send MSG_SERVICE_REFUSED if still pending and free the slot)."
+    },
+    {
+      "id": "L5",
+      "lead": "Forged MSG_CONNECTION_TERMINATED from a compromised agent releases vchan ports early and closes the dom0 client registered for the port.",
+      "file_lines": [
+        "daemon/qrexec-daemon.c:549-558",
+        "daemon/qrexec-daemon.c:1317-1336"
+      ],
+      "why_rejected": "The table only holds ports of connections in which the sending qube is itself a peer, and a vchan is bound by Xen to the two domain ids, so re-using a port number cannot cross-connect other qubes. connect_domain = 0xffffffff matches unused ports but their notify entry is always unset (terminate_client clears it). Worst case the qube ends its own connections or gets its own DispVM killed. The stateful fuzzer's invariant on stale notify entries never fired."
+    },
+    {
+      "id": "L6",
+      "lead": "A qube sets source_domain in MSG_TRIGGER_SERVICE4 (qrexec-client-vm --source-qube) to impersonate another qube in policy evaluation and in QREXEC_REMOTE_DOMAIN.",
+      "file_lines": [
+        "daemon/qrexec-daemon.c:1553-1577",
+        "daemon/qrexec-daemon.c:1011-1021",
+        "qrexec/policy/parser.py:1027-1045"
+      ],
+      "why_rejected": "The C daemon only forwards the sanitised string; the policy engine accepts it only if the named qube is a RemoteVM whose relayvm property is the real caller, otherwise the request is refused. A default installation has no RemoteVMs. The fallback path (qrexec-policy-exec) never passes the field. One inconsistency for the policy hunter (h02), non-default: for dom0 targets the reply carries no policy_source, so the dom0 service sees the relay's name while policy was evaluated for the RemoteVM."
+    },
+    {
+      "id": "L7",
+      "lead": "Shell, option or environment injection through the service descriptor, source name or requested target on the exec paths (exec_qubes_rpc2, login-shell wrapper, logger tag, policy-exec argv, policy-daemon request).",
+      "file_lines": [
+        "daemon/qrexec-daemon.c:861-879",
+        "daemon/qrexec-daemon.c:1244-1266",
+        "libqrexec/exec.c:63-220",
+        "libqrexec/open_logger.c:14-31"
+      ],
+      "why_rejected": "Every qube-controlled field is reduced to [A-Za-z0-9_.+-] (plus @ and : for targets) in the dom0 daemon before any use, so it cannot contain spaces, quotes, newlines or slashes. The command line is built in a fixed token order with the trusted user and source name; the shell wrapper is a constant script that only uses positional parameters; policy-exec is called after '--'; QREXEC* variables are stripped and re-created. A call from a qube always starts with 'QUBESRPC ', so the legacy 'bash -c' path cannot be reached. By design the argument may start with '-' and is passed as argv[1]; whether each individual service handles that safely is outside these C components (services belong to other hunters)."
+    },
+    {
+      "id": "L8",
+      "lead": "Memory corruption in the data-channel code (handle_remote_data_v2, handle_input_v2, write_stdin, buffer.c, process_io.c) or in the control parsers through lengths, short reads, sign conversion or missing NUL termination.",
+      "why_rejected": "Each length is checked against the allocated chunk before the read (remote.c:66-72), stdin buffering is bounded to one chunk, trigger messages are length-, NUL- and charset-checked before use, and replies to the qube are fully initialised (no dom0 memory disclosure). Confirmed by more than 260M fuzz executions of my own harnesses and 2200 hostile integration sessions under ASan+UBSan with no report."
+    },
+    {
+      "id": "L9",
+      "lead": "Double fetch or out-of-range ring geometry in libxenvchan as used by qrexec (dom0 is the vchan client for qube->dom0 calls and for the control channel).",
+      "why_rejected": "Ring orders are copied once into private state and range-checked (init.c:151-160); every index read from the shared page is masked with the private ring size and the available count is clamped (io.c:119-128, 289-307). A hostile peer can only stall the connection. Reviewed for the qrexec call patterns only; the vchan library itself belongs to another hunter."
+    },
+    {
+      "id": "L10",
+      "lead": "Smaller items checked and dismissed.",
+      "why_rejected": "(a) agent handle_service_refused(): 'if (sscanf(...))' is also true for EOF, so an empty ident closes an uninitialised fd number (agent/qrexec-agent.c:729) - the ident is the qube's own, same-qube only. (b) handle_agent_hello() echoes the agent's version instead of its own (daemon/qrexec-daemon.c:269-271) - compatibility only. (c) incompatible_protocol_error_message() calls system() (daemon/qrexec-daemon.c:221-232) - only the dom0-validated qube name and an integer are interpolated. (d) 'fd >= MAX_CLIENTS -> exit' and vchan-port exhaustion (daemon/qrexec-daemon.c:521-524, 509-515) - a qube can exhaust its own daemon, and a caller that policy allows can hold a target's ports for the 120 s connect timeout; availability only. (e) qrexec_execute_vm() leaves a created-but-unstarted DispVM behind when admin.vm.Start fails (daemon/qrexec-daemon-common.c:171-183) - resource leak only."
+    }
+  ],
+  "limits_of_this_audit": [
+    "Dynamic tests used libvchan-socket, not Xen; ring-size behaviour (L1) was established from the Xen source plus a read-only look at the live dom0 mappings, not by an end-to-end run.",
+    "The live lab runs 4.3.15; the audited snapshot is 4.4.2. The C differences are small and were diffed; only L4 is specific to 4.4.x.",
+    "Services invoked through qrexec (dom0 and qube side) and the Python policy engine were not audited here beyond what was needed to judge the C leads."
+  ],
+  "artifacts": {
+    "dir": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h01-qrexec-c/artifacts",
+    "sources": [
+      "src/t1_policy_pending_oob.c",
+      "src/it_daemon.py",
+      "src/it_data.py",
+      "src/it_data_c.py",
+      "src/h01_daemon_stateful_fuzzer.c",
+      "src/h01_remote_fuzzer.c",
+      "src/h01_parse_fuzzer.c",
+      "src/h01_gen_seeds.py",
+      "src/dom0_ro_check.sh"
+    ],
+    "logs": [
+      "logs/t1_policy_pending_oob.log",
+      "logs/it_daemon_boundary.log",
+      "logs/it_daemon_oob.log",
+      "logs/it_daemon_nullderef.log",
+      "logs/it_daemon_stale.log",
+      "logs/it_data_a.log",
+      "logs/it_data_b.log",
+      "logs/it_data_c.log",
+      "logs/dom0_gntdev_maps.txt"
+    ],
+    "build": "scratch/build-asan (clang 18, -fsanitize=address,undefined, BACKEND_VMM=socket), scratch/prefix (libvchan-socket e1da6da), scratch/up-qrexec (upstream clone incl. v4.3.15)"
+  },
+  "operational_note": "One of my read-only dom0 console commands had unbalanced quotes and left the shared serial console at a continuation prompt for a few minutes; I reset it with Ctrl-C under the hvc1 lock and confirmed it works again ('console-ok'). No dom0 or qube state was changed, but another agent's console command issued in that window may have timed out."
+}

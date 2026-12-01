@@ -1,0 +1,113 @@
+From 60f8cf999dc4f1d064edb32cb9b460cfbf4dace1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 21:26:03 +0000
+Subject: [PATCH] xen/blkback, xen/events: pin xenbus_device across IRQ and
+ deferred blkif teardown
+
+Hold a device reference via get_device(&dev->dev)/put_device(&dev->dev)
+for the lifetime of info->u.interdomain in events_base.c (released in
+delayed_free_irq() after the RCU grace period) and for backend_info->dev
+in xen-blkback (acquired in xen_blkbk_probe() and released in
+xen_blkif_free() after xen_blkif_disconnect() completes, or in
+xen_blkbk_remove() if blkif allocation failed).
+
+Additionally, check xenbus_dev_is_online(dev) under case
+XenbusStateUnknown in frontend_changed() so an untrusted guest cannot
+unilaterally unregister an online backend device while block I/O is in
+flight, disconnecting rings and switching to XenbusStateClosed instead.
+
+Fixes H10-01.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/block/xen-blkback/xenbus.c | 12 ++++++++++++
+ drivers/xen/events/events_base.c   | 11 +++++++++--
+ 2 files changed, 21 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/block/xen-blkback/xenbus.c b/drivers/block/xen-blkback/xenbus.c
+index 628611f..a38edd0 100644
+--- a/drivers/block/xen-blkback/xenbus.c
++++ b/drivers/block/xen-blkback/xenbus.c
+@@ -360,10 +360,13 @@ static int xen_blkif_disconnect(struct xen_blkif *blkif)
+ 
+ static void xen_blkif_free(struct xen_blkif *blkif)
+ {
++	struct xenbus_device *dev = blkif->be->dev;
++
+ 	WARN_ON(xen_blkif_disconnect(blkif));
+ 	xen_vbd_free(&blkif->vbd);
+ 	kfree(blkif->be->mode);
+ 	kfree(blkif->be);
++	put_device(&dev->dev);
+ 
+ 	/* Make sure everything is drained before shutting down */
+ 	kmem_cache_free(xen_blkif_cachep, blkif);
+@@ -564,6 +567,9 @@ static void xen_blkbk_remove(struct xenbus_device *dev)
+ 
+ 		/* Put the reference we set in xen_blkif_alloc(). */
+ 		xen_blkif_put(be->blkif);
++	} else {
++		put_device(&dev->dev);
++		kfree(be);
+ 	}
+ }
+ 
+@@ -658,6 +664,7 @@ static int xen_blkbk_probe(struct xenbus_device *dev,
+ 		return -ENOMEM;
+ 	}
+ 	be->dev = dev;
++	get_device(&dev->dev);
+ 	dev_set_drvdata(&dev->dev, be);
+ 
+ 	be->blkif = xen_blkif_alloc(dev->otherend_id);
+@@ -862,6 +869,11 @@ static void frontend_changed(struct xenbus_device *dev,
+ 		fallthrough;
+ 		/* if not online */
+ 	case XenbusStateUnknown:
++		if (xenbus_dev_is_online(dev)) {
++			xen_blkif_disconnect(be->blkif);
++			xenbus_switch_state(dev, XenbusStateClosed);
++			break;
++		}
+ 		/* implies xen_blkif_disconnect() via xen_blkbk_remove() */
+ 		device_unregister(&dev->dev);
+ 		break;
+diff --git a/drivers/xen/events/events_base.c b/drivers/xen/events/events_base.c
+index 9478fae..6325b3c 100644
+--- a/drivers/xen/events/events_base.c
++++ b/drivers/xen/events/events_base.c
+@@ -315,12 +315,17 @@ static void delayed_free_irq(struct work_struct *work)
+ 	struct irq_info *info = container_of(to_rcu_work(work), struct irq_info,
+ 					     rwork);
+ 	unsigned int irq = info->irq;
++	struct xenbus_device *dev = (info->type == IRQT_EVTCHN) ?
++				    info->u.interdomain : NULL;
+ 
+ 	/* Remove the info pointer only now, with no potential users left. */
+ 	set_info_for_irq(irq, NULL);
+ 
+ 	kfree(info);
+ 
++	if (dev)
++		put_device(&dev->dev);
++
+ 	xen_irq_free_desc(irq);
+ }
+ 
+@@ -356,9 +361,11 @@ static int xen_irq_info_evtchn_setup(struct irq_info *info,
+ 	int ret;
+ 
+ 	ret = xen_irq_info_common_setup(info, IRQT_EVTCHN, evtchn, 0);
+-	info->u.interdomain = dev;
+-	if (dev)
++	if (dev) {
++		get_device(&dev->dev);
+ 		atomic_inc(&dev->event_channels);
++	}
++	info->u.interdomain = dev;
+ 
+ 	return ret;
+ }
+-- 
+2.43.0
+

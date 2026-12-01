@@ -1,0 +1,85 @@
+{
+  "reviewer": "v03-gui-daemon (independent C/Python reviewer, disprove-first)",
+  "reviewed_sources": [
+    "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-gui-daemon/gui-daemon/xside.c",
+    "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-gui-daemon/gui-daemon/xside.h",
+    "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-gui-daemon/qubesguidaemon/mic.py",
+    "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-gui-common/include/qubes-gui-protocol.h",
+    "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-gui-daemon/gui-common/txrx-vchan.c",
+    "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-gui-daemon/pulse/pacat-simple-vchan.c",
+    "/srv/qubes-lab/repos/qubes-gui-daemon (git: v4.3.18 == 1fec627, v4.3.19 == 629410a, origin/main == 9d1dc96)",
+    "/srv/qubes-lab/repos/qubes-core-admin/qubes/vm/adminvm.py (untrusted_qdb 335-341)",
+    "/srv/qubes-lab/repos/qubes-core-admin/qubes/ext/audio.py (property-set:audiovm dynamic switch)",
+    "xfwm4-4.18.0 upstream src/client.c clientUnframe() (gitlab.xfce.org)",
+    "live dom0: qubes-gui-daemon-4.3.18-1.fc41.x86_64, xfwm4-4.18.0-4.fc41.x86_64 (rpm -q)",
+    "live dom0: rpm --eval %{optflags} = '-O2 -g' (no -ftrivial-auto-var-init)",
+    "live dom0 default panel config /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml (plugin-6 = systray)"
+  ],
+  "cross_checks_vs_upstream_main": "None of do_shm_update, moveresize_vm_window, force_on_screen, process_xevent_mapnotify, process_xevent_configure, handle_map, handle_dock, handle_shmimage, handle_window_dump, handle_configure_from_vm, or mic.py on_property_set differ between tag v4.3.18 and origin/main (git diff shows only clipboard-image and audio-input-request watcher additions). v4.3.19 is a version-bump only commit and is an ancestor of main. So all 4 candidates are UNPATCHED in the live dom0 build (4.3.18), in v4.3.19, and in current upstream main.",
+  "findings": [
+    {
+      "id": "H03-01",
+      "verdict": "CONFIRMED_QSB",
+      "severity": "high",
+      "title": "Colored-frame (border) bypass on override_redirect windows via 1x1 WINDOW_DUMP clamp + interior-only SHMIMAGE",
+      "summary": "CONFIRMED. qubes-guid is the only entity that paints the mandatory colored frame on override_redirect windows (mkwindow() creates the X11 window with border_width=0 and background_pixel; xside.c:372-379). do_shm_update() (xside.c ~2488-2714) clamps the update rectangle to image_width/image_height when a SHM segment is attached, and returns early without reaching the XDrawRectangle frame loop whenever the clamped rectangle is empty (w <= border_width - x etc., ~2641-2667) or when the update is interior-only (if (!do_border) return; ~2705). A compromised qube sends MSG_WINDOW_DUMP(1x1, 1 grant ref) before MSG_MAP: handle_window_dump() has no is_mapped check and accepts 1 page for 1x1 (img_data_size 4096 >= 4), so handle_map()'s pre-map do_shm_update(0,0,W,H) and the mapping Expose(0,0,W,H) both clamp to 1x1 and return at line ~2642 without drawing any frame. Then MSG_WINDOW_DUMP(WxH) + MSG_SHMIMAGE(2,2,W-4,H-4) blits the full attacker image with do_border == false, leaving a completely borderless popup indistinguishable from a dom0 window. Re-sending the 1x1 dump afterwards makes any later Expose also early-return while the blitted pixels persist, so the frame never appears. This is exactly the impact class of QSB-072 ('create a window without Qubes' externally enforced colored frame ... trick users into entering secrets'). Verified: code path line-by-line in v4.3.18 == main; scratch test_border_invariant.c faithfully models do_shm_update (verbatim logic) and reproduces 0/1264 red border pixels pre-fix vs 1264/1264 post-fix under Xvfb; re-run independently with rc=0.",
+      "disproof_attempts": [
+        "Could MSG_WINDOW_DUMP(1x1) be rejected? No: handle_window_dump/handle_mfndump only bound dims to MAX_WINDOW_WIDTH/HEIGHT and require img_data_size >= w*h*4; 1 grant page (4096 >= 4) attaches cleanly; no is_mapped requirement; qubes_xcb_send_xen_fd -> shmoverride attaches without damage/expose.",
+        "Could handle_map draw the frame another way? No: the only frame painter is do_shm_update's XDrawRectangle loop; with image 1x1 the first border guard 'if (w <= border_width - x) return;' exits before it. XMapWindow Expose(0,0,W,H) hits the same path. WM ignores override_redirect windows.",
+        "Could MSG_SHMIMAGE(2,2,W-4,H-4) set do_border? No: x==2 not < border_width(2), right==W-2 == right_allowed, y==2, bottom==H-2 == bottom_allowed -> do_border stays false; after the SHM blit 'if (!do_border) return;' skips the frame.",
+        "Could a later Expose restore the frame and defeat the attack? Only a full-window Expose while a full-size dump is attached would redraw the frame; the attacker re-sends MSG_WINDOW_DUMP(1x1) after SHMIMAGE, making every future do_shm_update clamp to 1x1 and early-return while previously blitted pixels remain (detach/attach does not damage the drawable).",
+        "Is it already fixed/known? diff v4.3.18..origin/main shows zero changes in do_shm_update; QSB-072/073 were different root causes (override_redirect state inconsistency / race). EXCLUSIONS not applicable; no upstream fix exists.",
+        "Is the test model faithful? test_border_invariant.c reproduces do_shm_update logic verbatim incl. border_width=2, clamp and early returns; independently re-run: PRE-FIX 0/1264, POST-FIX 1264/1264 red border pixels."
+      ],
+      "real_code_evidence": "xside.c mkwindow 372-379 (border 0 + background); do_shm_update 2488-2714: clamp to image dims 2523-2529, early returns 'if (w <= border_width - x) return;' ~2641, 'if (right_allowed <= x) return;' ~2650, 'if (h <= border_width - y) return;' ~2657, 'if (bottom_allowed <= y) return;' ~2665, 'if (!do_border) return;' ~2705, XDrawRectangle loop ~2708-2712; handle_map pre-map do_shm_update 3787-3795; handle_shmimage passes raw x,y,w,h 3135-3152; handle_window_dump sets image dims and attaches with no is_mapped check 4108-4137; put_shm_image is a raw xcb_shm_put_image blit (xside.h:313-340), no frame drawing."
+    },
+    {
+      "id": "H03-02",
+      "verdict": "DOWNGRADED",
+      "severity": "low-medium",
+      "title": "Stale _NET_FRAME_EXTENTS subtracted for override_redirect windows in moveresize_vm_window()",
+      "summary": "MECHANISM CONFIRMED but impact overstated for QSB purposes. moveresize_vm_window() (xside.c:2019-2077) queries _NET_FRAME_EXTENTS on vm_window->local_winid whenever !is_docked, without checking override_redirect or local_frame_winid, and subtracts extents[0]/extents[2]. xfwm4-4.18.0 clientUnframe() (verified in upstream src/client.c and in the dom0 binary disassembly) deletes _NET_WM_STATE/_NET_WM_DESKTOP/_NET_WM_ALLOWED_ACTIONS but NOT _NET_FRAME_EXTENTS, so a window mapped as decorated, unmapped, and remapped override_redirect keeps stale extents. With real constants (override_redirect_padding == 0, xside.c:470; xfwm4 extents [2,2,28,2]; work_y=28) a guest requesting (0,0) gets force_on_screen -> (0,28) and moveresize -> X position (-2,0): the window covers panel rows 0..27 and its left 2px colored frame sits off-screen (x=-2..-1); the test model matches the real code (padding=0) and reproduces (-2,0) pre-fix. However: the frame remains visible on the top/right/bottom sides, only part of the panel width is covered (the window is as wide as the VM requests, max 90% of workarea), the trigger requires a previously-decorated window state, and a trusted dom0 attacker-model of 'spoofing the panel' is weakened by the remaining visible frame. Real bug worth fixing upstream (defense-in-depth / workarea-enforcement bypass + guid-X position desync), but does not by itself meet the strict QSB bar (QSB-073 precedent involved fully moving the unspoofable frame off-screen via a race; here 3 sides remain).",
+      "disproof_attempts": [
+        "Does xfwm4 really leave _NET_FRAME_EXTENTS after unframe? Verified in xfwm4-4.18.0 source clientUnframe(): only NET_WM_STATE/NET_WM_DESKTOP/NET_WM_ALLOWED_ACTIONS are XDeleteProperty'd; disassembly of live dom0 /usr/bin/xfwm4 shows the same 3 consecutive XDeleteProperty calls in the unframe path and exactly one _NET_FRAME_EXTENTS string in the binary (used by setNetFrameExtents).",
+        "Is the test's padding constant right? YES - xside.c:470 'static const int override_redirect_padding = 0;' matches the test model; with padding=2 the result would have been (-2,2) instead, so I recomputed manually and confirmed (-2,0) for requested (0,0) and extents [2,2,28,2].",
+        "Could process_xevent_configure pull the window back? It recomputes force_on_screen on the (-2,0) event, sets vm_window->(x,y)=(0,28), moveresize yields (-2,0) again -> XMoveResizeWindow no-op, no further ConfigureNotify; stable. (XmapWindow typically does not even emit ConfigureNotify; either way stable.)",
+        "Is it a QSB? Border still visible on 3 sides, panel coverage partial, needs prior framed state and a specific map/unmap/remap sequence; downgraded vs the claimed 'medium/in-threat-model' to a non-QSB hardening bug."
+      ],
+      "real_code_evidence": "xside.c moveresize_vm_window 2019-2077 (unconditional XGetWindowProperty(frame_extents) at 2032-2047, subtraction x-=frame_extents[0], y-=frame_extents[2]); override_redirect_padding == 0 at line 470; handle_map 3778-3803 (force_on_screen then moveresize only if moved); handle_configure_from_vm 2313-2395 (moveresize unconditionally on conf_changed); process_xevent_configure 2245-2310; xfwm4 4.18.0 client.c clientUnframe 2064-2140 (no deletion of _NET_FRAME_EXTENTS)."
+    },
+    {
+      "id": "H03-03",
+      "verdict": "DOWNGRADED",
+      "severity": "low",
+      "title": "Uninitialized transient_for in process_xevent_mapnotify() leaks 4 bytes of qubes-guid stack to the guest",
+      "summary": "MECHANISM CONFIRMED, severity/impact downgraded (real minor info leak, not QSB). process_xevent_mapnotify() (xside.c:2740-2760) declares 'struct msg_map_info map_info;' uninitialized, sets only map_info.override_redirect, and write_message() (txrx.h:32-34) serializes sizeof(map_info)=8 bytes (two uint32_t, no padding) to the guest over vchan; transient_for (offset 0) carries 4 bytes of dom0 qubes-guid stack residue. Reachable by default: a compromised qube sends MSG_CREATE + MSG_DOCK; handle_dock (xside.c:3822-3834) sets is_docked=1 (is_mapped stays 0 because handle_map rejects docked windows); the default Qubes 4.3 dom0 panel includes the xfce4-panel systray plugin (verified in /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml plugin-6='systray'), which owns _NET_SYSTEM_TRAY_S0, embeds the window, and process_xevent_xembed (2851-2860) XMapWindow()s it -> MapNotify -> is_mapped==0 && is_docked==1 -> else branch writes the uninitialized struct. The live dom0 build (qubes-gui-daemon-4.3.18-1.fc41) is compiled with plain '-O2 -g' (rpm --eval %{optflags}), no -ftrivial-auto-var-init anywhere in the build files, so the uninitialized read ships in the binary. MSan (track-origins) flags 'Uninitialized bytes in write' at map_info; native -O2 build leaks 0xdeadbeef stack residue. Real bug, trivially fixable (zero-init), worth upstreaming; but 4 bytes/event of nondeterministic stack data with no demonstrated exploitation does not meet the QSB bar.",
+      "disproof_attempts": [
+        "Could write_message send fewer than 8 bytes? No: write_message macro sends sizeof(struct) and struct msg_map_info is exactly two uint32_t (qubes-gui-protocol.h:186-189), no padding.",
+        "Could the compiler zero-init it? Fedora/Qubes optflags are '-O2 -g' only (checked live via dom0-exec rpm --eval %{optflags}); no -ftrivial-auto-var-init in the spec or Makefiles; binary has no such flag string.",
+        "Is the dock path reachable in default Qubes 4.3? Verified default panel config has the systray plugin (XEmbed tray owner) and handle_dock docks any window created by any qube; process_xevent_xembed maps on XEMBED_EMBEDDED_NOTIFY; is_mapped stays 0 forever for docked windows.",
+        "Is it a QSB? Downgraded: 4 bytes of stack residue per event, no memory-corruption primitive in gui-daemon to chain with, no demonstrated real-world impact; classic compiler-catchable uninit bug -> fix upstream, label non-QSB."
+      ],
+      "real_code_evidence": "xside.c process_xevent_mapnotify 2740-2760 ('struct msg_map_info map_info; map_info.override_redirect = attr.override_redirect; ... write_message(g->vchan, hdr, map_info);'); txrx.h:32-34 write_message macro; qubes-gui-protocol.h:186-189 struct layout; xside.c handle_dock 3822-3834, process_xevent_xembed 2851-2860; dom0 optflags '-O2 -g'."
+    },
+    {
+      "id": "H03-04",
+      "verdict": "DOWNGRADED",
+      "severity": "low-medium",
+      "title": "mic.py migrates untrusted AudioVM QubesDB value into dom0 QubesDB on audiovm switch",
+      "summary": "MECHANISM CONFIRMED, but QSB bar not met (attacker is the compromised AudioVM, which is already inside the audio trust domain; impact requires non-default setup + specific user action + dom0 mic hardware). mic.py on_property_set (property-set:audiovm) reads oldvalue.untrusted_qdb['/audio-input-config/<vm>'] and writes it into newvalue.untrusted_qdb; for newvalue == dom0, AdminVM.untrusted_qdb is qubesdb.QubesDB('dom0') (qubes-core-admin qubes/vm/adminvm.py:335-341), i.e. dom0's own QubesDB. dom0's pacat-simple-vchan watches /audio-input-config/<vm> (pacat-simple-vchan.c:1010, control_socket_callback/is_rec_allowed_from_qdb) and enables the recording stream when the value is '1'. Any qube can write arbitrary keys in its own QubesDB, so a compromised sys-audio plants '/audio-input-config/work=1'; when the admin switches work's audiovm from sys-audio back to dom0 while running (qvm-prefs work audiovm dom0), mic.py copies the forged '1' into dom0's QubesDB and dom0's pacat streams dom0's mic to work without any qvm-device mic attach consent. on_device_list_attached_mic (mic.py:102-120) equally trusts the untrusted value for 'qvm-device mic list' output. Real design flaw (untrusted QubesDB treated as authorization state; missing property-reset:audiovm handler), worth fixing; NOT QSB: a compromised AudioVM can already record mic traffic itself, the attack only persists configuration into dom0 after an explicit admin switch, and dom0 typically has no mic hardware once the mic was moved to sys-audio.",
+      "disproof_attempts": [
+        "Does AdminVM have untrusted_qdb and is it dom0's own QubesDB? Yes: adminvm.py:335-341 returns qubesdb.QubesDB('dom0'), the same daemon dom0's pacat-simple-vchan reads (qdb_open(NULL)).",
+        "Is on_property_set actually fired for a running VM? Yes: qubesd fires property-set:audiovm on qvm-prefs; qubes-core-admin qubes/ext/audio.py registers the same event and implements the dynamic switch (qvm-start-daemon restarts pacat for the new audiovm incl. dom0).",
+        "Does pacat really enable capture from that key? Yes: setup_control builds /audio-input-config/%s, qdb_watch fires control_socket_callback -> is_rec_allowed_from_qdb -> rec_allowed=1 -> connect_disconnect_rec_stream_locked enables the recording stream.",
+        "Is it a QSB? Downgraded: attacker = compromised AudioVM already trusted with audio; escalation requires non-default sys-audio, admin switching audiovm back to dom0 while the VM runs, and a mic source present in dom0; otherwise the copied '1' has no audio to capture. Defense-in-depth hardening bug, non-QSB."
+      ],
+      "real_code_evidence": "mic.py on_device_list_attached_mic 102-120 (trusts audiovm.untrusted_qdb.read), on_property_set 205-242 (copies oldvalue.untrusted_qdb value to newvalue.untrusted_qdb; no property-reset:audiovm handler); qubes-core-admin qubes/vm/adminvm.py:335-341; pacat-simple-vchan.c:997-1024 (qdb_config_path /audio-input-config/<name>, qdb_watch) and 913-938/940-980 (is_rec_allowed_from_qdb, control_socket_callback enabling rec stream); qubes/ext/audio.py property-set:audiovm dynamic switch handler."
+    }
+  ],
+  "notes_for_publication": [
+    "H03-01 is the only QSB candidate; before reporting upstream it still needs the end-to-end live demonstration required by the workspace claim bar (live trace on Qubes 4.3.2 latest+security-testing with a real VM: pre-fix tcpdump/XGetImage showing zero colored-frame pixels on a 200x120 OR window, post-fix full frame), since the current evidence is exact code-path verification + faithful Xvfb model.",
+    "H03-02, H03-03, H03-04 are real bugs to fix and report as non-QSB hardening/robustness findings (folder advisories/02-outside-threat-model-worth-fixing) with the demonstrated PoCs and exact verify steps.",
+    "Do not contact the Qubes security team for H03-02/H03-03/H03-04 as QSBs; submit them as ordinary bug reports/fixes.",
+    "All four are present identically in live dom0 qubes-gui-daemon-4.3.18-1.fc41, in v4.3.19, and in upstream origin/main (9d1dc96) - none are already patched."
+  ]
+}

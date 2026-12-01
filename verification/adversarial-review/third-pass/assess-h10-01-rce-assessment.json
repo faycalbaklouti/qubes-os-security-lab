@@ -1,0 +1,121 @@
+{
+  "agent_id": "assess-h10-01-rce",
+  "finding_id": "H10-01",
+  "title": "xen-blkback + events_base.c struct xenbus_device use-after-free: defensive exploitability-feasibility and XSA/QSB severity risk assessment",
+  "date": "2026-12-01",
+  "scope_notice": "DEFENSIVE assessment only. Conceptual architectural and mitigation risk analysis. No exploit code, no heap-spray scripts, no weaponization, no live triggering of the UAF on dom0. All dom0 access was strictly READ-ONLY.",
+  "target": {
+    "dom0_kernel": "kernel-6.18.64-1.qubes.fc41.x86_64 (verified live: Linux dom0 6.18.64-1.qubes.fc41.x86_64 #1 SMP PREEMPT_DYNAMIC Nov 24 2026)",
+    "source_tree": "/srv/qubes-lab/tcb/linux-6.18.63 (+ qubes-linux-kernel 6.18.64 patch series; struct layout computed from linux-6.18.63 headers configured with the live dom0 /boot/config-6.18.64-1.qubes.fc41.x86_64)",
+    "dom0_type": "Xen PV dom0 (CONFIG_XEN_PV_DOM0=y), 16 vCPUs, xen_blkback loaded (module, 72 refs), 4 xendev objects verified live (backend/vbd/1/51712 etc.)"
+  },
+  "object_geometry": {
+    "sizeof_struct_xenbus_device_bytes": 984,
+    "allocation": "kzalloc(sizeof(*xendev) + stringlen) in xenbus_probe_node() (drivers/xen/xenbus/xenbus_probe.c:526); live nodename 'backend/vbd/1/51712' (17 chars) + 'vbd' -> stringlen=22 -> request 1006 bytes -> kmalloc-1k class",
+    "cache": "CONFIG_RANDOM_KMALLOC_CACHES=y: one of 16 kmalloc-1k buckets (kmalloc-1k + kmalloc-rnd-01..15-1k), chosen per-callsite by hash_64(caller ^ random_kmalloc_seed, 4) -- verified live: 15 kmalloc-rnd-*-1k clones present, RANDOM_KMALLOC_CACHES_NR=15 in 6.18 slab.h",
+    "slab_geometry_live": "kmalloc-1k object_size=1024, objs_per_slab=32, skip_kfence=0",
+    "field_offsets": {
+      "devicetype": 0, "nodename": 8, "otherend": 16, "otherend_id": 24,
+      "otherend_watch": "32..80", "dev(device 784B)": "80..864",
+      "dev_kobj_name": 80, "dev_kobj_ktype": 120, "dev_kobj_kref": 136,
+      "dev_type": 168, "dev_bus": 176, "dev_driver": 184, "dev_release": 816,
+      "state": 864, "down_completion": 872, "work": 904, "reclaim_sem": 936,
+      "event_channels_atomic_t": 960, "events_atomic_t": 964,
+      "spurious_events_atomic_t": 968, "jiffies_eoi_delayed_atomic_t": 972,
+      "spurious_threshold_uint": 976
+    },
+    "tail_string_buffer": "inline NUL strings (nodename, devicetype) occupy bytes ~984..1006 inside the same 1024-byte slot"
+  },
+  "primitive_catalog": {
+    "W1_events_inc": {
+      "site": "handle_irq_for_port(), drivers/xen/events/events_base.c:1686-1689",
+      "operation": "atomic_inc(&dev->events): 4-byte WRITE (+1) at offset 964 of freed object, hardirq context",
+      "repeatability": "one increment per event-channel notification; guest can inject arbitrarily via EVTCHNOP_send on its own end of the still-open interdomain port; effectively UNBOUNDED while IRQ remains bound",
+      "post_free_reachable": "YES. The -EBUSY path in xen_blkif_disconnect() skips unbind_from_irqhandler(); the evtchn stays open and (after the scheduler loop final xen_irq_lateeoi, blkback.c:599-601) unmasked",
+      "alignment_note": "offset 964 = bytes 4..7 of the 8-byte-aligned cell at 960; hitting an 8-byte pointer field at 960 +1s its HIGH 32 bits (pointer += 2^32 -> wild deref, DoS-class)"
+    },
+    "W2_event_channels_dec": {
+      "site": "__unbind_from_irq(), events_base.c:983-986, reached from deferred xen_blkif_free() -> xen_blkif_disconnect() -> unbind_from_irqhandler()",
+      "operation": "atomic_dec(&dev->event_channels): 4-byte WRITE (-1) at offset 960, once per ring queue",
+      "repeatability": "NrQueues per trigger (verified live: 2 queues/VBD, 3-4 VBDs/qube; up to 16 on max-config); guest controls trigger rate by re-arming other VBDs",
+      "post_free_reachable": "YES. Runs after last in-flight BIO completes, via xen_blkif_deferred_free work item; xendev is already freed at this point"
+    },
+    "W3_spurious_path": {
+      "site": "xen_irq_lateeoi_locked(), events_base.c:607-631: read dev->spurious_threshold (offset 976); conditional atomic_inc(&dev->spurious_events) (968); conditional atomic_add(delay <= HZ=1000, &dev->jiffies_eoi_delayed) (972)",
+      "post_free_reachable": "NO (refined vs. original report). xen_irq_lateeoi() is only called from the per-ring xenblkd kernel thread (blkback.c:600); disconnect kthread_stop()s all xenblkd threads BEFORE the kfree() in device_unregister() completes. Post-free events only execute handle_irq_for_port -> generic_handle_irq -> xen_blkif_be_int -> blkif_notify_work (wake_up of a dead waitqueue, benign)",
+      "note": "the strong atomically-added attacker-influenced value (delay up to 1000) at offset 972 is therefore NOT part of the post-free primitive set"
+    },
+    "R1_error_path_reads": {
+      "site": "xenbus_unmap_ring_pv() error paths (xenbus_dev_error: dev->nodename @8 and device fields via printk); __end_block_io_op() BLK_STS_NOTSUPP branch (blkback.c:1040-1056) -> xen_blkbk_flush_diskcache()/xen_blkbk_barrier() -> xenbus_printf(dev->nodename) + dev_warn(&dev->dev) reading dev.kobj.name @80, dev.driver @184, dev.bus @176, dev.type @168",
+      "post_free_reachable": "CONDITIONAL/WEAK. xenbus_dev_error only on unmap failure (normally succeeds); BLK_STS_NOTSUPP requires the backing block device to reject flush/barrier (qubes_dom0 LVM supports flush) -- not expected on default-install disks"
+    },
+    "F1_function_pointer_calls": {
+      "post_free": "NONE. No post-free path performs an indirect call through a function pointer loaded from the freed object. put_device() dev->release (offset 816 -> xenbus_dev_release) is invoked BEFORE the free (it IS the free). dev_warn only reads formatting pointers (data reads, no calls)",
+      "sysfs_stat_show": "safe: device_del() removes sysfs attributes before put_device(); kernfs active references make post-free activation fail"
+    }
+  },
+  "backend_info_lifetime": {
+    "question": "Is struct backend_info *be ALSO freed early (second UAF) or kept alive while blkif drains?",
+    "answer": "kept alive during the drain window: xen_blkbk_remove() (xen-blkback/xenbus.c:545-568) never frees be; be is freed only at the END of the deferred xen_blkif_free() (xenbus.c:365-366, kfree(be->mode); kfree(be)) AFTER the final successful xen_blkif_disconnect(). dev_set_drvdata NULLs the link early, so post-remove sysfs paths cannot reach be. Therefore be itself is NOT a second UAF object in the drain window; however be->dev DANGLES (points to the freed struct xenbus_device) and is dereferenced by (a) the deferred disconnect via xenbus_unmap_ring_vfree(blkif->be->dev, ring->blk_ring) and (b) the BLK_STS_NOTSUPP completion branch via ring->blkif->be->dev. The dangling be->dev use is an in-object POINTER READ (be still valid) followed by reads of the freed object (offset-8 nodename, device sub-fields) -- read-class primitive, plus W2 write",
+    "be_cache_note": "be is ~80 bytes (kzalloc -> kmalloc-96 class), a different cache than the victim; not directly relevant to the reclaim problem"
+  },
+  "timing_window": {
+    "mechanism": "guest writes '0'/garbage to its own /local/domain/<domid>/device/vbd/<vdev>/state (ACL verified live: n<domid>,r0) or deletes the node -> xenwatch_thread -> xenbus_otherend_changed -> frontend_changed(dev, XenbusStateUnknown) -> device_unregister() -> xen_blkbk_remove() -> xen_blkif_disconnect() returns -EBUSY (inflight>0, threads stopped) -> put_device() -> kref 1->0 -> xenbus_dev_release() -> synchronous kfree (CONFIG_DEBUG_KOBJECT unset, verified live)",
+    "width": "from kfree() until last pending BIO drains: bounded by hardware completion of up to ~(XEN_BLKIF_REQS_PER_PAGE * nr_ring_pages) requests (up to 512) pending at the trigger instant. Milliseconds on idle NVMe; hundreds of ms to seconds on loaded/thin/QCOW2/slow backing; the guest saturates queue depth right before triggering (fio --iodepth=64+) to widen it",
+    "interrupt_flow": "post-stop the IRQ remains bound and was left unmasked by the final xen_irq_lateeoi() when the ring was last drained; in practice the guest submits deep I/O (backend consumes, EOI-unmask executes), then immediately writes state=0 while >=1 BIO is still in flight; subsequent EVTCHNOP_send storms deliver interrupts into the freed-object window deterministically (no race-winning required for W1, only incidental timing for W2)",
+    "rearm_loop": "guest repeats across its 3-4 VBDs and, if it can reconnect/re-enumerate (toolstack-dependent), indefinitely"
+  },
+  "reclaim_analysis": {
+    "post_free_state": "CONFIG_INIT_ON_FREE_DEFAULT_ON=y: the 1006-byte object is ZEROED at free; stray W1/W2 counter ops into the still-free slot corrupt only zeros (silent, benign) UNTIL the slot is reallocated",
+    "bucket_confinement": "RANDOM_KMALLOC_CACHES_NR=15 + KMALLOC_NORMAL = 16 kmalloc-1k buckets; bucket = hash_64(callsite ^ boot-random seed) & 15. The victim kzalloc from xenbus_probe_node() lands in ONE fixed (per-boot, unknown-to-guest) bucket; any other callsite hits that bucket with probability 1/16",
+    "guest_triggerable_dom0_kmalloc1k": {
+      "verified_same_callsite": "xenbus_probe_node() re-entry (another backend device creation) would be a deterministic same-bucket re-fill, but backend device creation is TOOLSTACK-driven, not guest-triggerable -- NOT available to a lone compromised qube",
+      "plausible_cross_callsite": "[bio-adjacent large-biovec + storage-stack buffers driven by guest I/O, xenstore message buffers (verified SMALL: watch-event paths ~<128B -> wrong size class), assorted 512B-1KB network/storage structures]; NO single deterministic guest-reachable content-fill primitive in kmalloc-1k was pinned in this assessment -- this is the principal open prerequisite for any escalation beyond corruption/DoS",
+      "statistical_spray": "spraying k distinct callsites covers the victim bucket with P = 1 - (15/16)^k (94% at k=44); blind (guest has no dom0 memory read), hours-scale runtime, noisy"
+    },
+    "useful_target_fields": "exploitation beyond DoS requires a kmalloc-1k object with a security-relevant INT-typed field at offset 960 (refcount/uid/len/flags) for W2 (-1 x2..16) or at 964 for W1 (+1, unbounded). Pointer fields at those offsets degrade to wild-pointer DoS (see alignment_note). No candidate object field pair was enumerated or verified in this assessment"
+  },
+  "live_dom0_mitigation_matrix": {
+    "CONFIG_SLAB_FREELIST_RANDOM": "y -- perturbs slot order in freelist; slows deterministic slot landing",
+    "CONFIG_SLAB_FREELIST_HARDENED": "y -- freelist pointer obfuscation; blocks naive freelist-poison follow-ons",
+    "CONFIG_RANDOM_KMALLOC_CACHES": "y (NR=15) -- 1/16 cross-callsite bucket confinement; main anti-reclaim barrier",
+    "CONFIG_INIT_ON_FREE_DEFAULT_ON": "y -- frees are zeroed; pre-reuse window benign",
+    "CONFIG_INIT_ON_ALLOC_DEFAULT_ON": "y -- allocations start zeroed (owner fills content afterwards; counter-write primitive valid post-init)",
+    "CONFIG_SLAB_BUCKETS": "y (zeroing free of sensitive kmem_buckets objects; unrelated to this victim)",
+    "CONFIG_KFENCE": "y, sample_interval=100ms, non-deferrable; PROBABILISTIC detection only: if the victim slot happens to be a KFENCE-pool object, the UAF is caught+reported; per-allocation odds tiny; and a KFENCE fault is NON-FATAL here",
+    "CONFIG_KASAN": "NOT SET (stock production dom0) -- the UAF is SILENT: no KASAN splat, no panic",
+    "panic_on_warn": "0 (live /proc/sys) -- UBSAN/KFENCE reports never panic",
+    "warn_limit_oops_limit": "0 (disabled) / 10000",
+    "CONFIG_UBSAN": "y (bounds/shift; non-trap) -- reporting only",
+    "CONFIG_DEBUG_KOBJECT": "NOT SET -- kref drop to kfree() is SYNCHRONOUS on xenwatch_thread (makes UAF immediately reachable, not delayed)",
+    "CONFIG_RANDOMIZE_BASE": "y -- KASLR on; PV dom0 kernel text randomized; guest has no kernel address leak",
+    "CONFIG_CFI_CLANG": "NOT SET -- no forward-edge CFI (lowers the bar for hypothetical chains that reach an indirect call; none demonstrated here)",
+    "CONFIG_HARDENED_USERCOPY": "y",
+    "other": "CONFIG_VMAP_STACK=y; CONFIG_DEBUG_LIST=y; CONFIG_PREEMPT=y/PREEMPT_DYNAMIC"
+  },
+  "h09_01_interaction": "H09-01 leaks DOM0 USERSPACE (qubesd) ASLR only. It does NOT leak kernel KASLR or any dom0 kernel/VMAP/physmap address, and even a full kernel KASLR leak would not by itself upgrade this primitive set: the W1/W2 counter writes are BLIND (no address knowledge required) but are constrained to +1/-1 on 4-byte cells inside a 1/16-confined bucket; RCE escalation needs separate content/control primitives this bug does not provide. Conclusion: no meaningful synergy",
+  "adversarial_skeptical_review": [
+    {"claim": "guest => dom0 RCE realistic", "verdict": "NOT SUPPORTED. Proven: deterministic guest-triggered dom0 heap UAF (ASan-verified class + line-by-line source + live ACL/config). Post-free primitives are two 4-byte counter writes (inc @964, dec @960) plus weak conditional error-path reads. NO post-free indirect call, NO attacker-controlled pointer write, NO free-of-controlled-pointer, NO info-leak oracle (guest cannot read dom0 memory). Escalation requires (a) same-1/16-bucket reclaim by a useful object, (b) an INT-typed sensitive field exactly at 960/964, (c) a follow-on chain -- none demonstrated"},
+    {"claim": "window too narrow / needs lucky race", "verdict": "REFUTED. Window is guest-extensible (queue-depth saturation; hundreds of ms realistically) and W1 requires only that the IRQ stay bound+unmasked, which the -EBUSY skip guarantees; state=0 write and EVTCHNOP_send storm are fully serialized by the guest; no hard race"},
+    {"claim": "KFENCE/UBSAN/SLUB_DEBUG will stop or loudly detect this", "verdict": "PARTIALLY REFUTED. Stock kernel: KASAN off -> silent. KFENCE(100ms sampling, 255 objects) catches a vanishingly small fraction and is NON-FATAL (panic_on_warn=0, warn_limit disabled): report-only, execution continues. slub_debug is compiled but not enabled at boot. Best realistic defense-in-depth outcome is an occasional kfence report, not prevention"},
+    {"claim": "INIT_ON_FREE neuters the UAF", "verdict": "REFUTED for the exploit-relevant phase: it only sanitizes the free-slot phase; after reclaim the cell is re-initialized by the object owner and W1/W2 then modify live fields"},
+    {"claim": "RANDOM_KMALLOC_CACHES kills reclaim", "verdict": "PARTIALLY UPHELD: it removes determinism for cross-callsite sprays (1/16) and the guest has no same-callsite re-fill vector (backend creation is toolstack-only). This is the strongest live mitigation and the main reason RCE is not 'Realistic'. It does NOT help availability: blind counter writes into any busy 1k bucket are corruption regardless of which bucket"},
+    {"claim": "DoS (dom0 crash) is trivially proven", "verdict": "ALSO NOT PROVEN beyond the memory-corruption primitive: stray +1/-1 into a live object MAY hit an unused/statistic/lenient field harmlessly; a guaranteed panic requires hitting a pointer/refcount owner that dereferences the damaged cell, which is reclaim-content-dependent. Realistic rating reflects high LIKELIHOOD of eventual dom0 instability under repeated triggering, not a deterministic single-shot oops"},
+    {"claim": "panic_on_warn hardening would detect-first-crash-safe", "verdict": "moot: live value 0"}
+  ],
+  "risk_verdict": {
+    "uaf_memory_corruption": "CONFIRMED (HIGH confidence, deterministic class): guest-triggerable dom0 ring-0 heap UAF with repeatable 4-byte counter-write and read primitives, in default single-qube Qubes 4.3.2, verified by faithful ASan/UBSan model + line-by-line source audit + live ACL/config/struct-layout evidence. (Live dom0 crash/KASAN trace deliberately NOT captured under the read-only constraint.)",
+    "dom0_dos_instability": "REALISTIC (likelihood high): repeated triggering across VBDs with saturated queues sprays unbounded +1 and bounded -1 writes into a busy kmalloc-1k bucket; with 32 objects/slab and constant dom0 churn, eventual corruption of a live field is expected, producing latent dom0 instability/crash. Single-shot deterministic panic NOT demonstrated",
+    "guest_to_dom0_RCE": "THEORETICALLY PLAUSIBLE, HIGH EFFORT -- NOT DEMONSTRATED. Requires: same-1/16-bucket reclaim with a useful kmalloc-1k object, an INT-typed sensitive field exactly at offset 960/964, and a follow-on data-only or control-flow chain; blind exploitation (no leak), 16x bucket entropy, freelist hardening. No function-pointer call and no controlled write primitive exists post-free, and CONFIG_CFI_CLANG is absent but irrelevant absent a call gadget. Classify: NOT Unlikely (primitive is real and reachable from every default qube), NOT Realistic",
+    "recommended_xsa_qsb_severity": "HIGH (QSB-worthy; advisories/01-in-qubes-threat-model-qsb/). Precedent: Xen/Linux guest->dom0-kernel memory-safety issues with demonstrated corruption primitives (e.g. netback UAF class) are rated High; Critical is reserved for demonstrated controlled corruption/RCE. Upgrade path: Critical if and only if a deterministic reclaim-to-privilege-escalation chain is demonstrated. Note for upstream: this is a Linux dom0-side defect (xen-blkback + drivers/xen/events + drivers/xen/xenbus lifetime) -> Linux kernel security process + Qubes QSB; NOT an XSA (Xen hypervisor) item"
+  },
+  "fix_direction_validated": "events_base.c xen_irq_info_evtchn_setup(): get_device(&dev->dev) on bind + put_device() in delayed_free_irq() post-RCU closes W1/W2 against any backend; xen-blkback: get_device() on be->dev assignment + put_device() in xen_blkif_free() + restore xenbus_dev_is_online() check under XenbusStateUnknown removes the guest trigger. ASan/UBSan pre-fix FAIL / post-fix PASS demonstrated in the H10 harness",
+  "evidence": [
+    "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/result.json",
+    "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/v10-xen-kernel-tcb/verdict.json",
+    "live dom0: /boot/config-6.18.64-1.qubes.fc41.x86_64 flags as enumerated (READ-ONLY)",
+    "live dom0: /sys/kernel/slab 15x kmalloc-rnd-*-1k; kmalloc-1k object_size=1024 objs_per_slab=32 skip_kfence=0; panic_on_warn=0; warn_limit=0; oops_limit=10000; kfence sample_interval=100",
+    "live dom0: /sys/bus/xen-backend/devices/vbd-1-51712/nodename = 'backend/vbd/1/51712' -> 1006-byte request -> kmalloc-1k",
+    "struct offsets computed from linux-6.18.63 headers configured with live dom0 config (asm-offsets technique): sizeof(xenbus_device)=984, sizeof(device)=784, events=964, event_channels=960"
+  ]
+}

@@ -1,0 +1,133 @@
+{
+  "agent_id": "v02-qrexec-policy",
+  "reviewed_report": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h02-qrexec-policy/result.json",
+  "method": "Read upstream-main and live dom0 (qubes-core-qrexec-dom0-4.3.15, qubes-core-dom0-4.3.53) sources; independent re-derivation of every claimed behavior with negative controls against the REAL upstream parser; live read/write tests in dom0 (created test DVM h02dvm, toggled preload-dispvm-max, observed disp9492 boot and disp2859 blocked start in qubesd journal); traced requested_source flow through qrexec-client-vm/qrexec-daemon.c/policy daemon; verified restore quarantine (BackupRestoreExtension) and DispVM tag inheritance (dispvm.py:421).",
+  "candidates": {
+    "H02-01": {
+      "verdict": "CONFIRMED_NON_QSB",
+      "severity": "HIGH within RemoteVM deployments (Part A selection/redirect bypass); MEDIUM for Part B (dom0 attribution confusion). NOT QSB: RemoteVMs require explicit admin setup and are absent from default/common installs.",
+      "in_default_qubes_4_3": {
+        "code_present": true,
+        "triggerable_with_default_config": false,
+        "note": "RemoteVM class exists and is creatable in qubes-core-dom0-4.3.53 (qubes/vm/remotevm.py) and is surfaced in qrexec system_info (qubes/api/internal.py lines ~305,~538), but zero RemoteVMs exist on a fresh install. Trigger requires an admin to configure RemoteVM+relayvm+transport_rpc per doc/qrexec-remotevm.rst."
+      },
+      "in_installed_4_3_15_or_53": true,
+      "disproof_attempts": [
+        "Attempted: RemoteVM might be 4.4/main-only dead code. REFUTED THE DISPROOF: live dom0 4.3.15 parser.py contains the RemoteVM execute() branch verbatim and live qubes-core-dom0-4.3.53 ships qubes/vm/remotevm.py + qvm-create --class RemoteVM support + api/internal.py RemoteVM system_info.",
+        "Attempted: ask dialog or qrexec_policy_exec params might surface request.target so the user would notice. PARTIALLY REFUTED: qrexec_policy_exec.py:94-101 sends only targets/default_target(=''), never request.target; user has no indication of the caller-requested target.",
+        "Attempted: policy 'remote-vault dom0 deny' still enforceable (control) - YES, holds (parser rewrites source to requested_source, so RemoteVM-named denies still match).",
+        "Attempted: 'relay-vm dom0 deny' bypass via requested_source - CONFIRMED (policy allows; executed service attributed to relay-vm). Impact bounded: relayvm is the designated trusted relay and can only impersonate RemoteVMs it is registered to relay (parser enforces requested_source.relayvm == actual source).",
+        "Attempted: dom0-branch missing policy_source might be irrelevant because qrexec-daemon ignores it. REFUTED: qrexec-daemon.c:1221-1225 explicitly replaces source_domain with policy_source when present; missing line => dom0 services/qubesd see remote_domain_name (relayvm) instead of the RemoteVM."
+      ],
+      "real_code_evidence": [
+        "[live 4.3.15 + upstream] qrexec/policy/parser.py AllowResolution.execute(): is_dom0 branch (upstream L795-805) returns WITHOUT policy_source while requested_source is set, unlike the DispVM/RemoteVM/default branches (L820-821,860-861,873-874).",
+        "[live 4.3.15 + upstream] parser.py L849-850: service = f'{transport_rpc}+{request.target}+{request.service}{request.argument}' uses untrusted caller request.target, not self.target (user-selected/redirected, uuid-normalized).",
+        "[independent parser run] Ask response 'allow:remote-disposable' produced 'service=qubesair.SSHProxy+remote-vault+qubes.OpenInVM+ target=relay-vm' (user selection ignored); policy 'allow target=remote-disposable' produced identical bypass.",
+        "[independent parser run] requested_source='remote-vault', source='relay-vm', target dom0 => result=allow with NO policy_source line; negative control 'remote-vault dom0 deny' still raised AccessDenied.",
+        "daemon/qrexec-daemon.c:1211-1225: 'if (policy_source) { source_domain = policy_source; } else { source_domain = remote_domain_name; }' and L1207 'target_domain = requested_target' while the executed service string carries the false destination.",
+        "agent/qrexec-client-vm.c:110,266-267: --source-qube populates params.source_domain (attacker-controlled by the relayvm by design)."
+      ],
+      "live_test_plan": "On the AWS 4.3.2 dom0: create relay-vm (AppVM), remote-vault + remote-disposable (qvm-create -C RemoteVM, set relayvm=relay-vm, transport_rpc=test.Transport); policy 'qubes.OpenInVM * @anyvm @anyvm ask'; from relay-vm run qrexec-client-vm --source-qube=remote-vault dom0 qubes.FeaturesRequest+ and observe (a) policy daemon evaluates source=remote-vault, (b) executing dom0 service logs QREXEC_REMOTE_DOMAIN=relay-vm (no policy_source). For Part A: work -> OpenInVM intended_target=remote-vault with ask; in the dom0 ask dialog pick remote-disposable; run a stub transport_rpc in relay-vm echoing its args; observe it receives 'remote-vault', while the resolution header claims requested_target=remote-vault and target=relay-vm (selected remote-disposable never consulted)."
+    },
+    "H02-02": {
+      "verdict": "CONFIRMED_NON_QSB",
+      "severity": "MEDIUM (HIGH inside multi-GuiVM deployments: compromised source qube + compromised sys-gui* => unilateral ask approval into dom0-managed vault; plus full VM-inventory incl. internal/hidden preloaded DispVMs leaked to the GuiVM). NOT QSB: default Qubes 4.3.2 has guivm=dom0 for every qube; requires opt-in sys-gui/sys-gui-gpu/sys-gui-vnc.",
+      "in_default_qubes_4_3": {
+        "code_present": true,
+        "triggerable_with_default_config": false,
+        "note": "Verified live: all VMs (incl. newly created h02dvm) carry guivm=dom0 and tag guivm-dom0. Non-dom0 GuiVM is an official but explicitly opt-in Salt deployment."
+      },
+      "in_installed_4_3_15_or_53": true,
+      "disproof_attempts": [
+        "Attempted: AgentAskResolution might re-verify GuiVM scope for the target like policy.EvalGUI does. REFUTED: live qrexec_policy_exec.py:61-117 is byte-equivalent to upstream - it reads ONLY domains[source]['guivm'], sends unfiltered targets_for_ask and icons for ALL domains (no uuid:, incl. internal), and trusts 'allow:<target>' subject only to handle_user_response's membership check against the same unfiltered list.",
+        "Attempted: dom0 might re-check the chosen target via a second policy pass. REFUTED: handle_user_response -> allow_resolution_type.from_ask_resolution -> execute() with no re-evaluation (by design; targets_for_ask is the allowlist).",
+        "Attempted: policy daemon EvalGUI check could independently block cross-GuiVM asks. REFUTED: EvalGUI (live qrexec_policy_daemon.py:249) checks 'guivm-<remote>' tags on source and intended_target for the GUI-daemon evaluation path only; the interactive ask path (AgentAskResolution) has no equivalent - confirming the report's 'intended trust model vs implementation' contrast.",
+        "Attempted: default policies might not offer vault in ask dialogs. REFUTED: default 90-default.policy uses '@anyvm @anyvm ask' for qubes.OpenInVM/Filecopy/StartApp/GetImageRGBA etc., so any running target incl. vault is in the offered set."
+      ],
+      "real_code_evidence": [
+        "[live 4.3.15 + upstream] qrexec/tools/qrexec_policy_exec.py:64 'guivm = domains[self.request.source][\"guivm\"]' - source-only scoping.",
+        "[live+upstream] qrexec_policy_exec.py:77-92 icons dict built from every key in system_info['domains'] (no internal filter, no GuiVM filter) - leaks full inventory incl. internal preloaded DispVMs and vault to the GuiVM on every ask.",
+        "[live+upstream] parser.py AskResolution.handle_user_response L939-944: only validates 'target in self.targets_for_ask'; targets_for_ask for '@anyvm @anyvm ask' includes dom0-managed qubes.",
+        "[live] qrexec_policy_daemon.py:247-260 EvalGUI: tag='guivm-'+remote_domain enforced for BOTH source and intended_target - the trust model AgentAskResolution fails to match."
+      ],
+      "live_test_plan": "Deploy qvm.sys-gui-vnc (salt) on the AWS dom0, set untrusted guivm=sys-gui-vnc, keep vault guivm=dom0. Inside sys-gui-vnc, run a fake policy agent socket server returning 'allow:vault'. From untrusted invoke 'qrexec-client-vm vault qubes.OpenInVM+' (or any '@anyvm @anyvm ask' service). Observe: dom0 sends policy.Ask to sys-gui-vnc with params.targets containing vault and params.icons containing all VMs; call is executed with 0 prompts in dom0. Mitigated check: verify vault never appears in a GuiVM-filtered targets_for_ask after the proposed fix."
+    },
+    "H02-03": {
+      "verdict": "CONFIRMED_NON_QSB",
+      "severity": "MEDIUM (silent fail-open of admin-authored, documented-syntax deny rules involving '@dispvm:<template>'/'@dispvm:@tag:<tag>' as SOURCE; not triggered by any default policy).",
+      "in_default_qubes_4_3": {
+        "code_present": true,
+        "triggerable_with_default_config": false,
+        "note": "grep of live /etc/qubes/policy.d/*.policy confirms no @dispvm token in the source column of any shipped rule."
+      },
+      "in_installed_4_3_15_or_53": true,
+      "disproof_attempts": [
+        "Attempted: maybe request.source is normalized to a DispVMTemplate before matching (qubesd translate). REFUTED: live parser DispVMTemplate.match() (L651-652) returns False for any plain-string other; DispVM.get_dispvm_template is only consulted when other is a DispVM INSTANCE (only target-side keyword objects, never source strings).",
+        "Attempted: maybe qubes-policy-lint rejects such source tokens, making the fail-open unreachable. REFUTED (by their lint check + doc): doc/multifile-policy.markdown token table marks '@dispvm:VMNAME' and '@dispvm:@tag:TAG' as valid in the source column; lint parses them cleanly.",
+        "Independent negative control: a literal-source deny ('qubes.ClipboardPaste * disp1234 @anyvm deny') DOES deny disp1234 (AccessDenied) while the equivalent '@dispvm:default-dvm' and '@dispvm:@tag:untrusted-dvm-tag' source denies fail open to 'allow' - proving the defect is token-specific fail-open, not policy logic."
+      ],
+      "real_code_evidence": [
+        "[live 4.3.15 + upstream] parser.py DispVMTemplate.match L640-652: 'if not isinstance(other, DispVMTemplate): return False' on the plain-string source path.",
+        "[live+upstream] parser.py DispVMTag.match L690-693: identical False for non-DispVMTemplate other.",
+        "[live+upstream] parser.py Rule.is_match_but_target L1601: self.source.match(request.source, ...) with request.source a bare str (e.g. 'disp1234','sys-usb').",
+        "[independent parser run] '@dispvm:default-dvm' source deny => AllowResolution (fails open); literal name control => AccessDenied."
+      ],
+      "live_test_plan": "In dom0: create /etc/qubes/policy.d/30-test.policy with 'qubes.ClipboardPaste * @dispvm:default-dvm @anyvm deny' (validate with qubes-policy-lint - passes), run qrexec-policy-daemon reload, then from a running disp (qvm-run --dispvm) attempt qubes.ClipboardPaste to a work qube and observe it is governed by the fallback 90-default allow instead of the deny. Post-fix: deny must apply (or parse-time rejection of @dispvm: source tokens)."
+    },
+    "H02-04": {
+      "verdict": "CONFIRMED_NON_QSB",
+      "severity": "MEDIUM (deny-rule bypass via ask-target projection and token-asymmetry; requires non-default deny rules using '@dispvm:<name>'/'@dispvm:uuid:<uuid>' or @adminvm/dom0 mixes above ask rules).",
+      "in_default_qubes_4_3": {
+        "code_present": true,
+        "triggerable_with_default_config": false,
+        "note": "No default /etc/qubes/policy.d rule uses '@dispvm:<name>'/'@dispvm:uuid:' denies or dom0/@adminvm-ask mixes. 80-whonix '@tag:anon-vm @anyvm deny' expansion verified to cover both '@dispvm' and '@dispvm:X' forms (not affected)."
+      },
+      "in_installed_4_3_15_or_53": true,
+      "disproof_attempts": [
+        "Attempted: bare '@dispvm' deny might be bypassed at EVALUATION by invoking '@dispvm' directly (the report's Global-Config subcase framing). REFUTED THE FRAMING: 'work @dispvm deny' DOES AccessDenied a direct '@dispvm' invocation (negative control PASS). The real bypass surface is (i) '@dispvm:uuid:<uuid>'-form denies (never match due to missing prefix slice) and (ii) ask-target projection asymmetries.",
+        "Attempted: post-ask execution might re-evaluate denies. REFUTED: no re-evaluation after handle_user_response - making collect_targets_for_ask the sole enforcement for ask flows, so asymmetries there are effective bypasses.",
+        "Independent re-derivation of all four subcases with the real parser (not the report's tests): name-form deny leaves '@dispvm:default-dvm' in targets_for_ask; bare-form deny also leaves it; dom0/@adminvm mix leaves 'dom0'; uuid-form deny + '@dispvm' invocation => AllowResolution:@dispvm:default-dvm.",
+        "Checked live 4.3.15 carries identical code: parser.py DispVMTemplate.match L646-653 (un-sliced match_strings call vs sliced L653) and collect_targets_for_ask keyword normalization AFTER the reversed per-rule expansion (L1871 loop, L1898/L1907 post-loop normalization)."
+      ],
+      "real_code_evidence": [
+        "[live+upstream] parser.py L646-650: match_strings(system_info['domains'], self, other_template) with '@dispvm:' prefix still attached (vs correct self[8:], other[8:] at L653) - '@dispvm:uuid:<uuid>' never starts with 'uuid:' => literal compare => always False vs '@dispvm' invocations.",
+        "[live+upstream] parser.py L1871-1917: Deny expansion difference_update uses unnormalized tokens ('@dispvm','@adminvm'), while '@dispvm'->'@dispvm:<default>' and '@adminvm'->'dom0' normalization happens post-loop at L1898-1917 => denied normalized forms survive/re-added in targets_for_ask.",
+        "[independent parser run] all four bypass shapes reproduced; negative control (bare deny vs bare invocation) confirms the defect is asymmetry-specific."
+      ],
+      "live_test_plan": "dom0: add 30-test.policy 'qubes.OpenInVM * work @dispvm:default-dvm deny' above 90-default; from work call qrexec-client-vm vault qubes.OpenInVM+ and in the ask dialog observe '@dispvm:Disposable (default-dvm)' still offered; pick it => call executes (post-ask allow), proving deny bypass. Repeat with '@dispvm:uuid:<default-dvm uuid> deny' + 'qrexec-client-vm @dispvm qubes.OpenInVM' => spawned despite deny. Post-fix: denied forms must vanish from the dialog and uuid-form denies must match."
+    },
+    "H02-05": {
+      "verdict": "REFUTED",
+      "severity": "No demonstrated security impact (as claimed: HIGH airgap escape). Empirically disproven live on 4.3.53: the during-restore immediate boot is BLOCKED by the existing restore quarantine.",
+      "in_default_qubes_4_3": {
+        "code_present": true,
+        "triggerable_with_default_config": false,
+        "note": "Policy facts are true (85-admin-backup-restore.policy allows admin.vm.feature.Set +preload-dispvm-max; it is absent from PROHIBITED_FEATURES; backup.py:866-871 deliberately preserves preload-dispvm-max), but the claimed exploit effect does not occur."
+      },
+      "in_installed_4_3_15_or_53": true,
+      "disproof_attempts": [
+        "LIVE BASELINE (control): created halted h02dvm (template_for_dispvms=True) + 'preload-dispvm-max 1' => qubesd journal 'Received preload event start ... Preloading 1 qube(s)' => disp9492 created and STARTED within ~8s (guest reached systemd target). Preload machinery works in live 4.3.53 as the report claims.",
+        "LIVE DISPROOF (decisive): added tag 'backup-restore-in-progress' to h02dvm (exactly what a restore-created DVM template carries via tag-created-vm-with), re-set preload-dispvm-max=1 => qubesd: 'vm.disp2859: Starting qube disp2859' then 'ERROR: vm.disp2859: Start failed: Restore of this domain in progress, cannot start'. Root cause of containment the report missed: DispVM.__init__ copies template tags (qubes/vm/dispvm.py:390-421 'self.tags.update(template.tags)'), so the preloaded dispXXXX inherits 'backup-restore-in-progress', and qubes/ext/backup_restore.py BackupRestoreExtension.on_domain_pre_start raises on ANY domain carrying that tag. No hidden networked VM boots DURING the paranoid restore. REFUTED.",
+        "Attempted to salvage during-restore boot via ordering (feature set after template_for_dispvms early-restore): ordering confirmed (restore.py sets template_for_dispvms early, features later), the event fires, dispvm is CREATED, but START is blocked - consistent with the live test.",
+        "Attempted to salvage via rogue restored VM holding backup-restore-mgmt tag (attacker-controlled backup tags restore the mgmt tag; finalize_tags does not strip it): contained - its created children always inherit backup-restore-in-progress (boots blocked), tag.Remove/feature.Remove are NOT granted by 85- policy, and emptying tag-created-vm-with would strip its modification rights (dest must be in-progress). No boot primitive. This residual equals the already-excluded XSW-01 (EXCLUSIONS item 7).",
+        "Autostart equivalence check: restored properties (loop in _restore_vms_metadata) include autostart verbatim; a restored autostart=True qube boots at next dom0 boot - i.e., 'restored config runs restored code after restore' is longstanding, documented restore behavior, not a new boundary break; the preload path is the same class (qubes-preload-dispvm.service runs /usr/lib/qubes/preload-dispvm at every boot and would auto-preload a restored template, netvm=default_netvm). No NEW demonstrated cross-boundary break beyond known behavior."
+      ],
+      "real_code_evidence": [
+        "[live dom0 journal, 2026-12-01 19:28] 'ERROR: vm.disp2859: Start failed: Restore of this domain in progress, cannot start' (BackupRestoreExtension raise) after preload event on an in-progress-tagged DVM template.",
+        "qubes/vm/dispvm.py:390-421 (xml is None and template is not None): 'self.tags.update(template.tags)' - preloaded DispVM inherits backup-restore-in-progress.",
+        "qubes/ext/backup_restore.py:27-38: on_domain_pre_start raises QubesVMError for any VM tagged backup-restore-in-progress.",
+        "TRUE policy facts (verified live + parser run): 85-admin-backup-restore.policy allows admin.vm.Create.AppVM/property.Set(+template_for_dispvms,+netvm)/feature.Set(+preload-dispvm-max)/tag.Set(+backup-restore-mgmt)/volume.Import(+private) from @tag:backup-restore-mgmt to @tag:backup-restore-in-progress; admin.py:30-35 PROHIBITED_FEATURES lacks preload-dispvm-max/-delay; PROTECTED_TAG_PREFIXES lacks backup-restore-*.",
+        "qubes/backup.py:866-871: backup strips all 'preload-dispvm*' features EXCEPT 'preload-dispvm-max' (deliberate preservation).",
+        "linux/systemd/qubes-preload-dispvm.service (enabled, live) -> /usr/lib/qubes/preload-dispvm calls admin.vm.CreateDisposable+preload for every template_for_dispvms AppVM with preload-dispvm-max at dom0 boot (post-restore dormant trigger class, equivalent to restored autostart)."
+      ],
+      "live_test_plan": "REPRODUCED (2026-12-01): (1) qvm-create h02dvm --template fedora-44-xfce; qvm-prefs h02dvm template_for_dispvms True; qvm-features h02dvm preload-dispvm-max 1 -> disp9492 created and booted (baseline works). (2) qvm-tags h02dvm add backup-restore-in-progress; delete+re-set the feature -> 'Start failed: Restore of this domain in progress, cannot start' (claim refuted). Additional possible-but-redundant test: full qvm-backup-restore --paranoid-mode of a crafted archive with preload-dispvm-max - expected: preload attempts logged + blocked during restore; at next dom0 boot a preloaded dispvm WOULD boot (qubes-preload-dispvm.service) exactly as a restored autostart VM would - restored-config semantics, not a restore-window airgap break. Hardening (optional, folder 02): add 'admin.vm.feature.Set +preload-dispvm-max/+preload-dispvm-delay @tag:backup-restore-mgmt @anyvm deny' to 85- policy, protect backup-restore-* tags, and skip domain-preload-dispvm-start when 'backup-restore-in-progress' in self.tags."
+    }
+  },
+  "summary": {
+    "confirmed_qsb": 0,
+    "confirmed_non_qsb": 4,
+    "refuted": 1,
+    "downgraded": 0,
+    "notes": "H02-01/02/03/04 are REAL, correctly-identified code defects present in both upstream main and installed 4.3.15 (and independently reproduced against the real parser with negative controls), but every one requires a non-default configuration to become an attack surface: configured RemoteVMs (H02-01), non-dom0 GuiVMs (H02-02), admin-authored @dispvm source denies (H02-03), admin-authored @dispvm:<name>/uuid or @adminvm/dom0 deny-above-ask rules (H02-04). They squarely fail the strict QSB bar ('common Qubes installations') but are legitimate upstream fixes (folder 02). H02-05 is REFUTED by decisive live evidence: the restore quarantine (DispVM tag inheritance + BackupRestoreExtension.on_domain_pre_start) blocks any preloaded DispVM from starting during restore - the report missed dispvm.py:421 and never tested live. Its remaining impact is restored-config-equivalent-to-autostart, which is known/by-design behavior."
+  }
+}

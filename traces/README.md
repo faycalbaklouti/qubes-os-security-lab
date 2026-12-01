@@ -11,7 +11,9 @@ Play one from a clone of this repository:
 asciinema play traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.cast
 ```
 
-For traces 01 to 04, the `.cast` files were generated from the `.txt` files. They carry exactly the same text, replayed line by line with evenly spaced timing. They are not screen recordings of the original session, and their timing is not the original timing. Read the `.txt` file when you want to check a detail.
+For **traces 01 to 04** and **traces 11 to 17**, the `.cast` files were generated from the `.txt` console logs with evenly spaced timing for terminal replay. They carry the same text line by line, not screen recordings of the original session timing. Read the `.txt` file when you want to check a detail.
+
+**Traces 05 to 10** (added in the second review pass on 30 November 2026) are direct terminal recordings made with asciinema in the live lab; each `.txt` file is the same output with carriage returns removed. In trace 05 the lab's throwaway WireGuard keys are replaced by `<redacted>`.
 
 ## Index
 
@@ -21,49 +23,54 @@ For traces 01 to 04, the `.cast` files were generated from the `.txt` files. The
 | 02 | Split-GPG: the test suite passing after the fix, including the checks that `--trusted-key` and unsafe trust models are refused. | Build of the patched source on the lab host, real GnuPG 2.4.4 | [`.txt`](02-split-gpg-stack-oob-and-trustdb-poisoning.txt) | [`.cast`](02-split-gpg-stack-oob-and-trustdb-poisoning.cast) |
 | 03 | Clipboard: an excerpt of the test harness log before and after the fix. | Sanitizer build of the dom0 GUI daemon source on the lab host | [`.txt`](03-gui-daemon-stale-clipboard-and-memory-leak.txt) | [`.cast`](03-gui-daemon-stale-clipboard-and-memory-leak.cast) |
 | 04 | dom0 memory manager: the installed code raising `OverflowError` on a 310-digit value. | dom0 of the live Qubes OS 4.3.2 lab | [`.txt`](04-qmemman-310-digit-dom0-freeze.txt) | [`.cast`](04-qmemman-310-digit-dom0-freeze.cast) |
-| 05 | VPN guide #35168 (namespace kill switch): client traffic leaves outside the tunnel after the VPN qube's net qube is changed; 0 leaked lines with the fix. | Live Qubes OS 4.3.2 lab, second pass; `tcpdump` in sys-net | [`.txt`](05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt) | [`.cast`](05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.cast) |
+| 05 | VPN guide #35168 (namespace kill switch): client traffic leaves outside the tunnel after the VPN qube's net qube is changed; 0 leaked lines with the fix. | Live Qubes OS 4.3.2 lab, second pass; `tcpdump` in `sys-net` | [`.txt`](05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt) | [`.cast`](05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.cast) |
 | 06 | VPN guide #19141, GUI firewall method: DNS queries and a ping leak with the tunnel stopped; 0 with the fail-closed setup. | Live lab, second pass | [`.txt`](06-live-vpn-guide-19141-gui-firewall-method-tunnel-stopped.txt) | [`.cast`](06-live-vpn-guide-19141-gui-firewall-method-tunnel-stopped.cast) |
 | 07 | The same as 06, after a restart of the VPN qube. | Live lab, second pass | [`.txt`](07-live-vpn-guide-19141-gui-method-after-vpn-qube-restart.txt) | [`.cast`](07-live-vpn-guide-19141-gui-method-after-vpn-qube-restart.cast) |
 | 08 | VPN guide #19141, strict command-line method: no leak with the tunnel stopped. | Live lab, second pass | [`.txt`](08-live-vpn-guide-19141-strict-command-line-method.txt) | [`.cast`](08-live-vpn-guide-19141-strict-command-line-method.cast) |
-| 09 | Preloaded disposables keep the old firewall after their template's firewall is tightened; the old workaround fails and the corrected one works. | Live lab, second pass; `tcpdump` in sys-net and the test server's log | [`.txt`](09-live-preloaded-disposables-keep-old-firewall.txt) | [`.cast`](09-live-preloaded-disposables-keep-old-firewall.cast) |
-| 10 | A named disposable loses its template's firewall rule after `qubesd` restarts; a rule saved on the disposable itself stays. | Live lab, second pass | [`.txt`](10-live-named-disposable-firewall-after-qubesd-restart.txt) | [`.cast`](10-live-named-disposable-firewall-after-qubesd-restart.cast) |
+| 09 | Preloaded disposables keep the old firewall after their template's firewall is tightened; the old workaround fails and the corrected one works. | Live lab, second pass; `tcpdump` in `sys-net` and the test server's log | [`.txt`](09-live-preloaded-disposables-keep-old-firewall.txt) | [`.cast`](09-live-preloaded-disposables-keep-old-firewall.cast) |
+| 10 | **`H05A-01`**: A named disposable loses its template's inherited `drop` rule after `qubesd` restarts (`0 accept`, traffic reaches server); saving the rule directly on the disposable keeps it blocked. | Live Qubes OS 4.3.2 lab, second/third pass | [`.txt`](10-live-named-disposable-firewall-after-qubesd-restart.txt) | [`.cast`](10-live-named-disposable-firewall-after-qubesd-restart.cast) |
+| 11 | **`H05A-02`**: An `expire=+20` firewall rule survives `systemctl restart qubesd` — `qvm-firewall` hides it (`0 drop`) while `sys-firewall` QubesDB retains `0000 = action=accept` and pings succeed until rules are re-saved. | Live Qubes OS 4.3.2 lab, third pass (`latest` + `security-testing`) | [`.txt`](11-live-expiring-firewall-rule-survives-qubesd-restart.txt) | [`.cast`](11-live-expiring-firewall-rule-survives-qubesd-restart.cast) |
+| 12 | **`H12-01` + `H12-02`**: Active TCP `dport=18080` conntrack entries survive `drop proto=tcp dstports=2000-20000` (ASCII string comparison), and an active ICMP echo stream continues receiving replies after full `0 drop` lockdown. | Live Qubes OS 4.3.2 lab, third pass (`latest` + `security-testing`) | [`.txt`](12-live-firewall-runtime-tightening-port-string-and-icmp.txt) | [`.cast`](12-live-firewall-runtime-tightening-port-string-and-icmp.cast) |
+| 13 | **`H12-04`**: Upstream `sys-net` sends 3 packets through `sys-firewall` into dummy tunnel interface `wg_test0` (`packets 3 bytes 252` masqueraded to `10.200.0.1`); adding `iifgroup != 2 ct state new counter drop` drops them to `0`. | Live Qubes OS 4.3.2 lab, third pass (`latest` + `security-testing`) | [`.txt`](13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt) | [`.cast`](13-live-nftables-forward-missing-iifgroup2-vpn-injection.cast) |
+| 14 | **`H05B-02` + `H05B-01`**: `untrusted` carrying leftover `backup-restore-mgmt` + `tag-created-vm-with` mints `pr-minted-test` with forged tags and `personal`'s duplicate IP (`10.137.0.10`), overwriting `sys-firewall` QubesDB from `action=drop` to `action=accept` when started after restore finalize. | Live Qubes OS 4.3.2 lab, third pass (`latest` + `security-testing`) | [`.txt`](14-live-paranoid-restore-tag-escalation-and-dup-ip.txt) | [`.cast`](14-live-paranoid-restore-tag-escalation-and-dup-ip.cast) |
+| 15 | **`H09-01`**: Live `h10-lab` vchan capture showing `29/48` non-zero `dom0` userspace ASLR/stack bytes leaked in the replicated 72-byte QubesDB `WRITE` header. | Live Qubes OS 4.3.2 lab (`h10-lab`), third pass | [`.txt`](15-live-qubesdb-dom0-stack-aslr-leak.txt) | [`.cast`](15-live-qubesdb-dom0-stack-aslr-leak.cast) |
+| 16 | **`H03-01`..`H03-04`**: Xvfb + ASan/UBSan/unit checks matching live `qubes-gui-daemon-4.3.18` == `main` (`0/1264` -> `1264/1264` border pixels on `override_redirect`, `(-2, 0)` -> `(0, 28)` frame extents, `0xdeadbeef` uninit `transient_for`, forged mic count `1 -> 0`). | Xvfb + sanitizer/unit harness matching live `qubes-gui-daemon-4.3.18`, third pass | [`.txt`](16-gui-daemon-override-redirect-border-bypass-and-invariants.txt) | [`.cast`](16-gui-daemon-override-redirect-border-bypass-and-invariants.cast) |
+| 17 | **`H10-01` + `H10-02`**: Live `dom0` `kernel-6.18.64-1.qubes.fc41.x86_64` kprobe/ftrace trace (`xenbus_dev_release` + 2 matching `__unbind_from_irq` on local ports `582`/`583`, `POST_FREE_LATEEOI_ACKS_ON_TARGET_IRQS=0`, `RECLAIMS=0`) plus ASan/UBSan pre-fix FAIL -> `-DFIX_APPLIED` post-fix PASS for both `H10-01` and `H10-02`. | Live Qubes OS 4.3.2 dom0 (`h10-lab`) + ASan/UBSan harness, third pass | [`.txt`](17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.txt) | [`.cast`](17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.cast) |
 
-Traces 01, 04 and 05 to 10 come from the running Qubes system. Traces 02 and 03 come from test builds of the source code.
-
-Traces 05 to 10 were added in the second review pass (30 November 2026). They are terminal recordings made with asciinema in the live lab; each `.txt` file is the same output with carriage returns removed. In trace 05 the lab's throwaway WireGuard keys are replaced by `<redacted>`.
+Traces 01, 04, 05 to 15, and the live kprobe section of trace 17 come from the running Qubes OS 4.3.2 system (`latest` + `security-testing`). Traces 02, 03, 16, and the sanitizer sections of trace 17 come from test builds of the source code.
 
 ## How to read trace 01
 
-This is the console log of an automated test driver. It records the commands that were run inside qubes (lines starting with `Running '...' on sys-net`) and their output. It does not echo every command the driver ran in dom0.
+This is the console log of an automated test driver. It records the commands that were run inside qubes (lines starting with `Running '...' on sys-net`) and their output. It does not echo every command the driver ran in `dom0`.
 
-Tested versions, from the header: `qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-qrexec-dom0-4.3.15-1.fc41`, `xen-runtime-4.19.6-6.fc41` in dom0, and `qubes-core-agent-networking-4.3.48-1.fc44`, `nftables-1.1.6-2.fc44` in `sys-firewall`.
+Tested versions, from the header: `qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-qrexec-dom0-4.3.15-1.fc41`, `xen-runtime-4.19.6-6.fc41` in `dom0`, and `qubes-core-agent-networking-4.3.48-1.fc44`, `nftables-1.1.6-2.fc44` in `sys-firewall`.
 
 Path of the traffic: `personal` -> `sys-firewall` -> `sys-net`. The address `10.0.2.15` is `sys-net`'s own address in the lab network; all traffic leaves with it. `198.51.100.77` is a documentation address used as the target of the test packets.
 
 | Lines | Step | Result |
 |---|---|---|
-| 6-12 | Service running, `personal` has the single rule `drop` | `0 packets captured` |
-| 13-40 | After `qubes-firewall` was stopped. The rule list still shows `drop`. | 2 ping requests, 1 UDP test packet and a full HTTP exchange (`HTTP/1.1 200 OK`) leave `sys-net` |
-| 41-48 | An unrelated connection that was already open and matched the broad `tcp port 80` filter | Not part of the test |
-| 49-61 | Workaround installed, service stopped again | `0 packets captured` |
-| 63-90 | Service restarted repeatedly while a test packet is sent every 50 ms | `9 packets captured` |
-| 92-108 | A user firewall script that fails to install its kill switch | `qubes-firewall` still reports `active`; 1 test packet and an HTTP request get out |
-| 110-165 | A drop rule added by hand while a connection is already established | All 28 packets still leave; the rule's counter stays at 0 |
-| 167-210 | Extra checks | The IPv6 rule table as loaded in the firewall qube, then two errors from dom0: the memory-manager `OverflowError`, and a crash of `qrexec-policy-exec --path` |
-| 211-232 | End of run | List of the lab's qubes, and a harmless timeout message from the driver |
+| 6–12 | Service running, `personal` has the single rule `drop` | `0 packets captured` |
+| 13–40 | After `qubes-firewall` was stopped. The rule list still shows `drop`. | 2 ping requests, 1 UDP test packet and a full HTTP exchange (`HTTP/1.1 200 OK`) leave `sys-net` |
+| 41–48 | An unrelated connection that was already open and matched the broad `tcp port 80` filter | Not part of the test |
+| 49–61 | Workaround installed, service stopped again | `0 packets captured` |
+| 63–90 | Service restarted repeatedly while a test packet is sent every 50 ms | `9 packets captured` |
+| 92–108 | A user firewall script that fails to install its kill switch | `qubes-firewall` still reports `active`; 1 test packet and an HTTP request get out |
+| 110–165 | A drop rule added by hand while a connection is already established | All 28 packets still leave; the rule's counter stays at 0 |
+| 167–210 | Extra checks | The IPv6 rule table as loaded in the firewall qube, then two errors from `dom0`: the memory-manager `OverflowError`, and a crash of `qrexec-policy-exec --path` |
+| 211–232 | End of run | List of the lab's qubes, and a harmless timeout message from the driver |
 
 Things to know:
 
-- `PING: BLOCKED` at line 17 means the ping got no reply. The requests themselves did leave `sys-net` (lines 27-28).
-- The step at lines 92-108 is labelled with forum guide #21172. The trace does not record the script that was run, so it is not proof about that guide. See [the guide audit](../advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md#a-note-on-the-live-capture).
+- `PING: BLOCKED` at line 17 means the ping got no reply. The requests themselves did leave `sys-net` (lines 27–28).
+- The step at lines 92–108 is labelled with forum guide #21172. The trace does not record the script that was run, so it is not proof about that guide. See [the guide audit](../advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md#a-note-on-the-live-capture).
 - Section headings inside the trace use short labels from the first audit pass. `F1` is the firewall stop and restart leak, `F2` the failed user script, `F7` the established-connection fast path, `F9` the IPv6 rule file, and `M1` the memory manager.
 
 What it supports: [firewall advisory](../advisories/02-outside-threat-model-worth-fixing/05-LOW-qubes-firewall-stop-and-restart-ip-leak.md), [dom0 denial-of-service advisory](../advisories/02-outside-threat-model-worth-fixing/06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md), and the test steps in [WORKAROUNDS.md](../advisories/WORKAROUNDS.md).
 
 ## How to read trace 02
 
-- **Part 1 (lines 4-10)** is a three-line summary of what happens before the fix. It is not console output. The verbatim output from before the fix is in [`patches/split-gpg-evidence.md`](../patches/split-gpg-evidence.md).
-- **Part 2 (lines 12-44)** is the verbatim output of `make -C src clean check` on the patched source (commit `1c1abb1`): the build, one memory test, and 13 trust-option checks, all `PASS`.
+- **Part 1 (lines 4–10)** is a three-line summary of what happens before the fix. It is not console output. The verbatim output from before the fix is in [`patches/split-gpg-evidence.md`](../patches/split-gpg-evidence.md).
+- **Part 2 (lines 12–44)** is the verbatim output of `make -C src clean check` on the patched source (commit `1c1abb1`): the build, one memory test, and 13 trust-option checks, all `PASS`.
 
 What it supports: [Split-GPG advisory](../advisories/02-outside-threat-model-worth-fixing/07-LOW-split-gpg-vault-crash-and-trust-poisoning.md).
 
@@ -75,7 +82,85 @@ What it supports: [clipboard advisory](../advisories/02-outside-threat-model-wor
 
 ## How to read trace 04
 
-- **Part 1 (lines 4-10)** is the command and its output in dom0 of the live lab, on the installed package `qubes-core-dom0-4.3.53`.
-- **Part 2 (lines 12-13)** is a one-line summary of the behaviour after the fix. It is not console output.
+- **Part 1 (lines 4–10)** is the command and its output in `dom0` of the live lab, on the installed package `qubes-core-dom0-4.3.53`.
+- **Part 2 (lines 12–13)** is a one-line summary of the behaviour after the fix. It is not console output.
 
 What it supports: [dom0 denial-of-service advisory](../advisories/02-outside-threat-model-worth-fixing/06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md).
+
+## How to read trace 10 (`H05A-01`)
+
+A direct live asciinema recording in the updated Qubes OS 4.3.2 lab (`qubes-core-dom0-4.3.53`, `qubes-core-agent-4.3.48`):
+
+- **Baseline:** Creates disposable template `k2-dvm` with a single `0 drop` rule and named disposable `k2-named` from it. `qvm-firewall k2-named list` shows `0 drop`, `/var/lib/qubes/appvms/k2-named/firewall.xml` does not exist on disk, and `curl http://10.0.2.2:18080/dispfw-base` is blocked (`HTTP=000`, `0` listener hits, `0` `sys-net` tcpdump lines).
+- **Before workaround:** After `systemctl restart qubesd`, `qvm-firewall k2-named list` silently flips to `0 accept`, and `k2-named` reaches the test server (`HTTP=200`, `1` listener hit, `12` `sys-net` tcpdump lines). (An unnamed preloaded disposable `disp2024` also flips to `0 accept` in `qvm-firewall`, while still blocked by `sys-firewall`'s previously written QubesDB entry.)
+- **After workaround:** Explicitly saving `0 drop` directly onto `k2-named` writes `/var/lib/qubes/appvms/k2-named/firewall.xml`; after a second `systemctl restart qubesd`, `k2-named` retains `0 drop` and stays blocked (`HTTP=000`, `0` listener hits, `0` `sys-net` tcpdump lines).
+
+What it supports: [named disposable firewall advisory](../advisories/01-in-qubes-threat-model-qsb/04-HIGH-named-disposable-loses-inherited-firewall.md) and [WORKAROUNDS.md section 4](../advisories/WORKAROUNDS.md#4-named-disposables-losing-inherited-firewall-h05a-01).
+
+## How to read trace 11 (`H05A-02`)
+
+Live Qubes OS 4.3.2 console trace (`qubes-core-dom0-4.3.53`, `qubes-core-agent-4.3.48`):
+
+- **Setup:** Configures `personal` (`10.137.0.10`) with `0 accept expire=+20` above `1 drop` (`sys-firewall` QubesDB holds `0000 = action=accept`, `0001 = action=drop`), then runs `systemctl restart qubesd` before the 20-second deadline and sleeps 25 seconds past expiration.
+- **Before workaround:** `qvm-firewall personal list` hides the expired rule and displays **only `0 drop`**, yet `sys-firewall` QubesDB `/qubes-firewall/10.137.0.10/` still retains `0000 = action=accept`, and `ping -c 2 -W 2 -n 10.0.2.2` inside `personal` gets `2 received, 0% packet loss`.
+- **After workaround:** Re-saving firewall rules on `personal` (`qvm-firewall personal add drop && qvm-firewall personal del --rule-no 0`) updates `sys-firewall` QubesDB to `0000 = action=drop`, and the same `ping` gets `0 received, +2 errors, 100% packet loss` (`Packet filtered`).
+
+What it supports: [expiring firewall rule advisory](../advisories/01-in-qubes-threat-model-qsb/05-MEDIUM-expiring-firewall-rule-survives-qubesd-restart.md) and [WORKAROUNDS.md section 5](../advisories/WORKAROUNDS.md#5-expiring-firewall-rules-expire-surviving-qubesd-restart-h05a-02).
+
+## How to read trace 12 (`H12-01` and `H12-02`)
+
+Live Qubes OS 4.3.2 console trace (`qubes-core-agent-4.3.48`, `qubes-core-dom0-4.3.53`):
+
+- **Part A (`H12-01`):** With two active TCP `dport=18080` conntrack entries (`[OFFLOAD]` and `ESTABLISHED`) on `sys-firewall` for `personal` (`10.137.0.10`), `dom0` adds `drop proto=tcp dstports=2000-20000`. Because `qubesagent/firewall.py` compares port bounds as ASCII strings (`'2000' <= '18080'` is `False`), `sys-firewall` leaves both `dport=18080` conntrack entries unflushed while blocking a new `curl` (`HTTP=000`).
+- **Part B (`H12-02`):** Starts `ping -i 0.4 -n 10.0.2.2` inside `personal`, then locks `personal` down to `0 drop`. The pre-existing `ping` stream continues receiving replies (`24 -> 30` lines, `icmp_seq=25..29`), while a fresh `ping` process (new ICMP echo ID) started immediately afterwards gets `0 received, 100% packet loss` (`Packet filtered`).
+
+What it supports: [runtime firewall tightening advisory](../advisories/01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md) and [WORKAROUNDS.md section 7](../advisories/WORKAROUNDS.md#7-runtime-firewall-tightening-leaving-active-tcpudp-and-icmpgre-flows-open-h12-01-and-h12-02).
+
+## How to read trace 13 (`H12-04`)
+
+Live Qubes OS 4.3.2 console trace (`qubes-core-agent-networking-4.3.48`, `nftables 1.1.6`):
+
+- **Setup:** Lists stock `ip qubes forward` (`policy accept;`, no `iifgroup 2`) and `postrouting` (`masquerade`) on `sys-firewall` (`10.138.38.122`), creates dummy tunnel interface `wg_test0` (`10.200.0.1/24`), and attaches an egress accounting counter `trace_out` matching `oifname "wg_test0" ip saddr 10.200.0.1 ip daddr 10.200.0.2`.
+- **Before mitigation:** Upstream `sys-net` routes `10.200.0.2/32` via `10.138.38.122` and sends 3 pings. `sys-firewall` forwards and NAT-masquerades all 3 onto `wg_test0` (`counter packets 3 bytes 252`).
+- **After mitigation:** Inserting `nft insert rule ip qubes forward iifgroup != 2 ct state new counter drop` and resetting `trace_out`, the same 3 pings from `sys-net` leave the counter at `counter packets 0 bytes 0`.
+
+What it supports: [nftables forward `iifgroup 2` advisory](../advisories/01-in-qubes-threat-model-qsb/06-MEDIUM-nftables-forward-missing-iifgroup2-vpn-injection.md) and [WORKAROUNDS.md section 6](../advisories/WORKAROUNDS.md#6-upstream-netvm-packet-injection-into-proxyvm-tunnels-h12-04).
+
+## How to read trace 14 (`H05B-02` and `H05B-01`)
+
+Live Qubes OS 4.3.2 console trace (`qubes-core-dom0-4.3.53`, `qubes-core-admin-client-4.3.36`):
+
+- **Part A (`H05B-02`):** `untrusted` carrying the exact leftover `backup-restore-mgmt` tag and `tag-created-vm-with` feature (`created-by-dom0 backup-restore-in-progress anon-gateway`) calls `admin.vm.Create.AppVM+fedora-44-xfce` (`rc=0`), creating `pr-minted-test` stamped with forged `created-by-dom0`, `backup-restore-in-progress`, and `anon-gateway` tags, then sets `netvm=sys-firewall` (`rc=0`).
+- **Part B (`H05B-01`):** `personal` (`10.137.0.10`) is locked down to `0 drop` (`sys-firewall` QubesDB `0000 = action=drop`, `ping 10.0.2.2` hits `Packet filtered`). From inside `untrusted`, `admin.vm.property.Set+ip` assigns duplicate `ip=10.137.0.10` to `pr-minted-test` (`rc=0`). Once `backup-restore-in-progress` is removed (simulating restore finalization) and `pr-minted-test` starts (`rc=0`), `sys-firewall` QubesDB `/qubes-firewall/10.137.0.10/` is overwritten from `0000 = action=drop` to `0000 = action=accept` while `dom0` `qvm-firewall personal list` still shows `0 drop` and `personal`'s `ping` no longer hits `Packet filtered`.
+
+What it supports: [paranoid backup restore advisory](../advisories/01-in-qubes-threat-model-qsb/03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md) and [WORKAROUNDS.md section 3](../advisories/WORKAROUNDS.md#3-paranoid-backup-restore-leftover-tags-and-duplicate-ip-h05b-02-and-h05b-01).
+
+## How to read trace 15 (`H09-01`)
+
+Live Qubes OS 4.3.2 capture inside dedicated test qube `h10-lab` using a raw vchan observer (`vmtap.py`) while `dom0` runs `qubesdb-write -d h10-lab /qubesdb-leak-poc chain01`:
+
+- Initial sync entries (`type=11`) show `postNUL+pad_nonzero=0/...` except the sync-end frame (`path=b''`, `12/65`).
+- The replicated `WRITE` frame (`type=1`, `path=b'/qubesdb-leak-poc'`, `dlen=7`) shows `postNUL+pad_nonzero=29/48` non-zero `dom0` userspace ASLR/stack bytes in the 72-byte `struct qdb_hdr` forwarded verbatim over vchan (`[VMTAP] GOT_REPLICATION_FRAME`). These are `dom0` userspace bytes only, not kernel KASLR or kernel heap data.
+
+What it supports: [QubesDB dom0 stack/ASLR leak advisory](../advisories/02-outside-threat-model-worth-fixing/18-MEDIUM-qubesdb-dom0-stack-aslr-leak.md) and [`reproducers/H09-01-qubesdb-dom0-stack-leak/`](../reproducers/H09-01-qubesdb-dom0-stack-leak/).
+
+## How to read trace 16 (`H03-01` to `H03-04`)
+
+Deterministic Xvfb + ASan/UBSan + `-O2` + unit-test output matching installed live `dom0` `qubes-gui-daemon-4.3.18` (verified byte-identical in affected functions to `v4.3.19` and upstream `main` `9d1dc96`):
+
+- **`H03-01`:** `override_redirect` 2 px colored border bypass: `[PRE-FIX ] red_border_pixels = 0 / 1264` -> `[POST-FIX] red_border_pixels = 1264 / 1264`.
+- **`H03-02`:** Stale `_NET_FRAME_EXTENTS` panel overlap: `[PRE-FIX ] actual X11 position = (-2, 0)` -> `[POST-FIX] actual X11 position = (0, 28)` (workarea starts at `(0, 28)`).
+- **`H03-03`:** Uninitialized `transient_for` in `process_xevent_mapnotify`: `[PRE-FIX ] wire transient_for = 0xdeadbeef`.
+- **`H03-04`:** `MicDeviceExtension` trusting AudioVM `untrusted_qdb`: forged `device-list-attached:mic` count `1 -> 0` and `dom0` QubesDB `/audio-input-config/work` after unattached switch `b'1' -> b'0'`.
+
+What it supports: [GUI border bypass advisory](../advisories/01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md), [non-QSB GUI daemon advisory](../advisories/02-outside-threat-model-worth-fixing/23-MEDIUM-gui-daemon-frame-extents-mapnotify-mic.md), and [`reproducers/H03-01-to-04-gui-daemon-invariants/`](../reproducers/H03-01-to-04-gui-daemon-invariants/).
+
+## How to read trace 17 (`H10-01` and `H10-02`)
+
+Combines the decisive live `dom0` kprobe/ftrace capture with standalone ASan/UBSan pre-fix / post-fix verification:
+
+- **Live `dom0` (`kernel-6.18.64-1.qubes.fc41.x86_64`, `h10-lab`):** Captures `1` `xenbus_dev_release` (`dev=0xffff888105cb1c50`, `xendev=dev-0x50=0xffff888105cb1c00`) followed by `2` matching `__unbind_from_irq` calls referencing the exact freed `xendev=0xffff888105cb1c00` on `dom0` local ports `582` (`0x246`) and `583` (`0x247`), with `POST_FREE_LATEEOI_ACKS_ON_TARGET_IRQS=0` and `RECLAIMS_OF_FREED_ADDRESS=0` (bounded UAF only — no guest-to-dom0 RCE demonstrated).
+- **ASan/UBSan `H10-01`:** Pre-fix aborts with `AddressSanitizer: heap-use-after-free` (`WRITE of size 4` in `unbind_from_irqhandler` -> `xen_blkif_disconnect` -> `xen_blkif_free`); `-DFIX_APPLIED` prints `PASS: FIX_APPLIED prevented all UAFs in both online=1 and online=0 paths.`
+- **ASan/UBSan `H10-02`:** Pre-fix reports `M2P[17]=0xfffffffffffffffe` / `dom0 linux_pte=0x62`; `-DFIX_APPLIED` returns `rc=-22` and preserves `M2P=5` and `PTE=0x5063`.
+
+What it supports: [third-pass folder 01](../advisories/01-in-qubes-threat-model-qsb/) (`H10-01`), [Xen 4.19.6 M2P race advisory](../advisories/02-outside-threat-model-worth-fixing/22-MEDIUM-xen-419-guest-physmap-add-page-m2p-race.md) (`H10-02`), [`reproducers/H09-01-H10-01-live-chain/`](../reproducers/H09-01-H10-01-live-chain/README.md), and [`reproducers/H10-01-H10-02-xen-blkback-uaf-and-physmap/`](../reproducers/H10-01-H10-02-xen-blkback-uaf-and-physmap/).

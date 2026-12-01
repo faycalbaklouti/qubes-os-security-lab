@@ -1,0 +1,103 @@
+{
+  "verifier": "v12-net-fw-whonix (adversarial verifier, disprove-first)",
+  "verified_against": {
+    "live_sys_firewall_agent": "/usr/lib/python3.14/site-packages/qubesagent/firewall.py md5=afb7ff8bb317bc5d9b07bda09a6d7b70 EXACT MATCH with audited upstream copy; package qubes-core-agent-4.3.48-1.fc44; kernel 6.18.64-1.qubes.fc41; nftables 1.1.6",
+    "live_sys_firewall_ruleset": "captured in full (table ip/ip6 qubes, qubes-firewall, inet qubes-nat-accel): forward policy accept w/o iifgroup 2, masquerade blanket postrouting, dnat-dns w/o iifgroup check, qubes-firewall forward 'ct state established,related accept' before 'iifname != \"vif*\" accept', eth0 group 1, vif* group 2, ip_forward=1, net.ipv4.conf.eth0.rp_filter=2 (LOOSE), resolv.conf=10.139.1.1/10.139.1.2",
+    "live_sys_net_ruleset": "captured: same forward/postrouting/dnat-dns shape (dnat 10.139.1.1->10.0.2.3), dns-addr set={10.0.2.3}, eth0 group default(0), ip_forward=1, eth0.rp_filter=2",
+    "independent_reproduction": "re-ran both scratch suites myself on the AWS host: test_c2_and_c4.py (all asserts fire exactly as claimed) and verify_netfilter_invariants.py under real kernel netns (all three E2E tests reproduce with binary before/after observables)"
+  },
+  "candidates": {
+    "H12-01": {
+      "verdict": "CONFIRMED_QSB",
+      "severity": "medium",
+      "in_default_qubes_4_3": true,
+      "disproof_attempts": [
+        "Tried to show qbs chains re-inspect established flows: REFUTED the refutation - live table ip qubes-firewall forward shows 'ct state established,related accept' BEFORE 'jump qubes-forward', and flowtable qubes-accel (LIVE active, counter packets 14424 on sys-firewall) offloads established tcp/udp at ingress so those packets never reach any nft chain at all. Established flows therefore depend entirely on is_blocked()+conntrack_drop() revocation after runtime rule changes.",
+        "Tried to blame dom0 for sending a form the comparison handles: qubes-core-admin/qubes/firewall.py:197 ALWAYS serializes dstports as '<low>-<high>' strings (even '443-443'), so mixed digit lengths are the COMMON case ('1-1024', '1024-65535', '80-443'), not an edge case.",
+        "Tried 'single-port rules dodge it': ip6/tcp dport in nft is fine, but is_blocked()'s string fast-path is the only runtime revocation path; single-port rules with equal-length strings compare correctly by luck, which is exactly why upstream's own tests (only '80-80'/'90-92') never saw it.",
+        "Tried 'something else kills forgotten flows': vif-route-qubes:215-216 conntrack_purge runs ONLY on vif attach/detach/netvm change, and even a full systemctl restart qubes-firewall funnels back through the same buggy is_blocked(). Nothing else reaps them.",
+        "Flowtable amplifier check (does conntrack -D even beat offload?): offloaded flows would keep being switched until flowtable GC notices the dying ct (~1-2s) then fall back to slow path and hit the qbs chain - a ~1-2s leak window only. This AMPLIFIER does not matter for H12-01 because with the string bug conntrack_drop() is never called in the first place; both the offloaded flow and its conntrack entry simply live on."
+      ],
+      "real_code_and_live_evidence": [
+        "qubesagent/firewall.py:248-256 upstream + live 4.3.48 (md5-identical): 'if not (rule_port_range[0] <= con_dport and con_dport <= rule_port_range[1])' - pure Python string comparison of digit strings.",
+        "qubes/firewall.py:197: rule serialization always 'dstports=LOW-HIGH'.",
+        "My independent re-run of test_c2_and_c4.py: drop '1-1024'+accept wrongly passes ports 22/80/443 ('443' <= '1024' is False in ASCII); accept '1024-65535'+drop wrongly passes 22/25/53/443 ('1024' <= '443' <= '65535' is True in ASCII). 8/8 reproduced.",
+        "Live sys-firewall proves the trigger is reachable: rules reload path apply_rules_family (firewall.py:630-655) -> conntrack_get_connections -> is_blocked -> conntrack_drop; live forward chain order and active flowtable confirmed."
+      ],
+      "live_test_plan": "On the AWS lab: (1) in a test AppVM behind sys-firewall open a TCP conn to :443 and keep it; (2) in dom0 run 'qvm-firewall <vm> add --before 0 drop proto=tcp dstports=1-1024'; (3) observe conn still passing (before) vs RST/timeout (after fix) - same for the 'Allow full access for 5 min' expire path on a dstports=1024-65535-restricted qube. Minimal fix: int() both con_dport and both range ends at firewall.py:249-256. Reporter's pytest + my re-run demonstrate pre-fix fail / post-fix pass."
+    },
+    "H12-02": {
+      "verdict": "CONFIRMED_QSB",
+      "severity": "medium",
+      "in_default_qubes_4_3": true,
+      "disproof_attempts": [
+        "Tried 'subsequent ICMP echo requests with new seq numbers create NEW conntrack entries (and would therefore be blocked)': DISPROVED by real kernel netns (test_c2b, re-run myself): after flushing qbs-10-137-0-10 to reject-all, a NEW icmp id was blocked (ping rc=1) while the pre-existing echo id 0x4242 kept exchanging arbitrary bidirectional payloads ('ECHO_REPLY_OK' after lockdown). nf_conntrack keys icmp echo on (src,dst,id), payload/sequence irrelevant. ICMP timeouts (30s echo / 180s GRE / 600s generic) are refreshed per packet, so a <30s keepalive is enough for an indefinite covert channel - this REFUTES the refutation.",
+        "Tried 'GRE/6in4 differ from ICMP': same root skip - no dport field in conntrack -L output for proto 47/4/41, conntrack_get_connections drops the line at firewall.py:230-231 ('if not dst or not dport: continue'); unit mock reproduces set() on all three. Code-path identical to the live-proven ICMP case.",
+        "Tried to salvage DNS sub-claim: live sys-firewall resolv.conf=10.139.1.1/2 matches pre-DNAT dst so the specialtarget=dns revocation WORKS in sys-firewall - but in sys-net/VPN NetVMs (live sys-net resolv.conf=10.0.2.3, live dnat-dns 10.139.1.1->10.0.2.3, dns-addr set={10.0.2.3}) dns_addresses() NEVER equals the pre-DNAT 10.139.1.1 that conntrack -L prints first, so drop-dns rules never reap existing DNS flows there. Sub-bug real but narrow; grouped severity unchanged."
+      ],
+      "real_code_and_live_evidence": [
+        "qubesagent/firewall.py:230-231 (md5-identical live): portless protocols discarded from the revocation set.",
+        "qubesagent/firewall.py:200-205: conntrack_drop() always passes --dport, cannot express portless flows.",
+        "Netns E2E (re-run myself): established ICMP flow survives full drop-all qvm-firewall reload with arbitrary payloads; new blocked.",
+        "Unit mock (re-run myself): conntrack_get_connections returns set() on ICMP+GRE+6in4 sample lines; is_blocked False on pre-DNAT 10.139.1.1:53 with drop specialtarget=dns.",
+        "vif-route-qubes:215-216: conntrack purge only at vif attach/detach."
+      ],
+      "live_test_plan": "On the AWS lab: from test AppVM run an ICMP keepalive (ping every 5s, stable id) to an external host; then in dom0 'qvm-firewall <vm> del --rule-no 0; qvm-firewall <vm> add drop'; observe keepalive replies continue indefinitely before fix (and tcpdump on sys-net shows bidirectional echo), then conntrack dies within one timeout after fix. Fix: allow dport=None, match proto icmp/icmpv6 and protocol-unrestricted rules, omit --dport in conntrack_drop, and treat Qubes virtual DNS addrs (10.139.1.1/2 from /qubes-netvm-*) as dns_servers matches."
+    },
+    "H12-03": {
+      "verdict": "CONFIRMED_NON_QSB",
+      "severity": "medium (conditional: requires opt-in IPv6 + blacklist-style drop-proto-before-accept rules)",
+      "in_default_qubes_4_3": false,
+      "disproof_attempts": [
+        "Tried 'ip6 nexthdr walks extension headers': DISPROVED twice. (a) My own nft --debug=netlink on the AWS host: 'ip6 nexthdr udp' compiles to '[ payload load 1b @ network header + 6 => reg 1 ] [ cmp eq reg 1 0x00000011 ]' - a raw byte-6 load of the OUTER header only. (b) Real kernel netns E2E (re-run myself): with exact qubes-antispoof.nft + qubes-ipv6.nft + NftablesWorker rules (drop udp / drop tcp dport 80 / accept), plain UDP to :9999 = 0 packets, IPV6_DSTOPTS UDP = 1 packet, IPV6_DSTOPTS TCP:80 = 1 packet; swapping 'ip6 nexthdr'->'meta l4proto' drops all to 0. setsockopt(IPV6_DSTOPTS) works from an unprivileged socket.",
+        "Tried the whitelist/accept-ordering escape: refuted it myself - on 'accept proto=tcp ... + final drop' the nexthdr mismatch falls THROUGH to drop (fail-closed). Only drop-proto-before-accept (blacklist) ordering fails open. Candidate already conceded this correctly.",
+        "Tried 'sysctls / conntrack save us': net.ipv6.max_dst_opts_length=0 (81-qubes.conf.optional, itself opt-in) is only consulted at local delivery (ipv6_destopt_rcv), NOT on the ip6_forward path (RFC 8200), and nf_conntrack walks exthdrs and marks the packet valid NEW - both verified in the same netns run with the sysctls set on the forwarding namespace.",
+        "Scope check: IPv6 is opt-in in Qubes 4.3 (qvm-features <vm> ipv6 1; live sys-firewall: ipv6 forwarding=0, qubes-ipv6-disabled default). Real but not default -> non-QSB hardening per the strict bar."
+      ],
+      "real_code_and_live_evidence": [
+        "qubesagent/firewall.py:548-550 (md5-identical live 4.3.48): family==6 emits 'ip6 nexthdr {proto}'.",
+        "nft bytecode proof (fresh, this verification): raw 1-byte load at network header + 6.",
+        "Netns E2E before/after packet counters (reproduced independently)."
+      ],
+      "live_test_plan": "On the AWS lab with 'qvm-features sys-net ipv6 1' chain-enabled: from an IPv6 AppVM send (a) plain UDP to a dropped proto (blocked) and (b) same UDP with 8-byte PadN Destination Options header (leaks past, tcpdump-visible at sys-net) -> after the one-word fix ('meta l4proto'), tcpdump shows zero. Pre-fix fails, post-fix passes, '-fsanitize' N/A (Python)."
+    },
+    "H12-04": {
+      "verdict": "CONFIRMED_QSB",
+      "severity": "medium",
+      "in_default_qubes_4_3": true,
+      "disproof_attempts": [
+        "Checked 'is forward really missing iifgroup 2 in the LIVE ruleset' like a hawk: CONFIRMED in live sys-firewall AND live sys-net: 'chain forward { type filter hook forward priority filter; policy accept; jump custom-forward; ct state invalid drop; ct state established,related accept; oifgroup 2 counter drop }' - no iifgroup restriction; 'postrouting { oifgroup 2 accept; oif lo accept; masquerade }' blanket; 'dnat-dns' rules have NO iifgroup 2; plus qubes-firewall 'forward { ... ct state established,related accept; iifname != \"vif*\" accept }'. Legacy network/iptables:26,39-41 DID drop all non-vif+ ingress ('-A FORWARD -i vif+ -j ACCEPT; -A FORWARD -j DROP') - a real nftables-migration regression.",
+        "rp_filter check on the VPN-injection path: even BETTER for the attack than the report assumed - live sys-firewall/sys-net show net.ipv4.conf.eth0.rp_filter=2 (LOOSE, Fedora/systemd default; Qubes sets none), and the reporter's own netns test PASSED under rp_filter=1 (strict) with saddr=upstream gateway. Under loose mode even arbitrary internet-spoofed saddr passes. eth0=group 1 in sys-firewall, group 0 in sys-net, wg0/tun0=group 0 => all hit policy-accept.",
+        "Tried 'input policy drop catches it': INPUT hook only, forwarding untouched. Tried 'antispoof prerouting catches it': 'iifgroup 2 goto antispoof' + 'ip saddr @downstream drop' skip group-0/1 ingress with other saddr (spoofing an actual downstream qube IP is correctly blocked by the qubes-firewall prerouting saddr filter - that sub-path stays closed).",
+        "Tried 'VPN guides' own leak-guard rules block it': official Qubes VPN doc script adds only -o eth0 DROP (egress leak guard), nothing on iif=eth0 oif=tun/wg ingress - injection path unaffected. Verified by design + netns E2E.",
+        "Kernel E2E re-run by me (verify_netfilter_invariants.py test_c3, rp_filter=1): UNPATCHED upstream rules forwarded+masqueraded both upstream->VPN UDP (1 pkt, saddr rewritten to the ProxyVM's tunnel IP) and upstream->10.139.1.1:53->dnat-dns->VPN (1 pkt); PATCHED ('policy drop' + 'iifgroup 2 accept' + iifgroup-qualified dnat-dns) both = 0 while legitimate downstream AppVM->VPN ping+reply still rc=0. sys-whonix NOT affected (whonix-gateway-firewall ip_forward=0, forward policy drop) - correctly excluded by reporter.",
+        "Placement reasoning: (a) sys-net open-LAN-NAT sub-claim alone is network-hygiene grade (untrusted LAN peer can relay through sys-net's LAN identity, use Qubes virtual DNS) - non-QSB on its own; (b) the VPN-injection sub-claim crosses a documented trust boundary: untrusted/compromised sys-net/sys-firewall gains bidirectional reach into the downstream VPN ProxyVM's tunnel enclave and can make arbitrary traffic egress with the user's VPN endpoint identity - precisely the netvm-compromise scenario the ProxyVM architecture exists to contain. Common config (per official docs), demonstrated E2E. QSB-grade as a family, fix is identical for both."
+      ],
+      "real_code_and_live_evidence": [
+        "network/qubes-ipv4.nft:22-28 & qubes-ipv6.nft:28-34 (byte-identical to live rulesets on sys-firewall+sys-net): forward policy accept, only 'oifgroup 2 counter drop'.",
+        "qubes-setup-dnat-to-ns:118-129: dnat-dns rules with no iifgroup predicate (live sys-net dnat 10.139.1.1->10.0.2.3).",
+        "qubesagent/firewall.py:658-664: 'meta iifname != \"vif*\" accept'.",
+        "Live: ip_forward=1 both VMs (network-proxy-setup.sh:19 default for provides_network), eth0.rp_filter=2, group assignments via ip link show group.",
+        "netns masquerade counters 1->0 before/after, legits preserved."
+      ],
+      "live_test_plan": "AWS lab: create a test ProxyVM (provides_network, dummy tun0/wg0 veth pair masquerading a 'VPN' namespace) behind sys-firewall; from host-side (as upstream sys-firewall) send UDP to a tunnel-internal dst and to 10.139.1.1:53 over the ProxyVM's eth0; tcpdump/'nft list counter' on the tunnel side shows masqueraded arrivals (before) vs zero (after), and 'nft monitor trace' confirms the accept path via both forward chains. Also hairpin test from a second namespace adjacent to sys-net's eth0. Pre-fix fails, post-fix passes, nft -c clean."
+    },
+    "H12-05": {
+      "verdict": "DOWNGRADED",
+      "severity": "low",
+      "in_default_qubes_4_3": false,
+      "disproof_attempts": [
+        "Independently re-ran the C4 extension probe: template switch fedora->whonix-workstation-18 yields tags={'anon-vm','sdwdate-gui-client'} with netvm STILL sys-firewall and default_dispvm STILL default-dvm; StandaloneVM whonix-ws=1 feature-set yields netvm=sys-whonix + correct whonix dvm but NO anon-vm tag until qubesd restart. Extension source confirms: on_property_set_template (qubeswhonix/__init__.py:277-287) calls ONLY apply_tags_and_features; on_whonix_ws_feature_set/gw (221-255) skip tagging.",
+        "Verified the enforcement-escape mechanism is real: 90-default.policy:102,131,135 grant UNPROMPTED 'qubes.VMShell/VMExec/VMExecGUI * @anyvm @dispvm allow', and 80-whonix.policy contains ZERO VMShell/VMExec rules (grep no-match) - it hardens only OpenInVM/OpenURL/StartApp. So a guest in a mis-tagged qube CAN silently spawn a clearnet default-dvm. Mechanism true.",
+        "Dedup check against DOM0-BOM-01 (runs/2026-11-30-hostile2): this is the SAME root cause (template-change handler re-tags only, never set_ws_netvm/set_ws_dispvm; qubes-core-admin-addon-whonix 4.3.7/HEAD:277-287), which TWO independent hostile lanes already adjudicated as out-of-QSB, LOW: trigger requires a deliberate dom0 admin template change in Qube Settings while overlooking the net-qube on the SAME settings tab; upstream deliberately chose re-tag-only (commit 37845bf per qubes-issues #10645). The only genuinely NEW sub-defect is feature-set handlers not calling apply_tags_and_features (missing anon-vm tag until qubesd restart) - same class: stale security properties after a dom0 admin action.",
+        "Stock anon-whonix / qvm-create on the whonix template are NOT affected (on_domain_add path covers them) - candidate correctly scoped this."
+      ],
+      "real_code_and_live_evidence": [
+        "qubeswhonix/__init__.py:203-220 vs 277-287 + 221-255 (asymmetry, reproduced in probe).",
+        "90-default.policy:102/131/135 unprompted @dispvm shell/exec allow; 80-whonix.policy VMShell/VMExec absence (grep).",
+        "DOM0-BOM-01 prior double-lane decision: MOVE-OUT-OF-QSB, LOW."
+      ],
+      "live_test_plan": "Keep as fold-in evidence strengthening the existing DOM0-BOM-01 advisory (add the VMShell/VMExec-unprompted impact paragraph + the feature-set-tag sub-bullet + combined patch), NOT a new QSB candidate. Live demo (documented in WORKAROUNDS, dom0-touching, run only with opt-in): switch a throwaway AppVM's template to whonix-workstation-18 in dom0, observe anon-vm tag with netvm=sys-firewall, then from the guest 'qrexec-client-vm @dispvm qubes.VMShell' spawns a clearnet Fedora DispVM unprompted (curl ifconfig.me leaks real IP); after patch, default_dispvm=whonix-workstation-18-dvm and @dispvm resolves behind sys-whonix."
+    }
+  }
+}

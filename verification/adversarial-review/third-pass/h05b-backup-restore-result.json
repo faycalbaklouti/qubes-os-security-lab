@@ -1,0 +1,209 @@
+{
+  "agent_id": "h05b-backup-restore",
+  "target": "Qubes OS 4.3.2 backup & restore defensive invariant audit (qubes-core-admin/qubes/backup.py, qubes-core-admin-client/qubesadmin/backup/*, qubes-core-agent-linux/qubes-rpc/qubes.{Restore*,Backup*,RegisterBackupLocation}, qfile-dom0-unpacker, 85-admin-backup-restore.policy)",
+  "files_audited": [
+    "qubes-core-admin/qubes/backup.py",
+    "qubes-core-admin/qubes/tarwriter.py",
+    "qubes-core-admin/qubes/ext/backup_restore.py",
+    "qubes-core-admin/qubes/ext/admin.py",
+    "qubes-core-admin/qubes/ext/gui.py",
+    "qubes-core-admin/qubes/api/admin.py",
+    "qubes-core-admin/qubes/api/internal.py",
+    "qubes-core-admin/qubes/vm/__init__.py",
+    "qubes-core-admin/qubes/vm/qubesvm.py",
+    "qubes-core-admin/qubes/vm/dispvm.py",
+    "qubes-core-admin/qubes/vm/mix/dvmtemplate.py",
+    "qubes-core-admin/qubes/vm/mix/net.py",
+    "qubes-core-admin/qubes/storage/__init__.py",
+    "qubes-core-admin/qubes/storage/kernels.py",
+    "qubes-core-admin/qubes/storage/file.py",
+    "qubes-core-admin/qubes/storage/reflink.py",
+    "qubes-core-admin/qubes/storage/lvm.py",
+    "qubes-core-admin/qubes-rpc/admin.vm.volume.Import",
+    "qubes-core-admin/qubes-rpc-policy/85-admin-backup-restore.policy",
+    "qubes-core-admin-client/qubesadmin/backup/__init__.py",
+    "qubes-core-admin-client/qubesadmin/backup/core2.py",
+    "qubes-core-admin-client/qubesadmin/backup/core3.py",
+    "qubes-core-admin-client/qubesadmin/backup/dispvm.py",
+    "qubes-core-admin-client/qubesadmin/backup/restore.py",
+    "qubes-core-admin-client/qubesadmin/tools/qvm_backup.py",
+    "qubes-core-admin-client/qubesadmin/tools/qvm_backup_restore.py",
+    "qubes-core-admin-linux/dom0-updates/qfile-dom0-unpacker.c",
+    "qubes-core-agent-linux/qubes-rpc/qubes.Backup",
+    "qubes-core-agent-linux/qubes-rpc/qubes.Restore",
+    "qubes-core-agent-linux/qubes-rpc/qubes.RestoreById",
+    "qubes-core-agent-linux/qubes-rpc/qubes.RegisterBackupLocation",
+    "qubes-core-agent-linux/qubes-rpc/tar2qfile.c",
+    "qubes-core-agent-linux/qubes-rpc/qfile-unpacker.c",
+    "qubes-core-agent-linux/network/vif-route-qubes",
+    "qubes-linux-utils/qrexec-lib/unpack.c",
+    "qubes-linux-utils/qrexec-lib/validate.c",
+    "qubes-desktop-linux-common/qubesappmenusext/__init__.py",
+    "qubes-desktop-linux-common/qubesappmenus/__init__.py"
+  ],
+  "fuzzing_or_tests_run": [
+    {
+      "test_script": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h05b-backup-restore/scratch/run_invariant_tests.py",
+      "tests": [
+        "test_01_tag_created_vm_with_bypasses_protected_tags_and_re_enables_restore_tag (OK)",
+        "test_02_preload_dispvm_property_change_schedules_delayed_start_and_ip_clone (OK)",
+        "test_03_appmenus_icon_whitelist_path_traversal (OK)",
+        "test_04_restore_verify_and_decrypt_unlinks_existing_fulloutput (OK)",
+        "test_05_lxml_default_rejects_xxe_and_header_rejects_null_hmac (OK)"
+      ],
+      "additional_checks": [
+        "Verified OpenSSL 3.x get_supported_hmac_algo() / get_supported_crypto_algo() list in Qubes 4.3.2 dom0 (null @ default rejected by _re_alphanum and empty-hmac guard).",
+        "Verified scrypt 1.3.3 symbol table and runtime behavior on header failure vs post-failure os.unlink(fulloutput) in restore.py:1251.",
+        "Verified lxml 5.3.2 / libxml2 2.12.10 default XMLParser rejects external file:// entities (XMLSyntaxError: Entity not defined)."
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "id": "H05B-01",
+      "title": "--paranoid-mode fails to block or sanitize 'preload-dispvm-max', 'template_for_dispvms', 'autostart', 'installed_by_rpm', and colliding 'ip'/'ip6', allowing an untrusted backup to auto-boot a hidden ('internal=True') DispVM 30s after restore and hijack another qube's firewall & network traffic",
+      "severity": "high",
+      "in_qubes_threat_model": true,
+      "qsb_worthy": true,
+      "default_install_affected": true,
+      "confidence": 0.95,
+      "locations": [
+        "qubes-core-admin/qubes-rpc-policy/85-admin-backup-restore.policy:18-20",
+        "qubes-core-admin/qubes/ext/admin.py:30-40",
+        "qubes-core-admin/qubes/ext/backup_restore.py:34-40",
+        "qubes-core-admin-client/qubesadmin/backup/dispvm.py:251-268",
+        "qubes-core-admin-client/qubesadmin/backup/restore.py:2148-2185,2235-2245",
+        "qubes-core-admin/qubes/vm/mix/dvmtemplate.py:171-180,248-270,556-600,725-755",
+        "qubes-core-admin/qubes/vm/dispvm.py:392-422,680-738,990-1027",
+        "qubes-core-admin/qubes/vm/qubesvm.py:835-842,966-973,1362-1391",
+        "qubes-core-admin/qubes/vm/mix/net.py:133-145,503-523,765-774",
+        "qubes-core-agent-linux/network/vif-route-qubes:109,246"
+      ],
+      "decisive_code": "85-admin-backup-restore.policy:18,20 grants '@tag:backup-restore-mgmt' wildcard 'admin.vm.feature.Set *' and 'admin.vm.property.Set *' on '@tag:backup-restore-in-progress'. PROHIBITED_FEATURES (qubes/ext/admin.py:30-35) omits 'preload-dispvm-max' (and qubes/backup.py:868 preserves it in backups); PROHIBITED_PROPERTIES (ext/admin.py:37-39) omits 'autostart', 'template_for_dispvms', 'installed_by_rpm', 'ip', 'ip6', and 'qrexec_timeout'; RestoreInDisposableVM.finalize_tags() (dispvm.py:251-268) only discards 'backup-restore-in-progress' and adds 'restored-from-backup-*'. When 'template_for_dispvms=True' and 'preload-dispvm-max=1' are set (restore.py:2150,2181), DVMTemplateMixin.on_feature_set_preload_dispvm_max (dvmtemplate.py:249-270) starts DispVM.gen_disposable(..., preload=True) (qubes/vm/dispvm.py:1003-1008), which marks the child dispvm as preloaded and awaits create_on_disk(); modifying any non-ignored property such as 'netvm' (restore.py:2242) or 'memory' triggers on_dvmtemplate_property_changed -> refresh_outdated_preload(delay=30) (dvmtemplate.py:179,750), scheduling 'domain-preload-dispvm-start' after asyncio.sleep(30) (dvmtemplate.py:557). Once finalize_tags() removes 'backup-restore-in-progress', the 30s timer boots a new preloaded dispvm (with features['internal']=True hiding it from GUI tools, and qrexec_timeout preventing pause/timeout). Independently, preload-dispvm-max boots on suspend/resume (internal.py:464) and reboot (preload-dispvm), and autostart=True creates /etc/systemd/system/multi-user.target.wants/qubes-vm@<name>.service in dom0 (qubesvm.py:1369-1378).",
+      "attacker_and_boundary": "Untrusted backup archive (and/or compromised disp-backup-restore in --paranoid-mode) crossing the --paranoid-mode quarantine boundary into dom0/qubesd and sys-firewall to achieve unconsented background VM execution and cross-VM firewall/traffic hijacking.",
+      "impact_and_sibling_paths": [
+        "1. Unconsented hidden VM execution bypassing --paranoid-mode quarantine: Even without exploiting tar/gzip/python in disp-backup-restore, a crafted qubes.xml in --paranoid-mode schedules a 30-second delayed preload (or boots on resume/reboot via preload-dispvm-max / autostart=True), starting an untrusted restored VM image hidden from GUI tools (internal=True) after finalize_tags() clears backup-restore-in-progress, while installed_by_rpm=True blocks qvm-remove (admin.py:1807).",
+        "2. Cross-qube firewall wipe & inbound traffic hijacking via duplicate IP: NetVMMixin.ip (net.py:133) enforces no uniqueness check across domains and has clone=True (qubes/__init__.py:206), so DispVMs inherit their template's custom ip. Setting ip on the restored qube to an existing running qube's IP (e.g. 10.137.0.<qid>) causes the newly booted qube/DispVM to overwrite '/qubes-firewall/<victim_ip>/' in sys-firewall with 'action=accept' (net.py:512-522, failing open the victim's dom0 firewall rules) and install a higher-priority route ('metric=$((32752 - domid))' in vif-route-qubes:109,246) that hijacks inbound/return packets for the victim qube."
+      ],
+      "verification": "Confirmed deterministically in scratch/run_invariant_tests.py::test_01 and test_02 (OK): verified PROHIBITED_FEATURES/PROHIBITED_PROPERTIES omissions, finalize_tags() retention, NetVMMixin.ip.clone==True, and DVMTemplateMixin.on_dvmtemplate_property_changed scheduling refresh_outdated_preload(delay=30) on 'netvm'/'memory' updates.",
+      "remediation": "In --paranoid-mode (85-admin-backup-restore.policy + AdminExtension + RestoreInDisposableVM.finalize_tags): (1) replace wildcard 'admin.vm.property.Set *' / 'admin.vm.feature.Set *' with explicit allowlists or block 'autostart', 'installed_by_rpm', 'ip', 'ip6', 'preload-dispvm-max' during restore; (2) in finalize_tags(), force autostart=False, installed_by_rpm=False, delete preload-dispvm-max, and reset ip/ip6 on all '@tag:backup-restore-in-progress' qubes before removing 'backup-restore-in-progress'; (3) in BackupRestoreExtension and DVMTemplateMixin, forbid scheduling or running preloads for any template with 'backup-restore-in-progress' or 'restored-from-backup-*'; (4) enforce IP uniqueness across domains shareable on the same NetVM and set clone=False on NetVMMixin.ip/ip6."
+    },
+    {
+      "id": "H05B-02",
+      "title": "--paranoid-mode escalation of XSW-01 & H05A-05: setting 'tag-created-vm-with' + 'backup-restore-mgmt' on a restored VM permanently re-mints 'backup-restore-in-progress' and forges PROTECTED_TAG_PREFIXES ('created-by-*', 'guivm-*', 'audiovm-*', 'relayvm-*') on Default Qubes OS 4.3.2",
+      "severity": "high",
+      "in_qubes_threat_model": true,
+      "qsb_worthy": true,
+      "default_install_affected": true,
+      "confidence": 0.95,
+      "locations": [
+        "qubes-core-admin/qubes-rpc-policy/85-admin-backup-restore.policy:5-10,18-26",
+        "qubes-core-admin/qubes/ext/admin.py:30-35,52,94-109,212-220",
+        "qubes-core-admin/qubes/ext/gui.py:210-219",
+        "qubes-core-admin-client/qubesadmin/backup/dispvm.py:251-268",
+        "qubes-core-admin-addon-whonix/qubes-rpc-policy/80-whonix.policy:20,27-29"
+      ],
+      "decisive_code": "During --paranoid-mode on a default Qubes OS 4.3.2 install, disp-backup-restore ('@tag:backup-restore-mgmt') has both 'admin.vm.tag.Set *' and 'admin.vm.feature.Set *' on any created VM ('@tag:backup-restore-in-progress'). Neither AdminExtension.on_tag_set_or_remove (ext/admin.py:98-108) nor RestoreInDisposableVM.finalize_tags() (dispvm.py:251-268) blocks or strips 'backup-restore-mgmt', and PROHIBITED_FEATURES (ext/admin.py:30-35) omits 'tag-created-vm-with' and 'set-created-guivm'. Setting tag='backup-restore-mgmt' and features['tag-created-vm-with']='backup-restore-in-progress created-by-dom0 guivm-... audiovm-... anon-gateway whonix-updatevm' on a restored VM persists after finalize_tags(). When that restored VM runs (e.g. automatically via H05B-01 or user start) and calls 'admin.vm.Create.*', AdminExtension.on_tag_add (ext/admin.py:213-219) directly calls vm.tags.add(...) on every token in 'tag-created-vm-with', re-stamping 'backup-restore-in-progress' and bypassing PROTECTED_TAG_PREFIXES.",
+      "attacker_and_boundary": "Untrusted backup archive / compromised disp-backup-restore in --paranoid-mode escalating a restored VM on a default Qubes 4.3.2 installation from XSW-01's 'Create.*/List-only' bound to permanent full '@tag:backup-restore-in-progress' Admin API write access (volume.Import*, firewall.Set, property.Set, feature.Set, tag.Set) and protected/policy tag forgery across qube boundaries.",
+      "impact_and_sibling_paths": [
+        "1. Escalates XSW-01 beyond Create.*/List: With two restored helper VMs (one with tag-created-vm-with='backup-restore-in-progress' to create & populate a TemplateVM via admin.vm.volume.Import + firewall.Set + property.Set, and a second without 'backup-restore-in-progress' to instantiate runnable AppVMs from it), a restored VM permanently retains arbitrary VM creation, disk image import, unrestricted NetVM/firewall assignment, and property/feature control long after --paranoid-mode ends.",
+        "2. Turns H05A-05 into a default-install vulnerability: H05A-05 assumed non-default admin-local-rwx configuration was needed to pair 'admin.vm.feature.Set +tag-created-vm-with' with 'admin.vm.Create.*'. Default 85-admin-backup-restore.policy provides both in --paranoid-mode, allowing forgery of 'created-by-dom0', 'guivm-*', 'audiovm-*', 'relayvm-*', plus Whonix tags ('anon-gateway' granting silent whonix.SdwdateStatus and whonix.GatewayCommand+{restart,stop,showlog} against all '@tag:anon-vm' qubes in 80-whonix.policy:20,27-29, and 'whonix-updatevm' granting qubes.UpdatesProxy access to sys-whonix)."
+      ],
+      "verification": "Confirmed deterministically in scratch/run_invariant_tests.py::test_01_tag_created_vm_with_bypasses_protected_tags_and_re_enables_restore_tag (OK).",
+      "remediation": "Add 'tag-created-vm-with' and 'set-created-guivm' to PROHIBITED_FEATURES (for non-AdminVM callers), add ('backup-restore-',) to PROTECTED_TAG_PREFIXES in qubes/ext/admin.py, enforce PROTECTED_TAG_PREFIXES inside AdminExtension.on_tag_add, and explicitly discard 'backup-restore-mgmt' and 'backup-restore-storage' in RestoreInDisposableVM.finalize_tags()."
+    },
+    {
+      "id": "H05B-03",
+      "title": "Path traversal in Appmenus.appicons_create() via 'menu-items' feature / 'whitelisted-appmenus.list' during backup restore (including --paranoid-mode) triggers unisolated PIL image parsing in dom0 and overwrites other qubes' tinted padlock/menu PNG icons",
+      "severity": "medium",
+      "in_qubes_threat_model": true,
+      "qsb_worthy": true,
+      "default_install_affected": true,
+      "confidence": 0.95,
+      "locations": [
+        "qubes-core-admin-client/qubesadmin/backup/restore.py:1944-1954,2042-2044,2179-2185",
+        "qubes-core-admin/qubes-rpc-policy/85-admin-backup-restore.policy:18",
+        "qubes-core-admin/qubes/api/admin.py:1542-1561",
+        "qubes-desktop-linux-common/qubesappmenusext/__init__.py:72-75,216-223",
+        "qubes-desktop-linux-common/qubesappmenus/__init__.py:106-112,547-580",
+        "qubes-linux-utils/imgconverter/qubesimgconverter/__init__.py:180-185,339-345"
+      ],
+      "decisive_code": "During normal or --paranoid-mode restore, _handle_appmenus_list (restore.py:1944-1950) or qubes.xml feature restore (restore.py:2181) calls admin.vm.feature.Set +menu-items, which permits any printable ASCII '[\\x20-\\x7E]*' including '/' and '..' (qubes/api/admin.py:1552). AppmenusExtension.on_feature_set_menu_items (qubesappmenusext/__init__.py:216-223) runs 'qvm-appmenus --update --force --quiet -- <vm.name>' in dom0 as the desktop user. Unlike appmenus_create() (which checks os.path.basename), Appmenus.appicons_create() (qubesappmenus/__init__.py:548,563-579) splits vm.features['menu-items'] on spaces, computes icon = os.path.splitext(x)[0] + '.png', and passes unsanitized icon directly to os.path.join(tpl_dir, icon) and os.path.join(dstdir, icon), invoking qubesimgconverter.tint(src_icon, dst_icon, vm.label.color) -> PIL.Image.open(src_icon).convert('RGBA') ... img.save(dst_icon) in dom0.",
+      "attacker_and_boundary": "Untrusted backup archive / compromised disp-backup-restore in --paranoid-mode crossing into dom0 via 'admin.vm.feature.Set +menu-items' to overwrite arbitrary user-writable '.png' files in dom0 and spoof security label colors on existing qubes' menu icons.",
+      "impact_and_sibling_paths": [
+        "1. Cross-qube GUI security label color spoofing in dom0: Passing '../../<victim_vm>/apps.icons/<app>.desktop' or an absolute path '/home/<user>/.local/share/qubes-appmenus/<victim_vm>/apps.icons/<app>.png' in menu-items causes dom0 to re-tint existing qubes' (e.g. vault, personal, untrusted) application icons in place with the restored VM's label color (including black/green/yellow), corrupting Qubes OS's trusted GUI color indicator in dom0.",
+        "2. Unisolated PIL parsing in dom0: Any readable file in dom0 ending in '.png' (including untrusted files in ~/QubesIncoming/<vm>/*.png if a user previously copied images or files there) can be fed into PIL.Image.open() directly in dom0, violating qubesimgconverter's own 'WARNING: always load trusted images' invariant."
+      ],
+      "verification": "Confirmed deterministically in scratch/run_invariant_tests.py::test_03_appmenus_icon_whitelist_path_traversal (OK): '../../sibling-vm/apps.icons/term.desktop' in vm.features['menu-items'] caused appicons_create(vm, force=True) to overwrite sibling-vm/apps.icons/term.png in place with red-tinted pixels.",
+      "remediation": "Validate every entry in menu-items / default-menu-items / netvm-menu-items (both in AppmenusExtension / domain-feature-pre-set:menu-items and in Appmenus.appicons_create) to reject '/', '..', and any filename not matching a strict desktop-id basename regex ('\\A[a-zA-Z0-9._-]+\\.desktop\\Z')."
+    },
+    {
+      "id": "H05B-04",
+      "title": "BackupRestore._restore_vm_data() allows duplicate '.enc' chunk names to unlink already-verified chunks queued for ExtractWorker3 while qfile-dom0-unpacker is still running, and drains queued chunks before processing QUEUE_ERROR",
+      "severity": "medium",
+      "in_qubes_threat_model": true,
+      "qsb_worthy": false,
+      "default_install_affected": true,
+      "confidence": 0.85,
+      "locations": [
+        "qubes-core-admin-client/qubesadmin/backup/restore.py:657-660,1225-1256,1499-1504,1554-1625",
+        "qubes-core-admin-linux/dom0-updates/qfile-dom0-unpacker.c:98,125"
+      ],
+      "decisive_code": "In BackupRestore._restore_vm_data() (restore.py:1571-1587), the security comment assumes that once a chunk is verified+decrypted by _verify_and_decrypt(), the untrusted backup_vm can no longer influence that path because incoming extraction uses O_CREAT|O_EXCL. However: (1) _restore_vm_data() never tracks seen chunk names and _verify_and_decrypt() unlinks fullname ('<chunk>.enc') after decrypting (restore.py:1255), allowing backup_vm to send a second '<chunk>.enc' with the same name while ExtractWorker3 is still busy importing an earlier large chunk; (2) when scrypt fails on that duplicate '<chunk>.enc', restore.py:1251 runs os.unlink(fulloutput), deleting the previously verified '<chunk>' already sitting in the unbounded FIFO queue to_extract; (3) qfile-dom0-unpacker remains running until retrieve_proc.terminate() at restore.py:1619, creating a race window in which backup_vm can unpack an unauthenticated regular file at fulloutput ('dom0-home/user.000' or 'vm1/firewall.xml.000'); (4) restore.py:1621 appends QUEUE_ERROR to the tail of to_extract, and ExtractWorker3.__run__ (restore.py:657-660) extracts all queued filenames ahead of QUEUE_ERROR before aborting.",
+      "attacker_and_boundary": "Compromised backup storage qube ('-d <backup_vm>' in normal dom0 restore, without knowing the backup passphrase) racing the window between restore.py:1251 os.unlink(fulloutput) and restore.py:1619 retrieve_proc.terminate() to substitute an unauthenticated inner tar chunk (such as dom0-home/user.000) into ExtractWorker3.",
+      "impact_and_sibling_paths": [
+        "1. Deterministic truncation/deletion of verified chunks and narrow TOCTOU window for unauthenticated chunk substitution in normal restore when backup_vm does not know the passphrase.",
+        "2. Defense-in-depth note on h04 lead: qfile-dom0-unpacker is invoked without '--only-regular-files' (restore.py:1067) and without set_procfs_fd/O_TMPFILE (qfile-dom0-unpacker.c:98), even though legitimate tar2qfile never emits symlinks; libqubes-pure's depth-2 symlink validation prevents escaping self.tmpdir/<subdir>/, but symlinks are unnecessary attack surface in backup restore."
+      ],
+      "verification": "Confirmed deterministically in scratch/run_invariant_tests.py::test_04_restore_verify_and_decrypt_unlinks_existing_fulloutput (OK) that a failed duplicate 'vm1/private.img.000.enc' deletes the already-verified 'vm1/private.img.000' on disk; FIFO drain before QUEUE_ERROR verified at restore.py:657-660,1621-1622.",
+      "remediation": "Track a 'seen_files' set in _restore_vm_data() and immediately reject duplicate archive paths; decrypt each verified chunk to a fresh NamedTemporaryFile(delete=False) rather than a predictable path derived from the untrusted stream; terminate ExtractWorker3 immediately on authentication error instead of draining queued items ahead of QUEUE_ERROR; and add a '--no-symlinks' flag (plus O_TMPFILE) to qfile-dom0-unpacker for restore.py."
+    }
+  ],
+  "rejected_leads": [
+    {
+      "id": "R-01",
+      "lead": "Semgrep XML / XXE flag on lxml.etree.parse() without defusedxml in core2.py and core3.py",
+      "class": "XXE / local file disclosure",
+      "file_lines": "qubes-core-admin-client/qubesadmin/backup/core2.py:26-29,108,361; core3.py:23-25,44,169",
+      "detail": "core2.py and core3.py call lxml.etree.parse() with the default XMLParser on qubes-restored.xml and firewall.xml.",
+      "why_rejected": "Verified on Qubes OS 4.3.2 dom0 (lxml 5.3.2, libxml2 2.12.10) and scratch unit test (test_05) that lxml >= 5.0 sets resolve_entities=False, no_network=True, and huge_tree=False by default, raising XMLSyntaxError on external file:// entities. Furthermore, in normal mode XML is only parsed after scrypt passphrase authentication, and in --paranoid-mode XML is parsed inside the disposable restore VM.",
+      "suggested_fix": "Explicitly pass lxml.etree.XMLParser(resolve_entities=False, no_network=True) for defense-in-depth on older Python environments, and catch lxml.etree.XMLSyntaxError instead of xml.parsers.expat.ExpatError."
+    },
+    {
+      "id": "R-02",
+      "lead": "qfile-dom0-unpacker invoked without --only-regular-files allowing symlink escape from restore tmpdir",
+      "class": "Symlink traversal",
+      "file_lines": "qubes-core-admin-client/qubesadmin/backup/restore.py:1065-1069; qubes-core-admin-linux/dom0-updates/qfile-dom0-unpacker.c:74,98; qubes-linux-utils/qrexec-lib/validate.c:270-300",
+      "detail": "restore.py invokes qfile-dom0-unpacker without --only-regular-files (because --only-regular-files sets flags=0, which also disables COPY_ALLOW_DIRECTORIES needed for vmX/ subdirectories), leaving COPY_ALLOW_SYMLINKS enabled.",
+      "why_rejected": "qfile-dom0-unpacker chroots into self.tmpdir (qfile-dom0-unpacker.c:74), opens path components with O_NOFOLLOW in opendir_safe() (unpack.c:180), and validates every symlink via qubes_pure_validate_symbolic_link_v2() with flags=0 (validate.c:270-300), which requires depth >= 2 and restricts leading '..' to depth - 2 before any normal component, mathematically preventing any symlink chain from escaping self.tmpdir/<topdir>/. Non-'.enc' symlink names printed on stderr also trigger immediate QubesException at restore.py:1555.",
+      "suggested_fix": "Add a dedicated --no-symlinks option to qfile-dom0-unpacker (retaining COPY_ALLOW_DIRECTORIES while clearing COPY_ALLOW_SYMLINKS) and pass it from restore.py."
+    },
+    {
+      "id": "R-03",
+      "lead": "BackupHeader R2-Beta3 headerless fallback or OpenSSL 3 'null @ default' digest bypassing HMAC verification",
+      "class": "Cryptographic authentication bypass",
+      "file_lines": "qubes-core-admin-client/qubesadmin/backup/restore.py:97,185-261,821-844,1182-1210,1330-1373",
+      "detail": "Checked whether returning 'Not found in archive' for backup-header falls back to unauthenticated version=2, or whether OpenSSL 3's 'null @ default' digest in get_supported_hmac_algo() allows forging an empty HMAC.",
+      "why_rejected": "1) When header_files is None, BackupHeader(version=2, hmac_algorithm='SHA1', crypto_algorithm='aes-256-cbc') leaves encrypted=None, which immediately raises QubesException(\"Backup header lack 'encrypted' info\") in BackupHeader.validate() (restore.py:247-258). 2) 'null @ default' contains spaces/at-sign rejected by _re_alphanum in BackupHeader.load() (restore.py:97,217), 'null' is not in KNOWN_HMAC_ALGORITHMS, and even if reached, load_hmac('NULL(stdin)= ') returns '' which fails 'if hmac and ...' at restore.py:1202.",
+      "suggested_fix": "Remove dead R2-Beta3 fallback in _retrieve_backup_header() and filter 'legacy:', 'provided:', and '@ default' lines in get_supported_hmac_algo() / get_supported_crypto_algo()."
+    },
+    {
+      "id": "R-04",
+      "lead": "CreateInPool + admin.vm.volume.Import overwriting dom0 kernel files via LinuxKernel storage pool",
+      "class": "Arbitrary dom0 file write via Admin API",
+      "file_lines": "qubes-core-admin/qubes-rpc-policy/85-admin-backup-restore.policy:8-10,22-23; qubes-core-admin/qubes/storage/kernels.py:162-188",
+      "detail": "Upstream HEAD 85-admin-backup-restore.policy allows '@tag:backup-restore-mgmt' to call admin.vm.CreateInPool.{AppVM,StandaloneVM,TemplateVM} with custom 'pool=' or 'pool:<vol>=' options.",
+      "why_rejected": "LinuxKernel.init_volume() asserts 'not volume_config[\"rw\"]' and rejects 'save_on_stop=True' (kernels.py:172,180), blocking root/private/volatile placement in the linux-kernel pool, while LinuxModules does not implement import_data() (raising NotImplementedError on admin.vm.volume.Import* +kernel). FilePool/ReflinkPool/ThinPool restrict volume paths to validated VM names under pool directories.",
+      "suggested_fix": "None required."
+    },
+    {
+      "id": "R-05",
+      "lead": "Compromised disp-backup-restore escaping into backup_storage_vm via qubes.RestoreById argument or command eval",
+      "class": "Command injection / arbitrary file read in backup storage qube",
+      "file_lines": "qubes-core-agent-linux/qubes-rpc/qubes.RestoreById:5-66; qubes-core-agent-linux/qubes-rpc/qubes.RegisterBackupLocation:9-34; qubes-core-agent-linux/qubes-rpc/tar2qfile.c:987-998",
+      "detail": "85-admin-backup-restore.policy:29 allows '@tag:backup-restore-mgmt' to call 'qubes.RestoreById *' on '@tag:backup-restore-storage', where qubes.RestoreById uses '$1' to open '$REGISTRY_DIR/$backup_location_id', runs 'eval \"set -- $backup_location\"' when backup_location is a command, and passes untrusted stdin paths to tar2qfile.",
+      "why_rejected": "Qrexec forbids '/' in service arguments, so '$REGISTRY_DIR/$backup_location_id' cannot traverse subdirectories ('..' is a directory and fails redirection under 'set -e'), and PID + /proc/<pid>/stat starttime are verified before reading '$backup_location' (which was written by dom0 via qubes.RegisterBackupLocation). 'untrusted_paths' is never passed to 'eval' and is only used by tar2qfile as strncmp() prefix filters without getopt parsing.",
+      "suggested_fix": "Validate backup_location_id against '^[A-Za-z0-9]+$' in qubes.RestoreById for defense-in-depth."
+    }
+  ]
+}

@@ -1,121 +1,436 @@
 # Test your own Qubes 4.3 system, and protect it today
 
-> **Updated 30 November 2026 (second review pass).** Section 2 (VPN fail-closed setup) was tested live: 0 leaked lines in every tunnel-down test. Section 8, step 2, was wrong and is corrected. The U2F part of section 9 was removed, because that claim is retracted, and sections 7 to 9 no longer carry first-pass ratings. Sections 6 and 9 (CPU options) are optional hardening: no security impact was shown for the CPU items behind them.
+> **Updated 1–2 December 2026 (third review pass — deep multi-model audit).** Seven newly confirmed default-install findings from the third pass (sections 1 to 7) are now listed first, ranked most critical first, with copy-paste "Am I affected?" checks, immediate workarounds (or an honest note when only a patch closes the bug), and verification commands. All working second-pass sections remain below (sections 8 to 15), including the live-tested VPN fail-closed setup (0 leaked lines in traces 05 to 08), `qubes-firewall` stop/restart workaround (trace 01), corrected preloaded-disposables workaround (trace 09), Split-GPG, clipboard, dom0 memory manager, firstboot USB keyboard, and optional CPU boot options.
 
 This page is for Qubes OS users. For each issue it gives you three things:
 
 1. **A test** you can run on your own machine to see whether you are affected.
-2. **A workaround** you can apply now, before fixed packages exist.
+2. **A workaround** you can apply now, before fixed packages exist (or a plain statement if only a patch fixes it).
 3. **A check** that the workaround worked.
 
 Nothing here weakens your security policy. No step adds an `allow` rule or opens a service.
 
+## Summary (most critical first)
+
+### Default-install findings confirmed in the third pass
+
 | Section | Applies to you if | What the workaround is based on |
 |---|---|---|
-| [1. Firewall](#1-firewall-test-the-leak-and-close-it) | You rely on `qvm-firewall` rules, for example to block a qube or as a VPN kill switch | Tested live: leaked packets before, 0 packets after |
-| [2. VPN qube](#2-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) | You route qubes through a VPN qube | Tested live with guides #19141 and #35168: leaked lines before, 0 after (traces 05 to 08). Still run the test on your own setup. |
-| [3. Split-GPG](#3-split-gpg-check-who-your-vault-trusts) | You keep GnuPG keys in a vault qube with classic Split-GPG | Check and clean-up tested against real GnuPG 2.4.4 |
-| [4. Clipboard](#4-clipboard-copy-again-before-every-paste) | You copy text between qubes | Habits that follow from how the bug works. No setting exists. |
-| [5. dom0 memory manager](#5-dom0-memory-manager-check-and-recover) | Everyone | Self-check run on the live lab. Recovery only, no prevention. |
-| [6. CPU side-channel boot options](#6-optional-cpu-side-channel-hardening-boot-options) | AMD Zen 1-4, or Intel 12th generation and newer | From a source audit of Xen. Option names checked against the Xen 4.19.6 source. Not tested on hardware. |
+| [1. dom0 kernel `xen-blkback` UAF (`H10-01`)](#1-dom0-kernel-xen-blkback-uaf-h10-01) | Everyone running Qubes OS 4.3.2 on unpatched Linux `6.18.64` (`xen-blkback`) | Live dom0 kprobe/ftrace + ASan/UBSan ([Trace 17](../traces/17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.txt)). **No runtime workaround** — kernel patch required. |
+| [2. GUI colored border bypass on `override_redirect` windows (`H03-01`)](#2-gui-colored-border-bypass-on-override_redirect-windows-h03-01) | Everyone using GUI qubes on `qubes-gui-dom0` / `qubes-gui-daemon` `4.3.18`–`4.3.19` | Exact `4.3.18` code parity + Xvfb/ASan/UBSan (`0/1264` -> `1264/1264` px, [Trace 16](../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt)). Per-VM `gui-override-redirect disabled` breaks popups; patch required for full fix. |
+| [3. Paranoid backup restore leftover tags and duplicate IP (`H05B-02` and `H05B-01`)](#3-paranoid-backup-restore-leftover-tags-and-duplicate-ip-h05b-02-and-h05b-01) | Anyone who runs `qvm-backup-restore --paranoid-mode` or has restored qubes | Live Qubes 4.3.2 proof ([Trace 14](../traces/14-live-paranoid-restore-tag-escalation-and-dup-ip.txt)): forged protected tags + colliding IP overwriting `sys-firewall` rules. Drop-in dom0 policy + cleanup checks. |
+| [4. Named disposables losing inherited firewall (`H05A-01`)](#4-named-disposables-losing-inherited-firewall-h05a-01) | Anyone using named disposables (`qvm-create --class DispVM` / GUI "Create New Qube -> Disposable") from a firewalled template | Live Qubes 4.3.2 proof ([Trace 10](../traces/10-live-named-disposable-firewall-after-qubesd-restart.txt)): fails open to `0 accept` after `qubesd` restart; saving rules directly on the named disposable kept it blocked (`HTTP=000`, `0` packets). |
+| [5. Expiring firewall rules (`expire=`) surviving `qubesd` restart (`H05A-02`)](#5-expiring-firewall-rules-expire-surviving-qubesd-restart-h05a-02) | Anyone using temporary firewall access (`expire=` or GUI "Allow full access for X min") | Live Qubes 4.3.2 proof ([Trace 11](../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt)): `sys-firewall` kept `0000 = action=accept` while `qvm-firewall` hid it; re-saving/reloading closed it (`100% packet loss`). |
+| [6. Upstream NetVM packet injection into ProxyVM tunnels (`H12-04`)](#6-upstream-netvm-packet-injection-into-proxyvm-tunnels-h12-04) | Anyone running VPN ProxyVMs (`sys-vpn`), `sys-firewall`, or `sys-net` | Live Qubes 4.3.2 proof ([Trace 13](../traces/13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt)): `3` masqueraded packets injected into `wg_test0` before mitigation -> `0` after `iifgroup != 2 ct state new drop`. |
+| [7. Runtime firewall tightening leaving active TCP/UDP and ICMP/GRE flows open (`H12-01` and `H12-02`)](#7-runtime-firewall-tightening-leaving-active-tcpudp-and-icmpgre-flows-open-h12-01-and-h12-02) | Anyone tightening `qvm-firewall` on a running qube or relying on `expire=` termination | Live Qubes 4.3.2 proof ([Trace 12](../traces/12-live-firewall-runtime-tightening-port-string-and-icmp.txt)): active TCP `18080` and ICMP stream survived lockdown; flushing `conntrack` inside the NetVM closes all active flows. |
+
+### Community VPN guides, defense-in-depth, and second-pass workarounds
+
+| Section | Applies to you if | What the workaround is based on |
+|---|---|---|
+| [8. VPN qube: test for leaks and add a fail-closed kill switch](#8-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) | You route qubes through a VPN qube | Tested live with guides #19141 and #35168: leaked lines before, `0` after (traces 05 to 08). Still run the test on your own setup. |
+| [9. Firewall service stop and restart leak (`qubes-firewall`)](#9-firewall-service-stop-and-restart-leak-qubes-firewall) | You rely on `qvm-firewall` rules, for example to block a qube or as a VPN kill switch | Tested live: leaked packets before, `0` packets after ([Trace 01](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt)). |
+| [10. Preloaded disposables keeping old firewall, and `qubes.StartApp` long app IDs](#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids) | You tighten the firewall of `default-dvm` while disposables are preloaded | Tested live ([Trace 09](../traces/09-live-preloaded-disposables-keep-old-firewall.txt)): corrected preload refresh sequence blocked `3/3` requests. |
+| [11. Split-GPG: check who your vault trusts](#11-split-gpg-check-who-your-vault-trusts) | You keep GnuPG keys in a vault qube with classic Split-GPG | Check and clean-up tested against real GnuPG 2.4.4. |
+| [12. Clipboard: copy again before every paste](#12-clipboard-copy-again-before-every-paste) | You copy text between qubes | Habits that follow from how the bug works. No setting exists. |
+| [13. dom0 memory manager: check and recover](#13-dom0-memory-manager-check-and-recover) | Everyone | Self-check run on the live lab ([Trace 04](../traces/04-qmemman-310-digit-dom0-freeze.txt)). Recovery only, no prevention. |
+| [14. Firstboot USB keyboard, and optional E-core isolation](#14-firstboot-usb-keyboard-and-optional-e-core-isolation) | You do not use a USB keyboard for dom0, or you run an Intel Hybrid CPU | Policy check in dom0; E-core cpupool isolation is optional hardening with no demonstrated security impact. |
+| [15. Optional CPU side-channel hardening (boot options)](#15-optional-cpu-side-channel-hardening-boot-options) | AMD Zen 1–4, or Intel 12th generation and newer | From a source audit of Xen. Option names checked against the Xen 4.19.6 source. Not tested on hardware. |
 
 Where a command must run is always stated: **dom0**, or the name of a qube.
 
 ---
 
-## 1. Firewall: test the leak and close it
+## 1. dom0 kernel `xen-blkback` UAF (`H10-01`)
 
-**What happens.** When the `qubes-firewall` service inside your firewall qube stops or restarts, your `qvm-firewall` rules stop being enforced, while dom0 still shows them. Full explanation: [firewall advisory](02-outside-threat-model-worth-fixing/05-LOW-qubes-firewall-stop-and-restart-ip-leak.md).
+**What happens.** Any untrusted guest qube can write `0` to its own XenStore VBD frontend state node while disk I/O is in flight, causing `dom0`'s `xen-blkback` driver to free `struct xenbus_device` while event-channel bindings and deferred `xen_blkif_free()` still hold raw pointers to it. In live testing on Qubes OS 4.3.2 (`kernel-6.18.64-1.qubes.fc41.x86_64`), `dom0` kprobe/ftrace captured `xenbus_dev_release` followed by two matching `__unbind_from_irq` operations referencing the exact freed `xendev` pointer (`RECLAIMS=0`, `POST_FREE_LATEEOI_ACKS_ON_TARGET_IRQS=0`; guest-to-dom0 RCE was **not** demonstrated). Details: [dom0 kernel `xen-blkback` UAF advisory](01-in-qubes-threat-model-qsb/01-HIGH-dom0-kernel-xen-blkback-uaf.md), [Trace 17](../traces/17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.txt), and [third-pass ledger](../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md).
 
-**Am I affected?** The tested affected version is `qubes-core-agent-networking-4.3.48`. Check yours inside the firewall qube with `rpm -q qubes-core-agent-networking` (Fedora) or `dpkg -l qubes-core-agent-networking` (Debian). The test below tells you for certain.
+### Am I affected?
 
-### Step 1: see the leak (three terminals)
-
-Use a spare test qube, because the first commands replace its firewall rules. Here it is called `personal` and sits behind `sys-firewall`.
-
-**dom0** - give the test qube a single rule, "drop everything":
+Run this read-only check in **dom0**:
 
 ```bash
-qvm-firewall personal reset
-qvm-firewall personal del --rule-no 0
-qvm-firewall personal add action=drop
-qvm-firewall personal list        # must show exactly one rule: drop
+uname -r
+lsmod | grep xen_blkback
+grep CONFIG_DEBUG_KOBJECT /boot/config-$(uname -r)
 ```
 
-**Terminal 1, in `sys-net`** - watch what really leaves your machine:
+You are affected if `dom0` is running an unpatched `6.18.x` kernel (such as `6.18.64-1.qubes.fc41.x86_64`), `xen_blkback` is loaded, and `# CONFIG_DEBUG_KOBJECT is not set`. (Every standard running qube has guest-writable VBD state nodes in XenStore — you can optionally inspect one with `xenstore-ls -p /local/domain/$(xl domid <vm>)/device/vbd/*/state`, which shows `n<domid>,r0`.)
+
+### Immediate Workaround
+
+**There is no runtime `sysctl`, Xen boot parameter, or qrexec policy workaround for this bug.** Every normal qube requires write access to its own XenStore VBD state node during normal boot and disk negotiation.
+
+- **Required fix:** Patch Linux `drivers/block/xen-blkback/xenbus.c` and `drivers/xen/events/events_base.c` with [`patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch`](../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) (or upgrade `dom0`'s kernel as soon as upstream/Qubes ships a patched build).
+- **Interim risk reduction until patched:** Minimize untrusted guest VBD exposure where possible — do not attach unnecessary block devices to untrusted qubes, shut down untrusted qubes when not actively needed, and avoid running untrusted code in long-lived qubes with heavy storage attachment.
+
+### Verify After Patching
+
+Once a patched `dom0` kernel is installed and booted:
 
 ```bash
-sudo tcpdump -n -l -i any 'host 198.51.100.77 and udp port 53532'
+uname -r   # confirm you booted into the patched kernel build
 ```
 
-`198.51.100.77` is an address reserved for documentation, so nothing real is contacted. The lab used `-i eth0`; on a laptop the outgoing interface of `sys-net` has another name, which is why `any` is used here. With `any`, one leaked packet may be printed twice. If `tcpdump` is missing, install it in the template (`sudo dnf install tcpdump` or `sudo apt install tcpdump`).
-
-**Terminal 2, in `personal`** - send a small test packet every 50 ms:
-
-```bash
-python3 -c 'import socket,time; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
-while True: s.sendto(b"LEAK-TEST",("198.51.100.77",53532)); time.sleep(0.05)'
-```
-
-Terminal 1 should stay silent. The rule works.
-
-**Terminal 3, in `sys-firewall`** - stop the service, then start it again:
-
-```bash
-sudo systemctl stop qubes-firewall      # watch Terminal 1: packets appear
-sudo systemctl start qubes-firewall     # Terminal 1 goes silent again
-sudo systemctl restart qubes-firewall   # a few packets can slip out during the restart
-```
-
-**What the lab saw:** after `stop`, ping requests, a UDP test packet and a full web request (`HTTP/1.1 200 OK`) left `sys-net`, while `qvm-firewall personal list` still showed only `drop`. During restarts, 9 test packets escaped. Capture: [`traces/01`](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt).
-
-When you are done: press `Ctrl+C` in Terminals 1 and 2, make sure the service is started, and in dom0 run `qvm-firewall personal reset` to give the test qube its default rule back.
-
-### Step 2: workaround
-
-Run this in the **template** your firewall qube is based on (for example `fedora-44-xfce`), and in the template of every VPN qube. Then shut the template down and restart the firewall qube.
-
-```bash
-# 1) A rule file that drops everything forwarded from downstream qubes:
-sudo tee /etc/qubes/qubes-firewall-failclosed.nft >/dev/null <<'EOF'
-table inet qubes-firewall-failclosed {}
-delete table inet qubes-firewall-failclosed
-table inet qubes-firewall-failclosed {
-    chain forward {
-        type filter hook forward priority filter + 1; policy accept;
-        iifgroup 2 drop
-    }
-}
-EOF
-sudo nft -c -f /etc/qubes/qubes-firewall-failclosed.nft && echo "rule file is valid"
-
-# 2) Load it whenever qubes-firewall stops; remove it when the service starts:
-sudo mkdir -p /etc/systemd/system/qubes-firewall.service.d
-sudo tee /etc/systemd/system/qubes-firewall.service.d/fail-closed.conf >/dev/null <<'EOF'
-[Service]
-ExecStopPost=/usr/sbin/nft -f /etc/qubes/qubes-firewall-failclosed.nft
-ExecStartPre=-/usr/sbin/nft delete table inet qubes-firewall-failclosed
-EOF
-sudo systemctl daemon-reload
-```
-
-### Step 3: check that it worked
-
-Repeat Step 1 and run `sudo systemctl stop qubes-firewall` in `sys-firewall`. Terminal 1 must stay silent. In the lab this showed `0 packets captured`.
-
-While the service is stopped you can also see the rule in `sys-firewall`:
-
-```bash
-sudo nft list table inet qubes-firewall-failclosed
-```
-
-**What this does not cover.** The workaround was tested for the stopped state. It was not tested for the short restart window, and it removes its rule just before the service starts, so a brief gap during a restart may remain. Until fixed packages exist, do not restart `qubes-firewall` while qubes that must stay blocked are running behind it. Shut them down first.
+For developers/maintainers verifying the patch logic before deploying a kernel build, run the standalone ASan/UBSan harness [`test_h10_01_blkback_xendev_uaf.c`](../reproducers/H10-01-H10-02-xen-blkback-uaf-and-physmap/test_h10_01_blkback_xendev_uaf.c) with `-DFIX_APPLIED` (documented in [`reproducers/README.md`](../reproducers/README.md) and [Trace 17](../traces/17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.txt)).
 
 ---
 
-## 2. VPN qube: test for leaks and add a fail-closed kill switch
+## 2. GUI colored border bypass on `override_redirect` windows (`H03-01`)
 
-> Tested live on 30 November 2026 with guides #19141 and #35168: with this setup, 0 leaked lines in sys-net in every tunnel-down test (traces [05](../traces/05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt) to [08](../traces/08-live-vpn-guide-19141-strict-command-line-method.txt)).
+**What happens.** A compromised GUI qube can attach a `1x1` shared-memory image before mapping an `override_redirect` popup window and then send an interior-only pixel update, causing `qubes-guid` to skip painting the mandatory 2-pixel colored Qubes security border (`0 / 1264` border pixels in the Xvfb harness, [Trace 16](../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt)). That makes an untrusted popup look indistinguishable from a trusted `dom0` dialog. Full explanation: [GUI border bypass advisory](01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md).
+
+### Am I affected?
+
+Run this read-only check in **dom0**:
+
+```bash
+rpm -q qubes-gui-dom0 qubes-gui-daemon
+qvm-features dom0 gui-default-override-redirect 2>/dev/null || echo "default (allow)"
+for vm in $(qvm-ls --raw-list); do
+  v=$(qvm-features "$vm" gui-override-redirect 2>/dev/null || true)
+  [ -n "$v" ] && echo "$vm: gui-override-redirect=$v"
+done
+```
+
+You are affected if `qubes-gui-dom0` / `qubes-gui-daemon` is `4.3.18-1.fc41` (or `4.3.19` / upstream `9d1dc9648e7f` without this patch) and `gui-default-override-redirect` / per-VM `gui-override-redirect` is not set to `disabled`.
+
+### Immediate Workaround
+
+- Note that turning off fullscreen (`qvm-features <untrusted-vm> gui-allow-fullscreen ''`) does **not** stop `override_redirect` windows.
+- As an interim hardening measure for specific high-risk untrusted qubes — **at the cost of breaking popup menus, tooltips, and dropdowns inside those qubes** — you can disable `override_redirect` in **dom0** (note that `/etc/qubes/guid.conf` is no longer read directly in Qubes OS 4.3; `qvm-start-daemon` translates `gui-override-redirect`):
+
+```bash
+# In dom0, disable override_redirect for a specific untrusted qube (restart the qube afterwards):
+qvm-features untrusted gui-override-redirect disabled
+
+# To revert later after patching qubes-gui-daemon:
+qvm-features -D untrusted gui-override-redirect
+```
+
+Because disabling `override_redirect` breaks normal tooltips and application menus, **only patching `qubes-gui-daemon`** with [`patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) fully closes this bug while keeping desktop apps usable.
+
+### Verify After Mitigation
+
+In **dom0**:
+
+```bash
+qvm-features untrusted gui-override-redirect   # should print: disabled
+```
+
+After patching `qubes-gui-daemon` (`02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`), the Xvfb + ASan/UBSan test [`test_border_invariant.c`](../reproducers/H03-01-to-04-gui-daemon-invariants/test_border_invariant.c) confirms `1264 / 1264` red border pixels ([Trace 16](../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt)).
+
+---
+
+## 3. Paranoid backup restore leftover tags and duplicate IP (`H05B-02` and `H05B-01`)
+
+**What happens.** When `qvm-backup-restore --paranoid-mode` finishes, it strips only `backup-restore-in-progress` and leaves `backup-restore-mgmt` and the `tag-created-vm-with` feature behind on restored qubes. A restored qube carrying those leftovers can later call `admin.vm.Create.*` to mint new qubes stamped with forged protected tags (`created-by-dom0`, `backup-restore-in-progress`, `anon-gateway`), retain full restore-time Admin API write control over them, and assign a duplicate IP address matching another qube (`10.137.0.10`). When that colliding qube starts after restore finalization, `sys-firewall`'s `/qubes-firewall/<victim_ip>/` rules are silently overwritten from `action=drop` to `action=accept` while `dom0` still displays `0 drop` ([Trace 14](../traces/14-live-paranoid-restore-tag-escalation-and-dup-ip.txt)). Full explanation: [paranoid backup restore advisory](01-in-qubes-threat-model-qsb/03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md) (and the non-QSB `net.fake-ip` validation check in [02-MEDIUM](02-outside-threat-model-worth-fixing/02-MEDIUM-paranoid-backup-restore-and-net-fake-ip-validation.md)).
+
+### Am I affected?
+
+Run this read-only audit in **dom0**:
+
+```bash
+rpm -q qubes-core-dom0 qubes-core-admin-client
+
+# 1. Check whether any qube carries leftover restore tags:
+qvm-ls --tags backup-restore-mgmt backup-restore-storage backup-restore-in-progress
+
+# 2. Check every qube for leftover restore tags OR the tag-created-vm-with feature:
+for vm in $(qvm-ls --raw-list); do
+  tags=$(qvm-tags "$vm" list 2>/dev/null | grep -E 'backup-restore-(mgmt|storage|in-progress)' || true)
+  feat=$(qvm-features "$vm" tag-created-vm-with 2>/dev/null || true)
+  [ -n "$tags$feat" ] && echo "CHECK $vm: tags=[$tags] tag-created-vm-with=[$feat]"
+done
+
+# 3. Check for duplicate IP addresses across all qubes:
+for vm in $(qvm-ls --raw-list); do
+  ip=$(qvm-prefs "$vm" ip 2>/dev/null || true)
+  [ -n "$ip" ] && [ "$ip" != "None" ] && echo "$ip $vm"
+done | sort | awk '{ c[$1]++; v[$1]=v[$1]" "$2 } END { for (ip in c) if (c[ip]>1) print "DUP IP", ip, ":", v[ip] }'
+
+# 4. Optional (non-QSB hardening): check if dom0 skips IPv4 validation on net.fake-ip:
+grep -n 'feature-pre-set:net.fake-ip' /usr/lib/python3.*/site-packages/qubes/vm/mix/net.py
+```
+
+On unpatched Qubes OS 4.3.2 (`qubes-core-dom0-4.3.53`, `qubes-core-admin-client-4.3.36`), `85-admin-backup-restore.policy` allows wildcard `feature.Set *`, `property.Set *`, and `tag.Set *` from `@tag:backup-restore-mgmt`. Any qube printed by checks 1–3 should be inspected and cleaned up immediately. If check 4 matches `@qubes.events.handler("feature-pre-set:net.fake-ip")` (missing the `domain-` prefix), `dom0` skips IPv4 validation on `net.fake-ip`.
+
+### Immediate Workaround (No RPM Rebuild Required)
+
+1. **Clean up any flagged existing qubes in `dom0`** (replace `<vm>` with each qube flagged above):
+
+```bash
+qvm-tags <vm> del backup-restore-mgmt backup-restore-storage
+qvm-features -D <vm> tag-created-vm-with
+qvm-features -D <vm> set-created-guivm
+# If a qube has a colliding duplicate IP, reset it to automatic assignment:
+qvm-prefs -D <vm> ip
+```
+
+2. **Install `/etc/qubes/policy.d/30-hardened-backup-restore.policy` in `dom0`** (prefix `30-` is evaluated before `85-admin-backup-restore.policy`, matching and extending the advisory's `84-harden-backup-restore.policy` deny list to also cover `internal`, `whonix-*`, `net.fake-*`, `virt_mode`, `kernel`, and `provides_network`):
+
+```text
+admin.vm.feature.Set  +preload-dispvm-max         @tag:backup-restore-mgmt @anyvm deny
+admin.vm.feature.Set  +preload-dispvm-delay       @tag:backup-restore-mgmt @anyvm deny
+admin.vm.feature.Set  +tag-created-vm-with        @tag:backup-restore-mgmt @anyvm deny
+admin.vm.feature.Set  +set-created-guivm          @tag:backup-restore-mgmt @anyvm deny
+admin.vm.feature.Set  +internal                   @tag:backup-restore-mgmt @anyvm deny
+admin.vm.feature.Set  +whonix-gw                  @tag:backup-restore-mgmt @anyvm deny
+admin.vm.feature.Set  +whonix-ws                  @tag:backup-restore-mgmt @anyvm deny
+admin.vm.feature.Set  +net.fake-ip                @tag:backup-restore-mgmt @anyvm deny
+admin.vm.feature.Set  +net.fake-gateway           @tag:backup-restore-mgmt @anyvm deny
+admin.vm.feature.Set  +net.fake-netmask           @tag:backup-restore-mgmt @anyvm deny
+admin.vm.property.Set +autostart                  @tag:backup-restore-mgmt @anyvm deny
+admin.vm.property.Set +installed_by_rpm           @tag:backup-restore-mgmt @anyvm deny
+admin.vm.property.Set +ip                         @tag:backup-restore-mgmt @anyvm deny
+admin.vm.property.Set +ip6                        @tag:backup-restore-mgmt @anyvm deny
+admin.vm.property.Set +virt_mode                  @tag:backup-restore-mgmt @anyvm deny
+admin.vm.property.Set +kernel                     @tag:backup-restore-mgmt @anyvm deny
+admin.vm.property.Set +provides_network           @tag:backup-restore-mgmt @anyvm deny
+admin.vm.tag.Set      +backup-restore-mgmt        @tag:backup-restore-mgmt @anyvm deny
+admin.vm.tag.Set      +backup-restore-storage     @tag:backup-restore-mgmt @anyvm deny
+admin.vm.tag.Set      +backup-restore-in-progress @tag:backup-restore-mgmt @anyvm deny
+admin.vm.tag.Set      +anon-gateway               @tag:backup-restore-mgmt @anyvm deny
+admin.vm.tag.Set      +whonix-updatevm            @tag:backup-restore-mgmt @anyvm deny
+```
+
+After any restore (normal or paranoid), inspect every restored qube's `tags`, `features`, `autostart`, `template_for_dispvms`, and `ip` before starting it or suspending/rebooting `dom0`. Complete upstream fix: [`03-qubes-core-admin-firewall-restore-devices.patch`](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) + [`04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch`](../patches/third-pass/04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch).
+
+### Verify After Mitigation
+
+Run in **dom0**:
+
+```bash
+qubes-policy-lint /etc/qubes/policy.d/30-hardened-backup-restore.policy
+
+# Confirm zero leftover restore tags, zero tag-created-vm-with features, and zero duplicate IPs:
+for vm in $(qvm-ls --raw-list); do
+  tags=$(qvm-tags "$vm" list 2>/dev/null | grep -E 'backup-restore-(mgmt|storage|in-progress)' || true)
+  feat=$(qvm-features "$vm" tag-created-vm-with 2>/dev/null || true)
+  [ -n "$tags$feat" ] && echo "STILL PRESENT $vm: tags=[$tags] tag-created-vm-with=[$feat]"
+done
+qvm-ls --raw-data --fields NAME,IP | awk -F'|' '$2 != "-" && $2 != "" { c[$2]++; v[$2]=v[$2]" "$1 } END { for (ip in c) if (c[ip]>1) print "DUP IP", ip, ":", v[ip] }'
+```
+
+`qubes-policy-lint` must exit `0` with no errors, and the tag/feature and duplicate-IP checks must print nothing.
+
+---
+
+## 4. Named disposables losing inherited firewall (`H05A-01`)
+
+**What happens.** When you create a named disposable qube (`qvm-create --class DispVM` or GUI **Create New Qube -> Disposable**) from a firewalled disposable template, `qubesd` clones the template's firewall rules only in RAM and never writes `/var/lib/qubes/appvms/<name>/firewall.xml` to disk. After the next reboot, routine `qubes-core-dom0` update (`systemctl restart qubesd`), or backup restore, the named disposable silently resets to `0 accept` and gains unrestricted outbound network access ([Trace 10](../traces/10-live-named-disposable-firewall-after-qubesd-restart.txt)). Opening Qube Settings -> Firewall and clicking **OK** without editing a rule does **not** write `firewall.xml`. Full explanation: [named disposable firewall advisory](01-in-qubes-threat-model-qsb/04-HIGH-named-disposable-loses-inherited-firewall.md).
+
+### Am I affected?
+
+Run this read-only check in **dom0** to list all `DispVM` qubes and compare any missing `firewall.xml` against their template:
+
+```bash
+rpm -q qubes-core-dom0
+qvm-ls --class DispVM
+for vm in $(qvm-ls --raw-list --class DispVM); do
+  if [ ! -f "/var/lib/qubes/appvms/$vm/firewall.xml" ]; then
+    tpl=$(qvm-prefs "$vm" template 2>/dev/null)
+    echo "MISSING firewall.xml: $vm (template=$tpl, auto_cleanup=$(qvm-prefs "$vm" auto_cleanup 2>/dev/null))"
+    echo "  template ($tpl) rules:"; qvm-firewall "$tpl" list
+    echo "  dispvm ($vm) rules:"; qvm-firewall "$vm" list
+  fi
+done
+```
+
+Any named disposable (`auto_cleanup=False`) listed above whose template has restrictive firewall rules will silently reset to `0 accept` on the next `qubesd` restart or reboot.
+
+### Immediate Workaround
+
+In **dom0**, explicitly save the firewall rules directly onto each named disposable so `qubesd` writes `/var/lib/qubes/appvms/<name>/firewall.xml` to disk:
+
+```bash
+# Example A: lock down a named disposable to 'drop' (verified across qubesd restart in Trace 10):
+qvm-firewall <named-dispvm> reset
+qvm-firewall <named-dispvm> add drop
+qvm-firewall <named-dispvm> del --rule-no 0
+
+# Example B: if <named-dispvm> already has your desired rules in RAM (before any reboot),
+# adding and immediately deleting a dummy rule forces qubesd to write firewall.xml:
+qvm-firewall <named-dispvm> add drop
+qvm-firewall <named-dispvm> list          # note the index of the dummy rule at the bottom
+qvm-firewall <named-dispvm> del --rule-no <dummy-rule-no>
+
+# For a completely offline named disposable, removing its NetVM is stronger still:
+qvm-prefs <named-dispvm> netvm ''
+```
+
+### Verify After Mitigation
+
+In **dom0**:
+
+```bash
+ls -l /var/lib/qubes/appvms/<named-dispvm>/firewall.xml
+qvm-firewall <named-dispvm> list
+```
+
+`firewall.xml` must now exist on disk and match your intended rules. In [Trace 10](../traces/10-live-named-disposable-firewall-after-qubesd-restart.txt), saving directly on `k2-named` created `firewall.xml`, preserved `0 drop` across `systemctl restart qubesd`, and kept outbound traffic blocked (`HTTP=000`, `0` packets in `sys-net`). Permanent fix: [`03-qubes-core-admin-firewall-restore-devices.patch`](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch).
+
+---
+
+## 5. Expiring firewall rules (`expire=`) surviving `qubesd` restart (`H05A-02`)
+
+**What happens.** When you grant temporary network access with `expire=` (or Qube Settings -> **Allow full access for X min**), `sys-firewall` receives plain `action=accept` with no expiration timestamp and relies solely on an in-memory timer inside `dom0`'s `qubesd`. If `qubesd` restarts (for example during a `qubes-core-dom0` update) or the host reboots before the deadline, the timer is dropped: `sys-firewall` enforces `0000 = action=accept` indefinitely while `qvm-firewall <vm> list` and Qube Settings hide the expired rule and show only `0 drop` ([Trace 11](../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt)). Full explanation: [expiring firewall rule advisory](01-in-qubes-threat-model-qsb/05-MEDIUM-expiring-firewall-rule-survives-qubesd-restart.md).
+
+### Am I affected?
+
+Run this read-only check in **dom0**:
+
+```bash
+rpm -q qubes-core-dom0
+
+# 1. Check whether any qube has an expire= rule stored on disk:
+grep -rn 'name="expire"' /var/lib/qubes/*/*/firewall.xml 2>/dev/null || echo "No expire rules stored on disk"
+
+# 2. Compare dom0's displayed rules with what sys-firewall actually enforces in QubesDB:
+VM=personal
+IP=$(qvm-prefs "$VM" ip)
+NETVM=$(qvm-prefs "$VM" netvm)
+echo "=== dom0 qvm-firewall $VM list ==="
+qvm-firewall "$VM" list
+echo "=== $NETVM QubesDB /qubes-firewall/$IP/ ==="
+qvm-run -p -u root "$NETVM" "qubesdb-multiread /qubes-firewall/$IP/"
+```
+
+If `qvm-firewall <vm> list` shows `0 drop` (or your allowlist) while `sys-firewall`'s QubesDB still shows `0000 = action=accept`, a stale expired rule is still active.
+
+### Immediate Workaround
+
+- Avoid relying on `expire=` / GUI **"Allow full access for X min"** across reboots, `qubesd` restarts (including `qubes-core-dom0` updates), or on disposable templates with active disposables.
+- Whenever a temporary access window should have expired (or after any `qubesd` restart/reboot), force `qubesd` to resync `sys-firewall` in **dom0**:
+
+```bash
+# Option A (verified live in Trace 11 — prunes expired rules from firewall.xml AND updates sys-firewall):
+qvm-firewall <vm> add drop
+qvm-firewall <vm> list                    # note the index of the newly appended drop rule
+qvm-firewall <vm> del --rule-no <index-of-added-drop-rule>
+
+# Option B (immediate QubesDB resync without editing rules; note the --reload flag):
+qvm-firewall --reload <vm>
+```
+
+If the qube is running and may have open connections from the temporary window, also flush its `conntrack` table in its NetVM (see [section 7](#7-runtime-firewall-tightening-leaving-active-tcpudp-and-icmpgre-flows-open-h12-01-and-h12-02)).
+
+### Verify After Mitigation
+
+In **dom0**:
+
+```bash
+VM=<vm>
+IP=$(qvm-prefs "$VM" ip)
+NETVM=$(qvm-prefs "$VM" netvm)
+qvm-run -p -u root "$NETVM" "qubesdb-multiread /qubes-firewall/$IP/"
+```
+
+Confirm the stale `action=accept` line is gone and QubesDB matches `qvm-firewall <vm> list`. In [Trace 11](../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt), re-saving updated QubesDB from `0000 = action=accept` to `0000 = action=drop`, and `ping` went from `2 received, 0% packet loss` to `0 received, 100% packet loss` (`Packet filtered`). Permanent fix: [`03-qubes-core-admin-firewall-restore-devices.patch`](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch).
+
+---
+
+## 6. Upstream NetVM packet injection into ProxyVM tunnels (`H12-04`)
+
+**What happens.** Stock `qubes-ipv4.nft` and `qubes-ipv6.nft` leave `chain forward` on `policy accept;` with only `oifgroup 2 counter drop` and no `iifgroup 2` check (and `dnat-dns` rules omit `iifgroup 2`). A compromised upstream NetVM (`sys-net` or `sys-firewall`) can route arbitrary new packets through a downstream VPN ProxyVM's `eth0` straight into its VPN tunnel (`wg0`/`tun0`), NAT-masqueraded as the VPN ProxyVM itself ([Trace 13](../traces/13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt)). Downstream AppVMs behind a ProxyVM stay protected by `oifgroup 2 drop`, and `sys-whonix` is not affected. Full explanation: [nftables forward `iifgroup 2` advisory](01-in-qubes-threat-model-qsb/06-MEDIUM-nftables-forward-missing-iifgroup2-vpn-injection.md).
+
+### Am I affected?
+
+Run this read-only check inside **each VPN ProxyVM (`sys-vpn`), `sys-firewall`, and `sys-net`**:
+
+```bash
+rpm -q qubes-core-agent-networking
+sudo nft list chain ip qubes forward
+sudo nft list chain ip qubes dnat-dns
+```
+
+You are affected if `chain forward` shows `policy accept;` with no `iifgroup 2` restriction, and `chain dnat-dns` rules omit `iifgroup 2`.
+
+### Immediate Workaround
+
+Inside each VPN ProxyVM (`sys-vpn`), `sys-firewall`, and `sys-net`, drop new forwarded connections arriving from non-`vif*` interfaces via `/rw/config/qubes-firewall-user-script` (note that `ip qubes forward` and `ip6 qubes forward` both execute `jump custom-forward` as their very first rule):
+
+```bash
+# Inside sys-vpn / sys-firewall / sys-net:
+# (If you already have custom rules in /rw/config/qubes-firewall-user-script, merge these nft add rule lines instead of overwriting.)
+sudo tee /rw/config/qubes-firewall-user-script >/dev/null <<'EOF'
+#!/bin/sh
+nft flush chain ip qubes custom-forward 2>/dev/null || true
+nft add rule ip qubes custom-forward iifgroup != 2 ct state new counter drop 2>/dev/null || true
+nft flush chain ip6 qubes custom-forward 2>/dev/null || true
+nft add rule ip6 qubes custom-forward iifgroup != 2 ct state new counter drop 2>/dev/null || true
+EOF
+sudo chmod +x /rw/config/qubes-firewall-user-script
+sudo /rw/config/qubes-firewall-user-script
+```
+
+To also enforce `iifgroup 2` directly inside `prerouting` `dnat-dns` rules (`network/qubes-setup-dnat-to-ns`), apply [`patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch`](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) (the `custom-forward` drop rule above already prevents any DNATed upstream packet from forwarding out into a tunnel or uplink).
+
+### Verify After Mitigation
+
+Inside the ProxyVM / `sys-vpn` / `sys-firewall`:
+
+```bash
+sudo nft list chain ip qubes custom-forward
+sudo nft list chain ip6 qubes custom-forward
+```
+
+Both chains must show `iifgroup != 2 ct state new counter packets ... drop`. Verified live in [Trace 13](../traces/13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt): upstream `sys-net` -> `wg_test0` masqueraded packets dropped from `packets 3 bytes 252` to `packets 0 bytes 0`.
+
+---
+
+## 7. Runtime firewall tightening leaving active TCP/UDP and ICMP/GRE flows open (`H12-01` and `H12-02`)
+
+**What happens.** When you tighten `qvm-firewall` rules on a **running** qube — or when a temporary `expire=` rule ends — `qubes-firewall` in `sys-firewall` compares port ranges as ASCII strings instead of integers (`'2000' <= '18080'` is `False`, `'80' <= '443'` is `False`) and skips all portless protocols (ICMP, ICMPv6, GRE, IPIP, 6in4) as well as pre-DNAT virtual DNS flows (`10.139.1.1:53`). Already-established TCP/UDP flows on mismatched port ranges and active ICMP/GRE streams keep exchanging data indefinitely past the firewall lockdown ([Trace 12](../traces/12-live-firewall-runtime-tightening-port-string-and-icmp.txt)). Full explanation: [runtime firewall tightening advisory](01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md).
+
+### Am I affected?
+
+Run this read-only check inside **`sys-firewall`** (or its TemplateVM):
+
+```bash
+rpm -q qubes-core-agent
+grep -n 'rule_port_range\[0\] <= con_dport' /usr/lib/python3.*/site-packages/qubesagent/firewall.py
+grep -n 'if not dst or not dport' /usr/lib/python3.*/site-packages/qubesagent/firewall.py
+```
+
+If both `grep` commands match (comparing string `rule_port_range[0] <= con_dport` without `int(...)`, and skipping entries where `not dport`), your `qubes-core-agent` is affected.
+
+### Immediate Workaround
+
+Whenever you tighten `qvm-firewall` rules on a **running** qube (or after an `expire=` window ends), flush all active `conntrack` entries for that qube's IP inside its NetVM (`sys-firewall`, and `sys-net` if connected directly):
+
+```bash
+# Option A: run from dom0:
+VM=personal
+IP=$(qvm-prefs "$VM" ip)
+NETVM=$(qvm-prefs "$VM" netvm)
+qvm-run -p -u root "$NETVM" "conntrack -D -s $IP 2>/dev/null || true; conntrack -D -d $IP 2>/dev/null || true"
+```
+
+Or run directly inside **`sys-firewall`**:
+
+```bash
+sudo conntrack -D -s <qube-ip>
+sudo conntrack -D -d <qube-ip>
+```
+
+Alternatively, restarting the qube (or detaching and re-attaching its NetVM) causes `vif-route-qubes` to purge all `conntrack` entries for that IP.
+
+### Verify After Mitigation
+
+In **dom0** (or directly inside `sys-firewall`):
+
+```bash
+qvm-run -p -u root "$NETVM" "conntrack -L -s $IP 2>/dev/null || true"
+```
+
+No disallowed TCP, UDP, ICMP, GRE, or DNS flows for `<qube-ip>` should remain active. Permanent fix: [`patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch`](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch).
+
+---
+
+## 8. VPN qube: test for leaks and add a fail-closed kill switch
+
+> Tested live on 30 November 2026 with guides #19141 and #35168: with this setup, 0 leaked lines in `sys-net` in every tunnel-down test (traces [05](../traces/05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt) to [08](../traces/08-live-vpn-guide-19141-strict-command-line-method.txt)). Also apply [section 6](#6-upstream-netvm-packet-injection-into-proxyvm-tunnels-h12-04) inside your VPN ProxyVM to prevent an upstream NetVM from injecting packets into the tunnel.
 
 **What happens.** Several popular community guides leave gaps: DNS or ping allowed past the tunnel, a kill switch that loads late, or no protection outside the VPN qube. What each guide does and does not do: [guide audit](03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md).
 
@@ -178,7 +493,7 @@ qvm-firewall "$VPN_VM" list    # one accept line for your server, no dns, no icm
 qvm-features "$VPN_VM" ipv6 '' # switch IPv6 off unless your VPN carries it
 ```
 
-Anything not listed is dropped. This layer is enforced in `sys-firewall`, outside the VPN qube, so it holds even if the VPN program crashes. It depends on the firewall service described in section 1, so apply that workaround too.
+Anything not listed is dropped. This layer is enforced in `sys-firewall`, outside the VPN qube, so it holds even if the VPN program crashes. It depends on the firewall service described in [section 9](#9-firewall-service-stop-and-restart-leak-qubes-firewall), so apply that workaround too.
 
 **Layer 2, inside the VPN qube.** A kill switch that is loaded before the qube starts forwarding.
 
@@ -239,13 +554,152 @@ sudo nft list table inet vpn_killswitch                 # shows the drop rule an
 
 Then repeat Step 1. After the disconnect, Terminal 2 must print `ip=blocked` and Terminal 1 must show nothing for the test address, port 53 or ping.
 
-If you ever load kill-switch rules by hand while traffic is already flowing, also clear existing connections with `sudo conntrack -F` (check that the tool exists with `command -v conntrack`). Connections that were already established can otherwise keep flowing past a rule added later; the lab captured exactly that in [`traces/01`](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt), lines 110-165.
+If you ever load kill-switch rules by hand while traffic is already flowing, also clear existing connections with `sudo conntrack -F` (check that the tool exists with `command -v conntrack`). Connections that were already established can otherwise keep flowing past a rule added later; the lab captured exactly that in [`traces/01`](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt), lines 110–165.
 
 ---
 
-## 3. Split-GPG: check who your vault trusts
+## 9. Firewall service stop and restart leak (`qubes-firewall`)
 
-> Second review pass: both problems were moved out of the threat-model folder (ledger rows QSB04-TRUST and QSB04-OOB). The trust change needs the attacker's key to be in the vault's keyring already, and it does not happen on plain signing. Upstream fixed the memory bug in version 2.0.88. Neither problem was shown on a live system. An earlier version of this section said the dom0 package gives every qube an `ask` rule; that is true only for old dom0 releases (Fedora 32 and older), not for Qubes 4.3.
+**What happens.** When the `qubes-firewall` service inside your firewall qube stops or restarts, your `qvm-firewall` rules stop being enforced, while `dom0` still shows them. Full explanation: [firewall advisory](02-outside-threat-model-worth-fixing/05-LOW-qubes-firewall-stop-and-restart-ip-leak.md).
+
+**Am I affected?** The tested affected version is `qubes-core-agent-networking-4.3.48`. Check yours inside the firewall qube with `rpm -q qubes-core-agent-networking` (Fedora) or `dpkg -l qubes-core-agent-networking` (Debian). The test below tells you for certain.
+
+### Step 1: see the leak (three terminals)
+
+Use a spare test qube, because the first commands replace its firewall rules. Here it is called `personal` and sits behind `sys-firewall`.
+
+**dom0** - give the test qube a single rule, "drop everything":
+
+```bash
+qvm-firewall personal reset
+qvm-firewall personal del --rule-no 0
+qvm-firewall personal add action=drop
+qvm-firewall personal list        # must show exactly one rule: drop
+```
+
+**Terminal 1, in `sys-net`** - watch what really leaves your machine:
+
+```bash
+sudo tcpdump -n -l -i any 'host 198.51.100.77 and udp port 53532'
+```
+
+`198.51.100.77` is an address reserved for documentation, so nothing real is contacted. The lab used `-i eth0`; on a laptop the outgoing interface of `sys-net` has another name, which is why `any` is used here. With `any`, one leaked packet may be printed twice. If `tcpdump` is missing, install it in the template (`sudo dnf install tcpdump` or `sudo apt install tcpdump`).
+
+**Terminal 2, in `personal`** - send a small test packet every 50 ms:
+
+```bash
+python3 -c 'import socket,time; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+while True: s.sendto(b"LEAK-TEST",("198.51.100.77",53532)); time.sleep(0.05)'
+```
+
+Terminal 1 should stay silent. The rule works.
+
+**Terminal 3, in `sys-firewall`** - stop the service, then start it again:
+
+```bash
+sudo systemctl stop qubes-firewall      # watch Terminal 1: packets appear
+sudo systemctl start qubes-firewall     # Terminal 1 goes silent again
+sudo systemctl restart qubes-firewall   # a few packets can slip out during the restart
+```
+
+**What the lab saw:** after `stop`, ping requests, a UDP test packet and a full web request (`HTTP/1.1 200 OK`) left `sys-net`, while `qvm-firewall personal list` still showed only `drop`. During restarts, 9 test packets escaped. Capture: [`traces/01`](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt).
+
+When you are done: press `Ctrl+C` in Terminals 1 and 2, make sure the service is started, and in `dom0` run `qvm-firewall personal reset` to give the test qube its default rule back.
+
+### Step 2: workaround
+
+Run this in the **template** your firewall qube is based on (for example `fedora-44-xfce`), and in the template of every VPN qube. Then shut the template down and restart the firewall qube.
+
+```bash
+# 1) A rule file that drops everything forwarded from downstream qubes:
+sudo tee /etc/qubes/qubes-firewall-failclosed.nft >/dev/null <<'EOF'
+table inet qubes-firewall-failclosed {}
+delete table inet qubes-firewall-failclosed
+table inet qubes-firewall-failclosed {
+    chain forward {
+        type filter hook forward priority filter + 1; policy accept;
+        iifgroup 2 drop
+    }
+}
+EOF
+sudo nft -c -f /etc/qubes/qubes-firewall-failclosed.nft && echo "rule file is valid"
+
+# 2) Load it whenever qubes-firewall stops; remove it when the service starts:
+sudo mkdir -p /etc/systemd/system/qubes-firewall.service.d
+sudo tee /etc/systemd/system/qubes-firewall.service.d/fail-closed.conf >/dev/null <<'EOF'
+[Service]
+ExecStopPost=/usr/sbin/nft -f /etc/qubes/qubes-firewall-failclosed.nft
+ExecStartPre=-/usr/sbin/nft delete table inet qubes-firewall-failclosed
+EOF
+sudo systemctl daemon-reload
+```
+
+### Step 3: check that it worked
+
+Repeat Step 1 and run `sudo systemctl stop qubes-firewall` in `sys-firewall`. Terminal 1 must stay silent. In the lab this showed `0 packets captured`.
+
+While the service is stopped you can also see the rule in `sys-firewall`:
+
+```bash
+sudo nft list table inet qubes-firewall-failclosed
+```
+
+**What this does not cover.** The workaround was tested for the stopped state. It was not tested for the short restart window, and it removes its rule just before the service starts, so a brief gap during a restart may remain. Until fixed packages exist, do not restart `qubes-firewall` while qubes that must stay blocked are running behind it. Shut them down first.
+
+---
+
+## 10. Preloaded disposables keeping old firewall, and `qubes.StartApp` long app IDs
+
+> Second review pass: the preloaded-disposable problem was shown live ([Trace 09](../traces/09-live-preloaded-disposables-keep-old-firewall.txt)). Step 2 below is the live-verified corrected procedure: the earlier command (`preload-dispvm-max` on `default-dvm`) did not remove old preloads. Full explanation: [preloaded disposables & `qubes.StartApp` advisory](02-outside-threat-model-worth-fixing/01-MEDIUM-startapp-app-dispvm-check-and-preload-firewall.md).
+
+### Am I affected?
+
+Run in any TemplateVM (for `qubes.StartApp`):
+
+```bash
+grep -n 'hash-app-dispvm' /etc/qubes-rpc/qubes.StartApp
+```
+
+If line 24 reads `== arg:` instead of `== arg.encode():`, a `service.app-dispvm.<app>` rule does not take effect for apps whose `.desktop` ID is longer than 37 characters (no default template ships such an ID; no security impact demonstrated).
+
+For preloaded disposables, check in **dom0**:
+
+```bash
+qvm-features dom0 preload-dispvm-max
+qvm-features default-dvm preload-dispvm
+```
+
+### Immediate Workaround
+
+1. Inside each TemplateVM (as `root`, for `qubes.StartApp` long app IDs):
+
+```bash
+sed -i 's|qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg:|qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg.encode():|' /etc/qubes-rpc/qubes.StartApp
+```
+
+2. If disposables are preloaded, replace them whenever you tighten the firewall rules or tags of their disposable template (for example `default-dvm`). In **dom0** (live-verified in [Trace 09](../traces/09-live-preloaded-disposables-keep-old-firewall.txt): `0` of `3` requests got out):
+
+```bash
+qvm-features dom0 preload-dispvm-max          # note this number, for example 2
+qvm-features dom0 preload-dispvm-max 0
+qvm-features default-dvm preload-dispvm       # repeat until this prints nothing
+qvm-features dom0 preload-dispvm-max 2        # put back the number you noted
+```
+
+### Verify After Mitigation
+
+Once new preloads exist, confirm in **dom0** that each preloaded disposable lists the same firewall rules as its template:
+
+```bash
+qvm-firewall default-dvm list
+for vm in $(qvm-features default-dvm preload-dispvm); do echo "== $vm"; qvm-firewall "$vm" list; done
+```
+
+---
+
+## 11. Split-GPG: check who your vault trusts
+
+> Second review pass: both problems were moved out of the threat-model folder (ledger rows QSB04-TRUST and QSB04-OOB). The trust change needs the attacker's key to be in the vault's keyring already, and it does not happen on plain signing. Upstream fixed the memory bug in version 2.0.88. Neither problem was shown on a live system. An earlier version of this section said the `dom0` package gives every qube an `ask` rule; that is true only for old `dom0` releases (Fedora 32 and older), not for Qubes 4.3.
 
 **What happens.** With classic Split-GPG (the `qubes.Gpg` service), a client qube can make the vault treat a key as ultimately trusted, if that key is already in the vault's keyring, and in version 2.0.87 it can corrupt memory in the vault process. Full explanation: [Split-GPG advisory](02-outside-threat-model-worth-fixing/07-LOW-split-gpg-vault-crash-and-trust-poisoning.md).
 
@@ -258,7 +712,7 @@ cat /etc/qubes-rpc/policy/qubes.Gpg 2>/dev/null
 grep -rn '^qubes\.Gpg\b' /etc/qubes/policy.d/
 ```
 
-Qubes 4.3 installs no `qubes.Gpg` rule. The `qubes-gpg-split-dom0` package installs its old rule (`$anyvm $anyvm ask`) only on Fedora 32 and older dom0 releases (`rpm_spec/gpg-split-dom0.spec.in`, lines 51 to 54), and the lab's Qubes 4.3 dom0 has no `qubes.Gpg` rule at all. Classic Split-GPG works only after you, or a guide you followed, added a rule. If such a rule says `ask`, the dom0 prompt cannot show which GnuPG options a request carries, so approving a request from a compromised qube is enough for the attack.
+Qubes 4.3 installs no `qubes.Gpg` rule. The `qubes-gpg-split-dom0` package installs its old rule (`$anyvm $anyvm ask`) only on Fedora 32 and older `dom0` releases (`rpm_spec/gpg-split-dom0.spec.in`, lines 51 to 54), and the lab's Qubes 4.3 `dom0` has no `qubes.Gpg` rule at all. Classic Split-GPG works only after you, or a guide you followed, added a rule. If such a rule says `ask`, the `dom0` prompt cannot show which GnuPG options a request carries, so approving a request from a compromised qube is enough for the attack.
 
 No output from either command means no qube is allowed and you are not exposed. Lines with `allow` or `ask` name the qubes that could attack the vault. Rules for `qubes.Gpg2` are Split-GPG2 and are not affected.
 
@@ -274,7 +728,7 @@ Do not use `gpg --export-ownertrust` for this. A planted key does not show up th
 
 ### Clean up, if the check reported a key
 
-In the vault qube:
+In the **vault qube**:
 
 ```bash
 gpg --batch --update-trustdb
@@ -287,31 +741,31 @@ The key can be planted again for as long as a compromised client keeps its acces
 ### Workaround
 
 1. Move client qubes to Split-GPG2 (`qubes.Gpg2`) where you can. It is a different program without this code.
-2. In dom0, narrow the `qubes.Gpg` rules so that only the client qubes that really need the vault are listed, and prefer `ask` over `allow`. The Qubes Split-GPG documentation describes the rule format. Only tighten rules. Do not add new `allow` rules, and do not add rules for all qubes.
+2. In `dom0`, narrow the `qubes.Gpg` rules so that only the client qubes that really need the vault are listed, and prefer `ask` over `allow`. The Qubes Split-GPG documentation describes the rule format. Only tighten rules. Do not add new `allow` rules, and do not add rules for all qubes.
 
 There is no safe way to test the memory bug on your own vault. Use the version check instead: in the vault, `rpm -q qubes-gpg-split` or `dpkg -l qubes-gpg-split`. Version 2.0.87 contains the bug; upstream fixed it in 2.0.88.
 
 ---
 
-## 4. Clipboard: copy again before every paste
+## 12. Clipboard: copy again before every paste
 
 **What happens.** A qube in which you once pressed `Ctrl+Shift+C` can answer that request much later and put its own text into the Qubes clipboard. Full explanation: [clipboard advisory](02-outside-threat-model-worth-fixing/04-MEDIUM-gui-daemon-stale-clipboard-injection.md).
 
-**Am I affected?** In dom0: `rpm -q qubes-gui-dom0`. Version 4.3.18 is the one installed on the tested system.
+**Am I affected?** In **dom0**: `rpm -q qubes-gui-dom0`. Version `4.3.18` is the one installed on the tested system.
 
 **Workaround.** There is no setting for this. Three habits remove what the attack needs:
 
 1. **Copy again right before each paste.** Do not press `Ctrl+Shift+V` twice for one copy. The planted text is only delivered by a paste that has no fresh copy before it.
 2. **Avoid `Ctrl+Shift+C` in qubes you do not trust.** The attack needs one earlier copy request in the attacker's qube.
-3. **Shut down an untrusted qube after copying from it.** The pending request belongs to that qube's own GUI process in dom0 and ends with it.
+3. **Shut down an untrusted qube after copying from it.** The pending request belongs to that qube's own GUI process in `dom0` and ends with it.
 
 This was shown in a test harness, not on a live desktop, so there is no live test to run here.
 
 ---
 
-## 5. dom0 memory manager: check and recover
+## 13. dom0 memory manager: check and recover
 
-**What happens.** Any qube can report an absurdly long number as its memory use. dom0's memory manager then fails on every balancing round until that qube is shut down. Full explanation: [dom0 denial-of-service advisory](02-outside-threat-model-worth-fixing/06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md).
+**What happens.** Any qube can report an absurdly long number as its memory use. `dom0`'s memory manager then fails on every balancing round until that qube is shut down. Full explanation: [dom0 denial-of-service advisory](02-outside-threat-model-worth-fixing/06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md).
 
 ### Am I affected?
 
@@ -335,7 +789,7 @@ The lab ran this on `qubes-core-dom0-4.3.53`: [`traces/04`](../traces/04-qmemman
 
 ### Recover
 
-There is no tested way to prevent this before the fix. If new qubes stop starting and memory is no longer shared out, shut down your least trusted running qubes one at a time, in dom0:
+There is no tested way to prevent this before the fix. If new qubes stop starting and memory is no longer shared out, shut down your least trusted running qubes one at a time, in **dom0**:
 
 ```bash
 qvm-shutdown --wait untrusted      # replace "untrusted" with the qube's name
@@ -343,15 +797,38 @@ qvm-shutdown --wait untrusted      # replace "untrusted" with the qube's name
 
 Balancing resumes once the offending qube is gone.
 
-The related problem in the same advisory, a qube growing its helper process in dom0, has no tested workaround either. Shutting the qube down ends that process.
+The related problem in the same advisory, a qube growing its helper process in `dom0`, has no tested workaround either. Shutting the qube down ends that process.
 
 ---
 
-## 6. Optional CPU side-channel hardening (boot options)
+## 14. Firstboot USB keyboard, and optional E-core isolation
+
+> Second review pass: the U2F policy claim (XSW-07) is retracted, so its check and workaround were removed from this section. The E-core item (MA-02) has no demonstrated security impact. Full explanation: [firstboot USB keyboard advisory](02-outside-threat-model-worth-fixing/03-MEDIUM-firstboot-usb-keyboard-ignored-whonix-kicksecure-and-dom0-fixes.md).
+
+### Am I affected?
+
+Run in **dom0**:
+
+```bash
+# 1. Check unintended USB keyboard allow rules left by Firstboot:
+grep -rn 'qubes.InputKeyboard' /etc/qubes/policy.d/
+
+# 2. Check Xen CPU/cmdline settings (for optional Intel Hybrid E-core isolation):
+xl info | grep -E 'nr_cpus|threads_per_core|xen_commandline'
+```
+
+### Immediate Workarounds
+
+- **USB keyboard (`DOM0-REM-01`):** If you do **not** use a USB keyboard for `dom0`, change `qubes.InputKeyboard * sys-usb dom0 allow` in `/etc/qubes/policy.d/50-config-input.policy` to `ask` or `deny`. Verify with `qubes-policy-lint /etc/qubes/policy.d/50-config-input.policy`.
+- **Intel Hybrid E-core L2 isolation (`MICROARCH-02`, optional):** Separate P-cores (`Pool-0` for `dom0`/`vault`/`sys-whonix`) from 4-core shared-L2 E-core clusters (`Pool-Ecore` for `untrusted`/`sys-net`) using `xl cpupool-create` and `xl cpupool-cpu-remove`/`add` as documented in [`audit/tcb/novel-microarchitectural-flaws-qubes-xen.md`](../audit/tcb/novel-microarchitectural-flaws-qubes-xen.md).
+
+---
+
+## 15. Optional CPU side-channel hardening (boot options)
 
 > Second review pass: no security impact was shown for the CPU items behind these options (ledger rows MA-02 to MA-08). They remain optional hardening that costs performance.
 
-These come from a source audit of Xen 4.19.6-6, summarised in [`audit/tcb/README.md`](../audit/tcb/README.md). They were **not tested on real hardware**, and each costs some performance. The option names below were checked against the Xen 4.19.6 command-line parser and documentation.
+These come from a source audit of Xen `4.19.6-6`, summarised in [`audit/tcb/README.md`](../audit/tcb/README.md). They were **not tested on real hardware**, and each costs some performance. The option names below were checked against the Xen 4.19.6 command-line parser and documentation.
 
 | Your CPU | Check in dom0 (run soon after boot) | If affected, add this Xen option | After reboot you should see |
 |---|---|---|---|
@@ -360,7 +837,7 @@ These come from a source audit of Xen 4.19.6-6, summarised in [`audit/tcb/README
 
 What they do:
 
-- **AMD Zen 1 to Zen 4:** by default Xen does not flush the branch predictor when a CPU core switches from dom0 to a qube, so a qube may be able to learn something about code that dom0 just ran. `spec-ctrl=ibpb=1` makes Xen flush on every switch between virtual CPUs. Xen's documentation describes leaving dom0 out as a deliberate performance choice.
+- **AMD Zen 1 to Zen 4:** by default Xen does not flush the branch predictor when a CPU core switches from `dom0` to a qube, so a qube may be able to learn something about code that `dom0` just ran. `spec-ctrl=ibpb=1` makes Xen flush on every switch between virtual CPUs. Xen's documentation describes leaving `dom0` out as a deliberate performance choice.
 - **Intel 12th generation or newer without the `BHI_DIS_S` control:** Xen uses the short version of a branch-history clearing sequence. Intel's longer version is available but only on request. If the line shows `BHI_DIS_S+`, the hardware control is active and you do not need this.
 
 How to set a Xen option, in **dom0**:
@@ -383,95 +860,4 @@ xl dmesg | grep 'has invalid value'            # must print nothing
 Two notes on spelling:
 
 - There is **no** `spec-ctrl=ibpb-entry=dom0` option in Xen 4.19.6. After `ibpb-entry=` the parser accepts only `pv` or `hvm`. Anything else is rejected and has no effect.
-- Xen's documentation also offers plain `spec-ctrl=ibpb-entry`, which adds a flush on every entry from dom0 into Xen. That is a heavier alternative to `ibpb=1`.
-
-
----
-
-## 7. Paranoid backup restore: limit what a restore may set, and check `net.fake-ip`
-
-> Second review pass: the CRITICAL rating is withdrawn (ledger rows XSW-01 and XSW-02). A paranoid restore keeps some settings and the `backup-restore-mgmt` tag, but the leftover Admin API rights reach only `admin.vm.List` and `admin.vm.Create.*`; `net.fake-ip` values are not validated but reach only that qube's own network rules. The policy below is hardening, not a fix for a shown attack. The rebuilt `qubes-core-admin.patch` lets only dom0 set or remove `backup-restore-*` tags.
-
-### Am I affected?
-Run in `dom0`:
-```bash
-grep -n 'feature-pre-set:net.fake-ip' /usr/lib/python3.*/site-packages/qubes/vm/mix/net.py
-qvm-ls --tags | grep -E 'backup-restore-mgmt|backup-restore-storage'
-```
-If the first command matches `@qubes.events.handler("feature-pre-set:net.fake-ip")` (missing the `domain-` prefix), `dom0` skips IPv4 validation on `net.fake-ip`.
-
-### Immediate Workaround (No RPM Rebuild Required)
-Create `/etc/qubes/policy.d/30-hardened-backup-restore.policy` in `dom0` so that a `--paranoid-mode` restore cannot set these tags, features and properties on the qubes it restores:
-```text
-admin.vm.tag.Set      +backup-restore-mgmt        @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.tag.Set      +backup-restore-storage     @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.tag.Set      +backup-restore-in-progress @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.tag.Set      +anon-gateway               @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.tag.Set      +whonix-updatevm            @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.feature.Set  +internal                   @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.feature.Set  +whonix-gw                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.feature.Set  +whonix-ws                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.feature.Set  +net.fake-ip                @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.feature.Set  +net.fake-gateway           @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.feature.Set  +net.fake-netmask           @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.property.Set +autostart                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.property.Set +virt_mode                  @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.property.Set +kernel                     @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-admin.vm.property.Set +provides_network           @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
-```
-
-### Verify After Mitigation
-```bash
-qubes-policy-lint /etc/qubes/policy.d/30-hardened-backup-restore.policy
-```
-
----
-
-## 8. `qubes.StartApp` long app IDs, and replacing preloaded disposables after a firewall change
-
-> Second review pass: the preloaded-disposable problem was shown live ([trace 09](../traces/09-live-preloaded-disposables-keep-old-firewall.txt)). Step 2 below is corrected: the earlier command did not remove the old preloads.
-
-### Am I affected?
-Run in any TemplateVM:
-```bash
-grep -n 'hash-app-dispvm' /etc/qubes-rpc/qubes.StartApp
-```
-If line 24 reads `== arg:` instead of `== arg.encode():`, a `service.app-dispvm.<app>` rule does not take effect for apps whose `.desktop` ID is longer than 37 characters (no default template ships such an ID; no security impact demonstrated).
-
-### Immediate Workaround
-1. Inside each TemplateVM (as `root`):
-   ```bash
-   sed -i 's|qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg:|qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg.encode():|' /etc/qubes-rpc/qubes.StartApp
-   ```
-2. If disposables are preloaded, replace them whenever you tighten the firewall rules or tags of their disposable template (for example `default-dvm`). **Corrected on 30 November 2026:** the earlier command here (setting `preload-dispvm-max` on `default-dvm`) does not do this. In a live test both old preloads stayed and both still reached the network ([trace 09](../traces/09-live-preloaded-disposables-keep-old-firewall.txt)). The sequence below worked in the same test: 0 of 3 requests got out. In `dom0`:
-   ```bash
-   qvm-features dom0 preload-dispvm-max          # note this number, for example 2
-   qvm-features dom0 preload-dispvm-max 0
-   qvm-features default-dvm preload-dispvm       # repeat until this prints nothing
-   qvm-features dom0 preload-dispvm-max 2        # put back the number you noted
-   ```
-   **Check that it worked** (once new preloads exist): each preloaded disposable must list the same rules as its template.
-   ```bash
-   qvm-firewall default-dvm list
-   for vm in $(qvm-features default-dvm preload-dispvm); do echo "== $vm"; qvm-firewall "$vm" list; done
-   ```
-
----
-
-## 9. Firstboot USB keyboard, and optional E-core isolation
-
-> Second review pass: the U2F policy claim (XSW-07) is retracted, so its check and workaround were removed from this section. The E-core item (MA-02) has no demonstrated security impact.
-
-### Am I affected?
-Run in `dom0`:
-```bash
-# 1. Check unintended USB keyboard allow rules left by Firstboot:
-grep -rn 'qubes.InputKeyboard' /etc/qubes/policy.d/
-
-# 2. Check if running on an Intel 12th-15th Gen Hybrid CPU with shared-L2 E-core modules:
-xl info | grep -E 'nr_cpus|threads_per_core|xen_commandline'
-```
-
-### Immediate Workarounds
-- **USB keyboard (`DOM0-REM-01`):** If you do **not** use a USB keyboard for `dom0`, change `qubes.InputKeyboard * sys-usb dom0 allow` in `/etc/qubes/policy.d/50-config-input.policy` to `ask` or `deny`.
-- **Intel Hybrid E-core L2 isolation (`MICROARCH-02`):** Separate P-cores (`Pool-0` for `dom0`/`vault`/`sys-whonix`) from 4-core shared-L2 E-core clusters (`Pool-Ecore` for `untrusted`/`sys-net`) using `xl cpupool-create` and `xl cpupool-cpu-remove`/`add` as documented in [`audit/tcb/novel-microarchitectural-flaws-qubes-xen.md`](../audit/tcb/novel-microarchitectural-flaws-qubes-xen.md).
+- Xen's documentation also offers plain `spec-ctrl=ibpb-entry`, which adds a flush on every entry from `dom0` into Xen. That is a heavier alternative to `ibpb=1`.

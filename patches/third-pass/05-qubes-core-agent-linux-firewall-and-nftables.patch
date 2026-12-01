@@ -1,0 +1,243 @@
+From 75e7f4acbbdb201d9ee22bd77b99cd1d01c6fe12 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 21:34:32 +0000
+Subject: [PATCH] network, firewall: fix port-range comparison, portless
+ conntrack flush, IPv6 l4proto, and forward/dnat iifgroup
+
+1. H12-01: Compare dstports as integers instead of strings in
+   FirewallWorker.is_blocked() so port ranges across different digit
+   counts (e.g. 1-1024, 80-443, 1024-65535) terminate newly forbidden
+   established connections.
+2. H12-02: Retain portless protocols (ICMP, ICMPv6, GRE, IPIP, 6in4) in
+   conntrack_get_connections() (stopping before the reply tuple and
+   preserving numeric protocol for unknown entries), omit --dport in
+   conntrack_drop() when port is None, match icmp/icmpv6 and Qubes
+   virtual DNS addresses (/qubes-netvm-{primary,secondary}-dns) in
+   is_blocked().
+3. H12-03: Emit 'meta l4proto' instead of 'ip6 nexthdr' in
+   NftablesWorker.prepare_rules() so IPv6 extension headers cannot
+   bypass protocol-specific drop rules.
+4. H12-04: Set forward chain policy to drop and require 'iifgroup 2'
+   in network/qubes-ipv4.nft, network/qubes-ipv6.nft, and
+   network/qubes-setup-dnat-to-ns so upstream/LAN interfaces cannot
+   forward or masquerade traffic into VPN ProxyVM tunnels or sys-net.
+
+Fixes H12-01, H12-02, H12-03, H12-04.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ network/qubes-ipv4.nft         |  3 +-
+ network/qubes-ipv6.nft         |  3 +-
+ network/qubes-setup-dnat-to-ns |  8 ++--
+ qubesagent/firewall.py         | 67 ++++++++++++++++++++++++++--------
+ qubesagent/test_firewall.py    |  8 ++--
+ 5 files changed, 63 insertions(+), 26 deletions(-)
+
+diff --git a/network/qubes-ipv4.nft b/network/qubes-ipv4.nft
+index 0866c96..968c6cd 100644
+--- a/network/qubes-ipv4.nft
++++ b/network/qubes-ipv4.nft
+@@ -20,11 +20,12 @@ table ip qubes {
+    }
+ 
+    chain forward {
+-      type filter hook forward priority filter; policy accept;
++      type filter hook forward priority filter; policy drop;
+       jump custom-forward
+       ct state invalid counter drop
+       ct state related,established accept
+       oifgroup 2 counter drop
++      iifgroup 2 accept
+    }
+ 
+    # These chains are reserved for end-users.  Qubes OS itself will
+diff --git a/network/qubes-ipv6.nft b/network/qubes-ipv6.nft
+index f2b289c..e54842d 100644
+--- a/network/qubes-ipv6.nft
++++ b/network/qubes-ipv6.nft
+@@ -26,11 +26,12 @@ table ip6 qubes {
+    }
+ 
+    chain forward {
+-      type filter hook forward priority filter; policy accept;
++      type filter hook forward priority filter; policy drop;
+       jump custom-forward
+       ct state invalid counter drop
+       ct state related,established accept
+       oifgroup 2 counter drop
++      iifgroup 2 accept
+    }
+ 
+    # These chains are reserved for end-users.  Qubes OS itself will
+diff --git a/network/qubes-setup-dnat-to-ns b/network/qubes-setup-dnat-to-ns
+index caf95e4..cb28f55 100755
+--- a/network/qubes-setup-dnat-to-ns
++++ b/network/qubes-setup-dnat-to-ns
+@@ -116,16 +116,16 @@ def install_firewall_rules(dns):
+         for vm_nameserver in qubesdb_dns:
+             vm_ns_ = str(vm_nameserver)
+             rules += [
+-                f"ip daddr {vm_ns_} udp dport 53 drop",
+-                f"ip daddr {vm_ns_} tcp dport 53 drop",
++                f"iifgroup 2 ip daddr {vm_ns_} udp dport 53 drop",
++                f"iifgroup 2 ip daddr {vm_ns_} tcp dport 53 drop",
+             ]
+     else:
+         for vm_nameserver, dest in zip(qubesdb_dns, cycle(dns_resolved)):
+             vm_ns_ = str(vm_nameserver)
+             dns_ = str(dest)
+             rules += [
+-                f"ip daddr {vm_ns_} udp dport 53 dnat to {dns_}",
+-                f"ip daddr {vm_ns_} tcp dport 53 dnat to {dns_}",
++                f"iifgroup 2 ip daddr {vm_ns_} udp dport 53 dnat to {dns_}",
++                f"iifgroup 2 ip daddr {vm_ns_} tcp dport 53 dnat to {dns_}",
+             ]
+     rules += ["}", "}"]
+ 
+diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
+index b7b8c01..476f58d 100755
+--- a/qubesagent/firewall.py
++++ b/qubesagent/firewall.py
+@@ -198,8 +198,11 @@ class FirewallWorker(object):
+         return set(t.split('/')[2] for t in self.qdb.list('/qubes-firewall/'))
+ 
+     def conntrack_drop(self, src, con):
+-        subprocess.run(['conntrack', '-D', '--src', src, '--dst', con[1],
+-                        '--proto', con[0], '--dport', con[2]],
++        cmd = ['conntrack', '-D', '--src', src, '--dst', con[1],
++               '--proto', con[0]]
++        if con[2] is not None:
++            cmd.extend(['--dport', con[2]])
++        subprocess.run(cmd,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL)
+ 
+@@ -215,19 +218,29 @@ class FirewallWorker(object):
+                 if not line:
+                     break
+ 
+-                line_split = line.decode().split(' ')
++                line_split = line.decode().split()
++                if len(line_split) < 2:
++                    continue
+ 
+-                proto = line_split[0]
++                proto = (
++                    line_split[1]
++                    if line_split[0] == 'unknown'
++                    else line_split[0]
++                )
+                 dst = None
+                 dport = None
++                seen_src = False
+                 for i in line_split:
+-                    if i.startswith('dst='):
++                    if i.startswith('src='):
++                        if seen_src:
++                            break
++                        seen_src = True
++                    elif i.startswith('dst=') and dst is None:
+                         dst = i[len('dst='):]
+-                    elif i.startswith('dport='):
++                    elif i.startswith('dport=') and dport is None:
+                         dport = i[len('dport='):]
+-                        break
+ 
+-                if not dst or not dport:
++                if not dst:
+                     continue
+ 
+                 connections.add((proto, dst, dport))
+@@ -239,20 +252,38 @@ class FirewallWorker(object):
+ 
+         family = 6 if self.is_ip6(con_dst) else 4
+         dns_servers = list(self.dns_addresses(family))
++        if family == 4 and hasattr(self, 'qdb') and self.qdb is not None:
++            for key in ('/qubes-netvm-primary-dns', '/qubes-netvm-secondary-dns'):
++                val = self.qdb.read(key)
++                if val:
++                    try:
++                        addr = val.decode('ascii', 'strict').strip()
++                        if addr and addr not in dns_servers:
++                            dns_servers.append(addr)
++                    except UnicodeDecodeError:
++                        pass
+         fullmask = '/128' if family == 6 else '/32'
+ 
+         for rule in rules:
+-            if rule.get('proto') and rule['proto'] != con_proto:
+-                continue
++            if rule.get('proto'):
++                rule_proto = (
++                    'icmpv6'
++                    if family == 6 and rule['proto'] == 'icmp'
++                    else rule['proto']
++                )
++                if rule_proto != con_proto:
++                    continue
+ 
+             if rule.get('dstports'):
++                if con_dport is None:
++                    continue
++                con_dport_int = int(con_dport)
+                 if '-' in rule['dstports']:
+-                    rule_port_range = rule['dstports'].split('-')
+-                    if not (rule_port_range[0] <= con_dport and \
+-                            con_dport <= rule_port_range[1]):
++                    low, high = (int(p) for p in rule['dstports'].split('-', 1))
++                    if not (low <= con_dport_int <= high):
+                         continue
+                 else:
+-                    if con_dport != rule['dstports']:
++                    if con_dport_int != int(rule['dstports']):
+                         continue
+ 
+             if family == 4 and rule.get('dst6') or \
+@@ -268,7 +299,11 @@ class FirewallWorker(object):
+                     continue
+ 
+             if rule.get('specialtarget') == 'dns':
+-                if int(con_dport) != 53 or not con_dst in dns_servers:
++                if (
++                    con_dport is None
++                    or int(con_dport) != 53
++                    or con_dst not in dns_servers
++                ):
+                     continue
+ 
+             return rule['action'] == 'drop'
+@@ -546,7 +581,7 @@ class NftablesWorker(FirewallWorker):
+                 elif family == 6:
+                     proto = 'icmpv6' if rule['proto'] == 'icmp' \
+                         else rule['proto']
+-                    nft_rule += ' ip6 nexthdr {}'.format(proto)
++                    nft_rule += ' meta l4proto {}'.format(proto)
+ 
+             if 'dst4' in rule:
+                 nft_rule += ' ip daddr {}'.format(rule['dst4'])
+diff --git a/qubesagent/test_firewall.py b/qubesagent/test_firewall.py
+index 2afafa5..0d9ab30 100644
+--- a/qubesagent/test_firewall.py
++++ b/qubesagent/test_firewall.py
+@@ -277,14 +277,14 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+             'flush chain ip6 qubes-firewall chain\n'
+             'table ip6 qubes-firewall {\n'
+             '  chain chain {\n'
+-            '    ip6 nexthdr tcp ip6 daddr a::b/128 tcp dport 80 accept\n'
+-            '    ip6 nexthdr tcp ip6 daddr { 2001:67c:2e8:25::c100:b33/128 } '
++            '    meta l4proto tcp ip6 daddr a::b/128 tcp dport 80 accept\n'
++            '    meta l4proto tcp ip6 daddr { 2001:67c:2e8:25::c100:b33/128 } '
+             'accept\n'
+             '    ip6 daddr @dns-addr tcp dport 53 accept\n'
+             '    ip6 daddr @dns-addr udp dport 53 accept\n'
+-            '    ip6 nexthdr udp ip6 daddr @dns-addr '
++            '    meta l4proto udp ip6 daddr @dns-addr '
+             'udp dport 53 reject with icmpv6 type admin-prohibited\n'
+-            '    ip6 nexthdr icmpv6 icmpv6 type 128 reject with icmpv6 type '
++            '    meta l4proto icmpv6 icmpv6 type 128 reject with icmpv6 type '
+             'admin-prohibited\n'
+             '    reject with icmpv6 type admin-prohibited\n'
+             '  }\n'
+-- 
+2.43.0
+

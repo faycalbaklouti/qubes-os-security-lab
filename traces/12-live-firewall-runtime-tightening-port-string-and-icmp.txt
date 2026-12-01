@@ -1,0 +1,89 @@
+LIVE LAB: Qubes OS 4.3.2 on AWS nested KVM (latest + security-testing)
+TEST: H12-01 (ASCII string port range comparison in is_blocked) & H12-02 (portless ICMP conntrack survives drop-all lockdown)
+$ rpm -q qubes-core-dom0 ... && qvm-run -p sys-firewall 'rpm -q qubes-core-agent ...'
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-core-qrexec-4.3.15-1.fc41.x86_64
+qubes-gui-dom0-4.3.18-1.fc41.x86_64
+qubes-db-libs-4.3.3-1.fc41.x86_64
+xen-hypervisor-4.19.6-6.fc41.x86_64
+kernel-6.18.51-1.qubes.fc41.x86_64
+kernel-6.18.63-1.qubes.fc41.x86_64
+kernel-6.18.64-1.qubes.fc41.x86_64
+qubes-core-agent-4.3.48-1.fc44.x86_64
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+
+$ qvm-firewall personal reset
+(rc=0)
+
+--- Part A (H12-01): Active TCP connection on port 18080 vs 'drop proto=tcp dstports=2000-20000' ('2000' <= '18080' <= '20000' is False in ASCII)
+$ qvm-run -p personal 'curl -s -m 5 -o /dev/null -w HTTP=%{http_code} http://10.0.2.2:18080/ok; echo'
+HTTP=000
+(rc=0)
+
+$ qvm-run -p -u root sys-firewall 'conntrack -L -s 10.137.0.10 -p tcp 2>/dev/null | grep 18080 || true'
+tcp      6 src=10.137.0.10 dst=10.0.2.2 sport=50940 dport=18080 src=10.0.2.2 dst=10.138.38.122 sport=18080 dport=50940 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+tcp      6 294 ESTABLISHED src=10.137.0.10 dst=10.0.2.2 sport=39122 dport=18080 [UNREPLIED] src=10.0.2.2 dst=10.138.38.122 sport=18080 dport=39122 mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=1
+(rc=0)
+
+$ qvm-firewall personal add --before 0 drop proto=tcp dstports=2000-20000
+(rc=0)
+
+$ qvm-firewall personal list
+NO  ACTION  HOST  PROTOCOL  PORT(S)     SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     tcp       2000-20000  -               -          -       -
+1   accept  -     -         -           -               -          -       -
+(rc=0)
+
+# Wait 2s for qubes-firewall to apply rules and run conntrack_drop; check that dport=18080 conntrack entry was NOT flushed because '2000' <= '18080' is False:
+$ qvm-run -p -u root sys-firewall 'conntrack -L -s 10.137.0.10 -p tcp 2>/dev/null | grep 18080 || true'
+tcp      6 src=10.137.0.10 dst=10.0.2.2 sport=50940 dport=18080 src=10.0.2.2 dst=10.138.38.122 sport=18080 dport=50940 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+tcp      6 285 ESTABLISHED src=10.137.0.10 dst=10.0.2.2 sport=39122 dport=18080 [UNREPLIED] src=10.0.2.2 dst=10.138.38.122 sport=18080 dport=39122 mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=1
+(rc=0)
+
+# Meanwhile a new connection to 18080 is blocked by nftables:
+$ qvm-run -p personal 'curl -s -m 4 -o /dev/null -w HTTP=%{http_code} http://10.0.2.2:18080/ok; echo'
+HTTP=000
+(rc=0)
+
+--- Part B (H12-02): Active ICMP echo stream survives full '0 drop' lockdown while new ICMP echo IDs are blocked
+$ qvm-firewall personal reset
+(rc=0)
+
+$ qvm-run -p personal 'rm -f /tmp/ping-live.log; nohup ping -i 0.4 -n 10.0.2.2 > /tmp/ping-live.log 2>&1 < /dev/null & sleep 1.5; cat /tmp/ping-live.log'
+PING 10.0.2.2 (10.0.2.2) 56(84) bytes of data.
+64 bytes from 10.0.2.2: icmp_seq=1 ttl=253 time=6.71 ms
+64 bytes from 10.0.2.2: icmp_seq=2 ttl=253 time=7.47 ms
+64 bytes from 10.0.2.2: icmp_seq=3 ttl=253 time=7.73 ms
+64 bytes from 10.0.2.2: icmp_seq=4 ttl=253 time=7.07 ms
+(rc=0)
+
+$ qvm-firewall personal add drop && qvm-firewall personal del --rule-no 0 && qvm-firewall personal list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+(rc=0)
+
+# Record line count of active ping right after lockdown, wait 3s, and verify new replies keep arriving on the pre-existing ICMP echo ID:
+$ qvm-run -p personal 'wc -l < /tmp/ping-live.log; sleep 2.5; wc -l < /tmp/ping-live.log; tail -n 5 /tmp/ping-live.log'
+24
+30
+64 bytes from 10.0.2.2: icmp_seq=25 ttl=253 time=7.74 ms
+64 bytes from 10.0.2.2: icmp_seq=26 ttl=253 time=6.10 ms
+64 bytes from 10.0.2.2: icmp_seq=27 ttl=253 time=5.92 ms
+64 bytes from 10.0.2.2: icmp_seq=28 ttl=253 time=5.61 ms
+64 bytes from 10.0.2.2: icmp_seq=29 ttl=253 time=5.62 ms
+(rc=0)
+
+# Negative control: a new ping process (new ICMP ID) started after lockdown is 100% blocked:
+$ qvm-run -p personal 'ping -c 2 -W 2 -n 10.0.2.2 || true'
+PING 10.0.2.2 (10.0.2.2) 56(84) bytes of data.
+From 10.138.38.122 icmp_seq=1 Packet filtered
+From 10.138.38.122 icmp_seq=2 Packet filtered
+
+--- 10.0.2.2 ping statistics ---
+2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 1003ms
+(rc=0)
+
+$ qvm-run -p personal 'pkill -f "ping -i 0.4" || true; rm -f /tmp/ping-live.log'
+(rc=0)
+

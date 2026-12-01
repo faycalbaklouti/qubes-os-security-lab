@@ -1,0 +1,399 @@
+================================================================================
+Qubes OS 4.3.2 Third-Pass Security Patches — Full Verification Log
+Date (UTC): 2026-12-01 21:50:45 UTC
+Host: aws-lab-host (Linux 7.0.0-1018-aws x86_64)
+Tools: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0; Ubuntu clang version 18.1.3 (1ubuntu1); Python 3.12.3; nftables v1.0.9 (Old Doc Yak #3)
+================================================================================
+
+--------------------------------------------------------------------------------
+PATCH 01: 01-linux-xen-blkback-and-events-uaf.patch
+Upstream snapshot: /srv/qubes-lab/tcb/linux-full
+--------------------------------------------------------------------------------
+$ (cd /srv/qubes-lab/tcb/linux-full && git apply --check --whitespace=warn /srv/qubes-lab/tracker/patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch)
+RESULT: git apply --check PASS (rc=0)
+$ git -C /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/am-verify-01 am /srv/qubes-lab/tracker/patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch
+Applying: xen/blkback, xen/events: pin xenbus_device across IRQ and deferred blkif teardown
+RESULT: git am PASS (rc=0)
+$ (cd /srv/qubes-lab/tcb/linux-6.18.63 && git apply --check --whitespace=warn /srv/qubes-lab/tracker/patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch)
+RESULT: linux-6.18.63 git apply --check PASS (rc=0)
+$ gcc -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c -o test_01_pre
+$ gcc -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -DFIX_APPLIED /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c -o test_01_post
+--- [PRE-FIX] test_01_pre irq ---
+=================================================================
+==3754821==ERROR: AddressSanitizer: heap-use-after-free on address 0x50c00000008c at pc 0x58e8f19b35c1 bp 0x7ffd014c0950 sp 0x7ffd014c0940
+WRITE of size 4 at 0x50c00000008c thread T0
+    #0 0x58e8f19b35c0 in handle_irq_for_port /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:130
+    #1 0x58e8f19b35c0 in main /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:339
+    #2 0x7660c5c2a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+    #3 0x7660c5c2a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+    #4 0x58e8f19b1364 in _start (/srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/01-linux/test_pre+0x5364) (BuildId: a2355f5fb9145962d251b6fdbcaa77727c44c9a3)
+
+0x50c00000008c is located 76 bytes inside of 113-byte region [0x50c000000040,0x50c0000000b1)
+freed by thread T0 here:
+    #0 0x7660c68fc4d8 in free ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:52
+PRE-FIX irq exit code: 1 (EXPECTED FAIL != 0)
+--- [PRE-FIX] test_01_pre bio ---
+=================================================================
+==3754823==ERROR: AddressSanitizer: heap-use-after-free on address 0x50c000000088 at pc 0x582a19c1dc23 bp 0x7fffe8452620 sp 0x7fffe8452610
+WRITE of size 4 at 0x50c000000088 thread T0
+    #0 0x582a19c1dc22 in unbind_from_irqhandler /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:140
+    #1 0x582a19c1dc22 in xen_blkif_disconnect /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:193
+    #2 0x582a19c1dfa3 in xen_blkif_free /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:215
+    #3 0x582a19c1dfa3 in xen_blkif_put /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:231
+    #4 0x582a19c1f276 in main /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_01_blkback_xendev_uaf.c:344
+    #5 0x7a03bca2a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+    #6 0x7a03bca2a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+    #7 0x582a19c1d364 in _start (/srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/01-linux/test_pre+0x5364) (BuildId: a2355f5fb9145962d251b6fdbcaa77727c44c9a3)
+
+PRE-FIX bio exit code: 1 (EXPECTED FAIL != 0)
+--- [POST-FIX] test_01_post irq ---
+PASS: FIX_APPLIED prevented all UAFs in both online=1 and online=0 paths.
+POST-FIX exit code: 0 (EXPECTED PASS == 0)
+
+--------------------------------------------------------------------------------
+PATCH 02: 02-qubes-gui-daemon-override-redirect-border-and-invariants.patch
+Upstream snapshot: /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-gui-daemon
+--------------------------------------------------------------------------------
+$ (cd /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-gui-daemon && git apply --check --whitespace=warn /srv/qubes-lab/tracker/patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch)
+RESULT: git apply --check PASS (rc=0)
+$ git -C /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/am-verify-02 am /srv/qubes-lab/tracker/patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch
+Applying: gui-daemon: enforce override_redirect borders, frame extents, map_info init, and mic authorization
+RESULT: git am PASS (rc=0)
+--- [H03-01] Xvfb + ASan/UBSan override_redirect border invariant ---
+[PRE-FIX ] H03-01 red_border_pixels = 0 / 1264
+[POST-FIX] H03-01 red_border_pixels = 1264 / 1264
+H03-01 PRE rc=1 -> POST rc=0
+--- [H03-02] Xvfb + ASan/UBSan stale _NET_FRAME_EXTENTS invariant ---
+[PRE-FIX ] H03-02 actual X11 pos = (-2, 0) (workarea starts at (0, 28))
+[POST-FIX] H03-02 actual X11 pos = (0, 28) (workarea starts at (0, 28))
+H03-02 PRE rc=1 -> POST rc=0
+--- [H03-03] Clang MSan MapNotify transient_for uninit ---
+Uninitialized bytes in write at offset 0 inside [0x7ffc49b2ecd0, 8)
+==3754921==WARNING: MemorySanitizer: use-of-uninitialized-value
+    #0 0x5afc654b9940 in mock_real_write_message /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h03-gui-daemon/scratch/test_mapnotify_uninit.c:27:18
+    #1 0x5afc654b9940 in mapnotify_send_unpatched /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h03-gui-daemon/scratch/test_mapnotify_uninit.c:46:5
+    #2 0x5afc654b9428 in main /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h03-gui-daemon/scratch/test_mapnotify_uninit.c:71:9
+    #3 0x74946ae2a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+    #4 0x74946ae2a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+    #5 0x5afc65421314 in _start (/srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/02-gui-daemon/test_h03_03_msan+0x32314) (BuildId: 935ffb43a7d1976368b9221f0114c90aec0501c7)
+
+  Uninitialized value was created by an allocation of 'map_info' in the stack frame
+[POST-FIX] wire transient_for = 0x00000000, override_redirect = 0x00000000
+H03-03 PRE rc=1 -> POST rc=0
+--- [H03-04] Python unittest on real qubesguidaemon/mic.py ---
+======================================================================
+FAIL: test_forged_sys_audio_qdb_rejected (__main__.TestH0304MicSecurity.test_forged_sys_audio_qdb_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/02-gui-daemon/test_h03_04_mic.py", line 105, in test_forged_sys_audio_qdb_rejected
+    self.assertEqual(len(attached), 0, "Forged sys-audio QubesDB entry must not appear attached")
+AssertionError: 1 != 0 : Forged sys-audio QubesDB entry must not appear attached
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.002s
+
+FAILED (failures=1, errors=1)
+test_authorized_attach_migrates_and_respects_devices_denied (__main__.TestH0304MicSecurity.test_authorized_attach_migrates_and_respects_devices_denied) ... ok
+test_forged_sys_audio_qdb_rejected (__main__.TestH0304MicSecurity.test_forged_sys_audio_qdb_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+OK
+.........
+----------------------------------------------------------------------
+Ran 9 tests in 0.002s
+
+OK
+H03-04 PRE rc=1 -> POST rc=0 (upstream test_mic rc=0)
+
+--------------------------------------------------------------------------------
+PATCH 03: 03-qubes-core-admin-firewall-restore-devices.patch
+Upstream snapshot: /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-admin
+--------------------------------------------------------------------------------
+$ (cd /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-admin && git apply --check --whitespace=warn /srv/qubes-lab/tracker/patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch)
+RESULT: git apply --check PASS (rc=0)
+$ git -C /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/am-verify-03 am /srv/qubes-lab/tracker/patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch
+Applying: firewall, dispvm, net, admin, devices: fix persistence, expire timers, IP uniqueness, tag forgery, and device authorization
+RESULT: git am PASS (rc=0)
+--- [PRE-FIX] test_core_admin_fixes.py against upstream-src/qubes-core-admin ---
+test_01_h05a_01_dispvm_persists_firewall_xml (__main__.TestCoreAdminSecurityFixes.test_01_h05a_01_dispvm_persists_firewall_xml) ... FAIL
+test_02_h05a_02_firewall_expire_timer_rescheduled_on_load_and_clone (__main__.TestCoreAdminSecurityFixes.test_02_h05a_02_firewall_expire_timer_rescheduled_on_load_and_clone) ... FAIL
+test_03_h05a_03_devices_denied_enforced_for_attach_and_auto_attach (__main__.TestCoreAdminSecurityFixes.test_03_h05a_03_devices_denied_enforced_for_attach_and_auto_attach) ... FAIL
+test_04_h05a_04_device_backend_auth_and_no_keyerror_oracle (__main__.TestCoreAdminSecurityFixes.test_04_h05a_04_device_backend_auth_and_no_keyerror_oracle) ... FAIL
+test_05_h05a_05_and_h05b_02_protected_tags_and_tag_created_vm_with (__main__.TestCoreAdminSecurityFixes.test_05_h05a_05_and_h05b_02_protected_tags_and_tag_created_vm_with) ... FAIL
+test_06_h05b_01_ip_uniqueness_clone_false_preload_guard_and_policy85 (__main__.TestCoreAdminSecurityFixes.test_06_h05b_01_ip_uniqueness_clone_false_preload_guard_and_policy85) ... FAIL
+Ran 6 tests in 1.683s
+FAILED (failures=6)
+PRE-FIX exit code: 1
+--- [POST-FIX] test_core_admin_fixes.py against patched qubes-core-admin ---
+test_01_h05a_01_dispvm_persists_firewall_xml (__main__.TestCoreAdminSecurityFixes.test_01_h05a_01_dispvm_persists_firewall_xml) ... ok
+test_02_h05a_02_firewall_expire_timer_rescheduled_on_load_and_clone (__main__.TestCoreAdminSecurityFixes.test_02_h05a_02_firewall_expire_timer_rescheduled_on_load_and_clone) ... ok
+test_03_h05a_03_devices_denied_enforced_for_attach_and_auto_attach (__main__.TestCoreAdminSecurityFixes.test_03_h05a_03_devices_denied_enforced_for_attach_and_auto_attach) ... ok
+test_04_h05a_04_device_backend_auth_and_no_keyerror_oracle (__main__.TestCoreAdminSecurityFixes.test_04_h05a_04_device_backend_auth_and_no_keyerror_oracle) ... ok
+test_05_h05a_05_and_h05b_02_protected_tags_and_tag_created_vm_with (__main__.TestCoreAdminSecurityFixes.test_05_h05a_05_and_h05b_02_protected_tags_and_tag_created_vm_with) ... Ignoring protected tag 'created-by-dom0' in tag-created-vm-with of mgmt
+Ignoring protected tag 'guivm-sys-gui' in tag-created-vm-with of mgmt
+Ignoring protected tag 'backup-restore-mgmt' in tag-created-vm-with of mgmt
+Ignoring protected tag 'backup-restore-in-progress' in tag-created-vm-with of mgmt
+Ignoring protected tag 'anon-gateway' in tag-created-vm-with of mgmt
+ok
+test_06_h05b_01_ip_uniqueness_clone_false_preload_guard_and_policy85 (__main__.TestCoreAdminSecurityFixes.test_06_h05b_01_ip_uniqueness_clone_false_preload_guard_and_policy85) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 1.774s
+
+OK
+POST-FIX exit code: 0
+--- [UPSTREAM REGRESSION] qubes.tests.firewall ---
+libvirt:  error : no connection driver available for xen:///
+/srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/03-core-admin/repo/qubes/tests/__init__.py:516: DeprecationWarning: There is no current event loop
+  self.loop = asyncio.get_event_loop()
+............x.....x....................................
+----------------------------------------------------------------------
+Ran 55 tests in 7.084s
+
+OK (expected failures=2)
+Upstream qubes.tests.firewall exit code: 0
+
+--------------------------------------------------------------------------------
+PATCH 04: 04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch
+Upstream snapshot: /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-admin-client
+--------------------------------------------------------------------------------
+$ (cd /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-admin-client && git apply --check --whitespace=warn /srv/qubes-lab/tracker/patches/third-pass/04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch)
+RESULT: git apply --check PASS (rc=0)
+$ git -C /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/am-verify-04 am /srv/qubes-lab/tracker/patches/third-pass/04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch
+Applying: backup, qvm-template: harden paranoid restore cleanup and enforce enabled repository keys in dom0
+RESULT: git am PASS (rc=0)
+--- [PRE-FIX] test_h05b02_h0801.py against upstream-src/qubes-core-admin-client ---
+test_h05b_02_finalize_tags_strips_restore_mgmt_and_features (__main__.TestAdminClientFixes.test_h05b_02_finalize_tags_strips_restore_mgmt_and_features) ... FAIL
+test_h08_01_qvm_template_enforces_enabled_repos_and_gpg_keys (__main__.TestAdminClientFixes.test_h08_01_qvm_template_enforces_enabled_repos_and_gpg_keys) ... FAIL
+Ran 2 tests in 0.002s
+FAILED (failures=2)
+PRE-FIX exit code: 1
+--- [POST-FIX] test_h05b02_h0801.py against patched qubes-core-admin-client ---
+test_h05b_02_finalize_tags_strips_restore_mgmt_and_features (__main__.TestAdminClientFixes.test_h05b_02_finalize_tags_strips_restore_mgmt_and_features) ... ok
+test_h08_01_qvm_template_enforces_enabled_repos_and_gpg_keys (__main__.TestAdminClientFixes.test_h08_01_qvm_template_enforces_enabled_repos_and_gpg_keys) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.004s
+
+OK
+POST-FIX exit code: 0
+
+--------------------------------------------------------------------------------
+PATCH 05: 05-qubes-core-agent-linux-firewall-and-nftables.patch
+Upstream snapshot: /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-agent-linux
+--------------------------------------------------------------------------------
+$ (cd /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-agent-linux && git apply --check --whitespace=warn /srv/qubes-lab/tracker/patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch)
+RESULT: git apply --check PASS (rc=0)
+$ git -C /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/am-verify-05 am /srv/qubes-lab/tracker/patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch
+Applying: network, firewall: fix port-range comparison, portless conntrack flush, IPv6 l4proto, and forward/dnat iifgroup
+RESULT: git am PASS (rc=0)
+--- nft -c -f syntax verification ---
+PASS: nft -c qubes-ipv4.nft
+PASS: nft -c qubes-ipv6.nft
+PASS: nft -c dnat-dns iifgroup 2
+--- [PRE-FIX] test_h12.py against upstream-src/qubes-core-agent-linux ---
+test_h12_01_integer_port_range_comparison (__main__.TestH12FirewallAndNftables.test_h12_01_integer_port_range_comparison) ... FAIL
+test_h12_02_portless_conntrack_and_dnat_dns (__main__.TestH12FirewallAndNftables.test_h12_02_portless_conntrack_and_dnat_dns) ... FAIL
+test_h12_03_ipv6_uses_meta_l4proto (__main__.TestH12FirewallAndNftables.test_h12_03_ipv6_uses_meta_l4proto) ... FAIL
+test_h12_04_nft_forward_policy_drop_and_iifgroup2 (__main__.TestH12FirewallAndNftables.test_h12_04_nft_forward_policy_drop_and_iifgroup2) ... /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/05-agent-linux/test_h12.py:87: ResourceWarning: unclosed file <_io.TextIOWrapper name='/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-agent-linux/network/qubes-ipv4.nft' mode='r' encoding='utf-8'>
+Ran 4 tests in 0.003s
+FAILED (failures=4)
+PRE-FIX unit exit code: 1
+--- [POST-FIX] test_h12.py against patched qubes-core-agent-linux ---
+test_h12_01_integer_port_range_comparison (__main__.TestH12FirewallAndNftables.test_h12_01_integer_port_range_comparison) ... ok
+test_h12_02_portless_conntrack_and_dnat_dns (__main__.TestH12FirewallAndNftables.test_h12_02_portless_conntrack_and_dnat_dns) ... ok
+test_h12_03_ipv6_uses_meta_l4proto (__main__.TestH12FirewallAndNftables.test_h12_03_ipv6_uses_meta_l4proto) ... ok
+test_h12_04_nft_forward_policy_drop_and_iifgroup2 (__main__.TestH12FirewallAndNftables.test_h12_04_nft_forward_policy_drop_and_iifgroup2) ... /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/05-agent-linux/test_h12.py:87: ResourceWarning: unclosed file <_io.TextIOWrapper name='/srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/05-agent-linux/repo/network/qubes-ipv4.nft' mode='r' encoding='utf-8'>
+  text = open(os.path.join(TARGET_REPO, fname), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/05-agent-linux/test_h12.py:87: ResourceWarning: unclosed file <_io.TextIOWrapper name='/srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/05-agent-linux/repo/network/qubes-ipv6.nft' mode='r' encoding='utf-8'>
+  text = open(os.path.join(TARGET_REPO, fname), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/05-agent-linux/test_h12.py:90: ResourceWarning: unclosed file <_io.TextIOWrapper name='/srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/05-agent-linux/repo/network/qubes-setup-dnat-to-ns' mode='r' encoding='utf-8'>
+  dnat = open(os.path.join(TARGET_REPO, "network/qubes-setup-dnat-to-ns"), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.002s
+
+OK
+POST-FIX unit exit code: 0
+--- [UPSTREAM REGRESSION] qubesagent.test_firewall ---
+.Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic
+Failed to notify the user about: Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic (Command '['runuser', '-u', 'user', '--', 'notify-send', '-t', '8000', '--icon=network-error', "Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic"]' returned non-zero exit status 1.)
+Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic
+Failed to notify the user about: Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic (Command '['runuser', '-u', 'user', '--', 'notify-send', '-t', '8000', '--icon=network-error', "Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic"]' returned non-zero exit status 1.)
+....Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic
+Failed to notify the user about: Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic (Command '['runuser', '-u', 'user', '--', 'notify-send', '-t', '8000', '--icon=network-error', "Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic"]' returned non-zero exit status 1.)
+Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic
+Failed to notify the user about: Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic (Command '['runuser', '-u', 'user', '--', 'notify-send', '-t', '8000', '--icon=network-error', "Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic"]' returned non-zero exit status 1.)
+.Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic
+Failed to notify the user about: Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic (Command '['runuser', '-u', 'user', '--', 'notify-send', '-t', '8000', '--icon=network-error', "Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic"]' returned non-zero exit status 1.)
+Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic
+Failed to notify the user about: Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic (Command '['runuser', '-u', 'user', '--', 'notify-send', '-t', '8000', '--icon=network-error', "Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic"]' returned non-zero exit status 1.)
+...............Unable to add DNS information for prod-dynamite-prod-05-us-signaler-pa.clients6.google.com (10.137.0.22) due to qubesdb path length limit
+See https://github.com/QubesOS/qubes-issues/issues/9084
+.
+----------------------------------------------------------------------
+Ran 22 tests in 0.015s
+
+OK
+Upstream qubesagent.test_firewall exit code: 0
+--- [NETNS KERNEL E2E] IPv6 IPV6_DSTOPTS + upstream eth0->VPN/dnat-dns ---
+[PRE-FIX ] ipv6_dstopts_leaked=1, upstream_vpn_leaked=1, upstream_dnat_leaked=1, legit_appvm_ping_rc=0
+[POST-FIX] ipv6_dstopts_leaked=0, upstream_vpn_leaked=0, upstream_dnat_leaked=0, legit_appvm_ping_rc=0
+Netns E2E PRE rc=1 -> POST rc=0
+
+--------------------------------------------------------------------------------
+PATCH 06: 06-qubes-core-qubesdb-zero-init-qdb-hdr.patch
+Upstream snapshot: /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-qubesdb
+--------------------------------------------------------------------------------
+$ (cd /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-qubesdb && git apply --check --whitespace=warn /srv/qubes-lab/tracker/patches/third-pass/06-qubes-core-qubesdb-zero-init-qdb-hdr.patch)
+RESULT: git apply --check PASS (rc=0)
+$ git -C /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/am-verify-06 am /srv/qubes-lab/tracker/patches/third-pass/06-qubes-core-qubesdb-zero-init-qdb-hdr.patch
+Applying: Zero-initialize struct qdb_hdr across client and daemon to prevent stack/padding infoleak
+RESULT: git am PASS (rc=0)
+--- [PRE-FIX] Clang MSan on real upstream client/qdb-client.c + daemon/*.c ---
+Uninitialized bytes in write at offset 16 inside [0x7fffffffe850, 72)
+==3755285==WARNING: MemorySanitizer: use-of-uninitialized-value
+    #0 0x55555561f7fe in send_command_to_daemon /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-qubesdb/client/qdb-client.c:233:9
+    #1 0x555555620b28 in qdb_write /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-qubesdb/client/qdb-client.c:687:10
+    #2 0x55555561e978 in main /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/06-qubesdb/test_h09_01.c:98:5
+    #3 0x7ffff7c2a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+    #4 0x7ffff7c2a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+    #5 0x555555586384 in _start (/srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/06-qubesdb/msan_pre+0x32384) (BuildId: b9ea0cc7c8f585ad8c13b257548b0f3b6be4b2c8)
+
+  Uninitialized value was created by an allocation of 'hdr' in the stack frame
+    #0 0x555555620a8b in qdb_write /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-qubesdb/client/qdb-client.c:668:5
+
+MSan PRE exit code: 1
+--- [POST-FIX] Clang MSan on real patched client/qdb-client.c + daemon/*.c ---
+PASS_ZERO_UNINIT_LEAK
+MSan POST exit code: 0
+--- [PRE-FIX] GCC -Wall -Wextra -Werror ASan/UBSan ---
+/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-qubesdb/daemon/db-cmds.c:796:5: runtime error: null pointer passed as argument 2, which is declared to never be null
+GCC ASan/UBSan PRE exit code: 1
+--- [POST-FIX] GCC -Wall -Wextra -Werror ASan/UBSan ---
+PASS_ZERO_UNINIT_LEAK
+GCC ASan/UBSan POST exit code: 0
+
+--------------------------------------------------------------------------------
+PATCH 07: 07-qubes-core-qrexec-policy-fixes.patch
+Upstream snapshot: /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-qrexec
+--------------------------------------------------------------------------------
+$ (cd /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-qrexec && git apply --check --whitespace=warn /srv/qubes-lab/tracker/patches/third-pass/07-qubes-core-qrexec-policy-fixes.patch)
+RESULT: git apply --check PASS (rc=0)
+$ git -C /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/am-verify-07 am /srv/qubes-lab/tracker/patches/third-pass/07-qubes-core-qrexec-policy-fixes.patch
+Applying: policy: fix RemoteVM target/source resolution, GuiVM ask scoping, and @dispvm source/deny normalization
+RESULT: git am PASS (rc=0)
+--- [PRE-FIX] test_h02.py against upstream-src/qubes-core-qrexec ---
+test_h02_01_remotevm_target_and_dom0_policy_source (__main__.TestH02PolicyFixes.test_h02_01_remotevm_target_and_dom0_policy_source) ... FAIL
+test_h02_02_guivm_ask_scoped_and_no_inventory_leak (__main__.TestH02PolicyFixes.test_h02_02_guivm_ask_scoped_and_no_inventory_leak) ... FAIL
+test_h02_03_dispvm_source_deny_enforced (__main__.TestH02PolicyFixes.test_h02_03_dispvm_source_deny_enforced) ... FAIL
+test_h02_04_collect_targets_and_dispvm_uuid_deny (__main__.TestH02PolicyFixes.test_h02_04_collect_targets_and_dispvm_uuid_deny) ... FAIL
+Ran 4 tests in 0.002s
+FAILED (failures=4)
+PRE-FIX exit code: 1
+--- [POST-FIX] test_h02.py against patched qubes-core-qrexec ---
+test_h02_01_remotevm_target_and_dom0_policy_source (__main__.TestH02PolicyFixes.test_h02_01_remotevm_target_and_dom0_policy_source) ... ok
+test_h02_02_guivm_ask_scoped_and_no_inventory_leak (__main__.TestH02PolicyFixes.test_h02_02_guivm_ask_scoped_and_no_inventory_leak) ... ok
+test_h02_03_dispvm_source_deny_enforced (__main__.TestH02PolicyFixes.test_h02_03_dispvm_source_deny_enforced) ... ok
+test_h02_04_collect_targets_and_dispvm_uuid_deny (__main__.TestH02PolicyFixes.test_h02_04_collect_targets_and_dispvm_uuid_deny) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.002s
+
+OK
+POST-FIX exit code: 0
+--- [UPSTREAM REGRESSION] qrexec/tests/policy/parser.py & qrexec_policy_exec.py ---
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+...................................................................................................... [ 80%]
+........................                                                 [100%]
+126 passed, 42 subtests passed in 0.17s
+Upstream qrexec pytest exit code: 0
+
+--------------------------------------------------------------------------------
+PATCH 08: 08-qubes-desktop-linux-common-appicons-traversal.patch
+Upstream snapshot: /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-desktop-linux-common
+--------------------------------------------------------------------------------
+$ (cd /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-desktop-linux-common && git apply --check --whitespace=warn /srv/qubes-lab/tracker/patches/third-pass/08-qubes-desktop-linux-common-appicons-traversal.patch)
+RESULT: git apply --check PASS (rc=0)
+$ git -C /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/am-verify-08 am /srv/qubes-lab/tracker/patches/third-pass/08-qubes-desktop-linux-common-appicons-traversal.patch
+Applying: Prevent path traversal in Appmenus.appicons_create() and menu-items features
+RESULT: git am PASS (rc=0)
+--- [PRE-FIX] test_h05b_03.py against upstream-src/qubes-desktop-linux-common ---
+test_appicons_create_blocks_traversal_and_preserves_valid (__main__.TestH05B03AppiconsTraversal.test_appicons_create_blocks_traversal_and_preserves_valid) ... /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/08-desktop-common/test_h05b_03.py:31: ResourceWarning: unclosed file <_io.BufferedReader name='/tmp/tmpbi_mflw9/sibling-vm/apps.icons/term.png'>
+test_ext_pre_set_menu_items_validation (__main__.TestH05B03AppiconsTraversal.test_ext_pre_set_menu_items_validation) ... FAIL
+Ran 2 tests in 0.007s
+FAILED (failures=2)
+PRE-FIX exit code: 1
+--- [POST-FIX] test_h05b_03.py against patched qubes-desktop-linux-common ---
+test_appicons_create_blocks_traversal_and_preserves_valid (__main__.TestH05B03AppiconsTraversal.test_appicons_create_blocks_traversal_and_preserves_valid) ... /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/08-desktop-common/test_h05b_03.py:31: ResourceWarning: unclosed file <_io.BufferedReader name='/tmp/tmppy82ttwd/sibling-vm/apps.icons/term.png'>
+test_ext_pre_set_menu_items_validation (__main__.TestH05B03AppiconsTraversal.test_ext_pre_set_menu_items_validation) ... ok
+Ran 2 tests in 0.006s
+OK
+POST-FIX exit code: 0
+
+--------------------------------------------------------------------------------
+PATCH 09: 09-xen-4.19-physmap-add-page-m2p-race.patch
+Upstream snapshot: /srv/qubes-lab/tcb/xen-4.19
+--------------------------------------------------------------------------------
+$ (cd /srv/qubes-lab/tcb/xen-4.19 && git apply --check --whitespace=warn /srv/qubes-lab/tracker/patches/third-pass/09-xen-4.19-physmap-add-page-m2p-race.patch)
+RESULT: git apply --check PASS (rc=0)
+$ git -C /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/am-verify-09 am /srv/qubes-lab/tracker/patches/third-pass/09-xen-4.19-physmap-add-page-m2p-race.patch
+Applying: x86/mm: hold page reference across set_gpfn_from_mfn() in guest_physmap_add_page()
+RESULT: git am PASS (rc=0)
+$ gcc -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_02_xen_physmap_m2p_race.c -o test_09_pre
+$ gcc -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread -DFIX_APPLIED /srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h10-xen-kernel-tcb/scratch/test_h10_02_xen_physmap_m2p_race.c -o test_09_post
+--- [PRE-FIX] test_09_pre ---
+UNPATCHED: guest_physmap_add_page rc=0, dom0 page owner=0, corrupted M2P[17]=0xfffffffffffffffe (expected 5), dom0 linux_pte=0x62 (PRESENT=0, non-zero swap-like flags=0x62)
+PRE-FIX exit code: 1
+--- [POST-FIX] test_09_post ---
+PASS: FIX_APPLIED rejected freed/reallocated page (rc=-22), preserved dom0 M2P=5 and PTE=0x5063.
+POST-FIX exit code: 0
+
+--------------------------------------------------------------------------------
+PATCH 10: 10-qubes-app-u2f-ctap-validation.patch
+Upstream snapshot: /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-app-u2f
+--------------------------------------------------------------------------------
+$ (cd /srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-app-u2f && git apply --check --whitespace=warn /srv/qubes-lab/tracker/patches/third-pass/10-qubes-app-u2f-ctap-validation.patch)
+RESULT: git apply --check PASS (rc=0)
+$ git -C /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/am-verify-10 am /srv/qubes-lab/tracker/patches/third-pass/10-qubes-app-u2f-ctap-validation.patch
+Applying: Validate CTAP 2.1 ClientPIN requests, re-encode responses canonically, and fix framing/disable-file bugs
+RESULT: git am PASS (rc=0)
+--- [PRE-FIX] test_h07.py against upstream-src/qubes-app-u2f ---
+test_cand01_rejects_set_pin_change_pin_and_uses_ctap21_keys (__main__.TestH07CtapValidation.test_cand01_rejects_set_pin_change_pin_and_uses_ctap21_keys) ... FAIL
+test_cand02_modify_info_strips_0x06_and_unknown_keys (__main__.TestH07CtapValidation.test_cand02_modify_info_strips_0x06_and_unknown_keys) ... FAIL
+test_cand03_disable_elif_and_edge_cases (__main__.TestH07CtapValidation.test_cand03_disable_elif_and_edge_cases) ... FAIL
+Ran 3 tests in 0.002s
+FAILED (failures=3)
+PRE-FIX exit code: 1
+--- [POST-FIX] test_h07.py against patched qubes-app-u2f ---
+test_cand01_rejects_set_pin_change_pin_and_uses_ctap21_keys (__main__.TestH07CtapValidation.test_cand01_rejects_set_pin_change_pin_and_uses_ctap21_keys) ... /srv/qubes-lab/runs/2026-12-01-deep-hunt/patch-work/10-u2f/repo/qubesctap/sys_usb/__init__.py:40: ResourceWarning: unclosed <socket.socket fd=7, family=1, type=2, proto=0, raddr=/run/systemd/journal/dev-log>
+  logging.basicConfig(format='%(name)s %(message)s',
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_cand02_modify_info_strips_0x06_and_unknown_keys (__main__.TestH07CtapValidation.test_cand02_modify_info_strips_0x06_and_unknown_keys) ... ok
+test_cand03_disable_elif_and_edge_cases (__main__.TestH07CtapValidation.test_cand03_disable_elif_and_edge_cases) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.003s
+
+OK
+POST-FIX exit code: 0
+--- [UPSTREAM REGRESSION] qubesctap/tests/ ---
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+73 passed, 50 warnings in 1.16s
+Upstream qubesctap pytest exit code: 0
+
+================================================================================
+ALL 10 THIRD-PASS PATCHES VERIFIED: git apply --check PASS, git am PASS,
+and 10/10 automated test suites confirmed PRE-FIX FAIL -> POST-FIX PASS!
+================================================================================

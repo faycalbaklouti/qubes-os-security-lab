@@ -1,0 +1,197 @@
+{
+  "agent_id": "h02-qrexec-policy",
+  "files_audited": [
+    "qubes-core-qrexec/qrexec/__init__.py",
+    "qubes-core-qrexec/qrexec/client.py",
+    "qubes-core-qrexec/qrexec/exc.py",
+    "qubes-core-qrexec/qrexec/server.py",
+    "qubes-core-qrexec/qrexec/utils.py",
+    "qubes-core-qrexec/qrexec/glade/RPCConfirmationWindow.glade",
+    "qubes-core-qrexec/qrexec/policy/__init__.py",
+    "qubes-core-qrexec/qrexec/policy/parser.py",
+    "qubes-core-qrexec/qrexec/policy/parser_compat.py",
+    "qubes-core-qrexec/qrexec/policy/admin.py",
+    "qubes-core-qrexec/qrexec/policy/admin_client.py",
+    "qubes-core-qrexec/qrexec/policy/utils.py",
+    "qubes-core-qrexec/qrexec/tools/qrexec_policy_daemon.py",
+    "qubes-core-qrexec/qrexec/tools/qrexec_policy_exec.py",
+    "qubes-core-qrexec/qrexec/tools/qrexec_policy_agent.py",
+    "qubes-core-qrexec/qrexec/tools/qubes_policy_admin.py",
+    "qubes-core-qrexec/qrexec/tools/qubes_policy.py",
+    "qubes-core-qrexec/qrexec/tools/qubes_policy_editor.py",
+    "qubes-core-qrexec/qrexec/tools/qubes_policy_lint.py",
+    "qubes-core-qrexec/qrexec/tools/qrexec_policy_graph.py",
+    "qubes-core-qrexec/qrexec/tools/qrexec_policy_restore.py",
+    "qubes-core-qrexec/qrexec/tools/qrexec_legacy_convert.py",
+    "qubes-core-qrexec/qubes-rpc-dom0/policy.RegisterArgument",
+    "qubes-core-qrexec/daemon/qrexec-daemon.c",
+    "qubes-core-qrexec/daemon/qrexec-daemon-common.c",
+    "qubes-core-qrexec/libqrexec/exec.c",
+    "dom0:/etc/qubes/policy.d/35-compat.policy",
+    "dom0:/etc/qubes/policy.d/50-config-input.policy",
+    "dom0:/etc/qubes/policy.d/50-config-updates.policy",
+    "dom0:/etc/qubes/policy.d/80-whonix.policy",
+    "dom0:/etc/qubes/policy.d/85-admin-backup-restore.policy",
+    "dom0:/etc/qubes/policy.d/90-admin-default.policy",
+    "dom0:/etc/qubes/policy.d/90-admin-policy-default.policy",
+    "dom0:/etc/qubes/policy.d/90-default-gui-daemon.policy",
+    "dom0:/etc/qubes/policy.d/90-default-linux.policy",
+    "dom0:/etc/qubes/policy.d/90-default-pdf-convert.policy",
+    "dom0:/etc/qubes/policy.d/90-default.policy",
+    "dom0:/etc/qubes/policy.d/91-admin-default-deny.policy",
+    "dom0:/etc/qubes/policy.d/include/admin-global-ro",
+    "dom0:/etc/qubes/policy.d/include/admin-global-rwx",
+    "dom0:/etc/qubes/policy.d/include/admin-local-ro",
+    "dom0:/etc/qubes/policy.d/include/admin-local-rwx",
+    "dom0:/etc/qubes/policy.d/include/admin-policy-ro",
+    "dom0:/etc/qubes/policy.d/include/admin-policy-rwx"
+  ],
+  "fuzzing_or_tests_run": [
+    {
+      "script": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h02-qrexec-policy/scratch/test_h02_findings.py",
+      "runner": "pytest -v",
+      "result": "7 passed in 0.05s against clean upstream qubes-core-qrexec HEAD"
+    },
+    {
+      "script": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h02-qrexec-policy/scratch/fuzz_policy_invariants.py",
+      "runner": "python3",
+      "result": "Evaluated 936 (deny_target x fallback_rule x caller_target) combinations; surfaced 163 semantic deny-bypass cases across 4 distinct token/normalization root causes"
+    }
+  ],
+  "candidates": [
+    {
+      "id": "H02-01",
+      "title": "RemoteVM AllowResolution.execute() substitutes untrusted caller request.target into transport_rpc service (bypassing GUI ask selection and target= redirects) and omits policy_source= for dom0 targets",
+      "severity": "HIGH",
+      "in_qubes_threat_model": true,
+      "attacker_principal": "Any compromised local qube calling a RemoteVM (Part A), or an untrusted RemoteVM / compromised RelayVM calling a dom0-targeted RPC (Part B)",
+      "target_principal": "Unapproved high-trust RemoteVM such as remote-vault (Part A); local RelayVM identity in dom0 / qubesd Admin API (Part B)",
+      "boundary_crossed": "Qube-to-RemoteVM policy & user GUI confirmation target boundary (Part A); RemoteVM-to-RelayVM / Qube-to-dom0 principal authentication boundary (Part B)",
+      "file_lines": [
+        "qubes-core-qrexec/qrexec/policy/parser.py:849-858",
+        "qubes-core-qrexec/qrexec/policy/parser.py:795-805",
+        "qubes-core-qrexec/daemon/qrexec-daemon.c:1219-1255"
+      ],
+      "root_cause": "Two defects in AllowResolution.execute() (qrexec/policy/parser.py): (1) At line 849, when self.target is a RemoteVM, the relayed service string is formatted as f\"{transport_rpc}+{request.target}+{request.service}{request.argument}\" using request.target (the untrusted caller-supplied intended_target) instead of self.target (the target actually selected by the user in the dom0 ask dialog or forced by policy target= redirection, normalized via uuid_to_name). (2) At lines 795-805, the is_dom0(target) branch returns early without appending f\"policy_source={request.source}\" when request.requested_source is set (unlike lines 820-821, 860-861, and 873-874). Consequently, qrexec-daemon.c:1221-1225 sees policy_source == NULL and executes dom0 RPCs and qubesd Admin API calls with QREXEC_REMOTE_DOMAIN / src set to the local relayvm instead of the evaluated RemoteVM.",
+      "trigger_path_default_qubes": "Requires Qubes 4.3 RemoteVM(s) configured. With default /etc/qubes/policy.d/90-default.policy: (Part A) Compromised qube invokes e.g. 'qubes.OpenInVM' or 'qubes.Filecopy' with intended_target='remote-vault'. qrexec-policy-agent in dom0 never displays request.target; when the user selects 'remote-disposable' from the Target dropdown and clicks OK, AllowResolution.execute() still emits 'service=<transport_rpc>+remote-vault+qubes.OpenInVM+', routing the call to 'remote-vault'. Likewise bypasses 'allow target=remote-disposable' redirects. (Part B) Untrusted RemoteVM invokes '@anyvm dom0 allow' services in 90-default.policy (e.g. qubes.FeaturesRequest, qubes.NotifyUpdates, qubes.WindowIconUpdater) via an honest relayvm ('qrexec-client-vm --source-qube=remote-vm dom0 ...'); policy evaluates source='remote-vm', but dom0 executes the service with QREXEC_REMOTE_DOMAIN='<relayvm>' (and conversely a compromised relayvm bypasses 'relay-vm dom0 deny' rules by specifying requested_source='remote-vm').",
+      "self_falsification_checks": [
+        "Checked whether qrexec-policy-agent displays request.target during ask: qrexec_policy_exec.py:94-101 does not even send request.target in params (only default_target, which is empty in 90-default.policy), so the user has zero indication that request.target was 'remote-vault'.",
+        "Checked whether RemoteVMs exist in a fresh unconfigured install: they do not; requires RemoteVM setup (Qubes 4.3 feature), after which default 90-default.policy is immediately affected.",
+        "Checked whether explicit 'untrusted remote-vault deny' above 'ask' blocks Part A: yes if request.target is 'remote-vault', unless untrusted passes a non-denied VM name that maps in relayvm QubesDB or no explicit deny rule was added before the default ask rule."
+      ],
+      "local_verification": "Confirmed via pytest in scratch/test_h02_findings.py (test_h02_01a_remotevm_ask_user_selection_overridden_by_caller_target, test_h02_01b_remotevm_policy_target_redirect_bypass, test_h02_01c_remotevm_to_dom0_missing_policy_source): AskResolution.handle_user_response(True, 'remote-disposable').execute() returned 'service=qubesair.SSHProxy+remote-vault+qubes.OpenInVM+'; dom0 resolution omitted 'policy_source='.",
+      "minimal_fix": "In qrexec/policy/parser.py AllowResolution.execute(): (1) In the is_dom0(target) branch (before line 805), emit policy_source normalized via uuid_to_name when request.requested_source is set (and normalize policy_source via uuid_to_name in all branches). (2) In the RemoteVM branch (line 849), replace `request.target` in `service = ...` with `resolved_target = uuid_to_name(request.system_info['domains'], self.target)` -> `service = f'{transport_rpc}+{resolved_target}+{request.service}{request.argument}'`."
+    },
+    {
+      "id": "H02-02",
+      "title": "AgentAskResolution.execute() delegates policy.Ask for dom0-managed targets (e.g. vault) to source qube's non-dom0 GuiVM and leaks full VM inventory",
+      "severity": "HIGH",
+      "in_qubes_threat_model": true,
+      "attacker_principal": "Compromised non-dom0 GuiVM (sys-gui, sys-gui-gpu, or sys-gui-vnc) and any qube whose guivm is set to it",
+      "target_principal": "Higher-trust qubes whose guivm is dom0 (such as vault) or another GuiVM, and dom0 VM inventory confidentiality",
+      "boundary_crossed": "GuiVM isolation boundary (@tag:guivm-<guivm> vs dom0-managed qubes such as vault)",
+      "file_lines": [
+        "qubes-core-qrexec/qrexec/tools/qrexec_policy_exec.py:61-117",
+        "qubes-core-qrexec/qrexec/tools/qrexec_policy_daemon.py:247-260"
+      ],
+      "root_cause": "Whereas policy.EvalGUI (qrexec_policy_daemon.py:247-260) strictly verifies that the calling GuiVM provides GUI to BOTH source and intended_target ('guivm-' + remote_domain in domains[i]['tags']), AgentAskResolution.execute() (qrexec_policy_exec.py:64-116) looks up only guivm = domains[self.request.source]['guivm'] and invokes policy.Ask in that GuiVM with: (1) unfiltered self.targets_for_ask containing dom0-managed VMs (e.g. vault) and other GuiVMs' VMs, (2) params['icons'] populated with every domain in system_info['domains'] (including vault and internal=1 hidden preloaded DispVMs, bypassing the admin.vm.List filter in qubes/ext/admin.py:126-131), and (3) full trust in guivm's 'allow:<target>' response to execute the qrexec call on vault without any dom0 confirmation.",
+      "trigger_path_default_qubes": "Requires a non-dom0 GuiVM (deployed via official Qubes 4.3 Salt states qvm.sys-gui, qvm.sys-gui-gpu, or qvm.sys-gui-vnc) managing at least one qube (e.g. untrusted) while vault retains guivm='dom0'. Under default 90-default.policy ('qubes.OpenInVM * @anyvm @anyvm ask', 'qubes.Filecopy * @anyvm @anyvm ask', 'qubes.StartApp * @anyvm @anyvm ask', 'qubes.GetImageRGBA * @anyvm @anyvm ask', or Split-GPG 'qubes.Gpg'), untrusted requests the service targeting vault; dom0 sends policy.Ask to sys-gui*, which immediately replies 'allow:vault' on /var/run/qubes/policy-agent.sock, silently executing the service inside vault with zero prompt in dom0.",
+      "self_falsification_checks": [
+        "Checked whether sys-gui is considered fully trusted equivalent to dom0: falsified by policy.EvalGUI (qrexec_policy_daemon.py:247-260) and template-gui.jinja:18-61, which explicitly restrict sys-gui* to @tag:guivm-<vmname> so vault can safely stay in dom0.",
+        "Checked whether QSB-104/105/111 in EXCLUSIONS.md cover this: those are gui-daemon X11/clipboard bugs, not qrexec AgentAskResolution.",
+        "Checked default installation without sys-gui*: in default Qubes 4.3.2, all VMs have guivm='dom0', so this requires partial/multi-GuiVM configuration (e.g. sys-gui-vnc or sys-gui with vault in dom0)."
+      ],
+      "local_verification": "Confirmed via pytest in scratch/test_h02_findings.py (test_h02_02_guivm_unilateral_ask_approval_into_dom0_vault_and_vm_leak): handle_request(source='untrusted', intended_target='vault', service_and_arg='qubes.OpenInVM+') called policy.Ask on 'sys-gui', leaked 'vault' and 'disp-preload-hidden' in params['icons'], and returned 'result=allow\\ntarget=vault' with zero call to dom0.",
+      "minimal_fix": "In AgentAskResolution.execute() (qrexec/tools/qrexec_policy_exec.py:64-105): when not parser.is_dom0(guivm), filter targets_for_ask so every candidate target (resolving '@dispvm:<base>' to '<base>') is not dom0 and has domains[base].get('guivm') == guivm (clearing default_target if filtered out, and denying if targets_for_ask becomes empty); also restrict icons dict to only domains referenced by source and filtered targets_for_ask."
+    },
+    {
+      "id": "H02-05",
+      "title": "Default /etc/qubes/policy.d/85-admin-backup-restore.policy allows airgapped paranoid-mode restore DispVM (and malicious backups) to immediately boot hidden networked VMs via preload-dispvm-max",
+      "severity": "HIGH",
+      "in_qubes_threat_model": true,
+      "attacker_principal": "Untrusted backup archive / compromised disp-backup-restore (@tag:backup-restore-mgmt, airgapped with netvm=None) during qvm-backup-restore --paranoid-mode",
+      "target_principal": "dom0 VM execution control and network airgap isolation of decrypted backup data and passphrase",
+      "boundary_crossed": "Paranoid backup restore airgap (netvm=None) and no-autostart quarantine boundary (@tag:backup-restore-mgmt -> hidden running networked DispVM)",
+      "file_lines": [
+        "dom0:/etc/qubes/policy.d/85-admin-backup-restore.policy:18-21",
+        "qubes-core-admin/qubes-rpc-policy/85-admin-backup-restore.policy:18-21",
+        "qubes-core-admin/qubes/ext/admin.py:30-35,52",
+        "qubes-core-admin/qubes/vm/mix/dvmtemplate.py:248-271,594-600"
+      ],
+      "root_cause": "qvm-backup-restore --paranoid-mode isolates archive parsing inside an offline (netvm=None) DisposableVM tagged 'backup-restore-mgmt' and deliberately omits admin.vm.Start and admin.vm.CreateDisposable from 85-admin-backup-restore.policy so restored VMs stay halted for inspection and secrets cannot be exfiltrated. However, 85-admin-backup-restore.policy:18 grants wildcard 'admin.vm.feature.Set * @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0', and 'preload-dispvm-max' is absent from PROHIBITED_FEATURES in qubes/ext/admin.py:30-35. Setting template_for_dispvms=True, netvm=sys-firewall, importing a payload into the private volume, and setting feature preload-dispvm-max=1 on a created AppVM triggers DVMTemplateMixin.on_feature_set_preload_dispvm_max() -> DispVM.from_appvm(self, preload=True) in dom0, immediately creating and booting a hidden (internal=1) networked dispXXXX guest that executes /rw/config/rc.local for up to 60s before pause (and indefinitely via refresh_outdated_preload or higher preload-dispvm-max). Even without RCE inside disp-backup-restore, a malicious backup's qubes.xml preserving preload-dispvm-max (qubes/backup.py:868) triggers background preload boot during restore (restore.py:2181,2242).",
+      "trigger_path_default_qubes": "Default Qubes OS 4.3.2 installation with unmodified /etc/qubes/policy.d/85-admin-backup-restore.policy when restoring an untrusted backup via 'qvm-backup-restore --paranoid-mode' (or GUI Restore Qubes). Inside disp-backup-restore (or via crafted backup metadata + private.img): (1) admin.vm.Create.AppVM +fedora-44-xfce ('restored-dvm'), (2) admin.vm.volume.Import +private (trojan /rw/config/rc.local + decrypted backup/passphrase), (3) admin.vm.property.Set +netvm ('sys-firewall') and +template_for_dispvms ('True'), (4) admin.vm.feature.Set +preload-dispvm-max ('1') -> dom0 immediately boots hidden networked dispXXXX.",
+      "self_falsification_checks": [
+        "Checked EXCLUSIONS.md item 7 (XSW-01): XSW-01 only noted leftover backup-restore-mgmt tag with admin.vm.List/Create.* on halted VMs and lacked any primitive to start a VM or escape netvm=None; this is a genuinely new VM-start + airgap-exfiltration chain explicitly requested by item 7.",
+        "Checked DVMTemplateMixin.on_feature_pre_set_preload_dispvm_max (dvmtemplate.py:232-246): fedora-44-xfce already advertises qrexec, supported-rpc.qubes.WaitForRunningSystem, and supported-rpc.qubes.WaitForSession, so check_with_template passes immediately.",
+        "Checked DVMTemplateMixin.is_global_preload_set() (dvmtemplate.py:265,694-699): returns False because 'restored-dvm' != app.default_dispvm, so local preload-dispvm-max triggers even if global preload is enabled on dom0."
+      ],
+      "local_verification": "Confirmed policy evaluation via pytest in scratch/test_h02_findings.py (test_h02_05_paranoid_backup_restore_policy_allows_preload_dispvm_max_and_mgmt_tag) against upstream 85-admin-backup-restore.policy, and verified complete event handler path in qubes/vm/mix/dvmtemplate.py:248-271,594-600 and qubes/vm/dispvm.py:667-739.",
+      "minimal_fix": "In /etc/qubes/policy.d/85-admin-backup-restore.policy (before the wildcard allow rules), add explicit deny rules: `admin.vm.feature.Set +preload-dispvm-max @tag:backup-restore-mgmt @anyvm deny`, `admin.vm.feature.Set +preload-dispvm-delay @tag:backup-restore-mgmt @anyvm deny`, and `admin.vm.tag.Set +backup-restore-mgmt @tag:backup-restore-mgmt @anyvm deny` / `+backup-restore-storage` / `+backup-restore-in-progress`; additionally skip preloading in DVMTemplateMixin when 'backup-restore-in-progress' in self.tags."
+    },
+    {
+      "id": "H02-03",
+      "title": "Documented @dispvm:<template> and @dispvm:@tag:<tag> Source tokens silently never match any DisposableVM, causing deny rules to fail open",
+      "severity": "MEDIUM",
+      "in_qubes_threat_model": true,
+      "attacker_principal": "Compromised DisposableVM (unnamed dispXXXX or named DispVM such as sys-usb / sys-firewall)",
+      "target_principal": "Any target qube or dom0 intended to be protected by a '@dispvm:<template>' or '@dispvm:@tag:<tag>' source deny rule",
+      "boundary_crossed": "Qrexec policy enforcement boundary across qubes",
+      "file_lines": [
+        "qubes-core-qrexec/qrexec/policy/parser.py:628-654",
+        "qubes-core-qrexec/qrexec/policy/parser.py:675-702",
+        "qubes-core-qrexec/qrexec/policy/parser.py:1601"
+      ],
+      "root_cause": "DispVMTemplate ('@dispvm:<name>') and DispVMTag ('@dispvm:@tag:<tag>') inherit from Source (parser.py:628, 675), are documented as valid source-qube tokens in doc/multifile-policy.markdown:43-44 and the Qubes Policy Editor GUI help (policy_help.txt:23-24: 'if used as a source qube, any disposable qube based on the specified disposable qube template'), and pass qubes-policy-lint and PolicyAdmin validation without error. However, both DispVMTemplate.match() (line 651) and DispVMTag.match() (line 690) return False whenever `not isinstance(other, DispVMTemplate)`. Because request.source is always a plain qube name string (e.g. 'disp1234', 'sys-usb') and system_info does not even include a DispVM's template, every policy rule using @dispvm:<template> or @dispvm:@tag:<tag> as Source unconditionally evaluates to False.",
+      "trigger_path_default_qubes": "Default /etc/qubes/policy.d/* does not contain @dispvm: in the source column; triggered whenever an administrator follows the Qubes Policy Editor documentation to write a deny or restrictive rule with @dispvm:<template> or @dispvm:@tag:<tag> as source (e.g. 'qubes.ClipboardPaste * @dispvm:default-dvm @anyvm deny' or 'qubes.Filecopy * @dispvm:untrusted-dvm @anyvm deny'), which passes qubes-policy-lint but silently fails open to 90-default.policy / 90-default-gui-daemon.policy.",
+      "self_falsification_checks": [
+        "Checked whether default /etc/qubes/policy.d/* uses @dispvm: in column 3: none do, so severity is capped at MEDIUM (requires admin policy using documented syntax).",
+        "Checked whether qubesd translates DispVM source names to '@dispvm:<template>' before calling qrexec-policy-daemon: falsified in qrexec-daemon.c:1012 and live dom0 qrexec.utils.get_system_info() (sys-usb and dispXXXX use their literal names)."
+      ],
+      "local_verification": "Confirmed via pytest in scratch/test_h02_findings.py (test_h02_03_dispvm_source_tokens_silently_fail_open): qubes_policy_lint accepted '@dispvm:default-dvm' and '@dispvm:@tag:untrusted-dvm-tag' deny rules with 0 errors, and Policy.evaluate() bypassed both deny rules for source='disp1234'.",
+      "minimal_fix": "Export `'template': domain.template.name if getattr(domain, 'klass', None) == 'DispVM' else None` in SystemInfoCache.get_system_info() (qubes/api/internal.py), and in DispVMTemplate.match() / DispVMTag.match() (qrexec/policy/parser.py) handle plain domain names where `info.get(other, {}).get('type') == 'DispVM'` by matching `self[8:]` against `info[other]['template']` (for DispVMTemplate) and checking `self.value in info[other]['tags']` (for DispVMTag); if 'template' is absent from system_info, fail closed or reject @dispvm: Source tokens at parse time."
+    },
+    {
+      "id": "H02-04",
+      "title": "Late keyword expansion in collect_targets_for_ask() and missing prefix slice in DispVMTemplate.match() bypass explicit deny rules on @dispvm:uuid:, @dispvm:, @adminvm, and dom0",
+      "severity": "MEDIUM",
+      "in_qubes_threat_model": true,
+      "attacker_principal": "Compromised qube subject to a top-priority deny rule for @dispvm:uuid:<uuid>, @dispvm:<template>, @dispvm, @adminvm, or dom0",
+      "target_principal": "Denied DisposableVM template or dom0",
+      "boundary_crossed": "Qrexec policy deny precedence boundary",
+      "file_lines": [
+        "qubes-core-qrexec/qrexec/policy/parser.py:646-650",
+        "qubes-core-qrexec/qrexec/policy/parser.py:1880-1918"
+      ],
+      "root_cause": "Two token-normalization bugs in qrexec/policy/parser.py: (1) In DispVMTemplate.match() (lines 646-650), when matching a rule token against request.target == '@dispvm', `match_strings(system_info['domains'], self, other_template)` passes `self` and `other_template` WITH the '@dispvm:' prefix still attached (unlike line 653 which slices `self[8:], other[8:]`). Because '@dispvm:uuid:<uuid>' does not start with 'uuid:', match_strings() performs literal string comparison against '@dispvm:<name>' and returns False, directly bypassing any '@dispvm:uuid:<uuid> deny' rule when the caller invokes '@dispvm'. (2) In AbstractPolicy.collect_targets_for_ask() (lines 1880-1918), '@dispvm' -> '@dispvm:<default_dispvm>' and '@adminvm' -> 'dom0' normalization is performed AFTER the reversed-rules difference_update loop instead of inside each rule's expansion. Thus 'work @dispvm:default-dvm deny' (or '@dispvm:@tag:... deny') removes '@dispvm:default-dvm' while leaving '@dispvm', which lines 1906-1912 expand back into '@dispvm:default-dvm'; 'work @dispvm deny' (generated by Qubes Global Config 50-config-openurl.policy) removes '@dispvm' while leaving '@dispvm:default-dvm'; and 'work dom0 deny' above '@anyvm @adminvm ask' (or 'work @adminvm deny' above '@anyvm * ask') leaves 'dom0' in targets_for_ask.",
+      "trigger_path_default_qubes": "Triggered when an admin configures a deny rule (including via Qubes Global Config -> Disposables 'never open in disposable qube', which writes 'qubes.OpenURL * <vm> @dispvm deny' to 50-config-openurl.policy above 90-default.policy): (1) Direct zero-interaction bypass: if rule is 'qubes.OpenURL * work @dispvm:uuid:<dvm-uuid> deny' above 90-default.policy, work calls 'qrexec-client-vm @dispvm qubes.OpenURL' and hits 'qubes.OpenURL * @anyvm @dispvm allow', spawning default-dvm. (2) Ask/EvalSimple bypass: work calls 'qrexec-client-vm vault qubes.OpenURL', hitting '@anyvm @anyvm ask' with the denied '@dispvm:default-dvm' (or 'dom0') still present in targets_for_ask (and auto-approved under AssumeYesForAskResolution).",
+      "self_falsification_checks": [
+        "Checked whether default /etc/qubes/policy.d/* triggers this without any 50-config-* or 30-user.policy rule: in 80-whonix.policy, '@tag:anon-vm @anyvm deny' expands both '@dispvm' and all '@dispvm:<name>', so 80-whonix.policy is NOT bypassed on its own.",
+        "Verified via 936-case invariant fuzzer (scratch/fuzz_policy_invariants.py) that normalizing '@dispvm' and '@adminvm' inside each rule's expansion and slicing [8:] in DispVMTemplate.match() eliminates all bypasses."
+      ],
+      "local_verification": "Confirmed all 4 subcases via pytest in scratch/test_h02_findings.py (test_h02_04_collect_targets_for_ask_and_dispvm_uuid_deny_bypasses) and scratch/fuzz_policy_invariants.py.",
+      "minimal_fix": "(1) In DispVMTemplate.match() (parser.py:646-650), slice the prefix: `return match_strings(system_info['domains'], self[8:], other_template[8:])`. (2) In AbstractPolicy.collect_targets_for_ask() (parser.py:1886-1904), normalize '@dispvm' -> `DispVM('@dispvm').get_dispvm_template(source, system_info=request.system_info)` and '@adminvm' -> 'dom0' inside the per-rule `expansion` set BEFORE `targets.difference_update(expansion)` / `targets.update(expansion)`."
+    }
+  ],
+  "rejected_leads": [
+    {
+      "lead": "policy.RegisterArgument injection, '+' smuggling, or '@dispvm' / 'uuid:' target abuse (qubes-rpc-dom0/policy.RegisterArgument, commit 662cbf0)",
+      "reason_rejected": "Default 90-default.policy denies policy.RegisterArgument for @anyvm -> @anyvm and @anyvm -> dom0. When enabled for +u2f.Authenticate (50-config-u2f.policy), VALID_CHARS restricts payload to [A-Za-z0-9-._+] (no whitespace/newlines), '@' targets set QREXEC_REQUESTED_TARGET_TYPE=keyword causing KeyError exit on os.environ['QREXEC_REQUESTED_TARGET'], dom0 UUID is rejected by AnyVM.match (not is_dom0), and duplicate-argument oracle is already-patched/excluded QSB-099."
+    },
+    {
+      "lead": "qrexec-policy-daemon /var/run/qubes/policy.sock request parameter smuggling (assume_yes_for_ask=yes injection)",
+      "reason_rejected": "qrexec-daemon.c calls sanitize_name() on source_domain, target_domain, and service_name before formatting key=value lines in send_request_to_daemon(), replacing newlines and '=' with '_'."
+    },
+    {
+      "lead": "qrexec-policy-agent GUI confirmation dialog markup/focus/service spoofing (qrexec/tools/qrexec_policy_agent.py)",
+      "reason_rejected": "escape_and_format_rpc_text() escapes Pango markup via GLib.markup_escape_text(), service/argument charset is strictly [A-Za-z0-9_.-+], FocusStealingHelper enforces a 1-second focus delay on both OK click and Entry Enter activation, and 65 KB arguments only widen the GTK window (UI DoS, excluded)."
+    },
+    {
+      "lead": "PolicyAdmin / ValidateParser path traversal on !include* and out-of-order overrides validation (qrexec/policy/admin.py, parser.py:2103-2186)",
+      "reason_rejected": "Although FilePolicy and ValidateParser lack ToposortMixIn's '../' path check on !include* and ValidateParser checks overrides after existing files without RUNTIME_POLICY_PATH, 90-admin-policy-default.policy denies all policy.* calls by default and explicitly documents that policy.Replace grants full system control."
+    },
+    {
+      "lead": "80-whonix.policy and 50-config-updates.policy clearnet DispVM / UpdatesProxy bypasses",
+      "reason_rejected": "Verified that '@tag:anon-vm @anyvm deny' in 80-whonix.policy matches '@dispvm:default-dvm' (AnyVM.match returns True for all non-dom0 tokens), and '@tag:anon-vm' / '@tag:whonix-updatevm' rules prevent clearnet UpdatesProxy fallback."
+    }
+  ]
+}

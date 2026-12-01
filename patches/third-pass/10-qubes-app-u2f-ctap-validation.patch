@@ -1,0 +1,203 @@
+From 36754785a7a51e08380e20c32fa0e970fd0f89dc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 21:41:47 +0000
+Subject: [PATCH] Validate CTAP 2.1 ClientPIN requests, re-encode responses
+ canonically, and fix framing/disable-file bugs
+
+1. H07-CAND-01: Map ClientPIN.permissions and ClientPIN.permissions_rpid
+   to CTAP 2.1 CBOR keys 9 and 10 (instead of 7 and 8), reject
+   administrative SET_PIN/CHANGE_PIN subcommands and new_pin_enc, and
+   restrict permissions to MAKE_CREDENTIAL | GET_ASSERTION.
+2. H07-CAND-02: Stop caching raw_ok bytes in CborResponseWrapper.from_bytes()
+   so unknown CBOR keys from sys-usb are stripped and _modify_info()
+   actually removes key 0x06 from serialized bytes; handle error
+   responses and missing key 0x06 in _modify_info().
+3. H07-CAND-03: Fix elif bug checking CTAP2_DISABLE_PATHS after
+   CTAP1_DISABLE_PATHS, reject empty/short request & response buffers,
+   decode non-UTF-8 APDU errors with replacement, and bounds-check
+   event.output.size with from_buffer_copy() in hidemu.py.
+
+Fixes H07-CAND-01, H07-CAND-02, H07-CAND-03.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesctap/client/hidemu.py      | 11 +++++---
+ qubesctap/client/qctap_proxy.py |  7 +++--
+ qubesctap/ctap1.py              |  2 +-
+ qubesctap/ctap2.py              | 45 +++++++++++++++++++++++++++++++++
+ qubesctap/protocol.py           | 11 ++++++--
+ 5 files changed, 68 insertions(+), 8 deletions(-)
+
+diff --git a/qubesctap/client/hidemu.py b/qubesctap/client/hidemu.py
+index 5271066..8411e50 100644
+--- a/qubesctap/client/hidemu.py
++++ b/qubesctap/client/hidemu.py
+@@ -175,9 +175,14 @@ class CTAPHIDDevice(uhid.UHIDDevice):
+ 
+         # This is a workaround against uhid, which sometimes includes one
+         # byte in front of actual data. What it depends on?
+-        packet = qubesctap.client.hid_data.CTAPHIDPacket.from_address(
+-            ctypes.addressof(event.output.data) + event.output.size
+-            - const.HID_FRAME_SIZE)
++        max_size = len(event.output.data)
++        if event.output.size < const.HID_FRAME_SIZE or event.output.size > max_size:
++            self.log.getChild('ctaphid').warning(
++                'handle_hid_output(): invalid size %r', event.output.size)
++            return
++        offset = event.output.size - const.HID_FRAME_SIZE
++        raw_frame = bytes(event.output.data[offset:offset + const.HID_FRAME_SIZE])
++        packet = qubesctap.client.hid_data.CTAPHIDPacket.from_buffer_copy(raw_frame)
+         self.log.getChild('ctaphid').debug('handle_hid_output() %r', packet)
+         try:
+             if packet.is_init():
+diff --git a/qubesctap/client/qctap_proxy.py b/qubesctap/client/qctap_proxy.py
+index a2bfd0f..a3c7d56 100644
+--- a/qubesctap/client/qctap_proxy.py
++++ b/qubesctap/client/qctap_proxy.py
+@@ -137,14 +137,17 @@ class CTAPHIDQrexecDevice(hidemu.CTAPHIDDevice):
+         aware of it and won't prompt for a PIN during authentication,
+         which would otherwise result in a timeout.
+         """
++        if not isinstance(wrapped_resp.data, ctap2.Info):
++            return
+         # copy values of immutable Info object
+         resp_dict = {key: wrapped_resp.data[key] for key in wrapped_resp.data}
+         # do a job
+-        del resp_dict[0x06]
++        resp_dict.pop(0x06, None)
+         # construct new immutable Info object
+         _data = ctap2.Info.from_dict(resp_dict)
+-        # replace data in wrapper
++        # replace data in wrapper and clear any cached raw bytes
+         wrapped_resp.data = _data
++        wrapped_resp._raw_ok = None
+ 
+ 
+     async def handle_fido2_client_pin(self, cbor):
+diff --git a/qubesctap/ctap1.py b/qubesctap/ctap1.py
+index a78685f..3750644 100644
+--- a/qubesctap/ctap1.py
++++ b/qubesctap/ctap1.py
+@@ -52,7 +52,7 @@ class PrintableApduError(ApduError):
+         try:
+             error_str = APDU(self.code).name
+         except ValueError:
+-            error_str = f"{format(self.code, '#x')} {self.data.decode()}"
++            error_str = f"{format(self.code, '#x')} {self.data.decode('utf-8', errors='replace')}"
+         return error_str
+ 
+ 
+diff --git a/qubesctap/ctap2.py b/qubesctap/ctap2.py
+index a622016..d2882a2 100644
+--- a/qubesctap/ctap2.py
++++ b/qubesctap/ctap2.py
+@@ -30,6 +30,7 @@ from typing import Optional, Any, Mapping, List, Iterable, Dict, overload
+ 
+ from fido2 import cbor
+ from fido2.ctap import CtapError
++from fido2.ctap2.pin import ClientPin
+ from fido2.ctap2.base import Ctap2, args, _CborDataObject, \
+     AttestationResponse, AssertionResponse
+ from fido2.webauthn import PublicKeyCredentialRpEntity, Aaguid
+@@ -439,6 +440,50 @@ class ClientPIN(Ctap2Request):
+     permissions: Optional[int]
+     permissions_rpid: Optional[str]
+ 
++    _FIELD_KEYS = {
++        "pin_uv_protocol": 1,
++        "sub_cmd": 2,
++        "key_agreement": 3,
++        "pin_uv_param": 4,
++        "new_pin_enc": 5,
++        "pin_hash_enc": 6,
++        "permissions": 9,
++        "permissions_rpid": 10,
++    }
++
++    _ALLOWED_SUB_CMDS = frozenset({
++        int(ClientPin.CMD.GET_PIN_RETRIES),
++        int(ClientPin.CMD.GET_KEY_AGREEMENT),
++        int(ClientPin.CMD.GET_TOKEN_USING_PIN_LEGACY),
++        int(ClientPin.CMD.GET_TOKEN_USING_UV),
++        int(ClientPin.CMD.GET_UV_RETRIES),
++        int(ClientPin.CMD.GET_TOKEN_USING_PIN),
++    })
++
++    _ALLOWED_PERMISSIONS = (
++        int(ClientPin.PERMISSION.MAKE_CREDENTIAL)
++        | int(ClientPin.PERMISSION.GET_ASSERTION)
++    )
++
++    @classmethod
++    def _get_field_key(cls, field: Field) -> int:
++        return cls._FIELD_KEYS[field.name]
++
++    def __post_init__(self) -> None:
++        if self.sub_cmd not in self._ALLOWED_SUB_CMDS:
++            raise ValueError(f"Unsupported ClientPIN sub_cmd: {self.sub_cmd}")
++        if self.new_pin_enc is not None:
++            raise ValueError("ClientPIN new_pin_enc is not allowed")
++        if self.permissions is not None:
++            if (
++                not isinstance(self.permissions, int)
++                or isinstance(self.permissions, bool)
++                or (self.permissions & ~self._ALLOWED_PERMISSIONS) != 0
++            ):
++                raise ValueError(
++                    f"Unsupported ClientPIN permissions: {self.permissions!r}"
++                )
++
+     def execute(self, ctap: Ctap2) -> ClientPINResponse:
+         """
+         Sends the Client PIN protocol request to the authenticator and
+diff --git a/qubesctap/protocol.py b/qubesctap/protocol.py
+index cf6012c..fb58703 100644
+--- a/qubesctap/protocol.py
++++ b/qubesctap/protocol.py
+@@ -159,12 +159,15 @@ class RequestWrapper(CommunicatWrapper, ABC):
+                         "remove following files: %s",
+                         ", ".join(CTAP1_DISABLE_PATHS))
+             disable_protocols.add(1)
+-        elif any(pathlib.Path(path).exists() for path in CTAP2_DISABLE_PATHS):
++        if any(pathlib.Path(path).exists() for path in CTAP2_DISABLE_PATHS):
+             disable_protocols.add(2)
+             log.warning("CTAP2 protocol is disabled. To enable this protocol "
+                         "remove following files: %s",
+                         ", ".join(CTAP2_DISABLE_PATHS))
+ 
++        if not untrusted_data:
++            return CborRequestWrapper(InvalidRequest(APDU.WRONG_DATA))
++
+         req_type, _ = untrusted_data[0], untrusted_data[1:]
+         if req_type == 0 and 1 not in disable_protocols:
+             req_cls: Type[RequestWrapper] = ApduRequestWrapper
+@@ -299,6 +302,8 @@ class ApduResponseWrapper(ResponseWrapper, ABC):
+         """
+         logging.debug('ApduResponseWrapper.from_buffer(untrusted_data=%r)',
+                       untrusted_data)
++        if len(untrusted_data) < 2:
++            return ApduResponseWrapper(ApduError(APDU.USE_NOT_SATISFIED))
+         status = struct.unpack(">H", untrusted_data[-2:])[0]
+         data = untrusted_data[:-2]
+         if status != APDU.OK:
+@@ -400,6 +405,8 @@ class CborResponseWrapper(ResponseWrapper):
+ 
+     @staticmethod
+     def from_bytes(untrusted_data: bytes, expected_type=None) -> "CborResponseWrapper":
++        if not untrusted_data:
++            return CborResponseWrapper(CtapError(CtapError.ERR.INVALID_COMMAND))
+         status, enc = untrusted_data[0], untrusted_data[1:]
+         if status != 0x00:
+             return CborResponseWrapper(CtapError(status))
+@@ -412,7 +419,7 @@ class CborResponseWrapper(ResponseWrapper):
+                 and expected_type is not None \
+                 and hasattr(expected_type, "from_dict"):
+                 obj = expected_type.from_dict(decoded)
+-                return CborResponseWrapper(obj, raw_ok=enc)
++                return CborResponseWrapper(obj)
+         except Exception as err:
+             logging.getLogger('ctap').error("%s", str(err))
+ 
+-- 
+2.43.0
+

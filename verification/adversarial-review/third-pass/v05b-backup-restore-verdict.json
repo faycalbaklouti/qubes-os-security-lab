@@ -1,0 +1,95 @@
+{
+  "verifier": "v05b-backup-restore (adversarial, disprove-first)",
+  "date": "2026-12-01",
+  "live_environment": {
+    "dom0": "Qubes OS 4.3.2 (KVM on AWS <aws-resource-id>), Xen 4.19.5",
+    "packages": ["qubes-core-dom0-4.3.53-1.fc41", "qubes-core-admin-client-4.3.36-1.fc41", "qubes-desktop-linux-common-4.3.1-1.fc41", "qubes-core-dom0-linux-4.3.26-1.fc41"],
+    "note": "Lab dom0 is shared with other verifier agents (h02dvm/h10-lab activity seen in journal). All state I touched was restored afterwards (tags/features removed, PoC VMs/volumes deleted, qubesd back under systemd and active)."
+  },
+  "candidates": {
+    "H05B-01": {
+      "verdict": "CONFIRMED_QSB",
+      "severity": "high",
+      "in_default_qubes_4_3": true,
+      "in_installed_4_3": true,
+      "one_liner": "A crafted backup restores properties/features qubesd is not allowed to sanitize (template_for_dispvms, preload-dispvm-max, autostart, duplicate ip) because the live 4.3.53 admin extension has NO property guard at all; result: an attacker-controlled qube boots automatically (immediately during a NORMAL restore; on the next suspend/resume, qubesd restart, or template property change after a --paranoid-mode restore), GUI-hidden via internal=True, and with a duplicate victim IP it overwrites the victim's /qubes-firewall/<ip>/ ruleset in sys-firewall and steals the preferred return route.",
+      "disproof_attempts": [
+        "REFUTED (sub-claim): 'hidden DispVM boots 30s after restore in --paranoid-mode' as literally stated. BackupRestoreExtension (live /usr/lib/python3.13/site-packages/qubes/ext/backup_restore.py:36-41) blocks domain-pre-start of any qube tagged backup-restore-in-progress, and gen_disposable() clones the template's tags onto the preloaded DispVM (live qubes/vm/dispvm.py:381-405, tags.update(template.tags)), so the immediate start mid-restore is BLOCKED. Observed live in qubesd journal: 'Error: Restore of this domain in progress, cannot start' (and an identical block fired on my live PoC VM v02b-minted2). The refresh_outdated_preload(delay=30) path additionally requires an EXISTING outdated preload, which is also start-blocked while the tag is on.",
+        "CONFIRMED alternative realization (per-VM preload works by default, no global feature needed): is_global_preload_set() is False for a restored non-default-dispvm VM, so on_feature_set_preload_dispvm_max (live dvmtemplate.py:239-259) fires 'domain-preload-dispvm-start' with no delay; the handler (live dvmtemplate.py:457-onward) has NO tag check and boots the DispVM. After finalize_tags clears the tag, every suspend/resume cycle (live api/internal.py:425-429 fires the event; :270-272 first clears stale preloads), qubesd restart, or a later property change on the template (refresh, delay=30) auto-boots the hidden (internal=True, live dispvm.py mark_preload) DispVM from attacker-controlled volume content - no user consent, in --paranoid-mode too.",
+        "STRONGER than claimed for non-paranoid (default) restore: qubes.xml tags are only added in paranoid mode (tag-created-vm-with on the dispvm, dispvm.py client 133-176), so normal dom0 restores have NO backup-restore-in-progress tag; the extension therefore never blocks, and the preloaded DispVM from the crafted archive boots IMMEDIATELY mid-restore.",
+        "installed_by_rpm planting PARTIALLY refuted: restore.py ('exclude as this only applied before restoring' skip list, restore.py ~2174) never restores installed_by_rpm from the archive, and finalize_tags is irrelevant; only a COMPROMISED disp-backup-restore (wildcard property.Set) can plant it. autostart/ip/ip6/preload-dispvm-max/template_for_dispvms/netvm are NOT skipped and plant fine from a pure crafted archive.",
+        "supports_preload pre-set validation (qrexec + supported-rpc.qubes.WaitForRunningSystem/WaitForSession) is NOT a blocker: feature values in the crafted qubes.xml are attacker-controlled and any per-feature exception is caught by restore.py and restore continues.",
+        "Duplicate-IP disproof failed: live net.py has NO uniqueness check on ip (no setter at all, live /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py:136-147), qubes.property clone=True default (live qubes/__init__.py:206), DispVM clone_properties copies ip (live dispvm.py:381-396). Nothing anywhere rejects duplicate IPs.",
+        "Firewall-hijack chain verified line-for-line live: reload_firewall_for_vm (live net.py:506-524) does untrusted_qdb.rm('/qubes-firewall/<ip>/') and rewrites with the VM's own (attacker-restored via wildcard admin.vm.firewall.Set) rules - keyed ONLY by IP, so a duplicate-IP qube overwrites the victim's bucket (fail-open if the archive firewall.xml is empty/default-accept). vif-route-qubes uses metric=max_domid-domid with the explicit comment 'prefer later interface' - the newer (attacker) qube wins the return route for the shared IP."
+      ],
+      "real_code_evidence": [
+        "live /etc/qubes/policy.d/85-admin-backup-restore.policy: wildcard 'admin.vm.property.Set *', 'admin.vm.feature.Set *', 'admin.vm.firewall.Set *', 'admin.vm.tag.Set *' from @tag:backup-restore-mgmt to @tag:backup-restore-in-progress",
+        "live /usr/lib/python3.13/site-packages/qubes/ext/admin.py:30-87: PROHIBITED_FEATURES only (deferred-netvm-original, preload-dispvm{,-completed,-in-progress}); NO PROHIBITED_PROPERTIES and NO on_property_set_or_remove AT ALL in 4.3.53 (upstream HEAD adds PROHIBITED_PROPERTIES=['active_template'] - still omits autostart/ip/preload/max/template_for_dispvms)",
+        "live /usr/lib/python3.13/site-packages/qubes/vm/mix/dvmtemplate.py:163-167 (any non-ignored property change -> refresh_outdated_preload(delay=30)), :239-259 (feature set -> immediate preload event), :457-540 (handler, no tag check, asyncio.sleep(delay), DispVM.from_appvm(preload=True)), :625+ (:798+ live supports_preload)",
+        "live /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py:34-61 PRELOAD_OUTDATED_IGNORED_PROPERTIES (netvm/memory absent), :814-836 gen_disposable start, mark_preload internal=True",
+        "live /usr/lib/python3.13/site-packages/qubes/api/internal.py:270-272,425-429 (suspend clear / resume preload-start)",
+        "live /usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py:896-901,1270-1298 (autostart -> systemd multi-user.target.wants)",
+        "live /usr/lib/python3.13/site-packages/qubes/ext/backup_restore.py:36-41 (start blocked while in-progress tag present - the one working guard)",
+        "qubes-core-admin-client restore.py (_restore_vms_metadata before _restore_vm_data; template_for_dispvms early; installed_by_rpm skipped; features set with try/except; netvm in later pass)",
+        "qubes-core-agent-linux/network/vif-route-qubes: metric=$((max_domid-domid)) 'prefer later interface'"
+      ],
+      "live_test_plan": [
+        "DONE (code-level, live): verified every mechanism against installed 4.3.53 packages read from the running dom0 (all paths above); verified BackupRestoreExtension blocks mid-restore starts (qubesd journal + qvm-start on an in-progress-tagged PoC VM: 'Error: Restore of this domain in progress, cannot start').",
+        "TODO (end-to-end): build a crafted backup archive (valid scrypt/HMAC with known passphrase) whose qubes.xml carries template_for_dispvms=True, preload-dispvm-max=1, features qrexec=1 + supported-rpc.qubes.WaitForRunningSystem=1 + supported-rpc.qubes.WaitForSession=1, ip=<vault_ip>, plus rc.local payload in the template volume; restore in dom0 normal mode; expected: hidden disp<N> (internal=True, visible in qvm-ls --all but not in menu tools) boots during restore; qubesdb-read in sys-firewall shows /qubes-firewall/<vault_ip>/ now containing the attacker's (empty/accept) ruleset; tcpdump in sys-firewall shows return packets for <vault_ip> delivered to the attacker vif (lower metric). Then re-run with mitigation (properties sanitized during restore) and show no boot and victim bucket intact.",
+        "Paranoid-mode variant: same archive via --paranoid-mode; expected: no mid-restore boot (extension block), hidden DispVM boots after the next system suspend/resume or on next reboot (autostart=True variant)."
+      ]
+    },
+    "H05B-02": {
+      "verdict": "CONFIRMED_QSB",
+      "severity": "high",
+      "in_default_qubes_4_3": true,
+      "in_installed_4_3": true,
+      "one_liner": "LIVE-DEMONSTRATED END-TO-END on installed 4.3.53: a qube that retains the backup-restore-mgmt tag (finalize_tags() only strips backup-restore-in-progress, live dispvm.py:244-267) keeps, forever, admin.vm.Create.* rights on dom0; its tag-created-vm-with feature is applied token-by-token, UNFILTERED, by AdminExtension.on_tag_add (live ext/admin.py:191-198) to every VM it creates - re-stamping backup-restore-in-progress (children become fully controllable via the wildcard restore policy: property/feature/tag/firewall/volume.Import... AND forging protected or policy-armed tags (created-by-dom0 demonstrated live; same primitive reaches anon-gateway/whonix-updatevm/guivm-*/audiovm-*/relayvm-*).",
+      "disproof_attempts": [
+        "Tried to disprove policy reachability: qrexec-policy-daemon evaluated 'admin.vm.Create.AppVM+fedora-44-xfce: untrusted -> dom0: allowed to dom0' (daemon journal) with nothing but the planted backup-restore-mgmt tag on the source qube.",
+        "Tried to disprove the guest-call path: initial guest calls were denied - but ROOT-CAUSED to my own harness bug: my payload had a trailing newline, so the label value 'red\\n' failed the enforce() charset check in _vm_create (live api/admin.py:1248-1256 -> PermissionDenied, matching qubesd's 'permission denied for call ... payload of 27 bytes' exactly). A handler-level replay (fresh Qubes() object, correct 26-byte payload) SUCCEEDED at 20:00, and after fixing the payload the real guest call succeeded too. Not a system guard.",
+        "LIVE PoC step 1: planted backup-restore-mgmt + tag-created-vm-with='created-by-dom0 v02b-forged-marker' on running lab AppVM 'untrusted' (mimicking a crafted restore's leftovers); from the GUEST: qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce -> rc 0, v02b-minted created with tags created-by-untrusted (legit) + created-by-dom0 (FORGED, bypasses the created-by- admin-API guard which only covers admin.vm.tag.Set) + v02b-forged-marker (arbitrary).",
+        "LIVE PoC step 2: switched feature to tag-created-vm-with='backup-restore-in-progress'; second guest Create -> v02b-minted2 tagged backup-restore-in-progress (+created-by-untrusted). Then from the guest: admin.vm.property.Set+netvm on v02b-minted2 -> allowed by the wildcard restore policy, qvm-prefs confirms netvm=sys-firewall. Proves permanent post-restore full control (property/feature/tag/firewall/volume.Import) over attacker-minted children.",
+        "LIVE control observation: qvm-start v02b-minted2 -> 'Error: Restore of this domain in progress, cannot start' (BackupRestoreExtension). Children minted WITHOUT the in-progress token (like v02b-minted) are NOT start-blocked and carry whatever forged tags the attacker listed (policy-armed Whonix tags found installed live: /etc/qubes/policy.d/80-whonix.policy), and the attacker cannot remove in-progress via policy (no admin.vm.tag.Remove rule) - matching the report's two-VM helper scheme (import into a tagged template child, boot a template-based child without the tag).",
+        "finalize_tags (live /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py:244-267) discards ONLY backup-restore-in-progress; client clear_old_tags (dispvm.py:160-168) runs only at the START of a paranoid restore; for a normal (non-paranoid) restore NOTHING ever strips a planted backup-restore-mgmt. qubesd design itself relies on this primitive (dom0 sets tag-created-vm-with='backup-restore-in-progress' on the restore DispVM, dispvm.py:175), confirming on_tag_add's unfiltered behavior is intentional and unchanged in 4.3.53.",
+        "All PoC VMs/volumes/tags/temp files were removed afterwards; untrusted's tags restored to {audiovm-dom0, created-by-dom0, guivm-dom0}; qubesd under systemd, active. (Shared lab: my qubesd restart for debug temporarily broke that guest's qrexec channel; fixed by qvm-kill+start; no damage to other VMs.)"
+      ],
+      "real_code_evidence": [
+        "live /etc/qubes/policy.d/85-admin-backup-restore.policy: 'admin.vm.Create.{AppVM,StandaloneVM} * @tag:backup-restore-mgmt dom0 allow' (guest call allowed - daemon log evidence)",
+        "live /usr/lib/python3.13/site-packages/qubes/ext/admin.py:76-87 on_tag_set_or_remove protects ONLY 'created-by-' (live 4.3.53; upstream HEAD protects created-by-/guivm-/audiovm-/relayvm-) and only via admin API; :191-198 on_tag_add applies EVERY token of creator's tag-created-vm-with with NO filtering, NO policy check, NO prefix restriction",
+        "live /usr/lib/python3.13/site-packages/qubes/api/admin.py:1307 vm.tags.add('created-by-'+src) on every Create (fires on_tag_add), :1248-1256 label charset enforce (root cause of my initial payload failures), :1179 feature value charset [\\x20-\\x7E]* (spaces allowed -> multi-token tag lists settable)",
+        "live qubesadmin/backup/dispvm.py:133-176 (tags/features the design plants on the restore DispVM), :244-267 (finalize_tags keeps backup-restore-mgmt), :379 it runs in finally (even on failed restores); restore.py tag restore loop (adds tags from archive except created-by-/guivm-/audiovm-/relayvm-)",
+        "LIVE journal/daemon/console transcripts: 'allowed to dom0', minted tags incl forged created-by-dom0, in-progress stamping, property.Set accepted, start blocked. All four primitives demonstrated as binaries before/after on the installed system."
+      ],
+      "live_test_plan": [
+        "DONE end-to-end: see disproof_attempts PoC steps 1-2 (create from mgmt-tagged qube; forged protected tag; re-stamped backup-restore-in-progress; retained property.Set on stamped child; start-block control).",
+        "Extension PoC (optional, same mechanism): tag-created-vm-with='anon-gateway' on the source, create child, verify 80-whonix.policy privileges apply; and verify volume.ImportWithSize on an in-progress-tagged TemplateVM child then boot a non-tagged AppVM child from it (the report's runnable-implant scheme). No new code paths - all already exercised."
+      ]
+    },
+    "H05B-03": {
+      "verdict": "CONFIRMED_NON_QSB",
+      "severity": "medium",
+      "in_default_qubes_4_3": true,
+      "in_installed_4_3": true,
+      "one_liner": "LIVE-DEMONSTRATED in dom0 with installed qubes-desktop-linux-common-4.3.1: menu-items (settable during any restore via wildcard feature.Set / whitelisted-appmenus.list, charset [\\x20-\\x7E]* allows '/' and '..') flows unchecked into Appmenus.appicons_create(), whose os.path.join(tpl_dir/dstdir, icon) lets a restored qube re-tint/overwrite OTHER qubes' or arbitrary existing PNG icons in dom0 with its own label color (qvm-appmenus runs with --force via qubes.UpdateAppMenusFor, so the mtime guard is bypassed).",
+      "disproof_attempts": [
+        "Checked every sanitizer in the chain: api/admin.py vm_feature_set (charset only, live :1179), qubesappmenusext.on_feature_set_menu_items (no validation), qvm-appmenus main, appicons_create (live /usr/lib/python3.13/site-packages/qubesappmenus/__init__.py:509-556 identical to upstream: whitelist = vm.features['menu-items'].split(' '), icon = splitext(x)[0]+'.png', template_for_file(srcdirs, icon), os.path.join(dstdir, icon), qubesimgconverter.tint). No basename/extension/extension-check anywhere.",
+        "Tried to invalidate via mtime guard: defeated because qubes.UpdateAppMenusFor (upstream service script) and the appmenusext fallback both run qvm-appmenus --update --force, and force skips the mtime check (live code path verified).",
+        "Tried to invalidate via src-existence requirement: icon '../../<victim>/apps.icons/<app>.png' resolves through basedir/<restored-vm>/apps.tempicons/../../ to the victim's REAL icon file, so os.path.exists passes; src==dst self-write re-tints in place with the restored qube's label color.",
+        "LIMITING the impact (successful downgrade of the scary parts): the same 'icon' string drives both joins, so attacker cannot make src != dst - cannot inject NEW attacker-controlled file CONTENT into dom0, only (a) re-color/overwrite existing PNGs with their own pixels re-tinted to the attacker's label color (cross-qube icon-color spoof of the GUI indicator; window border colors are NOT affected - impact bounded), and (b) dom0 PIL.Image.open() of whatever existing .png is referenced (violates qubesimgconverter 'always load trusted images' invariant; needs a user-placed suspicious PNG in dom0 to matter). Therefore medium, NON-QSB.",
+        "LIVE dom0 PoC (installed package, temp-dir basedir only): vm.features={'menu-items': '../../vault/apps.icons/terminal.desktop'}, Appmenus().appicons_create(vm, force=True) -> vault's green icon bytes changed in place, pixel (0,255,0) -> (255,0,0) with attacker label 0xcc0000. Confirms traversal + overwrite + PIL parse + label-color spoof exactly as reported."
+      ],
+      "real_code_evidence": [
+        "live /usr/lib/python3.13/site-packages/qubesappmenus/__init__.py:509-556 appicons_create (identical to upstream) - no sanitization of menu-items entries",
+        "live /usr/lib/python3.13/site-packages/qubes/api/admin.py:1179 value regex \\A[\\x20-\\x7E]*\\Z",
+        "live /usr/lib/python3.13/site-packages/qubesappmenusext/__init__.py on_feature_set_menu_items -> update_appmenus -> qubes.UpdateAppMenusFor / qvm-appmenus --update --force",
+        "upstream qubesappmenus/qubes.UpdateAppMenusFor: exec qvm-appmenus --update --force --quiet -- $1 (as dom0 qubes user via runuser)",
+        "restore.py _handle_appmenus_list: whitelisted-appmenus.list lines joined into menu-items feature verbatim"
+      ],
+      "live_test_plan": [
+        "DONE end-to-end in dom0 (icon overwrite + color spoof demonstrated with installed code).",
+        "Residual TODO to fully close the loop: trigger the same bytes via the real handler path (admin.vm.feature.Set +menu-items from a restore simulation and watch qubes.UpdateAppMenusFor run), and confirm a sibling qube's ~/.local/share/qubes-appmenus/<vm>/apps.icons/*.png changes color; expected identical result given the direct appicons_create PoC already used the installed package."
+      ]
+    }
+  }
+}

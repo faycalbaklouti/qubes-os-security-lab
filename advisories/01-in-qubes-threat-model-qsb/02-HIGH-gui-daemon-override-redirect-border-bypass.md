@@ -1,0 +1,109 @@
+# Compromised qube can hide the colored Qubes window border on popup windows
+
+Any compromised GUI qube in default Qubes OS 4.3.2 can display an `override_redirect` popup window with zero pixels of Qubes' mandatory colored security border, making an untrusted window look indistinguishable from a trusted `dom0` dialog.
+
+| | |
+|---|---|
+| **Finding ID** | `H03-01` |
+| **Severity** | **HIGH** |
+| **Package / Version tested** | `qubes-gui-daemon-4.3.18-1.fc41.x86_64` on live Qubes OS 4.3.2 (`latest + security-testing`); byte-identical in affected functions to `v4.3.19` (`629410a`) and upstream `origin/main` (`9d1dc9648e7f`) |
+| **Threat-model placement** | **Inside the Qubes threat model (QSB candidate)** — directly breaks Qubes GUI trusted window decoration (the same impact class as QSB-072) in a default Qubes OS 4.3.2 installation (`override_redirect='allow'`, `override_redirect_protection=1`). |
+| **Proof method** | Exact source-code parity with live `dom0` `qubes-gui-daemon-4.3.18` + verbatim-logic Xvfb and ASan/UBSan test harness ([`test_border_invariant.c`](../../reproducers/H03-01-to-04-gui-daemon-invariants/test_border_invariant.c)): **`0 / 1264` red border pixels pre-fix -> `1264 / 1264` red border pixels post-fix**. *(Scope note: a live-VM `XGetImage` capture inside running `dom0` has not yet been recorded and is recommended before upstream QSB submission; see [`v03-gui-daemon-verdict.json`](../../verification/adversarial-review/third-pass/v03-gui-daemon-verdict.json) and the [third-pass ledger](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md).)* |
+| **Independent reviewers** | Hunter [`h03-gui-daemon`](../../verification/adversarial-review/third-pass/h03-gui-daemon-result.json) -> Opposite-family verifier [`v03-gui-daemon`](../../verification/adversarial-review/third-pass/v03-gui-daemon-verdict.json) (`CONFIRMED_QSB`, `HIGH`) |
+| **Reproducer** | [`reproducers/H03-01-to-04-gui-daemon-invariants/test_border_invariant.c`](../../reproducers/H03-01-to-04-gui-daemon-invariants/test_border_invariant.c) |
+| **Trace** | [`16-gui-daemon-override-redirect-border-bypass-and-invariants.txt`](../../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt) ([`.cast`](../../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.cast)) |
+| **Verified patch** | [`02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](../../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) ([`verification.log`](../../patches/third-pass/verification.log)) |
+| **Master ledger** | [`08-third-pass-deep-hunt-ledger.md`](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) |
+
+*(Sibling non-QSB `qubes-gui-daemon` findings fixed in the same patch — `H03-02`, `H03-03`, and `H03-04` — are documented separately in [`23-MEDIUM-gui-daemon-frame-extents-mapnotify-mic.md`](../02-outside-threat-model-worth-fixing/23-MEDIUM-gui-daemon-frame-extents-mapnotify-mic.md).)*
+
+## How a Qubes OS user is affected
+
+Qubes OS relies on colored window borders painted by `dom0` (or the GUI domain) so you can always tell which qube owns a window. Normal windows get their colored border and titlebar from the window manager (`xfwm4`), while popup/menu windows (`override_redirect=1`) bypass the window manager and rely on `qubes-guid` itself to paint a mandatory 2-pixel colored border around the window.
+
+Because `qubes-guid` returns early before painting that 2-pixel border whenever the attached image buffer is tiny (`1x1`) and skips painting it whenever a pixel update touches only the interior of the window, a compromised qube can display a raised popup window with **no colored Qubes border at all**. The window can impersonate a trusted `dom0` prompt (such as a qrexec confirmation dialog, screen locker, or password prompt) to trick a user into approving an operation or typing credentials.
+
+## Am I affected?
+
+Run this read-only check in `dom0`:
+
+```bash
+rpm -q qubes-gui-daemon
+qvm-features dom0 gui-default-override-redirect 2>/dev/null || echo "default (allow)"
+for vm in $(qvm-ls --raw-list); do
+  v=$(qvm-features "$vm" gui-override-redirect 2>/dev/null || true)
+  [ -n "$v" ] && echo "$vm: gui-override-redirect=$v"
+done
+```
+
+You are affected if `qubes-gui-daemon` is `4.3.18-1.fc41` (or `4.3.19` / upstream `9d1dc9648e7f` without this patch) and `gui-default-override-redirect` / per-VM `gui-override-redirect` is not set to `disabled`.
+
+## Reproducer & Verification
+
+[`test_border_invariant.c`](../../reproducers/H03-01-to-04-gui-daemon-invariants/test_border_invariant.c) reproduces `do_shm_update()`'s exact clamping, early-return, and `XDrawRectangle` logic against a real X11 server (`xvfb-run`) for a `200x120` `override_redirect` window (`1264` total 2 px perimeter pixels):
+
+1. Attach a `1x1` shared-memory image (`image_width=1, image_height=1`).
+2. Map the window (`handle_map` pre-map update + X11 `Expose(0, 0, 200, 120)`).
+3. Attach a full `200x120` shared-memory image and send an interior-only update `(x=2, y=2, w=196, h=116)`.
+4. Read back all `1264` 2-pixel perimeter pixels with `XGetImage()` and count how many are painted with the red Qubes border color (`0xcc0000`).
+
+### Run the harness
+
+```bash
+clang -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+  reproducers/H03-01-to-04-gui-daemon-invariants/test_border_invariant.c \
+  -lX11 -o /tmp/test_border
+xvfb-run -a -s "-screen 0 1920x1080x24" /tmp/test_border
+rm -f /tmp/test_border
+```
+
+### Verified before/after output
+
+From [`16-gui-daemon-override-redirect-border-bypass-and-invariants.txt`](../../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt) and [`verification.log`](../../patches/third-pass/verification.log):
+
+```text
+=== 1. H03-01: override_redirect 2px colored border bypass (Xvfb + ASan/UBSan) ===
+[PRE-FIX ] red_border_pixels = 0 / 1264
+[POST-FIX] red_border_pixels = 1264 / 1264
+```
+
+On the patched `qubes-gui-daemon` tree (`02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`, `git apply --check` and `git am` clean against `9d1dc9648e7f`), the pre-fix check fails (`rc=1`, `0 / 1264`) and the post-fix check passes (`rc=0`, `1264 / 1264`) with zero ASan/UBSan warnings.
+
+## Immediate Workaround
+
+A full fix requires patching `qubes-gui-daemon`. As an interim hardening measure for specific high-risk untrusted qubes (at the cost of breaking popup menus, tooltips, and dropdowns inside those qubes), you can disable `override_redirect` in `dom0` using `qvm-features` (which `qvm-start-daemon` translates into `override_redirect = "disabled"` for `qubes-guid`; note that `/etc/qubes/guid.conf` is no longer read directly in Qubes OS 4.3):
+
+```bash
+# In dom0, disable override_redirect for a specific untrusted qube (restart the qube afterwards):
+qvm-features untrusted gui-override-redirect disabled
+
+# To revert later after patching qubes-gui-daemon:
+qvm-features -D untrusted gui-override-redirect
+```
+
+Because disabling `override_redirect` breaks normal tooltips and application menus, applying [`02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](../../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) is the only practical complete fix.
+
+## Technical Details
+
+### Upstream locations
+
+- `qubes-gui-daemon/gui-daemon/xside.c:358-379` (`mkwindow()`)
+- `qubes-gui-daemon/gui-daemon/xside.c:2489-2714` (`do_shm_update()`: clamp at lines `2516-2530`, early returns at lines `2640-2674`, `if (!do_border) return;` at line `2705`, `XDrawRectangle` border loop at lines `2708-2712`)
+- `qubes-gui-daemon/gui-daemon/xside.c:3135-3152` (`handle_shmimage()`)
+- `qubes-gui-daemon/gui-daemon/xside.c:3744-3803` (`handle_map()`, calling `do_shm_update()` at line `3790` before `XMapWindow()` at line `3794` and `XRaiseWindow()` at line `3800`)
+- `qubes-gui-daemon/gui-daemon/xside.c:4108-4137` (`handle_window_dump()`)
+- `qubes-gui-daemon/gui-daemon/xside.h:313-340` (`put_shm_image()`)
+
+### Root cause
+
+1. **`mkwindow()` relies solely on `do_shm_update()` to paint borders:** `mkwindow()` (`xside.c:372-379`) creates every local X11 window with X11 `border_width = 0` and a solid background pixel. For `override_redirect=1` windows, `xfwm4` adds no window frame, so the `XDrawRectangle` loop at the end of `do_shm_update()` (`xside.c:2708-2712`) is the **only** code path that paints the mandatory 2-pixel colored Qubes border (`BORDER_WIDTH = 2`).
+2. **Clamping to a `1x1` SHM image triggers an early return before border drawing:** `handle_window_dump()` (`xside.c:4108-4137`) has no `is_mapped` check and accepts a `1x1` dump backed by 1 Xen grant page (`4096 >= 4` bytes) without generating an X11 `Expose` event. When the guest then sends `MSG_MAP(override_redirect=1)`, both `handle_map()`'s pre-map `do_shm_update(0, 0, W, H)` (line `3790`, which also runs before `XMapWindow()`) and Xorg's subsequent `Expose(0, 0, W, H)` enter `do_shm_update()`, clamp `w = min(W, 1) = 1` and `h = min(H, 1) = 1` (lines `2523-2530`), see `border_width > x` (`2 > 0`) and `w <= border_width - x` (`1 <= 2`), and immediately `return;` at line `2642` without drawing any border.
+3. **Interior-only `MSG_SHMIMAGE` blits full attacker content with `do_border == false`:** The guest next sends `MSG_WINDOW_DUMP(W, H)` (attaching the full image without emitting `Expose`) followed by `MSG_SHMIMAGE(x=2, y=2, w=W-4, h=H-4)`. Because `x == 2`, `y == 2`, `right == W - 2 == right_allowed`, and `bottom == H - 2 == bottom_allowed`, none of the four border-clipping branches set `do_border = 1`. `put_shm_image()` (`xside.h:313-340`) blits the entire `(W-4)x(H-4)` attacker graphic onto the raised window, and line `2705` (`if (!do_border) return;`) exits without calling `XDrawRectangle`.
+4. **Suppressing future `Expose` redraws:** By re-sending `MSG_WINDOW_DUMP(1x1)` after `MSG_SHMIMAGE`, the guest ensures that any later `Expose` event also clamps to `1x1` and returns early at line `2642` while leaving the previously blitted interior pixels visible on screen.
+
+### Fix summary
+
+[`02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](../../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) fixes `gui-daemon/xside.c` by:
+- Initializing `bool do_border = border_width > 0;` in `do_shm_update()`.
+- Replacing the five early `return;` statements (`lines 2642, 2651, 2658, 2667, 2674`) with `w = 0` / `h = 0` and gating only the SHM/tray blit block on `if (w > 0 && h > 0)`, so the `XDrawRectangle` border-drawing loop always runs whenever `border_width > 0`.
+- Calling the initial `override_redirect` `do_shm_update()` in `handle_map()` **after** `XMapWindow()` rather than before mapping.

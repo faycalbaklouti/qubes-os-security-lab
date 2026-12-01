@@ -1,0 +1,306 @@
+{
+  "agent_id": "h06-proxies-input-usb",
+  "run_id": "2026-12-01-deep-hunt",
+  "qsb_worthy_count": 0,
+  "summary": "0 QSB-worthy vulnerabilities survived. The dom0 input-proxy receiver enforces the --mouse/--tablet capability limits (exhaustive oracle + policy-oracle fuzzing, 0 violations, 0 sanitizer reports); the dom0 USB extension, usb-import, and both converter clients parse untrusted data strictly. Four verified non-security/robustness defects are listed as candidates with in_qubes_threat_model=false.",
+  "files_audited": {
+    "qubes-app-linux-input-proxy@6a517c4c7dff (v1.0.47; dom0 installs 1.0.47)": [
+      "src/input-proxy-receiver.c (dom0 side, all 620 lines)",
+      "src/common.c",
+      "src/common.h",
+      "src/protocol.h",
+      "src/input-proxy-sender.c (sys-usb side)",
+      "fuzz/input-proxy-receiver_fuzzer.c",
+      "fuzz/Makefile",
+      "qubes-rpc/qubes.InputMouse",
+      "qubes-rpc/qubes.InputKeyboard",
+      "qubes-rpc/qubes.InputTablet",
+      "qubes-rpc/*.policy",
+      "qubes-rpc/input-proxy-arg",
+      "qubes-rpc/qubes-input-sender",
+      "qubes-rpc/qubes-input-trigger",
+      "qubes-rpc/qubes-input-sender-*@.service",
+      "qubes-rpc/qubes-input-proxy.rules",
+      "qubes-rpc/qubes-uinput.rules",
+      "qubes-rpc/qubes-input-trigger.sudoers",
+      "qubesinputproxy/__init__.py",
+      "setup.py",
+      "rpm_spec/input-proxy.spec.in"
+    ],
+    "qubes-app-linux-usb-proxy@e15ab90f9afb (v4.3.7; dom0 installs 4.3.6)": [
+      "qubesusbproxy/core3ext.py (dom0 qubesd extension, all 824 lines)",
+      "qubesusbproxy/utils.py (legacy path)",
+      "qubes-rpc/qubes.USB",
+      "qubes-rpc/qubes.USB.config",
+      "qubes-rpc/qubes.USBAttach",
+      "qubes-rpc/qubes.USBDetach",
+      "src/usb-export (sys-usb)",
+      "src/usb-import (target qube, root)",
+      "src/usb-reset",
+      "src/usb-detach-all",
+      "src/80-qubes-usb-reset.rules"
+    ],
+    "qubes-app-linux-pdf-converter@655ef2e736b4 (v2.2.1; dom0 installs 2.2.1)": [
+      "qubespdfconverter/client.py (trusted side, all 1097 lines)",
+      "qubespdfconverter/protocol.py",
+      "qubespdfconverter/file_client.py",
+      "qubespdfconverter/ocr.py",
+      "qubespdfconverter/ocr_config.py",
+      "qubespdfconverter/ocr_settings.py",
+      "qubespdfconverter/constants.py",
+      "qubespdfconverter/server.py (DispVM side)",
+      "qvm_convert_pdf_nautilus.py",
+      "qvm-convert-pdf.gnome",
+      "qvm-convert-pdf*.desktop",
+      "qvm-convert-file*.desktop",
+      "90-default-pdf-convert.policy",
+      "qubes.PdfConvert.policy",
+      "setup.py",
+      "Makefile"
+    ],
+    "qubes-app-linux-img-converter@a2a93245a43c (v1.2.19; dom0 installs 1.2.19)": [
+      "qimg-convert-client",
+      "qvm-convert-img",
+      "qvm-convert-img.gnome",
+      "qvm-convert-img-gnome",
+      "qvm_convert_img_nautilus.py",
+      "qvm-convert-img-pcmanfm-qt.desktop",
+      "qvm-get-image (dom0)",
+      "qvm-get-tinted-image (dom0)",
+      "Makefile",
+      "rpm_spec/*.spec.in"
+    ],
+    "supporting code read (consumers/producers of the above data)": [
+      "qubes-linux-utils/imgconverter/qubesimgconverter/__init__.py (img client parser + dom0 icon parser)",
+      "qubes-core-admin/qubes/ext/utils.py (device_list_change, confirm_device_attachment)",
+      "qubes-core-admin/qubes/device_protocol.py (DeviceSerializer, VirtualDevice, DeviceInfo, DeviceInterface)",
+      "qubes-core-admin/qubes/api/admin.py:1885-2040 (admin.vm.device.*.Available/Assigned/Attached)",
+      "qubes-core-admin-client/qubesadmin/device_protocol.py (client deserializer)",
+      "qubes-core-admin-client/qubesadmin/devices.py:280-300",
+      "qubes-core-qubesdb/daemon/db-cmds.c:38-88 (QubesDB path/data charset)",
+      "qubes-core-agent-linux/qubes-rpc/qvm-actions.sh + thunar/uca_qubes.xml + pcmanfm-qt/*.desktop",
+      "qubes-mgmt-salt-dom0-virtual-machines/qvm/sys-usb.sls, usb-keyboard.sls, sys-gui-gpu.sls (default input policy)",
+      "qubes-desktop-linux-manager/qui/devices/device_widget.py (device-attach/added consumers)"
+    ]
+  },
+  "fuzzing_or_tests_run": [
+    {
+      "name": "Production build, clang-18 -Wall -Wextra -Werror -fsanitize=address,undefined",
+      "target": "input-proxy-receiver.c + common.c (upstream flags and with no -Wno-* flags)",
+      "result": "both builds clean, 0 warnings",
+      "log": null
+    },
+    {
+      "name": "h06_filter_oracle (capability-policy oracle, unmodified upstream receiver in fuzz build mode)",
+      "method": "hostile sender claims every capability bit + absinfo; sends every type 0..0xffff x 13 probe codes and every code 0..0xffff for every evdev type < EV_CNT (2,949,120 events per mode); validate_and_forward_event() return value tells forwarded/dropped/fatal",
+      "result": "qubes.InputMouse(--mouse): forwarded types {EV_SYN,EV_KEY,EV_REL}, EV_KEY only 0x110-0x117 -> PASS; qubes.InputTablet(--mouse --tablet): + EV_ABS and 0x140-0x14f digitizer buttons -> PASS; 0 policy violations, 0 ASan/UBSan reports. Only diagnostic: upstream fuzz-mode-only -Wunused-parameter on dst (logged, not suppressed)",
+      "log": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h06-proxies-input-usb/artifacts/logs/h06_filter_oracle.log"
+    },
+    {
+      "name": "libFuzzer: upstream fuzz/input-proxy-receiver_fuzzer.c, 60 s, ASan+UBSan, seed corpus",
+      "result": "5,703,465 execs, 441 new units, 0 crashes, 0 sanitizer reports",
+      "log": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h06-proxies-input-usb/artifacts/logs/upstream_fuzzer.log"
+    },
+    {
+      "name": "libFuzzer: h06_mode_fuzzer.c (mode byte selects Mouse/Tablet/Keyboard, optind reset, per-event policy oracle), 60 s, ASan+UBSan",
+      "result": "3,417,779 execs, 1146 new units, 0 crashes, 0 sanitizer reports, 0 policy-oracle traps",
+      "log": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h06-proxies-input-usb/artifacts/logs/h06_mode_fuzzer.log"
+    },
+    {
+      "name": "h06_optind_gap (upstream fuzz harness coverage check)",
+      "result": "run 1: evbit=0x2000f KEY_A=1; runs 2-3: evbit=0x1 KEY_A=0 -> upstream harness only exercises capabilities on its first input",
+      "log": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h06-proxies-input-usb/artifacts/logs/h06_optind_gap.log"
+    },
+    {
+      "name": "pytest test_h06_usb.py (real core3ext.USBDevice + real core-admin serializer + real qubesadmin client parser)",
+      "result": "14 passed: sanitizer charset exhaustive over all \\xHH escapes + 20k random; QubesDB ident regex vs 50k random keys in QubesDB charset; name/serial mix-up confirmed; 8 crafted + 4000 fuzzed property-injection payloads -> {'DeviceInfo': 2597, 'UnknownDevice': 1403}, 0 injections of attachment/parent/backend_domain/port_id",
+      "log": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h06-proxies-input-usb/artifacts/logs/test_h06_usb.log"
+    },
+    {
+      "name": "usb-import devid/speed validation (verbatim upstream lines 21-30,119-155) under dash and bash",
+      "result": "every non-integer devid rejected; arithmetic-eval payloads (a[$(cmd)], $((...)), backticks) rejected by '[' in both shells; no marker file created; speed strictly whitelisted",
+      "log": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h06-proxies-input-usb/artifacts/logs/usb_import_parse.log"
+    },
+    {
+      "name": "End-to-end real qvm-convert-pdf client vs malicious fake DispVM (17 scenarios)",
+      "result": "malformed/oversized/negative/truncated/non-ASCII/long-line/bad-page-count/bad-video headers all rejected with original left in place and no partial output; valid replies produce a PDF rebuilt from raw pixels; server can switch a PDF job to VIDEO mode (exit 65 here, ffmpeg absent)",
+      "log": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h06-proxies-input-usb/artifacts/logs/pdf_malicious_server.log"
+    },
+    {
+      "name": "qimg-convert-client ':' path split characterization",
+      "result": "CLI form reads a different (attacker-named absolute) path and sends it to the DispVM; GUI wrappers fail closed due to the '-untrusted' suffix",
+      "log": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h06-proxies-input-usb/artifacts/logs/img_colon_split.log"
+    },
+    {
+      "name": "Live Qubes 4.3.2 lab dom0 (read-only, via flock'd dom0-exec-locked.sh)",
+      "result": "50-config-input.policy: InputMouse 'ask default_target=dom0', InputKeyboard deny, InputTablet deny; packages input-proxy 1.0.47, usb-proxy-dom0 4.3.6, pdf-converter-dom0 2.2.1, img-converter-dom0 1.2.19; 35-compat.policy present; installed core3ext.py:301-302 has the same name/serial bug",
+      "log": null
+    }
+  ],
+  "candidates": [
+    {
+      "id": "H06-NQ-01",
+      "title": "USB device 'name' is overwritten with the serial number in the dom0 USB extension (functional bug, NOT a security issue)",
+      "severity": "none (functional bug, no security impact)",
+      "in_qubes_threat_model": false,
+      "attacker_principal": "n/a (happens with an honest sys-usb as well)",
+      "target_principal": "dom0 device listings: qvm-device usb, qui-devices widget, attach prompts",
+      "boundary_crossed": "none",
+      "file_lines": [
+        "qubes-app-linux-usb-proxy/qubesusbproxy/core3ext.py:311-312",
+        "installed dom0 qubes-usb-proxy-dom0-4.3.6: /usr/lib/python3.13/site-packages/qubesusbproxy/core3ext.py:301-302"
+      ],
+      "root_cause": "Copy-paste slip: line 312 `self._name = result[\"serial\"] = self._sanitize(untrusted_serial)` stores the serial into self._name (overwriting the name set on line 311) and never sets self._serial, so `name` returns the serial and `serial` re-reads QubesDB on every access.",
+      "trigger_path_default_qubes": "Any USB device exposed by sys-usb on a default 4.3.2 install, as soon as its description is loaded.",
+      "self_falsification_checks": [
+        "sys-usb controls both name and serial anyway, so the swap gives an attacker nothing new",
+        "device_id (used for assignments) is built from vendor/product/serial/interfaces, not from name"
+      ],
+      "local_verification": "pytest test_name_property_returns_serial_characterization: desc 'ACME Real\\x20Name SER123' -> dev.name == 'SER123', dev._serial is None; Admin-API serialization in test log shows name='S' for a device whose name field is 'N'.",
+      "minimal_fix": "-        self._name = result[\"serial\"] = self._sanitize(untrusted_serial)\n+        self._serial = result[\"serial\"] = self._sanitize(untrusted_serial)"
+    },
+    {
+      "id": "H06-NQ-02",
+      "title": "sys-usb can put spaces/quotes into USB identity fields; core-admin prints device_id unescaped in Admin API line heads, so dom0 clients mis-split the line and show the device as unknown (robustness, no injection)",
+      "severity": "low (self-DoS of the backend's own device entry; outside threat model)",
+      "in_qubes_threat_model": false,
+      "attacker_principal": "compromised sys-usb (writes /qubes-usb-devices/<port>/desc in its own QubesDB)",
+      "target_principal": "dom0 Admin API clients parsing admin.vm.device.usb.Available / Attached (qvm-device, qui-devices)",
+      "boundary_crossed": "sys-usb -> dom0 (data only); no property injection achieved",
+      "file_lines": [
+        "qubes-app-linux-usb-proxy/qubesusbproxy/core3ext.py:297-312 (vendor ID, product ID and serial sanitized with letters+digits+punctuation+space after \\xHH decoding)",
+        "qubes-app-linux-usb-proxy/qubesusbproxy/core3ext.py:396-398 (device_id = f\"{vendor_id}:{product_id}:{serial}:{interfaces}\")",
+        "qubes-core-admin/qubes/api/admin.py:1911-1916 (line head f\"{dev.port_id}:{dev.device_id}\" not escaped)",
+        "qubes-core-admin-client/qubesadmin/device_protocol.py:1145 (head, _, rest = serialization.partition(b\" \"))"
+      ],
+      "root_cause": "Identity fields that should be hex IDs / plain serials accept any printable char after '\\x20'/'\\x27'/'\\x3a' escape decoding; the raw device_id is then concatenated into a space-delimited protocol line.",
+      "trigger_path_default_qubes": "Compromised sys-usb writes desc such as '1234:5678 M N S\\x20attachment=\\x27vault\\x27'; any dom0 listing of sys-usb devices then shows that device as UnknownDevice.",
+      "self_falsification_checks": [
+        "Tried to inject attachment, parent_port_id/parent_devclass, backend_domain and port_id: the separator space before the first real key (device_id=') always ends up inside a key name, which the key whitelist rejects -> UnknownDevice",
+        "0 of 4008 crafted+fuzzed payloads injected any property; backend and port always stayed sys-usb / 1-1",
+        "Effect is limited to the attacker's own device entry; a compromised sys-usb can already hide or rename its devices",
+        "':' inside vendor/product/serial makes device_id ambiguous, but identity is self-asserted by the backend anyway"
+      ],
+      "local_verification": "pytest test_h06_usb.py: 14 passed; fuzz outcomes {'DeviceInfo': 2597, 'UnknownDevice': 1403}; example line: 1-1:1234:5678:S attachment='vault':u030101 device_id='...' -> UnknownDevice, attachment None.",
+      "minimal_fix": "In USBDevice._load_desc_from_qubesdb sanitize vendor/product IDs with safe_chars=string.hexdigits and the serial with a restricted set without space, ':' and quotes (e.g. string.ascii_letters + string.digits + '-_.'); optionally also escape device_id in admin.py line heads."
+    },
+    {
+      "id": "H06-NQ-03",
+      "title": "qimg-convert-client treats everything before the first ':' anywhere in SRC as a format prefix, so the CLI can be made to read a different file (same-qube path confusion, no cross-qube disclosure)",
+      "severity": "low (same-qube robustness; outside threat model)",
+      "in_qubes_threat_model": false,
+      "attacker_principal": "whoever chose directory names inside the qube (e.g. files received via qvm-copy from an untrusted qube)",
+      "target_principal": "user of the trusted app qube running `qvm-convert-img SRC DST` by hand",
+      "boundary_crossed": "none demonstrated: the redirected file only goes to a fresh, uncompromised disposable and the result is written back into the same qube",
+      "file_lines": [
+        "qubes-linux-utils/imgconverter/qubesimgconverter/__init__.py:304-312 (if ':' in filename: filetype, filename = filename.split(':', 1))",
+        "qubes-app-linux-img-converter/qvm-convert-img:10-16",
+        "qubes-app-linux-img-converter/qvm-convert-img.gnome:9-12 (GUI path appends '-untrusted', which blocks the redirection)"
+      ],
+      "root_cause": "Legacy gm-style 'format:path' support splits on the first ':' of the whole path instead of GraphicsMagick's own rule (prefix must be alphanumeric from the start of the string).",
+      "trigger_path_default_qubes": "Not reachable through the default GUI actions (Nautilus/Thunar/pcmanfm), which append '-untrusted'; only the manual CLI form on an attacker-crafted path such as ~/QubesIncoming/untrusted/x:/home/user/secret.png.",
+      "self_falsification_checks": [
+        "The DispVM that receives the redirected file is fresh and not attacker-controlled (it receives no attacker content), so nothing is disclosed outside the qube",
+        "The GUI wrappers fail closed: they look for '<path>-untrusted', which does not exist",
+        "qfile-unpacker cannot deliver '/' inside names, but nested directories ('x:' / 'home' / ...) give the same effect, which the test reproduces"
+      ],
+      "local_verification": "test_colon_split.sh: SRC='.../incoming/x:/<abs>/victim.txt' -> data sent to DispVM = '.../incoming/x:-\\nVICTIM-FILE-CONTENT\\n'; GUI-wrapper form -> ENOENT '<abs>/victim.txt-untrusted'.",
+      "minimal_fix": "Only split when re.match(r'^[A-Za-z0-9]+:', filename) and not os.path.exists(filename); otherwise send b'-\\n' and open the full path unchanged."
+    },
+    {
+      "id": "H06-NQ-04",
+      "title": "Upstream input-proxy libFuzzer harness only tests capability handling on its first input (getopt optind never reset) and has no policy oracle (test-coverage gap)",
+      "severity": "none (test infrastructure)",
+      "in_qubes_threat_model": false,
+      "attacker_principal": "n/a",
+      "target_principal": "n/a (fuzzing quality of the dom0 input parser)",
+      "boundary_crossed": "none",
+      "file_lines": [
+        "qubes-app-linux-input-proxy/fuzz/input-proxy-receiver_fuzzer.c:44-71",
+        "qubes-app-linux-input-proxy/src/input-proxy-receiver.c:486-492 (parse_options memsets opt, getopt_long relies on global optind)"
+      ],
+      "root_cause": "LLVMFuzzerTestOneInput calls input_proxy_receiver_main() repeatedly without resetting optind, so from the 2nd input on no --mouse/--keyboard/--tablet flag is parsed and only EV_SYN is enabled; the harness also only checks memory safety, never which events would be forwarded.",
+      "trigger_path_default_qubes": "n/a",
+      "self_falsification_checks": [
+        "Measured directly: run 1 evbit=0x2000f, runs 2-3 evbit=0x1"
+      ],
+      "local_verification": "h06_optind_gap log; h06_mode_fuzzer.c (mode byte + optind=0 + policy oracle) ran 3.4M execs with 0 findings.",
+      "minimal_fix": "Add `optind = 0;` before input_proxy_receiver_main() in LLVMFuzzerTestOneInput (and fix the int/size_t -Wsign-compare at line 58); optionally adopt the mode byte + forwarded-event policy oracle from artifacts/harness/h06_mode_fuzzer.c."
+    }
+  ],
+  "rejected_leads": [
+    {
+      "lead": "Mouse-only (qubes.InputMouse, default 'ask') or tablet-only sys-usb proxy injecting keyboard keys into dom0",
+      "why_rejected": "Capability AND + per-type bitmap checks (input-proxy-receiver.c:121-137, 327-415) hold: exhaustive oracle (2.95M events/mode) and policy-oracle fuzzer (3.4M execs) forwarded only EV_SYN/EV_REL/8 mouse buttons (+EV_ABS and 0x140-0x14f digitizer buttons for tablet). Keyboard and tablet services are 'deny' on the live 4.3.2 lab."
+    },
+    {
+      "lead": "Memory corruption in the dom0 receiver parser (hello/caps/discard loop/events)",
+      "why_rejected": "caps_size clamped to sizeof(msg) before read (89-93), discard loop bounded by 128-byte buffer (104-118), all bit tests bounds-checked (42-47); 9.1M libFuzzer execs + oracle under ASan/UBSan: 0 reports."
+    },
+    {
+      "lead": "VM-chosen device name abusing dom0 udev/X/libinput matching",
+      "why_rejected": "Name limited to 0x20-0x7e (149-151), prefixed with '<qube>: ' by the receiver (256-259); no dom0 rule executes it; name-based quirks cannot enable event codes the receiver drops."
+    },
+    {
+      "lead": "VM-supplied absinfo reaching dom0 kernel uinput",
+      "why_rejected": "Kernel UI_ABS_SETUP validation (min/max/flat, ABS_MT_SLOT limits) applies; tablet service is deny by default; no receiver-side memory issue. Kernel bugs belong to h10."
+    },
+    {
+      "lead": "dom0 -> sys-usb reverse channel leaking data",
+      "why_rejected": "Same filter applied to uinput->stdout; only allowed types pass (LED state in keyboard mode, which is deny by default) - 3 lock-LED bits, no meaningful secret."
+    },
+    {
+      "lead": "Trailing-newline bypass of usb_device_re / usb_connected_to_re ('$' anchor)",
+      "why_rejected": "QubesDB rejects any path char outside [A-Za-z0-9_/.:@-] (db-cmds.c:38-71); connected-to must equal an existing VM name exactly (KeyError otherwise); pytest confirms."
+    },
+    {
+      "lead": "Property injection into dom0 Admin API device listings via raw device_id",
+      "why_rejected": "0/4008 injections; only degrades to UnknownDevice (kept as non-security H06-NQ-02)."
+    },
+    {
+      "lead": "Path traversal / injection in modify_qrexec_policy('qubes.USB+{port_id}') writing legacy policy files as root",
+      "why_rejected": "QubesDB-sourced port_ids must match ^[0-9]+-[0-9]+(_[0-9]+)*$; Admin-API port_ids cannot contain '/' (qrexec argument charset) and the line written is fixed '<frontend> <backend> allow,user=root'."
+    },
+    {
+      "lead": "sys-usb -> target qube root command injection via usb-import 'devid speed' line",
+      "why_rejected": "speed matched against a fixed whitelist, devid checked with '[' (no arithmetic evaluation) and only used as printf %u; tested under dash and bash with arithmetic/command payloads: all rejected, no side effects. The USB/IP kernel surface itself is the documented accepted risk of attaching a USB device."
+    },
+    {
+      "lead": "Cross-backend auto-attach trigger in qubesusbproxy/utils.py (missing backend_domain == vm check)",
+      "why_rejected": "Legacy module only imported when qubes.device_protocol is absent (pre-4.3); its device_class(vm, port_id) calls do not even match the current USBDevice(port) signature; on 4.3 core-admin's qubes/ext/utils.py (with the check) is used."
+    },
+    {
+      "lead": "Spoofed connected-to / device identity by a compromised sys-usb (auto-attach impersonation, fake 'attached to vault' events)",
+      "why_rejected": "By design the backend owns its devices and their self-reported identity (device_protocol.py docstring); effects stay limited to that backend's own devices and UI notifications."
+    },
+    {
+      "lead": "Malicious DispVM attacking the qvm-convert-pdf / qvm-convert-file client",
+      "why_rejected": "Strict int parsing and bounds (client.py:383-398, protocol.py:35-95), exact-length reads, raw RGB -> gm -> PNG -> PIL PDF; 17 hostile-server scenarios handled safely end to end."
+    },
+    {
+      "lead": "Malicious DispVM attacking qimg-convert-client / dom0 qvm-get-image",
+      "why_rejected": "get_from_stream: bytes regex ^\\d+ \\d+\\n$, readline length cap, dimension bounds, exact length check (qubesimgconverter/__init__.py:188-223)."
+    },
+    {
+      "lead": "Filename option/shell injection through Nautilus/Thunar/pcmanfm/KDE actions (QSB-119 class)",
+      "why_rejected": "All integrations pass absolute paths (Nautilus get_path(), %F) as argv without a shell; qvm-convert-pdf.gnome lacks '--' but an absolute path cannot start with '-'."
+    },
+    {
+      "lead": "Symlink following in qvm-convert-pdf validate_paths (resolve()) moving/archiving the link target",
+      "why_rejected": "Same-qube only and needs a user-selected symlink; qfile-unpacker rejects symlinks escaping the transfer directory; no cross-qube effect."
+    },
+    {
+      "lead": "OCR (Tesseract via PyMuPDF) and VIDEO (ffmpeg/libtheora) processing of DispVM-chosen pixels in the trusted qube",
+      "why_rejected": "No memory-safety defect demonstrated; OCR is opt-in (first-use prompt) and VIDEO input is raw rgb24 only. Recorded as a hardening note: running OCR in a second disposable would keep the trusted side at raw-pixel complexity; the server, not the client, decides whether a PDF job returns a video."
+    },
+    {
+      "lead": "PDF password handling (--password line, qpdf re-encrypt argv)",
+      "why_rejected": "The password is user-supplied and intentionally sent to the disposable that must decrypt the file; qpdf argv is not attacker-controlled."
+    }
+  ],
+  "artifacts": {
+    "harness_dir": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h06-proxies-input-usb/artifacts/harness/",
+    "logs_dir": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h06-proxies-input-usb/artifacts/logs/",
+    "scratch_dir": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h06-proxies-input-usb/scratch"
+  }
+}

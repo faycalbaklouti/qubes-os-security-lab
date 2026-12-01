@@ -1,0 +1,147 @@
+From 70a7d4e9412d3e21fbbe6a3a98fd78765b560c2f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 21:30:10 +0000
+Subject: [PATCH] Prevent path traversal in Appmenus.appicons_create() and
+ menu-items features
+
+Validate icon/menu-items entries as safe basenames (rejecting slashes,
+backslashes, NUL bytes, leading dots, and parent directory references)
+in Appmenus.appicons_create() and Appmenus.template_for_file(), verify
+resolved destination paths remain inside the VM\x27s icons directory, and
+reject invalid menu-items / default-menu-items / netvm-menu-items values
+in AppmenusExtension domain-feature-pre-set handlers.
+
+Fixes H05B-03.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesappmenus/__init__.py    | 51 ++++++++++++++++++++++++++++++------
+ qubesappmenusext/__init__.py | 23 ++++++++++++++++
+ 2 files changed, 66 insertions(+), 8 deletions(-)
+
+diff --git a/qubesappmenus/__init__.py b/qubesappmenus/__init__.py
+index c163a62..34a8f6b 100644
+--- a/qubesappmenus/__init__.py
++++ b/qubesappmenus/__init__.py
+@@ -102,9 +102,23 @@ class Appmenus(object):
+             dirs.extend(self.template_icons_dirs(vm.template))
+         return dirs
+ 
++    @staticmethod
++    def _is_safe_basename(name):
++        return (
++            bool(name)
++            and "/" not in name
++            and "\\" not in name
++            and "\x00" not in name
++            and name not in (".", "..")
++            and not name.startswith(".")
++            and os.path.basename(name) == name
++        )
++
+     @staticmethod
+     def template_for_file(template_dirs, name):
+         """Find first template named *name* in *template_dirs*"""
++        if not Appmenus._is_safe_basename(name):
++            return None
+         for tpl_dir in template_dirs:
+             path = os.path.join(tpl_dir, name)
+             if os.path.exists(path):
+@@ -559,21 +573,42 @@ class Appmenus(object):
+             os.unlink(dstdir)
+             os.makedirs(dstdir)
+ 
+-        if whitelist:
+-            expected_icons = [os.path.splitext(x)[0] + '.png'
+-                              for x in whitelist]
++        if whitelist is not None:
++            expected_icons = []
++            for entry in whitelist:
++                if not entry:
++                    continue
++                if not self._is_safe_basename(entry):
++                    if hasattr(vm, 'log'):
++                        vm.log.warning(
++                            "Ignoring invalid menu-items entry: %r", entry
++                        )
++                    continue
++                icon_name = os.path.splitext(entry)[0] + '.png'
++                if self._is_safe_basename(icon_name):
++                    expected_icons.append(icon_name)
+         else:
+-            expected_icons = list(itertools.chain.from_iterable(
+-                os.listdir(srcdir)
+-                for srcdir in srcdirs
+-                if os.path.exists(srcdir)))
+-
++            expected_icons = [
++                icon_name
++                for icon_name in itertools.chain.from_iterable(
++                    os.listdir(srcdir)
++                    for srcdir in srcdirs
++                    if os.path.exists(srcdir)
++                )
++                if self._is_safe_basename(icon_name)
++            ]
++
++        dstdir_real = os.path.realpath(dstdir)
+         for icon in expected_icons:
++            if not self._is_safe_basename(icon):
++                continue
+             src_icon = self.template_for_file(srcdirs, icon)
+             if not src_icon:
+                 continue
+ 
+             dst_icon = os.path.join(dstdir, icon)
++            if os.path.commonpath([dstdir_real, os.path.realpath(dst_icon)]) != dstdir_real:
++                continue
+             if not os.path.exists(dst_icon) or force or \
+                     os.path.getmtime(src_icon) > os.path.getmtime(dst_icon):
+                 qubesimgconverter.tint(src_icon, dst_icon, vm.label.color)
+diff --git a/qubesappmenusext/__init__.py b/qubesappmenusext/__init__.py
+index 50a521f..560849d 100644
+--- a/qubesappmenusext/__init__.py
++++ b/qubesappmenusext/__init__.py
+@@ -24,9 +24,13 @@ import logging
+ import asyncio
+ from collections import defaultdict
+ 
++import re
++import qubes.exc
+ import qubes.ext
+ from qubes.utils import sanitize_stderr_for_log
+ 
++_VALID_MENU_ITEM_RE = re.compile(r"\A[a-zA-Z0-9][a-zA-Z0-9._+@~-]*\.desktop\Z")
++
+ 
+ class AppmenusExtension(qubes.ext.Extension):
+     def __init__(self, *args):
+@@ -213,6 +217,25 @@ class AppmenusExtension(qubes.ext.Extension):
+         self.vm_tasks[vm.name].append(
+             asyncio.ensure_future(self.update_appmenus(vm)))
+ 
++    @qubes.ext.handler(
++        'domain-feature-pre-set:menu-items',
++        'domain-feature-pre-set:default-menu-items',
++        'domain-feature-pre-set:netvm-menu-items',
++    )
++    def on_feature_pre_set_menu_items(
++        self, vm, event, feature, value, oldvalue=None
++    ):
++        # pylint: disable=unused-argument
++        if not value:
++            return
++        for item in value.split(' '):
++            if not item:
++                continue
++            if '..' in item or not _VALID_MENU_ITEM_RE.fullmatch(item):
++                raise qubes.exc.QubesValueError(
++                    f"Invalid {feature} entry: {item!r}"
++                )
++
+     @qubes.ext.handler('domain-feature-set:menu-items')
+     def on_feature_set_menu_items(self, vm, event, feature,
+             value, oldvalue=None):
+-- 
+2.43.0
+
