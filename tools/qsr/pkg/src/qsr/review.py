@@ -13,6 +13,7 @@ from qsr.schema import FROZEN, FinderReport, Finding, Lane, RefuterReport, Verdi
 
 OTHER: Final = {Lane.CLAUDE: Lane.GEMINI, Lane.GEMINI: Lane.CLAUDE}
 REFUTERS_AT_ONCE: Final = 4
+ATTEMPTS: Final = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,14 +56,19 @@ def _tree(plan: Plan, name: str, lane: Lane) -> Path:
 
 def _ask[T: BaseModel](out: Path, run: lanes.LaneRun, schema: type[T]) -> T | str:
     tag = run.workdir.name
-    try:
-        answer = lanes.ask(run, schema)
-    except lanes.LaneError as error:
-        _ = (out / f"{tag}.raw.txt").write_text(error.raw)
-        return error.reason
-    _ = (out / f"{tag}.raw.txt").write_text(answer.raw)
-    _ = (out / f"{tag}.json").write_text(answer.value.model_dump_json(indent=1))
-    return answer.value
+    reasons: list[str] = []
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            answer = lanes.ask(run, schema)
+        except lanes.LaneError as error:
+            record = f"{tag}.attempt{attempt}.raw.txt"
+            _ = (out / record).write_text(error.raw)
+            reasons.append(f"{error.reason} (see {record})")
+            continue
+        _ = (out / f"{tag}.raw.txt").write_text(answer.raw)
+        _ = (out / f"{tag}.json").write_text(answer.value.model_dump_json(indent=1))
+        return answer.value
+    return "; then ".join(reasons)
 
 
 def _find(plan: Plan, lane: Lane) -> FinderReport | str:
