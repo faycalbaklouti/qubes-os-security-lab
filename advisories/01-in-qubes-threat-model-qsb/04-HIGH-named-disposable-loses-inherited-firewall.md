@@ -1,5 +1,8 @@
 # Named disposable qubes silently lose their inherited firewall rules and fail open to `accept` after `qubesd` restart, reboot, or backup restore
 
+> **PATCH STATUS CORRECTION (2 December 2026):** The previously linked third-pass `03-qubes-core-admin-firewall-restore-devices.patch` has been **[withdrawn as unsafe](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch)**. It bundles refuted #11323 behavior, can break `qubesd` startup on existing duplicate IPs, and its expiry logic does not fix the actual restart case. Any earlier “verified fix” label on this page is historical and incorrect. The pre-fix live observation remains evidence, but no tested combined replacement exists.
+
+
 When you create a named disposable qube from a firewalled disposable template, Qubes clones the template's firewall rules only in `qubesd`'s RAM and never writes `firewall.xml` to disk, so after any reboot, routine `qubes-core-dom0` update (`systemctl restart qubesd`), or backup restore, the named disposable silently resets to `0 accept` and gains unrestricted outbound network access.
 
 | | |

@@ -1,5 +1,8 @@
 # Paranoid backup restore allows permanent tag forgery, Admin API escalation, and duplicate IP assignment
 
+> **PATCH STATUS CORRECTION (2 December 2026):** The previously linked third-pass `03-qubes-core-admin-firewall-restore-devices.patch` has been **[withdrawn as unsafe](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch)**. It bundles refuted #11323 behavior, can break `qubesd` startup on existing duplicate IPs, and its expiry logic does not fix the actual restart case. Any earlier “verified fix” label on this page is historical and incorrect. The pre-fix live observation remains evidence, but no tested combined replacement exists.
+
+
 A backup restored with `qvm-backup-restore --paranoid-mode` can leave a restored qube holding the privileged `backup-restore-mgmt` tag plus `tag-created-vm-with`, allowing that qube after restore to mint new VMs with forged protected/policy tags (`created-by-dom0`, `backup-restore-in-progress`, `anon-gateway`), retain full restore-time Admin API write control over minted children, and assign a colliding IP address matching another qube with zero uniqueness validation.
 
 | | |

@@ -1,8 +1,11 @@
+/* Built with a function extracted from the REAL upstream gui-daemon/xside.c.
+ * verify_m2_01_real_source.py supplies the two .inc files from unmodified
+ * upstream source and from the published patch; do not hand-write the fix. */
+#include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <errno.h>
-#include <assert.h>
 
 typedef unsigned long Atom;
 typedef int Bool;
@@ -41,16 +44,34 @@ static Atom XInternAtom(Display *d, const char *name, Bool only_if_exists) {
 #endif
 
 int main(int argc, char **argv) {
-    const char *opt = (argc > 1) ? argv[1] : "TEST_PROP=c:1";
+    const char *opt = argc > 1 ? argv[1] : "TEST_PROP=c:1";
+    const int many = strcmp(opt, "TEST_PROP=c:1,2,3,0x10") == 0;
     Display d = {0};
-    Ghandles g;
-    memset(&g, 0, sizeof(g));
+    Ghandles g = {0};
+    long *v;
+
+    if (strcmp(opt, "TEST_PROP=c:1") != 0 && !many)
+        return 2;
     g.display = &d;
     g.extra_props[0].raw_option = strdup(opt);
-    fprintf(stderr, "[M2-01] sizeof(long)=%zu, testing option: %s\n", sizeof(long), opt);
+    if (!g.extra_props[0].raw_option)
+        return 2;
+    fprintf(stderr, "[M2-01] sizeof(long)=%zu option=%s\n", sizeof(long), opt);
     parse_cmdline_prop(&g);
-    fprintf(stderr, "[M2-01] PASS: nelements=%d, first=%ld\n",
-            g.extra_props[0].nelements, ((long *)g.extra_props[0].data)[0]);
-    free(g.extra_props[0].data);
+    v = (long *)g.extra_props[0].data;
+    if (g.extra_props[0].raw_option != NULL || !v ||
+        g.extra_props[0].prop != 100UL ||
+        g.extra_props[0].type != XA_CARDINAL ||
+        g.extra_props[0].format != 32 ||
+        g.extra_props[0].nelements != (many ? 4 : 1) ||
+        v[0] != 1 ||
+        (many && (v[1] != 2 || v[2] != 3 || v[3] != 16))) {
+        fprintf(stderr, "[M2-01] ERROR: parsed data did not match expected Xlib cardinal ABI\n");
+        free(v);
+        return 2;
+    }
+    fprintf(stderr, "[M2-01] PASS: nelements=%d first=%ld\n",
+            g.extra_props[0].nelements, v[0]);
+    free(v);
     return 0;
 }

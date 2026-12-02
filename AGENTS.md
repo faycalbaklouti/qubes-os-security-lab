@@ -5,7 +5,7 @@ Every agent, subagent, and DAG node working in `/home/user` or `/srv/qubes-lab` 
 ## 1. Compute, Memory & Disk Hygiene (NEVER OOM / NEVER Fill `/tmp`)
 - **Offload ALL heavy compute, memory, and disk work to remote AWS:** the lab host (an `m8i.8xlarge` instance: 32 vCPU / 128 GiB RAM / 300 GB gp3, `/srv/qubes-lab/`). Never touch the other, pre-existing AWS instance.
 - **Protect the local Qubes dispVM:** Local `/tmp` is a **1.0 GiB tmpfs** and RAM is **~4.4 GiB**. NEVER write large artifacts, clones, builds, or logs locally; keep `/tmp` usage minimal (<10%) and monitor `free -h` / `df -h /tmp` so local processes NEVER OOM.
-- **Full Remote Qubes OS 4.3.2 Test Environment:** Keep full Qubes OS 4.3.2 (`Xen 4.19.6-6`, `sys-net`, `sys-firewall`, `sys-whonix`, `personal`, `vault`) running inside KVM on AWS and drive dom0 via `/srv/qubes-lab/scripts/dom0-exec.py` over `/srv/qubes-lab/vm/hvc1.sock`.
+- **Full Remote Qubes OS 4.3.2 Test Environment:** Keep the Qubes OS 4.3.2 lab (last recorded Xen `4.19.6-6`; verify versions afresh) running inside KVM on AWS. Drive dom0 via `/srv/qubes-lab/scripts/dom0-exec.py` and a verified transport. If `hvc1` and SSH-over-virtio-serial fail, preserve the VM and mark live testing **blocked**; do not claim new live results or reset it merely to obtain one. Kernel-panic tests belong only in a throwaway guest/NetVM pair, never shared dom0 or important system qubes.
 
 ## 2. Subagent Model Routing & Concurrency
 - **NEVER use OpenRouter.** Route strictly to direct providers:
@@ -14,12 +14,14 @@ Every agent, subagent, and DAG node working in `/home/user` or `/srv/qubes-lab` 
   - Direct `google/gemini-4-carbon` / `google/gemini-4-neon` (category `gemini-carbon` in `/home/user/.omo/omo.jsonc`) — additional deep security analysis / exploit-gym-class verification
   - Avoid OpenAI categories (`deep-high`, `deep-low`) for security prompts due to Daybreak refusals.
 - **High concurrency approved (`32`):** `/home/user/.omo/omo.jsonc` sets `task.default_concurrency = 32`, `global_concurrency = 32`, `residency_max_children = 32`, `dag.max_runs_per_session = 32`.
+- **A model refusal is not a successful review:** Record a refused direct Fable or Gemini adversarial review as incomplete; direct Opus/Gemini can assist but cannot be falsely reported as the required Fable + Gemini pair. Never fall back to OpenRouter.
 - **Autonomy (`all authorized dont ask`):** Do not stall for routine confirmations; take safe, verified defaults and keep moving.
 
 ## 3. Code Freshness, Scope & Adversarial Verification
-- **Audit latest upstream code & fully updated Qubes OS (`latest` + `security-testing`):** All audited Qubes OS 4.3.2 repositories under `/srv/qubes-lab/repos/` track latest upstream `main`/`master` HEAD, AND the live AWS Qubes OS 4.3.2 test environment (`dom0` + VM templates) MUST be updated with **latest + `security-testing`** repositories (`qubes-dom0-security-testing`, `qubes-vm-*-security-testing`) before finalizing live reproductions so we never report already-patched bugs.
+- **Audit latest upstream code & fully updated Qubes OS (`latest` + `security-testing`):** Verify **every audited repository** under `/srv/qubes-lab/repos/` against its current upstream default branch, and confirm the live Qubes OS 4.3.2 `dom0` plus relevant VM templates have current **latest + `security-testing`** packages before finalizing any new live reproduction. If dom0 is unreachable, package freshness is **unverified**, not implicitly current.
 - **Include NetVM / VPN / Whonix leak surfaces:** Audit both upstream Qubes OS networking/firewall (`qubes-core-agent-linux/network/`, `qubesagent/firewall.py`), `sys-whonix` (`qubes-core-admin-addon-whonix`, `whonix-firewall`, `qubes-app-linux-tor`), AND the most popular Qubes OS Forum NetVM guides sorted by views (`https://forum.qubes-os.org/c/guides/14?ascending=false&order=views`).
-- **Adversarially challenge EVERY claim and patch:** Run skeptical adversarial verifier subagents on capable models (`anthropic/claude-fable-5-2` and direct `google/gemini-4-carbon`) to actively try to refute/downgrade findings, verify threat-model placement, and catch patch regressions.
+- **Adversarially challenge EVERY claim and patch:** Run skeptical adversarial verifier subagents on capable direct models (`anthropic/claude-fable-5-2` and direct `google/gemini-4-carbon`) to actively try to refute/downgrade findings, verify threat-model placement, and catch patch regressions. A refused or failed verification does **not** clear this bar.
+- **Keep evidence types separate:** A live pre-fix effect, a source-bound pre/post test, an isolated model, binary disassembly, and a patch dry-run are not interchangeable. No model is a live PoC, no application-only patch is a deployed fix, and a baseline-only post-fix log does not prove a negative. Do not claim unassisted exploitation when the lab assisted; publish original traces and visible corrections.
 - **Strict verification, reproducible PoCs, & code discipline:**
   - Every patch must be minimal, committed cleanly on `fix/security-hardening` (`GIT_MASTER=1`, `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>`), exported to `/srv/qubes-lab/patches/<repo>.patch`, and proven with **pre-fix failing -> post-fix passing** deterministic tests (`-Wall -Wextra -Werror -fsanitize=address,undefined` for C, `pytest` for Python, `sh -n`/`bash -n` for shell, live `nft -c -f -` / dom0 verification where applicable).
   - Never suppress compiler warnings, skip failing tests, invent findings, or commit secrets (cloud and GitHub credential files, SSH private keys).
@@ -41,4 +43,4 @@ Every agent, subagent, and DAG node working in `/home/user` or `/srv/qubes-lab` 
 
 ## 5. OmO Memory & Continuity
 - Keep `/home/user/.omo/omo.jsonc` memory active (`memory.recall.enabled: true`, `memory.reflection.trigger: { on_compaction: true, step_count: 15 }`).
-- Keep `skills/qubes-security-audit/SKILL.md`, `system/human.md`, and `system/boundaries.md` in sync with any new user constraints.
+- Keep `skills/qubes-security-audit/SKILL.md`, `system/human.md`, and `system/boundaries.md` in sync with new user constraints **if those files are present**; do not invent missing files.

@@ -1,19 +1,21 @@
-# `xen-netback` multi-queue multicast double-free/UAF, `xdp-headroom` deadlock, and hash-cache `BUG_ON` kernel panic in NetVMs
+# `xen-netback` multi-queue race: live NetVM panic before fix; two additional model-only candidates
 
-Any default networked qube (`personal`, `untrusted`, `work`, or any DispVM) can trigger a lockless multi-queue Ring-0 `kmalloc-64` double-free/UAF and live-proven `list_del` kernel panic (`M4-01`), an unbreakable Ring-0 infinite loop and permanent `xenwatch` deadlock (`M4-03`), and a deterministic `BUG_ON` full kernel panic (`M4-04`) inside `sys-firewall` or `sys-net` running Qubes OS 4.3.2 Linux `6.18.64-1.qubes`.
+> **Evidence correction (2 December 2026):** The [verbatim pre-fix lab log](../../traces/25-live-netback-m4-01-pre-fix-kernel-panic.txt) **does** show a guest-triggered `M4-01` NetVM kernel panic. However, the only stored “postfix” log is a *single monitor baseline line*; it does **not** show 10,000 rounds, an injector completion, or a live negative regression. The earlier **“10,000 clean post-fix rounds” statement is withdrawn**. `M4-03`/`M4-04` are supported by source/isolated models here, not a live crash trace. Patch 16 still needs a built, measured post-fix test. The historical CRITICAL filename is retained so public links do not break; demonstrated impact is a NetVM availability loss, **not** RCE or a dom0 escape.
+
+A purpose-built guest module triggered a **real pre-fix NetVM `list_del` kernel panic** (`M4-01`) on Qubes OS 4.3.2 Linux `6.18.64-1.qubes` in an isolated `m401-test` → `m502-test` pair. Source/model checks describe two *other candidate* failures (`M4-03` and `M4-04`), but no live guest-triggered effect or post-fix NetVM result for either is published here.
 
 | | |
 |---|---|
 | **Finding IDs** | `M4-01` (CRITICAL — lockless multi-queue `xenvif_mcast_{add,del}` double-free / UAF / cap bypass) + `M4-03` (HIGH — `xdp-headroom == 4096` Ring-0 infinite loop & permanent `xenwatch` deadlock) + `M4-04` (HIGH — multi-queue reconnect without `ctrl-ring-ref` -> `BUG_ON(vif->hash.cache.count)` full kernel panic) |
 | **Severity** | **CRITICAL** (`M4-01` CRITICAL in `sys-firewall` / `sys-net` Ring 0; `M4-03` & `M4-04` HIGH in `sys-firewall` / `sys-net` Ring 0; **bare-metal `dom0` is unaffected** because default `dom0` hosts no guest VIFs) |
-| **Packages / Versions tested** | `kernel-6.18.64-1.qubes.fc41.x86_64` verified live via `objdump` on `xen-netback.ko`, XenStore permissions, `/proc/irq/*/effective_affinity_list`, and live guest->NetVM lab run (`M4-01`); Linux `6.18.63`/`6.18.64` (`drivers/net/xen-netback/{netback.c,xenbus.c,rx.c,interface.c,hash.c,common.h}`) |
+| **Packages / Versions tested** | Unpatched `kernel-6.18.64-1.qubes.fc41.x86_64`: live `m401-test` → `m502-test` panic for `M4-01` ([Trace 25](../../traces/25-live-netback-m4-01-pre-fix-kernel-panic.txt)); source/disassembly for `M4-03`/`04`. Patch application checked on Linux snapshots; **no post-fix NetVM outcome logged**. |
 | **Threat-model placement** | **Inside the Qubes threat model (QSB / Linux CVE candidates)** — crosses the unprivileged AppVM/DispVM -> NetVM (`sys-firewall` / `sys-net` / `sys-whonix`) Ring-0 kernel isolation boundary on every default 2-vCPU Qubes OS 4.3.2 installation. |
-| **Reporting posture** | **All three bugs verified verbatim in live `6.18.64-1.qubes` `xen-netback.ko` machine code (`objdump`), live XenStore permissions, and ASan/UBSan/TSan pre-fix FAIL -> post-fix PASS harnesses; `M4-01` additionally demonstrated live on `6.18.64-1.qubes` (causing `list_del corruption` -> `kernel BUG at lib/list_debug.c:59!` -> full NetVM kernel panic pre-fix, and 10,000 clean synchronized rounds post-fix).** No Ring-0 RCE, controlled PC, or controlled SLUB reclamation was demonstrated live; bare-metal `dom0` is explicitly noted as unaffected. |
-| **Proof method** | Live `6.18.64-1.qubes` `xen-netback.ko` `objdump` disassembly (`xenvif_tx_build_gops`, `read_xenbus_frontend_xdp`, `xenvif_disconnect_ctrl`, `xenvif_deinit_hash`, `xenvif_init_hash`) + live `sys-firewall`/`sys-net` parameter inspection (`max_queues=2`, `provides_xdp_headroom=Y`, `feature-ctrl-ring=1`, `panic_on_oops=1`) + live `6.18.64-1.qubes` `M4-01` pre-fix panic / post-fix clean run + ASan/UBSan/TSan regression harnesses ([Trace 19](../../traces/19-asan-linux-61864-xen-netback-pciback-scsiback.txt)). |
+| **Reporting posture** | `M4-01` has a **live pre-fix NetVM panic** ([Trace 25](../../traces/25-live-netback-m4-01-pre-fix-kernel-panic.txt)) and a standalone ASan/TSan model ([Trace 19](../../traces/19-asan-linux-61864-xen-netback-pciback-scsiback.txt)); **NO verified live post-fix 10,000-round result**. `M4-03`/`04` have source/models, not live triggers. No Ring-0 code execution, controlled memory reclamation, dom0 impact, or validated deployed fix was demonstrated. |
+| **Proof method** | Live `6.18.64-1.qubes` `xen-netback.ko` `objdump` disassembly (`xenvif_tx_build_gops`, `read_xenbus_frontend_xdp`, `xenvif_disconnect_ctrl`, `xenvif_deinit_hash`, `xenvif_init_hash`) + live `sys-firewall`/`sys-net` parameter inspection (`max_queues=2`, `provides_xdp_headroom=Y`, `feature-ctrl-ring=1`, `panic_on_oops=1`) + live `6.18.64-1.qubes` `M4-01` **pre-fix panic only** + standalone ASan/UBSan/TSan models ([Trace 19](../../traces/19-asan-linux-61864-xen-netback-pciback-scsiback.txt)). |
 | **Hostile reviewer** | Hunter [`w1-m4-kernel-backends`](../../verification/adversarial-review/fourth-pass/w1-m4-kernel-backends-result.json) -> Hostile verifier [`v-w1-m4-kernel`](../../verification/adversarial-review/fourth-pass/v-w1-m4-kernel-verdict.json) (`CONFIRMED_WITH_CORRECTIONS` for `M4-01`, `CONFIRMED_WITH_NUANCE` for `M4-03`, `CONFIRMED_WITH_CORRECTION` for `M4-04`; all three `01-in-qubes-threat-model-qsb`) |
-| **Defensive test** | `test_m4_01_netback_mcast_race.c`, `test_m4_03_netback_xdp_headroom.c`, `test_m4_04_netback_hash_cache_bugon.c` (ASan/UBSan/TSan/LSan) in [`reproducers/fourth-pass/`](../../reproducers/fourth-pass/) + live `6.18.64-1.qubes` `M4-01` pre-fix panic / post-fix clean run |
-| **Trace** | [`19-asan-linux-61864-xen-netback-pciback-scsiback.txt`](../../traces/19-asan-linux-61864-xen-netback-pciback-scsiback.txt) |
-| **Verified patch** | [`16-linux-xen-netback-mcast-xdp-hash-fixes.patch`](../../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch) |
+| **Defensive test** | `test_m4_01_netback_mcast_race.c`, `test_m4_03_netback_xdp_headroom.c`, `test_m4_04_netback_hash_cache_bugon.c` (ASan/UBSan/TSan/LSan) in [`reproducers/fourth-pass/`](../../reproducers/fourth-pass/) + live `6.18.64-1.qubes` `M4-01` **pre-fix panic only** |
+| **Traces** | [25: genuine pre-fix NetVM panic](../../traces/25-live-netback-m4-01-pre-fix-kernel-panic.txt) ([source and safety notes](../../reproducers/fourth-pass/linux-xen-backends/m401-live/README.md)); [19: standalone model](../../traces/19-asan-linux-61864-xen-netback-pciback-scsiback.txt). **No complete post-fix live log.** |
+| **No usable combined patch** | [Patch 16 WITHDRAWN — unsafe, do not apply](../../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch). It deletes `common.h`, deadlocks `xenvif_mcast_match()`, and does not guard headroom as claimed. [Original archived](../../patches/fourth-pass/withdrawn/16-UNSAFE-linux-xen-netback-mcast-xdp-hash-fixes.patch) for forensic review only. |
 | **Master ledger** | [`09-fourth-pass-memory-corruption-ledger.md`](../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md) |
 
 *(None of the advisories in this repository is an official Qubes Security Bulletin, and nothing here is submitted to the Qubes or Linux security teams without meeting full verification standards. Note: `M4-02` (`xen-pciback` teardown) and `M4-05` (`xen-scsiback`, unused in default Qubes) were separated into Folder 02 following hostile review in `v-w1-m4-kernel`.)*
@@ -24,7 +26,7 @@ Every networked Qubes OS 4.3.2 qube connects to its upstream NetVM (`sys-firewal
 
 Any single compromised networked qube can abuse three separate `xen-netback` defects against its NetVM's Ring-0 kernel *(note: on bare-metal default Qubes OS 4.3.2, `dom0` hosts no guest VIFs and is **not** affected)*:
 
-1. **`M4-01` (CRITICAL) — Lockless multi-queue `xenvif_mcast_{add,del}` -> `kmalloc-64` double-free, UAF write, cap bypass (`63 -> 65`), and live-proven kernel panic:**
+1. **`M4-01` (CRITICAL) — Lockless multi-queue `xenvif_mcast_{add,del}` -> `kmalloc-64` double-free, UAF write, cap bypass (`63 -> 65`), and live-proven **pre-fix** kernel panic (no complete post-fix trace):**
    - `xenvif_mcast_add()` and `xenvif_mcast_del()` (`drivers/net/xen-netback/netback.c:842-881`) mutate the shared per-VIF list `vif->fe_mcast_addr` and counter `vif->fe_mcast_count` with **zero locking**, relying on an obsolete single-queue comment claiming NAPI poll serializes callers. Multi-queue `xen-netback` registers an independent `struct napi_struct` per queue (`interface.c:726`), and `xenvif_tx_build_gops()` (`netback.c:974-996`) dispatches `XEN_NETIF_EXTRA_TYPE_MCAST_{ADD,DEL}` unconditionally — even when `request-multicast-control=0`! *(Missed by CVE-2026-100081 / XSA-527 commit `34f0f63`.)*
    - **Verified 2-vCPU Qubes IRQ affinity bypass (`v-w1-m4-kernel`):** Without `irqbalance`, default split event channels bind `q0-tx=CPU0, q0-rx=CPU1, q1-tx=CPU0, q1-rx=CPU1`, which happens to serialize default Linux `xen-netfront` TX NAPIs on CPU 0. **However**, `connect_data_rings()` (`xenbus.c:903-916`) allows any unprivileged guest to request a **single combined `event-channel` per queue** in its own guest-writable XenStore frontend directory (`/local/domain/<domid>/device/vif/0/queue-{0,1}`, permissions `n<domid>,r<backend>`). With 1 IRQ per queue, `select_target_cpu()` (`events_base.c:1824-1845`) deterministically pins `queue-0` to CPU 0 and `queue-1` to CPU 1, achieving true concurrent cross-CPU `xenvif_poll` execution on default 2-vCPU `sys-firewall` and `sys-net`.
    - **Exact memory-corruption & hardening behavior:**
@@ -51,11 +53,11 @@ cat /sys/module/xen_netback/parameters/max_queues \
     /proc/sys/kernel/panic_on_oops
 ```
 
-A Qubes OS 4.3.2 NetVM running `6.18.64-1.qubes.fc41.x86_64` (or earlier `6.18.x`) with `nproc >= 2`, `max_queues >= 2`, `provides_xdp_headroom = Y`, `hash_cache_size > 0`, and `panic_on_oops = 1` is affected by all three bugs.
+These settings match the **reported prerequisites** for the three code paths; they do not show that all three are live exploitable. The only published live trigger is the `M4-01` pre-fix NetVM panic in a dedicated lab pair.
 
 ## Defensive Verification (Pre-Fix -> Post-Fix)
 
-### 1. Live Qubes OS 4.3.2 `M4-01` verification (`6.18.64-1.qubes.fc41.x86_64`)
+### 1. Live Qubes OS 4.3.2 **pre-fix** `M4-01` panic (`6.18.64-1.qubes.fc41.x86_64`)
 
 On an isolated two-VM lab pair (`m401-test` guest -> `m502-test` NetVM running stock `6.18.64-1.qubes.fc41.x86_64`), racing two combined-channel TX queues deterministically panicked the unpatched NetVM kernel (`M4-01` live evidence):
 
@@ -69,7 +71,7 @@ On an isolated two-VM lab pair (`m401-test` guest -> `m502-test` NetVM running s
 [   64.980843] Kernel panic - not syncing: Fatal exception in interrupt
 ```
 
-After patching `xen-netback.ko` with `fe_mcast_lock` and `>= XEN_NETBK_MCAST_MAX`, both queues completed **10,000 synchronized rounds** (`m401_inject: queue 0 sent=10000`, `queue 1 sent=10000`, `finished rc=0`) with zero list corruption, zero counter drift, and no panic.
+**Post-fix result retracted:** The available `m4-01-postfix-clean.txt` contains only `[  176.337496] m401_monitor: baseline dev=vif109.0 domid=109 count=0 tx_queues=2`. It does **not** show a completed injector, 10,000 rounds, or the absence of a later crash. The exact after-patch check still has to be run and recorded with module checksum, guest output, backend serial log, and ordinary networking smoke test. Do **not** call patch 16 a live-verified fix.
 
 ### 2. Live `6.18.64-1.qubes` `objdump` & ASan/UBSan/TSan harnesses (`Trace 19`)
 
@@ -77,11 +79,11 @@ After patching `xen-netback.ko` with `fe_mcast_lock` and `>= XEN_NETBK_MCAST_MAX
 - **`M4-03`:** Live `xen-netback.ko` `read_xenbus_frontend_xdp.isra.0` (`0x48e4..0x48f4`) confirms `cmp $0x7fff, %ax; cmova %edx, %eax; mov %ax, 0x2a(%rbx)`; standalone harness catches the `xdp-headroom == 4096` infinite loop pre-fix -> passes cleanly post-fix under Clang ASan/UBSan/unsigned-integer-overflow.
 - **`M4-04`:** Live `xen-netback.ko` confirms `xenvif_disconnect_ctrl` (`0x74da..0x7538`), `xenvif_deinit_hash` (`0x87a0..0x87b8`), and `ud2` (`BUG_ON`) at `xenvif_init_hash` `0x8781`; standalone harness hits `BUG_ON(vif->hash.cache.count == 1)` + 64-byte LSan leak pre-fix -> passes post-fix with 0 `BUG_ON` and 0 leaks.
 
-Full verbatim traces are in [`19-asan-linux-61864-xen-netback-pciback-scsiback.txt`](../../traces/19-asan-linux-61864-xen-netback-pciback-scsiback.txt).
+The genuine pre-fix kernel log is in [Trace 25](../../traces/25-live-netback-m4-01-pre-fix-kernel-panic.txt); the **separate user-space model** is in [Trace 19](../../traces/19-asan-linux-61864-xen-netback-pciback-scsiback.txt). No full patched-kernel trace is published.
 
 ## Immediate Workaround / Mitigation
 
-All three bugs can be **immediately mitigated on Qubes OS 4.3.2 without rebuilding the kernel** by adding two module parameters to NetVM kernel options (`sys-firewall`, `sys-net`, `sys-whonix`) from `dom0`:
+**Candidate exposure-reduction measure, not verified by a live before/after test:** the three code paths may be constrained without rebuilding the kernel by adding two module parameters to NetVM kernel options (`sys-firewall`, `sys-net`, `sys-whonix`) from `dom0`:
 
 ```bash
 # In dom0 — inspect current kernelopts first:
@@ -93,7 +95,7 @@ qvm-prefs sys-net kernelopts
 # - provides_xdp_headroom=0 eliminates M4-03 (disables guest xdp-headroom)
 ```
 
-*Trade-off:* `xen_netback.max_queues=1` limits each guest VIF to a single TX/RX queue (minor throughput reduction on high-bandwidth guest traffic) and `provides_xdp_headroom=0` disables guest XDP headroom (unused by stock Qubes AppVMs). The permanent fix is applying [`16-linux-xen-netback-mcast-xdp-hash-fixes.patch`](../../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch).
+*Trade-off:* `xen_netback.max_queues=1` limits each guest VIF to a single TX/RX queue (minor throughput reduction on high-bandwidth guest traffic) and `provides_xdp_headroom=0` disables guest XDP headroom (unused by stock Qubes AppVMs). The proposed source fix is [`16-linux-xen-netback-mcast-xdp-hash-fixes.patch`](../../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch); a built kernel/module and negative live test are still required.
 
 ## Technical Details
 
@@ -103,9 +105,8 @@ qvm-prefs sys-net kernelopts
 - **`M4-03`:** `drivers/net/xen-netback/xenbus.c:398-414, 440-443` (`read_xenbus_frontend_xdp`), `rx.c:42-56, 355-435, 461-487` (`xenvif_rx_data_slot`, `xenvif_rx_next_chunk`, `xenvif_rx_skb`), `interface.c:673-676` (`xenvif_disconnect_queue` -> `kthread_stop_put` under `xenwatch_mutex`).
 - **`M4-04`:** `drivers/net/xen-netback/interface.c:817-830` (`xenvif_disconnect_ctrl`), `hash.c:245-288, 453-467` (`xenvif_init_hash` `BUG_ON`, `xenvif_deinit_hash`), `xenbus.c:250-280, 451-452, 684-724`, `net/core/dev.c:4702-4706` (`netdev_core_pick_tx`).
 
-### Fix summary
+### Fix status: withdrawn; new patch required
 
-[`16-linux-xen-netback-mcast-xdp-hash-fixes.patch`](../../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch):
-1. **`M4-01`:** Adds `spinlock_t fe_mcast_lock` to `struct xenvif` (initialized in `xenvif_alloc()`, distinct from `vif->lock` which `rx.c` takes in kthread context without `_bh`), serializes `xenvif_mcast_add()`, `xenvif_mcast_del()`, and `xenvif_mcast_addr_list_free()` under `spin_lock_bh(&vif->fe_mcast_lock)` (preserving RCU read-side in `xenvif_mcast_match()`), and changes `== XEN_NETBK_MCAST_MAX` to `>= XEN_NETBK_MCAST_MAX`.
-2. **`M4-03`:** Rejects/resets `xdp-headroom >= XEN_PAGE_SIZE` (capping safely below `XEN_PAGE_SIZE`) in `read_xenbus_frontend_xdp()` and accounts for `xdp_headroom` in `xenvif_update_needed_slots()`.
-3. **`M4-04`:** Initializes `vif->hash.cache` once in `xenvif_alloc()`, clears `vif->hash.alg`, `vif->hash.flags`, and `vif->hash.size` inside `xenvif_deinit_hash()`, and unconditionally flushes/deinitializes the hash cache on disconnect even when `vif->ctrl_irq == 0`.
+**DO NOT APPLY [old patch 16](../../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch).** Its archived bytes (`SHA-256: 0bd498996605dcf22b55b26c764dee4d2c58161eb91c901e6ce24fdf39e3540a`) delete every line of `common.h`, add `spin_lock_bh` to the multicast **reader** without unlocking, and clamp an unsafe XDP headroom to another unsafe value. The separate patch used in the old lab's attempted live mitigation also lacked an unlock in teardown; its sole saved “postfix” log was a baseline line, not proof of a fix. **No safe and live-verified patch for the bundled M4-01/M4-03/M4-04 issue is provided here.**
+
+Maintainers need **separate**, compile-tested fixes for each subcase. For `M4-01`, keep the lockless RCU read path, ensure writer and teardown locks balance on *every* return, and verify that a built module survives the same real two-queue guest trigger with a captured guest completion log, backend health, and ordinary networking.

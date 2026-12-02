@@ -1,5 +1,14 @@
 # Withdrawn and repaired patches
 
+## URGENT: two more unsafe patches withdrawn on 2 December 2026
+
+| Historical public link (now a **non-applicable warning**, not a diff) | Why it is unsafe | Original bytes preserved | Status |
+|---|---|---|---|
+| [fourth-pass/16 netback](fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch) | Deleting the entire `drivers/net/xen-netback/common.h` (442 lines) would break compilation; adding a spinlock to `xenvif_mcast_match()` without unlocking would deadlock; clamping `xdp-headroom >= 4096` to `0x7fff` leaves the reported invalid value. The *live* pre-fix `M4-01` panic remains genuine, but there is **no completed post-fix run**. | [Unsafe original](fourth-pass/withdrawn/16-UNSAFE-linux-xen-netback-mcast-xdp-hash-fixes.patch), SHA-256 `0bd498996605dcf22b55b26c764dee4d2c58161eb91c901e6ce24fdf39e3540a` | **WITHDRAWN — never apply or build**; needs separate, tested `M4-01`, `M4-03`, `M4-04` fixes. |
+| [third-pass/03 core admin](third-pass/03-qubes-core-admin-firewall-restore-devices.patch) | Bundles intentional device behavior rejected in [#11323](https://github.com/QubesOS/qubes-issues/issues/11323); global IP setter can prevent `qubesd` boot when an existing `qubes.xml` has duplicate static IPs; expiring-rule timer does not run on restart when `vm.firewall` is lazy-loaded and skips already-expired rules. Several hunks do not apply to `release4.3`. | [Unsafe original](third-pass/withdrawn/03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch), SHA-256 `ef42757a5a1f8608d01f7d4abf00c7971da37b54527c97bc5bce79caf4f50718` | **WITHDRAWN — never apply as a bundle**; separate safe, release-compatible patches required for #11317/18/19. |
+
+The old [fourth-pass dry-run verification log](fourth-pass/verification.log), [third-pass pre/post log](third-pass/verification.log), and [26-diff series check](../verification/maintainer-triage/series-check-2026-12-02.txt) are **historical evidence only**: an unsafe patch can apply and even pass a narrowly mocked test. A withdrawal is not a new verified fix.
+
 The second review pass (30 November 2026) removed nine patch files from `patches/`. Seven had new bugs found by the reviewers, one was overtaken by an upstream fix made the same day, and one addressed a retracted claim. Earlier versions stay in the git history: `git log -- patches/<name>.patch`.
 
 ## Repaired and back in `patches/`

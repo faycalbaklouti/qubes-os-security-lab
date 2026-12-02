@@ -3,7 +3,9 @@
 > **⚠️ CONFIDENTIALITY & AI-INFERENCE EXPOSURE WARNING:**
 > Because this security audit was executed using commercial and third-party AI model APIs, **all vulnerability information, source analysis, reproduction details, and patches in this repository have likely already been exposed to OpenRouter and its downstream inference providers, DeepSeek, Google, OpenAI, and Anthropic.** There is **absolutely no confidentiality guarantee** for any finding discovered in this audit. For that reason, all verified findings, immediate user workarounds, and minimal defensive patches are published openly here so Qubes OS, Xen, Linux, and QEMU users and maintainers can apply mitigations immediately.
 
-> **Updated 2 December 2026 (fourth review pass — Ring -1 Xen, QEMU stubdomain & Ring-0 Linux memory-corruption audit).** Six newly confirmed CRITICAL/HIGH memory-corruption groups from the fourth pass (**Sections 0A to 0F**) are now listed first with immediate zero-rebuild workarounds where available (`xen_netback.max_queues=1 provides_xdp_headroom=0 hash_cache_size=0`, `qvm-features sys-net/sys-usb video-model none`, `spec-ctrl=eager-fpu=1`, `vcpus 1`, disposable USB/block isolation) plus links to every verified minimal patch in `patches/fourth-pass/`. All third-pass (Sections 1 to 7) and second-pass / VPN guide sections (Sections 8 to 15) remain intact below.
+> **Updated 2 December 2026 (fourth review pass — Ring -1 Xen, QEMU stubdomain & Ring-0 Linux memory-corruption audit).** Six originally ranked fourth-pass groups (**Sections 0A to 0F**) are listed first. Many are source/model candidates, not confirmed default-install exploits; the listed source-based settings are **not all live-verified mitigations** (`xen_netback.max_queues=1 provides_xdp_headroom=0 hash_cache_size=0`, `qvm-features sys-net/sys-usb video-model none`, `spec-ctrl=eager-fpu=1`, `vcpus 1`, disposable USB/block isolation) plus links to proposed changes in `patches/fourth-pass/` (application checks do not prove a deployed fix). All third-pass (Sections 1 to 7) and second-pass / VPN guide sections (Sections 8 to 15) remain intact below.
+
+> **URGENT PATCH WARNING (2 December 2026):** Prior links to [core-admin patch 03](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) and [netback patch 16](../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch) now lead to **withdrawal notices, not applicable fixes**. Patch 03 risks `qubesd` startup and does not fix firewall expiration; patch 16 deletes a kernel header and can deadlock a reader. [Details and archived bytes](../patches/WITHDRAWN.md). **Do not install either old diff.**
 
 This page is for Qubes OS users. For each issue it gives you three things:
 
@@ -11,7 +13,7 @@ This page is for Qubes OS users. For each issue it gives you three things:
 2. **A workaround** you can apply now, before fixed packages exist (or a plain statement if only a patch fixes it).
 3. **A check** that the workaround worked.
 
-Nothing here weakens your security policy. No step adds an `allow` rule or opens a service.
+The commands below do not intentionally add an `allow` rule, but configuration changes may break networking, USB, GUI, or VPN setups. **Check each issue's evidence and test a rollback on an isolated system before applying an unvalidated mitigation.**
 
 ## Summary (most critical first)
 
@@ -19,12 +21,12 @@ Nothing here weakens your security policy. No step adds an `allow` rule or opens
 
 | Section | Applies to you if | Immediate zero-rebuild workaround? |
 |---|---|---|
-| [0A. `xen-netback` Ring-0 double-free, infinite loop & kernel panic (`M4-01`, `M4-03`, `M4-04`)](#0a-xen-netback-ring-0-double-free-infinite-loop--kernel-panic-m4-01-m4-03-m4-04) | Everyone with networked qubes behind `sys-firewall` or `sys-net` | **YES — FULL MITIGATION TODAY:** add `xen_netback.max_queues=1 xen_netback.provides_xdp_headroom=0 xen_netback.hash_cache_size=0` to NetVM `kernelopts` (all 3 verified as `0644` module params) |
+| [0A. `xen-netback` Ring-0 double-free, infinite loop & kernel panic (`M4-01`, `M4-03`, `M4-04`)](#0a-xen-netback-ring-0-double-free-infinite-loop--kernel-panic-m4-01-m4-03-m4-04) | Installations using 2-queue `xen-netback` in a NetVM; only `M4-01` has a live pre-fix panic trace | **Source-based exposure reduction, NOT a proven full mitigation:** the three module settings below require a NetVM restart; no full post-fix/mitigation run has been recorded |
 | [0B. `sys-net`/`sys-usb` → Stubdom QEMU (`QSTUB-01`, `QSTUB-03`) + Ring -1 Xen `ioreq` P2M UAF (`XEN-419-M5-01`)](#0b-sys-netsys-usb--stubdom-qemu-qstub-01-qstub-03--ring--1-xen-ioreq-p2m-uaf-xen-419-m5-01) | Everyone with HVM `sys-net` or `sys-usb` | **PARTIAL (cuts Stage-1 VGA/GUI path today):** `qvm-features sys-net video-model none` & `qvm-features sys-usb video-model none` completely closes `QSTUB-01` & `QSTUB-05`; Xen patch `01` + QEMU patch `12` required for full fix |
 | [0C. Reverse Qubes boundary: `sys-net`/`sys-firewall`/`sys-usb` → `personal`/`work`/`vault` Ring 0 (`W2-6-01`..`05`)](#0c-reverse-qubes-boundary-sys-netsys-firewallsys-usb--personalworkvault-ring-0-w2-6-0105) | Anyone using `qvm-usb`, `qvm-block`, or networked AppVMs | **YES for USB/block:** route `qvm-usb` and `qvm-block` strictly through a disposable qube (`dispVM`), never directly into `vault`/`work`. Networked `xen-netfront` (`W2-6-03`) requires Linux patch `20` |
 | [0D. Ring -1 Xen `vcvtps2ph` `#NM` panic on AMD (`XEN-419-W22-04`) & `vcpu_time` 32 B UAF (`XEN-419-W22-01`)](#0d-ring--1-xen-vcvtps2ph-nm-panic-on-amd-xen-419-w22-04--vcpu_time-32-b-uaf-xen-419-w22-01) | Everyone on AMD CPUs (`W22-04`) or running `>= 2`-vCPU untrusted qubes (`W22-01`) | **YES — FULL MITIGATION TODAY:** add `spec-ctrl=eager-fpu=1` to `GRUB_CMDLINE_XEN_DEFAULT` in dom0 (closes `W22-04` on AMD); set `qvm-prefs <untrusted-vm> vcpus 1` (closes `W22-01` for that qube) |
-| [0E. Other Ring -1 Xen hypervisor bugs (`XEN-419-M5-02`, `W2-1-01`, `W2-1-02`, `W22-02`, `M5-03`, `W2-1-03`)](#0e-other-ring--1-xen-hypervisor-bugs-xen-419-m5-02-w2-1-01-w2-1-02-w22-02-m5-03-w2-1-03) | Everyone running unpatched `xen-hypervisor-4.19.6-6` | **No full runtime workaround** — apply verified Xen patches `02`, `04`–`09` in `patches/fourth-pass/` |
-| [0F. Local `qubes`-group LPEs (`/usr/bin/qubes-guid` `M2-01` & `/dev/xen/*` `W2-4-01`..`08`)](#0f-local-qubes-group-lpes-usrbinqubes-guid-m2-01--devxen-w2-4-0108) | Opt-in `sys-gui*` or hardened multi-user dom0 | Keep untrusted accounts out of group `qubes`; apply patches `22` & `23` in `patches/fourth-pass/` |
+| [0E. Other Ring -1 Xen hypervisor bugs (`XEN-419-M5-02`, `W2-1-01`, `W2-1-02`, `W22-02`, `M5-03`, `W2-1-03`)](#0e-other-ring--1-xen-hypervisor-bugs-xen-419-m5-02-w2-1-01-w2-1-02-w22-02-m5-03-w2-1-03) | Everyone running unpatched `xen-hypervisor-4.19.6-6` | **No full runtime workaround** — review proposed Xen patches `02`, `04`–`09` (not rebuilt or live-tested) in `patches/fourth-pass/` |
+| [0F. Local `qubes`-group LPEs (`/usr/bin/qubes-guid` `M2-01` & `/dev/xen/*` `W2-4-01`..`08`)](#0f-local-qubes-group-lpes-usrbinqubes-guid-m2-01--devxen-w2-4-0108) | Opt-in `sys-gui*` or hardened multi-user dom0 | Keep untrusted accounts out of group `qubes`; **no root escalation was demonstrated** for `M2-01`; patch `26` is the source-tested cardinal-overflow fix (patch `23` is pacat-only), while patch `22` is separate Linux hardening |
 
 ### Default-install findings confirmed in the third pass
 
@@ -57,7 +59,7 @@ Where a command must run is always stated: **dom0**, or the name of a qube.
 
 ## 0A. `xen-netback` Ring-0 double-free, infinite loop & kernel panic (`M4-01`, `M4-03`, `M4-04`)
 
-**What happens.** On default 2-vCPU Qubes OS 4.3.2 `sys-firewall` and `sys-net` (`kernel-6.18.64-1.qubes`), any networked guest can trigger a lockless multi-queue `kmalloc-64` double-free and heap UAF write in `xenvif_mcast_{add,del}` (`M4-01`), an unbreakable `xdp-headroom=4096` infinite loop / `xenwatch` deadlock (`M4-03`), or a deterministic `BUG_ON(vif->hash.cache.count)` full kernel panic (`M4-04`). Full details: [00d `xen-netback` advisory](01-in-qubes-threat-model-qsb/00d-CRITICAL-xen-netback-multiqueue-mcast-double-free-and-panics.md), [Trace 19](../traces/19-asan-linux-61864-xen-netback-pciback-scsiback.txt), and patch [`16-linux-xen-netback-mcast-xdp-hash-fixes.patch`](../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch).
+**Observed effect:** A dedicated guest module triggered a **pre-fix NetVM kernel panic** in `xen-netback` (`M4-01`; [Trace 25](../traces/25-live-netback-m4-01-pre-fix-kernel-panic.txt)). Other `M4-01` memory-corruption modes and `M4-03`/`04` outcomes are source/model predictions, not additional live results. The supposed 10,000 clean post-fix rounds were **not logged**. Details: [00d `xen-netback` advisory](01-in-qubes-threat-model-qsb/00d-CRITICAL-xen-netback-multiqueue-mcast-double-free-and-panics.md), [Trace 19](../traces/19-asan-linux-61864-xen-netback-pciback-scsiback.txt), and [WITHDRAWN patch 16 (unsafe, do not apply)](../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch).
 
 ### Am I affected?
 
@@ -68,11 +70,11 @@ uname -r
 cat /sys/module/xen_netback/parameters/max_queues     /sys/module/xen_netback/parameters/provides_xdp_headroom     /sys/module/xen_netback/parameters/hash_cache_size
 ```
 
-Default Qubes OS 4.3.2 prints `2` (or number of vCPUs), `Y`, and `64` — vulnerable to all three (`M4-01`, `M4-03`, `M4-04`).
+These values indicate the *reported code-path prerequisites*, not proof that your machine is exploitable by all three scenarios. Only the `M4-01` pre-fix panic was observed live in a throwaway NetVM.
 
-### Immediate Workaround (Eliminates all 3 without rebuilding the kernel)
+### Candidate exposure reduction (no complete live post-mitigation test)
 
-In **dom0**, pass three verified `xen_netback` module parameters to every NetVM (`sys-firewall`, `sys-net`, and any custom VPN ProxyVM's template or VM `kernelopts`), then restart those NetVMs:
+The following settings are supported by source-level reasoning, **not an end-to-end measured mitigation**. They restart NetVMs and may interrupt networking. On an isolated test setup, take a snapshot and preserve existing `kernelopts` for rollback before changing them; confirm which qubes use the NetVM. In **dom0**, set the parameters only on the NetVMs you intend to test:
 
 ```bash
 for vm in sys-firewall sys-net; do
@@ -95,7 +97,7 @@ cat /sys/module/xen_netback/parameters/max_queues     /sys/module/xen_netback/pa
 # 0
 ```
 
-With `max_queues=1`, `provides_xdp_headroom=N`, and `hash_cache_size=0`, all three bugs (`M4-01`, `M4-03`, `M4-04`) are unreachable until the patched kernel ([`16-linux-xen-netback-mcast-xdp-hash-fixes.patch`](../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch)) is installed.
+Those values verify that the options took effect, **not that every reported bug is gone**. Also check basic VM Internet/DNS/VPN traffic and obtain a complete isolated pre/post regression before asserting the workaround fixes any case. **[Patch 16 was withdrawn and must not be installed](../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch).**
 
 ---
 
@@ -193,7 +195,7 @@ If `EAGER_FPU` is absent from `xl dmesg` (default on all AMD CPUs), you are affe
 
 ### Immediate Workaround
 
-In `dom0` or opt-in `sys-gui*`, verify that only trusted administrative accounts belong to group `qubes` (`getent group qubes`), never run unprivileged untrusted code under group `qubes`, and apply patches [`22`](../patches/fourth-pass/22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch) and [`23`](../patches/fourth-pass/23-qubes-gui-daemon-setuid-prop-overflow-and-pacat.patch).
+In `dom0` or opt-in `sys-gui*`, verify that only trusted administrative accounts belong to group `qubes` (`getent group qubes`), never run unprivileged untrusted code under group `qubes`, and apply patches [`22`](../patches/fourth-pass/22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch) and [`26`](../patches/fourth-pass/26-qubes-gui-daemon-cardinal-overflow.patch).
 
 ---
 
@@ -350,7 +352,7 @@ admin.vm.tag.Set      +anon-gateway               @tag:backup-restore-mgmt @anyv
 admin.vm.tag.Set      +whonix-updatevm            @tag:backup-restore-mgmt @anyvm deny
 ```
 
-After any restore (normal or paranoid), inspect every restored qube's `tags`, `features`, `autostart`, `template_for_dispvms`, and `ip` before starting it or suspending/rebooting `dom0`. Complete upstream fix: [`03-qubes-core-admin-firewall-restore-devices.patch`](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) + [`04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch`](../patches/third-pass/04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch).
+After any restore (normal or paranoid), inspect every restored qube's `tags`, `features`, `autostart`, `template_for_dispvms`, and `ip` before starting it or suspending/rebooting `dom0`. **No tested complete upstream fix is provided.** [Old core-admin patch 03 is WITHDRAWN as unsafe](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch); patch 04 bundles an unrelated template change and is not by itself a verified full restore fix.
 
 ### Verify After Mitigation
 
@@ -424,7 +426,7 @@ ls -l /var/lib/qubes/appvms/<named-dispvm>/firewall.xml
 qvm-firewall <named-dispvm> list
 ```
 
-`firewall.xml` must now exist on disk and match your intended rules. In [Trace 10](../traces/10-live-named-disposable-firewall-after-qubesd-restart.txt), saving directly on `k2-named` created `firewall.xml`, preserved `0 drop` across `systemctl restart qubesd`, and kept outbound traffic blocked (`HTTP=000`, `0` packets in `sys-net`). Permanent fix: [`03-qubes-core-admin-firewall-restore-devices.patch`](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch).
+`firewall.xml` must now exist on disk and match your intended rules. In [Trace 10](../traces/10-live-named-disposable-firewall-after-qubesd-restart.txt), saving directly on `k2-named` created `firewall.xml`, preserved `0 drop` across `systemctl restart qubesd`, and kept outbound traffic blocked (`HTTP=000`, `0` packets in `sys-net`). **No verified permanent source fix is published:** [old patch 03 was withdrawn as unsafe](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch). Continue only the live-tested workaround appropriate for this section until a separate tested fix is reviewed.
 
 ---
 
@@ -482,7 +484,7 @@ NETVM=$(qvm-prefs "$VM" netvm)
 qvm-run -p -u root "$NETVM" "qubesdb-multiread /qubes-firewall/$IP/"
 ```
 
-Confirm the stale `action=accept` line is gone and QubesDB matches `qvm-firewall <vm> list`. In [Trace 11](../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt), re-saving updated QubesDB from `0000 = action=accept` to `0000 = action=drop`, and `ping` went from `2 received, 0% packet loss` to `0 received, 100% packet loss` (`Packet filtered`). Permanent fix: [`03-qubes-core-admin-firewall-restore-devices.patch`](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch).
+Confirm the stale `action=accept` line is gone and QubesDB matches `qvm-firewall <vm> list`. In [Trace 11](../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt), re-saving updated QubesDB from `0000 = action=accept` to `0000 = action=drop`, and `ping` went from `2 received, 0% packet loss` to `0 received, 100% packet loss` (`Packet filtered`). **No verified permanent source fix is published:** [old patch 03 was withdrawn as unsafe](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch). Continue only the live-tested workaround appropriate for this section until a separate tested fix is reviewed.
 
 ---
 

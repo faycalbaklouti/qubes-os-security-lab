@@ -1,5 +1,8 @@
 # Temporary expiring firewall rules stay active permanently in `sys-firewall` after `qubesd` restart while `qvm-firewall` hides them
 
+> **PATCH STATUS CORRECTION (2 December 2026):** The previously linked third-pass `03-qubes-core-admin-firewall-restore-devices.patch` has been **[withdrawn as unsafe](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch)**. It bundles refuted #11323 behavior, can break `qubesd` startup on existing duplicate IPs, and its expiry logic does not fix the actual restart case. Any earlier “verified fix” label on this page is historical and incorrect. The pre-fix live observation remains evidence, but no tested combined replacement exists.
+
+
 When you grant a qube temporary network access with an expiring firewall rule (such as Qube Settings' **"Allow full access for X min"** or `qvm-firewall <vm> add --before 0 accept expire=+600`), restarting `qubesd` or rebooting before the timer expires drops the expiration timer forever — leaving `action=accept` active in `sys-firewall` indefinitely while `qvm-firewall` and Qube Settings falsely report only `drop`.
 
 | | |

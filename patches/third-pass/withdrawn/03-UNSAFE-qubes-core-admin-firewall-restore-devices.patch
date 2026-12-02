@@ -1,0 +1,634 @@
+From f28cc196bbbe1a64ee609f602e5ab719d874e8ae Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 21:45:23 +0000
+Subject: [PATCH] firewall, dispvm, net, admin, devices: fix persistence,
+ expire timers, IP uniqueness, tag forgery, and device authorization
+
+1. H05A-01: Persist cloned template firewall rules to firewall.xml on
+   domain-create-on-disk in DispVM so named and unnamed disposables do
+   not silently revert to action=accept on qubesd restart, reboot, or
+   backup restore.
+2. H05A-02: Schedule _expire_rules() via Firewall._schedule_expire()
+   from Firewall.load(), Firewall.clone(), and Firewall.save() (canceling
+   any prior handle) so temporary expire= firewall rules reliably expire
+   after reload or clone.
+3. H05A-03: Enforce AssignmentMode.MANUAL on admin.vm.device.*.Attach
+   and DeviceCollection.attach(), remove the mode != manual bypass in
+   AdminExtension.on_device_attach(), and enforce dest.devices_denied
+   centrally in DeviceCollection.attach(), ext/utils.py, and ext/block.py.
+4. H05A-04: Verify caller authorization on backend_domain in
+   AdminExtension.on_device_backend_permission() for Assign, Unassign,
+   Attach, Detach, and Set.assignment (including stricter check for dom0
+   PCI seizure), and convert KeyError from VirtualDevice.from_qarg()
+   into PermissionDenied to close the VM-existence oracle.
+5. H05A-05 & H05B-02: Prohibit non-AdminVM callers from modifying
+   tag-created-vm-with and set-created-guivm, add backup-restore-* and
+   anon-gateway/whonix-updatevm to protected tags, and filter protected
+   tags in AdminExtension.on_tag_add() (permitting backup-restore-in-progress
+   only for auto-cleanup backup-restore-mgmt DispVMs).
+6. H05B-01: Enforce IP/IPv6 uniqueness in NetVMMixin.ip/ip6 with
+   clone=False, block preload scheduling while backup-restore-in-progress
+   is set on a DVM template, and add explicit deny rules in
+   85-admin-backup-restore.policy.
+7. Export DispVM template name in SystemInfoCache for @dispvm: source
+   policy evaluation (H02-03).
+
+Fixes H05A-01, H05A-02, H05A-03, H05A-04, H05A-05, H05B-01, H05B-02.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../85-admin-backup-restore.policy            |  15 +++
+ qubes/api/admin.py                            |  22 +++-
+ qubes/api/internal.py                         |   6 +
+ qubes/devices.py                              |  32 +++++
+ qubes/ext/admin.py                            | 116 ++++++++++++++++--
+ qubes/ext/block.py                            |   5 +
+ qubes/ext/utils.py                            |   7 +-
+ qubes/firewall.py                             |  44 +++++--
+ qubes/vm/dispvm.py                            |   7 ++
+ qubes/vm/mix/dvmtemplate.py                   |   6 +
+ qubes/vm/mix/net.py                           |  50 ++++++++
+ 11 files changed, 289 insertions(+), 21 deletions(-)
+
+diff --git a/qubes-rpc-policy/85-admin-backup-restore.policy b/qubes-rpc-policy/85-admin-backup-restore.policy
+index 42b8c33..78aae1d 100644
+--- a/qubes-rpc-policy/85-admin-backup-restore.policy
++++ b/qubes-rpc-policy/85-admin-backup-restore.policy
+@@ -14,6 +14,21 @@ admin.vm.List                              *   @tag:backup-restore-mgmt @anyvm
+ admin.vm.property.Get  +provides_network       @tag:backup-restore-mgmt @anyvm               allow target=dom0
+ admin.vm.property.Get  +template_for_dispvms   @tag:backup-restore-mgmt @anyvm               allow target=dom0
+ 
++## Deny dangerous features, properties, and privileged tags during paranoid restore
++admin.vm.feature.Set            +preload-dispvm-max   @tag:backup-restore-mgmt @anyvm deny
++admin.vm.feature.Set            +preload-dispvm-delay @tag:backup-restore-mgmt @anyvm deny
++admin.vm.feature.Set            +tag-created-vm-with  @tag:backup-restore-mgmt @anyvm deny
++admin.vm.feature.Set            +set-created-guivm    @tag:backup-restore-mgmt @anyvm deny
++admin.vm.property.Set           +autostart            @tag:backup-restore-mgmt @anyvm deny
++admin.vm.property.Set           +installed_by_rpm     @tag:backup-restore-mgmt @anyvm deny
++admin.vm.property.Set           +ip                   @tag:backup-restore-mgmt @anyvm deny
++admin.vm.property.Set           +ip6                  @tag:backup-restore-mgmt @anyvm deny
++admin.vm.tag.Set                +backup-restore-mgmt        @tag:backup-restore-mgmt @anyvm deny
++admin.vm.tag.Set                +backup-restore-storage     @tag:backup-restore-mgmt @anyvm deny
++admin.vm.tag.Set                +backup-restore-in-progress @tag:backup-restore-mgmt @anyvm deny
++admin.vm.tag.Set                +anon-gateway               @tag:backup-restore-mgmt @anyvm deny
++admin.vm.tag.Set                +whonix-updatevm            @tag:backup-restore-mgmt @anyvm deny
++
+ ## Allow it to configure just created qubes
+ admin.vm.feature.Set            *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+ admin.vm.firewall.Set           *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+diff --git a/qubes/api/admin.py b/qubes/api/admin.py
+index 2a5043f..094f7f1 100644
+--- a/qubes/api/admin.py
++++ b/qubes/api/admin.py
+@@ -2069,7 +2069,14 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+ 
+     def load_device_info(self, devclass) -> VirtualDevice:
+         # qrexec already verified that no strange characters are in self.arg
+-        _dev = VirtualDevice.from_qarg(self.arg, devclass, self.app.domains)
++        try:
++            _dev = VirtualDevice.from_qarg(
++                self.arg, devclass, self.app.domains
++            )
++        except KeyError:
++            raise qubes.exc.PermissionDenied(
++                "Unknown or unauthorized backend domain"
++            )
+         if _dev.port_id == "*" or _dev.device_id == "*":
+             return _dev
+         # load all info, may raise KeyError, either on domain or port_id
+@@ -2132,6 +2139,10 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+         assignment = DeviceAssignment.deserialize(
+             untrusted_payload, expected_device=dev
+         )
++        if assignment.mode != AssignmentMode.MANUAL:
++            raise qubes.exc.PermissionDenied(
++                "Only manual mode is allowed for Attach"
++            )
+ 
+         self.fire_event_for_permission(
+             device=dev, mode=assignment.mode.value, options=assignment.options
+@@ -2205,7 +2216,14 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+                 "Invalid assignment mode"
+             )
+ 
+-        dev = VirtualDevice.from_qarg(self.arg, devclass, self.app.domains)
++        try:
++            dev = VirtualDevice.from_qarg(
++                self.arg, devclass, self.app.domains
++            )
++        except KeyError:
++            raise qubes.exc.PermissionDenied(
++                "Unknown or unauthorized backend domain"
++            )
+ 
+         self.fire_event_for_permission(device=dev, mode=mode)
+ 
+diff --git a/qubes/api/internal.py b/qubes/api/internal.py
+index 884a72a..3fc3758 100644
+--- a/qubes/api/internal.py
++++ b/qubes/api/internal.py
+@@ -125,6 +125,12 @@ class SystemInfoCache:
+                     "internal": domain.features.get("internal", None),
+                     "tags": list(domain.tags),
+                     "type": domain.__class__.__name__,
++                    "template": (
++                        domain.template.name
++                        if getattr(domain, "klass", None) == "DispVM"
++                        and getattr(domain, "template", None) is not None
++                        else None
++                    ),
+                     "template_for_dispvms": getattr(
+                         domain, "template_for_dispvms", False
+                     ),
+diff --git a/qubes/devices.py b/qubes/devices.py
+index 09c0826..5734013 100644
+--- a/qubes/devices.py
++++ b/qubes/devices.py
+@@ -67,11 +67,32 @@ import qubes.utils
+ from qubes.device_protocol import (
+     Port,
+     DeviceInfo,
++    DeviceInterface,
+     UnknownDevice,
+     DeviceAssignment,
+     VirtualDevice,
+     AssignmentMode,
+ )
++
++
++def find_denied_interface(vm, device):
++    """Return the first denied DeviceInterface exposed by *device* for *vm*,
++    or None if no interface is denied."""
++    denied_str = getattr(vm, "devices_denied", None)
++    if not denied_str:
++        return None
++    denied = set(DeviceInterface.from_str_bulk(denied_str))
++    if not denied:
++        return None
++    if not isinstance(device, DeviceInfo):
++        raise qubes.exc.PermissionDenied(
++            "Could not load interfaces to verify against denied list"
++        )
++    for pattern in denied:
++        for devint in device.interfaces:
++            if pattern.matches(devint):
++                return devint
++    return None
+ from qubes.exc import (
+     ProtocolError,
+     DeviceNotAssigned,
+@@ -196,6 +217,11 @@ class DeviceCollection:
+                 f"when {self._bus} device expected."
+             )
+ 
++        if assignment.mode != AssignmentMode.MANUAL:
++            raise qubes.exc.PermissionDenied(
++                "Only manual mode is allowed for direct attach."
++            )
++
+         if AssignmentMode.MANUAL not in self.supported_assignment_modes:
+             raise qubes.exc.QubesValueError(
+                 f"{self._bus} devices cannot be attached manually."
+@@ -234,6 +260,12 @@ class DeviceCollection:
+                 )
+             )
+ 
++        banned = find_denied_interface(self._vm, device)
++        if banned is not None:
++            raise qubes.exc.PermissionDenied(
++                f"Device exposes a banned interface: {banned}"
++            )
++
+         await self._vm.fire_event_async(
+             "device-pre-attach:" + self._bus,
+             pre_event=True,
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index f20cebc..427f7d9 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -34,6 +34,11 @@ PROHIBITED_FEATURES = [
+     "preload-dispvm-in-progress",
+ ]
+ 
++NON_ADMIN_PROHIBITED_FEATURES = [
++    "tag-created-vm-with",
++    "set-created-guivm",
++]
++
+ PROHIBITED_PROPERTIES = [
+     "active_template",
+ ]
+@@ -49,7 +54,20 @@ class JustEvaluateAllowResolution(parser.AllowResolution):
+         pass
+ 
+ 
+-PROTECTED_TAG_PREFIXES = ("created-by-", "guivm-", "audiovm-", "relayvm-")
++PROTECTED_TAG_PREFIXES = (
++    "created-by-",
++    "guivm-",
++    "audiovm-",
++    "relayvm-",
++    "backup-restore-",
++)
++
++PROTECTED_TAGS = frozenset(
++    {
++        "anon-gateway",
++        "whonix-updatevm",
++    }
++)
+ 
+ 
+ class AdminExtension(qubes.ext.Extension):
+@@ -70,7 +88,10 @@ class AdminExtension(qubes.ext.Extension):
+     def on_feature_set_or_remove(self, vm, event, arg, **kwargs):
+         """Forbid changing specific features"""
+         # pylint: disable=unused-argument
+-        if arg in PROHIBITED_FEATURES:
++        if arg in PROHIBITED_FEATURES or (
++            arg in NON_ADMIN_PROHIBITED_FEATURES
++            and not isinstance(vm, qubes.vm.adminvm.AdminVM)
++        ):
+             raise qubes.exc.PermissionDenied(
+                 "changing this feature is prohibited by {}.{}".format(
+                     __name__, type(self).__name__
+@@ -98,9 +119,9 @@ class AdminExtension(qubes.ext.Extension):
+     def on_tag_set_or_remove(self, vm, event, arg, **kwargs):
+         """Forbid changing specific tags"""
+         # pylint: disable=unused-argument
+-        if arg.startswith(PROTECTED_TAG_PREFIXES) and not isinstance(
+-            vm, qubes.vm.adminvm.AdminVM
+-        ):
++        if (
++            arg.startswith(PROTECTED_TAG_PREFIXES) or arg in PROTECTED_TAGS
++        ) and not isinstance(vm, qubes.vm.adminvm.AdminVM):
+             raise qubes.exc.PermissionDenied(
+                 "changing this tag is prohibited by {}.{}".format(
+                     __name__, type(self).__name__
+@@ -209,28 +230,103 @@ class AdminExtension(qubes.ext.Extension):
+             self.policy_cache.cleanup()
+             del self.policy_cache
+ 
++    @staticmethod
++    def _is_protected_tag(tag_name):
++        return (
++            tag_name.startswith(PROTECTED_TAG_PREFIXES)
++            or tag_name in PROTECTED_TAGS
++        )
++
+     @qubes.ext.handler("domain-tag-add:created-by-*")
+     def on_tag_add(self, vm, event, tag, **kwargs):
+         """Add extra tags based on creators 'tag-created-vm-with' feature"""
+         # pylint: disable=unused-argument
+         created_by = vm.app.domains[tag.partition("created-by-")[2]]
+         tag_with = created_by.features.get("tag-created-vm-with", "")
++        allow_restore_in_progress = (
++            getattr(created_by, "klass", None) == "DispVM"
++            and getattr(created_by, "auto_cleanup", False)
++            and "backup-restore-mgmt" in created_by.tags
++        )
+         for tag_with_single in tag_with.split():
++            if self._is_protected_tag(tag_with_single):
++                if (
++                    tag_with_single == "backup-restore-in-progress"
++                    and allow_restore_in_progress
++                ):
++                    vm.tags.add(tag_with_single)
++                else:
++                    vm.log.warning(
++                        "Ignoring protected tag %r in tag-created-vm-with of %s",
++                        tag_with_single,
++                        created_by.name,
++                    )
++                continue
+             vm.tags.add(tag_with_single)
+ 
+     @qubes.ext.handler(
+         *(
+-            f"admin-permission:admin.vm.device.{ep.name}.Attach"
++            f"admin-permission:admin.vm.device.{ep.name}.{action}"
+             for ep in importlib.metadata.entry_points(group="qubes.devices")
++            for action in (
++                "Assign",
++                "Unassign",
++                "Attach",
++                "Detach",
++                "Set.assignment",
++            )
+         )
+     )
+-    def on_device_attach(self, vm, event, dest, arg, device, mode, **kwargs):
++    def on_device_backend_permission(
++        self, vm, event, dest, arg, device, **kwargs
++    ):
++        """Verify caller is authorized to access the device backend domain."""
+         # pylint: disable=unused-argument,too-many-positional-arguments
+-        # ignore auto-attachment
+-        if mode != "manual":
++        if isinstance(vm, qubes.vm.adminvm.AdminVM):
+             return
++        backend_domain = getattr(device, "backend_domain", None)
++        if backend_domain is None:
++            raise qubes.exc.PermissionDenied(
++                "Wildcard backend domain is not permitted"
++            )
++        parts = event.split(".")
++        devclass = parts[3]
++        action = ".".join(parts[4:])
++        port_id = getattr(device, "port_id", "*")
++        port_arg = "+" + port_id if port_id not in ("*", None, "") else "+"
++        if not self.policy_allows(
++            vm,
++            f"admin.vm.device.{devclass}.Available",
++            port_arg,
++            backend_domain.name,
++        ):
++            raise qubes.exc.PermissionDenied(
++                f"Not authorized to access {devclass} devices on "
++                f"backend domain {backend_domain.name}"
++            )
++        if (
++            isinstance(backend_domain, qubes.vm.adminvm.AdminVM)
++            and devclass == "pci"
++        ):
++            if not self.policy_allows(
++                vm,
++                f"admin.vm.device.pci.{action}",
++                "+" + arg,
++                backend_domain.name,
++            ):
++                raise qubes.exc.PermissionDenied(
++                    "Not authorized to manage dom0 PCI devices"
++                )
+ 
+-        # check if any presented interface is on denied list
++    @qubes.ext.handler(
++        *(
++            f"admin-permission:admin.vm.device.{ep.name}.Attach"
++            for ep in importlib.metadata.entry_points(group="qubes.devices")
++        )
++    )
++    def on_device_attach(self, vm, event, dest, arg, device, mode, **kwargs):
++        # pylint: disable=unused-argument,too-many-positional-arguments
++        # check if any presented interface is on denied list regardless of mode
+         denied = set(DeviceInterface.from_str_bulk(dest.devices_denied))
+         if not denied:
+             return
+diff --git a/qubes/ext/block.py b/qubes/ext/block.py
+index f3cbe4c..ad7a47f 100644
+--- a/qubes/ext/block.py
++++ b/qubes/ext/block.py
+@@ -606,6 +606,11 @@ class BlockDeviceExtension(qubes.ext.Extension):
+                         file=sys.stderr,
+                     )
+                     continue
++                try:
++                    if qubes.devices.find_denied_interface(vm, device) is not None:
++                        continue
++                except qubes.exc.PermissionDenied:
++                    continue
+                 # chose first assignment (the most specific) and ignore rest
+                 if device not in to_attach:
+                     # make it unique
+diff --git a/qubes/ext/utils.py b/qubes/ext/utils.py
+index 6b3a0b2..dc538f8 100644
+--- a/qubes/ext/utils.py
++++ b/qubes/ext/utils.py
+@@ -24,7 +24,7 @@ from typing import Type, Dict
+ 
+ import qubes.ext
+ from qrexec.server import call_socket_service
+-from qubes import device_protocol
++from qubes import device_protocol, devices
+ from qubes.device_protocol import VirtualDevice, Port
+ 
+ SOCKET_PATH = "/var/run/qubes"
+@@ -96,6 +96,11 @@ def device_list_change(
+                     and device.port_id in added
+                     and device.port_id not in attached
+                 ):
++                    try:
++                        if devices.find_denied_interface(front_vm, device) is not None:
++                            continue
++                    except qubes.exc.PermissionDenied:
++                        continue
+                     frontends = to_attach.get(device.port_id, {})
+                     # make it unique
+                     ass = assignment.clone(
+diff --git a/qubes/firewall.py b/qubes/firewall.py
+index 6995427..7339f01 100644
+--- a/qubes/firewall.py
++++ b/qubes/firewall.py
+@@ -448,6 +448,7 @@ class Firewall:
+         self.vm = vm
+         #: firewall rules
+         self.rules = []
++        self._expire_timer = None
+ 
+         if load:
+             self.load()
+@@ -466,6 +467,30 @@ class Firewall:
+         """Load default firewall settings"""
+         self.rules = [Rule(None, action="accept")]
+ 
++    def _schedule_expire(self):
++        """Schedule _expire_rules for the nearest unexpired rule."""
++        if getattr(self, "_expire_timer", None) is not None:
++            self._expire_timer.cancel()
++            self._expire_timer = None
++        if self.vm.app.vmm.offline_mode:
++            return
++        nearest_expire = None
++        for rule in self.rules:
++            if rule.expire and not rule.expire.expired:
++                if (
++                    nearest_expire is None
++                    or rule.expire.datetime < nearest_expire
++                ):
++                    nearest_expire = rule.expire.datetime
++        if nearest_expire is not None:
++            try:
++                loop = asyncio.get_event_loop()
++            except RuntimeError:
++                return
++            expire_when = nearest_expire - datetime.datetime.now()
++            delay = max(0.0, expire_when.total_seconds())
++            self._expire_timer = loop.call_later(delay, self._expire_rules)
++
+     def clone(self, other):
+         """Clone firewall settings from other instance.
+         This method discards pre-existing firewall settings.
+@@ -480,6 +505,7 @@ class Firewall:
+             new_rule.clone_properties(rule)
+             rules.append(new_rule)
+         self.rules = rules
++        self._schedule_expire()
+ 
+     def load(self):
+         """Load firewall settings from a file"""
+@@ -499,6 +525,7 @@ class Firewall:
+                 )
+         else:
+             self.load_defaults()
++        self._schedule_expire()
+ 
+     def load_v2(self, xml_root):
+         """Load new (Qubes >= 4.0) firewall XML format"""
+@@ -509,7 +536,14 @@ class Firewall:
+ 
+     def _expire_rules(self):
+         """Function called to reload expired rules"""
+-        self.load()
++        self._expire_timer = None
++        firewall_conf = os.path.join(self.vm.dir_path, self.vm.firewall_conf)
++        if os.path.exists(firewall_conf):
++            self.load()
++        else:
++            self.rules = [
++                r for r in self.rules if not (r.expire and r.expire.expired)
++            ]
+         # this will both save rules skipping those expired and trigger
+         # QubesDB update; and possibly schedule another timer
+         self.save()
+@@ -551,13 +585,7 @@ class Firewall:
+ 
+         self.vm.fire_event("firewall-changed")
+ 
+-        if nearest_expire and not self.vm.app.vmm.offline_mode:
+-            loop = asyncio.get_event_loop()
+-            # by documentation call_at use loop.time() clock, which not
+-            # necessary must be the same as time module; calculate delay and
+-            # use call_later instead
+-            expire_when = nearest_expire - datetime.datetime.now()
+-            loop.call_later(expire_when.total_seconds(), self._expire_rules)
++        self._schedule_expire()
+ 
+     def qdb_entries(self, addr_family=None):
+         """Return firewall settings serialized for QubesDB entries
+diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
+index f2ed295..8b62c88 100644
+--- a/qubes/vm/dispvm.py
++++ b/qubes/vm/dispvm.py
+@@ -420,6 +420,13 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+             )
+             self.tags.update(template.tags)
+ 
++    @qubes.events.handler("domain-create-on-disk")
++    def on_domain_create_on_disk(self, event, **kwargs):
++        """Persist cloned template firewall rules once dir_path exists."""
++        # pylint: disable=unused-argument
++        if self._firewall is not None and not self.has_firewall():
++            self.firewall.save()
++
+     def _set_ephemeral_storage_config(self, app, template) -> None:
+         """
+         Configure volumes so that nothing the disposable writes reaches the
+diff --git a/qubes/vm/mix/dvmtemplate.py b/qubes/vm/mix/dvmtemplate.py
+index 523c6a5..5eea34e 100644
+--- a/qubes/vm/mix/dvmtemplate.py
++++ b/qubes/vm/mix/dvmtemplate.py
+@@ -175,6 +175,8 @@ class DVMTemplateMixin(qubes.events.Emitter):
+         """
+         if not getattr(self, "template_for_dispvms"):
+             return
++        if "backup-restore-in-progress" in self.tags:
++            return
+         if name not in qubes.vm.dispvm.PRELOAD_OUTDATED_IGNORED_PROPERTIES:
+             self.refresh_outdated_preload(delay=30)
+ 
+@@ -262,6 +264,8 @@ class DVMTemplateMixin(qubes.events.Emitter):
+             return
+         if not getattr(self, "template_for_dispvms"):
+             return
++        if "backup-restore-in-progress" in self.tags:
++            return
+         if self.is_global_preload_set():
+             return
+         reason = "local feature was set to " + repr(value)
+@@ -537,6 +541,8 @@ class DVMTemplateMixin(qubes.events.Emitter):
+         :param float delay: Proceed only after sleeping that many seconds
+         """
+         assert isinstance(self, qubes.vm.BaseVM)
++        if "backup-restore-in-progress" in self.tags:
++            return
+         event = event.removeprefix("domain-preload-dispvm-")
+         event_log = "Received preload event '%s'" % str(event)
+         if event == "used" and dispvm:
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 56fbf29..292b584 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -119,6 +119,52 @@ def vmid_to_ipv4(prefix, vmid):
+     )
+ 
+ 
++def _setter_ip(self, prop, value):
++    # pylint: disable=unused-argument
++    if value is None:
++        return None
++    value = ipaddress.IPv4Address(value)
++    app = getattr(self, "app", None)
++    if app is not None and hasattr(app, "domains"):
++        for vm in app.domains:
++            if vm is self:
++                continue
++            try:
++                vm_ip = getattr(vm, "ip", None)
++            except (AttributeError, KeyError):
++                continue
++            if vm_ip == value:
++                raise qubes.exc.QubesValueError(
++                    "IP address {!s} is already assigned to {!s}".format(
++                        value, vm
++                    )
++                )
++    return value
++
++
++def _setter_ip6(self, prop, value):
++    # pylint: disable=unused-argument
++    if value is None:
++        return None
++    value = ipaddress.IPv6Address(value)
++    app = getattr(self, "app", None)
++    if app is not None and hasattr(app, "domains"):
++        for vm in app.domains:
++            if vm is self:
++                continue
++            try:
++                vm_ip6 = getattr(vm, "ip6", None)
++            except (AttributeError, KeyError):
++                continue
++            if vm_ip6 == value:
++                raise qubes.exc.QubesValueError(
++                    "IPv6 address {!s} is already assigned to {!s}".format(
++                        value, vm
++                    )
++                )
++    return value
++
++
+ class NetVMMixin(qubes.events.Emitter):
+     """Mixin containing network functionality"""
+ 
+@@ -134,6 +180,8 @@ class NetVMMixin(qubes.events.Emitter):
+         "ip",
+         type=ipaddress.IPv4Address,
+         default=_default_ip,
++        setter=_setter_ip,
++        clone=False,
+         doc="IP address of this domain.",
+     )
+ 
+@@ -141,6 +189,8 @@ class NetVMMixin(qubes.events.Emitter):
+         "ip6",
+         type=ipaddress.IPv6Address,
+         default=_default_ip6,
++        setter=_setter_ip6,
++        clone=False,
+         doc="IPv6 address of this domain.",
+     )
+ 
+-- 
+2.43.0
+
