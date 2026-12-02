@@ -68,6 +68,10 @@ objdump -d /usr/lib64/libqubesdb.so | grep -c memset
 
 On unpatched Qubes OS 4.3.2 (`qubes-db-libs-4.3.3-1.fc41`), `grep -c memset` returns `0`.
 
+## Corrected test status (2 December 2026)
+
+The published `qdb_leak_e2e.c` now **fails** when the real client/daemon pair sends nonzero bytes after the path NUL or sends no WRITE/RM frames. A [fresh, verbatim source-build record](../../verification/maintainer-triage/qubesdb-source-test-blocked-2026-12-02.txt) shows **PRE 112 nonzero bytes, exit 1 → POST 0 bytes, exit 0** under supplemental GCC `-Wall -Werror`. However, the stricter **required** `-Wall -Wextra -Werror -fsanitize=address,undefined` build stops in unchanged upstream `daemon/db-cmds.c` on sign-comparison and unused-parameter warnings in *both* source trees. **We did not disable those warnings or call that a passing strict test.** No rebuilt dom0 RPM or archived guest-side post-fix vchan trace exists. [Re-run script](../../verification/maintainer-triage/verify_qdb_harness.py).
+
 ## Fix and post-mitigation verification
 
 No practical user workaround exists without patching either `libqubesdb.so` or `qubesdb-daemon` (rebuilding `qubes-db-libs` with `-ftrivial-auto-var-init=zero` mitigates the client side, but the daemon should also sanitize replicated headers).

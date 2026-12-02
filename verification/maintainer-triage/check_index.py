@@ -123,6 +123,9 @@ def check():
                 continue
             if not touched_files(patch):
                 errors.append(f"{series}: patch has no recognizable unified diff: {patch.name}")
+            text = patch.read_text()
+            if re.search(r"(?m)^delete mode 100|^index [a-f0-9]+\.\.e69de29\b|^@@ -1,\d+ \+0,0 @@", text):
+                errors.append(f"{series}: patch appears to delete a whole source file: {patch.name}")
 
     archives = {
         ROOT / "patches/third-pass/withdrawn/03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch":

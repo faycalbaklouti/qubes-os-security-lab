@@ -1,5 +1,7 @@
 # Paranoid backup restore allows permanent tag forgery, Admin API escalation, and duplicate IP assignment
 
+> **LIVE-PROOF LIMIT:** Trace 14 did not run a malicious archive through `qvm-backup-restore --paranoid-mode`. The lab **manually staged** the leftover `backup-restore-mgmt`/`tag-created-vm-with` state and **dom0 manually removed** the child's start-blocking `backup-restore-in-progress` tag before the firewall overwrite. This proves the individual tag/IP/firewall effects under those conditions, **not** an unassisted end-to-end restore-to-bypass exploit. A complete malicious-archive pre/post test is still required.
+
 > **PATCH STATUS CORRECTION (2 December 2026):** The previously linked third-pass `03-qubes-core-admin-firewall-restore-devices.patch` has been **[withdrawn as unsafe](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch)**. It bundles refuted #11323 behavior, can break `qubesd` startup on existing duplicate IPs, and its expiry logic does not fix the actual restart case. Any earlier “verified fix” label on this page is historical and incorrect. The pre-fix live observation remains evidence, but no tested combined replacement exists.
 
 

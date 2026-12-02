@@ -449,14 +449,15 @@ rm -rf /tmp/vchan_inc /tmp/qdb_leak_e2e /tmp/qdb_leak_msan
 ```
 
 Expected observable output:
-- **Pre-fix (GCC `-O2`):**
+- **Pre-fix (GCC `-O2`, historical supplemental flags):** The corrected harness now **exits `1`** on the nonzero tail, rather than printing it and falsely exiting `0`. [Full before/after record and strict-build failure](../verification/maintainer-triage/qubesdb-source-test-blocked-2026-12-02.txt). **Important:** The short example above uses fewer warnings than the required `-Wall -Wextra -Werror` C gate; on Ubuntu GCC 13 that strict build fails on pre-existing `daemon/db-cmds.c` warnings in both source trees. Do not claim the strict build passed.
+
   ```text
   dom0 daemon sent 154 bytes to the VM vchan
   WRITE  type=1 path="/qubes-ip" bytes-after-NUL+padding=57, carrying client-stack marker 0xA5: 56
   RM     type=4 path="/qubes-ip" bytes-after-NUL+padding=57, carrying client-stack marker 0xA5: 56
   ```
 - **Pre-fix (Clang MSan):** aborts (exit `1`) with `MemorySanitizer: use-of-uninitialized-value` in `send_command_to_daemon` (`client/qdb-client.c:233`), origin `hdr` in `qdb_write` (`client/qdb-client.c:668`).
-- **Post-fix (with `06-qubes-core-qubesdb-zero-init-qdb-hdr.patch`):** GCC `-O2` reports `carrying client-stack marker 0xA5: 0` on both `WRITE` and `RM`, and Clang MSan exits `0` with zero warnings.
+- **Post-fix (with `06-qubes-core-qubesdb-zero-init-qdb-hdr.patch`):** The supplemental GCC `-O2` run reports `nonzero=0` for both `WRITE` and `RM`, prints `PASS_ZERO_UNINIT_LEAK`, and exits `0`; separately recorded Clang MSan under historical build flags exits `0`. **No required strict-build pass or live patched-package capture has been recorded.**
 
 ### 7b. `tap.c` (dom0 `LD_PRELOAD` wire observer) and `vmtap.py` (guest raw vchan tap)
 

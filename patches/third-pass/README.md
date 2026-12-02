@@ -24,6 +24,10 @@ See [`verification.log`](verification.log) for the full verbatim command and tes
 | 9 | [`09-xen-4.19-physmap-add-page-m2p-race.patch`](09-xen-4.19-physmap-add-page-m2p-race.patch) | `H10-02` | Xen `4.19.6` @ `b359f28` (`xen/arch/x86/mm/physmap.c`, `xen/common/grant_table.c`) | PASS / PASS | `gcc -Wall -Wextra -Werror -fsanitize=address,undefined -pthread` (`test_h10_02_xen_physmap_m2p_race.c`): Pre-fix FAIL (`rc=1`, dom0 `M2P[17]` corrupted to `0xfffffffffffffffe`, `PTE=0x62`) -> Post-fix PASS (`rc=0`, returns `-EINVAL`, preserves `M2P[17]=5` & `PTE=0x5063`) |
 | 10 | [`10-qubes-app-u2f-ctap-validation.patch`](10-qubes-app-u2f-ctap-validation.patch) | `H07-CAND-01`, `H07-CAND-02`, `H07-CAND-03` *(note: `H07-CAND-04` is `qubes-app-linux-split-gpg2`, separate repo)* | `qubes-app-u2f` @ `c3e581b080c4` (`qubesctap/ctap2.py`, `qubesctap/protocol.py`, `qubesctap/client/qctap_proxy.py`, `qubesctap/ctap1.py`, `qubesctap/client/hidemu.py`) | PASS / PASS | Python unittest (`test_h07.py`): Pre-fix FAIL (`3/3` failures, `rc=1`) -> Post-fix PASS (`3/3` OK, `rc=0`); upstream `qubesctap/tests/` pytest: `73 passed` |
 
+## QubesDB patch 06: strict-build gate still open
+
+The published `qdb_leak_e2e.c` used to print leaked bytes but exit `0`; it now **fails** on leaked bytes. [A new test log](../../verification/maintainer-triage/qubesdb-source-test-blocked-2026-12-02.txt) records supplemental real-source PRE exit `1` → POST exit `0`. The required `-Wall -Wextra -Werror -fsanitize=address,undefined` full-source compile **fails** on the same existing `daemon/db-cmds.c` warnings before and after; no warnings were hidden, and no post-fix live vchan test is saved. Do not call this a passed strict or deployed-package test.
+
 ## Notes
 
 - **Patch 9 file path:** In Xen 4.19.6, `guest_physmap_add_page()` lives in `xen/arch/x86/mm/physmap.c` (factored out of `p2m.c` in earlier Xen releases). The patch updates `xen/arch/x86/mm/physmap.c` and adds an `if ( !rc )` guard in `xen/common/grant_table.c` so failed transfers do not publish `GTF_transfer_completed`.

@@ -70,19 +70,22 @@ __attribute__((noinline)) static void dirty_stack(uint8_t pat) {
         junk[i] = pat;
 }
 
-static void dump_hdr_tail(const char *what, const uint8_t *h) {
+static size_t dump_hdr_tail(const char *what, const uint8_t *h) {
     size_t plen = strnlen((const char *)h + 1, 64);
-    size_t marker = 0, total = 0;
-    for (size_t i = 1 + plen + 1; i < 65; i++, total++)
-        if (h[i] == 0xA5) marker++;
-    for (size_t i = 65; i < 68; i++, total++)
-        if (h[i] == 0xA5) marker++;
-    printf("%-6s type=%u path=\"%s\" bytes-after-NUL+padding=%zu, carrying client-stack marker 0xA5: %zu\n",
-           what, h[0], (const char *)h + 1, total, marker);
+    size_t marker = 0, total = 0, nonzero = 0;
+    for (size_t i = 1 + plen + 1; i < 68; i++, total++) {
+        if (h[i] == 0xA5)
+            marker++;
+        if (h[i] != 0)
+            nonzero++;
+    }
+    printf("%-6s type=%u path=\"%s\" bytes-after-NUL+padding=%zu, carrying client-stack marker 0xA5: %zu, nonzero=%zu\n",
+           what, h[0], (const char *)h + 1, total, marker, nonzero);
     printf("       raw[%zu..71]:", 1 + plen + 1);
     for (size_t i = 1 + plen + 1; i < 72; i++)
         printf(" %02x", h[i]);
     printf("\n");
+    return nonzero;
 }
 
 int main(void) {
@@ -120,12 +123,31 @@ int main(void) {
 
     printf("dom0 daemon sent %zu bytes to the VM vchan\n", to_vm_len);
     size_t off = 0;
+    size_t write_frames = 0, rm_frames = 0, leaked_bytes = 0;
     while (off + 72 <= to_vm_len) {
         const uint8_t *hdr = to_vm + off;
         uint32_t dl;
         memcpy(&dl, hdr + 68, 4);
-        dump_hdr_tail(hdr[0] == QDB_CMD_WRITE ? "WRITE" : hdr[0] == QDB_CMD_RM ? "RM" : "OTHER", hdr);
+        if (hdr[0] == QDB_CMD_WRITE || hdr[0] == QDB_CMD_RM) {
+            leaked_bytes += dump_hdr_tail(hdr[0] == QDB_CMD_WRITE ? "WRITE" : "RM", hdr);
+            if (hdr[0] == QDB_CMD_WRITE)
+                write_frames++;
+            else
+                rm_frames++;
+        } else {
+            dump_hdr_tail("OTHER", hdr);
+        }
         off += 72 + dl;
     }
+    if (write_frames != 1 || rm_frames != 1) {
+        fprintf(stderr, "FAIL_MISSING_QDB_REPLICATION: expected one WRITE and one RM, observed %zu WRITE and %zu RM\n",
+                write_frames, rm_frames);
+        return 2;
+    }
+    if (leaked_bytes) {
+        fprintf(stderr, "FAIL_UNINIT_STACK_LEAKED_TO_VM: %zu nonzero header-tail bytes\n", leaked_bytes);
+        return 1;
+    }
+    puts("PASS_ZERO_UNINIT_LEAK");
     return 0;
 }
