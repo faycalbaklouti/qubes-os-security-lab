@@ -1,0 +1,185 @@
+# HEAD: 3667bff4eddc3c901ac1b09902b089c0ac712d8d branch: HEAD
+ M qubesappmenus/tests.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/qubes-lab/runs/2026-12-02-maintainer-triage/appicons-fix/venv/bin/python
+rootdir: /srv/qubes-lab/runs/2026-12-02-maintainer-triage/appicons-fix/repo
+plugins: platformdirs-4.14.9
+collecting ... collected 16 items
+
+qubesappmenus/tests.py::TC_00_Appmenus::test_000_templates_dirs PASSED   [  6%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_001_template_icons_dir PASSED [ 12%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_002_appmenus_dir PASSED     [ 18%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_003_icons_dir PASSED        [ 25%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_005_created_appvm PASSED    [ 31%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_006_created_appvm_custom PASSED [ 37%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_007_created_dispvm PASSED   [ 43%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_010_appicons_create_menu_items_stay_in_icons_dir 
+qubesappmenus/tests.py::TC_00_Appmenus::test_010_appicons_create_menu_items_stay_in_icons_dir PASSED [ 50%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_011_appicons_create_menu_items_empty_entries PASSED [ 56%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_100_get_appmenus PASSED     [ 62%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_110_create_template PASSED  [ 68%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_111_create_template_legacy PASSED [ 75%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_120_create_appvm PASSED     [ 81%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_121_create_appvm_with_whitelist PASSED [ 87%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_130_process_appmenus_templates PASSED [ 93%]
+qubesappmenus/tests.py::TC_00_Appmenus::test_131_set_get_default_whitelist PASSED [100%]
+
+=================================== FAILURES ===================================
+_ TC_00_Appmenus.test_010_appicons_create_menu_items_stay_in_icons_dir (entry='../../test-other/apps.icons/other.desktop') _
+
+self = <qubesappmenus.tests.TC_00_Appmenus testMethod=test_010_appicons_create_menu_items_stay_in_icons_dir>
+
+    def test_010_appicons_create_menu_items_stay_in_icons_dir(self):
+        # valid names, including ones starting with "_" or containing ".."
+        valid = ['evince', '_private', 'org..example']
+        appvm = self._icons_test_vms(valid)
+    
+        # icon of another qube, and a file outside basedir
+        self._write_png(os.path.join(self.basedir, 'test-other', 'apps.icons',
+                                     'other.png'), (0, 0, 255, 255))
+        outside_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(outside_dir.cleanup)
+        self._write_png(os.path.join(outside_dir.name, 'outside.png'),
+                        (0, 255, 0, 255))
+        # absolute path without spaces, even if TMPDIR has some
+        outside_fd = os.open(outside_dir.name, os.O_RDONLY)
+        self.addCleanup(os.close, outside_fd)
+        # own (empty) template icons dir, a target for "../apps.tempicons/"
+        os.makedirs(self.ext.template_icons_dirs(appvm)[0], exist_ok=True)
+    
+        icons_dir = self.ext.icons_dir(appvm)
+        dirs = (self.basedir, outside_dir.name)
+        for bad in ('../../test-other/apps.icons/other.desktop',
+                    '../apps.tempicons/evince.desktop',
+                    '/proc/self/fd/{}/outside.desktop'.format(outside_fd)):
+            with self.subTest(entry=bad):
+                entries = [name + '.desktop' for name in valid] + [bad]
+                appvm.features['menu-items'] = ' '.join(entries)
+                self.assertEqual(appvm.features['menu-items'].split(' '),
+                                 entries)
+                before = self._files_snapshot(dirs, icons_dir)
+                self.ext.appicons_create(appvm, force=True)
+>               self.assertEqual(self._files_snapshot(dirs, icons_dir),
+                                 before)
+E               AssertionError: {'/tm[573 chars]g': 'd798aad718b4d04001d1e740c1f765b80a96eb5c6[120 chars]764'} != {'/tm[573 chars]g': 'ece984514dc3a6f375e8c8fe0d54c0b6e9b2a4d69[120 chars]764'}
+E                 {'/tmp/tmpgi0t9_8_/outside.png': 'b989d406d5a5bc06343cce1e9d452c97ce1f23dc6d7200fb132ec292d393b764',
+E                  '/tmp/tmpnamcmbxk/test-inst-tpl/apps.tempicons/_private.png': '59ecf4982adacb0461a0d81f89bc076f2dc6169710e5a6414f66fd123d2772ca',
+E                  '/tmp/tmpnamcmbxk/test-inst-tpl/apps.tempicons/evince.png': '59ecf4982adacb0461a0d81f89bc076f2dc6169710e5a6414f66fd123d2772ca',
+E                  '/tmp/tmpnamcmbxk/test-inst-tpl/apps.tempicons/org..example.png': '59ecf4982adacb0461a0d81f89bc076f2dc6169710e5a6414f66fd123d2772ca',
+E                  '/tmp/tmpnamcmbxk/test-inst-tpl/apps.templates/qubes-start.desktop': '94ddacf7b65cf1c1025355e78b063e5f91b5590df6d2995e5a381306118a6ca9',
+E               -  '/tmp/tmpnamcmbxk/test-other/apps.icons/other.png': 'd798aad718b4d04001d1e740c1f765b80a96eb5c62a8f6e7600812271cdf8004'}
+E               +  '/tmp/tmpnamcmbxk/test-other/apps.icons/other.png': 'ece984514dc3a6f375e8c8fe0d54c0b6e9b2a4d698ed17af61345f0ba8ad7f0c'}
+
+qubesappmenus/tests.py:466: AssertionError
+_ TC_00_Appmenus.test_010_appicons_create_menu_items_stay_in_icons_dir (entry='../apps.tempicons/evince.desktop') _
+
+self = <qubesappmenus.tests.TC_00_Appmenus testMethod=test_010_appicons_create_menu_items_stay_in_icons_dir>
+
+    def test_010_appicons_create_menu_items_stay_in_icons_dir(self):
+        # valid names, including ones starting with "_" or containing ".."
+        valid = ['evince', '_private', 'org..example']
+        appvm = self._icons_test_vms(valid)
+    
+        # icon of another qube, and a file outside basedir
+        self._write_png(os.path.join(self.basedir, 'test-other', 'apps.icons',
+                                     'other.png'), (0, 0, 255, 255))
+        outside_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(outside_dir.cleanup)
+        self._write_png(os.path.join(outside_dir.name, 'outside.png'),
+                        (0, 255, 0, 255))
+        # absolute path without spaces, even if TMPDIR has some
+        outside_fd = os.open(outside_dir.name, os.O_RDONLY)
+        self.addCleanup(os.close, outside_fd)
+        # own (empty) template icons dir, a target for "../apps.tempicons/"
+        os.makedirs(self.ext.template_icons_dirs(appvm)[0], exist_ok=True)
+    
+        icons_dir = self.ext.icons_dir(appvm)
+        dirs = (self.basedir, outside_dir.name)
+        for bad in ('../../test-other/apps.icons/other.desktop',
+                    '../apps.tempicons/evince.desktop',
+                    '/proc/self/fd/{}/outside.desktop'.format(outside_fd)):
+            with self.subTest(entry=bad):
+                entries = [name + '.desktop' for name in valid] + [bad]
+                appvm.features['menu-items'] = ' '.join(entries)
+                self.assertEqual(appvm.features['menu-items'].split(' '),
+                                 entries)
+                before = self._files_snapshot(dirs, icons_dir)
+                self.ext.appicons_create(appvm, force=True)
+>               self.assertEqual(self._files_snapshot(dirs, icons_dir),
+                                 before)
+E               AssertionError: {'/tm[543 chars]test-inst-app/apps.tempicons/evince.png': 'ffb[278 chars]764'} != {'/tm[543 chars]test-other/apps.icons/other.png': 'd798aad718b[150 chars]764'}
+E                 {'/tmp/tmpgi0t9_8_/outside.png': 'b989d406d5a5bc06343cce1e9d452c97ce1f23dc6d7200fb132ec292d393b764',
+E               -  '/tmp/tmpnamcmbxk/test-inst-app/apps.tempicons/evince.png': 'ffbba8b0885b2155c0b6c65f6cec7faf1f43e5bae1007705ece926de6c4c2652',
+E                  '/tmp/tmpnamcmbxk/test-inst-tpl/apps.tempicons/_private.png': '59ecf4982adacb0461a0d81f89bc076f2dc6169710e5a6414f66fd123d2772ca',
+E                  '/tmp/tmpnamcmbxk/test-inst-tpl/apps.tempicons/evince.png': '59ecf4982adacb0461a0d81f89bc076f2dc6169710e5a6414f66fd123d2772ca',
+E                  '/tmp/tmpnamcmbxk/test-inst-tpl/apps.tempicons/org..example.png': '59ecf4982adacb0461a0d81f89bc076f2dc6169710e5a6414f66fd123d2772ca',
+E                  '/tmp/tmpnamcmbxk/test-inst-tpl/apps.templates/qubes-start.desktop': '94ddacf7b65cf1c1025355e78b063e5f91b5590df6d2995e5a381306118a6ca9',
+E                  '/tmp/tmpnamcmbxk/test-other/apps.icons/other.png': 'd798aad718b4d04001d1e740c1f765b80a96eb5c62a8f6e7600812271cdf8004'}
+
+qubesappmenus/tests.py:466: AssertionError
+_ TC_00_Appmenus.test_010_appicons_create_menu_items_stay_in_icons_dir (entry='/proc/self/fd/11/outside.desktop') _
+
+self = <qubesappmenus.tests.TC_00_Appmenus testMethod=test_010_appicons_create_menu_items_stay_in_icons_dir>
+
+    def test_010_appicons_create_menu_items_stay_in_icons_dir(self):
+        # valid names, including ones starting with "_" or containing ".."
+        valid = ['evince', '_private', 'org..example']
+        appvm = self._icons_test_vms(valid)
+    
+        # icon of another qube, and a file outside basedir
+        self._write_png(os.path.join(self.basedir, 'test-other', 'apps.icons',
+                                     'other.png'), (0, 0, 255, 255))
+        outside_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(outside_dir.cleanup)
+        self._write_png(os.path.join(outside_dir.name, 'outside.png'),
+                        (0, 255, 0, 255))
+        # absolute path without spaces, even if TMPDIR has some
+        outside_fd = os.open(outside_dir.name, os.O_RDONLY)
+        self.addCleanup(os.close, outside_fd)
+        # own (empty) template icons dir, a target for "../apps.tempicons/"
+        os.makedirs(self.ext.template_icons_dirs(appvm)[0], exist_ok=True)
+    
+        icons_dir = self.ext.icons_dir(appvm)
+        dirs = (self.basedir, outside_dir.name)
+        for bad in ('../../test-other/apps.icons/other.desktop',
+                    '../apps.tempicons/evince.desktop',
+                    '/proc/self/fd/{}/outside.desktop'.format(outside_fd)):
+            with self.subTest(entry=bad):
+                entries = [name + '.desktop' for name in valid] + [bad]
+                appvm.features['menu-items'] = ' '.join(entries)
+                self.assertEqual(appvm.features['menu-items'].split(' '),
+                                 entries)
+                before = self._files_snapshot(dirs, icons_dir)
+                self.ext.appicons_create(appvm, force=True)
+>               self.assertEqual(self._files_snapshot(dirs, icons_dir),
+                                 before)
+E               AssertionError: {'/tm[801 chars]g': 'd798aad718b4d04001d1e740c1f765b80a96eb5c6[20 chars]004'} != {'/tm[801 chars]g': 'b989d406d5a5bc06343cce1e9d452c97ce1f23dc6[20 chars]764'}
+E               - {'/tmp/tmpgi0t9_8_/outside.png': 'd798aad718b4d04001d1e740c1f765b80a96eb5c62a8f6e7600812271cdf8004',
+E               + {'/tmp/tmpgi0t9_8_/outside.png': 'b989d406d5a5bc06343cce1e9d452c97ce1f23dc6d7200fb132ec292d393b764',
+E                  '/tmp/tmpnamcmbxk/test-inst-app/apps.tempicons/evince.png': 'ffbba8b0885b2155c0b6c65f6cec7faf1f43e5bae1007705ece926de6c4c2652',
+E                  '/tmp/tmpnamcmbxk/test-inst-tpl/apps.tempicons/_private.png': '59ecf4982adacb0461a0d81f89bc076f2dc6169710e5a6414f66fd123d2772ca',
+E                  '/tmp/tmpnamcmbxk/test-inst-tpl/apps.tempicons/evince.png': '59ecf4982adacb0461a0d81f89bc076f2dc6169710e5a6414f66fd123d2772ca',
+E                  '/tmp/tmpnamcmbxk/test-inst-tpl/apps.tempicons/org..example.png': '59ecf4982adacb0461a0d81f89bc076f2dc6169710e5a6414f66fd123d2772ca',
+E                  '/tmp/tmpnamcmbxk/test-inst-tpl/apps.templates/qubes-start.desktop': '94ddacf7b65cf1c1025355e78b063e5f91b5590df6d2995e5a381306118a6ca9',
+E                  '/tmp/tmpnamcmbxk/test-other/apps.icons/other.png': 'd798aad718b4d04001d1e740c1f765b80a96eb5c62a8f6e7600812271cdf8004'}
+
+qubesappmenus/tests.py:466: AssertionError
+=============================== warnings summary ===============================
+qubesappmenus/tests.py:45
+  /srv/qubes-lab/runs/2026-12-02-maintainer-triage/appicons-fix/repo/qubesappmenus/tests.py:45: PytestCollectionWarning: cannot collect test class 'TestApp' because it has a __init__ constructor (from: qubesappmenus/tests.py)
+    class TestApp(object):
+
+qubesappmenus/tests.py:51
+  /srv/qubes-lab/runs/2026-12-02-maintainer-triage/appicons-fix/repo/qubesappmenus/tests.py:51: PytestCollectionWarning: cannot collect test class 'TestFeatures' because it has a __init__ constructor (from: qubesappmenus/tests.py)
+    class TestFeatures(dict):
+
+qubesappmenus/tests.py:66
+  /srv/qubes-lab/runs/2026-12-02-maintainer-triage/appicons-fix/repo/qubesappmenus/tests.py:66: PytestCollectionWarning: cannot collect test class 'TestVM' because it has a __init__ constructor (from: qubesappmenus/tests.py)
+    class TestVM(object):
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SUBFAILED(entry='../../test-other/apps.icons/other.desktop') qubesappmenus/tests.py::TC_00_Appmenus::test_010_appicons_create_menu_items_stay_in_icons_dir
+SUBFAILED(entry='../apps.tempicons/evince.desktop') qubesappmenus/tests.py::TC_00_Appmenus::test_010_appicons_create_menu_items_stay_in_icons_dir
+SUBFAILED(entry='/proc/self/fd/11/outside.desktop') qubesappmenus/tests.py::TC_00_Appmenus::test_010_appicons_create_menu_items_stay_in_icons_dir
+=================== 3 failed, 16 passed, 3 warnings in 0.39s ===================

@@ -115,6 +115,7 @@ def check():
     withdrawn = {
         ("third-pass", "03-qubes-core-admin-firewall-restore-devices.patch"),
         ("third-pass", "05-qubes-core-agent-linux-firewall-and-nftables.patch"),
+        ("third-pass", "08-qubes-desktop-linux-common-appicons-traversal.patch"),
         ("fourth-pass", "10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch"),
         ("fourth-pass", "16-linux-xen-netback-mcast-xdp-hash-fixes.patch"),
         ("fourth-pass", "17-linux-xen-pciback-and-scsiback-fixes.patch"),
@@ -146,6 +147,8 @@ def check():
     archives = {
         ROOT / "patches/third-pass/withdrawn/03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch":
             "ef42757a5a1f8608d01f7d4abf00c7971da37b54527c97bc5bce79caf4f50718",
+        ROOT / "patches/third-pass/withdrawn/08-INCOMPLETE-qubes-desktop-linux-common-appicons-traversal.patch":
+            "90e0332f93fbf4a76371d84f100cce9b32f76fdc706326f0548b587aceaf59e0",
         ROOT / "patches/third-pass/withdrawn/05-UNSAFE-qubes-core-agent-linux-firewall-and-nftables.patch":
             "d089fc84907a597a4e0cdf2de4df035e6951240587abf2f3bfe13fe3e54040c5",
         ROOT / "patches/fourth-pass/withdrawn/16-UNSAFE-linux-xen-netback-mcast-xdp-hash-fixes.patch":
@@ -206,6 +209,11 @@ def check():
           for config, dns in (("bare", "resolved"), ("full", "resolved"),
                               ("full", "none"))),
     )
+    raw_logs += tuple(
+        f"11324/logs/v2-{branch}-{state}-pytest.log"
+        for branch in ("main", "release4.3", "pr81")
+        for state in ("prefix", "postfix")
+    ) + ("11324/logs/v2-probe-all.log", "11324/logs/v2-pr81-plus-committed-fix-pytest.log")
     for relative in raw_logs:
         if candidate_prefix + relative not in tracked_candidates:
             errors.append(f"candidate raw log missing from Git index: {relative}")
@@ -215,6 +223,8 @@ def check():
         "11318/main.patch": "117a58efd853706dfbe9be9da03bc4b4dabe115dc157f591405ef3e90ee592d8",
         "11318/release4.3.patch": "aa3e07f6f00cd077a85e11766efd610f128cce1eb05c255b1c9a872c4c105ada",
         "11320/guard.patch": "e37ff1bc97996c400a3cc8c4694da50ef457f862f0c3d43939c5755010dff9c7",
+        "11324/main.patch": "8e758f567ad6dc4c6698d50212b6d712a93a9851ece525341341c5d765d0e2d2",
+        "11324/release4.3.patch": "ba45ca769d1ebeadc0137b5e7d76171ce2931873de7775456755c7a8e80cc40e",
     }
     for relative, sha in candidates.items():
         file = HERE / "candidates" / relative
@@ -223,7 +233,7 @@ def check():
     guard = HERE / "candidates/11320/guard.patch"
     if touched_files(guard) != {"network/qubes-ipv4.nft", "network/qubes-ipv6.nft"}:
         errors.append("#11320 candidate must change only the two forward-chain files")
-    for case in ("11318", "11320"):
+    for case in ("11318", "11320", "11324"):
         summary = (HERE / "candidates" / case / "README.md").read_text().lower()
         if "not" not in summary or "live" not in summary or "fable" not in summary:
             errors.append(f"review-only scope disclosure lost: {case}")
@@ -232,6 +242,14 @@ def check():
             matrix.count("post-fix passes") != 6 or
             "overall status=0" not in matrix):
         errors.append("#11320 archived kernel-netns pre/post matrix incomplete")
+    appicons = HERE / "candidates/11324/main.patch"
+    if touched_files(appicons) != {"qubesappmenus/__init__.py", "qubesappmenus/tests.py"}:
+        errors.append("#11324 candidate touches more than the icon function and its tests")
+    for tree, post in (("main", "24 passed"), ("release4.3", "16 passed"), ("pr81", "42 passed")):
+        prelog = (HERE / f"candidates/11324/logs/v2-{tree}-prefix-pytest.log").read_text()
+        postlog = (HERE / f"candidates/11324/logs/v2-{tree}-postfix-pytest.log").read_text()
+        if "3 failed" not in prelog or post not in postlog:
+            errors.append(f"#11324 real-function pre/post logs incomplete: {tree}")
     for branch, old, new in (
         ("main", "6 failed, 101 passed, 2 xfailed", "107 passed, 2 xfailed"),
         ("r43", "6 failed, 83 passed, 1 skipped, 2 xfailed", "89 passed, 1 skipped, 2 xfailed"),

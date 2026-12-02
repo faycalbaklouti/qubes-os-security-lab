@@ -23,6 +23,7 @@ class TriageIndexTests(unittest.TestCase):
         cases = (
             ("third-pass", "03-qubes-core-admin-firewall-restore-devices.patch", "03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch"),
             ("third-pass", "05-qubes-core-agent-linux-firewall-and-nftables.patch", "05-UNSAFE-qubes-core-agent-linux-firewall-and-nftables.patch"),
+            ("third-pass", "08-qubes-desktop-linux-common-appicons-traversal.patch", "08-INCOMPLETE-qubes-desktop-linux-common-appicons-traversal.patch"),
             ("fourth-pass", "10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch", "10-UNSAFE-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch"),
             ("fourth-pass", "16-linux-xen-netback-mcast-xdp-hash-fixes.patch", "16-UNSAFE-linux-xen-netback-mcast-xdp-hash-fixes.patch"),
             ("fourth-pass", "17-linux-xen-pciback-and-scsiback-fixes.patch", "17-UNSAFE-linux-xen-pciback-and-scsiback-fixes.patch"),
@@ -62,12 +63,16 @@ class TriageIndexTests(unittest.TestCase):
             "11318/main.patch": "117a58efd853706dfbe9be9da03bc4b4dabe115dc157f591405ef3e90ee592d8",
             "11318/release4.3.patch": "aa3e07f6f00cd077a85e11766efd610f128cce1eb05c255b1c9a872c4c105ada",
             "11320/guard.patch": "e37ff1bc97996c400a3cc8c4694da50ef457f862f0c3d43939c5755010dff9c7",
+            "11324/main.patch": "8e758f567ad6dc4c6698d50212b6d712a93a9851ece525341341c5d765d0e2d2",
+            "11324/release4.3.patch": "ba45ca769d1ebeadc0137b5e7d76171ce2931873de7775456755c7a8e80cc40e",
         }
         for name, sha in hashes.items():
             with self.subTest(name=name):
                 self.assertEqual(hashlib.sha256((candidates / name).read_bytes()).hexdigest(), sha)
         self.assertEqual(touched_files(candidates / "11320/guard.patch"),
                          {"network/qubes-ipv4.nft", "network/qubes-ipv6.nft"})
+        self.assertEqual(touched_files(candidates / "11324/main.patch"),
+                         {"qubesappmenus/__init__.py", "qubesappmenus/tests.py"})
         stdout = (candidates / "11320/logs/10-run-all.txt").read_text()
         self.assertEqual(stdout.count("pre-fix fails exactly as expected"), 6)
         self.assertEqual(stdout.count("post-fix passes"), 6)
