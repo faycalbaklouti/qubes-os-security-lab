@@ -16,7 +16,7 @@ When you tighten `qvm-firewall` rules on a running qube — or when a temporary 
 | **Independent reviewers** | Hunter [`h12-net-fw-whonix`](../../verification/adversarial-review/third-pass/h12-net-fw-whonix-result.json) -> Opposite-family verifier [`v12-net-fw-whonix`](../../verification/adversarial-review/third-pass/v12-net-fw-whonix-verdict.json) (`CONFIRMED_QSB`, `MEDIUM` for both `H12-01` and `H12-02`) |
 | **Reproducers** | [`reproducers/H12-01-to-04-firewall-nftables/test_c2_and_c4.py`](../../reproducers/H12-01-to-04-firewall-nftables/test_c2_and_c4.py), [`test_firewall_bugs.py`](../../reproducers/H12-01-to-04-firewall-nftables/test_firewall_bugs.py), [`verify_netfilter_invariants.py`](../../reproducers/H12-01-to-04-firewall-nftables/verify_netfilter_invariants.py) |
 | **Trace** | [`12-live-firewall-runtime-tightening-port-string-and-icmp.txt`](../../traces/12-live-firewall-runtime-tightening-port-string-and-icmp.txt) ([`.cast`](../../traces/12-live-firewall-runtime-tightening-port-string-and-icmp.cast)) |
-| **Verified patch** | [`05-qubes-core-agent-linux-firewall-and-nftables.patch`](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) ([`verification.log`](../../patches/third-pass/verification.log)) |
+| **Verified patch** | [WITHDRAWN patch 05 — DO NOT APPLY](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) ([`verification.log`](../../patches/third-pass/verification.log)) |
 | **Master ledger** | [`08-third-pass-deep-hunt-ledger.md`](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) |
 
 *(Sibling opt-in IPv6 finding `H12-03` fixed in the same patch is documented in [`24-MEDIUM-OPTIN-ipv6-nexthdr-padn-firewall-bypass.md`](../02-outside-threat-model-worth-fixing/24-MEDIUM-OPTIN-ipv6-nexthdr-padn-firewall-bypass.md).)*
@@ -91,7 +91,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 reproducers/H12-01-to-04-firewall-nftables/tes
 PYTHONDONTWRITEBYTECODE=1 python3 reproducers/H12-01-to-04-firewall-nftables/verify_netfilter_invariants.py
 ```
 
-Verified patch results in [`verification.log`](../../patches/third-pass/verification.log) for [`05-qubes-core-agent-linux-firewall-and-nftables.patch`](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) (`git apply --check` / `git am` clean against `573c5c057134`):
+Verified patch results in [`verification.log`](../../patches/third-pass/verification.log) for [WITHDRAWN patch 05 — DO NOT APPLY](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) (`git apply --check` / `git am` clean against `573c5c057134`):
 - `test_h12_01_integer_port_range_comparison` & `test_h12_02_portless_conntrack_and_dnat_dns`: **PRE-FIX FAIL (`rc=1`) -> POST-FIX PASS (`rc=0`)**
 - Upstream `qubesagent.test_firewall`: **`22/22` OK**
 
@@ -127,7 +127,7 @@ Alternatively, restarting the qube (or disconnecting and reconnecting its NetVM)
 
 ### Fix summary
 
-[`05-qubes-core-agent-linux-firewall-and-nftables.patch`](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) updates `qubesagent/firewall.py` to:
+[WITHDRAWN patch 05 — DO NOT APPLY](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) updates `qubesagent/firewall.py` to:
 - Convert `con_dport` and `rule['dstports']` bounds to `int` in `is_blocked()`.
 - Retain portless connections (`dport=None`) and numeric protocol numbers for `unknown <num>` entries in `conntrack_get_connections()`, stopping at the second `src=` (reply tuple).
 - Omit `--dport` in `conntrack_drop()` when `con[2] is None`.

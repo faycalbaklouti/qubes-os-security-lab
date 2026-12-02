@@ -5,7 +5,7 @@
 
 > **Updated 2 December 2026 (fourth review pass — Ring -1 Xen, QEMU stubdomain & Ring-0 Linux memory-corruption audit).** Six originally ranked fourth-pass groups (**Sections 0A to 0F**) are listed first. Many are source/model candidates, not confirmed default-install exploits; the listed source-based settings are **not all live-verified mitigations** (`xen_netback.max_queues=1 provides_xdp_headroom=0 hash_cache_size=0`, `qvm-features sys-net/sys-usb video-model none`, `spec-ctrl=eager-fpu=1`, `vcpus 1`, disposable USB/block isolation) plus links to proposed changes in `patches/fourth-pass/` (application checks do not prove a deployed fix). All third-pass (Sections 1 to 7) and second-pass / VPN guide sections (Sections 8 to 15) remain intact below.
 
-> **URGENT PATCH WARNING (2 December 2026):** Prior links to [core-admin patch 03](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) and [NetVM patch 05](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) and [netback patch 16](../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch) now lead to **withdrawal notices, not applicable fixes**. Patch 03 risks `qubesd` startup and does not fix firewall expiration; patch 16 deletes a kernel header and can deadlock a reader. [Details and archived bytes](../patches/WITHDRAWN.md). **Do not install either old diff.**
+> **URGENT PATCH WARNING (2 December 2026):** Prior links to [core-admin patch 03](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) and [WITHDRAWN patch 05 — DO NOT APPLY](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) and [netback patch 16](../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch) now lead to **withdrawal notices, not applicable fixes**. Patch 03 risks `qubesd` startup and does not fix firewall expiration; patch 16 deletes a kernel header and can deadlock a reader. [Details and archived bytes](../patches/WITHDRAWN.md). **Do not install either old diff.**
 
 > **ADDITIONAL WITHDRAWALS:** Fourth-pass patches [10](../patches/fourth-pass/10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch), [17](../patches/fourth-pass/17-linux-xen-pciback-and-scsiback-fixes.patch), [22](../patches/fourth-pass/22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch), [24](../patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch), and [25](../patches/fourth-pass/25-qubes-core-qrexec-daemon-oob-and-null-deref.patch) are **also not usable patches**. Patch 25 is especially unsafe: a failed policy evaluation may be treated as ALLOW. See [withdrawal reasons](../patches/WITHDRAWN.md).
 
@@ -524,7 +524,7 @@ sudo chmod +x /rw/config/qubes-firewall-user-script
 sudo /rw/config/qubes-firewall-user-script
 ```
 
-To also enforce `iifgroup 2` directly inside `prerouting` `dnat-dns` rules (`network/qubes-setup-dnat-to-ns`), apply [`patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch`](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) (the `custom-forward` drop rule above already prevents any DNATed upstream packet from forwarding out into a tunnel or uplink).
+To also enforce `iifgroup 2` directly inside `prerouting` `dnat-dns` rules (`network/qubes-setup-dnat-to-ns`), apply [WITHDRAWN patch 05 — DO NOT APPLY](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) (the `custom-forward` drop rule above already prevents any DNATed upstream packet from forwarding out into a tunnel or uplink).
 
 ### Verify After Mitigation
 
@@ -584,7 +584,7 @@ In **dom0** (or directly inside `sys-firewall`):
 qvm-run -p -u root "$NETVM" "conntrack -L -s $IP 2>/dev/null || true"
 ```
 
-No disallowed TCP, UDP, ICMP, GRE, or DNS flows for `<qube-ip>` should remain active. Permanent fix: [`patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch`](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch).
+No disallowed TCP, UDP, ICMP, GRE, or DNS flows for `<qube-ip>` should remain active. Permanent fix: [WITHDRAWN patch 05 — DO NOT APPLY](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch).
 
 ---
 
