@@ -19,6 +19,8 @@ Because Qubes' nftables `forward`, `postrouting`, and `dnat-dns` rules fail to r
 | **Verified patch** | [WITHDRAWN patch 05 — DO NOT APPLY](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) ([`verification.log`](../../patches/third-pass/verification.log)) |
 | **Master ledger** | [`08-third-pass-deep-hunt-ledger.md`](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) |
 
+> **BROAD RULE WARNING:** The lab's temporary `iifgroup != 2 ct state new drop` blocked its dummy-tunnel test but also blocks permitted group-0 container/hotspot forwarding. Upstream deliberately uses `forward { policy accept; }` to support such local interfaces; physical NICs in `sys-net` are group 0, while a Qubes-managed Xen uplink configured by `setup-ip` is group 1. Do **not** deploy the old copy-paste script or the withdrawn `policy drop` patch as a universal fix.
+
 ## How a Qubes OS user is affected
 
 A core reason Qubes OS separates `sys-net`, `sys-firewall`, and downstream VPN ProxyVMs (`sys-vpn`) into distinct qubes is so that a compromised `sys-net` or `sys-firewall` cannot break into a downstream VPN enclave or impersonate traffic originating from inside the VPN.
@@ -42,7 +44,7 @@ nft list chain ip qubes forward
 nft list chain ip qubes dnat-dns
 ```
 
-You are affected if `chain forward` shows `policy accept;` with no `iifgroup 2 accept` (and `policy drop;`), and `chain dnat-dns` rules lack `iifgroup 2`.
+These output lines show the intentionally permissive base forwarding design, not that every machine is vulnerable. Also check `ip -d link show eth0` on a Qubes-managed ProxyVM to confirm `group 1`; physical `sys-net` NICs and container bridges normally remain group 0. [Trace 13](../../traces/13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt) only exercised `sys-net` → `sys-firewall` with a dummy tunnel.
 
 ## Reproducer & Verification
 
@@ -115,20 +117,9 @@ Verified patch results in [`verification.log`](../../patches/third-pass/verifica
 - `test_h12_04_nft_forward_policy_drop_and_iifgroup2`: **PRE-FIX FAIL (`rc=1`) -> POST-FIX PASS (`rc=0`)**
 - Kernel `netns` E2E: **PRE-FIX `upstream_vpn_leaked=1, upstream_dnat_leaked=1` -> POST-FIX `0 / 0`, `legit_appvm_ping_rc=0`**
 
-## Immediate Workaround
+## Workaround status — do not copy the broad lab rule
 
-Inside every VPN ProxyVM (`sys-vpn`), `sys-firewall`, and `sys-net`, add a persistent hook in `/rw/config/qubes-firewall-user-script` (marked executable with `chmod +x`) to drop new forwarded connections arriving from non-`vif*` interfaces:
-
-```bash
-#!/bin/sh
-# /rw/config/qubes-firewall-user-script
-nft flush chain ip qubes custom-forward 2>/dev/null || true
-nft add rule ip qubes custom-forward iifgroup != 2 ct state new counter drop 2>/dev/null || true
-nft flush chain ip6 qubes custom-forward 2>/dev/null || true
-nft add rule ip6 qubes custom-forward iifgroup != 2 ct state new counter drop 2>/dev/null || true
-```
-
-Run `/rw/config/qubes-firewall-user-script` immediately and verify with `nft list chain ip qubes custom-forward`. *(Note: blocking upstream `10.139.1.1:53` `dnat-dns` in `prerouting` also benefits from the patched `network/qubes-setup-dnat-to-ns`, though the `custom-forward` drop rule above prevents any DNATed upstream packet from forwarding out to a tunnel or uplink.)*
+**No universal safe zero-rebuild workaround has been verified for stock Qubes, VPN ProxyVMs, container bridges and hotspots together.** The lab used an ephemeral `iifgroup != 2 ct state new drop` to show that *its particular* upstream flow could be blocked; this broad rule can break intentionally supported group-0 forwarding and is **not** a recommended `/rw/config/qubes-firewall-user-script`. The original combined source patch 05 is [WITHDRAWN](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch). A narrow `iifgroup 1`-only candidate has passed real packet tests in an isolated host network namespace, **not** a patched Qubes VM. Before deploying a site-specific rule, verify interface groups and capture both zero undesired packets and successful legitimate VPN/container/DNS traffic.
 
 ## Technical Details
 
@@ -144,8 +135,6 @@ Run `/rw/config/qubes-firewall-user-script` immediately and verify with `nft lis
 
 During the migration from legacy `iptables` to `nftables`, forwarding rules were split between `table ip/ip6 qubes` (base networking) and `table ip/ip6 qubes-firewall` (per-qube rules). Legacy `network/iptables` enforced `:FORWARD DROP` and accepted only `-i vif+` (while dropping `-i vif+ -o vif+`). In `nftables`, `qubes-firewall` explicitly accepted `meta iifname != "vif*"` on the assumption that `table ip/ip6 qubes` would drop non-`vif*` ingress, while `qubes-ipv4.nft` and `qubes-ipv6.nft` left `chain forward` on `policy accept` and only dropped `oifgroup 2`. As a result, any NEW packet entering on `eth0` or `wlan0` (`iifgroup != 2`) and routing out any non-`vif*` interface (`wg0`, `tun0`, or another NIC) is accepted by both chains and masqueraded by `postrouting`.
 
-### Fix summary
+### Fix status
 
-[WITHDRAWN patch 05 — DO NOT APPLY](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) restores the legacy fail-closed invariant:
-- Changes `chain forward` in `network/qubes-ipv4.nft` and `network/qubes-ipv6.nft` to `policy drop;` and appends `iifgroup 2 accept` after `oifgroup 2 counter drop` (preserving `jump custom-forward` overrides at the top of the chain).
-- Prepends `iifgroup 2 ` to all `dnat-dns` rules generated by `network/qubes-setup-dnat-to-ns`.
+The old [patch 05 is WITHDRAWN — DO NOT APPLY](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch). Its broad `policy drop` + `iifgroup 2 accept` reverts intentional container/hotspot forwarding, and its DNS drop changes narrow an existing rule. The real live result is the temporary manual-rule **3 → 0 dummy-tunnel packet counter**, not a verified Qubes source fix or all-VPN leak proof. A split Xen-uplink `iifgroup 1` proposal is under review with host-kernel netns tests; it does not cover physical `sys-net` group-0 NICs, IPv6-only uplinks left in group 0, or a complete VPN traffic policy.

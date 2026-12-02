@@ -492,50 +492,19 @@ Confirm the stale `action=accept` line is gone and QubesDB matches `qvm-firewall
 
 ## 6. Upstream NetVM packet injection into ProxyVM tunnels (`H12-04`)
 
-**What happens.** Stock `qubes-ipv4.nft` and `qubes-ipv6.nft` leave `chain forward` on `policy accept;` with only `oifgroup 2 counter drop` and no `iifgroup 2` check (and `dnat-dns` rules omit `iifgroup 2`). A compromised upstream NetVM (`sys-net` or `sys-firewall`) can route arbitrary new packets through a downstream VPN ProxyVM's `eth0` straight into its VPN tunnel (`wg0`/`tun0`), NAT-masqueraded as the VPN ProxyVM itself ([Trace 13](../traces/13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt)). Downstream AppVMs behind a ProxyVM stay protected by `oifgroup 2 drop`, and `sys-whonix` is not affected. Full explanation: [nftables forward `iifgroup 2` advisory](01-in-qubes-threat-model-qsb/06-MEDIUM-nftables-forward-missing-iifgroup2-vpn-injection.md).
+**Observed, limited result:** In a test topology, upstream `sys-net` sent three packets through `sys-firewall` into a **dummy** tunnel interface. A temporary `iifgroup != 2 ct state new drop` rule reduced that test counter to zero ([Trace 13](../traces/13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt)). **Do not copy that broad rule into a normal NetVM.** It also drops group-0 container bridges and hotspot forwarding, which upstream intentionally permits. The combined [patch 05 is withdrawn](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch); no live-tested replacement package exists.
 
-### Am I affected?
-
-Run this read-only check inside **each VPN ProxyVM (`sys-vpn`), `sys-firewall`, and `sys-net`**:
+**Am I affected?** These **read-only scope checks** identify the relevant topology but do not prove a VPN leak:
 
 ```bash
-rpm -q qubes-core-agent-networking
-sudo nft list chain ip qubes forward
-sudo nft list chain ip qubes dnat-dns
+# Inside your user-created VPN ProxyVM, not in dom0:
+nft list chain ip qubes forward
+ip -d link show eth0
 ```
 
-You are affected if `chain forward` shows `policy accept;` with no `iifgroup 2` restriction, and `chain dnat-dns` rules omit `iifgroup 2`.
+The candidate narrow `iifgroup 1` rule applies only when the **Qubes-managed Xen uplink** was assigned interface group 1 (normally a ProxyVM with an IPv4 uplink). Physical NICs inside `sys-net` and container/hotspot bridges normally have group 0; IPv6-only uplinks without IPv4 setup can stay group 0. No source patch was installed in the live Qubes lab for this report. DNS rules, local resolvers, established traffic, and custom forwarding require separate tests.
 
-### Immediate Workaround
-
-Inside each VPN ProxyVM (`sys-vpn`), `sys-firewall`, and `sys-net`, drop new forwarded connections arriving from non-`vif*` interfaces via `/rw/config/qubes-firewall-user-script` (note that `ip qubes forward` and `ip6 qubes forward` both execute `jump custom-forward` as their very first rule):
-
-```bash
-# Inside sys-vpn / sys-firewall / sys-net:
-# (If you already have custom rules in /rw/config/qubes-firewall-user-script, merge these nft add rule lines instead of overwriting.)
-sudo tee /rw/config/qubes-firewall-user-script >/dev/null <<'EOF'
-#!/bin/sh
-nft flush chain ip qubes custom-forward 2>/dev/null || true
-nft add rule ip qubes custom-forward iifgroup != 2 ct state new counter drop 2>/dev/null || true
-nft flush chain ip6 qubes custom-forward 2>/dev/null || true
-nft add rule ip6 qubes custom-forward iifgroup != 2 ct state new counter drop 2>/dev/null || true
-EOF
-sudo chmod +x /rw/config/qubes-firewall-user-script
-sudo /rw/config/qubes-firewall-user-script
-```
-
-To also enforce `iifgroup 2` directly inside `prerouting` `dnat-dns` rules (`network/qubes-setup-dnat-to-ns`), apply [WITHDRAWN patch 05 — DO NOT APPLY](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) (the `custom-forward` drop rule above already prevents any DNATed upstream packet from forwarding out into a tunnel or uplink).
-
-### Verify After Mitigation
-
-Inside the ProxyVM / `sys-vpn` / `sys-firewall`:
-
-```bash
-sudo nft list chain ip qubes custom-forward
-sudo nft list chain ip6 qubes custom-forward
-```
-
-Both chains must show `iifgroup != 2 ct state new counter packets ... drop`. Verified live in [Trace 13](../traces/13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt): upstream `sys-net` -> `wg_test0` masqueraded packets dropped from `packets 3 bytes 252` to `packets 0 bytes 0`.
+**Workaround status:** There is **no safe, universally verified copy-paste workaround for every NetVM/VPN configuration**. If an administrator develops a site-specific rule, first test it in an isolated VPN qube and capture *both* blocked upstream packets and permitted downstream/container/virtual-DNS traffic. Do not flush an existing `custom-forward` chain or overwrite `/rw/config/qubes-firewall-user-script` to copy this lab experiment. The [issue triage](../verification/maintainer-triage/README.md) tracks a narrower two-rule candidate with real kernel-namespace packet tests, pending a live Qubes post-fix check.
 
 ---
 
