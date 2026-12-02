@@ -7,8 +7,8 @@ Eight unpatched Ring-0 memory-corruption defects in Linux `6.18.63`/`6.18.64` co
 | | |
 |---|---|
 | **Finding IDs** | `W2-4-01` through `W2-4-08` |
-| **Severity** | **HIGH** (local `qubes`-group → Ring-0 kernel privilege escalation / upstream Linux CVEs) |
-| **Why outside the default QSB folder** | Every `/dev/xen/*` trigger (`W2-4-01..05, 07`) requires local `qubes`-group membership inside `dom0` or a VM (no direct cross-VM untrusted guest → `dom0` path); `W2-4-08` requires `CONFIG_XEN_PRIVCMD_EVENTFD` (disabled in live Qubes `6.18.64`). Still high-priority upstream Linux kernel fixes. |
+| **Severity** | **MEDIUM / HIGH upstream** (local `/dev/xen/*` Ring-0 kernel memory safety; on default Qubes `dom0` and default Fedora AppVMs, `/etc/sudoers.d/qubes` already grants `%qubes ALL=(ALL) NOPASSWD: ALL`, so intra-VM user→kernel boundary applies only when `qubes-core-agent-passwordless-root` is removed or in hardened `sys-gui*`/`dom0`) |
+| **Why outside the default QSB folder** | Every `/dev/xen/*` trigger (`W2-4-01..05, 07`) requires local `qubes`-group membership inside `dom0` or a VM (no direct cross-VM untrusted guest → `dom0` path, and `%qubes` already has passwordless `sudo` on default Qubes installs); `W2-4-08` requires `CONFIG_XEN_PRIVCMD_EVENTFD` (disabled in live Qubes `6.18.64`). Still important upstream Linux kernel fixes. |
 | **Packages / Versions tested** | `kernel-6.18.64-1.qubes.fc41.x86_64` (`CONFIG_XEN_PV_DOM0=y`, `CONFIG_FIND_NORMAL_PAGE=y`, `CONFIG_XEN_GNTDEV_DMABUF=y`, `CONFIG_PANIC_ON_OOPS=y`, `CONFIG_DEBUG_LIST=y`); Linux `6.18.63` source |
 | **Proof method** | Line-by-line hostile verification (`v-w2-linux`), live `6.18.64` `objdump` disassembly of `xen-gntalloc.ko`, `xen-gntdev.ko`, `xen-evtchn.ko`, `xen-privcmd.ko`, and 9 ASan/UBSan/TSan pre-fix FAIL → post-fix PASS regression harnesses ([Trace 21](../../traces/21-asan-linux-61864-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.txt)) |
 | **Defensive tests** | [`reproducers/fourth-pass/linux-dom0-xen-core/`](../../reproducers/fourth-pass/linux-dom0-xen-core/) |

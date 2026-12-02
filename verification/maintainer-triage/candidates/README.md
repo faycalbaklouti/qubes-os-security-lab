@@ -1,6 +1,6 @@
 # Maintainer review packets: tested scope, not approved fixes
 
-**2 December 2026.** These are *review-only* candidates linked to existing upstream issues. Their old combined patches remain withdrawn; no Qubes OS 4.3.2 package carrying either candidate has been installed or given a live post-fix packet test. The preserved lab dom0 is unresponsive on both verified transports. A refused/unavailable Fable review is **not** a completed adversarial pass. No Qubes security-team request or upstream PR is implied.
+**2 December 2026.** These are *review-only* candidates linked to existing upstream issues. Their old combined patches remain withdrawn; no Qubes OS 4.3.2 package carrying these candidates has been installed or given a live post-fix packet test (live `dom0` and `fc44` package freshness against `latest + security-testing` was verified on 2 December 2026 before AWS host SSH went offline). A refused/unavailable Fable review is **not** a completed adversarial pass. No Qubes security-team request or upstream PR is implied.
 
 | Issue | Actual pre-fix effect | New source-bound result | Still needed |
 |---|---|---|---|

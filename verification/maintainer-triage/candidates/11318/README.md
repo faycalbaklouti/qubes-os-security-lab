@@ -1,6 +1,6 @@
 # Review-only candidate: save inherited firewall for new disposables (#11318)
 
-**Status: NOT a verified installed fix or an approval-seeking PR.** The named-disposable **pre-fix** HTTP leak after restarting `qubesd` is recorded in [Trace 10](../../../../traces/10-live-named-disposable-firewall-after-qubesd-restart.txt). The patch below has an offline, real `qubes.xml` + `firewall.xml` save/close/reload test that fails before and passes after. The lab dom0 is currently unreachable, so **no patched Qubes OS 4.3.2 package was installed or retested with packets**. Pre-existing disposables whose `firewall.xml` is already missing are not repaired by this code. Independent Fable review was not completed.
+**Status: NOT a verified installed fix or an approval-seeking PR.** The named-disposable **pre-fix** HTTP leak after restarting `qubesd` is recorded in [Trace 10](../../../../traces/10-live-named-disposable-firewall-after-qubesd-restart.txt). The patch below has an offline, real `qubes.xml` + `firewall.xml` save/close/reload test that fails before and passes after, **plus an open `expire=` timer cleanup blocker on deleted unnamed DispVMs caught in review**. Live `dom0` `qubes-core-dom0-4.3.53-1.fc41` freshness was verified on 2 December 2026 before AWS host SSH went offline, so **no patched Qubes OS 4.3.2 package was installed or retested live with packets**. Pre-existing disposables whose `firewall.xml` is already missing are not repaired by this code. Independent Fable review was not completed.
 
 ## Changes and exact bases
 
