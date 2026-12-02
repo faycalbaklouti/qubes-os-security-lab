@@ -90,5 +90,5 @@ All Qubes OS 4.3.2 systems ship C `/usr/sbin/xenstored` (`xen-runtime-4.19.6-6.f
 
 ## Workaround, fix, and verification
 
-- **Immediate workaround (Qubes OS 4.3.2):** No urgent workaround is required on default Qubes OS 4.3.2 beyond avoiding manual `xl destroy <hvm>` races while an HVM guest is performing a soft reset. On unmodified upstream Xen 4.19 hosts running C `xenstored` with HVM Mini-OS stubdomains, switch to `oxenstored` or apply the patch below.
+- **Immediate workaround (Qubes OS 4.3.2):** No urgent workaround is required on default Qubes OS 4.3.2 beyond avoiding manual `xl destroy <hvm>` races while an HVM guest is performing a soft reset. On unmodified upstream Xen 4.19 hosts running C `xenstored` with HVM Mini-OS stubdomains, switch to `oxenstored` until a safe upstream C `xenstored` patch is available.
 - **Fix status:** The previously claimed [patch 10 is WITHDRAWN](../../patches/fourth-pass/10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch). Its `do_release` hunk unlinks a connection (which can free its `domain` child) *before* writing `domain->conn = NULL`; that is a new potential UAF, not a safe mitigation. The separate post-fix sanitizer model in Trace 22 was **not compiled from this patch**. Do not install it; upstream Xen needs a newly reviewed, source-tested fix and explicit Qubes applicability checks.

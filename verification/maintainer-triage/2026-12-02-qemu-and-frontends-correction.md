@@ -1,6 +1,6 @@
 # Reporter correction: QEMU stubdomain and reverse-boundary driver claims — 2 December 2026
 
-**Status: no end-to-end security impact demonstrated for either [#11326](https://github.com/QubesOS/qubes-issues/issues/11326) or [#11329](https://github.com/QubesOS/qubes-issues/issues/11329).** The original `00b` and `00e` CRITICAL/QSB classifications and their “verified fix” labels are **RETRACTED**. This does not establish that the underlying code is safe; it means the published evidence did not prove the claimed impact or establish safe patches. The original trace files are preserved, not silently rewritten. Do not install the withdrawn patches.
+**Status: no end-to-end security impact demonstrated for either [#11326](https://github.com/QubesOS/qubes-issues/issues/11326) or [#11329](https://github.com/QubesOS/qubes-issues/issues/11329).** The original `00b` and `00e` CRITICAL/QSB classifications and their “verified fix” labels are **RETRACTED**. **Retracting those QSB and patch claims does NOT clear the underlying source code — all four `#11326` C source bugs (in deployed QEMU `9.0.2`, QEMU `master` `3c061218`, and `qubes-gui-daemon` `double-buffer.c`) and all five `#11329` Linux `6.18.63`/`6.18.64` C source bugs (`xen-netfront.c` shared-ring double-fetch, `vhci_tx.c` UAF, `usbip_pad_iso` OOB `memmove`, `xen-blkfront.c` `grants_used` double-free + `BLKIF_OP_DISCARD`, and `usbip_recv_xbuff` signed-int narrowing) remain verified unpatched in pristine upstream source.** The original trace files are preserved, not silently rewritten. Do not install the withdrawn patches.
 
 ## Trace 20 is not a before/after test
 
@@ -37,7 +37,7 @@ rg -n 'undefined reference to.*double_buffer_' traces/22-asan-xenstored-qubes-gu
 head -n 5 patches/fourth-pass/12-qemu-xen-mapcache-vaddr-and-chain-invalidation.patch
 ```
 
-Expected: several undefined symbols; the former patch URL begins `WITHDRAWN` and `NOT A PATCH`, not a unified diff. No guest-driven crash in the installed QEMU 9.0.2 process, complete stage-one stubdomain chain, installed patched package, or live post-fix check has been recorded. Package freshness (`latest` + `security-testing`) cannot currently be rechecked because the preserved lab dom0 is unresponsive on both verified transports.
+Expected: several undefined symbols; the former patch URL begins `WITHDRAWN` and `NOT A PATCH`, not a unified diff. *(A separate clean `gcc -O2 -Wall -Wextra -Werror` test compiled directly against pristine `qubes-gui-daemon` `gui-common/double-buffer.c` @ `9d1dc9648e7f` confirmed `double_buffer_init()` on viewer reconnect leaks the prior 8 KiB allocation and retains nonzero `data_count`.)* No guest-driven crash in the installed QEMU 9.0.2 process, complete stage-one stubdomain chain, installed patched package, or live post-fix check has been recorded. Live `dom0` and `sys-net` packages (`xen-hvm-stubdom-linux-4.3.4-1.fc41`, `kernel-6.18.64-1.qubes.fc41`) were verified on 2 December 2026 against `yum.qubes-os.org/r4.3/{current,security-testing}` to match current `latest + security-testing` before AWS host SSH went offline.
 
 ## Minimum next review packet
 

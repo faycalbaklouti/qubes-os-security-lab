@@ -23,24 +23,24 @@ The commands below do not intentionally add an `allow` rule, but configuration c
 
 | Section | Applies to you if | Immediate zero-rebuild workaround? |
 |---|---|---|
-| [0A. `xen-netback` Ring-0 double-free, infinite loop & kernel panic (`M4-01`, `M4-03`, `M4-04`)](#0a-xen-netback-ring-0-double-free-infinite-loop--kernel-panic-m4-01-m4-03-m4-04) | Installations using 2-queue `xen-netback` in a NetVM; only `M4-01` has a live pre-fix panic trace | **Source-based exposure reduction, NOT a proven full mitigation:** the three module settings below require a NetVM restart; no full post-fix/mitigation run has been recorded |
-| [0B. `sys-net`/`sys-usb` → Stubdom QEMU (`QSTUB-01`, `QSTUB-03`) + Ring -1 Xen `ioreq` P2M UAF (`XEN-419-M5-01`)](#0b-sys-netsys-usb--stubdom-qemu-qstub-01-qstub-03--ring--1-xen-ioreq-p2m-uaf-xen-419-m5-01) | Everyone with HVM `sys-net` or `sys-usb` | **Unverified source-based exposure reduction:** disabling emulated VGA may remove one proposed QEMU code path, but no guest-to-stubdom before/after or full-chain closure was observed. Changing system-qube video needs a recovery plan; Xen/QEMU patches remain unbuilt. |
-| [0C. Reverse Qubes boundary: `sys-net`/`sys-firewall`/`sys-usb` → `personal`/`work`/`vault` Ring 0 (`W2-6-01`..`05`)](#0c-reverse-qubes-boundary-sys-netsys-firewallsys-usb--personalworkvault-ring-0-w2-6-0105) | Anyone using `qvm-usb`, `qvm-block`, or networked AppVMs | **General isolation advice, not a verified fix for these candidates:** avoid attaching untrusted USB/block devices to high-trust qubes and test in a disposable VM first. The reported netfront/USB/block exploit paths are source/model only and patches are not deployed. |
+| [0A. `xen-netback` Ring-0 double-free, infinite loop & kernel panic (`M4-01`, `M4-03`, `M4-04`)](#0a-xen-netback-ring-0-double-free-infinite-loop--kernel-panic-m4-01-m4-03-m4-04) | Installations using 2-queue `xen-netback` in a NetVM; only `M4-01` has a live pre-fix panic trace | **Partial source-based exposure reduction (`M4-01`/`M4-04` only, NOT `M4-03`):** load-time `max_queues=1` and `hash_cache_size=0` require a NetVM restart (`provides_xdp_headroom=0` does **not** disable `M4-03`); no live post-mitigation run recorded |
+| [0B. Retracted QEMU stubdomain stage (`QSTUB-01` / `03`) & separate Xen `ioreq` UAF (`XEN-419-M5-01`)](#0b-retracted-qemu-stubdomain-stage-qstub-01--03) | Everyone with HVM `sys-net` or `sys-usb` | **No verified runtime workaround:** the QEMU Stage-1 chain is retracted (narrower QEMU 9.0.2 source bugs remain open); the separate Xen `M5-01` UAF requires a hypervisor patch (`video-model none` is untested; do not disable stubdomains). |
+| [0C. Retracted reverse-boundary frontend claims (`W2-6-01`..`05`)](#0c-retracted-reverse-boundary-frontend-claims-w2-6-0105) | Anyone using `qvm-usb`, `qvm-block`, or networked AppVMs | **General isolation advice, not a verified fix:** avoid attaching untrusted USB/block devices to high-trust qubes. Five Linux 6.18.64 frontend source bugs remain open, while Trace 20 (`-DFIXED=0`) and patches 18–21 are withdrawn. |
 | [0D. Ring -1 Xen `vcvtps2ph` `#NM` panic on AMD (`XEN-419-W22-04`) & `vcpu_time` 32 B UAF (`XEN-419-W22-01`)](#0d-ring--1-xen-vcvtps2ph-nm-panic-on-amd-xen-419-w22-04--vcpu_time-32-b-uaf-xen-419-w22-01) | Everyone on AMD CPUs (`W22-04`) or running `>= 2`-vCPU untrusted qubes (`W22-01`) | **Unverified hardware-dependent candidates, NOT a full mitigation:** eager-FPU Xen boot flags or reducing vCPUs may change the proposed code paths but were not tested on the claimed AMD hardware or with an actual guest-triggered panic; changing GRUB can risk boot failure. |
-| [0E. Other Ring -1 Xen hypervisor bugs (`XEN-419-M5-02`, `W2-1-01`, `W2-1-02`, `W22-02`, `M5-03`, `W2-1-03`)](#0e-other-ring--1-xen-hypervisor-bugs-xen-419-m5-02-w2-1-01-w2-1-02-w22-02-m5-03-w2-1-03) | Everyone running unpatched `xen-hypervisor-4.19.6-6` | **No full runtime workaround** — review proposed Xen patches `02`, `04`–`09` (not rebuilt or live-tested) in `patches/fourth-pass/` |
-| [0F. Local setuid/driver hardening (no privilege escalation demonstrated)](#0f-local-qubes-group-lpes-usrbinqubes-guid-m2-01--devxen-w2-4-0108) | Opt-in `sys-gui*` or hardened multi-user dom0 | Keep untrusted accounts out of group `qubes`; **no root escalation was demonstrated** for `M2-01`; patch `26` is the source-tested cardinal-overflow fix (patch `23` is pacat-only), while patch `22` is separate Linux hardening |
+| [0E. Other Ring -1 Xen hypervisor bugs (`XEN-419-M5-02`, `W2-1-01`, `W2-1-02`, `W22-02`, `M5-03`, `W2-1-03`)](#0e-other-ring--1-xen-hypervisor-bugs-xen-419-m5-02-w2-1-01-w2-1-02-w22-02-m5-03-w2-1-03) | Everyone running unpatched `xen-hypervisor-4.19.6-6` | **No full runtime workaround** — source bugs verified in Xen 4.19.6; proposed patches `02`, `04`–`09` apply to snapshots only (not built or live-tested) |
+| [0F. Local setuid/driver hardening (no privilege escalation demonstrated)](#0f-local-qubes-group-hardening-usrbinqubes-guid-m2-01--devxen-w2-4-0107) | Opt-in `sys-gui*`, passwordless-root-disabled VMs, or hardened multi-user `dom0` | Default Qubes `dom0` and default Fedora AppVMs already grant `%qubes ALL=(ALL) NOPASSWD: ALL` in `/etc/sudoers.d/qubes`; keep untrusted accounts out of group `qubes` in hardened setups; patch `26` is source-tested only (patch `22` WITHDRAWN) |
 
-### Default-install findings confirmed in the third pass
+### Third-pass findings (live default-install effects and bounded/opt-in cases)
 
 | Section | Applies to you if | What the workaround is based on |
 |---|---|---|
-| [1. dom0 kernel `xen-blkback` UAF (`H10-01`)](#1-dom0-kernel-xen-blkback-uaf-h10-01) | Everyone running Qubes OS 4.3.2 on unpatched Linux `6.18.64` (`xen-blkback`) | Live dom0 kprobe/ftrace + ASan/UBSan ([Trace 17](../traces/17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.txt)). **No runtime workaround** — kernel patch required. |
-| [2. GUI colored border bypass on `override_redirect` windows (`H03-01`)](#2-gui-colored-border-bypass-on-override_redirect-windows-h03-01) | Everyone using GUI qubes on `qubes-gui-dom0` / `qubes-gui-daemon` `4.3.18`–`4.3.19` | Exact `4.3.18` code parity + Xvfb/ASan/UBSan (`0/1264` -> `1264/1264` px, [Trace 16](../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt)). Per-VM `gui-override-redirect disabled` breaks popups; patch required for full fix. |
-| [3. Paranoid backup restore leftover tags and duplicate IP (`H05B-02` and `H05B-01`)](#3-paranoid-backup-restore-leftover-tags-and-duplicate-ip-h05b-02-and-h05b-01) | Anyone who runs `qvm-backup-restore --paranoid-mode` or has restored qubes | Live Qubes 4.3.2 proof ([Trace 14](../traces/14-live-paranoid-restore-tag-escalation-and-dup-ip.txt)): forged protected tags + colliding IP overwriting `sys-firewall` rules. Drop-in dom0 policy + cleanup checks. |
+| [1. dom0 kernel `xen-blkback` UAF (`H10-01`)](#1-dom0-kernel-xen-blkback-uaf-h10-01) | Everyone running Qubes OS 4.3.2 on unpatched Linux `6.18.64` (`xen-blkback`) | Live dom0 kprobe/ftrace on delayed test VBD + standalone C mock ([Trace 17](../traces/17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.txt)). **No runtime workaround** — kernel patch required. |
+| [2. GUI colored border bypass on `override_redirect` windows (`H03-01`)](#2-gui-colored-border-bypass-on-override_redirect-windows-h03-01) | GUI qubes on `qubes-gui-daemon` `4.3.18`–`4.3.19` (**source + Xvfb mock only; live `qubes-guid` capture pending**) | Upstream `xside.c` source bug + standalone Xvfb mock (`0/1264` -> `1264/1264` px on `200x120`, [Trace 16](../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt)). Per-VM `gui-override-redirect disabled` breaks popups; split `release4.3` patch still needed. |
+| [3. Paranoid backup restore tag filtering & duplicate IP (`H05B-02` and `H05B-01`)](#3-paranoid-backup-restore-leftover-tags-and-duplicate-ip-h05b-02-and-h05b-01) | Anyone running `qvm-backup-restore --paranoid-mode` or managing non-dom0 Admin API callers (**assisted lab observation; non-QSB**) | Manually staged + dom0-assisted [Trace 14](../traces/14-live-paranoid-restore-tag-escalation-and-dup-ip.txt) plus 3 verified upstream source bugs (`admin.py:212-220`, `dispvm.py:251-268`, `net.py:133-145`). Optional defense-in-depth dom0 policy + cleanup checks. |
 | [4. Named disposables losing inherited firewall (`H05A-01`)](#4-named-disposables-losing-inherited-firewall-h05a-01) | Anyone using named disposables (`qvm-create --class DispVM` / GUI "Create New Qube -> Disposable") from a firewalled template | Live Qubes 4.3.2 proof ([Trace 10](../traces/10-live-named-disposable-firewall-after-qubesd-restart.txt)): fails open to `0 accept` after `qubesd` restart; saving rules directly on the named disposable kept it blocked (`HTTP=000`, `0` packets). |
-| [5. Expiring firewall rules (`expire=`) surviving `qubesd` restart (`H05A-02`)](#5-expiring-firewall-rules-expire-surviving-qubesd-restart-h05a-02) | Anyone using temporary firewall access (`expire=` or GUI "Allow full access for X min") | Live Qubes 4.3.2 proof ([Trace 11](../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt)): `sys-firewall` kept `0000 = action=accept` while `qvm-firewall` hid it; re-saving/reloading closed it (`100% packet loss`). |
-| [6. Upstream NetVM packet injection into ProxyVM tunnels (`H12-04`)](#6-upstream-netvm-packet-injection-into-proxyvm-tunnels-h12-04) | Anyone running VPN ProxyVMs (`sys-vpn`), `sys-firewall`, or `sys-net` | Live Qubes 4.3.2 proof ([Trace 13](../traces/13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt)): `3` masqueraded packets injected into `wg_test0` before mitigation -> `0` after `iifgroup != 2 ct state new drop`. |
-| [7. Runtime firewall tightening leaving active TCP/UDP and ICMP/GRE flows open (`H12-01` and `H12-02`)](#7-runtime-firewall-tightening-leaving-active-tcpudp-and-icmpgre-flows-open-h12-01-and-h12-02) | Anyone tightening `qvm-firewall` on a running qube or relying on `expire=` termination | Live Qubes 4.3.2 proof ([Trace 12](../traces/12-live-firewall-runtime-tightening-port-string-and-icmp.txt)): active TCP `18080` and ICMP stream survived lockdown; flushing `conntrack` inside the NetVM closes all active flows. |
+| [5. Expiring firewall rules (`expire=`) surviving `qubesd` restart (`H05A-02`)](#5-expiring-firewall-rules-expire-surviving-qubesd-restart-h05a-02) | Anyone using temporary firewall access (`expire=` or GUI "Allow full access for X min") across `qubesd` restarts | Live Qubes 4.3.2 proof ([Trace 11](../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt)): `sys-firewall` kept `0000 = action=accept` while `qvm-firewall` hid it; re-saving/reloading closed it (`100% packet loss`). |
+| [6. Upstream NetVM packet injection into ProxyVM tunnels (`H12-04`)](#6-upstream-netvm-packet-injection-into-proxyvm-tunnels-h12-04) | Anyone running **user-created VPN/tunnel ProxyVMs** (`sys-vpn`) (**not default `sys-firewall`/`sys-net`**) | Dummy-tunnel test ([Trace 13](../traces/13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt)) + host-netns `iifgroup 1` candidate ([11320](../verification/maintainer-triage/candidates/11320/README.md)). **Do not deploy `iifgroup != 2`** (breaks group-0 containers). |
+| [7. Runtime firewall tightening leaving active ping & TCP conntrack open (`H12-01` and `H12-02`)](#7-runtime-firewall-tightening-leaving-active-tcpudp-and-icmpgre-flows-open-h12-01-and-h12-02) | Anyone tightening `qvm-firewall` on a running qube or relying on `expire=` termination | Live Qubes 4.3.2 proof ([Trace 12](../traces/12-live-firewall-runtime-tightening-port-string-and-icmp.txt)): TCP `18080` conntrack entries and an active ICMPv4 `ping` stream survived lockdown; flushing `conntrack` inside the NetVM closes active flows. |
 
 ### Community VPN guides, defense-in-depth, and second-pass workarounds
 
@@ -74,32 +74,33 @@ cat /sys/module/xen_netback/parameters/max_queues     /sys/module/xen_netback/pa
 
 These values indicate the *reported code-path prerequisites*, not proof that your machine is exploitable by all three scenarios. Only the `M4-01` pre-fix panic was observed live in a throwaway NetVM.
 
-### Candidate exposure reduction (no complete live post-mitigation test)
+### Candidate exposure reduction for `M4-01` and `M4-04` ONLY (`provides_xdp_headroom=0` does NOT block `M4-03`)
 
-The following settings are supported by source-level reasoning, **not an end-to-end measured mitigation**. They restart NetVMs and may interrupt networking. On an isolated test setup, take a snapshot and preserve existing `kernelopts` for rollback before changing them; confirm which qubes use the NetVM. In **dom0**, set the parameters only on the NetVMs you intend to test:
+> **2026-12-02 SOURCE AUDIT CORRECTION:** Earlier versions of this section included `xen_netback.provides_xdp_headroom=0` as a mitigation for `M4-03`. **That claim is FALSE and retracted:** in `drivers/net/xen-netback/xenbus.c`, `provides_xdp_headroom` is read only at line `1075` to advertise `feature-xdp-headroom` in XenStore, whereas `read_xenbus_frontend_xdp()` (`xenbus.c:398-414`, called unconditionally at lines `441` and `981`) **never checks `provides_xdp_headroom`** and still accepts a guest's `xdp-headroom = 4096`. Because `CONFIG_XEN_NETDEV_BACKEND=m` in Qubes (`xen-netback.ko`), `max_queues=1` and `hash_cache_size=0` apply at module-load time only and gate `M4-01` (`xenbus.c:741`) and `M4-04` (`hash.c:90,101,125,455`) in source, **not `M4-03`**, with no completed live post-mitigation test.
+
+On an isolated test setup, take a snapshot and preserve existing `kernelopts` for rollback before changing them; confirm which qubes use the NetVM. In **dom0**, set the two load-time parameters only on the NetVMs you intend to test:
 
 ```bash
 for vm in sys-firewall sys-net; do
   cur=$(qvm-prefs "$vm" kernelopts 2>/dev/null || true)
-  qvm-prefs "$vm" kernelopts "$cur xen_netback.max_queues=1 xen_netback.provides_xdp_headroom=0 xen_netback.hash_cache_size=0"
+  qvm-prefs "$vm" kernelopts "$cur xen_netback.max_queues=1 xen_netback.hash_cache_size=0"
 done
 ```
 
-*(Note: if `sys-firewall` is a named disposable, apply this to its disposable template `default-dvm` or via `/etc/modprobe.d/xen-netback-hardening.conf` in the NetVM template: `options xen_netback max_queues=1 provides_xdp_headroom=0 hash_cache_size=0`.)*
+*(Note: if `sys-firewall` is a named disposable, apply this to its disposable template `default-dvm` or via `/etc/modprobe.d/xen-netback-hardening.conf` in the NetVM template: `options xen_netback max_queues=1 hash_cache_size=0`.)*
 
 ### Verify After Mitigation
 
 Inside **`sys-firewall`** after restarting it:
 
 ```bash
-cat /sys/module/xen_netback/parameters/max_queues     /sys/module/xen_netback/parameters/provides_xdp_headroom     /sys/module/xen_netback/parameters/hash_cache_size
+cat /sys/module/xen_netback/parameters/max_queues     /sys/module/xen_netback/parameters/hash_cache_size
 # Expected:
 # 1
-# N
 # 0
 ```
 
-Those values verify that the options took effect, **not that every reported bug is gone**. Also check basic VM Internet/DNS/VPN traffic and obtain a complete isolated pre/post regression before asserting the workaround fixes any case. **[Patch 16 was withdrawn and must not be installed](../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch).**
+Those values verify that the load-time options for `M4-01`/`M4-04` took effect; **`M4-03` still requires a kernel patch**. Also check basic VM Internet/DNS/VPN traffic and obtain a complete isolated pre/post regression before asserting the workaround fixes any case. **[Patch 16 was withdrawn and must not be installed](../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch).**
 
 ---
 
@@ -144,9 +145,9 @@ An absent `EAGER_FPU` setting or a VM with `VCPUS >= 2` checks **proposed prereq
 
 ---
 
-## 0F. Local `qubes`-group LPEs (`/usr/bin/qubes-guid` `M2-01` & `/dev/xen/*` `W2-4-01`..`08`)
+## 0F. Local `qubes`-group hardening (`/usr/bin/qubes-guid` `M2-01` & `/dev/xen/*` `W2-4-01`..`07`)
 
-**What happens.** Setuid-root `/usr/bin/qubes-guid` (`%attr(4750,root,qubes)`) has a 2× heap overflow in `parse_cmdline_prop()` while `EUID == 0` (`M2-01`), and `/dev/xen/{gntalloc,gntdev,evtchn,privcmd}` (`0660 root:qubes`) have seven source/model-identified candidate local driver bugs, **not seven live exploit traces** (`W2-4-01`..`07`). Full details: [27 Setuid `qubes-guid`](02-outside-threat-model-worth-fixing/27-HIGH-LOCAL-qubes-guid-setuid-heap-overflow.md) and [28 Linux dom0 Xen core](02-outside-threat-model-worth-fixing/28-HIGH-LOCAL-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.md).
+**What happens.** Setuid-root `/usr/bin/qubes-guid` (`%attr(4750,root,qubes)`) has a 2× heap overflow in `parse_cmdline_prop()` while `EUID == 0` (`M2-01`), and `/dev/xen/{gntalloc,gntdev,evtchn,privcmd}` (`0660 root:qubes`) have seven source-verified local driver bugs (`W2-4-01`..`07`; `W2-4-08` is compiled out because `# CONFIG_XEN_VIRTIO is not set`). **Default-install boundary check (verified live on Qubes OS 4.3.2):** `/etc/sudoers.d/qubes` already grants `%qubes ALL=(ALL) NOPASSWD: ALL` in both default `dom0` and default Fedora AppVMs (`qubes-core-agent-passwordless-root`), so neither surface crosses a privilege boundary on default installs; they matter in opt-in `sys-gui*`, hardened multi-user `dom0`, or VMs with passwordless root removed. Full details: [27 Setuid `qubes-guid`](02-outside-threat-model-worth-fixing/27-HIGH-LOCAL-qubes-guid-setuid-heap-overflow.md) and [28 Linux dom0 Xen core](02-outside-threat-model-worth-fixing/28-HIGH-LOCAL-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.md).
 
 ### Immediate Workaround
 
@@ -221,7 +222,7 @@ qvm-features untrusted gui-override-redirect disabled
 qvm-features -D untrusted gui-override-redirect
 ```
 
-Because disabling `override_redirect` breaks normal tooltips and application menus, **only patching `qubes-gui-daemon`** with [`patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) fully closes this bug while keeping desktop apps usable.
+Because disabling `override_redirect` breaks normal tooltips and application menus, a dedicated upstream `qubes-gui-daemon` fix is needed. Note that [`patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) is an **unbuilt multi-issue `main` draft** (`mic.py` hunk does not apply to `v4.3.18`/`v4.3.19`, and `xside.c:2539-2543` still has a `g->screen_window` early return); do not deploy it on production `dom0` without splitting and live-testing it.
 
 ### Verify After Mitigation
 
@@ -231,13 +232,13 @@ In **dom0**:
 qvm-features untrusted gui-override-redirect   # should print: disabled
 ```
 
-After patching `qubes-gui-daemon` (`02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`), the Xvfb + ASan/UBSan test [`test_border_invariant.c`](../reproducers/H03-01-to-04-gui-daemon-invariants/test_border_invariant.c) confirms `1264 / 1264` red border pixels ([Trace 16](../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt)).
+*(Note: [`test_border_invariant.c`](../reproducers/H03-01-to-04-gui-daemon-invariants/test_border_invariant.c) in [Trace 16](../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt) toggles an internal mock flag on a standalone `200x120` Xvfb test window; it does not compile or test a patched `qubes-gui-daemon` binary.)*
 
 ---
 
 ## 3. Paranoid backup restore leftover tags and duplicate IP (`H05B-02` and `H05B-01`)
 
-**What happens.** When `qvm-backup-restore --paranoid-mode` finishes, it strips only `backup-restore-in-progress` and leaves `backup-restore-mgmt` and the `tag-created-vm-with` feature behind on restored qubes. A restored qube carrying those leftovers can later call `admin.vm.Create.*` to mint new qubes stamped with forged protected tags (`created-by-dom0`, `backup-restore-in-progress`, `anon-gateway`), retain full restore-time Admin API write control over them, and assign a duplicate IP address matching another qube (`10.137.0.10`). When that colliding qube starts after restore finalization, `sys-firewall`'s `/qubes-firewall/<victim_ip>/` rules are silently overwritten from `action=drop` to `action=accept` while `dom0` still displays `0 drop` ([Trace 14](../traces/14-live-paranoid-restore-tag-escalation-and-dup-ip.txt)). Full explanation: [paranoid backup restore advisory](01-in-qubes-threat-model-qsb/03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md) (and the non-QSB `net.fake-ip` validation check in [02-MEDIUM](02-outside-threat-model-worth-fixing/02-MEDIUM-paranoid-backup-restore-and-net-fake-ip-validation.md)).
+**Bounded status (2 December 2026):** `RestoreInDisposableVM` (`qubesadmin/backup/dispvm.py:170-176, 321, 368-380`) adds `backup-restore-mgmt` and `tag-created-vm-with` **only to `disp-backup-restore`**, **never** to benign restored VMs, and [Trace 14](../traces/14-live-paranoid-restore-tag-escalation-and-dup-ip.txt) manually staged those privileges on `untrusted` and manually removed `backup-restore-in-progress` in `dom0` ([bounded note](../verification/maintainer-triage/11317-bounded-restore-observation.md)). However, **three narrower upstream defense-in-depth bugs are verified in source**: (1) `85-admin-backup-restore.policy:18,21` + `finalize_tags()` (`dispvm.py:251-268`) do not block or strip `backup-restore-mgmt` / `tag-created-vm-with` if a compromised restore DispVM or crafted archive sets them onto a restored VM; (2) `AdminExtension.on_tag_add()` (`qubes/ext/admin.py:212-220`) stamps `tag-created-vm-with` tokens without checking `PROTECTED_TAG_PREFIXES`; and (3) `NetVMMixin.ip` (`qubes/vm/mix/net.py:133-145, 503-523`) allows duplicate IPs that overwrite `/qubes-firewall/<victim_ip>/` in `sys-firewall` when started. Details: [retracted QSB notice](01-in-qubes-threat-model-qsb/03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md) and [non-QSB `net.fake-ip` note](02-outside-threat-model-worth-fixing/02-MEDIUM-paranoid-backup-restore-and-net-fake-ip-validation.md).
 
 ### Am I affected?
 
@@ -463,7 +464,7 @@ The candidate narrow `iifgroup 1` rule applies only when the **Qubes-managed Xen
 
 ## 7. Runtime firewall tightening leaving active TCP/UDP and ICMP/GRE flows open (`H12-01` and `H12-02`)
 
-**What happens.** When you tighten `qvm-firewall` rules on a **running** qube — or when a temporary `expire=` rule ends — `qubes-firewall` in `sys-firewall` compares port ranges as ASCII strings instead of integers (`'2000' <= '18080'` is `False`, `'80' <= '443'` is `False`) and skips all portless protocols (ICMP, ICMPv6, GRE, IPIP, 6in4) as well as pre-DNAT virtual DNS flows (`10.139.1.1:53`). Already-established TCP/UDP flows on mismatched port ranges and active ICMP/GRE streams keep exchanging data indefinitely past the firewall lockdown ([Trace 12](../traces/12-live-firewall-runtime-tightening-port-string-and-icmp.txt)). Full explanation: [runtime firewall tightening advisory](01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md).
+**What happens.** When you tighten `qvm-firewall` rules on a **running** qube — or when a temporary `expire=` rule ends — `qubes-firewall` in `sys-firewall` compares port ranges as ASCII strings instead of integers (`'2000' <= '18080'` is `False`, `'80' <= '443'` is `False`) and skips all portless protocols (ICMP, ICMPv6, GRE, IPIP, 6in4) as well as pre-DNAT virtual DNS flows (`10.139.1.1:53`). In [Trace 12](../traces/12-live-firewall-runtime-tightening-port-string-and-icmp.txt), TCP `dport=18080` `conntrack` entries remained unflushed after a port-range drop and an active ICMPv4 `ping` stream kept receiving replies after a `0 drop` lockdown (UDP, ICMPv6, GRE/IPIP/6in4, and pre-DNAT DNS are verified in source and unit tests). Full explanation: [runtime firewall tightening advisory](01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md).
 
 ### Am I affected?
 
@@ -512,7 +513,7 @@ No disallowed TCP, UDP, ICMP, GRE, or DNS flows for the checked IP should remain
 
 ## 8. VPN qube: test for leaks and add a fail-closed kill switch
 
-> Tested live on 30 November 2026 with guides #19141 and #35168: with this setup, 0 leaked lines in `sys-net` in every tunnel-down test (traces [05](../traces/05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt) to [08](../traces/08-live-vpn-guide-19141-strict-command-line-method.txt)). Also apply [section 6](#6-upstream-netvm-packet-injection-into-proxyvm-tunnels-h12-04) inside your VPN ProxyVM to prevent an upstream NetVM from injecting packets into the tunnel.
+> Tested live on 30 November 2026 with guides #19141 and #35168: with this setup, 0 leaked lines in `sys-net` in every tunnel-down test (traces [05](../traces/05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt) to [08](../traces/08-live-vpn-guide-19141-strict-command-line-method.txt)). Also review [section 6](#6-upstream-netvm-packet-injection-into-proxyvm-tunnels-h12-04) for upstream-uplink forwarding considerations inside custom VPN ProxyVMs (note no universal copy-paste rule is verified yet).
 
 **What happens.** Several popular community guides leave gaps: DNS or ping allowed past the tunnel, a kill switch that loads late, or no protection outside the VPN qube. What each guide does and does not do: [guide audit](03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md).
 

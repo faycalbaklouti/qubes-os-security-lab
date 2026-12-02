@@ -127,7 +127,7 @@ If you need a completely offline named disposable, setting `qvm-prefs <named-dis
 - `qubes-core-admin/qubes/vm/dispvm.py:282-286` (`DispVM.include_in_backups` defaults to `not self.auto_cleanup`, so named disposables are backed up by default)
 - `qubes-core-admin/qubes/vm/dispvm.py:411` (`self.firewall.clone(template.firewall)` inside `DispVM.__init__`, before `self.dir_path` exists on disk; live `4.3.53` line `397`)
 - `qubes-core-admin/qubes/vm/dispvm.py:990-1014` (`DispVM.gen_disposable()`, never calls `self.firewall.save()`)
-- `qubes-core-admin/qubes/api/admin.py:1732-1742` and `2358` (`admin.vm.firewall.Set` is the only call site of `firewall.save()` in the entire `qubes-core-admin` codebase)
+- `qubes-core-admin/qubes/api/admin.py:2342-2359` (`admin.vm.firewall.Set` calls `self.dest.firewall.save()` at line `2358` — the only non-test call site of `firewall.save()` in the `qubes-core-admin` codebase)
 - `qubes-core-admin/qubes/firewall.py:465-502` (`Firewall.load()` falls back to `self.load_defaults()` -> `[Rule(None, action='accept')]` whenever `firewall.xml` is absent; live `4.3.53` lines `528-547`)
 - `qubes-core-admin/qubes/backup.py:434-436` (`if os.path.exists(firewall_conf): vm_files.append(...)`)
 - `qubes-core-admin/rpm_spec/core-dom0.spec.in:183` (`%systemd_postun_with_restart qubesd.service`)
@@ -143,9 +143,8 @@ The narrow [main/release4.3 candidate](../../verification/maintainer-triage/cand
 ```python
 @qubes.events.handler("domain-create-on-disk")
 def on_domain_create_on_disk(self, event, **kwargs):
-    """Persist cloned template firewall rules once dir_path exists."""
-    if self._firewall is not None and not self.has_firewall():
-        self.firewall.save()
+    # pylint: disable=unused-argument
+    self.firewall.save()
 ```
 
-Offline `qubes.xml` save/close/reload unit tests show new named/unnamed disposables persist `firewall.xml` and include it in new backups. **No live patched-daemon post-fix packet result was recorded, and old backups lacking the file are not retroactively repaired.**
+Offline `qubes.xml` save/close/reload unit tests show new named/unnamed disposables persist `firewall.xml` and include it in new backups. **Open review blocker:** adversarial review found that if a template carries an active `expire=` rule, calling `self.firewall.save()` on a short-lived unnamed disposable (`auto_cleanup=True`) schedules `_expire_rules()` without canceling it on `domain-remove-from-disk` (`FileNotFoundError` / `QubesException` after cleanup); cancel/guard `_expire_rules` before upstream submission. **No live patched-daemon post-fix packet result was recorded, and old backups lacking the file are not retroactively repaired.**

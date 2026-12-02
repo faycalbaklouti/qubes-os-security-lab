@@ -83,19 +83,21 @@ The genuine pre-fix kernel log is in [Trace 25](../../traces/25-live-netback-m4-
 
 ## Immediate Workaround / Mitigation
 
-**Candidate exposure-reduction measure, not verified by a live before/after test:** the three code paths may be constrained without rebuilding the kernel by adding two module parameters to NetVM kernel options (`sys-firewall`, `sys-net`, `sys-whonix`) from `dom0`:
+> **2026-12-02 SOURCE AUDIT CORRECTION:** Earlier versions of this section claimed `xen_netback.provides_xdp_headroom=0` disables guest `xdp-headroom` (`M4-03`). **That claim is FALSE and retracted:** in `drivers/net/xen-netback/xenbus.c`, `provides_xdp_headroom` only controls advertising `feature-xdp-headroom` (`xenbus.c:1075`), while `read_xenbus_frontend_xdp()` (`xenbus.c:398-414`, called unconditionally at lines `441` and `981`) ignores `provides_xdp_headroom` and still accepts `xdp-headroom = 4096`.
+
+**Candidate load-time exposure reduction for `M4-01` and `M4-04` only (not `M4-03`, and not verified by a live post-mitigation run):** because `CONFIG_XEN_NETDEV_BACKEND=m` (`xen-netback.ko`), adding `xen_netback.max_queues=1 xen_netback.hash_cache_size=0` to NetVM kernel options (`sys-firewall`, `sys-net`, `sys-whonix`) from `dom0` gates `M4-01` (`xenbus.c:741`) and `M4-04` (`hash.c:90,101,125,455`) at module load after restarting the NetVM:
 
 ```bash
 # In dom0 — inspect current kernelopts first:
 qvm-prefs sys-firewall kernelopts
 qvm-prefs sys-net kernelopts
 
-# Append xen_netback.max_queues=1 xen_netback.provides_xdp_headroom=0 (preserving existing options):
-# - max_queues=1 eliminates BOTH M4-01 (no concurrent TX queues) AND M4-04 (real_num_tx_queues == 1 skips xenvif_select_queue)
-# - provides_xdp_headroom=0 eliminates M4-03 (disables guest xdp-headroom)
+# Append load-time xen_netback.max_queues=1 xen_netback.hash_cache_size=0 (preserving existing options):
+# - max_queues=1 gates M4-01 (single TX/RX queue per VIF) and M4-04
+# - M4-03 (xdp-headroom=4096) is NOT disabled by module parameters and requires a kernel patch
 ```
 
-*Trade-off:* `xen_netback.max_queues=1` limits each guest VIF to a single TX/RX queue (minor throughput reduction on high-bandwidth guest traffic) and `provides_xdp_headroom=0` disables guest XDP headroom (unused by stock Qubes AppVMs). The proposed source fix is [`16-linux-xen-netback-mcast-xdp-hash-fixes.patch`](../../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch); a built kernel/module and negative live test are still required.
+*Trade-off:* `xen_netback.max_queues=1` limits each guest VIF to a single TX/RX queue. **Patch 16 (`16-linux-xen-netback-mcast-xdp-hash-fixes.patch`) is WITHDRAWN — DO NOT APPLY** (deletes `common.h`, deadlocks `xenvif_mcast_match`, and mis-clamps headroom); no safe replacement kernel patch has been built and live-tested yet.
 
 ## Technical Details
 

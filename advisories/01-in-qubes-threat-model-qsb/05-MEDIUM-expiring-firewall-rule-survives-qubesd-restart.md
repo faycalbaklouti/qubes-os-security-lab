@@ -11,11 +11,11 @@ When you grant a qube temporary network access with an expiring firewall rule (s
 | **Severity** | **MEDIUM** |
 | **Package / Version tested** | `qubes-core-dom0-4.3.53-1.fc41.noarch`, `qubes-core-agent-4.3.48-1.fc44` on live Qubes OS 4.3.2 (`latest + security-testing`); upstream `qubes-core-admin` (`afb194637fe5`) |
 | **Threat-model placement** | **Inside the Qubes threat model (QSB candidate)** — silent fail-open of a `dom0`-configured firewall expiration boundary combined with deceptive CLI and GUI reporting in a default Qubes OS 4.3.2 installation. |
-| **Proof method** | **Live end-to-end on Qubes OS 4.3.2** ([Trace 11](../../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt)): after adding `accept expire=+20` above `drop` on `personal`, running `systemctl restart qubesd`, and waiting 25 seconds past expiration, `qvm-firewall personal list` displayed **only `0 drop`**, yet `sys-firewall` QubesDB still held `0000 = action=accept` and `ping -c 2 -W 2 -n 10.0.2.2` succeeded (**`2/2` replies, `0%` packet loss**). Re-saving rules on `personal` updated `sys-firewall` QubesDB to `0000 = action=drop` and immediately blocked `ping` (**`0/2`, `100%` packet loss, `Packet filtered`**). Also verified for both `Firewall.load()` and `Firewall.clone()` in [`test_invariants.py`](../../reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py). |
+| **Proof method** | **Live end-to-end on Qubes OS 4.3.2** ([Trace 11](../../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt)): after adding `accept expire=+20` above `drop` on `personal`, running `systemctl restart qubesd`, and waiting 25 seconds past expiration, `qvm-firewall personal list` displayed **only `0 drop`**, yet `sys-firewall` QubesDB still held `0000 = action=accept` and `ping -c 2 -W 2 -n 10.0.2.2` succeeded (**`2/2` replies, `0%` packet loss**). Re-saving rules on `personal` updated `sys-firewall` QubesDB to `0000 = action=drop` and immediately blocked `ping` (**`0/2`, `100%` packet loss, `Packet filtered`**). `Firewall.load()` timer omission is also verified in [`test_invariants.py`](../../reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py) (`Firewall.clone()` timer omission at `qubes/firewall.py:469-483` is source-verified). |
 | **Independent reviewers** | Hunter [`h05a-admin-fw-api`](../../verification/adversarial-review/third-pass/h05a-admin-fw-api-result.json) -> Opposite-family verifier [`v05a-admin-fw-api`](../../verification/adversarial-review/third-pass/v05a-admin-fw-api-verdict.json) (`CONFIRMED_QSB`, `MEDIUM`) |
 | **Reproducer** | [`reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py`](../../reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py) (`test_2_firewall_expire_timer_dropped_on_load_and_clone`) |
 | **Trace** | [`11-live-expiring-firewall-rule-survives-qubesd-restart.txt`](../../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt) ([`.cast`](../../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.cast)) |
-| **Patch status — no installed post-fix proof** | [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) ([`verification.log`](../../patches/third-pass/verification.log)) |
+| **Patch status — WITHDRAWN, no replacement yet** | [WITHDRAWN patch 03 — DO NOT APPLY](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) |
 | **Master ledger** | [`08-third-pass-deep-hunt-ledger.md`](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) |
 
 ## How a Qubes OS user is affected
@@ -130,7 +130,7 @@ IP=$(qvm-prefs <vm> ip)
 qvm-run -p -u root sys-firewall "qubesdb-multiread /qubes-firewall/$IP/"
 ```
 
-Avoid restarting `qubesd` (including installing `qubes-core-dom0` updates) while temporary `expire=` rules are active until the patch is installed.
+Avoid restarting `qubesd` (including installing `qubes-core-dom0` updates) while temporary `expire=` rules are active, or run `qvm-firewall --reload <vm>` / resave rules afterward until an upstream fix is available.
 
 ## Technical Details
 
@@ -146,6 +146,6 @@ Avoid restarting `qubesd` (including installing `qubes-core-dom0` updates) while
 
 `Expire.rule` intentionally returns `None` so `sys-firewall` receives only `0000 = action=accept` with no expiration metadata. Revocation depends entirely on `qubesd` scheduling `loop.call_later(expire_when.total_seconds(), self._expire_rules)` — which only happens inside `Firewall.save()` (`qubes/firewall.py:554-560`). Neither `Firewall.load()` (used at `qubesd` startup/reboot) nor `Firewall.clone()` (used when creating a DispVM) schedules `_expire_rules()`. Once the timestamp passes without `_expire_rules()` firing, `NetVMMixin` never receives a `firewall-changed` event to refresh `/qubes-firewall/<ip>/` in `sys-firewall`, while `Rule.api_rule` immediately starts returning `None`, causing `qvm-firewall` and Qube Settings to hide the still-enforced `accept` rule.
 
-### Fix summary
+### Fix status (Patch 03 WITHDRAWN)
 
-[`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) adds `Firewall._schedule_expire()` in `qubes/firewall.py` (canceling any prior timer handle and scheduling `loop.call_later(max(0.0, delay), self._expire_rules)` for the nearest unexpired rule when not in `offline_mode`), invokes it from `Firewall.load()`, `Firewall.clone()`, and `Firewall.save()`, and updates `_expire_rules()` to prune expired in-memory rules cleanly even if `firewall.xml` has not yet been written (paired with the `H05A-01` persistence fix).
+The previously proposed [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) is **WITHDRAWN — DO NOT APPLY**: because `vm.firewall` is lazy-loaded (`qubes/vm/mix/net.py:778-781`), scheduling `_expire_rules()` only inside `Firewall.load()` leaves running VMs unscheduled across `systemctl restart qubesd` unless `vm.firewall` is accessed, and skips rules whose deadline elapsed while `qubesd` was restarting. A standalone `domain-load` + `Firewall.clone()` fix with pre-expiry and already-expired regression tests is still needed.

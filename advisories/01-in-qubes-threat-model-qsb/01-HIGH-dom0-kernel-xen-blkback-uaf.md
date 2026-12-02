@@ -55,22 +55,21 @@ A Qubes OS 4.3.2 dom0 running `kernel-6.18.64-1.qubes.fc41.x86_64` (or earlier `
 Using the non-weaponized live demonstrator in [`reproducers/H09-01-H10-01-live-chain/`](../../reproducers/H09-01-H10-01-live-chain/README.md) against a disposable delayed read-only test VBD attached to an isolated `h10-lab` AppVM on `kernel-6.18.64-1.qubes.fc41.x86_64`, dom0 kprobes directly recorded the `kfree()` (`xenbus_dev_release`) followed by two pointer-matched post-free `__unbind_from_irq()` calls on the exact same `struct xenbus_device` address:
 
 ```text
+[   95031.229386] RELEASE dev=0xffff888105cb1c50 xendev=0xffff888105cb1c00
+[   95031.906563] UNBIND  xendev=0xffff888105cb1c00 irq=0x107 port=0x246 (582)
+[   95031.910515] UNBIND  xendev=0xffff888105cb1c00 irq=0x108 port=0x247 (583)
+
 RELEASE_EVENTS count=1
-  t=50728.081909 dev=0xffff888105cb1c50 xendev=0xffff888105cb1c00
-
 MATCHING_POST_FREE_UNBINDS count=2
-  t=50728.867164 xendev=0xffff888105cb1c00 irq=109 local_port=246 (582)
-  t=50728.867172 xendev=0xffff888105cb1c00 irq=110 local_port=247 (583)
-
 GUEST_REMOTE_PORTS p0=23 p1=25
 POST_FREE_LATEEOI_ACKS_ON_TARGET_IRQS count=0
 RECLAIMS_OF_FREED_ADDRESS count=0
 POST_FREE_SAME_CPU_1K_ALLOCS count=332
 ```
 
-Notice the exact `container_of` pointer match (`offsetof(struct xenbus_device, dev) == 0x50`):
-- `dev = 0xffff888105cb1c50` -> `xendev = dev - 0x50 = 0xffff888105cb1c00` (freed at `t=50728.081909`).
-- 785 ms later (`t=50728.867164` and `t=50728.867172`), both queues' `__unbind_from_irq()` dereferenced the freed `xendev=0xffff888105cb1c00` (local ports `582` and `583`) and executed `atomic_dec(&dev->event_channels)` at offset `960`.
+Notice the exact `container_of` pointer match (`offsetof(struct xenbus_device, dev) == 0x50`) in [Trace 17](../../traces/17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.txt) (assisted by a 750 ms `dm-delay` test VBD):
+- `dev = 0xffff888105cb1c50` -> `xendev = dev - 0x50 = 0xffff888105cb1c00` (freed at `ts=95031.229386`).
+- ~677 ms later (`ts=95031.906563` and `ts=95031.910515`), both queues' `__unbind_from_irq()` (`irq=0x107` and `0x108`, local ports `582` and `583`) dereferenced the freed `xendev=0xffff888105cb1c00` and executed `atomic_dec(&dev->event_channels)` at offset `960`.
 
 ### 2. Explicit retractions & corrections from earlier lab runs
 
@@ -114,7 +113,7 @@ clang -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -DFIX_APPLIED \
 
 ## Immediate Workaround
 
-There is **no runtime sysctl, qrexec policy, or firewall workaround** that prevents a running Linux qube from writing to its own VBD `state` node while disk I/O is active. Applying the Linux kernel patch [`01-linux-xen-blkback-and-events-uaf.patch`](../../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) (and rebuilding/updating the dom0 kernel) is required to eliminate the UAF. Until patched, minimize running untrusted workloads in qubes alongside high-value sessions and watch `dmesg` for unexpected `xen-blkback` disconnects or KFENCE slab warnings.
+There is **no runtime sysctl, qrexec policy, or firewall workaround** that prevents a running Linux qube from writing to its own VBD `state` node while disk I/O is active. A reviewed and boot-tested `dom0` kernel update is required (**do not deploy [`01-linux-xen-blkback-and-events-uaf.patch`](../../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) as-is**: it has not been Kbuild-compiled or boot-tested, and `rebind_evtchn_irq(..., NULL)` at `events_base.c:1763` overwrites `info->u.interdomain = NULL` without `put_device()`, leaking the `struct device` reference on suspend/resume). Until an official kernel fix is installed, minimize running untrusted workloads alongside high-value sessions.
 
 ## Technical Details
 
@@ -124,8 +123,8 @@ There is **no runtime sysctl, qrexec policy, or firewall workaround** that preve
 - `drivers/xen/events/events_base.c` (`xen_irq_info_evtchn_setup()` stores raw `info->u.interdomain = dev` without `get_device(&dev->dev)`, while `__unbind_from_irq()` and `handle_irq_for_port()` dereference `info->u.interdomain` without a guaranteed lifetime pin)
 - `drivers/xen/xenbus/xenbus_probe.c` (`xenbus_dev_release()` calls `kfree()` immediately when `kref` drops to `0`)
 
-### Fix summary
+### Draft patch status (unbuilt; needs `rebind_evtchn_irq()` ref-leak fix)
 
-[`01-linux-xen-blkback-and-events-uaf.patch`](../../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) (verified clean with `git apply --check` / `git am` against Linux `6.18.63`/`6.18.64`, ASan/UBSan pre-fix FAIL -> post-fix PASS in [`verification.log`](../../patches/third-pass/verification.log)):
+[`01-linux-xen-blkback-and-events-uaf.patch`](../../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) applies cleanly (`git apply --check`) to Linux `6.18.63`/`6.18.64`, while `test_h10_01_blkback_xendev_uaf.c` ([`verification.log`](../../patches/third-pass/verification.log)) is a standalone userspace C mock rather than a Kbuild kernel test. Before building/booting this draft in `dom0`, fix `xen_irq_info_evtchn_setup()` so `rebind_evtchn_irq(..., NULL)` does not leak the prior `info->u.interdomain` reference, and verify `xl destroy` teardown when `online=1`:
 1. In `drivers/xen/events/events_base.c`: acquire `get_device(&dev->dev)` when binding an interdomain event channel in `xen_irq_info_evtchn_setup()` and release `put_device(&dev->dev)` after teardown in `delayed_free_irq()`.
 2. In `drivers/block/xen-blkback/xenbus.c`: acquire `get_device(&dev->dev)` for `be->dev` (released at the end of `xen_blkif_free()`) and require `!xenbus_dev_is_online(dev)` before `device_unregister(&dev->dev)` under `XenbusStateUnknown`.

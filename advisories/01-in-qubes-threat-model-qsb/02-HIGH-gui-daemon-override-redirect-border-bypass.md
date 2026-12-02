@@ -47,9 +47,9 @@ You are affected if `qubes-gui-daemon` is `4.3.18-1.fc41` (or `4.3.19` / upstrea
 1. Attach a `1x1` shared-memory image (`image_width=1, image_height=1`).
 2. Map the window (`handle_map` pre-map update + X11 `Expose(0, 0, 200, 120)`).
 3. Attach a full `200x120` shared-memory image and send an interior-only update `(x=2, y=2, w=196, h=116)`.
-4. Read back all `1264` 2-pixel perimeter pixels with `XGetImage()` and count how many are painted with the red Qubes border color (`0xcc0000`).
+4. Read back all `1264` 2-pixel perimeter pixels with `XGetImage()` and count how many are painted with the mock's red border color (`0xff0000UL`; stock Qubes `red` label uses `0xcc0000`).
 
-### Run the harness
+### Run the standalone mock harness
 
 ```bash
 clang -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
@@ -59,7 +59,7 @@ xvfb-run -a -s "-screen 0 1920x1080x24" /tmp/test_border
 rm -f /tmp/test_border
 ```
 
-### Verified before/after output
+### Standalone mock output (not a compiled `qubes-guid` binary test)
 
 From [`16-gui-daemon-override-redirect-border-bypass-and-invariants.txt`](../../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt) and [`verification.log`](../../patches/third-pass/verification.log):
 
@@ -69,11 +69,11 @@ From [`16-gui-daemon-override-redirect-border-bypass-and-invariants.txt`](../../
 [POST-FIX] red_border_pixels = 1264 / 1264
 ```
 
-On the patched `qubes-gui-daemon` tree (`02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`, `git apply --check` and `git am` clean against `9d1dc9648e7f`), the pre-fix check fails (`rc=1`, `0 / 1264`) and the post-fix check passes (`rc=0`, `1264 / 1264`) with zero ASan/UBSan warnings.
+`test_border_invariant.c` toggles an internal `fixed` boolean in its standalone C mock rather than compiling patched `qubes-gui-daemon`. Bundled [`02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](../../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) applies to `main` (`9d1dc9648e7f`) only (`mic.py` hunk fails on `v4.3.18`/`v4.3.19`, and `xside.c:2539-2543` still has a `g->screen_window` early return).
 
 ## Immediate Workaround
 
-A full fix requires patching `qubes-gui-daemon`. As an interim hardening measure for specific high-risk untrusted qubes (at the cost of breaking popup menus, tooltips, and dropdowns inside those qubes), you can disable `override_redirect` in `dom0` using `qvm-features` (which `qvm-start-daemon` translates into `override_redirect = "disabled"` for `qubes-guid`; note that `/etc/qubes/guid.conf` is no longer read directly in Qubes OS 4.3):
+A full fix requires a split, build-tested `qubes-gui-daemon` update. As an interim hardening measure for specific high-risk untrusted qubes (at the cost of breaking popup menus, tooltips, and dropdowns inside those qubes), you can disable `override_redirect` in `dom0` using `qvm-features` (which `qvm-start-daemon` translates into `override_redirect = "disabled"` for `qubes-guid`; note that `/etc/qubes/guid.conf` is no longer read directly in Qubes OS 4.3):
 
 ```bash
 # In dom0, disable override_redirect for a specific untrusted qube (restart the qube afterwards):
@@ -83,7 +83,7 @@ qvm-features untrusted gui-override-redirect disabled
 qvm-features -D untrusted gui-override-redirect
 ```
 
-Because disabling `override_redirect` breaks normal tooltips and application menus, applying [`02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](../../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) is the only practical complete fix.
+Because disabling `override_redirect` breaks normal tooltips and application menus, a dedicated `xside.c`-only upstream fix (covering `g->screen_window` and backported to `release4.3`) is needed; do not crowd the assigned upstream maintainer with bundled draft Patch 02.
 
 ## Technical Details
 
