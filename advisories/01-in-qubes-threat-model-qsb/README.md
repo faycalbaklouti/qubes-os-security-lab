@@ -1,5 +1,8 @@
 # Inside the Qubes threat model (Qubes Security Bulletin candidates)
 
+> **⚠️ CONFIDENTIALITY & AI-INFERENCE EXPOSURE WARNING:**
+> Because this security audit was executed using commercial and third-party AI model APIs, **all vulnerability information, source analysis, reproduction details, and patches in this repository have likely already been exposed to OpenRouter and its downstream inference providers, DeepSeek, Google, OpenAI, and Anthropic.** There is **absolutely no confidentiality guarantee** for any finding discovered in this audit. For that reason, all verified findings, immediate user workarounds, and minimal defensive patches are published openly here so Qubes OS, Xen, Linux, and QEMU users and maintainers can apply mitigations immediately.
+
 **Updated 2 December 2026 (fourth review pass — Ring -1 / Ring-0 / stubdomain memory-corruption audit + third review pass).**
 
 Thirteen advisories meet every part of this repository's strict default-install QSB bar and are listed below, most critical first:

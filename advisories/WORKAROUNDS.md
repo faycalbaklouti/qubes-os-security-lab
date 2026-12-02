@@ -1,5 +1,8 @@
 # Test your own Qubes 4.3 system, and protect it today
 
+> **⚠️ CONFIDENTIALITY & AI-INFERENCE EXPOSURE WARNING:**
+> Because this security audit was executed using commercial and third-party AI model APIs, **all vulnerability information, source analysis, reproduction details, and patches in this repository have likely already been exposed to OpenRouter and its downstream inference providers, DeepSeek, Google, OpenAI, and Anthropic.** There is **absolutely no confidentiality guarantee** for any finding discovered in this audit. For that reason, all verified findings, immediate user workarounds, and minimal defensive patches are published openly here so Qubes OS, Xen, Linux, and QEMU users and maintainers can apply mitigations immediately.
+
 > **Updated 2 December 2026 (fourth review pass — Ring -1 Xen, QEMU stubdomain & Ring-0 Linux memory-corruption audit).** Six newly confirmed CRITICAL/HIGH memory-corruption groups from the fourth pass (**Sections 0A to 0F**) are now listed first with immediate zero-rebuild workarounds where available (`xen_netback.max_queues=1 provides_xdp_headroom=0 hash_cache_size=0`, `qvm-features sys-net/sys-usb video-model none`, `spec-ctrl=eager-fpu=1`, `vcpus 1`, disposable USB/block isolation) plus links to every verified minimal patch in `patches/fourth-pass/`. All third-pass (Sections 1 to 7) and second-pass / VPN guide sections (Sections 8 to 15) remain intact below.
 
 This page is for Qubes OS users. For each issue it gives you three things:

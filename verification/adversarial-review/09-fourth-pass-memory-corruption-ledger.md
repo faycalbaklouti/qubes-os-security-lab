@@ -1,5 +1,8 @@
 # Fourth-Pass Master Ledger: Deep C, Ring -1 Xen, QEMU Stubdomain & Ring-0 Linux Memory-Corruption Audit (2 December 2026)
 
+> **⚠️ CONFIDENTIALITY & AI-INFERENCE EXPOSURE WARNING:**
+> Because this security audit was executed using commercial and third-party AI model APIs, **all vulnerability information, source analysis, reproduction details, and patches in this repository have likely already been exposed to OpenRouter and its downstream inference providers, DeepSeek, Google, OpenAI, and Anthropic.** There is **absolutely no confidentiality guarantee** for any finding discovered in this audit. For that reason, all verified findings, immediate user workarounds, and minimal defensive patches are published openly here so Qubes OS, Xen, Linux, and QEMU users and maintainers can apply mitigations immediately.
+
 This ledger records every finding from the **fourth review pass** (Wave 1: 6 hunt lanes `M1`–`M6` + 3 hostile verifiers `v-m1m2`, `v-m4-kernel`, `v-m5-xen`; Wave 2: 6 hunt lanes `W2-1`–`W2-6` + 3 hostile verifiers `v-w2-xen`, `v-w2-qstub`, `v-w2-linux`; plus live Qubes OS 4.3.2 verification of `XEN-419-M5-01` in [Trace 23](../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt)).
 
 All 18 raw hunter and hostile verifier JSON files are preserved in [`fourth-pass/`](fourth-pass/README.md). Every finding was checked against the exact Qubes OS 4.3.2 deployed binaries/packages (`xen-hypervisor-4.19.6-6.fc41`, `kernel-6.18.64-1.qubes.fc41.x86_64`, `xen-hvm-stubdom-linux-4.3.4` / QEMU `9.0.2`, `libvirt-daemon-driver-libxl-10.5.0`, `qubes-gui-dom0-4.3.18`, `qubes-core-qrexec-4.3.15`) and upstream source trees (`Xen staging`, Linux `6.18.63+`, QEMU `11.1.x`).
