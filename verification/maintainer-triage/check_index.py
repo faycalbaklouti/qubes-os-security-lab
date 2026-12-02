@@ -265,6 +265,14 @@ def check():
         if old not in pre or new not in post:
             errors.append(f"#11318 archived offline pre/post test log incomplete: {branch}")
 
+    refs = json.loads((HERE / "upstream-refs-2026-12-02.json").read_text())
+    if len(refs["repos"]) != 23 or any(
+        repo.get("freshness") != "tracking-current" or
+        repo.get("upstream_sha") != repo.get("local_tracking_sha")
+        for repo in refs["repos"]
+    ):
+        errors.append("23-repository read-only upstream ref snapshot is incomplete; re-verify before claiming ref freshness")
+
     gui_advisory = (ROOT / "advisories/02-outside-threat-model-worth-fixing/27-HIGH-LOCAL-qubes-guid-setuid-heap-overflow.md").read_text()
     if "26-qubes-gui-daemon-cardinal-overflow.patch" not in gui_advisory:
         errors.append("M2-01 advisory is not linked to the actual xside.c fix")

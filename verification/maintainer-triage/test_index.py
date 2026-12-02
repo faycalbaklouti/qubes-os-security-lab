@@ -79,6 +79,15 @@ class TriageIndexTests(unittest.TestCase):
         self.assertEqual(stdout.count("post-fix passes"), 6)
         self.assertIn("overall status=0", stdout)
 
+    def test_upstream_ref_inventory_is_23_read_only_refs_not_packages(self):
+        import json
+        data = json.loads((ROOT / "verification/maintainer-triage/upstream-refs-2026-12-02.json").read_text())
+        self.assertEqual(len(data["repos"]), 23)
+        self.assertTrue(all(item["freshness"] == "tracking-current" and
+                            item["upstream_sha"] == item["local_tracking_sha"]
+                            for item in data["repos"]))
+        self.assertIn("no fetch, package check", data["method"])
+
     def test_retired_netback_diff_exhibits_the_whole_header_deletion(self):
         archive = ROOT / "patches/fourth-pass/withdrawn/16-UNSAFE-linux-xen-netback-mcast-xdp-hash-fixes.patch"
         self.assertRegex(archive.read_text(), r"@@ -1,442 \+0,0 @@")

@@ -174,7 +174,7 @@ You are affected if `dom0` is running an unpatched `6.18.x` kernel (such as `6.1
 
 **There is no runtime `sysctl`, Xen boot parameter, or qrexec policy workaround for this bug.** Every normal qube requires write access to its own XenStore VBD state node during normal boot and disk negotiation.
 
-- **Required fix:** Patch Linux `drivers/block/xen-blkback/xenbus.c` and `drivers/xen/events/events_base.c` with [`patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch`](../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) (or upgrade `dom0`'s kernel as soon as upstream/Qubes ships a patched build).
+- **Fix status:** A reviewed upstream/Qubes kernel update is needed. The [old combined patch 01](../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) has **not** passed a patched dom0 kernel/IRQ teardown and ordinary block I/O test; reviewers raised possible reference-lifetime regressions. Do **not** install it on a production dom0 as a verified remedy.
 - **Interim risk reduction until patched:** Minimize untrusted guest VBD exposure where possible — do not attach unnecessary block devices to untrusted qubes, shut down untrusted qubes when not actively needed, and avoid running untrusted code in long-lived qubes with heavy storage attachment.
 
 ### Verify After Patching
@@ -506,7 +506,7 @@ In **dom0** (or directly inside `sys-firewall`):
 qvm-run -p -u root "$NETVM" "conntrack -L -s $IP 2>/dev/null || true"
 ```
 
-No disallowed TCP, UDP, ICMP, GRE, or DNS flows for `<qube-ip>` should remain active. Permanent fix: [WITHDRAWN patch 05 — DO NOT APPLY](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch).
+No disallowed TCP, UDP, ICMP, GRE, or DNS flows for the checked IP should remain active after a successful manual cleanup. **No approved permanent fix exists here:** [old patch 05 is WITHDRAWN](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch), and a separate conntrack draft failed hostile review.
 
 ---
 
