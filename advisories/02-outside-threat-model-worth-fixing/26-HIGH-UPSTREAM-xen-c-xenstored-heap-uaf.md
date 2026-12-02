@@ -93,4 +93,3 @@ All Qubes OS 4.3.2 systems ship C `/usr/sbin/xenstored` (`xen-runtime-4.19.6-6.f
   1. Sets `conn->in = NULL` immediately after `talloc_free(conn->in)` in `domain_conn_reset()` (`tools/xenstored/domain.c:931`).
   2. Replaces `talloc_free(domain->conn)` in `do_release()` (`tools/xenstored/domain.c:1116`) with `ignore_connection(conn); domain->conn = NULL; talloc_unlink(talloc_autofree_context(), conn);` (matching `check_domain()`), and rejects re-introduction in `introduce_domain()` when `domain->introduced && !domain->conn`.
 - **Verify after patching:** Build and run the upstream `xenstored` ASan/UBSan harness in [`reproducers/fourth-pass/userspace-xenstored-guid-pacat/`](../../reproducers/fourth-pass/userspace-xenstored-guid-pacat/) across Modes 1, 2, and 3; all three modes transition from ASan `heap-use-after-free` to `PASS (no sanitizer error)`.
-EOF'
