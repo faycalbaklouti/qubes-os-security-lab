@@ -450,7 +450,7 @@ Confirm the stale `action=accept` line is gone and QubesDB matches `qvm-firewall
 
 ## 6. Upstream NetVM packet injection into ProxyVM tunnels (`H12-04`)
 
-**Observed, limited result:** In a test topology, upstream `sys-net` sent three packets through `sys-firewall` into a **dummy** tunnel interface. A temporary `iifgroup != 2 ct state new drop` rule reduced that test counter to zero ([Trace 13](../traces/13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt)). **Do not copy that broad rule into a normal NetVM.** It also drops group-0 container bridges and hotspot forwarding, which upstream intentionally permits. The combined [patch 05 is withdrawn](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch); no live-tested replacement package exists.
+**Outside default QSB scope:** [Bounded user-created VPN report](03-community-vpn-guides-leaks/03-MEDIUM-user-created-vpn-qube-upstream-forwarding.md). **Observed, limited result:** In a test topology, upstream `sys-net` sent three packets through `sys-firewall` into a **dummy** tunnel interface. A temporary `iifgroup != 2 ct state new drop` rule reduced that test counter to zero ([Trace 13](../traces/13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt)). **Do not copy that broad rule into a normal NetVM.** It also drops group-0 container bridges and hotspot forwarding, which upstream intentionally permits. The combined [patch 05 is withdrawn](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch); no live-tested replacement package exists.
 
 **Am I affected?** These **read-only scope checks** identify the relevant topology but do not prove a VPN leak:
 
@@ -462,7 +462,7 @@ ip -d link show eth0
 
 The candidate narrow `iifgroup 1` rule applies only when the **Qubes-managed Xen uplink** was assigned interface group 1 (normally a ProxyVM with an IPv4 uplink). Physical NICs inside `sys-net` and container/hotspot bridges normally have group 0; IPv6-only uplinks without IPv4 setup can stay group 0. No source patch was installed in the live Qubes lab for this report. DNS rules, local resolvers, established traffic, and custom forwarding require separate tests.
 
-**Workaround status:** There is **no safe, universally verified copy-paste workaround for every NetVM/VPN configuration**. If an administrator develops a site-specific rule, first test it in an isolated VPN qube and capture *both* blocked upstream packets and permitted downstream/container/virtual-DNS traffic. Do not flush an existing `custom-forward` chain or overwrite `/rw/config/qubes-firewall-user-script` to copy this lab experiment. The [issue triage](../verification/maintainer-triage/README.md) tracks a narrower two-rule candidate with real kernel-namespace packet tests, pending a live Qubes post-fix check.
+**Workaround status:** There is **no safe, universally verified copy-paste workaround for every NetVM/VPN configuration**. If an administrator develops a site-specific rule, first test it in an isolated VPN qube and capture *both* blocked upstream packets and permitted downstream/container/virtual-DNS traffic. Do not flush an existing `custom-forward` chain or overwrite `/rw/config/qubes-firewall-user-script` to copy this lab experiment. [Review-only two-line candidate and real kernel-namespace packet tests](../verification/maintainer-triage/candidates/11320/README.md) are available, pending a live Qubes post-fix packet check and independent Fable review.
 
 ---
 

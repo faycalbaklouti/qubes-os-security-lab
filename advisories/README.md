@@ -15,7 +15,7 @@ New here? Start with [`01-in-qubes-threat-model-qsb/`](01-in-qubes-threat-model-
 
 Folder: [`01-in-qubes-threat-model-qsb/`](01-in-qubes-threat-model-qsb/README.md)
 
-Historical candidates, **not 11 confirmed default-install vulnerabilities**; two other historical entries have been explicitly retracted: consult the [issue-by-issue evidence and missing-test matrix](../verification/maintainer-triage/README.md) before relying on a proposed patch or severity. None is an official Qubes Security Bulletin.
+Historical candidates, **not 10 confirmed default-install vulnerabilities**; two other entries are retracted, and one user-created-VPN report was moved to Folder 03: consult the [issue-by-issue evidence and missing-test matrix](../verification/maintainer-triage/README.md) before relying on a proposed patch or severity. None is an official Qubes Security Bulletin.
 
 | File | Severity | In one sentence |
 |---|---|---|
@@ -28,7 +28,6 @@ Historical candidates, **not 11 confirmed default-install vulnerabilities**; two
 | [03 Paranoid backup restore tag forgery & duplicate IP](01-in-qubes-threat-model-qsb/03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md) | **HIGH** | Leftover `backup-restore-mgmt` + `tag-created-vm-with` mints forged protected tags and overwrites another running qube's `sys-firewall` rules via duplicate IP *(live Trace 14; `#11317`)* |
 | [04 Named disposable loses inherited firewall](01-in-qubes-threat-model-qsb/04-HIGH-named-disposable-loses-inherited-firewall.md) | **HIGH** | Named disposables revert from `drop` to `0 accept` across `qubesd` restart/reboot because `firewall.xml` is never saved *(live Trace 10; `#11318`)* |
 | [05 Expiring firewall rules survive `qubesd` restart](01-in-qubes-threat-model-qsb/05-MEDIUM-expiring-firewall-rule-survives-qubesd-restart.md) | **MEDIUM** | Temporary `expire=` rules stay active in `sys-firewall` after `qubesd` restart while `qvm-firewall`/GUI show `drop` *(live Trace 11; `#11319`)* |
-| [06 Upstream NetVM injection into ProxyVM tunnels](01-in-qubes-threat-model-qsb/06-MEDIUM-nftables-forward-missing-iifgroup2-vpn-injection.md) | **MEDIUM** | Missing `iifgroup 2` in `qubes-ipv4.nft`/`qubes-ipv6.nft` `forward` (`policy accept`) and `dnat-dns` lets compromised upstream NetVM inject packets into ProxyVM tunnels *(live Trace 13; `#11320`)* |
 | [07 Runtime firewall tightening misses high ports & ICMP/GRE](01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md) | **MEDIUM** | Tightening a running qube's firewall skips active flows on ASCII-mismatched port ranges and portless protocols (`ICMP`/`ICMPv6`/`GRE`/`IPIP`/`6in4`) *(live Trace 12; `#11321`)* |
 
 ### Historical QSB labels withdrawn (not active advisories)
@@ -78,7 +77,7 @@ Pages `01`–`17` are from Passes 1–2; pages `18`–`25` from Pass 3; pages `2
 | [30 Upstream QEMU LSI unplug UAF, `xen_pt` & stubdom](02-outside-threat-model-worth-fixing/30-MEDIUM-UPSTREAM-qemu-lsi-unplug-uaf-xen-pt-and-qubes-gui-stubdom.md) | *(Pass 4)* `lsi53c895a` reentrant UAF (unplugged at `t=0s` on Qubes Linux HVMs), realize-time `xen_pt` UAF/DF, `double-buffer.c`, `host-libusb` |
 | [31 dom0 `pacat`, `libxenvchan`, `vchan-socket-proxy`, `pciback`, `scsiback`, `qrexec` & QMP](02-outside-threat-model-worth-fixing/31-MEDIUM-dom0-pacat-vchan-proxy-qrexec-pciback-scsiback-and-libxl-qmp.md) | *(Pass 4, Traces 19 & 22)* Mixed non-QSB hardening and model-only candidates; **vchan-socket-proxy, libxl_qmp, and GUI clipboard have no linked fix** across dom0 daemons, `xen-pciback`, unloaded `xen-scsiback`, and `libxl_qmp` |
 
-## 3. Community VPN guides
+## 3. Community VPN guides and user-created VPN-qube forwarding
 
 Folder: [`03-community-vpn-guides-leaks/`](03-community-vpn-guides-leaks/)
 
@@ -86,6 +85,7 @@ Folder: [`03-community-vpn-guides-leaks/`](03-community-vpn-guides-leaks/)
 |---|---|
 | [01 Four core VPN guides](03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md) | Live and source audit showing where guides #35168 and #19141 (GUI method) leak outside the tunnel |
 | [02 Guides ranked by views](03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md) | 15 guides ranked by views (2 confirmed live, 2 re-reviewed, 11 first-pass source reviews) |
+| [03 Upstream traffic into a user-created VPN qube](03-community-vpn-guides-leaks/03-MEDIUM-user-created-vpn-qube-upstream-forwarding.md) | **Not a VPN guide or default-install QSB:** Live 3→0 dummy-tunnel result; [review-only group-1 candidate](../verification/maintainer-triage/candidates/11320/README.md) has host-kernel netns tests, not a live Qubes fix. |
 
 ## Workarounds, defensive tests, and patches
 

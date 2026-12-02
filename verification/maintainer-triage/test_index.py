@@ -56,6 +56,23 @@ class TriageIndexTests(unittest.TestCase):
         self.assertIn("#ifdef FIXED", correction)
         self.assertIn("no pre-fix model was executed", correction)
 
+    def test_narrow_review_only_candidate_patch_hashes_and_scope(self):
+        candidates = ROOT / "verification/maintainer-triage/candidates"
+        hashes = {
+            "11318/main.patch": "117a58efd853706dfbe9be9da03bc4b4dabe115dc157f591405ef3e90ee592d8",
+            "11318/release4.3.patch": "aa3e07f6f00cd077a85e11766efd610f128cce1eb05c255b1c9a872c4c105ada",
+            "11320/guard.patch": "e37ff1bc97996c400a3cc8c4694da50ef457f862f0c3d43939c5755010dff9c7",
+        }
+        for name, sha in hashes.items():
+            with self.subTest(name=name):
+                self.assertEqual(hashlib.sha256((candidates / name).read_bytes()).hexdigest(), sha)
+        self.assertEqual(touched_files(candidates / "11320/guard.patch"),
+                         {"network/qubes-ipv4.nft", "network/qubes-ipv6.nft"})
+        stdout = (candidates / "11320/logs/10-run-all.txt").read_text()
+        self.assertEqual(stdout.count("pre-fix fails exactly as expected"), 6)
+        self.assertEqual(stdout.count("post-fix passes"), 6)
+        self.assertIn("overall status=0", stdout)
+
     def test_retired_netback_diff_exhibits_the_whole_header_deletion(self):
         archive = ROOT / "patches/fourth-pass/withdrawn/16-UNSAFE-linux-xen-netback-mcast-xdp-hash-fixes.patch"
         self.assertRegex(archive.read_text(), r"@@ -1,442 \+0,0 @@")

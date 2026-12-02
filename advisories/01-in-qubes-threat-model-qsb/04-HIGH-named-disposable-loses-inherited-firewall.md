@@ -1,4 +1,4 @@
-# Named disposable qubes silently lose their inherited firewall rules and fail open to `accept` after `qubesd` restart, reboot, or backup restore
+# Named disposables can lose inherited firewall rules after `qubesd` restarts
 
 > **PATCH STATUS CORRECTION (2 December 2026):** The previously linked third-pass `03-qubes-core-admin-firewall-restore-devices.patch` has been **[withdrawn as unsafe](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch)**. It bundles refuted #11323 behavior, can break `qubesd` startup on existing duplicate IPs, and its expiry logic does not fix the actual restart case. Any earlier “verified fix” label on this page is historical and incorrect. The pre-fix live observation remains evidence, but no tested combined replacement exists.
 
@@ -15,7 +15,7 @@ When you create a named disposable qube from a firewalled disposable template, Q
 | **Independent reviewers** | Hunter [`h05a-admin-fw-api`](../../verification/adversarial-review/third-pass/h05a-admin-fw-api-result.json) -> Opposite-family verifier [`v05a-admin-fw-api`](../../verification/adversarial-review/third-pass/v05a-admin-fw-api-verdict.json) (`CONFIRMED_QSB`, `HIGH`) |
 | **Reproducer** | [`reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py`](../../reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py) (`test_1_dispvm_firewall_persistence_backup_and_preload`) |
 | **Trace** | [`10-live-named-disposable-firewall-after-qubesd-restart.txt`](../../traces/10-live-named-disposable-firewall-after-qubesd-restart.txt) ([`.cast`](../../traces/10-live-named-disposable-firewall-after-qubesd-restart.cast)) |
-| **Verified patch** | [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) ([`verification.log`](../../patches/third-pass/verification.log)) |
+| **Patch status** | [Old combined patch 03 WITHDRAWN](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch). [Review-only candidate with main/release4.3 real-source pre/post unit logs](../../verification/maintainer-triage/candidates/11318/README.md); NO patched live Qubes package or HTTP post-fix test. |
 | **Master ledger** | [`08-third-pass-deep-hunt-ledger.md`](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) |
 
 ## How a Qubes OS user is affected
@@ -136,9 +136,9 @@ If you need a completely offline named disposable, setting `qvm-prefs <named-dis
 
 When a `DispVM` is constructed (`DispVM.__init__`), `self.firewall.clone(template.firewall)` copies the disposable template's rules into memory before `create_on_disk()` has created `/var/lib/qubes/appvms/<name>/`. Neither `DispVM.create_on_disk()`, `QubesVM.create_on_disk()`, `admin.vm.Create.*`, nor `DispVM.gen_disposable()` ever calls `self.firewall.save()` after the VM directory is created. Consequently, `/var/lib/qubes/appvms/<name>/firewall.xml` never exists on disk. Whenever `qubesd` reloads domains (on host reboot, `systemctl restart qubesd`, or RPM upgrade), `Firewall.load()` sees `os.path.exists(firewall_conf) == False` and silently initializes `[Rule(None, action='accept')]`.
 
-### Fix summary
+### Review-only code candidate (not a verified installed fix)
 
-[`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) adds a `domain-create-on-disk` event handler (`on_domain_create_on_disk`) to `DispVM` in `qubes/vm/dispvm.py`:
+The narrow [main/release4.3 candidate](../../verification/maintainer-triage/candidates/11318/README.md), **not** withdrawn patch 03, adds a `domain-create-on-disk` event handler (`on_domain_create_on_disk`) to `DispVM` in `qubes/vm/dispvm.py`:
 
 ```python
 @qubes.events.handler("domain-create-on-disk")
@@ -148,4 +148,4 @@ def on_domain_create_on_disk(self, event, **kwargs):
         self.firewall.save()
 ```
 
-This persists `firewall.xml` for both named and unnamed disposables as soon as `dir_path` is created, ensuring rules survive `qubesd` restarts, reboots, and `qvm-backup` archives.
+Offline `qubes.xml` save/close/reload unit tests show new named/unnamed disposables persist `firewall.xml` and include it in new backups. **No live patched-daemon post-fix packet result was recorded, and old backups lacking the file are not retroactively repaired.**

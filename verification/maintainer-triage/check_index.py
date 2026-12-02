@@ -194,6 +194,53 @@ def check():
         if "RETRACTED" not in (ROOT / old_url).read_text()[:250]:
             errors.append(f"historical QSB label not retracted: {old_url}")
 
+    candidate_prefix = "verification/maintainer-triage/candidates/"
+    tracked_candidates = set(subprocess.check_output([
+        "git", "-C", str(ROOT), "ls-files", "-z", "--", candidate_prefix,
+    ]).decode().split("\0"))
+    raw_logs = (
+        *(f"11318/logs/{branch}-{state}-focused-pytest.log"
+          for branch in ("main", "r43") for state in ("prefix", "postfix")),
+        *(f"11320/logs/pytest-{state}-{branch}-{config}-{dns}.log"
+          for state in ("pre", "post") for branch in ("main", "r43")
+          for config, dns in (("bare", "resolved"), ("full", "resolved"),
+                              ("full", "none"))),
+    )
+    for relative in raw_logs:
+        if candidate_prefix + relative not in tracked_candidates:
+            errors.append(f"candidate raw log missing from Git index: {relative}")
+
+    # Review-only packets: archive contents and the host-kernel test scope are fixed.
+    candidates = {
+        "11318/main.patch": "117a58efd853706dfbe9be9da03bc4b4dabe115dc157f591405ef3e90ee592d8",
+        "11318/release4.3.patch": "aa3e07f6f00cd077a85e11766efd610f128cce1eb05c255b1c9a872c4c105ada",
+        "11320/guard.patch": "e37ff1bc97996c400a3cc8c4694da50ef457f862f0c3d43939c5755010dff9c7",
+    }
+    for relative, sha in candidates.items():
+        file = HERE / "candidates" / relative
+        if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != sha:
+            errors.append(f"review-only candidate missing or altered: {relative}")
+    guard = HERE / "candidates/11320/guard.patch"
+    if touched_files(guard) != {"network/qubes-ipv4.nft", "network/qubes-ipv6.nft"}:
+        errors.append("#11320 candidate must change only the two forward-chain files")
+    for case in ("11318", "11320"):
+        summary = (HERE / "candidates" / case / "README.md").read_text().lower()
+        if "not" not in summary or "live" not in summary or "fable" not in summary:
+            errors.append(f"review-only scope disclosure lost: {case}")
+    matrix = (HERE / "candidates/11320/logs/10-run-all.txt").read_text()
+    if (matrix.count("pre-fix fails exactly as expected") != 6 or
+            matrix.count("post-fix passes") != 6 or
+            "overall status=0" not in matrix):
+        errors.append("#11320 archived kernel-netns pre/post matrix incomplete")
+    for branch, old, new in (
+        ("main", "6 failed, 101 passed, 2 xfailed", "107 passed, 2 xfailed"),
+        ("r43", "6 failed, 83 passed, 1 skipped, 2 xfailed", "89 passed, 1 skipped, 2 xfailed"),
+    ):
+        pre = (HERE / f"candidates/11318/logs/{branch}-prefix-focused-pytest.log").read_text()
+        post = (HERE / f"candidates/11318/logs/{branch}-postfix-focused-pytest.log").read_text()
+        if old not in pre or new not in post:
+            errors.append(f"#11318 archived offline pre/post test log incomplete: {branch}")
+
     gui_advisory = (ROOT / "advisories/02-outside-threat-model-worth-fixing/27-HIGH-LOCAL-qubes-guid-setuid-heap-overflow.md").read_text()
     if "26-qubes-gui-daemon-cardinal-overflow.patch" not in gui_advisory:
         errors.append("M2-01 advisory is not linked to the actual xside.c fix")

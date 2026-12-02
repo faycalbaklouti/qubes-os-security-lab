@@ -1,0 +1,198 @@
+F...............................FFFF.F..............................x... [ 66%]
+..x..................................                                    [100%]
+=================================== FAILURES ===================================
+_______________________ TC_00_DispVM.test_000_from_appvm _______________________
+
+    @mock.patch("os.symlink")
+    @mock.patch("os.makedirs")
+    @mock.patch("qubes.storage.Storage")
+    def test_000_from_appvm(self, mock_storage, mock_makedirs, mock_symlink):
+        mock_storage.return_value.create.side_effect = self.mock_coro
+        self.appvm.template_for_dispvms = True
+        orig_getitem = self.app.domains.__getitem__
+        with mock.patch.object(
+            self.app, "domains", wraps=self.app.domains
+        ) as mock_domains:
+            mock_domains.configure_mock(
+                **{
+                    "get_new_unused_dispid": mock.Mock(return_value=42),
+                    "__getitem__.side_effect": orig_getitem,
+                }
+            )
+            dispvm = self.loop.run_until_complete(
+                qubes.vm.dispvm.DispVM.from_appvm(self.appvm)
+            )
+            mock_domains.get_new_unused_dispid.assert_called_once_with()
+        self.assertEqual(dispvm.name, "disp42")
+        self.assertEqual(dispvm.template, self.appvm)
+        self.assertEqual(dispvm.label, self.appvm.label)
+        self.assertEqual(dispvm.auto_cleanup, True)
+        mock_makedirs.assert_called_once_with(
+            "/var/lib/qubes/appvms/" + dispvm.name, mode=0o775, exist_ok=True
+        )
+        mock_symlink.assert_not_called()
+>       self.mock_firewall_save.assert_called_once_with(dispvm.firewall)
+
+qubes/tests/vm/dispvm.py:166: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.12/unittest/mock.py:220: in assert_called_once_with
+    return mock.assert_called_once_with(*args, **kwargs)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def assert_called_once_with(self, /, *args, **kwargs):
+        """assert that the mock was called exactly once and that that call was
+        with the specified arguments."""
+        if not self.call_count == 1:
+            msg = ("Expected '%s' to be called once. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'save' to be called once. Called 0 times.
+
+/usr/lib/python3.12/unittest/mock.py:955: AssertionError
+_________________ TC_10_DispVMFirewall.test_000_named_limited __________________
+
+    def test_000_named_limited(self):
+>       self.assert_firewall_after_reload(
+            self.create_named, self.rules_limited, self.qdb_limited
+        )
+
+qubes/tests/vm/dispvm.py:1182: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubes/tests/vm/dispvm.py:1168: in assert_firewall_after_reload
+    self.assertEqual(dispvm.firewall.rules, rules)
+E   AssertionError: Lists differ: [<qub[28 chars]x740c73544890>] != [<qub[28 chars]x740c736e7950>, <qubes.firewall.Rule object at 0x740c736e7920>]
+E   
+E   First differing element 0:
+E   <qubes.firewall.Rule object at 0x740c73544890>
+E   <qubes.firewall.Rule object at 0x740c736e7950>
+E   
+E   Second list contains 1 additional elements.
+E   First extra element 1:
+E   <qubes.firewall.Rule object at 0x740c736e7920>
+E   
+E   - [<qubes.firewall.Rule object at 0x740c73544890>]
+E   ?                                          ----  ^
+E   
+E   + [<qubes.firewall.Rule object at 0x740c736e7950>,
+E   ?                                         ++++   ^
+E   
+E   +  <qubes.firewall.Rule object at 0x740c736e7920>]
+__________________ TC_10_DispVMFirewall.test_001_named_empty ___________________
+
+    def test_001_named_empty(self):
+>       self.assert_firewall_after_reload(
+            self.create_named, [], {"policy": "drop"}
+        )
+
+qubes/tests/vm/dispvm.py:1187: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubes/tests/vm/dispvm.py:1168: in assert_firewall_after_reload
+    self.assertEqual(dispvm.firewall.rules, rules)
+E   AssertionError: Lists differ: [<qubes.firewall.Rule object at 0x740c735453d0>] != []
+E   
+E   First list contains 1 additional elements.
+E   First extra element 0:
+E   <qubes.firewall.Rule object at 0x740c735453d0>
+E   
+E   - [<qubes.firewall.Rule object at 0x740c735453d0>]
+E   + []
+________________ TC_10_DispVMFirewall.test_002_unnamed_limited _________________
+
+    def test_002_unnamed_limited(self):
+>       self.assert_firewall_after_reload(
+            self.create_unnamed, self.rules_limited, self.qdb_limited
+        )
+
+qubes/tests/vm/dispvm.py:1192: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubes/tests/vm/dispvm.py:1168: in assert_firewall_after_reload
+    self.assertEqual(dispvm.firewall.rules, rules)
+E   AssertionError: Lists differ: [<qub[28 chars]x740c7355bf80>] != [<qub[28 chars]x740c736e7950>, <qubes.firewall.Rule object at 0x740c736e7920>]
+E   
+E   First differing element 0:
+E   <qubes.firewall.Rule object at 0x740c7355bf80>
+E   <qubes.firewall.Rule object at 0x740c736e7950>
+E   
+E   Second list contains 1 additional elements.
+E   First extra element 1:
+E   <qubes.firewall.Rule object at 0x740c736e7920>
+E   
+E   - [<qubes.firewall.Rule object at 0x740c7355bf80>]
+E   ?                                          ----  ^
+E   
+E   + [<qubes.firewall.Rule object at 0x740c736e7950>,
+E   ?                                         ++++   ^
+E   
+E   +  <qubes.firewall.Rule object at 0x740c736e7920>]
+_________________ TC_10_DispVMFirewall.test_003_unnamed_empty __________________
+
+    def test_003_unnamed_empty(self):
+>       self.assert_firewall_after_reload(
+            self.create_unnamed, [], {"policy": "drop"}
+        )
+
+qubes/tests/vm/dispvm.py:1197: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubes/tests/vm/dispvm.py:1168: in assert_firewall_after_reload
+    self.assertEqual(dispvm.firewall.rules, rules)
+E   AssertionError: Lists differ: [<qubes.firewall.Rule object at 0x740c734fbbc0>] != []
+E   
+E   First list contains 1 additional elements.
+E   First extra element 0:
+E   <qubes.firewall.Rule object at 0x740c734fbbc0>
+E   
+E   - [<qubes.firewall.Rule object at 0x740c734fbbc0>]
+E   + []
+____________ TC_10_DispVMFirewall.test_020_backup_includes_firewall ____________
+
+    def test_020_backup_includes_firewall(self):
+        self.set_template_firewall(self.rules_limited)
+        name = self.create_named()
+        self.reload()
+>       self.assertIn(
+            "firewall.xml", self.files_to_backup(self.app.domains[name])
+        )
+E       AssertionError: 'firewall.xml' not found in ['empty']
+
+qubes/tests/vm/dispvm.py:1218: AssertionError
+=============================== warnings summary ===============================
+qubes/tests/vm/dispvm.py:42
+  /srv/qubes-lab/runs/2026-12-02-maintainer-triage/dispvm-fix/wt-main-prefix/qubes/tests/vm/dispvm.py:42: PytestCollectionWarning: cannot collect test class 'TestApp' because it has a __init__ constructor (from: qubes/tests/vm/dispvm.py)
+    class TestApp(qubes.tests.vm.TestApp):
+
+qubes/tests/vm/mix/dvmtemplate.py:38
+  /srv/qubes-lab/runs/2026-12-02-maintainer-triage/dispvm-fix/wt-main-prefix/qubes/tests/vm/mix/dvmtemplate.py:38: PytestCollectionWarning: cannot collect test class 'TestApp' because it has a __init__ constructor (from: qubes/tests/vm/mix/dvmtemplate.py)
+    class TestApp(qubes.tests.vm.TestApp):
+
+qubes/tests/firewall.py:33
+  /srv/qubes-lab/runs/2026-12-02-maintainer-triage/dispvm-fix/wt-main-prefix/qubes/tests/firewall.py:33: PytestCollectionWarning: cannot collect test class 'TestOption' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestOption(qubes.firewall.RuleChoice):
+
+qubes/tests/firewall.py:39
+  /srv/qubes-lab/runs/2026-12-02-maintainer-triage/dispvm-fix/wt-main-prefix/qubes/tests/firewall.py:39: PytestCollectionWarning: cannot collect test class 'TestVMM' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestVMM(object):
+
+qubes/tests/firewall.py:44
+  /srv/qubes-lab/runs/2026-12-02-maintainer-triage/dispvm-fix/wt-main-prefix/qubes/tests/firewall.py:44: PytestCollectionWarning: cannot collect test class 'TestApp' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestApp(object):
+
+qubes/tests/firewall.py:49
+  /srv/qubes-lab/runs/2026-12-02-maintainer-triage/dispvm-fix/wt-main-prefix/qubes/tests/firewall.py:49: PytestCollectionWarning: cannot collect test class 'TestVM' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestVM(object):
+
+qubes/tests/vm/dispvm.py::TC_00_DispVM::test_000_from_appvm
+  /srv/qubes-lab/runs/2026-12-02-maintainer-triage/dispvm-fix/wt-main-prefix/qubes/tests/__init__.py:516: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/vm/dispvm.py::TC_00_DispVM::test_000_from_appvm - Assertio...
+FAILED qubes/tests/vm/dispvm.py::TC_10_DispVMFirewall::test_000_named_limited
+FAILED qubes/tests/vm/dispvm.py::TC_10_DispVMFirewall::test_001_named_empty
+FAILED qubes/tests/vm/dispvm.py::TC_10_DispVMFirewall::test_002_unnamed_limited
+FAILED qubes/tests/vm/dispvm.py::TC_10_DispVMFirewall::test_003_unnamed_empty
+FAILED qubes/tests/vm/dispvm.py::TC_10_DispVMFirewall::test_020_backup_includes_firewall
+6 failed, 101 passed, 2 xfailed, 7 warnings in 9.88s
+exit=1

@@ -1,0 +1,30 @@
+# Upstream traffic can enter a user-created VPN qube's tunnel: bounded lab observation (#11320)
+
+> **Scope correction (2 December 2026):** The test used a **dummy tunnel**, not a real VPN or a user guide's kill switch. A broad manual `iifgroup != 2` drop reduced the lab's upstream packet counter from three to zero, but it can break legitimate container and hotspot forwarding. The original combined [patch 05 is WITHDRAWN — DO NOT APPLY](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch). This report is **not a default-install QSB, not proof of an IP/DNS leak to the public internet, and not a live-tested source fix**. No end-to-end security impact beyond the observed test forwarding has been demonstrated.
+
+**What a normal user should know:** If you have set up a downstream VPN/ProxyVM yourself, a compromised upstream network qube may be able to send its **own** packets through that VPN qube's tunnel, making them look like traffic from the VPN qube. In this isolated lab, `sys-net` sent three packets through `sys-firewall` to a dummy tunnel; a temporary rule stopped them. The experiment does **not** show that a downstream AppVM leaked its packets, that a real WireGuard/OpenVPN server received them, or that stock Qubes ships an affected `sys-vpn`.
+
+## What was actually observed
+
+- [Verbatim live Trace 13](../../traces/13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt) records an upstream `sys-net` route to `10.200.0.2` via `sys-firewall`, a `wg_test0` **dummy** egress interface on `sys-firewall`, three NAT-masqueraded ICMP packets (`packets 3 bytes 252`), then `packets 0 bytes 0` after a **manual** `iifgroup != 2 ct state new drop` rule. That temporary broad rule was never the linked source patch. It was *not* tested for normal containers/hotspots and is **not recommended** for production.
+- Qubes `qubes-ipv4.nft` and `qubes-ipv6.nft` intentionally permit forwarding from local non-`vif*` interfaces (including group-0 containers/hotspots); their `oifgroup 2` rule blocks direct upstream-to-downstream-qube forwarding. The `dnat-dns` script's no-resolver DROP rule is intentionally broad. Neither policy can safely be replaced with a blanket `policy drop` or `iifgroup != 2` check.
+- The **new** [two-line review-only candidate and complete host-kernel packet-test packet](../../verification/maintainer-triage/candidates/11320/README.md) adds `iifgroup 1 counter drop` in each forward chain, *without changing DNS or group-0 forwarding*. Real source files were loaded into isolated Linux namespaces on the AWS host: upstream IPv4, IPv6, and DNS-to-nonlocal-resolver paths passed to the dummy tunnel before but not after; allowed client/container traffic and DNS were checked. Fedora 41/44 userspace `nft -c` checks also passed. **This is not a booted or patched Qubes VM**; the AWS host kernel, not the Qubes NetVM kernel, processed these packets. Do not describe it as a verified production fix.
+
+## Safe read-only self-check
+
+Inside a **user-created VPN ProxyVM**, these commands show the current forwarding chain and which group the Xen uplink actually has. They **cannot diagnose a real VPN leak**:
+
+```bash
+rpm -q qubes-core-agent-networking
+sudo nft list chain ip qubes forward
+sudo nft list chain ip6 qubes forward
+ip -d link show eth0
+```
+
+The narrow candidate applies only to an ingress interface assigned **group 1** by Qubes `setup-ip` (normally a Xen uplink with an IPv4 address). Physical NICs in `sys-net` and container/hotspot bridges generally use **group 0** and are not covered; IPv6-only uplinks skipped by `setup-ip` or an uplink brought up early by NetworkManager can also remain group 0. `ct state related,established` responses are accepted ahead of the new drop. Verify these distinctions in your own VM; interface names and user policies vary.
+
+## Workaround and approval gates
+
+**There is no tested, universal zero-rebuild rule for every Qubes VPN, physical NIC, local resolver, and container/hotspot configuration.** Do not paste the old broad manual rule, flush `custom-forward`, or overwrite a user's firewall script. For a site-specific solution, isolate a test VPN qube and capture *both* zero unwanted upstream packets and successful authorized downstream, container, and virtual-DNS traffic. The [workarounds page](../WORKAROUNDS.md) no longer offers the unsafe script.
+
+Before approval: run a Qubes 4.3.2 `latest` + `security-testing` package check; build the narrowly scoped networking package; test it on a throwaway ProxyVM with a real VPN interface, upstream and client traffic, physical/group-0 boundaries, local and remote resolvers, DNS helper idempotence, NM hotplug, and full before/after packet capture. The preserved live Qubes VM currently answers neither verified dom0 transport, so **no patched-live claim exists**. A direct Fable review is still incomplete; an earlier hostile review rejected the broad v1 DNS/forwarding change and a later review accepted the two-line source-bound candidate **only at its stated scope**. Do not turn that limited review into an official QSB or a ready-to-merge PR.
