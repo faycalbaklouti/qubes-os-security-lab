@@ -191,7 +191,7 @@ For developers/maintainers verifying the patch logic before deploying a kernel b
 
 ## 2. GUI colored border bypass on `override_redirect` windows (`H03-01`)
 
-**What happens.** A compromised GUI qube can attach a `1x1` shared-memory image before mapping an `override_redirect` popup window and then send an interior-only pixel update, causing `qubes-guid` to skip painting the mandatory 2-pixel colored Qubes security border (`0 / 1264` border pixels in the Xvfb harness, [Trace 16](../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt)). That makes an untrusted popup look indistinguishable from a trusted `dom0` dialog. Full explanation: [GUI border bypass advisory](01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md).
+**What was tested.** A source-matched Xvfb model of a `1x1` shared-memory `override_redirect` popup showed no colored border (0/1264 pixels), then 1264/1264 after a model fix ([Trace 16](../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt)). **A running guest-driven `qubes-guid` popup and actual dom0 dialog impersonation were not captured.** Full explanation: [GUI border bypass advisory](01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md).
 
 ### Am I affected?
 
@@ -206,7 +206,7 @@ for vm in $(qvm-ls --raw-list); do
 done
 ```
 
-You are affected if `qubes-gui-dom0` / `qubes-gui-daemon` is `4.3.18-1.fc41` (or `4.3.19` / upstream `9d1dc9648e7f` without this patch) and `gui-default-override-redirect` / per-VM `gui-override-redirect` is not set to `disabled`.
+A matching package and override-redirect setting only identify a **possible source-level scope**; they do not prove that a guest can hide a border on your running GUI or that a proposed patch is installed.
 
 ### Immediate Workaround
 

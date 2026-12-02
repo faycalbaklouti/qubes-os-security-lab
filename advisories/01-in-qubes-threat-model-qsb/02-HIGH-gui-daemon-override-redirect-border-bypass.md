@@ -2,7 +2,7 @@
 
 > **Evidence boundary:** The colored-border before/after pixels come from an Xvfb **model**, not a live qube driving a running `qubes-guid` in dom0. Upstream labeled the issue `security` and assigned a maintainer, but the linked multi-finding patch also fails to apply in full to `release4.3` and needs an `xside.c`-only fix and live GUI test. See [per-issue triage](../../verification/maintainer-triage/README.md).
 
-Any compromised GUI qube in default Qubes OS 4.3.2 can display an `override_redirect` popup window with zero pixels of Qubes' mandatory colored security border, making an untrusted window look indistinguishable from a trusted `dom0` dialog.
+The source-matched Xvfb model displayed an `override_redirect` popup with zero colored border pixels. **No running Qubes `qubes-guid` and guest-driven trusted-dialog impersonation were captured**; a real-VM effect and an installed post-fix test are still required.
 
 | | |
 |---|---|
@@ -14,7 +14,7 @@ Any compromised GUI qube in default Qubes OS 4.3.2 can display an `override_redi
 | **Independent reviewers** | Hunter [`h03-gui-daemon`](../../verification/adversarial-review/third-pass/h03-gui-daemon-result.json) -> Opposite-family verifier [`v03-gui-daemon`](../../verification/adversarial-review/third-pass/v03-gui-daemon-verdict.json) (`CONFIRMED_QSB`, `HIGH`) |
 | **Reproducer** | [`reproducers/H03-01-to-04-gui-daemon-invariants/test_border_invariant.c`](../../reproducers/H03-01-to-04-gui-daemon-invariants/test_border_invariant.c) |
 | **Trace** | [`16-gui-daemon-override-redirect-border-bypass-and-invariants.txt`](../../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt) ([`.cast`](../../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.cast)) |
-| **Verified patch** | [`02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](../../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) ([`verification.log`](../../patches/third-pass/verification.log)) |
+| **Patch status — no installed post-fix proof** | [`02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](../../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) ([`verification.log`](../../patches/third-pass/verification.log)) |
 | **Master ledger** | [`08-third-pass-deep-hunt-ledger.md`](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) |
 
 *(Sibling non-QSB `qubes-gui-daemon` findings fixed in the same patch — `H03-02`, `H03-03`, and `H03-04` — are documented separately in [`23-MEDIUM-gui-daemon-frame-extents-mapnotify-mic.md`](../02-outside-threat-model-worth-fixing/23-MEDIUM-gui-daemon-frame-extents-mapnotify-mic.md).)*
@@ -23,7 +23,7 @@ Any compromised GUI qube in default Qubes OS 4.3.2 can display an `override_redi
 
 Qubes OS relies on colored window borders painted by `dom0` (or the GUI domain) so you can always tell which qube owns a window. Normal windows get their colored border and titlebar from the window manager (`xfwm4`), while popup/menu windows (`override_redirect=1`) bypass the window manager and rely on `qubes-guid` itself to paint a mandatory 2-pixel colored border around the window.
 
-Because `qubes-guid` returns early before painting that 2-pixel border whenever the attached image buffer is tiny (`1x1`) and skips painting it whenever a pixel update touches only the interior of the window, a compromised qube can display a raised popup window with **no colored Qubes border at all**. The window can impersonate a trusted `dom0` prompt (such as a qrexec confirmation dialog, screen locker, or password prompt) to trick a user into approving an operation or typing credentials.
+Because `qubes-guid` returns early before painting that 2-pixel border whenever the attached image buffer is tiny (`1x1`) and skips painting it whenever a pixel update touches only the interior of the window, a compromised qube can display a raised popup window with **no colored Qubes border at all**. If reproduced in the running daemon, a window might impersonate a trusted `dom0` prompt (such as a qrexec confirmation dialog, screen locker, or password prompt) to trick a user into approving an operation or typing credentials.
 
 ## Am I affected?
 

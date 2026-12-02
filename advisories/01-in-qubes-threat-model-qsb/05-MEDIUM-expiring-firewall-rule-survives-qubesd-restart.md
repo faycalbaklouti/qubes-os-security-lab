@@ -15,7 +15,7 @@ When you grant a qube temporary network access with an expiring firewall rule (s
 | **Independent reviewers** | Hunter [`h05a-admin-fw-api`](../../verification/adversarial-review/third-pass/h05a-admin-fw-api-result.json) -> Opposite-family verifier [`v05a-admin-fw-api`](../../verification/adversarial-review/third-pass/v05a-admin-fw-api-verdict.json) (`CONFIRMED_QSB`, `MEDIUM`) |
 | **Reproducer** | [`reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py`](../../reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py) (`test_2_firewall_expire_timer_dropped_on_load_and_clone`) |
 | **Trace** | [`11-live-expiring-firewall-rule-survives-qubesd-restart.txt`](../../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt) ([`.cast`](../../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.cast)) |
-| **Verified patch** | [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) ([`verification.log`](../../patches/third-pass/verification.log)) |
+| **Patch status — no installed post-fix proof** | [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) ([`verification.log`](../../patches/third-pass/verification.log)) |
 | **Master ledger** | [`08-third-pass-deep-hunt-ledger.md`](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) |
 
 ## How a Qubes OS user is affected
@@ -112,7 +112,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 \
   reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py
 ```
 
-Verified patch result in [`verification.log`](../../patches/third-pass/verification.log) for [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) (`git apply --check` / `git am` clean against `afb194637fe5`):
+Historical selected-test result (NOT a verified fix) in [`verification.log`](../../patches/third-pass/verification.log) for [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) (`git apply --check` / `git am` clean against `afb194637fe5`):
 - `test_02_h05a_02_firewall_expire_timer_rescheduled_on_load_and_clone`: **PRE-FIX FAIL (`rc=1`) -> POST-FIX PASS (`rc=0`)**
 - Upstream `qubes.tests.firewall`: **`55/55` OK**
 

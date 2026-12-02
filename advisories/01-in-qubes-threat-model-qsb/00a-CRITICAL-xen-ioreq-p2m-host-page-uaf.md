@@ -15,7 +15,7 @@ A compromised Qubes OS 4.3.2 HVM device-model stubdomain (`sys-net-dm` or `sys-u
 | **Hostile reviewer** | Hunter [`w1-m5-xen-hypervisor`](../../verification/adversarial-review/fourth-pass/w1-m5-xen-hypervisor-result.json) -> Hostile verifier [`v-w1-m5-xen`](../../verification/adversarial-review/fourth-pass/v-w1-m5-xen-verdict.json) (`CONFIRMED_CRITICAL_GUEST_TO_HOST`) + Live lab verification (`rce-poc-m5-01`) |
 | **Defensive test** | [`reproducers/fourth-pass/xen-419-ring-minus-1/verify_xen_fixes.c`](../../reproducers/fourth-pass/xen-419-ring-minus-1/verify_xen_fixes.c) |
 | **Traces** | [`23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt`](../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt) ([`.cast`](../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.cast)) & [`18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.txt`](../../traces/18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.txt) ([`.cast`](../../traces/18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.cast)) |
-| **Verified patch** | [`01-xen-419-ioreq-p2m-uaf.patch`](../../patches/fourth-pass/01-xen-419-ioreq-p2m-uaf.patch) |
+| **Patch status — no installed post-fix proof** | [`01-xen-419-ioreq-p2m-uaf.patch`](../../patches/fourth-pass/01-xen-419-ioreq-p2m-uaf.patch) |
 | **Master ledger** | [`09-fourth-pass-memory-corruption-ledger.md`](../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md) |
 
 *(None of the advisories in this repository is an official Qubes Security Bulletin or Xen Security Advisory.)*

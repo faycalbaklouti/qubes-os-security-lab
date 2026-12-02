@@ -99,7 +99,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 \
   reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py
 ```
 
-Verified patch result in [`verification.log`](../../patches/third-pass/verification.log) for [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) (`git apply --check` / `git am` clean against `afb194637fe5`):
+Historical selected-test result (old combined patch WITHDRAWN) in [`verification.log`](../../patches/third-pass/verification.log) for [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) (`git apply --check` / `git am` clean against `afb194637fe5`):
 - `test_01_h05a_01_dispvm_persists_firewall_xml`: **PRE-FIX FAIL (`rc=1`) -> POST-FIX PASS (`rc=0`)**
 - Upstream `qubes.tests.firewall`: **`55/55` OK**
 

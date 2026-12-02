@@ -2,7 +2,7 @@
 
 > **Evidence boundary:** A live dom0 kprobe observed freed-device pointer use during teardown. The sanitizer post-fix test is a standalone C **model**, not a patched dom0 kernel; no heap reclaim, controlled guest write, code execution, or successful kernel build/boot was shown. The proposed kernel patch needs suspend/rebind and guest-destroy reference-lifetime checks before upstream approval. See [per-issue triage](../../verification/maintainer-triage/README.md).
 
-Any ordinary Linux qube on a default Qubes OS 4.3.2 installation can force the dom0 Linux kernel (`6.18.64-1.qubes`) to free a virtual block device's `struct xenbus_device` (`kmalloc-1k`) while dom0's event-channel IRQ bindings still hold dangling pointers to it, causing post-free atomic writes to freed dom0 kernel slab memory.
+Any ordinary Linux qube on a default Qubes OS 4.3.2 installation can force the dom0 Linux kernel (`6.18.64-1.qubes`) to free a virtual block device's `struct xenbus_device` (`kmalloc-1k`) while dom0's event-channel IRQ bindings still hold dangling pointers to it, leading to post-free teardown calls with the same pointer. **No slab reuse, post-free payload overwrite, or code execution was captured.**
 
 | | |
 |---|---|
@@ -15,7 +15,7 @@ Any ordinary Linux qube on a default Qubes OS 4.3.2 installation can force the d
 | **Independent reviewers** | Hunter [`h10-xen-kernel-tcb`](../../verification/adversarial-review/third-pass/h10-xen-kernel-tcb-result.json) -> Opposite-family verifier [`v10-xen-kernel-tcb`](../../verification/adversarial-review/third-pass/v10-xen-kernel-tcb-verdict.json) (`CONFIRMED_QSB`, `HIGH`) -> Defensive exploitability review [`assess-h10-01-rce`](../../verification/adversarial-review/third-pass/assess-h10-01-rce-assessment.json) -> Live demonstrator [`h09h10-chain`](../../verification/adversarial-review/third-pass/h09h10-chain-result.json) |
 | **Reproducers** | [`reproducers/H09-01-H10-01-live-chain/`](../../reproducers/H09-01-H10-01-live-chain/README.md) (live AWS lab kprobe demonstrator + [`CORRECTIONS.md`](../../reproducers/H09-01-H10-01-live-chain/CORRECTIONS.md)) and [`reproducers/H10-01-H10-02-xen-blkback-uaf-and-physmap/test_h10_01_blkback_xendev_uaf.c`](../../reproducers/H10-01-H10-02-xen-blkback-uaf-and-physmap/test_h10_01_blkback_xendev_uaf.c) |
 | **Trace** | [`17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.txt`](../../traces/17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.txt) ([`.cast`](../../traces/17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.cast)) |
-| **Verified patch** | [`01-linux-xen-blkback-and-events-uaf.patch`](../../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) ([`verification.log`](../../patches/third-pass/verification.log)) |
+| **Patch status — no installed post-fix proof** | [`01-linux-xen-blkback-and-events-uaf.patch`](../../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) ([`verification.log`](../../patches/third-pass/verification.log)) |
 | **Master ledger** | [`08-third-pass-deep-hunt-ledger.md`](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) |
 
 *(None of the advisories in this repository is an official Qubes Security Bulletin, and nothing here has been submitted to the Qubes security team without meeting full verification standards. Note that this is a Linux kernel dom0-side defect — Linux kernel security + Qubes dom0 kernel — not a Xen hypervisor XSA.)*
