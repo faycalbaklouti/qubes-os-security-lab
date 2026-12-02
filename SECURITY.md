@@ -8,7 +8,7 @@ This repository preserves reported findings, traces, proposed fixes, and correct
 ## Why Everything Is Published Openly
 
 - **Zero confidentiality across AI inference providers:** Every discovery, verification pass, and patch generation step ran through external LLM APIs (including OpenRouter and its inference providers, DeepSeek, Google, OpenAI, and Anthropic). Treating any finding as embargoed or secret after it has traversed third-party inference infrastructure would leave users and maintainers at a disadvantage relative to anyone with access to provider logs.
-- **Defensive utility with limits:** The [workaround index](advisories/WORKAROUNDS.md), [reproducers](reproducers/README.md) (including one **isolated NetVM crash trigger** with strict safety conditions), and [proposed patches](patches/fourth-pass/README.md) contain checks and experiments, but some are source-based candidates, some are untested on installed packages, and some historical patches must not be applied wholesale (especially fully withdrawn third-pass patch 03 and fourth-pass patch 16). Read each page's explicit evidence boundary first.
+- **Defensive utility with limits:** The [workaround index](advisories/WORKAROUNDS.md), [reproducers](reproducers/README.md) (including one **isolated NetVM crash trigger** with strict safety conditions), and [proposed patches](patches/fourth-pass/README.md) contain checks and experiments, but some are source-based candidates, some are untested on installed packages, and some historical patches must not be applied wholesale (especially fully withdrawn third-pass patches 03 and 05 and fourth-pass patches 10, 16, 17, 22, 24, and 25). Read each page's explicit evidence boundary first.
 
 ## Scope & Hygiene
 

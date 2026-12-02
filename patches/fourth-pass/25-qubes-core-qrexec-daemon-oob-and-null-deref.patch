@@ -1,36 +1,15 @@
-diff --git a/daemon/qrexec-daemon.c b/daemon/qrexec-daemon.c
-index 31986b7..2e07cb7 100644
---- a/daemon/qrexec-daemon.c
-+++ b/daemon/qrexec-daemon.c
-@@ -603,13 +603,13 @@ static int handle_cmdline_body_from_client(int fd, struct msg_header *hdr)
-         for (i = 0; i <= policy_pending_max; i++) {
-             if (policy_pending[i].pid &&
-                     policy_pending[i].response_sent == RESPONSE_PENDING &&
--                    strncmp(policy_pending[i].params.ident, buf, len) == 0) {
-+                    strncmp(buf, buf, len) == 0) {
-                 break;
-             }
-         }
-         if (i > policy_pending_max) {
-             LOG(ERROR, "Connection with ident %s not requested or already handled",
--                    policy_pending[i].params.ident);
-+                    buf);
-             goto terminate;
-         }
-         policy_pending[i].response_sent = RESPONSE_ALLOW;
-@@ -819,13 +819,13 @@ static void reap_children(void)
-     while ((pid=waitpid(-1, &status, WNOHANG)) > 0) {
-         for (i = 0; i <= policy_pending_max; i++) {
-             if (policy_pending[i].pid == pid) {
--                if (!WIFEXITED(status))
-+                if (!WIFEXITED(status) && !WIFSIGNALED(status))
-                     continue;
-                 status = WEXITSTATUS(status);
-                 if (status != 0) {
-                     if (policy_pending[i].response_sent != RESPONSE_PENDING) {
-                         LOG(ERROR, "qrexec-policy-exec for connection %s exited with code %d, but the response (%s) was already sent",
--                                policy_pending[i].params.ident, status,
-+                                buf, status,
-                                 policy_pending[i].response_sent == RESPONSE_ALLOW ? "allow" : "deny");
-                     } else {
-                         policy_pending[i].response_sent = RESPONSE_DENY;
+WITHDRAWN — NOT A PATCH; DO NOT APPLY. POLICY FAIL-OPEN REGRESSION.
+
+The former qrexec-daemon patch 25 replaced an identity check with
+`strncmp(buf, buf, len)`, which always matches the first pending request.
+It treats signal-terminated policy checks as allowed by reading WEXITSTATUS
+when WIFSIGNALED is true, and refers to an undeclared `buf` in reap_children.
+It does not touch the separate handshake_and_go NULL dereference it claims
+to fix. This code must NEVER be installed as an authorization fix.
+
+Original bytes remain available for forensic review at
+withdrawn/25-UNSAFE-qubes-core-qrexec-daemon-oob-and-null-deref.patch
+(SHA-256: 637e25b959b9bc035ad8524df506ae0994e81cf960c5151e9a5512942339a03b).
+This placeholder contains no diff; git apply --check must reject it.
+Use a separately verified, fail-closed qrexec change with real-source
+regression tests before proposing any replacement.

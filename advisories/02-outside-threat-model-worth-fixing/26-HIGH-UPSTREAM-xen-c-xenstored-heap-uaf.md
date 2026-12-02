@@ -1,5 +1,7 @@
 # Upstream Xen 4.19 C `xenstored`: two heap use-after-free bugs in `domain_conn_reset()` and `do_release()` (upstream XSA candidates; soft-reset chain blocked on Qubes OS 4.3.2)
 
+> **URGENT PATCH CORRECTION (2 December 2026):** Patch 10 was withdrawn: its `do_release` change can free `domain` then write `domain->conn = NULL` through freed memory. The old sanitizer post-fix used a separate model, not the archived diff. **DO NOT APPLY patch 10; no safe replacement is verified.** [Withdrawal index](../../patches/WITHDRAWN.md).
+
 | | |
 |---|---|
 | **Finding IDs** | `M1-XENSTORED-01` (`domain.c:931`), `M1-XENSTORED-02` (`domain.c:1116`) |
@@ -9,7 +11,7 @@
 | **Affected packages** | Upstream Xen `4.19` (`tools/xenstored/domain.c`); Qubes OS 4.3.2 `xen-runtime-4.19.6-6.fc41.x86_64` (`/usr/sbin/xenstored`, running as `root`) |
 | **Adversarial review** | Hunter [`w1-m1-xenstored-consoled`](../../verification/adversarial-review/fourth-pass/w1-m1-xenstored-consoled-result.json) -> Hostile verifier [`v-w1-m1m2`](../../verification/adversarial-review/fourth-pass/v-w1-m1m2-verdict.json) (`CONFIRMED_UPSTREAM_XEN_BUG__QUBES_4_3_2_SOFT_RESET_CHAIN_BLOCKED` for `M1-01`; `CONFIRMED_UPSTREAM_XEN_BUG__PARTIAL_REACHABILITY_IN_QUBES_4_3_2_NO_DIRECT_UAF_IN_NORMAL_TEARDOWN` for `M1-02`) |
 | **Reproducer & trace** | [`reproducers/fourth-pass/userspace-xenstored-guid-pacat/`](../../reproducers/fourth-pass/userspace-xenstored-guid-pacat/), [Trace 22](../../traces/22-asan-xenstored-qubes-guid-pacat-vchan-qstub.txt) |
-| **Verified fix** | [`patches/fourth-pass/10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch`](../../patches/fourth-pass/10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch) |
+| **No verified fix** | [Patch 10 WITHDRAWN — DO NOT APPLY](../../patches/fourth-pass/10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch); original archived. |
 
 ## Plain-English summary
 
@@ -89,7 +91,4 @@ All Qubes OS 4.3.2 systems ship C `/usr/sbin/xenstored` (`xen-runtime-4.19.6-6.f
 ## Workaround, fix, and verification
 
 - **Immediate workaround (Qubes OS 4.3.2):** No urgent workaround is required on default Qubes OS 4.3.2 beyond avoiding manual `xl destroy <hvm>` races while an HVM guest is performing a soft reset. On unmodified upstream Xen 4.19 hosts running C `xenstored` with HVM Mini-OS stubdomains, switch to `oxenstored` or apply the patch below.
-- **Permanent fix:** [`patches/fourth-pass/10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch`](../../patches/fourth-pass/10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch):
-  1. Sets `conn->in = NULL` immediately after `talloc_free(conn->in)` in `domain_conn_reset()` (`tools/xenstored/domain.c:931`).
-  2. Replaces `talloc_free(domain->conn)` in `do_release()` (`tools/xenstored/domain.c:1116`) with `ignore_connection(conn); domain->conn = NULL; talloc_unlink(talloc_autofree_context(), conn);` (matching `check_domain()`), and rejects re-introduction in `introduce_domain()` when `domain->introduced && !domain->conn`.
-- **Verify after patching:** Build and run the upstream `xenstored` ASan/UBSan harness in [`reproducers/fourth-pass/userspace-xenstored-guid-pacat/`](../../reproducers/fourth-pass/userspace-xenstored-guid-pacat/) across Modes 1, 2, and 3; all three modes transition from ASan `heap-use-after-free` to `PASS (no sanitizer error)`.
+- **Fix status:** The previously claimed [patch 10 is WITHDRAWN](../../patches/fourth-pass/10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch). Its `do_release` hunk unlinks a connection (which can free its `domain` child) *before* writing `domain->conn = NULL`; that is a new potential UAF, not a safe mitigation. The separate post-fix sanitizer model in Trace 22 was **not compiled from this patch**. Do not install it; upstream Xen needs a newly reviewed, source-tested fix and explicit Qubes applicability checks.

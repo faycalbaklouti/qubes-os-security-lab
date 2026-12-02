@@ -1,29 +1,13 @@
-diff --git a/drivers/xen/xen-pciback/xenbus.c b/drivers/xen/xen-pciback/xenbus.c
-index b11e401..80a6621 100644
---- a/drivers/xen/xen-pciback/xenbus.c
-+++ b/drivers/xen/xen-pciback/xenbus.c
-@@ -77,6 +77,9 @@ static void xen_pcibk_disconnect(struct xen_pcibk_device *pdev)
- 	 * before releasing the shared memory */
- 
- 	flush_work(&pdev->op_work);
-+	if (pdev->evtchn_irq)
-+		unbind_from_irqhandler(pdev->evtchn_irq, pdev);
-+	pdev->evtchn_irq = INVALID_EVTCHN_IRQ;
- 
- 	if (pdev->sh_info != NULL) {
- 		xenbus_unmap_ring_vfree(pdev->xdev, pdev->sh_info);
-diff --git a/drivers/xen/xen-scsiback.c b/drivers/xen/xen-scsiback.c
-index 82a757d..ad86174 100644
---- a/drivers/xen/xen-scsiback.c
-+++ b/drivers/xen/xen-scsiback.c
-@@ -543,7 +543,9 @@ static int scsiback_gnttab_data_map(struct vscsiif_request *ring_req,
- 	}
- 
- 	/* free of (sgl) in fast_flush_area() */
--	pending_req->sgl = kmalloc_array(nr_segments,
-+	pending_req->if (!nr_segments)
-+		return -EINVAL;
-+	sgl = kmalloc_array(nr_segments,
- 					sizeof(struct scatterlist), GFP_KERNEL);
- 	if (!pending_req->sgl)
- 		return -ENOMEM;
+WITHDRAWN — NOT A PATCH; DO NOT APPLY.
+
+The former Linux xen-pciback/xen-scsiback patch 17 is unsafe and cannot
+compile: it inserts `pending_req->if (!nr_segments)` into a C member access
+in xen-scsiback.c. In xen-pciback/xenbus.c it leaves the pre-flush IRQ unbind
+in place, then adds a second unbind after evtchn_irq becomes -1. The claimed
+teardown fix is not achieved.
+
+Original bytes remain available for forensic review at
+withdrawn/17-UNSAFE-linux-xen-pciback-and-scsiback-fixes.patch
+(SHA-256: 7c5c598cd95d3d9ebeb2342ee7673e3115875c2252467f49fd75044ff31974c2).
+This file has no diff; git apply --check must reject it. A fresh minimal
+per-driver patch and real Kbuild/teardown tests are required.

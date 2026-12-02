@@ -112,13 +112,21 @@ def check():
             errors.append(f"missing patch: {patch.relative_to(ROOT)}")
         elif touched_files(patch) != {expected_file}:
             errors.append(f"{name} changes {sorted(touched_files(patch))}, expected only {expected_file}")
+    withdrawn = {
+        ("third-pass", "03-qubes-core-admin-firewall-restore-devices.patch"),
+        ("third-pass", "05-qubes-core-agent-linux-firewall-and-nftables.patch"),
+        ("fourth-pass", "10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch"),
+        ("fourth-pass", "16-linux-xen-netback-mcast-xdp-hash-fixes.patch"),
+        ("fourth-pass", "17-linux-xen-pciback-and-scsiback-fixes.patch"),
+        ("fourth-pass", "22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch"),
+        ("fourth-pass", "24-qubes-gui-agent-linux-clipboard-and-window-flags.patch"),
+        ("fourth-pass", "25-qubes-core-qrexec-daemon-oob-and-null-deref.patch"),
+    }
     for series in ("third-pass", "fourth-pass"):
         for patch in (ROOT / "patches" / series).glob("*.patch"):
-            if (series, patch.name) in {
-                ("third-pass", "03-qubes-core-admin-firewall-restore-devices.patch"),
-                ("fourth-pass", "16-linux-xen-netback-mcast-xdp-hash-fixes.patch"),
-            }:
-                if "WITHDRAWN — NOT A PATCH" not in patch.read_text() or touched_files(patch):
+            if (series, patch.name) in withdrawn:
+                contents = patch.read_text()
+                if "WITHDRAWN" not in contents[:160] or "NOT A PATCH" not in contents[:160] or touched_files(patch):
                     errors.append(f"unsafe former patch was reactivated: {series}/{patch.name}")
                 continue
             if not touched_files(patch):
@@ -130,8 +138,20 @@ def check():
     archives = {
         ROOT / "patches/third-pass/withdrawn/03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch":
             "ef42757a5a1f8608d01f7d4abf00c7971da37b54527c97bc5bce79caf4f50718",
+        ROOT / "patches/third-pass/withdrawn/05-UNSAFE-qubes-core-agent-linux-firewall-and-nftables.patch":
+            "d089fc84907a597a4e0cdf2de4df035e6951240587abf2f3bfe13fe3e54040c5",
         ROOT / "patches/fourth-pass/withdrawn/16-UNSAFE-linux-xen-netback-mcast-xdp-hash-fixes.patch":
             "0bd498996605dcf22b55b26c764dee4d2c58161eb91c901e6ce24fdf39e3540a",
+        ROOT / "patches/fourth-pass/withdrawn/10-UNSAFE-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch":
+            "cd92dadc2da2436aac58a4739ed0a0e52c371d04b8b9988d96e3a7bda533b352",
+        ROOT / "patches/fourth-pass/withdrawn/17-UNSAFE-linux-xen-pciback-and-scsiback-fixes.patch":
+            "7c5c598cd95d3d9ebeb2342ee7673e3115875c2252467f49fd75044ff31974c2",
+        ROOT / "patches/fourth-pass/withdrawn/22-UNSAFE-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch":
+            "7276b6c0bdc75e72c6c676420739a0689b4b73c05b733a7d3ceb87eb67df63ee",
+        ROOT / "patches/fourth-pass/withdrawn/24-INCOMPLETE-qubes-gui-agent-linux-clipboard-and-window-flags.patch":
+            "b5f3e9567722187a4702fcebcf66736683d58b4605dfcfc627b2ea062fb39bc7",
+        ROOT / "patches/fourth-pass/withdrawn/25-UNSAFE-qubes-core-qrexec-daemon-oob-and-null-deref.patch":
+            "637e25b959b9bc035ad8524df506ae0994e81cf960c5151e9a5512942339a03b",
     }
     for archive, expected_sha in archives.items():
         if not archive.is_file() or hashlib.sha256(archive.read_bytes()).hexdigest() != expected_sha:

@@ -1,5 +1,7 @@
 # Local Linux `6.18.64` `/dev/xen/*` core driver memory-corruption bugs (`gntalloc`, `gntdev`, `evtchn`, `events_base`, `privcmd`)
 
+> **URGENT PATCH CORRECTION (2 December 2026):** Patch 22 was withdrawn: an unbuilt eight-driver bundle contains possible synchronous-unmap deadlock and event-channel reference-lifetime regressions. **No live `/dev/xen/*` privilege escalation or booted safe kernel fix was shown. DO NOT APPLY patch 22.** [Withdrawal index](../../patches/WITHDRAWN.md).
+
 Eight unpatched Ring-0 memory-corruption defects in Linux `6.18.63`/`6.18.64` core Xen drivers (seven confirmed live via `objdump` on Qubes OS 4.3.2 `kernel-6.18.64-1.qubes.fc41.x86_64`, where `/dev/xen/{gntalloc,gntdev,evtchn,privcmd}` are `0660 root:qubes`, plus one upstream `CONFIG_XEN_PRIVCMD_EVENTFD` bug).
 
 | | |
@@ -10,7 +12,7 @@ Eight unpatched Ring-0 memory-corruption defects in Linux `6.18.63`/`6.18.64` co
 | **Packages / Versions tested** | `kernel-6.18.64-1.qubes.fc41.x86_64` (`CONFIG_XEN_PV_DOM0=y`, `CONFIG_FIND_NORMAL_PAGE=y`, `CONFIG_XEN_GNTDEV_DMABUF=y`, `CONFIG_PANIC_ON_OOPS=y`, `CONFIG_DEBUG_LIST=y`); Linux `6.18.63` source |
 | **Proof method** | Line-by-line hostile verification (`v-w2-linux`), live `6.18.64` `objdump` disassembly of `xen-gntalloc.ko`, `xen-gntdev.ko`, `xen-evtchn.ko`, `xen-privcmd.ko`, and 9 ASan/UBSan/TSan pre-fix FAIL → post-fix PASS regression harnesses ([Trace 21](../../traces/21-asan-linux-61864-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.txt)) |
 | **Defensive tests** | [`reproducers/fourth-pass/linux-dom0-xen-core/`](../../reproducers/fourth-pass/linux-dom0-xen-core/) |
-| **Verified patch** | [`patches/fourth-pass/22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch`](../../patches/fourth-pass/22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch) ([`verification.log`](../../patches/fourth-pass/verification.log)) |
+| **Patch status** | [WITHDRAWN patch 22 — NOT a working fix](../../patches/fourth-pass/22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch); see [withdrawal details](../../patches/WITHDRAWN.md). |
 | **Master ledger** | [`09-fourth-pass-memory-corruption-ledger.md`](../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md) |
 
 ## Plain-English summary of all 8 bugs
@@ -37,4 +39,4 @@ getent group qubes
 ## Immediate Workaround & Fix
 
 - **Immediate workaround:** Ensure no untrusted accounts belong to group `qubes` in `dom0` or `sys-gui*`, and avoid running untrusted processes as a `qubes`-group user.
-- **Permanent fix:** Apply [`patches/fourth-pass/22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch`](../../patches/fourth-pass/22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch) (clean `patch --dry-run -p1 --fuzz=0`, all 9 ASan/UBSan/TSan regression harnesses fail pre-fix and pass post-fix in [Trace 21](../../traces/21-asan-linux-61864-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.txt)).
+- **No verified permanent fix:** [Patch 22 WITHDRAWN — DO NOT APPLY](../../patches/fourth-pass/22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch). Trace 21 uses user-space models; the original eight-in-one diff was not Kbuild-tested and may deadlock during grant unmapping. Separate per-driver kernel builds and real ioctl tests are required.

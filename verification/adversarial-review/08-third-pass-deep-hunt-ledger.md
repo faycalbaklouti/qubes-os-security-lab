@@ -1,5 +1,7 @@
 # Third-pass deep hunt: master verification ledger
 
+> **PATCH 05 WITHDRAWN (2 December 2026):** The original combined NetVM/firewall patch was never a proven safe fix. It can break intentionally supported group-0 container/hotspot forwarding and narrows a DNS DROP rule. Traces 12/13 of **pre-fix effects and a manual nft drop** remain valid; earlier 'patch verified' labels for H12-01/02/04 are retracted. [Details](../../patches/WITHDRAWN.md).
+
 Date: 1 December 2026.
 
 ## 1. Methodology

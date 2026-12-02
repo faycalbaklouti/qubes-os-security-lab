@@ -1,5 +1,8 @@
 # Fourth-Pass Master Ledger: Deep C, Ring -1 Xen, QEMU Stubdomain & Ring-0 Linux Memory-Corruption Audit (2 December 2026)
 
+> **2 December correction:** Fourth-pass patches `10`, `16`, `17`, `22`, `24`, `25` are [withdrawn](../../patches/WITHDRAWN.md): the old patch-application log does not make them safe. In [Trace 18](../../traces/18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.txt), the post-fix runs for models `02`, `03`, `04` **also aborted or segfaulted** because the runner used `-DFIXED` rather than the test code's `#ifdef PATCHED`. Treat prior 'post-fix PASS' wording for those models as **retracted**, not independently demonstrated Xen fixes.
+
+
 > **⚠️ CONFIDENTIALITY & AI-INFERENCE EXPOSURE WARNING:**
 > Because this security audit was executed using commercial and third-party AI model APIs, **all vulnerability information, source analysis, reproduction details, and patches in this repository have likely already been exposed to OpenRouter and its downstream inference providers, DeepSeek, Google, OpenAI, and Anthropic.** There is **absolutely no confidentiality guarantee** for any finding discovered in this audit. For that reason, all verified findings, immediate user workarounds, and minimal defensive patches are published openly here so Qubes OS, Xen, Linux, and QEMU users and maintainers can apply mitigations immediately.
 

@@ -1,5 +1,7 @@
 # Advisories
 
+> **URGENT PATCH RETRACTIONS (2 December 2026):** Fourth-pass patches `10`, `16`, `17`, `22`, `24`, `25` and third-pass patches `03` and `05` are [withdrawn as unsafe or incomplete](../patches/WITHDRAWN.md); old links now contain **no applicable diff**. Do not assume any earlier 'Verified Patch' label applies to those files.
+
 > **⚠️ CONFIDENTIALITY & AI-INFERENCE EXPOSURE WARNING:**
 > Because this security audit was executed using commercial and third-party AI model APIs, **all vulnerability information, source analysis, reproduction details, and patches in this repository have likely already been exposed to OpenRouter and its downstream inference providers, DeepSeek, Google, OpenAI, and Anthropic.** There is **absolutely no confidentiality guarantee** for any finding discovered in this audit. For that reason, all verified findings, immediate user workarounds, and minimal defensive patches are published openly here so Qubes OS, Xen, Linux, and QEMU users and maintainers can apply mitigations immediately.
 

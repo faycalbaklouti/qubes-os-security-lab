@@ -1,5 +1,7 @@
 # Verified non-QSB & downgraded Pass-4 memory-safety fixes (`pacat-simple-vchan`, `libxenvchan`, `vchan-socket-proxy`, `xen-pciback`, `xen-scsiback`, `qrexec-daemon`, `libxl_qmp`, `xside.c`, `get_paged_frame`)
 
+> **URGENT PATCH CORRECTION (2 December 2026):** Linked patches 10, 17 and 25 are withdrawn. Patch 25 has an authorization fail-open regression and undeclared variable; patch 17 has invalid C and duplicate IRQ unbind; patch 10 can write into a freed XenStore domain. **Dry-run PASS is invalid as fix evidence.** [Withdrawal index](../../patches/WITHDRAWN.md).
+
 Consolidated advisory for nine verified Wave-1 / Wave-2 memory-safety, lifecycle, and DoS bugs that hostile verification confirmed as real upstream defects but placed outside the default Qubes OS 4.3.2 QSB bar (availability/DoS-only, non-default module, conditional host error, or intra-domain).
 
 | | |
@@ -7,7 +9,7 @@ Consolidated advisory for nine verified Wave-1 / Wave-2 memory-safety, lifecycle
 | **Finding IDs** | `M2-02`/`M6-01`, `M2-03`, `M2-04`, `M4-02`, `M4-05`, `QREXEC-01`, `QREXEC-02`, `LIBXL-QMP-01`, `W2-5-05` (clipboard), `XEN-419-W2-1-04` |
 | **Severity** | **MEDIUM** (defense-in-depth / availability / upstream hardening; `M4-05` is **HIGH** upstream for hosts loading `xen-scsiback`) |
 | **Proof method** | Hostile verification (`v-m1m2`, `v-m4-kernel`, `v-w2-xen`), live `6.18.64` `objdump`, and ASan/UBSan pre-fix FAIL → post-fix PASS harnesses ([Traces 18](../../traces/18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.txt), [19](../../traces/19-asan-linux-61864-xen-netback-pciback-scsiback.txt), [22](../../traces/22-asan-xenstored-qubes-guid-pacat-vchan-qstub.txt)) |
-| **Proposed partial patches; no linked fix for M2-04, LIBXL-QMP-01, or W2-5-05** | [`09-xen-419`](../../patches/fourth-pass/09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch), [`10-xenstored-libxenvchan`](../../patches/fourth-pass/10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch), [`17-linux-pciback-scsiback`](../../patches/fourth-pass/17-linux-xen-pciback-and-scsiback-fixes.patch), [`23-qubes-gui-daemon`](../../patches/fourth-pass/23-qubes-gui-daemon-setuid-prop-overflow-and-pacat.patch), [`25-qubes-core-qrexec`](../../patches/fourth-pass/25-qubes-core-qrexec-daemon-oob-and-null-deref.patch) |
+| **Most old links WITHDRAWN (10,17,25); no safe combined fix** | [`09-xen-419`](../../patches/fourth-pass/09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch), [`10-xenstored-libxenvchan`](../../patches/fourth-pass/10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch), [`17-linux-pciback-scsiback`](../../patches/fourth-pass/17-linux-xen-pciback-and-scsiback-fixes.patch), [`23-qubes-gui-daemon`](../../patches/fourth-pass/23-qubes-gui-daemon-setuid-prop-overflow-and-pacat.patch), [`25-qubes-core-qrexec`](../../patches/fourth-pass/25-qubes-core-qrexec-daemon-oob-and-null-deref.patch) |
 | **Master ledger** | [`09-fourth-pass-memory-corruption-ledger.md`](../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md) |
 
 ## Finding-by-finding summary (with hostile verification caveats)

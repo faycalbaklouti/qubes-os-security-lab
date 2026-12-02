@@ -19,16 +19,23 @@ class TriageIndexTests(unittest.TestCase):
         patch = ROOT / "patches/fourth-pass/26-qubes-gui-daemon-cardinal-overflow.patch"
         self.assertEqual(touched_files(patch), {"gui-daemon/xside.c"})
 
-    def test_unsafe_monolithic_patches_are_non_applicable_with_preserved_archives(self):
+    def test_withdrawn_patches_are_non_applicable_with_preserved_archives(self):
         cases = (
             ("third-pass", "03-qubes-core-admin-firewall-restore-devices.patch", "03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch"),
+            ("third-pass", "05-qubes-core-agent-linux-firewall-and-nftables.patch", "05-UNSAFE-qubes-core-agent-linux-firewall-and-nftables.patch"),
+            ("fourth-pass", "10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch", "10-UNSAFE-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch"),
             ("fourth-pass", "16-linux-xen-netback-mcast-xdp-hash-fixes.patch", "16-UNSAFE-linux-xen-netback-mcast-xdp-hash-fixes.patch"),
+            ("fourth-pass", "17-linux-xen-pciback-and-scsiback-fixes.patch", "17-UNSAFE-linux-xen-pciback-and-scsiback-fixes.patch"),
+            ("fourth-pass", "22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch", "22-UNSAFE-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch"),
+            ("fourth-pass", "24-qubes-gui-agent-linux-clipboard-and-window-flags.patch", "24-INCOMPLETE-qubes-gui-agent-linux-clipboard-and-window-flags.patch"),
+            ("fourth-pass", "25-qubes-core-qrexec-daemon-oob-and-null-deref.patch", "25-UNSAFE-qubes-core-qrexec-daemon-oob-and-null-deref.patch"),
         )
         for series, live_name, archive_name in cases:
             with self.subTest(series=series):
                 current = ROOT / "patches" / series / live_name
                 archived = ROOT / "patches" / series / "withdrawn" / archive_name
-                self.assertIn("WITHDRAWN — NOT A PATCH", current.read_text())
+                self.assertIn("WITHDRAWN", current.read_text())
+                self.assertIn("NOT A PATCH", current.read_text())
                 self.assertEqual(touched_files(current), set())
                 self.assertTrue(touched_files(archived))
 

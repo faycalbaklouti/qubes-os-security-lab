@@ -1,5 +1,7 @@
 # Live `qvm-firewall` lockdowns fail to terminate established TCP/UDP port-range flows, portless protocols (ICMP/GRE/6in4), and pre-DNAT DNS flows
 
+> **PATCH 05 WITHDRAWN (2 December 2026):** The formerly linked combined NetVM/firewall patch is **not a safe fix**: its broad forwarding policy risks container/hotspot regressions and its virtual-DNS no-resolver branch narrows existing DROP rules. Live pre-fix effects and manually installed countermeasures remain observed, but this patch was **not** installed for those traces. [Withdrawal details](../../patches/WITHDRAWN.md).
+
 > **Fix status:** Live traffic continued after firewall tightening before the fix, but no patched live NetVM was tested. The linked multi-issue patch does not check `icmptype` and has not been verified against an active `[OFFLOAD]` flow after installation. Port, ICMP/GRE, and offload checks need separate real-source and packet regressions; the linked patch is a proposal, not a verified live fix. See [per-issue triage](../../verification/maintainer-triage/README.md).
 
 When you tighten `qvm-firewall` rules on a running qube — or when a temporary **"Allow full access for X min"** (`expire=`) rule ends — `sys-firewall`'s connection-revocation code compares port ranges as ASCII strings instead of integers (`H12-01`) and skips every protocol without a destination port (ICMP, ICMPv6, GRE, IPIP, 6in4) as well as pre-DNAT virtual DNS entries (`H12-02`), letting already-established connections continue sending and receiving data indefinitely past the firewall lockdown.

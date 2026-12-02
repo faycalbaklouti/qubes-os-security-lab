@@ -1,5 +1,7 @@
 # Opt-in `sys-gui` → `vault`/`work` clipboard integer overflow and window-flags stack buffer overflow in `qubes-gui-agent-linux`
 
+> **URGENT PATCH CORRECTION (2 December 2026):** Patch 24 was withdrawn as incomplete: enlarging a 12-element window-state buffer to 16 does not bound untrusted item counts or check property type/format, leaving the claimed overflow unclosed. **No live sys-gui-to-AppVM exploit or patched package was demonstrated.** [Withdrawal index](../../patches/WITHDRAWN.md).
+
 In opt-in GUI-domain (`sys-gui*`) deployments, a compromised GUI domain can trigger a 32-bit integer overflow leading to a 4 GiB heap OOB write / 2–4 GiB uninitialized heap disclosure in `handle_clipboard_data()`, and a deterministic stack buffer overflow in `handle_window_flags()`, inside higher-trust guest qubes (`vault`, `work`) running `qubes-gui-agent-linux`.
 
 | | |
@@ -9,7 +11,7 @@ In opt-in GUI-domain (`sys-gui*`) deployments, a compromised GUI domain can trig
 | **Why outside the default QSB folder** | In default Qubes OS 4.3.2, `dom0` is the GUI domain (already more privileged than guest qubes). These bugs cross a real security boundary specifically in opt-in `sys-gui` / `sys-gui-gpu` / `sys-gui-vnc` deployments where `sys-gui` is less trusted than `vault`/`work`. |
 | **Packages / Versions tested** | Upstream `qubes-gui-agent-linux` (`4.4.2`, `gui-agent/vmside.c` & `gui-agent/txrx-vchan.c`) |
 | **Proof method** | Line-by-line static source-code verification (`w2-5-dom0-c-binaries`) |
-| **Verified patch** | [`patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch`](../../patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch) ([`verification.log`](../../patches/fourth-pass/verification.log)) |
+| **Patch status** | [WITHDRAWN patch 24 — NOT a working fix](../../patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch); see [withdrawal details](../../patches/WITHDRAWN.md). |
 | **Master ledger** | [`09-fourth-pass-memory-corruption-ledger.md`](../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md) |
 
 ## Technical Details
@@ -26,4 +28,4 @@ In opt-in GUI-domain (`sys-gui*`) deployments, a compromised GUI domain can trig
 ## Immediate Workaround & Fix
 
 - **Workaround (opt-in `sys-gui*` users):** Keep high-trust offline qubes (`vault`) assigned to `guivm = dom0` (`qvm-prefs vault guivm dom0`) until patched.
-- **Permanent fix:** Apply [`patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch`](../../patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch) (caps `len <= MAX_CLIPBOARD_BUFFER_SIZE`, uses `(size_t)len + 1`, validates `lookup_window()` + `act_type == XA_ATOM && act_fmt == 32`, caps `nitems <= 10`, and enlarges/bounds-checks `new_state_list`).
+- **No verified complete fix:** [Patch 24 WITHDRAWN — DO NOT RELY ON IT](../../patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch). It caps one clipboard length and enlarges a buffer to 16 elements while leaving property type/format and item count unvalidated. The originally claimed `lookup_window()` and `nitems <= 10` checks were **not** in that diff. Add real-source regression tests before a replacement.
