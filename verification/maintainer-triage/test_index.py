@@ -32,6 +32,12 @@ class TriageIndexTests(unittest.TestCase):
                 self.assertEqual(touched_files(current), set())
                 self.assertTrue(touched_files(archived))
 
+    def test_retired_netback_diff_exhibits_the_whole_header_deletion(self):
+        archive = ROOT / "patches/fourth-pass/withdrawn/16-UNSAFE-linux-xen-netback-mcast-xdp-hash-fixes.patch"
+        self.assertRegex(archive.read_text(), r"@@ -1,442 \+0,0 @@")
+        active = ROOT / "patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch"
+        self.assertNotRegex(active.read_text(), r"@@ -1,442 \+0,0 @@")
+
     def test_link_parser_ignores_code_fences(self):
         source = "before [good](README.md)\n```shell\n[wrong](secret-key)\n```\nafter [good2](traces/README.md)\n"
         self.assertEqual(list(document_links(source)), ["README.md", "traces/README.md"])

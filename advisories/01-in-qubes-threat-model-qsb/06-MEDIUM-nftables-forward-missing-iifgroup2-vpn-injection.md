@@ -1,5 +1,7 @@
 # Missing `iifgroup 2` check in `qubes-ipv4.nft` / `qubes-ipv6.nft` lets an upstream NetVM inject NAT-masqueraded packets into a downstream VPN ProxyVM tunnel
 
+> **Deployment scope:** `sys-vpn` is **user-provided**, not shipped as a stock Qubes VM. The live lab observed three upstream packets entering a dummy tunnel interface, then zero after a **manually installed** drop rule; this does **not** establish an end-to-end VPN IP/DNS leak or demonstrate that the linked source patch was installed in a live NetVM. Test legitimate client forwarding and the user's actual VPN configuration before claiming a verified fix. See [per-issue triage](../../verification/maintainer-triage/README.md).
+
 Because Qubes' nftables `forward`, `postrouting`, and `dnat-dns` rules fail to restrict forwarded traffic to downstream `vif*` interfaces (`iifgroup 2`), a compromised upstream NetVM (`sys-net` or `sys-firewall`) can route arbitrary new packets through a downstream VPN ProxyVM's `eth0` directly into its private VPN tunnel (`wg0`/`tun0`) — NAT-masqueraded as the VPN ProxyVM itself — and a LAN/Wi-Fi peer adjacent to `sys-net` can relay traffic through `sys-net`.
 
 | | |

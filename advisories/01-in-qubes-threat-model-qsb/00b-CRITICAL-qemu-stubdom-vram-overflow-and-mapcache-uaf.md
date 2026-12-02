@@ -1,5 +1,7 @@
 # Live QEMU stubdomain 504-byte VRAM heap buffer overflow and `xen-mapcache` foreign-mapping UAF
 
+> **Provisional claim (2 December 2026):** The published evidence is a QEMU source/version inspection and standalone sanitizer models, **not a recorded guest-driven crash in the deployed QEMU stubdomain** and not a rebuilt/live-tested patched stubdomain. The proposed `00b` first-stage chain and default-install CRITICAL/QSB placement **have not met the repository's strict end-to-end QSB bar**; verify the caller-controlled input path and actual before/after first. See the [linked-issue triage](../../verification/maintainer-triage/README.md) for exact missing proof/build gates.
+
 A compromised default Qubes OS 4.3.2 HVM qube (`sys-net` or `sys-usb`) can trigger a deterministic 504-byte heap buffer overflow write (`QSTUB-01`) and a foreign-mapping use-after-free plus `uint32_t` lock underflow (`QSTUB-03`) inside its paired QEMU 9.0.2 device-model stubdomain (`sys-net-dm` or `sys-usb-dm`), breaching the HVM-to-stubdomain isolation boundary and exposing the Ring -1 `XEN-419-M5-01` hypercall chain.
 
 | | |

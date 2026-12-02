@@ -1,5 +1,7 @@
 # Reverse trust boundary Ring-0 memory corruption in `xen-netfront`, `xen-blkfront`, and `usbip` (`sys-net`/`sys-firewall`/`sys-usb` -> AppVMs)
 
+> **Provisional claim (2 December 2026):** Deployed driver disassembly, source review, sanitizer models, and limited kernel builds are **not a live compromised-NetVM-to-real-AppVM-kernel before/after trace**. The quoted zero-click/CRITICAL impacts and QSB placement for all subclaims remain **unverified at the strict common-installation bar**. Do not describe this bundle as a proven cross-qube Ring-0 takeover. See the [linked-issue triage](../../verification/maintainer-triage/README.md) for exact missing proof/build gates.
+
 A compromised lower-trust NetVM or USBVM (`sys-firewall`, `sys-net`, or `sys-usb`) can exploit five distinct Linux `6.18.64-1.qubes` Ring-0 kernel memory-corruption bugs across `xen-netfront` (zero-click on every networked AppVM), `usbip`/`vhci-hcd` (any `qvm-usb` device), and `xen-blkfront` (`qvm-block`) to read kernel memory, corrupt Ring-0 heap/slabs, or panic higher-trust AppVMs (`personal`, `work`, `anon-whonix`, `vault`).
 
 | | |

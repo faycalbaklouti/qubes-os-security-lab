@@ -1,5 +1,7 @@
 # Guest-triggerable dom0 kernel use-after-free in `xen-blkback` and `events_base.c`
 
+> **Evidence boundary:** A live dom0 kprobe observed freed-device pointer use during teardown. The sanitizer post-fix test is a standalone C **model**, not a patched dom0 kernel; no heap reclaim, controlled guest write, code execution, or successful kernel build/boot was shown. The proposed kernel patch needs suspend/rebind and guest-destroy reference-lifetime checks before upstream approval. See [per-issue triage](../../verification/maintainer-triage/README.md).
+
 Any ordinary Linux qube on a default Qubes OS 4.3.2 installation can force the dom0 Linux kernel (`6.18.64-1.qubes`) to free a virtual block device's `struct xenbus_device` (`kmalloc-1k`) while dom0's event-channel IRQ bindings still hold dangling pointers to it, causing post-free atomic writes to freed dom0 kernel slab memory.
 
 | | |

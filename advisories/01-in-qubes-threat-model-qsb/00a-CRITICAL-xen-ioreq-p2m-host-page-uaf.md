@@ -1,5 +1,7 @@
 # Ring -1 Xen 4.19 host physical page use-after-free, cross-domain read/write, and lab-assisted dom0 code execution via `ioreq` GFN P2M re-insertion
 
+> **Scope note (2 December 2026):** The lab recorded a live page-lifetime failure, cross-domain read/write, and a real stubdomain trigger, but the dom0 code-execution demonstration needed **lab assistance**. There is **no unassisted full guest-to-dom0 chain or booted post-fix Xen build** in this repository. The severity/QSB classification remains under independent review; do not claim more than those live observations. See the [linked-issue triage](../../verification/maintainer-triage/README.md) for exact missing proof/build gates.
+
 A compromised Qubes OS 4.3.2 HVM device-model stubdomain (`sys-net-dm` or `sys-usb-dm`) can force Xen 4.19.6-6 (and upstream Xen `staging`) to free a host physical RAM page back to Xen's global page allocator while keeping that page mapped read-write in its paired HVM qube's hardware EPT/NPT and IOMMU tables — live-demonstrated on Qubes OS 4.3.2 with cross-domain HVM read/write (`sys-usb` ↔ `sys-net`), real `sys-usb-dm` trigger execution, and lab-assisted dom0 userspace code execution.
 
 | | |

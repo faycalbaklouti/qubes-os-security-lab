@@ -1,5 +1,7 @@
 # Compromised qube can hide the colored Qubes window border on popup windows
 
+> **Evidence boundary:** The colored-border before/after pixels come from an Xvfb **model**, not a live qube driving a running `qubes-guid` in dom0. Upstream labeled the issue `security` and assigned a maintainer, but the linked multi-finding patch also fails to apply in full to `release4.3` and needs an `xside.c`-only fix and live GUI test. See [per-issue triage](../../verification/maintainer-triage/README.md).
+
 Any compromised GUI qube in default Qubes OS 4.3.2 can display an `override_redirect` popup window with zero pixels of Qubes' mandatory colored security border, making an untrusted window look indistinguishable from a trusted `dom0` dialog.
 
 | | |

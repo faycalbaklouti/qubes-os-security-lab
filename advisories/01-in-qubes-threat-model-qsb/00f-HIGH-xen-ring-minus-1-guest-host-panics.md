@@ -1,5 +1,7 @@
 # Six deterministic Ring -1 Xen 4.19 guest-to-host hypervisor panics and refcount underflow
 
+> **Provisional claim (2 December 2026):** Upstream Xen code and standalone source/model executions suggest possible panic paths, but a **live guest-triggered Ring -1 host panic and booted post-fix verification were intentionally not run** on the shared lab. The asserted default-install QSB/HIGH impact remains a candidate, not an observed full-host outage. See the [linked-issue triage](../../verification/maintainer-triage/README.md) for exact missing proof/build gates.
+
 Six distinct bugs in Xen 4.19.6-6 allow an unprivileged Qubes OS 4.3.2 qube or PV device-model stubdomain to crash the entire physical host hypervisor (taking down `dom0` and all running qubes) via Ring -1 `BUG_ON()`, `BUG()`, `shared_info` refcount underflow, NULL pointer dereference, or unhandled `#NM` fatal traps — with each bug's exact guest-type and CPU-platform scope documented below.
 
 | | |

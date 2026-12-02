@@ -1,5 +1,7 @@
 # Ring -1 Xen 4.19 HVM grant P2M type-safety break and vCPU time-area UAF write from any default qube
 
+> **Provisional claim (2 December 2026):** Xen code review and standalone C models identify candidate type/lifetime defects, but **no live ordinary-qube-to-hypervisor memory corruption or booted post-fix Xen test** is published. The CRITICAL/default-install/QSB interpretation has not been demonstrated end to end. Treat the patch links as proposals, not verified fixes. See the [linked-issue triage](../../verification/maintainer-triage/README.md) for exact missing proof/build gates.
+
 Any default unprivileged 2-vCPU PVH or HVM qube (`personal`, `untrusted`, `work`, `vault`, `sys-firewall`, `sys-whonix`, `sys-net`, `sys-usb`) — with **no stubdomain required** — can break Xen 4.19.6-6's PV page-type safety invariant by dropping `PGT_writable_page` and clearing `GTF_writing` while keeping a hardware-writable EPT grant mapping (`XEN-419-M5-02`), and can race a Ring -1 32-byte use-after-free/use-after-unmap write into a freed or reallocated host physical page via unsynchronized `force_update_vcpu_system_time()` (`XEN-419-W22-01`).
 
 | | |
