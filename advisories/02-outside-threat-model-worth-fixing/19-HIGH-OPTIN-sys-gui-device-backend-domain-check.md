@@ -1,5 +1,9 @@
 # Opt-in GUI domains (`sys-gui*`) can seize dom0 PCI and `sys-usb` devices; device blocklists and protected-tag guards can be bypassed
 
+> **Upstream maintainer clarification (2 December 2026, [`QubesOS/qubes-issues#11323`](https://github.com/QubesOS/qubes-issues/issues/11323)) — retracted as a security bug (`R: not applicable — working as intended`):**
+> Qubes OS project lead Marek Marczykowski-Górecki (`marmarek`) confirmed that both `H05A-04` and `H05A-03` are intentional upstream design choices rather than vulnerabilities: (1) the `sys-gui` Salt formula intentionally delegates full system control (`admin-global-permissions: 'rwx'`), whereas a limited `sys-gui` disables `admin-global-permissions` (removing device-modification rights altogether); and (2) `devices_denied` is an intentional UI safeguard against accidental manual click-to-attach in the tray (`mode == 'manual'`), as stated in the Qubes Global Config UI. Accordingly, `H05A-04` and `H05A-03` are **retracted as security claims** and kept here for historical audit completeness only.
+
+
 | | |
 |---|---|
 | **Finding IDs** | `H05A-04` (**HIGH** in opt-in `sys-gui*` / delegated management setups), `H05A-03` (**MEDIUM**), `H05A-05` (**MEDIUM** standalone; escalated on default installs via `H05B-02`) |
