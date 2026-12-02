@@ -1,0 +1,169 @@
+diff --git a/pulse/pacat-simple-vchan.c b/pulse/pacat-simple-vchan.c
+index c1b8351..9aede3b 100644
+--- a/pulse/pacat-simple-vchan.c
++++ b/pulse/pacat-simple-vchan.c
+@@ -188,6 +188,10 @@ static void stream_drain_complete(pa_stream*s, int success, void *userdata) {
+ 
+ /* Start draining */
+ static void start_drain(struct userdata *u, pa_stream *s) {
++    if (u->play_stdio_event) {
++        u->mainloop_api->io_free(u->play_stdio_event);
++        u->play_stdio_event = NULL;
++    }
+ 
+     if (s) {
+         pa_operation *o;
+@@ -529,6 +533,7 @@ static void stream_state_callback(pa_stream *s, void *userdata) {
+                 pacat_log("play stream terminated");
+                 assert(u->mainloop_api);
+                 u->mainloop_api->io_free(u->play_stdio_event);
++                u->play_stdio_event = NULL;
+             }
+             if (u->rec_stream == s) {
+                 pacat_log("rec stream terminated");
+@@ -1054,25 +1059,30 @@ fail:
+         qdb_close(u->watch_qdb);
+     u->watch_qdb = NULL;
+ 
+-    return 1;
++    return -1;
+ }
+ 
+ static void control_cleanup(struct userdata *u) {
+-
+-    if (u->control_socket_event)
++    if (u->control_socket_event) {
+         u->mainloop_api->io_free(u->control_socket_event);
+-    if (u->control_socket_fd > 0)
+-        close(u->control_socket_fd);
+-    if (u->qdb_config_path)
+-        free(u->qdb_config_path);
+-    if (u->qdb_status_path)
+-        free(u->qdb_status_path);
+-    if (u->qdb_request_path)
+-        free(u->qdb_request_path);
+-    if (u->watch_qdb)
++        u->control_socket_event = NULL;
++    }
++    /* control_socket_fd is owned by u->watch_qdb and closed by qdb_close() */
++    u->control_socket_fd = -1;
++    free(u->qdb_config_path);
++    u->qdb_config_path = NULL;
++    free(u->qdb_status_path);
++    u->qdb_status_path = NULL;
++    free(u->qdb_request_path);
++    u->qdb_request_path = NULL;
++    if (u->watch_qdb) {
+         qdb_close(u->watch_qdb);
+-    if (u->qdb)
++        u->watch_qdb = NULL;
++    }
++    if (u->qdb) {
+         qdb_close(u->qdb);
++        u->qdb = NULL;
++    }
+ }
+ 
+ static void connect_pa_daemon(struct userdata *u) {
+@@ -1334,17 +1344,32 @@ quit:
+         control_cleanup(&u);
+     }
+ 
++    if (u.play_stdio_event) {
++        assert(u.mainloop_api);
++        u.mainloop_api->io_free(u.play_stdio_event);
++        u.play_stdio_event = NULL;
++    }
++
++    if (u.rec_stdio_event) {
++        assert(u.mainloop_api);
++        u.mainloop_api->io_free(u.rec_stdio_event);
++        u.rec_stdio_event = NULL;
++    }
++
+     if (u.play_stream) {
++        pa_stream_set_state_callback(u.play_stream, NULL, NULL);
+         pa_stream_unref(u.play_stream);
+         u.play_stream = NULL;
+     }
+ 
+     if (u.rec_stream) {
++        pa_stream_set_state_callback(u.rec_stream, NULL, NULL);
+         pa_stream_unref(u.rec_stream);
+         u.rec_stream = NULL;
+     }
+ 
+     if (u.context) {
++        pa_context_set_state_callback(u.context, NULL, NULL);
+         pa_context_disconnect(u.context);
+         pa_context_unref(u.context);
+         u.context = NULL;
+@@ -1353,24 +1378,27 @@ quit:
+     if (time_event) {
+         assert(u.mainloop_api);
+         u.mainloop_api->time_free(time_event);
++        time_event = NULL;
+     }
+ 
+     if (u.play_ctrl_event) {
+         assert(u.mainloop_api);
+         u.mainloop_api->io_free(u.play_ctrl_event);
++        u.play_ctrl_event = NULL;
+     }
+ 
+     if (u.rec_ctrl_event) {
+         assert(u.mainloop_api);
+         u.mainloop_api->io_free(u.rec_ctrl_event);
++        u.rec_ctrl_event = NULL;
+     }
+ 
+     /* discard remaining data */
+-    if (libvchan_data_ready(u.play_ctrl)) {
++    if (u.play_ctrl && libvchan_data_ready(u.play_ctrl)) {
+         char buf[2048];
+         libvchan_read(u.play_ctrl, buf, sizeof(buf));
+     }
+-    if (libvchan_data_ready(u.rec_ctrl)) {
++    if (u.rec_ctrl && libvchan_data_ready(u.rec_ctrl)) {
+         char buf[2048];
+         libvchan_read(u.rec_ctrl, buf, sizeof(buf));
+     }
+@@ -1378,18 +1406,36 @@ quit:
+     /* close vchan */
+     if (u.play_ctrl) {
+         libvchan_close(u.play_ctrl);
++        u.play_ctrl = NULL;
+     }
+ 
+-    if (u.rec_ctrl)
++    if (u.rec_ctrl) {
+         libvchan_close(u.rec_ctrl);
++        u.rec_ctrl = NULL;
++    }
+ 
+     if (m) {
+         pa_signal_done();
+         pa_glib_mainloop_free(m);
++        m = NULL;
++        u.mainloop_api = NULL;
+     }
+ 
+-    if (u.proplist)
++    if (u.loop) {
++        g_main_loop_unref(u.loop);
++        u.loop = NULL;
++    }
++
++    if (u.proplist) {
+         pa_proplist_free(u.proplist);
++        u.proplist = NULL;
++    }
++
++    u.draining = false;
++    u.pending_play_cork = false;
++    u.play_corked = false;
++    u.rec_stream_connect_in_progress = false;
++    u.rec_requested = false;
+ 
+     g_mutex_clear(&u.prop_mutex);
+ 

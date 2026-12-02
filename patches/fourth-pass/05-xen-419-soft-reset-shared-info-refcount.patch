@@ -1,0 +1,39 @@
+From: Security Audit <audit@qubes-lab.local>
+Subject: [PATCH] x86/domain: check page_get_owner_and_reference() in arch_domain_soft_reset()
+
+In arch_domain_soft_reset(), page_get_owner_and_reference(page) is called
+on d->shared_info and its return value is only checked via ASSERT(owner == d),
+which is compiled out in release builds.
+
+An unprivileged translated domain can drop the allocation reference on its
+shared_info xenheap page via XENMEM_decrease_reservation, leaving
+page->count_info == PGC_xen_heap | 0. On a subsequent soft reset
+(triggered by SCHEDOP_shutdown(SHUTDOWN_soft_reset) via libvirt/libxl),
+page_get_owner_and_reference() returns NULL without acquiring a reference,
+but arch_domain_soft_reset() still executes put_page(page) at exit_put_page.
+This underflows page->count_info from 0x4000000000000000 to
+0x3fffffffffffffff (clearing PGC_xen_heap, setting PGC_extra, PGC_broken,
+and PGC_state_free), causing an unconditional BUG() panic in
+mark_page_free() when the domain is destroyed.
+
+Verify owner == d and bail out without calling put_page() if no reference
+was acquired (or drop the reference if owned by another domain).
+
+diff --git a/xen/arch/x86/domain.c b/xen/arch/x86/domain.c
+index 1234567..89abcde 100644
+--- a/xen/arch/x86/domain.c
++++ b/xen/arch/x86/domain.c
+@@ -1005,7 +1005,12 @@ int arch_domain_soft_reset(struct domain *d)
+      */
+ 
+     owner = page_get_owner_and_reference(page);
+-    ASSERT( owner == d );
++    if ( owner != d )
++    {
++        if ( owner )
++            put_page(page);
++        return -EINVAL;
++    }
+ 
+     mfn = page_to_mfn(page);
+     gfn = mfn_to_gfn(d, mfn);

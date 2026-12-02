@@ -1,0 +1,151 @@
+{
+  "audit_target": "Xen 4.19.6-6 Hypervisor (Ring -1) as shipped in Qubes OS 4.3.2 (xen-hypervisor-4.19.6-6.fc41.x86_64)",
+  "date": "2026-12-02",
+  "source_trees_audited": [
+    "/srv/qubes-lab/tcb/xen-4.19/xen/",
+    "/srv/qubes-lab/tcb/qubes-vmm-xen-r4.3/"
+  ],
+  "qubes_build_config_verified": {
+    "xen_version": "4.19.6-6",
+    "CONFIG_PV": true,
+    "CONFIG_PV32": false,
+    "CONFIG_HVM": true,
+    "CONFIG_COMPAT": true,
+    "CONFIG_GRANT_TABLE": true,
+    "gnttab_max_version": 1,
+    "CONFIG_IOREQ_SERVER": true,
+    "CONFIG_XENOPROF": true,
+    "CONFIG_XSM": false,
+    "CONFIG_SHADOW_PAGING": false,
+    "CONFIG_MEM_PAGING": false,
+    "CONFIG_MEM_SHARING": false,
+    "CONFIG_DEBUG": false,
+    "applied_security_patches_checked": [
+      "0007-xsa535-1.patch",
+      "0008-xsa535-2.patch",
+      "0009-xsa535-3.patch",
+      "0500-xsa515.patch",
+      "0501-xsa523-1.patch",
+      "0502-xsa523-2.patch",
+      "0636-xen-ioreq-use-array_index_nospec-in-get_ioreq_server.patch",
+      "1015-gnttab-disable-grant-tables-v2-by-default.patch",
+      "1200-hypercall-XENMEM_get_mfn_from_pfn.patch"
+    ]
+  },
+  "findings": [
+    {
+      "id": "XEN-419-M5-01",
+      "severity": "CRITICAL",
+      "bug_class": "Ring -1 Page Use-After-Free -> Freed Host Physical Page Mapped Read-Write in HVM EPT/NPT and IOMMU",
+      "title": "hvm_add_ioreq_gfn() re-inserts unallocated page into target P2M/EPT without PGC_allocated, causing Ring -1 Page UAF on ioreq server teardown",
+      "reachable_from": [
+        "PV stubdomain (sys-net-dm, sys-usb-dm, or any HVM qube device-model stubdomain) targeting its HVM domain (sys-net, sys-usb) via HYPERVISOR_dm_op (pv64 hypercall table) and/or XENMEM_decrease_reservation (XSM_TARGET -> XSM_DM_PRIV)"
+      ],
+      "hypercall_reachability": {
+        "dispatch": "xen/include/hypercall-defs.c (pv64: dm_op -> do_dm_op, memory_op -> do_memory_op)",
+        "xsm_gate": "xsm_dm_op(XSM_DM_PRIV, d) and xsm_memory_adjust_reservation(XSM_TARGET, currd, d) both allow currd->target == d in xen/include/xsm/dummy.h:84-95 (CONFIG_XSM unset)",
+        "qubes_prereqs": "libxg (tools/libs/guest/xg_dom_x86.c:655-711) allocates and populates HVM_PARAM_IOREQ_PFN, HVM_PARAM_BUFIOREQ_PFN, and NR_IOREQ_SERVER_PAGES (8 GFNs) as normal RAM pages in sys-net/sys-usb.",
+        "already_patched_in_qubes": false
+      },
+      "locations": [
+        "xen/arch/x86/hvm/ioreq.c:135-169 (hvm_map_ioreq_gfn)",
+        "xen/arch/x86/hvm/ioreq.c:171-182 (hvm_remove_ioreq_gfn)",
+        "xen/arch/x86/hvm/ioreq.c:184-200 (hvm_add_ioreq_gfn)",
+        "xen/common/ioreq.c:744-789 (ioreq_server_get_info)",
+        "xen/common/ioreq.c:989-1021 (ioreq_server_set_state)",
+        "xen/common/ioreq.c:702-742 (ioreq_server_destroy)",
+        "xen/arch/x86/mm/p2m.c:534-564 (p2m_remove_entry returns 0 on p2m_invalid)",
+        "xen/arch/x86/mm/p2m.c:605-752 (p2m_add_page installs p2m_ram_rw without checking PGC_allocated)"
+      ],
+      "root_cause": "When a legacy GFN-based ioreq server maps an ioreq GFN via XEN_DMOP_get_ioreq_server_info -> hvm_map_ioreq_gfn() -> prepare_ring_for_helper(), the page receives an extra general and PGT_writable_page ref (count_info = PGC_allocated | 2) while GFN G remains mapped p2m_ram_rw in the target HVM domain P2M. Either (a) before enabling the server, or (b) after enabling the server (since ioreq_server_get_info() does not forbid mapping pages into an already-enabled server), guest_remove_page(d, G) (reachable via pure dm_op XEN_DMOP_relocate_memory or via XENMEM_decrease_reservation) removes G from the P2M and calls put_page_alloc_ref(page), clearing PGC_allocated and reducing count_info to 1 (the sole reference held by s->ioreq.page). In path (a), subsequent ioreq_server_enable() -> hvm_remove_ioreq_gfn() -> p2m_remove_page() silently returns 0 because p2m_remove_entry() treats p2m_invalid as success; in path (b), hvm_remove_ioreq_gfn() is skipped altogether. Subsequent ioreq_server_disable() -> hvm_add_ioreq_gfn() unconditionally calls p2m_add_page(d, G, mfn, 0, p2m_ram_rw), re-inserting the unallocated (PGC_allocated == 0, count_info == 1) page into the HVM domain EPT/NPT and VT-d/AMD-Vi IOMMU. Finally, ioreq_server_destroy() -> hvm_unmap_ioreq_gfn() -> destroy_ring_for_helper() calls put_page_and_type(), dropping count_info from 1 to 0 and freeing the page via free_domheap_page() into Xen global allocator while G -> mfn remains mapped read-write in the live HVM guest EPT and IOMMU.",
+      "impact": "Full Ring -1 / dom0 hypervisor escape from a compromised PV stubdomain (sys-net-dm / sys-usb-dm). Once Xen reallocates the freed MFN to Xen heap, dom0, or another qube (e.g. vault), the target HVM domain (controlled by the stubdom via foreign RAM access / device emulation / XEN_DMOP_inject_event, and its passthrough PCI DMA via IOMMU) retains live read-write hardware access to the freed host physical page. No BUG_ON or ASSERT triggers even on debug builds.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m5-xen-hypervisor/patches/0001-x86-ioreq-prevent-P2M-UAF-on-unallocated-ioreq-gfn-page.patch",
+      "patch_git_apply_check": "PASS",
+      "verification": {
+        "harness": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m5-xen-hypervisor/verify_xen_fixes.c",
+        "pre_fix": "FAIL (ASan heap-use-after-free WRITE of size 1 at freed 4096-byte page via live P2M[3] p2m_ram_rw mapping; sys_net.crashed=0)",
+        "post_fix": "PASS (domain crashed on missing P2M/PGC_allocated in hvm_remove_ioreq_gfn; P2M[3] remains p2m_invalid; 0 ASan/UBSan errors)"
+      }
+    },
+    {
+      "id": "XEN-419-M5-02",
+      "severity": "CRITICAL",
+      "bug_class": "Ring -1 PV Page-Type Safety Violation / PGT_writable_page Refcount Drop and GTF_writing Clear While Retaining Live Writable EPT Grant Mapping",
+      "title": "replace_grant_p2m_mapping() fails to check p2m_grant_map_ro vs p2m_grant_map_rw against GNTMAP_readonly on unmap",
+      "reachable_from": [
+        "ANY default unprivileged PVH or HVM guest (personal, work, untrusted, sys-net, sys-usb) via hvm_grant_table_op (GNTTABOP_map_grant_ref + GNTTABOP_unmap_grant_ref, grant table v1)"
+      ],
+      "hypercall_reachability": {
+        "dispatch": "xen/arch/x86/hvm/hypercall.c:48-49 (hvm_grant_table_op explicitly enables GNTTABOP_map_grant_ref and GNTTABOP_unmap_grant_ref for both hvm64 and hvm32)",
+        "xsm_gate": "xsm_grant_mapref(XSM_HOOK) and xsm_grant_unmapref(XSM_HOOK) unconditionally permit grant mapping/unmapping",
+        "qubes_prereqs": "Works under Qubes gnttab-v1 cap (GNTTAB_MAX_VERSION = 1). Exploitable whenever a PV domain (dom0 or sys-net-dm/sys-usb-dm) grants a writable page to a PVH/HVM guest (breaks PV page-type safety), whenever any PVH/HVM guest grants a writable page to another PVH/HVM guest (breaks GTF_writing / RO grant boundary), or even on a self-grant (ld == rd).",
+        "already_patched_in_qubes": false
+      },
+      "locations": [
+        "xen/arch/x86/hvm/grant_table.c:37-65 (replace_grant_p2m_mapping, missing type check at line 49)",
+        "xen/arch/x86/pv/grant_table.c:278-280 (contrast: PV replace_grant_pv_mapping explicitly checks _PAGE_RW)",
+        "xen/common/grant_table.c:1535-1544 (unmap_common)",
+        "xen/common/grant_table.c:1665-1683 (unmap_common_complete drops PGT_writable_page and clears GTF_writing)",
+        "xen/arch/x86/include/asm/grant_table.h:66-67 (gnttab_host_mapping_get_page_type)"
+      ],
+      "root_cause": "In xen/arch/x86/hvm/grant_table.c:49, replace_grant_p2m_mapping() checks only (!p2m_is_grant(type) || !mfn_eq(old_mfn, frame)), accepting both p2m_grant_map_ro and p2m_grant_map_rw regardless of whether the grant handle being unmapped has GNTMAP_readonly set or clear. A PVH/HVM guest can map a single writable grant ref (or two grant refs to the same frame) twice: RW at GFN G1 (handle h_rw: creates p2m_grant_map_rw, takes PGT_writable_page if granter is PV or self, sets GTF_writing) and RO at GFN G2 (handle h_ro: creates p2m_grant_map_ro, takes count_info only). Unmapping h_rw while supplying host_addr = G2 << PAGE_SHIFT removes the RO P2M entry at G2 instead of G1, causes unmap_common_complete() to call put_page_type() (dropping PGT_writable_page to 0) and reduce_status_for_pin() (clearing GTF_writing in the granter table), while leaving G1 mapped p2m_grant_map_rw (hardware-writable in EPT/NPT).",
+      "impact": "Against a PV granter (such as Qubes PV dom0 or a PV stubdomain), breaks Xen core PV type-safety invariant: with PGT_writable_page == 0 and GTF_writing cleared, Xen permits the PV granter to retype the page to PGT_l1/l2/l3/l4_page_table or PGT_seg_desc_page while the unprivileged PVH/HVM guest retains a live hardware-writable EPT mapping at G1, enabling direct overwrite of live PV page tables (Ring -1 / dom0 escape). Against any PVH/HVM granter, allows silent writes to a page after GTF_writing is cleared / RW grant is unmapped while only an RO grant remains.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m5-xen-hypervisor/patches/0003-x86-hvm-gnttab-validate-p2m-grant-type-in-replace_grant_p2m_mapping.patch",
+      "patch_git_apply_check": "PASS",
+      "verification": {
+        "harness": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m5-xen-hypervisor/verify_xen_fixes.c",
+        "pre_fix": "FAIL (PGT_writable_page dropped to 0, GTF_writing cleared, PV L1 page table retype succeeded while P2M[4] remained p2m_grant_map_rw)",
+        "post_fix": "PASS (mismatched RO/RW unmap rejected with GNTST_general_error; PGT_writable_page=1 and GTF_writing preserved; PV L1 retype blocked)"
+      }
+    },
+    {
+      "id": "XEN-419-M5-03",
+      "severity": "HIGH",
+      "bug_class": "Ring -1 NULL Pointer Dereference -> Full Host Xen Hypervisor Panic / DoS",
+      "title": "ioreq_server_enable() and p2m_ioreq_server dispatch permit I/O on an ioreq_server with NULL s->ioreq.va, causing Ring -1 NULL deref in get_ioreq()",
+      "reachable_from": [
+        "PV stubdomain (sys-net-dm, sys-usb-dm) targeting its HVM domain (sys-net, sys-usb) via HYPERVISOR_dm_op"
+      ],
+      "hypercall_reachability": {
+        "dispatch": "xen/include/hypercall-defs.c (pv64: dm_op -> do_dm_op)",
+        "xsm_gate": "xsm_dm_op(XSM_DM_PRIV, d) allows currd->target == d in xen/include/xsm/dummy.h:93-95",
+        "qubes_prereqs": "CONFIG_DEBUG is unset in Qubes OS 4.3.2 (ASSERT(p != NULL) in get_ioreq() is compiled out, resulting in Ring -1 NULL dereference #PF; on debug builds ASSERT panics Xen directly).",
+        "already_patched_in_qubes": false
+      },
+      "locations": [
+        "xen/common/ioreq.c:96-104 (get_ioreq: debug-only ASSERT(p != NULL))",
+        "xen/common/ioreq.c:539-559 (ioreq_server_enable sets s->enabled = true with s->ioreq.va == NULL)",
+        "xen/common/ioreq.c:989-1021 (ioreq_server_set_state does not verify s->ioreq.va != NULL)",
+        "xen/common/ioreq.c:1249-1311 (ioreq_send dereferences get_ioreq(s, curr)->state)",
+        "xen/arch/x86/hvm/emulate.c:341-364,418 (hvmemul_do_io dispatches p2m_ioreq_server without checking s->enabled or s->ioreq.va)"
+      ],
+      "root_cause": "Path A: XEN_DMOP_create_ioreq_server leaves s->ioreq.va == NULL. Calling XEN_DMOP_set_ioreq_server_state(enabled=1) without first calling XEN_DMOP_get_ioreq_server_info (without XEN_DMOP_no_gfns) or XENMEM_acquire_resource sets s->enabled = true while s->ioreq.va remains NULL (ioreq_server_update_evtchn even guards against NULL s->ioreq.va). Any subsequent unbuffered I/O to a mapped range or ioreq_broadcast (e.g., triggered unilaterally via XEN_DMOP_relocate_memory -> ioreq_request_mapcache_invalidate) enters ioreq_send() -> get_ioreq(s, curr), which returns (ioreq_t *)(0 + vcpu_id * sizeof(ioreq_t)) and immediately faults reading p->state in Ring -1. Path B: Mapping HVMMEM_ioreq_server via XEN_DMOP_map_mem_type_to_ioreq_server + XEN_DMOP_set_mem_type on an unmapped/disabled server causes hvmemul_do_io() to dispatch directly to ioreq_send() with s->ioreq.va == NULL.",
+      "impact": "Deterministic, single-step full-host Xen hypervisor panic / system-wide DoS from a compromised Linux stubdomain (sys-net-dm / sys-usb-dm), breaking Qubes OS stubdom-to-host isolation.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m5-xen-hypervisor/patches/0002-xen-ioreq-require-mapped-ioreq-page-before-enable-and-send.patch",
+      "patch_git_apply_check": "PASS",
+      "verification": {
+        "harness": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m5-xen-hypervisor/verify_xen_fixes.c",
+        "pre_fix": "FAIL (UBSan null member access + ASan SEGV on unknown address 0x00000000001e in ioreq_send_model)",
+        "post_fix": "PASS (ioreq_server_set_state(enabled=1) rejected with -EINVAL; ioreq_send guarded; 0 ASan/UBSan errors)"
+      }
+    }
+  ],
+  "audited_clean_or_non_corrupting_notes": [
+    {
+      "surface": "xen/common/event_fifo.c & xen/common/event_channel.c",
+      "status": "Verified safe against evtchn_reset() vs evtchn_unmask/send/set_priority/poll UAF race because evtchn_usable() checks state > ECS_RESERVED and evtchn_close() holds evtchn_write_lock() before decrementing d->active_evtchns. Minor speculative-only bound imprecision at event_fifo.c:75 (array_index_nospec passes num_evtchns instead of EVTCHN_FIFO_MAX_EVENT_ARRAY_PAGES; not an architectural OOB)."
+    },
+    {
+      "surface": "xen/common/grant_table.c & xen/common/compat/grant_table.c",
+      "status": "XSA-523 patches (0501/0502) confirmed applied; gnttab_copy offset+len bounds, maptrack locking, and v1 _set_status_v1 cmpxchg retry logic audited clean. Only HVM replace_grant_p2m_mapping() (XEN-419-M5-02) had the critical RO/RW type-check omission."
+    },
+    {
+      "surface": "xen/arch/x86/hvm/emulate.c, x86_emulate/{blk,0f01,0fae,0fc7}.c, vlapic.c, vioapic.c, vpic.c, hpet.c, mtrr.c, vmsi.c, intercept.c",
+      "status": "No architectural Ring -1 memory corruption found. Minor non-memory-corruption race noted in vpt.c:365 (pt_update_irq reads earliest_pt->source after pt_vcpu_unlock while hpet_set_timer toggles PTSRC_isa/PTSRC_ioapic; hits debug-only ASSERT(isa_irq <= 15) in hvm_isa_irq_* on debug builds, stays inside 64-bit isa_irq.i[0] on release builds) and minor non-security typo in intercept.c:317 (= instead of ==)."
+    },
+    {
+      "surface": "xen/common/memory.c, xen/common/compat/memory.c, xen/arch/x86/mm/p2m.c, p2m-ept.c, xen/arch/x86/physdev.c, xen/common/xenoprof.c",
+      "status": "XSA-535 patches (0007/0008/0009) confirmed applied; memory_exchange() P2M lock serialization, compat_memory_op() xlat bounds, physdev_op XSM_PRIV/irq_access_permitted checks, and xenoprof_op non-primary paths audited clean (noting xenoprof XENOPROF_get_buffer from a PV stubdom can permanently hold PMU_OWNER_XENOPROF, blocking vPMU, which is DoS-only and not memory corruption)."
+    }
+  ]
+}

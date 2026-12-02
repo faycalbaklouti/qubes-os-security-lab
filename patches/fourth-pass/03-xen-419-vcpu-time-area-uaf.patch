@@ -1,0 +1,74 @@
+From: Security Audit <audit@local>
+Subject: [PATCH] x86/vcpu: only call force_update_vcpu_system_time() for current vCPU
+
+do_vcpu_op() / compat_vcpu_op() for VCPUOP_register_vcpu_time_memory_area
+and map_guest_area() for vcpu_info_area call force_update_vcpu_system_time(v)
+without holding domain_lock(d) and (for VCPUOP_register_vcpu_time_memory_area)
+without checking v == current or pausing v.
+
+If another vCPU concurrently unregisters v->arch.time_guest_area via
+VCPUOP_register_vcpu_time_phys_area(v, ~0ULL) (which skips vcpu_pause(v) when
+v == current, and does not mutually exclude a second remote caller when
+v != current), map_guest_area() drops the domain page global mapping and
+put_page_and_type(pg) while force_update_vcpu_system_time(v) ->
+update_secondary_system_time(v) -> write_time_guest_area() writes 32 bytes
+through the stale pointer, causing a Ring -1 use-after-free / use-after-unmap
+write.
+
+Restrict force_update_vcpu_system_time(v) in all three call sites to
+v == current (matching hvm_set_guest_tsc_msr(), hvm_set_guest_tsc_adjust(),
+and hvm_set_guest_time()). When v != current, map_guest_area() has already
+paused v and __context_switch() updates vcpu system time before v next runs
+guest code.
+
+Signed-off-by: Security Audit <audit@local>
+---
+ xen/arch/x86/domain.c        | 3 ++-
+ xen/arch/x86/x86_64/domain.c | 3 ++-
+ xen/common/domain.c          | 3 ++-
+ 3 files changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/xen/arch/x86/domain.c b/xen/arch/x86/domain.c
+index 1111111..2222222 100644
+--- a/xen/arch/x86/domain.c
++++ b/xen/arch/x86/domain.c
+@@ -1606,7 +1606,8 @@ long do_vcpu_op(int cmd, unsigned int vcpuid, XEN_GUEST_HANDLE_PARAM(void) arg)
+         rc = 0;
+         v->arch.time_info_guest = area.addr.h;
+ 
+-        force_update_vcpu_system_time(v);
++        if ( v == current )
++            force_update_vcpu_system_time(v);
+ 
+         break;
+     }
+diff --git a/xen/arch/x86/x86_64/domain.c b/xen/arch/x86/x86_64/domain.c
+index 1111111..2222222 100644
+--- a/xen/arch/x86/x86_64/domain.c
++++ b/xen/arch/x86/x86_64/domain.c
+@@ -108,7 +108,8 @@ compat_vcpu_op(int cmd, unsigned int vcpuid, XEN_GUEST_HANDLE_PARAM(void) arg)
+         rc = 0;
+         guest_from_compat_handle(v->arch.time_info_guest, area.addr.h);
+ 
+-        force_update_vcpu_system_time(v);
++        if ( v == current )
++            force_update_vcpu_system_time(v);
+ 
+         break;
+     }
+diff --git a/xen/common/domain.c b/xen/common/domain.c
+index 1111111..2222222 100644
+--- a/xen/common/domain.c
++++ b/xen/common/domain.c
+@@ -1638,7 +1638,8 @@ int map_guest_area(struct vcpu *v, paddr_t gaddr, unsigned int size,
+             write_atomic(&vcpu_info(v, evtchn_pending_sel), ~0);
+         vcpu_mark_events_pending(v);
+ 
+-        force_update_vcpu_system_time(v);
++        if ( v == current )
++            force_update_vcpu_system_time(v);
+     }
+ 
+     if ( v != current )
+-- 
+2.43.0

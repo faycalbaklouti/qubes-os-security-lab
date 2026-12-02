@@ -1,0 +1,164 @@
+{
+  "verifier_id": "v-m1m2",
+  "date": "2026-12-02",
+  "role": "hostile-adversarial-verifier",
+  "artifacts_dir": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/v-m1m2",
+  "overall_summary": {
+    "confirmed_bugs": [
+      "M1-XENSTORED-01",
+      "M1-XENSTORED-02",
+      "M2-01",
+      "M2-02",
+      "M2-03",
+      "M2-04"
+    ],
+    "partially_refuted_claims": [
+      "M1-XENSTORED-01 Qubes 4.3.2 Mini-OS stubdom (linux-stubdom=0) reachability claim is REFUTED: Qubes patches 1003-libxl-do-not-start-qemu-in-dom0-if-possible.patch and 0618-libxl-do-not-start-qemu-in-dom0-just-for-extra-conso.patch drop STUBDOM_CONSOLE_SAVE and dom0 pvqemu, so qemu-save.<domid> is NOT created for linux-stubdom=0 either; domain_soft_reset_cb() fails at rename() for ALL Qubes 4.3.2 HVMs (both linux-stubdom=1 and linux-stubdom=0). The chained soft-reset exploit path DOES hold on unmodified upstream Xen 4.19.",
+      "M1-XENSTORED-02 direct target UAF on default Qubes 4.3.2 (linux-stubdom=1) is NOT triggered in normal soft-reset teardown: although SCHEDOP_shutdown(SHUTDOWN_soft_reset) does hit do_release(G) and strips stubdom S->conn's talloc_reference, libxl__domain_destroy(soft_reset=true) destroys S while keeping G alive, so G->conn is still valid when S dies and destroy_conn(S) calls talloc_unlink(S->conn, G->conn) harmlessly (returns -1). Triggering the actual UAF on default Qubes 4.3.2 requires G to enter XEN_DOMINF_dying before S exits (e.g., concurrent xl destroy bypassing libvirt's VIR_JOB_MODIFY lock or stubdom destroy failure followed by parallel destroy race).",
+      "M2-02 guest-alone UAF/double-free across goto main; is CONDITIONAL, NOT guest-alone: ASan testing of unmodified origin/main pacat-simple-vchan.c linked against real libpulse-mainloop-glib proves repeated guest-only vchan disconnects/reconnects with healthy PulseAudio and QubesDB do NOT trigger UAF or double-free (Mode 2 exits cleanly). Triggering the real play_stdio_event UAF (Mode 4, SEGV WRITE inside libpulse-mainloop-glib.so.0) requires PA to terminate play_stream during PA_STREAM_CREATING; triggering the real setup_control double-free (Mode 3, ASan double-free at line 1039) requires QubesDB/allocation failure in Iteration 2. What an untrusted guest alone CAN deterministically trigger is: SIGABRT DoS via pa_stream_is_corked(NULL) during context drain (and duplicate start_drain assert), unbounded pa_operation* heap leak, GMainLoop leak, sticky u.draining flag, and harmless single-threaded watch_qdb FD double-close.",
+      "M2-04 patch 0609 client-mode reconnect-marker bug is 100% real (verified FD double-close + 30-byte cross-session outbuf smuggling), but causes NO memory corruption (newsiz is strictly bounded < BUFSIZE), the FD double-close has no race window in single-threaded vchan-socket-proxy (2nd close() immediately returns EBADF), and the compromised stubdom already controls QMP output on Session 2 anyway."
+    ],
+    "qubes_qsb_bar_verdict": "NONE of the 6 findings meet the strict Qubes OS 4.3.2 default-configuration guest-to-dom0 QSB bar as demonstrated standalone exploits. M1-XENSTORED-01 + M1-XENSTORED-02 ARE strong upstream Xen 4.19 XSA candidates (guest-triggered root C xenstored heap UAF WRITE on upstream Xen HVM + Mini-OS stubdom). M2-01 is a HIGH local qubes-group -> root LPE in GuiVM (sys-gui*) or hardened dom0 (already patched on local lab branch fix/security-hardening commit 8812a28, still unpatched in upstream origin/main and Qubes 4.3.2 v4.3.18). All 6 findings represent genuine C memory-safety / resource-management defects worth upstream remediation."
+  },
+  "findings": [
+    {
+      "id": "M1-XENSTORED-01",
+      "verdict": "CONFIRMED_UPSTREAM_XEN_BUG__QUBES_4_3_2_SOFT_RESET_CHAIN_BLOCKED",
+      "qubes_threat_model_placement": "02-outside-threat-model-worth-fixing (Qubes 4.3.2) / UPSTREAM_XEN_XSA_CANDIDATE",
+      "source_verification": {
+        "file": "/srv/qubes-lab/tcb/xen-4.19/tools/xenstored/domain.c",
+        "lines_checked": "923-936 (domain_conn_reset), 945-962 (ignore_connection), 964-1045 (introduce_domain/do_introduce)",
+        "verbatim_confirmed": true,
+        "notes": "Line 931 calls talloc_free(conn->in) without setting conn->in = NULL (unlike ignore_connection() at lines 957-958). Subsequent handle_input() at core.c:2157-2164 dereferences freed 160-byte struct buffered_data for WRITE of size 4 (in->pend.ref.domid = conn->id) and ring reads into freed memory."
+      },
+      "qubes_daemon_check": {
+        "runs_c_xenstored_as_root": true,
+        "evidence": "qubes-vmm-xen-r4.3/xen.spec.in line 4 sets '%define build_ocaml 0', line 634 removes oxenstored.service, lines 718/722/1023 enable xenstored.service and package /usr/sbin/xenstored. Zero Qubes patches touch tools/xenstored/."
+      },
+      "m1_asan_verification_audit": {
+        "genuine_upstream_code": true,
+        "evidence": "readelf --debug-dump=info on test_xenstored_uaf confirms compilation of unmodified /srv/qubes-lab/tcb/xen-4.19/tools/xenstored/{core.c,domain.c,transaction.c,watch.c,control.c,hashtable.c,talloc.c,utils.c} (mtimes Nov 29 23:55) with minimal mock stubs in xen_stubs.c and inc/config.h.",
+        "prefixed_crash": "AddressSanitizer: heap-use-after-free WRITE of size 4 in handle_input (core.c:2164), freed in domain_conn_reset (domain.c:931) <- do_introduce (domain.c:1033)",
+        "postfixed_result": "PASS (domain_fixed.c adds conn->in = NULL at line 932)"
+      },
+      "hostile_reachability_check": {
+        "libvirtd_ignores_on_reboot_destroy": true,
+        "libvirtd_location": "/srv/qubes-lab/tcb/libvirt-libxl/src/libxl/libxl_domain.c:566-590 (separate else-if for LIBXL_SHUTDOWN_REASON_SOFT_RESET does not consult vm->def->onReboot; qubes-core-libvirt has no patch altering this)",
+        "qubes_pvh_guests": "BLOCKED at libxl_create.c:2421 (info->type != LIBXL_DOMAIN_TYPE_HVM returns ERROR_INVAL)",
+        "qubes_default_hvm_linux_stubdom_1": "BLOCKED at libxl_create.c:2194 rename(qemu-save.<domid>, qemu-resume.<domid>) -> ENOENT because Qubes patch 0612-libxl-Properly-suspend-stubdomains.patch suspends stubdom-linux via domain_suspend_callback_common() without writing qemu-save.<domid>.",
+        "qubes_hvm_minios_stubdom_0_refutation": "REFUTED M1's claim that linux-stubdom=0 reaches xs_introduce_domain() on Qubes 4.3.2! Qubes patches 1003-libxl-do-not-start-qemu-in-dom0-if-possible.patch (sets num_console = 1 when no serial console is defined, dropping STUBDOM_CONSOLE_SAVE) and 0618-libxl-do-not-start-qemu-in-dom0-just-for-extra-conso.patch (removes '1 ||' from need_qemu, explicitly noting it breaks saving/restoring HVM to a savefile) are both applied in xen.spec.in. Thus qemu-save.<domid> is NOT written for linux-stubdom=0 in Qubes 4.3.2 either.",
+        "upstream_xen_4_19_hvm_minios_stubdom": "REACHABLE from unprivileged HVM guest via SCHEDOP_shutdown(SHUTDOWN_soft_reset) when chained with M1-XENSTORED-02, because upstream libxl sets need_qemu=1 and creates STUBDOM_CONSOLE_SAVE."
+      }
+    },
+    {
+      "id": "M1-XENSTORED-02",
+      "verdict": "CONFIRMED_UPSTREAM_XEN_BUG__PARTIAL_REACHABILITY_IN_QUBES_4_3_2_NO_DIRECT_UAF_IN_NORMAL_TEARDOWN",
+      "qubes_threat_model_placement": "02-outside-threat-model-worth-fixing (Qubes 4.3.2 default teardown) / UPSTREAM_XEN_XSA_CANDIDATE",
+      "source_verification": {
+        "file": "/srv/qubes-lab/tcb/xen-4.19/tools/xenstored/domain.c",
+        "lines_checked": "635-662 (check_domain), 1059-1085 (do_set_target), 1104-1121 (do_release), core.c:430-431 (destroy_conn), core.c:887-905 (perm_for_conn), talloc.c:330-369 (talloc_unlink), talloc.c:542-607 (talloc_free)",
+        "verbatim_confirmed": true,
+        "notes": "do_release() line 1116 calls talloc_free(domain->conn) instead of talloc_unlink(talloc_autofree_context(), conn). When stubdom S holds talloc_reference(S->conn, G->conn) from do_set_target() line 1079, talloc.c:558-561 invokes talloc_reference_destructor(tc->refs) and returns -1, stripping S->conn's secondary reference while leaving G->conn alive under talloc_autofree_context() and leaving S->conn->target unreferenced."
+      },
+      "m1_asan_verification_audit": {
+        "genuine_upstream_code": true,
+        "prefixed_crash": "AddressSanitizer: heap-use-after-free READ of size 4 in perm_for_conn (core.c:895), freed in check_domain (domain.c:654)",
+        "postfixed_result": "PASS (talloc_unlink reparents G->conn to S->conn, keeping it alive until S exits; note post-fix log's '(DANGLING!)' text is a hardcoded harness print string, not actual UAF)"
+      },
+      "hostile_reachability_check": {
+        "reaches_do_release_on_default_qubes_4_3_2": true,
+        "trace": "Unprivileged HVM guest (sys-net/sys-usb, linux-stubdom=1) calls SCHEDOP_shutdown(SHUTDOWN_soft_reset) -> libvirtd (libxl_domain.c:566) calls libxl_domain_soft_reset() -> passes console/tty (xen.xml:249-251) and libxl__save_emulator_xenstore_data() -> patch 0612 suspends stubdom-linux -> soft_reset_dm_suspended() (ignores rc!) calls xs_release_domain(G) at libxl_create.c:2327 while stubdom S is still alive -> corrupts talloc reference count in root xenstored.",
+        "reaches_heap_uaf_on_default_qubes_4_3_2": false,
+        "blocker_detail": "Immediately after xs_release_domain(G), libxl__domain_destroy(egc, &srs->dds) with soft_reset=true destroys S (xc_domain_destroy(S)) while only soft-resetting G (xc_domain_soft_reset(G)). Thus G->conn stays ALIVE throughout S's lifetime and teardown (even if S issues a XenStore call before death, G->conn is still valid, and when S exits, destroy_conn(S) calls talloc_unlink(S->conn, G->conn) which returns -1 harmlessly). G is only destroyed later by libvirtd's libxlDomainShutdownHandleDestroy() after S is already dead, and libvirtd holds VIR_JOB_MODIFY blocking concurrent libvirt destroy of G. Reaching the actual UAF on default Qubes 4.3.2 requires G to enter XEN_DOMINF_dying before S dies (e.g., concurrent admin 'xl destroy <G>' bypassing libvirt during the soft-reset window, or a libxl__destroy_domid(S) failure leaving S alive into libxlDomainShutdownHandleDestroy where G wins the parallel destroy race)."
+      }
+    },
+    {
+      "id": "M2-01",
+      "verdict": "CONFIRMED_WITH_ASAN_UBSAN",
+      "qubes_threat_model_placement": "02-outside-threat-model-worth-fixing (default dom0) / HIGH LPE in GuiVM (sys-gui*) or hardened dom0 without passwordless sudo",
+      "source_verification": {
+        "file": "qubes-gui-daemon/gui-daemon/xside.c (origin/main and v4.3.18) + rpm_spec/gui-daemon.spec.in",
+        "lines_checked": "origin/main xside.c:683-755, 4545-4622 (parse_cmdline_prop), 5116-5275 (main); v4.3.18 xside.c:4351; rpm_spec/gui-daemon.spec.in:173",
+        "verbatim_confirmed": true,
+        "local_branch_note": "Local lab branch fix/security-hardening in /srv/qubes-lab/repos/qubes-gui-daemon ALREADY has commit 8812a28 fixing malloc(nelements * 4) -> malloc(nelements * sizeof(*value_c)), but upstream origin/main and Qubes 4.3.2 v4.3.18 remain UNPATCHED. Even fix/security-hardening still leaves the broad EUID==0 pre-drop window (XOpenDisplay, parse_config, parse_cmdline_prop, load_png, log rotation without O_NOFOLLOW, libvchan_client_init) intact."
+      },
+      "asan_ubsan_verification": {
+        "binary_orig": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/v-m1m2/test_m2_01_orig",
+        "binary_fixed": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/v-m1m2/test_m2_01_fixed",
+        "log_1elem": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/v-m1m2/m2_01_orig_1elem.log",
+        "log_4elem": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/v-m1m2/m2_01_orig_4elem.log",
+        "log_fixed": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/v-m1m2/m2_01_fixed.log",
+        "orig_result": "FAIL (RC=1): UBSan 'store to address ... with insufficient space for an object of type long int' + ASan 'heap-buffer-overflow WRITE of size 8' at origin/main:gui-daemon/xside.c:4602 (0 bytes after 4-byte region for nelements=1 and 0 bytes after 16-byte region for nelements=4, allocated at xside.c:4594).",
+        "fixed_result": "PASS (RC=0) with zero sanitizer errors."
+      },
+      "threat_model_boundary": "Local qubes-group user -> root in GuiVM (sys-gui / sys-gui-gpu) or hardened dom0 (%attr(4750,root,qubes) /usr/bin/qubes-guid). NOT directly reachable from an untrusted AppVM guest (though libvchan_client_init at xside.c:5256 also executes while EUID==0 before setgid/setuid drop at lines 5263-5270)."
+    },
+    {
+      "id": "M2-02",
+      "verdict": "CONFIRMED_WITH_CRITICAL_TRIGGER_CAVEATS",
+      "qubes_threat_model_placement": "02-outside-threat-model-worth-fixing (recalibrated from MEDIUM-HIGH to LOW-MEDIUM: guest-alone triggers per-VM pacat DoS/leaks/EBADF double-close; memory corruption UAF/double-free requires PA or QubesDB/OOM failure on Iteration 2+)",
+      "source_verification": {
+        "file": "qubes-gui-daemon/pulse/pacat-simple-vchan.c (origin/main)",
+        "lines_checked": "119-206, 278-344, 419-595, 733-838, 892-1142, 1166-1402; plus qubes-core-qubesdb/client/qdb-client.c:300-317 (qdb_close)",
+        "verbatim_confirmed": true,
+        "local_branch_note": "Local lab branch fix/security-hardening has partial patches (0f19422, 62418cd, 7627302, 31e3cb1) addressing setup_control return value, control_cleanup NULLing, PA_STREAM_TERMINATED NULLing, pulseaudio_reconnect watchers, and SINK_CORK/UNCORK NULL play_stream; upstream origin/main has NONE of these. Even fix/security-hardening still does NOT clear u.play_stdio_event in quit: (so Mode 4 UAF STILL applies when Iteration 1 exits via rec_ctrl close because quit: NULLs u.play_stream before pa_context_disconnect!), still double-closes watch_qdb fd in control_cleanup, still leaks pa_operation* on pa_stream_cork(), still leaks GMainLoop, and still does not remove play_stdio_event on EOF before start_drain()."
+      },
+      "honest_guest_alone_vs_external_failure_breakdown": {
+        "guest_alone_triggers_uaf_or_double_free_across_goto_main": false,
+        "explanation": "Mode 2 proves that an untrusted guest repeatedly opening/closing vchan ports 4713/4714 while PulseAudio and QubesDB remain healthy executes cleanly across goto main; with ZERO ASan errors. Why: (a) u.control_socket_event, u.qdb*, u.watch_qdb, time_event, u.play_ctrl_event, u.rec_ctrl_event are all overwritten in Iteration 2 before reuse unless Iteration 2 hits an error path in main: (1280-1325) or setup_control() (Mode 3); (b) u.play_stdio_event DOES stay dangling across goto main; until PA_STREAM_READY overwrites it (line 565), but triggering io_free(u->play_stdio_event) at line 531 requires stream_state_callback(PA_STREAM_TERMINATED) while u->play_stream == s BEFORE PA_STREAM_READY (Mode 4) — a guest closing rec_ctrl or play_ctrl enters quit: which sets u.play_stream = NULL at line 1339 BEFORE pa_context_disconnect(u.context) at line 1348, so u->play_stream == s is FALSE. Thus UAF/double-free requires either a PulseAudio/PipeWire stream termination during PA_STREAM_CREATING or a QubesDB/OOM failure in Iteration 2 (OOM could theoretically be induced by guest pa_operation* leak spam under tight memory limits).",
+        "guest_alone_deterministically_triggers": [
+          "SIGABRT DoS via QUBES_PA_SINK_CORK_CMD / QUBES_PA_SINK_UNCORK_CMD during pa_context_drain() after stream_drain_complete sets u->play_stream = NULL (verified against real libpulse: pa_stream_is_corked(NULL) aborts with 'Assertion s failed at ../src/pulse/stream.c:2802')",
+          "SIGABRT DoS via duplicate start_drain() on 2x play_ctrl EOF wakeups hitting assert(s == u->play_stream) at line 167 (Mode 6; violates libpulse documented single-drain-per-stream rule, caveat: depends on whether real libpulse cancels or dispatches the 2nd drain callback on pa_stream_disconnect)",
+          "Unbounded pa_operation* heap leak via 4-byte QUBES_PA_SINK_UNCORK_CMD spam at line 509 (Mode 5: 100/100 leaked) plus GMainLoop leak on every reconnect",
+          "Deterministic watch_qdb FD double-close in control_cleanup() lines 1065 & 1073 (Mode 1: #1 OK, #2 EBADF; single-threaded so no cross-thread FD reuse race)",
+          "Sticky u.draining / u.rec_stream_connect_in_progress flags across goto main;"
+        ]
+      },
+      "asan_ubsan_verification": {
+        "binary": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/v-m1m2/test_m2_02",
+        "linked_real_libraries": "libpulse-mainloop-glib.so.0, libpulse.so.0, libglib-2.0.so.0 (unmodified origin/main pacat-simple-vchan.c)",
+        "mode1_fd_double_close": "CONFIRMED (m2_02_mode1.log): close(watch_qdb_fd=15) #1 -> 0, #2 -> -1 EBADF",
+        "mode2_guest_only_healthy_loop": "NO UAF/DOUBLE-FREE (m2_02_mode2.log): 3 guest connect/disconnect iterations completed with RC=0, zero ASan errors",
+        "mode3_iter2_setup_control_fail": "CONFIRMED ASan double-free (m2_02_mode3.log, RC=1): attempting double-free at pacat-simple-vchan.c:1039 (previously freed at control_cleanup line 1067)",
+        "mode4_iter2_pa_stream_terminated_before_ready": "CONFIRMED REAL UAF WRITE CRASH (m2_02_mode4.log, RC=1): SEGV WRITE inside real /lib/x86_64-linux-gnu/libpulse-mainloop-glib.so.0 called from stream_state_callback pacat-simple-vchan.c:531 on freed Iteration 1 pa_io_event",
+        "mode5_pa_operation_leak": "CONFIRMED (m2_02_mode5.log): 100x QUBES_PA_SINK_UNCORK_CMD -> pa_operation alloc=100, unref=0, LEAKED=100",
+        "mode6_duplicate_start_drain_assert": "CONFIRMED (m2_02_mode6.log, RC=134): Assertion 's == u->play_stream' failed at pacat-simple-vchan.c:167"
+      }
+    },
+    {
+      "id": "M2-03",
+      "verdict": "CONFIRMED_WITH_ASAN_UBSAN",
+      "qubes_threat_model_placement": "02-outside-threat-model-worth-fixing (genuine upstream Xen libxenvchan UB / arbitrary pointer free on error path; live uninitialized ctrl->blocking read in root dom0 vchan-socket-proxy)",
+      "source_verification": {
+        "file": "/srv/qubes-lab/tcb/xen-4.19/tools/libs/vchan/{init.c,io.c} + qubes-vmm-xen-r4.3/0602-libvchan-use-xengntshr_unshare-instead-of-munmap-dir.patch + tools/vchan/vchan-socket-proxy.c",
+        "lines_checked": "init.c:73-137, 243-380, 413-450; io.c:254-392; vchan-socket-proxy.c:221-272, 437, 506",
+        "verbatim_confirmed": true,
+        "notes": "Both libxenvchan_server_init() and libxenvchan_client_init() use malloc() instead of calloc(). On init_evt_srv() failure or init_gnt_srv() early failure (xengntshr_share_page_notify returning NULL jumps directly to out: without zeroing orders!), ctrl->read.buffer, ctrl->write.buffer (when order >= PAGE_SHIFT), and ctrl->xs_path are uninitialized when libxenvchan_close(ctrl) calls xengntshr_unshare() (patch 0602) / munmap() (upstream) and close_xs_srv() -> xs_rm() + free(ctrl->xs_path). Neither init function initializes ctrl->blocking; qubes-core-vchan-xen explicitly sets ctrl->xenvchan->blocking, but Xen's root dom0 vchan-socket-proxy never does."
+      },
+      "asan_ubsan_verification": {
+        "binary": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/v-m1m2/test_m2_03",
+        "mode1_init_evt_srv_fail": "CONFIRMED (m2_03_mode1.log, RC=1): xengntshr_unshare(0xbebebebebebebebe, 16) called twice, xs_rm(0xbebebebebebebebe) called, then free(0xbebebebebebebebe) at init.c:318 crashes with ASan SEGV.",
+        "mode2_init_gnt_srv_fail": "CONFIRMED (m2_03_mode2.log, RC=1): xs_rm(0xbebebebebebebebe) called, then free(0xbebebebebebebebe) at init.c:318 crashes with ASan SEGV.",
+        "mode3_uninit_blocking_client": "CONFIRMED (m2_03_mode3.log): ctrl->blocking == 1 from dirty heap fill (0xff), causing libxenvchan_write() on a full ring to enter blocking libxenvchan_wait() (returned -1 from mock) instead of returning 0."
+      },
+      "hostile_reachability_check": "Uninitialized pointer free/unshare requires init_evt_srv or init_gnt_srv failure (e.g., concurrent peer domain death or grant/evtchn exhaustion); uninitialized ctrl->blocking is live UB in root dom0 vchan-socket-proxy on every QMP read/write and can stall the QMP proxy if dirty heap reuse sets blocking=1 and a misbehaving stubdom stops draining its vchan ring."
+    },
+    {
+      "id": "M2-04",
+      "verdict": "CONFIRMED_WITH_ASAN_UBSAN__NON_QSB_IMPACT_CAVEAT",
+      "qubes_threat_model_placement": "02-outside-threat-model-worth-fixing (Part A EAGAIN memmove OOB is severe memory corruption in root dom0 daemon but not stubdom-triggered; Part B patch 0609 bug is stubdom-reachable but causes protocol/framing corruption & single-threaded EBADF double-close rather than memory corruption or new trust-boundary crossing)",
+      "source_verification": {
+        "file": "/srv/qubes-lab/tcb/xen-4.19/tools/vchan/vchan-socket-proxy.c + qubes-vmm-xen-r4.3/{0609,0610}",
+        "lines_checked": "vchan-socket-proxy.c:98-114, 289-376, 391-525; patch 0609 full diff; patch 0610 full diff; libxenvchan/io.c:175-188, 254-282",
+        "verbatim_confirmed": true,
+        "notes": "Part A: line 340 lets ret == -1 && errno == EAGAIN continue to line 358 'if (ret) insiz += ret;' (decrementing insiz to -1); vchan_wr() calls libxenvchan_write(ctrl, inbuf, SIZE_MAX) which clamps to wr_ring_size (1024), returns 1024, sets insiz = -1025, and calls memmove(inbuf, inbuf + 1024, (size_t)-1025). Part B: patch 0610 launches root dom0 vchan-socket-proxy in client mode (default is_server=0) with '--reconnect-marker=1'; patch 0609 parses reconnect_marker_value in data_loop() without checking is_server, double-closes state->output_fd and state->input_fd (same accepted socket fd), and retains trailing bytes in global outbuf/outsiz (and does not zero insiz) across sessions."
+      },
+      "asan_ubsan_verification": {
+        "binary": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/v-m1m2/test_m2_04",
+        "mode1_eagain_memmove_underflow": "CONFIRMED (m2_04_mode1.log, RC=1): ASan 'unknown-crash READ of size 18446744073709550591' ((size_t)-1025) in memmove <- vchan_wr (proxy_src/vchan-socket-proxy.c:117) <- data_loop (proxy_src/vchan-socket-proxy.c:366).",
+        "mode2_patch_0609_reconnect_marker": "CONFIRMED (m2_04_mode2.log): Compromised stubdom sending 'GREET\\x01{\"return\":{\"smuggled\":true}}\\r\\n' causes root client-mode proxy to double-close sv1[0] (close #1 -> 0 OK, close #2 -> -1 EBADF), retain global outsiz=30, and immediately flush all 30 smuggled bytes to brand-new Session 2 libxl socket sv2 before any Session 2 vchan traffic."
+      },
+      "hostile_reachability_check": "Part A (EAGAIN memmove OOB) is NOT stubdom-triggerable because input_fd is dom0's local AF_UNIX socket from libxl. Part B (patch 0609) IS directly stubdom-triggerable by sending 0x01 over QMP vchan, but has NO buffer overflow (newsiz < BUFSIZE), its FD double-close has no race window in single-threaded vchan-socket-proxy, and the compromised stubdom already controls all QMP bytes sent on Session 2 anyway (still a real framing/protocol bug that also breaks benign QEMU if 0x01 ever appears in QMP output and leaks unsent inbuf across sessions)."
+    }
+  ]
+}

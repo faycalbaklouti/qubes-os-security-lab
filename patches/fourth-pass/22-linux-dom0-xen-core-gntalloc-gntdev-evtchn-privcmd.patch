@@ -1,0 +1,693 @@
+Subject: [PATCH] xen/gntalloc: store per-VMA gref pointers instead of walking global gref_list
+
+--- a/drivers/xen/gntalloc.c
++++ b/drivers/xen/gntalloc.c
+@@ -102,9 +102,9 @@
+ };
+ 
+ struct gntalloc_vma_private_data {
+-	struct gntalloc_gref *gref;
+ 	int users;
+ 	int count;
++	struct gntalloc_gref *grefs[];
+ };
+ 
+ static void __del_gref(struct gntalloc_gref *gref);
+@@ -469,7 +469,7 @@
+ static void gntalloc_vma_close(struct vm_area_struct *vma)
+ {
+ 	struct gntalloc_vma_private_data *priv = vma->vm_private_data;
+-	struct gntalloc_gref *gref, *next;
++	struct gntalloc_gref *gref;
+ 	int i;
+ 
+ 	if (!priv)
+@@ -478,16 +478,13 @@
+ 	mutex_lock(&gref_mutex);
+ 	priv->users--;
+ 	if (priv->users == 0) {
+-		gref = priv->gref;
+ 		for (i = 0; i < priv->count; i++) {
++			gref = priv->grefs[i];
+ 			gref->users--;
+-			next = list_entry(gref->next_gref.next,
+-					  struct gntalloc_gref, next_gref);
+ 			if (gref->users == 0)
+ 				__del_gref(gref);
+-			gref = next;
+ 		}
+-		kfree(priv);
++		kvfree(priv);
+ 	}
+ 	mutex_unlock(&gref_mutex);
+ }
+@@ -502,15 +499,19 @@
+ 	struct gntalloc_file_private_data *priv = filp->private_data;
+ 	struct gntalloc_vma_private_data *vm_priv;
+ 	struct gntalloc_gref *gref;
+-	int count = vma_pages(vma);
+-	int rv, i;
++	unsigned long nr_pages = vma_pages(vma);
++	int count, rv, i;
+ 
+ 	if (!(vma->vm_flags & VM_SHARED)) {
+ 		pr_err("%s: Mapping must be shared\n", __func__);
+ 		return -EINVAL;
+ 	}
+ 
+-	vm_priv = kmalloc(sizeof(*vm_priv), GFP_KERNEL);
++	if (!nr_pages || nr_pages > INT_MAX)
++		return -EINVAL;
++	count = nr_pages;
++
++	vm_priv = kvzalloc(struct_size(vm_priv, grefs, count), GFP_KERNEL);
+ 	if (!vm_priv)
+ 		return -ENOMEM;
+ 
+@@ -524,11 +525,10 @@
+ 		rv = -ENOENT;
+ 		pr_debug("%s: Could not find grant reference",
+ 				__func__);
+-		kfree(vm_priv);
++		kvfree(vm_priv);
+ 		goto out_unlock;
+ 	}
+ 
+-	vm_priv->gref = gref;
+ 	vm_priv->users = 1;
+ 	vm_priv->count = count;
+ 
+@@ -539,11 +539,20 @@
+ 	vma->vm_ops = &gntalloc_vmops;
+ 
+ 	for (i = 0; i < count; i++) {
++		vm_priv->grefs[i] = gref;
+ 		gref->users++;
+ 		rv = vm_insert_page(vma, vma->vm_start + i * PAGE_SIZE,
+ 				gref->page);
+-		if (rv)
++		if (rv) {
++			while (i >= 0) {
++				vm_priv->grefs[i]->users--;
++				i--;
++			}
++			vma->vm_private_data = NULL;
++			vma->vm_ops = NULL;
++			kvfree(vm_priv);
+ 			goto out_unlock;
++		}
+ 
+ 		gref = list_entry(gref->next_file.next,
+ 				struct gntalloc_gref, next_file);
+
+Subject: [PATCH] xen/gntdev: forbid mremap() and bounds-check gntdev_vma_find_normal_page()
+
+--- a/drivers/xen/gntdev.c
++++ b/drivers/xen/gntdev.c
+@@ -530,13 +530,27 @@
+ 						 unsigned long addr)
+ {
+ 	struct gntdev_grant_map *map = vma->vm_private_data;
++	unsigned long pgnr;
+ 
+-	return map->pages[(addr - map->pages_vm_start) >> PAGE_SHIFT];
++	if (!map || addr < map->pages_vm_start)
++		return NULL;
++
++	pgnr = (addr - map->pages_vm_start) >> PAGE_SHIFT;
++	if (pgnr >= map->count)
++		return NULL;
++
++	return map->pages[pgnr];
++}
++
++static int gntdev_vma_mremap(struct vm_area_struct *vma)
++{
++	return -EINVAL;
+ }
+ 
+ static const struct vm_operations_struct gntdev_vmops = {
+ 	.open = gntdev_vma_open,
+ 	.close = gntdev_vma_close,
++	.mremap = gntdev_vma_mremap,
+ 	.find_normal_page = gntdev_vma_find_normal_page,
+ };
+ 
+
+Subject: [PATCH] xen/gntdev: allocate per-batch unmap_data and synchronize being_removed[] and notify.flags
+
+--- a/drivers/xen/gntdev-common.h
++++ b/drivers/xen/gntdev-common.h
+@@ -81,10 +81,10 @@
+ 	xen_pfn_t *frames;
+ #endif
+ 
++	/* Protects being_removed[] and notify fields */
++	spinlock_t lock;
+ 	/* Number of live grants */
+ 	atomic_t live_grants;
+-	/* Needed to avoid allocation in __unmap_grant_pages */
+-	struct gntab_unmap_queue_data unmap_data;
+ };
+ 
+ struct gntdev_grant_map *gntdev_alloc_map(struct gntdev_priv *priv, int count,
+--- a/drivers/xen/gntdev.c
++++ b/drivers/xen/gntdev.c
+@@ -216,6 +216,7 @@
+ 
+ 	add->index = 0;
+ 	add->count = count;
++	spin_lock_init(&add->lock);
+ 	refcount_set(&add->users, 1);
+ 
+ 	return add;
+@@ -442,6 +443,8 @@
+ 		pr_err("%s: live_grants became negative (%d) after unmapping %d pages!\n",
+ 		       __func__, live_grants, successful_unmaps);
+ 
++	kfree(data);
++
+ 	/* Release reference taken by __unmap_grant_pages */
+ 	gntdev_put_map(NULL, map);
+ }
+@@ -449,33 +452,66 @@
+ static void __unmap_grant_pages(struct gntdev_grant_map *map, int offset,
+ 			       int pages)
+ {
++	struct gntab_unmap_queue_data *unmap_data;
++	unsigned long flags;
++	int clear_pgno = -1, clear_off = 0;
++
++	spin_lock_irqsave(&map->lock, flags);
+ 	if (map->notify.flags & UNMAP_NOTIFY_CLEAR_BYTE) {
+ 		int pgno = (map->notify.addr >> PAGE_SHIFT);
+ 
+ 		if (pgno >= offset && pgno < offset + pages) {
+-			/* No need for kmap, pages are in lowmem */
+-			uint8_t *tmp = pfn_to_kaddr(page_to_pfn(map->pages[pgno]));
+-
+-			tmp[map->notify.addr & (PAGE_SIZE-1)] = 0;
++			clear_pgno = pgno;
++			clear_off = map->notify.addr & (PAGE_SIZE - 1);
+ 			map->notify.flags &= ~UNMAP_NOTIFY_CLEAR_BYTE;
+ 		}
+ 	}
++	spin_unlock_irqrestore(&map->lock, flags);
++
++	if (clear_pgno >= 0) {
++		/* No need for kmap, pages are in lowmem */
++		uint8_t *tmp = pfn_to_kaddr(page_to_pfn(map->pages[clear_pgno]));
++
++		tmp[clear_off] = 0;
++	}
++
++	unmap_data = kzalloc(sizeof(*unmap_data), GFP_NOWAIT);
++	if (!unmap_data) {
++		struct gntab_unmap_queue_data sync_data = {
++			.unmap_ops = map->unmap_ops + offset,
++			.kunmap_ops = xen_pv_domain() ? map->kunmap_ops + offset : NULL,
++			.pages = map->pages + offset,
++			.count = pages,
++		};
++		int res = gnttab_unmap_refs_sync(&sync_data);
++
++		sync_data.data = map;
++		refcount_inc(&map->users);
++		/* Mirror __unmap_grant_pages_done without kfree(&sync_data). */
++		{
++			struct gntab_unmap_queue_data *dup =
++				kmemdup(&sync_data, sizeof(sync_data), GFP_NOIO | __GFP_NOFAIL);
++			__unmap_grant_pages_done(res, dup);
++		}
++		return;
++	}
+ 
+-	map->unmap_data.unmap_ops = map->unmap_ops + offset;
+-	map->unmap_data.kunmap_ops = xen_pv_domain() ? map->kunmap_ops + offset : NULL;
+-	map->unmap_data.pages = map->pages + offset;
+-	map->unmap_data.count = pages;
+-	map->unmap_data.done = __unmap_grant_pages_done;
+-	map->unmap_data.data = map;
++	unmap_data->unmap_ops = map->unmap_ops + offset;
++	unmap_data->kunmap_ops = xen_pv_domain() ? map->kunmap_ops + offset : NULL;
++	unmap_data->pages = map->pages + offset;
++	unmap_data->count = pages;
++	unmap_data->done = __unmap_grant_pages_done;
++	unmap_data->data = map;
+ 	refcount_inc(&map->users); /* to keep map alive during async call below */
+ 
+-	gnttab_unmap_refs_async(&map->unmap_data);
++	gnttab_unmap_refs_async(unmap_data);
+ }
+ 
+ static void unmap_grant_pages(struct gntdev_grant_map *map, int offset,
+ 			      int pages)
+ {
+ 	int range;
++	unsigned long flags;
+ 
+ 	if (atomic_read(&map->live_grants) == 0)
+ 		return; /* Nothing to do */
+@@ -486,6 +522,7 @@
+ 	 * already unmapped some of the grants. Only unmap valid ranges.
+ 	 */
+ 	while (pages) {
++		spin_lock_irqsave(&map->lock, flags);
+ 		while (pages && map->being_removed[offset]) {
+ 			offset++;
+ 			pages--;
+@@ -497,6 +534,7 @@
+ 			map->being_removed[offset + range] = true;
+ 			range++;
+ 		}
++		spin_unlock_irqrestore(&map->lock, flags);
+ 		if (range)
+ 			__unmap_grant_pages(map, offset, range);
+ 		offset += range;
+@@ -791,12 +829,18 @@
+ 		goto unlock_out;
+ 	}
+ 
+-	out_flags = map->notify.flags;
+-	out_event = map->notify.event;
++	{
++		unsigned long flags;
+ 
+-	map->notify.flags = op.action;
+-	map->notify.addr = op.index - (map->index << PAGE_SHIFT);
+-	map->notify.event = op.event_channel_port;
++		spin_lock_irqsave(&map->lock, flags);
++		out_flags = map->notify.flags;
++		out_event = map->notify.event;
++
++		map->notify.flags = op.action;
++		map->notify.addr = op.index - ((uint64_t)map->index << PAGE_SHIFT);
++		map->notify.event = op.event_channel_port;
++		spin_unlock_irqrestore(&map->lock, flags);
++	}
+ 
+ 	rc = 0;
+ 
+
+Subject: [PATCH] xen/gntdev-dmabuf: publish imp_list after copy_to_user and isolate exp maps from priv->maps
+
+--- a/drivers/xen/gntdev-dmabuf.c
++++ b/drivers/xen/gntdev-dmabuf.c
+@@ -318,10 +318,7 @@
+ static void dmabuf_exp_remove_map(struct gntdev_priv *priv,
+ 				  struct gntdev_grant_map *map)
+ {
+-	mutex_lock(&priv->lock);
+-	list_del(&map->next);
+-	gntdev_put_map(NULL /* already removed */, map);
+-	mutex_unlock(&priv->lock);
++	gntdev_put_map(NULL, map);
+ }
+ 
+ static void dmabuf_exp_ops_release(struct dma_buf *dma_buf)
+@@ -441,10 +438,6 @@
+ 		map->grants[i].ref = refs[i];
+ 	}
+ 
+-	mutex_lock(&priv->lock);
+-	gntdev_add_map(priv, map);
+-	mutex_unlock(&priv->lock);
+-
+ 	map->flags |= GNTMAP_host_map;
+ #if defined(CONFIG_X86)
+ 	map->flags |= GNTMAP_device_map;
+@@ -641,10 +634,6 @@
+ 
+ 	pr_debug("Imported DMA buffer with fd %d\n", fd);
+ 
+-	mutex_lock(&priv->lock);
+-	list_add(&gntdev_dmabuf->next, &priv->imp_list);
+-	mutex_unlock(&priv->lock);
+-
+ 	return gntdev_dmabuf;
+ 
+ fail_end_access:
+@@ -682,18 +671,11 @@
+ 	return ret;
+ }
+ 
+-static int dmabuf_imp_release(struct gntdev_dmabuf_priv *priv, u32 fd)
++static void dmabuf_imp_release_obj(struct gntdev_dmabuf *gntdev_dmabuf)
+ {
+-	struct gntdev_dmabuf *gntdev_dmabuf;
+ 	struct dma_buf_attachment *attach;
+ 	struct dma_buf *dma_buf;
+ 
+-	gntdev_dmabuf = dmabuf_imp_find_unlink(priv, fd);
+-	if (IS_ERR(gntdev_dmabuf))
+-		return PTR_ERR(gntdev_dmabuf);
+-
+-	pr_debug("Releasing DMA buffer with fd %d\n", fd);
+-
+ 	dmabuf_imp_end_foreign_access(gntdev_dmabuf->u.imp.refs,
+ 				      gntdev_dmabuf->nr_pages);
+ 
+@@ -707,6 +689,19 @@
+ 	dma_buf_put(dma_buf);
+ 
+ 	dmabuf_imp_free_storage(gntdev_dmabuf);
++}
++
++static int dmabuf_imp_release(struct gntdev_dmabuf_priv *priv, u32 fd)
++{
++	struct gntdev_dmabuf *gntdev_dmabuf;
++
++	gntdev_dmabuf = dmabuf_imp_find_unlink(priv, fd);
++	if (IS_ERR(gntdev_dmabuf))
++		return PTR_ERR(gntdev_dmabuf);
++
++	pr_debug("Releasing DMA buffer with fd %d\n", fd);
++
++	dmabuf_imp_release_obj(gntdev_dmabuf);
+ 	return 0;
+ }
+ 
+@@ -796,10 +791,14 @@
+ 		ret = -EFAULT;
+ 		goto out_release;
+ 	}
++
++	mutex_lock(&priv->dmabuf_priv->lock);
++	list_add(&gntdev_dmabuf->next, &priv->dmabuf_priv->imp_list);
++	mutex_unlock(&priv->dmabuf_priv->lock);
+ 	return 0;
+ 
+ out_release:
+-	dmabuf_imp_release(priv->dmabuf_priv, op.fd);
++	dmabuf_imp_release_obj(gntdev_dmabuf);
+ 	return ret;
+ }
+ 
+
+Subject: [PATCH] xen/events,evtchn: reject sharing non-refcounted IRQs and avoid clobbering refcnt
+
+--- a/drivers/xen/events/events_base.c
++++ b/drivers/xen/events/events_base.c
+@@ -1217,9 +1217,16 @@
+ 		 * bind the channel.
+ 		 */
+ 		bind_evtchn_to_cpu(info, 0, false);
+-	} else if (!WARN_ON(info->type != IRQT_EVTCHN)) {
+-		if (shared && !WARN_ON(info->refcnt < 0))
+-			info->refcnt++;
++	} else {
++		if (info->type != IRQT_EVTCHN || !shared || info->refcnt < 0) {
++			ret = -EBUSY;
++			goto out;
++		}
++		if (info->refcnt == SHRT_MAX) {
++			ret = -EOVERFLOW;
++			goto out;
++		}
++		info->refcnt++;
+ 	}
+ 
+ 	ret = info->irq;
+@@ -1577,17 +1584,25 @@
+ 
+ int evtchn_make_refcounted(evtchn_port_t evtchn, bool is_static)
+ {
+-	struct irq_info *info = evtchn_to_info(evtchn);
+-
+-	if (!info)
+-		return -ENOENT;
+-
+-	WARN_ON(info->refcnt != -1);
++	struct irq_info *info;
++	int ret = 0;
+ 
+-	info->refcnt = 1;
+-	info->is_static = is_static;
++	mutex_lock(&irq_mapping_update_lock);
++	info = evtchn_to_info(evtchn);
++	if (!info) {
++		ret = -ENOENT;
++		goto out;
++	}
+ 
+-	return 0;
++	if (info->refcnt == -1) {
++		info->refcnt = 1;
++		info->is_static = is_static;
++	} else if (is_static) {
++		info->is_static = true;
++	}
++out:
++	mutex_unlock(&irq_mapping_update_lock);
++	return ret;
+ }
+ EXPORT_SYMBOL_GPL(evtchn_make_refcounted);
+ 
+--- a/drivers/xen/evtchn.c
++++ b/drivers/xen/evtchn.c
+@@ -550,6 +550,10 @@
+ 		if (copy_from_user(&bind, uarg, sizeof(bind)))
+ 			break;
+ 
++		rc = -EINVAL;
++		if (!bind.port || bind.port >= xen_evtchn_nr_channels())
++			break;
++
+ 		rc = -EISCONN;
+ 		evtchn = find_evtchn(u, bind.port);
+ 		if (evtchn)
+
+Subject: [PATCH] xen/events: protect irq_info accessors with RCU, refcount interdomain dev, and re-check evtchn in lateeoi_list_add
+
+--- a/drivers/xen/events/events_base.c
++++ b/drivers/xen/events/events_base.c
+@@ -310,15 +310,23 @@
+ 		irq_free_desc(irq);
+ }
+ 
++static void lateeoi_list_del(struct irq_info *info);
++
+ static void delayed_free_irq(struct work_struct *work)
+ {
+ 	struct irq_info *info = container_of(to_rcu_work(work), struct irq_info,
+ 					     rwork);
+ 	unsigned int irq = info->irq;
+ 
++	if (!list_empty(&info->eoi_list))
++		lateeoi_list_del(info);
++
+ 	/* Remove the info pointer only now, with no potential users left. */
+ 	set_info_for_irq(irq, NULL);
+ 
++	if (info->type == IRQT_EVTCHN && info->u.interdomain)
++		put_device(&info->u.interdomain->dev);
++
+ 	kfree(info);
+ 
+ 	xen_irq_free_desc(irq);
+@@ -357,8 +365,10 @@
+ 
+ 	ret = xen_irq_info_common_setup(info, IRQT_EVTCHN, evtchn, 0);
+ 	info->u.interdomain = dev;
+-	if (dev)
++	if (dev) {
++		get_device(&dev->dev);
+ 		atomic_inc(&dev->event_channels);
++	}
+ 
+ 	return ret;
+ }
+@@ -400,7 +410,7 @@
+ {
+ 	set_evtchn_to_irq(info->evtchn, -1);
+ 	xen_evtchn_port_remove(info->evtchn, info->cpu);
+-	info->evtchn = 0;
++	WRITE_ONCE(info->evtchn, 0);
+ 	channels_on_cpu_dec(info);
+ }
+ 
+@@ -410,20 +420,29 @@
+ static evtchn_port_t evtchn_from_irq(unsigned int irq)
+ {
+ 	const struct irq_info *info = NULL;
++	evtchn_port_t evtchn = 0;
+ 
++	rcu_read_lock();
+ 	if (likely(irq < irq_get_nr_irqs()))
+ 		info = info_for_irq(irq);
+-	if (!info)
+-		return 0;
++	if (info)
++		evtchn = READ_ONCE(info->evtchn);
++	rcu_read_unlock();
+ 
+-	return info->evtchn;
++	return evtchn;
+ }
+ 
+ unsigned int irq_from_evtchn(evtchn_port_t evtchn)
+ {
+-	struct irq_info *info = evtchn_to_info(evtchn);
++	struct irq_info *info;
++	unsigned int irq;
+ 
+-	return info ? info->irq : -1;
++	rcu_read_lock();
++	info = evtchn_to_info(evtchn);
++	irq = info ? READ_ONCE(info->irq) : -1;
++	rcu_read_unlock();
++
++	return irq;
+ }
+ EXPORT_SYMBOL_GPL(irq_from_evtchn);
+ 
+@@ -463,9 +482,15 @@
+ 
+ unsigned int cpu_from_evtchn(evtchn_port_t evtchn)
+ {
+-	struct irq_info *info = evtchn_to_info(evtchn);
++	struct irq_info *info;
++	unsigned int cpu;
+ 
+-	return info ? info->cpu : 0;
++	rcu_read_lock();
++	info = evtchn_to_info(evtchn);
++	cpu = info ? READ_ONCE(info->cpu) : 0;
++	rcu_read_unlock();
++
++	return cpu;
+ }
+ 
+ static void do_mask(struct irq_info *info, u8 reason)
+@@ -577,6 +602,12 @@
+ 
+ 	spin_lock_irqsave(&eoi->eoi_list_lock, flags);
+ 
++	if (!VALID_EVTCHN(READ_ONCE(info->evtchn)) ||
++	    !list_empty(&info->eoi_list)) {
++		spin_unlock_irqrestore(&eoi->eoi_list_lock, flags);
++		return;
++	}
++
+ 	elem = list_first_entry_or_null(&eoi->eoi_list, struct irq_info,
+ 					eoi_list);
+ 	if (!elem || info->eoi_time < elem->eoi_time) {
+@@ -1141,10 +1172,13 @@
+ int xen_destroy_irq(int irq)
+ {
+ 	struct physdev_unmap_pirq unmap_irq;
+-	struct irq_info *info = info_for_irq(irq);
++	struct irq_info *info;
+ 	int rc = -ENOENT;
+ 
+ 	mutex_lock(&irq_mapping_update_lock);
++	info = info_for_irq(irq);
++	if (!info)
++		goto out;
+ 
+ 	/*
+ 	 * If trying to remove a vector in a MSI group different
+@@ -2032,11 +2066,13 @@
+ /* Clear an irq's pending state, in preparation for polling on it */
+ void xen_clear_irq_pending(int irq)
+ {
+-	struct irq_info *info = info_for_irq(irq);
+-	evtchn_port_t evtchn = info ? info->evtchn : 0;
++	struct irq_info *info;
+ 
+-	if (VALID_EVTCHN(evtchn))
++	rcu_read_lock();
++	info = info_for_irq(irq);
++	if (info && VALID_EVTCHN(READ_ONCE(info->evtchn)))
+ 		event_handler_exit(info);
++	rcu_read_unlock();
+ }
+ EXPORT_SYMBOL(xen_clear_irq_pending);
+ 
+@@ -2079,13 +2115,17 @@
+ /* Check whether the IRQ line is shared with other guests. */
+ int xen_test_irq_shared(int irq)
+ {
+-	struct irq_info *info = info_for_irq(irq);
++	struct irq_info *info;
+ 	struct physdev_irq_status_query irq_status;
+ 
+-	if (WARN_ON(!info))
++	rcu_read_lock();
++	info = info_for_irq(irq);
++	if (WARN_ON(!info)) {
++		rcu_read_unlock();
+ 		return -ENOENT;
+-
++	}
+ 	irq_status.irq = info->u.pirq.pirq;
++	rcu_read_unlock();
+ 
+ 	if (HYPERVISOR_physdev_op(PHYSDEVOP_irq_status_query, &irq_status))
+ 		return 0;
+
+Subject: [PATCH] xen/privcmd: validate VMA bounds and state in privcmd_ioctl_mmap_resource()
+
+--- a/drivers/xen/privcmd.c
++++ b/drivers/xen/privcmd.c
+@@ -783,11 +783,22 @@
+ 	mmap_write_lock(mm);
+ 
+ 	vma = find_vma(mm, kdata.addr);
+-	if (!vma || vma->vm_ops != &privcmd_vm_ops) {
++	if (!vma || vma->vm_ops != &privcmd_vm_ops || vma->vm_private_data) {
+ 		rc = -EINVAL;
+ 		goto out;
+ 	}
+ 
++	{
++		unsigned long nr = DIV_ROUND_UP(kdata.num, XEN_PFN_PER_PAGE);
++
++		if (nr > (LONG_MAX >> PAGE_SHIFT) ||
++		    kdata.addr != vma->vm_start ||
++		    kdata.addr + (nr << PAGE_SHIFT) != vma->vm_end) {
++			rc = -EINVAL;
++			goto out;
++		}
++	}
++
+ 	pfns = kcalloc(kdata.num, sizeof(*pfns), GFP_KERNEL | __GFP_NOWARN);
+ 	if (!pfns) {
+ 		rc = -ENOMEM;
+@@ -822,11 +833,19 @@
+ 	rc = HYPERVISOR_memory_op(XENMEM_acquire_resource, &xdata);
+ 	xen_preemptible_hcall_end();
+ 
+-	if (rc)
++	if (rc) {
++		if (IS_ENABLED(CONFIG_XEN_AUTO_XLATE) && !xen_pv_domain()) {
++			unsigned int nr = DIV_ROUND_UP(kdata.num, XEN_PFN_PER_PAGE);
++			xen_free_unpopulated_pages(nr, vma->vm_private_data);
++			kvfree(vma->vm_private_data);
++		}
++		vma->vm_private_data = NULL;
+ 		goto out;
++	}
+ 
+ 	if (IS_ENABLED(CONFIG_XEN_AUTO_XLATE) && !xen_pv_domain()) {
+-		rc = xen_remap_vma_range(vma, kdata.addr, kdata.num << PAGE_SHIFT);
++		rc = xen_remap_vma_range(vma, kdata.addr,
++					 (unsigned long)DIV_ROUND_UP(kdata.num, XEN_PFN_PER_PAGE) << PAGE_SHIFT);
+ 	} else {
+ 		unsigned int domid =
+ 			(xdata.flags & XENMEM_rsrc_acq_caller_owned) ?
+
+Subject: [PATCH] xen/privcmd: check list_empty() before irqfd_deactivate() on EPOLLHUP
+
+--- a/drivers/xen/privcmd.c
++++ b/drivers/xen/privcmd.c
+@@ -957,7 +957,8 @@
+ 		unsigned long flags;
+ 
+ 		spin_lock_irqsave(&irqfds_lock, flags);
+-		irqfd_deactivate(kirqfd);
++		if (!list_empty(&kirqfd->list))
++			irqfd_deactivate(kirqfd);
+ 		spin_unlock_irqrestore(&irqfds_lock, flags);
+ 	}
+ 

@@ -1,0 +1,427 @@
+{
+  "audit_id": "w2-4-linux-dom0-xen-core",
+  "date": "2026-12-02",
+  "audit_target": "Linux 6.18.63 / 6.18.64-1.qubes.fc41.x86_64 core Xen Ring-0 kernel subsystems running in dom0 (excluding xen-blkback/netback/pciback/scsiback audited in M4)",
+  "source_tree": "/srv/qubes-lab/tcb/linux-full (Linux 6.18.63)",
+  "qubes_kernel_repo": "/srv/qubes-lab/repos/qubes-linux-kernel (HEAD 331d012, version 7.3.6)",
+  "live_dom0_verification": {
+    "kernel": "Linux dom0 6.18.64-1.qubes.fc41.x86_64 #1 SMP PREEMPT_DYNAMIC Tue Nov 24 07:25:54 UTC 2026 x86_64",
+    "loaded_xen_modules": [
+      "xen_privcmd (refcnt 146)",
+      "xen_blkback (refcnt 88)",
+      "xen_evtchn (refcnt 31)",
+      "xen_gntdev (refcnt 12)",
+      "xen_gntalloc (refcnt 9)",
+      "xen_netback (refcnt 2)",
+      "xenfs (refcnt 1)",
+      "xen_pciback (refcnt 0)"
+    ],
+    "dev_xen_permissions": {
+      "/dev/xen/evtchn": "0660 root:qubes",
+      "/dev/xen/gntalloc": "0660 root:qubes",
+      "/dev/xen/gntdev": "0660 root:qubes",
+      "/dev/xen/hypercall": "0660 root:qubes",
+      "/dev/xen/privcmd": "0660 root:qubes",
+      "/dev/xen/xenbus": "0660 root:qubes",
+      "/dev/xen/xenbus_backend": "0600 root:root"
+    },
+    "relevant_live_config": {
+      "CONFIG_XEN_PV_DOM0": "y",
+      "CONFIG_FIND_NORMAL_PAGE": "y",
+      "CONFIG_XEN_GNTDEV": "m",
+      "CONFIG_XEN_GNTDEV_DMABUF": "y",
+      "CONFIG_XEN_GRANT_DEV_ALLOC": "m",
+      "CONFIG_XEN_GRANT_DMA_ALLOC": "y",
+      "CONFIG_XEN_PRIVCMD": "m",
+      "CONFIG_XEN_PRIVCMD_EVENTFD": "not set in live Qubes 6.18.64 (CONFIG_XEN_VIRTIO disabled in config-qubes); enabled in upstream config-base",
+      "CONFIG_PANIC_ON_OOPS": "y",
+      "CONFIG_DEBUG_LIST": "y",
+      "CONFIG_UBSAN": "y",
+      "CONFIG_UBSAN_BOUNDS": "y",
+      "CONFIG_UBSAN_SHIFT": "y"
+    },
+    "method": "Strictly read-only inspection of /boot/config-*, lsmod, ls -la /dev/xen/, nm, and objdump -d of live .ko modules; zero modifications or crashes triggered in dom0."
+  },
+  "subsystems_audited": [
+    "drivers/xen/events/events_base.c",
+    "drivers/xen/events/events_fifo.c",
+    "drivers/xen/events/events_2l.c",
+    "drivers/xen/events/events_internal.h",
+    "drivers/xen/evtchn.c",
+    "drivers/xen/xenbus/xenbus_comms.c",
+    "drivers/xen/xenbus/xenbus_xs.c",
+    "drivers/xen/xenbus/xenbus_probe.c",
+    "drivers/xen/xenbus/xenbus_probe_backend.c",
+    "drivers/xen/xenbus/xenbus_probe_frontend.c",
+    "drivers/xen/xenbus/xenbus_dev_frontend.c",
+    "drivers/xen/xenbus/xenbus_dev_backend.c",
+    "drivers/xen/xenbus/xenbus_client.c",
+    "drivers/xen/gntdev.c",
+    "drivers/xen/gntdev-common.h",
+    "drivers/xen/gntdev-dmabuf.c",
+    "drivers/xen/gntalloc.c",
+    "drivers/xen/grant-table.c",
+    "drivers/xen/privcmd.c",
+    "drivers/xen/privcmd-buf.c",
+    "drivers/xen/xlate_mmu.c",
+    "drivers/xen/xen-front-pgdir-shbuf.c",
+    "drivers/xen/balloon.c",
+    "drivers/xen/xen-balloon.c",
+    "drivers/xen/unpopulated-alloc.c",
+    "drivers/xen/grant-dma-ops.c",
+    "drivers/xen/manage.c",
+    "drivers/xen/sys-hypervisor.c",
+    "drivers/xen/xenfs/{super.c,xenstored.c,xensyms.c}",
+    "drivers/tty/hvc/hvc_xen.c"
+  ],
+  "excluded_previously_known": [
+    "H10-01: xen-blkback XenbusStateUnknown struct xenbus_device UAF",
+    "M4-01..M4-05: xen-netback / xen-pciback / xen-scsiback findings",
+    "LXV-06: privcmd.c alloc_ioreq() VMA / vcpus / get_page UAF (seen in qubes-linux-kernel git reflog 39ce628)",
+    "LXV-07: evtchn.c IOCTL_EVTCHN_BIND_STATIC missing restrict_domid check (patched in 59447fa)",
+    "LXV-08: gntalloc.c add_grefs() error path (patched in 331d012)"
+  ],
+  "confirmed_memory_corruption_findings": [
+    {
+      "id": "W2-4-01",
+      "title": "xen/gntalloc: deterministic Ring-0 heap UAF (kmalloc-96), double-free, and global gref_list/BSS corruption in gntalloc_vma_close() due to walking global next_gref instead of per-file next_file",
+      "severity": "HIGH",
+      "component": "drivers/xen/gntalloc.c",
+      "functions": [
+        "gntalloc_vma_close",
+        "gntalloc_mmap"
+      ],
+      "locations": [
+        "drivers/xen/gntalloc.c:104-108 (struct gntalloc_vma_private_data)",
+        "drivers/xen/gntalloc.c:469-493 (gntalloc_vma_close)",
+        "drivers/xen/gntalloc.c:500-556 (gntalloc_mmap)"
+      ],
+      "bug_class": "Heap Use-After-Free (READ/WRITE) + Double-Free + Linked-List / BSS Type Confusion (CWE-416, CWE-415, CWE-843)",
+      "unpatched_in_qubes_6_18_64_live": true,
+      "live_binary_proof": "objdump -d xen-gntalloc.ko (6.18.64-1.qubes.fc41.x86_64) gntalloc_vma_close 0x1ca..0x1d6: subl $0x1, 0x30(%rbx); mov %rbx, %rdi; mov (%rbx), %rbx (offset 0 = next_gref.next, global gref_list); call __del_gref.",
+      "trust_boundary": "Any process with /dev/xen/gntalloc access (0660 root:qubes in both dom0 and all Qubes VMs) -> local Ring-0 kernel privilege escalation / panic; also triggers across independent processes sharing global gref_list (e.g., qubes-guid, qrexec-daemon, qubesdb-daemon, pacat-simple-vchan). Not directly reachable from an untrusted remote AppVM into dom0.",
+      "root_cause": "gntalloc_mmap() looks up contiguous file_index entries on the per-file priv->list via find_grefs() and increments gref->users while traversing next_file (lines 541-550), storing only the head pointer vm_priv->gref and count. When the VMA closes, gntalloc_vma_close() (lines 481-490) traverses the global gref_list via gref->next_gref.next instead of the mapped grefs. Whenever two /dev/xen/gntalloc fds (or processes) interleave allocations on the global gref_list (fdA allocates A0 at index 0, fdB allocates B0 at index 0, fdA allocates A1 at index 0x1000 -> global gref_list = [A0, B0, A1] while privA->list = [A0, A1]), fdA mapping [A0, A1] (count=2) and unmapping decrements A0->users and then B0->users (1->0) and calls __del_gref(B0), freeing B0 and its page while B0 remains linked on privB->list (or referenced by vm_privB->gref). Any subsequent operation or close(fdB) deterministically triggers a Ring-0 heap UAF read/write and double-free on B0; chained deletions can also advance next_gref past &gref_list into static kernel BSS (gref_mutex/gref_size). Note: if B0 was already mmap'd in fdB, vm_insert_page() holds an extra struct page refcount so B0's physical page stays pinned while struct gntalloc_gref B0 is freed, turning vm_privB->gref into a dangling heap pointer. Additionally, gntalloc_mmap() leaks vm_priv and gref->users on vm_insert_page() failure.",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/patches/01-xen-gntalloc-fix-vma-close-uaf.patch",
+      "regression_harness": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_01_gntalloc.c",
+        "sanitizers": [
+          "ASan",
+          "UBSan"
+        ],
+        "prefixed_log": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_01_gntalloc_buggy.log",
+        "postfixed_log": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_01_gntalloc_fixed.log",
+        "prefixed_exit_code": 1,
+        "postfixed_exit_code": 0,
+        "signature": "ERROR: AddressSanitizer: heap-use-after-free in list_del (gntalloc_release on freed B0)"
+      }
+    },
+    {
+      "id": "W2-4-02",
+      "title": "xen/gntdev: arbitrary-offset out-of-bounds map->pages[] read and fake struct page* kernel dereference in gntdev_vma_find_normal_page() via mremap() in PV dom0",
+      "severity": "HIGH",
+      "component": "drivers/xen/gntdev.c",
+      "functions": [
+        "gntdev_vma_find_normal_page",
+        "gntdev_mmap"
+      ],
+      "locations": [
+        "drivers/xen/gntdev.c:529-541 (gntdev_vma_find_normal_page / gntdev_vmops)",
+        "drivers/xen/gntdev.c:1094-1122 (gntdev_mmap)"
+      ],
+      "bug_class": "Out-of-Bounds Read + Arbitrary struct page* Dereference / Type Confusion (CWE-125, CWE-787)",
+      "unpatched_in_qubes_6_18_64_live": true,
+      "live_binary_proof": "Live dom0 has CONFIG_XEN_PV_DOM0=y and CONFIG_FIND_NORMAL_PAGE=y. objdump -d xen-gntdev.ko (6.18.64-1.qubes.fc41.x86_64) gntdev_vma_find_normal_page 0x10..0x38: sub 0xd0(%rax),%rsi; mov 0xc8(%rax),%rax; shr $0xc,%rsi; mov (%rax,%rsi,8),%rax \u2014 zero bounds check and no .mremap handler in gntdev_vmops.",
+      "trust_boundary": "Any process with /dev/xen/gntdev + /dev/xen/gntalloc access (both 0660 root:qubes in PV dom0) -> dom0 Ring-0 arbitrary struct page* corruption / privilege escalation. Not directly reachable from a remote AppVM guest.",
+      "root_cause": "In PV dom0, gntdev_mmap() installs _PAGE_SPECIAL grant PTEs, records map->pages_vm_start = vma->vm_start, sets VM_DONTEXPAND | VM_MIXEDMAP, and registers gntdev_vmops with .find_normal_page = gntdev_vma_find_normal_page but without an .mremap callback. In mm/mremap.c:1766, mremap(old_addr, len, len, MREMAP_MAYMOVE | MREMAP_FIXED, new_addr) returns 0 when new_len == old_len, bypassing VM_DONTEXPAND. If page_count(map->pages[0]) > 1 (e.g., pinned via vmsplice/GUP), gntdev_invalidate() invokes gnttab_unmap_refs_async() which defers unmapping to delayed work without clearing the PTE (grant-table.c:1329). For a self-granted page (domid=0 via gntalloc, where real_pg_owner == dom0 in Xen get_page_from_l1e()), move_ptes() relocates the live _PAGE_SPECIAL PTE to new_addr while map->pages_vm_start remains old_addr. Any subsequent vm_normal_page(new_vma, new_addr, pte) (on GUP, vmsplice, or munmap) calls gntdev_vma_find_normal_page(), indexing map->pages[(new_addr - map->pages_vm_start) >> PAGE_SHIFT] with an arbitrary user-chosen positive or negative 64-bit page offset and returning arbitrary out-of-bounds kernel memory as a struct page*.",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/patches/02-xen-gntdev-forbid-mremap-and-bound-find-normal-page.patch",
+      "regression_harness": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_02_gntdev_mremap.c",
+        "sanitizers": [
+          "ASan",
+          "UBSan"
+        ],
+        "prefixed_log": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_02_gntdev_mremap_buggy.log",
+        "postfixed_log": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_02_gntdev_mremap_fixed.log",
+        "prefixed_exit_code": 1,
+        "postfixed_exit_code": 0,
+        "signature": "ERROR: AddressSanitizer: heap-buffer-overflow in gntdev_vma_find_normal_page"
+      }
+    },
+    {
+      "id": "W2-4-03",
+      "title": "xen/gntdev: single embedded map->unmap_data in-flight delayed_work/timer-wheel corruption, lockless MADV_DONTNEED race on being_removed[], and non-atomic notify.flags double evtchn_put() UAF in PV dom0",
+      "severity": "HIGH",
+      "component": "drivers/xen/gntdev.c + drivers/xen/gntdev-common.h",
+      "functions": [
+        "unmap_grant_pages",
+        "__unmap_grant_pages",
+        "__unmap_grant_pages_done",
+        "gntdev_ioctl_notify"
+      ],
+      "locations": [
+        "drivers/xen/gntdev-common.h:87 (single embedded struct gntab_unmap_queue_data unmap_data)",
+        "drivers/xen/gntdev.c:449-505 (__unmap_grant_pages / unmap_grant_pages)",
+        "drivers/xen/gntdev.c:794-808 (gntdev_ioctl_notify)"
+      ],
+      "bug_class": "In-Flight delayed_work/timer_list Corruption + Concurrency Race + evtchn Refcount Underflow -> irq_info/irq_desc UAF (CWE-362, CWE-416)",
+      "unpatched_in_qubes_6_18_64_live": true,
+      "live_binary_proof": "objdump -d xen-gntdev.ko (6.18.64-1.qubes.fc41.x86_64) unmap_grant_pages.part.0 0xec0..0xfb9 (lockless cmpb/movb on being_removed[], loop calls __unmap_grant_pages at 0xfaf and 0xf81) and __unmap_grant_pages 0xd80..0xea5 (writes single embedded unmap_data at offsets 0x108..0x188 and executes unlocked andl $0xfffffffe, 0x88(%rbx) at 0xe6b).",
+      "trust_boundary": "Any process with /dev/xen/gntdev access (0660 root:qubes in PV dom0) -> dom0 Ring-0 timer-wheel corruption / kernel panic / evtchn irq_info UAF.",
+      "root_cause": "Three coupled defects in PV dom0's MMU-notifier unmap path: (1) struct gntdev_grant_map embeds only one struct gntab_unmap_queue_data unmap_data; when unmap_grant_pages() unmaps a range containing an already-unmapped hole (e.g., being_removed = [0, 1, 0]) and the first range is pinned (page_count > 1), the first __unmap_grant_pages() schedules &map->unmap_data.gnttab_work as delayed_work, and the next loop iteration in the same call immediately overwrites map->unmap_data and invokes INIT_DELAYED_WORK() on the actively queued delayed_work/timer_list (corrupting the timer wheel and leaking a map->users ref / skipping unmap of range 0). (2) madvise(MADV_DONTNEED) is permitted on VM_MIXEDMAP VMAs (mm/madvise.c:890) under shared MADVISE_VMA_READ_LOCK, allowing two threads to enter gntdev_invalidate() -> unmap_grant_pages() concurrently with zero locking, racing on non-atomic map->being_removed[] (double-unmap and live_grants underflow) and map->unmap_data. (3) __unmap_grant_pages() executes unlocked RMW map->notify.flags &= ~UNMAP_NOTIFY_CLEAR_BYTE without priv->lock while gntdev_ioctl_notify() clears UNMAP_NOTIFY_SEND_EVENT under priv->lock and drops the evtchn ref via evtchn_put(); a lost-update store restores UNMAP_NOTIFY_SEND_EVENT, causing gntdev_put_map() to call evtchn_put() a second time and prematurely free a live irq_info/irq_desc.",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/patches/03-xen-gntdev-fix-unmap-data-and-notify-races.patch",
+      "regression_harness": {
+        "source_asan": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_03_gntdev_unmap.c",
+        "source_tsan": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_03_tsan.c",
+        "sanitizers": [
+          "ASan",
+          "UBSan",
+          "TSan"
+        ],
+        "prefixed_log_asan": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_03_gntdev_unmap_buggy.log",
+        "postfixed_log_asan": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_03_gntdev_unmap_fixed.log",
+        "prefixed_log_tsan": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_03_tsan_buggy.log",
+        "postfixed_log_tsan": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_03_tsan_fixed.log",
+        "prefixed_exit_codes": {
+          "asan": 134,
+          "tsan": 66
+        },
+        "postfixed_exit_codes": {
+          "asan": 0,
+          "tsan": 0
+        },
+        "signature": "FATAL: in-flight unmap_data re-initialized while queued (offset=2) | WARNING: ThreadSanitizer: data race on notify_flags"
+      }
+    },
+    {
+      "id": "W2-4-04",
+      "title": "xen/gntdev-dmabuf: Ring-0 heap UAF read (up to 256 KiB kernel heap leak to userspace) in gntdev_ioctl_dmabuf_imp_to_refs() and concurrent map UAF/double-free in dmabuf_exp_from_refs()",
+      "severity": "HIGH",
+      "component": "drivers/xen/gntdev-dmabuf.c",
+      "functions": [
+        "gntdev_ioctl_dmabuf_imp_to_refs",
+        "dmabuf_imp_to_refs",
+        "dmabuf_exp_from_refs"
+      ],
+      "locations": [
+        "drivers/xen/gntdev-dmabuf.c:644-646, 788-804 (dmabuf_imp_to_refs / gntdev_ioctl_dmabuf_imp_to_refs)",
+        "drivers/xen/gntdev-dmabuf.c:444-474 (dmabuf_exp_from_refs)"
+      ],
+      "bug_class": "Heap Use-After-Free (READ up to 256 KiB into userspace + WRITE/Double-Free) (CWE-416, CWE-415, CWE-362)",
+      "unpatched_in_qubes_6_18_64_live": true,
+      "live_binary_proof": "Live dom0 enables CONFIG_XEN_GNTDEV_DMABUF=y. objdump -d xen-gntdev.ko (6.18.64-1.qubes.fc41.x86_64) gntdev_ioctl_dmabuf_imp_to_refs 0x40aa..0x40f4: calls dmabuf_imp_to_refs() (which links gntdev_dmabuf onto priv->imp_list and releases priv->lock), loads gntdev_dmabuf->u.imp.refs at 0x40cd, and invokes copy_to_user() at 0x40ec with zero locking and zero refcount.",
+      "trust_boundary": "Any process with /dev/xen/gntdev access (0660 root:qubes in dom0 and all Qubes VMs) and a dma-buf fd -> Ring-0 heap UAF / up to 256 KiB slab infoleak (imp_to_refs runs in both PV dom0 and PVH/HVM VMs; exp_from_refs runs in PVH/HVM VMs).",
+      "root_cause": "(1) dmabuf_imp_to_refs() inserts gntdev_dmabuf into priv->imp_list and unlocks priv->lock before returning to gntdev_ioctl_dmabuf_imp_to_refs(), which then runs copy_to_user(u->refs, gntdev_dmabuf->u.imp.refs, sizeof(*u->refs) * op.count) with no lock or refcount. A concurrent IOCTL_GNTDEV_DMABUF_IMP_RELEASE with the same fd unlinks and frees gntdev_dmabuf->u.imp.refs and gntdev_dmabuf while copy_to_user() is stalled (e.g., page fault / userfaultfd), leaking up to 256 KiB of freed/reallocated kernel slab memory directly to userspace. (2) In non-PV domains, dmabuf_exp_from_refs() adds its newly allocated map (users=1) to the regular priv->maps list and drops priv->lock before gntdev_map_grant_pages() and dmabuf_exp_from_pages(); a concurrent IOCTL_GNTDEV_UNMAP_GRANT_REF removes map from priv->maps and frees it via gntdev_put_map(), leaving dmabuf_exp_from_refs() and dmabuf_exp_remove_map() with a dangling map pointer and double list_del/free.",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/patches/04-xen-gntdev-dmabuf-fix-imp-copy-and-exp-map-uaf.patch",
+      "regression_harness": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_04_dmabuf.c",
+        "sanitizers": [
+          "ASan",
+          "UBSan"
+        ],
+        "prefixed_log": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_04_dmabuf_buggy.log",
+        "postfixed_log": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_04_dmabuf_fixed.log",
+        "prefixed_exit_code": 1,
+        "postfixed_exit_code": 0,
+        "signature": "ERROR: AddressSanitizer: heap-use-after-free in main (copy_to_user from freed d->refs)"
+      }
+    },
+    {
+      "id": "W2-4-05",
+      "title": "xen/events + xen/evtchn: premature free of live kernel IRQ (struct irq_info & struct irq_desc UAF) and shared-port refcount clobbering via IOCTL_EVTCHN_BIND_STATIC",
+      "severity": "HIGH",
+      "component": "drivers/xen/events/events_base.c + drivers/xen/evtchn.c",
+      "functions": [
+        "bind_evtchn_to_irq_chip",
+        "bind_evtchn_to_irqhandler_chip",
+        "evtchn_make_refcounted",
+        "evtchn_bind_to_user"
+      ],
+      "locations": [
+        "drivers/xen/events/events_base.c:1186-1231 (bind_evtchn_to_irq_chip)",
+        "drivers/xen/events/events_base.c:1439-1450 (bind_evtchn_to_irqhandler_chip)",
+        "drivers/xen/events/events_base.c:1578-1591 (evtchn_make_refcounted)",
+        "drivers/xen/evtchn.c:405-412, 545-560 (evtchn_bind_to_user / IOCTL_EVTCHN_BIND_STATIC)"
+      ],
+      "bug_class": "Premature Free / Heap Use-After-Free (struct irq_info & struct irq_desc) + Refcount Corruption + BUG_ON Panic (CWE-416, CWE-672)",
+      "unpatched_in_qubes_6_18_64_live": true,
+      "live_binary_proof": "objdump -d xen-evtchn.ko (6.18.64-1.qubes.fc41.x86_64) evtchn_bind_to_user 0x9ec..0xa36 calls bind_evtchn_to_irqhandler_lateeoi(..., IRQF_SHARED, ...) then unconditionally tail-calls evtchn_make_refcounted(port, is_static). Note: Qubes patch 59447fa (LXV-07) only checks u->restrict_domid; unrestricted /dev/xen/evtchn fds (0660 root:qubes) remain vulnerable.",
+      "trust_boundary": "Any process with unrestricted /dev/xen/evtchn access (0660 root:qubes in dom0 and all Qubes VMs) -> Ring-0 kernel IRQ destruction / struct irq_info & struct irq_desc UAF / instant BUG_ON panic.",
+      "root_cause": "Two distinct memory-safety defects in IOCTL_EVTCHN_BIND_STATIC -> evtchn_bind_to_user(): (1) Passing any live non-shared kernel event channel port (e.g., XenStore, VIRQ_TIMER, IPI, PIRQ, xen-blkback/netback, which have info->refcnt == -1) makes bind_evtchn_to_irq_chip() warn, skip incrementing refcnt, and still return the live kernel info->irq; request_irq(..., IRQF_SHARED) then fails with -EBUSY, and bind_evtchn_to_irqhandler_chip()'s error path calls unbind_from_irq(irq). Because info->refcnt == -1 (not > 0), __unbind_from_irq() closes the live kernel event channel and schedules delayed_free_irq() -> kfree(info) + irq_free_desc(irq) while the kernel driver's irqaction and irq handle remain live -> Ring-0 UAF on struct irq_desc and struct irq_info. (2) When fd2 calls IOCTL_EVTCHN_BIND_STATIC on a port already bound by fd1 (info->refcnt == 1), bind_evtchn_to_irq_chip() increments refcnt to 2, and evtchn_bind_to_user() unconditionally calls evtchn_make_refcounted() (without irq_mapping_update_lock!), clobbering info->refcnt back to 1. Unbinding fd1 then drops refcnt 1->0 and frees info + irq_desc while fd2 still holds an active handler and rb_tree entry, causing UAF / BUG_ON(irq < 0) panic when fd2 unbinds or closes. Additionally, bind.port == 0 is accepted and leaks a stale evtchn_to_irq[0] entry after unbind.",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/patches/05-xen-events-evtchn-fix-bind-static-refcnt-uaf.patch",
+      "regression_harness": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_05_evtchn_bind_static.c",
+        "sanitizers": [
+          "ASan",
+          "UBSan"
+        ],
+        "prefixed_log": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_05_evtchn_bind_static_buggy.log",
+        "postfixed_log": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_05_evtchn_bind_static_fixed.log",
+        "prefixed_exit_code": 1,
+        "postfixed_exit_code": 0,
+        "signature": "ERROR: AddressSanitizer: heap-use-after-free on live_kernel_info->evtchn after failed BIND_STATIC"
+      }
+    },
+    {
+      "id": "W2-4-06",
+      "title": "xen/events: core RCU/lifetime UAFs across events_base.c (RCU-less evtchn_from_irq/irq_from_evtchn/cpu_from_evtchn/xen_clear_irq_pending/xen_test_irq_shared, unrefcounted info->u.interdomain UAF in handle_irq_for_port, and lateeoi_list_add vs xen_free_irq UAF)",
+      "severity": "MEDIUM-HIGH",
+      "component": "drivers/xen/events/events_base.c",
+      "functions": [
+        "evtchn_from_irq",
+        "irq_from_evtchn",
+        "cpu_from_evtchn",
+        "xen_clear_irq_pending",
+        "xen_test_irq_shared",
+        "xen_destroy_irq",
+        "handle_irq_for_port",
+        "lateeoi_list_add",
+        "delayed_free_irq"
+      ],
+      "locations": [
+        "drivers/xen/events/events_base.c:313-325 (delayed_free_irq)",
+        "drivers/xen/events/events_base.c:352-364 (xen_irq_info_evtchn_setup)",
+        "drivers/xen/events/events_base.c:410-428, 464-469 (evtchn_from_irq, irq_from_evtchn, cpu_from_evtchn)",
+        "drivers/xen/events/events_base.c:565-646 (lateeoi_list_add / xen_irq_lateeoi_locked)",
+        "drivers/xen/events/events_base.c:773-786 (xen_free_irq)",
+        "drivers/xen/events/events_base.c:1141-1176 (xen_destroy_irq)",
+        "drivers/xen/events/events_base.c:1656-1700 (handle_irq_for_port)",
+        "drivers/xen/events/events_base.c:2033-2040, 2080-2093 (xen_clear_irq_pending, xen_test_irq_shared)"
+      ],
+      "bug_class": "RCU-Less Heap Use-After-Free (READ/WRITE) + Missing Device Refcount UAF (CWE-416, CWE-362)",
+      "unpatched_in_qubes_6_18_64_live": true,
+      "live_binary_proof": "Built into dom0 vmlinux (6.18.64-1.qubes); no Qubes patches modify these functions in /srv/qubes-lab/repos/qubes-linux-kernel/.",
+      "trust_boundary": "Remote untrusted guest triggering backend device disconnect/removal concurrently with active event channel upcalls/notifications (dom0 Ring 0 for xen-blkback / xen-pciback; NetVM Ring 0 for xen-netback). Race-dependent (requires preemption/vCPU-scheduling alignment between upcall/notify and teardown).",
+      "root_cause": "Comprehensive audit of every info_for_irq() and evtchn_to_info() caller in drivers/xen/events/events_base.c identified three core lifetime flaws: (1) While xen_free_irq() frees struct irq_info asynchronously via queue_rcu_work(&info->rwork) -> delayed_free_irq(), five exported/helper accessors \u2014 evtchn_from_irq() (called by notify_remote_via_irq, xen_set_irq_priority, xen_test_irq_pending, xen_poll_irq_timeout), irq_from_evtchn(), cpu_from_evtchn(), xen_clear_irq_pending(), and xen_test_irq_shared() \u2014 dereference info without holding rcu_read_lock() (and xen_destroy_irq() reads info_for_irq(irq) before taking irq_mapping_update_lock without NULL checking; xen_irq_from_gsi() iterates xen_irq_list_head without irq_mapping_update_lock). Preemption between lookup and dereference allows delayed_free_irq() to kfree(info) first -> RCU-less heap UAF. (2) xen_irq_info_evtchn_setup() stores raw info->u.interdomain = dev without get_device(&dev->dev), while xenbus_dev_release() (xenbus_probe.c:453-457) immediately kfree()s struct xenbus_device without RCU delay. In handle_irq_for_port() (line 1691), atomic_inc(&dev->events) runs BEFORE generic_handle_irq(info->irq) (before IRQD_IRQ_INPROGRESS is set), so free_irq()'s __synchronize_irq() does NOT wait for a vCPU preempted between lines 1658 and 1691; concurrent unbind + device_unregister() kfree()s dev before atomic_inc(&dev->events) writes to it. (3) lateeoi_list_add() does not re-check VALID_EVTCHN(info->evtchn) under eoi_list_lock and delayed_free_irq() does not unlink eoi_list before kfree(info); if xen_irq_lateeoi(..., XEN_EOI_FLAG_SPURIOUS) checks info->evtchn before xen_free_irq() runs, xen_free_irq() sees list_empty(&info->eoi_list), skips lateeoi_list_del(), and delayed_free_irq() frees info while info->eoi_list remains linked on per_cpu(lateeoi).eoi_list for up to HZ (1000ms), causing heap UAF in xen_irq_lateeoi_worker().",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/patches/06-xen-events-fix-rcu-interdomain-lateeoi-uaf.patch",
+      "regression_harness": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_06_events_rcu.c",
+        "sanitizers": [
+          "ASan",
+          "UBSan"
+        ],
+        "prefixed_logs": [
+          "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_06_events_rcu_m1_buggy.log",
+          "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_06_events_rcu_m2_buggy.log",
+          "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_06_events_rcu_m3_buggy.log"
+        ],
+        "postfixed_logs": [
+          "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_06_events_rcu_m1_fixed.log",
+          "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_06_events_rcu_m2_fixed.log",
+          "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_06_events_rcu_m3_fixed.log"
+        ],
+        "prefixed_exit_codes": {
+          "mode1_rcu": 1,
+          "mode2_interdomain": 1,
+          "mode3_lateeoi": 1
+        },
+        "postfixed_exit_codes": {
+          "mode1_rcu": 0,
+          "mode2_interdomain": 0,
+          "mode3_lateeoi": 0
+        },
+        "signature": "mode1: ASan heap-use-after-free in evtchn_from_irq_with_hook | mode2: ASan heap-use-after-free on dev->events | mode3: ASan heap-use-after-free on lateeoi list elem"
+      }
+    },
+    {
+      "id": "W2-4-07",
+      "title": "xen/privcmd: missing VMA bounds, double-map, and error-rollback checks in privcmd_ioctl_mmap_resource() causing deterministic heap OOB read + arbitrary struct page* free in privcmd_close() (PVH/HVM) and cross-VMA PTE overwrite (PV dom0)",
+      "severity": "HIGH",
+      "component": "drivers/xen/privcmd.c",
+      "functions": [
+        "privcmd_ioctl_mmap_resource",
+        "privcmd_close",
+        "alloc_empty_pages"
+      ],
+      "locations": [
+        "drivers/xen/privcmd.c:783-856 (privcmd_ioctl_mmap_resource)",
+        "drivers/xen/privcmd.c:462 (alloc_empty_pages BUG_ON)",
+        "drivers/xen/privcmd.c:1592-1609 (privcmd_close)"
+      ],
+      "bug_class": "Heap Out-of-Bounds Read + Arbitrary Pointer Free / List Corruption + Cross-VMA Page Table Corruption + BUG_ON Panic (CWE-125, CWE-787, CWE-20)",
+      "unpatched_in_qubes_6_18_64_live": true,
+      "live_binary_proof": "objdump -d xen-privcmd.ko (6.18.64-1.qubes.fc41.x86_64) privcmd_ioctl_mmap_resource.isra.0 0x11fe..0x1217: calls find_vma() and checks only vma->vm_ops == &privcmd_vm_ops; zero check on vma->vm_private_data == NULL, kdata.addr == vma->vm_start, or kdata.num vs vma_pages(vma).",
+      "trust_boundary": "In all Qubes PVH/HVM VMs (which boot with xen_privcmd.unrestricted and /dev/xen/privcmd 0660 root:qubes): ANY qubes-group user (default VM user) can trigger deterministic Ring-0 heap OOB read + unpopulated page_list corruption (or instant BUG_ON panic) EVEN WHEN XENMEM_acquire_resource fails with -EPERM! In PV dom0: any qubes-group caller with XENMEM_acquire_resource permission (e.g., DOMID_SELF grant table resource) can overwrite PTEs outside the privcmd VMA into adjacent VMAs or unmapped VA space.",
+      "root_cause": "Unlike privcmd_ioctl_mmap_batch() (lines 547-552), privcmd_ioctl_mmap_resource() validates neither vma->vm_private_data == NULL nor kdata.addr == vma->vm_start nor kdata.addr + (nr << PAGE_SHIFT) == vma->vm_end, and never rolls back alloc_empty_pages() if XENMEM_acquire_resource fails. (1) In auto-translated domains (!xen_pv_domain()), mapping a 16-page privcmd VMA and calling IOCTL_PRIVCMD_MMAP_RESOURCE(addr=vma_start, num=1) allocates a 1-element pages[] array (8 bytes) via alloc_empty_pages(vma, 1) and leaves it in vma->vm_private_data even when the hypercall returns -EPERM. On munmap(), privcmd_close() uses numpgs = vma_pages(vma) = 16, reading 15 out-of-bounds struct page* pointers past pages[0] in xen_unmap_domain_gfn_range() and linking them into unpopulated-alloc.c's global page_list via pages[i]->zone_device_data = page_list! Calling the ioctl twice on the same VMA immediately trips BUG_ON(vma->vm_private_data != NULL) at line 462. (2) In PV dom0, passing kdata.addr < vma->vm_start (accepted by find_vma()) or kdata.addr + (kdata.num << PAGE_SHIFT) > vma->vm_end causes xen_remap_domain_mfn_array() -> apply_to_page_range() to write special foreign MFN PTEs outside the privcmd VMA. (3) Line 829 also performs a 32-bit shift kdata.num << PAGE_SHIFT.",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/patches/07-xen-privcmd-validate-mmap-resource-vma-bounds.patch",
+      "regression_harness": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_07_privcmd_mmap_resource.c",
+        "sanitizers": [
+          "ASan",
+          "UBSan"
+        ],
+        "prefixed_log": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_07_privcmd_mmap_resource_buggy.log",
+        "postfixed_log": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_07_privcmd_mmap_resource_fixed.log",
+        "prefixed_exit_code": 1,
+        "postfixed_exit_code": 0,
+        "signature": "ERROR: AddressSanitizer: heap-buffer-overflow in privcmd_close (reading pages[1..15] past 1-element pages[])"
+      }
+    },
+    {
+      "id": "W2-4-08",
+      "title": "xen/privcmd (upstream CONFIG_XEN_PRIVCMD_EVENTFD=y): irqfd_wakeup() EPOLLHUP missing list_empty() active check causes workqueue re-queue -> Ring-0 heap UAF & double-free of struct privcmd_kernel_irqfd",
+      "severity": "HIGH (upstream Linux 6.18.63/6.18.64 when CONFIG_XEN_PRIVCMD_EVENTFD=y; NOT compiled into default Qubes OS 4.3.2 dom0 6.18.64)",
+      "component": "drivers/xen/privcmd.c",
+      "functions": [
+        "irqfd_wakeup",
+        "irqfd_deactivate",
+        "irqfd_shutdown"
+      ],
+      "locations": [
+        "drivers/xen/privcmd.c:904-924 (irqfd_deactivate / irqfd_shutdown)",
+        "drivers/xen/privcmd.c:946-965 (irqfd_wakeup)"
+      ],
+      "bug_class": "Heap Use-After-Free + Double-Free (kfree + double eventfd_ctx_put) (CWE-416, CWE-415, CWE-362)",
+      "unpatched_in_qubes_6_18_64_live": false,
+      "compiled_in_qubes_6_18_64_dom0": false,
+      "unpatched_in_upstream_linux_6_18_64": true,
+      "live_binary_proof": "Verified via live dom0 /boot/config-6.18.64-1.qubes.fc41.x86_64 and nm xen-privcmd.ko: CONFIG_XEN_PRIVCMD_EVENTFD is unset in Qubes dom0 because it depends on CONFIG_XEN_VIRTIO (disabled in config-qubes). Present verbatim in upstream Linux 6.18.63/6.18.64 and config-base.",
+      "trust_boundary": "Any process with /dev/xen/privcmd (even restricted via IOCTL_PRIVCMD_RESTRICT!) on Xen kernels built with CONFIG_XEN_PRIVCMD_EVENTFD=y -> Ring-0 heap UAF + double-free.",
+      "root_cause": "Unlike KVM's irqfd_wakeup() (which checks irqfd_is_active()), privcmd.c:956-962 unconditionally calls irqfd_deactivate(kirqfd) on EPOLLHUP without checking if (!list_empty(&kirqfd->list)). If IOCTL_PRIVCMD_IRQFD(DEASSIGN) already deactivated kirqfd and worker 1 started running irqfd_shutdown() (clearing WORK_STRUCT_PENDING_BIT and blocking in synchronize_srcu(&irqfds_srcu) before eventfd_ctx_remove_wait_queue()), closing the eventfd triggers EPOLLHUP -> irqfd_wakeup() -> irqfd_deactivate() -> queue_work(irqfd_cleanup_wq, &kirqfd->shutdown), re-queuing &kirqfd->shutdown while worker 1 proceeds to eventfd_ctx_put() and kfree(kirqfd). Worker 2 then executes irqfd_shutdown() on freed kirqfd (UAF + double eventfd_ctx_put + double kfree).",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/patches/08-xen-privcmd-fix-irqfd-epollhup-double-free.patch",
+      "regression_harness": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_08_privcmd_irqfd.c",
+        "sanitizers": [
+          "ASan",
+          "UBSan"
+        ],
+        "prefixed_log": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_08_privcmd_irqfd_buggy.log",
+        "postfixed_log": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-4-linux-dom0-xen-core/tests/test_w2_4_08_privcmd_irqfd_fixed.log",
+        "prefixed_exit_code": 1,
+        "postfixed_exit_code": 0,
+        "signature": "ERROR: AddressSanitizer: heap-use-after-free in run_one_shutdown (re-queued irqfd_shutdown on freed kirqfd)"
+      }
+    }
+  ],
+  "secondary_hardening_and_non_mc_observations": [
+    {
+      "component": "drivers/xen/events/events_fifo.c:141-186 + events_base.c:877,884",
+      "summary": "startup_pirq() -> __startup_pirq() calls set_evtchn_to_irq() and evtchn_fifo_setup() (both using GFP_KERNEL) under irq_desc->raw_spin_lock (sleeping-in-atomic) and without irq_mapping_update_lock, racing on event_array[] / event_array_pages during >1023 port expansion."
+    },
+    {
+      "component": "drivers/xen/gntdev.c:678, 779-780, 798",
+      "summary": "Signed 32-bit int shift (map->index << PAGE_SHIFT) triggers UBSan shift/sign-extension UB once map->index >= 0x80000 (524,288 pages); OOB map->pages[pgno] write is prevented by pgno >= offset && pgno < offset + pages in __unmap_grant_pages(), but begin/end matching is corrupted."
+    },
+    {
+      "component": "drivers/xen/xenbus/xenbus_probe_backend.c:257-273",
+      "summary": "backend_reclaim_memory() reads dev->driver without holding device_lock(dev) and after xenbus_dev_remove() calls module_put() while sleeping in xenbus_switch_state(), leaving a narrow rmmod xen-blkback vs shrinker race."
+    },
+    {
+      "component": "drivers/xen/xenbus/xenbus_dev_frontend.c:486 + xenbus_xs.c:299",
+      "summary": "xenbus_dev_request_and_reply() stores vec->iov_base = msg + 1 pointing directly into u->u.buffer without copying payload while xenbus_file_write() returns immediately, allowing a second write() to race with xenbus_thread process_writes() on u->u.buffer (KCSAN data race / request body TOCTOU within valid buffer; not OOB/UAF)."
+    },
+    {
+      "component": "drivers/xen/privcmd.c:574",
+      "summary": "privcmd_ioctl_mmap_batch() hardcodes state.index = 0 on partial retry when m.addr > vma->vm_start in auto-translated domains, aliasing pages[0] instead of indexing (m.addr - vma->vm_start) >> PAGE_SHIFT."
+    },
+    {
+      "component": "drivers/xen/xenbus/xenbus_xs.c:413-434",
+      "summary": "split() allocates *num * sizeof(char *) + len without +1 for trailing NUL and relies on xenstored (trusted TCB) NUL-terminating XS_DIRECTORY payloads."
+    }
+  ],
+  "verified_safe_false_positives_avoided": [
+    "drivers/xen/evtchn.c:318-372 evtchn_resize_ring() + evtchn_read() power-of-2 double-copy wraparound math verified sound for all (c, p) pairs.",
+    "drivers/xen/xenbus/xenbus_dev_frontend.c:469 strcmp(msg->body, \"T\") cannot read past msg->body[1] because literal \"T\" terminates at index 1.",
+    "drivers/xen/xenbus/xenbus_probe.c:177-212 xenbus_otherend_changed() and xen-netback/pciback/scsiback XenbusStateUnknown paths do not dereference dev after device_unregister(&dev->dev).",
+    "drivers/xen/privcmd-buf.c: vma->vm_file holds struct file ref, preventing privcmd_buf_release() from racing with privcmd_buf_vma_close()."
+  ]
+}

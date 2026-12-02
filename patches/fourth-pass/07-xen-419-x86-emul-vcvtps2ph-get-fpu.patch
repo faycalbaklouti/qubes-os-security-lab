@@ -1,0 +1,45 @@
+From: Security Audit <audit@local>
+Subject: [PATCH] x86/emul: call get_fpu() before emulating VEX/EVEX vcvtps2ph
+
+Both the EVEX (AVX512F) and VEX (F16C) branches of vcvtps2ph
+(X86EMUL_OPC_{VEX,EVEX}_66(0x0f3a, 0x1d)) omit get_fpu() before executing
+invoke_stub("stmxcsr %[mxcsr]", ...) and ldmxcsr.
+
+Because "stmxcsr %[mxcsr]" is emitted in the pre-call assembly before
+INDIRECT_CALL, it has no _ASM_EXTABLE entry. When hardware CR0.TS is set
+(lazy-FPU mode on AMD CPUs / Atom / spec-ctrl=no, or PV guest
+do_fpu_taskswitch(1) even with opt_eager_fpu == 1), reaching vcvtps2ph
+raises an unhandled Ring -1 #NM exception in do_device_not_available() ->
+fatal_trap(), panicking the host. Omitting get_fpu() also bypasses
+ops->get_fpu == NULL checks in ptwr_emulate_ops / mmio_ro_emulate_ops /
+hvm_emulate_one_mmio and skips guest XCR0/CR4.OSXSAVE/CR0.EM/CR0.TS checks.
+
+Call get_fpu(X86EMUL_FPU_zmm) for EVEX and get_fpu(X86EMUL_FPU_ymm) for VEX
+prior to initializing the stub.
+
+Signed-off-by: Security Audit <audit@local>
+---
+ xen/arch/x86/x86_emulate/x86_emulate.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/xen/arch/x86/x86_emulate/x86_emulate.c b/xen/arch/x86/x86_emulate/x86_emulate.c
+index 1111111..2222222 100644
+--- a/xen/arch/x86/x86_emulate/x86_emulate.c
++++ b/xen/arch/x86/x86_emulate/x86_emulate.c
+@@ -7407,12 +7407,14 @@ x86_emulate(
+                                   X86_EXC_UD);
+             host_and_vcpu_must_have(avx512f);
+             avx512_vlen_check(false);
++            get_fpu(X86EMUL_FPU_zmm);
+             opc = init_evex(stub);
+         }
+         else
+         {
+             generate_exception_if(vex.w || vex.reg != 0xf, X86_EXC_UD);
+             host_and_vcpu_must_have(f16c);
++            get_fpu(X86EMUL_FPU_ymm);
+             opc = init_prefixes(stub);
+         }
+ 
+-- 
+2.43.0

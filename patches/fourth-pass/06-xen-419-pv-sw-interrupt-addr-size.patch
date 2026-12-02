@@ -1,0 +1,48 @@
+From: Security Audit <audit@local>
+Subject: [PATCH] x86/pv: initialize addr_size and cpu_policy in pv_emulate_sw_interrupt()
+
+pv_emulate_sw_interrupt() initializes struct priv_op_ctxt without setting
+ctxt.ctxt.addr_size or ctxt.ctxt.cpu_policy, leaving addr_size == 0 and
+cpu_policy == NULL.
+
+When a 64-bit PV guest executes a permitted INT $N instruction at RIP >= 4 GiB,
+pv_emul_read_descriptor() returns limit = ~0UL for a 64-bit code segment.
+Because ctxt.ctxt.addr_size < 64, pv_emul_virt_to_linear() passes the limit
+check against ~0UL and truncates RIP to 32 bits, fetching bytes from the
+aliased lower 4 GiB address. If a guest places 0x62 / 0xc4 / 0xc5 + ModR/M
+there, x86emul_decode() enters switch (def_ad_bytes) with def_ad_bytes == 0
+and hits unconditional BUG() at decode.c:1125, crashing the host.
+
+Initialize ctxt.ctxt.cpu_policy and ctxt.ctxt.addr_size from the CS
+descriptor attributes, matching pv_emulate_privileged_op().
+
+Signed-off-by: Security Audit <audit@local>
+---
+ xen/arch/x86/pv/emul-priv-op.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/xen/arch/x86/pv/emul-priv-op.c b/xen/arch/x86/pv/emul-priv-op.c
+index 1111111..2222222 100644
+--- a/xen/arch/x86/pv/emul-priv-op.c
++++ b/xen/arch/x86/pv/emul-priv-op.c
+@@ -1404,6 +1404,9 @@ void pv_emulate_sw_interrupt(struct cpu_user_regs *regs)
+     uint8_t vector = regs->error_code >> 3;
+     unsigned int len, ar;
+ 
++    /* Not part of the initializer, for old gcc to cope. */
++    ctxt.ctxt.cpu_policy = currd->arch.cpu_policy;
++
+     if ( !pv_emul_read_descriptor(regs->cs, curr, &ctxt.cs.base,
+                                   &ctxt.cs.limit, &ar, 1) ||
+          !(ar & _SEGMENT_S) ||
+@@ -1411,6 +1414,8 @@ void pv_emulate_sw_interrupt(struct cpu_user_regs *regs)
+          !(ar & _SEGMENT_CODE) )
+         goto error;
+ 
++    ctxt.ctxt.addr_size = ar & _SEGMENT_L ? 64 : ar & _SEGMENT_DB ? 32 : 16;
++
+     state = x86_decode_insn(&ctxt.ctxt, insn_fetch);
+     if ( IS_ERR_OR_NULL(state) )
+         goto error;
+-- 
+2.43.0

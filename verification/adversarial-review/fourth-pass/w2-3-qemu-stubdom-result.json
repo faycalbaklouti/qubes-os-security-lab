@@ -1,0 +1,326 @@
+{
+  "audit_id": "w2-3-qemu-stubdom",
+  "date": "2026-12-02",
+  "scope": "Defensive C memory-safety code review of Qubes OS 4.3.2 Linux stubdomain QEMU & custom patches",
+  "environment_verified": {
+    "dom0_stubdom_rpms": [
+      "xen-hvm-stubdom-linux-4.3.4-1.fc41.x86_64",
+      "xen-hvm-stubdom-linux-full-4.3.4-1.fc41.x86_64"
+    ],
+    "live_stubdom_qemu_version": "9.0.2",
+    "upstream_stubdom_src": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-vmm-xen-stubdom-linux (version 4.4.0, QEMU_VERSION 11.1.3)",
+    "upstream_qemu_xen_src": "/srv/qubes-lab/tcb/qemu-xen (VERSION 11.1.92, commit 9cda597)",
+    "live_sys_net_sys_usb_enabled_devices": [
+      "-machine xenfv,suppress-vmdesc=on (i440FX, PIIX3, xen-platform, fw_cfg via Patch 0014)",
+      "-device lsi53c895a + scsi-hd (xvdd modules.img)",
+      "-device VGA,vgamem_mb=16 (Bochs/std VGA)",
+      "-device usb-ehci,id=ehci + usb-tablet,bus=ehci.0",
+      "-drive if=ide (xvda, xvdb, xvdc)",
+      "-display qubes-gui,domid=0,log-level=0",
+      "xen-pci-passthrough (when PCI devices assigned)",
+      "stubdom-full additions: -device nec-usb-xhci,id=xhci + usb-host (libusb 1.0.23) + intel-hda/hda-duplex + pulseaudio module-vchan-sink"
+    ]
+  },
+  "previously_patched_in_lab_repo_excluded_as_duplicates": [
+    {
+      "lab_commit": "0a35aec",
+      "summary": "Patch0005 32-bit shift UB / writeback OOB / w1cmask handling; qubes-gui.c surface->xen_refs leak and reconnect domid 0 hardcoding"
+    },
+    {
+      "lab_commit": "800343e",
+      "summary": "vchan-socket-proxy.c read() EAGAIN negative insiz underflow, FD_SETSIZE bounds, getopt -r, and rootfs/init dm-argv IFS splitting"
+    }
+  ],
+  "findings": [
+    {
+      "id": "QSTUB-01",
+      "severity": "HIGH",
+      "bug_class": "Heap Buffer Overflow Write + Heap Buffer Over-Read + Uninitialized Heap Read",
+      "title": "xen_sync_dirty_bitmap() heap buffer overflow when VGA framebuffer FlatRange expands after partial overlap",
+      "affected_device_and_domains": "Standard VGA (-device VGA,vgamem_mb=16) + Xen HVM dirty VRAM tracker; enabled by default on sys-net-dm, sys-usb-dm, and all Qubes OS 4.3.2 HVM stubdomains",
+      "affected_versions": "Live Qubes 4.3.2 stubdom QEMU 9.0.2, upstream stubdom QEMU 11.1.3, and upstream QEMU HEAD 11.1.92",
+      "locations": [
+        {
+          "file": "/srv/qubes-lab/tcb/qemu-xen/hw/i386/xen/xen-hvm.c",
+          "lines": "69, 210-223, 315-346, 383-404, 407-458, 472-482",
+          "functions": [
+            "get_physmapping",
+            "xen_add_to_physmap",
+            "xen_remove_from_physmap",
+            "xen_sync_dirty_bitmap",
+            "xen_log_stop"
+          ]
+        },
+        {
+          "file": "/srv/qubes-lab/tcb/xen-4.19/xen/arch/x86/mm/p2m.c",
+          "lines": "2014-2030",
+          "functions": [
+            "xenmem_add_to_physmap_one"
+          ]
+        },
+        {
+          "file": "/srv/qubes-lab/tcb/xen-4.19/xen/arch/x86/mm/hap/hap.c",
+          "lines": "49-121",
+          "functions": [
+            "hap_track_dirty_vram"
+          ]
+        }
+      ],
+      "root_cause": "get_physmapping() ignores its size parameter and matches any XenPhysmap entry whose range covers start_addr. xen_sync_dirty_bitmap() allocates the global dirty_bitmap once via g_new(unsigned long, bitmap_size) when log_for_dirtybit == NULL, never stores its allocated length, and never reallocates when a subsequent call for the same XenPhysmap entry passes a larger section size. If an HVM guest disables VGA PCI_COMMAND_MEMORY (clearing log_for_dirtybit), overlaps another PCI MMIO BAR (e.g. usb-ehci or lsi53c895a) at vga_bar + 0x1000 so the leading VGA FlatRange is 1 page (allocating an 8-byte dirty_bitmap), calls XENMEM_decrease_reservation on the leading VGA GFN so xen_remove_from_physmap()'s xendevicemodel_relocate_memory() fails with -EACCES (leaving physmap0 and the 8-byte dirty_bitmap intact), and removes the overlapping BAR, the next xen_log_sync() for the restored 16 MiB FlatRange (4096 pages) matches physmap0 == log_for_dirtybit and invokes xen_track_dirty_vram(..., 4096, dirty_bitmap). Xen's hap_track_dirty_vram() copies 512 bytes (0xff initially, then guest-controlled per-page dirty bits on subsequent syncs) into the 8-byte heap buffer (504-byte heap buffer overflow write), followed by a 504-byte heap over-read in the bitmap scan loop. Additionally, using g_new() instead of g_new0() leaves trailing bytes of the final unsigned long uninitialized when npages is not a multiple of 64.",
+      "security_impact": "Deterministic, non-racy 504-byte guest-triggered heap buffer overflow write (with guest-controllable byte values on subsequent refresh cycles) in qemu-system-i386 inside every default Qubes OS 4.3.2 HVM stubdomain (sys-net-dm, sys-usb-dm, generic HVMs), enabling stubdomain compromise and exposing dom0 xen-pciback, qubes-gui-daemon, QMP vchan, and Xen DMOP surfaces.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-3-qemu-stubdom/patches/01-xen-hvm-dirty-bitmap-bounds.patch",
+      "patch_check_status": "git apply --check PASSED on /srv/qubes-lab/tcb/qemu-xen and patch --dry-run PASSED on qemu-11.1.3",
+      "recommended_patch": "diff --git a/hw/i386/xen/xen-hvm.c b/hw/i386/xen/xen-hvm.c\n--- a/hw/i386/xen/xen-hvm.c\n+++ b/hw/i386/xen/xen-hvm.c\n@@ -67,6 +67,7 @@\n static const XenPhysmap *log_for_dirtybit;\n /* Buffer used by xen_sync_dirty_bitmap */\n static unsigned long *dirty_bitmap;\n+static size_t dirty_bitmap_size;\n static Notifier suspend;\n static Notifier wakeup;\n \n@@ -342,6 +343,8 @@\n                      \" to GFN %\"HWADDR_PRIx\" failed: %s\",\n                      nr_pages, pfn, start_gpfn, strerror(saved_errno));\n         errno = saved_errno;\n+        QLIST_REMOVE(physmap, list);\n+        g_free(physmap);\n         return -1;\n     }\n \n@@ -398,6 +401,7 @@\n         log_for_dirtybit = NULL;\n         g_free(dirty_bitmap);\n         dirty_bitmap = NULL;\n+        dirty_bitmap_size = 0;\n     }\n     g_free(physmap);\n \n@@ -425,12 +429,24 @@\n \n     if (log_for_dirtybit == NULL) {\n         log_for_dirtybit = physmap;\n-        dirty_bitmap = g_new(unsigned long, bitmap_size);\n     } else if (log_for_dirtybit != physmap) {\n         /* Only one range for dirty bitmap can be tracked. */\n         return;\n     }\n \n+    if (bitmap_size == 0) {\n+        return;\n+    }\n+\n+    if (dirty_bitmap == NULL || bitmap_size > dirty_bitmap_size) {\n+        g_free(dirty_bitmap);\n+        dirty_bitmap = g_new0(unsigned long, bitmap_size);\n+        dirty_bitmap_size = bitmap_size;\n+    } else {\n+        /* Zero trailing bits not overwritten when npages is not a multiple of width */\n+        dirty_bitmap[bitmap_size - 1] = 0;\n+    }\n+\n     rc = xen_track_dirty_vram(xen_domid, start_addr >> target_page_bits,\n                               npages, dirty_bitmap);\n     if (rc < 0) {\n@@ -476,6 +492,7 @@\n         log_for_dirtybit = NULL;\n         g_free(dirty_bitmap);\n         dirty_bitmap = NULL;\n+        dirty_bitmap_size = 0;\n         /* Disable dirty bit tracking */\n         xen_track_dirty_vram(xen_domid, 0, 0, NULL);\n     }\n"
+    },
+    {
+      "id": "QSTUB-02",
+      "severity": "HIGH",
+      "bug_class": "Synchronous Reentrant Heap Use-After-Free (QEMUTimer, AddressSpace, PCIDevice.config)",
+      "title": "lsi53c895a SCRIPTS I/O DMA to xen-platform unplug port synchronously frees scripts_timer and pci_io_as during lsi_execute_script()",
+      "affected_device_and_domains": "LSI 53C895A SCSI HBA (-device lsi53c895a) + xen-platform (-machine xenfv); enabled by default on sys-net-dm, sys-usb-dm, and all Qubes OS 4.3.2 HVMs with xvdd",
+      "affected_versions": "Live Qubes 4.3.2 stubdom QEMU 9.0.2 and upstream stubdom QEMU 11.1.3",
+      "locations": [
+        {
+          "file": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h09-stubdom-vchan-qdb/scratch/qemu-11.1.3/hw/scsi/lsi53c895a.c",
+          "lines": "421, 461-470, 485-494, 1130-1144, 1164-1206, 1608-1616, 1643-1649, 2382, 2393-2399",
+          "functions": [
+            "lsi_mem_write",
+            "lsi_memcpy",
+            "lsi_scripts_timer_start",
+            "lsi_execute_script",
+            "lsi_scsi_exit",
+            "lsi_set_irq"
+          ]
+        },
+        {
+          "file": "/srv/qubes-lab/tcb/qemu-xen/hw/i386/xen/xen_platform.c",
+          "lines": "244-248, 265-283",
+          "functions": [
+            "unplug_disks",
+            "platform_fixed_ioport_writew"
+          ]
+        }
+      ],
+      "root_cause": "When LSI_DMODE_DIOM is enabled, SCRIPTS Memory Move (lsi_memcpy) writes to x86 I/O space via address_space_write(&s->pci_io_as, ...). Writing UNPLUG_IDE_SCSI_DISKS (0x0001) to xen-platform fixed I/O port 0x10 bypasses lsi53c895a's per-device mem_reentrancy_guard (because the target MemoryRegion belongs to xen-platform) and synchronously invokes object_unparent(OBJECT(lsi_dev)) -> device_unparent() -> pci_qdev_unrealize() -> lsi_scsi_exit() + pci_config_free() while lsi_execute_script() is still on the stack holding object_ref(s). lsi_scsi_exit() destroys &s->pci_io_as and calls timer_free(s->scripts_timer) without setting s->scripts_timer = NULL or calling lsi_stop_script(s). Upon returning to lsi_memcpy() and lsi_execute_script(), subsequent iterations write to the destroyed pci_io_as, hitting LSI_MAX_INSN (500) calls timer_mod(s->scripts_timer, ...) on the freed QEMUTimer heap object (heap UAF read/write), and raising an IRQ calls pci_set_irq() reading freed PCIDevice.config and NULL parent_bus.",
+      "security_impact": "Deterministic guest-triggered heap use-after-free write on a freed QEMUTimer (and destroyed AddressSpace / freed PCIDevice.config) in qemu-system-i386 inside sys-net-dm, sys-usb-dm, and every default Qubes OS 4.3.2 HVM stubdomain.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-3-qemu-stubdom/patches/02-lsi53c895a-unplug-uaf-and-msgout-underflow.patch",
+      "patch_check_status": "patch --dry-run --fuzz=0 PASSED on qemu-11.1.3",
+      "recommended_patch": "diff --git a/hw/scsi/lsi53c895a.c b/hw/scsi/lsi53c895a.c\n--- a/hw/scsi/lsi53c895a.c\n+++ b/hw/scsi/lsi53c895a.c\n@@ -418,7 +418,9 @@\n     s->sbr = 0;\n     assert(QTAILQ_EMPTY(&s->queue));\n     assert(!s->current);\n-    timer_del(s->scripts_timer);\n+    if (s->scripts_timer) {\n+        timer_del(s->scripts_timer);\n+    }\n }\n \n static int lsi_dma_40bit(LSIState *s)\n@@ -486,6 +488,10 @@\n {\n     PCIDevice *d = PCI_DEVICE(s);\n \n+    if (!DEVICE(s)->realized) {\n+        return;\n+    }\n+\n     if (s->ext_irq) {\n         qemu_set_irq(s->ext_irq, level);\n     } else {\n@@ -867,11 +873,15 @@\n static void lsi_do_command(LSIState *s)\n {\n     SCSIDevice *dev;\n-    uint8_t buf[16];\n+    uint8_t buf[16] = { 0 };\n     uint32_t id;\n     int n;\n \n     trace_lsi_do_command(s->dbc);\n+    if (s->dbc == 0) {\n+        lsi_script_dma_interrupt(s, LSI_DSTAT_IID);\n+        return;\n+    }\n     if (s->dbc > 16)\n         s->dbc = 16;\n     pci_dma_read(PCI_DEVICE(s), s->dnad, buf, s->dbc);\n@@ -885,7 +895,11 @@\n         return;\n     }\n \n-    assert(s->current == NULL);\n+    if (s->current != NULL) {\n+        qemu_log_mask(LOG_GUEST_ERROR,\n+                      \"lsi_scsi: command issued while previous request active\\n\");\n+        scsi_req_cancel(s->current->req);\n+    }\n     s->current = g_new0(lsi_request, 1);\n     s->current->tag = s->select_tag;\n     s->current->req = scsi_req_new(dev, s->current->tag, s->current_lun, buf,\n@@ -978,6 +992,9 @@\n static uint8_t lsi_get_msgbyte(LSIState *s)\n {\n     uint8_t data;\n+    if (s->dbc == 0) {\n+        return 0;\n+    }\n     pci_dma_read(PCI_DEVICE(s), s->dnad, &data, 1);\n     s->dnad++;\n     s->dbc--;\n@@ -987,6 +1004,9 @@\n /* Skip the next n bytes during a MSGOUT phase. */\n static void lsi_skip_msgbytes(LSIState *s, unsigned int n)\n {\n+    if (n > s->dbc) {\n+        n = s->dbc;\n+    }\n     s->dnad += n;\n     s->dbc  -= n;\n }\n@@ -1019,6 +1039,9 @@\n             lsi_set_phase(s, PHASE_CMD);\n             break;\n         case 0x01:\n+            if (s->dbc < 2) {\n+                goto bad;\n+            }\n             len = lsi_get_msgbyte(s);\n             msg = lsi_get_msgbyte(s);\n             (void)len; /* avoid a warning about unused variable*/\n@@ -1041,16 +1064,25 @@\n             }\n             break;\n         case 0x20: /* SIMPLE queue */\n+            if (s->dbc < 1) {\n+                goto bad;\n+            }\n             s->select_tag &= ~0xff;\n             s->select_tag |= lsi_get_msgbyte(s) | LSI_TAG_VALID;\n             trace_lsi_do_msgout_simplequeue(s->select_tag & 0xff);\n             break;\n         case 0x21: /* HEAD of queue */\n+            if (s->dbc < 1) {\n+                goto bad;\n+            }\n             qemu_log_mask(LOG_UNIMP, \"lsi_scsi: HEAD queue not implemented\\n\");\n             s->select_tag &= ~0xff;\n             s->select_tag |= lsi_get_msgbyte(s) | LSI_TAG_VALID;\n             break;\n         case 0x22: /* ORDERED queue */\n+            if (s->dbc < 1) {\n+                goto bad;\n+            }\n             qemu_log_mask(LOG_UNIMP,\n                           \"lsi_scsi: ORDERED queue not implemented\\n\");\n             s->select_tag &= ~0xff;\n@@ -1133,10 +1165,13 @@\n     QEMU_UNINITIALIZED uint8_t buf[LSI_BUF_SIZE];\n \n     trace_lsi_memcpy(dest, src, count);\n-    while (count) {\n+    while (count && DEVICE(s)->realized) {\n         n = (count > LSI_BUF_SIZE) ? LSI_BUF_SIZE : count;\n         lsi_mem_read(s, src, buf, n);\n         lsi_mem_write(s, dest, buf, n);\n+        if (!DEVICE(s)->realized) {\n+            break;\n+        }\n         src += n;\n         dest += n;\n         count -= n;\n@@ -1163,8 +1198,10 @@\n \n static void lsi_scripts_timer_start(LSIState *s)\n {\n-    trace_lsi_scripts_timer_start();\n-    timer_mod(s->scripts_timer, qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + 500);\n+    if (s->scripts_timer) {\n+        trace_lsi_scripts_timer_start();\n+        timer_mod(s->scripts_timer, qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + 500);\n+    }\n }\n \n static void lsi_execute_script(LSIState *s)\n@@ -1197,6 +1234,11 @@\n      * being called multiple times in a reentrant way (8 is an arbitrary value\n      * which should be enough for all valid use cases).\n      */\n+    if (!DEVICE(s)->realized) {\n+        reentrancy_level--;\n+        object_unref(s);\n+        return;\n+    }\n     if (++insn_processed > LSI_MAX_INSN || reentrancy_level > 8) {\n         s->waiting = LSI_WAIT_SCRIPTS;\n         lsi_scripts_timer_start(s);\n@@ -1615,7 +1657,7 @@\n             s->dsp += 4;\n             lsi_memcpy(s, dest, addr, insn & 0xffffff);\n         } else {\n-            uint8_t data[7];\n+            uint8_t data[7] = { 0 };\n             int reg;\n             int n;\n             int i;\n@@ -1627,7 +1669,7 @@\n             reg = (insn >> 16) & 0xff;\n             if (insn & (1 << 24)) {\n                 pci_dma_read(pci_dev, addr, data, n);\n-                trace_lsi_execute_script_mm_load(reg, n, addr, *(int *)data);\n+                trace_lsi_execute_script_mm_load(reg, n, addr, ldl_le_p(data));\n                 for (i = 0; i < n; i++) {\n                     lsi_reg_writeb(s, reg + i, data[i]);\n                 }\n@@ -1640,7 +1682,8 @@\n             }\n         }\n     }\n-    if (s->istat1 & LSI_ISTAT1_SRUN && s->waiting == LSI_NOWAIT) {\n+    if (DEVICE(s)->realized && (s->istat1 & LSI_ISTAT1_SRUN) &&\n+        s->waiting == LSI_NOWAIT) {\n         if (s->dcntl & LSI_DCNTL_SSM) {\n             lsi_script_dma_interrupt(s, LSI_DSTAT_SSI);\n         } else {\n@@ -2394,8 +2437,10 @@\n {\n     LSIState *s = LSI53C895A(dev);\n \n+    lsi_stop_script(s);\n     address_space_destroy(&s->pci_io_as);\n     timer_free(s->scripts_timer);\n+    s->scripts_timer = NULL;\n }\n \n static void lsi_class_init(ObjectClass *klass, const void *data)\n"
+    },
+    {
+      "id": "QSTUB-03",
+      "severity": "HIGH",
+      "bug_class": "Heap / Foreign-Mapping Use-After-Free & uint32_t Lock Count Underflow & Stale Chain Leak",
+      "title": "xen-mapcache matches bucket chain entries only by (paddr_index, size), ignoring vaddr_base, causing UAF and Patch 0003 lock underflow",
+      "affected_device_and_domains": "Xen foreign memory mapcache used by all DMA devices (IDE, LSI SCSI, EHCI, xHCI, VGA) on every Qubes OS 4.3.2 HVM stubdomain",
+      "affected_versions": "Live Qubes 4.3.2 stubdom QEMU 9.0.2, upstream stubdom QEMU 11.1.3 (+ Qubes Patch 0003), and upstream QEMU HEAD 11.1.92",
+      "locations": [
+        {
+          "file": "/srv/qubes-lab/tcb/qemu-xen/hw/xen/xen-mapcache.c",
+          "lines": "380-412, 514-525, 582-625, 687-707",
+          "functions": [
+            "xen_map_cache_unlocked",
+            "xen_ram_addr_from_mapcache_single",
+            "xen_invalidate_map_cache_entry_unlocked",
+            "xen_invalidate_map_cache_single"
+          ]
+        },
+        {
+          "file": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-vmm-xen-stubdom-linux/qemu/patches/0003-xen-mapcache-Keep-released-DMA-mappings-cached.patch",
+          "lines": "1-45",
+          "functions": [
+            "xen_invalidate_map_cache_entry_unlocked"
+          ]
+        }
+      ],
+      "root_cause": "In xen_map_cache_unlocked(), if a locked MapCacheEntry (entry0, lock >= 1) in a bucket chain fails test_bits() for a newly populated page in the same 1 MiB bucket (for instance after XENMEM_decrease_reservation + XENMEM_populate_physmap), a second MapCacheEntry (entry1) is chained onto the same bucket with identical (paddr_index, size) and a distinct vaddr_base. Both xen_invalidate_map_cache_entry_unlocked() and xen_ram_addr_from_mapcache_single() search the chain matching only (entry->paddr_index == paddr_index && entry->size == size) without checking that buffer falls within [entry->vaddr_base, entry->vaddr_base + entry->size). Unmapping entry1 first decrements and munmaps entry0 while entry0's DMA caller still holds entry0->vaddr_base (use-after-free). With Qubes Patch 0003 retaining released DMA buckets at lock == 0, unmapping entry0 first and then entry1 decrements entry0->lock from 0 to UINT32_MAX (integer underflow), permanently pinning both mappings. Furthermore, xen_invalidate_map_cache_single() only iterates bucket heads &mc->entry[i] and never walks entry->next, leaking stale foreign DMA mappings cached by Patch 0003 across full invalidations.",
+      "security_impact": "Foreign-mapping use-after-free / wrong-offset DMA translation and uint32_t lock underflow / stale mapping retention in stubdomain QEMU across all default HVMs.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-3-qemu-stubdom/patches/03-xen-mapcache-vaddr-match-and-chain-invalidation.patch",
+      "patch_check_status": "git apply --check PASSED on /srv/qubes-lab/tcb/qemu-xen and patch --dry-run PASSED on qemu-11.1.3",
+      "recommended_patch": "diff --git a/hw/xen/xen-mapcache.c b/hw/xen/xen-mapcache.c\n--- a/hw/xen/xen-mapcache.c\n+++ b/hw/xen/xen-mapcache.c\n@@ -512,7 +512,11 @@\n     }\n \n     entry = &mc->entry[paddr_index % mc->nr_buckets];\n-    while (entry && (entry->paddr_index != paddr_index || entry->size != size)) {\n+    while (entry && (entry->vaddr_base == NULL ||\n+                     entry->paddr_index != paddr_index ||\n+                     entry->size != size ||\n+                     (uint8_t *)ptr < entry->vaddr_base ||\n+                     (uint8_t *)ptr >= entry->vaddr_base + entry->size)) {\n         entry = entry->next;\n     }\n     if (!entry) {\n@@ -580,7 +584,11 @@\n     }\n \n     entry = &mc->entry[paddr_index % mc->nr_buckets];\n-    while (entry && (entry->paddr_index != paddr_index || entry->size != size)) {\n+    while (entry && (entry->vaddr_base == NULL ||\n+                     entry->paddr_index != paddr_index ||\n+                     entry->size != size ||\n+                     buffer < entry->vaddr_base ||\n+                     buffer >= entry->vaddr_base + entry->size)) {\n         pentry = entry;\n         entry = entry->next;\n     }\n@@ -588,6 +596,7 @@\n         trace_xen_invalidate_map_cache_entry_unlocked_miss(buffer);\n         return;\n     }\n+    assert(entry->lock > 0);\n     entry->lock--;\n     if (entry->lock > 0) {\n         return;\n@@ -685,25 +694,40 @@\n     }\n \n     for (i = 0; i < mc->nr_buckets; i++) {\n-        MapCacheEntry *entry = &mc->entry[i];\n+        MapCacheEntry *entry = &mc->entry[i], *pentry = NULL, *next;\n \n-        if (entry->vaddr_base == NULL) {\n-            continue;\n-        }\n-        if (entry->lock > 0) {\n-            continue;\n-        }\n-\n-        if (munmap(entry->vaddr_base, entry->size) != 0) {\n-            perror(\"unmap fails\");\n-            exit(-1);\n+        while (entry) {\n+            next = entry->next;\n+            if (entry->vaddr_base == NULL || entry->lock > 0) {\n+                pentry = entry;\n+                entry = next;\n+                continue;\n+            }\n+\n+            if (!(entry->flags & XEN_MAPCACHE_ENTRY_DUMMY)) {\n+                ram_block_notify_remove(entry->vaddr_base, entry->size,\n+                                        entry->size);\n+            }\n+\n+            if (munmap(entry->vaddr_base, entry->size) != 0) {\n+                perror(\"unmap fails\");\n+                exit(-1);\n+            }\n+\n+            g_free(entry->valid_mapping);\n+            if (pentry) {\n+                pentry->next = next;\n+                g_free(entry);\n+            } else {\n+                entry->paddr_index = 0;\n+                entry->vaddr_base = NULL;\n+                entry->size = 0;\n+                entry->flags = 0;\n+                entry->valid_mapping = NULL;\n+                pentry = entry;\n+            }\n+            entry = next;\n         }\n-\n-        entry->paddr_index = 0;\n-        entry->vaddr_base = NULL;\n-        entry->size = 0;\n-        g_free(entry->valid_mapping);\n-        entry->valid_mapping = NULL;\n     }\n \n     mc->last_entry = NULL;\n"
+    },
+    {
+      "id": "QSTUB-04",
+      "severity": "HIGH",
+      "bug_class": "Heap Use-After-Free & Heap Double-Free + Misaligned munmap + Unbounded Loop + OOB BIR",
+      "title": "xen_pt_config_delete() double-free/UAF of s->msi, xen_pt_msix_init() QOM child UAF on error, and PCI passthrough init flaws",
+      "affected_device_and_domains": "xen-pci-passthrough (sys-net-dm, sys-usb-dm, and any HVM with PCI passthrough)",
+      "affected_versions": "Live Qubes 4.3.2 stubdom QEMU 9.0.2, upstream stubdom QEMU 11.1.3, and upstream QEMU HEAD 11.1.92",
+      "locations": [
+        {
+          "file": "/srv/qubes-lab/tcb/qemu-xen/hw/xen/xen_pt_config_init.c",
+          "lines": "869-891, 1823-1870, 2063-2089, 2097-2119",
+          "functions": [
+            "xen_pt_linkctrl_reg_init",
+            "xen_pt_devctrl2_reg_init",
+            "xen_pt_ptr_reg_init",
+            "xen_pt_config_init",
+            "xen_pt_config_delete"
+          ]
+        },
+        {
+          "file": "/srv/qubes-lab/tcb/qemu-xen/hw/xen/xen_pt.c",
+          "lines": "125-141, 732-755, 877-882, 980-988",
+          "functions": [
+            "xen_pt_bar_offset_to_index",
+            "xen_pt_destroy",
+            "xen_pt_realize"
+          ]
+        },
+        {
+          "file": "/srv/qubes-lab/tcb/qemu-xen/hw/xen/xen_pt_msi.c",
+          "lines": "564-618, 620-637",
+          "functions": [
+            "xen_pt_msix_init",
+            "xen_pt_msix_unmap"
+          ]
+        }
+      ],
+      "root_cause": "(1) xen_pt_config_delete() calls g_free(s->msi) without clearing s->msi = NULL. If xen_pt_config_init() fails after PCI_CAP_ID_MSI is initialized, it calls xen_pt_config_delete(s) and returns an error to xen_pt_realize(), which jumps to err_out: -> xen_pt_destroy(d): line 732 calls xen_pt_msi_disable(s) on the freed s->msi (heap UAF read/write), and line 755 calls xen_pt_config_delete(s) again (heap double-free of s->msi, plus double xen_pt_msix_unmap() / double memory_region_del_subregion() abort if s->msix was initialized). (2) xen_pt_msix_init() registers embedded &msix->mmio as a QOM child property of OBJECT(s) at line 564 before reading PCI_MSIX_TABLE or mapping /dev/mem; on error, error_out: calls g_free(s->msix) without unparenting &msix->mmio, leaving a dangling QOM child pointer dereferenced during object_finalize() -> object_property_del_all() (heap UAF). (3) xen_pt_msix_init() indexes 6-element io_regions[] and s->bar[] with unchecked 3-bit BIR (0..7) and xen_pt_msix_unmap() passes phys_iomem_base without subtracting table_offset_adjust. (4) xen_pt_linkctrl_reg_init() and xen_pt_devctrl2_reg_init() set *data = XEN_PT_INVALID_REG then immediately overwrite it with reg->init_val; xen_pt_ptr_reg_init() lacks a cycle bound (infinite loop on cyclic cap lists); xen_pt_bar_offset_to_index() misclassifies offset 0x28 (CardBus CIS) as PCI_ROM_SLOT.",
+      "security_impact": "Heap use-after-free, heap double-free, and QOM finalize UAF in stubdom QEMU on PCI passthrough initialization failures / malformed hardware capabilities in sys-net-dm and sys-usb-dm.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-3-qemu-stubdom/patches/04-xen-pt-msi-double-free-msix-uaf-and-init.patch",
+      "patch_check_status": "git apply --check PASSED on /srv/qubes-lab/tcb/qemu-xen and patch --dry-run PASSED on qemu-11.1.3",
+      "recommended_patch": "diff --git a/hw/xen/xen_pt.c b/hw/xen/xen_pt.c\n--- a/hw/xen/xen_pt.c\n+++ b/hw/xen/xen_pt.c\n@@ -133,7 +133,7 @@\n \n     /* calculate BAR index */\n     index = (offset - PCI_BASE_ADDRESS_0) >> 2;\n-    if (index >= PCI_NUM_REGIONS) {\n+    if (index >= PCI_ROM_SLOT) {\n         return -1;\n     }\n \ndiff --git a/hw/xen/xen_pt_config_init.c b/hw/xen/xen_pt_config_init.c\n--- a/hw/xen/xen_pt_config_init.c\n+++ b/hw/xen/xen_pt_config_init.c\n@@ -869,6 +869,7 @@\n      */\n     if ((dev_type == PCI_EXP_TYPE_RC_END) && (cap_ver == 1)) {\n         *data = XEN_PT_INVALID_REG;\n+        return 0;\n     }\n \n     *data = reg->init_val;\n@@ -884,6 +885,7 @@\n     /* no need to initialize in case of cap_ver 1.x */\n     if (cap_ver == 1) {\n         *data = XEN_PT_INVALID_REG;\n+        return 0;\n     }\n \n     *data = reg->init_val;\n@@ -1827,13 +1829,19 @@\n     int i, rc;\n     uint8_t reg_field;\n     uint8_t cap_id = 0;\n+    unsigned max_cap = XEN_PCI_CAP_MAX;\n \n     rc = xen_host_pci_get_byte(&s->real_device, real_offset, &reg_field);\n     if (rc) {\n         return rc;\n     }\n     /* find capability offset */\n-    while (reg_field) {\n+    while (reg_field && max_cap--) {\n+        if (reg_field < PCI_CONFIG_HEADER_SIZE) {\n+            reg_field = 0;\n+            break;\n+        }\n+        reg_field &= ~3;\n         for (i = 0; xen_pt_emu_reg_grps[i].grp_size != 0; i++) {\n             if (xen_pt_hide_dev_cap(&s->real_device,\n                                     xen_pt_emu_reg_grps[i].grp_id)) {\n@@ -2103,7 +2111,7 @@\n     if (s->msix) {\n         xen_pt_msix_unmap(s);\n     }\n-    g_free(s->msi);\n+    g_clear_pointer(&s->msi, g_free);\n \n     /* free all register group entry */\n     QLIST_FOREACH_SAFE(reg_group, &s->reg_grps, entries, next_grp) {\ndiff --git a/hw/xen/xen_pt_msi.c b/hw/xen/xen_pt_msi.c\n--- a/hw/xen/xen_pt_msi.c\n+++ b/hw/xen/xen_pt_msi.c\n@@ -561,12 +561,6 @@\n         msix->msix_entry[i].pirq = XEN_PT_UNASSIGNED_PIRQ;\n     }\n \n-    memory_region_init_io(&msix->mmio, OBJECT(s), &pci_msix_ops,\n-                          s, \"xen-pci-pt-msix\",\n-                          (total_entries * PCI_MSIX_ENTRY_SIZE\n-                           + XC_PAGE_SIZE - 1)\n-                          & XC_PAGE_MASK);\n-\n     rc = xen_host_pci_get_long(hd, base + PCI_MSIX_TABLE, &table_off);\n     if (rc) {\n         XEN_PT_ERR(d, \"Failed to read PCI_MSIX_TABLE field\\n\");\n@@ -574,6 +568,11 @@\n     }\n     bar_index = msix->bar_index = table_off & PCI_MSIX_FLAGS_BIRMASK;\n     table_off = table_off & ~PCI_MSIX_FLAGS_BIRMASK;\n+    if (bar_index >= PCI_ROM_SLOT) {\n+        XEN_PT_ERR(d, \"Invalid MSI-X BIR %d\\n\", bar_index);\n+        rc = -EINVAL;\n+        goto error_out;\n+    }\n     msix->table_base = s->real_device.io_regions[bar_index].base_addr;\n     XEN_PT_LOG(d, \"get MSI-X table BAR base 0x%\"PRIx64\"\\n\", msix->table_base);\n \n@@ -605,6 +604,12 @@\n     XEN_PT_LOG(d, \"mapping physical MSI-X table to %p\\n\",\n                msix->phys_iomem_base);\n \n+    memory_region_init_io(&msix->mmio, OBJECT(s), &pci_msix_ops,\n+                          s, \"xen-pci-pt-msix\",\n+                          (total_entries * PCI_MSIX_ENTRY_SIZE\n+                           + XC_PAGE_SIZE - 1)\n+                          & XC_PAGE_MASK);\n+\n     memory_region_add_subregion_overlap(&s->bar[bar_index], table_off,\n                                         &msix->mmio,\n                                         2); /* Priority: pci default + 1 */\n@@ -629,11 +634,15 @@\n     if (msix->phys_iomem_base) {\n         XEN_PT_LOG(&s->dev, \"unmapping physical MSI-X table from %p\\n\",\n                    msix->phys_iomem_base);\n-        munmap(msix->phys_iomem_base, msix->total_entries * PCI_MSIX_ENTRY_SIZE\n+        munmap((char *)msix->phys_iomem_base - msix->table_offset_adjust,\n+               msix->total_entries * PCI_MSIX_ENTRY_SIZE\n                + msix->table_offset_adjust);\n+        msix->phys_iomem_base = NULL;\n     }\n \n-    memory_region_del_subregion(&s->bar[msix->bar_index], &msix->mmio);\n+    if (msix->mmio.container == &s->bar[msix->bar_index]) {\n+        memory_region_del_subregion(&s->bar[msix->bar_index], &msix->mmio);\n+    }\n }\n \n void xen_pt_msix_delete(XenPCIPassthroughState *s)\n"
+    },
+    {
+      "id": "QSTUB-05",
+      "severity": "MEDIUM-HIGH",
+      "bug_class": "Heap Buffer Over-Read + Uninitialized Heap Disclosure + Guest-Triggered Stubdom Abort + Signed 32-bit Integer Overflow Risk",
+      "title": "Qubes GUI double_buffer_init() fails to reset data_offset/data_count on reconnect (heap OOB read) & VBE 4bpp/double-width forces 256 MiB grant alloc aborting 144 MiB stubdom",
+      "affected_device_and_domains": "Custom Qubes GUI display backend (-display qubes-gui,domid=0) + Patch 0004 (ui/display-surface.c); enabled live on sys-net-dm, sys-usb-dm, and all Qubes OS 4.3.2 HVMs",
+      "affected_versions": "Qubes OS 4.3.2 (xen-hvm-stubdom-linux 4.3.4) and upstream qubes-vmm-xen-stubdom-linux 4.4.0 + qemu/gui-agent HEAD 766724f",
+      "locations": [
+        {
+          "file": "/srv/qubes-lab/repos/qubes-vmm-xen-stubdom-linux/qemu/gui-agent/gui-common/double-buffer.c",
+          "lines": "34-42, 49-74, 86-109",
+          "functions": [
+            "double_buffer_init",
+            "double_buffer_append",
+            "double_buffer_substract"
+          ]
+        },
+        {
+          "file": "/srv/qubes-lab/repos/qubes-vmm-xen-stubdom-linux/qemu/gui-agent/gui-agent-qemu/qubes-gui.c",
+          "lines": "129, 155-179, 343-344, 475-491, 693-736",
+          "functions": [
+            "send_pixmap_grant_refs",
+            "send_wmname",
+            "send_wmhints",
+            "handle_motion",
+            "qubesgui_message_handler",
+            "qubesgui_alloc_surface_data",
+            "qubesgui_free_image_data"
+          ]
+        },
+        {
+          "file": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-vmm-xen-stubdom-linux/qemu/patches/0004-QubesGUI-display-options.patch",
+          "lines": "155-178",
+          "functions": [
+            "qemu_create_displaysurface_from"
+          ]
+        }
+      ],
+      "root_cause": "(1) On viewer disconnect, qubesgui_message_handler() calls peer_server_init() -> double_buffer_init(), which overwrites static buffer with a fresh 8192-byte malloc() (leaking the old buffer) while leaving static data_offset and data_count unchanged. If output was buffered before disconnect (up to 10 MB, inducible by guest VGA updates), the next double_buffer_append() executes memcpy(newbuf, buffer + data_offset, data_count), performing a heap buffer over-read past the 8 KiB allocation (SIGSEGV / heap disclosure over vchan), and for smaller counts transmits uninitialized malloc() heap bytes over vchan. In addition, write_data(qs->vchan, NULL, 0) at qubes-gui.c:491 passes NULL to memcpy(..., NULL, 0) (UB) and double_buffer_append() performs unchecked signed 32-bit addition size + data_offset + data_count. (2) With VGA,vgamem_mb=16 and Patch 0004 forcing allocate_surface=true (32bpp), a guest can set Bochs VBE BPP=4, XRES=16000, YRES=2097 with VGA double-width (disp_width=32000, height=2097), causing qubesgui_alloc_surface_data() to request 256 MiB (65,536 Xen grant pages) inside a 144 MiB stubdom; xengntshr_share_pages() returns NULL and ui/display-surface.c executes assert(data != NULL), immediately crashing the stubdomain. width*height*4 is also evaluated in signed 32-bit int. (3) send_wmname() and send_wmhints() leave stack struct bytes uninitialized (and send_wmname() omits guaranteed NUL termination), and handle_motion() dereferences qs->surface without a NULL check.",
+      "security_impact": "Heap buffer over-read / uninitialized heap disclosure / SIGSEGV on GUI viewer reconnect, and trivial single-guest-mode-switch stubdom QEMU crash (DoS of sys-net-dm / sys-usb-dm / any HVM).",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-3-qemu-stubdom/patches/05-qubes-gui-double-buffer-and-surface-bounds.patch",
+      "patch_check_status": "git apply --check PASSED on qemu/gui-agent and ASan/UBSan C unit test PASSED on patched double-buffer.c",
+      "recommended_patch": "diff --git a/gui-common/double-buffer.c b/gui-common/double-buffer.c\n--- a/gui-common/double-buffer.c\n+++ b/gui-common/double-buffer.c\n@@ -33,12 +33,15 @@\n #define BUFFER_SIZE_MAX 10000000\n void double_buffer_init(void)\n {\n+    free(buffer);\n     buffer = malloc(BUFFER_SIZE_MIN);\n     if (!buffer) {\n         fprintf(stderr, \"malloc\");\n         exit(1);\n     }\n     buffer_size = BUFFER_SIZE_MIN;\n+    data_offset = 0;\n+    data_count = 0;\n }\n // We assume that the only common case when we need to enlarge the buffer\n // is when we send a single large blob (after Ctrl-Shift-V).\n@@ -48,7 +51,16 @@\n \n void double_buffer_append(char *buf, int size)\n {\n-    if (size + data_offset + data_count > buffer_size) {\n+    if (size == 0) {\n+        return;\n+    }\n+    if (size < 0 || !buf || size > BUFFER_SIZE_MAX ||\n+        data_count > BUFFER_SIZE_MAX - size) {\n+        fprintf(stderr, \"double_buffer_append invalid size=%d\\n\", size);\n+        exit(1);\n+    }\n+    if ((size_t)size + (size_t)data_offset + (size_t)data_count >\n+        (size_t)buffer_size) {\n         int newsize = data_count + size + BUFFER_SIZE_MIN;\n         char *newbuf;\n         if (newsize > BUFFER_SIZE_MAX) {\n@@ -85,7 +97,7 @@\n \n void double_buffer_substract(int count)\n {\n-    if (count > data_count) {\n+    if (count < 0 || count > data_count) {\n         fprintf(stderr,\n                 \"double_buffer_substract, count=%d, data_count=%d\\n\",\n                 count, data_count);\ndiff --git a/gui-agent-qemu/qubes-gui.c b/gui-agent-qemu/qubes-gui.c\n--- a/gui-agent-qemu/qubes-gui.c\n+++ b/gui-agent-qemu/qubes-gui.c\n@@ -126,7 +126,7 @@\n         return;\n     }\n \n-    n = ((surface_width(qs->surface) * surface_height(qs->surface) * 4) +\n+    n = (((size_t)surface_width(qs->surface) * (size_t)surface_height(qs->surface) * 4) +\n          XC_PAGE_SIZE - 1) >> XC_PAGE_SHIFT;\n \n     hdr.type = MSG_WINDOW_DUMP;\n@@ -155,8 +155,8 @@\n static void send_wmname(QubesGuiState * qs, const char *wmname)\n {\n     struct msg_hdr hdr;\n-    struct msg_wmname msg;\n-    strncpy(msg.data, wmname, sizeof(msg.data)-1);\n+    struct msg_wmname msg = { 0 };\n+    snprintf(msg.data, sizeof(msg.data), \"%s\", wmname ? wmname : \"\");\n     hdr.window = QUBES_MAIN_WINDOW;\n     hdr.type = MSG_WMNAME;\n     write_message(qs->vchan, hdr, msg);\n@@ -165,7 +165,7 @@\n static void send_wmhints(QubesGuiState * qs)\n {\n     struct msg_hdr hdr;\n-    struct msg_window_hints msg;\n+    struct msg_window_hints msg = { 0 };\n \n     // pass only some hints\n     msg.flags = (PMinSize | PMaxSize);\n@@ -340,6 +340,9 @@\n     new_x = key.x;\n     new_y = key.y;\n \n+    if (!qs->surface) {\n+        return;\n+    }\n     w = surface_width(qs->surface);\n     h = surface_height(qs->surface);\n \n@@ -691,15 +694,25 @@\n static xengntshr_handle *xgs = NULL;\n \n uint8_t *qubesgui_alloc_surface_data(int width, int height, uint32_t **refs) {\n-    size_t pages;\n+    size_t pages, bytes;\n     uint8_t *data;\n \n     if (qubesgui_domid == ~0) {\n         fprintf(stderr, \"GUI domain id not set before first surface allocation!\\n\");\n         return NULL;\n     }\n+    if (width <= 0 || height <= 0 ||\n+        (size_t)width > (SIZE_MAX - XC_PAGE_SIZE) / 4 / (size_t)height) {\n+        fprintf(stderr, \"Invalid surface dimensions %dx%d!\\n\", width, height);\n+        return NULL;\n+    }\n+    bytes = (size_t)width * (size_t)height * 4;\n+    if (bytes > 64 * 1024 * 1024) {\n+        fprintf(stderr, \"Surface %dx%d exceeds maximum allowed size!\\n\", width, height);\n+        return NULL;\n+    }\n    \n-    pages = ((width * height * 4) + XC_PAGE_SIZE - 1) >> XC_PAGE_SHIFT;\n+    pages = (bytes + XC_PAGE_SIZE - 1) >> XC_PAGE_SHIFT;\n \n     *refs = calloc(pages, sizeof(uint32_t));\n     if (*refs == NULL)\n@@ -730,7 +743,7 @@\n     data = pixman_image_get_data(image);\n     width = pixman_image_get_width(image);\n     height = pixman_image_get_height(image);\n-    pages = ((width * height * 4) + XC_PAGE_SIZE - 1) >> XC_PAGE_SHIFT;\n+    pages = (((size_t)width * (size_t)height * 4) + XC_PAGE_SIZE - 1) >> XC_PAGE_SHIFT;\n \n     xengntshr_unshare(xgs, data, pages);\n }\n"
+    },
+    {
+      "id": "QSTUB-06",
+      "severity": "MEDIUM",
+      "bug_class": "Unsigned 32-bit Integer Underflow (Infinite Event-Loop Hang) + Reachable Assertion Crash + Uninitialized Stack Read",
+      "title": "lsi53c895a lsi_do_msgout() uint32_t dbc underflow freezes QEMU, lsi_do_command() assert(s->current == NULL) crash & stack byte leak",
+      "affected_device_and_domains": "LSI 53C895A SCSI HBA (-device lsi53c895a); enabled live on sys-net-dm, sys-usb-dm, and all Qubes OS 4.3.2 HVMs",
+      "affected_versions": "Live Qubes 4.3.2 stubdom QEMU 9.0.2 and upstream stubdom QEMU 11.1.3",
+      "locations": [
+        {
+          "file": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h09-stubdom-vchan-qdb/scratch/qemu-11.1.3/hw/scsi/lsi53c895a.c",
+          "lines": "870-890, 978-992, 1008-1058, 1618-1633",
+          "functions": [
+            "lsi_do_command",
+            "lsi_get_msgbyte",
+            "lsi_skip_msgbytes",
+            "lsi_do_msgout",
+            "lsi_execute_script"
+          ]
+        }
+      ],
+      "root_cause": "(1) In lsi_do_msgout(), while (s->dbc) reads one message byte (decrementing uint32_t s->dbc), then handlers for 0x20/0x21/0x22 (queue tag) and 0x01 (extended message + lsi_skip_msgbytes(s, 1/2/5)) unconditionally read/skip additional bytes without checking s->dbc remaining. Sending s->dbc == 1 with byte 0x20 (or s->dbc == 3 with [0x01, 0x00, 0x04]) underflows s->dbc to 0xFFFFFFFF / 0xFFFFFFFB, locking the QEMU main loop in ~4.29 billion pci_dma_read() iterations. (2) A guest can transition an active request (s->current != NULL) to PHASE_MO via SCRIPTS Set ATN, then to PHASE_CMD via NOOP (0x08) or IDENTIFY (0x80), and trigger lsi_do_command(), hitting assert(s->current == NULL) (QEMU abort). (3) When s->dbc == 0, lsi_do_command() reads uninitialized stack byte buf[0] into guest-visible s->sfbr; and in lsi_execute_script() MM load (line 1630), *(int *)data reads 4 bytes from uninitialized stack uint8_t data[7] when n < 4 (active under --enable-trace-backends=log).",
+      "security_impact": "Guest-triggered permanent QEMU stubdomain freeze (4.29B DMA loop), instant SIGABRT crash via reachable assertion, and minor uninitialized stack byte disclosure.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-3-qemu-stubdom/patches/02-lsi53c895a-unplug-uaf-and-msgout-underflow.patch",
+      "patch_check_status": "patch --dry-run --fuzz=0 PASSED on qemu-11.1.3 and ASan/UBSan unit test PASSED",
+      "recommended_patch": "diff --git a/hw/scsi/lsi53c895a.c b/hw/scsi/lsi53c895a.c\n--- a/hw/scsi/lsi53c895a.c\n+++ b/hw/scsi/lsi53c895a.c\n@@ -418,7 +418,9 @@\n     s->sbr = 0;\n     assert(QTAILQ_EMPTY(&s->queue));\n     assert(!s->current);\n-    timer_del(s->scripts_timer);\n+    if (s->scripts_timer) {\n+        timer_del(s->scripts_timer);\n+    }\n }\n \n static int lsi_dma_40bit(LSIState *s)\n@@ -486,6 +488,10 @@\n {\n     PCIDevice *d = PCI_DEVICE(s);\n \n+    if (!DEVICE(s)->realized) {\n+        return;\n+    }\n+\n     if (s->ext_irq) {\n         qemu_set_irq(s->ext_irq, level);\n     } else {\n@@ -867,11 +873,15 @@\n static void lsi_do_command(LSIState *s)\n {\n     SCSIDevice *dev;\n-    uint8_t buf[16];\n+    uint8_t buf[16] = { 0 };\n     uint32_t id;\n     int n;\n \n     trace_lsi_do_command(s->dbc);\n+    if (s->dbc == 0) {\n+        lsi_script_dma_interrupt(s, LSI_DSTAT_IID);\n+        return;\n+    }\n     if (s->dbc > 16)\n         s->dbc = 16;\n     pci_dma_read(PCI_DEVICE(s), s->dnad, buf, s->dbc);\n@@ -885,7 +895,11 @@\n         return;\n     }\n \n-    assert(s->current == NULL);\n+    if (s->current != NULL) {\n+        qemu_log_mask(LOG_GUEST_ERROR,\n+                      \"lsi_scsi: command issued while previous request active\\n\");\n+        scsi_req_cancel(s->current->req);\n+    }\n     s->current = g_new0(lsi_request, 1);\n     s->current->tag = s->select_tag;\n     s->current->req = scsi_req_new(dev, s->current->tag, s->current_lun, buf,\n@@ -978,6 +992,9 @@\n static uint8_t lsi_get_msgbyte(LSIState *s)\n {\n     uint8_t data;\n+    if (s->dbc == 0) {\n+        return 0;\n+    }\n     pci_dma_read(PCI_DEVICE(s), s->dnad, &data, 1);\n     s->dnad++;\n     s->dbc--;\n@@ -987,6 +1004,9 @@\n /* Skip the next n bytes during a MSGOUT phase. */\n static void lsi_skip_msgbytes(LSIState *s, unsigned int n)\n {\n+    if (n > s->dbc) {\n+        n = s->dbc;\n+    }\n     s->dnad += n;\n     s->dbc  -= n;\n }\n@@ -1019,6 +1039,9 @@\n             lsi_set_phase(s, PHASE_CMD);\n             break;\n         case 0x01:\n+            if (s->dbc < 2) {\n+                goto bad;\n+            }\n             len = lsi_get_msgbyte(s);\n             msg = lsi_get_msgbyte(s);\n             (void)len; /* avoid a warning about unused variable*/\n@@ -1041,16 +1064,25 @@\n             }\n             break;\n         case 0x20: /* SIMPLE queue */\n+            if (s->dbc < 1) {\n+                goto bad;\n+            }\n             s->select_tag &= ~0xff;\n             s->select_tag |= lsi_get_msgbyte(s) | LSI_TAG_VALID;\n             trace_lsi_do_msgout_simplequeue(s->select_tag & 0xff);\n             break;\n         case 0x21: /* HEAD of queue */\n+            if (s->dbc < 1) {\n+                goto bad;\n+            }\n             qemu_log_mask(LOG_UNIMP, \"lsi_scsi: HEAD queue not implemented\\n\");\n             s->select_tag &= ~0xff;\n             s->select_tag |= lsi_get_msgbyte(s) | LSI_TAG_VALID;\n             break;\n         case 0x22: /* ORDERED queue */\n+            if (s->dbc < 1) {\n+                goto bad;\n+            }\n             qemu_log_mask(LOG_UNIMP,\n                           \"lsi_scsi: ORDERED queue not implemented\\n\");\n             s->select_tag &= ~0xff;\n@@ -1133,10 +1165,13 @@\n     QEMU_UNINITIALIZED uint8_t buf[LSI_BUF_SIZE];\n \n     trace_lsi_memcpy(dest, src, count);\n-    while (count) {\n+    while (count && DEVICE(s)->realized) {\n         n = (count > LSI_BUF_SIZE) ? LSI_BUF_SIZE : count;\n         lsi_mem_read(s, src, buf, n);\n         lsi_mem_write(s, dest, buf, n);\n+        if (!DEVICE(s)->realized) {\n+            break;\n+        }\n         src += n;\n         dest += n;\n         count -= n;\n@@ -1163,8 +1198,10 @@\n \n static void lsi_scripts_timer_start(LSIState *s)\n {\n-    trace_lsi_scripts_timer_start();\n-    timer_mod(s->scripts_timer, qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + 500);\n+    if (s->scripts_timer) {\n+        trace_lsi_scripts_timer_start();\n+        timer_mod(s->scripts_timer, qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + 500);\n+    }\n }\n \n static void lsi_execute_script(LSIState *s)\n@@ -1197,6 +1234,11 @@\n      * being called multiple times in a reentrant way (8 is an arbitrary value\n      * which should be enough for all valid use cases).\n      */\n+    if (!DEVICE(s)->realized) {\n+        reentrancy_level--;\n+        object_unref(s);\n+        return;\n+    }\n     if (++insn_processed > LSI_MAX_INSN || reentrancy_level > 8) {\n         s->waiting = LSI_WAIT_SCRIPTS;\n         lsi_scripts_timer_start(s);\n@@ -1615,7 +1657,7 @@\n             s->dsp += 4;\n             lsi_memcpy(s, dest, addr, insn & 0xffffff);\n         } else {\n-            uint8_t data[7];\n+            uint8_t data[7] = { 0 };\n             int reg;\n             int n;\n             int i;\n@@ -1627,7 +1669,7 @@\n             reg = (insn >> 16) & 0xff;\n             if (insn & (1 << 24)) {\n                 pci_dma_read(pci_dev, addr, data, n);\n-                trace_lsi_execute_script_mm_load(reg, n, addr, *(int *)data);\n+                trace_lsi_execute_script_mm_load(reg, n, addr, ldl_le_p(data));\n                 for (i = 0; i < n; i++) {\n                     lsi_reg_writeb(s, reg + i, data[i]);\n                 }\n@@ -1640,7 +1682,8 @@\n             }\n         }\n     }\n-    if (s->istat1 & LSI_ISTAT1_SRUN && s->waiting == LSI_NOWAIT) {\n+    if (DEVICE(s)->realized && (s->istat1 & LSI_ISTAT1_SRUN) &&\n+        s->waiting == LSI_NOWAIT) {\n         if (s->dcntl & LSI_DCNTL_SSM) {\n             lsi_script_dma_interrupt(s, LSI_DSTAT_SSI);\n         } else {\n@@ -2394,8 +2437,10 @@\n {\n     LSIState *s = LSI53C895A(dev);\n \n+    lsi_stop_script(s);\n     address_space_destroy(&s->pci_io_as);\n     timer_free(s->scripts_timer);\n+    s->scripts_timer = NULL;\n }\n \n static void lsi_class_init(ObjectClass *klass, const void *data)\n"
+    },
+    {
+      "id": "QSTUB-07",
+      "severity": "MEDIUM",
+      "bug_class": "Out-of-Bounds Array Index / Assertion Abort & NULL Pointer Dereference",
+      "title": "usb_host_ep_update() indexes altsetting[] directly with USB bAlternateSetting value and fails to check num_altsetting == 0",
+      "affected_device_and_domains": "usb-host (--enable-libusb) on xen-hvm-stubdom-linux-full whenever a USB device is attached via qvm-usb / qusb.sh",
+      "affected_versions": "Live Qubes 4.3.2 full stubdom QEMU 9.0.2 and upstream stubdom QEMU 11.1.3",
+      "locations": [
+        {
+          "file": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/agents/h09-stubdom-vchan-qdb/scratch/qemu-11.1.3/hw/usb/host-libusb.c",
+          "lines": "892-911, 1455-1482",
+          "functions": [
+            "usb_host_ep_update",
+            "usb_host_set_interface"
+          ]
+        }
+      ],
+      "root_cause": "usb_host_set_interface() stores the USB descriptor bAlternateSetting value (0..255) into udev->altsetting[iface] after libusb_set_interface_alt_setting() succeeds, then calls usb_host_ep_update(). usb_host_ep_update() uses alt directly as an array index into conf->interface[i].altsetting[alt] instead of scanning altsetting[0..num_altsetting-1] for matching bAlternateSetting. A USB device (or compromised sys-usb / BadUSB device) with non-contiguous bAlternateSetting >= num_altsetting triggers assert(alt < conf->interface[i].num_altsetting) (QEMU abort; or heap OOB read if NDEBUG is set). Additionally, line 899 dereferences conf->interface[i].altsetting[0] without checking num_altsetting > 0.",
+      "security_impact": "Malicious USB device or compromised sys-usb can abort/crash an HVM's full stubdomain QEMU (or cause heap OOB read in non-assert builds).",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-3-qemu-stubdom/patches/06-usb-host-libusb-altsetting-lookup.patch",
+      "patch_check_status": "patch --dry-run --fuzz=0 PASSED on qemu-11.1.3 and ASan/UBSan unit test PASSED",
+      "recommended_patch": "diff --git a/hw/usb/host-libusb.c b/hw/usb/host-libusb.c\n--- a/hw/usb/host-libusb.c\n+++ b/hw/usb/host-libusb.c\n@@ -896,6 +896,11 @@\n          * first so that we can grab the interface number, and\n          * then correct the alternate setting value if necessary.\n          */\n+        if (conf->interface[i].num_altsetting <= 0) {\n+            trace_usb_host_parse_error(s->bus_num, s->addr,\n+                                       \"interface has no alternate settings\");\n+            continue;\n+        }\n         intf = &conf->interface[i].altsetting[0];\n         if (intf->bInterfaceNumber >= USB_MAX_INTERFACES) {\n             trace_usb_host_parse_error(s->bus_num, s->addr,\n@@ -904,9 +909,20 @@\n         }\n         alt = udev->altsetting[intf->bInterfaceNumber];\n \n-        if (alt != 0) {\n-            assert(alt < conf->interface[i].num_altsetting);\n-            intf = &conf->interface[i].altsetting[alt];\n+        if (alt != intf->bAlternateSetting) {\n+            int a;\n+            intf = NULL;\n+            for (a = 0; a < conf->interface[i].num_altsetting; a++) {\n+                if (conf->interface[i].altsetting[a].bAlternateSetting == alt) {\n+                    intf = &conf->interface[i].altsetting[a];\n+                    break;\n+                }\n+            }\n+            if (!intf) {\n+                trace_usb_host_parse_error(s->bus_num, s->addr,\n+                                           \"invalid alternate setting\");\n+                continue;\n+            }\n         }\n \n         trace_usb_host_parse_interface(s->bus_num, s->addr,\n"
+    },
+    {
+      "id": "QSTUB-08",
+      "severity": "LOW",
+      "bug_class": "Functional / Integer Truncation & Unchecked ROM Size (Opt-In IGD Passthrough Only)",
+      "title": "Qubes Patch 0017 IGD legacy VBIOS mmap passes MAP_ANONYMOUS (ignoring /dev/mem) and xen_pt_graphics.c truncates uint16_t rom->pcioffset to uint8_t",
+      "affected_device_and_domains": "Opt-in Intel IGD graphics passthrough HVMs (non-default)",
+      "affected_versions": "qubes-vmm-xen-stubdom-linux 4.3.4 / 4.4.0 and QEMU 11.1.3 / 11.1.92",
+      "locations": [
+        {
+          "file": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-vmm-xen-stubdom-linux/qemu/patches/0017-IGD-improve-legacy-vbios-handling.patch",
+          "lines": "153-155",
+          "functions": [
+            "xen_pt_direct_vbios_copy"
+          ]
+        },
+        {
+          "file": "/srv/qubes-lab/tcb/qemu-xen/hw/xen/xen_pt_graphics.c",
+          "lines": "197-202, 226",
+          "functions": [
+            "xen_pt_setup_vga"
+          ]
+        }
+      ],
+      "root_cause": "Patch 0017 calls mmap(NULL, bios_size, PROT_READ, MAP_ANONYMOUS | MAP_PRIVATE, fd, vbios_addr), which ignores fd and maps zero-filled anonymous pages instead of /dev/mem. Separately, xen_pt_setup_vga() validates rom->pcioffset + sizeof(struct pci_data) > bios_size using full uint16_t rom->pcioffset, then truncates it to (unsigned char)rom->pcioffset when computing pd, and writes bios_size bytes to 0xc0000 without bounding bios_size <= 0x20000.",
+      "security_impact": "Low / non-default IGD passthrough only; broken fallback VBIOS copy and mismatched header offset parsing.",
+      "patch_file": null,
+      "patch_check_status": "Advisory / hardening note",
+      "recommended_patch": "Remove MAP_ANONYMOUS in Patch 0017 if /dev/mem mapping is intended (or remove /dev/mem fallback in stubdom), drop the (unsigned char) cast on rom->pcioffset, and bound bios_size <= 0x20000 in xen_pt_setup_vga()."
+    }
+  ],
+  "audited_clean_paths": [
+    "hw/xen/xen-hvm-common.c: handle_buffered_iopage() and cpu_ioreq_pio/move/config (shared/buffered ioreq pages are hypervisor-written; buf_req->size is 2-bit bitfield; minor timer leak on VM resume in xen_main_loop_prepare)",
+    "hw/xen/xen-host-pci-device.c: sysfs resource/config parsing bounded by sizeof(buf) and XEN_HOST_PCI_MAX_EXT_CAP",
+    "hw/xen/xen-bus.c, xen-legacy-backend.c, xen-operations.c, xen_devconfig.c, xen_pvdev.c: xenstore sscanf/watch paths bounded",
+    "hw/usb/hcd-ehci.c: ehci_init_transfer (cpage <= 4), ehci_process_itd (pg <= 6, off + len checked against 4096 and BUFF_SIZE)",
+    "hw/usb/dev-hid.c + hw/usb/core.c: setup_len clamped against sizeof(s->data_buf) == 4096",
+    "hw/usb/hcd-xhci.c: ring link limit TRB_LINK_LIMIT=32, transfer ring size cap, event ring bounds checked, slot/ep bounds asserted",
+    "hw/ide/pci.c + hw/ide/piix.c + hw/ide/atapi.c: BMDMA PRD loop capped at BMDMA_PAGE_SIZE, SGList bounded by limit",
+    "hw/nvram/fw_cfg.c: fw_cfg_dma_transfer() enforces len <= e->len - s->cur_offset and e->allow_write",
+    "hw/audio/intel-hda.c + hw/audio/hda-codec.c: BDL length/copy bounded by st->bsize - st->lpib and bpl[be].len - st->bp",
+    "qubes-gui-agent-linux/pulse/module-vchan-sink.c: source memblock index reset checked; minor libvchan_buffer_space() < 0 guard recommended",
+    "helpers/add-fd.c: minor missing NUL termination on strncpy(addr.sun_path, argv[1], sizeof(addr.sun_path)) and unzeroed control padding (arguments come only from trusted rootfs/init)"
+  ],
+  "defensive_verification": {
+    "unit_test_binary": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-3-qemu-stubdom/tests/test_defensive_bounds",
+    "compiler_flags": "-std=gnu11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all",
+    "result": "ALL_DEFENSIVE_UNIT_TESTS_PASSED"
+  }
+}

@@ -588,3 +588,15 @@ Expected observable output (exit `0`):
 ```text
 [PASS] Fixed get_enabled_repo_keys_fixed enforces enabled=0, --enablerepo, --disablerepo, --repoid, and ${releasever}
 ```
+
+
+## Fourth-Pass Defensive Regression Harnesses (`fourth-pass/`)
+
+All fourth-pass Ring -1 Xen, QEMU stubdomain, Ring-0 Linux (`xen-netback`, `xen-netfront`, `xen-blkfront`, USB/IP `vhci_hcd`, `gntalloc`, `gntdev`, `evtchn`, `events_base`, `privcmd`), and userspace C (`xenstored`, `qubes-guid`, `pacat-simple-vchan`, `libxenvchan`, `vchan-socket-proxy`) ASan/UBSan/TSan regression harnesses are organized under `fourth-pass/`:
+
+- [`fourth-pass/xen-419-ring-minus-1/`](fourth-pass/xen-419-ring-minus-1/) — `verify_xen_fixes.c` (`XEN-419-M5-01`..`03`), `test_01..04*.c` (`W2-1-01`..`04`), `model_01..04*.c` (`W22-01`..`04`), `test_real_xen_emul.c` ([Trace 18](../traces/18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.txt) & live [Trace 23](../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt)).
+- [`fourth-pass/qemu-stubdom/`](fourth-pass/qemu-stubdom/) — `test_defensive_bounds.c` (`QSTUB-01`..`07`, [Trace 22](../traces/22-asan-xenstored-qubes-guid-pacat-vchan-qstub.txt)).
+- [`fourth-pass/linux-xen-backends/`](fourth-pass/linux-xen-backends/) — `test_m4_01..05*.c` (`M4-01`..`05`, [Trace 19](../traces/19-asan-linux-61864-xen-netback-pciback-scsiback.txt)).
+- [`fourth-pass/linux-reverse-frontends-usbip/`](fourth-pass/linux-reverse-frontends-usbip/) — `test_usbip_iso_and_xbuff.c`, `test_vhci_tx_rx_dequeue_uaf.c`, `test_xen_netfront_double_fetch_xdp.c`, `test_xen_blkfront_free_ring_uaf.c` (`W2-6-01`..`07`, [Trace 20](../traces/20-asan-linux-61864-reverse-netfront-blkfront-usbip.txt)).
+- [`fourth-pass/linux-dom0-xen-core/`](fourth-pass/linux-dom0-xen-core/) — `test_w2_4_01..08*.c` (`W2-4-01`..`08`, [Trace 21](../traces/21-asan-linux-61864-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.txt)).
+- [`fourth-pass/userspace-xenstored-guid-pacat/`](fourth-pass/userspace-xenstored-guid-pacat/) — `test_xenstored_uaf.c`, `test_pacat_real_main.c`, `test_m2_01..04.c` ([Trace 22](../traces/22-asan-xenstored-qubes-guid-pacat-vchan-qstub.txt)).

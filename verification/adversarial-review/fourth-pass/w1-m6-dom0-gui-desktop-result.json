@@ -1,0 +1,164 @@
+{
+  "audit_id": "m6-dom0-gui-desktop",
+  "audit_target": "Qubes OS 4.3.2 dom0 GUI, Desktop, Icon, Image, Notification, Backup/Template, and RPC-helper guest-to-dom0 boundaries",
+  "date": "2026-12-02",
+  "source_trees_audited": [
+    "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/",
+    "/srv/qubes-lab/tcb/dom0-bom-repos/",
+    "/srv/qubes-lab/tcb/remaining-dom0-srpms/"
+  ],
+  "components_audited": [
+    "qubes-gui-daemon (xside.c, xside.h, trayicon.c, png.c, shmoverride.c, X-wrapper-qubes.c, double-buffer.c, txrx-vchan.c, list.c, watch-screen-layout-changes.c, pacat-simple-vchan.c, window-icon-updater/icon-receiver)",
+    "qubes-desktop-linux-common (qubesappmenus/receive.py, __init__.py, qubesappmenusext/__init__.py, qubes.SyncAppMenus, qubes.UpdateAppMenusFor, qubes.RemoveAppMenusFor, tools/qvm-xkill)",
+    "qubes-desktop-linux-menu (desktop_file_manager.py, app_widgets.py, application_page.py, search_page.py, favorites_page.py, utils.py, custom_widgets.py)",
+    "qubes-desktop-linux-manager (qui/clipboard.py, qui/devices/*, qui/tray/*, qui/updater/progress_page.py, qubes_config/*)",
+    "qubes-manager (utils.py, qvm_template_gui.py, appmenu_select.py, bootfromdevice.py, backup_utils.py, backup.py, restore.py, qube_manager.py, settings.py, log_dialog.py)",
+    "qubes-notification-dom0 & qubes-notification-proxy (src/lib.rs, badge.rs, icon.rs, hints.rs, maps.rs, bin/notification-proxy-server.rs, bin/notification-proxy-client.rs)",
+    "qubes-linux-utils (qrexec-lib/unpack.c, pack.c, copy-file.c, unicode.c, parse-integer.c, qube-name.c, ioall.c, not-script/not-script.c, qmemman/meminfo-writer.c, kernel-modules/genfs.c, imgconverter/qubesimgconverter/__init__.py)",
+    "qubes-core-admin-linux (dom0-updates/qfile-dom0-unpacker.c, qubes-receive-updates, qubes-dom0-update, file-copy-vm/qfile-dom0-agent.c, qubes-rpc/qubes.repos.*, vmupdate/*)",
+    "qubes-core-admin-client (qubesadmin/backup/restore.py, qubesadmin/tools/qvm_template.py, qvm_template_postprocess.py, qvm_start_daemon.py, qvm_run.py, qvm_notes.py)",
+    "qubes-core-admin (qubes/api/misc.py, qubes/api/admin.py, qubes/ext/core_features.py, gui.py, services.py, block.py, audio.py)",
+    "qubes-rpm-oxide (rpm-crypto/ffi.c, rpm-crypto/src/*, rpm-parser/src/*, rpm-writer/bin/rpmcanon.rs, openpgp-parser/src/*)",
+    "qubes-core-qrexec (daemon/qrexec-daemon.c, qrexec-daemon-common.c, qrexec-client.c, libqrexec/buffer.c, exec.c, process_io.c, remote.c, replace.c, ioall.c, txrx-vchan.c, unix-server.c, write-stdin.c, vchan_timeout.c)",
+    "qubes-core-qubesdb (daemon/buffer.c, buffer.h, db-cmds.c, db-core.c, db-daemon.c, client/qdb-client.c, python/qubesdb.c)",
+    "qubes-core-vchan-xen (vchan/init.c, vchan/io.c) & xen-4.19/tools/libs/vchan (init.c, io.c)",
+    "qubes-app-linux-input-proxy (src/input-proxy-receiver.c), qubes-app-linux-img-converter, qubes-app-linux-pdf-converter, qubes-app-linux-usb-proxy, qubes-app-u2f",
+    "qubes-fwupd (patches 0001-0011), qubes-disk-password-gui, qubes-repo-templates, qubes-mgmt-salt*, qubes-core-admin-addon-whonix/kicksecure, xfce4-settings-qubes-dom0"
+  ],
+  "methodology": {
+    "approach": "Defensive source-code audit of all C, C++, Rust, Python, and shell dom0 components parsing untrusted guest-originating data, cross-checked against existing lab patches (/srv/qubes-lab/patches/) and verified via local ASan/UBSan and pytest regression harnesses.",
+    "safety_note": "Strictly defensive vulnerability analysis and local unit/regression verification; no live Qubes VM interaction and no weaponized exploit code."
+  },
+  "findings": [
+    {
+      "id": "M6-01",
+      "cross_ref": "Overlaps M2-02 (independently confirmed and dynamically proven with ASan/UBSan driving real pacat_main() + real libpulse-mainloop-glib, including confirmation that the Nov-29 F7 patch does not fix it, plus the start_drain() duplicate-drain crash/double-unref).",
+      "title": "Heap Use-After-Free (WRITE), Double-Free, FD Double-Close, and Duplicate-Drain Crash/UAF in dom0 Audio Daemon (pacat-simple-vchan) Across Guest Vchan Disconnect/Reconnect",
+      "component": "qubes-gui-daemon/pulse/pacat-simple-vchan.c",
+      "affected_functions": [
+        "main (quit: -> goto main; reconnect loop, lines 1250-1398)",
+        "stream_state_callback (lines 527-532)",
+        "control_cleanup (lines 1060-1076)",
+        "setup_control (lines 973-1058)",
+        "start_drain / stream_drain_complete (lines 164-206)",
+        "vchan_play_callback (lines 428-432)"
+      ],
+      "bug_class": "Heap Use-After-Free (CWE-416), Double Free (CWE-415), Double Close (CWE-675), Assertion Abort / Double Unref, GMainLoop Resource Leak (CWE-401)",
+      "severity": "Medium-High (Guest-to-dom0 userspace memory corruption in per-VM dom0 audio daemon; deterministic crash/UAF on reconnect + stream teardown/QDB error/duplicate drain)",
+      "default_qubes_4_3_2_reachable": true,
+      "already_patched_in_existing_lab_patches": false,
+      "root_cause": "In pacat-simple-vchan.c, memset(&u, 0, sizeof(u)) runs only once at line 1178 before the `main:` reconnect label (line 1250). When a guest closes its audio vchan (rec_ctrl or play_ctrl), the daemon exits g_main_loop_run() with u.ret == 0, executes `quit:` (lines 1332-1395), and jumps back via `if (!u.ret) goto main;` (lines 1396-1397). Multiple lifetime defects occur across this loop: (1) `quit:` unrefs and NULLs `u.play_stream` BEFORE `pa_context_disconnect(u.context)`, so `stream_state_callback(PA_STREAM_TERMINATED)` never frees/NULLs `u.play_stdio_event`; `pa_glib_mainloop_free(m)` (line 1388) then frees the underlying `pa_io_event`, leaving `u.play_stdio_event` dangling across `goto main;`. On Iteration 2, if `PA_STREAM_TERMINATED` fires on the new `u.play_stream` before `PA_STREAM_READY` (or `pulseaudio_reconnect()` fires on the F7-patched tree), `u->mainloop_api->io_free(u->play_stdio_event)` executes a heap-use-after-free write inside `libpulse-mainloop-glib` (`glib_io_free`). (2) `control_cleanup()` calls `close(u->control_socket_fd)` and then `qdb_close(u->watch_qdb)` which closes the exact same FD a second time on every guest disconnect, and in upstream leaves `u.qdb_*`, `u.watch_qdb`, `u.qdb`, and `u.control_socket_event` non-NULL; if `setup_control()` fails on Iteration 2, its `fail:` label immediately double-frees them. (3) `quit:` never frees `u.loop` (`g_main_loop_unref`) and never clears `time_event`, `u.play_ctrl_event`, `u.rec_ctrl_event`, `u.play_ctrl`, `u.rec_ctrl`, `u.proplist`, `m`, `u.mainloop_api`, or per-session state flags (`draining`, `pending_play_cork`, `play_corked`, `rec_stream_connect_in_progress`), and does not detach the context state callback before `pa_context_disconnect` (allowing `PA_CONTEXT_TERMINATED -> quit(u, 0)` to overwrite `u.ret = 1` back to `0`, causing an infinite reconnect spin loop on the F7-patched tree when `setup_control()` fails). (4) `vchan_play_callback()` calls `start_drain(u, u->play_stream)` on `play_ctrl` EOF without removing `u->play_stdio_event`; if the callback re-fires while the async drain is in flight, a second `stream_drain_complete` fires after `u->play_stream` is unref'd and NULLed, hitting `assert(s == u->play_stream)` (`SIGABRT`) or double `pa_stream_disconnect`/`pa_stream_unref` under `-DNDEBUG`.",
+      "reachability_on_default_qubes_4_3_2": "pacat-simple-vchan runs automatically in dom0 for every running AppVM/TemplateVM/DispVM with audio enabled (`qvm-start-daemon` -> `start_audio_for_vm`). Any unprivileged guest with access to its audio vchan endpoints (ports 4713/4714) can disconnect and reconnect arbitrarily many times to trigger `quit: -> goto main;` (deterministic FD double-close and GMainLoop leak on every cycle, stale dangling `u.play_stdio_event` entering every Iteration 2; heap-UAF write fires if `PA_STREAM_TERMINATED` or `pulseaudio_reconnect` occurs before `PA_STREAM_READY`, double-free fires if `qdb_open` fails on Iteration 2; duplicate `start_drain` triggers on `play_ctrl` EOF re-notification before async drain finishes).",
+      "verification": {
+        "harness": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m6-dom0-gui-desktop/test_pacat_real_main.c",
+        "patch_tested": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m6-dom0-gui-desktop/pacat-lifecycle.patch",
+        "sanitizers": [
+          "AddressSanitizer",
+          "UndefinedBehaviorSanitizer"
+        ],
+        "real_libraries_linked": [
+          "libpulse",
+          "libpulse-mainloop-glib",
+          "libglib-2.0"
+        ],
+        "pre_fix_upstream": {
+          "mode1_reconnect_play_stdio_uaf": "FAIL \u2014 AddressSanitizer: SEGV (WRITE memory access) in libpulse-mainloop-glib.so.0 via stream_state_callback (pacat-simple-vchan.c:531) <- pacat_main (pacat-simple-vchan.c:1330)",
+          "mode2_reconnect_qdb_double_free": "FAIL \u2014 AddressSanitizer: attempting double-free in setup_control (pacat-simple-vchan.c:1039) freed in control_cleanup (pacat-simple-vchan.c:1067) + double_close_detected=1",
+          "mode3_double_start_drain": "FAIL \u2014 SIGABRT: Assertion `s == u->play_stream' failed in stream_drain_complete (pacat-simple-vchan.c:167)"
+        },
+        "pre_fix_after_nov29_f7_patch": {
+          "mode1_reconnect_play_stdio_uaf": "STILL FAILS \u2014 AddressSanitizer: SEGV (WRITE memory access) in libpulse-mainloop-glib.so.0 via stream_state_callback (pacat-simple-vchan.c:542)",
+          "mode2_reconnect_qdb_double_free": "INFINITE SPIN LOOP (SIGALRM) \u2014 pa_context_disconnect() invokes PA_CONTEXT_TERMINATED -> quit(u, 0), overwriting u.ret=1 back to 0 and looping goto main; forever",
+          "mode3_double_start_drain": "STILL FAILS \u2014 SIGABRT: Assertion `s == u->play_stream' failed in stream_drain_complete (pacat-simple-vchan.c:177)"
+        },
+        "post_fix": {
+          "mode1_reconnect_play_stdio_uaf": "PASS (returned rc=1, double_close=0, 0 ASan/UBSan errors)",
+          "mode2_reconnect_qdb_double_free": "PASS (returned rc=1, double_close=0, 0 ASan/UBSan errors, no spin)",
+          "mode3_double_start_drain": "PASS (returned rc=1, double_close=0, 0 ASan/UBSan errors)"
+        }
+      },
+      "recommended_fix": "See /srv/qubes-lab/runs/2026-12-02-mc-hunt/m6-dom0-gui-desktop/pacat-lifecycle.patch: (1) detach and NULL `u->play_stdio_event` inside `start_drain()`, (2) NULL `u->play_stdio_event` after `io_free()` in `stream_state_callback()`, (3) remove duplicate `close(u->control_socket_fd)` in `control_cleanup()` (fd owned by `u->watch_qdb`) and NULL all freed/closed fields, (4) in `quit:`, free and NULL `u.play_stdio_event` and `u.rec_stdio_event`, clear stream/context callbacks before `pa_context_disconnect()`, NULL all pointers (`time_event`, `play_ctrl_event`, `rec_ctrl_event`, `play_ctrl`, `rec_ctrl`, `proplist`, `m`, `mainloop_api`), call `g_main_loop_unref(u.loop)`, and reset per-session boolean flags before `goto main;`."
+    },
+    {
+      "id": "M6-02",
+      "title": "qvm-template Ignores Repository Enablement (enabled=0 and --disablerepo) When Mapping Untrusted UpdateVM reponame to dom0 GPG Verification Keys",
+      "component": "qubes-core-admin-client/qubesadmin/tools/qvm_template.py",
+      "affected_functions": [
+        "get_keys_for_repos (lines 759-778)",
+        "qrexec_repoquery (lines 598-690)",
+        "download (lines 1043-1102)",
+        "install (lines 1142-1161)"
+      ],
+      "bug_class": "Cryptographic Trust-Boundary / Repository Policy Bypass (CWE-347 / CWE-863) \u2014 NOT memory corruption or direct dom0 RCE",
+      "severity": "Medium (Trust-boundary bypass: compromised UpdateVM can coerce dom0 qvm-template to verify official template installs/upgrades using a disabled repository's GPG key such as qubes-templates-community or any disabled custom repo in /etc/qubes/repo-templates/)",
+      "default_qubes_4_3_2_reachable": true,
+      "already_patched_in_existing_lab_patches": false,
+      "root_cause": "In default Qubes OS 4.3.2, /etc/qubes/repo-templates/qubes-templates.repo enables only [qubes-templates-itl] (enabled=1, signed by RPM-GPG-KEY-qubes-4.3-primary) while disabling [qubes-templates-itl-testing], [qubes-templates-community], and [qubes-templates-community-testing] (enabled=0; the community repos use the distinct, less-trusted RPM-GPG-KEY-qubes-4.3-templates-community key). When dom0 runs `qvm-template install/upgrade`, `qrexec_repoquery()` receives the untrusted `reponame` field from the network-facing UpdateVM (`qubes.TemplateSearch`) and only validates its characters (`name_re`), never verifying that `reponame` is actually enabled. Subsequently, `get_keys_for_repos()` reads every `[repo]` section from all `.repo` files in `/etc/qubes/repo-templates/` without checking `enabled` or CLI `--enablerepo`/`--disablerepo`/`--repoid` options, and `download()`/`install()` look up `keys.get(entry.reponame)` to select the GPG key passed to `rpmcanon` and `rpmkeys --import`. A compromised UpdateVM can therefore respond with `reponame=qubes-templates-community` (or any disabled third-party repo in `/etc/qubes/repo-templates/`) and cause dom0 to accept an RPM signed by that disabled repository's GPG key when the administrator requested an official ITL template (or explicitly passed `--disablerepo`). Note: this does not achieve dom0 code execution by itself (template RPM scriptlets are not run in dom0), nor can the UpdateVM forge signatures without a disabled repo's signing key, but it breaks repository/key isolation between official ITL and disabled community/testing/third-party template repos.",
+      "verification": {
+        "harness": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m6-dom0-gui-desktop/test_qvm_template_disabled_repo.py",
+        "patch_tested": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m6-dom0-gui-desktop/qvm_template_enabled_repos.patch",
+        "command": "python3 -m pytest -v /srv/qubes-lab/runs/2026-12-02-mc-hunt/m6-dom0-gui-desktop/test_qvm_template_disabled_repo.py",
+        "pre_fix_upstream": "CONFIRMED VULNERABLE \u2014 get_keys_for_repos() loads RPM-GPG-KEY-qubes-4.3-templates-community from default enabled=0 [qubes-templates-community], and qrexec_repoquery() accepts spoofed UpdateVM response with reponame=qubes-templates-community.",
+        "post_fix": "3 passed \u2014 get_keys_for_repos() excludes disabled repos by default (returns only qubes-templates-itl), qrexec_repoquery() raises ConnectionError on disabled/spoofed reponame, and --enablerepo / --disablerepo / --repoid semantics are enforced."
+      },
+      "recommended_fix": "Compute the exact set of enabled repositories in dom0 by evaluating each `.repo` section's `enabled` flag together with `args.repos` (`--enablerepo`, `--disablerepo`, `--repoid` with fnmatch semantics matching DNF). Restrict `get_keys_for_repos()` to enabled repos only, and in `qrexec_repoquery()` reject any entry whose `reponame` is not in the enabled repository set (and do not silently fall back to `args.keyring` for unknown/disabled `reponame`s during remote downloads)."
+    }
+  ],
+  "ruled_out_candidates": [
+    {
+      "candidate": "qubes-manager/qubesmanager/utils.py:tint_qimage() PyQt6 QImage(bytes) potential UAF",
+      "verdict": "NOT VULNERABLE (false positive ruled out by inspecting PyQt6 bindings)",
+      "reason": "Direct inspection of PyQt6/bindings/QtGui/qimage.sip lines 165-195 confirmed that PyQt6 annotates the QImage(const uchar *data /KeepReference/, ...) constructor with SIP /KeepReference/, keeping a Python reference to tinted_image.data alive for the lifetime of the QImage object."
+    },
+    {
+      "candidate": "qubes-notification-proxy/src/icon.rs:resolve_image_path() arbitrary file read",
+      "verdict": "NOT DOM0 REACHABLE (guest-side only)",
+      "reason": "resolve_image_path() is invoked exclusively by notification-proxy-client.rs inside the guest VM, not by notification-proxy-server.rs in dom0. Dom0 receives only validated RGBA ImageParameters (max 512x512, <= 2 MiB) via validate_guest_image()."
+    },
+    {
+      "candidate": "qubes-desktop-linux-common/qubesappmenus/receive.py & __init__.py (.desktop / icon / xdg-desktop-menu pipeline)",
+      "verdict": "NO DOM0 RCE OR MEMORY CORRUPTION FOUND",
+      "reason": "All .desktop keys are strictly allowlisted and regex-filtered (no newlines, %, quotes, or shell metacharacters in non-legacy mode; Exec uses fixed `qvm-run -q -a --service -- %VMNAME% qubes.StartApp+<name>` where `<name>` matches `[a-zA-Z0-9._-]+`; icons are decoded inside the VM and sent as bounded raw RGBA streams to dom0)."
+    },
+    {
+      "candidate": "qubes-rpm-oxide (rpm-parser, openpgp-parser, rpm-crypto, rpmcanon)",
+      "verdict": "NO MEMORY CORRUPTION FOUND",
+      "reason": "rpm-parser and openpgp-parser use #![forbid(unsafe_code)] with strict canonical header/region/alignment/bounds validation; rpm-crypto FFI wrappers and rpmcanon.rs O_TMPFILE/linkat unsafe blocks are properly bounds-checked and error-checked."
+    },
+    {
+      "candidate": "qubes-gui-daemon/gui-daemon/png.c:load_png() static data double-free & xside.c:parse_cmdline_prop() malloc(nelements * 4)",
+      "verdict": "NOT GUEST-REACHABLE (dom0 CLI/config args only; parse_cmdline_prop also already patched in Nov-29 F6 and analyzed as M2-01)",
+      "reason": "load_png() only loads dom0 paths passed via -i; parse_cmdline_prop() only parses dom0 -p options."
+    },
+    {
+      "candidate": "qubes-gui-daemon/gui-daemon/xside.c:validate_utf8_char() missing total_size = 4 for 0xF4",
+      "verdict": "NO SECURITY IMPACT (cosmetic bug only)",
+      "reason": "Valid 4-byte UTF-8 sequences starting with 0xF4 return 0 and are replaced with '_' in window titles; no out-of-bounds access."
+    },
+    {
+      "candidate": "qubes-app-linux-input-proxy/src/input-proxy-receiver.c (-n free(optarg) and event bitfield checks)",
+      "verdict": "NOT GUEST-REACHABLE / NO OOB",
+      "reason": "Event type/code are unsigned uint16_t (never negative in long_test_bit), and -n is a dom0 CLI argument not passed by RPC scripts."
+    },
+    {
+      "candidate": "qubes-core-qubesdb/python/qubesdb.c:parse_handle_path() `if (!qdb)` instead of `if (!*qdb)`",
+      "verdict": "NO SECURITY IMPACT (dom0-local caller bug only)",
+      "reason": "If a dom0 Python caller uses a closed QdbHandle, qdb_read(NULL, ...) immediately checks `if (!h) return NULL;` safely."
+    },
+    {
+      "candidate": "qubes-vmm-xen-stubdom-linux/helpers/vchan-socket-proxy.c & qubes-linux-utils/gptfixer/gpt.c",
+      "verdict": "OUT OF DOM0 SCOPE (runs in stubdom / VM initramfs)",
+      "reason": "Neither binary runs in dom0 on default Qubes OS 4.3.2."
+    }
+  ],
+  "already_known_or_patched_in_prior_lab_pass_not_rereported": [
+    "qubes-core-qubesdb (daemon/buffer.c signed int overflow in buffer_append, db-core.c path[-1] OOB read on empty RM, db-core.c NULL memcpy on OOM, db-cmds.c WATCH/UNWATCH/OK data smuggling) -> already in /srv/qubes-lab/patches/qubes-core-qubesdb.patch",
+    "qubes-core-qrexec (qrexec-daemon.c policy_pending[MAX_CLIENTS] OOB read, qrexec-daemon-common.c NULL cmd->cmdline deref, exec.c load_service_config bad-free, reap_children signaled child leak) -> already in /srv/qubes-lab/patches/qubes-core-qrexec.patch",
+    "qubes-gui-daemon (xside.c clipboard leak/stale/timestamp race, double-buffer.c 10MB cap vs 32MB image, icon-receiver X request length, parse_cmdline_prop malloc*4, pacat-simple-vchan reconnect NULL-stream guards) -> already in /srv/qubes-lab/patches/qubes-gui-daemon.patch",
+    "qubes-manager (qvm_template_gui.py / restore.py HTML escaping, utils.py get_path_from_vm path traversal) -> already in /srv/qubes-lab/patches/qubes-manager.patch",
+    "qubes-desktop-linux-manager (qui/devices/* & qubes_config/* Pango markup escaping) -> already in /srv/qubes-lab/patches/qubes-desktop-linux-manager.patch",
+    "qubes-linux-utils (unpack.c close(AT_FDCWD)/leak/negative errno, genfs.c prefix match, gpt.c) -> already in /srv/qubes-lab/patches/qubes-linux-utils.patch",
+    "qubes-core-admin-linux (qfile-dom0-agent.c zenity --no-markup, qubes-dom0-update exit code) -> already in /srv/qubes-lab/patches/qubes-core-admin-linux.patch",
+    "qubes-core-admin-client (qvm_template.py _is_file_in_repo_templates_keys_dir realpath check, qvm_notes.py shlex.quote, dispvm.py privileged tag stripping) -> already in /srv/qubes-lab/patches/qubes-core-admin-client.patch"
+  ]
+}

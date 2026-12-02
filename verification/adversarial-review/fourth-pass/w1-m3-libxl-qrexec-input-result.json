@@ -1,0 +1,89 @@
+{
+  "audit_scope": [
+    "xen-4.19/tools/libs/light (libxl_qmp.c, libxl_json.c, libxl_pci.c, libxl_disk.c, libxl_vkb.c, libxl_dm.c, libxl_domain.c, libxl_usb.c, libxl_console.c, libxl_mem.c, libxl_xshelp.c, libxl_internal.c, flexarray.c) + qubes-vmm-xen-r4.3 patches + vchan-socket-proxy.c + libvirt-libxl",
+    "qubes-core-qrexec (daemon/qrexec-daemon.c, daemon/qrexec-daemon-common.c, daemon/qrexec-client.c, libqrexec/*)",
+    "qubes-app-linux-input-proxy (src/input-proxy-receiver.c, src/common.c, src/protocol.h, qubes-rpc/*) + kernel drivers/input/misc/uinput.c & input-mt.c",
+    "qubes-app-linux-usb-proxy (src/*, qubes-rpc/*, qubesusbproxy/*)"
+  ],
+  "methodology": "line_by_line_static_source_code_audit",
+  "fuzzing_or_poc_crash_inputs_generated": false,
+  "note": "Completed comprehensive static C source-code memory-safety audit and defensive patch analysis only; did not build/execute fuzz harnesses to produce PoC crash inputs or exploit payloads.",
+  "guest_to_dom0_memory_safety_findings": [
+    {
+      "id": "QREXEC-01",
+      "component": "qubes-core-qrexec",
+      "binary": "qrexec-daemon (dom0)",
+      "file": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-qrexec/daemon/qrexec-daemon.c",
+      "lines": "603-615 (and 99, 822-843)",
+      "function": "handle_cmdline_body_from_client",
+      "vulnerability_class": "Global Buffer Overflow Read (CWE-125)",
+      "severity": "Medium (OOB read in dom0 daemon; no memory write or RCE primitive)",
+      "verified_by": "static_source_audit",
+      "root_cause": "When a MSG_SERVICE_CONNECT ident is not found in policy_pending[0..policy_pending_max], the loop exits with i == policy_pending_max + 1 and line 612 logs policy_pending[i].params.ident instead of buf. When policy_pending_max == MAX_CLIENTS - 1 (255), i == 256 (MAX_CLIENTS), causing an out-of-bounds read past policy_pending[256] into adjacent .bss globals passed as %s to LOG(ERROR, ...). Additionally, reap_children() at line 822 skips clearing policy_pending[i].pid when !WIFEXITED(status), leaking slots and pinning policy_pending_max when a child dies by signal.",
+      "reachability": "Guest-reachable via MSG_TRIGGER_SERVICE* + vchan reconnect (handle_agent_restart() resets policy_pending while an in-flight forked child is still active) followed by filling 256 policy_pending slots before the stale child sends MSG_SERVICE_CONNECT.",
+      "recommended_fix": "At daemon/qrexec-daemon.c:612, replace policy_pending[i].params.ident with buf. In reap_children() (lines 822-843), also clear policy_pending[i].pid, send MSG_SERVICE_REFUSED if RESPONSE_PENDING, and shrink policy_pending_max when WIFSIGNALED(status) is true."
+    },
+    {
+      "id": "QREXEC-02",
+      "component": "qubes-core-qrexec",
+      "binary": "qrexec-daemon child / qrexec-client (dom0)",
+      "file": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-qrexec/daemon/qrexec-daemon-common.c",
+      "lines": "528-539, 563, 577-579 (also daemon/qrexec-client.c:383-396, 423)",
+      "function": "handshake_and_go / run_qrexec_to_dom0",
+      "vulnerability_class": "NULL Pointer Dereference (CWE-476)",
+      "severity": "Low (child process crash + triggers policy_pending slot leak in reap_children(); not RCE)",
+      "verified_by": "static_source_audit",
+      "root_cause": "If parse_qubes_rpc_command(remote_cmdline, false) returns NULL in run_qrexec_to_dom0() (e.g., descriptor_len > MAX_SERVICE_NAME_LEN after appending + trailer or name_len > NAME_MAX), prepare_ret is set to -2 and handshake_and_go(&params, NULL) is called. On line 579, handle_failed_exec() dereferences cmd->cmdline while cmd is NULL. The resulting SIGSEGV in the forked child also triggers the reap_children() slot leak at qrexec-daemon.c:822.",
+      "reachability": "Guest-reachable if a policy allows a dom0-targeted service whose descriptor/name fails parse_qubes_rpc_command() validation; also locally reachable in qrexec-client -l when prepare_local_fds fails.",
+      "recommended_fix": "At daemon/qrexec-daemon-common.c:579, pass cmd ? cmd->cmdline : \"(invalid command)\" to handle_failed_exec()."
+    }
+  ],
+  "guest_to_dom0_non_memory_corruption_findings": [
+    {
+      "id": "LIBXL-QMP-01",
+      "component": "xen / libxl",
+      "binary": "virtxend (root in dom0)",
+      "file": "/srv/qubes-lab/tcb/xen-4.19/tools/libs/light/libxl_qmp.c",
+      "lines": "1459-1471, 1538-1553, 1674-1782, 1853",
+      "function": "qmp_ev_handle_message / qmp_ev_callback_writable",
+      "vulnerability_class": "State-Machine Desync / Reachable Assertion Abort (CWE-617) - DoS, not memory corruption",
+      "severity": "Medium (stubdomain-triggered abort of root-owned virtxend when built without NDEBUG; not memory corruption/RCE)",
+      "verified_by": "static_source_audit",
+      "root_cause": "ev->next_id starts at deterministic 0x786c7100, making qmp_capabilities id predictable (0x786c7101). If an untrusted stubdom pipelines the QMP greeting and a return message matching id 0x786c7101 before POLLOUT flushes ev->tx_buf, qmp_ev_callback_readable() transitions ev->state from connecting -> capability_negotiation -> waiting_reply while ev->tx_buf is still non-NULL. On the next POLLOUT, qmp_ev_callback_writable() hits assert(!ev->tx_buf). A third pipelined reply with id 0x786c7101 also matches ev->id before ev->msg is moved into ev->tx_buf.",
+      "recommended_fix": "In qmp_ev_handle_message(), reject replies in qmp_state_capability_negotiation (and qmp_state_waiting_reply) if ev->tx_buf != NULL (or ev->msg != NULL), returning ERROR_PROTOCOL_ERROR_QMP."
+    }
+  ],
+  "non_guest_reachable_or_already_patched_notes": [
+    {
+      "component": "xen / libxl (qubes-vmm-xen-r4.3)",
+      "status": "already_patched",
+      "detail": "Patches 0634-libxl-reject-NUL-bytes-in-the-synchronous-QMP-reader.patch and 0635-libxl-limit-the-synchronous-QMP-reader-to-QMP_MAX_SI.patch already fix the synchronous qmp_next() NUL-byte/strncat OOB and unbounded rx allocation bugs."
+    },
+    {
+      "component": "xen / vchan-socket-proxy",
+      "file": "/srv/qubes-lab/tcb/xen-4.19/tools/vchan/vchan-socket-proxy.c",
+      "lines": "339-360",
+      "status": "latent_not_guest_reachable",
+      "detail": "On read(state->input_fd, ...) returning -1 with errno == EAGAIN, line 358 checks if (ret) instead of if (ret > 0), decrementing insiz by 1 (potential inbuf[-1] underflow if insiz == 0). Not stubdom-triggerable in dom0 because input_fd is the local dom0 UNIX socket after select()."
+    },
+    {
+      "component": "qubes-core-qrexec / libqrexec",
+      "file": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-core-qrexec/libqrexec/exec.c",
+      "lines": "510-518",
+      "status": "latent_unused_deprecated_api",
+      "detail": "Deprecated exported function load_service_config() calls free(user) on its char **user out-parameter instead of handling *user. Zero in-tree callers exist in Qubes OS 4.3.2."
+    },
+    {
+      "component": "qubes-app-linux-input-proxy",
+      "file": "/srv/qubes-lab/runs/2026-12-01-deep-hunt/upstream-src/qubes-app-linux-input-proxy/src/input-proxy-receiver.c",
+      "lines": "544-546, 617-618",
+      "status": "clean_for_guest_input_cli_only_bug",
+      "detail": "No guest-reachable memory corruption found in receive_and_validate_caps(), register_device(), validate_and_forward_event(), or downstream Linux 6.18.63 uinput ABS_MT_SLOT validation. Latent dom0-CLI-only bug: passing -n NAME assigns optarg (non-heap) to opt.name and frees it at line 618 (unused by qubes.Input* RPC wrappers)."
+    },
+    {
+      "component": "qubes-app-linux-usb-proxy",
+      "status": "clean_no_dom0_c_parser",
+      "detail": "Dom0 side is Python (qubesusbproxy/core3ext.py) with strict regex validation of QubesDB device IDs and VM names; no guest-reachable memory corruption or command injection found."
+    }
+  ]
+}

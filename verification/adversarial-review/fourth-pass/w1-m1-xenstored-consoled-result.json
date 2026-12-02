@@ -1,0 +1,99 @@
+{
+  "audit_target": "C xenstored (tools/xenstored/) and xenconsoled (tools/console/daemon/) in Xen 4.19.6-6.fc41 (Qubes OS 4.3.2 dom0)",
+  "date": "2026-12-02",
+  "source_tree": "/srv/qubes-lab/tcb/xen-4.19",
+  "qubes_patches_checked": "/srv/qubes-lab/tcb/qubes-vmm-xen-r4.3",
+  "qubes_patches_summary": {
+    "tools_xenstored_patched": false,
+    "tools_console_daemon_patched": false,
+    "relevant_qubes_patches": [
+      "1004-systemd-enable-xenconsoled-logging-by-default.patch (sets --replace-escape --timestamp=all --log=all)",
+      "1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch (client/xl only, not daemon)",
+      "0612-libxl-Properly-suspend-stubdomains.patch (suspends linux-stubdom without writing qemu-save.<domid>)"
+    ]
+  },
+  "fuzzing_summary": [
+    {
+      "harness": "fuzz_consoled (real upstream tools/console/daemon/io.c)",
+      "sanitizers": ["ASan", "UBSan", "libFuzzer"],
+      "executions": 2400293,
+      "duration_sec": 46,
+      "crashes": 0,
+      "scope": "buffer_append, write_with_timestamp, write_all, do_replace_escape, buffer_advance, ring_free_bytes across --replace-escape --timestamp=all --overflow-data=discard/keep"
+    },
+    {
+      "harness": "fuzz_xenstored (real upstream tools/xenstored/*.c, default quotas)",
+      "sanitizers": ["ASan", "UBSan", "libFuzzer"],
+      "executions": 237741,
+      "duration_sec": 61,
+      "crashes": 0,
+      "scope": "All 14 unprivileged guest XS_* opcodes, readchn/writechn ring parsing, concurrent 2-guest transactions, watches, permissions, XS_DIRECTORY_PART, XS_RM, XS_RESET_WATCHES, event timeouts"
+    },
+    {
+      "harness": "fuzz_xenstored_tight (real upstream tools/xenstored/*.c, tight quotas + peer domain death)",
+      "sanitizers": ["ASan", "UBSan", "libFuzzer"],
+      "executions": 153144,
+      "duration_sec": 46,
+      "crashes": 0,
+      "scope": "Quota rollback paths (create_node, access_node ENOSPC, fail_transaction, send_reply/send_event memory quota), mid-session domain death, domain_adjust_node_perms, ref_list cleanup"
+    }
+  ],
+  "confirmed_memory_corruption_findings": [
+    {
+      "id": "M1-XENSTORED-01",
+      "component": "tools/xenstored/domain.c",
+      "function": "domain_conn_reset",
+      "location": "tools/xenstored/domain.c:931",
+      "bug_class": "Heap Use-After-Free (WRITE/READ) + Double-Free",
+      "patched_in_qubes_4_3_2": false,
+      "root_cause": "domain_conn_reset() calls talloc_free(conn->in) without setting conn->in = NULL (contrast ignore_connection() at domain.c:957-958 which sets conn->in = NULL). When XS_INTRODUCE is issued for an already-introduced domain that has an in-progress/partial buffered input message (conn->in != NULL), conn->in becomes a dangling pointer to a freed 160-byte struct buffered_data. Any subsequent guest ring write causes handle_input() (core.c:2157-2164) to write to and read from freed heap memory (in->pend.ref.domid = conn->id; in->used += bytes; conn->funcs->read(..., in->buffer + in->used, ...)).",
+      "reachability_analysis": {
+        "upstream_xen_4_19": "Guest-triggered on HVM guests with stubdomains via SCHEDOP_shutdown(SHUTDOWN_soft_reset) when chained with M1-XENSTORED-02 (do_release fails to release target-referenced guest, so libxl__build_post re-introduces the still-introduced domain and calls domain_conn_reset), or on any toolstack workflow that invokes XS_INTRODUCE on an already-introduced domain.",
+        "qubes_os_4_3_2": "Qubes libvirtd (src/libxl/libxl_domain.c:566-590) unconditionally invokes libxl_domain_soft_reset() on LIBXL_SHUTDOWN_REASON_SOFT_RESET for HVM guests. For HVM guests configured with Mini-OS stubdom (linux-stubdom=0, qemu-xen-traditional), libxl saves qemu-save.<domid> and reaches xs_introduce_domain(), deterministically hitting M1-XENSTORED-02 -> M1-XENSTORED-01 from the unprivileged guest. For default Qubes PVH guests (personal, untrusted, vault, sys-firewall), libxl_domain_soft_reset() rejects non-HVM domains with ERROR_INVAL. For default Qubes HVM guests with linux-stubdom=1 (sys-net, sys-usb), Qubes patch 0612-libxl-Properly-suspend-stubdomains.patch suspends stubdom-linux without writing qemu-save.<domid>, so domain_soft_reset_cb() fails at rename() before calling xs_introduce_domain() (blocking the chained soft-reset trigger on default linux-stubdom=1 HVMs)."
+      },
+      "asan_verification": {
+        "binary": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m1-xenstored-consoled/test_xenstored_uaf",
+        "prefixed_log_direct": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m1-xenstored-consoled/asan_prefixed_mode1.log",
+        "prefixed_log_chained": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m1-xenstored-consoled/asan_prefixed_mode3.log",
+        "postfixed_log_direct": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m1-xenstored-consoled/asan_postfixed_mode1.log",
+        "postfixed_log_chained": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m1-xenstored-consoled/asan_postfixed_mode3.log",
+        "crash_signature": "ERROR: AddressSanitizer: heap-use-after-free | WRITE of size 4 in handle_input (tools/xenstored/core.c:2164) | freed in domain_conn_reset (tools/xenstored/domain.c:931) <- do_introduce (tools/xenstored/domain.c:1033)"
+      },
+      "recommended_fix": "Set conn->in = NULL immediately after talloc_free(conn->in) in domain_conn_reset() (tools/xenstored/domain.c:931), matching ignore_connection()."
+    },
+    {
+      "id": "M1-XENSTORED-02",
+      "component": "tools/xenstored/domain.c",
+      "function": "do_release",
+      "location": "tools/xenstored/domain.c:1116",
+      "bug_class": "Heap Use-After-Free (READ + talloc_unlink Double-Free/Abort) via wrong talloc_free() on talloc_reference()-held target connection",
+      "patched_in_qubes_4_3_2": false,
+      "root_cause": "When XS_SET_TARGET links stubdomain S to target guest G (do_set_target(), domain.c:1079-1080), xenstored calls talloc_reference(S->conn, G->conn) and stores S->conn->target = G->conn. In do_release(G) (domain.c:1116), xenstored calls talloc_free(domain->conn) instead of talloc_unlink(talloc_autofree_context(), conn) (contrast check_domain() at domain.c:652-654). In xenstored bundled talloc.c:558-561, talloc_free() on a chunk with tc->refs != NULL invokes talloc_reference_destructor(tc->refs) and returns -1: it destroys S->conn's secondary reference while leaving G->conn alive under talloc_autofree_context() with tc->refs == NULL and leaving S->conn->target pointing to G->conn with no reference. Consequently: (1) if G->conn is then freed (via check_domain() when G dies or a second XS_RELEASE) while S is still alive, S->conn->target dangles, causing heap-use-after-free READ of conn->target->id in perm_for_conn() (core.c:895,901) on any XenStore request from S, and heap-use-after-free / TALLOC_ABORT in destroy_conn() (core.c:431: talloc_unlink(conn, conn->target)) when S exits; (2) during libxl_domain_soft_reset() (libxl_create.c:2327), xs_release_domain(G) is called before destroying S, fails to release G, and chains into M1-XENSTORED-01 on subsequent xs_introduce_domain(G).",
+      "reachability_analysis": {
+        "upstream_xen_4_19": "Triggerable from any HVM guest with a stubdomain via SCHEDOP_shutdown(SHUTDOWN_soft_reset) (causes libxl soft_reset_dm_suspended() to call xs_release_domain(guest) while stubdom holds target reference -> chains into M1-XENSTORED-01; or triggers direct S->conn->target UAF if guest is destroyed before stubdom finishes exiting after XS_RELEASE).",
+        "qubes_os_4_3_2": "In default Qubes OS 4.3.2 HVM guests with linux-stubdom=1 (sys-net, sys-usb), an unprivileged guest issuing SCHEDOP_shutdown(SHUTDOWN_soft_reset) DOES reach do_release(guest) via libvirtd -> libxl_domain_soft_reset() -> soft_reset_dm_suspended() (libxl_create.c:2327) while stubdom-linux is still alive, stripping dm_conn's talloc_reference. However, in normal linux-stubdom=1 teardown, libxl__domain_destroy() destroys stubdom-linux before domain_soft_reset_cb() fails at rename() and before libvirtd destroys guest, so the direct target UAF is not hit unless guest is concurrently destroyed before stubdom exits, and the chained M1-XENSTORED-01 UAF requires Mini-OS stubdom (linux-stubdom=0) or another path reaching xs_introduce_domain()."
+      },
+      "asan_verification": {
+        "binary": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m1-xenstored-consoled/test_xenstored_uaf",
+        "prefixed_log_target_uaf": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m1-xenstored-consoled/asan_prefixed_mode2.log",
+        "prefixed_log_chained": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m1-xenstored-consoled/asan_prefixed_mode3.log",
+        "postfixed_log_target_uaf": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m1-xenstored-consoled/asan_postfixed_mode2.log",
+        "postfixed_log_chained": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m1-xenstored-consoled/asan_postfixed_mode3.log",
+        "crash_signature": "ERROR: AddressSanitizer: heap-use-after-free | READ of size 4 in perm_for_conn (tools/xenstored/core.c:895) | freed in check_domain (tools/xenstored/domain.c:654) after do_release (tools/xenstored/domain.c:1116) destroyed stubdom talloc_reference"
+      },
+      "recommended_fix": "In do_release() (tools/xenstored/domain.c:1116), ignore the connection, clear domain->conn = NULL, and call talloc_unlink(talloc_autofree_context(), dom_conn) (matching check_domain() at domain.c:652-654). Also guard introduce_domain() (domain.c:998) to reject re-introduction with EINVAL if domain->introduced && !domain->conn."
+    }
+  ],
+  "audited_clean_or_non_guest_reachable": [
+    {
+      "component": "tools/xenstored/ (14 unprivileged guest XS_* handlers, transactions, watches, ring I/O, talloc)",
+      "status": "No directly single-guest-reachable memory corruption found in line-by-line review or 390,885 libFuzzer+ASan+UBSan executions (standard + tight quota + peer death).",
+      "notes": "readchn/writechn read ring indexes once before xen_mb() and validate check_indexes(); canonicalize() rejects empty relative watch paths preventing watch->prefix_len OOB; send_directory_part() bounds off/len safely; transaction generation/ta_node lifetimes and ref_list cleanup held clean under fuzzing."
+    },
+    {
+      "component": "tools/console/daemon/io.c (xenconsoled)",
+      "status": "No guest-reachable memory corruption found in line-by-line review or 2,400,293 libFuzzer+ASan+UBSan executions.",
+      "notes": "buffer_append() snapshots out_cons/out_prod before xen_mb() and bounds size <= 2048; write_with_timestamp()/write_all()/do_replace_escape() bound stack buffer buf_replaced[1024] cleanly. Latent unsigned multiplication overflow in 5 * buffer->max_capacity / 4 (io.c:365) is NOT guest-reachable because /local/domain/<domid>/console and .../limit are created with ro_frontend_perms (dom0-owned, guest read-only) in libxl_device.c:213-233."
+    }
+  ]
+}

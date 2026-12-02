@@ -1,0 +1,93 @@
+diff -ruN a/xen/arch/x86/hvm/ioreq.c b/xen/arch/x86/hvm/ioreq.c
+--- a/xen/arch/x86/hvm/ioreq.c	2026-12-02 01:25:27.704505161 +0000
++++ b/xen/arch/x86/hvm/ioreq.c	2026-12-02 01:25:27.724367499 +0000
+@@ -127,6 +127,7 @@
+ 
+     destroy_ring_for_helper(&iorp->va, iorp->page);
+     iorp->page = NULL;
++    iorp->p2m_removed = false;
+ 
+     hvm_free_ioreq_gfn(s, iorp->gfn);
+     iorp->gfn = INVALID_GFN;
+@@ -172,12 +173,37 @@
+ {
+     struct domain *d = s->target;
+     struct ioreq_page *iorp = buf ? &s->bufioreq : &s->ioreq;
++    p2m_type_t p2mt;
++    mfn_t mfn;
++    int rc;
+ 
+     if ( gfn_eq(iorp->gfn, INVALID_GFN) )
+         return;
+ 
+-    if ( p2m_remove_page(d, iorp->gfn, page_to_mfn(iorp->page), 0) )
++    /*
++     * Verify under the P2M lock that the GFN still maps iorp->page as an
++     * allocated RAM page before removing it.  Otherwise a concurrent
++     * guest_remove_page() may have cleared PGC_allocated, and re-adding the
++     * MFN in hvm_add_ioreq_gfn() would leave a freed page mapped in the P2M.
++     */
++    mfn = get_gfn_query(d, gfn_x(iorp->gfn), &p2mt);
++    if ( !p2m_is_ram(p2mt) ||
++         !mfn_eq(mfn, page_to_mfn(iorp->page)) ||
++         !(iorp->page->count_info & PGC_allocated) )
++    {
++        put_gfn(d, gfn_x(iorp->gfn));
+         domain_crash(d);
++        return;
++    }
++
++    rc = p2m_remove_page(d, iorp->gfn, mfn, 0);
++    put_gfn(d, gfn_x(iorp->gfn));
++
++    if ( rc )
++        domain_crash(d);
++    else
++        iorp->p2m_removed = true;
++
+     clear_page(iorp->va);
+ }
+ 
+@@ -190,8 +216,15 @@
+     if ( gfn_eq(iorp->gfn, INVALID_GFN) )
+         return 0;
+ 
++    if ( !iorp->p2m_removed )
++        return 0;
++
+     clear_page(iorp->va);
+ 
++    iorp->p2m_removed = false;
++    if ( !(iorp->page->count_info & PGC_allocated) )
++        return -EINVAL;
++
+     rc = p2m_add_page(d, iorp->gfn, page_to_mfn(iorp->page), 0, p2m_ram_rw);
+     if ( rc == 0 )
+         paging_mark_pfn_dirty(d, _pfn(gfn_x(iorp->gfn)));
+diff -ruN a/xen/common/ioreq.c b/xen/common/ioreq.c
+--- a/xen/common/ioreq.c	2026-12-02 01:25:27.706698412 +0000
++++ b/xen/common/ioreq.c	2026-12-02 01:25:27.724304739 +0000
+@@ -763,6 +763,12 @@
+ 
+     if ( ioreq_gfn || bufioreq_gfn )
+     {
++        if ( s->enabled && !s->ioreq.page )
++        {
++            rc = -EBUSY;
++            goto out;
++        }
++
+         rc = arch_ioreq_server_map_pages(s);
+         if ( rc )
+             goto out;
+diff -ruN a/xen/include/xen/ioreq.h b/xen/include/xen/ioreq.h
+--- a/xen/include/xen/ioreq.h	2026-12-02 01:25:27.708485402 +0000
++++ b/xen/include/xen/ioreq.h	2026-12-02 01:25:27.724172286 +0000
+@@ -27,6 +27,7 @@
+     gfn_t gfn;
+     struct page_info *page;
+     void *va;
++    bool p2m_removed;
+ };
+ 
+ struct ioreq_vcpu {

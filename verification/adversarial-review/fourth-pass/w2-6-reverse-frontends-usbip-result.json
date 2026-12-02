@@ -1,0 +1,198 @@
+{
+  "audit_id": "w2-6-reverse-frontends-usbip",
+  "date": "2026-12-02",
+  "scope": "Reverse Qubes OS Trust Boundary: Linux 6.18.63/6.18.64 Ring-0 frontend drivers in higher-trust AppVMs (personal, work, vault, anon-whonix) parsing untrusted data from lower-trust backends (sys-net, sys-firewall, sys-usb)",
+  "target_kernels": {
+    "source_tree": "/srv/qubes-lab/tcb/linux-full (Linux 6.18.63)",
+    "live_qubes_kernel": "6.18.64-1.qubes.fc41.x86_64 (binary-verified via objdump on xen-netfront.ko, xen-blkfront.ko, usbip-core.ko, vhci-hcd.ko)",
+    "qubes_xenstore_verified": "trusted=0 explicitly set on AppVM vif (personal -> sys-firewall backend-id=66) and vbd; CONFIG_PANIC_ON_OOPS=y, CONFIG_INIT_ON_FREE_DEFAULT_ON=y"
+  },
+  "findings": [
+    {
+      "id": "W2-6-01",
+      "title": "usbip-core: Unchecked ISO packet descriptor offset/actual_length and 32-bit total_length overflow causing arbitrary-offset Ring-0 heap OOB write/read in usbip_pad_iso()",
+      "severity": "CRITICAL",
+      "threat_model": "IN-THREAT-MODEL QSB (sys-usb -> vault/work/personal Ring-0 via qvm-usb)",
+      "cve_status": "UNPATCHED in Linux 6.18.63, live 6.18.64-1.qubes.fc41.x86_64, and upstream (missed by CVE-2026-31607 which only clamped number_of_packets)",
+      "files": [
+        "drivers/usb/usbip/usbip_common.c:672-771 (usbip_recv_iso, usbip_pad_iso)",
+        "drivers/usb/usbip/vhci_rx.c:76-93 (vhci_recv_ret_submit)"
+      ],
+      "bug_class": "Heap/slab out-of-bounds write & read + signed 32-bit integer overflow",
+      "root_cause": "usbip_recv_iso() reads np attacker-controlled struct usbip_iso_packet_descriptor entries from sys-usb and copies offset, length, status, and actual_length verbatim into urb->iso_frame_desc[i] without validating offset <= transfer_buffer_length, actual_length <= length, offset + actual_length <= transfer_buffer_length, or preventing 32-bit wraparound in signed int total_length. usbip_pad_iso() then executes memmove(urb->transfer_buffer + offset, urb->transfer_buffer + actualoffset, actual_length) using unchecked u32 offset (0..4 GiB past transfer_buffer) and signed int actualoffset (which becomes negative on total_length wraparound, sign-extended via movslq in 6.18.64 binary). Applies to both ISO IN and ISO OUT URBs; descriptors are also mutated in-place before the total_length check fails.",
+      "live_6_18_64_binary_evidence": "usbip-core.ko usbip_pad_iso+0x75..0x90: mov 0x8(%rbx),%edx; mov 0x10(%rbx),%eax; sub %edx,%r13d; movslq %r13d,%rsi; add %rdi,%rsi; add %rax,%rdi; call memmove with zero bounds checks.",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/patches/01-usbip-core-validate-iso-and-actual-length.patch",
+      "kbuild_verified": "usbip-core.o compiled with -Werror against Linux 6.18.63: 0 warnings, 0 errors",
+      "regression_test": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/tests/test_usbip_iso_and_xbuff.c",
+        "prefix_iso_oob": "ASan heap-buffer-overflow WRITE of size 64 at 256 bytes past 256-byte transfer_buffer in memmove()",
+        "prefix_iso_wrap": "UBSan signed-integer-overflow + ASan heap-buffer-overflow READ before transfer_buffer in memmove()",
+        "postfix": "PASS (all malicious cases rejected with -EPIPE, descriptors preserved unmodified, valid ISO transfer unpacked cleanly, 0 ASan/UBSan/LSan errors)"
+      }
+    },
+    {
+      "id": "W2-6-02",
+      "title": "usbip/vhci-hcd: Ring-0 Use-After-Free, slab corruption, double-free, and deterministic kernel memory exfiltration across vhci_tx, vhci_rx, and vhci_urb_dequeue()",
+      "severity": "CRITICAL",
+      "threat_model": "IN-THREAT-MODEL QSB (sys-usb -> vault/work/personal Ring-0 via qvm-usb on ANY attached USB device)",
+      "cve_status": "UNPATCHED in Linux 6.18.63, live 6.18.64-1.qubes.fc41.x86_64, and upstream",
+      "files": [
+        "drivers/usb/usbip/vhci_tx.c:34-50, 67-157, 169-233 (dequeue_from_priv_tx, vhci_send_cmd_submit, dequeue_from_unlink_tx, vhci_send_cmd_unlink)",
+        "drivers/usb/usbip/vhci_rx.c:13-110, 112-182 (pickup_urb_and_free_priv, vhci_recv_ret_submit, vhci_recv_ret_unlink)",
+        "drivers/usb/usbip/vhci_hcd.c:892-977 (vhci_urb_dequeue)"
+      ],
+      "bug_class": "Use-After-Free (read & write) + double-free + lock-domain mismatch",
+      "root_cause": "Three coupled lifetime bugs: (2a) dequeue_from_priv_tx() moves vhci_priv onto vdev->priv_rx and drops priv_lock BEFORE vhci_send_cmd_submit() finishes accessing priv, urb, urb->hcpriv, urb->setup_packet, urb->transfer_buffer/sg, writing urb->transfer_flags |= URB_DMA_MAP_SG, or completing kernel_sendmsg() (with no extra usb_get_urb ref or transfer_buffer pin). A premature USBIP_RET_SUBMIT (predictable sequential seqnum, or deterministically known after reading the 48-byte CMD_SUBMIT header while stalling the AF_UNIX/vchan socket so kernel_sendmsg() blocks) causes vhci_rx to free priv, NULL urb->hcpriv, and give back/free urb and urb->transfer_buffer while vhci_tx still writes to urb and streams freed/reallocated kernel memory over the socket. (2b) dequeue_from_unlink_tx() moves vhci_unlink onto vdev->unlink_rx before vhci_send_cmd_unlink() reads unlink->seqnum/unlink_seqnum, allowing concurrent vhci_recv_ret_unlink() to kfree(unlink). (2c) vhci_urb_dequeue() reads priv = urb->hcpriv and dereferences priv->vdev under vhci->lock alone before acquiring vdev->priv_lock, while vhci_rx frees priv under vdev->priv_lock alone, enabling UAF and double-free of priv.",
+      "live_6_18_64_binary_evidence": "vhci-hcd.ko vhci_send_cmd_submit calls __kmalloc_noprof(GFP_KERNEL), sets urb->transfer_flags |= 0x40000, calls setup_cmd_submit_pdu and kernel_sendmsg after priv is already on priv_rx; vhci_urb_dequeue+0x2e..0x75 dereferences urb->hcpriv (0x8(%r14)) and priv->vdev (0x18(%r12)) before calling _raw_spin_lock(&vdev->priv_lock).",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/patches/02-usbip-vhci-fix-tx-rx-and-dequeue-uaf.patch",
+      "kbuild_verified": "vhci-hcd.o compiled with -Werror against Linux 6.18.63: 0 warnings, 0 errors",
+      "regression_test": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/tests/test_vhci_tx_rx_dequeue_uaf.c",
+        "prefix_submit": "ASan heap-use-after-free READ of size 8 on freed vhci_priv (followed by UAF write to urb & UAF read of transfer_buffer)",
+        "prefix_unlink": "ASan heap-use-after-free READ of size 4 on freed vhci_unlink",
+        "prefix_dequeue": "ASan attempting double-free on vhci_priv",
+        "postfix": "PASS (all three lifecycle paths serialized cleanly with vdev->tx_priv/waitq_tx_done, locked copy in dequeue_from_unlink_tx, and portnum-derived vdev->priv_lock in vhci_urb_dequeue; 0 ASan/UBSan/LSan errors)"
+      }
+    },
+    {
+      "id": "W2-6-03",
+      "title": "xen-netfront: Zero-click shared-ring double-fetch TOCTOU in xennet_fill_frags() passing unvalidated rx.offset and negative rx.status to skb_add_rx_frag()",
+      "severity": "CRITICAL",
+      "threat_model": "IN-THREAT-MODEL QSB (Zero-click sys-firewall/sys-net -> personal/work/anon-whonix/sys-whonix Ring-0 on default Qubes installations)",
+      "cve_status": "UNPATCHED in Linux 6.18.63, live 6.18.64-1.qubes.fc41.x86_64, and upstream (distinct from CVE-2026-99057 skb leak)",
+      "files": [
+        "drivers/net/xen-netfront.c:1052-1133 (xennet_get_responses)",
+        "drivers/net/xen-netfront.c:1164-1201 (xennet_fill_frags)",
+        "drivers/net/xen-netfront.c:1305-1364 (xennet_poll)"
+      ],
+      "bug_class": "Shared-ring double-fetch TOCTOU -> kernel physical memory OOB read (up to 96 KiB) and signed-to-unsigned skb length underflow -> BUG_ON kernel panic",
+      "root_cause": "xennet_get_responses() copies continuation RX ring slots via RING_COPY_RESPONSE(&queue->rx, cons + slots, &rx_local) and validates rx->status >= 0 && rx->offset + rx->status <= XEN_PAGE_SIZE, but discards rx_local without caching offset/status in the queued skb. xennet_fill_frags() then executes a SECOND RING_COPY_RESPONSE(&queue->rx, ++cons, &rx) directly from the untrusted backend-writable shared ring page and passes unvalidated uint16_t rx.offset (0..65535) and signed int16_t rx.status (-32768..32767) straight into skb_add_rx_frag(). Mutating rx.offset/rx.status between fetches causes skb_copy_bits() to traverse up to 24 adjacent physical pages past the 4 KiB page (OOB read / page fault), while negative rx.status underflows skb->len/data_len and sets frag->bv_len to ~4 GiB, triggering BUG_ON(skb_copy_bits(...)) in __pskb_pull_tail().",
+      "live_6_18_64_binary_evidence": "xen-netfront.ko xennet_poll+0x376..0x39a reloads rx.offset (movzwl 0x2(%rsi,%rax,8),%r9d) and rx.status (movzwl 0x6(%rsi,%rax,8),%r8d) directly from queue->rx.sring, sign-extends rx.status (movswl %r8w,%r8d) at +0x2e0, and calls skb_add_rx_frag_netmem with zero bounds validation.",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/patches/03-xen-netfront-fix-rx-double-fetch-and-xdp-bounds.patch",
+      "kbuild_verified": "xen-netfront.o compiled with -Werror against Linux 6.18.63: 0 warnings, 0 errors",
+      "regression_test": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/tests/test_xen_netfront_double_fetch_xdp.c",
+        "prefix_oob": "ASan heap-buffer-overflow READ of size 64 at offset 4096 past 4096-byte page",
+        "prefix_neg": "skb->len underflowed to 0xffffffdc (4294967260) and frag1.size=0xffffff9c -> __pskb_pull_tail BUG_ON",
+        "postfix": "PASS (validated offset/status cached in frags[0] during Fetch #1, Fetch #2 removed; shared ring mutation ignored; 0 ASan/UBSan/LSan errors)"
+      }
+    },
+    {
+      "id": "W2-6-04",
+      "title": "xen-blkfront: Deterministic Ring-0 UAF, kmalloc-32/page double-free, and OOB grant-table corruption in blkif_free_ring() via blkif_completion() partial-loop error and BLKIF_OP_DISCARD union aliasing",
+      "severity": "CRITICAL",
+      "threat_model": "IN-THREAT-MODEL QSB (sys-usb -> vault/work/personal Ring-0 via qvm-block)",
+      "cve_status": "UNPATCHED in Linux 6.18.63, live 6.18.64-1.qubes.fc41.x86_64, and upstream",
+      "files": [
+        "drivers/block/xen-blkfront.c:1235-1285 (blkif_free_ring)",
+        "drivers/block/xen-blkfront.c:1461-1515 (blkif_completion)"
+      ],
+      "bug_class": "Use-After-Free + slab/page double-free + OOB grant table access (gnttab_shared.v1[ref])",
+      "root_cause": "Two triggers into blkif_free_ring(): (6a) When untrusted sys-usb omits/disables feature-persistent in XenStore, unmaps grants_used[0..k-1], leaves grants_used[k] (or indirect_grants[m]) mapped, and posts a completion response for any multi-page I/O (triggered automatically on qvm-block attach during partition/blkid scan), blkif_completion() moves grants_used[0..k-1] onto rinfo->grants with gref=INVALID_GRANT_REF WITHOUT clearing s->grants_used[0..k-1], then returns -1 so blkif_interrupt() leaves shadow[id].request non-NULL. On detach/close/resume, blkif_free_ring() Loop 1 frees every grant on rinfo->grants (and bounce page, enabled in Qubes by trusted=0), then Loop 2 dereferences the already-freed shadow[id].grants_used[0..k-1], passing freed/INVALID_GRANT_REF/zeroed/reclaimed gref into unchecked gnttab_end_foreign_access_ref_v1(&gnttab_shared.v1[ref].flags), calling __free_page() a second time, and double-freeing struct grant via kfree(). (6b) blkif_free_ring() does not skip BLKIF_OP_DISCARD; struct blkif_request_discard.flag (BLKIF_DISCARD_SECURE=1) aliases struct blkif_request_rw.nr_segments (=1), causing Loop 2 to dereference NULL or stale already-freed shadow[i].grants_used[0].",
+      "live_6_18_64_binary_evidence": "xen-blkfront.ko blkif_free_ring+0x15d..0x170 frees rinfo->grants (__free_pages + kfree), then +0x388..0x3b0 unconditionally loads shadow[i].grants_used[j], reads persistent_gnt->gref (0x0(%rbp)), and calls gnttab_end_foreign_access, __free_pages, and kfree with no NULL/DISCARD/INVALID_GRANT_REF guards.",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/patches/04-xen-blkfront-fix-free-ring-uaf-double-free.patch",
+      "kbuild_verified": "xen-blkfront.o compiled with -Werror against Linux 6.18.63: 0 warnings, 0 errors",
+      "regression_test": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/tests/test_xen_blkfront_free_ring_uaf.c",
+        "prefix_partial": "ASan heap-use-after-free READ of size 4 on freed struct grant (followed by OOB gnttab_end_foreign_access & double-free)",
+        "prefix_discard": "ASan heap-use-after-free READ of size 4 on stale struct grant via BLKIF_DISCARD_SECURE/nr_segments union aliasing",
+        "postfix": "PASS (s->grants_used[i] and s->indirect_grants[i] NULLed on transfer; blkif_free_ring skips BLKIF_OP_DISCARD, checks NULL and INVALID_GRANT_REF; 0 ASan/UBSan/LSan errors)"
+      }
+    },
+    {
+      "id": "W2-6-05",
+      "title": "usbip-core: Signedness bypass in usbip_recv_xbuff() and unchecked OUT-pipe actual_length allowing 2-4 GiB urb->actual_length to reach USB class drivers",
+      "severity": "HIGH",
+      "threat_model": "IN-THREAT-MODEL QSB (sys-usb -> vault/work/personal Ring-0 via qvm-usb on ANY attached USB device, no ISO required)",
+      "cve_status": "UNPATCHED in Linux 6.18.63, live 6.18.64-1.qubes.fc41.x86_64, and upstream",
+      "files": [
+        "drivers/usb/usbip/usbip_common.c:458-488 (usbip_pack_ret_submit)",
+        "drivers/usb/usbip/usbip_common.c:774-846 (usbip_recv_xbuff)",
+        "drivers/usb/usbip/vhci_rx.c:80-90 (vhci_recv_ret_submit)"
+      ],
+      "bug_class": "Signed-to-unsigned integer mismatch -> downstream Ring-0 kernel heap OOB read / skb_over_panic / HARDENED_USERCOPY BUG()",
+      "root_cause": "usbip_pack_ret_submit() assigns untrusted __s32 rpdu->actual_length directly into u32 urb->actual_length. usbip_recv_xbuff() narrows urb->actual_length into signed int size and returns 0 (success) on !(size > 0), completely bypassing the size > urb->transfer_buffer_length check for any actual_length in [0x80000000, 0xFFFFFFFF]. For OUT URBs, usbip_recv_xbuff() returns 0 before checking actual_length at all. vhci_recv_ret_submit() then completes the URB with status=0 and u32 actual_length up to 4 GiB, causing immediate Ring-0 OOB reads or panics in usbnet (skb_put -> skb_over_panic), cdc-acm (tty_insert_flip_string), and usbfs/devio.c (copy_to_user -> HARDENED_USERCOPY BUG() on libusb/YubiKey/smartcard traffic).",
+      "live_6_18_64_binary_evidence": "usbip-core.ko usbip_recv_xbuff+0x3f..0x54: mov 0x8c(%rsi),%eax; test %r12d,%r12d; jle 108a (returns 0 on negative signed int before cmp 0x88(%r14)).",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/patches/01-usbip-core-validate-iso-and-actual-length.patch",
+      "kbuild_verified": "usbip-core.o and vhci-hcd.o compiled with -Werror against Linux 6.18.63: 0 warnings, 0 errors",
+      "regression_test": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/tests/test_usbip_iso_and_xbuff.c",
+        "prefix_xbuff_sign": "Accepted actual_length=0xffffffff on 64-byte IN URB (rc=0) and 0x7fffffff on 64-byte OUT URB (rc=0)",
+        "postfix": "PASS (rejected both with -EPIPE via unsigned comparison before pipe-direction early return; vhci_rx resets urb->actual_length=0 on error)"
+      }
+    },
+    {
+      "id": "W2-6-06",
+      "title": "xen-netfront: xennet_run_xdp() missing headroom+len bounds check yields 256-byte OOB xdp->data_end past 4 KiB page",
+      "severity": "MEDIUM-HIGH (conditional on XDP program attached to eth0 in AppVM)",
+      "threat_model": "IN-THREAT-MODEL when XDP is attached in AppVM (sys-firewall -> AppVM); non-default in stock Qubes AppVMs",
+      "cve_status": "UNPATCHED in Linux 6.18.63 and live 6.18.64-1.qubes.fc41.x86_64",
+      "files": [
+        "drivers/net/xen-netfront.c:967-980 (xennet_run_xdp)",
+        "drivers/net/xen-netfront.c:1066-1101 (xennet_get_responses)"
+      ],
+      "bug_class": "Page out-of-bounds read/write (256 bytes past page end) in XDP datapath",
+      "root_cause": "xennet_get_responses() only checks rx->offset + rx->status <= XEN_PAGE_SIZE. If sys-firewall sends rx->offset=0, rx->status=4096, xennet_run_xdp() unconditionally passes headroom=XDP_PACKET_HEADROOM (256) and len=4096 to xdp_prepare_buff(), placing xdp->data_end at page_address(pdata) + 4352 (256 bytes past the 4 KiB page and past frame_sz=3840).",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/patches/03-xen-netfront-fix-rx-double-fetch-and-xdp-bounds.patch",
+      "kbuild_verified": "xen-netfront.o compiled with -Werror against Linux 6.18.63: 0 warnings, 0 errors",
+      "regression_test": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/tests/test_xen_netfront_double_fetch_xdp.c",
+        "prefix_xdp": "UBSan + ASan heap-buffer-overflow READ at 255 bytes past 4096-byte page",
+        "postfix": "PASS (drops frame with -EINVAL unless rx->offset >= XDP_PACKET_HEADROOM and rx->status <= XEN_PAGE_SIZE - rx->offset)"
+      }
+    },
+    {
+      "id": "W2-6-07",
+      "title": "xen-blkfront: xenbus_gather() format specifier mismatch (%lu into u16 info->sector_size) causing 6-byte intra-struct OOB write",
+      "severity": "LOW (Hardening / C UB; overwritten on x86_64 LE at line 2373, breaks 64-bit BE)",
+      "threat_model": "Defense-in-depth / outside high-impact exploitability on x86_64 (worth fixing upstream)",
+      "cve_status": "UNPATCHED in Linux 6.18.63 and live 6.18.64-1.qubes.fc41.x86_64",
+      "files": [
+        "drivers/block/xen-blkfront.c:203-205, 2356-2360 (blkfront_connect)"
+      ],
+      "bug_class": "Format-specifier type confusion / 6-byte intra-struct OOB write",
+      "root_cause": "blkfront_connect() passes &info->sector_size (u16, 2 bytes) with \"%lu\" (8 bytes on 64-bit) to xenbus_gather()/sscanf(), writing 6 bytes past sector_size into padding and physical_sector_size (which is overwritten at line 2373 on x86_64).",
+      "patch": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/patches/04-xen-blkfront-fix-free-ring-uaf-double-free.patch",
+      "kbuild_verified": "xen-blkfront.o compiled with -Werror against Linux 6.18.63: 0 warnings, 0 errors",
+      "regression_test": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/tests/test_xen_blkfront_free_ring_uaf.c",
+        "prefix_sector": "%lu write into u16 sector_size clobbered adjacent physical_sector_size",
+        "postfix": "PASS (parsed into local unsigned int with %u and validated <= U16_MAX)"
+      }
+    }
+  ],
+  "secondary_outside_primary_boundary_notes": [
+    {
+      "driver": "drivers/input/misc/xen-kbdfront.c:95-107",
+      "summary": "xenkbd_handle_key_event() passes unchecked 32-bit key->keycode from shared ring directly to test_bit() (up to 512 MiB OOB read) and dereferences info->ptr->keybit / info->kbd->keybit before checking for NULL (if backend sets feature-disable-pointer/keyboard). Relevant if HVM guest uses untrusted stubdom QEMU vkbd; not used on sys-net/sys-usb -> AppVM boundary."
+    },
+    {
+      "driver": "drivers/tty/hvc/hvc_xen.c:393-404",
+      "summary": "xencons_disconnect_backend() calls gnttab_free_grant_references() without gnttab_end_foreign_access() before free_page(info->intf). Console backend is trusted dom0 in Qubes OS (outside untrusted-backend threat model)."
+    },
+    {
+      "driver": "drivers/block/xen-blkfront.c (checked & verified NOT vulnerable)",
+      "summary": "Verified gnttab_end_foreign_access(ref, NULL) in drivers/xen/grant-table.c:560-565 safely reads the GFN and calls get_page(page) before deferring revocation, preventing premature return of still-granted pages to the buddy allocator."
+    }
+  ],
+  "artifacts": {
+    "patches": [
+      "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/patches/01-usbip-core-validate-iso-and-actual-length.patch",
+      "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/patches/02-usbip-vhci-fix-tx-rx-and-dequeue-uaf.patch",
+      "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/patches/03-xen-netfront-fix-rx-double-fetch-and-xdp-bounds.patch",
+      "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/patches/04-xen-blkfront-fix-free-ring-uaf-double-free.patch"
+    ],
+    "regression_tests": [
+      "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/tests/test_usbip_iso_and_xbuff.c",
+      "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/tests/test_vhci_tx_rx_dequeue_uaf.c",
+      "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/tests/test_xen_netfront_double_fetch_xdp.c",
+      "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/tests/test_xen_blkfront_free_ring_uaf.c"
+    ],
+    "kbuild_verified_objects": [
+      "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/kbuild-verify/usbip/usbip-core.o",
+      "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/kbuild-verify/usbip/vhci-hcd.o",
+      "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/kbuild-verify/net/xen-netfront.o",
+      "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-6-reverse-frontends-usbip/kbuild-verify/block/xen-blkfront.o"
+    ]
+  }
+}

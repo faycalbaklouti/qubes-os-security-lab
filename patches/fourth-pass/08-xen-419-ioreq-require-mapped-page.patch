@@ -1,0 +1,51 @@
+From: Security Audit <audit@local>
+Subject: [PATCH] xen/ioreq: prevent NULL dereference when ioreq page is not allocated
+
+ioreq_server_create() leaves s->ioreq.va == NULL until the emulator invokes
+XEN_DMOP_get_ioreq_server_info (without XEN_DMOP_no_gfns) or
+XENMEM_acquire_resource. However:
+1. ioreq_server_set_state() allows enabling an ioreq server whose s->ioreq.va
+   is still NULL.
+2. hvmemul_do_io() routes p2m_ioreq_server writes directly to the server
+   returned by p2m_get_ioreq_server() even if the server is disabled or has
+   s->ioreq.va == NULL.
+3. Unlike ioreq_send_buffered() (which checks if (!pg)), ioreq_send()
+   unconditionally calls get_ioreq(s, curr) and dereferences p->state,
+   causing a deterministic Ring -1 NULL pointer dereference host panic in
+   production (NDEBUG) builds.
+
+Reject enabling an ioreq server without an allocated/mapped shared ioreq page,
+and guard ioreq_send() against disabled or unmapped servers.
+
+Signed-off-by: Security Audit <audit@local>
+---
+ xen/common/ioreq.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/xen/common/ioreq.c b/xen/common/ioreq.c
+index 1111111..2222222 100644
+--- a/xen/common/ioreq.c
++++ b/xen/common/ioreq.c
+@@ -1004,6 +1004,10 @@ static int ioreq_server_set_state(struct domain *d, ioservid_t id,
+     if ( s->emulator != current->domain )
+         goto out;
+ 
++    rc = -EINVAL;
++    if ( enabled && !s->ioreq.va )
++        goto out;
++
+     domain_pause(d);
+ 
+     if ( enabled )
+@@ -1259,6 +1263,9 @@ int ioreq_send(struct ioreq_server *s, ioreq_t *proto_p,
+     if ( buffered )
+         return ioreq_send_buffered(s, proto_p);
+ 
++    if ( unlikely(!s->enabled || !s->ioreq.va) )
++        return IOREQ_STATUS_UNHANDLED;
++
+     if ( unlikely(!vcpu_start_shutdown_deferral(curr)) )
+     {
+         vio->suspended = true;
+-- 
+2.43.0

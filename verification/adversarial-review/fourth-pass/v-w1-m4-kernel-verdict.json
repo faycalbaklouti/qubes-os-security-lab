@@ -1,0 +1,177 @@
+{
+  "verifier": "hostile-linux-kernel-adversarial-verifier",
+  "date": "2026-12-02",
+  "input_audited": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m4-kernel-backends/result.json",
+  "verification_sources": {
+    "kernel_source_tree": "/srv/qubes-lab/tcb/linux-full (Linux 6.18.63)",
+    "qubes_kernel_repo": "/srv/qubes-lab/repos/qubes-linux-kernel (patches, config-base, config-qubes)",
+    "xen_libxl_tree": "/srv/qubes-lab/tcb/xen-4.19/tools/libs/light/libxl_pci.c + /srv/qubes-lab/tcb/qubes-vmm-xen-r4.3/0607-libxl-add-pcidevs-to-stubdomain-earlier.patch",
+    "live_qubes_binary_check": "Read-only inspection of running 6.18.64-1.qubes.fc41.x86_64 modules (.ko disassembly via objdump), XenStore permissions, /proc/interrupts, /proc/irq/*/effective_affinity_list, and sysctl/module parameters in dom0, sys-firewall, and sys-net (zero crashes triggered)"
+  },
+  "executive_summary": {
+    "confirmed_in_qubes_qsb_bar": [
+      "M4-01",
+      "M4-03",
+      "M4-04"
+    ],
+    "partially_refuted_or_downgraded": [
+      "M4-02"
+    ],
+    "confirmed_upstream_outside_default_qubes": [
+      "M4-05"
+    ],
+    "fully_refuted": [],
+    "key_hostile_catches": [
+      "M4-02 attacker model REFUTED for default Qubes OS 4.3.2: libxl_pci.c:1535-1538 and Qubes patch 0607 attach dom0 xen-pciback ONLY to the Linux stubdomain (sys-net-dm / sys-usb-dm), NOT directly to sys-net or sys-usb. Direct sys-net/sys-usb -> dom0 exploitation via xen-pciback is impossible in default Qubes OS 4.3.2 without first compromising the stubdomain kernel (or using non-default PV/stubdom-less PCI passthrough).",
+      "M4-02 claimed lateeoi_list_add() heap UAF via sleeping xen_pcibk_do_op() (pm_ctrl_write -> pci_set_power_state) REFUTED: system_wq is WQ_PERCPU (kernel/workqueue.c:7953), so op_work is normally queued onto the SAME CPU A that ran xen_pcibk_handle_event() in hardirq. CPU A cannot start op_work until it exits xen_evtchn_do_upcall() and executes __this_cpu_inc(irq_epoch) (events_base.c:1736), which makes info->irq_epoch == per_cpu(irq_epoch, cpu) FALSE and prevents lateeoi_list_add() from ever running when spurious==false. Only an extreme cross-CPU last_pool re-entrancy + IRQ affinity-shift + defer_eoi storm micro-race leaves a narrow theoretical residual window, while the deterministic dom0 xenwatch deadlock (from compromised stubdom/PV pcifront) and a narrower RCU-less read UAF in notify_remote_via_irq() are genuinely confirmed.",
+      "M4-01 missed a critical Qubes 2-vCPU NetVM subtlety: without irqbalance, default split event channels place BOTH q0-tx and q1-tx on CPU 0 (verified via /proc/irq/43..50/effective_affinity_list in sys-firewall), serializing default netfront queues. However, the unprivileged guest trivially bypasses this by requesting combined event-channel per queue in XenStore (xenbus.c:903-916), causing select_target_cpu() to place q0 on CPU 0 and q1 on CPU 1. Also, M4-01 misstated the fe_mcast_count bypass math: underflowing 0 -> 0xFFFFFFFF wraps back to 0 on the next add (not permanent bypass); permanent cap bypass comes from concurrent MCAST_ADD at count==63 overshooting 64 to 65.",
+      "M4-03 Case B (xdp-headroom 4097..32767) does NOT cause memory corruption or hang (C unsigned wraparound is clamped by frag_len and rejected by Xen GNTTABOP_copy); ONLY Case A (xdp-headroom == 4096) causes the real HIGH-severity Ring-0 infinite loop and permanent xenwatch deadlock.",
+      "M4-04 requires multi-queue-num-queues >= 2 on reconnect because net/core/dev.c:4702 (netdev_core_pick_tx) skips ndo_select_queue when dev->real_num_tx_queues == 1 (test_m4_04 erroneously modeled num_queues=1). Default 2-vCPU Qubes sys-firewall/sys-net expose max_queues=2 AND enable CONFIG_PANIC_ON_OOPS=y (panic_on_oops=1 verified live), so M4-04 remains a deterministic Ring-0 full kernel panic on default Qubes OS 4.3.2.",
+      "M4-05 sub-bug 3 (ring_req->seg[26]) is NOT memory corruption or a crash in Qubes 6.18.64: seg[26] reads 8 bytes into ring_req->reserved[0..1] (interior to struct vscsiif_request), is never dereferenced after the last loop iteration, and CONFIG_UBSAN_TRAP is unset (produces UBSAN warning splat only). Sub-bugs 1, 2, 4 (confirmed double movzwl loads in 6.18.64 objdump), and 5 are genuine upstream bugs, all outside default Qubes OS 4.3.2 because xen-scsiback is not loaded."
+    ]
+  },
+  "verdicts": [
+    {
+      "id": "M4-01",
+      "original_severity": "CRITICAL",
+      "verified_severity": "CRITICAL (in sys-firewall / sys-net Ring 0; dom0 unaffected in default bare-metal Qubes)",
+      "verdict": "CONFIRMED_WITH_CORRECTIONS",
+      "qubes_threat_model_bucket": "01-in-qubes-threat-model-qsb",
+      "unpatched_in_6_18_64_live": true,
+      "source_and_binary_evidence": [
+        "drivers/net/xen-netback/netback.c:842-881: xenvif_mcast_add() and xenvif_mcast_del() mutate shared vif->fe_mcast_addr and vif->fe_mcast_count with zero locking.",
+        "drivers/net/xen-netback/netback.c:974-996: xenvif_tx_build_gops() dispatches XEN_NETIF_EXTRA_TYPE_MCAST_{ADD,DEL} unconditionally without checking vif->multicast_control (even when request-multicast-control=0).",
+        "drivers/net/xen-netback/interface.c:726: netif_napi_add(queue->vif->dev, &queue->napi, xenvif_poll) registers an independent NAPI instance per queue.",
+        "6.18.64-1.qubes.fc41.x86_64 xen-netback.ko disassembly (xenvif_tx_build_gops.constprop.0 0x3012..0x3101): confirms zero spinlocks, non-atomic addl/subl $1, 0x20(%r14/%rax), and direct __list_add_valid_or_report / __list_del_entry_valid_or_report / kvfree_call_rcu calls.",
+        "Live Qubes OS 4.3.2 sys-firewall & sys-net: both have 2 vCPUs, max_queues=2, multi-queue-max-queues=2, and AppVM personal already uses multi-queue-num-queues=2 (queue-0 and queue-1)."
+      ],
+      "hostile_challenges_and_refutations": [
+        {
+          "challenge": "Do queue-0 and queue-1 TX NAPIs actually run on different CPUs in default 2-vCPU Qubes sys-firewall/sys-net (without irqbalance)?",
+          "result": "IMPORTANT CAVEAT — BYPASSABLE BY GUEST. Live /proc/irq/43..50/effective_affinity_list in sys-firewall shows default split-event-channel guests get q0-tx=CPU0, q0-rx=CPU1, q1-tx=CPU0, q1-rx=CPU1 (serializing both TX NAPIs on CPU0). However, connect_data_rings() (xenbus.c:903-916) lets the guest choose combined single event-channel per queue in its own XenStore frontend directory (/local/domain/<domid>/device/vif/0/queue-{0,1}, permissions n<domid>,r<backend>). With 1 IRQ per queue, select_target_cpu() (events_base.c:1824-1845) deterministically binds queue-0 to CPU0 and queue-1 to CPU1, enabling true cross-CPU concurrent xenvif_poll execution on default 2-vCPU sys-firewall/sys-net without irqbalance."
+        },
+        {
+          "challenge": "Do Qubes kernel hardening options (CONFIG_DEBUG_LIST=y, CONFIG_LIST_HARDENED=y, CONFIG_BUG_ON_DATA_CORRUPTION=y, CONFIG_SLAB_FREELIST_HARDENED=y, CONFIG_PANIC_ON_OOPS=y) block double-free/UAF?",
+          "result": "DOES NOT ELIMINATE MEMORY CORRUPTION (AND TURNS LOST RACES INTO RING-0 PANIC). (1) Same-node concurrent MCAST_DEL: both CPUs can pass __list_del_entry_valid_or_report() before either writes LIST_POISON2, then both invoke kvfree_call_rcu() into distinct per-CPU RCU bulk-free caches (krcp), producing a true cross-CPU kmalloc-64 double-free (sizeof(struct xenvif_mcast_addr)==40 -> kmalloc-64) that bypasses SLUB's same-head double-free check if an allocation intervenes between batches. (2) Adjacent-node concurrent MCAST_DEL(A) + MCAST_DEL(B): both pass __list_del_entry_valid_or_report() cleanly, freeing both nodes while leaving head->next==B (freed) and head->prev==A (freed) -> genuine kmalloc-64 UAF read/write. (3) Any race timing that fails DEBUG_LIST triggers CHECK_DATA_CORRUPTION -> BUG() -> instant kernel panic under CONFIG_PANIC_ON_OOPS=y."
+        },
+        {
+          "challenge": "Does concurrent MCAST_DEL underflowing fe_mcast_count from 0 to 0xFFFFFFFF permanently bypass the 64-entry cap as claimed?",
+          "result": "ARITHMETIC INACCURACY REFUTED (REAL BYPASS EXISTS VIA DIFFERENT PATH). Incrementing 0xFFFFFFFF wraps immediately to 0 on the next MCAST_ADD and stops at 64 again. The actual permanent bypass of '== XEN_NETBK_MCAST_MAX' (allowing ~4.29B unbounded kmalloc-64 allocations) is two concurrent MCAST_ADD calls at fe_mcast_count == 63, both passing '63 == 64' (false) and incrementing 63 -> 64 -> 65, permanently overshooting 64."
+        },
+        {
+          "challenge": "Is dom0 Ring 0 affected in default Qubes OS 4.3.2?",
+          "result": "OVERSTATED FOR BARE-METAL DEFAULT. In standard Qubes OS 4.3.2, dom0 does not host guest VIFs (only sys-firewall, sys-net, sys-whonix, etc. do). The vif-64-0 observed in dom0 on the AWS lab is solely due to nested KVM lacking IOMMU PCI passthrough for sys-net."
+        }
+      ]
+    },
+    {
+      "id": "M4-02",
+      "original_severity": "HIGH",
+      "verified_severity": "MEDIUM (requires compromised stubdomain sys-net-dm/sys-usb-dm or non-default PV/stubdom-less PCI passthrough; deterministic dom0 xenwatch DoS confirmed; claimed sleeping-op lateeoi_list_add heap UAF refuted, extreme micro-race residual only)",
+      "verdict": "PARTIALLY_REFUTED_DOWNGRADED",
+      "qubes_threat_model_bucket": "02-outside-threat-model-worth-fixing (or chained stubdom->dom0 defense-in-depth DoS; NOT a direct sys-net/sys-usb -> dom0 Ring-0 UAF)",
+      "unpatched_in_6_18_64_live": true,
+      "source_and_binary_evidence": [
+        "drivers/xen/xen-pciback/xenbus.c:71-79 and 6.18.64 xen-pciback.ko disassembly (0x3f31 unbind_from_irqhandler BEFORE 0x3f41 flush_work): teardown ordering bug is 100% present verbatim.",
+        "drivers/xen/xen-pciback/xenbus.c:541-555: xen_pcibk_frontend_changed() does allow the xen-pcifront domain to trigger xen_pcibk_disconnect() unilaterally via XenbusStateClosing / XenbusStateClosed.",
+        "drivers/xen/xen-pciback/pciback_ops.c:280-285, 388-407: xen_pcibk_do_op() loops on guest-writable sh_info->flags (_XEN_PCIF_active) with no disconnect flag check and no cond_resched(), then calls notify_remote_via_irq(pdev->evtchn_irq) and xen_pcibk_lateeoi(pdev, 0) without dev_lock.",
+        "drivers/xen/events/events_base.c:313-325, 410-420, 538-544, 565-687, 773-786, 1693-1737: lateeoi_list_add() does not re-check info->evtchn under eoi_list_lock, delayed_free_irq() does not unlink eoi_list before kfree(info), and evtchn_from_irq() (used by notify_remote_via_irq) does not hold rcu_read_lock().",
+        "xen-4.19/tools/libs/light/libxl_pci.c:1535-1538 & qubes-vmm-xen-r4.3/0607-libxl-add-pcidevs-to-stubdomain-earlier.patch: when a stubdomain exists (default for sys-net and sys-usb in Qubes OS 4.3.2), libxl creates backend/pci/<dm_domid>/0 ONLY for the stubdomain (sys-net-dm / sys-usb-dm) and skips libxl__device_pci_add_xenstore() for the HVM guest itself."
+      ],
+      "hostile_challenges_and_refutations": [
+        {
+          "challenge": "Can a compromised sys-net or sys-usb directly reach dom0 xen-pciback in default Qubes OS 4.3.2?",
+          "result": "REFUTED FOR DEFAULT QUBES OS 4.3.2. sys-net and sys-usb run as HVM domains with Linux stubdomains (sys-net-dm, sys-usb-dm). libxl_pci.c:1535-1538 skips creating a xen-pciback XenBus backend for any domain with a stubdomain; xen-pciback in dom0 talks exclusively to xen-pcifront inside sys-net-dm / sys-usb-dm. A compromised sys-net/sys-usb has no XenStore access to backend/pci/<dm_domid>/0 or frontend /local/domain/<dm_domid>/device/pci/0 and cannot write sh_info->flags directly. Reaching xen-pciback in default Qubes requires a prior escape from sys-net/sys-usb into the stubdomain kernel (QEMU + stubdom privesc, matching QSB-080/QSB-116 threat boundaries), or non-default PV/no-stubdom PCI passthrough."
+        },
+        {
+          "challenge": "Can sleeping in xen_pcibk_do_op() (e.g. pm_ctrl_write -> pci_set_power_state) actually reach lateeoi_list_add(info) to cause the claimed dom0 Ring-0 struct irq_info UAF?",
+          "result": "REFUTED FOR THE CLAIMED SLEEPING/NORMAL PATH. xen_pcibk_do_op() calls xen_irq_lateeoi(irq, 0) with spurious=false (delay=0). Inside events_base.c:634-639, lateeoi_list_add(info) is ONLY invoked if info->eoi_time != 0 AND info->irq_epoch == per_cpu(irq_epoch, info->eoi_cpu). Because system_wq is WQ_PERCPU (kernel/workqueue.c:7953), __queue_work() queues op_work onto the SAME CPU A that ran xen_pcibk_handle_event() in hardirq inside xen_evtchn_do_upcall(). CPU A has hardirqs disabled until xen_evtchn_do_upcall() returns and immediately executes __this_cpu_inc(irq_epoch) (events_base.c:1736). Thus CPU A cannot even start op_work until after irq_epoch has incremented, making info->irq_epoch == per_cpu(irq_epoch, A) strictly FALSE! In particular, sleeping for milliseconds in pm_ctrl_write -> pci_set_power_state makes hitting the same irq_epoch impossible. The test_m4_02 userspace model omitted WQ_PERCPU and __this_cpu_inc(irq_epoch). A narrow theoretical residual window exists ONLY if op_work previously ran on CPU B, evtchn IRQ affinity moved to CPU A, a defer_eoi (>2 jiffy event storm) interrupt arrives on CPU A during the ~50ns post-do_unmask window while CPU B still has op_work active so __queue_work() redirects op_work to CPU B's last_pool (workqueue.c:2319-2329), and CPU B finishes a fast non-sleeping op while CPU A is STILL stuck inside xen_evtchn_do_upcall() and CPU C simultaneously runs xen_pcibk_disconnect()."
+        },
+        {
+          "challenge": "Are there ANY confirmed bugs remaining in M4-02?",
+          "result": "YES — TWO REAL BUGS (from compromised stubdomain or PV pcifront): (1) 100% deterministic dom0 xenwatch permanent deadlock: holding _XEN_PCIF_active=1 in sh_info->flags while transitioning to XenbusStateClosing traps xen_pcibk_do_op() in an unbounded loop (no disconnect check) and pins dom0's global xenwatch thread (and xenwatch_mutex) inside flush_work(&pdev->op_work) until the frontend domain is killed. (2) Real teardown race in xen_pcibk_disconnect() + RCU-less read UAF / recycled-IRQ notification in notify_remote_via_irq() (events_base.c:410-420 lacks rcu_read_lock()) if xen_pcibk_do_op() reads pdev->evtchn_irq before line 73 writes -1 and gets preempted during delayed_free_irq(). Both xen-pciback teardown ordering and events_base.c lateeoi/evtchn_from_irq hardening are genuine upstream kernel fixes worth applying."
+        }
+      ]
+    },
+    {
+      "id": "M4-03",
+      "original_severity": "HIGH",
+      "verified_severity": "HIGH (in sys-firewall / sys-net Ring 0; dom0 unaffected in default bare-metal Qubes)",
+      "verdict": "CONFIRMED_WITH_NUANCE",
+      "qubes_threat_model_bucket": "01-in-qubes-threat-model-qsb",
+      "unpatched_in_6_18_64_live": true,
+      "source_and_binary_evidence": [
+        "drivers/net/xen-netback/xenbus.c:398-414 & 440-443: read_xenbus_frontend_xdp() reads guest-controlled dev->otherend/xdp-headroom (on connect OR live via XenbusStateReconfiguring) and clamps only to XEN_NETIF_MAX_XDP_HEADROOM (0x7FFF = 32767), not < XEN_PAGE_SIZE (4096).",
+        "6.18.64-1.qubes.fc41.x86_64 xen-netback.ko disassembly (read_xenbus_frontend_xdp.isra.0 0x48e4..0x48f4): literally compiles to cmp $0x7fff, %ax; cmova %edx, %eax; mov %ax, 0x2a(%rbx). Confirmed unpatched.",
+        "drivers/net/xen-netback/rx.c:355-435, 461-487: xenvif_rx_data_slot() initializes offset = queue->vif->xdp_headroom; xenvif_rx_next_chunk() computes min_t(size_t, frag_len, XEN_PAGE_SIZE - offset); xenvif_rx_skb() loops do { ... } while (pkt.remaining_len > 0 || pkt.extra_count != 0) with no kthread_should_stop() or vif->disabled check.",
+        "drivers/net/xen-netback/interface.c:673-676: xenvif_disconnect_queue() calls kthread_stop_put(queue->task) from xenwatch while holding xenwatch_mutex.",
+        "Live Qubes OS 4.3.2 sys-firewall & sys-net: provides_xdp_headroom=Y, feature-xdp-headroom=1 advertised, and /local/domain/68/device/vif/0/xdp-headroom has permissions (n68,r66) — writable by unprivileged guest personal."
+      ],
+      "hostile_challenges_and_refutations": [
+        {
+          "challenge": "Does Case B (xdp-headroom = 4097..32767) actually cause memory corruption, kernel UB, or an infinite loop?",
+          "result": "OVERSTATED IN M4-03 — CASE B IS HARMLESS PACKET DROP ONLY. In C, XEN_PAGE_SIZE (4096UL) - offset (4097..32767) is well-defined unsigned wraparound (~0UL), not UB. min_t(size_t, frag_len, ~0UL) evaluates to frag_len (further bounded by XEN_PAGE_SIZE - xen_offset_in_page(frag_data) <= 4096). xenvif_rx_copy_add() passes op->dest.offset = 4097..32767 to Xen GNTTABOP_copy, which Xen safely rejects with GNTST_bad_copy_arg; pkt->remaining_len decrements cleanly to 0 and the loop exits. No Ring-0 memory corruption or hang occurs for 4097..32767."
+        },
+        {
+          "challenge": "Does Case A (xdp-headroom == 4096) truly cause an unbreakable Ring-0 infinite loop and permanent xenwatch deadlock?",
+          "result": "100% CONFIRMED. When xdp-headroom == 4096, XEN_PAGE_SIZE - offset == 0 -> chunk_len == 0 -> pkt.remaining_len never decreases on any non-empty RX skb -> xenvif_rx_skb() loops forever inside vifX.Y-qN-guest-rx, invoking gnttab_batch_copy() hypercalls every 64 iterations and wrapping queue->rx.req_cons indefinitely. Because xenvif_rx_skb() never checks kthread_should_stop(), guest disconnect or qvm-kill blocks xenwatch forever in kthread_stop_put(queue->task) holding xenwatch_mutex, permanently wedging all XenBus operations in sys-firewall/sys-net. (Additionally, xdp-headroom == 4095 causes xenvif_update_needed_slots() to severely underestimate required RX ring slots.)"
+        },
+        {
+          "challenge": "Is dom0 affected in default Qubes OS 4.3.2?",
+          "result": "NO on bare-metal default Qubes OS 4.3.2 (only NetVMs sys-firewall / sys-net / sys-whonix host VIFs)."
+        }
+      ]
+    },
+    {
+      "id": "M4-04",
+      "original_severity": "HIGH",
+      "verified_severity": "HIGH (deterministic full kernel panic of sys-firewall / sys-net under Qubes CONFIG_PANIC_ON_OOPS=y; dom0 unaffected in default bare-metal Qubes)",
+      "verdict": "CONFIRMED_WITH_CORRECTION",
+      "qubes_threat_model_bucket": "01-in-qubes-threat-model-qsb",
+      "unpatched_in_6_18_64_live": true,
+      "source_and_binary_evidence": [
+        "drivers/net/xen-netback/interface.c:817-830 & 6.18.64 xen-netback.ko disassembly (xenvif_disconnect_ctrl 0x74da..0x7538): calls xenvif_deinit_hash(vif) ONLY when vif->ctrl_irq != 0.",
+        "drivers/net/xen-netback/hash.c:464-467 & 6.18.64 disassembly (xenvif_deinit_hash 0x87a0..0x87b8): only tail-calls xenvif_flush_hash(); NEVER clears vif->hash.alg, vif->hash.flags, or vif->hash.size.",
+        "drivers/net/xen-netback/hash.c:453-462 & 6.18.64 disassembly (xenvif_init_hash 0x8740..0x8781): executes BUG_ON(vif->hash.cache.count) (ud2 at 0x8781).",
+        "drivers/net/xen-netback/xenbus.c:451-452 & live XenStore: backend sets online=1, so XenbusStateClosed keeps struct xenvif alive across reconnects.",
+        "Live Qubes OS 4.3.2 sys-firewall & sys-net: feature-ctrl-ring=1, hash_cache_size=64, multi-queue-max-queues=2, and /proc/sys/kernel/panic_on_oops=1 (CONFIG_PANIC_ON_OOPS=y in config-qubes)."
+      ],
+      "hostile_challenges_and_refutations": [
+        {
+          "challenge": "Does Step 4 (single IPv4 packet after reconnect without ctrl-ring-ref) actually invoke xenvif_select_queue() and populate vif->hash.cache?",
+          "result": "PRECISION CORRECTION FOUND — STILL EXPLOITABLE BY DEFAULT IN QUBES. In net/core/dev.c:4702-4706 (netdev_core_pick_tx), Linux ONLY calls ops->ndo_select_queue (xenvif_select_queue) when dev->real_num_tx_queues != 1! The standalone model test_m4_04_netback_hash_cache_bugon.c erroneously set vif.num_queues = 1, which would NOT trigger xenvif_select_queue() in a real Linux kernel. Therefore, M4-04 requires multi-queue-num-queues >= 2 on the no-ctrl-ring reconnect step (so 1-vCPU NetVMs with max_queues=1 are NOT affected). However, Qubes OS 4.3.2 sys-firewall and sys-net run with 2 vCPUs (multi-queue-max-queues=2) by default, so any unprivileged guest simply requests multi-queue-num-queues=2 without ctrl-ring-ref, sends/triggers 1 IPv4 packet to populate hash.cache.count >= 1, disconnects (ctrl_irq==0 skips xenvif_deinit_hash()), and reconnects with ctrl-ring-ref -> instant deterministic ud2 BUG_ON -> full Ring-0 kernel panic of sys-firewall/sys-net under CONFIG_PANIC_ON_OOPS=y."
+        },
+        {
+          "challenge": "Is vif->hash.cache.list/lock properly initialized when Step 4 runs without ctrl-ring-ref?",
+          "result": "YES. Step 1 connected WITH ctrl-ring-ref, which ran xenvif_init_hash(vif) and initialized vif->hash.cache.lock and vif->hash.cache.list before Step 2 disconnected. Thus Step 4 operates on a validly initialized cache list and cleanly increments count to >= 1."
+        }
+      ]
+    },
+    {
+      "id": "M4-05",
+      "original_severity": "HIGH (CRITICAL when xen-scsiback is loaded; non-default module in Qubes OS 4.3.2)",
+      "verified_severity": "HIGH upstream Linux when xen-scsiback is active / LOW-NONE in default Qubes OS 4.3.2 (module built but never loaded/used)",
+      "verdict": "CONFIRMED_OUTSIDE_DEFAULT_QUBES",
+      "qubes_threat_model_bucket": "02-outside-threat-model-worth-fixing",
+      "unpatched_in_6_18_64_live": true,
+      "source_and_binary_evidence": [
+        "Live Qubes OS 4.3.2: /lib/modules/6.18.64-1.qubes.fc41.x86_64/kernel/drivers/xen/xen-scsiback.ko exists (CONFIG_XEN_SCSI_BACKEND=m), but is NOT loaded in dom0 or VMs and Qubes OS does not expose PVSCSI devices.",
+        "Sub-bug 1 (ZERO_SIZE_PTR crash) CONFIRMED: drivers/xen/xen-scsiback.c:529-551 & 6.18.64 disassembly (0x117b..0x1197). VSCSIIF_SG_GRANT with seg[0].length==0 yields nr_segments==0 -> kmalloc_array(0, 32) returns ZERO_SIZE_PTR (0x10, non-NULL) -> sg_init_table(0x10, 0) executes sg_mark_end(&sgl[0xFFFFFFFFU]) writing to 0x1FFFFFFFF0 -> instant Ring-0 page-fault OOPS/panic (note: deterministic crash/DoS, not controllable heap corruption).",
+        "Sub-bug 2 (adjacent-page OOB read) CONFIRMED: drivers/xen/xen-scsiback.c:532-537, 579-588. nr_sgl=2 with seg[0]={offset=PAGE_SIZE, length=0}, seg[1]={offset=0, length=8} passes validation (4096+0 <= 4096), sets seg = vaddr(pages[0]) + 4096, and reads 4 bytes (offset, length) from the adjacent physical kernel page in the direct map.",
+        "Sub-bug 3 (ring_req->seg[26] OOB) CONFIRMED WITH DOWNGRADE: drivers/xen/xen-scsiback.c:589-595 & 6.18.64 disassembly (0x137b: cmp $0x1a, %rdx; jae 16a7 -> __ubsan_handle_out_of_bounds). With nr_sgl==26, final iteration advances i_seg to 26 and reads ring_req->seg[26], which aliases ring_req->reserved[0..1] (still inside sizeof(struct vscsiif_request)), and the resulting seg pointer is never dereferenced because the loop exits. With CONFIG_UBSAN_BOUNDS_STRICT=y and CONFIG_UBSAN_TRAP=n, this produces a kernel UBSAN warning splat, NOT memory corruption or a crash.",
+        "Sub-bug 4 (shared-page double-fetch) CONFIRMED IN 6.18.64 MACHINE CODE: drivers/xen/xen-scsiback.c:586-587 & 6.18.64 disassembly: 0x1314 movzwl 0x6(%rbx), %edi loads seg->length into sg->length (validated at 0x13b6..0x13cd), then 0x1336 movzwl -0x2(%rbx), %edx reloads seg->length a SECOND time directly from the guest-writable indirect grant page and adds it unchecked to pending_req->data_len (0x18(%r12)), creating a se_cmd->data_length vs scatterlist length mismatch passed into LIO/TCM target core.",
+        "Sub-bug 5 (scsiback_disconnect UAF) CONFIRMED: drivers/xen/xen-scsiback.c:605-613, 1218-1232, 1269-1282 & 6.18.64 disassembly (0x792..0x83f wait_event BEFORE 0x79f unbind_from_irqhandler BEFORE 0x7cd xenbus_unmap_ring_vfree). Guest-triggerable via XenbusStateClosing / XenbusStateUnknown: an IRQ arriving between nr_unreplied_reqs==0 check and unbind submits an async TCM command whose completion scsiback_cmd_done() writes to unmapped info->ring.sring and UAFs freed struct vscsibk_info."
+      ],
+      "hostile_challenges_and_refutations": [
+        {
+          "challenge": "Is M4-05 reachable in default Qubes OS 4.3.2?",
+          "result": "NO. xen-scsiback is built as a module (=m) but never loaded or configured in Qubes OS 4.3.2. Correctly classified outside default Qubes OS threat model (non-QSB), though sub-bugs 1, 2, 4, and 5 are genuine upstream Linux kernel security bugs."
+        },
+        {
+          "challenge": "Are all 5 sub-bugs actually memory corruption?",
+          "result": "NO — OVERSTATED FOR SUB-BUGS 1 AND 3. Sub-bug 1 is a deterministic invalid-address page-fault DoS (0x1FFFFFFFF0), not heap corruption. Sub-bug 3 is an interior-of-struct array bounds read into reserved[] with no crash under Qubes kernel config (UBSAN warning only). Sub-bugs 2 (adjacent-page OOB read), 4 (double-fetch causing TCM data_len/sgl mismatch), and 5 (teardown UAF + unmapped vmap write) are genuine memory-safety vulnerabilities."
+        }
+      ]
+    }
+  ]
+}

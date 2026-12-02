@@ -1,0 +1,202 @@
+{
+  "verification_id": "v-w2-qstub",
+  "date": "2026-12-02",
+  "role": "Hostile Adversarial Verifier",
+  "source_report": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-3-qemu-stubdom/result.json",
+  "environment_inspected": {
+    "live_dom0_rpms": [
+      "xen-hvm-stubdom-linux-4.3.4-1.fc41.x86_64",
+      "xen-hvm-stubdom-linux-full-4.3.4-1.fc41.x86_64",
+      "xen-hypervisor-4.19.6-6.fc41.x86_64"
+    ],
+    "live_stubdom_qemu_version": "9.0.2 (verified against upstream QEMU tag v9.0.2 + qubes-vmm-xen-stubdom-linux tag v4.3.4 patch series and gui-agent commit 397b35c)",
+    "upstream_stubdom_src": "qubes-vmm-xen-stubdom-linux 4.4.0 (QEMU 11.1.3 + gui-agent 766724f + Patch 0003)",
+    "upstream_qemu_src": "/srv/qubes-lab/tcb/qemu-xen (11.1.92 commit 9cda597)",
+    "live_dom0_logs_checked_readonly": [
+      "/var/log/xen/console/guest-sys-net-dm.log",
+      "/var/log/xen/console/guest-sys-usb-dm.log",
+      "/var/log/xen/console/guest-sys-net.log",
+      "/var/log/xen/console/guest-sys-usb.log",
+      "xenstore-ls /local/domain/{2,65}",
+      "qvm-prefs sys-net / sys-usb",
+      "qvm-volume info sys-net:root"
+    ]
+  },
+  "summary_counts": {
+    "confirmed_qsb_grade_high": 2,
+    "confirmed_bug_partially_refuted_reachability": 1,
+    "confirmed_bug_downgraded_non_qsb": 1,
+    "refuted_guest_reachability_downgraded_low_non_qsb": 1,
+    "fully_false_positive": 0
+  },
+  "verdicts": [
+    {
+      "id": "QSTUB-01",
+      "claimed_severity": "HIGH",
+      "verified_severity": "HIGH",
+      "verdict": "CONFIRMED_WITH_TRIGGER_CORRECTION_FOR_QEMU_9_0_2",
+      "qsb_eligible": true,
+      "threat_model_placement": "01-in-qubes-threat-model-qsb",
+      "affected_live_qubes_4_3_2_qemu_9_0_2": true,
+      "affected_upstream_qemu_11_1_x": true,
+      "technical_verification": {
+        "bug_confirmed": true,
+        "verbatim_evidence": [
+          "QEMU v9.0.2 & 11.1.92 hw/i386/xen/xen-hvm.c: get_physmapping() ignores size and checks range_covers_byte(physmap->start_addr, physmap->size, start_addr).",
+          "QEMU v9.0.2 & 11.1.92 hw/i386/xen/xen-hvm.c: xen_sync_dirty_bitmap() allocates global dirty_bitmap = g_new(unsigned long, bitmap_size) once when log_for_dirtybit == NULL, never tracks its allocated capacity, and never reallocates on subsequent calls matching the same XenPhysmap pointer.",
+          "Xen 4.19 xen/arch/x86/mm/hap/hap.c:49-130 + tools/libs/devicemodel/core.c:486-503: xendevicemodel_track_dirty_vram() passes (dirty_bitmap, (nr + 7) / 8) and hap_track_dirty_vram() copies DIV_ROUND_UP(nr_frames, 8) bytes (0xff initially, then guest-controlled per-page dirty bits on subsequent refreshes) directly into dirty_bitmap.",
+          "Live sys-net / sys-usb boot logs (/var/log/xen/console/guest-sys-net.log) confirm nomodeset, rd.plymouth.enable=0, plymouth.enable=0, Console: colour VGA+ 80x25; vga_draw_text() never calls memory_region_sync_dirty_bitmap(), and region_add never calls xen_log_start(). Thus log_for_dirtybit remains NULL at runtime in default sys-net-dm and sys-usb-dm.",
+          "qubes-gui.c:453-456 + ui/console.c:99-144 confirm dpy_refresh timer (qubesgui_pv_refresh -> qemu_console_hw_update -> vga_update_display) fires every 30ms unconditionally even when no GUI viewer (qubes-guid) is connected."
+        ],
+        "refutations_and_corrections": [
+          "CRITICAL CORRECTION FOR LIVE QUBES 4.3.2 (QEMU 9.0.2): Wave-2 claimed Step 1 (disabling VGA PCI_COMMAND_MEMORY clears log_for_dirtybit) works on QEMU 9.0.2. That step FAILS on QEMU 9.0.2 because v9.0.2 arch_xen_set_memory() has 'if (log_dirty != add) return;' WITHOUT the '&& !(section->mr == framebuffer && start_addr > 0xbffff)' exception added in later QEMU (present in 11.1.3/11.1.92). Since standard VGA enables DIRTY_MEMORY_VGA permanently and never calls vga_dirty_log_stop(), xen_remove_from_physmap() is completely unreachable for s->vram on QEMU 9.0.2. Consequently, on QEMU 9.0.2, graphical HVMs that already ran vga_draw_graphic(!full_update) before attacker execution CANNOT reset log_for_dirtybit to NULL via PCI_COMMAND_MEMORY.",
+          "HOWEVER, on live Qubes 4.3.2 sys-net-dm and sys-usb-dm (and all default text-mode/nomodeset Linux HVMs), log_for_dirtybit IS STILL NULL at runtime, making exploitation EVEN SIMPLER on QEMU 9.0.2: moving any 4 KiB PCI MMIO BAR (e.g., usb-ehci BAR 0 or VGA BAR 2 vga.mmio) to vga_bar0 + 0x1000 splits s->vram into FR1=[0xf1000000, 0xf1001000) (1 page) and FR2=[0xf1002000, 0xf2000000) (4094 pages) while physmap_boot (16 MiB) stays intact (since 9.0.2 ignores region_del). Switching VGA to GMODE_GRAPH triggers memory_region_sync_dirty_bitmap(&s->vram): in ONE FOR_EACH_FLAT_RANGE loop, FR1 allocates an 8-byte dirty_bitmap bound to physmap_boot, and immediately FR2 matches the same physmap_boot == log_for_dirtybit and calls xen_track_dirty_vram(..., 4094, dirty_bitmap) -> 512 bytes written into 8-byte heap buffer (504-byte heap buffer overflow write + 504-byte heap over-read), without even needing PCI_COMMAND_MEMORY toggle or XENMEM_decrease_reservation.",
+          "On upstream QEMU 11.1.3 / 11.1.92 (Qubes 4.4.0), arch_xen_set_memory() includes the framebuffer exception, so Wave-2 full chain (PCI_COMMAND_MEMORY toggle + BAR overlap + XENMEM_decrease_reservation -> -EACCES in xenmem_add_to_physmap_one + un-overlap) works on ALL HVMs including already-graphical/Windows HVMs."
+        ],
+        "patch_review": "Wave-2 Patch 01 is sound (tracks dirty_bitmap_size, reallocates with g_new0 when bitmap_size > dirty_bitmap_size, zeros dirty_bitmap[bitmap_size - 1] before xen_track_dirty_vram to prevent uninitialized trailing bits, removes failed physmap on relocate_memory error)."
+      }
+    },
+    {
+      "id": "QSTUB-02",
+      "claimed_severity": "HIGH",
+      "verified_severity": "MEDIUM-HIGH (CONDITIONAL IN QUBES 4.3.2; HIGH UPSTREAM)",
+      "verdict": "CONFIRMED_BUG_REFUTED_ON_DEFAULT_SYS_NET_SYS_USB_REACHABILITY",
+      "qsb_eligible": false,
+      "qsb_note": "Real HIGH-severity QEMU/Xen memory corruption bug, but NOT reachable in default Qubes OS 4.3.2 sys-net/sys-usb or default dom0-kernel Linux HVMs because early Linux kernel boot unplugs lsi53c895a at t=0.000000s. Reachable only in non-unplugging HVMs (e.g., Windows/BSD/in-VM-kernel Standalone HVMs) that have a read-only non-CDROM disk or sd* disk attached, or HVMs configured with xen_emul_unplug=never.",
+      "threat_model_placement": "01-in-qubes-threat-model-qsb (ONLY for non-unplugging HVMs with SCSI/RO disks & upstream Xen+QEMU) / 02-outside-threat-model-worth-fixing (for default sys-net/sys-usb)",
+      "affected_live_qubes_4_3_2_qemu_9_0_2": true,
+      "affected_default_sys_net_sys_usb_at_runtime": false,
+      "affected_upstream_qemu_11_1_x": true,
+      "technical_verification": {
+        "bug_confirmed": true,
+        "verbatim_evidence": [
+          "BOTH QEMU v9.0.2 and 11.1.3 hw/scsi/lsi53c895a.c implement LSI_DMODE_DIOM (0x10) in lsi_mem_write() (lines 461-470), calling address_space_write(&s->pci_io_as, addr, MEMTXATTRS_UNSPECIFIED, buf, len). Register 0x38 (DMODE) is directly guest-writable (line 2046).",
+          "SCRIPTS Memory Move (case 3, bit 29 == 0) invokes lsi_memcpy(s, dest=0x10, src, count=2) -> address_space_write(&s->pci_io_as, 0x10, ..., {0x01, 0x00}, 2) -> xen-platform platform_fixed_ioport_writew(0, UNPLUG_IDE_SCSI_DISKS).",
+          "MemReentrancyGuard (system/memory.c access_with_adjusted_size) is per-device (mr->dev->mem_reentrancy_guard); targeting xen-platform (PCIXenPlatformState) completely bypasses LSIState's guard.",
+          "xen_platform.c:244-248 unplug_disks() matches PCI_CLASS_STORAGE_SCSI (lsi53c895a) and synchronously calls object_unparent(OBJECT(d)) -> device_unparent() -> qdev_unrealize() -> pci_qdev_unrealize() -> lsi_scsi_exit() (destroys &s->pci_io_as and timer_free(s->scripts_timer) without NULLing it or stopping SCRIPTS) + do_pci_unregister_device() (frees d->config and destroys bus_master_as) + NULLs dev->parent_bus.",
+          "EXTRA SEVERITY IN QEMU v9.0.2: Unlike QEMU 11.1.3, v9.0.2 lsi_execute_script() does NOT even hold object_ref(s) / object_unref(s) around execution! If entered via lsi_scripts_timer_cb, object_unparent() synchronously frees LSIState *s itself while lsi_execute_script() is still on the stack."
+        ],
+        "refutations_and_corrections": [
+          "MAJOR REACHABILITY REFUTATION ON LIVE QUBES OS 4.3.2 (sys-net-dm & sys-usb-dm): Wave-2 claimed lsi53c895a is reachable on sys-net-dm, sys-usb-dm, and all default Qubes 4.3.2 HVMs with xvdd. Live dom0 console logs (/var/log/xen/console/guest-sys-net.log and guest-sys-usb.log) PROVE THIS FALSE AT RUNTIME: while Qubes Xen Patch 1008 (1008-libxl-Force-emulating-readonly-disks-as-SCSI.patch) does launch QEMU with '-device lsi53c895a' due to readonly xvdd (modules.img), the dom0-supplied Linux kernel (6.18.64-1.fc41) runs xen_unplug_emulated_devices() at t=0.000000s (BEFORE initramfs, rootfs, network, or USB), logging 'platform_pci_unplug: Blkfront and the Xen platform PCI driver have been compiled for this kernel: unplug emulated disks.' and writing UNPLUG_IDE_SCSI_DISKS to port 0x10.",
+          "PCI bus enumeration in guest-sys-net.log and guest-sys-usb.log confirms slot 0000:00:03.0 (lsi53c895a) is ALREADY DESTROYED AND ABSENT (devices jump from 00:02.0 xen-platform directly to 00:04.0 VGA). Because sys-net and sys-usb boot a dom0-controlled kernel and kernelopts, even full root/kernel compromise inside sys-net or sys-usb cannot reach lsi53c895a (even across reboot).",
+          "Furthermore, for kernel='' HVMs (Windows / Standalone Linux HVMs), xvdd (modules.img) is NOT attached and root is rw=True (verified via qvm-volume info), so lsi53c895a is ONLY present if an additional read-only non-CDROM block device (--ro) or sd* disk is explicitly attached (or admin manually sets xen_emul_unplug=never on a dom0-kernel HVM)."
+        ],
+        "patch_review": "Wave-2 Patch 02 has TWO gaps: (1) Backporting to QEMU 9.0.2 MUST also add object_ref(s)/object_unref(s) to lsi_execute_script(), otherwise checking DEVICE(s)->realized after lsi_mem_write() is still a UAF on freed LSIState *s when triggered from scripts_timer; (2) lsi_do_dma() (out==0) also calls lsi_mem_write() and should likewise check DEVICE(s)->realized before continuing."
+      }
+    },
+    {
+      "id": "QSTUB-03",
+      "claimed_severity": "HIGH",
+      "verified_severity": "HIGH",
+      "verdict": "CONFIRMED_WITH_PATCH0003_VERSION_CORRECTION",
+      "qsb_eligible": true,
+      "threat_model_placement": "01-in-qubes-threat-model-qsb",
+      "affected_live_qubes_4_3_2_qemu_9_0_2": true,
+      "affected_upstream_qemu_11_1_x": true,
+      "technical_verification": {
+        "bug_confirmed": true,
+        "verbatim_evidence": [
+          "BOTH QEMU v9.0.2 and 11.1.92 hw/xen/xen-mapcache.c: xen_map_cache_unlocked() chains a second MapCacheEntry (entry1, distinct vaddr_base) with identical (paddr_index, size) when entry0 is locked and fails test_bits() for a newly populated page in the same 1 MiB bucket.",
+          "BOTH QEMU v9.0.2 and 11.1.92 xen_invalidate_map_cache_entry_unlocked() and xen_ram_addr_from_mapcache[_single]() search the bucket chain matching ONLY (entry->paddr_index == paddr_index && entry->size == size), completely ignoring whether ptr/buffer lies within [entry->vaddr_base, entry->vaddr_base + entry->size).",
+          "CONCRETE GUEST TRIGGER ON LIVE sys-net-dm & sys-usb-dm CONFIRMED: usb-ehci (00:05.0) + usb-tablet (bus=ehci.0) are enabled and present at runtime in sys-net-dm and sys-usb-dm. In hw/usb/hcd-ehci.c:1384,1300-1302 + hw/usb/dev-hid.c:668-670, an Interrupt IN qTD to usb-tablet ep 1 calls usb_packet_map() -> dma_memory_map() -> xen_map_cache(..., lock=1, dma=true), receives USB_RET_NAK, and returns WITHOUT unmapping — holding entry0->lock >= 1 indefinitely while guest continues executing! Because ehci_find_queue_by_qh() keys by qhaddr, guest can unpopulate page P1 via XENMEM_decrease_reservation, hold P0 locked via QH #1 (entry0: bit P0=1, P1=0, lock=1), repopulate P1 via XENMEM_populate_physmap, and submit QH #2 (e.g. ep 0 GET_DESCRIPTOR completing immediately) on P1 -> chains entry1 at entry0->next with same (paddr_index, 1 MiB) and distinct vaddr_base.",
+          "EXTRA VERIFIED INTERACTION IN address_space_unmap() (system/physmem.c:3779 -> qemu_ram_block_from_host -> xen_ram_addr_from_mapcache): When QH #2 unmaps entry1->vaddr_base + 0x1000, xen_ram_addr_from_mapcache() matches entry0 and computes raddr = (paddr_index << 20) + (entry1->vaddr_base + 0x1000 - entry0->vaddr_base). Because Linux mmap allocates top-down (entry1->vaddr_base == entry0->vaddr_base - 0x100000), picking paddr_index < 2 causes immediate qemu_get_ram_block() abort() (instant DoS), whereas picking paddr_index >= 2 (e.g., 2 MiB) yields a valid in-range raddr (0x101000), marking the wrong page dirty and proceeding directly into xen_invalidate_map_cache_entry()!",
+          "xen_invalidate_map_cache[_single]() in BOTH v9.0.2 (line 519) and 11.1.92 (line 687) only iterates bucket heads &mc->entry[i] and never walks entry->next."
+        ],
+        "refutations_and_corrections": [
+          "FACTUAL VERSION CORRECTION ON QUBES PATCH 0003: Wave-2 implied Patch 0003 (0003-xen-mapcache-Keep-released-DMA-mappings-cached.patch) applies to Qubes 4.3.2 / is required for the uint32_t lock underflow. Checking qubes-vmm-xen-stubdom-linux tags v4.3.4 and v4.3.5 proves Patch 0003 is NOT in Qubes OS 4.3.2 (it was added Nov 25 2026 on master for v4.4.0 / QEMU 11.1.3).",
+          "HOWEVER, LIVE QUBES OS 4.3.2 (QEMU 9.0.2 WITHOUT PATCH 0003) IS STILL FULLY VULNERABLE TO BOTH UAF AND uint32_t LOCK UNDERFLOW! Why: QEMU v9.0.2 xen_invalidate_map_cache_entry_unlocked() line 461 has 'if (entry->lock > 0 || pentry == NULL) return;' — keeping bucket-head entry0 cached at lock == 0! Therefore: (a) Unmapping entry1 first drops entry0->lock from 1 to 0 while QH #1 still holds entry0->vaddr_base; a subsequent lock=0 access to an unmapped-in-entry0 page P2 in the same bucket triggers xen_remap_bucket(entry0) -> munmap(entry0->vaddr_base, 1 MiB) while QH #1 still holds the pointer (FOREIGN-MAPPING UAF IN LIVE QUBES 4.3.2!). (b) Unmapping entry0 first (lock 1 -> 0, kept at bucket head) and then entry1 matches entry0 again and underflows entry0->lock from 0 to UINT32_MAX (0xffffffff) even without Patch 0003!"
+        ],
+        "patch_review": "Wave-2 Patch 03 cleanly fixes all three issues (checks buffer/ptr within [entry->vaddr_base, entry->vaddr_base + entry->size), asserts entry->lock > 0, and walks entry->next in xen_invalidate_map_cache_single). Minor note: xen_invalidate_map_cache_single() should also handle XEN_MAPCACHE_ENTRY_GRANT via xengnttab_unmap() if ever present, and xen_replace_cache_entry_unlocked() similarly ignores vaddr_base (migration path)."
+      }
+    },
+    {
+      "id": "QSTUB-04",
+      "claimed_severity": "HIGH",
+      "verified_severity": "LOW (DEFENSE-IN-DEPTH / HARDENING ONLY)",
+      "verdict": "REFUTED_AS_RUNTIME_GUEST_EXPLOITABLE_DOWNGRADED_TO_LOW",
+      "qsb_eligible": false,
+      "threat_model_placement": "02-outside-threat-model-worth-fixing",
+      "affected_live_qubes_4_3_2_qemu_9_0_2": true,
+      "affected_by_untrusted_guest_at_runtime": false,
+      "affected_upstream_qemu_11_1_x": true,
+      "technical_verification": {
+        "bug_confirmed": true,
+        "verbatim_evidence": [
+          "hw/xen/xen_pt_config_init.c:2067,2087,2106 + hw/xen/xen_pt.c:732,755,877,986: xen_pt_config_delete() calls g_free(s->msi) without setting s->msi = NULL (and does not clear s->msix). On xen_pt_config_init() error, xen_pt_config_delete(s) is called inside xen_pt_config_init(), then xen_pt_realize() jumps to err_out: -> xen_pt_destroy(d), which calls xen_pt_msi_disable(s) (heap UAF) and xen_pt_config_delete(s) a second time (heap double-free of s->msi + assert abort on second memory_region_del_subregion if s->msix != NULL).",
+          "hw/xen/xen_pt_msi.c:564,615: xen_pt_msix_init() calls memory_region_init_io(&msix->mmio, OBJECT(s), ...) (adding QOM child to OBJECT(s)) before xen_host_pci_get_long(); error_out: calls g_free(s->msix) without unparenting &msix->mmio -> QOM finalize UAF.",
+          "hw/xen/xen_pt_msi.c:575-577: unchecked 3-bit BIR (0..7) indexes 6-element io_regions[] / s->bar[].",
+          "hw/xen/xen_pt_config_init.c:869-891 (dead store overwriting XEN_PT_INVALID_REG), 1823-1870 (unbounded physical cap list walk), hw/xen/xen_pt.c:125-141 (offset 0x28 misclassified as PCI_ROM_SLOT)."
+        ],
+        "refutations_and_corrections": [
+          "CRITICAL THREAT-MODEL REFUTATION: NONE of the memory-safety bugs in QSTUB-04 are triggerable by an untrusted HVM guest at runtime! Full grep of hw/xen/xen_pt*.c proves xen_pt_config_init(), xen_pt_msix_init(), xen_pt_ptr_reg_init(), and xen_pt_destroy() execute ONLY during xen_pt_realize() / device attach-detach initiated by dom0, reading physical PCI hardware config space from sysfs (/sys/bus/pci/devices/.../config via dom0 xen-pciback -> stubdom xen-pcifront). There is no guest-triggered PCI reset or runtime path into xen_pt_config_init() or xen_pt_destroy().",
+          "The ONLY guest-reachable function in QSTUB-04 is xen_pt_bar_offset_to_index(0x28) via xen_pt_pci_write_config() (xen_pt.c:268), which has ZERO memory-safety impact (it only prints a harmless XEN_PT_WARN log message).",
+          "QUBES PATCH 0006 ELIMINATES /dev/mem PATHS ON LIVE QUBES 4.3.2: Patch 0006 (0006-Do-not-access-dev-mem-in-MSI-X-PCI-passthrough-on-Xe.patch) skips open('/dev/mem') and mmap() completely whenever XENFEAT_dm_msix_all_writes is set (true on Xen 4.19 in Qubes 4.3.2). Thus msix->phys_iomem_base is ALWAYS NULL on Qubes 4.3.2: the misaligned munmap() in xen_pt_msix_unmap() is 100% dead code, and the /dev/mem failure trigger for the &msix->mmio QOM UAF is eliminated (only a sysfs pread failure on PCI_MSIX_TABLE during realization can reach error_out:).",
+          "Even with a malicious physical PCI device presenting broken hardware capabilities during attachment, impact is limited to initialization failure / stubdom crash at device attach time. Wave-2 HIGH rating is inflated; true rating is LOW (defense-in-depth hardening, outside guest threat model, non-QSB)."
+        ],
+        "patch_review": "Wave-2 Patch 04 is clean and worth submitting upstream to QEMU for error-path memory safety hardening."
+      }
+    },
+    {
+      "id": "QSTUB-05",
+      "claimed_severity": "MEDIUM-HIGH",
+      "verified_severity": "LOW-MEDIUM (NON-QSB; HARDENING / SELF-DOS)",
+      "verdict": "CONFIRMED_BUGS_SEVERITY_DOWNGRADED_AND_PATCH_GAP_FOUND",
+      "qsb_eligible": false,
+      "threat_model_placement": "02-outside-threat-model-worth-fixing",
+      "affected_live_qubes_4_3_2_qemu_9_0_2": true,
+      "affected_upstream_qemu_11_1_x": true,
+      "technical_verification": {
+        "bug_confirmed": true,
+        "verbatim_evidence": [
+          "BOTH live Qubes 4.3.2 (gui-agent commit 397b35c) and 4.4.0 (commit 766724f) gui-common/double-buffer.c:34-42: double_buffer_init() allocates a fresh 8192-byte buffer (leaking old buffer) and sets buffer_size = 8192 without resetting static data_offset or data_count.",
+          "gui-agent-qemu/qubes-gui.c:453-466 (397b35c) / 475-488 (766724f): on viewer disconnect (!libvchan_is_open), qubesgui_message_handler() calls peer_server_init(0, 6000) -> double_buffer_init(). If buffered output remained (data_count > 0) before disconnect, the next double_buffer_append() on viewer reconnect performs memcpy(newbuf, buffer + data_offset, data_count) past the 8 KiB chunk (heap OOB read / SIGSEGV) or sends uninitialized malloc() heap bytes over vchan.",
+          "Live Qubes 4.3.2 Patch 0004 (ui/console.c:1581-1583) and 4.4.0 Patch 0004 (ui/display-surface.c:50-51): both execute 'data = qubesgui_alloc_surface_data(width, height, &surface->xen_refs); assert(data != NULL);'. With VBE BPP=4, XRES=16000, YRES=2097 (linelength=8000, maxy=16777216/8000=2097), qubesgui_alloc_surface_data() requests 16000*2097*4 = 128 MiB (32,768 Xen grant pages), exceeding the 144 MiB stubdom's ~102 MiB available RAM and grant limit, causing xengntshr_share_pages() to return NULL and hitting assert(data != NULL) -> stubdom SIGABRT.",
+          "send_wmname() and send_wmhints() leave stack struct bytes uninitialized; handle_motion() dereferences qs->surface without NULL check; write_data(qs->vchan, NULL, 0) passes NULL to memcpy(..., NULL, 0) (C UB)."
+        ],
+        "refutations_and_corrections": [
+          "THREAT-MODEL SEVERITY DOWNGRADE (MEDIUM-HIGH -> LOW-MEDIUM, NON-QSB): (1) In the double_buffer_init() reconnect bug, leaked heap bytes (and uninitialized send_wmname/send_wmhints stack bytes) are transmitted ONLY over vchan to the MORE-PRIVILEGED GUI domain (dom0/sys-gui qubes-guid), NEVER to the untrusted HVM guest! Moreover, default sys-net/sys-usb have no qubes-guid viewer attached unless debug console is opened, and viewer disconnect/reconnect is admin/dom0-initiated. Worst guest-induced consequence is self-stubdom SIGSEGV (self-DoS) or protocol framing error to dom0 qubes-guid. (2) VBE 4bpp grant exhaustion is purely a self-stubdom DoS (an HVM guest can already halt/poweroff itself via ACPI/triple fault) — NOT a privilege escalation or isolation breach.",
+          "FACTUAL CORRECTION ON VBE DOUBLE-WIDTH (256 MiB -> 128 MiB): Wave-2 claimed guest can combine VBE BPP=4 (16000x2097) with VGA double-width (disp_width=32000 -> 256 MiB / 65,536 pages). REFUTED IN hw/display/vga.c:138-141,669: when vbe_enabled(s) is true, sr(s, VGA_SEQ_CLOCK_MODE) reads s->sr_vbe[1] (NOT guest-writable s->sr[1]), and vbe_update_vgaregs() explicitly clears bit 3 (s->sr_vbe[VGA_SEQ_CLOCK_MODE] &= ~8). Thus max disp_width is 16000 (128 MiB / 32,768 pages), NOT 32000 (256 MiB) — though 128 MiB STILL deterministically fails allocation and triggers assert(data != NULL) in a 144 MiB stubdom (102 MiB free RAM).",
+          "ADDITIONAL NOTE ON LIVE QUBES 4.3.2 (397b35c): qubesgui_free_image_data() does not even exist in commit 397b35c (added later in e859d11), so repeated mode switches in 4.3.2 leak grant pages until xengntshr_share_pages() returns NULL and hits assert(data != NULL) even at small resolutions."
+        ],
+        "patch_review": "BUG FOUND IN WAVE-2 PATCH 05: Wave-2 Patch 05 caps qubesgui_alloc_surface_data() at 64 MiB and returns NULL when exceeded — BUT Patch 0004 (ui/display-surface.c / ui/console.c) immediately executes 'assert(data != NULL);'! So Wave-2 Patch 05 STILL crashes the stubdomain with SIGABRT on >64 MiB VBE modes! Preventing the stubdom abort requires clamping dimensions in VGA/display-surface creation or handling NULL return gracefully without assert(). The double-buffer.c fix (free + reset data_offset=0, data_count=0 + size validation) IS solid and fixes the heap OOB read on reconnect."
+      }
+    }
+  ],
+  "ranked_real_findings_after_adversarial_audit": [
+    {
+      "rank": 1,
+      "id": "QSTUB-01",
+      "verified_severity": "HIGH",
+      "qsb_eligible": true,
+      "summary": "Deterministic 504-byte guest-triggered heap buffer overflow write in xen_sync_dirty_bitmap() on live Qubes OS 4.3.2 sys-net-dm & sys-usb-dm (QEMU 9.0.2, via single-pass BAR overlap while log_for_dirtybit==NULL) and on ALL HVMs in QEMU 11.1.x."
+    },
+    {
+      "rank": 2,
+      "id": "QSTUB-03",
+      "verified_severity": "HIGH",
+      "qsb_eligible": true,
+      "summary": "Guest-triggered xen-mapcache foreign-mapping munmap UAF, wrong-page translation / abort in address_space_unmap(), and uint32_t lock underflow on live Qubes OS 4.3.2 sys-net-dm & sys-usb-dm (QEMU 9.0.2, even without Patch 0003) and QEMU 11.1.x via usb-ehci + usb-tablet USB_RET_NAK."
+    },
+    {
+      "rank": 3,
+      "id": "QSTUB-02",
+      "verified_severity": "MEDIUM-HIGH (CONDITIONAL IN QUBES; HIGH UPSTREAM)",
+      "qsb_eligible": false,
+      "summary": "Real synchronous reentrant heap UAF in lsi53c895a + xen-platform (worse in QEMU 9.0.2 due to missing object_ref(s)), BUT unreachable in default Qubes 4.3.2 sys-net/sys-usb because dom0 Linux kernel unplugs lsi53c895a at t=0.000000s. Exploitable only in non-unplugging HVMs with a readonly/SCSI disk attached (and upstream Xen+QEMU)."
+    },
+    {
+      "rank": 4,
+      "id": "QSTUB-05",
+      "verified_severity": "LOW-MEDIUM (NON-QSB)",
+      "qsb_eligible": false,
+      "summary": "Real double_buffer_init() heap OOB read / uninitialized heap disclosure on viewer reconnect (only leaks to more-privileged dom0/sys-gui) + real 128 MiB VBE 4bpp self-stubdom assert abort (double-width 256 MiB claim refuted; Patch 05 still hits assert(data != NULL))."
+    },
+    {
+      "rank": 5,
+      "id": "QSTUB-04",
+      "verified_severity": "LOW (NON-QSB / OUTSIDE GUEST THREAT MODEL)",
+      "qsb_eligible": false,
+      "summary": "Real xen_pt_realize() error-path s->msi UAF/double-free and &msix->mmio QOM UAF, BUT 100% unreachable by an untrusted HVM guest at runtime (init/hardware-config-space only, and Qubes Patch 0006 eliminates /dev/mem paths on Xen 4.19)."
+    }
+  ]
+}

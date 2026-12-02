@@ -1,0 +1,159 @@
+{
+  "run_id": "2026-12-02-mc-hunt-w2/w2-5-dom0-c-binaries",
+  "audit_methodology": "Deep line-by-line static source-code security audit of upstream C/Python/shell components across dom0, inter-VM (untrusted -> vault/work), and reverse GUI (sys-gui -> guest) trust boundaries, with minimal defensive remediation patches. Live Qubes OS 4.3.2 dom0 RPM versions were queried read-only to confirm bugs remain unpatched in both latest upstream HEAD and live 4.3.2. Per defensive-analysis safety constraints, no crash-inducing PoC inputs, exploit payloads, or libFuzzer crash-harvesting harnesses were generated or executed.",
+  "audited_versions": {
+    "upstream_sources": {
+      "qubes-linux-utils": "4.3.19",
+      "qubes-core-qrexec": "4.4.2",
+      "qubes-gui-daemon": "4.4.0",
+      "qubes-gui-agent-linux": "4.4.2",
+      "qubes-core-admin-linux": "4.4.1",
+      "qubes-core-agent-linux": "4.4.2",
+      "qubes-fwupd": "2.0.16",
+      "qubes-app-linux-split-gpg": "2.0.88",
+      "qubes-app-linux-pdf-converter": "2.2.1",
+      "qubes-app-linux-img-converter": "1.2.19",
+      "xen-libxenstore": "xen-4.19 (tools/libs/store/xs.c)",
+      "xen-libxenvchan": "xen-4.19 (tools/libs/vchan/{init,io}.c)"
+    },
+    "live_dom0_rpms": {
+      "qubes-gui-daemon": "4.3.18-1.fc41.x86_64",
+      "qubes-core-qrexec": "4.3.15-1.fc41.x86_64",
+      "qubes-core-qrexec-dom0": "4.3.15-1.fc41.x86_64",
+      "qubes-core-qrexec-libs": "4.3.15-1.fc41.x86_64",
+      "qubes-utils": "4.3.19-1.fc41.x86_64",
+      "qubes-core-dom0-linux": "4.3.26-1.fc41.x86_64",
+      "xen-libs": "4.19.6-6.fc41.x86_64"
+    }
+  },
+  "findings": [
+    {
+      "id": "W2-5-01",
+      "severity": "HIGH",
+      "verification_status": "static_verified_no_crash_poc",
+      "threat_model_boundary": "sys-gui (compromised GUI domain) -> vault/work guest (qubes-gui agent)",
+      "qsb_eligibility_note": "Applies to disaggregated GUI domain (sys-gui / sys-gui-gpu / sys-gui-vnc) deployments where the GUI domain is less trusted than target qubes such as vault. In default dom0-GUI deployments, dom0 is already more trusted than guests.",
+      "component": "qubes-gui-agent-linux (4.4.2)",
+      "files": [
+        "qubes-gui-agent-linux/gui-agent/vmside.c:2628-2651",
+        "qubes-gui-agent-linux/gui-agent/vmside.c:2766-2768",
+        "qubes-gui-agent-linux/gui-agent/txrx-vchan.c:71-83"
+      ],
+      "function": "handle_clipboard_data()",
+      "vulnerability_class": "Integer Overflow -> 0-byte malloc() -> Wild Heap OOB Write + Uninitialized Heap Memory Disclosure",
+      "root_cause": "handle_message() passes uint32_t hdr.untrusted_len directly as unsigned int len to handle_clipboard_data() with no upper-bound validation (unlike handle_clipboard_data_image()). At vmside.c:2634, malloc(len + 1) performs 32-bit unsigned addition before widening to size_t. When len == UINT_MAX (0xFFFFFFFF), len + 1 wraps to 0, so malloc(0) returns a valid minimal heap chunk. Next, read_data(g->vchan, ..., len) converts len to signed int (-1), causing while (written < size) (0 < -1) in txrx-vchan.c:75 to exit immediately without reading. Line 2642 then executes g->clipboard_data[len] = 0, writing a NUL byte at ptr + 0xFFFFFFFF (wild 4 GiB out-of-bounds heap write). Additionally, for any len in [0x80000000, 0xFFFFFFFE], malloc(len + 1) allocates 2-4 GiB while read_data() reads 0 bytes due to negative signed int conversion, leaving uninitialized guest heap memory in g->clipboard_data exposed via X11 CLIPBOARD.",
+      "impact": "A compromised sys-gui domain can trigger out-of-bounds heap memory corruption, OOM crash, or uninitialized heap memory disclosure in any guest qube running qubes-gui.",
+      "defensive_remediation": "Validate len <= MAX_CLIPBOARD_BUFFER_SIZE (reject and exit via errx(1, ...) if exceeded), cast to (size_t)len + 1 in malloc(), and change read_data()/write_data() size parameter from int to size_t."
+    },
+    {
+      "id": "W2-5-02",
+      "severity": "HIGH",
+      "verification_status": "static_verified_no_crash_poc",
+      "threat_model_boundary": "sys-gui (compromised GUI domain) -> vault/work guest (qubes-gui agent)",
+      "qsb_eligibility_note": "Applies to disaggregated GUI domain (sys-gui) deployments (reverse GUI boundary). Also reachable via malformed 8-bit _NET_WM_STATE property on an X11 window.",
+      "component": "qubes-gui-agent-linux (4.4.2)",
+      "files": [
+        "qubes-gui-agent-linux/gui-agent/vmside.c:2679-2729",
+        "qubes-gui-agent-linux/gui-agent/vmside.c:1014-1027"
+      ],
+      "function": "handle_window_flags() (and missing format check in send_window_state())",
+      "vulnerability_class": "Stack Buffer Overflow (and Heap OOB Read on non-32-bit X11 property format)",
+      "root_cause": "handle_window_flags() declares Atom new_state_list[12] on the stack and calls XGetWindowProperty(..., 0, 10, False, XA_ATOM, ...) to read up to 10 existing _NET_WM_STATE atoms. (1) Even for valid 32-bit XA_ATOM properties, if nitems == 10 and none of those 10 atoms match fullscreen/demands_attention/hidden, lines 2700-2712 copy 10 items (j = 10). Lines 2715-2720 then append up to 3 new flags (FULLSCREEN, DEMANDS_ATTENTION, MINIMIZE), advancing j to 13 and writing new_state_list[12] (8 bytes past the end of the 12-element stack array). (2) Furthermore, neither handle_window_flags() nor send_window_state() checks act_type == XA_ATOM and act_fmt == 32; an 8-bit formatted _NET_WM_STATE property of 40 bytes yields nitems == 40, causing a 280-byte heap OOB read of state_list and a 224-byte stack buffer overflow of new_state_list[12]. handle_window_flags() also does not verify winid via lookup_window().",
+      "impact": "Stack memory corruption in qubes-gui inside a target guest qube triggered by MSG_WINDOW_FLAGS from a compromised GUI domain.",
+      "defensive_remediation": "Verify winid via lookup_window(); require act_type == XA_ATOM && act_fmt == 32 (treating act_type == None as nitems = 0); cap nitems <= 10; enlarge new_state_list to 13 elements (10 + 3 flags) or allocate dynamically based on nitems + 3; enforce bounds checks before every write to new_state_list[j++]."
+    },
+    {
+      "id": "W2-5-03",
+      "severity": "HIGH",
+      "verification_status": "static_verified_no_crash_poc",
+      "threat_model_boundary": "untrusted guest -> dom0 (or sys-audio) pacat-simple-vchan",
+      "qsb_eligibility_note": "Runs directly in dom0 (or sys-audio) talking to untrusted guest audio vchans. Check against existing tracker IDs for any overlap with prior pacat-simple-vchan findings.",
+      "component": "qubes-gui-daemon (4.4.0)",
+      "files": [
+        "qubes-gui-daemon/pulse/pacat-simple-vchan.c:177-182",
+        "qubes-gui-daemon/pulse/pacat-simple-vchan.c:486-510",
+        "qubes-gui-daemon/pulse/pacat-simple-vchan.c:527-532",
+        "qubes-gui-daemon/pulse/pacat-simple-vchan.c:965-966",
+        "qubes-gui-daemon/pulse/pacat-simple-vchan.c:1016-1076",
+        "qubes-gui-daemon/pulse/pacat-simple-vchan.c:1250-1398"
+      ],
+      "function": "main() reconnect loop, control_cleanup(), stream_state_callback(), vchan_rec_callback()",
+      "vulnerability_class": "Heap Use-After-Free / Double-Free, Double-Close of FD, Guest-Triggered NULL Dereference, Unbounded GMainLoop Leak",
+      "root_cause": "Four interconnected lifecycle bugs in dom0 pacat-simple-vchan: (1) On guest audio vchan disconnect (u.ret == 0 -> quit: -> goto main;), quit: frees resources via control_cleanup(&u) (io_free(control_socket_event), free(qdb_*_path), qdb_close(watch_qdb/qdb)), io_free(play_ctrl_event/rec_ctrl_event), and pa_glib_mainloop_free(m) (which destroys play_stdio_event and rec_stdio_event), without resetting any of these pointers or state flags in struct userdata u before jumping back to main: (line 1397). Likewise, PA_STREAM_TERMINATED (line 531) calls io_free(u->play_stdio_event) without NULLing it. On reconnect iteration 2, dangling pointers (e.g. u.play_stdio_event on early stream termination, u.control_socket_event/qdb_* on init error, or u.rec_stdio_event in control_socket_callback() line 965) lead to heap UAF / double-free. (2) control_cleanup() (lines 1064-1073) closes u->control_socket_fd (obtained from qdb_watch_fd(u->watch_qdb)) and then calls qdb_close(u->watch_qdb), double-closing the same file descriptor on every guest disconnect. (3) After play_ctrl closes and stream_drain_complete() frees u->play_stream and sets it to NULL (line 179), u->rec_stdio_event remains active while pa_context_drain() runs; guest control commands QUBES_PA_SINK_CORK_CMD or QUBES_PA_SINK_UNCORK_CMD in vchan_rec_callback() (lines 487, 509) call pa_stream_is_corked(NULL) / pa_stream_cork(NULL, ...) causing an immediate crash. (4) setup_control() returns 1 on error (line 1057) while main() checks < 0 (line 1322), ignoring failures, and u.loop is never released with g_main_loop_unref() across reconnects (guest-triggerable unbounded leak).",
+      "impact": "Untrusted guest can crash dom0 pacat-simple-vchan on demand, leak dom0 memory across vchan reconnects, trigger double-close of file descriptors, and reach heap UAF/double-free paths in dom0.",
+      "defensive_remediation": "Reset every freed/closed field in struct userdata to NULL/-1/false in control_cleanup(), stream_state_callback(), and quit: before goto main:; remove the redundant close(u->control_socket_fd) owned by watch_qdb; guard u->play_stream != NULL in vchan_rec_callback() before cork/uncork; return -1 on failure in setup_control(); and call g_main_loop_unref(u.loop) in quit:."
+    },
+    {
+      "id": "W2-5-04",
+      "severity": "MEDIUM",
+      "verification_status": "static_verified_no_crash_poc",
+      "threat_model_boundary": "untrusted guest -> dom0 (qrexec-daemon / qrexec-daemon-common)",
+      "qsb_eligibility_note": "Verify against prior QREXEC-01/02 tracker entries (not inspected per task rules) to avoid duplication.",
+      "component": "qubes-core-qrexec (4.4.2)",
+      "files": [
+        "qubes-core-qrexec/daemon/qrexec-daemon.c:603-614",
+        "qubes-core-qrexec/daemon/qrexec-daemon-common.c:528-531",
+        "qubes-core-qrexec/daemon/qrexec-daemon-common.c:577-579",
+        "qubes-core-qrexec/libqrexec/exec.c:510-518"
+      ],
+      "function": "handle_cmdline_body_from_client(), handshake_and_go(), load_service_config()",
+      "vulnerability_class": "Global Array Out-of-Bounds Read + NULL Pointer Dereference + Invalid free() in Deprecated Library API",
+      "root_cause": "(1) qrexec-daemon.c:603-614 searches policy_pending[0..policy_pending_max] for a matching ident. If not found (i > policy_pending_max), line 612 logs policy_pending[i].params.ident instead of buf. When policy_pending_max == MAX_CLIENTS - 1 (255), i == MAX_CLIENTS (256), reading past the end of the global policy_pending[256] array. A guest can reach this by triggering a slow service (e.g. DispVM startup), restarting its qrexec-agent vchan so handle_agent_restart() clears policy_pending[], and immediately filling all 256 policy_pending slots before the pre-restart child sends MSG_SERVICE_CONNECT. (2) qrexec-daemon-common.c:528-531 sets prepare_ret = -2 when parse_qubes_rpc_command() returns NULL (e.g., 65000-byte service name without '+' after qrexec-daemon.c:1231 appends '+', exceeding MAX_SERVICE_NAME_LEN, or service name > NAME_MAX), then calls handshake_and_go(&params, NULL), where line 579 dereferences cmd->cmdline (NULL deref in dom0 child). (3) Exported deprecated API load_service_config() (libqrexec/exec.c:515) calls free(user) on its char **user out-parameter (typically a stack pointer in callers); no in-tree callers use it.",
+      "impact": "Out-of-bounds global memory read in dom0 qrexec-daemon (possible info leak to dom0 log or crash); NULL deref crash in dom0 qrexec-daemon child; invalid free if external code calls deprecated load_service_config().",
+      "defensive_remediation": "Replace policy_pending[i].params.ident with buf at qrexec-daemon.c:612; pass cmd ? cmd->cmdline : \"(unparseable)\" at qrexec-daemon-common.c:579; remove free(user) at libqrexec/exec.c:515."
+    },
+    {
+      "id": "W2-5-05",
+      "severity": "MEDIUM",
+      "verification_status": "static_verified_no_crash_poc",
+      "threat_model_boundary": "dom0-local CLI (parse_cmdline_prop) + guest -> dom0 clipboard lock/state/leak (handle_clipboard_data)",
+      "qsb_eligibility_note": "parse_cmdline_prop() is dom0-local CLI only (outside guest->dom0 threat model, worth fixing upstream). handle_clipboard_data() crosses guest -> dom0 (cross-VM clipboard wipe + unbounded 256 KiB/msg dom0 memory leak).",
+      "component": "qubes-gui-daemon (4.4.0)",
+      "files": [
+        "qubes-gui-daemon/gui-daemon/xside.c:4584-4615",
+        "qubes-gui-daemon/gui-daemon/xside.c:1357-1381",
+        "qubes-gui-daemon/gui-daemon/xside.c:1483-1488"
+      ],
+      "function": "parse_cmdline_prop(), handle_clipboard_data(), handle_clipboard_data_image()",
+      "vulnerability_class": "64-bit Heap Buffer Overflow (dom0-local CLI) + Cross-VM Clipboard Wipe / Lockless File Race / Unbounded Dom0 Heap Leak",
+      "root_cause": "(1) In parse_cmdline_prop() (xside.c:4594), long *value_c = malloc(nelements * 4) allocates 4 bytes per element while storing 8-byte long values (value_c[i] = strtoul(...)) on x86_64, overflowing the heap by 4 * nelements bytes whenever qubes-guid is invoked with -p PROP=c:... . (2) In handle_clipboard_data() (lines 1357-1369) and handle_clipboard_data_image() (lines 1483-1488), oversized or zero-length MSG_CLIPBOARD_DATA messages call clear_clipboard(&metadata) without acquiring inter_appviewer_lock(), without checking clipboard_file_xevent_time, and without resetting g->clipboard_requested = 0. Once Ctrl+Shift+C is ever pressed in an untrusted qube, g->clipboard_requested can be kept stuck at 1 indefinitely, allowing that qube to wipe other qubes global clipboard on demand, race shared /var/run/qubes/qubes-clipboard.bin* metadata writes, and leak up to 256 KiB per message via the early return at lines 1374-1381 (missing free(untrusted_data) and g->clipboard_requested = 0).",
+      "impact": "Deterministic heap overflow in dom0 qubes-guid when -p NAME=c:... is used; guest-triggerable cross-VM clipboard DoS/wipe and unbounded dom0 memory leak (OOM) in qubes-guid after a single copy from an untrusted qube.",
+      "defensive_remediation": "Change malloc(nelements * 4) to calloc((size_t)nelements, sizeof(*value_c)) in parse_cmdline_prop(); in handle_clipboard_data()/handle_clipboard_data_image(), acquire inter_appviewer_lock and validate clipboard_file_xevent_time before calling clear_clipboard(), always clear g->clipboard_requested = 0, and free(untrusted_data) on the timestamp-discard return path."
+    }
+  ],
+  "non_security_and_hardening_notes": [
+    {
+      "component": "qubes-linux-utils (4.3.19)",
+      "file": "gptfixer/gpt.c:512-514, 606, 675, 705-717",
+      "note": "check_gpt_header() warns but does not reject header->MyLBA != sector_offset, allowing crafted backup GPT headers to trigger uint64_t multiplication wraparound in partition_table_usable_space * sector_size and sector_size * header->PartitionEntryLBA; read_and_check_gpt() also omits entry->StartingLBA <= entry->EndingLBA. No heap/stack OOB (partition_table_bytes capped at 1 MiB); fails via pread64 EINVAL or assert abort."
+    },
+    {
+      "component": "xen-4.19 libxenstore (xs.c)",
+      "file": "xen-4.19/tools/libs/store/xs.c:722, 811, 826, 965, 1226, 1562",
+      "note": "No guest-triggerable memory corruption found (libxenstore talks to trusted dom0 xenstored). Defense-in-depth bugs noted: unchecked realloc() return and strings leak on error in xs_directory_part(); off-by-one OOM check iov[i+1].iov_base instead of iov[i+2] in xs_set_permissions(); msg->body leak in xs_unwatch(); unlocked h->fd double-close race between xs_talkv() and read_thread() on disconnect."
+    },
+    {
+      "component": "qubes-gui-daemon (4.4.0)",
+      "file": "gui-common/double-buffer.c:50-119; gui-daemon/png.c:18, 121-122; gui-daemon/xside.c:2108, 3337-3343",
+      "note": "Verified Xen libxenvchan (xen-4.19/tools/libs/vchan/{init,io}.c) never returns negative libvchan_buffer_space() and bounds ring orders to [10, 20], so double_buffer_substract() negative-count underflow is not reachable via Xen vchan (still worth adding count < 0 check and guarding buf == NULL with size == 0 against memcpy UB). png.c static data pointer could double-free if load_png() were ever called twice (currently called once at startup). xside.c:2108 has w + h typo (instead of y + h) and xside.c:3337 omits total_size = 4 for 0xF4 UTF-8 lead bytes (rejects valid 4-byte UTF-8)."
+    },
+    {
+      "component": "qubes-linux-utils / qubes-app-linux-img-converter / qubes-core-admin-linux",
+      "file": "imgconverter/qubesimgconverter/__init__.py:64-71; file-copy-vm/qfile-dom0-agent.c:55-64",
+      "note": "Image.save() invokes gm convert with dst directly (relative CLI dst starting with '|' could invoke GM pipe coder; GUI Nautilus/desktop invocations always pass absolute paths starting with '/'). qfile-dom0-agent.c passes remote-supplied sanitized filename (which allows '<', '>', '&') to zenity without --no-markup and kdialog --sorry (minor Pango/Qt markup injection in error dialog, no command execution)."
+    }
+  ],
+  "audited_clean_surfaces": [
+    "qubes-linux-utils/qrexec-lib/{unpack.c,pack.c,copy-file.c,crc32.c,ioall.c,unicode.c,parse-integer.c,qube-name.c}",
+    "qubes-core-agent-linux/qubes-rpc/{qfile-unpacker.c,qfile-agent.c,tar2qfile.c}",
+    "qubes-core-qrexec/agent/{qrexec-agent.c,qrexec-agent-data.c,qrexec-client-vm.c,qrexec-fork-server.c}",
+    "qubes-core-qrexec/libqrexec/{process_io.c,buffer.c,remote.c,txrx-vchan.c,write-stdin.c,ioall.c,toml.c,replace.c,unix-server.c,open_logger.c,vchan_timeout.c}",
+    "qubes-gui-daemon/gui-daemon/{trayicon.c,xside.c (handle_window_dump, handle_mfndump, handle_configure_from_vm, handle_dock, handle_cursor, handle_wmname, handle_wmclass)}",
+    "qubes-gui-daemon/shmoverride/{shmoverride.c,X-wrapper-qubes.c}",
+    "qubes-gui-agent-linux/{pulse/module-vchan-sink.c,pipewire/qubes-pw-module.c,gui-agent/clipboard-png.c,xf86-input-mfndev/src/qubes.c,xf86-video-dummy/src/dummy_driver.c}",
+    "qubes-core-admin-linux/{dom0-updates/qfile-dom0-unpacker.c,dom0-updates/qubes-dom0-update,dom0-updates/qubes-receive-updates,qubes-rpc/qubes.repos.*,vmupdate/*}",
+    "qubes-fwupd/0001..0011 patches (PKCS#7 openssl cms -verify + filecmp.cmp)",
+    "qubes-app-linux-split-gpg/src/{gpg-client.c,gpg-common.c,gpg-list-options.c,gpg-server.c,multiplex.c} (excluding already-reported 2.0.88 findings)",
+    "qubes-app-linux-pdf-converter/qubespdfconverter/{client.py,file_client.py,server.py,protocol.py,ocr.py,ocr_config.py,ocr_settings.py}"
+  ]
+}

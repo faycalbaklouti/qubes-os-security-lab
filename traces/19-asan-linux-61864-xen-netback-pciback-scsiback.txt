@@ -1,0 +1,81 @@
+=== FOURTH PASS: Linux 6.18.64 Xen Backend Kernel Drivers (M4-01..M4-05) ASan/UBSan/TSan Verification ===
+
+--- M4-01 PRE-FIX ASan (prefix-new.log) ---
+=================================================================
+==3808108==ERROR: AddressSanitizer: heap-use-after-free on address 0x503000000040 at pc 0x5b9623c12c13 bp 0x7869e4dfed30 sp 0x7869e4dfed20
+READ of size 8 at 0x503000000040 thread T1
+    #0 0x5b9623c12c12 in list_del_rcu /srv/qubes-lab/runs/2026-12-02-mc-hunt/rce-poc-m4-01/../m4-kernel-backends/test_m4_01_netback_mcast_race.c:45
+    #1 0x5b9623c12c12 in xenvif_mcast_del /srv/qubes-lab/runs/2026-12-02-mc-hunt/rce-poc-m4-01/../m4-kernel-backends/test_m4_01_netback_mcast_race.c:130
+    #2 0x5b9623c12d0f in napi_del_worker /srv/qubes-lab/runs/2026-12-02-mc-hunt/rce-poc-m4-01/../m4-kernel-backends/test_m4_01_netback_mcast_race.c:163
+    #3 0x7869e8e5ea41 in asan_thread_start ../../../../src/libsanitizer/asan/asan_interceptors.cpp:234
+    #4 0x7869e829cb63  (/lib/x86_64-linux-gnu/libc.so.6+0x9cb63) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+    #5 0x7869e8329e8b  (/lib/x86_64-linux-gnu/libc.so.6+0x129e8b) (BuildId: 8cebda42d140fc2b09639f8b13a5d5f2e617ef09)
+
+0x503000000040 is located 0 bytes inside of 24-byte region [0x503000000040,0x503000000058)
+freed by thread T2 here:
+    #0 0x7869e8efc4d8 in free ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:52
+    #1 0x5b9623c12b76 in xenvif_mcast_del /srv/qubes-lab/runs/2026-12-02-mc-hunt/rce-poc-m4-01/../m4-kernel-backends/test_m4_01_netback_mcast_race.c:131
+
+previously allocated by thread T0 here:
+    #0 0x7869e8efd340 in calloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:77
+    #1 0x5b9623c125b0 in xenvif_mcast_add /srv/qubes-lab/runs/2026-12-02-mc-hunt/rce-poc-m4-01/../m4-kernel-backends/test_m4_01_netback_mcast_race.c:90
+
+Thread T1 created by T0 here:
+    #0 0x7869e8ef51f9 in pthread_create ../../../../src/libsanitizer/asan/asan_interceptors.cpp:245
+    #1 0x5b9623c1332d in main /srv/qubes-lab/runs/2026-12-02-mc-hunt/rce-poc-m4-01/../m4-kernel-backends/test_m4_01_netback_mcast_race.c:198
+
+Thread T2 created by T0 here:
+    #0 0x7869e8ef51f9 in pthread_create ../../../../src/libsanitizer/asan/asan_interceptors.cpp:245
+    #1 0x5b9623c13348 in main /srv/qubes-lab/runs/2026-12-02-mc-hunt/rce-poc-m4-01/../m4-kernel-backends/test_m4_01_netback_mcast_race.c:199
+
+SUMMARY: AddressSanitizer: heap-use-after-free /srv/qubes-lab/runs/2026-12-02-mc-hunt/rce-poc-m4-01/../m4-kernel-backends/test_m4_01_netback_mcast_race.c:45 in list_del_rcu
+Shadow bytes around the buggy address:
+  0x502ffffffd80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x502ffffffe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x502ffffffe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x502fffffff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x502fffffff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+=>0x503000000000: fa fa 00 00 00 fa fa fa[fd]fd fd fa fa fa fa fa
+  0x503000000080: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x503000000100: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x503000000180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x503000000200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x503000000280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==3808108==ABORTING
+
+
+--- M4-01 POST-FIX ASan (postfix-new.log) ---
+M4-01 PASS (post-fix: 0 races, 0 double-frees, count exact)
+
+=== test_m4_02_pciback_lateeoi_uaf.c (POST-FIX -DFIXED=1) ===
+=== test_m4_03_netback_xdp_headroom.c (POST-FIX -DFIXED=1) ===
+M4-03 PASS (post-fix: headroom >= XEN_PAGE_SIZE rejected, 256B XDP works)
+=== test_m4_04_netback_hash_cache_bugon.c (POST-FIX -DFIXED=1) ===
+M4-04 PASS (post-fix: hash state reset & cache flushed unconditionally)
+=== test_m4_05_scsiback_sg_and_disconnect.c (POST-FIX -DFIXED=1) ===
+M4-05 PASS (post-fix: all 4 xen-scsiback memory corruptions eliminated)
+
+/srv/qubes-lab/runs/2026-12-02-mc-hunt/m4-kernel-backends/test_m4_02_pciback_lateeoi_uaf.c: In function ‘xen_pcibk_do_op’:
+/srv/qubes-lab/runs/2026-12-02-mc-hunt/m4-kernel-backends/test_m4_02_pciback_lateeoi_uaf.c:246:51: error: ‘VULN_PREFIX’ undeclared (first use in this function)
+  246 |                 xen_irq_lateeoi(pdev->evtchn_irq, VULN_PREFIX ? true : false);
+      |                                                   ^~~~~~~~~~~
+/srv/qubes-lab/runs/2026-12-02-mc-hunt/m4-kernel-backends/test_m4_02_pciback_lateeoi_uaf.c:246:51: note: each undeclared identifier is reported only once for each function it appears in

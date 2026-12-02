@@ -1,0 +1,205 @@
+{
+  "run_id": "2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul",
+  "date": "2026-12-02",
+  "target": {
+    "component": "Xen 4.19.6-6 Hypervisor (Ring -1 PV MMU/hypercalls, HVM x86 instruction emulator, VMX, virtual devices, ioreq, vCPU/event-channel)",
+    "rpm": "xen-hypervisor-4.19.6-6.fc41.x86_64",
+    "source_tree": "/srv/qubes-lab/tcb/xen-4.19",
+    "source_commit": "b359f28d3d42204f21f3daad1badcae39dc78ce3",
+    "qubes_packaging_tree": "/srv/qubes-lab/tcb/qubes-vmm-xen-r4.3",
+    "live_dom0_verified": {
+      "xen_version": "4.19.6",
+      "virt_caps": "pv hvm hap gnttab-v1",
+      "xen_caps": "xen-3.0-x86_64 hvm-3.0-x86_32 hvm-3.0-x86_32p hvm-3.0-x86_64",
+      "kconfig": {
+        "CONFIG_PV": "y",
+        "CONFIG_PV32": "n",
+        "CONFIG_PV_LINEAR_PT": "n",
+        "CONFIG_HVM": "y",
+        "CONFIG_COMPAT": "y",
+        "CONFIG_SHADOW_PAGING": "n",
+        "CONFIG_HVM_FEP": "n",
+        "CONFIG_DEBUG": "n",
+        "CONFIG_SCRUB_DEBUG": "y",
+        "CONFIG_XEN_IBT": "y",
+        "CONFIG_XEN_SHSTK": "y",
+        "CONFIG_IOREQ_SERVER": "y",
+        "CONFIG_HAS_VPCI": "y",
+        "CONFIG_XSM": "n"
+      },
+      "default_vm_topology": {
+        "hvm_pvh_qubes": "personal, untrusted, vault, sys-net, sys-usb, sys-firewall, sys-whonix (all 2 vCPUs by default)",
+        "pv_stubdomains": "sys-net-dm, sys-usb-dm (64-bit PV, 1 vCPU, hold XSM_DM_PRIV over paired HVM net/usb qubes)"
+      }
+    }
+  },
+  "deduplication_checked": {
+    "excluded_prior_ids": [
+      "H10-02",
+      "XEN-419-M5-01",
+      "XEN-419-M5-02",
+      "XEN-419-M5-03"
+    ],
+    "excluded_already_patched_in_qubes_4_3": [
+      "0308 subpage MMIO offset fix",
+      "1200 XENMEM_get_mfn_from_pfn",
+      "0636 get_ioreq_server nospec",
+      "XSA-515",
+      "XSA-523",
+      "XSA-535"
+    ],
+    "qubes_patch_overlap_grep": "0 matches across /srv/qubes-lab/tcb/qubes-vmm-xen-r4.3/ for all 4 reported findings"
+  },
+  "findings": [
+    {
+      "id": "XEN-419-W22-01",
+      "title": "Ring -1 Use-After-Free / Use-After-Unmap Write via Unsynchronized force_update_vcpu_system_time() in VCPUOP_register_vcpu_time_memory_area and map_guest_area()",
+      "severity": "HIGH",
+      "bug_class": "Use-After-Free / Use-After-Unmap (Race Condition, Ring -1 Hypervisor Write)",
+      "threat_model_tier": "in-qubes-threat-model-qsb",
+      "reachability_qubes_4_3_2": {
+        "reachable_by_default": true,
+        "attacker_privilege": "Unprivileged HVM, PVH, or PV guest with >= 2 vCPUs (every default Qubes OS 4.3.2 AppVM/NetVM: personal, untrusted, vault, sys-net, sys-firewall, sys-whonix all have 2 vCPUs by default).",
+        "hypercall_enabled": "HYPERVISOR_vcpu_op is enabled for PV, HVM 64-bit, and HVM 32-bit compat (xen/include/hypercall-defs.c:259); VCPUOP_register_vcpu_time_phys_area is unconditionally enabled via `if ( 0 )` at xen/arch/x86/domain.c:1619."
+      },
+      "affected_locations": [
+        "xen/arch/x86/domain.c:1595-1612 (do_vcpu_op -> VCPUOP_register_vcpu_time_memory_area calls force_update_vcpu_system_time(v) at line 1609 without v == current, vcpu_pause(v), or domain_lock(d))",
+        "xen/arch/x86/x86_64/domain.c:96-114 (compat_vcpu_op -> VCPUOP_register_vcpu_time_memory_area calls force_update_vcpu_system_time(v) at line 111 without v == current, vcpu_pause(v), or domain_lock(d))",
+        "xen/common/domain.c:1641 (map_guest_area calls force_update_vcpu_system_time(v) after domain_unlock(d) at line 1618, racing a concurrent remote VCPUOP_register_vcpu_time_phys_area(v, ~0ULL) on 3+ vCPU guests)",
+        "xen/arch/x86/time.c:1647-1673 (update_secondary_system_time reads map = v->arch.time_guest_area.map and calls write_time_guest_area(map, u))"
+      ],
+      "root_cause": "Unlike every other caller of update_vcpu_system_time(v) (hvm.c:416, hvm.c:425, vpt.c:63) which enforces `if ( v == current )`, do_vcpu_op() and compat_vcpu_op() for VCPUOP_register_vcpu_time_memory_area invoke force_update_vcpu_system_time(v) on an arbitrary target vCPU without checking v == current, pausing v, or holding domain_lock(d). Concurrently, target vCPU v (where v == current) invokes VCPUOP_register_vcpu_time_phys_area(v, ~0ULL) -> map_guest_area(), which skips vcpu_pause(v) because v == current, clears v->arch.time_guest_area.{pg,map}, and calls unmap_domain_page_global() + put_page_and_type(pg). A second 3-vCPU variant occurs at xen/common/domain.c:1641 where map_guest_area() for vcpu_info_area invokes force_update_vcpu_system_time(v) after domain_unlock(d), racing another remote vCPU calling map_guest_area(v, ~0ULL, &v->arch.time_guest_area) (vcpu_pause() refcounts do not mutually exclude two remote callers).",
+      "security_impact": "While vCPU 0 holds a stale pointer to v->arch.time_guest_area.map inside write_time_guest_area(), vCPU 1 drops the last PGT_writable_page type/page reference and can immediately release the page via XENMEM_decrease_reservation (or retype it to PGT_l1_page_table in a PV guest). vCPU 0 then performs a 32-byte Ring -1 write (struct vcpu_time_info) to the freed/reallocated/retyped page via the directmap (or unmapped vmap VA on high RAM > directmap end / debug builds), causing Ring -1 heap/cross-domain/PV-pagetable corruption, vmap #PF host panic, or deterministic BUG_ON(ptr[i] != SCRUB_PATTERN) host panic under Qubes OS 4.3.2 CONFIG_SCRUB_DEBUG=y.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/patches/01-xen-419-w22-01-vcpu-time-area-uaf.patch",
+      "patch_git_apply_check": "PASS",
+      "regression_model": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/models/model_01_vcpu_time_uaf.c",
+        "compiler_flags": "-O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread",
+        "pre_fix_result": "FAIL (exit=1): AddressSanitizer: heap-use-after-free WRITE of size 4 in write_time_guest_area() -> update_secondary_system_time() -> force_update_vcpu_system_time() on memory freed by map_guest_area() -> put_page_and_type()",
+        "post_fix_result": "PASS (exit=0): zero ASan/UBSan errors; legitimate v == current updates preserved"
+      }
+    },
+    {
+      "id": "XEN-419-W22-02",
+      "title": "Deterministic Single-vCPU Ring -1 BUG() Host Crash in pv_emulate_sw_interrupt() Due to Uninitialized addr_size and cpu_policy",
+      "severity": "HIGH",
+      "bug_class": "Uninitialized Context Field -> Address Truncation -> Unconditional Ring -1 BUG() Host Panic (DoS)",
+      "threat_model_tier": "in-qubes-threat-model-qsb",
+      "reachability_qubes_4_3_2": {
+        "reachable_by_default": true,
+        "attacker_privilege": "Any 64-bit PV guest (including default 1-vCPU PV stubdomains sys-net-dm and sys-usb-dm in Qubes OS 4.3.2). Zero race, single vCPU, 100% deterministic. Reachable even from unprivileged Ring 3 userspace inside a 64-bit PV guest if any non-fast-pathed software interrupt vector has DPL=3 in trap_ctxt.",
+        "hypercall_enabled": "CONFIG_PV=y; reached via normal #GP on INT $N at xen/arch/x86/traps.c:1295-1305."
+      },
+      "affected_locations": [
+        "xen/arch/x86/pv/emul-priv-op.c:1395-1414 (pv_emulate_sw_interrupt leaves ctxt.ctxt.addr_size == 0 and ctxt.ctxt.cpu_policy == NULL, unlike pv_emulate_privileged_op at lines 1326 and 1345)",
+        "xen/arch/x86/pv/emulate.c:61-65 (pv_emul_read_descriptor sets *base = 0UL and *limit = ~0UL for 64-bit CS with _SEGMENT_L)",
+        "xen/arch/x86/pv/emul-priv-op.c:594-599 (pv_emul_virt_to_linear checks ctxt->addr_size < 64, passes offset <= ~0UL, and truncates *addr = (uint32_t)*addr)",
+        "xen/arch/x86/x86_emulate/decode.c:1023-1024, 1120-1125 (def_ad_bytes = ctxt->addr_size / 8 == 0; fetching 0x62/0xc4/0xc5 + ModRM enters switch (def_ad_bytes) default: BUG())"
+      ],
+      "root_cause": "pv_emulate_sw_interrupt() initializes `struct priv_op_ctxt ctxt` with only `.ctxt.regs` and `.ctxt.lma`, omitting `ctxt.ctxt.addr_size` (0) and `ctxt.ctxt.cpu_policy` (NULL). When a 64-bit PV guest executes a permitted `INT $N` instruction at a 64-bit RIP >= 4 GiB (e.g. 0x100400000), pv_emul_read_descriptor() returns `limit = ~0UL`. In pv_emul_virt_to_linear(), `ctxt->addr_size < 64` evaluates true (`0 < 64`), the limit check against `~0UL` succeeds, and `*addr` is truncated to `(uint32_t)*addr` (0x00400000). If the guest maps 0x62 0x00 (or 0xc4 0x00 / 0xc5 0x00) at the lower 32-bit aliased address, x86emul_decode() enters `switch (def_ad_bytes)` with `def_ad_bytes == 0` and executes unconditional `BUG()` at decode.c:1125 (active even in NDEBUG release builds).",
+      "security_impact": "100% deterministic, single-vCPU, zero-race Ring -1 hypervisor panic (full host denial of service) from a compromised PV stubdomain (sys-net-dm / sys-usb-dm) or any 64-bit PV guest.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/patches/02-xen-419-w22-02-pv-sw-interrupt-addr-size.patch",
+      "patch_git_apply_check": "PASS",
+      "regression_model": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/models/model_02_pv_sw_int_bug.c",
+        "real_xen_harness": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/models/real_x86_emul/test_real_xen_emul.c",
+        "compiler_flags": "-O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined",
+        "pre_fix_result": "FAIL (exit=134 / SIGABRT=6): both standalone ASan/UBSan model and LITERAL upstream xen/arch/x86/x86_emulate/decode.c:1125 hit BUG() with addr_size=0 and bytes 0x62 0x00",
+        "post_fix_result": "PASS (exit=0): both standalone model and LITERAL upstream decode.c cleanly decode INT $0x30 (opcode=0xcd, len=2) at RIP=0x100400000 with addr_size=64 and cpu_policy initialized"
+      }
+    },
+    {
+      "id": "XEN-419-W22-03",
+      "title": "Deterministic Ring -1 NULL Pointer Dereference Host Panic in ioreq_server_set_state() and ioreq_send() When Shared ioreq Page Is Unallocated",
+      "severity": "HIGH",
+      "bug_class": "NULL Pointer Dereference (Ring -1 Hypervisor #PF Host Panic)",
+      "threat_model_tier": "in-qubes-threat-model-qsb",
+      "reachability_qubes_4_3_2": {
+        "reachable_by_default": true,
+        "attacker_privilege": "Device-model stubdomain holding XSM_DM_PRIV over its target HVM domain \u2014 specifically default Qubes OS 4.3.2 PV stubdomains sys-net-dm (paired with sys-net) and sys-usb-dm (paired with sys-usb). Single vCPU, zero race, 100% deterministic.",
+        "hypercall_enabled": "CONFIG_IOREQ_SERVER=y; XEN_DMOP_create_ioreq_server, XEN_DMOP_map_io_range_to_ioreq_server, XEN_DMOP_set_ioreq_server_state, XEN_DMOP_map_mem_type_to_ioreq_server, and XEN_DMOP_set_mem_type are all permitted under XSM_DM_PRIV (xen/arch/x86/hvm/dm.c:362)."
+      },
+      "affected_locations": [
+        "xen/common/ioreq.c:643-700 (ioreq_server_create allocates struct ioreq_server via xzalloc with s->ioreq.va == NULL)",
+        "xen/common/ioreq.c:989-1021 (ioreq_server_set_state allows enabled=true while s->ioreq.va == NULL)",
+        "xen/common/ioreq.c:954-987 (ioreq_server_map_mem_type maps HVMMEM_ioreq_server to server with s->ioreq.va == NULL and enabled == false)",
+        "xen/arch/x86/hvm/emulate.c:341-365 (hvmemul_do_io selects p2m_get_ioreq_server() without verifying s->enabled or s->ioreq.va)",
+        "xen/common/ioreq.c:96-104, 1249-1311 (ioreq_send calls get_ioreq(s, curr) returning &((shared_iopage_t *)NULL)->vcpu_ioreq[vcpu_id] and dereferences p->state at line 1277; ASSERT(p != NULL) is compiled out in NDEBUG)"
+      ],
+      "root_cause": "ioreq_server_create() defers allocating/mapping s->ioreq.va until XEN_DMOP_get_ioreq_server_info (without XEN_DMOP_no_gfns) or XENMEM_acquire_resource. Two independent DMOP sequences reach ioreq_send() with s->ioreq.va == NULL: (Path A) create_ioreq_server -> map_io_range_to_ioreq_server -> set_ioreq_server_state(enabled=1) -> target HVM accesses the mapped PIO/MMIO range; (Path B) create_ioreq_server -> map_mem_type_to_ioreq_server(HVMMEM_ioreq_server, WRITE) -> set_mem_type(HVMMEM_ioreq_server) without even enabling -> target HVM writes to that page. Unlike ioreq_send_buffered() (line 1174: `if ( !pg ) return IOREQ_STATUS_UNHANDLED;`), ioreq_send() never checks s->ioreq.va or s->enabled and directly dereferences `p->state` at NULL + vcpu_id * sizeof(ioreq_t).",
+      "security_impact": "100% deterministic Ring -1 NULL-page #PF host panic (full host DoS) triggered by a compromised PCI device-model stubdomain (sys-net-dm or sys-usb-dm) on Qubes OS 4.3.2.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/patches/03-xen-419-w22-03-ioreq-server-null-va.patch",
+      "patch_git_apply_check": "PASS",
+      "regression_model": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/models/model_03_ioreq_null_va.c",
+        "compiler_flags": "-O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined",
+        "pre_fix_result": "FAIL (exit=1): UBSan null-pointer member access + AddressSanitizer SEGV READ at 0x000000000018 in ioreq_send() -> get_ioreq()",
+        "post_fix_result": "PASS (exit=0): Path A rejected with -EINVAL in ioreq_server_set_state(), Path B safely returns IOREQ_STATUS_UNHANDLED in ioreq_send(), legitimate mapped server delivers IOREQ_STATUS_RETRY"
+      }
+    },
+    {
+      "id": "XEN-419-W22-04",
+      "title": "Missing get_fpu() in VEX/EVEX vcvtps2ph Emulation Causing Ring -1 #NM fatal_trap() Host Panic and .get_fpu == NULL Bypass",
+      "severity": "HIGH",
+      "bug_class": "Missing FPU Acquisition / Unhandled Ring -1 #NM Trap (Host Panic) & Policy Bypass",
+      "threat_model_tier": "in-qubes-threat-model-qsb",
+      "reachability_qubes_4_3_2": {
+        "reachable_by_default": true,
+        "attacker_privilege": "1) On ALL AMD x86-64 hosts (where should_use_eager_fpu() sets opt_eager_fpu=0 by default), Intel Atom/Knights, or any host with spec-ctrl=no / eager-fpu=no: ANY default 2-vCPU HVM/PVH qube (personal, untrusted, vault, sys-net, sys-firewall, sys-whonix) via 2-vCPU EPT/NPT MMIO instruction rewrite while !v->fpu_dirtied (physical CR0.TS == 1). 2) On ALL Intel AND AMD x86-64 hosts EVEN WITH opt_eager_fpu=1: ANY multi-vCPU PV guest via HYPERVISOR_fpu_taskswitch(1) (which unconditionally calls stts() at misc-hypercalls.c:38 and is preserved across context switches at i387.c:233) + 2-vCPU ptwr_do_page_fault instruction rewrite. 3) Single-vCPU PV stubdoms (sys-net-dm, sys-usb-dm) and hvm_emulate_one_mmio bypass ops->get_fpu == NULL and guest CR0.EM/CR0.TS/CR4.OSXSAVE/XCR0 checks.",
+        "cpu_requirements": "Host & guest F16C (present on all Intel CPUs since Ivy Bridge 2012 and AMD since Piledriver 2012) for VEX, or AVX512F for EVEX."
+      },
+      "affected_locations": [
+        "xen/arch/x86/x86_emulate/x86_emulate.c:7397-7490 (case X86EMUL_OPC_VEX_66(0x0f3a, 0x1d) and X86EMUL_OPC_EVEX_66(0x0f3a, 0x1d) omit get_fpu(X86EMUL_FPU_ymm) and get_fpu(X86EMUL_FPU_zmm) before invoke_stub(\"stmxcsr %[mxcsr]\", ...) at line 7472 and ldmxcsr at line 7483)",
+        "xen/arch/x86/x86_emulate/private.h:703-724 (invoke_stub emits the pre-call assembly \"stmxcsr %[mxcsr]\" BEFORE INDIRECT_CALL, outside _ASM_EXTABLE(.Lret, .Lfix))",
+        "xen/arch/x86/traps.c:1880-1899 (do_device_not_available: !guest_mode(regs) -> extable_fixup() returns false -> fatal_trap(regs, false) -> host panic)",
+        "xen/arch/x86/pv/ro-page-fault.c:258-264 (ptwr_emulate_ops sets .get_fpu = NULL to disallow FPU/SIMD emulation, bypassed by vcvtps2ph)"
+      ],
+      "root_cause": "vcvtps2ph is the only SIMD/AVX/AVX-512 instruction handler in x86_emulate.c that omits get_fpu(). Without get_fpu(), x86emul_get_fpu() never executes `fail_if(!ops->get_fpu)`, never checks guest XCR0/CR4.OSXSAVE/CR0.EM/CR0.TS, and never invokes ops->get_fpu() (hvmemul_get_fpu -> fpu_dirty_intercept -> clts()). Line 7472 then runs `stmxcsr %[mxcsr]` in Ring -1 Xen .text outside `_ASM_EXTABLE`. Whenever physical CR0.TS == 1, hardware raises Ring -1 #NM -> do_device_not_available() -> extable_fixup() fails -> fatal_trap() -> immediate hypervisor panic.",
+      "security_impact": "Immediate Ring -1 hypervisor panic (full host DoS) from any default 2-vCPU HVM/PVH qube on all AMD hosts (and Atom/spec-ctrl=no hosts), or from any multi-vCPU PV guest on ALL Intel and AMD hosts even with opt_eager_fpu=1; also unconditionally bypasses ops->get_fpu == NULL in ptwr_emulate_ops, mmio_ro_emulate_ops, and hvm_emulate_one_mmio.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/patches/04-xen-419-w22-04-x86-emul-vcvtps2ph-get-fpu.patch",
+      "patch_git_apply_check": "PASS",
+      "regression_model": {
+        "source": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/models/model_04_vcvtps2ph_fpu.c",
+        "real_xen_harness": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/models/real_x86_emul/test_real_xen_emul.c",
+        "compiler_flags": "-O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined",
+        "pre_fix_result": "FAIL (exit=134 / SIGABRT): standalone model hits FATAL TRAP #NM at stmxcsr with CR0.TS=1; LITERAL upstream xen/arch/x86/x86_emulate/x86_emulate.c confirms BOTH VEX and EVEX vcvtps2ph return X86EMUL_OKAY with ops->get_fpu==NULL and invoke ops->get_fpu 0 times",
+        "post_fix_result": "PASS (exit=0): standalone model clears CR0.TS via get_fpu on HVM and rejects PV ptwr cleanly; LITERAL patched upstream x86_emulate.c returns X86EMUL_UNHANDLEABLE for ops->get_fpu==NULL and calls ops->get_fpu(X86EMUL_FPU_ymm=4) / ops->get_fpu(X86EMUL_FPU_zmm=6) before stmxcsr"
+      }
+    }
+  ],
+  "ruled_out_candidates": [
+    {
+      "area": "xen/common/event_fifo.c vs evtchn_reset()",
+      "reason": "Per-channel write locks drain in-flight event-channel operations before array teardown."
+    },
+    {
+      "area": "xen/arch/x86/hvm/dm.c:inject_event()",
+      "reason": "Invalid injected event state triggers vmx_vmentry_failure() -> domain_crash(), not host panic; ASSERT is compiled out in NDEBUG."
+    },
+    {
+      "area": "xen/arch/x86/hvm/vpic.c:vpic_intercept_elcr_io()",
+      "reason": "hvm_portio_accept() enforces port range bounds prior to callback invocation."
+    },
+    {
+      "area": "xen/arch/x86/hvm/hpet.c and vpt.c lock ordering",
+      "reason": "pt_vcpu_unlock() is released before invoking timer callbacks."
+    },
+    {
+      "area": "xen/arch/x86/hvm/pmtimer.c:relocate_portio_handler",
+      "reason": "Assignment-vs-comparison typo on size is non-crashing and non-corrupting."
+    },
+    {
+      "area": "xen/drivers/vpci/ and xen/arch/x86/hvm/viridian/",
+      "reason": "X86_EMU_VPCI and viridian enlightenments are not enabled on default Qubes OS 4.3.2 Linux domUs."
+    },
+    {
+      "area": "xen/arch/x86/x86_emulate/fpu.c:481 emulation_stub_failure",
+      "reason": "Omitting put_stub(stub) on stub failure is a debug-only mapcache leak (unmap_domain_page is a no-op on directmap in NDEBUG release builds); non-QSB."
+    }
+  ],
+  "combined_patch_check": {
+    "command": "git apply --check /srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/patches/*.patch",
+    "status": "ALL 4 COMBINED OK",
+    "source_tree_clean": true
+  }
+}

@@ -1,0 +1,168 @@
+{
+  "run_id": "2026-12-02-mc-hunt/m4-kernel-backends",
+  "audit_target": "Linux 6.18.63 / 6.18.64 Xen backend kernel drivers in Qubes OS 4.3.2 (dom0, sys-net, sys-firewall)",
+  "source_verified": {
+    "kernel_tree": "/srv/qubes-lab/tcb/linux-full (Linux 6.18.63)",
+    "qubes_kernel_repo": "/srv/qubes-lab/repos/qubes-linux-kernel (checked all patches & git log)",
+    "upstream_6_18_64_checked": true,
+    "excluded_already_known": [
+      "H10-01 / #11315 (xen-blkback XenbusStateUnknown struct xenbus_device UAF)",
+      "0001-xen-blkback-only-mark-a-ring-active-once-it-is-set-u.patch",
+      "0001-xen-evtchn-honour-the-domain-restriction-in-IOCTL_EV.patch",
+      "0001-xen-gntalloc-fix-the-error-path-of-add_grefs.patch",
+      "0001-xen-netback-disable-the-vif-on-an-impossible-control.patch",
+      "0001-xen-pciback-check-config-space-offsets-against-the-d.patch",
+      "CVE-2026-100081 / XSA-527 (xenvif_mcast_addr_list_free teardown ordering)",
+      "CVE-2026-100080 / XSA-528 (netback/blkback stats UAF)",
+      "CVE-2026-72085 (xen-scsiback unsubmitted command tag free)"
+    ]
+  },
+  "findings": [
+    {
+      "id": "M4-01",
+      "title": "xen-netback: Lockless multi-queue xenvif_mcast_add()/xenvif_mcast_del() causes Ring-0 heap double-free, UAF write, and counter underflow",
+      "severity": "CRITICAL",
+      "bug_class": "Race Condition -> Heap Double-Free / Heap Use-After-Free Write / Unsigned Counter Underflow",
+      "loaded_live_in_qubes": true,
+      "affected_domains": ["sys-firewall (Ring 0)", "sys-net (Ring 0)", "dom0 (Ring 0 when hosting VIFs)"],
+      "attacker": "Any unprivileged guest VM (AppVM/DispVM) with >=2 TX queues (default on multi-vCPU netback)",
+      "files": [
+        "drivers/net/xen-netback/netback.c:842-881",
+        "drivers/net/xen-netback/netback.c:974-996",
+        "drivers/net/xen-netback/common.h:225-231,285-286",
+        "drivers/net/xen-netback/interface.c:726"
+      ],
+      "upstream_status": "UNPATCHED in Linux 6.18.63, 6.18.64, Qubes kernel patches, and upstream mainline (missed by CVE-2026-100081/XSA-527 commit 34f0f63)",
+      "root_cause": "xenvif_mcast_add() and xenvif_mcast_del() mutate the shared per-vif RCU list vif->fe_mcast_addr and unsigned int vif->fe_mcast_count with zero locking, relying on a stale single-queue comment claiming NAPI poll serializes callers. Multi-queue xen-netback (enabled by default up to min(8, num_online_cpus())) registers one independent struct napi_struct per queue (interface.c:726), so queue 0 and queue 1 NAPI polls run concurrently on different CPUs and both process XEN_NETIF_EXTRA_TYPE_MCAST_{ADD,DEL} requests unconditionally (even when request-multicast-control=0).",
+      "impact": [
+        "Concurrent MCAST_DEL for the same MAC on two queues matches the same struct xenvif_mcast_addr node, causing duplicate list_del_rcu() (LIST_POISON2 dereference / Ring-0 GPF) and/or duplicate kfree_rcu() (kmalloc-64 double-free & RCU callback list corruption).",
+        "Concurrent MCAST_ADD and MCAST_DEL leaves new->entry.prev dangling at a freed/reallocated kmalloc-64 object; subsequent deletion writes a kernel heap pointer to offset 0 of the reallocated object (Ring-0 heap UAF write).",
+        "Concurrent MCAST_DEL underflows unsigned int vif->fe_mcast_count from 0 to 0xFFFFFFFF; because xenvif_mcast_add() checks equality (== XEN_NETBK_MCAST_MAX), this permanently bypasses the 64-entry limit and allows unbounded kmalloc-64 exhaustion."
+      ],
+      "recommended_fix": "Add a dedicated spinlock_t fe_mcast_lock in struct xenvif (avoiding vif->lock which rx.c acquires in kthread context without _bh/_irqsave), serialize xenvif_mcast_add(), xenvif_mcast_del(), and xenvif_mcast_addr_list_free() under spin_lock_bh(&vif->fe_mcast_lock), change == XEN_NETBK_MCAST_MAX to >= XEN_NETBK_MCAST_MAX, and iterate with list_for_each_entry() under the writer lock.",
+      "verification": {
+        "model": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m4-kernel-backends/test_m4_01_netback_mcast_race.c",
+        "pre_fix": "AddressSanitizer: heap-use-after-free in list_del_rcu / xenvif_mcast_del (EXIT=1)",
+        "post_fix": "ASan/UBSan PASS + TSan PASS (0 races, 0 double-frees, count exact)"
+      }
+    },
+    {
+      "id": "M4-02",
+      "title": "xen-pciback + xen/events: xen_pcibk_disconnect() unbinds IRQ before flush_work(&op_work), racing xen_irq_lateeoi() against xen_free_irq() -> dom0 Ring-0 struct irq_info UAF and xenwatch hang",
+      "severity": "HIGH",
+      "bug_class": "Lifecycle / Teardown Race -> Dom0 Ring-0 Heap Use-After-Free & Infinite Workqueue Hang",
+      "loaded_live_in_qubes": true,
+      "affected_domains": ["dom0 (Ring 0)"],
+      "attacker": "Compromised PCI driver domain (sys-net or sys-usb) with passthrough PCI device",
+      "files": [
+        "drivers/xen/xen-pciback/xenbus.c:67-86",
+        "drivers/xen/xen-pciback/pciback_ops.c:389-407",
+        "drivers/xen/events/events_base.c:313-325,565-687,773-786"
+      ],
+      "upstream_status": "UNPATCHED in Linux 6.18.63, 6.18.64, Qubes kernel patches, and upstream mainline",
+      "root_cause": "xen_pcibk_disconnect() (xenbus.c:71-79) calls unbind_from_irqhandler(pdev->evtchn_irq, pdev) BEFORE flush_work(&pdev->op_work). Because free_irq() only synchronizes with the hardirq handler, xen_pcibk_do_op() continues executing on system_wq (e.g. sleeping in pm_ctrl_write -> pci_set_power_state) and calls notify_remote_via_irq(pdev->evtchn_irq) and xen_irq_lateeoi(pdev->evtchn_irq, 0) concurrently with unbind_from_irqhandler() -> xen_irq_info_cleanup() -> xen_free_irq(). In events_base.c, xen_irq_lateeoi_locked() checks VALID_EVTCHN(info->evtchn) without holding eoi_list_lock, then calls lateeoi_list_add(info) when defer_eoi populated info->eoi_time && info->irq_epoch == per_cpu(irq_epoch, cpu). If xen_free_irq() runs in between, it sees list_empty(&info->eoi_list) == true and schedules delayed_free_irq(), which kfree()s struct irq_info after the RCU grace period while info->eoi_list remains linked on per_cpu(lateeoi).eoi_list. When xen_irq_lateeoi_worker() fires (10 jiffies later), it reads and writes freed struct irq_info memory in dom0 Ring 0. Additionally, xen_pcibk_do_op() loops on shared memory sh_info->flags (_XEN_PCIF_active) without checking disconnect state, so a guest keeping _XEN_PCIF_active set blocks flush_work(&pdev->op_work) and dom0 xenwatch indefinitely.",
+      "impact": [
+        "Dom0 Ring-0 heap use-after-free read/write on struct irq_info (kmalloc-256) in xen_irq_lateeoi_worker() and corruption of per_cpu(lateeoi).eoi_list (requires concurrent defer_eoi trigger via event storm during disconnect).",
+        "Deterministic dom0 xenwatch permanent deadlock: guest holds _XEN_PCIF_active=1 in sh_info->flags and transitions to XenbusStateClosing, pinning xenwatch_mutex inside flush_work(&pdev->op_work)."
+      ],
+      "recommended_fix": "1) In xen-pciback: set a _PDEVF_disconnecting flag checked by xen_pcibk_test_op_pending(), call disable_irq(pdev->evtchn_irq) and flush_work(&pdev->op_work) BEFORE unbind_from_irqhandler(). 2) In drivers/xen/events/events_base.c: re-check VALID_EVTCHN(READ_ONCE(info->evtchn)) under eoi->eoi_list_lock inside lateeoi_list_add(), pair with WRITE_ONCE(info->evtchn, 0) + smp_mb() in xen_irq_info_cleanup(), and unlink non-empty eoi_list in delayed_free_irq() as defense-in-depth.",
+      "verification": {
+        "model": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m4-kernel-backends/test_m4_02_pciback_lateeoi_uaf.c",
+        "pre_fix": "AddressSanitizer: heap-use-after-free in xen_irq_lateeoi_worker on struct irq_info freed by delayed_free_irq (EXIT=1)",
+        "post_fix": "ASan/UBSan PASS (op_work flushed before unbind & eoi_list clean)"
+      }
+    },
+    {
+      "id": "M4-03",
+      "title": "xen-netback: Unbounded guest xdp-headroom (up to 0x7FFF >= XEN_PAGE_SIZE) causes Ring-0 infinite kernel loop, xenwatch deadlock, and size_t unsigned underflow",
+      "severity": "HIGH",
+      "bug_class": "Missing Bounds Check -> Unsigned Integer Underflow & Unbreakable Ring-0 Infinite Loop / Deadlock",
+      "loaded_live_in_qubes": true,
+      "affected_domains": ["sys-firewall (Ring 0)", "sys-net (Ring 0)", "dom0 (Ring 0 when hosting VIFs)"],
+      "attacker": "Any unprivileged guest VM via its own XenStore frontend xdp-headroom node",
+      "files": [
+        "drivers/net/xen-netback/xenbus.c:398-414",
+        "drivers/net/xen-netback/rx.c:42-56,355-435,461-487",
+        "include/xen/interface/io/netif.h:157"
+      ],
+      "upstream_status": "UNPATCHED in Linux 6.18.63, 6.18.64, Qubes kernel patches, and upstream mainline",
+      "root_cause": "netback_probe() advertises feature-xdp-headroom=1 by default. read_xenbus_frontend_xdp() reads guest-controlled xdp-headroom (at connect or live via XenbusStateReconfiguring) and clamps it only to XEN_NETIF_MAX_XDP_HEADROOM (0x7FFF = 32767), not < XEN_PAGE_SIZE (4096). In xenvif_rx_data_slot(), offset starts at vif->xdp_headroom and xenvif_rx_next_chunk() computes min_t(size_t, frag_len, XEN_PAGE_SIZE - offset). When xdp-headroom == 4096, XEN_PAGE_SIZE - offset == 0 so chunk_len == 0 and pkt.remaining_len never decreases, trapping xenvif_rx_skb() in an infinite loop with no cond_resched() or kthread_should_stop() check. When xdp-headroom is 4097..32767, XEN_PAGE_SIZE - offset underflows size_t to ~0UL and rsp->status = (s16)offset overflows to negative.",
+      "impact": [
+        "Setting xdp-headroom=4096 hangs vifX.Y-q0-guest-rx at 100% Ring-0 CPU on the very first RX packet, flooding GNTTABOP_copy hypercalls every 64 iterations.",
+        "On guest shutdown/kill (qvm-kill), xenwatch calls kthread_stop_put(queue->task) and blocks forever holding xenwatch_mutex, permanently freezing all XenBus operations in sys-firewall/sys-net/dom0."
+      ],
+      "recommended_fix": "Reject xdp-headroom >= XEN_PAGE_SIZE (e.g. cap to XEN_PAGE_SIZE - ETH_HLEN or reset vif->xdp_headroom = 0 with a rate-limited warning when headroom >= XEN_PAGE_SIZE) in read_xenbus_frontend_xdp(), and update xenvif_update_needed_slots() to account for xdp_headroom and XEN_NETIF_EXTRA_TYPE_XDP.",
+      "verification": {
+        "model": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m4-kernel-backends/test_m4_03_netback_xdp_headroom.c",
+        "pre_fix": "Case A (4096): infinite loop detected (remaining_len stuck at 64 after 1025 slots, EXIT=2); Case B (32767): Clang UBSan unsigned-integer-overflow 4096 - 32767 (EXIT=1)",
+        "post_fix": "Clang ASan/UBSan/unsigned-integer-overflow PASS"
+      }
+    },
+    {
+      "id": "M4-04",
+      "title": "xen-netback: xenvif_disconnect_ctrl() skips xenvif_deinit_hash() when ctrl_irq==0 and retains stale hash.alg/flags -> Guest-triggerable BUG_ON(vif->hash.cache.count) kernel panic & slab leak",
+      "severity": "HIGH",
+      "bug_class": "State Lifecycle Bug -> Ring-0 BUG_ON() Kernel Panic / xenwatch Crash & Slab Memory Leak",
+      "loaded_live_in_qubes": true,
+      "affected_domains": ["sys-firewall (Ring 0)", "sys-net (Ring 0)", "dom0 (Ring 0 when hosting VIFs)"],
+      "attacker": "Any unprivileged guest VM toggling ctrl-ring-ref across XenBus reconnects",
+      "files": [
+        "drivers/net/xen-netback/interface.c:817-830",
+        "drivers/net/xen-netback/hash.c:245-288,453-467",
+        "drivers/net/xen-netback/xenbus.c:250-280,684-724"
+      ],
+      "upstream_status": "UNPATCHED in Linux 6.18.63, 6.18.64, Qubes kernel patches, and upstream mainline",
+      "root_cause": "xenvif_disconnect_ctrl() only calls xenvif_deinit_hash(vif) when vif->ctrl_irq != 0, and never resets vif->hash.alg, vif->hash.flags, or vif->hash.size on disconnect. A guest connects with ctrl-ring-ref, enables Toeplitz hashing, closes (online=1 keeps vif alive with stale alg=TOEPLITZ/flags=IPV4), deletes ctrl-ring-ref from its own XenStore frontend directory, reconnects (ctrl_irq==0), receives one IPv4 packet (xenvif_select_queue() populates vif->hash.cache so count >= 1), disconnects (ctrl_irq==0 skips xenvif_deinit_hash(), leaving entries leaked and count >= 1), and reconnects with ctrl-ring-ref -> xenvif_connect_ctrl() -> xenvif_init_hash() hits BUG_ON(vif->hash.cache.count).",
+      "impact": [
+        "Deterministic Ring-0 BUG_ON() crash inside xenwatch in sys-firewall/sys-net/dom0 (full kernel panic if panic_on_oops=1, or permanent XenBus freeze when xenwatch dies).",
+        "Slab memory leak of struct xenvif_hash_cache_entry objects if vif is removed while ctrl_irq == 0."
+      ],
+      "recommended_fix": "Initialize vif->hash.cache once in xenvif_alloc(), reset vif->hash.alg = NONE, flags = 0, size = 0 inside xenvif_deinit_hash(), and call xenvif_deinit_hash(vif) unconditionally during backend_disconnect() / xenvif_disconnect_ctrl() even when vif->ctrl_irq == 0.",
+      "verification": {
+        "model": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m4-kernel-backends/test_m4_04_netback_hash_cache_bugon.c",
+        "pre_fix": "Case A: BUG_ON(vif->hash.cache.count == 1) + LeakSanitizer 64B leak (EXIT=1); Case B: LeakSanitizer 64B leak on remove (EXIT=1)",
+        "post_fix": "ASan/LSan/UBSan PASS (0 leaks, 0 BUG_ON)"
+      }
+    },
+    {
+      "id": "M4-05",
+      "title": "xen-scsiback (CONFIG_XEN_SCSI_BACKEND=m): ZERO_SIZE_PTR OOB write in sg_init_table(), adjacent-page OOB read, ring_req->seg[26] bounds OOB, shared-page double-fetch, and scsiback_disconnect() UAF",
+      "severity": "HIGH (CRITICAL when xen-scsiback is loaded; non-default module in Qubes OS 4.3.2)",
+      "bug_class": "ZERO_SIZE_PTR OOB Write + Heap/Page OOB Read + Array Bounds OOB + Double-Fetch + Teardown UAF",
+      "loaded_live_in_qubes": false,
+      "module_built_in_qubes": "CONFIG_XEN_SCSI_BACKEND=m (config-base)",
+      "affected_domains": ["dom0 (Ring 0, only if xen-scsiback / PVSCSI is enabled)"],
+      "attacker": "PVSCSI guest VM",
+      "files": [
+        "drivers/xen/xen-scsiback.c:521-613",
+        "include/xen/interface/io/vscsiif.h:223-269"
+      ],
+      "upstream_status": "UNPATCHED in Linux 6.18.63, 6.18.64, Qubes kernel patches, and upstream mainline (distinct from CVE-2026-72085)",
+      "root_cause": "Multiple memory-safety bugs in drivers/xen/xen-scsiback.c: (1) With VSCSIIF_SG_GRANT and seg[i].length==0, nr_segments becomes 0 -> kmalloc_array(0, ...) returns ZERO_SIZE_PTR (0x10) -> sg_init_table(ZERO_SIZE_PTR, 0) executes sg_mark_end(&sgl[UINT_MAX]) (OOB write crash). (2) With nr_sgl>=2, seg[0]={offset=PAGE_SIZE, length=0}, seg[1]={offset=0, length=8}, validation passes (4096+0 <= 4096) and line 579 sets seg = vaddr(pages[0]) + PAGE_SIZE, causing an 8-byte OOB read past pages[0] into the adjacent kernel page at line 586. (3) With nr_sgl==VSCSIIF_SG_TABLESIZE (26), line 589 advances i_seg to 26 on the final iteration, indexing ring_req->seg[26] out of bounds into reserved[]. (4) Line 586-587 double-fetches seg->length directly from the guest-writable indirect grant page. (5) scsiback_disconnect() waits for nr_unreplied_reqs==0 BEFORE calling unbind_from_irqhandler(), allowing an IRQ arriving in the window to submit a command whose completion scsiback_cmd_done() UAFs freed struct vscsibk_info and unmapped ring.",
+      "recommended_fix": "Reject n_segs==0 per indirect descriptor and nr_segments==0 total; copy *seg locally before validating/summing; only advance i_seg when i + 1 < nr_segments and verify i_seg < nr_sgl; in scsiback_disconnect() call unbind_from_irqhandler() BEFORE wait_event(nr_unreplied_reqs == 0).",
+      "verification": {
+        "model": "/srv/qubes-lab/runs/2026-12-02-mc-hunt/m4-kernel-backends/test_m4_05_scsiback_sg_and_disconnect.c",
+        "pre_fix": "Mode 1: ASan SEGV in sg_mark_end(ZERO_SIZE_PTR); Mode 2: ASan heap-buffer-overflow 4B past 4096B page; Mode 3: UBSan index 26 out of bounds; Mode 4: ASan heap-use-after-free in scsiback_cmd_done_model",
+        "post_fix": "ASan/UBSan PASS across all 4 modes"
+      }
+    }
+  ],
+  "audited_clean_or_minor": [
+    {
+      "component": "drivers/block/xen-blkback/blkback.c & xenbus.c",
+      "notes": "Audited shared-ring copying (blkif_get_x86_{32,64}_req use READ_ONCE + local stack copy + barrier()), indirect segment parsing (READ_ONCE on first_sect/last_sect, MAX_INDIRECT_SEGMENTS=256, MAX_INDIRECT_PAGES=1 on 4K pages), persistent grant rbtree/LRU/error-path cleanup (xen_blkbk_map out: path properly zaps i>=map_until persistent_gnt pointers; put_persistent_gnt never touches persistent_gnt after active=false; kthread_stop flushes persistent_purge_work before disconnect). Minor non-guest-triggerable error-path bug noted: xen_update_blkif_status() OOM error path stops kthreads without clearing ring->xenblkd = NULL, and __end_block_io_op() calls sleeping xenbus_printf() on BLK_STS_NOTSUPP flush/barrier."
+    },
+    {
+      "component": "drivers/xen/xen-pciback/ (ops, conf_space*, vpci, passthrough, pci_stub)",
+      "notes": "Audited xen_pcibk_do_one_op (*op = sh_info->op local copy + barrier()), xen_pcibk_enable_msix (op->value <= SH_INFO_MAX_VEC = 128), conf_space merge_value shift bounds ([-3,3]), bar_write/bar_init, and Qubes xen-pciback-pm-suspend.patch. Noted secondary race during dom0-initiated dynamic PCI hot-unplug (qvm-pci detach): xen_pcibk_do_one_op() accesses struct pci_dev / dev_data->config_fields without holding pdev->dev_lock while xen_pcibk_reconfigure() calls pcistub_put_pci_dev() -> xen_pcibk_config_free_dyn_fields() (requires dom0 admin detach action). Minor leak in pcistub_device_release() freeing dev_data before xen_pcibk_config_free_dev()."
+    },
+    {
+      "component": "drivers/net/xen-netback/ (TX copy/map/frag_list/hash mapping)",
+      "notes": "Audited xenvif_tx_build_gops, xenvif_count_requests, xenvif_get_requests, xenvif_tx_check_gop, xenvif_handle_frag_list, xenvif_set_hash_key/mapping, and xenvif_select_queue. Ring index bounds (XEN_RING_NR_UNCONSUMED_REQUESTS), copy_pending_idx[19], split_mask (at most 1 split for <=4096B linear data), and frag_list coalescing (<=16 pages) are sound. Noted minor issue in xenvif_tx_submit(): GSO TCPV4/6 packet with IPPROTO_UDP passes skb_checksum_setup() pulling only 8B UDP header, then skb_tcp_all_headers() reads tcp_hdr(skb)->doff at +12B (4B past skb->tail within skb slab)."
+    },
+    {
+      "component": "drivers/xen/gntdev.c, gntdev-dmabuf.c, evtchn.c, xenbus_client.c, xenbus_probe*.c",
+      "notes": "Audited gntdev ioctls/mmap/unmap_grant_pages, gntdev-dmabuf, evtchn ioctls/ring resize, and xenbus_map_ring_pv/hvm. No new guest-triggerable Ring-0 memory corruption found beyond M4-02 (events_base.c lateeoi race) and already-known H10-01."
+    }
+  ]
+}

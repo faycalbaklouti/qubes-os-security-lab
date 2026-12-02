@@ -1,0 +1,46 @@
+From: Qubes Security Audit <audit@localhost>
+Subject: [PATCH 3/3] x86/hvm/gnttab: validate RO vs RW grant type in replace_grant_p2m_mapping()
+
+replace_grant_p2m_mapping() checks only p2m_is_grant(type) and mfn_eq(),
+failing to verify that the P2M entry type (p2m_grant_map_ro vs
+p2m_grant_map_rw) matches the GNTMAP_readonly flag of the grant handle
+being unmapped (unlike replace_grant_pv_mapping(), which checks _PAGE_RW).
+
+An HVM/PVH guest that maps a writable grant both RW (at G1) and RO (at G2)
+can unmap the RW handle while passing G2 as host_addr.  Xen removes the RO
+P2M entry at G2, drops the PGT_writable_page type reference, and clears
+GTF_writing in the granter table, while leaving the hardware-writable
+p2m_grant_map_rw EPT/NPT mapping at G1 intact.  Against a PV granter (such
+as dom0), this breaks PV page-type safety by permitting the page to be
+retyped to a live PV page table while the HVM/PVH guest still has writable
+EPT access.
+
+Fix by requiring the P2M entry type to match the expected RO/RW type
+derived from flags.
+
+---
+ xen/arch/x86/hvm/grant_table.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/xen/arch/x86/hvm/grant_table.c b/xen/arch/x86/hvm/grant_table.c
+index 1122334..5566778 100644
+--- a/xen/arch/x86/hvm/grant_table.c
++++ b/xen/arch/x86/hvm/grant_table.c
+@@ -39,6 +39,8 @@ int replace_grant_p2m_mapping(uint64_t addr, mfn_t frame,
+ {
+     unsigned long gfn = (unsigned long)(addr >> PAGE_SHIFT);
+     p2m_type_t type;
++    p2m_type_t expected_type = (flags & GNTMAP_readonly) ? p2m_grant_map_ro
++                                                         : p2m_grant_map_rw;
+     mfn_t old_mfn;
+     struct domain *d = current->domain;
+ 
+@@ -46,7 +48,7 @@ int replace_grant_p2m_mapping(uint64_t addr, mfn_t frame,
+         return GNTST_general_error;
+ 
+     old_mfn = get_gfn_query(d, gfn, &type);
+-    if ( !p2m_is_grant(type) || !mfn_eq(old_mfn, frame) )
++    if ( type != expected_type || !mfn_eq(old_mfn, frame) )
+     {
+         put_gfn(d, gfn);
+         gdprintk(XENLOG_WARNING,

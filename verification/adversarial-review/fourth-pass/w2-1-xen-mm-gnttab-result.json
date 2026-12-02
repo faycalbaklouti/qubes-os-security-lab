@@ -1,0 +1,136 @@
+{
+  "audit_id": "w2-1-xen-mm-gnttab",
+  "date": "2026-12-02",
+  "target": {
+    "component": "Xen 4.19.6-6 Hypervisor Ring -1 Memory Management, P2M, PoD, Altp2m, Grant Tables, Compat MM",
+    "package": "xen-hypervisor-4.19.6-6.fc41 (Qubes OS 4.3.2)",
+    "source_tree": "/srv/qubes-lab/tcb/xen-4.19/xen/",
+    "qubes_patches_checked": "/srv/qubes-lab/tcb/qubes-vmm-xen-r4.3/ (XSA-515, XSA-523, XSA-535, 0301, 0308, 0636, 1015, 1200)",
+    "live_dom0_config_verified": {
+      "xen_version": "4.19.6",
+      "virt_caps": "pv hvm hap gnttab-v1",
+      "xen_caps": "xen-3.0-x86_64 hvm-3.0-x86_32 hvm-3.0-x86_32p hvm-3.0-x86_64",
+      "CONFIG_COMPAT": true,
+      "CONFIG_HVM": true,
+      "CONFIG_PV": true,
+      "CONFIG_PV32": false,
+      "CONFIG_SHADOW_PAGING": false,
+      "CONFIG_XSM": false,
+      "CONFIG_DEBUG": false,
+      "CONFIG_IOREQ_SERVER": true,
+      "CONFIG_MEM_ACCESS": true,
+      "CONFIG_XENOPROF": true,
+      "libvirt_libxl_pkg": "libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64 (virtxend running in dom0)"
+    }
+  },
+  "already_known_excluded": [
+    "H10-02 (guest_physmap_add_page M2P race)",
+    "XEN-419-M5-01 (hvm_add_ioreq_gfn P2M UAF)",
+    "XEN-419-M5-02 (replace_grant_p2m_mapping missing RO/RW check)",
+    "XEN-419-M5-03 (ioreq_send NULL deref)"
+  ],
+  "findings": [
+    {
+      "id": "XEN-419-W2-1-01",
+      "severity": "HIGH",
+      "threat_model_placement": "in-qubes-threat-model-qsb",
+      "title": "compat_memory_op(XENMEM_increase_reservation) reads uninitialized/stale COMPAT_ARG_XLAT_VIRT_BASE memory on translated (PVH/HVM) domains -> unconditional Ring -1 BUG_ON() host crash",
+      "attacker_origin": "Any unprivileged Qubes OS 4.3.2 PVH or HVM guest (e.g. personal, untrusted, vault, sys-firewall, sys-whonix, sys-net, sys-usb, any DispVM)",
+      "impact": "Immediate Ring -1 hypervisor BUG_ON() panic in release builds (CONFIG_DEBUG unset), crashing the entire physical host, dom0, and all running qubes (Host DoS); also copies stale per-vCPU xlat bytes into guest memory when upper 32 bits are zero.",
+      "files_and_lines": [
+        "xen/common/compat/memory.c:115-144",
+        "xen/common/compat/memory.c:505-518",
+        "xen/common/memory.c:143-151",
+        "xen/arch/x86/hvm/hypercall.c:22-38, 101-176",
+        "xen/arch/x86/hvm/vmx/vmx.c:890-903",
+        "xen/include/xen/compat.h:96-99"
+      ],
+      "qubes_4_3_2_reachability": "100% reachable on default Qubes OS 4.3.2. CONFIG_COMPAT=y is enabled and xen_caps exposes hvm-3.0-x86_32/32p/64. Any 64-bit PVH/HVM guest kernel can execute a CPL=0 hypercall from a 32-bit compatibility CS (CS.L=0, CS.D=1 -> vmx_guest_x86_mode()==4 -> curr->hcall_compat=true) or any 32-bit HVM guest directly. setup_compat_arg_xlat() is called unconditionally in hvm_vcpu_initialise(). compat_handle_okay() unconditionally returns true for paging_mode_external domains. xsm_memory_adjust_reservation(XSM_TARGET) permits DOMID_SELF.",
+      "root_cause": "In compat_memory_op(), for XENMEM_increase_reservation, nat.rsrv->extent_start points to space = (xen_pfn_t *)(nat.rsrv + 1) at byte offset 32 of the per-vCPU COMPAT_ARG_XLAT_VIRT_BASE scratch buffer, and line 122 explicitly skips initializing space[] (if (op != XENMEM_increase_reservation)). Inside increase_reservation() (xen/common/memory.c:144), Xen skips writing MFNs to a->extent_list whenever paging_mode_translate(d) is true (all PVH/HVM domains). Upon return, compat_memory_op() lines 509-516 omit checking !paging_mode_translate(d), read the stale 64-bit value from space[0] (bytes 32..39), truncate it to 32-bit compat_pfn_t, and execute BUG_ON(pfn != nat.rsrv->extent_start.p[start_extent]). A single preceding compat GNTTABOP_copy(count=1, source.domid=0x7fff, len=1) writes nat.copy[0].status = GNTST_bad_domain (-2 = 0xfffe) at byte offsets 36..37 (upper 32 bits of space[0]), guaranteeing BUG_ON() fires deterministically on the next compat XENMEM_increase_reservation.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-1-xen-mm-gnttab/patches/01-compat-memory-increase-reservation-xlat.patch",
+      "patch_git_apply_check": "PASS",
+      "regression_test": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-1-xen-mm-gnttab/tests/test_01_compat_inc_resv_xlat.c",
+      "regression_test_result": "PRE-FIX (DFIXED=0): FAIL exit=1 (Ring -1 BUG_ON triggered); POST-FIX (DFIXED=1): PASS exit=0 under -Wall -Wextra -Werror -fsanitize=address,undefined"
+    },
+    {
+      "id": "XEN-419-W2-1-02",
+      "severity": "HIGH",
+      "threat_model_placement": "in-qubes-threat-model-qsb",
+      "title": "arch_domain_soft_reset() unchecked page_get_owner_and_reference() -> put_page() refcount underflow & PGC_state corruption -> Ring -1 BUG() host crash on domain teardown",
+      "attacker_origin": "Any unprivileged Qubes OS 4.3.2 HVM guest (including default sys-net, sys-usb, and all standalone/AppVM HVMs; pure 64-bit, works with or without PCI passthrough)",
+      "impact": "Deterministic page->count_info underflow from 0x4000000000000000 (PGC_xen_heap|0) to 0x3fffffffffffffff (clearing PGC_xen_heap, underflowing PGC_count_mask to max, and setting PGC_extra, PGC_broken, and PGC_state=PGC_state_free), causing an unconditional Ring -1 BUG() hypervisor panic in mark_page_free() when the domain is destroyed (crashing dom0 and all qubes).",
+      "files_and_lines": [
+        "xen/arch/x86/domain.c:1007-1071",
+        "xen/common/memory.c:294-435",
+        "xen/arch/x86/mm.c:2547-2590",
+        "xen/common/page_alloc.c:1430-1450, 2306-2322, 2508-2520",
+        "libvirt/src/libxl/libxl_domain.c:566-590",
+        "tools/libs/light/libxl_create.c:2211-2334, 2412-2425"
+      ],
+      "qubes_4_3_2_reachability": "100% reachable on default Qubes OS 4.3.2 from sys-net, sys-usb, or any HVM qube. Verified live on dom0: (1) all XenPages of sys-net (domid 64) including shared_info have count_info = 0xc000000000000001 (refcount 1, no external pins); (2) virtxend (libvirt-daemon-driver-libxl-10.5.0-3.fc41) unconditionally handles LIBXL_SHUTDOWN_REASON_SOFT_RESET via libxl_domain_soft_reset() -> xc_domain_soft_reset() -> XEN_DOMCTL_soft_reset -> arch_domain_soft_reset() for HVM domains; (3) required xenstore keys (store/ring-ref, console/ring-ref, console/tty) exist on sys-net.",
+      "root_cause": "An HVM guest first calls XENMEM_decrease_reservation on the GFN mapping d->shared_info. guest_remove_page() unmaps the GFN, clears PGC_allocated, and decrements count_info to 0x4000000000000000 (PGC_xen_heap | 0, removing it from d->xenpage_list). The guest then invokes SCHEDOP_shutdown(SHUTDOWN_soft_reset). In arch_domain_soft_reset(), line 1007 calls owner = page_get_owner_and_reference(page), which returns NULL without incrementing the refcount because (x + 2) & PGC_count_mask <= 2. Line 1008 only has ASSERT(owner == d) (compiled out in release builds; every other caller of page_get_owner_and_reference() in Xen explicitly checks the return value). Line 1017 jumps to exit_put_page and unconditionally calls put_page(page), decrementing 0x4000000000000000 to 0x3fffffffffffffff. On domain destruction, free_xenheap_page(d->shared_info) -> free_heap_pages() -> mark_page_free() observes PGC_state == PGC_state_free (3) and executes BUG().",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-1-xen-mm-gnttab/patches/02-x86-domain-soft-reset-shared-info-refcount.patch",
+      "patch_git_apply_check": "PASS",
+      "regression_test": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-1-xen-mm-gnttab/tests/test_02_soft_reset_refcount_underflow.c",
+      "regression_test_result": "PRE-FIX (DFIXED=0): FAIL exit=1 (Ring -1 BUG() in mark_page_free: count_info=0x3fffffffffffffff); POST-FIX (DFIXED=1): PASS exit=0 under -Wall -Wextra -Werror -fsanitize=address,undefined"
+    },
+    {
+      "id": "XEN-419-W2-1-03",
+      "severity": "HIGH",
+      "threat_model_placement": "in-qubes-threat-model-qsb",
+      "title": "p2m_pod_zero_check_superpage() accepts p2m_ioreq_server -> Ring -1 BUG_ON() host crash in p2m_entry_modify() (Intel EPT & AMD NPT) + permanent p2m->ioreq.entry_count leak on 2MiB superpage replacement",
+      "attacker_origin": "Any HVM PV stubdomain (<vm>-dm) for an HVM qube without PCI passthrough (e.g. standalone/AppVM HVMs; and sys-net-dm/sys-usb-dm without PCI devices) for the Ring -1 BUG_ON crash; any HVM guest or stubdomain (even with PCI passthrough and without PoD) for the permanent p2m->ioreq.entry_count leak",
+      "impact": "Immediate Ring -1 hypervisor BUG_ON(level > 1 && (nt == p2m_ioreq_server || nt == p2m_map_foreign)) panic in release builds on both Intel EPT and AMD NPT, crashing the entire host; plus permanent p2m->ioreq.entry_count accounting leak on 2MiB superpage teardown in ept_free_entry()/p2m_free_entry() and silent conversion of reclaimed zero p2m_ram_ro/p2m_ioreq_server pages to p2m_ram_rw.",
+      "files_and_lines": [
+        "xen/arch/x86/mm/p2m-pod.c:770, 810, 881, 924",
+        "xen/arch/x86/include/asm/p2m.h:81-88, 1032",
+        "xen/arch/x86/mm/p2m-ept.c:225-241, 953, 991-992",
+        "xen/arch/x86/mm/p2m-pt.c:188-205, 734, 757-758",
+        "xen/arch/x86/mm/p2m.c:669",
+        "xen/common/memory.c:198-208, 1418-1426"
+      ],
+      "qubes_4_3_2_reachability": "A PV stubdomain (<vm>-dm) has XSM_TARGET and XSM_DM_PRIV over its target HVM domain <vm> with d != curr_d. When <vm> has no PCI passthrough (!has_arch_pdevs && !cache_flush_permitted), <vm>-dm can arm PoD at runtime via XENMEM_populate_physmap(XENMEMF_populate_on_demand) (memory.c:201 only blocks d == curr_d), mark all 512 4KiB pages of a contiguous 2MiB-aligned RAM superpage as HVMMEM_ioreq_server via XEN_DMOP_set_mem_type (with bytes 0..127 zeroed and byte 128 non-zero), and call XENMEM_decrease_reservation(order=0) on G_2M to deterministically invoke p2m_pod_zero_check_superpage(). For the p2m->ioreq.entry_count leak, CONFIG_DOMU_MAX_ORDER==9 allows any HVM guest or stubdomain to call XENMEM_populate_physmap(order=9) over a 2MiB range containing p2m_ioreq_server entries even without PoD.",
+      "root_cause": "p2m_pod_zero_check_superpage() (p2m-pod.c:770) checks !p2m_is_ram(type), which permits p2m_ioreq_server (and p2m_ram_ro) because P2M_RAM_TYPES includes p2m_ioreq_server. After passing the 128-byte quick zero check (lines 798-805), line 810 replaces the L1 table with a 2MiB PoD entry (also leaking 512 from p2m->ioreq.entry_count in ept_free_entry/p2m_free_entry). When the full 4096-byte zero check fails on byte 128 (line 837), reset=1 causes line 881 to restore the 2MiB mapping via p2m_set_entry(p2m, gfn, mfn0, PAGE_ORDER_2M, p2m_ioreq_server, ...). Both ept_set_entry() and p2m_pt_set_entry() invoke p2m_entry_modify(..., p2m_ioreq_server, ..., level=2), hitting BUG_ON(level > 1 && (nt == p2m_ioreq_server || nt == p2m_map_foreign)). Independently, ept_free_entry() and p2m_free_entry() free L1 tables replaced by superpages without decrementing p2m->ioreq.entry_count for p2m_ioreq_server leaf entries.",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-1-xen-mm-gnttab/patches/03-x86-p2m-pod-ioreq-server-superpage.patch",
+      "patch_git_apply_check": "PASS",
+      "regression_test": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-1-xen-mm-gnttab/tests/test_03_p2m_pod_ioreq_superpage.c",
+      "regression_test_result": "PRE-FIX (DFIXED=0): FAIL exit=1 (Ring -1 BUG_ON in p2m_entry_modify); POST-FIX (DFIXED=1): PASS exit=0 (PoD skips p2m_ioreq_server & ept_free_entry accounts ioreq entries) under -Wall -Wextra -Werror -fsanitize=address,undefined"
+    },
+    {
+      "id": "XEN-419-W2-1-04",
+      "severity": "MEDIUM",
+      "threat_model_placement": "outside-threat-model-worth-fixing-or-defense-in-depth",
+      "title": "get_paged_frame() missing p2m_ram_ro and p2m_ioreq_server write-protection checks -> HVM guest bypasses EPT read-only & ioreq write trapping via GNTTABOP_copy / GNTTABOP_map_grant_ref (+ debug ASSERT_UNREACHABLE on p2m_mmio_direct)",
+      "attacker_origin": "Any unprivileged HVM guest (sys-net, sys-usb, standalone/AppVM HVMs)",
+      "impact": "An HVM guest can directly overwrite its own p2m_ram_ro (read-only RAM/firmware/ROM) or p2m_ioreq_server (device-model write-trapped) pages via GNTTABOP_copy(dest.domid=DOMID_SELF) or writable self-grant GNTTABOP_map_grant_ref, bypassing EPT write protection and ioreq write interception. On debug builds, passing a p2m_mmio_direct GFN hits ASSERT_UNREACHABLE() at grant_table.c:515.",
+      "files_and_lines": [
+        "xen/common/grant_table.c:498-533",
+        "xen/common/grant_table.c:1125, 2817, 3041",
+        "xen/common/memory.c:1905-1949"
+      ],
+      "qubes_4_3_2_reachability": "100% reachable from any HVM guest via hvm_grant_table_op() (GNTTABOP_copy and GNTTABOP_map_grant_ref are whitelisted in arch/x86/hvm/hypercall.c:50-51). Unlike xenmem_add_to_physmap_one() (p2m.c:2025), hvm_map_guest_frame_rw() (hvm.c:2746), __hvm_copy() (hvm.c:3391), and MMUEXT_CLEAR_PAGE/COPY_PAGE (mm.c:3895, 3939), get_paged_frame() fails to reject writable access to p2m_ram_ro and p2m_ioreq_server.",
+      "root_cause": "check_get_page_from_gfn() returns 0 with a page reference for any p2m_is_ram(t) type, including p2m_ram_ro and p2m_ioreq_server, and returns -EPERM for p2m_mmio_direct. get_paged_frame() only rejects p2m_is_foreign(p2mt) and omits checking !readonly && (p2mt == p2m_ram_ro || p2mt == p2m_ioreq_server); it also omits case -EPERM: in its switch on check_get_page_from_gfn(), falling into default: ASSERT_UNREACHABLE().",
+      "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-1-xen-mm-gnttab/patches/04-gnttab-get-paged-frame-ro-ioreq-check.patch",
+      "patch_git_apply_check": "PASS",
+      "regression_test": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-1-xen-mm-gnttab/tests/test_04_gnttab_ro_ioreq_write_bypass.c",
+      "regression_test_result": "PRE-FIX (DFIXED=0): FAIL exit=1 (p2m_ram_ro overwritten); POST-FIX (DFIXED=1): PASS exit=0 under -Wall -Wextra -Werror -fsanitize=address,undefined"
+    }
+  ],
+  "audited_clean_or_ruled_out": [
+    "grant_table.c: map_grant_ref() / unmap_common() / unmap_common_complete() combined GNTMAP_device_map|GNTMAP_host_map partial unmaps and maptrack_tree rd/wr counters (refcount decrements only on put_handle when both flags clear; active entry lock serializes concurrent unmaps)",
+    "grant_table.c: gnttab_copy() batch reuse and error unwind after XSA-523 patches (0501/0502 applied in 4.19.6)",
+    "grant_table.c: gnttab_swap_grant_ref() pin checks and same-ref handling (grant_write_lock + active_entry_acquire on both refs)",
+    "grant_table.c: gnttab_acquire_resource() / acquire_resource() frame+nr_frames overflow (guarded by 32-bit shift check in common/memory.c:1259-1261)",
+    "pv/grant_table.c: replace_grant_pv_mapping() / steal_linear_address() error path put_page_from_l1e() before TLB flush (mitigated for PV by page->tlbflush_timestamp in free_heap_pages and _put_page_type)",
+    "p2m.c: xenmem_add_to_physmap_one() / p2m_add_foreign() deferred EPT flush UAF (patched by XSA-535 in 4.19.6); p2m_map_foreign unreachable from unprivileged Qubes 4.3.2 guests since dom0 and stubdoms are PV",
+    "hvm/ioreq.c: hvm_free_ioreq_gfn() OOB set_bit (ruled out on Qubes 4.3.2 because libxl/xg_dom_x86.c always initializes HVM_PARAM_IOREQ_SERVER_PFN and HVM_PARAM_NR_IOREQ_SERVER_PAGES non-zero for HVM domains, and hvm_allow_set_param prevents changing base once non-zero)",
+    "common/mem_access.c: XENMEM_access_op (unreachable without dom0 creating a vm_event_monitor ring)",
+    "common/xenoprof.c: share_xenoprof_page_with_guest() / free_xenoprof_pages() (free_xenoprof_pages runs only in complete_domain_destroy after all xenheap_pages refs reach 0; XENOPROF_disable_virq requires dom0 active_list membership)"
+  ],
+  "verification_summary": {
+    "patches_git_apply_check_individual": "4/4 PASS",
+    "patches_git_apply_check_combined": "PASS",
+    "source_tree_clean": true,
+    "asan_ubsan_tests_passed": "4/4 pre-fix FAIL -> post-fix PASS with -Wall -Wextra -Werror -fsanitize=address,undefined"
+  }
+}

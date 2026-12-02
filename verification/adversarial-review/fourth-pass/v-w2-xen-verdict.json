@@ -1,0 +1,238 @@
+{
+  "verification_id": "v-w2-xen",
+  "date": "2026-12-02",
+  "verifier_role": "Hostile Xen Security Team (XSA) & Qubes OS Security Team (QSB) Adversarial Verifier",
+  "target": {
+    "xen_source_tree": "/srv/qubes-lab/tcb/xen-4.19/xen/",
+    "xen_git_head": "b359f28 (4.19.6 + XSA-535)",
+    "qubes_packaging_tree": "/srv/qubes-lab/tcb/qubes-vmm-xen-r4.3/",
+    "qubes_patch_overlap": "ZERO overlap with any existing patch in qubes-vmm-xen-r4.3/ across all 7 findings",
+    "live_dom0_verified_readonly": {
+      "xen_version": "4.19.6",
+      "xen_caps": "xen-3.0-x86_64 hvm-3.0-x86_32 hvm-3.0-x86_32p hvm-3.0-x86_64",
+      "virt_caps": "pv hvm hap gnttab-v1",
+      "kconfig_confirmed": {
+        "CONFIG_COMPAT": true,
+        "CONFIG_DEBUG": false,
+        "CONFIG_SCRUB_DEBUG": true,
+        "CONFIG_PV": true,
+        "CONFIG_PV32": false,
+        "CONFIG_HVM": true,
+        "CONFIG_IOREQ_SERVER": true,
+        "CONFIG_XSM": false,
+        "CONFIG_CMDLINE_QUBES_BUILD": "ept=exec-sp spec-ctrl=unpriv-mmio"
+      },
+      "virtxend_disassembly_verified": "/usr/lib64/libvirt/connection-driver/libvirt_driver_libxl.so @ 0x1454b..0x14708 unconditionally dispatches LIBXL_SHUTDOWN_REASON_SOFT_RESET (5) -> libxl_retrieve_domain_configuration() -> libxl_domain_soft_reset() ignoring <on_reboot>destroy</on_reboot>",
+      "default_topology": {
+        "hvm_2vcpu_with_1vcpu_pv_stubdom": [
+          "sys-net (+ sys-net-dm, target=64)",
+          "sys-usb (+ sys-usb-dm, target=1)"
+        ],
+        "pvh_2vcpu_no_stubdom": [
+          "personal",
+          "untrusted",
+          "vault",
+          "sys-firewall",
+          "sys-whonix"
+        ]
+      }
+    }
+  },
+  "summary": {
+    "total_reviewed": 7,
+    "confirmed_qsb_xsa_tier1": 4,
+    "confirmed_qsb_xsa_with_caveat": 2,
+    "confirmed_non_qsb_defense_in_depth": 1,
+    "refuted_false_positives": 0,
+    "ranking_most_critical_first": [
+      "XEN-419-W22-01",
+      "XEN-419-W2-1-01",
+      "XEN-419-W2-1-02",
+      "XEN-419-W22-02",
+      "XEN-419-W22-04",
+      "XEN-419-W2-1-03",
+      "XEN-419-W2-1-04"
+    ]
+  },
+  "verdicts": [
+    {
+      "id": "XEN-419-W2-1-01",
+      "title": "compat_memory_op(XENMEM_increase_reservation) uninitialized COMPAT_ARG_XLAT_VIRT_BASE -> Ring -1 BUG_ON() host crash",
+      "verdict": "CONFIRMED_QSB_XSA",
+      "severity": "HIGH",
+      "threat_model_tier": "01-in-qubes-threat-model-qsb",
+      "determinism": "100% deterministic, single-vCPU, zero-race",
+      "affected_qubes_4_3_2_guests": "ALL default PVH and HVM qubes (personal, untrusted, vault, sys-firewall, sys-whonix, sys-net, sys-usb, any DispVM)",
+      "hostile_checks_verified": [
+        "hvm_hypercall() (xen/arch/x86/hvm/hypercall.c:101-176) + vmx_guest_x86_mode() (vmx.c:890-903): 64-bit PVH/HVM guest executing vmcall/vmmcall from 32-bit compat CS (CS.L=0, CS.D=1, CPL=0) yields mode==4, sets curr->hcall_compat=true, and dispatches call_handlers_hvm32 -> hvm_grant_table_op -> compat_grant_table_op and hvm_memory_op -> compat_memory_op (verified in hypercall-defs.c:243,252).",
+        "setup_compat_arg_xlat() is called unconditionally in hvm_vcpu_initialise() (hvm.c:1620).",
+        "compat_handle_okay() (compat.h:96-99) and guest_handle_subrange_okay() (asm/guest_access.h:44-48) short-circuit to true when paging_mode_external(d) is true, so CONFIG_PV32=n does NOT block access.",
+        "copy_from_user_hvm() and copy_to_user_hvm() (hvm.c:3480-3520) directly memcpy when current->hcall_compat && is_compat_arg_xlat_range().",
+        "Exact struct layout verified: sizeof(struct xen_memory_reservation)==32 -> space=(xen_pfn_t*)(nat.rsrv+1) starts at byte 32 (space[0] bytes 32..39, upper 32 bits 36..39). sizeof(struct gnttab_copy_ptr)==16 -> offsetof(struct gnttab_copy, status)==36, so compat GNTTABOP_copy(count=1, bad domid) writes GNTST_bad_domain (-2 = 0xfffe) at bytes 36..37.",
+        "compat_memory_op() (compat/memory.c:122) explicitly skips populating space[] for XENMEM_increase_reservation; increase_reservation() (memory.c:144) skips writing MFNs to extent_list when paging_mode_translate(d) is true; compat_memory_op() (compat/memory.c:509-516) reads stale 64-bit space[0], truncates to 32-bit compat_pfn_t, and hits unconditional BUG_ON(pfn != nat.rsrv->extent_start.p[start_extent]) in release builds."
+      ],
+      "caveats_and_nuances": [
+        "If d->tot_pages == d->max_pages, alloc_domheap_pages() returns NULL (nr_done=0, skipping the BUG_ON loop); guest trivially drops tot_pages by 1 via XENMEM_decrease_reservation on one of its own pages first."
+      ],
+      "patch_audit": {
+        "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-1-xen-mm-gnttab/patches/01-compat-memory-increase-reservation-xlat.patch",
+        "status": "CLEAN_AND_SOUND",
+        "notes": "Skips extent_start xlat for paging_mode_translate(d) (matching native 64-bit behavior) and zero-initializes space[] for non-translated domains. Handles invalid domid and continuations safely."
+      }
+    },
+    {
+      "id": "XEN-419-W2-1-02",
+      "title": "arch_domain_soft_reset() unchecked page_get_owner_and_reference() -> put_page() count_info underflow -> Ring -1 BUG() on teardown",
+      "verdict": "CONFIRMED_QSB_XSA",
+      "severity": "HIGH",
+      "threat_model_tier": "01-in-qubes-threat-model-qsb",
+      "determinism": "100% deterministic, single-vCPU, zero-race, pure 64-bit",
+      "affected_qubes_4_3_2_guests": "ALL default HVM qubes (sys-net, sys-usb, and any HVM AppVM/StandaloneVM; works with or without PCI passthrough). Not reachable from PVH qubes (personal, vault, etc.).",
+      "hostile_checks_verified": [
+        "arch_domain_create() (xen/arch/x86/domain.c:858-862) allocates d->shared_info via alloc_xenheap_page() and calls share_xen_page_with_guest() (xen/arch/x86/mm.c:475-500), setting count_info = PGC_xen_heap | PGC_allocated | 1 (0xc000000000000001).",
+        "guest_remove_page() (xen/common/memory.c:294-435) on shared_info GFN succeeds get_page(page, d) (count->2), unmaps P2M & sets M2P to INVALID_M2P_ENTRY via p2m_remove_entry() (p2m.c:555), clears PGC_allocated via put_page_alloc_ref() (mm.h:642-645, count->1), and final put_page() drops count_info to 0x4000000000000000 (PGC_xen_heap | 0). free_domheap_pages() (page_alloc.c:2508-2520) sees is_xen_heap_page(pg) and unlinks from xenpage_list without freeing.",
+        "Live dom0 disassembly of /usr/lib64/libvirt/connection-driver/libvirt_driver_libxl.so (0x1454b..0x14708) confirms virtxend unconditionally handles LIBXL_SHUTDOWN_REASON_SOFT_RESET (5) -> libxl_retrieve_domain_configuration() (verified working on live sys-net & sys-usb via xl list -l) -> libxl_domain_soft_reset(), ignoring <on_reboot>destroy</on_reboot>.",
+        "tools/libs/light/libxl_create.c:2258-2333 verified: xenstore store/ring-ref, console/ring-ref, console/tty exist on live sys-net; soft_reset_dm_suspended() ignores rc from libxl__domain_suspend_device_model() and unconditionally calls libxl__domain_destroy(soft_reset=true) -> libxl_domain.c:1580 xc_domain_soft_reset() -> XEN_DOMCTL_soft_reset -> arch_domain_soft_reset() BEFORE domain_soft_reset_cb() fails at rename().",
+        "arch_domain_soft_reset() (xen/arch/x86/domain.c:1007-1071): page_get_owner_and_reference(page) returns NULL without incrementing (mm.c:2581), ASSERT(owner == d) is compiled out in release builds, gfn==INVALID_GFN jumps to exit_put_page, and put_page(page) underflows 0x4000000000000000 to 0x3fffffffffffffff (clearing PGC_xen_heap and setting PGC_extra, PGC_broken, and PGC_state==PGC_state_free).",
+        "On domain teardown, arch_domain_destroy() -> free_xenheap_page(d->shared_info) -> free_heap_pages() -> mark_page_free() (page_alloc.c:1430-1450) observes PGC_state==PGC_state_free and hits default: BUG() -> unconditional Ring -1 host panic."
+      ],
+      "caveats_and_nuances": [
+        "HVM-only (libxl_domain_soft_reset checks info->type == LIBXL_DOMAIN_TYPE_HVM; arch_domain_soft_reset checks is_hvm_domain(d)); PVH qubes (personal, untrusted, vault, sys-firewall, sys-whonix) cannot reach arch_domain_soft_reset().",
+        "Still hits default Qubes OS 4.3.2 network/USB boundary domains (sys-net and sys-usb are HVM by default)."
+      ],
+      "patch_audit": {
+        "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-1-xen-mm-gnttab/patches/02-x86-domain-soft-reset-shared-info-refcount.patch",
+        "status": "CLEAN_AND_SOUND",
+        "notes": "Checks owner != d, drops reference only if owner != NULL, returns -EINVAL -> domain_soft_reset() safely calls domain_crash(d) without corrupting count_info."
+      }
+    },
+    {
+      "id": "XEN-419-W22-01",
+      "title": "Ring -1 32-byte UAF / use-after-unmap write via unsynchronized force_update_vcpu_system_time(v) racing map_guest_area(v, ~0ULL)",
+      "verdict": "CONFIRMED_QSB_XSA",
+      "severity": "HIGH",
+      "threat_model_tier": "01-in-qubes-threat-model-qsb",
+      "determinism": "Race condition (infinitely repeatable tight loop on >=2 vCPUs; interrupts/IPIs widen window)",
+      "affected_qubes_4_3_2_guests": "ALL default Qubes OS 4.3.2 HVM and PVH qubes (personal, untrusted, vault, sys-net, sys-usb, sys-firewall, sys-whonix \u2014 all have 2 vCPUs by default), plus any >=2 vCPU PV guest.",
+      "hostile_checks_verified": [
+        "HYPERVISOR_vcpu_op is enabled for PV, HVM 64-bit, and HVM 32-bit compat (hypercall-defs.c:259); VCPUOP_register_vcpu_time_phys_area is unconditionally enabled via if ( 0 ) at xen/arch/x86/domain.c:1619.",
+        "do_vcpu_op() (xen/arch/x86/domain.c:1595-1612) and compat_vcpu_op() (xen/arch/x86/x86_64/domain.c:96-114) for VCPUOP_register_vcpu_time_memory_area call force_update_vcpu_system_time(v) on arbitrary target vCPU v without checking v == current, pausing v, or holding domain_lock(d).",
+        "__update_vcpu_system_time(v, 1) (xen/arch/x86/time.c:1616-1645) has NO v == current guard and NO lock; update_secondary_system_time() (time.c:1666-1673) locklessly loads map = v->arch.time_guest_area.map and calls write_time_guest_area(map, u) (32-byte Ring -1 write with two smp_wmb()).",
+        "Concurrently, target vCPU v (v == current) calls VCPUOP_register_vcpu_time_phys_area(v, ~0ULL) -> map_guest_area() (xen/common/domain.c:1591-1654), which skips vcpu_pause(v) because v == current, swaps area->{pg,map} to NULL under domain_lock(d), unlocks, and executes unmap_domain_page_global() + put_page_and_type(pg).",
+        "Secondary 3-vCPU variant at xen/common/domain.c:1641 (map_guest_area for vcpu_info_area calling force_update_vcpu_system_time(v) after domain_unlock(d) while a 3rd vCPU unmaps time_guest_area; refcounted vcpu_pause does not mutually exclude two remote callers) is also verbatim confirmed.",
+        "All other x86 callers of update_vcpu_system_time() (hvm.c:416,425, vpt.c:63, time.c:1765,1814,1912,2621) enforce v == current (or run on next in __context_switch).",
+        "Impact verified: page freed via XENMEM_decrease_reservation can be written after free via directmap (triggering deterministic BUG_ON(ptr[i] != SCRUB_PATTERN) under Qubes CONFIG_SCRUB_DEBUG=y, or corrupting reallocated Xen/cross-domain RAM or retyped PV L1 page tables) or hit Ring -1 #PF on unmapped vmap VA above directmap."
+      ],
+      "caveats_and_nuances": [
+        "Requires winning a nanosecond-scale race between loading v->arch.time_guest_area.map and completing write_time_guest_area(); however, the primary 2-vCPU VCPUOP_register_vcpu_time_memory_area loop is infinitely repeatable and Xen hypercalls run with IRQs/IPIs enabled, making this a textbook XSA-grade Ring -1 UAF write.",
+        "The secondary domain.c:1641 variant is one-shot per vCPU (vcpu_info_area cannot be re-registered) and requires >=3 vCPUs, whereas the primary domain.c:1609/x86_64/domain.c:111 variant works on default 2-vCPU Qubes qubes infinitely."
+      ],
+      "patch_audit": {
+        "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/patches/01-xen-419-w22-01-vcpu-time-area-uaf.patch",
+        "status": "CLEAN_AND_SOUND",
+        "notes": "Adding if ( v == current ) at all three sites guarantees that any concurrent remote map_guest_area(v, ~0ULL) calls vcpu_pause(v) (vcpu_sleep_sync), preventing unmap until v finishes executing force_update_vcpu_system_time(v) and deschedules."
+      }
+    },
+    {
+      "id": "XEN-419-W22-02",
+      "title": "pv_emulate_sw_interrupt() uninitialized addr_size==0 -> 32-bit RIP truncation -> unconditional Ring -1 BUG() at decode.c:1125",
+      "verdict": "CONFIRMED_QSB_XSA",
+      "severity": "HIGH",
+      "threat_model_tier": "01-in-qubes-threat-model-qsb",
+      "determinism": "100% deterministic, single-vCPU, zero-race",
+      "affected_qubes_4_3_2_guests": "ALL 64-bit PV guests, including default Qubes OS 4.3.2 1-vCPU PV device-model stubdomains sys-net-dm and sys-usb-dm.",
+      "hostile_checks_verified": [
+        "pv_emulate_sw_interrupt() (xen/arch/x86/pv/emul-priv-op.c:1395-1414) initializes only .ctxt.regs and .ctxt.lma, leaving ctxt.ctxt.addr_size == 0 and ctxt.ctxt.cpu_policy == NULL (unlike pv_emulate_privileged_op at lines 1326,1345).",
+        "Reachable from do_general_protection() (traps.c:1295-1305) on INT $N (X86_XEC_IDT set) whenever permit_softint(TI_GET_DPL(ti), v, regs) succeeds (dpl >= 1 for PV kernel, dpl >= 3 for PV userspace).",
+        "For 64-bit CS (_SEGMENT_L set), pv_emul_read_descriptor() (pv/emulate.c:61-65) sets *base=0UL, *limit=~0UL.",
+        "x86_decode_insn() (decode.c:22-38) calls init_context() (which leaves addr_size=0) -> x86emul_decode() sets def_ad_bytes = ctxt->addr_size / 8 == 0 (decode.c:1023-1024).",
+        "insn_fetch() -> pv_emul_virt_to_linear() (emul-priv-op.c:594-599): ctxt->addr_size < 64 is true (0 < 64), offset <= ~0UL passes, and *addr = (uint32_t)*addr truncates a >=4 GiB RIP (e.g. 0x100400000) to 0x00400000.",
+        "Placing 0x62 0x00 (or 0xc4 0x00 / 0xc5 0x00) at the aliased lower-4GiB VA matches opcode_table[0x62] & ModRM (decode.c:104), fetches modrm=0x00, enters switch (def_ad_bytes) at decode.c:1122 with def_ad_bytes==0, and executes unconditional default: BUG() at decode.c:1125 (active in NDEBUG release builds)."
+      ],
+      "caveats_and_nuances": [
+        "PV-only (CONFIG_PV=y); HVM and PVH guests cannot reach pv_emulate_sw_interrupt().",
+        "Fully reachable in default Qubes OS 4.3.2 from compromised PV stubdomains sys-net-dm and sys-usb-dm (confirmed 64-bit PV)."
+      ],
+      "patch_audit": {
+        "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/patches/02-xen-419-w22-02-pv-sw-interrupt-addr-size.patch",
+        "status": "CLEAN_AND_SOUND",
+        "notes": "Initializes ctxt.ctxt.cpu_policy and ctxt.ctxt.addr_size from ar, exactly matching pv_emulate_privileged_op()."
+      }
+    },
+    {
+      "id": "XEN-419-W22-04",
+      "title": "Missing get_fpu() in VEX/EVEX vcvtps2ph emulation -> unhandled Ring -1 #NM fatal_trap() host panic",
+      "verdict": "CONFIRMED_QSB_XSA_WITH_PLATFORM_CAVEAT",
+      "severity": "HIGH",
+      "threat_model_tier": "01-in-qubes-threat-model-qsb",
+      "determinism": "2-vCPU instruction-rewrite race on MMIO/ptwr write fault (requires host & guest F16C or AVX512F)",
+      "affected_qubes_4_3_2_guests": "On ALL AMD x86-64 hosts (default Qubes 4.3.2, opt_eager_fpu==0), Intel Atom/Knights, or spec-ctrl=no / eager-fpu=no: ANY default 2-vCPU HVM/PVH qube. On bare-metal Intel Core/Xeon with default opt_eager_fpu==1: requires >=2-vCPU PV guest (NOT default on Qubes 4.3.2 since sys-net-dm/sys-usb-dm have 1 vCPU).",
+      "hostile_checks_verified": [
+        "xen/arch/x86/x86_emulate/x86_emulate.c:7397-7490 genuinely omits get_fpu() for BOTH X86EMUL_OPC_VEX_66(0x0f3a, 0x1d) and X86EMUL_OPC_EVEX_66(0x0f3a, 0x1d). Verified init_prefixes/init_evex do NOT acquire FPU, and pre-switch x86emul_get_fpu(X86EMUL_FPU_opmask) at line 1387 is skipped for VEX and unmasked EVEX.",
+        "decode.c:479,1811 sets DstMem for ext0f3a[0x1d], so x86_insn_is_mem_write() returns true \u2014 bypassing ops->get_fpu==NULL in ptwr_emulate_ops, mmio_ro_emulate_ops, and hvm_emulate_one_mmio.",
+        "invoke_stub(\"stmxcsr %[mxcsr]\", ...) (private.h:703-724) emits stmxcsr in Xen .text BEFORE INDIRECT_CALL, outside _ASM_EXTABLE(.Lret, .Lfix). With physical CR0.TS==1, stmxcsr raises Ring -1 #NM -> do_device_not_available() (traps.c:1886-1898) -> extable_fixup() fails -> fatal_trap() -> immediate host panic.",
+        "should_use_eager_fpu() (spec_ctrl.c:964-1037) returns false for ALL AMD CPUs and Intel Atom/Knights, and true for Intel Core/Xeon (including unrecognized Family 6 models via default: return true). When !fully_eager_fpu, VMX sets HOST_CR0.TS=1 (vmcs.c:1249-1251, vmx.c:1129) and SVM leaves physical CR0.TS=1 on VMEXIT.",
+        "For PV guests, HYPERVISOR_fpu_taskswitch(1) (misc-hypercalls.c:38) unconditionally calls stts() and i387.c:233 preserves CR0.TS=1 even when opt_eager_fpu==1."
+      ],
+      "caveats_and_nuances": [
+        "IMPORTANT PLATFORM CAVEAT: On bare-metal Intel Core/Xeon Qubes OS 4.3.2 hosts with default cmdline (CONFIG_CMDLINE=\"ept=exec-sp spec-ctrl=unpriv-mmio\"), opt_eager_fpu==1 -> HVM/PVH vCPUs NEVER have physical CR0.TS==1 on VMEXIT, so HVM/PVH qubes CANNOT trigger the #NM host panic there (note: the AWS KVM test VM boots with spec-ctrl=no which forces opt_eager_fpu=0).",
+        "On Intel Core/Xeon with opt_eager_fpu==1, the PV ptwr_do_page_fault + HYPERVISOR_fpu_taskswitch(1) path requires a >=2-vCPU PV guest (for instruction rewrite, since on 1 vCPU hardware raises #NM before data-write #PF), whereas default Qubes 4.3.2 PV stubdomains (sys-net-dm/sys-usb-dm) have only 1 vCPU.",
+        "HOWEVER, ALL AMD Ryzen/EPYC Qubes OS 4.3.2 hosts run with opt_eager_fpu==0 by default, making every default 2-vCPU HVM/PVH qube able to panic the host \u2014 clearly meeting the QSB/XSA bar when platform scope is stated accurately."
+      ],
+      "patch_audit": {
+        "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-2-xen-pv-hvm-emul/patches/04-xen-419-w22-04-x86-emul-vcvtps2ph-get-fpu.patch",
+        "status": "CLEAN_AND_SOUND",
+        "notes": "Adds get_fpu(X86EMUL_FPU_zmm) for EVEX and get_fpu(X86EMUL_FPU_ymm) for VEX before init_evex/init_prefixes, matching all other VEX/EVEX SIMD handlers in x86_emulate.c."
+      }
+    },
+    {
+      "id": "XEN-419-W2-1-03",
+      "title": "p2m_pod_zero_check_superpage() accepts p2m_ioreq_server -> Ring -1 BUG_ON() in p2m_entry_modify() + p2m->ioreq.entry_count leak on 2MiB superpage replacement",
+      "verdict": "CONFIRMED_XSA_SCOPED_QSB",
+      "severity": "HIGH",
+      "threat_model_tier": "01-in-qubes-threat-model-qsb",
+      "determinism": "100% deterministic, single-vCPU, zero-race (from stubdomain of a non-PCI-passthrough HVM)",
+      "affected_qubes_4_3_2_guests": "PV stubdomains (<vm>-dm) of HVM qubes WITHOUT PCI passthrough (e.g., Windows HVMs or Standalone/AppVM Linux HVMs with virt_mode=hvm and no PCI devices). BLOCKED on real-hardware sys-net-dm and sys-usb-dm (which have PCI passthrough).",
+      "hostile_checks_verified": [
+        "P2M_RAM_TYPES (asm/p2m.h:81-88) includes p2m_ioreq_server; p2m_pod_zero_check_superpage() (p2m-pod.c:770) checks !p2m_is_ram(type), accepting 512 contiguous 4KiB p2m_ioreq_server entries (split from default 2MiB RAM allocation) and recording type0 = p2m_ioreq_server.",
+        "When bytes 0..127 are zero and byte >=128 is non-zero, line 810 installs a 2MiB p2m_populate_on_demand superpage (leaking 512 from p2m->ioreq.entry_count in ept_free_entry/p2m_free_entry), full zero-check fails at line 837 (reset=1), and line 881 calls p2m_set_entry(p2m, gfn, mfn0, PAGE_ORDER_2M, p2m_ioreq_server, ...).",
+        "Both Intel EPT (atomic_write_ept_entry p2m-ept.c:45, level+1=2) and AMD NPT (write_p2m_entry p2m-pt.c:132,734, level=2) call p2m_entry_modify() (asm/p2m.h:1032) -> unconditional BUG_ON(level > 1 && (nt == p2m_ioreq_server || nt == p2m_map_foreign)) -> Ring -1 host panic in release builds.",
+        "Trigger chain from <vm>-dm verified: memory.c:201 blocks d == curr_d, but <vm>-dm has d != curr_d, passes xsm_memory_adjust_reservation(XSM_TARGET) (curr_d->target == d) and xsm_dm_op(XSM_DM_PRIV), arms PoD via XENMEM_populate_physmap(XENMEMF_populate_on_demand), sets 512 4KiB entries to HVMMEM_ioreq_server via XEN_DMOP_set_mem_type, and invokes XENMEM_decrease_reservation(order=0) -> p2m-pod.c:593 p2m_pod_zero_check_superpage().",
+        "Standalone p2m->ioreq.entry_count leak without PoD verified: CONFIG_DOMU_MAX_ORDER==PAGETABLE_ORDER==9; p2m_add_page() (p2m.c:669-686,740) permits overwriting L1 p2m_ioreq_server entries with a 2MiB superpage, and ept_free_entry()/p2m_free_entry() do not decrement p2m->ioreq.entry_count."
+      ],
+      "caveats_and_nuances": [
+        "CRITICAL QUBES SCOPE BLOCKER ON sys-net/sys-usb: guest_physmap_mark_populate_on_demand() (p2m-pod.c:1406-1407) rejects domains with has_arch_pdevs(d) || cache_flush_permitted(d) (-ENOTEMPTY). On real bare-metal Qubes OS 4.3.2 hardware, sys-net and sys-usb ALWAYS have PCI passthrough devices attached, so sys-net-dm and sys-usb-dm CANNOT trigger the PoD BUG_ON crash on real hardware (the AWS nested-KVM lab lacks PCI passthrough only due to virtualization).",
+        "Default Qubes AppVMs (personal, untrusted, vault, sys-firewall, sys-whonix) are PVH (no stubdomain).",
+        "Still a genuine upstream Xen XSA and scoped QSB for non-PCI-passthrough HVM qubes (e.g., Windows HVM / Standalone HVM with Linux stubdomain <vm>-dm), where !has_arch_pdevs(d) && !cache_flush_permitted(d).",
+        "The standalone p2m->ioreq.entry_count leak (via XENMEM_populate_physmap(order=9) without PoD) is LOW/intra-domain impact only (causes subsequent p2m_set_ioreq_server() on that same domain to return -EBUSY; no host crash or cross-domain impact)."
+      ],
+      "patch_audit": {
+        "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-1-xen-mm-gnttab/patches/03-x86-p2m-pod-ioreq-server-superpage.patch",
+        "status": "CLEAN_AND_SOUND",
+        "notes": "Restricts p2m_pod_zero_check_superpage() and p2m_pod_zero_check() to p2m_is_pageable() (p2m_ram_rw | p2m_ram_logdirty), and decrements p2m->ioreq.entry_count in ept_free_entry()/p2m_free_entry(). Verified ept_split_super_page() error unwind callers (p2m-ept.c:440,715,891) cannot contain p2m_ioreq_server entries, so zero underflow risk."
+      }
+    },
+    {
+      "id": "XEN-419-W2-1-04",
+      "title": "get_paged_frame() missing p2m_ram_ro and p2m_ioreq_server write-protection checks (+ debug ASSERT_UNREACHABLE on p2m_mmio_direct)",
+      "verdict": "CONFIRMED_NON_QSB_HARDENING",
+      "severity": "MEDIUM",
+      "threat_model_tier": "02-outside-threat-model-worth-fixing",
+      "determinism": "100% deterministic, single-vCPU, zero-race",
+      "affected_qubes_4_3_2_guests": "Any HVM guest (intra-domain only; no host crash in release builds, no cross-domain escape)",
+      "hostile_checks_verified": [
+        "check_get_page_from_gfn() (xen/common/memory.c:1905-1949) -> p2m_get_page_from_gfn() -> get_page_from_mfn_and_type() (p2m.c:341-348) returns a valid page reference for ALL p2m_is_ram(t) types including p2m_ram_ro and p2m_ioreq_server, and returns -EPERM for p2m_mmio_direct.",
+        "get_paged_frame() (xen/common/grant_table.c:498-533) lacks case -EPERM: (falling into default: ASSERT_UNREACHABLE() on debug builds, returning GNTST_bad_page on release builds) and only rejects p2m_is_foreign(p2mt), omitting !readonly && (p2mt == p2m_ram_ro || p2mt == p2m_ioreq_server).",
+        "gnttab_copy() (grant_table.c:3041-3069) with dest.domid=DOMID_SELF acquires the page via get_paged_frame(..., false, currd), succeeds get_page_type(PGT_writable_page) on HAP HVM RAM pages, and overwrites p2m_ram_ro / p2m_ioreq_server pages directly via Xen, bypassing EPT read-only and ioreq write trapping."
+      ],
+      "caveats_and_nuances": [
+        "Correctly classified by w2-1 as non-QSB / defense-in-depth: on Qubes OS 4.3.2 release builds (CONFIG_DEBUG=n), ASSERT_UNREACHABLE() is compiled out and p2m_mmio_direct safely returns GNTST_bad_page. Overwriting a guest's own p2m_ram_ro or p2m_ioreq_server pages breaks intra-domain EPT RO / device-model write-interception invariants (e.g., VRAM dirty tracking or ROM write-protection) but does not panic Xen or cross a domain isolation boundary."
+      ],
+      "patch_audit": {
+        "patch_file": "/srv/qubes-lab/runs/2026-12-02-mc-hunt-w2/w2-1-xen-mm-gnttab/patches/04-gnttab-get-paged-frame-ro-ioreq-check.patch",
+        "status": "CLEAN_AND_SOUND",
+        "notes": "Rejects writable access to p2m_ram_ro and (on x86) p2m_ioreq_server and explicitly handles -EPERM alongside -EINVAL."
+      }
+    }
+  ]
+}

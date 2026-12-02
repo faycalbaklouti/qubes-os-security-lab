@@ -1,0 +1,227 @@
+{
+  "verifier_id": "v-w2-linux",
+  "date": "2026-12-02",
+  "role": "Hostile Linux Kernel Ring-0 Adversarial Verifier",
+  "target_source_trees": {
+    "linux": "/srv/qubes-lab/tcb/linux-full (Linux 6.18.63)",
+    "xen": "/srv/qubes-lab/tcb/xen-4.19 (Xen 4.19)",
+    "qubes_usb_proxy": "/srv/qubes-lab/repos/qubes-app-linux-usb-proxy",
+    "qubes_qrexec": "/srv/qubes-lab/repos/qubes-core-qrexec",
+    "qubes_linux_kernel": "/srv/qubes-lab/repos/qubes-linux-kernel (HEAD 331d012)"
+  },
+  "live_environment_verified_readonly": {
+    "dom0_kernel": "6.18.64-1.qubes.fc41.x86_64 (built Tue Nov 24 07:25:54 UTC 2026)",
+    "xen_version": "4.19.6 (release build, NDEBUG -> _PAGE_GNTTAB=0)",
+    "dom0_config": {
+      "CONFIG_XEN_PV_DOM0": "y",
+      "CONFIG_FIND_NORMAL_PAGE": "y",
+      "CONFIG_XEN_GNTDEV": "m",
+      "CONFIG_XEN_GNTDEV_DMABUF": "y",
+      "CONFIG_XEN_PRIVCMD": "m",
+      "CONFIG_INIT_ON_FREE_DEFAULT_ON": "y",
+      "CONFIG_HARDENED_USERCOPY": "y",
+      "CONFIG_PANIC_ON_OOPS": "y",
+      "CONFIG_DEBUG_LIST": "y",
+      "panic_on_warn": 0,
+      "panic_on_oops": 1
+    },
+    "personal_appvm": {
+      "kernel": "6.18.64-1.qubes.fc41.x86_64",
+      "guest_type": "PVH",
+      "user_groups": "uid=1000(user) groups=1000(user),98(qubes)",
+      "dev_xen_perms": "0660 root:qubes on evtchn, gntalloc, gntdev, hypercall, privcmd, xenbus",
+      "cmdline_flags": "xen_privcmd.unrestricted",
+      "lockdown": "[none]",
+      "vif_xenstore": "backend-id=66 (sys-firewall), trusted=0, feature-sg=1",
+      "usbip_modules_available": "vhci-hcd.ko, usbip-core.ko"
+    }
+  },
+  "summary": {
+    "total_audited": 9,
+    "technically_confirmed": 9,
+    "technically_refuted": 0,
+    "subclaims_corrected_or_refuted": 2,
+    "in_qubes_qsb_threat_model": [
+      "W2-6-03",
+      "W2-6-02",
+      "W2-6-01",
+      "W2-6-04",
+      "W2-6-05"
+    ],
+    "outside_qubes_qsb_threat_model_upstream_linux_cve": [
+      "W2-4-01",
+      "W2-4-02",
+      "W2-4-05",
+      "W2-4-07"
+    ],
+    "overall_assessment": "All 9 Ring-0 kernel memory-corruption bugs are technically real, verbatim-verified in Linux 6.18.63 source AND live 6.18.64-1.qubes.fc41.x86_64 binaries, and unpatched upstream. All five W2-6 reverse-frontend/USBIP findings cross a genuine Qubes OS inter-VM trust boundary (sys-firewall/sys-net/sys-usb -> higher-trust AppVM Ring-0) and meet the strict QSB threat model (with W2-6-03 being zero-click on default networked AppVMs, and W2-6-02/01/04/05 triggering on qvm-usb / qvm-block attachment). All four W2-4 /dev/xen/* findings are 100% genuine upstream Linux Ring-0 memory corruption bugs (including W2-4-02 whose entire PV dom0 self-grant mremap chain held up verbatim against both Linux 6.18 and Xen 4.19), but they require local /dev/xen/* access (0660 root:qubes) and do NOT cross a Xen VM boundary, placing them strictly OUTSIDE Qubes QSB scope (category 02-outside-threat-model-worth-fixing + upstream Linux CVEs). Two minor technical inaccuracies in the original reports were caught and corrected: (1) W2-6-04 under CONFIG_INIT_ON_FREE_DEFAULT_ON=y zeroes freed struct grant (gref=0 -> reserved grant slot 0 + __free_page(NULL) panic unless concurrently reclaimed before Loop 2, rather than unconditionally hitting gnttab_shared.v1[0xffffffff] OOB); (2) W2-4-07 sub-claim that line 829 (kdata.num << PAGE_SHIFT) is a 32-bit shift is FALSE because struct privcmd_mmap_resource.num is __u64."
+  },
+  "verdicts": [
+    {
+      "id": "W2-6-01",
+      "source_report": "w2-6-reverse-frontends-usbip",
+      "technical_verdict": "CONFIRMED",
+      "unpatched_in_6_18_64_live": true,
+      "qubes_threat_model": "IN-THREAT-MODEL (QSB-grade CRITICAL)",
+      "effective_severity": "CRITICAL",
+      "verbatim_proof": [
+        "drivers/usb/usbip/usbip_common.c:482-485: CVE-2026-31607 fix is present and ONLY clamps rpdu->number_of_packets to [0, urb->number_of_packets]; offset, length, and actual_length remain completely unvalidated.",
+        "drivers/usb/usbip/usbip_common.c:631-645, 672-730 (usbip_recv_iso): copies untrusted __u32 offset/length/status/actual_length directly into urb->iso_frame_desc[i], accumulates into signed int total_length (32-bit wraparound), and checks only total_length == urb->actual_length after mutating iso_frame_desc[] in-place.",
+        "drivers/usb/usbip/usbip_common.c:740-770 (usbip_pad_iso): loops i = np-1 down to 1, decrements signed int actualoffset by iso_frame_desc[i].actual_length, and calls memmove(urb->transfer_buffer + offset, urb->transfer_buffer + actualoffset, actual_length) with ZERO bounds checks and no usb_pipein() check.",
+        "Live 6.18.64 usbip-core.ko objdump (usbip_pad_iso+0x75..0x87): mov 0x8(%rbx),%edx; mov 0x10(%rbx),%eax; sub %edx,%r13d; movslq %r13d,%rsi; directly into memmove.",
+        "qubes-app-linux-usb-proxy/src/usb-import:124-170: reads only one plaintext line (devid speed), sends SIGUSR1 to qrexec-agent (single bidirectional AF_UNIX socket on fd 0), and writes \"$port 0 $devid $speed\" directly to vhci_hcd/attach with ZERO PDU or ISO descriptor filtering."
+      ],
+      "adversarial_caveats": [
+        "Requires an isochronous URB with number_of_packets >= 2 and 0 < actual_length != transfer_buffer_length (usbip_pad_iso loop is i = np-1; i > 0; i--).",
+        "Does not trigger on pure bulk/interrupt/control devices unless sys-usb spoofs an ISO-capable device (e.g., UAC audio or UVC webcam) AND a userspace daemon/app (e.g., PipeWire/WirePlumber or webcam/audio app) opens the ISO stream. Genuine and severe once any ISO URB is submitted."
+      ]
+    },
+    {
+      "id": "W2-6-02",
+      "source_report": "w2-6-reverse-frontends-usbip",
+      "technical_verdict": "CONFIRMED",
+      "unpatched_in_6_18_64_live": true,
+      "qubes_threat_model": "IN-THREAT-MODEL (QSB-grade CRITICAL)",
+      "effective_severity": "CRITICAL",
+      "verbatim_proof": [
+        "drivers/usb/usbip/vhci_hcd.c:679,1214: vhci_hcd->seqnum initialized to 0 and incremented sequentially via atomic_inc_return(&vhci_hcd->seqnum) (1, 2, 3, ...).",
+        "drivers/usb/usbip/vhci_tx.c:34-50, 67-157: dequeue_from_priv_tx() moves priv onto vdev->priv_rx and drops vdev->priv_lock BEFORE kcalloc(..., GFP_KERNEL), urb->transfer_flags |= URB_DMA_MAP_SG, setup_cmd_submit_pdu() (reading urb->hcpriv and priv->vdev), transfer_buffer/sg iov setup, and blocking kernel_sendmsg(). Zero calls to usb_get_urb() exist anywhere in drivers/usb/usbip/.",
+        "drivers/usb/usbip/vhci_rx.c:13-110: vhci_recv_ret_submit() calls pickup_urb_and_free_priv() (kfree(priv); urb->hcpriv = NULL;) and usb_hcd_giveback_urb() (allowing URB completion callback to free urb and urb->transfer_buffer) while vhci_tx is still using them.",
+        "drivers/usb/usbip/vhci_tx.c:169-212 vs vhci_rx.c:148,181: identical premature-queue UAF on struct vhci_unlink (moved to unlink_rx before reading unlink->seqnum / unlink->unlink_seqnum).",
+        "drivers/usb/usbip/vhci_hcd.c:900-963 (live 6.18.64 vhci-hcd.ko vhci_urb_dequeue+0x2e..0x75): dereferences priv = urb->hcpriv and priv->vdev under vhci->lock alone before acquiring vdev->priv_lock, while vhci_rx frees priv under vdev->priv_lock alone (UAF read of priv->vdev / priv->seqnum, plus double list_del/kfree if !vdev->ud.tcp_socket)."
+      ],
+      "adversarial_caveats": [
+        "For OUT URBs with transfer_buffer_length > 0, stalling socket reads after receiving the 48-byte CMD_SUBMIT header makes the transfer_buffer UAF/exfiltration 100% deterministic with zero seqnum guessing (full-duplex AF_UNIX stream via qrexec SIGUSR1).",
+        "Hitting the pre-setup_cmd_submit_pdu window for IN URBs requires winning the race against kcalloc/setup using the predictable sequential seqnum (1, 2, 3...) or prior send-buffer backpressure.",
+        "Applies to ANY attached USB device via qvm-usb (no ISO device required)."
+      ]
+    },
+    {
+      "id": "W2-6-03",
+      "source_report": "w2-6-reverse-frontends-usbip",
+      "technical_verdict": "CONFIRMED",
+      "unpatched_in_6_18_64_live": true,
+      "qubes_threat_model": "IN-THREAT-MODEL (QSB-grade CRITICAL — ZERO-CLICK)",
+      "effective_severity": "CRITICAL",
+      "verbatim_proof": [
+        "drivers/net/xen-netfront.c:1052-1133 (xennet_get_responses): Fetch #1 of continuation slots via RING_COPY_RESPONSE(&queue->rx, cons + slots, &rx_local) validates rx->status >= 0 && rx->offset + rx->status <= XEN_PAGE_SIZE, revokes grant, queues skb on tmpq, and discards stack variable rx_local.",
+        "drivers/net/xen-netfront.c:1164-1201 (xennet_fill_frags): Fetch #2 re-reads directly from backend-writable shared ring via RING_COPY_RESPONSE(&queue->rx, ++cons, &rx) and passes unchecked uint16_t rx.offset (0..65535) and signed int16_t rx.status (-32768..32767) directly to skb_add_rx_frag().",
+        "Live 6.18.64 xen-netfront.ko objdump (xennet_poll+0x2e0..0x2fa): movswl %r8w,%r8d and movzwl %r9w,%ecx straight into skb_add_rx_frag_netmem with zero bounds validation.",
+        "net/core/skbuff.c:853-862, 2827-2846, 2971-3024: positive OOB rx.offset/rx.status causes skb_copy_bits() to read up to ~96 KiB (24 adjacent physical pages) past the 4 KiB page (triggered immediately in handle_incoming_queue -> pskb_may_pull(skb, max(pull_to, ETH_HLEN)) when slot 0 < 14 bytes); negative rx.status underflows skb->len/data_len to ~4 GiB and causes skb_copy_bits() to return -EFAULT -> immediate BUG_ON panic in __pskb_pull_tail().",
+        "Live Qubes OS 4.3.2 personal AppVM verified: vif has backend-id=66 (sys-firewall), trusted=0, feature-sg=1; zero user interaction required."
+      ],
+      "adversarial_caveats": [
+        "This is a shared-memory TOCTOU race between Fetch #1 and Fetch #2 rather than a single-fetch static OOB. However, it is highly practical: (a) a 16-slot packet forces Fetch #1 to perform 15 grant-revocation iterations before Fetch #2 reads slot 1 (multi-microsecond window), and (b) failed race attempts where Fetch #1 sees the mutated entry do NOT mark queue->info->broken = true (lines 1066-1074 only log a ratelimited warning and recycle the slot), giving sys-firewall unlimited zero-penalty retries."
+      ]
+    },
+    {
+      "id": "W2-6-04",
+      "source_report": "w2-6-reverse-frontends-usbip",
+      "technical_verdict": "CONFIRMED_WITH_MINOR_CORRECTION",
+      "unpatched_in_6_18_64_live": true,
+      "qubes_threat_model": "IN-THREAT-MODEL (QSB-grade CRITICAL/HIGH)",
+      "effective_severity": "CRITICAL (HIGH under init_on_free without concurrent reclamation)",
+      "verbatim_proof": [
+        "drivers/block/xen-blkfront.c:1462-1512 (blkif_completion): when !info->feature_persistent (omitted by malicious backend in XenStore, line 2292), iterations 0..k-1 set s->grants_used[i]->gref = INVALID_GRANT_REF and move grants_used[i] onto rinfo->grants WITHOUT NULLing s->grants_used[i]; iteration k sees un-unmapped grant and returns -1.",
+        "drivers/block/xen-blkfront.c:1586-1590 (blkif_interrupt): on ret < 0 jumps to err (setting info->connected = BLKIF_STATE_ERROR) without calling add_id_to_freelist(), leaving rinfo->shadow[id].request non-NULL.",
+        "drivers/block/xen-blkfront.c:1235-1285 (blkif_free_ring, verified verbatim in live 6.18.64 xen-blkfront.ko at +0x15d..0x170 and +0x388..0x3b0): Loop 1 frees every grant on rinfo->grants (__free_page if info->bounce + kfree(persistent_gnt)); Loop 2 then iterates shadow[id].grants_used[0..segs-1], dereferencing the freed struct grant pointers, calling gnttab_end_foreign_access(persistent_gnt->gref, NULL), __free_page(persistent_gnt->page), and kfree(persistent_gnt) a second time.",
+        "include/xen/interface/io/blkif.h:194-216, 245-253 + xen-blkfront.c:296-307, 566-567: BLKIF_OP_DISCARD u.discard.flag (BLKIF_DISCARD_SECURE=1) exact-aliases u.rw.nr_segments (=1), and add_id_to_freelist() never clears shadow[id].grants_used[], causing Loop 2 to dereference NULL or a stale freed struct grant.",
+        "libxl_disk.c:486-487 + xen-blkfront.c:1787-1788: untrusted backends get trusted=0 -> info->bounce = true."
+      ],
+      "adversarial_caveats": [
+        "MINOR TECHNICAL CORRECTION: Live Qubes 6.18.64 enables CONFIG_INIT_ON_FREE_DEFAULT_ON=y. Unless another CPU reclaims the freed kmalloc-32 struct grant between Loop 1 and Loop 2, Loop 1 kfree() zeroes persistent_gnt->gref to 0 (NOT 0xffffffff) and persistent_gnt->page to NULL. In the un-reclaimed case, Loop 2 passes gref=0 into gnttab_end_foreign_access(0, NULL) (valid reserved grant entry 0, not OOB) and immediately crashes on __free_page(NULL) (when info->bounce=true) or slab double-free (!info->bounce). With concurrent kmalloc-32 reclamation or init_on_free=0, gref is arbitrary/0xffffffff -> OOB gnttab_shared.v1[ref] + arbitrary __free_page + double-free.",
+        "Trigger (6a) requires blkif_free_ring() to run (qvm-block detach, suspend/resume, or VM shutdown) after the partial-unmap error during attach/I/O. Trigger (6b) additionally requires the AppVM to issue REQ_OP_SECURE_ERASE (e.g. blkdiscard -s) while in-flight during teardown."
+      ]
+    },
+    {
+      "id": "W2-6-05",
+      "source_report": "w2-6-reverse-frontends-usbip",
+      "technical_verdict": "CONFIRMED",
+      "unpatched_in_6_18_64_live": true,
+      "qubes_threat_model": "IN-THREAT-MODEL (QSB-grade HIGH)",
+      "effective_severity": "HIGH",
+      "verbatim_proof": [
+        "drivers/usb/usbip/usbip_common.c:471 (usbip_pack_ret_submit): assigns untrusted 32-bit rpdu->actual_length directly into u32 urb->actual_length (include/linux/usb.h:1658).",
+        "drivers/usb/usbip/usbip_common.c:779, 791-803 (usbip_recv_xbuff, verified verbatim in live 6.18.64 usbip-core.ko at +0x3f..0x54: mov 0x8c(%rsi),%eax; test %r12d,%r12d; jle 108a): returns 0 immediately on OUT pipes before any length check; on IN pipes narrows u32 actual_length to signed int size and returns 0 (success) on !(size > 0), bypassing size > urb->transfer_buffer_length for all values in [0x80000000, 0xffffffff].",
+        "Downstream Ring-0 consumers verified verbatim: drivers/net/usb/usbnet.c:608 (skb_put(skb, urb->actual_length) -> skb_over_panic BUG() before checking urb->status); drivers/usb/core/devio.c:556-567, 2051-2054 (copy_to_user(userbuffer, urb->transfer_buffer, urb->actual_length) -> usercopy_abort() BUG() panic under live CONFIG_HARDENED_USERCOPY=y + CONFIG_PANIC_ON_OOPS=y, or 2-4 GiB kernel heap OOB read without hardened usercopy — directly reachable by YubiKey/libusb/smartcard usage in vault); drivers/usb/class/cdc-acm.c:508 (tty_insert_flip_string with 2-4 GiB count -> Ring-0 OOB read)."
+      ],
+      "adversarial_caveats": [
+        "usb_internal_control_msg() (drivers/usb/core/message.c:117-121) stores actual_length into signed int length and returns negative error for IN control transfers >= 0x80000000 (though OUT control transfers can still return positive values up to 0x7fffffff), and usbhid passes transfer_buffer_length as bufsize to hid_safe_input_report(). Real Ring-0 crash/OOB impact is cleanly verified on devio.c (usbfs/libusb), usbnet (spoofable USB NIC), and cdc-acm (spoofable USB serial)."
+      ]
+    },
+    {
+      "id": "W2-4-01",
+      "source_report": "w2-4-linux-dom0-xen-core",
+      "technical_verdict": "CONFIRMED",
+      "unpatched_in_6_18_64_live": true,
+      "qubes_threat_model": "OUTSIDE QUBES QSB THREAT MODEL (02-outside-threat-model-worth-fixing / Upstream Linux CVE HIGH)",
+      "effective_severity": "HIGH (Upstream Linux Ring-0 LPE/UAF; Non-QSB in Qubes OS)",
+      "verbatim_proof": [
+        "drivers/xen/gntalloc.c:89-97: next_gref (global gref_list) is at offset 0; next_file (per-fd priv->list) is at offset 16.",
+        "drivers/xen/gntalloc.c:204-221, 522-550 (gntalloc_mmap): finds contiguous file_index entries on per-fd priv->list via find_grefs() and increments gref->users++ walking next_file.next.",
+        "drivers/xen/gntalloc.c:469-493 (gntalloc_vma_close, verified verbatim in live 6.18.64 xen-gntalloc.ko at +0x5a..0x66: subl $0x1, 0x30(%rbx); mov %rbx, %rdi; mov (%rbx), %rbx): walks global next_gref.next instead of next_file.",
+        "Interleaving fdA alloc A0 -> fdB alloc B0 -> fdA alloc A1 creates global gref_list=[A0, B0, A1] with contiguous privA->list=[A0, A1]. Mapping and unmapping [A0, A1] on fdA decrements B0->users 1->0 and kfree()s B0 while B0 remains linked on privB->list -> deterministic kmalloc-96 UAF + CONFIG_DEBUG_LIST panic + double-free on close(fdB), and chained deletions can advance next_gref onto &gref_list in static BSS.",
+        "Qubes patch 331d012 only modified add_grefs() error handling and did not touch gntalloc_vma_close()."
+      ],
+      "adversarial_caveats": [
+        "THREAT-MODEL PLACEMENT: Requires local access to /dev/xen/gntalloc (0660 root:qubes in dom0 and AppVMs). No direct remote AppVM -> dom0 trigger exists; intra-VM user -> Ring-0 and dom0-local privilege escalation are outside Qubes QSB scope (though a genuine, deterministic upstream Linux kernel security vulnerability)."
+      ]
+    },
+    {
+      "id": "W2-4-02",
+      "source_report": "w2-4-linux-dom0-xen-core",
+      "technical_verdict": "CONFIRMED",
+      "unpatched_in_6_18_64_live": true,
+      "qubes_threat_model": "OUTSIDE QUBES QSB THREAT MODEL (02-outside-threat-model-worth-fixing / Upstream Linux CVE HIGH)",
+      "effective_severity": "HIGH (Upstream Linux PV dom0 Ring-0 OOB/LPE; Non-QSB in Qubes OS)",
+      "verbatim_proof": [
+        "drivers/xen/gntdev.c:529-541 (verified verbatim in live 6.18.64 xen-gntdev.ko gntdev_vma_find_normal_page+0x10..0x33): map->pages[(addr - map->pages_vm_start) >> PAGE_SHIFT] has ZERO bounds check; gntdev_vmops has NO .mremap callback; live dom0 enables CONFIG_XEN_PV_DOM0=y and CONFIG_FIND_NORMAL_PAGE=y.",
+        "mm/mremap.c:1766-1780 (check_prep_vma): returns 0 when new_len == old_len BEFORE checking VM_DONTEXPAND; copy_vma() (mm/vma.c:1853-1944) duplicates vm_ops and vm_private_data and calls gntdev_vma_open(new_vma) without checking VM_DONTCOPY.",
+        "Pinning verified verbatim: gnttab_alloc_pages -> xen_alloc_unpopulated_pages allocates MEMORY_DEVICE_GENERIC pages (initial page_count == 1). vmsplice -> iter_to_pipe -> iov_iter_get_pages2 -> slow GUP follow_page_pte (mm/gup.c:821,858) -> vm_normal_page -> gntdev_vma_find_normal_page -> try_grab_folio(FOLL_GET) increments page_count(map->pages[0]) to 2.",
+        "Deferral verified verbatim: move_page_tables -> mmu_notifier_invalidate_range_start -> gntdev_invalidate -> __unmap_grant_pages -> __gnttab_unmap_refs_async (drivers/xen/grant-table.c:1329) sees page_count > 1, schedules 5ms delayed work, and leaves the _PAGE_SPECIAL PTE live in old_ptep.",
+        "Xen 4.19 PV self-grant relocation verified verbatim: map_grant_ref (xen/common/grant_table.c:1051-1265) permits ld == rd (domid=0) without lock deadlock; release Xen defines NDEBUG -> _PAGE_GNTTAB=0 (xen/arch/x86/include/asm/page.h:347-352) so put_page_from_l1e does not inject #GP; ptep_get_and_clear xchg traps into ptwr_emulated_update (xen/arch/x86/pv/ro-page-fault.c:69-210); pte_mfn_to_pfn succeeds for dom0-owned mfn; set_ptes -> HYPERVISOR_mmu_update -> mod_l1_entry -> get_page_from_l1e(nl1e, dom0, dom0) succeeds because real_pg_owner == dom0 == pg_owner, installing a live _PAGE_PRESENT|_PAGE_SPECIAL PTE at new_addr while map->pages_vm_start stays old_addr.",
+        "Subsequent vm_normal_page(new_vma, new_addr, pte) on munmap/GUP invokes gntdev_vma_find_normal_page() with arbitrary user-chosen 64-bit page offset."
+      ],
+      "adversarial_caveats": [
+        "Applies ONLY in PV dom0 (xen_pv_domain()); PVH/HVM AppVMs use vm_map_pages_zero() without _PAGE_SPECIAL so gntdev_vma_find_normal_page is not reached there.",
+        "THREAT-MODEL PLACEMENT: Requires local /dev/xen/gntdev + /dev/xen/gntalloc access in PV dom0 (0660 root:qubes); outside Qubes QSB scope (no cross-VM path from AppVM).",
+        "Note: the w2-4 regression harness is a userspace C model (not executed live in dom0 to avoid crashing dom0)."
+      ]
+    },
+    {
+      "id": "W2-4-05",
+      "source_report": "w2-4-linux-dom0-xen-core",
+      "technical_verdict": "CONFIRMED",
+      "unpatched_in_6_18_64_live": true,
+      "qubes_threat_model": "OUTSIDE QUBES QSB THREAT MODEL (02-outside-threat-model-worth-fixing / Upstream Linux CVE HIGH)",
+      "effective_severity": "HIGH (Upstream Linux Ring-0 UAF/IRQ destruction; Non-QSB in Qubes OS)",
+      "verbatim_proof": [
+        "drivers/xen/evtchn.c:405-411, 545-560 (live 6.18.64 xen-evtchn.ko evtchn_bind_to_user+0x1a6 unconditionally tail-calls evtchn_make_refcounted): IOCTL_EVTCHN_BIND_STATIC calls bind_evtchn_to_irqhandler_lateeoi(..., IRQF_SHARED, ...) then evtchn_make_refcounted(port, true).",
+        "Sub-bug (1) drivers/xen/events/events_base.c:721, 950-999, 1186-1231, 1439-1450: live kernel IRQs (XenStore, VIRQ_TIMER, IPI, PIRQ, blkback/netback) have info->refcnt == -1 and non-shared handlers. bind_evtchn_to_irq_chip() emits WARN_ON (panic_on_warn == 0 verified live) and STILL returns info->irq; request_irq(..., IRQF_SHARED) returns -EBUSY; error path calls unbind_from_irq(irq) -> __unbind_from_irq() skips refcnt check (since -1 is not > 0), closes the live kernel event channel in Xen, and queues delayed_free_irq() -> kfree(info) + irq_free_desc(irq) while the kernel driver irqaction and irq handle remain live.",
+        "Sub-bug (2) drivers/xen/events/events_base.c:1221-1222, 1578-1591: second fd BIND_STATIC on an already-bound user port increments refcnt 1->2, request_irq(IRQF_SHARED) succeeds, and evtchn_make_refcounted() unconditionally overwrites info->refcnt = 1 without irq_mapping_update_lock; unbinding fd1 frees info + irq_desc while fd2 still holds the port -> UAF / BUG_ON(irq < 0) at evtchn.c:427.",
+        "Sub-bug (3): bind.port == 0 allocates an IRQ and populates evtchn_to_irq[0], but __unbind_from_irq skips cleanup because VALID_EVTCHN(0) is false, leaving a stale evtchn_to_irq[0] entry.",
+        "Patch check: Qubes commit 59447fa (committed Nov 30, not yet in Nov 24 live 6.18.64 build) only checks u->restrict_domid != UNRESTRICTED_DOMID; unrestricted /dev/xen/evtchn (0660 root:qubes) remains completely vulnerable."
+      ],
+      "adversarial_caveats": [
+        "THREAT-MODEL PLACEMENT: Requires local unrestricted /dev/xen/evtchn access (0660 root:qubes in dom0 and AppVMs); does not cross a Xen VM boundary, placing it outside Qubes QSB scope (genuine upstream Linux CVE)."
+      ]
+    },
+    {
+      "id": "W2-4-07",
+      "source_report": "w2-4-linux-dom0-xen-core",
+      "technical_verdict": "CONFIRMED_WITH_MINOR_CORRECTION",
+      "unpatched_in_6_18_64_live": true,
+      "qubes_threat_model": "OUTSIDE QUBES QSB THREAT MODEL (02-outside-threat-model-worth-fixing / Upstream Linux CVE HIGH)",
+      "effective_severity": "HIGH (Upstream Linux Ring-0 OOB/BUG_ON/cross-VMA PTE overwrite; Non-QSB in Qubes OS)",
+      "verbatim_proof": [
+        "drivers/xen/privcmd.c:462, 749-861, 1592-1609 (live 6.18.64 xen-privcmd.ko privcmd_ioctl_mmap_resource.isra.0+0x10e..0x117): calls find_vma(mm, kdata.addr) and checks ONLY vma->vm_ops == &privcmd_vm_ops; lacks checks for vma->vm_private_data == NULL, kdata.addr >= vma->vm_start, and kdata.num == vma_pages(vma); fails to roll back alloc_empty_pages() when XENMEM_acquire_resource fails.",
+        "PVH/HVM path (!xen_pv_domain(), verified live on personal AppVM: guest_type=PVH, xen_privcmd.unrestricted, lockdown=[none], /dev/xen/privcmd 0660 root:qubes, user in group qubes): mapping a 16-page VMA and calling IOCTL_PRIVCMD_MMAP_RESOURCE(num=1) allocates a 1-element pages[] array and leaves it in vma->vm_private_data EVEN WHEN XENMEM_acquire_resource fails with -EPERM (and even on restricted fds if kdata.dom == data->domid). munmap() runs privcmd_close() with numpgs = vma_pages(vma) = 16 -> xen_xlate_unmap_gfn_range() reads pages[1..15] OOB and xen_free_unpopulated_pages() writes pages[i]->zone_device_data = page_list (unpopulated-alloc.c:227-231). Calling the ioctl twice trips BUG_ON(vma->vm_private_data != NULL) at line 462.",
+        "PV dom0 path: passing kdata.addr < vma->vm_start or kdata.addr + (kdata.num << PAGE_SHIFT) > vma->vm_end passes unchecked directly into xen_remap_domain_mfn_array() -> xen_remap_pfn() (arch/x86/xen/mmu_pv.c:2493-2526) -> apply_to_page_range(vma->vm_mm, addr, range, ...), overwriting PTEs outside the privcmd VMA when XENMEM_acquire_resource succeeds (e.g., DOMID_SELF grant table resource in dom0)."
+      ],
+      "adversarial_caveats": [
+        "MINOR SUB-CLAIM REFUTED: The original report claimed line 829 (kdata.num << PAGE_SHIFT) performs a 32-bit shift. FALSE — include/uapi/xen/privcmd.h:97 defines struct privcmd_mmap_resource.num as __u64 (64-bit), so line 829 is a 64-bit shift. 32-bit narrowing instead happens at line 798 (unsigned int nr) and line 818 (xdata.nr_frames), both already bounded by kcalloc() at line 791. All core OOB, BUG_ON, and cross-VMA PTE overwrite claims are 100% CONFIRMED.",
+        "THREAT-MODEL PLACEMENT: Requires local /dev/xen/privcmd access (0660 root:qubes). Does not cross a Xen VM boundary in Qubes OS (local AppVM user -> AppVM Ring-0, or dom0 qubes-group -> dom0 Ring-0), so outside Qubes QSB scope (though note the PVH/HVM alloc_empty_pages rollback bug also works on IOCTL_PRIVCMD_RESTRICT-restricted fds, elevating its upstream Xen/Linux importance)."
+      ]
+    }
+  ]
+}

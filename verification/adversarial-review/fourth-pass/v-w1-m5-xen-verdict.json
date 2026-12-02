@@ -1,0 +1,48 @@
+{
+  "agent_id": "v-m5-xen-direct",
+  "date": "2026-12-02",
+  "scope": "Line-by-line hostile verification of XEN-419-M5-01, XEN-419-M5-02, XEN-419-M5-03 against Qubes OS 4.3.2 xen-hypervisor-4.19.6-6 (/srv/qubes-lab/tcb/xen-4.19/xen + /srv/qubes-lab/tcb/qubes-vmm-xen-r4.3/) AND upstream Xen staging (https://raw.githubusercontent.com/xen-project/xen/staging/).",
+  "findings": [
+    {
+      "id": "XEN-419-M5-01",
+      "verdict": "CONFIRMED_CRITICAL_GUEST_TO_HOST",
+      "unpatched_in_qubes_4_3_2": true,
+      "unpatched_in_xen_staging_2026_12_02": true,
+      "boundary": "PV stubdomain (sys-net-dm / sys-usb-dm) + HVM guest (sys-net / sys-usb) -> Host Physical RAM (dom0 / Xen / other qubes)",
+      "verified_code_paths": [
+        "xen/arch/x86/hvm/ioreq.c:135-169 (hvm_map_ioreq_gfn -> prepare_ring_for_helper pins page count_info=PGC_allocated|2, leaves G mapped p2m_ram_rw)",
+        "xen/common/memory.c:377-416,1422 (XENMEM_decrease_reservation uses xsm_memory_adjust_reservation(XSM_TARGET, curr_d, d); include/xsm/dummy.h:84-95 XSM_TARGET falls through to XSM_DM_PRIV so stubdomain can call decrease_reservation unilaterally; guest_remove_page never checks is_ioreq_server_page(), clears PGC_allocated and drops count_info 2->1 with no BUG_ON)",
+        "xen/arch/x86/mm/p2m.c:523-565 (p2m_remove_entry returns 0 on p2m_invalid when hvm_remove_ioreq_gfn runs during enable)",
+        "xen/arch/x86/hvm/ioreq.c:184-200 + xen/arch/x86/mm/p2m.c:605-752 (hvm_add_ioreq_gfn calls p2m_add_page(d, G, mfn, 0, p2m_ram_rw) with no PGC_allocated check, re-inserting unallocated page into hardware EPT and IOMMU)",
+        "xen/common/ioreq.c:723-729 + xen/common/memory.c:1882-1893 + xen/common/page_alloc.c:2520-2576 + xen/arch/x86/include/asm/mm.h:614 (ioreq_server_destroy calls disable then deinit -> destroy_ring_for_helper -> put_page_and_type drops count_info 1->0 -> free_domheap_page returns MFN to global allocator while P2M[G] remains live RW in EPT and IOMMU)"
+      ],
+      "patch": "m5-xen-hypervisor/patches/0001-x86-ioreq-prevent-P2M-UAF-on-unallocated-ioreq-gfn-page.patch"
+    },
+    {
+      "id": "XEN-419-M5-02",
+      "verdict": "CONFIRMED_HIGH_CRITICAL_RING_MINUS_1_TYPE_SAFETY",
+      "unpatched_in_qubes_4_3_2": true,
+      "unpatched_in_xen_staging_2026_12_02": true,
+      "boundary": "ANY default unprivileged PVH or HVM qube -> PV granter (PV dom0 / PV stubdom) Ring -1 type safety",
+      "verified_code_paths": [
+        "xen/arch/x86/hvm/grant_table.c:37-65 (replace_grant_p2m_mapping line 49 checks only !p2m_is_grant(type) || !mfn_eq(old_mfn, frame), omitting the RW-vs-RO check present in xen/arch/x86/pv/grant_table.c:278-280)",
+        "xen/common/grant_table.c:1535-1683 + xen/arch/x86/include/asm/grant_table.h:67 (unmapping h_rw with host_addr=G2 removes P2M[G2] (ro), calls put_page_type dropping PGT_writable_page to 0, and clears GTF_writing while leaving P2M[G1] mapped hardware-writable p2m_grant_map_rw in EPT)",
+        "Escalation caveat verified in drivers/xen/gntalloc.c:192: Linux gntalloc waits for GTF_reading==0 before returning the page to dom0 Linux, so gntalloc pages remain pinned while h_ro is held; any PV granter retyping a read-shared page to a PV L1-L4 page table when PGT_writable_page==0 exposes its live page table to direct hardware writes from the unprivileged guest."
+      ],
+      "patch": "m5-xen-hypervisor/patches/0003-x86-hvm-gnttab-validate-p2m-grant-type-in-replace_grant_p2m_mapping.patch"
+    },
+    {
+      "id": "XEN-419-M5-03",
+      "verdict": "CONFIRMED_HIGH_HOST_PANIC",
+      "unpatched_in_qubes_4_3_2": true,
+      "unpatched_in_xen_staging_2026_12_02": true,
+      "boundary": "PV stubdomain (sys-net-dm / sys-usb-dm) -> Host Xen Hypervisor Ring -1 NULL dereference panic",
+      "verified_code_paths": [
+        "xen/common/ioreq.c:96-104 (get_ioreq: ASSERT(p != NULL) compiled out when CONFIG_DEBUG is unset)",
+        "xen/common/ioreq.c:353,539-559,989-1021 (ioreq_server_set_state enables server with s->ioreq.va == NULL)",
+        "xen/common/ioreq.c:1275-1326 (ioreq_broadcast -> ioreq_send dereferences NULL p->state in Ring -1)"
+      ],
+      "patch": "m5-xen-hypervisor/patches/0002-xen-ioreq-require-mapped-ioreq-page-before-enable-and-send.patch"
+    }
+  ]
+}

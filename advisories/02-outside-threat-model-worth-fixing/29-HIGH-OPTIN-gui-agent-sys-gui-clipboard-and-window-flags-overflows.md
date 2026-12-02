@@ -1,0 +1,29 @@
+# Opt-in `sys-gui` → `vault`/`work` clipboard integer overflow and window-flags stack buffer overflow in `qubes-gui-agent-linux`
+
+In opt-in GUI-domain (`sys-gui*`) deployments, a compromised GUI domain can trigger a 32-bit integer overflow leading to a 4 GiB heap OOB write / 2–4 GiB uninitialized heap disclosure in `handle_clipboard_data()`, and a deterministic stack buffer overflow in `handle_window_flags()`, inside higher-trust guest qubes (`vault`, `work`) running `qubes-gui-agent-linux`.
+
+| | |
+|---|---|
+| **Finding IDs** | `W2-5-01` (clipboard integer overflow / heap OOB write & leak) + `W2-5-02` (`handle_window_flags()` stack buffer overflow) |
+| **Severity** | **HIGH** in opt-in `sys-gui*` deployments (non-QSB on default dom0-GUI Qubes OS 4.3.2) |
+| **Why outside the default QSB folder** | In default Qubes OS 4.3.2, `dom0` is the GUI domain (already more privileged than guest qubes). These bugs cross a real security boundary specifically in opt-in `sys-gui` / `sys-gui-gpu` / `sys-gui-vnc` deployments where `sys-gui` is less trusted than `vault`/`work`. |
+| **Packages / Versions tested** | Upstream `qubes-gui-agent-linux` (`4.4.2`, `gui-agent/vmside.c` & `gui-agent/txrx-vchan.c`) |
+| **Proof method** | Line-by-line static source-code verification (`w2-5-dom0-c-binaries`) |
+| **Verified patch** | [`patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch`](../../patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch) ([`verification.log`](../../patches/fourth-pass/verification.log)) |
+| **Master ledger** | [`09-fourth-pass-memory-corruption-ledger.md`](../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md) |
+
+## Technical Details
+
+### 1. `W2-5-01` — 32-bit integer overflow → 0-byte `malloc()` → 4 GiB OOB write & 2–4 GiB heap leak (`gui-agent/vmside.c:2628-2651`, `2766-2768`; `gui-agent/txrx-vchan.c:71-83`)
+- `handle_clipboard_data()` receives `hdr.untrusted_len` (`uint32_t`) as `unsigned int len` with no upper bound check.
+- At `len == 0xFFFFFFFF`, `malloc(len + 1)` wraps in 32-bit arithmetic to `malloc(0)`. `read_data()` takes signed `int size` (`-1`), so `while (written < size)` reads `0` bytes, and `g->clipboard_data[len] = 0` writes a NUL byte at `ptr + 0xFFFFFFFF`.
+- For `len` in `[0x80000000, 0xFFFFFFFE]`, `malloc(len + 1)` allocates 2–4 GiB while `read_data()` reads `0` bytes (`size < 0`), placing uninitialized guest heap memory directly onto the qube's X11 clipboard.
+
+### 2. `W2-5-02` — Stack buffer overflow in `handle_window_flags()` (`gui-agent/vmside.c:2679-2729`, `1014-1027`)
+- `Atom new_state_list[12]` holds 12 entries while `XGetWindowProperty(..., 0, 10, ...)` reads up to 10 existing atoms; appending all 3 flags (`FULLSCREEN`, `DEMANDS_ATTENTION`, `MINIMIZE`) advances `j` to `13`, writing 8 bytes past `new_state_list[12]` on the stack.
+- Neither `handle_window_flags()` nor `send_window_state()` checks `act_type == XA_ATOM && act_fmt == 32`. An 8-bit formatted property (up to 40 bytes) yields `nitems == 40`, causing a 280-byte heap OOB read of `state_list` and a 224-byte stack buffer overflow. `winid` is also not validated with `lookup_window()`.
+
+## Immediate Workaround & Fix
+
+- **Workaround (opt-in `sys-gui*` users):** Keep high-trust offline qubes (`vault`) assigned to `guivm = dom0` (`qvm-prefs vault guivm dom0`) until patched.
+- **Permanent fix:** Apply [`patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch`](../../patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch) (caps `len <= MAX_CLIPBOARD_BUFFER_SIZE`, uses `(size_t)len + 1`, validates `lookup_window()` + `act_type == XA_ATOM && act_fmt == 32`, caps `nitems <= 10`, and enlarges/bounds-checks `new_state_list`).

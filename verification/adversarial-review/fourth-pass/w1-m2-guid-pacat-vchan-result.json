@@ -1,0 +1,127 @@
+{
+  "audit_id": "m2-guid-pacat-vchan",
+  "date": "2026-12-02",
+  "scope": [
+    "qubes-gui-daemon/gui-daemon (xside.c, xside.h, trayicon.c, png.c)",
+    "qubes-gui-daemon/gui-common (double-buffer.c, txrx-vchan.c, error.c) + common/list.c",
+    "qubes-gui-daemon/shmoverride (shmoverride.c, X-wrapper-qubes.c)",
+    "qubes-gui-daemon/pulse (pacat-simple-vchan.c, pacat-simple-vchan.h)",
+    "qubes-core-vchan-xen/vchan (io.c, init.c)",
+    "xen-4.19/tools/libs/vchan (io.c, init.c) + qubes-vmm-xen-r4.3 patches (0602, 0633)",
+    "xen-4.19/tools/vchan/vchan-socket-proxy.c + qubes-vmm-xen-r4.3 patches (0609, 0610)"
+  ],
+  "methodology": {
+    "techniques": [
+      "Line-by-line manual C memory-safety, integer-bounds, lifetime, and privilege audit",
+      "Static analysis with gcc -O2 -fanalyzer, clang --analyze, and cppcheck",
+      "x86-64 GCC -O2 assembly codegen inspection for libxenvchan shared-memory ring loads"
+    ],
+    "note": "Analysis is strictly defensive source-code and static-analysis verification; no functional exploit code, attack scripts, or PoC crash inputs/harnesses were generated."
+  },
+  "findings": [
+    {
+      "id": "M2-01",
+      "title": "Setuid-root (/usr/bin/qubes-guid) 2x heap buffer overflow in parse_cmdline_prop() and broad pre-privilege-drop root attack surface",
+      "component": "qubes-gui-daemon/gui-daemon/xside.c",
+      "binary_permissions": "%attr(4750,root,qubes) /usr/bin/qubes-guid (rpm_spec/gui-daemon.spec.in:173)",
+      "bug_class": "Heap Buffer Overflow (CWE-122) + Setuid Privilege Management (CWE-250)",
+      "trust_boundary": "Local qubes-group user -> root (dom0 / GuiVM). NOT directly reachable from an untrusted AppVM guest.",
+      "severity": "HIGH (in GuiVM / hardened dom0 without passwordless sudo); OUTSIDE_QUBES_GUEST_TO_DOM0_QSB_BAR (local qubes-group user in default dom0)",
+      "locations": [
+        "qubes-gui-daemon/gui-daemon/xside.c:4584-4615 (parse_cmdline_prop)",
+        "qubes-gui-daemon/gui-daemon/xside.c:683,729,743 (mkghandles called before setuid)",
+        "qubes-gui-daemon/gui-daemon/xside.c:5132-5270 (main startup before setgid/setuid drop)"
+      ],
+      "root_cause": "In parse_cmdline_prop() (xside.c:4584-4615), when handling '-p PROP=c:v1,v2,...' (XA_CARDINAL, format 32), 'long *value_c' is allocated with 'malloc(nelements * 4)' (line 4594) instead of 'nelements * sizeof(*value_c)'. On LP64 x86-64 Linux, sizeof(long) is 8 bytes, so 'value_c[i] = strtoul(...)' (line 4602) writes 8*nelements bytes of caller-controlled 64-bit data into a 4*nelements-byte heap buffer, deterministically overflowing the allocation by 4*nelements bytes (corrupting adjacent heap chunks for nelements >= 4, and overflowing the requested size for any nelements >= 1). Additionally, 'nelements * 4' uses unchecked signed int arithmetic. Because mkghandles() (xside.c:5252 -> line 729) runs BEFORE setgid(getgid())/setuid(getuid()) (xside.c:5263-5270), this controlled heap buffer overflow executes while EUID == 0 (root). In the same pre-drop EUID == 0 window, /usr/bin/qubes-guid also parses caller-supplied '-C' config files via libconfig (line 5134), connects to caller-controlled DISPLAY/XAUTHORITY via XOpenDisplay(NULL) (line 683), parses caller-supplied '-i' PNG files via libpng in load_png() (line 743), rotates/opens /var/log/qubes/guid.<vmname>.log without O_NOFOLLOW (lines 5222-5228), and connects to guest XenStore/vchan in libvchan_client_init() (line 5256).",
+      "code_proof": {
+        "xside.c:4586-4609": "long *value_c; ... value_c = malloc(nelements * 4); ... while ((value_tok = strtok(value, \",\"))) { value_c[i] = strtoul(value_tok, NULL, 0); i++; }",
+        "xside.c:5252-5270": "mkghandles(&ghandles); ... ghandles.vchan = libvchan_client_init(...); ... setgid(getgid()); setuid(getuid());"
+      },
+      "remediation": "1) Replace 'malloc(nelements * 4)' with 'calloc((size_t)nelements, sizeof(*value_c))', enforce a safe maximum element count, guard 'i < nelements', and reject empty comma-separated tokens cleanly instead of asserting. 2) Minimize or eliminate the setuid-root window: acquire only the privileged Xen/lock descriptors up front, immediately drop root privileges (including supplementary groups) before reading '-C' config, connecting to X11, parsing '-p', calling load_png(), opening log files (with O_NOFOLLOW), or interacting with guest XenStore/vchan."
+    },
+    {
+      "id": "M2-02",
+      "title": "Dangling pa_io_event / QubesDB / vchan pointers across reconnect loop (goto main;) leading to UAF / double-free, plus deterministic FD double-close and guest-triggerable assert DoS / pa_operation heap leak",
+      "component": "qubes-gui-daemon/pulse/pacat-simple-vchan.c",
+      "bug_class": "Use-After-Free (CWE-416) + Double-Free (CWE-415) + Unbounded Resource Leak (CWE-401) + Double Close (CWE-675)",
+      "trust_boundary": "Untrusted guest (Audio vchan server on ports 4713/4714) -> dom0 / AudioVM pacat-simple-vchan",
+      "severity": "MEDIUM-HIGH (guest-reachable UAF/double-free on reconnect edge paths; deterministic guest-reachable FD double-close, assert abort DoS, and unbounded pa_operation heap exhaustion)",
+      "locations": [
+        "qubes-gui-daemon/pulse/pacat-simple-vchan.c:527-532 (stream_state_callback PA_STREAM_TERMINATED does not NULL u->play_stdio_event)",
+        "qubes-gui-daemon/pulse/pacat-simple-vchan.c:1060-1076 (control_cleanup double-closes watch_qdb fd and leaves freed pointers non-NULL)",
+        "qubes-gui-daemon/pulse/pacat-simple-vchan.c:1250-1398 (quit: -> goto main; reuses struct userdata without zeroing freed pointers or state flags)",
+        "qubes-gui-daemon/pulse/pacat-simple-vchan.c:164-206,420-436 (vchan_play_callback leaves play_stdio_event active during drain -> duplicate start_drain -> assert abort)",
+        "qubes-gui-daemon/pulse/pacat-simple-vchan.c:337,469,482,509,573,579 (pa_stream_cork return value pa_operation* never unreffed)",
+        "qubes-gui-daemon/pulse/pacat-simple-vchan.c:1057,1322 (setup_control returns 1 on error, caller checks < 0 -> dead error check)"
+      ],
+      "root_cause": "pacat-simple-vchan runs on a single GLib/PulseAudio mainloop (pa_glib_mainloop, not pa_threaded_mainloop), so there are no cross-thread data races, but its reconnect loop ('if (!u.ret) goto main;' at line 1396-1397) reuses 'struct userdata u' without resetting per-session pointers or boolean state flags (memset(&u, 0, sizeof(u)) only runs once at line 1178). Specifically: (1) When a guest closes rec_ctrl (line 448) or play_ctrl (line 901 / 819), quit(u, 0) runs 'quit:', where pa_glib_mainloop_free(m) (line 1388) frees u.play_stdio_event and control_cleanup(&u) (line 1334) frees u.control_socket_event, u.qdb_*_path, u.watch_qdb, and u.qdb - none of which are set to NULL (and stream_state_callback line 531 likewise frees u->play_stdio_event without setting it to NULL). On Iteration 2+, u.play_stdio_event still points into the freed pa_glib_mainloop from Iteration 1 while u.play_stream is created in PA_CONTEXT_READY (line 762) and before PA_STREAM_READY overwrites u.play_stdio_event (line 565); if u.play_stream terminates during creation, stream_state_callback (line 528-531) invokes io_free(u->play_stdio_event) on the freed pa_io_event/mainloop (UAF + double-free). Likewise, any failure in Iteration 2 before setup_control() completes (lines 1280-1325 or setup_control's fail: path at lines 1037-1056) double-frees the stale pointers from Iteration 1. (2) control_cleanup() (lines 1064-1073) deterministically double-closes the QubesDB watch fd on every guest disconnect by calling close(u->control_socket_fd) before qdb_close(u->watch_qdb). (3) vchan_play_callback() does not remove u->play_stdio_event when calling start_drain(); a guest sending a second event notification while draining invokes start_drain() twice, tripping assert(s == u->play_stream) (line 167). (4) Every pa_stream_cork() call discards the returned pa_operation* without pa_operation_unref(), allowing a guest to leak unbounded dom0 heap memory by spamming 4-byte QUBES_PA_SINK_UNCORK_CMD messages on rec_ctrl. (5) setup_control() returns 1 on error while main() checks 'setup_control(&u) < 0', leaving u.qdb == NULL if initialization fails. (6) pulseaudio_reconnect() unrefs u->play_stream without freeing u->play_stdio_event, risking NULL deref/assert(s) in vchan_play_callback if guest traffic arrives during reconnect.",
+      "code_proof": {
+        "pacat-simple-vchan.c:528-532": "if (u->play_stdio_event && u->play_stream == s) { ... u->mainloop_api->io_free(u->play_stdio_event); /* missing = NULL */ }",
+        "pacat-simple-vchan.c:1062-1076": "control_cleanup frees control_socket_event, qdb_*_path, watch_qdb, qdb without NULLing any field, and closes control_socket_fd before qdb_close(watch_qdb).",
+        "pacat-simple-vchan.c:1332-1397": "quit: frees resources and jumps via 'if (!u.ret) goto main;' leaving u.play_stdio_event, u.control_socket_event, u.qdb*, time_event, u.play_ctrl_event, u.rec_ctrl_event, u.draining, u.rec_stream_connect_in_progress stale.",
+        "pacat-simple-vchan.c:509": "pa_stream_cork(u->play_stream, 0, NULL, u); /* returned pa_operation* leaked */"
+      },
+      "remediation": "Reinitialize all per-session fields of struct userdata at 'main:' (preserving only CLI parameters), set every pointer to NULL immediately after freeing (including u->play_stdio_event = NULL at line 531 and in control_cleanup/quit), call g_main_loop_unref(u.loop) on exit, remove close(u->control_socket_fd) in control_cleanup (owned by watch_qdb), detach u->play_stdio_event on EOF before start_drain() and in pulseaudio_reconnect(), fix 'if (setup_control(&u) != 0)', and wrap every pa_stream_cork() with pa_operation_unref()."
+    },
+    {
+      "id": "M2-03",
+      "title": "Uninitialized heap pointer free/unshare in libxenvchan_server_init() error path and uninitialized ctrl->blocking bitfield in both libxenvchan_server_init() and libxenvchan_client_init()",
+      "component": "xen-4.19/tools/libs/vchan/init.c + io.c (with Qubes patch 0602)",
+      "bug_class": "Use of Uninitialized Memory (CWE-457) -> Arbitrary Pointer Free (CWE-763) / Unintended Blocking DoS",
+      "trust_boundary": "dom0 vchan daemons (vchan-socket-proxy as root, qrexec-daemon, qubesdb-daemon) <-> untrusted guests / stubdomains",
+      "severity": "MEDIUM (real UB / uninitialized pointer free on server_init failure; live uninitialized ctrl->blocking read in root dom0 vchan-socket-proxy)",
+      "locations": [
+        "xen-4.19/tools/libs/vchan/init.c:338-379 (libxenvchan_server_init allocates ctrl via malloc without zeroing xs_path, read.buffer, write.buffer, blocking)",
+        "xen-4.19/tools/libs/vchan/io.c:364-391 (libxenvchan_close with Qubes patch 0602 unshares read/write buffers and calls close_xs_srv -> xs_rm + free(ctrl->xs_path))",
+        "xen-4.19/tools/libs/vchan/init.c:416-430 (libxenvchan_client_init leaves ctrl->blocking uninitialized)",
+        "xen-4.19/tools/vchan/vchan-socket-proxy.c:437,506 (never initializes ctrl->blocking)"
+      ],
+      "root_cause": "Both libxenvchan_server_init() (init.c:338) and libxenvchan_client_init() (init.c:416) allocate 'struct libxenvchan *ctrl' with malloc() instead of calloc() and omit initializing several members. (1) In libxenvchan_server_init(), ctrl->xs_path is uninitialized until init_xs_srv() (line 374), and ctrl->read.buffer / ctrl->write.buffer are uninitialized until init_gnt_srv() (line 371), even though ctrl->read.order and ctrl->write.order are already set to >= PAGE_SHIFT (lines 347-348). If init_evt_srv() fails (line 369) or init_gnt_srv() fails (line 372, e.g. concurrent domain death or grant exhaustion), 'goto out;' calls libxenvchan_close(ctrl), which passes uninitialized ctrl->xs_path to xs_rm() and free() (via close_xs_srv, init.c:309-318), and on init_evt_srv() failure also passes uninitialized ctrl->read.buffer/write.buffer to xengntshr_unshare() (io.c:364-379 with patch 0602). (2) Neither init function initializes the 'ctrl->blocking' bitfield. Xen's vchan-socket-proxy (running as root in dom0 for stubdom QMP) never sets ctrl->blocking, causing libxenvchan_read()/libxenvchan_write() to branch on an uninitialized heap bit; when non-zero, non-blocking select() paths unexpectedly block in libxenvchan_wait(), allowing a misbehaving stubdom to stall the root QMP proxy.",
+      "code_proof": {
+        "init.c:338-379": "ctrl = malloc(sizeof(*ctrl)); ctrl->ring = NULL; ctrl->event = NULL; ctrl->is_server = 1; ctrl->server_persist = 0; /* xs_path, blocking, read.buffer, write.buffer UNINITIALIZED */ ... if (init_evt_srv(...)) goto out; if (init_gnt_srv(...) < 0) goto out; ... out: libxenvchan_close(ctrl);",
+        "init.c:416-430": "struct libxenvchan *ctrl = malloc(sizeof(struct libxenvchan)); ... ctrl->is_server = 0; /* ctrl->blocking UNINITIALIZED */"
+      },
+      "remediation": "Use calloc(1, sizeof(*ctrl)) in both libxenvchan_server_init() and libxenvchan_client_init() (defaulting ctrl->blocking = 0, ctrl->xs_path = NULL, ctrl->read.buffer = NULL, ctrl->write.buffer = NULL), and guard unshare/unmap in libxenvchan_close() with non-NULL checks on ctrl->read.buffer and ctrl->write.buffer."
+    },
+    {
+      "id": "M2-04",
+      "title": "Signed insiz underflow on EAGAIN -> massive memmove() buffer overflow in vchan-socket-proxy, plus Qubes patch 0609 reconnect-marker cross-session state smuggling and socket FD double-close",
+      "component": "xen-4.19/tools/vchan/vchan-socket-proxy.c (with Qubes patches 0609 and 0610)",
+      "bug_class": "Integer Underflow -> Heap/BSS Buffer Overflow (CWE-191/CWE-787) + FD Double-Close (CWE-675) + Cross-Session Framing Confusion",
+      "trust_boundary": "Root dom0 QMP proxy <-> untrusted stubdomain (patch 0609 issue is stubdom-reachable; EAGAIN memmove bug is on dom0 UNIX socket input_fd)",
+      "severity": "MEDIUM (EAGAIN memmove OOB is severe memory corruption in a root dom0 daemon, though not directly stubdom-triggered; patch 0609 reconnect-marker confusion & FD double-close is directly stubdom-reachable)",
+      "locations": [
+        "xen-4.19/tools/vchan/vchan-socket-proxy.c:338-361,98-114 (data_loop read() EAGAIN handling -> insiz += -1 -> vchan_wr memmove underflow)",
+        "qubes-vmm-xen-r4.3/0609-vchan-socket-proxy-add-reconnect-marker-support.patch (patched data_loop: reconnect-marker parsed in client mode, leftover outsiz/insiz retained across sessions, input_fd/output_fd double-closed)"
+      ],
+      "root_cause": "(1) In data_loop() (lines 338-361), state->input_fd is O_NONBLOCK. When read() returns -1 with errno == EAGAIN, line 340 ('if (ret < 0 && errno != EAGAIN) exit(1);') allows execution to continue, and line 358 checks 'if (ret)' (which is true for -1!) instead of 'if (ret > 0)', decrementing 'insiz += -1'. When insiz was 0, insiz becomes -1; vchan_wr() (lines 98-114) then passes (size_t)-1 to libxenvchan_write(ctrl, inbuf, SIZE_MAX), which writes up to wr_ring_size bytes (ret > 0), after which 'insiz -= ret' becomes negative and 'memmove(inbuf, inbuf + ret, (size_t)insiz)' performs a catastrophic OOB memmove. In verbose mode, line 343 also passes precision -1 to fprintf('%.*s'). (2) With Qubes patches 0609 and 0610, libxl spawns vchan-socket-proxy in dom0 (root, client mode) with '--reconnect-marker=1'. Although the marker is intended to be sent by client and parsed only by server, data_loop() parses reconnect_marker_value in BOTH modes. An untrusted stubdom sending byte 0x01 followed by crafted bytes causes dom0 vchan-socket-proxy to close state->output_fd and state->input_fd (double-closing the same accepted socket fd), retain the trailing bytes in global outbuf/outsiz (and unsent inbuf/insiz), and carry them into the next accepted libxl QMP connection.",
+      "code_proof": {
+        "vchan-socket-proxy.c:339-360": "ret = read(state->input_fd, inbuf + insiz, BUFSIZE - insiz); if (ret < 0 && errno != EAGAIN) exit(1); ... if (ret) insiz += ret; vchan_wr(state->ctrl);",
+        "vchan-socket-proxy.c:103-113": "ret = libxenvchan_write(ctrl, inbuf, insiz); ... if (ret > 0) { insiz -= ret; memmove(inbuf, inbuf + ret, insiz); }"
+      },
+      "remediation": "1) Change 'if (ret)' at line 358 to 'if (ret > 0)' and guard verbose logging with 'if (verbose && ret > 0)'. 2) Restrict reconnect-marker parsing in data_loop() to server mode only, zero insiz and outsiz before starting each new client session, and avoid closing state->input_fd twice when state->input_fd == state->output_fd."
+    }
+  ],
+  "hardening_and_checked_safe": [
+    {
+      "component": "xen-4.19/tools/libs/vchan/io.c",
+      "status": "CHECKED_SAFE_ON_X86_64_GCC_O2_WITH_HARDENING_GAP",
+      "details": "Qubes patch 0633 already fixes the blocking libxenvchan_write() 'pos += do_send()' (-1 wrap) bug. raw_get_data_ready() and raw_get_buffer_space() clamp ready/space to [0, ring_size] across xen_mb(). GCC -O2 x86-64 assembly inspection confirmed do_send() and do_recv() load wr_prod/rd_cons once into a register before xen_mb()/xen_rmb() and reuse it for memcpy, so no live double-fetch OOB memcpy occurs on GCC -O2 x86-64. Hardening recommendation: maintain private local shadow copies of wr_prod and rd_cons in struct libxenvchan_ring and use C11 atomics / READ_ONCE / WRITE_ONCE for guest-shared ring indices."
+    },
+    {
+      "component": "qubes-gui-daemon/gui-daemon/xside.c (guest vchan handlers)",
+      "status": "CHECKED_NO_GUEST_MEMORY_CORRUPTION",
+      "details": "Audited handle_mfndump, handle_window_dump, handle_window_dump_body_grant_refs, do_shm_update, put_shm_image, handle_cursor, handle_wmname/validate_utf8_char, handle_wmclass, handle_wmhints, handle_wmflags, handle_configure_from_vm, handle_create, handle_destroy, handle_map, handle_dock, handle_clipboard_data, handle_clipboard_data_image, and ebuf. All guest-supplied dimensions/lengths/cursor IDs are strictly validated without 32-bit overflow; single-threaded event loop and XID-based ebuf lookups prevent struct windowdata UAF. Minor non-memory-corruption bugs noted: validate_utf8_char case 0xF4 omits total_size=4; check_window_references deletes XA_WM_TRANSIENT_FOR on vm_window instead of iter_window; force_on_screen line 2108 checks 'w + h <= 0' instead of 'y + h <= 0'; pasting >10 MB clipboard image trips double-buffer BUFFER_SIZE_MAX=10000000 exit(1); VERIFY early return in handle_create leaks vm_window; clear_clipboard called unlocked on lines 1360/1367/1486."
+    },
+    {
+      "component": "qubes-gui-daemon/gui-daemon/trayicon.c & png.c & shmoverride/shmoverride.c & gui-common/double-buffer.c",
+      "status": "CHECKED_NO_GUEST_MEMORY_CORRUPTION",
+      "details": "trayicon.c bitmap allocation matches XCreateBitmapFromData stride with runtime bounds check (minor: unchecked NULL return from XGetImage). png.c checks width/height <= 128, depth == 8, RGBA (minor: static uint32_t *data unsafe if called twice, and invoked as EUID=0 before privilege drop). shmoverride.c validates MAX_MFN_COUNT/MAX_GRANT_REFS_COUNT and munmap wrap (minor: inverted 'if (!xc_hnd)' in cleanup: line 575). double-buffer.c caps size/newsize at BUFFER_SIZE_MAX=10000000."
+    },
+    {
+      "component": "qubes-core-vchan-xen/vchan/{io.c,init.c}",
+      "status": "CHECKED_NO_MEMORY_CORRUPTION",
+      "details": "Thin wrapper over libxenvchan; checks ctrl->xenvchan != NULL. Minor leak: libvchan_client_init() line 276 assumes libvchan_client_init_async_finish() freed ctrl on error."
+    }
+  ]
+}
