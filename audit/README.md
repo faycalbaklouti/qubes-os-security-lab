@@ -4,7 +4,7 @@ This folder holds the working papers behind the advisories. Start with the advis
 
 | Folder | What it is | Status |
 |---|---|---|
-| [`tcb/`](tcb/README.md) | Source audit of Xen 4.19.6-6, the Qubes patches for it, and CPU side-channel protections. Has a plain-English summary and the full report. | Reviewed in the second pass: the "complete" and "100% coverage" statements are retracted, and its pages note what changed. Decisions: [second-pass ledger](../verification/adversarial-review/07-second-pass-hostile-review.md). |
+| [`tcb/`](tcb/README.md) | Older Xen and CPU side-channel source audit, with a short summary and full report. | **Not a current all-clear:** its coverage claim was retracted, and [later live Xen testing](../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt) found a bounded cross-domain page-lifetime issue. See the [second-pass review](../verification/adversarial-review/07-second-pass-hostile-review.md) for the original corrections. |
 | [`phase1/`](phase1/) and [`phase2/`](phase2/) | First-pass audit notes for the Qubes components, written **before** the hostile reviews. | Archived as written. |
 
 ## Read this before opening the first-pass notes

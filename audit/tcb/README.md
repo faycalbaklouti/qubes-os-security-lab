@@ -1,16 +1,16 @@
 # Xen 4.19.6-6 and CPU side channels: what the audit found, in plain English
 
-> **Second review pass (30 November 2026):** the "100% coverage" statement is retracted: some Qubes-built dom0 packages have no audit record, and the kernel that was read (7.3.5) is not the one dom0 runs. The patch lists on this page describe the first-pass patches: the kernel patch no longer changes `privcmd.c`, and the Xen patch was rebuilt ([WITHDRAWN.md](../../patches/WITHDRAWN.md)). See the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
+> **Older source audit (30 November 2026):** This page is not a current all-clear or a list of installed fixes. Later [live Xen testing](../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt) showed cross-domain read/write after a compromised device-model qube released a page; dom0 execution needed lab assistance. The former "100% coverage" claim was retracted because some Qubes-built dom0 packages were not audited, and the kernel reviewed here was not the one dom0 ran. Some first-pass patch details also changed; see [withdrawals](../../patches/WITHDRAWN.md) and the [review ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
 This page summarises [`xen-4.19-hypervisor-and-qubes-patches.md`](xen-4.19-hypervisor-and-qubes-patches.md), the full audit report, for readers who do not want to read 37 KB of source references.
 
 ## The short version
 
-- **No way was found for an ordinary qube to take over dom0 or Xen in a default Qubes 4.3 setup.**
+- This limited source review did not demonstrate an ordinary-qube takeover. It predates the [later bounded Xen result](../../advisories/01-in-qubes-threat-model-qsb/00a-CRITICAL-xen-ioreq-p2m-host-page-uaf.md), which starts from a compromised device-model qube and does not prove an unassisted guest-to-dom0 chain.
 - **5 coding bugs** were found: 4 in patches that Qubes adds to Xen, 1 in Xen's own dom0 library. All need a non-default feature, dom0 access, or an already compromised helper domain.
 - **6 gaps in the protection against CPU side-channel attacks** were found. They depend on the processor: some Intel 12th generation and newer laptops, a few older Intel models, and AMD Zen 1 to Zen 4.
 - **8 parts of Xen were checked and found sound**, and 9 known CPU attack classes were confirmed as mitigated.
-- Our patch fixes 7 of these 11 findings, plus one further bug found while patching. See [the Xen advisory](../../advisories/02-outside-threat-model-worth-fixing/08-LOW-xen-hypervisor-and-toolstack-fixes.md).
+- Historical patch proposals addressed 7 of those 11 source findings and one additional bug. That count is **not** proof of an installed fix; see [patch status and withdrawals](../../patches/WITHDRAWN.md) and the [Xen advisory](../../advisories/02-outside-threat-model-worth-fixing/08-LOW-xen-hypervisor-and-toolstack-fixes.md).
 
 ## How much weight to give this
 
