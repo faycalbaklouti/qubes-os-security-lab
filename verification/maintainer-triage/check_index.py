@@ -114,6 +114,7 @@ def check():
             errors.append(f"{name} changes {sorted(touched_files(patch))}, expected only {expected_file}")
     withdrawn = {
         ("third-pass", "03-qubes-core-admin-firewall-restore-devices.patch"),
+        ("third-pass", "04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch"),
         ("third-pass", "05-qubes-core-agent-linux-firewall-and-nftables.patch"),
         ("third-pass", "08-qubes-desktop-linux-common-appicons-traversal.patch"),
         ("fourth-pass", "10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch"),
@@ -145,6 +146,8 @@ def check():
                 errors.append(f"{series}: patch appears to delete a whole source file: {patch.name}")
 
     archives = {
+        ROOT / "patches/third-pass/withdrawn/04-UNSAFE-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch":
+            "9584977242b681d405c6c5c913b1196a143c22ce645eb44b923fe102d19b13e5",
         ROOT / "patches/third-pass/withdrawn/03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch":
             "ef42757a5a1f8608d01f7d4abf00c7971da37b54527c97bc5bce79caf4f50718",
         ROOT / "patches/third-pass/withdrawn/08-INCOMPLETE-qubes-desktop-linux-common-appicons-traversal.patch":
@@ -191,6 +194,7 @@ def check():
     if "-DFIXED=0" not in correction or "#ifdef FIXED" not in correction or "no pre-fix model was executed" not in correction:
         errors.append("Trace 20 false pre/post evidence has no visible correction")
     for old_url in (
+        "advisories/01-in-qubes-threat-model-qsb/03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md",
         "advisories/01-in-qubes-threat-model-qsb/00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md",
         "advisories/01-in-qubes-threat-model-qsb/00e-CRITICAL-reverse-boundary-xen-netfront-blkfront-usbip-ring0.md",
     ):

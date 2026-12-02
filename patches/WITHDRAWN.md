@@ -1,6 +1,6 @@
 # Withdrawn and repaired patches
 
-## URGENT: seventeen unsafe, incomplete or unverified patches withdrawn on 2 December 2026
+## URGENT: eighteen unsafe, incomplete or unverified patches withdrawn on 2 December 2026
 
 | Historical public link (now a **non-applicable warning**, not a diff) | Why it is unsafe | Original bytes preserved | Status |
 |---|---|---|---|
@@ -14,6 +14,10 @@
 | [fourth-pass/24 GUI agent](fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch) | Enlarges a 12-element buffer to 16; a claimed 40-item property can still overflow it. Property type/format and item-count checks are missing. | [Incomplete original](fourth-pass/withdrawn/24-INCOMPLETE-qubes-gui-agent-linux-clipboard-and-window-flags.patch), SHA-256 `b5f3e9567722187a4702fcebcf66736683d58b4605dfcfc627b2ea062fb39bc7` | **WITHDRAWN as complete security fix.** |
 | [fourth-pass/25 qrexec policy](fourth-pass/25-qubes-core-qrexec-daemon-oob-and-null-deref.patch) | `strncmp(buf, buf, len)` always matches; a signal-killed policy child can be marked **ALLOW**; `buf` is undeclared in `reap_children()` and the claimed NULL fix is absent. | [Unsafe original](fourth-pass/withdrawn/25-UNSAFE-qubes-core-qrexec-daemon-oob-and-null-deref.patch), SHA-256 `637e25b959b9bc035ad8524df506ae0994e81cf960c5151e9a5512942339a03b` | **WITHDRAWN — fail-open authorization risk, NEVER install.** |
 
+
+## Additional third-pass restore/template bundle withdrawal
+
+[Third-pass patch 04](third-pass/04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch) is **WITHDRAWN**: its restore-tag cleanup is unsafe under partial failures/next restore and silently removes legitimate configuration; unrelated `qvm-template` hardening must be reviewed separately. The newer isolated v2 cleanup draft also failed hostile review (silent success on cleanup failure and a guest-auto-cleanup path that skips finalization). **Neither is a fix; duplicate IP remains unfixed.** [Original exact bytes](third-pass/withdrawn/04-UNSAFE-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch), SHA-256 `9584977242b681d405c6c5c913b1196a143c22ce645eb44b923fe102d19b13e5`.
 
 ## Additional third-pass appicons withdrawal
 

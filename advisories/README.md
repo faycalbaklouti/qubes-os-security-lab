@@ -15,7 +15,7 @@ New here? Start with [`01-in-qubes-threat-model-qsb/`](01-in-qubes-threat-model-
 
 Folder: [`01-in-qubes-threat-model-qsb/`](01-in-qubes-threat-model-qsb/README.md)
 
-Historical candidates, **not 10 confirmed default-install vulnerabilities**; two other entries are retracted, and one user-created-VPN report was moved to Folder 03: consult the [issue-by-issue evidence and missing-test matrix](../verification/maintainer-triage/README.md) before relying on a proposed patch or severity. None is an official Qubes Security Bulletin.
+Historical candidates, **not 9 confirmed default-install vulnerabilities**; three other entries have been retracted, and one user-created-VPN report was moved to Folder 03: consult the [issue-by-issue evidence and missing-test matrix](../verification/maintainer-triage/README.md) before relying on a proposed patch or severity. None is an official Qubes Security Bulletin.
 
 | File | Severity | In one sentence |
 |---|---|---|
@@ -25,12 +25,13 @@ Historical candidates, **not 10 confirmed default-install vulnerabilities**; two
 | [00f Xen Ring -1 guest-triggerable host panics](01-in-qubes-threat-model-qsb/00f-HIGH-xen-ring-minus-1-guest-host-panics.md) | **HIGH** | Deterministic Ring -1 host panics & `shared_info` refcount underflow (`W2-1-01`, `W2-1-02`, `W22-02`, `W22-04` on AMD, `M5-03`/`W22-03`, scoped `W2-1-03`) |
 | [01 dom0 kernel `xen-blkback` UAF](01-in-qubes-threat-model-qsb/01-HIGH-dom0-kernel-xen-blkback-uaf.md) | **HIGH** | Any Linux qube frees `struct xenbus_device` (`kmalloc-1k`) in dom0 while IRQ bindings still use it *(live kprobe proven; bounded DoS/integrity risk; `#11315`)* |
 | [02 GUI colored border bypass](01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md) | **HIGH** | Any qube displays borderless `override_redirect` windows in dom0 (`0/1264` → `1264/1264` border pixels; `#11316`) |
-| [03 Paranoid backup restore tag forgery & duplicate IP](01-in-qubes-threat-model-qsb/03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md) | **HIGH** | Leftover `backup-restore-mgmt` + `tag-created-vm-with` mints forged protected tags and overwrites another running qube's `sys-firewall` rules via duplicate IP *(live Trace 14; `#11317`)* |
 | [04 Named disposable loses inherited firewall](01-in-qubes-threat-model-qsb/04-HIGH-named-disposable-loses-inherited-firewall.md) | **HIGH** | Named disposables revert from `drop` to `0 accept` across `qubesd` restart/reboot because `firewall.xml` is never saved *(live Trace 10; `#11318`)* |
 | [05 Expiring firewall rules survive `qubesd` restart](01-in-qubes-threat-model-qsb/05-MEDIUM-expiring-firewall-rule-survives-qubesd-restart.md) | **MEDIUM** | Temporary `expire=` rules stay active in `sys-firewall` after `qubesd` restart while `qvm-firewall`/GUI show `drop` *(live Trace 11; `#11319`)* |
 | [07 Runtime firewall tightening misses high ports & ICMP/GRE](01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md) | **MEDIUM** | Tightening a running qube's firewall skips active flows on ASCII-mismatched port ranges and portless protocols (`ICMP`/`ICMPv6`/`GRE`/`IPIP`/`6in4`) *(live Trace 12; `#11321`)* |
 
 ### Historical QSB labels withdrawn (not active advisories)
+
+- [Historical 03 assisted-backup QSB label — RETRACTED](01-in-qubes-threat-model-qsb/03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md): no complete malicious-archive chain; [actual observation](../verification/maintainer-triage/11317-bounded-restore-observation.md).
 
 - [Historical 00b QEMU QSB label — RETRACTED](01-in-qubes-threat-model-qsb/00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md): no guest-driven QEMU 9.0.2 crash or safe replacement patch demonstrated.
 - [Historical 00e reverse-boundary QSB label — RETRACTED](01-in-qubes-threat-model-qsb/00e-CRITICAL-reverse-boundary-xen-netfront-blkfront-usbip-ring0.md): Trace 20 never ran the pre-fix model; no real AppVM before/after.

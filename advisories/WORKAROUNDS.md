@@ -312,7 +312,7 @@ admin.vm.tag.Set      +anon-gateway               @tag:backup-restore-mgmt @anyv
 admin.vm.tag.Set      +whonix-updatevm            @tag:backup-restore-mgmt @anyvm deny
 ```
 
-After any restore (normal or paranoid), inspect every restored qube's `tags`, `features`, `autostart`, `template_for_dispvms`, and `ip` before starting it or suspending/rebooting `dom0`. **No tested complete upstream fix is provided.** [Old core-admin patch 03 is WITHDRAWN as unsafe](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch); patch 04 bundles an unrelated template change and is not by itself a verified full restore fix.
+After any restore (normal or paranoid), inspect every restored qube's `tags`, `features`, `autostart`, `template_for_dispvms`, and `ip` before starting it or suspending/rebooting `dom0`. **No tested complete upstream fix is provided.** [Old core-admin patch 03 is WITHDRAWN as unsafe](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch); [old patch 04 is also WITHDRAWN](../patches/third-pass/04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch); a newer isolated restore-tag draft failed second hostile review. No complete real-archive fix exists.
 
 ### Verify After Mitigation
 

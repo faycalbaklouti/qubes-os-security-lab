@@ -22,6 +22,7 @@ class TriageIndexTests(unittest.TestCase):
     def test_withdrawn_patches_are_non_applicable_with_preserved_archives(self):
         cases = (
             ("third-pass", "03-qubes-core-admin-firewall-restore-devices.patch", "03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch"),
+            ("third-pass", "04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch", "04-UNSAFE-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch"),
             ("third-pass", "05-qubes-core-agent-linux-firewall-and-nftables.patch", "05-UNSAFE-qubes-core-agent-linux-firewall-and-nftables.patch"),
             ("third-pass", "08-qubes-desktop-linux-common-appicons-traversal.patch", "08-INCOMPLETE-qubes-desktop-linux-common-appicons-traversal.patch"),
             ("fourth-pass", "10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch", "10-UNSAFE-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch"),
