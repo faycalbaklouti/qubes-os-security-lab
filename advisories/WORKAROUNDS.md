@@ -3,7 +3,7 @@
 > **⚠️ CONFIDENTIALITY & AI-INFERENCE EXPOSURE WARNING:**
 > Because this security audit was executed using commercial and third-party AI model APIs, **all vulnerability information, source analysis, reproduction details, and patches in this repository have likely already been exposed to OpenRouter and its downstream inference providers, DeepSeek, Google, OpenAI, and Anthropic.** There is **absolutely no confidentiality guarantee** for any finding discovered in this audit. For that reason, all verified findings, immediate user workarounds, and minimal defensive patches are published openly here so Qubes OS, Xen, Linux, and QEMU users and maintainers can apply mitigations immediately.
 
-> **Updated 2 December 2026 (fourth review pass — Ring -1 Xen, QEMU stubdomain & Ring-0 Linux memory-corruption audit).** Six originally ranked fourth-pass groups (**Sections 0A to 0F**) are listed first. Many are source/model candidates, not confirmed default-install exploits; the listed source-based settings are **not all live-verified mitigations** (`xen_netback.max_queues=1 provides_xdp_headroom=0 hash_cache_size=0`, `qvm-features sys-net/sys-usb video-model none`, `spec-ctrl=eager-fpu=1`, `vcpus 1`, disposable USB/block isolation) plus links to proposed changes in `patches/fourth-pass/` (application checks do not prove a deployed fix). All third-pass (Sections 1 to 7) and second-pass / VPN guide sections (Sections 8 to 15) remain intact below.
+> **Updated 2 December 2026 (fourth review pass — Ring -1 Xen, QEMU stubdomain & Ring-0 Linux memory-corruption audit).** Six originally ranked fourth-pass groups (**Sections 0A to 0F**) are listed first. Many are source/model candidates, not confirmed default-install exploits; copy-paste boot/vCPU/VGA instructions for unverified claims have been removed. Other site-specific settings are **not live-verified mitigations** plus links to proposed changes in `patches/fourth-pass/` (application checks do not prove a deployed fix). All third-pass (Sections 1 to 7) and second-pass / VPN guide sections (Sections 8 to 15) remain intact below.
 
 > **URGENT PATCH WARNING (2 December 2026):** Prior links to [core-admin patch 03](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) and [WITHDRAWN patch 05 — DO NOT APPLY](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) and [netback patch 16](../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch) now lead to **withdrawal notices, not applicable fixes**. Patch 03 risks `qubesd` startup and does not fix firewall expiration; patch 16 deletes a kernel header and can deadlock a reader. [Details and archived bytes](../patches/WITHDRAWN.md). **Do not install either old diff.**
 
@@ -130,14 +130,9 @@ qvm-ls --fields NAME,VCPUS
 
 An absent `EAGER_FPU` setting or a VM with `VCPUS >= 2` checks **proposed prerequisites** only. It does not demonstrate that either Xen issue is exploitable on your hardware.
 
-### Possible configuration changes (unverified, hardware dependent)
+### Workaround status: do not change Xen boot or VM settings on model evidence
 
-1. **AMD hosts (`XEN-419-W22-04`):** **Not a tested user workaround:** An advanced administrator who has an independent recovery path may evaluate **`spec-ctrl=eager-fpu=1`** inside `GRUB_CMDLINE_XEN_DEFAULT="..."` in `/etc/default/grub`, regenerate GRUB (`sudo grub2-mkconfig -o /boot/grub2/grub.cfg`), and reboot. Verify after reboot with `xl dmesg | grep EAGER_FPU` (must show `EAGER_FPU`).
-2. **High-risk untrusted qubes (`XEN-419-W22-01`):** For the proposed multi-vCPU race, using one vCPU may avoid the model's inter-vCPU condition, but **this is not a live-verified mitigation**. Consider performance/compatibility before changing VM settings; patch [`03-xen-419-vcpu-time-area-uaf.patch`](../patches/fourth-pass/03-xen-419-vcpu-time-area-uaf.patch) is not a built fix:
-   ```bash
-   qvm-prefs untrusted vcpus 1
-   qvm-prefs default-dvm vcpus 1
-   ```
+**No verified user workaround exists for these unproven host-panic/time-area candidates.** The earlier copy-paste `spec-ctrl=eager-fpu=1` GRUB edit and `qvm-prefs ... vcpus 1` commands have been **removed**: they were based on source/model prerequisites, not a live panic before and zero after, and may affect normal host/VM behavior. Do not boot application-only Xen patches 02–09 as a security update. [Exact evidence tiers and missing tests](../verification/maintainer-triage/11327-bounded-xen-source-notes.md).
 
 ---
 
@@ -145,7 +140,7 @@ An absent `EAGER_FPU` setting or a VM with `VCPUS >= 2` checks **proposed prereq
 
 **What happens.** Source/model review proposes that a 1-vCPU PVH/HVM qube might reach `replace_grant_p2m_mapping()` type-safety code (`XEN-419-M5-02`) or a candidate 32-bit compat `XENMEM_increase_reservation` `BUG_ON` (`XEN-419-W2-1-01`); models suggest `shared_info` refcount and `SHUTDOWN_soft_reset` risks in HVM qubes, and possible PV-stubdomain paths to `decode.c:1125` `BUG()` (`XEN-419-W22-02`), `ioreq_send` NULL deref (`XEN-419-M5-03`/`W22-03`), or (for non-PCI HVMs) PoD superpage `BUG_ON` (`XEN-419-W2-1-03`).
 
-**Workaround status:** There is **no runtime configuration workaround** for `XEN-419-M5-02`, `W2-1-01`, `W2-1-02`, `W22-02`, or `M5-03` — reviewing proposed, **unbuilt/unbooted** Xen patches [`02`](../patches/fourth-pass/02-xen-419-hvm-grant-replace-p2m-type.patch) and [`04`](../patches/fourth-pass/04-xen-419-compat-memory-increase-reservation-xlat.patch)–[`09`](../patches/fourth-pass/09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch) in `patches/fourth-pass/` is required. Avoid running untrusted workloads in non-PCI HVM qubes to avoid `XEN-419-W2-1-03` and `QSTUB-02`.
+**Workaround status:** No **tested** runtime workaround or safely built Xen patch has been shown for these source-only candidates. Patches [`02`](../patches/fourth-pass/02-xen-419-hvm-grant-replace-p2m-type.patch) and [`04`](../patches/fourth-pass/04-xen-419-compat-memory-increase-reservation-xlat.patch)–[`09`](../patches/fourth-pass/09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch) only applied to snapshots. Do not change important VM or host configuration to mitigate an unverified model; see the [#11327 scope correction](../verification/maintainer-triage/11327-bounded-xen-source-notes.md).
 
 ---
 

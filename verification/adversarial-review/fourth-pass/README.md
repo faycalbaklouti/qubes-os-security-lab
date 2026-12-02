@@ -2,6 +2,8 @@
 
 Date: 2 December 2026.
 
+**The #11327 historical Xen QSB verdicts are also unverified:** [Trace 18](../../../traces/18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.txt) post-fix models 02/03/04 crashed; no real Xen hypervisor guest-to-host before/after. [Bounded Xen source note](../../maintainer-triage/11327-bounded-xen-source-notes.md). The live M5-01 page alias remains a separate observation.
+
 **The following are unmodified historical hunter/verifier JSON files, NOT current QSB or patch approvals.** Later review retracted `QSTUB-01`/`03` and `W2-6-01`..`05` default-install impact labels, proved Trace 20 never ran pre-fix code, and withdrew patches 11–13, 15, 18–21. [Current correction](../../maintainer-triage/2026-12-02-qemu-and-frontends-correction.md). A refused direct Fable review remains incomplete and cannot be counted as a pass.
 
 This directory contains all **18** unmodified JSON artifacts produced during the fourth-pass memory-corruption security hunt (**Wave 1** + **Wave 2**) across the full Qubes OS 4.3.2 Trusted Computing Base: Xen `4.19.6` hypervisor (Ring -1), Linux `6.18.63`/`6.18.64` kernel (dom0 backends, core Xen drivers, and reverse AppVM frontends/USBIP), QEMU-Xen & Linux stubdomain (`9.0.2` in Qubes 4.3.2 and `11.1.x` upstream), `xenstored`, `libxl`, `libxenvchan`, `vchan-socket-proxy`, `qubes-gui-daemon`, `qubes-gui-agent-linux`, `qubes-core-qrexec`, and dom0 desktop C/Python helpers.
@@ -25,7 +27,7 @@ Every high-impact candidate was independently challenged by a skeptical, disprov
 |---|---|---|---|
 | [`v-w1-m1m2-verdict.json`](v-w1-m1m2-verdict.json) | `v-m1m2` | `m1-xenstored-consoled`, `m2-guid-pacat-vchan` | All 6 bugs (`M1-XENSTORED-01/02`, `M2-01..04`) confirmed with ASan/UBSan as real C defects; Qubes 4.3.2 soft-reset reachability for `M1-XENSTORED-01` refuted (Qubes patches 0618/1003 drop `qemu-save`), `M1-XENSTORED-02` UAF blocked in normal teardown, `M2-02` guest-alone UAF downgraded to conditional (DoS/leak/EBADF confirmed guest-alone); all placed in non-QSB/upstream-hardening bucket (with `M1` upstream XSA candidates and `M2-01` HIGH local GuiVM LPE). |
 | [`v-w1-m4-kernel-verdict.json`](v-w1-m4-kernel-verdict.json) | `v-m4-kernel` | `m4-kernel-backends` | **`M4-01` (CRITICAL NetVM Ring-0), `M4-03` (HIGH NetVM Ring-0, Case A `== 4096` only), `M4-04` (HIGH NetVM Ring-0 panic with `multi-queue-num-queues >= 2`): CONFIRMED QSB**; `M4-02`: **PARTIALLY REFUTED / DOWNGRADED** (stubdom boundary, sleeping `lateeoi_list_add` UAF refuted via `WQ_PERCPU`/`irq_epoch`; deterministic `xenwatch` deadlock + RCU-less read confirmed); `M4-05`: confirmed upstream (4 of 5 sub-bugs severe), outside default Qubes (`xen-scsiback` not loaded). |
-| [`v-w1-m5-xen-verdict.json`](v-w1-m5-xen-verdict.json) | `v-m5-xen-direct` | `m5-xen-hypervisor` | **`XEN-419-M5-01` (CRITICAL guest/stubdom -> host RAM UAF), `XEN-419-M5-02` (HIGH/CRITICAL Ring -1 grant RW/RO type safety), `XEN-419-M5-03` (HIGH Ring -1 host panic): ALL 3 CONFIRMED** against Qubes 4.3.2 Xen `4.19.6-6` and upstream Xen `staging`. |
+| [`v-w1-m5-xen-verdict.json`](v-w1-m5-xen-verdict.json) | `v-m5-xen-direct` | `m5-xen-hypervisor` | M5-01 has a separate live page alias. M5-02/M5-03 source/model QSB labels were NOT independently proven in real guest-to-Xen execution. [Correction](../../maintainer-triage/11327-bounded-xen-source-notes.md). |
 
 ## 3. Wave 2 hunter reports (6 files)
 
@@ -42,6 +44,6 @@ Every high-impact candidate was independently challenged by a skeptical, disprov
 
 | File | Verifier lane | Reviewed hunter(s) | Verdicts summary |
 |---|---|---|---|
-| [`v-w2-xen-verdict.json`](v-w2-xen-verdict.json) | `v-w2-xen` | `w2-1-xen-mm-gnttab`, `w2-2-xen-pv-hvm-emul` | **4 Tier-1 CONFIRMED QSB/XSA (`XEN-419-W22-01`, `XEN-419-W2-1-01`, `XEN-419-W2-1-02`, `XEN-419-W22-02`)**, **2 CONFIRMED QSB/XSA with platform/scope caveats (`XEN-419-W22-04` AMD/non-eager-FPU, `XEN-419-W2-1-03` non-PCI-passthrough HVMs)**, **1 CONFIRMED non-QSB hardening (`XEN-419-W2-1-04`)**; 0 false positives. |
+| [`v-w2-xen-verdict.json`](v-w2-xen-verdict.json) | `v-w2-xen` | `w2-1-xen-mm-gnttab`, `w2-2-xen-pv-hvm-emul` | Historical verdicts claimed confirmed QSB/XSA for source/model cases; #11327 impact and patch safety are NOT demonstrated on running Xen. [Correction](../../maintainer-triage/11327-bounded-xen-source-notes.md). |
 | [`v-w2-qstub-verdict.json`](v-w2-qstub-verdict.json) | `v-w2-qstub` | `w2-3-qemu-stubdom` | **HISTORICAL VERDICT SUPERSEDED:** QSTUB-01/03 QSB claim retracted; source/model review did not show end-to-end attack. [Evidence correction](../../maintainer-triage/2026-12-02-qemu-and-frontends-correction.md). |
 | [`v-w2-linux-verdict.json`](v-w2-linux-verdict.json) | `v-w2-linux` | `w2-6-reverse-frontends-usbip`, `w2-4-linux-dom0-xen-core` | **HISTORICAL VERDICT SUPERSEDED:** W2-6-01..05 QSB claim retracted; source/model review did not show end-to-end attack. [Evidence correction](../../maintainer-triage/2026-12-02-qemu-and-frontends-correction.md). |

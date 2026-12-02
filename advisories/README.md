@@ -15,14 +15,12 @@ New here? Start with [`01-in-qubes-threat-model-qsb/`](01-in-qubes-threat-model-
 
 Folder: [`01-in-qubes-threat-model-qsb/`](01-in-qubes-threat-model-qsb/README.md)
 
-Historical candidates, **not 9 confirmed default-install vulnerabilities**; three other entries have been retracted, and one user-created-VPN report was moved to Folder 03: consult the [issue-by-issue evidence and missing-test matrix](../verification/maintainer-triage/README.md) before relying on a proposed patch or severity. None is an official Qubes Security Bulletin.
+Historical candidates, **not 7 confirmed default-install vulnerabilities**; five other entries have been retracted, and one user-created-VPN report was moved to Folder 03: consult the [issue-by-issue evidence and missing-test matrix](../verification/maintainer-triage/README.md) before relying on a proposed patch or severity. None is an official Qubes Security Bulletin.
 
 | File | Severity | In one sentence |
 |---|---|---|
 | [00a Xen `ioreq` P2M host page UAF](01-in-qubes-threat-model-qsb/00a-CRITICAL-xen-ioreq-p2m-host-page-uaf.md) | **CRITICAL** | PV stubdomain (`sys-net-dm`/`sys-usb-dm`) frees a host physical RAM page back to Xen's global allocator while keeping it mapped RW in HVM EPT & IOMMU (unpatched on Xen `staging`) |
-| [00c Xen HVM grant type-safety & `vcpu_time` UAF](01-in-qubes-threat-model-qsb/00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md) | **CRITICAL** | Any default PVH/HVM qube drops `PGT_writable_page` to `0` while keeping a writable EPT grant mapping (`arch/x86/hvm/grant_table.c:49`), or writes 32 B to a freed host page via `VCPUOP_register_vcpu_time_*` |
 | [00d `xen-netback` Ring-0 double-free & panics](01-in-qubes-threat-model-qsb/00d-CRITICAL-xen-netback-multiqueue-mcast-double-free-and-panics.md) | **historical CRITICAL; proven NetVM availability loss only** | Any networked guest triggers Ring-0 `kmalloc-64` double-free/UAF (`M4-01`), `xdp-headroom=4096` infinite loop/deadlock (`M4-03`), or `BUG_ON` full kernel panic (`M4-04`) in an isolated NetVM (**M4-01 live pre-fix panic [Trace 25](../traces/25-live-netback-m4-01-pre-fix-kernel-panic.txt); M4-03/04 only source/models; no complete live post-fix**). |
-| [00f Xen Ring -1 guest-triggerable host panics](01-in-qubes-threat-model-qsb/00f-HIGH-xen-ring-minus-1-guest-host-panics.md) | **HIGH** | Deterministic Ring -1 host panics & `shared_info` refcount underflow (`W2-1-01`, `W2-1-02`, `W22-02`, `W22-04` on AMD, `M5-03`/`W22-03`, scoped `W2-1-03`) |
 | [01 dom0 kernel `xen-blkback` UAF](01-in-qubes-threat-model-qsb/01-HIGH-dom0-kernel-xen-blkback-uaf.md) | **HIGH** | Any Linux qube frees `struct xenbus_device` (`kmalloc-1k`) in dom0 while IRQ bindings still use it *(live kprobe proven; bounded DoS/integrity risk; `#11315`)* |
 | [02 GUI colored border bypass](01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md) | **HIGH** | Any qube displays borderless `override_redirect` windows in dom0 (`0/1264` → `1264/1264` border pixels; `#11316`) |
 | [04 Named disposable loses inherited firewall](01-in-qubes-threat-model-qsb/04-HIGH-named-disposable-loses-inherited-firewall.md) | **HIGH** | Named disposables revert from `drop` to `0 accept` across `qubesd` restart/reboot because `firewall.xml` is never saved *(live Trace 10; `#11318`)* |
@@ -30,6 +28,8 @@ Historical candidates, **not 9 confirmed default-install vulnerabilities**; thre
 | [07 Runtime firewall tightening misses high ports & ICMP/GRE](01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md) | **MEDIUM** | Tightening a running qube's firewall skips active flows on ASCII-mismatched port ranges and portless protocols (`ICMP`/`ICMPv6`/`GRE`/`IPIP`/`6in4`) *(live Trace 12; `#11321`)* |
 
 ### Historical QSB labels withdrawn (not active advisories)
+
+- [Historical 00c](01-in-qubes-threat-model-qsb/00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md) and [00f](01-in-qubes-threat-model-qsb/00f-HIGH-xen-ring-minus-1-guest-host-panics.md) Xen QSB/HIGH/CRITICAL labels — **RETRACTED as demonstrated**. [#11327 source-only and failed post-model proof limits](../verification/maintainer-triage/11327-bounded-xen-source-notes.md).
 
 - [Historical 03 assisted-backup QSB label — RETRACTED](01-in-qubes-threat-model-qsb/03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md): no complete malicious-archive chain; [actual observation](../verification/maintainer-triage/11317-bounded-restore-observation.md).
 

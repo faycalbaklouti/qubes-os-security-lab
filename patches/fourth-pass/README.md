@@ -6,20 +6,20 @@ The [historical 20-change application log](../../verification/maintainer-triage/
 
 | # | Patch File | Target Tree | What was actually verified |
 |---|---|---|---|
-| 01 | [`01-xen-419-ioreq-p2m-uaf.patch`](01-xen-419-ioreq-p2m-uaf.patch) | `xen-4.19` | `PASS` |
-| 02 | [`02-xen-419-hvm-grant-replace-p2m-type.patch`](02-xen-419-hvm-grant-replace-p2m-type.patch) | `xen-4.19` | `PASS` |
-| 03 | [`03-xen-419-vcpu-time-area-uaf.patch`](03-xen-419-vcpu-time-area-uaf.patch) | `xen-4.19` | `PASS` |
-| 04 | [`04-xen-419-compat-memory-increase-reservation-xlat.patch`](04-xen-419-compat-memory-increase-reservation-xlat.patch) | `xen-4.19` | `PASS` |
-| 05 | [`05-xen-419-soft-reset-shared-info-refcount.patch`](05-xen-419-soft-reset-shared-info-refcount.patch) | `xen-4.19` | `PASS` |
-| 06 | [`06-xen-419-pv-sw-interrupt-addr-size.patch`](06-xen-419-pv-sw-interrupt-addr-size.patch) | `xen-4.19` | `PASS` |
-| 07 | [`07-xen-419-x86-emul-vcvtps2ph-get-fpu.patch`](07-xen-419-x86-emul-vcvtps2ph-get-fpu.patch) | `xen-4.19` | `PASS` |
-| 08 | [`08-xen-419-ioreq-require-mapped-page.patch`](08-xen-419-ioreq-require-mapped-page.patch) | `xen-4.19` | `PASS` |
-| 09 | [`09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch`](09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch) | `xen-4.19` | `PASS` |
+| 01 | [`01-xen-419-ioreq-p2m-uaf.patch`](01-xen-419-ioreq-p2m-uaf.patch) | `xen-4.19` | **APPLICABILITY ONLY:** copied-source patch check, NOT a Xen/QEMU package build, source-bound full regression or booted post-fix result |
+| 02 | [`02-xen-419-hvm-grant-replace-p2m-type.patch`](02-xen-419-hvm-grant-replace-p2m-type.patch) | `xen-4.19` | **APPLICABILITY ONLY:** copied-source patch check, NOT a Xen/QEMU package build, source-bound full regression or booted post-fix result |
+| 03 | [`03-xen-419-vcpu-time-area-uaf.patch`](03-xen-419-vcpu-time-area-uaf.patch) | `xen-4.19` | **APPLICABILITY ONLY:** copied-source patch check, NOT a Xen/QEMU package build, source-bound full regression or booted post-fix result |
+| 04 | [`04-xen-419-compat-memory-increase-reservation-xlat.patch`](04-xen-419-compat-memory-increase-reservation-xlat.patch) | `xen-4.19` | **APPLICABILITY ONLY:** copied-source patch check, NOT a Xen/QEMU package build, source-bound full regression or booted post-fix result |
+| 05 | [`05-xen-419-soft-reset-shared-info-refcount.patch`](05-xen-419-soft-reset-shared-info-refcount.patch) | `xen-4.19` | **APPLICABILITY ONLY:** copied-source patch check, NOT a Xen/QEMU package build, source-bound full regression or booted post-fix result |
+| 06 | [`06-xen-419-pv-sw-interrupt-addr-size.patch`](06-xen-419-pv-sw-interrupt-addr-size.patch) | `xen-4.19` | **APPLICABILITY ONLY:** copied-source patch check, NOT a Xen/QEMU package build, source-bound full regression or booted post-fix result |
+| 07 | [`07-xen-419-x86-emul-vcvtps2ph-get-fpu.patch`](07-xen-419-x86-emul-vcvtps2ph-get-fpu.patch) | `xen-4.19` | **APPLICABILITY ONLY:** copied-source patch check, NOT a Xen/QEMU package build, source-bound full regression or booted post-fix result |
+| 08 | [`08-xen-419-ioreq-require-mapped-page.patch`](08-xen-419-ioreq-require-mapped-page.patch) | `xen-4.19` | **APPLICABILITY ONLY:** copied-source patch check, NOT a Xen/QEMU package build, source-bound full regression or booted post-fix result |
+| 09 | [`09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch`](09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch) | `xen-4.19` | **APPLICABILITY ONLY:** copied-source patch check, NOT a Xen/QEMU package build, source-bound full regression or booted post-fix result |
 | 10 | [WITHDRAWN — DO NOT APPLY](10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch) | `xenstored + libxenvchan` | **FAIL:** unsafe freed-domain write; archived ([original](withdrawn/10-UNSAFE-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch)) |
 | 11 | [WITHDRAWN — DO NOT APPLY](11-qemu-xen-hvm-dirty-bitmap-bounds.patch) | original archived | **NOT A PATCH:** Dirty-bitmap diff lacks range containment and split-range dirty offset; no QEMU 9.0.2 package or real-code pre/post test. |
 | 12 | [WITHDRAWN — DO NOT APPLY](12-qemu-xen-mapcache-vaddr-and-chain-invalidation.patch) | original archived | **NOT A PATCH:** Three of four hunks fail on Qubes QEMU 9.0.2; newer-tree diff unmaps grant-backed entries incorrectly and leaves replacement lookup ambiguous. |
 | 13 | [WITHDRAWN — DO NOT APPLY](13-qemu-lsi53c895a-unplug-uaf-and-msgout.patch) | original archived | **NOT A PATCH:** Bundled QEMU LSI diff fails on QEMU 9.0.2 and object_unref can lack a paired object_ref there; default Linux HVMs unplug this device. |
-| 14 | [`14-qemu-xen-pt-and-usb-libusb-hardening.patch`](14-qemu-xen-pt-and-usb-libusb-hardening.patch) | `qemu-11.1.3` | `PASS` |
+| 14 | [`14-qemu-xen-pt-and-usb-libusb-hardening.patch`](14-qemu-xen-pt-and-usb-libusb-hardening.patch) | `qemu-11.1.3` | **APPLICABILITY ONLY:** copied-source patch check, NOT a Xen/QEMU package build, source-bound full regression or booted post-fix result |
 | 15 | [WITHDRAWN — DO NOT APPLY](15-qubes-stubdom-double-buffer-fix.patch) | original archived | **NOT A PATCH:** Published QSTUB-05 test failed to link and a separate post-patch UBSan check found memcpy passed NULL with length zero. |
 | 16 | [WITHDRAWN — unsafe netback patch, **do not apply**](16-linux-xen-netback-mcast-xdp-hash-fixes.patch) | `linux-full` | **FAIL quality bar:** deletes `common.h`, deadlocks a reader, fails reported headroom guard; [original archived](withdrawn/16-UNSAFE-linux-xen-netback-mcast-xdp-hash-fixes.patch) |
 | 17 | [WITHDRAWN — DO NOT APPLY](17-linux-xen-pciback-and-scsiback-fixes.patch) | `PCI/SCSI backends` | **FAIL:** invalid C and duplicate IRQ unbind; archived ([original](withdrawn/17-UNSAFE-linux-xen-pciback-and-scsiback-fixes.patch)) |
