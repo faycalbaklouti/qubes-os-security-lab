@@ -9,9 +9,9 @@
 
 This page is for Qubes OS users. For each issue it gives you three things:
 
-1. **A test** you can run on your own machine to see whether you are affected.
-2. **A workaround** you can apply now, before fixed packages exist (or a plain statement if only a patch fixes it).
-3. **A check** that the workaround worked.
+1. **A self-check** for relevant configuration or version. Unless it sends/observes traffic or runs a real source test, it is **not proof of a vulnerability**.
+2. **A workaround** only where live results support one; source-based guesses are labeled unverified and may break normal VM functions.
+3. **A check** for the resulting setting or traffic. A setting change alone does not prove the reported security issue is fixed.
 
 The commands below do not intentionally add an `allow` rule, but configuration changes may break networking, USB, GUI, or VPN setups. **Check each issue's evidence and test a rollback on an isolated system before applying an unvalidated mitigation.**
 
@@ -22,11 +22,11 @@ The commands below do not intentionally add an `allow` rule, but configuration c
 | Section | Applies to you if | Immediate zero-rebuild workaround? |
 |---|---|---|
 | [0A. `xen-netback` Ring-0 double-free, infinite loop & kernel panic (`M4-01`, `M4-03`, `M4-04`)](#0a-xen-netback-ring-0-double-free-infinite-loop--kernel-panic-m4-01-m4-03-m4-04) | Installations using 2-queue `xen-netback` in a NetVM; only `M4-01` has a live pre-fix panic trace | **Source-based exposure reduction, NOT a proven full mitigation:** the three module settings below require a NetVM restart; no full post-fix/mitigation run has been recorded |
-| [0B. `sys-net`/`sys-usb` → Stubdom QEMU (`QSTUB-01`, `QSTUB-03`) + Ring -1 Xen `ioreq` P2M UAF (`XEN-419-M5-01`)](#0b-sys-netsys-usb--stubdom-qemu-qstub-01-qstub-03--ring--1-xen-ioreq-p2m-uaf-xen-419-m5-01) | Everyone with HVM `sys-net` or `sys-usb` | **PARTIAL (cuts Stage-1 VGA/GUI path today):** `qvm-features sys-net video-model none` & `qvm-features sys-usb video-model none` completely closes `QSTUB-01` & `QSTUB-05`; Xen patch `01` + QEMU patch `12` required for full fix |
-| [0C. Reverse Qubes boundary: `sys-net`/`sys-firewall`/`sys-usb` → `personal`/`work`/`vault` Ring 0 (`W2-6-01`..`05`)](#0c-reverse-qubes-boundary-sys-netsys-firewallsys-usb--personalworkvault-ring-0-w2-6-0105) | Anyone using `qvm-usb`, `qvm-block`, or networked AppVMs | **YES for USB/block:** route `qvm-usb` and `qvm-block` strictly through a disposable qube (`dispVM`), never directly into `vault`/`work`. Networked `xen-netfront` (`W2-6-03`) requires Linux patch `20` |
-| [0D. Ring -1 Xen `vcvtps2ph` `#NM` panic on AMD (`XEN-419-W22-04`) & `vcpu_time` 32 B UAF (`XEN-419-W22-01`)](#0d-ring--1-xen-vcvtps2ph-nm-panic-on-amd-xen-419-w22-04--vcpu_time-32-b-uaf-xen-419-w22-01) | Everyone on AMD CPUs (`W22-04`) or running `>= 2`-vCPU untrusted qubes (`W22-01`) | **YES — FULL MITIGATION TODAY:** add `spec-ctrl=eager-fpu=1` to `GRUB_CMDLINE_XEN_DEFAULT` in dom0 (closes `W22-04` on AMD); set `qvm-prefs <untrusted-vm> vcpus 1` (closes `W22-01` for that qube) |
+| [0B. `sys-net`/`sys-usb` → Stubdom QEMU (`QSTUB-01`, `QSTUB-03`) + Ring -1 Xen `ioreq` P2M UAF (`XEN-419-M5-01`)](#0b-sys-netsys-usb--stubdom-qemu-qstub-01-qstub-03--ring--1-xen-ioreq-p2m-uaf-xen-419-m5-01) | Everyone with HVM `sys-net` or `sys-usb` | **Unverified source-based exposure reduction:** disabling emulated VGA may remove one proposed QEMU code path, but no guest-to-stubdom before/after or full-chain closure was observed. Changing system-qube video needs a recovery plan; Xen/QEMU patches remain unbuilt. |
+| [0C. Reverse Qubes boundary: `sys-net`/`sys-firewall`/`sys-usb` → `personal`/`work`/`vault` Ring 0 (`W2-6-01`..`05`)](#0c-reverse-qubes-boundary-sys-netsys-firewallsys-usb--personalworkvault-ring-0-w2-6-0105) | Anyone using `qvm-usb`, `qvm-block`, or networked AppVMs | **General isolation advice, not a verified fix for these candidates:** avoid attaching untrusted USB/block devices to high-trust qubes and test in a disposable VM first. The reported netfront/USB/block exploit paths are source/model only and patches are not deployed. |
+| [0D. Ring -1 Xen `vcvtps2ph` `#NM` panic on AMD (`XEN-419-W22-04`) & `vcpu_time` 32 B UAF (`XEN-419-W22-01`)](#0d-ring--1-xen-vcvtps2ph-nm-panic-on-amd-xen-419-w22-04--vcpu_time-32-b-uaf-xen-419-w22-01) | Everyone on AMD CPUs (`W22-04`) or running `>= 2`-vCPU untrusted qubes (`W22-01`) | **Unverified hardware-dependent candidates, NOT a full mitigation:** eager-FPU Xen boot flags or reducing vCPUs may change the proposed code paths but were not tested on the claimed AMD hardware or with an actual guest-triggered panic; changing GRUB can risk boot failure. |
 | [0E. Other Ring -1 Xen hypervisor bugs (`XEN-419-M5-02`, `W2-1-01`, `W2-1-02`, `W22-02`, `M5-03`, `W2-1-03`)](#0e-other-ring--1-xen-hypervisor-bugs-xen-419-m5-02-w2-1-01-w2-1-02-w22-02-m5-03-w2-1-03) | Everyone running unpatched `xen-hypervisor-4.19.6-6` | **No full runtime workaround** — review proposed Xen patches `02`, `04`–`09` (not rebuilt or live-tested) in `patches/fourth-pass/` |
-| [0F. Local `qubes`-group LPEs (`/usr/bin/qubes-guid` `M2-01` & `/dev/xen/*` `W2-4-01`..`08`)](#0f-local-qubes-group-lpes-usrbinqubes-guid-m2-01--devxen-w2-4-0108) | Opt-in `sys-gui*` or hardened multi-user dom0 | Keep untrusted accounts out of group `qubes`; **no root escalation was demonstrated** for `M2-01`; patch `26` is the source-tested cardinal-overflow fix (patch `23` is pacat-only), while patch `22` is separate Linux hardening |
+| [0F. Local setuid/driver hardening (no privilege escalation demonstrated)](#0f-local-qubes-group-lpes-usrbinqubes-guid-m2-01--devxen-w2-4-0108) | Opt-in `sys-gui*` or hardened multi-user dom0 | Keep untrusted accounts out of group `qubes`; **no root escalation was demonstrated** for `M2-01`; patch `26` is the source-tested cardinal-overflow fix (patch `23` is pacat-only), while patch `22` is separate Linux hardening |
 
 ### Default-install findings confirmed in the third pass
 
@@ -103,7 +103,7 @@ Those values verify that the options took effect, **not that every reported bug 
 
 ## 0B. `sys-net`/`sys-usb` → Stubdom QEMU (`QSTUB-01`, `QSTUB-03`) + Ring -1 Xen `ioreq` P2M UAF (`XEN-419-M5-01`)
 
-**What happens.** A compromised `sys-net` or `sys-usb` HVM can compromise its QEMU `9.0.2` stubdomain (`sys-net-dm`/`sys-usb-dm`) via a 504-byte VGA `dirty_bitmap` heap overflow (`QSTUB-01`) or `xen-mapcache` foreign-mapping UAF (`QSTUB-03`), and from the stubdomain invoke `XEN-419-M5-01` (5 hypercalls) to free a host physical page back to Xen's global allocator while keeping it mapped read-write in HVM EPT & IOMMU. Full details: [00a Xen `ioreq` P2M UAF](01-in-qubes-threat-model-qsb/00a-CRITICAL-xen-ioreq-p2m-host-page-uaf.md) and [00b Stubdom QEMU overflow & UAF](01-in-qubes-threat-model-qsb/00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md).
+**What happens.** **Evidence levels differ:** A Xen page-lifetime flaw and a lab-assisted stubdomain trigger were observed live. The proposed *HVM → QEMU stubdomain* stage (`QSTUB-01`/`03`) rests on QEMU source/models; **no complete guest-to-stubdom-to-host chain was run**. Avoid claiming that ordinary `sys-net` or `sys-usb` code execution alone reached the Xen host page. Full details: [00a Xen `ioreq` P2M UAF](01-in-qubes-threat-model-qsb/00a-CRITICAL-xen-ioreq-p2m-host-page-uaf.md) and [00b Stubdom QEMU overflow & UAF](01-in-qubes-threat-model-qsb/00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md).
 
 ### Am I affected?
 
@@ -116,10 +116,10 @@ qvm-features sys-net video-model; qvm-features sys-usb video-model
 
 If `xen-hypervisor` is `4.19.6-6` (or earlier unpatched `4.19.x`) and `video-model` is unset (defaults to `vga`), both `sys-net-dm` and `sys-usb-dm` run with `-device VGA,vgamem_mb=16` and `-device usb-ehci` + `usb-tablet`.
 
-### Immediate Workaround (Cuts Stage-1 VGA/GUI attack surface today; patches required for full fix)
+### Candidate VGA exposure reduction (not a verified end-to-end fix)
 
-1. **For `XEN-419-M5-01` itself:** There is **no Xen boot flag or runtime sysctl** that disables `XEN_DMOP_get_ioreq_server_info` or `XENMEM_decrease_reservation` from stubdomains (`CONFIG_XSM` is not compiled into Qubes Xen `4.19.6-6`). **Do NOT disable stubdomains** (moving QEMU into dom0 is strictly worse). Applying [`01-xen-419-ioreq-p2m-uaf.patch`](../patches/fourth-pass/01-xen-419-ioreq-p2m-uaf.patch) is required to fix `XEN-419-M5-01`.
-2. **To immediately close `QSTUB-01` (504 B VGA `dirty_bitmap` overflow) and `QSTUB-05` (`qubes-gui`) on headless `sys-net` and `sys-usb` today**, disable emulated VGA in **dom0** (verified in `templates/libvirt/xen.xml:231-247`) and restart both qubes:
+1. **For `XEN-419-M5-01` itself:** There is **no Xen boot flag or runtime sysctl** that disables `XEN_DMOP_get_ioreq_server_info` or `XENMEM_decrease_reservation` from stubdomains (`CONFIG_XSM` is not compiled into Qubes Xen `4.19.6-6`). **Do NOT disable stubdomains** (moving QEMU into dom0 is strictly worse). A reviewed, built Xen fix is required; [`01-xen-419-ioreq-p2m-uaf.patch`](../patches/fourth-pass/01-xen-419-ioreq-p2m-uaf.patch) is only an **application-tested proposal**, not a booted Xen fix.
+2. **Possible reduction of a source-identified VGA code path, not proven to close either vulnerability:** changing emulated VGA in **dom0** restarts critical network/USB qubes and can affect console recovery. Save original feature values and test the behavior in an isolated lab *before* considering this on a system you use:
    ```bash
    qvm-features sys-net video-model none
    qvm-features sys-usb video-model none
@@ -127,11 +127,11 @@ If `xen-hypervisor` is `4.19.6-6` (or earlier unpatched `4.19.x`) and `video-mod
    qvm-start sys-net sys-usb
    ```
    *(App windows such as NetworkManager still work via `qubes-gui-agent` over vchan; only the emulated VGA BIOS framebuffer inside the stubdomain is removed.)*
-3. **For `QSTUB-03` (`usb-ehci` + `usb-tablet` `xen-mapcache` UAF):** `<input type="tablet" bus="usb"/>` (`xen.xml:227`) is unconditional; closing `QSTUB-03` before applying [`12-qemu-xen-mapcache-vaddr-and-chain-invalidation.patch`](../patches/fourth-pass/12-qemu-xen-mapcache-vaddr-and-chain-invalidation.patch) requires removing `<input type="tablet" bus="usb"/>` via a per-VM libvirt Jinja override under `/etc/qubes/templates/libvirt/xen/by-name/` for headless `sys-net`/`sys-usb` (advanced administrators only).
+3. **For `QSTUB-03` (`usb-ehci` + `usb-tablet`):** Source review suggests a per-VM libvirt Jinja override under `/etc/qubes/templates/libvirt/xen/by-name/` could omit `<input type="tablet" bus="usb"/>` for headless system qubes. **This is an untested configuration experiment, not a demonstrated fix.** Do not change the live system based on the model alone; patch 12 is not built or verified live.
 
 ### Verify After Mitigation
 
-In **dom0**, confirm `-device VGA` is no longer present in `sys-net-dm`'s QEMU command line:
+In **dom0**, the following checks only confirm that a requested feature value changed; they do **not** show that QEMU/host memory is safe or that GUI/networking remains functional:
 
 ```bash
 qvm-features sys-net video-model    # prints: none
@@ -142,11 +142,11 @@ qvm-features sys-usb video-model    # prints: none
 
 ## 0C. Reverse Qubes boundary: `sys-net`/`sys-firewall`/`sys-usb` → `personal`/`work`/`vault` Ring 0 (`W2-6-01`..`05`)
 
-**What happens.** A compromised `sys-usb` can trigger Ring-0 arbitrary-offset heap OOB write (`usbip_pad_iso`, `W2-6-01`), Ring-0 UAF/double-free & kernel memory exfiltration on any attached USB device (`vhci_hcd`, `W2-6-02`), signedness bypass (`W2-6-05`), or `xen-blkfront` UAF/double-free (`W2-6-04`) inside the target AppVM. Independently, a compromised `sys-firewall`/`sys-net` can trigger a zero-click `xen-netfront` RX ring double-fetch (`W2-6-03`) in any networked AppVM. Full details: [00e Reverse-boundary Ring-0 advisory](01-in-qubes-threat-model-qsb/00e-CRITICAL-reverse-boundary-xen-netfront-blkfront-usbip-ring0.md) and patches [`18`](../patches/fourth-pass/18-linux-usbip-core-iso-and-actual-length.patch)–[`21`](../patches/fourth-pass/21-linux-xen-blkfront-free-ring-uaf-double-free.patch).
+**What happens.** Source/disassembly and standalone models identified **candidate** frontend/USB/block driver defects. No live compromised `sys-usb`/`sys-net` to real AppVM-kernel before/after was recorded, so a zero-click Ring-0 compromise or kernel-memory exfiltration is **not demonstrated**. Isolating unknown devices is prudent, but does not prove these candidates are fixed. Full details: [00e Reverse-boundary Ring-0 advisory](01-in-qubes-threat-model-qsb/00e-CRITICAL-reverse-boundary-xen-netfront-blkfront-usbip-ring0.md) and patches [`18`](../patches/fourth-pass/18-linux-usbip-core-iso-and-actual-length.patch)–[`21`](../patches/fourth-pass/21-linux-xen-blkfront-free-ring-uaf-double-free.patch).
 
 ### Am I affected?
 
-Run in **dom0** or any AppVM: `uname -r` (`6.18.64-1.qubes.fc41.x86_64` and earlier unpatched `6.18.x` kernels are affected).
+Run in **dom0** or an AppVM: `uname -r` to identify the tested kernel version. A matching version is a **scope check**, not proof of a working exploit or that every candidate applies to your VM.
 
 ### Immediate Workaround
 
@@ -157,7 +157,7 @@ Run in **dom0** or any AppVM: `uname -r` (`6.18.64-1.qubes.fc41.x86_64` and earl
 
 ## 0D. Ring -1 Xen `vcvtps2ph` `#NM` panic on AMD (`XEN-419-W22-04`) & `vcpu_time` 32 B UAF (`XEN-419-W22-01`)
 
-**What happens.** On AMD CPUs (where Xen defaults to lazy FPU `opt_eager_fpu = 0`), any default 2-vCPU qube can panic the host hypervisor via `vcvtps2ph` (`XEN-419-W22-04`). On all CPUs (Intel and AMD), any default 2-vCPU qube can race `VCPUOP_register_vcpu_time_memory_area` vs `phys_area(~0ULL)` to write 32 bytes into a freed/reallocated host physical page (`XEN-419-W22-01`). Full details: [00c](01-in-qubes-threat-model-qsb/00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md) and [00f](01-in-qubes-threat-model-qsb/00f-HIGH-xen-ring-minus-1-guest-host-panics.md).
+**What happens.** Xen source and standalone tests suggest an AMD lazy-FPU panic path and a 2-vCPU time-area lifetime race. **Neither was triggered live on a Qubes host and no patched Xen build booted**, so the stated host-panic or 32-byte write impact is not demonstrated end to end. Full details: [00c](01-in-qubes-threat-model-qsb/00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md) and [00f](01-in-qubes-threat-model-qsb/00f-HIGH-xen-ring-minus-1-guest-host-panics.md).
 
 ### Am I affected?
 
@@ -168,12 +168,12 @@ xl dmesg | grep -E 'EAGER_FPU|Xen settings'
 qvm-ls --fields NAME,VCPUS
 ```
 
-If `EAGER_FPU` is absent from `xl dmesg` (default on all AMD CPUs), you are affected by `XEN-419-W22-04`. Any untrusted qube with `VCPUS >= 2` can trigger `XEN-419-W22-01`.
+An absent `EAGER_FPU` setting or a VM with `VCPUS >= 2` checks **proposed prerequisites** only. It does not demonstrate that either Xen issue is exploitable on your hardware.
 
-### Immediate Workaround (Closes `W22-04` on AMD and mitigates `W22-01` for 1-vCPU untrusted qubes)
+### Possible configuration changes (unverified, hardware dependent)
 
-1. **AMD hosts (`XEN-419-W22-04`):** In **dom0**, append **`spec-ctrl=eager-fpu=1`** inside `GRUB_CMDLINE_XEN_DEFAULT="..."` in `/etc/default/grub`, regenerate GRUB (`sudo grub2-mkconfig -o /boot/grub2/grub.cfg`), and reboot. Verify after reboot with `xl dmesg | grep EAGER_FPU` (must show `EAGER_FPU`).
-2. **High-risk untrusted qubes (`XEN-419-W22-01`):** Restrict untrusted/browser disposables to 1 vCPU until Xen patch [`03-xen-419-vcpu-time-area-uaf.patch`](../patches/fourth-pass/03-xen-419-vcpu-time-area-uaf.patch) is installed:
+1. **AMD hosts (`XEN-419-W22-04`):** **Not a tested user workaround:** An advanced administrator who has an independent recovery path may evaluate **`spec-ctrl=eager-fpu=1`** inside `GRUB_CMDLINE_XEN_DEFAULT="..."` in `/etc/default/grub`, regenerate GRUB (`sudo grub2-mkconfig -o /boot/grub2/grub.cfg`), and reboot. Verify after reboot with `xl dmesg | grep EAGER_FPU` (must show `EAGER_FPU`).
+2. **High-risk untrusted qubes (`XEN-419-W22-01`):** For the proposed multi-vCPU race, using one vCPU may avoid the model's inter-vCPU condition, but **this is not a live-verified mitigation**. Consider performance/compatibility before changing VM settings; patch [`03-xen-419-vcpu-time-area-uaf.patch`](../patches/fourth-pass/03-xen-419-vcpu-time-area-uaf.patch) is not a built fix:
    ```bash
    qvm-prefs untrusted vcpus 1
    qvm-prefs default-dvm vcpus 1
@@ -183,19 +183,19 @@ If `EAGER_FPU` is absent from `xl dmesg` (default on all AMD CPUs), you are affe
 
 ## 0E. Other Ring -1 Xen hypervisor bugs (`XEN-419-M5-02`, `W2-1-01`, `W2-1-02`, `W22-02`, `M5-03`, `W2-1-03`)
 
-**What happens.** Any default 1-vCPU PVH/HVM qube can trigger `replace_grant_p2m_mapping()` PV type-safety violation (`XEN-419-M5-02`) or deterministic 32-bit compat `XENMEM_increase_reservation` `BUG_ON` host panic (`XEN-419-W2-1-01`); any HVM qube (`sys-net`/`sys-usb`) can trigger `shared_info` refcount underflow + `BUG()` panic via `SHUTDOWN_soft_reset` (`XEN-419-W2-1-02`); any PV stubdom can trigger `decode.c:1125` `BUG()` (`XEN-419-W22-02`), `ioreq_send` NULL deref (`XEN-419-M5-03`/`W22-03`), or (for non-PCI HVMs) PoD superpage `BUG_ON` (`XEN-419-W2-1-03`).
+**What happens.** Source/model review proposes that a 1-vCPU PVH/HVM qube might reach `replace_grant_p2m_mapping()` type-safety code (`XEN-419-M5-02`) or a candidate 32-bit compat `XENMEM_increase_reservation` `BUG_ON` (`XEN-419-W2-1-01`); models suggest `shared_info` refcount and `SHUTDOWN_soft_reset` risks in HVM qubes, and possible PV-stubdomain paths to `decode.c:1125` `BUG()` (`XEN-419-W22-02`), `ioreq_send` NULL deref (`XEN-419-M5-03`/`W22-03`), or (for non-PCI HVMs) PoD superpage `BUG_ON` (`XEN-419-W2-1-03`).
 
-**Workaround status:** There is **no runtime configuration workaround** for `XEN-419-M5-02`, `W2-1-01`, `W2-1-02`, `W22-02`, or `M5-03` — applying the verified Xen patches [`02`](../patches/fourth-pass/02-xen-419-hvm-grant-replace-p2m-type.patch) and [`04`](../patches/fourth-pass/04-xen-419-compat-memory-increase-reservation-xlat.patch)–[`09`](../patches/fourth-pass/09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch) in `patches/fourth-pass/` is required. Avoid running untrusted workloads in non-PCI HVM qubes to avoid `XEN-419-W2-1-03` and `QSTUB-02`.
+**Workaround status:** There is **no runtime configuration workaround** for `XEN-419-M5-02`, `W2-1-01`, `W2-1-02`, `W22-02`, or `M5-03` — reviewing proposed, **unbuilt/unbooted** Xen patches [`02`](../patches/fourth-pass/02-xen-419-hvm-grant-replace-p2m-type.patch) and [`04`](../patches/fourth-pass/04-xen-419-compat-memory-increase-reservation-xlat.patch)–[`09`](../patches/fourth-pass/09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch) in `patches/fourth-pass/` is required. Avoid running untrusted workloads in non-PCI HVM qubes to avoid `XEN-419-W2-1-03` and `QSTUB-02`.
 
 ---
 
 ## 0F. Local `qubes`-group LPEs (`/usr/bin/qubes-guid` `M2-01` & `/dev/xen/*` `W2-4-01`..`08`)
 
-**What happens.** Setuid-root `/usr/bin/qubes-guid` (`%attr(4750,root,qubes)`) has a 2× heap overflow in `parse_cmdline_prop()` while `EUID == 0` (`M2-01`), and `/dev/xen/{gntalloc,gntdev,evtchn,privcmd}` (`0660 root:qubes`) expose 7 live Linux `6.18.64` Ring-0 memory-corruption bugs (`W2-4-01`..`07`). Full details: [27 Setuid `qubes-guid`](02-outside-threat-model-worth-fixing/27-HIGH-LOCAL-qubes-guid-setuid-heap-overflow.md) and [28 Linux dom0 Xen core](02-outside-threat-model-worth-fixing/28-HIGH-LOCAL-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.md).
+**What happens.** Setuid-root `/usr/bin/qubes-guid` (`%attr(4750,root,qubes)`) has a 2× heap overflow in `parse_cmdline_prop()` while `EUID == 0` (`M2-01`), and `/dev/xen/{gntalloc,gntdev,evtchn,privcmd}` (`0660 root:qubes`) have seven source/model-identified candidate local driver bugs, **not seven live exploit traces** (`W2-4-01`..`07`). Full details: [27 Setuid `qubes-guid`](02-outside-threat-model-worth-fixing/27-HIGH-LOCAL-qubes-guid-setuid-heap-overflow.md) and [28 Linux dom0 Xen core](02-outside-threat-model-worth-fixing/28-HIGH-LOCAL-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.md).
 
 ### Immediate Workaround
 
-In `dom0` or opt-in `sys-gui*`, verify that only trusted administrative accounts belong to group `qubes` (`getent group qubes`), never run unprivileged untrusted code under group `qubes`, and apply patches [`22`](../patches/fourth-pass/22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch) and [`26`](../patches/fourth-pass/26-qubes-gui-daemon-cardinal-overflow.patch).
+In `dom0` or opt-in `sys-gui*`, verify that only trusted administrative accounts belong to group `qubes` (`getent group qubes`), never run unprivileged untrusted code under group `qubes`, but do **not** treat [unbuilt Linux patch 22](../patches/fourth-pass/22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch) as a verified kernel fix. [GUI parser patch 26](../patches/fourth-pass/26-qubes-gui-daemon-cardinal-overflow.patch) passed a real-source sanitizer regression only; **no setuid exploit or installed-package build** was shown.
 
 ---
 
