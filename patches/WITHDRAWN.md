@@ -1,6 +1,6 @@
 # Withdrawn and repaired patches
 
-## URGENT: eight unsafe or incomplete patches withdrawn on 2 December 2026
+## URGENT: sixteen unsafe, incomplete or unverified patches withdrawn on 2 December 2026
 
 | Historical public link (now a **non-applicable warning**, not a diff) | Why it is unsafe | Original bytes preserved | Status |
 |---|---|---|---|
@@ -13,6 +13,24 @@
 | [fourth-pass/22 `/dev/xen/*` bundle](fourth-pass/22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch) | Eight unbuilt changes include a possible synchronous-unmap wait while the caller holds a GUP pin (deadlock), reference-lifetime conflict with the blkback patch, and a Qubes-disabled code path. | [Unsafe original](fourth-pass/withdrawn/22-UNSAFE-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch), SHA-256 `7276b6c0bdc75e72c6c676420739a0689b4b73c05b733a7d3ceb87eb67df63ee` | **WITHDRAWN — split by driver and test.** |
 | [fourth-pass/24 GUI agent](fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch) | Enlarges a 12-element buffer to 16; a claimed 40-item property can still overflow it. Property type/format and item-count checks are missing. | [Incomplete original](fourth-pass/withdrawn/24-INCOMPLETE-qubes-gui-agent-linux-clipboard-and-window-flags.patch), SHA-256 `b5f3e9567722187a4702fcebcf66736683d58b4605dfcfc627b2ea062fb39bc7` | **WITHDRAWN as complete security fix.** |
 | [fourth-pass/25 qrexec policy](fourth-pass/25-qubes-core-qrexec-daemon-oob-and-null-deref.patch) | `strncmp(buf, buf, len)` always matches; a signal-killed policy child can be marked **ALLOW**; `buf` is undeclared in `reap_children()` and the claimed NULL fix is absent. | [Unsafe original](fourth-pass/withdrawn/25-UNSAFE-qubes-core-qrexec-daemon-oob-and-null-deref.patch), SHA-256 `637e25b959b9bc035ad8524df506ae0994e81cf960c5151e9a5512942339a03b` | **WITHDRAWN — fail-open authorization risk, NEVER install.** |
+
+
+## Additional eight withdrawn after the Trace 20 and QEMU review
+
+Original bytes are preserved for investigation, **not** installation. Former public patch URLs are intentionally non-applicable.
+
+The archived originals retain their original diff indentation/trailing spaces byte-for-byte. Consequently, full-tree `git diff --cached --check` reports whitespace in **these historical archives**; the non-archive diff passes a scoped whitespace check, and CI checks each archived SHA-256. Archive formatting is not modified merely to silence a warning.
+
+| Former URL (NOT A PATCH) | Concrete blocker | Original SHA-256 |
+|---|---|---|
+| [fourth-pass/11](fourth-pass/11-qemu-xen-hvm-dirty-bitmap-bounds.patch) | Dirty-bitmap diff lacks range containment and split-range dirty offset; no QEMU 9.0.2 package or real-code pre/post test. [Original incomplete diff](fourth-pass/withdrawn/11-INCOMPLETE-qemu-xen-hvm-dirty-bitmap-bounds.patch) | `2e2cd923f83234964757e3d6b1a3cc837470319a10711c0dffaa016bdc1953e0` |
+| [fourth-pass/12](fourth-pass/12-qemu-xen-mapcache-vaddr-and-chain-invalidation.patch) | Three of four hunks fail on Qubes QEMU 9.0.2; newer-tree diff unmaps grant-backed entries incorrectly and leaves replacement lookup ambiguous. [Original unsafe diff](fourth-pass/withdrawn/12-UNSAFE-qemu-xen-mapcache-vaddr-and-chain-invalidation.patch) | `0a7927937fabcc09ecf4307a6a148e9ddbe603bcf94db44f9f0547825725c392` |
+| [fourth-pass/13](fourth-pass/13-qemu-lsi53c895a-unplug-uaf-and-msgout.patch) | Bundled QEMU LSI diff fails on QEMU 9.0.2 and object_unref can lack a paired object_ref there; default Linux HVMs unplug this device. [Original unsafe diff](fourth-pass/withdrawn/13-UNSAFE-qemu-lsi53c895a-unplug-uaf-and-msgout.patch) | `ca8938b5042bc9a9f28dcd1815928d4830439b66c7e9a3e5c4b965d7725adc83` |
+| [fourth-pass/15](fourth-pass/15-qubes-stubdom-double-buffer-fix.patch) | Published QSTUB-05 test failed to link and a separate post-patch UBSan check found memcpy passed NULL with length zero. [Original unverified diff](fourth-pass/withdrawn/15-UNVERIFIED-qubes-stubdom-double-buffer-fix.patch) | `6a1ca1751df72c680f01df334659c371f50eec92eca9d1e0bce4278e3be34342` |
+| [fourth-pass/18](fourth-pass/18-linux-usbip-core-iso-and-actual-length.patch) | A limited kernel object build is not a real-driver pre/post test; the advisory incorrectly attributes a separate error-reset hunk to this patch. [Original unverified diff](fourth-pass/withdrawn/18-UNVERIFIED-linux-usbip-core-iso-and-actual-length.patch) | `1214ea32cc27efb6530e22cd0f184b2f519d8ff3a26996436314be0b0b2f7363` |
+| [fourth-pass/19](fourth-pass/19-linux-usbip-vhci-tx-rx-dequeue-uaf.patch) | VHCI dequeue uses immediate USB child port rather than root-hub port, selecting the wrong vdev behind an external hub. [Original unsafe diff](fourth-pass/withdrawn/19-UNSAFE-linux-usbip-vhci-tx-rx-dequeue-uaf.patch) | `362bcca28a134599ad20c574ae1a4e785b4507c6c8b371661bf1616e2b2e4b94` |
+| [fourth-pass/20](fourth-pass/20-linux-xen-netfront-rx-double-fetch-and-xdp.patch) | XDP tailroom regression and unhandled multislot final fragments; published pre-fix model ran fixed code. [Original unsafe diff](fourth-pass/withdrawn/20-UNSAFE-linux-xen-netfront-rx-double-fetch-and-xdp.patch) | `8697c06f6c61f29370970137cce48334735f3506ab9c7261821b00793850bd9d` |
+| [fourth-pass/21](fourth-pass/21-linux-xen-blkfront-free-ring-uaf-double-free.patch) | Split block requests may leak grant and bounce-page references; published pre-fix model ran fixed code. [Original incomplete diff](fourth-pass/withdrawn/21-INCOMPLETE-linux-xen-blkfront-free-ring-uaf-double-free.patch) | `9b39b34177f40f2f17fb6e2695c12ec21cf7368039af08680adf41b98f2c642b` |
 
 The old [fourth-pass dry-run verification log](fourth-pass/verification.log), [third-pass pre/post log](third-pass/verification.log), and both [26-diff](../verification/maintainer-triage/series-check-2026-12-02.txt) and [25-diff](../verification/maintainer-triage/series-check-after-withdrawal-2026-12-02.txt) logs are **invalidated as fix evidence**: an unsafe patch can apply and even pass a narrowly mocked test. A withdrawal is not a new verified fix.
 

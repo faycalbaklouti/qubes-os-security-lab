@@ -22,11 +22,9 @@ PASS4 = ROOT / "patches/fourth-pass"
 GROUPS = (
     # Patch 10 (xenstored) is WITHDRAWN for a freed-domain write.
     ("xen-4.19", LAB / "tcb/xen-4.19", list(range(1, 10))),
-    ("qemu-stubdom-snapshot", LAB / "tcb/qemu-xen", [11, 12]),
-    ("qemu-upstream-11.1.3", LAB / "runs/2026-12-01-deep-hunt/agents/h09-stubdom-vchan-qdb/scratch/qemu-11.1.3", [13, 14]),
-    # Patches 16, 17 and 22 are WITHDRAWN: do not auto-apply archived diffs.
-    ("linux-6.18-snapshot", LAB / "tcb/linux-full", list(range(18, 22))),
-    ("qubes-gui-daemon", LAB / "runs/2026-12-01-deep-hunt/upstream-src/qubes-gui-daemon", [15, 23, 26]),
+    ("qemu-upstream-11.1.3", LAB / "runs/2026-12-01-deep-hunt/agents/h09-stubdom-vchan-qdb/scratch/qemu-11.1.3", [14]),
+    # Archived diffs are explicitly excluded; application is not a fix.
+    ("qubes-gui-daemon", LAB / "runs/2026-12-01-deep-hunt/upstream-src/qubes-gui-daemon", [23, 26]),
 )
 
 
@@ -73,14 +71,14 @@ def main():
     opts = parser.parse_args()
     scratch = opts.scratch.resolve(strict=True)
     failures = []
-    print("WITHDRAWN fourth-pass patches 10,16,17,22,24,25 intentionally excluded: NOT usable fixes")
+    print("Withdrawn fourth-pass patches excluded; see patches/WITHDRAWN.md")
     for name, source, numbers in GROUPS:
         if not check_group(name, source, numbers, scratch):
             failures.append(name)
     if failures:
         print("RESULT=BLOCKED: patch groups with conflicts:", ", ".join(failures))
         return 1
-    print("RESULT=PASS: 20 non-withdrawn fourth-pass diffs apply sequentially on copied snapshot files; NO build or live test performed")
+    print("RESULT=PASS: 12 non-withdrawn fourth-pass diffs apply sequentially on copied snapshot files; NO build or live test performed")
     return 0
 
 

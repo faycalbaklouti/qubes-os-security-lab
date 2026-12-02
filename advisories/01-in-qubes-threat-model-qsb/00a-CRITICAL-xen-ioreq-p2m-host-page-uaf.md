@@ -100,18 +100,13 @@ xl list | grep -E 'sys-net|sys-usb|-dm'
 
 ## Immediate Workaround / Mitigation
 
-1. **For `XEN-419-M5-01` itself:** There is **no Xen boot flag or runtime configuration workaround** (`XEN_DMOP_get_ioreq_server_info` and `XENMEM_decrease_reservation` cannot be disabled by a boot option, and `CONFIG_XSM` is not compiled into Qubes `xen-hypervisor-4.19.6-6`). **Do NOT disable stubdomains** (running QEMU in `dom0` is strictly worse). Applying [`01-xen-419-ioreq-p2m-uaf.patch`](../../patches/fourth-pass/01-xen-419-ioreq-p2m-uaf.patch) is required.
-2. **Immediate Stage-1 attack-surface reduction today (closes `QSTUB-01` & `QSTUB-05` with zero rebuild):** Because `sys-net` and `sys-usb` cannot call `XEN-419-M5-01` directly (`xsm_dm_op` requires `current->domain->target == d`), an attacker in `sys-net`/`sys-usb` must first compromise `sys-net-dm`/`sys-usb-dm`. Setting `video-model none` in `dom0` (verified in `templates/libvirt/xen.xml:231-247`) removes `-device VGA,vgamem_mb=16` and `-display qubes-gui` from `sys-net-dm` and `sys-usb-dm`:
-   ```bash
-   qvm-features sys-net video-model none
-   qvm-features sys-usb video-model none
-   qvm-shutdown --wait sys-net sys-usb && qvm-start sys-net sys-usb
-   ```
+1. **For `XEN-419-M5-01` itself:** There is **no Xen boot flag or runtime configuration workaround** (`XEN_DMOP_get_ioreq_server_info` and `XENMEM_decrease_reservation` cannot be disabled by a boot option, and `CONFIG_XSM` is not compiled into Qubes `xen-hypervisor-4.19.6-6`). **Do NOT disable stubdomains** (running QEMU in `dom0` is strictly worse). [`01-xen-419-ioreq-p2m-uaf.patch`](../../patches/fourth-pass/01-xen-419-ioreq-p2m-uaf.patch) is an **unbuilt application-only proposal**, not a safe-to-install package; a reviewed and live-tested fix is required.
+2. **Withdrawn stage-one claim:** Historical `QSTUB-01`/`QSTUB-05` QEMU impact and a `video-model none` workaround were never validated on a patched running Qubes stubdomain. Do **not** change and restart `sys-net` or `sys-usb` on the strength of this source-only suggestion; no complete HVM-to-stubdomain-to-host chain was demonstrated. [Correction with the exact evidence limits](../../verification/maintainer-triage/2026-12-02-qemu-and-frontends-correction.md).
 
 ## Technical Details & Fix Summary
 
 - **Upstream files:** `xen/arch/x86/hvm/ioreq.c:135-200`, `xen/common/ioreq.c:702-789`, `xen/common/memory.c:377-416, 1422`, `xen/arch/x86/mm/p2m.c:523-752`, `xen/common/page_alloc.c:2520-2576`, `xen/include/xsm/dummy.h:84-95`.
-- **Verified patch ([`01-xen-419-ioreq-p2m-uaf.patch`](../../patches/fourth-pass/01-xen-419-ioreq-p2m-uaf.patch)):**
+- **Unbuilt application-only proposal ([`01-xen-419-ioreq-p2m-uaf.patch`](../../patches/fourth-pass/01-xen-419-ioreq-p2m-uaf.patch)):**
   1. In `ioreq_server_get_info()` (`xen/common/ioreq.c`), rejects `s->enabled && !s->ioreq.page` with `-EBUSY` before an already-enabled server can map the legacy GFN.
   2. Tracks `iorp->p2m_removed` and verifies `p2m_is_ram(p2mt)`, `mfn_eq(mfn, page_to_mfn(iorp->page))`, and `(iorp->page->count_info & PGC_allocated)` before removing or re-inserting `iorp->gfn` in `hvm_remove_ioreq_gfn()` / `hvm_add_ioreq_gfn()`.
   3. Passes `git apply --check` cleanly against `/srv/qubes-lab/tcb/xen-4.19` and passes ASan/UBSan verification in [`verify_xen_fixes.c`](../../reproducers/fourth-pass/xen-419-ring-minus-1/verify_xen_fixes.c) ([Trace 18](../../traces/18-asan-xen-419-ring-minus-1-ioreq-grant-vcpu-compat-emul.txt)).

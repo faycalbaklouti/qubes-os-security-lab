@@ -1,56 +1,7 @@
---- a/drivers/net/xen-netfront.c
-+++ b/drivers/net/xen-netfront.c
-@@ -973,9 +973,8 @@
- 	u32 act;
- 	int err;
- 
--	xdp_init_buff(xdp, XEN_PAGE_SIZE - XDP_PACKET_HEADROOM,
--		      &queue->xdp_rxq);
--	xdp_prepare_buff(xdp, page_address(pdata), XDP_PACKET_HEADROOM,
-+	xdp_init_buff(xdp, XEN_PAGE_SIZE, &queue->xdp_rxq);
-+	xdp_prepare_buff(xdp, page_address(pdata), rx->offset,
- 			 len, false);
- 
- 	act = bpf_prog_run_xdp(prog, xdp);
-@@ -1086,7 +1085,9 @@
- 		rcu_read_lock();
- 		xdp_prog = rcu_dereference(queue->xdp_prog);
- 		if (xdp_prog) {
--			if (!(rx->flags & XEN_NETRXF_more_data)) {
-+			if (!(rx->flags & XEN_NETRXF_more_data) &&
-+			    rx->offset >= XDP_PACKET_HEADROOM &&
-+			    rx->status <= XEN_PAGE_SIZE - rx->offset) {
- 				/* currently only a single page contains data */
- 				verdict = xennet_run_xdp(queue,
- 							 skb_frag_page(&skb_shinfo(skb)->frags[0]),
-@@ -1100,6 +1101,8 @@
- 		}
- 		rcu_read_unlock();
- 
-+		skb_frag_off_set(&skb_shinfo(skb)->frags[0], rx->offset);
-+		skb_frag_size_set(&skb_shinfo(skb)->frags[0], rx->status);
- 		__skb_queue_tail(list, skb);
- 
- next:
-@@ -1169,10 +1172,9 @@
- 	struct sk_buff *nskb;
- 
- 	while ((nskb = __skb_dequeue(list))) {
--		struct xen_netif_rx_response rx;
- 		skb_frag_t *nfrag = &skb_shinfo(nskb)->frags[0];
- 
--		RING_COPY_RESPONSE(&queue->rx, ++cons, &rx);
-+		++cons;
- 
- 		if (skb_shinfo(skb)->nr_frags == MAX_SKB_FRAGS) {
- 			unsigned int pull_to = NETFRONT_SKB_CB(skb)->pull_to;
-@@ -1189,7 +1191,8 @@
- 
- 		skb_add_rx_frag(skb, skb_shinfo(skb)->nr_frags,
- 				skb_frag_page(nfrag),
--				rx.offset, rx.status, PAGE_SIZE);
-+				skb_frag_off(nfrag), skb_frag_size(nfrag),
-+				PAGE_SIZE);
- 
- 		skb_shinfo(nskb)->nr_frags = 0;
- 		kfree_skb(nskb);
+WITHDRAWN — DO NOT APPLY (2 December 2026)
+NOT A PATCH. Deliberately contains no applicable diff.
+
+Reason: XDP tailroom regression and unhandled multislot final fragments; published pre-fix model ran fixed code.
+Original unmodified bytes: withdrawn/20-UNSAFE-linux-xen-netfront-rx-double-fetch-and-xdp.patch
+Original SHA-256: 8697c06f6c61f29370970137cce48334735f3506ab9c7261821b00793850bd9d
+No built or live Qubes post-fix result is claimed.

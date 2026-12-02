@@ -1,0 +1,190 @@
+diff --git a/hw/scsi/lsi53c895a.c b/hw/scsi/lsi53c895a.c
+--- a/hw/scsi/lsi53c895a.c
++++ b/hw/scsi/lsi53c895a.c
+@@ -418,7 +418,9 @@
+     s->sbr = 0;
+     assert(QTAILQ_EMPTY(&s->queue));
+     assert(!s->current);
+-    timer_del(s->scripts_timer);
++    if (s->scripts_timer) {
++        timer_del(s->scripts_timer);
++    }
+ }
+ 
+ static int lsi_dma_40bit(LSIState *s)
+@@ -486,6 +488,10 @@
+ {
+     PCIDevice *d = PCI_DEVICE(s);
+ 
++    if (!DEVICE(s)->realized) {
++        return;
++    }
++
+     if (s->ext_irq) {
+         qemu_set_irq(s->ext_irq, level);
+     } else {
+@@ -867,11 +873,15 @@
+ static void lsi_do_command(LSIState *s)
+ {
+     SCSIDevice *dev;
+-    uint8_t buf[16];
++    uint8_t buf[16] = { 0 };
+     uint32_t id;
+     int n;
+ 
+     trace_lsi_do_command(s->dbc);
++    if (s->dbc == 0) {
++        lsi_script_dma_interrupt(s, LSI_DSTAT_IID);
++        return;
++    }
+     if (s->dbc > 16)
+         s->dbc = 16;
+     pci_dma_read(PCI_DEVICE(s), s->dnad, buf, s->dbc);
+@@ -885,7 +895,11 @@
+         return;
+     }
+ 
+-    assert(s->current == NULL);
++    if (s->current != NULL) {
++        qemu_log_mask(LOG_GUEST_ERROR,
++                      "lsi_scsi: command issued while previous request active\n");
++        scsi_req_cancel(s->current->req);
++    }
+     s->current = g_new0(lsi_request, 1);
+     s->current->tag = s->select_tag;
+     s->current->req = scsi_req_new(dev, s->current->tag, s->current_lun, buf,
+@@ -978,6 +992,9 @@
+ static uint8_t lsi_get_msgbyte(LSIState *s)
+ {
+     uint8_t data;
++    if (s->dbc == 0) {
++        return 0;
++    }
+     pci_dma_read(PCI_DEVICE(s), s->dnad, &data, 1);
+     s->dnad++;
+     s->dbc--;
+@@ -987,6 +1004,9 @@
+ /* Skip the next n bytes during a MSGOUT phase. */
+ static void lsi_skip_msgbytes(LSIState *s, unsigned int n)
+ {
++    if (n > s->dbc) {
++        n = s->dbc;
++    }
+     s->dnad += n;
+     s->dbc  -= n;
+ }
+@@ -1019,6 +1039,9 @@
+             lsi_set_phase(s, PHASE_CMD);
+             break;
+         case 0x01:
++            if (s->dbc < 2) {
++                goto bad;
++            }
+             len = lsi_get_msgbyte(s);
+             msg = lsi_get_msgbyte(s);
+             (void)len; /* avoid a warning about unused variable*/
+@@ -1041,16 +1064,25 @@
+             }
+             break;
+         case 0x20: /* SIMPLE queue */
++            if (s->dbc < 1) {
++                goto bad;
++            }
+             s->select_tag &= ~0xff;
+             s->select_tag |= lsi_get_msgbyte(s) | LSI_TAG_VALID;
+             trace_lsi_do_msgout_simplequeue(s->select_tag & 0xff);
+             break;
+         case 0x21: /* HEAD of queue */
++            if (s->dbc < 1) {
++                goto bad;
++            }
+             qemu_log_mask(LOG_UNIMP, "lsi_scsi: HEAD queue not implemented\n");
+             s->select_tag &= ~0xff;
+             s->select_tag |= lsi_get_msgbyte(s) | LSI_TAG_VALID;
+             break;
+         case 0x22: /* ORDERED queue */
++            if (s->dbc < 1) {
++                goto bad;
++            }
+             qemu_log_mask(LOG_UNIMP,
+                           "lsi_scsi: ORDERED queue not implemented\n");
+             s->select_tag &= ~0xff;
+@@ -1133,10 +1165,13 @@
+     QEMU_UNINITIALIZED uint8_t buf[LSI_BUF_SIZE];
+ 
+     trace_lsi_memcpy(dest, src, count);
+-    while (count) {
++    while (count && DEVICE(s)->realized) {
+         n = (count > LSI_BUF_SIZE) ? LSI_BUF_SIZE : count;
+         lsi_mem_read(s, src, buf, n);
+         lsi_mem_write(s, dest, buf, n);
++        if (!DEVICE(s)->realized) {
++            break;
++        }
+         src += n;
+         dest += n;
+         count -= n;
+@@ -1163,8 +1198,10 @@
+ 
+ static void lsi_scripts_timer_start(LSIState *s)
+ {
+-    trace_lsi_scripts_timer_start();
+-    timer_mod(s->scripts_timer, qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + 500);
++    if (s->scripts_timer) {
++        trace_lsi_scripts_timer_start();
++        timer_mod(s->scripts_timer, qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + 500);
++    }
+ }
+ 
+ static void lsi_execute_script(LSIState *s)
+@@ -1197,6 +1234,11 @@
+      * being called multiple times in a reentrant way (8 is an arbitrary value
+      * which should be enough for all valid use cases).
+      */
++    if (!DEVICE(s)->realized) {
++        reentrancy_level--;
++        object_unref(s);
++        return;
++    }
+     if (++insn_processed > LSI_MAX_INSN || reentrancy_level > 8) {
+         s->waiting = LSI_WAIT_SCRIPTS;
+         lsi_scripts_timer_start(s);
+@@ -1615,7 +1657,7 @@
+             s->dsp += 4;
+             lsi_memcpy(s, dest, addr, insn & 0xffffff);
+         } else {
+-            uint8_t data[7];
++            uint8_t data[7] = { 0 };
+             int reg;
+             int n;
+             int i;
+@@ -1627,7 +1669,7 @@
+             reg = (insn >> 16) & 0xff;
+             if (insn & (1 << 24)) {
+                 pci_dma_read(pci_dev, addr, data, n);
+-                trace_lsi_execute_script_mm_load(reg, n, addr, *(int *)data);
++                trace_lsi_execute_script_mm_load(reg, n, addr, ldl_le_p(data));
+                 for (i = 0; i < n; i++) {
+                     lsi_reg_writeb(s, reg + i, data[i]);
+                 }
+@@ -1640,7 +1682,8 @@
+             }
+         }
+     }
+-    if (s->istat1 & LSI_ISTAT1_SRUN && s->waiting == LSI_NOWAIT) {
++    if (DEVICE(s)->realized && (s->istat1 & LSI_ISTAT1_SRUN) &&
++        s->waiting == LSI_NOWAIT) {
+         if (s->dcntl & LSI_DCNTL_SSM) {
+             lsi_script_dma_interrupt(s, LSI_DSTAT_SSI);
+         } else {
+@@ -2394,8 +2437,10 @@
+ {
+     LSIState *s = LSI53C895A(dev);
+ 
++    lsi_stop_script(s);
+     address_space_destroy(&s->pci_io_as);
+     timer_free(s->scripts_timer);
++    s->scripts_timer = NULL;
+ }
+ 
+ static void lsi_class_init(ObjectClass *klass, const void *data)

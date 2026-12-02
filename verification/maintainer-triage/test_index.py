@@ -28,6 +28,14 @@ class TriageIndexTests(unittest.TestCase):
             ("fourth-pass", "17-linux-xen-pciback-and-scsiback-fixes.patch", "17-UNSAFE-linux-xen-pciback-and-scsiback-fixes.patch"),
             ("fourth-pass", "22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch", "22-UNSAFE-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch"),
             ("fourth-pass", "24-qubes-gui-agent-linux-clipboard-and-window-flags.patch", "24-INCOMPLETE-qubes-gui-agent-linux-clipboard-and-window-flags.patch"),
+            ("fourth-pass", "11-qemu-xen-hvm-dirty-bitmap-bounds.patch", "11-INCOMPLETE-qemu-xen-hvm-dirty-bitmap-bounds.patch"),
+            ("fourth-pass", "12-qemu-xen-mapcache-vaddr-and-chain-invalidation.patch", "12-UNSAFE-qemu-xen-mapcache-vaddr-and-chain-invalidation.patch"),
+            ("fourth-pass", "13-qemu-lsi53c895a-unplug-uaf-and-msgout.patch", "13-UNSAFE-qemu-lsi53c895a-unplug-uaf-and-msgout.patch"),
+            ("fourth-pass", "15-qubes-stubdom-double-buffer-fix.patch", "15-UNVERIFIED-qubes-stubdom-double-buffer-fix.patch"),
+            ("fourth-pass", "18-linux-usbip-core-iso-and-actual-length.patch", "18-UNVERIFIED-linux-usbip-core-iso-and-actual-length.patch"),
+            ("fourth-pass", "19-linux-usbip-vhci-tx-rx-dequeue-uaf.patch", "19-UNSAFE-linux-usbip-vhci-tx-rx-dequeue-uaf.patch"),
+            ("fourth-pass", "20-linux-xen-netfront-rx-double-fetch-and-xdp.patch", "20-UNSAFE-linux-xen-netfront-rx-double-fetch-and-xdp.patch"),
+            ("fourth-pass", "21-linux-xen-blkfront-free-ring-uaf-double-free.patch", "21-INCOMPLETE-linux-xen-blkfront-free-ring-uaf-double-free.patch"),
             ("fourth-pass", "25-qubes-core-qrexec-daemon-oob-and-null-deref.patch", "25-UNSAFE-qubes-core-qrexec-daemon-oob-and-null-deref.patch"),
         )
         for series, live_name, archive_name in cases:
@@ -38,6 +46,15 @@ class TriageIndexTests(unittest.TestCase):
                 self.assertIn("NOT A PATCH", current.read_text())
                 self.assertEqual(touched_files(current), set())
                 self.assertTrue(touched_files(archived))
+
+    def test_false_pre_fix_trace_preserved_with_correction(self):
+        trace = ROOT / "traces/20-asan-linux-61864-reverse-netfront-blkfront-usbip.txt"
+        self.assertEqual(hashlib.sha256(trace.read_bytes()).hexdigest(),
+                         "ba540256e919e6e11d54989e89c8f7bf702462f48814bd06f8fd702eecc11e40")
+        correction = (ROOT / "verification/maintainer-triage/2026-12-02-qemu-and-frontends-correction.md").read_text()
+        self.assertIn("-DFIXED=0", correction)
+        self.assertIn("#ifdef FIXED", correction)
+        self.assertIn("no pre-fix model was executed", correction)
 
     def test_retired_netback_diff_exhibits_the_whole_header_deletion(self):
         archive = ROOT / "patches/fourth-pass/withdrawn/16-UNSAFE-linux-xen-netback-mcast-xdp-hash-fixes.patch"

@@ -103,57 +103,15 @@ Those values verify that the options took effect, **not that every reported bug 
 
 ---
 
-## 0B. `sys-net`/`sys-usb` → Stubdom QEMU (`QSTUB-01`, `QSTUB-03`) + Ring -1 Xen `ioreq` P2M UAF (`XEN-419-M5-01`)
+## 0B. Retracted QEMU stubdomain stage (`QSTUB-01` / `03`)
 
-**What happens.** **Evidence levels differ:** A Xen page-lifetime flaw and a lab-assisted stubdomain trigger were observed live. The proposed *HVM → QEMU stubdomain* stage (`QSTUB-01`/`03`) rests on QEMU source/models; **no complete guest-to-stubdom-to-host chain was run**. Avoid claiming that ordinary `sys-net` or `sys-usb` code execution alone reached the Xen host page. Full details: [00a Xen `ioreq` P2M UAF](01-in-qubes-threat-model-qsb/00a-CRITICAL-xen-ioreq-p2m-host-page-uaf.md) and [00b Stubdom QEMU overflow & UAF](01-in-qubes-threat-model-qsb/00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md).
-
-### Am I affected?
-
-Run in **dom0**:
-
-```bash
-rpm -q xen-hypervisor xen-hvm-stubdom-linux
-qvm-features sys-net video-model; qvm-features sys-usb video-model
-```
-
-If `xen-hypervisor` is `4.19.6-6` (or earlier unpatched `4.19.x`) and `video-model` is unset (defaults to `vga`), both `sys-net-dm` and `sys-usb-dm` run with `-device VGA,vgamem_mb=16` and `-device usb-ehci` + `usb-tablet`.
-
-### Candidate VGA exposure reduction (not a verified end-to-end fix)
-
-1. **For `XEN-419-M5-01` itself:** There is **no Xen boot flag or runtime sysctl** that disables `XEN_DMOP_get_ioreq_server_info` or `XENMEM_decrease_reservation` from stubdomains (`CONFIG_XSM` is not compiled into Qubes Xen `4.19.6-6`). **Do NOT disable stubdomains** (moving QEMU into dom0 is strictly worse). A reviewed, built Xen fix is required; [`01-xen-419-ioreq-p2m-uaf.patch`](../patches/fourth-pass/01-xen-419-ioreq-p2m-uaf.patch) is only an **application-tested proposal**, not a booted Xen fix.
-2. **Possible reduction of a source-identified VGA code path, not proven to close either vulnerability:** changing emulated VGA in **dom0** restarts critical network/USB qubes and can affect console recovery. Save original feature values and test the behavior in an isolated lab *before* considering this on a system you use:
-   ```bash
-   qvm-features sys-net video-model none
-   qvm-features sys-usb video-model none
-   qvm-shutdown --wait sys-net sys-usb
-   qvm-start sys-net sys-usb
-   ```
-   *(App windows such as NetworkManager still work via `qubes-gui-agent` over vchan; only the emulated VGA BIOS framebuffer inside the stubdomain is removed.)*
-3. **For `QSTUB-03` (`usb-ehci` + `usb-tablet`):** Source review suggests a per-VM libvirt Jinja override under `/etc/qubes/templates/libvirt/xen/by-name/` could omit `<input type="tablet" bus="usb"/>` for headless system qubes. **This is an untested configuration experiment, not a demonstrated fix.** Do not change the live system based on the model alone; patch 12 is not built or verified live.
-
-### Verify After Mitigation
-
-In **dom0**, the following checks only confirm that a requested feature value changed; they do **not** show that QEMU/host memory is safe or that GUI/networking remains functional:
-
-```bash
-qvm-features sys-net video-model    # prints: none
-qvm-features sys-usb video-model    # prints: none
-```
+**No security impact was demonstrated in a running QEMU 9.0.2 device model.** The stage-one CRITICAL/QSB label and patches 11/12 are [withdrawn](../patches/WITHDRAWN.md). The separate Xen page-alias effect is recorded in [Trace 23](../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt) but it was lab-assisted and does not prove a guest-to-stubdomain chain. Do **not** rebuild a stubdomain with the withdrawn patches or restart critical `sys-net`/`sys-usb` qubes based on the untested `video-model none` configuration idea. Reading `rpm -q xen-hvm-stubdom-linux` identifies a package; it cannot prove a QEMU memory-corruption vulnerability or fix. [Details](../verification/maintainer-triage/2026-12-02-qemu-and-frontends-correction.md).
 
 ---
 
-## 0C. Reverse Qubes boundary: `sys-net`/`sys-firewall`/`sys-usb` → `personal`/`work`/`vault` Ring 0 (`W2-6-01`..`05`)
+## 0C. Retracted reverse-boundary frontend claims (`W2-6-01`..`05`)
 
-**What happens.** Source/disassembly and standalone models identified **candidate** frontend/USB/block driver defects. No live compromised `sys-usb`/`sys-net` to real AppVM-kernel before/after was recorded, so a zero-click Ring-0 compromise or kernel-memory exfiltration is **not demonstrated**. Isolating unknown devices is prudent, but does not prove these candidates are fixed. Full details: [00e Reverse-boundary Ring-0 advisory](01-in-qubes-threat-model-qsb/00e-CRITICAL-reverse-boundary-xen-netfront-blkfront-usbip-ring0.md) and patches [`18`](../patches/fourth-pass/18-linux-usbip-core-iso-and-actual-length.patch)–[`21`](../patches/fourth-pass/21-linux-xen-blkfront-free-ring-uaf-double-free.patch).
-
-### Am I affected?
-
-Run in **dom0** or an AppVM: `uname -r` to identify the tested kernel version. A matching version is a **scope check**, not proof of a working exploit or that every candidate applies to your VM.
-
-### Immediate Workaround
-
-1. **USB & block attachments (`W2-6-01`, `W2-6-02`, `W2-6-04`, `W2-6-05`):** Until Linux patches [`18`](../patches/fourth-pass/18-linux-usbip-core-iso-and-actual-length.patch), [`19`](../patches/fourth-pass/19-linux-usbip-vhci-tx-rx-dequeue-uaf.patch), and [`21`](../patches/fourth-pass/21-linux-xen-blkfront-free-ring-uaf-double-free.patch) are installed, **never attach USB devices (`qvm-usb`) or block devices (`qvm-block`) directly from `sys-usb` into `vault` or high-trust AppVMs**. Attach them only to a throwaway disposable qube (`dispVM`), copy sanitized files via `qvm-copy`, and prefer `qubes.U2FProxy` / Split-GPG2 over raw USB/IP passthrough.
-2. **Offline qubes (`W2-6-03`):** Keep `vault` and sensitive offline qubes with no NetVM (`qvm-prefs vault netvm ''`). For networked AppVMs, patching `xen-netfront.c` ([`20-linux-xen-netfront-rx-double-fetch-and-xdp.patch`](../patches/fourth-pass/20-linux-xen-netfront-rx-double-fetch-and-xdp.patch)) is required.
+**Trace 20 is invalid before/after evidence:** `-DFIXED=0` selected `#ifdef FIXED` just as `-DFIXED=1` did. No pre-fix model was executed or real AppVM kernel corruption observed. [Patches 18–21 are withdrawn](../patches/WITHDRAWN.md) for missing proof or identified regressions; **do not install patch 20** as previously instructed. Do not treat `uname -r` or `lsmod` as a vulnerability diagnosis. Ordinary isolation of unknown devices in less-trusted qubes is a general practice, **not** a verified mitigation for these retracted claims. [Details and read-only checks](../verification/maintainer-triage/2026-12-02-qemu-and-frontends-correction.md).
 
 ---
 

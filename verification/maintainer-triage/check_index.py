@@ -120,6 +120,14 @@ def check():
         ("fourth-pass", "17-linux-xen-pciback-and-scsiback-fixes.patch"),
         ("fourth-pass", "22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch"),
         ("fourth-pass", "24-qubes-gui-agent-linux-clipboard-and-window-flags.patch"),
+        ("fourth-pass", "11-qemu-xen-hvm-dirty-bitmap-bounds.patch"),
+        ("fourth-pass", "12-qemu-xen-mapcache-vaddr-and-chain-invalidation.patch"),
+        ("fourth-pass", "13-qemu-lsi53c895a-unplug-uaf-and-msgout.patch"),
+        ("fourth-pass", "15-qubes-stubdom-double-buffer-fix.patch"),
+        ("fourth-pass", "18-linux-usbip-core-iso-and-actual-length.patch"),
+        ("fourth-pass", "19-linux-usbip-vhci-tx-rx-dequeue-uaf.patch"),
+        ("fourth-pass", "20-linux-xen-netfront-rx-double-fetch-and-xdp.patch"),
+        ("fourth-pass", "21-linux-xen-blkfront-free-ring-uaf-double-free.patch"),
         ("fourth-pass", "25-qubes-core-qrexec-daemon-oob-and-null-deref.patch"),
     }
     for series in ("third-pass", "fourth-pass"):
@@ -150,12 +158,41 @@ def check():
             "7276b6c0bdc75e72c6c676420739a0689b4b73c05b733a7d3ceb87eb67df63ee",
         ROOT / "patches/fourth-pass/withdrawn/24-INCOMPLETE-qubes-gui-agent-linux-clipboard-and-window-flags.patch":
             "b5f3e9567722187a4702fcebcf66736683d58b4605dfcfc627b2ea062fb39bc7",
+        ROOT / "patches/fourth-pass/withdrawn/11-INCOMPLETE-qemu-xen-hvm-dirty-bitmap-bounds.patch":
+            "2e2cd923f83234964757e3d6b1a3cc837470319a10711c0dffaa016bdc1953e0",
+        ROOT / "patches/fourth-pass/withdrawn/12-UNSAFE-qemu-xen-mapcache-vaddr-and-chain-invalidation.patch":
+            "0a7927937fabcc09ecf4307a6a148e9ddbe603bcf94db44f9f0547825725c392",
+        ROOT / "patches/fourth-pass/withdrawn/13-UNSAFE-qemu-lsi53c895a-unplug-uaf-and-msgout.patch":
+            "ca8938b5042bc9a9f28dcd1815928d4830439b66c7e9a3e5c4b965d7725adc83",
+        ROOT / "patches/fourth-pass/withdrawn/15-UNVERIFIED-qubes-stubdom-double-buffer-fix.patch":
+            "6a1ca1751df72c680f01df334659c371f50eec92eca9d1e0bce4278e3be34342",
+        ROOT / "patches/fourth-pass/withdrawn/18-UNVERIFIED-linux-usbip-core-iso-and-actual-length.patch":
+            "1214ea32cc27efb6530e22cd0f184b2f519d8ff3a26996436314be0b0b2f7363",
+        ROOT / "patches/fourth-pass/withdrawn/19-UNSAFE-linux-usbip-vhci-tx-rx-dequeue-uaf.patch":
+            "362bcca28a134599ad20c574ae1a4e785b4507c6c8b371661bf1616e2b2e4b94",
+        ROOT / "patches/fourth-pass/withdrawn/20-UNSAFE-linux-xen-netfront-rx-double-fetch-and-xdp.patch":
+            "8697c06f6c61f29370970137cce48334735f3506ab9c7261821b00793850bd9d",
+        ROOT / "patches/fourth-pass/withdrawn/21-INCOMPLETE-linux-xen-blkfront-free-ring-uaf-double-free.patch":
+            "9b39b34177f40f2f17fb6e2695c12ec21cf7368039af08680adf41b98f2c642b",
         ROOT / "patches/fourth-pass/withdrawn/25-UNSAFE-qubes-core-qrexec-daemon-oob-and-null-deref.patch":
             "637e25b959b9bc035ad8524df506ae0994e81cf960c5151e9a5512942339a03b",
     }
     for archive, expected_sha in archives.items():
         if not archive.is_file() or hashlib.sha256(archive.read_bytes()).hexdigest() != expected_sha:
             errors.append(f"withdrawn patch archive missing or changed: {archive.relative_to(ROOT)}")
+
+    trace20 = (ROOT / "traces/20-asan-linux-61864-reverse-netfront-blkfront-usbip.txt").read_bytes()
+    if hashlib.sha256(trace20).hexdigest() != "ba540256e919e6e11d54989e89c8f7bf702462f48814bd06f8fd702eecc11e40":
+        errors.append("Trace 20 original bytes changed or missing")
+    correction = (ROOT / "verification/maintainer-triage/2026-12-02-qemu-and-frontends-correction.md").read_text()
+    if "-DFIXED=0" not in correction or "#ifdef FIXED" not in correction or "no pre-fix model was executed" not in correction:
+        errors.append("Trace 20 false pre/post evidence has no visible correction")
+    for old_url in (
+        "advisories/01-in-qubes-threat-model-qsb/00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md",
+        "advisories/01-in-qubes-threat-model-qsb/00e-CRITICAL-reverse-boundary-xen-netfront-blkfront-usbip-ring0.md",
+    ):
+        if "RETRACTED" not in (ROOT / old_url).read_text()[:250]:
+            errors.append(f"historical QSB label not retracted: {old_url}")
 
     gui_advisory = (ROOT / "advisories/02-outside-threat-model-worth-fixing/27-HIGH-LOCAL-qubes-guid-setuid-heap-overflow.md").read_text()
     if "26-qubes-gui-daemon-cardinal-overflow.patch" not in gui_advisory:

@@ -1,62 +1,7 @@
-diff --git a/hw/i386/xen/xen-hvm.c b/hw/i386/xen/xen-hvm.c
---- a/hw/i386/xen/xen-hvm.c
-+++ b/hw/i386/xen/xen-hvm.c
-@@ -67,6 +67,7 @@
- static const XenPhysmap *log_for_dirtybit;
- /* Buffer used by xen_sync_dirty_bitmap */
- static unsigned long *dirty_bitmap;
-+static size_t dirty_bitmap_size;
- static Notifier suspend;
- static Notifier wakeup;
- 
-@@ -342,6 +343,8 @@
-                      " to GFN %"HWADDR_PRIx" failed: %s",
-                      nr_pages, pfn, start_gpfn, strerror(saved_errno));
-         errno = saved_errno;
-+        QLIST_REMOVE(physmap, list);
-+        g_free(physmap);
-         return -1;
-     }
- 
-@@ -398,6 +401,7 @@
-         log_for_dirtybit = NULL;
-         g_free(dirty_bitmap);
-         dirty_bitmap = NULL;
-+        dirty_bitmap_size = 0;
-     }
-     g_free(physmap);
- 
-@@ -425,12 +429,24 @@
- 
-     if (log_for_dirtybit == NULL) {
-         log_for_dirtybit = physmap;
--        dirty_bitmap = g_new(unsigned long, bitmap_size);
-     } else if (log_for_dirtybit != physmap) {
-         /* Only one range for dirty bitmap can be tracked. */
-         return;
-     }
- 
-+    if (bitmap_size == 0) {
-+        return;
-+    }
-+
-+    if (dirty_bitmap == NULL || bitmap_size > dirty_bitmap_size) {
-+        g_free(dirty_bitmap);
-+        dirty_bitmap = g_new0(unsigned long, bitmap_size);
-+        dirty_bitmap_size = bitmap_size;
-+    } else {
-+        /* Zero trailing bits not overwritten when npages is not a multiple of width */
-+        dirty_bitmap[bitmap_size - 1] = 0;
-+    }
-+
-     rc = xen_track_dirty_vram(xen_domid, start_addr >> target_page_bits,
-                               npages, dirty_bitmap);
-     if (rc < 0) {
-@@ -476,6 +492,7 @@
-         log_for_dirtybit = NULL;
-         g_free(dirty_bitmap);
-         dirty_bitmap = NULL;
-+        dirty_bitmap_size = 0;
-         /* Disable dirty bit tracking */
-         xen_track_dirty_vram(xen_domid, 0, 0, NULL);
-     }
+WITHDRAWN — DO NOT APPLY (2 December 2026)
+NOT A PATCH. Deliberately contains no applicable diff.
+
+Reason: Dirty-bitmap diff lacks range containment and split-range dirty offset; no QEMU 9.0.2 package or real-code pre/post test.
+Original unmodified bytes: withdrawn/11-INCOMPLETE-qemu-xen-hvm-dirty-bitmap-bounds.patch
+Original SHA-256: 2e2cd923f83234964757e3d6b1a3cc837470319a10711c0dffaa016bdc1953e0
+No built or live Qubes post-fix result is claimed.
