@@ -1,0 +1,104 @@
+From 7213be8080d6ec56a645de55af70b2c890a0a3e4 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 03:29:05 +0000
+Subject: [PATCH] gui-daemon: lock, validate timestamp, reset state, and free
+ buffer on clipboard clear/discard
+
+1. In handle_clipboard_data() (and handle_clipboard_data_image() on main),
+   acquire inter_appviewer_lock() and validate clipboard_file_xevent_time
+   before clearing the shared clipboard on empty or oversized requests, and
+   route through the error: epilogue so umask, inter_appviewer_lock(g, 0),
+   g->clipboard_requested = 0, and free(untrusted_data) always run.
+2. On the stale-timestamp discard path, reset g->clipboard_requested = 0
+   and free(untrusted_data) in handle_clipboard_data() to fix a 256 KiB/msg
+   heap leak and prevent a single copy request from leaving
+   clipboard_requested permanently armed.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-daemon/xside.c | 38 +++++++++++++++++++-------------------
+ 1 file changed, 19 insertions(+), 19 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 89ad85a..67248fb 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -1354,19 +1354,6 @@ static void handle_clipboard_data(Ghandles * g, unsigned int untrusted_len)
+             "received clipboard data when not requested\n");
+         return;
+     }
+-    if (metadata.oversized_request) {
+-        free(untrusted_data);
+-        metadata.successful = false;
+-        clear_clipboard(&metadata);
+-        return;
+-    }
+-    if (metadata.sent_size == 0) {
+-        /* source vm clipboard is empty. clear .data and update .metadata */
+-        free(untrusted_data);
+-        metadata.successful = true;
+-        clear_clipboard(&metadata);
+-        return;
+-    }
+     inter_appviewer_lock(g, 1);
+     clipboard_file_xevent_time = get_clipboard_xevent_timestamp(g->log_level > 0);
+     /* X11 time is just 32-bit miliseconds counter, which make it wrap every
+@@ -1375,12 +1362,25 @@ static void handle_clipboard_data(Ghandles * g, unsigned int untrusted_len)
+         /* some other clipboard operation happened in the meantime, discard
+          * request */
+         inter_appviewer_lock(g, 0);
++        g->clipboard_requested = 0;
++        free(untrusted_data);
+         fprintf(stderr,
+             "received clipboard data after some other clipboard op, discarding\n");
+         return;
+     }
+     /* grant group write */
+     old_umask = umask(0007);
++    if (metadata.oversized_request) {
++        metadata.successful = false;
++        clear_clipboard(&metadata);
++        goto error;
++    }
++    if (metadata.sent_size == 0) {
++        /* source vm clipboard is empty. clear .data and update .metadata */
++        metadata.successful = true;
++        clear_clipboard(&metadata);
++        goto error;
++    }
+     if (truncate(QUBES_CLIPBOARD_IMAGE_FILENAME, 0) && errno != ENOENT) {
+         show_error_message(g, "secure copy: failed to truncate file " QUBES_CLIPBOARD_IMAGE_FILENAME);
+         goto error;
+@@ -1480,16 +1480,11 @@ static void handle_clipboard_data_image(Ghandles * g, unsigned int untrusted_len
+         fprintf(stderr, "received clipboard image data when not requested\n");
+         return;
+     }
+-    if (metadata.oversized_request) {
+-        free(untrusted_data);
+-        metadata.successful = false;
+-        clear_clipboard(&metadata);
+-        return;
+-    }
+     inter_appviewer_lock(g, 1);
+     clipboard_file_xevent_time = get_clipboard_xevent_timestamp(g->log_level > 0);
+     if (clipboard_file_xevent_time - g->clipboard_xevent_time < (1UL<<31)) {
+         inter_appviewer_lock(g, 0);
++        g->clipboard_requested = 0;
+         free(untrusted_data);
+         fprintf(stderr,
+             "received clipboard image after some other clipboard op, discarding\n");
+@@ -1497,6 +1492,11 @@ static void handle_clipboard_data_image(Ghandles * g, unsigned int untrusted_len
+     }
+     /* grant group write */
+     old_umask = umask(0007);
++    if (metadata.oversized_request) {
++        metadata.successful = false;
++        clear_clipboard(&metadata);
++        goto error;
++    }
+     if (truncate(QUBES_CLIPBOARD_FILENAME, 0) && errno != ENOENT) {
+         show_error_message(g, "secure copy: failed to truncate file " QUBES_CLIPBOARD_FILENAME);
+         goto error;
+-- 
+2.43.0
+

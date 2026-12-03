@@ -1,0 +1,96 @@
+From a13a3f55992f3852143916810f3747cf2c834118 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 03:45:19 +0000
+Subject: [PATCH] tools/libxl: reject pipelined QMP replies while tx_buf or msg
+ is pending
+
+In libxl_qmp.c, ev->next_id starts at deterministic 0x786c7100, making
+the initial qmp_capabilities command ID predictable (0x786c7101). If a
+compromised stubdomain pipelines the QMP greeting and a matching reply
+before POLLOUT flushes ev->tx_buf, qmp_ev_handle_message() transitions
+ev->state from capability_negotiation to waiting_reply while ev->tx_buf
+is still non-NULL, causing the next POLLOUT in qmp_ev_callback_writable()
+to abort root-owned virtxend on assert(!ev->tx_buf) (and allowing a
+pipelined reply in waiting_reply while ev->msg is still unsent to forge
+a completion before the caller's command is transmitted).
+
+Reject QMP replies with ERROR_PROTOCOL_ERROR_QMP when ev->tx_buf is still
+non-NULL in qmp_state_capability_negotiation or when ev->tx_buf or
+ev->msg is still non-NULL in qmp_state_waiting_reply, and replace
+reachable tx_buf assertions in qmp_ev_handle_message() and
+qmp_ev_callback_writable() with graceful protocol-error checks.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ tools/libs/light/libxl_qmp.c | 27 ++++++++++++++++++++++++---
+ 1 file changed, 24 insertions(+), 3 deletions(-)
+
+diff --git a/tools/libs/light/libxl_qmp.c b/tools/libs/light/libxl_qmp.c
+index 84740bd4..150323ba 100644
+--- a/tools/libs/light/libxl_qmp.c
++++ b/tools/libs/light/libxl_qmp.c
+@@ -1458,7 +1458,11 @@ static int qmp_ev_callback_writable(libxl__gc *gc,
+ 
+     if (ev->state == qmp_state_waiting_reply) {
+         if (ev->msg) {
+-            assert(!ev->tx_buf);
++            if (ev->tx_buf) {
++                LOGD(ERROR, ev->domid,
++                     "Unexpected pending QMP transmit buffer");
++                return ERROR_PROTOCOL_ERROR_QMP;
++            }
+             ev->tx_buf = ev->msg;
+             ev->tx_buf_len = strlen(ev->msg);
+             ev->tx_buf_off = 0;
+@@ -1468,7 +1472,8 @@ static int qmp_ev_callback_writable(libxl__gc *gc,
+         }
+     }
+ 
+-    assert(ev->tx_buf);
++    if (!ev->tx_buf)
++        return 0;
+ 
+     LOG_QMP("sending: '%.*s'", (int)ev->tx_buf_len, ev->tx_buf);
+ 
+@@ -1702,7 +1707,11 @@ static int qmp_ev_handle_message(libxl__egc *egc,
+              ev->qemu_version.micro);
+ 
+         /* Prepare next message to send */
+-        assert(!ev->tx_buf);
++        if (ev->tx_buf) {
++            LOGD(ERROR, ev->domid,
++                 "Unexpected greeting while transmit buffer is active");
++            return ERROR_PROTOCOL_ERROR_QMP;
++        }
+         ev->id = ev->next_id++;
+         buf = qmp_prepare_cmd(gc, "qmp_capabilities", NULL, ev->id);
+         if (!buf) {
+@@ -1755,6 +1764,12 @@ static int qmp_ev_handle_message(libxl__egc *egc,
+ 
+         switch (ev->state) {
+         case qmp_state_capability_negotiation:
++            if (ev->tx_buf) {
++                LOGD(ERROR, ev->domid,
++                     "Unexpected reply before qmp_capabilities was sent: %s",
++                     JSON(resp));
++                return ERROR_PROTOCOL_ERROR_QMP;
++            }
+             if (type != LIBXL__QMP_MESSAGE_TYPE_RETURN) {
+                 LOGD(ERROR, ev->domid,
+                      "Error during capability negotiation: %s",
+@@ -1764,6 +1779,12 @@ static int qmp_ev_handle_message(libxl__egc *egc,
+             qmp_ev_set_state(gc, ev, qmp_state_waiting_reply);
+             return 0;
+         case qmp_state_waiting_reply:
++            if (ev->tx_buf || ev->msg) {
++                LOGD(ERROR, ev->domid,
++                     "Unexpected reply before QMP command was sent: %s",
++                     JSON(resp));
++                return ERROR_PROTOCOL_ERROR_QMP;
++            }
+             if (type == LIBXL__QMP_MESSAGE_TYPE_RETURN) {
+                 response = libxl__json_map_get("return", resp, JSON_ANY);
+                 rc = 0;
+-- 
+2.43.0
+

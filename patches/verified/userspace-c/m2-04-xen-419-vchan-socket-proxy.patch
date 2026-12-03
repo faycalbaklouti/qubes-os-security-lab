@@ -1,0 +1,190 @@
+From 38707643b8e09506fcd42f8d81ccfcba8ceb1bb5 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 03:38:48 +0000
+Subject: [PATCH] tools/vchan: fix EAGAIN insiz underflow, reconnect-marker
+ mode, and FD double-close
+
+1. In data_loop(), only advance insiz when read() returns ret > 0 (and
+   only log positive-length reads) so EAGAIN (-1) never decrements insiz
+   negative and triggers an out-of-bounds memmove() in vchan_wr().
+2. Restrict incoming reconnect-marker parsing in data_loop() to server
+   mode (state->is_server), matching --reconnect-marker's documented
+   send(client)/expect(server) contract, and clear insiz/outsiz across
+   client-mode sessions so stubdomain bytes cannot bleed into subsequent
+   dom0 QMP client connections.
+3. Deduplicate state->output_fd / state->input_fd closes via
+   close_socket_fds(), guard FD_ISSET against -1 descriptors, add 'r:'
+   to getopt_long()'s short option string, and fix a signed/unsigned
+   sizeof comparison under -Wextra.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ tools/vchan/vchan-socket-proxy.c | 59 ++++++++++++++++++--------------
+ 1 file changed, 34 insertions(+), 25 deletions(-)
+
+diff --git a/tools/vchan/vchan-socket-proxy.c b/tools/vchan/vchan-socket-proxy.c
+index 250ee137..1dfc993c 100644
+--- a/tools/vchan/vchan-socket-proxy.c
++++ b/tools/vchan/vchan-socket-proxy.c
+@@ -98,8 +98,22 @@ struct vchan_proxy_state {
+     struct libxenvchan *ctrl;
+     int output_fd;
+     int input_fd;
++    int is_server;
+ };
+ 
++static void close_socket_fds(struct vchan_proxy_state *state) {
++    if (state->output_fd >= 0) {
++        if (state->input_fd == state->output_fd)
++            state->input_fd = -1;
++        close(state->output_fd);
++        state->output_fd = -1;
++    }
++    if (state->input_fd >= 0) {
++        close(state->input_fd);
++        state->input_fd = -1;
++    }
++}
++
+ static void vchan_wr(struct libxenvchan *ctrl) {
+     int ret;
+ 
+@@ -331,21 +345,18 @@ int data_loop(struct vchan_proxy_state *state)
+                     fprintf(stderr, "vchan client disconnected\n");
+                 while (outsiz)
+                     socket_wr(state->output_fd);
+-                close(state->output_fd);
+-                state->output_fd = -1;
+-                close(state->input_fd);
+-                state->input_fd = -1;
++                close_socket_fds(state);
+                 discard_buffers(state->ctrl);
+                 break;
+             }
+             vchan_wr(state->ctrl);
+         }
+ 
+-        if (FD_ISSET(state->input_fd, &rfds)) {
++        if (state->input_fd != -1 && FD_ISSET(state->input_fd, &rfds)) {
+             ret = read(state->input_fd, inbuf + insiz, BUFSIZE - insiz);
+             if (ret < 0 && errno != EAGAIN)
+                 exit(1);
+-            if (verbose)
++            if (verbose && ret > 0)
+                 fprintf(stderr, "from-unix: %.*s\n", ret, inbuf + insiz);
+             if (ret == 0) {
+                 /* EOF on socket, write everything in the buffer and close the
+@@ -354,27 +365,24 @@ int data_loop(struct vchan_proxy_state *state)
+                     vchan_wr(state->ctrl);
+                     libxenvchan_wait(state->ctrl);
+                 }
+-                close(state->input_fd);
+-                if (state->input_fd == state->output_fd)
+-                    state->output_fd = -1;
+-                state->input_fd = -1;
++                close_socket_fds(state);
+                 /* TODO: maybe signal the vchan client somehow? */
+                 break;
+             }
+-            if (ret)
++            if (ret > 0)
+                 insiz += ret;
+             vchan_wr(state->ctrl);
+         }
+-        if (FD_ISSET(state->output_fd, &wfds))
++        if (state->output_fd != -1 && FD_ISSET(state->output_fd, &wfds))
+             socket_wr(state->output_fd);
+         while (libxenvchan_data_ready(state->ctrl) && outsiz < BUFSIZE) {
+             ret = libxenvchan_read(state->ctrl, outbuf + outsiz,
+                                    BUFSIZE - outsiz);
+             if (ret < 0)
+                 exit(1);
+-            if (verbose)
++            if (verbose && ret > 0)
+                 fprintf(stderr, "from-vchan: %.*s\n", ret, outbuf + outsiz);
+-            if (reconnect_marker_value != -1) {
++            if (state->is_server && reconnect_marker_value != -1) {
+                 char *reconnect_found =
+                     memrchr(outbuf + outsiz, reconnect_marker_value, ret);
+                 if (just_connected && reconnect_found == outbuf + outsiz) {
+@@ -390,11 +398,9 @@ int data_loop(struct vchan_proxy_state *state)
+                      * marker */
+                     memmove(outbuf, reconnect_found + 1, newsiz);
+                     outsiz = newsiz;
++                    insiz = 0;
+                     /* then handle it as the client had just disconnected */
+-                    close(state->output_fd);
+-                    state->output_fd = -1;
+-                    close(state->input_fd);
+-                    state->input_fd = -1;
++                    close_socket_fds(state);
+                     return 0;
+                 }
+             }
+@@ -426,7 +432,8 @@ int main(int argc, char **argv)
+     int socket_fd = -1;
+     struct vchan_proxy_state state = { .ctrl = NULL,
+                                        .input_fd = -1,
+-                                       .output_fd = -1 };
++                                       .output_fd = -1,
++                                       .is_server = 0 };
+     const char *socket_path;
+     int domid;
+     const char *vchan_path;
+@@ -434,7 +441,7 @@ int main(int argc, char **argv)
+     int opt;
+     int ret;
+ 
+-    while ((opt = getopt_long(argc, argv, "m:vs:", options, NULL)) != -1) {
++    while ((opt = getopt_long(argc, argv, "m:vs:r:", options, NULL)) != -1) {
+         switch (opt) {
+             case 'm':
+                 if (strcmp(optarg, "server") == 0)
+@@ -472,6 +479,7 @@ int main(int argc, char **argv)
+     domid = atoi(argv[optind]);
+     vchan_path = argv[optind+1];
+     socket_path = argv[optind+2];
++    state.is_server = is_server;
+ 
+     if (is_server) {
+         state.ctrl = libxenvchan_server_init(NULL, domid, vchan_path, 0, 0);
+@@ -532,6 +540,8 @@ int main(int argc, char **argv)
+             if (socket_path[0] != '/')
+                 break;
+         } else {
++            insiz = 0;
++            outsiz = 0;
+             /* wait for local socket connection */
+             if (strcmp(socket_path, "-") != 0)
+                 state.input_fd = state.output_fd = accept(socket_fd,
+@@ -553,7 +563,7 @@ int main(int argc, char **argv)
+                 const char marker_buf[] = { reconnect_marker_value };
+ 
+                 if (libxenvchan_write(state.ctrl, marker_buf, sizeof(marker_buf))
+-                        != sizeof(marker_buf)) {
++                        != (int)sizeof(marker_buf)) {
+                     fprintf(stderr, "failed to send reconnect marker\n");
+                     break;
+                 }
+@@ -564,15 +574,14 @@ int main(int argc, char **argv)
+             if (strcmp(socket_path, "-") == 0)
+                 break;
+ 
++            insiz = 0;
++            outsiz = 0;
+             libxenvchan_close(state.ctrl);
+             state.ctrl = NULL;
+         }
+     }
+ 
+-    if (state.output_fd >= 0)
+-        close(state.output_fd);
+-    if (state.input_fd >= 0)
+-        close(state.input_fd);
++    close_socket_fds(&state);
+     if (state.ctrl)
+         libxenvchan_close(state.ctrl);
+     if (socket_fd >= 0)
+-- 
+2.43.0
+
