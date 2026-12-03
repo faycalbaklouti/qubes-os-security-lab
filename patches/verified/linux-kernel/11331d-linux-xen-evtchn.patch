@@ -1,0 +1,344 @@
+From f6d08724142c42a6a935ff4e4decef16103ad903 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 03:51:07 +0000
+Subject: [PATCH] xen/evtchn, xen/events: prevent static-bind IRQ clobbering,
+ RCU-free irq_info, and serialize eoi_list
+
+Reject IOCTL_EVTCHN_BIND_STATIC on restricted fds, invalid ports, and
+non-refcounted kernel event channels, and preserve existing refcnt > 1 in
+evtchn_make_refcounted() under irq_mapping_update_lock.
+
+Protect info_for_irq()/set_info_for_irq() with READ_ONCE()/WRITE_ONCE(),
+free irq_info via kfree_rcu(info, rwork.rcu) after clearing the IRQ mapping
+in delayed_free_irq(), and remove lockless list_empty() gates so
+lateeoi_list_del() and lateeoi_list_add() strictly serialize under
+eoi_list_lock.
+
+Fixes: #11331
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/events/events_base.c | 144 ++++++++++++++++++++++---------
+ drivers/xen/evtchn.c             |   8 ++
+ 2 files changed, 110 insertions(+), 42 deletions(-)
+
+diff --git a/drivers/xen/events/events_base.c b/drivers/xen/events/events_base.c
+index 4aef7d21c..42d1f4b70 100644
+--- a/drivers/xen/events/events_base.c
++++ b/drivers/xen/events/events_base.c
+@@ -250,18 +250,25 @@ static int set_evtchn_to_irq(evtchn_port_t evtchn, unsigned int irq)
+ /* Get info for IRQ */
+ static struct irq_info *info_for_irq(unsigned irq)
+ {
+-	if (irq < nr_legacy_irqs())
+-		return legacy_info_ptrs[irq];
+-	else
+-		return irq_get_chip_data(irq);
++	if (irq < nr_legacy_irqs()) {
++		return READ_ONCE(legacy_info_ptrs[irq]);
++	} else {
++		struct irq_data *d = irq_get_irq_data(irq);
++
++		return d ? READ_ONCE(d->chip_data) : NULL;
++	}
+ }
+ 
+ static void set_info_for_irq(unsigned int irq, struct irq_info *info)
+ {
+-	if (irq < nr_legacy_irqs())
+-		legacy_info_ptrs[irq] = info;
+-	else
+-		irq_set_chip_data(irq, info);
++	if (irq < nr_legacy_irqs()) {
++		WRITE_ONCE(legacy_info_ptrs[irq], info);
++	} else {
++		struct irq_data *d = irq_get_irq_data(irq);
++
++		if (d)
++			WRITE_ONCE(d->chip_data, info);
++	}
+ }
+ 
+ static struct irq_info *evtchn_to_info(evtchn_port_t evtchn)
+@@ -303,6 +310,8 @@ static void channels_on_cpu_inc(struct irq_info *info)
+ 	info->is_accounted = 1;
+ }
+ 
++static void lateeoi_list_del(struct irq_info *info);
++
+ static void xen_irq_free_desc(unsigned int irq)
+ {
+ 	/* Legacy IRQ descriptors are managed by the arch. */
+@@ -319,7 +328,8 @@ static void delayed_free_irq(struct work_struct *work)
+ 	/* Remove the info pointer only now, with no potential users left. */
+ 	set_info_for_irq(irq, NULL);
+ 
+-	kfree(info);
++	lateeoi_list_del(info);
++	kfree_rcu(info, rwork.rcu);
+ 
+ 	xen_irq_free_desc(irq);
+ }
+@@ -400,8 +410,9 @@ static void xen_irq_info_cleanup(struct irq_info *info)
+ {
+ 	set_evtchn_to_irq(info->evtchn, -1);
+ 	xen_evtchn_port_remove(info->evtchn, info->cpu);
+-	info->evtchn = 0;
++	WRITE_ONCE(info->evtchn, 0);
+ 	channels_on_cpu_dec(info);
++	lateeoi_list_del(info);
+ }
+ 
+ /*
+@@ -410,20 +421,29 @@ static void xen_irq_info_cleanup(struct irq_info *info)
+ static evtchn_port_t evtchn_from_irq(unsigned int irq)
+ {
+ 	const struct irq_info *info = NULL;
++	evtchn_port_t evtchn = 0;
+ 
++	rcu_read_lock();
+ 	if (likely(irq < irq_get_nr_irqs()))
+ 		info = info_for_irq(irq);
+-	if (!info)
+-		return 0;
++	if (info)
++		evtchn = READ_ONCE(info->evtchn);
++	rcu_read_unlock();
+ 
+-	return info->evtchn;
++	return evtchn;
+ }
+ 
+ unsigned int irq_from_evtchn(evtchn_port_t evtchn)
+ {
+-	struct irq_info *info = evtchn_to_info(evtchn);
++	struct irq_info *info;
++	unsigned int irq;
+ 
+-	return info ? info->irq : -1;
++	rcu_read_lock();
++	info = evtchn_to_info(evtchn);
++	irq = info ? READ_ONCE(info->irq) : (unsigned int)-1;
++	rcu_read_unlock();
++
++	return irq;
+ }
+ EXPORT_SYMBOL_GPL(irq_from_evtchn);
+ 
+@@ -463,9 +483,15 @@ static unsigned int pirq_from_irq(struct irq_info *info)
+ 
+ unsigned int cpu_from_evtchn(evtchn_port_t evtchn)
+ {
+-	struct irq_info *info = evtchn_to_info(evtchn);
++	struct irq_info *info;
++	unsigned int cpu;
+ 
+-	return info ? info->cpu : 0;
++	rcu_read_lock();
++	info = evtchn_to_info(evtchn);
++	cpu = info ? READ_ONCE(info->cpu) : 0;
++	rcu_read_unlock();
++
++	return cpu;
+ }
+ 
+ static void do_mask(struct irq_info *info, u8 reason)
+@@ -554,17 +580,21 @@ static DEFINE_PER_CPU(struct lateeoi_work, lateeoi);
+ 
+ static void lateeoi_list_del(struct irq_info *info)
+ {
+-	struct lateeoi_work *eoi = &per_cpu(lateeoi, info->eoi_cpu);
++	unsigned int cpu = READ_ONCE(info->eoi_cpu);
++	struct lateeoi_work *eoi = &per_cpu(lateeoi, cpu);
+ 	unsigned long flags;
+ 
+ 	spin_lock_irqsave(&eoi->eoi_list_lock, flags);
++	if (!VALID_EVTCHN(READ_ONCE(info->evtchn)))
++		WRITE_ONCE(info->evtchn, 0);
+ 	list_del_init(&info->eoi_list);
+ 	spin_unlock_irqrestore(&eoi->eoi_list_lock, flags);
+ }
+ 
+ static void lateeoi_list_add(struct irq_info *info)
+ {
+-	struct lateeoi_work *eoi = &per_cpu(lateeoi, info->eoi_cpu);
++	unsigned int cpu = READ_ONCE(info->eoi_cpu);
++	struct lateeoi_work *eoi = &per_cpu(lateeoi, cpu);
+ 	struct irq_info *elem;
+ 	u64 now = get_jiffies_64();
+ 	unsigned long delay;
+@@ -577,6 +607,13 @@ static void lateeoi_list_add(struct irq_info *info)
+ 
+ 	spin_lock_irqsave(&eoi->eoi_list_lock, flags);
+ 
++	if (!VALID_EVTCHN(READ_ONCE(info->evtchn)) ||
++	    READ_ONCE(info->eoi_cpu) != cpu ||
++	    !list_empty(&info->eoi_list)) {
++		spin_unlock_irqrestore(&eoi->eoi_list_lock, flags);
++		return;
++	}
++
+ 	elem = list_first_entry_or_null(&eoi->eoi_list, struct irq_info,
+ 					eoi_list);
+ 	if (!elem || info->eoi_time < elem->eoi_time) {
+@@ -600,7 +637,7 @@ static void xen_irq_lateeoi_locked(struct irq_info *info, bool spurious)
+ 	unsigned int cpu;
+ 	unsigned int delay = 0;
+ 
+-	evtchn = info->evtchn;
++	evtchn = READ_ONCE(info->evtchn);
+ 	if (!VALID_EVTCHN(evtchn) || !list_empty(&info->eoi_list))
+ 		return;
+ 
+@@ -620,7 +657,7 @@ static void xen_irq_lateeoi_locked(struct irq_info *info, bool spurious)
+ 			if (delay > HZ)
+ 				delay = HZ;
+ 			if (!info->eoi_time)
+-				info->eoi_cpu = smp_processor_id();
++				WRITE_ONCE(info->eoi_cpu, smp_processor_id());
+ 			info->eoi_time = get_jiffies_64() + delay;
+ 			if (dev)
+ 				atomic_add(delay, &dev->jiffies_eoi_delayed);
+@@ -775,8 +812,7 @@ static void xen_free_irq(struct irq_info *info)
+ 	if (WARN_ON(!info))
+ 		return;
+ 
+-	if (!list_empty(&info->eoi_list))
+-		lateeoi_list_del(info);
++	lateeoi_list_del(info);
+ 
+ 	list_del(&info->list);
+ 
+@@ -1141,10 +1177,13 @@ int xen_bind_pirq_msi_to_irq(struct pci_dev *dev, struct msi_desc *msidesc,
+ int xen_destroy_irq(int irq)
+ {
+ 	struct physdev_unmap_pirq unmap_irq;
+-	struct irq_info *info = info_for_irq(irq);
++	struct irq_info *info;
+ 	int rc = -ENOENT;
+ 
+ 	mutex_lock(&irq_mapping_update_lock);
++	info = info_for_irq(irq);
++	if (!info)
++		goto out;
+ 
+ 	/*
+ 	 * If trying to remove a vector in a MSI group different
+@@ -1217,9 +1256,16 @@ static int bind_evtchn_to_irq_chip(evtchn_port_t evtchn, struct irq_chip *chip,
+ 		 * bind the channel.
+ 		 */
+ 		bind_evtchn_to_cpu(info, 0, false);
+-	} else if (!WARN_ON(info->type != IRQT_EVTCHN)) {
+-		if (shared && !WARN_ON(info->refcnt < 0))
+-			info->refcnt++;
++	} else {
++		if (info->type != IRQT_EVTCHN || !shared || info->refcnt < 0) {
++			ret = -EBUSY;
++			goto out;
++		}
++		if (info->refcnt == SHRT_MAX) {
++			ret = -EOVERFLOW;
++			goto out;
++		}
++		info->refcnt++;
+ 	}
+ 
+ 	ret = info->irq;
+@@ -1577,17 +1623,25 @@ EXPORT_SYMBOL_GPL(xen_set_irq_priority);
+ 
+ int evtchn_make_refcounted(evtchn_port_t evtchn, bool is_static)
+ {
+-	struct irq_info *info = evtchn_to_info(evtchn);
+-
+-	if (!info)
+-		return -ENOENT;
+-
+-	WARN_ON(info->refcnt != -1);
++	struct irq_info *info;
++	int ret = 0;
+ 
+-	info->refcnt = 1;
+-	info->is_static = is_static;
++	mutex_lock(&irq_mapping_update_lock);
++	info = evtchn_to_info(evtchn);
++	if (!info) {
++		ret = -ENOENT;
++		goto out;
++	}
+ 
+-	return 0;
++	if (info->refcnt == -1) {
++		info->refcnt = 1;
++		info->is_static = is_static;
++	} else if (is_static) {
++		info->is_static = true;
++	}
++out:
++	mutex_unlock(&irq_mapping_update_lock);
++	return ret;
+ }
+ EXPORT_SYMBOL_GPL(evtchn_make_refcounted);
+ 
+@@ -2032,11 +2086,13 @@ static void restore_cpu_ipis(unsigned int cpu)
+ /* Clear an irq's pending state, in preparation for polling on it */
+ void xen_clear_irq_pending(int irq)
+ {
+-	struct irq_info *info = info_for_irq(irq);
+-	evtchn_port_t evtchn = info ? info->evtchn : 0;
++	struct irq_info *info;
+ 
+-	if (VALID_EVTCHN(evtchn))
++	rcu_read_lock();
++	info = info_for_irq(irq);
++	if (info && VALID_EVTCHN(READ_ONCE(info->evtchn)))
+ 		event_handler_exit(info);
++	rcu_read_unlock();
+ }
+ EXPORT_SYMBOL(xen_clear_irq_pending);
+ 
+@@ -2079,13 +2135,17 @@ void xen_poll_irq(int irq)
+ /* Check whether the IRQ line is shared with other guests. */
+ int xen_test_irq_shared(int irq)
+ {
+-	struct irq_info *info = info_for_irq(irq);
++	struct irq_info *info;
+ 	struct physdev_irq_status_query irq_status;
+ 
+-	if (WARN_ON(!info))
++	rcu_read_lock();
++	info = info_for_irq(irq);
++	if (WARN_ON(!info || info->type != IRQT_PIRQ)) {
++		rcu_read_unlock();
+ 		return -ENOENT;
+-
++	}
+ 	irq_status.irq = info->u.pirq.pirq;
++	rcu_read_unlock();
+ 
+ 	if (HYPERVISOR_physdev_op(PHYSDEVOP_irq_status_query, &irq_status))
+ 		return 0;
+diff --git a/drivers/xen/evtchn.c b/drivers/xen/evtchn.c
+index 7e4a13e63..cd119b144 100644
+--- a/drivers/xen/evtchn.c
++++ b/drivers/xen/evtchn.c
+@@ -546,10 +546,18 @@ static long evtchn_ioctl(struct file *file,
+ 		struct ioctl_evtchn_bind bind;
+ 		struct user_evtchn *evtchn;
+ 
++		rc = -EACCES;
++		if (u->restrict_domid != UNRESTRICTED_DOMID)
++			break;
++
+ 		rc = -EFAULT;
+ 		if (copy_from_user(&bind, uarg, sizeof(bind)))
+ 			break;
+ 
++		rc = -EINVAL;
++		if (!bind.port || bind.port >= xen_evtchn_nr_channels())
++			break;
++
+ 		rc = -EISCONN;
+ 		evtchn = find_evtchn(u, bind.port);
+ 		if (evtchn)
+-- 
+2.43.0
+

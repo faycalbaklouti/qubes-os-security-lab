@@ -1,0 +1,273 @@
+From 7628d2d764a426f4dce9b6ed57323f5c75fa76fd Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 03:51:08 +0000
+Subject: [PATCH] usbip: validate monotonic ISO descriptor bounds, IN-only
+ unpack, and unsigned actual_length
+
+Enforce monotonically non-overlapping ISO packet descriptor ranges and
+u64 total_length before mutating urb->iso_frame_desc[] or calling memmove(),
+skip usbip_pad_iso() on OUT pipes so partial ISO OUT completions never
+scramble caller buffers, unpack packet 0 when its offset is non-zero, and
+set urb->status = -EPROTO on pad bounds failures.
+
+In usbip_recv_xbuff(), validate urb->actual_length against
+urb->transfer_buffer_length and INT_MAX using unsigned comparisons before
+returning on OUT pipes or narrowing to signed int.
+
+Fixes: #11329
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/usb/usbip/usbip_common.c | 166 +++++++++++++++++++++++--------
+ 1 file changed, 125 insertions(+), 41 deletions(-)
+
+diff --git a/drivers/usb/usbip/usbip_common.c b/drivers/usb/usbip/usbip_common.c
+index ba9e7c616..e3f798088 100644
+--- a/drivers/usb/usbip/usbip_common.c
++++ b/drivers/usb/usbip/usbip_common.c
+@@ -674,10 +674,11 @@ int usbip_recv_iso(struct usbip_device *ud, struct urb *urb)
+ 	void *buff;
+ 	struct usbip_iso_packet_descriptor *iso;
+ 	int np = urb->number_of_packets;
+-	int size = np * sizeof(*iso);
++	int size;
+ 	int i;
+ 	int ret;
+-	int total_length = 0;
++	u64 total_length = 0;
++	u32 prev_end = 0;
+ 
+ 	if (!usb_pipeisoc(urb->pipe))
+ 		return 0;
+@@ -686,6 +687,9 @@ int usbip_recv_iso(struct usbip_device *ud, struct urb *urb)
+ 	if (np == 0)
+ 		return 0;
+ 
++	if (np < 0 || check_mul_overflow(np, (int)sizeof(*iso), &size))
++		goto err_proto;
++
+ 	buff = kzalloc(size, GFP_KERNEL);
+ 	if (!buff)
+ 		return -ENOMEM;
+@@ -695,38 +699,77 @@ int usbip_recv_iso(struct usbip_device *ud, struct urb *urb)
+ 		dev_err(&urb->dev->dev, "recv iso_frame_descriptor, %d\n",
+ 			ret);
+ 		kfree(buff);
+-
+-		if (ud->side == USBIP_STUB || ud->side == USBIP_VUDC)
+-			usbip_event_add(ud, SDEV_EVENT_ERROR_TCP);
+-		else
+-			usbip_event_add(ud, VDEV_EVENT_ERROR_TCP);
+-
+-		return -EPIPE;
++		goto err_proto;
+ 	}
+ 
+-	iso = (struct usbip_iso_packet_descriptor *) buff;
++	iso = (struct usbip_iso_packet_descriptor *)buff;
+ 	for (i = 0; i < np; i++) {
++		u32 off, len, act;
++
+ 		usbip_iso_packet_correct_endian(&iso[i], 0);
+-		usbip_pack_iso(&iso[i], &urb->iso_frame_desc[i], 0);
+-		total_length += urb->iso_frame_desc[i].actual_length;
++		if (ud->side == USBIP_VHCI) {
++			off = urb->iso_frame_desc[i].offset;
++			len = urb->iso_frame_desc[i].length;
++			act = iso[i].actual_length;
++			if (iso[i].offset != off || iso[i].length != len ||
++			    act > len || off < prev_end ||
++			    off > urb->transfer_buffer_length ||
++			    act > urb->transfer_buffer_length - off) {
++				dev_err(&urb->dev->dev,
++					"invalid iso descriptor %d (off=%u len=%u act=%u prev=%u buf=%u)\n",
++					i, iso[i].offset, iso[i].length, act,
++					prev_end, urb->transfer_buffer_length);
++				kfree(buff);
++				goto err_proto;
++			}
++		} else {
++			off = iso[i].offset;
++			len = iso[i].length;
++			act = iso[i].actual_length;
++			if (off < prev_end ||
++			    off > urb->transfer_buffer_length ||
++			    len > urb->transfer_buffer_length - off ||
++			    act > len) {
++				dev_err(&urb->dev->dev,
++					"invalid iso descriptor %d (off=%u len=%u act=%u prev=%u buf=%u)\n",
++					i, off, len, act, prev_end,
++					urb->transfer_buffer_length);
++				kfree(buff);
++				goto err_proto;
++			}
++		}
++		prev_end = off + act;
++		total_length += act;
+ 	}
+ 
+-	kfree(buff);
+-
+ 	if (total_length != urb->actual_length) {
+ 		dev_err(&urb->dev->dev,
+-			"total length of iso packets %d not equal to actual length of buffer %d\n",
++			"total length of iso packets %llu not equal to actual length of buffer %u\n",
+ 			total_length, urb->actual_length);
++		kfree(buff);
++		goto err_proto;
++	}
+ 
+-		if (ud->side == USBIP_STUB || ud->side == USBIP_VUDC)
+-			usbip_event_add(ud, SDEV_EVENT_ERROR_TCP);
+-		else
+-			usbip_event_add(ud, VDEV_EVENT_ERROR_TCP);
+-
+-		return -EPIPE;
++	for (i = 0; i < np; i++) {
++		if (ud->side == USBIP_VHCI) {
++			urb->iso_frame_desc[i].status = iso[i].status;
++			urb->iso_frame_desc[i].actual_length = iso[i].actual_length;
++		} else {
++			usbip_pack_iso(&iso[i], &urb->iso_frame_desc[i], 0);
++		}
+ 	}
+ 
++	kfree(buff);
+ 	return ret;
++
++err_proto:
++	urb->actual_length = 0;
++	if (ud->side == USBIP_STUB || ud->side == USBIP_VUDC)
++		usbip_event_add(ud, SDEV_EVENT_ERROR_TCP);
++	else
++		usbip_event_add(ud, VDEV_EVENT_ERROR_TCP);
++
++	return -EPIPE;
+ }
+ EXPORT_SYMBOL_GPL(usbip_recv_iso);
+ 
+@@ -741,31 +784,63 @@ void usbip_pad_iso(struct usbip_device *ud, struct urb *urb)
+ {
+ 	int np = urb->number_of_packets;
+ 	int i;
+-	int actualoffset = urb->actual_length;
++	u32 actualoffset = urb->actual_length;
++	u32 prev_end = 0;
++	u64 total = 0;
+ 
+-	if (!usb_pipeisoc(urb->pipe))
++	if (!usb_pipeisoc(urb->pipe) || !usb_pipein(urb->pipe))
+ 		return;
+ 
+ 	/* if no packets or length of data is 0, then nothing to unpack */
+-	if (np == 0 || urb->actual_length == 0)
++	if (np <= 0 || urb->actual_length == 0)
+ 		return;
+ 
+-	/*
+-	 * if actual_length is transfer_buffer_length then no padding is
+-	 * present.
+-	 */
+-	if (urb->actual_length == urb->transfer_buffer_length)
++	if (!urb->transfer_buffer ||
++	    urb->actual_length > urb->transfer_buffer_length) {
++		urb->actual_length = 0;
++		urb->status = -EPROTO;
++		usbip_event_add(ud, VDEV_EVENT_ERROR_TCP);
++		return;
++	}
++
++	for (i = 0; i < np; i++) {
++		u32 off = urb->iso_frame_desc[i].offset;
++		u32 len = urb->iso_frame_desc[i].actual_length;
++
++		if (off < prev_end || off > urb->transfer_buffer_length ||
++		    len > urb->transfer_buffer_length - off) {
++			dev_err(&urb->dev->dev,
++				"invalid iso pad bounds %d (off=%u len=%u prev=%u buf=%u)\n",
++				i, off, len, prev_end,
++				urb->transfer_buffer_length);
++			urb->actual_length = 0;
++			urb->status = -EPROTO;
++			usbip_event_add(ud, VDEV_EVENT_ERROR_TCP);
++			return;
++		}
++		prev_end = off + len;
++		total += len;
++	}
++
++	if (total != urb->actual_length) {
++		urb->actual_length = 0;
++		urb->status = -EPROTO;
++		usbip_event_add(ud, VDEV_EVENT_ERROR_TCP);
+ 		return;
++	}
+ 
+ 	/*
+-	 * loop over all packets from last to first (to prevent overwriting
+-	 * memory when padding) and move them into the proper place
++	 * loop over all packets from last to first (including packet 0 when
++	 * offset > 0) and move compacted payloads into place.
+ 	 */
+-	for (i = np-1; i > 0; i--) {
+-		actualoffset -= urb->iso_frame_desc[i].actual_length;
+-		memmove(urb->transfer_buffer + urb->iso_frame_desc[i].offset,
+-			urb->transfer_buffer + actualoffset,
+-			urb->iso_frame_desc[i].actual_length);
++	for (i = np - 1; i >= 0; i--) {
++		u32 len = urb->iso_frame_desc[i].actual_length;
++		u32 off = urb->iso_frame_desc[i].offset;
++
++		actualoffset -= len;
++		if (len > 0 && off != actualoffset)
++			memmove(urb->transfer_buffer + off,
++				urb->transfer_buffer + actualoffset, len);
+ 	}
+ }
+ EXPORT_SYMBOL_GPL(usbip_pad_iso);
+@@ -785,8 +860,20 @@ int usbip_recv_xbuff(struct usbip_device *ud, struct urb *urb)
+ 		if (usb_pipein(urb->pipe))
+ 			return 0;
+ 
++		if (urb->transfer_buffer_length > INT_MAX)
++			goto error;
++
+ 		size = urb->transfer_buffer_length;
+ 	} else {
++		/*
++		 * Validate actual_length using unsigned comparison before
++		 * pipe-direction return or int narrowing so values >= 2 GiB
++		 * and oversized OUT completions are rejected.
++		 */
++		if (urb->actual_length > urb->transfer_buffer_length ||
++		    urb->actual_length > INT_MAX)
++			goto error;
++
+ 		/* the direction of urb must be IN. */
+ 		if (usb_pipeout(urb->pipe))
+ 			return 0;
+@@ -795,13 +882,9 @@ int usbip_recv_xbuff(struct usbip_device *ud, struct urb *urb)
+ 	}
+ 
+ 	/* no need to recv xbuff */
+-	if (!(size > 0))
++	if (size == 0)
+ 		return 0;
+ 
+-	if (size > urb->transfer_buffer_length)
+-		/* should not happen, probably malicious packet */
+-		goto error;
+-
+ 	if (urb->num_sgs) {
+ 		copy = size;
+ 		for_each_sg(urb->sg, sg, urb->num_sgs, i) {
+@@ -836,6 +919,7 @@ int usbip_recv_xbuff(struct usbip_device *ud, struct urb *urb)
+ 	return ret;
+ 
+ error:
++	urb->actual_length = 0;
+ 	dev_err(&urb->dev->dev, "recv xbuf, %d\n", ret);
+ 	if (ud->side == USBIP_STUB || ud->side == USBIP_VUDC)
+ 		usbip_event_add(ud, SDEV_EVENT_ERROR_TCP);
+-- 
+2.43.0
+

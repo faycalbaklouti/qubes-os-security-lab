@@ -1,0 +1,155 @@
+From a08c6c45b63744de8598162d9536275fd742e9bf Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 03:51:07 +0000
+Subject: [PATCH] xen-netback: bound frontend xdp-headroom and snapshot per-SKB
+ RX headroom
+
+Reject frontend xdp-headroom values exceeding XEN_PAGE_SIZE / 2 (or when
+provides_xdp_headroom is disabled) instead of clamping to 0x7fff.
+
+Snapshot vif->xdp_headroom once per SKB into XENVIF_RX_CB(skb)->xdp_headroom
+at enqueue time and use that exact per-SKB headroom in both
+xenvif_update_needed_slots() and xenvif_rx_next_skb() so live
+XenbusStateReconfiguring headroom updates can never cause xenvif_rx_skb()
+to overrun posted RX ring slots.
+
+Fixes: #11328
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/net/xen-netback/common.h |  1 +
+ drivers/net/xen-netback/rx.c     | 28 ++++++++++++++++++++++++----
+ drivers/net/xen-netback/xenbus.c | 20 ++++++++++++++++----
+ 3 files changed, 41 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/net/xen-netback/common.h b/drivers/net/xen-netback/common.h
+index 17421da13..554963718 100644
+--- a/drivers/net/xen-netback/common.h
++++ b/drivers/net/xen-netback/common.h
+@@ -332,6 +332,7 @@ struct xenvif {
+ struct xenvif_rx_cb {
+ 	unsigned long expires;
+ 	int meta_slots_used;
++	u16 xdp_headroom;
+ };
+ 
+ #define XENVIF_RX_CB(skb) ((struct xenvif_rx_cb *)(skb)->cb)
+diff --git a/drivers/net/xen-netback/rx.c b/drivers/net/xen-netback/rx.c
+index 0ba754ebc..6735c3c07 100644
+--- a/drivers/net/xen-netback/rx.c
++++ b/drivers/net/xen-netback/rx.c
+@@ -45,9 +45,16 @@ static void xenvif_update_needed_slots(struct xenvif_queue *queue,
+ 	unsigned int needed = 0;
+ 
+ 	if (skb) {
+-		needed = DIV_ROUND_UP(skb->len, XEN_PAGE_SIZE);
++		unsigned int headroom = XENVIF_RX_CB(skb)->xdp_headroom;
++
++		if (unlikely(headroom >= XEN_PAGE_SIZE))
++			headroom = 0;
++
++		needed = DIV_ROUND_UP(skb->len, XEN_PAGE_SIZE - headroom);
+ 		if (skb_is_gso(skb))
+ 			needed++;
++		if (headroom)
++			needed++;
+ 		if (skb->sw_hash)
+ 			needed++;
+ 	}
+@@ -95,6 +102,14 @@ bool xenvif_rx_queue_tail(struct xenvif_queue *queue, struct sk_buff *skb)
+ 		netif_tx_stop_queue(netdev_get_tx_queue(dev, queue->id));
+ 		ret = false;
+ 	} else {
++		u16 headroom = READ_ONCE(queue->vif->xdp_headroom);
++
++		BUILD_BUG_ON(sizeof(struct xenvif_rx_cb) >
++			     sizeof_field(struct sk_buff, cb));
++		if (unlikely(headroom >= XEN_PAGE_SIZE))
++			headroom = 0;
++		XENVIF_RX_CB(skb)->xdp_headroom = headroom;
++
+ 		if (skb_queue_empty(&queue->rx_queue))
+ 			xenvif_update_needed_slots(queue, skb);
+ 
+@@ -247,6 +262,7 @@ struct xenvif_pkt_state {
+ 	struct xen_netif_extra_info extras[XEN_NETIF_EXTRA_TYPE_MAX - 1];
+ 	unsigned int extra_count;
+ 	unsigned int slot;
++	u16 xdp_headroom;
+ };
+ 
+ static void xenvif_rx_next_skb(struct xenvif_queue *queue,
+@@ -284,13 +300,17 @@ static void xenvif_rx_next_skb(struct xenvif_queue *queue,
+ 		pkt->extra_count++;
+ 	}
+ 
+-	if (queue->vif->xdp_headroom) {
++	pkt->xdp_headroom = XENVIF_RX_CB(skb)->xdp_headroom;
++	if (unlikely(pkt->xdp_headroom >= XEN_PAGE_SIZE))
++		pkt->xdp_headroom = 0;
++
++	if (pkt->xdp_headroom) {
+ 		struct xen_netif_extra_info *extra;
+ 
+ 		extra = &pkt->extras[XEN_NETIF_EXTRA_TYPE_XDP - 1];
+ 
+ 		memset(extra, 0, sizeof(struct xen_netif_extra_info));
+-		extra->u.xdp.headroom = queue->vif->xdp_headroom;
++		extra->u.xdp.headroom = pkt->xdp_headroom;
+ 		extra->type = XEN_NETIF_EXTRA_TYPE_XDP;
+ 		extra->flags = 0;
+ 
+@@ -395,7 +415,7 @@ static void xenvif_rx_data_slot(struct xenvif_queue *queue,
+ 				struct xen_netif_rx_request *req,
+ 				struct xen_netif_rx_response *rsp)
+ {
+-	unsigned int offset = queue->vif->xdp_headroom;
++	unsigned int offset = pkt->xdp_headroom;
+ 	unsigned int flags;
+ 
+ 	do {
+diff --git a/drivers/net/xen-netback/xenbus.c b/drivers/net/xen-netback/xenbus.c
+index e4405a6c6..e0e8cafd8 100644
+--- a/drivers/net/xen-netback/xenbus.c
++++ b/drivers/net/xen-netback/xenbus.c
+@@ -395,6 +395,8 @@ static void set_backend_state(struct backend_info *be,
+ 	}
+ }
+ 
++#define XEN_NETBK_MAX_XDP_HEADROOM	(XEN_PAGE_SIZE / 2)
++
+ static void read_xenbus_frontend_xdp(struct backend_info *be,
+ 				      struct xenbus_device *dev)
+ {
+@@ -402,15 +404,25 @@ static void read_xenbus_frontend_xdp(struct backend_info *be,
+ 	u16 headroom;
+ 	int err;
+ 
++	if (!provides_xdp_headroom) {
++		WRITE_ONCE(vif->xdp_headroom, 0);
++		return;
++	}
++
+ 	err = xenbus_scanf(XBT_NIL, dev->otherend,
+ 			   "xdp-headroom", "%hu", &headroom);
+ 	if (err != 1) {
+-		vif->xdp_headroom = 0;
++		WRITE_ONCE(vif->xdp_headroom, 0);
++		return;
++	}
++	if (headroom > XEN_NETBK_MAX_XDP_HEADROOM) {
++		xenbus_dev_error(dev, -EINVAL,
++				 "invalid xdp-headroom %u (max %lu)",
++				 headroom, XEN_NETBK_MAX_XDP_HEADROOM);
++		WRITE_ONCE(vif->xdp_headroom, 0);
+ 		return;
+ 	}
+-	if (headroom > XEN_NETIF_MAX_XDP_HEADROOM)
+-		headroom = XEN_NETIF_MAX_XDP_HEADROOM;
+-	vif->xdp_headroom = headroom;
++	WRITE_ONCE(vif->xdp_headroom, headroom);
+ }
+ 
+ /*
+-- 
+2.43.0
+

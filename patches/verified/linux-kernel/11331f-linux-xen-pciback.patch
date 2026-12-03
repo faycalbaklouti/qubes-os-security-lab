@@ -1,0 +1,89 @@
+From 16726d652d009602e6a114cbcb3e91c5481f2997 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:41:34 +0000
+Subject: [PATCH] xen-pciback: flush op_work before unbinding IRQ and break
+ disconnect spin
+
+Mark _PDEVF_disconnecting, mask evtchn_irq, and flush op_work before
+calling unbind_from_irqhandler() once (resetting evtchn_irq to
+INVALID_EVTCHN_IRQ) so in-flight xen_pcibk_do_op() never notifies a freed
+IRQ and a frontend holding _XEN_PCIF_active set cannot wedge xenwatch.
+
+Fixes: #11331
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/xen-pciback/pciback.h     |  2 ++
+ drivers/xen/xen-pciback/pciback_ops.c |  2 ++
+ drivers/xen/xen-pciback/xenbus.c      | 18 ++++++++++++------
+ 3 files changed, 16 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/xen/xen-pciback/pciback.h b/drivers/xen/xen-pciback/pciback.h
+index 4a9e0d87f..49959e3fc 100644
+--- a/drivers/xen/xen-pciback/pciback.h
++++ b/drivers/xen/xen-pciback/pciback.h
+@@ -30,6 +30,8 @@ struct pci_dev_entry {
+ #define PCIB_op_pending		(1<<(_PCIB_op_pending))
+ #define _EOI_pending		(2)
+ #define EOI_pending		(1<<(_EOI_pending))
++#define _PDEVF_disconnecting	(3)
++#define PDEVF_disconnecting	(1<<(_PDEVF_disconnecting))
+ 
+ struct xen_pcibk_device {
+ 	void *pci_dev_data;
+diff --git a/drivers/xen/xen-pciback/pciback_ops.c b/drivers/xen/xen-pciback/pciback_ops.c
+index 61b9a6960..fb433b938 100644
+--- a/drivers/xen/xen-pciback/pciback_ops.c
++++ b/drivers/xen/xen-pciback/pciback_ops.c
+@@ -279,6 +279,8 @@ int xen_pcibk_disable_msix(struct xen_pcibk_device *pdev,
+ 
+ static inline bool xen_pcibk_test_op_pending(struct xen_pcibk_device *pdev)
+ {
++	if (test_bit(_PDEVF_disconnecting, &pdev->flags))
++		return false;
+ 	return test_bit(_XEN_PCIF_active,
+ 			(unsigned long *)&pdev->sh_info->flags) &&
+ 	       !test_and_set_bit(_PDEVF_op_active, &pdev->flags);
+diff --git a/drivers/xen/xen-pciback/xenbus.c b/drivers/xen/xen-pciback/xenbus.c
+index 4bd1c7a89..6268ecef4 100644
+--- a/drivers/xen/xen-pciback/xenbus.c
++++ b/drivers/xen/xen-pciback/xenbus.c
+@@ -67,17 +67,22 @@ static struct xen_pcibk_device *alloc_pdev(struct xenbus_device *xdev)
+ static void xen_pcibk_disconnect(struct xen_pcibk_device *pdev)
+ {
+ 	mutex_lock(&pdev->dev_lock);
+-	/* Ensure the guest can't trigger our handler before removing devices */
++	set_bit(_PDEVF_disconnecting, &pdev->flags);
++	smp_mb__after_atomic();
++
++	/* Mask further events, drain op_work, then unbind evtchn_irq once */
++	if (pdev->evtchn_irq != INVALID_EVTCHN_IRQ)
++		disable_irq(pdev->evtchn_irq);
++
++	/* If the driver domain started an op, make sure we complete it
++	 * before unbinding the IRQ or releasing the shared memory */
++	flush_work(&pdev->op_work);
++
+ 	if (pdev->evtchn_irq != INVALID_EVTCHN_IRQ) {
+ 		unbind_from_irqhandler(pdev->evtchn_irq, pdev);
+ 		pdev->evtchn_irq = INVALID_EVTCHN_IRQ;
+ 	}
+ 
+-	/* If the driver domain started an op, make sure we complete it
+-	 * before releasing the shared memory */
+-
+-	flush_work(&pdev->op_work);
+-
+ 	if (pdev->sh_info != NULL) {
+ 		xenbus_unmap_ring_vfree(pdev->xdev, pdev->sh_info);
+ 		pdev->sh_info = NULL;
+@@ -122,6 +127,7 @@ static int xen_pcibk_do_attach(struct xen_pcibk_device *pdev, int gnt_ref,
+ 	}
+ 
+ 	pdev->sh_info = vaddr;
++	clear_bit(_PDEVF_disconnecting, &pdev->flags);
+ 
+ 	err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+ 		pdev->xdev, remote_evtchn, xen_pcibk_handle_event,
+-- 
+2.43.0
+

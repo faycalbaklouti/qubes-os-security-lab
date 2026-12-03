@@ -1,0 +1,144 @@
+From 84c732b5259da4ca051cd436ab788d11ebf16561 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:33:35 +0000
+Subject: [PATCH] xen-netback: serialize multicast list updates across
+ multi-queue NAPI
+
+Multi-queue xenvif interfaces run per-queue NAPI poll instances
+concurrently across CPUs, racing in xenvif_mcast_add() and
+xenvif_mcast_del() over vif->fe_mcast_addr and vif->fe_mcast_count.
+
+Add vif->fe_mcast_lock to serialize multicast additions, deletions, and
+teardown draining with spin_lock_bh()/spin_unlock_bh() while keeping
+xenvif_mcast_match() lockless under RCU.
+
+Fixes: #11328
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/net/xen-netback/common.h    |  1 +
+ drivers/net/xen-netback/interface.c |  1 +
+ drivers/net/xen-netback/netback.c   | 49 ++++++++++++++++++-----------
+ 3 files changed, 32 insertions(+), 19 deletions(-)
+
+diff --git a/drivers/net/xen-netback/common.h b/drivers/net/xen-netback/common.h
+index 17421da13..1eb165105 100644
+--- a/drivers/net/xen-netback/common.h
++++ b/drivers/net/xen-netback/common.h
+@@ -282,6 +282,7 @@ struct xenvif {
+ 	unsigned int     handle;
+ 
+ 	u8               fe_dev_addr[6];
++	spinlock_t       fe_mcast_lock;
+ 	struct list_head fe_mcast_addr;
+ 	unsigned int     fe_mcast_count;
+ 
+diff --git a/drivers/net/xen-netback/interface.c b/drivers/net/xen-netback/interface.c
+index b233834ec..565adcb52 100644
+--- a/drivers/net/xen-netback/interface.c
++++ b/drivers/net/xen-netback/interface.c
+@@ -522,6 +522,7 @@ struct xenvif *xenvif_alloc(struct device *parent, domid_t domid,
+ 	vif->xdp_headroom = 0;
+ 
+ 	spin_lock_init(&vif->lock);
++	spin_lock_init(&vif->fe_mcast_lock);
+ 	INIT_LIST_HEAD(&vif->fe_mcast_addr);
+ 
+ 	dev->netdev_ops	= &xenvif_netdev_ops;
+diff --git a/drivers/net/xen-netback/netback.c b/drivers/net/xen-netback/netback.c
+index e3f126897..28ac365c7 100644
+--- a/drivers/net/xen-netback/netback.c
++++ b/drivers/net/xen-netback/netback.c
+@@ -839,16 +839,16 @@ static bool tx_credit_exceeded(struct xenvif_queue *queue, unsigned size)
+ 	return false;
+ }
+ 
+-/* No locking is required in xenvif_mcast_add/del() as they are
+- * only ever invoked from NAPI poll. An RCU list is used because
+- * xenvif_mcast_match() is called asynchronously, during start_xmit.
++/* Multi-queue VIFs run independent NAPI instances concurrently across CPUs,
++ * so xenvif_mcast_add/del/free() serialize updates with fe_mcast_lock while
++ * xenvif_mcast_match() traverses fe_mcast_addr locklessly under RCU.
+  */
+ 
+ static int xenvif_mcast_add(struct xenvif *vif, const u8 *addr)
+ {
+ 	struct xenvif_mcast_addr *mcast;
+ 
+-	if (vif->fe_mcast_count == XEN_NETBK_MCAST_MAX) {
++	if (READ_ONCE(vif->fe_mcast_count) >= XEN_NETBK_MCAST_MAX) {
+ 		if (net_ratelimit())
+ 			netdev_err(vif->dev,
+ 				   "Too many multicast addresses\n");
+@@ -860,8 +860,19 @@ static int xenvif_mcast_add(struct xenvif *vif, const u8 *addr)
+ 		return -ENOMEM;
+ 
+ 	ether_addr_copy(mcast->addr, addr);
++
++	spin_lock_bh(&vif->fe_mcast_lock);
++	if (vif->fe_mcast_count >= XEN_NETBK_MCAST_MAX) {
++		spin_unlock_bh(&vif->fe_mcast_lock);
++		kfree(mcast);
++		if (net_ratelimit())
++			netdev_err(vif->dev,
++				   "Too many multicast addresses\n");
++		return -ENOSPC;
++	}
+ 	list_add_tail_rcu(&mcast->entry, &vif->fe_mcast_addr);
+-	vif->fe_mcast_count++;
++	WRITE_ONCE(vif->fe_mcast_count, vif->fe_mcast_count + 1);
++	spin_unlock_bh(&vif->fe_mcast_lock);
+ 
+ 	return 0;
+ }
+@@ -870,14 +881,18 @@ static void xenvif_mcast_del(struct xenvif *vif, const u8 *addr)
+ {
+ 	struct xenvif_mcast_addr *mcast;
+ 
+-	list_for_each_entry_rcu(mcast, &vif->fe_mcast_addr, entry) {
++	spin_lock_bh(&vif->fe_mcast_lock);
++	list_for_each_entry_rcu(mcast, &vif->fe_mcast_addr, entry,
++				lockdep_is_held(&vif->fe_mcast_lock)) {
+ 		if (ether_addr_equal(addr, mcast->addr)) {
+-			--vif->fe_mcast_count;
++			WRITE_ONCE(vif->fe_mcast_count,
++				   vif->fe_mcast_count - 1);
+ 			list_del_rcu(&mcast->entry);
+ 			kfree_rcu(mcast, rcu);
+ 			break;
+ 		}
+ 	}
++	spin_unlock_bh(&vif->fe_mcast_lock);
+ }
+ 
+ bool xenvif_mcast_match(struct xenvif *vif, const u8 *addr)
+@@ -898,19 +913,15 @@ bool xenvif_mcast_match(struct xenvif *vif, const u8 *addr)
+ 
+ void xenvif_mcast_addr_list_free(struct xenvif *vif)
+ {
+-	/* No need for locking or RCU here. NAPI poll and TX queue
+-	 * are stopped.
+-	 */
+-	while (!list_empty(&vif->fe_mcast_addr)) {
+-		struct xenvif_mcast_addr *mcast;
+-
+-		mcast = list_first_entry(&vif->fe_mcast_addr,
+-					 struct xenvif_mcast_addr,
+-					 entry);
+-		--vif->fe_mcast_count;
+-		list_del(&mcast->entry);
+-		kfree(mcast);
++	struct xenvif_mcast_addr *mcast, *n;
++
++	spin_lock_bh(&vif->fe_mcast_lock);
++	list_for_each_entry_safe(mcast, n, &vif->fe_mcast_addr, entry) {
++		list_del_rcu(&mcast->entry);
++		kfree_rcu(mcast, rcu);
+ 	}
++	WRITE_ONCE(vif->fe_mcast_count, 0);
++	spin_unlock_bh(&vif->fe_mcast_lock);
+ }
+ 
+ static void xenvif_tx_build_gops(struct xenvif_queue *queue,
+-- 
+2.43.0
+

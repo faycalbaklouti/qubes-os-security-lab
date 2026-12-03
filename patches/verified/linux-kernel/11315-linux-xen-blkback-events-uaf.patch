@@ -1,0 +1,144 @@
+From c5b7d1c076cc4972379948f5027dd222fb7292c4 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:33:31 +0000
+Subject: [PATCH] xen/blkback, xen/events: pin xenbus_device across IRQ and
+ deferred blkif teardown
+
+Hold a struct device reference on info->u.interdomain in events_base.c
+(released in delayed_free_irq() after the RCU grace period) while preserving
+and balancing the reference across rebind_evtchn_irq(), and hold a struct
+device reference on backend_info->dev in xen-blkback (released in
+xen_blkif_free() after xen_blkif_disconnect() finishes, or in
+xen_blkbk_remove() when blkif allocation failed).
+
+Leaving XenbusStateUnknown calling device_unregister() ensures destroyed
+guest block devices clean up completely with refcount reaching zero once
+in-flight BIOs and RCU IRQ teardown finish.
+
+Fixes: #11315
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/block/xen-blkback/xenbus.c | 16 +++++++++++++---
+ drivers/xen/events/events_base.c   | 22 +++++++++++++++++++---
+ 2 files changed, 32 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/block/xen-blkback/xenbus.c b/drivers/block/xen-blkback/xenbus.c
+index 628611ff4..8ad133708 100644
+--- a/drivers/block/xen-blkback/xenbus.c
++++ b/drivers/block/xen-blkback/xenbus.c
+@@ -360,10 +360,13 @@ static int xen_blkif_disconnect(struct xen_blkif *blkif)
+ 
+ static void xen_blkif_free(struct xen_blkif *blkif)
+ {
++	struct xenbus_device *dev = blkif->be->dev;
++
+ 	WARN_ON(xen_blkif_disconnect(blkif));
+ 	xen_vbd_free(&blkif->vbd);
+ 	kfree(blkif->be->mode);
+ 	kfree(blkif->be);
++	put_device(&dev->dev);
+ 
+ 	/* Make sure everything is drained before shutting down */
+ 	kmem_cache_free(xen_blkif_cachep, blkif);
+@@ -548,6 +551,9 @@ static void xen_blkbk_remove(struct xenbus_device *dev)
+ 
+ 	pr_debug("%s %p %d\n", __func__, dev, dev->otherend_id);
+ 
++	if (!be)
++		return;
++
+ 	if (be->major || be->minor)
+ 		xenvbd_sysfs_delif(dev);
+ 
+@@ -564,6 +570,9 @@ static void xen_blkbk_remove(struct xenbus_device *dev)
+ 
+ 		/* Put the reference we set in xen_blkif_alloc(). */
+ 		xen_blkif_put(be->blkif);
++	} else {
++		put_device(&dev->dev);
++		kfree(be);
+ 	}
+ }
+ 
+@@ -658,6 +667,7 @@ static int xen_blkbk_probe(struct xenbus_device *dev,
+ 		return -ENOMEM;
+ 	}
+ 	be->dev = dev;
++	get_device(&dev->dev);
+ 	dev_set_drvdata(&dev->dev, be);
+ 
+ 	be->blkif = xen_blkif_alloc(dev->otherend_id);
+@@ -668,6 +678,9 @@ static int xen_blkbk_probe(struct xenbus_device *dev,
+ 		goto fail;
+ 	}
+ 
++	/* setup back pointer */
++	be->blkif->be = be;
++
+ 	err = xenbus_printf(XBT_NIL, dev->nodename,
+ 			    "feature-max-indirect-segments", "%u",
+ 			    MAX_INDIRECT_SEGMENTS);
+@@ -682,9 +695,6 @@ static int xen_blkbk_probe(struct xenbus_device *dev,
+ 	if (err)
+ 		pr_warn("Error writing multi-queue-max-queues\n");
+ 
+-	/* setup back pointer */
+-	be->blkif->be = be;
+-
+ 	err = xenbus_watch_pathfmt(dev, &be->backend_watch, NULL,
+ 				   backend_changed,
+ 				   "%s/%s", dev->nodename, "physical-device");
+diff --git a/drivers/xen/events/events_base.c b/drivers/xen/events/events_base.c
+index 4aef7d21c..100ececa2 100644
+--- a/drivers/xen/events/events_base.c
++++ b/drivers/xen/events/events_base.c
+@@ -316,6 +316,9 @@ static void delayed_free_irq(struct work_struct *work)
+ 					     rwork);
+ 	unsigned int irq = info->irq;
+ 
++	if (info->type == IRQT_EVTCHN && info->u.interdomain)
++		put_device(&info->u.interdomain->dev);
++
+ 	/* Remove the info pointer only now, with no potential users left. */
+ 	set_info_for_irq(irq, NULL);
+ 
+@@ -353,12 +356,23 @@ static int xen_irq_info_evtchn_setup(struct irq_info *info,
+ 				     evtchn_port_t evtchn,
+ 				     struct xenbus_device *dev)
+ {
++	struct xenbus_device *old_dev = (info->type == IRQT_EVTCHN) ?
++					info->u.interdomain : NULL;
+ 	int ret;
+ 
+ 	ret = xen_irq_info_common_setup(info, IRQT_EVTCHN, evtchn, 0);
+-	info->u.interdomain = dev;
+-	if (dev)
++	if (ret < 0)
++		return ret;
++
++	if (dev) {
++		get_device(&dev->dev);
+ 		atomic_inc(&dev->event_channels);
++	}
++	info->u.interdomain = dev;
++	if (old_dev) {
++		atomic_dec(&old_dev->event_channels);
++		put_device(&old_dev->dev);
++	}
+ 
+ 	return ret;
+ }
+@@ -1760,7 +1774,9 @@ void rebind_evtchn_irq(evtchn_port_t evtchn, int irq)
+ 	BUG_ON(info->type == IRQT_UNBOUND);
+ 
+ 	info->irq = irq;
+-	(void)xen_irq_info_evtchn_setup(info, evtchn, NULL);
++	(void)xen_irq_info_evtchn_setup(info, evtchn,
++					info->type == IRQT_EVTCHN ?
++					info->u.interdomain : NULL);
+ 
+ 	mutex_unlock(&irq_mapping_update_lock);
+ 
+-- 
+2.43.0
+

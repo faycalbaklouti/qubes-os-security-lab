@@ -1,0 +1,118 @@
+From a91622d029592c31ab6e264c0b9a0dcab2f11243 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:37:30 +0000
+Subject: [PATCH] xen-netfront: eliminate RX continuation double-fetch and
+ enforce XDP bounds
+
+Cache the single-fetched and validated continuation-slot rx->offset and
+rx->status in nskb->frags[0] during xennet_get_responses() instead of
+re-reading the shared ring in xennet_fill_frags().
+
+For XDP, enforce slots == 1, headroom >= XDP_PACKET_HEADROOM, and reserved
+skb_shared_info tailroom so multislot final fragments never enter
+xennet_run_xdp() and XDP frame conversion preserves tailroom invariants.
+
+Fixes: #11329
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/net/xen-netfront.c | 28 ++++++++++++++++++----------
+ 1 file changed, 18 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/net/xen-netfront.c b/drivers/net/xen-netfront.c
+index 06e18618a..a94a9f85f 100644
+--- a/drivers/net/xen-netfront.c
++++ b/drivers/net/xen-netfront.c
+@@ -973,9 +973,8 @@ static u32 xennet_run_xdp(struct netfront_queue *queue, struct page *pdata,
+ 	u32 act;
+ 	int err;
+ 
+-	xdp_init_buff(xdp, XEN_PAGE_SIZE - XDP_PACKET_HEADROOM,
+-		      &queue->xdp_rxq);
+-	xdp_prepare_buff(xdp, page_address(pdata), XDP_PACKET_HEADROOM,
++	xdp_init_buff(xdp, XEN_PAGE_SIZE, &queue->xdp_rxq);
++	xdp_prepare_buff(xdp, page_address(pdata), rx->offset,
+ 			 len, false);
+ 
+ 	act = bpf_prog_run_xdp(prog, xdp);
+@@ -1004,6 +1003,9 @@ static u32 xennet_run_xdp(struct netfront_queue *queue, struct page *pdata,
+ 		}
+ 		break;
+ 	case XDP_PASS:
++		rx->offset = xdp->data - xdp->data_hard_start;
++		rx->status = xdp->data_end - xdp->data;
++		break;
+ 	case XDP_DROP:
+ 		break;
+ 
+@@ -1086,7 +1088,10 @@ static int xennet_get_responses(struct netfront_queue *queue,
+ 		rcu_read_lock();
+ 		xdp_prog = rcu_dereference(queue->xdp_prog);
+ 		if (xdp_prog) {
+-			if (!(rx->flags & XEN_NETRXF_more_data)) {
++			if (slots == 1 && !(rx->flags & XEN_NETRXF_more_data) &&
++			    rx->offset >= XDP_PACKET_HEADROOM &&
++			    (u32)rx->offset + (u32)rx->status <=
++			    XEN_PAGE_SIZE - SKB_DATA_ALIGN(sizeof(struct skb_shared_info))) {
+ 				/* currently only a single page contains data */
+ 				verdict = xennet_run_xdp(queue,
+ 							 skb_frag_page(&skb_shinfo(skb)->frags[0]),
+@@ -1094,12 +1099,14 @@ static int xennet_get_responses(struct netfront_queue *queue,
+ 				if (verdict != XDP_PASS)
+ 					err = -EINVAL;
+ 			} else {
+-				/* drop the frame */
++				/* drop multislot or out-of-bounds XDP frame */
+ 				err = -EINVAL;
+ 			}
+ 		}
+ 		rcu_read_unlock();
+ 
++		skb_frag_off_set(&skb_shinfo(skb)->frags[0], rx->offset);
++		skb_frag_size_set(&skb_shinfo(skb)->frags[0], rx->status);
+ 		__skb_queue_tail(list, skb);
+ 
+ next:
+@@ -1169,10 +1176,9 @@ static int xennet_fill_frags(struct netfront_queue *queue,
+ 	struct sk_buff *nskb;
+ 
+ 	while ((nskb = __skb_dequeue(list))) {
+-		struct xen_netif_rx_response rx;
+ 		skb_frag_t *nfrag = &skb_shinfo(nskb)->frags[0];
+ 
+-		RING_COPY_RESPONSE(&queue->rx, ++cons, &rx);
++		++cons;
+ 
+ 		if (skb_shinfo(skb)->nr_frags == MAX_SKB_FRAGS) {
+ 			unsigned int pull_to = NETFRONT_SKB_CB(skb)->pull_to;
+@@ -1189,7 +1195,8 @@ static int xennet_fill_frags(struct netfront_queue *queue,
+ 
+ 		skb_add_rx_frag(skb, skb_shinfo(skb)->nr_frags,
+ 				skb_frag_page(nfrag),
+-				rx.offset, rx.status, PAGE_SIZE);
++				skb_frag_off(nfrag), skb_frag_size(nfrag),
++				PAGE_SIZE);
+ 
+ 		skb_shinfo(nskb)->nr_frags = 0;
+ 		kfree_skb(nskb);
+@@ -1290,7 +1297,7 @@ static int xennet_poll(struct napi_struct *napi, int budget)
+ 	skb_queue_head_init(&errq);
+ 	skb_queue_head_init(&tmpq);
+ 
+-	rp = queue->rx.sring->rsp_prod;
++	rp = READ_ONCE(queue->rx.sring->rsp_prod);
+ 	if (RING_RESPONSE_PROD_OVERFLOW(&queue->rx, rp)) {
+ 		dev_alert(&dev->dev, "Illegal number of responses %u\n",
+ 			  rp - queue->rx.rsp_cons);
+@@ -1634,7 +1641,8 @@ static int talk_to_netback_xdp(struct netfront_info *np, int xdp)
+ static int xennet_xdp_set(struct net_device *dev, struct bpf_prog *prog,
+ 			  struct netlink_ext_ack *extack)
+ {
+-	unsigned long max_mtu = XEN_PAGE_SIZE - XDP_PACKET_HEADROOM;
++	unsigned long max_mtu = XEN_PAGE_SIZE - XDP_PACKET_HEADROOM -
++				SKB_DATA_ALIGN(sizeof(struct skb_shared_info));
+ 	struct netfront_info *np = netdev_priv(dev);
+ 	struct bpf_prog *old_prog;
+ 	unsigned int i, err;
+-- 
+2.43.0
+

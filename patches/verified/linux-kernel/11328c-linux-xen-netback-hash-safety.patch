@@ -1,0 +1,168 @@
+From f97d0e745ea670b23f948e583563aa8567df7133 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:33:36 +0000
+Subject: [PATCH] xen-netback: reset Toeplitz hash state on disconnect and
+ harden key/cache handling
+
+Unconditionally reset Toeplitz hash state and flush the flow hash cache in
+xenvif_disconnect_ctrl() after unbinding ctrl_irq so reconnecting without a
+control ring cannot retain active Toeplitz state and trip BUG_ON(cache.count)
+on a later reconnect.
+
+Also initialize hash.cache at VIF allocation, avoid page-straddling or
+partial overwrites in xenvif_set_hash_key() via a single-page bounce buffer,
+and handle runtime xenvif_hash_cache_size changes safely.
+
+Fixes: #11328
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/net/xen-netback/hash.c      | 55 ++++++++++++++++++-----------
+ drivers/net/xen-netback/interface.c |  3 +-
+ 2 files changed, 37 insertions(+), 21 deletions(-)
+
+diff --git a/drivers/net/xen-netback/hash.c b/drivers/net/xen-netback/hash.c
+index 45ddce35f..775c31494 100644
+--- a/drivers/net/xen-netback/hash.c
++++ b/drivers/net/xen-netback/hash.c
+@@ -35,10 +35,14 @@
+ static void xenvif_add_hash(struct xenvif *vif, const u8 *tag,
+ 			    unsigned int len, u32 val)
+ {
++	unsigned int max_size = READ_ONCE(xenvif_hash_cache_size);
+ 	struct xenvif_hash_cache_entry *new, *entry, *oldest;
+ 	unsigned long flags;
+ 	bool found;
+ 
++	if (!max_size || len > XEN_NETBK_HASH_TAG_SIZE)
++		return;
++
+ 	new = kmalloc(sizeof(*entry), GFP_ATOMIC);
+ 	if (!new)
+ 		return;
+@@ -65,7 +69,7 @@ static void xenvif_add_hash(struct xenvif *vif, const u8 *tag,
+ 		new->seq = atomic_inc_return(&vif->hash.cache.seq);
+ 		list_add_rcu(&new->link, &vif->hash.cache.list);
+ 
+-		if (++vif->hash.cache.count > xenvif_hash_cache_size) {
++		if (++vif->hash.cache.count > max_size && oldest) {
+ 			list_del_rcu(&oldest->link);
+ 			vif->hash.cache.count--;
+ 			kfree_rcu(oldest, rcu);
+@@ -98,7 +102,7 @@ static void xenvif_flush_hash(struct xenvif *vif)
+ 	struct xenvif_hash_cache_entry *entry, *n;
+ 	unsigned long flags;
+ 
+-	if (xenvif_hash_cache_size == 0)
++	if (!vif->hash.cache.list.next)
+ 		return;
+ 
+ 	spin_lock_irqsave(&vif->hash.cache.lock, flags);
+@@ -246,6 +250,9 @@ u32 xenvif_set_hash_alg(struct xenvif *vif, u32 alg)
+ {
+ 	switch (alg) {
+ 	case XEN_NETIF_CTRL_HASH_ALGORITHM_NONE:
++		vif->hash.flags = 0;
++		xenvif_flush_hash(vif);
++		break;
+ 	case XEN_NETIF_CTRL_HASH_ALGORITHM_TOEPLITZ:
+ 		break;
+ 
+@@ -289,30 +296,36 @@ u32 xenvif_set_hash_flags(struct xenvif *vif, u32 flags)
+ 
+ u32 xenvif_set_hash_key(struct xenvif *vif, u32 gref, u32 len)
+ {
+-	u8 *key = vif->hash.key;
+-	struct gnttab_copy copy_op = {
+-		.source.u.ref = gref,
+-		.source.domid = vif->domid,
+-		.dest.u.gmfn = virt_to_gfn(key),
+-		.dest.domid = DOMID_SELF,
+-		.dest.offset = xen_offset_in_page(key),
+-		.len = len,
+-		.flags = GNTCOPY_source_gref
+-	};
++	u8 *key_buf;
+ 
+ 	if (len > XEN_NETBK_MAX_HASH_KEY_SIZE)
+ 		return XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
+ 
+-	if (copy_op.len != 0) {
++	key_buf = kzalloc(XEN_NETBK_MAX_HASH_KEY_SIZE, GFP_ATOMIC);
++	if (!key_buf)
++		return XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
++
++	if (len != 0) {
++		struct gnttab_copy copy_op = {
++			.source.u.ref = gref,
++			.source.domid = vif->domid,
++			.dest.u.gmfn = virt_to_gfn(key_buf),
++			.dest.domid = DOMID_SELF,
++			.dest.offset = xen_offset_in_page(key_buf),
++			.len = len,
++			.flags = GNTCOPY_source_gref
++		};
++
+ 		gnttab_batch_copy(&copy_op, 1);
+ 
+-		if (copy_op.status != GNTST_okay)
++		if (copy_op.status != GNTST_okay) {
++			kfree_sensitive(key_buf);
+ 			return XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
++		}
+ 	}
+ 
+-	/* Clear any remaining key octets */
+-	if (len < XEN_NETBK_MAX_HASH_KEY_SIZE)
+-		memset(key + len, 0, XEN_NETBK_MAX_HASH_KEY_SIZE - len);
++	memcpy(vif->hash.key, key_buf, XEN_NETBK_MAX_HASH_KEY_SIZE);
++	kfree_sensitive(key_buf);
+ 
+ 	xenvif_flush_hash(vif);
+ 
+@@ -452,9 +465,6 @@ void xenvif_dump_hash_info(struct xenvif *vif, struct seq_file *m)
+ 
+ void xenvif_init_hash(struct xenvif *vif)
+ {
+-	if (xenvif_hash_cache_size == 0)
+-		return;
+-
+ 	BUG_ON(vif->hash.cache.count);
+ 
+ 	spin_lock_init(&vif->hash.cache.lock);
+@@ -464,4 +474,9 @@ void xenvif_init_hash(struct xenvif *vif)
+ void xenvif_deinit_hash(struct xenvif *vif)
+ {
+ 	xenvif_flush_hash(vif);
++	vif->hash.alg = XEN_NETIF_CTRL_HASH_ALGORITHM_NONE;
++	vif->hash.flags = 0;
++	vif->hash.size = 0;
++	vif->hash.mapping_sel = false;
++	memzero_explicit(vif->hash.key, sizeof(vif->hash.key));
+ }
+diff --git a/drivers/net/xen-netback/interface.c b/drivers/net/xen-netback/interface.c
+index b233834ec..bf2211725 100644
+--- a/drivers/net/xen-netback/interface.c
++++ b/drivers/net/xen-netback/interface.c
+@@ -512,6 +512,7 @@ struct xenvif *xenvif_alloc(struct device *parent, domid_t domid,
+ 	vif->ip_csum = 1;
+ 	vif->dev = dev;
+ 	vif->disabled = false;
++	xenvif_init_hash(vif);
+ 	vif->drain_timeout = msecs_to_jiffies(rx_drain_timeout_msecs);
+ 	vif->stall_timeout = msecs_to_jiffies(rx_stall_timeout_msecs);
+ 
+@@ -817,10 +818,10 @@ void xenvif_disconnect_data(struct xenvif *vif)
+ void xenvif_disconnect_ctrl(struct xenvif *vif)
+ {
+ 	if (vif->ctrl_irq) {
+-		xenvif_deinit_hash(vif);
+ 		unbind_from_irqhandler(vif->ctrl_irq, vif);
+ 		vif->ctrl_irq = 0;
+ 	}
++	xenvif_deinit_hash(vif);
+ 
+ 	if (vif->ctrl.sring) {
+ 		xenbus_unmap_ring_vfree(xenvif_to_xenbus_device(vif),
+-- 
+2.43.0
+

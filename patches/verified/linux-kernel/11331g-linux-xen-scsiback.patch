@@ -1,0 +1,140 @@
+From 9ea48291f3a599bc0c2b4a82aabb6fcdc94d91c3 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:41:34 +0000
+Subject: [PATCH] xen-scsiback: validate indirect SG segments, single-fetch
+ descriptors, and quiesce IRQ on disconnect
+
+Reject zero-length indirect SG segments and empty nr_segments before
+kmalloc_array()/sg_init_table(), snapshot shared-grant indirect segments via
+READ_ONCE() before bounds checking, avoid advancing i_seg past nr_sgl - 1 on
+the final SG element, and disable/drain info->irq before waiting for
+nr_unreplied_reqs == 0 in scsiback_disconnect().
+
+Fixes: #11331
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/xen-scsiback.c | 44 ++++++++++++++++++++++++++++----------
+ 1 file changed, 33 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/xen/xen-scsiback.c b/drivers/xen/xen-scsiback.c
+index 82a757d7f..7c413123a 100644
+--- a/drivers/xen/xen-scsiback.c
++++ b/drivers/xen/xen-scsiback.c
+@@ -97,6 +97,7 @@ struct vscsibk_info {
+ 	struct list_head v2p_entry_lists;
+ 
+ 	wait_queue_head_t waiting_to_free;
++	bool disconnecting;
+ 
+ 	struct gnttab_page_cache free_pages;
+ };
+@@ -526,11 +527,12 @@ static int scsiback_gnttab_data_map(struct vscsiif_request *ring_req,
+ 			return err;
+ 		nr_sgl = nr_segments;
+ 		nr_segments = 0;
+-		for (i = 0; i < nr_sgl; i++) {
++		for (i = 0; i < (int)nr_sgl; i++) {
+ 			n_segs = ring_req->seg[i].length /
+ 				 sizeof(struct scsiif_request_segment);
+-			if ((unsigned)ring_req->seg[i].offset +
+-			    (unsigned)ring_req->seg[i].length > PAGE_SIZE ||
++			if (!n_segs ||
++			    (unsigned int)ring_req->seg[i].offset +
++			    (unsigned int)ring_req->seg[i].length > PAGE_SIZE ||
+ 			    n_segs * sizeof(struct scsiif_request_segment) !=
+ 			    ring_req->seg[i].length)
+ 				return -EINVAL;
+@@ -542,6 +544,9 @@ static int scsiback_gnttab_data_map(struct vscsiif_request *ring_req,
+ 		}
+ 	}
+ 
++	if (!nr_segments)
++		return -EINVAL;
++
+ 	/* free of (sgl) in fast_flush_area() */
+ 	pending_req->sgl = kmalloc_array(nr_segments,
+ 					sizeof(struct scatterlist), GFP_KERNEL);
+@@ -564,7 +569,7 @@ static int scsiback_gnttab_data_map(struct vscsiif_request *ring_req,
+ 		if (err)
+ 			return err;
+ 	} else {
+-		for (i = 0; i < nr_sgl; i++) {
++		for (i = 0; i < (int)nr_sgl; i++) {
+ 			seg = (struct scsiif_request_segment *)(
+ 			      vaddr(pending_req, i) + ring_req->seg[i].offset);
+ 			n_segs = ring_req->seg[i].length /
+@@ -583,20 +588,26 @@ static int scsiback_gnttab_data_map(struct vscsiif_request *ring_req,
+ 	}
+ 
+ 	for_each_sg(pending_req->sgl, sg, nr_segments, i) {
+-		sg_set_page(sg, pg[i], seg->length, seg->offset);
+-		pending_req->data_len += seg->length;
++		struct scsiif_request_segment cur_seg = READ_ONCE(*seg);
++
++		if (cur_seg.offset >= PAGE_SIZE ||
++		    cur_seg.length > PAGE_SIZE ||
++		    (unsigned int)cur_seg.offset + cur_seg.length > PAGE_SIZE)
++			return -EINVAL;
++
++		sg_set_page(sg, pg[i], cur_seg.length, cur_seg.offset);
++		pending_req->data_len += cur_seg.length;
+ 		seg++;
+-		if (nr_sgl && (unsigned long)seg >= end_seg) {
++		if (nr_sgl && (unsigned int)(i + 1) < nr_segments &&
++		    (unsigned long)seg >= end_seg) {
+ 			i_seg++;
++			if (WARN_ON_ONCE((unsigned int)i_seg >= nr_sgl))
++				return -EINVAL;
+ 			end_seg = vaddr(pending_req, i_seg) +
+ 				  ring_req->seg[i_seg].offset;
+ 			seg = (struct scsiif_request_segment *)end_seg;
+ 			end_seg += ring_req->seg[i_seg].length;
+ 		}
+-		if (sg->offset >= PAGE_SIZE ||
+-		    sg->length > PAGE_SIZE ||
+-		    sg->offset + sg->length > PAGE_SIZE)
+-			return -EINVAL;
+ 	}
+ 
+ 	return 0;
+@@ -604,12 +615,19 @@ static int scsiback_gnttab_data_map(struct vscsiif_request *ring_req,
+ 
+ static void scsiback_disconnect(struct vscsibk_info *info)
+ {
++	if (!info->irq)
++		return;
++
++	WRITE_ONCE(info->disconnecting, true);
++	disable_irq(info->irq);
++
+ 	wait_event(info->waiting_to_free,
+ 		atomic_read(&info->nr_unreplied_reqs) == 0);
+ 
+ 	unbind_from_irqhandler(info->irq, info);
+ 	info->irq = 0;
+ 	xenbus_unmap_ring_vfree(info->dev, info->ring.sring);
++	info->ring.sring = NULL;
+ }
+ 
+ /*
+@@ -777,6 +795,9 @@ static int scsiback_do_cmd_fn(struct vscsibk_info *info,
+ 	rp = ring->sring->req_prod;
+ 	rmb();	/* guest system is accessing ring, too */
+ 
++	if (READ_ONCE(info->disconnecting))
++		return 0;
++
+ 	if (RING_REQUEST_PROD_OVERFLOW(ring, rp)) {
+ 		rc = ring->rsp_prod_pvt;
+ 		pr_warn("Dom%d provided bogus ring requests (%#x - %#x = %u). Halting ring processing\n",
+@@ -873,6 +894,7 @@ static int scsiback_init_sring(struct vscsibk_info *info, grant_ref_t ring_ref,
+ 
+ 	sring = (struct vscsiif_sring *)area;
+ 	BACK_RING_INIT(&info->ring, sring, PAGE_SIZE);
++	WRITE_ONCE(info->disconnecting, false);
+ 
+ 	err = bind_interdomain_evtchn_to_irq_lateeoi(info->dev, evtchn);
+ 	if (err < 0)
+-- 
+2.43.0
+

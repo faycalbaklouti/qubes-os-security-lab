@@ -1,0 +1,75 @@
+From 083dcf482ef251d89108ba94291f480c1858de99 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:41:33 +0000
+Subject: [PATCH] xen/privcmd: validate VMA geometry and roll back pages in
+ privcmd_ioctl_mmap_resource
+
+Require an unpopulated privcmd VMA whose start address and page count
+match kdata.addr and DIV_ROUND_UP_ULL(kdata.num, XEN_PFN_PER_PAGE), and roll
+back alloc_empty_pages() / vma->vm_private_data if XENMEM_acquire_resource
+fails so privcmd_close() never reads past a smaller pages[] array.
+
+Note: CONFIG_XEN_PRIVCMD_EVENTFD is disabled in Qubes kernel configs
+(# CONFIG_XEN_VIRTIO is not set) and is intentionally omitted here.
+
+Fixes: #11331
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/privcmd.c | 22 +++++++++++++++++-----
+ 1 file changed, 17 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/xen/privcmd.c b/drivers/xen/privcmd.c
+index fc2147367..a092800b6 100644
+--- a/drivers/xen/privcmd.c
++++ b/drivers/xen/privcmd.c
+@@ -783,7 +783,9 @@ static long privcmd_ioctl_mmap_resource(struct file *file,
+ 	mmap_write_lock(mm);
+ 
+ 	vma = find_vma(mm, kdata.addr);
+-	if (!vma || vma->vm_ops != &privcmd_vm_ops) {
++	if (!vma || vma->vm_ops != &privcmd_vm_ops || vma->vm_private_data ||
++	    kdata.addr != vma->vm_start || kdata.num > UINT_MAX ||
++	    DIV_ROUND_UP_ULL(kdata.num, XEN_PFN_PER_PAGE) != vma_pages(vma)) {
+ 		rc = -EINVAL;
+ 		goto out;
+ 	}
+@@ -822,11 +824,21 @@ static long privcmd_ioctl_mmap_resource(struct file *file,
+ 	rc = HYPERVISOR_memory_op(XENMEM_acquire_resource, &xdata);
+ 	xen_preemptible_hcall_end();
+ 
+-	if (rc)
++	if (rc) {
++		if (IS_ENABLED(CONFIG_XEN_AUTO_XLATE) && !xen_pv_domain()) {
++			unsigned int nr = DIV_ROUND_UP_ULL(kdata.num,
++							   XEN_PFN_PER_PAGE);
++
++			xen_free_unpopulated_pages(nr, vma->vm_private_data);
++			kvfree(vma->vm_private_data);
++		}
++		vma->vm_private_data = NULL;
+ 		goto out;
++	}
+ 
+ 	if (IS_ENABLED(CONFIG_XEN_AUTO_XLATE) && !xen_pv_domain()) {
+-		rc = xen_remap_vma_range(vma, kdata.addr, kdata.num << PAGE_SHIFT);
++		rc = xen_remap_vma_range(vma, kdata.addr,
++					 vma_pages(vma) << PAGE_SHIFT);
+ 	} else {
+ 		unsigned int domid =
+ 			(xdata.flags & XENMEM_rsrc_acq_caller_owned) ?
+@@ -841,10 +853,10 @@ static long privcmd_ioctl_mmap_resource(struct file *file,
+ 						 domid);
+ 		if (num < 0)
+ 			rc = num;
+-		else if (num != kdata.num) {
++		else if ((unsigned int)num != kdata.num) {
+ 			unsigned int i;
+ 
+-			for (i = 0; i < num; i++) {
++			for (i = 0; i < (unsigned int)num; i++) {
+ 				rc = errs[i];
+ 				if (rc < 0)
+ 					break;
+-- 
+2.43.0
+
