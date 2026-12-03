@@ -1,0 +1,71 @@
+From 9e2ff97f458071d423b313b5d23591e272f7ed4f Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:31:25 +0000
+Subject: [PATCH] gui-common/double-buffer: fix reconnect leak/stale state,
+ bounds, and zero-size memcpy
+
+1. Free any existing buffer and reset data_offset = 0 and data_count = 0 in
+   double_buffer_init() so GUI viewer reconnects do not leak the prior
+   allocation or retain stale queued byte counts/offsets.
+
+2. Reject negative or oversized (unsigned)size > BUFFER_SIZE_MAX before
+   size arithmetic in double_buffer_append().
+
+3. Return early when size == 0 and guard data_count > 0 before memcpy() so
+   zero-length flushes such as double_buffer_append(NULL, 0) never invoke
+   memcpy() with a NULL pointer (avoiding C99/UBSan nonnull-attribute
+   undefined behavior).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-common/double-buffer.c | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/gui-common/double-buffer.c b/gui-common/double-buffer.c
+index 1ee9a16..2df52ed 100644
+--- a/gui-common/double-buffer.c
++++ b/gui-common/double-buffer.c
+@@ -33,12 +33,15 @@ static int data_count;
+ #define BUFFER_SIZE_MAX 10000000
+ void double_buffer_init(void)
+ {
++    free(buffer);
+     buffer = malloc(BUFFER_SIZE_MIN);
+     if (!buffer) {
+         fprintf(stderr, "malloc");
+         exit(1);
+     }
+     buffer_size = BUFFER_SIZE_MIN;
++    data_offset = 0;
++    data_count = 0;
+ }
+ // We assume that the only common case when we need to enlarge the buffer
+ // is when we send a single large blob (after Ctrl-Shift-V).
+@@ -48,6 +51,13 @@ void double_buffer_init(void)
+ 
+ void double_buffer_append(char *buf, int size)
+ {
++    if ((unsigned)size > BUFFER_SIZE_MAX) {
++        fprintf(stderr, "double_buffer_append: req_size=%d\n", size);
++        exit(1);
++    }
++    if (size == 0) {
++        return;
++    }
+     if (size + data_offset + data_count > buffer_size) {
+         int newsize = data_count + size + BUFFER_SIZE_MIN;
+         char *newbuf;
+@@ -63,7 +73,9 @@ void double_buffer_append(char *buf, int size)
+             fprintf(stderr, "malloc");
+             exit(1);
+         }
+-        memcpy(newbuf, buffer + data_offset, data_count);
++        if (data_count > 0) {
++            memcpy(newbuf, buffer + data_offset, data_count);
++        }
+         free(buffer);
+         buffer = newbuf;
+         buffer_size = newsize;
+-- 
+2.43.0
+

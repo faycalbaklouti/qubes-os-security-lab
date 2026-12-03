@@ -1,0 +1,42 @@
+From 9157f644843b9a9605a9bd39cedbb40c2059d528 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:12:46 +0000
+Subject: [PATCH] x86/emul: call get_fpu() before emulating VEX/EVEX vcvtps2ph
+
+Both the EVEX (AVX512F) and VEX (F16C) branches of vcvtps2ph omit
+get_fpu() prior to executing stmxcsr/ldmxcsr and the instruction stub.
+When hardware CR0.TS is set (lazy-FPU mode or PV guest task switch),
+stmxcsr in the pre-stub assembly triggers an unhandled #NM exception in
+Ring -1, and omitting get_fpu() bypasses ops->get_fpu == NULL and guest
+XCR0/CR4.OSXSAVE/CR0 checks.
+
+Acquire get_fpu(X86EMUL_FPU_zmm) for EVEX and get_fpu(X86EMUL_FPU_ymm)
+for VEX before initializing the stub.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/x86_emulate/x86_emulate.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/xen/arch/x86/x86_emulate/x86_emulate.c b/xen/arch/x86/x86_emulate/x86_emulate.c
+index 09507c36..7e6a5c1a 100644
+--- a/xen/arch/x86/x86_emulate/x86_emulate.c
++++ b/xen/arch/x86/x86_emulate/x86_emulate.c
+@@ -7407,12 +7407,14 @@ x86_emulate(
+                                   X86_EXC_UD);
+             host_and_vcpu_must_have(avx512f);
+             avx512_vlen_check(false);
++            get_fpu(X86EMUL_FPU_zmm);
+             opc = init_evex(stub);
+         }
+         else
+         {
+             generate_exception_if(vex.w || vex.reg != 0xf, X86_EXC_UD);
+             host_and_vcpu_must_have(f16c);
++            get_fpu(X86EMUL_FPU_ymm);
+             opc = init_prefixes(stub);
+         }
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,191 @@
+From b4f9119173bda4f33d6fddc7c9d21c71f2ee0e5a Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:29:05 +0000
+Subject: [PATCH] hw/i386/xen: enforce physmap range containment, dirty_bitmap
+ capacity, and split offsets
+
+Fix three related defects in Xen HVM VRAM dirty-bitmap tracking:
+
+1. get_physmapping() previously checked only whether start_addr fell within
+   a XenPhysmap entry while ignoring size, accepting sections extending
+   past physmap->start_addr + physmap->size. Require full containment of
+   [aligned_start, start_addr + size).
+
+2. xen_sync_dirty_bitmap() allocated global dirty_bitmap once for the first
+   MemoryRegionSection synced without tracking its capacity. If a small
+   split sub-section synced first and a larger section of the same
+   framebuffer synced later, xen_track_dirty_vram() overflowed dirty_bitmap.
+   Track dirty_bitmap_size and reallocate when bitmap_size grows, zeroing
+   trailing bits on smaller syncs.
+
+3. For split framebuffer sub-ranges (start_addr > physmap->start_addr),
+   compute offset = start_addr - physmap->start_addr and clamp page_idx <
+   npages so memory_region_set_dirty() marks the exact sub-range rather
+   than offset 0 or past the end of the section.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/i386/xen/xen-hvm.c | 76 +++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 62 insertions(+), 14 deletions(-)
+
+diff --git a/hw/i386/xen/xen-hvm.c b/hw/i386/xen/xen-hvm.c
+index 3291c177d..763aeae05 100644
+--- a/hw/i386/xen/xen-hvm.c
++++ b/hw/i386/xen/xen-hvm.c
+@@ -60,6 +60,7 @@ static QLIST_HEAD(, XenPhysmap) xen_physmap;
+ static const XenPhysmap *log_for_dirtybit;
+ /* Buffer used by xen_sync_dirty_bitmap */
+ static unsigned long *dirty_bitmap;
++static size_t dirty_bitmap_size;
+ static Notifier suspend;
+ static Notifier wakeup;
+ 
+@@ -179,11 +180,17 @@ static XenPhysmap *get_physmapping(hwaddr start_addr, ram_addr_t size,
+                                    int page_mask)
+ {
+     XenPhysmap *physmap = NULL;
++    hwaddr aligned_start = start_addr & (hwaddr)page_mask;
++    hwaddr end_addr;
+ 
+-    start_addr &= page_mask;
++    if (size == 0 || start_addr + size < start_addr) {
++        return NULL;
++    }
++    end_addr = start_addr + size;
+ 
+     QLIST_FOREACH(physmap, &xen_physmap, list) {
+-        if (range_covers_byte(physmap->start_addr, physmap->size, start_addr)) {
++        if (aligned_start >= physmap->start_addr &&
++            end_addr <= physmap->start_addr + physmap->size) {
+             return physmap;
+         }
+     }
+@@ -310,6 +317,8 @@ go_physmap:
+                      " to GFN %"HWADDR_PRIx" failed: %s",
+                      nr_pages, pfn, start_gpfn, strerror(saved_errno));
+         errno = saved_errno;
++        QLIST_REMOVE(physmap, list);
++        g_free(physmap);
+         return -1;
+     }
+ 
+@@ -366,6 +375,7 @@ static int xen_remove_from_physmap(XenIOState *state,
+         log_for_dirtybit = NULL;
+         g_free(dirty_bitmap);
+         dirty_bitmap = NULL;
++        dirty_bitmap_size = 0;
+     }
+     g_free(physmap);
+ 
+@@ -379,26 +389,51 @@ static void xen_sync_dirty_bitmap(XenIOState *state,
+     unsigned target_page_bits = qemu_target_page_bits();
+     int page_size = qemu_target_page_size();
+     int page_mask = -page_size;
+-    hwaddr npages = size >> target_page_bits;
++    hwaddr aligned_start, end_addr, offset, npages;
+     const int width = sizeof(unsigned long) * 8;
+-    size_t bitmap_size = DIV_ROUND_UP(npages, width);
+-    int rc, i, j;
++    size_t bitmap_size, i;
++    int rc, j;
+     const XenPhysmap *physmap = NULL;
+ 
++    if (size == 0 || start_addr + size < start_addr) {
++        return;
++    }
++    aligned_start = start_addr & (hwaddr)page_mask;
++    end_addr = ROUND_UP(start_addr + size, page_size);
++    if (end_addr < aligned_start) {
++        return;
++    }
++    start_addr = aligned_start;
++    size = end_addr - aligned_start;
++
+     physmap = get_physmapping(start_addr, size, page_mask);
+     if (physmap == NULL) {
+         /* not handled */
+         return;
+     }
+ 
++    offset = start_addr - physmap->start_addr;
++    npages = size >> target_page_bits;
++    bitmap_size = DIV_ROUND_UP(npages, width);
++    if (bitmap_size == 0) {
++        return;
++    }
++
+     if (log_for_dirtybit == NULL) {
+         log_for_dirtybit = physmap;
+-        dirty_bitmap = g_new(unsigned long, bitmap_size);
+     } else if (log_for_dirtybit != physmap) {
+         /* Only one range for dirty bitmap can be tracked. */
+         return;
+     }
+ 
++    if (dirty_bitmap == NULL || bitmap_size > dirty_bitmap_size) {
++        g_free(dirty_bitmap);
++        dirty_bitmap = g_new0(unsigned long, bitmap_size);
++        dirty_bitmap_size = bitmap_size;
++    } else {
++        dirty_bitmap[bitmap_size - 1] = 0;
++    }
++
+     rc = xen_track_dirty_vram(xen_domid, start_addr >> target_page_bits,
+                               npages, dirty_bitmap);
+     if (rc < 0) {
+@@ -406,7 +441,7 @@ static void xen_sync_dirty_bitmap(XenIOState *state,
+ #define ENODATA  ENOENT
+ #endif
+         if (errno == ENODATA) {
+-            memory_region_set_dirty(framebuffer, 0, size);
++            memory_region_set_dirty(framebuffer, offset, size);
+             DPRINTF("xen: track_dirty_vram failed (0x" HWADDR_FMT_plx
+                     ", 0x" HWADDR_FMT_plx "): %s\n",
+                     start_addr, start_addr + size, strerror(errno));
+@@ -417,11 +452,16 @@ static void xen_sync_dirty_bitmap(XenIOState *state,
+     for (i = 0; i < bitmap_size; i++) {
+         unsigned long map = dirty_bitmap[i];
+         while (map != 0) {
++            hwaddr page_idx;
+             j = ctzl(map);
+             map &= ~(1ul << j);
++            page_idx = (hwaddr)i * width + j;
++            if (page_idx >= npages) {
++                break;
++            }
+             memory_region_set_dirty(framebuffer,
+-                                    (i * width + j) * page_size, page_size);
+-        };
++                                    offset + page_idx * page_size, page_size);
++        }
+     }
+ }
+ 
+@@ -441,11 +481,19 @@ static void xen_log_stop(MemoryListener *listener, MemoryRegionSection *section,
+                          int old, int new)
+ {
+     if (old & ~new & (1 << DIRTY_MEMORY_VGA)) {
+-        log_for_dirtybit = NULL;
+-        g_free(dirty_bitmap);
+-        dirty_bitmap = NULL;
+-        /* Disable dirty bit tracking */
+-        xen_track_dirty_vram(xen_domid, 0, 0, NULL);
++        int page_size = qemu_target_page_size();
++        const XenPhysmap *physmap = get_physmapping(
++            section->offset_within_address_space,
++            int128_get64(section->size), -page_size);
++
++        if (log_for_dirtybit != NULL && physmap == log_for_dirtybit) {
++            log_for_dirtybit = NULL;
++            g_free(dirty_bitmap);
++            dirty_bitmap = NULL;
++            dirty_bitmap_size = 0;
++            /* Disable dirty bit tracking */
++            xen_track_dirty_vram(xen_domid, 0, 0, NULL);
++        }
+     }
+ }
+ 
+-- 
+2.43.0
+

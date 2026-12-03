@@ -1,0 +1,49 @@
+From 0ea1919614eabc9b5e55fe872e5bc94f7524583a Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:12:46 +0000
+Subject: [PATCH] x86/hvm/gnttab: validate RO vs RW grant type in
+ replace_grant_p2m_mapping()
+
+replace_grant_p2m_mapping() checks only p2m_is_grant(type) and mfn_eq(),
+omitting verification that the P2M entry type (p2m_grant_map_ro vs
+p2m_grant_map_rw) matches the GNTMAP_readonly flag of the grant handle
+being unmapped.
+
+An HVM/PVH guest that maps a writable grant both RW (at G1) and RO (at G2)
+can unmap the RW handle while passing G2 as host_addr, removing the RO P2M
+entry while dropping PGT_writable_page and GTF_writing and leaving the
+hardware-writable p2m_grant_map_rw mapping at G1 intact.
+
+Require the P2M entry type to match the expected RO/RW grant type derived
+from flags.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/hvm/grant_table.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/xen/arch/x86/hvm/grant_table.c b/xen/arch/x86/hvm/grant_table.c
+index afe449d8..fdbe8d30 100644
+--- a/xen/arch/x86/hvm/grant_table.c
++++ b/xen/arch/x86/hvm/grant_table.c
+@@ -39,6 +39,8 @@ int replace_grant_p2m_mapping(uint64_t addr, mfn_t frame,
+ {
+     unsigned long gfn = (unsigned long)(addr >> PAGE_SHIFT);
+     p2m_type_t type;
++    p2m_type_t expected_type = (flags & GNTMAP_readonly) ? p2m_grant_map_ro
++                                                         : p2m_grant_map_rw;
+     mfn_t old_mfn;
+     struct domain *d = current->domain;
+ 
+@@ -46,7 +48,7 @@ int replace_grant_p2m_mapping(uint64_t addr, mfn_t frame,
+         return GNTST_general_error;
+ 
+     old_mfn = get_gfn_query(d, gfn, &type);
+-    if ( !p2m_is_grant(type) || !mfn_eq(old_mfn, frame) )
++    if ( type != expected_type || !mfn_eq(old_mfn, frame) )
+     {
+         put_gfn(d, gfn);
+         gdprintk(XENLOG_WARNING,
+-- 
+2.43.0
+

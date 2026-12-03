@@ -1,0 +1,198 @@
+From 848aea3be0fcc249000733ed3db21bb6eb5404a4 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:31:25 +0000
+Subject: [PATCH] hw/xen/pt, hw/usb/host-libusb: harden MSI-X/MSI teardown, PCI
+ cap walk, and USB altsettings
+
+Port and adapt PCI passthrough and USB host descriptor hardening to Qubes
+QEMU 9.0.2:
+
+1. Validate MSI-X BIR < PCI_ROM_SLOT and defer memory_region_init_io() in
+   xen_pt_msix_init() until after all error_out paths so a failed init does
+   not free s->msix while &msix->mmio is attached as a QOM child; fix
+   page-aligned munmap base and container check in xen_pt_msix_unmap().
+
+2. Clear s->msi in xen_pt_config_delete() to prevent double-free, bound
+   PCI capability pointer walks in xen_pt_ptr_reg_init(), return early for
+   unneeded PCIe v1 registers, and reject BAR index == PCI_ROM_SLOT for
+   standard BAR offset calculations.
+
+3. Check num_altsetting > 0, bInterfaceNumber < USB_MAX_INTERFACES, and
+   look up alternate settings by bAlternateSetting value rather than array
+   index in usb_host_parse_config().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/usb/host-libusb.c        | 27 ++++++++++++++++++++++++---
+ hw/xen/xen_pt.c             |  2 +-
+ hw/xen/xen_pt_config_init.c | 12 ++++++++++--
+ hw/xen/xen_pt_msi.c         | 25 +++++++++++++++++--------
+ 4 files changed, 52 insertions(+), 14 deletions(-)
+
+diff --git a/hw/usb/host-libusb.c b/hw/usb/host-libusb.c
+index 80122b412..680d13c2a 100644
+--- a/hw/usb/host-libusb.c
++++ b/hw/usb/host-libusb.c
+@@ -892,12 +892,33 @@ static void usb_host_ep_update(USBHostDevice *s)
+          * first so that we can grab the interface number, and
+          * then correct the alternate setting value if necessary.
+          */
++        if (conf->interface[i].num_altsetting <= 0) {
++            trace_usb_host_parse_error(s->bus_num, s->addr,
++                                       "interface has no alternate settings");
++            continue;
++        }
+         intf = &conf->interface[i].altsetting[0];
++        if (intf->bInterfaceNumber >= USB_MAX_INTERFACES) {
++            trace_usb_host_parse_error(s->bus_num, s->addr,
++                                       "invalid interface number");
++            continue;
++        }
+         alt = udev->altsetting[intf->bInterfaceNumber];
+ 
+-        if (alt != 0) {
+-            assert(alt < conf->interface[i].num_altsetting);
+-            intf = &conf->interface[i].altsetting[alt];
++        if (alt != intf->bAlternateSetting) {
++            int a;
++            intf = NULL;
++            for (a = 0; a < conf->interface[i].num_altsetting; a++) {
++                if (conf->interface[i].altsetting[a].bAlternateSetting == alt) {
++                    intf = &conf->interface[i].altsetting[a];
++                    break;
++                }
++            }
++            if (!intf) {
++                trace_usb_host_parse_error(s->bus_num, s->addr,
++                                           "invalid alternate setting");
++                continue;
++            }
+         }
+ 
+         trace_usb_host_parse_interface(s->bus_num, s->addr,
+diff --git a/hw/xen/xen_pt.c b/hw/xen/xen_pt.c
+index 118fe2916..29744d488 100644
+--- a/hw/xen/xen_pt.c
++++ b/hw/xen/xen_pt.c
+@@ -132,7 +132,7 @@ int xen_pt_bar_offset_to_index(uint32_t offset)
+ 
+     /* calculate BAR index */
+     index = (offset - PCI_BASE_ADDRESS_0) >> 2;
+-    if (index >= PCI_NUM_REGIONS) {
++    if (index >= PCI_ROM_SLOT) {
+         return -1;
+     }
+ 
+diff --git a/hw/xen/xen_pt_config_init.c b/hw/xen/xen_pt_config_init.c
+index 28c04c1ad..46c9df550 100644
+--- a/hw/xen/xen_pt_config_init.c
++++ b/hw/xen/xen_pt_config_init.c
+@@ -877,6 +877,7 @@ static int xen_pt_linkctrl_reg_init(XenPCIPassthroughState *s,
+      */
+     if ((dev_type == PCI_EXP_TYPE_RC_END) && (cap_ver == 1)) {
+         *data = XEN_PT_INVALID_REG;
++        return 0;
+     }
+ 
+     *data = reg->init_val;
+@@ -892,6 +893,7 @@ static int xen_pt_devctrl2_reg_init(XenPCIPassthroughState *s,
+     /* no need to initialize in case of cap_ver 1.x */
+     if (cap_ver == 1) {
+         *data = XEN_PT_INVALID_REG;
++        return 0;
+     }
+ 
+     *data = reg->init_val;
+@@ -1870,13 +1872,19 @@ static int xen_pt_ptr_reg_init(XenPCIPassthroughState *s,
+     int i, rc;
+     uint8_t reg_field;
+     uint8_t cap_id = 0;
++    unsigned max_cap = XEN_PCI_CAP_MAX;
+ 
+     rc = xen_host_pci_get_byte(&s->real_device, real_offset, &reg_field);
+     if (rc) {
+         return rc;
+     }
+     /* find capability offset */
+-    while (reg_field) {
++    while (reg_field && max_cap--) {
++        if (reg_field < PCI_CONFIG_HEADER_SIZE) {
++            reg_field = 0;
++            break;
++        }
++        reg_field &= ~3;
+         for (i = 0; xen_pt_emu_reg_grps[i].grp_size != 0; i++) {
+             if (xen_pt_hide_dev_cap(&s->real_device,
+                                     xen_pt_emu_reg_grps[i].grp_id)) {
+@@ -2146,7 +2154,7 @@ void xen_pt_config_delete(XenPCIPassthroughState *s)
+     if (s->msix) {
+         xen_pt_msix_unmap(s);
+     }
+-    g_free(s->msi);
++    g_clear_pointer(&s->msi, g_free);
+ 
+     /* free all register group entry */
+     QLIST_FOREACH_SAFE(reg_group, &s->reg_grps, entries, next_grp) {
+diff --git a/hw/xen/xen_pt_msi.c b/hw/xen/xen_pt_msi.c
+index 898db4a4d..fcc4b3a50 100644
+--- a/hw/xen/xen_pt_msi.c
++++ b/hw/xen/xen_pt_msi.c
+@@ -571,12 +571,6 @@ int xen_pt_msix_init(XenPCIPassthroughState *s, uint32_t base)
+         msix->msix_entry[i].pirq = XEN_PT_UNASSIGNED_PIRQ;
+     }
+ 
+-    memory_region_init_io(&msix->mmio, OBJECT(s), &pci_msix_ops,
+-                          s, "xen-pci-pt-msix",
+-                          (total_entries * PCI_MSIX_ENTRY_SIZE
+-                           + XC_PAGE_SIZE - 1)
+-                          & XC_PAGE_MASK);
+-
+     rc = xen_host_pci_get_long(hd, base + PCI_MSIX_TABLE, &table_off);
+     if (rc) {
+         XEN_PT_ERR(d, "Failed to read PCI_MSIX_TABLE field\n");
+@@ -584,6 +578,11 @@ int xen_pt_msix_init(XenPCIPassthroughState *s, uint32_t base)
+     }
+     bar_index = msix->bar_index = table_off & PCI_MSIX_FLAGS_BIRMASK;
+     table_off = table_off & ~PCI_MSIX_FLAGS_BIRMASK;
++    if (bar_index >= PCI_ROM_SLOT) {
++        XEN_PT_ERR(d, "Invalid MSI-X BIR %d\n", bar_index);
++        rc = -EINVAL;
++        goto error_out;
++    }
+     msix->table_base = s->real_device.io_regions[bar_index].base_addr;
+     XEN_PT_LOG(d, "get MSI-X table BAR base 0x%"PRIx64"\n", msix->table_base);
+ 
+@@ -619,6 +618,12 @@ int xen_pt_msix_init(XenPCIPassthroughState *s, uint32_t base)
+                    msix->phys_iomem_base);
+     }
+ 
++    memory_region_init_io(&msix->mmio, OBJECT(s), &pci_msix_ops,
++                          s, "xen-pci-pt-msix",
++                          (total_entries * PCI_MSIX_ENTRY_SIZE
++                           + XC_PAGE_SIZE - 1)
++                          & XC_PAGE_MASK);
++
+     memory_region_add_subregion_overlap(&s->bar[bar_index], table_off,
+                                         &msix->mmio,
+                                         2); /* Priority: pci default + 1 */
+@@ -643,11 +648,15 @@ void xen_pt_msix_unmap(XenPCIPassthroughState *s)
+     if (msix->phys_iomem_base) {
+         XEN_PT_LOG(&s->dev, "unmapping physical MSI-X table from %p\n",
+                    msix->phys_iomem_base);
+-        munmap(msix->phys_iomem_base, msix->total_entries * PCI_MSIX_ENTRY_SIZE
++        munmap((char *)msix->phys_iomem_base - msix->table_offset_adjust,
++               msix->total_entries * PCI_MSIX_ENTRY_SIZE
+                + msix->table_offset_adjust);
++        msix->phys_iomem_base = NULL;
+     }
+ 
+-    memory_region_del_subregion(&s->bar[msix->bar_index], &msix->mmio);
++    if (msix->mmio.container == &s->bar[msix->bar_index]) {
++        memory_region_del_subregion(&s->bar[msix->bar_index], &msix->mmio);
++    }
+ }
+ 
+ void xen_pt_msix_delete(XenPCIPassthroughState *s)
+-- 
+2.43.0
+

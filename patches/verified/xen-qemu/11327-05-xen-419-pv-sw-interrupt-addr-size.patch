@@ -1,0 +1,47 @@
+From b0c5c91a7b85709899ac1f3e40e6a31caac7e9f0 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:12:46 +0000
+Subject: [PATCH] x86/pv: initialize addr_size and cpu_policy in
+ pv_emulate_sw_interrupt()
+
+pv_emulate_sw_interrupt() leaves ctxt.ctxt.addr_size == 0 and
+ctxt.ctxt.cpu_policy == NULL. For a 64-bit PV guest executing a permitted
+software interrupt above 4 GiB, pv_emul_virt_to_linear() truncates the
+instruction fetch address to 32 bits because addr_size < 64, and if the
+aliased bytes decode an instruction with ModR/M, x86emul_decode() hits
+unconditional BUG() on def_ad_bytes == 0.
+
+Initialize ctxt.ctxt.cpu_policy and ctxt.ctxt.addr_size from CS attributes
+matching pv_emulate_privileged_op().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/pv/emul-priv-op.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/xen/arch/x86/pv/emul-priv-op.c b/xen/arch/x86/pv/emul-priv-op.c
+index 49708f4e..c69282c3 100644
+--- a/xen/arch/x86/pv/emul-priv-op.c
++++ b/xen/arch/x86/pv/emul-priv-op.c
+@@ -1423,6 +1423,9 @@ void pv_emulate_sw_interrupt(struct cpu_user_regs *regs)
+     uint8_t vector = regs->error_code >> 3;
+     unsigned int len, ar;
+ 
++    /* Not part of the initializer, for old gcc to cope. */
++    ctxt.ctxt.cpu_policy = currd->arch.cpu_policy;
++
+     if ( !pv_emul_read_descriptor(regs->cs, curr, &ctxt.cs.base,
+                                   &ctxt.cs.limit, &ar, 1) ||
+          !(ar & _SEGMENT_S) ||
+@@ -1430,6 +1433,8 @@ void pv_emulate_sw_interrupt(struct cpu_user_regs *regs)
+          !(ar & _SEGMENT_CODE) )
+         goto error;
+ 
++    ctxt.ctxt.addr_size = ar & _SEGMENT_L ? 64 : ar & _SEGMENT_DB ? 32 : 16;
++
+     state = x86_decode_insn(&ctxt.ctxt, insn_fetch);
+     if ( IS_ERR_OR_NULL(state) )
+         goto error;
+-- 
+2.43.0
+

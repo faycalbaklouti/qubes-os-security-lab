@@ -1,0 +1,49 @@
+From fad1ed24356fb70ee10181c22c9782f31c732e40 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:14:08 +0000
+Subject: [PATCH] xen/ioreq: prevent NULL dereference when ioreq page is not
+ allocated
+
+ioreq_server_set_state() permits enabling an ioreq server before its
+shared ioreq page (and optional bufioreq page) has been allocated or
+mapped, and ioreq_send() dereferences get_ioreq(s, curr) without checking
+s->enabled or s->ioreq.va (unlike ioreq_send_buffered(), which checks for
+a NULL page).
+
+Reject enabling an ioreq server with unmapped ioreq/bufioreq pages and
+guard ioreq_send() against disabled or unmapped servers.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/ioreq.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/xen/common/ioreq.c b/xen/common/ioreq.c
+index 0eb01351..73d1009f 100644
+--- a/xen/common/ioreq.c
++++ b/xen/common/ioreq.c
+@@ -1011,6 +1011,11 @@ static int ioreq_server_set_state(struct domain *d, ioservid_t id,
+     if ( s->emulator != current->domain )
+         goto out;
+ 
++    rc = -EINVAL;
++    if ( enabled &&
++         (!s->ioreq.va || (HANDLE_BUFIOREQ(s) && !s->bufioreq.va)) )
++        goto out;
++
+     domain_pause(d);
+ 
+     if ( enabled )
+@@ -1266,6 +1271,9 @@ int ioreq_send(struct ioreq_server *s, ioreq_t *proto_p,
+     if ( buffered )
+         return ioreq_send_buffered(s, proto_p);
+ 
++    if ( unlikely(!s->enabled || !s->ioreq.va) )
++        return IOREQ_STATUS_UNHANDLED;
++
+     if ( unlikely(!vcpu_start_shutdown_deferral(curr)) )
+     {
+         vio->suspended = true;
+-- 
+2.43.0
+

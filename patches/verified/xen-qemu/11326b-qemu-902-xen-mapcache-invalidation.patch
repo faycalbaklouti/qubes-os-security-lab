@@ -1,0 +1,257 @@
+From 80dde47511500fabf5a31c8d2296688d0c8179ac Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:29:05 +0000
+Subject: [PATCH] hw/xen/xen-mapcache: validate vaddr_base range, walk bucket
+ chains, and rebucket replacements
+
+Fix three defects in QEMU 9.0.2 hw/xen/xen-mapcache.c:
+
+1. xen_ram_addr_from_mapcache() and xen_invalidate_map_cache_entry_unlocked()
+   matched bucket entries solely by (paddr_index, size), ignoring
+   entry->vaddr_base. When two entries in a bucket chain share
+   (paddr_index, size), lookup computed a bogus pointer difference and
+   invalidation decremented the wrong entry's lock counter. Require the
+   target pointer to fall within [entry->vaddr_base, entry->vaddr_base +
+   entry->size).
+
+2. xen_invalidate_map_cache() inspected only the head slot of each bucket,
+   leaking unlocked chained MapCacheEntry mappings, and omitted
+   ram_block_notify_remove() for non-dummy entries. Walk the full chain
+   and free unlocked chained entries safely.
+
+3. xen_replace_cache_entry_unlocked() matched non-dummy or ambiguous
+   entries and updated entry->paddr_index in place without updating
+   locked_entries->paddr_index or moving the entry to its new hash bucket.
+   Require a unique dummy entry, update matching MapCacheRev entries, and
+   rebucket when new_bucket != old_bucket.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/xen/xen-mapcache.c | 153 ++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 124 insertions(+), 29 deletions(-)
+
+diff --git a/hw/xen/xen-mapcache.c b/hw/xen/xen-mapcache.c
+index 7f59080ba..f4b139e52 100644
+--- a/hw/xen/xen-mapcache.c
++++ b/hw/xen/xen-mapcache.c
+@@ -404,7 +404,11 @@ ram_addr_t xen_ram_addr_from_mapcache(void *ptr)
+     }
+ 
+     entry = &mapcache->entry[paddr_index % mapcache->nr_buckets];
+-    while (entry && (entry->paddr_index != paddr_index || entry->size != size)) {
++    while (entry && (entry->vaddr_base == NULL ||
++                     entry->paddr_index != paddr_index ||
++                     entry->size != size ||
++                     (uint8_t *)ptr < entry->vaddr_base ||
++                     (uint8_t *)ptr >= entry->vaddr_base + entry->size)) {
+         entry = entry->next;
+     }
+     if (!entry) {
+@@ -453,7 +457,11 @@ static void xen_invalidate_map_cache_entry_unlocked(uint8_t *buffer)
+     }
+ 
+     entry = &mapcache->entry[paddr_index % mapcache->nr_buckets];
+-    while (entry && (entry->paddr_index != paddr_index || entry->size != size)) {
++    while (entry && (entry->vaddr_base == NULL ||
++                     entry->paddr_index != paddr_index ||
++                     entry->size != size ||
++                     buffer < entry->vaddr_base ||
++                     buffer >= entry->vaddr_base + entry->size)) {
+         pentry = entry;
+         entry = entry->next;
+     }
+@@ -461,13 +469,16 @@ static void xen_invalidate_map_cache_entry_unlocked(uint8_t *buffer)
+         trace_xen_invalidate_map_cache_entry_unlocked_miss(buffer);
+         return;
+     }
++    assert(entry->lock > 0);
+     entry->lock--;
+     if (entry->lock > 0 || pentry == NULL) {
+         return;
+     }
+ 
+     pentry->next = entry->next;
+-    ram_block_notify_remove(entry->vaddr_base, entry->size, entry->size);
++    if (!(entry->flags & XEN_MAPCACHE_ENTRY_DUMMY)) {
++        ram_block_notify_remove(entry->vaddr_base, entry->size, entry->size);
++    }
+     if (munmap(entry->vaddr_base, entry->size) != 0) {
+         perror("unmap fails");
+         exit(-1);
+@@ -528,25 +539,40 @@ void xen_invalidate_map_cache(void)
+     }
+ 
+     for (i = 0; i < mapcache->nr_buckets; i++) {
+-        MapCacheEntry *entry = &mapcache->entry[i];
+-
+-        if (entry->vaddr_base == NULL) {
+-            continue;
++        MapCacheEntry *entry = &mapcache->entry[i], *pentry = NULL, *next;
++
++        while (entry) {
++            next = entry->next;
++            if (entry->vaddr_base == NULL || entry->lock > 0) {
++                pentry = entry;
++                entry = next;
++                continue;
++            }
++
++            if (!(entry->flags & XEN_MAPCACHE_ENTRY_DUMMY)) {
++                ram_block_notify_remove(entry->vaddr_base, entry->size,
++                                        entry->size);
++            }
++
++            if (munmap(entry->vaddr_base, entry->size) != 0) {
++                perror("unmap fails");
++                exit(-1);
++            }
++
++            g_free(entry->valid_mapping);
++            if (pentry) {
++                pentry->next = next;
++                g_free(entry);
++            } else {
++                entry->paddr_index = 0;
++                entry->vaddr_base = NULL;
++                entry->size = 0;
++                entry->flags = 0;
++                entry->valid_mapping = NULL;
++                pentry = entry;
++            }
++            entry = next;
+         }
+-        if (entry->lock > 0) {
+-            continue;
+-        }
+-
+-        if (munmap(entry->vaddr_base, entry->size) != 0) {
+-            perror("unmap fails");
+-            exit(-1);
+-        }
+-
+-        entry->paddr_index = 0;
+-        entry->vaddr_base = NULL;
+-        entry->size = 0;
+-        g_free(entry->valid_mapping);
+-        entry->valid_mapping = NULL;
+     }
+ 
+     mapcache->last_entry = NULL;
+@@ -558,13 +584,19 @@ static uint8_t *xen_replace_cache_entry_unlocked(hwaddr old_phys_addr,
+                                                  hwaddr new_phys_addr,
+                                                  hwaddr size)
+ {
+-    MapCacheEntry *entry;
+-    hwaddr address_index, address_offset;
++    MapCacheEntry *entry, *pentry = NULL, *scan;
++    MapCacheRev *reventry;
++    hwaddr old_index, address_index, address_offset;
+     hwaddr test_bit_size, cache_size = size;
++    unsigned long old_bucket, new_bucket;
+ 
+-    address_index  = old_phys_addr >> MCACHE_BUCKET_SHIFT;
++    old_index      = old_phys_addr >> MCACHE_BUCKET_SHIFT;
+     address_offset = old_phys_addr & (MCACHE_BUCKET_SIZE - 1);
+ 
++    if ((new_phys_addr & (MCACHE_BUCKET_SIZE - 1)) != address_offset) {
++        return NULL;
++    }
++
+     assert(size);
+     /* test_bit_size is always a multiple of XC_PAGE_SIZE */
+     test_bit_size = size + (old_phys_addr & (XC_PAGE_SIZE - 1));
+@@ -576,9 +608,13 @@ static uint8_t *xen_replace_cache_entry_unlocked(hwaddr old_phys_addr,
+         cache_size += MCACHE_BUCKET_SIZE - (cache_size % MCACHE_BUCKET_SIZE);
+     }
+ 
+-    entry = &mapcache->entry[address_index % mapcache->nr_buckets];
+-    while (entry && !(entry->paddr_index == address_index &&
+-                      entry->size == cache_size)) {
++    old_bucket = old_index % mapcache->nr_buckets;
++    entry = &mapcache->entry[old_bucket];
++    while (entry && !(entry->vaddr_base != NULL &&
++                      entry->paddr_index == old_index &&
++                      entry->size == cache_size &&
++                      (entry->flags & XEN_MAPCACHE_ENTRY_DUMMY))) {
++        pentry = entry;
+         entry = entry->next;
+     }
+     if (!entry) {
+@@ -586,13 +622,72 @@ static uint8_t *xen_replace_cache_entry_unlocked(hwaddr old_phys_addr,
+         return NULL;
+     }
+ 
+-    address_index  = new_phys_addr >> MCACHE_BUCKET_SHIFT;
+-    address_offset = new_phys_addr & (MCACHE_BUCKET_SIZE - 1);
++    /* Refuse ambiguous replacement if multiple dummy entries match. */
++    for (scan = entry->next; scan; scan = scan->next) {
++        if (scan->vaddr_base != NULL &&
++            scan->paddr_index == old_index &&
++            scan->size == cache_size &&
++            (scan->flags & XEN_MAPCACHE_ENTRY_DUMMY)) {
++            return NULL;
++        }
++    }
++
++    address_index = new_phys_addr >> MCACHE_BUCKET_SHIFT;
++    new_bucket    = address_index % mapcache->nr_buckets;
+ 
+     trace_xen_replace_cache_entry_dummy(old_phys_addr, new_phys_addr);
+ 
+     xen_remap_bucket(entry, entry->vaddr_base,
+                      cache_size, address_index, false);
++
++    if (mapcache->last_entry == entry) {
++        mapcache->last_entry = NULL;
++    }
++
++    QTAILQ_FOREACH(reventry, &mapcache->locked_entries, next) {
++        if (reventry->paddr_index == old_index &&
++            reventry->size == cache_size &&
++            reventry->vaddr_req >= entry->vaddr_base &&
++            reventry->vaddr_req < entry->vaddr_base + entry->size) {
++            reventry->paddr_index = address_index;
++        }
++    }
++
++    if (new_bucket != old_bucket) {
++        MapCacheEntry *new_head = &mapcache->entry[new_bucket];
++
++        if (pentry != NULL) {
++            pentry->next = entry->next;
++            if (new_head->vaddr_base == NULL && new_head->lock == 0) {
++                MapCacheEntry *keep_next = new_head->next;
++                *new_head = *entry;
++                new_head->next = keep_next;
++                g_free(entry);
++                entry = new_head;
++            } else {
++                entry->next = new_head->next;
++                new_head->next = entry;
++            }
++        } else if (new_head->vaddr_base == NULL && new_head->lock == 0) {
++            MapCacheEntry *old_next = entry->next;
++            MapCacheEntry *keep_next = new_head->next;
++            *new_head = *entry;
++            new_head->next = keep_next;
++            memset(entry, 0, sizeof(*entry));
++            entry->next = old_next;
++            entry = new_head;
++        } else {
++            MapCacheEntry *moved = g_new0(MapCacheEntry, 1);
++            MapCacheEntry *old_next = entry->next;
++            *moved = *entry;
++            moved->next = new_head->next;
++            new_head->next = moved;
++            memset(entry, 0, sizeof(*entry));
++            entry->next = old_next;
++            entry = moved;
++        }
++    }
++
+     if (!test_bits(address_offset >> XC_PAGE_SHIFT,
+                 test_bit_size >> XC_PAGE_SHIFT,
+                 entry->valid_mapping)) {
+-- 
+2.43.0
+

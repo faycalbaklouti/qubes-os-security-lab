@@ -1,0 +1,46 @@
+From 8c015c571d2e8549b4fe96ef0fe3df4281a8c386 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:14:09 +0000
+Subject: [PATCH] xen/gnttab: reject writable grant access to p2m_ram_ro and
+ p2m_ioreq_server
+
+get_paged_frame() checks only p2m_is_foreign(p2mt) after
+check_get_page_from_gfn(), allowing writable grant operations
+(such as GNTTABOP_copy with dest.domid == DOMID_SELF) to write directly
+to p2m_ram_ro or p2m_ioreq_server frames without EPT write enforcement
+or ioreq write emulation, and falls into ASSERT_UNREACHABLE() when
+check_get_page_from_gfn() returns -EPERM on p2m_mmio_direct.
+
+Reject writable acquisition of p2m_ram_ro and p2m_ioreq_server pages in
+get_paged_frame(), and handle -EPERM explicitly alongside -EINVAL.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/grant_table.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/xen/common/grant_table.c b/xen/common/grant_table.c
+index 256a07d0..50f469c7 100644
+--- a/xen/common/grant_table.c
++++ b/xen/common/grant_table.c
+@@ -516,10 +516,16 @@ static int get_paged_frame(unsigned long gfn, mfn_t *mfn,
+         /* Fallthrough */
+ 
+     case -EINVAL:
++    case -EPERM:
+         return GNTST_bad_page;
+     }
+ 
+-    if ( p2m_is_foreign(p2mt) )
++    if ( p2m_is_foreign(p2mt) ||
++         (!readonly && (p2mt == p2m_ram_ro
++#ifdef CONFIG_X86
++                        || p2mt == p2m_ioreq_server
++#endif
++         )) )
+     {
+         put_page(*page);
+         *page = NULL;
+-- 
+2.43.0
+

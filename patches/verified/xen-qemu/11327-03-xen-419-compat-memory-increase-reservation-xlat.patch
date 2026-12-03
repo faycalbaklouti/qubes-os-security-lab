@@ -1,0 +1,87 @@
+From e42b86ee99bbeb2a69e818c5fa16e2e1bddd34fa Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:12:46 +0000
+Subject: [PATCH] xen/compat/memory: avoid reading uninitialized xlat buffer in
+ XENMEM_increase_reservation
+
+In compat_memory_op(), XENMEM_increase_reservation leaves the per-vCPU
+COMPAT_ARG_XLAT_VIRT_BASE extent array uninitialized before calling
+do_memory_op(). When the target domain is auto-translated (PVH/HVM),
+increase_reservation() never writes MFNs to extent_list, causing
+compat_memory_op() to read stale 64-bit values from the xlat buffer and
+trip BUG_ON(pfn != nat.rsrv->extent_start.p[start_extent]) if the upper
+32 bits are non-zero.
+
+Skip xlat setup/copyback for XENMEM_increase_reservation on translated
+domains (matching native 64-bit behavior) and zero-initialize the xlat
+slice for non-translated targets.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/compat/memory.c | 22 +++++++++++++++++++++-
+ 1 file changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/xen/common/compat/memory.c b/xen/common/compat/memory.c
+index e3eb3c01..daf5a877 100644
+--- a/xen/common/compat/memory.c
++++ b/xen/common/compat/memory.c
+@@ -96,6 +96,9 @@ int compat_memory_op(unsigned int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+         case XENMEM_increase_reservation:
+         case XENMEM_decrease_reservation:
+         case XENMEM_populate_physmap:
++        {
++            bool skip_extent_xlat = false;
++
+             if ( copy_from_guest(&cmp.rsrv, arg, 1) )
+                 return start_extent;
+ 
+@@ -107,6 +110,18 @@ int compat_memory_op(unsigned int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+                  !compat_handle_okay(cmp.rsrv.extent_start, cmp.rsrv.nr_extents) )
+                 return start_extent;
+ 
++            if ( op == XENMEM_increase_reservation &&
++                 !compat_handle_is_null(cmp.rsrv.extent_start) )
++            {
++                struct domain *d = rcu_lock_domain_by_any_id(cmp.rsrv.domid);
++
++                if ( d )
++                {
++                    skip_extent_xlat = paging_mode_translate(d);
++                    rcu_unlock_domain(d);
++                }
++            }
++
+             end_extent = start_extent + (COMPAT_ARG_XLAT_SIZE - sizeof(*nat.rsrv)) /
+                                         sizeof(*space);
+             if ( end_extent > cmp.rsrv.nr_extents )
+@@ -116,7 +131,8 @@ int compat_memory_op(unsigned int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+ #define XLAT_memory_reservation_HNDL_extent_start(_d_, _s_) \
+             do \
+             { \
+-                if ( !compat_handle_is_null((_s_)->extent_start) ) \
++                if ( !compat_handle_is_null((_s_)->extent_start) && \
++                     !skip_extent_xlat ) \
+                 { \
+                     set_xen_guest_handle((_d_)->extent_start, space - start_extent); \
+                     if ( op != XENMEM_increase_reservation ) \
+@@ -133,6 +149,9 @@ int compat_memory_op(unsigned int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+                             *space++ = pfn; \
+                         } \
+                     } \
++                    else if ( end_extent > start_extent ) \
++                        memset(space, 0, \
++                               (end_extent - start_extent) * sizeof(*space)); \
+                 } \
+                 else \
+                 { \
+@@ -153,6 +172,7 @@ int compat_memory_op(unsigned int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+                pv_shim_online_memory(cmp.rsrv.nr_extents - nat.rsrv->nr_extents,
+                                      cmp.rsrv.extent_order);
+             break;
++        }
+ 
+         case XENMEM_exchange:
+         {
+-- 
+2.43.0
+

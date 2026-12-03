@@ -9,7 +9,7 @@
 | **Affected packages** | Xen hypervisor `4.19.6` (`xen-hypervisor-4.19.6-6.fc41.x86_64`, `qubes-vmm-xen-r4.3`; confirmed unpatched by XSA-535) |
 | **Adversarial review** | Hunter [`h10-xen-kernel-tcb`](../../verification/adversarial-review/third-pass/h10-xen-kernel-tcb-result.json) -> Opposite-family verifier [`v10-xen-kernel-tcb`](../../verification/adversarial-review/third-pass/v10-xen-kernel-tcb-verdict.json) (`CONFIRMED_NON_QSB`, `MEDIUM`) |
 | **Reproducer & trace** | [`reproducers/H10-01-H10-02-xen-blkback-uaf-and-physmap/test_h10_02_xen_physmap_m2p_race.c`](../../reproducers/H10-01-H10-02-xen-blkback-uaf-and-physmap/test_h10_02_xen_physmap_m2p_race.c), [Trace 17](../../traces/17-live-and-asan-xen-blkback-dom0-uaf-and-xen-physmap.txt) |
-| **Verified fix** | [`patches/third-pass/09-xen-4.19-physmap-add-page-m2p-race.patch`](../../patches/third-pass/09-xen-4.19-physmap-add-page-m2p-race.patch) |
+| **Built & sanitizer-verified Xen 4.19.6-6 fix** | [`h10-02-xen-419-physmap-m2p-race.patch`](../../patches/verified/xen-qemu/h10-02-xen-419-physmap-m2p-race.patch) (compiled into Qubes R4.3 `xen.gz` with `-Werror` + real-source ASan `exit=1 -> 0` + multi-page ref balance verified: [build](../../verification/verified-patches/xen-qemu/build-xen-hypervisor.log), [ASan](../../verification/verified-patches/xen-qemu/asan-h10-02-physmap-m2p-race.log); original [`09-xen-4.19`](../../patches/third-pass/09-xen-4.19-physmap-add-page-m2p-race.patch)) |
 
 ## Plain-English summary
 

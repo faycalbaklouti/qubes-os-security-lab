@@ -1,0 +1,110 @@
+From 536dcd60514f6a66fd23768645fe3520665acdb1 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:14:09 +0000
+Subject: [PATCH] x86/p2m: restrict PoD zero-reclaim to pageable RAM and
+ account L1 teardown
+
+p2m_pod_zero_check_superpage() and p2m_pod_zero_check() accept any
+p2m_is_ram() type, including p2m_ioreq_server and p2m_ram_ro. If 512
+contiguous p2m_ioreq_server pages pass the 128-byte quick zero check and
+fail the full zero check, p2m_pod_zero_check_superpage() attempts to
+restore a 2MiB p2m_ioreq_server superpage and trips BUG_ON() in
+p2m_entry_modify(). Furthermore, overwriting an L1 table with a superpage
+frees the L1 table in ept_free_entry() / p2m_free_entry() without
+accounting level-1 p2m_ioreq_server or p2m_map_foreign leaf entries via
+p2m_entry_modify().
+
+Restrict PoD zero-check reclamation to p2m_is_pageable() and invoke
+p2m_entry_modify(..., p2m_invalid, ..., 1) for valid leaf entries when
+freeing L1 tables.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/mm/p2m-ept.c | 15 +++++++++++++++
+ xen/arch/x86/mm/p2m-pod.c |  4 ++--
+ xen/arch/x86/mm/p2m-pt.c  | 21 +++++++++++++++++++++
+ 3 files changed, 38 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/x86/mm/p2m-ept.c b/xen/arch/x86/mm/p2m-ept.c
+index 5590ab9c..fca720c4 100644
+--- a/xen/arch/x86/mm/p2m-ept.c
++++ b/xen/arch/x86/mm/p2m-ept.c
+@@ -236,6 +236,21 @@ static void ept_free_entry(struct p2m_domain *p2m, ept_entry_t *ept_entry, int l
+             ept_free_entry(p2m, epte + i, level - 1);
+         unmap_domain_page(epte);
+     }
++    else /* level == 1 */
++    {
++        ept_entry_t *epte = map_domain_page(_mfn(ept_entry->mfn));
++
++        for ( unsigned int i = 0; i < EPT_PAGETABLE_ENTRIES; i++ )
++            if ( is_epte_valid(&epte[i]) )
++            {
++                int rc = p2m_entry_modify(p2m, p2m_invalid, epte[i].sa_p2mt,
++                                          INVALID_MFN, _mfn(epte[i].mfn), 1);
++
++                ASSERT(!rc);
++                (void)rc;
++            }
++        unmap_domain_page(epte);
++    }
+ 
+     p2m_free_ptp(p2m, mfn_to_page(_mfn(ept_entry->mfn)));
+ }
+diff --git a/xen/arch/x86/mm/p2m-pod.c b/xen/arch/x86/mm/p2m-pod.c
+index 43ef92c0..ddaafd6e 100644
+--- a/xen/arch/x86/mm/p2m-pod.c
++++ b/xen/arch/x86/mm/p2m-pod.c
+@@ -767,7 +767,7 @@ p2m_pod_zero_check_superpage(struct p2m_domain *p2m, gfn_t gfn)
+          * + None of the mfns are likely to be mapped elsewhere (refcount
+          *   2 or less for shadow, 1 for hap)
+          */
+-        if ( !p2m_is_ram(type) )
++        if ( !p2m_is_pageable(type) )
+             goto out;
+ 
+         if ( i == 0 )
+@@ -921,7 +921,7 @@ p2m_pod_zero_check(struct p2m_domain *p2m, const gfn_t *gfns, unsigned int count
+          * probably not mapped elsewhere, map it; otherwise, skip.
+          */
+         map[i] = NULL;
+-        if ( p2m_is_ram(types[i]) )
++        if ( p2m_is_pageable(types[i]) )
+         {
+             const struct page_info *pg = mfn_to_page(mfns[i]);
+ 
+diff --git a/xen/arch/x86/mm/p2m-pt.c b/xen/arch/x86/mm/p2m-pt.c
+index 666abd46..fc5eedb0 100644
+--- a/xen/arch/x86/mm/p2m-pt.c
++++ b/xen/arch/x86/mm/p2m-pt.c
+@@ -201,6 +201,27 @@ p2m_free_entry(struct p2m_domain *p2m, l1_pgentry_t *p2m_entry, int page_order)
+             p2m_free_entry(p2m, l3_table + i, page_order - 9);
+         unmap_domain_page(l3_table);
+     }
++    else /* page_order == PAGE_ORDER_2M */
++    {
++        l1_pgentry_t *l1_table = map_domain_page(l1e_get_mfn(*p2m_entry));
++
++        for ( unsigned int i = 0; i < L1_PAGETABLE_ENTRIES; i++ )
++        {
++            unsigned int flags = l1e_get_flags(l1_table[i]);
++
++            if ( flags & _PAGE_PRESENT )
++            {
++                int rc = p2m_entry_modify(p2m, p2m_invalid,
++                                          p2m_flags_to_type(flags),
++                                          INVALID_MFN,
++                                          l1e_get_mfn(l1_table[i]), 1);
++
++                ASSERT(!rc);
++                (void)rc;
++            }
++        }
++        unmap_domain_page(l1_table);
++    }
+ 
+     p2m_free_ptp(p2m, l1e_get_page(*p2m_entry));
+ }
+-- 
+2.43.0
+
