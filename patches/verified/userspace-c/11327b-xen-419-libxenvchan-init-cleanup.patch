@@ -1,0 +1,80 @@
+From 5c66ebf0082009964e43f95e4188afea92e7548d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:51:50 +0000
+Subject: [PATCH] tools/libs/vchan: zero-initialize libxenvchan and guard
+ buffer unshare on close
+
+1. Allocate struct libxenvchan with calloc() instead of malloc() in both
+   libxenvchan_server_init() and libxenvchan_client_init() so xs_path,
+   read.buffer, write.buffer, and the blocking bitfield start zeroed.
+2. In libxenvchan_close(), check that read.buffer / write.buffer are
+   non-NULL before unsharing/unmapping on early init failure paths, and
+   select xengntshr_unshare() vs xengnttab_unmap() according to
+   ctrl->is_server.
+
+Fixes QubesOS/qubes-issues#11327.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ tools/libs/vchan/init.c |  4 ++--
+ tools/libs/vchan/io.c   | 22 ++++++++++++++++------
+ 2 files changed, 18 insertions(+), 8 deletions(-)
+
+diff --git a/tools/libs/vchan/init.c b/tools/libs/vchan/init.c
+index a081dd4..463507a 100644
+--- a/tools/libs/vchan/init.c
++++ b/tools/libs/vchan/init.c
+@@ -335,7 +335,7 @@ struct libxenvchan *libxenvchan_server_init(struct xentoollog_logger *logger,
+ 	if (left_min > MAX_RING_SIZE || right_min > MAX_RING_SIZE)
+ 		return 0;
+ 
+-	ctrl = malloc(sizeof(*ctrl));
++	ctrl = calloc(1, sizeof(*ctrl));
+ 	if (!ctrl)
+ 		return 0;
+ 
+@@ -413,7 +413,7 @@ fail:
+ struct libxenvchan *libxenvchan_client_init(struct xentoollog_logger *logger,
+                                             int domain, const char* xs_path)
+ {
+-	struct libxenvchan *ctrl = malloc(sizeof(struct libxenvchan));
++	struct libxenvchan *ctrl = calloc(1, sizeof(struct libxenvchan));
+ 	struct xs_handle *xs = NULL;
+ 	char buf[64];
+ 	char *ref;
+diff --git a/tools/libs/vchan/io.c b/tools/libs/vchan/io.c
+index 9339e97..c3d7ccb 100644
+--- a/tools/libs/vchan/io.c
++++ b/tools/libs/vchan/io.c
+@@ -361,12 +361,22 @@ void libxenvchan_close(struct libxenvchan *ctrl)
+ {
+ 	if (!ctrl)
+ 		return;
+-	if (ctrl->read.order >= PAGE_SHIFT)
+-		xengntshr_unshare(ctrl->gntshr, ctrl->read.buffer,
+-				1 << (ctrl->read.order - PAGE_SHIFT));
+-	if (ctrl->write.order >= PAGE_SHIFT)
+-		xengntshr_unshare(ctrl->gntshr, ctrl->write.buffer,
+-				1 << (ctrl->write.order - PAGE_SHIFT));
++	if (ctrl->read.order >= PAGE_SHIFT && ctrl->read.buffer) {
++		if (ctrl->is_server)
++			xengntshr_unshare(ctrl->gntshr, ctrl->read.buffer,
++					1 << (ctrl->read.order - PAGE_SHIFT));
++		else
++			xengnttab_unmap(ctrl->gnttab, ctrl->read.buffer,
++					1 << (ctrl->read.order - PAGE_SHIFT));
++	}
++	if (ctrl->write.order >= PAGE_SHIFT && ctrl->write.buffer) {
++		if (ctrl->is_server)
++			xengntshr_unshare(ctrl->gntshr, ctrl->write.buffer,
++					1 << (ctrl->write.order - PAGE_SHIFT));
++		else
++			xengnttab_unmap(ctrl->gnttab, ctrl->write.buffer,
++					1 << (ctrl->write.order - PAGE_SHIFT));
++	}
+ 	if (ctrl->ring) {
+ 		if (ctrl->is_server) {
+ 			ctrl->ring->srv_live = 0;
+-- 
+2.43.0
+

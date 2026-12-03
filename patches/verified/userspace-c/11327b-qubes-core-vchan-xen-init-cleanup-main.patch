@@ -1,0 +1,112 @@
+From af48bcc8c48c7c24735508732111b0bcf30afb79 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:51:50 +0000
+Subject: [PATCH] vchan: clean up client init failures and xs_path in
+ libvchan_close
+
+1. In libvchan_client_init(), call libvchan_close(ctrl) when
+   libvchan_client_init_async_finish() fails (connect_ret < 0), matching
+   the API contract in libvchan.h instead of leaking ctrl, ctrl->xs,
+   ctrl->xc_handle, and ctrl->xs_path.
+2. In libvchan_close(), guard against ctrl == NULL and always free
+   ctrl->xs_path even when ctrl->xenvchan is NULL (e.g. aborted or
+   failed async client handshakes after ctrl->xs_path was allocated),
+   while only removing server XenStore paths when ctrl->xenvchan != NULL.
+3. Guard against strdup() returning NULL in libvchan_wait().
+
+Fixes QubesOS/qubes-issues#11327.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ vchan/init.c |  2 +-
+ vchan/io.c   | 46 +++++++++++++++++++++++++---------------------
+ 2 files changed, 26 insertions(+), 22 deletions(-)
+
+diff --git a/vchan/init.c b/vchan/init.c
+index a388fd7..5d6fe69 100644
+--- a/vchan/init.c
++++ b/vchan/init.c
+@@ -274,7 +274,7 @@ libvchan_t *libvchan_client_init(int domain, int port) {
+     } while (connect_ret > 0);
+ 
+     if (connect_ret < 0) {
+-        /* error, ctrl already cleaned up */
++        libvchan_close(ctrl);
+         return NULL;
+     }
+ 
+diff --git a/vchan/io.c b/vchan/io.c
+index 0c23223..206767b 100644
+--- a/vchan/io.c
++++ b/vchan/io.c
+@@ -173,26 +173,28 @@ int libvchan_wait(libvchan_t *ctrl) {
+              * condition.
+              */
+             xs_dir_path = strdup(ctrl->xs_path);
+-            /* cut last directory component */
+-            last_slash = strrchr(xs_dir_path, '/');
+-            if (last_slash)
+-                *last_slash = '\0';
+-            do {
+-                trans = xs_transaction_start(xs);
+-                if (trans == XBT_NULL) {
+-                    perror("xs_transaction_start");
+-                    break;
+-                }
+-                xs_rm(xs, trans, ctrl->xs_path);
+-                dir_list = xs_directory(xs, trans, xs_dir_path, &dir_size);
+-                if (dir_list && dir_size == 0) {
+-                    /* that was the last entry, remove the whole directory */
+-                    xs_rm(xs, trans, xs_dir_path);
+-                }
+-                if (dir_list)
+-                    free(dir_list);
+-            } while (!xs_transaction_end(xs, trans, 0) && errno == EAGAIN);
+-            free(xs_dir_path);
++            if (xs_dir_path) {
++                /* cut last directory component */
++                last_slash = strrchr(xs_dir_path, '/');
++                if (last_slash)
++                    *last_slash = '\0';
++                do {
++                    trans = xs_transaction_start(xs);
++                    if (trans == XBT_NULL) {
++                        perror("xs_transaction_start");
++                        break;
++                    }
++                    xs_rm(xs, trans, ctrl->xs_path);
++                    dir_list = xs_directory(xs, trans, xs_dir_path, &dir_size);
++                    if (dir_list && dir_size == 0) {
++                        /* that was the last entry, remove the whole directory */
++                        xs_rm(xs, trans, xs_dir_path);
++                    }
++                    if (dir_list)
++                        free(dir_list);
++                } while (!xs_transaction_end(xs, trans, 0) && errno == EAGAIN);
++                free(xs_dir_path);
++            }
+             xs_close(xs);
+         }
+         free(ctrl->xs_path);
+@@ -204,6 +206,8 @@ int libvchan_wait(libvchan_t *ctrl) {
+ void libvchan_close(libvchan_t *ctrl) {
+     struct xs_handle *xs;
+ 
++    if (!ctrl)
++        return;
+     if (ctrl->xenvchan)
+         libxenvchan_close(ctrl->xenvchan);
+     if (ctrl->xenvchan && ctrl->xs_path) {
+@@ -216,8 +220,8 @@ void libvchan_close(libvchan_t *ctrl) {
+             xs_rm(xs, 0, ctrl->xs_path);
+             xs_close(xs);
+         }
+-        free(ctrl->xs_path);
+     }
++    free(ctrl->xs_path);
+     /* this releases watches too */
+     if (ctrl->xs)
+         xs_close(ctrl->xs);
+-- 
+2.43.0
+

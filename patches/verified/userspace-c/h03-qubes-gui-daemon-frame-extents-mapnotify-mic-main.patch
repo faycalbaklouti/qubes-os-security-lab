@@ -1,0 +1,295 @@
+From d0108fa7c1bf9d6671960de67887dc015c16094a Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 03:08:48 +0000
+Subject: [PATCH] gui-daemon: harden _NET_FRAME_EXTENTS, MapNotify init, and
+ mic authorization
+
+1. In moveresize_vm_window(), only query and subtract _NET_FRAME_EXTENTS
+   for non-override_redirect windows with an active WM frame
+   (local_frame_winid != 0), validate XA_CARDINAL/32, always free
+   returned Xlib buffers, and delete stale _NET_FRAME_EXTENTS on unmap
+   or override_redirect moves.
+2. Zero-initialize struct msg_hdr and set map_info.transient_for = None
+   in process_xevent_mapnotify() to avoid sending 4 uninitialized stack
+   bytes per docked MapNotify.
+3. Track authorized microphone attachments in dom0 inside
+   MicDeviceExtension (self.attached_vms) instead of trusting an
+   untrusted AudioVM QubesDB value, detach and clear client VMs when a
+   non-dom0 AudioVM shuts down or recreates its QubesDB, handle
+   property-reset:audiovm, and respect devices_denied during audiovm
+   migration.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-daemon/xside.c    |  48 ++++++++++-------
+ qubesguidaemon/mic.py | 123 ++++++++++++++++++++++++++++++------------
+ 2 files changed, 117 insertions(+), 54 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 89ad85a..10d0bc0 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -2022,28 +2022,35 @@ static void moveresize_vm_window(Ghandles * g, struct windowdata *vm_window,
+     int x = 0, y = 0;
+     Window win;
+     Atom act_type;
+-    long *frame_extents; // left, right, top, bottom
+-    unsigned long nitems, bytesleft;
+-    int ret, act_fmt;
++    long *frame_extents = NULL; // left, right, top, bottom
++    unsigned long nitems = 0, bytesleft = 0;
++    int ret, act_fmt = 0;
+     XSetWindowAttributes attr;
+ 
+     assert(!(vm_window->is_docked && apply_override_redirect));
+ 
+     if (!vm_window->is_docked) {
+         /* we have window content coordinates, but XMoveResizeWindow requires
+-         * left top *border* pixel coordinates (if any border is present). */
+-        ret = XGetWindowProperty(g->display, vm_window->local_winid,
+-                g->frame_extents, 0, desktop_coordinates_size,
+-                False, XA_CARDINAL, &act_type, &act_fmt, &nitems, &bytesleft,
+-                (unsigned char**)&frame_extents);
+-        if (ret == Success && nitems == desktop_coordinates_size) {
+-            x = vm_window->x - frame_extents[0];
+-            y = vm_window->y - frame_extents[2];
+-            XFree(frame_extents);
+-        } else {
+-            /* assume no border */
+-            x = vm_window->x;
+-            y = vm_window->y;
++         * left top *border* pixel coordinates (if any border is present).
++         * Override-redirect or unframed windows have no WM frame, so ignore
++         * any stale _NET_FRAME_EXTENTS property left from a prior mapping. */
++        x = vm_window->x;
++        y = vm_window->y;
++        if (!vm_window->override_redirect && vm_window->local_frame_winid != 0) {
++            ret = XGetWindowProperty(g->display, vm_window->local_winid,
++                    g->frame_extents, 0, desktop_coordinates_size,
++                    False, XA_CARDINAL, &act_type, &act_fmt, &nitems, &bytesleft,
++                    (unsigned char**)&frame_extents);
++            if (ret == Success) {
++                if (act_type == XA_CARDINAL && act_fmt == 32 &&
++                        nitems == desktop_coordinates_size) {
++                    x = vm_window->x - frame_extents[0];
++                    y = vm_window->y - frame_extents[2];
++                }
++                XFree(frame_extents);
++            }
++        } else if (vm_window->override_redirect) {
++            XDeleteProperty(g->display, vm_window->local_winid, g->frame_extents);
+         }
+     } else
+         if (!XTranslateCoordinates(g->display, g->root_win,
+@@ -2745,9 +2752,11 @@ static void process_xevent_mapnotify(Ghandles * g, const XMapEvent * ev)
+                 (int) vm_window->local_winid);
+     } else {
+         /* Tray windows shall be visible always */
+-        struct msg_hdr hdr;
+-        struct msg_map_info map_info;
+-        map_info.override_redirect = attr.override_redirect;
++        struct msg_hdr hdr = { 0 };
++        struct msg_map_info map_info = {
++            .transient_for = None,
++            .override_redirect = attr.override_redirect,
++        };
+         hdr.type = MSG_MAP;
+         hdr.window = vm_window->remote_winid;
+         write_message(g->vchan, hdr, map_info);
+@@ -4228,6 +4237,7 @@ static void handle_message(Ghandles * g)
+             break;
+         vm_window->is_mapped = 0;
+         (void) XUnmapWindow(g->display, vm_window->local_winid);
++        XDeleteProperty(g->display, vm_window->local_winid, g->frame_extents);
+         if (vm_window->remote_winid != FULLSCREEN_WINDOW_ID)
+             release_mapped_mfns(g, vm_window);
+         break;
+diff --git a/qubesguidaemon/mic.py b/qubesguidaemon/mic.py
+index ab1a49a..e4f37d6 100644
+--- a/qubesguidaemon/mic.py
++++ b/qubesguidaemon/mic.py
+@@ -66,6 +66,7 @@ class MicDeviceExtension(qubes.ext.Extension):
+     def __init__(self):
+         super().__init__()
+         self.last_blocked_event = {}
++        self.attached_vms = set()
+ 
+     @staticmethod
+     def get_device(app):
+@@ -112,12 +113,14 @@ class MicDeviceExtension(qubes.ext.Extension):
+         if audiovm is None or not audiovm.is_running():
+             return
+ 
+-        untrusted_audio_input = audiovm.untrusted_qdb.read(
+-            f"/audio-input-config/{vm.name}"
+-        )
+-        if untrusted_audio_input == b"1":
++        if vm.name in self.attached_vms:
+             # (device, options)
+             yield self.get_device(vm.app), {}
++        elif isinstance(audiovm, qubes.vm.adminvm.AdminVM):
++            # AdminVM QubesDB is trusted and preserves state across qubesd restart
++            if audiovm.untrusted_qdb.read(f"/audio-input-config/{vm.name}") == b"1":
++                self.attached_vms.add(vm.name)
++                yield self.get_device(vm.app), {}
+ 
+     @qubes.ext.handler("device-pre-attach:mic")
+     async def on_device_pre_attach_mic(self, vm, event, device, options):
+@@ -157,6 +160,7 @@ class MicDeviceExtension(qubes.ext.Extension):
+                 )
+         else:
+             audiovm.untrusted_qdb.write(f"/audio-input-config/{vm.name}", "1")
++        self.attached_vms.add(vm.name)
+ 
+     # pylint: disable=unused-argument
+     @qubes.ext.handler("device-pre-detach:mic")
+@@ -192,6 +196,7 @@ class MicDeviceExtension(qubes.ext.Extension):
+                 )
+         else:
+             audiovm.untrusted_qdb.write(f"/audio-input-config/{vm.name}", "0")
++        self.attached_vms.discard(vm.name)
+ 
+     @qubes.ext.handler("device-pre-assign:mic")
+     async def on_device_assign_mic(self, vm, event, device, options):
+@@ -202,9 +207,43 @@ class MicDeviceExtension(qubes.ext.Extension):
+                 "Microphone assignment does not support user options"
+             )
+ 
+-    @qubes.ext.handler("property-set:audiovm")
+-    def on_property_set(self, subject, event, name, newvalue, oldvalue=None):
++    def _is_mic_denied(self, vm):
++        denied_str = getattr(vm, "devices_denied", None)
++        if not denied_str or not hasattr(DeviceInterface, "from_str_bulk"):
++            return False
++        mic_iface = DeviceInterface("000000", devclass="mic")
++        return any(
++            pattern.matches(mic_iface)
++            for pattern in DeviceInterface.from_str_bulk(denied_str)
++        )
++
++    @staticmethod
++    def _iter_domains(app):
++        domains = getattr(app, "domains", None)
++        if not domains:
++            return ()
++        seen = set()
++        items = domains.values() if hasattr(domains, "values") else domains
++        result = []
++        for domain in items:
++            if id(domain) not in seen:
++                seen.add(id(domain))
++                result.append(domain)
++        return result
++
++    @staticmethod
++    def _schedule_detach_event(vm, port):
++        coro = vm.fire_event_async("device-detach:mic", port=port)
++        if asyncio.iscoroutine(coro) or isinstance(coro, asyncio.Future):
++            asyncio.ensure_future(coro)
++
++    @qubes.ext.handler("property-set:audiovm", "property-reset:audiovm")
++    def on_property_set(
++        self, subject, event, name, newvalue=None, oldvalue=None
++    ):
+         # pylint: disable=too-many-arguments
++        if event == "property-reset:audiovm":
++            newvalue = getattr(subject, "audiovm", None)
+         if not subject.is_running() or not newvalue:
+             return
+         if not newvalue.is_running():
+@@ -212,34 +251,31 @@ class MicDeviceExtension(qubes.ext.Extension):
+                 f"Cannot attach mic to {subject}: "
+                 f"AudioVM '{newvalue}' is powered off."
+             )
++            return
+         if newvalue == oldvalue:
+             return
+-        if oldvalue and oldvalue.is_running():
+-            mic_allowed = oldvalue.untrusted_qdb.read(
+-                f"/audio-input-config/{subject.name}"
+-            )
+-            if mic_allowed is None:
+-                return
+-            try:
+-                mic_allowed_value = mic_allowed.decode("ascii")
+-            except UnicodeError:
+-                # pylint: disable=raise-missing-from
+-                raise qubes.exc.QubesVMError(
+-                    subject,
+-                    f"Cannot decode ASCII value for "
+-                    f"'/audio-input-config/{subject.name}'",
+-                )
+-            if mic_allowed_value in ("0", "1"):
+-                newvalue.untrusted_qdb.write(
+-                    f"/audio-input-config/{subject.name}",
+-                    mic_allowed_value,
+-                )
+-            else:
+-                raise qubes.exc.QubesVMError(
+-                    subject,
+-                    f"Invalid value '{mic_allowed_value}' for "
+-                    f"'/audio-input-config/{subject.name}' from {oldvalue}",
++        is_attached = subject.name in self.attached_vms
++        if (
++            not is_attached
++            and isinstance(oldvalue, qubes.vm.adminvm.AdminVM)
++            and oldvalue.is_running()
++        ):
++            is_attached = (
++                oldvalue.untrusted_qdb.read(
++                    f"/audio-input-config/{subject.name}"
+                 )
++                == b"1"
++            )
++            if is_attached:
++                self.attached_vms.add(subject.name)
++        if is_attached and self._is_mic_denied(subject):
++            is_attached = False
++            self.attached_vms.discard(subject.name)
++        mic_allowed_value = "1" if is_attached else "0"
++        newvalue.untrusted_qdb.write(
++            f"/audio-input-config/{subject.name}",
++            mic_allowed_value,
++        )
+ 
+     @qubes.ext.handler("domain-init", "domain-load")
+     def on_domain_init_load(self, vm, event):
+@@ -284,6 +320,11 @@ class MicDeviceExtension(qubes.ext.Extension):
+ 
+     @qubes.ext.handler("domain-qdb-create")
+     def on_domain_qdb_create(self, vm, event):
++        self.attached_vms.discard(vm.name)
++        if not isinstance(vm, qubes.vm.adminvm.AdminVM):
++            for domain in self._iter_domains(vm.app):
++                if getattr(domain, "audiovm", None) == vm:
++                    self.attached_vms.discard(domain.name)
+         if vm.audiovm and vm.audiovm.is_running():
+             # Remove previous config, status and request entries on audiovm start
+             vm.audiovm.untrusted_qdb.rm(f"/audio-input-config/{vm.name}")
+@@ -337,7 +378,19 @@ class MicDeviceExtension(qubes.ext.Extension):
+     async def on_domain_shutdown(self, vm, _event, **_kwargs):
+         # pylint: disable=unused-argument
+         mic = self.get_device(vm.app)
+-        if mic in vm.devices["mic"].get_attached_devices():
+-            asyncio.ensure_future(
+-                vm.fire_event_async("device-detach:mic", port=mic.port)
+-            )
++        was_attached = (
++            vm.name in self.attached_vms
++            or mic in vm.devices["mic"].get_attached_devices()
++        )
++        self.attached_vms.discard(vm.name)
++        if was_attached:
++            self._schedule_detach_event(vm, mic.port)
++        if not isinstance(vm, qubes.vm.adminvm.AdminVM):
++            for domain in self._iter_domains(vm.app):
++                if (
++                    domain is not vm
++                    and getattr(domain, "audiovm", None) == vm
++                    and domain.name in self.attached_vms
++                ):
++                    self.attached_vms.discard(domain.name)
++                    self._schedule_detach_event(domain, mic.port)
+-- 
+2.43.0
+

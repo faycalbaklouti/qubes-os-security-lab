@@ -6,6 +6,7 @@
 
 | Directory / file | Contents & verification tier |
 |---|---|
+| **[`verified/userspace-c/README.md`](verified/userspace-c/README.md)** | Newly rebuilt, split, Fedora 41/44 `-Wall -Wextra -Werror` + ASan/UBSan/MSan/LSan + adversarially verified C userspace patches (`main` & `release4.3`) for `#11322`, `#11316`, `H03-02..04`, `#11330`, `#11331a`, and `#11327b` ([logs](../verification/verified-patches/userspace-c/SUMMARY.md)). |
 | **[`WITHDRAWN.md`](WITHDRAWN.md)** | Full list of 18 withdrawn diffs, exact regression reasons, SHA-256 digests of preserved archival copies, and repaired second-pass patches. |
 | **[`../verification/maintainer-triage/candidates/README.md`](../verification/maintainer-triage/candidates/README.md)** | Three narrow **review-only** replacement candidates (`#11318`, `#11320`, `#11324`) with exact upstream commit bases and pre/post unit or kernel-netns logs (**note:** `#11318` still requires an `expire=` timer cleanup fix on deleted unnamed DispVMs before upstream PR; none has been installed as a Qubes RPM). |
 | **[`third-pass/README.md`](third-pass/README.md)** | Third-pass patch table (`03`, `04`, `05`, `08` withdrawn; `01` needs `rebind_evtchn_irq()` ref-leak fix & Kbuild; `02` is a `main`-only multi-issue draft; `06` has an upstream `db-cmds.c` `-Wextra -Werror` build block). |

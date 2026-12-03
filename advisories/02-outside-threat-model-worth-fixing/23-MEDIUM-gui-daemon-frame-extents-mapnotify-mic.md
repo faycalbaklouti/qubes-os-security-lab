@@ -9,7 +9,7 @@
 | **Affected packages** | `qubes-gui-daemon` (`origin/HEAD` `9d1dc9648e7f`, live `qubes-gui-daemon-4.3.18-1.fc41`), `qubes-gui-common` (`f8237f662f1b`) |
 | **Adversarial review** | Hunter [`h03-gui-daemon`](../../verification/adversarial-review/third-pass/h03-gui-daemon-result.json) -> Opposite-family verifier [`v03-gui-daemon`](../../verification/adversarial-review/third-pass/v03-gui-daemon-verdict.json) (`DOWNGRADED` on `H03-02`, `H03-03`, `H03-04`) |
 | **Reproducers & trace** | [`reproducers/H03-01-to-04-gui-daemon-invariants/`](../../reproducers/H03-01-to-04-gui-daemon-invariants/) (`test_frame_extents_invariant.c`, `test_mapnotify_uninit.c`, `test_mic_untrusted_qdb.py`), [Trace 16](../../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt) |
-| **Verified fix** | [`patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch`](../../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch) |
+| **Split build+sanitizer-verified fix (`main` & `release4.3`)** | [`h03-qubes-gui-daemon-frame-extents-mapnotify-mic-main.patch`](../../patches/verified/userspace-c/h03-qubes-gui-daemon-frame-extents-mapnotify-mic-main.patch) / [`r43`](../../patches/verified/userspace-c/h03-qubes-gui-daemon-frame-extents-mapnotify-mic-r43.patch) (ported to `release4.3` with `sys-audio` restart `attached_vms` resync; [FC41/FC44 build, Xvfb, MSan & pytest log](../../verification/verified-patches/userspace-c/h03-gui-daemon-invariants-build-and-test.log); historical combined [`02-qubes-gui-daemon`](../../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch)) |
 
 ## Plain-English summary
 

@@ -1,0 +1,165 @@
+From 983decd3cf4763791649198874a47feb8bc1a386 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:36:43 +0000
+Subject: [PATCH] gui-agent: bound MSG_CLIPBOARD_DATA length and validate
+ _NET_WM_STATE properties
+
+1. In handle_clipboard_data(), reject untrusted lengths exceeding
+   MAX_CLIPBOARD_BUFFER_SIZE + 1 before freeing or allocating clipboard
+   memory, compute (size_t)len + 1 without 32-bit unsigned wraparound,
+   and guard read_data()/write_data() against negative signed lengths.
+2. In handle_window_flags() and send_window_state(), verify that
+   _NET_WM_STATE has actual_type == XA_ATOM and actual_format == 32
+   before indexing XGetWindowProperty() output as Atom[], validate winid
+   via lookup_window(), clamp nitems to MAX_WM_STATE_ITEMS (64), and
+   size new_state_list[MAX_WM_STATE_ITEMS + 3] so appending up to three
+   Qubes window-state atoms can never overflow the stack buffer.
+
+Fixes QubesOS/qubes-issues#11330.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-agent/txrx-vchan.c |  4 ++++
+ gui-agent/vmside.c     | 44 +++++++++++++++++++++++++++++++-----------
+ 2 files changed, 37 insertions(+), 11 deletions(-)
+
+diff --git a/gui-agent/txrx-vchan.c b/gui-agent/txrx-vchan.c
+index e3d8edd..51a6b42 100644
+--- a/gui-agent/txrx-vchan.c
++++ b/gui-agent/txrx-vchan.c
+@@ -55,6 +55,8 @@ int real_write_message(libvchan_t *vchan, char *hdr, int size, char *data, int d
+ int write_data(libvchan_t *vchan, char *buf, int size)
+ {
+     int written = 0;
++    if (size < 0)
++        errx(1, "invalid write_data size %d", size);
+     int ret;
+ 
+     while (written < size) {
+@@ -71,6 +73,8 @@ int write_data(libvchan_t *vchan, char *buf, int size)
+ int read_data(libvchan_t *vchan, char *buf, int size)
+ {
+     int written = 0;
++    if (size < 0)
++        errx(1, "invalid read_data size %d", size);
+     int ret;
+     while (written < size) {
+         ret = libvchan_read(vchan, buf + written, size - written);
+diff --git a/gui-agent/vmside.c b/gui-agent/vmside.c
+index ff9e5e0..9b36068 100644
+--- a/gui-agent/vmside.c
++++ b/gui-agent/vmside.c
+@@ -67,6 +67,9 @@
+ /* Time in milliseconds after which the clipboard data should be wiped */
+ #define CLIPBOARD_WIPE_TIME 60000
+ 
++/* Maximum existing _NET_WM_STATE atoms preserved when updating window flags */
++#define MAX_WM_STATE_ITEMS 64
++
+ /* Get the size of an array.  Error out on pointers. */
+ #define QUBES_ARRAY_SIZE(x) (0 * sizeof(struct { \
+     uint8_t tried_to_compute_number_of_array_elements_in_a_pointer: \
+@@ -980,22 +983,32 @@ static inline uint32_t flags_from_atom(Ghandles * g, Atom a) {
+     return 0;
+ }
+ 
++/* XGetWindowProperty() returns format-32 items as an array of long/Atom;
++ * properties with any other type or format must not be indexed as Atom[]. */
++static bool is_atom_property(Atom act_type, int act_fmt)
++{
++    return act_type == XA_ATOM && act_fmt == 32;
++}
++
+ static void send_window_state(Ghandles * g, XID window)
+ {
+     int ret;
+     unsigned i;
+-    Atom *state_list;
++    Atom *state_list = NULL;
+     Atom act_type;
+     int act_fmt;
+     unsigned long nitems, bytesleft;
+     struct msg_hdr hdr;
+     struct msg_window_flags flags;
+ 
+-    /* FIXME: only first 10 elements are parsed */
+-    ret = XGetWindowProperty(g->display, window, g->net_wm_state, 0, 10,
++    ret = XGetWindowProperty(g->display, window, g->net_wm_state, 0, MAX_WM_STATE_ITEMS,
+             False, XA_ATOM, &act_type, &act_fmt, &nitems, &bytesleft, (unsigned char**)&state_list);
+     if (ret != Success)
+         return;
++    if (!is_atom_property(act_type, act_fmt))
++        nitems = 0;
++    else if (nitems > MAX_WM_STATE_ITEMS)
++        nitems = MAX_WM_STATE_ITEMS;
+ 
+     flags.flags_set = 0;
+     flags.flags_unset = 0;
+@@ -1005,7 +1018,8 @@ static void send_window_state(Ghandles * g, XID window)
+     hdr.window = window;
+     hdr.type = MSG_WINDOW_FLAGS;
+     write_message(g->vchan, hdr, flags);
+-    XFree(state_list);
++    if (state_list)
++        XFree(state_list);
+ }
+ 
+ static void process_xevent_map(Ghandles * g, XID window)
+@@ -2384,10 +2398,11 @@ static void handle_clipboard_req(Ghandles * g, XID winid)
+ static void handle_clipboard_data(Ghandles * g, XID UNUSED(winid),
+         unsigned int len)
+ {
++    if (len > MAX_CLIPBOARD_BUFFER_SIZE + 1)
++        errx(1, "invalid MSG_CLIPBOARD_DATA length %u", len);
+     if (g->clipboard_data)
+         free(g->clipboard_data);
+-    // qubes_guid will not bother to send len==-1, really
+-    g->clipboard_data = malloc(len + 1);
++    g->clipboard_data = malloc((size_t)len + 1);
+     if (!g->clipboard_data) {
+         perror("malloc");
+         exit(1);
+@@ -2409,8 +2424,8 @@ static void handle_window_flags(Ghandles *g, XID winid)
+ {
+     int ret, j, changed;
+     unsigned i;
+-    Atom *state_list;
+-    Atom new_state_list[12];
++    Atom *state_list = NULL;
++    Atom new_state_list[MAX_WM_STATE_ITEMS + 3];
+     Atom act_type;
+     int act_fmt;
+     uint32_t tmp_flag;
+@@ -2418,11 +2433,17 @@ static void handle_window_flags(Ghandles *g, XID winid)
+     struct msg_window_flags msg_flags;
+     read_data(g->vchan, (char *) &msg_flags, sizeof(msg_flags));
+ 
+-    /* FIXME: only first 10 elements are parsed */
+-    ret = XGetWindowProperty(g->display, winid, g->net_wm_state, 0, 10,
++    if (!lookup_window(g, windows_list, winid, __func__))
++        return;
++
++    ret = XGetWindowProperty(g->display, winid, g->net_wm_state, 0, MAX_WM_STATE_ITEMS,
+             False, XA_ATOM, &act_type, &act_fmt, &nitems, &bytesleft, (unsigned char**)&state_list);
+     if (ret != Success)
+         return;
++    if (!is_atom_property(act_type, act_fmt))
++        nitems = 0;
++    else if (nitems > MAX_WM_STATE_ITEMS)
++        nitems = MAX_WM_STATE_ITEMS;
+ 
+     j = 0;
+     changed = 0;
+@@ -2439,7 +2460,8 @@ static void handle_window_flags(Ghandles *g, XID winid)
+         /* copy flag to new set */
+         new_state_list[j++] = state_list[i];
+     }
+-    XFree(state_list);
++    if (state_list)
++        XFree(state_list);
+     /* set new elements */
+     if (msg_flags.flags_set & WINDOW_FLAG_FULLSCREEN)
+         new_state_list[j++] = g->wm_state_fullscreen;
+-- 
+2.43.0
+

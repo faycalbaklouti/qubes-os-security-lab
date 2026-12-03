@@ -1,0 +1,285 @@
+From dfc8126f2b5c450d12e6b584430456041e7aa0a6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:17:28 +0000
+Subject: [PATCH] gui-daemon: always draw forced security border for
+ override_redirect windows
+
+In do_shm_update(), keep do_border = (border_width > 0) and avoid
+returning early before the XDrawRectangle border-drawing loop when a
+window lies outside g->screen_window's image bounds or when the clipped
+SHM rectangle becomes empty (such as a 1x1 MSG_WINDOW_DUMP clamp or an
+interior-only MSG_SHMIMAGE update). Also invoke the initial
+override_redirect do_shm_update() after XMapWindow() in handle_map().
+
+Fixes QubesOS/qubes-issues#11316.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-daemon/xside.c | 210 +++++++++++++++++++++++----------------------
+ 1 file changed, 106 insertions(+), 104 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 89ad85a..37e304c 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -2538,56 +2538,55 @@ static void do_shm_update(Ghandles * g, struct windowdata *vm_window,
+         // now do actual calculations
+         if (vm_window->x >= g->screen_window->image_width ||
+                 vm_window->y >= g->screen_window->image_height) {
+-            // window is entirely off-screen
+-            return;
+-        }
+-        // now: vm_window->x is less than g->screen_window->image_width
+-        // now: vm_window->y is less than g->screen_window->image_height
+-        // now: g->screen_window->image_width - vm_window->x > 0
+-        // now: g->screen_window->image_height - vm_window->y > 0
+-
+-        if (vm_window->x < 0 && vm_window->x+untrusted_x < 0) {
+-            // we know vm_window->x is not less than -MAX_WINDOW_WIDTH, so this
+-            // is not UB.
+-            untrusted_x = -vm_window->x;
+-        }
+-        // now: untrusted_x + vm_window->x is not negative and untrusted_x is not
+-        // negative
++            /* window is outside screen_window image; nothing to blit,
++             * but still draw forced border below if needed */
++            x = 0;
++            y = 0;
++            w = 0;
++            h = 0;
++        } else {
++            // now: vm_window->x is less than g->screen_window->image_width
++            // now: vm_window->y is less than g->screen_window->image_height
++            // now: g->screen_window->image_width - vm_window->x > 0
++            // now: g->screen_window->image_height - vm_window->y > 0
++
++            if (vm_window->x < 0 && vm_window->x+untrusted_x < 0) {
++                // we know vm_window->x is not less than -MAX_WINDOW_WIDTH, so this
++                // is not UB.
++                untrusted_x = -vm_window->x;
++            }
++            // now: untrusted_x + vm_window->x is not negative and untrusted_x is not
++            // negative
++
++            if (vm_window->y < 0 && vm_window->y+untrusted_y < 0) {
++                // we know vm_window->y is not less than -MAX_WINDOW_HEIGHT, so this
++                // is not UB.
++                untrusted_y = -vm_window->y;
++            }
++            // now: untrusted_y + vm_window->y is not negative and untrusted_y is
++            // not negative
++
++            // vm_window->x is greater than INT_MIN + MAX_WINDOW_WIDTH, so this is not UB
++            x = min(untrusted_x, g->screen_window->image_width - vm_window->x);
++            // now: x is not negative and x + vm_window->x is not negative
++            // now: x + vm_window->x is not greater than g->screen_window->image_width
++
++            // vm_window->y is greater than INT_MIN + MAX_WINDOW_HEIGHT, so this is not UB
++            y = min(untrusted_y, g->screen_window->image_height - vm_window->y);
++            // now: y is not negative and y + vm_window->y is not negative
++            // now: y + vm_window->y is not greater than g->screen_window->image_height
+ 
+-        if (vm_window->y < 0 && vm_window->y+untrusted_y < 0) {
+-            // we know vm_window->y is not less than -MAX_WINDOW_HEIGHT, so this
+-            // is not UB.
+-            untrusted_y = -vm_window->y;
++            w = min(untrusted_w, g->screen_window->image_width - vm_window->x - x);
++            // now: w is not negative and not greater than g->screen_window->image_width
++            // also: g->screen_window->image_width >= (vm_window->x + x + w)
++
++            h = min(untrusted_h, g->screen_window->image_height - vm_window->y - y);
++            // now: h is not negative and not greater than g->screen_window->image_height
++            // also: g->screen_window->image_height >= (vm_window->y + y + h)
++
++            // if the requested area is outside of the window, this will be caught
++            // by the code below that checks for frames being overwritten
+         }
+-        // now: untrusted_y + vm_window->y is not negative and untrusted_y is
+-        // not negative
+-
+-        // vm_window->x is greater than INT_MIN + MAX_WINDOW_WIDTH, so this is not UB
+-        x = min(untrusted_x, g->screen_window->image_width - vm_window->x);
+-        // now: x is not negative and x + vm_window->x is not negative
+-        // now: x + vm_window->x is not greater than g->screen_window->image_width
+-
+-        // vm_window->y is greater than INT_MIN + MAX_WINDOW_HEIGHT, so this is not UB
+-        y = min(untrusted_y, g->screen_window->image_height - vm_window->y);
+-        // now: y is not negative and y + vm_window->y is not negative
+-        // now: y + vm_window->y is not greater than g->screen_window->image_height
+-
+-        w = min(untrusted_w, g->screen_window->image_width - vm_window->x - x);
+-        // now: w is not negative and not greater than g->screen_window->image_width
+-        // also: g->screen_window->image_width >= (vm_window->x + x + w)
+-        // so if the code that forces the window on-screen makes vm_window->x + x
+-        // exceed g->screen_window->image_width, w will become negative, causing
+-        // the code to return early.
+-
+-        h = min(untrusted_h, g->screen_window->image_height - vm_window->y - y);
+-        // now: h is not negative and not greater than g->screen_window->image_height
+-        // also: g->screen_window->image_height >= (vm_window->y + y + h)
+-        // so if the code that forces the window on-screen makes vm_window->y + y
+-        // exceed g->screen_window->image_height, h will become negative, causing
+-        // the code to return early.
+-
+-        // if the requested area is outside of the window, this will be caught
+-        // by the code below that checks for frames being overwritten
+     } else {
+         /* no image to update, will return after possibly drawing a frame */
+         // width and height are not negative
+@@ -2623,7 +2622,7 @@ static void do_shm_update(Ghandles * g, struct windowdata *vm_window,
+     assert(x >= 0 && y >= 0 && w >= 0 && h >= 0);
+     assert(border_width >= 0);
+ 
+-    bool do_border = false;
++    bool do_border = border_width > 0;
+     if ((int)vm_window->width <= border_width * 2
+         || (int)vm_window->height <= border_width * 2) {
+         /* window contains only (forced) frame, so no content to update */
+@@ -2638,69 +2637,75 @@ static void do_shm_update(Ghandles * g, struct windowdata *vm_window,
+     /* force frame to be visible: */
+     /*   * left */
+     if (border_width > x) { // window would cover left border
+-        if (w <= border_width - x)
+-            return; /* nothing left to update */
+-        w -= border_width - x;
+-        x = border_width;
+-        do_border = 1;
++        if (w <= border_width - x) {
++            w = 0; /* nothing left to blit, still draw forced border */
++        } else {
++            w -= border_width - x;
++            x = border_width;
++        }
++        do_border = true;
+     }
+     /*   * right */
+     const int right_allowed = vm_window->width - border_width;
+     if (right > right_allowed) { // window would cover right border
+-        if (right_allowed <= x)
+-            return; /* nothing left to update */
+-        w = right_allowed - x;
+-        do_border = 1;
++        if (right_allowed <= x) {
++            w = 0; /* nothing left to blit, still draw forced border */
++        } else {
++            w = right_allowed - x;
++        }
++        do_border = true;
+     }
+     /*   * top */
+     if (border_width > y) { // window would cover top border
+-        if (h <= border_width - y)
+-            return; /* nothing left to update */
+-        h -= (border_width - y);
+-        y = border_width;
+-        do_border = 1;
++        if (h <= border_width - y) {
++            h = 0; /* nothing left to blit, still draw forced border */
++        } else {
++            h -= (border_width - y);
++            y = border_width;
++        }
++        do_border = true;
+     }
+     /*   * bottom */
+     const int bottom_allowed = vm_window->height - border_width;
+     if (bottom > bottom_allowed) { // window would cover bottom border
+-        if (bottom_allowed <= y)
+-            return; /* nothing left to update */
+-        h = bottom_allowed - y;
+-        do_border = 1;
++        if (bottom_allowed <= y) {
++            h = 0; /* nothing left to blit, still draw forced border */
++        } else {
++            h = bottom_allowed - y;
++        }
++        do_border = true;
+     }
+ 
+-    /* again check if something left to update */
+-    if (w <= 0 || h <= 0)
+-        return;
+-
+-    if (g->log_level > 1)
+-        fprintf(stderr,
+-                "  do_shm_update for 0x%x(remote 0x%x), after border calc: x=%d, y=%d, w=%d, h=%d\n",
+-                (int) vm_window->local_winid,
+-                (int) vm_window->remote_winid,
+-                x, y, w, h);
+-
+-    if (vm_window->is_docked && g->trayicon_mode != TRAY_BORDER) {
+-        if (g->trayicon_mode == TRAY_BACKGROUND)
+-            fill_tray_bg_and_update(g, vm_window, x, y, w, h);
+-        else if (g->trayicon_mode == TRAY_TINT)
+-            tint_tray_and_update(g, vm_window, x, y, w, h);
+-        else
+-            assert(0 && "Invalid trayicon_mode in do_shm_update");
+-    } else {
+-        if (vm_window->shmseg != QUBES_NO_SHM_SEGMENT) {
+-            put_shm_image(g, vm_window->local_winid, vm_window, x, y, w, h, x, y);
+-        } else if (g->screen_window && g->screen_window->shmseg != QUBES_NO_SHM_SEGMENT) {
+-            // vm_window->x+x and vm_window->y+y are the position relative to
+-            // the screen, while x and y are the position relative to the window
+-            put_shm_image(g,
+-                          vm_window->local_winid,
+-                          g->screen_window,
+-                          vm_window->x + x,
+-                          vm_window->y + y,
+-                          w, h, x, y);
++    if (w > 0 && h > 0) {
++        if (g->log_level > 1)
++            fprintf(stderr,
++                    "  do_shm_update for 0x%x(remote 0x%x), after border calc: x=%d, y=%d, w=%d, h=%d\n",
++                    (int) vm_window->local_winid,
++                    (int) vm_window->remote_winid,
++                    x, y, w, h);
++
++        if (vm_window->is_docked && g->trayicon_mode != TRAY_BORDER) {
++            if (g->trayicon_mode == TRAY_BACKGROUND)
++                fill_tray_bg_and_update(g, vm_window, x, y, w, h);
++            else if (g->trayicon_mode == TRAY_TINT)
++                tint_tray_and_update(g, vm_window, x, y, w, h);
++            else
++                assert(0 && "Invalid trayicon_mode in do_shm_update");
++        } else {
++            if (vm_window->shmseg != QUBES_NO_SHM_SEGMENT) {
++                put_shm_image(g, vm_window->local_winid, vm_window, x, y, w, h, x, y);
++            } else if (g->screen_window && g->screen_window->shmseg != QUBES_NO_SHM_SEGMENT) {
++                // vm_window->x+x and vm_window->y+y are the position relative to
++                // the screen, while x and y are the position relative to the window
++                put_shm_image(g,
++                              vm_window->local_winid,
++                              g->screen_window,
++                              vm_window->x + x,
++                              vm_window->y + y,
++                              w, h, x, y);
++            }
++            /* else no window content to update, but still draw a frame (if needed) */
+         }
+-        /* else no window content to update, but still draw a frame (if needed) */
+     }
+     if (!do_border)
+         return;
+@@ -3784,16 +3789,13 @@ static void handle_map(Ghandles * g, struct windowdata *vm_window)
+         && force_on_screen(g, vm_window, override_redirect_padding,
+                            "handle_map"))
+         moveresize_vm_window(g, vm_window, false);
+-    if (vm_window->override_redirect) {
+-        /* force window update to draw colorful frame, even when VM have not
+-         * sent any content yet */
+-        do_shm_update(g, vm_window, 0, 0, vm_window->width, vm_window->height);
+-    }
+-
+     vm_window->is_mapped = 1;
+     (void) XMapWindow(g->display, vm_window->local_winid);
+ 
+     if (vm_window->override_redirect) {
++        /* force window update after XMapWindow to draw colorful frame even
++         * when VM has not sent any content yet */
++        do_shm_update(g, vm_window, 0, 0, vm_window->width, vm_window->height);
+         if (restack_windows(g, vm_window) == -1) {
+             // Ensure override redirect window is raised after mapping
+             // But only if no screensaver is active
+-- 
+2.43.0
+

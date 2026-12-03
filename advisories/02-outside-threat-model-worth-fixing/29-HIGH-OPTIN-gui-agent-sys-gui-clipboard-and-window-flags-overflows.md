@@ -11,7 +11,7 @@ In opt-in GUI-domain (`sys-gui*`) deployments, a compromised GUI domain can trig
 | **Why outside the default QSB folder** | In default Qubes OS 4.3.2, `dom0` is the GUI domain (already more privileged than guest qubes). These bugs cross a real security boundary specifically in opt-in `sys-gui` / `sys-gui-gpu` / `sys-gui-vnc` deployments where `sys-gui` is less trusted than `vault`/`work`. |
 | **Packages / Versions tested** | Upstream `qubes-gui-agent-linux` (`4.4.2`, `gui-agent/vmside.c` & `gui-agent/txrx-vchan.c`) |
 | **Proof method** | Line-by-line static source-code verification (`w2-5-dom0-c-binaries`) |
-| **Patch status** | [WITHDRAWN patch 24 — NOT a working fix](../../patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch); see [withdrawal details](../../patches/WITHDRAWN.md). |
+| **Verified replacement fix (`main` & `release4.3`)** | [`11330b-qubes-gui-agent-linux-clipboard-flags-main.patch`](../../patches/verified/userspace-c/11330b-qubes-gui-agent-linux-clipboard-flags-main.patch) / [`r43`](../../patches/verified/userspace-c/11330b-qubes-gui-agent-linux-clipboard-flags-r43.patch) (FC44/FC41 `qubes-gui` `-Wall -Wextra -Werror -fsanitize=address,undefined` + real `libX11`/Xvfb LSan `4/5 FAIL -> 5/5 PASS`: [log](../../verification/verified-patches/userspace-c/11330b-gui-agent-build-and-test.log); replaces [withdrawn patch 24](../../patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch), [WITHDRAWN.md](../../patches/WITHDRAWN.md)). |
 | **Master ledger** | [`09-fourth-pass-memory-corruption-ledger.md`](../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md) |
 
 ## Technical Details

@@ -1,0 +1,140 @@
+From 3c6bcb66ccabf210ccd5ad90a5213bc928f67fc6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:08:02 +0000
+Subject: [PATCH] daemon: fix -Wextra sign-compare and unused-parameter
+ warnings
+
+Clean up signed/unsigned size and inode comparisons in db-cmds.c,
+db-daemon.c, and qubesdb_internal.h (using ino_t for stat st_ino fields),
+mark intentionally unused callback parameters, and enable -Wextra in
+daemon/Makefile alongside client/Makefile.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ daemon/Makefile           |  2 +-
+ daemon/db-cmds.c          | 15 +++++++++------
+ daemon/db-daemon.c        |  3 ++-
+ daemon/qubesdb_internal.h |  7 ++++---
+ 4 files changed, 16 insertions(+), 11 deletions(-)
+
+diff --git a/daemon/Makefile b/daemon/Makefile
+index 1b0d84e..53a9dcc 100644
+--- a/daemon/Makefile
++++ b/daemon/Makefile
+@@ -1,5 +1,5 @@
+ 
+-CFLAGS += -I../include -I. -g -Wall -Werror -pie
++CFLAGS += -I../include -I. -g -Wall -Wextra -Werror -pie
+ EXEEXT =
+ 
+ SYSTEMD ?= 1
+diff --git a/daemon/db-cmds.c b/daemon/db-cmds.c
+index 9c1551b..11082b5 100644
+--- a/daemon/db-cmds.c
++++ b/daemon/db-cmds.c
+@@ -282,8 +282,8 @@ static int discard_data(struct db_daemon_data *d, struct client *client, int amo
+     char buf[256];
+     int data_to_read;
+ 
+-    while (amount) {
+-        data_to_read = amount < sizeof(buf) ? amount : sizeof(buf);
++    while (amount > 0) {
++        data_to_read = (size_t)amount < sizeof(buf) ? amount : (int)sizeof(buf);
+         if (!read_vchan_or_client(d, client, buf, data_to_read))
+             return 0;
+         amount -= data_to_read;
+@@ -320,7 +320,8 @@ static int discard_data_and_send_error(struct db_daemon_data *d, struct client *
+  * @return 1 on when everything was sent, 0 otherwise (errors, some data buffered)
+  */
+ int write_client_buffered(struct client *client, char *buf, size_t size) {
+-    int ret, buf_datacount, written;
++    int ret, buf_datacount;
++    size_t written;
+ 
+     assert(client);
+ 
+@@ -359,7 +360,7 @@ int write_client_buffered(struct client *client, char *buf, size_t size) {
+                 goto out;
+             }
+         }
+-        written += ret;
++        written += (size_t)ret;
+     }
+     ret = 1;
+ out:
+@@ -697,7 +698,7 @@ int handle_vchan_data(struct db_daemon_data *d) {
+ 
+     if (d->vchan_pending_hdr.type == QDB_INVALID_CMD) {
+         /* no previous header, retrieve it */
+-        if (libvchan_data_ready(d->vchan) < sizeof(untrusted_hdr)) {
++        if (libvchan_data_ready(d->vchan) < (int)sizeof(untrusted_hdr)) {
+             /* not enough data in vchan, wait for more */
+             return 2;
+         }
+@@ -788,7 +789,7 @@ int handle_client_data(struct db_daemon_data *d, struct client *client,
+     struct qdb_hdr hdr;
+     int ret = 1;
+ 
+-    if (data_len > sizeof(hdr)) {
++    if (data_len < 0 || (size_t)data_len > sizeof(hdr)) {
+         fprintf(stderr, "BUG(handle_client_data): caller passed more data than "
+                 "header size, cannot continue\n");
+         exit(1);
+@@ -858,6 +859,8 @@ int handle_client_data(struct db_daemon_data *d, struct client *client,
+ }
+ 
+ int handle_client_connect(struct db_daemon_data *d, struct client *client) {
++    (void)d;
++    (void)client;
+     /* currently nothing */
+     return 1;
+ }
+diff --git a/daemon/db-daemon.c b/daemon/db-daemon.c
+index b753675..1763cc1 100644
+--- a/daemon/db-daemon.c
++++ b/daemon/db-daemon.c
+@@ -83,6 +83,7 @@ static int wait_for_full_db_sync(struct db_daemon_data *d) {
+ #ifndef _WIN32
+ int sigterm_received = 0;
+ static void sigterm_handler(int s) {
++    (void)s;
+     sigterm_received = 1;
+ }
+ 
+@@ -971,7 +972,7 @@ int fuzz_main(int argc, char **argv) {
+                 break;
+             default:
+                 close(ready_pipe[1]);
+-                if (read(ready_pipe[0], buf, sizeof(buf)) < strlen("ready")) {
++                if (read(ready_pipe[0], buf, sizeof(buf)) < (ssize_t)strlen("ready")) {
+                     fprintf(stderr, "startup failed\n");
+                     exit(1);
+                 }
+diff --git a/daemon/qubesdb_internal.h b/daemon/qubesdb_internal.h
+index a64a45e..32e3b22 100644
+--- a/daemon/qubesdb_internal.h
++++ b/daemon/qubesdb_internal.h
+@@ -14,6 +14,7 @@
+ #include <assert.h>
+ 
+ #ifndef _WIN32
++#include <sys/types.h>
+ typedef int client_socket_t;
+ #define INVALID_CLIENT_SOCKET -1
+ #define SERVER_SOCKET_BACKLOG 5
+@@ -87,9 +88,9 @@ struct db_daemon_data {
+     int ro_socket_fd;           /* local server socket, read-only */
+     struct client *client_list; /* local clients */
+     /* those two are to avoid removing not own files on termination */
+-    int rw_socket_ino;          /* rw socket file inode number */
+-    int ro_socket_ino;          /* ro socket file inode number */
+-    int pidfile_ino;            /* pidfile inode number */
++    ino_t rw_socket_ino;        /* rw socket file inode number */
++    ino_t ro_socket_ino;        /* ro socket file inode number */
++    ino_t pidfile_ino;          /* pidfile inode number */
+ #endif
+     struct qubesdb *db;         /* database */
+     int multiread_requested;    /* have requested multiread, if not - drop such
+-- 
+2.43.0
+

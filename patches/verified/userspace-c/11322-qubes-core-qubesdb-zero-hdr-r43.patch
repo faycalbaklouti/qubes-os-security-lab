@@ -1,0 +1,370 @@
+From 02bc9def776b4c7ad07fcf3e3553f600817dc97b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:08:02 +0000
+Subject: [PATCH 1/2] daemon: fix -Wextra sign-compare and unused-parameter
+ warnings
+
+Clean up signed/unsigned size and inode comparisons in db-cmds.c,
+db-daemon.c, and qubesdb_internal.h (using ino_t for stat st_ino fields),
+mark intentionally unused callback parameters, and enable -Wextra in
+daemon/Makefile alongside client/Makefile.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ daemon/Makefile           |  2 +-
+ daemon/db-cmds.c          | 17 ++++++++++-------
+ daemon/db-daemon.c        |  3 ++-
+ daemon/qubesdb_internal.h |  7 ++++---
+ 4 files changed, 17 insertions(+), 12 deletions(-)
+
+diff --git a/daemon/Makefile b/daemon/Makefile
+index 1b0d84e..53a9dcc 100644
+--- a/daemon/Makefile
++++ b/daemon/Makefile
+@@ -1,5 +1,5 @@
+ 
+-CFLAGS += -I../include -I. -g -Wall -Werror -pie
++CFLAGS += -I../include -I. -g -Wall -Wextra -Werror -pie
+ EXEEXT =
+ 
+ SYSTEMD ?= 1
+diff --git a/daemon/db-cmds.c b/daemon/db-cmds.c
+index dd3134b..dd1132a 100644
+--- a/daemon/db-cmds.c
++++ b/daemon/db-cmds.c
+@@ -282,8 +282,8 @@ static int discard_data(struct db_daemon_data *d, struct client *client, int amo
+     char buf[256];
+     int data_to_read;
+ 
+-    while (amount) {
+-        data_to_read = amount < sizeof(buf) ? amount : sizeof(buf);
++    while (amount > 0) {
++        data_to_read = (size_t)amount < sizeof(buf) ? amount : (int)sizeof(buf);
+         if (!read_vchan_or_client(d, client, buf, data_to_read))
+             return 0;
+         amount -= data_to_read;
+@@ -320,7 +320,8 @@ static int discard_data_and_send_error(struct db_daemon_data *d, struct client *
+  * @return 1 on when everything was sent, 0 otherwise (errors, some data buffered)
+  */
+ int write_client_buffered(struct client *client, char *buf, size_t size) {
+-    int ret, buf_datacount, written;
++    int ret, buf_datacount;
++    size_t written;
+ 
+     assert(client);
+ 
+@@ -359,7 +360,7 @@ int write_client_buffered(struct client *client, char *buf, size_t size) {
+                 goto out;
+             }
+         }
+-        written += ret;
++        written += (size_t)ret;
+     }
+     ret = 1;
+ out:
+@@ -699,7 +700,7 @@ int handle_vchan_data(struct db_daemon_data *d) {
+ 
+     if (d->vchan_pending_hdr.type == QDB_INVALID_CMD) {
+         /* no previous header, retrieve it */
+-        if (libvchan_data_ready(d->vchan) < sizeof(untrusted_hdr)) {
++        if (libvchan_data_ready(d->vchan) < (int)sizeof(untrusted_hdr)) {
+             /* not enough data in vchan, wait for more */
+             return 2;
+         }
+@@ -747,7 +748,7 @@ int handle_vchan_data(struct db_daemon_data *d) {
+         case QDB_CMD_RM:
+             /* if there is no space for response, drop the command - remote
+              * side seems unresponsive */
+-            if (libvchan_buffer_space(d->vchan) < sizeof(hdr)) {
++            if (libvchan_buffer_space(d->vchan) < (int)sizeof(hdr)) {
+                 fprintf(stderr, "got QDB_CMD_RM from remote domain, "
+                                 "but there is no space in vchan for the reponse; dropping\n");
+                 return 0;
+@@ -797,7 +798,7 @@ int handle_client_data(struct db_daemon_data *d, struct client *client,
+     struct qdb_hdr hdr;
+     int ret = 1;
+ 
+-    if (data_len > sizeof(hdr)) {
++    if (data_len < 0 || (size_t)data_len > sizeof(hdr)) {
+         fprintf(stderr, "BUG(handle_client_data): caller passed more data than "
+                 "header size, cannot continue\n");
+         exit(1);
+@@ -867,6 +868,8 @@ int handle_client_data(struct db_daemon_data *d, struct client *client,
+ }
+ 
+ int handle_client_connect(struct db_daemon_data *d, struct client *client) {
++    (void)d;
++    (void)client;
+     /* currently nothing */
+     return 1;
+ }
+diff --git a/daemon/db-daemon.c b/daemon/db-daemon.c
+index 57ad3ae..a6a4042 100644
+--- a/daemon/db-daemon.c
++++ b/daemon/db-daemon.c
+@@ -49,6 +49,7 @@ int init_vchan(struct db_daemon_data *d);
+ #ifndef _WIN32
+ int sigterm_received = 0;
+ static void sigterm_handler(int s) {
++    (void)s;
+     sigterm_received = 1;
+ }
+ 
+@@ -923,7 +924,7 @@ int fuzz_main(int argc, char **argv) {
+                 break;
+             default:
+                 close(ready_pipe[1]);
+-                if (read(ready_pipe[0], buf, sizeof(buf)) < strlen("ready")) {
++                if (read(ready_pipe[0], buf, sizeof(buf)) < (ssize_t)strlen("ready")) {
+                     fprintf(stderr, "startup failed\n");
+                     exit(1);
+                 }
+diff --git a/daemon/qubesdb_internal.h b/daemon/qubesdb_internal.h
+index a64a45e..32e3b22 100644
+--- a/daemon/qubesdb_internal.h
++++ b/daemon/qubesdb_internal.h
+@@ -14,6 +14,7 @@
+ #include <assert.h>
+ 
+ #ifndef _WIN32
++#include <sys/types.h>
+ typedef int client_socket_t;
+ #define INVALID_CLIENT_SOCKET -1
+ #define SERVER_SOCKET_BACKLOG 5
+@@ -87,9 +88,9 @@ struct db_daemon_data {
+     int ro_socket_fd;           /* local server socket, read-only */
+     struct client *client_list; /* local clients */
+     /* those two are to avoid removing not own files on termination */
+-    int rw_socket_ino;          /* rw socket file inode number */
+-    int ro_socket_ino;          /* ro socket file inode number */
+-    int pidfile_ino;            /* pidfile inode number */
++    ino_t rw_socket_ino;        /* rw socket file inode number */
++    ino_t ro_socket_ino;        /* ro socket file inode number */
++    ino_t pidfile_ino;          /* pidfile inode number */
+ #endif
+     struct qubesdb *db;         /* database */
+     int multiread_requested;    /* have requested multiread, if not - drop such
+-- 
+2.43.0
+
+
+From 5573efc12928258662ab54d03ca2412f68d164c8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:08:02 +0000
+Subject: [PATCH 2/2] Zero-initialize struct qdb_hdr across client and daemon
+ to prevent stack/padding infoleak
+
+struct qdb_hdr contains a 64-byte path buffer followed by 3 bytes of
+alignment padding before data_len. Previously, client functions in
+client/qdb-client.c left post-NUL path bytes and padding bytes
+uninitialized on the stack, and daemon/db-cmds.c replicated the raw
+72-byte header over vchan to untrusted guest VMs, disclosing live dom0
+client stack memory.
+
+Zero-initialize all stack struct qdb_hdr instances in client/qdb-client.c
+and daemon/, sanitize validated headers in verify_hdr() into a zeroed
+struct, clear full hdr->path on list/multiread end sentinels, use
+memcpy() instead of struct assignment to preserve zeroed padding bytes,
+and guard memcpy(data_len == 0) in handle_client_data().
+
+Fixes QubesOS/qubes-issues#11322.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ client/qdb-client.c |  9 +++++++++
+ daemon/db-cmds.c    | 29 +++++++++++++++++++++--------
+ daemon/db-core.c    |  1 +
+ daemon/db-daemon.c  |  1 +
+ 4 files changed, 32 insertions(+), 8 deletions(-)
+
+diff --git a/client/qdb-client.c b/client/qdb-client.c
+index 01b32a4..30ea57c 100644
+--- a/client/qdb-client.c
++++ b/client/qdb-client.c
+@@ -1,5 +1,6 @@
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <string.h>
+ #ifdef _WIN32
+ #include <windows.h>
+ #include <lmcons.h>
+@@ -384,6 +385,7 @@ char *qdb_read(qdb_handle_t h, char *path, unsigned int *value_len) {
+     if (!verify_path(path))
+         return NULL;
+ 
++    memset(&hdr, 0, sizeof(hdr));
+     hdr.type = QDB_CMD_READ;
+     /* already verified string length */
+ #ifdef _WIN32
+@@ -451,6 +453,7 @@ char **qdb_list(qdb_handle_t h, char *path, unsigned int *list_len) {
+     if (!verify_path(path))
+         return NULL;
+ 
++    memset(&hdr, 0, sizeof(hdr));
+     hdr.type = QDB_CMD_LIST;
+     /* already verified string length */
+ #ifdef _WIN32
+@@ -536,6 +539,7 @@ char **qdb_multiread(qdb_handle_t h, char *path,
+     if (!verify_path(path))
+         return NULL;
+ 
++    memset(&hdr, 0, sizeof(hdr));
+     hdr.type = QDB_CMD_MULTIREAD;
+     /* already verified string length */
+ #ifdef _WIN32
+@@ -657,6 +661,7 @@ int qdb_write(qdb_handle_t h, char *path, char *value, unsigned int value_len) {
+     if (!value || value_len > QDB_MAX_DATA)
+         return 0;
+ 
++    memset(&hdr, 0, sizeof(hdr));
+     hdr.type = QDB_CMD_WRITE;
+     /* already verified string length */
+ #ifdef _WIN32
+@@ -694,6 +699,7 @@ static int qdb__simple_cmd(qdb_handle_t h, char *path, int cmd) {
+     if (!verify_path(path))
+         return 0;
+ 
++    memset(&hdr, 0, sizeof(hdr));
+     hdr.type = cmd;
+     /* already verified string length */
+ #ifdef _WIN32
+@@ -767,6 +773,8 @@ char *qdb_read_watch(qdb_handle_t h) {
+     if (!h)
+         return 0;
+ 
++    memset(&hdr, 0, sizeof(hdr));
++
+     /** already received event */
+     if (h->watch_list) {
+         w = h->watch_list;
+@@ -787,6 +795,7 @@ char *qdb_read_watch(qdb_handle_t h) {
+         /* only MULTIREAD is handled with multiple qdb_* calls, so if this
+          * isn't WATCH we missed something */
+         assert(hdr.type == QDB_RESP_WATCH);
++        hdr.path[sizeof(hdr.path) - 1] = '\0';
+         ret = strdup(hdr.path);
+     }
+     return ret;
+diff --git a/daemon/db-cmds.c b/daemon/db-cmds.c
+index dd1132a..b8e7b38 100644
+--- a/daemon/db-cmds.c
++++ b/daemon/db-cmds.c
+@@ -125,6 +125,15 @@ static int verify_hdr(struct qdb_hdr *untrusted_hdr, int vchan) {
+         return 0;
+     if (untrusted_hdr->data_len >= QDB_MAX_DATA)
+         return 0;
++    {
++        struct qdb_hdr clean_hdr;
++        size_t path_len = strlen(untrusted_hdr->path);
++        memset(&clean_hdr, 0, sizeof(clean_hdr));
++        clean_hdr.type = untrusted_hdr->type;
++        memcpy(clean_hdr.path, untrusted_hdr->path, path_len);
++        clean_hdr.data_len = untrusted_hdr->data_len;
++        memcpy(untrusted_hdr, &clean_hdr, sizeof(*untrusted_hdr));
++    }
+     return 1;
+ }
+ 
+@@ -591,7 +600,7 @@ static int handle_multiread(struct db_daemon_data *d, struct client *client,
+     }
+     /* end of data */
+     hdr->data_len = 0;
+-    hdr->path[0] = 0;
++    memset(hdr->path, 0, sizeof(hdr->path));
+     if (!write_vchan_or_client(d, client, (char*)hdr, sizeof(*hdr)))
+         return 0;
+     return 1;
+@@ -643,7 +652,7 @@ static int handle_list(struct db_daemon_data *d, struct client *client,
+     }
+     /* end of data */
+     hdr->data_len = 0;
+-    hdr->path[0] = 0;
++    memset(hdr->path, 0, sizeof(hdr->path));
+     if (!write_vchan_or_client(d, client, (char*)hdr, sizeof(*hdr)))
+         return 0;
+     return 1;
+@@ -698,6 +707,9 @@ int handle_vchan_data(struct db_daemon_data *d) {
+     struct qdb_hdr untrusted_hdr;
+     struct qdb_hdr hdr;
+ 
++    memset(&untrusted_hdr, 0, sizeof(untrusted_hdr));
++    memset(&hdr, 0, sizeof(hdr));
++
+     if (d->vchan_pending_hdr.type == QDB_INVALID_CMD) {
+         /* no previous header, retrieve it */
+         if (libvchan_data_ready(d->vchan) < (int)sizeof(untrusted_hdr)) {
+@@ -712,9 +724,9 @@ int handle_vchan_data(struct db_daemon_data *d) {
+             fprintf(stderr, "invalid message received from peer\n");
+             return 0;
+         }
+-        hdr = untrusted_hdr;
++        memcpy(&hdr, &untrusted_hdr, sizeof(hdr));
+     } else {
+-        hdr = d->vchan_pending_hdr;
++        memcpy(&hdr, &d->vchan_pending_hdr, sizeof(hdr));
+         d->vchan_pending_hdr.type = QDB_INVALID_CMD;
+     }
+ 
+@@ -723,7 +735,7 @@ int handle_vchan_data(struct db_daemon_data *d) {
+      * deadlock. */
+     if (libvchan_data_ready(d->vchan) < (int)hdr.data_len) {
+         /* save the header, but process the message when the rest is available */
+-        d->vchan_pending_hdr = hdr;
++        memcpy(&d->vchan_pending_hdr, &hdr, sizeof(hdr));
+         return 2;
+     }
+ 
+@@ -798,12 +810,14 @@ int handle_client_data(struct db_daemon_data *d, struct client *client,
+     struct qdb_hdr hdr;
+     int ret = 1;
+ 
++    memset(&hdr, 0, sizeof(hdr));
+     if (data_len < 0 || (size_t)data_len > sizeof(hdr)) {
+         fprintf(stderr, "BUG(handle_client_data): caller passed more data than "
+                 "header size, cannot continue\n");
+         exit(1);
+     }
+-    memcpy(&hdr, data, data_len);
++    if (data_len > 0)
++        memcpy(&hdr, data, (size_t)data_len);
+     if (!read_vchan_or_client(d, client,
+                     ((char*)&hdr)+data_len, sizeof(hdr)-data_len)) {
+         return 0;
+@@ -883,9 +897,8 @@ int handle_client_disconnect(struct db_daemon_data *d, struct client *client) {
+ int request_full_db_sync(struct db_daemon_data *d) {
+     struct qdb_hdr hdr;
+ 
++    memset(&hdr, 0, sizeof(hdr));
+     hdr.type = QDB_CMD_MULTIREAD;
+-    hdr.path[0] = 0;
+-    hdr.data_len = 0;
+ 
+     return write_vchan_or_client(d, NULL, (char*)&hdr, sizeof(hdr));
+ }
+diff --git a/daemon/db-core.c b/daemon/db-core.c
+index 24ecde5..da2c83e 100644
+--- a/daemon/db-core.c
++++ b/daemon/db-core.c
+@@ -249,6 +249,7 @@ int qubesdb_fire_watches(struct qubesdb *db, char *path) {
+     watch = db->watches;
+     while (watch) {
+         if (strncmp(watch->path, path, watch->cmp_len) == 0) {
++            memset(&hdr, 0, sizeof(hdr));
+             hdr.type = QDB_RESP_WATCH;
+ #ifndef _WIN32
+             strncpy(hdr.path, path, sizeof(hdr.path) - 1);
+diff --git a/daemon/db-daemon.c b/daemon/db-daemon.c
+index a6a4042..36d5407 100644
+--- a/daemon/db-daemon.c
++++ b/daemon/db-daemon.c
+@@ -285,6 +285,7 @@ DWORD WINAPI pipe_thread_client(PVOID param) {
+     struct qdb_hdr hdr;
+     DWORD status;
+ 
++    memset(&hdr, 0, sizeof(hdr));
+     c.id = p->id;
+ 
+     while (1) {
+-- 
+2.43.0
+
