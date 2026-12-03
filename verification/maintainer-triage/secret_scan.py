@@ -15,6 +15,10 @@ PATTERNS = {
     "authorization-header": rb"(?i)Authorization:\s*(?:Bearer|Basic)\s+[A-Za-z0-9_+./=-]{20,}",
     "aws-secret-key": rb"(?i)aws_secret_access_key\s*[:=]\s*[\"']?[A-Za-z0-9/+]{35,}",
     "vm-machine-id": rb"systemd\.machine_id=[0-9a-f]{32}",
+    "aws-ec2-resource-id": rb"\b(?:i|sg|vol|eni|snap)-0[0-9a-f]{8,17}\b",
+    "aws-vpc-subnet-id": rb"\b(?:vpc|subnet)-[0-9a-f]{8,17}\b",
+    "aws-internal-hostname": rb"\bip-172-(?:1[6-9]|2[0-9]|3[0-1])-[0-9-]+\b",
+    "aws-ec2-public-dns": rb"ec2-[0-9-]+\.[a-z0-9-]+\.compute\.amazonaws\.com",
 }
 
 
