@@ -1,0 +1,536 @@
+From 7a7f5ed1bc631d95d203a5b0649d278d73c076e6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:51:19 +0000
+Subject: [PATCH] ext/admin: reject protected and system tags in
+ tag-created-vm-with
+
+AdminExtension.on_tag_add() previously copied every whitespace-separated
+token from the creator qube's 'tag-created-vm-with' feature onto newly
+created qubes without checking PROTECTED_TAG_PREFIXES or other privileged
+routing/management tags. An @anyvm caller permitted to set features and
+create qubes could therefore stamp created-by-*, guivm-*, audiovm-*,
+relayvm-*, backup-restore-*, anon-gateway, anon-vm, or whonix-* tags onto
+created VMs.
+
+1. Validate 'tag-created-vm-with' both on admin.vm.feature.Set permission
+   and domain-feature-pre-set:tag-created-vm-with, and filter protected
+   tags in on_tag_add() (allowing 'backup-restore-in-progress' only for
+   an authorized auto_cleanup=True restore DisposableVM).
+2. Protect guivm-*, audiovm-*, relayvm-*, and backup-restore-* tags in
+   on_tag_set_or_remove() so a restore DisposableVM cannot escalate
+   restored qubes via admin.vm.tag.Set +backup-restore-mgmt.
+3. Export DispVM template name in SystemInfoCache.get_system_info() so
+   @dispvm:<template> and @dispvm:@tag:<tag> qrexec/admin policy source
+   rules match accurately.
+
+Fixes QubesOS/qubes-issues#11317
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/api/internal.py    |  14 +++
+ qubes/ext/admin.py       | 182 ++++++++++++++++++++++++++++++-
+ qubes/tests/ext_admin.py | 226 +++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 419 insertions(+), 3 deletions(-)
+ create mode 100644 qubes/tests/ext_admin.py
+
+diff --git a/qubes/api/internal.py b/qubes/api/internal.py
+index 573ed654..a9683061 100644
+--- a/qubes/api/internal.py
++++ b/qubes/api/internal.py
+@@ -63,6 +63,8 @@ class SystemInfoCache:
+         # technically not changeable, but keep for consistency
+         "property-set:uuid",
+         "property-reset:uuid",
++        "property-set:template",
++        "property-reset:template",
+     )
+ 
+     @classmethod
+@@ -153,6 +155,18 @@ class SystemInfoCache:
+                     "power_state": domain.get_power_state(),
+                     "uuid": str(domain.uuid),
+                 }
++                | (
++                    {
++                        "template": (
++                            domain.template.name
++                            if getattr(domain, "template", None) is not None
++                            else None
++                        )
++                    }
++                    if domain.__class__.__name__ == "DispVM"
++                    or isinstance(domain, qubes.vm.dispvm.DispVM)
++                    else {}
++                )
+                 for domain in app.domains
+             }
+         }
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index 809696ca..dde5eb0f 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -17,6 +17,7 @@
+ # You should have received a copy of the GNU Lesser General Public
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ import importlib
++import re
+ 
+ import qubes.api
+ import qubes.api.internal
+@@ -34,6 +35,27 @@ PROHIBITED_FEATURES = [
+     "preload-dispvm-in-progress",
+ ]
+ 
++_STRICT_PROTECTED_TAG_PREFIXES = (
++    "created-by-",
++    "guivm-",
++    "audiovm-",
++    "relayvm-",
++)
++
++DISALLOWED_TAG_CREATED_VM_WITH_PREFIXES = _STRICT_PROTECTED_TAG_PREFIXES + (
++    "backup-restore-",
++    "whonix-",
++)
++
++DISALLOWED_TAG_CREATED_VM_WITH_TAGS = frozenset(
++    {
++        "anon-gateway",
++        "anon-vm",
++    }
++)
++
++_VALID_TAG_RE = re.compile(r"\A[a-zA-Z0-9_-]+\Z")
++
+ 
+ class JustEvaluateAskResolution(parser.AskResolution):
+     async def execute(self):
+@@ -69,6 +91,109 @@ class AdminExtension(qubes.ext.Extension):
+                     __name__, type(self).__name__
+                 )
+             )
++        if (
++            event == "admin-permission:admin.vm.feature.Set"
++            and arg == "tag-created-vm-with"
++        ):
++            dest = kwargs.get("dest")
++            value = kwargs.get("value", "") or ""
++            for tag_single in value.split():
++                if (
++                    tag_single == "backup-restore-in-progress"
++                    and self._can_set_restore_in_progress_creator_tag(vm, dest)
++                ):
++                    continue
++                if self._is_disallowed_created_vm_tag(tag_single):
++                    raise qubes.exc.PermissionDenied(
++                        f"Protected or invalid tag {tag_single!r} is not "
++                        "allowed in tag-created-vm-with"
++                    )
++
++    @staticmethod
++    def _is_disallowed_created_vm_tag(tag_name):
++        if not _VALID_TAG_RE.match(tag_name):
++            return True
++        return (
++            tag_name.startswith(DISALLOWED_TAG_CREATED_VM_WITH_PREFIXES)
++            or tag_name in DISALLOWED_TAG_CREATED_VM_WITH_TAGS
++        )
++
++    def _can_set_restore_in_progress_creator_tag(self, caller, dest):
++        if isinstance(caller, qubes.vm.adminvm.AdminVM):
++            return (
++                dest is not None
++                and getattr(dest, "klass", None) == "DispVM"
++                and bool(getattr(dest, "auto_cleanup", False))
++            )
++        if (
++            dest is None
++            or dest is caller
++            or not hasattr(caller, "name")
++            or any(
++                t.startswith("backup-restore-")
++                for t in getattr(caller, "tags", ())
++            )
++        ):
++            return False
++        if (
++            getattr(dest, "klass", None) != "DispVM"
++            or not bool(getattr(dest, "auto_cleanup", False))
++            or f"created-by-{caller.name}" not in getattr(dest, "tags", ())
++            or "backup-restore-in-progress" in getattr(dest, "tags", ())
++        ):
++            return False
++        return self.policy_allows(
++            caller, "admin.vm.tag.Set", "+backup-restore-mgmt", dest.name
++        )
++
++    @staticmethod
++    def _can_manage_backup_restore_tag(caller, event, tag, dest):
++        if (
++            dest is None
++            or dest is caller
++            or not hasattr(caller, "name")
++            or not hasattr(caller, "tags")
++            or any(t.startswith("backup-restore-") for t in caller.tags)
++        ):
++            return False
++        dest_tags = getattr(dest, "tags", ())
++        if event == "admin-permission:admin.vm.tag.Set":
++            if "backup-restore-in-progress" in dest_tags:
++                return False
++            if tag == "backup-restore-mgmt":
++                return (
++                    getattr(dest, "klass", None) == "DispVM"
++                    and bool(getattr(dest, "auto_cleanup", False))
++                    and f"created-by-{caller.name}" in dest_tags
++                )
++            if tag == "backup-restore-storage":
++                return True
++            return False
++        if event == "admin-permission:admin.vm.tag.Remove":
++            if tag in ("backup-restore-mgmt", "backup-restore-storage"):
++                return "backup-restore-in-progress" not in dest_tags
++            if tag == "backup-restore-in-progress":
++                return True
++        return False
++
++    @qubes.ext.handler("domain-feature-pre-set:tag-created-vm-with")
++    def on_tag_created_vm_with_pre_set(
++        self, vm, event, feature, value, **kwargs
++    ):
++        """Reject protected or invalid tags in tag-created-vm-with."""
++        # pylint: disable=unused-argument
++        for tag_single in (value or "").split():
++            if (
++                tag_single == "backup-restore-in-progress"
++                and getattr(vm, "klass", None) == "DispVM"
++                and bool(getattr(vm, "auto_cleanup", False))
++            ):
++                continue
++            if self._is_disallowed_created_vm_tag(tag_single):
++                raise qubes.exc.QubesValueError(
++                    f"Protected or invalid tag {tag_single!r} is not allowed "
++                    "in tag-created-vm-with"
++                )
+ 
+     @qubes.ext.handler(
+         "admin-permission:admin.vm.tag.Set",
+@@ -77,14 +202,23 @@ class AdminExtension(qubes.ext.Extension):
+     def on_tag_set_or_remove(self, vm, event, arg, **kwargs):
+         """Forbid changing specific tags"""
+         # pylint: disable=unused-argument
+-        if arg.startswith("created-by-") and not isinstance(
+-            vm, qubes.vm.adminvm.AdminVM
+-        ):
++        if isinstance(vm, qubes.vm.adminvm.AdminVM):
++            return
++        if arg.startswith(_STRICT_PROTECTED_TAG_PREFIXES):
+             raise qubes.exc.PermissionDenied(
+                 "changing this tag is prohibited by {}.{}".format(
+                     __name__, type(self).__name__
+                 )
+             )
++        if arg.startswith("backup-restore-"):
++            if not self._can_manage_backup_restore_tag(
++                vm, event, arg, kwargs.get("dest")
++            ):
++                raise qubes.exc.PermissionDenied(
++                    "changing this tag is prohibited by {}.{}".format(
++                        __name__, type(self).__name__
++                    )
++                )
+ 
+     # TODO create that tag here (need to figure out how to pass mgmtvm name)
+ 
+@@ -180,6 +314,30 @@ class AdminExtension(qubes.ext.Extension):
+ 
+         return (filter_events,)
+ 
++    def policy_allows(self, source, service, arg, dest):
++        """
++        Check the policy without asking
++        """
++        if not hasattr(source, "app"):
++            return False
++        system_info = qubes.api.internal.SystemInfoCache.get_system_info(
++            source.app
++        )
++        request = parser.Request(
++            service,
++            arg,
++            source.name,
++            dest,
++            system_info=system_info,
++            ask_resolution_type=JustEvaluateAskResolution,
++            allow_resolution_type=JustEvaluateAllowResolution,
++        )
++        try:
++            resolution = self.policy_cache.get_policy().evaluate(request)
++            return isinstance(resolution, parser.AllowResolution)
++        except parser.AccessDenied:
++            return False
++
+     @qubes.ext.handler("qubes-close", system=True)
+     def on_qubes_close(self, app, event, **kwargs):
+         """Unregister policy file watches on app.close()."""
+@@ -194,7 +352,25 @@ class AdminExtension(qubes.ext.Extension):
+         # pylint: disable=unused-argument
+         created_by = vm.app.domains[tag.partition("created-by-")[2]]
+         tag_with = created_by.features.get("tag-created-vm-with", "")
++        allow_restore_in_progress = (
++            getattr(created_by, "klass", None) == "DispVM"
++            and bool(getattr(created_by, "auto_cleanup", False))
++            and "backup-restore-mgmt" in created_by.tags
++        )
+         for tag_with_single in tag_with.split():
++            if (
++                tag_with_single == "backup-restore-in-progress"
++                and allow_restore_in_progress
++            ):
++                vm.tags.add(tag_with_single)
++                continue
++            if self._is_disallowed_created_vm_tag(tag_with_single):
++                vm.log.warning(
++                    "Ignoring protected tag %r in tag-created-vm-with of %s",
++                    tag_with_single,
++                    created_by.name,
++                )
++                continue
+             vm.tags.add(tag_with_single)
+ 
+     @qubes.ext.handler(
+diff --git a/qubes/tests/ext_admin.py b/qubes/tests/ext_admin.py
+new file mode 100644
+index 00000000..150526b6
+--- /dev/null
++++ b/qubes/tests/ext_admin.py
+@@ -0,0 +1,226 @@
++# -*- encoding: utf-8 -*-
++#
++# The Qubes OS Project, http://www.qubes-os.org
++#
++# Copyright (C) 2017 Marek Marczykowski-Górecki
++#                               <marmarek@invisiblethingslab.com>
++#
++# This library is free software; you can redistribute it and/or
++# modify it under the terms of the GNU Lesser General Public
++# License as published by the Free Software Foundation; either
++# version 2.1 of the License, or (at your option) any later version.
++#
++# This library is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++# Lesser General Public License for more details.
++#
++# You should have received a copy of the GNU Lesser General Public
++# License along with this library; if not, see <https://www.gnu.org/licenses/>.
++
++from unittest import mock
++
++import qubes.ext.admin
++import qubes.tests
++
++
++class TC_50_Admin(qubes.tests.QubesTestCase):
++    maxDiff = None
++
++    def setUp(self):
++        super().setUp()
++        self.ext = qubes.ext.admin.AdminExtension()
++
++    def tearDown(self):
++        self.ext.on_qubes_close("app", "qubes-close")
++        super().tearDown()
++
++    def test_000_features_permission(self):
++        feature = qubes.ext.admin.PROHIBITED_FEATURES[0]
++        for mode in ["Set", "Remove"]:
++            with self.subTest(mode=mode):
++                with self.assertRaises(qubes.exc.PermissionDenied):
++                    self.ext.on_feature_set_or_remove(
++                        "test-vm1",
++                        f"admin-permission:admin.vm.feature.{mode}",
++                        feature,
++                    )
++
++    def test_000_tags_permission(self):
++        tag = "created-by-test"
++        for mode in ["Set", "Remove"]:
++            with self.subTest(mode=mode):
++                with self.assertRaises(qubes.exc.PermissionDenied):
++                    self.ext.on_tag_set_or_remove(
++                        "test-vm1",
++                        f"admin-permission:admin.vm.tag.{mode}",
++                        tag,
++                    )
++
++    def test_001_derived_tags_permission(self):
++        dom0 = mock.MagicMock(spec=qubes.vm.adminvm.AdminVM)
++        for tag in ("guivm-sys-gui", "audiovm-sys-audio", "relayvm-sys-relay"):
++            for event in (
++                "admin-permission:admin.vm.tag.Set",
++                "admin-permission:admin.vm.tag.Remove",
++            ):
++                with self.subTest(tag=tag, event=event):
++                    with self.assertRaises(qubes.exc.PermissionDenied):
++                        self.ext.on_tag_set_or_remove("test-vm1", event, tag)
++                    # Dom0 can still change them
++                    self.ext.on_tag_set_or_remove(dom0, event, tag)
++        # Other tags are not protected
++        self.ext.on_tag_set_or_remove(
++            "test-vm1", "admin-permission:admin.vm.tag.Set", "work"
++        )
++
++    def test_010_tag_created_vm_with_rejects_protected_tags(self):
++        caller = mock.MagicMock()
++        caller.name = "mgmt-vm"
++        caller.tags = set()
++        dest_appvm = mock.MagicMock()
++        dest_appvm.name = "dest-vm"
++        dest_appvm.klass = "AppVM"
++        dest_appvm.auto_cleanup = False
++        dest_appvm.tags = set()
++
++        forbidden_tags = (
++            "created-by-dom0",
++            "guivm-dom0",
++            "guivm-sys-gui",
++            "audiovm-dom0",
++            "relayvm-sys-relay",
++            "backup-restore-mgmt",
++            "backup-restore-storage",
++            "backup-restore-in-progress",
++            "anon-gateway",
++            "anon-vm",
++            "whonix-updatevm",
++            "whonix-ws",
++            "bad/tag",
++        )
++        for bad in forbidden_tags:
++            with self.subTest(bad=bad):
++                with self.assertRaises(qubes.exc.PermissionDenied):
++                    self.ext.on_feature_set_or_remove(
++                        caller,
++                        "admin-permission:admin.vm.feature.Set",
++                        "tag-created-vm-with",
++                        dest=dest_appvm,
++                        value=f"custom-ok {bad}",
++                    )
++                with self.assertRaises(qubes.exc.QubesValueError):
++                    self.ext.on_tag_created_vm_with_pre_set(
++                        dest_appvm,
++                        "domain-feature-pre-set:tag-created-vm-with",
++                        "tag-created-vm-with",
++                        f"custom-ok {bad}",
++                    )
++
++        # Untrusted auto_cleanup DispVM cannot set backup-restore-in-progress on itself
++        disp_self = mock.MagicMock()
++        disp_self.name = "disp1234"
++        disp_self.klass = "DispVM"
++        disp_self.auto_cleanup = True
++        disp_self.tags = {"created-by-work"}
++        with self.assertRaises(qubes.exc.PermissionDenied):
++            self.ext.on_feature_set_or_remove(
++                disp_self,
++                "admin-permission:admin.vm.feature.Set",
++                "tag-created-vm-with",
++                dest=disp_self,
++                value="backup-restore-in-progress",
++            )
++
++        # Benign custom tags remain allowed
++        self.ext.on_feature_set_or_remove(
++            caller,
++            "admin-permission:admin.vm.feature.Set",
++            "tag-created-vm-with",
++            dest=dest_appvm,
++            value="custom-tag-1 project_alpha",
++        )
++
++    def test_011_tag_created_vm_with_restore_dispvm_and_on_tag_add_filter(self):
++        dom0 = mock.MagicMock(spec=qubes.vm.adminvm.AdminVM)
++        restore_dvm = mock.MagicMock()
++        restore_dvm.name = "disp-backup-restore"
++        restore_dvm.klass = "DispVM"
++        restore_dvm.auto_cleanup = True
++        restore_dvm.tags = {"backup-restore-mgmt"}
++        restore_dvm.features = {
++            "tag-created-vm-with": (
++                "backup-restore-in-progress guivm-dom0 backup-restore-mgmt "
++                "anon-gateway whonix-updatevm custom-tag"
++            )
++        }
++
++        # dom0 can set backup-restore-in-progress on auto_cleanup DispVM
++        self.ext.on_feature_set_or_remove(
++            dom0,
++            "admin-permission:admin.vm.feature.Set",
++            "tag-created-vm-with",
++            dest=restore_dvm,
++            value="backup-restore-in-progress",
++        )
++
++        # Restore DispVM cannot escalate restored qubes with backup-restore-* tags
++        restored_vm = mock.MagicMock()
++        restored_vm.name = "restored-vm"
++        restored_vm.tags = {"backup-restore-in-progress"}
++        for btag in (
++            "backup-restore-mgmt",
++            "backup-restore-storage",
++            "backup-restore-in-progress",
++        ):
++            with self.assertRaises(qubes.exc.PermissionDenied):
++                self.ext.on_tag_set_or_remove(
++                    restore_dvm,
++                    "admin-permission:admin.vm.tag.Set",
++                    btag,
++                    dest=restored_vm,
++                )
++            self.ext.on_tag_set_or_remove(
++                dom0,
++                "admin-permission:admin.vm.tag.Set",
++                btag,
++                dest=restored_vm,
++            )
++
++        # on_tag_add stamps backup-restore-in-progress + custom-tag for active
++        # auto_cleanup restore DispVM, while ignoring all protected tags
++        child = mock.MagicMock()
++        child.tags = set()
++        child.app.domains = {"disp-backup-restore": restore_dvm}
++        self.ext.on_tag_add(
++            child,
++            "domain-tag-add:created-by-disp-backup-restore",
++            "created-by-disp-backup-restore",
++        )
++        self.assertEqual(
++            child.tags, {"backup-restore-in-progress", "custom-tag"}
++        )
++
++        # An ordinary AppVM with pre-existing poisoned feature cannot stamp any
++        # protected tag (including backup-restore-in-progress)
++        rogue = mock.MagicMock()
++        rogue.name = "untrusted"
++        rogue.klass = "AppVM"
++        rogue.auto_cleanup = False
++        rogue.tags = set()
++        rogue.features = {
++            "tag-created-vm-with": (
++                "created-by-dom0 guivm-dom0 audiovm-dom0 relayvm-r "
++                "backup-restore-mgmt backup-restore-in-progress "
++                "anon-gateway anon-vm whonix-updatevm benign-tag"
++            )
++        }
++        child2 = mock.MagicMock()
++        child2.tags = set()
++        child2.app.domains = {"untrusted": rogue}
++        self.ext.on_tag_add(
++            child2,
++            "domain-tag-add:created-by-untrusted",
++            "created-by-untrusted",
++        )
++        self.assertEqual(child2.tags, {"benign-tag"})
+-- 
+2.43.0
+

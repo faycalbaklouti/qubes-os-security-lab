@@ -1,0 +1,341 @@
+From e6870e5a3921d94ea4bca753cb6467220ca1ac88 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:20:08 +0000
+Subject: [PATCH] qvm-template: enforce enabled repository keys in dom0
+
+Honor enabled=0 and CLI --repoid / --enablerepo / --disablerepo options
+(plus ${releasever} substitution and local file:// GPG key validation)
+in get_keys_for_repos(). When repo_files are configured, reject disabled
+or unknown repository names returned by UpdateVM in qrexec_repoquery(),
+download(), and install() instead of trusting keys from disabled repo
+sections or falling back to args.keyring, while preserving @commandline
+local RPM installs.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/tests/tools/qvm_template.py | 101 +++++++++++++++++
+ qubesadmin/tools/qvm_template.py       | 144 +++++++++++++++++++++----
+ 2 files changed, 222 insertions(+), 23 deletions(-)
+
+diff --git a/qubesadmin/tests/tools/qvm_template.py b/qubesadmin/tests/tools/qvm_template.py
+index 449740a..88ca2df 100644
+--- a/qubesadmin/tests/tools/qvm_template.py
++++ b/qubesadmin/tests/tools/qvm_template.py
+@@ -5363,11 +5363,112 @@ gpgkey = file:///etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-$releasever-pri
+             self.assertEqual(ret, {
+                 'qubes-templates-itl':
+                     '/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-r4.1-primary',
++            })
++            ret_enabled = qubesadmin.tools.qvm_template.get_keys_for_repos(
++                [repo_f.name], 'r4.1',
++                repos=[('enablerepo', 'qubes-templates-itl-testing')])
++            self.assertEqual(ret_enabled, {
++                'qubes-templates-itl':
++                    '/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-r4.1-primary',
+                 'qubes-templates-itl-testing':
+                     '/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-r4.1-primary-testing'
+             })
++            ret_repoid = qubesadmin.tools.qvm_template.get_keys_for_repos(
++                [repo_f.name], 'r4.1',
++                repos=[('repoid', 'qubes-templates-itl-testing')])
++            self.assertEqual(ret_repoid, {
++                'qubes-templates-itl-testing':
++                    '/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-r4.1-primary-testing'
++            })
++            ret_dis = qubesadmin.tools.qvm_template.get_keys_for_repos(
++                [repo_f.name], 'r4.1',
++                repos=[('disablerepo', '*')])
++            self.assertEqual(ret_dis, {})
+             self.assertAllCalled()
+ 
++    @mock.patch('qubesadmin.tools.qvm_template.qrexec_payload')
++    def test_220_b_disabled_repo_rejected_in_query_download_install(
++            self, mock_payload):
++        mock_payload.return_value = 'payload'
++        with tempfile.NamedTemporaryFile() as repo_f, \
++                tempfile.TemporaryDirectory() as tmpdir:
++            repo_f.write(
++                b'[qubes-templates-itl]\n'
++                b'enabled = 1\n'
++                b'gpgkey = file:///etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-$releasever-primary\n'
++                b'[qubes-templates-community]\n'
++                b'enabled = 0\n'
++                b'gpgkey = file:///etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-${releasever}-community\n'
++            )
++            repo_f.flush()
++            self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
++                b'0\x00test-vm class=TemplateVM state=Halted\n'
++            self.app.expected_service_calls[
++                ('test-vm', 'qubes.TemplateSearch')
++            ] = (
++                b'qubes-template-fedora-40|0|4.3.0|20260101|'
++                b'qubes-templates-community|1048576|1716847042|GPLv3+|'
++                b'https://www.qubes-os.org|Summary|Desc.|'
++            )
++            args = argparse.Namespace(
++                updatevm='test-vm',
++                repo_files=[repo_f.name],
++                releasever='4.3',
++                repos=[],
++                keyring='/tmp/default-keyring.gpg',
++                nogpgcheck=False,
++                retries=1,
++                downloaddir=tmpdir,
++            )
++            with self.assertRaises(ConnectionError):
++                qubesadmin.tools.qvm_template.qrexec_repoquery(
++                    args, self.app, 'qubes-template-fedora-40')
++
++            with self.assertRaises(
++                    qubesadmin.tools.qvm_template.SignatureVerificationError):
++                qubesadmin.tools.qvm_template.download(
++                    args, self.app, tmpdir, {
++                        'fedora-40': qubesadmin.tools.qvm_template.DlEntry(
++                            ('0', '4.3.0', '20260101'),
++                            'qubes-templates-community',
++                            1024,
++                        )
++                    })
++
++            install_args = argparse.Namespace(
++                templates=[],
++                keyring='/tmp/default-keyring.gpg',
++                nogpgcheck=False,
++                cachedir=tmpdir,
++                repo_files=[repo_f.name],
++                repos=[],
++                releasever='4.3',
++                yes=True,
++                keep_cache=True,
++                allow_pv=False,
++                skip_start=True,
++                skip_space_check=True,
++                pool=None,
++            )
++            dl_entry = qubesadmin.tools.qvm_template.DlEntry(
++                ('0', '4.3.0', '20260101'), 'qubes-templates-community', 1024
++            )
++            cached_rpm = os.path.join(
++                tmpdir, 'qubes-template-fedora-40-0:4.3.0-20260101.rpm'
++            )
++            with open(cached_rpm, 'wb') as f_cached:
++                f_cached.write(b'not-an-rpm')
++            with mock.patch('qubesadmin.tools.qvm_template.LOCK_FILE',
++                            os.path.join(tmpdir, 'test.lock')), \
++                    mock.patch('qubesadmin.tools.qvm_template.get_dl_list',
++                               return_value={'fedora-40': dl_entry}), \
++                    mock.patch('qubesadmin.tools.qvm_template.download',
++                               return_value={'fedora-40': None}):
++                with self.assertRaises(
++                        qubesadmin.tools.qvm_template.SignatureVerificationError):
++                    qubesadmin.tools.qvm_template.install(
++                        install_args, self.app)
++
+     @mock.patch('os.rename')
+     @mock.patch('os.makedirs')
+     @mock.patch('subprocess.check_call')
+diff --git a/qubesadmin/tools/qvm_template.py b/qubesadmin/tools/qvm_template.py
+index a31c91a..e01e503 100644
+--- a/qubesadmin/tools/qvm_template.py
++++ b/qubesadmin/tools/qvm_template.py
+@@ -626,6 +626,17 @@ def qrexec_repoquery(
+         for line in stderr.rstrip().split('\n'):
+             print(f"[Qrexec] {line}", file=sys.stderr)
+         raise ConnectionError("qrexec call 'qubes.TemplateSearch' failed.")
++    repo_files = getattr(args, 'repo_files', None)
++    enabled_repos = (
++        get_keys_for_repos(
++            repo_files,
++            getattr(args, 'releasever', ''),
++            repos=getattr(args, 'repos', ()),
++            default_keyring=getattr(args, 'keyring', None),
++        )
++        if repo_files
++        else None
++    )
+     name_re = re.compile(r'\A[A-Za-z0-9._+][A-Za-z0-9._+-]*\Z')
+     evr_re = re.compile(r'\A[A-Za-z0-9._+~]*\Z')
+     date_re = re.compile(r'\A\d{4}-\d{1,2}-\d{1,2} \d{1,2}:\d{1,2}\Z')
+@@ -661,6 +672,8 @@ def qrexec_repoquery(
+                     raise ValueError
+             if not re.fullmatch(name_re, reponame):
+                 raise ValueError
++            if enabled_repos is not None and reponame not in enabled_repos:
++                raise ValueError
+             dlsize = int(dlsize)
+             # First verify that the date does not look weird, then parse it
+             if re.fullmatch(date_re, buildtime):
+@@ -756,26 +769,79 @@ def qrexec_download(
+                 raise ConnectionError("rpmcanon failed")
+ 
+ 
+-def get_keys_for_repos(repo_files: typing.List[str],
+-                       releasever: str) -> typing.Dict[str, str]:
+-    """List gpg keys
++def get_keys_for_repos(
++        repo_files: typing.List[str],
++        releasever: str,
++        repos: typing.Sequence[typing.Tuple[str, str]] = (),
++        default_keyring: typing.Optional[str] = None,
++) -> typing.Dict[str, typing.Optional[str]]:
++    """List gpg keys for enabled repositories only.
+ 
+-    Returns a dict reponame -> key path
++    Honors each section's ``enabled`` flag (defaulting to enabled) and applies
++    ``--repoid`` / ``--enablerepo`` / ``--disablerepo`` options in order.
++
++    Returns a dict mapping enabled reponame -> key path (or default_keyring).
+     """
+-    keys = {}
++    repo_state: typing.Dict[str, typing.Dict[str, typing.Any]] = {}
+     for repo_file in repo_files:
+-        repo_config = configparser.ConfigParser()
++        repo_config = configparser.ConfigParser(interpolation=None)
+         repo_config.read(repo_file)
+         for repo in repo_config.sections():
+-            try:
+-                gpgkey_url = repo_config.get(repo, 'gpgkey')
+-            except configparser.NoOptionError:
+-                continue
+-            gpgkey_url = gpgkey_url.replace('$releasever', releasever)
+-            # support only file:// urls
+-            if gpgkey_url.startswith('file://'):
+-                keys[repo] = gpgkey_url[len('file://'):]
+-    return keys
++            enabled_raw = repo_config.get(
++                repo, 'enabled', fallback='1'
++            ).strip().lower()
++            enabled = enabled_raw in ('1', 'true', 'yes', 'on')
++            key_path: typing.Optional[str] = default_keyring
++            if repo_config.has_option(repo, 'gpgkey'):
++                gpgkey_url = _replace_dnf_vars(
++                    repo_config.get(repo, 'gpgkey').strip(),
++                    releasever,
++                )
++                # support only single local file:// urls
++                if (
++                    gpgkey_url.startswith('file://')
++                    and '\n' not in gpgkey_url
++                    and '\r' not in gpgkey_url
++                ):
++                    key_path = gpgkey_url[len('file://'):]
++                else:
++                    key_path = None
++            repo_state[repo] = {'enabled': enabled, 'key': key_path}
++
++    repoids = [
++        pat.strip()
++        for op, raw in repos
++        if op == 'repoid'
++        for pat in raw.split(',')
++        if pat.strip()
++    ]
++    if repoids:
++        for info in repo_state.values():
++            info['enabled'] = False
++        for pat in repoids:
++            for rname, info in repo_state.items():
++                if fnmatch.fnmatch(rname, pat):
++                    info['enabled'] = True
++    else:
++        for op, raw in repos:
++            for pat in raw.split(','):
++                pat = pat.strip()
++                if not pat:
++                    continue
++                if op == 'enablerepo':
++                    for rname, info in repo_state.items():
++                        if fnmatch.fnmatch(rname, pat):
++                            info['enabled'] = True
++                elif op == 'disablerepo':
++                    for rname, info in repo_state.items():
++                        if fnmatch.fnmatch(rname, pat):
++                            info['enabled'] = False
++
++    return {
++        rname: info['key']
++        for rname, info in repo_state.items()
++        if info['enabled']
++    }
+ 
+ 
+ def verify_rpm(path: str, key: str, *, nogpgcheck: bool = False,
+@@ -1040,7 +1106,12 @@ def download(
+     if dl_list is None:
+         dl_list = get_dl_list(args, app, version_selector=version_selector)
+ 
+-    keys = get_keys_for_repos(args.repo_files, args.releasever)
++    keys = get_keys_for_repos(
++        args.repo_files,
++        args.releasever,
++        repos=getattr(args, 'repos', ()),
++        default_keyring=getattr(args, 'keyring', None),
++    )
+ 
+     package_hdrs = {}
+ 
+@@ -1062,9 +1133,20 @@ def download(
+             spec = PACKAGE_NAME_PREFIX + name + '-' + version_str
+             target = os.path.join(path, f'{spec}.rpm')
+             target_temp = os.path.join(dl_dir, f'{spec}.rpm.UNTRUSTED')
+-            repo_key = keys.get(entry.reponame)
+-            if repo_key is None:
+-                repo_key = args.keyring
++            if args.repo_files:
++                if entry.reponame not in keys:
++                    raise SignatureVerificationError(
++                        f"Repository '{entry.reponame}' is not enabled."
++                    )
++                repo_key = keys[entry.reponame]
++                if repo_key is None:
++                    raise SignatureVerificationError(
++                        f"Repository '{entry.reponame}' has no valid local GPG key."
++                    )
++            else:
++                repo_key = keys.get(entry.reponame)
++                if repo_key is None:
++                    repo_key = args.keyring
+             if os.path.exists(target):
+                 print(f"'{target}' already exists, skipping...",
+                       file=sys.stderr)
+@@ -1139,7 +1221,12 @@ def install(
+     :param override_existing: Whether to override existing packages. Used for
+         reinstall, upgrade, and downgrade operations
+     """
+-    keys = get_keys_for_repos(args.repo_files, args.releasever)
++    keys = get_keys_for_repos(
++        args.repo_files,
++        args.releasever,
++        repos=getattr(args, 'repos', ()),
++        default_keyring=getattr(args, 'keyring', None),
++    )
+ 
+     target_name = check_target_name(args, app)
+ 
+@@ -1152,9 +1239,20 @@ def install(
+         If package_hdr is provided, the signature check is skipped and only
+         other checks are performed."""
+         if package_hdr is None:
+-            repo_key = keys.get(reponame)
+-            if repo_key is None:
+-                repo_key = args.keyring
++            if reponame == '@commandline' or not args.repo_files:
++                repo_key = keys.get(reponame)
++                if repo_key is None:
++                    repo_key = args.keyring
++            elif reponame not in keys:
++                raise SignatureVerificationError(
++                    f"Repository '{reponame}' is not enabled."
++                )
++            else:
++                repo_key = keys[reponame]
++                if repo_key is None:
++                    raise SignatureVerificationError(
++                        f"Repository '{reponame}' has no valid local GPG key."
++                    )
+             package_hdr = verify_rpm(rpmfile, repo_key,
+                                      nogpgcheck=args.nogpgcheck)
+             if not package_hdr:
+-- 
+2.43.0
+

@@ -1,0 +1,101 @@
+/srv/qubes-lab/runs/wave1-core-python/venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/qubes-lab/runs/wave1-core-python/venv/bin/python
+rootdir: /srv/qubes-lab/runs/wave1-core-python/out/tests
+plugins: asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 4 items
+
+../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h07_ctap.py::TestH07CtapFixes::test_01_client_pin_rejects_set_change_and_maps_ctap21_keys FAILED [ 25%]
+../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h07_ctap.py::TestH07CtapFixes::test_02_modify_info_strips_pin_uv_from_wire_and_handles_missing FAILED [ 50%]
+../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h07_ctap.py::TestH07CtapFixes::test_03_both_disable_files_and_short_buffers FAILED [ 75%]
+../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h07_ctap.py::TestH07CtapFixes::test_04_permissions_zero_mandatory_and_deep_cbor_stripping FAILED [100%]
+
+=================================== FAILURES ===================================
+_ TestH07CtapFixes.test_01_client_pin_rejects_set_change_and_maps_ctap21_keys __
+
+self = <test_h07_ctap.TestH07CtapFixes testMethod=test_01_client_pin_rejects_set_change_and_maps_ctap21_keys>
+
+    def test_01_client_pin_rejects_set_change_and_maps_ctap21_keys(self):
+        fake_key_agreement = {
+            1: 2, 3: -25, -1: 1, -2: b"\x01" * 32, -3: b"\x02" * 32
+        }
+        for sub_cmd in (int(ClientPin.CMD.SET_PIN), int(ClientPin.CMD.CHANGE_PIN)):
+            raw_req = b"\x06" + cbor.encode(ctap_args(
+                1, sub_cmd, fake_key_agreement, b"\xaa" * 16, b"\xbb" * 64,
+                b"\xcc" * 16 if sub_cmd == int(ClientPin.CMD.CHANGE_PIN) else None,
+            ))
+            forwarded = []
+    
+            async def fake_mux(req):
+                forwarded.append(req)
+    
+            with mocked_stdio(raw_req):
+                qctap_client_pin.main(mux=fake_mux)
+            self.assertEqual(len(forwarded), 1)
+>           self.assertIsInstance(forwarded[0].data, protocol.InvalidRequest)
+E           AssertionError: ClientPIN(pin_uv_protocol=1, sub_cmd=3, key_agreement={1: 2, 3: -25, -1: 1, -2: b'\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01', -3: b'\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02'}, pin_uv_param=b'\xaa\xaa\xaa\xaa\xaa\xaa\xaa\xaa\xaa\xaa\xaa\xaa\xaa\xaa\xaa\xaa', new_pin_enc=b'\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb\xbb', pin_hash_enc=None, permissions=None, permissions_rpid=None) is not an instance of <class 'qubesctap.protocol.InvalidRequest'>
+
+/srv/qubes-lab/runs/wave1-core-python/out/tests/test_h07_ctap.py:33: AssertionError
+_ TestH07CtapFixes.test_02_modify_info_strips_pin_uv_from_wire_and_handles_missing _
+
+self = <test_h07_ctap.TestH07CtapFixes testMethod=test_02_modify_info_strips_pin_uv_from_wire_and_handles_missing>
+
+    def test_02_modify_info_strips_pin_uv_from_wire_and_handles_missing(self):
+        dev = qctap_proxy.CTAPHIDQrexecDevice("sys-usb", name="test")
+        raw_info = get_response_bytes("GetInfo")
+        wrapped = protocol.CborResponseWrapper.from_bytes(
+            raw_info, expected_type=ctap2.Info
+        )
+        dev._modify_info(wrapped)
+        wire_decoded = cbor.decode(bytes(wrapped)[1:])
+>       self.assertNotIn(0x06, wire_decoded)
+E       AssertionError: 6 unexpectedly found in {1: ['U2F_V2', 'FIDO_2_0'], 2: ['uvm', 'hmac-secret'], 3: b'\xf8\xa0\x11\xf3\x8c\nM\x15\x80\x06\x17\x11\x1f\x9e\xdc}', 4: {'rk': True, 'up': True, 'plat': False, 'clientPin': False}, 5: 1200, 6: [1], 9: [], 12: False, 13: 4, 16: 0}
+
+/srv/qubes-lab/runs/wave1-core-python/out/tests/test_h07_ctap.py:63: AssertionError
+________ TestH07CtapFixes.test_03_both_disable_files_and_short_buffers _________
+
+self = <test_h07_ctap.TestH07CtapFixes testMethod=test_03_both_disable_files_and_short_buffers>
+
+    def test_03_both_disable_files_and_short_buffers(self):
+        with mock.patch.object(pathlib.Path, "exists", return_value=True):
+            req = protocol.RequestWrapper.from_bytes(
+                b"\x04", expected_type=ctap2.GetInfo
+            )
+>           self.assertIsInstance(req.data, protocol.InvalidRequest)
+E           AssertionError: GetInfo() is not an instance of <class 'qubesctap.protocol.InvalidRequest'>
+
+/srv/qubes-lab/runs/wave1-core-python/out/tests/test_h07_ctap.py:87: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  ctap.request:protocol.py:158 CTAP1 protocol is disabled. To enable this protocol remove following files: /etc/qubes/ctap1-disable, /usr/local/etc/qubes/ctap1-disable
+_ TestH07CtapFixes.test_04_permissions_zero_mandatory_and_deep_cbor_stripping __
+
+self = <test_h07_ctap.TestH07CtapFixes testMethod=test_04_permissions_zero_mandatory_and_deep_cbor_stripping>
+
+    def test_04_permissions_zero_mandatory_and_deep_cbor_stripping(self):
+        from fido2.ctap2.base import AssertionResponse, AttestationResponse
+    
+        fake_ka = {1: 2, 3: -25, -1: 1, -2: b"\x01" * 32, -3: b"\x02" * 32}
+        for bad_dict in (
+            {1: 2, 2: int(ClientPin.CMD.GET_TOKEN_USING_PIN), 3: fake_ka, 9: 0},
+            {1: 2, 2: int(ClientPin.CMD.GET_TOKEN_USING_PIN), 3: fake_ka},
+            {1: 2, 2: int(ClientPin.CMD.GET_TOKEN_USING_UV), 3: fake_ka},
+            {1: 1, 2: int(ClientPin.CMD.GET_TOKEN_USING_PIN_LEGACY), 3: fake_ka, 9: 1},
+            {1: 1, 2: int(ClientPin.CMD.GET_PIN_RETRIES), 9: 1},
+        ):
+            parsed = protocol.RequestWrapper.from_bytes(
+                b"\x06" + cbor.encode(bad_dict), expected_type=ctap2.ClientPIN
+            )
+>           self.assertIsInstance(parsed.data, protocol.InvalidRequest)
+E           AssertionError: ClientPIN(pin_uv_protocol=2, sub_cmd=9, key_agreement={1: 2, 3: -25, -1: 1, -2: b'\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01', -3: b'\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02\x02'}, pin_uv_param=None, new_pin_enc=None, pin_hash_enc=None, permissions=None, permissions_rpid=None) is not an instance of <class 'qubesctap.protocol.InvalidRequest'>
+
+/srv/qubes-lab/runs/wave1-core-python/out/tests/test_h07_ctap.py:114: AssertionError
+=========================== short test summary info ============================
+FAILED ../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h07_ctap.py::TestH07CtapFixes::test_01_client_pin_rejects_set_change_and_maps_ctap21_keys
+FAILED ../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h07_ctap.py::TestH07CtapFixes::test_02_modify_info_strips_pin_uv_from_wire_and_handles_missing
+FAILED ../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h07_ctap.py::TestH07CtapFixes::test_03_both_disable_files_and_short_buffers
+FAILED ../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h07_ctap.py::TestH07CtapFixes::test_04_permissions_zero_mandatory_and_deep_cbor_stripping
+============================== 4 failed in 0.12s ===============================

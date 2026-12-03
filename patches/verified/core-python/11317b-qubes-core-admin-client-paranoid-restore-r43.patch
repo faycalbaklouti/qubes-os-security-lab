@@ -1,0 +1,761 @@
+From 9a340434ba7a8a207e90ef17105c60ac7d1ac52e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 02:56:56 +0000
+Subject: [PATCH] backup/dispvm: harden paranoid restore cleanup, tag/feature
+ sanitization, and error propagation
+
+1. Isolate dispvm.tags.discard(self.dispvm_tag) and dispvm.kill() in
+   separate try/except blocks in _remove_dispvm() so a tag-revocation
+   QubesException never skips terminating the restore DisposableVM,
+   always revoke backup storage access (including on release4.3), skip
+   finalize_tags() if DisposableVM cleanup fails, and propagate cleanup
+   errors when the restore body succeeded so qvm-backup-restore exits
+   nonzero rather than returning 0.
+2. Run clear_old_tags() before create_dispvm(), verify auto_cleanup=True
+   via single-property query before removing any pre-existing
+   disp-backup-restore so persistent named DisposableVMs are never
+   deleted, and unconditionally verify disp-backup-restore non-existence
+   after cache flush before finalizing restored qubes.
+3. Strip reserved/privileged tags (backup-restore-*, forged created-by-*,
+   guivm-*, audiovm-*, relayvm-*) and dangerous delegation/autostart
+   features (tag-created-vm-with, set-created-guivm, preload-dispvm-*,
+   input-dom0-proxy, service.guivm, service.audiovm) before removing
+   backup-restore-in-progress, tolerating non-dom0 management tag refusals
+   on unmanaged domains and flushing per-object caches when cache_enabled
+   is True.
+
+Fixes QubesOS/qubes-issues#11317
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/backup/dispvm.py       | 281 +++++++++++++++++++++++++++---
+ qubesadmin/backup/restore.py      |   8 +-
+ qubesadmin/tests/backup/dispvm.py | 265 +++++++++++++++++++++++++++-
+ 3 files changed, 520 insertions(+), 34 deletions(-)
+
+diff --git a/qubesadmin/backup/dispvm.py b/qubesadmin/backup/dispvm.py
+index eeb6edd..57931ce 100644
+--- a/qubesadmin/backup/dispvm.py
++++ b/qubesadmin/backup/dispvm.py
+@@ -19,6 +19,7 @@
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ 
+ """Handle backup extraction using DisposableVM"""
++from __future__ import annotations
+ import collections
+ import datetime
+ import itertools
+@@ -39,6 +40,16 @@ from qubesadmin.vm import QubesVM
+ 
+ LOCKFILE = '/var/run/qubes/backup-paranoid-restore.lock'
+ 
++DANGEROUS_RESTORED_FEATURES = (
++    'tag-created-vm-with',
++    'set-created-guivm',
++    'preload-dispvm-max',
++    'preload-dispvm-delay',
++    'input-dom0-proxy',
++    'service.guivm',
++    'service.audiovm',
++)
++
+ Option = collections.namedtuple('Option', ('opts', 'handler'))
+ ValidArgValue: typing.TypeAlias = str | bool | int | list[str] | None
+ 
+@@ -149,6 +160,7 @@ class RestoreInDisposableVM:
+                                       if a != '-hold')
+ 
+         self.dispvm: QubesVM | None = None
++        self._dispvm_created_by_us = False
+ 
+         if args.appvm:
+             self.backup_storage_vm = self.app.domains[args.appvm]
+@@ -159,17 +171,147 @@ class RestoreInDisposableVM:
+         self.storage_access_id: str | None = None
+         self.log = logging.getLogger('qubesadmin.backup.dispvm')
+ 
++    def _flush_caches(self, invalidate_name: str | None = None) -> None:
++        """Clear domain list and per-object caches when caching is enabled."""
++        self.app.domains.clear_cache(invalidate_name=invalidate_name)
++        if getattr(self.app, 'cache_enabled', False):
++            if hasattr(self.app, '_invalidate_cache_all'):
++                # pylint: disable=protected-access
++                self.app._invalidate_cache_all()
++            for vm in getattr(self.app.domains, '_vm_objects', {}).values():
++                if hasattr(vm.tags, 'clear_cache'):
++                    vm.tags.clear_cache()
++                if hasattr(vm.features, 'clear_cache'):
++                    vm.features.clear_cache()
++
++    @staticmethod
++    def _get_single_property(domain: QubesVM, prop_name: str) -> object:
++        """Query a single VM property via admin.vm.property.Get without
++        triggering admin.vm.property.GetAll when cache_enabled is True."""
++        if not isinstance(domain, QubesVM):
++            return getattr(domain, prop_name, None)
++        vm_name = getattr(domain, 'name', None)
++        if not isinstance(vm_name, str):
++            return getattr(domain, prop_name, None)
++        raw = domain.qubesd_call(vm_name, 'admin.vm.property.Get', prop_name)
++        # pylint: disable=protected-access
++        _, val = domain._deserialize_property(raw)
++        if val is AttributeError:
++            raise AttributeError(prop_name)
++        return val
++
++    @staticmethod
++    def _has_tag_if_allowed(domain: QubesVM, tag: str) -> bool:
++        try:
++            return tag in domain.tags
++        except qubesadmin.exc.QubesDaemonAccessError:
++            return False
++
++    def _discard_tag_if_allowed(self, domain: QubesVM, tag: str) -> None:
++        try:
++            domain.tags.discard(tag)
++        except qubesadmin.exc.QubesDaemonAccessError:
++            if self._has_tag_if_allowed(domain, tag):
++                raise
++
++    def _remove_dispvm(self, dispvm: QubesVM) -> None:
++        """Revoke restore management tag, kill/delete DispVM, and verify."""
++        errors: list[Exception] = []
++        vm_name = getattr(dispvm, 'name', None)
++        has_real_name = isinstance(vm_name, str)
++        vm_key = vm_name if has_real_name else dispvm
++
++        created_by_this_run = (
++            dispvm is self.dispvm
++            and getattr(self, '_dispvm_created_by_us', False)
++        )
++        if (
++            has_real_name
++            and not created_by_this_run
++            and (
++                getattr(dispvm, 'klass', None) != 'DispVM'
++                or not bool(self._get_single_property(dispvm, 'auto_cleanup'))
++            )
++        ):
++            raise qubesadmin.exc.QubesException(
++                f'Qube {vm_name!r} is not a temporary auto-cleanup DisposableVM'
++            )
++
++        # 1. Revoke management tag in its own try/except so a revocation error
++        #    NEVER skips terminating the DisposableVM.
++        try:
++            dispvm.tags.discard(self.dispvm_tag)
++        except qubesadmin.exc.QubesVMNotFoundError:
++            pass
++        except qubesadmin.exc.QubesException as err:
++            errors.append(err)
++
++        # 2. Terminate and/or remove the DisposableVM.
++        try:
++            dispvm.kill()
++        except qubesadmin.exc.QubesVMNotFoundError:
++            pass
++        except qubesadmin.exc.QubesVMNotStartedError:
++            try:
++                del self.app.domains[vm_key]
++            except (KeyError, qubesadmin.exc.QubesVMNotFoundError):
++                pass
++            except qubesadmin.exc.QubesException as err:
++                errors.append(err)
++        except qubesadmin.exc.QubesException as err:
++            errors.append(err)
++
++        # 3. Unconditionally flush caches and verify non-existence.
++        self._flush_caches(invalidate_name=vm_name if has_real_name else None)
++        if has_real_name and vm_name in self.app.domains:
++            try:
++                del self.app.domains[vm_name]
++            except (KeyError, qubesadmin.exc.QubesVMNotFoundError):
++                pass
++            except qubesadmin.exc.QubesException as err:
++                errors.append(err)
++            self._flush_caches(invalidate_name=vm_name)
++
++        if has_real_name and vm_name in self.app.domains:
++            errors.append(
++                qubesadmin.exc.QubesException(
++                    f'DisposableVM {vm_name!r} still exists after cleanup'
++                )
++            )
++
++        if errors:
++            raise errors[0]
++
+     def clear_old_tags(self) -> None:
+-        """Remove tags from old restore operation"""
++        """Clean up stale restore DisposableVM and tags from prior runs."""
++        self._flush_caches()
++        if self.dispvm is None:
++            old_dispvm = self.app.domains.get(self.dispvm_name)
++            if old_dispvm is not None:
++                if (
++                    old_dispvm.klass != 'DispVM'
++                    or not bool(
++                        self._get_single_property(old_dispvm, 'auto_cleanup')
++                    )
++                ):
++                    raise qubesadmin.exc.QubesException(
++                        f'Qube {self.dispvm_name!r} already exists and is not '
++                        'a temporary auto-cleanup DisposableVM'
++                    )
++                self._remove_dispvm(old_dispvm)
++
+         for domain in self.app.domains:
+-            domain.tags.discard(self.restored_tag)
+-            domain.tags.discard(self.dispvm_tag)
+-            domain.tags.discard(self.storage_tag)
++            self._discard_tag_if_allowed(domain, self.dispvm_tag)
++            self._discard_tag_if_allowed(domain, self.storage_tag)
++            if self._has_tag_if_allowed(domain, self.restored_tag):
++                self._finalize_domain(domain)
++        self._flush_caches()
+ 
+     def create_dispvm(self) -> None:
+         """Create DisposableVM used to restore"""
+         self.dispvm = self.app.add_new_vm('DispVM', self.dispvm_name, 'red',
+                                           template=self.app.management_dispvm)
++        self._dispvm_created_by_us = True
+         self.dispvm.auto_cleanup = True
+         self.dispvm.features['tag-created-vm-with'] = self.restored_tag
+ 
+@@ -241,23 +383,86 @@ class RestoreInDisposableVM:
+ 
+         return new_options + new_positional_args
+ 
++    @classmethod
++    def _expected_derived_tag(cls, domain: QubesVM, prop_name: str) -> str | None:
++        try:
++            val = cls._get_single_property(domain, prop_name)
++        except (AttributeError, KeyError, qubesadmin.exc.QubesException):
++            return None
++        if not val:
++            return None
++        target_name = getattr(val, 'name', str(val))
++        return f'{prop_name}-{target_name}' if target_name else None
++
++    def _finalize_domain(self, domain: QubesVM) -> None:
++        """Sanitize restored domain tags/features before unblocking start."""
++        domain_tags = list(domain.tags)
++        if not any(t.startswith('restored-from-backup-') for t in domain_tags):
++            self.log.warning(
++                'Restored domain %s was not tagged with '
++                'restored-from-backup-* tag',
++                domain.name,
++            )
++            domain.tags.add(
++                'restored-from-backup-at-{}'.format(
++                    datetime.date.strftime(datetime.date.today(), '%F')
++                )
++            )
++
++        expected_created_by = f'created-by-{self.dispvm_name}'
++        expected_derived: dict[str, str | None] = {}
++        for prefix in ('guivm', 'audiovm', 'relayvm'):
++            if any(t.startswith(prefix + '-') for t in domain_tags):
++                expected_derived[prefix] = self._expected_derived_tag(
++                    domain, prefix
++                )
++
++        for tag in domain_tags:
++            if tag == self.restored_tag:
++                continue
++            remove_tag = False
++            if (
++                tag.startswith(('backup-restore-', 'whonix-'))
++                or tag in ('anon-gateway', 'anon-vm')
++            ):
++                remove_tag = True
++            elif tag.startswith('created-by-') and tag != expected_created_by:
++                remove_tag = True
++            else:
++                for prefix, expected in expected_derived.items():
++                    if tag.startswith(prefix + '-') and tag != expected:
++                        remove_tag = True
++                        break
++            if remove_tag:
++                self.log.warning(
++                    'Removing reserved tag %s from restored domain %s',
++                    tag,
++                    domain.name,
++                )
++                domain.tags.discard(tag)
++
++        domain_features = list(domain.features)
++        for feat in DANGEROUS_RESTORED_FEATURES:
++            if feat in domain_features:
++                self.log.warning(
++                    'Removing dangerous feature %s from restored domain %s',
++                    feat,
++                    domain.name,
++                )
++                del domain.features[feat]
++
++        domain.tags.discard(self.restored_tag)
++
+     def finalize_tags(self) -> None:
+         """Make sure all the restored VMs are marked with
+-        restored-from-backup-xxx tag, then remove backup-restore-in-progress
+-        tag"""
+-        self.app.domains.clear_cache()
++        restored-from-backup-xxx tag, strip reserved tags/features, then
++        remove backup-restore-in-progress tag"""
++        self._flush_caches()
+         for domain in self.app.domains:
+-            if 'backup-restore-in-progress' not in domain.tags:
++            if not self._has_tag_if_allowed(domain, self.restored_tag):
+                 continue
+-            if not any(t.startswith('restored-from-backup-')
+-                       for t in domain.tags):
+-                self.log.warning('Restored domain %s was not tagged with '
+-                                 'restored-from-backup-* tag',
+-                                 domain.name)
+-                # add fallback tag
+-                domain.tags.add('restored-from-backup-at-{}'.format(
+-                    datetime.date.strftime(datetime.date.today(), '%F')))
+-            domain.tags.discard('backup-restore-in-progress')
++            self._finalize_domain(domain)
++        self._flush_caches()
+ 
+     @staticmethod
+     def sanitize_log(untrusted_log: bytes) -> bytes:
+@@ -280,10 +485,12 @@ class RestoreInDisposableVM:
+         """Run the backup restore operation"""
+         lock = qubesadmin.utils.LockFile(LOCKFILE, True)
+         lock.acquire()
++        body_succeeded = False
+         try:
+             self.app.log.info("Starting restore process in a DisposableVM...")
+-            self.create_dispvm()
+             self.clear_old_tags()
++            self.create_dispvm()
++            assert self.dispvm is not None
+             self.register_backup_source()
+             self.dispvm.start()
+             try:
+@@ -337,6 +544,7 @@ class RestoreInDisposableVM:
+                 raise qubesadmin.exc.BackupRestoreError(
+                     'qvm-backup-restore failed with {}'.format(exit_code),
+                     backup_log=backup_log)
++            body_succeeded = True
+             return backup_log
+         except subprocess.CalledProcessError as e:
+             if e.returncode == 127:
+@@ -353,14 +561,35 @@ class RestoreInDisposableVM:
+                 'qvm-backup-restore failed with {}'.format(e.returncode),
+                 backup_log=backup_log)
+         finally:
++            cleanup_errors: list[Exception] = []
++            dispvm_removed = True
+             if self.dispvm is not None:
+-                # first revoke permission, then cleanup
+-                self.dispvm.tags.discard(self.dispvm_tag)
+-                # autocleanup removes the VM
+                 try:
+-                    self.dispvm.kill()
+-                except qubesadmin.exc.QubesVMNotStartedError:
+-                    # delete it manually
+-                    del self.app.domains[self.dispvm]
+-            self.finalize_tags()
++                    self._remove_dispvm(self.dispvm)
++                except Exception as err:  # pylint: disable=broad-except
++                    dispvm_removed = False
++                    self.log.error(
++                        'Failed to clean up restore DisposableVM %s: %s',
++                        self.dispvm_name,
++                        err,
++                    )
++                    cleanup_errors.append(err)
++            if self.storage_access_proc is not None:
++                try:
++                    self.invalidate_backup_access()
++                except Exception as err:  # pylint: disable=broad-except
++                    self.log.error(
++                        'Failed to revoke backup storage access: %s', err
++                    )
++                    cleanup_errors.append(err)
++            if dispvm_removed:
++                try:
++                    self.finalize_tags()
++                except Exception as err:  # pylint: disable=broad-except
++                    self.log.error(
++                        'Failed to finalize restored domain tags: %s', err
++                    )
++                    cleanup_errors.append(err)
+             lock.release()
++            if cleanup_errors and body_succeeded:
++                raise cleanup_errors[0]
+diff --git a/qubesadmin/backup/restore.py b/qubesadmin/backup/restore.py
+index 4aa0e15..6dc7919 100644
+--- a/qubesadmin/backup/restore.py
++++ b/qubesadmin/backup/restore.py
+@@ -2156,10 +2156,16 @@ class BackupRestore:
+                     continue
+                 if tag.startswith("relayvm-"):
+                     continue
++                if tag.startswith("backup-restore-"):
++                    continue
+                 try:
+                     new_vm.tags.add(tag)
+                 except Exception as err:  # pylint: disable=broad-except
+-                    if tag not in new_vm.tags:
++                    try:
++                        tag_present = tag in new_vm.tags
++                    except qubesadmin.exc.QubesDaemonAccessError:
++                        tag_present = False
++                    if not tag_present:
+                         self.log.error('Error adding tag %s to %s: %s',
+                             tag, vm.name, err)
+ 
+diff --git a/qubesadmin/tests/backup/dispvm.py b/qubesadmin/tests/backup/dispvm.py
+index d335eba..6418186 100644
+--- a/qubesadmin/tests/backup/dispvm.py
++++ b/qubesadmin/tests/backup/dispvm.py
+@@ -108,9 +108,7 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+             b'fedora-25 class=TemplateVM state=Halted\n'
+             b'testvm class=AppVM state=Running\n'
+         )
+-        for tag in ('backup-restore-mgmt',
+-                    'backup-restore-in-progress',
+-                    'backup-restore-storage'):
++        for tag in ('backup-restore-mgmt', 'backup-restore-storage'):
+             self.app.expected_calls[
+                 ('dom0', 'admin.vm.tag.Remove', tag, None)] = \
+                 b'2\x00QubesTagNotFoundError\x00\x00Tag not found\x00'
+@@ -118,6 +116,32 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+                 ('fedora-25', 'admin.vm.tag.Remove', tag, None)] = b'0\0'
+             self.app.expected_calls[
+                 ('testvm', 'admin.vm.tag.Remove', tag, None)] = b'0\0'
++        for vm_name in ('dom0', 'fedora-25'):
++            self.app.expected_calls[
++                (vm_name, 'admin.vm.tag.Get', 'backup-restore-in-progress',
++                 None)] = b'0\x000'
++        self.app.expected_calls[
++            ('testvm', 'admin.vm.tag.Get', 'backup-restore-in-progress',
++             None)] = b'0\x001'
++        self.app.expected_calls[
++            ('testvm', 'admin.vm.tag.List', None, None)] = (
++            b'0\0backup-restore-in-progress\n'
++            b'backup-restore-mgmt-stale\n'
++            b'restored-from-backup-1111\n'
++        )
++        self.app.expected_calls[
++            ('testvm', 'admin.vm.tag.Remove', 'backup-restore-mgmt-stale',
++             None)] = b'0\0'
++        self.app.expected_calls[
++            ('testvm', 'admin.vm.feature.List', None, None)] = (
++            b'0\0tag-created-vm-with\nsafe-feature\n'
++        )
++        self.app.expected_calls[
++            ('testvm', 'admin.vm.feature.Remove', 'tag-created-vm-with',
++             None)] = b'0\0'
++        self.app.expected_calls[
++            ('testvm', 'admin.vm.tag.Remove', 'backup-restore-in-progress',
++             None)] = b'0\0'
+ 
+         args = unittest.mock.Mock(appvm='testvm')
+         obj = RestoreInDisposableVM(self.app, args)
+@@ -268,6 +292,10 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+             ('restored2', 'admin.vm.tag.Remove', 'backup-restore-in-progress',
+              None)] = b'0\0'
+ 
++        self.app.expected_calls[
++            ('restored1', 'admin.vm.feature.List', None, None)] = b'0\0'
++        self.app.expected_calls[
++            ('restored2', 'admin.vm.feature.List', None, None)] = b'0\0'
+         mock_date.today.return_value = datetime.date.fromisoformat('2019-10-01')
+         mock_date.strftime.return_value = '2019-10-01'
+         args = unittest.mock.Mock(backup_location='/backup/path',
+@@ -313,7 +341,8 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+             appvm=None)
+         obj = RestoreInDisposableVM(self.app, args)
+         methods = ['create_dispvm', 'clear_old_tags', 'register_backup_source',
+-                   'prepare_inner_args', 'extract_log', 'finalize_tags']
++                   'prepare_inner_args', 'extract_log', 'finalize_tags',
++                   'invalidate_backup_access']
+         for m in methods:
+             setattr(obj, m, unittest.mock.Mock())
+         obj.extract_log.return_value = b'Some logs\nexit code: 0\n'
+@@ -321,6 +350,7 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+         obj.prepare_inner_args.return_value = ['args']
+         obj.terminal_app = ('terminal',)
+         obj.dispvm = unittest.mock.Mock()
++        obj.storage_access_proc = unittest.mock.Mock()
+         with tempfile.NamedTemporaryFile() as tmp:
+             with unittest.mock.patch('qubesadmin.backup.dispvm.LOCKFILE',
+                     tmp.name):
+@@ -353,13 +383,14 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+         obj = RestoreInDisposableVM(self.app, args)
+         methods = ['create_dispvm', 'clear_old_tags', 'register_backup_source',
+                    'prepare_inner_args', 'extract_log', 'finalize_tags',
+-                   'transfer_pass_file']
++                   'transfer_pass_file', 'invalidate_backup_access']
+         for m in methods:
+             setattr(obj, m, unittest.mock.Mock())
+         obj.extract_log.return_value = b'Some logs\nexit code: 0\n'
+         obj.prepare_inner_args.return_value = ['args']
+         obj.terminal_app = ('terminal',)
+         obj.dispvm = unittest.mock.Mock()
++        obj.storage_access_proc = unittest.mock.Mock()
+         with tempfile.NamedTemporaryFile() as tmp:
+             with unittest.mock.patch('qubesadmin.backup.dispvm.LOCKFILE',
+                     tmp.name):
+@@ -390,7 +421,8 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+             appvm=None)
+         obj = RestoreInDisposableVM(self.app, args)
+         methods = ['create_dispvm', 'clear_old_tags', 'register_backup_source',
+-                   'prepare_inner_args', 'extract_log', 'finalize_tags']
++                   'prepare_inner_args', 'extract_log', 'finalize_tags',
++                   'invalidate_backup_access']
+         for m in methods:
+             setattr(obj, m, unittest.mock.Mock())
+         obj.extract_log.return_value = b'Some error\nexit code: 1\n'
+@@ -398,6 +430,7 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+         obj.prepare_inner_args.return_value = ['args']
+         obj.terminal_app = ('terminal',)
+         obj.dispvm = unittest.mock.Mock()
++        obj.storage_access_proc = unittest.mock.Mock()
+         with tempfile.NamedTemporaryFile() as tmp:
+             with unittest.mock.patch('qubesadmin.backup.dispvm.LOCKFILE',
+                     tmp.name):
+@@ -429,11 +462,12 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+             appvm=None)
+         obj = RestoreInDisposableVM(self.app, args)
+         methods = ['create_dispvm', 'clear_old_tags', 'register_backup_source',
+-                   'finalize_tags']
++                   'finalize_tags', 'invalidate_backup_access']
+         for m in methods:
+             setattr(obj, m, unittest.mock.Mock())
+         obj.transfer_pass_file = unittest.mock.Mock()
+         obj.dispvm = unittest.mock.Mock()
++        obj.storage_access_proc = unittest.mock.Mock()
+         obj.dispvm.run = unittest.mock.Mock()
+         obj.dispvm.run.side_effect = subprocess.CalledProcessError(
+             '1',
+@@ -454,3 +488,220 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+             call.kill()
+         ])
+         obj.transfer_pass_file.assert_not_called()
++
++
++    def test_110_revocation_error_still_kills_and_propagates_nonzero(self):
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'fedora-25 class=TemplateVM state=Halted\n'
++        )
++        args = unittest.mock.Mock(
++            backup_location='/backup/path', pass_file=None, appvm=None,
++            auto_close=True, paranoid_mode=True, dom0_home=False, pool=None,
++            location_is_service=False,
++        )
++        obj = RestoreInDisposableVM(self.app, args)
++        for m in ('create_dispvm', 'clear_old_tags', 'register_backup_source',
++                  'prepare_inner_args', 'extract_log', 'finalize_tags',
++                  'invalidate_backup_access'):
++            setattr(obj, m, unittest.mock.Mock())
++        obj.extract_log.return_value = b'OK\nexit code: 0\n'
++        obj.prepare_inner_args.return_value = ['args']
++        obj.terminal_app = ('terminal',)
++        obj.storage_access_proc = unittest.mock.Mock()
++        obj.dispvm = unittest.mock.Mock()
++        obj.dispvm.name = 'disp-backup-restore'
++        obj.dispvm.klass = 'DispVM'
++        obj.dispvm.auto_cleanup = True
++        obj.dispvm.tags.discard.side_effect = (
++            qubesadmin.exc.QubesDaemonAccessError('tag remove denied')
++        )
++
++        with tempfile.NamedTemporaryFile() as tmp, \
++                unittest.mock.patch('qubesadmin.backup.dispvm.LOCKFILE', tmp.name):
++            with self.assertRaises(qubesadmin.exc.QubesDaemonAccessError):
++                obj.run()
++
++        obj.dispvm.kill.assert_called_once_with()
++        obj.invalidate_backup_access.assert_called_once_with()
++        obj.finalize_tags.assert_not_called()
++
++    def test_111_named_dispvm_preserved_and_post_kill_survival_rejected(self):
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'disp-backup-restore class=DispVM state=Running\n'
++        )
++        self.app.expected_calls[(
++            'disp-backup-restore', 'admin.vm.property.Get', 'auto_cleanup', None
++        )] = b'0\0default=True type=bool False'
++
++        args = unittest.mock.Mock(backup_location='/backup/path', appvm=None)
++        obj = RestoreInDisposableVM(self.app, args)
++        with self.assertRaises(qubesadmin.exc.QubesException):
++            obj.clear_old_tags()
++        self.assertAllCalled()
++
++        # Post-kill survival check: if disp-backup-restore still exists after
++        # kill() and Remove fails, _remove_dispvm must raise QubesException!
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'disp-backup-restore class=DispVM state=Halted\n'
++        )
++        self.app.expected_calls[(
++            'disp-backup-restore', 'admin.vm.property.Get', 'auto_cleanup', None
++        )] = b'0\0default=False type=bool True'
++        self.app.expected_calls[(
++            'disp-backup-restore', 'admin.vm.tag.Remove', 'backup-restore-mgmt', None
++        )] = b'0\0'
++        self.app.expected_calls[(
++            'disp-backup-restore', 'admin.vm.Kill', None, None
++        )] = b'0\0'
++        self.app.expected_calls[(
++            'disp-backup-restore', 'admin.vm.Remove', None, None
++        )] = b'2\0QubesVMError\0\0Still in use\0'
++        surviving = self.app.domains['disp-backup-restore']
++        with self.assertRaises(qubesadmin.exc.QubesException):
++            obj._remove_dispvm(surviving)  # pylint: disable=protected-access
++
++    @unittest.mock.patch('datetime.date')
++    def test_112_finalize_tags_strips_reserved_tags_and_dangerous_features(
++            self, mock_date):
++        mock_date.today.return_value = datetime.date.fromisoformat('2026-12-03')
++        mock_date.strftime.return_value = '2026-12-03'
++        self.app.cache_enabled = True
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'restored1 class=AppVM state=Halted\n'
++        )
++        self.app.expected_calls[(
++            'dom0', 'admin.vm.tag.Get', 'backup-restore-in-progress', None
++        )] = b'0\x000'
++        self.app.expected_calls[(
++            'restored1', 'admin.vm.tag.Get', 'backup-restore-in-progress', None
++        )] = b'0\x001'
++        self.app.expected_calls[(
++            'restored1', 'admin.vm.tag.List', None, None
++        )] = (
++            b'0\0backup-restore-in-progress\n'
++            b'restored-from-backup-abc\n'
++            b'created-by-disp-backup-restore\n'
++            b'created-by-dom0\n'
++            b'backup-restore-mgmt\n'
++            b'backup-restore-mgmt-x\n'
++            b'backup-restore-storage\n'
++            b'backup-restore-storage-y\n'
++            b'guivm-dom0\n'
++            b'guivm-evil\n'
++            b'audiovm-dom0\n'
++            b'audiovm-evil\n'
++            b'relayvm-evil\n'
++            b'anon-gateway\n'
++            b'anon-vm\n'
++            b'whonix-updatevm\n'
++        )
++        self.app.expected_calls[(
++            'restored1', 'admin.vm.property.Get', 'guivm', None
++        )] = b'0\0default=True type=vm dom0'
++        self.app.expected_calls[(
++            'restored1', 'admin.vm.property.Get', 'audiovm', None
++        )] = b'0\0default=True type=vm dom0'
++        self.app.expected_calls[(
++            'restored1', 'admin.vm.property.Get', 'relayvm', None
++        )] = b'2\0QubesNoSuchPropertyError\0\0No relayvm\0'
++
++        for bad_tag in (
++            'created-by-dom0',
++            'backup-restore-mgmt',
++            'backup-restore-mgmt-x',
++            'backup-restore-storage',
++            'backup-restore-storage-y',
++            'guivm-evil',
++            'audiovm-evil',
++            'relayvm-evil',
++            'anon-gateway',
++            'anon-vm',
++            'whonix-updatevm',
++            'backup-restore-in-progress',
++        ):
++            self.app.expected_calls[(
++                'restored1', 'admin.vm.tag.Remove', bad_tag, None
++            )] = b'0\0'
++
++        self.app.expected_calls[(
++            'restored1', 'admin.vm.feature.List', None, None
++        )] = (
++            b'0\0tag-created-vm-with\nset-created-guivm\n'
++            b'preload-dispvm-max\nmenu-items\n'
++        )
++        for bad_feat in (
++            'tag-created-vm-with', 'set-created-guivm', 'preload-dispvm-max'
++        ):
++            self.app.expected_calls[(
++                'restored1', 'admin.vm.feature.Remove', bad_feat, None
++            )] = b'0\0'
++
++        args = unittest.mock.Mock(backup_location='/backup/path', appvm=None)
++        obj = RestoreInDisposableVM(self.app, args)
++        obj.finalize_tags()
++        self.assertAllCalled()
++
++    def test_113_partial_create_dispvm_failure_removes_orphan(self):
++        list_without = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'mgmt-dvm class=AppVM state=Halted\n'
++        )
++        list_with = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'mgmt-dvm class=AppVM state=Halted\n'
++            b'disp-backup-restore class=DispVM state=Halted\n'
++        )
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = [
++            list_without,  # __init__ lookup of dom0
++            list_without,  # clear_old_tags
++            list_with,     # add_new_vm -> self.domains['disp-backup-restore']
++            list_without,  # _remove_dispvm post-kill flush check
++            list_without,  # finalize_tags
++        ]
++        for vm_name in ('dom0', 'mgmt-dvm'):
++            for rtag in ('backup-restore-mgmt', 'backup-restore-storage'):
++                self.app.expected_calls[(
++                    vm_name, 'admin.vm.tag.Remove', rtag, None
++                )] = b'2\x00QubesTagNotFoundError\x00\x00Tag not found\x00'
++            self.app.expected_calls[(
++                vm_name, 'admin.vm.tag.Get', 'backup-restore-in-progress', None
++            )] = [b'0\x000', b'0\x000']
++        self.app.expected_calls[(
++            'dom0', 'admin.property.Get', 'management_dispvm', None
++        )] = b'0\0default=True type=vm mgmt-dvm'
++        self.app.expected_calls[(
++            'dom0', 'admin.vm.Create.DispVM', 'mgmt-dvm',
++            b'name=disp-backup-restore label=red'
++        )] = b'0\0'
++        # Simulate failure when setting auto_cleanup = True!
++        self.app.expected_calls[(
++            'disp-backup-restore', 'admin.vm.property.Set', 'auto_cleanup',
++            b'True'
++        )] = b'2\0QubesDaemonAccessError\0\0Denied auto_cleanup\0'
++        # Cleanup must still revoke tag, attempt kill/remove, and verify gone!
++        self.app.expected_calls[(
++            'disp-backup-restore', 'admin.vm.tag.Remove',
++            'backup-restore-mgmt', None
++        )] = b'2\0QubesTagNotFoundError\0\0Not found\0'
++        self.app.expected_calls[(
++            'disp-backup-restore', 'admin.vm.Kill', None, None
++        )] = b'2\0QubesVMNotStartedError\0\0Powered off\0'
++        self.app.expected_calls[(
++            'disp-backup-restore', 'admin.vm.Remove', None, None
++        )] = b'0\0'
++
++        args = unittest.mock.Mock(
++            backup_location='/backup/path', pass_file=None, appvm=None,
++            auto_close=True, paranoid_mode=True, dom0_home=False, pool=None,
++            location_is_service=False,
++        )
++        obj = RestoreInDisposableVM(self.app, args)
++        with tempfile.NamedTemporaryFile() as tmp, \
++                unittest.mock.patch('qubesadmin.backup.dispvm.LOCKFILE', tmp.name):
++            with self.assertRaises(qubesadmin.exc.QubesDaemonAccessError):
++                obj.run()
++        self.assertAllCalled()
+-- 
+2.43.0
+

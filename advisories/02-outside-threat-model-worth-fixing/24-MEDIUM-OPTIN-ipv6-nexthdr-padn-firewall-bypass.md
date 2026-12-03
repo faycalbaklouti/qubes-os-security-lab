@@ -9,7 +9,7 @@
 | **Affected packages** | `qubes-core-agent-linux` (`origin/HEAD` `573c5c057134`, live `qubes-core-agent-4.3.48-1.fc44`) |
 | **Adversarial review** | Hunter [`h12-net-fw-whonix`](../../verification/adversarial-review/third-pass/h12-net-fw-whonix-result.json) -> Opposite-family verifier [`v12-net-fw-whonix`](../../verification/adversarial-review/third-pass/v12-net-fw-whonix-verdict.json) (`CONFIRMED_NON_QSB`, `MEDIUM` conditional) |
 | **Reproducer** | [`reproducers/H12-01-to-04-firewall-nftables/verify_netfilter_invariants.py`](../../reproducers/H12-01-to-04-firewall-nftables/verify_netfilter_invariants.py) |
-| **Verified fix** | [`patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch`](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) |
+| **Verified standalone fix (`main` & `release4.3`)** | [`h12-04-qubes-core-agent-linux-ipv6-l4proto-main.patch`](../../patches/verified/core-python/h12-04-qubes-core-agent-linux-ipv6-l4proto-main.patch) / [`r43`](../../patches/verified/core-python/h12-04-qubes-core-agent-linux-ipv6-l4proto-r43.patch) (`meta l4proto` with `icmp` -> `icmpv6` mapping verified in `nft --debug=netlink` + `ip netns`: [index & logs](../../patches/verified/core-python/README.md); replaces [WITHDRAWN combined patch 05](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch)) |
 
 ## Plain-English summary
 

@@ -1,0 +1,203 @@
+/srv/qubes-lab/runs/wave1-core-python/venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/qubes-lab/runs/wave1-core-python/venv/bin/python
+rootdir: /srv/qubes-lab/runs/wave1-core-python
+plugins: asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 14 items
+
+../../tests/test_11320_nft_forward_guard.py::test_rule_files_pass_nft_check PASSED [  7%]
+../../tests/test_11320_nft_forward_guard.py::test_lab_config_loaded PASSED [ 14%]
+../../tests/test_11320_nft_forward_guard.py::test_dnat_script_installs_rules PASSED [ 21%]
+../../tests/test_11320_nft_forward_guard.py::test_dnat_script_is_idempotent PASSED [ 28%]
+../../tests/test_11320_nft_forward_guard.py::test_client_ipv4_forwarding_allowed PASSED [ 35%]
+../../tests/test_11320_nft_forward_guard.py::test_client_ipv6_forwarding_allowed PASSED [ 42%]
+../../tests/test_11320_nft_forward_guard.py::test_container_forwarding_still_allowed PASSED [ 50%]
+../../tests/test_11320_nft_forward_guard.py::test_client_dns_via_virtual_dns PASSED [ 57%]
+../../tests/test_11320_nft_forward_guard.py::test_container_dns_via_virtual_dns PASSED [ 64%]
+../../tests/test_11320_nft_forward_guard.py::test_custom_forward_can_allow_uplink PASSED [ 71%]
+../../tests/test_11320_nft_forward_guard.py::test_upstream_ipv4_not_forwarded_into_tunnel FAILED [ 78%]
+../../tests/test_11320_nft_forward_guard.py::test_upstream_ipv6_not_forwarded_into_tunnel FAILED [ 85%]
+../../tests/test_11320_nft_forward_guard.py::test_upstream_dns_not_forwarded FAILED [ 92%]
+../../tests/test_11320_nft_forward_guard.py::test_scope_ungrouped_uplink_is_not_covered PASSED [100%]
+
+=================================== FAILURES ===================================
+_________________ test_upstream_ipv4_not_forwarded_into_tunnel _________________
+
+lab = {'dnat_rc': 0}
+
+    def test_upstream_ipv4_not_forwarded_into_tunnel(lab):
+        res = {}
+        d_tp, _ = probe(lambda: (res.setdefault("p", ping("up", PEER4)),
+                                 py("up", UDP_SEND, PEER4, "9999")),
+                        ["v4_icmp", "v4_udp"], ["uplink_in_v4"],
+                        {"uplink_in_v4": 6})
+>       assert d_tp == {"v4_icmp": 0, "v4_udp": 0}, \
+            "upstream IPv4 packets leaked into the tunnel: {}".format(d_tp)
+E       AssertionError: upstream IPv4 packets leaked into the tunnel: {'v4_icmp': 3, 'v4_udp': 3}
+E       assert {'v4_icmp': 3, 'v4_udp': 3} == {'v4_icmp': 0, 'v4_udp': 0}
+E         
+E         Differing items:
+E         {'v4_icmp': 3} != {'v4_icmp': 0}
+E         {'v4_udp': 3} != {'v4_udp': 0}
+E         
+E         Full diff: (-: missing in left side, +: extra in left side)
+E           {...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+../../tests/test_11320_nft_forward_guard.py:475: AssertionError
+----------------------------- Captured stdout call -----------------------------
+$ [up] ping -n -c 3 -i 0.2 -W 1 10.200.0.2
+PING 10.200.0.2 (10.200.0.2) 56(84) bytes of data.
+64 bytes from 10.200.0.2: icmp_seq=1 ttl=63 time=0.033 ms
+64 bytes from 10.200.0.2: icmp_seq=2 ttl=63 time=0.034 ms
+64 bytes from 10.200.0.2: icmp_seq=3 ttl=63 time=0.032 ms
+
+--- 10.200.0.2 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 413ms
+rtt min/avg/max/mdev = 0.032/0.033/0.034/0.000 ms
+[rc=0]
+$ [up] python3 -c 
+import socket, sys
+fam = socket.AF_INET6 if ":" in sys.argv[1] else socket.AF_INET
+s = socket.socket(fam, socket.SOCK_DGRAM)
+for _ in range(int(sys.argv[3]) if len(sys.argv) > 3 else 3):
+    s.sendto(b"q11320-probe", (sys.argv[1], int(sys.argv[2])))
+ 10.200.0.2 9999
+[rc=0]
+$ [cl] python3 -c 
+import socket, sys
+fam = socket.AF_INET6 if ":" in sys.argv[1] else socket.AF_INET
+s = socket.socket(fam, socket.SOCK_DGRAM)
+for _ in range(int(sys.argv[3]) if len(sys.argv) > 3 else 3):
+    s.sendto(b"q11320-probe", (sys.argv[1], int(sys.argv[2])))
+ 10.200.0.2 9998 1
+[rc=0]
+counter delta: tp={'v4_icmp': 3, 'v4_udp': 3} pv={'uplink_in_v4': 6}
+_________________ test_upstream_ipv6_not_forwarded_into_tunnel _________________
+
+lab = {'dnat_rc': 0}
+
+    def test_upstream_ipv6_not_forwarded_into_tunnel(lab):
+        res = {}
+        d_tp, _ = probe(lambda: (res.setdefault("p", ping("up", PEER6)),
+                                 py("up", UDP_SEND, PEER6, "9999")),
+                        ["v6_icmp", "v6_udp"], ["uplink_in_v6"],
+                        {"uplink_in_v6": 6})
+>       assert d_tp == {"v6_icmp": 0, "v6_udp": 0}, \
+            "upstream IPv6 packets leaked into the tunnel: {}".format(d_tp)
+E       AssertionError: upstream IPv6 packets leaked into the tunnel: {'v6_icmp': 3, 'v6_udp': 3}
+E       assert {'v6_icmp': 3, 'v6_udp': 3} == {'v6_icmp': 0, 'v6_udp': 0}
+E         
+E         Differing items:
+E         {'v6_icmp': 3} != {'v6_icmp': 0}
+E         {'v6_udp': 3} != {'v6_udp': 0}
+E         
+E         Full diff: (-: missing in left side, +: extra in left side)
+E           {...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+../../tests/test_11320_nft_forward_guard.py:486: AssertionError
+----------------------------- Captured stdout call -----------------------------
+$ [up] ping -n -c 3 -i 0.2 -W 1 fd00:200::2
+PING fd00:200::2 (fd00:200::2) 56 data bytes
+64 bytes from fd00:200::2: icmp_seq=1 ttl=63 time=0.053 ms
+64 bytes from fd00:200::2: icmp_seq=2 ttl=63 time=0.036 ms
+64 bytes from fd00:200::2: icmp_seq=3 ttl=63 time=0.035 ms
+
+--- fd00:200::2 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 415ms
+rtt min/avg/max/mdev = 0.035/0.041/0.053/0.008 ms
+[rc=0]
+$ [up] python3 -c 
+import socket, sys
+fam = socket.AF_INET6 if ":" in sys.argv[1] else socket.AF_INET
+s = socket.socket(fam, socket.SOCK_DGRAM)
+for _ in range(int(sys.argv[3]) if len(sys.argv) > 3 else 3):
+    s.sendto(b"q11320-probe", (sys.argv[1], int(sys.argv[2])))
+ fd00:200::2 9999
+[rc=0]
+$ [cl] python3 -c 
+import socket, sys
+fam = socket.AF_INET6 if ":" in sys.argv[1] else socket.AF_INET
+s = socket.socket(fam, socket.SOCK_DGRAM)
+for _ in range(int(sys.argv[3]) if len(sys.argv) > 3 else 3):
+    s.sendto(b"q11320-probe", (sys.argv[1], int(sys.argv[2])))
+ 10.200.0.2 9998 1
+[rc=0]
+counter delta: tp={'v6_icmp': 3, 'v6_udp': 3} pv={'uplink_in_v6': 6}
+_______________________ test_upstream_dns_not_forwarded ________________________
+
+lab = {'dnat_rc': 0}
+
+    def test_upstream_dns_not_forwarded(lab):
+        res = {}
+        d_tp, d_pv = probe(lambda: (
+            res.setdefault("u", py("up", DNS_QUERY, VIRT_DNS[0])),
+            res.setdefault("t", py("up", TCP_CONNECT, VIRT_DNS[1]))),
+            ["dns_udp", "dns_tcp_syn", "raw_vdns"],
+            ["uplink_in_dns", "uplink_dnat"], {"uplink_in_dns": 4})
+        # uplink_dnat is informational: dnat-dns is unchanged and may still
+        # rewrite the packet; what matters is that it is not forwarded.
+>       assert d_tp == {"dns_udp": 0, "dns_tcp_syn": 0, "raw_vdns": 0}, \
+            "upstream DNS left through the tunnel: {}".format(d_tp)
+E       AssertionError: upstream DNS left through the tunnel: {'dns_udp': 3, 'dns_tcp_syn': 1, 'raw_vdns': 0}
+E       assert {'dns_udp': 3...'raw_vdns': 0} == {'dns_udp': 0...'raw_vdns': 0}
+E         
+E         Omitting 1 identical items, use -vv to show
+E         Differing items:
+E         {'dns_udp': 3} != {'dns_udp': 0}
+E         {'dns_tcp_syn': 1} != {'dns_tcp_syn': 0}
+E         
+E         Full diff: (-: missing in left side, +: extra in left side)...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+../../tests/test_11320_nft_forward_guard.py:500: AssertionError
+----------------------------- Captured stdout call -----------------------------
+$ [up] python3 -c 
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.settimeout(1.5)
+query = b"\x11\x32\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01"
+for _ in range(3):
+    s.sendto(query, (sys.argv[1], 53))
+try:
+    data, peer = s.recvfrom(4096)
+except OSError as e:
+    print("no-reply", e); sys.exit(1)
+print("reply-from", peer[0], "id", data[:2].hex())
+ 10.139.1.1
+reply-from 10.139.1.1 id 1132
+[rc=0]
+$ [up] python3 -c 
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.settimeout(1.5)
+try:
+    s.connect((sys.argv[1], 53))
+except OSError as e:
+    print("connect-failed", e); sys.exit(1)
+print("connected")
+ 10.139.1.2
+connected
+[rc=0]
+$ [cl] python3 -c 
+import socket, sys
+fam = socket.AF_INET6 if ":" in sys.argv[1] else socket.AF_INET
+s = socket.socket(fam, socket.SOCK_DGRAM)
+for _ in range(int(sys.argv[3]) if len(sys.argv) > 3 else 3):
+    s.sendto(b"q11320-probe", (sys.argv[1], int(sys.argv[2])))
+ 10.200.0.2 9998 1
+[rc=0]
+counter delta: tp={'dns_udp': 3, 'dns_tcp_syn': 1, 'raw_vdns': 0} pv={'uplink_in_dns': 6, 'uplink_dnat': 6}
+=========================== short test summary info ============================
+FAILED ../../tests/test_11320_nft_forward_guard.py::test_upstream_ipv4_not_forwarded_into_tunnel
+FAILED ../../tests/test_11320_nft_forward_guard.py::test_upstream_ipv6_not_forwarded_into_tunnel
+FAILED ../../tests/test_11320_nft_forward_guard.py::test_upstream_dns_not_forwarded
+========================= 3 failed, 11 passed in 3.53s =========================

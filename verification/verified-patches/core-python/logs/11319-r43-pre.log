@@ -1,0 +1,238 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/qubes-lab/runs/wave1-core-python/venv/bin/python
+rootdir: /srv/qubes-lab/runs/wave1-core-python/tmp_prepost_core/11319-r43
+collecting ... collected 62 items / 57 deselected / 5 selected
+
+qubes/tests/firewall.py::TC_11_FirewallExpireDomainLoadAndClone::test_001_already_expired_before_domain_load_reloads_immediately FAILED [ 20%]
+qubes/tests/firewall.py::TC_11_FirewallExpireDomainLoadAndClone::test_002_future_expire_after_domain_load_without_manual_access FAILED [ 40%]
+qubes/tests/firewall.py::TC_11_FirewallExpireDomainLoadAndClone::test_003_clone_schedules_expiration FAILED [ 60%]
+qubes/tests/firewall.py::TC_11_FirewallExpireDomainLoadAndClone::test_004_no_event_loop_and_malformed_expire_xml_safe PASSED [ 80%]
+qubes/tests/firewall.py::TC_11_FirewallExpireDomainLoadAndClone::test_005_save_tracks_and_cancels_expire_timer_on_close FAILED [100%]
+qubes/tests/firewall.py::TC_11_FirewallExpireDomainLoadAndClone::test_005_save_tracks_and_cancels_expire_timer_on_close ERROR [100%]
+
+==================================== ERRORS ====================================
+_ ERROR at teardown of TC_11_FirewallExpireDomainLoadAndClone.test_005_save_tracks_and_cancels_expire_timer_on_close _
+
+self = <qubes.tests.firewall.TC_11_FirewallExpireDomainLoadAndClone testMethod=test_005_save_tracks_and_cancels_expire_timer_on_close>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError("libvirt event impl drain timeout")
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError
+
+qubes/tests/__init__.py:628: AssertionError
+----------------------------- Captured stdout call -----------------------------
+Graph written to /tmp/objgraph-ii9h_cjv.dot (155 nodes)
+Image renderer (dot) not found, not doing anything else
+=================================== FAILURES ===================================
+_ TC_11_FirewallExpireDomainLoadAndClone.test_001_already_expired_before_domain_load_reloads_immediately _
+
+    def test_001_already_expired_before_domain_load_reloads_immediately(self):
+        past_ts = int(datetime.datetime.now().timestamp()) - 30
+        fw_path = self._write_firewall_xml_with_expire(self.vm, past_ts)
+        vm_ip = str(self.vm.ip)
+    
+        qdb_writes = {}
+        qdb_spy = unittest.mock.Mock()
+        qdb_spy.write.side_effect = qdb_writes.__setitem__
+        qdb_spy.list.return_value = []
+        qdb_spy.multiread.return_value = {}
+        self.addCleanup(qdb_spy.reset_mock)
+        self.close_app()
+    
+        stack, patches = self._online_patches(qdb_spy)
+        with stack:
+            for p in patches:
+                stack.enter_context(p)
+            self.app = qubes.Qubes(self.store, offline_mode=False, lock=False)
+    
+        base_prefix = f"/qubes-firewall/{vm_ip}/"
+        vm_qdb = {
+            k[len(base_prefix) :]: v
+            for k, v in qdb_writes.items()
+            if k.startswith(base_prefix)
+        }
+>       self.assertEqual(vm_qdb, {"policy": "drop", "0000": "action=drop"})
+E       AssertionError: {} != {'policy': 'drop', '0000': 'action=drop'}
+E       - {}
+E       + {'0000': 'action=drop', 'policy': 'drop'}
+
+qubes/tests/firewall.py:842: AssertionError
+_ TC_11_FirewallExpireDomainLoadAndClone.test_002_future_expire_after_domain_load_without_manual_access _
+
+    def test_002_future_expire_after_domain_load_without_manual_access(self):
+        future_ts = int(datetime.datetime.now().timestamp()) + 2
+        fw_path = self._write_firewall_xml_with_expire(self.vm, future_ts)
+        vm_ip = str(self.vm.ip)
+    
+        qdb_writes = {}
+        qdb_spy = unittest.mock.Mock()
+        qdb_spy.write.side_effect = qdb_writes.__setitem__
+        qdb_spy.list.return_value = []
+        qdb_spy.multiread.return_value = {}
+        self.addCleanup(qdb_spy.reset_mock)
+        self.close_app()
+    
+        stack, patches = self._online_patches(qdb_spy)
+        with stack:
+            for p in patches:
+                stack.enter_context(p)
+            self.app = qubes.Qubes(self.store, offline_mode=False, lock=False)
+            self.assertEqual(qdb_writes, {})
+            self.loop.run_until_complete(asyncio.sleep(2.5))
+    
+        base_prefix = f"/qubes-firewall/{vm_ip}/"
+        vm_qdb = {
+            k[len(base_prefix) :]: v
+            for k, v in qdb_writes.items()
+            if k.startswith(base_prefix)
+        }
+>       self.assertEqual(vm_qdb, {"policy": "drop", "0000": "action=drop"})
+E       AssertionError: {} != {'policy': 'drop', '0000': 'action=drop'}
+E       - {}
+E       + {'0000': 'action=drop', 'policy': 'drop'}
+
+qubes/tests/firewall.py:879: AssertionError
+__ TC_11_FirewallExpireDomainLoadAndClone.test_003_clone_schedules_expiration __
+
+    def test_003_clone_schedules_expiration(self):
+        future_ts = int(datetime.datetime.now().timestamp()) + 2
+        src_vm = self.app.domains["test-vm"]
+        dst_vm = self.app.domains["test-plain"]
+        events = []
+        dst_vm.add_handler(
+            "firewall-changed", lambda *a, **kw: events.append("changed")
+        )
+        with unittest.mock.patch(
+            "qubes.app.VMMConnection.offline_mode",
+            new_callable=unittest.mock.PropertyMock,
+            return_value=False,
+        ), unittest.mock.patch(
+            "qubes.vm.qubesvm.QubesVM.is_running", return_value=False
+        ):
+            src_vm.firewall.rules = [
+                qubes.firewall.Rule(None, action="accept", expire=future_ts),
+                qubes.firewall.Rule(None, action="drop"),
+            ]
+            dst_vm.firewall.clone(src_vm.firewall)
+            self.assertEqual(len(dst_vm.firewall.rules), 2)
+            self.loop.run_until_complete(asyncio.sleep(2.5))
+>       self.assertIn("changed", events)
+E       AssertionError: 'changed' not found in []
+
+qubes/tests/firewall.py:905: AssertionError
+_ TC_11_FirewallExpireDomainLoadAndClone.test_005_save_tracks_and_cancels_expire_timer_on_close _
+
+    def test_005_save_tracks_and_cancels_expire_timer_on_close(self):
+        loop_excs = []
+        orig_handler = self.loop.get_exception_handler()
+        self.loop.set_exception_handler(lambda _l, ctx: loop_excs.append(ctx))
+        self.addCleanup(self.loop.set_exception_handler, orig_handler)
+    
+        vm = self.app.domains["test-vm"]
+        with unittest.mock.patch(
+            "qubes.app.VMMConnection.offline_mode",
+            new_callable=unittest.mock.PropertyMock,
+            return_value=False,
+        ), unittest.mock.patch(
+            "qubes.vm.qubesvm.QubesVM.is_running", return_value=False
+        ), unittest.mock.patch(
+            "qubes.vm.qubesvm.QubesVM.is_halted", return_value=True
+        ), unittest.mock.patch(
+            "qubes.vm.qubesvm.QubesVM.libvirt_undefine", lambda _self: None
+        ):
+            ts = int(datetime.datetime.now().timestamp()) + 1
+            vm.firewall.rules = [
+                qubes.firewall.Rule(None, action="accept", expire=ts),
+                qubes.firewall.Rule(None, action="drop"),
+            ]
+            vm.firewall.save()
+            timer = getattr(vm.firewall, "_expire_timer", None)
+>           self.assertIsNotNone(timer)
+E           AssertionError: unexpectedly None
+
+qubes/tests/firewall.py:988: AssertionError
+----------------------------- Captured stdout call -----------------------------
+Graph written to /tmp/objgraph-ii9h_cjv.dot (155 nodes)
+Image renderer (dot) not found, not doing anything else
+=============================== warnings summary ===============================
+qubes/tests/firewall.py:35
+  /srv/qubes-lab/runs/wave1-core-python/tmp_prepost_core/11319-r43/qubes/tests/firewall.py:35: PytestCollectionWarning: cannot collect test class 'TestOption' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestOption(qubes.firewall.RuleChoice):
+
+qubes/tests/firewall.py:41
+  /srv/qubes-lab/runs/wave1-core-python/tmp_prepost_core/11319-r43/qubes/tests/firewall.py:41: PytestCollectionWarning: cannot collect test class 'TestVMM' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestVMM(object):
+
+qubes/tests/firewall.py:46
+  /srv/qubes-lab/runs/wave1-core-python/tmp_prepost_core/11319-r43/qubes/tests/firewall.py:46: PytestCollectionWarning: cannot collect test class 'TestApp' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestApp(object):
+
+qubes/tests/firewall.py:51
+  /srv/qubes-lab/runs/wave1-core-python/tmp_prepost_core/11319-r43/qubes/tests/firewall.py:51: PytestCollectionWarning: cannot collect test class 'TestVM' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestVM(object):
+
+qubes/tests/firewall.py::TC_11_FirewallExpireDomainLoadAndClone::test_001_already_expired_before_domain_load_reloads_immediately
+  /srv/qubes-lab/runs/wave1-core-python/tmp_prepost_core/11319-r43/qubes/tests/__init__.py:512: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/firewall.py::TC_11_FirewallExpireDomainLoadAndClone::test_001_already_expired_before_domain_load_reloads_immediately
+FAILED qubes/tests/firewall.py::TC_11_FirewallExpireDomainLoadAndClone::test_002_future_expire_after_domain_load_without_manual_access
+FAILED qubes/tests/firewall.py::TC_11_FirewallExpireDomainLoadAndClone::test_003_clone_schedules_expiration
+FAILED qubes/tests/firewall.py::TC_11_FirewallExpireDomainLoadAndClone::test_005_save_tracks_and_cancels_expire_timer_on_close
+ERROR qubes/tests/firewall.py::TC_11_FirewallExpireDomainLoadAndClone::test_005_save_tracks_and_cancels_expire_timer_on_close
+======= 4 failed, 1 passed, 57 deselected, 5 warnings, 1 error in 6.20s ========

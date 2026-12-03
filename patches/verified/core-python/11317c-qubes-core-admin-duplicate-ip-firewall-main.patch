@@ -1,0 +1,541 @@
+From 7e51f0df810031aa0bd7bbd3828c1c0927461818 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:51:21 +0000
+Subject: [PATCH] vm/net: prevent online duplicate IP assignment and guard
+ active firewall trees
+
+NetVMMixin previously allowed multiple qubes connected to the same NetVM
+to share the same IPv4/IPv6/visible_ip address (and cloned static IPs by
+default), while keying NetVM QubesDB firewall entries solely under
+/qubes-firewall/<ip>/. A conflicting qube sharing an IP could overwrite
+or clear another qube's firewall rules in sys-firewall.
+
+1. Reject online assignment of a duplicate ip, ip6, or net.fake-ip (as
+   well as reconnecting netvm with a conflicting address) on the same
+   NetVM while self.events_enabled is True, and set clone=False on ip
+   and ip6. Skip uniqueness errors while events_enabled is False so
+   qubesd startup never aborts on pre-existing qubes.xml duplicates.
+2. Guard reload_firewall_for_vm(), set_mapped_ip_info_for_vm(), and
+   on_pre_spawn() so a conflicting or halted duplicate-IP qube cannot
+   start over or overwrite an active owner qube's /qubes-firewall/<ip>/
+   entries.
+
+Fixes QubesOS/qubes-issues#11317
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/tests/vm/mix/net.py | 217 ++++++++++++++++++++++++++++++++++++++
+ qubes/vm/mix/net.py       | 209 +++++++++++++++++++++++++++++++++++-
+ 2 files changed, 424 insertions(+), 2 deletions(-)
+
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 9b1f8916..4bd250fd 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -20,6 +20,9 @@
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ #
+ import ipaddress
++import os
++import shutil
++import tempfile
+ from unittest import mock
+ from unittest.mock import patch
+ 
+@@ -436,3 +439,217 @@ class TC_00_NetVMMixin(
+             with self.subTest(str(vmid)):
+                 with self.assertRaisesRegex(ValueError, "vmid out of range"):
+                     vmid_to_ipv4("1.1", vmid)
++
++
++
++class TC_10_DuplicateIPAndFirewallGuard(qubes.tests.QubesTestCase):
++    """Prevent online duplicate IP/visible_ip assignment on the same NetVM,
++    preserve qubes.xml startup on pre-existing duplicates, and guard NetVM
++    /qubes-firewall/<ip>/ entries owned by an active VM."""
++
++    def setUp(self):
++        super().setUp()
++        self.base_dir = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.base_dir)
++        self.store = os.path.join(self.base_dir, "qubes.xml")
++        for p in (
++            patch("qubes.config.qubes_base_dir", self.base_dir),
++            patch.dict(
++                qubes.config.system_path, {"qubes_base_dir": self.base_dir}
++            ),
++            patch.dict(
++                qubes.config.defaults["pool_configs"]["varlibqubes"],
++                {"dir_path": self.base_dir},
++            ),
++        ):
++            p.start()
++            self.addCleanup(p.stop)
++        self.app = qubes.Qubes.create_empty_store(self.store, offline_mode=True)
++        self.addCleanup(self.close_app)
++        self.app.default_kernel = ""
++        self.app.default_netvm = None
++        tpl = self.app.add_new_vm(
++            "TemplateVM", name="test-template", label="red"
++        )
++        self.app.default_template = tpl
++        self.netvm1 = self.app.add_new_vm(
++            "AppVM",
++            name="test-net1",
++            template=tpl,
++            label="red",
++            provides_network=True,
++        )
++        self.netvm2 = self.app.add_new_vm(
++            "AppVM",
++            name="test-net2",
++            template=tpl,
++            label="red",
++            provides_network=True,
++        )
++        self.vm1 = self.app.add_new_vm(
++            "AppVM",
++            name="vm-owner",
++            template=tpl,
++            label="red",
++            netvm=self.netvm1,
++        )
++        self.vm2 = self.app.add_new_vm(
++            "AppVM",
++            name="vm-other",
++            template=tpl,
++            label="red",
++            netvm=self.netvm1,
++        )
++        del tpl
++        for v in (self.netvm1, self.netvm2, self.vm1, self.vm2):
++            os.makedirs(v.dir_path, exist_ok=True)
++        self.app.save()
++
++    def close_app(self):
++        if hasattr(self, "app"):
++            self.app.close()
++            del self.app
++        for attr in ("netvm1", "netvm2", "vm1", "vm2"):
++            self.__dict__.pop(attr, None)
++
++    def test_001_online_duplicate_ip_and_fake_ip_rejected_same_netvm(self):
++        with self.assertRaises(qubes.exc.QubesValueError):
++            self.vm2.ip = self.vm1.ip
++
++        with self.assertRaises(qubes.exc.QubesValueError):
++            self.vm2.features["net.fake-ip"] = str(self.vm1.ip)
++
++        self.vm2.netvm = None
++        self.vm2.ip = str(self.vm1.ip)
++        with self.assertRaises(qubes.exc.QubesValueError):
++            self.vm2.netvm = self.netvm1
++
++        self.vm2.netvm = self.netvm2
++        self.assertEqual(self.vm2.ip, self.vm1.ip)
++
++    def test_002_clone_does_not_copy_static_ip(self):
++        self.vm1.ip = "10.137.0.200"
++        self.assertFalse(type(self.vm1).ip.clone)
++        self.assertFalse(type(self.vm1).ip6.clone)
++
++    def test_003_xml_load_with_existing_duplicate_succeeds_and_guards_firewall(self):
++        self.vm1.firewall.rules = [qubes.firewall.Rule(None, action="drop")]
++        self.vm1.firewall.save()
++        self.vm2.firewall.rules = [qubes.firewall.Rule(None, action="accept")]
++        self.vm2.firewall.save()
++
++        self.vm1.ip = "10.137.0.210"
++        self.app.save()
++        with open(self.store, "r", encoding="utf-8") as fh:
++            xml_text = fh.read()
++        target_marker = '<property name="name">vm-other</property>'
++        self.assertIn(target_marker, xml_text)
++        xml_text = xml_text.replace(
++            target_marker,
++            target_marker + '\n        <property name="ip">10.137.0.210</property>',
++            1,
++        )
++        with open(self.store, "w", encoding="utf-8") as fh:
++            fh.write(xml_text)
++
++        self.close_app()
++        self.app = qubes.Qubes(self.store, offline_mode=True, lock=False)
++        net1 = self.app.domains["test-net1"]
++        owner = self.app.domains["vm-owner"]
++        dup = self.app.domains["vm-other"]
++        self.assertEqual(owner.ip, dup.ip)
++
++        qdb_state = {}
++
++        def qdb_write(k, v):
++            qdb_state[k] = v
++
++        def qdb_rm(prefix):
++            if prefix.endswith("/"):
++                for k in list(qdb_state):
++                    if k.startswith(prefix):
++                        del qdb_state[k]
++            else:
++                qdb_state.pop(prefix, None)
++
++        qdb_mock = mock.Mock()
++        self.addCleanup(qdb_mock.reset_mock)
++        qdb_mock.write.side_effect = qdb_write
++        qdb_mock.rm.side_effect = qdb_rm
++
++        with patch.object(net1, "is_running", return_value=True),              patch.object(net1, "_qdb_connection", qdb_mock),              patch.object(owner, "is_halted", return_value=False),              patch.object(dup, "is_halted", return_value=True):
++            net1.reload_firewall_for_vm(owner)
++            self.assertEqual(
++                qdb_state.get("/qubes-firewall/10.137.0.210/0000"),
++                "action=drop",
++            )
++
++            net1.reload_firewall_for_vm(dup)
++            self.assertEqual(
++                qdb_state.get("/qubes-firewall/10.137.0.210/0000"),
++                "action=drop",
++            )
++
++            with self.assertRaises(qubes.exc.QubesVMError):
++                dup.on_pre_spawn("domain-pre-spawn")
++            self.assertEqual(
++                qdb_state.get("/qubes-firewall/10.137.0.210/0000"),
++                "action=drop",
++            )
++
++    def test_004_ipv6_default_reconnect_fake_ip_empty_and_transient_prespawn(self):
++        # 1. Empty net.fake-ip allowed; invalid string raises QubesValueError
++        self.vm1.features["net.fake-ip"] = "192.168.100.5"
++        self.vm1.features["net.fake-ip"] = ""
++        with self.assertRaises(qubes.exc.QubesValueError):
++            self.vm1.features["net.fake-ip"] = "not-an-ip"
++
++        # 2. Default IPv6 collision on netvm reconnect is rejected
++        self.netvm1.features["ipv6"] = "1"
++        vm1_def_ip6 = self.vm1.ip6
++        self.assertIsNotNone(vm1_def_ip6)
++        self.vm1.netvm = None
++        self.vm2.ip6 = vm1_def_ip6
++        with self.assertRaises(qubes.exc.QubesValueError):
++            self.vm1.netvm = self.netvm1
++        del self.vm2.ip6
++        self.vm1.netvm = self.netvm1
++
++        # 3. Starting owner VM in 'Transient' state (before _update_libvirt_domain)
++        #    with a halted legacy duplicate-IP sibling writes QubesDB firewall
++        #    and preserves _power_state == 'Transient'
++        self.vm1.firewall.rules = [qubes.firewall.Rule(None, action="drop")]
++        self.vm1.firewall.save()
++        self.vm2.firewall.rules = [qubes.firewall.Rule(None, action="accept")]
++        self.vm2.firewall.save()
++        self.vm1.ip = "10.137.0.215"
++        self.app.save()
++        with open(self.store, "r", encoding="utf-8") as fh:
++            xml_text = fh.read()
++        marker = '<property name="name">vm-other</property>'
++        xml_text = xml_text.replace(
++            marker,
++            marker + '\n        <property name="ip">10.137.0.215</property>',
++            1,
++        )
++        with open(self.store, "w", encoding="utf-8") as fh:
++            fh.write(xml_text)
++
++        self.close_app()
++        self.app = qubes.Qubes(self.store, offline_mode=True, lock=False)
++        net1 = self.app.domains["test-net1"]
++        owner = self.app.domains["vm-owner"]
++        qdb_writes = {}
++        qdb_mock = mock.Mock()
++        self.addCleanup(qdb_mock.reset_mock)
++        qdb_mock.write.side_effect = qdb_writes.__setitem__
++
++        with patch.object(net1, "is_running", return_value=True), \
++             patch.object(net1, "_qdb_connection", qdb_mock):
++            owner._power_state = "Transient"
++            owner.on_pre_spawn("domain-pre-spawn")
++            self.assertEqual(owner._power_state, "Transient")
++            self.assertEqual(
++                qdb_writes.get("/qubes-firewall/10.137.0.215/0000"),
++                "action=drop",
++            )
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 56fbf295..01867201 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -76,16 +76,141 @@ def _setter_netvm(self, prop, value):
+             "The {!s} qube does not provide network".format(value)
+         )
+ 
+-    # skip check for netvm loops during qubes.xml loading, to avoid tricky
+-    # loading order
++    # skip check for netvm loops and IP conflicts during qubes.xml loading,
++    # to avoid breaking qubesd startup on pre-existing configs
+     if self.events_enabled:
+         if value is self or value in self.app.domains.get_vms_connected_to(
+             self
+         ):
+             raise qubes.exc.QubesValueError("Loops in network are unsupported")
++        cand_ip = (
++            self.ip
++            if not self.property_is_default("ip")
++            else (
++                value.get_ip_for_vm(self)
++                if hasattr(value, "get_ip_for_vm")
++                else None
++            )
++        )
++        fake_ip = (
++            self.features.get("net.fake-ip", None)
++            if hasattr(self, "features")
++            else None
++        )
++        cand_vis = None
++        if fake_ip:
++            try:
++                cand_vis = ipaddress.IPv4Address(fake_ip)
++            except ValueError:
++                cand_vis = None
++        if not self.property_is_default("ip6"):
++            cand_ip6 = self.ip6
++        elif (
++            hasattr(self, "features")
++            and hasattr(value, "features")
++            and hasattr(value.features, "check_with_netvm")
++            and hasattr(value, "get_ip6_for_vm")
++            and self.features.check_with_template(
++                "ipv6", value.features.check_with_netvm("ipv6", False)
++            )
++        ):
++            cand_ip6 = value.get_ip6_for_vm(self)
++        else:
++            cand_ip6 = None
++        for addr4 in (cand_ip, cand_vis):
++            if addr4 is not None:
++                owner = _find_netvm_ip_conflict(value, self, addr4=addr4)
++                if owner is not None:
++                    raise qubes.exc.QubesValueError(
++                        f"IP address {addr4} is already assigned to "
++                        f"{owner.name} on {value.name}"
++                    )
++        if cand_ip6 is not None:
++            owner6 = _find_netvm_ip_conflict(value, self, addr6=cand_ip6)
++            if owner6 is not None:
++                raise qubes.exc.QubesValueError(
++                    f"IPv6 address {cand_ip6} is already assigned to "
++                    f"{owner6.name} on {value.name}"
++                )
+     return value
+ 
+ 
++def _is_vm_active(qube):
++    """Return True if *qube* is active or mid-startup ('Transient') without
++    mutating ``qube._power_state`` during ``domain-pre-spawn``."""
++    raw_state = getattr(qube, "_power_state", None)
++    if raw_state not in (None, "Halted", "NA"):
++        return True
++    return not qube.is_halted()
++
++
++def _find_netvm_ip_conflict(netvm, vm, addr4=None, addr6=None):
++    """Return another VM connected to *netvm* that already owns *addr4*/*addr6*."""
++    if netvm is None or not hasattr(netvm, "connected_vms"):
++        return None
++    for other in netvm.connected_vms:
++        if other is vm:
++            continue
++        if addr4 is not None:
++            other_ip = getattr(other, "ip", None)
++            if other_ip == addr4:
++                return other
++            other_vis = getattr(other, "visible_ip", None)
++            if other_vis is not None:
++                try:
++                    if ipaddress.IPv4Address(other_vis) == addr4:
++                        return other
++                except ValueError:
++                    pass
++        if addr6 is not None:
++            if getattr(other, "ip6", None) == addr6:
++                return other
++            other_vis6 = getattr(other, "visible_ip6", None)
++            if other_vis6 is not None:
++                try:
++                    if ipaddress.IPv6Address(other_vis6) == addr6:
++                        return other
++                except ValueError:
++                    pass
++    return None
++
++
++def _setter_ip(self, prop, value):
++    # pylint: disable=unused-argument
++    if value is None:
++        return None
++    addr = ipaddress.IPv4Address(value)
++    if (
++        getattr(self, "events_enabled", False)
++        and getattr(self, "netvm", None) is not None
++    ):
++        owner = _find_netvm_ip_conflict(self.netvm, self, addr4=addr)
++        if owner is not None:
++            raise qubes.exc.QubesValueError(
++                f"IP address {addr} is already assigned to {owner.name} "
++                f"on {self.netvm.name}"
++            )
++    return addr
++
++
++def _setter_ip6(self, prop, value):
++    # pylint: disable=unused-argument
++    if value is None:
++        return None
++    addr = ipaddress.IPv6Address(value)
++    if (
++        getattr(self, "events_enabled", False)
++        and getattr(self, "netvm", None) is not None
++    ):
++        owner = _find_netvm_ip_conflict(self.netvm, self, addr6=addr)
++        if owner is not None:
++            raise qubes.exc.QubesValueError(
++                f"IPv6 address {addr} is already assigned to {owner.name} "
++                f"on {self.netvm.name}"
++            )
++    return addr
++
++
+ def _setter_provides_network(self, prop, value):
+     value = qubes.property.bool(self, prop, value)
+     if not value:
+@@ -134,6 +259,8 @@ class NetVMMixin(qubes.events.Emitter):
+         "ip",
+         type=ipaddress.IPv4Address,
+         default=_default_ip,
++        setter=_setter_ip,
++        clone=False,
+         doc="IP address of this domain.",
+     )
+ 
+@@ -141,6 +268,8 @@ class NetVMMixin(qubes.events.Emitter):
+         "ip6",
+         type=ipaddress.IPv6Address,
+         default=_default_ip6,
++        setter=_setter_ip6,
++        clone=False,
+         doc="IPv6 address of this domain.",
+     )
+ 
+@@ -500,6 +629,23 @@ class NetVMMixin(qubes.events.Emitter):
+ 
+         return self.netvm is not None
+ 
++    def _conflicting_firewall_owner(self, vm, addr, addr_family=4):
++        """Return an active connected VM that already owns *addr*, if any.
++
++        Protects an active/running owner VM's /qubes-firewall/<ip>/ tree from
++        being overwritten or deleted by another duplicate-IP VM without
++        mutating ``vm._power_state`` during ``domain-pre-spawn``.
++        """
++        for other in self.connected_vms:
++            if other is vm:
++                continue
++            other_addr = other.ip6 if addr_family == 6 else other.ip
++            if other_addr != addr:
++                continue
++            if _is_vm_active(other):
++                return other
++        return None
++
+     def reload_firewall_for_vm(self, vm):
+         """Reload the firewall rules for the vm"""
+         if not self.is_running():
+@@ -509,6 +655,16 @@ class NetVMMixin(qubes.events.Emitter):
+             ip = vm.ip6 if addr_family == 6 else vm.ip
+             if ip is None:
+                 continue
++            owner = self._conflicting_firewall_owner(vm, ip, addr_family)
++            if owner is not None:
++                self.log.warning(
++                    "Refusing to overwrite /qubes-firewall/%s/ for %s: "
++                    "address is owned by %s",
++                    ip,
++                    vm.name,
++                    owner.name,
++                )
++                continue
+             base_dir = "/qubes-firewall/{}/".format(ip)
+             # remove old entries if any (but don't touch base empty entry - it
+             # would trigger reload right away
+@@ -527,6 +683,17 @@ class NetVMMixin(qubes.events.Emitter):
+         This needs to be done before executing 'script'
+         (`/etc/xen/scripts/vif-route-qubes`) in network providing VM
+         """
++        if vm.ip is not None:
++            owner = self._conflicting_firewall_owner(vm, vm.ip, 4)
++            if owner is not None:
++                self.log.warning(
++                    "Refusing to overwrite /mapped-ip/%s for %s: "
++                    "address is owned by %s",
++                    vm.ip,
++                    vm.name,
++                    owner.name,
++                )
++                return
+         # add info about remapped IPs (VM IP hidden from the VM itself)
+         mapped_ip_base = "/mapped-ip/{}".format(vm.ip)
+         if vm.visible_ip:
+@@ -762,12 +929,50 @@ class NetVMMixin(qubes.events.Emitter):
+         if self.is_running() and self.netvm:
+             self.netvm.reload_firewall_for_vm(self)  # pylint: disable=no-member
+ 
++    @qubes.events.handler("domain-feature-pre-set:net.fake-ip")
++    def on_domain_feature_pre_set_net_fake_ip_conflict(
++        self, event, feature, value, oldvalue=None
++    ):
++        # pylint: disable=unused-argument
++        if not value:
++            return
++        try:
++            addr = ipaddress.IPv4Address(value)
++        except (ValueError, ipaddress.AddressValueError) as err:
++            raise qubes.exc.QubesValueError(
++                f"Invalid IPv4 address for {feature}: {value!r}"
++            ) from err
++        if (
++            getattr(self, "events_enabled", False)
++            and getattr(self, "netvm", None) is not None
++        ):
++            owner = _find_netvm_ip_conflict(self.netvm, self, addr4=addr)
++            if owner is not None:
++                raise qubes.exc.QubesValueError(
++                    f"Visible IP address {addr} is already assigned to "
++                    f"{owner.name} on {self.netvm.name}"
++                )
++
+     @qubes.events.handler("domain-pre-spawn")
+     def on_pre_spawn(self, event, **kwargs):
+         """Prepare qubesdb in netvm entries before relevant interface
+         is created"""
+         # pylint: disable=unused-argument
+         if self.netvm:
++            for addr_family, addr in ((4, self.ip), (6, self.ip6)):
++                if addr is None:
++                    continue
++                for other in self.netvm.connected_vms:
++                    if other is self or not _is_vm_active(other):
++                        continue
++                    other_addr = other.ip6 if addr_family == 6 else other.ip
++                    if other_addr == addr:
++                        raise qubes.exc.QubesVMError(
++                            self,
++                            f"Cannot start {self.name}: IP {addr} is already "
++                            f"in use by running qube {other.name} on "
++                            f"{self.netvm.name}",
++                        )
+             self.netvm.reload_connected_ips()
+             self.netvm.set_mapped_ip_info_for_vm(self)
+             self.netvm.reload_firewall_for_vm(self)  # pylint: disable=no-member
+-- 
+2.43.0
+

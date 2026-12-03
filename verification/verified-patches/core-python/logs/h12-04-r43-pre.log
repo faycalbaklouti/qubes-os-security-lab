@@ -1,0 +1,225 @@
+/srv/qubes-lab/runs/wave1-core-python/venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/qubes-lab/runs/wave1-core-python/venv/bin/python
+rootdir: /srv/qubes-lab/runs/wave1-core-python/wt/h12-04-r43
+plugins: asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 22 items
+
+qubesagent/test_firewall.py::TestNftablesWorker::test_000_chain_for_addr PASSED [  4%]
+qubesagent/test_firewall.py::TestNftablesWorker::test_001_create_chain PASSED [  9%]
+qubesagent/test_firewall.py::TestNftablesWorker::test_002_prepare_rules4 PASSED [ 13%]
+qubesagent/test_firewall.py::TestNftablesWorker::test_003_prepare_rules6 FAILED [ 18%]
+qubesagent/test_firewall.py::TestNftablesWorker::test_004_apply_rules4 PASSED [ 22%]
+qubesagent/test_firewall.py::TestNftablesWorker::test_005_apply_rules6 PASSED [ 27%]
+qubesagent/test_firewall.py::TestNftablesWorker::test_006_init PASSED    [ 31%]
+qubesagent/test_firewall.py::TestNftablesWorker::test_007_cleanup PASSED [ 36%]
+qubesagent/test_firewall.py::TestNftablesWorker::test_008_update_connected_ips PASSED [ 40%]
+qubesagent/test_firewall.py::TestNftablesWorker::test_009_update_connected_ips_empty PASSED [ 45%]
+qubesagent/test_firewall.py::TestNftablesWorker::test_010_update_connected_ips_missing PASSED [ 50%]
+qubesagent/test_firewall.py::TestNftablesWorker::test_701_dns_info PASSED [ 54%]
+qubesagent/test_firewall.py::TestNftablesWorker::test_702_dns_info_qubesdb_path_length_crash PASSED [ 59%]
+qubesagent/test_firewall.py::TestFirewallWorker::test_conntrack_get_connections PASSED [ 63%]
+qubesagent/test_firewall.py::TestFirewallWorker::test_handle_addr PASSED [ 68%]
+qubesagent/test_firewall.py::TestFirewallWorker::test_is_blocked PASSED  [ 72%]
+qubesagent/test_firewall.py::TestFirewallWorker::test_is_ip6 PASSED      [ 77%]
+qubesagent/test_firewall.py::TestFirewallWorker::test_list_targets PASSED [ 81%]
+qubesagent/test_firewall.py::TestFirewallWorker::test_main PASSED        [ 86%]
+qubesagent/test_firewall.py::TestFirewallWorker::test_main_blocks_signals_during_qdb_operations PASSED [ 90%]
+qubesagent/test_firewall.py::TestFirewallWorker::test_read_rules PASSED  [ 95%]
+qubesagent/test_firewall.py::TestFirewallWorker::test_run_user_script PASSED [100%]
+
+=================================== FAILURES ===================================
+__________________ TestNftablesWorker.test_003_prepare_rules6 __________________
+
+self = <qubesagent.test_firewall.TestNftablesWorker testMethod=test_003_prepare_rules6>
+
+    def test_003_prepare_rules6(self):
+        rules = [
+            {'action': 'accept', 'proto': 'tcp',
+                'dstports': '80-80', 'dst6': 'a::b/128'},
+            {'action': 'accept', 'proto': 'tcp',
+                'dsthost': 'ripe.net'},
+            {'action': 'accept', 'specialtarget': 'dns'},
+            {'action': 'drop', 'proto': 'udp', 'specialtarget': 'dns'},
+            {'action': 'drop', 'proto': 'icmp', 'icmptype': '128'},
+            {'action': 'drop'},
+        ]
+        expected_nft = (
+            'flush set ip6 qubes-firewall dns-addr\n'
+            'add element ip6 qubes-firewall dns-addr { 2001::1, 2001::2 }\n'
+            'flush chain ip6 qubes-firewall chain\n'
+            'table ip6 qubes-firewall {\n'
+            '  chain chain {\n'
+            '    meta l4proto tcp ip6 daddr a::b/128 tcp dport 80 accept\n'
+            '    meta l4proto tcp ip6 daddr { 2001:67c:2e8:25::c100:b33/128 } '
+            'accept\n'
+            '    ip6 daddr @dns-addr tcp dport 53 accept\n'
+            '    ip6 daddr @dns-addr udp dport 53 accept\n'
+            '    meta l4proto udp ip6 daddr @dns-addr '
+            'udp dport 53 reject with icmpv6 type admin-prohibited\n'
+            '    meta l4proto icmpv6 icmpv6 type 128 reject with icmpv6 type '
+            'admin-prohibited\n'
+            '    reject with icmpv6 type admin-prohibited\n'
+            '  }\n'
+            '}\n'
+        )
+        ret = self.obj.prepare_rules('chain', rules, 6)
+>       self.assertEqual(ret[0], expected_nft)
+E       AssertionError: 'flus[179 chars]n    ip6 nexthdr tcp ip6 daddr a::b/128 tcp dp[403 chars]n}\n' != 'flus[179 chars]n    meta l4proto tcp ip6 daddr a::b/128 tcp d[407 chars]n}\n'
+E       Diff is 1102 characters long. Set self.maxDiff to None to see it.
+
+qubesagent/test_firewall.py:294: AssertionError
+=========================== short test summary info ============================
+FAILED qubesagent/test_firewall.py::TestNftablesWorker::test_003_prepare_rules6
+========================= 1 failed, 21 passed in 0.05s =========================
+/srv/qubes-lab/runs/wave1-core-python/venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/qubes-lab/runs/wave1-core-python/venv/bin/python
+rootdir: /srv/qubes-lab/runs/wave1-core-python
+plugins: asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 1 item
+
+../../tests/test_h12_04_netns_ipv6_l4proto.py::test_ipv6_exthdr_padn_cannot_bypass_protocol_drop_rules FAILED [100%]
+
+=================================== FAILURES ===================================
+___________ test_ipv6_exthdr_padn_cannot_bypass_protocol_drop_rules ____________
+
+    def test_ipv6_exthdr_padn_cannot_bypass_protocol_drop_rules():
+        assert os.geteuid() == 0, "must run as root"
+        for ns in (NS_VM, NS_FW, NS_EXT):
+            subprocess.run(["ip", "netns", "del", ns], capture_output=True)
+        try:
+            for ns in (NS_VM, NS_FW, NS_EXT):
+                run_cmd(["ip", "netns", "add", ns])
+                run_cmd(["ip", "link", "set", "lo", "up"], ns=ns)
+            run_cmd(["ip", "link", "add", "vif10.0", "netns", NS_FW, "type", "veth",
+                     "peer", "name", "eth0", "netns", NS_VM])
+            run_cmd(["ip", "link", "add", "eth0", "netns", NS_FW, "type", "veth",
+                     "peer", "name", "eth0", "netns", NS_EXT])
+    
+            run_cmd(["sysctl", "-qw", "net.ipv6.conf.all.forwarding=1"], ns=NS_FW)
+    
+            run_cmd(["ip", "-6", "addr", "add", "fd09:24ef:4179::a89:a/128", "dev", "eth0", "nodad"], ns=NS_VM)
+            run_cmd(["ip", "link", "set", "eth0", "up"], ns=NS_VM)
+            run_cmd(["ip", "-6", "route", "add", "fd09:24ef:4179::a89:1/128", "dev", "eth0"], ns=NS_VM)
+            run_cmd(["ip", "-6", "route", "add", "default", "via", "fd09:24ef:4179::a89:1", "dev", "eth0", "onlink"], ns=NS_VM)
+    
+            run_cmd(["ip", "link", "set", "vif10.0", "group", "2", "up"], ns=NS_FW)
+            run_cmd(["ip", "link", "set", "eth0", "group", "1", "up"], ns=NS_FW)
+            run_cmd(["ip", "-6", "addr", "add", "fd09:24ef:4179::a89:1/128", "dev", "vif10.0", "nodad"], ns=NS_FW)
+            run_cmd(["ip", "-6", "route", "add", "fd09:24ef:4179::a89:a/128", "dev", "vif10.0"], ns=NS_FW)
+            run_cmd(["ip", "-6", "addr", "add", "2001:db8:1::1/64", "dev", "eth0", "nodad"], ns=NS_FW)
+    
+            run_cmd(["ip", "link", "set", "eth0", "up"], ns=NS_EXT)
+            run_cmd(["ip", "-6", "addr", "add", "2001:db8:1::2/64", "dev", "eth0", "nodad"], ns=NS_EXT)
+            run_cmd(["ip", "-6", "route", "add", "default", "via", "2001:db8:1::1", "dev", "eth0"], ns=NS_EXT)
+    
+            # Build nft rules from real NftablesWorker
+            class CollectNftWorker(qfw.NftablesWorker):
+                def __init__(self):
+                    self.qdb = FakeQubesDB()
+                    self.log = logging.getLogger("h12_04")
+                    self.chains = {4: set(), 6: set()}
+                    self.snippets = []
+                def run_nft(self, s):
+                    self.snippets.append(s)
+                @staticmethod
+                def dns_addresses(family=None):
+                    return []
+    
+            w = CollectNftWorker()
+            w.init()
+            chain = w.chain_for_addr("fd09:24ef:4179::a89:a")
+            w.create_chain("fd09:24ef:4179::a89:a", chain, 6)
+            rules_nft, _ = w.prepare_rules(chain, [
+                {"proto": "udp", "action": "drop"},
+                {"proto": "tcp", "dstports": "80-80", "action": "drop"},
+                {"action": "accept"},
+            ], 6)
+    
+            full_nft = "\n".join([
+                (SRC / "network/qubes-antispoof.nft").read_text(),
+                (SRC / "network/qubes-ipv6.nft").read_text(),
+                *w.snippets,
+                rules_nft,
+                'add element ip6 qubes allowed { "vif10.0" . fd09:24ef:4179::a89:a }',
+                'add element ip6 qubes downstream { fd09:24ef:4179::a89:a }',
+            ])
+            run_cmd(["nft", "-c", "-f", "-"], ns=NS_FW, inp=full_nft)
+            run_cmd(["nft", "-f", "-"], ns=NS_FW, inp=full_nft)
+    
+            ext_obs = """
+    table ip6 ext_obs {
+      counter udp_rx {}
+      counter tcp80_rx {}
+      counter tcp443_rx {}
+      chain in_obs {
+        type filter hook input priority 0; policy accept;
+        udp dport 9999 counter name udp_rx
+        tcp dport 80 counter name tcp80_rx
+        tcp dport 443 counter name tcp443_rx
+      }
+    }
+    """
+            run_cmd(["nft", "-f", "-"], ns=NS_EXT, inp=ext_obs)
+    
+            # Send plain UDP (blocked), IPV6_DSTOPTS PadN UDP & TCP:80 (must ALSO be blocked!),
+            # IPV6_HOPOPTS PadN UDP (must ALSO be blocked!), and allowed TCP:443 (must pass!)
+            sender = """
+    import socket
+    padn = bytes([0, 0, 1, 4, 0, 0, 0, 0])
+    
+    # 1. Plain UDP (control)
+    s0 = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+    try: s0.sendto(b"plain", ("2001:db8:1::2", 9999))
+    except OSError: pass
+    
+    # 2. Destination Options PadN UDP
+    s1 = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+    s1.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_DSTOPTS, padn)
+    try: s1.sendto(b"dstopts", ("2001:db8:1::2", 9999))
+    except OSError: pass
+    
+    # 3. Hop-by-Hop Options PadN UDP
+    s2 = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+    s2.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_HOPOPTS, padn)
+    try: s2.sendto(b"hopopts", ("2001:db8:1::2", 9999))
+    except OSError: pass
+    
+    # 4. Destination Options PadN TCP:80
+    t80 = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+    t80.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_DSTOPTS, padn)
+    t80.settimeout(0.15)
+    try: t80.connect(("2001:db8:1::2", 80))
+    except OSError: pass
+    
+    # 5. Allowed TCP:443 with Destination Options (sentinel proving forwarding works)
+    t443 = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+    t443.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_DSTOPTS, padn)
+    t443.settimeout(0.15)
+    try: t443.connect(("2001:db8:1::2", 443))
+    except OSError: pass
+    """
+            run_cmd([sys.executable, "-c", sender], ns=NS_VM)
+            time.sleep(0.05)
+    
+            udp_rx = get_counter(NS_EXT, "udp_rx")
+            tcp80_rx = get_counter(NS_EXT, "tcp80_rx")
+            tcp443_rx = get_counter(NS_EXT, "tcp443_rx")
+            assert tcp443_rx >= 1, "Allowed TCP:443 sentinel did not reach ext"
+>           assert udp_rx == 0, f"IPv6 extension-header UDP bypassed drop rule: udp_rx={udp_rx}"
+E           AssertionError: IPv6 extension-header UDP bypassed drop rule: udp_rx=2
+E           assert 2 == 0
+
+../../tests/test_h12_04_netns_ipv6_l4proto.py:171: AssertionError
+=========================== short test summary info ============================
+FAILED ../../tests/test_h12_04_netns_ipv6_l4proto.py::test_ipv6_exthdr_padn_cannot_bypass_protocol_drop_rules
+============================== 1 failed in 0.17s ===============================

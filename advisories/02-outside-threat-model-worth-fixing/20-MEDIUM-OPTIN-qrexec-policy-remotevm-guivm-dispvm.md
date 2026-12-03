@@ -9,7 +9,7 @@
 | **Affected packages** | `qubes-core-qrexec` (`origin/HEAD` `662cbf08f743`, live `qubes-core-qrexec-dom0-4.3.15-1.fc41`) |
 | **Adversarial review** | Hunter [`h02-qrexec-policy`](../../verification/adversarial-review/third-pass/h02-qrexec-policy-result.json) -> Opposite-family verifier [`v02-qrexec-policy`](../../verification/adversarial-review/third-pass/v02-qrexec-policy-verdict.json) (`4 CONFIRMED_NON_QSB`, `1 REFUTED`) |
 | **Reproducers** | [`reproducers/H02-01-to-04-qrexec-policy/`](../../reproducers/H02-01-to-04-qrexec-policy/) (`test_h02_findings.py`, `fuzz_policy_invariants.py`) |
-| **Verified fix** | [`patches/third-pass/07-qubes-core-qrexec-policy-fixes.patch`](../../patches/third-pass/07-qubes-core-qrexec-policy-fixes.patch) |
+| **Verified `main` & `release4.3` fixes** | [`h02-qubes-core-qrexec-policy-main.patch`](../../patches/verified/core-python/h02-qubes-core-qrexec-policy-main.patch) / [`r43`](../../patches/verified/core-python/h02-qubes-core-qrexec-policy-r43.patch) (paired with [`11317a`](../../patches/verified/core-python/11317a-qubes-core-admin-tag-created-vm-with-main.patch) `SystemInfoCache` `DispVM.template` export & `uuid:` normalization: [index & logs](../../patches/verified/core-python/README.md); earlier [`07-qubes-core-qrexec`](../../patches/third-pass/07-qubes-core-qrexec-policy-fixes.patch)) |
 
 ## Plain-English summary
 

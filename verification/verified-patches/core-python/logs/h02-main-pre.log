@@ -1,0 +1,131 @@
+/srv/qubes-lab/runs/wave1-core-python/venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/qubes-lab/runs/wave1-core-python/venv/bin/python
+rootdir: /srv/qubes-lab/runs/wave1-core-python/out/tests
+plugins: asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 5 items
+
+../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py::test_h02_01_remotevm_redirect_and_dom0_policy_source FAILED [ 20%]
+../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py::test_h02_02_guivm_cannot_approve_dom0_vault FAILED [ 40%]
+../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py::test_h02_03_dispvm_source_tokens_match FAILED [ 60%]
+../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py::test_h02_04_dispvm_uuid_deny_and_ask_normalization FAILED [ 80%]
+../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py::test_h02_05_dispvm_source_mismatch_default_dispvm_and_uuid_ask_icons FAILED [100%]
+
+=================================== FAILURES ===================================
+_____________ test_h02_01_remotevm_redirect_and_dom0_policy_source _____________
+
+    def test_h02_01_remotevm_redirect_and_dom0_policy_source():
+        sys_info = make_system_info()
+        pol = parser.StringPolicy(policy={
+            "__main__": (
+                "qubes.OpenInVM * work remote-vault allow target=remote-disposable\n"
+                "admin.vm.List * remote-vault dom0 allow\n"
+            )
+        })
+        req1 = parser.Request(
+            "qubes.OpenInVM", "+", "work", "remote-vault", system_info=sys_info
+        )
+        res1 = pol.evaluate(req1)
+        import asyncio
+        out1 = asyncio.run(res1.execute())
+>       assert "service=qubesair.SSHProxy+remote-disposable+qubes.OpenInVM+" in out1
+E       AssertionError: assert 'service=qubesair.SSHProxy+remote-disposable+qubes.OpenInVM+' in 'user=DEFAULT\nresult=allow\ntarget=relay-vm\ntarget_uuid=uuid:33333333-3333-4333-8333-333333333333\nautostart=True\nrequested_target=remote-vault\nservice=qubesair.SSHProxy+remote-vault+qubes.OpenInVM+'
+
+/srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py:173: AssertionError
+_________________ test_h02_02_guivm_cannot_approve_dom0_vault __________________
+
+    def test_h02_02_guivm_cannot_approve_dom0_vault():
+        sys_info = make_system_info()
+        pol = parser.StringPolicy(policy={
+            "__main__": "qubes.OpenInVM * @anyvm @anyvm ask\n"
+        })
+        with mock.patch("qrexec.utils.get_system_info", return_value=sys_info), \
+             mock.patch("qrexec.policy.parser.FilePolicy", return_value=pol), \
+             mock.patch("qrexec.tools.qrexec_policy_exec.call_socket_service",
+                        new=mock.AsyncMock(return_value="allow:vault")) as mock_ask:
+            retval = qrexec_policy_exec.get_result(
+                ["untrusted", "vault", "qubes.OpenInVM+"]
+            )
+>           assert retval == "result=deny"
+E           AssertionError: assert 'user=DEFAULT..._target=vault' == 'result=deny'
+E             
+E             - result=deny
+E             + user=DEFAULT
+E             + result=allow
+E             + target=vault
+E             + target_uuid=uuid:007ec3fc-79e1-4bf1-a68f-4aec16504e6e
+E             + autostart=True
+E             + requested_target=vault
+
+/srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py:196: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     policy:qrexec_policy_exec.py:174 qrexec: qubes.OpenInVM+: untrusted -> vault: allowed to vault
+____________________ test_h02_03_dispvm_source_tokens_match ____________________
+
+    def test_h02_03_dispvm_source_tokens_match():
+        sys_info = make_system_info()
+        pol = parser.StringPolicy(policy={
+            "__main__": (
+                "qubes.VMShell * @dispvm:default-dvm @anyvm deny\n"
+                "qubes.VMShell * @anyvm @anyvm allow\n"
+            )
+        })
+        req = parser.Request(
+            "qubes.VMShell", "+", "disp1234", "work", system_info=sys_info
+        )
+>       with pytest.raises(exc.AccessDenied):
+E       Failed: DID NOT RAISE AccessDenied
+
+/srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py:211: Failed
+______________ test_h02_04_dispvm_uuid_deny_and_ask_normalization ______________
+
+    def test_h02_04_dispvm_uuid_deny_and_ask_normalization():
+        sys_info = make_system_info()
+        dvm_uuid = sys_info["domains"]["default-dvm"]["uuid"]
+        pol = parser.StringPolicy(policy={
+            "__main__": (
+                f"qubes.OpenURL * work @dispvm:uuid:{dvm_uuid} deny\n"
+                "qubes.OpenURL * work @dispvm allow\n"
+            )
+        })
+        req = parser.Request(
+            "qubes.OpenURL", "+", "work", "@dispvm", system_info=sys_info
+        )
+>       with pytest.raises(exc.AccessDenied):
+E       Failed: DID NOT RAISE AccessDenied
+
+/srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py:236: Failed
+_____ test_h02_05_dispvm_source_mismatch_default_dispvm_and_uuid_ask_icons _____
+
+    def test_h02_05_dispvm_source_mismatch_default_dispvm_and_uuid_ask_icons():
+        import asyncio
+        from qrexec.utils import sanitize_domain_name
+    
+        sys_info = make_system_info()
+        # Add a DispVM whose template ('default-dvm') has default_dispvm=None or
+        # differs from the DispVM's own default_dispvm, plus a late tag on template
+        sys_info["domains"]["default-dvm"]["default_dispvm"] = None
+        sys_info["domains"]["default-dvm"]["tags"].append("late-added-tag")
+        sys_info["domains"]["disp1234"]["default_dispvm"] = None
+    
+        pol_deny = parser.StringPolicy(policy={
+            "__main__": (
+                "qubes.VMShell * @dispvm:default-dvm @anyvm deny\n"
+                "qubes.VMShell * @anyvm @anyvm allow\n"
+            )
+        })
+>       with pytest.raises(exc.AccessDenied):
+E       Failed: DID NOT RAISE AccessDenied
+
+/srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py:274: Failed
+=========================== short test summary info ============================
+FAILED ../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py::test_h02_01_remotevm_redirect_and_dom0_policy_source
+FAILED ../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py::test_h02_02_guivm_cannot_approve_dom0_vault
+FAILED ../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py::test_h02_03_dispvm_source_tokens_match
+FAILED ../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py::test_h02_04_dispvm_uuid_deny_and_ask_normalization
+FAILED ../../srv/qubes-lab/runs/wave1-core-python/out/tests/test_h02_regression.py::test_h02_05_dispvm_source_mismatch_default_dispvm_and_uuid_ask_icons
+============================== 5 failed in 0.05s ===============================

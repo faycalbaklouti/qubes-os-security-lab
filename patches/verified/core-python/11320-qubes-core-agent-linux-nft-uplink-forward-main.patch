@@ -1,0 +1,69 @@
+From aeaf9cc5f05332a87bdbdba266682eedd3550b58 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 16:27:15 +0000
+Subject: [PATCH] network: do not forward new connections arriving from the
+ uplink
+
+The forward chain of the "qubes" tables only refuses traffic going to
+downstream qubes (oifgroup 2). Since commit 6cc53076 ("Allow forwarding
+traffic that did not originate from netback", QubesOS/qubes-issues#8222)
+everything else is accepted, including new connections that arrive on
+the Qubes uplink interface and leave through any other interface. In a
+ProxyVM such as a VPN qube this lets the upstream qube route packets
+into the tunnel interface, where they are masqueraded with the tunnel
+address. The same applies to DNS queries the upstream qube sends to the
+virtual DNS addresses: dnat-dns rewrites them, and they are then
+forwarded to a non-local resolver (or dropped by the input chain if the
+resolver is local to the qube).
+
+Drop new forwarded traffic coming from the uplink in both the IPv4 and
+IPv6 tables. The uplink is recognised by interface group 1, which
+setup-ip assigns to the Xen network interface it configures (the same
+group vif-route-qubes already relies on for NAT acceleration). Traffic
+from downstream qubes, replies (related/established), and traffic from
+other local interfaces such as container bridges or a wireless hotspot
+keep working as allowed by QubesOS/qubes-issues#8222. Forwarding from
+the uplink can still be allowed in custom-forward, which is evaluated
+first.
+
+This does not cover interfaces that are not in group 1, for example a
+physical NIC in sys-net (group 0), or an uplink that setup-ip did not
+configure, such as an IPv6-only uplink or an interface hot-plugged
+without going through setup-ip. The dnat-dns chain is left unchanged so
+that DNS handling for local non-vif clients and the drop rules used
+when no DNS server is configured keep their current behaviour.
+
+Fixes: QubesOS/qubes-issues#11320
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ network/qubes-ipv4.nft | 1 +
+ network/qubes-ipv6.nft | 1 +
+ 2 files changed, 2 insertions(+)
+
+diff --git a/network/qubes-ipv4.nft b/network/qubes-ipv4.nft
+index 0866c966..32aafe17 100644
+--- a/network/qubes-ipv4.nft
++++ b/network/qubes-ipv4.nft
+@@ -25,6 +25,7 @@ table ip qubes {
+       ct state invalid counter drop
+       ct state related,established accept
+       oifgroup 2 counter drop
++      iifgroup 1 counter drop
+    }
+ 
+    # These chains are reserved for end-users.  Qubes OS itself will
+diff --git a/network/qubes-ipv6.nft b/network/qubes-ipv6.nft
+index f2b289c0..05b843de 100644
+--- a/network/qubes-ipv6.nft
++++ b/network/qubes-ipv6.nft
+@@ -31,6 +31,7 @@ table ip6 qubes {
+       ct state invalid counter drop
+       ct state related,established accept
+       oifgroup 2 counter drop
++      iifgroup 1 counter drop
+    }
+ 
+    # These chains are reserved for end-users.  Qubes OS itself will
+-- 
+2.43.0
+

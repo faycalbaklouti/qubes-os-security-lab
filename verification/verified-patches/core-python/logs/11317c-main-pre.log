@@ -1,0 +1,112 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/qubes-lab/runs/wave1-core-python/venv/bin/python
+rootdir: /srv/qubes-lab/runs/wave1-core-python/tmp_prepost_core/11317c-main
+collecting ... collected 18 items / 14 deselected / 4 selected
+
+qubes/tests/vm/mix/net.py::TC_10_DuplicateIPAndFirewallGuard::test_001_online_duplicate_ip_and_fake_ip_rejected_same_netvm FAILED [ 25%]
+qubes/tests/vm/mix/net.py::TC_10_DuplicateIPAndFirewallGuard::test_002_clone_does_not_copy_static_ip FAILED [ 50%]
+qubes/tests/vm/mix/net.py::TC_10_DuplicateIPAndFirewallGuard::test_003_xml_load_with_existing_duplicate_succeeds_and_guards_firewall FAILED [ 75%]
+qubes/tests/vm/mix/net.py::TC_10_DuplicateIPAndFirewallGuard::test_004_ipv6_default_reconnect_fake_ip_empty_and_transient_prespawn FAILED [100%]
+
+=================================== FAILURES ===================================
+_ TC_10_DuplicateIPAndFirewallGuard.test_001_online_duplicate_ip_and_fake_ip_rejected_same_netvm _
+
+    def test_001_online_duplicate_ip_and_fake_ip_rejected_same_netvm(self):
+>       with self.assertRaises(qubes.exc.QubesValueError):
+E       AssertionError: QubesValueError not raised
+
+qubes/tests/vm/mix/net.py:516: AssertionError
+___ TC_10_DuplicateIPAndFirewallGuard.test_002_clone_does_not_copy_static_ip ___
+
+    def test_002_clone_does_not_copy_static_ip(self):
+        self.vm1.ip = "10.137.0.200"
+>       self.assertFalse(type(self.vm1).ip.clone)
+E       AssertionError: True is not false
+
+qubes/tests/vm/mix/net.py:532: AssertionError
+_ TC_10_DuplicateIPAndFirewallGuard.test_003_xml_load_with_existing_duplicate_succeeds_and_guards_firewall _
+
+    def test_003_xml_load_with_existing_duplicate_succeeds_and_guards_firewall(self):
+        self.vm1.firewall.rules = [qubes.firewall.Rule(None, action="drop")]
+        self.vm1.firewall.save()
+        self.vm2.firewall.rules = [qubes.firewall.Rule(None, action="accept")]
+        self.vm2.firewall.save()
+    
+        self.vm1.ip = "10.137.0.210"
+        self.app.save()
+        with open(self.store, "r", encoding="utf-8") as fh:
+            xml_text = fh.read()
+        target_marker = '<property name="name">vm-other</property>'
+        self.assertIn(target_marker, xml_text)
+        xml_text = xml_text.replace(
+            target_marker,
+            target_marker + '\n        <property name="ip">10.137.0.210</property>',
+            1,
+        )
+        with open(self.store, "w", encoding="utf-8") as fh:
+            fh.write(xml_text)
+    
+        self.close_app()
+        self.app = qubes.Qubes(self.store, offline_mode=True, lock=False)
+        net1 = self.app.domains["test-net1"]
+        owner = self.app.domains["vm-owner"]
+        dup = self.app.domains["vm-other"]
+        self.assertEqual(owner.ip, dup.ip)
+    
+        qdb_state = {}
+    
+        def qdb_write(k, v):
+            qdb_state[k] = v
+    
+        def qdb_rm(prefix):
+            if prefix.endswith("/"):
+                for k in list(qdb_state):
+                    if k.startswith(prefix):
+                        del qdb_state[k]
+            else:
+                qdb_state.pop(prefix, None)
+    
+        qdb_mock = mock.Mock()
+        self.addCleanup(qdb_mock.reset_mock)
+        qdb_mock.write.side_effect = qdb_write
+        qdb_mock.rm.side_effect = qdb_rm
+    
+        with patch.object(net1, "is_running", return_value=True),              patch.object(net1, "_qdb_connection", qdb_mock),              patch.object(owner, "is_halted", return_value=False),              patch.object(dup, "is_halted", return_value=True):
+            net1.reload_firewall_for_vm(owner)
+            self.assertEqual(
+                qdb_state.get("/qubes-firewall/10.137.0.210/0000"),
+                "action=drop",
+            )
+    
+            net1.reload_firewall_for_vm(dup)
+>           self.assertEqual(
+                qdb_state.get("/qubes-firewall/10.137.0.210/0000"),
+                "action=drop",
+            )
+E           AssertionError: 'action=accept' != 'action=drop'
+E           - action=accept
+E           + action=drop
+
+qubes/tests/vm/mix/net.py:588: AssertionError
+_ TC_10_DuplicateIPAndFirewallGuard.test_004_ipv6_default_reconnect_fake_ip_empty_and_transient_prespawn _
+
+    def test_004_ipv6_default_reconnect_fake_ip_empty_and_transient_prespawn(self):
+        # 1. Empty net.fake-ip allowed; invalid string raises QubesValueError
+        self.vm1.features["net.fake-ip"] = "192.168.100.5"
+        self.vm1.features["net.fake-ip"] = ""
+>       with self.assertRaises(qubes.exc.QubesValueError):
+E       AssertionError: QubesValueError not raised
+
+qubes/tests/vm/mix/net.py:604: AssertionError
+=============================== warnings summary ===============================
+qubes/tests/vm/mix/net.py::TC_10_DuplicateIPAndFirewallGuard::test_001_online_duplicate_ip_and_fake_ip_rejected_same_netvm
+  /srv/qubes-lab/runs/wave1-core-python/tmp_prepost_core/11317c-main/qubes/tests/__init__.py:516: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/vm/mix/net.py::TC_10_DuplicateIPAndFirewallGuard::test_001_online_duplicate_ip_and_fake_ip_rejected_same_netvm
+FAILED qubes/tests/vm/mix/net.py::TC_10_DuplicateIPAndFirewallGuard::test_002_clone_does_not_copy_static_ip
+FAILED qubes/tests/vm/mix/net.py::TC_10_DuplicateIPAndFirewallGuard::test_003_xml_load_with_existing_duplicate_succeeds_and_guards_firewall
+FAILED qubes/tests/vm/mix/net.py::TC_10_DuplicateIPAndFirewallGuard::test_004_ipv6_default_reconnect_fake_ip_empty_and_transient_prespawn
+================= 4 failed, 14 deselected, 1 warning in 0.58s ==================
