@@ -11,7 +11,7 @@
 | **Affected packages** | Upstream Xen `4.19` (`tools/xenstored/domain.c`); Qubes OS 4.3.2 `xen-runtime-4.19.6-6.fc41.x86_64` (`/usr/sbin/xenstored`, running as `root`) |
 | **Adversarial review** | Hunter [`w1-m1-xenstored-consoled`](../../verification/adversarial-review/fourth-pass/w1-m1-xenstored-consoled-result.json) -> Hostile verifier [`v-w1-m1m2`](../../verification/adversarial-review/fourth-pass/v-w1-m1m2-verdict.json) (`CONFIRMED_UPSTREAM_XEN_BUG__QUBES_4_3_2_SOFT_RESET_CHAIN_BLOCKED` for `M1-01`; `CONFIRMED_UPSTREAM_XEN_BUG__PARTIAL_REACHABILITY_IN_QUBES_4_3_2_NO_DIRECT_UAF_IN_NORMAL_TEARDOWN` for `M1-02`) |
 | **Reproducer & trace** | [`reproducers/fourth-pass/userspace-xenstored-guid-pacat/`](../../reproducers/fourth-pass/userspace-xenstored-guid-pacat/), [Trace 22](../../traces/22-asan-xenstored-qubes-guid-pacat-vchan-qstub.txt) |
-| **No verified fix** | [Patch 10 WITHDRAWN — DO NOT APPLY](../../patches/fourth-pass/10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch); original archived. |
+| **Verified standalone C `xenstored` fix** | [`11327-xen-419-xenstored-domain-uaf.patch`](../../patches/verified/xen-qemu/11327-xen-419-xenstored-domain-uaf.patch) (`conn_free_target()` talloc parent/null_refs handling + self/cyclic `XS_SET_TARGET` rejection; real `xenstored` `-Wall -Werror` build + `8/8` ASan/UBSan/LSan topologies `0` errors: [build](../../verification/verified-patches/xen-qemu/build-xenstored-and-libs.log), [ASan](../../verification/verified-patches/xen-qemu/asan-11327-xenstored-domain-uaf.log); replaces [withdrawn patch 10](../../patches/fourth-pass/10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch), [WITHDRAWN.md](../../patches/WITHDRAWN.md)). |
 
 ## Plain-English summary
 
