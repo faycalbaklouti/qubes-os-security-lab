@@ -1,0 +1,74 @@
+=== [LIVE WAVE-1 POST-FIX VERIFICATION (#11318, #11319, #11320, #11321) ON QUBES 4.3.2] ===
+6.18.64-1.qubes.fc41.x86_64
+xen_version            : 4.19.6
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-desktop-linux-common-4.3.1-1.fc41.noarch
+92d37b3a8f5a7c9c49cedbe1f63f2334d39794b4a0b3619f4e37481bf6e909a4  /usr/lib/python3.13/site-packages/qubes/firewall.py
+b627f8a22ae0fc0b5b53a948801fad8f9857dd14db23fdcbc923c1adbd377366  /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py
+825008409e0dff1d9cbec5177bbb510bc2be47e569808e0465755c46c260d57a  /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+Topology: fw-cli-test (10.137.0.20) -> fw-net-test -> fw-up-test (10.137.0.18)
+active
+table ip qubes {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+		iifgroup 1 counter packets 0 bytes 0 drop
+	}
+}
+=== [TEST 1: #11318 NAMED DISPOSABLE FIREWALL PERSISTENCE ACROSS qubesd RESTART] ===
+DVM template rules:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+-rw-rw-r-- 1 root qubes 166 Dec  3 05:33 /var/lib/qubes/appvms/live-11318-named/firewall.xml
+Named DispVM rules AFTER systemctl restart qubesd:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+PING 10.137.0.18 (10.137.0.18) 56(84) bytes of data.
+From 10.137.0.19 icmp_seq=1 Packet filtered
+From 10.137.0.19 icmp_seq=2 Packet filtered
+
+--- 10.137.0.18 ping statistics ---
+2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 1004ms
+
+BLOCKED_AFTER_RESTART_OK
+=== [TEST 2: #11319 EXPIRING RULE RESYNC AFTER qubesd RESTART] ===
+Rules immediately after adding expire=+15:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          +14s    -
+1   drop    -     -         -        -               -          -       -
+PING 10.137.0.18 (10.137.0.18) 56(84) bytes of data.
+64 bytes from 10.137.0.18: icmp_seq=1 ttl=63 time=8.07 ms
+
+--- 10.137.0.18 ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = 8.068/8.068/8.068/0.000 ms
+Restarting qubesd BEFORE 15s expiry...
+Sleeping 18s past expiry with ZERO manual vm.firewall access...
+fw-net-test QubesDB rules after expiry:
+0000 = action=drop
+policy = drop
+PING 10.137.0.18 (10.137.0.18) 56(84) bytes of data.
+From 10.137.0.19 icmp_seq=1 Packet filtered
+From 10.137.0.19 icmp_seq=2 Packet filtered
+
+--- 10.137.0.18 ping statistics ---
+2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 1003ms
+
+EXPIRED_RULE_BLOCKED_OK
+=== [TEST 3: #11321 RUNTIME TIGHTENING EVICTS TCP PORT-RANGE (18080 in 2000-20000) & ACTIVE ICMP] ===
+Conntrack entries in fw-net-test BEFORE firewall tightening:
+tcp      6 7 CLOSE src=10.137.0.20 dst=10.137.0.18 sport=55732 dport=18080 src=10.137.0.18 dst=10.137.0.19 sport=18080 dport=55732 [ASSURED] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=1
+icmp     1 29 src=10.137.0.20 dst=10.137.0.18 type=8 code=0 id=54940 src=10.137.0.18 dst=10.137.0.19 type=0 code=0 id=54940 mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=1
+TCP dport=18080 conntrack count AFTER drop proto=tcp dstports=2000-20000:
+0
+ICMP conntrack count AFTER full drop:
+0
+Ongoing ping replies at lockdown=19 vs +2s=19 (delta=0)
+=== [ALL LIVE WAVE-1 POST-FIX TESTS COMPLETE] ===
