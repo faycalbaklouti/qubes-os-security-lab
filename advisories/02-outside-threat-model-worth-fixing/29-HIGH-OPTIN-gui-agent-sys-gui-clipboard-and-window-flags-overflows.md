@@ -1,6 +1,6 @@
 # Opt-in `sys-gui` → `vault`/`work` clipboard integer overflow and window-flags stack buffer overflow in `qubes-gui-agent-linux`
 
-> **URGENT PATCH CORRECTION (2 December 2026):** Patch 24 was withdrawn as incomplete: enlarging a 12-element window-state buffer to 16 does not bound untrusted item counts or check property type/format, leaving the claimed overflow unclosed. **No live sys-gui-to-AppVM exploit or patched package was demonstrated.** [Withdrawal index](../../patches/WITHDRAWN.md).
+> **Verification summary:** Replaced [withdrawn patch 24](../../patches/WITHDRAWN.md) with [`11330b-qubes-gui-agent-linux-clipboard-flags-{main,r43}.patch`](../../patches/verified/userspace-c/README.md), verified under FC44/FC41 ASan/LSan and live inside a `fedora-44-xfce` AppVM preserving 51 `_NET_WM_STATE` atoms ([Trace 29](../../traces/29-live-gui-11316-11330ab-pre-and-post-fix.txt); opt-in `sys-gui*` boundary only).
 
 In opt-in GUI-domain (`sys-gui*`) deployments, a compromised GUI domain can trigger a 32-bit integer overflow leading to a 4 GiB heap OOB write / 2–4 GiB uninitialized heap disclosure in `handle_clipboard_data()`, and a deterministic stack buffer overflow in `handle_window_flags()`, inside higher-trust guest qubes (`vault`, `work`) running `qubes-gui-agent-linux`.
 

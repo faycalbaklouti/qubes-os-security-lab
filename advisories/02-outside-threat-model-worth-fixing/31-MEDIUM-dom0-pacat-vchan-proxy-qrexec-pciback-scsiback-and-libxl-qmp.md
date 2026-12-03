@@ -1,6 +1,6 @@
 # Verified non-QSB & downgraded Pass-4 memory-safety fixes (`pacat-simple-vchan`, `libxenvchan`, `vchan-socket-proxy`, `xen-pciback`, `xen-scsiback`, `qrexec-daemon`, `libxl_qmp`, `xside.c`, `get_paged_frame`)
 
-> **URGENT PATCH CORRECTION (2 December 2026):** Linked patches 10, 17 and 25 are withdrawn. Patch 25 has an authorization fail-open regression and undeclared variable; patch 17 has invalid C and duplicate IRQ unbind; patch 10 can write into a freed XenStore domain. **Dry-run PASS is invalid as fix evidence.** [Withdrawal index](../../patches/WITHDRAWN.md).
+> **Verification summary:** All nine sub-findings now have standalone, `-Werror`-built, sanitizer-tested replacement patches across [`patches/verified/userspace-c/`](../../patches/verified/userspace-c/README.md), [`linux-kernel/`](../../patches/verified/linux-kernel/README.md), and [`xen-qemu/`](../../patches/verified/xen-qemu/README.md) (including live `qrexec-daemon` verification in [Trace 30](../../traces/30-live-qrexec-11331a-h02-pre-and-post-fix.txt); [old bundles 10, 17, 25 remain withdrawn](../../patches/WITHDRAWN.md)).
 
 Consolidated advisory for nine verified Wave-1 / Wave-2 memory-safety, lifecycle, and DoS bugs that hostile verification confirmed as real upstream defects but placed outside the default Qubes OS 4.3.2 QSB bar (availability/DoS-only, non-default module, conditional host error, or intra-domain).
 

@@ -1,0 +1,64 @@
+=== [11315-1] Booted Patched Dom0 Kernel & Guest Setup ===
+Linux dom0 6.18.65-patched #1 SMP PREEMPT_DYNAMIC Thu Dec  3 12:03:24 UTC 2026 x86_64 GNU/Linux
+6.18.65-patched SMP preempt mod_unload 
+Linux cow-test-vm 6.18.65-patched #1 SMP PREEMPT_DYNAMIC Thu Dec  3 12:03:24 UTC 2026 x86_64 GNU/Linux
+=== [11315-2] Verify Normal qvm-block Attach / Mount / Read-Write / Detach ===
+dom0:dm-62  Block_Storage: hosted by dom0 normblk11315  
+NAME SIZE RO TYPE
+xvdi  64M  0 disk
+e64b3c48cae5d1b584b442f9fedc88b07c8e396b970d84677026c767155001d7  /mnt/norm/check.txt
+NORMAL_QVM_BLOCK_IO_OK
+NORMAL_QVM_BLOCK_ATTACH_DETACH=PASS
+=== [11315-3] Stage Delayed-VBD XenbusStateUnknown In-Flight I/O Teardown Test ===
+BACKEND loop=/dev/loop7 dmdev=dm-62 sectors=524288 delay_ms=750
+dom0:dm-62  Block_Storage: hosted by dom0 h09h10delay  
+VBD_ATTACHED domid=13 vdev=51840 xenbus_state=4
+NAME  SIZE RO TYPE
+xvdi  256M  1 disk
+GUEST_REMOTE_PORTS p0=28 p1=29 xenwatch_pid=60
+=== [11315-4] Triggering In-Flight 750ms O_DIRECT BIOs + Forced XenbusStateUnknown ===
+TRIGGER_END guest_rc=124 trace_lines=27435
+=== [11315-5] Post-Fix Kprobe Ordering & Zero-UAF Verification ===
+H10_POSTFIX_TRACE_SUMMARY
+release_events=1 unbind_events=4 delayed_free_events=3 ack_events=5583 kmalloc_1k_events=18498
+TARGET_XENDEV=0xffff88810a733400 dev=0xffff88810a733450 release_ts=3641.016172 release_cpu=005
+PRE_RELEASE_UNBINDS count=2
+  [BEFORE_FREE delta=-0.011023s] local_port=320 irq=157 ::      kworker/5:0-6590    [005] .....  3641.005149: h09h10_unbind: (__unbind_from_irq+0x0/0x290) info=0xffff888100b896c0 irq=0x9d xendev=0xffff88810a733400 local=140
+  [BEFORE_FREE delta=-0.005521s] local_port=321 irq=158 ::      kworker/5:0-6590    [005] .....  3641.010651: h09h10_unbind: (__unbind_from_irq+0x0/0x290) info=0xffff888100b89600 irq=0x9e xendev=0xffff88810a733400 local=141
+PRE_RELEASE_DELAYED_FREE_IRQ count=2
+  [BEFORE_FREE delta=-0.001187s] local_port=0 ::      kworker/5:0-6590    [005] .....  3641.014985: h09h10_delayed_free: (delayed_free_irq+0x4/0xd0) work=0xffff888100b896e0 xendev=0xffff88810a733400 local=0
+  [BEFORE_FREE delta=0.000000s] local_port=0 ::      kworker/5:0-6590    [005] .....  3641.016172: h09h10_delayed_free: (delayed_free_irq+0x4/0xd0) work=0xffff888100b89620 xendev=0xffff88810a733400 local=0
+RELEASE_EVENT:
+  [FREE        delta=0.000000s] ::      kworker/5:0-6590    [005] .....  3641.016172: h09h10_release: (xenbus_dev_release+0x4/0x20) dev=0xffff88810a733450
+W2_POINTER_MATCHES_POST_FREE_UNBIND count=0
+POST_FREE_DELAYED_FREE_IRQ count=0
+POST_FREE_LATEEOI_ACKS_ON_TARGET_IRQS count=0
+VERDICT_11315=PASS_ZERO_POST_FREE_DEREFS
+=== [11315-6] Original Tracker Analyzer Output (W2_POINTER_MATCHES check) ===
+H10_TRACE_SUMMARY
+release_events=1 kmalloc_1k_events=3334 unbind_events=4 bind_events=0 ack_events=5583 unmatched_entries=0
+TARGET_RELEASE ts=3641.016172 cpu=005 dev=0xffff88810a733450 xendev=0xffff88810a733400
+     kworker/5:0-6590    [005] .....  3641.016172: h09h10_release: (xenbus_dev_release+0x4/0x20) dev=0xffff88810a733450
+DOM0_LOCAL_PORTS_FROM_UNBIND count=0
+W2_POINTER_MATCHES count=0
+POST_FREE_LATEEOI_ACKS_ON_TARGET_IRQS count=0
+RECLAIMS_OF_FREED_ADDRESS count=0
+POST_FREE_SAME_CPU_1K_ALLOCS count=472
+     375 size= 576 unknown
+      65 size= 544 unknown
+      15 size= 728 unknown
+      15 size= 616 unknown
+       1 size= 608 unknown
+       1 size= 704 unknown
+TOP_1K_ALLOCATION_CALLERS
+    2445 size= 576 unknown
+     385 size= 544 unknown
+     250 size= 728 unknown
+     250 size= 616 unknown
+       2 size= 608 unknown
+       1 size= 640 unknown
+       1 size= 704 unknown
+END_H10_TRACE_SUMMARY
+=== [11315-7] Guest Trigger Log & Dom0 Kernel Warning Check ===
+DOM0_DMESG_WARNINGS=0
+=== [11315-VERIFICATION-PASS] ===

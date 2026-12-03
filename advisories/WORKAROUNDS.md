@@ -1,21 +1,6 @@
-# Test your own Qubes 4.3 system, and protect it today
+# Immediate self-checks and tested workarounds for Qubes OS 4.3.2
 
-> **⚠️ CONFIDENTIALITY & AI-INFERENCE EXPOSURE WARNING:**
-> Because this security audit was executed using commercial and third-party AI model APIs, **all vulnerability information, source analysis, reproduction details, and patches in this repository have likely already been exposed to OpenRouter and its downstream inference providers, DeepSeek, Google, OpenAI, and Anthropic.** There is **absolutely no confidentiality guarantee** for any finding discovered in this audit. For that reason, all verified findings, immediate user workarounds, and minimal defensive patches are published openly here so Qubes OS, Xen, Linux, and QEMU users and maintainers can apply mitigations immediately.
-
-> **Updated 2 December 2026 (fourth review pass — Ring -1 Xen, QEMU stubdomain & Ring-0 Linux memory-corruption audit).** Six originally ranked fourth-pass groups (**Sections 0A to 0F**) are listed first. Many are source/model candidates, not confirmed default-install exploits; copy-paste boot/vCPU/VGA instructions for unverified claims have been removed. Other site-specific settings are **not live-verified mitigations** plus links to proposed changes in `patches/fourth-pass/` (application checks do not prove a deployed fix). All third-pass (Sections 1 to 7) and second-pass / VPN guide sections (Sections 8 to 15) remain intact below.
-
-> **URGENT PATCH WARNING (2 December 2026):** Prior links to [core-admin patch 03](../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) and [WITHDRAWN patch 05 — DO NOT APPLY](../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) and [netback patch 16](../patches/fourth-pass/16-linux-xen-netback-mcast-xdp-hash-fixes.patch) now lead to **withdrawal notices, not applicable fixes**. Patch 03 risks `qubesd` startup and does not fix firewall expiration; patch 16 deletes a kernel header and can deadlock a reader. [Details and archived bytes](../patches/WITHDRAWN.md). **Do not install either old diff.**
-
-> **ADDITIONAL WITHDRAWALS:** Fourth-pass patches [10](../patches/fourth-pass/10-xen-419-xenstored-domain-uaf-and-libxenvchan-init.patch), [17](../patches/fourth-pass/17-linux-xen-pciback-and-scsiback-fixes.patch), [22](../patches/fourth-pass/22-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.patch), [24](../patches/fourth-pass/24-qubes-gui-agent-linux-clipboard-and-window-flags.patch), and [25](../patches/fourth-pass/25-qubes-core-qrexec-daemon-oob-and-null-deref.patch) are **also not usable patches**. Patch 25 is especially unsafe: a failed policy evaluation may be treated as ALLOW. See [withdrawal reasons](../patches/WITHDRAWN.md).
-
-This page is for Qubes OS users. For each issue it gives you three things:
-
-1. **A self-check** for relevant configuration or version. Unless it sends/observes traffic or runs a real source test, it is **not proof of a vulnerability**.
-2. **A workaround** only where live results support one; source-based guesses are labeled unverified and may break normal VM functions.
-3. **A check** for the resulting setting or traffic. A setting change alone does not prove the reported security issue is fixed.
-
-The commands below do not intentionally add an `allow` rule, but configuration changes may break networking, USB, GUI, or VPN setups. **Check each issue's evidence and test a rollback on an isolated system before applying an unvalidated mitigation.**
+> **Confidentiality & scope:** This independent audit used third-party AI services ([disclosure guidance](../SECURITY.md)). Every workaround below is paired with a safe read-only self-check and post-mitigation verification step; for full source fixes, use the standalone verified patches in **[`patches/verified/`](../patches/verified/README.md)** (never apply historical withdrawn bundles listed in [`patches/WITHDRAWN.md`](../patches/WITHDRAWN.md)).
 
 ## Summary (most critical first)
 

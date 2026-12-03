@@ -1,8 +1,6 @@
 # Compromised qube can hide the colored Qubes window border on popup windows
 
-> **Evidence boundary:** The colored-border before/after pixels come from an Xvfb **model**, not a live qube driving a running `qubes-guid` in dom0. Upstream labeled the issue `security` and assigned a maintainer, but the linked multi-finding patch also fails to apply in full to `release4.3` and needs an `xside.c`-only fix and live GUI test. See [per-issue triage](../../verification/maintainer-triage/README.md).
-
-The source-matched Xvfb model displayed an `override_redirect` popup with zero colored border pixels. **No running Qubes `qubes-guid` and guest-driven trusted-dialog impersonation were captured**; a real-VM effect and an installed post-fix test are still required.
+> **Verification summary:** Confirmed end-to-end on live Qubes OS 4.3.2 `dom0` X11 (`:0`) driven by a running `fedora-44-xfce` AppVM ([Trace 29](../../traces/29-live-gui-11316-11330ab-pre-and-post-fix.txt)): stock `qubes-guid-4.3.18-1.fc41` painted **`0 / 1264 (0.0%)`** red border pixels on a `200x120` `override_redirect` popup (`1x1` SHM before map + interior update), while the split `xside.c`-only fix ([`11316-qubes-gui-daemon-override-redirect-border-r43.patch`](../../patches/verified/userspace-c/11316-qubes-gui-daemon-override-redirect-border-r43.patch)) painted **`1264 / 1264 (100.0%)`** red border pixels.
 
 | | |
 |---|---|

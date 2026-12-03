@@ -1,6 +1,6 @@
 # Upstream Xen 4.19 C `xenstored`: two heap use-after-free bugs in `domain_conn_reset()` and `do_release()` (upstream XSA candidates; soft-reset chain blocked on Qubes OS 4.3.2)
 
-> **URGENT PATCH CORRECTION (2 December 2026):** Patch 10 was withdrawn: its `do_release` change can free `domain` then write `domain->conn = NULL` through freed memory. The old sanitizer post-fix used a separate model, not the archived diff. **DO NOT APPLY patch 10; no safe replacement is verified.** [Withdrawal index](../../patches/WITHDRAWN.md).
+> **Verification summary:** Replaced [withdrawn patch 10](../../patches/WITHDRAWN.md) with talloc-safe [`11327-xen-419-xenstored-domain-uaf.patch`](../../patches/verified/xen-qemu/11327-xen-419-xenstored-domain-uaf.patch), verified across 8 ASan/UBSan/LSan topologies ([log](../../verification/verified-patches/xen-qemu/asan-11327-xenstored-domain-uaf.log)) and booted as `/usr/sbin/xenstored` in an isolated CoW Qubes 4.3.2 `dom0` ([Trace 32](../../traces/32-live-patched-xen-4196-and-kernel-61865-boot.txt)).
 
 | | |
 |---|---|

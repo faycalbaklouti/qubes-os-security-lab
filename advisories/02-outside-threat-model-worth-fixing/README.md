@@ -1,7 +1,6 @@
 # Below-QSB, opt-in, and defense-in-depth advisories
 
 
-> **3 December 2026 patch & live-test update:** Every open advisory now links a clean, single-concern, `-Werror`-built and pre/post-tested patch in **[`patches/verified/`](../../patches/verified/README.md)** (alongside second-pass `patches/*.patch`), with live Qubes OS 4.3.2 post-fix traces recorded in [Trace 26](../../traces/26-live-qubesdb-11322-pre-and-post-fix-vchan.txt) (`#11322`), [Trace 27](../../traces/27-live-netback-m4-01-post-fix-10000-rounds.txt) (`#11328` `M4-01`), and [Trace 28](../../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt) (`#11318`, `#11319`, `#11320`, `#11321`).
 This folder contains **31 specialist reports** that are either outside the default Qubes OS threat model (opt-in `sys-gui*`, RemoteVM, or local intra-domain hardening) or inside a Qubes boundary with standalone impact below this repository's strict QSB bar. **None of these pages is an official Qubes Security Bulletin.** Start with the [plain-English root overview](../../README.md) or [tested workarounds](../WORKAROUNDS.md).
 
 > **Confidentiality:** This audit used third-party AI services. Material shared with them and published here cannot be treated as confidential; see [security and disclosure guidance](../../SECURITY.md).

@@ -1,6 +1,6 @@
 # Named disposables can lose inherited firewall rules after `qubesd` restarts
 
-> **PATCH STATUS CORRECTION (2 December 2026):** The previously linked third-pass `03-qubes-core-admin-firewall-restore-devices.patch` has been **[withdrawn as unsafe](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch)**. It bundles refuted #11323 behavior, can break `qubesd` startup on existing duplicate IPs, and its expiry logic does not fix the actual restart case. Any earlier “verified fix” label on this page is historical and incorrect. The pre-fix live observation remains evidence, but no tested combined replacement exists.
+> **Verification summary:** Live-reproduced pre-fix ([Trace 10](../../traces/10-live-named-disposable-firewall-after-qubesd-restart.txt)) and live-verified post-fix on Qubes OS 4.3.2 ([Trace 28](../../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt)) using standalone [`11318-qubes-core-admin-dispvm-firewall-{main,r43}.patch`](../../patches/verified/core-python/README.md) (replacing [withdrawn combined patch 03](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch)).
 
 
 When you create a named disposable qube from a firewalled disposable template, Qubes clones the template's firewall rules only in `qubesd`'s RAM and never writes `firewall.xml` to disk, so after any reboot, routine `qubes-core-dom0` update (`systemctl restart qubesd`), or backup restore, the named disposable silently resets to `0 accept` and gains unrestricted outbound network access.
