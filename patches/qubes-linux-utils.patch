@@ -1,7 +1,7 @@
-From 6541d3f7c21e00f97aac08117e0e45edb1191962 Mon Sep 17 00:00:00 2001
+From df332aaaeee01580e6223a5df978e606d6164275 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
-Date: Sun, 29 Nov 2026 22:04:37 +0000
-Subject: [PATCH 1/3] Fix GPT, unpack and genfs validation defects
+Date: Thu, 3 Dec 2026 12:22:35 +0000
+Subject: [PATCH] Fix GPT, unpack and genfs validation defects
 
 gptfixer:
 - exit with EXIT_IO (not EXIT_SUCCESS) when reading the partition
@@ -25,16 +25,16 @@ Add ASan/UBSan unit tests for these cases under tests/unit.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- gptfixer/gpt.c           |  12 ++-
+ gptfixer/gpt.c           |  14 +++-
  kernel-modules/genfs.c   |  15 ++--
- qrexec-lib/unpack.c      |   6 +-
+ qrexec-lib/unpack.c      |   8 +-
  tests/unit/.gitignore    |   4 +
  tests/unit/Makefile      |  38 ++++++++++
  tests/unit/genfs-test.c  |  84 ++++++++++++++++++++
  tests/unit/gpt-test.c    | 160 +++++++++++++++++++++++++++++++++++++++
  tests/unit/test-runner.h |  66 ++++++++++++++++
- tests/unit/unpack-test.c | 138 +++++++++++++++++++++++++++++++++
- 9 files changed, 514 insertions(+), 9 deletions(-)
+ tests/unit/unpack-test.c | 159 ++++++++++++++++++++++++++++++++++++++
+ 9 files changed, 539 insertions(+), 9 deletions(-)
  create mode 100644 tests/unit/.gitignore
  create mode 100644 tests/unit/Makefile
  create mode 100644 tests/unit/genfs-test.c
@@ -43,10 +43,22 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  create mode 100644 tests/unit/unpack-test.c
 
 diff --git a/gptfixer/gpt.c b/gptfixer/gpt.c
-index 124fe46..d8a9dff 100644
+index 124fe46..154c9a5 100644
 --- a/gptfixer/gpt.c
 +++ b/gptfixer/gpt.c
-@@ -680,7 +680,7 @@ static struct GPT *read_and_check_gpt(int fd, uint64_t sector_offset, uint32_t s
+@@ -190,9 +190,11 @@ static uint64_t gpt_partition_table_bytes(const struct GPTHeader *gpt) {
+     return (uint64_t)gpt->NumberOfPartitionEntries * (uint64_t)gpt->SizeOfPartitionEntry;
+ }
+ 
++#ifndef NDEBUG
+ static bool valid_sector_size(uint32_t sector_size) {
+     return (sector_size >= 512) && ((sector_size & (sector_size - 1)) == 0);
+ }
++#endif
+ 
+ struct GPT {
+     struct GPTHeader header;
+@@ -680,7 +682,7 @@ static struct GPT *read_and_check_gpt(int fd, uint64_t sector_offset, uint32_t s
      }
      ssize_t read = pread64(fd, entries_buffer, needed, (off_t)partition_table_offset);
      if (read == -1) {
@@ -55,7 +67,7 @@ index 124fe46..d8a9dff 100644
      }
  
      if (read != (ssize_t)needed) {
-@@ -703,6 +703,11 @@ static struct GPT *read_and_check_gpt(int fd, uint64_t sector_offset, uint32_t s
+@@ -703,6 +705,11 @@ static struct GPT *read_and_check_gpt(int fd, uint64_t sector_offset, uint32_t s
      gpt->used_entries = header->NumberOfPartitionEntries;
      const struct GPTPartitionEntry *entry;
      for_each_used_gpt_entry (i, gpt, entry) {
@@ -67,7 +79,7 @@ index 124fe46..d8a9dff 100644
          if (entry->StartingLBA < header->FirstUsableLBA) {
              warnx("Starting LBA %" PRIu64 " less than first usable LBA %" PRIu64, entry->StartingLBA,
                    header->FirstUsableLBA);
-@@ -786,7 +791,10 @@ static void create_new_gpt(int fd, uint64_t sector_to_write, uint64_t sectors, u
+@@ -786,7 +793,10 @@ static void create_new_gpt(int fd, uint64_t sector_to_write, uint64_t sectors, u
      uint64_t to_write = 0;
      new_gpt = gpt_adjust_sectors(sector_to_write, sector_size, sectors, gpt, &to_write, verbose);
      assert(new_gpt->entries);
@@ -122,10 +134,19 @@ index b3fe1f8..9144638 100644
      }
  
 diff --git a/qrexec-lib/unpack.c b/qrexec-lib/unpack.c
-index d4ec192..1000d85 100644
+index d4ec192..b671fcc 100644
 --- a/qrexec-lib/unpack.c
 +++ b/qrexec-lib/unpack.c
-@@ -261,7 +261,7 @@ static void process_one_file_dir(struct file_header *untrusted_hdr,
+@@ -47,6 +47,8 @@ void send_status_and_crc(int code, const char *last_filename);
+ 
+ static _Noreturn void do_exit(int code, const char *last_filename)
+ {
++    if (code < 0)
++        code = -code;
+     close(0);
+     send_status_and_crc(code, last_filename);
+     exit(code);
+@@ -261,7 +263,7 @@ static void process_one_file_dir(struct file_header *untrusted_hdr,
      char *path_dup;
      int rc = qubes_pure_validate_file_name_v2((const uint8_t *)untrusted_name, flags);
      if (rc != 0)
@@ -134,7 +155,7 @@ index d4ec192..1000d85 100644
      if ((path_dup = strdup(untrusted_name)) == NULL)
          do_exit(ENOMEM, untrusted_name);
      safe_dirfd = opendir_safe(AT_FDCWD, path_dup, &last_segment);
-@@ -270,7 +270,9 @@ static void process_one_file_dir(struct file_header *untrusted_hdr,
+@@ -270,7 +272,9 @@ static void process_one_file_dir(struct file_header *untrusted_hdr,
      // it allows to transfer r.x directory contents, as we create it rwx initially
      struct stat buf;
      if (!mkdirat(safe_dirfd, last_segment, 0700)) {
@@ -157,7 +178,7 @@ index 0000000..984700d
 +genfs-test
 diff --git a/tests/unit/Makefile b/tests/unit/Makefile
 new file mode 100644
-index 0000000..2d45cd3
+index 0000000..06b1f53
 --- /dev/null
 +++ b/tests/unit/Makefile
 @@ -0,0 +1,38 @@
@@ -166,7 +187,7 @@ index 0000000..2d45cd3
 +# exercised directly.  Run with: make -C tests/unit check
 +CC ?= gcc
 +SANITIZE ?= -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-+CFLAGS += -g -O1 -Wall -Wextra $(SANITIZE)
++CFLAGS += -g -O1 -Wall -Wextra -Werror $(SANITIZE)
 +LDFLAGS += $(SANITIZE)
 +
 +QREXEC := ../../qrexec-lib
@@ -529,10 +550,10 @@ index 0000000..68e64a2
 +#endif /* QUBES_TEST_RUNNER_H */
 diff --git a/tests/unit/unpack-test.c b/tests/unit/unpack-test.c
 new file mode 100644
-index 0000000..a6ee8a2
+index 0000000..264a6d1
 --- /dev/null
 +++ b/tests/unit/unpack-test.c
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,159 @@
 +/*
 + * Unit tests for directory handling in qrexec-lib/unpack.c, built against
 + * unpack.c itself.  close() is observed to catch closing AT_FDCWD, and
@@ -661,90 +682,37 @@ index 0000000..a6ee8a2
 +    CHECK(exit_status == EILSEQ);
 +}
 +
++static void test_f7_do_exit_normalizes_negative_errno(void) {
++    struct result_header res;
++    int pipefd[2], status;
++    pid_t pid;
++
++    CHECK(pipe(pipefd) == 0);
++    pid = fork();
++    CHECK(pid >= 0);
++    if (pid == 0) {
++        CHECK(dup2(pipefd[1], 1) == 1);
++        do_exit(-EINVAL, "neg-errno");
++    }
++    close(pipefd[1]);
++    CHECK(waitpid(pid, &status, 0) == pid);
++    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == EINVAL);
++    CHECK(read(pipefd[0], &res, sizeof(res)) == (ssize_t)sizeof(res));
++    close(pipefd[0]);
++    CHECK(res.error_code == EINVAL);
++}
++
 +static const struct test_case tests[] = {
 +    { "F6 new top-level directory: no leak, AT_FDCWD not closed", test_f6_new_top_level_dir, 0 },
 +    { "F6 new nested directory: no leak, no fd leak", test_f6_new_nested_dir, 0 },
 +    { "F7 invalid directory name reports EILSEQ", test_f7_invalid_dir_name_status, 0 },
 +    { "F7 invalid file name reports EILSEQ (control)", test_f7_invalid_file_name_status, 0 },
++    { "F7 do_exit normalizes negative errno", test_f7_do_exit_normalizes_negative_errno, 0 },
 +};
 +
 +int main(void) {
 +    return run_tests(tests, sizeof(tests) / sizeof(tests[0]));
 +}
--- 
-2.43.0
-
-
-From 44e50ba5cf3733cb50900fb110fd8d25eb904074 Mon Sep 17 00:00:00 2001
-From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
-Date: Mon, 30 Nov 2026 14:30:03 +0000
-Subject: [PATCH 2/3] fix(qfile-unpacker): normalize negative errno in do_exit
- and avoid close(AT_FDCWD)
-
-Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
----
- qrexec-lib/unpack.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
-
-diff --git a/qrexec-lib/unpack.c b/qrexec-lib/unpack.c
-index 1000d85..339f8c1 100644
---- a/qrexec-lib/unpack.c
-+++ b/qrexec-lib/unpack.c
-@@ -246,7 +246,8 @@ static void process_one_file_reg(struct file_header *untrusted_hdr,
-     }
-     fix_times_and_perms(fdout, untrusted_hdr, untrusted_name);
-     if (safe_dirfd != AT_FDCWD)
--        close(safe_dirfd);
-+        if (safe_dirfd != AT_FDCWD)
-+            close(safe_dirfd);
-     close(fdout);
-     free(path_dup);
- }
--- 
-2.43.0
-
-
-From cece23372b4406cbcea96870804d862de0e13276 Mon Sep 17 00:00:00 2001
-From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
-Date: Mon, 30 Nov 2026 15:33:15 +0000
-Subject: [PATCH 3/3] fix(linux-utils): guard assert-only valid_sector_size
- with #ifndef NDEBUG and enforce -Werror in unit tests
-
-Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
----
- gptfixer/gpt.c      | 2 ++
- tests/unit/Makefile | 2 +-
- 2 files changed, 3 insertions(+), 1 deletion(-)
-
-diff --git a/gptfixer/gpt.c b/gptfixer/gpt.c
-index d8a9dff..154c9a5 100644
---- a/gptfixer/gpt.c
-+++ b/gptfixer/gpt.c
-@@ -190,9 +190,11 @@ static uint64_t gpt_partition_table_bytes(const struct GPTHeader *gpt) {
-     return (uint64_t)gpt->NumberOfPartitionEntries * (uint64_t)gpt->SizeOfPartitionEntry;
- }
- 
-+#ifndef NDEBUG
- static bool valid_sector_size(uint32_t sector_size) {
-     return (sector_size >= 512) && ((sector_size & (sector_size - 1)) == 0);
- }
-+#endif
- 
- struct GPT {
-     struct GPTHeader header;
-diff --git a/tests/unit/Makefile b/tests/unit/Makefile
-index 2d45cd3..06b1f53 100644
---- a/tests/unit/Makefile
-+++ b/tests/unit/Makefile
-@@ -3,7 +3,7 @@
- # exercised directly.  Run with: make -C tests/unit check
- CC ?= gcc
- SANITIZE ?= -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
--CFLAGS += -g -O1 -Wall -Wextra $(SANITIZE)
-+CFLAGS += -g -O1 -Wall -Wextra -Werror $(SANITIZE)
- LDFLAGS += $(SANITIZE)
- 
- QREXEC := ../../qrexec-lib
 -- 
 2.43.0
 
