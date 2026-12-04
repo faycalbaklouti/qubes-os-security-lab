@@ -1,7 +1,7 @@
-From 08f2448be056f76dd6a18fad7f801b1ddd009f24 Mon Sep 17 00:00:00 2001
+From 0e65f4d1288919d052d5cd02ea214b2d8463c8c3 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Fri, 4 Dec 2026 14:18:14 +0000
-Subject: [PATCH 1/5] ext/vm_config, ext/custom_persist: validate features on
+Subject: [PATCH 1/7] ext/vm_config, ext/custom_persist: validate features on
  pre-set
 
 Features.__setitem__() mutates the feature dictionary before firing
@@ -92,10 +92,10 @@ index 1486dda6..a4baeb5d 100644
 2.43.0
 
 
-From f8b63150d70f9582bcdf6f2da293584aaeaf3ef9 Mon Sep 17 00:00:00 2001
+From f2fe34866c96a35bd6256145f3e2c309c45654ca Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Fri, 4 Dec 2026 14:18:14 +0000
-Subject: [PATCH 2/5] devices, ext/pci: parse boolean PCI options strictly and
+Subject: [PATCH 2/7] devices, ext/pci: parse boolean PCI options strictly and
  fix pre-assign/detach
 
 - Parse no-strict-reset and permissive options as booleans in pci.xml
@@ -195,10 +195,10 @@ index 160ec193..9884df85 100644
 2.43.0
 
 
-From fbbbd4dcdbfdd942f72a87c8a5baa8629b3fbad0 Mon Sep 17 00:00:00 2001
+From 82b2fcd0960980cffff5b3ee2add50256ed7e21f Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Fri, 4 Dec 2026 14:18:14 +0000
-Subject: [PATCH 3/5] api: require 12 trailing hex digits in _uuid_regex
+Subject: [PATCH 3/7] api: require 12 trailing hex digits in _uuid_regex
 
 _uuid_regex ended with [0-9a-f]*, allowing 41-byte inputs whose final
 segment contained non-hex ASCII characters to pass the regex check and
@@ -227,10 +227,10 @@ index 1025b9fa..759bee3c 100644
 2.43.0
 
 
-From e62c0c6a38fa8d5f86a4949392759188835e2178 Mon Sep 17 00:00:00 2001
+From f4595be880de4868bfadf8d1dd2a05ac0ca73d41 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Fri, 4 Dec 2026 14:18:14 +0000
-Subject: [PATCH 4/5] device_protocol: handle None parent_device and match full
+Subject: [PATCH 4/7] device_protocol: handle None parent_device and match full
  Port in subdevices
 
 Top-level devices have parent_device=None, which raised AttributeError
@@ -260,10 +260,10 @@ index ead72953..f6a288e0 100644
 2.43.0
 
 
-From de299dfd74796f1e87f96ab6a2b9fe1d697e4219 Mon Sep 17 00:00:00 2001
+From 7b57eedadcc5141935ef76e38b823e72f3296bb8 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Fri, 4 Dec 2026 14:18:14 +0000
-Subject: [PATCH 5/5] storage/lvm, storage/zfs: validate revision against
+Subject: [PATCH 5/7] storage/lvm, storage/zfs: validate revision against
  self.revisions in revert()
 
 Ensure ThinVolume.revert() and ZFSVolume.revert() reject unknown
@@ -314,6 +314,71 @@ index 231826e4..683483fd 100644
          else:
              snap = revision
          snapobj = VolumeSnapshot.make(self.volume, snap)
+-- 
+2.43.0
+
+
+From 007213d9ed7f0cf88942c335195a8340a43cd48d Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 19:03:37 +0000
+Subject: [PATCH 6/7] devices: re-check duplicate assignment after
+ device-pre-assign
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/devices.py | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/qubes/devices.py b/qubes/devices.py
+index 7936a2d4..cb8988d6 100644
+--- a/qubes/devices.py
++++ b/qubes/devices.py
+@@ -287,6 +287,12 @@ class DeviceCollection:
+             options=assignment.options,
+         )
+ 
++        # re-check: handlers above may have yielded to the event loop
++        if assignment in self.get_assigned_devices():
++            raise DeviceAlreadyAssigned(
++                f"{self._bus} device {device!s} "
++                f"already assigned to {self._vm!s}"
++            )
+         self._set.add(assignment)
+ 
+         await self._vm.fire_event_async(
+-- 
+2.43.0
+
+
+From 4fd81a9c1b1c257dde37a2b43eb5b0d58baf8b4a Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 19:06:27 +0000
+Subject: [PATCH 7/7] device_protocol: compare parent port_id and devclass in
+ subdevices
+
+parent_device is a Port when DeviceInfo is deserialized and a
+VirtualDevice/DeviceInfo when built by an extension; both expose
+port_id and devclass, but only the latter has .port.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/device_protocol.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/device_protocol.py b/qubes/device_protocol.py
+index f6a288e0..aa254069 100644
+--- a/qubes/device_protocol.py
++++ b/qubes/device_protocol.py
+@@ -1091,7 +1091,8 @@ class DeviceInfo(VirtualDevice):
+             for devclass in self.backend_domain.devices.keys()
+             for dev in self.backend_domain.devices[devclass]
+             if dev.parent_device is not None
+-            and dev.parent_device.port == self.port
++            and dev.parent_device.port_id == self.port_id
++            and dev.parent_device.devclass == self.devclass
+         ]
+ 
+     @property
 -- 
 2.43.0
 
