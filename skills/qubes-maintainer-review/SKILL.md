@@ -9,6 +9,13 @@ Use this playbook before posting **any** pull request review, inline code commen
 
 ---
 
+## 0. Scope Gate: Only Engage on PRs/Issues Tied to Our Qubes OS Security Lab Work
+
+- **Never post unsolicited reviews or comments on unrelated upstream PRs or issues.** Only comment on, review, or open upstream PRs/issues that are **directly tied to our Qubes OS security lab findings, reported issues, or companion fixes** (for example, maintainer PRs fixing our reported issues such as `qubes-gui-daemon#188`/`#189`, `qubes-gui-agent-linux#278`/`#279`, `qubes-desktop-linux-manager#361`, or our own open issues/PRs).
+- Do **not** drop unsolicited code/security reviews onto general community feature or bug-fix PRs that merely touch nearby code (`#48`, `#79`, `#43`, etc.) unless the user explicitly instructs posting on that specific PR. If asked to inspect adjacent PRs for awareness, keep the analysis internal in the lab unless explicitly asked to comment on them.
+
+---
+
 ## 1. Non-Negotiable Verification Gate (Never Waste Maintainer Time)
 
 1. **Apply the Qubes security team's contact bar to every claim:**
