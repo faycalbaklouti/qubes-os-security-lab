@@ -1,0 +1,118 @@
+From 5e98d9e94fa210a2691efb8b2c055e1e73a52fa5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:50:32 +0000
+Subject: [PATCH] start-forwarder, start-agent, split-ssh: drop root chown in
+ $HOME and harden args
+
+- Create ~/.split-ssh and remove stale socket as $USER inside runuser in
+  start-forwarder instead of running 'install -d -o "$USER"' and 'rm -f' as
+  root inside the user-controlled home directory (matching start-agent), and
+  validate /rw/config/split-ssh-vault while passing arguments positionally to
+  sh -c without string interpolation.
+- Verify $SOCK exists after waiting for ssh-agent and pass '--' before "$key"
+  in start-agent.
+- Check for the required key argument in 'split-ssh enroll' and create the
+  key directory hierarchy under umask 0077.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/split-ssh       |  7 ++++---
+ src/start-agent     |  6 +++++-
+ src/start-forwarder | 28 +++++++++++++++++++++++-----
+ 3 files changed, 32 insertions(+), 9 deletions(-)
+
+diff --git a/src/split-ssh b/src/split-ssh
+index 30afe90..3b8d5ee 100755
+--- a/src/split-ssh
++++ b/src/split-ssh
+@@ -49,8 +49,8 @@ create_agent_from_key() {
+     echo "file '$key' doesn't exist or isn't a valid ssh private key."
+     exit 1
+   }
+-  mkdir -p "$keydir"
+-  cp "$key" "$keydir"
++  (umask 0077 && mkdir -p "$keydir")
++  cp -p -- "$key" "$keydir/"
+   sudo systemctl start split-ssh-agent@"${agent}".service
+   i=0
+   while [ ! -S "$sock" ] && [ $i -lt 20 ]; do
+@@ -101,7 +101,8 @@ case "$cmd" in
+         require_sock
+         SSH_AUTH_SOCK="$sock" exec ssh-add -l
+         ;;
+-    enroll) 
++    enroll)
++        [ $# -ge 1 ] || usage
+         create_agent_from_key "$1"
+         ;;
+     add)
+diff --git a/src/start-agent b/src/start-agent
+index 8cef0a6..5b66a21 100755
+--- a/src/start-agent
++++ b/src/start-agent
+@@ -33,6 +33,10 @@ while [ ! -S "$SOCK" ] && [ $i -lt 20 ]; do
+     sleep 0.25
+     i=$((i + 1))
+ done
++if [ ! -S "$SOCK" ]; then
++    echo "split-SSH: ssh-agent failed to create $SOCK" >&2
++    exit 1
++fi
+ 
+ for key in "$KEYDIR"/*; do
+     [ -f "$key" ] || continue
+@@ -45,7 +49,7 @@ for key in "$KEYDIR"/*; do
+         opts=$(cat -- "${key}.ssh-add-option")
+     fi
+     # shellcheck disable=SC2086
+-    runuser -u "$USER" -- env SSH_AUTH_SOCK="$SOCK" ssh-add $opts "$key" \
++    runuser -u "$USER" -- env SSH_AUTH_SOCK="$SOCK" ssh-add $opts -- "$key" \
+         2>/dev/null || true
+ done
+ 
+diff --git a/src/start-forwarder b/src/start-forwarder
+index 098b69a..b77e280 100755
+--- a/src/start-forwarder
++++ b/src/start-forwarder
+@@ -20,15 +20,33 @@ if [ ! -s "$VAULT_FILE" ]; then
+     echo "split-SSH: $VAULT_FILE missing or empty" >&2
+     exit 1
+ fi
+-VAULT=$(cat "$VAULT_FILE")
++VAULT=$(tr -d '\r\n' < "$VAULT_FILE")
++case "$VAULT" in
++    @default) ;;
++    [A-Za-z0-9]*)
++        case "$VAULT" in
++            *[!A-Za-z0-9_.-]*)
++                echo "split-SSH: invalid vault target in $VAULT_FILE" >&2
++                exit 1
++                ;;
++        esac
++        ;;
++    *)
++        echo "split-SSH: invalid vault target in $VAULT_FILE" >&2
++        exit 1
++        ;;
++esac
+ 
+ USER="$(qubesdb-read /default-user || echo 'user')"
+ USER_HOME=$(getent passwd "$USER" | cut -d: -f6)
++if [ -z "$USER_HOME" ] || [ ! -d "$USER_HOME" ]; then
++    echo "split-SSH: missing home directory for $USER" >&2
++    exit 1
++fi
+ SOCK_DIR="$USER_HOME/.split-ssh"
+ SOCK="$SOCK_DIR/${AGENT}.sock"
+ 
+-install -d -o "$USER" -g "$USER" -m 0700 "$SOCK_DIR"
+-rm -f "$SOCK"
+-
++# shellcheck disable=SC2016
+ exec runuser -u "$USER" -- sh -c \
+-    "umask 0177 && exec socat 'UNIX-LISTEN:${SOCK},fork' EXEC:'qrexec-client-vm ${VAULT} qubes.SshAgent+${AGENT}'"
++    'umask 0177 && (umask 0077 && mkdir -p "$1") && rm -f -- "$2" && exec socat "UNIX-LISTEN:$2,fork" "EXEC:qrexec-client-vm -- $3 qubes.SshAgent+$4"' \
++    sh "$SOCK_DIR" "$SOCK" "$VAULT" "$AGENT"
+-- 
+2.43.0
+

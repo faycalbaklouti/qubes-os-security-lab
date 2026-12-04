@@ -1,8 +1,9 @@
-# Verified Patch Suite (3 December 2026 — 102 Verified Patch Files)
+# Verified Patch Suite (4 December 2026 — 233 Verified Patch Files across 124 Audited Repositories)
 
-This directory contains **102 `-Werror`-compiled / `pytest`- / `cargo test`-verified and cross-family adversarially reviewed patch files**:
+This directory contains **233 `-Werror`-compiled / `pytest`- / `cargo test`-verified and cross-family adversarially reviewed patch files**:
 - **82 single-concern replacement patches** (`core-python/`, `userspace-c/`, `linux-kernel/`, `xen-qemu/`, covering `main` and `release4.3` plus Qubes R4.3 `xen-4.19.6-6`, `qemu-9.0.2`, and `linux-6.18.65`) replacing all 18 withdrawn third-pass and fourth-pass patch bundles cataloged in [`../WITHDRAWN.md`](../WITHDRAWN.md).
-- **20 single-repository frontier patch series** ([`frontiers/`](frontiers/README.md)) across **15 newly audited Qubes OS 4.3 and Whonix/Kicksecure repositories** ([Advisories `32`–`36`](../../advisories/02-outside-threat-model-worth-fixing/README.md)).
+- **20 single-repository frontier patch series** ([`frontiers/`](frontiers/README.md)) across **15 Qubes OS 4.3 and Whonix/Kicksecure repositories** ([Advisories `32`–`36`](../../advisories/02-outside-threat-model-worth-fixing/README.md)).
+- **131 full-saturation patch files** ([`saturation/`](saturation/README.md)) covering the remaining repositories and line-by-line TCB subsystems across **124/124 official Qubes OS R4.3 (`qubes-os-r4.3.yml`) and Whonix/Kicksecure repositories** ([124-repo ref manifest](../../verification/maintainer-triage/upstream-refs-2026-12-04-124repos.json), [Advisories `37`–`44`](../../advisories/02-outside-threat-model-worth-fixing/README.md), [coverage ledgers & 16 hostile reviews](../../verification/verified-patches/saturation/README.md)).
 
 ## Verification Gates Passed
 

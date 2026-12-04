@@ -1,0 +1,50 @@
+From a4c0b3dd699e5c362b0c447517bcbfc39bf6d24c Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:05:46 +0000
+Subject: [PATCH 03/15] VT-d: fix primary fault register bounds in fault
+ handler and clear_fault_bits()
+
+cap_num_fault_regs(cap) already adds 1 to CAP.NFR and returns the total
+count of primary fault recording registers (indexed 0 .. N-1).
+
+In __do_iommu_page_fault(), `fault_index > cap_num_fault_regs(...)` is
+off by one: after handling fault register N-1, the loop accesses index N
+(16 bytes past the FRCD array), reading adjacent MMIO registers or, when
+FRO + N * PRIMARY_FAULT_REG_LEN == PAGE_SIZE (permitted by iommu_alloc()),
+faulting on the unmapped vmap guard page past iommu->reg. Use `>=`.
+
+In clear_fault_bits(), `end = reg + cap_num_fault_regs(iommu->cap)`
+omits `* PRIMARY_FAULT_REG_LEN`, clearing only the first ceil(N / 16)
+fault registers when PPF is set. Multiply by PRIMARY_FAULT_REG_LEN.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/drivers/passthrough/vtd/iommu.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/xen/drivers/passthrough/vtd/iommu.c b/xen/drivers/passthrough/vtd/iommu.c
+index 1013475f..6427da38 100644
+--- a/xen/drivers/passthrough/vtd/iommu.c
++++ b/xen/drivers/passthrough/vtd/iommu.c
+@@ -1084,7 +1084,7 @@ static void __do_iommu_page_fault(struct vtd_iommu *iommu)
+                                  PCI_BUS(source_id), PCI_DEVFN(source_id));
+ 
+         fault_index++;
+-        if ( fault_index > cap_num_fault_regs(iommu->cap) )
++        if ( fault_index >= cap_num_fault_regs(iommu->cap) )
+             fault_index = 0;
+     }
+ clear_overflow:
+@@ -2447,7 +2447,8 @@ void clear_fault_bits(struct vtd_iommu *iommu)
+     if ( dmar_readl(iommu->reg, DMAR_FSTS_REG) & DMA_FSTS_PPF )
+     {
+         unsigned int reg = cap_fault_reg_offset(iommu->cap);
+-        unsigned int end = reg + cap_num_fault_regs(iommu->cap);
++        unsigned int end = reg + cap_num_fault_regs(iommu->cap) *
++                                 PRIMARY_FAULT_REG_LEN;
+ 
+         do {
+            dmar_writel(iommu->reg, reg + 12, DMA_FRCD_F);
+-- 
+2.43.0
+

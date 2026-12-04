@@ -1,0 +1,49 @@
+From 9f18d48d1520607976114af82bee195a53d9b07c Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:34:33 +0000
+Subject: [PATCH 2/3] xen-pciback: reject config space offsets outside 0..4095
+
+valid_request() only checks the access size and alignment of the
+frontend supplied offset (an int32_t from the shared xen_pci_op), so
+negative offsets are accepted. xen_pcibk_config_read() always performs
+the raw read first, and no virtual field matches a negative offset, so:
+
+- on PCI segment 0 the request goes through type 1 config cycles,
+  which mask the register number; e.g. offset -0xff0 (0xfffff010)
+  aliases BAR0 (0x10) of the same device on every x86 CPU (-0xf0
+  does too, except on AMD family 10h-16h with extended CF8 decoding
+  enabled, where it reaches register 0xf10). In permissive mode the
+  unhandled-offset write path then writes the aliased register
+  directly, bypassing the BAR, ROM BAR, command register and power
+  management filters that still apply in permissive mode.
+- on other PCI segments the request goes through MMCONFIG, where
+  pci_mmcfg_read()/pci_mmcfg_write() add the negative offset to the
+  device's ECAM mapping and access memory outside of it.
+
+Reject offsets that are negative or do not fit into the 4 KiB
+extended configuration space.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/xen-pciback/conf_space.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/xen/xen-pciback/conf_space.c b/drivers/xen/xen-pciback/conf_space.c
+index d47eee6c5..ca23d18a3 100644
+--- a/drivers/xen/xen-pciback/conf_space.c
++++ b/drivers/xen/xen-pciback/conf_space.c
+@@ -106,8 +106,9 @@ static inline u32 get_mask(int size)
+ 
+ static inline int valid_request(int offset, int size)
+ {
+-	/* Validate request (no un-aligned requests) */
+-	if ((size == 1 || size == 2 || size == 4) && (offset % size) == 0)
++	/* Validate request (no un-aligned or out-of-range requests) */
++	if ((size == 1 || size == 2 || size == 4) && (offset % size) == 0 &&
++	    offset >= 0 && offset <= PCI_CFG_SPACE_EXP_SIZE - size)
+ 		return 1;
+ 	return 0;
+ }
+-- 
+2.43.0
+

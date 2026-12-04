@@ -1,0 +1,335 @@
+From b905336d1c74f45db5d6eb77b830a3bb0c7e36dc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:30:50 +0000
+Subject: [PATCH] fix(sdwdate-gui): replace root /run/qubes-rpc symlink with
+ unprivileged relay and fix postinst tmpfiles
+
+- Replace the root-created '/run/qubes-rpc/sdwdate-gui.Connect ->
+  /run/user/UID/sdwdate-gui/sdwdate-gui-server.socket' symlink with an
+  unprivileged /etc/qubes-rpc/sdwdate-gui.Connect RPC relay that walks
+  /run/user/UID/sdwdate-gui with O_DIRECTORY | O_NOFOLLOW, verifies socket
+  type and ownership, and accepts all valid Qubes VM names
+  (^[A-Za-z][A-Za-z0-9_.-]{0,30}$).
+- Update sdwdate-gui.ConnectCheck to verify non-symlink socket presence in
+  /run/user/UID/sdwdate-gui dynamically.
+- Set SocketUser=%i, SocketGroup=%i, SocketMode=0600, and RemoveOnStop=yes on
+  sdwdate-gui-qubes@.socket (without DirectoryMode=0700 so systemd-created
+  /run/user/%i/sdwdate-gui remains traversable by the user client), and drop
+  privileges to default_user with validated target_vm in
+  sdwdate-gui-qubes-proxy before invoking qrexec-client-vm.
+- Fix debian/sdwdate-gui.postinst to run systemd-tmpfiles on this package's
+  /usr/lib/tmpfiles.d/sdwdate-gui.conf rather than sdwdate.conf.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ debian/sdwdate-gui.postinst                   |   2 +-
+ etc/qubes-rpc/sdwdate-gui.Connect             | 122 ++++++++++++++++++
+ etc/qubes-rpc/sdwdate-gui.ConnectCheck        |  11 +-
+ .../systemd/system/sdwdate-gui-qubes@.socket  |   4 +
+ .../sdwdate-gui/sdwdate-gui-qubes-proxy       |  28 ++--
+ .../sdwdate-gui-qubes-proxy-helper            |  29 +----
+ 6 files changed, 152 insertions(+), 44 deletions(-)
+ create mode 100755 etc/qubes-rpc/sdwdate-gui.Connect
+
+diff --git a/debian/sdwdate-gui.postinst b/debian/sdwdate-gui.postinst
+index 88d482e..c4e220c 100755
+--- a/debian/sdwdate-gui.postinst
++++ b/debian/sdwdate-gui.postinst
+@@ -72,7 +72,7 @@ esac
+ ## In case this system is running systemd, we need to ensure that all
+ ## necessary tmpfiles (if any) are created before starting.
+ if [ -d /run/systemd/system ]; then
+-   systemd-tmpfiles --create /usr/lib/tmpfiles.d/sdwdate.conf >/dev/null || true
++   systemd-tmpfiles --create /usr/lib/tmpfiles.d/sdwdate-gui.conf >/dev/null || true
+ fi
+ 
+ true "INFO: debhelper beginning here."
+diff --git a/etc/qubes-rpc/sdwdate-gui.Connect b/etc/qubes-rpc/sdwdate-gui.Connect
+new file mode 100755
+index 0000000..19e1957
+--- /dev/null
++++ b/etc/qubes-rpc/sdwdate-gui.Connect
+@@ -0,0 +1,122 @@
++#!/usr/bin/python3 -su
++
++## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
++## See the file COPYING for copying conditions.
++
++"""
++Unprivileged qrexec endpoint for sdwdate-gui.Connect on the Whonix-Gateway.
++Executed by qrexec-agent as the target non-root user rather than via a
++root-resolved symlink in /run/qubes-rpc, avoiding root UNIX socket symlink
++traversal while relaying bidirectional stream I/O to sdwdate-gui-server.
++"""
++
++import os
++import re
++import selectors
++import socket
++import stat
++import sys
++
++
++REMOTE_DOMAIN_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,30}$")
++
++
++def open_verified_server_socket(uid: int) -> socket.socket:
++    """Connect to the owning user's sdwdate-gui-server socket without following symlinks."""
++    run_dir_str = f"/run/user/{uid}/sdwdate-gui"
++    parts = [part for part in run_dir_str.split("/") if part]
++    dir_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
++    try:
++        for comp in parts:
++            next_fd = os.open(
++                comp,
++                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
++                dir_fd=dir_fd,
++            )
++            os.close(dir_fd)
++            dir_fd = next_fd
++
++        dir_st = os.fstat(dir_fd)
++        if dir_st.st_uid != uid or (stat.S_IMODE(dir_st.st_mode) & 0o022) != 0:
++            raise PermissionError("Insecure sdwdate-gui runtime directory")
++
++        sock_st = os.stat(
++            "sdwdate-gui-server.socket", dir_fd=dir_fd, follow_symlinks=False
++        )
++        if not stat.S_ISSOCK(sock_st.st_mode) or sock_st.st_uid != uid:
++            raise PermissionError("Target is not an owned UNIX socket")
++
++        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
++        try:
++            sock.connect(f"/proc/self/fd/{dir_fd}/sdwdate-gui-server.socket")
++        except BaseException:
++            sock.close()
++            raise
++        return sock
++    finally:
++        os.close(dir_fd)
++
++
++def main() -> int:
++    uid = os.geteuid()
++    if uid == 0 or os.getuid() != uid:
++        return 1
++
++    remote_domain = os.environ.get("QREXEC_REMOTE_DOMAIN", "")
++    if not REMOTE_DOMAIN_RE.match(remote_domain):
++        return 1
++
++    try:
++        sock = open_verified_server_socket(uid)
++    except OSError:
++        return 1
++
++    with sock:
++        header = f"sdwdate-gui.Connect {remote_domain}\x00".encode("ascii")
++        sock.sendall(header)
++
++        stdin_fd = sys.stdin.fileno()
++        stdout_fd = sys.stdout.fileno()
++        os.set_blocking(stdin_fd, False)
++        sock.setblocking(False)
++
++        sel = selectors.DefaultSelector()
++        sel.register(stdin_fd, selectors.EVENT_READ, "stdin")
++        sel.register(sock, selectors.EVENT_READ, "sock")
++        stdin_open = True
++
++        while True:
++            for key, _ in sel.select():
++                if key.data == "stdin":
++                    data = os.read(stdin_fd, 4096)
++                    if not data:
++                        sel.unregister(stdin_fd)
++                        stdin_open = False
++                        try:
++                            sock.shutdown(socket.SHUT_WR)
++                        except OSError:
++                            pass
++                    else:
++                        sock.setblocking(True)
++                        sock.sendall(data)
++                        sock.setblocking(False)
++                else:
++                    try:
++                        data = sock.recv(4096)
++                    except BlockingIOError:
++                        continue
++                    if not data:
++                        sel.close()
++                        return 0
++                    view = memoryview(data)
++                    while view:
++                        written = os.write(stdout_fd, view)
++                        view = view[written:]
++            if not stdin_open and not sel.get_map():
++                break
++        sel.close()
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/etc/qubes-rpc/sdwdate-gui.ConnectCheck b/etc/qubes-rpc/sdwdate-gui.ConnectCheck
+index 028f89b..38be550 100755
+--- a/etc/qubes-rpc/sdwdate-gui.ConnectCheck
++++ b/etc/qubes-rpc/sdwdate-gui.ConnectCheck
+@@ -35,16 +35,19 @@ exithandler() {
+ }
+ trap exithandler EXIT
+ 
++uid="$(id -u)" || exit 1
++sdwdate_gui_tmp_dir="/run/user/${uid}/sdwdate-gui"
++server_sock_path="${sdwdate_gui_tmp_dir}/sdwdate-gui-server.socket"
++
+ if [ "$(/usr/libexec/sdwdate-gui/sdwdate-gui-config-read 'disable')" != 'false' ] \
+   || [ "$(/usr/libexec/sdwdate-gui/sdwdate-gui-config-read 'run_server_in_qubes')" != 'true' ]; then
+   exit 1
+ fi
+ 
+ while true; do
+-  ## See if the socket for sdwdate-gui-server exists or not. We could use
+-  ## inotifywait here but this is a very lightweight check and inotifywait
+-  ## consumes limited file watcher resources.
+-  if [ -S '/run/qubes-rpc/sdwdate-gui.Connect' ]; then
++  ## See if the socket for sdwdate-gui-server exists or not (rejecting symlinks).
++  if { [ ! -L "${sdwdate_gui_tmp_dir}" ] && [ ! -L "${server_sock_path}" ] && [ -S "${server_sock_path}" ]; } \
++    || { [ ! -L '/run/qubes-rpc/sdwdate-gui.Connect' ] && [ -S '/run/qubes-rpc/sdwdate-gui.Connect' ]; }; then
+     ## Endpoint is ready.
+     exit 0
+   fi
+diff --git a/usr/lib/systemd/system/sdwdate-gui-qubes@.socket b/usr/lib/systemd/system/sdwdate-gui-qubes@.socket
+index 83478ff..b0d2457 100644
+--- a/usr/lib/systemd/system/sdwdate-gui-qubes@.socket
++++ b/usr/lib/systemd/system/sdwdate-gui-qubes@.socket
+@@ -17,6 +17,10 @@ Conflicts=shutdown.target
+ 
+ [Socket]
+ ListenStream=/run/user/%i/sdwdate-gui/sdwdate-gui-server.socket
++SocketUser=%i
++SocketGroup=%i
++SocketMode=0600
++RemoveOnStop=yes
+ Accept=yes
+ 
+ [Install]
+diff --git a/usr/libexec/sdwdate-gui/sdwdate-gui-qubes-proxy b/usr/libexec/sdwdate-gui/sdwdate-gui-qubes-proxy
+index 5c630f3..8afeace 100755
+--- a/usr/libexec/sdwdate-gui/sdwdate-gui-qubes-proxy
++++ b/usr/libexec/sdwdate-gui/sdwdate-gui-qubes-proxy
+@@ -4,18 +4,6 @@
+ ## See the file COPYING for copying conditions.
+ 
+ ## This script runs on the workstation and is systemd socket-activated.
+-## systemd will create a socket at
+-## /run/user/UID/sdwdate-gui/sdwdate-gui-server.socket. When that socket is
+-## connected to, this script will run, and its stdio streams will be connected
+-## to the socket.
+-##
+-## The script repeatedly calls sdwdate-gui.ConnectCheck once a second to see
+-## if it is possible to call sdwdate-gui.Connect yet. If it receives a 'y', it
+-## calls sdwdate-gui.Connect, which will pass all socket I/O from the systemd
+-## socket to the gateway sdwdate-gui-server instance. If it receives an 'n',
+-## it waits a second and then checks for the server again. If it receives
+-## anything other than a 'y' or 'n' (such as the special value 'q' for
+-## "quit"), it gives up entirely.
+ 
+ #set -x
+ set -o errexit
+@@ -40,6 +28,18 @@ exit_handler() {
+ trap exit_handler EXIT
+ 
+ target_vm="$(/usr/libexec/sdwdate-gui/sdwdate-gui-config-read 'gateway')" || exit 1
++if ! [[ "${target_vm}" =~ ^[A-Za-z][A-Za-z0-9_.-]{0,30}$ ]]; then
++  exit 1
++fi
++
++qrexec_cmd=(qrexec-client-vm)
++if [ "$(id -u)" -eq 0 ]; then
++  default_user="$(qubesdb-read /default-user)" || exit 1
++  if ! [[ "${default_user}" =~ ^[A-Za-z_][A-Za-z0-9_.-]{0,31}$ ]]; then
++    exit 1
++  fi
++  qrexec_cmd=(runuser -u "${default_user}" -- qrexec-client-vm)
++fi
+ 
+ "${systemd_notify[@]}" --ready
+ 
+@@ -47,7 +47,7 @@ connect_check_rslt="$(
+   ## We redirect a blank string into this qrexec-client-vm invocation's
+   ## stdin, because otherwise it will eat the script's stdin up to this
+   ## point, preventing some data from reaching the server.
+-  qrexec-client-vm "${target_vm}" sdwdate-gui.ConnectCheck <<< "" 2>/dev/null
++  "${qrexec_cmd[@]}" "${target_vm}" sdwdate-gui.ConnectCheck <<< "" 2>/dev/null
+ )" || connect_check_rslt='q'
+ 
+ if [ "${connect_check_rslt}" != 'y' ]; then
+@@ -61,4 +61,4 @@ if [ "${connect_check_rslt}" != 'y' ]; then
+   exit 0
+ fi
+ 
+-qrexec-client-vm "${target_vm}" sdwdate-gui.Connect || true
++"${qrexec_cmd[@]}" "${target_vm}" sdwdate-gui.Connect || true
+diff --git a/usr/libexec/sdwdate-gui/sdwdate-gui-qubes-proxy-helper b/usr/libexec/sdwdate-gui/sdwdate-gui-qubes-proxy-helper
+index dad92c9..2659e5d 100755
+--- a/usr/libexec/sdwdate-gui/sdwdate-gui-qubes-proxy-helper
++++ b/usr/libexec/sdwdate-gui/sdwdate-gui-qubes-proxy-helper
+@@ -5,9 +5,8 @@
+ 
+ ## This script runs on both the gateway and workstation.
+ ##
+-## On the gateway, it waits for sdwdate-gui-server to start for the default
+-## user, and symlinks its socket to the sdwdate-gui.Connect qrexec endpoint so
+-## that the workstation can communicate with it.
++## On the gateway, /etc/qubes-rpc/sdwdate-gui.Connect connects directly as the
++## unprivileged user without needing a root-created symlink in /run/qubes-rpc.
+ ##
+ ## On the workstation, it drops a flag file that makes systemd enable the
+ ## sdwdate-gui-qubes@.socket units, enabling sdwdate-gui-client to communicate
+@@ -21,9 +20,6 @@ shopt -s inherit_errexit
+ shopt -s shift_verbose
+ export LC_ALL=C
+ 
+-# shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/light_sleep.bsh
+-source "${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/light_sleep.bsh"
+-
+ exithandler() {
+   local exit_code="$?"
+   if [ "${exit_code}" != '0' ]; then
+@@ -33,29 +29,12 @@ exithandler() {
+ trap exithandler EXIT
+ 
+ qubes_server_permitted="$(/usr/libexec/sdwdate-gui/sdwdate-gui-config-read 'run_server_in_qubes')" || exit 1
+-default_user="$(qubesdb-read /default-user)" || exit 1
+-default_user_uid="$(id -u "${default_user}")" || exit 1
+-server_sock_path="/run/user/${default_user_uid}/sdwdate-gui/sdwdate-gui-server.socket"
+ 
+ if [ "${qubes_server_permitted}" != 'true' ]; then
+   true "INFO: $0: Running on Qubes, but not supposed to run server in this VM. Enabling server proxy and exiting, ok."
+   touch -- /run/sdwdate-gui-qubes-should-proxy
+   exit 0
+ else
+-  server_disabled="$(/usr/libexec/sdwdate-gui/sdwdate-gui-config-read 'disable')" || exit 1
+-  if [ "${server_disabled}" = 'true' ]; then
+-    true "INFO: $0: Running on Qubes, but server disabled. Exiting, ok."
+-    exit 0
+-  fi
+-  true "INFO: $0: Running on Qubes, and server enabled."
+-  while true; do
+-    light_sleep 1
+-    true "INFO: $0: Check if '${server_sock_path}' socket file already exists..."
+-    if [ -S "${server_sock_path}" ]; then
+-      true "INFO: $0: socket file '${server_sock_path}' exists: yes"
+-      ln -s --force -- "${server_sock_path}" '/run/qubes-rpc/sdwdate-gui.Connect'
+-      break
+-    fi
+-    true "INFO: $0: socket file '${server_sock_path}' exists: no"
+-  done
++  rm -f -- '/run/qubes-rpc/sdwdate-gui.Connect'
++  true "INFO: $0: Running on Qubes with server permitted; /etc/qubes-rpc/sdwdate-gui.Connect handles incoming connections."
+ fi
+-- 
+2.43.0
+

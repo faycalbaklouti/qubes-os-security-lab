@@ -1,0 +1,96 @@
+From a316444514c2497fa4a3ca413ccb6582a0118201 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:54:52 +0000
+Subject: [PATCH] fix(firewall): enforce IPv6 non-TCP egress filter on
+ workstation and scope gateway external rules
+
+- Replace IPv4-only 'ip protocol != tcp' in whonix-workstation-firewall
+  output chain with 'meta l4proto != tcp' after permitting link-local
+  ICMPv6 Neighbor Discovery, preventing non-TCP IPv6 protocols (UDP,
+  ICMPv6 echo, SCTP, raw) from bypassing the workstation protocol filter
+  and matching the trailing 'counter accept' rule.
+- Use 'meta l4proto tcp' for the workstation input TCP reset rule and
+  support native IPv6 destinations in outgoing_allow_ip_list without
+  failing 'nft --check'.
+- Add missing 'iifname "${ext_if_item}"' scoping to EXTERNAL_UDP_OPEN_PORTS
+  and EXTERNAL_OPEN_ALL in nft_input_rules_gateway so external port rules
+  are not opened on internal workstation vif*/eth1 interfaces.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/bin/whonix-workstation-firewall         | 16 +++++++++++-----
+ usr/libexec/whonix-firewall/firewall-common |  4 ++--
+ 2 files changed, 13 insertions(+), 7 deletions(-)
+
+diff --git a/usr/bin/whonix-workstation-firewall b/usr/bin/whonix-workstation-firewall
+index f140ac3..31b9374 100755
+--- a/usr/bin/whonix-workstation-firewall
++++ b/usr/bin/whonix-workstation-firewall
+@@ -229,7 +229,7 @@ nft_input_defaults() {
+ 
+   ## Required for Control Port Filter Proxy Connection.
+   ## https://forums.whonix.org/t/fix-whonix-ws-firewall/19285
+-  ${nftables_cmd} add rule inet filter input ip protocol tcp counter reject with tcp reset
++  ${nftables_cmd} add rule inet filter input meta l4proto tcp counter reject with tcp reset
+ 
+   ## Reject anything not explicitly allowed above.
+   ${nftables_cmd} add rule inet filter input counter reject
+@@ -269,6 +269,9 @@ nft_output() {
+   ## otherwise breaks applications such as konsole and kwrite.
+   ${nftables_cmd} add rule inet filter output oifname "lo" counter accept
+ 
++  # Accept ICMPv6 neighbor discovery.
++  ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect }" counter accept
++
+   ## Allow outgoing traffic on VPN interface,
+   ## if TUNNEL_FIREWALL_ENABLE mode is enabled.
+   ## DISABLED BY DEFAULT.
+@@ -393,7 +396,7 @@ nft_output() {
+     if [ "${firewall_allow_udp}" = "true" ]; then
+       true "Allowing UDP."
+     else
+-      ${nftables_cmd} add rule inet filter output ip protocol != tcp counter reject
++      ${nftables_cmd} add rule inet filter output meta l4proto != tcp counter reject
+     fi
+ 
+     if [ "${firewall_mode_detected}" = "timesync-fail-closed" ]; then
+@@ -426,9 +429,12 @@ nft_output() {
+         local outgoing_allow_ip_item
+         for outgoing_allow_ip_item in ${outgoing_allow_ip_list}; do
+           true "firewall_mode_detected is ${firewall_mode_detected} and outgoing_allow_ip_list is set, allowing IP: ${outgoing_allow_ip_item}"
+-          ${nftables_cmd} add rule inet filter output ip protocol tcp ip daddr "${outgoing_allow_ip_item}" counter accept
+-          ${nftables_cmd} add rule inet filter output ip6 nexthdr tcp ip6 daddr "::ffff:${outgoing_allow_ip_item}" counter accept
+-          ## TODO: IPv6 test
++          if [[ "${outgoing_allow_ip_item}" == *:* ]]; then
++            ${nftables_cmd} add rule inet filter output meta l4proto tcp ip6 daddr "${outgoing_allow_ip_item}" counter accept
++          else
++            ${nftables_cmd} add rule inet filter output meta l4proto tcp ip daddr "${outgoing_allow_ip_item}" counter accept
++            ${nftables_cmd} add rule inet filter output meta l4proto tcp ip6 daddr "::ffff:${outgoing_allow_ip_item}" counter accept
++          fi
+         done
+       fi
+     fi
+diff --git a/usr/libexec/whonix-firewall/firewall-common b/usr/libexec/whonix-firewall/firewall-common
+index 9612801..a40a762 100755
+--- a/usr/libexec/whonix-firewall/firewall-common
++++ b/usr/libexec/whonix-firewall/firewall-common
+@@ -449,14 +449,14 @@ nft_input_rules_gateway() {
+       output_cmd "INFO: Opening External UDP port(s): $(output_trim "${EXTERNAL_UDP_OPEN_PORTS:-"NONE"}")"
+     fi
+     for local_udp_port_to_open in ${EXTERNAL_UDP_OPEN_PORTS}; do
+-      ${nftables_cmd} add rule inet filter input udp dport "${local_udp_port_to_open}" counter accept
++      ${nftables_cmd} add rule inet filter input iifname "${ext_if_item}" udp dport "${local_udp_port_to_open}" counter accept
+     done
+ 
+     if [ "${EXTERNAL_OPEN_ALL}" = "true" ]; then
+       if [ "${info_enabled}" = "1" ]; then
+         output_cmd "INFO: EXTERNAL_OPEN_ALL='true', opening all External ports"
+       fi
+-      ${nftables_cmd} add rule inet filter input counter accept
++      ${nftables_cmd} add rule inet filter input iifname "${ext_if_item}" counter accept
+     fi
+   done
+ 
+-- 
+2.43.0
+

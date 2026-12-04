@@ -1,0 +1,63 @@
+From c1cb201be6cb7a18d0e63b18f354547db6c54469 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:05:46 +0000
+Subject: [PATCH 01/15] amd-vi: use requestor ID when allocating MSI/HPET IRTEs
+
+update_intremap_entry_from_msi_msg() acquires the per-device interrupt
+remapping lock, looks up the IRTE, and frees IRTEs using req_id
+(get_dma_requestor_id(iommu->seg, bdf)), but passes the raw bdf to
+alloc_intremap_entry().
+
+When ACPI IVRS maps a PCI device via an alias entry (such as a device
+behind a PCIe-to-PCI bridge or an aliased PCIe function where
+req_id != bdf) and per-device interrupt remapping tables are enabled
+(the default), add_ivrs_mapping_entry() allocates intremap_table and
+intremap_inuse only on ivrs_mappings[req_id], leaving
+ivrs_mappings[bdf].intremap_table and intremap_inuse NULL. Enabling MSI
+or MSI-X on the aliased device then dereferences NULL inside
+alloc_intremap_entry().
+
+Pass req_id to alloc_intremap_entry() in
+update_intremap_entry_from_msi_msg(), and likewise resolve req_id via
+get_dma_requestor_id() in amd_setup_hpet_msi().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/drivers/passthrough/amd/iommu_intr.c | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/xen/drivers/passthrough/amd/iommu_intr.c b/xen/drivers/passthrough/amd/iommu_intr.c
+index b7211339..4fcb9c4e 100644
+--- a/xen/drivers/passthrough/amd/iommu_intr.c
++++ b/xen/drivers/passthrough/amd/iommu_intr.c
+@@ -454,7 +454,7 @@ static int update_intremap_entry_from_msi_msg(
+     if ( offset >= INTREMAP_MAX_ENTRIES )
+     {
+         ASSERT(nr);
+-        offset = alloc_intremap_entry(iommu, bdf, nr);
++        offset = alloc_intremap_entry(iommu, req_id, nr);
+         if ( offset >= INTREMAP_MAX_ENTRIES )
+         {
+             spin_unlock_irqrestore(lock, flags);
+@@ -701,10 +701,15 @@ int __init cf_check amd_setup_hpet_msi(struct msi_desc *msi_desc)
+     if ( !iommu )
+         return -ENXIO;
+ 
+-    lock = get_intremap_lock(hpet_sbdf.seg, hpet_sbdf.bdf);
+-    spin_lock_irqsave(lock, flags);
++    {
++        unsigned int req_id = get_dma_requestor_id(hpet_sbdf.seg,
++                                                   hpet_sbdf.bdf);
+ 
+-    msi_desc->remap_index = alloc_intremap_entry(iommu, hpet_sbdf.bdf, 1);
++        lock = get_intremap_lock(hpet_sbdf.seg, req_id);
++        spin_lock_irqsave(lock, flags);
++
++        msi_desc->remap_index = alloc_intremap_entry(iommu, req_id, 1);
++    }
+     if ( msi_desc->remap_index >= INTREMAP_MAX_ENTRIES )
+     {
+         msi_desc->remap_index = -1;
+-- 
+2.43.0
+

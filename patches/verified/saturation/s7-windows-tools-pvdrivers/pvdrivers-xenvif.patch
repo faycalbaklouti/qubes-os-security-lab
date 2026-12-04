@@ -1,0 +1,176 @@
+From b3c762a62b819340b92559dcfbc66dc4d883b893 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:32:07 +0000
+Subject: [PATCH 1/2] receiver: check the responses from the backend
+
+ReceiverRingPoll() used the offset and status of each response as the
+offset and length of the received data without checking them, although
+each receive buffer is a single page and the backend can set offset up
+to 65535 and status up to 32767. ReceiverRingPullup(), and later the
+network stack through the packet's MDL, then read memory past the end
+of the page. In release builds ReceiverRingPoll() also dereferenced a
+NULL fragment when the backend put a response in a slot without a
+request, and processed however many responses the backend claimed to
+have produced.
+
+Drop packets whose data does not lie within the granted page, reading
+offset and status only once because the backend can change them at any
+time. Ignore responses in slots without a request, and don't process a
+batch that holds more responses than the ring has slots. Linux netfront
+makes the same checks (rx->offset + rx->status > XEN_PAGE_SIZE,
+RING_RESPONSE_PROD_OVERFLOW, RING_COPY_RESPONSE).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/xenvif/receiver.c | 43 +++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 35 insertions(+), 8 deletions(-)
+
+diff --git a/src/xenvif/receiver.c b/src/xenvif/receiver.c
+index fcd91ab..e1e5045 100644
+--- a/src/xenvif/receiver.c
++++ b/src/xenvif/receiver.c
+@@ -2082,6 +2082,15 @@ ReceiverRingPoll(
+             break;
+         }
+ 
++        // The backend cannot have produced more responses than there are
++        // slots in the ring: don't process any of them if it claims to.
++        if (rsp_prod - rsp_cons > RING_SIZE(&Ring->Front)) {
++            FrontendIncrementStatistic(Frontend,
++                                       XENVIF_RECEIVER_BACKEND_ERRORS,
++                                       1);
++            break;
++        }
++
+         while (rsp_cons != rsp_prod) {
+             netif_rx_response_t         *rsp;
+             uint16_t                    id;
+@@ -2103,7 +2112,13 @@ ReceiverRingPoll(
+             Fragment = Ring->Pending[id];
+             Ring->Pending[id] = NULL;
+ 
+-            ASSERT(Fragment != NULL);
++            // a response in a slot that has no request
++            if (Fragment == NULL) {
++                FrontendIncrementStatistic(Frontend,
++                                           XENVIF_RECEIVER_BACKEND_ERRORS,
++                                           1);
++                continue;
++            }
+ 
+             Mdl = Fragment->Context;
+             Fragment->Context = NULL;
+@@ -2168,7 +2183,9 @@ ReceiverRingPoll(
+ 
+                 Extra = (extra->flags & XEN_NETIF_EXTRA_FLAG_MORE) ? TRUE : FALSE;
+             } else {
+-                PUCHAR  BaseVa;
++                PUCHAR      BaseVa;
++                uint16_t    offset;
++                int16_t     status;
+ 
+                 ASSERT3U(rsp->id, ==, id);
+ 
+@@ -2176,15 +2193,25 @@ ReceiverRingPoll(
+                 BaseVa = Mdl->MappedSystemVa;
+                 ASSERT(BaseVa != NULL);
+ 
+-                Mdl->ByteOffset = rsp->offset;
++                // The backend can change the response at any time, so read
++                // it once. The data must lie within the page that was granted.
++                offset = *(volatile uint16_t *)&rsp->offset;
++                status = *(volatile int16_t *)&rsp->status;
+ 
+-                BaseVa += rsp->offset;
+-                Mdl->MappedSystemVa = BaseVa;
++                if (status < 0 ||
++                    offset >= PAGE_SIZE ||
++                    offset + status > PAGE_SIZE) {
++                    Error = TRUE;
++                    offset = 0;
++                    status = 0;
++                }
+ 
+-                Mdl->ByteCount = rsp->status;
++                Mdl->ByteOffset = offset;
+ 
+-                if (rsp->status < 0)
+-                    Error = TRUE;
++                BaseVa += offset;
++                Mdl->MappedSystemVa = BaseVa;
++
++                Mdl->ByteCount = status;
+ 
+                 if (Packet == NULL) {   // SOP
+                     Packet = CONTAINING_RECORD(Mdl, XENVIF_RECEIVER_PACKET, Mdl);
+-- 
+2.43.0
+
+
+From 0dcefef2c104cdaa21a0794c1f32e010a06f43e8 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:32:22 +0000
+Subject: [PATCH 2/2] transmitter: check the responses from the backend
+
+TransmitterRingPoll() used the id of each response, which the backend
+can set to any 16-bit value, as an index into Ring->Pending, which has
+XENVIF_TRANSMITTER_MAXIMUM_FRAGMENT_ID + 1 (1024) entries. In release
+builds the ASSERT3U() is empty, so a bad id read a pointer from up to
+about 500 KiB past the array, wrote NULL there, and treated the pointer
+it read, if not NULL, as a fragment. It also processed however many
+responses the backend claimed to have produced.
+
+Read the id once, because the backend can change it at any time, and
+ignore responses with an id that can't belong to a request. Don't
+process a batch that holds more responses than the ring has slots.
+Linux netfront makes the same checks ("Response has incorrect id",
+RING_RESPONSE_PROD_OVERFLOW, RING_COPY_RESPONSE).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/xenvif/transmitter.c | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/src/xenvif/transmitter.c b/src/xenvif/transmitter.c
+index b78a090..633f1a5 100644
+--- a/src/xenvif/transmitter.c
++++ b/src/xenvif/transmitter.c
+@@ -2499,6 +2499,15 @@ TransmitterRingPoll(
+             break;
+         }
+ 
++        // The backend cannot have produced more responses than there are
++        // slots in the ring: don't process any of them if it claims to.
++        if (rsp_prod - rsp_cons > RING_SIZE(&Ring->Front)) {
++            FrontendIncrementStatistic(Frontend,
++                                       XENVIF_TRANSMITTER_BACKEND_ERRORS,
++                                       1);
++            break;
++        }
++
+         Extra = 0;
+         while (rsp_cons != rsp_prod) {
+             netif_tx_response_t             *rsp;
+@@ -2521,9 +2530,17 @@ TransmitterRingPoll(
+ 
+             ASSERT3U(Extra, ==, 0);
+ 
+-            id = rsp->id;
++            // The backend can change the response at any time, so read the
++            // id once, and check it before using it as an index.
++            id = *(volatile uint16_t *)&rsp->id;
++
++            if (id > XENVIF_TRANSMITTER_MAXIMUM_FRAGMENT_ID) {
++                FrontendIncrementStatistic(Frontend,
++                                           XENVIF_TRANSMITTER_BACKEND_ERRORS,
++                                           1);
++                continue;
++            }
+ 
+-            ASSERT3U(id, <=, XENVIF_TRANSMITTER_MAXIMUM_FRAGMENT_ID);
+             Fragment = Ring->Pending[id];
+             Ring->Pending[id] = NULL;
+ 
+-- 
+2.43.0
+

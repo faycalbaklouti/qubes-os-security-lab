@@ -1,0 +1,191 @@
+From b9fe473a046e0ffbe30af96ca1551cbddcde8fa2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:04:04 +0000
+Subject: [PATCH 1/2] firewall: harden resolv.conf DNS parsing and close
+ sd_notify socket
+
+- Handle missing /etc/resolv.conf, tab or multiple-space separators, inline
+  comments, and IPv6 interface zone IDs (e.g. fe80::1%eth0 from RDNSS) in
+  dns_addresses() by validating addresses with ipaddress.ip_address() so
+  malformed or scoped entries cannot break nft ruleset loading or cause
+  handle_addr() fallback drop rules to fail open.
+- Ignore empty NOTIFY_SOCKET values and close the AF_UNIX datagram socket
+  in sd_notify().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesagent/firewall.py | 36 ++++++++++++++++++++++--------------
+ 1 file changed, 22 insertions(+), 14 deletions(-)
+
+diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
+index ed37f63d..899a62b0 100755
+--- a/qubesagent/firewall.py
++++ b/qubesagent/firewall.py
+@@ -57,16 +57,16 @@ class FirewallWorker(object):
+     def sd_notify(self, state):
+         """Send notification to systemd, if available"""
+         # based on sdnotify python module
+-        if 'NOTIFY_SOCKET' not in os.environ:
++        addr = os.environ.get('NOTIFY_SOCKET')
++        if not addr:
+             return
+-        addr = os.environ['NOTIFY_SOCKET']
+         if addr[0] == '@':
+             addr = '\0' + addr[1:]
+         try:
+-            sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+-            sock.connect(addr)
+-            sock.sendall(state.encode())
+-        except:
++            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
++                sock.connect(addr)
++                sock.sendall(state.encode())
++        except Exception:
+             # generally ignore error on systemd notification
+             pass
+ 
+@@ -434,14 +434,22 @@ class FirewallWorker(object):
+ 
+     @staticmethod
+     def dns_addresses(family=None):
+-        with open('/etc/resolv.conf') as resolv:
+-            for line in resolv.readlines():
+-                line = line.strip()
+-                if line.startswith('nameserver'):
+-                    if line.count('.') == 3 and (family or 4) == 4:
+-                        yield line.split(' ')[1]
+-                    elif line.count(':') and (family or 6) == 6:
+-                        yield line.split(' ')[1]
++        try:
++            with open('/etc/resolv.conf') as resolv:
++                lines = resolv.readlines()
++        except FileNotFoundError:
++            return
++        for line in lines:
++            parts = line.split('#', 1)[0].split(';', 1)[0].split()
++            if len(parts) < 2 or parts[0] != 'nameserver':
++                continue
++            raw_addr = parts[1].split('%', 1)[0]
++            try:
++                ip_addr = ipaddress.ip_address(raw_addr)
++            except ValueError:
++                continue
++            if (family or ip_addr.version) == ip_addr.version:
++                yield str(ip_addr)
+ 
+     def main(self):
+         self.terminate_requested = False
+-- 
+2.43.0
+
+
+From 8bb780efe87722b134d1d8d3a79a70daec221f0b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 16:43:12 +0000
+Subject: [PATCH 2/2] qfile-unpacker: reject target symlinks, traversal, and
+ foreign-owned dirs
+
+- Open ~/QubesIncoming with O_DIRECTORY (preserving user-owned ~/QubesIncoming
+  symlinks while still verifying ownership via fstat()) and open the target
+  directory with O_NOFOLLOW | O_DIRECTORY, validate QREXEC_REMOTE_DOMAIN
+  against ., .., and /, close directory FDs before fork(), and pass
+  UMOUNT_NOFOLLOW to umount2(.).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qfile-unpacker.c | 51 ++++++++++++++++++++++++++++++++------
+ 1 file changed, 44 insertions(+), 7 deletions(-)
+
+diff --git a/qubes-rpc/qfile-unpacker.c b/qubes-rpc/qfile-unpacker.c
+index a21c1a5a..2ca1dd8c 100644
+--- a/qubes-rpc/qfile-unpacker.c
++++ b/qubes-rpc/qfile-unpacker.c
+@@ -16,6 +16,7 @@
+ #include <limits.h>
+ #include <getopt.h>
+ #include <err.h>
++#include <stdbool.h>
+ 
+ #include <gui-fatal.h>
+ #include <libqubes-rpc-filecopy.h>
+@@ -183,25 +184,57 @@ int main(int argc, char ** argv)
+         }
+     }
+     home_dir = prepare_creds_return_dir(uid, caller_uid);
++    int incoming_dir_fd = -1;
++    int incoming_dir_parent_fd = -1;
++    bool free_incoming_dirs = false;
++    struct stat st_dir;
++
+     if (incoming_dir == NULL) {
+         remote_domain = getenv("QREXEC_REMOTE_DOMAIN");
+-        if (!remote_domain) {
+-            gui_fatal("Cannot get remote domain name");
++        if (!remote_domain || !remote_domain[0] ||
++                strcmp(remote_domain, ".") == 0 ||
++                strcmp(remote_domain, "..") == 0 ||
++                strchr(remote_domain, '/') != NULL) {
++            gui_fatal("Cannot get valid remote domain name");
+         }
+ 
+         if (asprintf(&incoming_dir_root, "%s/%s", home_dir, INCOMING_DIR_NAME) < 0) {
+             gui_fatal("Error allocating memory");
+         }
+-        // mkdir() failing is harmless.  If the directory doesn't exist after
+-        // the call, the subsequent chdir() will fail.
+         mkdir(incoming_dir_root, 0700);
++        incoming_dir_parent_fd = open(incoming_dir_root,
++                                      O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++        if (incoming_dir_parent_fd < 0)
++            gui_fatal("Failed to open directory %s", incoming_dir_root);
++        if (fstat(incoming_dir_parent_fd, &st_dir) < 0 ||
++                (caller_uid != 0 && st_dir.st_uid != uid))
++            gui_fatal("Target directory %s is not owned by UID %u",
++                      incoming_dir_root, (unsigned)uid);
++
+         if (asprintf(&incoming_dir, "%s/%s", incoming_dir_root, remote_domain) < 0)
+             gui_fatal("Error allocating memory");
+-        mkdir(incoming_dir, 0700);
++        free_incoming_dirs = true;
++        mkdirat(incoming_dir_parent_fd, remote_domain, 0700);
++        incoming_dir_fd = openat(incoming_dir_parent_fd, remote_domain,
++                                 O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
++        close(incoming_dir_parent_fd);
++        if (incoming_dir_fd < 0)
++            gui_fatal("Failed to open directory %s", incoming_dir);
++    } else {
++        incoming_dir_fd = open(incoming_dir,
++                               O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
++        if (incoming_dir_fd < 0)
++            gui_fatal("Failed to open directory %s", incoming_dir);
+     }
+ 
+-    if (chdir(incoming_dir))
++    if (fstat(incoming_dir_fd, &st_dir) < 0 || !S_ISDIR(st_dir.st_mode) ||
++            (caller_uid != 0 && st_dir.st_uid != uid))
++        gui_fatal("Target directory %s is not owned by UID %u",
++                  incoming_dir, (unsigned)uid);
++
++    if (fchdir(incoming_dir_fd))
+         gui_fatal("Error chdir to %s", incoming_dir);
++    close(incoming_dir_fd);
+ 
+     if (mount(".", ".", NULL, MS_BIND | MS_NODEV | MS_NOEXEC | MS_NOSUID, NULL) < 0)
+         gui_fatal("Failed to mount a directory %s", incoming_dir);
+@@ -234,8 +267,12 @@ int main(int argc, char ** argv)
+     if (waitpid(pid, &ret, 0) < 0) {
+         gui_fatal("Failed to wait for child process");
+     }
+-    if (umount2(".", MNT_DETACH) < 0)
++    if (umount2(".", MNT_DETACH | UMOUNT_NOFOLLOW) < 0)
+         gui_fatal("Cannot umount incoming directory");
++    if (free_incoming_dirs) {
++        free(incoming_dir);
++        free(incoming_dir_root);
++    }
+     if (!WIFEXITED(ret)) {
+         gui_fatal("Child process exited abnormally");
+     }
+-- 
+2.43.0
+

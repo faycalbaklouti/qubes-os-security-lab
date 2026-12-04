@@ -1,0 +1,88 @@
+From 9b241aff0bbb9500b7249dd1403c047c550dc9a1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:35:07 +0000
+Subject: [PATCH] fix: use collections.abc.Mapping and compatible arg_lookup
+ kwargs lookup for Python 3.13
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ _modules/qubes.py     |  4 ++--
+ _utils/qubes_utils.py | 20 ++++++++++++++++++--
+ 2 files changed, 20 insertions(+), 4 deletions(-)
+
+diff --git a/_modules/qubes.py b/_modules/qubes.py
+index 931e000..8ae4ee9 100644
+--- a/_modules/qubes.py
++++ b/_modules/qubes.py
+@@ -15,7 +15,7 @@ Misc Helper Functions
+ from __future__ import absolute_import
+ 
+ # Import python libs
+-import collections
++import collections.abc
+ import logging
+ 
+ # Enable logging
+@@ -47,7 +47,7 @@ def merge(target, source, create=False, allowed=None, append=False):
+         allowed = []
+ 
+     for key, value in source.items():
+-        if isinstance(value, collections.Mapping):
++        if isinstance(value, collections.abc.Mapping):
+             if key in target.keys() or create or key in allowed:
+                 replace = merge(
+                     target.get(key, {}),
+diff --git a/_utils/qubes_utils.py b/_utils/qubes_utils.py
+index 0dcf2b7..ed0ea79 100644
+--- a/_utils/qubes_utils.py
++++ b/_utils/qubes_utils.py
+@@ -17,12 +17,18 @@ from __future__ import absolute_import
+ # Import python libs
+ import argparse  # pylint: disable=E0598
+ import collections
++import collections.abc
++import inspect
+ import logging
+ 
+ from inspect import stack
+ 
+ # Salt libs
+ import salt.utils
++try:
++    import salt.utils.args
++except ImportError:
++    pass
+ 
+ # Enable logging
+ log = logging.getLogger(__name__)
+@@ -316,7 +322,17 @@ def get_fnargs(function, **kwargs):
+ 
+     :param function:
+     '''
+-    fnargs = salt.utils.arg_lookup(function).values()[1]
++    if hasattr(getattr(salt.utils, 'args', None), 'arg_lookup'):
++        fnargs = collections.OrderedDict(salt.utils.args.arg_lookup(function)['kwargs'])
++    elif hasattr(salt.utils, 'arg_lookup'):
++        fnargs = collections.OrderedDict(salt.utils.arg_lookup(function)['kwargs'])
++    else:
++        sig = inspect.signature(function)
++        fnargs = collections.OrderedDict(
++            (k, p.default)
++            for k, p in sig.parameters.items()
++            if p.default is not inspect.Parameter.empty
++        )
+     for key, value in kwargs.items():
+         if key in fnargs:
+             fnargs[key] = value
+@@ -387,7 +403,7 @@ def update(target, source, create=False, allowed=None, append=False):
+         allowed = []
+ 
+     for key, value in source.items():
+-        if isinstance(value, collections.Mapping):
++        if isinstance(value, collections.abc.Mapping):
+             if key in target.keys() or create or key in allowed:
+                 replace = update(
+                     target.get(key, {}),
+-- 
+2.43.0
+

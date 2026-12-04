@@ -1,0 +1,250 @@
+From 501b762e4b816fe2fc52a6e489015e2537b8cfda Mon Sep 17 00:00:00 2001
+From: Qubes Security Audit <audit@qubes-os.local>
+Date: Fri, 4 Dec 2026 13:21:57 +0000
+Subject: [PATCH] qubes.lua: distinguish dom0 from black qubes, fail closed,
+ and prefix unnamed windows
+
+- Give genuine dom0 windows a distinct light border/titlebar color
+  instead of '#000000' (which collided identically with black-labeled
+  qubes), treating both 'not found.' and 'no such atom on any window.'
+  from xprop as absent properties so dom0 windows keep dom0 styling
+  before the first qubes-guid starts.
+- Fail closed to red/#cc0000 and '[ERROR Reading VM name?!] ' when Qubes
+  X11 properties are malformed or inconsistent.
+- Call qubes.set_name(c) from qubes.manage(c) so windows mapped without
+  WM_NAME/_NET_WM_NAME still display '[vmname] '.
+- Fix capi.client.focus lookup in qubes.set_border_colour(c) and declare
+  local variables instead of leaking globals.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes.lua.in | 135 ++++++++++++++++++++++++++++++++++++++-------------
+ 1 file changed, 102 insertions(+), 33 deletions(-)
+
+diff --git a/qubes.lua.in b/qubes.lua.in
+index 15e0b45..0ccb49c 100644
+--- a/qubes.lua.in
++++ b/qubes.lua.in
+@@ -5,8 +5,11 @@
+ -- license: GPL-2+
+ ----------------------------------------------------------------------------
+ 
++local io = io
+ local math = math
+ local string = string
++local tonumber = tonumber
++local capi = { client = client }
+ 
+ local client = require('awful.client')
+ local color = require('gears.color')
+@@ -14,27 +17,44 @@ local gstring = require('gears.string')
+ 
+ local qubes = {}
+ 
++local DOM0_FOCUS_COLOR = '#dcdcdc'
++local DOM0_UNFOCUS_COLOR = '#a0a0a0'
++local FAILSAFE_RED_COLOR = '#cc0000'
++
++local LABEL_COLORS = {
++    ['1'] = '#cc0000', -- red
++    ['2'] = '#f57900', -- orange
++    ['3'] = '#edd400', -- yellow
++    ['4'] = '#73d216', -- green
++    ['5'] = '#555753', -- gray
++    ['6'] = '#3465a4', -- blue
++    ['7'] = '#75507b', -- purple
++    ['8'] = '#000000', -- black
++}
++
+ -- the following three functions are lifted from
+ --  /usr/lib64/python2.7/colorsys.py
+ 
+ -- XXX this belongs to /usr/share/awesome/lib/gears/colors.lua
+ 
+ local function rgb_to_hls(r, g, b)
+-    maxc = math.max(r, g, b)
+-    minc = math.min(r, g, b)
++    local maxc = math.max(r, g, b)
++    local minc = math.min(r, g, b)
+     -- XXX Can optimize (maxc+minc) and (maxc-minc)
+-    l = (minc+maxc)/2.0
++    local l = (minc+maxc)/2.0
+     if minc == maxc then
+         return 0.0, l, 0.0
+     end
++    local s
+     if l <= 0.5 then
+         s = (maxc-minc) / (maxc+minc)
+     else
+         s = (maxc-minc) / (2.0-maxc-minc)
+     end
+-    rc = (maxc-r) / (maxc-minc)
+-    gc = (maxc-g) / (maxc-minc)
+-    bc = (maxc-b) / (maxc-minc)
++    local rc = (maxc-r) / (maxc-minc)
++    local gc = (maxc-g) / (maxc-minc)
++    local bc = (maxc-b) / (maxc-minc)
++    local h
+     if r == maxc then
+         h = bc-gc
+     elseif g == maxc then
+@@ -64,12 +84,13 @@ local function hls_to_rgb(h, l, s)
+     if s == 0.0 then
+         return l, l, l
+     end
++    local m2
+     if l <= 0.5 then
+         m2 = l * (1.0+s)
+     else
+         m2 = l+s-(l*s)
+     end
+-    m1 = 2.0*l - m2
++    local m1 = 2.0*l - m2
+     return v(m1, m2, h+1/3), v(m1, m2, h), v(m1, m2, h-1/3)
+ end
+ 
+@@ -78,8 +99,8 @@ end
+ local function ensure_min_luminance(colour, minLuminance)
+     local r, g, b = color.parse_color(colour)
+ 
+-    h, l, s = rgb_to_hls(r, g, b)
+-    l = math.max(l,minLuminance)
++    local h, l, s = rgb_to_hls(r, g, b)
++    l = math.max(l, minLuminance)
+     r, g, b = hls_to_rgb(h, l, s)
+ 
+     return string.format('#%02x%02x%02x',
+@@ -89,7 +110,7 @@ end
+ local function shift_luminance(colour, factor)
+     local r, g, b = color.parse_color(colour)
+ 
+-    h, l, s = rgb_to_hls(r, g, b)
++    local h, l, s = rgb_to_hls(r, g, b)
+     l = math.max(math.min(l * factor, 1), 0)
+     r, g, b = hls_to_rgb(h, l, s)
+ 
+@@ -97,12 +118,15 @@ local function shift_luminance(colour, factor)
+         math.floor(r * 0xff), math.floor(g * 0xff), math.floor(b * 0xff))
+ end
+ 
+-local function color_dec2hex(dec_color,default)
+-    if dec_color == nil or dec_color == '' then 
+-        return default
+-    else
+-        return string.format("#%06x", dec_color)
++local function color_dec2hex(dec_color)
++    if dec_color == nil or dec_color == '' then
++        return nil
++    end
++    local num = tonumber(dec_color)
++    if num == nil or num < 0 or num > 0xffffff then
++        return nil
+     end
++    return string.format("#%06x", num)
+ end
+ 
+ local function pread(cmd)
+@@ -117,28 +141,72 @@ local function pread(cmd)
+ end
+ 
+ function qubes.manage(c)
+-    local data = pread('xprop -id ' .. c.window
+-        .. ' -notype _QUBES_VMNAME _QUBES_LABEL _QUBES_LABEL_COLOR')
+-
+-    --set some window properties for information
+-    c.qubes_vmname = string.match(data, '_QUBES_VMNAME = "(.+)"') or 'dom0'
+-    c.qubes_label = string.match(data, '_QUBES_LABEL = (%d+)') or '*'
+-    local qcolor = color_dec2hex(string.match(data, '_QUBES_LABEL_COLOR = (%d+)'), '#000000')
+-    c.qubes_label_color = qcolor
+-    c.qubes_prefix = '[' .. c.qubes_vmname .. '] '
+-
+-    --set the focus & unfocus colors for later usage
+-    local qcolor_focus = ensure_min_luminance(qcolor, 0.3)
+-    c.qubes_label_color_focus = qcolor_focus
+-    c.qubes_label_color_unfocus = shift_luminance(qcolor_focus, 0.6)
+-
+-    --set the initial border color
++    local win_id = tonumber(c.window)
++    local data = nil
++    if win_id ~= nil then
++        data = pread(string.format(
++            'xprop -id %d -notype _QUBES_VMNAME _QUBES_LABEL _QUBES_LABEL_COLOR',
++            win_id))
++    end
++
++    -- xprop says 'no such atom on any window.' until some client (qubes-guid)
++    -- has interned the atom, and 'not found.' afterwards: both mean absent
++    local function absent(prop)
++        return data ~= nil and (
++            string.find(data, prop .. ':  not found.', 1, true) ~= nil or
++            string.find(data, prop .. ':  no such atom on any window.', 1, true) ~= nil)
++    end
++    local no_vmname = absent('_QUBES_VMNAME')
++    local no_label = absent('_QUBES_LABEL')
++    local no_color = absent('_QUBES_LABEL_COLOR')
++
++    if no_vmname and no_label and no_color then
++        c.qubes_vmname = 'dom0'
++        c.qubes_label = '0'
++        c.qubes_label_color = DOM0_FOCUS_COLOR
++        c.qubes_prefix = '[dom0] '
++        c.qubes_label_color_focus = DOM0_FOCUS_COLOR
++        c.qubes_label_color_unfocus = DOM0_UNFOCUS_COLOR
++    else
++        local raw_vmname = data and string.match(data, '_QUBES_VMNAME = "([^"\r\n]+)"') or nil
++        if raw_vmname and string.match(raw_vmname, '^[A-Za-z][A-Za-z0-9_.-]*$') then
++            c.qubes_vmname = raw_vmname
++        else
++            c.qubes_vmname = 'ERROR Reading VM name?!'
++        end
++        local raw_label = data and string.match(data, '_QUBES_LABEL = (%d+)') or nil
++        c.qubes_label = raw_label or '*'
++
++        local qcolor = nil
++        if data and not no_color then
++            qcolor = color_dec2hex(string.match(data, '_QUBES_LABEL_COLOR = (%d+)'))
++        elseif raw_label and no_color then
++            qcolor = LABEL_COLORS[raw_label]
++        end
++        if qcolor == nil then
++            qcolor = FAILSAFE_RED_COLOR
++        end
++
++        c.qubes_label_color = qcolor
++        c.qubes_prefix = '[' .. c.qubes_vmname .. '] '
++
++        local qcolor_focus = ensure_min_luminance(qcolor, 0.3)
++        c.qubes_label_color_focus = qcolor_focus
++        c.qubes_label_color_unfocus = shift_luminance(qcolor_focus, 0.6)
++    end
++
++    --set the initial border color and prefix title immediately
+     qubes.set_border_colour(c)
++    qubes.set_name(c)
+ end
+ 
+ function qubes.set_border_colour(c)
+     --assume focus by default - it might not be set due to a racing condition in client.manage()
+-    if (client.focus.window == nil) or (c == client.focus) then
++    local focused = nil
++    if capi.client ~= nil then
++        focused = capi.client.focus
++    end
++    if (focused == nil) or (focused == c) then
+         c.border_color = qubes.get_colour_focus(c)
+     else
+         c.border_color = qubes.get_colour(c)
+@@ -162,8 +230,9 @@ end
+ function qubes.set_name(c)
+     if c.qubes_prefix == nil then
+         qubes.manage(c)
++        return
+     end
+-    name = c.name or ''
++    local name = c.name or ''
+     if not gstring.startswith(name, c.qubes_prefix) then
+         c.name = c.qubes_prefix .. name
+     end
+-- 
+2.43.0
+

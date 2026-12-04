@@ -1,0 +1,188 @@
+From 231d06da078267c4d0d70ade1ea51fde33933cd3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 17:20:05 +0000
+Subject: [PATCH 1/3] dom0-updates: reject invalid user/UID and limit values in
+ qfile-dom0-unpacker
+
+When getpwnam() returned NULL, prepare_creds_return_uid() called
+getpwuid(atoi(username)), which resolved any non-numeric or empty
+username to UID 0 (root). Similarly, UPDATES_MAX_BYTES and
+UPDATES_MAX_FILES used unchecked atoll(), wrapping negative values to
+large unsigned limits in set_size_limit().
+
+Parse numeric UIDs strictly with strtoul() and parse UPDATES_MAX_BYTES
+and UPDATES_MAX_FILES as non-negative unsigned integers with strtoull(),
+preserving 0 ("no limit" in libqubes-rpc-filecopy, used by
+qvm-backup-restore --ignore-size-limit) while rejecting negative,
+non-numeric, and out-of-range values.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ dom0-updates/qfile-dom0-unpacker.c | 51 ++++++++++++++++++++++++++----
+ 1 file changed, 45 insertions(+), 6 deletions(-)
+
+diff --git a/dom0-updates/qfile-dom0-unpacker.c b/dom0-updates/qfile-dom0-unpacker.c
+index 5b5dc07..a135bd9 100644
+--- a/dom0-updates/qfile-dom0-unpacker.c
++++ b/dom0-updates/qfile-dom0-unpacker.c
+@@ -19,14 +19,53 @@
+ #define min(a,b) ((a) < (b) ? (a) : (b))
+ #define max(a,b) ((a) > (b) ? (a) : (b))
+ 
++/* 0 means no limit, as in libqubes-rpc-filecopy; qvm-backup-restore
++ * --ignore-size-limit passes UPDATES_MAX_BYTES=0 and UPDATES_MAX_FILES=0 */
++static unsigned long long parse_limit_ull(const char *str, const char *name)
++{
++    char *endptr = NULL;
++    unsigned long long val;
++
++    if (!str || *str < '0' || *str > '9') {
++        fprintf(stderr, "Invalid %s value: %s\n", name, str ? str : "(null)");
++        exit(1);
++    }
++    errno = 0;
++    val = strtoull(str, &endptr, 10);
++    if (errno != 0 || !endptr || *endptr != '\0') {
++        fprintf(stderr, "Invalid %s value: %s\n", name, str);
++        exit(1);
++    }
++    return val;
++}
++
+ int prepare_creds_return_uid(const char *username)
+ {
+     struct passwd *pwd;
++    if (!username || !*username) {
++        fprintf(stderr, "Invalid empty username\n");
++        exit(1);
++    }
+     // First try name
++    errno = 0;
+     pwd = getpwnam(username);
+     if (!pwd) {
++        char *endptr = NULL;
++        unsigned long uid_val;
++
++        if (*username < '0' || *username > '9') {
++            fprintf(stderr, "Invalid user: %s\n", username);
++            exit(1);
++        }
++        errno = 0;
++        uid_val = strtoul(username, &endptr, 10);
++        if (errno != 0 || !endptr || *endptr != '\0' ||
++                (uid_t)uid_val != uid_val) {
++            fprintf(stderr, "Invalid UID: %s\n", username);
++            exit(1);
++        }
+         // Then try UID
+-        pwd = getpwuid(atoi(username));
++        pwd = getpwuid((uid_t)uid_val);
+         if (!pwd) {
+             perror("getpwuid");
+             exit(1);
+@@ -52,8 +91,8 @@ int main(int argc, char ** argv)
+     int uid;
+     int i;
+     char *var;
+-    long long files_limit = DEFAULT_MAX_UPDATES_FILES;
+-    long long bytes_limit = DEFAULT_MAX_UPDATES_BYTES;
++    unsigned long long files_limit = DEFAULT_MAX_UPDATES_FILES;
++    unsigned long long bytes_limit = DEFAULT_MAX_UPDATES_BYTES;
+ 
+     struct statvfs st;
+     long long root_free_space;
+@@ -83,15 +122,15 @@ int main(int argc, char ** argv)
+     if (statvfs(".", &st) == 0) {
+         // take a little margin with 90% of the free space
+         root_free_space = max(0, st.f_bfree * st.f_bsize * 0.90);
+-        bytes_limit = min(root_free_space, DEFAULT_MAX_UPDATES_BYTES);
++        bytes_limit = (unsigned long long)min(root_free_space, DEFAULT_MAX_UPDATES_BYTES);
+     } else {
+         perror("Failed to check free space");
+     }
+ 
+     if ((var=getenv("UPDATES_MAX_BYTES")))
+-        bytes_limit = atoll(var);
++        bytes_limit = parse_limit_ull(var, "UPDATES_MAX_BYTES");
+     if ((var=getenv("UPDATES_MAX_FILES")))
+-        files_limit = atoll(var);
++        files_limit = parse_limit_ull(var, "UPDATES_MAX_FILES");
+ 
+     set_size_limit(bytes_limit, files_limit);
+ 
+-- 
+2.43.0
+
+
+From 5a1ae0e091d8ee0324940fe117829cfe964e7da4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:33:59 +0000
+Subject: [PATCH 2/3] system-config: check parent zvol for /dev/zd*p*
+ partitions in zvol_is_qubes_volume
+
+zvol_is_qubes_volume echoed 0 for p[0-9]$ and failed zvol_id (echoing 0)
+for p10+, overriding 11-qubes-ignore-zvol-devices.rules' default
+QUBES_IS_PART_OF_QVM_POOL=1 and exposing Qubes zvol partitions to dom0
+udev probing if partition nodes appear. Strip the partition suffix on
+/dev/zd<N>p<M> and check the parent zvol dataset.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ system-config/zvol_is_qubes_volume | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/system-config/zvol_is_qubes_volume b/system-config/zvol_is_qubes_volume
+index 9638737..e41ede0 100644
+--- a/system-config/zvol_is_qubes_volume
++++ b/system-config/zvol_is_qubes_volume
+@@ -11,11 +11,13 @@ zfs=/usr/sbin/zfs
+ if ! test -x "$zfs" ; then zfs=/usr/local/sbin/zfs ; fi
+ if ! test -x "$zfs" ; then echo 0 ; exit ; fi  # No ZFS.
+ 
+-# Do not deal with partitions.  volmode=dev ensures we don't get here.
+-if [[ "$1" =~ p[0-9]$ ]] ; then echo 0 ; exit ; fi
++dev="$1"
++if [[ "$dev" =~ ^/dev/zd[0-9]+p[0-9]+$ ]] ; then
++    dev="${dev%p*}"
++fi
+ 
+ ret=0
+-dataset=$("$zvol_id" "$1") || ret=$?
++dataset=$("$zvol_id" "$dev") || ret=$?
+ # Unclean exit from zvol_id.  Not a zvol.
+ if [ "$ret" != "0" ] ; then echo 0 ; exit ; fi
+ 
+-- 
+2.43.0
+
+
+From cdb14312251587729dbb2ea4e1983cdc959f4f03 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:33:59 +0000
+Subject: [PATCH 3/3] cpu-microcode-info: use stored 'family' key instead of
+ 'cpu family'
+
+The parser stores 'cpu family' under cpus[num]['family'], so evaluating
+cpus[num]['cpu family'] raised KeyError whenever model < 5.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ cpu-microcode-info/cpu-microcode-info | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/cpu-microcode-info/cpu-microcode-info b/cpu-microcode-info/cpu-microcode-info
+index f0cf18b..f0d6367 100755
+--- a/cpu-microcode-info/cpu-microcode-info
++++ b/cpu-microcode-info/cpu-microcode-info
+@@ -137,7 +137,7 @@ cpuinfo.close()
+ for num in cpus:
+     # https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/arch/x86/kernel/cpu/microcode/intel.c?h=v5.19-rc2#n691
+     platform_id = 0
+-    if cpus[num]['model'] >= 5 or cpus[num]['cpu family'] > 6:
++    if cpus[num]['model'] >= 5 or cpus[num]['family'] > 6:
+         err, msr = open_checked('/dev/cpu/{}/msr'.format(num), 'rb')
+         if err:
+             print('Warning failed to open msr: {}'.format(err))
+-- 
+2.43.0
+

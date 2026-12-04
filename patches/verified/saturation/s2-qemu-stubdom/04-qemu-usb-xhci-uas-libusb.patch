@@ -1,0 +1,557 @@
+From 6804908aa055c7a2fbccb2189306a28f12824774 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 16:20:39 +0000
+Subject: [PATCH] hw/usb: backport upstream xHCI & host-libusb security/crash
+ fixes and harden dev-uas
+
+Backport upstream QEMU USB fixes to QEMU 9.0.2:
+- hw/usb/hcd-xhci.c:
+  * f91b0544fe (CVE-2026-17588): set mem_reentrancy_guard in
+    xhci_mfwrap_timer() and xhci_ep_kick_timer().
+  * cfa70f3a82 (CVE-2026-111819): set mem_reentrancy_guard in
+    xhci_attach(), xhci_detach(), xhci_wakeup(), xhci_complete(), and
+    xhci_wakeup_endpoint() to block MSI-X self-targeting reentrancy.
+  * 89e653b773 (+ DMA reads): restrict xHCI ring/context/event DMA to
+    plain RAM (MemTxAttrs .memory = 1).
+  * 4daeaa2fe0: replace guest-triggerable assert(streamid != 0) in
+    xhci_find_stream() with LOG_GUEST_ERROR.
+  * 5257259428: replace guest-triggerable FIXME() abort() in
+    xhci_alloc_device_streams() with LOG_UNIMP.
+  * 12d8ee9d53: clamp endpoint interval exponent to 18u in
+    xhci_init_epctx() to avoid signed shift UB.
+  * 45684127cd: merge iso_xfer retry branch in xhci_kick_epctx() so
+    USB_RET_NAK keeps the transfer pending instead of asserting.
+  * cc479aa897 (CVE-2026-16043): ignore runtime register accesses to
+    interrupters >= xhci->numintrs.
+- hw/usb/hcd-xhci-pci.c:
+  * 054ef33f67: unrealize embedded xhci child and clear strong "host"
+    link in usb_xhci_pci_exit().
+- hw/usb/host-libusb.c:
+  * 59cb510910: free USBHostRequest on failed libusb_submit_transfer()
+    to prevent dangling r->p UAF.
+  * a86338565c: delete bh_nodev and bh_postld after usb_host_close() in
+    usb_host_unrealize() to prevent detach UAF.
+  * 322894eed3: free leaked libusb_config_descriptor on error paths.
+  * Harden usb_host_get_port(), speed_map[], and ctrl actual_length bounds.
+- hw/usb/dev-uas.c: zero-initialize uas_iu, reject truncated command and
+  task-mgmt IUs, and stall duplicate status2/status3/data3 packets.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/usb/dev-uas.c      |  29 +++++++++--
+ hw/usb/hcd-xhci-pci.c |   2 +
+ hw/usb/hcd-xhci.c     | 115 +++++++++++++++++++++++++++++-------------
+ hw/usb/host-libusb.c  |  34 +++++++++++--
+ 4 files changed, 137 insertions(+), 43 deletions(-)
+
+diff --git a/hw/usb/dev-uas.c b/hw/usb/dev-uas.c
+index 1804cb679..dc4a80eeb 100644
+--- a/hw/usb/dev-uas.c
++++ b/hw/usb/dev-uas.c
+@@ -817,20 +817,32 @@ incorrect_lun:
+ static void usb_uas_handle_data(USBDevice *dev, USBPacket *p)
+ {
+     UASDevice *uas = USB_UAS(dev);
+-    uas_iu iu;
++    uas_iu iu = { 0 };
+     UASStatus *st;
+     UASRequest *req;
+     int length;
+ 
+     switch (p->ep->nr) {
+     case UAS_PIPE_ID_COMMAND:
++        if (p->iov.size < sizeof(iu.hdr)) {
++            p->status = USB_RET_STALL;
++            break;
++        }
+         length = MIN(sizeof(iu), p->iov.size);
+         usb_packet_copy(p, &iu, length);
+         switch (iu.hdr.id) {
+         case UAS_UI_COMMAND:
++            if (p->iov.size < sizeof(iu.hdr) + sizeof(iu.command)) {
++                p->status = USB_RET_STALL;
++                break;
++            }
+             usb_uas_command(uas, &iu);
+             break;
+         case UAS_UI_TASK_MGMT:
++            if (p->iov.size < sizeof(iu.hdr) + sizeof(iu.task)) {
++                p->status = USB_RET_STALL;
++                break;
++            }
+             usb_uas_task(uas, &iu);
+             break;
+         default:
+@@ -851,7 +863,10 @@ static void usb_uas_handle_data(USBDevice *dev, USBPacket *p)
+                 }
+             }
+             if (st == NULL) {
+-                assert(uas->status3[p->stream] == NULL);
++                if (uas->status3[p->stream] != NULL) {
++                    p->status = USB_RET_STALL;
++                    break;
++                }
+                 uas->status3[p->stream] = p;
+                 p->status = USB_RET_ASYNC;
+                 break;
+@@ -859,7 +874,10 @@ static void usb_uas_handle_data(USBDevice *dev, USBPacket *p)
+         } else {
+             st = QTAILQ_FIRST(&uas->results);
+             if (st == NULL) {
+-                assert(uas->status2 == NULL);
++                if (uas->status2 != NULL) {
++                    p->status = USB_RET_STALL;
++                    break;
++                }
+                 uas->status2 = p;
+                 p->status = USB_RET_ASYNC;
+                 break;
+@@ -882,7 +900,10 @@ static void usb_uas_handle_data(USBDevice *dev, USBPacket *p)
+         }
+         if (req == NULL) {
+             if (p->stream) {
+-                assert(uas->data3[p->stream] == NULL);
++                if (uas->data3[p->stream] != NULL) {
++                    p->status = USB_RET_STALL;
++                    break;
++                }
+                 uas->data3[p->stream] = p;
+                 p->status = USB_RET_ASYNC;
+                 break;
+diff --git a/hw/usb/hcd-xhci-pci.c b/hw/usb/hcd-xhci-pci.c
+index 442398330..1fbc16878 100644
+--- a/hw/usb/hcd-xhci-pci.c
++++ b/hw/usb/hcd-xhci-pci.c
+@@ -172,6 +172,8 @@ static void usb_xhci_pci_exit(PCIDevice *dev)
+         && dev->msix_entry_used) {
+         msix_uninit(dev, &s->xhci.mem, &s->xhci.mem);
+     }
++    qdev_unrealize(DEVICE(&s->xhci));
++    object_property_set_link(OBJECT(&s->xhci), "host", NULL, &error_abort);
+ }
+ 
+ static const VMStateDescription vmstate_xhci_pci = {
+diff --git a/hw/usb/hcd-xhci.c b/hw/usb/hcd-xhci.c
+index ad40232eb..0440a9d4e 100644
+--- a/hw/usb/hcd-xhci.c
++++ b/hw/usb/hcd-xhci.c
+@@ -458,9 +458,15 @@ static void xhci_mfwrap_timer(void *opaque)
+ {
+     XHCIState *xhci = opaque;
+     XHCIEvent wrap = { ER_MFINDEX_WRAP, CC_SUCCESS };
++    MemReentrancyGuard *guard = &xhci->parent.mem_reentrancy_guard;
++
++    assert(!guard->engaged_in_io);
++    guard->engaged_in_io = true;
+ 
+     xhci_event(xhci, &wrap, 0);
+     xhci_mfwrap_update(xhci);
++
++    guard->engaged_in_io = false;
+ }
+ 
+ static void xhci_die(XHCIState *xhci)
+@@ -495,7 +501,7 @@ static inline void xhci_dma_read_u32s(XHCIState *xhci, dma_addr_t addr,
+     assert((len % sizeof(uint32_t)) == 0);
+ 
+     if (dma_memory_read(xhci->as, addr, buf, len,
+-                        MEMTXATTRS_UNSPECIFIED) != MEMTX_OK) {
++                        ((MemTxAttrs) { .memory = 1 })) != MEMTX_OK) {
+         qemu_log_mask(LOG_GUEST_ERROR, "%s: DMA memory access failed!\n",
+                       __func__);
+         memset(buf, 0xff, len);
+@@ -522,7 +528,7 @@ static inline void xhci_dma_write_u32s(XHCIState *xhci, dma_addr_t addr,
+         tmp[i] = cpu_to_le32(buf[i]);
+     }
+     if (dma_memory_write(xhci->as, addr, tmp, len,
+-                         MEMTXATTRS_UNSPECIFIED) != MEMTX_OK) {
++                         ((MemTxAttrs) { .memory = 1 })) != MEMTX_OK) {
+         qemu_log_mask(LOG_GUEST_ERROR, "%s: DMA memory access failed!\n",
+                       __func__);
+         xhci_die(xhci);
+@@ -633,7 +639,7 @@ static void xhci_write_event(XHCIState *xhci, XHCIEvent *event, int v)
+ 
+     addr = intr->er_start + TRB_SIZE*intr->er_ep_idx;
+     if (dma_memory_write(xhci->as, addr, &ev_trb, TRB_SIZE,
+-                         MEMTXATTRS_UNSPECIFIED) != MEMTX_OK) {
++                         ((MemTxAttrs) { .memory = 1 })) != MEMTX_OK) {
+         qemu_log_mask(LOG_GUEST_ERROR, "%s: DMA memory access failed!\n",
+                       __func__);
+         xhci_die(xhci);
+@@ -699,7 +705,7 @@ static TRBType xhci_ring_fetch(XHCIState *xhci, XHCIRing *ring, XHCITRB *trb,
+     while (1) {
+         TRBType type;
+         if (dma_memory_read(xhci->as, ring->dequeue, trb, TRB_SIZE,
+-                            MEMTXATTRS_UNSPECIFIED) != MEMTX_OK) {
++                            ((MemTxAttrs) { .memory = 1 })) != MEMTX_OK) {
+             qemu_log_mask(LOG_GUEST_ERROR, "%s: DMA memory access failed!\n",
+                           __func__);
+             return 0;
+@@ -751,7 +757,7 @@ static int xhci_ring_chain_length(XHCIState *xhci, const XHCIRing *ring)
+     do {
+         TRBType type;
+         if (dma_memory_read(xhci->as, dequeue, &trb, TRB_SIZE,
+-                        MEMTXATTRS_UNSPECIFIED) != MEMTX_OK) {
++                        ((MemTxAttrs) { .memory = 1 })) != MEMTX_OK) {
+             qemu_log_mask(LOG_GUEST_ERROR, "%s: DMA memory access failed!\n",
+                           __func__);
+             return -1;
+@@ -821,7 +827,7 @@ static void xhci_er_reset(XHCIState *xhci, int v)
+         return;
+     }
+     if (dma_memory_read(xhci->as, erstba, &seg, sizeof(seg),
+-                    MEMTXATTRS_UNSPECIFIED) != MEMTX_OK) {
++                    ((MemTxAttrs) { .memory = 1 })) != MEMTX_OK) {
+         qemu_log_mask(LOG_GUEST_ERROR, "%s: DMA memory access failed!\n",
+                       __func__);
+         xhci_die(xhci);
+@@ -968,11 +974,13 @@ static TRBCCode xhci_alloc_device_streams(XHCIState *xhci, unsigned int slotid,
+          * together and make an usb_device_alloc_streams call per group.
+          */
+         if (epctxs[i]->nr_pstreams != req_nr_streams) {
+-            FIXME("guest streams config not identical for all eps");
++            qemu_log_mask(LOG_UNIMP,
++                          "xhci: guest streams config not identical for all eps\n");
+             return CC_RESOURCE_ERROR;
+         }
+         if (eps[i]->max_streams != dev_max_streams) {
+-            FIXME("device streams config not identical for all eps");
++            qemu_log_mask(LOG_UNIMP,
++                          "xhci: device streams config not identical for all eps\n");
+             return CC_RESOURCE_ERROR;
+         }
+     }
+@@ -1012,7 +1020,11 @@ static XHCIStreamContext *xhci_find_stream(XHCIEPContext *epctx,
+     dma_addr_t base;
+     uint32_t ctx[2], sct;
+ 
+-    assert(streamid != 0);
++    if (!streamid) {
++        qemu_log_mask(LOG_GUEST_ERROR, "xhci: stream ID is zero\n");
++        *cc_error = CC_INVALID_STREAM_ID_ERROR;
++        return NULL;
++    }
+     if (epctx->lsa) {
+         if (streamid >= epctx->nr_pstreams) {
+             *cc_error = CC_INVALID_STREAM_ID_ERROR;
+@@ -1083,7 +1095,14 @@ static void xhci_set_ep_state(XHCIState *xhci, XHCIEPContext *epctx,
+ static void xhci_ep_kick_timer(void *opaque)
+ {
+     XHCIEPContext *epctx = opaque;
++    MemReentrancyGuard *guard = &epctx->xhci->parent.mem_reentrancy_guard;
++
++    assert(!guard->engaged_in_io);
++    guard->engaged_in_io = true;
++
+     xhci_kick_epctx(epctx, 0);
++
++    guard->engaged_in_io = false;
+ }
+ 
+ static XHCIEPContext *xhci_alloc_epctx(XHCIState *xhci,
+@@ -1123,7 +1142,7 @@ static void xhci_init_epctx(XHCIEPContext *epctx,
+         epctx->ring.ccs = ctx[2] & 1;
+     }
+ 
+-    epctx->interval = 1 << ((ctx[0] >> 16) & 0xff);
++    epctx->interval = 1u << MIN((ctx[0] >> 16) & 0xffu, 18u);
+ }
+ 
+ static TRBCCode xhci_enable_ep(XHCIState *xhci, unsigned int slotid,
+@@ -1908,26 +1927,15 @@ static void xhci_kick_epctx(XHCIEPContext *epctx, unsigned int streamid)
+             xfer->timed_xfer = 0;
+             xfer->running_retry = 1;
+         }
+-        if (xfer->iso_xfer) {
+-            /* retry iso transfer */
+-            if (xhci_setup_packet(xfer) < 0) {
+-                return;
+-            }
+-            usb_handle_packet(xfer->packet.ep->dev, &xfer->packet);
+-            assert(xfer->packet.status != USB_RET_NAK);
+-            xhci_try_complete_packet(xfer);
+-        } else {
+-            /* retry nak'ed transfer */
+-            if (xhci_setup_packet(xfer) < 0) {
+-                return;
+-            }
+-            usb_handle_packet(xfer->packet.ep->dev, &xfer->packet);
+-            if (xfer->packet.status == USB_RET_NAK) {
+-                xhci_xfer_unmap(xfer);
+-                return;
+-            }
+-            xhci_try_complete_packet(xfer);
++        if (xhci_setup_packet(xfer) < 0) {
++            return;
+         }
++        usb_handle_packet(xfer->packet.ep->dev, &xfer->packet);
++        if (xfer->packet.status == USB_RET_NAK) {
++            xhci_xfer_unmap(xfer);
++            return;
++        }
++        xhci_try_complete_packet(xfer);
+         assert(!xfer->running_retry);
+         if (xfer->complete) {
+             /* update ring dequeue ptr */
+@@ -2107,7 +2115,7 @@ static TRBCCode xhci_address_slot(XHCIState *xhci, unsigned int slotid,
+     assert(slotid >= 1 && slotid <= xhci->numslots);
+ 
+     dcbaap = xhci_addr64(xhci->dcbaap_low, xhci->dcbaap_high);
+-    ldq_le_dma(xhci->as, dcbaap + 8 * slotid, &poctx, MEMTXATTRS_UNSPECIFIED);
++    ldq_le_dma(xhci->as, dcbaap + 8 * slotid, &poctx, ((MemTxAttrs) { .memory = 1 }));
+     ictx = xhci_mask64(pictx);
+     octx = xhci_mask64(poctx);
+ 
+@@ -2442,9 +2450,9 @@ static TRBCCode xhci_get_port_bandwidth(XHCIState *xhci, uint64_t pctx)
+     DPRINTF("xhci: bandwidth context at "DMA_ADDR_FMT"\n", ctx);
+ 
+     /* TODO: actually implement real values here. This is 80% for all ports. */
+-    if (stb_dma(xhci->as, ctx, 0, MEMTXATTRS_UNSPECIFIED) != MEMTX_OK ||
++    if (stb_dma(xhci->as, ctx, 0, ((MemTxAttrs) { .memory = 1 })) != MEMTX_OK ||
+         dma_memory_set(xhci->as, ctx + 1, 80, xhci->numports,
+-                       MEMTXATTRS_UNSPECIFIED) != MEMTX_OK) {
++                       ((MemTxAttrs) { .memory = 1 })) != MEMTX_OK) {
+         qemu_log_mask(LOG_GUEST_ERROR, "%s: DMA memory write failed!\n",
+                       __func__);
+         return CC_TRB_ERROR;
+@@ -3031,7 +3039,13 @@ static uint64_t xhci_runtime_read(void *ptr, hwaddr reg,
+         }
+     } else {
+         int v = (reg - 0x20) / 0x20;
+-        XHCIInterrupter *intr = &xhci->intr[v];
++        XHCIInterrupter *intr;
++        if (v < 0 || (uint32_t)v >= xhci->numintrs) {
++            qemu_log_mask(LOG_GUEST_ERROR,
++                          "xhci: read from nonexistent interrupter %i\n", v);
++            goto out_trace;
++        }
++        intr = &xhci->intr[v];
+         switch (reg & 0x1f) {
+         case 0x00: /* IMAN */
+             ret = intr->iman;
+@@ -3057,6 +3071,7 @@ static uint64_t xhci_runtime_read(void *ptr, hwaddr reg,
+         }
+     }
+ 
++out_trace:
+     trace_usb_xhci_runtime_read(reg, ret);
+     return ret;
+ }
+@@ -3075,6 +3090,11 @@ static void xhci_runtime_write(void *ptr, hwaddr reg,
+         return;
+     }
+     v = (reg - 0x20) / 0x20;
++    if (v < 0 || (uint32_t)v >= xhci->numintrs) {
++        qemu_log_mask(LOG_GUEST_ERROR,
++                      "xhci: write to nonexistent interrupter %i\n", v);
++        return;
++    }
+     intr = &xhci->intr[v];
+ 
+     switch (reg & 0x1f) {
+@@ -3219,49 +3239,73 @@ static const MemoryRegionOps xhci_doorbell_ops = {
+     .endianness = DEVICE_LITTLE_ENDIAN,
+ };
+ 
++static bool xhci_engage_reentrancy_guard(XHCIState *xhci)
++{
++    bool prev_engaged = xhci->parent.mem_reentrancy_guard.engaged_in_io;
++
++    xhci->parent.mem_reentrancy_guard.engaged_in_io = true;
++    return prev_engaged;
++}
++
++static void xhci_restore_reentrancy_guard(XHCIState *xhci, bool engaged)
++{
++    xhci->parent.mem_reentrancy_guard.engaged_in_io = engaged;
++}
++
+ static void xhci_attach(USBPort *usbport)
+ {
+     XHCIState *xhci = usbport->opaque;
+     XHCIPort *port = xhci_lookup_port(xhci, usbport);
++    bool prev_engaged = xhci_engage_reentrancy_guard(xhci);
+ 
+     xhci_port_update(port, 0);
++    xhci_restore_reentrancy_guard(xhci, prev_engaged);
+ }
+ 
+ static void xhci_detach(USBPort *usbport)
+ {
+     XHCIState *xhci = usbport->opaque;
+     XHCIPort *port = xhci_lookup_port(xhci, usbport);
++    bool prev_engaged = xhci_engage_reentrancy_guard(xhci);
+ 
+     xhci_detach_slot(xhci, usbport);
+     xhci_port_update(port, 1);
++    xhci_restore_reentrancy_guard(xhci, prev_engaged);
+ }
+ 
+ static void xhci_wakeup(USBPort *usbport)
+ {
+     XHCIState *xhci = usbport->opaque;
+     XHCIPort *port = xhci_lookup_port(xhci, usbport);
++    bool prev_engaged;
+ 
+     assert(port);
+     if (get_field(port->portsc, PORTSC_PLS) != PLS_U3) {
+         return;
+     }
++    prev_engaged = xhci_engage_reentrancy_guard(xhci);
+     set_field(&port->portsc, PLS_RESUME, PORTSC_PLS);
+     xhci_port_notify(port, PORTSC_PLC);
++    xhci_restore_reentrancy_guard(xhci, prev_engaged);
+ }
+ 
+ static void xhci_complete(USBPort *port, USBPacket *packet)
+ {
+     XHCITransfer *xfer = container_of(packet, XHCITransfer, packet);
++    XHCIState *xhci = xfer->epctx->xhci;
++    bool prev_engaged;
+ 
+     if (packet->status == USB_RET_REMOVE_FROM_QUEUE) {
+         xhci_ep_nuke_one_xfer(xfer, 0);
+         return;
+     }
++    prev_engaged = xhci_engage_reentrancy_guard(xhci);
+     xhci_try_complete_packet(xfer);
+     xhci_kick_epctx(xfer->epctx, xfer->streamid);
+     if (xfer->complete) {
+         xhci_ep_free_xfer(xfer);
+     }
++    xhci_restore_reentrancy_guard(xhci, prev_engaged);
+ }
+ 
+ static void xhci_child_detach(USBPort *uport, USBDevice *child)
+@@ -3313,6 +3357,7 @@ static void xhci_wakeup_endpoint(USBBus *bus, USBEndpoint *ep,
+ {
+     XHCIState *xhci = container_of(bus, XHCIState, bus);
+     int slotid;
++    bool prev_engaged;
+ 
+     DPRINTF("%s\n", __func__);
+     slotid = ep->dev->addr;
+@@ -3321,7 +3366,9 @@ static void xhci_wakeup_endpoint(USBBus *bus, USBEndpoint *ep,
+         DPRINTF("%s: oops, no slot for dev %d\n", __func__, ep->dev->addr);
+         return;
+     }
++    prev_engaged = xhci_engage_reentrancy_guard(xhci);
+     xhci_kick_ep(xhci, slotid, xhci_find_epid(ep), stream);
++    xhci_restore_reentrancy_guard(xhci, prev_engaged);
+ }
+ 
+ static USBBusOps xhci_bus_ops = {
+@@ -3486,7 +3533,7 @@ static int usb_xhci_post_load(void *opaque, int version_id)
+         if (!slot->addressed) {
+             continue;
+         }
+-        ldq_le_dma(xhci->as, dcbaap + 8 * slotid, &addr, MEMTXATTRS_UNSPECIFIED);
++        ldq_le_dma(xhci->as, dcbaap + 8 * slotid, &addr, ((MemTxAttrs) { .memory = 1 }));
+         slot->ctx = xhci_mask64(addr);
+ 
+         xhci_dma_read_u32s(xhci, slot->ctx, slot_ctx, sizeof(slot_ctx));
+diff --git a/hw/usb/host-libusb.c b/hw/usb/host-libusb.c
+index 680d13c2a..54c1fe08c 100644
+--- a/hw/usb/host-libusb.c
++++ b/hw/usb/host-libusb.c
+@@ -328,7 +328,10 @@ static int usb_host_get_port(libusb_device *dev, char *port, size_t len)
+ #else
+     rc = libusb_get_port_path(ctx, dev, path, 7);
+ #endif
+-    if (rc < 0) {
++    if (rc <= 0) {
++        if (len > 0) {
++            port[0] = '\0';
++        }
+         return 0;
+     }
+     off = snprintf(port, len, "%d", path[0]);
+@@ -428,12 +431,18 @@ static void LIBUSB_CALL usb_host_req_complete_ctrl(struct libusb_transfer *xfer)
+         goto out; /* request was canceled */
+     }
+ 
++    int actual_len = xfer->actual_length;
++    if (actual_len < 0) {
++        actual_len = 0;
++    } else if (actual_len > r->clen) {
++        actual_len = r->clen;
++    }
+     r->p->status = status_map[xfer->status];
+-    r->p->actual_length = xfer->actual_length;
+-    if (r->in && xfer->actual_length) {
++    r->p->actual_length = actual_len;
++    if (r->in && actual_len) {
+         USBDevice *udev = USB_DEVICE(s);
+         struct libusb_config_descriptor *conf = (void *)r->cbuf;
+-        memcpy(r->cbuf, r->buffer + 8, xfer->actual_length);
++        memcpy(r->cbuf, r->buffer + 8, actual_len);
+ 
+         /* Fix up USB-3 ep0 maxpacket size to allow superspeed connected devices
+          * to work redirected to a not superspeed capable hcd */
+@@ -935,11 +944,13 @@ static void usb_host_ep_update(USBHostDevice *s)
+             if (ep == 0) {
+                 trace_usb_host_parse_error(s->bus_num, s->addr,
+                                            "invalid endpoint address");
++                libusb_free_config_descriptor(conf);
+                 return;
+             }
+             if (usb_ep_get_type(udev, pid, ep) != USB_ENDPOINT_XFER_INVALID) {
+                 trace_usb_host_parse_error(s->bus_num, s->addr,
+                                            "duplicate endpoint address");
++                libusb_free_config_descriptor(conf);
+                 return;
+             }
+ 
+@@ -1056,7 +1067,9 @@ static int usb_host_open(USBHostDevice *s, libusb_device *dev, int hostfd)
+         }
+     }
+ #endif
+-    udev->speed = speed_map[libusb_speed];
++    udev->speed = (libusb_speed >= 0 &&
++                   (size_t)libusb_speed < ARRAY_SIZE(speed_map))
++                  ? speed_map[libusb_speed] : USB_SPEED_FULL;
+     usb_host_speed_compat(s);
+ 
+     if (s->ddesc.iProduct) {
+@@ -1293,6 +1306,14 @@ static void usb_host_unrealize(USBDevice *udev)
+         QTAILQ_REMOVE(&hostdevs, s, next);
+     }
+     usb_host_close(s);
++    if (s->bh_nodev) {
++        qemu_bh_delete(s->bh_nodev);
++        s->bh_nodev = NULL;
++    }
++    if (s->bh_postld) {
++        qemu_bh_delete(s->bh_postld);
++        s->bh_postld = NULL;
++    }
+ }
+ 
+ static void usb_host_cancel_packet(USBDevice *udev, USBPacket *p)
+@@ -1395,6 +1416,7 @@ static int usb_host_claim_interfaces(USBHostDevice *s, int configuration)
+         }
+     }
+     if (claimed != conf->bNumInterfaces) {
++        libusb_free_config_descriptor(conf);
+         return USB_RET_STALL;
+     }
+ 
+@@ -1545,6 +1567,7 @@ static void usb_host_handle_control(USBDevice *udev, USBPacket *p,
+                                  CONTROL_TIMEOUT);
+     rc = libusb_submit_transfer(r->xfer);
+     if (rc != 0) {
++        usb_host_req_free(r);
+         p->status = USB_RET_NODEV;
+         trace_usb_host_req_complete(s->bus_num, s->addr, p,
+                                     p->status, p->actual_length);
+@@ -1639,6 +1662,7 @@ static void usb_host_handle_data(USBDevice *udev, USBPacket *p)
+ 
+     rc = libusb_submit_transfer(r->xfer);
+     if (rc != 0) {
++        usb_host_req_free(r);
+         p->status = USB_RET_NODEV;
+         trace_usb_host_req_complete(s->bus_num, s->addr, p,
+                                     p->status, p->actual_length);
+-- 
+2.43.0
+

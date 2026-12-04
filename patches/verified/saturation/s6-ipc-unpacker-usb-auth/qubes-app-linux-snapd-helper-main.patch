@@ -1,0 +1,101 @@
+From 5dfb262c1c491d5307afe9b04ebfbbee957b28ba Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:44:30 +0000
+Subject: [PATCH] qubes-snapd-mount: validate snap filenames and handle
+ parallel instances/empty dirs
+
+- Iterate over *.snap directly instead of 'ls *.snap | cut | sed', avoiding
+  spurious errors on empty snap directories and preventing embedded newlines
+  or symlinks in /rw/bind-dirs/var/lib/snapd/snaps from injecting directives
+  into generated systemd .mount units.
+- Split the revision on the last underscore (${base%_*}, ${base##*_}) so
+  parallel snap instances (<snap>_<key>_<rev>.snap) mount at the expected
+  <snap>_<key>/<rev> path, and validate app and revision names strictly.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-snapd-mount | 54 +++++++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 45 insertions(+), 9 deletions(-)
+
+diff --git a/qubes-snapd-mount b/qubes-snapd-mount
+index 1afdfe9..9793b36 100755
+--- a/qubes-snapd-mount
++++ b/qubes-snapd-mount
+@@ -32,11 +32,45 @@ else
+     exit 1
+ fi
+ 
+-ls *.snap | cut -d'.' -f1 | sed 's/_/ /' | \
+-while read app revision; do
++is_valid_snap_app() {
++    case "$1" in
++        [a-z0-9]*) ;;
++        *) return 1 ;;
++    esac
++    case "$1" in
++        *[!a-z0-9_-]*) return 1 ;;
++    esac
++    return 0
++}
++
++is_valid_snap_rev() {
++    rev="$1"
++    case "$rev" in
++        x?*) rev=${rev#x} ;;
++    esac
++    case "$rev" in
++        ""|*[!0-9]*) return 1 ;;
++    esac
++    return 0
++}
++
++for snap_file in *.snap; do
++    [ -f "$snap_file" ] || continue
++    [ ! -h "$snap_file" ] || continue
++    base=${snap_file%.snap}
++    case "$base" in
++        *_*) ;;
++        *) continue ;;
++    esac
++    app=${base%_*}
++    revision=${base##*_}
++    if ! is_valid_snap_app "$app" || ! is_valid_snap_rev "$revision"; then
++        echo "Skipping invalid snap filename: $snap_file" >&2
++        continue
++    fi
+     unit_name=$(systemd-escape -p "${target_dir}/${app}/${revision}")
+-    if [ ! -e /etc/systemd/system/$unit_name.mount ]; then
+-        cat >/etc/systemd/system/$unit_name.mount <<EOF
++    if [ ! -e "/etc/systemd/system/$unit_name.mount" ]; then
++        cat >"/etc/systemd/system/$unit_name.mount" <<UNIT_EOF
+ [Unit]
+ Description=Mount unit for ${app}, revision ${revision}
+ Before=snapd.service
+@@ -49,8 +83,8 @@ Options=nodev,ro,x-gdu.hide
+ 
+ [Install]
+ WantedBy=multi-user.target
+-EOF
+-        cat >/etc/systemd/system/$unit_name.automount <<EOF
++UNIT_EOF
++        cat >"/etc/systemd/system/$unit_name.automount" <<UNIT_EOF
+ [Unit]
+ Description=Automount unit for ${app}, revision ${revision}
+ 
+@@ -59,8 +93,10 @@ Where=${target_dir}/${app}/${revision}
+ 
+ [Install]
+ WantedBy=multi-user.target
+-EOF
+-        systemctl -q enable $unit_name.automount
+-        systemctl -q start $unit_name.automount
++UNIT_EOF
++        systemctl -q enable "$unit_name.automount"
++        systemctl -q start "$unit_name.automount"
+     fi
+ done
++
++exit 0
+-- 
+2.43.0
+

@@ -1,0 +1,104 @@
+From 7b61fdb5e753d1a83d883a3c7669dce3660ababe Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:45:04 +0000
+Subject: [PATCH 4/7] xen/gntdev: validate imported dma-buf SG alignment and
+ DMA page count
+
+dmabuf_imp_to_refs() only checks sgt->sgl->offset on the first SG entry
+and attach->dmabuf->size before allocating gfns[count] and iterating
+for_each_sgtable_dma_page(sgt, ...). If an imported dma-buf has an empty
+SG table, sub-page SG lengths/offsets on multiple segments (yielding
+more sg_dma_page_iter steps than count), or fewer DMA pages than count,
+dmabuf_imp_to_refs() either dereferences NULL, overflows the heap gfns[]
+array, or leaves trailing gfns[] slots zeroed and grants read-write
+foreign access to GFN 0.
+
+Validate sgt->nents/sgt->sgl, require page-aligned offset, DMA address,
+and DMA length on every SG entry, enforce i == count around the
+gfns[count] population loop, and widen PAGE_SHIFT multiplications to
+size_t.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/gntdev-dmabuf.c | 31 +++++++++++++++++++++++++------
+ 1 file changed, 25 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/xen/gntdev-dmabuf.c b/drivers/xen/gntdev-dmabuf.c
+index e47b68aac..6d5a49e8e 100644
+--- a/drivers/xen/gntdev-dmabuf.c
++++ b/drivers/xen/gntdev-dmabuf.c
+@@ -207,7 +207,7 @@ dmabuf_pages_to_sgt(struct page **pages, unsigned int nr_pages)
+ 	}
+ 
+ 	ret = sg_alloc_table_from_pages(sgt, pages, nr_pages, 0,
+-					nr_pages << PAGE_SHIFT,
++					(size_t)nr_pages << PAGE_SHIFT,
+ 					GFP_KERNEL);
+ 	if (ret)
+ 		goto out;
+@@ -381,7 +381,7 @@ static int dmabuf_exp_from_pages(struct gntdev_dmabuf_export_args *args)
+ 	else
+ 		exp_info.owner = THIS_MODULE;
+ 	exp_info.ops = &dmabuf_exp_ops;
+-	exp_info.size = args->count << PAGE_SHIFT;
++	exp_info.size = (size_t)args->count << PAGE_SHIFT;
+ 	exp_info.flags = O_RDWR;
+ 	exp_info.priv = gntdev_dmabuf;
+ 
+@@ -558,6 +558,7 @@ dmabuf_imp_to_refs(struct gntdev_dmabuf_priv *priv, struct device *dev,
+ 	struct dma_buf *dma_buf;
+ 	struct dma_buf_attachment *attach;
+ 	struct sg_table *sgt;
++	struct scatterlist *sg;
+ 	struct sg_dma_page_iter sg_iter;
+ 	unsigned long *gfns;
+ 	int i;
+@@ -589,14 +590,22 @@ dmabuf_imp_to_refs(struct gntdev_dmabuf_priv *priv, struct device *dev,
+ 		goto fail_detach;
+ 	}
+ 
+-	/* Check that we have zero offset. */
+-	if (sgt->sgl->offset) {
++	if (!sgt->nents || !sgt->sgl) {
+ 		ret = ERR_PTR(-EINVAL);
+-		pr_debug("DMA buffer has %d bytes offset, user-space expects 0\n",
+-			 sgt->sgl->offset);
+ 		goto fail_unmap;
+ 	}
+ 
++	/* Check that all SG segments are page-aligned in offset, address, and length. */
++	for_each_sgtable_dma_sg(sgt, sg, i) {
++		if (sg->offset || offset_in_page(sg_dma_address(sg)) ||
++		    offset_in_page(sg_dma_len(sg))) {
++			ret = ERR_PTR(-EINVAL);
++			pr_debug("DMA buffer sg %d is not page-aligned (off=%u len=%u)\n",
++				 i, sg->offset, sg_dma_len(sg));
++			goto fail_unmap;
++		}
++	}
++
+ 	/* Check number of pages that imported buffer has. */
+ 	if (attach->dmabuf->size != (size_t)gntdev_dmabuf->nr_pages << PAGE_SHIFT) {
+ 		ret = ERR_PTR(-EINVAL);
+@@ -625,8 +634,18 @@ dmabuf_imp_to_refs(struct gntdev_dmabuf_priv *priv, struct device *dev,
+ 		dma_addr_t addr = sg_page_iter_dma_address(&sg_iter);
+ 		unsigned long pfn = bfn_to_pfn(XEN_PFN_DOWN(dma_to_phys(dev, addr)));
+ 
++		if (i >= count) {
++			kfree(gfns);
++			ret = ERR_PTR(-EINVAL);
++			goto fail_unmap;
++		}
+ 		gfns[i++] = pfn_to_gfn(pfn);
+ 	}
++	if (i != count) {
++		kfree(gfns);
++		ret = ERR_PTR(-EINVAL);
++		goto fail_unmap;
++	}
+ 
+ 	ret = ERR_PTR(dmabuf_imp_grant_foreign_access(gfns,
+ 						      gntdev_dmabuf->u.imp.refs,
+-- 
+2.43.0
+

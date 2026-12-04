@@ -1,0 +1,50 @@
+From aafae75b19f51bf2b38317d6af8df7848b486f44 Mon Sep 17 00:00:00 2001
+From: Qubes Security Audit <audit@qubes-os.local>
+Date: Fri, 4 Dec 2026 13:48:20 +0000
+Subject: [PATCH] webcam_formats: fix KeyError(0) fallback and shared mutable
+ pix_fmt dict
+
+Note: find_best_format() is only reached via uninstalled helper script
+scripts/webcam-formats/main.py (the shipped udev hook invokes 'publish'
+only).
+
+- Initialize self.pix_fmt per WebcamFormats instance instead of sharing
+  a mutable class-level dictionary.
+- Select next(iter(self.pix_fmt)) instead of self.pix_fmt[0] when MJPG
+  is unavailable so YUYV-only webcams do not raise KeyError: 0.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ scripts/webcam-formats/webcam_formats.py | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/scripts/webcam-formats/webcam_formats.py b/scripts/webcam-formats/webcam_formats.py
+index 2e58e00..df54a04 100755
+--- a/scripts/webcam-formats/webcam_formats.py
++++ b/scripts/webcam-formats/webcam_formats.py
+@@ -33,6 +33,7 @@ class WebcamFormats:
+     def __init__(self, formats, video_device="/dev/video0"):
+         self.formats = formats
+         self.formats_len = len(self.formats)
++        self.pix_fmt = {}
+ 
+         self.video_device = video_device
+ 
+@@ -117,11 +118,13 @@ class WebcamFormats:
+         best_size = (1920, 1080)
+         best_fps = 30
+ 
++        if not self.pix_fmt:
++            raise ValueError("No supported webcam pixel formats found")
+         if best_format in self.pix_fmt:
+             self.selected_format = best_format
+         else:
+             # Otherwise, use the first pixel format specified by the webcam
+-            self.selected_format = self.pix_fmt[0]
++            self.selected_format = next(iter(self.pix_fmt))
+ 
+         sizes_sorted = self.pix_fmt[self.selected_format].copy()
+         sizes_sorted = OrderedDict(sorted(sizes_sorted.items(), reverse=True))
+-- 
+2.43.0
+

@@ -1,0 +1,183 @@
+From 69ddcf414e1ddbe35f94f18f4b2f2c0301c880b2 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:42:14 +0000
+Subject: [PATCH 1/3] wmi: don't let string lengths wrap around
+
+AccessWmiBuffer() adds 2 to the length of a counted string in a
+USHORT, so a length of 0xFFFE or 0xFFFF wraps around to 0 or 1, the
+string passes the check against the end of the buffer, and
+GetCountedUnicodeString() or GetCountedUTF8String() then read up to
+64 KiB past the buffer. GetUTF8String() also adds up the length of the
+UTF-8 result in a USHORT: for 21846 characters that take 3 bytes each
+in UTF-8 it allocates 4 bytes and writes 65538 bytes into them. It also
+reads past the end of a string that ends with the first half of a
+surrogate pair.
+
+Compute these lengths as ULONGs, refuse strings whose UTF-8 form does
+not fit in an OEM_STRING, and refuse strings that end in the middle of
+a surrogate pair.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/xeniface/wmi.c | 25 ++++++++++++++++++-------
+ 1 file changed, 18 insertions(+), 7 deletions(-)
+
+diff --git a/src/xeniface/wmi.c b/src/xeniface/wmi.c
+index ccc2ab0..3c42376 100644
+--- a/src/xeniface/wmi.c
++++ b/src/xeniface/wmi.c
+@@ -355,22 +355,33 @@ GetUTF8String(
+     )
+ {
+     ULONG               utf32;
+-    USHORT              bytecount = 0;
++    ULONG               bytecount = 0;
+     USHORT              i = 0;
+ 
++    utf8->Length = 0;
++    utf8->MaximumLength = 0;
++    utf8->Buffer = NULL;
++
+     while (i < bufsize / sizeof(WCHAR)) {
++        // a surrogate pair must not extend past the end of the string
++        if ((ustring[i] & 0xFC00) == 0xD800 &&
++            (ULONG)i + 1 >= bufsize / sizeof(WCHAR))
++            return STATUS_INVALID_PARAMETER;
++
+         i += Utf32FromUtf16(&utf32, &ustring[i]);
+         bytecount += CountUtf8FromUtf32(utf32);
+     }
+ 
+-    utf8->Length = 0;
+-    utf8->MaximumLength = 0;
++    // the lengths of an OEM_STRING are USHORTs
++    if (bytecount + sizeof(WCHAR) > MAXUSHORT)
++        return STATUS_INVALID_PARAMETER;
++
+     utf8->Buffer = WmiAllocate(bytecount + sizeof(WCHAR));
+     if (utf8->Buffer == NULL)
+         return STATUS_INSUFFICIENT_RESOURCES;
+ 
+-    utf8->Length = bytecount;
+-    utf8->MaximumLength = bytecount + sizeof(WCHAR);
++    utf8->Length = (USHORT)bytecount;
++    utf8->MaximumLength = (USHORT)(bytecount + sizeof(WCHAR));
+ 
+     bytecount = 0;
+     i = 0;
+@@ -706,7 +717,7 @@ AccessWmiBuffer(
+ 
+         case WMI_STRING: {
+             UCHAR** countstr;
+-            USHORT  strsize;
++            ULONG   strsize;
+             offset = (2 - ((ULONG_PTR)position % 2)) % 2;
+             position += offset;
+             if (position + sizeof(USHORT) > endbuffer)
+@@ -759,7 +770,7 @@ AccessWmiBuffer(
+ 
+         case WMI_STRINGOFFSET: {
+             UCHAR** countstr;
+-            USHORT  strsize;
++            ULONG   strsize;
+             ULONG   inpos = va_arg(vl, ULONG);
+             UCHAR*  bufferpos = Buffer + inpos;
+             if (bufferpos + sizeof(USHORT) > endbuffer)
+-- 
+2.43.0
+
+
+From e9eb9f847f788f2893fb1ceba30724aac17c9e09 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:42:33 +0000
+Subject: [PATCH 2/3] wmi: check the data block of a method call against the
+ buffer
+
+SessionExecuteMethod() and BaseExecuteMethod() pass
+Buffer + Method->DataBlockOffset, Method->SizeDataBlock and
+BufferSize - Method->DataBlockOffset to the method handlers without
+checking them, so a data block offset larger than the buffer makes the
+handlers read and write past the buffer, with an output size that has
+wrapped around to almost 4 GiB.
+
+Refuse method calls whose data block does not lie within the buffer,
+as the query handlers already do for the data block of a
+WNODE_SINGLE_INSTANCE.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/xeniface/wmi.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/xeniface/wmi.c b/src/xeniface/wmi.c
+index 3c42376..e9de651 100644
+--- a/src/xeniface/wmi.c
++++ b/src/xeniface/wmi.c
+@@ -2472,6 +2472,11 @@ SessionExecuteMethod(
+                          WMI_DONE))
+         return STATUS_INVALID_DEVICE_REQUEST;
+ 
++    // the data block must lie within the buffer
++    if (Method->DataBlockOffset > BufferSize ||
++        Method->SizeDataBlock > BufferSize - Method->DataBlockOffset)
++        return STATUS_INVALID_DEVICE_REQUEST;
++
+     InBuffer = Buffer + Method->DataBlockOffset;
+ 
+     GetCountedUnicodeString(&instance, InstStr);
+@@ -2625,6 +2630,11 @@ BaseExecuteMethod(
+                          WMI_DONE))
+         return STATUS_INVALID_DEVICE_REQUEST;
+ 
++    // the data block must lie within the buffer
++    if (Method->DataBlockOffset > BufferSize ||
++        Method->SizeDataBlock > BufferSize - Method->DataBlockOffset)
++        return STATUS_INVALID_DEVICE_REQUEST;
++
+     InBuffer = Buffer + Method->DataBlockOffset;
+ 
+     switch (Method->MethodId) {
+-- 
+2.43.0
+
+
+From 5d603205561169cab44f91bc71c42938b0a75528 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:42:33 +0000
+Subject: [PATCH 3/3] wmi: don't dereference NULL when the REGINFO buffer is
+ too small
+
+When the buffer of IRP_MN_REGINFO cannot even hold a WMIREGINFO,
+AccessWmiBuffer() sets reginfo to NULL, and WmiRegInfo() then writes
+the required size through it.
+
+Write the required size to the start of the buffer instead, which is
+where WMI expects it, when the buffer has room for a ULONG.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/xeniface/wmi.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/src/xeniface/wmi.c b/src/xeniface/wmi.c
+index e9de651..8888fc6 100644
+--- a/src/xeniface/wmi.c
++++ b/src/xeniface/wmi.c
+@@ -3042,7 +3042,13 @@ WmiRegInfo(
+                          WMI_STRING, mofnamesz, &mofnameptr,
+                          WMI_STRING, RegistryPath->Length + sizeof(USHORT), &regpath,
+                          WMI_DONE)) {
+-        reginfo->BufferSize = RequiredSize;
++        // reginfo is NULL if the buffer can't even hold a WMIREGINFO:
++        // return the required size in its first ULONG, if there is room
++        if (Stack->Parameters.WMI.BufferSize < sizeof(ULONG)) {
++            *BytesWritten = 0;
++            return STATUS_BUFFER_TOO_SMALL;
++        }
++        *(ULONG *)Stack->Parameters.WMI.Buffer = RequiredSize;
+         *BytesWritten = sizeof(ULONG);
+         return STATUS_BUFFER_TOO_SMALL;
+     }
+-- 
+2.43.0
+

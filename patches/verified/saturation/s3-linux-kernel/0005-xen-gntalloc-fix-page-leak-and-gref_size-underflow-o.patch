@@ -1,0 +1,91 @@
+From 46f0d7213606e4816c5e8b0931e4f73a79b44257 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:45:04 +0000
+Subject: [PATCH 5/7] xen/gntalloc: fix page leak and gref_size underflow on
+ add_grefs() failure
+
+add_grefs() links each newly allocated struct gntalloc_gref onto
+queue_file before calling alloc_page() and gnttab_grant_foreign_access().
+When either call fails on iteration i:
+- queue_file already holds i + 1 entries, so undo subtracts
+  (op->count - i) from gref_size and then __del_gref() decrements
+  gref_size i + 1 more times (subtracting op->count + 1 in total). Once
+  existing grants close, gref_size underflows below zero and
+  gref_size > limit_snapshot permanently fails all future allocations
+  with -ENOSPC (or allows allocations past limit while gref_size > 0);
+- if gnttab_grant_foreign_access() failed, gref->gref_id is still 0, so
+  __del_gref() skips freeing gref->page and leaks the allocated page.
+
+Only link gref onto queue_gref and queue_file once page allocation and
+grant setup succeed, free gref->page in __del_gref() when gref_id == 0,
+and make limit and gref_size unsigned.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/gntalloc.c | 18 ++++++++++++------
+ 1 file changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/xen/gntalloc.c b/drivers/xen/gntalloc.c
+index 770e7721e..61df16554 100644
+--- a/drivers/xen/gntalloc.c
++++ b/drivers/xen/gntalloc.c
+@@ -70,14 +70,14 @@
+ #include <xen/gntalloc.h>
+ #include <xen/events.h>
+ 
+-static int limit = 1024;
+-module_param(limit, int, 0644);
++static unsigned int limit = 1024;
++module_param(limit, uint, 0644);
+ MODULE_PARM_DESC(limit, "Maximum number of grants that may be allocated by "
+ 		"the gntalloc device");
+ 
+ static LIST_HEAD(gref_list);
+ static DEFINE_MUTEX(gref_mutex);
+-static int gref_size;
++static unsigned int gref_size;
+ 
+ struct notify_info {
+ 	uint16_t pgoff:12;    /* Bits 0-11: Offset of the byte to clear */
+@@ -133,12 +133,11 @@ static int add_grefs(struct ioctl_gntalloc_alloc_gref *op,
+ 			rc = -ENOMEM;
+ 			goto undo;
+ 		}
+-		list_add_tail(&gref->next_gref, &queue_gref);
+-		list_add_tail(&gref->next_file, &queue_file);
+ 		gref->users = 1;
+ 		gref->file_index = op->index + i * PAGE_SIZE;
+ 		gref->page = alloc_page(GFP_KERNEL|__GFP_ZERO);
+ 		if (!gref->page) {
++			kfree(gref);
+ 			rc = -ENOMEM;
+ 			goto undo;
+ 		}
+@@ -147,9 +146,14 @@ static int add_grefs(struct ioctl_gntalloc_alloc_gref *op,
+ 		rc = gnttab_grant_foreign_access(op->domid,
+ 						 xen_page_to_gfn(gref->page),
+ 						 readonly);
+-		if (rc < 0)
++		if (rc < 0) {
++			__free_page(gref->page);
++			kfree(gref);
+ 			goto undo;
++		}
+ 		gref_ids[i] = gref->gref_id = rc;
++		list_add_tail(&gref->next_gref, &queue_gref);
++		list_add_tail(&gref->next_file, &queue_file);
+ 	}
+ 
+ 	/* Add to gref lists. */
+@@ -192,6 +196,8 @@ static void __del_gref(struct gntalloc_gref *gref)
+ 			gnttab_end_foreign_access(gref->gref_id, gref->page);
+ 		else
+ 			gnttab_free_grant_reference(gref->gref_id);
++	} else if (gref->page) {
++		__free_page(gref->page);
+ 	}
+ 
+ 	gref_size--;
+-- 
+2.43.0
+

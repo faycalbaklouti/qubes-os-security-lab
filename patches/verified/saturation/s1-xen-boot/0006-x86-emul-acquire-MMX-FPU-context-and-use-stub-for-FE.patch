@@ -1,0 +1,42 @@
+From 32ec3fbb434bbb53f8f6a36116e7b5540c792d34 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:05:46 +0000
+Subject: [PATCH 06/15] x86/emul: acquire MMX FPU context and use stub for
+ FEMMS
+
+The FEMMS (0f 0e) handler executes inline `femms` without calling
+get_fpu(X86EMUL_FPU_mmx) and outside invoke_stub(). This bypasses
+`ops->get_fpu == NULL`, guest CR0.EM (#UD), and guest CR0.TS (#NM)
+checks, fails to load/dirty guest FPU state, and risks an unhandled
+hypervisor fault if hardware CR0.TS is set.
+
+Acquire get_fpu(X86EMUL_FPU_mmx) and execute FEMMS through the normal
+simd_0f_reg_only stub path, matching EMMS (0f 77).
+
+Fixes: 0ebd84d58860 ("x86emul: support 3DNow! insns")
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/x86_emulate/x86_emulate.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/x86/x86_emulate/x86_emulate.c b/xen/arch/x86/x86_emulate/x86_emulate.c
+index 7e6a5c1a..65a3224b 100644
+--- a/xen/arch/x86/x86_emulate/x86_emulate.c
++++ b/xen/arch/x86/x86_emulate/x86_emulate.c
+@@ -3185,8 +3185,11 @@ x86_emulate(
+ 
+     case X86EMUL_OPC(0x0f, 0x0e): /* femms */
+         host_and_vcpu_must_have(3dnow);
+-        asm volatile ( "femms" );
+-        break;
++        get_fpu(X86EMUL_FPU_mmx);
++        opc = init_prefixes(stub);
++        opc[0] = b;
++        insn_bytes = PFX_BYTES + 1;
++        goto simd_0f_reg_only;
+ 
+     case X86EMUL_OPC(0x0f, 0x0f): /* 3DNow! */
+         if ( _3dnow_table[(imm1 >> 4) & 0xf] & (1 << (imm1 & 0xf)) )
+-- 
+2.43.0
+

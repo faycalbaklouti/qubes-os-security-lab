@@ -1,0 +1,177 @@
+From b9ecdd9cad110d9784680d82dc0975404aaeebfc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:03:02 +0000
+Subject: [PATCH] Harden client archiving/framing, server task cleanup, and
+ GNOME wrapper args
+
+- Use shutil.move() and mkdir(parents=True) in Job._archive() so archiving
+  files from /tmp (tmpfs) to ~/QubesUntrustedPDFs does not fail with EXDEV.
+- Reject NUL bytes in PDF passwords, handle asyncio.LimitOverrunError in
+  recvline() so overlong lines from a DispVM do not leak the subprocess, and
+  set CLIENT_VM_CMD[-1] idempotently across repeated run() calls.
+- Check gm identify exit status in server Representation._dim() and cancel
+  both publish_task and consume_task on any exception in BaseFile.sanitize().
+- Replace predictable 'mktemp -u' FIFO creation in qvm-convert-pdf.gnome
+  with a private 'mktemp -d' directory, read OCR arguments without unquoted
+  word-splitting, and pass '--' before file paths.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubespdfconverter/client.py | 17 +++++++++++------
+ qubespdfconverter/server.py | 10 ++++++++--
+ qvm-convert-pdf.gnome       | 32 ++++++++++++++++++++++++--------
+ 3 files changed, 43 insertions(+), 16 deletions(-)
+
+diff --git a/qubespdfconverter/client.py b/qubespdfconverter/client.py
+index 075a706..63aa4c9 100644
+--- a/qubespdfconverter/client.py
++++ b/qubespdfconverter/client.py
+@@ -207,6 +207,8 @@ def validate_password(ctx, param, password):
+     """Callback for validating passwords parsed by Click"""
+     if has_line_break(password):
+         raise click.BadParameter("Must not contain line breaks")
++    if "\x00" in password:
++        raise click.BadParameter("Must not contain NUL bytes")
+     return password
+ 
+ 
+@@ -251,7 +253,10 @@ async def recv_b(proc, size):
+ 
+ async def recvline(proc):
+     """Qrexec wrapper for receiving a line of text data from the server"""
+-    untrusted_data = await proc.stdout.readline()
++    try:
++        untrusted_data = await proc.stdout.readline()
++    except (asyncio.LimitOverrunError, ValueError) as e:
++        raise ValueError("Server response line too long") from e
+     if not untrusted_data:
+         raise EOFError
+ 
+@@ -818,8 +823,8 @@ class Job:
+ 
+     def _archive(self, archive):
+         """Move original file into an archival directory"""
+-        Path.mkdir(archive, exist_ok=True)
+-        self.path.rename(Path(archive, self.path.name))
++        archive.mkdir(parents=True, exist_ok=True)
++        shutil.move(str(self.path), str(Path(archive, self.path.name)))
+ 
+ 
+     async def _receive_video_output(self):
+@@ -946,9 +951,9 @@ async def collect_jobs(params):
+                     )
+                     skipped_files.add(path)
+                     continue
+-                if has_line_break(password):
++                if has_line_break(password) or "\x00" in password:
+                     await ERROR_LOGS.put(
+-                        f"{path.name}: Password must not contain line breaks"
++                        f"{path.name}: Password must not contain line breaks or NUL bytes"
+                     )
+                     skipped_files.add(path)
+                     continue
+@@ -990,7 +995,7 @@ async def run(params):
+     if not apply_ocr_default(params):
+         return 1
+ 
+-    CLIENT_VM_CMD[-1] += "+" + str(params["resolution"])
++    CLIENT_VM_CMD[-1] = "qubes.PdfConvert+" + str(params["resolution"])
+     BaseFile.output_resolution = params["resolution"]
+     suffix = "s" if len(params["files"]) > 1 else ""
+     print(f"Sending file{suffix} to Disposable VM{suffix}...\n")
+diff --git a/qubespdfconverter/server.py b/qubespdfconverter/server.py
+index 37ab190..86a0b02 100644
+--- a/qubespdfconverter/server.py
++++ b/qubespdfconverter/server.py
+@@ -441,6 +441,9 @@ class Representation:
+             await terminate_proc(proc)
+             raise
+ 
++        if proc.returncode:
++            raise subprocess.CalledProcessError(proc.returncode, cmd)
++
+         return output.decode("ascii").rstrip()
+ 
+ 
+@@ -471,8 +474,11 @@ class BaseFile:
+ 
+         try:
+             await asyncio.gather(publish_task, consume_task)
+-        except subprocess.CalledProcessError:
+-            await cancel_task(publish_task)
++        except BaseException:
++            if not publish_task.done():
++                await cancel_task(publish_task)
++            if not consume_task.done():
++                await cancel_task(consume_task)
+ 
+             while not self.batch.empty():
+                 batch_e = await self.batch.get()
+diff --git a/qvm-convert-pdf.gnome b/qvm-convert-pdf.gnome
+index 92eb9fb..0d1bc23 100755
+--- a/qvm-convert-pdf.gnome
++++ b/qvm-convert-pdf.gnome
+@@ -32,13 +32,17 @@ if [ "${1:-}" = "--pdf" ] || [ "${1:-}" = "--file" ]; then
+ fi
+ 
+ if [ $# -lt 1 ]; then
+-exit 1
++    exit 1
+ fi
+ 
+ export PROGRESS_FOR_GUI="yes"
+ 
+-fifo="$(mktemp -u)"
+-mkfifo "$fifo" || exit 1
++fifo_dir="$(mktemp -d)" || exit 1
++fifo="$fifo_dir/progress"
++mkfifo -m 0600 "$fifo" || {
++    rm -rf -- "$fifo_dir"
++    exit 1
++}
+ 
+ if [ "$backend" = "--file" ]; then
+     converter="/usr/bin/qvm-convert-file"
+@@ -48,22 +52,34 @@ else
+     progress_text="Converting PDF using Disposable VM..."
+ fi
+ 
+-ocr_args_file="$(mktemp)"
++ocr_args_file="$(mktemp "$fifo_dir/ocr.XXXXXX")" || {
++    rm -rf -- "$fifo_dir"
++    exit 1
++}
+ qvm-convert-pdf-ocr-settings --print-args --configure-missing >"$ocr_args_file"
+ ocr_args_rc="$?"
+ 
++ocr_flag=""
++ocr_lang=""
+ if [ "$ocr_args_rc" -eq 0 ] && [ -s "$ocr_args_file" ]; then
+-    "$converter" $(cat "$ocr_args_file") "$@" >"$fifo" &
++    {
++        IFS= read -r ocr_flag || true
++        IFS= read -r ocr_lang || true
++    } <"$ocr_args_file"
++fi
++rm -f -- "$ocr_args_file"
++
++if [ "$ocr_flag" = "--ocr-lang" ] && [ -n "$ocr_lang" ]; then
++    "$converter" "--ocr-lang" "$ocr_lang" -- "$@" >"$fifo" &
+ else
+-    "$converter" "$@" >"$fifo" &
++    "$converter" -- "$@" >"$fifo" &
+ fi
+ converter_pid="$!"
+-rm -f -- "$ocr_args_file"
+ 
+ zenity --progress --text="$progress_text" --auto-close <"$fifo"
+ zenity_rc="$?"
+ 
+-rm -f -- "$fifo"
++rm -rf -- "$fifo_dir"
+ 
+ if [ "$zenity_rc" -ne 0 ]; then
+     kill "$converter_pid"
+-- 
+2.43.0
+

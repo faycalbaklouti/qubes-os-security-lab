@@ -1,0 +1,248 @@
+From cc1f6b42e08f1ad3ad217584e641662c8de5c51d Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 16:53:58 +0000
+Subject: [PATCH 14/15] libelf, xen/unlz4: fix unaligned loads, header
+ overflow, and unlz4 input bounds
+
+In elf_access_unsigned(), guard against base + moreoffset wraparound and
+use elf_memcpy_unchecked() instead of dereferencing potentially unaligned
+uint16_t/uint32_t/uint64_t pointers into ELF buffers.
+
+In elf_init(), avoid uint64_t addition wraparound when validating e_phoff
+and e_shoff against elf->size.
+
+In unlz4(), validate input != NULL and in_len >= 8 before subtracting 4
+and reading the trailing uncompressed length, check the remaining input
+size before reading a chunk header and against the declared chunk size,
+and handle fill()-based streaming without advancing inp past inp_start.
+This does not bound reads inside lz4_decompress(): on the Xen path the
+decoder is driven by the output size, so a trailing size field that
+overstates the decompressed size can still make it read past the input.
+elf_is_elfbinary() still reads a possibly misaligned Elf32_Ehdr.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/libelf/libelf-loader.c | 14 +++---
+ xen/common/libelf/libelf-tools.c  | 26 +++++-----
+ xen/common/unlz4.c                | 79 +++++++++++++++++++++----------
+ 3 files changed, 75 insertions(+), 44 deletions(-)
+
+diff --git a/xen/common/libelf/libelf-loader.c b/xen/common/libelf/libelf-loader.c
+index 90875975..8ef100a2 100644
+--- a/xen/common/libelf/libelf-loader.c
++++ b/xen/common/libelf/libelf-loader.c
+@@ -53,9 +53,10 @@ elf_errorstatus elf_init(struct elf_binary *elf, const char *image_input, size_t
+     elf->data = elf_uval_3264(elf, elf->ehdr, e32.e_ident[EI_DATA]);
+ 
+     /* Sanity check phdr. */
+-    offset = elf_uval(elf, elf->ehdr, e_phoff) +
+-        elf_uval(elf, elf->ehdr, e_phentsize) * elf_phdr_count(elf);
+-    if ( offset > elf->size )
++    offset = elf_uval(elf, elf->ehdr, e_phoff);
++    if ( offset > elf->size ||
++         elf_uval(elf, elf->ehdr, e_phentsize) * elf_phdr_count(elf) >
++         elf->size - offset )
+     {
+         elf_err(elf, "ELF: phdr overflow (off %" PRIx64 " > size %lx)\n",
+                 offset, (unsigned long)elf->size);
+@@ -63,9 +64,10 @@ elf_errorstatus elf_init(struct elf_binary *elf, const char *image_input, size_t
+     }
+ 
+     /* Sanity check shdr. */
+-    offset = elf_uval(elf, elf->ehdr, e_shoff) +
+-        elf_uval(elf, elf->ehdr, e_shentsize) * elf_shdr_count(elf);
+-    if ( offset > elf->size )
++    offset = elf_uval(elf, elf->ehdr, e_shoff);
++    if ( offset > elf->size ||
++         elf_uval(elf, elf->ehdr, e_shentsize) * elf_shdr_count(elf) >
++         elf->size - offset )
+     {
+         elf_err(elf, "ELF: shdr overflow (off %" PRIx64 " > size %lx)\n",
+                 offset, (unsigned long)elf->size);
+diff --git a/xen/common/libelf/libelf-tools.c b/xen/common/libelf/libelf-tools.c
+index b847969d..e140dd8d 100644
+--- a/xen/common/libelf/libelf-tools.c
++++ b/xen/common/libelf/libelf-tools.c
+@@ -91,28 +91,28 @@ uint64_t elf_access_unsigned(struct elf_binary * elf, elf_ptrval base,
+ {
+     elf_ptrval ptrval = base + moreoffset;
+     bool need_swap = elf_swap(elf);
+-    const uint8_t *pu8;
+-    const uint16_t *pu16;
+-    const uint32_t *pu32;
+-    const uint64_t *pu64;
++    uint8_t v8;
++    uint16_t v16;
++    uint32_t v32;
++    uint64_t v64;
+ 
+-    if ( !elf_access_ok(elf, ptrval, size) )
++    if ( (ptrval < base) || !elf_access_ok(elf, ptrval, size) )
+         return 0;
+ 
+     switch ( size )
+     {
+     case 1:
+-        pu8 = (const void *)ptrval;
+-        return *pu8;
++        elf_memcpy_unchecked(&v8, ELF_UNSAFE_PTR(ptrval), sizeof(v8));
++        return v8;
+     case 2:
+-        pu16 = (const void *)ptrval;
+-        return need_swap ? bswap_16(*pu16) : *pu16;
++        elf_memcpy_unchecked(&v16, ELF_UNSAFE_PTR(ptrval), sizeof(v16));
++        return need_swap ? bswap_16(v16) : v16;
+     case 4:
+-        pu32 = (const void *)ptrval;
+-        return need_swap ? bswap_32(*pu32) : *pu32;
++        elf_memcpy_unchecked(&v32, ELF_UNSAFE_PTR(ptrval), sizeof(v32));
++        return need_swap ? bswap_32(v32) : v32;
+     case 8:
+-        pu64 = (const void *)ptrval;
+-        return need_swap ? bswap_64(*pu64) : *pu64;
++        elf_memcpy_unchecked(&v64, ELF_UNSAFE_PTR(ptrval), sizeof(v64));
++        return need_swap ? bswap_64(v64) : v64;
+     default:
+         return 0;
+     }
+diff --git a/xen/common/unlz4.c b/xen/common/unlz4.c
+index 2096b98f..44cf787c 100644
+--- a/xen/common/unlz4.c
++++ b/xen/common/unlz4.c
+@@ -34,9 +34,9 @@ int __init unlz4(unsigned char *input, unsigned int in_len,
+ 	u8 *inp;
+ 	u8 *inp_start;
+ 	u8 *outp;
+-	int size = in_len -= 4;
++	int size = 0;
+ #if defined(__XEN__) || defined(__MINIOS__)
+-	size_t out_len = get_unaligned_le32(input + in_len);
++	size_t out_len = ~0UL;
+ #endif
+ 	size_t dest_len;
+ 
+@@ -58,6 +58,15 @@ int __init unlz4(unsigned char *input, unsigned int in_len,
+ 		error("Both input pointer and fill function provided,");
+ 		goto exit_1;
+ 	} else if (input) {
++		if (in_len < 8 || in_len - 4 > INT_MAX) {
++			error("input length invalid");
++			goto exit_1;
++		}
++		in_len -= 4;
++		size = in_len;
++#if defined(__XEN__) || defined(__MINIOS__)
++		out_len = get_unaligned_le32(input + in_len);
++#endif
+ 		inp = input;
+ 	} else if (!fill) {
+ 		error("NULL input pointer and missing fill function");
+@@ -74,13 +83,19 @@ int __init unlz4(unsigned char *input, unsigned int in_len,
+ 	if (posp)
+ 		*posp = 0;
+ 
+-	if (fill)
+-		fill(inp, 4);
++	if (fill) {
++		if (fill(inp, 4) < 4) {
++			error("data corrupted");
++			goto exit_2;
++		}
++	}
+ 
+ 	chunksize = get_unaligned_le32(inp);
+ 	if (chunksize == ARCHIVE_MAGICNUMBER) {
+-		inp += 4;
+-		size -= 4;
++		if (!fill) {
++			inp += 4;
++			size -= 4;
++		}
+ 	} else {
+ 		error("invalid header");
+ 		goto exit_2;
+@@ -91,29 +106,47 @@ int __init unlz4(unsigned char *input, unsigned int in_len,
+ 
+ 	for (;;) {
+ 
+-		if (fill)
+-			fill(inp, 4);
++		if (fill) {
++			int rd = fill(inp, 4);
++
++			if (rd == 0)
++				break;
++			if (rd < 4) {
++				error("data corrupted");
++				goto exit_2;
++			}
++		} else if (size < 4) {
++			error("data corrupted");
++			goto exit_2;
++		}
+ 
+ 		chunksize = get_unaligned_le32(inp);
+ 		if (chunksize == ARCHIVE_MAGICNUMBER) {
+-			inp += 4;
+-			size -= 4;
++			if (!fill) {
++				inp += 4;
++				size -= 4;
++			}
+ 			if (posp)
+ 				*posp += 4;
+ 			continue;
+ 		}
+-		inp += 4;
+-		size -= 4;
++		if (!fill) {
++			inp += 4;
++			size -= 4;
++		}
+ 
+ 		if (posp)
+ 			*posp += 4;
+ 
+ 		if (fill) {
+-			if (chunksize > lz4_compressbound(uncomp_chunksize)) {
++			if (chunksize > lz4_compressbound(uncomp_chunksize) ||
++			    fill(inp, chunksize) < (int)chunksize) {
+ 				error("chunk length is longer than allocated");
+ 				goto exit_2;
+ 			}
+-			fill(inp, chunksize);
++		} else if ((size_t)size < chunksize) {
++			error("data corrupted");
++			goto exit_2;
+ 		}
+ #if defined(__XEN__) || defined(__MINIOS__)
+ 		if (out_len >= uncomp_chunksize) {
+@@ -140,18 +173,14 @@ int __init unlz4(unsigned char *input, unsigned int in_len,
+ 		if (posp)
+ 			*posp += chunksize;
+ 
+-		size -= chunksize;
+-
+-		if (size == 0)
+-			break;
+-		else if (size < 0) {
+-			error("data corrupted");
+-			goto exit_2;
+-		}
+-
+-		inp += chunksize;
+-		if (fill)
++		if (!fill) {
++			size -= chunksize;
++			if (size == 0)
++				break;
++			inp += chunksize;
++		} else {
+ 			inp = inp_start;
++		}
+ 	}
+ 
+ 	ret = 0;
+-- 
+2.43.0
+

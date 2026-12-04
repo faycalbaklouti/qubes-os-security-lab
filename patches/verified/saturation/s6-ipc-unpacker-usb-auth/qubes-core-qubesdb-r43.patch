@@ -1,0 +1,504 @@
+From c1e941da8ba2bc62ce18e1d37bce0797119a3c92 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:25:10 +0000
+Subject: [PATCH] client, python, daemon: fix qubesdb-cmd argv mutation, Python
+ errno, and defensive bounds
+
+- Stop mutating val[len] = '\n' in qubesdb-cmd encode_and_print_value(),
+  which overwrote optarg/argv NUL terminators on '-r -e <default>', and free
+  client buffers.
+- Set errno = EINVAL on invalid paths/handles so Python bindings do not
+  misinterpret a stale errno == ENOENT as a missing key and return None, and
+  validate data_len / PyList_New() / PyUnicode_FromString() in python/qubesdb.c.
+- Defensive protocol hygiene in libqubesdb and daemon/buffer.c (no security
+  impact: qubesdb-daemon already enforces QDB_MAX_DATA = 3072 via
+  sanitize_hdr()): bound hdr.data_len <= QDB_MAX_DATA and cast to size_t
+  before + 1, replace wire assert() calls with EPROTO/EINVAL returns, verify
+  NUL termination of hdr.path before strdup(), free multiread entries on error
+  paths, check snprintf()/strdup(), and guard buffer_append() against signed
+  int overflow.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ client/qdb-client.c  | 147 +++++++++++++++++++++++++++++++------------
+ client/qubesdb-cmd.c |  10 +--
+ daemon/buffer.c      |   5 +-
+ python/qubesdb.c     |  26 +++++++-
+ 4 files changed, 139 insertions(+), 49 deletions(-)
+
+diff --git a/client/qdb-client.c b/client/qdb-client.c
+index 30ea57c..1f8323f 100644
+--- a/client/qdb-client.c
++++ b/client/qdb-client.c
+@@ -113,9 +113,13 @@ static int connect_to_daemon(struct qdb_handle *qh) {
+ 
+     remote.sun_family = AF_UNIX;
+     if (qh->vmname) {
+-        snprintf(remote.sun_path, sizeof(remote.sun_path), QDB_DAEMON_PATH_RW_PATTERN, qh->vmname);
++        len = snprintf(remote.sun_path, sizeof(remote.sun_path), QDB_DAEMON_PATH_RW_PATTERN, qh->vmname);
+     } else {
+-        snprintf(remote.sun_path, sizeof(remote.sun_path), QDB_DAEMON_LOCAL_RW_PATH);
++        len = snprintf(remote.sun_path, sizeof(remote.sun_path), QDB_DAEMON_LOCAL_RW_PATH);
++    }
++    if (len < 0 || (size_t)len >= sizeof(remote.sun_path)) {
++        errno = ENAMETOOLONG;
++        goto error;
+     }
+ 
+     len = strlen(remote.sun_path) + sizeof(remote.sun_family);
+@@ -135,9 +139,13 @@ static int connect_to_daemon(struct qdb_handle *qh) {
+ 
+     remote.sun_family = AF_UNIX;
+     if (qh->vmname) {
+-        snprintf(remote.sun_path, sizeof(remote.sun_path), QDB_DAEMON_PATH_RO_PATTERN, qh->vmname);
++        len = snprintf(remote.sun_path, sizeof(remote.sun_path), QDB_DAEMON_PATH_RO_PATTERN, qh->vmname);
+     } else {
+-        snprintf(remote.sun_path, sizeof(remote.sun_path), QDB_DAEMON_LOCAL_RO_PATH);
++        len = snprintf(remote.sun_path, sizeof(remote.sun_path), QDB_DAEMON_LOCAL_RO_PATH);
++    }
++    if (len < 0 || (size_t)len >= sizeof(remote.sun_path)) {
++        errno = ENAMETOOLONG;
++        goto error;
+     }
+ 
+     len = strlen(remote.sun_path) + sizeof(remote.sun_family);
+@@ -272,8 +280,13 @@ qdb_handle_t qdb_open(char *vmname) {
+     if (!h)
+         return NULL;
+ 
+-    if (vmname)
++    if (vmname) {
+         h->vmname = strdup(vmname);
++        if (!h->vmname) {
++            free(h);
++            return NULL;
++        }
++    }
+     else
+         h->vmname = NULL;
+ 
+@@ -351,11 +364,18 @@ static int get_response(qdb_handle_t h, struct qdb_hdr *hdr) {
+             return 0;
+         }
+         if (hdr->type == QDB_RESP_WATCH) {
+-            assert(hdr->data_len == 0);
++            if (hdr->data_len != 0 || !memchr(hdr->path, '\0', sizeof(hdr->path))) {
++                errno = EPROTO;
++                return 0;
++            }
+             w = malloc(sizeof(*w));
+             if (!w)
+                 return 0;
+             w->path = strdup(hdr->path);
++            if (!w->path) {
++                free(w);
++                return 0;
++            }
+             w->next = h->watch_list;
+             h->watch_list = w;
+         }
+@@ -364,12 +384,10 @@ static int get_response(qdb_handle_t h, struct qdb_hdr *hdr) {
+ }
+ 
+ static int verify_path(char *path) {
+-    if (!path)
+-        return 0;
+-    if (path[0] != '/')
+-        return 0;
+-    if (strlen(path) >= QDB_MAX_PATH)
++    if (!path || path[0] != '/' || strlen(path) >= QDB_MAX_PATH) {
++        errno = EINVAL;
+         return 0;
++    }
+     /* TODO: verify path content? will be verified by daemon anyway */
+     return 1;
+ }
+@@ -380,8 +398,10 @@ char *qdb_read(qdb_handle_t h, char *path, unsigned int *value_len) {
+     uint32_t got_data;
+     rw_ret_t ret;
+ 
+-    if (!h)
++    if (!h) {
++        errno = EINVAL;
+         return NULL;
++    }
+     if (!verify_path(path))
+         return NULL;
+ 
+@@ -405,13 +425,15 @@ char *qdb_read(qdb_handle_t h, char *path, unsigned int *value_len) {
+         return NULL;
+     }
+     if (hdr.type == QDB_RESP_ERROR) {
+-        /* TODO? */
+-        assert(hdr.data_len == 0);
++        errno = EPROTO;
++        goto fail;
++    }
++    if (hdr.type != QDB_RESP_READ || hdr.data_len > QDB_MAX_DATA) {
++        errno = EPROTO;
+         goto fail;
+     }
+-    assert(hdr.type == QDB_RESP_READ);
+     /* +1 for terminating \0 */
+-    value = malloc(hdr.data_len+1);
++    value = malloc((size_t)hdr.data_len + 1);
+     if (!value)
+         goto fail;
+     got_data = 0;
+@@ -448,8 +470,10 @@ char **qdb_list(qdb_handle_t h, char *path, unsigned int *list_len) {
+     int count = 0;
+     char **ret;
+ 
+-    if (!h)
++    if (!h) {
++        errno = EINVAL;
+         return NULL;
++    }
+     if (!verify_path(path))
+         return NULL;
+ 
+@@ -477,7 +501,12 @@ char **qdb_list(qdb_handle_t h, char *path, unsigned int *list_len) {
+             free_path_list(plist);
+             return NULL;
+         }
+-        assert(hdr.type == QDB_RESP_LIST);
++        if (hdr.type != QDB_RESP_LIST || hdr.data_len != 0 ||
++                !memchr(hdr.path, '\0', sizeof(hdr.path))) {
++            errno = EPROTO;
++            free_path_list(plist);
++            return NULL;
++        }
+         if (!hdr.path[0])
+             /* end of list */
+             break;
+@@ -524,6 +553,15 @@ char **qdb_list(qdb_handle_t h, char *path, unsigned int *list_len) {
+     return ret;
+ }
+ 
++static void free_multiread_entries(char **entries, int count) {
++    int i;
++    for (i = 0; i < count; i++) {
++        free(entries[2*i]);
++        free(entries[2*i+1]);
++    }
++    free(entries);
++}
++
+ char **qdb_multiread(qdb_handle_t h, char *path,
+         unsigned int **values_len, unsigned int *list_len) {
+     struct qdb_hdr hdr;
+@@ -534,8 +572,10 @@ char **qdb_multiread(qdb_handle_t h, char *path,
+     rw_ret_t read_ret;
+     unsigned int *len_ret = NULL, *len_ret2;
+ 
+-    if (!h)
++    if (!h) {
++        errno = EINVAL;
+         return NULL;
++    }
+     if (!verify_path(path))
+         return NULL;
+ 
+@@ -561,7 +601,7 @@ char **qdb_multiread(qdb_handle_t h, char *path,
+     if (values_len) {
+         len_ret = malloc(sizeof(unsigned int));
+         if (!len_ret) {
+-            free(ret);
++            free_multiread_entries(ret, count);
+             return NULL;
+         }
+     }
+@@ -569,19 +609,25 @@ char **qdb_multiread(qdb_handle_t h, char *path,
+     /* receive entries (QDB_RESP_MULTIREAD messages) */
+     while (1) {
+         if (!get_response(h, &hdr)) {
+-            free(ret);
++            free_multiread_entries(ret, count);
++            free(len_ret);
++            return NULL;
++        }
++        if (hdr.type != QDB_RESP_MULTIREAD || hdr.data_len > QDB_MAX_DATA ||
++                !memchr(hdr.path, '\0', sizeof(hdr.path))) {
++            errno = hdr.type == QDB_RESP_ERROR ? EINVAL : EPROTO;
++            free_multiread_entries(ret, count);
+             free(len_ret);
+             return NULL;
+         }
+-        assert(hdr.type == QDB_RESP_MULTIREAD);
+         if (!hdr.path[0])
+             /* end of list */
+             break;
+ 
+         /* +1 for terminating \0 */
+-        value = malloc(hdr.data_len+1);
++        value = malloc((size_t)hdr.data_len + 1);
+         if (!value) {
+-            free(ret);
++            free_multiread_entries(ret, count);
+             free(len_ret);
+             return NULL;
+         }
+@@ -595,7 +641,7 @@ char **qdb_multiread(qdb_handle_t h, char *path,
+             if (read_ret <= 0) {
+ #endif
+                 free(value);
+-                free(ret);
++                free_multiread_entries(ret, count);
+                 free(len_ret);
+                 return NULL;
+             }
+@@ -607,7 +653,7 @@ char **qdb_multiread(qdb_handle_t h, char *path,
+          * Note that count is still unchanged */
+         ret2 = realloc(ret, 2*(count+2)*sizeof(char*));
+         if (!ret2) {
+-            free(ret);
++            free_multiread_entries(ret, count);
+             free(value);
+             free(len_ret);
+             return NULL;
+@@ -619,7 +665,7 @@ char **qdb_multiread(qdb_handle_t h, char *path,
+             if (!len_ret2) {
+                 free(len_ret);
+                 free(value);
+-                free(ret);
++                free_multiread_entries(ret, count);
+                 return NULL;
+             }
+             len_ret = len_ret2;
+@@ -627,6 +673,12 @@ char **qdb_multiread(qdb_handle_t h, char *path,
+ 
+         /* first path */
+         ret[2*count] = strdup(hdr.path);
++        if (!ret[2*count]) {
++            free(value);
++            free_multiread_entries(ret, count);
++            free(len_ret);
++            return NULL;
++        }
+         /* then data */
+         ret[2*count+1] = value;
+         /* and data len if requested */
+@@ -652,14 +704,18 @@ char **qdb_multiread(qdb_handle_t h, char *path,
+ int qdb_write(qdb_handle_t h, char *path, char *value, unsigned int value_len) {
+     struct qdb_hdr hdr;
+ 
+-    if (!h)
++    if (!h) {
++        errno = EINVAL;
+         return 0;
++    }
+     /* daemon will verify data anyway, but check here to return meaningful
+      * error message */
+     if (!verify_path(path))
+         return 0;
+-    if (!value || value_len > QDB_MAX_DATA)
++    if (!value || value_len > QDB_MAX_DATA) {
++        errno = EINVAL;
+         return 0;
++    }
+ 
+     memset(&hdr, 0, sizeof(hdr));
+     hdr.type = QDB_CMD_WRITE;
+@@ -676,12 +732,13 @@ int qdb_write(qdb_handle_t h, char *path, char *value, unsigned int value_len) {
+     if (!get_response(h, &hdr))
+         return 0;
+     if (hdr.type == QDB_RESP_ERROR) {
+-        /* TODO? */
+-        assert(hdr.data_len == 0);
++        errno = EINVAL;
++        return 0;
++    }
++    if (hdr.type != QDB_RESP_OK || hdr.data_len != 0) {
++        errno = EPROTO;
+         return 0;
+     }
+-    assert(hdr.type == QDB_RESP_OK);
+-    assert(hdr.data_len == 0);
+     return 1;
+ }
+ 
+@@ -694,8 +751,10 @@ int qdb_write(qdb_handle_t h, char *path, char *value, unsigned int value_len) {
+ static int qdb__simple_cmd(qdb_handle_t h, char *path, int cmd) {
+     struct qdb_hdr hdr;
+ 
+-    if (!h)
++    if (!h) {
++        errno = EINVAL;
+         return 0;
++    }
+     if (!verify_path(path))
+         return 0;
+ 
+@@ -720,12 +779,13 @@ static int qdb__simple_cmd(qdb_handle_t h, char *path, int cmd) {
+         return 1;
+     }
+     if (hdr.type == QDB_RESP_ERROR) {
+-        /* TODO? */
+-        assert(hdr.data_len == 0);
++        errno = EINVAL;
++        return 0;
++    }
++    if (hdr.type != QDB_RESP_OK || hdr.data_len != 0) {
++        errno = EPROTO;
+         return 0;
+     }
+-    assert(hdr.type == QDB_RESP_OK);
+-    assert(hdr.data_len == 0);
+     return 1;
+ }
+ 
+@@ -770,8 +830,10 @@ char *qdb_read_watch(qdb_handle_t h) {
+     char *ret = NULL;
+     int len;
+ 
+-    if (!h)
++    if (!h) {
++        errno = EINVAL;
+         return 0;
++    }
+ 
+     memset(&hdr, 0, sizeof(hdr));
+ 
+@@ -794,8 +856,11 @@ char *qdb_read_watch(qdb_handle_t h) {
+         }
+         /* only MULTIREAD is handled with multiple qdb_* calls, so if this
+          * isn't WATCH we missed something */
+-        assert(hdr.type == QDB_RESP_WATCH);
+-        hdr.path[sizeof(hdr.path) - 1] = '\0';
++        if (hdr.type != QDB_RESP_WATCH || hdr.data_len != 0 ||
++                !memchr(hdr.path, '\0', sizeof(hdr.path))) {
++            errno = EPROTO;
++            return NULL;
++        }
+         ret = strdup(hdr.path);
+     }
+     return ret;
+diff --git a/client/qubesdb-cmd.c b/client/qubesdb-cmd.c
+index acd6cb9..a879a8f 100644
+--- a/client/qubesdb-cmd.c
++++ b/client/qubesdb-cmd.c
+@@ -27,14 +27,12 @@ enum {
+     DO_WATCH,
+ } qdb_cmd;
+ 
+-static int encode_and_print_value(char *val) {
++static int encode_and_print_value(const char *val) {
+     size_t i;
+     size_t len = strlen(val);
+ 
+     if (opt_raw) {
+-        i = len + 1;
+-        val[len] = '\n';
+-        if (fwrite(val, 1, i, stdout) != i) {
++        if (fwrite(val, 1, len, stdout) != len || fputc('\n', stdout) == EOF) {
+             perror("fwrite");
+             return 1;
+         }
+@@ -96,6 +94,8 @@ static int cmd_read(qdb_handle_t h, int argc, char **args, char *default_value)
+             if (opt_fullpath)
+                 printf("%s = ", args[i]);
+             anything_failed |= encode_and_print_value(value);
++            if (value != default_value)
++                free(value);
+         } else {
+             if (!opt_quiet) {
+                 fprintf(stderr, "Failed to read %s\n", args[i]);
+@@ -140,6 +140,7 @@ static int cmd_multiread(qdb_handle_t h, int argc, char **args) {
+             free(path_value[j+1]);
+             j += 2;
+         }
++        free(path_value);
+     }
+ 
+     return anything_failed;
+@@ -203,6 +204,7 @@ static int cmd_list(qdb_handle_t h, int argc, char **args) {
+         free(paths[i]);
+         i++;
+     }
++    free(paths);
+     return 0;
+ }
+ 
+diff --git a/daemon/buffer.c b/daemon/buffer.c
+index a8defe1..b13af58 100644
+--- a/daemon/buffer.c
++++ b/daemon/buffer.c
+@@ -24,6 +24,7 @@
+ #include <stdlib.h>
+ #include <stdio.h>
+ #include <assert.h>
++#include <limits.h>
+ #include "buffer.h"
+ 
+ struct buffer *buffer_create(void)
+@@ -60,7 +61,9 @@ void buffer_free(struct buffer *b) {
+ 
+ int buffer_append(struct buffer *b, char *buf, int size)
+ {
+-    if (size + b->data_offset + b->data_count > b->buffer_size) {
++    if (size < 0 || size > INT_MAX - BUFFER_SIZE_MIN - b->data_count)
++        return 0;
++    if (size > b->buffer_size - b->data_offset - b->data_count) {
+         int newsize = b->data_count + size + BUFFER_SIZE_MIN;
+         char *newbuf;
+         newbuf = malloc(newsize);
+diff --git a/python/qubesdb.c b/python/qubesdb.c
+index fb149bc..381ae42 100644
+--- a/python/qubesdb.c
++++ b/python/qubesdb.c
+@@ -31,6 +31,7 @@
+ #include <fcntl.h>
+ #include <errno.h>
+ 
++#include <qubesdb.h>
+ #include <qubesdb-client.h>
+ 
+ /** @file
+@@ -136,9 +137,13 @@ static PyObject *qdbpy_write(QdbHandle *self, PyObject *args)
+         return NULL;
+     if (!PyArg_ParseTuple(args, arg_spec, &path, &data, &data_len))
+         return NULL;
++    if (data_len < 0 || data_len > QDB_MAX_DATA) {
++        qdb_set_error(EINVAL);
++        return NULL;
++    }
+ 
+     Py_BEGIN_ALLOW_THREADS
+-    result = qdb_write(qdb, path, data, data_len);
++    result = qdb_write(qdb, path, data, (unsigned int)data_len);
+     Py_END_ALLOW_THREADS
+ 
+     return none(result);
+@@ -172,12 +177,27 @@ static PyObject *qdbpy_list(QdbHandle *self, PyObject *args)
+     if (list) {
+         unsigned int i;
+         PyObject *val = PyList_New(list_len);
++        if (!val) {
++            for (i = 0; i < list_len; i++)
++                free(list[i]);
++            free(list);
++            return NULL;
++        }
+         for (i = 0; i < list_len; i++) {
+ #if PY_VERSION_HEX >= 0x03000000
+-            PyList_SetItem(val, i, PyUnicode_FromString(list[i]));
++            PyObject *item = PyUnicode_FromString(list[i]);
+ #else
+-            PyList_SetItem(val, i, PyString_FromString(list[i]));
++            PyObject *item = PyString_FromString(list[i]);
+ #endif
++            if (!item) {
++                unsigned int j;
++                for (j = i; j < list_len; j++)
++                    free(list[j]);
++                free(list);
++                Py_DECREF(val);
++                return NULL;
++            }
++            PyList_SetItem(val, i, item);
+             free(list[i]);
+         }
+         free(list);
+-- 
+2.43.0
+

@@ -1,0 +1,53 @@
+From f3cbcbfaa20c4c7cd262e9e2489e445238ebfce3 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 16:20:39 +0000
+Subject: [PATCH] ui/console: register qubesgui_free_image_data destroy
+ callback for Qubes surfaces
+
+Backport the QEMU display-surface destroy callback registration from
+upstream qubes-vmm-xen-stubdom-linux Patch0004 (paired with
+qubes-gui-agent-xen-hvm-stubdom commits e859d11 and 766724f) to QEMU
+9.0.2 ui/console.c so grant-backed DisplaySurfaces unshare grant pages
+and free surface->xen_refs when unreferenced.
+
+Split into a dedicated patch paired with 01-qubes-gui-agent-xen-hvm-stubdom-r43.patch
+so 03-qemu-xen-pt-and-backends.patch has no symbol dependency on the GUI agent.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ui/console.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/ui/console.c b/ui/console.c
+index b6108149c..63178ef91 100644
+--- a/ui/console.c
++++ b/ui/console.c
+@@ -514,15 +514,24 @@ DisplaySurface *qemu_create_displaysurface_from(int width, int height,
+ {
+     DisplaySurface *surface = g_new0(DisplaySurface, 1);
+ 
++    bool allocated_xen_refs = false;
++
+     trace_displaysurface_create_from(surface, width, height, format);
+-    if (!data)
++    if (!data) {
+         data = qubesgui_alloc_surface_data(width, height, &surface->xen_refs);
++        allocated_xen_refs = true;
++    }
+     assert(data != NULL);
+ 
+     surface->image = pixman_image_create_bits(format,
+                                               width, height,
+                                               (void *)data, linesize);
+     assert(surface->image != NULL);
++    if (allocated_xen_refs) {
++        pixman_image_set_destroy_function(surface->image,
++                                          qubesgui_free_image_data,
++                                          surface->xen_refs);
++    }
+ #ifdef WIN32
+     pixman_image_set_destroy_function(surface->image,
+                                       win32_pixman_image_destroy, surface);
+-- 
+2.43.0
+

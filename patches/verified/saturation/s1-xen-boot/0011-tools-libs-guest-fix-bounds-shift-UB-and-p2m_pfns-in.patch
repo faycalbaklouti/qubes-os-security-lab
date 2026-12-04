@@ -1,0 +1,117 @@
+From 00f361fad1814ee646c2c367cb292650bcbda655 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:09:36 +0000
+Subject: [PATCH 11/15] tools/libs/guest: fix bounds, shift UB, and p2m_pfns
+ init in inflate/restore
+
+In xc_inflate_buffer(), check `in_size < 2` before reading the gzip
+magic, reject truncated gzip buffers (`in_size < 18`) before indexing
+`in_buf[in_size - 4]`, and use get_unaligned_le32() instead of signed
+`256 * ...` arithmetic that overflows 32-bit `int` when bit 31 of ISIZE
+is set.
+
+In read_headers() (xg_sr_restore.c), reject `dhdr.page_shift >= 32`
+before evaluating `1U << dhdr.page_shift` (which otherwise invokes shift
+undefined behaviour and aliases PAGE_SIZE on x86 when page_shift == 44).
+
+In expand_p2m() (xg_sr_restore_x86_pv.c), `old_end_frame` was computed
+as `(old_max / fpp) + 1`, which is already 1 on the initial allocation
+when `ctx->x86.pv.p2m_frames == 0`, causing the initialization loop to
+start at index 2 and leave `p2m_pfns[0..1]` (and `p2m_pfns[old_end_frame]`
+on later expansions) uninitialized. Track `ctx->x86.pv.p2m_frames` and
+initialize from `old_end_frame` through `end_frame`.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ tools/libs/guest/xg_private.c           | 20 +++++++++++++++-----
+ tools/libs/guest/xg_sr_restore.c        |  6 ++++++
+ tools/libs/guest/xg_sr_restore_x86_pv.c |  4 ++--
+ 3 files changed, 23 insertions(+), 7 deletions(-)
+
+diff --git a/tools/libs/guest/xg_private.c b/tools/libs/guest/xg_private.c
+index 2073dba2..b5e28054 100644
+--- a/tools/libs/guest/xg_private.c
++++ b/tools/libs/guest/xg_private.c
+@@ -21,6 +21,7 @@
+ #include <unistd.h>
+ #include <zlib.h>
+ 
++#define XG_NEED_UNALIGNED
+ #include "xg_private.h"
+ 
+ char *xc_read_image(xc_interface *xch,
+@@ -109,7 +110,8 @@ char *xc_inflate_buffer(xc_interface *xch,
+     char         *out_buf;
+ 
+     /* Not compressed? Then return the original buffer. */
+-    if ( ((unsigned char)in_buf[0] != 0x1F) ||
++    if ( (in_size < 2) ||
++         ((unsigned char)in_buf[0] != 0x1F) ||
+          ((unsigned char)in_buf[1] != 0x8B) )
+     {
+         if ( out_size != NULL )
+@@ -117,10 +119,18 @@ char *xc_inflate_buffer(xc_interface *xch,
+         return (char *)in_buf;
+     }
+ 
+-    out_len = (unsigned char)in_buf[in_size-4] +
+-        (256 * ((unsigned char)in_buf[in_size-3] +
+-                (256 * ((unsigned char)in_buf[in_size-2] +
+-                        (256 * (unsigned char)in_buf[in_size-1])))));
++    if ( in_size < 18 )
++    {
++        ERROR("Compressed buffer too short (%lu)\n", in_size);
++        return NULL;
++    }
++
++    out_len = get_unaligned_le32((const uint8_t *)in_buf + in_size - 4);
++    if ( out_len > ULONG_MAX - 16 )
++    {
++        ERROR("Unreasonable uncompressed length %lu\n", out_len);
++        return NULL;
++    }
+ 
+     memset(&zStream, 0, sizeof(zStream));
+     out_buf = malloc(out_len + 16);        /* Leave a little extra space */
+diff --git a/tools/libs/guest/xg_sr_restore.c b/tools/libs/guest/xg_sr_restore.c
+index 06231ca8..55ea7b40 100644
+--- a/tools/libs/guest/xg_sr_restore.c
++++ b/tools/libs/guest/xg_sr_restore.c
+@@ -56,6 +56,12 @@ static int read_headers(struct xc_sr_context *ctx)
+         return -1;
+     }
+ 
++    if ( dhdr.page_shift >= 32 )
++    {
++        ERROR("Invalid Domain Header page_shift %u", dhdr.page_shift);
++        return -1;
++    }
++
+     ctx->restore.guest_type = dhdr.type;
+     ctx->restore.guest_page_size = (1U << dhdr.page_shift);
+ 
+diff --git a/tools/libs/guest/xg_sr_restore_x86_pv.c b/tools/libs/guest/xg_sr_restore_x86_pv.c
+index 9cd6a880..486b3dff 100644
+--- a/tools/libs/guest/xg_sr_restore_x86_pv.c
++++ b/tools/libs/guest/xg_sr_restore_x86_pv.c
+@@ -21,7 +21,7 @@ static int expand_p2m(struct xc_sr_context *ctx, unsigned long max_pfn)
+     unsigned long old_max = ctx->x86.pv.max_pfn, i;
+     unsigned int fpp = PAGE_SIZE / ctx->x86.pv.width;
+     unsigned long end_frame = (max_pfn / fpp) + 1;
+-    unsigned long old_end_frame = (old_max / fpp) + 1;
++    unsigned long old_end_frame = ctx->x86.pv.p2m_frames;
+     xen_pfn_t *p2m = NULL, *p2m_pfns = NULL;
+     uint32_t *pfn_types = NULL;
+     size_t p2msz, p2m_pfnsz, pfn_typesz;
+@@ -63,7 +63,7 @@ static int expand_p2m(struct xc_sr_context *ctx, unsigned long max_pfn)
+         ctx->restore.ops.set_page_type(ctx, i, 0);
+     }
+ 
+-    for ( i = (old_end_frame ? old_end_frame + 1 : 0); i <= end_frame; ++i )
++    for ( i = old_end_frame; i <= end_frame; ++i )
+         ctx->x86.pv.p2m_pfns[i] = INVALID_MFN;
+ 
+     DPRINTF("Changed max_pfn from %#lx to %#lx", old_max, max_pfn);
+-- 
+2.43.0
+

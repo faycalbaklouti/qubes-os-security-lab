@@ -1,0 +1,60 @@
+From da0068f90be51292a33780618a4f590910c8b74d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:24:36 +0000
+Subject: [PATCH] fix: use valid qubesos.core.qubes connection in qubes_u2f and
+ accept clients parameter in split_ssh
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ playbooks/qubes_u2f.yml |  2 +-
+ playbooks/split_ssh.yml | 15 ++++++++++++---
+ 2 files changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/playbooks/qubes_u2f.yml b/playbooks/qubes_u2f.yml
+index 9167619..4a603ae 100644
+--- a/playbooks/qubes_u2f.yml
++++ b/playbooks/qubes_u2f.yml
+@@ -60,7 +60,7 @@
+   gather_facts: false
+   become: false
+   strategy: qubesos.security.qubes_proxy
+-  connection: qubesos.core.qube
++  connection: qubesos.core.qubes
+   remote_user: root
+   tasks:
+     - name: Install qubes-u2f
+diff --git a/playbooks/split_ssh.yml b/playbooks/split_ssh.yml
+index 386046d..f2f199f 100644
+--- a/playbooks/split_ssh.yml
++++ b/playbooks/split_ssh.yml
+@@ -9,15 +9,24 @@
+     - name: Validate input (single vault or a vaults map)
+       ansible.builtin.assert:
+         that:
+-          - (vaults is defined) or (vault is defined and client_agents is defined)
++          - (vaults is defined) or (vault is defined and (client_agents is defined or clients is defined))
++          - not (client_agents is defined and clients is defined)
+           - policy_action in ['allow', 'ask']
+         fail_msg: >-
+-          Provide 'vaults' ({vault: {client: [agents]}}) or 'vault' + 'client_agents';
++          Provide 'vaults' ({vault: {client: [agents]}}) or 'vault' + ('client_agents' or 'clients');
+           policy must be 'allow' or 'ask'.
+ 
+     - name: Normalize input to a vaults map (vault to client-agents)
++      vars:
++        _parsed_clients: >-
++          {{ ((clients.split(',') if clients is string else clients)
++              | map('trim') | reject('equalto', '') | list)
++             if clients is defined else [] }}
++        _effective_client_agents: >-
++          {{ client_agents if client_agents is defined
++             else dict(_parsed_clients | zip_longest([], fillvalue=['default'])) }}
+       ansible.builtin.set_fact:
+-        ssh_vaults_map: "{{ vaults if vaults is defined else {vault: client_agents} }}"
++        ssh_vaults_map: "{{ vaults if vaults is defined else {vault: _effective_client_agents} }}"
+         policy_action: "{{ policy_action }}"
+ 
+     - name: Validate every client has at least one agent
+-- 
+2.43.0
+

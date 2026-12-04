@@ -1,0 +1,89 @@
+From 079eee34b2746fcb6967e2d507f8ad3cf13d3a16 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 17:20:05 +0000
+Subject: [PATCH] builder-debian: use HTTPS for deb.qubes-os.org with
+ ca-certificates, add trixie/forky DIST_TAG, fix ls_mounts
+
+- Switch pbuilder Qubes repository URLs from http:// to https:// matching
+  prepare-chroot-debian, and set EXTRAPACKAGES="ca-certificates" in
+  pbuilderrc because debootstrap --variant=buildd does not include
+  ca-certificates (.prepared_pbuilder depends on pbuilderrc, so both
+  "pbuilder create" and "pbuilder update" install it).
+- Map trixie -> deb13 and enable forky -> deb14 in Makefile.builder.
+- Fix inverted -z test in scripts/ls_mounts.sh so active processes are
+  actually printed.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ Makefile-pbuilder.debian | 4 ++--
+ Makefile.builder         | 4 +++-
+ pbuilderrc               | 4 +++-
+ scripts/ls_mounts.sh     | 2 +-
+ 4 files changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/Makefile-pbuilder.debian b/Makefile-pbuilder.debian
+index 5fe81b1..a8edb07 100644
+--- a/Makefile-pbuilder.debian
++++ b/Makefile-pbuilder.debian
+@@ -58,9 +58,9 @@ endif
+ 	release_name_full=$$($(DEBIAN_PARSER) changelog --package-release-name-full $(CHROOT_DEBIAN_DIR)/changelog); \
+ 	extra_sources="deb [trusted=yes] file:/tmp/qubes-deb $(DIST) main"; \
+ 	if [ -n "$(USE_QUBES_REPO_VERSION)" ]; then \
+-		extra_sources="$$extra_sources|deb [arch=amd64] http://deb.qubes-os.org/r$(USE_QUBES_REPO_VERSION)/vm $(DIST) main"; \
++		extra_sources="$$extra_sources|deb [arch=amd64] https://deb.qubes-os.org/r$(USE_QUBES_REPO_VERSION)/vm $(DIST) main"; \
+ 		if [ "0$(USE_QUBES_REPO_TESTING)" -gt 0 ]; then \
+-			extra_sources="$$extra_sources|deb [arch=amd64] http://deb.qubes-os.org/r$(USE_QUBES_REPO_VERSION)/vm $(DIST)-testing main"; \
++			extra_sources="$$extra_sources|deb [arch=amd64] https://deb.qubes-os.org/r$(USE_QUBES_REPO_VERSION)/vm $(DIST)-testing main"; \
+ 		fi; \
+ 	fi; \
+ 	cd $(CHROOT_DIR)/$(DIST_SRC)/$(PACKAGE)/../.. && \
+diff --git a/Makefile.builder b/Makefile.builder
+index 1de19b3..04c39bb 100644
+--- a/Makefile.builder
++++ b/Makefile.builder
+@@ -1,4 +1,4 @@
+-ifneq (,$(findstring $(DIST),stretch buster bullseye bookworm trixie))
++ifneq (,$(findstring $(DIST),stretch buster bullseye bookworm trixie forky))
+     DEBIAN_PLUGIN_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+     DISTRIBUTION := debian
+     BUILDER_MAKEFILE = $(DEBIAN_PLUGIN_DIR)Makefile.debian
+@@ -7,6 +7,8 @@ ifneq (,$(findstring $(DIST),stretch buster bullseye bookworm trixie))
+     DIST_TAG := $(strip $(subst buster, deb10, $(DIST_TAG)))
+     DIST_TAG := $(strip $(subst bullseye, deb11, $(DIST_TAG)))
+     DIST_TAG := $(strip $(subst bookworm, deb12, $(DIST_TAG)))
++    DIST_TAG := $(strip $(subst trixie, deb13, $(DIST_TAG)))
++    DIST_TAG := $(strip $(subst forky, deb14, $(DIST_TAG)))
+ endif
+ ifneq (,$(findstring $(DIST),bionic focal jammy))
+     DEBIAN_PLUGIN_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+diff --git a/pbuilderrc b/pbuilderrc
+index 8d79076..109d93d 100644
+--- a/pbuilderrc
++++ b/pbuilderrc
+@@ -29,7 +29,9 @@ esac
+ 
+ 
+ BASETGZ="${CHROOT_DIR}/pbuilder/base.tgz"
+-#EXTRAPACKAGES=""
++# apt needs ca-certificates for the https:// deb.qubes-os.org OTHERMIRROR
++# entries (Makefile-pbuilder.debian); the buildd variant does not include it
++EXTRAPACKAGES="ca-certificates"
+ #export DEBIAN_BUILDARCH=athlon
+ BUILDPLACE=$CHROOT_DIR/pbuilder/build
+ # directory inside the chroot where the build happens. See #789404
+diff --git a/scripts/ls_mounts.sh b/scripts/ls_mounts.sh
+index b36557e..93e7b0a 100755
+--- a/scripts/ls_mounts.sh
++++ b/scripts/ls_mounts.sh
+@@ -27,7 +27,7 @@ ls_mounts() {
+     for dir in $(sudo grep "$MOUNTDIR" /proc/mounts | cut -f2 -d" " | sort -r | grep "^$MOUNTDIR")
+     do
+         processes=$(sudo lsof "$dir" 2> /dev/null | grep "$dir")
+-        if [ -z "$processes" ]; then
++        if [ -n "$processes" ]; then
+             echo "$processes"
+         fi
+     done
+-- 
+2.43.0
+

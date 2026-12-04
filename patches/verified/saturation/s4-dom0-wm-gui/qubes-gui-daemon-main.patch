@@ -1,0 +1,127 @@
+From 70e21951ffd3e9335e8ead0a127d1ffe0c0516dc Mon Sep 17 00:00:00 2001
+From: Qubes Security Audit <audit@qubes-os.local>
+Date: Fri, 4 Dec 2026 13:27:18 +0000
+Subject: [PATCH] gui-daemon, shmoverride: add modern screenlocker names and
+ harden error paths
+
+- Include xfce4-screensaver, i3lock, and kscreenlocker_greet in default
+  screensaver_names so override_redirect guest popups are immediately
+  restacked below active lockscreens without brief popup flicker before
+  the screenlocker re-raises itself.
+- Reset static data = NULL on entry in load_png() (keeping static storage
+  for longjmp safety under -Werror=clobbered) so a failing call cannot
+  free a buffer returned by an earlier call.
+- Guard against NULL XGetImage() returns in fill_tray_bg_and_update()
+  and tint_tray_and_update().
+- Fix the inverted !xc_hnd handle leak on shmoverride init failure and
+  guard count==0 / off>=XC_PAGE_SIZE in shm_segsz_mfns().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-daemon/png.c          | 7 +++++--
+ gui-daemon/trayicon.c     | 9 +++++++++
+ gui-daemon/xside.c        | 6 +++++-
+ shmoverride/shmoverride.c | 8 +++++---
+ 4 files changed, 24 insertions(+), 6 deletions(-)
+
+diff --git a/gui-daemon/png.c b/gui-daemon/png.c
+index 00222af..c352d89 100644
+--- a/gui-daemon/png.c
++++ b/gui-daemon/png.c
+@@ -10,16 +10,19 @@
+ 
+ unsigned long *load_png(const char *fname, int *ret_size)
+ {
+-    static FILE *fp = NULL;
++    /* static: must keep its value across the png_error() longjmp */
++    static FILE *fp;
+     unsigned char header[PNGHEADER];
+     int width, height, depth, color_type;
+     int i;
+     int data_size;
+-    static uint32_t *data = NULL;
++    static uint32_t *data;
+     unsigned char **row_pointers = NULL;
+     png_structp png_ptr = NULL;
+     png_infop info_ptr = NULL;
+ 
++    /* never free (on error) a buffer returned by a previous call */
++    data = NULL;
+     fp = fopen(fname, "rb");
+     if (!fp) {
+         fprintf(stderr, "Error loading %s: %s\n", fname,
+diff --git a/gui-daemon/trayicon.c b/gui-daemon/trayicon.c
+index 0a0ed8a..64b62c8 100644
+--- a/gui-daemon/trayicon.c
++++ b/gui-daemon/trayicon.c
+@@ -87,6 +87,11 @@ void fill_tray_bg_and_update(Ghandles *g, struct windowdata *vm_window,
+         0, 0);
+     XImage *image = XGetImage(g->display, pixmap, 0, 0, w, h,
+             0xFFFFFFFF, ZPixmap);
++    if (!image) {
++        XFreePixmap(g->display, pixmap);
++        free(data);
++        return;
++    }
+     /* Use top-left corner pixel color as transparency color */
+     unsigned long back = XGetPixel(image, 0, 0);
+     /* Generate data for transparency mask Bitmap */
+@@ -256,6 +261,10 @@ void tint_tray_and_update(Ghandles *g, struct windowdata *vm_window,
+         0, 0);
+     XImage *image = XGetImage(g->display, pixmap, x, y, w, h,
+             0xFFFFFFFF, ZPixmap);
++    if (!image) {
++        XFreePixmap(g->display, pixmap);
++        return;
++    }
+     /* tint image */
+     for (yp = 0; yp < h; yp++) {
+         for (xp = 0; xp < w; xp++) {
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index e5ebea2..501e6a8 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -4842,8 +4842,12 @@ static void parse_cmdline(Ghandles * g, int argc, char **argv)
+         exit(1);
+     }
+ 
+-    if (screensaver_name_num == 0)
++    if (screensaver_name_num == 0) {
+         g->screensaver_names[0] = "xscreensaver";
++        g->screensaver_names[1] = "xfce4-screensaver";
++        g->screensaver_names[2] = "i3lock";
++        g->screensaver_names[3] = "kscreenlocker_greet";
++    }
+ 
+     if (argc != optind)
+         errx(1, "GUI daemon takes no non-option arguments");
+diff --git a/shmoverride/shmoverride.c b/shmoverride/shmoverride.c
+index ce71a29..6a95603 100644
+--- a/shmoverride/shmoverride.c
++++ b/shmoverride/shmoverride.c
+@@ -125,9 +125,11 @@ static uint8_t *mmap_grant_refs(void *shmaddr,
+ static size_t shm_segsz_mfns(struct shm_args_hdr *shm_args) {
+     struct shm_args_mfns *shm_args_mfns = (struct shm_args_mfns *) (
+             ((uint8_t *) shm_args) + sizeof(struct shm_args_hdr));
+-    if (shm_args_mfns->count > MAX_MFN_COUNT)
++    if (shm_args_mfns->count == 0 ||
++        shm_args_mfns->count > MAX_MFN_COUNT ||
++        shm_args_mfns->off >= XC_PAGE_SIZE)
+         return 0; // this is considered an error
+-    return shm_args_mfns->count * XC_PAGE_SIZE - shm_args_mfns->off;
++    return (size_t)shm_args_mfns->count * XC_PAGE_SIZE - shm_args_mfns->off;
+ }
+ 
+ static size_t shm_segsz_grant_refs(struct shm_args_hdr *shm_args) {
+@@ -572,7 +574,7 @@ static int try_init(void)
+ cleanup:
+     fprintf(stderr, "shmoverride: running without override\n");
+ #ifdef XENCTRL_HAS_XC_INTERFACE
+-    if (!xc_hnd) {
++    if (xc_hnd) {
+         xc_interface_close(xc_hnd);
+         xc_hnd = NULL;
+     }
+-- 
+2.43.0
+

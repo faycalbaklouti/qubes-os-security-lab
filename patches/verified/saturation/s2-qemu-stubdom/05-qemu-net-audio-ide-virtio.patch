@@ -1,0 +1,613 @@
+From 453651a3b33e866b2bf4215af1cefd4fc35108fb Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 16:20:39 +0000
+Subject: [PATCH] net, hw/net/rtl8139, hw/net/e1000e, hw/audio/intel-hda,
+ hw/ide, hw/block/virtio-blk: backport upstream fixes
+
+Backport upstream QEMU network, audio, IDE, and virtio-blk fixes to QEMU 9.0.2:
+- net/net.c, include/net/net.h:
+  * a01344d9d7 + b1e73b2ddb (CVE-2025-12464): pad short loopback frames
+    to ETH_ZLEN in qemu_receive_packet() using net_client_needs_padding(),
+    covering rtl8139, e1000, pcnet, and all other loopback-capable NICs.
+- hw/net/rtl8139.c:
+  * 59fc7b747d: drop obsolete MIN_BUF_SIZE clamp after stripping VLAN
+    headers to prevent 4-byte OOB overread on short VLAN-tagged frames.
+  * f3a10c1c45: update size = buf2_size in rtl8139_transfer_frame() so
+    VLAN-tagged loopback packets are not truncated by 4 bytes.
+  * 4ffa12178c (CVE-2026-128868): restrict rtl8139 PCI DMA reads and
+    writes to plain RAM (MemTxAttrs .memory = 1).
+- hw/ide/core.c:
+  * 6c712a86f6: abort WIN_SPECIFY (INITIALIZE DEVICE PARAMETERS) when
+    nsector == 0 or nsector > 255 to prevent SIGFPE divide-by-zero in
+    ide_set_sector() and CHS int overflow in ide_get_sector().
+- hw/audio/intel-hda.c:
+  * c257745248: restrict intel_hda_corb_run(), intel_hda_xfer(), and
+    intel_hda_parse_bdl() DMA accesses to plain RAM (.memory = 1).
+- net/checksum.c:
+  * 434b0d52dc (CVE-2026-127233) + 811ec415a6: validate IPv4 IHL bounds,
+    ip_len >= ip_hdr_len (preventing negative int-to-size_t promotion OOB
+    read/write), and variable-length IP options offset, plus DVLAN header
+    length bounds and unaligned-safe byte loads/stores.
+- hw/net/e1000e_core.c:
+  * 8e4649cac9: remove MSI-X delayed_causes assertion in
+    e1000e_intmgr_collect_delayed_causes().
+- hw/block/virtio-blk.c:
+  * aeea0c2804 (CVE-2026-48914): check virtio_scsi_inhdr iov_len ==
+    sizeof(*scsi) before storing status fields.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/audio/intel-hda.c  |  8 ++--
+ hw/block/virtio-blk.c |  4 ++
+ hw/ide/core.c         | 17 ++++++---
+ hw/net/e1000e_core.c  |  5 ---
+ hw/net/rtl8139.c      | 86 +++++++++++++++++++++++-------------------
+ include/net/net.h     | 23 +++++++++++
+ net/checksum.c        | 88 +++++++++++++++++++++++++------------------
+ net/net.c             | 10 +++++
+ 8 files changed, 154 insertions(+), 87 deletions(-)
+
+diff --git a/hw/audio/intel-hda.c b/hw/audio/intel-hda.c
+index 899a4810e..fb43264c8 100644
+--- a/hw/audio/intel-hda.c
++++ b/hw/audio/intel-hda.c
+@@ -331,7 +331,8 @@ static void intel_hda_corb_run(IntelHDAState *d)
+ 
+         rp = (d->corb_rp + 1) & 0xff;
+         addr = intel_hda_addr(d->corb_lbase, d->corb_ubase);
+-        ldl_le_pci_dma(&d->pci, addr + 4 * rp, &verb, MEMTXATTRS_UNSPECIFIED);
++        ldl_le_pci_dma(&d->pci, addr + 4 * rp, &verb,
++                       (MemTxAttrs) { .memory = 1 });
+         d->corb_rp = rp;
+ 
+         dprint(d, 2, "%s: [rp 0x%x] verb 0x%08x\n", __func__, rp, verb);
+@@ -396,7 +397,7 @@ static void intel_hda_response(HDACodecDevice *dev, bool solicited, uint32_t res
+ static bool intel_hda_xfer(HDACodecDevice *dev, uint32_t stnr, bool output,
+                            uint8_t *buf, uint32_t len)
+ {
+-    const MemTxAttrs attrs = MEMTXATTRS_UNSPECIFIED;
++    const MemTxAttrs attrs = { .memory = true };
+     HDACodecBus *bus = HDA_BUS(dev->qdev.parent_bus);
+     IntelHDAState *d = container_of(bus, IntelHDAState, codecs);
+     hwaddr addr;
+@@ -476,7 +477,8 @@ static void intel_hda_parse_bdl(IntelHDAState *d, IntelHDAStream *st)
+     g_free(st->bpl);
+     st->bpl = g_new(bpl, st->bentries);
+     for (i = 0; i < st->bentries; i++, addr += 16) {
+-        pci_dma_read(&d->pci, addr, buf, 16);
++        pci_dma_rw(&d->pci, addr, buf, 16, DMA_DIRECTION_TO_DEVICE,
++                   (MemTxAttrs) { .memory = 1 });
+         st->bpl[i].addr  = le64_to_cpu(*(uint64_t *)buf);
+         st->bpl[i].len   = le32_to_cpu(*(uint32_t *)(buf + 8));
+         st->bpl[i].flags = le32_to_cpu(*(uint32_t *)(buf + 12));
+diff --git a/hw/block/virtio-blk.c b/hw/block/virtio-blk.c
+index bb86e65f6..4fc832a47 100644
+--- a/hw/block/virtio-blk.c
++++ b/hw/block/virtio-blk.c
+@@ -263,6 +263,10 @@ static int virtio_blk_handle_scsi_req(VirtIOBlockReq *req)
+      * The scsi inhdr is placed in the second-to-last input segment, just
+      * before the regular inhdr.
+      */
++    if (elem->in_sg[elem->in_num - 2].iov_len != sizeof(*scsi)) {
++        status = VIRTIO_BLK_S_IOERR;
++        goto fail;
++    }
+     scsi = (void *)elem->in_sg[elem->in_num - 2].iov_base;
+ 
+     if (!virtio_has_feature(blk->host_features, VIRTIO_BLK_F_SCSI)) {
+diff --git a/hw/ide/core.c b/hw/ide/core.c
+index e8cb2dac9..8b3796ba7 100644
+--- a/hw/ide/core.c
++++ b/hw/ide/core.c
+@@ -1641,14 +1641,21 @@ static bool cmd_check_power_mode(IDEState *s, uint8_t cmd)
+ /* INITIALIZE DEVICE PARAMETERS */
+ static bool cmd_specify(IDEState *s, uint8_t cmd)
+ {
+-    if (s->blk && s->drive_kind != IDE_CD) {
+-        s->heads = (s->select & (ATA_DEV_HS)) + 1;
+-        s->sectors = s->nsector;
+-        ide_bus_set_irq(s->bus);
+-    } else {
++    if (!s->blk || s->drive_kind == IDE_CD) {
++        ide_abort_command(s);
++        return true;
++    }
++
++    /* ATA-2 D.2.8 limits IDENTIFY DEVICE word 56, and the count, to 1..255 */
++    if (s->nsector == 0 || s->nsector > 255) {
+         ide_abort_command(s);
++        return true;
+     }
+ 
++    s->heads = (s->select & (ATA_DEV_HS)) + 1;
++    s->sectors = s->nsector;
++    ide_bus_set_irq(s->bus);
++
+     return true;
+ }
+ 
+diff --git a/hw/net/e1000e_core.c b/hw/net/e1000e_core.c
+index 3ae2a184d..124575f4d 100644
+--- a/hw/net/e1000e_core.c
++++ b/hw/net/e1000e_core.c
+@@ -341,11 +341,6 @@ e1000e_intmgr_collect_delayed_causes(E1000ECore *core)
+ {
+     uint32_t res;
+ 
+-    if (msix_enabled(core->owner)) {
+-        assert(core->delayed_causes == 0);
+-        return 0;
+-    }
+-
+     res = core->delayed_causes;
+     core->delayed_causes = 0;
+ 
+diff --git a/hw/net/rtl8139.c b/hw/net/rtl8139.c
+index 57219dd7b..38324c40f 100644
+--- a/hw/net/rtl8139.c
++++ b/hw/net/rtl8139.c
+@@ -54,6 +54,20 @@
+ #include <zlib.h>
+ 
+ #include "hw/pci/pci_device.h"
++
++static inline MemTxResult rtl8139_dma_read(PCIDevice *d, dma_addr_t addr,
++                                           void *buf, dma_addr_t len)
++{
++    return pci_dma_rw(d, addr, buf, len, DMA_DIRECTION_TO_DEVICE,
++                      (MemTxAttrs) { .memory = 1 });
++}
++
++static inline MemTxResult rtl8139_dma_write(PCIDevice *d, dma_addr_t addr,
++                                            const void *buf, dma_addr_t len)
++{
++    return pci_dma_rw(d, addr, (void *)buf, len, DMA_DIRECTION_FROM_DEVICE,
++                      (MemTxAttrs) { .memory = 1 });
++}
+ #include "hw/qdev-properties.h"
+ #include "migration/vmstate.h"
+ #include "sysemu/dma.h"
+@@ -757,14 +771,14 @@ static void rtl8139_write_buffer(RTL8139State *s, const void *buf, int size)
+ 
+             if (size > wrapped)
+             {
+-                pci_dma_write(d, s->RxBuf + s->RxBufAddr,
++                rtl8139_dma_write(d, s->RxBuf + s->RxBufAddr,
+                               buf, size-wrapped);
+             }
+ 
+             /* reset buffer pointer */
+             s->RxBufAddr = 0;
+ 
+-            pci_dma_write(d, s->RxBuf + s->RxBufAddr,
++            rtl8139_dma_write(d, s->RxBuf + s->RxBufAddr,
+                           buf + (size-wrapped), wrapped);
+ 
+             s->RxBufAddr = wrapped;
+@@ -774,12 +788,11 @@ static void rtl8139_write_buffer(RTL8139State *s, const void *buf, int size)
+     }
+ 
+     /* non-wrapping path or overwrapping enabled */
+-    pci_dma_write(d, s->RxBuf + s->RxBufAddr, buf, size);
++    rtl8139_dma_write(d, s->RxBuf + s->RxBufAddr, buf, size);
+ 
+     s->RxBufAddr += size;
+ }
+ 
+-#define MIN_BUF_SIZE 60
+ static inline dma_addr_t rtl8139_addr64(uint32_t low, uint32_t high)
+ {
+     return low | ((uint64_t)high << 32);
+@@ -972,13 +985,13 @@ static ssize_t rtl8139_do_receive(NetClientState *nc, const uint8_t *buf, size_t
+ 
+         uint32_t val, rxdw0,rxdw1,rxbufLO,rxbufHI;
+ 
+-        pci_dma_read(d, cplus_rx_ring_desc, &val, 4);
++        rtl8139_dma_read(d, cplus_rx_ring_desc, &val, 4);
+         rxdw0 = le32_to_cpu(val);
+-        pci_dma_read(d, cplus_rx_ring_desc+4, &val, 4);
++        rtl8139_dma_read(d, cplus_rx_ring_desc+4, &val, 4);
+         rxdw1 = le32_to_cpu(val);
+-        pci_dma_read(d, cplus_rx_ring_desc+8, &val, 4);
++        rtl8139_dma_read(d, cplus_rx_ring_desc+8, &val, 4);
+         rxbufLO = le32_to_cpu(val);
+-        pci_dma_read(d, cplus_rx_ring_desc+12, &val, 4);
++        rtl8139_dma_read(d, cplus_rx_ring_desc+12, &val, 4);
+         rxbufHI = le32_to_cpu(val);
+ 
+         DPRINTF("+++ C+ mode RX descriptor %d %08x %08x %08x %08x\n",
+@@ -1007,10 +1020,6 @@ static ssize_t rtl8139_do_receive(NetClientState *nc, const uint8_t *buf, size_t
+             lduw_be_p(&buf[ETH_ALEN * 2]) == ETH_P_VLAN) {
+             dot1q_buf = &buf[ETH_ALEN * 2];
+             size -= VLAN_HLEN;
+-            /* if too small buffer, use the tailroom added duing expansion */
+-            if (size < MIN_BUF_SIZE) {
+-                size = MIN_BUF_SIZE;
+-            }
+ 
+             rxdw1 &= ~CP_RX_VLAN_TAG_MASK;
+             /* BE + ~le_to_cpu()~ + cpu_to_le() = BE */
+@@ -1045,12 +1054,12 @@ static ssize_t rtl8139_do_receive(NetClientState *nc, const uint8_t *buf, size_t
+ 
+         /* receive/copy to target memory */
+         if (dot1q_buf) {
+-            pci_dma_write(d, rx_addr, buf, 2 * ETH_ALEN);
+-            pci_dma_write(d, rx_addr + 2 * ETH_ALEN,
++            rtl8139_dma_write(d, rx_addr, buf, 2 * ETH_ALEN);
++            rtl8139_dma_write(d, rx_addr + 2 * ETH_ALEN,
+                           buf + 2 * ETH_ALEN + VLAN_HLEN,
+                           size - 2 * ETH_ALEN);
+         } else {
+-            pci_dma_write(d, rx_addr, buf, size);
++            rtl8139_dma_write(d, rx_addr, buf, size);
+         }
+ 
+         if (s->CpCmd & CPlusRxChkSum)
+@@ -1060,7 +1069,7 @@ static ssize_t rtl8139_do_receive(NetClientState *nc, const uint8_t *buf, size_t
+ 
+         /* write checksum */
+         val = cpu_to_le32(crc32(0, buf, size_));
+-        pci_dma_write(d, rx_addr+size, (uint8_t *)&val, 4);
++        rtl8139_dma_write(d, rx_addr+size, (uint8_t *)&val, 4);
+ 
+ /* first segment of received packet flag */
+ #define CP_RX_STATUS_FS (1<<29)
+@@ -1106,9 +1115,9 @@ static ssize_t rtl8139_do_receive(NetClientState *nc, const uint8_t *buf, size_t
+ 
+         /* update ring data */
+         val = cpu_to_le32(rxdw0);
+-        pci_dma_write(d, cplus_rx_ring_desc, (uint8_t *)&val, 4);
++        rtl8139_dma_write(d, cplus_rx_ring_desc, (uint8_t *)&val, 4);
+         val = cpu_to_le32(rxdw1);
+-        pci_dma_write(d, cplus_rx_ring_desc+4, (uint8_t *)&val, 4);
++        rtl8139_dma_write(d, cplus_rx_ring_desc+4, (uint8_t *)&val, 4);
+ 
+         /* update tally counter */
+         ++s->tally_counters.RxOk;
+@@ -1305,43 +1314,43 @@ static void RTL8139TallyCounters_dma_write(RTL8139State *s, dma_addr_t tc_addr)
+     uint64_t val64;
+ 
+     val64 = cpu_to_le64(tally_counters->TxOk);
+-    pci_dma_write(d, tc_addr + 0,     (uint8_t *)&val64, 8);
++    rtl8139_dma_write(d, tc_addr + 0,     (uint8_t *)&val64, 8);
+ 
+     val64 = cpu_to_le64(tally_counters->RxOk);
+-    pci_dma_write(d, tc_addr + 8,     (uint8_t *)&val64, 8);
++    rtl8139_dma_write(d, tc_addr + 8,     (uint8_t *)&val64, 8);
+ 
+     val64 = cpu_to_le64(tally_counters->TxERR);
+-    pci_dma_write(d, tc_addr + 16,    (uint8_t *)&val64, 8);
++    rtl8139_dma_write(d, tc_addr + 16,    (uint8_t *)&val64, 8);
+ 
+     val32 = cpu_to_le32(tally_counters->RxERR);
+-    pci_dma_write(d, tc_addr + 24,    (uint8_t *)&val32, 4);
++    rtl8139_dma_write(d, tc_addr + 24,    (uint8_t *)&val32, 4);
+ 
+     val16 = cpu_to_le16(tally_counters->MissPkt);
+-    pci_dma_write(d, tc_addr + 28,    (uint8_t *)&val16, 2);
++    rtl8139_dma_write(d, tc_addr + 28,    (uint8_t *)&val16, 2);
+ 
+     val16 = cpu_to_le16(tally_counters->FAE);
+-    pci_dma_write(d, tc_addr + 30,    (uint8_t *)&val16, 2);
++    rtl8139_dma_write(d, tc_addr + 30,    (uint8_t *)&val16, 2);
+ 
+     val32 = cpu_to_le32(tally_counters->Tx1Col);
+-    pci_dma_write(d, tc_addr + 32,    (uint8_t *)&val32, 4);
++    rtl8139_dma_write(d, tc_addr + 32,    (uint8_t *)&val32, 4);
+ 
+     val32 = cpu_to_le32(tally_counters->TxMCol);
+-    pci_dma_write(d, tc_addr + 36,    (uint8_t *)&val32, 4);
++    rtl8139_dma_write(d, tc_addr + 36,    (uint8_t *)&val32, 4);
+ 
+     val64 = cpu_to_le64(tally_counters->RxOkPhy);
+-    pci_dma_write(d, tc_addr + 40,    (uint8_t *)&val64, 8);
++    rtl8139_dma_write(d, tc_addr + 40,    (uint8_t *)&val64, 8);
+ 
+     val64 = cpu_to_le64(tally_counters->RxOkBrd);
+-    pci_dma_write(d, tc_addr + 48,    (uint8_t *)&val64, 8);
++    rtl8139_dma_write(d, tc_addr + 48,    (uint8_t *)&val64, 8);
+ 
+     val32 = cpu_to_le32(tally_counters->RxOkMul);
+-    pci_dma_write(d, tc_addr + 56,    (uint8_t *)&val32, 4);
++    rtl8139_dma_write(d, tc_addr + 56,    (uint8_t *)&val32, 4);
+ 
+     val16 = cpu_to_le16(tally_counters->TxAbt);
+-    pci_dma_write(d, tc_addr + 60,    (uint8_t *)&val16, 2);
++    rtl8139_dma_write(d, tc_addr + 60,    (uint8_t *)&val16, 2);
+ 
+     val16 = cpu_to_le16(tally_counters->TxUndrn);
+-    pci_dma_write(d, tc_addr + 62,    (uint8_t *)&val16, 2);
++    rtl8139_dma_write(d, tc_addr + 62,    (uint8_t *)&val16, 2);
+ }
+ 
+ static void rtl8139_ChipCmd_write(RTL8139State *s, uint32_t val)
+@@ -1779,6 +1788,7 @@ static void rtl8139_transfer_frame(RTL8139State *s, uint8_t *buf, int size,
+             buf2 = g_malloc(buf2_size);
+             iov_to_buf(iov, 3, 0, buf2, buf2_size);
+             buf = buf2;
++            size = buf2_size;
+         }
+ 
+         DPRINTF("+++ transmit loopback mode\n");
+@@ -1823,7 +1833,7 @@ static int rtl8139_transmit_one(RTL8139State *s, int descriptor)
+     DPRINTF("+++ transmit reading %d bytes from host memory at 0x%08x\n",
+         txsize, s->TxAddr[descriptor]);
+ 
+-    pci_dma_read(d, s->TxAddr[descriptor], txbuffer, txsize);
++    rtl8139_dma_read(d, s->TxAddr[descriptor], txbuffer, txsize);
+ 
+     /* Mark descriptor as transferred */
+     s->TxStatus[descriptor] |= TxHostOwns;
+@@ -1899,13 +1909,13 @@ static int rtl8139_cplus_transmit_one(RTL8139State *s)
+ 
+     uint32_t val, txdw0,txdw1,txbufLO,txbufHI;
+ 
+-    pci_dma_read(d, cplus_tx_ring_desc,    (uint8_t *)&val, 4);
++    rtl8139_dma_read(d, cplus_tx_ring_desc,    (uint8_t *)&val, 4);
+     txdw0 = le32_to_cpu(val);
+-    pci_dma_read(d, cplus_tx_ring_desc+4,  (uint8_t *)&val, 4);
++    rtl8139_dma_read(d, cplus_tx_ring_desc+4,  (uint8_t *)&val, 4);
+     txdw1 = le32_to_cpu(val);
+-    pci_dma_read(d, cplus_tx_ring_desc+8,  (uint8_t *)&val, 4);
++    rtl8139_dma_read(d, cplus_tx_ring_desc+8,  (uint8_t *)&val, 4);
+     txbufLO = le32_to_cpu(val);
+-    pci_dma_read(d, cplus_tx_ring_desc+12, (uint8_t *)&val, 4);
++    rtl8139_dma_read(d, cplus_tx_ring_desc+12, (uint8_t *)&val, 4);
+     txbufHI = le32_to_cpu(val);
+ 
+     DPRINTF("+++ C+ mode TX descriptor %d %08x %08x %08x %08x\n", descriptor,
+@@ -1999,7 +2009,7 @@ static int rtl8139_cplus_transmit_one(RTL8139State *s)
+             DMA_ADDR_FMT" to offset %d\n", txsize, tx_addr,
+             s->cplus_txbuffer_offset);
+ 
+-    pci_dma_read(d, tx_addr,
++    rtl8139_dma_read(d, tx_addr,
+                  s->cplus_txbuffer + s->cplus_txbuffer_offset, txsize);
+     s->cplus_txbuffer_offset += txsize;
+ 
+@@ -2030,7 +2040,7 @@ static int rtl8139_cplus_transmit_one(RTL8139State *s)
+ 
+     /* update ring data */
+     val = cpu_to_le32(tx_status);
+-    pci_dma_write(d, cplus_tx_ring_desc, (uint8_t *)&val, 4);
++    rtl8139_dma_write(d, cplus_tx_ring_desc, (uint8_t *)&val, 4);
+ 
+     /* Now decide if descriptor being processed is holding the last segment of packet */
+     if (txdw0 & CP_TX_LS)
+diff --git a/include/net/net.h b/include/net/net.h
+index b1f9b35fc..fad6436d8 100644
+--- a/include/net/net.h
++++ b/include/net/net.h
+@@ -341,9 +341,32 @@ uint32_t net_crc32_le(const uint8_t *p, int len);
+     .offset     = vmstate_offset_macaddr(_state, _field),            \
+ }
+ 
++/**
++ * net_peer_needs_padding: Should we pad as we send out packets?
++ * @nc: NetClientState
++ *
++ * Return true if the peer of this NetClientState (i.e. the
++ * destination that qemu_send_packet() etc send to) requires us to pad
++ * out packets that are shorter than the minimum ethernet frame
++ * length.
++ */
+ static inline bool net_peer_needs_padding(NetClientState *nc)
+ {
+   return nc->peer && !nc->peer->do_not_pad;
+ }
+ 
++/**
++ * net_client_needs_padding: Should we pad as we queue packets to ourselves?
++ * @nc: NetClientState
++ *
++ * Return true if this NetClientState requires us to pad out packets
++ * that are shorter than the minimum ethernet frame length.  This is
++ * the check to make in qemu_receive_packet() when we are queuing a
++ * packet back into ourselves (i.e. loopback).
++ */
++static inline bool net_client_needs_padding(NetClientState *nc)
++{
++    return !nc->do_not_pad;
++}
++
+ #endif
+diff --git a/net/checksum.c b/net/checksum.c
+index 1a957e4c0..32368b65a 100644
+--- a/net/checksum.c
++++ b/net/checksum.c
+@@ -59,29 +59,35 @@ uint16_t net_checksum_tcpudp(uint16_t length, uint16_t proto,
+ 
+ void net_checksum_calculate(uint8_t *data, int length, int csum_flag)
+ {
+-    int mac_hdr_len, ip_len;
+-    struct ip_header *ip;
++    int mac_hdr_len, ip_len, ip_hdr_len;
++    uint8_t *ip;
++    uint8_t ip_p;
+     uint16_t csum;
+ 
+     /*
+-     * Note: We cannot assume "data" is aligned, so the all code uses
+-     * some macros that take care of possible unaligned access for
+-     * struct members (just in case).
++     * Note: We cannot assume "data" is aligned (e.g. mac_hdr_len is 14 bytes),
++     * so access all IP/TCP/UDP header fields through byte pointers and unaligned
++     * load/store helpers rather than dereferencing misaligned struct pointers.
+      */
+ 
+     /* Ensure we have at least an Eth header */
+-    if (length < sizeof(struct eth_header)) {
++    if (length < (int)sizeof(struct eth_header)) {
+         return;
+     }
+ 
+     /* Handle the optional VLAN headers */
+-    switch (lduw_be_p(&PKT_GET_ETH_HDR(data)->h_proto)) {
++    switch (lduw_be_p(data + offsetof(struct eth_header, h_proto))) {
+     case ETH_P_VLAN:
+         mac_hdr_len = sizeof(struct eth_header) +
+                      sizeof(struct vlan_header);
+         break;
+     case ETH_P_DVLAN:
+-        if (lduw_be_p(&PKT_GET_VLAN_HDR(data)->h_proto) == ETH_P_VLAN) {
++        if (length < (int)(sizeof(struct eth_header) +
++                           sizeof(struct vlan_header))) {
++            return;
++        }
++        if (lduw_be_p(data + sizeof(struct eth_header) +
++                      offsetof(struct vlan_header, h_proto)) == ETH_P_VLAN) {
+             mac_hdr_len = sizeof(struct eth_header) +
+                          2 * sizeof(struct vlan_header);
+         } else {
+@@ -94,85 +100,95 @@ void net_checksum_calculate(uint8_t *data, int length, int csum_flag)
+         break;
+     }
+ 
++    if (length < mac_hdr_len) {
++        return;
++    }
+     length -= mac_hdr_len;
+ 
+     /* Now check we have an IP header (with an optional VLAN header) */
+-    if (length < sizeof(struct ip_header)) {
++    if (length < (int)sizeof(struct ip_header)) {
+         return;
+     }
+ 
+-    ip = (struct ip_header *)(data + mac_hdr_len);
++    ip = data + mac_hdr_len;
+ 
+-    if (IP_HEADER_VERSION(ip) != IP_HEADER_VERSION_4) {
++    if (((ip[0] >> 4) & 0xf) != IP_HEADER_VERSION_4) {
+         return; /* not IPv4 */
+     }
+ 
++    ip_hdr_len = (ip[0] & 0xf) << 2;
++    if (ip_hdr_len < (int)sizeof(struct ip_header) || ip_hdr_len > length) {
++        return;
++    }
++
+     /* Calculate IP checksum */
+     if (csum_flag & CSUM_IP) {
+-        stw_he_p(&ip->ip_sum, 0);
+-        csum = net_raw_checksum((uint8_t *)ip, IP_HDR_GET_LEN(ip));
+-        stw_be_p(&ip->ip_sum, csum);
++        stw_he_p(ip + offsetof(struct ip_header, ip_sum), 0);
++        csum = net_raw_checksum(ip, ip_hdr_len);
++        stw_be_p(ip + offsetof(struct ip_header, ip_sum), csum);
+     }
+ 
+-    if (IP4_IS_FRAGMENT(ip)) {
++    if (lduw_be_p(ip + offsetof(struct ip_header, ip_off)) &
++        (IP_OFFMASK | IP_MF)) {
+         return; /* a fragmented IP packet */
+     }
+ 
+-    ip_len = lduw_be_p(&ip->ip_len);
++    ip_len = lduw_be_p(ip + offsetof(struct ip_header, ip_len));
+ 
+-    /* Last, check that we have enough data for the all IP frame */
+-    if (length < ip_len) {
++    /* Last, check that we have enough data for the full IP frame */
++    if (ip_len < ip_hdr_len || length < ip_len) {
+         return;
+     }
+ 
+-    ip_len -= IP_HDR_GET_LEN(ip);
++    ip_len -= ip_hdr_len;
++    ip_p = ip[offsetof(struct ip_header, ip_p)];
+ 
+-    switch (ip->ip_p) {
++    switch (ip_p) {
+     case IP_PROTO_TCP:
+     {
++        uint8_t *tcp = ip + ip_hdr_len;
++
+         if (!(csum_flag & CSUM_TCP)) {
+             return;
+         }
+ 
+-        tcp_header *tcp = (tcp_header *)(ip + 1);
+-
+-        if (ip_len < sizeof(tcp_header)) {
++        if (ip_len < (int)sizeof(tcp_header)) {
+             return;
+         }
+ 
+         /* Set csum to 0 */
+-        stw_he_p(&tcp->th_sum, 0);
++        stw_he_p(tcp + offsetof(tcp_header, th_sum), 0);
+ 
+-        csum = net_checksum_tcpudp(ip_len, ip->ip_p,
+-                                   (uint8_t *)&ip->ip_src,
+-                                   (uint8_t *)tcp);
++        csum = net_checksum_tcpudp(ip_len, ip_p,
++                                   ip + offsetof(struct ip_header, ip_src),
++                                   tcp);
+ 
+         /* Store computed csum */
+-        stw_be_p(&tcp->th_sum, csum);
++        stw_be_p(tcp + offsetof(tcp_header, th_sum), csum);
+ 
+         break;
+     }
+     case IP_PROTO_UDP:
+     {
++        uint8_t *udp = ip + ip_hdr_len;
++
+         if (!(csum_flag & CSUM_UDP)) {
+             return;
+         }
+ 
+-        udp_header *udp = (udp_header *)(ip + 1);
+-
+-        if (ip_len < sizeof(udp_header)) {
++        if (ip_len < (int)sizeof(udp_header)) {
+             return;
+         }
+ 
+         /* Set csum to 0 */
+-        stw_he_p(&udp->uh_sum, 0);
++        stw_he_p(udp + offsetof(udp_header, uh_sum), 0);
+ 
+-        csum = net_checksum_tcpudp(ip_len, ip->ip_p,
+-                                   (uint8_t *)&ip->ip_src,
+-                                   (uint8_t *)udp);
++        csum = net_checksum_tcpudp(ip_len, ip_p,
++                                   ip + offsetof(struct ip_header, ip_src),
++                                   udp);
+ 
+         /* Store computed csum */
+-        stw_be_p(&udp->uh_sum, csum);
++        stw_be_p(udp + offsetof(udp_header, uh_sum), csum);
+ 
+         break;
+     }
+diff --git a/net/net.c b/net/net.c
+index a2f0c828b..83b8e1056 100644
+--- a/net/net.c
++++ b/net/net.c
+@@ -760,10 +760,20 @@ ssize_t qemu_send_packet(NetClientState *nc, const uint8_t *buf, int size)
+ 
+ ssize_t qemu_receive_packet(NetClientState *nc, const uint8_t *buf, int size)
+ {
++    uint8_t min_pkt[ETH_ZLEN];
++    size_t min_pktsz = sizeof(min_pkt);
++
+     if (!qemu_can_receive_packet(nc)) {
+         return 0;
+     }
+ 
++    if (net_client_needs_padding(nc)) {
++        if (eth_pad_short_frame(min_pkt, &min_pktsz, buf, size)) {
++            buf = min_pkt;
++            size = min_pktsz;
++        }
++    }
++
+     return qemu_net_queue_receive(nc->incoming_queue, buf, size);
+ }
+ 
+-- 
+2.43.0
+

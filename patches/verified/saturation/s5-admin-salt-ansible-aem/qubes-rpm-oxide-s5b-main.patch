@@ -1,0 +1,283 @@
+From 2e7c2d2e980dd2d66443b17b85a684a810a27338 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:45:23 +0000
+Subject: [PATCH 1/2] rpm-parser: avoid UTF-8 slice and rpmRC panics on
+ untrusted packages
+
+RPMPackage::read() sliced &full_name[..len_to_compare] (up to 65 bytes)
+when formatting a lead/header name mismatch error, which panicked if a
+multibyte UTF-8 character in name, version, or release straddled byte 65.
+Also return InvalidData instead of panicking if rpmKeyringVerifySig()
+returns RPMRC_NOTFOUND (1) or another non-zero code.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ rpm-parser/src/package.rs    | 2 +-
+ rpm-parser/src/verify/mod.rs | 3 ++-
+ 2 files changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/rpm-parser/src/package.rs b/rpm-parser/src/package.rs
+index 73767fc..0bb53ed 100644
+--- a/rpm-parser/src/package.rs
++++ b/rpm-parser/src/package.rs
+@@ -67,7 +67,7 @@ impl RPMPackage {
+                     "name in lead {:?} does not match name in header {:?}",
+                     std::str::from_utf8(&lead.name()[..len_to_compare])
+                         .expect("package names are valid UTF-8"),
+-                    &full_name[..len_to_compare]
++                    String::from_utf8_lossy(&full_name.as_bytes()[..len_to_compare])
+                 )
+             }
+         }
+diff --git a/rpm-parser/src/verify/mod.rs b/rpm-parser/src/verify/mod.rs
+index 0636d6f..81821ba 100644
+--- a/rpm-parser/src/verify/mod.rs
++++ b/rpm-parser/src/verify/mod.rs
+@@ -114,10 +114,11 @@ pub fn verify_package(
+         Error::new(
+             ErrorKind::InvalidData,
+             match e {
++                1 => "Signature verification failed!",
+                 2 => "Signature forged!",
+                 3 => "Key not trusted!",
+                 4 => "No key available!",
+-                _ => panic!("bad RPM retval"),
++                _ => "Unexpected RPM signature verification error!",
+             },
+         )
+     })?;
+-- 
+2.43.0
+
+
+From 00c68a11840d5bcfca2b340c1b047264aa30c016 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:45:23 +0000
+Subject: [PATCH 2/2] rpm-writer: fix /dev/null destination handling and octal
+ mode in rpmcanon
+
+process_file() checked fname == b"/dev/null" after extracting
+Path::file_name() (b"null"), making the /dev/null fallback unreachable
+(failing with EACCES for non-root callers or ENOTSUP on devtmpfs, while
+risking unlinking /dev/null on tmpfs chroots as root). Open /dev/null
+directly with O_NOFOLLOW and verify S_ISCHR, and fix decimal 0640 ->
+0o640 on the non-Linux fallback.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ rpm-writer/bin/rpmcanon.rs          | 103 +++++++++++++++-------------
+ rpm-writer/tests/s5b_regressions.rs |  82 ++++++++++++++++++++++
+ 2 files changed, 139 insertions(+), 46 deletions(-)
+ create mode 100644 rpm-writer/tests/s5b_regressions.rs
+
+diff --git a/rpm-writer/bin/rpmcanon.rs b/rpm-writer/bin/rpmcanon.rs
+index bc30f98..1f1e03d 100644
+--- a/rpm-writer/bin/rpmcanon.rs
++++ b/rpm-writer/bin/rpmcanon.rs
+@@ -116,58 +116,69 @@ fn process_file(
+         #[cfg_attr(target_os = "linux", allow(unused_mut))]
+         let mut tmp_path: Option<CString> = None;
+         unsafe {
+-            #[cfg(target_os = "linux")]
+-            let mut res = {
+-                static PATH: &[u8] = &*b".\0";
+-                libc::openat(
++            let fname = fname.as_bytes();
++            let c_fname = CString::new(fname).expect("NUL in command line banned");
++            let res = if dst.as_bytes() == b"/dev/null" {
++                do_rename = false;
++                let fd = libc::openat(
+                     parent.as_raw_fd(),
+-                    PATH.as_ptr() as *const libc::c_char,
+-                    libc::O_RDWR | libc::O_CLOEXEC | libc::O_TMPFILE,
+-                    0o640,
+-                )
+-            };
+-            #[cfg(not(target_os = "linux"))]
+-            let mut res = {
+-                extern "C" {
+-                    fn getentropy(
+-                        ptr: *const std::os::raw::c_void,
+-                        size: std::os::raw::size_t,
+-                    ) -> std::os::raw::c_int;
++                    c_fname.as_ptr() as *const libc::c_char,
++                    libc::O_WRONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
++                );
++                if fd < 0 {
++                    return Err(std::io::Error::last_os_error());
+                 }
+-                let mut rand: u64 = 0;
+-                if getentropy(&mut rand as *mut u64 as *mut _, std::mem::size_of::<u64>()) != 0 {
+-                    panic!("randomness error");
++                let mut st: libc::stat = std::mem::zeroed();
++                if libc::fstat(fd, &mut st) != 0 {
++                    let err = std::io::Error::last_os_error();
++                    let _ = libc::close(fd);
++                    return Err(err);
+                 }
+-                let s = format!("tmpfile-{}.UNTRUSTED\0", rand);
+-                tmp_path = Some(CStr::from_bytes_with_nul(s.as_bytes()).unwrap().to_owned());
+-                let mut res = libc::openat(
+-                    parent.as_raw_fd(),
+-                    s.as_ptr() as *const libc::c_char,
+-                    libc::O_RDWR | libc::O_CLOEXEC | libc::O_EXCL | libc::O_CREAT,
+-                    0640,
+-                );
+-                res
+-            };
+-            let fname = fname.as_bytes();
+-            let c_fname = CString::new(fname).expect("NUL in command line banned");
+-            if res < 0 {
+-                match errno() {
+-                    // Special case for /dev/null
+-                    libc::ENOTSUP | libc::EPERM | libc::EACCES if fname == b"/dev/null" => {
+-                        res = libc::openat(
+-                            parent.as_raw_fd(),
+-                            c_fname.as_ptr() as *const std::os::raw::c_char,
+-                            libc::O_RDWR | libc::O_CLOEXEC,
+-                        );
+-                        do_rename = false;
+-                    }
+-                    _ => {}
++                if (st.st_mode & libc::S_IFMT) != libc::S_IFCHR {
++                    let _ = libc::close(fd);
++                    return Err(std::io::Error::new(
++                        std::io::ErrorKind::InvalidInput,
++                        "/dev/null is not a character device",
++                    ));
+                 }
++                fd
++            } else {
++                #[cfg(target_os = "linux")]
++                let res = {
++                    static PATH: &[u8] = &*b".\0";
++                    libc::openat(
++                        parent.as_raw_fd(),
++                        PATH.as_ptr() as *const libc::c_char,
++                        libc::O_RDWR | libc::O_CLOEXEC | libc::O_TMPFILE,
++                        0o640,
++                    )
++                };
++                #[cfg(not(target_os = "linux"))]
++                let res = {
++                    extern "C" {
++                        fn getentropy(
++                            ptr: *const std::os::raw::c_void,
++                            size: std::os::raw::size_t,
++                        ) -> std::os::raw::c_int;
++                    }
++                    let mut rand: u64 = 0;
++                    if getentropy(&mut rand as *mut u64 as *mut _, std::mem::size_of::<u64>()) != 0 {
++                        panic!("randomness error");
++                    }
++                    let s = format!("tmpfile-{}.UNTRUSTED\0", rand);
++                    tmp_path = Some(CStr::from_bytes_with_nul(s.as_bytes()).unwrap().to_owned());
++                    libc::openat(
++                        parent.as_raw_fd(),
++                        s.as_ptr() as *const libc::c_char,
++                        libc::O_RDWR | libc::O_CLOEXEC | libc::O_EXCL | libc::O_CREAT,
++                        0o640,
++                    )
++                };
+                 if res < 0 {
+-                    let s = std::io::Error::last_os_error();
+-                    return Err(s);
++                    return Err(std::io::Error::last_os_error());
+                 }
+-            }
++                res
++            };
+             (parent, File::from_raw_fd(res), c_fname, tmp_path)
+         }
+     };
+diff --git a/rpm-writer/tests/s5b_regressions.rs b/rpm-writer/tests/s5b_regressions.rs
+new file mode 100644
+index 0000000..d60dc2b
+--- /dev/null
++++ b/rpm-writer/tests/s5b_regressions.rs
+@@ -0,0 +1,82 @@
++use openpgp_parser::AllowWeakHashes;
++use rpm_writer::{HeaderBuilder, HeaderEntry, HeaderKind};
++use std::ffi::CStr;
++use std::io::ErrorKind;
++use std::os::unix::process::CommandExt;
++use std::process::Command;
++
++const RPMTAG_NAME: u32 = 1000;
++const RPMTAG_VERSION: u32 = 1001;
++const RPMTAG_RELEASE: u32 = 1002;
++const RPMTAG_OS: u32 = 1021;
++const RPMTAG_ARCH: u32 = 1022;
++
++fn cstr(s: &[u8]) -> &CStr {
++    CStr::from_bytes_with_nul(s).unwrap()
++}
++
++#[test]
++fn multibyte_utf8_at_lead_boundary_does_not_panic() {
++    let token = rpm_crypto::init(None);
++    let lua_rpm: &[u8] = include_bytes!("../../data/lua-5.4.2-1.fc33.x86_64.rpm");
++
++    let mut cursor = &lua_rpm[..];
++    let _ = rpm_parser::read_lead(&mut cursor).unwrap();
++    let _ = rpm_parser::load_signature(&mut cursor, AllowWeakHashes::No, token).unwrap();
++    let prefix_len = lua_rpm.len() - cursor.len();
++
++    // full_name = "{name}-{version}-{release}" with 'é' (0xC3 0xA9) at bytes 64..66
++    let name = b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\0";
++    assert_eq!(name.len() - 1, 59);
++    let release = "é\0".as_bytes();
++
++    let mut builder = HeaderBuilder::new(HeaderKind::Main);
++    builder.push(RPMTAG_NAME, HeaderEntry::String(cstr(name)));
++    builder.push(RPMTAG_VERSION, HeaderEntry::String(cstr(b"1.0\0")));
++    builder.push(RPMTAG_RELEASE, HeaderEntry::String(cstr(release)));
++    builder.push(RPMTAG_OS, HeaderEntry::String(cstr(b"linux\0")));
++    builder.push(RPMTAG_ARCH, HeaderEntry::String(cstr(b"x86_64\0")));
++
++    let mut pkg_bytes = lua_rpm[..prefix_len].to_vec();
++    builder.emit(&mut pkg_bytes).unwrap();
++
++    let mut reader = &pkg_bytes[..];
++    match rpm_parser::RPMPackage::read(&mut reader, AllowWeakHashes::No, token) {
++        Ok(_) => panic!("mismatched lead/header name should be rejected"),
++        Err(e) => assert_eq!(e.kind(), ErrorKind::InvalidData),
++    }
++}
++
++#[test]
++fn rpmcanon_dev_null_destination_works_for_unprivileged_caller() {
++    let exe = env!("CARGO_BIN_EXE_rpmcanon");
++    let rpm_path = concat!(
++        env!("CARGO_MANIFEST_DIR"),
++        "/../data/lua-5.4.2-1.fc33.x86_64.rpm"
++    );
++    let mut cmd = Command::new(exe);
++    cmd.args(&["--", rpm_path, "/dev/null"]);
++    if unsafe { libc::geteuid() } == 0 {
++        unsafe {
++            cmd.pre_exec(|| {
++                if libc::setgid(65534) != 0 || libc::setuid(65534) != 0 {
++                    return Err(std::io::Error::last_os_error());
++                }
++                Ok(())
++            });
++        }
++    }
++    let out = cmd.output().expect("failed to execute rpmcanon");
++    let stderr = String::from_utf8_lossy(&out.stderr);
++    assert!(
++        !stderr.contains("Permission denied")
++            && !stderr.contains("Operation not supported"),
++        "rpmcanon failed to open /dev/null destination: {}",
++        stderr
++    );
++    assert!(
++        stderr.contains("No key available") || out.status.success(),
++        "unexpected stderr from rpmcanon: {}",
++        stderr
++    );
++}
+-- 
+2.43.0
+

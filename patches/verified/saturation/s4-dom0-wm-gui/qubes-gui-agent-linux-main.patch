@@ -1,0 +1,112 @@
+From 701a9e4a3355870d187afed29dce91d11323faf1 Mon Sep 17 00:00:00 2001
+From: Qubes Security Audit <audit@qubes-os.local>
+Date: Fri, 4 Dec 2026 13:27:20 +0000
+Subject: [PATCH] xf86-input-mfndev: fix grant-queue leak, atoms leak, and
+ socket short reads
+
+- Validate window dimensions and page count before calling
+  xf86_qubes_pixmap_add_to_list(priv) in dump_window_grant_refs(), so
+  rejected oversized windows do not enqueue an unsent dump entry that
+  delays subsequent MSG_WINDOW_DUMP_ACK grant releases by one ACK.
+- Check malloc() and free(atoms) on failure in _qubes_init_axes()
+  (keeping pQubes->axes at 0 / NO_AXIS_LIMITS so screen-pixel pointer
+  motion coordinates map 1:1).
+- Loop to read the full sizeof(struct xdriver_cmd) in process_request()
+  and tolerate EINTR/EAGAIN.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xf86-input-mfndev/src/qubes.c | 42 +++++++++++++++++++++++------------
+ 1 file changed, 28 insertions(+), 14 deletions(-)
+
+diff --git a/xf86-input-mfndev/src/qubes.c b/xf86-input-mfndev/src/qubes.c
+index dfa2130..d99a637 100644
+--- a/xf86-input-mfndev/src/qubes.c
++++ b/xf86-input-mfndev/src/qubes.c
+@@ -356,6 +356,8 @@ static int _qubes_init_axes(DeviceIntPtr device)
+ 
+     pQubes->num_vals = num_axes;
+     atoms = malloc(pQubes->num_vals * sizeof(Atom));
++    if (!atoms)
++        return BadAlloc;
+ 
+     QubesInitAxesLabels(pQubes, pQubes->num_vals, atoms);
+     if (!InitValuatorClassDeviceStruct(device, num_axes,
+@@ -363,15 +365,19 @@ static int _qubes_init_axes(DeviceIntPtr device)
+                                        atoms,
+ #endif
+                                        GetMotionHistorySize(),
+-                                       Absolute))
++                                       Absolute)) {
++        free(atoms);
+         return BadAlloc;
++    }
+ 
+ #if GET_ABI_MAJOR(ABI_XINPUT_VERSION) < 12
+     pInfo->dev->valuator->mode = Absolute;
+ #endif
+ #if GET_ABI_MAJOR(ABI_XINPUT_VERSION) < 13
+-    if (!InitAbsoluteClassDeviceStruct(device))
++    if (!InitAbsoluteClassDeviceStruct(device)) {
++        free(atoms);
+         return BadAlloc;
++    }
+ #endif
+ 
+     for (i = 0; i < pQubes->axes; i++) {
+@@ -626,8 +632,6 @@ static void dump_window_grant_refs(int window_id, int fd)
+         goto send_response;
+     }
+ 
+-    xf86_qubes_pixmap_add_to_list(priv);
+-
+     wd_hdr.type = WINDOW_DUMP_TYPE_GRANT_REFS;
+     wd_hdr.width = pixmap->drawable.width;
+     wd_hdr.height = pixmap->drawable.height;
+@@ -645,6 +649,8 @@ static void dump_window_grant_refs(int window_id, int fd)
+         goto send_response;
+     }
+ 
++    xf86_qubes_pixmap_add_to_list(priv);
++
+     // We don't have any custom arguments except the variable length refs list.
+     assert(sizeof(struct msg_window_dump_grant_refs) == 0);
+ 
+@@ -710,16 +716,24 @@ static void process_request(int fd, InputInfoPtr pInfo)
+     struct xdriver_cmd cmd;
+ 
+ 
+-    ret = read(fd, &cmd, sizeof(cmd));
+-    if (ret == 0) {
+-        xf86Msg(X_INFO, "randdev: unix closed\n");
+-        close_device_fd(pInfo);
+-        return;
+-    }
+-    if (ret == -1) {
+-        xf86Msg(X_INFO, "randdev: unix error\n");
+-        close_device_fd(pInfo);
+-        return;
++    size_t got = 0;
++    while (got < sizeof(cmd)) {
++        ret = read(fd, (char *)&cmd + got, sizeof(cmd) - got);
++        if (ret == 0) {
++            xf86Msg(X_INFO, "randdev: unix closed\n");
++            close_device_fd(pInfo);
++            return;
++        }
++        if (ret == -1) {
++            if (errno == EINTR)
++                continue;
++            if (got == 0 && errno == EAGAIN)
++                return;
++            xf86Msg(X_INFO, "randdev: unix error\n");
++            close_device_fd(pInfo);
++            return;
++        }
++        got += (size_t)ret;
+     }
+ 
+     write_exact(fd, "0", 1); // acknowledge the request has been received
+-- 
+2.43.0
+

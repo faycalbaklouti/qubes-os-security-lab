@@ -1,0 +1,78 @@
+From 8632946b14766cdc2c4ced7d99ef61d2a2a4ffc5 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:05:46 +0000
+Subject: [PATCH 09/15] libelf: clear elf->xdest_base on error paths in
+ elf_load_bsdsyms()
+
+elf_load_bsdsyms() registers its stack-local `struct elf_sym_header
+header` via `elf_set_xdest(elf, &header, sizeof(header))`, but all five
+early error returns exit without calling `elf_set_xdest(elf, NULL, 0)`.
+Because elf_load_binary() still returns 0 after elf_load_bsdsyms() marks
+the ELF broken (for example when e_shentsize < sizeof(Elf_Shdr)),
+`elf->xdest_base` is left pointing to a dead stack frame in the calling
+function's `struct elf_binary`.
+
+Route all error exits through `out:` so `elf_set_xdest(elf, NULL, 0)`
+always runs.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/libelf/libelf-loader.c | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/xen/common/libelf/libelf-loader.c b/xen/common/libelf/libelf-loader.c
+index e571ea67..90875975 100644
+--- a/xen/common/libelf/libelf-loader.c
++++ b/xen/common/libelf/libelf-loader.c
+@@ -383,7 +383,7 @@ do {                                                                \
+     if ( rc != 0 )
+     {
+         elf_mark_broken(elf, "unable to load symtab into guest memory");
+-        return;
++        goto out;
+     }
+ 
+     /* Adjust the sh_offset and sh_link of the copied section header. */
+@@ -406,7 +406,7 @@ do {                                                                \
+     if ( elf_uval(elf, section_handle, sh_type) != SHT_STRTAB )
+     {
+         elf_mark_broken(elf, "strtab not found");
+-        return;
++        goto out;
+     }
+ 
+     /* Load strtab into guest memory. */
+@@ -417,7 +417,7 @@ do {                                                                \
+     if ( rc != 0 )
+     {
+         elf_mark_broken(elf, "unable to load strtab into guest memory");
+-        return;
++        goto out;
+     }
+ 
+     elf_store_field_bitness(elf, section_handle, sh_offset,
+@@ -434,7 +434,7 @@ do {                                                                \
+     if ( rc != 0 )
+     {
+         elf_mark_broken(elf, "unable to load ELF headers into guest memory");
+-        return;
++        goto out;
+     }
+ 
+     /*
+@@ -452,10 +452,11 @@ do {                                                                \
+         {
+             elf_mark_broken(elf,
+                         "unable to load ELF section header into guest memory");
+-            return;
++            goto out;
+         }
+     }
+ 
++ out:
+     /* Remove permissions from elf_memcpy_safe. */
+     elf_set_xdest(elf, NULL, 0);
+ 
+-- 
+2.43.0
+

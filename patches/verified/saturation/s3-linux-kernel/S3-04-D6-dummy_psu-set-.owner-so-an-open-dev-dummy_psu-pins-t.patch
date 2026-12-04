@@ -1,0 +1,36 @@
+From f8436a482e5f81140f05d9cc7f4efb32271970d9 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:36:43 +0000
+Subject: [PATCH] dummy_psu: set .owner so an open /dev/dummy_psu pins the
+ module
+
+dummy_psu_fops has no .owner, so misc_open()'s fops_get() takes no
+module reference. "rmmod dummy-psu" (module-load-dummy-psu.service's
+ExecStop) therefore succeeds while qubes-psu-client still holds
+/dev/dummy_psu open and its power supplies are registered; the open
+file's f_op and the power supply's get_property() then point into the
+freed module text.
+
+Set .owner = THIS_MODULE so the module cannot be unloaded while the
+device is open.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ dummy_psu.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/module/dummy_psu.c b/module/dummy_psu.c
+index cd40436..2939a98 100644
+--- a/module/dummy_psu.c
++++ b/module/dummy_psu.c
+@@ -729,6 +729,7 @@ static long dummy_psu_ioctl(struct file *filep, unsigned int cmd,
+ }
+ 
+ static struct file_operations dummy_psu_fops = {
++	.owner = THIS_MODULE,
+ 	read: dummy_psu_read,
+ 	write: dummy_psu_write,
+ 	open: dummy_psu_open,
+-- 
+2.43.0
+

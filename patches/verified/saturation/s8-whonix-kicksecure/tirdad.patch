@@ -1,0 +1,288 @@
+From eb37936665b7d8d6a02646c8d220977acfe84c32 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:30:53 +0000
+Subject: [PATCH] fix(tirdad): preserve deterministic SYN-cookie ts_off, detect
+ secure_seq API from header, and match hook prototypes
+
+- Keep TCP ISN (seq) freshly CSPRNG-randomized on every call while computing
+  ts_off deterministically per 4-tuple (including sport and dport per
+  CVE-2026-23247) via SipHash keyed with a CSPRNG secret seeded at module
+  load, preventing stateless TCP SYN cookie (cookie_tcp_reqsk_alloc /
+  cookie_timestamp_decode) and RFC 7323 PAWS stalls when timestamps and SYN
+  cookies are active.
+- Detect secure_tcp_seq_and_ts_off authoritatively from <net/secure_seq.h> in
+  module/Makefile (-DTIRDAD_HAS_SEQ_AND_TS_OFF=1/0), with an accurate
+  LINUX_VERSION_CODE fallback covering 6.1.191+, 6.6.160+, 6.12.94+,
+  6.18.17-6.18.y, and 6.19.7+ without breaking 6.19.0-6.19.6 builds.
+- Include <net/secure_seq.h> and match the 'union tcp_seq_and_ts_off' return
+  type with static_assert(__same_type(...)) as C prototype hygiene (note:
+  livepatch/ftrace redirects via RET and kernel callers are direct calls, so
+  the prior u64 return type did not trigger a Clang kCFI panic), fix strict
+  prototype u32 get_isn(void) on the legacy branch, and propagate real
+  negative errno values in hook_init().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ module/Makefile |   9 ++++
+ module/tirdad.c | 134 ++++++++++++++++++++++++++++++++++--------------
+ 2 files changed, 105 insertions(+), 38 deletions(-)
+
+diff --git a/module/Makefile b/module/Makefile
+index df50087..2c6bda6 100644
+--- a/module/Makefile
++++ b/module/Makefile
+@@ -1 +1,10 @@
+ obj-m := tirdad.o
++
++SECURE_SEQ_H := $(firstword $(wildcard $(srctree)/include/net/secure_seq.h $(objtree)/include/net/secure_seq.h))
++ifneq ($(SECURE_SEQ_H),)
++ifneq ($(shell grep -c secure_tcp_seq_and_ts_off $(SECURE_SEQ_H)),0)
++ccflags-y += -DTIRDAD_HAS_SEQ_AND_TS_OFF=1
++else
++ccflags-y += -DTIRDAD_HAS_SEQ_AND_TS_OFF=0
++endif
++endif
+diff --git a/module/tirdad.c b/module/tirdad.c
+index ea6c139..52bc9eb 100644
+--- a/module/tirdad.c
++++ b/module/tirdad.c
+@@ -3,15 +3,21 @@
+     ~cyn
+ */
+ 
++#include <linux/build_bug.h>
++#include <linux/errno.h>
++#include <linux/in6.h>
+ #include <linux/init.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+ #include <linux/string.h>
+ #include <linux/types.h>
+ #include <linux/random.h>
++#include <linux/siphash.h>
+ #include <linux/livepatch.h>
+ #include <linux/version.h>
+ #include <net/net_namespace.h>
++#include <net/netns/hash.h>
++#include <net/secure_seq.h>
+ 
+ #ifdef COLORED_OUTP
+ #define CNORM				"\x1b[0m"
+@@ -44,32 +50,51 @@ void _s_out(u8 err, char *fmt, ...){
+ 	va_end(argp);
+ }
+ 
+-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 12, 94) \
+-  || (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 17))
++/* module/Makefile sets TIRDAD_HAS_SEQ_AND_TS_OFF to 1 or 0 whenever it can read
++ * <net/secure_seq.h>; the version list (CVE-2026-23247 fixed releases) is only a
++ * fallback for builds where the header was not visible. */
++#if defined(TIRDAD_HAS_SEQ_AND_TS_OFF)
++#if TIRDAD_HAS_SEQ_AND_TS_OFF
++#define TIRDAD_USE_SEQ_AND_TS_OFF 1
++#endif
++#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 191) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 2, 0)) \
++  || (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 160) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 7, 0)) \
++  || (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 94) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 13, 0)) \
++  || (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 17) && LINUX_VERSION_CODE < KERNEL_VERSION(6, 19, 0)) \
++  || LINUX_VERSION_CODE >= KERNEL_VERSION(6, 19, 7)
++#define TIRDAD_USE_SEQ_AND_TS_OFF 1
++#endif
++
++#ifndef TIRDAD_USE_SEQ_AND_TS_OFF
+ 
+ u32 secure_tcp_seq_hooked(__be32 , __be32 , __be16 , __be16 );
+ u32 secure_tcpv6_seq_hooked(const __be32 *, const __be32 *,__be16 , __be16 );
+ u32 get_isn(void);
+ 
+-u32 get_isn(){
++u32 get_isn(void){
+ 	u32 hash;
+ 	get_random_bytes(((u8 *)&hash), sizeof(u32));
+ 	return hash;
+ }
+ 
+-u32 secure_tcp_seq_hooked(__be32 saddr, __be32 daddr,
+-	__be16 sport, __be16 dport)
++u32 secure_tcp_seq_hooked(__be32 saddr __always_unused,
++	__be32 daddr __always_unused, __be16 sport __always_unused,
++	__be16 dport __always_unused)
+ {
+ 	return get_isn();
+ }
+ 
+ 
+-u32 secure_tcpv6_seq_hooked(const __be32 *saddr, const __be32 *daddr,
+-	__be16 sport, __be16 dport)
++u32 secure_tcpv6_seq_hooked(const __be32 *saddr __always_unused,
++	const __be32 *daddr __always_unused, __be16 sport __always_unused,
++	__be16 dport __always_unused)
+ {
+ 	return get_isn();
+ }
+ 
++static_assert(__same_type(secure_tcp_seq, secure_tcp_seq_hooked), "v4 hook type mismatch");
++static_assert(__same_type(secure_tcpv6_seq, secure_tcpv6_seq_hooked), "v6 hook type mismatch");
++
+ #define	V4_KERNEL_SYM	"secure_tcp_seq"
+ #define V4_HOOK_FUNC	secure_tcp_seq_hooked
+ 
+@@ -78,44 +103,68 @@ u32 secure_tcpv6_seq_hooked(const __be32 *saddr, const __be32 *daddr,
+ 
+ #else
+ 
+-u64 secure_tcp_seq_and_ts_off_hooked(const struct net *, __be32 , __be32 , __be16 , __be16 );
+-u64 secure_tcpv6_seq_and_ts_off_hooked(const struct net *, const __be32 *, const __be32 *,__be16 , __be16 );
+-u64 get_isn_ts(const struct net *);
++static siphash_key_t tirdad_ts_secret __read_mostly;
+ 
+-union tcp_seq_and_ts_off {
+-	struct {
+-		u32 seq;
+-		u32 ts_off;
+-	};
+-	u64 hash64;
+-};
++union tcp_seq_and_ts_off
++secure_tcp_seq_and_ts_off_hooked(const struct net *, __be32 , __be32 , __be16 , __be16 );
++union tcp_seq_and_ts_off
++secure_tcpv6_seq_and_ts_off_hooked(const struct net *, const __be32 *, const __be32 *,__be16 , __be16 );
+ 
+-u64 get_isn_ts(const struct net *net){
++union tcp_seq_and_ts_off
++secure_tcp_seq_and_ts_off_hooked(const struct net *net, __be32 saddr, __be32 daddr,
++	__be16 sport, __be16 dport)
++{
+ 	union tcp_seq_and_ts_off seq_ts;
+ 
+ 	seq_ts.ts_off = 0;
++	get_random_bytes(&seq_ts.seq, sizeof(seq_ts.seq));
++
++	if (READ_ONCE(net->ipv4.sysctl_tcp_timestamps) == 1) {
++		seq_ts.ts_off = (u32)siphash_4u32((__force u32)saddr,
++			(__force u32)daddr,
++			((__force u32)(__force u16)sport << 16) |
++			(__force u32)(__force u16)dport,
++			net_hash_mix(net), &tirdad_ts_secret);
++	}
+ 
+-	get_random_bytes(((u8 *)&(seq_ts.seq)), sizeof(u32));
+-
+-	if (READ_ONCE(net->ipv4.sysctl_tcp_timestamps) == 1)
+-		get_random_bytes(((u8 *)&(seq_ts.ts_off)), sizeof(u32));
+-
+-	return seq_ts.hash64;
+-}
+-
+-u64 secure_tcp_seq_and_ts_off_hooked(const struct net *net, __be32 saddr, __be32 daddr,
+-	__be16 sport, __be16 dport)
+-{
+-	return get_isn_ts(net);
++	return seq_ts;
+ }
+ 
+ 
+-u64 secure_tcpv6_seq_and_ts_off_hooked(const struct net *net, const __be32 *saddr, const __be32 *daddr,
++union tcp_seq_and_ts_off
++secure_tcpv6_seq_and_ts_off_hooked(const struct net *net, const __be32 *saddr, const __be32 *daddr,
+ 	 __be16 sport, __be16 dport)
+ {
+-	return get_isn_ts(net);
++	const struct {
++		struct in6_addr saddr;
++		struct in6_addr daddr;
++		__be16 sport;
++		__be16 dport;
++		u32 net_mix;
++	} __aligned(SIPHASH_ALIGNMENT) combined = {
++		.saddr = *(const struct in6_addr *)saddr,
++		.daddr = *(const struct in6_addr *)daddr,
++		.sport = sport,
++		.dport = dport,
++		.net_mix = net_hash_mix(net),
++	};
++	union tcp_seq_and_ts_off seq_ts;
++
++	seq_ts.ts_off = 0;
++	get_random_bytes(&seq_ts.seq, sizeof(seq_ts.seq));
++
++	if (READ_ONCE(net->ipv4.sysctl_tcp_timestamps) == 1) {
++		seq_ts.ts_off = (u32)siphash(&combined,
++			offsetofend(typeof(combined), net_mix),
++			&tirdad_ts_secret);
++	}
++
++	return seq_ts;
+ }
+ 
++static_assert(__same_type(secure_tcp_seq_and_ts_off, secure_tcp_seq_and_ts_off_hooked), "v4 hook type mismatch");
++static_assert(__same_type(secure_tcpv6_seq_and_ts_off, secure_tcpv6_seq_and_ts_off_hooked), "v6 hook type mismatch");
++
+ #define	V4_KERNEL_SYM	"secure_tcp_seq_and_ts_off"
+ #define V4_HOOK_FUNC	secure_tcp_seq_and_ts_off_hooked
+ 
+@@ -147,6 +196,7 @@ static struct klp_patch patch = {
+ };
+ 
+ int hook_init(void){
++	int ret;
+ #if !IS_ENABLED(CONFIG_IPV6)
+ 
+ 	/*
+@@ -156,34 +206,43 @@ int hook_init(void){
+ 	*/
+ 
+ 	_s_out(1,"IPv6 is not supported in your system.");
+-	return -1;
++	return -EOPNOTSUPP;
+ #endif
+ 
+ 	/*
+ 	 *	Ensure RNG is initialized
+ 	 */
+ 
+-	if (wait_for_random_bytes()){
++	ret = wait_for_random_bytes();
++	if (ret){
+ 		_s_out(1,"FATAL: Can't get random bytes from kernel.");
+-		return -1;
++		return ret;
+ 	}
+ 
++#ifdef TIRDAD_USE_SEQ_AND_TS_OFF
++	get_random_bytes(&tirdad_ts_secret, sizeof(tirdad_ts_secret));
++#endif
++
+ 	/*
+ 	 *	Install the hooks
+ 	 */
+ 
+ 	_s_out(0, "Installing ISN hooks...");
+-	if (! klp_enable_patch(&patch)){
++	ret = klp_enable_patch(&patch);
++	if (!ret){
+ 		_s_out(0, "Hooks ready.");
+ 		return 0;
+ 	}
+ 	else{
+ 		_s_out(1, "Installation failed");
+-		return -1;
++		return ret;
+ 	}
+ }
+ 
+ void hook_exit(void){
++#ifdef TIRDAD_USE_SEQ_AND_TS_OFF
++	memzero_explicit(&tirdad_ts_secret, sizeof(tirdad_ts_secret));
++#endif
+ 	_s_out(0,"Removed hooks. Exiting normally.");
+ }
+ 
+@@ -194,4 +253,3 @@ MODULE_LICENSE("GPL");
+ MODULE_AUTHOR("Sirus Shahini <sirus.shahini@gmail.com>");
+ MODULE_DESCRIPTION("Tirdad hook for TCP ISN generator");
+ MODULE_INFO(livepatch, "Y");
+-
+-- 
+2.43.0
+

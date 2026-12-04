@@ -1,0 +1,392 @@
+From e08a87b10594c4dc81ee9ac06e63b69bc8cf8ef7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:04:04 +0000
+Subject: [PATCH 1/2] firewall: harden resolv.conf DNS parsing and close
+ sd_notify socket
+
+- Handle missing /etc/resolv.conf, tab or multiple-space separators, inline
+  comments, and IPv6 interface zone IDs (e.g. fe80::1%eth0 from RDNSS) in
+  dns_addresses() by validating addresses with ipaddress.ip_address() so
+  malformed or scoped entries cannot break nft ruleset loading or cause
+  handle_addr() fallback drop rules to fail open.
+- Ignore empty NOTIFY_SOCKET values and close the AF_UNIX datagram socket
+  in sd_notify().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesagent/firewall.py | 36 ++++++++++++++++++++++--------------
+ 1 file changed, 22 insertions(+), 14 deletions(-)
+
+diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
+index 68a9c42a..9ae661a9 100755
+--- a/qubesagent/firewall.py
++++ b/qubesagent/firewall.py
+@@ -57,16 +57,16 @@ class FirewallWorker(object):
+     def sd_notify(self, state):
+         """Send notification to systemd, if available"""
+         # based on sdnotify python module
+-        if 'NOTIFY_SOCKET' not in os.environ:
++        addr = os.environ.get('NOTIFY_SOCKET')
++        if not addr:
+             return
+-        addr = os.environ['NOTIFY_SOCKET']
+         if addr[0] == '@':
+             addr = '\0' + addr[1:]
+         try:
+-            sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+-            sock.connect(addr)
+-            sock.sendall(state.encode())
+-        except:
++            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
++                sock.connect(addr)
++                sock.sendall(state.encode())
++        except Exception:
+             # generally ignore error on systemd notification
+             pass
+ 
+@@ -434,14 +434,22 @@ class FirewallWorker(object):
+ 
+     @staticmethod
+     def dns_addresses(family=None):
+-        with open('/etc/resolv.conf') as resolv:
+-            for line in resolv.readlines():
+-                line = line.strip()
+-                if line.startswith('nameserver'):
+-                    if line.count('.') == 3 and (family or 4) == 4:
+-                        yield line.split(' ')[1]
+-                    elif line.count(':') and (family or 6) == 6:
+-                        yield line.split(' ')[1]
++        try:
++            with open('/etc/resolv.conf') as resolv:
++                lines = resolv.readlines()
++        except FileNotFoundError:
++            return
++        for line in lines:
++            parts = line.split('#', 1)[0].split(';', 1)[0].split()
++            if len(parts) < 2 or parts[0] != 'nameserver':
++                continue
++            raw_addr = parts[1].split('%', 1)[0]
++            try:
++                ip_addr = ipaddress.ip_address(raw_addr)
++            except ValueError:
++                continue
++            if (family or ip_addr.version) == ip_addr.version:
++                yield str(ip_addr)
+ 
+     def main(self):
+         self.terminate_requested = False
+-- 
+2.43.0
+
+
+From 3d1eb351051767f48257e18e6111ccf5d4014865 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 16:43:12 +0000
+Subject: [PATCH 2/2] qfile-unpacker: prevent symlink mount/umount abuse and
+ chroot FD leak
+
+- Open ~/QubesIncoming with O_DIRECTORY (preserving user-owned ~/QubesIncoming
+  symlinks while still verifying ownership via fstat()) and open the target
+  directory with O_NOFOLLOW | O_DIRECTORY, preventing unprivileged callers of
+  the setuid-root binary from bind-mounting or lazy-unmounting foreign-owned
+  paths.
+- Validate QREXEC_REMOTE_DOMAIN and explicit target basenames against path
+  traversal (., .., /).
+- Look up the target directory by name from parent_fd in is_mounted_same_dev()
+  so stacked bind mounts created by this process are seen and cleanly
+  unmounted, pass UMOUNT_NOFOLLOW to umount2(.), and refuse pre-existing
+  cross-device mountpoints (such as /proc or /run/user/<uid>).
+- Close incoming_dir_fd and incoming_dir_parent_fd in the child before
+  chroot(.) so the unprivileged unpacker does not inherit directory FDs
+  pointing outside the chroot jail.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qfile-unpacker.c | 202 ++++++++++++++++++++++++++-----------
+ 1 file changed, 143 insertions(+), 59 deletions(-)
+
+diff --git a/qubes-rpc/qfile-unpacker.c b/qubes-rpc/qfile-unpacker.c
+index 18c33c97..3b671f0b 100644
+--- a/qubes-rpc/qfile-unpacker.c
++++ b/qubes-rpc/qfile-unpacker.c
+@@ -1,5 +1,5 @@
+-#include <asm-generic/errno.h>
+ #define _GNU_SOURCE
++#include <asm-generic/errno.h>
+ #include <grp.h>
+ #include <unistd.h>
+ #include <stdio.h>
+@@ -100,20 +100,45 @@ uid_t parse_uid(const char *user)
+     return uid;
+ }
+ 
+-bool is_mounted(const char *abs_path, int parent_fd)
++static bool is_valid_remote_domain(const char *name)
++{
++    return name != NULL && name[0] != '\0' &&
++           strcmp(name, ".") != 0 && strcmp(name, "..") != 0 &&
++           strchr(name, '/') == NULL;
++}
++
++static bool is_mounted_same_dev(int parent_fd, const char *name,
++                                uid_t expected_uid, uid_t caller_uid)
+ {
+     struct statx stx_self, stx_parent;
+ 
+-    if (statx(AT_FDCWD, abs_path, 0, STATX_MNT_ID, &stx_self))
+-      gui_fatal("statx for directory failed");
++    /* Look the directory up by name from its parent, so that a bind mount
++     * stacked on it (even one made by this process) is seen; "." would still
++     * refer to the directory underneath such a mount. */
++    if (statx(parent_fd, name, AT_SYMLINK_NOFOLLOW,
++              STATX_MNT_ID | STATX_UID | STATX_TYPE, &stx_self))
++        gui_fatal("statx for directory failed");
+ 
+     if (statx(parent_fd, "", AT_EMPTY_PATH, STATX_MNT_ID, &stx_parent))
+-      gui_fatal("statx for parent directory failed");
++        gui_fatal("statx for parent directory failed");
+ 
+-    if (!(stx_self.stx_mask & STATX_MNT_ID))
++    if (!(stx_self.stx_mask & STATX_MNT_ID) || !(stx_parent.stx_mask & STATX_MNT_ID))
+         gui_fatal("STATX_MNT_ID not populated, kernel may not support it");
+ 
+-    return (stx_self.stx_mnt_id != stx_parent.stx_mnt_id);
++    if (!S_ISDIR(stx_self.stx_mode))
++        gui_fatal("Incoming path is not a directory");
++
++    if (caller_uid != 0 && stx_self.stx_uid != expected_uid)
++        gui_fatal("Target directory is not owned by UID %u", (unsigned)expected_uid);
++
++    if (stx_self.stx_mnt_id == stx_parent.stx_mnt_id)
++        return false;
++
++    if (stx_self.stx_dev_major != stx_parent.stx_dev_major ||
++        stx_self.stx_dev_minor != stx_parent.stx_dev_minor)
++        gui_fatal("Refusing to operate on pre-existing cross-device mountpoint");
++
++    return true;
+ }
+ 
+ int main(int argc, char ** argv)
+@@ -204,80 +229,131 @@ int main(int argc, char ** argv)
+         }
+     }
+     home_dir = prepare_creds_return_dir(uid, caller_uid);
++    int incoming_dir_fd = -1;
++    int incoming_dir_parent_fd = -1;
++    bool free_incoming_dirs = false;
++    char *incoming_dir_copy = NULL;
++    char *resolved_cwd = NULL;
++    const char *incoming_dir_name = NULL;
++    struct stat st_dir;
++
+     if (incoming_dir == NULL) {
+         remote_domain = getenv("QREXEC_REMOTE_DOMAIN");
+-        if (!remote_domain) {
+-            gui_fatal("Cannot get remote domain name");
++        if (!is_valid_remote_domain(remote_domain)) {
++            gui_fatal("Cannot get valid remote domain name");
+         }
+ 
+         if (asprintf(&incoming_dir_root, "%s/%s", home_dir, INCOMING_DIR_NAME) < 0) {
+             gui_fatal("Error allocating memory");
+         }
+-        // mkdir() failing is harmless.  If the directory doesn't exist after
+-        // the call, the subsequent chdir() will fail.
+         mkdir(incoming_dir_root, 0700);
++        incoming_dir_parent_fd = open(incoming_dir_root,
++                                      O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++        if (incoming_dir_parent_fd < 0)
++            gui_fatal("Failed to open directory %s", incoming_dir_root);
++        if (fstat(incoming_dir_parent_fd, &st_dir) < 0 ||
++                (caller_uid != 0 && st_dir.st_uid != uid))
++            gui_fatal("Target directory %s is not owned by UID %u",
++                      incoming_dir_root, (unsigned)uid);
++
+         if (asprintf(&incoming_dir, "%s/%s", incoming_dir_root, remote_domain) < 0)
+             gui_fatal("Error allocating memory");
+-        mkdir(incoming_dir, 0700);
++        free_incoming_dirs = true;
++        incoming_dir_name = remote_domain;
++        mkdirat(incoming_dir_parent_fd, remote_domain, 0700);
++        incoming_dir_fd = openat(incoming_dir_parent_fd, remote_domain,
++                                 O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
++        if (incoming_dir_fd < 0)
++            gui_fatal("Failed to open directory %s", incoming_dir);
++    } else {
++        incoming_dir_copy = strdup(incoming_dir);
++        if (!incoming_dir_copy)
++            gui_fatal("Error allocating memory");
++        size_t dir_len = strlen(incoming_dir_copy);
++        while (dir_len > 1 && incoming_dir_copy[dir_len - 1] == '/')
++            incoming_dir_copy[--dir_len] = '\0';
++        if (incoming_dir_copy[0] == '\0' || strcmp(incoming_dir_copy, "/") == 0)
++            gui_fatal("Invalid incoming directory %s", incoming_dir);
++        incoming_dir_fd = open(incoming_dir_copy,
++                               O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
++        if (incoming_dir_fd < 0)
++            gui_fatal("Failed to open directory %s", incoming_dir);
++        incoming_dir_parent_fd = openat(incoming_dir_fd, "..",
++                                        O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
++        if (incoming_dir_parent_fd < 0)
++            gui_fatal("Failed to open parent directory");
+     }
+ 
+-    char *incoming_dir_abs_path = realpath(incoming_dir, NULL);
+-
+-    if (incoming_dir_abs_path == NULL)
+-      gui_fatal("Could not resolve absolute path to directory %s", incoming_dir);
++    if (fstat(incoming_dir_fd, &st_dir) < 0 || !S_ISDIR(st_dir.st_mode) ||
++            (caller_uid != 0 && st_dir.st_uid != uid))
++        gui_fatal("Target directory %s is not owned by UID %u",
++                  incoming_dir, (unsigned)uid);
+ 
+-    if (chdir(incoming_dir))
++    if (fchdir(incoming_dir_fd))
+         gui_fatal("Error chdir to %s", incoming_dir);
+ 
+-    int incoming_dir_fd = open(incoming_dir_abs_path, O_RDONLY);
+-
+-    if (incoming_dir_fd < 0)
+-        gui_fatal("Failed to open directory %s", incoming_dir);
+-
+-    int incoming_dir_parent_fd = openat(incoming_dir_fd, "..", O_RDONLY);
+-
+-    if (incoming_dir_parent_fd < 0)
+-        gui_fatal("Failed to open parent directory");
++    if (incoming_dir_name == NULL) {
++        const char *slash = strrchr(incoming_dir_copy, '/');
++        const char *base = slash ? slash + 1 : incoming_dir_copy;
++        if (is_valid_remote_domain(base)) {
++            incoming_dir_name = base;
++        } else {
++            resolved_cwd = getcwd(NULL, 0);
++            if (!resolved_cwd || strcmp(resolved_cwd, "/") == 0)
++                gui_fatal("Invalid incoming directory %s", incoming_dir);
++            slash = strrchr(resolved_cwd, '/');
++            incoming_dir_name = slash ? slash + 1 : resolved_cwd;
++            if (!is_valid_remote_domain(incoming_dir_name))
++                gui_fatal("Invalid incoming directory %s", incoming_dir);
++        }
++    }
+ 
+     if (flock(incoming_dir_fd, LOCK_EX | LOCK_NB) == 0) {
+-      if (is_mounted(incoming_dir_abs_path, incoming_dir_parent_fd)) {
+-          if (flock(incoming_dir_fd, LOCK_SH) < 0)
+-            gui_fatal("Failed to downgrade lock on directory %s", incoming_dir);
+-      } else {
+-          if (mount(incoming_dir_abs_path, incoming_dir_abs_path, NULL,MS_BIND | MS_NODEV | MS_NOEXEC | MS_NOSUID, NULL) < 0)
+-            gui_fatal("Failed to mount a directory %s", incoming_dir);
+-          if (flock(incoming_dir_fd, LOCK_SH) < 0)
++        if (!is_mounted_same_dev(incoming_dir_parent_fd, incoming_dir_name, uid, caller_uid)) {
++            if (mount(".", ".", NULL, MS_BIND | MS_NODEV | MS_NOEXEC | MS_NOSUID, NULL) < 0)
++                gui_fatal("Failed to mount a directory %s", incoming_dir);
++        }
++        if (flock(incoming_dir_fd, LOCK_SH) < 0)
+             gui_fatal("Failed to downgrade lock on directory %s", incoming_dir);
+-      }
+     } else {
+         if (errno != EWOULDBLOCK)
+-          gui_fatal("Could not acquire lock on directory %s", incoming_dir);
++            gui_fatal("Could not acquire lock on directory %s", incoming_dir);
+ 
+         for (;;) {
+-          if (flock(incoming_dir_fd, LOCK_SH) < 0)
+-            gui_fatal("Failed to acquire shared lock on directory %s", incoming_dir);
++            if (flock(incoming_dir_fd, LOCK_SH) < 0)
++                gui_fatal("Failed to acquire shared lock on directory %s", incoming_dir);
+ 
+-          if (is_mounted(incoming_dir_abs_path, incoming_dir_parent_fd))
+-            break;
++            if (is_mounted_same_dev(incoming_dir_parent_fd, incoming_dir_name, uid, caller_uid))
++                break;
+ 
+-          if (flock(incoming_dir_fd, LOCK_UN) < 0)
+-            gui_fatal("Failed to release lock on directory %s", incoming_dir);
++            if (flock(incoming_dir_fd, LOCK_UN) < 0)
++                gui_fatal("Failed to release lock on directory %s", incoming_dir);
+ 
+-          if (flock(incoming_dir_fd, LOCK_EX | LOCK_NB) == 0) {
+-            if (is_mounted(incoming_dir_abs_path, incoming_dir_parent_fd)) {
+-                if (flock(incoming_dir_fd, LOCK_SH) < 0)
+-                    gui_fatal("Failed to downgrade lock on directory %s", incoming_dir);
+-            } else {
+-                if (mount(incoming_dir_abs_path, incoming_dir_abs_path, NULL,MS_BIND | MS_NODEV | MS_NOEXEC | MS_NOSUID, NULL) < 0)
+-                    gui_fatal("Failed to mount a directory %s", incoming_dir);
++            if (flock(incoming_dir_fd, LOCK_EX | LOCK_NB) == 0) {
++                if (!is_mounted_same_dev(incoming_dir_parent_fd, incoming_dir_name, uid, caller_uid)) {
++                    if (mount(".", ".", NULL, MS_BIND | MS_NODEV | MS_NOEXEC | MS_NOSUID, NULL) < 0)
++                        gui_fatal("Failed to mount a directory %s", incoming_dir);
++                }
+                 if (flock(incoming_dir_fd, LOCK_SH) < 0)
+                     gui_fatal("Failed to downgrade lock on directory %s", incoming_dir);
+-              }
+-            break;
+-          } else if (errno != EWOULDBLOCK)
+-              gui_fatal("Failed to acquire lock on directory %s", incoming_dir);
++                break;
++            } else if (errno != EWOULDBLOCK) {
++                gui_fatal("Failed to acquire lock on directory %s", incoming_dir);
++            }
++        }
++    }
++
++    {
++        int mounted_fd = openat(incoming_dir_parent_fd, incoming_dir_name,
++                                O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
++        if (mounted_fd < 0)
++            gui_fatal("Failed to open mounted directory %s", incoming_dir);
++        if (fchdir(mounted_fd) < 0) {
++            close(mounted_fd);
++            gui_fatal("Error chdir to mounted %s", incoming_dir);
+         }
+-      }
++        close(mounted_fd);
++    }
+ 
+     /* parse the input in unprivileged child process, parent will hold root
+      * access to unmount incoming dir */
+@@ -285,6 +361,8 @@ int main(int argc, char ** argv)
+         case -1:
+             gui_fatal("Failed to create new process");
+         case 0:
++            close(incoming_dir_fd);
++            close(incoming_dir_parent_fd);
+             if (asprintf(&procdir_path, "/proc/%d/fd", getpid()) < 0) {
+                 gui_fatal("Error allocating memory");
+             }
+@@ -309,19 +387,25 @@ int main(int argc, char ** argv)
+     }
+ 
+     if (flock(incoming_dir_fd, LOCK_UN) < 0)
+-      gui_fatal("Failed to release lock on directory %s", incoming_dir);
++        gui_fatal("Failed to release lock on directory %s", incoming_dir);
+ 
+     if (flock(incoming_dir_fd, LOCK_EX | LOCK_NB) == 0) {
+-      if (is_mounted(incoming_dir_abs_path, incoming_dir_parent_fd)) {
+-        if (umount2(incoming_dir_abs_path, MNT_DETACH) < 0)
+-          gui_fatal("Cannot umount incoming directory");
+-      }
++        if (is_mounted_same_dev(incoming_dir_parent_fd, incoming_dir_name, uid, caller_uid)) {
++            if (umount2(".", MNT_DETACH | UMOUNT_NOFOLLOW) < 0)
++                gui_fatal("Cannot umount incoming directory");
++        }
+     } else if (errno != EWOULDBLOCK) {
+         gui_fatal("Failed to acquire lock on directory %s", incoming_dir);
+-      }
++    }
+ 
+     close(incoming_dir_fd);
+     close(incoming_dir_parent_fd);
++    free(incoming_dir_copy);
++    free(resolved_cwd);
++    if (free_incoming_dirs) {
++        free(incoming_dir);
++        free(incoming_dir_root);
++    }
+ 
+     if (!WIFEXITED(ret)) {
+         gui_fatal("Child process exited abnormally");
+-- 
+2.43.0
+

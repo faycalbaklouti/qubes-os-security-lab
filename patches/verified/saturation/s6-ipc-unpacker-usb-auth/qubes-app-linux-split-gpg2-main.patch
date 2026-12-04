@@ -1,0 +1,235 @@
+From 317fcba54e1d17285a15d2ff245fb67cd6a10018 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:54:18 +0000
+Subject: [PATCH] Harden Assuan SETKEY/SIGKEY error handling, sexpr
+ recursion/chunking, and subkey pipe I/O
+
+- Skip setkeydesc() when gpg-agent replies with ERR to SIGKEY or SETKEY so
+  probing missing/offline keys does not emit a duplicate Assuan ERR line or
+  abort the session.
+- Enforce nesting <= 20 on entry to _parse_sexpr() and iterate over sibling
+  elements without tail recursion so crafted <=1000-byte D lines cannot
+  raise RecursionError.
+- Split canonicalized inquire_command_D payloads across valid Assuan 'D '
+  lines when length-prefixed serialization/escaping exceeds MAX_LINE_LENGTH.
+- Close exporter.stdout in the parent and use communicate() in
+  setup_subkey_keyring(), split gpgconf --list-dirs on the first colon, and
+  allow dotted Qubes VM names in split-gpg2-client.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ split-gpg2-client     |   2 +-
+ splitgpg2/__init__.py | 111 +++++++++++++++++++++++++++---------------
+ 2 files changed, 72 insertions(+), 41 deletions(-)
+
+diff --git a/split-gpg2-client b/split-gpg2-client
+index 8f30c49..c4bb1fa 100755
+--- a/split-gpg2-client
++++ b/split-gpg2-client
+@@ -12,7 +12,7 @@ done
+ # An empty or unset $SPLIT_GPG2_SERVER_DOMAIN is treated as @default.
+ if [[ -z "$SPLIT_GPG2_SERVER_DOMAIN" ]]; then
+     SPLIT_GPG2_SERVER_DOMAIN="@default"
+-elif [[ ! "$SPLIT_GPG2_SERVER_DOMAIN" =~ ^[A-Za-z@][:0-9A-Za-z_-]*$ ]]; then
++elif [[ ! "$SPLIT_GPG2_SERVER_DOMAIN" =~ ^[A-Za-z@][:0-9A-Za-z_.-]*$ ]]; then
+     # Fail now to provide a more useful error message. While
+     # $SPLIT_GPG2_SERVER_DOMAIN is trusted, the error from an invalid value
+     # would not be very helpful.
+diff --git a/splitgpg2/__init__.py b/splitgpg2/__init__.py
+index 58af55f..88f7f55 100755
+--- a/splitgpg2/__init__.py
++++ b/splitgpg2/__init__.py
+@@ -224,6 +224,7 @@ class GpgServer:
+     options: Dict[bytes, Tuple[OptionHandlingType, Optional[bytes]]]
+     commands: Dict[bytes, 'NoneCallback']
+     seen_data: bool
++    last_command_ok: bool
+     config_loaded: bool
+     agent_unrestricted_socket_path: Optional[str]
+     agent_socket_path: Optional[str]
+@@ -258,6 +259,7 @@ class GpgServer:
+                  'agent_writer',
+                  'source_keyring_dir',
+                  'closed',
++                 'last_command_ok',
+                  'log')
+ 
+     def __init__(self, reader: asyncio.StreamReader,
+@@ -292,6 +294,7 @@ class GpgServer:
+         self.seen_data = False
+         self.config_loaded = False
+         self.closed = False
++        self.last_command_ok = False
+ 
+         if debug_log:
+             handler = logging.FileHandler(debug_log)
+@@ -346,15 +349,18 @@ class GpgServer:
+                               stdin=exporter.stdout,
+                               stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE)) as importer:
+-            pass
++            if exporter.stdout is not None:
++                exporter.stdout.close()
++                exporter.stdout = None
++            imp_out, imp_err = importer.communicate()
++            _, exp_err = exporter.communicate()
+         if exporter.returncode or importer.returncode:
+             self.log.warning('Unable to export keys.  If your key has a '
+                              'passphrase, you might want to save it to a '
+                              'file and use passphrase-file and '
+                              'pinentry-mode loopback in gpg.conf.')
+-            self.log.warning("Exporter output: %s", exporter.stderr)
+-            self.log.warning("Importer output: %s %s",
+-                             importer.stdout, importer.stderr)
++            self.log.warning("Exporter output: %r", exp_err)
++            self.log.warning("Importer output: %r %r", imp_out, imp_err)
+         self.log.info('Subkey-only keyring %r created',
+                       self.gnupghome)
+ 
+@@ -478,7 +484,9 @@ class GpgServer:
+         socket_field = unrestricted_socket_field if self.allow_keygen else b'agent-extra-socket'
+         # search for agent-socket:/run/user/1000/gnupg/S.gpg-agent
+         for d in dirs.splitlines():
+-            key, value = d.split(b':')
++            if b':' not in d:
++                continue
++            key, value = d.split(b':', 1)
+             if key == socket_field:
+                 self.agent_socket_path = value.decode("UTF-8", "surrogateescape")
+             if key == unrestricted_socket_field:
+@@ -817,12 +825,14 @@ class GpgServer:
+     async def command_SIGKEY(self, untrusted_args: Optional[bytes]) -> None:
+         args = self.verify_keygrip_arguments(1, 1, untrusted_args, False)
+         await self.send_agent_command(b'SIGKEY', args)
+-        await self.setkeydesc(args)
++        if self.last_command_ok:
++            await self.setkeydesc(args)
+ 
+     async def command_SETKEY(self, untrusted_args: Optional[bytes]) -> None:
+         args = self.verify_keygrip_arguments(1, 1, untrusted_args, False)
+         await self.send_agent_command(b'SETKEY', args)
+-        await self.setkeydesc(args)
++        if self.last_command_ok:
++            await self.setkeydesc(args)
+ 
+     async def setkeydesc(self, keygrip: bytes) -> None:
+         key: Union[KeyInfo, SubKeyInfo]
+@@ -1091,6 +1101,7 @@ class GpgServer:
+                 cmd_with_args = command + b' ' + args + b'\n'
+             else:
+                 cmd_with_args = command + b'\n'
++            self.last_command_ok = False
+             self.agent_write(cmd_with_args, writer)
+             while True:
+                 more_expected = await self.handle_agent_response(expected_inquires, reader)
+@@ -1152,6 +1163,7 @@ class GpgServer:
+             return True
+         if untrusted_res in (b'OK', b'ERR'):
+             # passthrough to the client and signal command complete
++            self.last_command_ok = untrusted_res == b'OK'
+             self.client_write(untrusted_line + b'\n')
+             return False
+         if untrusted_res == b'INQUIRE':
+@@ -1384,8 +1396,25 @@ class GpgServer:
+         args = untrusted_sexp
+ 
+         assert self.agent_writer is not None, "no writer?"
+-        self.agent_write(b'D ' + self.escape_D(self.serialize_sexpr(args)) + b'\n',
+-                         self.agent_writer)
++        serialized = self.serialize_sexpr(args)
++        escaped_all = self.escape_D(serialized)
++        if len(b'D ' + escaped_all + b'\n') <= MAX_LINE_LENGTH:
++            self.agent_write(b'D ' + escaped_all + b'\n', self.agent_writer)
++        else:
++            max_escaped = MAX_LINE_LENGTH - len(b'D \n')
++            pos = 0
++            while pos < len(serialized):
++                chunk = bytearray()
++                used = 0
++                while pos < len(serialized):
++                    b_esc = self.escape_D(serialized[pos : pos + 1])
++                    if used + len(b_esc) > max_escaped:
++                        break
++                    chunk.append(serialized[pos])
++                    used += len(b_esc)
++                    pos += 1
++                self.agent_write(b'D ' + self.escape_D(bytes(chunk)) + b'\n',
++                                 self.agent_writer)
+         self.seen_data = True
+         return True
+ 
+@@ -1438,38 +1467,40 @@ class GpgServer:
+ 
+     @classmethod
+     def _parse_sexpr(cls, untrusted_arg: bytes, nesting: int) -> Tuple[List['SExpr'], bytes]:
+-        if not untrusted_arg:
+-            if nesting > 0:
+-                raise ValueError("missing closing parenthesis")
+-            return ([], b'')
+-        if untrusted_arg[0] == ord(')'):
+-            if nesting == 0:
+-                return ([], untrusted_arg)
+-            if nesting > 20:
+-                # This limit is arbitrary. The motivation is to avoid problems
+-                # if gpg-agent would recurse too much based on sexpr nesting
+-                # **and** would jump the guard page (for example through a big
+-                # stack allocation). This is borderline too paranoid, but for
+-                # now we accepted it.
+-                raise ValueError("sexpr has too big nesting depth")
+-            return ([], untrusted_arg[1:].lstrip(b' '))
+-
+-        rest: bytes
+-        value: Union[List['SExpr'], bytes]
+-        if 0x30 <= untrusted_arg[0] <= 0x40:
+-            length_s, rest = untrusted_arg.split(b':', 1)
+-            length = sanitize_int(length_s, 1, len(rest))
+-            value, rest = rest[0:length], rest[length:]
+-        elif untrusted_arg[0] == ord('('):
+-            value, rest = cls._parse_sexpr(untrusted_arg[1:], nesting + 1)
+-        else:
+-            match = re.match(rb'\A([0-9a-zA-Z-_]+) ?(.*)\Z', untrusted_arg)
+-            if match is None:
+-                raise ValueError("Invalid literal")
+-            value, rest = match.group(1), match.group(2)
++        if nesting > 20:
++            # This limit is arbitrary. The motivation is to avoid problems
++            # if gpg-agent would recurse too much based on sexpr nesting
++            # **and** would jump the guard page (for example through a big
++            # stack allocation). This is borderline too paranoid, but for
++            # now we accepted it.
++            raise ValueError("sexpr has too big nesting depth")
++
++        items: List['SExpr'] = []
++        cur = untrusted_arg
++        while cur:
++            if cur[0] == ord(')'):
++                if nesting == 0:
++                    return (items, cur)
++                return (items, cur[1:].lstrip(b' '))
++
++            value: Union[List['SExpr'], bytes]
++            if 0x30 <= cur[0] <= 0x39:
++                length_s, cur = cur.split(b':', 1)
++                length = sanitize_int(length_s, 1, len(cur))
++                value, cur = cur[0:length], cur[length:]
++            elif cur[0] == ord('('):
++                value, cur = cls._parse_sexpr(cur[1:], nesting + 1)
++            else:
++                match = re.match(rb'\A([0-9a-zA-Z-_]+) ?(.*)\Z', cur)
++                if match is None:
++                    raise ValueError("Invalid literal")
++                value, cur = match.group(1), match.group(2)
++
++            items.append(value)
+ 
+-        rest_parsed, new_rest = cls._parse_sexpr(rest, nesting)
+-        return ([value] + rest_parsed, new_rest)
++        if nesting > 0:
++            raise ValueError("missing closing parenthesis")
++        return (items, b'')
+ 
+     @classmethod
+     def serialize_sexpr(cls, sexpr: 'SExpr') -> bytes:
+-- 
+2.43.0
+

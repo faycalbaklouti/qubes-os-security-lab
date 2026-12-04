@@ -1,0 +1,399 @@
+From 6038a205dbb4c187141df5e5ca0c5299c73636a5 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:45:04 +0000
+Subject: [PATCH 2/7] xen-netback: bounce-buffer Toeplitz hash mappings and
+ synchronize hash state
+
+alloc_netdev_mqs() allocates struct net_device (and embedded struct
+xenvif, ~4120-4128 bytes > PAGE_SIZE) via kvzalloc(), which can fall
+back to vmalloc() when order-1 contiguous pages are unavailable.
+xenvif_set_hash_mapping() passes virt_to_gfn(mapping + off) directly
+into GNTTABOP_copy (DOMID_SELF). When vif is vmalloc-backed,
+virt_to_gfn() computes a bogus physical frame outside direct-mapped RAM;
+Xen's GNTTABOP_copy (get_paged_frame() / get_page_from_gfn()) rejects
+that destination GFN with GNTST_bad_page, causing functional Toeplitz
+hash mapping failures rather than DMA corruption.
+
+In addition, xenvif_set_hash_mapping() writes unvalidated guest queue
+indices into the inactive mapping table before bounds checking,
+xenvif_set_hash_mapping_size() updates vif->hash.size before zeroing
+entries, and xenvif_select_queue() reads vif->hash without ordering.
+Although netdev_core_pick_tx() / netdev_cap_txqueue() and
+xenvif_start_xmit() clamp out-of-range queue indices (preventing OOB
+queue array access), the race causes misrouted TX queue selection and
+rate-limited kernel warnings.
+
+Copy guest mapping entries into a kcalloc() direct-mapped bounce buffer
+and validate every entry < num_queues before touching vif->hash.mapping.
+Serialize control-plane updates with vif->hash.lock while publishing the
+double-buffered mapping[2] table and size via WRITE_ONCE() and
+smp_store_release(), keeping xenvif_select_queue() completely lockless
+(and netpoll-safe) on the hot TX path via READ_ONCE() and
+smp_load_acquire(), and clear vif->hash.mapping before flushing the hash
+cache on disconnect.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/net/xen-netback/common.h    |   2 +
+ drivers/net/xen-netback/hash.c      | 183 +++++++++++++++++++---------
+ drivers/net/xen-netback/interface.c |  13 +-
+ 3 files changed, 138 insertions(+), 60 deletions(-)
+
+diff --git a/drivers/net/xen-netback/common.h b/drivers/net/xen-netback/common.h
+index f1dcdaa92..0438f26ab 100644
+--- a/drivers/net/xen-netback/common.h
++++ b/drivers/net/xen-netback/common.h
+@@ -251,6 +251,8 @@ struct xenvif_hash_cache {
+ };
+ 
+ struct xenvif_hash {
++	/* Protects control-plane updates to hash state */
++	spinlock_t lock;
+ 	unsigned int alg;
+ 	u32 flags;
+ 	bool mapping_sel;
+diff --git a/drivers/net/xen-netback/hash.c b/drivers/net/xen-netback/hash.c
+index 775c31494..f066ed0da 100644
+--- a/drivers/net/xen-netback/hash.c
++++ b/drivers/net/xen-netback/hash.c
+@@ -156,7 +156,7 @@ void xenvif_set_skb_hash(struct xenvif *vif, struct sk_buff *skb)
+ 	struct flow_keys flow;
+ 	u32 hash = 0;
+ 	enum pkt_hash_types type = PKT_HASH_TYPE_NONE;
+-	u32 flags = vif->hash.flags;
++	u32 flags = READ_ONCE(vif->hash.flags);
+ 	bool has_tcp_hdr;
+ 
+ 	/* Quick rejection test: If the network protocol doesn't
+@@ -250,24 +250,27 @@ u32 xenvif_set_hash_alg(struct xenvif *vif, u32 alg)
+ {
+ 	switch (alg) {
+ 	case XEN_NETIF_CTRL_HASH_ALGORITHM_NONE:
+-		vif->hash.flags = 0;
++		spin_lock(&vif->hash.lock);
++		WRITE_ONCE(vif->hash.flags, 0);
++		WRITE_ONCE(vif->hash.alg, alg);
++		spin_unlock(&vif->hash.lock);
+ 		xenvif_flush_hash(vif);
+-		break;
++		return XEN_NETIF_CTRL_STATUS_SUCCESS;
++
+ 	case XEN_NETIF_CTRL_HASH_ALGORITHM_TOEPLITZ:
+-		break;
++		spin_lock(&vif->hash.lock);
++		WRITE_ONCE(vif->hash.alg, alg);
++		spin_unlock(&vif->hash.lock);
++		return XEN_NETIF_CTRL_STATUS_SUCCESS;
+ 
+ 	default:
+ 		return XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
+ 	}
+-
+-	vif->hash.alg = alg;
+-
+-	return XEN_NETIF_CTRL_STATUS_SUCCESS;
+ }
+ 
+ u32 xenvif_get_hash_flags(struct xenvif *vif, u32 *flags)
+ {
+-	if (vif->hash.alg == XEN_NETIF_CTRL_HASH_ALGORITHM_NONE)
++	if (READ_ONCE(vif->hash.alg) == XEN_NETIF_CTRL_HASH_ALGORITHM_NONE)
+ 		return XEN_NETIF_CTRL_STATUS_NOT_SUPPORTED;
+ 
+ 	*flags = XEN_NETIF_CTRL_HASH_TYPE_IPV4 |
+@@ -280,18 +283,22 @@ u32 xenvif_get_hash_flags(struct xenvif *vif, u32 *flags)
+ 
+ u32 xenvif_set_hash_flags(struct xenvif *vif, u32 flags)
+ {
++	u32 status = XEN_NETIF_CTRL_STATUS_SUCCESS;
++
+ 	if (flags & ~(XEN_NETIF_CTRL_HASH_TYPE_IPV4 |
+ 		      XEN_NETIF_CTRL_HASH_TYPE_IPV4_TCP |
+ 		      XEN_NETIF_CTRL_HASH_TYPE_IPV6 |
+ 		      XEN_NETIF_CTRL_HASH_TYPE_IPV6_TCP))
+ 		return XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
+ 
++	spin_lock(&vif->hash.lock);
+ 	if (vif->hash.alg == XEN_NETIF_CTRL_HASH_ALGORITHM_NONE)
+-		return XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
+-
+-	vif->hash.flags = flags;
++		status = XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
++	else
++		WRITE_ONCE(vif->hash.flags, flags);
++	spin_unlock(&vif->hash.lock);
+ 
+-	return XEN_NETIF_CTRL_STATUS_SUCCESS;
++	return status;
+ }
+ 
+ u32 xenvif_set_hash_key(struct xenvif *vif, u32 gref, u32 len)
+@@ -324,7 +331,9 @@ u32 xenvif_set_hash_key(struct xenvif *vif, u32 gref, u32 len)
+ 		}
+ 	}
+ 
++	spin_lock(&vif->hash.lock);
+ 	memcpy(vif->hash.key, key_buf, XEN_NETBK_MAX_HASH_KEY_SIZE);
++	spin_unlock(&vif->hash.lock);
+ 	kfree_sensitive(key_buf);
+ 
+ 	xenvif_flush_hash(vif);
+@@ -334,12 +343,21 @@ u32 xenvif_set_hash_key(struct xenvif *vif, u32 gref, u32 len)
+ 
+ u32 xenvif_set_hash_mapping_size(struct xenvif *vif, u32 size)
+ {
++	unsigned int i;
++	bool next_sel;
++	u32 *next;
++
+ 	if (size > XEN_NETBK_MAX_HASH_MAPPING_SIZE)
+ 		return XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
+ 
+-	vif->hash.size = size;
+-	memset(vif->hash.mapping[vif->hash.mapping_sel], 0,
+-	       sizeof(u32) * size);
++	spin_lock(&vif->hash.lock);
++	next_sel = !vif->hash.mapping_sel;
++	next = vif->hash.mapping[next_sel];
++	for (i = 0; i < XEN_NETBK_MAX_HASH_MAPPING_SIZE; i++)
++		WRITE_ONCE(next[i], 0);
++	smp_store_release(&vif->hash.mapping_sel, next_sel);
++	smp_store_release(&vif->hash.size, size);
++	spin_unlock(&vif->hash.lock);
+ 
+ 	return XEN_NETIF_CTRL_STATUS_SUCCESS;
+ }
+@@ -347,50 +365,93 @@ u32 xenvif_set_hash_mapping_size(struct xenvif *vif, u32 size)
+ u32 xenvif_set_hash_mapping(struct xenvif *vif, u32 gref, u32 len,
+ 			    u32 off)
+ {
+-	u32 *mapping = vif->hash.mapping[!vif->hash.mapping_sel];
+-	unsigned int nr = 1;
+-	struct gnttab_copy copy_op[2] = {{
+-		.source.u.ref = gref,
+-		.source.domid = vif->domid,
+-		.dest.domid = DOMID_SELF,
+-		.len = len * sizeof(*mapping),
+-		.flags = GNTCOPY_source_gref
+-	}};
+-
+-	if ((off + len < off) || (off + len > vif->hash.size) ||
+-	    len > XEN_PAGE_SIZE / sizeof(*mapping))
++	unsigned int num_queues = READ_ONCE(vif->num_queues);
++	u32 *mapping_buf = NULL;
++	u32 status = XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
++	unsigned int i;
++
++	if (!num_queues || (off + len < off) ||
++	    len > XEN_NETBK_MAX_HASH_MAPPING_SIZE ||
++	    off + len > READ_ONCE(vif->hash.size))
+ 		return XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
+ 
+-	copy_op[0].dest.u.gmfn = virt_to_gfn(mapping + off);
+-	copy_op[0].dest.offset = xen_offset_in_page(mapping + off);
+-	if (copy_op[0].dest.offset + copy_op[0].len > XEN_PAGE_SIZE) {
+-		copy_op[1] = copy_op[0];
+-		copy_op[1].source.offset = XEN_PAGE_SIZE - copy_op[0].dest.offset;
+-		copy_op[1].dest.u.gmfn = virt_to_gfn(mapping + off + len);
+-		copy_op[1].dest.offset = 0;
+-		copy_op[1].len = copy_op[0].len - copy_op[1].source.offset;
+-		copy_op[0].len = copy_op[1].source.offset;
+-		nr = 2;
+-	}
++	if (len != 0) {
++		unsigned int nr = 1;
++		struct gnttab_copy copy_op[2] = {{
++			.source.u.ref = gref,
++			.source.domid = vif->domid,
++			.dest.domid = DOMID_SELF,
++			.len = len * sizeof(*mapping_buf),
++			.flags = GNTCOPY_source_gref
++		}};
+ 
+-	memcpy(mapping, vif->hash.mapping[vif->hash.mapping_sel],
+-	       vif->hash.size * sizeof(*mapping));
++		mapping_buf = kcalloc(len, sizeof(*mapping_buf), GFP_KERNEL);
++		if (!mapping_buf)
++			return XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
+ 
+-	if (copy_op[0].len != 0) {
+-		gnttab_batch_copy(copy_op, nr);
++		copy_op[0].dest.u.gmfn = virt_to_gfn(mapping_buf);
++		copy_op[0].dest.offset = xen_offset_in_page(mapping_buf);
++		if (copy_op[0].dest.offset + copy_op[0].len > XEN_PAGE_SIZE) {
++			copy_op[1] = copy_op[0];
++			copy_op[1].source.offset =
++				XEN_PAGE_SIZE - copy_op[0].dest.offset;
++			copy_op[1].dest.u.gmfn =
++				virt_to_gfn((u8 *)mapping_buf +
++					    copy_op[1].source.offset);
++			copy_op[1].dest.offset = 0;
++			copy_op[1].len =
++				copy_op[0].len - copy_op[1].source.offset;
++			copy_op[0].len = copy_op[1].source.offset;
++			nr = 2;
++		}
+ 
++		gnttab_batch_copy(copy_op, nr);
+ 		if (copy_op[0].status != GNTST_okay ||
+-		    copy_op[nr - 1].status != GNTST_okay)
++		    copy_op[nr - 1].status != GNTST_okay) {
++			kfree(mapping_buf);
+ 			return XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
+-	}
++		}
+ 
+-	while (len-- != 0)
+-		if (mapping[off++] >= vif->num_queues)
+-			return XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
++		for (i = 0; i < len; i++) {
++			if (mapping_buf[i] >= num_queues) {
++				kfree(mapping_buf);
++				return XEN_NETIF_CTRL_STATUS_INVALID_PARAMETER;
++			}
++		}
++	}
+ 
+-	vif->hash.mapping_sel = !vif->hash.mapping_sel;
++	spin_lock(&vif->hash.lock);
++	num_queues = READ_ONCE(vif->num_queues);
++	if (num_queues && off + len <= vif->hash.size) {
++		bool cur_sel = vif->hash.mapping_sel;
++		bool next_sel = !cur_sel;
++		const u32 *cur = vif->hash.mapping[cur_sel];
++		u32 *next = vif->hash.mapping[next_sel];
++		unsigned int cur_size = vif->hash.size;
++		bool valid = true;
++
++		for (i = 0; i < len; i++) {
++			if (mapping_buf[i] >= num_queues) {
++				valid = false;
++				break;
++			}
++		}
++		if (valid) {
++			for (i = 0; i < cur_size; i++) {
++				u32 val = (i >= off && i < off + len) ?
++					  mapping_buf[i - off] : cur[i];
++				WRITE_ONCE(next[i], val);
++			}
++			for (; i < XEN_NETBK_MAX_HASH_MAPPING_SIZE; i++)
++				WRITE_ONCE(next[i], 0);
++			smp_store_release(&vif->hash.mapping_sel, next_sel);
++			status = XEN_NETIF_CTRL_STATUS_SUCCESS;
++		}
++	}
++	spin_unlock(&vif->hash.lock);
+ 
+-	return XEN_NETIF_CTRL_STATUS_SUCCESS;
++	kfree(mapping_buf);
++	return status;
+ }
+ 
+ #ifdef CONFIG_DEBUG_FS
+@@ -398,6 +459,8 @@ void xenvif_dump_hash_info(struct xenvif *vif, struct seq_file *m)
+ {
+ 	unsigned int i;
+ 
++	spin_lock(&vif->hash.lock);
++
+ 	switch (vif->hash.alg) {
+ 	case XEN_NETIF_CTRL_HASH_ALGORITHM_TOEPLITZ:
+ 		seq_puts(m, "Hash Algorithm: TOEPLITZ\n");
+@@ -407,6 +470,7 @@ void xenvif_dump_hash_info(struct xenvif *vif, struct seq_file *m)
+ 		seq_puts(m, "Hash Algorithm: NONE\n");
+ 		fallthrough;
+ 	default:
++		spin_unlock(&vif->hash.lock);
+ 		return;
+ 	}
+ 
+@@ -460,6 +524,8 @@ void xenvif_dump_hash_info(struct xenvif *vif, struct seq_file *m)
+ 			seq_puts(m, "\n");
+ 		}
+ 	}
++
++	spin_unlock(&vif->hash.lock);
+ }
+ #endif /* CONFIG_DEBUG_FS */
+ 
+@@ -473,10 +539,17 @@ void xenvif_init_hash(struct xenvif *vif)
+ 
+ void xenvif_deinit_hash(struct xenvif *vif)
+ {
+-	xenvif_flush_hash(vif);
+-	vif->hash.alg = XEN_NETIF_CTRL_HASH_ALGORITHM_NONE;
+-	vif->hash.flags = 0;
+-	vif->hash.size = 0;
+-	vif->hash.mapping_sel = false;
++	unsigned int sel, i;
++
++	spin_lock(&vif->hash.lock);
++	WRITE_ONCE(vif->hash.alg, XEN_NETIF_CTRL_HASH_ALGORITHM_NONE);
++	WRITE_ONCE(vif->hash.flags, 0);
++	smp_store_release(&vif->hash.size, 0);
++	smp_store_release(&vif->hash.mapping_sel, false);
++	for (sel = 0; sel < 2; sel++)
++		for (i = 0; i < XEN_NETBK_MAX_HASH_MAPPING_SIZE; i++)
++			WRITE_ONCE(vif->hash.mapping[sel][i], 0);
+ 	memzero_explicit(vif->hash.key, sizeof(vif->hash.key));
++	spin_unlock(&vif->hash.lock);
++	xenvif_flush_hash(vif);
+ }
+diff --git a/drivers/net/xen-netback/interface.c b/drivers/net/xen-netback/interface.c
+index ef039e941..48e2c60c2 100644
+--- a/drivers/net/xen-netback/interface.c
++++ b/drivers/net/xen-netback/interface.c
+@@ -179,8 +179,9 @@ static u16 xenvif_select_queue(struct net_device *dev, struct sk_buff *skb,
+ 			       struct net_device *sb_dev)
+ {
+ 	struct xenvif *vif = netdev_priv(dev);
+-	unsigned int size = vif->hash.size;
+ 	unsigned int num_queues;
++	unsigned int size;
++	bool sel;
+ 
+ 	/* If queues are not set up internally - always return 0
+ 	 * as the packet going to be dropped anyway */
+@@ -188,17 +189,18 @@ static u16 xenvif_select_queue(struct net_device *dev, struct sk_buff *skb,
+ 	if (num_queues < 1)
+ 		return 0;
+ 
+-	if (vif->hash.alg == XEN_NETIF_CTRL_HASH_ALGORITHM_NONE)
++	if (READ_ONCE(vif->hash.alg) == XEN_NETIF_CTRL_HASH_ALGORITHM_NONE)
+ 		return netdev_pick_tx(dev, skb, NULL) %
+ 		       dev->real_num_tx_queues;
+ 
+ 	xenvif_set_skb_hash(vif, skb);
+ 
++	size = smp_load_acquire(&vif->hash.size);
+ 	if (size == 0)
+ 		return skb_get_hash_raw(skb) % dev->real_num_tx_queues;
+ 
+-	return vif->hash.mapping[vif->hash.mapping_sel]
+-				[skb_get_hash_raw(skb) % size];
++	sel = smp_load_acquire(&vif->hash.mapping_sel);
++	return READ_ONCE(vif->hash.mapping[sel][skb_get_hash_raw(skb) % size]);
+ }
+ 
+ static netdev_tx_t
+@@ -249,7 +251,7 @@ xenvif_start_xmit(struct sk_buff *skb, struct net_device *dev)
+ 	 * is no hash information in the socket buffer otherwise it
+ 	 * would be incorrectly forwarded to the frontend.
+ 	 */
+-	if (vif->hash.alg == XEN_NETIF_CTRL_HASH_ALGORITHM_NONE)
++	if (READ_ONCE(vif->hash.alg) == XEN_NETIF_CTRL_HASH_ALGORITHM_NONE)
+ 		skb_clear_hash(skb);
+ 
+ 	/* timestamp packet in software */
+@@ -524,6 +526,7 @@ struct xenvif *xenvif_alloc(struct device *parent, domid_t domid,
+ 
+ 	spin_lock_init(&vif->lock);
+ 	spin_lock_init(&vif->fe_mcast_lock);
++	spin_lock_init(&vif->hash.lock);
+ 	INIT_LIST_HEAD(&vif->fe_mcast_addr);
+ 
+ 	dev->netdev_ops	= &xenvif_netdev_ops;
+-- 
+2.43.0
+

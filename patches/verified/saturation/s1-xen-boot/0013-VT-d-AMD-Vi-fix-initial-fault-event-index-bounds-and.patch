@@ -1,0 +1,66 @@
+From 10651e59a2a6437c345c8eeb610812ae96e35edc Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 16:53:58 +0000
+Subject: [PATCH 13/15] VT-d, AMD-Vi: fix initial fault/event index bounds and
+ ME DRHD NULL check
+
+In __do_iommu_page_fault(), clamp the initial 8-bit FRI extracted from
+DMAR_FSTS_REG against cap_num_fault_regs(iommu->cap) before the first
+MMIO read so an out-of-range hardware FRI does not index past the FRCD
+register array.
+
+In map_me_phantom_function(), check that acpi_find_matched_drhd_unit()
+returned a non-NULL DRHD before dereferencing drhd->iommu.
+
+In parse_event_log_entry(), require code > 0 before indexing
+event_str[code - 1] so a zero event code does not read before event_str.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/drivers/passthrough/amd/iommu_init.c | 2 +-
+ xen/drivers/passthrough/vtd/iommu.c      | 2 ++
+ xen/drivers/passthrough/vtd/quirks.c     | 2 ++
+ 3 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/xen/drivers/passthrough/amd/iommu_init.c b/xen/drivers/passthrough/amd/iommu_init.c
+index 80cf5d7e..d0ee4411 100644
+--- a/xen/drivers/passthrough/amd/iommu_init.c
++++ b/xen/drivers/passthrough/amd/iommu_init.c
+@@ -558,7 +558,7 @@ static void cf_check parse_event_log_entry(struct amd_iommu *iommu, u32 entry[])
+                                             IOMMU_EVENT_CODE_SHIFT);
+ 
+     /* Look up the symbolic name for code. */
+-    if ( code <= ARRAY_SIZE(event_str) )
++    if ( code > 0 && code <= ARRAY_SIZE(event_str) )
+         code_str = event_str[code - 1];
+ 
+     if ( code == IOMMU_EVENT_IO_PAGE_FAULT )
+diff --git a/xen/drivers/passthrough/vtd/iommu.c b/xen/drivers/passthrough/vtd/iommu.c
+index 9da42045..6ec8e2e6 100644
+--- a/xen/drivers/passthrough/vtd/iommu.c
++++ b/xen/drivers/passthrough/vtd/iommu.c
+@@ -1043,6 +1043,8 @@ static void __do_iommu_page_fault(struct vtd_iommu *iommu)
+         goto clear_overflow;
+ 
+     fault_index = dma_fsts_fault_record_index(fault_status);
++    if ( fault_index >= cap_num_fault_regs(iommu->cap) )
++        fault_index = 0;
+     reg = cap_fault_reg_offset(iommu->cap);
+     while (1)
+     {
+diff --git a/xen/drivers/passthrough/vtd/quirks.c b/xen/drivers/passthrough/vtd/quirks.c
+index 950dcd56..fbb5cdd6 100644
+--- a/xen/drivers/passthrough/vtd/quirks.c
++++ b/xen/drivers/passthrough/vtd/quirks.c
+@@ -419,6 +419,8 @@ static int __must_check map_me_phantom_function(struct domain *domain,
+     /* find ME VT-d engine base on a real ME device */
+     pdev = pci_get_pdev(NULL, PCI_SBDF(0, 0, dev, 0));
+     drhd = acpi_find_matched_drhd_unit(pdev);
++    if ( !drhd )
++        return -ENODEV;
+ 
+     /* map or unmap ME phantom function */
+     if ( !(mode & UNMAP_ME_PHANTOM_FUNC) )
+-- 
+2.43.0
+

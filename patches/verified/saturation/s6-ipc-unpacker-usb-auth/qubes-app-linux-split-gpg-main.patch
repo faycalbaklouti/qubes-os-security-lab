@@ -1,0 +1,119 @@
+From 74288195bb81a93d4927659cd5b4bfc293b086d9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:53:13 +0000
+Subject: [PATCH] Fix 0xF4 UTF-8 validation, multiplexer status/SIGCHLD
+ handling, and wrapper args
+
+- Set total_size = 4 in validate_utf8_char() for 0xF4 lead bytes so valid
+  U+100000..U+10FFFF UTF-8 arguments are not rejected with return value 0.
+- Preserve errno and check wait(&stat_loc) > 0 in sigchld_handler(), and
+  reject negative hdr.fd_num frames on the server side (and out-of-range
+  status codes / non-zero lengths on the client side).
+- Quote $QUBES_GPG_DOMAIN and pass '--' in gpg-import-key, and handle
+  missing arguments and '--auto-key-locate=local,wkd' in gpg-client-wrapper.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gpg-client-wrapper | 13 ++++++++++++-
+ gpg-import-key     |  4 ++--
+ src/gpg-common.c   |  1 +
+ src/multiplex.c    | 19 +++++++++++++------
+ 4 files changed, 28 insertions(+), 9 deletions(-)
+
+diff --git a/gpg-client-wrapper b/gpg-client-wrapper
+index fc24d6a..63e2923 100755
+--- a/gpg-client-wrapper
++++ b/gpg-client-wrapper
+@@ -235,13 +235,24 @@ while (( $# )); do
+                 # Generally not safe to use, but allow using with the default
+                 # value (and ignore the option in such case as it's no-op)
+                 # See https://github.com/QubesOS/qubes-issues/issues/8287
+-                if [ "$2" = "local,wkd" ]; then
++                if [[ "$#" -lt 2 ]]; then
++                    printf 'Missing argument to %s\n' "$1" >&2
++                    exit 1
++                elif [ "$2" = "local,wkd" ]; then
+                     shift 2
+                 else
+                     printf 'Unsupported --auto-key-locate %s (only local,wkd value is allowed)\n' "$2" >&2
+                     exit 1
+                 fi
+                 ;;
++            --auto-key-locate=*)
++                if [ "${1#--auto-key-locate=}" = "local,wkd" ]; then
++                    shift
++                else
++                    printf 'Unsupported --auto-key-locate %s (only local,wkd value is allowed)\n' "${1#--auto-key-locate=}" >&2
++                    exit 1
++                fi
++                ;;
+             --trusted-key)
+                 # The backend refuses --trusted-key: GnuPG would keep the key
+                 # as ultimately trusted for later requests.  sops passes it to
+diff --git a/gpg-import-key b/gpg-import-key
+index 259bacb..f063792 100755
+--- a/gpg-import-key
++++ b/gpg-import-key
+@@ -26,7 +26,7 @@ if [ -z "$QUBES_GPG_DOMAIN" ]; then
+ fi
+ 
+ if [ $# -gt 0 ]; then
+-    exec /usr/lib/qubes/qrexec-client-vm $QUBES_GPG_DOMAIN qubes.GpgImportKey /bin/cat "$@"
++    exec /usr/lib/qubes/qrexec-client-vm -- "$QUBES_GPG_DOMAIN" qubes.GpgImportKey /bin/cat -- "$@"
+ else
+-    exec /usr/lib/qubes/qrexec-client-vm $QUBES_GPG_DOMAIN qubes.GpgImportKey /bin/sh -c 'cat /proc/self/fd/$SAVED_FD_0'
++    exec /usr/lib/qubes/qrexec-client-vm -- "$QUBES_GPG_DOMAIN" qubes.GpgImportKey /bin/sh -c 'cat /proc/self/fd/$SAVED_FD_0'
+ fi
+diff --git a/src/gpg-common.c b/src/gpg-common.c
+index cdc43cd..2f203af 100644
+--- a/src/gpg-common.c
++++ b/src/gpg-common.c
+@@ -209,6 +209,7 @@ static int validate_utf8_char(unsigned char *untrusted_c) {
+             break;
+         case 0xF4:
+             untrusted_c++;
++            total_size = 4;
+             if (*untrusted_c >= 0x80 && *untrusted_c <= 0x8F)
+                 tails_count = 2;
+             else
+diff --git a/src/multiplex.c b/src/multiplex.c
+index f36b708..3811dd9 100644
+--- a/src/multiplex.c
++++ b/src/multiplex.c
+@@ -46,12 +46,15 @@ struct thread_args{
+ 
+ static void sigchld_handler(int arg __attribute__((__unused__)))
+ {
++    int saved_errno = errno;
+     int stat_loc;
+-    wait(&stat_loc);
+-    if (WIFEXITED(stat_loc))
+-        child_status = WEXITSTATUS(stat_loc);
+-    else if (WIFSIGNALED(stat_loc))
+-        child_status = 128 + WTERMSIG(stat_loc);
++    if (wait(&stat_loc) > 0) {
++        if (WIFEXITED(stat_loc))
++            child_status = WEXITSTATUS(stat_loc);
++        else if (WIFSIGNALED(stat_loc))
++            child_status = 128 + WTERMSIG(stat_loc);
++    }
++    errno = saved_errno;
+ }
+ 
+ static void sigpipe_handler(int arg __attribute__((__unused__))) {}
+@@ -114,7 +117,11 @@ _Noreturn static void *process_in(struct thread_args *args) {
+         hdr = untrusted_hdr;
+         /* header sanitization end */
+         if (hdr.fd_num < 0) {
+-            // received exit status from another side
++            // exit status may only be sent by server to client in range 0..255
++            if (!is_client || hdr.fd_num < -256 || hdr.len != 0) {
++                fprintf(stderr, "ERROR: invalid fd number\n");
++                exit(EXIT_FAILURE);
++            }
+             exit(-(hdr.fd_num + 1));
+         }
+         if (hdr.len == 0) {
+-- 
+2.43.0
+

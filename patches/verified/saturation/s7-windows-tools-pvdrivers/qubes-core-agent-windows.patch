@@ -1,0 +1,644 @@
+From bdab14dfcfb9de09d170275e5613989a7328e668 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:22:46 +0000
+Subject: [PATCH 1/6] open-url: open only http(s)/ftp URLs, NUL-terminate the
+ request
+
+The qubes.OpenURL handler read up to 4096 bytes sent by the calling
+qube into a 4096-byte buffer and passed them to ShellExecuteA() as
+the file to "open", with no terminating NUL and no check of what the
+string is. The calling qube could therefore make this qube open any
+local file or program, or any registered URI handler, instead of a
+web page. ShellExecuteA() and LogDebug() could also read past the end
+of the buffer.
+
+Terminate the input, use only its first line (like `read -r url` in
+qubes-core-agent-linux) and accept only http://, https:// and ftp://
+URLs, as qubes.OpenURL does on Linux. Also accept only printable
+ASCII without spaces, quotes and backslashes: URLs encode anything
+else, and these characters could split or end the URL argument in the
+handler's command line (non-ASCII bytes are converted with the ANSI
+code page, where a lead byte can swallow a following quote).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/qubes-rpc-services/open-url/open-url.c | 37 +++++++++++++++++++++-
+ 1 file changed, 36 insertions(+), 1 deletion(-)
+
+diff --git a/src/qubes-rpc-services/open-url/open-url.c b/src/qubes-rpc-services/open-url/open-url.c
+index 8f3c0ef..0e6394d 100644
+--- a/src/qubes-rpc-services/open-url/open-url.c
++++ b/src/qubes-rpc-services/open-url/open-url.c
+@@ -20,9 +20,34 @@
+  */
+ 
+ #include <windows.h>
++#include <string.h>
+ #include <qubes-io.h>
+ #include <log.h>
+ 
++// Same policy as qubes.OpenURL in qubes-core-agent-linux: only web URLs are opened.
++static BOOL IsAllowedUrl(IN const char *url)
++{
++    const char *allowedPrefixes[] = { "http://", "https://", "ftp://" };
++    BOOL allowed = FALSE;
++
++    for (size_t i = 0; i < ARRAYSIZE(allowedPrefixes); i++)
++    {
++        if (_strnicmp(url, allowedPrefixes[i], strlen(allowedPrefixes[i])) == 0)
++            allowed = TRUE;
++    }
++
++    // ShellExecute puts the URL into the handler's command line. Accept only printable
++    // ASCII without spaces, quotes and backslashes (URLs encode anything else as %XX),
++    // so that the URL can't split or end the handler's argument.
++    for (const char *c = url; allowed && *c; c++)
++    {
++        if (*c == '"' || *c == '\\' || (unsigned char)*c <= 0x20 || (unsigned char)*c >= 0x7f)
++            allowed = FALSE;
++    }
++
++    return allowed;
++}
++
+ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE previousInstance, _In_ WCHAR *commandLine, _In_ int showState)
+ {
+     UNREFERENCED_PARAMETER(instance);
+@@ -34,7 +59,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE previousInstan
+     const DWORD BufferSize = 4096;
+     DWORD ReadSize;
+ 
+-    Url = malloc(BufferSize);
++    Url = malloc(BufferSize + 1);
+     if (Url == NULL)
+         return ERROR_NOT_ENOUGH_MEMORY;
+ 
+@@ -45,8 +70,18 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE previousInstan
+         return ERROR_INVALID_PARAMETER;
+     }
+ 
++    Url[ReadSize] = '\0';
++    // like `read -r url` in the Linux service: use only the first line
++    Url[strcspn(Url, "\r\n")] = '\0';
++
+     LogDebug("request: %S", Url);
+ 
++    if (!IsAllowedUrl(Url))
++    {
++        LogError("refusing to open: not an http(s) or ftp URL");
++        return ERROR_INVALID_PARAMETER;
++    }
++
+ #pragma warning(suppress:4311)
+     if ((int)ShellExecuteA(NULL, "open", Url, NULL, NULL, SW_SHOWNORMAL) <= 32)
+     {
+-- 
+2.43.0
+
+
+From dd6cef99280c8b8934b123f23bef81959175b33a Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:24:42 +0000
+Subject: [PATCH 2/6] qrexec-agent: don't let any local user choose who runs
+ the service handler
+
+The qrexec_trigger pipe is writable by Everyone. A request sent there
+contains the user name and command line of the local service handler,
+and once dom0 allows the call (for example qubes.NotifyTools to dom0,
+which the default policy allows without asking), qrexec-wrapper starts
+that command line as the requested user, or as SYSTEM if the user is
+"(null)". Any local user could therefore run any command as SYSTEM.
+
+Only allow SYSTEM clients to choose the user; run the handlers of
+other clients as the client's own account. The client is identified
+with the token captured by the pipe server, and identification-level
+tokens are refused because a client can hold such a token for anyone
+who connected to the client's own pipe. The client's name is taken
+with GetUserName() while impersonating its token, which is how
+qrexec-wrapper gets the name of the logged-on user it compares with
+(falling back to LookupAccountSid()), and names are compared
+case-insensitively.
+
+Also check that the user name and command line received from the
+client are null-terminated and not oversized, terminate the fixed
+size service and domain names before using them, and release the
+pipe client on every error path (it leaked before when reading the
+request failed).
+
+Requires QpsGetClientToken() from qubes-windows-utils.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/qrexec-agent/qrexec-agent.c | 157 ++++++++++++++++++++++++++------
+ 1 file changed, 130 insertions(+), 27 deletions(-)
+
+diff --git a/src/qrexec-agent/qrexec-agent.c b/src/qrexec-agent/qrexec-agent.c
+index 4e11418..37b186c 100644
+--- a/src/qrexec-agent/qrexec-agent.c
++++ b/src/qrexec-agent/qrexec-agent.c
+@@ -1205,6 +1205,121 @@ static void XifLogger(int level, const char* function, const WCHAR* format, va_l
+     _LogFormat(level, FALSE, function, buf);
+ }
+ 
++/**
++ * @brief Read a string sent by qrexec-client-vm: size in bytes (size_t, including the null terminator), then the string.
++ * @param server Pipe server.
++ * @param id Client id.
++ * @param string Received null-terminated string. Must be freed by the caller (also on failure).
++ * @return Error code.
++ */
++static DWORD ReadClientString(IN PIPE_SERVER server, IN LONGLONG id, OUT PWSTR* string)
++{
++    size_t size;
++    DWORD status = QpsRead(server, id, &size, sizeof(size));
++    if (ERROR_SUCCESS != status)
++        return status;
++
++    if (size < sizeof(WCHAR) || size > MAX_PATH_LONG_WSIZE || size % sizeof(WCHAR) != 0)
++        return ERROR_INVALID_DATA;
++
++    *string = malloc(size);
++    if (!*string)
++        return ERROR_OUTOFMEMORY;
++
++    status = QpsRead(server, id, *string, (DWORD)size);
++    if (ERROR_SUCCESS == status && (*string)[size / sizeof(WCHAR) - 1] != L'\0')
++        status = ERROR_INVALID_DATA;
++
++    return status;
++}
++
++/**
++ * @brief Make sure the local handler of a service request doesn't run as a different user than the client.
++ *        qrexec-wrapper runs the handler as the requested user ("(null)" means SYSTEM) and the trigger
++ *        pipe is open to everyone, so only SYSTEM clients may choose the user.
++ * @param server Pipe server.
++ * @param id Client id.
++ * @param request Request received from the client, its user name is replaced by the client's account name if needed.
++ * @return Error code.
++ */
++static DWORD SetRequestUser(IN PIPE_SERVER server, IN LONGLONG id, IN OUT PSERVICE_REQUEST request)
++{
++    HANDLE token;
++    union
++    {
++        TOKEN_USER User;
++        BYTE Buffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
++    } tokenUser;
++    SECURITY_IMPERSONATION_LEVEL level;
++    WCHAR name[UNLEN + 1];
++    WCHAR domain[MAX_PATH]; // DNLEN is too small for some account domains
++    DWORD cchName = ARRAYSIZE(name);
++    DWORD cchDomain = ARRAYSIZE(domain);
++    SID_NAME_USE sidType;
++    DWORD size;
++    BOOL gotName = FALSE;
++
++    DWORD status = QpsGetClientToken(server, id, &token);
++    if (ERROR_SUCCESS != status)
++        return status;
++
++    if (!GetTokenInformation(token, TokenImpersonationLevel, &level, sizeof(level), &size) ||
++        !GetTokenInformation(token, TokenUser, &tokenUser, sizeof(tokenUser), &size))
++    {
++        status = GetLastError();
++        goto end;
++    }
++
++    // A client can present an identification-level token of anyone who connected to its own pipe.
++    if (level < SecurityImpersonation)
++    {
++        status = ERROR_BAD_IMPERSONATION_LEVEL;
++        goto end;
++    }
++
++    if (IsWellKnownSid(tokenUser.User.User.Sid, WinLocalSystemSid))
++        goto end;
++
++    // qrexec-wrapper compares the user name with GetUserName() of the logged-on user's token
++    // (GetLoggedOnUserToken), so get the client's name the same way.
++    if (ImpersonateLoggedOnUser(token))
++    {
++        gotName = GetUserNameW(name, &cchName);
++        if (!RevertToSelf())
++            exit(win_perror("RevertToSelf"));
++    }
++
++    if (!gotName)
++    {
++        cchName = ARRAYSIZE(name);
++        if (!LookupAccountSidW(NULL, tokenUser.User.User.Sid, name, &cchName, domain, &cchDomain, &sidType))
++        {
++            status = GetLastError();
++            goto end;
++        }
++    }
++
++    // qrexec-wrapper would run the handler as SYSTEM
++    if (_wcsicmp(name, L"(null)") == 0)
++    {
++        status = ERROR_ACCESS_DENIED;
++        goto end;
++    }
++
++    if (_wcsicmp(request->UserName, name) != 0)
++    {
++        LogInfo("client '%s' requested user '%s', using the client's account", name, request->UserName);
++        free(request->UserName);
++        request->UserName = _wcsdup(name);
++        if (!request->UserName)
++            status = ERROR_OUTOFMEMORY;
++    }
++
++end:
++    CloseHandle(token);
++    return status;
++}
++
+ /**
+  * @brief Thread servicing a single qrexec-client-vm
+  * @param param CLIENT_CONTEXT*.
+@@ -1214,7 +1329,7 @@ DWORD WINAPI PipeClientThread(PVOID param)
+     struct CLIENT_CONTEXT* ctx = (struct CLIENT_CONTEXT*)param;
+     DWORD status = ERROR_OUTOFMEMORY;
+     PSERVICE_REQUEST context;
+-    size_t stringSize;
++    BOOL clientConnected = TRUE;
+ 
+     context = malloc(sizeof(SERVICE_REQUEST));
+     if (!context)
+@@ -1230,45 +1345,28 @@ DWORD WINAPI PipeClientThread(PVOID param)
+         goto cleanup;
+     }
+ 
+-    // user size, including null terminator
+-    status = QpsRead(ctx->server, ctx->id, &stringSize, sizeof(stringSize));
+-    if (ERROR_SUCCESS != status)
+-    {
+-        win_perror2(status, "QpsRead(user size)");
+-        goto cleanup;
+-    }
++    // the daemon validates these, terminate them for our own use
++    context->ServiceParams.service_name[sizeof(context->ServiceParams.service_name) - 1] = '\0';
++    context->ServiceParams.target_domain[sizeof(context->ServiceParams.target_domain) - 1] = '\0';
+ 
+-    context->UserName = malloc(stringSize);
+-    if (!context->UserName)
+-    {
+-        goto cleanup;
+-    }
+-
+-    status = QpsRead(ctx->server, ctx->id, context->UserName, (DWORD)stringSize);
++    status = ReadClientString(ctx->server, ctx->id, &context->UserName);
+     if (ERROR_SUCCESS != status)
+     {
+-        win_perror2(status, "QpsRead(user)");
++        win_perror2(status, "reading user name");
+         goto cleanup;
+     }
+ 
+-    // command line size, including null terminator
+-    status = QpsRead(ctx->server, ctx->id, &stringSize, sizeof(stringSize));
++    status = ReadClientString(ctx->server, ctx->id, &context->CommandLine);
+     if (ERROR_SUCCESS != status)
+     {
+-        win_perror2(status, "QpsRead(cmd size)");
+-        goto cleanup;
+-    }
+-
+-    context->CommandLine = malloc(stringSize);
+-    if (!context->CommandLine)
+-    {
++        win_perror2(status, "reading command line");
+         goto cleanup;
+     }
+ 
+-    status = QpsRead(ctx->server, ctx->id, context->CommandLine, (DWORD)stringSize);
++    status = SetRequestUser(ctx->server, ctx->id, context);
+     if (ERROR_SUCCESS != status)
+     {
+-        win_perror2(status, "QpsRead(cmd)");
++        win_perror2(status, "checking client identity");
+         goto cleanup;
+     }
+ 
+@@ -1277,6 +1375,7 @@ DWORD WINAPI PipeClientThread(PVOID param)
+         context->UserName, context->CommandLine, g_RequestId);
+ 
+     QpsDisconnectClient(ctx->server, ctx->id);
++    clientConnected = FALSE;
+ 
+     StringCbPrintfA(context->ServiceParams.request_id.ident, sizeof(context->ServiceParams.request_id.ident), "%lu", g_RequestId++);
+     if (!VchanSendMessage(g_DaemonVchan, MSG_TRIGGER_SERVICE, &context->ServiceParams, sizeof(context->ServiceParams), L"trigger_service_params"))
+@@ -1295,6 +1394,10 @@ DWORD WINAPI PipeClientThread(PVOID param)
+     // context and user/command line will be freed in HandleService*
+ 
+ cleanup:
++    // the connect callback took a reference to the client, release it on every path
++    if (clientConnected)
++        QpsDisconnectClient(ctx->server, ctx->id);
++
+     if (status != ERROR_SUCCESS)
+     {
+         if (context)
+-- 
+2.43.0
+
+
+From b31b2d5f4a0eb9cbbf4ffdb946abcfa9374ec1f9 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:25:12 +0000
+Subject: [PATCH 3/6] wait-for-logon: leave room for the null terminator
+
+The user name read from stdin could fill the whole buffer, and the
+terminating null was then written one byte past its end.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/qubes-rpc-services/wait-for-logon/wait-for-logon.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/qubes-rpc-services/wait-for-logon/wait-for-logon.c b/src/qubes-rpc-services/wait-for-logon/wait-for-logon.c
+index 264b2b6..94ea0b3 100644
+--- a/src/qubes-rpc-services/wait-for-logon/wait-for-logon.c
++++ b/src/qubes-rpc-services/wait-for-logon/wait-for-logon.c
+@@ -166,7 +166,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInst, _In_opt_ HINSTANCE hPrevInst, _In_ W
+             return 1;
+         }
+ 
+-        cbExpectedUserUtf8 = QioReadUntilEof(hStdIn, pszExpectedUserUtf8, sizeof(pszExpectedUserUtf8));
++        cbExpectedUserUtf8 = QioReadUntilEof(hStdIn, pszExpectedUserUtf8, sizeof(pszExpectedUserUtf8) - 1);
+         if (cbExpectedUserUtf8 == 0)
+         {
+             LogError("Failed to read the user name");
+-- 
+2.43.0
+
+
+From 2936916e30e04e3a91fac013fc74bb1e19c232b7 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:25:31 +0000
+Subject: [PATCH 4/6] qrexec-agent: check the size of messages from
+ qrexec-daemon
+
+MSG_SERVICE_REFUSED was received into a 32-byte stack structure using
+the length from the message header, and the strings in exec_params and
+service_params were used without checking that they are terminated.
+
+Do what qrexec-agent for Linux does: require MSG_SERVICE_REFUSED to
+have exactly the size of service_params, require exec_params to
+contain a command line, and terminate the received strings.
+
+qrexec-daemon runs in dom0 and is trusted, so this only hardens the
+agent against malformed messages.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/qrexec-agent/qrexec-agent.c | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/src/qrexec-agent/qrexec-agent.c b/src/qrexec-agent/qrexec-agent.c
+index 37b186c..6a379c7 100644
+--- a/src/qrexec-agent/qrexec-agent.c
++++ b/src/qrexec-agent/qrexec-agent.c
+@@ -641,7 +641,8 @@ struct exec_params* ReceiveExecParams(IN int bufferSize)
+ {
+     struct exec_params* params;
+ 
+-    if (bufferSize == 0)
++    // there must be a command line (or request id), as in qrexec-agent for Linux
++    if (bufferSize <= (int)sizeof(struct exec_params))
+         return NULL;
+ 
+     params = (struct exec_params*)malloc(bufferSize);
+@@ -654,6 +655,8 @@ struct exec_params* ReceiveExecParams(IN int bufferSize)
+         return NULL;
+     }
+ 
++    params->cmdline[bufferSize - sizeof(struct exec_params) - 1] = '\0';
++
+     LogDebug("domain %d, port %d, cmd: '%S'", params->connect_domain, params->connect_port, params->cmdline);
+     return params;
+ }
+@@ -832,9 +835,17 @@ DWORD HandleServiceRefused(IN const struct msg_header* header)
+ 
+     LogDebug("msg 0x%x, len %d", header->type, header->len);
+ 
+-    if (!VchanReceiveBuffer(g_DaemonVchan, &serviceParams, header->len, L"service_params"))
++    if (header->len != sizeof(serviceParams))
++    {
++        LogError("invalid MSG_SERVICE_REFUSED size %u", header->len);
++        return ERROR_INVALID_FUNCTION;
++    }
++
++    if (!VchanReceiveBuffer(g_DaemonVchan, &serviceParams, sizeof(serviceParams), L"service_params"))
+         return ERROR_INVALID_FUNCTION;
+ 
++    serviceParams.ident[sizeof(serviceParams.ident) - 1] = '\0';
++
+     LogDebug("request id '%S'", serviceParams.ident);
+ 
+     context = FindServiceRequest(serviceParams.ident);
+-- 
+2.43.0
+
+
+From 4f4d9619b7bdc6511e92f530b629ed793bae14b7 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:25:41 +0000
+Subject: [PATCH 5/6] qrexec-wrapper: terminate stderr data from the peer
+ before logging it
+
+Data received in MSG_DATA_STDERR was logged with "%S" without a
+terminating null. If the peer sent MAX_DATA_CHUNK bytes without a
+null, logging read past the end of the heap buffer.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/qrexec-wrapper/qrexec-wrapper.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/qrexec-wrapper/qrexec-wrapper.c b/src/qrexec-wrapper/qrexec-wrapper.c
+index fbff606..a9b6852 100644
+--- a/src/qrexec-wrapper/qrexec-wrapper.c
++++ b/src/qrexec-wrapper/qrexec-wrapper.c
+@@ -425,7 +425,7 @@ DWORD HandleRemoteData(
+     if (!buffer)
+     {
+         status = ERROR_NOT_ENOUGH_MEMORY;
+-        buffer = malloc(MAX_DATA_CHUNK);
++        buffer = malloc(MAX_DATA_CHUNK + 1); // +1 to terminate stderr data for logging
+         if (!buffer)
+             goto cleanup;
+     }
+@@ -448,6 +448,7 @@ DWORD HandleRemoteData(
+     {
+         // write to log file (also to our stderr)
+         // FIXME: is this unicode or ascii or what? assuming ascii
++        ((char*)buffer)[header->len] = '\0';
+         LogInfo("STDERR from vchan: %S", buffer);
+     }
+ 
+-- 
+2.43.0
+
+
+From 69c6087444899aec19d11898dd462571d104e70e Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:26:54 +0000
+Subject: [PATCH 6/6] vm-file-editor: don't open programs and scripts sent by
+ other qubes
+
+qubes.OpenInVM saves the received file under the name chosen by the
+calling qube and opens it with ShellExecuteEx("open"). For programs
+and scripts (.exe, .bat, .js, .hta, .lnk, ...) "open" means running
+them, so the calling qube could run its own code in this qube, while
+on Linux the file is saved without execute permission and passed to
+xdg-open.
+
+Refuse file types that Windows itself considers dangerous
+(AssocIsDangerous), and newer types it may not know about (for example
+.settingcontent-ms, .appinstaller, .diagcab, .xll, .iso), before the
+file is written. Files without an extension are still opened: Windows
+asks which program to use for them. Replace ':' in the name (it would
+select an NTFS stream) and drop trailing dots (Windows removes them)
+so that the checked extension is the one Windows uses, and refuse a
+name that is empty after that.
+
+Also put the file into its temporary directory: the directory and file
+name were joined without a separator, so the file was written next to
+the directory.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../vm-file-editor/vm-file-editor.c           | 56 ++++++++++++++++++-
+ .../vm-file-editor/vm-file-editor.vcxproj     |  4 +-
+ 2 files changed, 55 insertions(+), 5 deletions(-)
+
+diff --git a/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c b/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
+index 4edbd7d..6912139 100644
+--- a/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
++++ b/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
+@@ -24,6 +24,7 @@
+ #include <string.h>
+ #include <stdlib.h>
+ #include <shellapi.h>
++#include <shlwapi.h>
+ #include <rpc.h>
+ #include <strsafe.h>
+ 
+@@ -122,10 +123,21 @@ WCHAR *GetTempFilePath(OUT WCHAR **tempDirPath)
+     for (int i = 0; i < DVM_FILENAME_SIZE && fileNameUtf8[i] != 0; i++)
+     {
+         // replace some characters with _ (eg mimeopen have problems with some of them)
+-        if (strchr(" !?\"#$%^&*()[]<>;`~", fileNameUtf8[i]))
++        // ':' would select an NTFS stream
++        if (strchr(" !?\"#$%^&*()[]<>;`~:", fileNameUtf8[i]))
+             fileNameUtf8[i] = '_';
+     }
+ 
++    // Windows drops trailing dots from file names, don't let them hide the extension
++    for (size_t len = strlen(fileNameUtf8); len > 0 && fileNameUtf8[len - 1] == '.'; len--)
++        fileNameUtf8[len - 1] = '\0';
++
++    if (fileNameUtf8[0] == '\0')
++    {
++        fprintf(stderr, "Empty file name\n");
++        return NULL;
++    }
++
+     WCHAR* fileName;
+     size_t cchFileName;
+     // convert to utf16
+@@ -142,12 +154,12 @@ WCHAR *GetTempFilePath(OUT WCHAR **tempDirPath)
+         return NULL;
+     }
+ 
+-    size_t cchFullPath = cchTempDirPath + cchFileName + 1;
++    size_t cchFullPath = cchTempDirPath + 1 + cchFileName + 1;
+     WCHAR* fullPath = malloc(sizeof(WCHAR) * cchFullPath);
+     if (!fullPath)
+         exit(ERROR_OUTOFMEMORY);
+ 
+-    StringCchPrintf(fullPath, cchFullPath, L"%s%s", *tempDirPath, fileName);
++    StringCchPrintf(fullPath, cchFullPath, L"%s\\%s", *tempDirPath, fileName);
+     return fullPath;
+ }
+ 
+@@ -211,6 +223,35 @@ cleanup:
+     return retval;
+ }
+ 
++// "open" also runs programs and scripts: refuse types that Windows considers dangerous
++// and newer ones that AssocIsDangerous() may not know about.
++static BOOL IsDangerousFileExtension(IN const WCHAR *filePath)
++{
++    static const WCHAR *const extraBlocked[] = {
++        L".settingcontent-ms", L".appref-ms", L".diagcab",
++        L".msix", L".msixbundle", L".appx", L".appxbundle", L".appinstaller",
++        L".library-ms", L".search-ms", L".searchconnector-ms",
++        L".rdp", L".website", L".xll", L".wll",
++        L".iso", L".vhd", L".vhdx", L".py", L".pyw", L".jar"
++    };
++    const WCHAR *ext = PathFindExtension(filePath);
++
++    // without an extension Windows asks which program to use
++    if (!ext || *ext == L'\0')
++        return FALSE;
++
++    if (AssocIsDangerous(ext))
++        return TRUE;
++
++    for (size_t i = 0; i < ARRAYSIZE(extraBlocked); i++)
++    {
++        if (_wcsicmp(ext, extraBlocked[i]) == 0)
++            return TRUE;
++    }
++
++    return FALSE;
++}
++
+ int wmain(int argc, WCHAR *argv[])
+ {
+     UNREFERENCED_PARAMETER(argc);
+@@ -239,6 +280,15 @@ int wmain(int argc, WCHAR *argv[])
+     filePath = GetTempFilePath(&tempDir);
+     if (!filePath)
+         goto cleanup;
++
++    // don't let the calling qube start programs here
++    if (IsDangerousFileExtension(filePath))
++    {
++        fprintf(stderr, "Refusing to open a file of a potentially dangerous type\n");
++        exitCode = ERROR_ACCESS_DENIED;
++        goto cleanup;
++    }
++
+     if (!ReceiveFile(filePath))
+         goto cleanup;
+ 
+diff --git a/vs2022/qubes-rpc-services/vm-file-editor/vm-file-editor.vcxproj b/vs2022/qubes-rpc-services/vm-file-editor/vm-file-editor.vcxproj
+index 9ab12ff..4c97574 100644
+--- a/vs2022/qubes-rpc-services/vm-file-editor/vm-file-editor.vcxproj
++++ b/vs2022/qubes-rpc-services/vm-file-editor/vm-file-editor.vcxproj
+@@ -77,7 +77,7 @@
+     <Link>
+       <SubSystem>Console</SubSystem>
+       <GenerateDebugInformation>true</GenerateDebugInformation>
+-      <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);windows-utils.lib;rpcrt4.lib</AdditionalDependencies>
++      <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);windows-utils.lib;rpcrt4.lib;shlwapi.lib</AdditionalDependencies>
+     </Link>
+   </ItemDefinitionGroup>
+   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+@@ -96,7 +96,7 @@
+       <EnableCOMDATFolding>true</EnableCOMDATFolding>
+       <OptimizeReferences>true</OptimizeReferences>
+       <GenerateDebugInformation>true</GenerateDebugInformation>
+-      <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);windows-utils.lib;rpcrt4.lib</AdditionalDependencies>
++      <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);windows-utils.lib;rpcrt4.lib;shlwapi.lib</AdditionalDependencies>
+     </Link>
+   </ItemDefinitionGroup>
+   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+-- 
+2.43.0
+

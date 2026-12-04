@@ -1,0 +1,104 @@
+From 69a30ad73bac2a756012f9a0d69e59ffd977bd63 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:34:33 +0000
+Subject: [PATCH 1/3] usbip: stub_rx: do not touch stub_priv after dropping
+ priv_lock in unlink
+
+stub_recv_cmd_unlink() marks the matching stub_priv as unlinking,
+drops sdev->priv_lock and then walks priv->urbs[] to call
+usb_unlink_urb(). Once the unlinking flag is set, stub_complete() frees
+priv, its urbs[] array and its URB references as soon as the URB
+completes, which can happen on another CPU right after the lock is
+dropped, or synchronously from inside usb_unlink_urb() (the case the
+existing comment mentions). The loop then reads priv->completed_urbs,
+priv->num_urbs, priv->urbs[] and priv->seqnum from freed memory and
+may call usb_unlink_urb() on a freed URB.
+
+The peer that sends CMD_UNLINK is the usbip client (for Qubes OS: the
+qube a USB device from sys-usb is attached to), so the client can
+trigger this use-after-free in the usbip-host kernel by unlinking URBs
+that are about to complete.
+
+Take a reference on every URB that still has to be unlinked while
+priv_lock is held, and only use those references (and the PDU seqnum)
+after the lock is dropped.
+
+Also skip stub_privs that are already being unlinked. Their seqnum has
+been replaced by the seqnum of the first CMD_UNLINK, so a second
+CMD_UNLINK naming that seqnum used to match again and overwrite it,
+and the first unlink never got its RET_UNLINK. Such a request now gets
+the regular "not pending" RET_UNLINK.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/usb/usbip/stub_rx.c | 37 +++++++++++++++++++++++++++++--------
+ 1 file changed, 29 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/usb/usbip/stub_rx.c b/drivers/usb/usbip/stub_rx.c
+index 9aa30ef76..a48cb7d4e 100644
+--- a/drivers/usb/usbip/stub_rx.c
++++ b/drivers/usb/usbip/stub_rx.c
+@@ -213,16 +213,35 @@ static int tweak_special_requests(struct urb *urb)
+ static int stub_recv_cmd_unlink(struct stub_device *sdev,
+ 				struct usbip_header *pdu)
+ {
+-	int ret, i;
++	int ret, i, first, nr_urbs;
+ 	unsigned long flags;
+ 	struct stub_priv *priv;
++	struct urb **urbs;
+ 
+ 	spin_lock_irqsave(&sdev->priv_lock, flags);
+ 
+ 	list_for_each_entry(priv, &sdev->priv_init, list) {
+-		if (priv->seqnum != pdu->u.cmd_unlink.seqnum)
++		if (priv->seqnum != pdu->u.cmd_unlink.seqnum || priv->unlinking)
+ 			continue;
+ 
++		/*
++		 * Once the unlinking flag is set and priv_lock is dropped,
++		 * stub_complete() may free priv and drop its URB references
++		 * at any time. Pin the URBs that still have to be unlinked
++		 * while priv is known to be alive and do not touch priv
++		 * after the lock is released.
++		 */
++		first = priv->completed_urbs;
++		nr_urbs = priv->num_urbs - first;
++		urbs = kmalloc_array(nr_urbs, sizeof(*urbs), GFP_ATOMIC);
++		if (!urbs) {
++			spin_unlock_irqrestore(&sdev->priv_lock, flags);
++			usbip_event_add(&sdev->ud, SDEV_EVENT_ERROR_MALLOC);
++			return -ENOMEM;
++		}
++		for (i = 0; i < nr_urbs; i++)
++			urbs[i] = usb_get_urb(priv->urbs[first + i]);
++
+ 		/*
+ 		 * This matched urb is not completed yet (i.e., be in
+ 		 * flight in usb hcd hardware/driver). Now we are
+@@ -258,14 +277,16 @@ static int stub_recv_cmd_unlink(struct stub_device *sdev,
+ 		 * so a driver in a client host will know the failure
+ 		 * of the unlink request ?
+ 		 */
+-		for (i = priv->completed_urbs; i < priv->num_urbs; i++) {
+-			ret = usb_unlink_urb(priv->urbs[i]);
++		for (i = 0; i < nr_urbs; i++) {
++			ret = usb_unlink_urb(urbs[i]);
+ 			if (ret != -EINPROGRESS)
+-				dev_err(&priv->urbs[i]->dev->dev,
+-					"failed to unlink %d/%d urb of seqnum %lu, ret %d\n",
+-					i + 1, priv->num_urbs,
+-					priv->seqnum, ret);
++				dev_err(&urbs[i]->dev->dev,
++					"failed to unlink %d/%d urb of seqnum %u, ret %d\n",
++					first + i + 1, first + nr_urbs,
++					pdu->base.seqnum, ret);
++			usb_put_urb(urbs[i]);
+ 		}
++		kfree(urbs);
+ 		return 0;
+ 	}
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,189 @@
+From bffa40e17b8c9db835cf5af282e759f2f6c0d3bd Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:42:26 +0000
+Subject: [PATCH] kern/xen/cmdline: Fix allocation failure handling
+
+grub_parse_xen_cmdline() mishandles allocation failures:
+
+- After allocating param_keys[i] and param_vals[i] it checks the arrays
+  (param_keys == NULL) instead of the new elements, so a failed
+  allocation is followed by grub_strncpy()/assignment through NULL.
+- append_word_to_list() increments words_count before growing the
+  array; if grub_realloc() fails, ps->words is NULL and the cleanup loop
+  dereferences it.
+- append_word_to_list() calls grub_fatal() if append_char_to_word()
+  fails to append the NUL terminator, which happens on OOM whenever a
+  word's length is a power-of-two multiple of PARSER_BASE_WORD_SIZE.
+- A failed grub_realloc() in append_char_to_word() loses the old buffer.
+- The scratch word buffer allocated after the last word is never freed.
+
+Grow buffers through temporaries, propagate NUL-append allocation
+errors, only count a word once it is stored, allocate the key/value
+arrays with grub_calloc() and check each element, and free the scratch
+buffer. The key/value loop now uses local variables instead of reusing
+the scratch buffer fields.
+
+The input is the command line passed in by the domain builder, so this
+is a robustness fix; no security impact is known.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ grub-core/kern/xen/cmdline.c | 75 ++++++++++++++++++++----------------
+ 1 file changed, 41 insertions(+), 34 deletions(-)
+
+diff --git a/grub-core/kern/xen/cmdline.c b/grub-core/kern/xen/cmdline.c
+index bdea89ecc..93c2b5d21 100644
+--- a/grub-core/kern/xen/cmdline.c
++++ b/grub-core/kern/xen/cmdline.c
+@@ -62,12 +62,12 @@ append_char_to_word (parser_state_t *ps, char c, bool allow_null)
+ 
+   if (ps->current_word_pos == ps->current_word_len)
+     {
+-      ps->current_word = grub_realloc (ps->current_word, ps->current_word_len *= 2);
+-      if (ps->current_word == NULL)
+-        {
+-          ps->current_word_len /= 2;
+-          return grub_errno;
+-        }
++      char *new_word = grub_realloc (ps->current_word, ps->current_word_len * 2);
++
++      if (new_word == NULL)
++        return grub_errno;
++      ps->current_word = new_word;
++      ps->current_word_len *= 2;
+     }
+ 
+   ps->current_word[ps->current_word_pos++] = c;
+@@ -77,21 +77,27 @@ append_char_to_word (parser_state_t *ps, char c, bool allow_null)
+ static grub_err_t
+ append_word_to_list (parser_state_t *ps)
+ {
++  char *word, **words;
++  grub_err_t err;
++
+   /* No-op on empty words. */
+   if (ps->current_word_pos == 0)
+     return GRUB_ERR_NONE;
+ 
+-  if (append_char_to_word (ps, '\0', true) != GRUB_ERR_NONE)
+-    grub_fatal ("couldn't append NUL terminator to word during Xen cmdline parsing");
++  err = append_char_to_word (ps, '\0', true);
++  if (err != GRUB_ERR_NONE)
++    return err;
+ 
+-  ps->current_word_len = grub_strlen (ps->current_word) + 1;
+-  ps->current_word = grub_realloc (ps->current_word, ps->current_word_len);
+-  if (ps->current_word == NULL)
++  word = grub_realloc (ps->current_word, grub_strlen (ps->current_word) + 1);
++  if (word == NULL)
+     return grub_errno;
+-  ps->words = grub_realloc (ps->words, ++ps->words_count * sizeof (char *));
+-  if (ps->words == NULL)
++  ps->current_word = word;
++  words = grub_realloc (ps->words, (ps->words_count + 1) * sizeof (char *));
++  if (words == NULL)
+     return grub_errno;
+-  ps->words[ps->words_count - 1] = ps->current_word;
++  ps->words = words;
++  ps->words[ps->words_count++] = ps->current_word;
++  ps->current_word = NULL;
+ 
+   ps->current_word_len = PARSER_BASE_WORD_SIZE;
+   ps->current_word_pos = 0;
+@@ -257,20 +263,20 @@ grub_parse_xen_cmdline (void)
+   if (append_word_to_list (&ps) != GRUB_ERR_NONE)
+     goto cleanup_main;
+ 
+-  param_keys = grub_malloc (ps.words_count * sizeof (char *));
++  param_keys = grub_calloc (ps.words_count, sizeof (char *));
+   if (param_keys == NULL)
+     goto cleanup_main;
+-  param_vals = grub_malloc (ps.words_count * sizeof (char *));
++  param_vals = grub_calloc (ps.words_count, sizeof (char *));
+   if (param_vals == NULL)
+     goto cleanup_main;
+ 
+   for (i = 0; i < ps.words_count; i++)
+     {
+       char *eq_pos;
++      char *word = ps.words[i];
++      grub_size_t word_len = grub_strlen (word) + 1;
+ 
+-      ps.current_word = ps.words[i];
+-      ps.current_word_len = grub_strlen (ps.current_word) + 1;
+-      eq_pos = grub_strchr (ps.current_word, '=');
++      eq_pos = grub_strchr (word, '=');
+ 
+       if (eq_pos != NULL)
+         {
+@@ -278,44 +284,44 @@ grub_parse_xen_cmdline (void)
+            * Both pre_eq_len and post_eq_len represent substring lengths
+            * without a NUL terminator.
+            */
+-          grub_size_t pre_eq_len = (grub_size_t) (eq_pos - ps.current_word);
++          grub_size_t pre_eq_len = (grub_size_t) (eq_pos - word);
+           /*
+-           * ps.current_word_len includes the NUL terminator, so we subtract
++           * word_len includes the NUL terminator, so we subtract
+            * one to get rid of the terminator, and one more to get rid of the
+            * equals sign.
+            */
+-          grub_size_t post_eq_len = (ps.current_word_len - 2) - pre_eq_len;
++          grub_size_t post_eq_len = (word_len - 2) - pre_eq_len;
+ 
+-          if (is_key_safe (ps.current_word, pre_eq_len) == true)
++          if (is_key_safe (word, pre_eq_len) == true)
+             {
+               param_dict_pos = param_dict_len++;
+               param_keys[param_dict_pos] = grub_malloc (pre_eq_len + 1);
+-              if (param_keys == NULL)
++              if (param_keys[param_dict_pos] == NULL)
+                 goto cleanup_main;
+               param_vals[param_dict_pos] = grub_malloc (post_eq_len + 1);
+-              if (param_vals == NULL)
++              if (param_vals[param_dict_pos] == NULL)
+                 goto cleanup_main;
+ 
+-              grub_strncpy (param_keys[param_dict_pos], ps.current_word, pre_eq_len);
++              grub_strncpy (param_keys[param_dict_pos], word, pre_eq_len);
+               grub_strncpy (param_vals[param_dict_pos],
+-			    ps.current_word + pre_eq_len + 1, post_eq_len);
++			    word + pre_eq_len + 1, post_eq_len);
+               param_keys[param_dict_pos][pre_eq_len] = '\0';
+               param_vals[param_dict_pos][post_eq_len] = '\0';
+             }
+         }
+-      else if (is_key_safe (ps.current_word, ps.current_word_len - 1) == true)
++      else if (is_key_safe (word, word_len - 1) == true)
+         {
+           param_dict_pos = param_dict_len++;
+-          param_keys[param_dict_pos] = grub_malloc (ps.current_word_len);
+-          if (param_keys == NULL)
++          param_keys[param_dict_pos] = grub_malloc (word_len);
++          if (param_keys[param_dict_pos] == NULL)
+             goto cleanup_main;
+           param_vals[param_dict_pos] = grub_zalloc (2);
+-          if (param_vals == NULL)
++          if (param_vals[param_dict_pos] == NULL)
+             goto cleanup_main;
+ 
+-          grub_strncpy (param_keys[param_dict_pos], ps.current_word,
+-			ps.current_word_len);
+-          if (param_keys[param_dict_pos][ps.current_word_len - 1] != '\0' )
++          grub_strncpy (param_keys[param_dict_pos], word,
++			word_len);
++          if (param_keys[param_dict_pos][word_len - 1] != '\0' )
+             grub_fatal ("NUL terminator missing from key during Xen cmdline parsing");
+           *param_vals[param_dict_pos] = '1';
+         }
+@@ -345,6 +351,7 @@ grub_parse_xen_cmdline (void)
+     }
+ 
+  cleanup_main:
++  grub_free (ps.current_word);
+   for (i = 0; i < ps.words_count; i++)
+     grub_free (ps.words[i]);
+ 
+-- 
+2.43.0
+

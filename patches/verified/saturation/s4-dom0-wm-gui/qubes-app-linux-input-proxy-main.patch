@@ -1,0 +1,94 @@
+From cecdb942f9a6934f92fc7b420f7483a5faa3e171 Mon Sep 17 00:00:00 2001
+From: Qubes Security Audit <audit@qubes-os.local>
+Date: Fri, 4 Dec 2026 15:00:21 +0000
+Subject: [PATCH] Permit multi-digit eventN units in sudoers and harden
+ read_all/write_all
+
+- Permit 2- and 3-digit /dev/input/eventN units in sudoers for non-root
+  session autostart without allowing wildcard characters.
+- Include common.h in src/common.c so write_all() matches its const void *
+  declaration, avoid void * arithmetic, retry on EINTR, and return -1 if
+  write() returns 0.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qubes-input-trigger.sudoers |  8 ++++++
+ src/common.c                          | 35 +++++++++++++++++----------
+ 2 files changed, 30 insertions(+), 13 deletions(-)
+
+diff --git a/qubes-rpc/qubes-input-trigger.sudoers b/qubes-rpc/qubes-input-trigger.sudoers
+index 9843e8f..dba0320 100644
+--- a/qubes-rpc/qubes-input-trigger.sudoers
++++ b/qubes-rpc/qubes-input-trigger.sudoers
+@@ -3,6 +3,14 @@
+ # be allowed only when there is a way to ask the user.
+ 
+ user ALL=(root) NOPASSWD:/bin/systemctl --no-block start qubes-input-sender-keyboard@event[0-9].service
++user ALL=(root) NOPASSWD:/bin/systemctl --no-block start qubes-input-sender-keyboard@event[0-9][0-9].service
++user ALL=(root) NOPASSWD:/bin/systemctl --no-block start qubes-input-sender-keyboard@event[0-9][0-9][0-9].service
+ user ALL=(root) NOPASSWD:/bin/systemctl --no-block start qubes-input-sender-mouse@event[0-9].service
++user ALL=(root) NOPASSWD:/bin/systemctl --no-block start qubes-input-sender-mouse@event[0-9][0-9].service
++user ALL=(root) NOPASSWD:/bin/systemctl --no-block start qubes-input-sender-mouse@event[0-9][0-9][0-9].service
+ user ALL=(root) NOPASSWD:/bin/systemctl --no-block start qubes-input-sender-tablet@event[0-9].service
++user ALL=(root) NOPASSWD:/bin/systemctl --no-block start qubes-input-sender-tablet@event[0-9][0-9].service
++user ALL=(root) NOPASSWD:/bin/systemctl --no-block start qubes-input-sender-tablet@event[0-9][0-9][0-9].service
+ user ALL=(root) NOPASSWD:/bin/systemctl --no-block start qubes-input-sender-keyboard-mouse@event[0-9].service
++user ALL=(root) NOPASSWD:/bin/systemctl --no-block start qubes-input-sender-keyboard-mouse@event[0-9][0-9].service
++user ALL=(root) NOPASSWD:/bin/systemctl --no-block start qubes-input-sender-keyboard-mouse@event[0-9][0-9][0-9].service
+diff --git a/src/common.c b/src/common.c
+index 8ab7618..31e7a96 100644
+--- a/src/common.c
++++ b/src/common.c
+@@ -1,27 +1,36 @@
++#include <errno.h>
++#include <stddef.h>
+ #include <unistd.h>
++#include "common.h"
+ 
+ int read_all(int fd, void *buf, size_t size) {
+     size_t pos = 0;
+-    int ret;
+-    
++    ssize_t ret;
++    unsigned char *p = (unsigned char *)buf;
++
+     while (pos < size) {
+-        ret = read(fd, buf+pos, size-pos);
++        ret = read(fd, p + pos, size - pos);
++        if (ret < 0 && errno == EINTR)
++            continue;
+         if (ret <= 0)
+-            return ret;
+-        pos += ret;
++            return (int)ret;
++        pos += (size_t)ret;
+     }
+-    return pos;
++    return (int)pos;
+ }
+ 
+-int write_all(int fd, void *buf, size_t size) {
++int write_all(int fd, const void *buf, size_t size) {
+     size_t pos = 0;
+-    int ret;
+-    
++    ssize_t ret;
++    const unsigned char *p = (const unsigned char *)buf;
++
+     while (pos < size) {
+-        ret = write(fd, buf+pos, size-pos);
+-        if (ret == -1)
++        ret = write(fd, p + pos, size - pos);
++        if (ret < 0 && errno == EINTR)
++            continue;
++        if (ret <= 0)
+             return -1;
+-        pos += ret;
++        pos += (size_t)ret;
+     }
+-    return pos;
++    return (int)pos;
+ }
+-- 
+2.43.0
+

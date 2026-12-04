@@ -1,0 +1,205 @@
+From 76ed53c5b6edbc4dc223150179971d1966e8f417 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:35:07 +0000
+Subject: [PATCH] fix(mgmt-salt): quote ssh-wrapper scp target path with bash
+ exit guard and clean up mkdtemp dirs
+
+- Allow colons in ssh-wrapper scp destination paths via split(':', 1), quote dst_path with shlex.quote, and append '|| exit 1' so /bin/bash in qubes.VMRootShell never executes stdin payload if output redirection fails.
+
+- Clean up parent mkdtemp directories in prepare_salt_config_for_vm() on error and in salt_call() after qubes.Filecopy.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubessalt/__init__.py | 126 +++++++++++++++++++++++-------------------
+ ssh-wrapper           |  15 +++--
+ 2 files changed, 79 insertions(+), 62 deletions(-)
+
+diff --git a/qubessalt/__init__.py b/qubessalt/__init__.py
+index 927f685..7a77811 100644
+--- a/qubessalt/__init__.py
++++ b/qubessalt/__init__.py
+@@ -82,59 +82,69 @@ class ManageVM(object):
+                 'create it manually and set management_dispvm property.')
+ 
+     def prepare_salt_config_for_vm(self):
+-        tmpdir = tempfile.mkdtemp()
++        tmpdir = tempfile.mkdtemp(prefix='qubes-salt-')
+         output_dir = os.path.join(tmpdir, 'srv')
+-        shutil.copytree('/srv', output_dir)
+-        # make sure only pillars for given host are sent
+-
+-        cmd = ['qubesctl', '--dom0-only',
+-                '--id={}'.format(self.vm.name), '--output=yaml',
+-                'pillar.items']
+-        if int(salt.version.__version__.split(".")[0]) >= 3008:
+-            # salt >= 3008.0 replaces all strings in pillar.items output with
+-            # stars by default
+-            cmd.append("unmask=True")
+-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+-        (pillar_items_output, _) = p.communicate()
+-        pillar_data = yaml.safe_load(pillar_items_output.decode())
+-        pillar_data = pillar_data['local']
+-        # remove source pillar files
+-        # TODO: remove also pillar modules
+-        for roots in pillar_data['master']['pillar_roots'].values():
+-            for root in roots:
+-                # do not use os.path.join on purpose - root is absolute path
+-                pillar_path = tmpdir + root
+-                if os.path.exists(pillar_path):
+-                    shutil.rmtree(tmpdir + root)
+-
+-        extmod_cache = pillar_data['master'].get('extension_modules',
+-                                    '/var/cache/salt/minion/extmods')
+-        if os.path.exists(extmod_cache):
+-            shutil.copytree(extmod_cache, os.path.join(output_dir, "_extmods"))
+-
+-        # pass selected configuration options
+-        master_conf = {}
+-        for opt in ['file_roots']:
+-            if opt in pillar_data['master']:
+-                master_conf[opt] = pillar_data['master'][opt]
+-        with open(os.path.join(output_dir, 'master'), 'w') as f:
+-            f.write(yaml.safe_dump(master_conf))
+-
+-        # remove unneeded pillar entries
+-        for entry in ('master',):
+-            if entry in pillar_data:
+-                del pillar_data[entry]
+-
+-        # save rendered pillar data
+-        pillar_dir = os.path.join(output_dir, 'pillar')
+-        os.mkdir(pillar_dir)
+-        with open(os.path.join(pillar_dir, 'combined.sls'), 'w') as f:
+-            f.write(yaml.safe_dump(pillar_data))
+-        # TODO only selected environments?
+-        with open(os.path.join(pillar_dir, 'top.sls'), 'w') as f:
+-            f.write(yaml.safe_dump(
+-                {'base':
+-                    {self.vm.name: ['combined']}}))
++        try:
++            shutil.copytree('/srv', output_dir)
++            # make sure only pillars for given host are sent
++
++            cmd = ['qubesctl', '--dom0-only',
++                    '--id={}'.format(self.vm.name), '--output=yaml',
++                    'pillar.items']
++            if int(salt.version.__version__.split(".")[0]) >= 3008:
++                # salt >= 3008.0 replaces all strings in pillar.items output with
++                # stars by default
++                cmd.append("unmask=True")
++            p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
++            (pillar_items_output, _) = p.communicate()
++            if p.returncode != 0:
++                raise qubesadmin.exc.QubesException(
++                    "Failed to render pillar items for {}".format(self.vm.name))
++            pillar_data = yaml.safe_load(pillar_items_output.decode())
++            if not isinstance(pillar_data, dict) or 'local' not in pillar_data:
++                raise qubesadmin.exc.QubesException(
++                    "Invalid pillar output for {}".format(self.vm.name))
++            pillar_data = pillar_data['local']
++            # remove source pillar files
++            # TODO: remove also pillar modules
++            for roots in pillar_data['master']['pillar_roots'].values():
++                for root in roots:
++                    # do not use os.path.join on purpose - root is absolute path
++                    pillar_path = tmpdir + root
++                    if os.path.exists(pillar_path):
++                        shutil.rmtree(tmpdir + root)
++
++            extmod_cache = pillar_data['master'].get('extension_modules',
++                                        '/var/cache/salt/minion/extmods')
++            if os.path.exists(extmod_cache):
++                shutil.copytree(extmod_cache, os.path.join(output_dir, "_extmods"))
++
++            # pass selected configuration options
++            master_conf = {}
++            for opt in ['file_roots']:
++                if opt in pillar_data['master']:
++                    master_conf[opt] = pillar_data['master'][opt]
++            with open(os.path.join(output_dir, 'master'), 'w') as f:
++                f.write(yaml.safe_dump(master_conf))
++
++            # remove unneeded pillar entries
++            for entry in ('master',):
++                if entry in pillar_data:
++                    del pillar_data[entry]
++
++            # save rendered pillar data
++            pillar_dir = os.path.join(output_dir, 'pillar')
++            os.mkdir(pillar_dir)
++            with open(os.path.join(pillar_dir, 'combined.sls'), 'w') as f:
++                f.write(yaml.safe_dump(pillar_data))
++            # TODO only selected environments?
++            with open(os.path.join(pillar_dir, 'top.sls'), 'w') as f:
++                f.write(yaml.safe_dump(
++                    {'base':
++                        {self.vm.name: ['combined']}}))
++        except BaseException:
++            shutil.rmtree(tmpdir, ignore_errors=True)
++            raise
+         return output_dir
+ 
+     def salt_call(self, command='state.highstate', return_output=False):
+@@ -185,11 +195,13 @@ fi
+                                  stderr)
+             # Copy whole Salt configuration
+             salt_config = self.prepare_salt_config_for_vm()
+-            retcode = dispvm.run_service(
+-                'qubes.Filecopy',
+-                localcmd='/usr/lib/qubes/qfile-dom0-agent {}'.format(
+-                    shlex.quote(salt_config))).wait()
+-            shutil.rmtree(salt_config)
++            try:
++                retcode = dispvm.run_service(
++                    'qubes.Filecopy',
++                    localcmd='/usr/lib/qubes/qfile-dom0-agent {}'.format(
++                        shlex.quote(salt_config))).wait()
++            finally:
++                shutil.rmtree(os.path.dirname(salt_config), ignore_errors=True)
+             if retcode != 0:
+                 raise qubesadmin.exc.QubesException(
+                     "Failed to copy Salt configuration to {}".
+diff --git a/ssh-wrapper b/ssh-wrapper
+index 0872710..c03f53f 100755
+--- a/ssh-wrapper
++++ b/ssh-wrapper
+@@ -21,6 +21,7 @@
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ #
+ import argparse
++import shlex
+ import subprocess
+ import sys
+ 
+@@ -68,19 +69,23 @@ def ssh(args):
+     return p.returncode
+ 
+ def scp(args):
+-    assert len(args) == 2 and args[1].count(':') == 1
++    assert len(args) == 2 and ':' in args[1]
+     src_path = args[0]
+-    (dst_host, dst_path) = args[1].split(':')
+-    source_content = open(src_path, 'rb').read()
++    (dst_host, dst_path) = args[1].split(':', 1)
++    with open(src_path, 'rb') as src_f:
++        source_content = src_f.read()
++    # bash (qubes.VMRootShell) keeps reading stdin as commands if the
++    # redirection fails, even with exec; stop explicitly.
++    remote_cmd = 'exec cat > {} || exit 1\n'.format(shlex.quote(dst_path)).encode()
+     p = subprocess.Popen(['qrexec-client-vm', dst_host, 'qubes.VMRootShell'],
+         stdin=subprocess.PIPE)
+-    p.communicate('cat > "{}"; exit\n'.format(dst_path).encode() + source_content)
++    p.communicate(remote_cmd + source_content)
+     # if qubes.VMRootShell service not supported, fallback to qubes.VMShell and
+     # hope it will have appropriate permissions
+     if p.returncode == 127:
+         p = subprocess.Popen(['qrexec-client-vm', dst_host, 'qubes.VMShell'],
+             stdin=subprocess.PIPE)
+-        p.communicate('cat > "{}"; exit\n'.format(dst_path).encode() + source_content)
++        p.communicate(remote_cmd + source_content)
+     if p.returncode != 0:
+         raise RuntimeError('Failed to write target file {}'.format(dst_path))
+     return 0
+-- 
+2.43.0
+

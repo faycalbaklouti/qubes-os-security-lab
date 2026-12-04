@@ -1,0 +1,115 @@
+From bc28db55e1d6d07d0eb8705d9ddb9ccdca66d0d7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:24:59 +0000
+Subject: [PATCH] fix(kicksecure): sync sdwdate-gui-client tag on feature
+ changes, reject falsy features-request, and clear stale tag on whonix-gw
+
+- Require untrusted_features.get('kicksecure') == '1' in on_features_request
+  instead of accepting any key presence (such as '0' or ''), and apply the
+  sdwdate-gui-client tag immediately as documented in README.md.
+- Add domain-feature-set:kicksecure and domain-feature-delete:kicksecure
+  handlers (using exact keyword parameter names 'feature' and 'value' matching
+  qubes.events dispatch) so setting or unsetting the kicksecure feature adds
+  or revokes sdwdate-gui-client without waiting for qubesd to restart.
+- Discard sdwdate-gui-client when a VM carries whonix-gw (which acts as an
+  sdwdate-gui-server, not a client) and defer property-set:template tag
+  updates while a VM is still running its previous template.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubeskicksecure/__init__.py | 45 +++++++++++++++++++++++++++++++++----
+ 1 file changed, 41 insertions(+), 4 deletions(-)
+
+diff --git a/qubeskicksecure/__init__.py b/qubeskicksecure/__init__.py
+index 40cd837..8f65519 100644
+--- a/qubeskicksecure/__init__.py
++++ b/qubeskicksecure/__init__.py
+@@ -21,6 +21,7 @@
+ """qubes-core-admin extension for handling Kicksecure related settings"""
+ 
+ import qubes.ext
++import qubes.vm
+ import qubes.vm.templatevm
+ 
+ 
+@@ -32,9 +33,11 @@ class QubesKicksecureExtension(qubes.ext.Extension):
+         if not isinstance(vm, qubes.vm.LocalVM):
+             return
+ 
+-        if vm.features.check_with_template(
+-            "whonix-gw", None
+-        ) or vm.features.check_with_template("whonix-ws", None):
++        if vm.features.check_with_template("whonix-ws", None):
++            return
++
++        if vm.features.check_with_template("whonix-gw", None):
++            vm.tags.discard("sdwdate-gui-client")
+             return
+ 
+         if vm.features.check_with_template("kicksecure", None):
+@@ -42,6 +45,19 @@ class QubesKicksecureExtension(qubes.ext.Extension):
+         else:
+             vm.tags.discard("sdwdate-gui-client")
+ 
++    def apply_tags_with_children(self, vm):
++        """Apply Kicksecure tags to *vm* and any non-running template-based
++        qubes inheriting from *vm*."""
++        self.apply_tags(vm)
++        app = getattr(vm, "app", None)
++        if app is None or not isinstance(vm, qubes.vm.templatevm.TemplateVM):
++            return
++        for domain in app.domains.values():
++            if getattr(domain, "template", None) is vm:
++                if hasattr(domain, "is_running") and domain.is_running():
++                    continue
++                self.apply_tags(domain)
++
+     @qubes.ext.handler("domain-add", system=True)
+     def on_domain_add(self, app, _event, vm, **_kwargs):
+         """Handle new AppVM created on kicksecure template and adjust its
+@@ -50,6 +66,20 @@ class QubesKicksecureExtension(qubes.ext.Extension):
+         # pylint: disable=unused-argument
+         self.apply_tags(vm)
+ 
++    @qubes.ext.handler("domain-feature-set:kicksecure")
++    def on_kicksecure_feature_set(
++        self, vm, _event, feature, value, oldvalue=None
++    ):
++        """Update sdwdate-gui-client tag when kicksecure feature changes."""
++        # pylint: disable=too-many-positional-arguments,unused-argument
++        self.apply_tags_with_children(vm)
++
++    @qubes.ext.handler("domain-feature-delete:kicksecure")
++    def on_kicksecure_feature_delete(self, vm, _event, feature):
++        """Revoke sdwdate-gui-client tag when kicksecure feature is removed."""
++        # pylint: disable=unused-argument
++        self.apply_tags_with_children(vm)
++
+     @qubes.ext.handler("features-request")
+     def on_features_request(self, vm, _event, untrusted_features):
+         """Handle kicksecure template advertising itself"""
+@@ -57,8 +87,9 @@ class QubesKicksecureExtension(qubes.ext.Extension):
+         #  that info on its own
+         if not isinstance(vm, qubes.vm.templatevm.TemplateVM):
+             return
+-        if "kicksecure" in untrusted_features:
++        if untrusted_features.get("kicksecure", None) == "1":
+             vm.features["kicksecure"] = True
++            self.apply_tags_with_children(vm)
+ 
+     @qubes.ext.handler("domain-load")
+     def on_domain_load(self, vm, _event):
+@@ -74,4 +105,10 @@ class QubesKicksecureExtension(qubes.ext.Extension):
+     ):
+         """Add tags to AppVMs that become based upon Kicksecure."""
+         # pylint: disable=too-many-positional-arguments,unused-argument
++        if (
++            event == "property-set:template"
++            and hasattr(vm, "is_running")
++            and vm.is_running()
++        ):
++            return
+         self.apply_tags(vm)
+-- 
+2.43.0
+

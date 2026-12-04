@@ -1,0 +1,242 @@
+From 18691a393cd8bf8e5684866439cd38fb33f9fb9c Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:23:32 +0000
+Subject: [PATCH 1/3] pipe-server: let the server identify its clients
+
+Pipe servers like the qrexec agent's qrexec_trigger pipe are open to
+everyone, but had no way of telling which account sent a request.
+
+Capture the client's token (via ImpersonateNamedPipeClient) when the
+first data is read from the client->server pipe, and add
+QpsGetClientToken() to retrieve it. Impersonation uses the security
+context of the data read last, so the token belongs to the client
+that sent the queued data. The token is opened with TOKEN_IMPERSONATE
+so that the server can query names the same way as for the logged-on
+user.
+
+Also compare the requested and logged-on user names case-insensitively
+in CreatePipedProcessAsUser(): Windows account names are not case
+sensitive, and the user name may now come from the client's token
+rather than from the client.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ include/pipe-server.h |  9 +++++++++
+ src/exec.c            |  2 +-
+ src/pipe-server.c     | 37 +++++++++++++++++++++++++++++++++++++
+ 3 files changed, 47 insertions(+), 1 deletion(-)
+
+diff --git a/include/pipe-server.h b/include/pipe-server.h
+index 60c6ff9..f3ca438 100644
+--- a/include/pipe-server.h
++++ b/include/pipe-server.h
+@@ -171,6 +171,15 @@ PVOID QpsGetClientData(
+     IN  LONGLONG ClientId
+     );
+ 
++// Get the access token of the client that sent the data returned by QpsRead().
++// It's captured when the server first reads from the client. Caller must CloseHandle() it.
++WINDOWSUTILS_API
++DWORD QpsGetClientToken(
++    IN  PIPE_SERVER Server,
++    IN  LONGLONG ClientId,
++    OUT HANDLE *Token
++    );
++
+ // Client API: connect to a server.
+ WINDOWSUTILS_API
+ DWORD QpsConnect(
+diff --git a/src/exec.c b/src/exec.c
+index be2c2ff..587a71e 100644
+--- a/src/exec.c
++++ b/src/exec.c
+@@ -173,7 +173,7 @@ DWORD CreatePipedProcessAsUser(
+         if (userToken)
+             LogDebug("logged on user name: '%s'", loggedUserName);
+ 
+-        if (!userToken || wcscmp(loggedUserName, userName))
++        if (!userToken || _wcsicmp(loggedUserName, userName) != 0)
+         {
+             if (userToken)
+             {
+diff --git a/src/pipe-server.c b/src/pipe-server.c
+index beb60e5..6daacfd 100644
+--- a/src/pipe-server.c
++++ b/src/pipe-server.c
+@@ -44,6 +44,7 @@ typedef struct _PIPE_CLIENT
+     HANDLE WriterThread;
+     LONG RefCount;
+     PVOID UserData;
++    HANDLE Token; // client's token, captured from ReadPipe when the first data is read
+ } PIPE_CLIENT, *PPIPE_CLIENT;
+ 
+ typedef struct _PIPE_SERVER
+@@ -261,6 +262,8 @@ static void QpsReleaseClient(
+         LogDebug("[%lld] freeing client data %p", Client->Id, Client);
+         CmqDestroy(Client->ReadBuffer);
+         CmqDestroy(Client->WriteBuffer);
++        if (Client->Token)
++            CloseHandle(Client->Token);
+ 
+         DeleteCriticalSection(&Client->Lock);
+ 
+@@ -337,6 +340,16 @@ static DWORD WINAPI QpsReaderThread(
+         EnterCriticalSection(&client->Lock);
+         LogVerbose("[%lld] read %lu 0x%lx", client->Id, transferred, transferred);
+ 
++        // Pipe impersonation uses the security context of the data read last,
++        // so this identifies the client that sent the data we're queuing.
++        if (!client->Token && ImpersonateNamedPipeClient(pipe))
++        {
++            if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY | TOKEN_IMPERSONATE, TRUE, &client->Token))
++                client->Token = NULL;
++            if (!RevertToSelf())
++                exit(win_perror("RevertToSelf"));
++        }
++
+         if (!CmqAddData(client->ReadBuffer, buffer, transferred))
+         {
+             // FIXME: block here until there's space
+@@ -836,6 +849,30 @@ PVOID QpsGetClientData(
+     return data;
+ }
+ 
++DWORD QpsGetClientToken(
++    IN  PIPE_SERVER Server,
++    IN  LONGLONG ClientId,
++    OUT HANDLE *Token
++    )
++{
++    PPIPE_CLIENT client = QpsGetClient(Server, ClientId);
++    DWORD status = ERROR_SUCCESS;
++
++    LogVerbose("[%lld]", ClientId);
++    *Token = NULL;
++    if (!client)
++        return ERROR_NOT_CONNECTED;
++
++    EnterCriticalSection(&client->Lock);
++    if (!client->Token)
++        status = ERROR_NO_TOKEN;
++    else if (!DuplicateHandle(GetCurrentProcess(), client->Token, GetCurrentProcess(), Token, 0, FALSE, DUPLICATE_SAME_ACCESS))
++        status = GetLastError();
++    LeaveCriticalSection(&client->Lock);
++    QpsReleaseClient(Server, client);
++    return status;
++}
++
+ DWORD QpsConnect(
+     IN  PWCHAR PipeName,
+     OUT HANDLE *ReadPipe,
+-- 
+2.43.0
+
+
+From 596e460ee8e7960e166af9f03421a9a5caeae5a9 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:24:51 +0000
+Subject: [PATCH 2/3] log: don't use log messages as format strings
+
+When a log file is open, errors and warnings are also echoed to stderr,
+but the already formatted message was passed to fwprintf() as the
+format string. Messages can contain data from other qubes (for example
+the file-receiver logs rejected file names), so a % in that data was
+interpreted as a conversion. For qrexec services stderr is sent back to
+the calling qube.
+
+Print the prefix and message with "%s", as the stderr-only branch does.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/log.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/log.c b/src/log.c
+index ae87474..52e2d42 100644
+--- a/src/log.c
++++ b/src/log.c
+@@ -522,9 +522,9 @@ static void _LogFormatUnlocked(IN int level, IN BOOL raw, IN const char *functio
+         if (echoToStderr)
+         {
+             if (!raw)
+-                fwprintf(stderr, prefixBuffer);
++                fwprintf(stderr, L"%s", prefixBuffer);
+ 
+-            fwprintf(stderr, g_Buffer);
++            fwprintf(stderr, L"%s", g_Buffer);
+             if (addNewline && !raw)
+             {
+                 fwprintf(stderr, L"\n");
+-- 
+2.43.0
+
+
+From f952c3b082a6efaf58cea86298acf947f015b17c Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:25:05 +0000
+Subject: [PATCH 3/3] pipe-server: validate the pipe name received from the
+ server
+
+QpsConnect() terminated the second pipe name with the digit '0'
+instead of a null character, so a name sent without a terminator (for
+example by another process that created an instance of the pipe) was
+read past the received bytes. It also did not check that ReadFile()
+returned all requested bytes (a byte-mode pipe may return less, which
+left the rest of the stack buffer uninitialized), accepted an empty
+name, and leaked the read pipe handle when the size was invalid.
+
+Read the size and the name with QioReadBuffer(), reject an empty name,
+terminate the name with a null character and close the read pipe on
+every error.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/pipe-server.c | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/src/pipe-server.c b/src/pipe-server.c
+index 6daacfd..0093fad 100644
+--- a/src/pipe-server.c
++++ b/src/pipe-server.c
+@@ -882,7 +882,6 @@ DWORD QpsConnect(
+     DWORD status;
+     WCHAR writePipeName[256];
+     DWORD cbWritePipeName;
+-    DWORD read;
+ 
+     // Try to open the read pipe; wait for it, if necessary.
+     do
+@@ -917,24 +916,26 @@ DWORD QpsConnect(
+     } while (*ReadPipe == INVALID_HANDLE_VALUE);
+ 
+     // Read the second pipe name from the server.
+-    if (!ReadFile(*ReadPipe, &cbWritePipeName, sizeof(cbWritePipeName), &read, NULL))
++    // A byte-mode pipe can return less than requested, so read until the whole buffer is filled.
++    if (!QioReadBuffer(*ReadPipe, &cbWritePipeName, sizeof(cbWritePipeName)))
+     {
+         CloseHandle(*ReadPipe);
+         return win_perror("reading size of write pipe name");
+     }
+ 
+-    if (cbWritePipeName > sizeof(writePipeName) - 2 || cbWritePipeName % 2 != 0)
++    if (cbWritePipeName == 0 || cbWritePipeName > sizeof(writePipeName) - sizeof(WCHAR) || cbWritePipeName % sizeof(WCHAR) != 0)
+     {
++        CloseHandle(*ReadPipe);
+         LogError("invalid pipe name size from server (%u)", cbWritePipeName);
+         return ERROR_INTERNAL_ERROR;
+     }
+ 
+-    if (!ReadFile(*ReadPipe, writePipeName, cbWritePipeName, &read, NULL))
++    if (!QioReadBuffer(*ReadPipe, writePipeName, cbWritePipeName))
+     {
+         CloseHandle(*ReadPipe);
+         return win_perror("reading write pipe name");
+     }
+-    writePipeName[cbWritePipeName/2] = L'0';
++    writePipeName[cbWritePipeName / sizeof(WCHAR)] = L'\0';
+ 
+     // Try to open the write pipe; wait for it, if necessary.
+     do
+-- 
+2.43.0
+

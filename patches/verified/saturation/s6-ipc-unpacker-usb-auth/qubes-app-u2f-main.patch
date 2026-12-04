@@ -1,0 +1,226 @@
+From 1fcdbbf44a63f7194e72d19fd1ea81a0005f4b60 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:01:22 +0000
+Subject: [PATCH] fix(ctap): fix CTAPHID.CBOR response framing, error handling,
+ and multi-credential retry
+
+- Reply to CTAPHID.CBOR requests with CTAPHID.CBOR instead of CTAPHID.MSG,
+  catch CtapError and protocol-wrapper mismatches in _handle_ctaphid_request,
+  bound untrusted response sizes to const.MAX_MSG_SIZE before asserting, and
+  handle unknown error codes in write_ctap_error().
+- Validate GetAssertion.allow_list descriptors in __post_init__ so malformed
+  entries cannot raise unhandled KeyError/TypeError in qrexec_args.
+- Continue trying remaining allow_list credentials in
+  handle_fido2_get_assertion() when a previous credential returns
+  CtapError.ERR.NO_CREDENTIALS.
+- Read event.get_report.id / event.set_report.id on real uhid_event structs,
+  and preserve CTAP1 vs CTAP2 framing on mux timeout and CTAP1-only devices.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesctap/client/hidemu.py      | 39 ++++++++++++++++++++++++++++-----
+ qubesctap/client/qctap_proxy.py | 11 ++++++++--
+ qubesctap/client/uhid.py        |  6 +++--
+ qubesctap/ctap2.py              | 11 ++++++++++
+ qubesctap/protocol.py           |  6 +++--
+ qubesctap/sys_usb/mux.py        |  5 ++++-
+ 6 files changed, 65 insertions(+), 13 deletions(-)
+
+diff --git a/qubesctap/client/hidemu.py b/qubesctap/client/hidemu.py
+index 8411e50..b15ea97 100644
+--- a/qubesctap/client/hidemu.py
++++ b/qubesctap/client/hidemu.py
+@@ -38,7 +38,7 @@ import qubesctap.client.hid_data
+ from qubesctap import const
+ from qubesctap import util
+ from qubesctap.client import uhid
+-from qubesctap.protocol import RequestWrapper
++from qubesctap.protocol import ApduRequestWrapper, CborRequestWrapper, RequestWrapper
+ from qubesctap.util import int_to_bytes
+ 
+ VENDOR_ID = 0xf055
+@@ -286,9 +286,13 @@ class CTAPHIDDevice(uhid.UHIDDevice):
+         :param int cid: channel id
+         :param CtapError exc: the exception
+         """
++        try:
++            err_name = CtapError.ERR(exc.code).name
++        except ValueError:
++            err_name = f'{exc.code:#x}'
+         self.log.getChild('ctaphid').debug(
+             'write_ctaphid_error(cid=%#08x, exc=%s)',
+-            cid, CtapError.ERR(exc.code).name, exc_info=True)
++            cid, err_name, exc_info=True)
+         await self.write_ctaphid_response(cid,
+             CTAPHID.ERROR, bytes((exc.code,)))
+ 
+@@ -310,21 +314,44 @@ class CTAPHIDDevice(uhid.UHIDDevice):
+     async def _handle_ctaphid_request(self, cid, untrusted_cmd, ctaphid, protocol):
+         self.log.getChild('ctaphid').debug(
+             'handle_ctaphid_%s(cid=%#08x, data=...)', ctaphid, cid)
++        rsp_cmd = CTAPHID.CBOR if protocol == "fido2" else CTAPHID.MSG
+         try:
+             request = RequestWrapper.from_bytes(untrusted_cmd)
+             request.raise_error(protocol=protocol)
++            if protocol == "fido2" and not isinstance(request, CborRequestWrapper):
++                raise CtapError(CtapError.ERR.INVALID_COMMAND)
++            if protocol == "u2f" and not isinstance(request, ApduRequestWrapper):
++                raise ApduError(APDU.WRONG_DATA)
+             self.log.getChild('ctaphid').debug(
+                 'handle_ctaphid_%s(cid=%#08x) %s=%r',
+                 ctaphid, cid, ctaphid, request.data)
+             handle = getattr(self, f'handle_{protocol}_' + request.name)
+-            await self.write_ctaphid_response(cid, CTAPHID.MSG,
+-                                              bytes(await handle(request)))
++            resp_bytes = bytes(await handle(request))
++            if len(resp_bytes) > const.MAX_MSG_SIZE:
++                if protocol == "fido2":
++                    raise CtapError(CtapError.ERR.LIMIT_EXCEEDED)
++                raise ApduError(APDU.WRONG_DATA)
++            await self.write_ctaphid_response(cid, rsp_cmd, resp_bytes)
++        except CtapError as err:
++            self.log.getChild('ctaphid').info(
++                'handle_ctaphid_%s(cid=%#08x) err=%r',
++                ctaphid, cid, err, exc_info=True)
++            if protocol == "fido2":
++                await self.write_ctaphid_response(
++                    cid, CTAPHID.CBOR, int_to_bytes(err.code))
++            else:
++                await self.write_ctaphid_response(
++                    cid, CTAPHID.MSG, int_to_bytes(APDU.USE_NOT_SATISFIED))
+         except ApduError as err:
+             self.log.getChild('ctaphid').info(
+                 'handle_ctaphid_%s(cid=%#08x) err=%r',
+                 ctaphid, cid, err, exc_info=True)
+-            await self.write_ctaphid_response(
+-                cid, CTAPHID.MSG, int_to_bytes(err.code))
++            if protocol == "fido2":
++                await self.write_ctaphid_response(
++                    cid, CTAPHID.CBOR, int_to_bytes(CtapError.ERR.OPERATION_DENIED))
++            else:
++                await self.write_ctaphid_response(
++                    cid, CTAPHID.MSG, int_to_bytes(err.code))
+ 
+     # 11.2.9.1.1 MSG
+     async def handle_ctaphid_msg(self, cid, untrusted_cmd):
+diff --git a/qubesctap/client/qctap_proxy.py b/qubesctap/client/qctap_proxy.py
+index a3c7d56..44e08e3 100644
+--- a/qubesctap/client/qctap_proxy.py
++++ b/qubesctap/client/qctap_proxy.py
+@@ -31,6 +31,7 @@ import platform
+ from types import FrameType
+ from typing import Optional, Callable
+ 
++from fido2.ctap import CtapError
+ from fido2.ctap1 import APDU, ApduError, RegistrationData, SignatureData
+ from fido2.ctap2 import AssertionResponse, AttestationResponse
+ from fido2.ctap2.pin import ClientPin
+@@ -167,16 +168,22 @@ class CTAPHIDQrexecDevice(hidemu.CTAPHIDDevice):
+     async def handle_fido2_get_assertion(self, cbor):
+         self.log.getChild('ctap').debug('handle_fido2_get_assertion()')
+         self.log.getChild('ctap').debug('%s', str(list(cbor.qrexec_args)))
++        last_no_cred = None
+         for qrexec_arg in cbor.qrexec_args:
+             # pylint: disable=broad-except
+             try:
+                 response = await self.qrexec_transaction(
+                     cbor, rpcname=f'u2f.Authenticate+{qrexec_arg}')
+-                return CborResponseWrapper.from_bytes(
++                wrapped = CborResponseWrapper.from_bytes(
+                     response, expected_type=AssertionResponse)
++                data = getattr(wrapped, "data", None)
++                if isinstance(data, CtapError) and data.code == CtapError.ERR.NO_CREDENTIALS:
++                    last_no_cred = wrapped
++                    continue
++                return wrapped
+             except Exception as err:
+                 self.log.getChild('ctap').error('%s', str(err))
+-        return CborResponseWrapper(None)
++        return last_no_cred if last_no_cred is not None else CborResponseWrapper(None)
+ 
+ 
+     async def handle_u2f_register(self, apdu):
+diff --git a/qubesctap/client/uhid.py b/qubesctap/client/uhid.py
+index 53c688f..13be061 100644
+--- a/qubesctap/client/uhid.py
++++ b/qubesctap/client/uhid.py
+@@ -491,10 +491,12 @@ class UHIDDevice:
+ 
+     def handle_hid_get_report(self, event):
+         self.log.getChild('uhid').debug('handle_hid_get_report()')
++        report_id = event.get_report.id if hasattr(event, 'get_report') else event.id
+         asyncio.create_task(self.write_uhid_req(
+-            UHID.GET_REPORT_REPLY, id=event.id, err=errno.EIO))
++            UHID.GET_REPORT_REPLY, id=report_id, err=errno.EIO))
+ 
+     def handle_hid_set_report(self, event):
+         self.log.getChild('uhid').debug('handle_hid_set_report()')
++        report_id = event.set_report.id if hasattr(event, 'set_report') else event.id
+         asyncio.create_task(self.write_uhid_req(
+-            UHID.SET_REPORT_REPLY, id=event.id, err=errno.EIO))
++            UHID.SET_REPORT_REPLY, id=report_id, err=errno.EIO))
+diff --git a/qubesctap/ctap2.py b/qubesctap/ctap2.py
+index 6e182a5..c4ca42f 100644
+--- a/qubesctap/ctap2.py
++++ b/qubesctap/ctap2.py
+@@ -414,6 +414,17 @@ class GetAssertion(Ctap2Request):
+     pin_uv_auth_param: Optional[bytes]
+     pin_uv_auth_protocol: Optional[int]
+ 
++    def __post_init__(self) -> None:
++        super().__post_init__()
++        if not isinstance(self.rp_id, str) or not isinstance(self.client_data_hash, bytes):
++            raise ValueError("Invalid GetAssertion rp_id or client_data_hash")
++        if self.allow_list is not None:
++            if not isinstance(self.allow_list, list):
++                raise ValueError("GetAssertion.allow_list must be a list")
++            for cred in self.allow_list:
++                if not isinstance(cred, Mapping) or not isinstance(cred.get("id"), bytes):
++                    raise ValueError("Invalid credential descriptor in GetAssertion.allow_list")
++
+     def execute(self, ctap: Ctap2) -> AssertionResponse:
+         """
+         Executes a get assertion request to the specified CTAP device
+diff --git a/qubesctap/protocol.py b/qubesctap/protocol.py
+index 2ab66bf..38611ce 100644
+--- a/qubesctap/protocol.py
++++ b/qubesctap/protocol.py
+@@ -222,6 +222,8 @@ class RequestWrapper(CommunicatWrapper, ABC):
+         if isinstance(self.data, InvalidRequest):
+             code = int.from_bytes(self.data.return_code, "big")
+             if protocol == "fido2":
++                if code > 0xFF:
++                    code = int(CtapError.ERR.INVALID_COMMAND)
+                 err: Union[CtapError, ApduError] = CtapError(code)
+             elif protocol == "u2f":
+                 err = ApduError(code)
+@@ -561,8 +563,8 @@ class CborRequestWrapper(RequestWrapper):
+             logging.getLogger('ctap').debug("Execute CTAP2 request")
+         except (ValueError, CtapError):
+             logging.getLogger('ctap').warning(
+-                "Device do not support CTAP2, trying execute CTAP1 request")
+-            return ApduResponseWrapper(ApduError(APDU.WRONG_DATA))
++                "Device does not support CTAP2")
++            return CborResponseWrapper(CtapError(CtapError.ERR.INVALID_COMMAND))
+         # pylint: disable=broad-except
+         try:
+             response = self.data.execute(ctap)
+diff --git a/qubesctap/sys_usb/mux.py b/qubesctap/sys_usb/mux.py
+index 897f51d..92ec6e6 100644
+--- a/qubesctap/sys_usb/mux.py
++++ b/qubesctap/sys_usb/mux.py
+@@ -83,7 +83,10 @@ async def mux(request, stream=None, devices=None, timeout=const.DEVICE_TIMEOUT):
+         await asyncio.sleep(1)
+     else:
+         log.warning("timeout: no device detected")
+-        response = CborResponseWrapper(CtapError(CtapError.ERR.TIMEOUT))
++        if isinstance(request, ApduRequestWrapper):
++            response = ApduResponseWrapper(ApduError(APDU.USE_NOT_SATISFIED))
++        else:
++            response = CborResponseWrapper(CtapError(CtapError.ERR.TIMEOUT))
+ 
+     stream.write(bytes(response))
+     stream.close()
+-- 
+2.43.0
+

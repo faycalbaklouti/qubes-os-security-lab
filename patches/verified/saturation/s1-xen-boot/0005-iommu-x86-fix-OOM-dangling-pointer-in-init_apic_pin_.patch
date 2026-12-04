@@ -1,0 +1,69 @@
+From f49d1c40039dea168a6118da3f153f7d27188c17 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:05:46 +0000
+Subject: [PATCH 05/15] iommu/x86: fix OOM dangling pointer in
+ init_apic_pin_2_ir_idx() and NULL page_to_mfn()
+
+In init_apic_pin_2_ir_idx(), if _apic_pin_2_ir_idx fails to allocate
+while apic_pin_2_ir_idx succeeds, xfree(apic_pin_2_ir_idx) leaves the
+static apic_pin_2_ir_idx pointer non-NULL. A subsequent call (such as on
+the next DRHD in intel_iommu_enable_eim()) sees `apic_pin_2_ir_idx != NULL`
+and returns 0, leaving a dangling pointer used by IO-APIC remapping. Use
+XFREE(apic_pin_2_ir_idx).
+
+In intel_iommu_quarantine_init() and amd_iommu_quarantine_init(), if
+fill_qpt() fails with -ENOMEM before pgs[0] is allocated, calling
+page_to_mfn(pgs[0]) performs pointer subtraction on NULL. Only compute
+leaf_mfn when fill_qpt() succeeds.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/drivers/passthrough/amd/iommu_map.c | 3 ++-
+ xen/drivers/passthrough/vtd/intremap.c  | 2 +-
+ xen/drivers/passthrough/vtd/iommu.c     | 3 ++-
+ 3 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/xen/drivers/passthrough/amd/iommu_map.c b/xen/drivers/passthrough/amd/iommu_map.c
+index 1f0e4167..81095457 100644
+--- a/xen/drivers/passthrough/amd/iommu_map.c
++++ b/xen/drivers/passthrough/amd/iommu_map.c
+@@ -882,7 +882,8 @@ int cf_check amd_iommu_quarantine_init(struct pci_dev *pdev, bool scratch_page)
+         rc = fill_qpt(root, level - 1, pgs);
+         unmap_domain_page(root);
+ 
+-        pdev->arch.leaf_mfn = page_to_mfn(pgs[0]);
++        if ( !rc )
++            pdev->arch.leaf_mfn = page_to_mfn(pgs[0]);
+     }
+ 
+     page_list_move(&pdev->arch.pgtables_list, &hd->arch.pgtables.list);
+diff --git a/xen/drivers/passthrough/vtd/intremap.c b/xen/drivers/passthrough/vtd/intremap.c
+index 233db5cb..9ea7b719 100644
+--- a/xen/drivers/passthrough/vtd/intremap.c
++++ b/xen/drivers/passthrough/vtd/intremap.c
+@@ -75,7 +75,7 @@ static int init_apic_pin_2_ir_idx(void)
+     if ( (_apic_pin_2_ir_idx == NULL) || (apic_pin_2_ir_idx == NULL) )
+     {
+         xfree(_apic_pin_2_ir_idx);
+-        xfree(apic_pin_2_ir_idx);
++        XFREE(apic_pin_2_ir_idx);
+         return -ENOMEM;
+     }
+ 
+diff --git a/xen/drivers/passthrough/vtd/iommu.c b/xen/drivers/passthrough/vtd/iommu.c
+index 6427da38..9da42045 100644
+--- a/xen/drivers/passthrough/vtd/iommu.c
++++ b/xen/drivers/passthrough/vtd/iommu.c
+@@ -3248,7 +3248,8 @@ static int cf_check intel_iommu_quarantine_init(struct pci_dev *pdev,
+         rc = fill_qpt(root, level - 1, pgs);
+         unmap_vtd_domain_page(root);
+ 
+-        pdev->arch.leaf_mfn = page_to_mfn(pgs[0]);
++        if ( !rc )
++            pdev->arch.leaf_mfn = page_to_mfn(pgs[0]);
+     }
+ 
+     page_list_move(&pdev->arch.pgtables_list, &hd->arch.pgtables.list);
+-- 
+2.43.0
+

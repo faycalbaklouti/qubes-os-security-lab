@@ -1,0 +1,319 @@
+From 9b8d21d48c780d4fd8065c5462ac8ecb679381c7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:18:14 +0000
+Subject: [PATCH 1/5] ext/vm_config, ext/custom_persist: validate features on
+ pre-set
+
+Features.__setitem__() mutates the feature dictionary before firing
+domain-feature-set:*, so rejecting an invalid vm-config.* or
+custom-persist.* feature in domain-feature-set:* left the invalid
+entry stored in memory and persisted on the next app.save().
+
+Run the key and value checks in domain-feature-pre-set:* while
+retaining the checks in domain-feature-set:* for direct callers.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/ext/custom_persist.py | 11 +++++++++++
+ qubes/ext/vm_config.py      | 30 ++++++++++++++++++++++--------
+ 2 files changed, 33 insertions(+), 8 deletions(-)
+
+diff --git a/qubes/ext/custom_persist.py b/qubes/ext/custom_persist.py
+index 5f27fb7c..16807fd8 100644
+--- a/qubes/ext/custom_persist.py
++++ b/qubes/ext/custom_persist.py
+@@ -104,6 +104,17 @@ class CustomPersist(qubes.ext.Extension):
+                 self._check_value(value)
+                 self._write_db_value(feature, value, vm)
+ 
++    @qubes.ext.handler("domain-feature-pre-set:*")
++    def on_domain_feature_pre_set(
++        self, vm, event, feature, value, oldvalue=None
++    ):
++        """Validate custom-persist features before storing them"""
++        # pylint: disable=unused-argument
++        if not self._is_expected_feature(feature):
++            return
++        self._check_key(self._extract_key_from_feature(feature))
++        self._check_value(value)
++
+     @qubes.ext.handler("domain-feature-set:*")
+     def on_domain_feature_set(self, vm, event, feature, value, oldvalue=None):
+         """Inject persist keys in QubesDB in runtime"""
+diff --git a/qubes/ext/vm_config.py b/qubes/ext/vm_config.py
+index 1486dda6..a4baeb5d 100644
+--- a/qubes/ext/vm_config.py
++++ b/qubes/ext/vm_config.py
+@@ -42,14 +42,8 @@ class VMConfig(qubes.ext.Extension):
+ 
+             vm.untrusted_qdb.write("/vm-config/{}".format(config), str(value))
+ 
+-    @qubes.ext.handler("domain-feature-set:*")
+-    def on_domain_feature_set(self, vm, event, feature, value, oldvalue=None):
+-        """Update /vm-config/ QubesDB tree in runtime"""
+-        # pylint: disable=unused-argument
+-
+-        if not feature.startswith(PREFIX):
+-            return
+-        config = feature[len(PREFIX) :]
++    @staticmethod
++    def _validate_config_name(config):
+         # qubesdb keys are limited to 63 bytes, and "/vm-config/" is
+         # 11 bytes.  That leaves 52 for the config name.
+         if len(config) > 52:
+@@ -67,6 +61,26 @@ class VMConfig(qubes.ext.Extension):
+                 "Config name must start with an ASCII letter"
+             )
+ 
++    @qubes.ext.handler("domain-feature-pre-set:*")
++    def on_domain_feature_pre_set(
++        self, vm, event, feature, value, oldvalue=None
++    ):
++        """Validate /vm-config/ feature names before storing them"""
++        # pylint: disable=unused-argument
++        if not feature.startswith(PREFIX):
++            return
++        self._validate_config_name(feature[len(PREFIX) :])
++
++    @qubes.ext.handler("domain-feature-set:*")
++    def on_domain_feature_set(self, vm, event, feature, value, oldvalue=None):
++        """Update /vm-config/ QubesDB tree in runtime"""
++        # pylint: disable=unused-argument
++
++        if not feature.startswith(PREFIX):
++            return
++        config = feature[len(PREFIX) :]
++        self._validate_config_name(config)
++
+         if not vm.is_running():
+             return
+ 
+-- 
+2.43.0
+
+
+From 4a9955ef59d853dbe165dd6632d088a18be48eac Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:18:14 +0000
+Subject: [PATCH 2/5] devices, ext/pci: parse boolean PCI options strictly and
+ fix pre-assign/detach
+
+- Parse no-strict-reset and permissive options as booleans in pci.xml
+  and validate PCI options in device-pre-assign:pci and
+  device-pre-attach:pci so explicit false strings ('False', '0', 'no')
+  do not evaluate truthy and fail open.
+- Pass options={} when rendering libvirt/devices/pci.xml during live
+  PCI detach under StrictUndefined.
+- Fire device-pre-assign:<bus> before adding the assignment to
+  DeviceCollection._set so rejected assignments are not retained.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/devices.py                  |  4 ++--
+ qubes/ext/pci.py                  | 17 +++++++++++++++++
+ templates/libvirt/devices/pci.xml |  4 ++--
+ 3 files changed, 21 insertions(+), 4 deletions(-)
+
+diff --git a/qubes/devices.py b/qubes/devices.py
+index 578ac306..11bb956c 100644
+--- a/qubes/devices.py
++++ b/qubes/devices.py
+@@ -250,8 +250,6 @@ class DeviceCollection:
+         if not assignment.attach_automatically:
+             raise ValueError("Only auto-attachable devices can be assigned.")
+ 
+-        self._set.add(assignment)
+-
+         await self._vm.fire_event_async(
+             "device-pre-assign:" + self._bus,
+             pre_event=True,
+@@ -259,6 +257,8 @@ class DeviceCollection:
+             options=assignment.options,
+         )
+ 
++        self._set.add(assignment)
++
+         await self._vm.fire_event_async(
+             "device-assign:" + self._bus,
+             device=device,
+diff --git a/qubes/ext/pci.py b/qubes/ext/pci.py
+index bfcd1873..8b115a08 100644
+--- a/qubes/ext/pci.py
++++ b/qubes/ext/pci.py
+@@ -421,9 +421,25 @@ class PCIDeviceExtension(qubes.ext.Extension):
+                 libvirt_name=libvirt_name,
+             ), {}
+ 
++    @staticmethod
++    def _validate_pci_options(options):
++        for option, value in options.items():
++            if option in ("no-strict-reset", "permissive"):
++                qubes.property.bool(None, None, value)
++            else:
++                raise qubes.exc.QubesValueError(
++                    "Unsupported option {}".format(option)
++                )
++
++    @qubes.ext.handler("device-pre-assign:pci")
++    def on_device_pre_assign_pci(self, vm, event, device, options):
++        # pylint: disable=unused-argument
++        self._validate_pci_options(options)
++
+     @qubes.ext.handler("device-pre-attach:pci")
+     def on_device_pre_attached_pci(self, vm, event, device, options):
+         # pylint: disable=unused-argument
++        self._validate_pci_options(options)
+         sbdf = path_to_sbdf(device.port_id)
+         if sbdf is None or not os.path.exists(f"/sys/bus/pci/devices/{sbdf}"):
+             raise qubes.exc.QubesException(
+@@ -497,6 +513,7 @@ class PCIDeviceExtension(qubes.ext.Extension):
+                 vm.app.env.get_template("libvirt/devices/pci.xml").render(
+                     device=device,
+                     vm=vm,
++                    options={},
+                     power_mgmt=vm.app.domains[0].features.get(
+                         "suspend-s0ix", False
+                     ),
+diff --git a/templates/libvirt/devices/pci.xml b/templates/libvirt/devices/pci.xml
+index 160ec193..9884df85 100644
+--- a/templates/libvirt/devices/pci.xml
++++ b/templates/libvirt/devices/pci.xml
+@@ -1,10 +1,10 @@
+ <hostdev type="pci" managed="yes"
+-{% if options.get('no-strict-reset', False) %}
++{% if options.get('no-strict-reset', False) | string | lower in ('1', 'yes', 'true', 'on') %}
+  nostrictreset="yes"
+ {% endif %}
+ >
+     <source
+-{% if options.get('permissive', False) %}
++{% if options.get('permissive', False) | string | lower in ('1', 'yes', 'true', 'on') %}
+      writeFiltering="no"
+ {% endif %}
+ {% if power_mgmt %}
+-- 
+2.43.0
+
+
+From 90198f376e52af4b61130313df0444155bb97cd2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:18:14 +0000
+Subject: [PATCH 3/5] api: require 12 trailing hex digits in _uuid_regex
+
+_uuid_regex ended with [0-9a-f]*, allowing 41-byte inputs whose final
+segment contained non-hex ASCII characters to pass the regex check and
+raise an unhandled ValueError in uuid.UUID() instead of
+QubesVMInvalidUUIDError.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/api/__init__.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qubes/api/__init__.py b/qubes/api/__init__.py
+index d5facb34..d3060f54 100644
+--- a/qubes/api/__init__.py
++++ b/qubes/api/__init__.py
+@@ -97,7 +97,7 @@ def apply_filters(iterable, filters):
+ 
+ # This regex allows incorrect-length UUIDs,
+ # but there is an explicit length check to catch that.
+-_uuid_regex = re.compile(rb"\Auuid:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]*")
++_uuid_regex = re.compile(rb"\Auuid:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
+ 
+ 
+ def decode_vm(
+-- 
+2.43.0
+
+
+From dd8b73b9256f801e9f9a3d31a48c62eb40fe839a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:18:14 +0000
+Subject: [PATCH 4/5] device_protocol: handle None parent_device and match full
+ Port in subdevices
+
+Top-level devices have parent_device=None, which raised AttributeError
+when enumerating subdevices, and comparing only port_id could match an
+unrelated device class.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/device_protocol.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/device_protocol.py b/qubes/device_protocol.py
+index d744b0a6..f46200c2 100644
+--- a/qubes/device_protocol.py
++++ b/qubes/device_protocol.py
+@@ -1071,7 +1071,8 @@ class DeviceInfo(VirtualDevice):
+             dev
+             for devclass in self.backend_domain.devices.keys()
+             for dev in self.backend_domain.devices[devclass]
+-            if dev.parent_device.port.port_id == self.port_id
++            if dev.parent_device is not None
++            and dev.parent_device.port == self.port
+         ]
+ 
+     @property
+-- 
+2.43.0
+
+
+From b00772281754336bcf8bc94fa502f4477a458e75 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:18:14 +0000
+Subject: [PATCH 5/5] storage/lvm, storage/zfs: validate revision against
+ self.revisions in revert()
+
+Ensure ThinVolume.revert() and ZFSVolume.revert() reject unknown
+revision identifiers and raise StoragePoolException when no revisions
+exist.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/storage/lvm.py | 11 ++++++++++-
+ qubes/storage/zfs.py |  4 ++++
+ 2 files changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/storage/lvm.py b/qubes/storage/lvm.py
+index 5174cbd5..624a3c0e 100644
+--- a/qubes/storage/lvm.py
++++ b/qubes/storage/lvm.py
+@@ -695,8 +695,17 @@ class ThinVolume(qubes.storage.Volume):
+                 )
+             )
+         self.abort_if_import_in_progress()
++        revisions = self.revisions
++        if not revisions:
++            raise qubes.exc.StoragePoolException(
++                "Cannot revert volume {} with no revisions".format(self.vid)
++            )
+         if revision is None:
+-            revision = max(self.revisions.items(), key=_revision_sort_key)[0]
++            revision = max(revisions.items(), key=_revision_sort_key)[0]
++        elif revision not in revisions:
++            raise qubes.exc.StoragePoolException(
++                "Volume {!s} has no revision {!r}".format(self, revision)
++            )
+         old_path = "/dev/" + self.vid + "-" + revision
+         if not os.path.exists(old_path):
+             msg = "Volume {!s} has no {!s}".format(self, old_path)
+diff --git a/qubes/storage/zfs.py b/qubes/storage/zfs.py
+index 1ee07ef2..f9be2749 100644
+--- a/qubes/storage/zfs.py
++++ b/qubes/storage/zfs.py
+@@ -2846,6 +2846,10 @@ class ZFSVolume(qubes.storage.Volume):
+             raise qubes.exc.StoragePoolException(norevs)
+         if revision is None:
+             snap, _ = self.latest_revision
++        elif revision not in snaps:
++            raise qubes.exc.StoragePoolException(
++                "Volume %s has no revision %r" % (self.volume, revision)
++            )
+         else:
+             snap = revision
+         snapobj = VolumeSnapshot.make(self.volume, snap)
+-- 
+2.43.0
+

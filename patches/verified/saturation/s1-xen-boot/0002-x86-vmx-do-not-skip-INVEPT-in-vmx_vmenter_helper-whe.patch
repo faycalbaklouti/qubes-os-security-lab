@@ -1,0 +1,107 @@
+From 5a26e6b4fe6aa0550eb4f2ea01131be144574257 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:05:46 +0000
+Subject: [PATCH 02/15] x86/vmx: do not skip INVEPT in vmx_vmenter_helper()
+ when VPID is disabled
+
+Commit 8eb223559992 moved EPT invalidation into vmx_vmenter_helper()
+after the `!cpu_has_vmx_vpid` early jump to `out:`. When VPID is
+disabled on the Xen command line (`vpid=0`) or unavailable while EPT is
+enabled, `goto out` skips `ept->invalidate` processing and `__invept()`
+entirely.
+
+Per Intel SDM Vol. 3C 29.3.3.1, VM entry and VM exit with VPID=0
+invalidate linear and combined mappings associated with VPID 0000H, not
+guest-physical EPTP-tagged EPT paging-structure caches, which still
+require INVEPT. Guard only the VPID ASID management block with
+`if ( cpu_has_vmx_vpid )` so HAP EPT invalidations still run.
+
+Fixes: 8eb223559992 ("x86/ept: limit calls to memory_type_changed() / invalidate EPT via VMENTER")
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/hvm/vmx/vmx.c | 57 +++++++++++++++++++-------------------
+ 1 file changed, 28 insertions(+), 29 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/vmx/vmx.c b/xen/arch/x86/hvm/vmx/vmx.c
+index b4e61e02..2428473a 100644
+--- a/xen/arch/x86/hvm/vmx/vmx.c
++++ b/xen/arch/x86/hvm/vmx/vmx.c
+@@ -4834,38 +4834,39 @@ bool asmlinkage vmx_vmenter_helper(const struct cpu_user_regs *regs)
+     if ( curr->domain->arch.hvm.pi_ops.vcpu_block )
+         vmx_pi_do_resume(curr);
+ 
+-    if ( !cpu_has_vmx_vpid )
+-        goto out;
+-    if ( nestedhvm_vcpu_in_guestmode(curr) )
+-        p_asid = &vcpu_nestedhvm(curr).nv_n2asid;
+-    else
+-        p_asid = &curr->arch.hvm.n1asid;
++    if ( cpu_has_vmx_vpid )
++    {
++        if ( nestedhvm_vcpu_in_guestmode(curr) )
++            p_asid = &vcpu_nestedhvm(curr).nv_n2asid;
++        else
++            p_asid = &curr->arch.hvm.n1asid;
+ 
+-    old_asid = p_asid->asid;
+-    need_flush = hvm_asid_handle_vmenter(p_asid);
+-    new_asid = p_asid->asid;
++        old_asid = p_asid->asid;
++        need_flush = hvm_asid_handle_vmenter(p_asid);
++        new_asid = p_asid->asid;
+ 
+-    if ( unlikely(new_asid != old_asid) )
+-    {
+-        __vmwrite(VIRTUAL_PROCESSOR_ID, new_asid);
+-        if ( !old_asid && new_asid )
+-        {
+-            /* VPID was disabled: now enabled. */
+-            curr->arch.hvm.vmx.secondary_exec_control |=
+-                SECONDARY_EXEC_ENABLE_VPID;
+-            vmx_update_secondary_exec_control(curr);
+-        }
+-        else if ( old_asid && !new_asid )
++        if ( unlikely(new_asid != old_asid) )
+         {
+-            /* VPID was enabled: now disabled. */
+-            curr->arch.hvm.vmx.secondary_exec_control &=
+-                ~SECONDARY_EXEC_ENABLE_VPID;
+-            vmx_update_secondary_exec_control(curr);
++            __vmwrite(VIRTUAL_PROCESSOR_ID, new_asid);
++            if ( !old_asid && new_asid )
++            {
++                /* VPID was disabled: now enabled. */
++                curr->arch.hvm.vmx.secondary_exec_control |=
++                    SECONDARY_EXEC_ENABLE_VPID;
++                vmx_update_secondary_exec_control(curr);
++            }
++            else if ( old_asid && !new_asid )
++            {
++                /* VPID was enabled: now disabled. */
++                curr->arch.hvm.vmx.secondary_exec_control &=
++                    ~SECONDARY_EXEC_ENABLE_VPID;
++                vmx_update_secondary_exec_control(curr);
++            }
+         }
+-    }
+ 
+-    if ( unlikely(need_flush) )
+-        vpid_sync_all();
++        if ( unlikely(need_flush) )
++            vpid_sync_all();
++    }
+ 
+     if ( paging_mode_hap(curr->domain) )
+     {
+@@ -4906,8 +4907,6 @@ bool asmlinkage vmx_vmenter_helper(const struct cpu_user_regs *regs)
+             __invept(inv == 1 ? INVEPT_SINGLE_CONTEXT : INVEPT_ALL_CONTEXT,
+                      inv == 1 ? single->eptp          : 0);
+     }
+-
+- out:
+     if ( unlikely(curr->arch.hvm.vmx.lbr_flags & LBR_FIXUP_MASK) )
+         lbr_fixup();
+ 
+-- 
+2.43.0
+

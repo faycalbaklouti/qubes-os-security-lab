@@ -1,0 +1,101 @@
+From 04435f9434105a622c5968973f75326ea3b511d6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:49:40 +0000
+Subject: [PATCH] builder-rpm: enforce locale-safe rpmkeys verification, safe
+ SRPM extract, and HTTPS
+
+- Use LC_ALL=C and _pkgverify_level=all in verifyPackages(),
+  get_sources_from_srpm, and Makefile.rpmbuilder so RPM 4.14+ 'digests
+  signatures OK' output is checked deterministically across locales.
+- Reject path separators or '..' in get_sources_from_srpm target filenames.
+- Use https:// for the Google Chrome repository baseurl.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ Makefile.rpmbuilder                    |  2 +-
+ scripts/get_sources_from_srpm          | 11 +++++++++--
+ template_rpm/add_3rd_party_software.sh |  2 +-
+ template_rpm/distribution.sh           | 10 +++-------
+ 4 files changed, 14 insertions(+), 11 deletions(-)
+
+diff --git a/Makefile.rpmbuilder b/Makefile.rpmbuilder
+index 80f30b0..b7f05bf 100644
+--- a/Makefile.rpmbuilder
++++ b/Makefile.rpmbuilder
+@@ -221,7 +221,7 @@ else
+ 		if [ "$${pkg##*.}" = "buildinfo" ]; then \
+ 			$(RPM_PLUGIN_DIR)scripts/update-rpmbuildinfo "$$pkg" | $(BUILDINFO_SIGN_CMD) > "$$pkg".tmp && \
+ 			mv -f "$$pkg".tmp "$$pkg"; \
+-		elif [ "$$(rpmkeys --checksig -- "$$pkg")" != "$$pkg: digests signatures OK" ]; then \
++		elif [ "$$(LC_ALL=C rpmkeys --checksig -- "$$pkg")" != "$$pkg: digests signatures OK" ]; then \
+ 			setsid -w rpmsign $(RPMSIGN_OPTS) --addsign $(and $(filter fc25,$(DIST)),--rpmv3) -- "$$pkg" </dev/null || exit 1; \
+ 		fi; \
+ 	done
+diff --git a/scripts/get_sources_from_srpm b/scripts/get_sources_from_srpm
+index 8b27788..3ffcdaf 100755
+--- a/scripts/get_sources_from_srpm
++++ b/scripts/get_sources_from_srpm
+@@ -54,13 +54,20 @@ if [ "$src_file" != "" ] && [ "$releasever" != "" ]; then
+     mkdir -p "$tmpdir/rpmdb"
+     key="$builderdir/keys/RPM-GPG-KEY-fedora-$releasever-primary"
+     rpmkeys --dbpath="$tmpdir/rpmdb" --import "$key"
+-    { rpmkeys --dbpath="$tmpdir/rpmdb" --checksig "$tmpdir/$src_rpm.UNTRUSTED" | grep -q 'signatures OK' ; } || { errecho "Failed to check signature"; exit 1; }
++    sig_out="$(LC_ALL=C rpmkeys --define '_pkgverify_level all' --define '_pkgverify_flags 0x0' --dbpath="$tmpdir/rpmdb" --checksig - < "$tmpdir/$src_rpm.UNTRUSTED")" || { errecho "Failed to check signature"; exit 1; }
++    [[ "$sig_out" == "-: digests signatures OK" ]] || { errecho "Failed to check signature"; exit 1; }
+     mv "$tmpdir/$src_rpm.UNTRUSTED" "$tmpdir/$src_rpm"
+ 
+     # get sources
+     for src in $src_file
+     do
++        case "$src" in
++            ""|"."|".."|*/*)
++                errecho "Invalid source file name: $src"
++                exit 1
++                ;;
++        esac
+         # shellcheck disable=2094
+-        rpm2cpio "$tmpdir/$src_rpm" | cpio --quiet -i --to-stdout "$src" > "$src"
++        rpm2cpio "$tmpdir/$src_rpm" | cpio --quiet -i --to-stdout "$src" > "$localdir/$src"
+     done
+ fi
+diff --git a/template_rpm/add_3rd_party_software.sh b/template_rpm/add_3rd_party_software.sh
+index a38eaee..b70ca66 100755
+--- a/template_rpm/add_3rd_party_software.sh
++++ b/template_rpm/add_3rd_party_software.sh
+@@ -38,7 +38,7 @@ install -m 0644 "${TEMPLATE_CONTENT_DIR}/3rd_party_software/google-linux_signing
+ cat << EOF > "${INSTALL_DIR}/etc/yum.repos.d/google-chrome.repo"
+ [google-chrome]
+ name=google-chrome - \$basearch
+-baseurl=http://dl.google.com/linux/chrome/rpm/stable/\$basearch
++baseurl=https://dl.google.com/linux/chrome/rpm/stable/\$basearch
+ enabled=1
+ gpgcheck=1
+ gpgkey=file:///etc/pki/rpm-gpg/google-linux_signing_key.pub
+diff --git a/template_rpm/distribution.sh b/template_rpm/distribution.sh
+index 9916390..cf758dc 100644
+--- a/template_rpm/distribution.sh
++++ b/template_rpm/distribution.sh
+@@ -228,17 +228,13 @@ function yumUpdate() {
+ # Verify RPM packages
+ # ==============================================================================
+ function verifyPackages() {
++    local rpm_opts=('--define=_pkgverify_level all' '--define=_pkgverify_flags 0x0')
+     for file in "$@"; do
+-        result=$(rpm --root="${INSTALL_DIR}" --checksig "${file}") || {
++        result=$(LC_ALL=C rpmkeys "${rpm_opts[@]}" --root="${INSTALL_DIR}" --checksig - < "${file}") || {
+             echo "Filename: ${file} failed verification.  Exiting!"
+             exit 1
+         }
+-        result_status="${result##*:}"
+-        echo "${result_status}" | grep -q 'PGP' && {
+-            echo "Filename: ${file} contains an invalid PGP signature.  Exiting!"
+-            exit 1
+-        }
+-        echo "${result_status}" | grep -q 'pgp' || {
++        [[ "${result}" == "-: digests signatures OK" ]] || {
+             echo "Filename: ${file} is not signed.  Exiting!"
+             exit 1
+         }
+-- 
+2.43.0
+

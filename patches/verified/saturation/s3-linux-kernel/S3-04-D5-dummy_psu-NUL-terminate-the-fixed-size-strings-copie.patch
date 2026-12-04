@@ -1,0 +1,70 @@
+From 38e78d06484a9cac0262789019314991543ba011 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:42:31 +0000
+Subject: [PATCH 6/6] dummy_psu: NUL-terminate the fixed-size strings copied
+ from userspace
+
+The ioctls copy MAX_KEYLENGTH-byte strings from userspace and use them
+as C strings without making sure they are terminated. An unterminated
+property name is printed with %s by the "Unknown property" error path,
+which then reads past the end of the on-stack ioctl buffer into the
+kernel log, and an unterminated 256-byte value makes strscpy() write a
+non-NUL byte into the last byte of the destination before it
+terminates it, while sysfs readers may print that buffer concurrently.
+
+Terminate every fixed-size string right after copy_from_user().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ dummy_psu.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/module/dummy_psu.c b/module/dummy_psu.c
+index adb1faf..cd40436 100644
+--- a/module/dummy_psu.c
++++ b/module/dummy_psu.c
+@@ -505,6 +505,8 @@ static long dummy_psu_ioctl_locked(struct file *filep, unsigned int cmd,
+ 		if (copy_from_user(&psu_spec, (void __user *)arg,
+ 				   sizeof(struct ioctl_psu)) != 0)
+ 			return -EFAULT;
++		psu_spec.dev_type[MAX_KEYLENGTH - 1] = '\0';
++		psu_spec.dev_name[MAX_KEYLENGTH - 1] = '\0';
+ 
+ 		pobj = kzalloc(sizeof(struct psu), GFP_KERNEL);
+ 		if (!pobj) {
+@@ -532,6 +534,7 @@ static long dummy_psu_ioctl_locked(struct file *filep, unsigned int cmd,
+ 			if (copy_from_user(&psp, (void __user *)arg,
+ 					   sizeof(char[MAX_KEYLENGTH])) != 0)
+ 				return -EFAULT;
++			psp[MAX_KEYLENGTH - 1] = '\0';
+ 			parsed_psp = strtoenum(psp);
+ 			if ((parsed_psp >= MAX_PSU_PROPS) || (parsed_psp < 0)) {
+ 				pr_err("IOCTL_PSU_ADD_PSP: %d: Invalid property.\n",
+@@ -559,6 +562,7 @@ static long dummy_psu_ioctl_locked(struct file *filep, unsigned int cmd,
+ 			if (copy_from_user(&usbtype, (void __user *)arg,
+ 					   sizeof(char[MAX_KEYLENGTH])) != 0)
+ 				return -EFAULT;
++			usbtype[MAX_KEYLENGTH - 1] = '\0';
+ 			parsed_usbtype = strtoenum(usbtype);
+ 			if ((parsed_usbtype >= MAX_PSU_UBS_TYPES) ||
+ 			    (parsed_usbtype < 0)) {
+@@ -587,6 +591,7 @@ static long dummy_psu_ioctl_locked(struct file *filep, unsigned int cmd,
+ 			if (copy_from_user(&supplied_to, (void __user *)arg,
+ 					   sizeof(char[MAX_KEYLENGTH])) != 0)
+ 				return -EFAULT;
++			supplied_to[MAX_KEYLENGTH - 1] = '\0';
+ 			if (pobj->desc.type != POWER_SUPPLY_TYPE_MAINS) {
+ 				pr_err("IOCTL_PSU_ADD_SUPPLIED_TO: %s: Cannot supply PSU type other than ac.\n",
+ 				       pobj->dev_name);
+@@ -609,6 +614,8 @@ static long dummy_psu_ioctl_locked(struct file *filep, unsigned int cmd,
+ 					    &propval, (void __user *)arg,
+ 					    sizeof(struct ioctl_pspval)) != 0)
+ 					return -EFAULT;
++				propval.psp[MAX_KEYLENGTH - 1] = '\0';
++				propval.val[MAX_KEYLENGTH - 1] = '\0';
+ 				parsed_psp = strtoenum(propval.psp);
+ 				for (i = 0; i < pobj->num_properties; i++) {
+ 					if (parsed_psp == pobj->props[i]) {
+-- 
+2.43.0
+

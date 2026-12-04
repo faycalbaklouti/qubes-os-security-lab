@@ -1,0 +1,52 @@
+From 44e26dc820b45db5e256fd61a908d6b73b9a1811 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:29:11 +0000
+Subject: [PATCH] vchan: validate domain/port and clean up XenStore path in
+ libvchan_server_init
+
+- Reject negative or reserved peer domain IDs and negative ports in
+  libvchan_server_init(), matching libvchan_client_init_async().
+- Remove ctrl->xs_path from XenStore when xc_interface_open() fails after
+  libxenvchan_server_init(), matching libvchan_close().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ vchan/init.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/vchan/init.c b/vchan/init.c
+index 5d6fe69..cbc890c 100644
+--- a/vchan/init.c
++++ b/vchan/init.c
+@@ -46,6 +46,16 @@ static domid_t parse_domid(const char *ptr) {
+ 
+ libvchan_t *libvchan_server_init(int domain, int port, size_t read_min, size_t write_min) {
+     libvchan_t *ctrl;
++    struct xs_handle *xs;
++
++    if (domain < 0 || (unsigned)domain >= DOMID_FIRST_RESERVED) {
++        fprintf(stderr, "Invalid peer domain ID %d\n", domain);
++        return NULL;
++    }
++    if (port < 0) {
++        fprintf(stderr, "Invalid port %d\n", port);
++        return NULL;
++    }
+ 
+     ctrl = calloc(1, sizeof(*ctrl));
+     if (!ctrl)
+@@ -63,6 +73,11 @@ libvchan_t *libvchan_server_init(int domain, int port, size_t read_min, size_t w
+     return ctrl;
+ err_xc_open:
+     libxenvchan_close(ctrl->xenvchan);
++    xs = xs_open(0);
++    if (xs) {
++        xs_rm(xs, 0, ctrl->xs_path);
++        xs_close(xs);
++    }
+ err_server_init:
+     free(ctrl->xs_path);
+ err_asprintf:
+-- 
+2.43.0
+

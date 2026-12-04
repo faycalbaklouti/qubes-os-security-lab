@@ -1,0 +1,124 @@
+From ee8ff330901c6edc1750dc0272778ab0deab9740 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:50:22 +0000
+Subject: [PATCH] Fix out-of-bounds read in TXT ACM processor ID list check
+
+The TrenchBoot TXT support (patches 1111-1119) bounds the SINIT ACM
+processor ID entries with the size of the list header (4 bytes) instead
+of the size of an entry (24 bytes), so grub_txt_acmod_match_platform()
+can read past the end of the ACM. Add 1120 with the fix, and 1121 to
+make GRUB_TXT_VERSION_PROD_FUSED unsigned so the code is clean under
+-fsanitize=shift.
+
+Only reachable with an ACM supplied through slaunch (or the BIOS SINIT
+region); no known security impact.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...rocessor-ID-entries-by-their-real-si.patch | 41 +++++++++++++++++++
+ ...GRUB_TXT_VERSION_PROD_FUSED-unsigned.patch | 31 ++++++++++++++
+ grub2.spec.in                                 |  2 +
+ 3 files changed, 74 insertions(+)
+ create mode 100644 1120-i386-txt-Bound-processor-ID-entries-by-their-real-si.patch
+ create mode 100644 1121-i386-txt-Make-GRUB_TXT_VERSION_PROD_FUSED-unsigned.patch
+
+diff --git a/1120-i386-txt-Bound-processor-ID-entries-by-their-real-si.patch b/1120-i386-txt-Bound-processor-ID-entries-by-their-real-si.patch
+new file mode 100644
+index 0000000..e28aec2
+--- /dev/null
++++ b/1120-i386-txt-Bound-processor-ID-entries-by-their-real-si.patch
+@@ -0,0 +1,41 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
++Date: Fri, 4 Dec 2026 13:50:07 +0000
++Subject: [PATCH 1120/1121] i386/txt: Bound processor ID entries by their real
++ size
++
++get_acmod_processor_list() checks that the processor ID entries fit in
++the ACM using sizeof(*proc_id_list), the 4-byte list header, instead of
++sizeof(struct grub_txt_acm_processor_id), the 24-byte entry. An ACM
++whose list is near the end of the module therefore passes the check
++while grub_txt_acmod_match_platform() reads up to 20 bytes per entry
++past the end of the module.
++
++Use the entry size, as get_acmod_chipset_list() already does.
++
++Only an ACM file supplied to the slaunch_module command (or the BIOS
++SINIT region) reaches this code, and whoever can supply that file can
++also replace GRUB, so there is no known security impact.
++
++Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
++---
++ grub-core/loader/i386/txt/acmod.c | 3 ++-
++ 1 file changed, 2 insertions(+), 1 deletion(-)
++
++diff --git a/grub-core/loader/i386/txt/acmod.c b/grub-core/loader/i386/txt/acmod.c
++index 6a8338a..2441a4c 100644
++--- a/grub-core/loader/i386/txt/acmod.c
+++++ b/grub-core/loader/i386/txt/acmod.c
++@@ -233,7 +233,8 @@ get_acmod_processor_list (struct grub_txt_acm_header* hdr)
++   /* Overflows were checked by fits_in_acm() */
++   id_entries_off = info_table->processor_id_list + sizeof(*proc_id_list);
++ 
++-  if ( n_fit_in_acm ( hdr, id_entries_off, sizeof(*proc_id_list),
+++  if ( n_fit_in_acm ( hdr, id_entries_off,
+++		     sizeof(struct grub_txt_acm_processor_id),
++ 		     proc_id_list->count ) == NULL )
++     {
++       grub_error (GRUB_ERR_OUT_OF_RANGE, N_("ACM processor ID entries out of bounds"));
++-- 
++2.43.0
++
+diff --git a/1121-i386-txt-Make-GRUB_TXT_VERSION_PROD_FUSED-unsigned.patch b/1121-i386-txt-Make-GRUB_TXT_VERSION_PROD_FUSED-unsigned.patch
+new file mode 100644
+index 0000000..c8478bc
+--- /dev/null
++++ b/1121-i386-txt-Make-GRUB_TXT_VERSION_PROD_FUSED-unsigned.patch
+@@ -0,0 +1,31 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
++Date: Fri, 4 Dec 2026 13:50:07 +0000
++Subject: [PATCH 1121/1121] i386/txt: Make GRUB_TXT_VERSION_PROD_FUSED unsigned
++
++(1<<31) shifts into the sign bit of an int. GCC gives it the expected
++value, but -fsanitize=shift reports it each time
++grub_txt_acmod_match_platform() tests the TXT version register. Use
++(1U<<31). No change in behaviour.
++
++Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
++---
++ include/grub/i386/txt.h | 2 +-
++ 1 file changed, 1 insertion(+), 1 deletion(-)
++
++diff --git a/include/grub/i386/txt.h b/include/grub/i386/txt.h
++index c3dde57..7e4288c 100644
++--- a/include/grub/i386/txt.h
+++++ b/include/grub/i386/txt.h
++@@ -217,7 +217,7 @@ union grub_txt_didvid
++   };
++ } GRUB_PACKED;
++ 
++-#define GRUB_TXT_VERSION_PROD_FUSED	(1<<31)
+++#define GRUB_TXT_VERSION_PROD_FUSED	(1U<<31)
++ 
++ /* Appendix C Intel TXT Heap Memory */
++ 
++-- 
++2.43.0
++
+diff --git a/grub2.spec.in b/grub2.spec.in
+index bf5d404..6751161 100644
+--- a/grub2.spec.in
++++ b/grub2.spec.in
+@@ -806,6 +806,8 @@ Patch1116: 1116-i386-txt-switch-to-using-Secure-Launch-Resource-Tabl.patch
+ Patch1117: 1117-i386-slaunch-Add-secure-launch-framework-and-command.patch
+ Patch1118: 1118-multiboot-make-GRUB_MULTIBOOT-make_mbi-return-MBI-s-.patch
+ Patch1119: 1119-multiboot2-Implement-TXT-slaunch-support.patch
++Patch1120: 1120-i386-txt-Bound-processor-ID-entries-by-their-real-si.patch
++Patch1121: 1121-i386-txt-Make-GRUB_TXT_VERSION_PROD_FUSED-unsigned.patch
+ 
+ BuildRequires:	autoconf
+ BuildRequires:	automake
+-- 
+2.43.0
+

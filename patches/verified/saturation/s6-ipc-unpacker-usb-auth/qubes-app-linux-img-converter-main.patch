@@ -1,0 +1,126 @@
+From cb4c8d73b98c55c738a386b4e5cdd6e707cbd9f2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:50:33 +0000
+Subject: [PATCH] qvm-convert-img*: pass '--' for hyphenated filenames,
+ propagate errors, and drop bashism
+
+- Pass '--' before filenames in qvm-convert-img, qvm-convert-img.gnome, and
+  qvm-convert-img-gnome (and to mv -f --) so image filenames starting with
+  '-' are not parsed as options by qimg-convert-client or mv.
+- Propagate converter exit status in qvm-convert-img.gnome and
+  qvm-convert-img-gnome instead of masking failures behind 'zenity --auto-close'
+  pipeline exit code 0.
+- Replace non-POSIX '[[ $# -eq 1 ]]' bashism in #!/bin/sh script
+  qvm-convert-img-gnome.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qvm-convert-img       |  6 +++---
+ qvm-convert-img-gnome | 29 ++++++++++++++++++++++-------
+ qvm-convert-img.gnome | 29 +++++++++++++++++++++--------
+ 3 files changed, 46 insertions(+), 18 deletions(-)
+
+diff --git a/qvm-convert-img b/qvm-convert-img
+index c0aa8a3..53cd291 100755
+--- a/qvm-convert-img
++++ b/qvm-convert-img
+@@ -3,14 +3,14 @@
+ set -e
+ 
+ if [ $# -ne 2 ] ; then
+-        echo usage: $0 '<img to convert> <location converted file>'
++        echo "usage: $0 <img to convert> <location converted file>" >&2
+         exit 1
+ fi
+ 
+ if [ ! -f "$1" ] ; then
+-        echo "image file does not exists: $1"
++        echo "image file does not exists: $1" >&2
+         exit 1
+ fi
+ 
+ exec /usr/lib/qubes/qrexec-client-vm '@dispvm' qubes.GetImageRGBA \
+-	/usr/lib/qubes/qimg-convert-client "$@"
++	/usr/lib/qubes/qimg-convert-client -- "$@"
+diff --git a/qvm-convert-img-gnome b/qvm-convert-img-gnome
+index 5c622c8..8c86b03 100755
+--- a/qvm-convert-img-gnome
++++ b/qvm-convert-img-gnome
+@@ -1,12 +1,27 @@
+ #!/bin/sh
+ 
+-set -e
++set -eu
+ 
+-[[ $# -eq 1 ]]
++if [ $# -ne 1 ] || [ ! -f "$1" ]; then
++	exit 1
++fi
+ 
+-mv -f "${1}" "${1}-untrusted"
++mv -f -- "${1}" "${1}-untrusted"
+ 
+-exec /usr/lib/qubes/qrexec-client-vm '@dispvm' qubes.GetImageRGBA \
+-	/usr/libexec/qubes/qimg-convert-client --progress "${1}-untrusted" "${1}" \
+-| zenity --progress --text "Converting image using Disposable VM..." \
+-	--auto-close --auto-kill
++fifo_dir=$(mktemp -d)
++trap 'rm -rf -- "$fifo_dir"' EXIT
++fifo="$fifo_dir/progress"
++mkfifo -m 0600 "$fifo"
++
++/usr/lib/qubes/qrexec-client-vm '@dispvm' qubes.GetImageRGBA \
++	/usr/libexec/qubes/qimg-convert-client --progress -- "${1}-untrusted" "${1}" >"$fifo" &
++conv_pid=$!
++
++if ! zenity --progress --text "Converting image using Disposable VM..." \
++	--auto-close --auto-kill <"$fifo"; then
++	kill "$conv_pid" 2>/dev/null || true
++	wait "$conv_pid" 2>/dev/null || true
++	exit 1
++fi
++
++wait "$conv_pid"
+diff --git a/qvm-convert-img.gnome b/qvm-convert-img.gnome
+index f21a549..d180f89 100755
+--- a/qvm-convert-img.gnome
++++ b/qvm-convert-img.gnome
+@@ -1,14 +1,27 @@
+ #!/bin/sh
+ 
+-set -e
++set -eu
+ 
+-if  [ $# -ne 1 ] ; then
+-exit 1
++if [ $# -ne 1 ] || [ ! -f "$1" ]; then
++	exit 1
+ fi
+ 
+-mv -f "${1}" "${1}-untrusted"
++mv -f -- "${1}" "${1}-untrusted"
+ 
+-exec /usr/lib/qubes/qrexec-client-vm '@dispvm' qubes.GetImageRGBA \
+-	/usr/lib/qubes/qimg-convert-client "${1}-untrusted" "${1}" \
+-| zenity --progress --text "Converting image using Disposable VM..." \
+-	--auto-close --auto-kill
++fifo_dir=$(mktemp -d)
++trap 'rm -rf -- "$fifo_dir"' EXIT
++fifo="$fifo_dir/progress"
++mkfifo -m 0600 "$fifo"
++
++/usr/lib/qubes/qrexec-client-vm '@dispvm' qubes.GetImageRGBA \
++	/usr/lib/qubes/qimg-convert-client -- "${1}-untrusted" "${1}" >"$fifo" &
++conv_pid=$!
++
++if ! zenity --progress --text "Converting image using Disposable VM..." \
++	--auto-close --auto-kill <"$fifo"; then
++	kill "$conv_pid" 2>/dev/null || true
++	wait "$conv_pid" 2>/dev/null || true
++	exit 1
++fi
++
++wait "$conv_pid"
+-- 
+2.43.0
+

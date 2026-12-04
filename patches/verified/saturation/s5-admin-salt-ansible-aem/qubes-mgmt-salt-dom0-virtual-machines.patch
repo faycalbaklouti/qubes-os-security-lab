@@ -1,0 +1,108 @@
+From 99cffa91ec69dd7000901d44954982d2fe531276 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:35:07 +0000
+Subject: [PATCH] fix(sys-gui): quote shadow password hashes in pillars, lock
+ passwordless accounts, and fix top targets
+
+- Replace the empty-shadow MD5 '123456' fallback with '!' (locking the GUI-VM user when dom0 has no password set) and pass argv list to cmd.run getent shadow.
+
+- Quote password-hash in YAML so Salt's YAML loader does not turn '!' into '' (empty password) or fail pillar rendering on '!!', '*', or '!<hash>'.
+
+- Add sys-gui-vnc target to pillar/qvm/sys-gui-vnc.top so sys-gui-vnc receives dom0's password hash in /rw/config/rc.local as documented, and align qvm/sys-gui-gpu.top template pillar key.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ pillar/qvm/sys-gui-gpu.sls | 12 +++++++-----
+ pillar/qvm/sys-gui-vnc.sls | 12 +++++++-----
+ pillar/qvm/sys-gui-vnc.top |  2 ++
+ qvm/sys-gui-gpu.top        |  2 +-
+ 4 files changed, 17 insertions(+), 11 deletions(-)
+
+diff --git a/pillar/qvm/sys-gui-gpu.sls b/pillar/qvm/sys-gui-gpu.sls
+index 931399d..84374c8 100644
+--- a/pillar/qvm/sys-gui-gpu.sls
++++ b/pillar/qvm/sys-gui-gpu.sls
+@@ -2,14 +2,16 @@
+ # vim: set syntax=yaml ts=2 sw=2 sts=2 et :
+ 
+ # 'user' refers to the first dom0 user in 'qubes' group
+-{% set user = salt['group.info']('qubes').get('members')[0] %}
++{% set members = salt['group.info']('qubes').get('members', []) %}
++{% set user = members[0] if members else '' %}
+ # 'password_hash' is obtained from /etc/shadow with corresponding
+ # user set above.
+-{% set password_hash = salt['cmd.run']("getent shadow " + user).split(":")[1] %}
++{% set shadow_line = salt['cmd.run'](['getent', 'shadow', '--', user]) if user else '' %}
++{% set password_hash = shadow_line.split(':')[1] if ':' in shadow_line else '' %}
+ 
+-# Default password is set to '123456'
++# Keep account locked ('!') if dom0 user has no password hash set
+ {% if password_hash == '' %}
+-{% set password_hash = '$1$eByLDWM4$RgCTKI9aKAsNSbKopFSZ11' %}
++{% set password_hash = '!' %}
+ {% endif %}
+ 
+ qvm:
+@@ -18,4 +20,4 @@ qvm:
+         dummy-modules:
+             - psu
+     sys-gui-gpu-vm:
+-        password-hash: {{ password_hash }}
++        password-hash: '{{ password_hash | replace("'", "''") }}'
+diff --git a/pillar/qvm/sys-gui-vnc.sls b/pillar/qvm/sys-gui-vnc.sls
+index f7f741c..b25f873 100644
+--- a/pillar/qvm/sys-gui-vnc.sls
++++ b/pillar/qvm/sys-gui-vnc.sls
+@@ -2,14 +2,16 @@
+ # vim: set syntax=yaml ts=2 sw=2 sts=2 et :
+ 
+ # 'user' refers to the first dom0 user in 'qubes' group
+-{% set user = salt['group.info']('qubes').get('members')[0] %}
++{% set members = salt['group.info']('qubes').get('members', []) %}
++{% set user = members[0] if members else '' %}
+ # 'password_hash' is obtained from /etc/shadow with corresponding
+ # user set above.
+-{% set password_hash = salt['cmd.run']("getent shadow " + user).split(":")[1] %}
++{% set shadow_line = salt['cmd.run'](['getent', 'shadow', '--', user]) if user else '' %}
++{% set password_hash = shadow_line.split(':')[1] if ':' in shadow_line else '' %}
+ 
+-# Default password is set to '123456'
++# Keep account locked ('!') if dom0 user has no password hash set
+ {% if password_hash == '' %}
+-{% set password_hash = '$1$eByLDWM4$RgCTKI9aKAsNSbKopFSZ11' %}
++{% set password_hash = '!' %}
+ {% endif %}
+ 
+ qvm:
+@@ -18,4 +20,4 @@ qvm:
+         dummy-modules:
+             - psu
+     sys-gui-vnc-vm:
+-        password-hash: {{ password_hash }}
++        password-hash: '{{ password_hash | replace("'", "''") }}'
+diff --git a/pillar/qvm/sys-gui-vnc.top b/pillar/qvm/sys-gui-vnc.top
+index 3182640..98a0a75 100644
+--- a/pillar/qvm/sys-gui-vnc.top
++++ b/pillar/qvm/sys-gui-vnc.top
+@@ -5,3 +5,5 @@ base:
+   dom0:
+     - match: nodegroup
+     - qvm.sys-gui-vnc
++  sys-gui-vnc:
++    - qvm.sys-gui-vnc
+diff --git a/qvm/sys-gui-gpu.top b/qvm/sys-gui-gpu.top
+index 3a26c8e..02db27d 100644
+--- a/qvm/sys-gui-gpu.top
++++ b/qvm/sys-gui-gpu.top
+@@ -16,7 +16,7 @@ base:
+   dom0:
+     - match: nodegroup
+     - qvm.sys-gui-gpu
+-  {{ salt['pillar.get']('qvm:sys-gui:template', 'fedora-44-xfce') }}:
++  {{ salt['pillar.get']('qvm:sys-gui-gpu:template', 'fedora-44-xfce') }}:
+     - qvm.sys-gui-template
+   sys-gui-gpu:
+     - qvm.sys-gui-vm
+-- 
+2.43.0
+

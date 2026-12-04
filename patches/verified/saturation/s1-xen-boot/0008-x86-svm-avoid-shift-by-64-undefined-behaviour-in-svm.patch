@@ -1,0 +1,36 @@
+From e5d39527862d36bef64e1ceff46eeba32220b58d Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:05:46 +0000
+Subject: [PATCH 08/15] x86/svm: avoid shift-by-64 undefined behaviour in
+ svm_host_osvw_init()
+
+svm_host_osvw_reset() initializes osvw_length to 64. When online CPUs
+report MSR_AMD_OSVW_ID_LENGTH >= 64, osvw_length remains 64 and
+`(1ULL << osvw_length) - 1` triggers shift-by-64 undefined behaviour (on
+x86_64 masking the shift count to 0 and clearing all 64 bits of
+osvw_status).
+
+Only mask osvw_status when osvw_length < 64.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/hvm/svm/svm.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/xen/arch/x86/hvm/svm/svm.c b/xen/arch/x86/hvm/svm/svm.c
+index 988250db..c5eff4e4 100644
+--- a/xen/arch/x86/hvm/svm/svm.c
++++ b/xen/arch/x86/hvm/svm/svm.c
+@@ -1087,7 +1087,8 @@ static void svm_host_osvw_init(void)
+             osvw_length = len;
+ 
+         osvw_status |= status;
+-        osvw_status &= (1ULL << osvw_length) - 1;
++        if ( osvw_length < 64 )
++            osvw_status &= (1ULL << osvw_length) - 1;
+     }
+     else
+         osvw_length = osvw_status = 0;
+-- 
+2.43.0
+

@@ -1,0 +1,162 @@
+From 4e27e0f589d97cc080110586eb599e39ae2bd82c Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:09:36 +0000
+Subject: [PATCH 10/15] tools/libs/guest, xen/lz4: verify LZ4 output length and
+ fix match/unaligned UB
+
+In xc_try_lz4_decode(), `output = malloc(out_len)` is not zeroed and
+completion at `size == 0` never checks `(size_t)(outp - output) ==
+out_len` (unlike bzip2, lzma/xz, lzo1x, and zstd). A stream that
+decompresses to fewer bytes than the trailing 32-bit size field returns
+success while exposing `out_len - (outp - output)` bytes of
+uninitialized heap memory in `*blob`. Check `*psize` before subtracting
+4 and require `(size_t)(outp - output) == out_len`.
+
+In xen/common/lz4/decompress.c and defs.h, reject `src_len > INT_MAX`,
+avoid out-of-bounds pointer subtraction when `oend - op < COPYLENGTH` or
+`iend - ip < COPYLENGTH`, reject invalid `offset == 0` (`ref == cpy`)
+matches, and mark `U16_S`/`U32_S`/`U64_S` `__attribute__((packed))` so
+unaligned `A16`/`A32`/`A64`/`PUT4`/`PUT8` accesses do not invoke C
+alignment undefined behaviour.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ tools/libs/guest/xg_dom_decompress_lz4.c | 10 ++++--
+ xen/common/lz4/decompress.c              | 40 ++++++++++++++----------
+ xen/common/lz4/defs.h                    |  6 ++--
+ 3 files changed, 34 insertions(+), 22 deletions(-)
+
+diff --git a/tools/libs/guest/xg_dom_decompress_lz4.c b/tools/libs/guest/xg_dom_decompress_lz4.c
+index b26cce3e..459827af 100644
+--- a/tools/libs/guest/xg_dom_decompress_lz4.c
++++ b/tools/libs/guest/xg_dom_decompress_lz4.c
+@@ -36,14 +36,15 @@ int xc_try_lz4_decode(
+ {
+ 	int ret = -1;
+ 	unsigned char *inp = *blob, *output, *outp;
+-	ssize_t size = *psize - 4;
++	ssize_t size;
+ 	size_t out_len, dest_len, chunksize;
+ 	const char *msg;
+ 
+-	if (size < 4) {
++	if (*psize < 8 || *psize - 4 > SSIZE_MAX) {
+ 		msg = "input too small";
+ 		goto exit_0;
+ 	}
++	size = *psize - 4;
+ 
+ 	out_len = get_unaligned_le32(inp + size);
+ 	if (xc_dom_kernel_check_size(dom, out_len)) {
+@@ -99,6 +100,11 @@ int xc_try_lz4_decode(
+ 
+ 		if (size == 0)
+ 		{
++			if ( (size_t)(outp - output) != out_len )
++			{
++				msg = "decompressed size mismatch";
++				goto exit_2;
++			}
+ 			if ( xc_dom_register_external(dom, output, out_len) )
+ 			{
+ 				msg = "Error registering stream output";
+diff --git a/xen/common/lz4/decompress.c b/xen/common/lz4/decompress.c
+index 876906fa..110803ad 100644
+--- a/xen/common/lz4/decompress.c
++++ b/xen/common/lz4/decompress.c
+@@ -92,12 +92,14 @@ static int __init lz4_uncompress(const unsigned char *source, unsigned char *des
+ 		op = cpy;
+ 
+ 		/* get offset */
+-		LZ4_READ_LITTLEENDIAN_16(ref, cpy, ip);
+-		ip += 2;
++		{
++			size_t offset = get_unaligned_le16(ip);
+ 
+-		/* Error: offset create reference outside destination buffer */
+-		if (unlikely(ref < (BYTE *const) dest))
+-			goto _output_error;
++			ip += 2;
++			if (unlikely(!offset || offset > (size_t)(cpy - dest)))
++				goto _output_error;
++			ref = cpy - offset;
++		}
+ 
+ 		/* get matchlength */
+ 		length = token & ML_MASK;
+@@ -197,14 +199,14 @@ static int lz4_uncompress_unknownoutputsize(const unsigned char *source,
+ 			}
+ 		}
+ 		/* copy literals */
++		if (length > (size_t)(oend - op) ||
++			length > (size_t)(iend - ip))
++			goto _output_error;
+ 		cpy = op + length;
+-		if ((cpy > oend - COPYLENGTH) ||
+-			(ip + length > iend - COPYLENGTH)) {
++		if (((size_t)(oend - cpy) < COPYLENGTH) ||
++			((size_t)(iend - ip) - length < COPYLENGTH)) {
+ 
+-			if (cpy > oend)
+-				goto _output_error;/* writes beyond buffer */
+-
+-			if (ip + length != iend)
++			if ((size_t)(iend - ip) != length)
+ 				goto _output_error;/*
+ 						    * Error: LZ4 format requires
+ 						    * to consume all input
+@@ -214,17 +216,19 @@ static int lz4_uncompress_unknownoutputsize(const unsigned char *source,
+ 			op += length;
+ 			break;/* Necessarily EOF, due to parsing restrictions */
+ 		}
+-		if (unlikely((unsigned long)cpy < (unsigned long)op))
+-			goto _output_error;
+ 		LZ4_WILDCOPY(ip, op, cpy);
+ 		ip -= (op - cpy);
+ 		op = cpy;
+ 
+ 		/* get offset */
+-		LZ4_READ_LITTLEENDIAN_16(ref, cpy, ip);
+-		ip += 2;
+-		if (ref < (BYTE * const) dest)
+-			goto _output_error;
++		{
++			size_t offset = get_unaligned_le16(ip);
++
++			ip += 2;
++			if (unlikely(!offset || offset > (size_t)(cpy - dest)))
++				goto _output_error;
++			ref = cpy - offset;
++		}
+ 			/*
+ 			 * Error : offset creates reference
+ 			 * outside of destination buffer
+@@ -326,6 +330,8 @@ int lz4_decompress_unknownoutputsize(const unsigned char *src, size_t src_len,
+ 	int ret = -1;
+ 	int out_len = 0;
+ 
++	if (src_len > INT_MAX)
++		goto exit_0;
+ 	out_len = lz4_uncompress_unknownoutputsize(src, dest, src_len,
+ 					*dest_len);
+ 	if (out_len < 0)
+diff --git a/xen/common/lz4/defs.h b/xen/common/lz4/defs.h
+index ecfbf07f..a5ef8532 100644
+--- a/xen/common/lz4/defs.h
++++ b/xen/common/lz4/defs.h
+@@ -37,9 +37,9 @@ static inline u16 get_unaligned_le16(const void *p)
+  * Architecture-specific macros
+  */
+ #define BYTE	u8
+-typedef struct _U16_S { u16 v; } U16_S;
+-typedef struct _U32_S { u32 v; } U32_S;
+-typedef struct _U64_S { u64 v; } U64_S;
++typedef struct _U16_S { u16 v; } __attribute__((packed)) U16_S;
++typedef struct _U32_S { u32 v; } __attribute__((packed)) U32_S;
++typedef struct _U64_S { u64 v; } __attribute__((packed)) U64_S;
+ #if defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)		\
+ 	|| defined(CONFIG_ARM) && __LINUX_ARM_ARCH__ >= 6	\
+ 	&& defined(ARM_EFFICIENT_UNALIGNED_ACCESS)
+-- 
+2.43.0
+

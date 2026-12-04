@@ -1,0 +1,263 @@
+From 72066cc3be244dd79c755763cf4ac548542d277e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:40:21 +0000
+Subject: [PATCH] fix(usb): fix usb-export cleanup, sysfs/port validation,
+ prefix lookup, and cache rollback
+
+- Fix stray line-continuation backslash in src/usb-export cleanup() that
+  passed "qubesdb-write /qubes-usb-devices ''" as arguments to qubesdb-rm
+  instead of executing qubesdb-write, and remove $pidfile on exit.
+- Validate USB busids, domain names, and numeric vhci port IDs across
+  usb-export, qubes.USBDetach, usb-import, and usb-reset to reject path
+  traversal and port prefix collisions, and replace bashism [[ in sh script
+  usb-import.
+- Validate port_id and append trailing '/' in on_device_get_usb() so '1-1'
+  does not prefix-match '/qubes-usb-devices/1-10/desc'.
+- Fall back to DeviceInterface.unknown() when QubesDB interfaces contains
+  only delimiters (e.g. b':::'), and roll back devices_cache when
+  on_device_attach_usb() or on_device_detach_usb() fails.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qubes.USBDetach | 15 ++++++++++++++-
+ qubesusbproxy/core3ext.py | 23 +++++++++++++++++++----
+ src/usb-export            | 15 ++++++++++-----
+ src/usb-import            |  8 ++++----
+ src/usb-reset             | 14 +++++++++++---
+ 5 files changed, 58 insertions(+), 17 deletions(-)
+
+diff --git a/qubes-rpc/qubes.USBDetach b/qubes-rpc/qubes.USBDetach
+index 1c9e7cd..a9a6540 100644
+--- a/qubes-rpc/qubes.USBDetach
++++ b/qubes-rpc/qubes.USBDetach
+@@ -2,10 +2,18 @@
+ set -eu
+ 
+ read domain busid
++valid_busid() {
++    printf '%s\n' "$1" | grep -Eq '^[0-9]+-[0-9]+(\.[0-9]+)*$'
++}
++
+ if [ -z "$busid" ]; then
+     # when only one argument given, detach local device from whateved domain it
+     # was exported to
+     busid="$domain"
++    if ! valid_busid "$busid"; then
++        echo "Invalid USB busid: $busid" >&2
++        exit 1
++    fi
+     usbip_sockfd="/sys/bus/usb/devices/$busid/usbip_sockfd"
+     if [ -w "$usbip_sockfd" ]; then
+         echo -1 > "$usbip_sockfd"
+@@ -14,6 +22,10 @@ if [ -z "$busid" ]; then
+         exit 1
+     fi
+ else
++    if ! printf '%s\n' "$domain" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]*$' || ! valid_busid "$busid"; then
++        echo "Invalid domain or USB busid!" >&2
++        exit 1
++    fi
+     DEVPATH="/sys/devices/platform/vhci_hcd"
+     if [ -d "${DEVPATH}.0" ]; then
+         DEVPATH="${DEVPATH}.0"
+@@ -25,7 +37,8 @@ else
+         exit 1
+     fi
+     read -r port < "$statefile"
+-    if ! port_status=$(grep -- "^\\(hs\\|ss\\)\\? *$port" "$DEVPATH/status"); then
++    case "$port" in ""|*[!0-9]*) echo "Invalid USB port: $port" >&2; exit 1 ;; esac
++    if ! port_status=$(grep -- "^\\(hs\\|ss\\)\\? *$port " "$DEVPATH/status"); then
+         status=$?
+         echo "Failed to find USB port '$port'" >&2
+         exit "$status"
+diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
+index b3d5fff..c1c601f 100644
+--- a/qubesusbproxy/core3ext.py
++++ b/qubesusbproxy/core3ext.py
+@@ -234,13 +234,16 @@ class USBDevice(DeviceInfo):
+         )
+         if not untrusted_interfaces:
+             return result
+-        self._interfaces = result = [
++        parsed = [
+             DeviceInterface(
+                 self._sanitize(ifc, safe_chars=string.hexdigits), devclass="usb"
+             )
+             for ifc in untrusted_interfaces.split(b":")
+             if ifc
+         ]
++        if not parsed:
++            return result
++        self._interfaces = result = parsed
+         return result
+ 
+     def _load_desc_from_qubesdb(self) -> Dict[str, str]:
+@@ -643,9 +646,10 @@ class USBDeviceExtension(qubes.ext.Extension):
+         if not vm.is_running():
+             return
+ 
+-        if vm.untrusted_qdb.list(
+-            "/qubes-usb-devices/" + port_id.replace(".", "_")
+-        ):
++        qdb_ident = port_id.replace(".", "_")
++        if not usb_device_re.match(qdb_ident):
++            return
++        if vm.untrusted_qdb.list("/qubes-usb-devices/" + qdb_ident + "/"):
+             yield USBDevice(Port(vm, port_id, "usb"))
+ 
+     @staticmethod
+@@ -707,11 +711,15 @@ class USBDeviceExtension(qubes.ext.Extension):
+ 
+         # update the cache before the call, to avoid sending duplicated events
+         # (one on qubesdb watch and the other by the caller of this method)
++        prev_cached = self.devices_cache[device.backend_domain.name].get(
++            device.port_id
++        )
+         self.devices_cache[device.backend_domain.name][device.port_id] = vm
+ 
+         # set qrexec policy to allow this device
+         policy_line = f"{name} {device.backend_domain.name} allow,user=root\n"
+         modify_qrexec_policy(f"qubes.USB+{device.port_id}", policy_line, True)
++        attach_ok = False
+         try:
+             # and actual attach
+             try:
+@@ -722,6 +730,7 @@ class USBDeviceExtension(qubes.ext.Extension):
+                     f"{device.port_id}\n".encode(),
+                     **extra_kwargs,
+                 )
++                attach_ok = True
+             except subprocess.CalledProcessError as e:
+                 # pylint: disable=raise-missing-from
+                 if e.returncode == 127:
+@@ -733,6 +742,10 @@ class USBDeviceExtension(qubes.ext.Extension):
+                     f" {sanitize_stderr_for_log(e.stderr)}"
+                 )
+         finally:
++            if not attach_ok:
++                self.devices_cache[device.backend_domain.name][
++                    device.port_id
++                ] = prev_cached
+             modify_qrexec_policy(
+                 f"qubes.USB+{device.port_id}", policy_line, False
+             )
+@@ -754,6 +767,7 @@ class USBDeviceExtension(qubes.ext.Extension):
+         # update the cache before the call, to avoid sending duplicated events
+         # (one on qubesdb watch and the other by the caller of this method)
+         backend = attached.backend_domain
++        prev_cached = self.devices_cache[backend.name].get(attached.port_id)
+         self.devices_cache[backend.name][attached.port_id] = None
+ 
+         try:
+@@ -763,6 +777,7 @@ class USBDeviceExtension(qubes.ext.Extension):
+                 input=f"{attached.port_id}\n".encode(),
+             )
+         except subprocess.CalledProcessError as e:
++            self.devices_cache[backend.name][attached.port_id] = prev_cached
+             # pylint: disable=raise-missing-from
+             raise QubesUSBException(
+                 f"Device detach failed: {sanitize_stderr_for_log(e.output)}"
+diff --git a/src/usb-export b/src/usb-export
+index ad2ab2b..03998cf 100755
+--- a/src/usb-export
++++ b/src/usb-export
+@@ -23,7 +23,7 @@ find_by_bus_dev () {
+     local devnum="$2"
+     local tmp_busnum tmp_devnum
+     for devpath in "$SYS_USB_DEVICES"/*; do
+-        if [ ! -e "$devpath/busnum" ] && [ ! -e $devpath/devnum ]; then
++        if [ ! -e "$devpath/busnum" ] || [ ! -e "$devpath/devnum" ]; then
+             # skip individual interfaces etc
+             continue
+         fi
+@@ -33,7 +33,7 @@ find_by_bus_dev () {
+             return
+         fi
+     done
+-    echo "No matching device found ($bus, $dev)" >&2
++    echo "No matching device found ($busnum, $devnum)" >&2
+     exit 1
+ }
+ 
+@@ -67,6 +67,10 @@ resolve_device () {
+                 exit 1
+                 ;;
+             esac
++            if [[ ! "$device" =~ ^[0-9]+-[0-9]+(\.[0-9]+)*$ ]]; then
++                echo "Invalid device format: $device" >&2
++                exit 1
++            fi
+             if ! [ -d "$SYS_USB_DEVICES/$device" ]; then
+                 echo "No such device: $device" >&2
+                 exit 1
+@@ -149,9 +153,10 @@ safe_busid=${safe_busid//./_}
+ 
+ cleanup() {
+     qubesdb-rm \
+-        /qubes-usb-devices/${safe_busid}/connected-to \
+-        /qubes-usb-devices/${safe_busid}/x-pid \
+-        qubesdb-write /qubes-usb-devices ''
++        "/qubes-usb-devices/${safe_busid}/connected-to" \
++        "/qubes-usb-devices/${safe_busid}/x-pid" || :
++    qubesdb-write /qubes-usb-devices '' || :
++    rm -f -- "$pidfile"
+     exit
+ }
+ trap "cleanup" EXIT TERM
+diff --git a/src/usb-import b/src/usb-import
+index ce78a26..138456e 100755
+--- a/src/usb-import
++++ b/src/usb-import
+@@ -84,9 +84,9 @@ wait_for_attached() {
+     local timeout=25
+     while [ ! -e "/sys/bus/usb/devices/$local_busid" ]; do
+         sleep 0.2
+-        if ! port_status=$(grep -- "^\\(hs\\|ss\\)\\? *$port" "$DEVPATH/status"); then
++        if ! port_status=$(grep -- "^\\(hs\\|ss\\)\\? *$port " "$DEVPATH/status"); then
+             local status="$?"
+-            if [[ "$status" -gt 1 ]]; then exit "$status"; fi
++            if [ "$status" -gt 1 ]; then exit "$status"; fi
+         fi
+         local_busid=${port_status##* }
+         timeout=$(( timeout - 1 ))
+@@ -102,9 +102,9 @@ wait_for_detached() {
+     local port="$1"
+     local local_busid
+     local port_status
+-    if ! port_status=$(grep -- "^\\(hs\\|ss\\)\\? *$port" "$DEVPATH/status"); then
++    if ! port_status=$(grep -- "^\\(hs\\|ss\\)\\? *$port " "$DEVPATH/status"); then
+         local status="$?"
+-        if [[ "$status" -gt 1 ]]; then exit "$status"; fi
++        if [ "$status" -gt 1 ]; then exit "$status"; fi
+     fi
+     local_busid=${port_status##* }
+     if [ -z "$local_busid" ]; then
+diff --git a/src/usb-reset b/src/usb-reset
+index d62dc41..cec9aed 100755
+--- a/src/usb-reset
++++ b/src/usb-reset
+@@ -15,10 +15,18 @@ def main():
+         exit(2)
+     devpath = sys.argv[1]
+     uevent = (Path(devpath) / "uevent").read_text()
+-    devname = [line.partition("=")[2]
++    matches = [line.partition("=")[2]
+                for line in uevent.splitlines()
+-               if line.startswith("DEVNAME=")][0]
+-    with (Path("/dev") / devname).open("w") as dev_f:
++               if line.startswith("DEVNAME=")]
++    if not matches or not matches[0]:
++        print(f"Missing DEVNAME in {devpath}/uevent", file=sys.stderr)
++        sys.exit(1)
++    devname = matches[0]
++    dev_node = (Path("/dev") / devname).resolve(strict=False)
++    if Path("/dev/bus/usb") not in dev_node.parents or ".." in Path(devname).parts or devname.startswith("/"):
++        print(f"Invalid DEVNAME: {devname}", file=sys.stderr)
++        sys.exit(1)
++    with dev_node.open("w") as dev_f:
+         fcntl.ioctl(dev_f, USBDEVFS_RESET, 0)
+ 
+ if __name__ == "__main__":
+-- 
+2.43.0
+

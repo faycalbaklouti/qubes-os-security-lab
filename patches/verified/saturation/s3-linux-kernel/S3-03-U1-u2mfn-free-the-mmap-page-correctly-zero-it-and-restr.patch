@@ -1,0 +1,61 @@
+From 6d1d5cd04dd7c059f3e5eec041da33b026c1697f Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:36:43 +0000
+Subject: [PATCH] u2mfn: free the mmap page correctly, zero it, and restrict
+ /proc/u2mfn
+
+u2mfn_mmap() allocates its buffer with __get_free_page(), which returns
+a kernel virtual address, but u2mfn_release() passes that address to
+__free_page(), which expects a struct page pointer. The allocator then
+treats the start of the buffer - a page that was mapped into the
+process and whose content the process controls - as a struct page:
+it decrements a "reference count" read from user-controlled data and
+may free an arbitrary page frame, and the real page is leaked. Use
+free_page() on the address instead.
+
+The page is mapped into user space, so allocate it with __GFP_ZERO
+instead of relying on init_on_alloc to hide old kernel data.
+
+/proc/u2mfn was created with mode 0666, so once the module was loaded
+any local user could reach this code. Nothing uses u2mfn since R4.1;
+restrict the file to root.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ u2mfn.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/kernel-modules/u2mfn/u2mfn.c b/kernel-modules/u2mfn/u2mfn.c
+index 840cffd..0adda6c 100644
+--- a/kernel-modules/u2mfn/u2mfn.c
++++ b/kernel-modules/u2mfn/u2mfn.c
+@@ -123,7 +123,7 @@ static int u2mfn_mmap(struct file *f, struct vm_area_struct *vma)
+ 		return -EBUSY;
+ 	if (length != PAGE_SIZE)
+ 		return -EINVAL;
+-	kbuf = (char *) __get_free_page(GFP_KERNEL);
++	kbuf = (char *) __get_free_page(GFP_KERNEL | __GFP_ZERO);
+ 	if (!kbuf)
+ 		return -ENOMEM;
+ 
+@@ -145,7 +145,7 @@ static int u2mfn_release(struct inode *i, struct file *f)
+ {
+ 	printk("u2mfn_release, priv=%p\n", f->private_data);
+ 	if (f->private_data)
+-		__free_page(f->private_data);
++		free_page((unsigned long)f->private_data);
+ 	f->private_data = NULL;
+ 	return 0;
+ }
+@@ -171,7 +171,7 @@ static struct file_operations u2mfn_fops = {
+ static int u2mfn_init(void)
+ {
+ 	struct proc_dir_entry *u2mfn_node =
+-	    proc_create_data("u2mfn", 0666, NULL,
++	    proc_create_data("u2mfn", 0600, NULL,
+ 			     &u2mfn_fops, 0);
+ 	if (!u2mfn_node)
+ 		return -1;
+-- 
+2.43.0
+

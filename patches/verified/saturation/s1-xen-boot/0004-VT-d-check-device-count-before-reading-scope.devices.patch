@@ -1,0 +1,36 @@
+From 235d9c8d4b4a0da4da5c3be54dcf4a96b8fd73d6 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:05:46 +0000
+Subject: [PATCH 04/15] VT-d: check device count before reading scope.devices[]
+ in for_each_rmrr_device()
+
+for_each_rmrr_device() evaluates `(bdf = rmrr->scope.devices[idx])`
+before `idx < rmrr->scope.devices_cnt`, reading one uint16_t element
+past the end of the `rmrr->scope.devices` heap allocation whenever a
+loop over an RMRR unit reaches `idx == rmrr->scope.devices_cnt`.
+
+Test `idx < rmrr->scope.devices_cnt` first.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/drivers/passthrough/vtd/dmar.h | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/xen/drivers/passthrough/vtd/dmar.h b/xen/drivers/passthrough/vtd/dmar.h
+index 61f71ca5..60556793 100644
+--- a/xen/drivers/passthrough/vtd/dmar.h
++++ b/xen/drivers/passthrough/vtd/dmar.h
+@@ -107,8 +107,8 @@ struct acpi_satc_unit {
+ #define for_each_rmrr_device(rmrr, bdf, idx)            \
+     list_for_each_entry(rmrr, &acpi_rmrr_units, list)   \
+         /* assume there never is a bdf == 0 */          \
+-        for (idx = 0; (bdf = rmrr->scope.devices[idx]) && \
+-                 idx < rmrr->scope.devices_cnt; idx++)
++        for (idx = 0; idx < rmrr->scope.devices_cnt &&  \
++                 (bdf = rmrr->scope.devices[idx]); idx++)
+ 
+ struct acpi_drhd_unit *acpi_find_matched_drhd_unit(const struct pci_dev *);
+ struct acpi_atsr_unit *acpi_find_matched_atsr_unit(const struct pci_dev *);
+-- 
+2.43.0
+

@@ -1,0 +1,97 @@
+From d194d45cd0de77214da32427062bd96fa60802c8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:24:36 +0000
+Subject: [PATCH] fix: preserve disp_preload choice in GUI spoke and fix TUI
+ spoke, kickstart str, and template cache
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ org_qubes_os_initial_setup/gui/spokes/qubes_os.py | 4 +++-
+ org_qubes_os_initial_setup/service/kickstart.py   | 7 ++++---
+ org_qubes_os_initial_setup/tui/spokes/qubes_os.py | 7 ++++---
+ org_qubes_os_initial_setup/utils.py               | 2 ++
+ 4 files changed, 13 insertions(+), 7 deletions(-)
+
+diff --git a/org_qubes_os_initial_setup/gui/spokes/qubes_os.py b/org_qubes_os_initial_setup/gui/spokes/qubes_os.py
+index f545f84..91d4608 100644
+--- a/org_qubes_os_initial_setup/gui/spokes/qubes_os.py
++++ b/org_qubes_os_initial_setup/gui/spokes/qubes_os.py
+@@ -682,7 +682,9 @@ class QubesOsSpoke(FirstbootOnlySpokeMixIn, NormalSpoke):
+             self.qubes_data.disp_firewallvm_and_usbvm
+         )
+         self.choice_disp_netvm.set_selected(self.qubes_data.disp_netvm)
+-        self.choice_disp_preload.set_selected(self.qubes_data.disp_preload_available)
++        self.choice_disp_preload.set_selected(
++            bool(self.qubes_data.disp_preload and self.qubes_data.disp_preload_available)
++        )
+ 
+         self.choice_default.set_selected(self.qubes_data.default_vms)
+ 
+diff --git a/org_qubes_os_initial_setup/service/kickstart.py b/org_qubes_os_initial_setup/service/kickstart.py
+index 9bd986e..050951f 100644
+--- a/org_qubes_os_initial_setup/service/kickstart.py
++++ b/org_qubes_os_initial_setup/service/kickstart.py
+@@ -122,9 +122,10 @@ class QubesData(AddonData):
+ 
+         if self.default_template:
+             section += "default_template {}\n".format(self.default_template)
+-        section += "templates_to_install {}\n".format(
+-            " ".join(self.templates_to_install)
+-        )
++        if self.templates_to_install is not None:
++            section += "templates_to_install {}\n".format(
++                " ".join(self.templates_to_install)
++            )
+ 
+         if self.vg_tpool:
+             vg, tpool = self.vg_tpool
+diff --git a/org_qubes_os_initial_setup/tui/spokes/qubes_os.py b/org_qubes_os_initial_setup/tui/spokes/qubes_os.py
+index bc48b1e..b513b34 100644
+--- a/org_qubes_os_initial_setup/tui/spokes/qubes_os.py
++++ b/org_qubes_os_initial_setup/tui/spokes/qubes_os.py
+@@ -81,6 +81,7 @@ class QubesOsSpoke(FirstbootOnlySpokeMixIn, NormalTUISpoke):
+         self.title = N_("Qubes OS")
+ 
+         self._container = None
++        self.seen = False
+ 
+         self.qubes_data = CamelCaseWrap(QUBES_INITIAL_SETUP.get_proxy())
+ 
+@@ -204,10 +205,10 @@ class QubesOsSpoke(FirstbootOnlySpokeMixIn, NormalTUISpoke):
+ 
+         """
+ 
+-        for attr in self.qubes_data.bool_options:
++        for attr in QubesData.bool_options:
+             setattr(self.qubes_data, attr, getattr(self, "_" + attr))
+ 
+-        self.qubes_data.seen = True
++        self.seen = True
+ 
+     def execute(self):
+         """
+@@ -231,7 +232,7 @@ class QubesOsSpoke(FirstbootOnlySpokeMixIn, NormalTUISpoke):
+ 
+         """
+ 
+-        return self.qubes_data.seen
++        return self.seen
+ 
+     @property
+     def status(self):
+diff --git a/org_qubes_os_initial_setup/utils.py b/org_qubes_os_initial_setup/utils.py
+index cc33806..2966c2d 100644
+--- a/org_qubes_os_initial_setup/utils.py
++++ b/org_qubes_os_initial_setup/utils.py
+@@ -112,6 +112,8 @@ def get_template_name(template):
+ 
+ def get_templates_list():
+     """Returns list of (name, alias) about available templates"""
++    if not templates_cache:
++        update_template_list()
+     return [(name, info[2]) for name, info in templates_cache.items()]
+ 
+ 
+-- 
+2.43.0
+

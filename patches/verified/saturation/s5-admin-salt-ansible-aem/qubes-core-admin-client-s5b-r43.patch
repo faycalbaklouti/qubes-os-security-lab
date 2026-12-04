@@ -1,0 +1,302 @@
+From 69363fe5566e218160686b33c16f507d5b13232c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:33:59 +0000
+Subject: [PATCH 1/4] backup: preserve Qubes 4.3 device assignment mode and
+ identity
+
+Qubes 4.3 writes <device mode="..." identity="..."/> without the
+legacy required= attribute. Core3Backup defaulted missing required= to
+'yes' and ignored mode and identity, causing BackupRestore to escalate
+ask-to-attach and auto-attach assignments to required mode, strip
+device identity pinning to '*', overwrite multiple wildcard-port
+assignments, and raise KeyError on backend-domain='*'.
+
+Preserve mode and non-wildcard identity while keeping legacy required=
+entries unchanged.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/backup/core3.py   | 21 ++++++++---
+ qubesadmin/backup/restore.py | 68 ++++++++++++++++++++++++------------
+ 2 files changed, 62 insertions(+), 27 deletions(-)
+
+diff --git a/qubesadmin/backup/core3.py b/qubesadmin/backup/core3.py
+index 04eb3f8..4135306 100644
+--- a/qubesadmin/backup/core3.py
++++ b/qubesadmin/backup/core3.py
+@@ -133,14 +133,27 @@ class Core3Qubes(qubesadmin.backup.BackupApp):
+             assert bus_name is not None
+             for node in bus_node.findall('./device'):
+                 backend_domain = node.get('backend-domain')
+-                port_id = node.get('id')
++                port_id = node.get('id', '*')
+                 options = {}
+                 for opt_node in node.findall('./option'):
+                     opt_name = opt_node.get('name')
+                     options[opt_name] = opt_node.text
+-                options['required'] = device_protocol.qbool(
+-                    node.get('required', 'yes'))
+-                vm.devices[bus_name][(backend_domain, port_id)] = options
++                if 'identity' in options:
++                    identity = options.pop('identity')
++                else:
++                    identity = node.get('identity')
++                mode = node.get('mode')
++                if mode is not None:
++                    options['_mode'] = mode
++                else:
++                    options['required'] = device_protocol.qbool(
++                        node.get('required', 'yes'))
++                if identity and identity != '*':
++                    options['_identity'] = identity
++                    dev_key = (backend_domain, port_id, identity)
++                else:
++                    dev_key = (backend_domain, port_id)
++                vm.devices[bus_name][dev_key] = options
+ 
+         # extract base properties
+         if vm.klass == 'AdminVM':
+diff --git a/qubesadmin/backup/restore.py b/qubesadmin/backup/restore.py
+index 4aa0e15..c64d226 100644
+--- a/qubesadmin/backup/restore.py
++++ b/qubesadmin/backup/restore.py
+@@ -57,7 +57,7 @@ from qubesadmin.app import QubesBase
+ from qubesadmin.backup import BackupVM
+ from qubesadmin.backup.core2 import Core2Qubes
+ from qubesadmin.backup.core3 import Core3Qubes
+-from qubesadmin.device_protocol import DeviceAssignment
++from qubesadmin.device_protocol import AnyPort, DeviceAssignment, VirtualDevice
+ from qubesadmin.exc import QubesException
+ from qubesadmin.storage import Volume
+ from qubesadmin.utils import size_to_human
+@@ -1955,6 +1955,49 @@ class BackupRestore:
+             raise QubesException("Too little space in {}, needs at least 1GB".
+                 format(self.tmpdir))
+ 
++    def _assign_restored_devices(self, vm, new_vm):
++        for bus in vm.devices:
++            for dev_key, orig_options in vm.devices[bus].items():
++                options = dict(orig_options)
++                if len(dev_key) == 3:
++                    backend_domain, port_id, identity = dev_key
++                else:
++                    backend_domain, port_id = dev_key
++                    identity = None
++                identity = options.pop('_identity', identity)
++                if '_mode' in options:
++                    mode = options.pop('_mode')
++                elif 'required' in options:
++                    mode = (
++                        'required'
++                        if options.pop('required')
++                        else 'auto-attach'
++                    )
++                else:
++                    mode = 'auto-attach'
++                try:
++                    if backend_domain in (None, '*'):
++                        assignment = DeviceAssignment(
++                            VirtualDevice(AnyPort(bus), identity),
++                            options=options,
++                            mode=mode,
++                        )
++                    else:
++                        assignment = DeviceAssignment.new(
++                            backend_domain=self.app.domains[backend_domain],
++                            port_id=port_id,
++                            devclass=bus,
++                            device_id=identity,
++                            options=options,
++                            mode=mode,
++                        )
++                    if not self.options.verify_only:
++                        new_vm.devices[bus].assign(assignment)
++                except Exception as err:  # pylint: disable=broad-except
++                    self.log.error(
++                        'Error assigning device %s:%s to %s: %s',
++                        bus, port_id, vm.name, err)
++
+     def restore_do(self, restore_info: dict) -> None:
+         '''
+ 
+@@ -2163,28 +2206,7 @@ class BackupRestore:
+                         self.log.error('Error adding tag %s to %s: %s',
+                             tag, vm.name, err)
+ 
+-            for bus in vm.devices:
+-                for backend_domain, port_id in vm.devices[bus]:
+-                    options = vm.devices[bus][(backend_domain, port_id)]
+-                    if 'required' in options:
+-                        required = options['required']
+-                        del options['required']
+-                    else:
+-                        required = False
+-                    assignment = DeviceAssignment.new(
+-                        backend_domain=self.app.domains[backend_domain],
+-                        port_id=port_id,
+-                        devclass=bus,
+-                        device_id=None,
+-                        options=options,
+-                        mode='required' if required else 'auto-attach',
+-                    )
+-                    try:
+-                        if not self.options.verify_only:
+-                            new_vm.devices[bus].assign(assignment)
+-                    except Exception as err:  # pylint: disable=broad-except
+-                        self.log.error('Error assigning device %s:%s to %s: %s',
+-                            bus, port_id, vm.name, err)
++            self._assign_restored_devices(vm, new_vm)
+ 
+         # Set VM dependencies - only non-default setting
+         for vm in vms.values():
+-- 
+2.43.0
+
+
+From 7147bbe099f931ac7c743fe0a84bf1fba7226709 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:33:59 +0000
+Subject: [PATCH 2/4] qvm-console: validate target name and avoid socat/shell
+ interpolation
+
+Validate QREXEC_REQUESTED_TARGET against valid target characters, pass
+it through the environment instead of interpolating it into socat's
+EXEC string and bash -c command, and pass -- to qrexec-client-vm.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ scripts/qvm-console | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/scripts/qvm-console b/scripts/qvm-console
+index addfee3..9cf7d36 100755
+--- a/scripts/qvm-console
++++ b/scripts/qvm-console
+@@ -13,11 +13,14 @@ if [ $# -lt 1 ] ; then
+ fi
+ 
+ QREXEC_REQUESTED_TARGET="$1"
++if [[ ! "$QREXEC_REQUESTED_TARGET" =~ ^[A-Za-z0-9@_][A-Za-z0-9_.:@-]*$ ]]; then
++    printf "Invalid target VM name: %s\n" "$QREXEC_REQUESTED_TARGET" >&2
++    exit 1
++fi
++export QREXEC_REQUESTED_TARGET
+ 
+ qrexec_console() {
+-    QREXEC_REQUESTED_TARGET="$1"
+-
+-    qrexec-client-vm "$QREXEC_REQUESTED_TARGET" admin.vm.Console
++    qrexec-client-vm -- "$QREXEC_REQUESTED_TARGET" admin.vm.Console
+ 
+     # exit code 200 is flock exit code in admin.vm.Console
+     exit_code=$?
+@@ -34,5 +37,5 @@ qrexec_console() {
+ export -f qrexec_console
+ 
+ printf "Use '^]' to exit remote console\n"
+-socat file:/dev/tty,rawer,escape=0x1d EXEC:"/bin/bash -c \'qrexec_console $QREXEC_REQUESTED_TARGET 2>/dev/null\'"
++socat file:/dev/tty,rawer,escape=0x1d 'EXEC:/bin/bash -c "qrexec_console 2>/dev/null"'
+ printf '\n'
+-- 
+2.43.0
+
+
+From 896b88cff2664e52fb08d1c13c80a48d3e3f25e3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:33:59 +0000
+Subject: [PATCH 3/4] tools/qvm_backup: write backup profiles with mode 0600
+ and validate name
+
+qvm-backup wrote plaintext passphrase_text to /etc/qubes/backup/*.conf
+using default permissions (0644) and opened --save-profile before
+rejecting path separators or '..'. Validate --save-profile upfront and
+enforce mode 0600 on generated profile files.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/tools/qvm_backup.py | 22 ++++++++++++++++++++--
+ 1 file changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/qubesadmin/tools/qvm_backup.py b/qubesadmin/tools/qvm_backup.py
+index a320bd9..f6048af 100644
+--- a/qubesadmin/tools/qvm_backup.py
++++ b/qubesadmin/tools/qvm_backup.py
+@@ -134,6 +134,12 @@ def main(args=None, app=None):
+             # when running in dom0, we can create backup profile, including
+             # passphrase
+             if args.save_profile:
++                if (
++                    '/' in args.save_profile
++                    or '\0' in args.save_profile
++                    or args.save_profile in ('', '.', '..')
++                ):
++                    parser.error('invalid backup profile name')
+                 profile_name = args.save_profile
+             else:
+                 # don't care about collisions because only the user in dom0 can
+@@ -144,7 +150,13 @@ def main(args=None, app=None):
+             # summary
+             profile_path = os.path.join(
+                 backup_profile_dir, profile_name + '.conf')
+-            with open(profile_path, 'w', encoding='utf-8') as f_profile:
++            fd = os.open(
++                profile_path,
++                os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
++                0o600,
++            )
++            os.fchmod(fd, 0o600)
++            with os.fdopen(fd, 'w', encoding='utf-8') as f_profile:
+                 write_backup_profile(f_profile, args)
+         else:
+             if args.save_profile:
+@@ -204,7 +216,13 @@ def main(args=None, app=None):
+             if getpass.getpass("Enter again for verification: ") != passphrase:
+                 parser.error_runtime("Passphrase mismatch!")
+ 
+-        with open(profile_path, 'w', encoding='utf-8') as f_profile:
++        fd = os.open(
++            profile_path,
++            os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
++            0o600,
++        )
++        os.fchmod(fd, 0o600)
++        with os.fdopen(fd, 'w', encoding='utf-8') as f_profile:
+             write_backup_profile(f_profile, args, passphrase)
+ 
+     loop = asyncio.new_event_loop()
+-- 
+2.43.0
+
+
+From 26425f83251d8e3960091ab45d93c252b9451a8d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:33:59 +0000
+Subject: [PATCH 4/4] device_protocol: handle None parent_device and match full
+ Port in subdevices
+
+Top-level devices have parent_device=None, which raised AttributeError
+when enumerating subdevices, and comparing only port_id could match an
+unrelated device class.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/device_protocol.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/qubesadmin/device_protocol.py b/qubesadmin/device_protocol.py
+index 737aca0..c18530c 100644
+--- a/qubesadmin/device_protocol.py
++++ b/qubesadmin/device_protocol.py
+@@ -1078,7 +1078,8 @@ class DeviceInfo(VirtualDevice):
+             dev
+             for devclass in self.backend_domain.devices.keys()
+             for dev in self.backend_domain.devices[devclass]
+-            if dev.parent_device.port.port_id == self.port_id
++            if dev.parent_device is not None
++            and dev.parent_device.port == self.port
+         ]
+ 
+     @property
+-- 
+2.43.0
+

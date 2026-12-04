@@ -1,0 +1,107 @@
+From 874820dc9361bf011682ff72056488563f9383bb Mon Sep 17 00:00:00 2001
+From: Tu Dinh <ngoc-tu.dinh@vates.tech>
+Date: Tue, 13 Oct 2026 11:58:42 +0200
+Subject: [PATCH 1/2] gnttab: Use for loop in GnttabRevokeForeignAccess
+
+A while (Attempt++ < 100) loop leaves the final value at 101 after it
+fails, because the value is checked before it's incremented.
+
+Just use a normal for loop instead, which leaves the final Attempt at
+100.
+
+Signed-off-by: Tu Dinh <ngoc-tu.dinh@vates.tech>
+(cherry picked from commit b1ca5cabe0a7ccff3c0bb7eac35a8703ca8665a2)
+
+[Backported unchanged to the xenbus commit pinned by
+qubes-vmm-xen-windows-pvdrivers (1647577a1f2e). Without it, when the
+other domain keeps the granted page mapped and all 100 attempts fail,
+the function clears the grant entry, returns it to the cache and
+reports STATUS_SUCCESS, so the caller cannot tell that the other
+domain can still access the page. When the 100th attempt succeeds it
+reports a failure instead.]
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/xenbus/gnttab.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/src/xenbus/gnttab.c b/src/xenbus/gnttab.c
+index f6fcef6..797734b 100644
+--- a/src/xenbus/gnttab.c
++++ b/src/xenbus/gnttab.c
+@@ -571,8 +571,7 @@ GnttabRevokeForeignAccess(
+ 
+     flags = (volatile SHORT *)&Frame->Entry[Index].flags;
+ 
+-    Attempt = 0;
+-    while (Attempt++ < 100) {
++    for (Attempt = 0; Attempt < 100; Attempt++) {
+         uint16_t    Old;
+         uint16_t    New;
+ 
+-- 
+2.43.0
+
+
+From 0fdd15446a8a4e26c5a6794ccda6363429dffbb9 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:16:02 +0000
+Subject: [PATCH 2/2] grant_table: also undo mappings with handle 0 when a
+ batch map fails
+
+GrantTableMapForeignPages() uses handle 0 to mark pages it has not
+mapped, and when any page of the request fails it unmaps only the
+pages whose handle is not 0. Xen hands out map handles starting from
+0 (INVALID_MAPTRACK_HANDLE is UINT_MAX), so a page that was mapped
+with handle 0 stays mapped: the mapping leaks, and the caller
+(GnttabMapForeignPages) frees the hole that the page is still mapped
+into.
+
+Mark unmapped pages with XEN_GNTTAB_INVALID_HANDLE ((ULONG)-1)
+instead, defined as in the batch-gnttab-hypercalls-v2 branch.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ include/xen.h         | 3 +++
+ src/xen/grant_table.c | 4 ++--
+ 2 files changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/include/xen.h b/include/xen.h
+index eaab567..c748bdc 100644
+--- a/include/xen.h
++++ b/include/xen.h
+@@ -262,6 +262,9 @@ GrantTableCopy(
+     _In_ ULONG              Count
+     );
+ 
++// Zero is a valid Xen handle.
++#define XEN_GNTTAB_INVALID_HANDLE ((ULONG)-1)
++
+ _Check_return_
+ XEN_API
+ NTSTATUS
+diff --git a/src/xen/grant_table.c b/src/xen/grant_table.c
+index 9a5ae32..1238c92 100644
+--- a/src/xen/grant_table.c
++++ b/src/xen/grant_table.c
+@@ -236,7 +236,7 @@ GrantTableMapForeignPages(
+     PHYSICAL_ADDRESS                  page_address;
+ 
+     for (i = 0; i < NumberPages; i++)
+-        Handles[i] = 0;
++        Handles[i] = XEN_GNTTAB_INVALID_HANDLE;
+ 
+     status = STATUS_NO_MEMORY;
+     ops = __AllocatePoolWithTag(NonPagedPool,
+@@ -311,7 +311,7 @@ fail2:
+         PHYSICAL_ADDRESS unmap_address;
+         NTSTATUS         unmap_status;
+ 
+-        if (Handles[i] == 0)
++        if (Handles[i] == XEN_GNTTAB_INVALID_HANDLE)
+             continue;
+ 
+         unmap_address.QuadPart = Address.QuadPart + ((ULONGLONG)i << PAGE_SHIFT);
+-- 
+2.43.0
+

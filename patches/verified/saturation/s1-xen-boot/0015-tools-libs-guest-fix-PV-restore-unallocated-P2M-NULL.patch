@@ -1,0 +1,123 @@
+From 6e3e1610fe51f6b4db54f6b6cd1254b349483891 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 16:53:58 +0000
+Subject: [PATCH 15/15] tools/libs/guest: fix PV restore unallocated-P2M NULL
+ derefs and module bounds
+
+Before expand_p2m() runs during x86 PV restore, ctx->x86.pv.p2m_frames
+and ctx->x86.pv.max_pfn are both 0 while p2m, p2m_pfns, and pfn_types are
+NULL:
+- x86_pv_pfn_is_valid(ctx, 0) returned true (0 <= 0), allowing premature
+  PAGE_DATA records for PFN 0 to dereference NULL pfn_types/p2m;
+- handle_x86_pv_p2m_frames() skipped expand_p2m() when end_pfn == 0 and
+  wrote through NULL p2m_pfns[0];
+- x86_pv_stream_complete() called pin_pagetables(), reading NULL
+  pfn_types[0] when no P2M frames were received.
+
+Require ctx->x86.pv.p2m_frames != 0 in x86_pv_pfn_is_valid() and
+x86_pv_stream_complete(), and run expand_p2m() on the initial
+X86_PV_P2M_FRAMES record even when end_pfn == 0.
+
+In xc_dom_module_file() and xc_dom_module_mem(), check dom->num_modules <
+XG_MAX_MODULES before indexing dom->modules[].
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ tools/libs/guest/xg_dom_core.c          | 20 ++++++++++++++++++--
+ tools/libs/guest/xg_sr_restore_x86_pv.c | 14 ++++++++++----
+ 2 files changed, 28 insertions(+), 6 deletions(-)
+
+diff --git a/tools/libs/guest/xg_dom_core.c b/tools/libs/guest/xg_dom_core.c
+index f5521d52..4f850b79 100644
+--- a/tools/libs/guest/xg_dom_core.c
++++ b/tools/libs/guest/xg_dom_core.c
+@@ -818,7 +818,15 @@ int xc_dom_kernel_file(struct xc_dom_image *dom, const char *filename)
+ 
+ int xc_dom_module_file(struct xc_dom_image *dom, const char *filename, const char *cmdline)
+ {
+-    unsigned int mod = dom->num_modules++;
++    unsigned int mod;
++
++    if ( dom->num_modules >= XG_MAX_MODULES )
++    {
++        xc_dom_panic(dom->xch, XC_OUT_OF_MEMORY,
++                     "Too many modules (max %u)", XG_MAX_MODULES);
++        return -1;
++    }
++    mod = dom->num_modules++;
+ 
+     DOMPRINTF("%s: filename=\"%s\"", __FUNCTION__, filename);
+     dom->modules[mod].blob =
+@@ -871,7 +879,15 @@ int xc_dom_kernel_mem(struct xc_dom_image *dom, const void *mem, size_t memsize)
+ int xc_dom_module_mem(struct xc_dom_image *dom, const void *mem,
+                       size_t memsize, const char *cmdline)
+ {
+-    unsigned int mod = dom->num_modules++;
++    unsigned int mod;
++
++    if ( dom->num_modules >= XG_MAX_MODULES )
++    {
++        xc_dom_panic(dom->xch, XC_OUT_OF_MEMORY,
++                     "Too many modules (max %u)", XG_MAX_MODULES);
++        return -1;
++    }
++    mod = dom->num_modules++;
+ 
+     DOMPRINTF_CALLED(dom->xch);
+ 
+diff --git a/tools/libs/guest/xg_sr_restore_x86_pv.c b/tools/libs/guest/xg_sr_restore_x86_pv.c
+index 486b3dff..56df7a3b 100644
+--- a/tools/libs/guest/xg_sr_restore_x86_pv.c
++++ b/tools/libs/guest/xg_sr_restore_x86_pv.c
+@@ -26,7 +26,7 @@ static int expand_p2m(struct xc_sr_context *ctx, unsigned long max_pfn)
+     uint32_t *pfn_types = NULL;
+     size_t p2msz, p2m_pfnsz, pfn_typesz;
+ 
+-    assert(max_pfn > old_max);
++    assert(!old_end_frame || max_pfn > old_max);
+ 
+     p2msz = (max_pfn + 1) * ctx->x86.pv.width;
+     p2m = realloc(ctx->x86.pv.p2m, p2msz);
+@@ -57,7 +57,7 @@ static int expand_p2m(struct xc_sr_context *ctx, unsigned long max_pfn)
+     ctx->x86.pv.p2m_pfns = p2m_pfns;
+ 
+     ctx->x86.pv.max_pfn = max_pfn;
+-    for ( i = (old_max ? old_max + 1 : 0); i <= max_pfn; ++i )
++    for ( i = (old_end_frame ? old_max + 1 : 0); i <= max_pfn; ++i )
+     {
+         ctx->restore.ops.set_gfn(ctx, i, INVALID_MFN);
+         ctx->restore.ops.set_page_type(ctx, i, 0);
+@@ -728,7 +728,7 @@ static int handle_x86_pv_p2m_frames(struct xc_sr_context *ctx,
+         return -1;
+     }
+ 
+-    if ( data->end_pfn > ctx->x86.pv.max_pfn )
++    if ( !ctx->x86.pv.p2m_frames || data->end_pfn > ctx->x86.pv.max_pfn )
+     {
+         rc = expand_p2m(ctx, data->end_pfn);
+         if ( rc )
+@@ -933,7 +933,7 @@ static int handle_shared_info(struct xc_sr_context *ctx,
+ /* restore_ops function. */
+ static bool x86_pv_pfn_is_valid(const struct xc_sr_context *ctx, xen_pfn_t pfn)
+ {
+-    return pfn <= ctx->x86.pv.max_pfn;
++    return ctx->x86.pv.p2m_frames && pfn <= ctx->x86.pv.max_pfn;
+ }
+ 
+ /* restore_ops function. */
+@@ -1122,6 +1122,12 @@ static int x86_pv_stream_complete(struct xc_sr_context *ctx)
+     xc_interface *xch = ctx->xch;
+     int rc;
+ 
++    if ( !ctx->x86.pv.p2m_frames )
++    {
++        ERROR("No P2M frames received before stream completion");
++        return -1;
++    }
++
+     rc = update_vcpu_context(ctx);
+     if ( rc )
+         return rc;
+-- 
+2.43.0
+

@@ -1,0 +1,112 @@
+From 50e40c2ed51293cb91c4b12bed652674f52e728e Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 16:53:58 +0000
+Subject: [PATCH 12/15] x86/passthrough: validate PCI device/intx bounds and
+ IRQ in bind/unbind_pt_irq
+
+XEN_DOMCTL_bind_pt_irq and XEN_DOMCTL_unbind_pt_irq are permitted to a
+compromised PV device-model stubdomain (XSM_DM_PRIV) for any passthrough
+PCI INTx or MSI IRQ it has access to.
+
+In pt_irq_create_bind() and pt_irq_destroy_bind(), PT_IRQ_TYPE_PCI and
+PT_IRQ_TYPE_MSI_TRANSLATE accept arbitrary uint8_t u.pci.device (0..255)
+and u.pci.intx (0..255) values without checking device <= 0x1f and
+intx <= 3 (unlike XEN_DMOP_set_pci_intx_level in xen/arch/x86/hvm/dm.c).
+In release builds (CONFIG_DEBUG=n), the ASSERT((device <= 31) &&
+(intx <= 3)) in __hvm_pci_intx_assert() and __hvm_pci_intx_deassert()
+compiles out, allowing (non-atomic) bit set and bit clear at bit
+offsets 0..1275 (bytes 0..159) from hvm_irq->pci_intx.i (16 bytes).  For
+a domU, struct hvm_irq is a 116-byte object (offsetof(gsi_assert_count[48]))
+in a 128-byte xmalloc block, so this reaches hvm_irq->dpci,
+hvm_irq->nr_gsis, gsi_assert_count[], the header of the following xmalloc
+block and the first 16 bytes of that block.
+
+Reject u.pci.device > 0x1f or u.pci.intx > 3 for non-hardware domains in
+pt_irq_create_bind() and pt_irq_destroy_bind(), check machine_gsi <
+d->nr_pirqs in pt_irq_destroy_bind(), and break out immediately when
+domain_pirq_to_irq() returns <= 0 in XEN_DOMCTL_{bind,unbind}_pt_irq.
+The last two changes are defensive only: no domain is normally granted
+IRQ 0, so the previous fall-through already ended in -EPERM.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/domctl.c             | 12 +++++++++++-
+ xen/drivers/passthrough/x86/hvm.c | 13 +++++++++++++
+ 2 files changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/xen/arch/x86/domctl.c b/xen/arch/x86/domctl.c
+index 0dc36be2..0387b86c 100644
+--- a/xen/arch/x86/domctl.c
++++ b/xen/arch/x86/domctl.c
+@@ -545,7 +545,10 @@ long arch_do_domctl(
+ 
+         irq = domain_pirq_to_irq(d, bind->machine_irq);
+         if ( irq <= 0 )
++        {
+             ret = -EPERM;
++            break;
++        }
+ 
+         read_lock(&currd->caps_lock);
+ 
+@@ -571,7 +574,7 @@ long arch_do_domctl(
+     case XEN_DOMCTL_unbind_pt_irq:
+     {
+         struct xen_domctl_bind_pt_irq *bind = &domctl->u.bind_pt_irq;
+-        int irq = domain_pirq_to_irq(d, bind->machine_irq);
++        int irq;
+ 
+         ret = -EINVAL;
+         if ( !is_hvm_domain(d) )
+@@ -581,6 +584,13 @@ long arch_do_domctl(
+         if ( ret )
+             break;
+ 
++        irq = domain_pirq_to_irq(d, bind->machine_irq);
++        if ( irq <= 0 )
++        {
++            ret = -EPERM;
++            break;
++        }
++
+         read_lock(&currd->caps_lock);
+ 
+         if ( !irq_access_permitted(currd, irq) )
+diff --git a/xen/drivers/passthrough/x86/hvm.c b/xen/drivers/passthrough/x86/hvm.c
+index 47de6953..2b8836de 100644
+--- a/xen/drivers/passthrough/x86/hvm.c
++++ b/xen/drivers/passthrough/x86/hvm.c
+@@ -228,6 +228,12 @@ int pt_irq_create_bind(
+     if ( pirq < 0 || pirq >= d->nr_pirqs )
+         return -EINVAL;
+ 
++    if ( (pt_irq_bind->irq_type == PT_IRQ_TYPE_PCI ||
++          pt_irq_bind->irq_type == PT_IRQ_TYPE_MSI_TRANSLATE) &&
++         !is_hardware_domain(d) &&
++         (pt_irq_bind->u.pci.device > 0x1f || pt_irq_bind->u.pci.intx > 3) )
++        return -EINVAL;
++
+  restart:
+     write_lock(&d->event_lock);
+ 
+@@ -578,10 +584,17 @@ int pt_irq_destroy_bind(
+     struct pirq *pirq;
+     const char *what = NULL;
+ 
++    if ( machine_gsi >= d->nr_pirqs )
++        return -EINVAL;
++
+     switch ( pt_irq_bind->irq_type )
+     {
+     case PT_IRQ_TYPE_PCI:
+     case PT_IRQ_TYPE_MSI_TRANSLATE:
++        if ( !is_hardware_domain(d) &&
++             (pt_irq_bind->u.pci.device > 0x1f || pt_irq_bind->u.pci.intx > 3) )
++            return -EINVAL;
++
+         if ( iommu_verbose )
+         {
+             unsigned int device = pt_irq_bind->u.pci.device;
+-- 
+2.43.0
+

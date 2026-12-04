@@ -1,0 +1,69 @@
+From 74a89d725f6ba3a433d91d23dc964ab17b2dfc4c Mon Sep 17 00:00:00 2001
+From: Qubes Security Audit <audit@qubes-os.local>
+Date: Fri, 4 Dec 2026 13:48:19 +0000
+Subject: [PATCH] Escape remaining Qt rich-text error dialogs in qube/template
+ managers
+
+Apply escape_for_rich_text() (introduced in the preceding rich-text
+hardening commit in this series) to exception messages embedded inside
+HTML-formatted QMessageBox dialogs in VmManagerWindow
+(action_killvm_triggered), TemplateManagerWindow.finish_changes(), and
+utils.handle_exception().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesmanager/qube_manager.py     | 4 +++-
+ qubesmanager/template_manager.py | 5 ++++-
+ qubesmanager/utils.py            | 5 ++++-
+ 3 files changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/qubesmanager/qube_manager.py b/qubesmanager/qube_manager.py
+index 33a8b77..f205ffe 100644
+--- a/qubesmanager/qube_manager.py
++++ b/qubesmanager/qube_manager.py
+@@ -1813,7 +1813,9 @@ class VmManagerWindow(ui_qubemanager.Ui_VmManagerWindow, QMainWindow):
+                         self, self.tr("Error while killing Qube!"),
+                         self.tr(
+                             "<b>An exception occurred while killing {0}.</b>"
+-                            "<br>ERROR: {1}").format(vm.name, ex))
++                            "<br>ERROR: {1}").format(
++                                vm.name,
++                                manager_utils.escape_for_rich_text(ex)))
+                     return
+ 
+     def open_settings(self, vm, tab='basic'):
+diff --git a/qubesmanager/template_manager.py b/qubesmanager/template_manager.py
+index 167cf4d..b35fac0 100644
+--- a/qubesmanager/template_manager.py
++++ b/qubesmanager/template_manager.py
+@@ -271,7 +271,10 @@ class TemplateManagerWindow(
+         errors = self.thread.errors
+ 
+         if errors:
+-            error_messages = [vm + ": " + error for vm, error in errors.items()]
++            error_messages = [
++                vm + ": " + utils.escape_for_rich_text(error)
++                for vm, error in errors.items()
++            ]
+             QtWidgets.QMessageBox.warning(
+                 self,
+                 self.tr("Errors encountered!"),
+diff --git a/qubesmanager/utils.py b/qubesmanager/utils.py
+index d4c29a4..d93202a 100644
+--- a/qubesmanager/utils.py
++++ b/qubesmanager/utils.py
+@@ -557,7 +557,10 @@ def handle_exception(exc_type, exc_value, exc_traceback):
+         "ManagerUtils", "Whoops. A critical error has occurred. "
+                         "This is most likely a bug in Qubes Manager.<br><br>"
+                         "<b><i>{0}</i></b><br/>at line <b>{1}</b><br/>of file "
+-                        "{2}.<br/><br/>").format(error, line, filename))
++                        "{2}.<br/><br/>").format(
++                            escape_for_rich_text(error),
++                            line,
++                            escape_for_rich_text(filename)))
+ 
+     msg_box.exec()
+ 
+-- 
+2.43.0
+

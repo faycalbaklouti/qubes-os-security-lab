@@ -1,0 +1,60 @@
+From 21155a585d04548d8917b4c5cbaee3d17321c887 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:45:05 +0000
+Subject: [PATCH 7/7] xen-blkback: mark rings active only after setup and clear
+ stopped xenblkd pointers
+
+xen_blkif_alloc_rings() sets ring->active = true on all queues before
+read_per_ring_refs() populates ring->pending_free. When a frontend
+supplies a missing or invalid event-channel or ring-ref during
+connect_ring(), read_per_ring_refs() fails with pending_free empty and
+frontend_changed() calls xen_blkif_disconnect(), firing
+WARN_ON(i != XEN_BLKIF_REQS_PER_PAGE * blkif->nr_ring_pages) in the
+backend kernel.
+
+In addition, if kthread_run() fails partway through multi-queue startup
+in xen_update_blkif_status(), kthread_stop() is called on earlier queues
+without clearing ring->xenblkd; if a stopped kthread never entered
+xen_blkif_schedule(), ring->xenblkd remains non-NULL after
+put_task_struct() and xen_blkif_disconnect() calls kthread_stop() on the
+freed task_struct.
+
+Set ring->active = true only after read_per_ring_refs() succeeds and
+clear ring->xenblkd after kthread_stop() on the startup error path.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/block/xen-blkback/xenbus.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/block/xen-blkback/xenbus.c b/drivers/block/xen-blkback/xenbus.c
+index 8ad133708..91af97628 100644
+--- a/drivers/block/xen-blkback/xenbus.c
++++ b/drivers/block/xen-blkback/xenbus.c
+@@ -123,6 +123,7 @@ static void xen_update_blkif_status(struct xen_blkif *blkif)
+ 	while (--i >= 0) {
+ 		ring = &blkif->rings[i];
+ 		kthread_stop(ring->xenblkd);
++		ring->xenblkd = NULL;
+ 	}
+ 	return;
+ }
+@@ -159,7 +160,6 @@ static int xen_blkif_alloc_rings(struct xen_blkif *blkif,
+ 		init_waitqueue_head(&ring->shutdown_wq);
+ 		ring->blkif = blkif;
+ 		ring->st_print = jiffies;
+-		ring->active = true;
+ 	}
+ 
+ 	return 0;
+@@ -1062,6 +1062,7 @@ static int read_per_ring_refs(struct xen_blkif_ring *ring, const char *dir)
+ 		goto fail;
+ 	}
+ 
++	ring->active = true;
+ 	return 0;
+ 
+ fail:
+-- 
+2.43.0
+

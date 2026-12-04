@@ -1,0 +1,251 @@
+From 34ab285b352d9cc6bfd8e6e6a472298e48d31ae0 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:45:03 +0000
+Subject: [PATCH 1/7] xen-netback: validate control ring producer index and
+ quiesce ctrl_irq on disconnect
+
+xenvif_ctrl_action() reads vif->ctrl.sring->req_prod without checking
+RING_REQUEST_PROD_OVERFLOW(&vif->ctrl, req_prod) and loops until
+req_cons == req_prod inside an unbounded for (;;) loop running in a
+SCHED_FIFO threaded interrupt handler (request_threaded_irq()).
+
+An untrusted guest that attaches a control ring can set req_prod to
+req_cons + 0xffffffff and send one event, spinning the NetVM's RT IRQ
+thread through 2^32 - 1 iterations while wrapping and overwriting
+unconsumed responses, or keep advancing req_prod from a second vCPU so
+xenvif_ctrl_irq_fn() never returns and xenvif_disconnect_ctrl() hangs in
+unbind_from_irqhandler() / synchronize_irq(), wedging xenwatch.
+
+Reject overflowing req_prod values via RING_REQUEST_PROD_OVERFLOW() and
+return -EINVAL without calling xenvif_fatal_tx_err() (skipping
+xen_irq_lateeoi() so only the control event channel stays masked until
+reconnect, without kicking data queues), bound each pass with
+RING_REQUEST_CONS_OVERFLOW() and cond_resched(), mark
+ctrl_disconnecting + disable_irq() before unbinding ctrl_irq, and order
+connect_ctrl_ring() / xenvif_disconnect_ctrl() cleanly around
+vif->queues setup and teardown (also avoiding a ctrl_irq leak if queue
+allocation fails).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/net/xen-netback/common.h    |  1 +
+ drivers/net/xen-netback/interface.c |  3 ++
+ drivers/net/xen-netback/netback.c   | 76 ++++++++++++++++++-----------
+ drivers/net/xen-netback/xenbus.c    | 19 ++++----
+ 4 files changed, 61 insertions(+), 38 deletions(-)
+
+diff --git a/drivers/net/xen-netback/common.h b/drivers/net/xen-netback/common.h
+index d62049399..f1dcdaa92 100644
+--- a/drivers/net/xen-netback/common.h
++++ b/drivers/net/xen-netback/common.h
+@@ -325,6 +325,7 @@ struct xenvif {
+ 
+ 	struct xen_netif_ctrl_back_ring ctrl;
+ 	unsigned int ctrl_irq;
++	bool ctrl_disconnecting;
+ 
+ 	/* Miscellaneous private stuff. */
+ 	struct net_device *dev;
+diff --git a/drivers/net/xen-netback/interface.c b/drivers/net/xen-netback/interface.c
+index 28ce7a8d7..ef039e941 100644
+--- a/drivers/net/xen-netback/interface.c
++++ b/drivers/net/xen-netback/interface.c
+@@ -635,6 +635,7 @@ int xenvif_connect_ctrl(struct xenvif *vif, grant_ref_t ring_ref,
+ 	req_prod = READ_ONCE(shared->req_prod);
+ 
+ 	BACK_RING_ATTACH(&vif->ctrl, shared, rsp_prod, XEN_PAGE_SIZE);
++	WRITE_ONCE(vif->ctrl_disconnecting, false);
+ 
+ 	err = -EIO;
+ 	if (req_prod - rsp_prod > RING_SIZE(&vif->ctrl))
+@@ -819,6 +820,8 @@ void xenvif_disconnect_data(struct xenvif *vif)
+ void xenvif_disconnect_ctrl(struct xenvif *vif)
+ {
+ 	if (vif->ctrl_irq) {
++		WRITE_ONCE(vif->ctrl_disconnecting, true);
++		disable_irq(vif->ctrl_irq);
+ 		unbind_from_irqhandler(vif->ctrl_irq, vif);
+ 		vif->ctrl_irq = 0;
+ 	}
+diff --git a/drivers/net/xen-netback/netback.c b/drivers/net/xen-netback/netback.c
+index 28ac365c7..d10e56d19 100644
+--- a/drivers/net/xen-netback/netback.c
++++ b/drivers/net/xen-netback/netback.c
+@@ -1705,53 +1705,71 @@ static void process_ctrl_request(struct xenvif *vif,
+ 	push_ctrl_response(vif);
+ }
+ 
+-static void xenvif_ctrl_action(struct xenvif *vif)
++static int xenvif_ctrl_action(struct xenvif *vif, unsigned int *eoi_flags)
+ {
+-	for (;;) {
+-		RING_IDX req_prod, req_cons;
++	RING_IDX req_prod, req_cons;
++	int more_to_do;
+ 
+-		req_prod = vif->ctrl.sring->req_prod;
+-		req_cons = vif->ctrl.req_cons;
++	if (READ_ONCE(vif->disabled) || READ_ONCE(vif->ctrl_disconnecting))
++		return 0;
+ 
+-		/* Make sure we can see requests before we process them. */
+-		rmb();
++	req_cons = vif->ctrl.req_cons;
++	req_prod = READ_ONCE(vif->ctrl.sring->req_prod);
++
++	/* Make sure we can see requests before we process them. */
++	rmb();
++
++	if (RING_REQUEST_PROD_OVERFLOW(&vif->ctrl, req_prod)) {
++		netdev_err(vif->dev,
++			   "Impossible number of ctrl requests (req_prod %u, rsp_prod %u, size %u)\n",
++			   req_prod, vif->ctrl.rsp_prod_pvt,
++			   RING_SIZE(&vif->ctrl));
++		/*
++		 * Do not call xenvif_fatal_tx_err() here: the control ring is
++		 * independent of data queues, and kicking queue 0 from the
++		 * control IRQ thread risks touching unset-up or torn-down
++		 * queues.  Returning an error skips xen_irq_lateeoi(), leaving
++		 * the control event channel masked until reconnect.
++		 */
++		return -EINVAL;
++	}
+ 
+-		if (req_cons == req_prod)
+-			break;
++	while (req_cons != req_prod) {
++		struct xen_netif_ctrl_request req;
+ 
+-		while (req_cons != req_prod) {
+-			struct xen_netif_ctrl_request req;
++		if (READ_ONCE(vif->disabled) ||
++		    READ_ONCE(vif->ctrl_disconnecting))
++			return 0;
+ 
+-			RING_COPY_REQUEST(&vif->ctrl, req_cons, &req);
+-			req_cons++;
++		if (RING_REQUEST_CONS_OVERFLOW(&vif->ctrl, req_cons))
++			break;
+ 
+-			process_ctrl_request(vif, &req);
+-		}
++		*eoi_flags &= ~XEN_EOI_FLAG_SPURIOUS;
+ 
+-		vif->ctrl.req_cons = req_cons;
+-		vif->ctrl.sring->req_event = req_cons + 1;
+-	}
+-}
++		RING_COPY_REQUEST(&vif->ctrl, req_cons, &req);
++		vif->ctrl.req_cons = ++req_cons;
+ 
+-static bool xenvif_ctrl_work_todo(struct xenvif *vif)
+-{
+-	if (likely(RING_HAS_UNCONSUMED_REQUESTS(&vif->ctrl)))
+-		return true;
++		process_ctrl_request(vif, &req);
++		cond_resched();
++	}
+ 
+-	return false;
++	RING_FINAL_CHECK_FOR_REQUESTS(&vif->ctrl, more_to_do);
++	return more_to_do;
+ }
+ 
+ irqreturn_t xenvif_ctrl_irq_fn(int irq, void *data)
+ {
+ 	struct xenvif *vif = data;
+ 	unsigned int eoi_flag = XEN_EOI_FLAG_SPURIOUS;
++	int rc;
+ 
+-	while (xenvif_ctrl_work_todo(vif)) {
+-		xenvif_ctrl_action(vif);
+-		eoi_flag = 0;
+-	}
++	while ((rc = xenvif_ctrl_action(vif, &eoi_flag)) > 0)
++		cond_resched();
+ 
+-	xen_irq_lateeoi(irq, eoi_flag);
++	/* Keep the event channel masked on fatal ring error or disconnect. */
++	if (!rc && !READ_ONCE(vif->disabled) &&
++	    !READ_ONCE(vif->ctrl_disconnecting))
++		xen_irq_lateeoi(irq, eoi_flag);
+ 
+ 	return IRQ_HANDLED;
+ }
+diff --git a/drivers/net/xen-netback/xenbus.c b/drivers/net/xen-netback/xenbus.c
+index e0e8cafd8..84ebcd998 100644
+--- a/drivers/net/xen-netback/xenbus.c
++++ b/drivers/net/xen-netback/xenbus.c
+@@ -259,6 +259,7 @@ static void backend_disconnect(struct backend_info *be)
+ #ifdef CONFIG_DEBUG_FS
+ 		xenvif_debugfs_delif(vif);
+ #endif /* CONFIG_DEBUG_FS */
++		xenvif_disconnect_ctrl(vif);
+ 		xenvif_disconnect_data(vif);
+ 
+ 		/* At this point some of the handlers may still be active
+@@ -266,6 +267,7 @@ static void backend_disconnect(struct backend_info *be)
+ 		 */
+ 		vif->num_queues = 0;
+ 		synchronize_net();
++		xenvif_deinit_hash(vif);
+ 
+ 		xenvif_mcast_addr_list_free(vif);
+ 
+@@ -274,8 +276,6 @@ static void backend_disconnect(struct backend_info *be)
+ 
+ 		vfree(vif->queues);
+ 		vif->queues = NULL;
+-
+-		xenvif_disconnect_ctrl(vif);
+ 	}
+ }
+ 
+@@ -770,12 +770,6 @@ static void connect(struct backend_info *be)
+ 	xen_register_watchers(dev, be->vif);
+ 	read_xenbus_vif_flags(be);
+ 
+-	err = connect_ctrl_ring(be);
+-	if (err) {
+-		xenbus_dev_fatal(dev, err, "connecting control ring");
+-		return;
+-	}
+-
+ 	/* Use the number of queues requested by the frontend */
+ 	be->vif->queues = vzalloc(array_size(requested_num_queues,
+ 					     sizeof(struct xenvif_queue)));
+@@ -824,6 +818,12 @@ static void connect(struct backend_info *be)
+ 		}
+ 	}
+ 
++	err = connect_ctrl_ring(be);
++	if (err) {
++		xenbus_dev_fatal(dev, err, "connecting control ring");
++		goto err;
++	}
++
+ #ifdef CONFIG_DEBUG_FS
+ 	xenvif_debugfs_addif(be->vif);
+ #endif /* CONFIG_DEBUG_FS */
+@@ -850,16 +850,17 @@ static void connect(struct backend_info *be)
+ 	return;
+ 
+ err:
++	xenvif_disconnect_ctrl(be->vif);
+ 	num_queues = be->vif->num_queues;
+ 	if (num_queues > 0)
+ 		xenvif_disconnect_data(be->vif); /* Clean up existing queues */
+ 	be->vif->num_queues = 0;
+ 	synchronize_net();
++	xenvif_deinit_hash(be->vif);
+ 	for (queue_index = 0; queue_index < num_queues; ++queue_index)
+ 		xenvif_deinit_queue(&be->vif->queues[queue_index]);
+ 	vfree(be->vif->queues);
+ 	be->vif->queues = NULL;
+-	xenvif_disconnect_ctrl(be->vif);
+ 	return;
+ }
+ 
+-- 
+2.43.0
+

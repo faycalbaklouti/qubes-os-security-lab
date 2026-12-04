@@ -1,0 +1,205 @@
+From 2ffbe605ffb6607f785070e3a434f233bc509e8a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:48:25 +0000
+Subject: [PATCH 1/3] qubes: do not use removed 'imp' module in Heads tests
+
+Python 3.12 removed the deprecated imp module. Switch
+test_qubes_fwupd_heads.py to importlib.util, matching
+test_qubes_fwupdmgr.py.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ contrib/qubes/test/test_qubes_fwupd_heads.py | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/contrib/qubes/test/test_qubes_fwupd_heads.py b/contrib/qubes/test/test_qubes_fwupd_heads.py
+index 59c9c76..75d6df6 100644
+--- a/contrib/qubes/test/test_qubes_fwupd_heads.py
++++ b/contrib/qubes/test/test_qubes_fwupd_heads.py
+@@ -11,7 +11,7 @@ import io
+ import os
+ import platform
+ import shutil
+-import imp
++import importlib.util
+ import src.qubes_fwupd_heads as qf_heads
+ import sys
+ import unittest
+@@ -26,9 +26,15 @@ QUBES_FWUPDMGR_BINDIR = "/usr/sbin/qubes-fwupdmgr"
+ class TestQubesFwupdHeads(unittest.TestCase):
+     def setUp(self):
+         if os.path.exists(QUBES_FWUPDMGR_REPO):
+-            self.qfwupd = imp.load_source("qubes_fwupdmgr", QUBES_FWUPDMGR_REPO)
++            spec = importlib.util.spec_from_file_location(
++                "qubes_fwupdmgr", QUBES_FWUPDMGR_REPO
++            )
+         elif os.path.exists(QUBES_FWUPDMGR_BINDIR):
+-            self.qfwupd = imp.load_source("qubes_fwupdmgr", QUBES_FWUPDMGR_BINDIR)
++            spec = importlib.util.spec_from_file_location(
++                "qubes_fwupdmgr", QUBES_FWUPDMGR_BINDIR
++            )
++        self.qfwupd = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(self.qfwupd)
+         self.q = qf_heads.FwupdHeads()
+         self.maxDiff = 2000
+         self.captured_output = io.StringIO()
+-- 
+2.43.0
+
+
+From 4bee390af10633917be6880eae41677287997ad5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:48:25 +0000
+Subject: [PATCH 2/3] qubes: match Heads board IDs on token boundaries and
+ require .cab sha256
+
+_parse_heads_updates() used a substring test f"heads.{device}" in id,
+so an empty --device= matched "heads." (any board) and a prefix such as
+"x23" matched "x230". It also indexed sha.attrib["filename"] directly
+(raising KeyError on checksum tags without filename) and returned
+SUCCESS even when no sha256 checksum was present.
+
+Validate the board name, match .heads.<device>. on dot boundaries, use
+.get() on XML attributes, and require a 64-hex-digit .cab sha256.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ contrib/qubes/src/qubes_fwupd_heads.py | 39 +++++++++++++++++++-------
+ 1 file changed, 29 insertions(+), 10 deletions(-)
+
+diff --git a/contrib/qubes/src/qubes_fwupd_heads.py b/contrib/qubes/src/qubes_fwupd_heads.py
+index 4057798..9fe3656 100644
+--- a/contrib/qubes/src/qubes_fwupd_heads.py
++++ b/contrib/qubes/src/qubes_fwupd_heads.py
+@@ -21,6 +21,8 @@ BOOT = "/boot"
+ HEADS_UPDATES_DIR = os.path.join(BOOT, "updates")
+ # the version is used as a directory name in HEADS_UPDATES_DIR
+ HEADS_VERSION_REGEX = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
++HEADS_DEVICE_REGEX = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
++SHA256_REGEX = re.compile(r"[0-9a-f]{64}")
+ 
+ 
+ class FwupdHeads:
+@@ -83,15 +85,26 @@ class FwupdHeads:
+         self.heads_update_url = None
+         self.heads_update_sha = None
+         self.heads_update_version = None
++        if not device or not HEADS_DEVICE_REGEX.fullmatch(device):
++            print("No metadata info for chosen board")
++            return EXIT_CODES["NOTHING_TO_DO"]
+         heads_metadata_info = None
+         root = ET.fromstring(self.metadata_info)
+         for component in root.findall("component"):
+-            if f"heads.{device}" in component.find("id").text:
++            comp_id_elem = component.find("id")
++            comp_id = comp_id_elem.text if comp_id_elem is not None else None
++            if comp_id and f".heads.{device}." in f".{comp_id}.":
+                 heads_metadata_info = component
+-        if not heads_metadata_info:
++        if heads_metadata_info is None:
+             print("No metadata info for chosen board")
+             return EXIT_CODES["NOTHING_TO_DO"]
+-        for release in heads_metadata_info.find("releases").findall("release"):
++        releases_elem = heads_metadata_info.find("releases")
++        releases = (
++            releases_elem.findall("release")
++            if releases_elem is not None
++            else []
++        )
++        for release in releases:
+             release_ver = release.get("version")
+             if not release_ver or not HEADS_VERSION_REGEX.fullmatch(release_ver):
+                 continue
+@@ -101,16 +114,22 @@ class FwupdHeads:
+                 if not self.heads_update_version or LooseVersion(
+                     release_ver
+                 ) > LooseVersion(self.heads_update_version):
+-                    self.heads_update_url = release.find("location").text
+-                    self.heads_update_sha = None
++                    loc_elem = release.find("location")
++                    loc = loc_elem.text if loc_elem is not None else None
++                    cab_sha = None
+                     for sha in release.findall("checksum"):
+                         if (
+-                            ".cab" in sha.attrib["filename"]
+-                            and sha.attrib["type"] == "sha256"
++                            sha.attrib.get("filename", "").endswith(".cab")
++                            and sha.attrib.get("type") == "sha256"
++                            and sha.text
++                            and SHA256_REGEX.fullmatch(sha.text)
+                         ):
+-                            self.heads_update_sha = sha.text
+-                    self.heads_update_version = release_ver
+-        if self.heads_update_url:
++                            cab_sha = sha.text
++                    if loc and cab_sha:
++                        self.heads_update_url = loc
++                        self.heads_update_sha = cab_sha
++                        self.heads_update_version = release_ver
++        if self.heads_update_url and self.heads_update_sha:
+             return EXIT_CODES["SUCCESS"]
+         else:
+             print("Heads firmware is up to date.")
+-- 
+2.43.0
+
+
+From 1565c6097f6fb339fe79525b938a5d5d055bfc55 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:48:25 +0000
+Subject: [PATCH 3/3] qubes: validate firmware archive URL and SHA-256 before
+ cache/download
+
+download_firmware_updates() formed arch_path from os.path.basename(url)
+without checking the URL prefix, archive filename, or SHA-256 format. A
+trailing slash or '.' resolved arch_path to /var/cache/fwupd/qubes/updates
+itself, which os.path.exists() treated as a cached archive.
+
+Require an LVFS download URL, a safe archive basename, and a 64-character
+lowercase hex SHA-256 digest.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ contrib/qubes/src/qubes_fwupd_update.py | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/contrib/qubes/src/qubes_fwupd_update.py b/contrib/qubes/src/qubes_fwupd_update.py
+index 25c9224..444030f 100644
+--- a/contrib/qubes/src/qubes_fwupd_update.py
++++ b/contrib/qubes/src/qubes_fwupd_update.py
+@@ -16,6 +16,11 @@ FWUPD_DOM0_DIR = "/var/cache/fwupd/qubes"
+ FWUPD_VM_DOWNLOAD = "/usr/libexec/qubes-fwupd/fwupd_download_updates.py"
+ FWUPD_DOM0_UPDATES_DIR = os.path.join(FWUPD_DOM0_DIR, "updates")
+ FWUPD_DOWNLOAD_PREFIX = "https://fwupd.org/downloads/"
++FWUPD_DOWNLOAD_PREFIXES = (
++    FWUPD_DOWNLOAD_PREFIX,
++    "https://cdn.fwupd.org/downloads/",
++)
++SHA256_REGEX = re.compile(r"[0-9a-f]{64}")
+ 
+ SPECIAL_CHAR_REGEX = re.compile(r"%20|&|\||#")
+ # qube names that validate_name() in qubes-core-admin accepts
+@@ -102,6 +107,20 @@ class FwupdUpdate:
+         sha -- SHA256 checksum of the firmware update archive
+         whonix -- Flag enforces downloading the updates via Tor
+         """
++        if not isinstance(url, str) or not url.startswith(
++            FWUPD_DOWNLOAD_PREFIXES
++        ):
++            raise ValueError(f"Invalid firmware download URL: {url!r}")
++        arch_name = os.path.basename(url)
++        if (
++            arch_name in ("", ".", "..", "untrusted")
++            or "/" in arch_name
++            or "\0" in arch_name
++            or SPECIAL_CHAR_REGEX.search(url)
++        ):
++            raise ValueError(f"Invalid firmware archive name: {arch_name!r}")
++        if not isinstance(sha, str) or not SHA256_REGEX.fullmatch(sha):
++            raise ValueError(f"Invalid firmware SHA-256 digest: {sha!r}")
+         if not whonix:
+             self._specify_updatevm()
+         else:
+-- 
+2.43.0
+

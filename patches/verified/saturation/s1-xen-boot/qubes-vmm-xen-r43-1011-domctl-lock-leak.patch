@@ -1,0 +1,95 @@
+From d0306486d54c43d3f0aa919b8c08cae9df7adc02 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:39:21 +0000
+Subject: [PATCH] Fix domctl lock leak in the sequential-domid patch (1011)
+
+The XEN_DOMCTL_createdomain case changed by patch 1011 runs with
+domctl_lock (and the caller domain's hypercall_deadlock_mutex) held.
+Its three error paths returned directly instead of breaking out of the
+switch, so the locks were never released and every later domctl that
+takes the lock (create/destroy/pause/unpause domain, ...) was retried as
+a hypercall continuation forever.
+
+This happens when the domid space is used up (the 32752nd domain created
+since boot) and when a toolstack passes an explicit domid. Set ret and
+break instead, so the normal unlock path runs.
+
+Only the R4.3 (Xen 4.19) version of the patch is affected; on main the
+same logic lives in domid_alloc() and returns through the normal path.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...domid-sequentially-and-do-not-reuse-.patch | 34 ++++++++++++-------
+ 1 file changed, 21 insertions(+), 13 deletions(-)
+
+diff --git a/1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch b/1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch
+index 0766036..fbfc254 100644
+--- a/1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch
++++ b/1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch
+@@ -7,14 +7,14 @@ Subject: [PATCH] Always allocate domid sequentially, and do not reuse them
+ While domid wrapping around is unlikely on Qubes, make sure it wont
+ happen, to avoid various corner cases.
+ ---
+- xen/common/domctl.c | 36 +++++++++++++-----------------------
+- 1 file changed, 13 insertions(+), 23 deletions(-)
++ xen/common/domctl.c | 43 +++++++++++++++++++++----------------------
++ 1 file changed, 21 insertions(+), 22 deletions(-)
+ 
+ diff --git a/xen/common/domctl.c b/xen/common/domctl.c
+-index ea16b759109e..3ed121725089 100644
++index f2e90ff..4ba6cc9 100644
+ --- a/xen/common/domctl.c
+ +++ b/xen/common/domctl.c
+-@@ -414,32 +414,22 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
++@@ -655,32 +655,31 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+      case XEN_DOMCTL_createdomain:
+      {
+          domid_t        dom;
+@@ -29,7 +29,19 @@ index ea16b759109e..3ed121725089 100644
+ -                break;
+ -        }
+ -        else
+--        {
+++        /*
+++         * domctl_lock is held here: error paths must break out of the switch
+++         * so that it is released, rather than returning directly.
+++         */
+++
+++        /* Refuse explicit domid via op->domain */
+++        ret = -EINVAL;
+++        if ( (op->domain > 0) && (op->domain < DOMID_FIRST_RESERVED) )
+++            break;
+++
+++        ret = -ENOMEM;
+++        if ( rover >= DOMID_FIRST_RESERVED )
++         {
+ -            for ( dom = rover + 1; dom != rover; dom++ )
+ -            {
+ -                if ( dom == DOMID_FIRST_RESERVED )
+@@ -43,19 +55,15 @@ index ea16b759109e..3ed121725089 100644
+ -                break;
+ -
+ -            rover = dom;
+-+        /* Refuse explicit domid via op->domain */
+-+        if ( (op->domain > 0) && (op->domain < DOMID_FIRST_RESERVED) )
+-+            return -EINVAL;
+-+
+-+        if ( rover >= DOMID_FIRST_RESERVED ) {
+ +            printk(XENLOG_ERR
+ +                   "domctl: out of available domid values, reboot the system\n");
+-+            return -ENOMEM;
+++            break;
+          }
+  
+ +        dom = rover++;
+-+        if ( ! is_free_domid(dom) )
+-+            return -EEXIST;
+++        ret = -EEXIST;
+++        if ( !is_free_domid(dom) )
+++            break;
+ +
+          d = domain_create(dom, &op->u.createdomain, false);
+          if ( IS_ERR(d) )
+-- 
+2.43.0
+

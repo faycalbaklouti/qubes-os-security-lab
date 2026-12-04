@@ -1,0 +1,220 @@
+From dd1f8c7091103f97244e41b07407c0945f0dc13b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:24:36 +0000
+Subject: [PATCH] security: enforce FQCN strategy guard, guard bash put_file
+ redirection, avoid disp-mgmt collisions, and fix dnf conf attr
+
+- Match FQCNs qubesos.core.qubes and qubesos.security.qubes_proxy in qubesos_strategy_guard and update-ansible-default-strategy.
+- Add random suffix to disp-mgmt-* DispVM names to prevent 21-char prefix collisions across concurrent hosts, and keep temporary archive inside a live TemporaryDirectory.
+- Quote file paths in connection/qubes.py, append '|| exit 1' to put_file so /bin/bash in qubes.VMShell stops on failed redirection, and use qubes.VMRootShell for root in fetch_file.
+- Fix NoneType AttributeError (self.conf.config_file_path) on libdnf5 load_config error in qubes_dom0_update.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../qubesos/core/plugins/connection/qubes.py  | 18 +++++++---
+ .../core/plugins/modules/qubes_dom0_update.py |  2 +-
+ .../callback/qubesos_strategy_guard.py        |  4 +--
+ .../security/plugins/strategy/qubes_proxy.py  | 33 +++++++++++--------
+ update-ansible-default-strategy               |  2 +-
+ 5 files changed, 37 insertions(+), 22 deletions(-)
+
+diff --git a/ansible_collections/qubesos/core/plugins/connection/qubes.py b/ansible_collections/qubesos/core/plugins/connection/qubes.py
+index 48a0663..010abce 100644
+--- a/ansible_collections/qubesos/core/plugins/connection/qubes.py
++++ b/ansible_collections/qubesos/core/plugins/connection/qubes.py
+@@ -50,6 +50,7 @@ DOCUMENTATION = """
+             - name: ansible_user
+ """
+ 
++import shlex
+ import shutil
+ import subprocess
+ 
+@@ -174,7 +175,11 @@ class Connection(ConnectionBase):
+         with open(in_path, "rb") as fobj:
+             source_data = fobj.read()
+ 
+-        retcode, _, _ = self._qubes(f'cat > "{out_path}"\n', source_data)
++        # qubes.VMShell runs bash, which keeps reading stdin as commands when
++        # the redirection fails, even with exec; stop explicitly.
++        retcode, _, _ = self._qubes(
++            f"exec cat > {shlex.quote(out_path)} || exit 1\n", source_data
++        )
+         if retcode != 0:
+             raise RuntimeError(f"Failed to put_file to {out_path}")
+ 
+@@ -183,11 +188,14 @@ class Connection(ConnectionBase):
+         Retrieve a file from the remote VM located at 'in_path' and save it to 'out_path'.
+         """
+         display.vvv(f"FETCH {in_path} TO {out_path}", host=self._remote_vmname)
++        shell_service = (
++            "qubes.VMRootShell" if self.user == "root" else "qubes.VMShell"
++        )
+         if shutil.which("qrexec-client-vm"):
+             cmd_args = [
+                 "qrexec-client-vm",
+                 self._remote_vmname,
+-                "qubes.VMShell",
++                shell_service,
+             ]
+         else:
+             cmd_args = [
+@@ -196,11 +204,13 @@ class Connection(ConnectionBase):
+                 "--no-gui",
+                 "--service",
+                 self._remote_vmname,
+-                "qubes.VMShell",
++                shell_service,
+             ]
+         with open(out_path, "wb") as fobj:
+             result = subprocess.run(
+-                cmd_args, stdout=fobj, input=f"cat {in_path}".encode()
++                cmd_args,
++                stdout=fobj,
++                input=f"exec cat -- {shlex.quote(in_path)}\n".encode(),
+             )
+         if result.returncode != 0:
+             raise RuntimeError(f"Failed to fetch file to {out_path}")
+diff --git a/ansible_collections/qubesos/core/plugins/modules/qubes_dom0_update.py b/ansible_collections/qubesos/core/plugins/modules/qubes_dom0_update.py
+index de6587d..55902bc 100644
+--- a/ansible_collections/qubesos/core/plugins/modules/qubes_dom0_update.py
++++ b/ansible_collections/qubesos/core/plugins/modules/qubes_dom0_update.py
+@@ -197,7 +197,7 @@ class QubesDom0UpdateModule:
+         except RuntimeError as e:
+             self.module.fail_json(
+                 msg=str(e),
+-                conf_file=self.dnf_conf.config_file_path,
++                conf_file=self.conf.config_file_path,
+                 failures=[],
+                 rc=1,
+             )
+diff --git a/ansible_collections/qubesos/security/plugins/callback/qubesos_strategy_guard.py b/ansible_collections/qubesos/security/plugins/callback/qubesos_strategy_guard.py
+index 7e826b5..e57c812 100644
+--- a/ansible_collections/qubesos/security/plugins/callback/qubesos_strategy_guard.py
++++ b/ansible_collections/qubesos/security/plugins/callback/qubesos_strategy_guard.py
+@@ -62,7 +62,7 @@ class CallbackModule(CallbackBase):
+         self._variable_manager = play.get_variable_manager()
+ 
+     def v2_runner_on_start(self, host, task):
+-        if self._play.strategy == "qubes_proxy":
++        if self._play.strategy in ("qubes_proxy", "qubesos.security.qubes_proxy"):
+             return
+ 
+         qubes_allow_insecure = self.get_option("qubes_allow_insecure")
+@@ -84,7 +84,7 @@ class CallbackModule(CallbackBase):
+             include_hostvars=True,
+         ).get("ansible_connection", task.connection)
+ 
+-        if current_connection == "qubes":
++        if current_connection in ("qubes", "qubesos.core.qubes"):
+             msg = (
+                 '\033[22mUsing "qubes" connection plugin without "qubes_proxy" '
+                 "strategy is considered insecure and may lead to dom0 "
+diff --git a/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py b/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+index eb0e57f..905bf6f 100644
+--- a/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
++++ b/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+@@ -18,6 +18,8 @@
+ import multiprocessing
+ import os
+ import re
++import secrets
++import shlex
+ import shutil
+ import subprocess
+ import tarfile
+@@ -164,19 +166,22 @@ class QubesPlayExecutor:
+             self.host_name = self.host.name._strip_unsafe()
+         else:
+             self.host_name = self.host.name
+-        self.temp_dir = Path(
+-            tempfile.TemporaryDirectory(prefix="qubes-ansible-").name
++        self._dispvm_mgmt_name = (
++            f"disp-mgmt-{self.host_name[:12]}-{secrets.token_hex(4)}"
+         )
++        self._temp_root = tempfile.TemporaryDirectory(prefix="qubes-ansible-")
++        self.temp_dir = Path(self._temp_root.name) / "work"
+         self.vars_plugin = VarsModule()
+         self.vm = None
+ 
+     @property
+     def dispvm_mgmt_name(self):
+-        return f"disp-mgmt-{self.host_name}"[:DISPVM_NAME_MAXLEN]
++        return self._dispvm_mgmt_name
+ 
+     @property
+     def tar_file_path(self):
+-        return self.temp_dir.parent / f"{self.temp_dir.name}.tar"
++        root = Path(self._temp_root.name)
++        return root / f"{root.name}.tar"
+ 
+     def _add_host_vars(self):
+         """Build host variables files
+@@ -425,12 +430,14 @@ class QubesPlayExecutor:
+     def _build_tar(self):
+         tar_file_path = self.tar_file_path
+         # the tar may contain vault secrets, keep it private
+-        tar_file_path.touch(mode=0o600)
++        tar_file_path.touch(mode=0o600, exist_ok=False)
+         old_path = os.getcwd()
+         os.chdir(self.temp_dir)
+-        with tarfile.open(tar_file_path, "w") as tar_file:
+-            tar_file.add(".", recursive=True)
+-        os.chdir(old_path)
++        try:
++            with tarfile.open(tar_file_path, "w") as tar_file:
++                tar_file.add(".", recursive=True)
++        finally:
++            os.chdir(old_path)
+         return tar_file_path
+ 
+     @staticmethod
+@@ -477,10 +484,9 @@ class QubesPlayExecutor:
+ 
+         dispvm = self._start_mgmt_disp_vm()
+ 
+-        self._add_rpc_policies(dispvm.name)
+-        self.temp_dir.mkdir(mode=0o700)
+-
+         try:
++            self._add_rpc_policies(dispvm.name)
++            self.temp_dir.mkdir(mode=0o700, exist_ok=True)
+             self._add_play(self.play)
+             self._add_roles(self.play)
+             self._add_host_vars()
+@@ -495,7 +501,7 @@ class QubesPlayExecutor:
+             else:
+                 localcmd = QFILE_AGENT_PATH_VM
+ 
+-            localcmd += f" {tar_file_path}"
++            localcmd += f" {shlex.quote(str(tar_file_path))}"
+             filecopy_rc = dispvm.run_service(
+                 "qubes.Filecopy",
+                 localcmd=localcmd,
+@@ -543,9 +549,8 @@ class QubesPlayExecutor:
+ 
+         finally:
+             self._remove_rpc_policies(dispvm.name)
+-            shutil.rmtree(self.temp_dir)
+             # the tar may contain vault secrets, do not leave it behind
+-            self.tar_file_path.unlink(missing_ok=True)
++            self._temp_root.cleanup()
+             if not self._dispvm_initially_running:
+                 self.vvv(f"Stopping {dispvm.name}")
+                 dispvm.kill()
+diff --git a/update-ansible-default-strategy b/update-ansible-default-strategy
+index a9b9c24..d825ed3 100755
+--- a/update-ansible-default-strategy
++++ b/update-ansible-default-strategy
+@@ -19,7 +19,7 @@ except configparser.NoSectionError:
+ except configparser.NoOptionError:
+     pass
+ 
+-if current_val != "qubesos.core.qubes_proxy":
++if current_val not in ("qubes_proxy", "qubesos.security.qubes_proxy"):
+     c.set("defaults", "strategy", "qubesos.security.qubes_proxy")
+     shutil.copy(CONFIG_FILE, CONFIG_FILE.parent / (CONFIG_FILE.name + ".rpmsave"))
+     c.write(CONFIG_FILE.open("w"))
+-- 
+2.43.0
+

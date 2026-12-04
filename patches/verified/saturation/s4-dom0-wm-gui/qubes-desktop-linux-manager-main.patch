@@ -1,0 +1,134 @@
+From 0456a3bc2046961acc71596866d04cced24e78ee Mon Sep 17 00:00:00 2001
+From: Qubes Security Audit <audit@qubes-os.local>
+Date: Fri, 4 Dec 2026 13:48:19 +0000
+Subject: [PATCH] Escape remaining Pango markup sinks and fix Updater
+ RowWrapper ordering
+
+- Escape backend/port labels in VMWithIcon, AttachWidget, and
+  AssignmentWrapper.device_description() so backend-controlled port IDs
+  cannot inject Pango markup.
+- Escape exception/reason strings in DomainTray shutdown dialogs and
+  desktop failure notifications.
+- Add RemoteVM to QubeClass and fix RowWrapper.__lt__() using '=='
+  instead of '<' when comparing qube label indices.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes_config/global_config/device_attachments.py |  6 ++++--
+ qui/devices/actionable_widgets.py                |  5 +++--
+ qui/tray/domains.py                              | 12 ++++++++----
+ qui/updater/utils.py                             |  3 ++-
+ 4 files changed, 17 insertions(+), 9 deletions(-)
+
+diff --git a/qubes_config/global_config/device_attachments.py b/qubes_config/global_config/device_attachments.py
+index ed0baa2..c0fd2d4 100644
+--- a/qubes_config/global_config/device_attachments.py
++++ b/qubes_config/global_config/device_attachments.py
+@@ -740,12 +740,14 @@ class AssignmentWrapper:
+         if not self.device_identity_required:
+             # we are at port
+             return _("Any {} device attached to <b>{}</b> ").format(
+-                self.device.devclass, str(self.port)
++                GLib.markup_escape_text(str(self.device.devclass)),
++                GLib.markup_escape_text(str(self.port)),
+             )
+         # device ID required
+         if self.port_required:
+             return "<b>({}) {}</b> ".format(
+-                str(self.device.port_id), GLib.markup_escape_text(self.device.long_name)
++                GLib.markup_escape_text(str(self.device.port_id)),
++                GLib.markup_escape_text(self.device.long_name),
+             )
+ 
+         return "<b>({}) {}</b> ".format(
+diff --git a/qui/devices/actionable_widgets.py b/qui/devices/actionable_widgets.py
+index ce8b515..9ac9e2e 100644
+--- a/qui/devices/actionable_widgets.py
++++ b/qui/devices/actionable_widgets.py
+@@ -146,7 +146,7 @@ class VMWithIcon(Gtk.Box):
+ 
+         self.backend_label = Gtk.Label(xalign=0)
+         backend_label: str = name or vm.name
+-        self.backend_label.set_markup(backend_label)
++        self.backend_label.set_markup(GLib.markup_escape_text(backend_label))
+ 
+         self.pack_start(self.backend_icon, False, False, 4)
+         self.pack_start(self.backend_label, False, False, 0)
+@@ -243,7 +243,8 @@ class AttachWidget(ActionableWidget, VMWithIcon):
+         self.device = device
+         if not self.device.is_valid_for_vm(self.vm):
+             self.backend_label.set_markup(
+-                self.backend_label.get_text() + " <i>(blocked by policy)</i>"
++                GLib.markup_escape_text(self.backend_label.get_text())
++                + " <i>(blocked by policy)</i>"
+             )
+             self.actionable = False
+ 
+diff --git a/qui/tray/domains.py b/qui/tray/domains.py
+index ee1fda5..3d1139c 100644
+--- a/qui/tray/domains.py
++++ b/qui/tray/domains.py
+@@ -82,7 +82,7 @@ class IconCache:
+ def show_error(title, text):
+     dialog = Gtk.MessageDialog(None, 0, Gtk.MessageType.ERROR, Gtk.ButtonsType.OK)
+     dialog.set_title(title)
+-    dialog.set_markup(text)
++    dialog.set_markup(GLib.markup_escape_text(text))
+     dialog.connect("response", lambda *x: dialog.destroy())
+     GLib.idle_add(dialog.show)
+ 
+@@ -251,7 +251,7 @@ class ShutdownItem(VMActionMenuItem):
+                 "The following error occurred:\n"
+                 "<tt>{1}</tt>\n\n"
+                 "Would you like to kill the qube?"
+-            ).format(self.vm.name, str(ex))
++            ).format(self.vm.name, GLib.markup_escape_text(str(ex)))
+             action = "kill"
+         return title, markup, action
+ 
+@@ -1005,7 +1005,9 @@ class DomainTray(Gtk.Application):
+ 
+         if event == "domain-start-failed":
+             notification.set_body(
+-                _("Qube {} has failed to start: {}").format(vm.name, kwargs["reason"])
++                _("Qube {} has failed to start: {}").format(
++                    vm.name, GLib.markup_escape_text(str(kwargs["reason"]))
++                )
+             )
+             notification.set_priority(Gio.NotificationPriority.HIGH)
+             notification.set_icon(Gio.ThemedIcon.new("dialog-warning"))
+@@ -1027,7 +1029,9 @@ class DomainTray(Gtk.Application):
+             notification.set_body(_("Qube {} has shut down.").format(vm.name))
+         elif event == "domain-shutdown-failed":
+             notification.set_body(
+-                _("Qube {} failed to shut down: {}").format(vm.name, kwargs["reason"])
++                _("Qube {} failed to shut down: {}").format(
++                    vm.name, GLib.markup_escape_text(str(kwargs["reason"]))
++                )
+             )
+             notification.set_priority(Gio.NotificationPriority.HIGH)
+             notification.set_icon(Gio.ThemedIcon.new("dialog-warning"))
+diff --git a/qui/updater/utils.py b/qui/updater/utils.py
+index b37d2ed..cafe13c 100644
+--- a/qui/updater/utils.py
++++ b/qui/updater/utils.py
+@@ -135,6 +135,7 @@ class QubeClass(Enum):
+     StandaloneVM = 2
+     AppVM = 3
+     DispVM = 4
++    RemoteVM = 5
+ 
+ 
+ # pylint: disable=global-statement
+@@ -254,7 +255,7 @@ class RowWrapper:
+         self_class = QubeClass[self.vm.klass]
+         other_class = QubeClass[other.vm.klass]
+         if self_class == other_class:
+-            return self.vm.label.index == other.vm.label.index
++            return self.vm.label.index < other.vm.label.index
+         return self_class.value < other_class.value
+ 
+     @property
+-- 
+2.43.0
+

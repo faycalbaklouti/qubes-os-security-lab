@@ -1,0 +1,91 @@
+# Lane S1B coverage ledger
+
+Date: 4 December 2026. Everything ran on the lab host (`ssh aws`) as user `ubuntu`, strictly under `/srv/qubes-lab/runs/saturation-20261204/lane-s1b/`. Nothing was written to `/srv/qubes-lab/tracker/`, `/srv/qubes-lab/repos/`, or the live Qubes OS 4.3.2 lab dom0.
+
+Lane S1B completes the deep line-by-line source audit of the four Xen 4.19.6 subsystems deferred by sibling [`../lane-s1/coverage-ledger.md`](s1-xen-boot-coverage.md):
+
+1. `xen/drivers/passthrough/` (core IOMMU/PCI/MSI/ATS + `x86/` + Intel VT-d `vtd/` + AMD-Vi `amd/`, plus `xen/arch/x86/domctl.c` passthrough IRQ handlers and `xen/arch/x86/hvm/irq.c` INTx helpers)
+2. `xen/arch/x86/hvm/{vmx,svm}/`
+3. `xen/arch/x86/x86_emulate/`
+4. `tools/libs/guest/` together with `xen/common/libelf/`, `xen/common/lz4/`, and `xen/common/{unlz4,unlzo,bunzip2,unlzma,unxz,unzstd}.c`
+
+Status key: **defect** = newly verified unpatched finding in this lane (see [`findings.md`](../../../../advisories/02-outside-threat-model-worth-fixing/37-MEDIUM-xen-r43-domctl-lock-leak-pt-irq-bounds-and-boot-hardening.md) and `patches/0001..0015*.patch`); **clean** = read line by line, no new defect found; **known** = already patched in our verified baseline (`origin/fix/security-hardening`), in Qubes `qubes-vmm-xen` `release4.3`, in a public XSA, or in upstream Xen `staging` (`fce6e50027`); **n/a** = not compiled or not reachable across a security boundary in Qubes R4.3 (reason stated).
+
+---
+
+## Environment, baseline, and build hashes
+
+| Item | Value |
+|---|---|
+| Lab host used | `ssh -o ControlMaster=no -o ControlPath=none aws` (`<aws-ec2-id>`, `m8i.4xlarge`, 16 vCPU, 61 GiB RAM; same host as `lane-s1`, never touching forbidden `<aws-ec2-id>`). |
+| Audited source baseline | `src/xen` branch `fix/security-hardening` starting from `origin/fix/security-hardening` (`c0a84fc8`, Xen 4.19.6 + all 79 Qubes R4.3 patches + 16 previously verified project fixes including S1-01 `c0a84fc8` and XSA-542/vcvtps2ph `4d9fadd2`). |
+| Resulting patched HEAD | `6e3e1610` (`origin/fix/security-hardening` + 15 minimal commits exported to `patches/0001..0015*.patch`; `git am --whitespace=error` verified onto `c0a84fc8`). |
+| Upstream Xen delta reference | `../lane-s1/src/xen-upstream-4.19` (`stable-4.19` `e1ceabe19e`, `staging` `FETCH_HEAD` `fce6e50027`, 3 Dec 2026). Every candidate was checked against `staging` `fce6e50027` so upstream-fixed bugs are marked **known**, never claimed as new. |
+| Qubes R4.3 hypervisor Kconfig | `CONFIG_PV=y`, `CONFIG_HVM=y`, `CONFIG_COMPAT=y`, `CONFIG_HAS_PASSTHROUGH=y`, `CONFIG_HAS_VPCI=y`, `CONFIG_IOREQ_SERVER=y`, `CONFIG_TBOOT=y`; **`CONFIG_DEBUG=n`**, **`CONFIG_XSM=n`**, `CONFIG_SHADOW_PAGING=n`, `CONFIG_HVM_FEP=n`, nested virt disabled/unsupported. |
+| Pre-fix / post-fix `-Werror` build hashes | `xen/xen.gz`: pre `3f2739dc...` (`logs/xen-prefix.sha256`) → post `acc2a5a35d8c545dc0195a0b2151da55452847ada0862740092756673005398a` (`logs/xen-postfix.sha256`).<br>`libxenguest.a`: `dd456cdaa9bc1b4bdf89af6ebe5b9f9d56f7c74695ac1dd8c2e6b5aa9f6c71e7`; `libxenguest.so`: `13eec9a03d2d844fa4181bfeeb36bc8a92ec209b61dc7133d531663e44133c6f` (`logs/libxenguest-postfix.sha256`).<br>`tools/tests/x86_emulator/test_x86_emulator`: built cleanly (`logs/build-x86-emulator-test-postfix.log`). |
+| Live Qubes lab dom0 | **Not touched** (lane rule). No finding in this lane is presented as a live Qubes dom0 reproduction. |
+| Hostile review | **Pending** (`anthropic/claude-fable-5-2` + direct `google/gemini-4-carbon` not invoked from inside this lane). |
+
+---
+
+## 1. `xen/drivers/passthrough/` + x86 PT-IRQ boundary (16,196 lines)
+
+| File (post-fix lines) | Lines reviewed | Reachability & notes | Status |
+|---|---|---|---|
+| `xen/drivers/passthrough/x86/hvm.c` (1,170) + `xen/arch/x86/domctl.c` (`533..602`) + `xen/arch/x86/hvm/irq.c` (`85..175`) | `1..1170` (full) | `XEN_DOMCTL_{bind,unbind}_pt_irq` (`XSM_DM_PRIV`: reachable from PV stubdomains `sys-net-dm`, `sys-usb-dm` for assigned PCI INTx/MSI IRQs). Unchecked `u.pci.device`/`u.pci.intx` causes OOB atomic bit-set/clear across `struct hvm_irq` (`dpci`, `nr_gsis`) and 40 B past the 120 B Xen heap allocation when `CONFIG_DEBUG=n`; `domctl.c` `irq <= 0` missing `break` / missing check in `unbind_pt_irq`. Upstream `328a146143` (XSA-509), `62dbde7a79`, `cb587f620a` checked and marked known. | **defect S1B-01** (`0012`, `t12`); known (`328a146143`, `62dbde7a79`, `cb587f620a`) |
+| `xen/drivers/passthrough/amd/iommu_intr.c` (796) | `1..796` (full) | `update_intremap_entry_from_msi_msg()` and `amd_setup_hpet_msi()` pass raw `bdf` instead of `req_id` (`get_dma_requestor_id()`) to `alloc_intremap_entry()`, dereferencing NULL `ivrs_mappings[bdf].intremap_inuse` for IVRS-aliased devices (`req_id != bdf`). | **defect S1B-02** (`0001`, `t01`) |
+| `xen/drivers/passthrough/vtd/iommu.c` (3,329) + `iommu.h` (528) | `1..3329`, `1..528` (full) | `__do_iommu_page_fault()` off-by-one `fault_index > cap_num_fault_regs()` OOB MMIO/vmap-guard read + unchecked initial `FSTS.FRI >= cap_num_fault_regs()`; `clear_fault_bits()` missing `* PRIMARY_FAULT_REG_LEN`; `intel_iommu_quarantine_init()` `page_to_mfn(pgs[0])` NULL pointer arithmetic on `fill_qpt()` OOM. Upstream `ef5b718cf8` (`bus_to_context_maddr() == 0`) checked and marked known. | **defects S1B-05, S1B-07, S1B-08** (`0003`, `0005`, `0013`; `t03`, `t05`, `t13`); known (`ef5b718cf8`) |
+| `xen/drivers/passthrough/vtd/dmar.h` (174) + `dmar.c` (1,263) | `1..174`, `1..1263` (full) | `for_each_rmrr_device()` reads `rmrr->scope.devices[idx]` before `idx < rmrr->scope.devices_cnt` (2-byte heap OOB read). Upstream `d41501fcf6` (`add_one_user_rmrr` off-by-one) checked and marked known. | **defect S1B-06** (`0004`, `t04`); known (`d41501fcf6`) |
+| `xen/drivers/passthrough/vtd/intremap.c` (880) | `1..880` (full) | `init_apic_pin_2_ir_idx()` uses `xfree(apic_pin_2_ir_idx)` instead of `XFREE()`, leaving a non-NULL dangling static pointer on partial OOM. Upstream `07d2320427` (`set_msi_source_id()` error return) checked and marked known. | **defect S1B-07** (`0005`, `t05`); known (`07d2320427`) |
+| `xen/drivers/passthrough/vtd/quirks.c` (640) | `1..640` (full) | `map_me_phantom_function()` dereferences `drhd->iommu` without checking `drhd != NULL`. IGD/SNB/Cantiga quirks audited. | **defect S1B-08** (`0013`, `t13`) |
+| `xen/drivers/passthrough/vtd/qinval.c` (520), `utils.c` (290), `extern.h` (117), `vtd.h` (75), `x86/ats.c` (170), `x86/vtd.c` (48) | All lines read in full | Queued invalidation ring sync/timeout, VT-d ATS (`opt_ats` off by default), page mapping helpers. | clean |
+| `xen/drivers/passthrough/amd/iommu_map.c` (921) | `1..921` (full) | `amd_iommu_quarantine_init()` `page_to_mfn(pgs[0])` NULL pointer arithmetic on `fill_qpt()` OOM. Upstream `37b3e8e7ba` (`amd_iommu_print_entries` `dev_id >= ivrs_bdf_entries`) checked and marked known. | **defect S1B-07** (`0005`, `t05`); known (`37b3e8e7ba`) |
+| `xen/drivers/passthrough/amd/iommu_init.c` (1,657) | `1..1657` (full) | `parse_event_log_entry()` checks `code <= ARRAY_SIZE(event_str)` without `code > 0`, underflowing `event_str[-1]` when event code is `0`. Upstream `d7378932b1`/`ab77da87e9` (XSA-524) checked and marked known (`0503` in Qubes R4.3). | **defect S1B-08** (`0013`, `t13`); known (XSA-524) |
+| `xen/drivers/passthrough/amd/iommu_acpi.c` (1,437), `iommu_cmd.c` (391), `iommu_detect.c` (247), `pci_amd_iommu.c` (801), `iommu.h` (375), `iommu-defs.h` (499) | All lines read in full | Upstream `db85cf0d08` (IVMD read/write flag swap in `iommu_acpi.c:417`) and `847d34f232` (IOTLB S-bit in `iommu_cmd.c:215`, ATS off by default) checked and marked known. Quarantine teardown and domain assignment paths verified. | known (`db85cf0d08`, `847d34f232`); rest clean |
+| `xen/drivers/passthrough/iommu.c` (765), `pci.c` (1,865), `msi.c` (98), `ats.c` (84), `ats.h` (54), `x86/iommu.c` (847) | All lines read in full | `assign_device`/`deassign_device`, quarantine state machine, `pci_release_devices`, phantom functions, `arch_iommu_hwdom_init`. Upstream `39bc6af3ba` (XSA-467, already in 4.19.6) and `f7091c0e1f` (faulty SR-IOV BAR loop) checked and marked known. | known (`f7091c0e1f`); rest clean |
+| `xen/drivers/passthrough/device_tree.c` (370) | `1..370` (skimmed) | Compiled only under `CONFIG_HAS_DEVICE_TREE` (ARM/PPC; off on x86 Qubes R4.3). | n/a (not built on x86) |
+
+---
+
+## 2. `xen/arch/x86/hvm/{vmx,svm}/` (16,896 lines)
+
+| File (post-fix lines) | Lines reviewed | Reachability & notes | Status |
+|---|---|---|---|
+| `xen/arch/x86/hvm/vmx/vmx.c` (4,930) | `1..4930` (full, including slices `681..905`, `2221..2627`, `3998..4272`) | `vmx_vmenter_helper()` jumps over `ept->invalidate` / `__invept()` when `!cpu_has_vmx_vpid` (`vpid=0` or CPU without VPID). Upstream `2d05921acc` (PAUSE PLE RIP advance), `30f0e55a79` (`vmx_pi_update_irte` `msi_desc->msg`), `1017562ac0` (#DB BTF) checked and marked known. | **defect S1B-04** (`0002`, `t02`); known (`2d05921acc`, `30f0e55a79`, `1017562ac0`) |
+| `xen/arch/x86/hvm/vmx/vmcs.c` (2,213), `intr.c` (422), `realmode.c` (244), `entry.S` (210) | All lines read in full | VMCS init/MSR bitmap/load-save lists, posted-interrupt & virtual NMI injection, unrestricted-guest/vm86 emulation, VM-entry/exit asm loop and speculation barriers. | clean |
+| `xen/arch/x86/hvm/svm/svm.c` (3,082) | `1..3082` (full) | `svm_host_osvw_init()` evaluates `(1ULL << osvw_length) - 1` when `osvw_length == 64` (shift-by-64 UB; on x86 zeroes all 64 bits of `osvw_status`). Upstream `3e6bca616b` (sync CR2 on VMExit), `bd7e286e87` (vm86 IOPL check), `df8d101a38` (`INTR_SHADOW`) checked and marked known. | **defect S1B-10** (`0008`, `t08`); known (`3e6bca616b`, `bd7e286e87`, `df8d101a38`) |
+| `xen/arch/x86/hvm/svm/asid.c` (61), `emulate.c` (171), `entry.S` (166), `intr.c` (227), `svm.h` (99), `svmdebug.c` (179), `vmcb.c` (299) | All lines read in full | ASID generation, `svm_get_insn_len`, VMRUN/VMEXIT assembly, VMCB intercept/IOPM/MSRPM setup. | clean |
+| `xen/arch/x86/hvm/vmx/vvmx.c` (2,834), `svm/nestedsvm.c` (1,682), `svm/nestedhvm.h` (77) | Entry gates & lifecycle read (`1..160` + all `nestedhvm_enabled()` call sites) | Every L2 VMX/SVM path is gated by `nestedhvm_enabled(d)` (`hvm.c:953,981,4330`, `vvmx.c:2075,2171`, `svm.c:182,786`). Nested HVM is disabled in Qubes R4.3 and explicitly unsupported upstream (`vvmx.c:63`). | n/a (nested virt disabled in Qubes R4.3) |
+
+---
+
+## 3. `xen/arch/x86/x86_emulate/` (14,547 lines)
+
+| File (post-fix lines) | Lines reviewed | Reachability & notes | Status |
+|---|---|---|---|
+| `xen/arch/x86/x86_emulate/x86_emulate.c` (8,752) | `1..8752` (full) | `FEMMS` (`0f 0e`) executes inline `femms` without `get_fpu(X86EMUL_FPU_mmx)` and outside `invoke_stub()`, bypassing `ops->get_fpu`, `CR0.EM` `#UD`, and `CR0.TS` `#NM`. `VPCMPESTRM`/`VPCMPESTRI` (`0f3a 60/61`) leaves `vex.w = 1` in `!mode_64bit()`, corrupting negative 32-bit `EAX`/`EDX` lengths in the 64-bit stub. `VCVTPS2PH` (`4d9fadd2` / XSA-542) already patched in baseline. Upstream `staging` commits `c5ccc2fac9` (32-bit TBM `XOP.W`), `24e562a98d` (reg-reg `MOVNTI`), `11a91e7a3d` (`BT*` imm offset), `4c1aba82cf` (`AAM` AH), `cf90c8a48a` (`VPCOMPRESS*` `ASSERT`), `8c5636b6c8` (`REP STOS` clip), `645b8d48c7` (`put_fpu` selector), `4c5d9a01f8` (`MOVBE`), `1179d51dcb` (32-bit BMI `VEX.W`), `69e99b5d4b` (gather/scatter signed mul UB), `c246155000` (`VPMOV*` shift UB) all cross-checked and marked known. | **defects S1B-03, S1B-09** (`0006`, `0007`; `t06`, `t07`); known (`4d9fadd2` + 11 `staging` commits) |
+| `xen/arch/x86/x86_emulate/decode.c` (1,940) | `1..1940` (full) | Prefix/REX/VEX/XOP/EVEX/Map5/Map6/ModRM/SIB/disp8scale decoding. Upstream `staging` `aa6070d2c8` and `669be2d160` (unsigned imm8/imm32 sign-extension; debug-only `ASSERT` via `hvm_fep` which is off in Qubes R4.3) checked and marked known. | known (`aa6070d2c8`, `669be2d160`); rest clean |
+| `xen/arch/x86/x86_emulate/0f01.c` (357), `0fae.c` (213), `0fc7.c` (200), `blk.c` (388), `fpu.c` (484), `util.c` (286), `util-xen.c` (238), `private.h` (841), `x86_emulate.h` (848) | All lines read in full | System instructions (`lgdt`/`lidt`/`lmsw`/`swapgs`/`invlpga`/`rdpkru`/`wrpkru`), `fxsave`/`fxrstor`/`xsave` helpers, `rdrand`/`rdseed`/`cmpxchg8b/16b`, x87 FPU stubs, `x86_insn_is_mem_{access,write}` predicates. Upstream `staging` `d00fc019b6` (`blk.c` `uint16_t << 16` UB shift in `FLDENV`/`FRSTOR`) checked and marked known. Note on `logs/x86-emulator-suite-postfix.log`: the single failure on `{evex} vmovq %xmm11,32(%ecx)` was verified via `gdb` to be a pre-existing test-harness bug in `tools/tests/x86_emulator/x86-emulate.c:50` (32-bit `fxsave` without `rex64` failing to save `%xmm8..%xmm15` across wrapped `memset` under modern GCC), unrelated to patches `0006`/`0007`. | known (`d00fc019b6`); rest clean |
+
+---
+
+## 4. `tools/libs/guest/`, `xen/common/libelf/`, and decompressors (26,656 lines)
+
+Reachability note for Qubes R4.3: In Qubes OS 4.3.2, `libxenguest` runs in dom0 (`libvirtd` → `libxl` → `libxenguest`) on dom0-owned kernel/initramfs files (`/var/lib/qubes/vm-kernels/...`, `pvgrub2-pvh`, `xen-stubdom-linux`); qubes with in-VM kernels boot via `pvgrub2-pvh` inside the guest rather than `pygrub` in dom0, and Qubes does not migrate untrusted PV save streams across hosts. Hypervisor `xen/common/libelf/` and `xen/common/un*.c` run at boot (`__init`) on dom0's kernel/initramfs. Defects in this group are therefore defense-in-depth / robustness fixes outside the Qubes QSB boundary.
+
+| File (post-fix lines) | Lines reviewed | Findings & notes | Status |
+|---|---|---|---|
+| `xen/common/libelf/libelf-loader.c` (588), `libelf-tools.c` (391), `libelf-dominfo.c` (673), `libelf-private.h` (118) | All lines read in full | `elf_load_bsdsyms()` leaves stack `&header` in `elf->xdest_base` on 5 early error returns while `elf_load_binary()` returns `0`; `elf_access_unsigned()` dereferences unaligned `uint16_t/uint32_t/uint64_t *` and lacks `ptrval < base` wrap check; `elf_init()` `e_phoff`/`e_shoff` table end math can wrap `uint64_t`. | **defects S1B-11, S1B-12** (`0009`, `0014`; `t09`, `t14`) |
+| `tools/libs/guest/xg_dom_decompress_lz4.c` (143), `xen/common/lz4/decompress.c` (346), `xen/common/lz4/defs.h` (173), `xen/common/unlz4.c` (195) | All lines read in full | `xc_try_lz4_decode()` returns uninitialized heap memory when stream decompresses shorter than trailing `out_len` and underflows `*psize < 4`; `lz4_decompress_unknownoutputsize()` truncates `src_len > INT_MAX`, accepts invalid `offset == 0` matches, underflows pointer math when `< COPYLENGTH`, and uses unpacked `U16_S`/`U32_S`/`U64_S` (UBSan misaligned `U64_S` access); `unlz4()` underflows `in_len < 4`, dereferences `NULL` `input` when `fill != NULL`, and omits `size < chunksize` bounds checks. | **defects S1B-13, S1B-12** (`0010`, `0014`; `t10`, `t14`) |
+| `tools/libs/guest/xg_private.c` (208), `xg_private.h` (183) | All lines read in full | `xc_inflate_buffer()` reads `in_buf[1]` on 1-byte buffers, underflows `in_buf[in_size - 4]` on `< 18`-byte gzip headers, and overflows signed 32-bit `int` on `ISIZE >= 0x80000000`. | **defect S1B-14** (`0011`, `t11`) |
+| `tools/libs/guest/xg_sr_restore.c` (948), `xg_sr_restore_x86_pv.c` (1,216), `xg_sr_restore_x86_hvm.c` (274), `xg_sr_save*.c` (2,457), `xg_sr_common*.[ch]` (1,413), `xg_save_restore.h` (54) | All lines read in full | `read_headers()` shifts `1U << dhdr.page_shift` without checking `page_shift < 32` (UB + aliases `4096` at `page_shift == 44`); `expand_p2m()` leaves `p2m_pfns[0..1]` uninitialized; before `expand_p2m()`, `x86_pv_pfn_is_valid(ctx, 0)` returns `true` with `p2m == NULL`, `handle_x86_pv_p2m_frames(end_pfn=0)` dereferences `NULL` `p2m_pfns`, and `x86_pv_stream_complete()` dereferences `NULL` `pfn_types`. | **defects S1B-14, S1B-15** (`0011`, `0015`; `t11`, `t15`) |
+| `tools/libs/guest/xg_dom_core.c` (1,338), `xg_dom_bzimageloader.c` (850), `xg_dom_elfloader.c` (250), `xg_dom_binloader.c` (328), `xg_dom_hvmloader.c` (262), `xg_dom_boot.c` (438), `xg_dom_x86.c` (1,951), `xg_cpuid_x86.c` (1,031), `xg_core*.[ch]` (1,822), `xg_domain.c` (143), `xg_suspend.c` (202), `xg_resume.c` (265), `xg_offline_page.c` (709), `xg_dom_compat_linux.c` (96) | All x86 files read in full (`xg_dom_arm*.c` / `xg_core_arm*.[ch]` skimmed: ARM-only) | `xc_dom_module_file()` and `xc_dom_module_mem()` increment `dom->num_modules` without checking `XG_MAX_MODULES` (`2`), writing out-of-bounds into `dom->modules[]`. Other loaders (`bzimageloader` uses system `libbz2`/`liblzma`/`liblzo2`/`libzstd` with `xc_dom_kernel_check_size`) verified clean. | **defect S1B-15** (`0015`, `t15`); rest clean / ARM n/a |
+| `xen/common/{unlzo.c,bunzip2.c,unlzma.c,unxz.c,unzstd.c}` (2,262) + `tools/libs/guest/xg_dom_decompress_unsafe*.[ch]` (242) | All lines read in full | `xg_dom_decompress_unsafe*.c` are built only when `CONFIG_LIBXC_MINIOS=y` (unused in Qubes R4.3; removed upstream in `487f7e945a`), where `unsafe_flush` uses 32-bit `unsigned int output_size`. Hypervisor `bunzip2.c` (`get_next_block` lines 422–442) has signed 32-bit `runPos`/`t` overflow on `>= 31` `RUNA`/`RUNB` symbols, but is `__init` boot-time dom0 kernel decompression only (root-owned `/boot` input, not reachable by any guest). | n/a as guest boundary (noted for completeness) |
+
+---
+
+## Not covered / pending
+
+- **Live Qubes OS 4.3.2 dom0 reproduction not run:** Per lane isolation rules, the shared Qubes OS 4.3.2 VM on AWS was not touched or modified. All 15 patches are proven via `-Werror` builds (`xen.gz`, `libxenguest.{a,so}`, `test_x86_emulator`), `xen-syms` DWARF layout verification, and source-bound ASan/UBSan pre-fix FAIL → post-fix PASS regression harnesses (`logs/t01..t15*.log`). Before promoting S1B-01 (`0012`) to `advisories/01-in-qubes-threat-model-qsb/`, an isolated hypervisor test and hostile review are required.
+- **Nested virtualization (`vvmx.c`, `nestedsvm.c`) body not line-audited:** Verified unreachable unless `nestedhvm` is explicitly enabled, which Qubes R4.3 disables and Xen marks security-unsupported.
+- **Hostile adversarial review pending:** Independent hostile verification by `anthropic/claude-fable-5-2` and direct `google/gemini-4-carbon` has not yet been run on this lane.

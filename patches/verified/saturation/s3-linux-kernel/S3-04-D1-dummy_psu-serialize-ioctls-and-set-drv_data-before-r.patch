@@ -1,0 +1,96 @@
+From de6c3fbe0ba0ae8e09c3a6e449ff09a2bd178ef0 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:42:31 +0000
+Subject: [PATCH 2/6] dummy_psu: serialize ioctls and set drv_data before
+ registering
+
+/dev/dummy_psu keeps a per-file PSU object that IOCTL_PSU_CREATE
+allocates and IOCTL_PSU_REGISTER registers, but nothing serializes the
+ioctls. Two threads issuing IOCTL_PSU_REGISTER on the same file can both
+see pobj->psy == NULL; the one that loses the name clash then overwrites
+pobj->psy with NULL while the other power supply stays registered. On
+close, dummy_psu_release() no longer unregisters it, frees the PSU
+object that holds its power_supply_desc and the file is freed, so every
+later read of /sys/class/power_supply/<name>/* is a use-after-free.
+
+In addition, drv_data was assigned only after power_supply_register()
+returned, so a property read that runs as soon as the device is visible
+dereferences a NULL drv_data in dummy_get_psp().
+
+Serialize the ioctl handler with a mutex and pass the file to the power
+supply core through power_supply_config.drv_data.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ dummy_psu.c | 27 +++++++++++++++++++++++----
+ 1 file changed, 23 insertions(+), 4 deletions(-)
+
+diff --git a/module/dummy_psu.c b/module/dummy_psu.c
+index c7ead5a..3152c60 100644
+--- a/module/dummy_psu.c
++++ b/module/dummy_psu.c
+@@ -5,6 +5,7 @@
+ #include <linux/major.h>
+ #include <linux/miscdevice.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <linux/slab.h>
+ #include <linux/uaccess.h>
+ #include <linux/power_supply.h>
+@@ -480,8 +481,8 @@ static int dummy_psu_release(struct inode *inode, struct file *filep)
+ 	return 0;
+ }
+ 
+-static long dummy_psu_ioctl(struct file *filep, unsigned int cmd,
+-			    unsigned long arg)
++static long dummy_psu_ioctl_locked(struct file *filep, unsigned int cmd,
++				   unsigned long arg)
+ {
+ 	int ret = 0;
+ 	int i;
+@@ -680,6 +681,7 @@ static long dummy_psu_ioctl(struct file *filep, unsigned int cmd,
+ 				pobj->desc.num_properties =
+ 					pobj->num_properties;
+ 				pobj->desc.get_property = dummy_get_psp,
++				pobj->config.drv_data = filep;
+ 				pobj->psy = power_supply_register(
+ 					NULL, &pobj->desc, &pobj->config);
+ 				if (IS_ERR(pobj->psy)) {
+@@ -687,8 +689,6 @@ static long dummy_psu_ioctl(struct file *filep, unsigned int cmd,
+ 					pr_err("IOCTL_PSU_REGISTER: Failed to register\n");
+ 					pobj->psy = NULL;
+ 					return ret;
+-				} else {
+-					pobj->psy->drv_data = filep;
+ 				}
+ 			} else {
+ 				return -EBUSY;
+@@ -702,6 +702,25 @@ static long dummy_psu_ioctl(struct file *filep, unsigned int cmd,
+ 	return ret;
+ }
+ 
++static DEFINE_MUTEX(dummy_psu_ioctl_mutex);
++
++static long dummy_psu_ioctl(struct file *filep, unsigned int cmd,
++			    unsigned long arg)
++{
++	long ret;
++
++	/*
++	 * The per-file PSU object is created, filled and registered by
++	 * separate ioctls; serialize them so concurrent callers on the same
++	 * file cannot both pass the "not created/registered yet" checks.
++	 */
++	mutex_lock(&dummy_psu_ioctl_mutex);
++	ret = dummy_psu_ioctl_locked(filep, cmd, arg);
++	mutex_unlock(&dummy_psu_ioctl_mutex);
++
++	return ret;
++}
++
+ static struct file_operations dummy_psu_fops = {
+ 	read: dummy_psu_read,
+ 	write: dummy_psu_write,
+-- 
+2.43.0
+

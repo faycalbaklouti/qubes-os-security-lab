@@ -1,0 +1,218 @@
+From 98746eefddcac1781032d6208e28bcf5ec15a9b4 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:01:11 +0000
+Subject: [PATCH] helpers/vchan-socket-proxy: fix aliased FD double-close,
+ EAGAIN/EPIPE disconnect handling, and EOF buffer reset
+
+- Centralize socket teardown in close_state_fds() so aliased
+  input_fd == output_fd is not closed twice on disconnect, reconnect
+  marker, or exit.
+- Ignore SIGPIPE, retry select()/write() on EINTR, bound non-blocking
+  socket draining on vchan disconnect with select() instead of spinning
+  on EAGAIN, and handle EPIPE/ECONNRESET cleanly.
+- Clear insiz/outsiz on socket EOF and guard FD_ISSET() calls with
+  fd >= 0 as a defensive invariant check.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ helpers/vchan-socket-proxy.c | 108 +++++++++++++++++++++++++----------
+ 1 file changed, 79 insertions(+), 29 deletions(-)
+
+diff --git a/helpers/vchan-socket-proxy.c b/helpers/vchan-socket-proxy.c
+index 83f426d..0ca7a82 100644
+--- a/helpers/vchan-socket-proxy.c
++++ b/helpers/vchan-socket-proxy.c
+@@ -38,6 +38,7 @@
+ #include <unistd.h>
+ #include <fcntl.h>
+ #include <errno.h>
++#include <signal.h>
+ #include <sys/select.h>
+ #include <sys/socket.h>
+ #include <sys/un.h>
+@@ -119,18 +120,63 @@ static void vchan_wr(struct libxenvchan *ctrl) {
+     }
+ }
+ 
+-static void socket_wr(int output_fd) {
++static void close_state_fds(struct vchan_proxy_state *state) {
++    int in_fd = state->input_fd;
++    int out_fd = state->output_fd;
++
++    state->input_fd = -1;
++    state->output_fd = -1;
++    if (out_fd >= 0)
++        close(out_fd);
++    if (in_fd >= 0 && in_fd != out_fd)
++        close(in_fd);
++}
++
++static int socket_wr(int output_fd) {
+     int ret;
+ 
+-    if (!outsiz)
+-        return;
++    if (!outsiz || output_fd < 0)
++        return 0;
+     ret = write(output_fd, outbuf, outsiz);
+-    if (ret < 0 && errno != EAGAIN)
++    if (ret < 0) {
++        if (errno == EINTR)
++            return 1;
++        if (errno == EAGAIN || errno == EWOULDBLOCK)
++            return 1;
++        if (errno == EPIPE || errno == ECONNRESET) {
++            outsiz = 0;
++            return -1;
++        }
+         exit(1);
++    }
+     if (ret > 0) {
+         outsiz -= ret;
+         memmove(outbuf, outbuf + ret, outsiz);
+     }
++    return 0;
++}
++
++static void flush_socket_out(int output_fd) {
++    while (outsiz > 0 && output_fd >= 0) {
++        int wr = socket_wr(output_fd);
++        if (wr < 0)
++            break;
++        if (wr > 0) {
++            fd_set wfds;
++            struct timeval tv = { .tv_sec = 1, .tv_usec = 0 };
++            int sret;
++
++            FD_ZERO(&wfds);
++            FD_SET(output_fd, &wfds);
++            sret = select(output_fd + 1, NULL, &wfds, NULL, &tv);
++            if (sret < 0 && errno == EINTR)
++                continue;
++            if (sret <= 0) {
++                outsiz = 0;
++                break;
++            }
++        }
++    }
+ }
+ 
+ static int set_nonblocking(int fd, int nonblocking) {
+@@ -352,27 +398,25 @@ int data_loop(struct vchan_proxy_state *state)
+             max_fd = libxenvchan_fd;
+         ret = select(max_fd + 1, &rfds, &wfds, NULL, NULL);
+         if (ret < 0) {
++            if (errno == EINTR)
++                continue;
+             perror("select");
+             exit(1);
+         }
+-        if (FD_ISSET(libxenvchan_fd, &rfds)) {
++        if (libxenvchan_fd >= 0 && FD_ISSET(libxenvchan_fd, &rfds)) {
+             libxenvchan_wait(state->ctrl);
+             if (!libxenvchan_is_open(state->ctrl)) {
+                 if (verbose)
+                     fprintf(stderr, "vchan client disconnected\n");
+-                while (outsiz)
+-                    socket_wr(state->output_fd);
+-                close(state->output_fd);
+-                state->output_fd = -1;
+-                close(state->input_fd);
+-                state->input_fd = -1;
++                flush_socket_out(state->output_fd);
++                close_state_fds(state);
+                 discard_buffers(state->ctrl);
+                 break;
+             }
+             vchan_wr(state->ctrl);
+         }
+ 
+-        if (FD_ISSET(state->input_fd, &rfds)) {
++        if (state->input_fd >= 0 && FD_ISSET(state->input_fd, &rfds)) {
+             ret = read(state->input_fd, inbuf + insiz, BUFSIZE - insiz);
+             /* on EAGAIN/EINTR retry on the next select() iteration */
+             if (ret < 0 && errno != EAGAIN && errno != EINTR)
+@@ -382,14 +426,14 @@ int data_loop(struct vchan_proxy_state *state)
+             if (ret == 0) {
+                 /* EOF on socket, write everything in the buffer and close the
+                  * state->input_fd socket */
+-                while (insiz) {
++                while (insiz && libxenvchan_is_open(state->ctrl)) {
+                     vchan_wr(state->ctrl);
+-                    libxenvchan_wait(state->ctrl);
++                    if (insiz)
++                        libxenvchan_wait(state->ctrl);
+                 }
+-                close(state->input_fd);
+-                if (state->input_fd == state->output_fd)
+-                    state->output_fd = -1;
+-                state->input_fd = -1;
++                close_state_fds(state);
++                insiz = 0;
++                outsiz = 0;
+                 /* TODO: maybe signal the vchan client somehow? */
+                 break;
+             }
+@@ -397,8 +441,13 @@ int data_loop(struct vchan_proxy_state *state)
+                 insiz += ret;
+             vchan_wr(state->ctrl);
+         }
+-        if (FD_ISSET(state->output_fd, &wfds))
+-            socket_wr(state->output_fd);
++        if (state->output_fd >= 0 && FD_ISSET(state->output_fd, &wfds)) {
++            if (socket_wr(state->output_fd) < 0) {
++                close_state_fds(state);
++                insiz = 0;
++                break;
++            }
++        }
+         while (libxenvchan_data_ready(state->ctrl) && outsiz < BUFSIZE) {
+             ret = libxenvchan_read(state->ctrl, outbuf + outsiz,
+                                    BUFSIZE - outsiz);
+@@ -423,15 +472,17 @@ int data_loop(struct vchan_proxy_state *state)
+                     memmove(outbuf, reconnect_found + 1, newsiz);
+                     outsiz = newsiz;
+                     /* then handle it as the client had just disconnected */
+-                    close(state->output_fd);
+-                    state->output_fd = -1;
+-                    close(state->input_fd);
+-                    state->input_fd = -1;
++                    close_state_fds(state);
++                    insiz = 0;
+                     return 0;
+                 }
+             }
+             outsiz += ret;
+-            socket_wr(state->output_fd);
++            if (socket_wr(state->output_fd) < 0) {
++                close_state_fds(state);
++                insiz = 0;
++                return 0;
++            }
+             just_connected = false;
+         }
+     }
+@@ -466,6 +517,8 @@ int main(int argc, char **argv)
+     int opt;
+     int ret;
+ 
++    signal(SIGPIPE, SIG_IGN);
++
+     while ((opt = getopt_long(argc, argv, "m:vs:r:", options, NULL)) != -1) {
+         switch (opt) {
+             case 'm':
+@@ -609,10 +662,7 @@ int main(int argc, char **argv)
+         }
+     }
+ 
+-    if (state.output_fd >= 0)
+-        close(state.output_fd);
+-    if (state.input_fd >= 0)
+-        close(state.input_fd);
++    close_state_fds(&state);
+     if (state.ctrl)
+         libxenvchan_close(state.ctrl);
+     if (socket_fd >= 0)
+-- 
+2.43.0
+

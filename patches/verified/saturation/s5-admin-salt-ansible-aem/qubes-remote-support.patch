@@ -1,0 +1,257 @@
+From 1a82bc0e3a9808a1e7c58bf5b4b32645f1c4d7a7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:03:26 +0000
+Subject: [PATCH] security: enforce sshd PasswordAuthentication no on Fedora 41
+ and fix VM arg/key/policy handling
+
+- Write /etc/ssh/sshd_config.d/00-qubes-remote-support.conf and uncomment sshd_config settings so sshd -T evaluates passwordauthentication no on Fedora 41, reloading sshd when already active.
+
+- Support both positional <vm> (GUI) and --vm-name <vm> (CLI a7e0dff), and allow valid '.' in Qubes VM names.
+
+- Preserve adjacent ~/.ssh/authorized_keys lines and use exact whole-line matching on /etc/qubes-rpc/policy/qubes.ConnectTCP+22.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-remote-support-receiver-start  | 44 ++++++++++++++++++++--------
+ qubes-remote-support-receiver-status | 13 +++++---
+ qubes-remote-support-receiver-stop   | 21 ++++++++-----
+ remote_gui/remote_gui.py             | 14 +++++----
+ 4 files changed, 64 insertions(+), 28 deletions(-)
+
+diff --git a/qubes-remote-support-receiver-start b/qubes-remote-support-receiver-start
+index 26c769f..7e92231 100755
+--- a/qubes-remote-support-receiver-start
++++ b/qubes-remote-support-receiver-start
+@@ -2,10 +2,15 @@
+ 
+ set -e
+ 
+-vm_name="$2"
+-if [ "$vm_name" = "" ]; then
+-    vm_name="sys-whonix"
++if [ "${1:-}" = "--vm-name" ]; then
++    vm_name="${2:-}"
++else
++    vm_name="${1:-}"
+ fi
++vm_name="${vm_name:-sys-whonix}"
++case "$vm_name" in
++    [!A-Za-z]*|*[!A-Za-z0-9_.-]*) echo "ERROR: invalid vm_name: $vm_name" >&2; exit 1 ;;
++esac
+ 
+ dom0_check_dependencies() {
+    ## Packaging should make sure these packages are installed in dom0 before proceeding.
+@@ -32,7 +37,7 @@ start_info() {
+ }
+ 
+ dom0_copy_from_vm() {
+-    qvm-run --user root --pass-io "$1" "cat $2" > "$3"
++    qvm-run --user root --pass-io "$1" "cat -- '$2'" > "$3"
+ }
+ 
+ preparation() {
+@@ -159,7 +164,7 @@ dom0_rpc_policy_setup() {
+     test -r /etc/qubes-rpc/policy/qubes.ConnectTCP+22
+ 
+     append_string="$vm_name dom0 allow,target=dom0"
+-    if grep --quiet "$append_string" /etc/qubes-rpc/policy/qubes.ConnectTCP+22 ; then
++    if grep -Fxq -- "$append_string" /etc/qubes-rpc/policy/qubes.ConnectTCP+22 ; then
+         true "INFO: /etc/qubes-rpc/policy/qubes.ConnectTCP+22 added modified."
+     else
+         echo "$append_string" | sudo --non-interactive tee --append /etc/qubes-rpc/policy/qubes.ConnectTCP+22 >/dev/null
+@@ -170,16 +175,27 @@ dom0_rpc_policy_setup() {
+ }
+ 
+ dom0_sshd_hardening() {
+-    local old new file_name
+-    if ! test -e /etc/ssh/sshd_config ; then
+-        echo "ERROR: file /etc/ssh/sshd_config does not exist!" >&2
++    local file_name dropin_dir dropin_file
++    file_name="/etc/ssh/sshd_config"
++    dropin_dir="/etc/ssh/sshd_config.d"
++    dropin_file="$dropin_dir/00-qubes-remote-support.conf"
++    if ! test -e "$file_name" ; then
++        echo "ERROR: file $file_name does not exist!" >&2
+         exit 1
+     fi
+     ## dom0 minimal sshd configuration hardening
+-    old="PasswordAuthentication yes"
+-    new="PasswordAuthentication no"
+-    file_name="/etc/ssh/sshd_config"
+-    sudo --non-interactive sed -i "s/$old/$new/g" "$file_name"
++    sudo --non-interactive mkdir -p "$dropin_dir"
++    printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' | \
++        sudo --non-interactive tee "$dropin_file" >/dev/null
++    sudo --non-interactive chmod 600 "$dropin_file"
++    sudo --non-interactive sed -i \
++        -e 's/^[[:space:]#]*PasswordAuthentication[[:space:]]\+yes/PasswordAuthentication no/I' \
++        -e 's/^[[:space:]#]*KbdInteractiveAuthentication[[:space:]]\+yes/KbdInteractiveAuthentication no/I' \
++        "$file_name"
++    if ! sudo --non-interactive grep -Eq '^[[:space:]]*PasswordAuthentication[[:space:]]+no([[:space:]]|$)' "$file_name" ; then
++        printf '\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' | \
++            sudo --non-interactive tee --append "$file_name" >/dev/null
++    fi
+ }
+ 
+ check_vm_installed() {
+@@ -238,6 +254,9 @@ dom0_sshd_setup() {
+     touch ~/.ssh/authorized_keys
+     sudo --non-interactive chmod 600 ~/.ssh/*
+ 
++    if [ -s ~/.ssh/authorized_keys ] && [ "$(tail -c 1 ~/.ssh/authorized_keys | wc -l)" -eq 0 ]; then
++        printf '\n' >> ~/.ssh/authorized_keys
++    fi
+     cat < "$temp_dir/keys/id_ed25519.pub" >> ~/.ssh/authorized_keys
+ 
+     ## systemctl enable not required.
+@@ -247,6 +266,7 @@ dom0_sshd_setup() {
+         ## Adding a key to ~/.ssh/authorized_keys does not require a reload or
+         ## even restart of the sshd service.
+         touch ~/.qubes-remote-support/sshd_was_already_running.status
++        sudo --non-interactive systemctl reload-or-restart sshd.service >/dev/null
+     else
+         true "INFO: sshd was not yet started. Starting sshd..."
+         rm -f ~/.qubes-remote-support/sshd_was_already_running.status
+diff --git a/qubes-remote-support-receiver-status b/qubes-remote-support-receiver-status
+index 89075d3..01273e6 100755
+--- a/qubes-remote-support-receiver-status
++++ b/qubes-remote-support-receiver-status
+@@ -3,10 +3,15 @@
+ set -e
+ set -o errtrace
+ 
+-vm_name="$2"
+-if [ "$vm_name" = "" ]; then
+-    vm_name="sys-whonix"
++if [ "${1:-}" = "--vm-name" ]; then
++    vm_name="${2:-}"
++else
++    vm_name="${1:-}"
+ fi
++vm_name="${vm_name:-sys-whonix}"
++case "$vm_name" in
++    [!A-Za-z]*|*[!A-Za-z0-9_.-]*) echo "ERROR: invalid vm_name: $vm_name" >&2; exit 1 ;;
++esac
+ 
+ error_handler() {
+     local exit_code="$?"
+@@ -32,7 +37,7 @@ dom0_check_rpc_policy() {
+ 
+     append_string="$vm_name dom0 allow,target=dom0"
+ 
+-    if grep -q "$append_string" /etc/qubes-rpc/policy/qubes.ConnectTCP+22 ; then
++    if grep -Fxq -- "$append_string" /etc/qubes-rpc/policy/qubes.ConnectTCP+22 ; then
+         echo "INFO: /etc/qubes-rpc/policy/qubes.ConnectTCP+22 looks OK."
+     else
+         echo "INFO: /etc/qubes-rpc/policy/qubes.ConnectTCP+22 missing line
+diff --git a/qubes-remote-support-receiver-stop b/qubes-remote-support-receiver-stop
+index 4f16cea..9683ab1 100755
+--- a/qubes-remote-support-receiver-stop
++++ b/qubes-remote-support-receiver-stop
+@@ -2,10 +2,15 @@
+ 
+ set -e
+ 
+-vm_name="$2"
+-if [ "$vm_name" = "" ]; then
+-    vm_name="sys-whonix"
++if [ "${1:-}" = "--vm-name" ]; then
++    vm_name="${2:-}"
++else
++    vm_name="${1:-}"
+ fi
++vm_name="${vm_name:-sys-whonix}"
++case "$vm_name" in
++    [!A-Za-z]*|*[!A-Za-z0-9_.-]*) echo "ERROR: invalid vm_name: $vm_name" >&2; exit 1 ;;
++esac
+ 
+ no_root_check() {
+     if [ "$(id -u)" = "0" ]; then
+@@ -33,10 +38,12 @@ dom0_rpc_policy_setup() {
+ 
+     append_string="$vm_name dom0 allow,target=dom0"
+ 
+-    old="$append_string"
+-    new=""
+     file_name="/etc/qubes-rpc/policy/qubes.ConnectTCP+22"
+-    sudo --non-interactive sed -i "s/$old/$new/g" "$file_name" || true
++    local tmp_policy
++    tmp_policy="$(mktemp)"
++    grep -Fxv -- "$append_string" "$file_name" > "$tmp_policy" || true
++    sudo --non-interactive cp "$tmp_policy" "$file_name" || true
++    rm -f "$tmp_policy"
+ 
+     ## Debugging.
+     #cat "/etc/qubes-rpc/policy/qubes.ConnectTCP+22"
+@@ -83,7 +90,7 @@ dom0_sshd_setup() {
+     ## Alternatively, keys matching the SSH key comment
+     ## "qubes-remote-support-receiver-auto-generated" could be removed too but
+     ## that code is more fragile to race conditions. That is implemented now.
+-    sed -i '/qubes-remote-support-receiver-auto-generated/,+1 d' ~/.ssh/authorized_keys || true
++    sed -i '/qubes-remote-support-receiver-auto-generated/d' ~/.ssh/authorized_keys || true
+ 
+     if test -f ~/.qubes-remote-support/sshd_was_already_running.status ; then
+         echo "INFO: sshd was previously running, therefore not stopping it, ok."
+diff --git a/remote_gui/remote_gui.py b/remote_gui/remote_gui.py
+index 657ba90..fe0139a 100644
+--- a/remote_gui/remote_gui.py
++++ b/remote_gui/remote_gui.py
+@@ -61,7 +61,7 @@ class RemoteSupportGUI(Gtk.Application):
+ 
+         # status icon
+         self.status_icon: RemoteSupportIcon = RemoteSupportIcon(
+-            self.qubes_app, self.exit_app)
++            self.qubes_app, self.exit_app, lambda: self.vm_name)
+ 
+         self.start_process: typing.Optional[subprocess.Popen] = None
+         self.current_window: typing.Optional[Gtk.Dialog] = None
+@@ -83,7 +83,8 @@ class RemoteSupportGUI(Gtk.Application):
+         if self.start_process and not self.start_process.returncode:
+             self.start_process.kill()
+             try:
+-                subprocess.check_call(["qubes-remote-support-receiver-stop"])
++                stop_cmd = ["qubes-remote-support-receiver-stop", *([self.vm_name] if self.vm_name else [])]
++                subprocess.check_call(stop_cmd)
+             except subprocess.CalledProcessError:
+                 self.show_message(
+                     title="Failed to exit Qubes Remote Support",
+@@ -170,7 +171,7 @@ class RemoteSupportGUI(Gtk.Application):
+ 
+ 
+ class RemoteSupportIcon:
+-    def __init__(self, qubes_app, exit_callback):
++    def __init__(self, qubes_app, exit_callback, get_vm_name=None):
+         """
+         Icon in tray.
+         :param qubes_app: Qubes object
+@@ -178,6 +179,7 @@ class RemoteSupportIcon:
+         """
+         self.qubes_app: Qubes = qubes_app
+         self.exit_callback: typing.Callable[[], None] = exit_callback
++        self.get_vm_name = get_vm_name
+ 
+         self.state: bool = False
+         self.icon: Gtk.StatusIcon = Gtk.StatusIcon()
+@@ -212,7 +214,9 @@ class RemoteSupportIcon:
+ 
+     def _update_state(self, *_args):
+         try:
+-            subprocess.check_call(["qubes-remote-support-receiver-status"],
++            vm_name = self.get_vm_name() if self.get_vm_name else None
++            status_cmd = ["qubes-remote-support-receiver-status", *([vm_name] if vm_name else [])]
++            subprocess.check_call(status_cmd,
+                                   stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
+             self._set_icon_state(True)
+@@ -270,7 +274,7 @@ class ProgressWindow:
+         self.abort_button: Gtk.Button = \
+             self.builder.get_object("abort_button_progress")
+         self.in_progress_label: Gtk.Label = \
+-            self.builder.get_object("label_inprogess")
++            self.builder.get_object("label_inprogress")
+         self.progress_bar: Gtk.ProgressBar = \
+             self.builder.get_object("progress_bar")
+         self.success_label: Gtk.Label = \
+-- 
+2.43.0
+

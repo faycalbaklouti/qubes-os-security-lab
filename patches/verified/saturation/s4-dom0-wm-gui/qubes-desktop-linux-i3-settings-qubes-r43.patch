@@ -1,0 +1,88 @@
+From 6caac530a50310d5196eeecd7329fa162c123e71 Mon Sep 17 00:00:00 2001
+From: Qubes Security Audit <audit@qubes-os.local>
+Date: Fri, 4 Dec 2026 13:21:57 +0000
+Subject: [PATCH] Query _QUBES_VMNAME directly in sensible-terminal; fix
+ i3status error handling
+
+- Query only the _QUBES_VMNAME atom via 'xprop -id $id -notype 8s
+  _QUBES_VMNAME' and validate the qube name instead of grepping all
+  window properties (where a window title containing '_QUBES_VMNAME(STRING)'
+  produced a malformed target string rejected by qrexec-client, breaking
+  terminal launch).
+- Fix reversed list.insert() arguments and initial disk_status value on
+  QubesDaemonCommunicationError in qubes-i3status.py.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-i3-sensible-terminal | 22 +++++++++++++++++-----
+ qubes-i3status.py          |  4 ++--
+ 2 files changed, 19 insertions(+), 7 deletions(-)
+
+diff --git a/qubes-i3-sensible-terminal b/qubes-i3-sensible-terminal
+index 3609891..c69e451 100755
+--- a/qubes-i3-sensible-terminal
++++ b/qubes-i3-sensible-terminal
+@@ -30,12 +30,21 @@ USAGE
+ main() {
+     # Get ID of active window
+     local id
+-    id="$(xprop -root _NET_ACTIVE_WINDOW)"
++    id="$(xprop -root -notype 32x ' $0\n' _NET_ACTIVE_WINDOW 2>/dev/null || true)"
+     id="${id##* }"
+     declare -r id
+ 
+-    local vm
+-    vm="$(xprop -id "$id" | grep '_QUBES_VMNAME(STRING)')" || true
++    local vm=""
++    if [[ "$id" =~ ^0x[0-9a-fA-F]+$ ]] && [[ "$id" != "0x0" ]]
++    then
++        local vm_prop
++        vm_prop="$(xprop -id "$id" -notype 8s _QUBES_VMNAME 2>/dev/null || true)"
++        if [[ "$vm_prop" == '_QUBES_VMNAME = "'*'"' ]]
++        then
++            vm="${vm_prop#_QUBES_VMNAME = \"}"
++            vm="${vm%\"}"
++        fi
++    fi
+ 
+     if test -z "$vm"
+     then
+@@ -49,8 +58,11 @@ main() {
+         esac
+     fi
+ 
+-    vm="${vm#*\"}"
+-    vm="${vm%\"*}"
++    if [[ ! "$vm" =~ ^[A-Za-z][A-Za-z0-9_.-]{0,30}$ ]]
++    then
++        printf '%s\n' "$(basename "$0"): Invalid _QUBES_VMNAME '$vm'" >&2
++        exit 1
++    fi
+     declare -r vm
+ 
+     # Launch console for VM (hvc)
+diff --git a/qubes-i3status.py b/qubes-i3status.py
+index 4ab2916..b4bf2f3 100755
+--- a/qubes-i3status.py
++++ b/qubes-i3status.py
+@@ -233,7 +233,7 @@ async def painter(app):
+ 
+     loop_count = 0
+     last_heavy = []
+-    disk_status = []
++    disk_status = None
+     while True:
+         if loop_count % 2 == 0:
+             status_list = []
+@@ -249,7 +249,7 @@ async def painter(app):
+                 # status_list.append(status_net())
+             except qadmin_exc.QubesDaemonCommunicationError:
+                 status_list.insert(
+-                    json_output("qubesd", "qubesd connection failed"), 0
++                    0, json_output("qubesd", "qubesd connection failed")
+                 )
+             status_list.append(status_bat())
+             status_list.append(status_load())
+-- 
+2.43.0
+

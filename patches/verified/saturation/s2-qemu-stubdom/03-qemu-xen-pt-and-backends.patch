@@ -1,0 +1,291 @@
+From 2a6c350bb2b3e2a5f234448036132bedb87af298 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 16:20:39 +0000
+Subject: [PATCH] hw/xen, hw/usb/xen-usb, hw/block/xen-block: harden
+ passthrough & backend bounds
+
+- hw/xen/xen_pt_msi.c, xen_pt_config_init.c: reject duplicate MSI/MSI-X
+  capabilities, validate MSI-X BIR points to a memory BAR with sufficient
+  size before adding the overlap subregion, and terminate cyclic PCI
+  capability lists with 0.
+- hw/xen/xen-host-pci-device.c, xen_pt_graphics.c: return -EIO instead
+  of 0 (-errno) on short/EOF pread/pwrite, check OpRegion config read
+  status, avoid uint8_t pcioffset truncation, and reject zero-size VBIOS
+  ROM header length (preserving MemoryRegion-owned bios buffer).
+- hw/xen/xen-legacy-backend.c, xen_pvdev.c: avoid leaking gnttabdev FDs
+  across re-init and unbind evtchn FD handlers + free protocol on delete.
+- hw/usb/xen-usb.c: bounds-check 16-bit SET_ADDRESS wValue against
+  USB_DEV_ADDR_SIZE (128) and 1-based port numbers against num_ports.
+- hw/block/dataplane/xen-block.c: guard sector_number * sector_size and
+  start + size against signed 64-bit off_t wraparound.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/block/dataplane/xen-block.c | 10 +++++++++-
+ hw/usb/xen-usb.c               | 29 +++++++++++++++++++++--------
+ hw/xen/xen-host-pci-device.c   |  4 ++--
+ hw/xen/xen-legacy-backend.c    | 11 +++++++----
+ hw/xen/xen_pt_config_init.c    |  9 +++++++++
+ hw/xen/xen_pt_graphics.c       | 11 +++++++----
+ hw/xen/xen_pt_msi.c            | 13 +++++++++++--
+ hw/xen/xen_pvdev.c             |  3 +++
+ 8 files changed, 69 insertions(+), 21 deletions(-)
+
+diff --git a/hw/block/dataplane/xen-block.c b/hw/block/dataplane/xen-block.c
+index 98501e688..14a6b8ecc 100644
+--- a/hw/block/dataplane/xen-block.c
++++ b/hw/block/dataplane/xen-block.c
+@@ -176,6 +176,11 @@ static int xen_block_parse_request(XenBlockRequest *request)
+         goto err;
+     }
+ 
++    if (request->req.sector_number >
++        (uint64_t)INT64_MAX / dataplane->sector_size) {
++        error_report("error: sector_number overflow");
++        goto err;
++    }
+     request->start = request->req.sector_number * dataplane->sector_size;
+     for (i = 0; i < request->req.nr_segments; i++) {
+         if (i == BLKIF_MAX_SEGMENTS_PER_REQUEST) {
+@@ -196,7 +201,10 @@ static int xen_block_parse_request(XenBlockRequest *request)
+                request->req.seg[i].first_sect + 1) * dataplane->sector_size;
+         request->size += len;
+     }
+-    if (request->start + request->size > blk_getlength(dataplane->blk)) {
++    int64_t disk_length = blk_getlength(dataplane->blk);
++    if (disk_length < 0 || request->start < 0 ||
++        (uint64_t)request->start > (uint64_t)disk_length ||
++        request->size > (uint64_t)disk_length - (uint64_t)request->start) {
+         error_report("error: access beyond end of file");
+         goto err;
+     }
+diff --git a/hw/usb/xen-usb.c b/hw/usb/xen-usb.c
+index 09ec326ae..6a4263763 100644
+--- a/hw/usb/xen-usb.c
++++ b/hw/usb/xen-usb.c
+@@ -371,10 +371,10 @@ static void usbback_set_address(struct usbback_info *usbif,
+                                 struct usbback_stub *stub,
+                                 unsigned int cur_addr, unsigned int new_addr)
+ {
+-    if (cur_addr) {
++    if (cur_addr && cur_addr < USB_DEV_ADDR_SIZE) {
+         usbif->addr_table[cur_addr] = NULL;
+     }
+-    if (new_addr) {
++    if (new_addr && new_addr < USB_DEV_ADDR_SIZE) {
+         usbif->addr_table[new_addr] = stub;
+     }
+ }
+@@ -402,12 +402,12 @@ static void usbback_process_unlink_req(struct usbback_req *usbback_req)
+     TR_REQ(&usbif->xendev, "unlink id %d\n", id);
+     devnum = usbif_pipedevice(usbback_req->req.pipe);
+     if (unlikely(devnum == 0)) {
+-        usbback_req->stub = usbif->ports +
+-                            usbif_pipeportnum(usbback_req->req.pipe) - 1;
+-        if (unlikely(!usbback_req->stub)) {
++        unsigned int port = usbif_pipeportnum(usbback_req->req.pipe);
++        if (unlikely(port == 0 || port > (unsigned int)usbif->num_ports)) {
+             ret = -ENODEV;
+             goto fail_response;
+         }
++        usbback_req->stub = usbif->ports + port - 1;
+     } else {
+         if (unlikely(!usbif->addr_table[devnum])) {
+             ret = -ENODEV;
+@@ -464,7 +464,12 @@ static int usbback_check_and_submit(struct usbback_req *usbback_req)
+      * then the device is finally ready to use.
+      */
+     if (unlikely(devnum == 0)) {
+-        stub = usbif->ports + usbif_pipeportnum(usbback_req->req.pipe) - 1;
++        unsigned int port = usbif_pipeportnum(usbback_req->req.pipe);
++        if (unlikely(port == 0 || port > (unsigned int)usbif->num_ports)) {
++            ret = -ENODEV;
++            goto do_response;
++        }
++        stub = usbif->ports + port - 1;
+         if (!stub->dev || !stub->attached) {
+             ret = -ENODEV;
+             goto do_response;
+@@ -485,6 +490,10 @@ static int usbback_check_and_submit(struct usbback_req *usbback_req)
+              * add attached device to addr_table.
+              */
+             TR_REQ(&usbif->xendev, "devnum 0 SET_ADDRESS\n");
++            if (wValue >= USB_DEV_ADDR_SIZE) {
++                ret = -EINVAL;
++                break;
++            }
+             usbback_set_address(usbif, stub, 0, wValue);
+             ret = 0;
+             break;
+@@ -512,8 +521,12 @@ static int usbback_check_and_submit(struct usbback_req *usbback_req)
+      * SET_ADDRESS request to addressed device.
+      * change addr or remove from addr_table.
+      */
+-    usbback_set_address(usbif, usbback_req->stub, devnum, wValue);
+-    ret = 0;
++    if (wValue >= USB_DEV_ADDR_SIZE) {
++        ret = -EINVAL;
++    } else {
++        usbback_set_address(usbif, usbback_req->stub, devnum, wValue);
++        ret = 0;
++    }
+ 
+ do_response:
+     usbback_do_response_ret(usbback_req, ret);
+diff --git a/hw/xen/xen-host-pci-device.c b/hw/xen/xen-host-pci-device.c
+index eaf32f271..579dd8702 100644
+--- a/hw/xen/xen-host-pci-device.c
++++ b/hw/xen/xen-host-pci-device.c
+@@ -281,7 +281,7 @@ static int xen_host_pci_config_read(XenHostPCIDevice *d,
+         rc = pread(d->config_fd, buf, len, pos);
+     } while (rc < 0 && (errno == EINTR || errno == EAGAIN));
+     if (rc != len) {
+-        return -errno;
++        return (rc < 0) ? -errno : -EIO;
+     }
+     return 0;
+ }
+@@ -295,7 +295,7 @@ static int xen_host_pci_config_write(XenHostPCIDevice *d,
+         rc = pwrite(d->config_fd, buf, len, pos);
+     } while (rc < 0 && (errno == EINTR || errno == EAGAIN));
+     if (rc != len) {
+-        return -errno;
++        return (rc < 0) ? -errno : -EIO;
+     }
+     return 0;
+ }
+diff --git a/hw/xen/xen-legacy-backend.c b/hw/xen/xen-legacy-backend.c
+index 124dd5f3d..4b8d9eb9d 100644
+--- a/hw/xen/xen-legacy-backend.c
++++ b/hw/xen/xen-legacy-backend.c
+@@ -392,12 +392,15 @@ static int xen_be_try_initialise(struct XenLegacyDevice *xendev)
+     }
+ 
+     if (xendev->ops->flags & DEVOPS_FLAG_NEED_GNTDEV) {
+-        xendev->gnttabdev = qemu_xen_gnttab_open();
+         if (xendev->gnttabdev == NULL) {
+-            xen_pv_printf(NULL, 0, "can't open gnttab device\n");
+-            return -1;
++            xendev->gnttabdev = qemu_xen_gnttab_open();
++            if (xendev->gnttabdev == NULL) {
++                xen_pv_printf(NULL, 0, "can't open gnttab device\n");
++                return -1;
++            }
+         }
+-    } else {
++    } else if (xendev->gnttabdev != NULL) {
++        qemu_xen_gnttab_close(xendev->gnttabdev);
+         xendev->gnttabdev = NULL;
+     }
+ 
+diff --git a/hw/xen/xen_pt_config_init.c b/hw/xen/xen_pt_config_init.c
+index 46c9df550..0a89e52dd 100644
+--- a/hw/xen/xen_pt_config_init.c
++++ b/hw/xen/xen_pt_config_init.c
+@@ -1727,6 +1727,10 @@ static int xen_pt_msi_size_init(XenPCIPassthroughState *s,
+         msi_size += 10;
+     }
+ 
++    if (s->msi != NULL) {
++        XEN_PT_ERR(&s->dev, "Duplicate MSI capability at 0x%x\n", base_offset);
++        return -EINVAL;
++    }
+     s->msi = g_new0(XenPTMSI, 1);
+     s->msi->pirq = XEN_PT_UNASSIGNED_PIRQ;
+ 
+@@ -1914,6 +1918,11 @@ static int xen_pt_ptr_reg_init(XenPCIPassthroughState *s,
+             return rc;
+         }
+     }
++    if (!max_cap && reg_field) {
++        XEN_PT_WARN(&s->dev, "Terminating cyclic capability list at 0x%x\n",
++                    real_offset);
++        reg_field = 0;
++    }
+ 
+ out:
+     *data = reg_field;
+diff --git a/hw/xen/xen_pt_graphics.c b/hw/xen/xen_pt_graphics.c
+index 2d07047e0..dbd37e852 100644
+--- a/hw/xen/xen_pt_graphics.c
++++ b/hw/xen/xen_pt_graphics.c
+@@ -239,14 +239,14 @@ void xen_pt_setup_vga(XenPCIPassthroughState *s, XenHostPCIDevice *dev,
+         return;
+     }
+ 
+-    pd = (void *)(bios + (unsigned char)rom->pcioffset);
++    pd = (void *)(bios + rom->pcioffset);
+ 
+     /* We may need to fixup Device Identification. */
+     if (pd->device != s->real_device.device_id) {
+         pd->device = s->real_device.device_id;
+ 
+         len = rom->size * 512;
+-        if (len > bios_size) {
++        if (len == 0 || len > bios_size) {
+             error_setg(errp, "VGA: VBIOS image corrupt (bad size field)");
+             return;
+         }
+@@ -294,8 +294,11 @@ void igd_write_opregion(XenPCIPassthroughState *s, uint32_t val)
+     }
+ 
+     /* We just work with LE. */
+-    xen_host_pci_get_block(&s->real_device, XEN_PCI_INTEL_OPREGION,
+-            (uint8_t *)&igd_host_opregion, 4);
++    if (xen_host_pci_get_block(&s->real_device, XEN_PCI_INTEL_OPREGION,
++                               (uint8_t *)&igd_host_opregion, 4)) {
++        XEN_PT_ERR(&s->dev, "Failed to read host IGD OpRegion address\n");
++        return;
++    }
+     igd_guest_opregion = (unsigned long)(val & ~XEN_PCI_INTEL_OPREGION_MASK)
+                             | (igd_host_opregion & XEN_PCI_INTEL_OPREGION_MASK);
+ 
+diff --git a/hw/xen/xen_pt_msi.c b/hw/xen/xen_pt_msi.c
+index fcc4b3a50..6b4992c51 100644
+--- a/hw/xen/xen_pt_msi.c
++++ b/hw/xen/xen_pt_msi.c
+@@ -550,6 +550,10 @@ int xen_pt_msix_init(XenPCIPassthroughState *s, uint32_t base)
+         XEN_PT_ERR(d, "Invalid id 0x%x base 0x%x\n", id, base);
+         return -1;
+     }
++    if (s->msix != NULL) {
++        XEN_PT_ERR(d, "Duplicate MSI-X capability at 0x%x\n", base);
++        return -EINVAL;
++    }
+ 
+     if (xc_version(xen_xc, XENVER_get_features, &xc_version_info) < 0)
+         return -1;
+@@ -578,8 +582,13 @@ int xen_pt_msix_init(XenPCIPassthroughState *s, uint32_t base)
+     }
+     bar_index = msix->bar_index = table_off & PCI_MSIX_FLAGS_BIRMASK;
+     table_off = table_off & ~PCI_MSIX_FLAGS_BIRMASK;
+-    if (bar_index >= PCI_ROM_SLOT) {
+-        XEN_PT_ERR(d, "Invalid MSI-X BIR %d\n", bar_index);
++    if (bar_index >= PCI_ROM_SLOT ||
++        s->bases[bar_index].bar_flag != XEN_PT_BAR_FLAG_MEM ||
++        s->real_device.io_regions[bar_index].size == 0 ||
++        (uint64_t)table_off + (uint64_t)total_entries * PCI_MSIX_ENTRY_SIZE >
++            s->real_device.io_regions[bar_index].size) {
++        XEN_PT_ERR(d, "Invalid MSI-X BIR %d or table offset 0x%x\n",
++                   bar_index, table_off);
+         rc = -EINVAL;
+         goto error_out;
+     }
+diff --git a/hw/xen/xen_pvdev.c b/hw/xen/xen_pvdev.c
+index c5ad71e8d..745e792a9 100644
+--- a/hw/xen/xen_pvdev.c
++++ b/hw/xen/xen_pvdev.c
+@@ -265,7 +265,10 @@ void xen_pv_del_xendev(struct XenLegacyDevice *xendev)
+         qemu_xen_xs_unwatch(xenstore, xendev->watch);
+         g_free(xendev->fe);
+     }
++    g_free(xendev->protocol);
++    xendev->protocol = NULL;
+ 
++    xen_pv_unbind_evtchn(xendev);
+     if (xendev->evtchndev != NULL) {
+         qemu_xen_evtchn_close(xendev->evtchndev);
+     }
+-- 
+2.43.0
+

@@ -1,0 +1,208 @@
+From 0f7809f711a3d7c368859a93adda1a11c90534fe Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:25:00 +0000
+Subject: [PATCH] replace-ips: drop privileges and reject symlinks/FIFOs under
+ /home
+
+replace-ips runs as root during qubes-whonix-postinit.service and updates
+/home/user/.xchat2/xchat.conf and /home/user/.config/hexchat/hexchat.conf.
+Opening and rewriting paths under /home/user as UID 0 allowed unprivileged
+user symlinks or intermediate directory swaps to redirect atomic IP updates
+onto root-owned files containing the old IP (violating user-sysmaint-split)
+and allowed a FIFO at either path to block boot indefinitely.
+
+Walk paths under /home component-by-component with O_DIRECTORY | O_NOFOLLOW,
+set dropped_privs before calling setegid/seteuid to the home directory owner
+so both credentials are always restored in finally, open the target with
+O_RDONLY | O_NOFOLLOW | O_NONBLOCK verifying S_ISREG and size bounds, and
+perform atomic temp-file creation and os.replace via the pinned parent
+directory descriptor without allowing untrusted /home failures to poison
+system ip_file state.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/qubes-whonix/replace-ips | 151 ++++++++++++++++++++++++++++++-
+ 1 file changed, 147 insertions(+), 4 deletions(-)
+
+diff --git a/usr/lib/qubes-whonix/replace-ips b/usr/lib/qubes-whonix/replace-ips
+index e321ed5..73c76b2 100755
+--- a/usr/lib/qubes-whonix/replace-ips
++++ b/usr/lib/qubes-whonix/replace-ips
+@@ -72,6 +72,8 @@ WHONIX_GATEWAY_IP4_ETH1_SAVE_FILE: str = "/var/cache/qubes-whonix/whonix-ip-gate
+ WHONIX_GATEWAY_IP6_ETH1_SAVE_FILE: str = "/var/cache/qubes-whonix/whonix-ip6-gateway"
+ WHONIX_WORKSTATION_IP4_ETH0_SAVE_FILE: str = "/var/cache/qubes-whonix/whonix-ip-local"
+ WHONIX_WORKSTATION_IP6_ETH0_SAVE_FILE: str = "/var/cache/qubes-whonix/whonix-ip6-local"
++USER_HOME_ROOT: str = "/home"
++MAX_USER_FILE_BYTES: int = 16 * 1024 * 1024
+ 
+ SEARCH_AND_REPLACE_FILE_LIST: list[str]
+ # This is a list of all Whonix files that contain IP addresses that will
+@@ -205,6 +207,134 @@ def ip_line_fixup(line: str, last_ip: str, current_ip: str) -> str:
+     return line
+ 
+ 
++def is_user_home_path(filename: str) -> bool:
++    """Return True when *filename* lies inside USER_HOME_ROOT."""
++    root_prefix: str = USER_HOME_ROOT.rstrip("/") + "/"
++    return filename.startswith(root_prefix)
++
++
++def update_user_home_file(
++    filename: str, ips: list[str], current_ip: str
++) -> bool:
++    """Safely update a config file inside an untrusted user home directory.
++
++    Walks every directory component below USER_HOME_ROOT with O_DIRECTORY |
++    O_NOFOLLOW, drops effective GID/UID to the owner of /home/<account>,
++    opens the target with O_RDONLY | O_NOFOLLOW | O_NONBLOCK to prevent
++    symlink traversal and FIFO boot hangs, and performs the atomic replacement
++    via the pinned parent directory descriptor under the dropped credentials.
++    """
++    root_clean: str = USER_HOME_ROOT.rstrip("/") or "/"
++    rel_parts: list[str] = [
++        part for part in filename[len(root_clean):].split("/") if part
++    ]
++    if len(rel_parts) < 2 or any(part in (".", "..") for part in rel_parts):
++        return False
++
++    dir_fd: int = os.open(
++        root_clean, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
++    )
++    owner_uid: int | None = None
++    owner_gid: int | None = None
++    dropped_privs: bool = False
++    try:
++        for idx, comp in enumerate(rel_parts[:-1]):
++            next_fd: int = os.open(
++                comp,
++                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
++                dir_fd=dir_fd,
++            )
++            os.close(dir_fd)
++            dir_fd = next_fd
++            if idx == 0:
++                acct_st = os.fstat(dir_fd)
++                if acct_st.st_uid == 0:
++                    return False
++                owner_uid = acct_st.st_uid
++                owner_gid = acct_st.st_gid
++                if os.geteuid() == 0:
++                    dropped_privs = True
++                    os.setegid(owner_gid)
++                    os.seteuid(owner_uid)
++
++        base: str = rel_parts[-1]
++        file_fd: int = os.open(
++            base,
++            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
++            dir_fd=dir_fd,
++        )
++        try:
++            file_st = os.fstat(file_fd)
++            if not stat.S_ISREG(file_st.st_mode):
++                return False
++            if owner_uid is not None and file_st.st_uid != owner_uid:
++                return False
++            if file_st.st_size > MAX_USER_FILE_BYTES:
++                return False
++            with os.fdopen(
++                file_fd, "r", encoding="utf-8", errors="surrogateescape",
++                closefd=False,
++            ) as infile:
++                text: str = infile.read(MAX_USER_FILE_BYTES + 1)
++            if len(text.encode("utf-8", errors="surrogateescape")) > MAX_USER_FILE_BYTES:
++                return False
++        finally:
++            os.close(file_fd)
++
++        line_list: list[str] = text.split("\n")
++        for idx, line in enumerate(line_list):
++            for last_ip in ips:
++                line = ip_line_fixup(line, last_ip, current_ip)
++                line_list[idx] = line
++        replaced_text: str = "\n".join(line_list)
++        if text == replaced_text:
++            return False
++
++        tmp_name: str = f".{base}.{os.getpid()}.{int.from_bytes(os.urandom(6), 'big'):x}.tmp"
++        tmp_fd: int = os.open(
++            tmp_name,
++            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
++            stat.S_IMODE(file_st.st_mode),
++            dir_fd=dir_fd,
++        )
++        try:
++            with os.fdopen(
++                tmp_fd, "w", encoding="utf-8", errors="surrogateescape"
++            ) as outfile:
++                outfile.write(replaced_text)
++                outfile.flush()
++                os.fchmod(outfile.fileno(), stat.S_IMODE(file_st.st_mode))
++                os.fsync(outfile.fileno())
++            os.replace(tmp_name, base, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
++        except BaseException:
++            try:
++                os.unlink(tmp_name, dir_fd=dir_fd)
++            except FileNotFoundError:
++                pass
++            raise
++        return True
++    finally:
++        if dropped_privs:
++            os.seteuid(0)
++            os.setegid(0)
++        os.close(dir_fd)
++
++
++def read_regular_file(filename: str) -> str:
++    """Read a system configuration file without blocking on special files."""
++    fd: int = os.open(filename, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
++    try:
++        st = os.fstat(fd)
++        if not stat.S_ISREG(st.st_mode):
++            raise OSError(errno.EINVAL, "Not a regular file", filename)
++        with os.fdopen(
++            fd, "r", encoding="utf-8", errors="surrogateescape", closefd=False
++        ) as infile:
++            return infile.read()
++    finally:
++        os.close(fd)
++
++
+ def write_file_atomic(filename: str, text: str) -> None:
+     """Replace the content of a file atomically.
+ 
+@@ -306,13 +436,26 @@ def replace_ip(
+         protocol = "IPv4"
+ 
+     for filename in files:
++        if is_user_home_path(filename):
++            try:
++                if update_user_home_file(filename, ips, current_ip):
++                    replaced = True
++                    print(
++                        f"INFO: '{protocol}': filename from filelist updated  : "
++                        f"'{filename}' '{ips_varname}' '{current_ip_varname}' '{current_ip}'"
++                    )
++            except OSError as error:
++                if error.errno != errno.ENOENT:
++                    print(
++                        f"ERROR: '{protocol}': unsafe or unreadable user file "
++                        f"skipped: '{filename}'"
++                    )
++            continue
++
+         if not os.path.exists(filename):
+             continue
+         try:
+-            with open(
+-                filename, "r", encoding="utf-8", errors="surrogateescape"
+-            ) as infile:
+-                text: str = infile.read()
++            text = read_regular_file(filename)
+         except IOError:
+             print(
+                 f"ERROR: {protocol}: file existing but failed to open for "
+-- 
+2.43.0
+

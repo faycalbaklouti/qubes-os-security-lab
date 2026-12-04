@@ -1,0 +1,39 @@
+From d048bd58978b4a00336cf9de1f68584f86a10545 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:05:46 +0000
+Subject: [PATCH 07/15] x86/emul: clear VEX.W outside 64-bit mode for
+ VPCMPESTRM/VPCMPESTRI
+
+Outside 64-bit mode, x86_decode() leaves vex.w unmodified while
+rex_prefix remains 0. For VPCMPESTRM and VPCMPESTRI (0f3a 60/61),
+copy_REX_VEX() then emits VEX.W=1 in the 64-bit execution stub while the
+stub inputs pass zero-extended 32-bit _regs.eax and _regs.edx, causing
+the CPU to treat 32-bit negative string lengths (e.g. EAX = -3) as large
+positive 64-bit lengths (saturated to 16).  Real hardware ignores VEX.W
+outside 64-bit mode and uses the absolute value of the signed 32-bit
+length (EAX = -3 gives length 3), so the emulated result differs from
+hardware (for example EFLAGS.SF is 0 instead of 1).
+
+Clear vex.w when !mode_64bit(), matching other VEX-encoded instructions.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/x86_emulate/x86_emulate.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/xen/arch/x86/x86_emulate/x86_emulate.c b/xen/arch/x86/x86_emulate/x86_emulate.c
+index 65a3224b..33975c44 100644
+--- a/xen/arch/x86/x86_emulate/x86_emulate.c
++++ b/xen/arch/x86/x86_emulate/x86_emulate.c
+@@ -7696,6 +7696,8 @@ x86_emulate(
+             generate_exception_if(vex.l || vex.reg != 0xf, X86_EXC_UD);
+             host_and_vcpu_must_have(avx);
+             get_fpu(X86EMUL_FPU_ymm);
++            if ( !mode_64bit() )
++                vex.w = 0;
+         }
+ 
+         opc = init_prefixes(stub);
+-- 
+2.43.0
+

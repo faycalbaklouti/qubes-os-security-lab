@@ -1,0 +1,397 @@
+From 384b4928af106394dbe47350a7f57611b65aee59 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:37:50 +0000
+Subject: [PATCH] security: harden AEM label validation, boot-media file
+ checks, TPM2 exit hooks, and freshness slots
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ 90anti-evil-maid/anti-evil-maid-unseal | 25 +++++++---
+ sbin/anti-evil-maid-install            | 45 +++++++++++++-----
+ sbin/anti-evil-maid-lib                | 63 ++++++++++++++++++++++++--
+ sbin/anti-evil-maid-lib-tpm1           |  2 +-
+ sbin/anti-evil-maid-lib-tpm2           |  7 ++-
+ sbin/anti-evil-maid-seal               | 23 +++++++++-
+ 6 files changed, 136 insertions(+), 29 deletions(-)
+
+diff --git a/90anti-evil-maid/anti-evil-maid-unseal b/90anti-evil-maid/anti-evil-maid-unseal
+index 9ad70ce..a6c49c7 100755
+--- a/90anti-evil-maid/anti-evil-maid-unseal
++++ b/90anti-evil-maid/anti-evil-maid-unseal
+@@ -55,7 +55,7 @@ if [ "$n" != 1 ]; then
+ fi
+ 
+ LABEL=$(lsblk -dnr -o LABEL "$DEV")
+-if [[ "$LABEL" != "$LABEL_PREFIX"* ]]; then
++if ! validatelabel "$LABEL"; then
+     message "AEM boot device $DEV has wrong label: $LABEL"
+     exit 1
+ fi
+@@ -65,9 +65,17 @@ fi
+ 
+ log "Mounting $DEV (\"$LABEL\")..."
+ mkdir -p "$MNT"
+-mount -t ext4 -o ro "$DEV" "$MNT"
++UNSEAL_MOUNTED=0
++_unseal_cleanup() {
++    if [ "$UNSEAL_MOUNTED" = 1 ]; then
++        umount "$MNT" 2>/dev/null || true
++        UNSEAL_MOUNTED=0
++    fi
++}
++add_exit_hook _unseal_cleanup
++mount -t ext4 -o ro,nodev,nosuid,noexec "$DEV" "$MNT"
+ # this way an error prior to unmounting will keep the device usable after initrd
+-trap 'umount "$MNT"' EXIT
++UNSEAL_MOUNTED=1
+ 
+ 
+ # setup TPM & copy secrets to initrd tmpfs
+@@ -78,7 +86,11 @@ validatetpm || exit 1
+ ip link set dev lo up
+ mkdir -p "${TPMS_DIR%/*}"
+ log "Copying sealed AEM secrets..."
+-cp -Tr "$MNT/aem/${TPMS_DIR##*/}" "${TPMS_DIR}"
++if [ -L "$MNT/aem" ] || [ ! -d "$MNT/aem" ] || ! checknosymlinks "$MNT/aem/${TPMS_DIR##*/}"; then
++    message "Error: refusing symlink or special file in $MNT/aem/${TPMS_DIR##*/}"
++    exit 1
++fi
++cp -Tr --no-dereference "$MNT/aem/${TPMS_DIR##*/}" "${TPMS_DIR}"
+ tpmstartinitrdservices
+ 
+ SEALED_SECRET_TXT=$TPM_DIR/$LABEL/secret.txt.sealed2
+@@ -91,8 +103,7 @@ SEALED_SECRET_FRE=$TPM_DIR/$LABEL/secret.fre.sealed2
+ 
+ log "Unmounting $DEV (\"$LABEL\")..."
+ umount "$MNT"
+-# remove umount trap set after mount
+-trap - EXIT
++UNSEAL_MOUNTED=0
+ 
+ if [ "$(blockdev --getro "$DEV")" = 1 ]; then
+     message "You should now unplug the AEM device if it is intentionally read-only."
+@@ -117,7 +128,7 @@ done
+ # cache suffix and SRK password, if applicable
+ 
+ mkdir -p "$CACHE_DIR"
+-echo "${LABEL##"$LABEL_PREFIX"}" >"$SUFFIX_CACHE"
++printf '%s\n' "${LABEL#"$LABEL_PREFIX"}" >"$SUFFIX_CACHE"
+ 
+ Z=$(tpmzsrk)
+ 
+diff --git a/sbin/anti-evil-maid-install b/sbin/anti-evil-maid-install
+index af3b5f8..191d00e 100755
+--- a/sbin/anti-evil-maid-install
++++ b/sbin/anti-evil-maid-install
+@@ -2,7 +2,6 @@
+ set -euo pipefail
+ shopt -s expand_aliases
+ . anti-evil-maid-lib
+-LABEL_SUFFIX_CHARS=0-9a-zA-Z=.-
+ BOOT_DIR=/boot
+ GRUB_DIR=$BOOT_DIR/grub2
+ GRUB_CFG=$GRUB_DIR/grub.cfg
+@@ -64,20 +63,38 @@ END
+ # check invocation
+ 
+ alias mfa=false
++INSTALL_MOUNTED=0
++BOOT_BOUND=0
++rawkey=
++_install_cleanup() {
++    if [ -n "$rawkey" ] && [ -e "$rawkey" ]; then
++        shred -zu "$rawkey" 2>/dev/null || rm -f "$rawkey"
++    fi
++    if [ "$BOOT_BOUND" = 1 ]; then
++        umount "$BOOT_DIR" 2>/dev/null || true
++        BOOT_BOUND=0
++    fi
++    if [ "$INSTALL_MOUNTED" = 1 ]; then
++        umount "$PART_MNT" 2>/dev/null || true
++        INSTALL_MOUNTED=0
++    fi
++}
++add_exit_hook _install_cleanup
++
+ LABEL_SUFFIX=
++LABEL_SUFFIX_SET=0
+ F=()
+ while getopts s:Fhm opt; do
+     case "$opt" in
+-        s) LABEL_SUFFIX=$OPTARG ;;
++        s) LABEL_SUFFIX=$OPTARG; LABEL_SUFFIX_SET=1 ;;
+         F) F=( -F ) ;;
+         m) alias mfa=true ;;
+         *) usage ;;
+     esac
+ done
+ 
+-# shellcheck disable=SC2102
+-case "$LABEL_SUFFIX" in *[!$LABEL_SUFFIX_CHARS]*|??????????????*) usage; esac
+ LABEL=$LABEL_PREFIX$LABEL_SUFFIX
++validatelabel "$LABEL" || usage
+ 
+ shift $((OPTIND - 1))
+ case $# in
+@@ -159,11 +176,10 @@ fi
+ OLD_LABEL=$(lsblk -dnr -o LABEL "$PART_DEV") ||
+ OLD_LABEL=
+ 
+-case "$OLD_LABEL" in "$LABEL_PREFIX"*)
+-    if [ -z "${LABEL_SUFFIX+set}" ]; then
+-        LABEL=$OLD_LABEL
+-    fi
+-esac
++if validatelabel "$OLD_LABEL" && [ "$LABEL_SUFFIX_SET" = 0 ]; then
++    LABEL=$OLD_LABEL
++    LABEL_SUFFIX=${OLD_LABEL#"$LABEL_PREFIX"}
++fi
+ 
+ 
+ # create and/or label fs
+@@ -179,8 +195,9 @@ fi
+ 
+ # move secrets if label changed
+ 
+-if [   -n "$OLD_LABEL" ] &&
+-   [   -e "$AEM_DIR/$OLD_LABEL" ] &&
++if validatelabel "$OLD_LABEL" &&
++   [ "$OLD_LABEL" != "$LABEL" ] &&
++   [   -d "$AEM_DIR/$OLD_LABEL" ] &&
+    [ ! -e "$AEM_DIR/$LABEL" ]; then
+     mv -v "$AEM_DIR/$OLD_LABEL" "$AEM_DIR/$LABEL"
+ fi
+@@ -303,7 +320,8 @@ else
+ 
+     log "Mounting at $PART_MNT"
+     mkdir -p "$PART_MNT"
+-    mount "$PART_DEV" "$PART_MNT"
++    mount -o nodev,nosuid,noexec "$PART_DEV" "$PART_MNT"
++    INSTALL_MOUNTED=1
+ fi
+ 
+ 
+@@ -344,6 +362,7 @@ if replace; then
+ 
+     log "Bind mounting $PART_MNT at $BOOT_DIR"
+     mount --bind "$PART_MNT" "$BOOT_DIR"
++    BOOT_BOUND=1
+ fi
+ 
+ log "Generating GRUB configuration"
+@@ -352,10 +371,12 @@ grub2-mkconfig -o "$GRUB_CFG"
+ if replace; then
+     log "Unmounting bind mounted $BOOT_DIR"
+     umount "$BOOT_DIR"
++    BOOT_BOUND=0
+ fi
+ 
+ 
+ if [ -z "$CUR_MNT" ]; then
+     log "Unmounting $PART_MNT"
+     umount "$PART_MNT"
++    INSTALL_MOUNTED=0
+ fi
+diff --git a/sbin/anti-evil-maid-lib b/sbin/anti-evil-maid-lib
+index c1c98c7..a3358e3 100644
+--- a/sbin/anti-evil-maid-lib
++++ b/sbin/anti-evil-maid-lib
+@@ -1,4 +1,18 @@
+ LABEL_PREFIX=aem
++LABEL_SUFFIX_CHARS=0-9a-zA-Z=.-
++EXIT_HOOKS=()
++
++_run_exit_hooks() {
++    local _i
++    for (( _i=${#EXIT_HOOKS[@]} - 1; _i >= 0; _i-- )); do
++        "${EXIT_HOOKS[$_i]}" || true
++    done
++}
++
++add_exit_hook() {
++    EXIT_HOOKS+=( "$1" )
++    trap _run_exit_hooks EXIT
++}
+ SYSFS_TPM_DIR=/sys/class/tpm/tpm0
+ AEM_DIR=/var/lib/anti-evil-maid
+ TPM_DIR=/var/lib/tpm
+@@ -85,28 +99,30 @@ waitforenter() {
+ }
+ 
+ suffixtoslotfile() {
++    validatelabel "$LABEL_PREFIX$1" || return 1
+     echo "$AEM_DIR/$LABEL_PREFIX$1/tpm-freshness-slot"
+ }
+ 
+ suffixtoslot() {
+     # returns the slot number assigned to the AEM media given its label suffix
+     # as the first argument
+-    _slotfile=$(suffixtoslotfile "$1")
++    _slotfile=$(suffixtoslotfile "$1") || return 1
+     cat "$_slotfile" 2>/dev/null
+ }
+ 
+ assignslottosuffix() {
+     # assigns an unused freshness slot number (if available) to an AEM
+     # media identified by its label suffix (passed as the first argument)
+-    _slotfile=$(suffixtoslotfile "$1")
++    _slotfile=$(suffixtoslotfile "$1") || return 1
+     rm -f "$_slotfile"
+ 
+-    _slotfilesglob=$(suffixtoslotfile '*')
+     _lastslot=$((TPM_FRESHNESS_SLOTS - 1))
+     _freeslot=$(
+         {
+-            cat "$_slotfilesglob" 2>/dev/null || true
+-            seq 0 $_lastslot
++            for _f in "$AEM_DIR/$LABEL_PREFIX"*/tpm-freshness-slot; do
++                [ -f "$_f" ] && printf '%s\n' "$(cat "$_f")"
++            done
++            seq 0 "$_lastslot"
+         } | sort -n | uniq -u | head -n 1
+     )
+ 
+@@ -201,3 +217,40 @@ validatetpm() {
+     message "Unexpected TPM version: $_tpm_version"
+     return 1
+ }
++
++validatelabel() {
++    case "$1" in
++        "$LABEL_PREFIX"*)
++            local _suffix=${1#"$LABEL_PREFIX"}
++            # shellcheck disable=SC2102
++            case "$_suffix" in
++                *[!$LABEL_SUFFIX_CHARS]*|??????????????*) return 1 ;;
++            esac
++            return 0
++            ;;
++        *)
++            return 1
++            ;;
++    esac
++}
++
++checknosymlinks() {
++    local _entry _depth=${2:-0}
++    if [ "$_depth" -gt 8 ]; then
++        return 1
++    fi
++    if [ -L "$1" ]; then
++        return 1
++    fi
++    if [ -d "$1" ]; then
++        for _entry in "$1"/* "$1"/.*; do
++            case "${_entry##*/}" in '.'|'..') continue ;; esac
++            if [ ! -e "$_entry" ] && [ ! -L "$_entry" ]; then
++                continue
++            fi
++            checknosymlinks "$_entry" "$((_depth + 1))" || return 1
++        done
++        return 0
++    fi
++    [ -f "$1" ]
++}
+diff --git a/sbin/anti-evil-maid-lib-tpm1 b/sbin/anti-evil-maid-lib-tpm1
+index 71b0ef0..2cc1097 100644
+--- a/sbin/anti-evil-maid-lib-tpm1
++++ b/sbin/anti-evil-maid-lib-tpm1
+@@ -67,7 +67,7 @@ updatefreshness() {
+ 
+     if ! _slot=$(suffixtoslot "$2"); then
+         message "Suffix '$2' not in DB, attempting to create..."
+-        if ! _slot=$(assignslottosuffix "$2"); then
++        if ! assignslottosuffix "$2" || ! _slot=$(suffixtoslot "$2"); then
+             message "Failed to add suffix '$2' into DB!"
+             return 1
+         fi
+diff --git a/sbin/anti-evil-maid-lib-tpm2 b/sbin/anti-evil-maid-lib-tpm2
+index a9d1014..2cd9af9 100644
+--- a/sbin/anti-evil-maid-lib-tpm2
++++ b/sbin/anti-evil-maid-lib-tpm2
+@@ -13,7 +13,10 @@ export TPM2TOOLS_TCTI="device:/dev/tpm0"
+ # be correct (otherwise you can get "out of memory", but tpm2_getcap won't show
+ # anything and tpm2_flushcontext won't clean anything unless $TPM2TOOLS_TCTI
+ # is set as above)
+-trap 'tpm2_flushcontext -tls' EXIT
++_tpm2_cleanup() {
++    tpm2_flushcontext -tls 2>/dev/null || true
++}
++add_exit_hook _tpm2_cleanup
+ 
+ tpmid() {
+     tpm2_id
+@@ -95,7 +98,7 @@ updatefreshness() {
+ 
+     if ! _slot=$(suffixtoslot "$2"); then
+         message "Suffix '$2' not in DB, attempting to create..."
+-        if ! _slot=$(assignslottosuffix "$2"); then
++        if ! assignslottosuffix "$2" || ! _slot=$(suffixtoslot "$2"); then
+             message "Failed to add suffix '$2' into DB!"
+             return 1
+         fi
+diff --git a/sbin/anti-evil-maid-seal b/sbin/anti-evil-maid-seal
+index 00559b6..662ca74 100755
+--- a/sbin/anti-evil-maid-seal
++++ b/sbin/anti-evil-maid-seal
+@@ -4,7 +4,16 @@ shopt -s expand_aliases
+ 
+ alias plymouth_message="plymouth message --text"
+ source anti-evil-maid-lib
+-trap 'rm -rf "$CACHE_DIR"' EXIT
++SEAL_MOUNTED=0
++_cleanup() {
++    if [ "$SEAL_MOUNTED" = 1 ]; then
++        umount "$MNT" 2>/dev/null || true
++        SEAL_MOUNTED=0
++    fi
++    rm -rf "$CACHE_DIR"
++}
++add_exit_hook _cleanup
++trap 'exit 1' INT TERM
+ 
+ validatetpm || exit 1
+ 
+@@ -26,6 +35,10 @@ fi
+ # scream loudly if sealing fails for some reason
+ # (eg. AEM media read-only)
+ _failure() {
++    if [ "$SEAL_MOUNTED" = 1 ]; then
++        umount "$MNT" 2>/dev/null || true
++        SEAL_MOUNTED=0
++    fi
+     message "Failed to seal secrets (error @ line $1)!"
+     waitforenter
+     exit 1
+@@ -41,6 +54,10 @@ tpmresetdalock || true
+ Z=$(tpmzsrk)
+ LABEL_SUFFIX=${1-$(cat "$SUFFIX_CACHE")}
+ LABEL=$LABEL_PREFIX$LABEL_SUFFIX
++if ! validatelabel "$LABEL"; then
++    message "Invalid AEM label: $LABEL"
++    exit 1
++fi
+ 
+ case $# in
+     0) DEV=/dev/disk/by-uuid/$(getparams aem.uuid) ;;
+@@ -102,7 +119,8 @@ else
+     CUR_MNT=
+     MNT=/mnt/anti-evil-maid/$LABEL
+     mkdir -p "$MNT"
+-    mount "$DEV" "$MNT"
++    mount -o nodev,nosuid,noexec "$DEV" "$MNT"
++    SEAL_MOUNTED=1
+ fi
+ 
+ 
+@@ -115,6 +133,7 @@ synctpms "$LABEL" "$MNT"
+ 
+ if [ -z "$CUR_MNT" ]; then
+     umount "$MNT"
++    SEAL_MOUNTED=0
+     if external "$DEV" && removable "$DEV"; then
+         waitfor ! -b "$DEV"
+     fi
+-- 
+2.43.0
+

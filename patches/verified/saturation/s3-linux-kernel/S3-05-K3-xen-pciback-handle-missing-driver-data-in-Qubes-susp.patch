@@ -1,0 +1,38 @@
+From 1e27e10999c4844c9ee27591f4582dbffeb24203 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:34:33 +0000
+Subject: [PATCH 3/3] xen-pciback: handle missing driver data in Qubes
+ suspend_noirq hook
+
+Qubes' xen-pciback-pm-suspend.patch adds xen_pcibk_suspend_noirq(),
+which dereferences pci_get_drvdata() unconditionally. Devices seized
+through xen-pciback.hide= are bound before pcistub_init_devices_late()
+initializes them; if that deferred initialization fails (for example
+pci_enable_device() fails), the device stays bound to pciback with no
+driver data, and the next system suspend dereferences NULL in dom0.
+
+Skip the opt-in suspend handling when there is no driver data, like
+the qubes_exp_pm_suspend*_show() helpers already do.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/xen-pciback/pci_stub.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/xen/xen-pciback/pci_stub.c b/drivers/xen/xen-pciback/pci_stub.c
+index 2c6aedcf3..e6cba7dd5 100644
+--- a/drivers/xen/xen-pciback/pci_stub.c
++++ b/drivers/xen/xen-pciback/pci_stub.c
+@@ -1035,7 +1035,8 @@ static int xen_pcibk_suspend_noirq(struct device *dev) {
+ 
+ 	pci_save_state(pci_dev);
+ 
+-	if (dev_data->pm_suspend) {
++	/* Deferred (xen-pciback.hide=) init may have failed for this device */
++	if (dev_data && dev_data->pm_suspend) {
+ 		if (pci_dev->skip_bus_pm || !pci_power_manageable(pci_dev)) {
+ 			if (!dev_data->pm_suspend_force) {
+ 				pci_info(pci_dev, "Skipping device suspend\n");
+-- 
+2.43.0
+

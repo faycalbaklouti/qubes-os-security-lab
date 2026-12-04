@@ -1,0 +1,319 @@
+From 806ae0771e3d1d11f31ebd56f8b402733d6e01f4 Mon Sep 17 00:00:00 2001
+From: Qubes Security Audit <audit@qubes-os.local>
+Date: Fri, 4 Dec 2026 15:00:20 +0000
+Subject: [PATCH] Harden Qubes X11 property parsing and fix decoration memory
+ leaks
+
+Add 0010-Harden-Qubes-window-properties-and-fix-decoration-le.patch
+to read _QUBES_LABEL before constructing window titles (preserving
+'[dom0] ' titles on dom0 windows), harden QUBES_LABEL_DOM0 sentinel and
+missing/empty _QUBES_VMNAME handling as defense-in-depth, and fix
+getQubesVmName() XGetWindowProperty() and theme Decoration heap leaks.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...dow-properties-and-fix-decoration-le.patch | 269 ++++++++++++++++++
+ series-debian.conf                            |   1 +
+ xfwm4.spec.in                                 |   1 +
+ 3 files changed, 271 insertions(+)
+ create mode 100644 0010-Harden-Qubes-window-properties-and-fix-decoration-le.patch
+
+diff --git a/0010-Harden-Qubes-window-properties-and-fix-decoration-le.patch b/0010-Harden-Qubes-window-properties-and-fix-decoration-le.patch
+new file mode 100644
+index 0000000..6f80b26
+--- /dev/null
++++ b/0010-Harden-Qubes-window-properties-and-fix-decoration-le.patch
+@@ -0,0 +1,269 @@
++From 40952caa81241effa50581591dd3d30742897166 Mon Sep 17 00:00:00 2001
++From: Qubes Security Audit <audit@qubes-os.local>
++Date: Fri, 4 Dec 2026 13:18:31 +0000
++Subject: [PATCH] Harden Qubes window properties and fix decoration memory
++ leaks
++
++- Read _QUBES_LABEL in clientFrame() before clientCreateTitleName() so
++  dom0 windows have qubes_label_color == QUBES_LABEL_DOM0 when their
++  title prefix is computed and keep '[dom0] <title>'.
++- Defense-in-depth: reject out-of-range _QUBES_LABEL_COLOR (> 0xFFFFFF,
++  including QUBES_LABEL_DOM0 sentinel 0xFFFFFFFF) and _QUBES_LABEL == 0
++  instead of treating them as dom0.
++- Pre-intern _QUBES_VMNAME, validate 8-bit property data, fail closed to
++  '[ERROR Reading VM name?!] ' on X11 errors or non-dom0 windows missing
++  _QUBES_VMNAME, and XFree() the buffers allocated in getQubesVmName().
++- Free Decoration structs in unloadSingleDecoration(), colsym strings in
++  unloadTheme(), and the decoration hash table in myScreenClose().
++
++Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
++---
++ src/client.c   | 122 +++++++++++++++++++++++++++++--------------------
++ src/display.c  |   1 +
++ src/display.h  |   1 +
++ src/screen.c   |   5 ++
++ src/settings.c |   9 ++++
++ 5 files changed, 88 insertions(+), 50 deletions(-)
++
++diff --git a/src/client.c b/src/client.c
++index a2cd248..7d84623 100644
++--- a/src/client.c
+++++ b/src/client.c
++@@ -219,8 +219,14 @@ getQubesLabel (Client *c)
++         c->qubes_label_color = QUBES_LABEL_RED;
++         return;
++     } else if (nitems == 1 && actual_format == 32 && bytes_left == 0 && data) {
++-        c->qubes_label_color = *(long*)data;
+++        unsigned long color = *(unsigned long *)data;
++         XFree(data);
+++        if (color <= 0xFFFFFFUL) {
+++            c->qubes_label_color = (guint)color;
+++        } else {
+++            g_warning("Out of range QUBES_LABEL_COLOR?");
+++            c->qubes_label_color = QUBES_LABEL_RED;
+++        }
++         return;
++     } else if (nitems || actual_format || bytes_left || data) {
++         XFree(data);
++@@ -244,7 +250,7 @@ getQubesLabel (Client *c)
++     } else {
++         int qubes_label = (int)*data;
++         XFree(data);
++-        if (qubes_label >= 0 && qubes_label < MAX_QUBES_LABELS) {
+++        if (qubes_label > 0 && qubes_label < MAX_QUBES_LABELS) {
++             c->qubes_label_color = qubes_label_colors[qubes_label];
++         } else {
++             /* out of range?! */
++@@ -254,12 +260,58 @@ getQubesLabel (Client *c)
++     }
++ }
++
+++static gboolean
+++readQubesVmNameProp (Display *dpy, Window win, Atom atom_vmname, gchar **out_prefix, gboolean *out_present)
+++{
+++    Atom actual_type = None;
+++    int actual_format = 0;
+++    unsigned long nitems = 0, bytes_left = 0;
+++    unsigned char *data = NULL;
+++
+++    *out_prefix = NULL;
+++    *out_present = FALSE;
+++
+++    if (atom_vmname == None) {
+++        return FALSE;
+++    }
+++    if (XGetWindowProperty (dpy, win, atom_vmname, 0L, 64L,
+++                            FALSE, AnyPropertyType, &actual_type, &actual_format,
+++                            &nitems, &bytes_left, &data) != Success) {
+++        if (data) {
+++            XFree (data);
+++        }
+++        return FALSE;
+++    }
+++    if (actual_type == None && actual_format == 0 && nitems == 0 && bytes_left == 0) {
+++        if (data) {
+++            XFree (data);
+++        }
+++        return TRUE;
+++    }
+++
+++    *out_present = TRUE;
+++    if (actual_format != 8 || nitems == 0 || bytes_left != 0 || !data ||
+++        data[0] == '\0' || strlen ((const char *)data) != nitems ||
+++        !g_utf8_validate ((const char *)data, (gssize)nitems, NULL)) {
+++        if (data) {
+++            XFree (data);
+++        }
+++        return FALSE;
+++    }
+++
+++    *out_prefix = g_strdup_printf (_("[%s] "), (const char *)data);
+++    XFree (data);
+++    return TRUE;
+++}
+++
++ static void
++ getQubesVmName (Client *c)
++ {
++     ScreenInfo *screen_info;
++     DisplayInfo *display_info;
++     Atom atom_vmname;
+++    gchar *prefix = NULL;
+++    gboolean present = FALSE;
++
++     screen_info = c->screen_info;
++     display_info = screen_info->display_info;
++@@ -267,54 +319,23 @@ getQubesVmName (Client *c)
++     if (c->qubes_vmname)
++         return;
++
++-    atom_vmname = XInternAtom(display_info->dpy, "_QUBES_VMNAME", TRUE);
++-
++-    if (atom_vmname == 0) {
++-        c->qubes_vmname = g_strdup("[dom0] ");
+++    atom_vmname = display_info->atoms[QUBES_VMNAME];
+++
+++    if (!readQubesVmNameProp (display_info->dpy, c->window, atom_vmname, &prefix, &present)) {
+++        c->qubes_vmname = g_strdup (_("[ERROR Reading VM name?!] "));
+++    } else if (present) {
+++        c->qubes_vmname = prefix;
+++    } else if (c->qubes_label_color != QUBES_LABEL_DOM0) {
+++        /* Non-dom0 window missing _QUBES_VMNAME must never claim [dom0] */
+++        c->qubes_vmname = g_strdup (_("[ERROR Reading VM name?!] "));
+++    } else if (!readQubesVmNameProp (display_info->dpy,
+++                                     XDefaultRootWindow (display_info->dpy),
+++                                     atom_vmname, &prefix, &present)) {
+++        c->qubes_vmname = g_strdup (_("[ERROR Reading VM name?!] "));
+++    } else if (present) {
+++        c->qubes_vmname = prefix;
++     } else {
++-        Atom actual_type;
++-        int actual_format;
++-        unsigned long nitems = 0, bytes_left;
++-        char *data = 0;
++-
++-        if ((XGetWindowProperty (display_info->dpy, c->window, atom_vmname, 0L, 0L,
++-                        FALSE, AnyPropertyType, &actual_type, &actual_format, &nitems,
++-                        &bytes_left, (unsigned char **) &data) == Success))
++-        {
++-            if (bytes_left > 0) {
++-                if ((XGetWindowProperty (display_info->dpy, c->window, atom_vmname, 0L, bytes_left,
++-                                FALSE, AnyPropertyType, &actual_type, &actual_format, &nitems,
++-                                &bytes_left, (unsigned char **) &data) == Success))
++-                {
++-                    c->qubes_vmname = g_strdup_printf (_("[%s] "), data);
++-                } else {
++-                    c->qubes_vmname = g_strdup (_("[ERROR Reading VM name?!] "));
++-                }
++-            } else {
++-                // In case of GuiVM get qubes_vmname from root window if set
++-                if ((XGetWindowProperty (display_info->dpy, XDefaultRootWindow(display_info->dpy), atom_vmname, 0L, 0L,
++-                                FALSE, AnyPropertyType, &actual_type, &actual_format, &nitems,
++-                                &bytes_left, (unsigned char **) &data) == Success))
++-                {
++-                    if (bytes_left > 0) {
++-                        if ((XGetWindowProperty (display_info->dpy, XDefaultRootWindow(display_info->dpy), atom_vmname, 0L, bytes_left,
++-                                        FALSE, AnyPropertyType, &actual_type, &actual_format, &nitems,
++-                                        &bytes_left, (unsigned char **) &data) == Success))
++-                        {
++-                            c->qubes_vmname = g_strdup_printf (_("[%s] "), data);
++-                        } else {
++-                            c->qubes_vmname = g_strdup (_("[ERROR Reading VM name?!] "));
++-                        }
++-                    } else {
++-                        c->qubes_vmname = g_strdup("[dom0] ");
++-                    }
++-                } else {
++-                    c->qubes_vmname = g_strdup("[dom0] ");
++-                }
++-            }
++-        } else {
++-            c->qubes_vmname = g_strdup("[dom0] ");
++-        }
+++        c->qubes_vmname = g_strdup ("[dom0] ");
++     }
++     TRACE ("qubes_vmname \"%s\"", c->qubes_vmname);
++ }
++@@ -1817,6 +1838,8 @@ clientFrame (DisplayInfo *display_info, Window w, gboolean recapture)
++     c->dialog_pid = 0;
++     c->dialog_fd = -1;
++
+++    /* Qubes: the label must be known before the title prefix is computed */
+++    getQubesLabel(c);
++     getWindowName (display_info, c->window, &wm_name);
++     getWindowHostname (display_info, c->window, &c->hostname);
++     c->name = clientCreateTitleName (c, wm_name, c->hostname);
++@@ -1826,7 +1849,6 @@ clientFrame (DisplayInfo *display_info, Window w, gboolean recapture)
++     XChangeSaveSet(display_info->dpy, c->window, SetModeInsert);
++
++     /* Qubes window decoration */
++-    getQubesLabel(c);
++     getQubesVmName(c);
++     clientUpdateName(c);
++
++diff --git a/src/display.c b/src/display.c
++index db3f091..27f1fc8 100644
++--- a/src/display.c
+++++ b/src/display.c
++@@ -169,6 +169,7 @@ myDisplayInitAtoms (DisplayInfo *display_info)
++         "_GTK_READ_RCFILES",
++         "_QUBES_LABEL",
++         "_QUBES_LABEL_COLOR",
+++        "_QUBES_VMNAME",
++     };
++
++     g_assert (ATOM_COUNT == G_N_ELEMENTS (atom_names));
++diff --git a/src/display.h b/src/display.h
++index 5fbb0cc..bbf3f3d 100644
++--- a/src/display.h
+++++ b/src/display.h
++@@ -273,6 +273,7 @@ enum
++     GTK_READ_RCFILES,
++     QUBES_LABEL,
++     QUBES_LABEL_COLOR,
+++    QUBES_VMNAME,
++     ATOM_COUNT
++ };
++
++diff --git a/src/screen.c b/src/screen.c
++index 15bb33d..41fb4a5 100644
++--- a/src/screen.c
+++++ b/src/screen.c
++@@ -322,6 +322,11 @@ myScreenClose (ScreenInfo *screen_info)
++     clientUnframeAll (screen_info);
++     compositorUnmanageScreen (screen_info);
++     closeSettings (screen_info);
+++    if (screen_info->decoration)
+++    {
+++        g_hash_table_destroy (screen_info->decoration);
+++        screen_info->decoration = NULL;
+++    }
++
++     if (screen_info->workspace_names)
++     {
++diff --git a/src/settings.c b/src/settings.c
++index 0babf00..5a52d68 100644
++--- a/src/settings.c
+++++ b/src/settings.c
++@@ -1059,6 +1059,7 @@ unloadSingleDecoration (Decoration *decoration)
++         xfwmPixmapFree (&decoration->top[i][ACTIVE]);
++         xfwmPixmapFree (&decoration->top[i][INACTIVE]);
++     }
+++    g_free (decoration);
++ }
++
++ static void
++@@ -1074,6 +1075,14 @@ unloadTheme (ScreenInfo *screen_info)
++
++     g_hash_table_remove_all(screen_info->decoration);
++
+++    for (int i = 0; i < XPM_COLOR_SYMBOL_SIZE; i++)
+++    {
+++        g_free (screen_info->colsym[i].name);
+++        screen_info->colsym[i].name = NULL;
+++        g_free (screen_info->colsym[i].value);
+++        screen_info->colsym[i].value = NULL;
+++    }
+++
++     g_free(screen_info->params->theme);
++     screen_info->params->theme = NULL;
+diff --git a/series-debian.conf b/series-debian.conf
+index d939154..c15b915 100644
+--- a/series-debian.conf
++++ b/series-debian.conf
+@@ -8,3 +8,4 @@
+ 0008-Fail-safe-when-displaying-colors.patch
+ 0009-Keep-state-files-only-when-SaveOnExit-is-true.patch
+ 0009-XXX-Reduce-error-trap-leak.patch
++0010-Harden-Qubes-window-properties-and-fix-decoration-le.patch
+diff --git a/xfwm4.spec.in b/xfwm4.spec.in
+index d71635b..49b70bb 100644
+--- a/xfwm4.spec.in
++++ b/xfwm4.spec.in
+@@ -20,6 +20,7 @@ Patch5: 0006-Qubes-decoration-title-colors.patch
+ Patch6: 0007-Colors-overhaul.patch
+ Patch7: 0008-Fail-safe-when-displaying-colors.patch
+ Patch8: 0009-Keep-state-files-only-when-SaveOnExit-is-true.patch
++Patch9: 0010-Harden-Qubes-window-properties-and-fix-decoration-le.patch
+ 
+ BuildRequires:  make
+ BuildRequires:  gcc-c++
+-- 
+2.43.0
+

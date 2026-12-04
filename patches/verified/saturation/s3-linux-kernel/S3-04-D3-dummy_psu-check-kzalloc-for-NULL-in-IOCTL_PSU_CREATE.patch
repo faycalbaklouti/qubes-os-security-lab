@@ -1,0 +1,32 @@
+From 3732d98bfbd46576713c482599216581346feaa6 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 13:42:31 +0000
+Subject: [PATCH 4/6] dummy_psu: check kzalloc() for NULL in IOCTL_PSU_CREATE
+
+kzalloc() returns NULL on failure, not an ERR_PTR(), so the IS_ERR()
+test never fires and the following strscpy() dereferences NULL.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ dummy_psu.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/module/dummy_psu.c b/module/dummy_psu.c
+index c666562..d492cc1 100644
+--- a/module/dummy_psu.c
++++ b/module/dummy_psu.c
+@@ -507,9 +507,9 @@ static long dummy_psu_ioctl_locked(struct file *filep, unsigned int cmd,
+ 			return -EFAULT;
+ 
+ 		pobj = kzalloc(sizeof(struct psu), GFP_KERNEL);
+-		if (IS_ERR(pobj)) {
++		if (!pobj) {
+ 			pr_err("IOCTL_PSU_CREATE: Failed to create PSU object\n");
+-			return PTR_ERR(pobj);
++			return -ENOMEM;
+ 		}
+ 		filep->private_data = pobj;
+ 
+-- 
+2.43.0
+
