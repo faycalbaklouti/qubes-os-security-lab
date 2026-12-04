@@ -1,4 +1,4 @@
-From cd5ed1ed9e6d49071b955b01bd68f2489b180b4b Mon Sep 17 00:00:00 2001
+From 2e67bc33aa4d9d892213863e3857ead292179ca8 Mon Sep 17 00:00:00 2001
 From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 02:59:27 +0000
 Subject: [PATCH] pulse: fix pacat-simple-vchan reconnect lifecycle, NULL
@@ -15,14 +15,32 @@ Subject: [PATCH] pulse: fix pacat-simple-vchan reconnect lifecycle, NULL
    creation or after stream drain do not abort in PulseAudio.
 3. Guard stream != NULL and call pa_operation_unref() on every
    pa_stream_cork() and pa_context_drain() operation.
+4. When PulseAudio kills a stream (PA_ERR_KILLED, for example
+   "Terminate" in pavucontrol) while the connection is still up,
+   reconnect to PulseAudio after 100 ms instead of exiting, keeping the
+   vchans to the qube open, and keep the recording state the qube asked
+   for. Until then, the dead stream is dropped and data and commands
+   from the qube wait in the vchans, so nothing uses a dead stream. Any
+   other stream error still exits (no busy reconnect loop on a missing
+   sink). Previously the PA_CONTEXT_TERMINATED callback, called while
+   disconnecting during teardown, turned any stream error into a full
+   restart; it is no longer called now that the callbacks are cleared
+   before teardown.
+5. Free a recording stream that failed to connect or to disconnect (the
+   next attach asserted that none exists), read the unsigned
+   pa_stream_readable_size() result correctly ((size_t) -1 on error),
+   clear the read/write callbacks before unref in teardown, ignore drain
+   callbacks for a stream that is no longer current instead of
+   asserting, and free the pidfile path.
 
 Fixes QubesOS/qubes-issues#11330.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  pulse/Makefile             |   2 +-
- pulse/pacat-simple-vchan.c | 153 +++++++++++++++++++++++++++++--------
- 2 files changed, 122 insertions(+), 33 deletions(-)
+ pulse/pacat-simple-vchan.c | 250 +++++++++++++++++++++++++++++++------
+ pulse/pacat-simple-vchan.h |   1 +
+ 3 files changed, 211 insertions(+), 42 deletions(-)
 
 diff --git a/pulse/Makefile b/pulse/Makefile
 index e37b16c..a9c1ee9 100644
@@ -38,13 +56,14 @@ index e37b16c..a9c1ee9 100644
  clean:
  	rm -f ./*~ ./*.o ./*.so ./pacat-simple-vchan
 diff --git a/pulse/pacat-simple-vchan.c b/pulse/pacat-simple-vchan.c
-index c1b8351..416bbd5 100644
+index c1b8351..93a930d 100644
 --- a/pulse/pacat-simple-vchan.c
 +++ b/pulse/pacat-simple-vchan.c
-@@ -126,25 +126,46 @@ void pulseaudio_reconnect(struct userdata *u) {
-     char *server = NULL;
+@@ -122,29 +122,59 @@ static void quit(struct userdata *u, int ret) {
+     g_main_loop_quit(u->loop);
+ }
  
-     pacat_log("Reconnecting to PulseAudio server...");
++static void free_stdio_events(struct userdata *u) {
 +    if (u->play_stdio_event) {
 +        assert(u->mainloop_api);
 +        u->mainloop_api->io_free(u->play_stdio_event);
@@ -56,6 +75,18 @@ index c1b8351..416bbd5 100644
 +        u->mainloop_api->io_free(u->rec_stdio_event);
 +        u->rec_stdio_event = NULL;
 +    }
++}
++
+ void pulseaudio_reconnect(struct userdata *u) {
+     char *server = NULL;
+ 
+     pacat_log("Reconnecting to PulseAudio server...");
++    if (u->reconnect_time_event) {
++        assert(u->mainloop_api);
++        u->mainloop_api->time_free(u->reconnect_time_event);
++        u->reconnect_time_event = NULL;
++    }
++    free_stdio_events(u);
 +
      if (u->play_stream) {
 +        pa_stream_set_state_callback(u->play_stream, NULL, NULL);
@@ -88,13 +119,49 @@ index c1b8351..416bbd5 100644
      }
  
      pa_context_set_state_callback(u->context, context_state_callback, u);
-@@ -163,12 +184,14 @@ static void context_drain_complete(pa_context*c, void *UNUSED(userdata)) {
+@@ -155,6 +185,33 @@ void pulseaudio_reconnect(struct userdata *u) {
+     }
+ }
+ 
++static void reconnect_timer_cb(pa_mainloop_api *a, pa_time_event *e,
++        const struct timeval *UNUSED(tv), void *userdata) {
++    struct userdata *u = userdata;
++
++    if (u->reconnect_time_event == e) {
++        a->time_free(e);
++        u->reconnect_time_event = NULL;
++    }
++    pulseaudio_reconnect(u);
++}
++
++static void schedule_pulseaudio_reconnect(struct userdata *u) {
++    struct timeval tv;
++
++    if (u->reconnect_time_event)
++        return;
++    assert(u->mainloop_api);
++    pa_gettimeofday(&tv);
++    pa_timeval_add(&tv, (pa_usec_t) 100 * PA_USEC_PER_MSEC);
++    u->reconnect_time_event = u->mainloop_api->time_new(
++            u->mainloop_api, &tv, reconnect_timer_cb, u);
++    if (!u->reconnect_time_event) {
++        pacat_log("reconnect timer create failed");
++        quit(u, 1);
++    }
++}
++
+ /* Connection draining complete */
+ static void context_drain_complete(pa_context*c, void *UNUSED(userdata)) {
+     pa_context_disconnect(c);
+@@ -163,12 +220,15 @@ static void context_drain_complete(pa_context*c, void *UNUSED(userdata)) {
  /* Stream draining complete */
  static void stream_drain_complete(pa_stream*s, int success, void *userdata) {
      struct userdata *u = userdata;
 +    pa_operation *o;
  
-     assert(s == u->play_stream);
+-    assert(s == u->play_stream);
++    if (s != u->play_stream)
++        return;
  
      if (!success) {
          pacat_log("Failed to drain stream: %s", pa_strerror(pa_context_errno(u->context)));
@@ -103,7 +170,7 @@ index c1b8351..416bbd5 100644
      }
  
      if (verbose)
-@@ -178,16 +201,31 @@ static void stream_drain_complete(pa_stream*s, int success, void *userdata) {
+@@ -178,16 +238,31 @@ static void stream_drain_complete(pa_stream*s, int success, void *userdata) {
      pa_stream_unref(s);
      u->play_stream = NULL;
  
@@ -136,7 +203,7 @@ index c1b8351..416bbd5 100644
  
      if (s) {
          pa_operation *o;
-@@ -277,7 +315,7 @@ static void playback_stream_drain(struct userdata *u) {
+@@ -277,7 +352,7 @@ static void playback_stream_drain(struct userdata *u) {
      pa_operation *o;
      pa_stream *s = u->play_stream;
  
@@ -145,7 +212,17 @@ index c1b8351..416bbd5 100644
          return; /* Cannot have more than one drain operation ongoing */
      u->draining = true;
  
-@@ -334,7 +372,7 @@ static void playback_stream_drain_cb(pa_stream *s, int success, void *userdata)
+@@ -292,7 +367,8 @@ static void playback_stream_drain(struct userdata *u) {
+ 
+ static void playback_stream_drain_cb(pa_stream *s, int success, void *userdata) {
+     struct userdata *u = userdata;
+-    assert(s == u->play_stream);
++    if (s != u->play_stream)
++        return;
+     u->draining = false;
+     /* Check that the draining was successful. */
+     if (!success)
+@@ -334,7 +410,7 @@ static void playback_stream_drain_cb(pa_stream *s, int success, void *userdata)
      if (space_in_vchan == 0) {
          pacat_log("Playback vchan empty and playback stream drained. Corking playback stream.");
          u->pending_play_cork = false;
@@ -154,20 +231,31 @@ index c1b8351..416bbd5 100644
          u->play_corked = true;
      } else if (space_in_vchan < 0) {
          pacat_log("libvchan_data_ready() failed: return value %d", space_in_vchan);
-@@ -360,11 +398,9 @@ static void send_rec_data(pa_stream *s, struct userdata *u, bool discard_overrun
+@@ -355,17 +431,18 @@ static void stream_write_callback(pa_stream *s, size_t length, void *userdata) {
+ 
+ static void send_rec_data(pa_stream *s, struct userdata *u, bool discard_overrun) {
+     const void *rec_buffer;
+-    size_t rec_buffer_length, rec_buffer_index = 0;
++    size_t rec_buffer_length, rec_buffer_index = 0, readable;
+     int l, vchan_buffer_space;
  
      assert(u);
  
 -    if (!u->rec_allowed || u->rec_stream_connect_in_progress)
-+    if (!s || !u->rec_allowed || u->rec_stream_connect_in_progress)
++    if (!s || !u->rec_allowed || u->rec_stream_connect_in_progress ||
++            pa_stream_get_state(s) != PA_STREAM_READY)
          return;
  
 -    assert(s);
 -
-     if (pa_stream_readable_size(s) <= 0)
+-    if (pa_stream_readable_size(s) <= 0)
++    /* (size_t) -1 on error */
++    readable = pa_stream_readable_size(s);
++    if (readable == 0 || readable == (size_t) -1)
          return;
  
-@@ -431,6 +467,9 @@ static void vchan_play_callback(pa_mainloop_api *UNUSED(a),
+     if (pa_stream_peek(s, &rec_buffer, &rec_buffer_length) < 0) {
+@@ -431,6 +508,9 @@ static void vchan_play_callback(pa_mainloop_api *UNUSED(a),
          return;
      }
  
@@ -177,7 +265,7 @@ index c1b8351..416bbd5 100644
      /* process playback data */
      process_playback_data(u, u->play_stream, pa_stream_writable_size(u->play_stream));
  }
-@@ -466,7 +505,7 @@ static void vchan_rec_callback(pa_mainloop_api *UNUSED(a),
+@@ -466,7 +546,7 @@ static void vchan_rec_callback(pa_mainloop_api *UNUSED(a),
                  }
                  if (u->rec_allowed && !u->rec_stream_connect_in_progress) {
                      pacat_log("Recording start");
@@ -186,7 +274,7 @@ index c1b8351..416bbd5 100644
                  } else if (!u->rec_allowed)
                      pacat_log("Recording requested but not allowed");
                  g_mutex_unlock(&u->prop_mutex);
-@@ -479,12 +518,12 @@ static void vchan_rec_callback(pa_mainloop_api *UNUSED(a),
+@@ -479,12 +559,12 @@ static void vchan_rec_callback(pa_mainloop_api *UNUSED(a),
                  }
                  if (u->rec_allowed && !u->rec_stream_connect_in_progress) {
                      pacat_log("Recording stop");
@@ -201,7 +289,7 @@ index c1b8351..416bbd5 100644
                      /* store it in case the stream isn't connected yet */
                      u->play_corked = true;
                      pacat_log("Stream already corked");
-@@ -506,7 +545,7 @@ static void vchan_rec_callback(pa_mainloop_api *UNUSED(a),
+@@ -506,7 +586,7 @@ static void vchan_rec_callback(pa_mainloop_api *UNUSED(a),
                   * operation is in progress is not safe
                   */
                  u->play_corked = false;
@@ -210,7 +298,7 @@ index c1b8351..416bbd5 100644
                  break;
              default:
                  break;
-@@ -529,6 +568,7 @@ static void stream_state_callback(pa_stream *s, void *userdata) {
+@@ -529,6 +609,7 @@ static void stream_state_callback(pa_stream *s, void *userdata) {
                  pacat_log("play stream terminated");
                  assert(u->mainloop_api);
                  u->mainloop_api->io_free(u->play_stdio_event);
@@ -218,7 +306,7 @@ index c1b8351..416bbd5 100644
              }
              if (u->rec_stream == s) {
                  pacat_log("rec stream terminated");
-@@ -562,6 +602,10 @@ static void stream_state_callback(pa_stream *s, void *userdata) {
+@@ -562,6 +643,10 @@ static void stream_state_callback(pa_stream *s, void *userdata) {
                          pa_stream_is_suspended(s) ? "" : "not ");
              }
              if (u->play_stream == s) {
@@ -229,7 +317,7 @@ index c1b8351..416bbd5 100644
                  u->play_stdio_event = u->mainloop_api->io_new(u->mainloop_api,
                      libvchan_fd_for_select(u->play_ctrl), PA_IO_EVENT_INPUT, vchan_play_callback,  u);
                  if (!u->play_stdio_event) {
-@@ -570,13 +614,13 @@ static void stream_state_callback(pa_stream *s, void *userdata) {
+@@ -570,24 +655,42 @@ static void stream_state_callback(pa_stream *s, void *userdata) {
                  }
                  /* restore corked state after PA (re)connect */
                  if (u->play_corked)
@@ -245,7 +333,46 @@ index c1b8351..416bbd5 100644
                      }
                  }
              }
-@@ -703,12 +747,14 @@ static bool connect_disconnect_rec_stream_locked(
+             break;
+ 
+-        case PA_STREAM_FAILED:
+-            if (pa_context_errno(pa_stream_get_context(s)) == PA_ERR_CONNECTIONTERMINATED) {
++        case PA_STREAM_FAILED: {
++            pa_context *c = pa_stream_get_context(s);
++            int err = pa_context_errno(c);
++            if (err == PA_ERR_CONNECTIONTERMINATED) {
+                 /* handled at context level */
+                 break;
+             }
+-            /* fallthrough */
++            pacat_log("Stream error: %s", pa_strerror(err));
++            if (err == PA_ERR_KILLED &&
++                    pa_context_get_state(c) == PA_CONTEXT_READY) {
++                /* until the reconnect, do not use the dead stream, nor
++                 * handle data and commands from the qube */
++                pa_stream **sp = s == u->play_stream ? &u->play_stream :
++                    s == u->rec_stream ? &u->rec_stream : NULL;
++                if (sp) {
++                    pa_stream_unref(*sp);
++                    *sp = NULL;
++                }
++                free_stdio_events(u);
++                schedule_pulseaudio_reconnect(u);
++            } else
++                quit(u, 1);
++            break;
++        }
+         default:
+             pacat_log("Stream error: %s", pa_strerror(pa_context_errno(pa_stream_get_context(s))));
+             quit(u, 1);
+@@ -700,15 +803,29 @@ static bool connect_disconnect_rec_stream_locked(
+                     flags) < 0) {
+             pacat_log("pa_stream_connect_record() failed: %s",
+                     pa_strerror(pa_context_errno(u->context)));
++            pa_stream_set_state_callback(u->rec_stream, NULL, NULL);
++            pa_stream_set_read_callback(u->rec_stream, NULL, NULL);
++            pa_stream_unref(u->rec_stream);
++            u->rec_stream = NULL;
              u->rec_allowed = false;
              u->rec_stream_connect_in_progress = false;
          }
@@ -254,6 +381,14 @@ index c1b8351..416bbd5 100644
          if (pa_stream_disconnect(u->rec_stream) < 0) {
              pacat_log("pa_stream_disconnect() failed: %s",
                      pa_strerror(pa_context_errno(u->context)));
++            /* there will be no PA_STREAM_TERMINATED: drop it now */
++            pa_stream_set_state_callback(u->rec_stream, NULL, NULL);
++            pa_stream_set_read_callback(u->rec_stream, NULL, NULL);
++            pa_stream_unref(u->rec_stream);
++            u->rec_stream = NULL;
++            if (!qdb_write(u->qdb, u->qdb_status_path, "0", 1))
++                pacat_log("Failed to write QubesDB %s: %s",
++                        u->qdb_status_path, strerror(errno));
              u->rec_stream_connect_in_progress = false;
          }
 +    } else {
@@ -261,9 +396,12 @@ index c1b8351..416bbd5 100644
      }
      return false;
  fail:
-@@ -799,6 +845,10 @@ static void context_state_callback(pa_context *c, void *userdata) {
-             u->rec_requested = 0;
+@@ -796,9 +913,11 @@ static void context_state_callback(pa_context *c, void *userdata) {
+                 goto fail;
+             }
  
+-            u->rec_requested = 0;
+-
              /* and start watching for recording requests */
 +            if (u->rec_stdio_event) {
 +                u->mainloop_api->io_free(u->rec_stdio_event);
@@ -272,7 +410,7 @@ index c1b8351..416bbd5 100644
              u->rec_stdio_event = u->mainloop_api->io_new(u->mainloop_api,
                      libvchan_fd_for_select(u->rec_ctrl), PA_IO_EVENT_INPUT, vchan_rec_callback, u);
              if (!u->rec_stdio_event) {
-@@ -1054,25 +1104,30 @@ fail:
+@@ -1054,25 +1173,30 @@ fail:
          qdb_close(u->watch_qdb);
      u->watch_qdb = NULL;
  
@@ -316,7 +454,23 @@ index c1b8351..416bbd5 100644
  }
  
  static void connect_pa_daemon(struct userdata *u) {
-@@ -1330,21 +1385,34 @@ main:
+@@ -1144,6 +1268,7 @@ static void vchan_rec_async_connect(pa_mainloop_api *UNUSED(a),
+ void cleanup_pidfile(char *pidfile_path, int pidfile_fd) {
+     unlink(pidfile_path);
+     close(pidfile_fd);
++    free(pidfile_path);
+ }
+ 
+ static _Noreturn void usage(char *arg0, int arg) {
+@@ -1311,6 +1436,7 @@ main:
+     }
+ 
+     u.rec_allowed = 0;
++    u.rec_requested = 0;
+ 
+     if (!(u.context = pa_context_new_with_proplist(u.mainloop_api, NULL, u.proplist))) {
+         pacat_log("pa_context_new() failed.");
+@@ -1330,21 +1456,42 @@ main:
      g_main_loop_run (u.loop);
  
  quit:
@@ -334,16 +488,24 @@ index c1b8351..416bbd5 100644
 +        assert(u.mainloop_api);
 +        u.mainloop_api->io_free(u.rec_stdio_event);
 +        u.rec_stdio_event = NULL;
++    }
++
++    if (u.reconnect_time_event) {
++        assert(u.mainloop_api);
++        u.mainloop_api->time_free(u.reconnect_time_event);
++        u.reconnect_time_event = NULL;
      }
  
      if (u.play_stream) {
 +        pa_stream_set_state_callback(u.play_stream, NULL, NULL);
++        pa_stream_set_write_callback(u.play_stream, NULL, NULL);
          pa_stream_unref(u.play_stream);
          u.play_stream = NULL;
      }
  
      if (u.rec_stream) {
 +        pa_stream_set_state_callback(u.rec_stream, NULL, NULL);
++        pa_stream_set_read_callback(u.rec_stream, NULL, NULL);
          pa_stream_unref(u.rec_stream);
          u.rec_stream = NULL;
      }
@@ -353,7 +515,7 @@ index c1b8351..416bbd5 100644
          pa_context_disconnect(u.context);
          pa_context_unref(u.context);
          u.context = NULL;
-@@ -1353,24 +1421,27 @@ quit:
+@@ -1353,24 +1500,27 @@ quit:
      if (time_event) {
          assert(u.mainloop_api);
          u.mainloop_api->time_free(time_event);
@@ -383,7 +545,7 @@ index c1b8351..416bbd5 100644
          char buf[2048];
          libvchan_read(u.rec_ctrl, buf, sizeof(buf));
      }
-@@ -1378,18 +1449,36 @@ quit:
+@@ -1378,18 +1528,36 @@ quit:
      /* close vchan */
      if (u.play_ctrl) {
          libvchan_close(u.play_ctrl);
@@ -422,6 +584,18 @@ index c1b8351..416bbd5 100644
  
      g_mutex_clear(&u.prop_mutex);
  
+diff --git a/pulse/pacat-simple-vchan.h b/pulse/pacat-simple-vchan.h
+index 292eb2b..a3e552a 100644
+--- a/pulse/pacat-simple-vchan.h
++++ b/pulse/pacat-simple-vchan.h
+@@ -42,6 +42,7 @@ struct userdata {
+     char *qdb_request_path;
+     int control_socket_fd;
+     pa_io_event* control_socket_event;
++    pa_time_event* reconnect_time_event;
+     bool rec_stream_connect_in_progress;
+     bool rec_allowed;
+     bool rec_requested;
 -- 
 2.43.0
 

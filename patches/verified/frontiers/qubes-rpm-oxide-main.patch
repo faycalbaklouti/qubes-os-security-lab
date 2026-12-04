@@ -1,0 +1,1002 @@
+From 5775d2e17c5c452f4dc1b6e15d6d9100228d7ccf Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:23:36 +0000
+Subject: [PATCH 1/7] rpm-parser: drop no-op mem::forget() of a reference
+
+`std::mem::forget(slice)` on a `&mut [TagData]` does nothing: forgetting
+a reference neither ends the borrow nor affects the referent.  Since Rust
+1.71 this triggers the `forgetting_references` lint, so the workspace no
+longer builds with `RUSTFLAGS="-D warnings"`.
+
+Remove the call and reword the SAFETY comment.  `slice` is not used
+after its pointer and length are read, and the returned slice keeps the
+same lifetime, so the aliasing argument is unchanged (the existing
+`compile_fail` doctest still checks this).  No functional change.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ rpm-parser/src/tagdata.rs | 13 +++++--------
+ 1 file changed, 5 insertions(+), 8 deletions(-)
+
+diff --git a/rpm-parser/src/tagdata.rs b/rpm-parser/src/tagdata.rs
+index 682655a..b1a87e0 100644
+--- a/rpm-parser/src/tagdata.rs
++++ b/rpm-parser/src/tagdata.rs
+@@ -54,18 +54,15 @@ impl TagData {
+         let _: [u8; align_of!(u32)] = [0u8; align_of!(Self)];
+         unsafe {
+             let (ptr, len) = (slice.as_mut_ptr(), slice.len());
+-            // Forget `slice`, to avoid aliasing mutable references.
+-            std::mem::forget(slice);
+             // SAFETY: we know that `TagData` cannot have any padding.  Since it
+             // has no padding, and all bit patterns are valid for `u32`, all bit
+             // patterns are valid for `TagData` as well.  Furthermore, since
+             // `slice` is a unique reference, we know it was the only reference
+-            // to the data it points to.  We just ended its lifetime with
+-            // `std::mem::forget`, so now there are *no* references to that
+-            // data.  Therefore, the slice we produce will be the only reference
+-            // to the data, as required.  The multiplication cannot overflow
+-            // because a mutable slice cannot point to more than SIZE_MAX/2
+-            // bytes.
++            // to the data it points to.  `slice` is not used after this point,
++            // and the slice we produce borrows the same data for the same
++            // lifetime `'a`, so it will be the only usable reference to the
++            // data, as required.  The multiplication cannot overflow because a
++            // mutable slice cannot point to more than SIZE_MAX/2 bytes.
+             std::slice::from_raw_parts_mut(ptr as *mut u8, len * size_of!(Self))
+         }
+     }
+-- 
+2.43.0
+
+
+From 90187a03082c7706b0e3e366070d6d7e898f34aa Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:23:36 +0000
+Subject: [PATCH 2/7] Use MAX and MIN instead of max_value() and min_value()
+
+Newer Rust versions deprecate the max_value() and min_value() functions
+of the integer types, and openpgp-parser forbids deprecated items, so it
+no longer builds (for example with Rust 1.100 in Fedora 44).  The
+associated constants have been available since Rust 1.43.
+
+No functional change.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ openpgp-parser/src/buffer.rs       | 12 ++++++------
+ openpgp-parser/src/packet.rs       |  2 +-
+ rpm-crypto/src/digests.rs          |  4 ++--
+ rpm-parser/src/header/signature.rs |  2 +-
+ rpm-writer/src/lib.rs              |  2 +-
+ 5 files changed, 11 insertions(+), 11 deletions(-)
+
+diff --git a/openpgp-parser/src/buffer.rs b/openpgp-parser/src/buffer.rs
+index 91e9fdd..003125f 100644
+--- a/openpgp-parser/src/buffer.rs
++++ b/openpgp-parser/src/buffer.rs
+@@ -251,7 +251,7 @@ impl<'a> Reader<'a> {
+         /// let mut reader = Reader::new(&[5, 6, 7]);
+         /// assert_eq!(reader.le_u16_offset(1).unwrap(), 0x706);
+         /// assert!(reader.le_u16_offset(2).is_err());
+-        /// assert!(reader.le_u16_offset(usize::max_value()).is_err());
++        /// assert!(reader.le_u16_offset(usize::MAX).is_err());
+         /// ```
+         (le_u16_offset, u16)
+ 
+@@ -262,7 +262,7 @@ impl<'a> Reader<'a> {
+         /// let mut reader = Reader::new(&[5, 6, 7, 8, 9]);
+         /// assert_eq!(reader.le_u32_offset(1).unwrap(), 0x9080706);
+         /// assert!(reader.le_u32_offset(2).is_err());
+-        /// assert!(reader.le_u32_offset(usize::max_value()).is_err());
++        /// assert!(reader.le_u32_offset(usize::MAX).is_err());
+         /// ```
+         (le_u32_offset, u32)
+ 
+@@ -273,7 +273,7 @@ impl<'a> Reader<'a> {
+         /// let mut reader = Reader::new(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+         /// assert_eq!(reader.le_u64_offset(2).unwrap(), 0x908070605040302);
+         /// assert!(reader.le_u64_offset(3).is_err());
+-        /// assert!(reader.le_u64_offset(usize::max_value()).is_err());
++        /// assert!(reader.le_u64_offset(usize::MAX).is_err());
+         /// ```
+         (le_u64_offset, u64)
+     }
+@@ -286,7 +286,7 @@ impl<'a> Reader<'a> {
+         /// let mut reader = Reader::new(&[5, 6, 7]);
+         /// assert_eq!(reader.be_u16_offset(1).unwrap(), 0x607);
+         /// assert!(reader.be_u16_offset(2).is_err());
+-        /// assert!(reader.be_u16_offset(usize::max_value()).is_err());
++        /// assert!(reader.be_u16_offset(usize::MAX).is_err());
+         /// ```
+         (be_u16_offset, u16)
+ 
+@@ -297,7 +297,7 @@ impl<'a> Reader<'a> {
+         /// let mut reader = Reader::new(&[5, 6, 7, 8, 9]);
+         /// assert_eq!(reader.be_u32_offset(1).unwrap(), 0x6070809);
+         /// assert!(reader.be_u32_offset(2).is_err());
+-        /// assert!(reader.be_u32_offset(usize::max_value()).is_err());
++        /// assert!(reader.be_u32_offset(usize::MAX).is_err());
+         /// ```
+         (be_u32_offset, u32)
+ 
+@@ -308,7 +308,7 @@ impl<'a> Reader<'a> {
+         /// let mut reader = Reader::new(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+         /// assert_eq!(reader.be_u64_offset(2).unwrap(), 0x203040506070809);
+         /// assert!(reader.be_u64_offset(3).is_err());
+-        /// assert!(reader.be_u64_offset(usize::max_value()).is_err());
++        /// assert!(reader.be_u64_offset(usize::MAX).is_err());
+         /// ```
+         (be_u64_offset,u64)
+     }
+diff --git a/openpgp-parser/src/packet.rs b/openpgp-parser/src/packet.rs
+index 31df3f8..bb55498 100644
+--- a/openpgp-parser/src/packet.rs
++++ b/openpgp-parser/src/packet.rs
+@@ -88,7 +88,7 @@ impl<'a> Packet<'a> {
+     #[cfg(feature = "alloc")]
+     pub fn serialize(&self) -> alloc::vec::Vec<u8> {
+         let len = self.buffer.len();
+-        assert!(u64::from(u32::max_value()) >= len as u64);
++        assert!(u64::from(u32::MAX) >= len as u64);
+         let tag_byte = self.tag | 0b1100_0000u8;
+         let mut v = match len {
+             0..=191 => {
+diff --git a/rpm-crypto/src/digests.rs b/rpm-crypto/src/digests.rs
+index 6c62f18..28487ca 100644
+--- a/rpm-crypto/src/digests.rs
++++ b/rpm-crypto/src/digests.rs
+@@ -149,9 +149,9 @@ mod tests {
+     #[test]
+     #[ignore]
+     fn rpm_hash_len() {
+-        for i in i32::min_value()..i32::max_value() {
++        for i in i32::MIN..i32::MAX {
+             let r = super::rpm_hash_len(i);
+-            assert!(r == usize::max_value() || r < 100);
++            assert!(r == usize::MAX || r < 100);
+         }
+     }
+ }
+diff --git a/rpm-parser/src/header/signature.rs b/rpm-parser/src/header/signature.rs
+index 033dbe2..8b7f3e7 100644
+--- a/rpm-parser/src/header/signature.rs
++++ b/rpm-parser/src/header/signature.rs
+@@ -152,7 +152,7 @@ pub fn load_signature(
+                     let time = match SystemTime::now().duration_since(UNIX_EPOCH) {
+                         Ok(d) => {
+                             let secs = d.as_secs();
+-                            if secs > 0 && secs < u32::max_value().into() {
++                            if secs > 0 && secs < u32::MAX.into() {
+                                 secs as u32
+                             } else {
+                                 bad_data!("Bad secs since the epoch {:?} (delta is {}) - check your system clock", d, secs)
+diff --git a/rpm-writer/src/lib.rs b/rpm-writer/src/lib.rs
+index 9e64f3a..57081c3 100644
+--- a/rpm-writer/src/lib.rs
++++ b/rpm-writer/src/lib.rs
+@@ -162,7 +162,7 @@ impl<'a> HeaderBuilder<'a> {
+         }
+     }
+     pub fn push<'b: 'a>(&mut self, tag: u32, header: HeaderEntry<'b>) -> Option<HeaderEntry<'a>> {
+-        assert!(header.count() < u32::max_value() as _, "overflow");
++        assert!(header.count() < u32::MAX as _, "overflow");
+         self.data.insert(tag, header)
+     }
+     fn len(&self) -> usize {
+-- 
+2.43.0
+
+
+From fe26b7d9e50b8bb04f5627a49d8160bb6db80fee Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:37:02 +0000
+Subject: [PATCH 3/7] rpm-crypto: fix memory leak in RpmKeyring::validate_sig()
+
+validate_sig() passed the signature and the digest context by value to
+qubes_rpm_rpmKeyringVerifySig().  A value moved into a foreign function
+is never dropped, but rpmKeyringVerifySig() only borrows its arguments,
+so both were leaked on every call: about 2.3 KB per signature check with
+RPM 4.20.1 and rpm-sequoia 1.7.0 (Fedora 41).
+
+Pass pointers instead, and let `sig` be dropped at the end of the
+function as usual.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ rpm-crypto/src/digests.rs             |  7 ++-
+ rpm-crypto/src/signatures.rs          |  7 ++-
+ rpm-crypto/src/transaction.rs         | 12 ++++--
+ rpm-crypto/tests/validate_sig_leak.rs | 62 +++++++++++++++++++++++++++
+ 4 files changed, 82 insertions(+), 6 deletions(-)
+ create mode 100644 rpm-crypto/tests/validate_sig_leak.rs
+
+diff --git a/rpm-crypto/src/digests.rs b/rpm-crypto/src/digests.rs
+index 28487ca..38b92a5 100644
+--- a/rpm-crypto/src/digests.rs
++++ b/rpm-crypto/src/digests.rs
+@@ -5,7 +5,7 @@ use std::os::raw::{c_int, c_void};
+ use std::ptr;
+ 
+ #[repr(C)]
+-struct ExternDigestCtx(u8);
++pub(crate) struct ExternDigestCtx(u8);
+ 
+ #[repr(C)]
+ pub struct DigestCtx(*mut ExternDigestCtx);
+@@ -77,6 +77,11 @@ impl DigestCtx {
+         Ok(raw_p)
+     }
+ 
++    /// The underlying RPM object.  It still belongs to `self`.
++    pub(crate) fn as_ptr(&self) -> *mut ExternDigestCtx {
++        self.0
++    }
++
+     pub fn update(&mut self, buf: &[u8]) {
+         // SAFETY: `self.0` is a pointer to an RPM digest context, and
+         // `buf.as_ptr()` points to `buf.len()` bytes of valid memory.
+diff --git a/rpm-crypto/src/signatures.rs b/rpm-crypto/src/signatures.rs
+index 6cddea0..76f39ea 100644
+--- a/rpm-crypto/src/signatures.rs
++++ b/rpm-crypto/src/signatures.rs
+@@ -3,7 +3,7 @@ use openpgp_parser::{signature, AllowWeakHashes, Error};
+ use std;
+ use std::os::raw::{c_int, c_uint};
+ #[repr(C)]
+-struct RpmPgpDigParams(u8);
++pub(crate) struct RpmPgpDigParams(u8);
+ 
+ #[repr(C)]
+ pub struct Signature(*mut RpmPgpDigParams);
+@@ -47,6 +47,11 @@ impl Signature {
+         // SAFETY: ‘self.0’ is a valid pointer of the type RPM needs
+         (unsafe { qubes_rpm_pgpDigParamsAlgo(self.0, 6) }) as _
+     }
++
++    /// The underlying RPM object.  It still belongs to `self`.
++    pub(crate) fn as_ptr(&self) -> *mut RpmPgpDigParams {
++        self.0
++    }
+ }
+ 
+ impl Drop for Signature {
+diff --git a/rpm-crypto/src/transaction.rs b/rpm-crypto/src/transaction.rs
+index 1136ac4..f848ef3 100644
+--- a/rpm-crypto/src/transaction.rs
++++ b/rpm-crypto/src/transaction.rs
+@@ -1,4 +1,6 @@
+-use super::{grab_mutex, DigestCtx, InitToken, RawSignature, Signature};
++use super::digests::ExternDigestCtx;
++use super::signatures::RpmPgpDigParams;
++use super::{grab_mutex, InitToken, Signature};
+ use std::os::raw::c_int;
+ 
+ #[repr(C)]
+@@ -85,11 +87,13 @@ impl RpmKeyring {
+         extern "C" {
+             fn qubes_rpm_rpmKeyringVerifySig(
+                 keyring: *mut RpmKeyring_,
+-                sig: RawSignature,
+-                ctx: DigestCtx,
++                sig: *mut RpmPgpDigParams,
++                ctx: *mut ExternDigestCtx,
+             ) -> c_int;
+         }
+-        match unsafe { qubes_rpm_rpmKeyringVerifySig(self.0, sig.sig, sig.ctx) } {
++        // rpmKeyringVerifySig() only borrows the signature and the digest
++        // context; they are freed when `sig` is dropped.
++        match unsafe { qubes_rpm_rpmKeyringVerifySig(self.0, sig.sig.as_ptr(), sig.ctx.as_ptr()) } {
+             0 => Ok(()),
+             e => Err(e),
+         }
+diff --git a/rpm-crypto/tests/validate_sig_leak.rs b/rpm-crypto/tests/validate_sig_leak.rs
+new file mode 100644
+index 0000000..fe8340d
+--- /dev/null
++++ b/rpm-crypto/tests/validate_sig_leak.rs
+@@ -0,0 +1,62 @@
++//! `RpmKeyring::validate_sig()` must free the signature and digest context
++//! it consumes.  This is measured with glibc's allocator statistics, so this
++//! file holds a single test, which then runs alone in its process.
++#![cfg(all(target_os = "linux", target_env = "gnu"))]
++
++use openpgp_parser::AllowWeakHashes;
++use rpm_crypto::transaction::RpmTransactionSet;
++use rpm_crypto::Signature;
++
++/// `struct mallinfo2`; field 7 is `uordblks`, the number of bytes in use.
++#[repr(C)]
++struct MallInfo2([usize; 10]);
++
++extern "C" {
++    fn mallinfo2() -> MallInfo2;
++}
++
++fn heap_in_use() -> usize {
++    unsafe { mallinfo2() }.0[7]
++}
++
++#[test]
++fn validate_sig_frees_signature_and_digest() {
++    static EDDSA_SIG: &[u8] = include_bytes!("../../data/eddsa.asc");
++    let token = rpm_crypto::init(None);
++    let keyring = RpmTransactionSet::new(token).unwrap().keyring();
++    let verify = || {
++        let mut sig = Signature::parse(EDDSA_SIG, 0, AllowWeakHashes::No, token).unwrap();
++        sig.update(b"payload");
++        // The key is not in the keyring, so this fails, but it must not leak.
++        assert!(keyring.validate_sig(sig).is_err());
++    };
++    // Let RPM and the crypto library finish their one-time allocations.
++    for _ in 0..100 {
++        verify()
++    }
++    // Check that the statistics see small allocations at all: they do not
++    // with other allocators, or under valgrind.
++    let before = heap_in_use();
++    let probe: Vec<Vec<u8>> = (0..1000u32)
++        .map(|i| {
++            let mut v = vec![0u8; 1024];
++            unsafe { std::ptr::write_volatile(&mut v[0], i as u8) };
++            v
++        })
++        .collect();
++    assert!(
++        heap_in_use() >= before + 1000 * 1024,
++        "malloc statistics do not work here"
++    );
++    drop(probe);
++    let before = heap_in_use();
++    for _ in 0..1000 {
++        verify()
++    }
++    let leaked = heap_in_use().saturating_sub(before);
++    assert!(
++        leaked < 64 * 1024,
++        "{} bytes leaked by 1000 calls to validate_sig()",
++        leaked
++    );
++}
+-- 
+2.43.0
+
+
+From 943172cac0880d7de3a0c20e7f296c0d6f34989e Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:37:02 +0000
+Subject: [PATCH 4/7] openpgp-parser: fix the signature expiration time check
+
+The signature expiration time subpacket holds the number of seconds
+after its creation time at which a signature expires, and zero means
+that it never expires (RFC 4880, section 5.2.3.10).  It was compared
+with the current time as if it were a timestamp, so a signature with
+this subpacket was rejected as expired unless it was valid for more than
+about 56 years, even when it never expires.  For example, a signature
+made by GnuPG with --default-sig-expire 1d was rejected one hour after
+it was made.
+
+Compute the expiration time from the creation time, and report it in
+SigInfo as a timestamp, like the creation time.  Also reject version 3
+signatures with a creation time in the future, as was already done for
+version 4 signatures.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ data/eddsa-expiring.asc                | Bin 0 -> 125 bytes
+ openpgp-parser/src/signature.rs        |  94 +++++++++++++++++++++----
+ rpm-crypto/tests/expiring_signature.rs |  14 ++++
+ 3 files changed, 96 insertions(+), 12 deletions(-)
+ create mode 100644 data/eddsa-expiring.asc
+ create mode 100644 rpm-crypto/tests/expiring_signature.rs
+
+diff --git a/data/eddsa-expiring.asc b/data/eddsa-expiring.asc
+new file mode 100644
+index 0000000000000000000000000000000000000000..1cca51972552c1db068f0d3b1db86517463f9e69
+GIT binary patch
+literal 125
+zcmeCEW?>NHVo(-SWN8)t%5bsd`@i`ut6dW!dZzfl@^NKlN}a^ez}n2f7}&tT#VG(2
+zk3GrAaA#836T4U!z0|Vj>@%*+F-!Y<Vs-jmF8kM8&aLuPz5kVw;mBup+kR#b;b|`>
+a3-dPq{oVBA@qI}v*{nS8zNAIFq}c(<wKNU@
+
+literal 0
+HcmV?d00001
+
+diff --git a/openpgp-parser/src/signature.rs b/openpgp-parser/src/signature.rs
+index 07a04c7..8dd7a80 100644
+--- a/openpgp-parser/src/signature.rs
++++ b/openpgp-parser/src/signature.rs
+@@ -206,7 +206,7 @@ pub struct SigInfo {
+     pub fingerprint: Option<[u8; 20]>,
+     /// Creation time
+     pub creation_time: u32,
+-    /// Expiration time, if any
++    /// Expiration time (seconds since the epoch, at most `u32::MAX`), if any
+     pub expiration_time: Option<u32>,
+ }
+ 
+@@ -217,13 +217,12 @@ struct InternalSigInfo {
+     fpr: Option<[u8; 20]>,
+     /// Creation time
+     creation_time: Option<u32>,
+-    /// Expiration time
++    /// Validity period, in seconds after the creation time
+     expiration_time: Option<u32>,
+ }
+ 
+ fn process_subpacket<'a>(
+     reader: &mut Reader<'a>,
+-    time: u32,
+     tag: u8,
+     id: &mut InternalSigInfo,
+ ) -> Result<(), Error> {
+@@ -259,10 +258,8 @@ fn process_subpacket<'a>(
+             Err(Error::IllFormedSignature)
+         }
+         SUBPACKET_SIG_EXPIRATION_TIME => {
+-            let timestamp = reader.be_u32()?;
+-            if time != 0 && timestamp < time {
+-                Err(Error::SignatureExpired)
+-            } else if core::mem::replace(&mut id.expiration_time, Some(timestamp)).is_some() {
++            let validity = reader.be_u32()?;
++            if core::mem::replace(&mut id.expiration_time, Some(validity)).is_some() {
+                 Err(Error::IllFormedSignature)
+             } else {
+                 Ok(())
+@@ -270,9 +267,7 @@ fn process_subpacket<'a>(
+         }
+         SUBPACKET_CREATION_TIME => {
+             let timestamp = reader.be_u32()?;
+-            if time != 0 && timestamp > time {
+-                Err(Error::SignatureNotValidYet)
+-            } else if core::mem::replace(&mut id.creation_time, Some(timestamp)).is_some() {
++            if core::mem::replace(&mut id.creation_time, Some(timestamp)).is_some() {
+                 Err(Error::IllFormedSignature)
+             } else {
+                 Ok(())
+@@ -397,7 +392,7 @@ fn parse_packet_body<'a>(
+                             Error::TrailingJunk,
+                             |reader| {
+                                 let tag_byte = reader.byte()?;
+-                                process_subpacket(reader, timestamp, tag_byte & 0x7F, &mut siginfo)
++                                process_subpacket(reader, tag_byte & 0x7F, &mut siginfo)
+                             },
+                         )?
+                     })
+@@ -441,6 +436,21 @@ fn parse_packet_body<'a>(
+         Some(t) => t,
+         None => return Err(Error::NoCreationTime),
+     };
++    if timestamp != 0 && creation_time > timestamp {
++        return Err(Error::SignatureNotValidYet);
++    }
++    // RFC 4880 section 5.2.3.10: the signature expires this many seconds
++    // after its creation time, and zero means that it never expires.
++    let expiration_time = match siginfo.expiration_time {
++        None | Some(0) => None,
++        Some(validity) => {
++            let expiration_time = u64::from(creation_time) + u64::from(validity);
++            if timestamp != 0 && expiration_time <= u64::from(timestamp) {
++                return Err(Error::SignatureExpired);
++            }
++            Some(core::cmp::min(expiration_time, u64::from(u32::MAX)) as u32)
++        }
++    };
+     // Ignore first 16 bits of hash
+     reader.get_bytes(2)?;
+     // Read the MPIs
+@@ -451,7 +461,7 @@ fn parse_packet_body<'a>(
+         hash_alg,
+         pkey_alg,
+         creation_time,
+-        expiration_time: siginfo.expiration_time,
++        expiration_time,
+         key_id,
+         fingerprint: siginfo.fpr,
+     })
+@@ -586,6 +596,66 @@ mod tests {
+         assert!(sig.expiration_time.is_none());
+         assert_eq!(sig.fingerprint.unwrap()[12..], sig.key_id[..]);
+     }
++    /// Made by GnuPG 2.4 at 2024-01-01T00:00:00Z with `--default-sig-expire 1d`.
++    /// GnuPG marks the expiration time subpacket as critical.
++    static EXPIRING_SIG: &'static [u8] = include_bytes!("../../data/eddsa-expiring.asc");
++    const EXPIRING_SIG_CREATED: u32 = 1704067200;
++
++    fn parse_expiring(sig: &[u8], time: u32) -> Result<SigInfo, Error> {
++        read_signature(
++            &mut Reader::new(sig),
++            time,
++            AllowWeakHashes::No,
++            SignatureType::Binary,
++        )
++    }
++
++    #[test]
++    fn expiration_time_is_relative_to_creation_time() {
++        let sig = parse_expiring(EXPIRING_SIG, EXPIRING_SIG_CREATED + 3600).unwrap();
++        assert_eq!(sig.creation_time, EXPIRING_SIG_CREATED);
++        assert_eq!(sig.expiration_time, Some(EXPIRING_SIG_CREATED + 86400));
++        parse_expiring(EXPIRING_SIG, EXPIRING_SIG_CREATED + 86399).unwrap();
++        assert_eq!(
++            parse_expiring(EXPIRING_SIG, EXPIRING_SIG_CREATED + 86400).unwrap_err(),
++            Error::SignatureExpired
++        );
++        parse_expiring(EXPIRING_SIG, 0).unwrap();
++    }
++
++    #[test]
++    fn zero_expiration_time_means_never() {
++        let mut s = EXPIRING_SIG.to_owned();
++        // The critical expiration time subpacket, with a value of 86400 seconds
++        let subpacket = [5, 0x83, 0, 1, 0x51, 0x80];
++        let offset = s.windows(6).position(|w| w == subpacket).unwrap() + 2;
++        s[offset..offset + 4].copy_from_slice(&[0; 4]);
++        let sig = parse_expiring(&s, u32::MAX).unwrap();
++        assert_eq!(sig.expiration_time, None);
++    }
++
++    #[test]
++    fn v3_signature_from_the_future() {
++        // Version 3, 5 bytes of hashed material, binary document signature
++        let mut body = vec![3, 5, 0];
++        body.extend_from_slice(&2_000_000_000u32.to_be_bytes());
++        body.extend_from_slice(b"\x28\xA4\x5C\x93\xB0\xB5\xB6\xE0");
++        // RSA, SHA-256, first 16 bits of the hash, and a 2048-bit MPI
++        body.extend_from_slice(&[1, 8, 0x61, 0x58, 0x08, 0x00, 0x80]);
++        body.extend_from_slice(&[0x55; 255]);
++        let mut sig = vec![0x89, (body.len() >> 8) as u8, body.len() as u8];
++        sig.extend_from_slice(&body);
++        assert_eq!(
++            parse_expiring(&sig, 1_700_000_000).unwrap_err(),
++            Error::SignatureNotValidYet
++        );
++        assert_eq!(
++            parse_expiring(&sig, 2_000_000_000).unwrap().creation_time,
++            2_000_000_000
++        );
++        parse_expiring(&sig, 0).unwrap();
++    }
++
+     #[test]
+     fn mpi_too_short() {
+         let mut buf: Reader<'_> = Reader::new(b"\x00\x09\xFF");
+diff --git a/rpm-crypto/tests/expiring_signature.rs b/rpm-crypto/tests/expiring_signature.rs
+new file mode 100644
+index 0000000..d97415d
+--- /dev/null
++++ b/rpm-crypto/tests/expiring_signature.rs
+@@ -0,0 +1,14 @@
++use openpgp_parser::AllowWeakHashes;
++use rpm_crypto::Signature;
++
++/// Made by GnuPG 2.4 at 2024-01-01T00:00:00Z with `--default-sig-expire 1d`.
++static EXPIRING_SIG: &[u8] = include_bytes!("../../data/eddsa-expiring.asc");
++const CREATED: u32 = 1704067200;
++
++#[test]
++fn expiring_signature_is_accepted_until_it_expires() {
++    let token = rpm_crypto::init(None);
++    let sig = Signature::parse(EXPIRING_SIG, CREATED + 3600, AllowWeakHashes::No, token).unwrap();
++    assert_eq!(sig.public_key_algorithm(), 22);
++    assert!(Signature::parse(EXPIRING_SIG, CREATED + 86400, AllowWeakHashes::No, token).is_err());
++}
+-- 
+2.43.0
+
+
+From 12ebc13ecdbc0ac65f6066fa07bda2009c85572f Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:37:02 +0000
+Subject: [PATCH 5/7] openpgp-parser: reject more signatures before they reach
+ RPM
+
+openpgp-parser checks signatures before they are given to RPM's OpenPGP
+parser, to limit what RPM has to deal with.  It accepted three kinds of
+signatures that RPM's internal OpenPGP parser (rpmpgp_legacy) rejects:
+
+- the deprecated RSA sign-only public-key algorithm (3);
+- a signer's user ID subpacket marked critical: openpgp-parser ignores
+  this subpacket, but RFC 4880, section 5.2.3.1, says that a critical
+  subpacket must not be ignored;
+- signatures longer than 65535 bytes, which no real signature comes
+  close to.
+
+Reject them as well.  Critical subpackets that openpgp-parser does
+understand, such as the expiration time that GnuPG marks as critical,
+are still accepted.
+
+With rpm-sequoia, as on Fedora 41, RPM accepts all three, so this only
+narrows what is passed to RPM there.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ openpgp-parser/src/signature.rs          | 109 ++++++++++++++++++++++-
+ rpm-crypto/tests/parser_differentials.rs |  57 ++++++++++++
+ 2 files changed, 163 insertions(+), 3 deletions(-)
+ create mode 100644 rpm-crypto/tests/parser_differentials.rs
+
+diff --git a/openpgp-parser/src/signature.rs b/openpgp-parser/src/signature.rs
+index 8dd7a80..bf45654 100644
+--- a/openpgp-parser/src/signature.rs
++++ b/openpgp-parser/src/signature.rs
+@@ -156,7 +156,9 @@ pub fn pkey_alg_mpis(alg: u8, sig_version: u8) -> Result<u8, Error> {
+         | OPENPGP_PUBLIC_KEY_INSECURE_ELGAMAL_SIGN_ENCRYPT
+         | OPENPGP_PUBLIC_KEY_ECDH
+         | OPENPGP_PUBLIC_KEY_DH => Err(Error::InvalidPkeyAlgorithm(alg)),
+-        OPENPGP_PUBLIC_KEY_RSA | OPENPGP_PUBLIC_KEY_LEGACY_RSA_SIGN_ONLY => Ok(1),
++        OPENPGP_PUBLIC_KEY_RSA => Ok(1),
++        // Deprecated, and not supported by RPM's internal OpenPGP parser
++        OPENPGP_PUBLIC_KEY_LEGACY_RSA_SIGN_ONLY => Err(Error::UnsupportedPkeyAlgorithm(alg)),
+         OPENPGP_PUBLIC_KEY_EDDSA if is_v4 => Ok(2),
+         OPENPGP_PUBLIC_KEY_DSA => Ok(2),
+         OPENPGP_PUBLIC_KEY_ECDSA if is_v4 => Err(Error::UnsupportedPkeyAlgorithm(alg)),
+@@ -224,6 +226,7 @@ struct InternalSigInfo {
+ fn process_subpacket<'a>(
+     reader: &mut Reader<'a>,
+     tag: u8,
++    critical: bool,
+     id: &mut InternalSigInfo,
+ ) -> Result<(), Error> {
+     match tag {
+@@ -294,7 +297,8 @@ fn process_subpacket<'a>(
+                 Err(Error::IllFormedSignature)
+             }
+         },
+-        // Ignore this
++        // Ignore this, but a critical subpacket must not be ignored
++        SUBPACKET_SIGNER_USER_ID if critical => Err(Error::UnsupportedCriticalSubpacket(tag)),
+         SUBPACKET_SIGNER_USER_ID => {
+             let l = reader.len();
+             reader.get_bytes(l).expect("length correct");
+@@ -313,6 +317,11 @@ pub fn parse<'a>(
+     allow_weak_hashes: AllowWeakHashes,
+     expected_type: SignatureType,
+ ) -> Result<SigInfo, Error> {
++    // RPM's internal OpenPGP parser rejects anything longer, and real signatures
++    // are far smaller.
++    if data.len() > 0xFFFF {
++        return Err(Error::TooLong);
++    }
+     Reader::read_all(data, Error::TrailingJunk, |reader| {
+         read_signature(reader, timestamp, allow_weak_hashes, expected_type)
+     })
+@@ -392,7 +401,12 @@ fn parse_packet_body<'a>(
+                             Error::TrailingJunk,
+                             |reader| {
+                                 let tag_byte = reader.byte()?;
+-                                process_subpacket(reader, tag_byte & 0x7F, &mut siginfo)
++                                process_subpacket(
++                                    reader,
++                                    tag_byte & 0x7F,
++                                    tag_byte & 0x80 != 0,
++                                    &mut siginfo,
++                                )
+                             },
+                         )?
+                     })
+@@ -656,6 +670,95 @@ mod tests {
+         parse_expiring(&sig, 0).unwrap();
+     }
+ 
++    fn varlen(len: usize) -> Vec<u8> {
++        match len {
++            0..=191 => vec![len as u8],
++            192..=8383 => vec![((len - 192) >> 8) as u8 + 192, (len - 192) as u8],
++            _ => {
++                let mut v = vec![0xFF];
++                v.extend_from_slice(&(len as u32).to_be_bytes());
++                v
++            }
++        }
++    }
++
++    fn subpacket(tag: u8, body: &[u8]) -> Vec<u8> {
++        let mut v = varlen(body.len() + 1);
++        v.push(tag);
++        v.extend_from_slice(body);
++        v
++    }
++
++    /// `EDDSA_SIG` with another public-key algorithm, extra hashed
++    /// subpackets, and only its first `mpis` MPIs.
++    fn eddsa_sig_with(pkey_alg: u8, extra_hashed: &[u8], mpis: usize) -> Vec<u8> {
++        let body = &EDDSA_SIG[2..];
++        let hashed_len = usize::from(body[4]) << 8 | usize::from(body[5]);
++        let (head, rest) = body.split_at(6 + hashed_len);
++        // Each of the two EdDSA MPIs takes 34 bytes.
++        let rest = &rest[..rest.len() - 34 * (2 - mpis)];
++        let mut new_body = vec![4, 0, pkey_alg, body[3]];
++        new_body.extend_from_slice(&((hashed_len + extra_hashed.len()) as u16).to_be_bytes());
++        new_body.extend_from_slice(&head[6..]);
++        new_body.extend_from_slice(extra_hashed);
++        new_body.extend_from_slice(rest);
++        let mut packet = vec![0xC2];
++        packet.extend_from_slice(&varlen(new_body.len()));
++        packet.extend_from_slice(&new_body);
++        packet
++    }
++
++    fn parse_sig(sig: &[u8]) -> Result<SigInfo, Error> {
++        parse(sig, 0, AllowWeakHashes::No, SignatureType::Binary)
++    }
++
++    #[test]
++    fn legacy_rsa_sign_only_rejected() {
++        parse_sig(&eddsa_sig_with(OPENPGP_PUBLIC_KEY_EDDSA, &[], 2)).unwrap();
++        parse_sig(&eddsa_sig_with(OPENPGP_PUBLIC_KEY_RSA, &[], 1)).unwrap();
++        assert_eq!(
++            parse_sig(&eddsa_sig_with(
++                OPENPGP_PUBLIC_KEY_LEGACY_RSA_SIGN_ONLY,
++                &[],
++                1
++            ))
++            .unwrap_err(),
++            Error::UnsupportedPkeyAlgorithm(OPENPGP_PUBLIC_KEY_LEGACY_RSA_SIGN_ONLY)
++        );
++    }
++
++    #[test]
++    fn critical_subpackets() {
++        // Critical subpackets that are understood are fine.
++        let mut s = EDDSA_SIG.to_owned();
++        assert_eq!(
++            (s[9], s[32]),
++            (SUBPACKET_FINGERPRINT, SUBPACKET_CREATION_TIME)
++        );
++        s[9] |= 0x80;
++        s[32] |= 0x80;
++        parse_sig(&s).unwrap();
++        // The signer's user ID is ignored, so it must not be critical.
++        let uid = subpacket(SUBPACKET_SIGNER_USER_ID, b"alice");
++        parse_sig(&eddsa_sig_with(OPENPGP_PUBLIC_KEY_EDDSA, &uid, 2)).unwrap();
++        let critical_uid = subpacket(0x80 | SUBPACKET_SIGNER_USER_ID, b"alice");
++        assert_eq!(
++            parse_sig(&eddsa_sig_with(OPENPGP_PUBLIC_KEY_EDDSA, &critical_uid, 2)).unwrap_err(),
++            Error::UnsupportedCriticalSubpacket(SUBPACKET_SIGNER_USER_ID)
++        );
++    }
++
++    #[test]
++    fn oversized_signature_rejected() {
++        let hashed_len = usize::from(EDDSA_SIG[6]) << 8 | usize::from(EDDSA_SIG[7]);
++        // The longest signer's user ID that fits in the hashed subpackets
++        let uid = vec![b'a'; 0xFFFF - hashed_len - 6];
++        let uid = subpacket(SUBPACKET_SIGNER_USER_ID, &uid);
++        let sig = eddsa_sig_with(OPENPGP_PUBLIC_KEY_EDDSA, &uid, 2);
++        assert!(sig.len() > 0xFFFF);
++        assert_eq!(parse_sig(&sig).unwrap_err(), Error::TooLong);
++    }
++
+     #[test]
+     fn mpi_too_short() {
+         let mut buf: Reader<'_> = Reader::new(b"\x00\x09\xFF");
+diff --git a/rpm-crypto/tests/parser_differentials.rs b/rpm-crypto/tests/parser_differentials.rs
+new file mode 100644
+index 0000000..62025fe
+--- /dev/null
++++ b/rpm-crypto/tests/parser_differentials.rs
+@@ -0,0 +1,57 @@
++//! Signatures that RPM's own OpenPGP parser rejects must be rejected with an
++//! error before they reach RPM.
++
++use openpgp_parser::AllowWeakHashes;
++use rpm_crypto::Signature;
++
++static EDDSA_SIG: &[u8] = include_bytes!("../../data/eddsa.asc");
++
++fn varlen(len: usize) -> Vec<u8> {
++    match len {
++        0..=191 => vec![len as u8],
++        192..=8383 => vec![((len - 192) >> 8) as u8 + 192, (len - 192) as u8],
++        _ => {
++            let mut v = vec![0xFF];
++            v.extend_from_slice(&(len as u32).to_be_bytes());
++            v
++        }
++    }
++}
++
++/// `EDDSA_SIG` with another public-key algorithm, an extra hashed subpacket,
++/// and only its first `mpis` MPIs.
++fn eddsa_sig_with(pkey_alg: u8, subpacket_tag: u8, subpacket: &[u8], mpis: usize) -> Vec<u8> {
++    let body = &EDDSA_SIG[2..];
++    let hashed_len = usize::from(body[4]) << 8 | usize::from(body[5]);
++    let (head, rest) = body.split_at(6 + hashed_len);
++    let rest = &rest[..rest.len() - 34 * (2 - mpis)];
++    let mut extra = varlen(subpacket.len() + 1);
++    extra.push(subpacket_tag);
++    extra.extend_from_slice(subpacket);
++    let mut new_body = vec![4, 0, pkey_alg, body[3]];
++    new_body.extend_from_slice(&((hashed_len + extra.len()) as u16).to_be_bytes());
++    new_body.extend_from_slice(&head[6..]);
++    new_body.extend_from_slice(&extra);
++    new_body.extend_from_slice(rest);
++    let mut packet = vec![0xC2];
++    packet.extend_from_slice(&varlen(new_body.len()));
++    packet.extend_from_slice(&new_body);
++    packet
++}
++
++#[test]
++fn rejected_without_reaching_rpm() {
++    let token = rpm_crypto::init(None);
++    let parse = |sig: &[u8]| Signature::parse(sig, 0, AllowWeakHashes::No, token);
++    // Signer's user ID (28), first as a normal subpacket, which is fine.
++    parse(&eddsa_sig_with(22, 28, b"alice", 2)).unwrap();
++    // Legacy RSA sign-only (3)
++    assert!(parse(&eddsa_sig_with(3, 28, b"alice", 1)).is_err());
++    // Critical signer's user ID
++    assert!(parse(&eddsa_sig_with(22, 0x80 | 28, b"alice", 2)).is_err());
++    // More than 65535 bytes
++    let hashed_len = usize::from(EDDSA_SIG[6]) << 8 | usize::from(EDDSA_SIG[7]);
++    let long = eddsa_sig_with(22, 28, &vec![b'a'; 0xFFFF - hashed_len - 6], 2);
++    assert!(long.len() > 0xFFFF);
++    assert!(parse(&long).is_err());
++}
+-- 
+2.43.0
+
+
+From f01f4627bc6abac2afc5eb2199ab0810dae49fb2 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:37:02 +0000
+Subject: [PATCH 6/7] rpm-parser: require single strings for the package name
+ fields
+
+load_immutable() accepted the name, version, release, OS and
+architecture as string arrays with several elements, because any string
+type is accepted for a string tag.  The field then held all the
+elements separated by NUL bytes, for example "pkg\0extra".
+
+Reject these tags unless they have exactly one element.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ rpm-parser/src/header/immutable.rs     |  5 +++
+ rpm-writer/tests/scalar_string_tags.rs | 57 ++++++++++++++++++++++++++
+ 2 files changed, 62 insertions(+)
+ create mode 100644 rpm-writer/tests/scalar_string_tags.rs
+
+diff --git a/rpm-parser/src/header/immutable.rs b/rpm-parser/src/header/immutable.rs
+index 3e33554..2c4d0cc 100644
+--- a/rpm-parser/src/header/immutable.rs
++++ b/rpm-parser/src/header/immutable.rs
+@@ -125,6 +125,11 @@ pub fn load_immutable(r: &mut dyn Read, token: InitToken) -> Result<ImmutableHea
+                 }
+             }
+             match tag {
++                // package name, version, release, OS, and architecture are
++                // single strings, even if they are encoded as an array
++                1000 | 1001 | 1002 | 1021 | 1022 if tag_data.count() != 1 => {
++                    bad_data!("tag {} must be a single string", tag)
++                }
+                 5093 => {
+                     // payload digest algorithm
+                     assert_eq!(ty, TagType::Int32);
+diff --git a/rpm-writer/tests/scalar_string_tags.rs b/rpm-writer/tests/scalar_string_tags.rs
+new file mode 100644
+index 0000000..39ba52e
+--- /dev/null
++++ b/rpm-writer/tests/scalar_string_tags.rs
+@@ -0,0 +1,57 @@
++use rpm_writer::{HeaderBuilder, HeaderEntry, HeaderKind};
++use std::ffi::CStr;
++use std::io::ErrorKind;
++
++const RPMTAG_NAME: u32 = 1000;
++const RPMTAG_VERSION: u32 = 1001;
++const RPMTAG_RELEASE: u32 = 1002;
++const RPMTAG_OS: u32 = 1021;
++const RPMTAG_ARCH: u32 = 1022;
++
++fn cstr(s: &[u8]) -> &CStr {
++    CStr::from_bytes_with_nul(s).unwrap()
++}
++
++/// The name, version, release, OS, and architecture of a package are single
++/// strings.  As string arrays, they would be read with embedded NUL bytes.
++#[test]
++fn string_arrays_rejected_for_package_name_fields() {
++    let token = rpm_crypto::init(None);
++    let two = [cstr(b"pkg\0"), cstr(b"extra\0")];
++    let tags = [
++        (RPMTAG_NAME, cstr(b"name\0")),
++        (RPMTAG_VERSION, cstr(b"1.0\0")),
++        (RPMTAG_RELEASE, cstr(b"1\0")),
++        (RPMTAG_OS, cstr(b"linux\0")),
++        (RPMTAG_ARCH, cstr(b"x86_64\0")),
++    ];
++    for &(tag, _) in &tags {
++        let mut builder = HeaderBuilder::new(HeaderKind::Main);
++        for &(other, value) in &tags {
++            builder.push(other, HeaderEntry::String(value));
++        }
++        let mut v = vec![];
++        builder.push(tag, HeaderEntry::StringArray(&two[..1]));
++        builder.emit(&mut v).unwrap();
++        let header = rpm_parser::load_immutable(&mut &v[..], token).unwrap();
++        let field = match tag {
++            RPMTAG_NAME => header.name,
++            RPMTAG_VERSION => header.version,
++            RPMTAG_RELEASE => header.release,
++            RPMTAG_OS => header.os,
++            _ => header.arch,
++        };
++        assert_eq!(field, "pkg");
++        v.clear();
++        builder.push(tag, HeaderEntry::StringArray(&two));
++        builder.emit(&mut v).unwrap();
++        match rpm_parser::load_immutable(&mut &v[..], token) {
++            Ok(h) => panic!(
++                "tag {} accepted as a string array: {:?}",
++                tag,
++                (h.name, h.version, h.release, h.os, h.arch)
++            ),
++            Err(e) => assert_eq!(e.kind(), ErrorKind::InvalidData),
++        }
++    }
++}
+-- 
+2.43.0
+
+
+From fcbe04d7da92c21bfe1490e58d8beae247d8d282 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:37:02 +0000
+Subject: [PATCH 7/7] openpgp-parser: fix Reader::read_bytes()
+
+read_bytes() gave the callback a copy of the sub-slice and then checked
+whether the original sub-slice was empty, so it returned `trailing_junk`
+for any non-zero `len`, even when the callback had used all the bytes.
+Check the reader that the callback used instead.
+
+Nothing in this repository calls read_bytes().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ openpgp-parser/src/buffer.rs | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/openpgp-parser/src/buffer.rs b/openpgp-parser/src/buffer.rs
+index 003125f..cb68e5e 100644
+--- a/openpgp-parser/src/buffer.rs
++++ b/openpgp-parser/src/buffer.rs
+@@ -346,8 +346,9 @@ impl<'a> Reader<'a> {
+             Err(trailing_junk)
+         } else {
+             let (untrusted_buffer, untrusted_rest) = self.untrusted_buffer.split_at(len);
+-            let retval = cb(&mut Self { untrusted_buffer })?;
+-            if !untrusted_buffer.is_empty() {
++            let mut reader = Self { untrusted_buffer };
++            let retval = cb(&mut reader)?;
++            if !reader.is_empty() {
+                 return Err(trailing_junk);
+             }
+             self.untrusted_buffer = untrusted_rest;
+@@ -449,6 +450,22 @@ mod tests {
+         assert!(buffer.byte().is_err());
+     }
+ 
++    #[test]
++    fn read_bytes() {
++        let mut buffer = Reader::new(b"abcd");
++        let r = buffer.read_bytes(3, "trailing junk", |b| b.get_bytes(3).map_err(|_| "EOF"));
++        assert_eq!(r, Ok(&b"abc"[..]));
++        assert_eq!(buffer.as_untrusted_slice(), b"d");
++        // Not using all of the bytes is an error, and leaves the reader alone.
++        let r = buffer.read_bytes(1, "trailing junk", |_| Ok::<_, &str>(()));
++        assert_eq!(r, Err("trailing junk"));
++        assert_eq!(buffer.len(), 1);
++        assert_eq!(
++            buffer.read_bytes(2, "trailing junk", |_| Ok::<_, &str>(())),
++            Err("trailing junk")
++        );
++    }
++
+     #[test]
+     fn read() {
+         let mut buffer = Reader::new(b"a");
+-- 
+2.43.0
+

@@ -1,0 +1,61 @@
+=== Trace 38: Live Qubes OS 4.3.2 qubes-notification-agent (QNP-04 todo!() panic) & pipewire-qubes (PW-01 domid=0 fallback) ===
+Date: 2026-12-03T18:18:49Z
+Scope: Starts fedora-44-xfce AppVM 'personal' with audiovm='' (audio disabled in dom0) and verifies (1) shipped qubes-notification-agent 1.1.2-1.fc44 + dom0 qubes-notification-daemon 1.1.2-1.fc41 hitting literal todo!() panic on standard FreeDesktop category hint 'x-gnome.music', and (2) shipped pipewire-qubes 4.3.21-1.fc44 libpipewire-module-qubes.so get_domid_from_qdb() behavior when audiovm='' and on '-1', '', and 'none'.
+
+xen-hypervisor-4.19.6-6.fc41.x86_64
+kernel-6.18.51-1.qubes.fc41.x86_64
+kernel-6.18.64-1.qubes.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-notification-daemon-1.1.2-1.fc41.x86_64
+[dom0] personal original audiovm=dom0 -> setting audiovm='' for test
+
+--- [1] QNP-04 Live: Standard FreeDesktop category hint 'x-gnome.music' triggers literal todo!() panic in qubes-notification-agent ---
+qubes-notification-agent-1.1.2-1.fc44.x86_64
+pipewire-qubes-4.3.21-1.fc44.x86_64
+[before notify] qubes-notification-agent MainPID=688, status=active
+Error: GDBus.Error:org.freedesktop.DBus.Error.NoReply: Remote peer disconnected
+[after notify]  qubes-notification-agent MainPID=881, status=activating
+Dec 03 18:19:18 personal systemd[673]: Starting qubes-notification-agent.service...
+Dec 03 18:19:19 personal systemd[673]: Started qubes-notification-agent.service.
+Dec 03 18:19:21 personal qrexec-client-vm[694]: Message sent to server
+Dec 03 18:19:21 personal qrexec-client-vm[694]: 12 bytes read!
+Dec 03 18:19:21 personal qrexec-client-vm[694]: thread 'main' (694) panicked at src/bin/notification-proxy-client.rs:356:63:
+Dec 03 18:19:21 personal qrexec-client-vm[694]: not yet implemented
+Dec 03 18:19:21 personal qrexec-client-vm[694]: note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+Dec 03 18:19:22 personal systemd[673]: qubes-notification-agent.service: Scheduled restart job, restart counter is at 1.
+Dec 03 18:19:22 personal systemd[673]: Starting qubes-notification-agent.service...
+Dec 03 18:19:23 personal systemd[673]: Started qubes-notification-agent.service.
+
+--- [2] PW-01 Live: Shipped libpipewire-module-qubes.so get_domid_from_qdb() with audiovm='' and '-1' / '' / 'none' ---
+[guest QubesDB /qubes-audio-domain-xid with audiovm='']: None
+[live libpipewire-module-qubes.so] with dom0 audiovm='' -> get_domid_from_qdb() returned -2
+[E] mod.qubes-audio [qubes-pw-module.c:389 get_domid_from_qdb()] no /qubes-audio-domain-xid entry in QubesDB
+[E] mod.qubes-audio [qubes-pw-module.c:188 parse_number()] Invalid domain ID "-1": exceeds maximum domain ID 1073741823
+[E] mod.qubes-audio [qubes-pw-module.c:381 get_domid_from_qdb()] Cannot parse domid
+[live libpipewire-module-qubes.so] /qubes-audio-domain-xid=b'-1'    -> get_domid_from_qdb() returned 0 (0 == dom0!)
+[live libpipewire-module-qubes.so] /qubes-audio-domain-xid=b''      -> get_domid_from_qdb() returned 0 (0 == dom0!)
+[E] mod.qubes-audio [qubes-pw-module.c:184 parse_number()] Invalid domain ID "none": trailing junk ("none")
+[live libpipewire-module-qubes.so] /qubes-audio-domain-xid=b'none'  -> get_domid_from_qdb() returned 0 (0 == dom0!)
+[E] mod.qubes-audio [qubes-pw-module.c:381 get_domid_from_qdb()] Cannot parse domid
+[dom0] Restored personal audiovm=dom0, PERSONAL_SHUTDOWN_CLEAN=0
+
+--- [3] QNP-04 & PW-01 LIVE POST-FIX VERIFICATION (patched FC41 server-fc41 + FC44 client-fc44 + FC44 qubes-pw-module.so) ---
+08e763f8b529ebeb5e0d2633e1a68a5a648c95649d8549f2f5c22e0c2335baff  /tmp/t38-post/server-fc41
+10350706a5f24cf080b2fcdee6bf9e70b53bb47fcaba2e411187c61fe1e2e887  /tmp/t38-post/client-fc44
+c21690db07813d03c0e4b33aa2771636df87cfda79538d18c34900eee1b0e62d  /tmp/t38-post/qubes-pw-module.so
+[post-fix before notify] qubes-notification-agent MainPID=1064, status=active
+[post-fix gdbus Notify reply]: (uint32 2,)
+[post-fix after notify]  qubes-notification-agent MainPID=1064 (UNCHANGED ___ ZERO PANIC!), status=active
+[post-fix qubes-pw-module.so] /qubes-audio-domain-xid=b'-1'    -> get_domid_from_qdb() returned -22
+[E] mod.qubes-audio [qubes-pw-module.c:180 parse_number()] Invalid domain ID "-1": not a number
+[E] mod.qubes-audio [qubes-pw-module.c:387 get_domid_from_qdb()] Cannot parse domid
+[E] mod.qubes-audio [qubes-pw-module.c:180 parse_number()] Invalid domain ID "": not a number
+[E] mod.qubes-audio [qubes-pw-module.c:387 get_domid_from_qdb()] Cannot parse domid
+[post-fix qubes-pw-module.so] /qubes-audio-domain-xid=b''      -> get_domid_from_qdb() returned -22
+[post-fix qubes-pw-module.so] /qubes-audio-domain-xid=b'none'  -> get_domid_from_qdb() returned -22
+[E] mod.qubes-audio [qubes-pw-module.c:180 parse_number()] Invalid domain ID "none": not a number
+[E] mod.qubes-audio [qubes-pw-module.c:387 get_domid_from_qdb()] Cannot parse domid
+[post-fix qubes-pw-module.so] /qubes-audio-domain-xid=b'0'     -> get_domid_from_qdb() returned 0
+[post-fix qubes-pw-module.so] /qubes-audio-domain-xid=b'42'    -> get_domid_from_qdb() returned 42
+DOM0_RPM_VERIFY_CLEAN=0
+

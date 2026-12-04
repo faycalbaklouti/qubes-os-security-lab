@@ -1,4 +1,4 @@
-From 9a340434ba7a8a207e90ef17105c60ac7d1ac52e Mon Sep 17 00:00:00 2001
+From d7f05c361fcfeb5629261c2ddd8db4aaeb93251c Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 02:56:56 +0000
 Subject: [PATCH] backup/dispvm: harden paranoid restore cleanup, tag/feature
@@ -23,18 +23,33 @@ Subject: [PATCH] backup/dispvm: harden paranoid restore cleanup, tag/feature
    backup-restore-in-progress, tolerating non-dom0 management tag refusals
    on unmanaged domains and flushing per-object caches when cache_enabled
    is True.
+4. Keep the Whonix / Kicksecure role tags only where
+   qubes-core-admin-addon-whonix and qubes-core-admin-addon-kicksecure
+   would set them, using whonix-ws / whonix-gw / kicksecure as set on the
+   qube itself or inherited from its template (checked with
+   admin.vm.feature.CheckWithTemplate): anon-vm and sdwdate-gui-client
+   for whonix-ws and anon-gateway and sdwdate-gui-server for whonix-gw
+   (only without kicksecure), sdwdate-gui-client for kicksecure qubes
+   that are neither, and whonix-updatevm only on TemplateVMs that have
+   whonix-ws or whonix-gw. Remove whonix-ws / whonix-gw / kicksecure set
+   directly on an AppVM or DisposableVM whose template does not have
+   them, and every other whonix-* tag. A backup can no longer give a
+   non-Whonix qube Whonix or sdwdate policy access, while restored
+   sys-whonix, anon-whonix, Whonix templates and Kicksecure qubes keep
+   their tags, so the 80-whonix.policy rules keep applying and template
+   updates keep going through sys-whonix.
 
 Fixes QubesOS/qubes-issues#11317
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qubesadmin/backup/dispvm.py       | 281 +++++++++++++++++++++++++++---
+ qubesadmin/backup/dispvm.py       | 357 ++++++++++++++++++--
  qubesadmin/backup/restore.py      |   8 +-
- qubesadmin/tests/backup/dispvm.py | 265 +++++++++++++++++++++++++++-
- 3 files changed, 520 insertions(+), 34 deletions(-)
+ qubesadmin/tests/backup/dispvm.py | 541 +++++++++++++++++++++++++++++-
+ 3 files changed, 872 insertions(+), 34 deletions(-)
 
 diff --git a/qubesadmin/backup/dispvm.py b/qubesadmin/backup/dispvm.py
-index eeb6edd..57931ce 100644
+index eeb6edd..c085a4f 100644
 --- a/qubesadmin/backup/dispvm.py
 +++ b/qubesadmin/backup/dispvm.py
 @@ -19,6 +19,7 @@
@@ -45,7 +60,7 @@ index eeb6edd..57931ce 100644
  import collections
  import datetime
  import itertools
-@@ -39,6 +40,16 @@ from qubesadmin.vm import QubesVM
+@@ -39,6 +40,28 @@ from qubesadmin.vm import QubesVM
  
  LOCKFILE = '/var/run/qubes/backup-paranoid-restore.lock'
  
@@ -59,10 +74,22 @@ index eeb6edd..57931ce 100644
 +    'service.audiovm',
 +)
 +
++# Features from which qubes-core-admin-addon-whonix and
++# qubes-core-admin-addon-kicksecure derive the role tags below, and the
++# features each role tag depends on.
++ROLE_FEATURES = ('kicksecure', 'whonix-gw', 'whonix-ws')
++ROLE_TAG_FEATURES = {
++    'anon-vm': ('kicksecure', 'whonix-ws'),
++    'anon-gateway': ('kicksecure', 'whonix-gw'),
++    'sdwdate-gui-client': ROLE_FEATURES,
++    'sdwdate-gui-server': ('kicksecure', 'whonix-gw'),
++    'whonix-updatevm': ('whonix-gw', 'whonix-ws'),
++}
++
  Option = collections.namedtuple('Option', ('opts', 'handler'))
  ValidArgValue: typing.TypeAlias = str | bool | int | list[str] | None
  
-@@ -149,6 +160,7 @@ class RestoreInDisposableVM:
+@@ -149,6 +172,7 @@ class RestoreInDisposableVM:
                                        if a != '-hold')
  
          self.dispvm: QubesVM | None = None
@@ -70,7 +97,7 @@ index eeb6edd..57931ce 100644
  
          if args.appvm:
              self.backup_storage_vm = self.app.domains[args.appvm]
-@@ -159,17 +171,147 @@ class RestoreInDisposableVM:
+@@ -159,17 +183,147 @@ class RestoreInDisposableVM:
          self.storage_access_id: str | None = None
          self.log = logging.getLogger('qubesadmin.backup.dispvm')
  
@@ -222,7 +249,7 @@ index eeb6edd..57931ce 100644
          self.dispvm.auto_cleanup = True
          self.dispvm.features['tag-created-vm-with'] = self.restored_tag
  
-@@ -241,23 +383,86 @@ class RestoreInDisposableVM:
+@@ -241,23 +395,150 @@ class RestoreInDisposableVM:
  
          return new_options + new_positional_args
  
@@ -236,6 +263,68 @@ index eeb6edd..57931ce 100644
 +            return None
 +        target_name = getattr(val, 'name', str(val))
 +        return f'{prop_name}-{target_name}' if target_name else None
++
++    @staticmethod
++    def _check_feature_with_template(domain: QubesVM,
++                                     feature: str) -> str | None:
++        """Feature value set on the qube or inherited from its template,
++        None if unset or not readable."""
++        try:
++            return domain.features.check_with_template(feature, None)
++        except qubesadmin.exc.QubesException:
++            return None
++
++    def _legit_role_feature(self, domain: QubesVM, feature: str,
++                            set_on_domain: bool) -> bool:
++        """Check whonix-ws / whonix-gw / kicksecure the way the Whonix and
++        Kicksecure core-admin extensions do (on the qube itself or inherited
++        from its template), after removing a copy set directly on a
++        template-based qube unless its template has the feature too."""
++        if set_on_domain and domain.klass in ('AppVM', 'DispVM'):
++            try:
++                template = self._get_single_property(domain, 'template')
++            except (AttributeError, KeyError, qubesadmin.exc.QubesException):
++                template = None
++            if (
++                not isinstance(template, QubesVM)
++                or not self._check_feature_with_template(template, feature)
++            ):
++                self.log.warning(
++                    'Removing feature %s not provided by the template of '
++                    'restored domain %s',
++                    feature,
++                    domain.name,
++                )
++                del domain.features[feature]
++        return bool(self._check_feature_with_template(domain, feature))
++
++    def _legit_role_tags(self, domain: QubesVM, domain_tags: list[str],
++                         domain_features: list[str]) -> set[str]:
++        """Role tags the Whonix and Kicksecure core-admin extensions would
++        give this qube, after dropping role features it cannot carry."""
++        needed = {f for f in ROLE_FEATURES if f in domain_features}
++        for tag, feats in ROLE_TAG_FEATURES.items():
++            if tag in domain_tags:
++                needed.update(feats)
++        role = {
++            feat: self._legit_role_feature(
++                domain, feat, feat in domain_features)
++            for feat in sorted(needed)
++        }
++        kicksecure = role.get('kicksecure', False)
++        gateway = role.get('whonix-gw', False)
++        workstation = role.get('whonix-ws', False)
++        tags: set[str] = set()
++        if not kicksecure:
++            if workstation:
++                tags.update(('anon-vm', 'sdwdate-gui-client'))
++            if gateway:
++                tags.update(('anon-gateway', 'sdwdate-gui-server'))
++        elif not workstation and not gateway:
++            tags.add('sdwdate-gui-client')
++        if (workstation or gateway) and domain.klass == 'TemplateVM':
++            tags.add('whonix-updatevm')
++        return tags
 +
 +    def _finalize_domain(self, domain: QubesVM) -> None:
 +        """Sanitize restored domain tags/features before unblocking start."""
@@ -260,15 +349,18 @@ index eeb6edd..57931ce 100644
 +                    domain, prefix
 +                )
 +
++        domain_features = list(domain.features)
++        legit_role_tags = self._legit_role_tags(
++            domain, domain_tags, domain_features)
++
 +        for tag in domain_tags:
 +            if tag == self.restored_tag:
 +                continue
 +            remove_tag = False
-+            if (
-+                tag.startswith(('backup-restore-', 'whonix-'))
-+                or tag in ('anon-gateway', 'anon-vm')
-+            ):
++            if tag.startswith('backup-restore-'):
 +                remove_tag = True
++            elif tag in ROLE_TAG_FEATURES or tag.startswith('whonix-'):
++                remove_tag = tag not in legit_role_tags
 +            elif tag.startswith('created-by-') and tag != expected_created_by:
 +                remove_tag = True
 +            else:
@@ -284,7 +376,6 @@ index eeb6edd..57931ce 100644
 +                )
 +                domain.tags.discard(tag)
 +
-+        domain_features = list(domain.features)
 +        for feat in DANGEROUS_RESTORED_FEATURES:
 +            if feat in domain_features:
 +                self.log.warning(
@@ -322,7 +413,7 @@ index eeb6edd..57931ce 100644
  
      @staticmethod
      def sanitize_log(untrusted_log: bytes) -> bytes:
-@@ -280,10 +485,12 @@ class RestoreInDisposableVM:
+@@ -280,10 +561,12 @@ class RestoreInDisposableVM:
          """Run the backup restore operation"""
          lock = qubesadmin.utils.LockFile(LOCKFILE, True)
          lock.acquire()
@@ -336,7 +427,7 @@ index eeb6edd..57931ce 100644
              self.register_backup_source()
              self.dispvm.start()
              try:
-@@ -337,6 +544,7 @@ class RestoreInDisposableVM:
+@@ -337,6 +620,7 @@ class RestoreInDisposableVM:
                  raise qubesadmin.exc.BackupRestoreError(
                      'qvm-backup-restore failed with {}'.format(exit_code),
                      backup_log=backup_log)
@@ -344,7 +435,7 @@ index eeb6edd..57931ce 100644
              return backup_log
          except subprocess.CalledProcessError as e:
              if e.returncode == 127:
-@@ -353,14 +561,35 @@ class RestoreInDisposableVM:
+@@ -353,14 +637,35 @@ class RestoreInDisposableVM:
                  'qvm-backup-restore failed with {}'.format(e.returncode),
                  backup_log=backup_log)
          finally:
@@ -411,7 +502,7 @@ index 4aa0e15..6dc7919 100644
                              tag, vm.name, err)
  
 diff --git a/qubesadmin/tests/backup/dispvm.py b/qubesadmin/tests/backup/dispvm.py
-index d335eba..6418186 100644
+index d335eba..4071249 100644
 --- a/qubesadmin/tests/backup/dispvm.py
 +++ b/qubesadmin/tests/backup/dispvm.py
 @@ -108,9 +108,7 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
@@ -535,7 +626,7 @@ index d335eba..6418186 100644
          obj.dispvm.run = unittest.mock.Mock()
          obj.dispvm.run.side_effect = subprocess.CalledProcessError(
              '1',
-@@ -454,3 +488,220 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+@@ -454,3 +488,496 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
              call.kill()
          ])
          obj.transfer_pass_file.assert_not_called()
@@ -659,6 +750,11 @@ index d335eba..6418186 100644
 +        self.app.expected_calls[(
 +            'restored1', 'admin.vm.property.Get', 'relayvm', None
 +        )] = b'2\0QubesNoSuchPropertyError\0\0No relayvm\0'
++        for role_feat in ('kicksecure', 'whonix-ws', 'whonix-gw'):
++            self.app.expected_calls[(
++                'restored1', 'admin.vm.feature.CheckWithTemplate',
++                role_feat, None
++            )] = b'2\0QubesFeatureNotFoundError\0\0Feature not set\0'
 +
 +        for bad_tag in (
 +            'created-by-dom0',
@@ -755,6 +851,277 @@ index d335eba..6418186 100644
 +                unittest.mock.patch('qubesadmin.backup.dispvm.LOCKFILE', tmp.name):
 +            with self.assertRaises(qubesadmin.exc.QubesDaemonAccessError):
 +                obj.run()
++        self.assertAllCalled()
++
++    def _expect_finalized_domain(self, name, extra_tags, features=()):
++        """Expect finalize_tags() to sanitize a restored domain carrying
++        *extra_tags* and the directly set *features*."""
++        self.app.expected_calls[(
++            name, 'admin.vm.tag.Get', 'backup-restore-in-progress', None
++        )] = b'0\x001'
++        self.app.expected_calls[(name, 'admin.vm.tag.List', None, None)] = (
++            b'0\0backup-restore-in-progress\n'
++            b'restored-from-backup-abc\n'
++            b'created-by-disp-backup-restore\n'
++            + b''.join(tag.encode() + b'\n' for tag in extra_tags)
++        )
++        self.app.expected_calls[(
++            name, 'admin.vm.feature.List', None, None
++        )] = b'0\0' + b''.join(feat.encode() + b'\n' for feat in features)
++        self.app.expected_calls[(
++            name, 'admin.vm.tag.Remove', 'backup-restore-in-progress', None
++        )] = b'0\0'
++
++    def _expect_role_features(self, answers):
++        """Expect admin.vm.feature.CheckWithTemplate calls; *answers* maps
++        (qube, feature) to the qubesd response."""
++        for (name, feat), answer in answers.items():
++            self.app.expected_calls[(
++                name, 'admin.vm.feature.CheckWithTemplate', feat, None
++            )] = answer
++
++    def test_114_finalize_tags_keeps_legitimate_whonix_tags(self):
++        not_set = b'2\0QubesFeatureNotFoundError\0\0Feature not set\0'
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'whonix-gateway-18 class=TemplateVM state=Halted\n'
++            b'whonix-workstation-18 class=TemplateVM state=Halted\n'
++            b'sys-whonix class=AppVM state=Halted\n'
++            b'anon-whonix class=AppVM state=Halted\n'
++            b'whonix-workstation-18-dvm class=AppVM state=Halted\n'
++        )
++        self.app.expected_calls[(
++            'dom0', 'admin.vm.tag.Get', 'backup-restore-in-progress', None
++        )] = b'0\x000'
++        self._expect_finalized_domain(
++            'whonix-gateway-18',
++            ('whonix-updatevm', 'anon-gateway', 'sdwdate-gui-server'),
++            ('whonix-gw',))
++        self._expect_finalized_domain(
++            'whonix-workstation-18',
++            ('whonix-updatevm', 'anon-vm', 'sdwdate-gui-client'),
++            ('whonix-ws',))
++        self._expect_finalized_domain(
++            'sys-whonix', ('anon-gateway', 'sdwdate-gui-server'))
++        self._expect_finalized_domain(
++            'anon-whonix', ('anon-vm', 'sdwdate-gui-client'))
++        self._expect_finalized_domain(
++            'whonix-workstation-18-dvm', ('anon-vm', 'sdwdate-gui-client'),
++            ('whonix-ws',))
++        self._expect_role_features({
++            ('whonix-gateway-18', 'whonix-gw'): b'0\x001',
++            ('whonix-gateway-18', 'whonix-ws'): not_set,
++            ('whonix-gateway-18', 'kicksecure'): not_set,
++            ('whonix-workstation-18', 'whonix-ws'): b'0\x001',
++            ('whonix-workstation-18', 'whonix-gw'): not_set,
++            ('whonix-workstation-18', 'kicksecure'): not_set,
++            ('sys-whonix', 'whonix-gw'): b'0\x001',
++            ('sys-whonix', 'kicksecure'): not_set,
++            ('anon-whonix', 'whonix-ws'): b'0\x001',
++            ('anon-whonix', 'whonix-gw'): not_set,
++            ('anon-whonix', 'kicksecure'): not_set,
++            ('whonix-workstation-18-dvm', 'whonix-ws'): b'0\x001',
++            ('whonix-workstation-18-dvm', 'whonix-gw'): not_set,
++            ('whonix-workstation-18-dvm', 'kicksecure'): not_set,
++        })
++        self.app.expected_calls[(
++            'whonix-workstation-18-dvm', 'admin.vm.property.Get', 'template',
++            None
++        )] = b'0\0default=False type=vm whonix-workstation-18'
++
++        args = unittest.mock.Mock(backup_location='/backup/path', appvm=None)
++        obj = RestoreInDisposableVM(self.app, args)
++        obj.finalize_tags()
++        self.assertAllCalled()
++
++    def test_115_finalize_tags_strips_forged_whonix_features_and_tags(self):
++        not_set = b'2\0QubesFeatureNotFoundError\0\0Feature not set\0'
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'fedora-42 class=TemplateVM state=Halted\n'
++            b'evil-ws class=AppVM state=Halted\n'
++            b'evil-gw class=AppVM state=Halted\n'
++            b'evil-tags class=AppVM state=Halted\n'
++            b'evil-tpl class=TemplateVM state=Halted\n'
++        )
++        for name in ('dom0', 'fedora-42'):
++            self.app.expected_calls[(
++                name, 'admin.vm.tag.Get', 'backup-restore-in-progress', None
++            )] = b'0\x000'
++        forged_tags = {
++            'evil-ws': ('anon-vm', 'whonix-updatevm'),
++            'evil-gw': ('anon-gateway', 'whonix-custom'),
++            'evil-tags': ('anon-vm', 'anon-gateway', 'whonix-updatevm'),
++            'evil-tpl': ('anon-vm', 'whonix-updatevm'),
++        }
++        forged_features = {'evil-ws': 'whonix-ws', 'evil-gw': 'whonix-gw'}
++        for name, tags in forged_tags.items():
++            feature = forged_features.get(name)
++            self._expect_finalized_domain(
++                name, tags, (feature,) if feature else ())
++            for tag in tags:
++                self.app.expected_calls[(
++                    name, 'admin.vm.tag.Remove', tag, None
++                )] = b'0\0'
++        for name, feat in forged_features.items():
++            self.app.expected_calls[(
++                name, 'admin.vm.property.Get', 'template', None
++            )] = b'0\0default=True type=vm fedora-42'
++            self.app.expected_calls[(
++                name, 'admin.vm.feature.Remove', feat, None
++            )] = b'0\0'
++        self._expect_role_features({
++            ('fedora-42', 'whonix-ws'): not_set,
++            ('fedora-42', 'whonix-gw'): not_set,
++            ('evil-ws', 'whonix-ws'): [not_set],
++            ('evil-ws', 'whonix-gw'): not_set,
++            ('evil-ws', 'kicksecure'): not_set,
++            ('evil-gw', 'whonix-gw'): [not_set],
++            ('evil-gw', 'kicksecure'): not_set,
++            ('evil-tags', 'whonix-ws'): not_set,
++            ('evil-tags', 'whonix-gw'): not_set,
++            ('evil-tags', 'kicksecure'): not_set,
++            ('evil-tpl', 'whonix-ws'): not_set,
++            ('evil-tpl', 'whonix-gw'): not_set,
++            ('evil-tpl', 'kicksecure'): not_set,
++        })
++
++        args = unittest.mock.Mock(backup_location='/backup/path', appvm=None)
++        obj = RestoreInDisposableVM(self.app, args)
++        obj.finalize_tags()
++        self.assertAllCalled()
++
++    def test_116_finalize_tags_whonix_standalone_keeps_anon_vm_only(self):
++        not_set = b'2\0QubesFeatureNotFoundError\0\0Feature not set\0'
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'ws-standalone class=StandaloneVM state=Halted\n'
++        )
++        self.app.expected_calls[(
++            'dom0', 'admin.vm.tag.Get', 'backup-restore-in-progress', None
++        )] = b'0\x000'
++        self._expect_finalized_domain(
++            'ws-standalone',
++            ('anon-vm', 'sdwdate-gui-client', 'whonix-updatevm'),
++            ('whonix-ws',))
++        self._expect_role_features({
++            ('ws-standalone', 'whonix-ws'): b'0\x001',
++            ('ws-standalone', 'whonix-gw'): not_set,
++            ('ws-standalone', 'kicksecure'): not_set,
++        })
++        self.app.expected_calls[(
++            'ws-standalone', 'admin.vm.tag.Remove', 'whonix-updatevm', None
++        )] = b'0\0'
++
++        args = unittest.mock.Mock(backup_location='/backup/path', appvm=None)
++        obj = RestoreInDisposableVM(self.app, args)
++        obj.finalize_tags()
++        self.assertAllCalled()
++
++    def test_117_finalize_tags_unverifiable_whonix_feature(self):
++        denied = b'2\0QubesDaemonAccessError\0\0Access denied\0'
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'ws-copy class=AppVM state=Halted\n'
++        )
++        self.app.expected_calls[(
++            'dom0', 'admin.vm.tag.Get', 'backup-restore-in-progress', None
++        )] = b'0\x000'
++        self._expect_finalized_domain('ws-copy', ('anon-vm',), ('whonix-ws',))
++        self.app.expected_calls[(
++            'ws-copy', 'admin.vm.property.Get', 'template', None
++        )] = denied
++        self.app.expected_calls[(
++            'ws-copy', 'admin.vm.feature.Remove', 'whonix-ws', None
++        )] = b'0\0'
++        self._expect_role_features({
++            ('ws-copy', 'whonix-ws'): denied,
++            ('ws-copy', 'kicksecure'): denied,
++        })
++        self.app.expected_calls[(
++            'ws-copy', 'admin.vm.tag.Remove', 'anon-vm', None
++        )] = b'0\0'
++
++        args = unittest.mock.Mock(backup_location='/backup/path', appvm=None)
++        obj = RestoreInDisposableVM(self.app, args)
++        obj.finalize_tags()
++        self.assertAllCalled()
++
++    def test_118_finalize_tags_strips_forged_kicksecure_and_sdwdate(self):
++        not_set = b'2\0QubesFeatureNotFoundError\0\0Feature not set\0'
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'fedora-42 class=TemplateVM state=Halted\n'
++            b'evil-sdw-kick class=AppVM state=Halted\n'
++            b'evil-sdw class=AppVM state=Halted\n'
++        )
++        for name in ('dom0', 'fedora-42'):
++            self.app.expected_calls[(
++                name, 'admin.vm.tag.Get', 'backup-restore-in-progress', None
++            )] = b'0\x000'
++        sdwdate_tags = ('sdwdate-gui-client', 'sdwdate-gui-server')
++        self._expect_finalized_domain(
++            'evil-sdw-kick', sdwdate_tags, ('kicksecure',))
++        self._expect_finalized_domain('evil-sdw', sdwdate_tags)
++        for name in ('evil-sdw-kick', 'evil-sdw'):
++            for tag in sdwdate_tags:
++                self.app.expected_calls[(
++                    name, 'admin.vm.tag.Remove', tag, None
++                )] = b'0\0'
++        self.app.expected_calls[(
++            'evil-sdw-kick', 'admin.vm.property.Get', 'template', None
++        )] = b'0\0default=True type=vm fedora-42'
++        self.app.expected_calls[(
++            'evil-sdw-kick', 'admin.vm.feature.Remove', 'kicksecure', None
++        )] = b'0\0'
++        self._expect_role_features({
++            ('fedora-42', 'kicksecure'): not_set,
++            ('evil-sdw-kick', 'kicksecure'): [not_set],
++            ('evil-sdw-kick', 'whonix-gw'): not_set,
++            ('evil-sdw-kick', 'whonix-ws'): not_set,
++            ('evil-sdw', 'kicksecure'): not_set,
++            ('evil-sdw', 'whonix-gw'): not_set,
++            ('evil-sdw', 'whonix-ws'): not_set,
++        })
++
++        args = unittest.mock.Mock(backup_location='/backup/path', appvm=None)
++        obj = RestoreInDisposableVM(self.app, args)
++        obj.finalize_tags()
++        self.assertAllCalled()
++
++    def test_119_finalize_tags_keeps_kicksecure_sdwdate_client(self):
++        not_set = b'2\0QubesFeatureNotFoundError\0\0Feature not set\0'
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'kicksecure-17 class=TemplateVM state=Halted\n'
++            b'ks-work class=AppVM state=Halted\n'
++            b'ks-dvm class=AppVM state=Halted\n'
++        )
++        self.app.expected_calls[(
++            'dom0', 'admin.vm.tag.Get', 'backup-restore-in-progress', None
++        )] = b'0\x000'
++        self._expect_finalized_domain(
++            'kicksecure-17', ('sdwdate-gui-client',), ('kicksecure',))
++        self._expect_finalized_domain(
++            'ks-work', ('sdwdate-gui-client', 'sdwdate-gui-server', 'anon-vm'))
++        self._expect_finalized_domain(
++            'ks-dvm', ('sdwdate-gui-client',), ('kicksecure',))
++        self.app.expected_calls[(
++            'ks-dvm', 'admin.vm.property.Get', 'template', None
++        )] = b'0\0default=False type=vm kicksecure-17'
++        self._expect_role_features({
++            (name, feat): b'0\x001' if feat == 'kicksecure' else not_set
++            for name in ('kicksecure-17', 'ks-work', 'ks-dvm')
++            for feat in ('kicksecure', 'whonix-gw', 'whonix-ws')
++        })
++        for tag in ('sdwdate-gui-server', 'anon-vm'):
++            self.app.expected_calls[(
++                'ks-work', 'admin.vm.tag.Remove', tag, None
++            )] = b'0\0'
++
++        args = unittest.mock.Mock(backup_location='/backup/path', appvm=None)
++        obj = RestoreInDisposableVM(self.app, args)
++        obj.finalize_tags()
 +        self.assertAllCalled()
 -- 
 2.43.0

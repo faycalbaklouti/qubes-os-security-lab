@@ -1,0 +1,647 @@
+From 8784e5abd3824ff378c015377b02dd92a267e91c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 17:43:57 +0000
+Subject: [PATCH 1/5] client: refuse video output for password-protected files
+
+When a password is given, the client sends it to the DisposableVM and
+re-encrypts the sanitized PDF with qpdf before moving it next to the
+original. A DisposableVM that answers with a VIDEO header instead of a
+page count skips that step: the client encodes the frames with FFmpeg
+and moves an unencrypted <name>.trusted.ogv next to the original, which
+is then archived (or deleted with --in-place).
+
+Video output cannot be re-encrypted, so treat a VIDEO header for a job
+with a password as an invalid response and fail the job.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubespdfconverter/client.py            |  4 ++
+ qubespdfconverter/tests/test_client.py | 72 ++++++++++++++++++++++++++
+ 2 files changed, 76 insertions(+)
+
+diff --git a/qubespdfconverter/client.py b/qubespdfconverter/client.py
+index 5074371..4b0597c 100644
+--- a/qubespdfconverter/client.py
++++ b/qubespdfconverter/client.py
+@@ -689,6 +689,10 @@ class Job:
+             raise
+ 
+         if isinstance(output_info, VideoOutput):
++            if self.password:
++                raise OutputFileError(
++                    "Unexpected video output for a password-protected file"
++                )
+             self.base = output_info
+             self.bar.reset(total=output_info.frames)
+             self.output = Path(
+diff --git a/qubespdfconverter/tests/test_client.py b/qubespdfconverter/tests/test_client.py
+index c889fbf..86240af 100644
+--- a/qubespdfconverter/tests/test_client.py
++++ b/qubespdfconverter/tests/test_client.py
+@@ -355,6 +355,78 @@ class TC_ClientCancel(unittest.IsolatedAsyncioTestCase):
+         self.assertEqual(result, FFMPEG_MISSING_EXIT_CODE)
+ 
+ 
++class TC_PasswordVideoOutput(unittest.IsolatedAsyncioTestCase):
++    async def test_000_setup_rejects_video_output_when_password_set(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            job = Job(Path(tmpdir, "secret.pdf"), 0, password="hunter2")
++            job.bar = mock.Mock()
++            job._send = mock.AsyncMock()
++            job._output_info = mock.AsyncMock(
++                return_value=VideoOutput("rgb24", 2, 2, 1, 1, 3, 36)
++            )
++
++            with self.assertRaises(OutputFileError):
++                await job._setup(tmpdir)
++
++        self.assertIsNone(job.base)
++        self.assertIsNone(job.output)
++
++    async def test_001_password_job_does_not_publish_unencrypted_video(self):
++        while not ERROR_LOGS.empty():
++            ERROR_LOGS.get_nowait()
++            ERROR_LOGS.task_done()
++
++        with tempfile.TemporaryDirectory() as tmpdir:
++            original = Path(tmpdir, "secret.pdf")
++            original.write_bytes(b"%PDF-1.7 /Encrypt")
++            archive = Path(tmpdir, "archive")
++            job = Job(original, 0, password="hunter2")
++            job._send = mock.AsyncMock()
++            proc = DummyProc()
++            proc.stdout.readline = mock.AsyncMock(
++                return_value=b"VIDEO rgb24 1 1 1 1 1 3\n"
++            )
++            proc.stdout.readexactly = mock.AsyncMock(return_value=b"rgb")
++
++            async def fake_encoder():
++                job.output.write_bytes(b"unencrypted rendering")
++                encoder = DummyProc()
++                encoder.stdin.is_closing.return_value = False
++                encoder.stdin.drain = mock.AsyncMock()
++                return encoder, ["ffmpeg"]
++
++            job._start_video_encoder = fake_encoder
++
++            with mock.patch(
++                "asyncio.create_subprocess_exec",
++                new=mock.AsyncMock(return_value=proc),
++            ):
++                with self.assertRaises(OutputFileError):
++                    await job.run(archive, depth=1, in_place=False)
++
++            self.assertFalse(Path(tmpdir, "secret.trusted.ogv").exists())
++            self.assertTrue(original.exists())
++            self.assertFalse(archive.exists())
++            self.assertTrue(proc.terminated)
++
++        while not ERROR_LOGS.empty():
++            ERROR_LOGS.get_nowait()
++            ERROR_LOGS.task_done()
++
++    async def test_002_setup_accepts_video_output_without_password(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            job = Job(Path(tmpdir, "clip.mp4"), 0)
++            job.bar = mock.Mock()
++            job._send = mock.AsyncMock()
++            output = VideoOutput("rgb24", 2, 2, 1, 1, 3, 36)
++            job._output_info = mock.AsyncMock(return_value=output)
++
++            await job._setup(tmpdir)
++
++        self.assertEqual(job.base, output)
++        self.assertEqual(job.output.name, "clip.trusted.ogv")
++
++
+ class TC_ExpandDir(unittest.TestCase):
+     def setUp(self):
+         self.tmpdir = tempfile.TemporaryDirectory()
+-- 
+2.43.0
+
+
+From 10f9d5884892da65583a2005c8d483f1182677f5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 17:43:57 +0000
+Subject: [PATCH 2/5] client: reject passwords containing line breaks
+
+The password is sent to the DisposableVM as a single
+"--password=<password>\n" line. A CR or LF inside the password ends
+that line early: the server uses only the part before the line break
+as the password and prepends the rest to the document data, so the
+conversion fails.
+
+Reject such passwords on the qvm-convert-pdf and qvm-convert-file
+command line, and skip files whose GUI password prompt returned one.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubespdfconverter/client.py            | 19 +++++++
+ qubespdfconverter/file_client.py       |  1 +
+ qubespdfconverter/tests/test_client.py | 70 ++++++++++++++++++++++++++
+ 3 files changed, 90 insertions(+)
+
+diff --git a/qubespdfconverter/client.py b/qubespdfconverter/client.py
+index 4b0597c..e854bc6 100644
+--- a/qubespdfconverter/client.py
++++ b/qubespdfconverter/client.py
+@@ -198,6 +198,18 @@ def validate_ocr_lang(ctx, param, language):
+         raise click.BadParameter(str(e)) from e
+ 
+ 
++def has_line_break(password):
++    """Check if a password would break the --password=<password> line"""
++    return "\n" in password or "\r" in password
++
++
++def validate_password(ctx, param, password):
++    """Callback for validating passwords parsed by Click"""
++    if has_line_break(password):
++        raise click.BadParameter("Must not contain line breaks")
++    return password
++
++
+ async def cancel_task(task):
+     task.cancel()
+     try:
+@@ -933,6 +945,12 @@ async def collect_jobs(params):
+                     )
+                     skipped_files.add(path)
+                     continue
++                if has_line_break(password):
++                    await ERROR_LOGS.put(
++                        f"{path.name}: Password must not contain line breaks"
++                    )
++                    skipped_files.add(path)
++                    continue
+                 passwords[path] = password
+ 
+     selected_files = [path for path in params["files"] if path not in skipped_files]
+@@ -1065,6 +1083,7 @@ async def run(params):
+     "-p",
+     "--password",
+     default="",
++    callback=validate_password,
+     metavar="PASSWORD",
+     help="Password for encrypted PDF files"
+ )
+diff --git a/qubespdfconverter/file_client.py b/qubespdfconverter/file_client.py
+index 92aeb12..a247ca3 100644
+--- a/qubespdfconverter/file_client.py
++++ b/qubespdfconverter/file_client.py
+@@ -47,6 +47,7 @@ from qubespdfconverter import client as pdf_client
+     "-p",
+     "--password",
+     default="",
++    callback=pdf_client.validate_password,
+     metavar="PASSWORD",
+     help="Password for encrypted PDF files"
+ )
+diff --git a/qubespdfconverter/tests/test_client.py b/qubespdfconverter/tests/test_client.py
+index 86240af..f80c90f 100644
+--- a/qubespdfconverter/tests/test_client.py
++++ b/qubespdfconverter/tests/test_client.py
+@@ -10,6 +10,7 @@ from pathlib import Path
+ from unittest import mock
+ 
+ import click
++from click.testing import CliRunner
+ 
+ from qubespdfconverter.constants import (
+     FFMPEG_MISSING_EXIT_CODE,
+@@ -24,11 +25,14 @@ from qubespdfconverter.client import (
+     Job,
+     QrexecError,
+     apply_ocr_default,
++    collect_jobs,
+     expand_dir,
++    main as client_main,
+     run,
+     validate_ocr_lang,
+     validate_paths,
+ )
++from qubespdfconverter.file_client import main as file_client_main
+ from qubespdfconverter.ocr import OcrDependencyError
+ from qubespdfconverter.protocol import (
+     OutputFileError,
+@@ -427,6 +431,72 @@ class TC_PasswordVideoOutput(unittest.IsolatedAsyncioTestCase):
+         self.assertEqual(job.output.name, "clip.trusted.ogv")
+ 
+ 
++class TC_PasswordLineBreaks(unittest.TestCase):
++    def _invoke(self, command, password):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            path = Path(tmpdir, "doc.pdf")
++            path.write_bytes(b"%PDF-1.4")
++            with mock.patch(
++                "qubespdfconverter.client.run",
++                new=mock.AsyncMock(return_value=0),
++            ) as run_mock:
++                result = CliRunner().invoke(
++                    command, ["-p", password, str(path)]
++                )
++        return result, run_mock
++
++    def test_000_cli_rejects_password_with_line_breaks(self):
++        for command in (client_main, file_client_main):
++            for password in ("line1\nline2", "line1\rline2", "trailing\n"):
++                with self.subTest(command=command.name, password=password):
++                    result, run_mock = self._invoke(command, password)
++                    self.assertEqual(result.exit_code, 2, result.output)
++                    self.assertIn("line breaks", result.output)
++                    run_mock.assert_not_called()
++
++    def test_001_cli_accepts_password_without_line_breaks(self):
++        for command in (client_main, file_client_main):
++            with self.subTest(command=command.name):
++                result, run_mock = self._invoke(command, "pass phrase\t!")
++                self.assertEqual(result.exit_code, 0, result.output)
++                run_mock.assert_awaited_once()
++                params = run_mock.await_args.args[0]
++                self.assertEqual(params["password"], "pass phrase\t!")
++
++
++class TC_PasswordLineBreaksGui(unittest.IsolatedAsyncioTestCase):
++    async def test_000_gui_prompt_password_with_line_break_is_skipped(self):
++        while not ERROR_LOGS.empty():
++            ERROR_LOGS.get_nowait()
++            ERROR_LOGS.task_done()
++
++        path = Path("/tmp/secret.pdf")
++        with mock.patch.dict(os.environ, {"PROGRESS_FOR_GUI": "yes"}), \
++                mock.patch(
++                    "qubespdfconverter.client.is_pdf_password_protected",
++                    return_value=True,
++                ), \
++                mock.patch(
++                    "qubespdfconverter.client.prompt_password_zenity",
++                    return_value="line1\nline2",
++                ), \
++                mock.patch.object(Job, "run", new=mock.AsyncMock()):
++            jobs, tasks, skipped = await collect_jobs(
++                {
++                    "password": "",
++                    "files": [path],
++                    "archive": Path("/tmp/archive"),
++                    "batch": 1,
++                    "in_place": False,
++                }
++            )
++
++        self.assertEqual((jobs, tasks, skipped), ([], [], 1))
++        error = await ERROR_LOGS.get()
++        ERROR_LOGS.task_done()
++        self.assertIn("line breaks", error)
++
++
+ class TC_ExpandDir(unittest.TestCase):
+     def setUp(self):
+         self.tmpdir = tempfile.TemporaryDirectory()
+-- 
+2.43.0
+
+
+From c8057ea4de8d3a9a915b94db96bf319e57d761ff Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:31:23 +0000
+Subject: [PATCH 3/5] client: cancel both setup tasks on any failure
+
+Job._setup() runs _send() and _output_info() concurrently, but only
+cancelled the header task on QrexecError. When the header task failed
+first (for example with PageError or CalledProcessError), or _send()
+failed with another error (for example PermissionError), the other
+task kept running after the job had already failed.
+
+Cancel and await both tasks on any exception.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubespdfconverter/client.py            |  3 +-
+ qubespdfconverter/tests/test_client.py | 48 ++++++++++++++++++++++++++
+ 2 files changed, 50 insertions(+), 1 deletion(-)
+
+diff --git a/qubespdfconverter/client.py b/qubespdfconverter/client.py
+index e854bc6..075a706 100644
+--- a/qubespdfconverter/client.py
++++ b/qubespdfconverter/client.py
+@@ -696,7 +696,8 @@ class Job:
+ 
+         try:
+             _, output_info = await asyncio.gather(send_task, header_task)
+-        except QrexecError:
++        except BaseException:
++            await cancel_task(send_task)
+             await cancel_task(header_task)
+             raise
+ 
+diff --git a/qubespdfconverter/tests/test_client.py b/qubespdfconverter/tests/test_client.py
+index f80c90f..2e4fdae 100644
+--- a/qubespdfconverter/tests/test_client.py
++++ b/qubespdfconverter/tests/test_client.py
+@@ -497,6 +497,54 @@ class TC_PasswordLineBreaksGui(unittest.IsolatedAsyncioTestCase):
+         self.assertIn("line breaks", error)
+ 
+ 
++class TC_SetupCancel(unittest.IsolatedAsyncioTestCase):
++    @staticmethod
++    def _blocked(cancelled):
++        async def blocked():
++            try:
++                await asyncio.Event().wait()
++            except asyncio.CancelledError:
++                cancelled.set()
++                raise
++        return blocked
++
++    async def test_000_header_error_cancels_send_task(self):
++        cancelled = asyncio.Event()
++        with tempfile.TemporaryDirectory() as tmpdir:
++            job = Job(Path(tmpdir, "doc.pdf"), 0)
++            job._send = self._blocked(cancelled)
++            job._output_info = mock.AsyncMock(side_effect=PageError)
++
++            with self.assertRaises(PageError):
++                await job._setup(tmpdir)
++
++        self.assertTrue(cancelled.is_set())
++
++    async def test_001_send_error_cancels_header_task(self):
++        cancelled = asyncio.Event()
++        with tempfile.TemporaryDirectory() as tmpdir:
++            job = Job(Path(tmpdir, "doc.pdf"), 0)
++            job._send = mock.AsyncMock(side_effect=PermissionError)
++            job._output_info = self._blocked(cancelled)
++
++            with self.assertRaises(PermissionError):
++                await job._setup(tmpdir)
++
++        self.assertTrue(cancelled.is_set())
++
++    async def test_002_qrexec_send_error_cancels_header_task(self):
++        cancelled = asyncio.Event()
++        with tempfile.TemporaryDirectory() as tmpdir:
++            job = Job(Path(tmpdir, "doc.pdf"), 0)
++            job._send = mock.AsyncMock(side_effect=QrexecError)
++            job._output_info = self._blocked(cancelled)
++
++            with self.assertRaises(QrexecError):
++                await job._setup(tmpdir)
++
++        self.assertTrue(cancelled.is_set())
++
++
+ class TC_ExpandDir(unittest.TestCase):
+     def setUp(self):
+         self.tmpdir = tempfile.TemporaryDirectory()
+-- 
+2.43.0
+
+
+From 4a4d4f4b420d332c23d4253248da3b01c5384941 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:31:23 +0000
+Subject: [PATCH 4/5] server: cancel queued conversion tasks, not batch entries
+
+The error path of BaseFile.sanitize() passed BatchEntry objects to
+cancel_task(), which raised AttributeError instead of cancelling the
+conversion task and re-raising the CalledProcessError. Cancel the
+entry's task instead.
+
+This path is only reached when an entry is still queued at the time
+rendering fails.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubespdfconverter/server.py            |  4 +--
+ qubespdfconverter/tests/test_server.py | 47 ++++++++++++++++++++++++++
+ 2 files changed, 49 insertions(+), 2 deletions(-)
+ create mode 100644 qubespdfconverter/tests/test_server.py
+
+diff --git a/qubespdfconverter/server.py b/qubespdfconverter/server.py
+index addea4f..a958324 100644
+--- a/qubespdfconverter/server.py
++++ b/qubespdfconverter/server.py
+@@ -473,8 +473,8 @@ class BaseFile:
+             await cancel_task(publish_task)
+ 
+             while not self.batch.empty():
+-                convert_task = await self.batch.get()
+-                await cancel_task(convert_task)
++                batch_e = await self.batch.get()
++                await cancel_task(batch_e.task)
+                 self.batch.task_done()
+ 
+             raise
+diff --git a/qubespdfconverter/tests/test_server.py b/qubespdfconverter/tests/test_server.py
+new file mode 100644
+index 0000000..cb3ef25
+--- /dev/null
++++ b/qubespdfconverter/tests/test_server.py
+@@ -0,0 +1,47 @@
++#!/usr/bin/python3
++# SPDX-License-Identifier: GPL-2.0-or-later
++
++"""Unit tests for the server side."""
++
++import asyncio
++import subprocess
++import unittest
++from pathlib import Path
++from unittest import mock
++
++from qubespdfconverter.server import BaseFile, BatchEntry
++
++
++class TC_ServerBaseFile(unittest.IsolatedAsyncioTestCase):
++    async def test_000_failed_render_cancels_queued_conversion(self):
++        renderer = mock.Mock()
++        renderer.page_count.return_value = 2
++        base = BaseFile(Path("/nonexistent/original"), renderer)
++        cancelled = asyncio.Event()
++
++        async def pending_conversion():
++            try:
++                await asyncio.Event().wait()
++            except asyncio.CancelledError:
++                cancelled.set()
++                raise
++
++        async def failing_publish():
++            task = asyncio.create_task(pending_conversion())
++            await asyncio.sleep(0)
++            await base.batch.put(BatchEntry(task, mock.Mock()))
++            raise subprocess.CalledProcessError(1, ["pdftocairo"])
++
++        base._publish = failing_publish
++        base._consume = mock.AsyncMock()
++
++        with mock.patch("qubespdfconverter.server.send"):
++            with self.assertRaises(subprocess.CalledProcessError):
++                await base.sanitize()
++
++        self.assertTrue(cancelled.is_set())
++        self.assertTrue(base.batch.empty())
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.43.0
+
+
+From 89ca86b84bcce33d251b3099a5f0e7c89a8575c5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:31:23 +0000
+Subject: [PATCH 5/5] server: parse only the integer pdfinfo "Pages:" line
+
+page_count() parsed every line containing "Pages:", so a document whose
+metadata contains that text failed with ValueError. For example, with
+the title "Summary (Pages: 1-4)", int() got the text after the first
+colon of the Title line. pdfinfo also prints line breaks in metadata as
+they are, so a title such as "A\nPages: notanint" produces a separate
+line that starts with "Pages:".
+
+Use only lines that consist of "Pages:" and a number. pdfinfo prints
+all free-text metadata before the real page count, so the last such
+line wins. Also decode the output with errors="replace", so that
+unexpected bytes in metadata cannot abort the conversion.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubespdfconverter/server.py            |  8 ++-
+ qubespdfconverter/tests/test_server.py | 81 +++++++++++++++++++++++++-
+ 2 files changed, 85 insertions(+), 4 deletions(-)
+
+diff --git a/qubespdfconverter/server.py b/qubespdfconverter/server.py
+index a958324..37ab190 100644
+--- a/qubespdfconverter/server.py
++++ b/qubespdfconverter/server.py
+@@ -24,6 +24,7 @@ import argparse
+ import asyncio
+ import functools
+ import json
++import re
+ import shutil
+ import subprocess
+ import sys
+@@ -142,9 +143,10 @@ class PdfRenderer:
+         output = subprocess.run(cmd, capture_output=True, check=True)
+         pages = 0
+ 
+-        for line in output.stdout.decode().splitlines():
+-            if "Pages:" in line:
+-                pages = int(line.split(":")[1])
++        for line in output.stdout.decode(errors="replace").splitlines():
++            match = re.fullmatch(r"Pages:\s+([0-9]+)", line)
++            if match:
++                pages = int(match.group(1))
+ 
+         return pages
+ 
+diff --git a/qubespdfconverter/tests/test_server.py b/qubespdfconverter/tests/test_server.py
+index cb3ef25..10cbc78 100644
+--- a/qubespdfconverter/tests/test_server.py
++++ b/qubespdfconverter/tests/test_server.py
+@@ -4,12 +4,40 @@
+ """Unit tests for the server side."""
+ 
+ import asyncio
++import shutil
+ import subprocess
++import tempfile
+ import unittest
+ from pathlib import Path
+ from unittest import mock
+ 
+-from qubespdfconverter.server import BaseFile, BatchEntry
++from qubespdfconverter.server import BaseFile, BatchEntry, PdfRenderer
++
++
++def make_pdf(title, pages=3):
++    """Return a minimal PDF with the given page count and /Title string"""
++    kids = " ".join(f"{3 + i} 0 R" for i in range(pages))
++    objects = [
++        b"<< /Type /Catalog /Pages 2 0 R >>",
++        f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>".encode(),
++    ]
++    objects += [
++        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>"
++    ] * pages
++    objects.append(b"<< /Title " + title + b" >>")
++    out = b"%PDF-1.4\n"
++    offsets = []
++    for number, body in enumerate(objects, 1):
++        offsets.append(len(out))
++        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
++    xref = len(out)
++    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
++    out += b"".join(f"{o:010d} 00000 n \n".encode() for o in offsets)
++    out += (
++        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R "
++        f"/Info {len(objects)} 0 R >>\nstartxref\n{xref}\n%%EOF\n"
++    ).encode()
++    return out
+ 
+ 
+ class TC_ServerBaseFile(unittest.IsolatedAsyncioTestCase):
+@@ -43,5 +71,56 @@ class TC_ServerBaseFile(unittest.IsolatedAsyncioTestCase):
+         self.assertTrue(base.batch.empty())
+ 
+ 
++class TC_PdfRendererPageCount(unittest.TestCase):
++    def _page_count(self, stdout):
++        result = mock.Mock()
++        result.stdout = stdout
++        with mock.patch("subprocess.run", return_value=result):
++            return PdfRenderer(Path("/nonexistent/original")).page_count()
++
++    def test_000_metadata_containing_pages_is_ignored(self):
++        stdout = (
++            b"Title:           Summary (Pages: 1-4)\n"
++            b"Subject:         Pages:\n"
++            b"Pages:           3\n"
++            b"Page size:       10 x 10 pts\n"
++        )
++        self.assertEqual(self._page_count(stdout), 3)
++
++    def test_001_non_utf8_metadata_is_tolerated(self):
++        stdout = b"Author:          Jos\xe9\nPages:           3\n"
++        self.assertEqual(self._page_count(stdout), 3)
++
++    def test_002_missing_pages_line_returns_zero(self):
++        self.assertEqual(self._page_count(b"Title:           x\n"), 0)
++
++    def test_003_multiline_metadata_with_pages_lines(self):
++        # pdfinfo prints line breaks in metadata as they are
++        stdout = (
++            b"Title:           A\n"
++            b"Pages: notanint\n"
++            b"Pages: 999\n"
++            b"Subject:         B\rPages: 1-4\n"
++            b"JavaScript:      no\n"
++            b"Pages:           3\n"
++            b"Encrypted:       no\n"
++        )
++        self.assertEqual(self._page_count(stdout), 3)
++
++    @unittest.skipUnless(shutil.which("pdfinfo"), "pdfinfo not installed")
++    def test_004_real_pdfinfo_title_containing_pages(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            path = Path(tmpdir, "original")
++            path.write_bytes(make_pdf(b"(Summary \\(Pages: 1-4\\))"))
++            self.assertEqual(PdfRenderer(path).page_count(), 3)
++
++    @unittest.skipUnless(shutil.which("pdfinfo"), "pdfinfo not installed")
++    def test_005_real_pdfinfo_multiline_title(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            path = Path(tmpdir, "original")
++            path.write_bytes(make_pdf(b"(A\\nPages: notanint\\nPages: 999)"))
++            self.assertEqual(PdfRenderer(path).page_count(), 3)
++
++
+ if __name__ == "__main__":
+     unittest.main()
+-- 
+2.43.0
+

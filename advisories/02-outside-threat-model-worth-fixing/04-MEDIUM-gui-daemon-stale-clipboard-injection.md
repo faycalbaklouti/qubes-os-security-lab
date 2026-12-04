@@ -59,7 +59,7 @@ Where to read it:
 
 What has not been done: nobody pressed the keys on a real Qubes desktop and watched the wrong text arrive. The evidence file says so itself.
 
-To check your own system, see [Check and protect: clipboard](../WORKAROUNDS.md#4-clipboard-copy-again-before-every-paste).
+To check your own system, see [Check and protect: clipboard](../WORKAROUNDS.md#12-clipboard-copy-again-before-every-paste).
 
 ## Verified fix
 
@@ -88,7 +88,7 @@ There is no setting that turns this off. Until a fixed package ships, three habi
 2. Avoid `Ctrl+Shift+C` inside qubes you do not trust.
 3. If you did copy from an untrusted qube, shut that qube down when you are finished. The pending request is held by that qube's own GUI daemon process in dom0 and disappears with it.
 
-Details and the version check: [WORKAROUNDS.md, section 4](../WORKAROUNDS.md#4-clipboard-copy-again-before-every-paste).
+Details and the version check: [WORKAROUNDS.md, section 12](../WORKAROUNDS.md#12-clipboard-copy-again-before-every-paste).
 
 ## Technical details
 

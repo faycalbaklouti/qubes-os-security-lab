@@ -15,7 +15,7 @@
 | **Highest rating that survived review** | HIGH for one guide (#35168, the network-namespace kill switch), confirmed live in the second pass. The others are MEDIUM, LOW, or retracted for Qubes 4.3. |
 | **How it was proven** | First pass: source reading of the guides and of `qubes-core-agent-linux`. Second pass: guides #35168 and #19141 were set up in the live lab and their leaks captured with `tcpdump` in sys-net (traces 05 to 08); #38632 was not tested live. One general Qubes behaviour that affects kill switches was also captured live and is described at the end. |
 | **Hostile review** | Third review ([`verification/03`](../../verification/03-fable-5-2-adversarial-did-and-vpn-review.md), section 2), in the first pass. Second pass: both reviewers for all four guides; decisions in the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md) (rows VPN-35168, VPN-19141, VPN-38632, VPN-19061). |
-| **Test your own setup** | [WORKAROUNDS.md, section 2](../WORKAROUNDS.md#2-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) |
+| **Test your own setup** | [WORKAROUNDS.md, section 8](../WORKAROUNDS.md#8-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) |
 
 ## Summary
 

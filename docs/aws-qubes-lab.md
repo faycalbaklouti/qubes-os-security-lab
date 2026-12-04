@@ -7,48 +7,52 @@ Everything labelled "live" in this repository was run on this lab. This page say
 | | |
 |---|---|
 | **Qubes version** | Qubes OS 4.3.2, installed from the official `Qubes-R4.3.2-x86_64.iso` after checking its PGP signature |
-| **Updates** | dom0 and the `fedora-44-xfce` template were updated from the `current` and `security-testing` repositories before the live tests |
-| **Host** | One AWS `m8i.8xlarge` instance in `eu-central-1`: 32 virtual CPUs (Intel Xeon 6975P-C), 128 GiB RAM, 300 GB disk |
-| **How Qubes runs on it** | As a virtual machine under QEMU/KVM with nested virtualisation, so Xen runs inside KVM. 16 virtual CPUs and 32 GiB RAM are given to Qubes. |
-| **Access** | SSH restricted by the cloud firewall. The Qubes screen is reachable only through an SSH tunnel. |
+| **Updates** | `dom0`, `fedora-44-xfce`, and `debian-13-xfce` are updated from the `current` and `security-testing` (`trixie-securitytesting`) repositories (`sys-whonix` runs `whonix-firewall 3:18.9-1`, `onion-grater 3:14.1-1`, `sdwdate 3:28.5-1`, `qubes-whonix 1:25.0-1`) |
+| **Host** | One AWS `m8i.4xlarge` instance (`Intel Xeon 6975P-C`, 16 virtual CPUs, 61 GiB RAM, 290 GiB disk) plus Podman Fedora 41 (`dom0`) and Fedora 44 (`VM`) C/Rust/Python build containers |
+| **How Qubes runs on it** | As a virtual machine under QEMU/KVM with nested virtualisation (`-cpu host,+vmx,+invtsc`), so Xen `4.19.6-6` runs inside KVM with 10 virtual CPUs and 24 GiB RAM (`boot-qubes-vm.sh`). Destructive hypervisor and `dom0`-kernel boot tests ([Traces 32–35](../traces/README.md)) run on isolated copy-on-write (`qcow2` backing-file) clones so the primary VM is never put at risk. |
+| **Access** | SSH restricted by the cloud firewall; `dom0` commands are serialized over the `hvc1` virtconsole socket via `flock` (`dom0-exec-locked.sh`). |
 
-Versions after the update, from the trace headers and the lab's update log:
+Verified package versions on the live system:
 
-| Where | Package |
+| Where | Installed packages (`current` + `security-testing`) |
 |---|---|
-| dom0 | `qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-qrexec-dom0-4.3.15-1.fc41`, `qubes-gui-dom0-4.3.18-1.fc41`, `qubes-db-dom0-4.3.3-1.fc41`, `xen-runtime-4.19.6-6.fc41` |
-| `fedora-44-xfce` template | `qubes-core-agent-networking-4.3.48-1.fc44`, `qubes-gui-agent-4.3.21-1.fc44`, `nftables-1.1.6-2.fc44`, `qubes-gpg-split-2.0.87-1.fc44` |
+| `dom0` | `xen-hypervisor-4.19.6-6.fc41`, `kernel-6.18.64-1.qubes.fc41`, `qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-dom0-linux-4.3.26-1.fc41`, `qubes-core-admin-client-4.3.36-1.fc41`, `qubes-core-qrexec-dom0-4.3.15-1.fc41`, `qubes-gui-daemon-4.3.18-1.fc41`, `qubes-db-dom0-4.3.3-1.fc41`, `fwupd-qubes-dom0-2.0.16-3.fc41`, `qubes-notification-daemon-1.1.2-1.fc41`, `qubes-rpm-oxide-0.2.9-1.fc41`, `qubes-input-proxy-1.0.47-1.fc41`, `qubes-manager-4.3.25-1.fc41` |
+| `fedora-44-xfce` template | `qubes-core-agent-4.3.48-1.fc44`, `qubes-core-agent-networking-4.3.48-1.fc44`, `qubes-core-qrexec-4.3.15-1.fc44`, `qubes-gui-agent-4.3.21-1.fc44`, `pipewire-qubes-4.3.21-1.fc44`, `qubes-notification-agent-1.1.2-1.fc44`, `fwupd-qubes-vm-2.0.16-3.fc44`, `qubes-pdf-converter-2.2.1-1.fc44`, `qubes-img-converter-1.2.19-1.fc44`, `qubes-gpg-split-2.0.87-1.fc44`, `nftables-1.1.6-2.fc44` |
+| `debian-13-xfce` template | `qubes-core-agent 4.3.48-1+deb13u1`, `qubes-core-qrexec 4.3.15-1+deb13u1`, `qubes-gui-agent 4.3.21-1+deb13u1`, `qubes-notification-agent 1.1.2-1+deb13u1`, `qubes-input-proxy-sender 1.0.47-1+deb13u1`, `fwupd-qubes-vm 2.0.16-3+deb13u1`, `qubes-pdf-converter 2.2.1-1+deb13u1`, `linux-image-6.12.118+deb13-amd64` |
+| `sys-whonix` (`whonix-gateway-18`) | `whonix-firewall 3:18.9-1`, `onion-grater 3:14.1-1`, `sdwdate 3:28.5-1`, `qubes-whonix 1:25.0-1` |
 
-Qubes present: `sys-net`, `sys-firewall`, `sys-whonix`, `sys-usb`, `personal`, `work`, `untrusted`, `vault`, `anon-whonix`, and the default templates. The list is at the end of [`traces/01`](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt).
+Qubes present: `sys-net`, `sys-firewall`, `sys-whonix`, `sys-usb`, `personal`, `work`, `untrusted`, `vault`, `anon-whonix`, and the default templates (`fedora-44-xfce`, `debian-13-xfce`, `whonix-gateway-18`, `whonix-workstation-18`).
 
 ## How tests are run
 
 - Qubes was installed unattended with a Kickstart file.
-- dom0 has a text console attached to the host. A small script sends a command to dom0 over that console and reads back the output and exit code.
-- Commands inside qubes are run from dom0 with `qvm-run`.
-- Packet captures are taken with `tcpdump` inside `sys-net`.
+- `dom0` has a virtconsole (`hvc1.sock`) attached to the host. [`dom0-exec-locked.sh`](../scripts/dom0-exec-locked.sh) acquires an exclusive `flock` on `/srv/qubes-lab/vm/hvc1.lock` before calling [`dom0-exec.py`](../scripts/dom0-exec.py) so concurrent runners never interleave console output; scripts passed into `dom0` use 76-character `base64` chunks to stay well below the Linux 4,096-byte canonical TTY line limit.
+- Commands inside qubes are run from `dom0` with `qvm-run` (redirecting `</dev/null` when stdin is unused so `qrexec-client` closes cleanly).
+- Under nested KVM + Xen PV networking (`xen-netfront` ↔ `xen-netback`), TX checksum offload is disabled on bridge/VIF interfaces (`ethtool -K <iface> tx off`) when capturing TCP streams across NetVMs.
+- Packet captures are taken with `tcpdump` inside `sys-net` (`eth0`).
 
-The scripts are in [`scripts/`](../scripts/):
+The scripts in [`scripts/`](../scripts/):
 
 | Script | Purpose |
 |---|---|
 | `prep-qubes-iso.sh` | Fetch and prepare the installer image |
 | `install-qubes-vm.sh` | Unattended installation into a virtual disk |
-| `boot-qubes-vm.sh` | Start the installed system under QEMU/KVM |
-| `dom0-exec.py` | Run one command in dom0 over the console |
-| `screendump.py` | Take a screenshot of the Qubes display |
-| `run-static-analysis.sh` | Run static analysis over the cloned Qubes source repositories |
+| `boot-qubes-vm.sh` | Start the installed system under QEMU/KVM (`-smp 10 -m 24576`) |
+| `dom0-exec-locked.sh` | Serialize `dom0` commands with `flock` around `dom0-exec.py` |
+| `dom0-exec.py` | Run one command in `dom0` over `hvc1.sock` and return its exit code |
+| `screendump.py` | Take a screenshot of the Qubes X11 display |
+| `run-static-analysis.sh` | Run static analysis over the cloned Qubes source repositories (`47` upstream repositories cloned and verified at `origin/HEAD`) |
 
 The scripts use fixed paths under `/srv/qubes-lab` and are published to show how the lab was built. They are not a turnkey installer.
 
 ## What the lab can and cannot show
 
-**It can show** how Qubes software behaves: firewall rules, packet forwarding, dom0 services, inter-qube calls. The firewall leak and the dom0 memory-manager error were shown this way.
+**It can show** how Qubes software, policies, hypervisor page lifetimes, kernel backends, GUI borders, and firewall rules behave on real Qubes OS 4.3.2 packages — including isolated copy-on-write boots of patched `xen.gz`, `/usr/sbin/xenstored`, and `dom0`/VM `6.18.65` kernels ([Traces 26–38](../traces/README.md)).
 
 **It cannot show:**
 
-- **Anything about CPU side channels.** Xen runs nested inside KVM on one Intel server CPU, and the lab's installer profile boots Xen with `spec-ctrl=no`, which turns Xen's speculative-execution protections off. That setting belongs to the lab only; it is not what Qubes ships. The Xen findings in [`audit/tcb/`](../audit/tcb/README.md) therefore come from reading source, not from this lab.
-- **AMD behaviour, or real laptop hardware** such as Wi-Fi cards, USB controllers, suspend and graphics passthrough.
-- **Real network conditions.** `sys-net` uses QEMU's built-in user-mode network. All traffic leaves with the address `10.0.2.15`, and ping replies do not come back, which is why a ping test prints "blocked" even when the requests left.
+- **Anything about CPU side channels.** Xen runs nested inside KVM on one Intel server CPU, and the lab's installer profile boots Xen with `spec-ctrl=no`, which turns Xen's speculative-execution protections off. That setting belongs to the lab only; it is not what Qubes ships. The Xen microarchitectural notes in [`audit/tcb/`](../audit/tcb/README.md) come from reading source, not from this lab.
+- **AMD behaviour, or real laptop hardware** such as physical Wi-Fi cards, physical USB controllers, Coreboot/Heads SPI flash, ACPI S3 suspend/resume, or GPU passthrough.
+- **Public-Internet Tor circuit completion.** `sys-net` uses QEMU's built-in user-mode network (`-netdev user`, `10.0.2.15` -> gateway `10.0.2.2`). Direct HTTPS updates through `sys-net` work normally (`fedora-44-xfce`, `debian-13-xfce`, `dom0`), whereas `sys-whonix` Tor directory/ORPort circuits stop at `BOOTSTRAP PROGRESS=10` behind QEMU SLiRP (`whonix-gateway-18` therefore retains `qubes-core-agent 4.3.46-1+deb13u1` / `fwupd-qubes-vm 2.0.16-2+deb13u1` from the ISO while `debian-13-xfce` runs updated `4.3.48-1+deb13u1` / `2.0.16-3+deb13u1`).
 
-Most findings in this repository were proven with test builds of the source code on the lab host, not on the running Qubes system. Each advisory states which kind of proof it has.
+Every advisory and trace states whether its proof comes from the live Qubes OS 4.3.2 VM, a real-source compiler/sanitizer build, or a unit test harness.

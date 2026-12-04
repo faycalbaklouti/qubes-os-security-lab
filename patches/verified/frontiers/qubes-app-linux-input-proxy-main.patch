@@ -1,0 +1,482 @@
+From 939c4acc37386d16a224f578259e769381a2637a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:33 +0000
+Subject: [PATCH] fuzz: build the fuzzing harness cleanly with -Wall -Wextra
+ -Werror
+
+With FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION defined,
+validate_and_forward_event() never uses its dst argument
+(-Wunused-parameter), and the harness compares the int returned by
+write_all() with the size_t input size (-Wsign-compare). Either one
+stops a -Wall -Wextra -Werror build of the fuzzer. Mark dst as used in
+that branch and compare as int (the size is already limited to
+PIPE_SZ). No change to the normal build.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ fuzz/input-proxy-receiver_fuzzer.c | 2 +-
+ src/input-proxy-receiver.c         | 1 +
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/fuzz/input-proxy-receiver_fuzzer.c b/fuzz/input-proxy-receiver_fuzzer.c
+index 62b4959..724e01b 100644
+--- a/fuzz/input-proxy-receiver_fuzzer.c
++++ b/fuzz/input-proxy-receiver_fuzzer.c
+@@ -55,7 +55,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size) {
+         goto out;
+     }
+ 
+-    if (write_all(pipe_fd[1], Data, Size) != Size) {
++    if (write_all(pipe_fd[1], Data, Size) != (int)Size) {
+         perror("failed to write all data to pipe");
+         goto out_pipe;
+     }
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index 2f9c14c..4cf0179 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -419,6 +419,7 @@ int validate_and_forward_event(struct options *opt, int src, int dst) {
+     if (rc == -1)
+         perror("write event");
+ #else
++    (void)dst;
+     rc = sizeof(ev);
+ #endif
+     return rc;
+-- 
+2.43.0
+
+
+From 9db808e7402d5456bad4e3fb893e27062fbafeee Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:33 +0000
+Subject: [PATCH] input-proxy-arg: allow only safe characters in the qrexec
+ argument
+
+PHYS and UNIQ come from the device (UNIQ is the USB serial number
+string) and were copied into QREXEC_ARG with only quotes and ':'
+handled. A space, '+', '/', backslash, quote or non-ASCII byte in
+them ended up in the systemd environment file and in the qrexec
+service argument: a '+' adds an extra field to the argument, a space
+breaks the "QUBESRPC <service> <source>" command that qrexec-client
+sends when the sender runs in dom0 (GUI domain setups), and
+non-ASCII bytes depend on the locale and on how systemd parses the
+environment file.
+
+Replace every byte outside [A-Za-z0-9_.-] in each part with '_'
+(with LC_ALL=C, so it works byte by byte). This is what qrexec-daemon
+already does to the argument of calls coming from a VM, except that a
+'+' inside a part is now replaced too. Parts that only contain these
+characters, like usual USB port paths, product IDs and serial numbers,
+give the same argument as before, so existing policies keep matching.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/input-proxy-arg | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/qubes-rpc/input-proxy-arg b/qubes-rpc/input-proxy-arg
+index 2d05701..f16b63f 100644
+--- a/qubes-rpc/input-proxy-arg
++++ b/qubes-rpc/input-proxy-arg
+@@ -3,6 +3,9 @@
+ dev="$1"
+ output="$2"
+ 
++# match and replace single bytes below, whatever the system locale is
++export LC_ALL=C
++
+ sysfs_path="/sys/class/input/${dev##*/}/device/uevent"
+ 
+ [ -e "$sysfs_path" ] || exit
+@@ -11,6 +14,9 @@ product="$(grep ^PRODUCT= "$sysfs_path")"
+ product="${product#*=}"
+ product="${product//\"/}"
+ product="${product//\//-}"
++# each part may contain only characters valid in a qrexec argument,
++# except '+', which separates the parts
++product="${product//[!a-zA-Z0-9_.-]/_}"
+ 
+ port="$(grep ^PHYS= "$sysfs_path")"
+ # by default include also physical port (if known), but allow opt-out
+@@ -19,6 +25,7 @@ if [ -n "$port" ] && ! [ -e /run/qubes-service/input-proxy-exclude-port ]; then
+     port="${port//\"/}"
+     port="${port%/*}"
+     port="${port//:/_}"
++    port="${port//[!a-zA-Z0-9_.-]/_}"
+     # separate port from device with '+'
+     port="${port}+"
+ else
+@@ -32,6 +39,7 @@ if [ -n "$uniq" ] && ! [ -e /run/qubes-service/input-proxy-exclude-serial ]; the
+     uniq="${uniq//\"/}"
+     uniq="${uniq%/*}"
+     uniq="${uniq//:/_}"
++    uniq="${uniq//[!a-zA-Z0-9_.-]/_}"
+     # separate serial from device with '+'
+     uniq="+${uniq}"
+ else
+-- 
+2.43.0
+
+
+From b6ee9250f62787b6f67b3d003d4aba75df331d05 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:33 +0000
+Subject: [PATCH] qubes-input-sender: validate the service name and quote the
+ device path
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+In dom0 (when input is forwarded to a GUI domain) the sender calls
+qrexec-client directly with "DEFAULT:QUBESRPC <service> dom0", which is
+split on spaces in the target qube, and with a local command that
+qrexec-client runs through "bash -c". The service name, which carries
+the device-provided argument, was not checked, and the event device
+path was pasted into the shell command unquoted.
+
+Reject service names with characters outside [A-Za-z0-9_.+-] (what
+qrexec accepts in a service name with argument), and quote the event
+device path with printf %q before adding it to the local command. The
+script runs with LC_ALL=C, so that in a UTF-8 locale such as
+en_US.UTF-8 the ranges cannot match letters like "é".
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qubes-input-sender | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/qubes-rpc/qubes-input-sender b/qubes-rpc/qubes-input-sender
+index 3f8040f..9ec3f0c 100755
+--- a/qubes-rpc/qubes-input-sender
++++ b/qubes-rpc/qubes-input-sender
+@@ -4,7 +4,14 @@ SERVICE_RPC="$1"
+ EVENT_FILE="$2"
+ TARGET_DOMAIN="${3:-dom0}"
+ 
++# [A-Za-z] below must not match letters like "é" in a UTF-8 locale
++export LC_ALL=C
++
+ if [ -n "$SERVICE_RPC" ] && [ -n "$EVENT_FILE" ]; then
++    if ! [[ "$SERVICE_RPC" =~ ^[A-Za-z0-9_.+-]+$ ]]; then
++        printf 'Invalid service name: %q\n' "$SERVICE_RPC" >&2
++        exit 1
++    fi
+     if [ -e /usr/bin/qrexec-client-vm ]; then
+         /usr/bin/qrexec-client-vm "$TARGET_DOMAIN" "$SERVICE_RPC" /usr/bin/input-proxy-sender "$EVENT_FILE"
+     else
+@@ -12,7 +19,9 @@ if [ -n "$SERVICE_RPC" ] && [ -n "$EVENT_FILE" ]; then
+             echo "Device $EVENT_FILE is already in dom0"
+             exit 0
+         fi
+-        /usr/bin/qrexec-client -d "$TARGET_DOMAIN" -l "/usr/bin/input-proxy-sender $EVENT_FILE" "DEFAULT:QUBESRPC $SERVICE_RPC dom0"
++        # the local command is run by bash -c
++        printf -v event_file_quoted '%q' "$EVENT_FILE"
++        /usr/bin/qrexec-client -d "$TARGET_DOMAIN" -l "/usr/bin/input-proxy-sender $event_file_quoted" "DEFAULT:QUBESRPC $SERVICE_RPC dom0"
+     fi
+ else
+     echo "Please provide at least SERVICE_RPC and EVENT_FILE!"
+-- 
+2.43.0
+
+
+From b8c756848f1d345d27d6b2018f16b6cf2241bc38 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:33 +0000
+Subject: [PATCH] input-proxy-receiver: copy the --name argument
+
+parse_options() stored optarg (a pointer into argv) in opt->name, but
+main() frees opt->name on exit. So every run with -n/--name ended with
+free() on memory that was never allocated, which aborts the receiver
+(glibc "free(): invalid pointer", or an AddressSanitizer bad-free
+report).
+
+Duplicate the argument with strdup(), free a name given earlier on the
+same command line, and free the name when option parsing fails.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/input-proxy-receiver.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index 4cf0179..02dfcc4 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -543,7 +543,12 @@ int parse_options(struct options *opt, int argc, char **argv) {
+ #               endif
+                 break;
+             case 'n':
+-                opt->name = optarg;
++                free(opt->name);
++                opt->name = strdup(optarg);
++                if (!opt->name) {
++                    perror("strdup");
++                    return -1;
++                }
+                 break;
+             case OPT_VENDOR:
+                 opt->vendor = strtoul(optarg, NULL, 16);
+@@ -579,8 +584,10 @@ int main(int argc, char **argv) {
+     opt.log_level = 1;
+ 
+     rc = parse_options(&opt, argc, argv);
+-    if (rc == -1)
++    if (rc == -1) {
++        free(opt.name);
+         return 1;
++    }
+ 
+     rc = receive_and_validate_caps(&opt);
+     if (rc <= 0) {
+-- 
+2.43.0
+
+
+From 452b8a525b5affd5f902c63bb14870c0fe3cf401 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:33 +0000
+Subject: [PATCH] input-proxy-receiver: check calloc() and strdup() results
+
+The device name buffer from calloc() in receive_and_validate_caps()
+and the default name from strdup() in register_device() were used
+without checking for NULL, so an allocation failure crashed the
+receiver with a NULL pointer dereference instead of exiting with an
+error.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/input-proxy-receiver.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index 02dfcc4..2bf845c 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -141,6 +141,10 @@ int receive_and_validate_caps(struct options *opt) {
+         unsigned i;
+ 
+         opt->name = calloc(1, sizeof(untrusted_caps_msg.name));
++        if (!opt->name) {
++            perror("calloc");
++            return -1;
++        }
+         for (i = 0; i < sizeof(untrusted_caps_msg.name); i++) {
+             if (untrusted_caps_msg.name[i] == 0)
+                 /* opt->name initially zero-ed, so no need to copy that \0 */
+@@ -251,8 +255,13 @@ int register_device(struct options *opt, int fd) {
+         return -1;
+     }
+ 
+-    if (!opt->name)
++    if (!opt->name) {
+         opt->name = strdup("Forwarded input device");
++        if (!opt->name) {
++            perror("strdup");
++            return -1;
++        }
++    }
+     domain_name = getenv("QREXEC_REMOTE_DOMAIN");
+     if (domain_name) {
+         snprintf(uinput_dev.name, UINPUT_MAX_NAME_SIZE, "%s: %s",
+-- 
+2.43.0
+
+
+From c36df7fb7a7da62918a0928b9cbbf31a22bebb20 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:33 +0000
+Subject: [PATCH] input-proxy-receiver: reset getopt state before parsing
+ options
+
+The OSS-Fuzz harness calls input_proxy_receiver_main() again and again
+in one process. getopt_long() keeps its position in the global optind,
+so from the second input on it saw no options at all: --mouse,
+--keyboard and --tablet were ignored, only EV_SYN was enabled, and the
+fuzzer never reached the key, relative and absolute event handling
+again.
+
+Reset optind before parsing. With glibc use 0: glibc also keeps a
+pointer into the previous argv when a call stopped in the middle of a
+group of short options (an invalid "-xZ" stops at "x"), and only
+optind = 0 makes it forget that pointer. With optind = 1 the next call
+would go on with "Z", read from memory that may already be gone. Other
+C libraries get the POSIX value 1.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/input-proxy-receiver.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index 2bf845c..167cd0b 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -499,6 +499,13 @@ int parse_options(struct options *opt, int argc, char **argv) {
+     opt->product = 0xffff;
+     LONG_SET_BIT(opt->caps.evbit, EV_SYN);
+ 
++    /* the fuzzer calls main() repeatedly in the same process; glibc
++     * forgets a half-parsed "-xyz" group only when optind is 0 */
++#ifdef __GLIBC__
++    optind = 0;
++#else
++    optind = 1;
++#endif
+     while ((o = getopt_long(argc, argv, "mktn:v:p:qv", opts, NULL)) != -1) {
+         switch (o) {
+             case 'm':
+-- 
+2.43.0
+
+
+From 3f088d8a528b8fe64c69ef3a54cbb1b2f53c02cd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:33 +0000
+Subject: [PATCH] input-proxy-receiver: keep the default log level
+
+main() sets opt.log_level to 1 and then calls parse_options(), whose
+first step is memset(opt, 0, ...). The default was therefore always
+lost: messages meant to be shown by default ("Incompatible remote
+protocol version", "Invalid characters in device name", "Unsupported
+event type") were never printed, --quiet went down to -1 and a single
+--verbose only reached level 1, not 2.
+
+Keep the log level set by the caller across the reset.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/input-proxy-receiver.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index 167cd0b..8750818 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -492,11 +492,13 @@ int parse_options(struct options *opt, int argc, char **argv) {
+         { 0 }
+     };
+     int o;
++    int log_level = opt->log_level;
+ 
+     memset(opt, 0, sizeof(*opt));
+     opt->name = NULL;
+     opt->vendor = 0xffff;
+     opt->product = 0xffff;
++    opt->log_level = log_level;
+     LONG_SET_BIT(opt->caps.evbit, EV_SYN);
+ 
+     /* the fuzzer calls main() repeatedly in the same process; glibc
+-- 
+2.43.0
+
+
+From aa6608519f262f336a80126aee956377e2c64d94 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:33 +0000
+Subject: [PATCH] input-proxy-receiver: make -v work as documented
+
+The short option string "mktn:v:p:qv" lists 'v' twice. getopt uses the
+first entry, "v:", so -v (documented as the short form of --verbose)
+took the next command line word as its argument: "-v --mouse" enabled
+verbose mode but silently dropped --mouse, and a lone "-v" failed with
+"option requires an argument". "p:" has no handler at all, so -p only
+printed the usage text. --vendor and --product only exist as long
+options.
+
+Use "mktn:qv".
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/input-proxy-receiver.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index 8750818..1ee710f 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -508,7 +508,7 @@ int parse_options(struct options *opt, int argc, char **argv) {
+ #else
+     optind = 1;
+ #endif
+-    while ((o = getopt_long(argc, argv, "mktn:v:p:qv", opts, NULL)) != -1) {
++    while ((o = getopt_long(argc, argv, "mktn:qv", opts, NULL)) != -1) {
+         switch (o) {
+             case 'm':
+                 LONG_SET_BIT(opt->caps.evbit, EV_REL);
+-- 
+2.43.0
+
+
+From 7d70091bc2db1e2a8050409d8deade3e61584b6f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:33 +0000
+Subject: [PATCH] input-proxy-receiver: do not close the uinput fd twice
+
+When setting a capability bit failed, register_device() closed fd and
+returned -1, and main() then closed the same fd again at "out:". Every
+other error path in register_device() leaves the fd to main(). Do the
+same here, so the descriptor is closed exactly once.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/input-proxy-receiver.c | 4 +---
+ 1 file changed, 1 insertion(+), 3 deletions(-)
+
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index 1ee710f..b06c031 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -250,10 +250,8 @@ int register_device(struct options *opt, int fd) {
+         rc = send_bits(fd, UI_SET_FFBIT, opt->caps.ffbit, FF_CNT);
+     if (!rc && LONG_TEST_BIT(opt->caps.evbit, EV_SW)) 
+         rc = send_bits(fd, UI_SET_SWBIT, opt->caps.swbit, SW_CNT);
+-    if (rc == -1) {
+-        close(fd);
++    if (rc == -1)
+         return -1;
+-    }
+ 
+     if (!opt->name) {
+         opt->name = strdup("Forwarded input device");
+-- 
+2.43.0
+
+
+From a7341469983d44707a06161d0db42897bb222b2e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:33 +0000
+Subject: [PATCH] input-proxy-receiver: do not close stdout in the fuzzing
+ build
+
+With FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION, main() stores 1 (stdout)
+in fd in place of an open /dev/uinput, as a placeholder: that build
+writes nothing to it. It still closed fd 1 at the end, though, so after
+the first fuzzer input the fuzzer process had no stdout any more, and
+fd 1 could be given to any file the process opened later, which the
+end of the next input would then close. Do not close fd in that build;
+the normal build does not change.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/input-proxy-receiver.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index b06c031..f0ca79c 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -636,8 +636,10 @@ int main(int argc, char **argv) {
+ 
+     rc = 0;
+ out:
++#ifndef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+     if (fd != -1)
+         close(fd);
++#endif
+     if (opt.name)
+         free(opt.name);
+     return rc;
+-- 
+2.43.0
+

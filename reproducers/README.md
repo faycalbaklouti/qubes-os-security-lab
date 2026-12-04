@@ -1,6 +1,6 @@
 # Reproducers: minimal, non-weaponized test harnesses
 
-> **Safety and scope notice:** Most scripts here are minimal defensive tests for isolated systems. **Exception:** [the `M4-01` live reproducer](fourth-pass/linux-xen-backends/m401-live/README.md) is designed to panic a disposable NetVM; do **not** run it in dom0, `sys-net`, `sys-firewall`, `sys-whonix`, or a production system. Its published evidence proves only a **pre-fix** crash; there is no complete live post-fix test.
+> **Safety and scope notice:** Most scripts here are minimal defensive tests for isolated systems. **Exception:** [the `M4-01` live reproducer](fourth-pass/linux-xen-backends/m401-live/README.md) is designed to panic a disposable NetVM; do **not** run it in dom0, `sys-net`, `sys-firewall`, `sys-whonix`, or a production system. Its original [Trace 25](../traces/25-live-netback-m4-01-pre-fix-kernel-panic.txt) proved the **pre-fix** crash, and [Trace 27](../traces/27-live-netback-m4-01-post-fix-10000-rounds.txt) subsequently verified `2 x 10,000` clean 2-queue rounds (`rc=0`) on rebuilt `xen-netback.ko` ([`patches/verified/linux-kernel/`](../patches/verified/linux-kernel/README.md)).
 >
 > - These reproducers do not attempt privilege escalation, arbitrary code execution, or persistence. The documented `M4-01` exception intentionally causes a throwaway NetVM kernel panic (availability loss), so never run it on a VM you need.
 > - Live-lab helpers ([`H09-01-H10-01-live-chain/`](H09-01-H10-01-live-chain/) and [`H09-01-qubesdb-dom0-stack-leak/`](H09-01-qubesdb-dom0-stack-leak/)) must **only** be run on an isolated test machine against a disposable test qube and a disposable read-only virtual disk — never against a production system or a qube's root/private volumes.
@@ -10,7 +10,7 @@
 
 ## Ranked summary table (most critical first)
 
-Folders are ordered by third-pass verified severity and Qubes threat-model placement. Relative links point to the corresponding advisory folder/file under [`../advisories/`](../advisories/), recorded console trace under [`../traces/`](../traces/), and patch directory/files under [`../patches/third-pass/`](../patches/third-pass/). Full adversarial review verdicts are recorded in [`../verification/adversarial-review/third-pass/`](../verification/adversarial-review/third-pass/).
+Folders are ordered by third-pass verified severity and Qubes threat-model placement. Relative links point to the corresponding advisory folder/file under [`../advisories/`](../advisories/), recorded console trace under [`../traces/`](../traces/), and historical third-pass patch slots under [`../patches/third-pass/`](../patches/third-pass/) (**for all active, `-Werror`-built, live-verified replacement patches, always use [`../patches/verified/README.md`](../patches/verified/README.md)**). Full adversarial review verdicts are recorded in [`../verification/adversarial-review/third-pass/`](../verification/adversarial-review/third-pass/).
 
 | Rank | Reproducer folder | Finding ID(s) & plain-English summary | Advisory | Trace | Patch | Execution mode |
 |---:|---|---|---|---|---|---|

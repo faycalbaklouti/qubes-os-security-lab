@@ -13,7 +13,7 @@
 | **How it was shown** | Source reading by both reviewers. Anyone can check the missing `net.fake-ip` validation: in dom0, `qvm-features <qube> net.fake-ip not-an-address` exits 0. No live test of a paranoid restore was run: every model refused it. |
 | **Reviews** | XSW-01: both reviewers downgraded it (Gemini to MEDIUM). XSW-02: the Claude lane confirmed the missing validation, and Gemini placed it outside the threat model as LOW. The ledger moved both out of the threat-model folder ([second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md)). |
 | **Fix** | [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) lets only dom0 set or remove `backup-restore-*` tags and makes the `net.fake-*` validators run; [`patches/qubes-core-admin-client.patch`](../../patches/qubes-core-admin-client.patch); [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch) rejects a mapped address that is not IPv4. All were rebuilt or repaired and re-tested in the second pass. |
-| **Workaround** | [WORKAROUNDS.md, section 7](../WORKAROUNDS.md#7-paranoid-backup-restore-limit-what-a-restore-may-set-and-check-netfake-ip): hardening, not a fix for a shown attack |
+| **Workaround** | [WORKAROUNDS.md, section 3](../WORKAROUNDS.md#3-paranoid-backup-restore-leftover-tags-and-duplicate-ip-h05b-02-and-h05b-01): hardening, not a fix for a shown attack |
 
 ## First-pass text, superseded, kept for the record
 
@@ -75,7 +75,7 @@ If Check 2 prints `@qubes.events.handler("feature-pre-set:net.fake-ip")` (withou
 
 ### Immediate Workaround & Fix
 
-See [Workaround #7 in `advisories/WORKAROUNDS.md`](../WORKAROUNDS.md#7-paranoid-backup-restore-limit-what-a-restore-may-set-and-check-netfake-ip) for the drop-in `/etc/qubes/policy.d/30-hardened-backup-restore.policy` rule set you can deploy today without patching RPMs.
+See [Workaround #3 in `advisories/WORKAROUNDS.md`](../WORKAROUNDS.md#3-paranoid-backup-restore-leftover-tags-and-duplicate-ip-h05b-02-and-h05b-01) for the drop-in `/etc/qubes/policy.d/30-hardened-backup-restore.policy` rule set you can deploy today without patching RPMs.
 
 Permanent fixes in this repository:
 - [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch): Denies privileged tags (`backup-restore-*`, `anon-gateway`, `whonix-updatevm`), sensitive features (`internal`, `whonix-*`, `net.fake-*`), and dangerous properties (`autostart`, `virt_mode`, `kernel`, `provides_network`) in `85-admin-backup-restore.policy`, and fixes all 5 dead handlers in `qubes/vm/mix/net.py` to `domain-feature-pre-set:*` / `domain-feature-set:*` with strict `ipaddress.IPv4Address` validation.

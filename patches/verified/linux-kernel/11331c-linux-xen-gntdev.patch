@@ -1,13 +1,18 @@
-From 4d436857c01f2cc5b3e6228e26c1f774c6a1dd20 Mon Sep 17 00:00:00 2001
+From efd2c9b4783b58e6f49d490dc5318d32889f6966 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 01:41:32 +0000
-Subject: [PATCH] xen/gntdev: reject mremap before PTE move, pre-allocate
- unmap_data, and fix dmabuf races
+Subject: [PATCH] xen/gntdev: reject mremap before PTE move, pin unlinked VMA
+ indices, pre-allocate unmap_data, and fix dmabuf races
 
 Reject VMA relocation in gntdev_get_unmapped_area() whenever map->in_use is
-already set (before mm/mremap.c enters move_vma()/move_page_tables() and
-fires gntdev_invalidate()), forbid VMA splitting via .may_split, keep .mremap
-and gntdev_vma_find_normal_page() bounds checks as defense-in-depth.
+already set (before mm/mremap.c enters move_vma()/move_page_tables() and fires
+gntdev_invalidate()), forbid VMA splitting via .may_split, and keep .mremap and
+gntdev_vma_find_normal_page() bounds checks as defense-in-depth.
+
+Track live VMAs per grant_map via map->vma_count across gntdev_mmap(),
+gntdev_vma_open(), and gntdev_vma_close(), and park unlinked-but-still-mapped
+entries on priv->reapable_maps until the final VMA closes so gntdev_add_map()
+cannot reuse an index range while a live VMA could still mremap() it.
 
 Pre-allocate map->unmap_data[count] at map creation time and synchronize
 being_removed[] and notify.flags under map->lock, avoiding both embedded
@@ -20,16 +25,40 @@ imported dma-buf entries onto imp_list only after copy_to_user() succeeds.
 Fixes: #11331
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- drivers/xen/gntdev-common.h |   6 +-
- drivers/xen/gntdev-dmabuf.c |  44 +++++++--------
- drivers/xen/gntdev.c        | 109 ++++++++++++++++++++++++++++++------
- 3 files changed, 117 insertions(+), 42 deletions(-)
+ drivers/xen/gntdev-common.h |  15 ++-
+ drivers/xen/gntdev-dmabuf.c |  44 +++----
+ drivers/xen/gntdev.c        | 231 +++++++++++++++++++++++++++++++-----
+ 3 files changed, 236 insertions(+), 54 deletions(-)
 
 diff --git a/drivers/xen/gntdev-common.h b/drivers/xen/gntdev-common.h
-index ac8ce3179..213f84ff5 100644
+index ac8ce3179..db3b6c487 100644
 --- a/drivers/xen/gntdev-common.h
 +++ b/drivers/xen/gntdev-common.h
-@@ -81,10 +81,12 @@ struct gntdev_grant_map {
+@@ -23,7 +23,9 @@ struct gntdev_dmabuf_priv;
+ struct gntdev_priv {
+ 	/* Maps with visible offsets in the file descriptor. */
+ 	struct list_head maps;
+-	/* lock protects maps and freeable_maps. */
++	/* Unlinked maps whose index ranges remain pinned by live VMAs. */
++	struct list_head reapable_maps;
++	/* lock protects maps and reapable_maps. */
+ 	struct mutex lock;
+ 
+ 	/* Free instances of struct gntdev_copy_batch. */
+@@ -49,9 +51,12 @@ struct gntdev_unmap_notify {
+ 
+ struct gntdev_grant_map {
+ 	atomic_t in_use;
++	unsigned int vma_count;
++	bool reap_linked;
+ 	struct mmu_interval_notifier notifier;
+ 	bool notifier_init;
+ 	struct list_head next;
++	struct list_head reap_node;
+ 	int index;
+ 	int count;
+ 	int flags;
+@@ -81,16 +86,18 @@ struct gntdev_grant_map {
  	xen_pfn_t *frames;
  #endif
  
@@ -44,6 +73,13 @@ index ac8ce3179..213f84ff5 100644
  };
  
  struct gntdev_grant_map *gntdev_alloc_map(struct gntdev_priv *priv, int count,
+ 					  int dma_flags);
+ 
+-void gntdev_add_map(struct gntdev_priv *priv, struct gntdev_grant_map *add);
++int gntdev_add_map(struct gntdev_priv *priv, struct gntdev_grant_map *add);
+ 
+ void gntdev_put_map(struct gntdev_priv *priv, struct gntdev_grant_map *map);
+ 
 diff --git a/drivers/xen/gntdev-dmabuf.c b/drivers/xen/gntdev-dmabuf.c
 index 5d38506a1..e47b68aac 100644
 --- a/drivers/xen/gntdev-dmabuf.c
@@ -149,7 +185,7 @@ index 5d38506a1..e47b68aac 100644
  }
  
 diff --git a/drivers/xen/gntdev.c b/drivers/xen/gntdev.c
-index 02ebbdba8..4bd55184e 100644
+index 02ebbdba8..299959c75 100644
 --- a/drivers/xen/gntdev.c
 +++ b/drivers/xen/gntdev.c
 @@ -131,6 +131,7 @@ static void gntdev_free_map(struct gntdev_grant_map *map)
@@ -176,15 +212,92 @@ index 02ebbdba8..4bd55184e 100644
  		goto err;
  	if (xen_pv_domain()) {
  		add->kmap_ops   = kvmalloc_array(count, sizeof(add->kmap_ops[0]),
-@@ -216,6 +220,7 @@ struct gntdev_grant_map *gntdev_alloc_map(struct gntdev_priv *priv, int count,
+@@ -216,6 +220,9 @@ struct gntdev_grant_map *gntdev_alloc_map(struct gntdev_priv *priv, int count,
  
  	add->index = 0;
  	add->count = count;
++	INIT_LIST_HEAD(&add->next);
++	INIT_LIST_HEAD(&add->reap_node);
 +	spin_lock_init(&add->lock);
  	refcount_set(&add->users, 1);
  
  	return add;
-@@ -449,33 +454,45 @@ static void __unmap_grant_pages_done(int result,
+@@ -225,21 +232,71 @@ struct gntdev_grant_map *gntdev_alloc_map(struct gntdev_priv *priv, int count,
+ 	return NULL;
+ }
+ 
+-void gntdev_add_map(struct gntdev_priv *priv, struct gntdev_grant_map *add)
++static void gntdev_add_reapable_map(struct gntdev_priv *priv,
++				    struct gntdev_grant_map *add)
+ {
+ 	struct gntdev_grant_map *map;
+ 
++	if (add->reap_linked)
++		return;
++
++	list_for_each_entry(map, &priv->reapable_maps, reap_node) {
++		if (add->index < map->index) {
++			list_add_tail(&add->reap_node, &map->reap_node);
++			add->reap_linked = true;
++			return;
++		}
++	}
++	list_add_tail(&add->reap_node, &priv->reapable_maps);
++	add->reap_linked = true;
++}
++
++int gntdev_add_map(struct gntdev_priv *priv, struct gntdev_grant_map *add)
++{
++	struct gntdev_grant_map *map, *reap;
++	struct list_head *m_pos = priv->maps.next;
++	struct list_head *r_pos = priv->reapable_maps.next;
++
++	if (add->count <= 0)
++		return -EINVAL;
++
++	add->index = 0;
++	while (m_pos != &priv->maps || r_pos != &priv->reapable_maps) {
++		struct gntdev_grant_map *cur;
++
++		map = (m_pos != &priv->maps) ?
++			list_entry(m_pos, struct gntdev_grant_map, next) : NULL;
++		reap = (r_pos != &priv->reapable_maps) ?
++			list_entry(r_pos, struct gntdev_grant_map, reap_node) : NULL;
++
++		if (map && (!reap || map->index <= reap->index)) {
++			cur = map;
++			m_pos = m_pos->next;
++		} else {
++			cur = reap;
++			r_pos = r_pos->next;
++		}
++
++		if ((uint64_t)add->index + (uint64_t)add->count <=
++		    (uint64_t)cur->index)
++			break;
++		if ((uint64_t)cur->index + (uint64_t)cur->count +
++		    (uint64_t)add->count > (uint64_t)INT_MAX)
++			return -ENOSPC;
++		add->index = cur->index + cur->count;
++	}
++
+ 	list_for_each_entry(map, &priv->maps, next) {
+-		if (add->index + add->count < map->index) {
++		if (add->index < map->index) {
+ 			list_add_tail(&add->next, &map->next);
+ 			goto done;
+ 		}
+-		add->index = map->index + map->count;
+ 	}
+ 	list_add_tail(&add->next, &priv->maps);
+ 
+ done:
+ 	gntdev_print_maps(priv, "[new]", add->index);
++	return 0;
+ }
+ 
+ static struct gntdev_grant_map *gntdev_find_map_index(struct gntdev_priv *priv,
+@@ -449,33 +506,45 @@ static void __unmap_grant_pages_done(int result,
  static void __unmap_grant_pages(struct gntdev_grant_map *map, int offset,
  			       int pages)
  {
@@ -211,9 +324,6 @@ index 02ebbdba8..4bd55184e 100644
 +	if (clear_pgno >= 0) {
 +		/* No need for kmap, pages are in lowmem */
 +		uint8_t *tmp = pfn_to_kaddr(page_to_pfn(map->pages[clear_pgno]));
-+
-+		tmp[clear_off] = 0;
-+	}
  
 -	map->unmap_data.unmap_ops = map->unmap_ops + offset;
 -	map->unmap_data.kunmap_ops = xen_pv_domain() ? map->kunmap_ops + offset : NULL;
@@ -221,6 +331,9 @@ index 02ebbdba8..4bd55184e 100644
 -	map->unmap_data.count = pages;
 -	map->unmap_data.done = __unmap_grant_pages_done;
 -	map->unmap_data.data = map;
++		tmp[clear_off] = 0;
++	}
++
 +	unmap_data->unmap_ops = map->unmap_ops + offset;
 +	unmap_data->kunmap_ops = xen_pv_domain() ? map->kunmap_ops + offset : NULL;
 +	unmap_data->pages = map->pages + offset;
@@ -241,7 +354,7 @@ index 02ebbdba8..4bd55184e 100644
  
  	if (atomic_read(&map->live_grants) == 0)
  		return; /* Nothing to do */
-@@ -486,6 +503,7 @@ static void unmap_grant_pages(struct gntdev_grant_map *map, int offset,
+@@ -486,6 +555,7 @@ static void unmap_grant_pages(struct gntdev_grant_map *map, int offset,
  	 * already unmapped some of the grants. Only unmap valid ranges.
  	 */
  	while (pages) {
@@ -249,7 +362,7 @@ index 02ebbdba8..4bd55184e 100644
  		while (pages && map->being_removed[offset]) {
  			offset++;
  			pages--;
-@@ -497,6 +515,7 @@ static void unmap_grant_pages(struct gntdev_grant_map *map, int offset,
+@@ -497,6 +567,7 @@ static void unmap_grant_pages(struct gntdev_grant_map *map, int offset,
  			map->being_removed[offset + range] = true;
  			range++;
  		}
@@ -257,7 +370,46 @@ index 02ebbdba8..4bd55184e 100644
  		if (range)
  			__unmap_grant_pages(map, offset, range);
  		offset += range;
-@@ -530,13 +549,36 @@ static struct page *gntdev_vma_find_normal_page(struct vm_area_struct *vma,
+@@ -509,8 +580,17 @@ static void unmap_grant_pages(struct gntdev_grant_map *map, int offset,
+ static void gntdev_vma_open(struct vm_area_struct *vma)
+ {
+ 	struct gntdev_grant_map *map = vma->vm_private_data;
++	struct file *file = vma->vm_file;
++	struct gntdev_priv *priv = file ? file->private_data : NULL;
+ 
+ 	pr_debug("gntdev_vma_open %p\n", vma);
++	if (!map)
++		return;
++	if (priv) {
++		mutex_lock(&priv->lock);
++		map->vma_count++;
++		mutex_unlock(&priv->lock);
++	}
+ 	refcount_inc(&map->users);
+ }
+ 
+@@ -518,10 +598,19 @@ static void gntdev_vma_close(struct vm_area_struct *vma)
+ {
+ 	struct gntdev_grant_map *map = vma->vm_private_data;
+ 	struct file *file = vma->vm_file;
+-	struct gntdev_priv *priv = file->private_data;
++	struct gntdev_priv *priv = file ? file->private_data : NULL;
+ 
+ 	pr_debug("gntdev_vma_close %p\n", vma);
+ 
++	if (map && priv) {
++		mutex_lock(&priv->lock);
++		if (map->vma_count > 0 && --map->vma_count == 0 &&
++		    map->reap_linked) {
++			list_del(&map->reap_node);
++			map->reap_linked = false;
++		}
++		mutex_unlock(&priv->lock);
++	}
+ 	vma->vm_private_data = NULL;
+ 	gntdev_put_map(priv, map);
+ }
+@@ -530,13 +619,36 @@ static struct page *gntdev_vma_find_normal_page(struct vm_area_struct *vma,
  						 unsigned long addr)
  {
  	struct gntdev_grant_map *map = vma->vm_private_data;
@@ -295,7 +447,84 @@ index 02ebbdba8..4bd55184e 100644
  	.find_normal_page = gntdev_vma_find_normal_page,
  };
  
-@@ -791,12 +833,18 @@ static long gntdev_ioctl_notify(struct gntdev_priv *priv, void __user *u)
+@@ -592,6 +704,7 @@ static int gntdev_open(struct inode *inode, struct file *flip)
+ 		return -ENOMEM;
+ 
+ 	INIT_LIST_HEAD(&priv->maps);
++	INIT_LIST_HEAD(&priv->reapable_maps);
+ 	mutex_init(&priv->lock);
+ 
+ 	mutex_init(&priv->batch_lock);
+@@ -631,6 +744,12 @@ static int gntdev_release(struct inode *inode, struct file *flip)
+ 		list_del(&map->next);
+ 		gntdev_put_map(NULL /* already removed */, map);
+ 	}
++	while (!list_empty(&priv->reapable_maps)) {
++		map = list_entry(priv->reapable_maps.next,
++				 struct gntdev_grant_map, reap_node);
++		list_del(&map->reap_node);
++		map->reap_linked = false;
++	}
+ 	mutex_unlock(&priv->lock);
+ 
+ 	mutex_lock(&priv->batch_lock);
+@@ -674,8 +793,13 @@ static long gntdev_ioctl_map_grant_ref(struct gntdev_priv *priv,
+ 	}
+ 
+ 	mutex_lock(&priv->lock);
+-	gntdev_add_map(priv, map);
+-	op.index = map->index << PAGE_SHIFT;
++	err = gntdev_add_map(priv, map);
++	if (err) {
++		mutex_unlock(&priv->lock);
++		gntdev_put_map(NULL, map);
++		return err;
++	}
++	op.index = (uint64_t)map->index << PAGE_SHIFT;
+ 
+ 	if (copy_to_user(u, &op, sizeof(op)) != 0) {
+ 		list_del(&map->next);
+@@ -698,11 +822,18 @@ static long gntdev_ioctl_unmap_grant_ref(struct gntdev_priv *priv,
+ 	if (copy_from_user(&op, u, sizeof(op)) != 0)
+ 		return -EFAULT;
+ 	pr_debug("priv %p, del %d+%d\n", priv, (int)op.index, (int)op.count);
++	if ((op.index & (PAGE_SIZE - 1)) ||
++	    (op.index >> PAGE_SHIFT) > INT_MAX ||
++	    op.count > INT_MAX)
++		return -EINVAL;
+ 
+ 	mutex_lock(&priv->lock);
+-	map = gntdev_find_map_index(priv, op.index >> PAGE_SHIFT, op.count);
++	map = gntdev_find_map_index(priv, (int)(op.index >> PAGE_SHIFT),
++				    (int)op.count);
+ 	if (map) {
+ 		list_del(&map->next);
++		if (map->vma_count)
++			gntdev_add_reapable_map(priv, map);
+ 		err = 0;
+ 	}
+ 	mutex_unlock(&priv->lock);
+@@ -732,7 +863,7 @@ static long gntdev_ioctl_get_offset_for_vaddr(struct gntdev_priv *priv,
+ 	if (!map)
+ 		goto out_unlock;
+ 
+-	op.offset = map->index << PAGE_SHIFT;
++	op.offset = (uint64_t)map->index << PAGE_SHIFT;
+ 	op.count = map->count;
+ 	rv = 0;
+ 
+@@ -776,8 +907,8 @@ static long gntdev_ioctl_notify(struct gntdev_priv *priv, void __user *u)
+ 	mutex_lock(&priv->lock);
+ 
+ 	list_for_each_entry(map, &priv->maps, next) {
+-		uint64_t begin = map->index << PAGE_SHIFT;
+-		uint64_t end = (map->index + map->count) << PAGE_SHIFT;
++		uint64_t begin = (uint64_t)map->index << PAGE_SHIFT;
++		uint64_t end = ((uint64_t)map->index + map->count) << PAGE_SHIFT;
+ 		if (op.index >= begin && op.index < end)
+ 			goto found;
+ 	}
+@@ -791,12 +922,18 @@ static long gntdev_ioctl_notify(struct gntdev_priv *priv, void __user *u)
  		goto unlock_out;
  	}
  
@@ -303,14 +532,14 @@ index 02ebbdba8..4bd55184e 100644
 -	out_event = map->notify.event;
 +	{
 +		unsigned long flags;
++
++		spin_lock_irqsave(&map->lock, flags);
++		out_flags = map->notify.flags;
++		out_event = map->notify.event;
  
 -	map->notify.flags = op.action;
 -	map->notify.addr = op.index - (map->index << PAGE_SHIFT);
 -	map->notify.event = op.event_channel_port;
-+		spin_lock_irqsave(&map->lock, flags);
-+		out_flags = map->notify.flags;
-+		out_event = map->notify.event;
-+
 +		map->notify.flags = op.action;
 +		map->notify.addr = op.index - ((uint64_t)map->index << PAGE_SHIFT);
 +		map->notify.event = op.event_channel_port;
@@ -319,7 +548,34 @@ index 02ebbdba8..4bd55184e 100644
  
  	rc = 0;
  
-@@ -1169,11 +1217,36 @@ static int gntdev_mmap(struct file *flip, struct vm_area_struct *vma)
+@@ -1089,6 +1226,7 @@ static int gntdev_mmap(struct file *flip, struct vm_area_struct *vma)
+ 	if (!atomic_add_unless(&map->in_use, 1, 1))
+ 		goto unlock_out;
+ 
++	map->vma_count = 1;
+ 	refcount_inc(&map->users);
+ 
+ 	vma->vm_ops = &gntdev_vmops;
+@@ -1161,19 +1299,56 @@ static int gntdev_mmap(struct file *flip, struct vm_area_struct *vma)
+ 	return err;
+ 
+ out_unlock_put:
++	map->vma_count--;
++	vma->vm_private_data = NULL;
+ 	mutex_unlock(&priv->lock);
++	goto out_unmap;
+ out_put_map:
++	vma->vm_private_data = NULL;
++	mutex_lock(&priv->lock);
++	if (map->vma_count > 0 && --map->vma_count == 0 && map->reap_linked) {
++		list_del(&map->reap_node);
++		map->reap_linked = false;
++	}
++	mutex_unlock(&priv->lock);
++out_unmap:
+ 	if (xen_pv_domain())
+ 		unmap_grant_pages(map, 0, map->count);
+ 	gntdev_put_map(priv, map);
  	return err;
  }
  
@@ -333,7 +589,8 @@ index 02ebbdba8..4bd55184e 100644
 +	struct gntdev_grant_map *map;
 +	unsigned long count = len >> PAGE_SHIFT;
 +
-+	if (!count || count > INT_MAX || pgoff > INT_MAX)
++	if (!count || (len & (PAGE_SIZE - 1)) ||
++	    count > INT_MAX || pgoff > INT_MAX)
 +		return -EINVAL;
 +
 +	mutex_lock(&priv->lock);

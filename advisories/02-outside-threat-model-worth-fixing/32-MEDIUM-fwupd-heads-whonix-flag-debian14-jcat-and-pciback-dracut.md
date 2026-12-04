@@ -1,0 +1,46 @@
+# `fwupd-qubes` `--whonix` flag drop & Debian 14 `jcat` sync, early-boot `qubes-pciback.sh` multi-arg drop, and `qubes-input-proxy` hardening (non-QSB)
+
+> **Non-QSB scope & verification summary:** None of these defects meets the default-install Qubes Security Bulletin bar (`01-opus`, `02-opus`, `11-opus`). `FWUPD-01` (`qubes-fwupdmgr update-heads --whonix` omitting `whonix=whonix` when downloading `.cab` archives) was demonstrated in a lab-assisted live test on Qubes OS 4.3.2 (stubbing `_download_metadata`, `_get_hwids`, and `_copy_heads_firmware` to point the real download code at a lab HTTP URL: `10` clearnet packets on `sys-net` pre-fix -> `0` post-fix in [Trace 36](../../traces/36-live-fwupd-whonix-clearnet-leak-and-jcat.txt)), **while today's production LVFS stable & testing feeds (`4,526` + `938` components) contain zero `heads.*` entries**. `DOM0-06` (`qubes-pciback.sh` ignoring earlier `rd.qubes.hide_pci=` kernel options) was shown pre-fix on `dom0`'s shipped script against a synthetic sysfs in [Trace 37](../../traces/37-live-dom0-qubes-pciback-multi-hide-pci-and-vmd.txt) (parts [2]/[3] of Trace 37 were an inline prototype superseded by the final patch), and the published patch series passed `53/53` container checks on `dracut` 103/108 plus round-2 hostile Gemini review ([`09-gemini`](../../verification/verified-patches/frontiers/09-gemini-hostile-review-round2-v2.md)).
+
+In plain English: (1) `qubes-fwupdmgr update-heads --whonix` forgets to pass `--whonix` to its second step when downloading a Heads firmware `.cab` file (though LVFS currently publishes no Heads releases), and Debian `fwupd-qubes-vm` builds omit patches `0002`–`0011` (causing a refresh crash only if a user upgrades an UpdateVM template to Debian 14 `forky` testing with `jcat` `0.2.5`); (2) passing `rd.qubes.hide_pci=` more than once on the `dom0` kernel command line silently drops every entry except the last one (and failed unbind/bind steps before the last device are ignored); and (3) `qubes-input-proxy` has an invalid `free()` when `--name` is passed, an unreset `getopt` state that skipped `--mouse`/`--keyboard`/`--tablet` paths in OSS-Fuzz after input #1, and locale-sensitive uevent filtering.
+
+| | |
+|---|---|
+| **Finding IDs** | `FWUPD-01`..`04`, `DOM0-06`, `INPUT-01`..`04` |
+| **Classification** | **Outside QSB bar (`02-outside-threat-model-worth-fixing`, MEDIUM / LOW defense-in-depth & correctness)** |
+| **Packages / sources tested** | `fwupd-qubes-dom0-2.0.16-3.fc41` (`dom0`), `fwupd-qubes-vm` (`2.0.16-3.fc44`, `2.0.16-3+deb13u1` live in `debian-13-xfce`, `2.0.16-2+deb13u1` live in `sys-whonix`, and Qubes apt `forky` `2.0.16-3+deb14u1` in container), `qubes-core-dom0-linux-4.3.26-1.fc41`, `qubes-input-proxy-1.0.47-1.fc41` |
+| **Evidence by tier** | **Lab-assisted live:** [Trace 36](../../traces/36-live-fwupd-whonix-clearnet-leak-and-jcat.txt) (`FWUPD-01` `10 -> 0` packets with `sed` equivalent of `0012`+`0013` and stubbed `HEADS_XML`; live LVFS `refresh` PASS on `debian-13-xfce` & `sys-whonix`) and [Trace 37](../../traces/37-live-dom0-qubes-pciback-multi-hide-pci-and-vmd.txt) part [1] (`dom0`'s shipped `qubes-pciback.sh` on fake sysfs skips `00:14.0` when `rd.qubes.hide_pci=` is repeated). **Container / sanitizer:** `45/45` Python `fwupd` tests + Debian 12/13/14 live-LVFS container checks, `53/53` shell `pciback` tests (`dracut` 103 & 108), and `12/12` GCC/Clang `-Wall -Wextra -Werror` ASan/UBSan/LSan C tests + `23/23` script tests for `input-proxy` ([build summary](../../verification/verified-patches/frontiers/build-fwupd-input-pciback-SUMMARY.md)). |
+| **Hostile reviews** | [`01-opus`](../../verification/verified-patches/frontiers/01-opus-hostile-verdict-lanes-1-2-3.md), [`02-opus`](../../verification/verified-patches/frontiers/02-opus-hostile-verdict-lanes-5-6.md), [`06-gemini`](../../verification/verified-patches/frontiers/06-gemini-hostile-review-fwupd-input-pciback.md) (round 1), [`09-gemini`](../../verification/verified-patches/frontiers/09-gemini-hostile-review-round2-v2.md) (round-2 `PASS` on all 5 patch series), & [`11-opus`](../../verification/verified-patches/frontiers/11-opus-hostile-review-qmgr-and-advisories-32-36.md) (`claude-fable-5-2` review unavailable). |
+| **Verified patches** | [`fwupd-contrib-qubes-2.0.16-3.patch`](../../patches/verified/frontiers/fwupd-contrib-qubes-2.0.16-3.patch), [`qubes-fwupd-main.patch`](../../patches/verified/frontiers/qubes-fwupd-main.patch), [`qubes-core-admin-linux-pciback-main.patch`](../../patches/verified/frontiers/qubes-core-admin-linux-pciback-main.patch) ([`r43`](../../patches/verified/frontiers/qubes-core-admin-linux-pciback-r43.patch)), [`qubes-app-linux-input-proxy-main.patch`](../../patches/verified/frontiers/qubes-app-linux-input-proxy-main.patch) |
+
+## Verified findings & explicit retractions
+
+1. **`DOM0-06` (`dracut/modules.d/90qubes-pciback/qubes-pciback.sh:55,66,75-95`):**
+   - `manual_pcidevs=$(getarg rd.qubes.hide_pci)` and `dom0_usb=$(getarg rd.qubes.dom0_usb)` call dracut's single-value `getarg` instead of `getargs`. If `/proc/cmdline` specifies `rd.qubes.hide_pci=00:14.0 rd.qubes.hide_pci=02:00.0` as separate flags rather than comma-separated `rd.qubes.hide_pci=00:14.0,02:00.0`, `00:14.0` is silently skipped ([Trace 37](../../traces/37-live-dom0-qubes-pciback-multi-hide-pci-and-vmd.txt) part [1]).
+   - Wrapping the unbind/bind loop in `( set -e ... ) || { ... die ... }` disables `set -e` throughout the subshell in POSIX sh / Bash, silently ignoring failed writes on every device except the last.
+   - **Retraction on 5-digit Intel VMD (`10000:`) segments:** Linux `drivers/xen/xen-pciback/pci_stub.c` independently caps PCI segments at `0xffff` (`16`-bit Xen PCI op), so 5-digit segment parsing (including Trace 37 part [2]'s prototype) has **no passthrough or security impact**.
+2. **`FWUPD-01`–`04` (`fwupd-qubes` `2.0.16-3`):**
+   - `QubesFwupdmgr.heads_update()` (`qubes_fwupdmgr.py:576`) calls `self._download_firmware_updates(self.heads_update_url, self.heads_update_sha)` without `whonix=whonix`, overwriting `self.updatevm = "sys-whonix"` with the default `dom0` `updatevm` (`sys-firewall`). Bounded to defense-in-depth because today's production LVFS stable & testing feeds contain zero `heads.*` entries.
+   - **Scope correction on `FWUPD-02`:** All Debian builds (`bookworm`, `trixie`, `forky`) only listed `0001` in `debian-pkg/debian/patches/series` (omitting `0002`–`0011`). Live Qubes VM testing (`debian-13-xfce` `2.0.16-3+deb13u1` and `sys-whonix` `2.0.16-2+deb13u1` in [Trace 36](../../traces/36-live-fwupd-whonix-clearnet-leak-and-jcat.txt)) and Debian 12/13 container runs against live LVFS proved **Debian 12/13 and Whonix (`jcat` `0.2.3`) do NOT crash**; Qubes 4.3 ships no Debian 14 template, and only a user-upgraded Debian 14 (`forky`, `2.0.16-3+deb14u1` from Qubes's `forky` apt suite with `jcat` `0.2.5`) crashes in container testing with `FileNotFoundError` pre-fix and passes post-fix.
+   - Additional hardening: swapped RSA/PQ PKCS#7 (`Kind == 3`) signature verification, `0755` `dom0` cache/`/boot/updates` permissions (`umask(0o022)`), mandatory SHA-256 verification on cached archives, `FwupdHeads` XML `version` validation, `cdn.fwupd.org` + `fwupd.org` `--url=` prefix support, and valid Qubes UpdateVM name checking.
+3. **`INPUT-01`–`04` (`qubes-app-linux-input-proxy` `1.0.47`):**
+   - `src/input-proxy-receiver.c:545,618` assigns `opt->name = optarg` without `strdup()` and calls `free(opt.name)` on exit (ASan invalid-`free()` on `--name`, non-default).
+   - Missing `optind = 0` before `getopt_long()` left internal `getopt` state unreset in OSS-Fuzz (`input-proxy-receiver_fuzzer.c`), skipping `--mouse`/`--keyboard`/`--tablet` (`EV_REL`/`EV_ABS`) on every input after #1 (`110 -> 304` edges on FC41, `276` on FC44 post-fix) and risking dangling-`argv` reads after clustered short options.
+   - `LC_ALL=C` `[A-Za-z0-9_.-]` uevent sanitization in `input-proxy-arg` and `qubes-input-sender`.
+
+## Am I affected? & Immediate workarounds
+
+Run these read-only checks:
+
+```bash
+# 1. In dom0 (check for repeated rd.qubes.hide_pci= flags & unpatched heads_update):
+tr ' ' '\n' < /proc/cmdline | grep '^rd\.qubes\.hide_pci='
+grep -n '_download_firmware_updates(self.heads_update_url' /usr/lib/python3.*/site-packages/qubes_fwupdmgr.py 2>/dev/null || true
+
+# 2. In a Debian UpdateVM (check whether upgraded to Debian 14 jcat 0.2.5 without patch 0009):
+dpkg-query -W fwupd-qubes-vm jcat 2>/dev/null
+grep -c 'paths_already_done' /usr/share/fwupd/qubes_fwupdmgr.py 2>/dev/null || true
+```
+
+- **Workaround for `DOM0-06` (if multiple `rd.qubes.hide_pci=` lines appear):** Combine all PCI BDFs into a **single comma-separated** parameter (`rd.qubes.hide_pci=00:14.0,02:00.0`) in `/etc/default/grub`, regenerate GRUB config and initramfs (`dracut -f`), reboot, and verify with `lspci -k` in `dom0` that every hidden device lists `Kernel driver in use: pciback`.
+- **Workaround for `FWUPD-01`:** If using custom `--url=` Heads metadata over Tor before patching, temporarily set `qubes-prefs updatevm sys-whonix` during the `qubes-fwupdmgr` run, verify `qubes-prefs updatevm` prints `sys-whonix`, and restore your previous `updatevm` afterward.

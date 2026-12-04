@@ -40,7 +40,7 @@ This page summarises [`xen-4.19-hypervisor-and-qubes-patches.md`](xen-4.19-hyper
 | The branch predictor is not flushed when a core switches from dom0 to a qube | AMD Zen 1 to Zen 4 | Low to medium | No | Boot option, see below | UARCH-05 |
 | Qubes can observe each other through CPU frequency changes, a precise clock, and the shared last-level cache | Intel Skylake and newer | Low to medium | No | No simple setting. The report lists optional hardening for very sensitive qubes. | UARCH-06 |
 
-The two boot options, with the commands to check whether you need them and whether they took effect, are in [WORKAROUNDS.md, section 6](../../advisories/WORKAROUNDS.md#6-optional-cpu-side-channel-hardening-boot-options).
+The two boot options, with the commands to check whether you need them and whether they took effect, are in [WORKAROUNDS.md, section 15](../../advisories/WORKAROUNDS.md#15-optional-cpu-side-channel-hardening-boot-options).
 
 Two of these are documented upstream choices, not oversights. Xen's documentation says the short branch-history sequence is the default and the long one is opt-in, and that dom0 is left out of the entry flush "for performance reasons".
 

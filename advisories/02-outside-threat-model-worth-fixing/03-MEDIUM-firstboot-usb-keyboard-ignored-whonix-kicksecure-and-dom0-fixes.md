@@ -11,7 +11,7 @@
 | **How it was shown** | Source reading and unit tests. Nothing on this page was shown on a live system. The first pass's "100%" coverage statement is retracted. |
 | **Reviews** | Both reviewers ([second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md), rows DOM0-REM-01 to DOM0-REM-03, XSW-04, XSW-07, XSW-08, DOM0-BOM-01 and DOM0-BOM-03). Their verdicts agree on every row except XSW-07, which the Claude lane refuted and Gemini rated LOW; it is retracted. |
 | **Fix** | [`qubes-anaconda-addon.patch`](../../patches/qubes-anaconda-addon.patch), [`qubes-core-admin-addon-whonix.patch`](../../patches/qubes-core-admin-addon-whonix.patch), [`qubes-desktop-linux-manager.patch`](../../patches/qubes-desktop-linux-manager.patch) (its U2F changes were removed), [`qubes-mgmt-salt.patch`](../../patches/qubes-mgmt-salt.patch), [`qubes-repo-templates.patch`](../../patches/qubes-repo-templates.patch). The Qubes Manager and Tor patches were withdrawn ([why](../../patches/WITHDRAWN.md)). |
-| **Workaround** | [WORKAROUNDS.md, section 9](../WORKAROUNDS.md#9-firstboot-usb-keyboard-and-optional-e-core-isolation) |
+| **Workaround** | [WORKAROUNDS.md, section 14](../WORKAROUNDS.md#14-firstboot-usb-keyboard-and-optional-e-core-isolation) |
 
 ## First-pass text, superseded, kept for the record
 

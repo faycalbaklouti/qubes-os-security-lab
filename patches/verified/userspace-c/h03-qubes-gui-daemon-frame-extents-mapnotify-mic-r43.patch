@@ -1,4 +1,4 @@
-From f3979df9b58a436db6db32dcb4f07e26c7bfd4e0 Mon Sep 17 00:00:00 2001
+From dfe436d2a0cdce737ca7b9ecd6e17af6eb468f51 Mon Sep 17 00:00:00 2001
 From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 03:08:48 +0000
 Subject: [PATCH] gui-daemon: harden _NET_FRAME_EXTENTS, MapNotify init, and
@@ -17,13 +17,22 @@ Subject: [PATCH] gui-daemon: harden _NET_FRAME_EXTENTS, MapNotify init, and
    untrusted AudioVM QubesDB value, detach and clear client VMs when a
    non-dom0 AudioVM shuts down or recreates its QubesDB, handle
    property-reset:audiovm, and respect devices_denied during audiovm
-   migration.
+   migration. dom0 records each attachment in its own QubesDB
+   (/dom0-mic-attached/<qube>), which survives a qubesd restart and no
+   other qube can write to, and removes it on detach, on shutdown of the
+   qube or of its AudioVM, and when the AudioVM starts again. After a
+   qubesd restart the microphone is listed (and can be detached) from
+   that record only, never from what any AudioVM QubesDB says (dom0
+   included), and never for a halted qube. Forgetting an attachment also
+   clears a "1" left in /audio-input-config/<qube> of dom0's QubesDB, and
+   an attachment made with dom0 as the AudioVM before dom0 kept records
+   is recorded once, when qubesd loads the qube.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- gui-daemon/xside.c    |  48 +++++++++-------
- qubesguidaemon/mic.py | 126 ++++++++++++++++++++++++++++++------------
- 2 files changed, 120 insertions(+), 54 deletions(-)
+ gui-daemon/xside.c    |  48 ++++++-----
+ qubesguidaemon/mic.py | 188 +++++++++++++++++++++++++++++++++---------
+ 2 files changed, 180 insertions(+), 56 deletions(-)
 
 diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
 index b1b1e90..51a0d5c 100644
@@ -105,10 +114,10 @@ index b1b1e90..51a0d5c 100644
              release_mapped_mfns(g, vm_window);
          break;
 diff --git a/qubesguidaemon/mic.py b/qubesguidaemon/mic.py
-index d8c942f..5be6850 100644
+index d8c942f..933817e 100644
 --- a/qubesguidaemon/mic.py
 +++ b/qubesguidaemon/mic.py
-@@ -58,6 +58,10 @@ class MicDeviceExtension(qubes.ext.Extension):
+@@ -58,6 +58,50 @@ class MicDeviceExtension(qubes.ext.Extension):
      Extension to control microphone access
      """
  
@@ -116,10 +125,59 @@ index d8c942f..5be6850 100644
 +        super().__init__()
 +        self.attached_vms = set()
 +
++    DOM0_MIC_PREFIX = "/dom0-mic-attached/"
++
++    @staticmethod
++    def _dom0_qdb(vm):
++        app = getattr(vm, "app", None)
++        domains = getattr(app, "domains", None)
++        if domains is not None:
++            for key in (0, "dom0"):
++                try:
++                    dom0 = domains[key]
++                except (KeyError, IndexError, TypeError):
++                    continue
++                if isinstance(dom0, qubes.vm.adminvm.AdminVM):
++                    return getattr(dom0, "untrusted_qdb", None)
++        audiovm = getattr(vm, "audiovm", None)
++        if isinstance(audiovm, qubes.vm.adminvm.AdminVM):
++            return getattr(audiovm, "untrusted_qdb", None)
++        return None
++
++    def _record_attached(self, vm):
++        self.attached_vms.add(vm.name)
++        qdb = self._dom0_qdb(vm)
++        if qdb is not None:
++            qdb.write(f"{self.DOM0_MIC_PREFIX}{vm.name}", "1")
++
++    def _forget_attached(self, vm):
++        self.attached_vms.discard(vm.name)
++        qdb = self._dom0_qdb(vm)
++        if qdb is not None:
++            qdb.rm(f"{self.DOM0_MIC_PREFIX}{vm.name}")
++            # nor leave it enabled in dom0, if dom0 is or was its AudioVM
++            if qdb.read(f"/audio-input-config/{vm.name}") == b"1":
++                qdb.write(f"/audio-input-config/{vm.name}", "0")
++
++    def _is_persisted_in_dom0(self, vm):
++        qdb = self._dom0_qdb(vm)
++        return qdb is not None and (
++            qdb.read(f"{self.DOM0_MIC_PREFIX}{vm.name}") == b"1"
++        )
++
      @staticmethod
      def get_device(app):
          return MicDevice(
-@@ -103,12 +107,14 @@ class MicDeviceExtension(qubes.ext.Extension):
+@@ -95,7 +139,7 @@ class MicDeviceExtension(qubes.ext.Extension):
+         """List attached microphone to the VM"""
+         # pylint: disable=unused-argument
+ 
+-        if persistent is True:
++        if persistent is True or not vm.is_running():
+             return
+ 
+         audiovm = getattr(vm, "audiovm", None)
+@@ -103,12 +147,12 @@ class MicDeviceExtension(qubes.ext.Extension):
          if audiovm is None or not audiovm.is_running():
              return
  
@@ -130,31 +188,29 @@ index d8c942f..5be6850 100644
 +        if vm.name in self.attached_vms:
              # (device, options)
              yield self.get_device(vm.app), {}
-+        elif isinstance(audiovm, qubes.vm.adminvm.AdminVM):
-+            # AdminVM QubesDB is trusted and preserves state across qubesd restart
-+            if audiovm.untrusted_qdb.read(f"/audio-input-config/{vm.name}") == b"1":
-+                self.attached_vms.add(vm.name)
-+                yield self.get_device(vm.app), {}
++        elif self._is_persisted_in_dom0(vm):
++            self.attached_vms.add(vm.name)
++            yield self.get_device(vm.app), {}
  
      @qubes.ext.handler("device-pre-attach:mic")
      async def on_device_pre_attach_mic(self, vm, event, device, options):
-@@ -148,6 +154,7 @@ class MicDeviceExtension(qubes.ext.Extension):
+@@ -148,6 +192,7 @@ class MicDeviceExtension(qubes.ext.Extension):
                  )
          else:
              audiovm.untrusted_qdb.write(f"/audio-input-config/{vm.name}", "1")
-+        self.attached_vms.add(vm.name)
++        self._record_attached(vm)
  
      # pylint: disable=unused-argument
      @qubes.ext.handler("device-pre-detach:mic")
-@@ -183,6 +190,7 @@ class MicDeviceExtension(qubes.ext.Extension):
+@@ -183,6 +228,7 @@ class MicDeviceExtension(qubes.ext.Extension):
                  )
          else:
              audiovm.untrusted_qdb.write(f"/audio-input-config/{vm.name}", "0")
-+        self.attached_vms.discard(vm.name)
++        self._forget_attached(vm)
  
      @qubes.ext.handler("device-pre-assign:mic")
      async def on_device_assign_mic(self, vm, event, device, options):
-@@ -193,9 +201,43 @@ class MicDeviceExtension(qubes.ext.Extension):
+@@ -193,9 +239,50 @@ class MicDeviceExtension(qubes.ext.Extension):
                  "Microphone assignment does not support user options"
              )
  
@@ -197,22 +253,52 @@ index d8c942f..5be6850 100644
          # pylint: disable=too-many-arguments
 +        if event == "property-reset:audiovm":
 +            newvalue = getattr(subject, "audiovm", None)
++        if newvalue == oldvalue:
++            return
++        is_attached = (
++            subject.name in self.attached_vms
++            or self._is_persisted_in_dom0(subject)
++        )
++        self._forget_attached(subject)
          if not subject.is_running() or not newvalue:
              return
          if not newvalue.is_running():
-@@ -203,37 +245,39 @@ class MicDeviceExtension(qubes.ext.Extension):
+@@ -203,37 +290,52 @@ class MicDeviceExtension(qubes.ext.Extension):
                  f"Cannot attach mic to {subject}: "
                  f"AudioVM '{newvalue}' is powered off."
              )
-+            return
-         if newvalue == oldvalue:
+-        if newvalue == oldvalue:
              return
 -        if oldvalue and oldvalue.is_running():
 -            mic_allowed = oldvalue.untrusted_qdb.read(
 -                f"/audio-input-config/{subject.name}"
 -            )
 -            if mic_allowed is None:
--                return
++        if is_attached and self._is_mic_denied(subject):
++            is_attached = False
++        if is_attached:
++            self._record_attached(subject)
++        mic_allowed_value = "1" if is_attached else "0"
++        newvalue.untrusted_qdb.write(
++            f"/audio-input-config/{subject.name}",
++            mic_allowed_value,
++        )
++
++    @qubes.ext.handler("domain-load")
++    def on_domain_load_mic(self, vm, event):
++        """Recover the microphone state after a qubesd restart
++
++        dom0 records the attachments in its own QubesDB, which survives a
++        qubesd restart (but not a reboot) and no other qube can write to.
++        """
++        # pylint: disable=unused-argument
++        audiovm = getattr(vm, "audiovm", None)
++        if audiovm is None:
++            return
++        try:
++            if not vm.is_running() or not audiovm.is_running():
++                self._forget_attached(vm)
+                 return
 -            try:
 -                mic_allowed_value = mic_allowed.decode("ascii")
 -            except UnicodeError:
@@ -232,40 +318,31 @@ index d8c942f..5be6850 100644
 -                    subject,
 -                    f"Invalid value '{mic_allowed_value}' for "
 -                    f"'/audio-input-config/{subject.name}' from {oldvalue}",
-+        is_attached = subject.name in self.attached_vms
-+        if (
-+            not is_attached
-+            and isinstance(oldvalue, qubes.vm.adminvm.AdminVM)
-+            and oldvalue.is_running()
-+        ):
-+            is_attached = (
-+                oldvalue.untrusted_qdb.read(
-+                    f"/audio-input-config/{subject.name}"
-                 )
+-                )
++            if self._is_mic_denied(vm):
++                return
++            if self._is_persisted_in_dom0(vm):
++                self.attached_vms.add(vm.name)
++            elif isinstance(audiovm, qubes.vm.adminvm.AdminVM) and (
++                audiovm.untrusted_qdb.read(f"/audio-input-config/{vm.name}")
 +                == b"1"
-+            )
-+            if is_attached:
-+                self.attached_vms.add(subject.name)
-+        if is_attached and self._is_mic_denied(subject):
-+            is_attached = False
-+            self.attached_vms.discard(subject.name)
-+        mic_allowed_value = "1" if is_attached else "0"
-+        newvalue.untrusted_qdb.write(
-+            f"/audio-input-config/{subject.name}",
-+            mic_allowed_value,
-+        )
++            ):
++                # attached by a qubesd version that kept no record
++                self._record_attached(vm)
++        except Exception:  # pylint: disable=broad-except
++            vm.log.exception("Cannot recover dom0 microphone state")
  
      @qubes.ext.handler("domain-qdb-create")
      def on_domain_qdb_create(self, vm, event):
-+        self.attached_vms.discard(vm.name)
++        self._forget_attached(vm)
 +        if not isinstance(vm, qubes.vm.adminvm.AdminVM):
 +            for domain in self._iter_domains(vm.app):
 +                if getattr(domain, "audiovm", None) == vm:
-+                    self.attached_vms.discard(domain.name)
++                    self._forget_attached(domain)
          if vm.audiovm and vm.audiovm.is_running():
              # Remove previous config, status and request entries on audiovm start
              vm.audiovm.untrusted_qdb.rm(f"/audio-input-config/{vm.name}")
-@@ -287,7 +331,19 @@ class MicDeviceExtension(qubes.ext.Extension):
+@@ -287,7 +389,19 @@ class MicDeviceExtension(qubes.ext.Extension):
      async def on_domain_shutdown(self, vm, _event, **_kwargs):
          # pylint: disable=unused-argument
          mic = self.get_device(vm.app)
@@ -277,7 +354,7 @@ index d8c942f..5be6850 100644
 +            vm.name in self.attached_vms
 +            or mic in vm.devices["mic"].get_attached_devices()
 +        )
-+        self.attached_vms.discard(vm.name)
++        self._forget_attached(vm)
 +        if was_attached:
 +            self._schedule_detach_event(vm, mic.port)
 +        if not isinstance(vm, qubes.vm.adminvm.AdminVM):
@@ -287,7 +364,7 @@ index d8c942f..5be6850 100644
 +                    and getattr(domain, "audiovm", None) == vm
 +                    and domain.name in self.attached_vms
 +                ):
-+                    self.attached_vms.discard(domain.name)
++                    self._forget_attached(domain)
 +                    self._schedule_detach_event(domain, mic.port)
 -- 
 2.43.0

@@ -1,27 +1,30 @@
-From 7f546c6416872d8168a3c576d160aa61902c5c2e Mon Sep 17 00:00:00 2001
+From a6c37e531a4f7185663f060551d288cfaf2317e9 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 01:20:08 +0000
 Subject: [PATCH] qvm-template: enforce enabled repository keys in dom0
 
 Honor enabled=0 and CLI --repoid / --enablerepo / --disablerepo options
 (plus ${releasever} substitution and local file:// GPG key validation)
-in get_keys_for_repos(). When repo_files are configured, reject disabled
-or unknown repository names returned by UpdateVM in qrexec_repoquery(),
-download(), and install() instead of trusting keys from disabled repo
-sections or falling back to args.keyring, while preserving @commandline
-local RPM installs.
+in get_keys_for_repos(). --repoid is applied first (only matching
+repositories stay enabled, so an empty --repoid= enables none), then
+--enablerepo / --disablerepo in command line order, so they still take
+effect when combined with --repoid. When repo_files are configured,
+reject disabled or unknown repository names returned by UpdateVM in
+qrexec_repoquery(), download(), and install() instead of trusting keys
+from disabled repo sections or falling back to args.keyring, while
+preserving @commandline local RPM installs.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qubesadmin/tests/tools/qvm_template.py | 101 +++++++++++++++++
- qubesadmin/tools/qvm_template.py       | 144 +++++++++++++++++++++----
- 2 files changed, 222 insertions(+), 23 deletions(-)
+ qubesadmin/tests/tools/qvm_template.py | 146 +++++++++++++++++++++++++
+ qubesadmin/tools/qvm_template.py       | 142 ++++++++++++++++++++----
+ 2 files changed, 266 insertions(+), 22 deletions(-)
 
 diff --git a/qubesadmin/tests/tools/qvm_template.py b/qubesadmin/tests/tools/qvm_template.py
-index f21560a..6ae630a 100644
+index f21560a..5dd7dbe 100644
 --- a/qubesadmin/tests/tools/qvm_template.py
 +++ b/qubesadmin/tests/tools/qvm_template.py
-@@ -5167,11 +5167,112 @@ gpgkey = file:///etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-$releasever-pri
+@@ -5167,11 +5167,157 @@ gpgkey = file:///etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-$releasever-pri
              self.assertEqual(ret, {
                  'qubes-templates-itl':
                      '/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-r4.1-primary',
@@ -32,16 +35,16 @@ index f21560a..6ae630a 100644
 +            self.assertEqual(ret_enabled, {
 +                'qubes-templates-itl':
 +                    '/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-r4.1-primary',
-+                'qubes-templates-itl-testing':
-+                    '/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-r4.1-primary-testing'
-+            })
+                 'qubes-templates-itl-testing':
+                     '/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-r4.1-primary-testing'
+             })
 +            ret_repoid = qubesadmin.tools.qvm_template.get_keys_for_repos(
 +                [repo_f.name], 'r4.1',
 +                repos=[('repoid', 'qubes-templates-itl-testing')])
 +            self.assertEqual(ret_repoid, {
-                 'qubes-templates-itl-testing':
-                     '/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-r4.1-primary-testing'
-             })
++                'qubes-templates-itl-testing':
++                    '/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-r4.1-primary-testing'
++            })
 +            ret_dis = qubesadmin.tools.qvm_template.get_keys_for_repos(
 +                [repo_f.name], 'r4.1',
 +                repos=[('disablerepo', '*')])
@@ -131,11 +134,56 @@ index f21560a..6ae630a 100644
 +                    qubesadmin.tools.qvm_template.install(
 +                        install_args, self.app)
 +
++    def test_220_c_get_keys_for_repos_repoid_with_enable_disable(self):
++        with tempfile.NamedTemporaryFile() as repo_f:
++            repo_f.write(
++                b'[qubes-templates-itl]\n'
++                b'enabled = 1\n'
++                b'gpgkey = file:///keys/itl\n'
++                b'[qubes-templates-itl-testing]\n'
++                b'enabled = 0\n'
++                b'gpgkey = file:///keys/itl-testing\n'
++                b'[qubes-templates-community]\n'
++                b'enabled = 0\n'
++                b'gpgkey = file:///keys/community\n'
++                b'[qubes-templates-community-testing]\n'
++                b'enabled = 0\n'
++                b'gpgkey = file:///keys/community-testing\n'
++            )
++            repo_f.flush()
++            for repos, expected in (
++                    ([('repoid', 'qubes-templates-itl*'),
++                      ('disablerepo', '*-testing')],
++                     ['qubes-templates-itl']),
++                    ([('disablerepo', '*-testing'),
++                      ('repoid', 'qubes-templates-*')],
++                     ['qubes-templates-community', 'qubes-templates-itl']),
++                    ([('repoid', 'qubes-templates-itl'),
++                      ('enablerepo', 'qubes-templates-community')],
++                     ['qubes-templates-community', 'qubes-templates-itl']),
++                    ([('repoid', 'qubes-templates-itl'),
++                      ('enablerepo', '*-testing'),
++                      ('disablerepo', 'qubes-templates-community-testing')],
++                     ['qubes-templates-itl', 'qubes-templates-itl-testing']),
++                    ([('repoid', '')], []),
++                    ([('repoid', ''),
++                      ('enablerepo', 'qubes-templates-community')],
++                     ['qubes-templates-community']),
++            ):
++                with self.subTest(repos=repos):
++                    ret = qubesadmin.tools.qvm_template.get_keys_for_repos(
++                        [repo_f.name], '4.3', repos=repos)
++                    self.assertEqual(sorted(ret), expected)
++                    for name in expected:
++                        self.assertEqual(
++                            ret[name],
++                            '/keys/' + name[len('qubes-templates-'):])
++
      @mock.patch('os.rename')
      @mock.patch('os.makedirs')
      @mock.patch('subprocess.check_call')
 diff --git a/qubesadmin/tools/qvm_template.py b/qubesadmin/tools/qvm_template.py
-index 338eced..3967297 100644
+index 338eced..3bd2364 100644
 --- a/qubesadmin/tools/qvm_template.py
 +++ b/qubesadmin/tools/qvm_template.py
 @@ -623,6 +623,17 @@ def qrexec_repoquery(
@@ -179,11 +227,12 @@ index 338eced..3967297 100644
 +        default_keyring: typing.Optional[str] = None,
 +) -> typing.Dict[str, typing.Optional[str]]:
 +    """List gpg keys for enabled repositories only.
++
++    Honors each section's ``enabled`` flag (defaulting to enabled), then
++    ``--repoid`` (only matching repositories stay enabled), then
++    ``--enablerepo`` / ``--disablerepo`` in command line order.
  
 -    Returns a dict reponame -> key path
-+    Honors each section's ``enabled`` flag (defaulting to enabled) and applies
-+    ``--repoid`` / ``--enablerepo`` / ``--disablerepo`` options in order.
-+
 +    Returns a dict mapping enabled reponame -> key path (or default_keyring).
      """
 -    keys = {}
@@ -196,12 +245,6 @@ index 338eced..3967297 100644
 -            try:
 -                gpgkey_url = repo_config.get(repo, 'gpgkey')
 -            except configparser.NoOptionError:
--                continue
--            gpgkey_url = gpgkey_url.replace('$releasever', releasever)
--            # support only file:// urls
--            if gpgkey_url.startswith('file://'):
--                keys[repo] = gpgkey_url[len('file://'):]
--    return keys
 +            enabled_raw = repo_config.get(
 +                repo, 'enabled', fallback='1'
 +            ).strip().lower()
@@ -230,27 +273,31 @@ index 338eced..3967297 100644
 +        for pat in raw.split(',')
 +        if pat.strip()
 +    ]
-+    if repoids:
++    if any(op == 'repoid' for op, _ in repos):
 +        for info in repo_state.values():
 +            info['enabled'] = False
 +        for pat in repoids:
 +            for rname, info in repo_state.items():
 +                if fnmatch.fnmatch(rname, pat):
 +                    info['enabled'] = True
-+    else:
-+        for op, raw in repos:
-+            for pat in raw.split(','):
-+                pat = pat.strip()
-+                if not pat:
-+                    continue
-+                if op == 'enablerepo':
-+                    for rname, info in repo_state.items():
-+                        if fnmatch.fnmatch(rname, pat):
-+                            info['enabled'] = True
-+                elif op == 'disablerepo':
-+                    for rname, info in repo_state.items():
-+                        if fnmatch.fnmatch(rname, pat):
-+                            info['enabled'] = False
++    for op, raw in repos:
++        for pat in raw.split(','):
++            pat = pat.strip()
++            if not pat:
+                 continue
+-            gpgkey_url = gpgkey_url.replace('$releasever', releasever)
+-            # support only file:// urls
+-            if gpgkey_url.startswith('file://'):
+-                keys[repo] = gpgkey_url[len('file://'):]
+-    return keys
++            if op == 'enablerepo':
++                for rname, info in repo_state.items():
++                    if fnmatch.fnmatch(rname, pat):
++                        info['enabled'] = True
++            elif op == 'disablerepo':
++                for rname, info in repo_state.items():
++                    if fnmatch.fnmatch(rname, pat):
++                        info['enabled'] = False
 +
 +    return {
 +        rname: info['key']

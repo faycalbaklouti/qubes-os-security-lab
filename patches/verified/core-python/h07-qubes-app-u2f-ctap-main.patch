@@ -1,4 +1,4 @@
-From 166684138ca8d4a59e2cbe2e12a5a6c5608cc418 Mon Sep 17 00:00:00 2001
+From 1447009acfc9b06047b722f7ef4c37c05ec642a8 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 21:41:47 +0000
 Subject: [PATCH] Validate CTAP 2.1 ClientPIN requests, re-encode responses
@@ -11,7 +11,12 @@ Subject: [PATCH] Validate CTAP 2.1 ClientPIN requests, re-encode responses
 2. H07-CAND-02: Stop caching raw_ok bytes in CborResponseWrapper.from_bytes()
    so unknown CBOR keys from sys-usb are stripped and _modify_info()
    actually removes key 0x06 from serialized bytes; handle error
-   responses and missing key 0x06 in _modify_info().
+   responses and missing key 0x06 in _modify_info(). Rebuild
+   AttestationResponse and AssertionResponse from known fields only.
+   unsigned_extension_outputs is cleared only when the installed
+   python-fido2 has that field (2.0 and later), so MakeCredential
+   (security key registration) keeps working with python-fido2 1.1.x
+   and 1.2.x, which upstream still supports (fido2>=1.1.0).
 3. H07-CAND-03: Fix elif bug checking CTAP2_DISABLE_PATHS after
    CTAP1_DISABLE_PATHS, reject empty/short request & response buffers,
    decode non-UTF-8 APDU errors with replacement, and bounds-check
@@ -25,8 +30,8 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  qubesctap/client/qctap_proxy.py |   7 +-
  qubesctap/ctap1.py              |   2 +-
  qubesctap/ctap2.py              | 153 ++++++++++++++++++++++++++++++++
- qubesctap/protocol.py           | 106 ++++++++++++++++++++--
- 5 files changed, 267 insertions(+), 12 deletions(-)
+ qubesctap/protocol.py           | 110 +++++++++++++++++++++--
+ 5 files changed, 271 insertions(+), 12 deletions(-)
 
 diff --git a/qubesctap/client/hidemu.py b/qubesctap/client/hidemu.py
 index 5271066..8411e50 100644
@@ -273,7 +278,7 @@ index a622016..6e182a5 100644
          """
          Sends the Client PIN protocol request to the authenticator and
 diff --git a/qubesctap/protocol.py b/qubesctap/protocol.py
-index cf6012c..2973101 100644
+index cf6012c..2ab66bf 100644
 --- a/qubesctap/protocol.py
 +++ b/qubesctap/protocol.py
 @@ -159,12 +159,15 @@ class RequestWrapper(CommunicatWrapper, ABC):
@@ -302,7 +307,7 @@ index cf6012c..2973101 100644
          status = struct.unpack(">H", untrusted_data[-2:])[0]
          data = untrusted_data[:-2]
          if status != APDU.OK:
-@@ -364,13 +369,98 @@ class ApduRequestWrapper(RequestWrapper):
+@@ -364,13 +369,102 @@ class ApduRequestWrapper(RequestWrapper):
  
  
  
@@ -371,13 +376,17 @@ index cf6012c..2973101 100644
 +        for k, v in obj.att_stmt.items()
 +        if isinstance(k, str) and k in _ALLOWED_ATT_STMT_KEYS
 +    }
++    optional_fields: dict = {}
++    # unsigned_extension_outputs exists only in python-fido2 >= 2.0
++    if hasattr(obj, "unsigned_extension_outputs"):
++        optional_fields["unsigned_extension_outputs"] = {}
 +    return AttestationResponse(
 +        fmt=obj.fmt,
 +        auth_data=obj.auth_data,
 +        att_stmt=clean_stmt,
 +        ep_att=obj.ep_att,
 +        large_blob_key=obj.large_blob_key,
-+        unsigned_extension_outputs={},
++        **optional_fields,
 +    )
 +
 +
@@ -402,7 +411,7 @@ index cf6012c..2973101 100644
  
      def to_bytes(self) -> bytes:
          """
-@@ -378,9 +468,7 @@ class CborResponseWrapper(ResponseWrapper):
+@@ -378,9 +472,7 @@ class CborResponseWrapper(ResponseWrapper):
          at the beginning.
          """
          if self.is_ok:
@@ -413,7 +422,7 @@ index cf6012c..2973101 100644
  
          if isinstance(self.data, CtapError):
              return int_to_bytes(self.data.code)
-@@ -400,6 +488,8 @@ class CborResponseWrapper(ResponseWrapper):
+@@ -400,6 +492,8 @@ class CborResponseWrapper(ResponseWrapper):
  
      @staticmethod
      def from_bytes(untrusted_data: bytes, expected_type=None) -> "CborResponseWrapper":
@@ -422,7 +431,7 @@ index cf6012c..2973101 100644
          status, enc = untrusted_data[0], untrusted_data[1:]
          if status != 0x00:
              return CborResponseWrapper(CtapError(status))
-@@ -412,7 +502,11 @@ class CborResponseWrapper(ResponseWrapper):
+@@ -412,7 +506,11 @@ class CborResponseWrapper(ResponseWrapper):
                  and expected_type is not None \
                  and hasattr(expected_type, "from_dict"):
                  obj = expected_type.from_dict(decoded)

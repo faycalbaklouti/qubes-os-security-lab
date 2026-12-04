@@ -1,0 +1,1280 @@
+From c17499cfcd927c30cb76dfcf5bd91e742b5898d9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:43:47 +0000
+Subject: [PATCH 1/9] pipewire: add unit tests for the module
+
+Build qubes-pw-module.c into a test program with AddressSanitizer and
+UndefinedBehaviorSanitizer. libpipewire is real (main loop, data loop
+and context); the calls that need a PipeWire daemon are replaced with
+-Wl,--wrap, and libvchan and libqubesdb are mocked. The QubesDB mock
+follows the client library: qdb_read() queues a pending watch event,
+and qdb_read_watch() returns queued events first.
+
+Each test runs in its own process: make -C pipewire/tests check
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+(cherry picked from commit 13d2e50ac903f4a3c3b5dc9f0e4f2daa61ea568c)
+---
+ pipewire/tests/.gitignore             |   1 +
+ pipewire/tests/Makefile               |  29 ++
+ pipewire/tests/test-qubes-pw-module.c | 510 ++++++++++++++++++++++++++
+ 3 files changed, 540 insertions(+)
+ create mode 100644 pipewire/tests/.gitignore
+ create mode 100644 pipewire/tests/Makefile
+ create mode 100644 pipewire/tests/test-qubes-pw-module.c
+
+diff --git a/pipewire/tests/.gitignore b/pipewire/tests/.gitignore
+new file mode 100644
+index 0000000..389f5a6
+--- /dev/null
++++ b/pipewire/tests/.gitignore
+@@ -0,0 +1 @@
++/test-qubes-pw-module
+diff --git a/pipewire/tests/Makefile b/pipewire/tests/Makefile
+new file mode 100644
+index 0000000..7e73e40
+--- /dev/null
++++ b/pipewire/tests/Makefile
+@@ -0,0 +1,29 @@
++PKGS := libpipewire-0.3 vchan-xen
++SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
++WRAP := pw_impl_module_get_context pw_impl_module_update_properties \
++  pw_impl_module_add_listener pw_impl_module_destroy \
++  pw_impl_module_schedule_destroy pw_context_get_object pw_context_connect \
++  pw_core_disconnect pw_proxy_add_listener pw_stream_new \
++  pw_stream_add_listener pw_stream_destroy pw_stream_connect \
++  pw_stream_disconnect pw_stream_trigger_process pw_stream_is_driving \
++  pw_stream_update_params pw_stream_dequeue_buffer pw_stream_queue_buffer
++CFLAGS ?= -O1 -ggdb
++CFLAGS += $(shell pkg-config --cflags $(PKGS)) $(SANITIZE) \
++  -fno-strict-aliasing -fno-strict-overflow -fno-delete-null-pointer-checks \
++  -Wall -Wextra -Werror -Wno-missing-field-initializers -Wno-unused-parameter
++LDFLAGS += $(SANITIZE) $(foreach f,$(WRAP),-Wl,--wrap=$(f))
++LDLIBS += $(shell pkg-config --libs libpipewire-0.3)
++
++all: test-qubes-pw-module
++
++test-qubes-pw-module: test-qubes-pw-module.c ../qubes-pw-module.c Makefile
++	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
++
++check: test-qubes-pw-module
++	@status=0; for t in $$(./test-qubes-pw-module --list); do \
++	    ./test-qubes-pw-module $$t || status=1; done; exit $$status
++
++clean:
++	rm -f test-qubes-pw-module
++
++.PHONY: all check clean
+diff --git a/pipewire/tests/test-qubes-pw-module.c b/pipewire/tests/test-qubes-pw-module.c
+new file mode 100644
+index 0000000..366b3e7
+--- /dev/null
++++ b/pipewire/tests/test-qubes-pw-module.c
+@@ -0,0 +1,510 @@
++/*
++ * Unit tests for qubes-pw-module.c
++ *
++ * The module source is included directly. libpipewire is real (main loop,
++ * data loop and context); calls that would need a PipeWire daemon are
++ * replaced using -Wl,--wrap, and libvchan and libqubesdb are mocked.
++ *
++ * Run one test per process ("test-qubes-pw-module <name>"), so that a
++ * sanitizer abort fails only that test.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ */
++
++#include <poll.h>
++#include <sys/socket.h>
++
++#include "../qubes-pw-module.c"
++
++/* libvchan mock */
++
++static struct {
++    int server_init_calls;
++    int server_init_domid;
++    int open;
++    int buffer_space;
++    size_t sent;
++    uint8_t sink[1 << 16];
++} vchan_mock;
++
++libvchan_t *libvchan_server_init(int domain, int port, size_t read_min, size_t write_min)
++{
++    (void)port, (void)read_min, (void)write_min;
++    vchan_mock.server_init_calls++;
++    vchan_mock.server_init_domid = domain;
++    errno = ECONNREFUSED;
++    return NULL;
++}
++
++int libvchan_is_open(libvchan_t *ctrl) { (void)ctrl; return vchan_mock.open; }
++int libvchan_buffer_space(libvchan_t *ctrl) { (void)ctrl; return vchan_mock.buffer_space; }
++int libvchan_data_ready(libvchan_t *ctrl) { (void)ctrl; return 0; }
++int libvchan_wait(libvchan_t *ctrl) { (void)ctrl; return 0; }
++void libvchan_close(libvchan_t *ctrl) { (void)ctrl; }
++EVTCHN libvchan_fd_for_select(libvchan_t *ctrl) { (void)ctrl; return -1; }
++
++int libvchan_read(libvchan_t *ctrl, void *data, size_t size)
++{
++    (void)ctrl, (void)data, (void)size;
++    return 0;
++}
++
++int libvchan_recv(libvchan_t *ctrl, void *data, size_t size)
++{
++    (void)ctrl, (void)data, (void)size;
++    return 0;
++}
++
++int libvchan_send(libvchan_t *ctrl, const void *data, size_t size)
++{
++    (void)ctrl;
++    spa_assert_se(size <= sizeof(vchan_mock.sink));
++    memcpy(vchan_mock.sink, data, size);
++    vchan_mock.sent += size;
++    return (int)size;
++}
++
++/*
++ * libqubesdb mock, following the client library: qdb_read() queues a
++ * pending watch notification on watch_list (get_response()), and
++ * qdb_read_watch() returns a queued notification first, otherwise reads
++ * one from the socket.
++ */
++
++struct watch_entry {
++    struct watch_entry *next;
++    char *path;
++};
++
++struct qdb_handle {
++    int fd, peer;
++    const char *value;
++    bool watch_fails;
++    bool closed;
++    struct watch_entry *watch_list;
++    unsigned int watch_list_len;
++};
++
++static struct qdb_handle qdb_mock = { .fd = -1, .peer = -1 };
++
++static void qdb_queue_pending_watch(qdb_handle_t h)
++{
++    struct pollfd pfd = { .fd = h->fd, .events = POLLIN };
++    char c;
++
++    if (poll(&pfd, 1, 0) == 1 && read(h->fd, &c, 1) == 1) {
++        struct watch_entry *w = calloc(1, sizeof(*w));
++        spa_assert_se(w);
++        w->path = strdup(QUBES_AUDIOVM_QUBESDB_ENTRY);
++        w->next = h->watch_list;
++        h->watch_list = w;
++        h->watch_list_len++;
++    }
++}
++
++qdb_handle_t qdb_open(char *vmname)
++{
++    int fds[2];
++
++    (void)vmname;
++    spa_assert_se(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) == 0);
++    qdb_mock.fd = fds[0];
++    qdb_mock.peer = fds[1];
++    return &qdb_mock;
++}
++
++void qdb_close(qdb_handle_t h)
++{
++    while (h->watch_list) {
++        struct watch_entry *w = h->watch_list;
++        h->watch_list = w->next;
++        free(w->path);
++        free(w);
++    }
++    close(h->fd);
++    h->fd = -1;
++    h->closed = true;
++}
++
++char *qdb_read(qdb_handle_t h, char *path, unsigned int *value_len)
++{
++    spa_assert_se(strcmp(path, QUBES_AUDIOVM_QUBESDB_ENTRY) == 0);
++    qdb_queue_pending_watch(h);
++    if (h->value == NULL) {
++        errno = ENOENT;
++        return NULL;
++    }
++    if (value_len)
++        *value_len = (unsigned int)strlen(h->value);
++    return strdup(h->value);
++}
++
++int qdb_watch(qdb_handle_t h, char *path)
++{
++    spa_assert_se(strcmp(path, QUBES_AUDIOVM_QUBESDB_ENTRY) == 0);
++    if (h->watch_fails) {
++        errno = EIO;
++        return 0;
++    }
++    return 1;
++}
++
++int qdb_watch_fd(qdb_handle_t h)
++{
++    return h->fd;
++}
++
++char *qdb_read_watch(qdb_handle_t h)
++{
++    char c;
++    ssize_t len;
++
++    if (h->watch_list) {
++        struct watch_entry *w = h->watch_list;
++        char *path = w->path;
++        h->watch_list = w->next;
++        h->watch_list_len--;
++        free(w);
++        return path;
++    }
++    len = read(h->fd, &c, 1);
++    if (len != 1) {
++        if (len == 0)
++            errno = EPIPE;
++        return NULL;
++    }
++    return strdup(QUBES_AUDIOVM_QUBESDB_ENTRY);
++}
++
++static void qdb_send_watch_event(void)
++{
++    /* the module may already have closed its end */
++    (void)send(qdb_mock.peer, "w", 1, MSG_NOSIGNAL);
++}
++
++/* PipeWire calls that need a daemon */
++
++static struct pw_main_loop *test_main_loop;
++static struct pw_context *test_context;
++static int test_module;
++static struct spa_hook_list module_hooks, core_hooks, core_proxy_hooks;
++static struct spa_interface test_core;
++
++struct test_stream {
++    struct spa_hook_list hooks;
++    struct pw_buffer *buffer;
++    int queued;
++};
++
++struct pw_context *__wrap_pw_impl_module_get_context(struct pw_impl_module *module)
++{
++    (void)module;
++    return test_context;
++}
++
++int __wrap_pw_impl_module_update_properties(struct pw_impl_module *module,
++                                            const struct spa_dict *dict)
++{
++    (void)module, (void)dict;
++    return 0;
++}
++
++void __wrap_pw_impl_module_add_listener(struct pw_impl_module *module,
++                                        struct spa_hook *listener,
++                                        const struct pw_impl_module_events *events,
++                                        void *data)
++{
++    (void)module;
++    spa_hook_list_append(&module_hooks, listener, events, data);
++}
++
++static void unload_test_module(void)
++{
++    spa_hook_list_call(&module_hooks, struct pw_impl_module_events, destroy, 0);
++}
++
++void __wrap_pw_impl_module_destroy(struct pw_impl_module *module)
++{
++    (void)module;
++    unload_test_module();
++}
++
++void __wrap_pw_impl_module_schedule_destroy(struct pw_impl_module *module)
++{
++    (void)module;
++    unload_test_module();
++}
++
++void *__wrap_pw_context_get_object(struct pw_context *context, const char *type)
++{
++    (void)context;
++    return strcmp(type, PW_TYPE_INTERFACE_Core) == 0 ? &test_core : NULL;
++}
++
++struct pw_core *__wrap_pw_context_connect(struct pw_context *context,
++                                          struct pw_properties *properties,
++                                          size_t user_data_size)
++{
++    (void)context, (void)user_data_size;
++    pw_properties_free(properties);
++    errno = ECONNREFUSED;
++    return NULL;
++}
++
++int __wrap_pw_core_disconnect(struct pw_core *core)
++{
++    (void)core;
++    return 0;
++}
++
++void __wrap_pw_proxy_add_listener(struct pw_proxy *proxy,
++                                  struct spa_hook *listener,
++                                  const struct pw_proxy_events *events,
++                                  void *data)
++{
++    (void)proxy;
++    spa_hook_list_append(&core_proxy_hooks, listener, events, data);
++}
++
++static int test_core_add_listener(void *object, struct spa_hook *listener,
++                                  const struct pw_core_events *events, void *data)
++{
++    (void)object;
++    spa_hook_list_append(&core_hooks, listener, events, data);
++    return 0;
++}
++
++static const struct pw_core_methods test_core_methods = {
++    .version = PW_VERSION_CORE_METHODS,
++    .add_listener = test_core_add_listener,
++};
++
++struct pw_stream *__wrap_pw_stream_new(struct pw_core *core, const char *name,
++                                       struct pw_properties *props)
++{
++    struct test_stream *s = calloc(1, sizeof(*s));
++
++    (void)core, (void)name;
++    spa_assert_se(s);
++    spa_hook_list_init(&s->hooks);
++    pw_properties_free(props);
++    return (struct pw_stream *)s;
++}
++
++void __wrap_pw_stream_add_listener(struct pw_stream *stream, struct spa_hook *listener,
++                                   const struct pw_stream_events *events, void *data)
++{
++    spa_hook_list_append(&((struct test_stream *)stream)->hooks, listener, events, data);
++}
++
++void __wrap_pw_stream_destroy(struct pw_stream *stream)
++{
++    struct test_stream *s = (struct test_stream *)stream;
++
++    spa_hook_list_call(&s->hooks, struct pw_stream_events, destroy, 0);
++    free(s);
++}
++
++int __wrap_pw_stream_connect(struct pw_stream *stream, enum spa_direction direction,
++                             uint32_t target_id, enum pw_stream_flags flags,
++                             const struct spa_pod **params, uint32_t n_params)
++{
++    (void)stream, (void)direction, (void)target_id, (void)flags, (void)params, (void)n_params;
++    return 0;
++}
++
++int __wrap_pw_stream_disconnect(struct pw_stream *stream) { (void)stream; return 0; }
++int __wrap_pw_stream_trigger_process(struct pw_stream *stream) { (void)stream; return 0; }
++bool __wrap_pw_stream_is_driving(struct pw_stream *stream) { (void)stream; return false; }
++
++int __wrap_pw_stream_update_params(struct pw_stream *stream, const struct spa_pod **params,
++                                   uint32_t n_params)
++{
++    (void)stream, (void)params, (void)n_params;
++    return 0;
++}
++
++struct pw_buffer *__wrap_pw_stream_dequeue_buffer(struct pw_stream *stream)
++{
++    return ((struct test_stream *)stream)->buffer;
++}
++
++int __wrap_pw_stream_queue_buffer(struct pw_stream *stream, struct pw_buffer *buffer)
++{
++    struct test_stream *s = (struct test_stream *)stream;
++
++    spa_assert_se(buffer == s->buffer);
++    s->queued++;
++    return 0;
++}
++
++/* helpers */
++
++static int failures;
++
++#define CHECK(cond) do { \
++    if (!(cond)) { \
++        fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #cond); \
++        failures++; \
++    } \
++} while (0)
++
++static void iterate_main_loop(void)
++{
++    struct pw_loop *loop = pw_main_loop_get_loop(test_main_loop);
++
++    for (int i = 0; i < 4; i++) {
++        pw_loop_enter(loop);
++        pw_loop_iterate(loop, 0);
++        pw_loop_leave(loop);
++    }
++}
++
++static int init_module(const char *args)
++{
++    return pipewire__module_init((struct pw_impl_module *)&test_module, args);
++}
++
++struct playback_test {
++    struct impl *impl;
++    struct qubes_stream *stream;
++    struct test_stream *pw_stream;
++    struct pw_buffer pw_buffer;
++    struct spa_buffer buffer;
++    struct spa_data data;
++    struct spa_chunk chunk;
++    void *memory;
++};
++
++/* Run playback_stream_process() on one buffer of maxsize bytes */
++static void run_playback(struct playback_test *t, uint32_t maxsize, bool with_memory,
++                         uint32_t offset, uint32_t size)
++{
++    memset(t, 0, sizeof(*t));
++    t->impl = calloc(1, sizeof(*t->impl));
++    spa_assert_se(t->impl);
++    for (int i = 0; i < 2; i++) {
++        t->impl->stream[i].impl = t->impl;
++        t->impl->stream[i].direction = i;
++    }
++    t->stream = &t->impl->stream[PW_DIRECTION_INPUT];
++    t->stream->vchan = (libvchan_t *)&vchan_mock;
++    t->stream->stream = __wrap_pw_stream_new(NULL, "test", NULL);
++    t->pw_stream = (struct test_stream *)t->stream->stream;
++    if (with_memory) {
++        t->memory = malloc(maxsize);
++        spa_assert_se(t->memory);
++        memset(t->memory, 0x5a, maxsize);
++    }
++    t->chunk.offset = offset;
++    t->chunk.size = size;
++    t->data.data = t->memory;
++    t->data.maxsize = maxsize;
++    t->data.chunk = &t->chunk;
++    t->buffer.n_datas = 1;
++    t->buffer.datas = &t->data;
++    t->pw_buffer.buffer = &t->buffer;
++    t->pw_stream->buffer = &t->pw_buffer;
++
++    playback_stream_process(t->stream);
++}
++
++static void free_playback(struct playback_test *t)
++{
++    free(t->memory);
++    free(t->pw_stream);
++    free(t->impl);
++}
++
++/* tests */
++
++static void test_init_from_qubesdb(void)
++{
++    qdb_mock.value = "6";
++    init_module("");
++    CHECK(vchan_mock.server_init_calls > 0);
++    CHECK(vchan_mock.server_init_domid == 6);
++}
++
++static void test_qubesdb_event_changes_domid(void)
++{
++    CHECK(init_module("") == 0);
++    CHECK(vchan_mock.server_init_calls == 0);
++
++    qdb_mock.value = "7";
++    qdb_send_watch_event();
++    iterate_main_loop();
++    CHECK(vchan_mock.server_init_calls > 0);
++    CHECK(vchan_mock.server_init_domid == 7);
++
++    unload_test_module();
++}
++
++static void test_playback_writes_chunk(void)
++{
++    struct playback_test t;
++
++    vchan_mock.open = 1;
++    vchan_mock.buffer_space = 65536;
++    run_playback(&t, 4096, true, 0, 1024);
++    CHECK(vchan_mock.sent == 1024);
++    CHECK(t.pw_stream->queued == 1);
++    free_playback(&t);
++}
++
++/* end of tests */
++
++struct test {
++    const char *name;
++    void (*func)(void);
++};
++
++#define TEST(name) { #name, test_##name }
++
++static const struct test tests[] = {
++    TEST(init_from_qubesdb),
++    TEST(qubesdb_event_changes_domid),
++    TEST(playback_writes_chunk),
++    /* end of test list */
++};
++
++int main(int argc, char **argv)
++{
++    const struct test *test = NULL;
++
++    if (argc == 2 && strcmp(argv[1], "--list") == 0) {
++        for (size_t i = 0; i < SPA_N_ELEMENTS(tests); i++)
++            printf("%s\n", tests[i].name);
++        return 0;
++    }
++    for (size_t i = 0; argc == 2 && i < SPA_N_ELEMENTS(tests); i++)
++        if (strcmp(argv[1], tests[i].name) == 0)
++            test = &tests[i];
++    if (test == NULL) {
++        fprintf(stderr, "usage: %s --list | <test>\n", argv[0]);
++        return 2;
++    }
++
++    pw_init(NULL, NULL);
++    spa_hook_list_init(&module_hooks);
++    spa_hook_list_init(&core_hooks);
++    spa_hook_list_init(&core_proxy_hooks);
++    test_core = SPA_INTERFACE_INIT(PW_TYPE_INTERFACE_Core, PW_VERSION_CORE,
++                                   &test_core_methods, NULL);
++    test_main_loop = pw_main_loop_new(NULL);
++    spa_assert_se(test_main_loop);
++    test_context = pw_context_new(pw_main_loop_get_loop(test_main_loop),
++                                  pw_properties_new(PW_KEY_CONFIG_NAME, "null", NULL), 0);
++    spa_assert_se(test_context);
++
++    test->func();
++
++    pw_context_destroy(test_context);
++    pw_main_loop_destroy(test_main_loop);
++    pw_deinit();
++    printf("%s: %s\n", test->name, failures ? "FAIL" : "PASS");
++    return failures ? 1 : 0;
++}
+-- 
+2.43.0
+
+
+From 328fd9b7d7cc66db2789296c12d99e541a418ab5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:43:49 +0000
+Subject: [PATCH 2/9] pipewire: reject numbers that do not start with a digit
+
+parse_number() uses strtoull(), which accepts an empty string (as 0),
+leading whitespace and a sign. An empty /qubes-audio-domain-xid entry
+or module property was therefore parsed as domain ID 0 (dom0).
+
+Require the first character to be a digit.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+(cherry picked from commit 73c494b90216d8605d101d5a71e1e56fd1ad82bc)
+---
+ pipewire/qubes-pw-module.c            |  5 +++++
+ pipewire/tests/test-qubes-pw-module.c | 16 ++++++++++++++++
+ 2 files changed, 21 insertions(+)
+
+diff --git a/pipewire/qubes-pw-module.c b/pipewire/qubes-pw-module.c
+index a8393b5..480f35e 100644
+--- a/pipewire/qubes-pw-module.c
++++ b/pipewire/qubes-pw-module.c
+@@ -175,6 +175,11 @@ static int parse_number(const char *const str,
+ {
+     char *endptr = (void *)1;
+     errno = *res = 0;
++    /* strtoull() accepts "", leading whitespace and a sign */
++    if (str[0] < '0' || str[0] > '9') {
++        pw_log_error("Invalid %s \"%s\": not a number", msg, str);
++        return -EINVAL;
++    }
+     unsigned long long value = strtoull(str, &endptr, 0);
+     if (errno) {
+         int i = errno;
+diff --git a/pipewire/tests/test-qubes-pw-module.c b/pipewire/tests/test-qubes-pw-module.c
+index 366b3e7..febb51d 100644
+--- a/pipewire/tests/test-qubes-pw-module.c
++++ b/pipewire/tests/test-qubes-pw-module.c
+@@ -455,6 +455,21 @@ static void test_playback_writes_chunk(void)
+     free_playback(&t);
+ }
+ 
++static void test_parse_number_rejects_non_numbers(void)
++{
++    static const char *const bad[] = { "", " 5", "+5", "-1", "-0", "x5", "5x" };
++    size_t value;
++
++    for (size_t i = 0; i < SPA_N_ELEMENTS(bad); i++) {
++        value = 42;
++        CHECK(parse_number(bad[i], INT_MAX / 2, &value, "test") < 0);
++        CHECK(value == 0);
++    }
++    CHECK(parse_number("0", INT_MAX / 2, &value, "test") == 0 && value == 0);
++    CHECK(parse_number("5", INT_MAX / 2, &value, "test") == 0 && value == 5);
++    CHECK(parse_number("0x10", INT_MAX / 2, &value, "test") == 0 && value == 16);
++}
++
+ /* end of tests */
+ 
+ struct test {
+@@ -468,6 +483,7 @@ static const struct test tests[] = {
+     TEST(init_from_qubesdb),
+     TEST(qubesdb_event_changes_domid),
+     TEST(playback_writes_chunk),
++    TEST(parse_number_rejects_non_numbers),
+     /* end of test list */
+ };
+ 
+-- 
+2.43.0
+
+
+From e3aacf7e02f938f6bc4ad411675ac55bd0c17f9b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:43:51 +0000
+Subject: [PATCH 3/9] pipewire: return the parse error from get_domid_from_*()
+
+When parse_number() failed, get_domid_from_props() and
+get_domid_from_qdb() returned -errno. parse_number() reports its
+errors in the return value and leaves errno at 0 for trailing junk and
+out-of-range values, so an invalid AudioVM domain ID such as "12abc"
+became domain ID 0 (dom0).
+
+Return parse_number()'s error instead. Also return -ENOENT rather than
+-EINVAL when the module property is not set, so that callers can tell
+a missing property from an invalid one.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+(cherry picked from commit 20025ad1514251617e1c80fa03af325a71e95be3)
+---
+ pipewire/qubes-pw-module.c            | 10 ++++----
+ pipewire/tests/test-qubes-pw-module.c | 34 +++++++++++++++++++++++++++
+ 2 files changed, 39 insertions(+), 5 deletions(-)
+
+diff --git a/pipewire/qubes-pw-module.c b/pipewire/qubes-pw-module.c
+index 480f35e..922caf1 100644
+--- a/pipewire/qubes-pw-module.c
++++ b/pipewire/qubes-pw-module.c
+@@ -365,13 +365,14 @@ struct impl {
+ 
+ int get_domid_from_props(struct pw_properties *props) {
+     size_t domid;
++    int res;
+     const char *peer_domain_prop = NULL;
+     if ((peer_domain_prop = pw_properties_get(props, QUBES_AUDIOVM_PW_KEY)) == NULL) {
+-        return -EINVAL;
++        return -ENOENT;
+     }
+-    if (parse_number(peer_domain_prop, INT_MAX / 2, &domid, "domain ID")) {
++    if ((res = parse_number(peer_domain_prop, INT_MAX / 2, &domid, "domain ID")) != 0) {
+         pw_log_debug("Cannot parse domid");
+-        return -errno;
++        return res;
+     }
+     return domid;
+ }
+@@ -382,9 +383,8 @@ int get_domid_from_qdb(qdb_handle_t qdb) {
+     char *qdb_entry = qdb_read(qdb, QUBES_AUDIOVM_QUBESDB_ENTRY, NULL);
+ 
+     if (qdb_entry != NULL) {
+-        if (parse_number(qdb_entry, INT_MAX / 2, &domid, "domain ID")) {
++        if ((res = parse_number(qdb_entry, INT_MAX / 2, &domid, "domain ID")) != 0) {
+             pw_log_error("Cannot parse domid");
+-            res = -errno;
+         } else {
+             res = (int)domid;
+         }
+diff --git a/pipewire/tests/test-qubes-pw-module.c b/pipewire/tests/test-qubes-pw-module.c
+index febb51d..15930f3 100644
+--- a/pipewire/tests/test-qubes-pw-module.c
++++ b/pipewire/tests/test-qubes-pw-module.c
+@@ -470,6 +470,38 @@ static void test_parse_number_rejects_non_numbers(void)
+     CHECK(parse_number("0x10", INT_MAX / 2, &value, "test") == 0 && value == 16);
+ }
+ 
++static void test_domid_from_props(void)
++{
++    static const char *const bad[] = { "", "12abc", "none", "-1", "1073741824" };
++    struct pw_properties *props = pw_properties_new(NULL, NULL);
++
++    spa_assert_se(props);
++    CHECK(get_domid_from_props(props) == -ENOENT);
++    for (size_t i = 0; i < SPA_N_ELEMENTS(bad); i++) {
++        pw_properties_set(props, QUBES_AUDIOVM_PW_KEY, bad[i]);
++        CHECK(get_domid_from_props(props) < 0);
++    }
++    pw_properties_set(props, QUBES_AUDIOVM_PW_KEY, "5");
++    CHECK(get_domid_from_props(props) == 5);
++    pw_properties_free(props);
++}
++
++static void test_domid_from_qubesdb(void)
++{
++    static const char *const bad[] = { "", "abc", "12abc", "-1", "1073741824" };
++    qdb_handle_t qdb = qdb_open(NULL);
++
++    qdb_mock.value = NULL;
++    CHECK(get_domid_from_qdb(qdb) == -ENOENT);
++    for (size_t i = 0; i < SPA_N_ELEMENTS(bad); i++) {
++        qdb_mock.value = bad[i];
++        CHECK(get_domid_from_qdb(qdb) < 0);
++    }
++    qdb_mock.value = "7";
++    CHECK(get_domid_from_qdb(qdb) == 7);
++    qdb_close(qdb);
++}
++
+ /* end of tests */
+ 
+ struct test {
+@@ -484,6 +516,8 @@ static const struct test tests[] = {
+     TEST(qubesdb_event_changes_domid),
+     TEST(playback_writes_chunk),
+     TEST(parse_number_rejects_non_numbers),
++    TEST(domid_from_props),
++    TEST(domid_from_qubesdb),
+     /* end of test list */
+ };
+ 
+-- 
+2.43.0
+
+
+From a85e190b8085f6c97ecec9d2e2347e4c3076196c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:43:52 +0000
+Subject: [PATCH 4/9] pipewire: use the AudioVM domain ID given as module
+ property
+
+When org.qubes-os.audio-domain-xid was set, pipewire__module_init()
+skipped QubesDB but never stored the value, so impl->domid stayed 0
+and the vchans were created for dom0 instead of the configured AudioVM.
+
+Use the property value when it is valid, read QubesDB only when the
+property is not set, and fail to load the module when it is invalid.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+(cherry picked from commit be5a8a2a5771a9aebf7d9b6c411d6c27a0f25a92)
+---
+ pipewire/qubes-pw-module.c            | 11 ++++++++---
+ pipewire/tests/test-qubes-pw-module.c | 17 +++++++++++++++++
+ 2 files changed, 25 insertions(+), 3 deletions(-)
+
+diff --git a/pipewire/qubes-pw-module.c b/pipewire/qubes-pw-module.c
+index 922caf1..c2746c2 100644
+--- a/pipewire/qubes-pw-module.c
++++ b/pipewire/qubes-pw-module.c
+@@ -1798,9 +1798,11 @@ int pipewire__module_init(struct pw_impl_module *module, const char *args)
+ 
+     {
+         int domid_from_props = get_domid_from_props(props);
+-        // If domid is not specified from pipewire module context,
+-        // then start the qubesdb watcher
+-        if (domid_from_props<0) {
++        if (domid_from_props >= 0) {
++            impl->domid = domid_from_props;
++        } else if (domid_from_props == -ENOENT) {
++            // If domid is not specified from pipewire module context,
++            // then start the qubesdb watcher
+             qdb_handle_t qdb = qdb_open(NULL);
+             if (!qdb) {
+                 res = -errno;
+@@ -1814,6 +1816,9 @@ int pipewire__module_init(struct pw_impl_module *module, const char *args)
+                 goto error;
+             }
+             impl->domid = get_domid_from_qdb(impl->qdb);
++        } else {
++            res = domid_from_props;
++            goto error;
+         }
+     }
+ 
+diff --git a/pipewire/tests/test-qubes-pw-module.c b/pipewire/tests/test-qubes-pw-module.c
+index 15930f3..1b3b2d3 100644
+--- a/pipewire/tests/test-qubes-pw-module.c
++++ b/pipewire/tests/test-qubes-pw-module.c
+@@ -502,6 +502,21 @@ static void test_domid_from_qubesdb(void)
+     qdb_close(qdb);
+ }
+ 
++static void test_init_uses_domid_property(void)
++{
++    qdb_mock.value = "6";
++    init_module("{ " QUBES_AUDIOVM_PW_KEY " = 5 }");
++    CHECK(vchan_mock.server_init_calls > 0);
++    CHECK(vchan_mock.server_init_domid == 5);
++}
++
++static void test_init_rejects_invalid_domid_property(void)
++{
++    qdb_mock.value = "6";
++    CHECK(init_module("{ " QUBES_AUDIOVM_PW_KEY " = 12abc }") == -EINVAL);
++    CHECK(vchan_mock.server_init_calls == 0);
++}
++
+ /* end of tests */
+ 
+ struct test {
+@@ -518,6 +533,8 @@ static const struct test tests[] = {
+     TEST(parse_number_rejects_non_numbers),
+     TEST(domid_from_props),
+     TEST(domid_from_qubesdb),
++    TEST(init_uses_domid_property),
++    TEST(init_rejects_invalid_domid_property),
+     /* end of test list */
+ };
+ 
+-- 
+2.43.0
+
+
+From 4f55d63d0829e43a844e1b4a3e42349f27ecbc0f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:43:54 +0000
+Subject: [PATCH 5/9] pipewire: fix the error code when the QubesDB watch fails
+
+"(res = add_qdb_cb(...) != 0)" assigned the result of the comparison,
+so pipewire__module_init() returned 1 instead of the negative error
+code when the QubesDB watch could not be set up.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+(cherry picked from commit ad1ce60de4f247f7b5f73cece6f6f9e96ecfc610)
+---
+ pipewire/qubes-pw-module.c            | 2 +-
+ pipewire/tests/test-qubes-pw-module.c | 7 +++++++
+ 2 files changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/pipewire/qubes-pw-module.c b/pipewire/qubes-pw-module.c
+index c2746c2..bc94866 100644
+--- a/pipewire/qubes-pw-module.c
++++ b/pipewire/qubes-pw-module.c
+@@ -1810,7 +1810,7 @@ int pipewire__module_init(struct pw_impl_module *module, const char *args)
+                 goto error;
+             }
+             impl->qdb = qdb;
+-            if ((res = add_qdb_cb(impl->main_loop, impl) != 0)) {
++            if ((res = add_qdb_cb(impl->main_loop, impl)) != 0) {
+                 errno = -res;
+                 pw_log_error("can't create qubesdb watcher: %m");
+                 goto error;
+diff --git a/pipewire/tests/test-qubes-pw-module.c b/pipewire/tests/test-qubes-pw-module.c
+index 1b3b2d3..ffe2c6f 100644
+--- a/pipewire/tests/test-qubes-pw-module.c
++++ b/pipewire/tests/test-qubes-pw-module.c
+@@ -517,6 +517,12 @@ static void test_init_rejects_invalid_domid_property(void)
+     CHECK(vchan_mock.server_init_calls == 0);
+ }
+ 
++static void test_init_reports_qubesdb_watch_error(void)
++{
++    qdb_mock.watch_fails = true;
++    CHECK(init_module("") == -EIO);
++}
++
+ /* end of tests */
+ 
+ struct test {
+@@ -535,6 +541,7 @@ static const struct test tests[] = {
+     TEST(domid_from_qubesdb),
+     TEST(init_uses_domid_property),
+     TEST(init_rejects_invalid_domid_property),
++    TEST(init_reports_qubesdb_watch_error),
+     /* end of test list */
+ };
+ 
+-- 
+2.43.0
+
+
+From 2e3a3ff71074508b38bf1f4ad2a245a7c184f749 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:43:56 +0000
+Subject: [PATCH 6/9] pipewire: stop watching QubesDB when freeing the module
+
+impl_decref() freed struct impl without removing qdb_watch_source,
+which is embedded in it, from the main loop, and without closing the
+QubesDB connection. A QubesDB watch event after the module was
+unloaded, or after module initialization failed once the watch was set
+up, made the main loop call qdb_cb() with the freed memory
+(heap-use-after-free).
+
+Remove the source and close the QubesDB handle before freeing. Clear
+qdb_watch_source.loop if adding the source fails, so it is only
+removed when it was added.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+(cherry picked from commit bbb52cc92d38abd99cbe9c019c0ada255a1224ea)
+---
+ pipewire/qubes-pw-module.c            |  9 ++++++++-
+ pipewire/tests/test-qubes-pw-module.c | 21 +++++++++++++++++++++
+ 2 files changed, 29 insertions(+), 1 deletion(-)
+
+diff --git a/pipewire/qubes-pw-module.c b/pipewire/qubes-pw-module.c
+index bc94866..3e07288 100644
+--- a/pipewire/qubes-pw-module.c
++++ b/pipewire/qubes-pw-module.c
+@@ -779,6 +779,10 @@ static void impl_decref(struct impl *impl)
+         pw_stream_destroy(impl->stream[PW_DIRECTION_INPUT].stream);
+     else
+         stream_destroy(&impl->stream[PW_DIRECTION_INPUT]);
++    if (impl->qdb_watch_source.loop != NULL)
++        spa_loop_remove_source(impl->qdb_watch_source.loop, &impl->qdb_watch_source);
++    if (impl->qdb != NULL)
++        qdb_close(impl->qdb);
+     if (impl->core != NULL) {
+         spa_hook_remove(&impl->core_proxy_listener);
+         spa_hook_remove(&impl->core_listener);
+@@ -995,7 +999,10 @@ static int add_qdb_cb(struct spa_loop *loop, struct impl *impl)
+     impl->qdb_watch_source.fd = qdb_fd;
+     impl->qdb_watch_source.func = qdb_cb;
+ 
+-    return spa_loop_add_source(loop, &impl->qdb_watch_source);
++    int res = spa_loop_add_source(loop, &impl->qdb_watch_source);
++    if (res < 0)
++        impl->qdb_watch_source.loop = NULL;
++    return res;
+ }
+ 
+ /**
+diff --git a/pipewire/tests/test-qubes-pw-module.c b/pipewire/tests/test-qubes-pw-module.c
+index ffe2c6f..b8f1d76 100644
+--- a/pipewire/tests/test-qubes-pw-module.c
++++ b/pipewire/tests/test-qubes-pw-module.c
+@@ -523,6 +523,25 @@ static void test_init_reports_qubesdb_watch_error(void)
+     CHECK(init_module("") == -EIO);
+ }
+ 
++static void test_qubesdb_event_after_failed_init(void)
++{
++    /* the watch is set up, then creating the vchan fails */
++    qdb_mock.value = "6";
++    CHECK(init_module("") == -EPROTO);
++    qdb_send_watch_event();
++    iterate_main_loop();
++    CHECK(qdb_mock.closed);
++}
++
++static void test_qubesdb_event_after_unload(void)
++{
++    CHECK(init_module("") == 0);
++    unload_test_module();
++    qdb_send_watch_event();
++    iterate_main_loop();
++    CHECK(qdb_mock.closed);
++}
++
+ /* end of tests */
+ 
+ struct test {
+@@ -542,6 +561,8 @@ static const struct test tests[] = {
+     TEST(init_uses_domid_property),
+     TEST(init_rejects_invalid_domid_property),
+     TEST(init_reports_qubesdb_watch_error),
++    TEST(qubesdb_event_after_failed_init),
++    TEST(qubesdb_event_after_unload),
+     /* end of test list */
+ };
+ 
+-- 
+2.43.0
+
+
+From 426c47599df7210007dbeddc7fa4bd016e0ea03c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:43:58 +0000
+Subject: [PATCH 7/9] pipewire: consume QubesDB watch events
+
+qdb_cb() never called qdb_read_watch(). The pending event was read by
+the next qdb_read() instead, which stores watch events it finds before
+the reply in a list in the QubesDB handle. Nothing removed them, so the
+list grew by one entry for every watch event.
+
+Read the event with qdb_read_watch() first. qdb_cb() only runs when the
+watch socket is readable, so this does not block.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+(cherry picked from commit adf221e893e3a011322308aa1f4a42b3d21699a7)
+---
+ pipewire/qubes-pw-module.c            |  3 +++
+ pipewire/tests/test-qubes-pw-module.c | 12 ++++++++++++
+ 2 files changed, 15 insertions(+)
+
+diff --git a/pipewire/qubes-pw-module.c b/pipewire/qubes-pw-module.c
+index 3e07288..8cccde3 100644
+--- a/pipewire/qubes-pw-module.c
++++ b/pipewire/qubes-pw-module.c
+@@ -960,6 +960,9 @@ static void qdb_cb(struct spa_source *source)
+ 
+     pw_log_debug("Received event from QubesDB");
+ 
++    /* Consume the event, otherwise qdb_read() queues it in the handle */
++    free(qdb_read_watch(impl->qdb));
++
+     domid = get_domid_from_qdb(impl->qdb);
+ 
+     if (domid != impl->domid) {
+diff --git a/pipewire/tests/test-qubes-pw-module.c b/pipewire/tests/test-qubes-pw-module.c
+index b8f1d76..a117d6d 100644
+--- a/pipewire/tests/test-qubes-pw-module.c
++++ b/pipewire/tests/test-qubes-pw-module.c
+@@ -542,6 +542,17 @@ static void test_qubesdb_event_after_unload(void)
+     CHECK(qdb_mock.closed);
+ }
+ 
++static void test_qubesdb_events_are_consumed(void)
++{
++    CHECK(init_module("") == 0);
++    for (int i = 0; i < 5; i++) {
++        qdb_send_watch_event();
++        iterate_main_loop();
++    }
++    CHECK(qdb_mock.watch_list_len == 0);
++    unload_test_module();
++}
++
+ /* end of tests */
+ 
+ struct test {
+@@ -563,6 +574,7 @@ static const struct test tests[] = {
+     TEST(init_reports_qubesdb_watch_error),
+     TEST(qubesdb_event_after_failed_init),
+     TEST(qubesdb_event_after_unload),
++    TEST(qubesdb_events_are_consumed),
+     /* end of test list */
+ };
+ 
+-- 
+2.43.0
+
+
+From e2893bf85b7d3e42ff3b26963b2c2eef73fdc925 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:43:59 +0000
+Subject: [PATCH 8/9] pipewire: return the playback buffer when the vchan fails
+
+playback_stream_process() returned without queuing the dequeued buffer
+back when libvchan_buffer_space() failed, so each failure lost one of
+the stream's buffers.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+(cherry picked from commit e1711577f7170c35b01048f13f4076ab089238e7)
+---
+ pipewire/qubes-pw-module.c            |  3 ++-
+ pipewire/tests/test-qubes-pw-module.c | 13 +++++++++++++
+ 2 files changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/pipewire/qubes-pw-module.c b/pipewire/qubes-pw-module.c
+index 8cccde3..06a4cf5 100644
+--- a/pipewire/qubes-pw-module.c
++++ b/pipewire/qubes-pw-module.c
+@@ -1311,7 +1311,7 @@ static void playback_stream_process(void *d)
+ 
+     if (ready < 0) {
+         pw_log_error("Negative return value from libvchan_buffer_space()");
+-        return;
++        goto done;
+     }
+ 
+     update_rate(&stream->rm, (uint32_t)ready, pw_stream_is_driving(stream->stream), stream->direction);
+@@ -1328,6 +1328,7 @@ static void playback_stream_process(void *d)
+         if (libvchan_send(stream->vchan, data, size) != (int)size)
+             pw_log_error("vchan error: %m");
+     }
++done:
+     pw_stream_queue_buffer(stream->stream, buf);
+ }
+ 
+diff --git a/pipewire/tests/test-qubes-pw-module.c b/pipewire/tests/test-qubes-pw-module.c
+index a117d6d..80e84c3 100644
+--- a/pipewire/tests/test-qubes-pw-module.c
++++ b/pipewire/tests/test-qubes-pw-module.c
+@@ -553,6 +553,18 @@ static void test_qubesdb_events_are_consumed(void)
+     unload_test_module();
+ }
+ 
++static void test_playback_requeues_buffer_on_vchan_error(void)
++{
++    struct playback_test t;
++
++    vchan_mock.open = 1;
++    vchan_mock.buffer_space = -1;
++    run_playback(&t, 4096, true, 0, 1024);
++    CHECK(vchan_mock.sent == 0);
++    CHECK(t.pw_stream->queued == 1);
++    free_playback(&t);
++}
++
+ /* end of tests */
+ 
+ struct test {
+@@ -575,6 +587,7 @@ static const struct test tests[] = {
+     TEST(qubesdb_event_after_failed_init),
+     TEST(qubesdb_event_after_unload),
+     TEST(qubesdb_events_are_consumed),
++    TEST(playback_requeues_buffer_on_vchan_error),
+     /* end of test list */
+ };
+ 
+-- 
+2.43.0
+
+
+From ee1145cd89ab9b16a0f3dbaf19cf2367bbd219d4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:44:01 +0000
+Subject: [PATCH 9/9] pipewire: validate the playback buffer before sending it
+
+playback_stream_process() sent chunk->size bytes starting at
+data + chunk->offset to the AudioVM without checking them against the
+buffer: a chunk larger than maxsize read past the end of the buffer
+memory, a non-zero offset aborted PipeWire through spa_assert_se(), and
+a buffer without mapped data was dereferenced.
+
+Skip buffers without data and clamp offset and size to maxsize, as
+other PipeWire modules do.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+(cherry picked from commit 6cd8a90beb15475e961b50f916f81528c19b8588)
+---
+ pipewire/qubes-pw-module.c            | 13 ++++---
+ pipewire/tests/test-qubes-pw-module.c | 52 +++++++++++++++++++++++++++
+ 2 files changed, 61 insertions(+), 4 deletions(-)
+
+diff --git a/pipewire/qubes-pw-module.c b/pipewire/qubes-pw-module.c
+index 06a4cf5..df2de24 100644
+--- a/pipewire/qubes-pw-module.c
++++ b/pipewire/qubes-pw-module.c
+@@ -1284,7 +1284,7 @@ static void playback_stream_process(void *d)
+     struct qubes_stream *capture_stream = impl->stream + PW_DIRECTION_OUTPUT;
+     struct spa_data *bd;
+     uint8_t *data;
+-    uint32_t size;
++    uint32_t offset, size;
+ 
+     if (!stream->vchan || !libvchan_is_open(stream->vchan)) {
+         pw_log_error("Cannot read data, vchan not functional");
+@@ -1305,15 +1305,20 @@ static void playback_stream_process(void *d)
+     spa_assert_se(buf->buffer->n_datas == 1 && "wrong number of datas");
+ 
+     bd = &buf->buffer->datas[0];
+-    spa_assert_se(bd->chunk->offset == 0);
+-    data = bd->data + bd->chunk->offset;
+-    size = bd->chunk->size;
+ 
+     if (ready < 0) {
+         pw_log_error("Negative return value from libvchan_buffer_space()");
+         goto done;
+     }
+ 
++    if (bd->data == NULL) {
++        pw_log_error("Playback buffer has no data");
++        goto done;
++    }
++    offset = SPA_MIN(bd->chunk->offset, bd->maxsize);
++    data = SPA_PTROFF(bd->data, offset, uint8_t);
++    size = SPA_MIN(bd->chunk->size, bd->maxsize - offset);
++
+     update_rate(&stream->rm, (uint32_t)ready, pw_stream_is_driving(stream->stream), stream->direction);
+ 
+     if (size > (uint32_t)ready) {
+diff --git a/pipewire/tests/test-qubes-pw-module.c b/pipewire/tests/test-qubes-pw-module.c
+index 80e84c3..647e029 100644
+--- a/pipewire/tests/test-qubes-pw-module.c
++++ b/pipewire/tests/test-qubes-pw-module.c
+@@ -565,6 +565,54 @@ static void test_playback_requeues_buffer_on_vchan_error(void)
+     free_playback(&t);
+ }
+ 
++static void test_playback_clamps_chunk_size(void)
++{
++    struct playback_test t;
++
++    vchan_mock.open = 1;
++    vchan_mock.buffer_space = 65536;
++    run_playback(&t, 4096, true, 0, 8192);
++    CHECK(vchan_mock.sent == 4096);
++    CHECK(t.pw_stream->queued == 1);
++    free_playback(&t);
++}
++
++static void test_playback_handles_chunk_offset(void)
++{
++    struct playback_test t;
++
++    vchan_mock.open = 1;
++    vchan_mock.buffer_space = 65536;
++    run_playback(&t, 4096, true, 512, 8192);
++    CHECK(vchan_mock.sent == 3584);
++    CHECK(t.pw_stream->queued == 1);
++    free_playback(&t);
++}
++
++static void test_playback_handles_offset_past_end(void)
++{
++    struct playback_test t;
++
++    vchan_mock.open = 1;
++    vchan_mock.buffer_space = 65536;
++    run_playback(&t, 4096, true, 5000, 100);
++    CHECK(vchan_mock.sent == 0);
++    CHECK(t.pw_stream->queued == 1);
++    free_playback(&t);
++}
++
++static void test_playback_handles_buffer_without_data(void)
++{
++    struct playback_test t;
++
++    vchan_mock.open = 1;
++    vchan_mock.buffer_space = 65536;
++    run_playback(&t, 4096, false, 0, 64);
++    CHECK(vchan_mock.sent == 0);
++    CHECK(t.pw_stream->queued == 1);
++    free_playback(&t);
++}
++
+ /* end of tests */
+ 
+ struct test {
+@@ -588,6 +636,10 @@ static const struct test tests[] = {
+     TEST(qubesdb_event_after_unload),
+     TEST(qubesdb_events_are_consumed),
+     TEST(playback_requeues_buffer_on_vchan_error),
++    TEST(playback_clamps_chunk_size),
++    TEST(playback_handles_chunk_offset),
++    TEST(playback_handles_offset_past_end),
++    TEST(playback_handles_buffer_without_data),
+     /* end of test list */
+ };
+ 
+-- 
+2.43.0
+

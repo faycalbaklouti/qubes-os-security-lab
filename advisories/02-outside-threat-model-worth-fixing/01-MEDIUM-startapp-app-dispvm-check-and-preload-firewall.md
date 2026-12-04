@@ -11,7 +11,7 @@
 | **How it was shown** | XSW-06 live on Qubes OS 4.3.2: 2 of 2 disposables preloaded before the change reached the test server, and a disposable made after it was blocked ([trace 09](../../traces/09-live-preloaded-disposables-keep-old-firewall.txt)). XSW-05: test harness only. |
 | **Reviews** | XSW-05: both reviewers placed it outside the threat model (LOW). XSW-06: the Claude lane placed it outside the threat model (LOW), and Gemini downgraded it to MEDIUM. The ledger moved both out of the threat-model folder: rows XSW-05 and XSW-06 in the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md). |
 | **Fix** | [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch) discards preloaded disposables whose firewall or tags are out of date; [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch) compares the app ID as bytes. Both were rebuilt and re-tested in the second pass. |
-| **Workaround** | [WORKAROUNDS.md, section 8](../WORKAROUNDS.md#8-qubesstartapp-long-app-ids-and-replacing-preloaded-disposables-after-a-firewall-change), corrected after a live test |
+| **Workaround** | [WORKAROUNDS.md, section 10](../WORKAROUNDS.md#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids), corrected after a live test |
 
 ## First-pass text, superseded, kept for the record
 
@@ -73,7 +73,7 @@ qvm-features dom0 preload-dispvm-max
 
 ### Immediate Workaround & Fix
 
-- See [Workaround #8 in `advisories/WORKAROUNDS.md`](../WORKAROUNDS.md#8-qubesstartapp-long-app-ids-and-replacing-preloaded-disposables-after-a-firewall-change).
+- See [Workaround #10 in `advisories/WORKAROUNDS.md`](../WORKAROUNDS.md#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids).
 - Permanent fixes:
   - [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch): Compares against `arg.encode()` in `qubes-rpc/qubes.StartApp:24` (proven by `test_xsw05_startapp_long_desktop_id_sets_xdg_override_with_bytes_qubesdb`).
   - [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch): Extends `DispVM.is_preload_outdated()` to detect `firewall.rules` and non-internal `tags` drift against `appvm` (proven by `test_xsw06_preload_dispvm_detects_outdated_firewall_and_tags`).

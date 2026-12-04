@@ -77,9 +77,9 @@ getent group qubes
 
 Qubes packaging declares this file setuid (`%attr(4750,root,qubes)`); check the installed permissions and the members of `qubes` on **your** system. The live lab previously reported dom0 `qubes-gui-daemon-4.3.18-1.fc41`; an opt-in `sys-gui*` installation and a less-trusted non-root `qubes` member were **not tested**. If all group members are already fully trusted administrators, this test does not show a privilege boundary crossing.
 
-## Build gate still open
+## Fedora 41 & 44 `-Wall -Wextra -Werror` build status (resolved 3 December 2026)
 
-The [full 2 December build attempts](../../verification/maintainer-triage/gui-component-build-attempt-2026-12-02.txt) used `gcc` 13 with the upstream `-Wall -Wextra -Werror` and ASan/UBSan to compile `gui-daemon/xside.o` on Ubuntu. Both **unmodified** upstream and patch 26 stopped at the same unrelated `xside.c:4527` `strncpy` `-Werror=stringop-truncation` warning. **No warning was suppressed, no successful component/daemon/RPM build is claimed**, and no setuid binary was executed. The source-bound parser test passed separately; a Qubes/Fedora package build remains necessary.
+Earlier [2 December Ubuntu GCC 13 build attempts](../../verification/maintainer-triage/gui-component-build-attempt-2026-12-02.txt) stopped on an unrelated `xside.c` `strncpy` warning. On 3 December 2026, [`11330a-qubes-gui-daemon-cmdline-prop-main.patch`](../../patches/verified/userspace-c/11330a-qubes-gui-daemon-cmdline-prop-main.patch) and [`r43`](../../patches/verified/userspace-c/11330a-qubes-gui-daemon-cmdline-prop-r43.patch) compiled the full `qubes-guid` binary cleanly on supported Fedora 41 (`gcc 14.3.1`) and Fedora 44 (`gcc 16.2.1`) toolchains under `-Wall -Wextra -Werror -fsanitize=address,undefined` ([build & test log](../../verification/verified-patches/userspace-c/11330a-gui-daemon-cmdline-prop-build-and-test.log)) and validated `-p` cardinal parsing in [Trace 29](../../traces/29-live-gui-11316-11330ab-pre-and-post-fix.txt) (with no live setuid privilege-escalation exploit claimed).
 
 ## Workaround, fix, and verification
 

@@ -1,0 +1,621 @@
+From 880d2ab5f24a4353206e8be172a94e046c6d4056 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 20:08:41 +0000
+Subject: [PATCH] qubes: download the Heads update over Tor with --whonix
+
+"qubes-fwupdmgr update-heads --whonix" fetched the metadata through
+sys-whonix, but heads_update() did not pass whonix to
+_download_firmware_updates(), so the firmware archive itself was
+downloaded through the default (clearnet) UpdateVM. The archive file
+name contains the board model (for example heads_coreboot_x230-...),
+so this exposed the user's IP address together with the hardware model
+although Tor was requested.
+
+Pass the whonix flag on, as update_firmware() and downgrade_firmware()
+already do.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ contrib/qubes/src/qubes_fwupdmgr.py | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/contrib/qubes/src/qubes_fwupdmgr.py b/contrib/qubes/src/qubes_fwupdmgr.py
+index 4f0a096..7b275d6 100755
+--- a/contrib/qubes/src/qubes_fwupdmgr.py
++++ b/contrib/qubes/src/qubes_fwupdmgr.py
+@@ -573,7 +573,9 @@ class QubesFwupdmgr(FwupdHeads, FwupdUpdate, FwupdReceiveUpdates):
+             return EXIT_CODES["NOTHING_TO_DO"]
+         if self._parse_heads_updates(device) == EXIT_CODES["NOTHING_TO_DO"]:
+             return EXIT_CODES["NOTHING_TO_DO"]
+-        self._download_firmware_updates(self.heads_update_url, self.heads_update_sha)
++        self._download_firmware_updates(
++            self.heads_update_url, self.heads_update_sha, whonix=whonix
++        )
+         return_code = self._copy_heads_firmware(self.arch_path)
+         if return_code == EXIT_CODES["NOTHING_TO_DO"]:
+             exit(EXIT_CODES["NOTHING_TO_DO"])
+-- 
+2.43.0
+
+
+From 97ed1c5b5a1b2cf07abca57954fd01ceb4c584b9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 20:08:41 +0000
+Subject: [PATCH] qubes: pass --filter-escape-chars to the firmware download
+ qvm-run
+
+download_firmware_updates() runs qvm-run with --color-output=31 but
+without --filter-escape-chars. qvm-run only enables escape filtering by
+default when its stdout is a terminal, and refuses --color-output
+without filtering ("--color-output must be used with
+--filter-escape-chars"). So "qubes-fwupdmgr update" failed whenever its
+output was redirected (a log file, a pipe, a script).
+
+Request filtering explicitly, like run_in_tty() already does. The
+UpdateVM's output is then always filtered before it reaches the dom0
+terminal.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ contrib/qubes/src/qubes_fwupd_update.py | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/contrib/qubes/src/qubes_fwupd_update.py b/contrib/qubes/src/qubes_fwupd_update.py
+index 70bdf02..7dc6cf8 100644
+--- a/contrib/qubes/src/qubes_fwupd_update.py
++++ b/contrib/qubes/src/qubes_fwupd_update.py
+@@ -112,6 +112,7 @@ class FwupdUpdate:
+                 "--quiet",
+                 "--autostart",
+                 "--no-shell",
++                "--filter-escape-chars",
+                 "--color-output=31",
+                 "--color-stderr=31",
+                 "--",
+-- 
+2.43.0
+
+
+From a35faf3b5634f101a3ef2941a002bbc529ae6a55 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 20:08:41 +0000
+Subject: [PATCH] qubes: fail when the UpdateVM cannot be determined
+
+_specify_updatevm() raised only when "qubes-prefs updatevm" failed AND
+the name did not start with "sys-". So a failing qubes-prefs was
+accepted as long as it printed something starting with "sys-", and a
+successful one that printed nothing (no UpdateVM set) was accepted as
+well; the error only showed up later as a confusing " is not running!!"
+message.
+
+Raise when qubes-prefs fails, or when it does not print a qube name
+that qubes-core-admin accepts (validate_name(): a letter, then letters,
+digits, "_", "." or "-", at most 31 characters; not Domain-0, Dom0,
+none or default; not ending in "-dm"), or when it prints dom0. Any
+other qube keeps working as the UpdateVM, including those whose name
+does not start with "sys-", such as a caching proxy or a VPN qube.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ contrib/qubes/src/qubes_fwupd_update.py | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/contrib/qubes/src/qubes_fwupd_update.py b/contrib/qubes/src/qubes_fwupd_update.py
+index 7dc6cf8..25c9224 100644
+--- a/contrib/qubes/src/qubes_fwupd_update.py
++++ b/contrib/qubes/src/qubes_fwupd_update.py
+@@ -18,7 +18,9 @@ FWUPD_DOM0_UPDATES_DIR = os.path.join(FWUPD_DOM0_DIR, "updates")
+ FWUPD_DOWNLOAD_PREFIX = "https://fwupd.org/downloads/"
+ 
+ SPECIAL_CHAR_REGEX = re.compile(r"%20|&|\||#")
+-UPDATEVM_REGEX = re.compile(r"^sys-")
++# qube names that validate_name() in qubes-core-admin accepts
++UPDATEVM_REGEX = re.compile(r"[a-zA-Z][a-zA-Z0-9_.-]{0,30}")
++UPDATEVM_INVALID = ("dom0", "Dom0", "Domain-0", "none", "default")
+ 
+ run_cmd = (
+     "qvm-run",
+@@ -51,7 +53,12 @@ class FwupdUpdate:
+         cmd_updatevm = ["qubes-prefs", "--force-root", "updatevm"]
+         p = subprocess.Popen(cmd_updatevm, stdout=subprocess.PIPE)
+         self.updatevm = p.communicate()[0].decode().split("\n")[0]
+-        if p.returncode != 0 and not UPDATEVM_REGEX.match(self.updatevm):
++        if (
++            p.returncode != 0
++            or not UPDATEVM_REGEX.fullmatch(self.updatevm)
++            or self.updatevm in UPDATEVM_INVALID
++            or self.updatevm.endswith("-dm")
++        ):
+             self.updatevm = None
+             raise Exception("Specifying updatevm failed")
+ 
+-- 
+2.43.0
+
+
+From 47d19c648d18c55453682a0f5dfd2b677b74c8d6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 20:08:41 +0000
+Subject: [PATCH] qubes: handle several PKCS#7 signatures in the metadata jcat
+
+The LVFS metadata jcat file now holds two PKCS#7 signatures, one made
+with "LVFS CA" and one with "LVFS CA 2025PQ" (post-quantum).
+`jcat-tool export` writes both to the same .p7b file, so the UpdateVM
+gave dom0 whichever one came last, and dom0 checks it against
+LVFS-CA.pem only (OpenSSL in dom0 cannot even parse the post-quantum
+one). Metadata refresh works today only because LVFS lists the
+LVFS CA signature last; if that order changes, every
+"qubes-fwupdmgr refresh" fails with "PKCS#7: Verification failed".
+
+In the UpdateVM, read all PKCS#7 signatures from the jcat file and
+write all of them to the .p7b file, the last one first, so that older
+dom0 code still gets the same signature as before. In dom0, try the PEM
+blocks one by one (at most 8, in a file of at most 1 MiB) and keep only
+the one that verifies; that one alone goes into the rebuilt jcat file.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ contrib/qubes/src/fwupd_receive_updates.py    | 41 +++++++++++++++++--
+ .../qubes/src/vms/fwupd_download_updates.py   | 36 +++++++++++++++-
+ 2 files changed, 71 insertions(+), 6 deletions(-)
+
+diff --git a/contrib/qubes/src/fwupd_receive_updates.py b/contrib/qubes/src/fwupd_receive_updates.py
+index 3810136..9753c30 100644
+--- a/contrib/qubes/src/fwupd_receive_updates.py
++++ b/contrib/qubes/src/fwupd_receive_updates.py
+@@ -13,6 +13,7 @@ import filecmp
+ import hashlib
+ import itertools
+ import os
++import re
+ import shutil
+ import struct
+ import subprocess
+@@ -31,6 +32,11 @@ FWUPD_PKI = "/etc/pki/fwupd"
+ FWUPD_PKI_P7B = "/etc/pki/fwupd-metadata/LVFS-CA.pem"
+ FWUPD_DOWNLOAD_PREFIX = "https://fwupd.org/downloads/"
+ HEADS_UPDATES_DIR = "/boot/updates"
++P7B_MAX_SIZE = 1024 * 1024
++P7B_MAX_SIGNATURES = 8
++P7B_PEM_REGEX = re.compile(
++    rb"-----BEGIN PKCS7-----\n[A-Za-z0-9+/=\n]+-----END PKCS7-----\n?"
++)
+ 
+ 
+ class FwupdReceiveUpdates:
+@@ -70,11 +76,39 @@ class FwupdReceiveUpdates:
+     def _p7b_verification(self, signature_path, file_path):
+         """Verifies PKCS#7 signature.
+ 
++        The signature file may hold several PEM encoded signatures (the
++        metadata jcat file has one per signing CA). They are tried in
++        order and the first one that verifies is kept, alone, in
++        signature_path.
++
+         Keyword argument:
+         signature_path -- absolute path to signature file
+         file_path -- absolute path to the signed file location
+         """
+         assert file_path.startswith("/"), f"bad file path {file_path!r}"
++        with open(signature_path, "rb") as f:
++            untrusted_signatures = f.read(P7B_MAX_SIZE + 1)
++        candidates = P7B_PEM_REGEX.findall(untrusted_signatures)
++        if (
++            len(untrusted_signatures) > P7B_MAX_SIZE
++            or not candidates
++            or len(candidates) > P7B_MAX_SIGNATURES
++        ):
++            self.clean_cache()
++            raise Exception("PKCS#7: invalid signature file")
++        errors = []
++        for candidate in candidates:
++            with open(signature_path, "wb") as f:
++                f.write(candidate)
++            error = self._p7b_verify_one(signature_path, file_path)
++            if error is None:
++                return
++            errors.append(error)
++        self.clean_cache()
++        raise Exception(f"PKCS#7: Verification failed: {errors}")
++
++    def _p7b_verify_one(self, signature_path, file_path):
++        """Verifies a single PKCS#7 signature, returns None on success"""
+         verify_output = file_path + ".verified"
+         cmd_verify = [
+             "openssl",
+@@ -99,11 +133,10 @@ class FwupdReceiveUpdates:
+         p = subprocess.Popen(cmd_verify, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+         stdout, stderr = p.communicate()
+         if p.returncode != 0 or stderr != b"CMS Verification successful\n":
+-            self.clean_cache()
+-            raise Exception(f"PKCS#7: Verification failed: {stderr}")
++            return stderr
+         if not filecmp.cmp(file_path, verify_output):
+-            self.clean_cache()
+-            raise Exception("PKCS#7: verification output does not match original file")
++            return b"verification output does not match original file"
++        return None
+ 
+     def _reconstruct_jcat(self, jcat_path, file_path):
+         """Reconstruct jcat file from verified parts
+diff --git a/contrib/qubes/src/vms/fwupd_download_updates.py b/contrib/qubes/src/vms/fwupd_download_updates.py
+index 4619016..887f9f0 100644
+--- a/contrib/qubes/src/vms/fwupd_download_updates.py
++++ b/contrib/qubes/src/vms/fwupd_download_updates.py
+@@ -6,9 +6,11 @@
+ #
+ # SPDX-License-Identifier: LGPL-2.1-or-later
+ #
++import json
+ import sys
+ import subprocess
+ import os
++import zlib
+ 
+ from fwupd_common_vm import FwupdVmCommon
+ 
+@@ -18,6 +20,7 @@ FWUPD_VM_METADATA_DIR = os.path.join(FWUPD_VM_DIR, "metadata")
+ FWUPD_DOWNLOAD_PREFIX = "https://fwupd.org/downloads/"
+ METADATA_URL = "https://fwupd.org/downloads/firmware.xml.gz"
+ METADATA_URL_JCAT = "https://fwupd.org/downloads/firmware.xml.gz.jcat"
++JCAT_BLOB_KIND_PKCS7 = 3
+ 
+ 
+ class DownloadData(FwupdVmCommon):
+@@ -87,8 +90,8 @@ class DownloadData(FwupdVmCommon):
+         # inside jcat
+         #
+         # As of 2025-10-11, the jcat file contains two p7b files of the same
+-        # name, and `jcat-tool export` arbitrarily keeps one of them. dom0
+-        # currently doesn't use these files, but we need to avoid crashing here
++        # name, and `jcat-tool export` arbitrarily keeps one of them (the .p7b
++        # file is written again below), but we need to avoid crashing here
+         # by trying to rename the same file twice.
+         paths_already_done = set()
+         for line in stdout.decode("ascii").splitlines():
+@@ -103,6 +106,35 @@ class DownloadData(FwupdVmCommon):
+                 continue
+             new_path = f"{self.metadata_file}{ext}"
+             os.rename(path, new_path)
++        self._write_p7b_signatures(
++            f"{self.metadata_file}.jcat", f"{self.metadata_file}.p7b"
++        )
++
++    def _write_p7b_signatures(self, jcat_path, p7b_path):
++        """Store all PKCS#7 signatures from the jcat file in p7b_path.
++
++        The jcat file holds one PKCS#7 signature per signing CA, and
++        `jcat-tool export` writes all of them to the same file, so only the
++        last one survives. Write them all, last one first: that is the one
++        libjcat suggests for compatibility and the one older dom0 code
++        checks. dom0 keeps the first one it can verify.
++        """
++        with open(jcat_path, "rb") as f:
++            # zlib (unlike gzip) ignores the bytes the CDN adds after the
++            # compressed stream
++            decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
++            jcat = json.loads(decompressor.decompress(f.read()))
++        signatures = [
++            blob["Data"]
++            for item in jcat["Items"]
++            for blob in item["Blobs"]
++            if blob["Kind"] == JCAT_BLOB_KIND_PKCS7
++        ]
++        if not signatures:
++            return
++        with open(p7b_path, "w", encoding="utf-8") as f:
++            for signature in reversed(signatures):
++                f.write(signature if signature.endswith("\n") else signature + "\n")
+ 
+     def download_metadata(self, url=None):
+         """Downloads default metadata and its signatures"""
+-- 
+2.43.0
+
+
+From 30573400c4d306b50b450ae9331114215fb9b780 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 20:08:41 +0000
+Subject: [PATCH] qubes: do not make dom0 cache and /boot/updates
+ group-writable
+
+create_dirs() used umask 002 and the "qubes" group, so
+/var/cache/fwupd/qubes, its updates/, updates/untrusted/ and metadata/
+subdirectories, and /boot/updates were created as 0775 root:qubes.
+qubes-fwupdmgr runs as root, but any process in the "qubes" group could
+then replace cached firmware archives (update-heads uses a cached
+archive without checking it again), swap
+/boot/updates/<version>/firmware.rom after it was staged, or place a
+symlink where root later creates the bios_update flag file.
+
+Use umask 022 (and restore the previous umask also when an error is
+raised), and remove group and other write permission from directories
+created by older versions. validate_dom0_dirs() now passes the top
+cache directory and updates/ to create_dirs() even when they already
+exist, so that existing installations are fixed too.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ contrib/qubes/src/qubes_fwupd_common.py | 35 +++++++++++++++----------
+ contrib/qubes/src/qubes_fwupdmgr.py     |  6 ++---
+ 2 files changed, 23 insertions(+), 18 deletions(-)
+
+diff --git a/contrib/qubes/src/qubes_fwupd_common.py b/contrib/qubes/src/qubes_fwupd_common.py
+index d8394fc..7e2b842 100644
+--- a/contrib/qubes/src/qubes_fwupd_common.py
++++ b/contrib/qubes/src/qubes_fwupd_common.py
+@@ -7,6 +7,7 @@
+ import grp
+ import re
+ import os
++import stat
+ 
+ EXIT_CODES = {"ERROR": 1, "SUCCESS": 0, "NOTHING_TO_DO": 2}
+ 
+@@ -20,20 +21,26 @@ def create_dirs(*args):
+     *args -- paths to be created
+     """
+     qubes_gid = grp.getgrnam("qubes").gr_gid
+-    old_umask = os.umask(0o002)
+-    if args is None:
+-        raise Exception("Creating directories failed, no paths given.")
+-    for file_path in args:
+-        if not os.path.exists(file_path):
+-            os.makedirs(file_path)
+-            os.chown(file_path, -1, qubes_gid)
+-        elif os.stat(file_path).st_gid != qubes_gid:
+-            print(
+-                f"{WARNING_COLOR}Warning: You should move a personal files"
+-                f" from {file_path}. Cleaning cache will cause lose of "
+-                f"the personal data!!{WARNING_COLOR}"
+-            )
+-    os.umask(old_umask)
++    old_umask = os.umask(0o022)
++    try:
++        if args is None:
++            raise Exception("Creating directories failed, no paths given.")
++        for file_path in args:
++            if not os.path.exists(file_path):
++                os.makedirs(file_path)
++                os.chown(file_path, -1, qubes_gid)
++            elif os.stat(file_path).st_gid != qubes_gid:
++                print(
++                    f"{WARNING_COLOR}Warning: You should move a personal files"
++                    f" from {file_path}. Cleaning cache will cause lose of "
++                    f"the personal data!!{WARNING_COLOR}"
++                )
++            # older versions created these directories group-writable
++            mode = stat.S_IMODE(os.stat(file_path).st_mode)
++            if mode & 0o022:
++                os.chmod(file_path, mode & ~0o022)
++    finally:
++        os.umask(old_umask)
+ 
+ 
+ class LooseVersion:
+diff --git a/contrib/qubes/src/qubes_fwupdmgr.py b/contrib/qubes/src/qubes_fwupdmgr.py
+index 7b275d6..e3aebaa 100755
+--- a/contrib/qubes/src/qubes_fwupdmgr.py
++++ b/contrib/qubes/src/qubes_fwupdmgr.py
+@@ -599,15 +599,13 @@ class QubesFwupdmgr(FwupdHeads, FwupdUpdate, FwupdReceiveUpdates):
+ 
+     def validate_dom0_dirs(self):
+         """Validates and creates directories"""
+-        if not os.path.exists(FWUPD_DOM0_DIR):
+-            create_dirs(FWUPD_DOM0_DIR)
++        create_dirs(FWUPD_DOM0_DIR)
+         if os.path.exists(FWUPD_DOM0_METADATA_DIR):
+             shutil.rmtree(FWUPD_DOM0_METADATA_DIR)
+             create_dirs(FWUPD_DOM0_METADATA_DIR)
+         else:
+             create_dirs(FWUPD_DOM0_METADATA_DIR)
+-        if not os.path.exists(FWUPD_DOM0_UPDATES_DIR):
+-            create_dirs(FWUPD_DOM0_UPDATES_DIR)
++        create_dirs(FWUPD_DOM0_UPDATES_DIR)
+ 
+ 
+ def main():
+-- 
+2.43.0
+
+
+From 88ef9ae75f537f6dddf53567246d85fd562e7290 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 20:08:41 +0000
+Subject: [PATCH] qubes: check the checksum of cached firmware archives too
+
+When the archive was already in /var/cache/fwupd/qubes/updates,
+download_firmware_updates() marked it as cached and
+_download_firmware_updates() skipped handle_fw_update(), which is where
+the SHA-256 checksum is compared. A truncated file left by an
+interrupted run, or a file placed there by someone else, was then used
+as is. For "update" and "downgrade" fwupd still checks the archive's
+own signature, but "update-heads" extracts the archive and copies
+firmware.rom to /boot/updates without any other check.
+
+Compare the checksum of the cached archive as well.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ contrib/qubes/src/qubes_fwupdmgr.py | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/contrib/qubes/src/qubes_fwupdmgr.py b/contrib/qubes/src/qubes_fwupdmgr.py
+index e3aebaa..9d4a2d8 100755
+--- a/contrib/qubes/src/qubes_fwupdmgr.py
++++ b/contrib/qubes/src/qubes_fwupdmgr.py
+@@ -242,6 +242,8 @@ class QubesFwupdmgr(FwupdHeads, FwupdUpdate, FwupdReceiveUpdates):
+         self.download_firmware_updates(url, sha, whonix=whonix)
+         if not self.cached:
+             self.handle_fw_update(self.updatevm, sha, self.arch_name)
++        else:
++            self._check_shasum(self.arch_path, sha)
+         if not os.path.exists(self.arch_path):
+             raise FileNotFoundError("Firmware update files do not exist")
+ 
+-- 
+2.43.0
+
+
+From 727d3c4d42de8c0d427e8ee62cd6c710cd72331d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 20:08:41 +0000
+Subject: [PATCH] qubes: validate the Heads release version used as a directory
+ name
+
+_parse_heads_updates() took the version attribute of a release from the
+metadata as is, and _copy_heads_firmware() uses it as a directory name
+under /boot/updates. A version such as "../../etc/x" or "/etc/x" makes
+os.path.join() point outside /boot/updates (an absolute path even
+replaces the prefix completely). Also, when the newest release had no
+sha256 checksum for the .cab file, the checksum of an older release was
+kept.
+
+Skip releases whose version is not a plain name (only
+[A-Za-z0-9._+-], not starting with a dot), and reset the checksum for
+each release that is picked.
+
+The metadata is signed by LVFS, so this protects against unexpected
+values in signed metadata, not against a compromised UpdateVM.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ contrib/qubes/src/qubes_fwupd_heads.py | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/contrib/qubes/src/qubes_fwupd_heads.py b/contrib/qubes/src/qubes_fwupd_heads.py
+index d9d1325..7dd5fbc 100644
+--- a/contrib/qubes/src/qubes_fwupd_heads.py
++++ b/contrib/qubes/src/qubes_fwupd_heads.py
+@@ -7,6 +7,7 @@
+ # SPDX-License-Identifier: LGPL-2.1-or-later
+ #
+ 
++import re
+ import subprocess
+ import tempfile
+ import os
+@@ -18,6 +19,8 @@ FWUPDTOOL = "/bin/fwupdtool"
+ 
+ BOOT = "/boot"
+ HEADS_UPDATES_DIR = os.path.join(BOOT, "updates")
++# the version is used as a directory name in HEADS_UPDATES_DIR
++HEADS_VERSION_REGEX = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
+ 
+ 
+ class FwupdHeads:
+@@ -90,6 +93,8 @@ class FwupdHeads:
+             return EXIT_CODES["NOTHING_TO_DO"]
+         for release in heads_metadata_info.find("releases").findall("release"):
+             release_ver = release.get("version")
++            if not release_ver or not HEADS_VERSION_REGEX.fullmatch(release_ver):
++                continue
+             if self.heads_version == "heads" or LooseVersion(
+                 release_ver
+             ) > LooseVersion(self.heads_version):
+@@ -97,6 +102,7 @@ class FwupdHeads:
+                     release_ver
+                 ) > LooseVersion(self.heads_update_version):
+                     self.heads_update_url = release.find("location").text
++                    self.heads_update_sha = None
+                     for sha in release.findall("checksum"):
+                         if (
+                             ".cab" in sha.attrib["filename"]
+-- 
+2.43.0
+
+
+From f291868cfdda05dab6fb0119df466d5aec351664 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 20:08:41 +0000
+Subject: [PATCH] qubes: refuse a Heads firmware.rom that is not a regular file
+
+_copy_heads_firmware() copies firmware.rom extracted by gcab with
+shutil.copyfile(), which follows symlinks, without checking what was
+extracted. Make sure it is a regular file (not a symlink, a directory or
+a device node) before copying it to /boot/updates.
+
+gcab does not create symlinks today, so this is a precaution in case
+the extraction tool or its behaviour changes.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ contrib/qubes/src/qubes_fwupd_heads.py | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/contrib/qubes/src/qubes_fwupd_heads.py b/contrib/qubes/src/qubes_fwupd_heads.py
+index 7dd5fbc..4057798 100644
+--- a/contrib/qubes/src/qubes_fwupd_heads.py
++++ b/contrib/qubes/src/qubes_fwupd_heads.py
+@@ -136,6 +136,8 @@ class FwupdHeads:
+                 if p.returncode != 0:
+                     raise Exception(f"gcab: Error while extracting {arch_path}.")
+                 update_path = os.path.join(tmpdir, "firmware.rom")
++                if os.path.islink(update_path) or not os.path.isfile(update_path):
++                    raise Exception(f"firmware.rom in {arch_path} is not a regular file")
+                 shutil.copyfile(update_path, heads_update_path)
+             print(
+                 f"Heads Update == {self.heads_update_version} "
+-- 
+2.43.0
+
+
+From a88d3908bdb4feb040be6fcb5faa82c4b4a3aea8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 20:08:41 +0000
+Subject: [PATCH] qubes: require --url to be an LVFS download URL
+
+main() only checked that "https://fwupd.org/downloads/" appears
+somewhere in the --url value. So
+"https://example.com/https://fwupd.org/downloads/firmware.xml.gz" was
+accepted and handed to the UpdateVM to download from example.com, while
+the URLs that fwupd itself uses were refused: its lvfs.conf has
+MetadataURI=https://cdn.fwupd.org/downloads/firmware.xml.zst. main()
+also looked for "--url=" inside every argument, the program path
+included.
+
+Only take arguments that start with "--url=", skipping the program
+name, and require the URL to start with https://fwupd.org/downloads/
+or https://cdn.fwupd.org/downloads/ and to end with a file name.
+
+The downloaded metadata must still pass the PKCS#7 check in dom0, so
+this only makes the intended restriction effective.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ contrib/qubes/src/qubes_fwupdmgr.py | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/contrib/qubes/src/qubes_fwupdmgr.py b/contrib/qubes/src/qubes_fwupdmgr.py
+index 9d4a2d8..e7a7401 100755
+--- a/contrib/qubes/src/qubes_fwupdmgr.py
++++ b/contrib/qubes/src/qubes_fwupdmgr.py
+@@ -42,6 +42,8 @@ FWUPD_DOM0_DIR = "/var/cache/fwupd/qubes"
+ FWUPD_DOM0_METADATA_DIR = os.path.join(FWUPD_DOM0_DIR, "metadata")
+ FWUPD_DOM0_UPDATES_DIR = os.path.join(FWUPD_DOM0_DIR, "updates")
+ FWUPD_DOWNLOAD_PREFIX = "https://fwupd.org/downloads/"
++# /etc/fwupd/remotes.d/lvfs*.conf use the CDN host name
++FWUPD_DOWNLOAD_PREFIXES = (FWUPD_DOWNLOAD_PREFIX, "https://cdn.fwupd.org/downloads/")
+ # Warning: As of 2026-01-27, the lvfs remote has switched to using
+ # firmware.xml.zst, and `qubes-fwupdmgr refresh` honors that configuration by
+ # default. If any code tried to use these URLs to refresh the main fwupd
+@@ -625,10 +627,12 @@ def main():
+     device_override = None
+     whonix = False
+ 
+-    for arg in sys.argv:
+-        if "--url=" in arg:
+-            metadata_url = arg.replace("--url=", "")
+-            if FWUPD_DOWNLOAD_PREFIX not in metadata_url:
++    for arg in sys.argv[1:]:
++        if arg.startswith("--url="):
++            metadata_url = arg[len("--url=") :]
++            if not metadata_url.startswith(
++                FWUPD_DOWNLOAD_PREFIXES
++            ) or os.path.basename(metadata_url) in ("", ".", ".."):
+                 print(
+                     "Metadata must be stored in the Linux"
+                     " Vendor Firmware Service (https://fwupd.org/)"
+-- 
+2.43.0
+

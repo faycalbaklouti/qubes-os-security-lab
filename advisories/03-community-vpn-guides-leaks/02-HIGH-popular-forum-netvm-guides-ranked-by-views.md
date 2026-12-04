@@ -18,7 +18,7 @@
 | **Highest rating that survived review** | HIGH for #35168, confirmed live in the second pass. #13749 was rated HIGH in the first pass from source reading only and was not re-reviewed in the second pass. |
 | **How it was proven** | First pass: source reading of saved copies of the guides. Second pass: #35168 and #19141 were tested live (traces 05 to 08), and #38632 and #19061 were re-reviewed by both reviewers. The other 11 guides were not re-reviewed in the second pass: source reading only, no security impact demonstrated. |
 | **Hostile review** | Third review ([`verification/03`](../../verification/03-fable-5-2-adversarial-did-and-vpn-review.md), section 2). Of its 18 verdict rows, 3 are refuted, 8 downgraded and 7 confirmed, 5 of those with caveats (first pass). Second pass: see the note above and the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md). |
-| **Test your own setup** | [WORKAROUNDS.md, section 2](../WORKAROUNDS.md#2-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) |
+| **Test your own setup** | [WORKAROUNDS.md, section 8](../WORKAROUNDS.md#8-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) |
 
 Source: the guides category of the forum sorted by views, <https://forum.qubes-os.org/c/guides/14?ascending=false&order=views>, read on 2026-11-29. The saved catalog has 27 guides with 302,598 views in total; the 15 below are the ones about network qubes that were audited in detail.
 
@@ -69,6 +69,6 @@ Whatever guide you follow, check that you end up with both of these:
 1. **A dom0 firewall rule on the VPN qube** that allows only the VPN server's address, protocol and port, with no `dns` and no `icmp` line. This is enforced outside the VPN qube, so it holds even if the VPN qube misbehaves.
 2. **A kill switch inside the VPN qube** that drops forwarded traffic on the uplink for IPv4 and IPv6, and that is loaded before the qube starts forwarding.
 
-Then test it. Commands for both layers and for the test are in [WORKAROUNDS.md, section 2](../WORKAROUNDS.md#2-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch).
+Then test it. Commands for both layers and for the test are in [WORKAROUNDS.md, section 8](../WORKAROUNDS.md#8-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch).
 
 Original first-pass audit notes: [`audit/phase2/top-forum-netvm-guides-leaks.md`](../../audit/phase2/top-forum-netvm-guides-leaks.md).

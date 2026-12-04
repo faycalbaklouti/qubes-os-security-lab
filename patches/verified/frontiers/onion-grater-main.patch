@@ -1,0 +1,796 @@
+From e1170facbbc8de0db6118f375cf8970470df13ad Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 17:47:35 +0000
+Subject: [PATCH 01/10] onion-grater: match rule patterns against the whole
+ string
+
+get_rule() and rewrite_line() appended "$" to the rule pattern without
+grouping it, so a pattern with a top-level alternation such as
+"version|config-file" was compiled as "version|config-file$". The first
+branch was then anchored only at the start, and "GETINFO version
+config-file" was allowed although the documentation says that a pattern
+is matched against the full argument part of the command. In addition,
+"$" also matches before a trailing newline.
+
+_args_rewriter() had the same problem when it prefixed the command to the
+rule pattern, which also detached the prefix from all but the first
+branch.
+
+Wrap the pattern in a non-capturing group and use re.fullmatch(). The
+group does not change the numbering of capture groups, so replacement
+format strings keep working. Leading global inline flags such as
+"(?i)newnym" must stay at the start of a regex (an error since Python
+3.11), so they become the flags of the group: "(?i:newnym)".
+rewrite_line() now also removes a bare "\n" line ending, which "$" used
+to tolerate, so that commands from clients ending lines with "\n" are
+still rewritten.
+
+No shipped profile uses a top-level alternation; this only affects
+custom profiles.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/onion-grater | 32 +++++++++++++++++++++++++++++---
+ 1 file changed, 29 insertions(+), 3 deletions(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 2eb7f82..160c389 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -217,6 +217,20 @@ class NoRewriteMatch(RuntimeError):
+     """
+ 
+ 
++def grouped_pattern(pattern):
++    """
++    Wrap a rule pattern in a group, so that it is matched as a whole even if
++    it contains a top-level "|". Global inline flags such as "(?i)" are only
++    allowed at the start of a regex, so leading ones become the flags of the
++    group instead: "(?i)newnym" becomes "(?i:newnym)".
++    """
++    match = re.fullmatch(r"((?:\(\?[aiLmsux]+\))+)(.*)", pattern, re.DOTALL)
++    if match:
++        flags = "".join(dict.fromkeys(re.findall("[aiLmsux]", match.group(1))))
++        return f"(?{flags}:{match.group(2)})"
++    return f"(?:{pattern})"
++
++
+ def log(msg):
+     print(msg, file=sys.stderr)
+     sys.stderr.flush()
+@@ -328,8 +342,15 @@ class FilteredControlPortProxySession:
+ 
+     def get_rule(self, cmd, arg_str):
+         allowed_args = self.allowed_commands.get(cmd, [])
++        # The whole pattern must match the whole argument string. Grouping
++        # it anchors a top-level `|` alternation on both sides, and
++        # fullmatch() does not accept a trailing newline like `$`.
+         return next(
+-            (rule for rule in allowed_args if re.match(rule["pattern"] + "$", arg_str)),
++            (
++                rule
++                for rule in allowed_args
++                if re.fullmatch(grouped_pattern(rule["pattern"]), arg_str)
++            ),
+             None,
+         )
+ 
+@@ -367,8 +388,12 @@ class FilteredControlPortProxySession:
+         if line[-2:] == "\r\n":
+             terminator = "\r\n"
+             line = line[:-2]
++        elif line[-1:] == "\n":
++            # Clients may end commands with a bare "\n".
++            terminator = "\n"
++            line = line[:-1]
+         for r in replacers:
+-            match = re.match(r["pattern"] + "$", line)
++            match = re.fullmatch(grouped_pattern(r["pattern"]), line)
+             if match:
+                 return (
+                     r["replacement"].format(
+@@ -670,7 +695,8 @@ class FilteredControlPortProxySession:
+                             # rewrite the line unnecessarily.
+                             prefix = cmd + cmd_arg_sep
+                             replacer = {
+-                                "pattern": prefix + rule["pattern"],
++                                "pattern": re.escape(prefix)
++                                + grouped_pattern(rule["pattern"]),
+                                 "replacement": prefix + rule["replacement"],
+                             }
+                             return self.rewrite_line([replacer], line)
+-- 
+2.43.0
+
+
+From 022e6dcbb56a23d6d842721c0409b7ba90dccb22 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 17:47:58 +0000
+Subject: [PATCH 02/10] onion-grater: rewrite events line by line and fail
+ closed
+
+The event rewriter passed the complete raw event to
+rewrite_matched_line(). Tor events can span several lines ("650-" and
+"650+" replies, e.g. CONF_CHANGED or NS), and since "." does not match
+line breaks no pattern could match such an event, not even a trailing
+catch-all rule like
+
+    - pattern:     '.*'
+      replacement: ''
+
+that profiles use to drop everything they do not explicitly rewrite.
+rewrite_matched_line() then returned the event unaltered, so the event
+was forwarded to the client without any of the intended redaction.
+
+Rewrite each line of an event separately, and drop the whole event if a
+line matches no rule instead of forwarding it unaltered. The "." line
+that ends the data of a "650+" line is protocol framing and is kept. If
+the rewritten lines are no longer a complete event, for example because
+a catch-all rule dropped the final "650 " line, drop the event too:
+forwarding it would make the client read the replies that follow as part
+of the event. Lines are no longer stripped, so trailing spaces are
+matched as before.
+
+All shipped profiles with event "response" rules end with such a
+catch-all rule and only rewrite single-line HS_DESC events, which are
+handled exactly as before.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/onion-grater | 57 +++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 54 insertions(+), 3 deletions(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 160c389..ad4a732 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -115,7 +115,12 @@
+ #
+ # * `response`: a dictionary, where the `pattern` and `replacement`
+ #   keys work exactly as for `response` for commands, but now for the
+-#   events.
++#   events. Each line of an event is rewritten separately (the "."
++#   line that ends the data of a "650+" line is kept as is). Unlike for
++#   command responses, an event is dropped instead of being passed on
++#   unaltered if one of its lines matches no `pattern`, or if the
++#   rewritten lines are not a complete event any more (e.g. when the
++#   final "650 " line was dropped).
+ #
+ # `tor-browser-mode` (optional) is a boolean, and should only ever be
+ # set if the client is Tor Browser since it is highly dependent on its
+@@ -419,6 +424,52 @@ class FilteredControlPortProxySession:
+             + "\r\n"
+         )
+ 
++    @staticmethod
++    def is_complete_event(lines):
++        # An event is "650-" lines and "650+" lines (each followed by data
++        # lines and a "." line), and then one final "650 " line.
++        if not lines or not lines[-1].startswith("650 "):
++            return False
++        in_data = False
++        for line in lines[:-1]:
++            if in_data:
++                in_data = line != "."
++            elif line.startswith("650+"):
++                in_data = True
++            elif not line.startswith("650-"):
++                return False
++        return not in_data
++
++    def rewrite_event_lines(self, replacers, lines):
++        # Events can span several lines: "650-" lines, "650+" lines
++        # followed by data lines and a "." line, and a final "650 " line.
++        # The patterns do not match across line breaks, so every line is
++        # rewritten on its own, except the "." ending a data block, which
++        # is kept. The whole event is dropped (fail closed) if a line
++        # cannot be rewritten, or if the rewritten lines are not a complete
++        # event, e.g. because a rule dropped the final "650 " line, since
++        # that would corrupt the replies that follow for the client.
++        if lines[-2:] == "\r\n":
++            lines = lines[:-2]
++        rewritten_lines = []
++        in_data = False
++        for line in lines.split("\r\n"):
++            if in_data and line == ".":
++                in_data = False
++                rewritten_lines.append(line)
++                continue
++            if not in_data and line.startswith("650+"):
++                in_data = True
++            try:
++                rewritten_line = self.rewrite_line(replacers, line)
++            except NoRewriteMatch:
++                return ""
++            if rewritten_line != "":
++                rewritten_lines.append(rewritten_line)
++        if not self.is_complete_event(rewritten_lines):
++            return ""
++        return "\r\n".join(rewritten_lines) + "\r\n"
++
+     def is_my_stream(self, stream: stem.response.events.StreamEvent) -> bool:
+         if self.client_pid is not None:
+             # PID-based matching is racy and inherently insecure,
+@@ -536,8 +587,8 @@ class FilteredControlPortProxySession:
+                 if "response" in rule:
+                     replacers = rule["response"]
+ 
+-                    def _event_rewriter(line, replacers=replacers):
+-                        return self.rewrite_matched_line(replacers, line)
++                    def _event_rewriter(lines, replacers=replacers):
++                        return self.rewrite_event_lines(replacers, lines)
+ 
+                     event_rewriter = _event_rewriter
+ 
+-- 
+2.43.0
+
+
+From b60fcc03f5c9ee2aa3fc359e5e0d8995a57c263c Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 17:48:08 +0000
+Subject: [PATCH 03/10] onion-grater: unsubscribe from all events that are no
+ longer wanted
+
+update_event_subscriptions() removed entries from
+self.subscribed_event_listeners while iterating over that same list,
+which skips the element that follows each removed one. After a client
+subscribed to e.g. three events and then sent "SETEVENTS" without
+arguments, one listener stayed registered and the client kept receiving
+events it had unsubscribed from.
+
+Iterate over a copy of the list.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/onion-grater | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index ad4a732..14b9982 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -561,7 +561,9 @@ class FilteredControlPortProxySession:
+         self.respond(raw_event_content, raw=True)
+ 
+     def update_event_subscriptions(self, events):
+-        for listener, event in self.subscribed_event_listeners:
++        # Iterate over a copy since unsubscribed listeners are removed
++        # from the list inside the loop.
++        for listener, event in list(self.subscribed_event_listeners):
+             if event not in events:
+                 self.subscribed_event_listeners.remove((listener, event))
+                 if GLOBAL_ARGS.print_responses:
+-- 
+2.43.0
+
+
+From 7de8e6399ec4357e0211b83304443bf423aeaeeb Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:14:48 +0000
+Subject: [PATCH 04/10] onion-grater: rewrite commands sent in lower case
+
+Command keywords of the Tor control protocol are case-insensitive, and
+handle() upper-cases the command before looking up the rule. For rules
+with a "replacement", _args_rewriter() then matched the upper-case
+command against the line as the client sent it, so for example
+"add_onion NEW:ED25519-V3 Port=9999,9999" with 40_bisq.yml raised
+NoRewriteMatch and ended the session of that client.
+
+Match the command as the client sent it, and send it upper-case.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/onion-grater | 21 ++++++++++++++-------
+ 1 file changed, 14 insertions(+), 7 deletions(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 14b9982..c43f94d 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -673,11 +673,11 @@ class FilteredControlPortProxySession:
+                 # Hopefully the next line is ok...
+                 continue
+             self.debug_log_recv(line)
+-            cmd = match.group("cmd")
++            raw_cmd = match.group("cmd")
+             cmd_arg_sep = match.group("cmd_arg_sep")
+             arg_str = match.group("arg_str")
+             args = arg_str.split()
+-            cmd = cmd.upper()
++            cmd = raw_cmd.upper()
+ 
+             if cmd == "PROTOCOLINFO":
+                 # Stem calls PROTOCOLINFO before authenticating. Tell the
+@@ -739,18 +739,25 @@ class FilteredControlPortProxySession:
+                     if "replacement" in rule:
+ 
+                         def _args_rewriter(
+-                            line, cmd=cmd, rule=rule, cmd_arg_sep=cmd_arg_sep
++                            line,
++                            raw_cmd=raw_cmd,
++                            cmd=cmd,
++                            rule=rule,
++                            cmd_arg_sep=cmd_arg_sep,
+                         ):
+                             # We also want to match the command in `line`
+                             # and add it back to the replacement string.
+                             # We make sure to keep the exact white spaces
+                             # separating the command and arguments, to not
+-                            # rewrite the line unnecessarily.
+-                            prefix = cmd + cmd_arg_sep
++                            # rewrite the line unnecessarily. Commands are
++                            # case-insensitive, so match the command as the
++                            # client sent it.
+                             replacer = {
+-                                "pattern": re.escape(prefix)
++                                "pattern": re.escape(raw_cmd + cmd_arg_sep)
+                                 + grouped_pattern(rule["pattern"]),
+-                                "replacement": prefix + rule["replacement"],
++                                "replacement": cmd
++                                + cmd_arg_sep
++                                + rule["replacement"],
+                             }
+                             return self.rewrite_line([replacer], line)
+ 
+-- 
+2.43.0
+
+
+From dba936816a1e64143c7bf42f9933ed03726af7b1 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:15:27 +0000
+Subject: [PATCH 05/10] onion-grater: add event option own-onions-only for
+ HS_DESC
+
+Tor sends HS_DESC events about every onion service it publishes or
+looks up to every controller that subscribed to HS_DESC
+(control_events.c sends events to all controllers with the event in
+their mask). Through onion-grater, a Whonix-Workstation allowed to
+subscribe to HS_DESC therefore learns which onion services the other
+workstations using the same Whonix-Gateway visit (RECEIVED, FAILED) and
+publish (CREATED, UPLOAD, UPLOADED), together with their onion
+addresses.
+
+Add the event option "own-onions-only". If it is set for HS_DESC, an
+event is only passed on if its onion address is one that the client
+created with ADD_ONION (the ServiceID of the reply) or asked for with
+HSFETCH, in the same session. This is what applications need to follow
+the publication of their own onion services and to check whether a
+peer's onion service is reachable.
+
+The option is not set by default. onion-grater-merger does not merge it
+(the profile with higher priority wins), like "suppress".
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/onion-grater        | 52 ++++++++++++++++++++++++++++++++++---
+ usr/lib/onion-grater-merger |  2 +-
+ 2 files changed, 49 insertions(+), 5 deletions(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index c43f94d..191df71 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -122,6 +122,14 @@
+ #   rewritten lines are not a complete event any more (e.g. when the
+ #   final "650 " line was dropped).
+ #
++# * `own-onions-only`: a boolean, only used for HS_DESC. Tor sends
++#   HS_DESC events about all onion services it publishes or looks up to
++#   every controller that subscribed to them, so a client would learn
++#   the onion services that all other clients of the same Tor use or
++#   publish. If true, an HS_DESC event is only passed on if it is about
++#   an onion service that the client created with ADD_ONION, or asked
++#   for with HSFETCH, in the same session.
++#
+ # `tor-browser-mode` (optional) is a boolean, and should only ever be
+ # set if the client is Tor Browser since it is highly dependent on its
+ # particular implementation of control port communication and
+@@ -308,6 +316,7 @@ class FilteredControlPortProxySession:
+         self.server_address = handler.server_address
+         self.wfile = handler.wfile
+         self.client_streams = set()
++        self.own_onions = set()
+         self.subscribed_event_listeners = []
+         self.client_buf = b""
+ 
+@@ -370,13 +379,16 @@ class FilteredControlPortProxySession:
+             if retry:
+                 raise
+             self.recover_controller()
+-            self.proxy_line(line, args_rewriter, response_rewriter, retry=True)
+-            return
++            return self.proxy_line(
++                line, args_rewriter, response_rewriter, retry=True
++            )
++        tor_response = response
+         if response_rewriter:
+             new_response = response_rewriter(response)
+             self.debug_log_rewrite("response", response, new_response)
+             response = new_response
+         self.respond(response, raw=True)
++        return tor_response
+ 
+     def filter_line(self, line):
+         self.debug_log(f"command filtered: {line}")
+@@ -470,6 +482,15 @@ class FilteredControlPortProxySession:
+             return ""
+         return "\r\n".join(rewritten_lines) + "\r\n"
+ 
++    def is_own_onion_event(self, event) -> bool:
++        # "650 HS_DESC <Action> <HSAddress> ..."
++        fields = event.raw_content().split(" ", 4)
++        if len(fields) > 3 and fields[3].lower() in self.own_onions:
++            return True
++        if GLOBAL_ARGS.debug:
++            self.debug_log("dropped HS_DESC event of another onion service")
++        return False
++
+     def is_my_stream(self, stream: stem.response.events.StreamEvent) -> bool:
+         if self.client_pid is not None:
+             # PID-based matching is racy and inherently insecure,
+@@ -594,7 +615,19 @@ class FilteredControlPortProxySession:
+ 
+                     event_rewriter = _event_rewriter
+ 
+-                def _event_cb(event, event_rewriter=event_rewriter):
++                own_onions_only = (
++                    event == "HS_DESC"
++                    and bool(rule.get("own-onions-only", False))
++                    and not GLOBAL_ARGS.disable_filtering
++                )
++
++                def _event_cb(
++                    event,
++                    event_rewriter=event_rewriter,
++                    own_onions_only=own_onions_only,
++                ):
++                    if own_onions_only and not self.is_own_onion_event(event):
++                        return
+                     self.event_cb(event, event_rewriter=event_rewriter)
+ 
+                 self.subscribed_event_listeners.append((_event_cb, event))
+@@ -801,11 +834,22 @@ class FilteredControlPortProxySession:
+ 
+                         response_rewriter = _response_rewriter
+ 
+-                    self.proxy_line(
++                    if cmd == "HSFETCH" and args:
++                        self.own_onions.add(args[0].lower())
++                    response = self.proxy_line(
+                         line,
+                         args_rewriter=args_rewriter,
+                         response_rewriter=response_rewriter,
+                     )
++                    if cmd == "ADD_ONION":
++                        self.own_onions.update(
++                            service_id.lower()
++                            for service_id in re.findall(
++                                r"^250-ServiceID=(\S+)\r?$",
++                                response,
++                                re.MULTILINE,
++                            )
++                        )
+                 else:
+                     self.filter_line(line)
+ 
+diff --git a/usr/lib/onion-grater-merger b/usr/lib/onion-grater-merger
+index 8445c46..7336f23 100755
+--- a/usr/lib/onion-grater-merger
++++ b/usr/lib/onion-grater-merger
+@@ -20,7 +20,7 @@ import yaml
+ import os
+ 
+ # Override elements
+-no_merge_elements = ['suppress','match-hosts']
++no_merge_elements = ['suppress','match-hosts','own-onions-only']
+ # Override elements with fixed value
+ fixed_value_elements = {'match-exe-paths':'*','match-users':'*'}
+ 
+-- 
+2.43.0
+
+
+From 66a1107bdd1aa2aa4dc8b3c26719a965e3c33e34 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:15:42 +0000
+Subject: [PATCH 06/10] 40_bisq.yml: do not allow SETCONF DisableNetwork=1
+
+The SETCONF rule allowed "SETCONF DisableNetwork=[01]" and onion-grater
+forwarded it to the Tor of the Whonix-Gateway. Any Whonix-Workstation
+whose user enabled this profile could therefore disable the network of
+that Tor for every Whonix-Workstation using the same Whonix-Gateway,
+until Tor is restarted. The "response" rewrite of the rule never
+matched, because SETCONF replies "250 OK", not "250 DisableNetwork=...".
+
+Commit a0bc80d narrowed the rule from "DisableNetwork.*" to
+"DisableNetwork=[01]" to stop other options from being set; its message
+does not say why "=1" was kept. No Bisq code path that uses an external
+Tor sends "=1":
+
+- Bisq 2 sends "SETCONF DisableNetwork=0" when it bootstraps a Tor
+  (bisq-network/tor BootstrapService.bootstrap()), and no SETCONF at all
+  when it detects Whonix (TorServiceWhonixTest). The only "=1" in its
+  history was in TorController.shutdown(), together with
+  "SIGNAL TERM" to stop the Tor that Bisq itself had started; that code
+  was removed in 2023 (bisq2 0c9708a8), before Bisq 2 supported Whonix.
+- Bisq 1 (netlayer) sends "=1" only when stopping the Tor it started
+  (TorController.shutdown()). With an external Tor, ExternalTor.shutdown()
+  only removes its onion services. Current Bisq 1 releases use the Tor
+  library of Bisq 2.
+
+So allow only "DisableNetwork=0".
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/share/doc/onion-grater-merger/examples/40_bisq.yml | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_bisq.yml b/usr/share/doc/onion-grater-merger/examples/40_bisq.yml
+index cf9215e..5f3e1ed 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_bisq.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_bisq.yml
+@@ -34,11 +34,11 @@
+       - '\S+( SERVER=\S+)*'
+ 
+     ## Bisq 2
++    ## Bisq 2 only ever sends 'SETCONF DisableNetwork=0'. Do not allow
++    ## 'DisableNetwork=1', which would disable the network of the Tor of the
++    ## Whonix-Gateway for all Whonix-Workstations using it.
+     SETCONF:
+-      - pattern:       'DisableNetwork=[01]'
+-        response:
+-        - pattern:     '250 DisableNetwork=.*'
+-          replacement: '250 DisableNetwork=0'
++      - 'DisableNetwork=0'
+   events:
+     ## Bisq 2
+     SIGNAL:
+-- 
+2.43.0
+
+
+From 3b606180017a1848652e27d27be3be8b830b0cf3 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:15:56 +0000
+Subject: [PATCH 07/10] 40_bisq.yml: redact the HSDir fields of HS_DESC UPLOAD
+
+The HS_DESC UPLOAD rule passed all fields through, including the
+fingerprint and nickname of the HSDir, the descriptor ID and the HSDir
+index, which the other profiles (40_cwtch.yml, 40_haveno.yml,
+40_onionshare.yml) redact. Redact them as well. These values can be
+computed from the onion address and the public consensus, so this is
+for consistency rather than a demonstrated leak.
+
+Keep the HSDIR_INDEX key: Bisq 2 treats an UPLOAD without it as the end
+of the publication (PublishOnionAddressService.completesThePublication()),
+while with it, it keeps waiting for UPLOADED as it does now. Accept
+further KEY=VALUE fields after HSDIR_INDEX, so that the event is not
+dropped by the catch-all rule if a later Tor version adds one.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/share/doc/onion-grater-merger/examples/40_bisq.yml | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_bisq.yml b/usr/share/doc/onion-grater-merger/examples/40_bisq.yml
+index 5f3e1ed..266ce9d 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_bisq.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_bisq.yml
+@@ -62,8 +62,10 @@
+           replacement: '650 HS_DESC CREATED {} {} {} redacted {}'
+         - pattern:     '650 HS_DESC FAILED (\S+) \S+ \S+ \S+ (.+)'
+           replacement: '650 HS_DESC FAILED {} redacted redacted redacted {}'
+-        - pattern:     '650 HS_DESC UPLOAD (\S+) (\S+) (\S+) (\S+) (\S+)'
+-          replacement: '650 HS_DESC UPLOAD {} {} {} {} {}'
++        ## Keep the HSDIR_INDEX key so that Bisq 2 still waits for UPLOADED.
++        ## Allow more KEY=VALUE fields that later Tor versions may add.
++        - pattern:     '650 HS_DESC UPLOAD (\S+) (\S+) \S+ \S+ HSDIR_INDEX=\S+(?: \S+)*'
++          replacement: '650 HS_DESC UPLOAD {} {} redacted redacted HSDIR_INDEX=redacted'
+         - pattern:     '650 HS_DESC UPLOADED (\S+) (\S+) .+'
+           replacement: '650 HS_DESC UPLOADED {} {} redacted'
+         - pattern:     '650 HS_DESC REQUESTED (\S+) NO_AUTH'
+-- 
+2.43.0
+
+
+From d40afeb9b3f1a28d5ed3effdb971899d817923ce Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:16:18 +0000
+Subject: [PATCH 08/10] 40_bisq.yml: only pass on HS_DESC events of Bisq's own
+ onion services
+
+With this profile, a Whonix-Workstation could subscribe to HS_DESC and
+receive the events about all onion services that the Tor of the
+Whonix-Gateway publishes or looks up, for example
+"650 HS_DESC RECEIVED <onion address> ..." whenever another workstation
+using the same Whonix-Gateway visits an onion service. The address is
+passed through by the RECEIVED, UPLOAD and UPLOADED rules.
+
+Set "own-onions-only". Bisq 2 only needs HS_DESC events about its own
+onion services, which it creates with ADD_ONION and whose ServiceID it
+reads from the reply (PublishOnionAddressService), and about the peers
+it checks with "HSFETCH <service ID>" (OnionServiceOnlineStateService).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/share/doc/onion-grater-merger/examples/40_bisq.yml | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_bisq.yml b/usr/share/doc/onion-grater-merger/examples/40_bisq.yml
+index 266ce9d..0258b02 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_bisq.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_bisq.yml
+@@ -57,6 +57,9 @@
+     ERR:
+       suppress: true
+     HS_DESC:
++      ## Only pass on events about the onion services of this Bisq (ADD_ONION)
++      ## and the ones it checks (HSFETCH), not those of other workstations.
++      own-onions-only: true
+       response:
+         - pattern:     '650 HS_DESC CREATED (\S+) (\S+) (\S+) \S+ (.+)'
+           replacement: '650 HS_DESC CREATED {} {} {} redacted {}'
+-- 
+2.43.0
+
+
+From 73243888935fd78108d13e125517be65946fef74 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 17:48:41 +0000
+Subject: [PATCH 09/10] onion-grater-merger: handle empty YAML values and empty
+ files
+
+A YAML key without a value, such as an event without options
+
+    events:
+      STREAM:
+
+as used in 40_wahay.yml, is loaded as None. When another profile has
+the same key with a value, e.g. "STREAM: {suppress: true}" in Whonix's
+30_whonix-default.yml, merge_yml() treated None as a list and crashed
+with "TypeError: 'NoneType' object is not iterable". A file that is
+empty or only contains comments is loaded as None as well and crashed
+main() with "TypeError: object of type 'NoneType' has no len()". Whonix
+runs the merger as "ExecStartPre=+/usr/lib/onion-grater-merger" of
+onion-grater.service, so onion-grater then did not start at all.
+
+Treat a None value like an empty dictionary: it adds nothing, and
+options from other files such as "suppress: true" still apply. A file
+with higher priority that wants to override such an option has to set
+it explicitly, for example "suppress: false", which already works. This
+keeps STREAM events suppressed on a shared Whonix-Gateway when a profile
+such as 40_wahay.yml only lists "STREAM:". Skip files without filters.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/onion-grater-merger | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/usr/lib/onion-grater-merger b/usr/lib/onion-grater-merger
+index 7336f23..a2fa08c 100755
+--- a/usr/lib/onion-grater-merger
++++ b/usr/lib/onion-grater-merger
+@@ -27,6 +27,15 @@ fixed_value_elements = {'match-exe-paths':'*','match-users':'*'}
+ def merge_yml(final_obj, parsing_obj):
+    # Inputs - 2 dictionaries/list from YML/YAML file
+    # "parsing_obj" is parsed and merged into "final_obj" and returned back
++   # An empty value (None), such as an event without options ('STREAM:'),
++   # is handled like an empty dictionary: it adds nothing, and options set
++   # by other files, such as 'suppress: true', still apply. To override such
++   # an option, a file with higher priority has to set it, e.g.
++   # 'suppress: false'.
++   if parsing_obj is None:
++      return final_obj
++   if final_obj is None:
++      return parsing_obj
+    if isinstance(final_obj,dict) and isinstance(parsing_obj,dict):
+       for k,v in parsing_obj.items():
+          if k not in final_obj:
+@@ -86,6 +95,9 @@ def main():
+       try:
+          with open(filter_file, "rb") as fh:
+             filters = yaml.safe_load(fh.read())
++            ## A file that is empty or only has comments has no filters.
++            if filters is None:
++               continue
+             for i in range(len(filters)):
+                 merged_filter_dict = merge_yml(merged_filter_dict,filters[i])
+       except (yaml.parser.ParserError, yaml.scanner.ScannerError):
+-- 
+2.43.0
+
+
+From df5aa55c37f62c368e1942d205433129987d96ef Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 17:53:22 +0000
+Subject: [PATCH 10/10] onion-grater-merger: replace the merged file atomically
+
+The merger deleted /etc/onion-grater.d/30_autogenerated.yml before
+merging and then wrote the new file in place. If the merger failed or
+was interrupted while writing, a truncated file was left behind, and a
+truncated YAML file can still be valid YAML that describes a different,
+partial set of rules (for example an event whose "suppress: true" line
+is missing).
+
+Write the result to a temporary file in the same directory, fsync it,
+make it readable for the onion-grater user (0644, as before with the
+default umask) and rename it over the merged file. The temporary file
+name starts with a dot and does not end with ".yml", so onion-grater,
+which loads /etc/onion-grater.d/*.yml, never loads it.
+
+If merging fails, the previous merged file is now kept. onion-grater
+does not start in that case anyway, because Whonix runs the merger as
+"ExecStartPre=+" of onion-grater.service.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/onion-grater-merger | 37 +++++++++++++++++++++++++++----------
+ 1 file changed, 27 insertions(+), 10 deletions(-)
+
+diff --git a/usr/lib/onion-grater-merger b/usr/lib/onion-grater-merger
+index a2fa08c..5705c4e 100755
+--- a/usr/lib/onion-grater-merger
++++ b/usr/lib/onion-grater-merger
+@@ -18,6 +18,7 @@
+ import glob
+ import yaml
+ import os
++import tempfile
+ 
+ # Override elements
+ no_merge_elements = ['suppress','match-hosts','own-onions-only']
+@@ -76,10 +77,6 @@ def main():
+    if not os.path.exists('/etc/onion-grater.d'):
+       os.mkdir('/etc/onion-grater.d')
+ 
+-   ## delete only if file exists ##
+-   if os.path.exists(merged_file):
+-      os.remove(merged_file)
+-
+    filter_files_set1 = glob.glob('/etc/onion-grater-merger.d/*.yml')
+    filter_files_set1.sort(reverse = True)
+    filter_files_set2 = glob.glob('/usr/local/etc/onion-grater-merger.d/*.yml')
+@@ -131,12 +128,32 @@ def main():
+ ## in lexical order and then generates /etc/onion-grater.d/30_autogenerated.yml.
+ """
+ 
+-   with open(merged_file, 'a') as modified:
+-      modified.write(comment)
+-      modified.write("\n")
+-      modified.write("---")
+-      modified.write("\n")
+-      yaml.dump(merged_filter, modified, default_flow_style=False)
++   ## Write a temporary file and rename it over the merged file, so that the
++   ## merged file is replaced atomically and is never seen half written. The
++   ## temporary file name does not end with '.yml', so onion-grater does not
++   ## load it.
++   fd, temp_file = tempfile.mkstemp(
++      dir=os.path.dirname(merged_file),
++      prefix='.30_autogenerated.yml.',
++      suffix='.tmp',
++   )
++   try:
++      with os.fdopen(fd, 'w') as modified:
++         modified.write(comment)
++         modified.write("\n")
++         modified.write("---")
++         modified.write("\n")
++         yaml.dump(merged_filter, modified, default_flow_style=False)
++         modified.flush()
++         os.fsync(modified.fileno())
++      os.chmod(temp_file, 0o644)
++      os.replace(temp_file, merged_file)
++   except BaseException:
++      try:
++         os.unlink(temp_file)
++      except FileNotFoundError:
++         pass
++      raise
+ 
+ 
+ 
+-- 
+2.43.0
+

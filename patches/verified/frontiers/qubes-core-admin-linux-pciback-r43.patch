@@ -1,0 +1,275 @@
+From bc690568f9b6c4c7cb2a4784836235b14863e6a1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:45:14 +0000
+Subject: [PATCH] qubes-pciback: honour repeated rd.qubes.hide_pci and
+ rd.qubes.dom0_usb
+
+dracut's getarg returns only the last occurrence of an option, so with
+"rd.qubes.hide_pci=00:1f.6 rd.qubes.hide_pci=03:00.0" on the kernel
+command line only 03:00.0 was hidden and 00:1f.6 stayed bound to its
+dom0 driver, without any warning. The same applied to
+rd.qubes.dom0_usb, where all but the last listed controller were taken
+away from dom0. A bare option after a real one
+("rd.qubes.hide_pci=03:00.0 rd.qubes.hide_pci") even discarded the
+value.
+
+Use getargs, which returns every occurrence (one per line), and join
+the values with commas so the existing list handling keeps working.
+getargs reports an occurrence without "=" as the option name itself.
+Skip those with a warning: as before, a bare option does not stop the
+boot, and now it does not discard the other values either.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../modules.d/90qubes-pciback/qubes-pciback.sh   | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/dracut/modules.d/90qubes-pciback/qubes-pciback.sh b/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
+index 713908c..0815409 100755
+--- a/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
++++ b/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
+@@ -35,6 +35,18 @@ resolve_dev() {
+     echo "$segment:${dev//_/:}"
+ }
+ 
++# getargs prints one line per occurrence of the option, and the option name
++# itself for an occurrence without "="; print the values separated by commas
++qubes_getargs() {
++    getargs "$1" | while read -r val; do
++        if [ "$val" = "$1" ]; then
++            warn "Ignoring $1 without a value"
++        else
++            printf '%s,' "$val"
++        fi
++    done
++}
++
+ usb_in_dom0=false
+ 
+ if getargbool 0 rd.qubes.hide_all_usb; then
+@@ -52,7 +64,7 @@ fi
+ HIDE_PCI=$(set -o pipefail; { lspci -mm -n | awk "/^[^ ]* \"$re/ {print \$1}";}) ||
+     die 'Cannot obtain list of PCI devices to unbind.'
+ 
+-manual_pcidevs=$(getarg rd.qubes.hide_pci)
++manual_pcidevs=$(qubes_getargs rd.qubes.hide_pci)
+ case $manual_pcidevs in
+ (*[!0-9a-f_.:,-]*) warn 'Bogus rd.qubes.hide_pci option - fix your kernel command line!';;
+ esac
+@@ -63,7 +75,7 @@ ws=$' \n'
+ [[ $HIDE_PCI =~ ^[0-9a-f_.:$ws-]+$ ]] ||
+     die 'Bogus PCI device list - fix your kernel command line!'
+ modprobe xen-pciback 2>/dev/null || :
+-dom0_usb=$(getarg rd.qubes.dom0_usb)
++dom0_usb=$(qubes_getargs rd.qubes.dom0_usb)
+ if [[ "$dom0_usb" == *[!0-9a-f_.:,-]* ]] ; then
+     warn 'Bogus rd.qubes.dom0_usb option - fix your kernel command line!'
+     dom0_usb=""
+-- 
+2.43.0
+
+
+From 9340235829803b8b7e506fa7aaf928ec0b1c7dbb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:45:14 +0000
+Subject: [PATCH] qubes-pciback: parse device IDs strictly and
+ case-insensitively
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+resolve_dev() accepted only 4-digit PCI segments in the path form, so
+an Intel VMD device such as "10000_e0_00.0" (as listed for segment
+0x10000) was turned into the non-existent "0000:10000:e0:00.0".
+xen-pciback itself refuses PCI domains above 0xffff, so such devices
+still cannot be hidden; this only gets their name right.
+
+Upper-case hex digits ("00:1F.6") were rejected by the character
+checks, which stops the boot for rd.qubes.hide_pci, and one bad
+character anywhere in rd.qubes.dom0_usb dropped the whole list, so with
+rd.qubes.hide_all_usb every USB controller was taken away from dom0.
+Malformed IDs returned status 0 with empty output, and a malformed path
+element could reach the shell arithmetic expansion.
+
+Lower-case the option values and validate every ID against
+[segment:]bus:dev.fn or [segment_]bus_dev.fn[-bus_dev.fn]... with a
+4 to 8 digit segment (":" and "_" are accepted as separators in both
+forms), normalise the segment as sysfs names it, and return 1 for
+anything else. The check runs with LC_ALL=C (local to the function, as
+this file is sourced), so that in a UTF-8 locale [0-9a-f] cannot match
+letters like "é".
+
+A device in rd.qubes.hide_pci that cannot be resolved still stops the
+boot. rd.qubes.dom0_usb entries are now resolved one by one: a bad
+entry is reported and skipped, the other controllers stay in dom0, and
+USB is only treated as being in dom0 (which enables USBGuard) when at
+least one entry is valid.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../90qubes-pciback/qubes-pciback.sh          | 49 ++++++++++---------
+ 1 file changed, 27 insertions(+), 22 deletions(-)
+
+diff --git a/dracut/modules.d/90qubes-pciback/qubes-pciback.sh b/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
+index 0815409..3554650 100755
+--- a/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
++++ b/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
+@@ -4,22 +4,23 @@ type getarg >/dev/null 2>&1 || . /lib/dracut-lib.sh
+ unset re HIDE_PCI usb_in_dom0 dev skip exposed
+ 
+ resolve_dev() {
+-    local dev="$1"
++    # [0-9a-f] must not match letters like "é" in a UTF-8 locale
++    local LC_ALL=C
++    local dev="${1,,}"
+     local segment="0000"
+     local bridge bus bus_offset
++    local bdf='[0-9a-f]{2}[_:][0-9a-f]{2}\.[0-7]'
+ 
+-    case "$dev" in
+-        # device path to resolve
+-        [0-9a-f][0-9a-f][0-9a-f][0-9a-f]_*_*.*)
+-            segment=${dev%%_*}
+-            dev="${dev#*_}"
+-            ;;
+-        *_*.*) ;;
+-        # (S)BDF directly
+-        *:*:*.*) echo "$dev"; return ;;
+-        *:*.*) echo "0000:$dev"; return;;
+-        *) echo "Invalid device format: $dev" >&2; return ;;
+-    esac
++    # (S)BDF, or device path: [segment_]bus_dev.fn[-bus_dev.fn]...
++    if ! [[ "$dev" =~ ^([0-9a-f]{4,8}[_:])?$bdf(-$bdf)*$ ]]; then
++        echo "Invalid device format: $1" >&2
++        return 1
++    fi
++    dev="${dev//:/_}"
++    if [[ "$dev" =~ ^[0-9a-f]{4,8}_ ]]; then
++        segment=$(printf "%04x" "0x${dev%%_*}")
++        dev="${dev#*_}"
++    fi
+ 
+     while [[ "$dev" = *-* ]]; do
+         bridge="${dev%%-*}"
+@@ -65,6 +66,7 @@ HIDE_PCI=$(set -o pipefail; { lspci -mm -n | awk "/^[^ ]* \"$re/ {print \$1}";})
+     die 'Cannot obtain list of PCI devices to unbind.'
+ 
+ manual_pcidevs=$(qubes_getargs rd.qubes.hide_pci)
++manual_pcidevs="${manual_pcidevs,,}"
+ case $manual_pcidevs in
+ (*[!0-9a-f_.:,-]*) warn 'Bogus rd.qubes.hide_pci option - fix your kernel command line!';;
+ esac
+@@ -75,12 +77,17 @@ ws=$' \n'
+ [[ $HIDE_PCI =~ ^[0-9a-f_.:$ws-]+$ ]] ||
+     die 'Bogus PCI device list - fix your kernel command line!'
+ modprobe xen-pciback 2>/dev/null || :
+-dom0_usb=$(qubes_getargs rd.qubes.dom0_usb)
+-if [[ "$dom0_usb" == *[!0-9a-f_.:,-]* ]] ; then
+-    warn 'Bogus rd.qubes.dom0_usb option - fix your kernel command line!'
+-    dom0_usb=""
+-elif [ -n "$dom0_usb" ] ; then
+-    dom0_usb="${dom0_usb//,/ }"
++dom0_usb=
++IFS=, read -r -a dom0_usb_entries <<< "$(qubes_getargs rd.qubes.dom0_usb)"
++for exposed in "${dom0_usb_entries[@]}"; do
++    [ -n "$exposed" ] || continue
++    if exposed=$(resolve_dev "$exposed"); then
++        dom0_usb="$dom0_usb $exposed"
++    else
++        warn 'Bogus rd.qubes.dom0_usb entry ignored - fix your kernel command line!'
++    fi
++done
++if [ -n "$dom0_usb" ] ; then
+     usb_in_dom0=true
+ fi
+ 
+@@ -88,13 +95,11 @@ fi
+ set -e
+ # ... and hide them so that Dom0 doesn't load drivers for them
+ for dev in $HIDE_PCI; do
+-    BDF=$(resolve_dev "$dev")
+-    if [ -z "$BDF" ]; then
++    if ! BDF=$(resolve_dev "$dev") || [ -z "$BDF" ]; then
+         die "Cannot find device '$dev' to hide"
+     fi
+     skip=false
+     for exposed in $dom0_usb; do
+-        exposed=$(resolve_dev "$exposed")
+         if [ "$BDF" = "$exposed" ]; then skip=true; fi
+     done
+     if [ "$skip" = true ]; then continue; fi
+-- 
+2.43.0
+
+
+From 0d4a2f4383bc0d3ca623aeb83d33348d12ff1a09 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:45:14 +0000
+Subject: [PATCH] qubes-pciback: notice every device that could not be hidden
+
+The unbind/new_slot/bind writes ran in "( set -e ... ) || { ... }".
+A command on the left of "||" runs with set -e ignored, and that also
+applies inside the subshell, so only a failure of the very last write
+was noticed. If hiding any other device failed (its driver refused to
+unbind, or pciback refused it), the device stayed with dom0 and the
+boot went on without a message; a BDF that does not exist, such as a
+typo, went unnoticed in the same way.
+
+Check every write, and check that the device exists before trying to
+hide it. As before, any failure stops the boot under Xen, and only
+causes a warning on a native boot.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../modules.d/90qubes-pciback/qubes-pciback.sh | 18 +++++++++++-------
+ 1 file changed, 11 insertions(+), 7 deletions(-)
+
+diff --git a/dracut/modules.d/90qubes-pciback/qubes-pciback.sh b/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
+index 3554650..03cde98 100755
+--- a/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
++++ b/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
+@@ -91,8 +91,7 @@ if [ -n "$dom0_usb" ] ; then
+     usb_in_dom0=true
+ fi
+ 
+-(
+-set -e
++bind_failed=false
+ # ... and hide them so that Dom0 doesn't load drivers for them
+ for dev in $HIDE_PCI; do
+     if ! BDF=$(resolve_dev "$dev") || [ -z "$BDF" ]; then
+@@ -103,13 +102,18 @@ for dev in $HIDE_PCI; do
+         if [ "$BDF" = "$exposed" ]; then skip=true; fi
+     done
+     if [ "$skip" = true ]; then continue; fi
++    if ! [ -e "/sys/bus/pci/devices/$BDF" ]; then
++        warn "PCI device $BDF ('$dev') not found"
++        bind_failed=true
++        continue
++    fi
+     if [ -e "/sys/bus/pci/devices/$BDF/driver" ]; then
+-        echo -n "$BDF" > "/sys/bus/pci/devices/$BDF/driver/unbind"
++        echo -n "$BDF" > "/sys/bus/pci/devices/$BDF/driver/unbind" || bind_failed=true
+     fi
+-    echo -n "$BDF" > /sys/bus/pci/drivers/pciback/new_slot
+-    echo -n "$BDF" > /sys/bus/pci/drivers/pciback/bind
++    echo -n "$BDF" > /sys/bus/pci/drivers/pciback/new_slot || bind_failed=true
++    echo -n "$BDF" > /sys/bus/pci/drivers/pciback/bind || bind_failed=true
+ done
+-) || {
++if [ "$bind_failed" = true ]; then
+     hypervisor_type=
+     if [ -r /sys/hypervisor/type ]; then
+         read -r hypervisor_type < /sys/hypervisor/type || \
+@@ -120,7 +124,7 @@ done
+     else
+         warn 'Cannot unbind PCI devices - not running under Xen'
+     fi
+-}
++fi
+ if [ "$usb_in_dom0" = true ]; then
+     info "Restricting USB in dom0 via usbguard."
+     systemctl --quiet -- enable usbguard.service
+-- 
+2.43.0
+

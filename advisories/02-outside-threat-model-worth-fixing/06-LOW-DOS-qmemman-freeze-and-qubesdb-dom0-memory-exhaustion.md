@@ -55,7 +55,7 @@ What was not shown: a real qube writing the value and a real qube start then fai
 
 **Part 2.** Source review only. The path is: a qube sends a write command over its channel to dom0, `daemon/db-cmds.c:734-737` hands it to `handle_write()`, and `daemon/db-core.c:92-161` stores it. Each entry can have a key of up to 63 bytes and a value of up to 3,071 bytes. Nothing counts entries or bytes. No live `dom0` OOM capture was run; the fix is verified by the C AddressSanitizer/UBSan test harness `tests/test_qubesdb_caps.c` (`PASS_QUBESDB_CAPS_ASAN`).
 
-To check your own system, see [Check and recover: dom0 memory manager](../WORKAROUNDS.md#5-dom0-memory-manager-check-and-recover).
+To check your own system, see [Check and recover: dom0 memory manager](../WORKAROUNDS.md#13-dom0-memory-manager-check-and-recover).
 
 ## Verified fix
 
@@ -80,7 +80,7 @@ One idea that is sometimes suggested is to turn off memory balancing for untrust
 
 **Part 2.** No workaround was tested. Shutting down the qube ends its helper process in dom0 and frees the memory.
 
-Commands for the self-check: [WORKAROUNDS.md, section 5](../WORKAROUNDS.md#5-dom0-memory-manager-check-and-recover).
+Commands for the self-check: [WORKAROUNDS.md, section 13](../WORKAROUNDS.md#13-dom0-memory-manager-check-and-recover).
 
 ## Technical details
 

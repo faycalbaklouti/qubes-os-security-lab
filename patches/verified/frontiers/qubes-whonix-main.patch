@@ -1,0 +1,429 @@
+From 7152e8625f9a96d9cf3ef682194ae8d4634540b5 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:09:05 +0000
+Subject: [PATCH 1/4] replace-ips: only replace complete IP addresses
+
+ip_line_fixup() searched for the last known IP address with only a
+"(?=\D|$)" check after it:
+
+- There was no check before the address, so with a last known address
+  of 10.137.0.8, "Bridge obfs4 210.137.0.8:443 ..." in torrc became
+  "Bridge obfs4 210.<current address>:443 ...", silently pointing the
+  bridge line to a different host. The same applied to the replacement
+  of the ".0" network address.
+- A "." and a digit or letter after the address was accepted, so
+  10.137.0.8 was replaced in "10.137.0.8.9" or "10.137.0.8.example.org",
+  and 10.137.0.0 in "10.137.0.0.1".
+- For IPv6, "\D" also matches the hex digits a-f, so
+  "fd19:c33d:88bc::10a" was rewritten as if it were
+  "fd19:c33d:88bc::10" followed by "a", producing a different and
+  possibly invalid address.
+
+Require that the match is neither preceded nor followed by characters
+that continue the address: digits and "." before an IPv4 address, and a
+digit or "." followed by a digit or letter after it; hex digits and ":"
+before an IPv6 address, and a hex digit or another group (":...:") after
+it. Complete addresses, for example "10.137.0.8:9050", "10.137.0.0/24",
+"[fd19:c33d:88bc::10]:9050" and an unbracketed
+"fd19:c33d:88bc::10:9050" (address and port), are replaced as before.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/qubes-whonix/replace-ips | 21 ++++++++++++++++-----
+ 1 file changed, 16 insertions(+), 5 deletions(-)
+
+diff --git a/usr/lib/qubes-whonix/replace-ips b/usr/lib/qubes-whonix/replace-ips
+index 9ea2e9b..3aef6cd 100755
+--- a/usr/lib/qubes-whonix/replace-ips
++++ b/usr/lib/qubes-whonix/replace-ips
+@@ -166,24 +166,35 @@ def ip_line_fixup(line: str, last_ip: str, current_ip: str) -> str:
+     if comment_regex.match(line):
+         return line
+ 
++    ## Only replace complete addresses: the match must not be preceded or
++    ## followed by characters that would make it part of a longer address or
++    ## name, e.g. 10.137.0.8 in 210.137.0.8 or 10.137.0.8.9, or
++    ## fd19:c33d:88bc::10 in fd19:c33d:88bc::10a (hex digits are not matched
++    ## by \D) or fd19:c33d:88bc::10:5:6. An IPv4 address may still be followed
++    ## by "." ending a sentence, and an IPv6 address by ":" and a port.
++    if ":" in last_ip:
++        before = r"(?<![0-9a-fA-F:])"
++        after = r"(?![0-9a-fA-F])(?!:[0-9a-fA-F]*:)"
++    else:
++        before = r"(?<![0-9.])"
++        after = r"(?![0-9])(?!\.[0-9A-Za-z])"
++
+     if last_ip in line:
+         line = re.sub(
+-            rf"(?m){re.escape(last_ip)}(?=\D|$)",
++            rf"(?m){before}{re.escape(last_ip)}{after}",
+             current_ip,
+             line,
+         )
+ 
+     if ":" in last_ip:
+         line = re.sub(
+-            rf"(?m){re.escape(last_ip.rsplit(":", 1)[0])}:0"
+-            r"(?=\D|$)",
++            rf"(?m){before}{re.escape(last_ip.rsplit(":", 1)[0])}:0{after}",
+             current_ip.rsplit(":", 1)[0] + ":0",
+             line,
+         )
+     else:
+         line = re.sub(
+-            rf"(?m){re.escape(last_ip.rsplit(".", 1)[0])}\.0"
+-            r"(?=\D|$)",
++            rf"(?m){before}{re.escape(last_ip.rsplit(".", 1)[0])}\.0{after}",
+             current_ip.rsplit(".", 1)[0] + ".0",
+             line,
+         )
+-- 
+2.43.0
+
+
+From e421e6fc9609421df52c2541880fa49b46d7c3ff Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:10:07 +0000
+Subject: [PATCH 2/4] replace-ips: replace updated files atomically
+
+replace_ip() rewrote files such as /etc/tor/torrc and
+/usr/local/etc/torrc.d/50_user.conf with open(filename, "w"), which
+truncates the file before the new content is written. If writing
+failed, the file was left truncated. This happens for example when the
+file contains bytes that are not valid UTF-8: the file is read with
+errors="surrogateescape" but was written back without it, so the write
+raised UnicodeEncodeError after the file had already been truncated,
+and the exception was not caught either.
+
+Write the new content to a temporary file in the same directory, give
+it the mode and ownership of the original file, fsync it and rename it
+over the original. Resolve symbolic links first, so that a link such as
+/etc/resolv.conf is kept and the file it points to is replaced. Write
+with errors="surrogateescape", so bytes that are not valid UTF-8 are
+written back unchanged.
+
+A file that is a mount point cannot be renamed over: rename(2) fails
+with EBUSY, for example for a file made persistent with Qubes bind-dirs
+(mount --bind of the file from /rw). Write such a file in place, as
+before, but with errors="surrogateescape".
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/qubes-whonix/replace-ips | 53 ++++++++++++++++++++++++++++++--
+ 1 file changed, 51 insertions(+), 2 deletions(-)
+
+diff --git a/usr/lib/qubes-whonix/replace-ips b/usr/lib/qubes-whonix/replace-ips
+index 3aef6cd..9c2fec6 100755
+--- a/usr/lib/qubes-whonix/replace-ips
++++ b/usr/lib/qubes-whonix/replace-ips
+@@ -54,10 +54,13 @@ Qubes feature request: optional static IP addresses
+ https://github.com/QubesOS/qubes-issues/issues/1477
+ """
+ 
++import errno
+ import os
+ import sys
+ import re
++import stat
+ import subprocess
++import tempfile
+ import ipaddress
+ import inspect
+ from typing import Pattern, Any
+@@ -202,6 +205,53 @@ def ip_line_fixup(line: str, last_ip: str, current_ip: str) -> str:
+     return line
+ 
+ 
++def write_file_atomic(filename: str, text: str) -> None:
++    """Replace the content of a file atomically.
++
++    The text is written to a temporary file in the same directory, which
++    then gets the mode and ownership of the file and is renamed over it. A
++    symbolic link is resolved, so that the file it points to is replaced and
++    the link is kept. Text read with errors="surrogateescape" is written
++    back unchanged. A file that is a mount point, such as a file made
++    persistent with Qubes bind-dirs, cannot be renamed over (EBUSY), so it
++    is written in place instead.
++    """
++    target: str = os.path.realpath(filename)
++    target_stat: os.stat_result = os.stat(target)
++    fd, temp_filename = tempfile.mkstemp(
++        dir=os.path.dirname(target),
++        prefix="." + os.path.basename(target) + ".",
++        suffix=".tmp",
++    )
++    try:
++        with os.fdopen(
++            fd, "w", encoding="utf-8", errors="surrogateescape"
++        ) as outfile:
++            outfile.write(text)
++            outfile.flush()
++            os.fchmod(outfile.fileno(), stat.S_IMODE(target_stat.st_mode))
++            os.fchown(outfile.fileno(), target_stat.st_uid, target_stat.st_gid)
++            os.fsync(outfile.fileno())
++        try:
++            os.replace(temp_filename, target)
++        except OSError as error:
++            if error.errno not in (errno.EBUSY, errno.EXDEV):
++                raise
++            with open(
++                target, "w", encoding="utf-8", errors="surrogateescape"
++            ) as outfile:
++                outfile.write(text)
++                outfile.flush()
++                os.fsync(outfile.fileno())
++            os.unlink(temp_filename)
++    except BaseException:
++        try:
++            os.unlink(temp_filename)
++        except FileNotFoundError:
++            pass
++        raise
++
++
+ # pylint: disable=too-many-locals,too-many-branches
+ def replace_ip(
+     ips: list[str],
+@@ -279,8 +329,7 @@ def replace_ip(
+ 
+         if text != replaced_text:
+             try:
+-                with open(filename, "w", encoding="utf-8") as outfile:
+-                    outfile.write(replaced_text)
++                write_file_atomic(filename, replaced_text)
+                 replaced = True
+                 print(
+                     f"INFO: '{protocol}': filename from filelist updated  : "
+-- 
+2.43.0
+
+
+From aa8a19c0548dae32635b5f294557be2ad5211775 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:28:26 +0000
+Subject: [PATCH 3/4] replace-ips: keep the last known IP if a file could not
+ be updated
+
+replace_ip() wrote the new IP address to the ip_file in
+/var/cache/qubes-whonix (persistent through bind-dirs) as soon as at
+least one file had been updated, even if writing another file had
+failed. The next run then only searched for the new address, so the
+file that could not be written, for example a persistent torrc, kept
+the old address for good.
+
+Do not update ip_file if writing a file failed, so that the next run
+retries with the last known address. Files that were updated are still
+reported, and Tor is still restarted for them.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/qubes-whonix/replace-ips | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/usr/lib/qubes-whonix/replace-ips b/usr/lib/qubes-whonix/replace-ips
+index 9c2fec6..e321ed5 100755
+--- a/usr/lib/qubes-whonix/replace-ips
++++ b/usr/lib/qubes-whonix/replace-ips
+@@ -278,6 +278,7 @@ def replace_ip(
+     global IP_WAS_REPLACED
+ 
+     replaced: bool = False
++    write_failed: bool = False
+ 
+     ips_varname = var_name(ips, up=2)
+     ip_file_varname = var_name(ip_file, up=3)
+@@ -340,6 +341,7 @@ def replace_ip(
+                     f"ERROR: '{protocol}': filename from filelist existing "
+                     f"but failed to open filename for writing: '{filename}'"
+                 )
++                write_failed = True
+                 continue
+                 # return False
+         # else:
+@@ -347,6 +349,17 @@ def replace_ip(
+             #     f"INFO: '{protocol}': filename from filelist unchanged: "
+             #     f"'{filename}'"
+             # )
++    if write_failed:
++        ## Keep the last known IP address in ip_file, so that the next run
++        ## still finds it in the files that could not be updated.
++        print(
++            f"ERROR: '{protocol}': ip_file not updated, because not all "
++            f"files could be updated: '{ip_file_varname}' '{ip_file}'"
++        )
++        if replaced:
++            IP_WAS_REPLACED = True
++        return False
++
+     if replaced:
+         try:
+             with open(ip_file, "w", encoding="utf-8") as outfile:
+-- 
+2.43.0
+
+
+From 8daab486804433b48a3e185e4e847ae24e2841ce Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:12:06 +0000
+Subject: [PATCH 4/4] qubes-remote-support-provider: validate the received
+ archive
+
+The archive received with "wormhole receive" comes from the remote party
+and the script already treats its content as possibly malicious, but:
+
+- ssh_algorithm and ssh_fingerprint were written to ~/.ssh/known_hosts
+  without any check. A value containing a newline added arbitrary lines,
+  for example "@cert-authority * ssh-ed25519 <key>" or
+  "* ssh-ed25519 <key>", which make ssh trust that key for every host
+  connected to from this qube later on.
+- Symbolic links in the archive were extracted and then followed by
+  "cat" and "cp", so files of this qube could be copied into ~/.ssh.
+- Only the size of the compressed archive was limited. A sparse member
+  of a 741 byte archive can be 10 GiB, which qvm-copy would send to
+  sys-whonix in full.
+- File modes were taken from the archive: an unreadable (mode 0000)
+  id_ed25519 made cp fail after ~/.ssh had been created, so the next
+  run refused to start until ~/.ssh was removed by hand. Run as root,
+  setuid bits were kept.
+- The hostname check allowed a leading "-", and the hostname was passed
+  to ssh without "--", so it could be parsed as an ssh option.
+
+Before extracting, only accept the members that
+qubes-remote-support-receiver puts into the archive ("tar -zcf ... keys"
+of keys/ and six files, also as ./keys/...), as directories and regular
+files of at most 4096 bytes (the listed size of a sparse file is its full
+size). Extract with --no-same-owner --no-same-permissions, then give all
+extracted files owner-only modes, and check that the files used are
+readable regular files of at most 4096 bytes before anything is written
+to ~/.ssh. Require ssh_algorithm to be "ssh-ed25519" (the receiver uses
+"ssh-keyscan -t ed25519") and ssh_fingerprint to be a single base64
+token. Require the hostname to be an onion v3 address and pass "--" to
+ssh.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/bin/qubes-remote-support-provider | 71 +++++++++++++++++++++++++--
+ 1 file changed, 66 insertions(+), 5 deletions(-)
+
+diff --git a/usr/bin/qubes-remote-support-provider b/usr/bin/qubes-remote-support-provider
+index 70a4a9f..d1da5fd 100755
+--- a/usr/bin/qubes-remote-support-provider
++++ b/usr/bin/qubes-remote-support-provider
+@@ -129,11 +129,51 @@ if [ "${file_size}" -ge 1000 ]; then
+    exit 102
+ fi
+ 
++## The archive comes from the remote party and might be malicious. Before
++## extracting, make sure that it only contains the files that
++## qubes-remote-support-receiver puts into it ('tar -zcf ... keys'), as
++## regular files (no symbolic or hard links, devices or FIFOs) of at most 4096
++## bytes. The size check also catches sparse files, which can be much larger
++## than the archive.
++archive_listing="$(tar --list --verbose --numeric-owner --quoting-style=escape --file remote-support-keys.tar.gz)"
++while IFS= read -r archive_member_line ; do
++   read -r archive_member_mode _ archive_member_size _ <<< "${archive_member_line}"
++   case "${archive_member_mode}" in
++      d*)
++         true
++         ;;
++      -*)
++         if ! [[ "${archive_member_size}" =~ ^[0-9]+$ ]] || [ "${archive_member_size}" -gt 4096 ]; then
++            ${output_command} "ERROR: archive member is larger than 4096 bytes: ${archive_member_line}" >&2
++            exit 103
++         fi
++         ;;
++      *)
++         ${output_command} "ERROR: archive member is not a regular file or directory: ${archive_member_line}" >&2
++         exit 103
++         ;;
++   esac
++done <<< "${archive_listing}"
++archive_member_list="$(tar --list --quoting-style=escape --file remote-support-keys.tar.gz)"
++while IFS= read -r archive_member ; do
++   case "${archive_member#./}" in
++      keys|keys/|keys/hostname|keys/ssh_algorithm|keys/ssh_fingerprint|keys/id_ed25519|keys/id_ed25519.pub|keys/1.auth_private)
++         true
++         ;;
++      *)
++         ${output_command} "ERROR: unexpected archive member: ${archive_member}" >&2
++         exit 103
++         ;;
++   esac
++done <<< "${archive_member_list}"
++
+ if test -o xtrace ; then
+-   tar --warning=no-timestamp -xvf remote-support-keys.tar.gz -C "${temp_dir}/qubes-remote-support"
++   tar --no-same-owner --no-same-permissions --warning=no-timestamp -xvf remote-support-keys.tar.gz -C "${temp_dir}/qubes-remote-support"
+ else
+-   tar --warning=no-timestamp -xvf remote-support-keys.tar.gz -C "${temp_dir}/qubes-remote-support" >/dev/null
++   tar --no-same-owner --no-same-permissions --warning=no-timestamp -xvf remote-support-keys.tar.gz -C "${temp_dir}/qubes-remote-support" >/dev/null
+ fi
++## Do not keep file modes from the archive, such as unreadable or setuid.
++chmod -R u=rwX,go= "${temp_dir}/qubes-remote-support"
+ 
+ ## Debugging.
+ if test -o xtrace ; then
+@@ -141,6 +181,14 @@ if test -o xtrace ; then
+    ls -la "${temp_dir}/qubes-remote-support/keys"
+ fi
+ 
++for keys_file in hostname ssh_algorithm ssh_fingerprint id_ed25519 id_ed25519.pub 1.auth_private ; do
++   keys_file_path="${temp_dir}/qubes-remote-support/keys/${keys_file}"
++   if test -h "${keys_file_path}" || ! test -f "${keys_file_path}" || ! test -r "${keys_file_path}" || [ "$(stat --printf="%s" -- "${keys_file_path}")" -gt 4096 ]; then
++      ${output_command} "ERROR: archive file 'keys/${keys_file}' is missing, not a readable regular file or too large!" >&2
++      exit 103
++   fi
++done
++
+ hostname="$(cat "${temp_dir}/qubes-remote-support/keys/hostname")"
+ ## Example hostname:
+ ## pp3nxkdbekhaac6r57blbrgniramltvriuukw6g6vqpbudymk33mpnyd.onion
+@@ -151,7 +199,8 @@ if [ ! "${string_length_ofhostname}" = "62" ]; then
+    hostname_malicious
+    exit 200
+ fi
+-if ! [[ "${hostname}" =~ ^[.0-9a-zA-Z_-]+$ ]]; then
++## Onion v3 address. This also makes sure that it does not start with '-'.
++if ! [[ "${hostname}" =~ ^[a-z2-7]{56}\.onion$ ]]; then
+    ${output_command} "ERROR: hostname contains invalid character!" >&2
+    hostname_malicious
+    exit 201
+@@ -172,6 +221,18 @@ ssh_fingerprint="$(cat "${temp_dir}/qubes-remote-support/keys/ssh_fingerprint")"
+ ## Example ssh_fingerprint:
+ ## AAAAC3NzaC1lZDI1NTE5AAAAICF7BLyxUHVzpwD9DVcG5+H+1TydgvcQlTQdKrXqNgFF
+ 
++## Both are written to ~/.ssh/known_hosts, so they must be single tokens.
++## Otherwise they could add lines such as '@cert-authority * ...' to it. The
++## remote support receiver creates them with 'ssh-keyscan -t ed25519'.
++if ! [[ "${ssh_algorithm}" == "ssh-ed25519" ]]; then
++   ${output_command} "ERROR: ssh_algorithm is not 'ssh-ed25519'!" >&2
++   exit 203
++fi
++if ! [[ "${ssh_fingerprint}" =~ ^[A-Za-z0-9+/]+={0,2}$ ]]; then
++   ${output_command} "ERROR: ssh_fingerprint is not a single base64 encoded key!" >&2
++   exit 204
++fi
++
+ ssh_known_keys_line="${hostname} ${ssh_algorithm} ${ssh_fingerprint}"
+ 
+ mkdir -p ~/.ssh
+@@ -259,14 +320,14 @@ while true ; do
+       exit 1
+    fi
+    if test -o xtrace ; then
+-      if ssh "${hostname}" ; then
++      if ssh -- "${hostname}" ; then
+          true "INFO: SSH success."
+          break
+       else
+          sleep 10
+       fi
+    else
+-      if ssh "${hostname}" 2>/dev/null ; then
++      if ssh -- "${hostname}" 2>/dev/null ; then
+          true "INFO: SSH success."
+          break
+       else
+-- 
+2.43.0
+

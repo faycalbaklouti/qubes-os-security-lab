@@ -76,7 +76,7 @@ make -C src clean check                      # AddressSanitizer: stack-buffer-ov
 
 These commands were run again while this page was written, against patch commit `1c1abb1` and base `36bffc2`, with the results shown above.
 
-To check your own Qubes system, see [Check and protect: Split-GPG](../WORKAROUNDS.md#3-split-gpg-check-who-your-vault-trusts).
+To check your own Qubes system, see [Check and protect: Split-GPG](../WORKAROUNDS.md#11-split-gpg-check-who-your-vault-trusts).
 
 ## Verified fix
 
@@ -102,7 +102,7 @@ Until a fixed package ships:
 2. In dom0, look at which qubes may call classic Split-GPG, and remove access you do not need. Only tighten rules. Do not add new `allow` rules.
 3. In the vault, run the check for keys that are treated as ultimately trusted although you never marked them so, and rebuild the trust database if it finds one.
 
-Exact commands: [WORKAROUNDS.md, section 3](../WORKAROUNDS.md#3-split-gpg-check-who-your-vault-trusts). The check and the clean-up were both tested against real GnuPG 2.4.4 while this page was written: the check flags a planted key and stays silent on a clean keyring, and the rebuild removes the planted trust while leaving your own keys ultimately trusted.
+Exact commands: [WORKAROUNDS.md, section 11](../WORKAROUNDS.md#11-split-gpg-check-who-your-vault-trusts). The check and the clean-up were both tested against real GnuPG 2.4.4 while this page was written: the check flags a planted key and stays silent on a clean keyring, and the rebuild removes the planted trust while leaving your own keys ultimately trusted.
 
 ## Technical details
 

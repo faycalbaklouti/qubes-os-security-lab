@@ -1,0 +1,80 @@
+From 1de8f54d66db2300558ccaea081fdd8aab1ea80a Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:01:36 +0000
+Subject: [PATCH] url_to_unixtime: only fetch the headers, do not follow
+ redirects
+
+url_to_unixtime only needs the Date header of the response, but called
+requests.get(url, proxies=proxies) with the defaults:
+
+- stream=False: the complete response body was downloaded and, for
+  "Content-Encoding: gzip/deflate", decompressed in memory before the
+  headers were even looked at. A time source server could make
+  url_to_unixtime use memory without bound with a small compressed
+  body, or delay it by sending the body slowly.
+- allow_redirects=True: a time source could redirect to any other URL,
+  for example a clearnet http:// URL, and the Date header of that other
+  server was then used as the time of the configured onion server.
+
+Use stream=True and close the response (with statement) right after the
+headers were received, so the body is never read, and do not follow
+redirects.
+
+Also set connect and read timeouts of 125 seconds, so that a hanging
+url_to_unixtime run on its own ends eventually. They are deliberately
+longer than the 120 seconds after which remote_times.py kills
+url_to_unixtime: connecting to an onion service can take most of that
+time, and sdwdate relies on remote_times.py reporting "timeout" to
+detect that the network is down (general_timeout_error()). A server that
+sends the headers slowly is still only bounded by those 120 seconds, as
+before.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/bin/url_to_unixtime | 23 ++++++++++++++++++++---
+ 1 file changed, 20 insertions(+), 3 deletions(-)
+
+diff --git a/usr/bin/url_to_unixtime b/usr/bin/url_to_unixtime
+index ee98302..951f5a5 100755
+--- a/usr/bin/url_to_unixtime
++++ b/usr/bin/url_to_unixtime
+@@ -116,16 +116,33 @@ def request_data_from_remote_server(socket_ip, socket_port, url):
+        'https': proxy
+     }
+ 
++    ## Only the Date header of the response is used. stream=True makes
++    ## requests return as soon as the headers are received, and leaving the
++    ## 'with' block closes the connection, so the body is never downloaded
++    ## or decompressed. Redirects are not followed, so the time always comes
++    ## from the configured (onion) server.
++    ##
++    ## timeout=(connect, read) in seconds. remote_times.py kills
++    ## url_to_unixtime after 120 seconds and then reports "timeout", which
++    ## sdwdate needs to detect that the network is down
++    ## (general_timeout_error()), and connecting to an onion service can take
++    ## most of that time. So these timeouts are slightly longer and only take
++    ## effect when url_to_unixtime is run on its own.
+     try:
+-        data = requests.get(url, proxies=proxies)
++        with requests.get(
++            url,
++            proxies=proxies,
++            stream=True,
++            allow_redirects=False,
++            timeout=(125, 125),
++        ) as data:
++            return data
+ 
+     ## TODO: test
+     except Exception as e:
+         print('connect error: {}'.format(e) , file=sys.stderr)
+         sys.exit(5)
+ 
+-    return data
+-
+ def http_time_to_parsed_unixtime(data, http_time):
+     ## Test ##################################
+     #http_time = "something"
+-- 
+2.43.0
+

@@ -50,7 +50,7 @@ What the capture shows ([`traces/01-live-qubes-firewall-stop-and-restart-race-tc
 
 Two notes on reading the trace. The line `PING: BLOCKED` in the second step means the ping got no reply; the echo requests themselves did leave `sys-net`, as the capture shows. Lines 41-48 show a different, already established connection that also matched the broad `tcp port 80` filter. It is not one of the test requests.
 
-Run the same test on your own system in three terminals: [WORKAROUNDS.md, section 1](../WORKAROUNDS.md#1-firewall-test-the-leak-and-close-it).
+Run the same test on your own system in three terminals: [WORKAROUNDS.md, section 9](../WORKAROUNDS.md#9-firewall-service-stop-and-restart-leak-qubes-firewall).
 
 ## Verified fix
 
@@ -86,7 +86,7 @@ A small systemd drop-in in the template of your firewall qubes loads a "drop eve
 - **Proven:** with the drop-in installed and the service stopped, the capture shows 0 packets.
 - **Not tested:** the short restart window. The drop-in removes its rule just before the service starts, so a brief gap during restart may remain. Until a fixed package ships, avoid restarting `qubes-firewall` while qubes that must stay blocked are running behind it.
 
-Commands and the before and after test: [WORKAROUNDS.md, section 1](../WORKAROUNDS.md#1-firewall-test-the-leak-and-close-it).
+Commands and the before and after test: [WORKAROUNDS.md, section 9](../WORKAROUNDS.md#9-firewall-service-stop-and-restart-leak-qubes-firewall).
 
 ## Technical details
 

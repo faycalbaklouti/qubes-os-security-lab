@@ -1,0 +1,306 @@
+From 6d255b3efea200a9eefaae057d47ab6a7146447e Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 16:53:28 +0000
+Subject: [PATCH] Show qube-supplied text literally; fix firewall rule
+ round-trips
+
+Error messages of backup and restore can quote the stderr of the backup
+destination or source qube, and descriptions of templates that are not
+installed yet come unvalidated from the UpdateVM. This text was embedded
+in Qt rich text (QMessageBox, QLabel, QTextEdit), so a qube could add
+formatting and hyperlinks to dom0 dialogs; QMessageBox opens such links
+with the dom0 URL handler when clicked. Escape the text before embedding
+it.
+
+Firewall tab:
+- Refuse an empty address: it was saved as a host name that the firewall
+  qube cannot resolve, after which all traffic of the qube is dropped.
+- Refuse 0.0.0.0/0 and ::/0: qubesadmin omits a /0 destination, so the
+  saved rule matched every IPv4 and IPv6 address.
+- Do not offer editing for rules with proto=icmp: the rule editor has no
+  ICMP choice and saving such a rule made it apply to all protocols.
+- Only an "accept" rule with expire= means temporary full access; a
+  temporary "drop" rule was shown as full access and saved as one.
+- Keep the deadline of temporary full access when other firewall changes
+  are saved, instead of restarting it, or granting it again after it
+  expired, from the moment the settings window is closed.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesmanager/backup.py           |  5 +--
+ qubesmanager/firewall.py         | 60 ++++++++++++++++++++++++++++----
+ qubesmanager/qvm_template_gui.py |  8 +++--
+ qubesmanager/restore.py          | 14 ++++----
+ qubesmanager/settings.py         |  3 ++
+ qubesmanager/utils.py            | 22 ++++++++++++
+ 6 files changed, 96 insertions(+), 16 deletions(-)
+
+diff --git a/qubesmanager/backup.py b/qubesmanager/backup.py
+index 63112c6..01fdf75 100644
+--- a/qubesmanager/backup.py
++++ b/qubesmanager/backup.py
+@@ -448,10 +448,11 @@ class BackupVMsWindow(ui_backupdlg.Ui_Backup, QtWidgets.QWizard):
+     def backup_finished(self):
+         if self.thread.msg:
+             self.progress_status.setText(self.tr("Backup error"))
++            # the message may quote stderr of the backup destination qube
+             QtWidgets.QMessageBox.warning(
+                 self, self.tr("Backup error"),
+-                self.tr("ERROR: {}").format(
+-                    self.thread.msg))
++                utils.plain_text_as_rich_text(
++                    self.tr("ERROR: {}").format(self.thread.msg)))
+             self.button(self.WizardButton.CancelButton).setEnabled(False)
+             self.button(self.WizardButton.FinishButton).setEnabled(True)
+             self.cleanup_temporary_files()
+diff --git a/qubesmanager/firewall.py b/qubesmanager/firewall.py
+index bdeb025..b44ea53 100644
+--- a/qubesmanager/firewall.py
++++ b/qubesmanager/firewall.py
+@@ -64,7 +64,16 @@ class NewFwRuleDlg(QtWidgets.QDialog, ui_newfwruledlg.Ui_NewFwRuleDlg):
+ 
+         if address is not None and address != "*":
+             try:
++                # An empty address would be saved as a host name that the
++                # firewall qube cannot resolve (it then drops all traffic),
++                # and qubesadmin omits a /0 destination from the saved rule,
++                # which would then match every IPv4 *and* IPv6 address.
++                if not address:
++                    raise ValueError(address)
+                 rule.dsthost = address
++                if rule.dsthost.type != 'dsthost' and \
++                        rule.dsthost.prefixlen == 0:
++                    raise ValueError(address)
+             except ValueError:
+                 QtWidgets.QMessageBox.warning(
+                     self, self.tr("Invalid address"),
+@@ -205,6 +214,8 @@ class QubesFirewallRulesModel(QtCore.QAbstractItemModel):
+         self.fw_changed = False
+         self.allow = None  # is the default policy allow or deny
+         self.temp_full_access_expire_time = None  # temporary full access time
++        # temporary full access minutes shown to the user (set by settings.py)
++        self.temp_full_access_minutes = None
+         self.__vm = None  # VM that the model applies to
+         self.__children = None  # list of rules in the FW
+ 
+@@ -304,6 +315,21 @@ class QubesFirewallRulesModel(QtCore.QAbstractItemModel):
+                 raise FirewallModifiedOutsideError(
+                     self.tr("Rule type unknown!"))
+ 
++            if rule.proto == 'icmp':
++                # the rule editor has no ICMP option; editing such a rule
++                # would silently turn it into an any-protocol rule
++                raise FirewallModifiedOutsideError(
++                    self.tr("Rule type unknown!"))
++
++            if rule.dsthost is not None and (
++                    not str(rule.dsthost) or
++                    (rule.dsthost.type != 'dsthost' and
++                     rule.dsthost.prefixlen == 0)):
++                # qubesadmin omits a /0 destination on save (widening to both
++                # IP families), and an empty dsthost breaks name resolution
++                raise FirewallModifiedOutsideError(
++                    self.tr("Rule type unknown!"))
++
+             if (rule.dsthost is not None or rule.proto is not None) \
+                     and rule.expire is None:
+                 if rule.action == 'accept':
+@@ -313,7 +339,7 @@ class QubesFirewallRulesModel(QtCore.QAbstractItemModel):
+                     self.tr('No blacklist support.'))
+ 
+             if rule.expire is not None and rule.dsthost is None \
+-                    and rule.proto is None:
++                    and rule.proto is None and rule.action == 'accept':
+                 conf['expire'] = int(str(rule.expire))
+                 continue
+ 
+@@ -363,6 +389,7 @@ class QubesFirewallRulesModel(QtCore.QAbstractItemModel):
+         self.allow = conf["allow"]
+ 
+         self.temp_full_access_expire_time = conf['expire']
++        self.temp_full_access_minutes = None
+ 
+         for rule in conf["rules"]:
+             self.append_child(rule, fw_changed = False)
+@@ -377,6 +404,10 @@ class QubesFirewallRulesModel(QtCore.QAbstractItemModel):
+         if self.allow != allow or \
+                 (self.temp_full_access_expire_time != 0) != temp_full_access:
+             self.fw_changed = True
++        elif self.temp_full_access_expire_time and temp_full_access \
++                and not allow \
++                and temp_full_access_time != self.temp_full_access_minutes:
++            self.fw_changed = True
+ 
+         conf = {"allow": allow,
+                 "rules": []
+@@ -384,15 +415,32 @@ class QubesFirewallRulesModel(QtCore.QAbstractItemModel):
+ 
+         conf['rules'].extend(self.children)
+ 
++        requested_expire = 0
+         if temp_full_access and not allow:
+-            conf["rules"].append(qubesadmin.firewall.Rule(
+-                None,
+-                action='accept',
+-                expire=int(datetime.datetime.now().strftime("%s")) +
+-                       temp_full_access_time * 60))
++            now = int(datetime.datetime.now().strftime("%s"))
++            if self.temp_full_access_expire_time and \
++                    temp_full_access_time == self.temp_full_access_minutes:
++                # duration not changed by the user: keep the original
++                # deadline instead of restarting (or re-granting) it from now
++                expire = self.temp_full_access_expire_time
++            else:
++                expire = now + temp_full_access_time * 60
++            requested_expire = expire
++            if expire > now:
++                conf["rules"].append(qubesadmin.firewall.Rule(
++                    None, action='accept', expire=expire))
+ 
+         if self.fw_changed:
+             self.write_firewall_conf(self.__vm, conf)
++            self.allow = allow
++            # remember the requested deadline even if it has already
++            # passed, so that saving again (Apply, then OK) does not
++            # grant temporary full access again from now
++            self.temp_full_access_expire_time = requested_expire
++            self.temp_full_access_minutes = (
++                temp_full_access_time if requested_expire else None
++            )
++            self.fw_changed = False
+ 
+     def populate_edit_dialog(self, dialog, row):
+         address = self.get_column_string(0, self.children[row])
+diff --git a/qubesmanager/qvm_template_gui.py b/qubesmanager/qvm_template_gui.py
+index 974ef1b..a7c74ef 100644
+--- a/qubesmanager/qvm_template_gui.py
++++ b/qubesmanager/qvm_template_gui.py
+@@ -28,6 +28,7 @@ import abc
+ import asyncio
+ import collections
+ import functools
++import html
+ import subprocess
+ import threading
+ from datetime import datetime
+@@ -211,7 +212,9 @@ class Template(TreeItem):
+             text += tr("<b>Install time:</b> ") + self.install_time.strftime(
+                 "%Y-%m-%d %H:%M") + "<br>"
+         text += "<br>"
+-        text += self._description
++        # repository metadata of not yet installed templates comes from the
++        # UpdateVM and is not validated
++        text += html.escape(self._description)
+         return text
+ 
+     @property
+@@ -621,8 +624,9 @@ class TemplateInstallProgressDialog(
+                 self.textEdit.setPlainText(status_text)
+             result = await proc.wait() == 0
+             if not result:
++                # the output may quote stderr of the UpdateVM
+                 self.textEdit.setHtml(
+-                    status_text.replace("\n", "<br />") +
++                    utils.escape_for_rich_text(status_text) +
+                     "<br /><font color='red'>ERROR PERFORMING OPERATION</font>")
+             self.add_ok_button(error=not result)
+             self.progressBar.setMaximum(100)
+diff --git a/qubesmanager/restore.py b/qubesmanager/restore.py
+index 46df0b2..b4c53b5 100644
+--- a/qubesmanager/restore.py
++++ b/qubesmanager/restore.py
+@@ -69,9 +69,10 @@ class RestoreThread(QtCore.QThread):
+ 
+         except exc.BackupCancelledError as ex:
+             self.canceled = True
+-            err_msg.append(str(ex))
++            err_msg.append(utils.escape_for_rich_text(ex))
+         except Exception as ex:  # pylint: disable=broad-except
+-            err_msg.append(str(ex))
++            # may quote stderr of the backup source qube
++            err_msg.append(utils.escape_for_rich_text(ex))
+             err_msg.append(
+                 self.tr("Partially restored files left in "
+                         "~/QubesIncoming/backup#restore-*, "
+@@ -202,7 +203,8 @@ class RestoreVMsWindow(ui_restoredlg.Ui_Restore, QtWidgets.QWizard):
+                 self.select_vms_widget.available_list.addItem(vmname)
+         except exc.QubesException as ex:
+             QtWidgets.QMessageBox.warning(
+-                self, self.tr("Restore error!"), str(ex))
++                self, self.tr("Restore error!"),
++                utils.plain_text_as_rich_text(ex))
+             self.restart()
+ 
+     def append_output(self, text):
+@@ -281,11 +283,11 @@ class RestoreVMsWindow(ui_restoredlg.Ui_Restore, QtWidgets.QWizard):
+         try:
+             log_record = self.feedback_queue.get_nowait()
+             while log_record:
++                message = utils.escape_for_rich_text(log_record.getMessage())
+                 if log_record.levelno in (logging.ERROR, logging.CRITICAL):
+-                    output = '<font color="red">{0}</font>'.format(
+-                        log_record.getMessage())
++                    output = '<font color="red">{0}</font>'.format(message)
+                 else:
+-                    output = log_record.getMessage()
++                    output = '<span>{0}</span>'.format(message)
+                 self.append_output(output)
+                 log_record = self.feedback_queue.get_nowait()
+         except Empty:
+diff --git a/qubesmanager/settings.py b/qubesmanager/settings.py
+index bcbe655..11ed98d 100644
+--- a/qubesmanager/settings.py
++++ b/qubesmanager/settings.py
+@@ -1964,6 +1964,9 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+                 model.temp_full_access_expire_time - datetime.datetime.now().timestamp()
+             )
+             self.temp_full_access_time.setValue(int(expire_time / 60))
++            # remember what is shown, so that saving other changes keeps the
++            # original deadline (see QubesFirewallRulesModel.apply_rules)
++            model.temp_full_access_minutes = self.temp_full_access_time.value()
+ 
+     def disable_all_fw_conf(self):
+         self.firewall_modified_outside_label.setVisible(True)
+diff --git a/qubesmanager/utils.py b/qubesmanager/utils.py
+index e04965d..25f47b6 100644
+--- a/qubesmanager/utils.py
++++ b/qubesmanager/utils.py
+@@ -22,6 +22,7 @@
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ #
+ 
++import html
+ import itertools
+ import os
+ import re
+@@ -455,6 +456,27 @@ def debug(*args, **kwargs):
+     print(*args, **kwargs)
+ 
+ 
++def escape_for_rich_text(text) -> str:
++    """Escape text before embedding it in Qt rich text (HTML).
++
++    Use it for text that may come from a qube, for example a qube's stderr
++    quoted in an error message, so that it is shown literally instead of
++    being interpreted as markup (formatting, images, clickable links).
++    Line breaks are kept.
++    """
++    return html.escape(str(text)).replace("\n", "<br/>")
++
++
++def plain_text_as_rich_text(text) -> str:
++    """Return text as rich text that QMessageBox and QLabel show literally.
++
++    Their default Qt.TextFormat.AutoText guesses the format; the <p> wrapper
++    makes the guess always "rich text", so escaped characters are rendered
++    as the original ones.
++    """
++    return "<p>" + escape_for_rich_text(text) + "</p>"
++
++
+ def get_path_from_vm(vm, service_name):
+     """
+     Displays a file/directory selection window for the given VM.
+-- 
+2.43.0
+

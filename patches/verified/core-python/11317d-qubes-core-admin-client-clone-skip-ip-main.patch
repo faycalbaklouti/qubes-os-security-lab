@@ -1,0 +1,83 @@
+From c91a8f441c1e5d4e415408fabcaee7d4b82aafaa Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 20:54:07 +0000
+Subject: [PATCH] app: do not copy ip and ip6 when cloning a qube
+
+clone_vm() copies every non-default property of the source qube, so a
+static ip/ip6 gave the clone the same address as the source, on the
+same NetVM. Two qubes then share one address, and with it the
+/qubes-firewall/<ip>/ entries of that NetVM. qubes-core-admin marks
+these properties clone=False and refuses duplicate addresses, which
+made qvm-clone fail for any qube with a static address. Skip them, so
+the clone gets its own automatic address.
+
+Fixes QubesOS/qubes-issues#11317
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/app.py       |  3 +++
+ qubesadmin/tests/app.py | 34 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 37 insertions(+)
+
+diff --git a/qubesadmin/app.py b/qubesadmin/app.py
+index 76c4f7d..988fe3e 100644
+--- a/qubesadmin/app.py
++++ b/qubesadmin/app.py
+@@ -554,6 +554,9 @@ class QubesBase(qubesadmin.base.PropertyHolder):
+                     "label",
+                     "uuid",
+                     "installed_by_rpm",
++                    # unique per NetVM (clone=False in qubes-core-admin)
++                    "ip",
++                    "ip6",
+                 ):
+                     continue
+                 if src_vm.property_is_default(prop):
+diff --git a/qubesadmin/tests/app.py b/qubesadmin/tests/app.py
+index ab26adc..644dec0 100644
+--- a/qubesadmin/tests/app.py
++++ b/qubesadmin/tests/app.py
+@@ -862,6 +862,40 @@ class TC_10_QubesBase(qubesadmin.tests.QubesTestCase):
+             self.app.clone_vm('test-vm', 'new-name')
+         self.assertAllCalled()
+ 
++    def test_046_clone_skip_ip(self):
++        # two qubes on the same NetVM must not share an IP address
++        self.clone_setup_common_calls('test-vm', 'new-name')
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.property.List', None, None)] += \
++            b'ip\nip6\n'
++        ip_calls = {
++            ('test-vm', 'admin.vm.property.Get', 'ip', None):
++                b'0\0default=False type=str 10.137.0.200',
++            ('test-vm', 'admin.vm.property.Get', 'ip6', None):
++                b'0\0default=False type=str fd09:24ef:4179::a89:c8',
++            ('new-name', 'admin.vm.property.Set', 'ip', b'10.137.0.200'):
++                b'0\0',
++            ('new-name', 'admin.vm.property.Set', 'ip6',
++                b'fd09:24ef:4179::a89:c8'):
++                b'0\0',
++        }
++        self.app.expected_calls.update(ip_calls)
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
++            b'0\x00new-name class=AppVM state=Halted\n' \
++            b'test-vm class=AppVM state=Halted\n' \
++            b'test-template class=TemplateVM state=Halted\n' \
++            b'test-net class=AppVM state=Halted\n'
++        self.app.expected_calls[
++            ('dom0', 'admin.deviceclass.List', None, None)] = b'0\0'
++        self.app.expected_calls[('dom0', 'admin.vm.Create.AppVM',
++            'test-template', b'name=new-name label=red')] = b'0\x00'
++        self.app.clone_vm('test-vm', 'new-name')
++        self.assertFalse([call for call in self.app.actual_calls
++            if call[0] == 'new-name' and call[2] in ('ip', 'ip6')])
++        for call in ip_calls:
++            del self.app.expected_calls[call]
++        self.assertAllCalled()
++
+     def test_050_automatic_reset_cache(self):
+         self.app.cache_enabled = True
+         dispatcher = qubesadmin.events.EventsDispatcher(self.app)
+-- 
+2.43.0
+

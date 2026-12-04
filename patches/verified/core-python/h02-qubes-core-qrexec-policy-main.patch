@@ -1,4 +1,4 @@
-From 25bfa0e90a4fdc7eaae970d419e17cb2db021b1b Mon Sep 17 00:00:00 2001
+From c192fc1d03e1e48111ad51479aff79f0bcfba1e9 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 21:34:32 +0000
 Subject: [PATCH] policy: fix RemoteVM target/source resolution, GuiVM ask
@@ -8,33 +8,50 @@ Subject: [PATCH] policy: fix RemoteVM target/source resolution, GuiVM ask
    strings with the resolved self.target (via uuid_to_name) instead of
    untrusted request.target, and emit policy_source= in the dom0 branch
    (normalized via uuid_to_name across all branches).
-2. H02-02: In AgentAskResolution.execute(), when delegating policy.Ask
-   to a non-dom0 GuiVM, restrict targets_for_ask to domains managed by
-   that GuiVM (excluding dom0 and other GuiVMs\x27 qubes) and restrict the
-   icons dictionary to in-scope domains so hidden/other-GuiVM domains
-   are neither leaked nor approvable.
+2. H02-02: In AgentAskResolution.execute(), a GuiVM other than dom0 is
+   only offered (and can only approve) the targets it owns: itself and
+   the qubes it provides the GUI for (a RemoteVM belongs to the GuiVM of
+   its relay qube), never dom0, qubes without a GuiVM, or qubes shown by
+   dom0 or by another GuiVM. If the call is for a qube the GuiVM does
+   not own and the default target is not one it owns either, deny the
+   call instead of offering other qubes, except for dom0 and qubes
+   without a GuiVM when dom0 shows the GuiVM itself (like sys-gui): the
+   policy agent of dom0 shows their prompt. A call is judged by the qube
+   it really asks for: the qube an "ask target=" rule redirects it to,
+   or the default target of a call to @default (like split-gpg). A call
+   to @default without a default target, none of whose targets the GuiVM
+   owns (like qubes-video-companion), is asked by the policy agent of
+   dom0 for dom0 and the qubes without a GuiVM, when dom0 shows the
+   GuiVM itself. A call is also denied when the policy agent cannot be
+   reached. Restrict the icons sent to a GuiVM other than dom0 to the
+   source and the offered targets so other domains are neither leaked
+   nor approvable.
 3. H02-03: In DispVMTemplate.match() and DispVMTag.match(), support
    matching DispVM source domain strings so documented @dispvm:<tpl> and
    @dispvm:@tag:<tag> Source deny rules evaluate properly instead of
    failing open.
 4. H02-04: Slice the @dispvm: prefix in DispVMTemplate.match() before
    calling match_strings() so @dispvm:uuid:<uuid> deny rules match
-   @dispvm requests, and normalize @dispvm and @adminvm tokens inside
-   each rule\x27s expansion in collect_targets_for_ask() so deny rules take
-   precedence over fallback ask rules.
+   @dispvm requests. In collect_targets_for_ask(), normalize @adminvm to
+   dom0 inside each rule's expansion, and let a deny rule also remove
+   the @dispvm keyword when it matches it (a rule for the default
+   disposable template), so that the ask prompt offers exactly the
+   targets a direct call may reach; a rule for the @dispvm keyword still
+   does not match a call for an explicit @dispvm:<template>.
 
 Fixes H02-01, H02-02, H02-03, H02-04.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qrexec/policy/parser.py                  | 73 +++++++++++++++++-------
- qrexec/tests/tools/qrexec_policy_exec.py |  8 +--
- qrexec/tools/qrexec_policy_exec.py       | 68 +++++++++++++++++-----
- qrexec/utils.py                          | 10 ++++
- 4 files changed, 119 insertions(+), 40 deletions(-)
+ qrexec/policy/parser.py                  |  65 +++-
+ qrexec/tests/policy/parser.py            |  29 ++
+ qrexec/tests/tools/qrexec_policy_exec.py | 413 ++++++++++++++++++++++-
+ qrexec/tools/qrexec_policy_exec.py       | 195 ++++++++++-
+ qrexec/utils.py                          |  11 +
+ 5 files changed, 679 insertions(+), 34 deletions(-)
 
 diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
-index 43d3e6e..4f93f78 100644
+index 43d3e6e..c67817a 100644
 --- a/qrexec/policy/parser.py
 +++ b/qrexec/policy/parser.py
 @@ -645,9 +645,18 @@ class DispVMTemplate(Source, Target, Redirect, IntendedTarget):
@@ -137,35 +154,34 @@ index 43d3e6e..4f93f78 100644
          return "\n".join(lines)
  
  
-@@ -1887,6 +1925,15 @@ class AbstractPolicy(AbstractParser):
+@@ -1887,6 +1925,8 @@ class AbstractPolicy(AbstractParser):
                  for potential_target in rule_target.expand(
                      system_info=request.system_info
                  ):
-+                    if potential_target == "@dispvm":
-+                        dispvm = DispVM("@dispvm").get_dispvm_template(
-+                            source, system_info=request.system_info
-+                        )
-+                        if dispvm is None:
-+                            continue
-+                        potential_target = dispvm
-+                    elif potential_target == "@adminvm":
++                    if potential_target == "@adminvm":
 +                        potential_target = "dom0"
                      try:
                          # The policy agent cannot handle UUIDs (and rightly so,
                          # those are meaningless to humans). Convert them to
-@@ -1902,20 +1949,6 @@ class AbstractPolicy(AbstractParser):
+@@ -1899,6 +1939,14 @@ class AbstractPolicy(AbstractParser):
+                         continue
+                 if isinstance(rule.action, Action.deny.value):
+                     targets.difference_update(expansion)
++                    # like for a direct call, the @dispvm keyword is also
++                    # denied by a rule for the default disposable template
++                    if "@dispvm" in targets and rule.target.match(
++                        DispVM("@dispvm"),
++                        source=request.source,
++                        system_info=request.system_info,
++                    ):
++                        targets.remove("@dispvm")
                  else:
                      targets.update(expansion)
  
--        # expand default DispVM
--        if "@dispvm" in targets:
--            targets.remove("@dispvm")
--            dispvm = DispVM("@dispvm").get_dispvm_template(
--                source, system_info=request.system_info
--            )
--            if dispvm is not None:
--                targets.add(dispvm)
--
+@@ -1911,11 +1959,6 @@ class AbstractPolicy(AbstractParser):
+             if dispvm is not None:
+                 targets.add(dispvm)
+ 
 -        # expand other keywords
 -        if "@adminvm" in targets:
 -            targets.remove("@adminvm")
@@ -174,8 +190,48 @@ index 43d3e6e..4f93f78 100644
          # XXX remove when #951 gets fixed
          if source_name in targets:
              targets.remove(source_name)
+diff --git a/qrexec/tests/policy/parser.py b/qrexec/tests/policy/parser.py
+index a5343f3..78809df 100644
+--- a/qrexec/tests/policy/parser.py
++++ b/qrexec/tests/policy/parser.py
+@@ -1487,6 +1487,35 @@ class TC_20_Policy(ParserTestCase):
+             ["test-standalone", "@dispvm:test-vm4", "test-vm3"],
+         )
+ 
++    def test_021_collect_targets_for_ask_deny_other_name(self):
++        # a deny rule removes what it denies for a direct call, also when
++        # the ask rule names it differently
++        policy = parser.StringPolicy(policy="""\
++            * * test-vm1 @dispvm:default-dvm deny
++            * * test-vm1 dom0 deny
++            * * test-vm1 @dispvm ask
++            * * test-vm1 @adminvm ask
++            * * test-vm1 test-vm2 ask
++        """)
++        self.assertCountEqual(
++            policy.collect_targets_for_ask(
++                self.gen_req("test-vm1", "test-vm2")
++            ),
++            ["test-vm2"],
++        )
++        # but a rule for the @dispvm keyword does not match a call for an
++        # explicit @dispvm:<template>, so it does not remove it either
++        policy = parser.StringPolicy(policy="""\
++            * * test-vm1 @dispvm deny
++            * * test-vm1 @dispvm:default-dvm ask
++        """)
++        self.assertCountEqual(
++            policy.collect_targets_for_ask(
++                self.gen_req("test-vm1", "@dispvm:default-dvm")
++            ),
++            ["@dispvm:default-dvm"],
++        )
++
+ 
+ class TC_30_Resolution(ParserTestCase):
+     def setUp(self):
 diff --git a/qrexec/tests/tools/qrexec_policy_exec.py b/qrexec/tests/tools/qrexec_policy_exec.py
-index 78288d7..d8a17e6 100644
+index 78288d7..4c05f0d 100644
 --- a/qrexec/tests/tools/qrexec_policy_exec.py
 +++ b/qrexec/tests/tools/qrexec_policy_exec.py
 @@ -126,13 +126,13 @@ def system_info():
@@ -208,11 +264,563 @@ index 78288d7..d8a17e6 100644
      }
  
  
+@@ -387,6 +383,411 @@ def test_018_ask_invalid_response(policy, agent_service):
+     ]
+ 
+ 
++def test_019_ask_guivm_scope(policy, system_info, agent_service):
++    """A GuiVM other than dom0 is only offered (and can only approve) itself
++    and the qubes it provides the GUI for: never dom0, qubes without a GuiVM
++    or qubes of another GuiVM."""
++    domains = system_info["domains"]
++    domains["headless-vault"] = {
++        "name": "headless-vault",
++        "icon": "black",
++        "template_for_dispvms": False,
++        "guivm": None,
++        "uuid": "1bd2f6c3-1a37-4b57-a5c6-2be4a31a6f0f",
++    }
++    domains["other-gui-vm"] = {
++        "name": "other-gui-vm",
++        "icon": "blue",
++        "template_for_dispvms": False,
++        "guivm": "dom0",
++        "uuid": "7bd2f6c3-1a37-4b57-a5c6-2be4a31a6f0f",
++    }
++    domains["remote-vm"] = {
++        "name": "remote-vm",
++        "icon": "red",
++        "template_for_dispvms": False,
++        "guivm": None,
++        "type": "RemoteVM",
++        "relayvm": "other-gui-vm",
++        "uuid": "0a6c2e2e-6a2b-4b7e-9d6e-0d7cbb1d2b9e",
++    }
++    policy.set_ask(
++        [
++            "test-vm1",
++            "dom0",
++            "gui",
++            "headless-vault",
++            "other-gui-vm",
++            "remote-vm",
++            "@dispvm:test-vm3",
++        ],
++        "other-gui-vm",
++    )
++    agent_service.return_value = "allow:dom0"
++    retval = qrexec_policy_exec.get_result(
++        ["source", "test-vm1", "service+arg"]
++    )
++    assert retval == "result=deny"
++    assert agent_service.mock_calls == [
++        mock.call(
++            "gui",
++            "policy.Ask",
++            "dom0",
++            {
++                "source": "source",
++                "service": "service",
++                "argument": "+arg",
++                "targets": ["test-vm1", "gui"],
++                "default_target": "",
++                "icons": {
++                    "source": "red",
++                    "test-vm1": "red",
++                    "gui": "orange",
++                },
++            },
++        ),
++        notify_call("deny"),
++    ]
++
++
++def test_023_ask_dom0_target_shown_by_dom0(policy, system_info, agent_service):
++    """A call to dom0 cannot be approved by a GuiVM other than dom0: if that
++    GuiVM is itself shown by dom0 (like sys-gui), dom0 asks the user."""
++    system_info["domains"]["gui"]["guivm"] = "dom0"
++    policy.set_ask(["test-vm1", "dom0"])
++    agent_service.return_value = "deny"
++    retval = qrexec_policy_exec.get_result(["source", "dom0", "service+arg"])
++    assert retval == "result=deny"
++    assert agent_service.mock_calls == [
++        mock.call(
++            "dom0",
++            "policy.Ask",
++            "dom0",
++            {
++                "source": "source",
++                "service": "service",
++                "argument": "+arg",
++                "targets": ["test-vm1", "dom0"],
++                "default_target": "",
++                "icons": {
++                    "dom0": "black",
++                    "source": "red",
++                    "test-vm1": "red",
++                    "test-vm2": "red",
++                    "test-vm3": "green",
++                    "@dispvm:test-vm3": "green",
++                    "gui": "orange",
++                },
++            },
++        ),
++    ]
++
++
++def test_024_ask_headless_target_shown_by_dom0(
++    policy, system_info, agent_service
++):
++    """The same for a qube without a GuiVM (like a headless vault)."""
++    system_info["domains"]["gui"]["guivm"] = "dom0"
++    system_info["domains"]["test-vm2"]["guivm"] = None
++    policy.set_ask(["test-vm1", "test-vm2"])
++    agent_service.return_value = "allow:test-vm2"
++    retval = qrexec_policy_exec.get_result(
++        ["source", "test-vm2", "service+arg"]
++    )
++    assert retval == """user=user
++result=allow
++target=test-vm2
++target_uuid=uuid:5b92449a-e783-4566-a1bc-67b6389be5cc
++autostart=True
++requested_target=test-vm2"""
++    assert agent_service.mock_calls == [
++        mock.call(
++            "dom0",
++            "policy.Ask",
++            "dom0",
++            {
++                "source": "source",
++                "service": "service",
++                "argument": "+arg",
++                "targets": ["test-vm1", "test-vm2"],
++                "default_target": "",
++                "icons": {
++                    "dom0": "black",
++                    "source": "red",
++                    "test-vm1": "red",
++                    "test-vm2": "red",
++                    "test-vm3": "green",
++                    "@dispvm:test-vm3": "green",
++                    "gui": "orange",
++                },
++            },
++        ),
++    ]
++
++
++def test_025_ask_dom0_target_guivm_not_shown_by_dom0(
++    policy, system_info, agent_service
++):
++    """If the GuiVM is not shown by dom0 (like sys-gui-gpu), nobody can
++    approve a call to dom0: deny without asking."""
++    policy.set_ask(["dom0"])
++    retval = qrexec_policy_exec.get_result(["source", "dom0", "service+arg"])
++    assert retval == "result=deny"
++    assert agent_service.mock_calls == []
++
++
++def test_026_ask_default_target_kept_on_guivm(
++    policy, system_info, agent_service
++):
++    """Like the USB mouse prompt of sys-gui-gpu: the GuiVM itself (the
++    default target) is still offered, dom0 is not."""
++    policy.set_ask(["dom0", "gui"], "gui")
++    agent_service.return_value = "allow:gui"
++    retval = qrexec_policy_exec.get_result(["source", "dom0", "service+arg"])
++    assert retval == """user=user
++result=allow
++target=gui
++target_uuid=uuid:f5c8b32b-8ade-4cdf-8b28-180e07b30ace
++autostart=True
++requested_target=dom0"""
++    assert agent_service.mock_calls == [
++        mock.call(
++            "gui",
++            "policy.Ask",
++            "dom0",
++            {
++                "source": "source",
++                "service": "service",
++                "argument": "+arg",
++                "targets": ["gui"],
++                "default_target": "gui",
++                "icons": {"source": "red", "gui": "orange"},
++            },
++        ),
++    ]
++
++
++def test_027_ask_guivm_itself(policy, system_info, agent_service):
++    """A GuiVM shown by dom0 (like sys-gui) can still approve calls to
++    itself."""
++    system_info["domains"]["gui"]["guivm"] = "dom0"
++    policy.set_ask(["gui"])
++    agent_service.return_value = "allow:gui"
++    retval = qrexec_policy_exec.get_result(["source", "gui", "service+arg"])
++    assert retval == """user=user
++result=allow
++target=gui
++target_uuid=uuid:f5c8b32b-8ade-4cdf-8b28-180e07b30ace
++autostart=True
++requested_target=gui"""
++    assert agent_service.mock_calls == [
++        mock.call(
++            "gui",
++            "policy.Ask",
++            "dom0",
++            {
++                "source": "source",
++                "service": "service",
++                "argument": "+arg",
++                "targets": ["gui"],
++                "default_target": "",
++                "icons": {"source": "red", "gui": "orange"},
++            },
++        ),
++    ]
++
++
++def test_028_ask_dom0_agent_unavailable(policy, system_info, agent_service):
++    """No policy agent is running in dom0: deny."""
++    system_info["domains"]["gui"]["guivm"] = "dom0"
++    policy.set_ask(["dom0"])
++    agent_service.side_effect = FileNotFoundError("policy.Ask")
++    retval = qrexec_policy_exec.get_result(["source", "dom0", "service+arg"])
++    assert retval == "result=deny"
++    assert [call.args[0] for call in agent_service.mock_calls] == ["dom0"]
++
++
++def test_029_ask_target_shown_by_dom0_denied(
++    policy, system_info, agent_service
++):
++    """A qube shown by dom0 is not managed by the GuiVM of the source either:
++    deny, without offering other qubes instead."""
++    system_info["domains"]["gui"]["guivm"] = "dom0"
++    system_info["domains"]["test-vm2"]["guivm"] = "dom0"
++    policy.set_ask(["test-vm1", "test-vm2"])
++    agent_service.return_value = "allow:test-vm2"
++    retval = qrexec_policy_exec.get_result(
++        ["source", "test-vm2", "service+arg"]
++    )
++    assert retval == "result=deny"
++    assert agent_service.mock_calls == []
++
++
++def test_014_ask_default_keyword_offers_owned_targets(
++    policy, system_info, agent_service
++):
++    """A call to @default (like qvm-copy without a target) still offers the
++    qubes the GuiVM manages."""
++    system_info["domains"]["gui"]["guivm"] = "dom0"
++    policy.set_ask(["test-vm1", "dom0"])
++    agent_service.return_value = "allow:test-vm1"
++    retval = qrexec_policy_exec.get_result(
++        ["source", "@default", "service+arg"]
++    )
++    assert retval == """user=user
++result=allow
++target=test-vm1
++target_uuid=uuid:42d488d0-1168-44eb-9829-81bde8f43065
++autostart=True
++requested_target=@default"""
++    assert agent_service.mock_calls == [
++        mock.call(
++            "gui",
++            "policy.Ask",
++            "dom0",
++            {
++                "source": "source",
++                "service": "service",
++                "argument": "+arg",
++                "targets": ["test-vm1"],
++                "default_target": "",
++                "icons": {"source": "red", "test-vm1": "red"},
++            },
++        ),
++    ]
++
++
++def test_035_ask_default_keyword_default_target_shown_by_dom0(
++    policy, system_info, agent_service
++):
++    """A call to @default whose default target is a qube without a GuiVM
++    (like split-gpg with QUBES_GPG_DOMAIN=@default) is asked by dom0, like
++    a call to that qube."""
++    system_info["domains"]["gui"]["guivm"] = "dom0"
++    system_info["domains"]["test-vm2"]["guivm"] = None
++    policy.set_ask(["test-vm2"], "test-vm2")
++    agent_service.return_value = "allow:test-vm2"
++    retval = qrexec_policy_exec.get_result(
++        ["source", "@default", "service+arg"]
++    )
++    assert retval == """user=user
++result=allow
++target=test-vm2
++target_uuid=uuid:5b92449a-e783-4566-a1bc-67b6389be5cc
++autostart=True
++requested_target=@default"""
++    assert agent_service.mock_calls == [
++        mock.call(
++            "dom0",
++            "policy.Ask",
++            "dom0",
++            {
++                "source": "source",
++                "service": "service",
++                "argument": "+arg",
++                "targets": ["test-vm2"],
++                "default_target": "test-vm2",
++                "icons": {
++                    "dom0": "black",
++                    "source": "red",
++                    "test-vm1": "red",
++                    "test-vm2": "red",
++                    "test-vm3": "green",
++                    "@dispvm:test-vm3": "green",
++                    "gui": "orange",
++                },
++            },
++        ),
++    ]
++
++
++def test_036_ask_redirect_to_dom0_shown_by_dom0(
++    policy, system_info, agent_service
++):
++    """A rule that redirects the call to dom0 ("ask target=dom0") is asked
++    by dom0, whatever qube was called."""
++    system_info["domains"]["gui"]["guivm"] = "dom0"
++    policy.set_ask(["dom0"])
++    policy.rule.action.target = "dom0"
++    agent_service.return_value = "deny"
++    retval = qrexec_policy_exec.get_result(
++        ["source", "test-vm1", "service+arg"]
++    )
++    assert retval == "result=deny"
++    assert [call.args[0] for call in agent_service.mock_calls] == ["dom0"]
++
++
++def test_038_ask_redirect_by_uuid_shown_by_dom0(
++    policy, system_info, agent_service
++):
++    """A rule that redirects the call by uuid to a qube without a GuiVM is
++    asked by dom0, like a call to that qube."""
++    system_info["domains"]["gui"]["guivm"] = "dom0"
++    system_info["domains"]["test-vm2"]["guivm"] = None
++    target = "uuid:5b92449a-e783-4566-a1bc-67b6389be5cc"
++    system_info["domains"][target] = system_info["domains"]["test-vm2"]
++    policy.set_ask([target])
++    policy.rule.action.target = target
++    agent_service.return_value = "allow:" + target
++    retval = qrexec_policy_exec.get_result(
++        ["source", "test-vm1", "service+arg"]
++    )
++    assert "result=allow" in retval.split("\n")
++    assert [
++        (call.args[0], call.args[3]["targets"])
++        for call in agent_service.mock_calls
++    ] == [("dom0", [target])]
++
++
++def test_039_ask_default_keyword_no_owned_target_shown_by_dom0(
++    policy, system_info, agent_service
++):
++    """A call to @default without a default target, none of whose targets
++    the GuiVM owns (like qubes-video-companion with a sys-usb without a
++    GuiVM), is asked by dom0 for dom0 and the qubes without a GuiVM."""
++    system_info["domains"]["gui"]["guivm"] = "dom0"
++    system_info["domains"]["test-vm2"]["guivm"] = None
++    policy.set_ask(["dom0", "test-vm2"])
++    agent_service.return_value = "allow:test-vm2"
++    retval = qrexec_policy_exec.get_result(
++        ["source", "@default", "service+arg"]
++    )
++    assert "result=allow" in retval.split("\n")
++    assert [
++        (call.args[0], call.args[3]["targets"])
++        for call in agent_service.mock_calls
++    ] == [("dom0", ["dom0", "test-vm2"])]
++
++
++def test_040_ask_default_keyword_no_owned_target_denied(
++    policy, system_info, agent_service
++):
++    """The same when dom0 does not show the GuiVM: denied without a
++    prompt."""
++    system_info["domains"]["test-vm2"]["guivm"] = None
++    policy.set_ask(["dom0", "test-vm2"])
++    retval = qrexec_policy_exec.get_result(
++        ["source", "@default", "service+arg"]
++    )
++    assert retval == "result=deny"
++    assert agent_service.mock_calls == []
++
++
++def test_037_ask_default_keyword_default_target_not_owned_denied(
++    policy, system_info, agent_service
++):
++    """A call to @default whose default target is shown by dom0 is denied
++    without offering other qubes, like a call to that qube."""
++    system_info["domains"]["gui"]["guivm"] = "dom0"
++    system_info["domains"]["test-vm2"]["guivm"] = "dom0"
++    policy.set_ask(["test-vm1", "test-vm2"], "test-vm2")
++    retval = qrexec_policy_exec.get_result(
++        ["source", "@default", "service+arg"]
++    )
++    assert retval == "result=deny"
++    assert agent_service.mock_calls == []
++
++
+ def test_013_ask_no_guivm(policy, system_info, agent_service):
+     system_info["domains"]["source"]["guivm"] = None
+     policy.set_ask(["test-vm1", "test-vm2"])
 diff --git a/qrexec/tools/qrexec_policy_exec.py b/qrexec/tools/qrexec_policy_exec.py
-index 3b372a7..317eac9 100644
+index 3b372a7..457e7c1 100644
 --- a/qrexec/tools/qrexec_policy_exec.py
 +++ b/qrexec/tools/qrexec_policy_exec.py
-@@ -73,26 +73,66 @@ class AgentAskResolution(parser.AskResolution):
+@@ -59,6 +59,139 @@ class AssumeYesForAskResolution(parser.AskResolution):
+ 
+ 
+ class AgentAskResolution(parser.AskResolution):
++    def _normalize_ask_target(self, target_name):
++        """*target_name* the way it is listed in targets_for_ask"""
++        raw = str(target_name or "")
++        if raw == "@dispvm":
++            raw = str(
++                parser.DispVM.get_dispvm_template(
++                    self.request.source, system_info=self.request.system_info
++                )
++                or ""
++            )
++        prefix = "@dispvm:" if raw.startswith("@dispvm:") else ""
++        try:
++            name = parser.uuid_to_name(
++                self.request.system_info["domains"], raw[len(prefix) :]
++            )
++        except KeyError:
++            return raw
++        if not prefix and parser.is_dom0(name):
++            name = "dom0"
++        return prefix + name
++
++    def _gui_qube(self, target_name):
++        """The qube whose GUI shows *target_name* (the target itself, the
++        template of a disposable, or the relay qube of a RemoteVM) and its
++        system info; (None, None) if unknown."""
++        domains = self.request.system_info["domains"]
++        name = self._normalize_ask_target(target_name)
++        if name.startswith("@dispvm:"):
++            name = name[len("@dispvm:") :]
++        info = domains.get(name)
++        if info and info.get("type") == "RemoteVM":
++            try:
++                name = parser.uuid_to_name(domains, info.get("relayvm") or "")
++            except KeyError:
++                return None, None
++            info = domains.get(name)
++        return name, info
++
++    def _managed_by_guivm(self, target_name, guivm):
++        """Whether *guivm*, a GuiVM other than dom0, owns *target_name*:
++        itself, or a qube it provides the GUI for. Never dom0, nor qubes
++        without a GuiVM other than *guivm* itself (such as sys-gui-gpu). A
++        RemoteVM belongs to the GuiVM of its relay qube."""
++        name, info = self._gui_qube(target_name)
++        if name is None or parser.is_dom0(name):
++            return False
++        return name == guivm or bool(info and info.get("guivm") == guivm)
++
++    def _can_escalate_to_dom0(self, target_name, guivm):
++        """Whether the prompt for *target_name*, dom0 or a qube without a
++        GuiVM, can be shown by dom0 instead of *guivm*: only if dom0 shows
++        *guivm* itself (like sys-gui, unlike sys-gui-gpu)."""
++        guivm_info = self.request.system_info["domains"].get(guivm)
++        if not guivm_info or not parser.is_dom0(guivm_info.get("guivm") or ""):
++            return False
++        name, info = self._gui_qube(target_name)
++        if name is None or name == guivm:
++            return False
++        return parser.is_dom0(name) or bool(info and not info.get("guivm"))
++
++    def _restrict_to_guivm(self, guivm):
++        """Keep the targets *guivm*, a GuiVM other than dom0, may approve,
++        or let dom0 ask instead; return the qube that shows the prompt."""
++        ask_guivm = guivm
++        targets = [
++            target_name
++            for target_name in self.targets_for_ask
++            if self._managed_by_guivm(target_name, guivm)
++        ]
++        # the qube the call asks for: where the rule redirects it, or the
++        # default target of a call to @default (both as the policy lists
++        # them in targets_for_ask), or the called qube
++        redirect = getattr(self.rule.action, "target", None)
++        if isinstance(redirect, str):
++            req_target = "dom0" if parser.is_dom0(redirect) else str(redirect)
++        elif self.request.target == "@default" and self.default_target:
++            req_target = self.default_target
++        else:
++            req_target = self._normalize_ask_target(self.request.target)
++        if (
++            req_target in self.targets_for_ask
++            and req_target not in targets
++            and self.default_target not in targets
++        ):
++            if not self._can_escalate_to_dom0(req_target, guivm):
++                log = logging.getLogger("policy")
++                log.error(
++                    "%s not allowed from %s to %s: GuiVM %s cannot approve it",
++                    self.request.service,
++                    self.request.source,
++                    req_target,
++                    guivm,
++                )
++                self.handle_user_response(False, None)
++                assert False, "handle_user_response should throw"
++            ask_guivm = "dom0"
++            targets = [
++                target_name
++                for target_name in self.targets_for_ask
++                if target_name in targets
++                or self._can_escalate_to_dom0(target_name, guivm)
++            ]
++        elif (
++            self.request.target == "@default"
++            and not self.default_target
++            and not targets
++        ):
++            # a call to @default without a default target, none of whose
++            # targets the GuiVM owns (like qubes-video-companion): dom0 may
++            # ask for dom0 and the qubes without a GuiVM
++            dom0_targets = [
++                target_name
++                for target_name in self.targets_for_ask
++                if self._can_escalate_to_dom0(target_name, guivm)
++            ]
++            if dom0_targets:
++                ask_guivm = "dom0"
++                targets = dom0_targets
++        self.targets_for_ask = targets
++        if self.default_target not in self.targets_for_ask:
++            self.default_target = None
++        if not self.targets_for_ask:
++            log = logging.getLogger("policy")
++            log.error(
++                "%s not allowed from %s: no ask targets managed by GuiVM %s",
++                self.request.service,
++                self.request.source,
++                guivm,
++            )
++            self.handle_user_response(False, None)
++            assert False, "handle_user_response should throw"
++        return ask_guivm
++
+     async def execute(self) -> str:
+         domains = self.request.system_info["domains"]
+         guivm = domains[self.request.source]["guivm"]
+@@ -73,26 +206,43 @@ class AgentAskResolution(parser.AskResolution):
              self.handle_user_response(False, None)
              assert False, "handle_user_response should throw"
  
@@ -227,37 +835,14 @@ index 3b372a7..317eac9 100644
 -                dispvm_base.startswith("uuid:")
 -                or not domains[dispvm_base]["template_for_dispvms"]
 -            ):
++        ask_guivm = guivm
 +        if not parser.is_dom0(guivm):
-+            filtered_targets = []
-+            for target_name in self.targets_for_ask:
-+                base_name = (
-+                    target_name[len("@dispvm:") :]
-+                    if target_name.startswith("@dispvm:")
-+                    else target_name
-+                )
-+                if parser.is_dom0(base_name):
-+                    continue
-+                target_info = domains.get(base_name)
-+                if target_info and target_info.get("guivm") == guivm:
-+                    filtered_targets.append(target_name)
-+            self.targets_for_ask = filtered_targets
-+            if self.default_target not in self.targets_for_ask:
-+                self.default_target = None
-+            if not self.targets_for_ask:
-+                log = logging.getLogger("policy")
-+                log.error(
-+                    '%s not allowed from %s: no ask targets managed by GuiVM %s',
-+                    self.request.service,
-+                    self.request.source,
-+                    guivm,
-+                )
-+                self.handle_user_response(False, None)
-+                assert False, "handle_user_response should throw"
++            ask_guivm = self._restrict_to_guivm(guivm)
 +
 +        source_name = parser.uuid_to_name(domains, self.request.source)
 +
 +        # prepare icons (non-dom0 GuiVMs only receive domains in scope)
-+        if parser.is_dom0(guivm):
++        if parser.is_dom0(ask_guivm):
 +            icon_domains = [
 +                name for name in domains.keys() if not name.startswith("uuid:")
 +            ]
@@ -293,11 +878,35 @@ index 3b372a7..317eac9 100644
              "service": self.request.service,
              "argument": self.request.argument,
              "targets": self.targets_for_ask,
+@@ -102,9 +252,20 @@ class AgentAskResolution(parser.AskResolution):
+ 
+         service = "policy.Ask"
+         source_domain = "dom0"
+-        ask_response = await call_socket_service(
+-            guivm, service, source_domain, params
+-        )
++        try:
++            ask_response = await call_socket_service(
++                ask_guivm, service, source_domain, params
++            )
++        except (OSError, exc.QubesMgmtException) as err:
++            log = logging.getLogger("policy")
++            log.error(
++                "error calling qrexec-policy-agent in %s for %s: %s",
++                ask_guivm,
++                self.request.service,
++                err,
++            )
++            self.handle_user_response(False, None)
++            assert False, "handle_user_response should throw"
+ 
+         if ask_response == "deny":
+             self.handle_user_response(False, None)
 diff --git a/qrexec/utils.py b/qrexec/utils.py
-index 07af605..bb400fe 100644
+index 07af605..f2c4b38 100644
 --- a/qrexec/utils.py
 +++ b/qrexec/utils.py
-@@ -169,6 +169,16 @@ def get_system_info() -> FullSystemInfo:
+@@ -169,6 +169,17 @@ def get_system_info() -> FullSystemInfo:
      inner = system_info_decoded["domains"]
      for i, j in list(inner.items()):
          j["name"] = i
@@ -308,7 +917,8 @@ index 07af605..bb400fe 100644
 +                ).decode("ascii")
 +                # Format: 'default=... type=vm <name>'
 +                parts = raw_tpl.split(" ", 2)
-+                j["template"] = parts[2] if len(parts) == 3 and parts[2] else None  # type: ignore[typeddict-unknown-key]
++                tpl = parts[2] if len(parts) == 3 and parts[2] else None
++                j["template"] = tpl  # type: ignore[typeddict-unknown-key]
 +            except Exception:  # pylint: disable=broad-except
 +                j["template"] = None  # type: ignore[typeddict-unknown-key]
          try:

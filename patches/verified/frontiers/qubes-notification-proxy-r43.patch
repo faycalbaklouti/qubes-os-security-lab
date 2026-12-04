@@ -1,0 +1,1713 @@
+From 1fb63baef2b1244b7142d927604764d42cff993c Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:25:54 +0000
+Subject: [PATCH 1/6] client: remove the unused Hints struct
+
+Hints is never constructed (the hints are read from a HashMap), so the
+client does not build with RUSTFLAGS="-D warnings" because of the
+dead_code warning.  No functional change.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/bin/notification-proxy-client.rs | 16 +---------------
+ 1 file changed, 1 insertion(+), 15 deletions(-)
+
+diff --git a/src/bin/notification-proxy-client.rs b/src/bin/notification-proxy-client.rs
+index d365778..d0023bc 100644
+--- a/src/bin/notification-proxy-client.rs
++++ b/src/bin/notification-proxy-client.rs
+@@ -6,7 +6,7 @@ use std::collections::HashMap;
+ use std::sync::Arc;
+ use tokio::io::{AsyncReadExt, AsyncWriteExt};
+ use tokio::sync::Mutex;
+-use zbus::zvariant::{DeserializeDict, SerializeDict, Type, Value};
++use zbus::zvariant::Value;
+ use zbus::object_server::SignalEmitter;
+ 
+ #[derive(Debug)]
+@@ -17,20 +17,6 @@ struct ServerInner {
+ 
+ struct Server(Arc<Mutex<ServerInner>>, core::sync::atomic::AtomicU64);
+ 
+-#[derive(SerializeDict, DeserializeDict, Type)]
+-#[zvariant(signature = "a{sv}")]
+-struct Hints {
+-    #[zvariant(rename = "action-icons")]
+-    action_icons: Option<bool>,
+-    category: Option<String>,
+-    #[zvariant(rename = "desktop-entry")]
+-    desktop_entry: Option<String>,
+-    #[zvariant(rename = "image-data")]
+-    image_data: Option<ImageParameters>,
+-    #[zvariant(rename = "image_data")]
+-    image_data_deprecated1: Option<ImageParameters>,
+-}
+-
+ macro_rules! log_return {
+     ($($arg:tt),*$(,)?) => {{
+         eprintln!($($arg),*);
+-- 
+2.43.0
+
+
+From 89c89e53e9492ca2c57845a5fdd95cee69408e95 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:25 +0000
+Subject: [PATCH 2/6] Keep the guest and host notification ID maps consistent
+
+When a qube replaces one of its notifications, the notification daemon
+can answer with a new ID (it does so when the notification to replace no
+longer exists).  Maps::next_id() then pointed the guest ID at the new
+host ID, but left the old host ID pointing at the guest ID.  If the
+NotificationClosed signal for the old host ID was handled after that,
+Maps::remove_host_id() failed its assert_eq!() and panicked.  In
+notification-proxy-server this happens in the task that forwards
+NotificationClosed signals to the qube.  In the same way, a new
+notification made Maps::next_id() panic if the daemon gave it a host ID
+that was still mapped, for example after the daemon restarted, before
+the signal saying so had been handled.
+
+Map IDs with a function that removes any other mapping of either ID, so
+that the two maps stay inverses of each other, and use it for new
+notifications as well as for replacements.
+
+Also make translate_host_id() return None for host ID 0, which no
+notification has, instead of translating it to guest ID 0, so that an
+ActionInvoked signal for ID 0 is not forwarded to the qube.
+
+The tests in tests/dbus_proxy.rs run the proxy against a mock
+notification daemon on a private bus.  They need dbus-daemon(1), so they
+are ignored by default; run them with `cargo test -- --ignored`.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/lib.rs          |   2 +-
+ src/maps.rs         |  94 +++++++++++++++---
+ tests/dbus_proxy.rs | 226 ++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 309 insertions(+), 13 deletions(-)
+ create mode 100644 tests/dbus_proxy.rs
+
+diff --git a/src/lib.rs b/src/lib.rs
+index 1282396..345fbf4 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -508,7 +508,7 @@ impl NotificationEmitter {
+     }
+     pub fn translate_host_id(&self, id: u32) -> Option<u32> {
+         match HostId::new_less_safe(id) {
+-            None => Some(0),
++            None => None,
+             Some(a) => match self.maps.borrow().lookup_host_id(a) {
+                 None => {
+                     eprintln!("ID {} not found!", u32::from(a));
+diff --git a/src/maps.rs b/src/maps.rs
+index d85f039..428faab 100644
+--- a/src/maps.rs
++++ b/src/maps.rs
+@@ -57,10 +57,24 @@ fn next(t: NonZeroU32) -> NonZeroU32 {
+ }
+ 
+ impl Maps {
++    /// Maps `guest` to `host` and back, removing any other mapping of either
++    /// ID so that the two maps stay inverses of each other.
++    fn bind(&mut self, guest: NonZeroU32, host: NonZeroU32) {
++        if let Some(old_host) = self.guest_to_host_map.insert(guest, host) {
++            if old_host != host {
++                self.host_to_guest_map.remove(&old_host);
++            }
++        }
++        if let Some(old_guest) = self.host_to_guest_map.insert(host, guest) {
++            if old_guest != guest {
++                self.guest_to_host_map.remove(&old_guest);
++            }
++        }
++    }
++
+     pub(super) fn next_id(&mut self, id: HostId, guest_id: Option<GuestId>) -> GuestId {
+         if let Some(guest_id) = guest_id {
+-            self.guest_to_host_map.insert(guest_id.0, id.0);
+-            self.host_to_guest_map.insert(id.0, guest_id.0);
++            self.bind(guest_id.0, id.0);
+             return guest_id;
+         }
+         self.last_id = next(self.last_id);
+@@ -69,16 +83,9 @@ impl Maps {
+         }
+         let last_id = self.last_id;
+         eprintln!("Next ID is {}, mapping to host ID {}", last_id, id.0);
+-        assert!(self
+-            .guest_to_host_map
+-            .insert(last_id, id.0.into())
+-            .is_none());
+-        assert!(
+-            self.host_to_guest_map
+-                .insert(id.0.into(), last_id)
+-                .is_none(),
+-            "notification daemon reused an ID without telling us"
+-        );
++        // The daemon can hand out a host ID that is still mapped, for example
++        // after it restarted, if the signal saying so has not been handled yet.
++        self.bind(last_id, id.0);
+         GuestId(
+             last_id
+                 .try_into()
+@@ -108,3 +115,66 @@ impl Maps {
+         self.host_to_guest_map.clear();
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn host(id: u32) -> HostId {
++        HostId::new_less_safe(id).unwrap()
++    }
++
++    #[test]
++    fn replacement_with_new_host_id_keeps_maps_consistent() {
++        let mut maps = Maps::default();
++        let guest = maps.next_id(host(100), None);
++        // The notification daemon gave the replacement a new ID, for example
++        // because the old notification expired just before it was replaced.
++        let replaced = maps.next_id(host(101), Some(guest));
++        assert_eq!(u32::from(replaced), u32::from(guest));
++        assert_eq!(maps.lookup_guest_id(guest).map(u32::from), Some(101));
++        assert!(maps.lookup_host_id(host(100)).is_none());
++        // A late NotificationClosed for the old host ID must be ignored, and
++        // must not break the mapping of the replacement.
++        assert!(maps.remove_host_id(host(100)).is_none());
++        assert_eq!(
++            maps.remove_host_id(host(101)).map(u32::from),
++            Some(u32::from(guest))
++        );
++        assert!(maps.lookup_guest_id(guest).is_none());
++    }
++
++    #[test]
++    fn host_id_reused_for_another_guest_id() {
++        let mut maps = Maps::default();
++        let first = maps.next_id(host(100), None);
++        let second = maps.next_id(host(200), None);
++        // Replacing `second` made the daemon hand out `first`'s host ID.
++        maps.next_id(host(100), Some(second));
++        assert!(maps.lookup_guest_id(first).is_none());
++        assert_eq!(maps.lookup_guest_id(second).map(u32::from), Some(100));
++        assert!(maps.lookup_host_id(host(200)).is_none());
++        assert_eq!(
++            maps.remove_host_id(host(100)).map(u32::from),
++            Some(u32::from(second))
++        );
++        assert!(maps.remove_host_id(host(200)).is_none());
++    }
++
++    #[test]
++    fn host_id_reused_for_a_new_notification() {
++        let mut maps = Maps::default();
++        let first = maps.next_id(host(100), None);
++        // The daemon restarted, or the NotificationClosed signal for host ID
++        // 100 has not been handled yet, and a new notification got ID 100.
++        let second = maps.next_id(host(100), None);
++        assert_ne!(u32::from(first), u32::from(second));
++        assert!(maps.lookup_guest_id(first).is_none());
++        assert_eq!(maps.lookup_guest_id(second).map(u32::from), Some(100));
++        assert_eq!(
++            maps.remove_host_id(host(100)).map(u32::from),
++            Some(u32::from(second))
++        );
++        assert!(maps.lookup_guest_id(first).is_none());
++    }
++}
+diff --git a/tests/dbus_proxy.rs b/tests/dbus_proxy.rs
+new file mode 100644
+index 0000000..94c8811
+--- /dev/null
++++ b/tests/dbus_proxy.rs
+@@ -0,0 +1,226 @@
++//! Tests that run the notification proxy against a mock notification daemon
++//! on a private D-Bus bus.  They need dbus-daemon(1), so they are ignored by
++//! default.  Run them with `cargo test -- --ignored`.
++
++use notification_emitter::{Notification, NotificationEmitter};
++use std::io::{BufRead as _, BufReader};
++use std::process::{ChildStdin, Command, Stdio};
++use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
++
++/// Starts a private bus for this process (once), points
++/// `DBUS_SESSION_BUS_ADDRESS` at it, and serializes the tests, which all use
++/// the same well-known name on that bus.
++fn serialize() -> MutexGuard<'static, ()> {
++    static BUS: OnceLock<ChildStdin> = OnceLock::new();
++    static LOCK: Mutex<()> = Mutex::new(());
++    BUS.get_or_init(|| {
++        let dir = std::env::temp_dir().join(format!("notification-proxy-test.{}", std::process::id()));
++        std::fs::create_dir_all(&dir).unwrap();
++        let config = dir.join("bus.conf");
++        std::fs::write(
++            &config,
++            format!(
++                "<busconfig><type>session</type><listen>unix:dir={}</listen>\
++                 <auth>EXTERNAL</auth><policy context=\"default\">\
++                 <allow send_destination=\"*\" eavesdrop=\"true\"/>\
++                 <allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>",
++                dir.display()
++            ),
++        )
++        .unwrap();
++        // The shell stops the bus once this process exits and closes its stdin.
++        let mut child = Command::new("sh")
++            .arg("-c")
++            .arg(r#"dbus-daemon --nofork --nopidfile --print-address=1 --config-file="$1" & read -r _; kill "$!""#)
++            .arg("sh")
++            .arg(&config)
++            .stdin(Stdio::piped())
++            .stdout(Stdio::piped())
++            .spawn()
++            .expect("cannot run dbus-daemon");
++        let mut address = String::new();
++        BufReader::new(child.stdout.take().unwrap())
++            .read_line(&mut address)
++            .unwrap();
++        assert!(!address.trim().is_empty(), "dbus-daemon did not start");
++        std::env::set_var("DBUS_SESSION_BUS_ADDRESS", address.trim());
++        child.stdin.take().unwrap()
++    });
++    LOCK.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++#[derive(Debug)]
++struct Call {
++    replaces_id: u32,
++}
++
++#[derive(Default)]
++struct DaemonState {
++    calls: Vec<Call>,
++    last_id: u32,
++}
++
++/// A notification daemon that records what it is asked to show.
++struct MockDaemon {
++    state: Arc<Mutex<DaemonState>>,
++}
++
++#[zbus::interface(name = "org.freedesktop.Notifications")]
++impl MockDaemon {
++    fn get_capabilities(&self) -> Vec<String> {
++        ["actions", "body", "body-markup", "persistence", "sound"]
++            .iter()
++            .map(|s| s.to_string())
++            .collect()
++    }
++
++    async fn notify(
++        &self,
++        _app_name: String,
++        replaces_id: u32,
++        _app_icon: String,
++        _summary: String,
++        _body: String,
++        _actions: Vec<String>,
++        _hints: std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
++        _expire_timeout: i32,
++    ) -> u32 {
++        let mut state = self.state.lock().unwrap();
++        state.calls.push(Call { replaces_id });
++        // Always hand out a new ID, as a daemon does when the notification
++        // to be replaced has already gone away.
++        state.last_id += 1;
++        state.last_id
++    }
++
++    fn close_notification(&self, _id: u32) {}
++
++    fn get_server_information(&self) -> (String, String, String, String) {
++        ("mock".into(), "test".into(), "0".into(), "1.2".into())
++    }
++}
++
++struct Daemon {
++    _connection: zbus::Connection,
++    state: Arc<Mutex<DaemonState>>,
++}
++
++async fn start_daemon() -> Daemon {
++    let state = Arc::new(Mutex::new(DaemonState {
++        last_id: 100,
++        ..Default::default()
++    }));
++    let connection = zbus::connection::Builder::session()
++        .unwrap()
++        .name("org.freedesktop.Notifications")
++        .unwrap()
++        .serve_at(
++            "/org/freedesktop/Notifications",
++            MockDaemon {
++                state: state.clone(),
++            },
++        )
++        .unwrap()
++        .build()
++        .await
++        .expect("cannot start the mock notification daemon");
++    Daemon {
++        _connection: connection,
++        state,
++    }
++}
++
++async fn emitter() -> NotificationEmitter {
++    NotificationEmitter::new(
++        "testvm: ".to_owned(),
++        "Qube: testvm".to_owned(),
++        String::new(),
++    )
++    .await
++    .expect("cannot connect to the mock notification daemon")
++    .0
++}
++
++fn notification(
++    replaces_id: u32,
++    summary: &str,
++    actions: &[&str],
++    category: Option<&str>,
++) -> Notification {
++    Notification::V1 {
++        suppress_sound: false,
++        transient: false,
++        resident: false,
++        urgency: None,
++        replaces_id,
++        summary: summary.to_owned(),
++        body: "body".to_owned(),
++        actions: actions.iter().map(|s| s.to_string()).collect(),
++        category: category.map(str::to_owned),
++        expire_timeout: -1,
++        image: None,
++    }
++}
++
++#[tokio::test]
++#[ignore = "needs dbus-daemon(1); run with `cargo test -- --ignored`"]
++async fn replacement_with_new_host_id() {
++    let _lock = serialize();
++    let daemon = start_daemon().await;
++    let emitter = emitter().await;
++    let guest: u32 = emitter
++        .send_notification(notification(0, "first", &[], None))
++        .await
++        .unwrap()
++        .into();
++    // The daemon gives the replacement a new ID (101 -> 102).
++    let replaced: u32 = emitter
++        .send_notification(notification(guest, "second", &[], None))
++        .await
++        .unwrap()
++        .into();
++    assert_eq!(replaced, guest);
++    assert_eq!(daemon.state.lock().unwrap().calls[1].replaces_id, 101);
++    // A late NotificationClosed for the old ID must be ignored, and closing
++    // the replacement must still be reported to the qube.
++    assert_eq!(emitter.remove_host_id(101), None);
++    assert_eq!(emitter.translate_host_id(102), Some(guest));
++    assert_eq!(emitter.remove_host_id(102), Some(guest));
++}
++
++#[tokio::test]
++#[ignore = "needs dbus-daemon(1); run with `cargo test -- --ignored`"]
++async fn host_id_reused_for_a_new_notification() {
++    let _lock = serialize();
++    let daemon = start_daemon().await;
++    let emitter = emitter().await;
++    let first: u32 = emitter
++        .send_notification(notification(0, "first", &[], None))
++        .await
++        .unwrap()
++        .into();
++    // The daemon restarts and hands out host ID 101 again, before the server
++    // has heard that the old notification is gone.
++    daemon.state.lock().unwrap().last_id = 100;
++    let second: u32 = emitter
++        .send_notification(notification(0, "second", &[], None))
++        .await
++        .unwrap()
++        .into();
++    assert_ne!(first, second);
++    assert_eq!(emitter.translate_host_id(101), Some(second));
++    assert_eq!(emitter.remove_host_id(101), Some(second));
++}
++
++#[tokio::test]
++#[ignore = "needs dbus-daemon(1); run with `cargo test -- --ignored`"]
++async fn actions_on_host_id_zero_are_not_forwarded() {
++    let _lock = serialize();
++    let _daemon = start_daemon().await;
++    let emitter = emitter().await;
++    emitter
++        .send_notification(notification(0, "summary", &[], None))
++        .await
++        .unwrap();
++    assert_eq!(emitter.translate_host_id(0), None);
++}
+-- 
+2.43.0
+
+
+From 64f19b47c08897d1cebcf619b78478edab6517ef Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:25 +0000
+Subject: [PATCH 3/6] Limit the notifications a qube can make dom0 hold at once
+
+notification-proxy-server read each message from the qube as soon as it
+arrived and started a task for it, without waiting for the notification
+daemon to answer the previous ones.  Messages can be up to 16 MiB, and a
+qube can send them faster than the daemon shows them, so the number of
+pending messages (and the memory they use) was not limited.  With a
+mock daemon that does not answer, all 64 notifications sent by the new
+test are pending at the same time.
+
+Let at most 8 notifications wait for the daemon.  Once that many are
+pending, stop reading from the qube until one of them has been answered.
+Nothing is dropped; the qube just has to wait.
+
+notification-proxy-client must then keep reading replies while it waits
+to write: it used a single lock both for writing to dom0 and for the
+table of calls waiting for a reply, so a write held up by the server
+also stopped it from handling replies.  If enough replies and signals
+then piled up for the server to block on writing them, neither side
+could go on (tests/full_stack.rs, which runs both programs connected to
+each other, shows this).  Give the table its own lock, and register for
+the reply before writing.
+
+Also reject notifications with more than 16 actions, since the daemon
+creates a button for each of them, and do not reserve memory for the
+whole input in sanitize_str(), whose output is limited to 500 lines of
+1000 characters.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/bin/notification-proxy-client.rs |  48 +++---
+ src/bin/notification-proxy-server.rs |  16 +-
+ src/lib.rs                           |  26 ++-
+ tests/dbus_proxy.rs                  | 152 +++++++++++++++-
+ tests/full_stack.rs                  | 248 +++++++++++++++++++++++++++
+ 5 files changed, 462 insertions(+), 28 deletions(-)
+ create mode 100644 tests/full_stack.rs
+
+diff --git a/src/bin/notification-proxy-client.rs b/src/bin/notification-proxy-client.rs
+index d0023bc..7eea78c 100644
+--- a/src/bin/notification-proxy-client.rs
++++ b/src/bin/notification-proxy-client.rs
+@@ -11,11 +11,16 @@ use zbus::object_server::SignalEmitter;
+ 
+ #[derive(Debug)]
+ struct ServerInner {
+-    out: tokio::io::Stdout,
+-    map: HashMap<u64, Sender<Result<u32, (String, Option<String>)>>>,
++    /// Writing to dom0 can block for a long time, when the server is waiting
++    /// for the notification daemon.
++    out: Mutex<tokio::io::Stdout>,
++    /// The calls waiting for a reply.  This has its own lock, so that replies
++    /// can still be handled while a write to `out` is blocked: otherwise the
++    /// server could block on writing replies, and never read again.
++    map: std::sync::Mutex<HashMap<u64, Sender<Result<u32, (String, Option<String>)>>>>,
+ }
+ 
+-struct Server(Arc<Mutex<ServerInner>>, core::sync::atomic::AtomicU64);
++struct Server(Arc<ServerInner>, core::sync::atomic::AtomicU64);
+ 
+ macro_rules! log_return {
+     ($($arg:tt),*$(,)?) => {{
+@@ -203,21 +208,18 @@ impl Server {
+             .expect("Cannot serialize object?");
+ 
+         let len: u32 = data.len().try_into().unwrap();
+-        let mut guard = self.0.lock().await;
+-        guard
+-            .out
+-            .write_u32_le(len.to_le())
++        // The reply can arrive as soon as the message is written.
++        let (sender, receiver) = futures_channel::oneshot::channel();
++        self.0.map.lock().unwrap().insert(id, sender);
++        let mut out = self.0.out.lock().await;
++        out.write_u32_le(len.to_le())
+             .await
+             .expect("error writing to stdout");
+-        guard
+-            .out
+-            .write_all(&*data)
++        out.write_all(&*data)
+             .await
+             .expect("error writing to stdout");
+-        guard.out.flush().await.expect("Error writing to stdout");
+-        let (sender, receiver) = futures_channel::oneshot::channel();
+-        guard.map.insert(id, sender);
+-        drop(guard);
++        out.flush().await.expect("Error writing to stdout");
++        drop(out);
+         eprintln!("Message sent to server");
+ 
+         receiver
+@@ -251,10 +253,10 @@ async fn client_server() {
+         );
+     }
+     'outer: loop {
+-        let server = Arc::new(Mutex::new(ServerInner {
+-            out,
+-            map: HashMap::new(),
+-        }));
++        let server = Arc::new(ServerInner {
++            out: Mutex::new(out),
++            map: Default::default(),
++        });
+ 
+         let connection = zbus::connection::Builder::session()
+             .expect("cannot create session bus")
+@@ -300,9 +302,9 @@ async fn client_server() {
+                 .expect("malformed input from client")
+             {
+                 ReplyMessage::Id { id, sequence } => server
+-                    .lock()
+-                    .await
+                     .map
++                    .lock()
++                    .unwrap()
+                     .remove(&sequence)
+                     .expect("server violated the protocol")
+                     .send(Ok(id))
+@@ -312,9 +314,9 @@ async fn client_server() {
+                     message,
+                     sequence,
+                 } => server
+-                    .lock()
+-                    .await
+                     .map
++                    .lock()
++                    .unwrap()
+                     .remove(&sequence)
+                     .expect("server violated the protocol")
+                     .send(Err((name, message)))
+@@ -332,7 +334,7 @@ async fn client_server() {
+                         .expect("cannot emit signal");
+                 }
+                 ReplyMessage::ServerRestart => {
+-                    for (_key, value) in server.lock().await.map.drain() {
++                    for (_key, value) in server.map.lock().unwrap().drain() {
+                         value
+                             .send(Err(("Server died".to_string(), None)))
+                             .expect("task died");
+diff --git a/src/bin/notification-proxy-server.rs b/src/bin/notification-proxy-server.rs
+index ce56a03..9ab48bd 100644
+--- a/src/bin/notification-proxy-server.rs
++++ b/src/bin/notification-proxy-server.rs
+@@ -5,7 +5,14 @@ use notification_emitter::{
+     qube_icon, MessageWriter, ReplyMessage, MAJOR_VERSION, MAX_MESSAGE_SIZE, MINOR_VERSION,
+ };
+ use std::rc::Rc;
++use std::sync::Arc;
+ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
++use tokio::sync::Semaphore;
++
++/// How many notifications from the qube may wait for the notification daemon
++/// at the same time.  Once this many are pending, no further messages are read
++/// from the qube until one of them has been answered.
++const MAX_IN_FLIGHT: usize = 8;
+ 
+ async fn client_server(qube_name: String) {
+     let default_icon = match qube_icon(qube_name.to_owned()) {
+@@ -119,8 +126,14 @@ but this server only supports version {MINOR_VERSION}"
+             stdout_.transmit(&*data).await
+         }
+     });
++    let in_flight = Arc::new(Semaphore::new(MAX_IN_FLIGHT));
+     eprintln!("Entering loop");
+     loop {
++        let permit = in_flight
++            .clone()
++            .acquire_owned()
++            .await
++            .expect("semaphore is never closed");
+         let size = match stdin.read_u32_le().await {
+             Ok(size) => size.to_le(),
+             Err(e) => match e.kind() {
+@@ -164,7 +177,8 @@ but this server only supports version {MINOR_VERSION}"
+                     }
+                 })
+                 .expect("Serialization failed?");
+-            stdout.transmit(&*data).await
++            stdout.transmit(&*data).await;
++            drop(permit)
+         });
+     }
+     eprintln!("Leaving loop");
+diff --git a/src/lib.rs b/src/lib.rs
+index 345fbf4..79ba1d5 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -157,6 +157,9 @@ pub struct ImageParameters {
+ 
+ const MAX_LINES: usize = 500;
+ const MAX_CHARS_PER_LINE: usize = 1000;
++/// The notification daemon creates a button for each action, so their number
++/// must be limited.
++const MAX_ACTIONS: usize = 16;
+ 
+ fn serialize_image(
+     ImageParameters {
+@@ -298,7 +301,7 @@ pub fn qube_icon(name: String) -> Result<String, std::io::Error> {
+ ///
+ /// Too many lines in particular is known to make xfce4-notifyd spin and consume 100% CPU.
+ pub fn sanitize_str(arg: &str) -> String {
+-    let mut res = String::with_capacity(arg.len());
++    let mut res = String::with_capacity(arg.len().min((MAX_CHARS_PER_LINE + 1) * MAX_LINES));
+     let mut iter = arg.chars().peekable();
+     let mut counter = 0;
+     let mut lines = 0;
+@@ -556,6 +559,13 @@ impl NotificationEmitter {
+                 untrusted_actions.len()
+             )));
+         }
++        if untrusted_actions.len() > 2 * MAX_ACTIONS {
++            return Err(zbus::Error::Failure(format!(
++                "At most {} actions are allowed, got {}",
++                MAX_ACTIONS,
++                untrusted_actions.len() / 2
++            )));
++        }
+ 
+         // In the future this should be a validated application name prefixed
+         // by the qube name.
+@@ -766,6 +776,20 @@ mod tests {
+         assert_eq!(long_sanitized, cmp);
+     }
+ 
++    #[test]
++    fn test_sanitize_str_does_not_overallocate() {
++        let mut input = "\n".repeat(MAX_LINES);
++        input.push_str(&"a".repeat(8 << 20));
++        let sanitized = sanitize_str(&input);
++        assert_eq!(sanitized.len(), MAX_LINES);
++        assert!(
++            sanitized.capacity() <= (MAX_CHARS_PER_LINE + 1) * MAX_LINES,
++            "{} bytes allocated for {} bytes of output",
++            sanitized.capacity(),
++            sanitized.len()
++        );
++    }
++
+     #[test]
+     fn test_gigunda() {
+         let really_really_long = str::repeat("a", MAX_LINES * 2 * MAX_CHARS_PER_LINE);
+diff --git a/tests/dbus_proxy.rs b/tests/dbus_proxy.rs
+index 94c8811..d78cd15 100644
+--- a/tests/dbus_proxy.rs
++++ b/tests/dbus_proxy.rs
+@@ -2,10 +2,14 @@
+ //! on a private D-Bus bus.  They need dbus-daemon(1), so they are ignored by
+ //! default.  Run them with `cargo test -- --ignored`.
+ 
+-use notification_emitter::{Notification, NotificationEmitter};
++use bincode::Options as _;
++use notification_emitter::{Message, Notification, NotificationEmitter, ReplyMessage};
+ use std::io::{BufRead as _, BufReader};
+ use std::process::{ChildStdin, Command, Stdio};
+ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
++use std::time::Duration;
++use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
++use tokio::sync::Semaphore;
+ 
+ /// Starts a private bus for this process (once), points
+ /// `DBUS_SESSION_BUS_ADDRESS` at it, and serializes the tests, which all use
+@@ -58,11 +62,15 @@ struct Call {
+ struct DaemonState {
+     calls: Vec<Call>,
+     last_id: u32,
++    in_flight: usize,
++    max_in_flight: usize,
+ }
+ 
+-/// A notification daemon that records what it is asked to show.
++/// A notification daemon that records what it is asked to show.  Each
++/// `Notify` call waits for a permit from `gate` before it returns.
+ struct MockDaemon {
+     state: Arc<Mutex<DaemonState>>,
++    gate: Arc<Semaphore>,
+ }
+ 
+ #[zbus::interface(name = "org.freedesktop.Notifications")]
+@@ -85,8 +93,15 @@ impl MockDaemon {
+         _hints: std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+         _expire_timeout: i32,
+     ) -> u32 {
++        {
++            let mut state = self.state.lock().unwrap();
++            state.calls.push(Call { replaces_id });
++            state.in_flight += 1;
++            state.max_in_flight = state.max_in_flight.max(state.in_flight);
++        }
++        self.gate.acquire().await.unwrap().forget();
+         let mut state = self.state.lock().unwrap();
+-        state.calls.push(Call { replaces_id });
++        state.in_flight -= 1;
+         // Always hand out a new ID, as a daemon does when the notification
+         // to be replaced has already gone away.
+         state.last_id += 1;
+@@ -103,13 +118,19 @@ impl MockDaemon {
+ struct Daemon {
+     _connection: zbus::Connection,
+     state: Arc<Mutex<DaemonState>>,
++    gate: Arc<Semaphore>,
+ }
+ 
+ async fn start_daemon() -> Daemon {
++    start_daemon_with_permits(Semaphore::MAX_PERMITS).await
++}
++
++async fn start_daemon_with_permits(permits: usize) -> Daemon {
+     let state = Arc::new(Mutex::new(DaemonState {
+         last_id: 100,
+         ..Default::default()
+     }));
++    let gate = Arc::new(Semaphore::new(permits));
+     let connection = zbus::connection::Builder::session()
+         .unwrap()
+         .name("org.freedesktop.Notifications")
+@@ -118,6 +139,7 @@ async fn start_daemon() -> Daemon {
+             "/org/freedesktop/Notifications",
+             MockDaemon {
+                 state: state.clone(),
++                gate: gate.clone(),
+             },
+         )
+         .unwrap()
+@@ -127,6 +149,7 @@ async fn start_daemon() -> Daemon {
+     Daemon {
+         _connection: connection,
+         state,
++        gate,
+     }
+ }
+ 
+@@ -141,6 +164,70 @@ async fn emitter() -> NotificationEmitter {
+     .0
+ }
+ 
++/// notification-proxy-server, with the qube end of its qrexec connection.
++struct ProxyServer {
++    _child: tokio::process::Child,
++    stdin: tokio::process::ChildStdin,
++    stdout: tokio::process::ChildStdout,
++}
++
++fn bincode_options() -> impl bincode::Options {
++    bincode::DefaultOptions::new()
++        .with_fixint_encoding()
++        .with_native_endian()
++        .reject_trailing_bytes()
++}
++
++impl ProxyServer {
++    async fn spawn() -> Self {
++        let mut child =
++            tokio::process::Command::new(env!("CARGO_BIN_EXE_notification-proxy-server"))
++                .env("QREXEC_REMOTE_DOMAIN", "testvm")
++                .stdin(Stdio::piped())
++                .stdout(Stdio::piped())
++                .kill_on_drop(true)
++                .spawn()
++                .expect("cannot run notification-proxy-server");
++        let mut stdin = child.stdin.take().unwrap();
++        let mut stdout = child.stdout.take().unwrap();
++        let version = stdout.read_u32_le().await.expect("no version from server");
++        stdin.write_u32_le(version).await.unwrap();
++        stdin.flush().await.unwrap();
++        Self {
++            _child: child,
++            stdin,
++            stdout,
++        }
++    }
++
++    async fn send(&mut self, id: u64, notification: Notification) {
++        let data = bincode_options()
++            .serialize(&Message { id, notification })
++            .unwrap();
++        self.stdin.write_u32_le(data.len() as u32).await.unwrap();
++        self.stdin.write_all(&data).await.unwrap();
++        self.stdin.flush().await.unwrap();
++    }
++
++    async fn reply(&mut self) -> ReplyMessage {
++        let len = self.stdout.read_u32_le().await.expect("server exited");
++        let mut data = vec![0; len as usize];
++        self.stdout.read_exact(&mut data).await.unwrap();
++        bincode_options().deserialize(&data).unwrap()
++    }
++}
++
++/// Polls `done` for up to 3 seconds.
++async fn wait_until(mut done: impl FnMut() -> bool) -> bool {
++    for _ in 0..300 {
++        if done() {
++            return true;
++        }
++        tokio::time::sleep(Duration::from_millis(10)).await;
++    }
++    done()
++}
++
+ fn notification(
+     replaces_id: u32,
+     summary: &str,
+@@ -224,3 +311,62 @@ async fn actions_on_host_id_zero_are_not_forwarded() {
+         .unwrap();
+     assert_eq!(emitter.translate_host_id(0), None);
+ }
++
++#[tokio::test]
++#[ignore = "needs dbus-daemon(1); run with `cargo test -- --ignored`"]
++async fn too_many_actions_are_rejected() {
++    let _lock = serialize();
++    let daemon = start_daemon().await;
++    let emitter = emitter().await;
++    let actions = |count: usize| -> Vec<String> {
++        (0..count)
++            .flat_map(|i| [format!("action{}", i), format!("Button {}", i)])
++            .collect()
++    };
++    let few = actions(16);
++    let few: Vec<&str> = few.iter().map(String::as_str).collect();
++    emitter
++        .send_notification(notification(0, "summary", &few, None))
++        .await
++        .unwrap();
++    let many = actions(1000);
++    let many: Vec<&str> = many.iter().map(String::as_str).collect();
++    assert!(emitter
++        .send_notification(notification(0, "summary", &many, None))
++        .await
++        .is_err());
++    assert_eq!(daemon.state.lock().unwrap().calls.len(), 1);
++}
++
++#[tokio::test]
++#[ignore = "needs dbus-daemon(1); run with `cargo test -- --ignored`"]
++async fn server_limits_notifications_waiting_for_the_daemon() {
++    const SENT: u64 = 64;
++    // MAX_IN_FLIGHT in notification-proxy-server
++    const LIMIT: usize = 8;
++    let _lock = serialize();
++    // The daemon does not answer until the test lets it.
++    let daemon = start_daemon_with_permits(0).await;
++    let mut server = ProxyServer::spawn().await;
++    for id in 0..SENT {
++        server.send(id, notification(0, "summary", &[], None)).await;
++    }
++    let in_flight = || daemon.state.lock().unwrap().max_in_flight;
++    assert!(wait_until(|| in_flight() >= LIMIT).await, "server is stuck");
++    // Give the server time to read (and pass on) more than it should.
++    tokio::time::sleep(Duration::from_millis(500)).await;
++    assert_eq!(in_flight(), LIMIT, "notifications waiting for the daemon");
++    // Once the daemon catches up, every notification is shown and answered.
++    daemon.gate.add_permits(SENT as usize);
++    let mut answered = std::collections::BTreeSet::new();
++    for _ in 0..SENT {
++        match tokio::time::timeout(Duration::from_secs(10), server.reply())
++            .await
++            .expect("no reply from server")
++        {
++            ReplyMessage::Id { sequence, .. } => assert!(answered.insert(sequence)),
++            other => panic!("unexpected reply {:?}", other),
++        }
++    }
++    assert_eq!(daemon.state.lock().unwrap().calls.len(), SENT as usize);
++}
+diff --git a/tests/full_stack.rs b/tests/full_stack.rs
+new file mode 100644
+index 0000000..2dbaeb6
+--- /dev/null
++++ b/tests/full_stack.rs
+@@ -0,0 +1,248 @@
++//! Runs notification-proxy-client and notification-proxy-server connected to
++//! each other, as qrexec connects them, between an application on the qube's
++//! bus and a mock notification daemon on dom0's bus.  This needs
++//! dbus-daemon(1), so the test is ignored by default.  Run it with
++//! `cargo test -- --ignored`.
++
++use notification_emitter::NotificationsProxy;
++use std::collections::HashMap;
++use std::io::{BufRead as _, BufReader};
++use std::process::{Child, ChildStdin, Command, Stdio};
++use std::sync::{Arc, Mutex};
++use std::time::Duration;
++use tokio::sync::Semaphore;
++use zbus::object_server::SignalEmitter;
++
++const PATH: &str = "/org/freedesktop/Notifications";
++
++/// A private bus, which stops when this is dropped.
++struct Bus {
++    address: String,
++    _stop: ChildStdin,
++}
++
++fn start_bus(name: &str) -> Bus {
++    let dir = std::env::temp_dir().join(format!(
++        "notification-proxy-{}.{}",
++        name,
++        std::process::id()
++    ));
++    std::fs::create_dir_all(&dir).unwrap();
++    let config = dir.join("bus.conf");
++    std::fs::write(
++        &config,
++        format!(
++            "<busconfig><type>session</type><listen>unix:dir={}</listen>\
++             <auth>EXTERNAL</auth><policy context=\"default\">\
++             <allow send_destination=\"*\" eavesdrop=\"true\"/>\
++             <allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>",
++            dir.display()
++        ),
++    )
++    .unwrap();
++    // The shell stops the bus once its stdin is closed.
++    let mut child = Command::new("sh")
++        .arg("-c")
++        .arg(r#"dbus-daemon --nofork --nopidfile --print-address=1 --config-file="$1" & read -r _; kill "$!""#)
++        .arg("sh")
++        .arg(&config)
++        .stdin(Stdio::piped())
++        .stdout(Stdio::piped())
++        .spawn()
++        .expect("cannot run dbus-daemon");
++    let mut address = String::new();
++    BufReader::new(child.stdout.take().unwrap())
++        .read_line(&mut address)
++        .unwrap();
++    assert!(!address.trim().is_empty(), "dbus-daemon did not start");
++    Bus {
++        address: address.trim().to_owned(),
++        _stop: child.stdin.take().unwrap(),
++    }
++}
++
++/// Kills the programs under test when the test ends.
++struct Children(Vec<Child>);
++
++impl Drop for Children {
++    fn drop(&mut self) {
++        for child in &mut self.0 {
++            let _ = child.kill();
++            let _ = child.wait();
++        }
++    }
++}
++
++#[derive(Default)]
++struct DaemonState {
++    last_id: u32,
++    in_flight: usize,
++}
++
++/// A notification daemon that answers each `Notify` call once it gets a
++/// permit from `gate`.
++struct MockDaemon {
++    state: Arc<Mutex<DaemonState>>,
++    gate: Arc<Semaphore>,
++}
++
++#[zbus::interface(name = "org.freedesktop.Notifications")]
++impl MockDaemon {
++    fn get_capabilities(&self) -> Vec<String> {
++        ["actions", "body", "persistence"]
++            .iter()
++            .map(|s| s.to_string())
++            .collect()
++    }
++
++    async fn notify(
++        &self,
++        _app_name: String,
++        _replaces_id: u32,
++        _app_icon: String,
++        _summary: String,
++        _body: String,
++        _actions: Vec<String>,
++        _hints: HashMap<String, zbus::zvariant::OwnedValue>,
++        _expire_timeout: i32,
++    ) -> u32 {
++        self.state.lock().unwrap().in_flight += 1;
++        self.gate.acquire().await.unwrap().forget();
++        let mut state = self.state.lock().unwrap();
++        state.in_flight -= 1;
++        state.last_id += 1;
++        state.last_id
++    }
++
++    fn close_notification(&self, _id: u32) {}
++
++    fn get_server_information(&self) -> (String, String, String, String) {
++        ("mock".into(), "test".into(), "0".into(), "1.2".into())
++    }
++
++    #[zbus(signal)]
++    async fn action_invoked(
++        emitter: &SignalEmitter<'_>,
++        id: u32,
++        action_key: &str,
++    ) -> zbus::Result<()>;
++}
++
++/// The client must keep reading replies and signals from dom0 while it waits
++/// to send a notification, otherwise it can block the server, which then
++/// blocks the client.
++#[tokio::test]
++#[ignore = "needs dbus-daemon(1); run with `cargo test -- --ignored`"]
++async fn replies_are_read_while_the_client_waits_to_write() {
++    const SENT: usize = 12;
++    // MAX_IN_FLIGHT in notification-proxy-server
++    const LIMIT: usize = 8;
++    let dom0 = start_bus("dom0");
++    let qube = start_bus("qube");
++    // The daemon answers the first notification at once, and the others when
++    // the test lets it.
++    let state = Arc::new(Mutex::new(DaemonState {
++        last_id: 100,
++        ..Default::default()
++    }));
++    let gate = Arc::new(Semaphore::new(1));
++    let daemon = zbus::connection::Builder::address(dom0.address.as_str())
++        .unwrap()
++        .name("org.freedesktop.Notifications")
++        .unwrap()
++        .serve_at(
++            PATH,
++            MockDaemon {
++                state: state.clone(),
++                gate: gate.clone(),
++            },
++        )
++        .unwrap()
++        .build()
++        .await
++        .expect("cannot start the mock notification daemon");
++    let mut server = Command::new(env!("CARGO_BIN_EXE_notification-proxy-server"))
++        .env("DBUS_SESSION_BUS_ADDRESS", &dom0.address)
++        .env("QREXEC_REMOTE_DOMAIN", "testvm")
++        .stdin(Stdio::piped())
++        .stdout(Stdio::piped())
++        .spawn()
++        .expect("cannot run notification-proxy-server");
++    let client = Command::new(env!("CARGO_BIN_EXE_notification-proxy-client"))
++        .env("DBUS_SESSION_BUS_ADDRESS", &qube.address)
++        .stdin(Stdio::from(server.stdout.take().unwrap()))
++        .stdout(Stdio::from(server.stdin.take().unwrap()))
++        .spawn()
++        .expect("cannot run notification-proxy-client");
++    let _children = Children(vec![server, client]);
++
++    let app = zbus::connection::Builder::address(qube.address.as_str())
++        .unwrap()
++        .build()
++        .await
++        .unwrap();
++    let bus = zbus::fdo::DBusProxy::new(&app).await.unwrap();
++    let name = zbus::names::BusName::try_from("org.freedesktop.Notifications").unwrap();
++    for _ in 0..300 {
++        if bus.name_has_owner(name.clone()).await.unwrap() {
++            break;
++        }
++        tokio::time::sleep(Duration::from_millis(10)).await;
++    }
++    let proxy = NotificationsProxy::new(&app).await.unwrap();
++    let notify = |body: String| {
++        let proxy = proxy.clone();
++        tokio::spawn(async move {
++            let actions = ["default".to_owned(), "Open".to_owned()];
++            proxy
++                .notify(
++                    "app".to_owned(),
++                    0,
++                    "",
++                    "summary",
++                    &body,
++                    &actions,
++                    &HashMap::new(),
++                    -1,
++                )
++                .await
++        })
++    };
++    let in_flight = || state.lock().unwrap().in_flight;
++
++    notify(String::new()).await.unwrap().unwrap();
++    // Send more large notifications than the server lets wait for the daemon.
++    let calls: Vec<_> = (0..SENT).map(|_| notify("x".repeat(512 * 1024))).collect();
++    for _ in 0..300 {
++        if in_flight() == LIMIT {
++            break;
++        }
++        tokio::time::sleep(Duration::from_millis(10)).await;
++    }
++    assert_eq!(in_flight(), LIMIT);
++    tokio::time::sleep(Duration::from_millis(500)).await;
++    // One answer lets the server read one more notification, and the
++    // client starts writing the next one.
++    gate.add_permits(1);
++    tokio::time::sleep(Duration::from_millis(500)).await;
++    // Meanwhile, the daemon reports more action invocations for the first
++    // notification (host ID 101) than a pipe can hold.
++    let iface = daemon
++        .object_server()
++        .interface::<_, MockDaemon>(PATH)
++        .await
++        .unwrap();
++    MockDaemon::action_invoked(iface.signal_emitter(), 101, &"a".repeat(256 * 1024))
++        .await
++        .unwrap();
++    tokio::time::sleep(Duration::from_millis(500)).await;
++    // Now the daemon answers everything, so every notification must complete.
++    gate.add_permits(SENT);
++    for call in calls {
++        tokio::time::timeout(Duration::from_secs(30), call)
++            .await
++            .expect("no answer: the client and the server are deadlocked")
++            .unwrap()
++            .unwrap();
++    }
++}
+-- 
+2.43.0
+
+
+From 74980e08f0164755e1db673e2609eeb348b923e5 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:25 +0000
+Subject: [PATCH 4/6] Keep the notification summary and button labels on one
+ line
+
+The summary is shown after the "qube-name: " prefix that tells the user
+which qube sent the notification, but it could contain line breaks, so a
+qube could make a line of the title start with any text it likes, such
+as "dom0: ...".  Button labels could also span several lines.
+
+Replace line breaks with spaces in the summary and in button labels, and
+cut them after 1000 characters.  The body can still have several lines.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/lib.rs          | 16 ++++++++++++++--
+ tests/dbus_proxy.rs | 38 +++++++++++++++++++++++++++++++++++---
+ 2 files changed, 49 insertions(+), 5 deletions(-)
+
+diff --git a/src/lib.rs b/src/lib.rs
+index 79ba1d5..7440367 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -339,6 +339,18 @@ pub fn sanitize_str(arg: &str) -> String {
+     res
+ }
+ 
++/// Like [`sanitize_str`], but for text that must stay on one line, such as
++/// the summary (shown after the qube name) or the label of a button: line
++/// breaks become spaces, and the text is cut after `MAX_CHARS_PER_LINE`
++/// characters.
++fn sanitize_single_line(arg: &str) -> String {
++    sanitize_str(arg)
++        .chars()
++        .take(MAX_CHARS_PER_LINE)
++        .map(|c| if c == '\n' { ' ' } else { c })
++        .collect()
++}
++
+ bitflags! {
+     #[derive(Default, Clone)]
+     pub struct Capabilities: u16 {
+@@ -586,7 +598,7 @@ impl NotificationEmitter {
+                     // Sanitized by is_valid_action_name()
+                     actions.push(s.to_owned())
+                 } else {
+-                    actions.push(sanitize_str(&*s))
++                    actions.push(sanitize_single_line(&*s))
+                 }
+             }
+             actions
+@@ -681,7 +693,7 @@ impl NotificationEmitter {
+                     application_name,
+                     host_id_num,
+                     &icon,
+-                    &*(self.prefix.clone() + &*sanitize_str(&*untrusted_summary)),
++                    &*(self.prefix.clone() + &*sanitize_single_line(&*untrusted_summary)),
+                     &*escaped_body,
+                     &*actions,
+                     &hints,
+diff --git a/tests/dbus_proxy.rs b/tests/dbus_proxy.rs
+index d78cd15..2bde70f 100644
+--- a/tests/dbus_proxy.rs
++++ b/tests/dbus_proxy.rs
+@@ -56,6 +56,8 @@ fn serialize() -> MutexGuard<'static, ()> {
+ #[derive(Debug)]
+ struct Call {
+     replaces_id: u32,
++    summary: String,
++    actions: Vec<String>,
+ }
+ 
+ #[derive(Default)]
+@@ -87,15 +89,19 @@ impl MockDaemon {
+         _app_name: String,
+         replaces_id: u32,
+         _app_icon: String,
+-        _summary: String,
++        summary: String,
+         _body: String,
+-        _actions: Vec<String>,
++        actions: Vec<String>,
+         _hints: std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+         _expire_timeout: i32,
+     ) -> u32 {
+         {
+             let mut state = self.state.lock().unwrap();
+-            state.calls.push(Call { replaces_id });
++            state.calls.push(Call {
++                replaces_id,
++                summary,
++                actions,
++            });
+             state.in_flight += 1;
+             state.max_in_flight = state.max_in_flight.max(state.in_flight);
+         }
+@@ -370,3 +376,29 @@ async fn server_limits_notifications_waiting_for_the_daemon() {
+     }
+     assert_eq!(daemon.state.lock().unwrap().calls.len(), SENT as usize);
+ }
++
++#[tokio::test]
++#[ignore = "needs dbus-daemon(1); run with `cargo test -- --ignored`"]
++async fn summary_and_action_labels_stay_on_one_line() {
++    let _lock = serialize();
++    let daemon = start_daemon().await;
++    let emitter = emitter().await;
++    emitter
++        .send_notification(notification(
++            0,
++            "\n\ndom0: Fake summary\r\nmore",
++            &["default", "Open\nnow"],
++            None,
++        ))
++        .await
++        .unwrap();
++    let long = "a".repeat(5000);
++    emitter
++        .send_notification(notification(0, &long, &[], None))
++        .await
++        .unwrap();
++    let state = daemon.state.lock().unwrap();
++    assert_eq!(state.calls[0].summary, "testvm:   dom0: Fake summary more");
++    assert_eq!(state.calls[0].actions, ["default", "Open now"]);
++    assert_eq!(state.calls[1].summary, format!("testvm: {}", &long[..1000]));
++}
+-- 
+2.43.0
+
+
+From 63d5423f426f6c057fa90ee5f0f3f87ba579a730 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:25 +0000
+Subject: [PATCH 5/6] Do not crash the qube's notification agent when dom0
+ rejects a notification
+
+When notification-proxy-server rejects a notification for a reason other
+than a D-Bus error from the notification daemon, it replies with
+UnknownError.  notification-proxy-client then reached todo!() and exited,
+losing that notification and any others still waiting for an answer
+(systemd restarts the agent after a delay).
+
+One way to get there is a vendor category such as "x-gnome.music", the
+form that the Desktop Notifications Specification asks applications to
+use for non-standard categories: the server refused every category
+containing '-' or a digit.
+
+Return a D-Bus error to the application instead of exiting, and allow
+'-' and digits in categories.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/bin/notification-proxy-client.rs |  12 ++-
+ src/lib.rs                           |   3 +-
+ tests/dbus_proxy.rs                  | 155 ++++++++++++++++++++++++---
+ 3 files changed, 156 insertions(+), 14 deletions(-)
+
+diff --git a/src/bin/notification-proxy-client.rs b/src/bin/notification-proxy-client.rs
+index 7eea78c..390c508 100644
+--- a/src/bin/notification-proxy-client.rs
++++ b/src/bin/notification-proxy-client.rs
+@@ -341,7 +341,17 @@ async fn client_server() {
+                     }
+                     break 'outer;
+                 }
+-                ReplyMessage::UnknownError { sequence: _ } => todo!(),
++                ReplyMessage::UnknownError { sequence } => server
++                    .map
++                    .lock()
++                    .unwrap()
++                    .remove(&sequence)
++                    .expect("server violated the protocol")
++                    .send(Err((
++                        "org.freedesktop.DBus.Error.Failed".to_owned(),
++                        Some("The notification was rejected".to_owned()),
++                    )))
++                    .expect("task died"),
+             }
+         }
+     }
+diff --git a/src/lib.rs b/src/lib.rs
+index 7440367..6ad4554 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -641,7 +641,8 @@ impl NotificationEmitter {
+             }
+             for i in &category[1..] {
+                 match i {
+-                    b'a'..=b'z' | b'.' => {}
++                    // '-' is needed for vendor categories, such as "x-gnome.music"
++                    b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' => {}
+                     _ => return Err(zbus::Error::MissingParameter("Invalid category")),
+                 }
+             }
+diff --git a/tests/dbus_proxy.rs b/tests/dbus_proxy.rs
+index 2bde70f..98fb1c4 100644
+--- a/tests/dbus_proxy.rs
++++ b/tests/dbus_proxy.rs
+@@ -3,7 +3,11 @@
+ //! default.  Run them with `cargo test -- --ignored`.
+ 
+ use bincode::Options as _;
+-use notification_emitter::{Message, Notification, NotificationEmitter, ReplyMessage};
++use notification_emitter::{merge_versions, MAJOR_VERSION, MINOR_VERSION};
++use notification_emitter::{
++    Message, Notification, NotificationEmitter, NotificationsProxy, ReplyMessage,
++};
++use std::collections::HashMap;
+ use std::io::{BufRead as _, BufReader};
+ use std::process::{ChildStdin, Command, Stdio};
+ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+@@ -92,7 +96,7 @@ impl MockDaemon {
+         summary: String,
+         _body: String,
+         actions: Vec<String>,
+-        _hints: std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
++        _hints: HashMap<String, zbus::zvariant::OwnedValue>,
+         _expire_timeout: i32,
+     ) -> u32 {
+         {
+@@ -207,19 +211,83 @@ impl ProxyServer {
+     }
+ 
+     async fn send(&mut self, id: u64, notification: Notification) {
+-        let data = bincode_options()
+-            .serialize(&Message { id, notification })
+-            .unwrap();
+-        self.stdin.write_u32_le(data.len() as u32).await.unwrap();
+-        self.stdin.write_all(&data).await.unwrap();
+-        self.stdin.flush().await.unwrap();
++        write_frame(&mut self.stdin, &Message { id, notification }).await
+     }
+ 
+     async fn reply(&mut self) -> ReplyMessage {
+-        let len = self.stdout.read_u32_le().await.expect("server exited");
+-        let mut data = vec![0; len as usize];
+-        self.stdout.read_exact(&mut data).await.unwrap();
+-        bincode_options().deserialize(&data).unwrap()
++        read_frame(&mut self.stdout).await
++    }
++}
++
++async fn write_frame<T: serde::Serialize>(w: &mut tokio::process::ChildStdin, message: &T) {
++    let data = bincode_options().serialize(message).unwrap();
++    w.write_u32_le(data.len() as u32).await.unwrap();
++    w.write_all(&data).await.unwrap();
++    w.flush().await.unwrap();
++}
++
++async fn read_frame<T: serde::de::DeserializeOwned>(r: &mut tokio::process::ChildStdout) -> T {
++    let len = r.read_u32_le().await.expect("peer exited");
++    let mut data = vec![0; len as usize];
++    r.read_exact(&mut data).await.unwrap();
++    bincode_options().deserialize(&data).unwrap()
++}
++
++/// notification-proxy-client, with the dom0 end of its qrexec connection,
++/// and a D-Bus connection to call it like an application in the qube does.
++struct ProxyClient {
++    child: tokio::process::Child,
++    stdin: tokio::process::ChildStdin,
++    stdout: tokio::process::ChildStdout,
++    proxy: NotificationsProxy<'static>,
++}
++
++impl ProxyClient {
++    async fn spawn() -> Self {
++        let mut child =
++            tokio::process::Command::new(env!("CARGO_BIN_EXE_notification-proxy-client"))
++                .stdin(Stdio::piped())
++                .stdout(Stdio::piped())
++                .kill_on_drop(true)
++                .spawn()
++                .expect("cannot run notification-proxy-client");
++        let mut stdin = child.stdin.take().unwrap();
++        let mut stdout = child.stdout.take().unwrap();
++        stdin
++            .write_u32_le(merge_versions(MAJOR_VERSION, MINOR_VERSION))
++            .await
++            .unwrap();
++        stdin.flush().await.unwrap();
++        stdout.read_u32_le().await.expect("no version from client");
++        let connection = zbus::Connection::session().await.unwrap();
++        let bus = zbus::fdo::DBusProxy::new(&connection).await.unwrap();
++        let name = zbus::names::BusName::try_from("org.freedesktop.Notifications").unwrap();
++        for _ in 0..300 {
++            if bus.name_has_owner(name.clone()).await.unwrap() {
++                break;
++            }
++            tokio::time::sleep(Duration::from_millis(10)).await;
++        }
++        let proxy = NotificationsProxy::new(&connection).await.unwrap();
++        Self {
++            child,
++            stdin,
++            stdout,
++            proxy,
++        }
++    }
++
++    /// Calls `Notify` like an application would, with the given hints.
++    fn notify(
++        &self,
++        hints: HashMap<&'static str, zbus::zvariant::Value<'static>>,
++    ) -> tokio::task::JoinHandle<zbus::Result<u32>> {
++        let proxy = self.proxy.clone();
++        tokio::spawn(async move {
++            proxy
++                .notify("app".to_owned(), 0, "", "summary", "body", &[], &hints, -1)
++                .await
++        })
+     }
+ }
+ 
+@@ -402,3 +470,66 @@ async fn summary_and_action_labels_stay_on_one_line() {
+     assert_eq!(state.calls[0].actions, ["default", "Open now"]);
+     assert_eq!(state.calls[1].summary, format!("testvm: {}", &long[..1000]));
+ }
++
++#[tokio::test]
++#[ignore = "needs dbus-daemon(1); run with `cargo test -- --ignored`"]
++async fn freedesktop_categories_are_accepted() {
++    let _lock = serialize();
++    let daemon = start_daemon().await;
++    let emitter = emitter().await;
++    let good = ["im.received", "x-gnome.music", "x-example.ipv6"];
++    for category in good {
++        if let Err(e) = emitter
++            .send_notification(notification(0, "summary", &[], Some(category)))
++            .await
++        {
++            panic!("category {:?} rejected: {}", category, e)
++        }
++    }
++    for category in ["", "Im.received", "im.", "im received", "-im", "im\n"] {
++        assert!(
++            emitter
++                .send_notification(notification(0, "summary", &[], Some(category)))
++                .await
++                .is_err(),
++            "category {:?} accepted",
++            category
++        );
++    }
++    assert_eq!(daemon.state.lock().unwrap().calls.len(), good.len());
++}
++
++#[tokio::test]
++#[ignore = "needs dbus-daemon(1); run with `cargo test -- --ignored`"]
++async fn client_survives_unknown_server_error() {
++    let _lock = serialize();
++    let mut client = ProxyClient::spawn().await;
++    let call = client.notify(HashMap::new());
++    let request: Message = read_frame(&mut client.stdout).await;
++    write_frame(
++        &mut client.stdin,
++        &ReplyMessage::UnknownError {
++            sequence: request.id,
++        },
++    )
++    .await;
++    match call.await.unwrap() {
++        Err(zbus::Error::MethodError(name, _, _)) => {
++            assert_eq!(name.as_str(), "org.freedesktop.DBus.Error.Failed")
++        }
++        other => panic!("unexpected result {:?}", other),
++    }
++    // The client is still there and keeps working.
++    let call = client.notify(HashMap::new());
++    let request: Message = read_frame(&mut client.stdout).await;
++    write_frame(
++        &mut client.stdin,
++        &ReplyMessage::Id {
++            id: 42,
++            sequence: request.id,
++        },
++    )
++    .await;
++    assert_eq!(call.await.unwrap().unwrap(), 42);
++    assert!(client.child.try_wait().unwrap().is_none());
++}
+-- 
+2.43.0
+
+
+From 9800066db6d1e44f6dcb9a09376169d9e64c27f4 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:48:25 +0000
+Subject: [PATCH 6/6] Send the category hint as a string, and honour false
+ boolean hints
+
+The category hint was passed to the notification daemon as a byte array
+(D-Bus type "ay") instead of the string (type "s") that the Desktop
+Notifications Specification requires.
+
+In the qube, the suppress-sound, transient and resident hints were
+treated as true whenever they were present, even when an application
+set them to false.  Use their value, and ignore them if it is not a
+boolean.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/bin/notification-proxy-client.rs | 15 ++++++--
+ src/lib.rs                           |  2 +-
+ tests/dbus_proxy.rs                  | 51 +++++++++++++++++++++++++++-
+ 3 files changed, 63 insertions(+), 5 deletions(-)
+
+diff --git a/src/bin/notification-proxy-client.rs b/src/bin/notification-proxy-client.rs
+index 390c508..6204bb0 100644
+--- a/src/bin/notification-proxy-client.rs
++++ b/src/bin/notification-proxy-client.rs
+@@ -162,9 +162,18 @@ impl Server {
+                     "Not yet implemented: Sound files specified by name (got {:?})",
+                     j
+                 ),
+-                "suppress-sound" => suppress_sound = true,
+-                "transient" => transient = true,
+-                "resident" => resident = true,
++                "suppress-sound" => match j {
++                    Value::Bool(b) => suppress_sound = b,
++                    _ => eprintln!("Ignoring non-boolean hint {} {:?}", i, j),
++                },
++                "transient" => match j {
++                    Value::Bool(b) => transient = b,
++                    _ => eprintln!("Ignoring non-boolean hint {} {:?}", i, j),
++                },
++                "resident" => match j {
++                    Value::Bool(b) => resident = b,
++                    _ => eprintln!("Ignoring non-boolean hint {} {:?}", i, j),
++                },
+                 "x" | "y" => eprintln!("Ignoring coordinate hint {} {:?}", i, j),
+                 "urgency" => match j {
+                     Value::U8(0) => urgency = Some(Urgency::Low),
+diff --git a/src/lib.rs b/src/lib.rs
+index 6ad4554..7be32d7 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -651,7 +651,7 @@ impl NotificationEmitter {
+                 return Err(zbus::Error::MissingParameter("Invalid category"));
+             }
+             // sanitize end
+-            hints.insert("category", Value::from(category));
++            hints.insert("category", Value::from(untrusted_category.as_str()));
+         }
+         // Temporarily disabled due to lack of image processing
+         if false {
+diff --git a/tests/dbus_proxy.rs b/tests/dbus_proxy.rs
+index 98fb1c4..f711c09 100644
+--- a/tests/dbus_proxy.rs
++++ b/tests/dbus_proxy.rs
+@@ -62,6 +62,7 @@ struct Call {
+     replaces_id: u32,
+     summary: String,
+     actions: Vec<String>,
++    hints: HashMap<String, zbus::zvariant::OwnedValue>,
+ }
+ 
+ #[derive(Default)]
+@@ -96,7 +97,7 @@ impl MockDaemon {
+         summary: String,
+         _body: String,
+         actions: Vec<String>,
+-        _hints: HashMap<String, zbus::zvariant::OwnedValue>,
++        hints: HashMap<String, zbus::zvariant::OwnedValue>,
+         _expire_timeout: i32,
+     ) -> u32 {
+         {
+@@ -105,6 +106,7 @@ impl MockDaemon {
+                 replaces_id,
+                 summary,
+                 actions,
++                hints,
+             });
+             state.in_flight += 1;
+             state.max_in_flight = state.max_in_flight.max(state.in_flight);
+@@ -533,3 +535,50 @@ async fn client_survives_unknown_server_error() {
+     assert_eq!(call.await.unwrap().unwrap(), 42);
+     assert!(client.child.try_wait().unwrap().is_none());
+ }
++
++#[tokio::test]
++#[ignore = "needs dbus-daemon(1); run with `cargo test -- --ignored`"]
++async fn category_hint_is_a_string() {
++    let _lock = serialize();
++    let daemon = start_daemon().await;
++    let emitter = emitter().await;
++    emitter
++        .send_notification(notification(0, "summary", &[], Some("im.received")))
++        .await
++        .unwrap();
++    let state = daemon.state.lock().unwrap();
++    let category: &zbus::zvariant::Value<'_> = &state.calls[0].hints["category"];
++    assert_eq!(category.value_signature(), "s");
++    assert_eq!(category, &zbus::zvariant::Value::from("im.received"));
++}
++
++#[tokio::test]
++#[ignore = "needs dbus-daemon(1); run with `cargo test -- --ignored`"]
++async fn client_honours_false_boolean_hints() {
++    let _lock = serialize();
++    let mut client = ProxyClient::spawn().await;
++    for value in [false, true] {
++        let hints = ["suppress-sound", "transient", "resident"]
++            .into_iter()
++            .map(|hint| (hint, zbus::zvariant::Value::from(value)))
++            .collect();
++        let call = client.notify(hints);
++        let request: Message = read_frame(&mut client.stdout).await;
++        let Notification::V1 {
++            suppress_sound,
++            transient,
++            resident,
++            ..
++        } = request.notification;
++        assert_eq!((suppress_sound, transient, resident), (value, value, value));
++        write_frame(
++            &mut client.stdin,
++            &ReplyMessage::Id {
++                id: 1,
++                sequence: request.id,
++            },
++        )
++        .await;
++        call.await.unwrap().unwrap();
++    }
++}
+-- 
+2.43.0
+

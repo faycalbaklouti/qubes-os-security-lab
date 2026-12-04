@@ -59,7 +59,7 @@ Things a maintainer should know:
 
 ## Not fixed by this patch
 
-Four side-channel gaps from the same audit remain: the branch-history clearing length on recent Intel CPUs, mitigation decisions on Intel hybrid CPUs, the missing predictor flush between dom0 and qubes on AMD Zen 1-4, and timing channels between qubes. Two of them have a boot option you can set today. See [`audit/tcb/README.md`](../../audit/tcb/README.md) and [WORKAROUNDS.md, section 6](../WORKAROUNDS.md#6-optional-cpu-side-channel-hardening-boot-options).
+Four side-channel gaps from the same audit remain: the branch-history clearing length on recent Intel CPUs, mitigation decisions on Intel hybrid CPUs, the missing predictor flush between dom0 and qubes on AMD Zen 1-4, and timing channels between qubes. Two of them have a boot option you can set today. See [`audit/tcb/README.md`](../../audit/tcb/README.md) and [WORKAROUNDS.md, section 15](../WORKAROUNDS.md#15-optional-cpu-side-channel-hardening-boot-options).
 
 ## Technical details
 

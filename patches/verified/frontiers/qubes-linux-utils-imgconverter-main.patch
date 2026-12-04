@@ -1,0 +1,261 @@
+From 657acab9669bfc9942d154724139d64cc073b9ba Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 17:53:04 +0000
+Subject: [PATCH 1/3] imgconverter: treat existing paths containing ':' as file
+ names
+
+get_through_dvm() split every argument on the first ':' to support the
+documented TYPE:PATH form (for example png:image.gif). This broke the
+conversion of real files whose path contains a colon, such as
+"Screenshot_2026-12-03_14:30:00.png": the part before the first colon
+was sent to the DisposableVM as the file type, and the rest was opened
+as the file name.
+
+Use the TYPE:PATH form only if the whole argument is not an existing
+path.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ imgconverter/qubesimgconverter/__init__.py |  2 +-
+ imgconverter/qubesimgconverter/test.py     | 45 ++++++++++++++++++++++
+ 2 files changed, 46 insertions(+), 1 deletion(-)
+
+diff --git a/imgconverter/qubesimgconverter/__init__.py b/imgconverter/qubesimgconverter/__init__.py
+index 6624fc6..8a15162 100644
+--- a/imgconverter/qubesimgconverter/__init__.py
++++ b/imgconverter/qubesimgconverter/__init__.py
+@@ -301,7 +301,7 @@ get_from_stream(), get_from_vm(), get_xdg_icon_from_vm(), get_through_dvm()'''
+         '''Master end of image filter: writes untrusted image to stdout and
+ expects header+RGBA on stdin. This method is invoked from qvm-imgconverter-client.'''
+ 
+-        if ':' in filename:
++        if ':' in filename and not os.path.exists(filename):
+             filetype, filename = filename.split(':', 1)
+             sys.stdout.buffer.write('{0}:-\n'.format(filetype).encode())
+         else:
+diff --git a/imgconverter/qubesimgconverter/test.py b/imgconverter/qubesimgconverter/test.py
+index 070290b..35cecd3 100644
+--- a/imgconverter/qubesimgconverter/test.py
++++ b/imgconverter/qubesimgconverter/test.py
+@@ -1,6 +1,10 @@
+ from __future__ import absolute_import
+ 
+ import asyncio
++import os
++import subprocess
++import sys
++import tempfile
+ 
+ try:
+     from io import BytesIO
+@@ -95,6 +99,47 @@ class TestCaseImage(unittest.IsolatedAsyncioTestCase):
+             image = await qubesimgconverter.Image.get_from_stream_async(reader)
+ 
+ 
++def run_get_through_dvm(filename):
++    '''Run Image.get_through_dvm() in a child process, as it closes stdout.
++
++    Returns the exit status and everything the child sent to the DispVM.'''
++    code = ('import sys, qubesimgconverter; '
++            'qubesimgconverter.Image.get_through_dvm(sys.argv[1])')
++    libdir = os.path.dirname(os.path.dirname(
++        os.path.abspath(qubesimgconverter.__file__)))
++    env = dict(os.environ, PYTHONPATH=libdir)
++    proc = subprocess.run([sys.executable, '-c', code, filename],
++        input=b'1 1\n\x00\x00\x00\xff',
++        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
++    return proc.returncode, proc.stdout
++
++
++class TestCaseGetThroughDvm(unittest.TestCase):
++    def setUp(self):
++        self.tmpdir = tempfile.TemporaryDirectory()
++        self.addCleanup(self.tmpdir.cleanup)
++        self.data = b'untrusted image data'
++
++    def create(self, name):
++        path = os.path.join(self.tmpdir.name, name)
++        with open(path, 'wb') as f:
++            f.write(self.data)
++        return path
++
++    def test_00_plain_path(self):
++        path = self.create('shot.png')
++        self.assertEqual(run_get_through_dvm(path), (0, b'-\n' + self.data))
++
++    def test_01_existing_path_with_colons_is_literal(self):
++        path = self.create('Screenshot_2026-12-03_14:30:00.png')
++        self.assertEqual(run_get_through_dvm(path), (0, b'-\n' + self.data))
++
++    def test_02_file_type_prefix(self):
++        path = self.create('shot.gif')
++        self.assertEqual(run_get_through_dvm('png:' + path),
++            (0, b'png:-\n' + self.data))
++
++
+ class TestCaseFunctionsAndConstants(unittest.TestCase):
+     def test_00_imghdrlen(self):
+         self.assertEqual(qubesimgconverter.imghdrlen(8, 15), len('8 15\n'))
+-- 
+2.43.0
+
+
+From d8207027967697bc5326169c394487cfb5cc5876 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 17:53:05 +0000
+Subject: [PATCH 2/3] imgconverter: validate the file type prefix
+
+The file type taken from a TYPE:PATH argument was sent to the
+DisposableVM unvalidated, as the "TYPE:-" header line. A type
+containing a line break added extra lines to the qubes.GetImageRGBA
+request.
+
+Accept only letters, digits, '+' and '-', and fail before sending
+anything otherwise. Use re.fullmatch() because '$' also matches before
+a trailing newline.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ imgconverter/qubesimgconverter/__init__.py | 2 ++
+ imgconverter/qubesimgconverter/test.py     | 8 ++++++++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/imgconverter/qubesimgconverter/__init__.py b/imgconverter/qubesimgconverter/__init__.py
+index 8a15162..d9503e5 100644
+--- a/imgconverter/qubesimgconverter/__init__.py
++++ b/imgconverter/qubesimgconverter/__init__.py
+@@ -303,6 +303,8 @@ expects header+RGBA on stdin. This method is invoked from qvm-imgconverter-clien
+ 
+         if ':' in filename and not os.path.exists(filename):
+             filetype, filename = filename.split(':', 1)
++            if not re.fullmatch(r'[A-Za-z0-9+-]+', filetype):
++                raise ValueError('Invalid file type: {0!r}'.format(filetype))
+             sys.stdout.buffer.write('{0}:-\n'.format(filetype).encode())
+         else:
+             sys.stdout.buffer.write(b'-\n')
+diff --git a/imgconverter/qubesimgconverter/test.py b/imgconverter/qubesimgconverter/test.py
+index 35cecd3..ca2d90e 100644
+--- a/imgconverter/qubesimgconverter/test.py
++++ b/imgconverter/qubesimgconverter/test.py
+@@ -139,6 +139,14 @@ class TestCaseGetThroughDvm(unittest.TestCase):
+         self.assertEqual(run_get_through_dvm('png:' + path),
+             (0, b'png:-\n' + self.data))
+ 
++    def test_03_invalid_file_type_prefix_is_rejected(self):
++        path = self.create('shot.gif')
++        for filetype in ('bad\ntype', 'png\n', 'p g', 'png/x', ''):
++            with self.subTest(filetype=filetype):
++                ret, sent = run_get_through_dvm(filetype + ':' + path)
++                self.assertNotEqual(ret, 0)
++                self.assertEqual(sent, b'')
++
+ 
+ class TestCaseFunctionsAndConstants(unittest.TestCase):
+     def test_00_imghdrlen(self):
+-- 
+2.43.0
+
+
+From a1914b364436781aadb181d6513b773009e5f9cf Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 19:31:26 +0000
+Subject: [PATCH 3/3] imgconverter: load files whose name starts with '-' or
+ '+'
+
+load_from_file() passes the file name to "gm identify" and
+"gm convert", which parse a relative name starting with '-' or '+' as
+an option. gm fails with "Unrecognized option", and load_from_file()
+returns an image with empty size and data instead of raising an error.
+
+gm(1) does not support '--' (GraphicsMagick 1.3.42 and 1.3.45 reject
+it with "Unrecognized option (--)"), so prefix such names with './'
+instead. Convert the name with os.fsdecode() first, so that
+os.PathLike and bytes names keep working. Image.save() does not need
+this, because "gm convert" always treats its last argument as the
+output file.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ imgconverter/qubesimgconverter/__init__.py |  6 ++++
+ imgconverter/qubesimgconverter/test.py     | 41 ++++++++++++++++++++++
+ 2 files changed, 47 insertions(+)
+
+diff --git a/imgconverter/qubesimgconverter/__init__.py b/imgconverter/qubesimgconverter/__init__.py
+index d9503e5..b447391 100644
+--- a/imgconverter/qubesimgconverter/__init__.py
++++ b/imgconverter/qubesimgconverter/__init__.py
+@@ -163,6 +163,12 @@ get_from_stream(), get_from_vm(), get_xdg_icon_from_vm(), get_through_dvm()'''
+ 
+         WARNING: always load trusted images.'''
+ 
++        # gm(1) does not support '--' and would parse a name starting with
++        # '-' or '+' as an option
++        filename = os.fsdecode(filename)
++        if filename.startswith(('-', '+')):
++            filename = './' + filename
++
+         p = subprocess.Popen(['gm', 'identify', '-format', '%w %h', filename],
+             stdout=subprocess.PIPE)
+         size = tuple(int(i) for i in p.stdout.read().strip().split())
+diff --git a/imgconverter/qubesimgconverter/test.py b/imgconverter/qubesimgconverter/test.py
+index ca2d90e..4a82fb4 100644
+--- a/imgconverter/qubesimgconverter/test.py
++++ b/imgconverter/qubesimgconverter/test.py
+@@ -2,6 +2,8 @@ from __future__ import absolute_import
+ 
+ import asyncio
+ import os
++import pathlib
++import shutil
+ import subprocess
+ import sys
+ import tempfile
+@@ -148,6 +150,45 @@ class TestCaseGetThroughDvm(unittest.TestCase):
+                 self.assertEqual(sent, b'')
+ 
+ 
++@unittest.skipUnless(shutil.which('gm'), 'GraphicsMagick not installed')
++class TestCaseLoadFromFile(unittest.TestCase):
++    def setUp(self):
++        tmpdir = tempfile.TemporaryDirectory()
++        self.addCleanup(tmpdir.cleanup)
++        self.addCleanup(os.chdir, os.getcwd())
++        os.chdir(tmpdir.name)
++        self.image = qubesimgconverter.Image(
++            rgba=b'\x00\x00\x00\xff' b'\xff\x00\x00\xff'
++                 b'\x00\xff\x00\xff' b'\x00\x00\x00\xff',
++            size=(2, 2))
++
++    def test_00_load_from_file(self):
++        self.image.save('icon.png')
++        self.assertEqual(
++            qubesimgconverter.Image.load_from_file('icon.png'), self.image)
++
++    def test_01_load_from_file_leading_dash(self):
++        self.image.save('-icon.png')
++        self.assertTrue(os.path.exists('-icon.png'))
++        self.assertEqual(
++            qubesimgconverter.Image.load_from_file('-icon.png'), self.image)
++
++    def test_02_load_from_file_leading_plus(self):
++        self.image.save('+icon.png')
++        self.assertTrue(os.path.exists('+icon.png'))
++        self.assertEqual(
++            qubesimgconverter.Image.load_from_file('+icon.png'), self.image)
++
++    def test_03_load_from_file_path_and_bytes(self):
++        for name in ('icon.png', '-icon.png', '+icon.png'):
++            self.image.save(name)
++            for filename in (pathlib.Path(name), os.fsencode(name)):
++                with self.subTest(filename=filename):
++                    self.assertEqual(
++                        qubesimgconverter.Image.load_from_file(filename),
++                        self.image)
++
++
+ class TestCaseFunctionsAndConstants(unittest.TestCase):
+     def test_00_imghdrlen(self):
+         self.assertEqual(qubesimgconverter.imghdrlen(8, 15), len('8 15\n'))
+-- 
+2.43.0
+

@@ -113,7 +113,7 @@ clang -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -DFIX_APPLIED \
 
 ## Immediate Workaround
 
-There is **no runtime sysctl, qrexec policy, or firewall workaround** that prevents a running Linux qube from writing to its own VBD `state` node while disk I/O is active. A reviewed and boot-tested `dom0` kernel update is required (**do not deploy [`01-linux-xen-blkback-and-events-uaf.patch`](../../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) as-is**: it has not been Kbuild-compiled or boot-tested, and `rebind_evtchn_irq(..., NULL)` at `events_base.c:1763` overwrites `info->u.interdomain = NULL` without `put_device()`, leaking the `struct device` reference on suspend/resume). Until an official kernel fix is installed, minimize running untrusted workloads alongside high-value sessions.
+There is **no runtime sysctl, qrexec policy, or firewall workaround** that prevents a running Linux qube from writing to its own VBD `state` node while disk I/O is active. A reviewed and boot-tested `dom0` kernel update is required (**do not deploy [`01-linux-xen-blkback-and-events-uaf.patch`](../../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) as-is**: it has not been Kbuild-compiled or boot-tested, and `rebind_evtchn_irq(..., NULL)` at `events_base.c:1763` overwrites `info->u.interdomain = NULL` without `put_device()`, leaking the `struct device` reference on suspend/resume). The standalone replacement [`11315-linux-xen-blkback-events-uaf.patch`](../../patches/verified/linux-kernel/11315-linux-xen-blkback-events-uaf.patch) resolves the `rebind_evtchn_irq()` ref-leak and `XenbusStateUnknown` ordering, compiles cleanly under Kbuild `-Werror`, and passed live booted-`dom0` verification (`W2_POINTER_MATCHES count=0`, [Trace 34](../../traces/34-live-kernel-11315-blkback-uaf-post-fix.txt)). Until an official Qubes kernel update ships, minimize untrusted block-device activity.
 
 ## Technical Details
 
@@ -123,7 +123,7 @@ There is **no runtime sysctl, qrexec policy, or firewall workaround** that preve
 - `drivers/xen/events/events_base.c` (`xen_irq_info_evtchn_setup()` stores raw `info->u.interdomain = dev` without `get_device(&dev->dev)`, while `__unbind_from_irq()` and `handle_irq_for_port()` dereference `info->u.interdomain` without a guaranteed lifetime pin)
 - `drivers/xen/xenbus/xenbus_probe.c` (`xenbus_dev_release()` calls `kfree()` immediately when `kref` drops to `0`)
 
-### Draft patch status (unbuilt; needs `rebind_evtchn_irq()` ref-leak fix)
+### Verified kernel patch (`11315`) vs. earlier draft `01`
 
 [`01-linux-xen-blkback-and-events-uaf.patch`](../../patches/third-pass/01-linux-xen-blkback-and-events-uaf.patch) applies cleanly (`git apply --check`) to Linux `6.18.63`/`6.18.64`, while `test_h10_01_blkback_xendev_uaf.c` ([`verification.log`](../../patches/third-pass/verification.log)) is a standalone userspace C mock rather than a Kbuild kernel test. Before building/booting this draft in `dom0`, fix `xen_irq_info_evtchn_setup()` so `rebind_evtchn_irq(..., NULL)` does not leak the prior `info->u.interdomain` reference, and verify `xl destroy` teardown when `online=1`:
 1. In `drivers/xen/events/events_base.c`: acquire `get_device(&dev->dev)` when binding an interdomain event channel in `xen_irq_info_evtchn_setup()` and release `put_device(&dev->dev)` after teardown in `delayed_free_irq()`.

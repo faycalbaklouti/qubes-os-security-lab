@@ -1,0 +1,34 @@
+# `qubes-manager` rich-text escaping in Backup/Restore & Template Manager dialogs and Qube Settings firewall editor fixes (non-QSB)
+
+> **Non-QSB scope & verification summary:** All defects in `qubes-manager` (`v4.3.25-1` and upstream `main`) are `dom0` GUI spoofing or admin-initiated firewall-editor bugs below the QSB bar (`lane4`, `03-gemini`, `11-opus`). Verified offscreen against the source of `dom0`'s `v4.3.25-1` and `main` (`d7d1016`) by **`73/73` PyQt6 tests** (`15` Lane 4 + `52` hostile Gemini + `6` hostile Opus `Apply`+`OK` window tests), the full upstream CI suite (`main`: `406` pass / `6` pre-existing stub failures; `r43`: `389` pass / `6` pre-existing stub failures, identical before and after), and `pylint` with zero new messages ([Gemini review](../../verification/verified-patches/frontiers/03-gemini-hostile-review-qubes-manager.md), [Opus review & `Apply`+`OK` fix](../../verification/verified-patches/frontiers/11-opus-hostile-review-qmgr-and-advisories-32-36.md); `claude-fable-5-2` review unavailable).
+
+In plain English: in Qubes Manager (`dom0`), error messages from a backup/restore qube or UpdateVM are rendered as formatted HTML (with clickable links) in dialog boxes, and saving changes in Qube Settings -> Firewall can re-grant expired temporary full network access, save an unresolvable empty address that blocks all traffic, or rewrite `0.0.0.0/0`, `::/0`, host-scoped `icmp`, or temporary `drop` (`expire=`) rules.
+
+| | |
+|---|---|
+| **Classification** | **Outside QSB bar (`02-outside-threat-model-worth-fixing`, LOW UI spoofing & admin firewall-editor correctness)** |
+| **Sources tested** | Offscreen PyQt6 tests on upstream `qubes-manager` `v4.3.25-1` (matching `dom0`'s `qubes-manager-4.3.25-1.fc41.noarch`) and `origin/main` (`d7d1016`) against stock `qubesadmin` |
+| **Verification** | `40/67` failing pre-fix -> **`73/73` passing post-fix** (`15` Lane 4 + `52` Gemini + `6` Opus real-`VMSettingsWindow` tests) on both `main` and `v4.3.25-1`; upstream CI suite unchanged (`406` / `389` pass); zero new `pylint` messages |
+| **Hostile reviews** | [`03-gemini-hostile-review-qubes-manager.md`](../../verification/verified-patches/frontiers/03-gemini-hostile-review-qubes-manager.md) & [`11-opus-hostile-review-qmgr-and-advisories-32-36.md`](../../verification/verified-patches/frontiers/11-opus-hostile-review-qmgr-and-advisories-32-36.md) (all round-1 and round-2 `Apply`+`OK` edge cases resolved). |
+| **Verified patches** | [`qubes-manager-main.patch`](../../patches/verified/frontiers/qubes-manager-main.patch), [`qubes-manager-r43.patch`](../../patches/verified/frontiers/qubes-manager-r43.patch) |
+
+## Summary of verified defects & fixes
+
+1. **Unescaped Qt rich-text rendering of VM-supplied strings (`backup.py`, `restore.py`, `qvm_template_gui.py`, `utils.py`):**
+   - Error/description text from a backup source/target VM (e.g. `sys-usb`) or UpdateVM was passed into `QMessageBox` (`openExternalLinks() == True`) and HTML log views without HTML escaping, rendering `<a href=...>`, formatting tags, and numeric bidi entities (`&#x202e;`). Fixed by HTML-escaping VM strings and wrapping in explicit rich-text tags so `&lt;` and entities display literally as plain characters.
+2. **Qube Settings Firewall tab state & rule-widening bugs (`firewall.py`, `settings.py`):**
+   - **Temporary full access re-granted on save (`F3` & `QM-1`):** Saving *any* unrelated firewall change restarted or re-granted temporary full network access (`action=accept expire=...`) even after an earlier grant had expired — including across **Apply** followed by **OK** (or **Apply** twice) while the dialog stayed open, and shortening the spinbox duration without editing another rule was ignored. Fixed so expired deadlines are never re-granted unless re-requested.
+   - **Empty address blocking all traffic (`F5`):** Saving a rule with an empty address field wrote an empty `dsthost`, which `qubes-firewall` rejects with `EAI_NONAME` / `RuleParseError`, dropping all traffic for that qube. Fixed by rejecting empty address entries in the dialog.
+   - **Read-only guard for `/0`, host-scoped `icmp`, and temporary `drop` rules:** Previously, editing a qube's rules in Qube Settings rewrote `0.0.0.0/0` or `::/0` into dual-stack `accept` (because `qubesadmin.firewall.DstHost` drops `/0`), rewrote temporary `action=drop expire=...` into temporary `action=accept`, and stripped `proto=icmp` from host-scoped ICMP rules. The Firewall tab now marks rulesets containing `/0`, host-scoped `icmp`, empty hosts, or temporary `drop` rules as read-only ("modified outside") rather than silently rewriting them.
+
+## Am I affected? & Safe workarounds
+
+```bash
+# In dom0:
+rpm -q qubes-manager
+qvm-firewall <vm> list
+```
+
+- **Do not click links** inside backup, restore, or template-manager error dialogs.
+- **Check `qvm-firewall <vm> list` after saving in Qube Settings:** confirm `expire=` appears **only** when you intentionally requested temporary full access.
+- **Important `/0` caveat for both GUI and `qvm-firewall` CLI:** Because `qubesadmin.firewall.DstHost` itself drops `/0` prefixes, `qvm-firewall <vm> add accept dst4=0.0.0.0/0` also saves plain dual-stack `action=accept`! To allow all IPv4 without IPv6 (or vice versa), split `/0` into two `/1` rules (`0.0.0.0/1` + `128.0.0.0/1` for IPv4-only, or `::/1` + `8000::/1` for IPv6-only), and verify with `qvm-firewall <vm> list`.
