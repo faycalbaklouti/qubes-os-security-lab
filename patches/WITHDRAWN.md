@@ -1,5 +1,7 @@
 # Withdrawn and repaired patches
 
+> **3–4 December 2026 update — use [`patches/verified/README.md`](verified/README.md):** All 18 historical bundles withdrawn below have been **superseded by clean, single-concern, `-Werror`-compiled, sanitizer-tested, and live-verified replacement patches** in [`patches/verified/`](verified/README.md) (`233` verified patch files total, plus [live post-fix Traces 26–35](../traces/README.md)). The 2 December 2026 withdrawal table below is preserved for audit provenance — never apply the retired originals.
+
 ## URGENT: eighteen unsafe, incomplete or unverified patches withdrawn on 2 December 2026
 
 | Historical public link (now a **non-applicable warning**, not a diff) | Why it is unsafe | Original bytes preserved | Status |

@@ -41,7 +41,7 @@ The scripts in [`scripts/`](../scripts/):
 | `dom0-exec-locked.sh` | Serialize `dom0` commands with `flock` around `dom0-exec.py` |
 | `dom0-exec.py` | Run one command in `dom0` over `hvc1.sock` and return its exit code |
 | `screendump.py` | Take a screenshot of the Qubes X11 display |
-| `run-static-analysis.sh` | Run static analysis over the cloned Qubes source repositories (`47` upstream repositories cloned and verified at `origin/HEAD`) |
+| `run-static-analysis.sh` | Run static analysis over the cloned Qubes source repositories (`124` upstream Qubes OS R4.3 and Whonix/Kicksecure repositories cloned and verified at `origin/HEAD` in [`upstream-refs-2026-12-04-124repos.json`](../verification/maintainer-triage/upstream-refs-2026-12-04-124repos.json)) |
 
 The scripts use fixed paths under `/srv/qubes-lab` and are published to show how the lab was built. They are not a turnkey installer.
 
