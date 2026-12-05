@@ -1,0 +1,45 @@
+From cfa5dc0b0ca30519a23b47477bddb03af47851e3 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:00:03 +0000
+Subject: [PATCH 02/18] compat/memory: rate limit the XENMEM_exchange
+ translation failure message
+
+compat_memory_op() uses a plain printk() when the order difference of a
+XENMEM_exchange request is too large for the argument translation area
+(|out.extent_order - in.extent_order| >= 10).  The check is reached
+before any permission or sanity check that depends on the caller, and a
+request with zero extents passes everything in front of it.
+
+A plain printk() has log level XENLOG_INFO, which release builds always
+print and never rate limit.  Any HVM or PVH guest kernel can issue the
+hypercall from 32-bit mode (hvm_memory_op() only filters
+XENMEM_machphys_mapping), so every guest can write to the hypervisor
+console and console ring as fast as it can issue hypercalls.
+
+Use gprintk() so the message is tagged as guest triggered and is subject
+to the guest log level thresholds and rate limiting.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/compat/memory.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/xen/common/compat/memory.c b/xen/common/compat/memory.c
+index daf5a87..a9c61a7 100644
+--- a/xen/common/compat/memory.c
++++ b/xen/common/compat/memory.c
+@@ -210,8 +210,9 @@ int compat_memory_op(unsigned int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+                           sizeof(*space));
+             if ( end_extent == 0 )
+             {
+-                printk("Cannot translate compatibility mode XENMEM_exchange extents (%u,%u)\n",
+-                       cmp.xchg.in.extent_order, cmp.xchg.out.extent_order);
++                gprintk(XENLOG_INFO,
++                        "Cannot translate compatibility mode XENMEM_exchange extents (%u,%u)\n",
++                        cmp.xchg.in.extent_order, cmp.xchg.out.extent_order);
+                 return -E2BIG;
+             }
+             if ( order_delta > 0 )
+-- 
+2.43.0
+

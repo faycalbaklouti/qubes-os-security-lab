@@ -1,0 +1,47 @@
+From 62ec9d99ac05bce6c139d31ac7667ac9060d08c5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 14:10:54 +0000
+Subject: [PATCH] Reject duplicate --timestamp= options in GENKEY
+
+command_GENKEY() rewrote each --timestamp= token (12 bytes) to a full
+27-byte UTC timestamp without rejecting duplicates.  A client could send
+repeated --timestamp= arguments within MAX_LINE_LENGTH that expanded past
+MAX_LINE_LENGTH and triggered AssertionError in agent_write().
+
+Track timestamp_seen (matching no_protection) and raise Filtered on
+duplicate --timestamp= options.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ splitgpg2/__init__.py | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/splitgpg2/__init__.py b/splitgpg2/__init__.py
+index 88f7f55..7d804ab 100755
+--- a/splitgpg2/__init__.py
++++ b/splitgpg2/__init__.py
+@@ -791,7 +791,7 @@ class GpgServer:
+             raise Filtered
+         args = []
+         if untrusted_args is not None:
+-            cache_nonce_seen = no_protection = False
++            cache_nonce_seen = no_protection = timestamp_seen = False
+             for untrusted_arg in untrusted_args.split(b' '):
+                 if untrusted_arg in (b'--no-protection', b'--inq-passwd'):
+                     # allow --no-protection and --inq-passwd
+@@ -807,9 +807,10 @@ class GpgServer:
+                 elif untrusted_arg.startswith(b'--timestamp='):
+                     # Allow --timestamp=, but set creation time to now, no
+                     # matter what the client passed.
+-                    if cache_nonce_seen:
+-                        # option must come before cache_nonce
++                    if cache_nonce_seen or timestamp_seen:
++                        # option must come before cache_nonce and only once
+                         raise Filtered
++                    timestamp_seen = True
+                     args.append(time.strftime('--timestamp=%Y%m%dT%H%M%S',
+                                               time.gmtime()).encode('ascii'))
+                 elif self.cache_nonce_regex.match(untrusted_arg) \
+-- 
+2.43.0
+

@@ -1,4 +1,4 @@
-From 7a7f5ed1bc631d95d203a5b0649d278d73c076e6 Mon Sep 17 00:00:00 2001
+From 30b665faca9ba6836d2d17ffcb760554a363b4a6 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 01:51:19 +0000
 Subject: [PATCH] ext/admin: reject protected and system tags in
@@ -28,9 +28,9 @@ Fixes QubesOS/qubes-issues#11317
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  qubes/api/internal.py    |  14 +++
- qubes/ext/admin.py       | 182 ++++++++++++++++++++++++++++++-
+ qubes/ext/admin.py       | 180 ++++++++++++++++++++++++++++++-
  qubes/tests/ext_admin.py | 226 +++++++++++++++++++++++++++++++++++++++
- 3 files changed, 419 insertions(+), 3 deletions(-)
+ 3 files changed, 417 insertions(+), 3 deletions(-)
  create mode 100644 qubes/tests/ext_admin.py
 
 diff --git a/qubes/api/internal.py b/qubes/api/internal.py
@@ -66,7 +66,7 @@ index 573ed654..a9683061 100644
              }
          }
 diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
-index 809696ca..dde5eb0f 100644
+index 809696ca..44267ba1 100644
 --- a/qubes/ext/admin.py
 +++ b/qubes/ext/admin.py
 @@ -17,6 +17,7 @@
@@ -105,7 +105,7 @@ index 809696ca..dde5eb0f 100644
  
  class JustEvaluateAskResolution(parser.AskResolution):
      async def execute(self):
-@@ -69,6 +91,109 @@ class AdminExtension(qubes.ext.Extension):
+@@ -69,6 +91,107 @@ class AdminExtension(qubes.ext.Extension):
                      __name__, type(self).__name__
                  )
              )
@@ -184,14 +184,12 @@ index 809696ca..dde5eb0f 100644
 +                    and bool(getattr(dest, "auto_cleanup", False))
 +                    and f"created-by-{caller.name}" in dest_tags
 +                )
-+            if tag == "backup-restore-storage":
-+                return True
-+            return False
++            return tag == "backup-restore-storage"
 +        if event == "admin-permission:admin.vm.tag.Remove":
-+            if tag in ("backup-restore-mgmt", "backup-restore-storage"):
-+                return "backup-restore-in-progress" not in dest_tags
-+            if tag == "backup-restore-in-progress":
-+                return True
++            return tag == "backup-restore-in-progress" or (
++                tag in ("backup-restore-mgmt", "backup-restore-storage")
++                and "backup-restore-in-progress" not in dest_tags
++            )
 +        return False
 +
 +    @qubes.ext.handler("domain-feature-pre-set:tag-created-vm-with")
@@ -215,7 +213,7 @@ index 809696ca..dde5eb0f 100644
  
      @qubes.ext.handler(
          "admin-permission:admin.vm.tag.Set",
-@@ -77,14 +202,23 @@ class AdminExtension(qubes.ext.Extension):
+@@ -77,14 +200,23 @@ class AdminExtension(qubes.ext.Extension):
      def on_tag_set_or_remove(self, vm, event, arg, **kwargs):
          """Forbid changing specific tags"""
          # pylint: disable=unused-argument
@@ -242,7 +240,7 @@ index 809696ca..dde5eb0f 100644
  
      # TODO create that tag here (need to figure out how to pass mgmtvm name)
  
-@@ -180,6 +314,30 @@ class AdminExtension(qubes.ext.Extension):
+@@ -180,6 +312,30 @@ class AdminExtension(qubes.ext.Extension):
  
          return (filter_events,)
  
@@ -273,7 +271,7 @@ index 809696ca..dde5eb0f 100644
      @qubes.ext.handler("qubes-close", system=True)
      def on_qubes_close(self, app, event, **kwargs):
          """Unregister policy file watches on app.close()."""
-@@ -194,7 +352,25 @@ class AdminExtension(qubes.ext.Extension):
+@@ -194,7 +350,25 @@ class AdminExtension(qubes.ext.Extension):
          # pylint: disable=unused-argument
          created_by = vm.app.domains[tag.partition("created-by-")[2]]
          tag_with = created_by.features.get("tag-created-vm-with", "")

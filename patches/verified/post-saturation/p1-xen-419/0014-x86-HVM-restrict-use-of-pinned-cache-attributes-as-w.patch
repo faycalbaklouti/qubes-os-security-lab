@@ -1,0 +1,120 @@
+From c459a0b8fd66ffd76a10a878409a0d9c3756b43c Mon Sep 17 00:00:00 2001
+From: Jan Beulich <jbeulich@suse.com>
+Date: Wed, 18 Jun 2025 09:25:51 +0200
+Subject: [PATCH 14/18] x86/HVM: restrict use of pinned cache attributes as
+ well as associated flushing
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+We don't permit use of uncachable memory types elsewhere unless a domain
+meets certain criteria. Enforce this also during registration of pinned
+cache attribute ranges.
+
+Furthermore restrict cache flushing to just
+- registration of uncachable ranges,
+- de-registration of cachable ranges.
+
+While there, also (mainly by calling memory_type_changed())
+- take CPU self-snoop as well as IOMMU snoop into account (albeit the
+  latter still is a global property rather than a per-domain one),
+- avoid flushes when the domain isn't running yet (which ought to be the
+  common case).
+
+Reported-by: Andrew Cooper <andrew.cooper3@citrix.com>
+Signed-off-by: Jan Beulich <jbeulich@suse.com>
+Reviewed-by: Roger Pau Monné <roger.pau@citrix.com>
+master commit: d63b2c60f7e8fd5801d2557812a81da71f18d490
+master date: 2025-06-18 09:25:51 +0200
+[4.19 backport: use FLUSH_CACHE, the 4.19 name of FLUSH_CACHE_EVICT.
+ 4.19's memory_type_changed() does not yet have the self-snoop,
+ IOMMU-snoop and creation_finished checks, so on 4.19 only the -EPERM
+ restriction, the narrower flush conditions and the d->vcpu check take
+ effect.  Not part of the upstream commit: also return early when the
+ registration fails (-EBUSY, -ENOSPC, -ENOMEM), because nothing changed
+ and neither p2m re-calculation nor a cache flush is needed.]
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/hvm/mtrr.c | 39 ++++++++++++++++++++++++---------------
+ 1 file changed, 24 insertions(+), 15 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/mtrr.c b/xen/arch/x86/hvm/mtrr.c
+index 4620ed4..6956ce7 100644
+--- a/xen/arch/x86/hvm/mtrr.c
++++ b/xen/arch/x86/hvm/mtrr.c
+@@ -578,6 +578,7 @@ int hvm_set_mem_pinned_cacheattr(struct domain *d, uint64_t gfn_start,
+ {
+     struct hvm_mem_pinned_cacheattr_range *range, *newr;
+     unsigned int nr = 0;
++    bool flush = false;
+     int rc = 1;
+ 
+     if ( !is_hvm_domain(d) )
+@@ -601,31 +602,34 @@ int hvm_set_mem_pinned_cacheattr(struct domain *d, uint64_t gfn_start,
+ 
+                 type = range->type;
+                 call_rcu(&range->rcu, free_pinned_cacheattr_entry);
+-                p2m_memory_type_changed(d);
+                 switch ( type )
+                 {
+-                case X86_MT_UCM:
++                case X86_MT_WB:
++                case X86_MT_WP:
++                case X86_MT_WT:
+                     /*
+-                     * For EPT we can also avoid the flush in this case;
+-                     * see epte_get_entry_emt().
++                     * Flush since we don't know what the cachability is going
++                     * to be.
+                      */
+-                    if ( hap_enabled(d) && cpu_has_vmx )
+-                case X86_MT_UC:
+-                        break;
+-                    /* fall through */
+-                default:
+-                    flush_all(FLUSH_CACHE);
++                    flush = true;
+                     break;
+                 }
+-                return 0;
++                rc = 0;
++                goto finish;
+             }
+         domain_unlock(d);
+         return -ENOENT;
+ 
+     case X86_MT_UCM:
+     case X86_MT_UC:
+-    case X86_MT_WB:
+     case X86_MT_WC:
++        if ( !is_iommu_enabled(d) && !cache_flush_permitted(d) )
++            return -EPERM;
++        /* Flush since we don't know what the cachability was. */
++        flush = true;
++        break;
++
++    case X86_MT_WB:
+     case X86_MT_WP:
+     case X86_MT_WT:
+         break;
+@@ -678,9 +682,14 @@ int hvm_set_mem_pinned_cacheattr(struct domain *d, uint64_t gfn_start,
+ 
+     xfree(newr);
+ 
+-    p2m_memory_type_changed(d);
+-    if ( type != X86_MT_WB )
+-        flush_all(FLUSH_CACHE);
++    if ( rc )
++        return rc;
++
++ finish:
++    if ( flush )
++        memory_type_changed(d);
++    else if ( d->vcpu && d->vcpu[0] )
++        p2m_memory_type_changed(d);
+ 
+     return rc;
+ }
+-- 
+2.43.0
+

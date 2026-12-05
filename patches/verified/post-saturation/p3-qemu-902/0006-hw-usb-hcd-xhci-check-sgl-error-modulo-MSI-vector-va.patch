@@ -1,0 +1,196 @@
+From 180b01ba2ccccf4a98e7469f7b6419c92b833766 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:42:00 +0000
+Subject: [PATCH 06/18] hw/usb/hcd-xhci: check sgl error, modulo MSI vector,
+ validate DCBAA, and unmap canceled packets
+
+Backport four upstream QEMU xHCI fixes to QEMU 9.0.2 (preserving s2's
+.memory = 1 DMA attribute on DCBAA reads):
+- 92abc3c51ebb (GitLab #3786): check xhci_xfer_create_sgl() return value in
+  xhci_setup_packet() so TR_DATA direction mismatch / invalid IDT TRB do not
+  fall through to usb_packet_copy() assert().
+- bb5b7fced6b5: select MSI vector modulo msi_nr_vectors_allocated(pci_dev) in
+  xhci_pci_intr_raise() per xHCI 4.17 to prevent guest-triggerable
+  assert(vector < nr_vectors) in msi_notify().
+- 8b604732242e (GitLab #4706): check DCBAA read status in xhci_address_slot()
+  and usb_xhci_post_load() via xhci_read_dcbaa().
+- aca4967567aa: call xhci_xfer_unmap() after usb_cancel_packet() in
+  xhci_ep_nuke_one_xfer() to avoid leaking DMA/mapcache mappings.
+
+Upstream: 92abc3c51ebb3223a6fdb5bd3414b2943d7653b2
+Upstream: bb5b7fced6b5d3334ab20702fc846e47bb1fb731
+Upstream: 8b604732242e7027f89d90dc117517a9694bdc66
+Upstream: aca4967567aaa168ce51d54145ba970aafb135de
+Original-author: Thomas Huth <thuth@redhat.com>
+Original-author: Phil Dennis-Jordan <phil@philjordan.eu>
+Original-author: Junjie Cao <junjie.cao@linux.dev>
+Original-author: Akihiko Odaki <akihiko.odaki@daynix.com>
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/usb/hcd-xhci-pci.c |  1 +
+ hw/usb/hcd-xhci.c     | 64 +++++++++++++++++++++++++++----------------
+ 2 files changed, 42 insertions(+), 23 deletions(-)
+
+diff --git a/hw/usb/hcd-xhci-pci.c b/hw/usb/hcd-xhci-pci.c
+index 1fbc168..23322c5 100644
+--- a/hw/usb/hcd-xhci-pci.c
++++ b/hw/usb/hcd-xhci-pci.c
+@@ -74,6 +74,7 @@ static bool xhci_pci_intr_raise(XHCIState *xhci, int n, bool level)
+     }
+ 
+     if (msi_enabled(pci_dev) && level) {
++        n %= msi_nr_vectors_allocated(pci_dev);
+         msi_notify(pci_dev, n);
+         return true;
+     }
+diff --git a/hw/usb/hcd-xhci.c b/hw/usb/hcd-xhci.c
+index 0440a9d..a6a10f0 100644
+--- a/hw/usb/hcd-xhci.c
++++ b/hw/usb/hcd-xhci.c
+@@ -536,6 +536,23 @@ static inline void xhci_dma_write_u32s(XHCIState *xhci, dma_addr_t addr,
+     }
+ }
+ 
++static bool xhci_read_dcbaa(XHCIState *xhci, unsigned int slotid,
++                            dma_addr_t *octx)
++{
++    dma_addr_t dcbaap = xhci_addr64(xhci->dcbaap_low, xhci->dcbaap_high);
++    uint64_t poctx;
++
++    if (ldq_le_dma(xhci->as, dcbaap + 8 * slotid, &poctx,
++                   ((MemTxAttrs) { .memory = 1 })) != MEMTX_OK) {
++        qemu_log_mask(LOG_GUEST_ERROR, "%s: DMA memory access failed!\n",
++                      __func__);
++        xhci_die(xhci);
++        return false;
++    }
++    *octx = xhci_mask64(poctx);
++    return true;
++}
++
+ static XHCIPort *xhci_lookup_port(XHCIState *xhci, struct USBPort *uport)
+ {
+     int index;
+@@ -1209,6 +1226,12 @@ static void xhci_ep_free_xfer(XHCITransfer *xfer)
+     g_free(xfer);
+ }
+ 
++static void xhci_xfer_unmap(XHCITransfer *xfer)
++{
++    usb_packet_unmap(&xfer->packet, &xfer->sgl);
++    qemu_sglist_destroy(&xfer->sgl);
++}
++
+ static int xhci_ep_nuke_one_xfer(XHCITransfer *t, TRBCCode report)
+ {
+     int killed = 0;
+@@ -1220,6 +1243,7 @@ static int xhci_ep_nuke_one_xfer(XHCITransfer *t, TRBCCode report)
+ 
+     if (t->running_async) {
+         usb_cancel_packet(&t->packet);
++        xhci_xfer_unmap(t);
+         t->running_async = 0;
+         killed = 1;
+     }
+@@ -1473,7 +1497,8 @@ static int xhci_xfer_create_sgl(XHCITransfer *xfer, int in_xfer)
+         switch (TRB_TYPE(*trb)) {
+         case TR_DATA:
+             if ((!(trb->control & TRB_TR_DIR)) != (!in_xfer)) {
+-                DPRINTF("xhci: data direction mismatch for TR_DATA\n");
++                qemu_log_mask(LOG_GUEST_ERROR,
++                              "xhci: data direction mismatch for TR_DATA\n");
+                 goto err;
+             }
+             /* fallthrough */
+@@ -1483,7 +1508,8 @@ static int xhci_xfer_create_sgl(XHCITransfer *xfer, int in_xfer)
+             chunk = trb->status & 0x1ffff;
+             if (trb->control & TRB_TR_IDT) {
+                 if (chunk > 8 || in_xfer) {
+-                    DPRINTF("xhci: invalid immediate data TRB\n");
++                    qemu_log_mask(LOG_GUEST_ERROR,
++                                  "xhci: invalid immediate data TRB\n");
+                     goto err;
+                 }
+                 qemu_sglist_add(&xfer->sgl, trb->addr, chunk);
+@@ -1502,12 +1528,6 @@ err:
+     return -1;
+ }
+ 
+-static void xhci_xfer_unmap(XHCITransfer *xfer)
+-{
+-    usb_packet_unmap(&xfer->packet, &xfer->sgl);
+-    qemu_sglist_destroy(&xfer->sgl);
+-}
+-
+ static void xhci_xfer_report(XHCITransfer *xfer)
+ {
+     uint32_t edtla = 0;
+@@ -1632,7 +1652,9 @@ static int xhci_setup_packet(XHCITransfer *xfer)
+         }
+     }
+ 
+-    xhci_xfer_create_sgl(xfer, dir == USB_TOKEN_IN); /* Also sets int_req */
++    if (xhci_xfer_create_sgl(xfer, dir == USB_TOKEN_IN) < 0) { /* Also sets int_req */
++        return -1;
++    }
+     usb_packet_setup(&xfer->packet, dir, ep, xfer->streamid,
+                      xfer->trbs[0].addr, false, xfer->int_req);
+     if (usb_packet_map(&xfer->packet, &xfer->sgl)) {
+@@ -2104,8 +2126,7 @@ static TRBCCode xhci_address_slot(XHCIState *xhci, unsigned int slotid,
+     XHCISlot *slot;
+     USBPort *uport;
+     USBDevice *dev;
+-    dma_addr_t ictx, octx, dcbaap;
+-    uint64_t poctx;
++    dma_addr_t ictx, octx;
+     uint32_t ictl_ctx[2];
+     uint32_t slot_ctx[4];
+     uint32_t ep0_ctx[5];
+@@ -2114,10 +2135,10 @@ static TRBCCode xhci_address_slot(XHCIState *xhci, unsigned int slotid,
+ 
+     assert(slotid >= 1 && slotid <= xhci->numslots);
+ 
+-    dcbaap = xhci_addr64(xhci->dcbaap_low, xhci->dcbaap_high);
+-    ldq_le_dma(xhci->as, dcbaap + 8 * slotid, &poctx, ((MemTxAttrs) { .memory = 1 }));
++    if (!xhci_read_dcbaa(xhci, slotid, &octx)) {
++        return CC_TRB_ERROR;
++    }
+     ictx = xhci_mask64(pictx);
+-    octx = xhci_mask64(poctx);
+ 
+     DPRINTF("xhci: input context at "DMA_ADDR_FMT"\n", ictx);
+     DPRINTF("xhci: output context at "DMA_ADDR_FMT"\n", octx);
+@@ -3520,24 +3541,21 @@ static int usb_xhci_post_load(void *opaque, int version_id)
+     XHCIState *xhci = opaque;
+     XHCISlot *slot;
+     XHCIEPContext *epctx;
+-    dma_addr_t dcbaap, pctx;
++    dma_addr_t pctx;
+     uint32_t slot_ctx[4];
+     uint32_t ep_ctx[5];
+     int slotid, epid, state;
+-    uint64_t addr;
+-
+-    dcbaap = xhci_addr64(xhci->dcbaap_low, xhci->dcbaap_high);
+ 
+     for (slotid = 1; slotid <= xhci->numslots; slotid++) {
+         slot = &xhci->slots[slotid-1];
+         if (!slot->addressed) {
+             continue;
+         }
+-        ldq_le_dma(xhci->as, dcbaap + 8 * slotid, &addr, ((MemTxAttrs) { .memory = 1 }));
+-        slot->ctx = xhci_mask64(addr);
+-
+-        xhci_dma_read_u32s(xhci, slot->ctx, slot_ctx, sizeof(slot_ctx));
+-        slot->uport = xhci_lookup_uport(xhci, slot_ctx);
++        slot->uport = NULL;
++        if (xhci_read_dcbaa(xhci, slotid, &slot->ctx)) {
++            xhci_dma_read_u32s(xhci, slot->ctx, slot_ctx, sizeof(slot_ctx));
++            slot->uport = xhci_lookup_uport(xhci, slot_ctx);
++        }
+         if (!slot->uport) {
+             /* should not happen, but may trigger on guest bugs */
+             slot->enabled = 0;
+-- 
+2.43.0
+

@@ -1,0 +1,429 @@
+From 6eb1a59550c9d423680e2a12542e799f3ab2fb96 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 22:49:02 +0000
+Subject: [PATCH 1/2] libxl: fix emulator type parsing and qubes graphics
+ formatting
+
+0003: parse <emulator type=...> into a signed int and reject unknown
+values with an error instead of silently ignoring them. The enum is
+unsigned with GCC, so the old "< 0" check never fired. Also stop freeing
+the g_autofree "tmp" by hand: it was later freed again on every error
+return in virDomainDefParseXML (double free in libvirtd), and the error
+message read it after free. Clear it with g_clear_pointer() once it is no
+longer needed. Refresh the context of 0011 accordingly.
+
+0009: format the "domain" and "log_level" attributes of the qubes
+graphics device into attrBuf, like every other graphics type, so they end
+up inside the <graphics/> element and survive a format/parse round trip.
+
+Add tests/test_patch_logic.py: compiles the code added by both patches
+against small stubs under ASan/UBSan and checks hunk line counts of all
+patches.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ 0003-libxl-Stubdom-emulator-type.patch        |  19 +-
+ ...add-support-for-qubes-graphic-device.patch |   4 +-
+ ...t-for-emulator-kernel-and-ramdisk-pa.patch |   4 +-
+ tests/test_patch_logic.py                     | 254 ++++++++++++++++++
+ 4 files changed, 269 insertions(+), 12 deletions(-)
+ create mode 100644 tests/test_patch_logic.py
+
+diff --git a/0003-libxl-Stubdom-emulator-type.patch b/0003-libxl-Stubdom-emulator-type.patch
+index 703f52e..df6538e 100644
+--- a/0003-libxl-Stubdom-emulator-type.patch
++++ b/0003-libxl-Stubdom-emulator-type.patch
+@@ -14,11 +14,11 @@ such configuration. Emulator path is still used for qemu running in dom0
+ Signed-off-by: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+ ---
+  docs/formatdomain.rst             | 14 +++++++++++
+- src/conf/domain_conf.c            | 42 +++++++++++++++++++++++++++++--
++ src/conf/domain_conf.c            | 45 +++++++++++++++++++++++++++++--
+  src/conf/domain_conf.h            | 10 ++++++++
+  src/conf/schemas/domaincommon.rng | 28 ++++++++++++++++++++-
+  src/libxl/libxl_conf.c            | 19 ++++++++++++++
+- 5 files changed, 110 insertions(+), 3 deletions(-)
++ 5 files changed, 113 insertions(+), 3 deletions(-)
+ 
+ diff --git a/docs/formatdomain.rst b/docs/formatdomain.rst
+ index e4eb2d9ba3..9420921712 100644
+@@ -69,25 +69,28 @@ index 776d72b727..379cbdc37c 100644
+      g_free(def->description);
+      g_free(def->title);
+      virDomainHypervFeaturesClear(&def->hyperv);
+-@@ -20235,6 +20241,17 @@ virDomainDefParseXML(xmlXPathContextPtr ctxt,
++@@ -20235,6 +20241,20 @@ virDomainDefParseXML(xmlXPathContextPtr ctxt,
+      if (virDomainDefParseBootOptions(def, ctxt, xmlopt, flags) < 0)
+          return NULL;
+  
+ +    def->emulator = virXPathString("string(./devices/emulator[1])", ctxt);
+ +    if ((tmp = virXPathString("string(./devices/emulator/@type)", ctxt))) {
+-+        def->emulator_type = virDomainEmulatorTypeTypeFromString(tmp);
+-+        g_free(tmp);
+-+        if (def->emulator_type < 0) {
+++        int emulator_type = virDomainEmulatorTypeTypeFromString(tmp);
+++
+++        if (emulator_type < 0) {
+ +            virReportError(VIR_ERR_CONFIG_UNSUPPORTED,
+ +                           _("Unknown emulator type '%1$s'"), tmp);
+++            return NULL;
+ +        }
+++        def->emulator_type = emulator_type;
+++        g_clear_pointer(&tmp, g_free);
+ +    }
+ +    def->emulator_cmdline = virXPathString("string(./devices/emulator/@cmdline)", ctxt);
+ +
+      if (virDomainDefThrottleGroupsParse(def, ctxt) < 0)
+          return NULL;
+  
+-@@ -23122,6 +23139,14 @@ virDomainDefCheckABIStabilityFlags(virDomainDef *src,
++@@ -23122,6 +23142,14 @@ virDomainDefCheckABIStabilityFlags(virDomainDef *src,
+          goto error;
+      }
+  
+@@ -102,7 +105,7 @@ index 776d72b727..379cbdc37c 100644
+      if (!virDomainDefFeaturesCheckABIStability(src, dst))
+          goto error;
+  
+-@@ -30341,8 +30366,21 @@ virDomainDefFormatInternalSetRootName(virDomainDef *def,
++@@ -30341,8 +30369,21 @@ virDomainDefFormatInternalSetRootName(virDomainDef *def,
+      virBufferAddLit(buf, "<devices>\n");
+      virBufferAdjustIndent(buf, 2);
+  
+diff --git a/0009-libxl-add-support-for-qubes-graphic-device.patch b/0009-libxl-add-support-for-qubes-graphic-device.patch
+index 99b7daf..b2e2ee3 100644
+--- a/0009-libxl-add-support-for-qubes-graphic-device.patch
++++ b/0009-libxl-add-support-for-qubes-graphic-device.patch
+@@ -95,9 +95,9 @@ index 332c2259d0..845377690f 100644
+  
+ +    case VIR_DOMAIN_GRAPHICS_TYPE_QUBES:
+ +        if (def->data.qubes_gui.domain)
+-+            virBufferEscapeString(buf, " domain='%s'",
+++            virBufferEscapeString(&attrBuf, " domain='%s'",
+ +                                  def->data.qubes_gui.domain);
+-+        virBufferAsprintf(buf, " log_level='%d'",
+++        virBufferAsprintf(&attrBuf, " log_level='%d'",
+ +                          def->data.qubes_gui.log_level);
+ +        break;
+ +
+diff --git a/0011-libxl-add-support-for-emulator-kernel-and-ramdisk-pa.patch b/0011-libxl-add-support-for-emulator-kernel-and-ramdisk-pa.patch
+index 3e29e1f..245e8bc 100644
+--- a/0011-libxl-add-support-for-emulator-kernel-and-ramdisk-pa.patch
++++ b/0011-libxl-add-support-for-emulator-kernel-and-ramdisk-pa.patch
+@@ -30,8 +30,8 @@ index e66b643093..c67f96caf1 100644
+      g_free(def->description);
+      g_free(def->title);
+      virDomainHypervFeaturesClear(&def->hyperv);
+-@@ -20291,6 +20293,8 @@ virDomainDefParseXML(xmlXPathContextPtr ctxt,
+-         }
++@@ -20294,6 +20296,8 @@ virDomainDefParseXML(xmlXPathContextPtr ctxt,
++         g_clear_pointer(&tmp, g_free);
+      }
+      def->emulator_cmdline = virXPathString("string(./devices/emulator/@cmdline)", ctxt);
+ +    def->emulator_kernel = virXPathString("string(./devices/emulator/@kernel)", ctxt);
+diff --git a/tests/test_patch_logic.py b/tests/test_patch_logic.py
+new file mode 100644
+index 0000000..98624f9
+--- /dev/null
++++ b/tests/test_patch_logic.py
+@@ -0,0 +1,254 @@
++# Regression tests for the Qubes libvirt patch queue.
++#
++# The C fragments added by the patches are extracted from the .patch files and
++# compiled against minimal stubs under ASan/UBSan, so the shipped code itself is
++# exercised without building libvirt.
++
++import os
++import re
++import subprocess
++import textwrap
++
++import pytest
++
++REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++EMULATOR_PATCH = "0003-libxl-Stubdom-emulator-type.patch"
++GRAPHICS_PATCH = "0009-libxl-add-support-for-qubes-graphic-device.patch"
++CFLAGS = ["-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror",
++          "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
++          "-fno-omit-frame-pointer"]
++
++HUNK_RE = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
++
++
++def read_patch(name):
++    with open(os.path.join(REPO, name), encoding="utf-8") as f:
++        return f.read().splitlines()
++
++
++def added_block(lines, start, end):
++    """Return the '+' lines from the one hunk line where start matches that
++    line plus the following one, up to (excluding) the next line matching
++    end, with the '+' stripped."""
++    starts = [i for i, line in enumerate(lines[:-1]) if line.startswith("+")
++              and re.match(start, line + "\n" + lines[i + 1], re.M)]
++    assert len(starts) == 1, starts
++    block = []
++    for line in lines[starts[0]:]:
++        if block and re.search(end, line):
++            return "\n".join(block) + "\n"
++        assert line.startswith("+"), line
++        block.append(line[1:])
++    raise AssertionError("end of block not found")
++
++
++def compile_and_run(tmp_path, source, fragment):
++    (tmp_path / "fragment.inc").write_text(fragment)
++    (tmp_path / "harness.c").write_text(textwrap.dedent(source))
++    glib = subprocess.run(["pkg-config", "--cflags", "--libs", "glib-2.0"],
++                          check=True, capture_output=True,
++                          text=True).stdout.split()
++    exe = tmp_path / "harness"
++    subprocess.run(["gcc", *CFLAGS, "-I", str(tmp_path),
++                    str(tmp_path / "harness.c"), "-o", str(exe), *glib],
++                   check=True)
++    env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:abort_on_error=0",
++               UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1")
++    return subprocess.run([str(exe)], capture_output=True, text=True, env=env)
++
++
++@pytest.mark.parametrize("name", sorted(
++    n for n in os.listdir(REPO) if n.endswith(".patch")))
++def test_patch_hunk_line_counts(name):
++    lines = read_patch(name)
++    i = 0
++    hunks = 0
++    while i < len(lines):
++        m = HUNK_RE.match(lines[i])
++        if not m:
++            i += 1
++            continue
++        hunks += 1
++        old = int(m.group(1) or 1)
++        new = int(m.group(2) or 1)
++        i += 1
++        while old > 0 or new > 0:
++            line = lines[i]
++            if line.startswith("\\"):
++                i += 1
++                continue
++            tag = line[:1]
++            if tag == " " or line == "":
++                old -= 1
++                new -= 1
++            elif tag == "-":
++                old -= 1
++            elif tag == "+":
++                new -= 1
++            else:
++                pytest.fail("%s:%d: unexpected hunk line %r" % (name, i + 1, line))
++            assert old >= 0 and new >= 0, "%s:%d: hunk too long" % (name, i + 1)
++            i += 1
++    assert hunks > 0
++
++
++EMULATOR_HARNESS = r'''
++    #include <glib.h>
++    #include <stdio.h>
++    #include <string.h>
++
++    #define _(s) s
++    enum { VIR_ERR_CONFIG_UNSUPPORTED = 67 };
++    typedef enum {
++        VIR_DOMAIN_EMULATOR_TYPE_DEFAULT,
++        VIR_DOMAIN_EMULATOR_TYPE_STUBDOM,
++        VIR_DOMAIN_EMULATOR_TYPE_STUBDOM_LINUX,
++        VIR_DOMAIN_EMULATOR_TYPE_LAST
++    } virDomainEmulatorType;
++    typedef struct { virDomainEmulatorType emulator_type; } virDomainDef;
++
++    static const char *xml_type;
++    static char last_error[256];
++
++    static char *virXPathString(const char *expr, void *ctxt)
++    {
++        (void)ctxt;
++        if (strstr(expr, "@type") && xml_type)
++            return g_strdup(xml_type);
++        return NULL;
++    }
++
++    static int virDomainEmulatorTypeTypeFromString(const char *s)
++    {
++        static const char *names[] = { "qemu", "stubdom", "stubdom-linux" };
++        for (size_t i = 0; i < G_N_ELEMENTS(names); i++)
++            if (strcmp(s, names[i]) == 0)
++                return (int)i;
++        return -1;
++    }
++
++    #define virReportError(code, fmt, ...) \
++        snprintf(last_error, sizeof(last_error), fmt, __VA_ARGS__)
++
++    static virDomainDef def_storage;
++
++    static virDomainDef *parse(void *ctxt)
++    {
++        virDomainDef *def = &def_storage;
++        g_autofree char *tmp = NULL;
++
++        #include "fragment.inc"
++        return def;
++    }
++
++    int main(void)
++    {
++        xml_type = "stubdom-linux";
++        if (parse(NULL) != &def_storage ||
++            def_storage.emulator_type != VIR_DOMAIN_EMULATOR_TYPE_STUBDOM_LINUX) {
++            fprintf(stderr, "valid emulator type not accepted\n");
++            return 1;
++        }
++
++        memset(&def_storage, 0, sizeof(def_storage));
++        xml_type = "bogus";
++        if (parse(NULL) != NULL) {
++            fprintf(stderr, "unknown emulator type accepted (fail-open)\n");
++            return 1;
++        }
++        if (strcmp(last_error, "Unknown emulator type 'bogus'") != 0) {
++            fprintf(stderr, "bad error message: %s\n", last_error);
++            return 1;
++        }
++
++        xml_type = NULL;
++        if (parse(NULL) != &def_storage) {
++            fprintf(stderr, "missing type attribute rejected\n");
++            return 1;
++        }
++        puts("emulator type parse OK");
++        return 0;
++    }
++'''
++
++
++def test_emulator_type_parse_no_double_free_and_fails_closed(tmp_path):
++    fragment = added_block(read_patch(EMULATOR_PATCH),
++                           r'\+.*emulator/@type\)", ctxt\)\)\) \{$',
++                           r"def->emulator_cmdline = ")
++    res = compile_and_run(tmp_path, EMULATOR_HARNESS, fragment)
++    assert res.returncode == 0, res.stdout + res.stderr
++    assert "AddressSanitizer" not in res.stderr
++    assert "runtime error" not in res.stderr
++
++
++GRAPHICS_HARNESS = r'''
++    #include <glib.h>
++    #include <stdio.h>
++    #include <string.h>
++
++    typedef struct { GString *s; } virBuffer;
++    enum { VIR_DOMAIN_GRAPHICS_TYPE_QUBES = 4 };
++    typedef struct {
++        int type;
++        union { struct { char *domain; int log_level; } qubes_gui; } data;
++    } virDomainGraphicsDef;
++
++    static void virBufferEscapeString(virBuffer *buf, const char *fmt,
++                                      const char *str)
++    {
++        if (str)
++            g_string_append_printf(buf->s, fmt, str);
++    }
++
++    #define virBufferAsprintf(buf, ...) \
++        g_string_append_printf((buf)->s, __VA_ARGS__)
++
++    static void format(virBuffer *buf, virBuffer *attrBufp,
++                       const virDomainGraphicsDef *def)
++    {
++    #define attrBuf (*attrBufp)
++        (void)buf;
++        switch (def->type) {
++        #include "fragment.inc"
++        default:
++            break;
++        }
++    #undef attrBuf
++    }
++
++    int main(void)
++    {
++        virBuffer buf = { g_string_new(NULL) };
++        virBuffer attr = { g_string_new(NULL) };
++        virDomainGraphicsDef def = { .type = VIR_DOMAIN_GRAPHICS_TYPE_QUBES };
++        int ret = 0;
++
++        def.data.qubes_gui.domain = (char *)"sys-gui";
++        def.data.qubes_gui.log_level = 2;
++        format(&buf, &attr, &def);
++        if (strcmp(attr.s->str, " domain='sys-gui' log_level='2'") != 0) {
++            fprintf(stderr, "attributes not in element: attr='%s' buf='%s'\n",
++                    attr.s->str, buf.s->str);
++            ret = 1;
++        }
++        if (buf.s->len != 0) {
++            fprintf(stderr, "stray text before element: '%s'\n", buf.s->str);
++            ret = 1;
++        }
++        g_string_free(buf.s, TRUE);
++        g_string_free(attr.s, TRUE);
++        if (!ret)
++            puts("qubes graphics format OK");
++        return ret;
++    }
++'''
++
++
++def test_qubes_graphics_attributes_formatted_into_element(tmp_path):
++    lines = read_patch(GRAPHICS_PATCH)
++    fragment = added_block(lines, r"^\+    case VIR_DOMAIN_GRAPHICS_TYPE_QUBES:\n"
++                           r"\+        if \(def->data\.qubes_gui\.domain\)$",
++                           r"^\+$")
++    res = compile_and_run(tmp_path, GRAPHICS_HARNESS, fragment)
++    assert res.returncode == 0, res.stdout + res.stderr
+-- 
+2.43.0
+
+
+From 25ecb79caf46fea4591943c45fcc9b137f610424 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 14:36:13 +0000
+Subject: [PATCH 2/2] fix(libvirt): mark qubes graphics domain attribute
+ optional in Relax NG schema to match xen.xml
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ 0009-libxl-add-support-for-qubes-graphic-device.patch | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/0009-libxl-add-support-for-qubes-graphic-device.patch b/0009-libxl-add-support-for-qubes-graphic-device.patch
+index b2e2ee3..7c5b11f 100644
+--- a/0009-libxl-add-support-for-qubes-graphic-device.patch
++++ b/0009-libxl-add-support-for-qubes-graphic-device.patch
+@@ -147,7 +147,7 @@ diff --git a/src/conf/schemas/domaincommon.rng b/src/conf/schemas/domaincommon.r
+ index e83c91c05b..9c085456a0 100644
+ --- a/src/conf/schemas/domaincommon.rng
+ +++ b/src/conf/schemas/domaincommon.rng
+-@@ -4545,6 +4545,19 @@
++@@ -4545,6 +4545,21 @@
+              <ref name="listenElements"/>
+            </interleave>
+          </group>
+@@ -155,9 +155,11 @@ index e83c91c05b..9c085456a0 100644
+ +          <attribute name="type">
+ +            <value>qubes</value>
+ +          </attribute>
+-+          <attribute name="domain">
+-+            <text/>
+-+          </attribute>
+++          <optional>
+++            <attribute name="domain">
+++              <text/>
+++            </attribute>
+++          </optional>
+ +          <optional>
+ +            <attribute name="log_level">
+ +              <data type="integer"/>
+-- 
+2.43.0
+

@@ -1,0 +1,54 @@
+From 49333478269791fc581d4af75019e484896777f6 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:27:52 +0000
+Subject: [PATCH 01/18] hw/display/vga: fix panning_buf OOB after text/graphics
+ switch
+
+Backport of upstream QEMU commit 95687639e647 (CVE-2026-17516, in
+v11.1.0, stable-10.0 v10.0.13, stable-11.0 v11.0.4; not in any 9.0.x
+release) to the Qubes OS R4.3 stubdomain QEMU 9.0.2.
+
+last_width/last_height are shared by the text renderer (characters) and
+the graphics renderer (pixels), and panning_buf was only reallocated when
+the graphics geometry cache changed.  A guest can switch graphics (8 px
+wide) -> text (256 chars) -> graphics (256 px) so that the cache looks
+unchanged and vga_draw_line4() writes a 256-pixel scanline into a buffer
+sized for 8 pixels on every display refresh.  Reallocate panning_buf on
+every vga_draw_graphic() call, as upstream does.
+
+std VGA is the default video device of every Qubes HVM and the Qubes GUI
+agent refreshes it every 30 ms, so any HVM guest can trigger this heap
+overflow inside its own stubdomain QEMU.
+
+Fixes: 973a724eb006 ("vga: implement horizontal pel panning in graphics modes")
+Upstream: 95687639e647ec917226e6d3a6713a2b373e1ffe
+Original-author: Warisjeet Singh <sinxx198@gmail.com>
+Original-author: Marc-Andre Lureau <marcandre.lureau@redhat.com>
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/display/vga.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/hw/display/vga.c b/hw/display/vga.c
+index 02c185c..bb054ac 100644
+--- a/hw/display/vga.c
++++ b/hw/display/vga.c
+@@ -1633,11 +1633,12 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
+         s->last_line_offset = s->params.line_offset;
+         s->last_depth = depth;
+         s->last_byteswap = byteswap;
+-        /* 16 extra pixels are needed for double-width planar modes.  */
+-        s->panning_buf = g_realloc(s->panning_buf,
+-                                   (disp_width + 16) * sizeof(uint32_t));
+         full_update = 1;
+     }
++
++    /* 16 extra pixels are needed for double-width planar modes. */
++    s->panning_buf = g_realloc(s->panning_buf,
++                               (disp_width + 16) * sizeof(uint32_t));
+     if (surface_data(surface) != s->vram_ptr + (s->params.start_addr * 4)
+         && is_buffer_shared(surface)) {
+         /* base address changed (page flip) -> shared display surfaces
+-- 
+2.43.0
+

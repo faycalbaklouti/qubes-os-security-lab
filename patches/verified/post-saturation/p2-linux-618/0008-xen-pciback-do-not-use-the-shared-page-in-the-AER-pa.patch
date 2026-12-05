@@ -1,0 +1,395 @@
+From 67b3a58d20dfaa86c368929f3d5b584e4aa56b93 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:58:40 +0000
+Subject: [PATCH 08/13] xen-pciback: do not use the shared page in the AER path
+ after disconnect
+
+The PCIe AER callbacks in pci_stub.c talk to pcifront through the shared
+page pdev->sh_info: common_process() writes the request, sets
+_XEN_PCIB_active, and then waits up to 300 seconds for the frontend to
+clear that bit, re-reading sh_info->flags whenever it is woken and after
+the timeout, and finally reads the result from sh_info->aer_op. The
+callbacks themselves test pdev->sh_info and its _XEN_PCIB_AERHANDLER bit
+before calling common_process(). All of this happens under pcistub_sem
+only.
+
+xen_pcibk_disconnect() unmaps the shared page under pdev->dev_lock
+whenever the frontend switches to Closing or Closed, without taking
+pcistub_sem. A frontend that does not answer an AER request and closes
+the device instead therefore makes the backend read and write a page
+that is no longer mapped (clear_bit() and the aer_op->err store hit
+whatever was mapped at that vmalloc address in the meantime), and the
+unlocked checks in the callbacks can dereference a NULL sh_info. The
+same sequence happens without any malice when a guest is shut down while
+error recovery for one of its devices is in progress.
+
+Add a per-device spinlock, aer_lock. xen_pcibk_disconnect() clears
+pdev->evtchn_irq and pdev->sh_info under it before it unbinds the event
+channel and unmaps the page, and then wakes the AER wait queue;
+xen_pcibk_do_attach() sets them under the lock as well. The AER code
+uses both with the lock held only. After sleeping, and in the wait
+condition itself, it first compares pdev->sh_info with the pointer it
+started with and gives up when the frontend is gone. Such a request
+returns PCI_ERS_RESULT_NONE, which the callers already treat as "no
+answer". xen_pcibk_get_pcifront_dev() takes a mutex and is therefore
+called before the lock is taken.
+
+While at it, clear _PCIB_op_pending on every exit path: a request that
+timed out left it set for good, and with it set the interrupt handler
+does not send the late EOI for an event that carries no request.
+
+pcistub_sem and dev_lock are both taken outside aer_lock, and no other
+lock of the driver is taken with aer_lock held.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/xen-pciback/pci_stub.c | 116 +++++++++++++++++++++++------
+ drivers/xen/xen-pciback/pciback.h  |   7 ++
+ drivers/xen/xen-pciback/xenbus.c   |  33 ++++++--
+ 3 files changed, 125 insertions(+), 31 deletions(-)
+
+diff --git a/drivers/xen/xen-pciback/pci_stub.c b/drivers/xen/xen-pciback/pci_stub.c
+index 1f36c4718..0719436cf 100644
+--- a/drivers/xen/xen-pciback/pci_stub.c
++++ b/drivers/xen/xen-pciback/pci_stub.c
+@@ -736,6 +736,48 @@ static void kill_domain_by_device(struct pcistub_device *psdev)
+ 	}
+ }
+ 
++/*
++ * The frontend can disconnect at any time. xen_pcibk_disconnect() then unbinds
++ * the event channel and unmaps the shared page, after it has cleared
++ * pdev->evtchn_irq and pdev->sh_info under aer_lock. The AER code therefore
++ * uses them with that lock held only, and never keeps the page across a sleep
++ * without checking that pdev->sh_info still points to it.
++ */
++enum pcistub_aer_frontend {
++	AER_FRONTEND_NONE,	/* not connected */
++	AER_FRONTEND_NO_HANDLER,
++	AER_FRONTEND_HANDLER,
++};
++
++static enum pcistub_aer_frontend
++pcistub_aer_frontend(struct xen_pcibk_device *pdev)
++{
++	enum pcistub_aer_frontend ret = AER_FRONTEND_NONE;
++
++	spin_lock(&pdev->aer_lock);
++	if (pdev->sh_info)
++		ret = test_bit(_XEN_PCIB_AERHANDLER,
++			       (unsigned long *)&pdev->sh_info->flags) ?
++			AER_FRONTEND_HANDLER : AER_FRONTEND_NO_HANDLER;
++	spin_unlock(&pdev->aer_lock);
++
++	return ret;
++}
++
++/* The frontend has answered the AER request, or it is gone. */
++static bool pcistub_aer_done(struct xen_pcibk_device *pdev,
++			     struct xen_pci_sharedinfo *sh_info)
++{
++	bool done;
++
++	spin_lock(&pdev->aer_lock);
++	done = pdev->sh_info != sh_info ||
++	       !test_bit(_XEN_PCIB_active, (unsigned long *)&sh_info->flags);
++	spin_unlock(&pdev->aer_lock);
++
++	return done;
++}
++
+ /* For each aer recovery step error_detected, mmio_enabled, etc, front_end and
+  * backend need to have cooperation. In xen_pcibk, those steps will do similar
+  * jobs: send service request and waiting for front_end response.
+@@ -747,25 +789,38 @@ static pci_ers_result_t common_process(struct pcistub_device *psdev,
+ 	pci_ers_result_t res = result;
+ 	struct xen_pcie_aer_op *aer_op;
+ 	struct xen_pcibk_device *pdev = psdev->pdev;
+-	struct xen_pci_sharedinfo *sh_info = pdev->sh_info;
++	struct xen_pci_sharedinfo *sh_info;
++	unsigned int domain, bus, devfn;
+ 	int ret;
+ 
+-	/*with PV AER drivers*/
+-	aer_op = &(sh_info->aer_op);
+-	aer_op->cmd = aer_cmd ;
+-	/*useful for error_detected callback*/
+-	aer_op->err = state;
+ 	/*pcifront_end BDF*/
+ 	ret = xen_pcibk_get_pcifront_dev(psdev->dev, psdev->pdev,
+-		&aer_op->domain, &aer_op->bus, &aer_op->devfn);
++		&domain, &bus, &devfn);
+ 	if (!ret) {
+ 		dev_err(&psdev->dev->dev, "failed to get pcifront device\n");
+ 		return PCI_ERS_RESULT_NONE;
+ 	}
++
++	spin_lock(&pdev->aer_lock);
++	sh_info = pdev->sh_info;
++	if (!sh_info) {
++		/* The frontend disconnected in the meantime. */
++		spin_unlock(&pdev->aer_lock);
++		return PCI_ERS_RESULT_NONE;
++	}
++
++	/*with PV AER drivers*/
++	aer_op = &(sh_info->aer_op);
++	aer_op->cmd = aer_cmd;
++	/*useful for error_detected callback*/
++	aer_op->err = state;
++	aer_op->domain = domain;
++	aer_op->bus = bus;
++	aer_op->devfn = devfn;
+ 	wmb();
+ 
+ 	dev_dbg(&psdev->dev->dev, "aer_op %x dom %x bus %x devfn %x\n",
+-			aer_cmd, aer_op->domain, aer_op->bus, aer_op->devfn);
++			aer_cmd, domain, bus, devfn);
+ 	/*local flag to mark there's aer request, xen_pcibk callback will use
+ 	* this flag to judge whether we need to check pci-front give aer
+ 	* service ack signal
+@@ -783,15 +838,25 @@ static pci_ers_result_t common_process(struct pcistub_device *psdev,
+ 
+ 	/* Enable IRQ to signal "request done". */
+ 	xen_pcibk_lateeoi(pdev, 0);
++	spin_unlock(&pdev->aer_lock);
+ 
+ 	ret = wait_event_timeout(xen_pcibk_aer_wait_queue,
+-				 !(test_bit(_XEN_PCIB_active, (unsigned long *)
+-				 &sh_info->flags)), 300*HZ);
++				 pcistub_aer_done(pdev, sh_info), 300*HZ);
++
++	spin_lock(&pdev->aer_lock);
++	/* The request is over, whatever its outcome. */
++	clear_bit(_PCIB_op_pending, (unsigned long *)&pdev->flags);
+ 
+ 	/* Enable IRQ for pcifront request if not already active. */
+ 	if (!test_bit(_PDEVF_op_active, &pdev->flags))
+ 		xen_pcibk_lateeoi(pdev, 0);
+ 
++	if (pdev->sh_info != sh_info) {
++		/* The frontend disconnected instead of answering. */
++		spin_unlock(&pdev->aer_lock);
++		return PCI_ERS_RESULT_NONE;
++	}
++
+ 	if (!ret) {
+ 		if (test_bit(_XEN_PCIB_active,
+ 			(unsigned long *)&sh_info->flags)) {
+@@ -800,12 +865,13 @@ static pci_ers_result_t common_process(struct pcistub_device *psdev,
+ 			clear_bit(_XEN_PCIB_active,
+ 			  (unsigned long *)&sh_info->flags);
+ 			aer_op->err = PCI_ERS_RESULT_NONE;
++			spin_unlock(&pdev->aer_lock);
+ 			return res;
+ 		}
+ 	}
+-	clear_bit(_PCIB_op_pending, (unsigned long *)&pdev->flags);
+ 
+ 	res = (__force pci_ers_result_t)aer_op->err;
++	spin_unlock(&pdev->aer_lock);
+ 	return res;
+ }
+ 
+@@ -819,6 +885,7 @@ static pci_ers_result_t common_process(struct pcistub_device *psdev,
+ static pci_ers_result_t xen_pcibk_slot_reset(struct pci_dev *dev)
+ {
+ 	struct pcistub_device *psdev;
++	enum pcistub_aer_frontend aer_frontend;
+ 	pci_ers_result_t result;
+ 
+ 	result = PCI_ERS_RESULT_RECOVERED;
+@@ -836,15 +903,15 @@ static pci_ers_result_t xen_pcibk_slot_reset(struct pci_dev *dev)
+ 		goto end;
+ 	}
+ 
+-	if (!psdev->pdev->sh_info) {
++	aer_frontend = pcistub_aer_frontend(psdev->pdev);
++	if (aer_frontend == AER_FRONTEND_NONE) {
+ 		dev_err(&dev->dev, "device is not connected or owned"
+ 			" by HVM, kill it\n");
+ 		kill_domain_by_device(psdev);
+ 		goto end;
+ 	}
+ 
+-	if (!test_bit(_XEN_PCIB_AERHANDLER,
+-		(unsigned long *)&psdev->pdev->sh_info->flags)) {
++	if (aer_frontend != AER_FRONTEND_HANDLER) {
+ 		dev_err(&dev->dev,
+ 			"guest with no AER driver should have been killed\n");
+ 		goto end;
+@@ -876,6 +943,7 @@ static pci_ers_result_t xen_pcibk_slot_reset(struct pci_dev *dev)
+ static pci_ers_result_t xen_pcibk_mmio_enabled(struct pci_dev *dev)
+ {
+ 	struct pcistub_device *psdev;
++	enum pcistub_aer_frontend aer_frontend;
+ 	pci_ers_result_t result;
+ 
+ 	result = PCI_ERS_RESULT_RECOVERED;
+@@ -893,15 +961,15 @@ static pci_ers_result_t xen_pcibk_mmio_enabled(struct pci_dev *dev)
+ 		goto end;
+ 	}
+ 
+-	if (!psdev->pdev->sh_info) {
++	aer_frontend = pcistub_aer_frontend(psdev->pdev);
++	if (aer_frontend == AER_FRONTEND_NONE) {
+ 		dev_err(&dev->dev, "device is not connected or owned"
+ 			" by HVM, kill it\n");
+ 		kill_domain_by_device(psdev);
+ 		goto end;
+ 	}
+ 
+-	if (!test_bit(_XEN_PCIB_AERHANDLER,
+-		(unsigned long *)&psdev->pdev->sh_info->flags)) {
++	if (aer_frontend != AER_FRONTEND_HANDLER) {
+ 		dev_err(&dev->dev,
+ 			"guest with no AER driver should have been killed\n");
+ 		goto end;
+@@ -933,6 +1001,7 @@ static pci_ers_result_t xen_pcibk_error_detected(struct pci_dev *dev,
+ 	pci_channel_state_t error)
+ {
+ 	struct pcistub_device *psdev;
++	enum pcistub_aer_frontend aer_frontend;
+ 	pci_ers_result_t result;
+ 
+ 	result = PCI_ERS_RESULT_CAN_RECOVER;
+@@ -950,7 +1019,8 @@ static pci_ers_result_t xen_pcibk_error_detected(struct pci_dev *dev,
+ 		goto end;
+ 	}
+ 
+-	if (!psdev->pdev->sh_info) {
++	aer_frontend = pcistub_aer_frontend(psdev->pdev);
++	if (aer_frontend == AER_FRONTEND_NONE) {
+ 		dev_err(&dev->dev, "device is not connected or owned"
+ 			" by HVM, kill it\n");
+ 		kill_domain_by_device(psdev);
+@@ -958,8 +1028,7 @@ static pci_ers_result_t xen_pcibk_error_detected(struct pci_dev *dev,
+ 	}
+ 
+ 	/*Guest owns the device yet no aer handler regiested, kill guest*/
+-	if (!test_bit(_XEN_PCIB_AERHANDLER,
+-		(unsigned long *)&psdev->pdev->sh_info->flags)) {
++	if (aer_frontend != AER_FRONTEND_HANDLER) {
+ 		dev_dbg(&dev->dev, "guest may have no aer driver, kill it\n");
+ 		kill_domain_by_device(psdev);
+ 		goto end;
+@@ -988,6 +1057,7 @@ static pci_ers_result_t xen_pcibk_error_detected(struct pci_dev *dev,
+ static void xen_pcibk_error_resume(struct pci_dev *dev)
+ {
+ 	struct pcistub_device *psdev;
++	enum pcistub_aer_frontend aer_frontend;
+ 
+ 	dev_dbg(&dev->dev, "xen_pcibk_error_resume(bus:%x,devfn:%x)\n",
+ 		dev->bus->number, dev->devfn);
+@@ -1003,15 +1073,15 @@ static void xen_pcibk_error_resume(struct pci_dev *dev)
+ 		goto end;
+ 	}
+ 
+-	if (!psdev->pdev->sh_info) {
++	aer_frontend = pcistub_aer_frontend(psdev->pdev);
++	if (aer_frontend == AER_FRONTEND_NONE) {
+ 		dev_err(&dev->dev, "device is not connected or owned"
+ 			" by HVM, kill it\n");
+ 		kill_domain_by_device(psdev);
+ 		goto end;
+ 	}
+ 
+-	if (!test_bit(_XEN_PCIB_AERHANDLER,
+-		(unsigned long *)&psdev->pdev->sh_info->flags)) {
++	if (aer_frontend != AER_FRONTEND_HANDLER) {
+ 		dev_err(&dev->dev,
+ 			"guest with no AER driver should have been killed\n");
+ 		kill_domain_by_device(psdev);
+diff --git a/drivers/xen/xen-pciback/pciback.h b/drivers/xen/xen-pciback/pciback.h
+index 49959e3fc..c52e0f1b9 100644
+--- a/drivers/xen/xen-pciback/pciback.h
++++ b/drivers/xen/xen-pciback/pciback.h
+@@ -36,6 +36,13 @@ struct pci_dev_entry {
+ struct xen_pcibk_device {
+ 	void *pci_dev_data;
+ 	struct mutex dev_lock;
++	/*
++	 * Held by the AER code in pci_stub.c while it uses sh_info and
++	 * evtchn_irq, which it does without dev_lock. xen_pcibk_disconnect()
++	 * clears both under this lock before it unbinds the event channel
++	 * and unmaps the page.
++	 */
++	spinlock_t aer_lock;
+ 	struct xenbus_device *xdev;
+ 	struct xenbus_watch be_watch;
+ 	u8 be_watching;
+diff --git a/drivers/xen/xen-pciback/xenbus.c b/drivers/xen/xen-pciback/xenbus.c
+index 6268ecef4..4583c4c60 100644
+--- a/drivers/xen/xen-pciback/xenbus.c
++++ b/drivers/xen/xen-pciback/xenbus.c
+@@ -46,6 +46,7 @@ static struct xen_pcibk_device *alloc_pdev(struct xenbus_device *xdev)
+ 	pdev->xdev = xdev;
+ 
+ 	mutex_init(&pdev->dev_lock);
++	spin_lock_init(&pdev->aer_lock);
+ 
+ 	pdev->sh_info = NULL;
+ 	pdev->evtchn_irq = INVALID_EVTCHN_IRQ;
+@@ -66,6 +67,9 @@ static struct xen_pcibk_device *alloc_pdev(struct xenbus_device *xdev)
+ 
+ static void xen_pcibk_disconnect(struct xen_pcibk_device *pdev)
+ {
++	struct xen_pci_sharedinfo *sh_info;
++	int irq;
++
+ 	mutex_lock(&pdev->dev_lock);
+ 	set_bit(_PDEVF_disconnecting, &pdev->flags);
+ 	smp_mb__after_atomic();
+@@ -78,15 +82,24 @@ static void xen_pcibk_disconnect(struct xen_pcibk_device *pdev)
+ 	 * before unbinding the IRQ or releasing the shared memory */
+ 	flush_work(&pdev->op_work);
+ 
+-	if (pdev->evtchn_irq != INVALID_EVTCHN_IRQ) {
+-		unbind_from_irqhandler(pdev->evtchn_irq, pdev);
+-		pdev->evtchn_irq = INVALID_EVTCHN_IRQ;
+-	}
++	/*
++	 * The AER code in pci_stub.c uses evtchn_irq and sh_info under
++	 * aer_lock. Take both away from it before they become invalid, and
++	 * wake a request that is still waiting for the frontend.
++	 */
++	spin_lock(&pdev->aer_lock);
++	irq = pdev->evtchn_irq;
++	pdev->evtchn_irq = INVALID_EVTCHN_IRQ;
++	sh_info = pdev->sh_info;
++	pdev->sh_info = NULL;
++	spin_unlock(&pdev->aer_lock);
++	wake_up(&xen_pcibk_aer_wait_queue);
+ 
+-	if (pdev->sh_info != NULL) {
+-		xenbus_unmap_ring_vfree(pdev->xdev, pdev->sh_info);
+-		pdev->sh_info = NULL;
+-	}
++	if (irq != INVALID_EVTCHN_IRQ)
++		unbind_from_irqhandler(irq, pdev);
++
++	if (sh_info != NULL)
++		xenbus_unmap_ring_vfree(pdev->xdev, sh_info);
+ 	mutex_unlock(&pdev->dev_lock);
+ }
+ 
+@@ -126,7 +139,9 @@ static int xen_pcibk_do_attach(struct xen_pcibk_device *pdev, int gnt_ref,
+ 		goto out;
+ 	}
+ 
++	spin_lock(&pdev->aer_lock);
+ 	pdev->sh_info = vaddr;
++	spin_unlock(&pdev->aer_lock);
+ 	clear_bit(_PDEVF_disconnecting, &pdev->flags);
+ 
+ 	err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+@@ -137,7 +152,9 @@ static int xen_pcibk_do_attach(struct xen_pcibk_device *pdev, int gnt_ref,
+ 				 "Error binding event channel to IRQ");
+ 		goto out;
+ 	}
++	spin_lock(&pdev->aer_lock);
+ 	pdev->evtchn_irq = err;
++	spin_unlock(&pdev->aer_lock);
+ 	err = 0;
+ 
+ 	dev_dbg(&pdev->xdev->dev, "Attached!\n");

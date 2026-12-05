@@ -1,0 +1,78 @@
+From 67a95b451b2e4082189b0d97403dd55fb3ebd163 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:42:51 +0000
+Subject: [PATCH 06/18] unlzma: reject match distances reaching beyond the
+ start of the output
+
+Only a freshly decoded match distance is checked against the dictionary
+size and the amount of output produced so far.  The repeated-match paths
+(short rep, long rep0, rep1...rep3) and the "literal after match" path
+use cst->rep0...rep3 unchecked.  All four start out as 1, so a stream
+whose first symbol is a repeated match makes peek_old_byte() look one
+byte before the first output byte:
+
+ - with a caller supplied output buffer this reads buffer[-1];
+ - in flush mode the wrapped around index is "corrected" by adding
+   dict_size until it is below dict_size, but the buffer only has
+   MIN(dst_size, dict_size) bytes, so for dst_size < dict_size the read
+   is up to dict_size bytes past the allocation.  The byte is then
+   copied into the decompressed output.
+
+The same happens later in a stream whenever a rep distance is larger
+than the number of bytes output so far.
+
+Validate the distance in the two places old output is looked at.
+
+Found with libFuzzer (ASan SEGV in peek_old_byte()).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/unlzma.c | 18 +++++++++++++++++-
+ 1 file changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/xen/common/unlzma.c b/xen/common/unlzma.c
+index 5635942..9ad6407 100644
+--- a/xen/common/unlzma.c
++++ b/xen/common/unlzma.c
+@@ -289,6 +289,16 @@ static inline size_t __init get_pos(struct writer *wr)
+ 		wr->global_pos + wr->buffer_pos;
+ }
+ 
++/*
++ * A match distance may neither exceed the dictionary size nor reach back
++ * beyond the start of the output.  Distances failing this would make
++ * peek_old_byte() index outside of the output / dictionary buffer.
++ */
++static inline int __init dist_ok(struct writer *wr, uint32_t offs)
++{
++	return offs <= wr->header->dict_size && offs <= get_pos(wr);
++}
++
+ static inline uint8_t __init peek_old_byte(struct writer *wr,
+ 					   uint32_t offs)
+ {
+@@ -323,6 +333,8 @@ static inline int __init write_byte(struct writer *wr, uint8_t byte)
+ 
+ static inline int __init copy_byte(struct writer *wr, uint32_t offs)
+ {
++	if (!dist_ok(wr, offs))
++		return -1;
+ 	return write_byte(wr, peek_old_byte(wr, offs));
+ }
+ 
+@@ -351,7 +363,11 @@ static inline int __init process_bit0(struct writer *wr, struct rc *rc,
+ 		);
+ 
+ 	if (cst->state >= LZMA_NUM_LIT_STATES) {
+-		int match_byte = peek_old_byte(wr, cst->rep0);
++		int match_byte;
++
++		if (!dist_ok(wr, cst->rep0))
++			return -1;
++		match_byte = peek_old_byte(wr, cst->rep0);
+ 		do {
+ 			int bit;
+ 			uint16_t *prob_lit;
+-- 
+2.43.0
+

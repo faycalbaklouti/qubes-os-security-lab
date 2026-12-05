@@ -1,0 +1,50 @@
+From b8af6574c669eccd67b73ef6948543b3d2d6a5e4 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:53:38 +0000
+Subject: [PATCH 09/18] bunzip2: fix off-by-one in the selector MTF index check
+
+The group selectors of a block are stored as unary coded positions in a
+move-to-front list holding groupCount entries.  The loop reading the
+position only fails once more than groupCount one bits were seen, so a
+position equal to groupCount is accepted.  mtfSymbol[groupCount] has not
+been written at this point (the array still holds whatever the stack, or
+the previous block, left there), and the byte found there becomes a
+selector.
+
+Selectors index bd->groups[], which has MAX_GROUPS (6) elements.  With a
+selector of up to 255 the symbol decoding loop takes minLen, maxLen,
+limit[], base[] and permute[] from as much as ~300k beyond the end of
+struct bunzip_data.
+
+Reject positions which are not below groupCount.
+
+Found with libFuzzer (non-deterministic ASan heap-buffer-overflow in
+read_bunzip(); MSan: use of uninitialised mtfSymbol[]).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/bunzip2.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/xen/common/bunzip2.c b/xen/common/bunzip2.c
+index db727bf..bbc986d 100644
+--- a/xen/common/bunzip2.c
++++ b/xen/common/bunzip2.c
+@@ -213,9 +213,12 @@ static int __init get_next_block(struct bunzip_data *bd)
+ 	for (i = 0; i < groupCount; i++)
+ 		mtfSymbol[i] = i;
+ 	for (i = 0; i < nSelectors; i++) {
+-		/* Get next value */
++		/*
++		 * Get next value: a unary coded position in mtfSymbol[], of
++		 * which only the first groupCount entries are valid here.
++		 */
+ 		for (j = 0; get_bits(bd, 1); j++)
+-			if (j >= groupCount)
++			if (j + 1 >= groupCount)
+ 				return RETVAL_DATA_ERROR;
+ 		/* Decode MTF to get the next selector */
+ 		uc = mtfSymbol[j];
+-- 
+2.43.0
+

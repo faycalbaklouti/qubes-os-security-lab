@@ -1,7 +1,418 @@
-From 317fcba54e1d17285a15d2ff245fb67cd6a10018 Mon Sep 17 00:00:00 2001
+From 5bad3d229031e96548d1740ba50757d605d82ac0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 12:13:01 +0000
+Subject: [PATCH 1/2] Harden client request handling and key descriptions
+
+- estream_unescape: decode both hex digits of \xHH escapes, so ':'
+  and '\' in UIDs are no longer turned into control bytes.
+- GENKEY: check the curve against the known curve sets before
+  accepting the 'nocomp' flag, so unknown curves are filtered.
+- Wait for the client to read responses (drain) after each command
+  and each passed-through agent data line, so a client that stops
+  reading cannot grow the write buffer without bound.
+- Stop dispatching commands once the connection was closed, so
+  commands pipelined behind a filtered one have no local effects
+  (approval dialog, timestamp update).
+- SETKEYDESC: shorten long UIDs on a UTF-8 character boundary so the
+  escaped line fits MAX_LINE_LENGTH and the fingerprints stay intact,
+  instead of failing every operation on such keys.
+
+Add splitgpg2/test_hardening.py with regression tests for each case.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ splitgpg2/__init__.py       |  58 +++++++--
+ splitgpg2/test_hardening.py | 234 ++++++++++++++++++++++++++++++++++++
+ 2 files changed, 280 insertions(+), 12 deletions(-)
+ create mode 100644 splitgpg2/test_hardening.py
+
+diff --git a/splitgpg2/__init__.py b/splitgpg2/__init__.py
+index 034c85e..58af55f 100755
+--- a/splitgpg2/__init__.py
++++ b/splitgpg2/__init__.py
+@@ -257,6 +257,7 @@ class GpgServer:
+                  'agent_reader',
+                  'agent_writer',
+                  'source_keyring_dir',
++                 'closed',
+                  'log')
+ 
+     def __init__(self, reader: asyncio.StreamReader,
+@@ -290,6 +291,7 @@ class GpgServer:
+ 
+         self.seen_data = False
+         self.config_loaded = False
++        self.closed = False
+ 
+         if debug_log:
+             handler = logging.FileHandler(debug_log)
+@@ -433,7 +435,7 @@ class GpgServer:
+     async def run(self) -> None:
+         await self.connect_agent()
+         try:
+-            while not self.client_reader.at_eof():
++            while not self.closed and not self.client_reader.at_eof():
+                 await self.handle_command()
+         finally:
+             # close connection to the real gpg agent too
+@@ -498,6 +500,7 @@ class GpgServer:
+ 
+     def close(self, reason: str, log_level: int = logging.ERROR) -> None:
+         self.log.log(log_level, '%s; Closing!', reason)
++        self.closed = True
+         # pylint: disable=protected-access
+         cast(Any, self.client_reader)._transport.close()
+         self.client_writer.close()
+@@ -527,6 +530,9 @@ class GpgServer:
+             except KeyError as e:
+                 raise Filtered from e
+             await command(untrusted_args=untrusted_args)
++            # wait for the client to read responses before the next command
++            if not self.closed and not self.client_writer.is_closing():
++                await self.client_writer.drain()
+         except Filtered as e:
+             self.log.exception(e)
+             self.close_on_filtered_error(e)
+@@ -838,12 +844,16 @@ class GpgServer:
+                 subkey_desc = b''
+             assert key is not None, 'no key?'
+ 
+-            desc = b'%s\nFingerprint: %s%s' % (
+-                    (b'UID: ' + key.first_uid.split(b'\n')[0])
+-                    if key.first_uid is not None
+-                    else b'',
+-                    key.fingerprint,
+-                    subkey_desc)
++            fpr_desc = b'\nFingerprint: %s%s' % (key.fingerprint, subkey_desc)
++            uid_desc = b''
++            if key.first_uid is not None:
++                # Keep the escaped SETKEYDESC line within MAX_LINE_LENGTH;
++                # only the UID is shortened, never the fingerprints.
++                max_uid_len = (MAX_LINE_LENGTH - len(b'SETKEYDESC \n') -
++                               len(self.percent_plus_escape(b'UID: ' + fpr_desc)))
++                uid_desc = b'UID: ' + self.truncate_escaped(
++                    key.first_uid.split(b'\n')[0], max_uid_len)
++            desc = uid_desc + fpr_desc
+ 
+         assert self.agent_writer is not None, "no writer?"
+         self.agent_write(b'SETKEYDESC %s\n' % self.percent_plus_escape(desc), self.agent_writer)
+@@ -870,7 +880,7 @@ class GpgServer:
+             char = match.group(1)
+             if char in char_map:
+                 return char_map[char]
+-            return bytes([int(char[1:2], 16)])
++            return bytes([int(char[1:3], 16)])
+ 
+ 
+         return re.sub(rb'\\(\\|n|r|f|v|b|0|x[0-9a-f]{2})', map_back, escaped)
+@@ -888,6 +898,25 @@ class GpgServer:
+             return b'%%%02x' % char
+         return b''.join(esc(c) for c in to_escape)
+ 
++    @classmethod
++    def truncate_escaped(cls, text: bytes, max_len: int) -> bytes:
++        """Truncate text on a UTF-8 character boundary, marking the cut
++        with '...', so that its percent_plus_escape() form is at most
++        max_len bytes long."""
++        if len(cls.percent_plus_escape(text)) <= max_len:
++            return text
++        max_len -= len(b'...')
++        end = used = 0
++        for char in text:
++            used += len(cls.percent_plus_escape(bytes([char])))
++            if used > max_len:
++                break
++            end += 1
++        # do not split a multi-byte UTF-8 sequence
++        while end > 0 and 0x80 <= text[end] <= 0xbf:
++            end -= 1
++        return text[:end] + b'...'
++
+     def update_keygrip_map(self) -> None:
+         out = subprocess.check_output([
+             'gpg', *self.homedir_opts(), '--list-secret-keys', '--with-colons'
+@@ -1118,6 +1147,8 @@ class GpgServer:
+         if untrusted_res in (b'D', b'S'):
+             # passthrough to the client
+             self.client_write(untrusted_line + b'\n')
++            if not self.closed and not self.client_writer.is_closing():
++                await self.client_writer.drain()
+             return True
+         if untrusted_res in (b'OK', b'ERR'):
+             # passthrough to the client and signal command complete
+@@ -1280,17 +1311,20 @@ class GpgServer:
+             sanitize_int(untrusted_bits, 1024, 4096)
+ 
+         def check_curve_flags(untrusted_curve: bytes, untrusted_flags: List['SExpr']) -> None:
+-            if untrusted_flags == [b'nocomp']:
+-                # Always allowed
+-                return
++            allowed_flags: Tuple[bytes, ...]
+             if untrusted_curve in known_eddsa_curves:
+                 allowed_flags = (b'eddsa', b'comp')
+             elif untrusted_curve in known_safeecdh_curves:
+                 allowed_flags = (b'comp', b'djb-tweak')
+             elif untrusted_curve in known_other_curves:
+-                raise ValueError('Invalid flags for non-Edwards curve')
++                allowed_flags = ()
+             else:
+                 raise ValueError('Unknown elliptic curve')
++            if untrusted_flags == [b'nocomp']:
++                # Always allowed for known curves
++                return
++            if not allowed_flags:
++                raise ValueError('Invalid flags for non-Edwards curve')
+             if len(untrusted_flags) > 2:
+                 raise ValueError('Too many flags for Edwards curve')
+             if b'comp' not in untrusted_flags:
+diff --git a/splitgpg2/test_hardening.py b/splitgpg2/test_hardening.py
+new file mode 100644
+index 0000000..0bc0fe0
+--- /dev/null
++++ b/splitgpg2/test_hardening.py
+@@ -0,0 +1,234 @@
++#!/usr/bin/python3
++#
++# Regression tests for input handling hardening in split-gpg2.
++#
++# This program is free software; you can redistribute it and/or modify
++# it under the terms of the GNU General Public License as published by
++# the Free Software Foundation; either version 2 of the License, or
++# (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU Lesser General Public License along
++# with this program; if not, see <http://www.gnu.org/licenses/>.
++
++import logging
++import asyncio  # noqa: ANYIO_OK
++import contextlib
++import typing
++import os
++import socket
++import unittest
++from typing import Any, List
++from unittest import mock
++
++from . import GpgServer, Filtered, KeyInfo, SubKeyInfo, MAX_LINE_LENGTH
++from .stdiostream import StdoutWriterProtocol
++
++
++class RecordingWriter:
++    """Stand-in for the agent StreamWriter that records written data."""
++    def __init__(self) -> None:
++        self.data: List[bytes] = []
++
++    def write(self, data: bytes) -> None:
++        self.data.append(data)
++
++    def close(self) -> None:
++        pass
++
++    async def wait_closed(self) -> None:
++        pass
++
++
++class TC_Hardening(unittest.TestCase):
++    def setUp(self) -> None:
++        super().setUp()
++        self.loop = asyncio.new_event_loop()
++        asyncio.set_event_loop(self.loop)
++        mock.patch.object(GpgServer, 'notify').start()
++        self.addCleanup(mock.patch.stopall)
++        self.addCleanup(self.loop.close)
++
++    def make_server(self, reader: Any = None, writer: Any = None) -> GpgServer:
++        server = GpgServer(reader or mock.Mock(), writer or mock.Mock(), 'testvm')
++        server.config_loaded = True
++        return server
++
++    # estream_unescape() must undo es_write_sanitized() \xHH escapes
++    def test_000_estream_unescape(self) -> None:
++        cases = [
++            (rb'work\x3a ops', b'work: ops'),
++            (rb'back\x5cslash', b'back\\slash'),
++            (rb'a\nb', b'a\nb'),
++            (rb'a\\b', b'a\\b'),
++            (rb'\x7f\x00', b'\x7f\x00'),
++            (rb'plain', b'plain'),
++        ]
++        for escaped, expected in cases:
++            with self.subTest(escaped=escaped):
++                self.assertEqual(GpgServer.estream_unescape(escaped), expected)
++
++    def keygen(self, server: GpgServer, sexp: bytes) -> RecordingWriter:
++        agent_writer = RecordingWriter()
++        server.agent_writer = typing.cast(asyncio.StreamWriter, agent_writer)
++        server.allow_keygen = True
++        self.loop.run_until_complete(server.inquire_command_D_KEYGEN(
++            untrusted_args=GpgServer.escape_D(sexp)))
++        return agent_writer
++
++    # unknown curves must be rejected even with the 'nocomp' flag
++    def test_001_keygen_nocomp_unknown_curve(self) -> None:
++        for curve in (b'notacurve', b'NIST P-999'):
++            with self.subTest(curve=curve):
++                sexp = b'(genkey(ecc(curve %d:%s)(flags nocomp)))' % (
++                    len(curve), curve)
++                with self.assertRaises(Filtered):
++                    self.keygen(self.make_server(), sexp)
++
++    def test_002_keygen_nocomp_known_curve(self) -> None:
++        for curve in (b'NIST P-256', b'Ed25519', b'Curve25519'):
++            with self.subTest(curve=curve):
++                sexp = b'(genkey(ecc(curve %d:%s)(flags nocomp)))' % (
++                    len(curve), curve)
++                agent_writer = self.keygen(self.make_server(), sexp)
++                self.assertEqual(len(agent_writer.data), 1)
++                self.assertIn(b'%d:%s' % (len(curve), curve), agent_writer.data[0])
++
++    # responses to a client that does not read must not grow without bound
++    def test_003_client_write_backpressure(self) -> None:
++        high_water = 16384
++        n_commands = 50000
++        read_fd, write_fd = os.pipe()
++        self.addCleanup(os.close, read_fd)
++        write_pipe = os.fdopen(write_fd, 'wb', buffering=0)
++
++        async def go() -> int:
++            transport, protocol = await self.loop.connect_write_pipe(
++                lambda: StdoutWriterProtocol(self.loop), write_pipe)
++            transport.set_write_buffer_limits(high=high_water)
++            writer = asyncio.StreamWriter(transport, protocol, None, self.loop)
++            server_sock, peer_sock = socket.socketpair()
++            self.addCleanup(peer_sock.close)
++            reader, sock_writer = await asyncio.open_connection(sock=server_sock)
++            reader.feed_data(b'NOP\n' * n_commands)
++            server = self.make_server(reader, writer)
++
++            async def serve() -> None:
++                for _ in range(n_commands):
++                    if writer.is_closing():
++                        break
++                    await server.handle_command()
++
++            task = asyncio.ensure_future(serve())
++            # Run until the server either handled every command or is blocked
++            # waiting for the client to read.
++            # pylint: disable=protected-access
++            while not task.done() and not protocol._drain_waiters:
++                await asyncio.sleep(0)
++            buffered = transport.get_write_buffer_size()
++            task.cancel()
++            with contextlib.suppress(asyncio.CancelledError):
++                await task
++            transport.abort()
++            sock_writer.close()
++            return buffered
++
++        buffered = self.loop.run_until_complete(go())
++        self.assertLessEqual(buffered, high_water + len(b'OK\n'))
++
++    # commands buffered behind a filtered command must not be dispatched
++    def test_004_no_commands_after_filtered(self) -> None:
++        request_timer = mock.patch.object(GpgServer, 'request_timer').start()
++        mock.patch.object(GpgServer, 'connect_agent', mock.AsyncMock()).start()
++        server_sock, client_sock = socket.socketpair()
++        self.addCleanup(client_sock.close)
++
++        async def go() -> bytes:
++            reader, writer = await asyncio.open_connection(sock=server_sock)
++            client_sock.sendall(b'BOGUS\nPKSIGN\nPKDECRYPT\n')
++            server = self.make_server(reader, writer)
++            await asyncio.wait_for(server.run(), 10)
++            return client_sock.recv(4096)
++
++        response = self.loop.run_until_complete(go())
++        self.assertEqual(response, b'ERR 67109888 Command filtered by split-gpg2.\n')
++        request_timer.assert_not_called()
++
++    def setkeydesc(self, uid: bytes, subkey: bool) -> bytes:
++        key = KeyInfo(b'scESC')
++        key.fingerprint = b'0123456789ABCDEF0123456789ABCDEF01234567'
++        key.keygrip = b'A' * 40
++        key.first_uid = uid
++        keygrip_map: typing.Dict[bytes, typing.Union[KeyInfo, SubKeyInfo]] = {key.keygrip: key}
++        if subkey:
++            sub = SubKeyInfo(b'e', key)
++            sub.fingerprint = b'89ABCDEF0123456789ABCDEF0123456789ABCDEF'
++            sub.keygrip = b'B' * 40
++            keygrip_map[sub.keygrip] = sub
++        server = self.make_server()
++        server.keygrip_map = keygrip_map
++        agent_writer = RecordingWriter()
++        server.agent_writer = typing.cast(asyncio.StreamWriter, agent_writer)
++        agent_reader = asyncio.StreamReader()
++        agent_reader.feed_data(b'OK\n')
++        server.agent_reader = agent_reader
++        self.loop.run_until_complete(
++            server.setkeydesc(b'B' * 40 if subkey else b'A' * 40))
++        self.assertEqual(len(agent_writer.data), 1)
++        return agent_writer.data[0]
++
++    @staticmethod
++    def percent_plus_unescape(escaped: bytes) -> bytes:
++        parts = escaped.replace(b'+', b' ').split(b'%')
++        return parts[0] + b''.join(
++            bytes([int(p[:2], 16)]) + p[2:] for p in parts[1:])
++
++    # long or non-ASCII UIDs must not make SETKEYDESC exceed the line limit
++    def test_005_setkeydesc_long_uid(self) -> None:
++        euro = '\u20ac'.encode()  # 3-byte UTF-8 sequence
++        for uid_len in (0, 300, 310, 2048):
++            for subkey in (False, True):
++                with self.subTest(uid_len=uid_len, subkey=subkey):
++                    uid = (b'\xc3\xa9' + euro) * (uid_len // 5) + b'x' * (uid_len % 5)
++                    line = self.setkeydesc(uid, subkey)
++                    self.assertTrue(line.startswith(b'SETKEYDESC '))
++                    self.assertTrue(line.endswith(b'\n'))
++                    self.assertLessEqual(len(line), MAX_LINE_LENGTH)
++                    desc = self.percent_plus_unescape(line[len(b'SETKEYDESC '):-1])
++                    first, fpr = desc.split(b'\n', 1)
++                    self.assertTrue(fpr.startswith(
++                        b'Fingerprint: 0123456789ABCDEF0123456789ABCDEF01234567'))
++                    if subkey:
++                        self.assertTrue(fpr.endswith(
++                            b'\nSubkey Fingerprint: 89ABCDEF0123456789ABCDEF0123456789ABCDEF'))
++                    # truncated on a character boundary
++                    first.decode('utf-8')
++                    self.assertTrue(first.startswith(b'UID: '))
++                    if len(first) - len(b'UID: ') < len(uid):
++                        self.assertTrue(first.endswith(b'...'))
++
++    def test_006_clean_bye_does_not_raise_on_drain(self) -> None:
++        mock.patch.object(GpgServer, 'connect_agent', mock.AsyncMock()).start()
++        server_sock, client_sock = socket.socketpair()
++        self.addCleanup(client_sock.close)
++
++        async def go() -> tuple[bytes, int]:
++            reader, writer = await asyncio.open_connection(sock=server_sock)
++            client_sock.sendall(b'BYE\n')
++            server = self.make_server(reader, writer)
++            server.agent_writer = typing.cast(asyncio.StreamWriter, RecordingWriter())
++            agent_reader = asyncio.StreamReader()
++            agent_reader.feed_data(b'OK closing connection\n')
++            server.agent_reader = agent_reader
++            with mock.patch.object(GpgServer, 'close', autospec=True, side_effect=GpgServer.close) as close_spy:
++                with self.assertNoLogs(server.log, level=logging.ERROR):
++                    await asyncio.wait_for(server.run(), 5)
++                return client_sock.recv(4096), close_spy.call_count
++
++        response, close_calls = self.loop.run_until_complete(go())
++        self.assertEqual(response, b'OK closing connection\n')
++        self.assertEqual(close_calls, 1)
+-- 
+2.43.0
+
+
+From 6b01d6654bf20bc7c0b272a01185eed9e4499e9f Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Fri, 4 Dec 2026 14:54:18 +0000
-Subject: [PATCH] Harden Assuan SETKEY/SIGKEY error handling, sexpr
+Subject: [PATCH 2/2] Harden Assuan SETKEY/SIGKEY error handling, sexpr
  recursion/chunking, and subkey pipe I/O
 
 - Skip setkeydesc() when gpg-agent replies with ERR to SIGKEY or SETKEY so

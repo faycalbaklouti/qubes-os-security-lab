@@ -1,0 +1,1966 @@
+From 990a6d11b943a467b89a637c2df7b3112b87ef4e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:04:55 +0000
+Subject: [PATCH 01/12] tar2qfile: exit with an error when a memory allocation
+ fails
+
+When an allocation in ustar_rd() failed, tar_file_processor() did not
+handle MEMORY_ALLOC_FAILED: it read the rest of the archive without
+converting it and tar2qfile exited with status 0, so the caller saw a
+successful exit although part of the archive was not sent. Report the
+failure with gui_fatal(), which exits with status 1.
+
+On that error path also free the path buffers, keep the old pointers
+when realloc() fails, and count a directory in n_dirs only after its
+copy was stored.
+
+Add a sanitizer-built test harness (make -C qubes-rpc/tests check) that
+fails every allocation in turn and checks for exit status 1 and for
+leaked blocks.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/tar2qfile.c            |  35 ++-
+ qubes-rpc/tests/.gitignore       |   1 +
+ qubes-rpc/tests/Makefile         |  20 ++
+ qubes-rpc/tests/test-tar2qfile.c | 394 +++++++++++++++++++++++++++++++
+ 4 files changed, 437 insertions(+), 13 deletions(-)
+ create mode 100644 qubes-rpc/tests/.gitignore
+ create mode 100644 qubes-rpc/tests/Makefile
+ create mode 100644 qubes-rpc/tests/test-tar2qfile.c
+
+diff --git a/qubes-rpc/tar2qfile.c b/qubes-rpc/tar2qfile.c
+index 2c95b641..a6e375ef 100644
+--- a/qubes-rpc/tar2qfile.c
++++ b/qubes-rpc/tar2qfile.c
+@@ -719,14 +719,15 @@ ustar_rd (int fd, struct file_header * untrusted_hdr, char *buf, struct stat * s
+ 		if (path == NULL) {
+ 			path = malloc(sizeof (char) * (len_last_token+1));
+ 			if (path == NULL)
+-				return MEMORY_ALLOC_FAILED;
++				goto alloc_failed;
+ 			path = memcpy(path, last_token, len_last_token);
+ 			path[len_last_token] = '\0';
+ 		} else {
+ 			pathsize = strlen(path);
+-			path = realloc(path, sizeof (char) * (pathsize+1+len_last_token+1));
+-			if (path == NULL)
+-				return MEMORY_ALLOC_FAILED;
++			char *new_path = realloc(path, sizeof (char) * (pathsize+1+len_last_token+1));
++			if (new_path == NULL)
++				goto alloc_failed;
++			path = new_path;
+ 			path[pathsize] = '/';
+ 
+ 			memcpy(path+pathsize+1, last_token, len_last_token);
+@@ -759,17 +760,20 @@ ustar_rd (int fd, struct file_header * untrusted_hdr, char *buf, struct stat * s
+ 			fprintf(stderr,"Inserting %s into register\n",path);
+ #endif
+ 			size_t new_alloc_size;
+-			if (n_dirs >= INT_MAX || __builtin_mul_overflow(sizeof(char *), ++n_dirs, &new_alloc_size))
++			char **new_dirs;
++			if (n_dirs >= INT_MAX || __builtin_mul_overflow(sizeof(char *), (size_t)n_dirs + 1, &new_alloc_size))
+ 				gui_fatal("Too many directories already sent");
+-			dirs_headers_sent = realloc(dirs_headers_sent, new_alloc_size);
+-			if (dirs_headers_sent == NULL)
+-				return MEMORY_ALLOC_FAILED;
++			new_dirs = realloc(dirs_headers_sent, new_alloc_size);
++			if (new_dirs == NULL)
++				goto alloc_failed;
++			dirs_headers_sent = new_dirs;
+ 			size_t len = strlen(path) + 1;
+-			dirs_headers_sent[n_dirs-1] = malloc(len);
+-			if (dirs_headers_sent[n_dirs-1] == NULL)
+-				return MEMORY_ALLOC_FAILED;
++			dirs_headers_sent[n_dirs] = malloc(len);
++			if (dirs_headers_sent[n_dirs] == NULL)
++				goto alloc_failed;
+ 
+-			memcpy(dirs_headers_sent[n_dirs-1], path, len);
++			memcpy(dirs_headers_sent[n_dirs], path, len);
++			n_dirs++;
+ 
+                         // Initialize the qfile headers for the current directory path
+ 			dir_header.namelen = (uint32_t)len;
+@@ -837,7 +841,10 @@ ustar_rd (int fd, struct file_header * untrusted_hdr, char *buf, struct stat * s
+ 	// Resync trailing headers in order to find next file chunck in the tar file
+ 	return NEED_SYNC_TRAIL;
+ 
+-	break;
++alloc_failed:
++	free(path);
++	free(dirbuf);
++	return MEMORY_ALLOC_FAILED;
+     case EXTHEADERTYPE:
+ #ifdef DEBUG
+ 	fprintf(stderr,"Extended HEADER encountered\n");
+@@ -895,6 +902,8 @@ void tar_file_processor(int fd, struct filters *filters)
+ #ifdef DEBUG
+ 			fprintf(stderr,"Return %d\n", current);
+ #endif
++			if (current == MEMORY_ALLOC_FAILED)
++				gui_fatal("Memory allocation failed");
+ 		}
+ 		if (current==NEED_SKIP || current==NEED_SKIP_FILE) {
+ 			if (current==NEED_SKIP_FILE &&
+diff --git a/qubes-rpc/tests/.gitignore b/qubes-rpc/tests/.gitignore
+new file mode 100644
+index 00000000..2acfcf9c
+--- /dev/null
++++ b/qubes-rpc/tests/.gitignore
+@@ -0,0 +1 @@
++test-tar2qfile
+diff --git a/qubes-rpc/tests/Makefile b/qubes-rpc/tests/Makefile
+new file mode 100644
+index 00000000..5079014b
+--- /dev/null
++++ b/qubes-rpc/tests/Makefile
+@@ -0,0 +1,20 @@
++# Regression tests for qubes-rpc C programs, built with sanitizers.
++# Usage: make -C qubes-rpc/tests check
++
++SANITIZE ?= -fsanitize=address,undefined -fno-sanitize-recover=all
++CPPFLAGS += -I..
++CFLAGS := -g -O1 -Wall -Wextra -Werror $(SANITIZE) $(CFLAGS)
++LDFLAGS := $(SANITIZE) $(LDFLAGS)
++
++TESTS := test-tar2qfile
++
++.PHONY: check clean
++
++check: $(TESTS)
++	set -e; for t in $(TESTS); do ./$$t; done
++
++test-tar2qfile: test-tar2qfile.c ../tar2qfile.c
++	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $<
++
++clean:
++	-$(RM) -- $(TESTS)
+diff --git a/qubes-rpc/tests/test-tar2qfile.c b/qubes-rpc/tests/test-tar2qfile.c
+new file mode 100644
+index 00000000..c5c6b2c4
+--- /dev/null
++++ b/qubes-rpc/tests/test-tar2qfile.c
+@@ -0,0 +1,394 @@
++/*
++ * Regression tests for tar2qfile error handling.
++ *
++ * tar2qfile.c is compiled into this harness with the qfile packing library
++ * replaced by stubs: write_headers() records the emitted names, so the tests
++ * check exactly what would be sent to the receiver without a qrexec peer.
++ * Allocations made by tar2qfile.c go through counting wrappers that can fail
++ * the N-th call and detect blocks that became unreachable.
++ *
++ * Covered:
++ *  - an allocation failure terminates with an error instead of silently
++ *    dropping the rest of the archive and exiting 0;
++ *  - no memory is leaked when an allocation fails while sending directories.
++ */
++#define _GNU_SOURCE
++#include <assert.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <limits.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <sys/time.h>
++#include <sys/types.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++#define EXIT_LEAK 42
++
++static long alloc_calls;
++static long fail_alloc_at; /* 0 = never fail */
++static long live_blocks;
++static void *main_calloc_block; /* filters_matches, owned by main() */
++
++static int inject_failure(void)
++{
++    return ++alloc_calls == fail_alloc_at;
++}
++
++static void *test_malloc(size_t size)
++{
++    void *p;
++
++    if (inject_failure())
++        return NULL;
++    p = malloc(size);
++    if (p)
++        live_blocks++;
++    return p;
++}
++
++static void *test_calloc(size_t nmemb, size_t size)
++{
++    void *p;
++
++    if (inject_failure())
++        return NULL;
++    p = calloc(nmemb, size);
++    if (p) {
++        live_blocks++;
++        main_calloc_block = p;
++    }
++    return p;
++}
++
++static void *test_realloc(void *old, size_t size)
++{
++    void *p;
++
++    if (inject_failure())
++        return NULL;
++    p = realloc(old, size);
++    if (p && !old)
++        live_blocks++;
++    return p;
++}
++
++static void test_free(void *p)
++{
++    if (p)
++        live_blocks--;
++    free(p);
++}
++
++#define malloc test_malloc
++#define calloc test_calloc
++#define realloc test_realloc
++#define free test_free
++#define main tar2qfile_main
++#include "../tar2qfile.c"
++#undef main
++#undef free
++#undef realloc
++#undef calloc
++#undef malloc
++
++/* ASan/UBSan must not reuse exit code 1, which is what gui_fatal() uses. */
++const char *__asan_default_options(void);
++const char *__ubsan_default_options(void);
++const char *__asan_default_options(void) { return "exitcode=86"; }
++const char *__ubsan_default_options(void) { return "exitcode=87:print_stacktrace=1"; }
++
++/* --- libqubes-rpc-filecopy / gui-fatal stubs --------------------------- */
++
++static FILE *headers_out;
++
++void write_headers(const struct file_header *hdr, const char *filename)
++{
++    fprintf(headers_out, "%c %s\n", S_ISDIR(hdr->mode) ? 'D' : 'F', filename);
++}
++
++int read_all(int fd, void *buf, int size)
++{
++    int got = 0;
++
++    while (got < size) {
++        ssize_t r = read(fd, (char *)buf + got, (size_t)(size - got));
++        if (r < 0 && errno == EINTR)
++            continue;
++        if (r <= 0)
++            return 0;
++        got += (int)r;
++    }
++    return 1;
++}
++
++int copy_file_with_crc(int outfd, int infd, long long size)
++{
++    char data[4096];
++
++    (void)outfd;
++    while (size > 0) {
++        int n = size > (long long)sizeof(data) ? (int)sizeof(data) : (int)size;
++        if (!read_all(infd, data, n))
++            return COPY_FILE_READ_EOF;
++        size -= n;
++    }
++    return COPY_FILE_OK;
++}
++
++const char *copy_file_status_to_str(int status)
++{
++    (void)status;
++    return "copy failed";
++}
++
++void qfile_pack_init(void) {}
++void set_ignore_quota_error(int value) { (void)value; }
++void set_nonblock(int fd) { (void)fd; }
++void set_block(int fd) { (void)fd; }
++void wait_for_result(void) {}
++void notify_end_and_wait_for_result(void) {}
++
++void gui_fatal(const char *fmt, ...)
++{
++    va_list args;
++
++    va_start(args, fmt);
++    fputs("gui_fatal: ", stderr);
++    vfprintf(stderr, fmt, args);
++    fputc('\n', stderr);
++    va_end(args);
++    exit(1);
++}
++
++/* --- harness ------------------------------------------------------------ */
++
++static long reachable_blocks(void)
++{
++    long n = main_calloc_block ? 1 : 0;
++    int i;
++
++    if (dirs_headers_sent) {
++        n++;
++        for (i = 0; i < n_dirs; i++)
++            if (dirs_headers_sent[i])
++                n++;
++    }
++    return n;
++}
++
++static void at_child_exit(void)
++{
++    long leaked = live_blocks - reachable_blocks();
++
++    fprintf(headers_out, "#calls %ld\n", alloc_calls);
++    fflush(headers_out);
++    if (leaked != 0) {
++        fprintf(stderr, "LEAK: %ld block(s) allocated by tar2qfile are unreachable\n",
++                leaked);
++        _exit(EXIT_LEAK);
++    }
++}
++
++struct entry {
++    const char *name;
++    size_t size;
++    int bad_checksum;
++};
++
++static char workdir[] = "/tmp/test-tar2qfile-XXXXXX";
++static char archive[PATH_MAX];
++static char headers_path[PATH_MAX];
++static char stderr_path[PATH_MAX];
++static int failures;
++
++static void write_archive(const struct entry *entries, size_t count)
++{
++    FILE *f = fopen(archive, "wb");
++    size_t i, j;
++
++    assert(f);
++    for (i = 0; i < count; i++) {
++        char blk[BLKMULT] = { 0 };
++        HD_USTAR *hd = (HD_USTAR *)blk;
++        unsigned long sum;
++
++        assert(strlen(entries[i].name) < sizeof(hd->name));
++        memcpy(hd->name, entries[i].name, strlen(entries[i].name));
++        memcpy(hd->mode, "0000644", 8);
++        memcpy(hd->uid, "0001750", 8);
++        memcpy(hd->gid, "0001750", 8);
++        snprintf(hd->size, sizeof(hd->size), "%011zo", entries[i].size);
++        memcpy(hd->mtime, "00000000000", 12);
++        hd->typeflag = REGTYPE;
++        memcpy(hd->magic, TMAGIC, TMAGLEN);
++        memcpy(hd->version, TVERSION, TVERSLEN);
++        sum = tar_chksm(blk, BLKMULT);
++        if (entries[i].bad_checksum)
++            sum++;
++        snprintf(hd->chksum, sizeof(hd->chksum), "%06lo", sum);
++        hd->chksum[7] = ' ';
++        assert(fwrite(blk, sizeof(blk), 1, f) == 1);
++        for (j = 0; j < entries[i].size; j++)
++            assert(fputc('x', f) != EOF);
++        for (j = entries[i].size % BLKMULT; j && j < BLKMULT; j++)
++            assert(fputc('\0', f) != EOF);
++    }
++    for (j = 0; j < 2 * BLKMULT; j++)
++        assert(fputc('\0', f) != EOF);
++    assert(fclose(f) == 0);
++}
++
++static char *slurp(const char *path)
++{
++    static char data[65536];
++    FILE *f = fopen(path, "r");
++    size_t n;
++
++    assert(f);
++    n = fread(data, 1, sizeof(data) - 1, f);
++    data[n] = '\0';
++    fclose(f);
++    return data;
++}
++
++/*
++ * Run tar2qfile's main() in a child. Returns the exit status (or 128+signal),
++ * stores the emitted headers in out (without the trailing "#calls" line) and
++ * the number of allocation calls made in *calls.
++ */
++static int run_tar2qfile(long fail_at, const char **filters, int nfilters,
++                         char *out, size_t outsz, long *calls)
++{
++    char *argv[16];
++    int argc = 0, status, i;
++    pid_t pid;
++    char *data, *mark;
++
++    argv[argc++] = "tar2qfile";
++    argv[argc++] = archive;
++    for (i = 0; i < nfilters; i++)
++        argv[argc++] = (char *)filters[i];
++    argv[argc] = NULL;
++
++    fflush(stdout);
++    pid = fork();
++    assert(pid >= 0);
++    if (pid == 0) {
++        int err_fd = open(stderr_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
++        if (err_fd < 0 || dup2(err_fd, 2) != 2)
++            _exit(99);
++        headers_out = fopen(headers_path, "w");
++        if (!headers_out)
++            _exit(99);
++        fail_alloc_at = fail_at;
++        atexit(at_child_exit);
++        exit(tar2qfile_main(argc, argv));
++    }
++    assert(waitpid(pid, &status, 0) == pid);
++
++    data = slurp(headers_path);
++    *calls = -1;
++    mark = strstr(data, "#calls ");
++    if (mark) {
++        *calls = strtol(mark + 7, NULL, 10);
++        *mark = '\0';
++    }
++    snprintf(out, outsz, "%s", data);
++    if (WIFEXITED(status))
++        return WEXITSTATUS(status);
++    return 128 + WTERMSIG(status);
++}
++
++static void report(const char *name, int ok, const char *fmt, ...)
++{
++    va_list args;
++
++    printf("%s: %s", ok ? "PASS" : "FAIL", name);
++    if (!ok) {
++        failures++;
++        printf(": ");
++        va_start(args, fmt);
++        vprintf(fmt, args);
++        va_end(args);
++        printf("\n  tar2qfile stderr: %s", slurp(stderr_path));
++    }
++    printf("\n");
++}
++
++static void expect_run(const char *name, const struct entry *entries, size_t count,
++                       const char **filters, int nfilters,
++                       int expect_status, const char *expect_headers)
++{
++    char out[4096];
++    long calls;
++    int status;
++
++    write_archive(entries, count);
++    status = run_tar2qfile(0, filters, nfilters, out, sizeof(out), &calls);
++    if (expect_status == 0)
++        report(name, status == 0 && strcmp(out, expect_headers) == 0,
++               "exit status %d (expected 0), headers:\n%s  expected:\n%s",
++               status, out, expect_headers);
++    else
++        report(name, status == expect_status,
++               "exit status %d (expected %d), headers:\n%s",
++               status, expect_status, out);
++}
++
++static void test_valid_archive(void)
++{
++    const struct entry e[] = { { "dir/a", 5, 0 }, { "dir/sub/b", 600, 0 } };
++
++    expect_run("valid archive is fully converted", e, 2, NULL, 0, 0,
++               "D dir\nF dir/a\nD dir/sub\nF dir/sub/b\n");
++}
++
++static void test_allocation_failures(void)
++{
++    const struct entry e[] = {
++        { "a/b/c/f", 1, 0 }, { "a/b/d/g", 1, 0 }, { "a/e", 1, 0 },
++    };
++    const char *full = "D a\nD a/b\nD a/b/c\nF a/b/c/f\nD a/b/d\nF a/b/d/g\nF a/e\n";
++    char out[4096], name[128];
++    long n, calls;
++    int status;
++
++    write_archive(e, 3);
++    for (n = 1; n < 1000; n++) {
++        status = run_tar2qfile(n, NULL, 0, out, sizeof(out), &calls);
++        if (calls >= 0 && calls < n) {
++            report("archive converted when no allocation fails",
++                   status == 0 && strcmp(out, full) == 0,
++                   "exit status %d, headers:\n%s", status, out);
++            return;
++        }
++        snprintf(name, sizeof(name), "allocation failure #%ld is fatal and leak-free", n);
++        report(name, status == 1,
++               "exit status %d (expected 1 from gui_fatal%s), headers:\n%s",
++               status, status == EXIT_LEAK ? "; memory leaked" : "", out);
++    }
++    report("allocation sweep terminates", 0, "more than %ld allocations", n);
++}
++
++int main(void)
++{
++    assert(mkdtemp(workdir));
++    snprintf(archive, sizeof(archive), "%s/archive.tar", workdir);
++    snprintf(headers_path, sizeof(headers_path), "%s/headers", workdir);
++    snprintf(stderr_path, sizeof(stderr_path), "%s/stderr", workdir);
++
++    test_valid_archive();
++    test_allocation_failures();
++
++    unlink(archive);
++    unlink(headers_path);
++    unlink(stderr_path);
++    rmdir(workdir);
++    printf("test-tar2qfile: %d failure(s)\n", failures);
++    return failures ? 1 : 0;
++}
+-- 
+2.43.0
+
+
+From 724af4b620de69bbd5fafd4cd2f4d92e9b270628 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:05:23 +0000
+Subject: [PATCH 02/12] tar2qfile: exit with an error on an invalid tar header
+
+When ustar_rd() found a block that is not a valid tar header (for
+example one with a bad checksum), tar_file_processor() stopped
+converting but kept reading until the end of the stream, and tar2qfile
+exited with status 0. The caller saw a successful exit although the
+files after that point were never sent. Report the error with
+gui_fatal().
+
+The zero blocks at the end of an archive are consumed by tar_trail()
+and never reach ustar_rd(), so a complete archive still exits 0.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/tar2qfile.c            |  2 ++
+ qubes-rpc/tests/test-tar2qfile.c | 12 ++++++++++--
+ 2 files changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/qubes-rpc/tar2qfile.c b/qubes-rpc/tar2qfile.c
+index a6e375ef..d937b5fc 100644
+--- a/qubes-rpc/tar2qfile.c
++++ b/qubes-rpc/tar2qfile.c
+@@ -902,6 +902,8 @@ void tar_file_processor(int fd, struct filters *filters)
+ #ifdef DEBUG
+ 			fprintf(stderr,"Return %d\n", current);
+ #endif
++			if (current == INVALID_HEADER)
++				gui_fatal("Invalid tar header");
+ 			if (current == MEMORY_ALLOC_FAILED)
+ 				gui_fatal("Memory allocation failed");
+ 		}
+diff --git a/qubes-rpc/tests/test-tar2qfile.c b/qubes-rpc/tests/test-tar2qfile.c
+index c5c6b2c4..f068316f 100644
+--- a/qubes-rpc/tests/test-tar2qfile.c
++++ b/qubes-rpc/tests/test-tar2qfile.c
+@@ -8,8 +8,8 @@
+  * the N-th call and detect blocks that became unreachable.
+  *
+  * Covered:
+- *  - an allocation failure terminates with an error instead of silently
+- *    dropping the rest of the archive and exiting 0;
++ *  - an invalid header or an allocation failure terminates with an error
++ *    instead of silently dropping the rest of the archive and exiting 0;
+  *  - no memory is leaked when an allocation fails while sending directories.
+  */
+ #define _GNU_SOURCE
+@@ -348,6 +348,13 @@ static void test_valid_archive(void)
+                "D dir\nF dir/a\nD dir/sub\nF dir/sub/b\n");
+ }
+ 
++static void test_invalid_header(void)
++{
++    const struct entry e[] = { { "a", 5, 0 }, { "b", 5, 1 }, { "c", 5, 0 } };
++
++    expect_run("invalid header terminates with error", e, 3, NULL, 0, 1, NULL);
++}
++
+ static void test_allocation_failures(void)
+ {
+     const struct entry e[] = {
+@@ -383,6 +390,7 @@ int main(void)
+     snprintf(stderr_path, sizeof(stderr_path), "%s/stderr", workdir);
+ 
+     test_valid_archive();
++    test_invalid_header();
+     test_allocation_failures();
+ 
+     unlink(archive);
+-- 
+2.43.0
+
+
+From 87cf73be712a0fa352f5b8050cf6c45de2bce495 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:08:22 +0000
+Subject: [PATCH 03/12] tar2qfile: match filters on whole path components
+
+A filter was compared as a plain string prefix, so a filter naming a
+directory without a trailing slash, such as "appvms/work" (the layout
+of R3 backups), also matched "appvms/work2/..." and the files of that
+other qube were sent as well. Match a filter only at a path component
+boundary: the name equals the filter or continues with "/", or the
+filter itself ends with "/". An empty filter still matches every file.
+
+The filters dom0 passes when restoring (exact names such as
+backup-header and qubes.xml.000, and directories such as vm5/ and
+dom0-home) select the same files as before.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/tar2qfile.c            |  8 +++++++-
+ qubes-rpc/tests/test-tar2qfile.c | 30 +++++++++++++++++++++++++++++-
+ 2 files changed, 36 insertions(+), 2 deletions(-)
+
+diff --git a/qubes-rpc/tar2qfile.c b/qubes-rpc/tar2qfile.c
+index d937b5fc..0e2af49b 100644
+--- a/qubes-rpc/tar2qfile.c
++++ b/qubes-rpc/tar2qfile.c
+@@ -671,7 +671,13 @@ ustar_rd (int fd, struct file_header * untrusted_hdr, char *buf, struct stat * s
+ #ifdef DEBUG
+ 		fprintf(stderr, "Comparing with filter %s\n", filters->filters[i]);
+ #endif
+-		if (strncmp(untrusted_namebuf, filters->filters[i], strlen(filters->filters[i])) == 0) {
++		size_t filter_len = strlen(filters->filters[i]);
++		// Match whole path components only: "vm1" must not match "vm10/..."
++		if (strncmp(untrusted_namebuf, filters->filters[i], filter_len) == 0 &&
++				(filter_len == 0 ||
++				 filters->filters[i][filter_len-1] == '/' ||
++				 untrusted_namebuf[filter_len] == '\0' ||
++				 untrusted_namebuf[filter_len] == '/')) {
+ #ifdef DEBUG
+ 			fprintf(stderr, "Match (%d)\n", filters->filters_matches[i]);
+ #endif
+diff --git a/qubes-rpc/tests/test-tar2qfile.c b/qubes-rpc/tests/test-tar2qfile.c
+index f068316f..ef848193 100644
+--- a/qubes-rpc/tests/test-tar2qfile.c
++++ b/qubes-rpc/tests/test-tar2qfile.c
+@@ -10,7 +10,9 @@
+  * Covered:
+  *  - an invalid header or an allocation failure terminates with an error
+  *    instead of silently dropping the rest of the archive and exiting 0;
+- *  - no memory is leaked when an allocation fails while sending directories.
++ *  - no memory is leaked when an allocation fails while sending directories;
++ *  - filters match whole path components only; an empty filter still
++ *    matches every file.
+  */
+ #define _GNU_SOURCE
+ #include <assert.h>
+@@ -382,6 +384,30 @@ static void test_allocation_failures(void)
+     report("allocation sweep terminates", 0, "more than %ld allocations", n);
+ }
+ 
++static void test_filter_component_boundary(void)
++{
++    const struct entry e[] = { { "vm10/b", 3, 0 }, { "vm1/a", 3, 0 }, { "vm1/c", 3, 0 } };
++    const char *dir_filter[] = { "vm1" };
++    const char *slash_filter[] = { "vm1/" };
++    const char *file_filter[] = { "vm1/a" };
++
++    expect_run("filter without slash matches whole component only", e, 3,
++               dir_filter, 1, 0, "D vm1\nF vm1/a\nF vm1/c\n");
++    expect_run("filter with trailing slash", e, 3,
++               slash_filter, 1, 0, "D vm1\nF vm1/a\nF vm1/c\n");
++    expect_run("filter naming a single file", e, 3,
++               file_filter, 1, 0, "D vm1\nF vm1/a\n");
++}
++
++static void test_empty_filter(void)
++{
++    const struct entry e[] = { { "vm1/a", 3, 0 }, { "vm2/b", 3, 0 } };
++    const char *filters[] = { "" };
++
++    expect_run("empty filter matches every file", e, 2, filters, 1, 0,
++               "D vm1\nF vm1/a\nD vm2\nF vm2/b\n");
++}
++
+ int main(void)
+ {
+     assert(mkdtemp(workdir));
+@@ -392,6 +418,8 @@ int main(void)
+     test_valid_archive();
+     test_invalid_header();
+     test_allocation_failures();
++    test_filter_component_boundary();
++    test_empty_filter();
+ 
+     unlink(archive);
+     unlink(headers_path);
+-- 
+2.43.0
+
+
+From ec07a244f9580f5d82d84856ef68120cc16d78bb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:10:22 +0000
+Subject: [PATCH 04/12] vm-file-editor: open the qubes-open log for writing
+
+The log file for qubes-open was opened without O_WRONLY, that is
+read-only, so everything qubes-open wrote to its stdout failed with
+EBADF and /tmp/mimeopen.log stayed empty. Open it write-only and check
+the dup2() that makes it stdout.
+
+Also free the cleanup paths at exit, so that the sanitizer-built test
+added here does not report them as leaks.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/tests/.gitignore            |   1 +
+ qubes-rpc/tests/Makefile              |   5 +-
+ qubes-rpc/tests/test-vm-file-editor.c | 126 ++++++++++++++++++++++++++
+ qubes-rpc/vm-file-editor.c            |  13 ++-
+ 4 files changed, 140 insertions(+), 5 deletions(-)
+ create mode 100644 qubes-rpc/tests/test-vm-file-editor.c
+
+diff --git a/qubes-rpc/tests/.gitignore b/qubes-rpc/tests/.gitignore
+index 2acfcf9c..e459557b 100644
+--- a/qubes-rpc/tests/.gitignore
++++ b/qubes-rpc/tests/.gitignore
+@@ -1 +1,2 @@
+ test-tar2qfile
++test-vm-file-editor
+diff --git a/qubes-rpc/tests/Makefile b/qubes-rpc/tests/Makefile
+index 5079014b..28519697 100644
+--- a/qubes-rpc/tests/Makefile
++++ b/qubes-rpc/tests/Makefile
+@@ -6,7 +6,7 @@ CPPFLAGS += -I..
+ CFLAGS := -g -O1 -Wall -Wextra -Werror $(SANITIZE) $(CFLAGS)
+ LDFLAGS := $(SANITIZE) $(LDFLAGS)
+ 
+-TESTS := test-tar2qfile
++TESTS := test-tar2qfile test-vm-file-editor
+ 
+ .PHONY: check clean
+ 
+@@ -16,5 +16,8 @@ check: $(TESTS)
+ test-tar2qfile: test-tar2qfile.c ../tar2qfile.c
+ 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $<
+ 
++test-vm-file-editor: test-vm-file-editor.c ../vm-file-editor.c
++	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< -lqubes-rpc-filecopy -lqubes-pure
++
+ clean:
+ 	-$(RM) -- $(TESTS)
+diff --git a/qubes-rpc/tests/test-vm-file-editor.c b/qubes-rpc/tests/test-vm-file-editor.c
+new file mode 100644
+index 00000000..8cc30b11
+--- /dev/null
++++ b/qubes-rpc/tests/test-vm-file-editor.c
+@@ -0,0 +1,126 @@
++/*
++ * Regression test for the qubes-open log redirection in vm-file-editor.
++ *
++ * vm-file-editor.c is compiled into this harness; open() of the log file is
++ * redirected to a private path and execl() of qubes-open is replaced by a stub
++ * that writes to its stdout, i.e. to the log. The test checks that the stub's
++ * output reaches the log.
++ */
++#define _GNU_SOURCE
++#include <err.h>
++#include <fcntl.h>
++#include <limits.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/types.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++#define MIMEOPEN_LOG "/tmp/mimeopen.log"
++
++static const char *log_path;
++
++static int test_open(const char *path, int flags, ...)
++{
++    int mode = 0;
++
++    if (flags & O_CREAT) {
++        va_list args;
++        va_start(args, flags);
++        mode = va_arg(args, int);
++        va_end(args);
++    }
++    if (strcmp(path, MIMEOPEN_LOG) == 0)
++        path = log_path;
++    return open(path, flags, mode);
++}
++
++/* Stand-in for /usr/bin/qubes-open: report through stdout, i.e. the log. */
++static int test_execl(const char *path, const char *arg, ...)
++{
++    static const char msg[] = "qubes-open-stub\n";
++
++    (void)path;
++    (void)arg;
++    if (write(1, msg, sizeof(msg) - 1) != (ssize_t)(sizeof(msg) - 1))
++        _exit(3);
++    _exit(0);
++}
++
++#define open test_open
++#define execl test_execl
++#define main vm_file_editor_main
++#include "../vm-file-editor.c"
++#undef main
++#undef execl
++#undef open
++
++const char *__asan_default_options(void);
++const char *__asan_default_options(void) { return "exitcode=86"; }
++
++int main(void)
++{
++    char dir[] = "/tmp/test-vm-file-editor-XXXXXX";
++    char log_file[PATH_MAX];
++    char name[DVM_FILENAME_SIZE] = "document.txt";
++    char logged[256] = "";
++    const char *expected = "qubes-open-stub\n";
++    int in[2], status, fd, failures = 0;
++    ssize_t n;
++    pid_t pid;
++
++    if (!mkdtemp(dir))
++        err(1, "mkdtemp");
++    snprintf(log_file, sizeof(log_file), "%s/mimeopen.log", dir);
++    log_path = log_file;
++    setenv("QREXEC_REMOTE_DOMAIN", "test-vm", 1);
++
++    if (pipe(in))
++        err(1, "pipe");
++    if (write(in[1], name, sizeof(name)) != (ssize_t)sizeof(name) ||
++            write(in[1], "content\n", 8) != 8)
++        err(1, "write");
++    close(in[1]);
++
++    fflush(stdout);
++    pid = fork();
++    if (pid < 0)
++        err(1, "fork");
++    if (pid == 0) {
++        int null_fd = open("/dev/null", O_WRONLY);
++        if (dup2(in[0], 0) != 0 || null_fd < 0 || dup2(null_fd, 1) != 1)
++            _exit(99);
++        exit(vm_file_editor_main());
++    }
++    close(in[0]);
++    if (waitpid(pid, &status, 0) != pid)
++        err(1, "waitpid");
++
++    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
++        printf("FAIL: vm-file-editor exited with status 0x%x\n", status);
++        failures++;
++    } else {
++        printf("PASS: vm-file-editor exited 0\n");
++    }
++
++    fd = open(log_file, O_RDONLY);
++    if (fd >= 0) {
++        n = read(fd, logged, sizeof(logged) - 1);
++        logged[n > 0 ? n : 0] = '\0';
++        close(fd);
++    }
++    if (strcmp(logged, expected) != 0) {
++        printf("FAIL: qubes-open output not logged: got \"%s\", expected \"%s\"\n",
++               logged, expected);
++        failures++;
++    } else {
++        printf("PASS: qubes-open output reaches the log\n");
++    }
++
++    unlink(log_file);
++    rmdir(dir);
++    printf("test-vm-file-editor: %d failure(s)\n", failures);
++    return failures ? 1 : 0;
++}
+diff --git a/qubes-rpc/vm-file-editor.c b/qubes-rpc/vm-file-editor.c
+index c81f02f6..68fdeb35 100644
+--- a/qubes-rpc/vm-file-editor.c
++++ b/qubes-rpc/vm-file-editor.c
+@@ -14,19 +14,21 @@
+ 
+ // #define DEBUG
+ 
+-static const char *cleanup_filename = NULL;
+-static const char *cleanup_dirname = NULL;
++static char *cleanup_filename = NULL;
++static char *cleanup_dirname = NULL;
+ 
+ static void cleanup_file(void)
+ {
+     if (cleanup_filename) {
+         if (unlink(cleanup_filename) < 0)
+             fprintf(stderr, "Failed to remove file at exit\n");
++        free(cleanup_filename);
+         cleanup_filename = NULL;
+     }
+     if (cleanup_dirname) {
+         if (rmdir(cleanup_dirname) < 0)
+             fprintf(stderr, "Failed to remove directory at exit\n");
++        free(cleanup_dirname);
+         cleanup_dirname = NULL;
+     }
+ }
+@@ -192,12 +194,15 @@ main(void)
+             if (close(null_fd))
+                 err(1, "close()");
+ 
+-            log_fd = open("/tmp/mimeopen.log", O_CREAT | O_APPEND | O_NOFOLLOW, 0666);
++            log_fd = open("/tmp/mimeopen.log", O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0666);
+             if (log_fd == -1) {
+                 perror("open /tmp/mimeopen.log");
+                 _exit(1);
+             }
+-            dup2(log_fd, 1);
++            if (dup2(log_fd, 1) != 1) {
++                perror("dup2");
++                _exit(1);
++            }
+             close(log_fd);
+ 
+             execl("/usr/bin/qubes-open", "qubes-open", filename, (char*)NULL);
+-- 
+2.43.0
+
+
+From acb7187542c674d65de01af8c4a58f64cc43bbd9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:10:49 +0000
+Subject: [PATCH 05/12] qubes.GetImageRGBA: remove temporary files on every
+ exit path
+
+The temporary copies of the image were removed only at the end of a
+successful conversion. When gm or rsvg-convert failed, set -e ended the
+script early and the files were left behind in /tmp. Remove them from
+an EXIT trap instead.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qubes.GetImageRGBA  | 20 +++++++++++++-------
+ qubesagent/test_getimgrgba.py | 13 +++++++++++++
+ 2 files changed, 26 insertions(+), 7 deletions(-)
+
+diff --git a/qubes-rpc/qubes.GetImageRGBA b/qubes-rpc/qubes.GetImageRGBA
+index aa8b3aab..fab7c2d9 100755
+--- a/qubes-rpc/qubes.GetImageRGBA
++++ b/qubes-rpc/qubes.GetImageRGBA
+@@ -1,5 +1,18 @@
+ #!/bin/sh
+ set -e
++
++tmpfile=
++tmpfile2=
++cleanup() {
++    if [ -n "${tmpfile}" ]; then
++        rm -f -- "${tmpfile}"
++    fi
++    if [ -n "${tmpfile2}" ]; then
++        rm -f -- "${tmpfile2}"
++    fi
++}
++trap cleanup EXIT
++
+ read -r filename
+ 
+ ICON_MAXSIZE=512
+@@ -49,11 +62,4 @@ fi
+ echo "$w $h"
+ gm convert -depth 8 -size "${w}x${h}" "$filename" rgba:-
+ 
+-if [ -n "${tmpfile}" ]; then
+-    rm -f "${tmpfile}"
+-fi
+-if [ -n "${tmpfile2}" ]; then
+-    rm -f "${tmpfile2}"
+-fi
+-
+ # vim: ft=sh ts=4 sw=4 et
+diff --git a/qubesagent/test_getimgrgba.py b/qubesagent/test_getimgrgba.py
+index 48812fd8..c1d1ef91 100644
+--- a/qubesagent/test_getimgrgba.py
++++ b/qubesagent/test_getimgrgba.py
+@@ -22,6 +22,7 @@ Tests the fix for QubesOS/qubes-issues#9145: SVG images without explicit
+ width/height attributes should be converted successfully.
+ """
+ 
++import glob
+ import os
+ import shutil
+ import subprocess
+@@ -113,6 +114,18 @@ class TestGetImageRGBA(unittest.TestCase):
+         )
+         self.assertNotEqual(result.returncode, 0)
+ 
++    def test_failed_conversion_removes_temp_files(self):
++        """Temporary image files are removed even if conversion fails."""
++        before = set(glob.glob('/tmp/qimg-*'))
++        result = subprocess.run(
++            [SCRIPT_PATH],
++            input=b'-\nthis is not an image\n',
++            capture_output=True,
++            timeout=10,
++        )
++        self.assertNotEqual(result.returncode, 0)
++        self.assertEqual(set(glob.glob('/tmp/qimg-*')) - before, set())
++
+ 
+ if __name__ == '__main__':
+     unittest.main()
+-- 
+2.43.0
+
+
+From 8e984c2f979afb8d53cc8708d181b5e63f3ac117 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:11:51 +0000
+Subject: [PATCH 06/12] qubes.GetAppmenus: look up the home directory without
+ eval
+
+The home directory was found with eval echo "~$user", which also runs
+any shell syntax contained in the user name. The name comes from whoami
+or from the default-user QubesDB entry that dom0 writes, so another
+qube cannot choose it, but a user name is data and should not be
+evaluated. Use getent passwd instead.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qubes.GetAppmenus    |  2 +-
+ qubesagent/test_rpc_scripts.py | 64 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 65 insertions(+), 1 deletion(-)
+ create mode 100644 qubesagent/test_rpc_scripts.py
+
+diff --git a/qubes-rpc/qubes.GetAppmenus b/qubes-rpc/qubes.GetAppmenus
+index 549bcbb3..2ba0cf9f 100755
+--- a/qubes-rpc/qubes.GetAppmenus
++++ b/qubes-rpc/qubes.GetAppmenus
+@@ -18,7 +18,7 @@ if [ -z "$XDG_DATA_HOME" ]; then
+     if [ "$user" = "root" ]; then
+         user="$(qubesdb-read /default-user || echo user)"
+     fi
+-    home="$(eval echo "~$user")"
++    home="$(getent passwd -- "$user" | cut -d: -f6)"
+     XDG_DATA_HOME="$home/.local/share"
+ fi
+ if [ -z "$XDG_DATA_DIRS" ]; then
+diff --git a/qubesagent/test_rpc_scripts.py b/qubesagent/test_rpc_scripts.py
+new file mode 100644
+index 00000000..d6fa3dd5
+--- /dev/null
++++ b/qubesagent/test_rpc_scripts.py
+@@ -0,0 +1,64 @@
++#!/usr/bin/env python3
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++"""Tests for the qubes.GetAppmenus script.
++
++External commands (whoami, qubesdb-read) are replaced with stubs placed
++first in PATH.
++"""
++
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++RPC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
++                       '..', 'qubes-rpc')
++GET_APPMENUS = os.path.join(RPC_DIR, 'qubes.GetAppmenus')
++
++
++class ScriptTestCase(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.tmp)
++        self.bin = os.path.join(self.tmp, 'bin')
++        os.mkdir(self.bin)
++        self.env = dict(os.environ,
++                        PATH=self.bin + ':' + os.environ.get('PATH', ''))
++
++    def stub(self, name, body):
++        path = os.path.join(self.bin, name)
++        with open(path, 'w', encoding='ascii') as stub:
++            stub.write('#!/bin/bash\n' + body)
++        os.chmod(path, 0o755)
++
++
++@unittest.skipUnless(shutil.which('getent'), 'getent not available')
++class TC_00_GetAppmenus(ScriptTestCase):
++    def test_000_username_not_evaluated(self):
++        name = 'nosuchuser$(echo EVALUATED >&2)'
++        self.stub('whoami', f"echo '{name}'\n")
++        self.stub('qubesdb-read',
++                  f"[ \"$1\" = /default-user ] && echo '{name}' || exit 1\n")
++        data_dir = os.path.join(self.tmp, 'share')
++        os.mkdir(data_dir)
++        self.env['XDG_DATA_DIRS'] = data_dir
++        self.env.pop('XDG_DATA_HOME', None)
++        result = subprocess.run(['bash', GET_APPMENUS], env=self.env,
++                                capture_output=True, timeout=60, check=False)
++        self.assertNotIn(b'EVALUATED', result.stderr)
++        self.assertEqual(result.returncode, 0, result.stderr)
++
++
++if __name__ == '__main__':
++    unittest.main()
+-- 
+2.43.0
+
+
+From c5c4086de14411ea35efd77f7e818d4d9fa82f1a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:11:54 +0000
+Subject: [PATCH 07/12] qvm-template-repo-query: reject key files outside the
+ keys directory
+
+dom0 sends the GPG keys of the template repositories inside the repo
+configuration, each one with a file name, and the script wrote every
+key to the name it was given. dom0 only sends names under
+/etc/qubes/repo-templates/keys/, which the script maps to its private
+keys directory, so accept only names inside that directory and without
+".." components.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qvm-template-repo-query |  4 ++
+ qubesagent/test_rpc_scripts.py    | 67 +++++++++++++++++++++++++++++--
+ 2 files changed, 68 insertions(+), 3 deletions(-)
+
+diff --git a/qubes-rpc/qvm-template-repo-query b/qubes-rpc/qvm-template-repo-query
+index 4b2bd02b..b44ed65b 100644
+--- a/qubes-rpc/qvm-template-repo-query
++++ b/qubes-rpc/qvm-template-repo-query
+@@ -37,6 +37,10 @@ while read -r line; do
+     $in_wrapper || continue
+     if $line_is_filename; then
+         filename="${line:1}"
++        if [[ "$filename" != "$repodir/keys/"* || "/$filename/" == */../* ]]; then
++            echo "ERROR: invalid key file name in repository configuration" >&2
++            exit 1
++        fi
+         line_is_filename=false
+     else
+         mkdir -p "$(dirname "$filename")"
+diff --git a/qubesagent/test_rpc_scripts.py b/qubesagent/test_rpc_scripts.py
+index d6fa3dd5..a349e9ee 100644
+--- a/qubesagent/test_rpc_scripts.py
++++ b/qubesagent/test_rpc_scripts.py
+@@ -10,12 +10,14 @@
+ # but WITHOUT ANY WARRANTY; without even the implied warranty of
+ # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ # GNU General Public License for more details.
+-"""Tests for the qubes.GetAppmenus script.
++"""Tests for the qubes.GetAppmenus and qvm-template-repo-query scripts.
+ 
+-External commands (whoami, qubesdb-read) are replaced with stubs placed
+-first in PATH.
++External commands (whoami, qubesdb-read, dnf5) are replaced with stubs
++placed first in PATH.
+ """
+ 
++import base64
++import glob
+ import os
+ import shutil
+ import subprocess
+@@ -25,6 +27,13 @@ import unittest
+ RPC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        '..', 'qubes-rpc')
+ GET_APPMENUS = os.path.join(RPC_DIR, 'qubes.GetAppmenus')
++REPO_QUERY = os.path.join(RPC_DIR, 'qvm-template-repo-query')
++
++WRAPPER_BEGIN = '###!Q!BEGIN-QUBES-WRAPPER!Q!###'
++WRAPPER_END = '###!Q!END-QUBES-WRAPPER!Q!###'
++KEYS_DIR = '/etc/qubes/repo-templates/keys/'
++# cache timestamp files that qvm-template-repo-query creates in /tmp
++STAMP_GLOB = '/tmp/qvm-template-*'
+ 
+ 
+ class ScriptTestCase(unittest.TestCase):
+@@ -60,5 +69,57 @@ class TC_00_GetAppmenus(ScriptTestCase):
+         self.assertEqual(result.returncode, 0, result.stderr)
+ 
+ 
++class TC_10_TemplateRepoQuery(ScriptTestCase):
++    def setUp(self):
++        super().setUp()
++        stamps = set(glob.glob(STAMP_GLOB))
++        self.addCleanup(self.remove_new_stamps, stamps)
++        self.env['TMPDIR'] = os.path.join(self.tmp, 'tmp')
++        os.mkdir(self.env['TMPDIR'])
++        self.stub('dnf5', '''
++case "$1" in
++repoquery)
++    for arg; do
++        case "$arg" in --setopt=reposdir=*) dir="${arg#--setopt=reposdir=}";; esac
++    done
++    cat "$dir/keys/RPM-GPG-KEY-test"
++    ;;
++esac
++''')
++
++    @staticmethod
++    def remove_new_stamps(old):
++        """Remove the timestamp files the script created during the test"""
++        for path in set(glob.glob(STAMP_GLOB)) - old:
++            os.unlink(path)
++
++    def run_script(self, keys, action='query', cwd=None):
++        repo = ['[test]', f'gpgkey=file://{KEYS_DIR}RPM-GPG-KEY-test',
++                WRAPPER_BEGIN]
++        for path, content in keys:
++            repo += ['#' + path, '#' + base64.b64encode(content).decode()]
++        repo.append(WRAPPER_END)
++        stdin = 'template-name\n---\n' + '\n'.join(repo) + '\n'
++        return subprocess.run(['bash', REPO_QUERY, action],
++                              input=stdin.encode(), env=self.env, cwd=cwd,
++                              capture_output=True, timeout=60, check=False)
++
++    def test_000_key_extracted(self):
++        result = self.run_script(
++            [(KEYS_DIR + 'RPM-GPG-KEY-test', b'test key\n')])
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual(result.stdout, b'test key\n')
++
++    def test_010_key_outside_keys_dir_rejected(self):
++        escaped = os.path.join(self.env['TMPDIR'], 'escaped')
++        outside = os.path.join(self.tmp, 'outside')
++        for path in (KEYS_DIR + '../../escaped', outside):
++            with self.subTest(path=path):
++                result = self.run_script([(path, b'data\n')])
++                self.assertNotEqual(result.returncode, 0)
++                self.assertFalse(os.path.exists(escaped))
++                self.assertFalse(os.path.exists(outside))
++
++
+ if __name__ == '__main__':
+     unittest.main()
+-- 
+2.43.0
+
+
+From 4496d481c568884ba4da2798408d7c9daabea1af Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:11:57 +0000
+Subject: [PATCH 08/12] qvm-template-repo-query: do not glob-expand mirror URLs
+
+The mirror list printed by "dnf download --allmirrors" was split with
+an unquoted command substitution, so a URL containing *, ? or [ was
+also expanded as a file name pattern in the current directory and
+replaced by the names of matching files. Disable pathname expansion
+while splitting the list; splitting on whitespace is unchanged.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qvm-template-repo-query |  3 +++
+ qubesagent/test_rpc_scripts.py    | 35 ++++++++++++++++++++++++++++++-
+ 2 files changed, 37 insertions(+), 1 deletion(-)
+
+diff --git a/qubes-rpc/qvm-template-repo-query b/qubes-rpc/qvm-template-repo-query
+index b44ed65b..fc73fd83 100644
+--- a/qubes-rpc/qvm-template-repo-query
++++ b/qubes-rpc/qvm-template-repo-query
+@@ -96,7 +96,10 @@ elif [ "$1" = "download" ]; then
+         # The smartest case. DNF5 on Fedora 41 with --allmirrors patch
+         space_separated_urls="$($DNF download "${OPTS[@]}" --url --allmirrors "$SPEC")"
+         readarray -d ' ' -t urls <<<"$space_separated_urls"
++        # split on whitespace, without expanding the URLs as file name patterns
++        set -f
+         urls=( $(shuf -e "${urls[@]}") )
++        set +f
+     elif $DNF5; then
+         # The middle case. DNF5 on Fedora 41 before --allmirror patch
+         # TODO: Phase out after DNF5 --allmirrors patch is released
+diff --git a/qubesagent/test_rpc_scripts.py b/qubesagent/test_rpc_scripts.py
+index a349e9ee..36b97e32 100644
+--- a/qubesagent/test_rpc_scripts.py
++++ b/qubesagent/test_rpc_scripts.py
+@@ -12,7 +12,7 @@
+ # GNU General Public License for more details.
+ """Tests for the qubes.GetAppmenus and qvm-template-repo-query scripts.
+ 
+-External commands (whoami, qubesdb-read, dnf5) are replaced with stubs
++External commands (whoami, qubesdb-read, dnf5, curl) are replaced with stubs
+ placed first in PATH.
+ """
+ 
+@@ -78,6 +78,10 @@ class TC_10_TemplateRepoQuery(ScriptTestCase):
+         os.mkdir(self.env['TMPDIR'])
+         self.stub('dnf5', '''
+ case "$1" in
++download)
++    if [ "$2" = --help ]; then echo '  --allmirrors'; exit 0; fi
++    printf '%s' "$DNF_URLS"
++    ;;
+ repoquery)
+     for arg; do
+         case "$arg" in --setopt=reposdir=*) dir="${arg#--setopt=reposdir=}";; esac
+@@ -120,6 +124,35 @@ esac
+                 self.assertFalse(os.path.exists(escaped))
+                 self.assertFalse(os.path.exists(outside))
+ 
++    def download_urls(self, dnf_urls, cwd):
++        """Run a download with every mirror failing, return the tried URLs"""
++        log = os.path.join(self.tmp, 'curl.log')
++        self.env['CURL_LOG'] = log
++        self.env['DNF_URLS'] = dnf_urls
++        self.stub('curl', '''
++while [ $# -gt 0 ]; do
++    [ "$1" = -L ] && printf '%s\\n' "$2" >> "$CURL_LOG"
++    shift
++done
++exit 22
++''')
++        result = self.run_script([], action='download', cwd=cwd)
++        self.assertEqual(result.returncode, 1, result.stderr)
++        with open(log, encoding='ascii') as urls:
++            return sorted(urls.read().splitlines())
++
++    def test_020_mirror_urls_not_globbed(self):
++        cwd = os.path.join(self.tmp, 'cwd')
++        os.mkdir(cwd)
++        open(os.path.join(cwd, 'mirror1'), 'w', encoding='ascii').close()
++        self.assertEqual(self.download_urls('mirror? other', cwd),
++                         ['mirror?', 'other'])
++
++    def test_030_mirror_urls_on_several_lines(self):
++        self.assertEqual(
++            self.download_urls('first1 first2\nsecond1\n', self.tmp),
++            ['first1', 'first2', 'second1'])
++
+ 
+ if __name__ == '__main__':
+     unittest.main()
+-- 
+2.43.0
+
+
+From c7165720101ad94cc10170be450420230450acbd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:12:43 +0000
+Subject: [PATCH 09/12] gui-fatal: show the message as plain text in the zenity
+ dialog
+
+zenity treats the value of --text as Pango markup, so a message
+containing "<" or "&", for example from a file name, was not shown as
+written. Pass --no-markup, which zenity accepts for --error dialogs in
+every version from 3.32 to the current 4.x releases.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/gui-fatal.c            |  2 +-
+ qubes-rpc/tests/.gitignore       |  1 +
+ qubes-rpc/tests/Makefile         |  5 +-
+ qubes-rpc/tests/test-gui-fatal.c | 80 ++++++++++++++++++++++++++++++++
+ 4 files changed, 86 insertions(+), 2 deletions(-)
+ create mode 100644 qubes-rpc/tests/test-gui-fatal.c
+
+diff --git a/qubes-rpc/gui-fatal.c b/qubes-rpc/gui-fatal.c
+index c3de7f1f..7034858b 100644
+--- a/qubes-rpc/gui-fatal.c
++++ b/qubes-rpc/gui-fatal.c
+@@ -42,7 +42,7 @@ static void produce_message(const char *type, const char *fmt, va_list args)
+                 }
+             }
+             fix_display();
+-            execlp("/usr/bin/zenity", "zenity", "--error", "--text", dialog_msg, NULL);
++            execlp("/usr/bin/zenity", "zenity", "--error", "--no-markup", "--text", dialog_msg, NULL);
+             execlp("/usr/bin/kdialog", "kdialog", "--sorry", dialog_msg, NULL);
+             exit(1);
+         default:;
+diff --git a/qubes-rpc/tests/.gitignore b/qubes-rpc/tests/.gitignore
+index e459557b..d557fc4c 100644
+--- a/qubes-rpc/tests/.gitignore
++++ b/qubes-rpc/tests/.gitignore
+@@ -1,2 +1,3 @@
++test-gui-fatal
+ test-tar2qfile
+ test-vm-file-editor
+diff --git a/qubes-rpc/tests/Makefile b/qubes-rpc/tests/Makefile
+index 28519697..7701c434 100644
+--- a/qubes-rpc/tests/Makefile
++++ b/qubes-rpc/tests/Makefile
+@@ -6,7 +6,7 @@ CPPFLAGS += -I..
+ CFLAGS := -g -O1 -Wall -Wextra -Werror $(SANITIZE) $(CFLAGS)
+ LDFLAGS := $(SANITIZE) $(LDFLAGS)
+ 
+-TESTS := test-tar2qfile test-vm-file-editor
++TESTS := test-tar2qfile test-vm-file-editor test-gui-fatal
+ 
+ .PHONY: check clean
+ 
+@@ -19,5 +19,8 @@ test-tar2qfile: test-tar2qfile.c ../tar2qfile.c
+ test-vm-file-editor: test-vm-file-editor.c ../vm-file-editor.c
+ 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< -lqubes-rpc-filecopy -lqubes-pure
+ 
++test-gui-fatal: test-gui-fatal.c ../gui-fatal.c
++	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $<
++
+ clean:
+ 	-$(RM) -- $(TESTS)
+diff --git a/qubes-rpc/tests/test-gui-fatal.c b/qubes-rpc/tests/test-gui-fatal.c
+new file mode 100644
+index 00000000..1172961e
+--- /dev/null
++++ b/qubes-rpc/tests/test-gui-fatal.c
+@@ -0,0 +1,80 @@
++/*
++ * Regression test for the zenity call in gui-fatal.c.
++ *
++ * gui-fatal.c is compiled into this harness with execlp() replaced by a stub
++ * that writes the program and its arguments, one per line, to a pipe. The
++ * test checks the arguments of the zenity error dialog.
++ */
++#define _GNU_SOURCE
++#include <err.h>
++#include <errno.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++static int args_fd = -1;
++
++/* Stand-in for execlp(): record the program and its arguments, then exit. */
++static int test_execlp(const char *file, const char *arg, ...)
++{
++    va_list args;
++    const char *a;
++
++    dprintf(args_fd, "%s\n", file);
++    va_start(args, arg);
++    for (a = arg; a; a = va_arg(args, const char *))
++        dprintf(args_fd, "%s\n", a);
++    va_end(args);
++    _exit(0);
++}
++
++#define execlp test_execlp
++#include "../gui-fatal.c"
++#undef execlp
++
++const char *__asan_default_options(void);
++const char *__asan_default_options(void) { return "exitcode=86"; }
++
++int main(void)
++{
++    const char *expected_args =
++        "/usr/bin/zenity\nzenity\n--error\n--no-markup\n--text\n";
++    const char *markup = "<b>a&b</b>";
++    char got[1024], *text;
++    int fds[2], status, failures = 0;
++    ssize_t n;
++    size_t len = 0;
++
++    if (pipe(fds))
++        err(1, "pipe");
++    args_fd = fds[1];
++    setenv("PROGRESS_TYPE", "gui", 1);
++    gui_nonfatal("file name %s", markup);
++    close(fds[1]);
++    if (wait(&status) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
++        errx(1, "dialog process failed, status 0x%x", status);
++    while ((n = read(fds[0], got + len, sizeof(got) - 1 - len)) > 0)
++        len += (size_t)n;
++    got[len] = '\0';
++
++    if (strncmp(got, expected_args, strlen(expected_args)) != 0) {
++        printf("FAIL: zenity arguments:\n%s  expected to start with:\n%s",
++               got, expected_args);
++        failures++;
++    } else {
++        printf("PASS: zenity is called with --error --no-markup --text\n");
++    }
++    text = strstr(got, "\n--text\n");
++    if (!text || !strstr(text + strlen("\n--text\n"), markup)) {
++        printf("FAIL: message text does not contain %s unchanged\n", markup);
++        failures++;
++    } else {
++        printf("PASS: message text is passed unchanged\n");
++    }
++
++    printf("test-gui-fatal: %d failure(s)\n", failures);
++    return failures ? 1 : 0;
++}
+-- 
+2.43.0
+
+
+From 9561f911321e9d7c1ae22e6f167688758e92af7d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:15:45 +0000
+Subject: [PATCH 10/12] qubes-firewall: keep forwarding filtered while the
+ service is stopped
+
+cleanup() deleted the qubes-firewall tables when the service stopped,
+so while it was stopped, and during a restart until init() created them
+again, traffic forwarded from connected qubes was not filtered by their
+firewall rules at all. Flush only the qubes-forward chains instead: the
+forward chains, with policy drop, stay in place, so new connections
+from connected qubes are dropped until the service runs again.
+
+Because the tables now survive a stop, init() deletes them and creates
+them again in a single nft transaction.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesagent/firewall.py            | 12 ++++++++--
+ qubesagent/test_firewall.py       |  8 +++++--
+ qubesagent/test_firewall_leaks.py | 40 +++++++++++++++++++++++++++++++
+ 3 files changed, 56 insertions(+), 4 deletions(-)
+ create mode 100644 qubesagent/test_firewall_leaks.py
+
+diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
+index 899a62b0..9ae661a9 100755
+--- a/qubesagent/firewall.py
++++ b/qubesagent/firewall.py
+@@ -758,7 +758,12 @@ class NftablesWorker(FirewallWorker):
+             self.apply_rules_family(source, rules, 4)
+ 
+     def init(self):
++        # Replace the tables kept by a previous run (see cleanup()) in the
++        # same transaction that creates them, so forwarding is never left
++        # unfiltered.
+         nft_init = (
++            'table {family} qubes-firewall {{}}\n'
++            'delete table {family} qubes-firewall\n'
+             'table {family} qubes-firewall {{\n'
+             '  set dns-addr {{\n'
+             '    type ipv{family_num}_addr\n'
+@@ -790,9 +795,12 @@ class NftablesWorker(FirewallWorker):
+         self.run_nft(nft_init)
+ 
+     def cleanup(self):
++        # Keep the tables, so that their forward chains with policy drop stay
++        # in place while the service is stopped; only remove the rules that
++        # accept traffic from connected qubes.
+         nft_cleanup = (
+-            'delete table ip qubes-firewall\n'
+-            'delete table ip6 qubes-firewall\n'
++            'flush chain ip qubes-firewall qubes-forward\n'
++            'flush chain ip6 qubes-firewall qubes-forward\n'
+         )
+         self.run_nft(nft_cleanup)
+ 
+diff --git a/qubesagent/test_firewall.py b/qubesagent/test_firewall.py
+index eeabfb91..bcb67526 100644
+--- a/qubesagent/test_firewall.py
++++ b/qubesagent/test_firewall.py
+@@ -318,6 +318,8 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+         self.obj.init()
+         self.assertEqual(self.obj.loaded_rules,
+         [
++            'table ip qubes-firewall {}\n'
++            'delete table ip qubes-firewall\n'
+             'table ip qubes-firewall {\n'
+             '  set dns-addr {\n'
+             '    type ipv4_addr\n'
+@@ -340,6 +342,8 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+             '    policy accept;\n'
+             '  }\n'
+             '}\n'
++            'table ip6 qubes-firewall {}\n'
++            'delete table ip6 qubes-firewall\n'
+             'table ip6 qubes-firewall {\n'
+             '  set dns-addr {\n'
+             '    type ipv6_addr\n'
+@@ -374,8 +378,8 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+         self.obj.loaded_rules = []
+         self.obj.cleanup()
+         self.assertEqual(self.obj.loaded_rules,
+-            ['delete table ip qubes-firewall\n'
+-             'delete table ip6 qubes-firewall\n',
++            ['flush chain ip qubes-firewall qubes-forward\n'
++             'flush chain ip6 qubes-firewall qubes-forward\n',
+             ])
+ 
+     def test_008_update_connected_ips(self):
+diff --git a/qubesagent/test_firewall_leaks.py b/qubesagent/test_firewall_leaks.py
+new file mode 100644
+index 00000000..775ae9a7
+--- /dev/null
++++ b/qubesagent/test_firewall_leaks.py
+@@ -0,0 +1,40 @@
++"""Tests that stopping or restarting qubes-firewall does not leave
++forwarded traffic unfiltered."""
++
++import unittest
++
++from qubesagent.test_firewall import NftablesWorker
++
++
++class TestFirewallLeaks(unittest.TestCase):
++    def test_000_stop_keeps_forward_chains(self):
++        """cleanup() removes the rules accepting traffic from connected qubes,
++        but keeps the tables, whose forward chains drop by default"""
++        worker = NftablesWorker()
++        worker.cleanup()
++        self.assertEqual(len(worker.loaded_rules), 1)
++        rules = worker.loaded_rules[0]
++        for family in ('ip', 'ip6'):
++            with self.subTest(family=family):
++                self.assertNotIn(f'delete table {family} qubes-firewall', rules)
++                self.assertIn(
++                    f'flush chain {family} qubes-firewall qubes-forward\n',
++                    rules)
++
++    def test_010_start_replaces_tables_in_one_transaction(self):
++        """init() removes the tables kept by a previous run in the same nft
++        transaction that creates the new ones"""
++        worker = NftablesWorker()
++        worker.init()
++        self.assertEqual(len(worker.loaded_rules), 1)
++        rules = worker.loaded_rules[0]
++        for family in ('ip', 'ip6'):
++            with self.subTest(family=family):
++                self.assertIn(
++                    f'table {family} qubes-firewall {{}}\n'
++                    f'delete table {family} qubes-firewall\n'
++                    f'table {family} qubes-firewall {{\n', rules)
++
++
++if __name__ == '__main__':
++    unittest.main()
+-- 
+2.43.0
+
+
+From 0696e7e0c2d143e177e2dca5a5ed0f27a5e61c3d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:17:35 +0000
+Subject: [PATCH 11/12] qubes.StartApp: compare the app-dispvm hash entry as
+ bytes
+
+For application IDs longer than 37 characters, dom0 marks an app that
+should open files in disposables only with the /hash-app-dispvm/<hash>
+QubesDB entry. QubesDB returns its value as bytes, which never compares
+equal to the str argument, so service.app-dispvm.<ID> had no effect for
+such apps and their files opened in the same qube. Compare with the
+encoded argument.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qubes.StartApp    |  2 +-
+ qubesagent/test_startapp.py | 91 +++++++++++++++++++++++++++++++++++++
+ 2 files changed, 92 insertions(+), 1 deletion(-)
+ create mode 100644 qubesagent/test_startapp.py
+
+diff --git a/qubes-rpc/qubes.StartApp b/qubes-rpc/qubes.StartApp
+index 645c7204..308d15fe 100755
+--- a/qubes-rpc/qubes.StartApp
++++ b/qubes-rpc/qubes.StartApp
+@@ -21,7 +21,7 @@ def main(argv):
+         .decode()
+         .rstrip("=")
+     )
+-    if qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg:
++    if qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg.encode():
+         force_open_dvm = True
+     # legacy entry, for short app names only
+     if (
+diff --git a/qubesagent/test_startapp.py b/qubesagent/test_startapp.py
+new file mode 100644
+index 00000000..1c9338b9
+--- /dev/null
++++ b/qubesagent/test_startapp.py
+@@ -0,0 +1,91 @@
++"""Tests for the qubes.StartApp service.
++
++The service runs with stand-ins for the qubesdb module (returning bytes, like
++python3-qubesdb), qubesagent.xdg and xdg.BaseDirectory; launch() records the
++XDG_DATA_DIRS the application would be started with.
++"""
++
++import base64
++import hashlib
++import importlib.machinery
++import importlib.util
++import os
++import sys
++import tempfile
++import types
++import unittest
++from unittest import mock
++
++STARTAPP = os.path.join(os.path.dirname(os.path.abspath(__file__)),
++                        '..', 'qubes-rpc', 'qubes.StartApp')
++OVERRIDE = '/usr/share/qubes/xdg-override'
++# a real Flathub application ID, longer than the 37 characters that fit
++# into the legacy /qubes-service/app-dispvm.<ID> entry
++LONG_ID = 'io.github.ungoogled_software.ungoogled_chromium'
++SHORT_ID = 'org.mozilla.firefox'
++
++
++class FakeQubesDB:
++    def __init__(self, entries):
++        self.entries = entries
++
++    def read(self, path):
++        return self.entries.get(path)
++
++
++class TC_00_StartApp(unittest.TestCase):
++    def start_app(self, app_id, qubesdb_entries):
++        """Run qubes.StartApp for *app_id*, return the XDG_DATA_DIRS seen by
++        the launched application"""
++        launched = []
++        with tempfile.TemporaryDirectory() as data_dir:
++            os.mkdir(os.path.join(data_dir, 'applications'))
++            with open(os.path.join(data_dir, 'applications',
++                                   app_id + '.desktop'),
++                      'w', encoding='ascii') as desktop:
++                desktop.write('[Desktop Entry]\nName=Test\n')
++            fake_qubesdb = types.ModuleType('qubesdb')
++            fake_qubesdb.QubesDB = lambda: FakeQubesDB(qubesdb_entries)
++            fake_xdg = types.ModuleType('qubesagent.xdg')
++            fake_xdg.launch = lambda path: launched.append(
++                os.environ.get('XDG_DATA_DIRS'))
++            fake_basedir = types.ModuleType('xdg.BaseDirectory')
++            fake_basedir.xdg_data_dirs = [data_dir]
++            modules = {
++                'qubesdb': fake_qubesdb,
++                'qubesagent.xdg': fake_xdg,
++                'xdg': types.ModuleType('xdg'),
++                'xdg.BaseDirectory': fake_basedir,
++            }
++            with mock.patch.dict(sys.modules, modules), \
++                    mock.patch.dict(os.environ, {'XDG_DATA_DIRS': data_dir}):
++                loader = importlib.machinery.SourceFileLoader(
++                    'qubes_startapp', STARTAPP)
++                spec = importlib.util.spec_from_loader('qubes_startapp',
++                                                       loader)
++                module = importlib.util.module_from_spec(spec)
++                loader.exec_module(module)
++                module.main(['qubes.StartApp', app_id])
++        self.assertEqual(len(launched), 1)
++        return launched[0]
++
++    def test_000_long_id_opens_files_in_disposable(self):
++        app_hash = base64.urlsafe_b64encode(
++            hashlib.sha256(LONG_ID.encode()).digest()).decode().rstrip('=')
++        self.assertEqual(
++            self.start_app(LONG_ID,
++                           {'/hash-app-dispvm/' + app_hash: LONG_ID.encode()}),
++            OVERRIDE)
++
++    def test_010_short_id_legacy_entry(self):
++        self.assertEqual(
++            self.start_app(SHORT_ID,
++                           {'/qubes-service/app-dispvm.' + SHORT_ID: b''}),
++            OVERRIDE)
++
++    def test_020_no_entry_keeps_normal_handlers(self):
++        self.assertNotEqual(self.start_app(LONG_ID, {}), OVERRIDE)
++
++
++if __name__ == '__main__':
++    unittest.main()
+-- 
+2.43.0
+
+
+From 2323f33df50ad94fc9d50b99d7ddadbfcf39cdcd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:18:36 +0000
+Subject: [PATCH 12/12] vif-route-qubes: reject a mapped address that is not
+ dotted IPv4
+
+The address and gateway that a qube should see (the net.fake-ip and
+net.fake-gateway features, published as /mapped-ip/<ip>/visible-ip and
+visible-gateway) are read from QubesDB and placed unquoted into the nft
+program that vif-qubes-nat.sh loads in the NAT namespace of the vif.
+dom0 currently stores any printable value for these features, so a
+value such as "10.0.0.1 counter accept" became nft syntax there. Accept
+only dotted IPv4 addresses and fail the hotplug otherwise.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ network/vif-route-qubes            |   6 ++
+ qubesagent/test_vif_route_qubes.py | 122 +++++++++++++++++++++++++++++
+ 2 files changed, 128 insertions(+)
+ create mode 100644 qubesagent/test_vif_route_qubes.py
+
+diff --git a/network/vif-route-qubes b/network/vif-route-qubes
+index 580ddd08..699e08d3 100755
+--- a/network/vif-route-qubes
++++ b/network/vif-route-qubes
+@@ -160,6 +160,12 @@ esac
+ # XXX: supported only for the first IPv4 address, IPv6 is dropped if this
+ # feature is enabled
+ if [ -n "$appvm_ip" ] && [ -n "$appvm_gw_ip" ] && [ "$appvm_ip" != "$netvm_ip" ]; then
++    # Both are placed into the nft program and ip commands of vif-qubes-nat.sh
++    ipv4_re='^([0-9]{1,3}\.){3}[0-9]{1,3}$'
++    if ! [[ "$appvm_ip" =~ $ipv4_re && "$appvm_gw_ip" =~ $ipv4_re ]]; then
++        printf 'Bad mapped IP %q or gateway %q\n' "$appvm_ip" "$appvm_gw_ip" >&2
++        exit 1
++    fi
+     # shellcheck source=network/vif-qubes-nat.sh
+     . "$dir/vif-qubes-nat.sh"
+ fi
+diff --git a/qubesagent/test_vif_route_qubes.py b/qubesagent/test_vif_route_qubes.py
+new file mode 100644
+index 00000000..fbded468
+--- /dev/null
++++ b/qubesagent/test_vif_route_qubes.py
+@@ -0,0 +1,122 @@
++"""Tests for the mapped-IP handling of the vif-route-qubes hotplug script.
++
++vif-route-qubes and vif-qubes-nat.sh are copied to a temporary directory
++next to a stand-in for Xen's vif-common.sh, with /proc/sys and
++/sys/class/net redirected into that directory. ip, nft, conntrack,
++xenstore-read and qubesdb-read are replaced with stubs placed first in PATH;
++ip and nft only record their arguments.
++"""
++
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++NETWORK_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
++                           '..', 'network')
++VIF = 'vif12.0'
++VM_IP = '10.137.0.50'
++
++VIF_COMMON = '''command="$1"
++log() { :; }
++fatal() { echo "$*" >&2; exit 1; }
++success() { :; }
++do_without_error() { "$@" || :; }
++'''
++
++STUBS = {
++    'ip': 'printf "ip %s\\n" "$*" >> "$COMMAND_LOG"\n',
++    'nft': 'printf "nft %s\\n" "$*" >> "$COMMAND_LOG"\n',
++    'conntrack': 'echo "conntrack v1.4.8 (conntrack-tools):'
++                 ' 0 flow entries have been deleted." >&2\n',
++    'xenstore-read': '''case "$*" in
++*/mac) echo 00:16:3e:5e:6c:00;;
++*/type) echo vif;;
++*) exit 1;;
++esac
++''',
++    'qubesdb-read': f'''[ "$1" = -- ] && shift
++case "$1" in
++/qubes-netvm-gateway) echo 10.137.0.1;;
++/qubes-netvm-primary-dns) echo 10.139.1.1;;
++/qubes-netvm-secondary-dns) echo 10.139.1.2;;
++/mapped-ip/{VM_IP}/visible-ip) printf '%s\\n' "$VISIBLE_IP";;
++/mapped-ip/{VM_IP}/visible-gateway) printf '%s\\n' "$VISIBLE_GATEWAY";;
++*) exit 2;;
++esac
++''',
++}
++
++
++class TC_00_MappedIP(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.tmp)
++        scripts = os.path.join(self.tmp, 'scripts')
++        bindir = os.path.join(self.tmp, 'bin')
++        os.mkdir(scripts)
++        os.mkdir(bindir)
++        for name in ('vif-route-qubes', 'vif-qubes-nat.sh'):
++            with open(os.path.join(NETWORK_DIR, name),
++                      encoding='utf-8') as source:
++                text = source.read()
++            text = text.replace('/proc/sys/', self.tmp + '/proc/sys/')
++            text = text.replace('/sys/class/net/',
++                                self.tmp + '/sys/class/net/')
++            with open(os.path.join(scripts, name), 'w',
++                      encoding='utf-8') as copy:
++                copy.write(text)
++        with open(os.path.join(scripts, 'vif-common.sh'), 'w',
++                  encoding='ascii') as vif_common:
++            vif_common.write(VIF_COMMON)
++        for name, body in STUBS.items():
++            path = os.path.join(bindir, name)
++            with open(path, 'w', encoding='ascii') as stub:
++                stub.write('#!/bin/bash\n' + body)
++            os.chmod(path, 0o755)
++        for conf in ('ipv4/conf/' + VIF, 'ipv6/conf/' + VIF,
++                     'ipv6/conf/' + VIF + '-p'):
++            os.makedirs(os.path.join(self.tmp, 'proc/sys/net', conf))
++        self.script = os.path.join(scripts, 'vif-route-qubes')
++        self.log = os.path.join(self.tmp, 'commands.log')
++        self.env = dict(os.environ,
++                        PATH=bindir + ':' + os.environ.get('PATH', ''),
++                        COMMAND_LOG=self.log, vif=VIF, ip=VM_IP,
++                        XENBUS_PATH='backend/vif/12/0')
++
++    def bring_online(self, visible_ip, visible_gateway):
++        """Run 'vif-route-qubes online' for a qube whose mapped address
++        (net.fake-ip) is *visible_ip*, return the result and the recorded
++        ip/nft commands"""
++        if os.path.exists(self.log):
++            os.unlink(self.log)
++        env = dict(self.env, VISIBLE_IP=visible_ip,
++                   VISIBLE_GATEWAY=visible_gateway)
++        result = subprocess.run(['bash', self.script, 'online'], env=env,
++                                capture_output=True, text=True, timeout=60,
++                                check=False)
++        commands = ''
++        if os.path.exists(self.log):
++            with open(self.log, encoding='utf-8') as log:
++                commands = log.read()
++        return result, commands
++
++    def test_000_mapped_ip_configures_nat(self):
++        result, commands = self.bring_online('10.137.0.99', '10.137.0.98')
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertIn(f'ip saddr 10.137.0.99 ip saddr set {VM_IP}', commands)
++
++    def test_010_invalid_mapped_address_rejected(self):
++        for visible_ip, visible_gateway in (
++                ('10.137.0.99 counter comment "INJECTED"', '10.137.0.98'),
++                ('10.137.0.99', '10.137.0.98 INJECTED')):
++            with self.subTest(ip=visible_ip, gateway=visible_gateway):
++                result, commands = self.bring_online(visible_ip,
++                                                     visible_gateway)
++                self.assertNotIn('INJECTED', commands)
++                self.assertNotEqual(result.returncode, 0)
++
++
++if __name__ == '__main__':
++    unittest.main()
+-- 
+2.43.0
+

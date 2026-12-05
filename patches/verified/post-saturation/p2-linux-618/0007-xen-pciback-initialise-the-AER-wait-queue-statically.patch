@@ -1,0 +1,52 @@
+From 24b953c65ecb982d6de59ea98a2c53d8bb36abb8 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:33:42 +0000
+Subject: [PATCH 07/13] xen-pciback: initialise the AER wait queue statically
+
+xen_pcibk_aer_wait_queue is the wait queue on which common_process()
+sleeps, for up to 300 seconds, until pcifront has answered a PCIe AER
+request. It is one global object, but pcistub_init_device() calls
+init_waitqueue_head() on it for every PCI device that pciback seizes.
+
+When a device is bound to pciback while an AER request for another
+device is waiting, the list head is reset with the waiter still linked
+to it. The answer of the frontend then wakes nobody, the request sleeps
+until the timeout, and finish_wait() unlinks an entry whose neighbour
+no longer points back at it. With list hardening (CONFIG_LIST_HARDENED
+or CONFIG_DEBUG_LIST) and CONFIG_BUG_ON_DATA_CORRUPTION that is a BUG()
+in the error recovery path of dom0 ("list_del corruption"); without
+them the request is only delayed, with pcistub_sem held for write all
+the time.
+
+The queue is also not initialised at all before the first device has
+been seized, which is only harmless as long as nothing wakes it up
+earlier.
+
+Define the queue with DECLARE_WAIT_QUEUE_HEAD() and drop the call.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/xen-pciback/pci_stub.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/drivers/xen/xen-pciback/pci_stub.c b/drivers/xen/xen-pciback/pci_stub.c
+index e6cba7dd5..1f36c4718 100644
+--- a/drivers/xen/xen-pciback/pci_stub.c
++++ b/drivers/xen/xen-pciback/pci_stub.c
+@@ -34,7 +34,7 @@
+ #define PCISTUB_DRIVER_NAME "pciback"
+ 
+ static char *pci_devs_to_hide;
+-wait_queue_head_t xen_pcibk_aer_wait_queue;
++DECLARE_WAIT_QUEUE_HEAD(xen_pcibk_aer_wait_queue);
+ /*Add sem for sync AER handling and xen_pcibk remove/reconfigue ops,
+ * We want to avoid in middle of AER ops, xen_pcibk devices is being removed
+ */
+@@ -412,7 +412,6 @@ static int pcistub_init_device(struct pcistub_device *psdev)
+ 
+ 	dev_dbg(&dev->dev, "initializing config\n");
+ 
+-	init_waitqueue_head(&xen_pcibk_aer_wait_queue);
+ 	err = xen_pcibk_config_init_dev(dev);
+ 	if (err)
+ 		goto out;

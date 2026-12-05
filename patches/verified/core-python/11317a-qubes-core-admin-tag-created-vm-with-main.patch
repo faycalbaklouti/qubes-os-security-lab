@@ -1,4 +1,4 @@
-From 7607eb48d1e503752713ee806d9df78ebbbbaafe Mon Sep 17 00:00:00 2001
+From 2c916a4410c21305d42394e074c55f0d0be7cb06 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 01:47:12 +0000
 Subject: [PATCH] ext/admin: reject protected and system tags in
@@ -28,9 +28,9 @@ Fixes QubesOS/qubes-issues#11317
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  qubes/api/internal.py    |  14 ++++
- qubes/ext/admin.py       | 160 ++++++++++++++++++++++++++++++++++++++-
- qubes/tests/ext_admin.py | 152 +++++++++++++++++++++++++++++++++++++
- 3 files changed, 323 insertions(+), 3 deletions(-)
+ qubes/ext/admin.py       | 158 ++++++++++++++++++++++++++++++++++++++-
+ qubes/tests/ext_admin.py | 151 +++++++++++++++++++++++++++++++++++++
+ 3 files changed, 320 insertions(+), 3 deletions(-)
 
 diff --git a/qubes/api/internal.py b/qubes/api/internal.py
 index 884a72a2..1cac43f9 100644
@@ -65,7 +65,7 @@ index 884a72a2..1cac43f9 100644
              }
          }
 diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
-index f20cebc9..74ff0746 100644
+index f20cebc9..83defc98 100644
 --- a/qubes/ext/admin.py
 +++ b/qubes/ext/admin.py
 @@ -17,6 +17,7 @@
@@ -104,7 +104,7 @@ index f20cebc9..74ff0746 100644
  PROHIBITED_PROPERTIES = [
      "active_template",
  ]
-@@ -76,6 +98,109 @@ class AdminExtension(qubes.ext.Extension):
+@@ -76,6 +98,107 @@ class AdminExtension(qubes.ext.Extension):
                      __name__, type(self).__name__
                  )
              )
@@ -183,14 +183,12 @@ index f20cebc9..74ff0746 100644
 +                    and bool(getattr(dest, "auto_cleanup", False))
 +                    and f"created-by-{caller.name}" in dest_tags
 +                )
-+            if tag == "backup-restore-storage":
-+                return True
-+            return False
++            return tag == "backup-restore-storage"
 +        if event == "admin-permission:admin.vm.tag.Remove":
-+            if tag in ("backup-restore-mgmt", "backup-restore-storage"):
-+                return "backup-restore-in-progress" not in dest_tags
-+            if tag == "backup-restore-in-progress":
-+                return True
++            return tag == "backup-restore-in-progress" or (
++                tag in ("backup-restore-mgmt", "backup-restore-storage")
++                and "backup-restore-in-progress" not in dest_tags
++            )
 +        return False
 +
 +    @qubes.ext.handler("domain-feature-pre-set:tag-created-vm-with")
@@ -214,7 +212,7 @@ index f20cebc9..74ff0746 100644
  
      @qubes.ext.handler(
          "admin-permission:admin.vm.property.Set",
-@@ -98,14 +223,25 @@ class AdminExtension(qubes.ext.Extension):
+@@ -98,14 +221,25 @@ class AdminExtension(qubes.ext.Extension):
      def on_tag_set_or_remove(self, vm, event, arg, **kwargs):
          """Forbid changing specific tags"""
          # pylint: disable=unused-argument
@@ -243,7 +241,7 @@ index f20cebc9..74ff0746 100644
  
      # TODO create that tag here (need to figure out how to pass mgmtvm name)
  
-@@ -215,7 +351,25 @@ class AdminExtension(qubes.ext.Extension):
+@@ -215,7 +349,25 @@ class AdminExtension(qubes.ext.Extension):
          # pylint: disable=unused-argument
          created_by = vm.app.domains[tag.partition("created-by-")[2]]
          tag_with = created_by.features.get("tag-created-vm-with", "")
@@ -270,10 +268,10 @@ index f20cebc9..74ff0746 100644
  
      @qubes.ext.handler(
 diff --git a/qubes/tests/ext_admin.py b/qubes/tests/ext_admin.py
-index 9f80610c..a2d81976 100644
+index 9f80610c..b921e69a 100644
 --- a/qubes/tests/ext_admin.py
 +++ b/qubes/tests/ext_admin.py
-@@ -35,6 +35,158 @@ class TC_50_Admin(qubes.tests.QubesTestCase):
+@@ -35,6 +35,157 @@ class TC_50_Admin(qubes.tests.QubesTestCase):
          self.ext.on_qubes_close("app", "qubes-close")
          super().tearDown()
  
@@ -427,7 +425,6 @@ index 9f80610c..a2d81976 100644
 +            "created-by-untrusted",
 +        )
 +        self.assertEqual(child2.tags, {"benign-tag"})
-+
 +
      def test_000_features_permission(self):
          feature = qubes.ext.admin.PROHIBITED_FEATURES[0]

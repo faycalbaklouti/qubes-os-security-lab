@@ -1,0 +1,96 @@
+From 8518a592e8c129689075490b87c85baa19162695 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 14:14:36 +0000
+Subject: [PATCH 1/2] rpm-crypto: declare rpmTagTypeGetClass() with RPM's own
+ typedefs
+
+ffi.c redeclares rpmTagTypeGetClass() with enum rpmTagType_e and enum
+rpmTagClass_e. The RPM headers declare it as
+"rpmTagClass rpmTagTypeGetClass(rpmTagType type)", and rpmTagType is an
+rpmFlags (uint32_t) in RPM 4.20 and 6.0, so gcc reports
+-Wenum-int-mismatch and the build fails with
+CFLAGS="-Wall -Wextra -Werror". Use the header's typedefs.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ rpm-crypto/ffi.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/rpm-crypto/ffi.c b/rpm-crypto/ffi.c
+index 5b1e4e7..5b7ea6c 100644
+--- a/rpm-crypto/ffi.c
++++ b/rpm-crypto/ffi.c
+@@ -113,4 +113,4 @@ struct rpmKeyring_s *rpmtsGetKeyring(struct rpmts_s *ts, int autoload);
+       // allow for compatibility
+ enum rpmTagType_e rpmTagGetType(int);
+ #endif
+-enum rpmTagClass_e rpmTagTypeGetClass(enum rpmTagType_e);
++rpmTagClass rpmTagTypeGetClass(rpmTagType);
+-- 
+2.43.0
+
+
+From e517dcce4a7c7c7dde1d011a91837dd5888a3df9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 14:14:36 +0000
+Subject: [PATCH 2/2] rpmcanon: fix the non-Linux code paths
+
+The code compiled only on non-Linux targets did not build: CStr was
+not imported and std::os::raw has no size_t (use libc::size_t). Its
+error path also unwrapped tmp_path, which is None when the destination
+is /dev/null, so a failed canonicalization to /dev/null panicked
+instead of returning the error; only remove the temporary file when
+one was created.
+
+Qubes OS ships Linux builds only, where none of this code is compiled.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ rpm-writer/bin/rpmcanon.rs | 16 ++++++++--------
+ 1 file changed, 8 insertions(+), 8 deletions(-)
+
+diff --git a/rpm-writer/bin/rpmcanon.rs b/rpm-writer/bin/rpmcanon.rs
+index 1f1e03d..c5b46a0 100644
+--- a/rpm-writer/bin/rpmcanon.rs
++++ b/rpm-writer/bin/rpmcanon.rs
+@@ -2,6 +2,8 @@
+ 
+ use openpgp_parser::AllowWeakHashes;
+ use rpm_crypto::transaction::{RpmKeyring, RpmTransactionSet};
++#[cfg(not(target_os = "linux"))]
++use std::ffi::CStr;
+ use std::ffi::{CString, OsStr};
+ use std::fs::{File, OpenOptions};
+ use std::io::Write;
+@@ -158,7 +160,7 @@ fn process_file(
+                     extern "C" {
+                         fn getentropy(
+                             ptr: *const std::os::raw::c_void,
+-                            size: std::os::raw::size_t,
++                            size: libc::size_t,
+                         ) -> std::os::raw::c_int;
+                     }
+                     let mut rand: u64 = 0;
+@@ -193,14 +195,12 @@ fn process_file(
+     )
+     .map_err(|e| {
+         if cfg!(not(target_os = "linux")) {
+-            unsafe {
+-                let _ = libc::unlinkat(
+-                    parent_dir.as_raw_fd(),
+-                    tmp_path.as_ref().unwrap().as_ptr(),
+-                    0,
+-                );
++            if let Some(ref tmp) = tmp_path {
++                unsafe {
++                    let _ = libc::unlinkat(parent_dir.as_raw_fd(), tmp.as_ptr(), 0);
++                }
+             }
+-        };
++        }
+         e
+     })?;
+     dest.flush()?;
+-- 
+2.43.0
+

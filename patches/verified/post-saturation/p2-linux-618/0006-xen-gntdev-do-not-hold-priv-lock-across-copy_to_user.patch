@@ -1,0 +1,65 @@
+From 672b4dcc52d45a314a1df701e22c6f2225924d7e Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:34:15 +0000
+Subject: [PATCH 06/13] xen/gntdev: do not hold priv->lock across
+ copy_to_user() in the map ioctl
+
+gntdev_ioctl_map_grant_ref() calls copy_to_user() with priv->lock held.
+If the copy faults, the fault handler takes mmap_lock for reading, while
+another thread of the same process that is inside mmap() on the gntdev
+file holds mmap_lock for writing and waits for priv->lock in
+gntdev_mmap(). Both threads then block forever, and every other user of
+the file descriptor blocks on priv->lock as well.
+
+This is the change Linux 6.18.66 carries as "xen/gntdev: fix deadlock
+between map ioctl and mmap" (mainline 7620a997e4), rebased onto the
+reworked index allocator of this tree: the 6.18.66 hunk does not apply
+because gntdev_add_map() returns an error here and unlinked maps that
+still have a VMA must stay on reapable_maps so that their index range is
+not handed out again.
+
+Drop priv->lock before the copy. On failure take it again, find the map
+by index and count (another thread may already have unmapped it), unlink
+it the same way IOCTL_GNTDEV_UNMAP_GRANT_REF does, and drop the list
+reference.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/gntdev.c | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/xen/gntdev.c b/drivers/xen/gntdev.c
+index 299959c75..dcf4326bf 100644
+--- a/drivers/xen/gntdev.c
++++ b/drivers/xen/gntdev.c
+@@ -800,15 +800,28 @@ static long gntdev_ioctl_map_grant_ref(struct gntdev_priv *priv,
+ 		return err;
+ 	}
+ 	op.index = (uint64_t)map->index << PAGE_SHIFT;
++	mutex_unlock(&priv->lock);
+ 
++	/*
++	 * copy_to_user() may fault and take mmap_lock, which gntdev_mmap()
++	 * holds while it waits for priv->lock; never copy under priv->lock.
++	 * The map is visible to other threads from here on, so on failure
++	 * look it up again instead of trusting the local pointer.
++	 */
+ 	if (copy_to_user(u, &op, sizeof(op)) != 0) {
+-		list_del(&map->next);
++		mutex_lock(&priv->lock);
++		map = gntdev_find_map_index(priv, op.index >> PAGE_SHIFT,
++					    op.count);
++		if (map) {
++			list_del(&map->next);
++			if (map->vma_count)
++				gntdev_add_reapable_map(priv, map);
++		}
+ 		mutex_unlock(&priv->lock);
+ 		gntdev_put_map(priv, map);
+ 		return -EFAULT;
+ 	}
+ 
+-	mutex_unlock(&priv->lock);
+ 	return 0;
+ }
+ 

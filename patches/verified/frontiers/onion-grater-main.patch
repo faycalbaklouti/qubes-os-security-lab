@@ -1,4 +1,4 @@
-From e1170facbbc8de0db6118f375cf8970470df13ad Mon Sep 17 00:00:00 2001
+From 9d4c0c4eb2e72dc5568162ba47cf7c39b0d8585a Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 17:47:35 +0000
 Subject: [PATCH 01/10] onion-grater: match rule patterns against the whole
@@ -34,10 +34,10 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  1 file changed, 29 insertions(+), 3 deletions(-)
 
 diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
-index 2eb7f82..160c389 100755
+index 1f79142..32deceb 100755
 --- a/usr/lib/onion-grater
 +++ b/usr/lib/onion-grater
-@@ -217,6 +217,20 @@ class NoRewriteMatch(RuntimeError):
+@@ -218,6 +218,20 @@ class NoRewriteMatch(RuntimeError):
      """
  
  
@@ -58,7 +58,7 @@ index 2eb7f82..160c389 100755
  def log(msg):
      print(msg, file=sys.stderr)
      sys.stderr.flush()
-@@ -328,8 +342,15 @@ class FilteredControlPortProxySession:
+@@ -329,8 +343,15 @@ class FilteredControlPortProxySession:
  
      def get_rule(self, cmd, arg_str):
          allowed_args = self.allowed_commands.get(cmd, [])
@@ -75,7 +75,7 @@ index 2eb7f82..160c389 100755
              None,
          )
  
-@@ -367,8 +388,12 @@ class FilteredControlPortProxySession:
+@@ -368,8 +389,12 @@ class FilteredControlPortProxySession:
          if line[-2:] == "\r\n":
              terminator = "\r\n"
              line = line[:-2]
@@ -89,7 +89,7 @@ index 2eb7f82..160c389 100755
              if match:
                  return (
                      r["replacement"].format(
-@@ -670,7 +695,8 @@ class FilteredControlPortProxySession:
+@@ -671,7 +696,8 @@ class FilteredControlPortProxySession:
                              # rewrite the line unnecessarily.
                              prefix = cmd + cmd_arg_sep
                              replacer = {
@@ -103,7 +103,7 @@ index 2eb7f82..160c389 100755
 2.43.0
 
 
-From 022e6dcbb56a23d6d842721c0409b7ba90dccb22 Mon Sep 17 00:00:00 2001
+From b396872317f6457a8bd368be4dbf026fdcc4eaf8 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 17:47:58 +0000
 Subject: [PATCH 02/10] onion-grater: rewrite events line by line and fail
@@ -141,10 +141,10 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  1 file changed, 54 insertions(+), 3 deletions(-)
 
 diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
-index 160c389..ad4a732 100755
+index 32deceb..247fcaf 100755
 --- a/usr/lib/onion-grater
 +++ b/usr/lib/onion-grater
-@@ -115,7 +115,12 @@
+@@ -116,7 +116,12 @@
  #
  # * `response`: a dictionary, where the `pattern` and `replacement`
  #   keys work exactly as for `response` for commands, but now for the
@@ -158,12 +158,12 @@ index 160c389..ad4a732 100755
  #
  # `tor-browser-mode` (optional) is a boolean, and should only ever be
  # set if the client is Tor Browser since it is highly dependent on its
-@@ -419,6 +424,52 @@ class FilteredControlPortProxySession:
+@@ -420,6 +425,52 @@ class FilteredControlPortProxySession:
              + "\r\n"
          )
  
 +    @staticmethod
-+    def is_complete_event(lines):
++    def _is_complete_event(lines):
 +        # An event is "650-" lines and "650+" lines (each followed by data
 +        # lines and a "." line), and then one final "650 " line.
 +        if not lines or not lines[-1].startswith("650 "):
@@ -178,7 +178,7 @@ index 160c389..ad4a732 100755
 +                return False
 +        return not in_data
 +
-+    def rewrite_event_lines(self, replacers, lines):
++    def _rewrite_event_lines(self, replacers, lines):
 +        # Events can span several lines: "650-" lines, "650+" lines
 +        # followed by data lines and a "." line, and a final "650 " line.
 +        # The patterns do not match across line breaks, so every line is
@@ -204,21 +204,21 @@ index 160c389..ad4a732 100755
 +                return ""
 +            if rewritten_line != "":
 +                rewritten_lines.append(rewritten_line)
-+        if not self.is_complete_event(rewritten_lines):
++        if not self._is_complete_event(rewritten_lines):
 +            return ""
 +        return "\r\n".join(rewritten_lines) + "\r\n"
 +
      def is_my_stream(self, stream: stem.response.events.StreamEvent) -> bool:
          if self.client_pid is not None:
              # PID-based matching is racy and inherently insecure,
-@@ -536,8 +587,8 @@ class FilteredControlPortProxySession:
+@@ -537,8 +588,8 @@ class FilteredControlPortProxySession:
                  if "response" in rule:
                      replacers = rule["response"]
  
 -                    def _event_rewriter(line, replacers=replacers):
 -                        return self.rewrite_matched_line(replacers, line)
 +                    def _event_rewriter(lines, replacers=replacers):
-+                        return self.rewrite_event_lines(replacers, lines)
++                        return self._rewrite_event_lines(replacers, lines)
  
                      event_rewriter = _event_rewriter
  
@@ -226,7 +226,7 @@ index 160c389..ad4a732 100755
 2.43.0
 
 
-From b60fcc03f5c9ee2aa3fc359e5e0d8995a57c263c Mon Sep 17 00:00:00 2001
+From 1af1e87522b0784979e4a9862b604cf8fc67694e Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 17:48:08 +0000
 Subject: [PATCH 03/10] onion-grater: unsubscribe from all events that are no
@@ -247,10 +247,10 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
-index ad4a732..14b9982 100755
+index 247fcaf..c3a7ea4 100755
 --- a/usr/lib/onion-grater
 +++ b/usr/lib/onion-grater
-@@ -561,7 +561,9 @@ class FilteredControlPortProxySession:
+@@ -562,7 +562,9 @@ class FilteredControlPortProxySession:
          self.respond(raw_event_content, raw=True)
  
      def update_event_subscriptions(self, events):
@@ -265,7 +265,7 @@ index ad4a732..14b9982 100755
 2.43.0
 
 
-From 7de8e6399ec4357e0211b83304443bf423aeaeeb Mon Sep 17 00:00:00 2001
+From 40a27e2f4c830cfff2ee951def445c05093bc9e3 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 19:14:48 +0000
 Subject: [PATCH 04/10] onion-grater: rewrite commands sent in lower case
@@ -281,37 +281,36 @@ Match the command as the client sent it, and send it upper-case.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- usr/lib/onion-grater | 21 ++++++++++++++-------
- 1 file changed, 14 insertions(+), 7 deletions(-)
+ usr/lib/onion-grater | 19 +++++++++++--------
+ 1 file changed, 11 insertions(+), 8 deletions(-)
 
 diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
-index 14b9982..c43f94d 100755
+index c3a7ea4..c0889e7 100755
 --- a/usr/lib/onion-grater
 +++ b/usr/lib/onion-grater
-@@ -673,11 +673,11 @@ class FilteredControlPortProxySession:
+@@ -674,11 +674,9 @@ class FilteredControlPortProxySession:
                  # Hopefully the next line is ok...
                  continue
              self.debug_log_recv(line)
 -            cmd = match.group("cmd")
-+            raw_cmd = match.group("cmd")
-             cmd_arg_sep = match.group("cmd_arg_sep")
+-            cmd_arg_sep = match.group("cmd_arg_sep")
++            cmd = match.group("cmd").upper()
              arg_str = match.group("arg_str")
              args = arg_str.split()
 -            cmd = cmd.upper()
-+            cmd = raw_cmd.upper()
  
              if cmd == "PROTOCOLINFO":
                  # Stem calls PROTOCOLINFO before authenticating. Tell the
-@@ -739,18 +739,25 @@ class FilteredControlPortProxySession:
+@@ -740,18 +738,23 @@ class FilteredControlPortProxySession:
                      if "replacement" in rule:
  
                          def _args_rewriter(
 -                            line, cmd=cmd, rule=rule, cmd_arg_sep=cmd_arg_sep
 +                            line,
-+                            raw_cmd=raw_cmd,
-+                            cmd=cmd,
++                            raw_prefix=match.group("cmd")
++                            + match.group("cmd_arg_sep"),
++                            new_prefix=cmd + match.group("cmd_arg_sep"),
 +                            rule=rule,
-+                            cmd_arg_sep=cmd_arg_sep,
                          ):
                              # We also want to match the command in `line`
                              # and add it back to the replacement string.
@@ -324,12 +323,10 @@ index 14b9982..c43f94d 100755
 +                            # client sent it.
                              replacer = {
 -                                "pattern": re.escape(prefix)
-+                                "pattern": re.escape(raw_cmd + cmd_arg_sep)
++                                "pattern": re.escape(raw_prefix)
                                  + grouped_pattern(rule["pattern"]),
 -                                "replacement": prefix + rule["replacement"],
-+                                "replacement": cmd
-+                                + cmd_arg_sep
-+                                + rule["replacement"],
++                                "replacement": new_prefix + rule["replacement"],
                              }
                              return self.rewrite_line([replacer], line)
  
@@ -337,7 +334,7 @@ index 14b9982..c43f94d 100755
 2.43.0
 
 
-From dba936816a1e64143c7bf42f9933ed03726af7b1 Mon Sep 17 00:00:00 2001
+From 80271fed4468c57e57f12cf0c95a2d09226150f4 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 19:15:27 +0000
 Subject: [PATCH 05/10] onion-grater: add event option own-onions-only for
@@ -364,15 +361,15 @@ The option is not set by default. onion-grater-merger does not merge it
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- usr/lib/onion-grater        | 52 ++++++++++++++++++++++++++++++++++---
+ usr/lib/onion-grater        | 63 ++++++++++++++++++++++++++++++++-----
  usr/lib/onion-grater-merger |  2 +-
- 2 files changed, 49 insertions(+), 5 deletions(-)
+ 2 files changed, 57 insertions(+), 8 deletions(-)
 
 diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
-index c43f94d..191df71 100755
+index c0889e7..6a97369 100755
 --- a/usr/lib/onion-grater
 +++ b/usr/lib/onion-grater
-@@ -122,6 +122,14 @@
+@@ -123,6 +123,14 @@
  #   rewritten lines are not a complete event any more (e.g. when the
  #   final "650 " line was dropped).
  #
@@ -387,7 +384,7 @@ index c43f94d..191df71 100755
  # `tor-browser-mode` (optional) is a boolean, and should only ever be
  # set if the client is Tor Browser since it is highly dependent on its
  # particular implementation of control port communication and
-@@ -308,6 +316,7 @@ class FilteredControlPortProxySession:
+@@ -309,6 +317,7 @@ class FilteredControlPortProxySession:
          self.server_address = handler.server_address
          self.wfile = handler.wfile
          self.client_streams = set()
@@ -395,7 +392,7 @@ index c43f94d..191df71 100755
          self.subscribed_event_listeners = []
          self.client_buf = b""
  
-@@ -370,13 +379,16 @@ class FilteredControlPortProxySession:
+@@ -371,13 +380,16 @@ class FilteredControlPortProxySession:
              if retry:
                  raise
              self.recover_controller()
@@ -414,11 +411,11 @@ index c43f94d..191df71 100755
  
      def filter_line(self, line):
          self.debug_log(f"command filtered: {line}")
-@@ -470,6 +482,15 @@ class FilteredControlPortProxySession:
+@@ -471,6 +483,26 @@ class FilteredControlPortProxySession:
              return ""
          return "\r\n".join(rewritten_lines) + "\r\n"
  
-+    def is_own_onion_event(self, event) -> bool:
++    def _is_own_onion_event(self, event) -> bool:
 +        # "650 HS_DESC <Action> <HSAddress> ..."
 +        fields = event.raw_content().split(" ", 4)
 +        if len(fields) > 3 and fields[3].lower() in self.own_onions:
@@ -427,10 +424,21 @@ index c43f94d..191df71 100755
 +            self.debug_log("dropped HS_DESC event of another onion service")
 +        return False
 +
++    def _record_own_onions(self, cmd, response):
++        if cmd == "ADD_ONION" and response:
++            self.own_onions.update(
++                service_id.lower()
++                for service_id in re.findall(
++                    r"^250-ServiceID=(\S+)\r?$",
++                    response,
++                    re.MULTILINE,
++                )
++            )
++
      def is_my_stream(self, stream: stem.response.events.StreamEvent) -> bool:
          if self.client_pid is not None:
              # PID-based matching is racy and inherently insecure,
-@@ -594,7 +615,19 @@ class FilteredControlPortProxySession:
+@@ -595,7 +627,19 @@ class FilteredControlPortProxySession:
  
                      event_rewriter = _event_rewriter
  
@@ -446,35 +454,31 @@ index c43f94d..191df71 100755
 +                    event_rewriter=event_rewriter,
 +                    own_onions_only=own_onions_only,
 +                ):
-+                    if own_onions_only and not self.is_own_onion_event(event):
++                    if own_onions_only and not self._is_own_onion_event(event):
 +                        return
                      self.event_cb(event, event_rewriter=event_rewriter)
  
                  self.subscribed_event_listeners.append((_event_cb, event))
-@@ -801,11 +834,22 @@ class FilteredControlPortProxySession:
+@@ -798,10 +842,15 @@ class FilteredControlPortProxySession:
  
                          response_rewriter = _response_rewriter
  
 -                    self.proxy_line(
+-                        line,
+-                        args_rewriter=args_rewriter,
+-                        response_rewriter=response_rewriter,
 +                    if cmd == "HSFETCH" and args:
 +                        self.own_onions.add(args[0].lower())
-+                    response = self.proxy_line(
-                         line,
-                         args_rewriter=args_rewriter,
-                         response_rewriter=response_rewriter,
++                    self._record_own_onions(
++                        cmd,
++                        self.proxy_line(
++                            line,
++                            args_rewriter=args_rewriter,
++                            response_rewriter=response_rewriter,
++                        ),
                      )
-+                    if cmd == "ADD_ONION":
-+                        self.own_onions.update(
-+                            service_id.lower()
-+                            for service_id in re.findall(
-+                                r"^250-ServiceID=(\S+)\r?$",
-+                                response,
-+                                re.MULTILINE,
-+                            )
-+                        )
                  else:
                      self.filter_line(line)
- 
 diff --git a/usr/lib/onion-grater-merger b/usr/lib/onion-grater-merger
 index 8445c46..7336f23 100755
 --- a/usr/lib/onion-grater-merger
@@ -492,7 +496,7 @@ index 8445c46..7336f23 100755
 2.43.0
 
 
-From 66a1107bdd1aa2aa4dc8b3c26719a965e3c33e34 Mon Sep 17 00:00:00 2001
+From f6b21a312c8a8de3614fc476418c3480cb1de530 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 19:15:42 +0000
 Subject: [PATCH 06/10] 40_bisq.yml: do not allow SETCONF DisableNetwork=1
@@ -551,7 +555,7 @@ index cf9215e..5f3e1ed 100644
 2.43.0
 
 
-From 3b606180017a1848652e27d27be3be8b830b0cf3 Mon Sep 17 00:00:00 2001
+From 3bdc44c5861ab5f10b8e535bdebce4aee5112a59 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 19:15:56 +0000
 Subject: [PATCH 07/10] 40_bisq.yml: redact the HSDir fields of HS_DESC UPLOAD
@@ -595,7 +599,7 @@ index 5f3e1ed..266ce9d 100644
 2.43.0
 
 
-From d40afeb9b3f1a28d5ed3effdb971899d817923ce Mon Sep 17 00:00:00 2001
+From a037c8ca9f01d1e245a278ab968b58fa5a0c927a Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 19:16:18 +0000
 Subject: [PATCH 08/10] 40_bisq.yml: only pass on HS_DESC events of Bisq's own
@@ -636,7 +640,7 @@ index 266ce9d..0258b02 100644
 2.43.0
 
 
-From 73243888935fd78108d13e125517be65946fef74 Mon Sep 17 00:00:00 2001
+From 62f085031bf973e78fab1b93047da3495c157f08 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 17:48:41 +0000
 Subject: [PATCH 09/10] onion-grater-merger: handle empty YAML values and empty
@@ -702,7 +706,7 @@ index 7336f23..a2fa08c 100755
 2.43.0
 
 
-From df5aa55c37f62c368e1942d205433129987d96ef Mon Sep 17 00:00:00 2001
+From 68864a7f1cd36852508ae623f010c97172accdf2 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 17:53:22 +0000
 Subject: [PATCH 10/10] onion-grater-merger: replace the merged file atomically
@@ -726,42 +730,26 @@ does not start in that case anyway, because Whonix runs the merger as
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- usr/lib/onion-grater-merger | 37 +++++++++++++++++++++++++++----------
- 1 file changed, 27 insertions(+), 10 deletions(-)
+ usr/lib/onion-grater-merger | 41 ++++++++++++++++++++++++++++---------
+ 1 file changed, 31 insertions(+), 10 deletions(-)
 
 diff --git a/usr/lib/onion-grater-merger b/usr/lib/onion-grater-merger
-index a2fa08c..5705c4e 100755
+index a2fa08c..56d448f 100755
 --- a/usr/lib/onion-grater-merger
 +++ b/usr/lib/onion-grater-merger
-@@ -18,6 +18,7 @@
+@@ -16,6 +16,7 @@
+ #### meta end
+ 
  import glob
++import tempfile
  import yaml
  import os
-+import tempfile
  
- # Override elements
- no_merge_elements = ['suppress','match-hosts','own-onions-only']
-@@ -76,10 +77,6 @@ def main():
-    if not os.path.exists('/etc/onion-grater.d'):
-       os.mkdir('/etc/onion-grater.d')
+@@ -70,16 +71,41 @@ def merge_yml(final_obj, parsing_obj):
+          final_obj += [ele for ele in parsing_obj if ele not in final_obj]
+    return final_obj
  
--   ## delete only if file exists ##
--   if os.path.exists(merged_file):
--      os.remove(merged_file)
--
-    filter_files_set1 = glob.glob('/etc/onion-grater-merger.d/*.yml')
-    filter_files_set1.sort(reverse = True)
-    filter_files_set2 = glob.glob('/usr/local/etc/onion-grater-merger.d/*.yml')
-@@ -131,12 +128,32 @@ def main():
- ## in lexical order and then generates /etc/onion-grater.d/30_autogenerated.yml.
- """
- 
--   with open(merged_file, 'a') as modified:
--      modified.write(comment)
--      modified.write("\n")
--      modified.write("---")
--      modified.write("\n")
--      yaml.dump(merged_filter, modified, default_flow_style=False)
++def _write_merged_atomic(merged_file, comment, merged_filter):
 +   ## Write a temporary file and rename it over the merged file, so that the
 +   ## merged file is replaced atomically and is never seen half written. The
 +   ## temporary file name does not end with '.yml', so onion-grater does not
@@ -772,7 +760,7 @@ index a2fa08c..5705c4e 100755
 +      suffix='.tmp',
 +   )
 +   try:
-+      with os.fdopen(fd, 'w') as modified:
++      with os.fdopen(fd, 'w', encoding='utf-8') as modified:
 +         modified.write(comment)
 +         modified.write("\n")
 +         modified.write("---")
@@ -788,6 +776,32 @@ index a2fa08c..5705c4e 100755
 +      except FileNotFoundError:
 +         pass
 +      raise
++
++
+ def main():
+    merged_file = '/etc/onion-grater.d/30_autogenerated.yml'
+ 
+    if not os.path.exists('/etc/onion-grater.d'):
+       os.mkdir('/etc/onion-grater.d')
+ 
+-   ## delete only if file exists ##
+-   if os.path.exists(merged_file):
+-      os.remove(merged_file)
+-
+    filter_files_set1 = glob.glob('/etc/onion-grater-merger.d/*.yml')
+    filter_files_set1.sort(reverse = True)
+    filter_files_set2 = glob.glob('/usr/local/etc/onion-grater-merger.d/*.yml')
+@@ -131,12 +157,7 @@ def main():
+ ## in lexical order and then generates /etc/onion-grater.d/30_autogenerated.yml.
+ """
+ 
+-   with open(merged_file, 'a') as modified:
+-      modified.write(comment)
+-      modified.write("\n")
+-      modified.write("---")
+-      modified.write("\n")
+-      yaml.dump(merged_filter, modified, default_flow_style=False)
++   _write_merged_atomic(merged_file, comment, merged_filter)
  
  
  

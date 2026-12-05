@@ -1,0 +1,184 @@
+From c941e1fbfaa87d00bd8cb4773f7f698b91e521f5 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:49:53 +0000
+Subject: [PATCH 17/18] hw/xen, system/physmem: bound ioreq rep count, avoid
+ buffered-ioreq livelock, fix mapcache search & invalid ram_addr
+
+Backport five upstream QEMU Xen/physmem fixes to QEMU 9.0.2:
+- bc1237db3472 (GitLab #3756): reject size==0 and rep count > 4096 in
+  cpu_ioreq_pio() and cpu_ioreq_move() to prevent 2^32-iteration vCPU spin.
+- 410b4d560dfa: cap handle_buffered_iopage() per dispatch to one page of
+  slots and reschedule via immediate timer to prevent guest buffered-ioreq
+  livelock of the QEMU main loop.
+- a4b20f737cda: keep walking bucket chains in xen_map_cache_unlocked()
+  rather than stopping at the first unlocked entry, avoiding duplicate
+  mappings and entry->lock underflow.
+- 596ccccdbfa1: bail out of qemu_ram_block_from_host() when
+  xen_ram_addr_from_mapcache() returns RAM_ADDR_INVALID.
+- 2dbaf58bbe78: guard buf != NULL before buf += l in
+  address_space_write_rom_internal() (UBSan).
+
+Upstream: bc1237db34720ceafd0c32653d6e732ea288d69a
+Upstream: 410b4d560dfa3b38a11ad19cf00180238651d9b7
+Upstream: a4b20f737cda06bb8706a83e27f7fa89863ae689
+Upstream: 596ccccdbfa124adb42be8c2faf0c74f4849c7a6
+Upstream: 2dbaf58bbe78f415ec867dc238f90321ed8a3f62
+Original-author: David Woodhouse <dwmw@amazon.co.uk>
+Original-author: Ross Lagerwall <ross.lagerwall@citrix.com>
+Original-author: Aleksandr Partanen <alex.pentagrid@gmail.com>
+Original-author: Edgar E. Iglesias <edgar.iglesias@amd.com>
+Original-author: Thomas Huth <thuth@redhat.com>
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/xen/xen-hvm-common.c | 40 +++++++++++++++++++++++++++++-----------
+ hw/xen/xen-mapcache.c   |  6 +++---
+ system/physmem.c        |  7 ++++++-
+ 3 files changed, 38 insertions(+), 15 deletions(-)
+
+diff --git a/hw/xen/xen-hvm-common.c b/hw/xen/xen-hvm-common.c
+index 1627da7..e82e118 100644
+--- a/hw/xen/xen-hvm-common.c
++++ b/hw/xen/xen-hvm-common.c
+@@ -298,10 +298,15 @@ void cpu_ioreq_pio(ioreq_t *req)
+     trace_cpu_ioreq_pio(req, req->dir, req->df, req->data_is_ptr, req->addr,
+                          req->data, req->count, req->size);
+ 
+-    if (req->size > sizeof(uint32_t)) {
++    if (req->size == 0 || req->size > sizeof(uint32_t)) {
+         hw_error("PIO: bad size (%u)", req->size);
+     }
+ 
++    /* Xen clips a rep batch to at most 4096 repetitions. */
++    if (req->data_is_ptr && req->count > 4096) {
++        hw_error("PIO: bad count (%u)", req->count);
++    }
++
+     if (req->dir == IOREQ_READ) {
+         if (!req->data_is_ptr) {
+             req->data = do_inp(req->addr, req->size);
+@@ -338,10 +343,15 @@ static void cpu_ioreq_move(ioreq_t *req)
+     trace_cpu_ioreq_move(req, req->dir, req->df, req->data_is_ptr, req->addr,
+                          req->data, req->count, req->size);
+ 
+-    if (req->size > sizeof(req->data)) {
++    if (req->size == 0 || req->size > sizeof(req->data)) {
+         hw_error("MMIO: bad size (%u)", req->size);
+     }
+ 
++    /* As for PIO: Xen clips a rep batch to at most 4096 repetitions. */
++    if (req->count > 4096) {
++        hw_error("MMIO: bad count (%u)", req->count);
++    }
++
+     if (!req->data_is_ptr) {
+         if (req->dir == IOREQ_READ) {
+             for (i = 0; i < req->count; i++) {
+@@ -463,11 +473,11 @@ static void handle_ioreq(XenIOState *state, ioreq_t *req)
+     }
+ }
+ 
+-static bool handle_buffered_iopage(XenIOState *state)
++static unsigned int handle_buffered_iopage(XenIOState *state)
+ {
+     buffered_iopage_t *buf_page = state->buffered_io_page;
+     buf_ioreq_t *buf_req = NULL;
+-    bool handled_ioreq = false;
++    unsigned int handled = 0;
+     ioreq_t req;
+     int qw;
+ 
+@@ -480,7 +490,7 @@ static bool handle_buffered_iopage(XenIOState *state)
+     req.count = 1;
+     req.dir = IOREQ_WRITE;
+ 
+-    for (;;) {
++    do {
+         uint32_t rdptr = buf_page->read_pointer, wrptr;
+ 
+         xen_rmb();
+@@ -521,22 +531,30 @@ static bool handle_buffered_iopage(XenIOState *state)
+         assert(!req.data_is_ptr);
+ 
+         qatomic_add(&buf_page->read_pointer, qw + 1);
+-        handled_ioreq = true;
+-    }
++        handled += qw + 1;
++    } while (handled < IOREQ_BUFFER_SLOT_NUM);
+ 
+-    return handled_ioreq;
++    return handled;
+ }
+ 
+ static void handle_buffered_io(void *opaque)
+ {
++    unsigned int handled;
+     XenIOState *state = opaque;
+ 
+-    if (handle_buffered_iopage(state)) {
++    handled = handle_buffered_iopage(state);
++    if (handled >= IOREQ_BUFFER_SLOT_NUM) {
++        /* We handled a full page of ioreqs. Schedule a timer to continue
++         * processing while giving other stuff a chance to run.
++         */
+         timer_mod(state->buffered_io_timer,
+-                BUFFER_IO_MAX_DELAY + qemu_clock_get_ms(QEMU_CLOCK_REALTIME));
+-    } else {
++                qemu_clock_get_ms(QEMU_CLOCK_REALTIME));
++    } else if (handled == 0) {
+         timer_del(state->buffered_io_timer);
+         qemu_xen_evtchn_unmask(state->xce_handle, state->bufioreq_local_port);
++    } else {
++        timer_mod(state->buffered_io_timer,
++                BUFFER_IO_MAX_DELAY + qemu_clock_get_ms(QEMU_CLOCK_REALTIME));
+     }
+ }
+ 
+diff --git a/hw/xen/xen-mapcache.c b/hw/xen/xen-mapcache.c
+index f4b139e..4b47daa 100644
+--- a/hw/xen/xen-mapcache.c
++++ b/hw/xen/xen-mapcache.c
+@@ -293,12 +293,12 @@ tryagain:
+ 
+     entry = &mapcache->entry[address_index % mapcache->nr_buckets];
+ 
+-    while (entry && (lock || entry->lock) && entry->vaddr_base &&
+-            (entry->paddr_index != address_index || entry->size != cache_size ||
++    while (entry && (!entry->vaddr_base ||
++            entry->paddr_index != address_index || entry->size != cache_size ||
+              !test_bits(address_offset >> XC_PAGE_SHIFT,
+                  test_bit_size >> XC_PAGE_SHIFT,
+                  entry->valid_mapping))) {
+-        if (!free_entry && !entry->lock) {
++        if (!free_entry && (!entry->lock || !entry->vaddr_base)) {
+             free_entry = entry;
+             free_pentry = pentry;
+         }
+diff --git a/system/physmem.c b/system/physmem.c
+index a4fe3d2..085e431 100644
+--- a/system/physmem.c
++++ b/system/physmem.c
+@@ -2233,6 +2233,9 @@ RAMBlock *qemu_ram_block_from_host(void *ptr, bool round_offset,
+         ram_addr_t ram_addr;
+         RCU_READ_LOCK_GUARD();
+         ram_addr = xen_ram_addr_from_mapcache(ptr);
++        if (ram_addr == RAM_ADDR_INVALID) {
++            return NULL;
++        }
+         block = qemu_get_ram_block(ram_addr);
+         if (block) {
+             *offset = ram_addr - block->offset;
+@@ -2973,8 +2976,10 @@ static inline MemTxResult address_space_write_rom_internal(AddressSpace *as,
+             }
+         }
+         len -= l;
+-        buf += l;
+         addr += l;
++        if (buf) {
++            buf += l;
++        }
+     }
+     return MEMTX_OK;
+ }
+-- 
+2.43.0
+

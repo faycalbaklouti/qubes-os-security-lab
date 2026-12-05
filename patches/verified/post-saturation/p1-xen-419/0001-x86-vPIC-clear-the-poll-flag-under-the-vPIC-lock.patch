@@ -1,0 +1,71 @@
+From e56731470c4d34747da4481232198fdb4b86553d Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 22:58:20 +0000
+Subject: [PATCH 01/18] x86/vPIC: clear the poll flag under the vPIC lock
+
+vpic_ioport_read() tests and clears vpic->poll without holding the vPIC
+lock.  "poll" is a bitfield sharing its storage unit with readsel_isr,
+auto_eoi, rotate_on_auto_eoi, special_fully_nested_mode,
+special_mask_mode and is_master, so clearing it is a non-atomic
+read-modify-write of the whole byte.  In a release build the byte is
+loaded on entry to vpic_intercept_pic_io() and stored back several
+instructions later, both without the lock.
+
+A second vCPU of the same guest writing OCW3 (or ICW1/ICW4) under the
+lock in that window gets its update undone.  If that update was "set
+Special Mask Mode" while a lower priority IRQ is pending behind a masked
+in-service one, vpic_update_int_output() has already raised int_output
+based on special_mask_mode == 1, but the stale store puts
+special_mask_mode back to 0.  The vpic_intack() which follows the poll
+read then finds int_output set with no deliverable interrupt and hits
+BUG_ON(irq < 0).
+
+Take the lock around the test-and-clear (and the plain register reads).
+vpic_intack() acquires the lock itself, so drop it before calling.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/hvm/vpic.c | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/vpic.c b/xen/arch/x86/hvm/vpic.c
+index 7c3b5c7..afb5ee8 100644
+--- a/xen/arch/x86/hvm/vpic.c
++++ b/xen/arch/x86/hvm/vpic.c
+@@ -338,16 +338,31 @@ static void vpic_ioport_write(
+ 
+ static uint32_t vpic_ioport_read(struct hvm_hw_vpic *vpic, uint32_t addr)
+ {
++    uint32_t val;
++
++    vpic_lock(vpic);
++
+     if ( vpic->poll )
+     {
++        /*
++         * "poll" shares its storage unit with other bitfields which are
++         * updated under the lock.  Clearing it without holding the lock can
++         * undo a concurrent update of e.g. special_mask_mode, leaving
++         * int_output inconsistent with what vpic_intack() then calculates.
++         */
+         vpic->poll = 0;
++        vpic_unlock(vpic);
+         return vpic_intack(vpic);
+     }
+ 
+     if ( (addr & 1) == 0 )
+-        return (vpic->readsel_isr ? vpic->isr : vpic->irr);
++        val = vpic->readsel_isr ? vpic->isr : vpic->irr;
++    else
++        val = vpic->imr;
++
++    vpic_unlock(vpic);
+ 
+-    return vpic->imr;
++    return val;
+ }
+ 
+ static int cf_check vpic_intercept_pic_io(
+-- 
+2.43.0
+

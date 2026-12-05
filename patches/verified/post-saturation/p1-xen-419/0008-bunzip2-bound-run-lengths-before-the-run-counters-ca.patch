@@ -1,0 +1,52 @@
+From f9b61ebcd0b166628ade2500465629d531df6adc Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:49:39 +0000
+Subject: [PATCH 08/18] bunzip2: bound run lengths before the run counters can
+ overflow
+
+Run lengths are accumulated from RUNA/RUNB symbols into the ints "t"
+and "runPos", with runPos doubling for every symbol.  Nothing limits the
+number of consecutive run symbols, so a crafted block overflows both.
+Once t has wrapped negative, "dbufCount + t >= dbufSize" no longer
+rejects it and
+
+    while (t--)
+        dbuf[dbufCount++] = uc;
+
+runs for billions of iterations, writing far beyond dbuf[].
+
+A run cannot be longer than the block, and every run symbol contributes
+at least runPos to the run length, so no valid stream has runPos exceed
+dbufSize.  Fail the block as soon as it does; this also keeps both
+values far away from INT_MAX.
+
+Found with libFuzzer (ASan heap-buffer-overflow WRITE in
+get_next_block()).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/bunzip2.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/xen/common/bunzip2.c b/xen/common/bunzip2.c
+index f33908b..db727bf 100644
+--- a/xen/common/bunzip2.c
++++ b/xen/common/bunzip2.c
+@@ -426,6 +426,14 @@ got_huff_bits:
+ 			   would use no symbols, but a run of length 0
+ 			   doesn't mean anything in this context).
+ 			   Thus space is saved. */
++			/*
++			 * No run can be longer than the block.  Bail before
++			 * runPos and t can overflow: a negative t would pass
++			 * the size check below and then be used as a loop
++			 * count writing far beyond dbuf[].
++			 */
++			if (runPos > dbufSize)
++				return RETVAL_DATA_ERROR;
+ 			t += (runPos << nextSym);
+ 			/* +runPos if RUNA; +2*runPos if RUNB */
+ 
+-- 
+2.43.0
+

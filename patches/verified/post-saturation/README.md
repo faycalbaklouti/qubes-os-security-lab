@@ -1,0 +1,15 @@
+# Post-Saturation & Unified Pass-2 Verified Patch Suite (5 December 2026)
+
+This directory contains the cross-family-reviewed post-saturation patch series across Xen `4.19.6-7`, Linux `6.18.65`, QEMU `9.0.2` stubdomains, `qubes-gui-daemon`, userspace IPC/unpacker/U2F/proxy tools, `qubesd` / Linux networking / Whonix, and promoted non-overlapping Pass-2 commits:
+
+| Subdirectory | Target Stack | Patch Files | Advisory & Verification Ledger |
+|---|---|---:|---|
+| [`p1-xen-419/`](p1-xen-419/README.md) | Xen `4.19.6-7` hypervisor & C `xenstored` (`0001`–`0018`) | 18 | [`45-MEDIUM`](../../../advisories/02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md) · [Trace 40](../../../traces/40-nested-xen-419-hvm-mmio-straddle-vioapic-pre-and-post.txt) |
+| [`p2-linux-618/`](p2-linux-618/README.md) | Linux `6.18.65` (`usbip`/`vhci`, `gntdev`, `pciback` AER, `blkfront`/`netfront`, `mmu_pv`, `0001`–`0013`) | 13 | [`48-MEDIUM`](../../../advisories/02-outside-threat-model-worth-fixing/48-MEDIUM-linux-618-usbip-dma-flag-mismatch-pciback-aer-and-pv-frontends.md) |
+| [`p3-qemu-902/`](p3-qemu-902/README.md) | QEMU `9.0.2` stubdomain (`std VGA` CVEs, `piix3-ide`, `usb-uas`, xHCI, SCSI, `0001`–`0018`) | 18 | [`46-MEDIUM`](../../../advisories/02-outside-threat-model-worth-fixing/46-MEDIUM-qemu-902-stubdom-stdvga-cve-ide-uas-xhci-and-scsi-hardening.md) |
+| [`p4-gui-x11/`](p4-gui-x11/README.md) | `qubes-gui-daemon` (`main` & `release4.3`, `v4.3.18` stack + `v4.3.20` upstream & stack variants) | 6 | [`47-MEDIUM`](../../../advisories/02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md) · [Live Trace 39](../../../traces/39-live-gui-p401-p402-icccm-titlebar-and-workarea.txt) |
+| [`p5-ipc-userspace/`](p5-ipc-userspace/README.md) | `linux-utils`, `core-qrexec`, `app-u2f`, `split-gpg2`, `rpm-oxide`, `input-proxy`, `usb-proxy` | 14 | [`50-LOW`](../../../advisories/02-outside-threat-model-worth-fixing/50-LOW-linux-utils-utf8-unpacker-qrexec-u2f-split-gpg2-and-rpm-oxide.md) |
+| [`p6-qubesd-net-whonix/`](p6-qubesd-net-whonix/README.md) | `core-admin`, `core-agent-linux`, `onion-grater`, `whonix-firewall` | 6 | [`49-MEDIUM`](../../../advisories/02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md) |
+| [`pass2-unified/`](pass2-unified/README.md) | Non-overlapping Pass-2 series (`core-admin`, `core-agent-linux`, `admin-linux`, `addon-whonix`, `libvirt`, `salt-dom0-update`, `gpg-sign`, `qubesdb`) | 14 | [Post-saturation ledger](../../../verification/verified-patches/post-saturation/README.md) |
+
+Every directory contains a `SHA256SUMS.txt` manifest (`sha256sum -c SHA256SUMS.txt`) and exact `git am --whitespace=error` stacking instructions. Full cross-family review records and provider-block disclosures are in [`verification/verified-patches/post-saturation/`](../../../verification/verified-patches/post-saturation/README.md).

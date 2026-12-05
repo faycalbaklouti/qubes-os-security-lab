@@ -1,0 +1,47 @@
+From e0362ed790141de9edd34a5e53dd019255bb9896 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 01:27:12 +0000
+Subject: [PATCH 11/13] xen-blkfront: mark the ring references of a new ring as
+ invalid
+
+negotiate_mq() allocates the per-ring structures zeroed, so ring_ref[] of
+a ring is 0 until setup_blkring() has run for it. When setup_blkring()
+fails for one ring of a multi-queue device, blkif_free() tears down all
+rings, including those that were not set up yet, and
+xenbus_teardown_ring() ends foreign access for every reference that is
+not INVALID_GRANT_REF. For the untouched rings that is grant reference
+0, which does not belong to the driver: it is the reserved reference of
+the console ring. gnttab_end_foreign_access() then either revokes that
+grant or, while the console backend has it mapped, queues a deferred
+entry for it and takes a page reference through pfn_to_page() on the
+frame number found in the grant entry.
+
+Initialise the references to INVALID_GRANT_REF when the rings are
+allocated.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/block/xen-blkfront.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/drivers/block/xen-blkfront.c b/drivers/block/xen-blkfront.c
+index 5db7156be..86e616fcd 100644
+--- a/drivers/block/xen-blkfront.c
++++ b/drivers/block/xen-blkfront.c
+@@ -1956,11 +1956,16 @@ static int negotiate_mq(struct blkfront_info *info)
+ 	}
+ 
+ 	for_each_rinfo(info, rinfo, i) {
++		unsigned int j;
++
+ 		INIT_LIST_HEAD(&rinfo->indirect_pages);
+ 		INIT_LIST_HEAD(&rinfo->grants);
+ 		rinfo->dev_info = info;
+ 		INIT_WORK(&rinfo->work, blkif_restart_queue);
+ 		spin_lock_init(&rinfo->ring_lock);
++		/* blkif_free() may see this ring before setup_blkring() did */
++		for (j = 0; j < XENBUS_MAX_RING_GRANTS; j++)
++			rinfo->ring_ref[j] = INVALID_GRANT_REF;
+ 	}
+ 	return 0;
+ }

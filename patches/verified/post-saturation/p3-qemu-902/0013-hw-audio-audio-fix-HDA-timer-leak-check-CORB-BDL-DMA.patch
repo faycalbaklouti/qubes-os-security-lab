@@ -1,0 +1,178 @@
+From c49fe9f5bd115fbca10bc609e5abd48013c8766e Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:47:30 +0000
+Subject: [PATCH 13/18] hw/audio, audio: fix HDA timer leak, check CORB/BDL DMA
+ failures, guard NULL voice, and validate SB16 post_load
+
+Backport four upstream QEMU audio fixes to QEMU 9.0.2 and harden HDA DMA
+error handling:
+- f27206ceedbe + 6d6e23361fc7: close existing HDA stream and free QEMUTimer
+  on SET_STREAM_FORMAT and device exit, closing an unbounded guest-triggerable
+  stubdomain heap leak.
+- 5ddd6c8dc849: return 0 when sw == NULL in AUD_get_buffer_size_out().
+- cb1e8c18df62 (GitLab #3326): validate SB16 in_index and out_data_len
+  in sb16_post_load().
+- hw/audio/intel-hda.c: initialize and check MemTxResult on CORB/BDL DMA
+  reads so failed .memory = 1 accesses do not consume uninitialized stack
+  bytes.
+
+Upstream: f27206ceedbe2efae37c8d143c5eb2db05251508
+Upstream: 6d6e23361fc732e4fe36a8bc5873b85f264ed53a
+Upstream: 5ddd6c8dc849b4af44bd06840c9133d64e62c27c
+Upstream: cb1e8c18df625dc9aed7f5fd5c8b961e8e4d1023
+Original-author: Marc-Andre Lureau <marcandre.lureau@redhat.com>
+Original-author: Volker Rumelin <vr_qemu@t-online.de>
+Original-author: Jenny Guanni Qu <qguanni@gmail.com>
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ audio/audio.c        |  4 ++++
+ hw/audio/hda-codec.c | 33 ++++++++++++++++++++-------------
+ hw/audio/intel-hda.c | 22 +++++++++++++++++-----
+ hw/audio/sb16.c      |  7 +++++++
+ 4 files changed, 48 insertions(+), 18 deletions(-)
+
+diff --git a/audio/audio.c b/audio/audio.c
+index af0ae33..21ff223 100644
+--- a/audio/audio.c
++++ b/audio/audio.c
+@@ -905,6 +905,10 @@ size_t AUD_read(SWVoiceIn *sw, void *buf, size_t size)
+ 
+ int AUD_get_buffer_size_out(SWVoiceOut *sw)
+ {
++    if (!sw) {
++        return 0;
++    }
++
+     return sw->hw->samples * sw->hw->info.bytes_per_frame;
+ }
+ 
+diff --git a/hw/audio/hda-codec.c b/hw/audio/hda-codec.c
+index b22e486..4373565 100644
+--- a/hw/audio/hda-codec.c
++++ b/hw/audio/hda-codec.c
+@@ -472,6 +472,24 @@ static void hda_audio_set_amp(HDAAudioStream *st)
+     }
+ }
+ 
++static void hda_close_stream(HDAAudioState *a, HDAAudioStream *st)
++{
++    if (st->node == NULL) {
++        return;
++    }
++    if (a->use_timer) {
++        timer_free(st->buft);
++        st->buft = NULL;
++    }
++    if (st->output) {
++        AUD_close_out(&a->card, st->voice.out);
++        st->voice.out = NULL;
++    } else {
++        AUD_close_in(&a->card, st->voice.in);
++        st->voice.in = NULL;
++    }
++}
++
+ static void hda_audio_setup(HDAAudioStream *st)
+ {
+     bool use_timer = st->state->use_timer;
+@@ -484,6 +502,7 @@ static void hda_audio_setup(HDAAudioStream *st)
+     trace_hda_audio_format(st->node->name, st->as.nchannels,
+                            fmt2name[st->as.fmt], st->as.freq);
+ 
++    hda_close_stream(st->state, st);
+     if (st->output) {
+         if (use_timer) {
+             cb = hda_audio_output_cb;
+@@ -741,23 +760,11 @@ static void hda_audio_init(HDACodecDevice *hda,
+ static void hda_audio_exit(HDACodecDevice *hda)
+ {
+     HDAAudioState *a = HDA_AUDIO(hda);
+-    HDAAudioStream *st;
+     int i;
+ 
+     dprint(a, 1, "%s\n", __func__);
+     for (i = 0; i < ARRAY_SIZE(a->st); i++) {
+-        st = a->st + i;
+-        if (st->node == NULL) {
+-            continue;
+-        }
+-        if (a->use_timer) {
+-            timer_del(st->buft);
+-        }
+-        if (st->output) {
+-            AUD_close_out(&a->card, st->voice.out);
+-        } else {
+-            AUD_close_in(&a->card, st->voice.in);
+-        }
++        hda_close_stream(a, a->st + i);
+     }
+     AUD_remove_card(&a->card);
+ }
+diff --git a/hw/audio/intel-hda.c b/hw/audio/intel-hda.c
+index fb43264..beaa467 100644
+--- a/hw/audio/intel-hda.c
++++ b/hw/audio/intel-hda.c
+@@ -331,8 +331,14 @@ static void intel_hda_corb_run(IntelHDAState *d)
+ 
+         rp = (d->corb_rp + 1) & 0xff;
+         addr = intel_hda_addr(d->corb_lbase, d->corb_ubase);
+-        ldl_le_pci_dma(&d->pci, addr + 4 * rp, &verb,
+-                       (MemTxAttrs) { .memory = 1 });
++        verb = 0;
++        if (ldl_le_pci_dma(&d->pci, addr + 4 * rp, &verb,
++                           (MemTxAttrs) { .memory = 1 }) != MEMTX_OK) {
++            d->corb_sts |= ICH6_CORBSTS_CMEI;
++            d->corb_ctl &= ~ICH6_CORBCTL_RUN;
++            intel_hda_update_irq(d);
++            return;
++        }
+         d->corb_rp = rp;
+ 
+         dprint(d, 2, "%s: [rp 0x%x] verb 0x%08x\n", __func__, rp, verb);
+@@ -469,7 +475,7 @@ static bool intel_hda_xfer(HDACodecDevice *dev, uint32_t stnr, bool output,
+ static void intel_hda_parse_bdl(IntelHDAState *d, IntelHDAStream *st)
+ {
+     hwaddr addr;
+-    uint8_t buf[16];
++    uint8_t buf[16] = { 0 };
+     uint32_t i;
+ 
+     addr = intel_hda_addr(st->bdlp_lbase, st->bdlp_ubase);
+@@ -477,8 +483,14 @@ static void intel_hda_parse_bdl(IntelHDAState *d, IntelHDAStream *st)
+     g_free(st->bpl);
+     st->bpl = g_new(bpl, st->bentries);
+     for (i = 0; i < st->bentries; i++, addr += 16) {
+-        pci_dma_rw(&d->pci, addr, buf, 16, DMA_DIRECTION_TO_DEVICE,
+-                   (MemTxAttrs) { .memory = 1 });
++        memset(buf, 0, sizeof(buf));
++        if (pci_dma_rw(&d->pci, addr, buf, 16, DMA_DIRECTION_TO_DEVICE,
++                       (MemTxAttrs) { .memory = 1 }) != MEMTX_OK) {
++            g_free(st->bpl);
++            st->bpl = NULL;
++            st->bentries = 0;
++            return;
++        }
+         st->bpl[i].addr  = le64_to_cpu(*(uint64_t *)buf);
+         st->bpl[i].len   = le32_to_cpu(*(uint32_t *)(buf + 8));
+         st->bpl[i].flags = le32_to_cpu(*(uint32_t *)(buf + 12));
+diff --git a/hw/audio/sb16.c b/hw/audio/sb16.c
+index fd76e78..4d5cec7 100644
+--- a/hw/audio/sb16.c
++++ b/hw/audio/sb16.c
+@@ -1287,6 +1287,13 @@ static int sb16_post_load (void *opaque, int version_id)
+ {
+     SB16State *s = opaque;
+ 
++    if (s->in_index < 0 || s->in_index > (int)sizeof(s->in2_data)) {
++        return -1;
++    }
++    if (s->out_data_len < 0 || s->out_data_len > (int)sizeof(s->out_data)) {
++        return -1;
++    }
++
+     if (s->voice) {
+         AUD_close_out (&s->card, s->voice);
+         s->voice = NULL;
+-- 
+2.43.0
+

@@ -1,0 +1,77 @@
+From a88dae4e00f3610a6b50823e905e989328fab8ba Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 14:12:39 +0000
+Subject: [PATCH] receiver: set only the *_CNT capability bits it can register
+
+parse_options() filled the REL, KEY, LED and ABS capability bitmaps
+with memset(0xff), which also sets the unused bits past REL_CNT and
+LED_CNT (16) in the last unsigned long. Those bits survive LONG_AND()
+with the sender's capabilities, so validate_and_forward_event() passed
+EV_REL and EV_LED events with codes 16..63 on to /dev/uinput, although
+register_device() never registers them. The kernel ignores such codes
+(input_handle_event() drops codes above REL_MAX/LED_MAX), so they had
+no effect.
+
+Set exactly REL_CNT, KEY_CNT, LED_CNT and ABS_CNT bits instead, and
+zero-initialize struct uinput_abs_setup in send_absinfo().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/input-proxy-receiver.c | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index f0ca79c..e901bb2 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -48,6 +48,12 @@ int long_test_bit(unsigned long *bitfield, int bit, size_t bitfield_size) {
+ #define LONG_TEST_BIT(bitfield, bit) long_test_bit(bitfield, bit, \
+         sizeof(bitfield)/sizeof(bitfield[0]))
+ 
++static void long_set_all_bits(unsigned long *bitfield, size_t bits_count) {
++    size_t i;
++    for (i = 0; i < bits_count; i++)
++        bitfield[i / BITS_PER_LONG] |= (1UL << (i & (BITS_PER_LONG - 1)));
++}
++
+ void long_set_bit(unsigned long *bitfield, int bit, size_t bitfield_size) {
+     if (bit / BITS_PER_LONG >= bitfield_size)
+         return;
+@@ -207,7 +213,7 @@ int send_bits(int fd, int ioctl_num, unsigned long *bits, size_t bits_count) {
+ int send_absinfo(int fd,
+         unsigned long abs_bits[BITS_TO_LONGS(ABS_CNT)],
+         struct input_absinfo *absinfo) {
+-    struct uinput_abs_setup absinfo_setup;
++    struct uinput_abs_setup absinfo_setup = { 0 };
+     size_t i;
+ 
+     for (i = 0; i < ABS_CNT; i++) {
+@@ -512,7 +518,7 @@ int parse_options(struct options *opt, int argc, char **argv) {
+                 LONG_SET_BIT(opt->caps.evbit, EV_REL);
+                 LONG_SET_BIT(opt->caps.evbit, EV_KEY);
+                 /* TODO: some configuration for that */
+-                memset(opt->caps.relbit, 0xff, sizeof(opt->caps.relbit));
++                long_set_all_bits(opt->caps.relbit, REL_CNT);
+                 LONG_SET_BIT(opt->caps.keybit, BTN_LEFT);
+                 LONG_SET_BIT(opt->caps.keybit, BTN_RIGHT);
+                 LONG_SET_BIT(opt->caps.keybit, BTN_MIDDLE);
+@@ -526,13 +532,13 @@ int parse_options(struct options *opt, int argc, char **argv) {
+                 LONG_SET_BIT(opt->caps.evbit, EV_KEY);
+                 LONG_SET_BIT(opt->caps.evbit, EV_LED);
+                 /* TODO: some configuration for that */
+-                memset(opt->caps.keybit, 0xff, sizeof(opt->caps.keybit));
+-                memset(opt->caps.ledbit, 0xff, sizeof(opt->caps.ledbit));
++                long_set_all_bits(opt->caps.keybit, KEY_CNT);
++                long_set_all_bits(opt->caps.ledbit, LED_CNT);
+                 break;
+             case 't':
+                 LONG_SET_BIT(opt->caps.evbit, EV_ABS);
+                 /* TODO: some configuration for that */
+-                memset(opt->caps.absbit, 0xff, sizeof(opt->caps.absbit));
++                long_set_all_bits(opt->caps.absbit, ABS_CNT);
+                 LONG_SET_BIT(opt->caps.evbit, EV_KEY);
+                 LONG_SET_BIT(opt->caps.keybit, BTN_DIGI);
+                 LONG_SET_BIT(opt->caps.keybit, BTN_TOUCH);
+-- 
+2.43.0
+

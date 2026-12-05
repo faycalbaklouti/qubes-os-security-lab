@@ -1,0 +1,109 @@
+From 38313ffdf0111dd0e8038944d54076c97159e305 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:04:00 +0000
+Subject: [PATCH 1/2] security: validate vmupdate progress tokens on release4.3
+ (M6)
+
+Reject NaN, Inf, negative, out-of-range (>100), and blank progress lines
+in QubeConnection._collect_stderr() before forwarding floating-point
+progress updates.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ vmupdate/qube_connection.py               | 11 ++++++---
+ vmupdate/tests/test_security_hardening.py | 27 +++++++++++++++++++++++
+ 2 files changed, 35 insertions(+), 3 deletions(-)
+ create mode 100644 vmupdate/tests/test_security_hardening.py
+
+diff --git a/vmupdate/qube_connection.py b/vmupdate/qube_connection.py
+index 0c3ce5a..f73391e 100644
+--- a/vmupdate/qube_connection.py
++++ b/vmupdate/qube_connection.py
+@@ -19,6 +19,7 @@
+ # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
+ # USA.
+ import os
++import re
+ import shutil
+ import signal
+ import tempfile
+@@ -268,9 +269,13 @@ class QubeConnection:
+             if not line:
+                 continue
+             if not progress_finished:
+-                try:
+-                    progress = float(line)
+-                except ValueError:
++                parts = line.split()
++                tok = parts[-1] if parts else ""
++                if re.fullmatch(r"\d{1,3}(?:\.\d+)?", tok):
++                    progress = float(tok)
++                else:
++                    progress = -1.0
++                if not (0.0 <= progress <= 100.0):
+                     self._print("err", line)
+                     continue
+ 
+diff --git a/vmupdate/tests/test_security_hardening.py b/vmupdate/tests/test_security_hardening.py
+new file mode 100644
+index 0000000..551993c
+--- /dev/null
++++ b/vmupdate/tests/test_security_hardening.py
+@@ -0,0 +1,27 @@
++import io
++import queue
++import unittest.mock as mock
++from vmupdate.qube_connection import QubeConnection
++from vmupdate.agent.source.status import StatusInfo
++
++
++def test_m6_qube_connection_rejects_nan_inf_negative_and_blank_progress():
++    q = queue.Queue()
++    conn = object.__new__(QubeConnection)
++    conn.qube = mock.MagicMock()
++    conn.qube.name = "untrusted-tpl"
++    conn.status_notifier = q
++    conn.logger = mock.MagicMock()
++    conn._print = lambda _stream, _line: None
++
++    class FakeProc:
++        def __init__(self, lines):
++            self.stderr = io.BytesIO(lines)
++
++    payload = b"nan\n-inf\ninf\n1e309\n   \n-5\n150\n50.5\nprogress 100\n"
++    conn._collect_stderr(FakeProc(payload))
++    items = []
++    while not q.empty():
++        items.append(q.get())
++    progress_vals = [x.info for x in items if isinstance(x, StatusInfo)]
++    assert progress_vals == [50.5, 100.0]
+-- 
+2.43.0
+
+
+From 2fb365dabbaa3949233a543161b9433af54b9a21 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:04:00 +0000
+Subject: [PATCH 2/2] security(qfile-dom0-agent): pass --no-markup to zenity to
+ prevent Pango injection in dom0 file-copy errors
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ file-copy-vm/qfile-dom0-agent.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/file-copy-vm/qfile-dom0-agent.c b/file-copy-vm/qfile-dom0-agent.c
+index 5504fd2..7c50893 100644
+--- a/file-copy-vm/qfile-dom0-agent.c
++++ b/file-copy-vm/qfile-dom0-agent.c
+@@ -45,6 +45,7 @@ void display_error(const char *fmt, va_list args) {
+             execlp("zenity", "zenity",
+                    "--title", "File copy/move error",
+                    "--warning",
++                   "--no-markup",
+                    "--text", msg,
+                    (char *)NULL);
+         }
+-- 
+2.43.0
+

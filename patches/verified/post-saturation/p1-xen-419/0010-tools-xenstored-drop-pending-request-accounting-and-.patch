@@ -1,0 +1,80 @@
+From 40130b72226860c5bdde26bc9dbce6df4dbc55bf Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:16:44 +0000
+Subject: [PATCH 10/18] tools/xenstored: drop pending request accounting and
+ delayed state when disconnecting a domain
+
+A request which caused watch events stays on its connection's ref_list
+until the last of those events has been written out to the watchers.
+At that point the "outstanding requests" count of the requesting domain
+is decremented.  Likewise, a domain connection may hold delayed requests
+on conn->delayed (such as XS_TRANSACTION_START queued while a live
+update is pending) or a target reference in conn->target.
+
+disconnect_domain(), used for XS_RELEASE and when a domain is found to
+be dying, frees the struct domain but only drops the daemon's own
+reference to the connection.  The connection lives on if it is still
+referenced as the target of another connection (XS_SET_TARGET, i.e. the
+device model stub domain of an HVM guest).  Leaving conn->ref_list
+intact causes domain_outstanding_dec() to run for a removed domain once
+watchers drain those events; leaving conn->delayed intact causes
+call_delayed() to execute process_delayed_message() on the ignored,
+domain-less connection when live update finishes or aborts.  Both paths
+trigger domain_acc_add() corruption alerts ("Missing domain") and full
+check_store() passes.  Leaving conn->target intact also keeps any
+downstream target connection pinned until the outer referrer exits.
+
+Before disconnect_domain() was introduced the struct domain stayed
+around for as long as its connection, so these are regressions of that
+change.
+
+Detach pending ref_list entries, free delayed requests, and release
+conn->target when disconnecting a domain, matching destroy_conn() /
+talloc_free(conn).
+
+Found with a stateful libFuzzer harness and deterministic stubdomain
+lifecycle verification.
+
+Fixes: fd30823a ("tools/xenstored: fix heap UAFs in domain_conn_reset() and do_release()")
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ tools/xenstored/domain.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/tools/xenstored/domain.c b/tools/xenstored/domain.c
+index 73efa2a..5e3b3ad 100644
+--- a/tools/xenstored/domain.c
++++ b/tools/xenstored/domain.c
+@@ -627,10 +627,28 @@ static bool get_domain_info(unsigned int domid, xc_domaininfo_t *dominfo)
+ static void disconnect_domain(struct domain *domain)
+ {
+ 	struct connection *conn = domain->conn;
++	struct buffered_data *req, *tmp;
++	struct delayed_request *dreq, *dtmp;
+ 
+ 	domain->conn = NULL;
+ 	conn->domain = NULL;
+ 	ignore_connection(conn, 0);
++
++	/*
++	 * The connection can outlive the domain (it is still referenced while
++	 * being the target of another connection).  Detach pending watch-event
++	 * accounting, drop any delayed requests, and release any target
++	 * reference held by this connection, just like destroy_conn() /
++	 * talloc_free(conn) would.
++	 */
++	list_for_each_entry_safe(req, tmp, &conn->ref_list, list) {
++		list_del(&req->list);
++		req->on_ref_list = false;
++	}
++	list_for_each_entry_safe(dreq, dtmp, &conn->delayed, list)
++		talloc_free(dreq->in ? (void *)dreq->in : (void *)dreq);
++	conn_free_target(conn);
++
+ 	talloc_free(domain);
+ 	talloc_unlink(talloc_autofree_context(), conn);
+ }
+-- 
+2.43.0
+

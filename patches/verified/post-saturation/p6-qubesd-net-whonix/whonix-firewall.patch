@@ -1,0 +1,250 @@
+From 27d004d377bcb6584b14aa120ca127b90de78de9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:00:00 +0000
+Subject: [PATCH 1/3] whonix-firewall: drop ICMPv6 redirects and scope Gateway
+ RA to EXT_IF
+
+- Drop ICMPv6 nd-redirect on input/output across Gateway, Workstation,
+  and Host firewall rules.
+- Restrict Gateway input nd-router-advert acceptance to EXT_IF so a
+  compromised workstation cannot inject IPv6 router advertisements on
+  internal interfaces.
+- Drop nd-router-solicit on Workstation input and nd-router-advert on
+  Workstation output.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/bin/whonix-gateway-firewall             | 2 +-
+ usr/bin/whonix-host-firewall                | 2 +-
+ usr/bin/whonix-workstation-firewall         | 4 ++--
+ usr/libexec/whonix-firewall/firewall-common | 9 +++++++--
+ 4 files changed, 11 insertions(+), 6 deletions(-)
+
+diff --git a/usr/bin/whonix-gateway-firewall b/usr/bin/whonix-gateway-firewall
+index c316f18..ff25e12 100755
+--- a/usr/bin/whonix-gateway-firewall
++++ b/usr/bin/whonix-gateway-firewall
+@@ -339,7 +339,7 @@ nft_output() {
+   ${nftables_cmd} add rule inet filter output ct state established counter accept
+ 
+   # Accept ICMPv6 neighbor discovery.
+-  ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect }" counter accept
++  ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
+ 
+   if [ "${firewall_mode_detected}" = "full" ]; then
+     ## Accept outgoing connections to local network, Whonix-Workstation and VirtualBox,
+diff --git a/usr/bin/whonix-host-firewall b/usr/bin/whonix-host-firewall
+index 8da1762..1252026 100755
+--- a/usr/bin/whonix-host-firewall
++++ b/usr/bin/whonix-host-firewall
+@@ -138,7 +138,7 @@ nft_output(){
+   ## Required for IPv6 connectivity: without ND, the host cannot discover
+   ## routers or resolve link-layer addresses of IPv6 neighbors.
+   ## Matches the gateway and workstation firewall behavior.
+-  ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect }" counter accept
++  ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
+ 
+   if [ "${VPN_FIREWALL}" = "1" ]; then
+     ## Connections to VPN servers are allowed,
+diff --git a/usr/bin/whonix-workstation-firewall b/usr/bin/whonix-workstation-firewall
+index 31b9374..f44a364 100755
+--- a/usr/bin/whonix-workstation-firewall
++++ b/usr/bin/whonix-workstation-firewall
+@@ -186,7 +186,7 @@ nft_input_rules() {
+   ${nftables_cmd} add rule inet filter input ct state established counter accept
+ 
+   # Accept ICMPv6 neighbor discovery.
+-  ${nftables_cmd} add rule inet filter input icmpv6 type "{ nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect }" counter accept
++  ${nftables_cmd} add rule inet filter input icmpv6 type "{ nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
+ 
+   ## Allow all incoming connections on the virtual VPN network interface,
+   ## when TUNNEL_FIREWALL_ENABLE mode is enabled.
+@@ -270,7 +270,7 @@ nft_output() {
+   ${nftables_cmd} add rule inet filter output oifname "lo" counter accept
+ 
+   # Accept ICMPv6 neighbor discovery.
+-  ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect }" counter accept
++  ${nftables_cmd} add rule inet filter output icmpv6 type "{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
+ 
+   ## Allow outgoing traffic on VPN interface,
+   ## if TUNNEL_FIREWALL_ENABLE mode is enabled.
+diff --git a/usr/libexec/whonix-firewall/firewall-common b/usr/libexec/whonix-firewall/firewall-common
+index a40a762..bed24bd 100755
+--- a/usr/libexec/whonix-firewall/firewall-common
++++ b/usr/libexec/whonix-firewall/firewall-common
+@@ -401,8 +401,13 @@ nft_input_rules_gateway() {
+     ${nftables_cmd} add rule inet filter input icmpv6 type packet-too-big ct state related counter accept
+   fi
+ 
+-  # Accept ICMPv6 neighbor discovery.
+-  ${nftables_cmd} add rule inet filter input icmpv6 type "{ nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect }" counter accept
++  # Accept ICMPv6 neighbor discovery without nd-redirect; accept
++  # nd-router-advert only on external interfaces (never from workstations).
++  ${nftables_cmd} add rule inet filter input icmpv6 type "{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }" counter accept
++  local nd_ext_if_item
++  for nd_ext_if_item in ${EXT_IF}; do
++    ${nftables_cmd} add rule inet filter input iifname "${nd_ext_if_item}" icmpv6 type nd-router-advert counter accept
++  done
+ 
+   ## Drop all incoming ICMP traffic by default.
+   ## All incoming connections are dropped by default anyway, but should a user
+-- 
+2.43.0
+
+
+From a5f161c670646fd9c74c4b6283239dcf90a0ab4f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:00:00 +0000
+Subject: [PATCH 2/3] whonix-firewall: match IPv6 L4 protocol via meta l4proto
+ in firewall-common
+
+Replace ip6 nexthdr with meta l4proto (and meta nfproto ipv6 meta l4proto
+in inet nat) in firewall-common so IPv6 extension headers cannot bypass
+default incoming ICMPv6 drop rules or vm-updates transparent Torification.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/libexec/whonix-firewall/firewall-common | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/usr/libexec/whonix-firewall/firewall-common b/usr/libexec/whonix-firewall/firewall-common
+index bed24bd..1a307f8 100755
+--- a/usr/libexec/whonix-firewall/firewall-common
++++ b/usr/libexec/whonix-firewall/firewall-common
+@@ -415,7 +415,7 @@ nft_input_rules_gateway() {
+   ## still be dropped to filter for example ICMP time stamp requests.
+   if [ ! "${GATEWAY_ALLOW_INCOMING_ICMP}" = "1" ]; then
+     ${nftables_cmd} add rule inet filter input ip protocol icmp counter drop
+-    ${nftables_cmd} add rule inet filter input ip6 nexthdr icmpv6 counter drop
++    ${nftables_cmd} add rule inet filter input meta l4proto icmpv6 counter drop
+   fi
+ 
+   ## Allow all incoming connections on the virtual VPN network interface,
+@@ -630,9 +630,9 @@ qubes_gateway() {
+       ## IPv6: 'ip6 nexthdr' matches the IPv6 next header field.
+       ## ('ip6 protocol' is not valid nftables syntax.)
+       ${nftables_cmd} add rule inet nat output ip protocol udp skuid vm-updates ct state new counter dnat to "127.0.0.1:${DNS_PORT_GATEWAY}"
+-      ${nftables_cmd} add rule inet nat output ip6 nexthdr udp skuid vm-updates ct state new counter dnat to "[::1]:${DNS_PORT_GATEWAY}"
++      ${nftables_cmd} add rule inet nat output meta nfproto ipv6 meta l4proto udp skuid vm-updates ct state new counter dnat to "[::1]:${DNS_PORT_GATEWAY}"
+       ${nftables_cmd} add rule inet nat output ip protocol tcp skuid vm-updates ct state new counter dnat to "127.0.0.1:${TRANS_PORT_GATEWAY}"
+-      ${nftables_cmd} add rule inet nat output ip6 nexthdr tcp skuid vm-updates ct state new counter dnat to "[::1]:${TRANS_PORT_GATEWAY}"
++      ${nftables_cmd} add rule inet nat output meta nfproto ipv6 meta l4proto tcp skuid vm-updates ct state new counter dnat to "[::1]:${TRANS_PORT_GATEWAY}"
+       ## TODO: IPv6: test
+     fi
+   fi
+-- 
+2.43.0
+
+
+From c4b8a4df422b1120475286a5931a60ec166067d2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:00:00 +0000
+Subject: [PATCH 3/3] whonix-firewall: restrict timesync-fail-closed local Tor
+ ports across lo
+
+In timesync-fail-closed mode on Gateway and Workstation, match oifname
+"lo" across all local/loopback interface addresses before the
+unconditional "oifname lo counter accept" rule:
+- Restrict SOCKS_PORT_SDWDATE (9108) to SDWDATE_USER via
+  "oifname lo tcp dport 9108 skuid != ${SDWDATE_USER} counter reject".
+- Reject all configured SOCKS ports, Tor HTTPTunnelPorts/custom
+  SocksPorts (9152-9229), and Gateway TransPort/DNSPort across lo so
+  non-sdwdate local UIDs cannot connect via 127.0.0.2 or local interface
+  addresses (10.152.152.10, fd19:c33d:88bc::10).
+- Assert the SDWDATE_USER-scoped port 9108 rule in
+  tests/test_firewall_dry_run.sh.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ tests/test_firewall_dry_run.sh      |  2 ++
+ usr/bin/whonix-gateway-firewall     | 21 +++++++++++++++------
+ usr/bin/whonix-workstation-firewall | 15 +++++++++------
+ 3 files changed, 26 insertions(+), 12 deletions(-)
+
+diff --git a/tests/test_firewall_dry_run.sh b/tests/test_firewall_dry_run.sh
+index 182ec7d..4480d2f 100755
+--- a/tests/test_firewall_dry_run.sh
++++ b/tests/test_firewall_dry_run.sh
+@@ -298,6 +298,7 @@ test_gateway_timesync() {
+   assert_file_not_empty "gateway-timesync" "${f}"
+   ## In timesync-fail-closed, SOCKS ports should be rejected (except 9108).
+   assert_contains "gateway-timesync" "${f}" "tcp dport 9050 counter reject"
++  assert_contains "gateway-timesync" "${f}" "oifname lo tcp dport 9108 skuid != [0-9]* counter reject"
+   assert_not_contains "gateway-timesync" "${f}" "tcp dport 9108 counter reject"
+   ## Transparent proxy rules should NOT be present (skipped in timesync-fail-closed).
+   assert_not_contains "gateway-timesync" "${f}" "redirect to :9040"
+@@ -388,6 +389,7 @@ test_workstation_timesync() {
+   assert_file_not_empty "workstation-timesync" "${f}"
+   ## SOCKS ports rejected (except 9108).
+   assert_contains "workstation-timesync" "${f}" "tcp dport 9050 counter reject"
++  assert_contains "workstation-timesync" "${f}" "oifname lo tcp dport 9108 skuid != [0-9]* counter reject"
+   assert_not_contains "workstation-timesync" "${f}" "tcp dport 9108 counter reject"
+   ## DNS should NOT be allowed.
+   assert_not_contains "workstation-timesync" "${f}" "udp dport 53 counter accept"
+diff --git a/usr/bin/whonix-gateway-firewall b/usr/bin/whonix-gateway-firewall
+index ff25e12..ddc7713 100755
+--- a/usr/bin/whonix-gateway-firewall
++++ b/usr/bin/whonix-gateway-firewall
+@@ -380,15 +380,24 @@ nft_output() {
+       true "socks_port_item: ${socks_port_item}"
+       ## SOCKS_PORT_SDWDATE
+       if [ "${socks_port_item}" = "9108" ]; then
+-        ## Permit connections to SOCKS_PORT_SDWDATE 9108 even in
+-        ## 'timesync-fail-closed' mode. Otherwise, sdwdate could never
+-        ## succeed and firewall_mode_detected could never change to 'full'.
++        ## Permit only SDWDATE_USER to use SOCKS_PORT_SDWDATE 9108 in
++        ## 'timesync-fail-closed' mode across all local/loopback addresses.
++        if [ -n "${SDWDATE_USER}" ]; then
++          ${nftables_cmd} add rule inet filter output oifname "lo" tcp dport 9108 skuid != "${SDWDATE_USER}" counter reject
++        else
++          ${nftables_cmd} add rule inet filter output oifname "lo" tcp dport 9108 counter reject
++        fi
+         continue
+       fi
+-      ${nftables_cmd} add rule inet filter output ip daddr 127.0.0.1 tcp dport "${socks_port_item}" counter reject
+-      ## TODO: IPv6 test
+-      ${nftables_cmd} add rule inet filter output ip6 daddr ::1 tcp dport "${socks_port_item}" counter reject
++      ${nftables_cmd} add rule inet filter output oifname "lo" tcp dport "${socks_port_item}" counter reject
+     done
++    ## Also block Tor HTTPTunnelPorts/custom SocksPorts (9152-9229) and local
++    ## TransPort/DNSPort across all local/loopback addresses before oifname lo accept.
++    ${nftables_cmd} add rule inet filter output oifname "lo" tcp dport 9152-9229 counter reject
++    ${nftables_cmd} add rule inet filter output oifname "lo" tcp dport "${TRANS_PORT_WORKSTATION}" counter reject
++    ${nftables_cmd} add rule inet filter output oifname "lo" tcp dport "${TRANS_PORT_GATEWAY}" counter reject
++    ${nftables_cmd} add rule inet filter output oifname "lo" udp dport "${DNS_PORT_WORKSTATION}" counter reject
++    ${nftables_cmd} add rule inet filter output oifname "lo" udp dport "${DNS_PORT_GATEWAY}" counter reject
+   fi
+ 
+   ## Access to localhost is required even in timesync-fail-closed mode,
+diff --git a/usr/bin/whonix-workstation-firewall b/usr/bin/whonix-workstation-firewall
+index f44a364..13be78b 100755
+--- a/usr/bin/whonix-workstation-firewall
++++ b/usr/bin/whonix-workstation-firewall
+@@ -252,15 +252,18 @@ nft_output() {
+       true "socks_port_item: ${socks_port_item}"
+       ## SOCKS_PORT_SDWDATE
+       if [ "${socks_port_item}" = "9108" ]; then
+-        ## Permit connections to SOCKS_PORT_SDWDATE 9108 even in
+-        ## 'timesync-fail-closed' mode. Otherwise, sdwdate could never
+-        ## succeed and firewall_mode_detected could never change to 'full'.
++        ## Permit only SDWDATE_USER to use SOCKS_PORT_SDWDATE 9108 in
++        ## 'timesync-fail-closed' mode across all local/loopback addresses.
++        if [ -n "${SDWDATE_USER}" ]; then
++          ${nftables_cmd} add rule inet filter output oifname "lo" tcp dport 9108 skuid != "${SDWDATE_USER}" counter reject
++        else
++          ${nftables_cmd} add rule inet filter output oifname "lo" tcp dport 9108 counter reject
++        fi
+         continue
+       fi
+-      ${nftables_cmd} add rule inet filter output ip daddr 127.0.0.1 tcp dport "${socks_port_item}" counter reject
+-      ## TODO: IPv6 test
+-      ${nftables_cmd} add rule inet filter output ip6 daddr ::1 tcp dport "${socks_port_item}" counter reject
++      ${nftables_cmd} add rule inet filter output oifname "lo" tcp dport "${socks_port_item}" counter reject
+     done
++    ${nftables_cmd} add rule inet filter output oifname "lo" tcp dport 9152-9229 counter reject
+   fi
+ 
+   ## TODO: block Qubes UpdatesProxy in timesync-fail-closed firewall_mode
+-- 
+2.43.0
+

@@ -1,0 +1,100 @@
+From 06f6c8795ffe1d65e03e3af9534492be250ee430 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:26:17 +0000
+Subject: [PATCH 05/13] usbip: vhci_hcd: give back unlinked URBs that were
+ never sent when the connection dies
+
+When a driver unlinks a URB while the connection is up, vhci_urb_dequeue()
+marks it with usb_hcd_check_unlink_urb() and queues a CMD_UNLINK; the URB
+is given back when RET_UNLINK (or RET_SUBMIT) arrives. If the connection
+goes down first, vhci_cleanup_unlink_list() gives back the URBs of all
+queued unlink requests, but pickup_urb_and_free_priv() only looks at
+priv_rx, i.e. at URBs that vhci_tx already sent.
+
+A URB that is still on priv_tx (the peer stopped reading, so vhci_tx is
+blocked in sendmsg() and requests pile up behind it) is not found: the
+unlink entry is freed and the URB stays queued. Nothing gives it back
+afterwards, because a second vhci_urb_dequeue() fails in
+usb_hcd_check_unlink_urb() with -EBUSY. usb_kill_urb() in the driver that
+unlinked it, and usb_hcd_flush_endpoint() in the hub workqueue that
+disconnects the device, then wait for the URB forever. The same happens
+when the GFP_ATOMIC allocation of the unlink request fails after the URB
+was marked as unlinked.
+
+After the unlink lists were processed, give back every URB on priv_tx
+and priv_rx that is already marked as unlinked. URBs that are not
+unlinked are still flushed by the USB core through vhci_urb_dequeue().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/usb/usbip/vhci_hcd.c | 50 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 50 insertions(+)
+
+diff --git a/drivers/usb/usbip/vhci_hcd.c b/drivers/usb/usbip/vhci_hcd.c
+index 27e1c4d81..1dbfb0a03 100644
+--- a/drivers/usb/usbip/vhci_hcd.c
++++ b/drivers/usb/usbip/vhci_hcd.c
+@@ -1038,6 +1038,52 @@ static void vhci_cleanup_unlink_list(struct vhci_device *vdev,
+ 	spin_unlock_irqrestore(&vhci->lock, flags);
+ }
+ 
++/*
++ * A URB that its driver already unlinked cannot be dequeued a second time:
++ * usb_hcd_check_unlink_urb() returns -EBUSY, so once the connection is gone
++ * vhci_urb_dequeue() no longer gives it back and usb_kill_urb() /
++ * usb_hcd_flush_endpoint() wait for it forever. vhci_cleanup_unlink_list()
++ * only finds URBs that were already sent (priv_rx) and whose CMD_UNLINK could
++ * be allocated; give back every other unlinked URB here.
++ */
++static void vhci_giveback_unlinked_urbs(struct vhci_device *vdev,
++					struct list_head *priv_list)
++{
++	struct vhci_hcd *vhci_hcd = vdev_to_vhci_hcd(vdev);
++	struct usb_hcd *hcd = vhci_hcd_to_hcd(vhci_hcd);
++	struct vhci *vhci = vhci_hcd->vhci;
++	struct vhci_priv *priv;
++	unsigned long flags;
++	struct urb *urb;
++
++	spin_lock_irqsave(&vhci->lock, flags);
++	spin_lock(&vdev->priv_lock);
++restart:
++	list_for_each_entry(priv, priv_list, list) {
++		urb = priv->urb;
++		if (!urb->unlinked)
++			continue;
++
++		list_del(&priv->list);
++		kfree(priv);
++		urb->hcpriv = NULL;
++
++		urb->status = -ENODEV;
++		usb_hcd_unlink_urb_from_ep(hcd, urb);
++
++		spin_unlock(&vdev->priv_lock);
++		spin_unlock_irqrestore(&vhci->lock, flags);
++
++		usb_hcd_giveback_urb(hcd, urb, urb->status);
++
++		spin_lock_irqsave(&vhci->lock, flags);
++		spin_lock(&vdev->priv_lock);
++		goto restart;
++	}
++	spin_unlock(&vdev->priv_lock);
++	spin_unlock_irqrestore(&vhci->lock, flags);
++}
++
+ static void vhci_device_unlink_cleanup(struct vhci_device *vdev)
+ {
+ 	/* give back URB of unsent unlink request */
+@@ -1045,6 +1091,10 @@ static void vhci_device_unlink_cleanup(struct vhci_device *vdev)
+ 
+ 	/* give back URB of unanswered unlink request */
+ 	vhci_cleanup_unlink_list(vdev, &vdev->unlink_rx);
++
++	/* give back unlinked URBs that were never sent or have no unlink */
++	vhci_giveback_unlinked_urbs(vdev, &vdev->priv_tx);
++	vhci_giveback_unlinked_urbs(vdev, &vdev->priv_rx);
+ }
+ 
+ /*

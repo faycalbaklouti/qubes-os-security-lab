@@ -1,0 +1,48 @@
+From 40f18a431ef956c93262f6fa4dba925cf4fae9e0 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:00:03 +0000
+Subject: [PATCH 04/18] x86/vpt: do not index vpic[] with an IO-APIC GSI in
+ pt_irq_vector()
+
+pt_intr_post() calls pt_irq_vector() for every pending timer on the
+vCPU's list, passing the source of the interrupt which was just
+injected.  For a PIC sourced interrupt pt_irq_vector() treats pt->irq as
+an ISA IRQ and reads vpic[isa_irq >> 3].irq_base.
+
+Non-legacy HPET timers are PTSRC_ioapic with pt->irq set to their
+IO-APIC route (20...23), so the index is 2 and the read goes one element
+past the two entry vpic[] array, into the adjacent vioapic pointer of
+struct hvm_domain.  The value is only compared against the injected
+vector, but a match makes pt_intr_post() account the PIC interrupt to
+the HPET timer.
+
+Timers which are not ISA sourced can never be delivered through the PIC,
+so report no match for them.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/hvm/vpt.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/xen/arch/x86/hvm/vpt.c b/xen/arch/x86/hvm/vpt.c
+index e1d6845..4e61d53 100644
+--- a/xen/arch/x86/hvm/vpt.c
++++ b/xen/arch/x86/hvm/vpt.c
+@@ -77,8 +77,14 @@ static int pt_irq_vector(struct periodic_time *pt, enum hvm_intsrc src)
+     isa_irq = pt->irq;
+ 
+     if ( src == hvm_intsrc_pic )
++    {
++        /* Only ISA IRQs are wired to the PIC; IO-APIC GSIs may be >= 16. */
++        if ( pt->source != PTSRC_isa )
++            return -1;
++
+         return (v->domain->arch.hvm.vpic[isa_irq >> 3].irq_base
+                 + (isa_irq & 7));
++    }
+ 
+     ASSERT(src == hvm_intsrc_lapic);
+     gsi = pt->source == PTSRC_isa ? hvm_isa_irq_to_gsi(isa_irq) : pt->irq;
+-- 
+2.43.0
+

@@ -1,0 +1,358 @@
+From 0b08e50379b876af0922507b1242bf89de0c25d6 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:02:00 +0000
+Subject: [PATCH 1/3] dispvm, gui, audio, firewall: invalidate outdated
+ preloaded DispVMs and reconcile cloned GUI/Audio tags
+
+Preloaded disposables clone their disposable template's firewall rules
+and tags at creation time, before a disposable session is requested:
+1. Track rule expiration in Firewall and compare active firewall rules,
+   expired rules, and baseline template/preload tag snapshots in
+   DispVM.is_preload_outdated() (without false positives from
+   tag-created-vm-with or domain-add extension tags, and keeping
+   max-returns within pylint limits).
+2. Refresh outdated preloaded disposables in DVMTemplateMixin on
+   firewall-changed, domain-tag-add:*, and domain-tag-delete:*.
+3. Handle clone-properties in GUI and AUDIO extensions so cloned and
+   preloaded qubes reconcile guivm-* and audiovm-* tags when the
+   template's guivm or audiovm differs from the system default.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/ext/audio.py          | 12 +++++++++++-
+ qubes/ext/gui.py            |  8 ++++++++
+ qubes/firewall.py           | 16 ++++++++++++++++
+ qubes/vm/dispvm.py          | 37 ++++++++++++++++++++++++++++++++++---
+ qubes/vm/mix/dvmtemplate.py | 13 +++++++++++++
+ 5 files changed, 82 insertions(+), 4 deletions(-)
+
+diff --git a/qubes/ext/audio.py b/qubes/ext/audio.py
+index 1f8b0c0d..eb70f5f1 100644
+--- a/qubes/ext/audio.py
++++ b/qubes/ext/audio.py
+@@ -63,7 +63,7 @@ class AUDIO(qubes.ext.Extension):
+ 
+         # It is needed to filter these events because
+         # vm.is_running() is not yet available.
+-        if event not in ("domain-init", "domain-load"):
++        if event not in ("domain-init", "domain-load", "clone-properties"):
+             self.set_qubesdb_audiovm(subject)
+ 
+     @qubes.ext.handler("domain-pre-shutdown")
+@@ -162,3 +162,13 @@ class AUDIO(qubes.ext.Extension):
+             attached_vm.untrusted_qdb.write(
+                 "/qubes-audio-domain-xid", str(vm.xid)
+             )
++
++    @qubes.ext.handler("clone-properties")
++    def on_clone_properties(self, vm, event, src, proplist):
++        # pylint: disable=unused-argument
++        if hasattr(vm, "audiovm"):
++            self.set_tag_and_qubesdb_entry(
++                subject=vm,
++                event=event,
++                newvalue=getattr(vm, "audiovm", None),
++            )
+diff --git a/qubes/ext/gui.py b/qubes/ext/gui.py
+index 01027c66..953240cd 100644
+--- a/qubes/ext/gui.py
++++ b/qubes/ext/gui.py
+@@ -185,3 +185,11 @@ class GUI(qubes.ext.Extension):
+         if created_by.features.get("set-created-guivm", None):
+             guivm = vm.app.domains[created_by.features["set-created-guivm"]]
+             vm.guivm = guivm
++
++    @qubes.ext.handler("clone-properties")
++    def on_clone_properties(self, vm, event, src, proplist):
++        # pylint: disable=unused-argument
++        if hasattr(vm, "guivm"):
++            self.on_property_set(
++                vm, event, name="guivm", newvalue=getattr(vm, "guivm", None)
++            )
+diff --git a/qubes/firewall.py b/qubes/firewall.py
+index 4ce15e13..9053bd7d 100644
+--- a/qubes/firewall.py
++++ b/qubes/firewall.py
+@@ -492,6 +492,7 @@ class Firewall:
+         self.vm = vm
+         #: firewall rules
+         self.rules = []
++        self._had_expired_rule = False
+ 
+         if load:
+             self.load()
+@@ -508,6 +509,7 @@ class Firewall:
+ 
+     def load_defaults(self):
+         """Load default firewall settings"""
++        self._had_expired_rule = False
+         self.rules = [Rule(None, action="accept")]
+ 
+     def _on_expire_timer(self):
+@@ -521,18 +523,28 @@ class Firewall:
+                 firewall_conf
+             ):
+                 self.load()
++                had_expired = any(
++                    r.expire and r.expire.expired for r in self.rules
++                )
+                 self.rules = [
+                     r
+                     for r in self.rules
+                     if not (r.expire and r.expire.expired)
+                 ]
+                 self.save()
++                if had_expired:
++                    self._had_expired_rule = True
+             else:
++                had_expired = any(
++                    r.expire and r.expire.expired for r in self.rules
++                )
+                 self.rules = [
+                     r
+                     for r in self.rules
+                     if not (r.expire and r.expire.expired)
+                 ]
++                if had_expired:
++                    self._had_expired_rule = True
+                 self.vm.fire_event("firewall-changed")
+                 self._schedule_expire()
+         except Exception as err:  # pylint: disable=broad-except
+@@ -590,6 +602,7 @@ class Firewall:
+             new_rule = Rule(action="drop")
+             new_rule.clone_properties(rule)
+             rules.append(new_rule)
++        self._had_expired_rule = False
+         self.rules = rules
+         self._schedule_expire()
+ 
+@@ -662,9 +675,12 @@ class Firewall:
+         if not os.path.exists(self.vm.dir_path):
+             return
+         self.load()
++        had_expired = any(r.expire and r.expire.expired for r in self.rules)
+         # this will both save rules skipping those expired and trigger
+         # QubesDB update; and possibly schedule another timer
+         self.save()
++        if had_expired:
++            self._had_expired_rule = True
+ 
+     def save(self):
+         """Save firewall rules to a file"""
+diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
+index bce5298f..b416ffa7 100644
+--- a/qubes/vm/dispvm.py
++++ b/qubes/vm/dispvm.py
+@@ -319,6 +319,8 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+         assert isinstance(self, qubes.vm.BaseVM)
+         self.volume_config = copy.deepcopy(self.default_volume_config)
+         template = kwargs.get("template", None)
++        self._template_tags: Optional[frozenset] = None
++        self._preload_self_tags: Optional[frozenset] = None
+         self.preload_complete = asyncio.Event()
+         self.preload_requested_event = asyncio.Event()
+ 
+@@ -403,6 +405,7 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+                 ]
+             )
+             self.tags.update(template.tags)
++            self._template_tags = frozenset(template.tags)
+ 
+     @property
+     def preload_requested(self) -> bool:
+@@ -466,6 +469,30 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+                 differed["volumes_outdated"] = [vol_name]
+                 return differed
+ 
++        if getattr(self.firewall, "_had_expired_rule", False) or any(
++            r.expire and r.expire.expired for r in self.firewall.rules
++        ):
++            differed["firewall"] = ["expired"]
++        elif [r.api_rule for r in self.firewall.rules if r.api_rule] != [
++            r.api_rule for r in appvm.firewall.rules if r.api_rule
++        ]:
++            differed["firewall"] = ["rules"]
++        elif (
++            self._template_tags is not None
++            and set(appvm.tags) != self._template_tags
++        ) or (
++            self._preload_self_tags is not None
++            and set(self.tags) != self._preload_self_tags
++        ):
++            tag_diff = set()
++            if self._template_tags is not None:
++                tag_diff |= set(appvm.tags) ^ self._template_tags
++            if self._preload_self_tags is not None:
++                tag_diff |= set(self.tags) ^ self._preload_self_tags
++            differed["tags"] = sorted(tag_diff)
++        if differed:
++            return differed
++
+         appvm_props = appvm.property_dict()
+         props = self.property_dict()
+         differed_props = [
+@@ -474,10 +501,9 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+             if k not in PRELOAD_OUTDATED_IGNORED_PROPERTIES
+             and getattr(self, k, None) != getattr(appvm, k, None)
+         ]
+-        if not differed_props:
+-            return differed
+         # Not using any() cause it is nice to know the property for debugging.
+-        differed["properties"] = differed_props
++        if differed_props:
++            differed["properties"] = differed_props
+         return differed
+ 
+     @qubes.events.handler("domain-load")
+@@ -487,6 +513,9 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+         """
+         # pylint: disable=unused-argument
+         assert self.template
++        self._template_tags = frozenset(self.template.tags)
++        if self.is_preload:
++            self._preload_self_tags = frozenset(self.tags)
+ 
+     @qubes.events.handler("domain-create-on-disk")
+     def on_domain_create_on_disk(self, event, **kwargs) -> None:
+@@ -869,6 +898,8 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+         preload_dispvm.append(self.name)
+         appvm.features["preload-dispvm"] = " ".join(preload_dispvm or [])
+         self.features["internal"] = True
++        self._template_tags = frozenset(appvm.tags)
++        self._preload_self_tags = frozenset(self.tags)
+ 
+     async def get_preload(self) -> bool:
+         """
+diff --git a/qubes/vm/mix/dvmtemplate.py b/qubes/vm/mix/dvmtemplate.py
+index d00976a1..c7e22f98 100644
+--- a/qubes/vm/mix/dvmtemplate.py
++++ b/qubes/vm/mix/dvmtemplate.py
+@@ -169,6 +169,19 @@ class DVMTemplateMixin(qubes.events.Emitter):
+         if name not in qubes.vm.dispvm.PRELOAD_OUTDATED_IGNORED_PROPERTIES:
+             self.refresh_outdated_preload(delay=30)
+ 
++    @qubes.events.handler(
++        "firewall-changed",
++        "domain-tag-add:*",
++        "domain-tag-delete:*",
++    )
++    def on_dvmtemplate_policy_changed(self, _event, **_kwargs) -> None:
++        """
++        Refresh preloaded disposables if firewall rules or tags changed.
++        """
++        if not getattr(self, "template_for_dispvms"):
++            return
++        self.refresh_outdated_preload(delay=30)
++
+     @qubes.events.handler("domain-feature-pre-set:preload-dispvm-delay")
+     def on_feature_pre_set_preload_dispvm_delay(
+         self, event, feature, value, oldvalue=None
+-- 
+2.43.0
+
+
+From ccddc80833f51aeba2260c2dc08ed3586320e76a Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:02:00 +0000
+Subject: [PATCH 2/3] api/admin: re-check domain existence under startup_lock
+ in vm_remove()
+
+Two concurrent admin.vm.Remove calls for the same halted qube both
+resolve self.dest before acquiring self.dest.startup_lock; the second
+caller then fails with KeyError on del self.app.domains[self.dest].
+Re-check 'self.dest not in self.app.domains' after acquiring
+startup_lock and raise QubesVMNotFoundError cleanly.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/api/admin.py | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/qubes/api/admin.py b/qubes/api/admin.py
+index ce6a8058..3bcf61e0 100644
+--- a/qubes/api/admin.py
++++ b/qubes/api/admin.py
+@@ -1363,6 +1363,8 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+             )
+ 
+         async with self.dest.startup_lock:
++            if self.dest not in self.app.domains:
++                raise qubes.exc.QubesVMNotFoundError(self.dest.name)
+             if (
+                 isinstance(self.dest, qubes.vm.qubesvm.QubesVM)
+                 and self.dest.installed_by_rpm
+-- 
+2.43.0
+
+
+From fac5692e40252d4408b530845c555e5d85f2d55f Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:02:00 +0000
+Subject: [PATCH 3/3] api/internal: serialize ImportEnd commit under
+ startup_lock
+
+Acquire self.dest.startup_lock and verify self.dest.is_halted() before
+committing imported volume data (success=True) in
+QubesInternalAPI.vm_volume_import_end(), aborting the import with
+QubesVMNotHaltedError if the qube started concurrently.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/api/internal.py | 41 +++++++++++++++++++++++++++++++++--------
+ 1 file changed, 33 insertions(+), 8 deletions(-)
+
+diff --git a/qubes/api/internal.py b/qubes/api/internal.py
+index a9683061..4387e8a9 100644
+--- a/qubes/api/internal.py
++++ b/qubes/api/internal.py
+@@ -253,14 +253,39 @@ class QubesInternalAPI(qubes.api.AbstractQubesAPI):
+         """
+         self.enforce(self.arg in self.dest.volumes.keys())
+         success = untrusted_payload == b"ok"
+-
+-        try:
+-            await self.dest.storage.import_data_end(self.arg, success=success)
+-        except:
+-            self.dest.fire_event(
+-                "domain-volume-import-end", volume=self.arg, success=False
+-            )
+-            raise
++        if success:
++            async with self.dest.startup_lock:
++                if not self.dest.is_halted():
++                    try:
++                        await self.dest.storage.import_data_end(
++                            self.arg, success=False
++                        )
++                    finally:
++                        self.dest.fire_event(
++                            "domain-volume-import-end",
++                            volume=self.arg,
++                            success=False,
++                        )
++                    raise qubes.exc.QubesVMNotHaltedError(self.dest)
++                try:
++                    await self.dest.storage.import_data_end(
++                        self.arg, success=True
++                    )
++                except:
++                    self.dest.fire_event(
++                        "domain-volume-import-end",
++                        volume=self.arg,
++                        success=False,
++                    )
++                    raise
++        else:
++            try:
++                await self.dest.storage.import_data_end(self.arg, success=False)
++            except:
++                self.dest.fire_event(
++                    "domain-volume-import-end", volume=self.arg, success=False
++                )
++                raise
+ 
+         self.dest.fire_event(
+             "domain-volume-import-end", volume=self.arg, success=success
+-- 
+2.43.0
+

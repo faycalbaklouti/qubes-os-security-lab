@@ -1,0 +1,827 @@
+From 6c9b8febe7c53d8aea9aff807db72c24675ab0ed Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:02:00 +0000
+Subject: [PATCH 1/4] dispvm, gui, audio, firewall: invalidate outdated
+ preloaded DispVMs and reconcile cloned GUI/Audio tags
+
+Preloaded disposables clone their disposable template's firewall rules
+and tags at creation time, before a disposable session is requested:
+1. Track rule expiration in Firewall and compare active firewall rules,
+   expired rules, and baseline template/preload tag snapshots in
+   DispVM.is_preload_outdated() (without false positives from
+   tag-created-vm-with or domain-add extension tags, and keeping
+   max-returns within pylint limits).
+2. Refresh outdated preloaded disposables in DVMTemplateMixin on
+   firewall-changed, domain-tag-add:*, and domain-tag-delete:*.
+3. Handle clone-properties in GUI and AUDIO extensions so cloned and
+   preloaded qubes reconcile guivm-* and audiovm-* tags when the
+   template's guivm or audiovm differs from the system default.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/ext/audio.py          | 12 +++++++++++-
+ qubes/ext/gui.py            |  8 ++++++++
+ qubes/firewall.py           | 16 ++++++++++++++++
+ qubes/vm/dispvm.py          | 37 ++++++++++++++++++++++++++++++++++---
+ qubes/vm/mix/dvmtemplate.py | 13 +++++++++++++
+ 5 files changed, 82 insertions(+), 4 deletions(-)
+
+diff --git a/qubes/ext/audio.py b/qubes/ext/audio.py
+index f181e86b..38dddc4e 100644
+--- a/qubes/ext/audio.py
++++ b/qubes/ext/audio.py
+@@ -67,7 +67,7 @@ class AUDIO(qubes.ext.Extension):
+ 
+         # It is needed to filter these events because
+         # vm.is_running() is not yet available.
+-        if event not in ("domain-init", "domain-load"):
++        if event not in ("domain-init", "domain-load", "clone-properties"):
+             self.set_qubesdb_audiovm(subject)
+ 
+     @qubes.ext.handler("domain-pre-shutdown")
+@@ -169,3 +169,13 @@ class AUDIO(qubes.ext.Extension):
+             attached_vm.untrusted_qdb.write(
+                 "/qubes-audio-domain-xid", str(vm.xid)
+             )
++
++    @qubes.ext.handler("clone-properties")
++    def on_clone_properties(self, vm, event, src, proplist):
++        # pylint: disable=unused-argument
++        if hasattr(vm, "audiovm"):
++            self.set_tag_and_qubesdb_entry(
++                subject=vm,
++                event=event,
++                newvalue=getattr(vm, "audiovm", None),
++            )
+diff --git a/qubes/ext/gui.py b/qubes/ext/gui.py
+index 0b124a76..d4655846 100644
+--- a/qubes/ext/gui.py
++++ b/qubes/ext/gui.py
+@@ -244,3 +244,11 @@ class GUI(qubes.ext.Extension):
+                 "There are running VMs using this VM as GuiVM: "
+                 "{}".format(", ".join(vm.name for vm in attached_vms)),
+             )
++
++    @qubes.ext.handler("clone-properties")
++    def on_clone_properties(self, vm, event, src, proplist):
++        # pylint: disable=unused-argument
++        if hasattr(vm, "guivm"):
++            self.on_property_set(
++                vm, event, name="guivm", newvalue=getattr(vm, "guivm", None)
++            )
+diff --git a/qubes/firewall.py b/qubes/firewall.py
+index 7678c3c4..6863ce55 100644
+--- a/qubes/firewall.py
++++ b/qubes/firewall.py
+@@ -448,6 +448,7 @@ class Firewall:
+         self.vm = vm
+         #: firewall rules
+         self.rules = []
++        self._had_expired_rule = False
+ 
+         if load:
+             self.load()
+@@ -464,6 +465,7 @@ class Firewall:
+ 
+     def load_defaults(self):
+         """Load default firewall settings"""
++        self._had_expired_rule = False
+         self.rules = [Rule(None, action="accept")]
+ 
+     def _on_expire_timer(self):
+@@ -477,18 +479,28 @@ class Firewall:
+                 firewall_conf
+             ):
+                 self.load()
++                had_expired = any(
++                    r.expire and r.expire.expired for r in self.rules
++                )
+                 self.rules = [
+                     r
+                     for r in self.rules
+                     if not (r.expire and r.expire.expired)
+                 ]
+                 self.save()
++                if had_expired:
++                    self._had_expired_rule = True
+             else:
++                had_expired = any(
++                    r.expire and r.expire.expired for r in self.rules
++                )
+                 self.rules = [
+                     r
+                     for r in self.rules
+                     if not (r.expire and r.expire.expired)
+                 ]
++                if had_expired:
++                    self._had_expired_rule = True
+                 self.vm.fire_event("firewall-changed")
+                 self._schedule_expire()
+         except Exception as err:  # pylint: disable=broad-except
+@@ -546,6 +558,7 @@ class Firewall:
+             new_rule = Rule(action="drop")
+             new_rule.clone_properties(rule)
+             rules.append(new_rule)
++        self._had_expired_rule = False
+         self.rules = rules
+         self._schedule_expire()
+ 
+@@ -582,9 +595,12 @@ class Firewall:
+         if not os.path.exists(self.vm.dir_path):
+             return
+         self.load()
++        had_expired = any(r.expire and r.expire.expired for r in self.rules)
+         # this will both save rules skipping those expired and trigger
+         # QubesDB update; and possibly schedule another timer
+         self.save()
++        if had_expired:
++            self._had_expired_rule = True
+ 
+     def save(self):
+         """Save firewall rules to a file"""
+diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
+index 2bb47806..3d25a17f 100644
+--- a/qubes/vm/dispvm.py
++++ b/qubes/vm/dispvm.py
+@@ -331,6 +331,8 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+         assert isinstance(self, qubes.vm.BaseVM)
+         self.volume_config = copy.deepcopy(self.default_volume_config)
+         template = kwargs.get("template", None)
++        self._template_tags: frozenset | None = None
++        self._preload_self_tags: frozenset | None = None
+         self.preload_complete = asyncio.Event()
+         self.preload_requested_event = asyncio.Event()
+ 
+@@ -419,6 +421,7 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+                 ]
+             )
+             self.tags.update(template.tags)
++            self._template_tags = frozenset(template.tags)
+ 
+     def _set_ephemeral_storage_config(self, app, template) -> None:
+         """
+@@ -593,6 +596,30 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+                 differed["volumes_outdated"] = [vol_name]
+                 return differed
+ 
++        if getattr(self.firewall, "_had_expired_rule", False) or any(
++            r.expire and r.expire.expired for r in self.firewall.rules
++        ):
++            differed["firewall"] = ["expired"]
++        elif [r.api_rule for r in self.firewall.rules if r.api_rule] != [
++            r.api_rule for r in appvm.firewall.rules if r.api_rule
++        ]:
++            differed["firewall"] = ["rules"]
++        elif (
++            self._template_tags is not None
++            and set(appvm.tags) != self._template_tags
++        ) or (
++            self._preload_self_tags is not None
++            and set(self.tags) != self._preload_self_tags
++        ):
++            tag_diff = set()
++            if self._template_tags is not None:
++                tag_diff |= set(appvm.tags) ^ self._template_tags
++            if self._preload_self_tags is not None:
++                tag_diff |= set(self.tags) ^ self._preload_self_tags
++            differed["tags"] = sorted(tag_diff)
++        if differed:
++            return differed
++
+         appvm_props = appvm.property_dict()
+         props = self.property_dict()
+         differed_props = [
+@@ -601,10 +628,9 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+             if k not in PRELOAD_OUTDATED_IGNORED_PROPERTIES
+             and getattr(self, k, None) != getattr(appvm, k, None)
+         ]
+-        if not differed_props:
+-            return differed
+         # Not using any() cause it is nice to know the property for debugging.
+-        differed["properties"] = differed_props
++        if differed_props:
++            differed["properties"] = differed_props
+         return differed
+ 
+     @qubes.events.handler("domain-load")
+@@ -614,6 +640,9 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+         """
+         # pylint: disable=unused-argument
+         qubes.vm.appvm.domain_loaded(self)
++        self._template_tags = frozenset(self.template.tags)
++        if self.is_preload:
++            self._preload_self_tags = frozenset(self.tags)
+ 
+     @qubes.events.handler("domain-create-on-disk")
+     def on_domain_create_on_disk(self, event, **kwargs) -> None:
+@@ -1045,6 +1074,8 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+         preload_dispvm.append(self.name)
+         appvm.features["preload-dispvm"] = " ".join(preload_dispvm or [])
+         self.features["internal"] = True
++        self._template_tags = frozenset(appvm.tags)
++        self._preload_self_tags = frozenset(self.tags)
+ 
+     async def get_preload(self) -> bool:
+         """
+diff --git a/qubes/vm/mix/dvmtemplate.py b/qubes/vm/mix/dvmtemplate.py
+index 523c6a5c..5cea47e2 100644
+--- a/qubes/vm/mix/dvmtemplate.py
++++ b/qubes/vm/mix/dvmtemplate.py
+@@ -178,6 +178,19 @@ class DVMTemplateMixin(qubes.events.Emitter):
+         if name not in qubes.vm.dispvm.PRELOAD_OUTDATED_IGNORED_PROPERTIES:
+             self.refresh_outdated_preload(delay=30)
+ 
++    @qubes.events.handler(
++        "firewall-changed",
++        "domain-tag-add:*",
++        "domain-tag-delete:*",
++    )
++    def on_dvmtemplate_policy_changed(self, _event, **_kwargs) -> None:
++        """
++        Refresh preloaded disposables if firewall rules or tags changed.
++        """
++        if not getattr(self, "template_for_dispvms"):
++            return
++        self.refresh_outdated_preload(delay=30)
++
+     @qubes.events.handler("domain-feature-pre-set:preload-dispvm-delay")
+     def on_feature_pre_set_preload_dispvm_delay(
+         self, event, feature, value, oldvalue=None
+-- 
+2.43.0
+
+
+From a7a80b215236c0a778cc913fed4ba28dc7b32ef5 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:02:00 +0000
+Subject: [PATCH 2/4] vm/qubesvm: clean up QubesVM.start() on CancelledError
+ and failure
+
+When QubesVM.start() is cancelled via cancel_start() (called by kill(),
+shutdown(), or _domain_stopped_coro()):
+- Catch (Exception, asyncio.CancelledError) across all four startup
+  blocks (avoiding BaseException so GeneratorExit on loop teardown is not
+  intercepted) and run state/storage/domain cleanup under try/finally.
+- Clear startup_task via try/finally across all exit paths (including
+  prohibit-start and libvirtError) and clear startup_task before
+  self.kill() in post-spawn failure handling so kill() does not cancel
+  its own task.
+- If createWithFlags() already spawned the paused domain when the
+  STARTED lifecycle wait is cancelled or fails, destroy the domain
+  before stopping storage so storage.stop() never runs against a live
+  domain.
+- Clear cancelled lifecycle waiters in change_libvirt_state() and guard
+  not waiter.done() in end_lifecycle_waiter().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/vm/qubesvm.py | 366 ++++++++++++++++++++++++--------------------
+ 1 file changed, 197 insertions(+), 169 deletions(-)
+
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index 657f19f7..53859769 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -1471,7 +1471,10 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                     raise
+ 
+     async def cancel_start(self) -> bool:
+-        if self.startup_task is None:
++        if (
++            self.startup_task is None
++            or self.startup_task is asyncio.current_task()
++        ):
+             return False
+         if not self.startup_lock.locked():
+             return False
+@@ -1485,10 +1488,42 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             pass
+         return True
+ 
+-    async def notify_failed_startup(self, exc: Exception):
+-        self.log.error("Start failed: %s", str(exc))
++    async def notify_failed_startup(self, exc: BaseException):
++        reason = str(exc) or (
++            "startup cancelled"
++            if isinstance(exc, asyncio.CancelledError)
++            else type(exc).__name__
++        )
++        self.log.error("Start failed: %s", reason)
+         # let anyone receiving domain-pre-start know that startup failed
+-        await self.fire_event_async("domain-start-failed", reason=str(exc))
++        await self.fire_event_async("domain-start-failed", reason=reason)
++
++    async def _abort_spawn(
++        self, exc: BaseException, domain_created: bool
++    ) -> None:
++        try:
++            await qubes.utils.async_shield(self.notify_failed_startup(exc=exc))
++        finally:
++            if domain_created:
++                try:
++                    self.libvirt_domain.destroy()
++                except libvirt.libvirtError:
++                    pass
++                self._is_running = False
++                self._domain_stopped_event_received = True
++                self._domain_stopped_event_handled = True
++            self._power_state = "Halted"
++            await qubes.utils.async_shield(self.storage.stop())
++
++    async def _abort_post_spawn(self, exc: BaseException) -> None:
++        try:
++            await qubes.utils.async_shield(self.notify_failed_startup(exc=exc))
++        finally:
++            self.startup_task = None
++            try:
++                await qubes.utils.async_shield(self.kill())
++            except qubes.exc.QubesVMNotStartedError:
++                self._power_state = "Halted"
+ 
+     async def start(
+         self, start_guid=True, notify_function=None, mem_required=None
+@@ -1502,195 +1537,182 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+ 
+         async with self.startup_lock:
+             self.startup_task = asyncio.current_task()
+-            # check if domain wasn't removed in the meantime
+-            if self not in self.app.domains:
+-                raise qubes.exc.QubesVMNotFoundError(self.name)
+-            # Intentionally not used is_running(): eliminate also "Paused",
+-            # "Crashed", "Halting"
+-            if self.get_power_state() != "Halted":
+-                return self
+-
+-            await self._ensure_shutdown_handled()
+-
+-            prohibit_rationale = self.features.get("prohibit-start", False)
+-            if prohibit_rationale:
+-                await qubes.utils.async_shield(
+-                    self.fire_event_async(
+-                        "domain-start-failed",
+-                        reason="Qube start is prohibited. "
+-                        f"Rationale: {prohibit_rationale}",
+-                    )
++            try:
++                return await self._start_locked(
++                    start_guid=start_guid,
++                    notify_function=notify_function,
++                    mem_required=mem_required,
+                 )
+-                raise qubes.exc.QubesException(
+-                    f"Qube start is prohibited. Rationale: {prohibit_rationale}"
++            finally:
++                self.startup_task = None
++
++    async def _start_locked(
++        self, start_guid=True, notify_function=None, mem_required=None
++    ):
++        # check if domain wasn't removed in the meantime
++        if self not in self.app.domains:
++            raise qubes.exc.QubesVMNotFoundError(self.name)
++        # Intentionally not used is_running(): eliminate also "Paused",
++        # "Crashed", "Halting"
++        if self.get_power_state() != "Halted":
++            return self
++
++        await self._ensure_shutdown_handled()
++
++        prohibit_rationale = self.features.get("prohibit-start", False)
++        if prohibit_rationale:
++            await qubes.utils.async_shield(
++                self.fire_event_async(
++                    "domain-start-failed",
++                    reason="Qube start is prohibited. "
++                    f"Rationale: {prohibit_rationale}",
+                 )
++            )
++            raise qubes.exc.QubesException(
++                f"Qube start is prohibited. Rationale: {prohibit_rationale}"
++            )
+ 
+-            self.log.info("Starting qube {}".format(self.name))
+-            self._power_state = "Transient"
++        self.log.info("Starting qube {}".format(self.name))
++        self._power_state = "Transient"
+ 
++        try:
++            await self.fire_event_async(
++                "domain-pre-start",
++                pre_event=True,
++                start_guid=start_guid,
++                mem_required=mem_required,
++            )
++        except (Exception, asyncio.CancelledError) as exc:
+             try:
+-                await self.fire_event_async(
+-                    "domain-pre-start",
+-                    pre_event=True,
+-                    start_guid=start_guid,
+-                    mem_required=mem_required,
+-                )
+-            except Exception as exc:
+                 await qubes.utils.async_shield(
+                     self.notify_failed_startup(exc=exc)
+                 )
++            finally:
+                 self._power_state = "Halted"
+-                raise
++            raise
+ 
+-            qmemman_client = None
+-            try:
+-                for devclass in self.devices:
+-                    for ass in self.devices[devclass].get_assigned_devices(
+-                        required_only=True
+-                    ):
+-                        for device in ass.devices:
+-                            if not isinstance(
+-                                device, qubes.device_protocol.UnknownDevice
+-                            ):
+-                                break
+-                        else:
+-                            raise qubes.exc.QubesException(
+-                                f"{devclass.capitalize()} device {ass} "
+-                                f"not available"
+-                            )
+-
+-                await self.storage.verify()
+-
+-                if self.netvm is not None:
+-                    # pylint: disable = no-member
+-                    if self.netvm.qid != 0:
+-                        if not self.netvm.is_running():
+-                            await self.netvm.start(
+-                                start_guid=start_guid,
+-                                notify_function=notify_function,
+-                            )
+-
+-                qmemman_client = await asyncio.to_thread(
+-                    self.request_mem, mem_required
+-                )
++        qmemman_client = None
++        try:
++            for devclass in self.devices:
++                for ass in self.devices[devclass].get_assigned_devices(
++                    required_only=True
++                ):
++                    for device in ass.devices:
++                        if not isinstance(
++                            device, qubes.device_protocol.UnknownDevice
++                        ):
++                            break
++                    else:
++                        raise qubes.exc.QubesException(
++                            f"{devclass.capitalize()} device {ass} "
++                            f"not available"
++                        )
++
++            await self.storage.verify()
+ 
+-                await self.storage.start()
++            if self.netvm is not None:
++                # pylint: disable = no-member
++                if self.netvm.qid != 0:
++                    if not self.netvm.is_running():
++                        await self.netvm.start(
++                            start_guid=start_guid,
++                            notify_function=notify_function,
++                        )
++
++            qmemman_client = await asyncio.to_thread(
++                self.request_mem, mem_required
++            )
++
++            await self.storage.start()
+ 
+-            except Exception as exc:
++        except (Exception, asyncio.CancelledError) as exc:
++            try:
+                 await qubes.utils.async_shield(
+                     self.notify_failed_startup(exc=exc)
+                 )
++            finally:
+                 self._power_state = "Halted"
+                 if qmemman_client:
+                     qmemman_client.close()
+-                raise
+-
+-            try:
+-                await self.fire_event_async(
+-                    "domain-pre-spawn", pre_event=True, start_guid=start_guid
+-                )
++            raise
+ 
+-                self._update_libvirt_domain()
++        domain_created = False
++        try:
++            await self.fire_event_async(
++                "domain-pre-spawn", pre_event=True, start_guid=start_guid
++            )
+ 
+-                async with self.change_libvirt_state(event="STARTED"):
+-                    self.libvirt_domain.createWithFlags(
+-                        libvirt.VIR_DOMAIN_START_PAUSED,
+-                    )
+-                self.create_xs_entries()
++            self._update_libvirt_domain()
+ 
+-                # the above allocates xid, lets announce that
+-                self.log.info(
+-                    "Received qid '%s' and xid '%s'", self.qid, self.xid
+-                )
+-                self.fire_event("property-reset:xid", name="xid")
+-                self.fire_event(
+-                    "property-reset:stubdom_xid", name="stubdom_xid"
++            async with self.change_libvirt_state(event="STARTED"):
++                self.libvirt_domain.createWithFlags(
++                    libvirt.VIR_DOMAIN_START_PAUSED,
+                 )
+-                self.fire_event("property-reset:start_time", name="start_time")
+-            except libvirt.libvirtError as exc:
+-                # missing IOMMU?
+-                if (
+-                    self.virt_mode == "hvm"
+-                    and list(
+-                        self.devices["pci"].get_assigned_devices(
+-                            required_only=True
+-                        )
+-                    )
+-                    and not self.app.host.is_iommu_supported()
+-                ):
+-                    exc = qubes.exc.QubesException(
+-                        "Failed to start an HVM qube with PCI devices assigned "
+-                        "- hardware does not support IOMMU/VT-d/AMD-Vi"
+-                    )
+-                await qubes.utils.async_shield(
+-                    self.notify_failed_startup(exc=exc)
++                domain_created = True
++            self.create_xs_entries()
++
++            # the above allocates xid, lets announce that
++            self.log.info("Received qid '%s' and xid '%s'", self.qid, self.xid)
++            self.fire_event("property-reset:xid", name="xid")
++            self.fire_event("property-reset:stubdom_xid", name="stubdom_xid")
++            self.fire_event("property-reset:start_time", name="start_time")
++        except libvirt.libvirtError as exc:
++            # missing IOMMU?
++            if (
++                self.virt_mode == "hvm"
++                and list(
++                    self.devices["pci"].get_assigned_devices(required_only=True)
+                 )
+-                self._power_state = "Halted"
+-                await qubes.utils.async_shield(self.storage.stop())
+-                raise exc
+-            except Exception as exc:
+-                await qubes.utils.async_shield(
+-                    self.notify_failed_startup(exc=exc)
++                and not self.app.host.is_iommu_supported()
++            ):
++                exc = qubes.exc.QubesException(
++                    "Failed to start an HVM qube with PCI devices assigned "
++                    "- hardware does not support IOMMU/VT-d/AMD-Vi"
+                 )
+-                self._power_state = "Halted"
+-                await qubes.utils.async_shield(self.storage.stop())
+-                raise
++            await self._abort_spawn(exc, domain_created)
++            raise exc
++        except (Exception, asyncio.CancelledError) as exc:
++            await self._abort_spawn(exc, domain_created)
++            raise
+ 
+-            finally:
+-                if qmemman_client:
+-                    qmemman_client.close()
++        finally:
++            if qmemman_client:
++                qmemman_client.close()
+ 
+-            self._domain_stopped_event_received = False
+-            self._domain_stopped_event_handled = False
++        self._domain_stopped_event_received = False
++        self._domain_stopped_event_handled = False
+ 
+-            try:
+-                await self.fire_event_async(
+-                    "domain-spawn", start_guid=start_guid
++        try:
++            await self.fire_event_async("domain-spawn", start_guid=start_guid)
++
++            self.log.info("Setting Qubes DB info for the qube")
++            await self.start_qubesdb()
++            if self.untrusted_qdb is None:
++                # this can happen if vm.is_running() is False
++                raise qubes.exc.QubesException(
++                    "qubesdb not connected, VM was killed in the meantime"
+                 )
++            self.create_qdb_entries()
++            self.start_qdb_watch()
+ 
+-                self.log.info("Setting Qubes DB info for the qube")
+-                await self.start_qubesdb()
+-                if self.untrusted_qdb is None:
+-                    # this can happen if vm.is_running() is False
+-                    raise qubes.exc.QubesException(
+-                        "qubesdb not connected, VM was killed in the meantime"
+-                    )
+-                self.create_qdb_entries()
+-                self.start_qdb_watch()
+-
+-                self.log.info("Activating qube")
+-                self.skip_unpause_event = True
+-                async with self.change_libvirt_state(event="RESUMED"):
+-                    self.libvirt_domain.resume()
+-
+-                if (
+-                    self.virt_mode == "hvm"
+-                    and self.features.check_with_template(
+-                        "stubdom-qrexec", False
+-                    )
+-                ):
+-                    await self.start_qrexec_daemon(stubdom=True)
+-                await self.start_qrexec_daemon()
++            self.log.info("Activating qube")
++            self.skip_unpause_event = True
++            async with self.change_libvirt_state(event="RESUMED"):
++                self.libvirt_domain.resume()
+ 
+-                self._power_state = "Running"
+-                await self.fire_event_async(
+-                    "domain-start", start_guid=start_guid
+-                )
++            if self.virt_mode == "hvm" and self.features.check_with_template(
++                "stubdom-qrexec", False
++            ):
++                await self.start_qrexec_daemon(stubdom=True)
++            await self.start_qrexec_daemon()
+ 
+-            except Exception as exc:  # pylint: disable=bare-except
+-                await qubes.utils.async_shield(
+-                    self.notify_failed_startup(exc=exc)
+-                )
+-                # This avoids losing the exception if an exception is
+-                # raised in self.kill(), because the vm is not
+-                # running or paused
+-                try:
+-                    await qubes.utils.async_shield(self.kill())
+-                except qubes.exc.QubesVMNotStartedError:
+-                    pass
+-                raise
++            self._power_state = "Running"
++            await self.fire_event_async("domain-start", start_guid=start_guid)
++
++        except (Exception, asyncio.CancelledError) as exc:
++            await self._abort_post_spawn(exc)
++            raise
+ 
+-        self.startup_task = None
+         return self
+ 
+     @asynccontextmanager
+@@ -1708,9 +1730,13 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                 asyncio.get_running_loop().create_future()
+             )
+         waiter = self._lifecycle_waiter[event]
+-        yield
+-        if wait:
+-            await asyncio.wait_for(waiter, timeout=timeout)
++        try:
++            yield
++            if wait:
++                await asyncio.wait_for(waiter, timeout=timeout)
++        finally:
++            if self._lifecycle_waiter[event] is waiter:
++                self._lifecycle_waiter[event] = None
+ 
+     def end_lifecycle_waiter(
+         self, event: LibvirtEvents, exc: BaseException | None = None
+@@ -1718,11 +1744,13 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+         """
+         Set power state waiter's result.
+         """
+-        if self._lifecycle_waiter[event] is not None:
+-            if exc:
+-                self._lifecycle_waiter[event].set_exception(exc)
+-            else:
+-                self._lifecycle_waiter[event].set_result(None)
++        waiter = self._lifecycle_waiter[event]
++        if waiter is not None:
++            if not waiter.done():
++                if exc:
++                    waiter.set_exception(exc)
++                else:
++                    waiter.set_result(None)
+             self._lifecycle_waiter[event] = None
+ 
+     def on_libvirt_domain_lifecycle(self, event: int, detail: int) -> None:
+-- 
+2.43.0
+
+
+From cd077c464b77609f058dc9d578815edfd4fe38b3 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:02:00 +0000
+Subject: [PATCH 3/4] api/admin: re-check domain existence under startup_lock
+ in vm_remove()
+
+Two concurrent admin.vm.Remove calls for the same halted qube both
+resolve self.dest before acquiring self.dest.startup_lock; the second
+caller then fails with KeyError on del self.app.domains[self.dest].
+Re-check 'self.dest not in self.app.domains' after acquiring
+startup_lock and raise QubesVMNotFoundError cleanly.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/api/admin.py | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/qubes/api/admin.py b/qubes/api/admin.py
+index 2a5043f3..c897824a 100644
+--- a/qubes/api/admin.py
++++ b/qubes/api/admin.py
+@@ -1802,6 +1802,8 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+             )
+ 
+         async with self.dest.startup_lock:
++            if self.dest not in self.app.domains:
++                raise qubes.exc.QubesVMNotFoundError(self.dest.name)
+             if (
+                 isinstance(self.dest, qubes.vm.qubesvm.QubesVM)
+                 and self.dest.installed_by_rpm
+-- 
+2.43.0
+
+
+From 05e42f75161065ac0c56fcf4f4bcc4f2d5cc7d73 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:02:00 +0000
+Subject: [PATCH 4/4] api/internal: serialize ImportEnd commit under
+ startup_lock
+
+Acquire self.dest.startup_lock and verify self.dest.is_halted() before
+committing imported volume data (success=True) in
+QubesInternalAPI.vm_volume_import_end(), aborting the import with
+QubesVMNotHaltedError if the qube started concurrently.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/api/internal.py | 41 +++++++++++++++++++++++++++++++++--------
+ 1 file changed, 33 insertions(+), 8 deletions(-)
+
+diff --git a/qubes/api/internal.py b/qubes/api/internal.py
+index 1cac43f9..14fcb044 100644
+--- a/qubes/api/internal.py
++++ b/qubes/api/internal.py
+@@ -282,14 +282,39 @@ class QubesInternalAPI(qubes.api.AbstractQubesAPI):
+                 "Argument not in {}".format(self.EXC_ARG_NOT_IN_DEST_VOLUMES)
+             )
+         success = untrusted_payload == b"ok"
+-
+-        try:
+-            await self.dest.storage.import_data_end(self.arg, success=success)
+-        except:
+-            self.dest.fire_event(
+-                "domain-volume-import-end", volume=self.arg, success=False
+-            )
+-            raise
++        if success:
++            async with self.dest.startup_lock:
++                if not self.dest.is_halted():
++                    try:
++                        await self.dest.storage.import_data_end(
++                            self.arg, success=False
++                        )
++                    finally:
++                        self.dest.fire_event(
++                            "domain-volume-import-end",
++                            volume=self.arg,
++                            success=False,
++                        )
++                    raise qubes.exc.QubesVMNotHaltedError(self.dest)
++                try:
++                    await self.dest.storage.import_data_end(
++                        self.arg, success=True
++                    )
++                except:
++                    self.dest.fire_event(
++                        "domain-volume-import-end",
++                        volume=self.arg,
++                        success=False,
++                    )
++                    raise
++        else:
++            try:
++                await self.dest.storage.import_data_end(self.arg, success=False)
++            except:
++                self.dest.fire_event(
++                    "domain-volume-import-end", volume=self.arg, success=False
++                )
++                raise
+ 
+         self.dest.fire_event(
+             "domain-volume-import-end", volume=self.arg, success=success
+-- 
+2.43.0
+

@@ -1,0 +1,42 @@
+From b87ad59801aa48f81f9a922c09fa8f5e97892992 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 01:27:12 +0000
+Subject: [PATCH 10/13] xen-blkfront: do not connect a device again that was
+ disabled after an error
+
+blkif_interrupt() puts a device into BLKIF_STATE_ERROR when the backend
+sends a response that cannot be valid; the device is then "disabled for
+further use". blkfront_connect() has no case for that state. When the
+backend writes its Connected state once more, which it may do at any
+time because this is how a capacity change is announced, the code falls
+through to the initial setup of a device that is fully set up already:
+blkfront_setup_indirect() replaces the shadow arrays of the requests in
+flight or hits BUG_ON(!list_empty(&rinfo->indirect_pages)), and
+xlvbd_alloc_gendisk() ends in BUG_ON(info->gd != NULL).
+
+So the state that is meant to contain a misbehaving backend lets that
+backend stop the frontend kernel with one more xenstore write. Return
+early for a disabled device.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/block/xen-blkfront.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/block/xen-blkfront.c b/drivers/block/xen-blkfront.c
+index ba3b426bb..5db7156be 100644
+--- a/drivers/block/xen-blkfront.c
++++ b/drivers/block/xen-blkfront.c
+@@ -2392,6 +2392,12 @@ static void blkfront_connect(struct blkfront_info *info)
+ 		 */
+ 		blkif_recover(info);
+ 		return;
++	case BLKIF_STATE_ERROR:
++		/*
++		 * The device was disabled after a bogus response and stays
++		 * that way: the setup below must not run a second time.
++		 */
++		return;
+ 
+ 	default:
+ 		break;

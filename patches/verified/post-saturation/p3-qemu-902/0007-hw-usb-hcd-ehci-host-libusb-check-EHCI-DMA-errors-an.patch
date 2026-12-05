@@ -1,0 +1,117 @@
+From b062af34a2a1d81f1658fb07c02b74450d6f6a54 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:42:00 +0000
+Subject: [PATCH 07/18] hw/usb/hcd-ehci, host-libusb: check EHCI DMA errors and
+ record USB bInterfaceNumber
+
+Backport upstream QEMU commits 2b2a0e4f465a, 911788a27918 (Coverity
+CID 1685236), and the endpoint interface-number fix from e1b7f5e2a671
+(GitLab #3975; the USB_MAX_INTERFACES bounds check was already applied in
+848aea3be).
+
+In hcd-ehci.c, check MemTxResult in get_dwords()/put_dwords() (also
+restricting descriptor DMA to plain RAM .memory = 1), zero qh/qtd and
+handle get_dwords() failures in ehci_writeback_async_complete_packet().
+
+Upstream: 2b2a0e4f465a4105da92fcbf93a9b2fafdd3074e
+Upstream: 911788a2791835a2cbd8fc59c196f48598a3b0f9
+Upstream: e1b7f5e2a6715c4f7e9f5a4356101dc45b24b64f
+Original-author: Jamin Lin <jamin_lin@aspeedtech.com>
+Original-author: Junjie Cao <junjie.cao@intel.com>
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/usb/hcd-ehci.c    | 38 ++++++++++++++++++++++++--------------
+ hw/usb/host-libusb.c |  2 +-
+ 2 files changed, 25 insertions(+), 15 deletions(-)
+
+diff --git a/hw/usb/hcd-ehci.c b/hw/usb/hcd-ehci.c
+index 01864d4..92ab2fe 100644
+--- a/hw/usb/hcd-ehci.c
++++ b/hw/usb/hcd-ehci.c
+@@ -383,8 +383,13 @@ static inline int get_dwords(EHCIState *ehci, uint32_t addr,
+     }
+ 
+     for (i = 0; i < num; i++, buf++, addr += sizeof(*buf)) {
+-        dma_memory_read(ehci->as, addr, buf, sizeof(*buf),
+-                        MEMTXATTRS_UNSPECIFIED);
++        if (dma_memory_read(ehci->as, addr, buf, sizeof(*buf),
++                            ((MemTxAttrs) { .memory = 1 })) != MEMTX_OK) {
++            ehci_raise_irq(ehci, USBSTS_HSE);
++            ehci->usbcmd &= ~USBCMD_RUNSTOP;
++            trace_usb_ehci_dma_error();
++            return -1;
++        }
+         *buf = le32_to_cpu(*buf);
+     }
+ 
+@@ -392,8 +397,8 @@ static inline int get_dwords(EHCIState *ehci, uint32_t addr,
+ }
+ 
+ /* Put an array of dwords in to main memory */
+-static inline int put_dwords(EHCIState *ehci, uint32_t addr,
+-                             uint32_t *buf, int num)
++static inline void put_dwords(EHCIState *ehci, uint32_t addr,
++                              uint32_t *buf, int num)
+ {
+     int i;
+ 
+@@ -401,16 +406,19 @@ static inline int put_dwords(EHCIState *ehci, uint32_t addr,
+         ehci_raise_irq(ehci, USBSTS_HSE);
+         ehci->usbcmd &= ~USBCMD_RUNSTOP;
+         trace_usb_ehci_dma_error();
+-        return -1;
++        return;
+     }
+ 
+     for (i = 0; i < num; i++, buf++, addr += sizeof(*buf)) {
+         uint32_t tmp = cpu_to_le32(*buf);
+-        dma_memory_write(ehci->as, addr, &tmp, sizeof(tmp),
+-                         MEMTXATTRS_UNSPECIFIED);
++        if (dma_memory_write(ehci->as, addr, &tmp, sizeof(tmp),
++                             ((MemTxAttrs) { .memory = 1 })) != MEMTX_OK) {
++            ehci_raise_irq(ehci, USBSTS_HSE);
++            ehci->usbcmd &= ~USBCMD_RUNSTOP;
++            trace_usb_ehci_dma_error();
++            return;
++        }
+     }
+-
+-    return num;
+ }
+ 
+ static int ehci_get_pid(EHCIqtd *qtd)
+@@ -482,11 +490,13 @@ static void ehci_writeback_async_complete_packet(EHCIPacket *p)
+     int state;
+ 
+     /* Verify the qh + qtd, like we do when going through fetchqh & fetchqtd */
+-    get_dwords(q->ehci, NLPTR_GET(q->qhaddr),
+-               (uint32_t *) &qh, sizeof(EHCIqh) >> 2);
+-    get_dwords(q->ehci, NLPTR_GET(q->qtdaddr),
+-               (uint32_t *) &qtd, sizeof(EHCIqtd) >> 2);
+-    if (!ehci_verify_qh(q, &qh) || !ehci_verify_qtd(p, &qtd)) {
++    memset(&qh, 0, sizeof(qh));
++    memset(&qtd, 0, sizeof(qtd));
++    if (get_dwords(q->ehci, NLPTR_GET(q->qhaddr),
++                   (uint32_t *) &qh, sizeof(EHCIqh) >> 2) < 0 ||
++        get_dwords(q->ehci, NLPTR_GET(q->qtdaddr),
++                   (uint32_t *) &qtd, sizeof(EHCIqtd) >> 2) < 0 ||
++        !ehci_verify_qh(q, &qh) || !ehci_verify_qtd(p, &qtd)) {
+         p->async = EHCI_ASYNC_INITIALIZED;
+         ehci_free_packet(p);
+         return;
+diff --git a/hw/usb/host-libusb.c b/hw/usb/host-libusb.c
+index 54c1fe0..1a68a44 100644
+--- a/hw/usb/host-libusb.c
++++ b/hw/usb/host-libusb.c
+@@ -960,7 +960,7 @@ static void usb_host_ep_update(USBHostDevice *s)
+             usb_ep_set_max_packet_size(udev, pid, ep,
+                                        endp->wMaxPacketSize);
+             usb_ep_set_type(udev, pid, ep, type);
+-            usb_ep_set_ifnum(udev, pid, ep, i);
++            usb_ep_set_ifnum(udev, pid, ep, intf->bInterfaceNumber);
+             usb_ep_set_halted(udev, pid, ep, 0);
+ #ifdef HAVE_STREAMS
+             if (type == LIBUSB_TRANSFER_TYPE_BULK &&
+-- 
+2.43.0
+

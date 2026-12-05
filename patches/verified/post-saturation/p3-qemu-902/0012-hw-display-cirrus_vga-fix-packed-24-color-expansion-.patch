@@ -1,0 +1,63 @@
+From 392d06dc32e315dea532b986240e757a21fd8d8f Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:47:30 +0000
+Subject: [PATCH 12/18] hw/display/cirrus_vga: fix packed-24 color-expansion
+ transparent pattern fills and copies
+
+Backport upstream QEMU commits aefeecb413a8 (GitLab #3377) and
+27d14251b904 to QEMU 9.0.2.
+
+In packed-24 mode, GR2F bits [4:0] can reach 31 so dstskipleft / 3 can
+reach 10, causing negative bitpos = 7 - 10 = -3 (UB shift in pattern
+fills) and right-shifting 0x80 off the end in transparent copies.
+
+Upstream: aefeecb413a8e404ecb6d210cc32d60da176a336
+Upstream: 27d14251b904e6dd60c1053a893b52e085f48a3a
+Original-author: Peter Maydell <peter.maydell@linaro.org>
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/display/cirrus_vga_rop2.h | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/hw/display/cirrus_vga_rop2.h b/hw/display/cirrus_vga_rop2.h
+index b208b73..5f5b4e4 100644
+--- a/hw/display/cirrus_vga_rop2.h
++++ b/hw/display/cirrus_vga_rop2.h
+@@ -110,10 +110,12 @@ glue(glue(glue(cirrus_colorexpand_transp_, ROP_NAME), _),DEPTH)
+     unsigned index;
+ #if DEPTH == 24
+     int dstskipleft = s->vga.gr[0x2f] & 0x1f;
+-    int srcskipleft = dstskipleft / 3;
++    int srcskipleftbits = (dstskipleft / 3) & 0x7;
++    int srcskipleftbytes = (dstskipleft / 3) >> 3;
+ #else
+-    int srcskipleft = s->vga.gr[0x2f] & 0x07;
+-    int dstskipleft = srcskipleft * (DEPTH / 8);
++    int srcskipleftbits = s->vga.gr[0x2f] & 0x07;
++    int srcskipleftbytes = 0;
++    int dstskipleft = srcskipleftbits * (DEPTH / 8);
+ #endif
+ 
+     if (s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_COLOREXPINV) {
+@@ -125,7 +127,8 @@ glue(glue(glue(cirrus_colorexpand_transp_, ROP_NAME), _),DEPTH)
+     }
+ 
+     for(y = 0; y < bltheight; y++) {
+-        bitmask = 0x80 >> srcskipleft;
++        bitmask = 0x80 >> srcskipleftbits;
++        srcaddr += srcskipleftbytes;
+         bits = cirrus_src(s, srcaddr++) ^ bits_xor;
+         addr = dstaddr + dstskipleft;
+         for (x = dstskipleft; x < bltwidth; x += (DEPTH / 8)) {
+@@ -193,7 +196,7 @@ glue(glue(glue(cirrus_colorexpand_pattern_transp_, ROP_NAME), _),DEPTH)
+     unsigned int col;
+ #if DEPTH == 24
+     int dstskipleft = s->vga.gr[0x2f] & 0x1f;
+-    int srcskipleft = dstskipleft / 3;
++    int srcskipleft = (dstskipleft / 3) & 0x7;
+ #else
+     int srcskipleft = s->vga.gr[0x2f] & 0x07;
+     int dstskipleft = srcskipleft * (DEPTH / 8);
+-- 
+2.43.0
+

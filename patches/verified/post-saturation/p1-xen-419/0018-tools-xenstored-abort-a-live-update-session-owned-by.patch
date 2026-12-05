@@ -1,0 +1,95 @@
+From a9b257ebec71b2d1a313ba2e6f5f4fa894fa949e Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 03:46:52 +0000
+Subject: [PATCH 18/18] tools/xenstored: abort a live-update session owned by
+ an ignored connection
+
+ignore_connection() drops all delayed requests of the connection,
+including a pending do_lu_start() request.  For a socket connection this
+is consistent, as ignore_connection() then frees the connection and with
+it lu_status (a talloc child of the connection), which aborts the
+session.  A domain (ring) connection is kept alive, though, so lu_status
+survives without a do_lu_start() request left to finish or time out the
+session: lu_is_pending() stays true and every XS_TRANSACTION_START from a
+connection without an active transaction is delayed (or the connection
+stalls) until the ignored connection is finally freed.  The same applies
+to disconnect_domain() when the connection is kept alive as the target of
+another connection.
+
+Abort the live-update session in this case, the same way
+"xenstore-control live-update -a" does.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ tools/xenstored/domain.c |  2 ++
+ tools/xenstored/lu.c     | 12 ++++++++++++
+ tools/xenstored/lu.h     |  5 +++++
+ 3 files changed, 19 insertions(+)
+
+diff --git a/tools/xenstored/domain.c b/tools/xenstored/domain.c
+index 0dc2f2e..d0d01a7 100644
+--- a/tools/xenstored/domain.c
++++ b/tools/xenstored/domain.c
+@@ -32,6 +32,7 @@
+ #include "transaction.h"
+ #include "watch.h"
+ #include "control.h"
++#include "lu.h"
+ 
+ #include <xenevtchn.h>
+ #include <xenctrl.h>
+@@ -978,6 +979,7 @@ void ignore_connection(struct connection *conn, unsigned int err)
+ 	conn_delete_all_watches(conn);
+ 	conn_delete_all_transactions(conn);
+ 	conn_free_buffered_data(conn);
++	lu_abort_for_conn(conn);
+ 	list_for_each_entry_safe(dreq, dtmp, &conn->delayed, list)
+ 		talloc_free(dreq->in ? (void *)dreq->in : (void *)dreq);
+ 
+diff --git a/tools/xenstored/lu.c b/tools/xenstored/lu.c
+index 2f41d10..7c30f0f 100644
+--- a/tools/xenstored/lu.c
++++ b/tools/xenstored/lu.c
+@@ -70,6 +70,18 @@ bool lu_is_pending(void)
+ 	return lu_status != NULL;
+ }
+ 
++/* Abort a live-update session requested by a connection being ignored. */
++void lu_abort_for_conn(const struct connection *conn)
++{
++	if (!lu_status || lu_status->conn != conn)
++		return;
++
++	syslog(LOG_INFO, "live-update: abort, connection ignored\n");
++
++	/* Destructor will do the real abort handling. */
++	talloc_free(lu_status);
++}
++
+ void lu_read_state(void)
+ {
+ 	struct lu_dump_state state = {};
+diff --git a/tools/xenstored/lu.h b/tools/xenstored/lu.h
+index ac3c572..a1edfc9 100644
+--- a/tools/xenstored/lu.h
++++ b/tools/xenstored/lu.h
+@@ -46,6 +46,7 @@ extern struct live_update *lu_status;
+ struct connection *lu_get_connection(void);
+ bool lu_is_pending(void);
+ void lu_read_state(void);
++void lu_abort_for_conn(const struct connection *conn);
+ 
+ /* Write the "OK" response for the live-update command */
+ unsigned int lu_write_response(FILE *fp);
+@@ -78,4 +79,8 @@ static inline bool lu_is_pending(void)
+ {
+ 	return false;
+ }
++
++static inline void lu_abort_for_conn(const struct connection *conn)
++{
++}
+ #endif
+-- 
+2.43.0
+

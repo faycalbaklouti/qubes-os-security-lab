@@ -1,0 +1,152 @@
+From 571fd45f7cc7cf90263582b519461524d4472afa Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:35:28 +0000
+Subject: [PATCH 04/18] ui/console, hw/display/vga: handle Qubes GUI surface
+ allocation failure and skip empty updates
+
+In the Qubes OS R4.3 stubdomain, ui/console.c previously asserted
+data != NULL after calling qubesgui_alloc_surface_data().
+
+Note on reachability across Qubes GUI agent versions:
+- On stock Qubes OS R4.3 (xen-hvm-stubdom-linux v4.3.4 with
+  qubes-gui-agent-xen-hvm-stubdom@397b35c), qubesgui_alloc_surface_data()
+  does not impose a MAX_WINDOW_HEIGHT/MAX_WINDOW_WIDTH cap, so the
+  assert(data != NULL) is only reachable upon grant/surface allocation
+  failure (e.g., calloc, xengntshr_open, or xengntshr_share_pages
+  failure under grant exhaustion; reproduced with a grant-limit shim on
+  a stock-R4.3 build, not demonstrated live).
+- With our earlier s2-qemu-stubdom/01-qubes-gui-agent-xen-hvm-stubdom-r43.patch
+  applied, qubesgui_alloc_surface_data() rejects dimensions exceeding
+  MAX_WINDOW_WIDTH (16384) or MAX_WINDOW_HEIGHT (6144) by returning NULL,
+  while standard VGA allows Bochs VBE YRES up to VBE_DISPI_MAX_YRES
+  (12000), making the assert(data != NULL) immediately reachable via four
+  VBE I/O writes (e.g. XRES=8, YRES=6145, BPP=8, ENABLE=1).
+
+Return NULL cleanly from qemu_create_displaysurface_from() /
+qemu_create_displaysurface() when surface allocation fails, preserve the
+existing surface in qemu_console_resize(), and bail out of
+vga_draw_graphic() / vga_draw_text() / vga_draw_blank() if the resized
+surface does not match the requested dimensions (preventing writes into a
+smaller retained surface).
+
+Also backport upstream QEMU commit 7e078153c7a8 to skip empty update
+regions (w <= 0 || h <= 0) in dpy_gfx_update().
+
+Upstream: 7e078153c7a8c54a487bbe980bfa98284cc60929
+Original-author: Marc-Andre Lureau <marcandre.lureau@redhat.com>
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/display/vga.c | 22 ++++++++++++++++++++--
+ ui/console.c     | 22 ++++++++++++++++++++--
+ 2 files changed, 40 insertions(+), 4 deletions(-)
+
+diff --git a/hw/display/vga.c b/hw/display/vga.c
+index 9475ede..d91893d 100644
+--- a/hw/display/vga.c
++++ b/hw/display/vga.c
+@@ -1248,6 +1248,13 @@ static void vga_draw_text(VGACommonState *s, int full_update)
+         s->last_scr_height = height * cheight;
+         qemu_console_resize(s->con, s->last_scr_width, s->last_scr_height);
+         surface = qemu_console_surface(s->con);
++        if (surface == NULL ||
++            surface_width(surface) != width * cw ||
++            surface_height(surface) != height * cheight) {
++            s->last_text_width = -1;
++            s->last_text_height = -1;
++            return;
++        }
+         dpy_text_resize(s->con, width, height);
+         s->last_depth = 0;
+         s->last_text_width = width;
+@@ -1660,6 +1667,13 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
+         } else {
+             qemu_console_resize(s->con, disp_width, height);
+             surface = qemu_console_surface(s->con);
++            if (surface == NULL ||
++                surface_width(surface) != disp_width ||
++                surface_height(surface) != height) {
++                s->last_width = -1;
++                s->last_height = -1;
++                return;
++            }
+         }
+     }
+ 
+@@ -1782,8 +1796,12 @@ static void vga_draw_blank(VGACommonState *s, int full_update)
+ 
+     if (is_buffer_shared(surface)) {
+         /* unshare buffer, otherwise the blanking corrupts vga vram */
+-        surface = qemu_create_displaysurface(s->last_scr_width,
+-                                             s->last_scr_height);
++        DisplaySurface *new_surface = qemu_create_displaysurface(
++            s->last_scr_width, s->last_scr_height);
++        if (!new_surface) {
++            return;
++        }
++        surface = new_surface;
+         dpy_gfx_replace_surface(s->con, surface);
+     }
+ 
+diff --git a/ui/console.c b/ui/console.c
+index 63178ef..ea42f59 100644
+--- a/ui/console.c
++++ b/ui/console.c
+@@ -500,6 +500,9 @@ DisplaySurface *qemu_create_displaysurface(int width, int height)
+         PIXMAN_x8r8g8b8,
+         width * 4, bits
+     );
++    if (!surface) {
++        return NULL;
++    }
+     surface->flags = QEMU_ALLOCATED_FLAG;
+ 
+ #ifdef WIN32
+@@ -519,14 +522,23 @@ DisplaySurface *qemu_create_displaysurface_from(int width, int height,
+     trace_displaysurface_create_from(surface, width, height, format);
+     if (!data) {
+         data = qubesgui_alloc_surface_data(width, height, &surface->xen_refs);
++        if (!data) {
++            g_free(surface);
++            return NULL;
++        }
+         allocated_xen_refs = true;
+     }
+-    assert(data != NULL);
+ 
+     surface->image = pixman_image_create_bits(format,
+                                               width, height,
+                                               (void *)data, linesize);
+-    assert(surface->image != NULL);
++    if (!surface->image) {
++        if (allocated_xen_refs) {
++            g_free(surface->xen_refs);
++        }
++        g_free(surface);
++        return NULL;
++    }
+     if (allocated_xen_refs) {
+         pixman_image_set_destroy_function(surface->image,
+                                           qubesgui_free_image_data,
+@@ -820,6 +832,9 @@ void dpy_gfx_update(QemuConsole *con, int x, int y, int w, int h)
+     y = MIN(y, height);
+     w = MIN(w, width - x);
+     h = MIN(h, height - y);
++    if (w <= 0 || h <= 0) {
++        return;
++    }
+ 
+     if (!qemu_console_is_visible(con)) {
+         return;
+@@ -1531,6 +1546,9 @@ void qemu_console_resize(QemuConsole *s, int width, int height)
+     }
+ 
+     surface = qemu_create_displaysurface(width, height);
++    if (!surface) {
++        return;
++    }
+     dpy_gfx_replace_surface(s, surface);
+ }
+ 
+-- 
+2.43.0
+

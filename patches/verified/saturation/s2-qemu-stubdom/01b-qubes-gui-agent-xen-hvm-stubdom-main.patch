@@ -1,7 +1,66 @@
-From be4ee37aa7878feb05f28e17aa6158a893c806d5 Mon Sep 17 00:00:00 2001
+From e2fff35209d9b50cbf95f199144f83f56f4dbd86 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 22:44:48 +0000
+Subject: [PATCH 1/2] gui-agent-qemu: bound xen_refs allocation and validate
+ domid
+
+Apply the prerequisite xen_refs/domid hardening (tracked in
+qubes-vmm-xen-stubdom-linux qemu/gui-agent-qubes-gui.patch) directly onto
+origin/main so 01b applies cleanly standalone onto origin/main.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-agent-qemu/qubes-gui.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/gui-agent-qemu/qubes-gui.c b/gui-agent-qemu/qubes-gui.c
+index ade9045..2d19e33 100644
+--- a/gui-agent-qemu/qubes-gui.c
++++ b/gui-agent-qemu/qubes-gui.c
+@@ -478,8 +478,7 @@ static void qubesgui_message_handler(void *opaque)
+         qemu_set_fd_handler(libvchan_fd_for_select(qs->vchan),
+                             NULL, NULL, NULL);
+         libvchan_close(qs->vchan);
+-        /* FIXME: 0 here is hardcoded remote domain */
+-        qs->vchan = peer_server_init(0, 6000);
++        qs->vchan = peer_server_init(qubesgui_domid, 6000);
+         qemu_set_fd_handler(libvchan_fd_for_select(qs->vchan),
+                             qubesgui_message_handler, NULL, qs);
+         fprintf(stderr,
+@@ -709,6 +708,8 @@ uint8_t *qubesgui_alloc_surface_data(int width, int height, uint32_t **refs) {
+         xgs = xengntshr_open(NULL, 0);
+         if (xgs == NULL) {
+             fprintf(stderr, "Failed to open xengntshr!\n");
++            free(*refs);
++            *refs = NULL;
+             return NULL;
+         }
+     }
+@@ -716,6 +717,8 @@ uint8_t *qubesgui_alloc_surface_data(int width, int height, uint32_t **refs) {
+     data = xengntshr_share_pages(xgs, qubesgui_domid, pages, *refs, 0);
+     if (data == NULL) {
+         fprintf(stderr, "Failes to allocate %zu grant pages!\n", pages);
++        free(*refs);
++        *refs = NULL;
+         return NULL;
+     }
+ 
+@@ -733,6 +736,7 @@ void qubesgui_free_image_data(pixman_image_t *image, void *opaque) {
+     pages = ((width * height * 4) + XC_PAGE_SIZE - 1) >> XC_PAGE_SHIFT;
+ 
+     xengntshr_unshare(xgs, data, pages);
++    free(opaque);
+ }
+ 
+ static void qubesgui_display_early_init(DisplayOptions *opts) {
+-- 
+2.43.0
+
+
+From 03ab62d1dc0837734ab98af3b5b51fb9a859b545 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Fri, 4 Dec 2026 14:00:10 +0000
-Subject: [PATCH] gui-agent-qemu: unref pending old_image on disconnect and
+Subject: [PATCH 2/2] gui-agent-qemu: unref pending old_image on disconnect and
  harden protocol/bounds
 
 - Unref pending qs->old_image and reset header/discard state on viewer

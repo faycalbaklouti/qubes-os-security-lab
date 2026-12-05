@@ -1,0 +1,275 @@
+From c871934b952d269479769b80c1bf633c390b7b25 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:01:00 +0000
+Subject: [PATCH 1/4] onion-grater: filter non-ASCII bytes and embedded ASCII
+ control characters
+
+- Catch UnicodeDecodeError on non-ASCII client bytes and respond with
+  510 Command filtered instead of crashing the client session.
+- Reject any ASCII control character other than horizontal tab (\t) in
+  the command body (after stripping the single trailing \r?\n), closing
+  NUL-byte truncation before appended flags (such as Flags=DiscardPK)
+  as well as bare-\r / vertical-tab / form-feed separator smuggling.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/onion-grater | 18 +++++++++++++++++-
+ 1 file changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 6a97369..56ff03e 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -250,6 +250,15 @@ def log(msg):
+     sys.stderr.flush()
+ 
+ 
++def _has_disallowed_control_chars(line):
++    """Return True if *line* contains ASCII control bytes outside \t and
++    its single trailing \r?\n terminator."""
++    body = line[:-2] if line.endswith("\r\n") else line[:-1]
++    return any(
++        (ord(ch) < 0x20 and ch != "\t") or ord(ch) == 0x7F for ch in body
++    )
++
++
+ def pid_of_laddr(address):
+     try:
+         return next(
+@@ -703,7 +712,14 @@ class FilteredControlPortProxySession:
+             if binary_line == b"":
+                 # Deal with clients that close the socket without a QUIT.
+                 break
+-            line = str(binary_line, "ascii")
++            try:
++                line = str(binary_line, "ascii")
++            except UnicodeDecodeError:
++                self.filter_line(repr(binary_line))
++                continue
++            if _has_disallowed_control_chars(line):
++                self.filter_line(repr(line))
++                continue
+             if line.isspace():
+                 self.debug_log("ignoring received empty (or whitespace-only) line")
+                 continue
+-- 
+2.43.0
+
+
+From 5541a317b82513718a82a19daca7c8afa071c108 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:01:00 +0000
+Subject: [PATCH 2/4] onion-grater: harden tor-browser-mode GETINFO
+ circuit-status matching
+
+Match GETINFO circuit-status case-insensitively on tokenized arguments
+and reject multi-key GETINFO queries that mix circuit-status with other
+keys, so case or trailing-space variations cannot bypass per-client
+circuit filtering when a profile uses a non-exact GETINFO pattern.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/onion-grater | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 56ff03e..988ac63 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -823,8 +823,11 @@ class FilteredControlPortProxySession:
+                     if (
+                         self.tor_browser_mode
+                         and cmd == "GETINFO"
+-                        and arg_str == "circuit-status"
++                        and any(a.lower() == "circuit-status" for a in args)
+                     ):
++                        if len(args) != 1:
++                            self.filter_line(line)
++                            continue
+                         old_response_rewriter = response_rewriter
+ 
+                         def _response_rewriter(
+-- 
+2.43.0
+
+
+From 1d6ae8c23dd59702f820558db913d7c3ecbded5d Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:01:00 +0000
+Subject: [PATCH 3/4] onion-grater: harden confs regex generation and fix
+ multi-filter error
+
+Note: requires grouped_pattern() from the onion-grater-main.patch
+frontier series.
+
+- Skip rule generation when confs is empty instead of adding an empty
+  GETCONF pattern.
+- Escape non-alphabetic key characters in case_insensitive_regex(), wrap
+  non-empty value patterns with grouped_pattern(), and require
+  whitespace (\s+) between consecutive SETCONF items.
+- Join f["name"] instead of dict objects when raising RuntimeError on
+  multiple matching filters.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/onion-grater | 70 ++++++++++++++++++++++----------------------
+ 1 file changed, 35 insertions(+), 35 deletions(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 988ac63..c9f3504 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -935,46 +935,45 @@ class FilteredControlPortProxyHandler(socketserver.StreamRequestHandler):
+             self.allowed_commands[cmd.upper()] = allowed_args
+ 
+     def case_insensitive_regex(self, s):
+-        return "".join(["[" + c.upper() + c.lower() + "]" for c in s])
++        return "".join(
++            "[" + re.escape(c.upper()) + re.escape(c.lower()) + "]"
++            if c.upper() != c.lower()
++            else re.escape(c)
++            for c in s
++        )
+ 
+     def add_allowed_confs_commands(self, confs):
++        if not confs:
++            return
+         combined_getconf_rule = {
+-            "pattern": "("
++            "pattern": "(?:"
+             + "|".join([self.case_insensitive_regex(key) for key in confs])
+             + ")"
+         }
+-        setconf_reset_part = r"\s*|\s*".join(
+-            [
+-                self.case_insensitive_regex(key)
+-                for key in confs
+-                if isinstance(confs[key], list) and "" in confs[key]
+-            ],
+-        )
+-        setconf_assignment_part = r"\s*|\s*".join(
+-            [
+-                "{}=({})".format(
+-                    self.case_insensitive_regex(key),
+-                    "|".join(confs[key]),
+-                )
+-                for key in confs
+-                if isinstance(confs[key], list) and len(confs[key]) > 0
+-            ]
+-        )
+-        setconf_parts = []
+-        for part in [setconf_reset_part, setconf_assignment_part]:
+-            if part and part != "":
+-                setconf_parts.append(part)
+-        combined_setconf_rule = {
+-            "pattern": "({})+".format(r"\s*|\s*".join(setconf_parts)),
+-        }
+-        for cmd, rule in [
+-            ("GETCONF", combined_getconf_rule),
+-            ("SETCONF", combined_setconf_rule),
+-        ]:
+-            if rule["pattern"] != "()+":
+-                if cmd not in self.allowed_commands:
+-                    self.allowed_commands[cmd] = []
+-                self.allowed_commands[cmd].append(rule)
++        setconf_items = []
++        for key in confs:
++            if not isinstance(confs[key], list):
++                continue
++            key_re = self.case_insensitive_regex(key)
++            if "" in confs[key]:
++                setconf_items.append(key_re)
++            non_empty_vals = [v for v in confs[key] if v != ""]
++            if non_empty_vals:
++                vals_re = "|".join(grouped_pattern(v) for v in non_empty_vals)
++                setconf_items.append(f"{key_re}=(?:{vals_re})")
++            if "" in confs[key]:
++                setconf_items.append(f"{key_re}=")
++        if "GETCONF" not in self.allowed_commands:
++            self.allowed_commands["GETCONF"] = []
++        self.allowed_commands["GETCONF"].append(combined_getconf_rule)
++        if setconf_items:
++            item_re = "(?:" + "|".join(setconf_items) + ")"
++            combined_setconf_rule = {
++                "pattern": rf"{item_re}(?:\s+{item_re})*",
++            }
++            if "SETCONF" not in self.allowed_commands:
++                self.allowed_commands["SETCONF"] = []
++            self.allowed_commands["SETCONF"].append(combined_setconf_rule)
+ 
+     def add_allowed_events(self, events):
+         for event in events:
+@@ -998,7 +997,8 @@ class FilteredControlPortProxyHandler(socketserver.StreamRequestHandler):
+             return
+         elif len(matched_filters) > 1:
+             raise RuntimeError(
+-                "multiple filters matched: " + ", ".join(matched_filters)
++                "multiple filters matched: "
++                + ", ".join(f["name"] for f in matched_filters)
+             )
+         matched_filter = matched_filters[0]
+         self.filter_name = matched_filter["name"]
+-- 
+2.43.0
+
+
+From 8482c0ffbcb622ed6dfbb238d94011a6f65663ef Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:01:00 +0000
+Subject: [PATCH 4/4] examples: enable own-onions-only for HS_DESC in cwtch,
+ haveno, onionshare
+
+Note: requires the own-onions-only event option from the
+onion-grater-main.patch frontier series.
+
+Set own-onions-only: true on HS_DESC in 40_cwtch.yml, 40_haveno.yml, and
+40_onionshare.yml so workstations using those profiles only receive
+HS_DESC events for onion services they created (ADD_ONION) or queried
+(HSFETCH) in the same session.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/share/doc/onion-grater-merger/examples/40_cwtch.yml      | 1 +
+ usr/share/doc/onion-grater-merger/examples/40_haveno.yml     | 1 +
+ usr/share/doc/onion-grater-merger/examples/40_onionshare.yml | 1 +
+ 3 files changed, 3 insertions(+)
+
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_cwtch.yml b/usr/share/doc/onion-grater-merger/examples/40_cwtch.yml
+index 80f0755..e2eb82b 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_cwtch.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_cwtch.yml
+@@ -65,6 +65,7 @@
+     ERR:
+       suppress: true
+     HS_DESC:
++      own-onions-only: true
+       response:
+         - pattern:     '650 HS_DESC CREATED (\S+) (\S+) (\S+) \S+ (.+)'
+           replacement: '650 HS_DESC CREATED {} {} {} redacted {}'
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_haveno.yml b/usr/share/doc/onion-grater-merger/examples/40_haveno.yml
+index 1cec0f7..ae6621c 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_haveno.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_haveno.yml
+@@ -55,6 +55,7 @@
+     ERR:
+       suppress: true
+     HS_DESC:
++      own-onions-only: true
+       response:
+         - pattern:     '650 HS_DESC CREATED (\S+) (\S+) (\S+) \S+ (.+)'
+           replacement: '650 HS_DESC CREATED {} {} {} redacted {}'
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_onionshare.yml b/usr/share/doc/onion-grater-merger/examples/40_onionshare.yml
+index 56cbf71..a0a8f34 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_onionshare.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_onionshare.yml
+@@ -92,6 +92,7 @@
+     STATUS_SERVER:
+       suppress: true
+     HS_DESC:
++      own-onions-only: true
+       response:
+         - pattern:     '650 HS_DESC CREATED (\S+) (\S+) (\S+) \S+ (.+)'
+           replacement: '650 HS_DESC CREATED {} {} {} redacted {}'
+-- 
+2.43.0
+

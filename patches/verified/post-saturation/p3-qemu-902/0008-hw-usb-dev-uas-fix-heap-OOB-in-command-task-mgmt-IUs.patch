@@ -1,0 +1,177 @@
+From c3676034c09c73a0cb92449a8077cd79c87397fb Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:42:01 +0000
+Subject: [PATCH 08/18] hw/usb/dev-uas: fix heap OOB in command & task-mgmt IUs
+ and stream/status aborts
+
+Backport upstream QEMU commits b7520c9a5912 (GitLab #3612/#3986) and
+15700a66ecb5 (GitLab #3900), and additionally fix three related bugs in
+hw/usb/dev-uas.c:
+
+1. Twin heap OOB in usb_uas_task() missed by b7520c9a5912: when operating
+   at SuperSpeed (uas_using_streams() == true), usb_uas_task() jumped to
+   invalid_tag for tag > UAS_MAX_STREAMS (16) and indexed uas->status3[tag]
+   out of bounds on the heap (or hit assert() once b7520c9a5912 was applied).
+2. Reserved tag == 0 at SuperSpeed: reject tag == 0 in usb_uas_command() and
+   usb_uas_task() when uas_using_streams() is true so an undrainable
+   st->stream == 0 entry cannot wedge uas->results / usb_uas_send_status_bh().
+3. Non-zero stream ID at HighSpeed: reject p->stream != 0 on STATUS and
+   DATA_IN/DATA_OUT pipes when !uas_using_streams(uas) so canceling an xHCI
+   stream packet on a HighSpeed UAS device cannot hit the unreachable
+   assert() in usb_uas_cancel_io().
+
+Upstream: b7520c9a59128d7e616876a511821c70edab2a90
+Upstream: 15700a66ecb53c52717c913c2c4501372c0115ab
+Original-author: Thomas Huth <thuth@redhat.com>
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/usb/dev-uas.c | 65 +++++++++++++++++++++++++++++++++---------------
+ 1 file changed, 45 insertions(+), 20 deletions(-)
+
+diff --git a/hw/usb/dev-uas.c b/hw/usb/dev-uas.c
+index dc4a80e..e2dd6dc 100644
+--- a/hw/usb/dev-uas.c
++++ b/hw/usb/dev-uas.c
+@@ -360,9 +360,11 @@ static void usb_uas_send_status_bh(void *opaque)
+     UASDevice *uas = opaque;
+     UASStatus *st;
+     USBPacket *p;
++    uint32_t length;
+ 
+     while ((st = QTAILQ_FIRST(&uas->results)) != NULL) {
+         if (uas_using_streams(uas)) {
++            assert(st->stream >= 1 && st->stream <= UAS_MAX_STREAMS);
+             p = uas->status3[st->stream];
+             uas->status3[st->stream] = NULL;
+         } else {
+@@ -373,7 +375,14 @@ static void usb_uas_send_status_bh(void *opaque)
+             break;
+         }
+ 
+-        usb_packet_copy(p, &st->status, st->length);
++        length = st->length;
++        if (length > p->iov.size) {
++            qemu_log_mask(LOG_GUEST_ERROR,
++                          "usb uas: packet (%zd) too small for status (%d)\n",
++                          p->iov.size, length);
++            length = p->iov.size;
++        }
++        usb_packet_copy(p, &st->status, length);
+         QTAILQ_REMOVE(&uas->results, st, next);
+         g_free(st);
+ 
+@@ -384,8 +393,14 @@ static void usb_uas_send_status_bh(void *opaque)
+ 
+ static void usb_uas_queue_status(UASDevice *uas, UASStatus *st, int length)
+ {
+-    USBPacket *p = uas_using_streams(uas) ?
+-        uas->status3[st->stream] : uas->status2;
++    USBPacket *p;
++
++    if (uas_using_streams(uas)) {
++        assert(st->stream >= 1 && st->stream <= UAS_MAX_STREAMS);
++        p = uas->status3[st->stream];
++    } else {
++        p = uas->status2;
++    }
+ 
+     st->length += length;
+     QTAILQ_INSERT_TAIL(&uas->results, st, next);
+@@ -701,14 +716,21 @@ static void usb_uas_command(UASDevice *uas, uas_iu *iu)
+     uint16_t tag = be16_to_cpu(iu->hdr.tag);
+     size_t cdb_len = sizeof(iu->command.cdb) + iu->command.add_cdb_length;
+ 
++    if (uas_using_streams(uas) && (tag == 0 || tag > UAS_MAX_STREAMS)) {
++        /*
++         * Tag 0 is reserved (UAS 1.0r04 Table 10) and status3[] only services
++         * streams 1..UAS_MAX_STREAMS, so return immediately without queuing a
++         * fake sense_code_INVALID_TAG that would go OOB or wedge uas->results.
++         */
++        qemu_log_mask(LOG_GUEST_ERROR,
++                      "invalid tag 0x%x for USB UAS command\n", tag);
++        return;
++    }
++
+     if (iu->command.add_cdb_length > 0) {
+         qemu_log_mask(LOG_UNIMP, "additional adb length not yet supported\n");
+         goto unsupported_len;
+     }
+-
+-    if (uas_using_streams(uas) && tag > UAS_MAX_STREAMS) {
+-        goto invalid_tag;
+-    }
+     req = usb_uas_find_request(uas, tag);
+     if (req) {
+         goto overlapped_tag;
+@@ -745,10 +767,6 @@ unsupported_len:
+     usb_uas_queue_fake_sense(uas, tag, sense_code_INVALID_PARAM_VALUE);
+     return;
+ 
+-invalid_tag:
+-    usb_uas_queue_fake_sense(uas, tag, sense_code_INVALID_TAG);
+-    return;
+-
+ overlapped_tag:
+     usb_uas_queue_fake_sense(uas, tag, sense_code_OVERLAPPED_COMMANDS);
+     return;
+@@ -767,8 +785,10 @@ static void usb_uas_task(UASDevice *uas, uas_iu *iu)
+     UASRequest *req;
+     uint16_t task_tag;
+ 
+-    if (uas_using_streams(uas) && tag > UAS_MAX_STREAMS) {
+-        goto invalid_tag;
++    if (uas_using_streams(uas) && (tag == 0 || tag > UAS_MAX_STREAMS)) {
++        qemu_log_mask(LOG_GUEST_ERROR,
++                      "invalid tag 0x%x for USB UAS task management\n", tag);
++        return;
+     }
+     req = usb_uas_find_request(uas, be16_to_cpu(iu->hdr.tag));
+     if (req) {
+@@ -802,10 +822,6 @@ static void usb_uas_task(UASDevice *uas, uas_iu *iu)
+     }
+     return;
+ 
+-invalid_tag:
+-    usb_uas_queue_response(uas, tag, UAS_RC_INVALID_INFO_UNIT);
+-    return;
+-
+ overlapped_tag:
+     usb_uas_queue_response(uas, req->tag, UAS_RC_OVERLAPPED_TAG);
+     return;
+@@ -853,7 +869,8 @@ static void usb_uas_handle_data(USBDevice *dev, USBPacket *p)
+         }
+         break;
+     case UAS_PIPE_ID_STATUS:
+-        if (p->stream > UAS_MAX_STREAMS) {
++        if (p->stream > UAS_MAX_STREAMS ||
++            (!uas_using_streams(uas) && p->stream)) {
+             goto err_stream;
+         }
+         if (p->stream) {
+@@ -883,13 +900,21 @@ static void usb_uas_handle_data(USBDevice *dev, USBPacket *p)
+                 break;
+             }
+         }
+-        usb_packet_copy(p, &st->status, st->length);
++        length = st->length;
++        if (length > p->iov.size) {
++            qemu_log_mask(LOG_GUEST_ERROR,
++                          "usb uas: packet (%zd) too small for status (%d)\n",
++                          p->iov.size, length);
++            length = p->iov.size;
++        }
++        usb_packet_copy(p, &st->status, length);
+         QTAILQ_REMOVE(&uas->results, st, next);
+         g_free(st);
+         break;
+     case UAS_PIPE_ID_DATA_IN:
+     case UAS_PIPE_ID_DATA_OUT:
+-        if (p->stream > UAS_MAX_STREAMS) {
++        if (p->stream > UAS_MAX_STREAMS ||
++            (!uas_using_streams(uas) && p->stream)) {
+             goto err_stream;
+         }
+         if (p->stream) {
+-- 
+2.43.0
+

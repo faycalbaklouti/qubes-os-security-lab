@@ -1,0 +1,62 @@
+From b2337ab08f375b1398be7d21ebaf7a0c869a9e1e Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:37:36 +0000
+Subject: [PATCH 05/18] hw/usb/core: avoid assert() in do_parameter() when
+ setup_len > iov.size
+
+Backport upstream QEMU commits 68809288c7e5 (GitLab #3746) and
+a525551d86ae to QEMU 9.0.2.
+
+usb_packet_copy() asserts p->actual_length + bytes <= iov->size.  A guest
+using xHCI (e.g. nec-usb-xhci + usb-tablet/usb-host/usb-uas) could send a
+SETUP TRB whose wLength exceeds the Data TRB iov size and abort QEMU via
+do_parameter().  Validate setup_len <= p->iov.size and return USB_RET_STALL
+instead, and record async control completion for parameter transfers.
+
+Upstream: 68809288c7e5bf2a9a9edeb55af8c368f52442ad
+Upstream: a525551d86aed37fe0e7425049be523b777a1fd5
+Original-author: Thomas Huth <thuth@redhat.com>
+Original-author: Ziyi Fu <ziyi.fu@cyberus-technology.de>
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/usb/core.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/hw/usb/core.c b/hw/usb/core.c
+index 975f762..80bcbfd 100644
+--- a/hw/usb/core.c
++++ b/hw/usb/core.c
+@@ -26,6 +26,7 @@
+ #include "qemu/osdep.h"
+ #include "hw/usb.h"
+ #include "qemu/iov.h"
++#include "qemu/log.h"
+ #include "trace.h"
+ 
+ void usb_pick_speed(USBPort *port)
+@@ -288,6 +289,14 @@ static void do_parameter(USBDevice *s, USBPacket *p)
+         p->status = USB_RET_STALL;
+         return;
+     }
++    if ((p->pid == USB_TOKEN_OUT || p->pid == USB_TOKEN_IN) &&
++        setup_len > p->iov.size) {
++        qemu_log_mask(LOG_GUEST_ERROR,
++                      "xhci: setup state param length %u > iov size %zu\n",
++                      setup_len, p->iov.size);
++        p->status = USB_RET_STALL;
++        return;
++    }
+     s->setup_len = setup_len;
+ 
+     if (p->pid == USB_TOKEN_OUT) {
+@@ -345,6 +354,7 @@ void usb_generic_async_ctrl_complete(USBDevice *s, USBPacket *p)
+             p->actual_length = 0;
+             usb_packet_copy(p, s->data_buf, s->setup_len);
+         }
++        usb_pcap_ctrl(p, false);
+         break;
+ 
+     default:
+-- 
+2.43.0
+

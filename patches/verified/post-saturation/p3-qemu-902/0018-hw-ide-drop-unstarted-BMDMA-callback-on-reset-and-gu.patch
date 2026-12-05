@@ -1,0 +1,236 @@
+From 0c7fde3d8329e8fb112d0492d606e492a951e67b Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 02:12:40 +0000
+Subject: [PATCH 18/18] hw/ide: drop unstarted BMDMA callback on reset and
+ guard DMA callbacks
+
+A guest can issue an ATA or ATAPI DMA command (e.g. WRITE DMA) to one
+drive of a piix3-ide channel without setting the bus master Start bit,
+which leaves bm->dma_cb armed while BM_STATUS_DMAING remains 0.  While
+that drive has DRQ set, the guest cannot select the other drive, but a
+software reset (SRST), ATAPI DEVICE RESET, or PCI/bus reset
+(bmdma_reset(), where bmdma_cancel() only calls bmdma_set_inactive() when
+BM_STATUS_DMAING is set) clears DRQ and lets it do so.  A later PIO or
+flush command on the companion drive then updates bus->retry_unit, and
+setting Start runs the stale callback against the wrong or idle drive.
+For an ide-cd this divides by zero in ide_set_sector() (heads == sectors
+== 0) or reaches abort() for IDE_DMA_ATAPI.  The guest can only crash
+its own stubdomain device model this way.
+
+- Drop an armed callback that was never started when a drive is reset by
+  SRST or DEVICE RESET via a new optional IDEDMAOps.cancel_unstarted hook
+  (BMDMA only), which clears bm->dma_cb only when no request is in flight
+  and the Start bit is clear.  Unlike ops->set_inactive(false), this does
+  not clear BM_STATUS_DMAING, preserving valid SFF-8038i guests that set
+  Start before an ATAPI PACKET command or across SRST, as well as the
+  Active status bit on stay-active PRDs.  Do not hook
+  ide_transfer_start_norecurse() for the same reason.
+- Unconditionally clear bm->dma_cb = NULL in bmdma_reset() alongside
+  zeroing bm->cmd / bm->status / bm->addr on PCI/system reset.
+- Guard ide_dma_cb() and ide_atapi_cmd_read_dma_cb() at entry against
+  NULL blk, mismatched drive_kind, or mismatched dma_cmd; check
+  !(s->status & DRQ_STAT) after dma_buf_commit() / eot (before starting a
+  new PRD transfer / readv) so draining an in-flight aiocb after
+  ide_transfer_halt() in cmd_device_reset() / ide_perform_srst() still
+  frees s->sg cleanly; replace abort() in ide_dma_cb() with
+  ide_dma_error().
+- Guard the CHS division in ide_set_sector() when heads == 0 ||
+  sectors == 0.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/ide/atapi.c           | 21 +++++++++++++++++++
+ hw/ide/core.c            | 45 +++++++++++++++++++++++++++++++++++++++-
+ hw/ide/pci.c             | 12 +++++++++++
+ include/hw/ide/ide-dma.h |  1 +
+ 4 files changed, 78 insertions(+), 1 deletion(-)
+
+diff --git a/hw/ide/atapi.c b/hw/ide/atapi.c
+index 90a6512..956abd9 100644
+--- a/hw/ide/atapi.c
++++ b/hw/ide/atapi.c
+@@ -349,6 +349,15 @@ static void ide_atapi_cmd_read_dma_cb(void *opaque, int ret)
+     IDEState *s = opaque;
+     int data_offset, n;
+ 
++    /* Only ATAPI CD-ROM drives use this callback, for IDE_DMA_ATAPI. */
++    if (!s->blk || s->drive_kind != IDE_CD ||
++        s->dma_cmd != IDE_DMA_ATAPI) {
++        ide_abort_command(s);
++        ide_set_inactive(s, false);
++        ide_bus_set_irq(s->bus);
++        return;
++    }
++
+     if (ret < 0) {
+         if (ide_handle_rw_error(s, -ret, ide_dma_cmd_to_retry(s->dma_cmd))) {
+             if (s->bus->error_status) {
+@@ -388,6 +397,18 @@ static void ide_atapi_cmd_read_dma_cb(void *opaque, int ret)
+         goto eot;
+     }
+ 
++    /*
++     * Check DRQ_STAT after completing any in-flight chunk so draining after
++     * ide_transfer_halt() (SRST / DEVICE RESET) finishes cleanly without
++     * launching a new read request on a halted or idle drive.
++     */
++    if (!(s->status & DRQ_STAT)) {
++        ide_abort_command(s);
++        ide_set_inactive(s, false);
++        ide_bus_set_irq(s->bus);
++        return;
++    }
++
+     s->io_buffer_index = 0;
+     if (s->cd_sector_size == 2352) {
+         n = 1;
+diff --git a/hw/ide/core.c b/hw/ide/core.c
+index 487d5fe..9404fa5 100644
+--- a/hw/ide/core.c
++++ b/hw/ide/core.c
+@@ -656,6 +656,9 @@ void ide_set_sector(IDEState *s, int64_t sector_num)
+         }
+     } else {
+         /* CHS */
++        if (s->heads == 0 || s->sectors == 0) {
++            return;
++        }
+         cyl = sector_num / (s->heads * s->sectors);
+         r = sector_num % (s->heads * s->sectors);
+         s->hcyl = cyl >> 8;
+@@ -890,6 +893,17 @@ static void ide_dma_cb(void *opaque, int ret)
+     bool stay_active = false;
+     int32_t prep_size = 0;
+ 
++    /* Only ATA disks use this callback, for READ, WRITE and TRIM. */
++    if (!s->blk || s->drive_kind == IDE_CD ||
++        (s->dma_cmd != IDE_DMA_READ &&
++         s->dma_cmd != IDE_DMA_WRITE &&
++         s->dma_cmd != IDE_DMA_TRIM)) {
++        ide_abort_command(s);
++        ide_set_inactive(s, false);
++        ide_bus_set_irq(s->bus);
++        return;
++    }
++
+     if (ret == -EINVAL) {
+         ide_dma_error(s);
+         return;
+@@ -930,6 +944,18 @@ static void ide_dma_cb(void *opaque, int ret)
+         goto eot;
+     }
+ 
++    /*
++     * Check DRQ_STAT after dma_buf_commit() / eot so draining an in-flight
++     * aiocb after ide_transfer_halt() (SRST / DEVICE RESET) still frees s->sg,
++     * while preventing any new PRD transfer when the drive is halted or idle.
++     */
++    if (!(s->status & DRQ_STAT)) {
++        ide_abort_command(s);
++        ide_set_inactive(s, false);
++        ide_bus_set_irq(s->bus);
++        return;
++    }
++
+     /* launch next transfer */
+     n = s->nsector;
+     s->io_buffer_index = 0;
+@@ -983,7 +1009,8 @@ static void ide_dma_cb(void *opaque, int ret)
+                                         DMA_DIRECTION_TO_DEVICE);
+         break;
+     default:
+-        abort();
++        ide_dma_error(s);
++        return;
+     }
+     return;
+ 
+@@ -1416,6 +1443,20 @@ static void ide_reset(IDEState *s)
+     s->media_changed = 0;
+ }
+ 
++/*
++ * Drop a DMA callback that a command armed but the guest never started.
++ * Otherwise a later Start would run it against whichever drive
++ * bus->retry_unit points at by then.  Unlike ops->set_inactive() this
++ * leaves the bus master status alone: a guest may set the Start bit
++ * before it issues the command.
++ */
++static void ide_cancel_unstarted_dma(IDEState *s)
++{
++    if (s->bus->dma->ops->cancel_unstarted) {
++        s->bus->dma->ops->cancel_unstarted(s->bus->dma);
++    }
++}
++
+ static bool cmd_nop(IDEState *s, uint8_t cmd)
+ {
+     return true;
+@@ -1426,6 +1467,7 @@ static bool cmd_device_reset(IDEState *s, uint8_t cmd)
+     /* Halt PIO (in the DRQ phase), then DMA */
+     ide_transfer_halt(s);
+     ide_cancel_dma_sync(s);
++    ide_cancel_unstarted_dma(s);
+ 
+     /* Reset any PIO commands, reset signature, etc */
+     ide_reset(s);
+@@ -2334,6 +2376,7 @@ static void ide_perform_srst(IDEState *s)
+ 
+     /* Cancel DMA -- may drain block device and invoke callbacks */
+     ide_cancel_dma_sync(s);
++    ide_cancel_unstarted_dma(s);
+ 
+     /* Cancel PIO callback, reset registers/signature, etc */
+     ide_reset(s);
+diff --git a/hw/ide/pci.c b/hw/ide/pci.c
+index 4675d07..1a839e3 100644
+--- a/hw/ide/pci.c
++++ b/hw/ide/pci.c
+@@ -334,6 +334,16 @@ static void bmdma_set_inactive(const IDEDMA *dma, bool more)
+     }
+ }
+ 
++static void bmdma_cancel_unstarted(const IDEDMA *dma)
++{
++    BMDMAState *bm = DO_UPCAST(BMDMAState, dma, dma);
++
++    /* Armed by a command, but the Start bit was never set */
++    if (!dma->aiocb && !(bm->status & BM_STATUS_DMAING)) {
++        bm->dma_cb = NULL;
++    }
++}
++
+ static void bmdma_restart_dma(const IDEDMA *dma)
+ {
+     BMDMAState *bm = DO_UPCAST(BMDMAState, dma, dma);
+@@ -355,6 +365,7 @@ static void bmdma_reset(const IDEDMA *dma)
+ 
+     trace_bmdma_reset();
+     bmdma_cancel(bm);
++    bm->dma_cb = NULL;
+     bm->cmd = 0;
+     bm->status = 0;
+     bm->addr = 0;
+@@ -598,6 +609,7 @@ static const struct IDEDMAOps bmdma_ops = {
+     .restart_dma = bmdma_restart_dma,
+     .set_inactive = bmdma_set_inactive,
+     .reset = bmdma_reset,
++    .cancel_unstarted = bmdma_cancel_unstarted,
+ };
+ 
+ void bmdma_init(IDEBus *bus, BMDMAState *bm, PCIIDEState *d)
+diff --git a/include/hw/ide/ide-dma.h b/include/hw/ide/ide-dma.h
+index d0b19ac..47b53c8 100644
+--- a/include/hw/ide/ide-dma.h
++++ b/include/hw/ide/ide-dma.h
+@@ -26,6 +26,7 @@ struct IDEDMAOps {
+     DMAStopFunc *set_inactive;
+     DMAVoidFunc *cmd_done;
+     DMAVoidFunc *reset;
++    DMAVoidFunc *cancel_unstarted;
+ };
+ 
+ struct IDEDMA {
+-- 
+2.43.0
+

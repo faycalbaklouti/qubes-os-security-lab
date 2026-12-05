@@ -1,0 +1,184 @@
+From 39c8afeb8c19ed6f7d8eda759db762f4ec09915a Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:47:29 +0000
+Subject: [PATCH 10/18] hw/scsi/scsi-disk: fix WRITE SAME 60 KiB heap OOB read,
+ truncated MODE SELECT OOB, and gate blocksize change
+
+Backport four upstream QEMU scsi-disk fixes to QEMU 9.0.2:
+- d149a11c6c82 (GitLab #4051): clamp truncated MODE SELECT page_len to
+  available input length and bound checks in scsi_disk_check_mode_select() /
+  scsi_disk_apply_mode_select().
+- e2da3d92744d: fix off-by-one assertion in mode_sense_page().
+- d30254aec931 (GitLab #4365): clamp WRITE SAME inbuf reads to
+  MIN(s->qdev.blocksize, r->buflen), preventing a ~60 KiB heap OOB read
+  into guest disk blocks when MODE SELECT increases blocksize concurrently.
+- 0f410adf6b0d: gate MODE SELECT blocksize changes behind
+  SCSI_DISK_QUIRK_MODE_PAGE_SET_BLOCK_SIZE (off by default on PC machines).
+
+Upstream: d149a11c6c825e182cfb5db7d1d1492a049e82ab
+Upstream: e2da3d92744d12b0c2e554ed533a4c9011dbd975
+Upstream: d30254aec93141d6b89262986a62764b2ae07177
+Upstream: 0f410adf6b0dead1f09938054da639954bda3bc1
+Original-author: Paolo Bonzini <pbonzini@redhat.com>
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/scsi/scsi-disk.c    | 40 +++++++++++++++++++++++++++-------------
+ include/hw/scsi/scsi.h |  1 +
+ 2 files changed, 28 insertions(+), 13 deletions(-)
+
+diff --git a/hw/scsi/scsi-disk.c b/hw/scsi/scsi-disk.c
+index 4bd7af9..5ebad9f 100644
+--- a/hw/scsi/scsi-disk.c
++++ b/hw/scsi/scsi-disk.c
+@@ -1274,7 +1274,7 @@ static int mode_sense_page(SCSIDiskState *s, int page, uint8_t **p_outbuf,
+         return -1;
+     }
+ 
+-    assert(length < 256);
++    assert(length + 2 <= SCSI_MAX_MODE_LEN);
+     (*p_outbuf)[0] = page;
+     (*p_outbuf)[1] = length;
+     *p_outbuf += length + 2;
+@@ -1477,7 +1477,7 @@ static void scsi_disk_emulate_read_data(SCSIRequest *req)
+ static int scsi_disk_check_mode_select(SCSIDiskState *s, int page,
+                                        uint8_t *inbuf, int inlen)
+ {
+-    uint8_t mode_current[SCSI_MAX_MODE_LEN];
++    uint8_t mode_current[SCSI_MAX_MODE_LEN] = { 0 };
+     uint8_t mode_changeable[SCSI_MAX_MODE_LEN];
+     uint8_t *p;
+     int len, expected_len, changeable_len, i;
+@@ -1496,21 +1496,21 @@ static int scsi_disk_check_mode_select(SCSIDiskState *s, int page,
+     }
+ 
+     p = mode_current;
+-    memset(mode_current, 0, inlen + 2);
+     len = mode_sense_page(s, page, &p, 0);
+-    if (len < 0 || len != expected_len) {
++    /* The guest may send a truncated page, but not a longer one.  */
++    if (len < 0 || expected_len > len) {
+         return -1;
+     }
+ 
+     p = mode_changeable;
+-    memset(mode_changeable, 0, inlen + 2);
++    memset(mode_changeable, 0, len);
+     changeable_len = mode_sense_page(s, page, &p, 1);
+     assert(changeable_len == len);
+ 
+     /* Check that unchangeable bits are the same as what MODE SENSE
+      * would return.
+      */
+-    for (i = 2; i < len; i++) {
++    for (i = 2; i < expected_len; i++) {
+         if (((mode_current[i] ^ inbuf[i - 2]) & ~mode_changeable[i]) != 0) {
+             return -1;
+         }
+@@ -1518,11 +1518,15 @@ static int scsi_disk_check_mode_select(SCSIDiskState *s, int page,
+     return 0;
+ }
+ 
+-static void scsi_disk_apply_mode_select(SCSIDiskState *s, int page, uint8_t *p)
++/* Note p may be truncated, so check any bytes you access against len.  */
++static void scsi_disk_apply_mode_select(SCSIDiskState *s, int page,
++                                        uint8_t *p, int len)
+ {
+     switch (page) {
+     case MODE_PAGE_CACHING:
+-        blk_set_enable_write_cache(s->qdev.conf.blk, (p[0] & 4) != 0);
++        if (len > 0) {
++            blk_set_enable_write_cache(s->qdev.conf.blk, (p[0] & 4) != 0);
++        }
+         break;
+ 
+     default:
+@@ -1565,6 +1569,7 @@ static int mode_select_pages(SCSIDiskReq *r, uint8_t *p, int len, bool change)
+                 goto invalid_param_len;
+             }
+             trace_scsi_disk_mode_select_page_truncated(page, page_len, len);
++            page_len = len;
+         }
+ 
+         if (!change) {
+@@ -1572,7 +1577,7 @@ static int mode_select_pages(SCSIDiskReq *r, uint8_t *p, int len, bool change)
+                 goto invalid_param;
+             }
+         } else {
+-            scsi_disk_apply_mode_select(s, page, p);
++            scsi_disk_apply_mode_select(s, page, p, page_len);
+         }
+ 
+         p += page_len;
+@@ -1621,8 +1626,12 @@ static void scsi_disk_emulate_mode_select(SCSIDiskReq *r, uint8_t *inbuf)
+         goto invalid_param;
+     }
+ 
+-    /* Allow changing the block size */
+-    if (bd_len) {
++    /*
++     * Allow changing the block size only if the quirk is enabled for it.
++     * Writing s->qdev.blocksize is not thread safe!
++     */
++    if (bd_len && (s->quirks &
++                   (1 << SCSI_DISK_QUIRK_MODE_PAGE_SET_BLOCK_SIZE))) {
+         bs = p[5] << 16 | p[6] << 8 | p[7];
+ 
+         /*
+@@ -1859,6 +1868,7 @@ static void scsi_disk_emulate_write_same(SCSIDiskReq *r, uint8_t *inbuf)
+     SCSIRequest *req = &r->req;
+     SCSIDiskState *s = DO_UPCAST(SCSIDiskState, qdev, req->dev);
+     uint32_t nb_sectors = scsi_data_cdb_xfer(r->req.cmd.buf);
++    uint32_t buflen = MIN(s->qdev.blocksize, r->buflen);
+     WriteSameCBData *data;
+     uint8_t *buf;
+     int i, l;
+@@ -1878,7 +1888,7 @@ static void scsi_disk_emulate_write_same(SCSIDiskReq *r, uint8_t *inbuf)
+         return;
+     }
+ 
+-    if ((req->cmd.buf[1] & 0x1) || buffer_is_zero(inbuf, s->qdev.blocksize)) {
++    if ((req->cmd.buf[1] & 0x1) || buffer_is_zero(inbuf, buflen)) {
+         int flags = (req->cmd.buf[1] & 0x8) ? BDRV_REQ_MAY_UNMAP : 0;
+ 
+         /* The request is used as the AIO opaque value, so add a ref.  */
+@@ -1904,7 +1914,7 @@ static void scsi_disk_emulate_write_same(SCSIDiskReq *r, uint8_t *inbuf)
+     qemu_iovec_init_external(&data->qiov, &data->iov, 1);
+ 
+     for (i = 0; i < data->iov.iov_len; i += l) {
+-        l = MIN(s->qdev.blocksize, data->iov.iov_len - i);
++        l = MIN(buflen, data->iov.iov_len - i);
+         memcpy(&buf[i], inbuf, l);
+     }
+ 
+@@ -3129,6 +3139,8 @@ static Property scsi_hd_properties[] = {
+     DEFINE_PROP_BIT("quirk_mode_page_vendor_specific_apple", SCSIDiskState,
+                     quirks, SCSI_DISK_QUIRK_MODE_PAGE_VENDOR_SPECIFIC_APPLE,
+                     0),
++    DEFINE_PROP_BIT("quirk_mode_page_set_block_size", SCSIDiskState,
++                    quirks, SCSI_DISK_QUIRK_MODE_PAGE_SET_BLOCK_SIZE, 0),
+     DEFINE_BLOCK_CHS_PROPERTIES(SCSIDiskState, qdev.conf),
+     DEFINE_PROP_END_OF_LIST(),
+ };
+@@ -3186,6 +3198,8 @@ static Property scsi_cd_properties[] = {
+                     0),
+     DEFINE_PROP_BIT("quirk_mode_page_truncated", SCSIDiskState, quirks,
+                     SCSI_DISK_QUIRK_MODE_PAGE_TRUNCATED, 0),
++    DEFINE_PROP_BIT("quirk_mode_page_set_block_size", SCSIDiskState,
++                    quirks, SCSI_DISK_QUIRK_MODE_PAGE_SET_BLOCK_SIZE, 0),
+     DEFINE_PROP_END_OF_LIST(),
+ };
+ 
+diff --git a/include/hw/scsi/scsi.h b/include/hw/scsi/scsi.h
+index c3d5e17..8462530 100644
+--- a/include/hw/scsi/scsi.h
++++ b/include/hw/scsi/scsi.h
+@@ -249,5 +249,6 @@ extern const SCSIReqOps scsi_generic_req_ops;
+ #define SCSI_DISK_QUIRK_MODE_SENSE_ROM_USE_DBD             1
+ #define SCSI_DISK_QUIRK_MODE_PAGE_VENDOR_SPECIFIC_APPLE    2
+ #define SCSI_DISK_QUIRK_MODE_PAGE_TRUNCATED                3
++#define SCSI_DISK_QUIRK_MODE_PAGE_SET_BLOCK_SIZE           4
+ 
+ #endif
+-- 
+2.43.0
+

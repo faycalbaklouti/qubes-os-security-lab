@@ -1,0 +1,275 @@
+From 404e69fbdb3bafd3f215a5e36b11a4989fecde5e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 13:42:22 +0000
+Subject: [PATCH 1/3] policy: do not fail on a DispVM template that no longer
+ exists
+
+Evaluating an "ask" rule collects the possible targets of every rule
+for the same service and source qube. A rule that still names a deleted
+disposable template (@dispvm:<name> or @dispvm:uuid:<uuid>) made
+DispVMTemplate.expand() raise KeyError, so the whole evaluation failed:
+after deleting a disposable template that a policy line still names,
+"ask" prompts for that service stop appearing and the call is refused,
+with a traceback in the log. DispVMTag.match() and
+collect_targets_for_ask() raised the same KeyError when a qube's
+default_dispvm names a qube that is missing from the system info.
+
+Skip such templates instead, and make DispVM.get_dispvm_template()
+return None when default_dispvm names a qube that is missing or is not
+a template for disposables, so that "@dispvm" is refused the same way
+as an explicit "@dispvm:<name>" (DispVMTemplate.verify() already
+refuses that case).
+
+The failure was closed (no call was allowed), and only dom0 policy
+and qube deletion can create the state.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qrexec/policy/parser.py | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 013d6b1..7662193 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -618,7 +618,11 @@ class DispVM(Target, Redirect, IntendedTarget):
+         if source not in _system_info:
+             return None
+         template = _system_info[source].get("default_dispvm", None)
+-        if template is None:
++        if (
++            template is None
++            or template not in _system_info
++            or not _system_info[template]["template_for_dispvms"]
++        ):
+             return None
+         return DispVMTemplate("@dispvm:" + template)
+ 
+@@ -663,7 +667,7 @@ class DispVMTemplate(Source, Target, Redirect, IntendedTarget):
+         self, *, system_info: FullSystemInfo
+     ) -> Iterable["DispVMTemplate"]:
+         info = system_info["domains"]
+-        if info[self.value]["template_for_dispvms"]:
++        if self.value in info and info[self.value]["template_for_dispvms"]:
+             yield uuid_to_name(info, self)
+         # else: log a warning?
+ 
+@@ -711,8 +715,8 @@ class DispVMTag(Source, Target):
+             # 2) other.get_dispvm_template() may have been None
+             return False
+ 
+-        domain = system_info["domains"][other.value]
+-        if not domain["template_for_dispvms"]:
++        domain = system_info["domains"].get(other.value)
++        if not domain or not domain["template_for_dispvms"]:
+             return False
+         if not self.value in domain["tags"]:
+             return False
+@@ -1965,7 +1969,9 @@ class AbstractPolicy(AbstractParser):
+                 unwanted_target_name = unwanted_target[len("@dispvm:") :]
+             else:
+                 unwanted_target_name = unwanted_target
+-            if info[unwanted_target_name].get("internal", False):
++            if unwanted_target_name not in info or info[
++                unwanted_target_name
++            ].get("internal", False):
+                 targets.remove(unwanted_target)
+ 
+         return targets
+-- 
+2.43.0
+
+
+From f13c60cf26fd297d261ff3b4a4c13a8433b64561 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 13:42:22 +0000
+Subject: [PATCH 2/3] agent: parse the SOCKET ident of MSG_SERVICE_REFUSED
+ strictly
+
+handle_service_refused() passed whatever sscanf("SOCKET%d") produced to
+close(): an empty ident (sscanf() returns EOF, which is true) closed an
+uninitialised descriptor, and "SOCKET-5", "SOCKET 3", "SOCKET+3",
+"SOCKET3garbage" or a value that overflows int (glibc turns
+"SOCKET4294967299" into 3) closed an arbitrary descriptor, including
+the agent's own control vchan and trigger socket. The ident was also
+not guaranteed to be NUL-terminated.
+
+NUL-terminate the ident and accept only "SOCKET" followed by decimal
+digits whose value fits in an int and is not 0, 1, 2, the trigger
+socket or the control vchan. The agent writes this ident itself
+("SOCKET%d" with an accepted client socket) and dom0 only echoes it
+back, so only a misbehaving dom0 could send a bad one.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ agent/qrexec-agent.c | 26 +++++++++++++++++++++++++-
+ 1 file changed, 25 insertions(+), 1 deletion(-)
+
+diff --git a/agent/qrexec-agent.c b/agent/qrexec-agent.c
+index ffdbdf1..b903815 100644
+--- a/agent/qrexec-agent.c
++++ b/agent/qrexec-agent.c
+@@ -711,6 +711,28 @@ bad_ident:
+             cmdline);
+ }
+ 
++static int parse_socket_ident(const char *ident)
++{
++    if (strncmp(ident, "SOCKET", 6) != 0)
++        return -1;
++    const char *p = ident + 6;
++    if (*p < '0' || *p > '9')
++        return -1;
++    long long val = 0;
++    for (; *p != '\0'; p++) {
++        if (*p < '0' || *p > '9')
++            return -1;
++        val = val * 10 + (*p - '0');
++        if (val > INT_MAX)
++            return -1;
++    }
++    int fd = (int)val;
++    if (fd <= 2 || fd == trigger_fd ||
++            (ctrl_vchan && fd == libvchan_fd_for_select(ctrl_vchan)))
++        return -1;
++    return fd;
++}
++
+ static void handle_service_refused(struct msg_header *hdr)
+ {
+     struct service_params params;
+@@ -724,7 +746,9 @@ static void handle_service_refused(struct msg_header *hdr)
+     if (libvchan_recv(ctrl_vchan, &params, sizeof(params)) != sizeof(params))
+         handle_vchan_error("read exec params");
+ 
+-    if (sscanf(params.ident, "SOCKET%d", &socket_fd))
++    params.ident[sizeof(params.ident) - 1] = 0;
++    socket_fd = parse_socket_ident(params.ident);
++    if (socket_fd >= 0)
+         close(socket_fd);
+     else
+         LOG(WARNING, "Received REFUSED for unknown service request '%s'", params.ident);
+-- 
+2.43.0
+
+
+From 587d4cccd9fe10a302d42db7d6b2d323af8d1b12 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 13:42:22 +0000
+Subject: [PATCH 3/3] fuzz: return int from LLVMFuzzerTestOneInput()
+
+libFuzzer calls LLVMFuzzerTestOneInput() as a function returning int
+and uses the value (0 keeps the input as a corpus candidate, -1 rejects
+it). The three harnesses were declared void, so libFuzzer read whatever
+was left in the return register; qubesrpc_parse_fuzzer and
+qrexec_remote_fuzzer never added a single unit to their corpus.
+Declare them int and return 0, and mark the unused fuzz_exit() argument
+so the harnesses build with -Wextra.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ fuzz/qrexec_daemon_fuzzer.c  | 9 +++++----
+ fuzz/qrexec_remote_fuzzer.c  | 4 +++-
+ fuzz/qubesrpc_parse_fuzzer.c | 8 +++++---
+ 3 files changed, 13 insertions(+), 8 deletions(-)
+
+diff --git a/fuzz/qrexec_daemon_fuzzer.c b/fuzz/qrexec_daemon_fuzzer.c
+index 167ac46..83a202e 100644
+--- a/fuzz/qrexec_daemon_fuzzer.c
++++ b/fuzz/qrexec_daemon_fuzzer.c
+@@ -13,16 +13,16 @@ void _Noreturn fuzz_exit(int status) {
+     longjmp(exit_jmp, status);
+ }
+ 
+-void LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
++int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+     fuzz_file_t *vchan_file;
+ 
+     if (!size)
+-        return;
++        return 0;
+ 
+     protocol_version = data[0];
+     if (protocol_version < QREXEC_PROTOCOL_V2 ||
+             protocol_version > QREXEC_PROTOCOL_V3)
+-        return;
++        return 0;
+ 
+     vchan_file = fuzz_file_create(1, data+1, size-1);
+     vchan = vchan_file;
+@@ -30,11 +30,12 @@ void LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+     if (setjmp(exit_jmp)) {
+         /* clean rejection of invalid data */
+         fuzz_file_destroy(vchan_file);
+-        return;
++        return 0;
+     }
+ 
+     handle_message_from_agent();
+ 
+     /* when reached here, it was correct message */
+     fuzz_file_destroy(vchan_file);
++    return 0;
+ }
+diff --git a/fuzz/qrexec_remote_fuzzer.c b/fuzz/qrexec_remote_fuzzer.c
+index 7dbee9f..b43346b 100644
+--- a/fuzz/qrexec_remote_fuzzer.c
++++ b/fuzz/qrexec_remote_fuzzer.c
+@@ -9,10 +9,11 @@
+ #include "fuzz.h"
+ 
+ void _Noreturn fuzz_exit(int status) {
++    (void)status;
+     abort();
+ }
+ 
+-void LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
++int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+     fuzz_file_t *vchan_file, *stdin_file, *local_stderr_file;
+     const size_t max_chunk_size = max_data_chunk_size(QREXEC_PROTOCOL_V2);
+     struct buffer stdin_buf  = {
+@@ -43,4 +44,5 @@ void LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+     fuzz_file_destroy(vchan_file);
+     fuzz_file_destroy(local_stderr_file);
+     free(remote_buf.data);
++    return 0;
+ }
+diff --git a/fuzz/qubesrpc_parse_fuzzer.c b/fuzz/qubesrpc_parse_fuzzer.c
+index 49aedf2..3f39e90 100644
+--- a/fuzz/qubesrpc_parse_fuzzer.c
++++ b/fuzz/qubesrpc_parse_fuzzer.c
+@@ -27,13 +27,14 @@
+ #include "libqrexec-utils.h"
+ 
+ void _Noreturn fuzz_exit(int status) {
++    (void)status;
+     abort();
+ }
+ 
+-void LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
++int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+     char *cmdline = malloc(size+1);
+     if (!cmdline)
+-        return;
++        return 0;
+     memcpy(cmdline, data, size);
+     cmdline[size] = '\0';
+ 
+@@ -41,7 +42,7 @@ void LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+ 
+     if (!cmd) {
+         free(cmdline);
+-        return;
++        return 0;
+     }
+ 
+     assert(strlen(cmd->username) < size);
+@@ -55,4 +56,5 @@ void LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+     }
+     destroy_qrexec_parsed_command(cmd);
+     free(cmdline);
++    return 0;
+ }
+-- 
+2.43.0
+

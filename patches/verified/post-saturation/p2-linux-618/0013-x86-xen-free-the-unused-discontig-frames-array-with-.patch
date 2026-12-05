@@ -1,0 +1,38 @@
+From 80b953ee4c9a943baf887f2319d2c884e6a7cd07 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 01:41:44 +0000
+Subject: [PATCH 13/13] x86/xen: free the unused discontig frames array with
+ its own order
+
+xen_create_contiguous_region() compares the requested order with
+discontig_frames_order without holding xen_reservation_lock and calls
+alloc_discontig_frames() when the array is too small. Two callers with
+different orders can both get that far. When the one with the larger
+order installs its array first, alloc_discontig_frames() finds for the
+other one that nothing has to be replaced and frees the array it has
+just allocated, but with the order of the array that is installed now,
+which is larger than the order the pages were allocated with.
+free_pages() then returns pages to the allocator that were never part
+of that allocation.
+
+Free the unused array with the order it was allocated with.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ arch/x86/xen/mmu_pv.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/x86/xen/mmu_pv.c b/arch/x86/xen/mmu_pv.c
+index 2a4a8deaf..fdd247765 100644
+--- a/arch/x86/xen/mmu_pv.c
++++ b/arch/x86/xen/mmu_pv.c
+@@ -146,7 +146,9 @@ static int alloc_discontig_frames(unsigned int order)
+ 		discontig_frames_order = order;
+ 		discontig_frames_dyn = true;
+ 	} else {
++		/* Somebody else was faster: drop the array allocated above. */
+ 		old_array = new_array;
++		old_order = order;
+ 	}
+ 
+ 	spin_unlock_irqrestore(&xen_reservation_lock, flags);

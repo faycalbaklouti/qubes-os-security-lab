@@ -1,0 +1,40 @@
+From 90fb15b86f0c02af0a5510b3cacc834ca88df6f8 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:00:03 +0000
+Subject: [PATCH 03/18] xenoprof: do not log unconditionally from
+ xenoprof_reset_buf()
+
+XENOPROF_enable_virq is one of the operations any PV domain may invoke.
+For a domain which has not called XENOPROF_get_buffer, d->xenoprof is
+NULL and xenoprof_reset_buf() reports that with a plain printk(), which
+release builds neither suppress nor rate limit.  A PV guest can therefore
+flood the hypervisor console and console ring by repeating the hypercall.
+
+XSA-152 converted the other guest reachable messages of do_xenoprof_op()
+to gdprintk() but left this one behind.  Do the same here.
+
+Upstream removed xenoprof altogether in 69e8aaf9cc ("xen: Drop
+xenoprofile support"), which is not part of the 4.19 stable branch.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/xenoprof.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/xen/common/xenoprof.c b/xen/common/xenoprof.c
+index 1926a92..ac154bb 100644
+--- a/xen/common/xenoprof.c
++++ b/xen/common/xenoprof.c
+@@ -164,8 +164,7 @@ static void xenoprof_reset_buf(struct domain *d)
+ 
+     if ( d->xenoprof == NULL )
+     {
+-        printk("xenoprof_reset_buf: ERROR - Unexpected "
+-               "Xenoprof NULL pointer \n");
++        gdprintk(XENLOG_DEBUG, "%pd: no xenoprof buffer to reset\n", d);
+         return;
+     }
+ 
+-- 
+2.43.0
+

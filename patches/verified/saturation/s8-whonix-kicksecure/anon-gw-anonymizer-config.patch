@@ -1,27 +1,24 @@
-From 25d873e82b44c609eaf71ee9a57f81ce1dcdd125 Mon Sep 17 00:00:00 2001
+From 2637168d88ae80d93616b900e88b039dad15aab5 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
-Date: Fri, 4 Dec 2026 14:19:06 +0000
-Subject: [PATCH] fix(anon-gw-anonymizer-config): fix anon-verify Qubes nounset
- crash and lock down anon-auth-autogen key creation
+Date: Fri, 4 Dec 2026 22:43:08 +0000
+Subject: [PATCH] fix(anon-gw-anonymizer-config): lock down anon-auth-autogen
+ key creation and validate inputs
 
-- Source helper-scripts/has.bsh in anon-verify and fix the '$qubes_type_of_vm'
-  variable name typo (assigned as '$qubes_vm_type') so anon-verify detects
-  Qubes OS without 'has: command not found' and does not abort under
-  'set -o nounset'.
 - Lock down /var/lib/tor_autogen and per-service subdirectories to mode 0700,
   pre-create X25519 client authorization private key files with mode 0600 as
   tor_user prior to writing key material (avoiding sudo's default 0022 umask
   race window), and validate hsname/client/ports against path traversal and
   torrc newline injection.
+- Rebased onto upstream 3:22.1-1 (d498a4a), where the companion anon-verify
+  has.bsh / qubes_vm_type fix was merged upstream.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- usr/bin/anon-auth-autogen | 40 ++++++++++++++++++++++++++++++++++-----
- usr/bin/anon-verify       |  7 +++++--
- 2 files changed, 40 insertions(+), 7 deletions(-)
+ usr/bin/anon-auth-autogen | 39 ++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 34 insertions(+), 5 deletions(-)
 
 diff --git a/usr/bin/anon-auth-autogen b/usr/bin/anon-auth-autogen
-index 04017dd..bdf2a2a 100755
+index 04017dd..58e1ce1 100755
 --- a/usr/bin/anon-auth-autogen
 +++ b/usr/bin/anon-auth-autogen
 @@ -20,7 +20,7 @@ export LC_ALL=C
@@ -77,13 +74,12 @@ index 04017dd..bdf2a2a 100755
  
  id "${tor_user}" >/dev/null
  groups "${tor_group}" >/dev/null
-@@ -141,10 +162,13 @@ onion_url="$(cat "${onion_url_file}")"
+@@ -141,10 +162,12 @@ onion_url="$(cat "${onion_url_file}")"
  
  onionname="$(printf '%s\n' "${onion_url}" | str_replace ".onion" "")"
  
 -mkdir -p "${tor_autogen_root_folder}"
 -chown "${tor_user}:${tor_group}" "${tor_autogen_root_folder}"
-+umask 0077
 +mkdir -p -m 0700 -- "${tor_autogen_root_folder}"
 +chown -- "${tor_user}:${tor_group}" "${tor_autogen_root_folder}"
 +chmod 0700 -- "${tor_autogen_root_folder}"
@@ -94,7 +90,7 @@ index 04017dd..bdf2a2a 100755
  
  ## Lock down permissions on existing private key files.
  shopt -s nullglob
-@@ -162,6 +186,12 @@ pushd "${tor_autogen_hs_folder}" >/dev/null
+@@ -162,6 +185,12 @@ pushd "${tor_autogen_hs_folder}" >/dev/null
  ## Based on:
  ## https://tor.stackexchange.com/questions/19221/how-to-setup-client-authorization-for-v3-onion-services
  
@@ -107,33 +103,6 @@ index 04017dd..bdf2a2a 100755
  ## Using OpenSSL 1.1 or later, generate a new X25519 private key.
  ## This will produce a PEM-encoded private key file, private-key.pem
  ${tor_user_sudo} openssl genpkey -algorithm x25519 -out "${private_key_file}"
-diff --git a/usr/bin/anon-verify b/usr/bin/anon-verify
-index 7918d8c..945ef60 100755
---- a/usr/bin/anon-verify
-+++ b/usr/bin/anon-verify
-@@ -19,6 +19,9 @@ set -o errtrace
- shopt -s inherit_errexit
- shopt -s shift_verbose
- 
-+# shellcheck source=../../../../kicksecure/helper-scripts/usr/libexec/helper-scripts/has.bsh
-+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/has.bsh
-+
- SCRIPTNAME="$(basename -- "${BASH_SOURCE[0]}")"
- 
- ## CODE DUPLICATION: Adapted from systemcheck's preparation.bsh.
-@@ -32,10 +35,10 @@ if has qubesdb-read; then
-    qubes_vm_type="$(sanitize-string -- 255 "$qubes_vm_type")"
- 
-    qubes_starter_first_part="ServiceVM"
--   if [ "$qubes_type_of_vm" = "AppVM" ]; then
-+   if [ "$qubes_vm_type" = "AppVM" ]; then
-       qubes_starter_first_part="Domain"
-    fi
--   if [ "$qubes_type_of_vm" = "TemplateVM" ]; then
-+   if [ "$qubes_vm_type" = "TemplateVM" ]; then
-       qubes_starter_first_part="Template"
-    fi
- 
 -- 
 2.43.0
 

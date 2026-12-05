@@ -1,6 +1,6 @@
-From 0f7809f711a3d7c368859a93adda1a11c90534fe Mon Sep 17 00:00:00 2001
-From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
-Date: Fri, 4 Dec 2026 15:25:00 +0000
+From b18164ac75750226c5a85c790578f48a62236c4a Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 22:43:49 +0000
 Subject: [PATCH] replace-ips: drop privileges and reject symlinks/FIFOs under
  /home
 
@@ -25,19 +25,19 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  1 file changed, 147 insertions(+), 4 deletions(-)
 
 diff --git a/usr/lib/qubes-whonix/replace-ips b/usr/lib/qubes-whonix/replace-ips
-index e321ed5..73c76b2 100755
+index c433897..4c95f11 100755
 --- a/usr/lib/qubes-whonix/replace-ips
 +++ b/usr/lib/qubes-whonix/replace-ips
-@@ -72,6 +72,8 @@ WHONIX_GATEWAY_IP4_ETH1_SAVE_FILE: str = "/var/cache/qubes-whonix/whonix-ip-gate
- WHONIX_GATEWAY_IP6_ETH1_SAVE_FILE: str = "/var/cache/qubes-whonix/whonix-ip6-gateway"
- WHONIX_WORKSTATION_IP4_ETH0_SAVE_FILE: str = "/var/cache/qubes-whonix/whonix-ip-local"
- WHONIX_WORKSTATION_IP6_ETH0_SAVE_FILE: str = "/var/cache/qubes-whonix/whonix-ip6-local"
+@@ -78,6 +78,8 @@ WHONIX_WORKSTATION_IP4_ETH0_SAVE_FILE: str = (
+ WHONIX_WORKSTATION_IP6_ETH0_SAVE_FILE: str = (
+     "/var/cache/qubes-whonix/whonix-ip6-local"
+ )
 +USER_HOME_ROOT: str = "/home"
 +MAX_USER_FILE_BYTES: int = 16 * 1024 * 1024
  
  SEARCH_AND_REPLACE_FILE_LIST: list[str]
- # This is a list of all Whonix files that contain IP addresses that will
-@@ -205,6 +207,134 @@ def ip_line_fixup(line: str, last_ip: str, current_ip: str) -> str:
+ ## This is a list of all Whonix files that contain IP addresses that will
+@@ -187,6 +189,134 @@ def ip_line_fixup(line: str, last_ip: str, current_ip: str) -> str:
      return line
  
  
@@ -172,7 +172,7 @@ index e321ed5..73c76b2 100755
  def write_file_atomic(filename: str, text: str) -> None:
      """Replace the content of a file atomically.
  
-@@ -306,13 +436,26 @@ def replace_ip(
+@@ -289,13 +419,26 @@ def replace_ip(
          protocol = "IPv4"
  
      for filename in files:
@@ -181,14 +181,14 @@ index e321ed5..73c76b2 100755
 +                if update_user_home_file(filename, ips, current_ip):
 +                    replaced = True
 +                    print(
-+                        f"INFO: '{protocol}': filename from filelist updated  : "
-+                        f"'{filename}' '{ips_varname}' '{current_ip_varname}' '{current_ip}'"
++                        f"INFO: {context}: '{protocol}': filename from "
++                        f"filelist updated : '{filename}' '{current_ip}'"
 +                    )
 +            except OSError as error:
 +                if error.errno != errno.ENOENT:
 +                    print(
-+                        f"ERROR: '{protocol}': unsafe or unreadable user file "
-+                        f"skipped: '{filename}'"
++                        f"ERROR: {context}: '{protocol}': unsafe or unreadable "
++                        f"user file skipped: '{filename}'"
 +                    )
 +            continue
 +

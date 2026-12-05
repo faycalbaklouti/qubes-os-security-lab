@@ -1,0 +1,149 @@
+From af022e351f5604d9900ffba047462b5251d3b214 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 03:01:10 +0000
+Subject: [PATCH 17/18] tools/xenstored: delete full orphaned transaction key
+ and drop delayed requests in ignore_connection()
+
+1. clean_store_() truncates a transaction node key "<gen>/<path>" at the
+   first slash to look up "<gen>" in the reachable hashtable, and then
+   logs and passes the truncated "<gen>" string to db_delete().  Because
+   the database key is "<gen>/<path>", db_delete() is a no-op and
+   orphaned transaction nodes remain in the store across repeated
+   check_store() passes.  Restore the slash before logging and deleting,
+   and pass a zeroed node_account_data for orphaned transaction nodes so
+   db_delete() does not subtract the orphaned transaction node's memory
+   from perms[0].id (which need not be the transaction owner).
+
+2. Guard check_store() against re-entrancy so corrupt() triggered while
+   cleaning orphaned nodes owned by already-destroyed domains cannot
+   re-enter check_store() and free hashtable entries mid-iteration.
+
+3. ignore_connection() frees watches, transactions, buffered output, and
+   conn->in, but leaves entries on conn->delayed intact for domain
+   connections (fd < 0).  Move the delayed-request cleanup from
+   disconnect_domain() into ignore_connection() (the follow-up commit
+   aborts any live-update session owned by the ignored connection via
+   lu_abort_for_conn()).
+
+Fixes: 549c4238b939 ("tools/xenstore: store nodes in hashtable")
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ tools/xenstored/core.c   | 17 ++++++++++++++---
+ tools/xenstored/domain.c | 13 +++++++------
+ 2 files changed, 21 insertions(+), 9 deletions(-)
+
+diff --git a/tools/xenstored/core.c b/tools/xenstored/core.c
+index aaf1209..ab05b4c 100644
+--- a/tools/xenstored/core.c
++++ b/tools/xenstored/core.c
+@@ -2397,7 +2397,7 @@ static int check_store_enoent(const void *ctx, struct connection *conn,
+ static int clean_store_(const void *key, void *val, void *private)
+ {
+ 	struct hashtable *reachable = private;
+-	char *slash;
++	char *slash = NULL;
+ 	char *name = talloc_strdup(NULL, key);
+ 
+ 	if (!name) {
+@@ -2411,8 +2411,12 @@ static int clean_store_(const void *key, void *val, void *private)
+ 			*slash = 0;
+ 	}
+ 	if (!hashtable_search(reachable, name)) {
++		struct node_account_data acc = {};
++
++		if (slash)
++			*slash = '/';
+ 		log("clean_store: '%s' is orphaned!", name);
+-		db_delete(NULL, name, NULL);
++		db_delete(NULL, name, slash ? &acc : NULL);
+ 	}
+ 
+ 	talloc_free(name);
+@@ -2447,6 +2451,7 @@ int check_store_path(const void *ctx, const char *name, struct check_store_data
+ 
+ void check_store(void)
+ {
++	static bool checking;
+ 	struct walk_funcs walkfuncs = {
+ 		.enter = check_store_step,
+ 		.enoent = check_store_enoent,
+@@ -2454,12 +2459,16 @@ void check_store(void)
+ 	struct check_store_data data;
+ 	void *ctx;
+ 
++	if (checking)
++		return;
++	checking = true;
++
+ 	/* Don't free values (they are all void *1) */
+ 	data.reachable = create_hashtable(NULL, "checkstore", hash_from_key_fn,
+ 					  keys_equal_fn, HASHTABLE_FREE_KEY);
+ 	if (!data.reachable) {
+ 		log("check_store: ENOMEM");
+-		return;
++		goto out;
+ 	}
+ 
+ 	data.domains = domain_check_acc_init();
+@@ -2483,6 +2492,8 @@ void check_store(void)
+ 	talloc_free(ctx);
+  out_hash:
+ 	hashtable_destroy(data.reachable);
++ out:
++	checking = false;
+ }
+ 
+ 
+diff --git a/tools/xenstored/domain.c b/tools/xenstored/domain.c
+index 5e3b3ad..0dc2f2e 100644
+--- a/tools/xenstored/domain.c
++++ b/tools/xenstored/domain.c
+@@ -628,7 +628,6 @@ static void disconnect_domain(struct domain *domain)
+ {
+ 	struct connection *conn = domain->conn;
+ 	struct buffered_data *req, *tmp;
+-	struct delayed_request *dreq, *dtmp;
+ 
+ 	domain->conn = NULL;
+ 	conn->domain = NULL;
+@@ -637,16 +636,14 @@ static void disconnect_domain(struct domain *domain)
+ 	/*
+ 	 * The connection can outlive the domain (it is still referenced while
+ 	 * being the target of another connection).  Detach pending watch-event
+-	 * accounting, drop any delayed requests, and release any target
+-	 * reference held by this connection, just like destroy_conn() /
+-	 * talloc_free(conn) would.
++	 * accounting and release any target reference held by this connection,
++	 * just like destroy_conn() / talloc_free(conn) would.  Delayed requests
++	 * were already dropped by ignore_connection().
+ 	 */
+ 	list_for_each_entry_safe(req, tmp, &conn->ref_list, list) {
+ 		list_del(&req->list);
+ 		req->on_ref_list = false;
+ 	}
+-	list_for_each_entry_safe(dreq, dtmp, &conn->delayed, list)
+-		talloc_free(dreq->in ? (void *)dreq->in : (void *)dreq);
+ 	conn_free_target(conn);
+ 
+ 	talloc_free(domain);
+@@ -970,6 +967,8 @@ static void domain_conn_reset(struct domain *domain)
+  */
+ void ignore_connection(struct connection *conn, unsigned int err)
+ {
++	struct delayed_request *dreq, *dtmp;
++
+ 	trace("CONN %p ignored, reason %u\n", conn, err);
+ 
+ 	if (conn->domain && conn->domain->interface)
+@@ -979,6 +978,8 @@ void ignore_connection(struct connection *conn, unsigned int err)
+ 	conn_delete_all_watches(conn);
+ 	conn_delete_all_transactions(conn);
+ 	conn_free_buffered_data(conn);
++	list_for_each_entry_safe(dreq, dtmp, &conn->delayed, list)
++		talloc_free(dreq->in ? (void *)dreq->in : (void *)dreq);
+ 
+ 	talloc_free(conn->in);
+ 	conn->in = NULL;
+-- 
+2.43.0
+

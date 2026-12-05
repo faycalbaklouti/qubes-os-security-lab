@@ -1,0 +1,35 @@
+From 01610c63f21aebdadcc04c1f4528abc61209a0ac Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 03:01:10 +0000
+Subject: [PATCH 16/18] x86/mtrr: save each variable range MTRR instead of
+ repeating range 0
+
+hvm_save_mtrr_msr() loops over all variable range MTRRs but writes
+m->var_ranges->base and m->var_ranges->mask (element 0) into every slot,
+discarding variable ranges 1..VCNT-1 during HVM save/migration.
+
+Index m->var_ranges[i] instead.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/hvm/mtrr.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/mtrr.c b/xen/arch/x86/hvm/mtrr.c
+index 6956ce7..a1cb0b0 100644
+--- a/xen/arch/x86/hvm/mtrr.c
++++ b/xen/arch/x86/hvm/mtrr.c
+@@ -719,8 +719,8 @@ static int cf_check hvm_save_mtrr_msr(struct vcpu *v, hvm_domain_context_t *h)
+ 
+     for ( i = 0; i < MASK_EXTR(hw_mtrr.msr_mtrr_cap, MTRRcap_VCNT); i++ )
+     {
+-        hw_mtrr.msr_mtrr_var[i * 2] = m->var_ranges->base;
+-        hw_mtrr.msr_mtrr_var[i * 2 + 1] = m->var_ranges->mask;
++        hw_mtrr.msr_mtrr_var[i * 2] = m->var_ranges[i].base;
++        hw_mtrr.msr_mtrr_var[i * 2 + 1] = m->var_ranges[i].mask;
+     }
+ 
+     BUILD_BUG_ON(sizeof(hw_mtrr.msr_mtrr_fixed) !=
+-- 
+2.43.0
+

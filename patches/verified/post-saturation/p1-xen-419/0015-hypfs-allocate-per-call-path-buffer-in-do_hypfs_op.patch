@@ -1,0 +1,70 @@
+From 42b327de180bdc2c0ae9726b5c6f01dc61f67238 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 03:01:10 +0000
+Subject: [PATCH 15/18] hypfs: allocate per-call path buffer in do_hypfs_op()
+
+do_hypfs_op() stores the guest-supplied path in a function-local static
+buffer `static char path[XEN_HYPFS_MAX_PATHLEN]`, but XEN_HYPFS_OP_read
+only acquires hypfs_lock for reading.  Two concurrent dom0 vCPUs calling
+XEN_HYPFS_OP_read race on the shared buffer, corrupting path lookups and
+potentially clobbering the trailing NUL terminator while another CPU runs
+strchr() inside hypfs_get_entry_rel().
+
+Also reject ulen == 0 before computing `buf + ulen - 1` in
+hypfs_get_path_user().
+
+Allocate a per-call buffer with xmalloc_array() (matching
+hypfs_write_leaf() and hypfs_write_custom()) and free it on exit.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/hypfs.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/xen/common/hypfs.c b/xen/common/hypfs.c
+index cdf4ee0..239921f 100644
+--- a/xen/common/hypfs.c
++++ b/xen/common/hypfs.c
+@@ -278,7 +278,7 @@ static int hypfs_get_path_user(char *buf,
+                                XEN_GUEST_HANDLE_PARAM(const_char) uaddr,
+                                unsigned long ulen)
+ {
+-    if ( ulen > XEN_HYPFS_MAX_PATHLEN )
++    if ( !ulen || ulen > XEN_HYPFS_MAX_PATHLEN )
+         return -EINVAL;
+ 
+     if ( copy_from_guest(buf, uaddr, ulen) )
+@@ -681,7 +681,7 @@ long do_hypfs_op(
+ {
+     int ret;
+     struct hypfs_entry *entry;
+-    static char path[XEN_HYPFS_MAX_PATHLEN];
++    char *path;
+ 
+     if ( xsm_hypfs_op(XSM_PRIV) )
+         return -EPERM;
+@@ -695,6 +695,13 @@ long do_hypfs_op(
+         return XEN_HYPFS_VERSION;
+     }
+ 
++    if ( !arg2 || arg2 > XEN_HYPFS_MAX_PATHLEN )
++        return -EINVAL;
++
++    path = xmalloc_array(char, arg2);
++    if ( !path )
++        return -ENOMEM;
++
+     if ( cmd == XEN_HYPFS_OP_write_contents )
+         hypfs_write_lock();
+     else
+@@ -735,5 +742,7 @@ long do_hypfs_op(
+ 
+     hypfs_unlock();
+ 
++    xfree(path);
++
+     return ret;
+ }
+-- 
+2.43.0
+

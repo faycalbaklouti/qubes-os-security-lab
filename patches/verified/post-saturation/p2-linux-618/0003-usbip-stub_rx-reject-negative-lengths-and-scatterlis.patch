@@ -1,0 +1,84 @@
+From 6e5dbd8d86df4b7d43b96fe66cf8016827d8aee8 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:11:15 +0000
+Subject: [PATCH 03/13] usbip: stub_rx: reject negative lengths and
+ scatterlists on control/iso pipes
+
+stub_recv_cmd_submit() trusts two properties of a CMD_SUBMIT that the
+peer controls:
+
+ - transfer_buffer_length is a signed 32-bit wire field that is cast to
+   unsigned long long. A negative value becomes a multi-exabyte request
+   and any value above KMALLOC_MAX_SIZE reaches the page allocator, which
+   answers with WARN_ON_ONCE(order > MAX_PAGE_ORDER).
+
+ - USBIP_URB_DMA_MAP_SG is honoured for every transfer type, but the USB
+   core supports scatterlists for bulk and interrupt transfers only
+   (usb_sg_init()). For an isochronous endpoint usb_hcd_map_urb_for_dma()
+   hits WARN_ON(1) on every such request; if the HCD has no SG support
+   the SG-split path allocates URBs without iso_frame_desc[] and
+   usbip_recv_iso() then writes number_of_packets descriptors behind
+   them. For a control endpoint xhci_queue_ctrl_tx() ignores the
+   scatterlist and programs the data stage with urb->transfer_dma, which
+   the stub never initialises, i.e. bus address 0.
+
+vhci_hcd never sends such requests: it forwards the URBs of local
+drivers, which cannot build a scatterlist for control or isochronous
+pipes. Reject both cases before a stub_priv is allocated and pass
+__GFP_NOWARN for the two peer-sized buffer allocations, which already
+handle failure.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/usb/usbip/stub_rx.c | 24 ++++++++++++++++++++++--
+ 1 file changed, 22 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/usbip/stub_rx.c b/drivers/usb/usbip/stub_rx.c
+index da8e0f368..5a393105e 100644
+--- a/drivers/usb/usbip/stub_rx.c
++++ b/drivers/usb/usbip/stub_rx.c
+@@ -506,6 +506,25 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	if (pipe == -1)
+ 		return;
+ 
++	/*
++	 * transfer_buffer_length is a signed 32-bit field on the wire; a
++	 * negative value would be turned into a huge allocation request
++	 * below. The USB core only supports scatterlists for bulk and
++	 * interrupt transfers: isochronous URBs with a scatterlist trip a
++	 * WARN_ON() in usb_hcd_map_urb_for_dma() (and overflow the URB in the
++	 * SG-split path below), and xHCI ignores the scatterlist of a control
++	 * URB and uses the never initialised urb->transfer_dma instead.
++	 */
++	if (pdu->u.cmd_submit.transfer_buffer_length < 0 ||
++	    (use_sg && !usb_pipebulk(pipe) && !usb_pipeint(pipe))) {
++		dev_err(&udev->dev,
++			"CMD_SUBMIT: invalid buffer (len %d, sg %d, pipe type %d)\n",
++			pdu->u.cmd_submit.transfer_buffer_length, !!use_sg,
++			usb_pipetype(pipe));
++		usbip_event_add(ud, SDEV_EVENT_ERROR_TCP);
++		return;
++	}
++
+ 	/*
+ 	 * Smatch reported the error case where use_sg is true and buf_len is 0.
+ 	 * In this case, It adds SDEV_EVENT_ERROR_MALLOC and stub_priv will be
+@@ -525,7 +544,8 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	/* allocate urb transfer buffer, if needed */
+ 	if (buf_len) {
+ 		if (use_sg) {
+-			sgl = sgl_alloc(buf_len, GFP_KERNEL, &nents);
++			sgl = sgl_alloc(buf_len, GFP_KERNEL | __GFP_NOWARN,
++					&nents);
+ 			if (!sgl)
+ 				goto err_malloc;
+ 
+@@ -551,7 +571,7 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 								~USBIP_URB_DMA_MAP_SG;
+ 			}
+ 		} else {
+-			buffer = kzalloc(buf_len, GFP_KERNEL);
++			buffer = kzalloc(buf_len, GFP_KERNEL | __GFP_NOWARN);
+ 			if (!buffer)
+ 				goto err_malloc;
+ 		}

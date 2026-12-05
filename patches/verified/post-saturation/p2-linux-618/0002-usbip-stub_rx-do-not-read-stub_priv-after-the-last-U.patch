@@ -1,0 +1,51 @@
+From ff209356caf3b95063770d5ff8a3af986524ff74 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:02:11 +0000
+Subject: [PATCH 02/13] usbip: stub_rx: do not read stub_priv after the last
+ URB was submitted
+
+stub_recv_cmd_submit() walks its URBs with
+
+	for (i = 0; i < priv->num_urbs; i++)
+
+and hands each one to usb_submit_urb(), or, for the requests handled by
+tweak_special_requests(), completes it directly with stub_complete().
+As soon as the last URB of the request has completed, stub_complete()
+moves priv to priv_tx and wakes the tx thread, which sends RET_SUBMIT
+and frees priv in stub_free_priv_and_urb().
+
+The loop condition is evaluated once more after that point and reads
+priv->num_urbs from the freed stub_priv. For tweaked requests
+(SET_CONFIGURATION, SET_INTERFACE, CLEAR_HALT and port reset) the
+completion happens synchronously in the rx thread, so the tx thread only
+has to run before stub_complete() returns to the loop, which wake-up
+preemption makes the common case. A stale value above 1 makes the loop
+dereference priv->urbs[1] of the freed (or reused) object.
+
+num_urbs is already available in a local variable; use it.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/usb/usbip/stub_rx.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/usbip/stub_rx.c b/drivers/usb/usbip/stub_rx.c
+index ff2bc1137..da8e0f368 100644
+--- a/drivers/usb/usbip/stub_rx.c
++++ b/drivers/usb/usbip/stub_rx.c
+@@ -629,8 +629,13 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	if (usbip_recv_iso(ud, priv->urbs[0]) < 0)
+ 		return;
+ 
+-	/* urb is now ready to submit */
+-	for (i = 0; i < priv->num_urbs; i++) {
++	/*
++	 * urb is now ready to submit. Once the last URB was submitted (or
++	 * completed by hand below), stub_complete() and the tx thread may
++	 * send the reply and free priv at any time, so the loop must not
++	 * read priv->num_urbs again.
++	 */
++	for (i = 0; i < num_urbs; i++) {
+ 		if (!is_tweaked) {
+ 			ret = usb_submit_urb(priv->urbs[i], GFP_KERNEL);
+ 

@@ -29,6 +29,22 @@
 | [6. Custom VPN ProxyVM uplink forwarding (`#11320`)](#6-upstream-netvm-packet-injection-into-proxyvm-tunnels-h12-04) | User-created ProxyVM tunnels (`sys-vpn`, not default `sys-firewall`/`sys-net`) | Do **not** deploy `iifgroup != 2` (breaks group-0 containers). Live-verified narrow `iifgroup 1` fix: [`11320-qubes-core-agent-linux-nft-uplink-forward-{main,r43}.patch`](../patches/verified/core-python/README.md) ([Trace 28](../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt)). |
 | [0B–0F & 15. Retracted QSB chains, local `%qubes` notes, & optional CPU boot flags](#0b-retracted-qemu-stubdomain-stage-qstub-01--03) | Historical retracted claims (`0B`–`0E`), hardened non-default `%qubes` setups (`0F`), or optional CPU flags (`15`) | Do **not** change production Xen/GRUB/VM settings for unproven models; standalone `-Werror` source fixes for underlying defects live in [`patches/verified/`](../patches/verified/README.md). |
 
+### C. Post-saturation checks — lab-verified or by construction, **not** live-verified
+
+None of these workarounds was tested on a live Qubes OS 4.3.2 system. The column on the right says exactly what each one rests on.
+
+| Section | Applies to you if | Self-check and workaround (with what it rests on) |
+|---|---|---|
+| [18.1 HVM qubes and the Xen IO-APIC crash](#181-hvm-qubes-and-the-xen-io-apic-crash) | You run HVM qubes (by default `sys-net` and `sys-usb`; also Windows and other HVM qubes) | List your HVM qubes. No run-time workaround for PCI or Windows qubes; other Linux HVM qubes can be switched to PVH (by construction). Fix: [Advisory 45](02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md). |
+| [18.2 A qube hiding its window title](#182-a-qube-hiding-its-window-title) | Any GUI qube whose `gui-override-redirect` is not `disabled` (the default) | `qvm-features <qube> gui-override-redirect disabled` — lab-verified on the unpatched binary in `Xvfb` (0 of 30 attempts); the bug itself was shown live ([Trace 39](../traces/39-live-gui-p401-p402-icccm-titlebar-and-workarea.txt)). Breaks menus and tooltips in that qube. Fix: [Advisory 47](02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md). |
+| [18.3 Optional emulated devices of HVM qubes](#183-optional-emulated-devices-of-hvm-qubes) | HVM qubes with `audio-model`, `stubdom-qrexec`, `video-model=cirrus`, or a CD/ISO attached | Keep optional devices off for untrusted HVM qubes (by construction). Fix: [Advisory 46](02-outside-threat-model-worth-fixing/46-MEDIUM-qemu-902-stubdom-stdvga-cve-ide-uas-xhci-and-scsi-hardening.md). |
+| [18.4 DNS flows after a VPN or DNS change](#184-dns-flows-after-a-vpn-or-dns-change) | You run a VPN qube, or the DNS servers of a NetVM change | Flush the DNS connection-tracking entries after the change (verified in Linux network namespaces only). Do **not** make `qubes-nmhook` react to `down` or `dns-change`. Fix: [Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md). |
+| [18.5 IPv6-off rules inside qubes](#185-ipv6-off-rules-inside-qubes) | Any qube with IPv6 turned off (the default) | Read-only check; no action recommended. |
+| [18.6 Preloaded disposables are on by default on new installs](#186-preloaded-disposables-are-on-by-default-on-new-installs) | Fresh R4.3 installs with about 15 GB of RAM or more | Use the live-verified procedure in [section 10](#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids). |
+| [18.7 USB detach reporting success after a failure](#187-usb-detach-reporting-success-after-a-failure) | Qubes that use `qvm-usb` | Read-only check; no action needed. |
+| [18.8 Whonix gateway settings](#188-whonix-gateway-settings) | You use `sys-whonix` | Keep the `security-misc` IPv6 settings; enable only the `onion-grater` example profiles you need. |
+
+
 Where a command must run is always stated: **dom0**, or the name of a qube.
 
 ---
@@ -953,3 +969,149 @@ Two notes on spelling:
    - **Workaround:** Before enabling `pam_exec.so ... yk-auth` in `/etc/pam.d/`, ensure `yk-secret-key.hex` contains a valid 40-hex-character secret and `chmod 600 /etc/qubes/yk-keys/*`.
 4. **Opt-in Qubes Windows Tools `OpenURL` / `OpenInVM` & local `SYSTEM` pipe ([Advisory 40](02-outside-threat-model-worth-fixing/40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md)):**
    - **Workaround (in `dom0`):** Treat each Windows qube as a single trust domain and set `qubes.OpenURL * @anyvm <windows-vm> deny` / `qubes.OpenInVM * @anyvm <windows-vm> ask` in `/etc/qubes/policy.d/30-user.policy` until [`s7-windows-tools-pvdrivers/`](../patches/verified/saturation/s7-windows-tools-pvdrivers/) is installed.
+
+---
+
+## 18. Post-saturation self-checks (December 2026)
+
+**What this section covers.** Checks and workarounds for the six post-saturation advisories ([45](02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md)–[50](02-outside-threat-model-worth-fixing/50-LOW-linux-utils-utf8-unpacker-qrexec-u2f-split-gpg2-and-rpm-oxide.md)). None of these issues is a Qubes Security Bulletin, and none of the workarounds below was tested on a live Qubes system; each subsection says what it rests on. Review record: [post-saturation verification ledger](../verification/verified-patches/post-saturation/README.md).
+
+### 18.1 HVM qubes and the Xen IO-APIC crash
+
+A compromised HVM qube can crash the whole computer through a bug in Xen's emulated IO-APIC (shown in an isolated nested Xen 4.19.6 test machine, [Advisory 45](02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md)). PVH qubes cannot reach it.
+
+**Am I affected?** (dom0, read-only)
+
+```bash
+xl info | grep -E '^xen_(version|major|minor|extra)'
+for vm in $(qvm-ls --raw-list | grep -vx dom0); do
+  [ "$(qvm-prefs "$vm" virt_mode 2>/dev/null)" = hvm ] && echo "HVM: $vm"
+done
+```
+
+Every listed qube can reach the bug if its kernel is compromised.
+
+**Workaround.** Qubes with PCI devices (`sys-net`, `sys-usb`) and Windows qubes must stay HVM; there is no run-time workaround for them. A Linux HVM qube without PCI devices that boots a Qubes-provided kernel can be switched to PVH, which has no emulated IO-APIC (by construction, not tested as a mitigation):
+
+```bash
+qvm-prefs <qube> virt_mode pvh     # then restart the qube
+```
+
+**Verify.** `qvm-prefs <qube> virt_mode` prints `pvh`. For the hypervisor fix itself there is no safe end-user test; check that the installed `xen-hypervisor` version is the one that ships the fix.
+
+### 18.2 A qube hiding its window title
+
+A compromised qube can hide the Xfwm4 title bar that shows `[qube-name]` and cover the whole screen; the 2-pixel border in its own colour stays visible ([Advisory 47](02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md), live demonstration in [Trace 39](../traces/39-live-gui-p401-p402-icccm-titlebar-and-workarea.txt)).
+
+**Am I affected?** (dom0, read-only)
+
+```bash
+rpm -q qubes-gui-daemon
+for vm in $(qvm-ls --raw-list | grep -vx dom0); do
+  printf '%s: %s\n' "$vm" "$(qvm-features "$vm" gui-override-redirect 2>/dev/null || echo 'allowed (default)')"
+done
+```
+
+A qube is exposed unless its line says `disabled`.
+
+**Workaround** (dom0; restart the qube afterwards; its menus and tooltips become normal framed windows):
+
+```bash
+qvm-features <qube> gui-override-redirect disabled
+```
+
+Lab check on the unpatched `qubes-guid` in `Xvfb`: 0 of 30 attempts reached the bad state with this setting; the other attack sequences need popup mode, which this setting never grants.
+
+**Verify.** `qvm-features <qube> gui-override-redirect` prints `disabled`. To undo after updating `qubes-gui-daemon`: `qvm-features --unset <qube> gui-override-redirect`.
+
+### 18.3 Optional emulated devices of HVM qubes
+
+Each HVM qube's QEMU 9.0.2 runs in its own stubdomain; the fixed bugs stay inside that stubdomain ([Advisory 46](02-outside-threat-model-worth-fixing/46-MEDIUM-qemu-902-stubdom-stdvga-cve-ide-uas-xhci-and-scsi-hardening.md)). The default VGA, IDE disk and USB tablet devices are always present; the ones below are optional.
+
+**Am I affected?** (dom0, read-only)
+
+```bash
+rpm -q xen-hvm-stubdom-linux xen-hvm-stubdom-linux-full
+for vm in $(qvm-ls --raw-list | grep -vx dom0); do
+  [ "$(qvm-prefs "$vm" virt_mode 2>/dev/null)" = hvm ] || continue
+  printf '%s: audio-model=%s stubdom-qrexec=%s video-model=%s\n' "$vm" \
+    "$(qvm-features "$vm" audio-model 2>/dev/null)" \
+    "$(qvm-features "$vm" stubdom-qrexec 2>/dev/null)" \
+    "$(qvm-features "$vm" video-model 2>/dev/null)"
+done
+```
+
+**Workaround (by construction).** For untrusted HVM qubes: leave `video-model` unset (no `cirrus`), set `audio-model` only where audio is needed (it adds the HDA sound card and the xHCI USB controller), and do not attach CD/ISO images. A device that is not created cannot be attacked.
+
+**Verify.** The loop above prints empty values for the features you removed.
+
+### 18.4 DNS flows after a VPN or DNS change
+
+When a NetVM's DNS servers change, Qubes replaces its DNS redirect rules, but a client that keeps one UDP socket or one TCP connection to port 53 can keep reaching the old resolver ([Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)). Clients that open a new socket per query are not affected. This was shown in Linux network namespaces with the real Qubes scripts and rules, not on a live Qubes system, and no leak across a boundary was demonstrated.
+
+**Am I affected?** (in the NetVM or VPN qube, read-only)
+
+```bash
+sudo conntrack -L -p udp --dport 53 2>/dev/null | grep -E 'dst=10\.139\.1\.[12]'
+sudo conntrack -L -p tcp --dport 53 2>/dev/null | grep -E 'dst=10\.139\.1\.[12]'
+```
+
+Entries whose reply side comes from your old DNS server after the change are stale.
+
+**Workaround** (in the NetVM or VPN qube, right after the VPN connects or disconnects or the DNS servers change):
+
+```bash
+sudo /usr/lib/qubes/qubes-setup-dnat-to-ns || true
+for ns in 10.139.1.1 10.139.1.2; do
+  sudo conntrack -D -f ipv4 -p udp --dport 53 -d "$ns" 2>/dev/null || true
+  sudo conntrack -D -f ipv4 -p tcp --dport 53 -d "$ns" 2>/dev/null || true
+done
+```
+
+**Do not** edit `qubes-nmhook` to also react to the NetworkManager events `down`, `reapply` or `dns-change`: in a namespace replay that change made DNS go to the ISP's resolver when a WireGuard tunnel dropped, where unmodified Qubes gave no answer.
+
+**Verify.** Run the "Am I affected?" commands again: no entry should have the old resolver on its reply side.
+
+### 18.5 IPv6-off rules inside qubes
+
+Because of a stale name check, qubes with IPv6 turned off load the normal IPv6 rules instead of the stricter "IPv6 disabled" set. The effect is small: IPv6 forwarding stays off and downstream qubes' IPv6 packets are dropped anyway ([Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)).
+
+**Am I affected?** (in any qube, read-only)
+
+```bash
+sudo nft list tables | grep '^table ip6'
+```
+
+Only `table ip6 qubes` and no `table ip6 qbs-filter` means the IPv6-off rules are not in use.
+
+**Workaround.** None recommended. Loading the IPv6-off file by hand would also block IPv6 inside a VPN tunnel the qube runs itself, and the fix is in the package. If you use the IPv6 kill-switch line from a forum VPN guide (`nft add rule ip6 qubes custom-forward …`), keep it: the fixed package keeps that chain.
+
+### 18.6 Preloaded disposables are on by default on new installs
+
+The installer pre-selects disposable preloading on machines with about 15 GB of RAM or more (`preload-dispvm-max` 1, or 2 from 32 GB); this was read from the installer and Salt sources, not from a live dom0. While a disposable is waiting, tightening its template's firewall or tags does not reach it ([Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)).
+
+**Check** (dom0): `qvm-features dom0 preload-dispvm-max`. **Workaround and verification:** the live-verified procedure in [section 10](#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids).
+
+### 18.7 USB detach reporting success after a failure
+
+In `qubes.USBDetach` and `usb-import`, a shell construct makes a failed lookup exit with status 0, so detaching a missing port reports success ([Advisory 50](02-outside-threat-model-worth-fixing/50-LOW-linux-utils-utf8-unpacker-qrexec-u2f-split-gpg2-and-rpm-oxide.md)). No security impact was demonstrated.
+
+**Check** (in a qube that uses USB pass-through, read-only):
+
+```bash
+grep -n 'if ! port_status=' /etc/qubes-rpc/qubes.USBDetach /usr/lib/qubes/usb-import 2>/dev/null
+```
+
+Any output means the bug is present. **Workaround:** none needed; after a detach, confirm with `qvm-usb list` in dom0 that the device is really gone.
+
+### 18.8 Whonix gateway settings
+
+The Whonix hardening in [Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md) matters mainly for non-default modes and example profiles.
+
+**Check** (in `sys-whonix`, read-only; expected output `0` for both):
+
+```bash
+sysctl net.ipv6.conf.all.accept_ra net.ipv6.conf.all.accept_redirects
+```
+
+**Workaround.** Keep these `security-misc` defaults; enable only the `onion-grater` example profiles (`/usr/share/doc/onion-grater-merger/examples/`) that you really need.

@@ -1,0 +1,156 @@
+From ef4ba0dc3d20c352f7e8790057a737c0d249fa63 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:48:48 +0000
+Subject: [PATCH 14/18] hw/dma/i8257, hw/rtc/mc146818rtc, hw/pci: zero verify
+ DMA reads and fix RTC/PCI bounds
+
+Backport four upstream QEMU core PC/PCI fixes to QEMU 9.0.2:
+- 03071f99a3e1 (GitLab #3487): zero destination buffer in
+  i8257_dma_read_memory() during verify mode to prevent leaking uninitialized
+  host stack/heap memory to the guest via ISA DMA devices (fdc/sb16/cs4231a).
+- 4b6c088c88cc: avoid uint64_t overflow in mc146818rtc get_guest_rtc_ns().
+- c7209c567181 (GitLab #3334): replace assert(len <= 4) with bounds checks
+  in pci_host_config_{read,write}_common().
+- 42e2a7a0ab23: fix operator precedence in msix_pba_mmio_read() vector_end.
+
+Upstream: 03071f99a3e1549b3acc9b9534961632df016f76
+Upstream: 4b6c088c88ccc9e7cafc72759c99742b3993f9f7
+Upstream: c7209c56718107fefd5deae140a450954d31ff2b
+Upstream: 42e2a7a0ab23784e44fcb18369e06067abc89305
+Original-author: Peter Maydell <peter.maydell@linaro.org>
+Original-author: Jinjie Ruan <ruanjinjie@huawei.com>
+Original-author: Aditya Gupta <adityag@linux.ibm.com>
+Original-author: Nicholas Piggin <npiggin@gmail.com>
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/dma/i8257.c       |  1 +
+ hw/pci/msix.c        |  2 +-
+ hw/pci/pci_host.c    | 12 ++++++++++--
+ hw/rtc/mc146818rtc.c | 19 +++++++------------
+ 4 files changed, 19 insertions(+), 15 deletions(-)
+
+diff --git a/hw/dma/i8257.c b/hw/dma/i8257.c
+index 24a54ca..f299899 100644
+--- a/hw/dma/i8257.c
++++ b/hw/dma/i8257.c
+@@ -406,6 +406,7 @@ static int i8257_dma_read_memory(IsaDma *obj, int nchan, void *buf, int pos,
+     hwaddr addr = ((r->pageh & 0x7f) << 24) | (r->page << 16) | r->now[ADDR];
+ 
+     if (i8257_is_verify_transfer(r)) {
++        memset(buf, 0, len);
+         return len;
+     }
+ 
+diff --git a/hw/pci/msix.c b/hw/pci/msix.c
+index 487e498..cc6e79e 100644
+--- a/hw/pci/msix.c
++++ b/hw/pci/msix.c
+@@ -250,7 +250,7 @@ static uint64_t msix_pba_mmio_read(void *opaque, hwaddr addr,
+     PCIDevice *dev = opaque;
+     if (dev->msix_vector_poll_notifier) {
+         unsigned vector_start = addr * 8;
+-        unsigned vector_end = MIN(addr + size * 8, dev->msix_entries_nr);
++        unsigned vector_end = MIN((addr + size) * 8, dev->msix_entries_nr);
+         dev->msix_vector_poll_notifier(dev, vector_start, vector_end);
+     }
+ 
+diff --git a/hw/pci/pci_host.c b/hw/pci/pci_host.c
+index dfe6fe6..e17893b 100644
+--- a/hw/pci/pci_host.c
++++ b/hw/pci/pci_host.c
+@@ -81,7 +81,11 @@ void pci_host_config_write_common(PCIDevice *pci_dev, uint32_t addr,
+         return;
+     }
+ 
+-    assert(len <= 4);
++    if (len > 4) {
++        PCI_DPRINTF("%s: invalid length access: addr " HWADDR_FMT_plx
++                    " len %d val %"PRIx32"\n", __func__, addr, len, val);
++        return;
++    }
+     /* non-zero functions are only exposed when function 0 is present,
+      * allowing direct removal of unexposed functions.
+      */
+@@ -106,7 +110,11 @@ uint32_t pci_host_config_read_common(PCIDevice *pci_dev, uint32_t addr,
+         return ~0x0;
+     }
+ 
+-    assert(len <= 4);
++    if (len > 4) {
++        PCI_DPRINTF("%s: invalid length access: addr " HWADDR_FMT_plx
++                    " len %d\n", __func__, addr, len);
++        return ~0x0;
++    }
+     /* non-zero functions are only exposed when function 0 is present,
+      * allowing direct removal of unexposed functions.
+      */
+diff --git a/hw/rtc/mc146818rtc.c b/hw/rtc/mc146818rtc.c
+index f4c1869..c495c14 100644
+--- a/hw/rtc/mc146818rtc.c
++++ b/hw/rtc/mc146818rtc.c
+@@ -83,12 +83,9 @@ static inline bool rtc_running(MC146818RtcState *s)
+             (s->cmos_data[RTC_REG_A] & 0x70) <= 0x20);
+ }
+ 
+-static uint64_t get_guest_rtc_ns(MC146818RtcState *s)
++static uint64_t get_rtc_ns_since_last_update(MC146818RtcState *s)
+ {
+-    uint64_t guest_clock = qemu_clock_get_ns(rtc_clock);
+-
+-    return s->base_rtc * NANOSECONDS_PER_SECOND +
+-        guest_clock - s->last_update + s->offset;
++    return qemu_clock_get_ns(rtc_clock) - s->last_update + s->offset;
+ }
+ 
+ static void rtc_coalesced_timer_update(MC146818RtcState *s)
+@@ -271,7 +268,7 @@ static void check_update_timer(MC146818RtcState *s)
+         return;
+     }
+ 
+-    guest_nsec = get_guest_rtc_ns(s) % NANOSECONDS_PER_SECOND;
++    guest_nsec = get_rtc_ns_since_last_update(s) % NANOSECONDS_PER_SECOND;
+     next_update_time = qemu_clock_get_ns(rtc_clock)
+         + NANOSECONDS_PER_SECOND - guest_nsec;
+ 
+@@ -524,7 +521,7 @@ static void cmos_ioport_write(void *opaque, hwaddr addr,
+                 /* if disabling set mode, update the time */
+                 if ((s->cmos_data[RTC_REG_B] & REG_B_SET) &&
+                     (s->cmos_data[RTC_REG_A] & 0x70) <= 0x20) {
+-                    s->offset = get_guest_rtc_ns(s) % NANOSECONDS_PER_SECOND;
++                    s->offset = get_rtc_ns_since_last_update(s) % NANOSECONDS_PER_SECOND;
+                     rtc_set_time(s);
+                 }
+             }
+@@ -637,10 +634,8 @@ static void rtc_update_time(MC146818RtcState *s)
+ {
+     struct tm ret;
+     time_t guest_sec;
+-    int64_t guest_nsec;
+ 
+-    guest_nsec = get_guest_rtc_ns(s);
+-    guest_sec = guest_nsec / NANOSECONDS_PER_SECOND;
++    guest_sec = s->base_rtc + get_rtc_ns_since_last_update(s) / NANOSECONDS_PER_SECOND;
+     gmtime_r(&guest_sec, &ret);
+ 
+     /* Is SET flag of Register B disabled? */
+@@ -651,7 +646,7 @@ static void rtc_update_time(MC146818RtcState *s)
+ 
+ static int update_in_progress(MC146818RtcState *s)
+ {
+-    int64_t guest_nsec;
++    uint64_t guest_nsec;
+ 
+     if (!rtc_running(s)) {
+         return 0;
+@@ -666,7 +661,7 @@ static int update_in_progress(MC146818RtcState *s)
+         }
+     }
+ 
+-    guest_nsec = get_guest_rtc_ns(s);
++    guest_nsec = get_rtc_ns_since_last_update(s);
+     /* UIP bit will be set at last 244us of every second. */
+     if ((guest_nsec % NANOSECONDS_PER_SECOND) >=
+         (NANOSECONDS_PER_SECOND - UIP_HOLD_LENGTH)) {
+-- 
+2.43.0
+

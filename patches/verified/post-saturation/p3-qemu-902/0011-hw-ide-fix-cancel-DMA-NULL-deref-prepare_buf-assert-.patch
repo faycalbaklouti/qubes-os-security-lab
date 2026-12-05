@@ -1,0 +1,208 @@
+From 55df2d13f33e1bff76faa8a84e21529b352601d8 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:47:30 +0000
+Subject: [PATCH 11/18] hw/ide: fix cancel DMA NULL deref, prepare_buf assert,
+ PIO retry assert, migration OOB, and ATAPI high LBA abort
+
+Backport five upstream QEMU IDE/ATAPI fixes to QEMU 9.0.2:
+- 9b899ddb2706 (GitLab #905/#4052): drain both non-NULL IDE drives on the
+  bus in ide_cancel_dma_sync() to prevent NULL dereference in blk_drain(NULL)
+  when an empty drive cancels DMA in flight on the adjacent drive.
+- 443e02410695 (GitLab #2777): handle negative prepare_buf() return via
+  ide_dma_error() instead of aborting on assert(prep_size >= 0).
+- 59c1d3113668: call ide_set_retry(s) at entry to ide_sector_read().
+- 1332990194b5 (GitLab #4179/#3738): validate cur_io_buffer_offset and
+  cur_io_buffer_len against io_buffer_total_len in ide_drive_pio_post_load().
+- f2a3eb6bcf80: pass ATAPI LBA as uint32_t, widen IDEState.lba to int64_t,
+  and avoid 32-bit wrap in cmd_read()/cmd_read_cd() range checks to prevent
+  guest-triggerable abort on CD-ROM reads at LBA >= 2^31.
+
+Upstream: 9b899ddb2706150ee1e5d0150a11bb021377ecb8
+Upstream: 443e02410695b35a27fad18217424b6370358be7
+Upstream: 59c1d31136688415e5d682a87942292dbb3caaeb
+Upstream: 1332990194b53f5ca6a4fe7ac93cf4ad6eecfa9c
+Upstream: f2a3eb6bcf80f0c02635be67177ed10547d16f30
+Original-author: Thomas Huth <thuth@redhat.com>
+Original-author: Artem Nasonov <anasonov@astralinux.ru>
+Original-author: Kevin Wolf <kwolf@redhat.com>
+Original-author: Denis V. Lunev <den@openvz.org>
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/ide/atapi.c           | 22 +++++++++++-----------
+ hw/ide/core.c            | 21 ++++++++++++++++++---
+ hw/ide/trace-events      |  8 ++++----
+ include/hw/ide/ide-dev.h |  2 +-
+ 4 files changed, 34 insertions(+), 19 deletions(-)
+
+diff --git a/hw/ide/atapi.c b/hw/ide/atapi.c
+index 73ec373..90a6512 100644
+--- a/hw/ide/atapi.c
++++ b/hw/ide/atapi.c
+@@ -46,7 +46,7 @@ static void padstr8(uint8_t *buf, int buf_size, const char *src)
+     }
+ }
+ 
+-static void lba_to_msf(uint8_t *buf, int lba)
++static void lba_to_msf(uint8_t *buf, int64_t lba)
+ {
+     lba += 150;
+     buf[0] = (lba / 75) / 60;
+@@ -70,7 +70,7 @@ static inline int media_is_cd(IDEState *s)
+     return (media_present(s) && s->nb_sectors <= CD_MAX_SECTORS);
+ }
+ 
+-static void cd_data_to_raw(uint8_t *buf, int lba)
++static void cd_data_to_raw(uint8_t *buf, int64_t lba)
+ {
+     /* sync bytes */
+     buf[0] = 0x00;
+@@ -320,10 +320,10 @@ static void ide_atapi_cmd_reply(IDEState *s, int size, int max_size)
+ }
+ 
+ /* start a CD-ROM read command */
+-static void ide_atapi_cmd_read_pio(IDEState *s, int lba, int nb_sectors,
+-                                   int sector_size)
++static void ide_atapi_cmd_read_pio(IDEState *s, uint32_t lba,
++                                   int nb_sectors, int sector_size)
+ {
+-    assert(0 <= lba && lba < (s->nb_sectors >> 2));
++    assert(lba < (s->nb_sectors >> 2));
+ 
+     s->lba = lba;
+     s->packet_transfer_size = nb_sectors * sector_size;
+@@ -420,10 +420,10 @@ eot:
+ 
+ /* start a CD-ROM read command with DMA */
+ /* XXX: test if DMA is available */
+-static void ide_atapi_cmd_read_dma(IDEState *s, int lba, int nb_sectors,
+-                                   int sector_size)
++static void ide_atapi_cmd_read_dma(IDEState *s, uint32_t lba,
++                                   int nb_sectors, int sector_size)
+ {
+-    assert(0 <= lba && lba < (s->nb_sectors >> 2));
++    assert(lba < (s->nb_sectors >> 2));
+ 
+     s->lba = lba;
+     s->packet_transfer_size = nb_sectors * sector_size;
+@@ -438,7 +438,7 @@ static void ide_atapi_cmd_read_dma(IDEState *s, int lba, int nb_sectors,
+     ide_start_dma(s, ide_atapi_cmd_read_dma_cb);
+ }
+ 
+-static void ide_atapi_cmd_read(IDEState *s, int lba, int nb_sectors,
++static void ide_atapi_cmd_read(IDEState *s, uint32_t lba, int nb_sectors,
+                                int sector_size)
+ {
+     trace_ide_atapi_cmd_read(s, s->atapi_dma ? "dma" : "pio",
+@@ -994,7 +994,7 @@ static void cmd_read(IDEState *s, uint8_t* buf)
+     }
+ 
+     lba = ldl_be_p(buf + 2);
+-    if (lba >= total_sectors || lba + nb_sectors - 1 >= total_sectors) {
++    if (lba >= total_sectors || nb_sectors > total_sectors - lba) {
+         ide_atapi_cmd_error(s, ILLEGAL_REQUEST, ASC_LOGICAL_BLOCK_OOR);
+         return;
+     }
+@@ -1016,7 +1016,7 @@ static void cmd_read_cd(IDEState *s, uint8_t* buf)
+     }
+ 
+     lba = ldl_be_p(buf + 2);
+-    if (lba >= total_sectors || lba + nb_sectors - 1 >= total_sectors) {
++    if (lba >= total_sectors || nb_sectors > total_sectors - lba) {
+         ide_atapi_cmd_error(s, ILLEGAL_REQUEST, ASC_LOGICAL_BLOCK_OOR);
+         return;
+     }
+diff --git a/hw/ide/core.c b/hw/ide/core.c
+index 8b3796b..487d5fe 100644
+--- a/hw/ide/core.c
++++ b/hw/ide/core.c
+@@ -754,7 +754,11 @@ void ide_cancel_dma_sync(IDEState *s)
+      */
+     if (s->bus->dma->aiocb) {
+         trace_ide_cancel_dma_sync_remaining();
+-        blk_drain(s->blk);
++        for (int i = 0; i < 2; i++) {
++            if (s->bus->ifs[i].blk) {
++                blk_drain(s->bus->ifs[i].blk);
++            }
++        }
+         assert(s->bus->dma->aiocb == NULL);
+     }
+ }
+@@ -799,6 +803,7 @@ static void ide_sector_read(IDEState *s)
+     s->error = 0; /* not needed by IDE spec, but needed by Windows */
+     sector_num = ide_get_sector(s);
+     n = s->nsector;
++    ide_set_retry(s);
+ 
+     if (n == 0) {
+         ide_transfer_stop(s);
+@@ -930,8 +935,12 @@ static void ide_dma_cb(void *opaque, int ret)
+     s->io_buffer_index = 0;
+     s->io_buffer_size = n * 512;
+     prep_size = s->bus->dma->ops->prepare_buf(s->bus->dma, s->io_buffer_size);
+-    /* prepare_buf() must succeed and respect the limit */
+-    assert(prep_size >= 0 && prep_size <= n * 512);
++    if (prep_size < 0) {
++        ide_dma_error(s);
++        return;
++    }
++    /* If prepare_buf() succeeds, it must respect the limit. */
++    assert(prep_size <= n * 512);
+ 
+     /*
+      * Now prep_size stores the number of bytes in the sglist, and
+@@ -2859,6 +2868,12 @@ static int ide_drive_pio_post_load(void *opaque, int version_id)
+     if (s->end_transfer_fn_idx >= ARRAY_SIZE(transfer_end_table)) {
+         return -EINVAL;
+     }
++    if (s->cur_io_buffer_offset < 0 || s->cur_io_buffer_len < 0 ||
++        s->cur_io_buffer_offset > s->io_buffer_total_len ||
++        s->cur_io_buffer_len >
++            s->io_buffer_total_len - s->cur_io_buffer_offset) {
++        return -EINVAL;
++    }
+     s->end_transfer_func = transfer_end_table[s->end_transfer_fn_idx];
+     s->data_ptr = s->io_buffer + s->cur_io_buffer_offset;
+     s->data_end = s->data_ptr + s->cur_io_buffer_len;
+diff --git a/hw/ide/trace-events b/hw/ide/trace-events
+index 57042ca..b38ac7a 100644
+--- a/hw/ide/trace-events
++++ b/hw/ide/trace-events
+@@ -48,17 +48,17 @@ bmdma_write_via(uint64_t addr, uint64_t val) "bmdma: writeb 0x%"PRIx64" : 0x%02"
+ 
+ # atapi.c
+ cd_read_sector_sync(int lba) "lba=%d"
+-cd_read_sector_cb(int lba, int ret) "lba=%d ret=%d"
+-cd_read_sector(int lba) "lba=%d"
++cd_read_sector_cb(int64_t lba, int ret) "lba=%"PRId64" ret=%d"
++cd_read_sector(int64_t lba) "lba=%"PRId64
+ ide_atapi_cmd_error(void *s, int sense_key, int asc) "IDEState: %p; sense=0x%x asc=0x%x"
+ ide_atapi_cmd_reply_end(void *s, int tx_size, int elem_tx_size, int32_t index) "IDEState %p; reply: tx_size=%d elem_tx_size=%d index=%"PRId32
+ ide_atapi_cmd_reply_end_eot(void *s, int status) "IDEState: %p; end of transfer, status=0x%x"
+ ide_atapi_cmd_reply_end_bcl(void *s, int bcl) "IDEState: %p; byte_count_limit=%d"
+ ide_atapi_cmd_reply_end_new(void *s, int status) "IDEState: %p; new transfer started, status=0x%x"
+ ide_atapi_cmd_check_status(void *s) "IDEState: %p"
+-ide_atapi_cmd_read(void *s, const char *method, int lba, int nb_sectors) "IDEState: %p; read %s: LBA=%d nb_sectors=%d"
++ide_atapi_cmd_read(void *s, const char *method, uint32_t lba, int nb_sectors) "IDEState: %p; read %s: LBA=%"PRIu32" nb_sectors=%d"
+ ide_atapi_cmd(void *s, uint8_t cmd) "IDEState: %p; cmd: 0x%02x"
+-ide_atapi_cmd_read_dma_cb_aio(void *s, int lba, int n) "IDEState: %p; aio read: lba=%d n=%d"
++ide_atapi_cmd_read_dma_cb_aio(void *s, int64_t lba, int n) "IDEState: %p; aio read: lba=%"PRId64" n=%d"
+ # Warning: Verbose
+ ide_atapi_cmd_packet(void *s, uint16_t limit, const char *packet) "IDEState: %p; limit=0x%x packet: %s"
+ 
+diff --git a/include/hw/ide/ide-dev.h b/include/hw/ide/ide-dev.h
+index 9a0d71d..fbb53ea 100644
+--- a/include/hw/ide/ide-dev.h
++++ b/include/hw/ide/ide-dev.h
+@@ -101,7 +101,7 @@ struct IDEState {
+     int packet_transfer_size;
+     int elementary_transfer_size;
+     int32_t io_buffer_index;
+-    int lba;
++    int64_t lba;
+     int cd_sector_size;
+     int atapi_dma; /* true if dma is requested for the packet cmd */
+     BlockAcctCookie acct;
+-- 
+2.43.0
+

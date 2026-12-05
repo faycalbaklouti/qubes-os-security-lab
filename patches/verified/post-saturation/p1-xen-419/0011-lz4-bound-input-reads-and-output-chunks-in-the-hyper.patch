@@ -1,0 +1,266 @@
+From ce07ed6f63f4e3bf04f8af6ec72523358018b81c Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 00:44:20 +0000
+Subject: [PATCH 11/18] lz4: bound input reads and output chunks in the
+ hypervisor decoder
+
+The decoder used by Xen itself (and by MiniOS builds of libxenguest) is
+the "known output size" variant: lz4_uncompress() is told how many bytes
+to produce and trusts the stream to contain them.  It never looks at the
+size of the compressed chunk, although unlz4() knows it and passes it in
+via *src_len.  In addition, several bounds checks and frame-level
+accounting paths in lz4_uncompress(), lz4_decompress(), and unlz4() had
+edge-case defects:
+
+ - lz4_uncompress() read past the end of short chunks, formed out-of-
+   bounds pointers before validating length against (oend - op) or when
+   osize < COPYLENGTH, could wrap length on 32-bit platforms during long
+   0xFF extension runs, executed unguarded LZ4_SECURECOPY() when
+   (oend - op) <= COPYLENGTH, and returned 0 (mistaken for success by
+   lz4_decompress()) when failing at ip == source on a zero-byte chunk.
+ - lz4_decompress() passed size_t lengths to int parameters/returns
+   without checking against INT_MAX.
+ - unlz4() in __XEN__/__MINIOS__ builds did not zero out_len or stop
+   after the final chunk when out_len < uncomp_chunksize (allowing extra
+   chunks to overflow the output buffer), did not require each chunk to
+   consume its declared chunksize, and accepted truncated frames that
+   ended with out_len != 0 leaving trailing output unwritten.
+
+Bound all input reads against iend, perform all output and wild-copy
+bounds checks using safe distance arithmetic without pointer overflow
+or underflow, return -1 when failing at ip == source, validate *src_len
+and actual_dest_len against INT_MAX, and enforce exact single-pass
+chunk and total output length accounting in unlz4().
+
+Found with libFuzzer and adversarial boundary verification under
+ASan/UBSan/LSan.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/lz4/decompress.c | 71 ++++++++++++++++++++++++-------------
+ xen/common/unlz4.c          | 26 ++++++++++++--
+ xen/include/xen/lz4.h       |  3 +-
+ 3 files changed, 73 insertions(+), 27 deletions(-)
+
+diff --git a/xen/common/lz4/decompress.c b/xen/common/lz4/decompress.c
+index 110803a..7a77d08 100644
+--- a/xen/common/lz4/decompress.c
++++ b/xen/common/lz4/decompress.c
+@@ -47,9 +47,10 @@ static const int8_t dec64table[] = {0, 0, 0, -1, 0, 1, 2, 3};
+ #if defined(__XEN__) || defined(__MINIOS__)
+ 
+ static int __init lz4_uncompress(const unsigned char *source, unsigned char *dest,
+-				 int osize)
++				 size_t isize, int osize)
+ {
+ 	const BYTE *ip = (const BYTE *) source;
++	const BYTE *const iend = ip + isize;
+ 	const BYTE *ref;
+ 	BYTE *op = (BYTE *) dest;
+ 	BYTE * const oend = op + osize;
+@@ -60,20 +61,29 @@ static int __init lz4_uncompress(const unsigned char *source, unsigned char *des
+ 	while (1) {
+ 
+ 		/* get runlength */
++		if (unlikely(ip >= iend))
++			goto _output_error;
+ 		token = *ip++;
+ 		length = (token >> ML_BITS);
+ 		if (length == RUN_MASK) {
+ 			size_t len;
+ 
+-			len = *ip++;
+-			for (; len == 255; length += 255)
++			do {
++				if (unlikely(ip >= iend))
++					goto _output_error;
+ 				len = *ip++;
+-			length += len;
++				length += len;
++				if (unlikely(length > (size_t)(oend - op)))
++					goto _output_error;
++			} while (len == 255);
+ 		}
+ 
+ 		/* copy literals */
++		if (unlikely(length > (size_t)(oend - op) ||
++			     length > (size_t)(iend - ip)))
++			goto _output_error;
+ 		cpy = op + length;
+-		if (unlikely(cpy > oend - COPYLENGTH)) {
++		if (unlikely((size_t)(oend - cpy) < COPYLENGTH)) {
+ 			/*
+ 			 * Error: not enough place for another match
+ 			 * (min 4) + 5 literals
+@@ -81,11 +91,17 @@ static int __init lz4_uncompress(const unsigned char *source, unsigned char *des
+ 			if (cpy != oend)
+ 				goto _output_error;
+ 
+-			memcpy(op, ip, length);
++			if (length)
++				memcpy(op, ip, length);
+ 			ip += length;
+ 			break; /* EOF */
+ 		}
+-		if (unlikely((unsigned long)cpy < (unsigned long)op))
++		/*
++		 * Literals which are not the last ones are followed by a match
++		 * offset (2 bytes) and the final sequence (token + 5 literals).
++		 * This also covers the read-ahead of the wild copy below.
++		 */
++		if (unlikely((size_t)(iend - ip) - length < COPYLENGTH))
+ 			goto _output_error;
+ 		LZ4_WILDCOPY(ip, op, cpy);
+ 		ip -= (op - cpy);
+@@ -104,9 +120,16 @@ static int __init lz4_uncompress(const unsigned char *source, unsigned char *des
+ 		/* get matchlength */
+ 		length = token & ML_MASK;
+ 		if (length == ML_MASK) {
+-			for (; *ip == 255; length += 255)
+-				ip++;
+-			length += *ip++;
++			size_t len;
++
++			do {
++				if (unlikely(ip >= iend))
++					goto _output_error;
++				len = *ip++;
++				length += len;
++				if (unlikely(length > (size_t)(oend - op)))
++					goto _output_error;
++			} while (len == 255);
+ 		}
+ 
+ 		/* copy repeated sequence */
+@@ -129,20 +152,19 @@ static int __init lz4_uncompress(const unsigned char *source, unsigned char *des
+ 		} else {
+ 			LZ4_COPYSTEP(ref, op);
+ 		}
+-		cpy = op + length - (STEPSIZE - 4);
+-		if (cpy > (oend - COPYLENGTH)) {
+-
+-			/* Error: request to write beyond destination buffer */
+-			if (cpy > oend)
+-				goto _output_error;
++		if (unlikely(length > (size_t)(oend - op) + (STEPSIZE - 4)))
++			goto _output_error;
++		cpy = op + ((ptrdiff_t)length - (STEPSIZE - 4));
++		if ((size_t)(oend - cpy) < COPYLENGTH) {
+ #if LZ4_ARCH64
+-			if ((ref + COPYLENGTH) > oend)
++			if ((size_t)(oend - ref) < COPYLENGTH)
+ #else
+-			if ((ref + COPYLENGTH) > oend ||
+-					(op + COPYLENGTH) > oend)
++			if ((size_t)(oend - ref) < COPYLENGTH ||
++					(size_t)(oend - op) < COPYLENGTH)
+ #endif
+ 				goto _output_error;
+-			LZ4_SECURECOPY(ref, op, (oend - COPYLENGTH));
++			if ((size_t)(oend - op) > COPYLENGTH)
++				LZ4_SECURECOPY(ref, op, (oend - COPYLENGTH));
+ 			while (op < cpy)
+ 				*op++ = *ref++;
+ 			op = cpy;
+@@ -154,8 +176,6 @@ static int __init lz4_uncompress(const unsigned char *source, unsigned char *des
+ 				goto _output_error;
+ 			continue;
+ 		}
+-		if (unlikely((unsigned long)cpy < (unsigned long)op - (STEPSIZE - 4)))
+-			goto _output_error;
+ 		LZ4_SECURECOPY(ref, op, cpy);
+ 		op = cpy; /* correction */
+ 	}
+@@ -164,7 +184,7 @@ static int __init lz4_uncompress(const unsigned char *source, unsigned char *des
+ 
+ 	/* write overflow error detected */
+ _output_error:
+-	return (int) (-(ip - source));
++	return ip > source ? -(int)(ip - source) : -1;
+ }
+ 
+ #else /* defined(__XEN__) || defined(__MINIOS__) */
+@@ -312,7 +332,10 @@ int __init lz4_decompress(const unsigned char *src, size_t *src_len,
+ 	int ret = -1;
+ 	int input_len = 0;
+ 
+-	input_len = lz4_uncompress(src, dest, actual_dest_len);
++	if (*src_len > INT_MAX || actual_dest_len > INT_MAX)
++		goto exit_0;
++
++	input_len = lz4_uncompress(src, dest, *src_len, actual_dest_len);
+ 	if (input_len < 0)
+ 		goto exit_0;
+ 	*src_len = input_len;
+diff --git a/xen/common/unlz4.c b/xen/common/unlz4.c
+index 44cf787..27f4772 100644
+--- a/xen/common/unlz4.c
++++ b/xen/common/unlz4.c
+@@ -37,6 +37,7 @@ int __init unlz4(unsigned char *input, unsigned int in_len,
+ 	int size = 0;
+ #if defined(__XEN__) || defined(__MINIOS__)
+ 	size_t out_len = ~0UL;
++	int last_chunk = 0;
+ #endif
+ 	size_t dest_len;
+ 
+@@ -149,12 +150,27 @@ int __init unlz4(unsigned char *input, unsigned int in_len,
+ 			goto exit_2;
+ 		}
+ #if defined(__XEN__) || defined(__MINIOS__)
++		if (last_chunk) {
++			error("data corrupted");
++			goto exit_2;
++		}
+ 		if (out_len >= uncomp_chunksize) {
+ 			dest_len = uncomp_chunksize;
+ 			out_len -= dest_len;
+-		} else
++			if (!fill && out_len == 0)
++				last_chunk = 1;
++		} else {
+ 			dest_len = out_len;
+-		ret = lz4_decompress(inp, &chunksize, outp, dest_len);
++			out_len = 0;
++			last_chunk = 1;
++		}
++		{
++			size_t in_chunk = chunksize;
++
++			ret = lz4_decompress(inp, &chunksize, outp, dest_len);
++			if (!ret && chunksize != in_chunk)
++				ret = -1;
++		}
+ #else
+ 		dest_len = uncomp_chunksize;
+ 		ret = lz4_decompress_unknownoutputsize(inp, chunksize, outp,
+@@ -183,6 +199,12 @@ int __init unlz4(unsigned char *input, unsigned int in_len,
+ 		}
+ 	}
+ 
++#if defined(__XEN__) || defined(__MINIOS__)
++	if (!fill && out_len != 0) {
++		error("data corrupted");
++		goto exit_2;
++	}
++#endif
+ 	ret = 0;
+ exit_2:
+ 	if (!input)
+diff --git a/xen/include/xen/lz4.h b/xen/include/xen/lz4.h
+index fa20520..fb24e2c 100644
+--- a/xen/include/xen/lz4.h
++++ b/xen/include/xen/lz4.h
+@@ -60,7 +60,8 @@ int lz4hc_compress(const unsigned char *src, size_t src_len,
+ /*
+  * lz4_decompress()
+  *	src     : source address of the compressed data
+- *	src_len : is the input size, whcih is returned after decompress done
++ *	src_len : in: number of input bytes available, never read beyond;
++ *		  out: number of input bytes consumed
+  *	dest	: output buffer address of the decompressed data
+  *	actual_dest_len: is the size of uncompressed data, supposing it's known
+  *	return  : Success if return 0
+-- 
+2.43.0
+

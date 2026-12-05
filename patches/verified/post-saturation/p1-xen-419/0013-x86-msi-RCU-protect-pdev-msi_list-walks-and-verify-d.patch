@@ -1,0 +1,165 @@
+From 9593050bbb3a52857165a7f36672de215a0f8a74 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 03:01:10 +0000
+Subject: [PATCH 13/18] x86/msi: RCU-protect pdev->msi_list walks and verify
+ desc->msi_desc in msixtbl_write()
+
+msixtbl_addr_to_desc() walks entry->pdev->msi_list while holding only
+rcu_read_lock(&msixtbl_rcu_lock), without pcidevs_lock or d->event_lock.
+Meanwhile msi_free_irq() unlinks and frees struct msi_desc using non-RCU
+list_del() (which poisons entry->list.next) followed immediately by
+xfree(entry).  A concurrent MSI-X table MMIO access racing with MSI-X
+teardown (e.g. a passthrough guest clearing MSI-X enable while another
+vCPU accesses the MSI-X table page) can dereference LIST_POISON1 or
+freed memory in hypervisor context.
+
+In addition, msixtbl_write() reads msi_desc->irq outside desc->lock and
+after taking desc->lock checks only !desc->msi_desc, relying on a
+debug-only ASSERT(msi_desc == desc->msi_desc).  If the IRQ is torn down
+and reused for another device in that window, release builds mask or
+unmask the wrong device's MSI-X vector while debug builds panic.
+
+Use RCU list primitives (list_add_tail_rcu(), list_del_rcu(),
+list_for_each_entry_rcu()) and call_rcu() deferred freeing for
+struct msi_desc on pdev->msi_list, use list_for_each_entry_rcu() in
+msixtbl_find_entry(), read msi_desc->irq once with read_atomic(), and
+replace the debug-only ASSERT with a runtime desc->msi_desc != msi_desc
+check in msixtbl_write().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/hvm/vmsi.c        | 21 +++++++++++++--------
+ xen/arch/x86/include/asm/msi.h |  2 ++
+ xen/arch/x86/msi.c             | 14 ++++++++++----
+ 3 files changed, 25 insertions(+), 12 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/vmsi.c b/xen/arch/x86/hvm/vmsi.c
+index e175b5e..01dd09c 100644
+--- a/xen/arch/x86/hvm/vmsi.c
++++ b/xen/arch/x86/hvm/vmsi.c
+@@ -190,7 +190,7 @@ static struct msixtbl_entry *msixtbl_find_entry(
+     struct msixtbl_entry *entry;
+     struct domain *d = v->domain;
+ 
+-    list_for_each_entry( entry, &d->arch.hvm.msixtbl_list, list )
++    list_for_each_entry_rcu( entry, &d->arch.hvm.msixtbl_list, list )
+         if ( PFN_DOWN(addr) >= PFN_DOWN(entry->gtable) &&
+              PFN_DOWN(addr) <= PFN_DOWN(entry->gtable + entry->table_len - 1) )
+             return entry;
+@@ -213,7 +213,7 @@ static struct msi_desc *msixtbl_addr_to_desc(
+ 
+     nr_entry = (addr - entry->gtable) / PCI_MSIX_ENTRY_SIZE;
+ 
+-    list_for_each_entry( desc, &entry->pdev->msi_list, list )
++    list_for_each_entry_rcu( desc, &entry->pdev->msi_list, list )
+         if ( desc->msi_attrib.type == PCI_CAP_ID_MSIX &&
+              desc->msi_attrib.entry_nr == nr_entry )
+             return desc;
+@@ -506,20 +506,25 @@ static int msixtbl_write(struct vcpu *v, unsigned long address,
+     }
+ 
+     msi_desc = msixtbl_addr_to_desc(entry, address);
+-    if ( !msi_desc || msi_desc->irq < 0 )
++    if ( !msi_desc )
+         goto out;
+-    
+-    desc = irq_to_desc(msi_desc->irq);
++
++    {
++        int irq = read_atomic(&msi_desc->irq);
++
++        if ( irq < 0 )
++            goto out;
++
++        desc = irq_to_desc(irq);
++    }
+     if ( !desc )
+         goto out;
+ 
+     spin_lock_irqsave(&desc->lock, flags);
+ 
+-    if ( !desc->msi_desc )
++    if ( desc->msi_desc != msi_desc )
+         goto unlock;
+ 
+-    ASSERT(msi_desc == desc->msi_desc);
+-   
+     guest_mask_msi_irq(desc, !!(val & PCI_MSIX_VECTOR_BITMASK));
+ 
+ unlock:
+diff --git a/xen/arch/x86/include/asm/msi.h b/xen/arch/x86/include/asm/msi.h
+index 6e6fede..ae48db3 100644
+--- a/xen/arch/x86/include/asm/msi.h
++++ b/xen/arch/x86/include/asm/msi.h
+@@ -3,6 +3,7 @@
+ 
+ #include <xen/cpumask.h>
+ #include <xen/pci.h>
++#include <xen/rcupdate.h>
+ #include <asm/byteorder.h>
+ #include <asm/hvm/vmx/vmcs.h>
+ 
+@@ -111,6 +112,7 @@ struct msi_desc {
+     const struct pi_desc *pi_desc; /* pointer to posted descriptor */
+ 
+     struct list_head list;
++    struct rcu_head rcu;
+ 
+     union {
+         void __iomem *mask_base; /* va for the entry in mask table */
+diff --git a/xen/arch/x86/msi.c b/xen/arch/x86/msi.c
+index 0c09921..85d2007 100644
+--- a/xen/arch/x86/msi.c
++++ b/xen/arch/x86/msi.c
+@@ -485,6 +485,7 @@ static struct msi_desc *alloc_msi_entry(unsigned int nr)
+         return NULL;
+ 
+     INIT_LIST_HEAD(&entry->list);
++    INIT_RCU_HEAD(&entry->rcu);
+     while ( nr-- )
+     {
+         entry[nr].dev = NULL;
+@@ -542,6 +543,11 @@ int __setup_msi_irq(struct irq_desc *desc, struct msi_desc *msidesc,
+     return ret;
+ }
+ 
++static void cf_check free_msi_entry(struct rcu_head *rcu)
++{
++    xfree(container_of(rcu, struct msi_desc, rcu));
++}
++
+ int msi_free_irq(struct msi_desc *entry)
+ {
+     unsigned int nr = entry->msi_attrib.type != PCI_CAP_ID_MSIX
+@@ -561,8 +567,8 @@ int msi_free_irq(struct msi_desc *entry)
+         msix_put_fixmap(entry->dev->msix,
+                         virt_to_fix((unsigned long)entry->mask_base));
+ 
+-    list_del(&entry->list);
+-    xfree(entry);
++    list_del_rcu(&entry->list);
++    call_rcu(&entry->rcu, free_msi_entry);
+     return 0;
+ }
+ 
+@@ -643,7 +649,7 @@ static int msi_capability_init(struct pci_dev *dev,
+         maskbits |= ~(uint32_t)0 >> (32 - dev->msi_maxvec);
+         pci_conf_write32(dev->sbdf, mpos, maskbits);
+     }
+-    list_add_tail(&entry->list, &dev->msi_list);
++    list_add_tail_rcu(&entry->list, &dev->msi_list);
+ 
+     *desc = entry;
+     /* Restore the original MSI enabled bits  */
+@@ -917,7 +923,7 @@ static int msix_capability_init(struct pci_dev *dev,
+         entry->dev = dev;
+         entry->mask_base = base;
+ 
+-        list_add_tail(&entry->list, &dev->msi_list);
++        list_add_tail_rcu(&entry->list, &dev->msi_list);
+         *desc = entry;
+     }
+     else
+-- 
+2.43.0
+

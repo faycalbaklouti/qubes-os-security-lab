@@ -1,0 +1,93 @@
+From c2c3ff2f4770beeae08d600e0f99c7a8aa98da35 Mon Sep 17 00:00:00 2001
+From: Peter Maydell <peter.maydell@linaro.org>
+Date: Tue, 10 Nov 2026 18:06:53 +0000
+Subject: [PATCH 16/18] tests/qtest: Make netfilter tests accept padded
+ ethernet packets
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Currently the various netfilter tests assume and assert that the data
+they get from the filter is an exact match for the data that they
+send in to it via the net socket backend.  This happens to be the
+case currently because the net socket backend fails to pad frames to
+the ethernet minimum when the device expects that (unlike e.g.  the
+tap backend).  When we fix the socket backend to honour the device's
+request for padding, the netfilter will see padded packets for
+devices that require them (which is most of them), and not for those
+that don't (notably virtio-net).
+
+This seems best considered as a test error: if you're using netfilter
+to look at what a particular network device is receiving, you want to
+actually see what it is receiving.  And most real-world users of
+filtering will be doing it with the backends like TAP that were
+already doing pad-before-filter; it's only the oddball backends like
+'socket' that forgot to pad.
+
+Make the test cases accept as valid both padded and unpadded frames.
+
+Cc: qemu-stable@nongnu.org
+Signed-off-by: Peter Maydell <peter.maydell@linaro.org>
+Reviewed-by: Fabiano Rosas <farosas@suse.de>
+Reviewed-by: Marc-André Lureau <marcandre.lureau@redhat.com>
+Message-id: 20261110180655.2072265-2-peter.maydell@linaro.org
+
+Backported to QEMU 9.0.2 for the Qubes R4.3 stubdomain series as the
+companion of patch 0015 (backport of f448e6d9cf0a). Without it, 9.0.2's
+own test-filter-mirror and test-filter-redirector qtests fail, because
+0015 now pads short frames before netfilters see them. The
+test-filter-buffer.c hunk is dropped: that test does not exist in 9.0.2.
+
+Upstream: f996ee991c1f234046fd9a81ca152a7c8cf7ce3a
+---
+ tests/qtest/test-filter-mirror.c     | 4 +++-
+ tests/qtest/test-filter-redirector.c | 4 +++-
+ 2 files changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/tests/qtest/test-filter-mirror.c b/tests/qtest/test-filter-mirror.c
+index f3865f7..78de9de 100644
+--- a/tests/qtest/test-filter-mirror.c
++++ b/tests/qtest/test-filter-mirror.c
+@@ -15,6 +15,7 @@
+ #include "qemu/sockets.h"
+ #include "qemu/error-report.h"
+ #include "qemu/main-loop.h"
++#include "net/eth.h"
+ 
+ static void test_mirror(void)
+ {
+@@ -58,7 +59,8 @@ static void test_mirror(void)
+     g_assert_cmpint(ret, ==, sizeof(len));
+     len = ntohl(len);
+ 
+-    g_assert_cmpint(len, ==, sizeof(send_buf));
++    /* The snooped network device might or might not have asked for padding */
++    g_assert(len == sizeof(send_buf) || len == MAX(sizeof(send_buf), ETH_ZLEN));
+     recv_buf = g_malloc(len);
+     ret = recv(recv_sock[0], recv_buf, len, 0);
+     g_assert_cmpint(ret, ==, len);
+diff --git a/tests/qtest/test-filter-redirector.c b/tests/qtest/test-filter-redirector.c
+index a77d5fd..2b5ad95 100644
+--- a/tests/qtest/test-filter-redirector.c
++++ b/tests/qtest/test-filter-redirector.c
+@@ -57,6 +57,7 @@
+ #include "qemu/sockets.h"
+ #include "qemu/error-report.h"
+ #include "qemu/main-loop.h"
++#include "net/eth.h"
+ 
+ static void test_redirector_tx(void)
+ {
+@@ -115,7 +116,8 @@ static void test_redirector_tx(void)
+     g_assert_cmpint(ret, ==, sizeof(len));
+     len = ntohl(len);
+ 
+-    g_assert_cmpint(len, ==, sizeof(send_buf));
++    /* The snooped network device might or might not have asked for padding */
++    g_assert(len == sizeof(send_buf) || len == MAX(sizeof(send_buf), ETH_ZLEN));
+     recv_buf = g_malloc(len);
+     ret = recv(recv_sock, recv_buf, len, 0);
+     g_assert_cmpint(ret, ==, len);
+-- 
+2.43.0
+

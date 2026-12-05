@@ -1,0 +1,80 @@
+From c590ac6bca1733a73ee3853ba01f8c16fcaf6c72 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:00:36 +0000
+Subject: [PATCH 01/13] usbip: never take URB_NO_TRANSFER_DMA_MAP or
+ URB_FREE_BUFFER from the wire
+
+usbip_pack_cmd_submit() translates every USBIP_URB_* bit of a received
+CMD_SUBMIT into the matching URB_* flag, and masking_bogus_flags() in the
+stub driver explicitly keeps URB_NO_TRANSFER_DMA_MAP and URB_FREE_BUFFER.
+vhci_hcd strips URB_NO_TRANSFER_DMA_MAP before it sends a request
+(tweak_transfer_flags()), but a peer that writes the PDU itself can set
+USBIP_URB_NO_TRANSFER_DMA_MAP (0x4).
+
+The stub then submits a URB with URB_NO_TRANSFER_DMA_MAP set and
+urb->transfer_dma == 0 (usb_alloc_urb() zeroes the URB and the stub never
+sets a DMA address). usb_hcd_map_urb_for_dma() skips the mapping for such
+a URB and the host controller drivers use urb->transfer_dma as the bus
+address of the data stage (xhci_queue_bulk_tx(), xhci_queue_ctrl_tx(),
+xhci_queue_isoc_tx(), qh_urb_transaction(), ...). The controller
+therefore reads the OUT payload from, or writes the IN payload to, bus
+address 0 instead of the buffer the stub allocated; the stub buffer is
+neither sent nor filled.
+
+URB_FREE_BUFFER is equally meaningless on the receiving side: the stub
+and vudc free the buffers they allocated themselves. With the SG-split
+path (HCD without SG support) the flag makes urb_destroy() kfree() a
+page that belongs to priv->sgl.
+
+Both flags describe how the submitter of the original URB manages its
+buffer, so drop them when a CMD_SUBMIT is unpacked and no longer allow
+them in masking_bogus_flags().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/usb/usbip/stub_rx.c      |  9 ++++++---
+ drivers/usb/usbip/usbip_common.c | 11 ++++++++++-
+ 2 files changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/usb/usbip/stub_rx.c b/drivers/usb/usbip/stub_rx.c
+index a48cb7d4e..ff2bc1137 100644
+--- a/drivers/usb/usbip/stub_rx.c
++++ b/drivers/usb/usbip/stub_rx.c
+@@ -449,9 +449,12 @@ static void masking_bogus_flags(struct urb *urb)
+ 		is_out = usb_endpoint_dir_out(&ep->desc);
+ 	}
+ 
+-	/* enforce simple/standard policy */
+-	allowed = (URB_NO_TRANSFER_DMA_MAP | URB_NO_INTERRUPT |
+-		   URB_DIR_MASK | URB_FREE_BUFFER);
++	/*
++	 * enforce simple/standard policy; the buffer is owned and mapped by
++	 * this driver, so the peer may neither set URB_NO_TRANSFER_DMA_MAP
++	 * nor URB_FREE_BUFFER
++	 */
++	allowed = (URB_NO_INTERRUPT | URB_DIR_MASK);
+ 	switch (xfertype) {
+ 	case USB_ENDPOINT_XFER_BULK:
+ 		if (is_out)
+diff --git a/drivers/usb/usbip/usbip_common.c b/drivers/usb/usbip/usbip_common.c
+index e3f798088..db266ff22 100644
+--- a/drivers/usb/usbip/usbip_common.c
++++ b/drivers/usb/usbip/usbip_common.c
+@@ -447,7 +447,16 @@ static void usbip_pack_cmd_submit(struct usbip_header *pdu, struct urb *urb,
+ 		spdu->number_of_packets		= urb->number_of_packets;
+ 		spdu->interval			= urb->interval;
+ 	} else  {
+-		urb->transfer_flags         = usbip_to_urb(spdu->transfer_flags);
++		/*
++		 * URB_NO_TRANSFER_DMA_MAP and URB_FREE_BUFFER describe how the
++		 * submitter of the original URB manages its own buffer. They
++		 * must never be taken from the wire: the receiving side
++		 * allocates the buffer itself and has no valid transfer_dma,
++		 * so honouring URB_NO_TRANSFER_DMA_MAP would make the local
++		 * HCD transfer to/from bus address 0.
++		 */
++		urb->transfer_flags = usbip_to_urb(spdu->transfer_flags) &
++				      ~(URB_NO_TRANSFER_DMA_MAP | URB_FREE_BUFFER);
+ 		urb->transfer_buffer_length = spdu->transfer_buffer_length;
+ 		urb->start_frame            = spdu->start_frame;
+ 		urb->number_of_packets      = spdu->number_of_packets;

@@ -1,9 +1,10 @@
-# Verified Patch Suite (4 December 2026 — 233 Verified Patch Files across 124 Audited Repositories)
+# Verified Patch Suite (5 December 2026 — 322 Verified Patch Files across 124 Audited Repositories)
 
-This directory contains **233 `-Werror`-compiled / `pytest`- / `cargo test`-verified and cross-family adversarially reviewed patch files**:
+This directory contains **322 `-Werror`-compiled / `pytest`- / `cargo test`-verified and cross-family reviewed patch files**:
 - **82 single-concern replacement patches** (`core-python/`, `userspace-c/`, `linux-kernel/`, `xen-qemu/`, covering `main` and `release4.3` plus Qubes R4.3 `xen-4.19.6-6`, `qemu-9.0.2`, and `linux-6.18.65`) replacing all 18 withdrawn third-pass and fourth-pass patch bundles cataloged in [`../WITHDRAWN.md`](../WITHDRAWN.md).
 - **20 single-repository frontier patch series** ([`frontiers/`](frontiers/README.md)) across **15 Qubes OS 4.3 and Whonix/Kicksecure repositories** ([Advisories `32`–`36`](../../advisories/02-outside-threat-model-worth-fixing/README.md)).
 - **131 full-saturation patch files** ([`saturation/`](saturation/README.md)) covering the remaining repositories and line-by-line TCB subsystems across **124/124 official Qubes OS R4.3 (`qubes-os-r4.3.yml`) and Whonix/Kicksecure repositories** ([124-repo ref manifest](../../verification/maintainer-triage/upstream-refs-2026-12-04-124repos.json), [Advisories `37`–`44`](../../advisories/02-outside-threat-model-worth-fixing/README.md), [coverage ledgers & 16 hostile reviews](../../verification/verified-patches/saturation/README.md)).
+- **89 post-saturation & unified Pass-2 patch files** ([`post-saturation/`](post-saturation/README.md)) completing 100% line-by-line coverage and stateful fuzzing across Xen `4.19.6-7` (`18`), Linux `6.18.65` (`13`), QEMU `9.0.2` stubdomains (`18`), `qubes-gui-daemon` `v4.3.18` & `v4.3.20` (`6`), userspace IPC/unpacker/U2F/proxies (`14`), `qubesd`/NetVM/Whonix (`6`), and unified Pass-2 commits (`14`) ([Advisories `45`–`50`](../../advisories/02-outside-threat-model-worth-fixing/README.md), [Traces 39–40](../../traces/README.md), [post-saturation review ledger](../../verification/verified-patches/post-saturation/README.md)).
 
 ## Verification Gates Passed
 

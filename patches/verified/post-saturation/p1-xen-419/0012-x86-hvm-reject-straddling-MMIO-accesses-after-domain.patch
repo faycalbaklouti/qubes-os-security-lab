@@ -1,0 +1,94 @@
+From 9fc0b9b2ead1c0a84db1cdfedc86414424c0b25d Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 03:01:10 +0000
+Subject: [PATCH 12/18] x86/hvm: reject straddling MMIO accesses after
+ domain_crash() and guard NULL vioapic
+
+In hvm_mmio_accept(), when the first byte of an MMIO access matches an
+internal handler but the last byte does not, Xen calls
+domain_crash(current->domain) and still returns true.  For an
+unprivileged domain, domain_crash() marks the domain crashed and returns
+rather than halting the host, so hvm_io_intercept() proceeds into
+hvm_process_io_intercept() and dispatches every iteration of a rep MMIO
+instruction to the handler, including out-of-range addresses.
+
+Because hvmemul_do_io() truncates rep MMIO only at 4 KiB page boundaries
+and the vIO-APIC window is 0x100 bytes at 0xfec00000, an unprivileged
+HVM guest with has_vioapic(d) executing a straddling rep stosl/movsl
+(e.g. at 0xfec000f0, count 5, DF=0) causes vioapic_write() or
+vioapic_read() to be called with addr = 0xfec00100.  addr_vioapic()
+returns NULL, ASSERT(vioapic) is compiled out when CONFIG_DEBUG=n, and
+(addr & 0xff) == VIOAPIC_REG_SELECT dereferences NULL+0x18 in hypervisor
+context, crashing the host.
+
+Return false from hvm_mmio_accept() after domain_crash() so straddling
+accesses are never dispatched to an internal MMIO handler, and add
+defensive runtime NULL checks in vioapic_read() and vioapic_write()
+(without ASSERT_UNREACHABLE(), matching vpci_mmcfg and vpci_msix, since
+a multi-IOAPIC PVH hardware domain with two IO-APICs on the same 4 KiB
+page can legitimately reach the inter-IOAPIC gap).
+
+Found with the stdvga/intercept libFuzzer harness and confirmed live in
+a nested Xen 4.19.6 (CONFIG_DEBUG=n) unprivileged HVM domU test.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/hvm/intercept.c | 7 +++++--
+ xen/arch/x86/hvm/vioapic.c   | 9 +++++++--
+ 2 files changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/intercept.c b/xen/arch/x86/hvm/intercept.c
+index a949419..ceadd8b 100644
+--- a/xen/arch/x86/hvm/intercept.c
++++ b/xen/arch/x86/hvm/intercept.c
+@@ -29,15 +29,18 @@ static bool cf_check hvm_mmio_accept(
+     BUG_ON(handler->type != IOREQ_TYPE_COPY);
+ 
+     if ( !handler->mmio.ops->check(current, first) )
+-        return 0;
++        return false;
+ 
+     /* Make sure the handler will accept the whole access. */
+     last = ioreq_mmio_last_byte(p);
+     if ( last != first &&
+          !handler->mmio.ops->check(current, last) )
++    {
+         domain_crash(current->domain);
++        return false;
++    }
+ 
+-    return 1;
++    return true;
+ }
+ 
+ static int cf_check hvm_mmio_read(
+diff --git a/xen/arch/x86/hvm/vioapic.c b/xen/arch/x86/hvm/vioapic.c
+index f896b9e..ff261cf 100644
+--- a/xen/arch/x86/hvm/vioapic.c
++++ b/xen/arch/x86/hvm/vioapic.c
+@@ -145,7 +145,11 @@ static int cf_check vioapic_read(
+     HVM_DBG_LOG(DBG_LEVEL_IOAPIC, "addr %lx", addr);
+ 
+     vioapic = addr_vioapic(v->domain, addr);
+-    ASSERT(vioapic);
++    if ( !vioapic )
++    {
++        *pval = ~0UL;
++        return X86EMUL_UNHANDLEABLE;
++    }
+ 
+     switch ( addr & 0xff )
+     {
+@@ -358,7 +362,8 @@ static int cf_check vioapic_write(
+     struct hvm_vioapic *vioapic;
+ 
+     vioapic = addr_vioapic(v->domain, addr);
+-    ASSERT(vioapic);
++    if ( !vioapic )
++        return X86EMUL_UNHANDLEABLE;
+ 
+     switch ( addr & 0xff )
+     {
+-- 
+2.43.0
+

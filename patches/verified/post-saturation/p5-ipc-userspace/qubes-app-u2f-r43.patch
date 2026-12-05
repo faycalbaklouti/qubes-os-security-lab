@@ -1,0 +1,181 @@
+From 4b79e7eeb348dd19f40f5ccd18d4f007baa96308 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 14:01:11 +0000
+Subject: [PATCH 1/2] client: keep CTAPHID channels usable after bad or empty
+ messages
+
+The emulated token in the client qube could leave a CTAPHID channel
+answering CHANNEL_BUSY to every later request:
+
+- an INIT frame announcing more than MAX_MSG_SIZE bytes was accepted,
+  and the channel then waited for data that can never arrive; answer
+  ERR_INVALID_LEN instead;
+- a zero-length message (for example PING with bcnt 0) failed with
+  INVALID_SEQ and left the channel busy; accept it;
+- a continuation frame with the wrong sequence number raised
+  INVALID_SEQ without resetting the channel; reset it, as CTAPHID
+  requires aborting the transaction.
+
+Also zero the unused tail of every continuation frame of a response (it
+held a copy of bytes of the previous frame of the same response), and
+never allocate the reserved channel id 0.
+
+Only software in the same qube can send these frames, so this is a
+robustness fix without security impact. A channel can still be kept
+busy by a multi-frame message that is never finished.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesctap/client/hidemu.py | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/qubesctap/client/hidemu.py b/qubesctap/client/hidemu.py
+index b15ea97..87fb640 100644
+--- a/qubesctap/client/hidemu.py
++++ b/qubesctap/client/hidemu.py
+@@ -80,11 +80,14 @@ class CTAPHIDChannel:
+         """Handle TYPE_INIT CTAPHID packet"""
+         if self.remaining is not None:
+             raise CtapError(CtapError.ERR.CHANNEL_BUSY)
++        if init.bcnt > const.MAX_MSG_SIZE:
++            raise CtapError(CtapError.ERR.INVALID_LENGTH)
+ 
+         self.callback = callback
+         self.data = io.BytesIO()
+         self.remaining = init.bcnt
+-        self.get_data_from_array(init.data)
++        if self.remaining > 0:
++            self.get_data_from_array(init.data)
+         self.expected_seq = 0
+ 
+     def cont(self, cont):
+@@ -93,6 +96,7 @@ class CTAPHIDChannel:
+         :raises CTAPHIDInvalidSeqError:
+         """
+         if cont.seq != self.expected_seq:
++            self.sync()
+             raise CtapError(CtapError.ERR.INVALID_SEQ)
+         self.get_data_from_array(cont.data)
+         self.expected_seq += 1
+@@ -260,6 +264,7 @@ class CTAPHIDDevice(uhid.UHIDDevice):
+ 
+         while data:
+             packet.cont.seq = next(seq)
++            ctypes.memset(packet.cont.data, 0, chunk_size)
+             ctypes.memmove(packet.cont.data, data, min(len(data), chunk_size))
+             data = data[chunk_size:]
+ 
+@@ -304,7 +309,7 @@ class CTAPHIDDevice(uhid.UHIDDevice):
+         """
+         cid: int = CTAPHID_CID.BROADCAST
+         assert cid in self.channels
+-        while cid in self.channels:
++        while cid == CTAPHID_CID.RESERVED or cid in self.channels:
+             cid = functools.reduce(lambda x, y: (x << 8) + y, os.urandom(4))
+         self.channels[cid] = CTAPHIDChannel(cid)
+         self.log.getChild('ctaphid').debug(
+-- 
+2.43.0
+
+
+From b778de446eee097a6c3318647ddcf232e1cc3eda Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 14:01:11 +0000
+Subject: [PATCH 2/2] ctap: encode small error codes and reject malformed
+ requests cleanly
+
+- util.int_to_bytes(0) returned b"" instead of b"\x00"; fix it and
+  annotate the helper (int -> bytes) so that mypy checks its callers.
+- InvalidRequest built its return code with
+  bytes.fromhex(hex(code)[2:]), which raises ValueError for any code
+  with an odd number of hex digits (0x1-0xf, 0x100-0xfff, ...); use
+  int_to_bytes().
+- RequestWrapper.from_bytes(): wrap a request that cannot be parsed in
+  the wrapper of the protocol it was parsed for, so that a malformed
+  CTAP1 APDU is answered with the APDU status word 0x6a80.
+- sys-usb mux(): on a CTAP2 stream, answer an InvalidRequest whose code
+  does not fit in one byte with CTAP1_ERR_INVALID_COMMAND; it wrote the
+  two APDU bytes 6a 80 where a one-byte CTAP2 status is expected.
+- Ctap2Request.from_bytes(): reject a GetInfo request that carries a
+  payload and a CBOR payload that is not a map.
+
+Unchanged on purpose: the client still answers a well-formed but
+unsupported CTAP2 command with CTAP1_ERR_INVALID_COMMAND, and sys-usb
+still waits for the user's touch in rounds of DEVICE_TIMEOUT for as
+long as the token takes.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesctap/ctap2.py       | 4 ++++
+ qubesctap/protocol.py    | 4 ++--
+ qubesctap/sys_usb/mux.py | 2 ++
+ qubesctap/util.py        | 4 ++--
+ 4 files changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/qubesctap/ctap2.py b/qubesctap/ctap2.py
+index c4ca42f..477a934 100644
+--- a/qubesctap/ctap2.py
++++ b/qubesctap/ctap2.py
+@@ -126,7 +126,11 @@ class Ctap2Request(Ctap2Dataclass):
+                 f" with cbor data: {untrusted_cbor!r}"
+             )
+         req_cls = Ctap2RequestRegister.register[req_type]
++        if req_cls is GetInfo and untrusted_cbor:
++            raise ValueError("GetInfo request must not have CBOR payload")
+         cbor_request = cbor.decode(untrusted_cbor) if untrusted_cbor else {}
++        if not isinstance(cbor_request, Mapping):
++            raise ValueError("CTAP2 CBOR request must be a mapping")
+         request = req_cls.from_dict(cbor_request)
+ 
+         return request
+diff --git a/qubesctap/protocol.py b/qubesctap/protocol.py
+index 38611ce..7c6cf47 100644
+--- a/qubesctap/protocol.py
++++ b/qubesctap/protocol.py
+@@ -57,7 +57,7 @@ class InvalidRequest:
+         if isinstance(return_code, CtapError):
+             return_code = return_code.code
+         if isinstance(return_code, int):
+-            return_code = bytes.fromhex(hex(return_code)[2:])
++            return_code = int_to_bytes(return_code)
+         self.return_code: bytes = return_code
+ 
+     def execute(self, _: Any) -> bytes:
+@@ -191,7 +191,7 @@ class RequestWrapper(CommunicatWrapper, ABC):
+             request = None
+         if request is None:
+             log.warning("return InvalidRequest(WRONG_DATA)")
+-            return CborRequestWrapper(InvalidRequest(APDU.WRONG_DATA))
++            return req_cls(InvalidRequest(APDU.WRONG_DATA))
+ 
+         result = req_cls(request)
+ 
+diff --git a/qubesctap/sys_usb/mux.py b/qubesctap/sys_usb/mux.py
+index 92ec6e6..098cb94 100644
+--- a/qubesctap/sys_usb/mux.py
++++ b/qubesctap/sys_usb/mux.py
+@@ -58,6 +58,8 @@ async def mux(request, stream=None, devices=None, timeout=const.DEVICE_TIMEOUT):
+         if isinstance(request, ApduRequestWrapper):
+             response = ApduResponseWrapper(ApduError(code))
+         else:
++            if code > 0xFF:
++                code = int(CtapError.ERR.INVALID_COMMAND)
+             response = CborResponseWrapper(CtapError(code))
+         stream.write(bytes(response))
+         stream.close()
+diff --git a/qubesctap/util.py b/qubesctap/util.py
+index 4bcde15..c9496f9 100644
+--- a/qubesctap/util.py
++++ b/qubesctap/util.py
+@@ -195,6 +195,6 @@ def qrexec_arg(key_handle):
+     return hashlib.sha256(key_handle).hexdigest()[:32]
+ 
+ 
+-def int_to_bytes(num):
++def int_to_bytes(num: int) -> bytes:
+     """Helper method to write integer as bytes"""
+-    return num.to_bytes((num.bit_length() + 7) // 8, "big")
++    return num.to_bytes(max(1, (num.bit_length() + 7) // 8), "big")
+-- 
+2.43.0
+
