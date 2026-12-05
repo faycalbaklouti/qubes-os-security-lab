@@ -8,7 +8,7 @@
 | **Why this is not a security bulletin** | The two headline claims turned out to be wrong. What remains cannot be reached by a qube in a harmful way: each qube has its own daemon in dom0, so the worst case is that a qube breaks its own channel. |
 | **How it was proven** | A C test harness built with AddressSanitizer and UBSan. Not reproduced on the live Qubes lab. |
 | **Hostile review** | Covered by the first and second reviews ([`verification/01`](../../verification/01-fable-5-2-adversarial-qsb-review.md), [`verification/02`](../../verification/02-gemini-4-carbon-c-boundary-review.md)). |
-| **Fix** | [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) |
+| **Fix** | [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch). **5 December 2026:** commits 1/8–4/8 are strict-`git am`-verified on top of the verified `11322` + `s6` QubesDB patches as [`pass2-unified/qubes-core-qubesdb-pass2-main.patch`](../../patches/verified/post-saturation/pass2-unified/qubes-core-qubesdb-pass2-main.patch) (identical `git patch-id`) and, for `release4.3`, 1/8 plus a backport of 2/8 in [`-r43`](../../patches/verified/post-saturation/pass2-unified/qubes-core-qubesdb-pass2-r43.patch); commits 5/8–8/8 do not apply on that stack and were not carried (whether `s6` covers 6/8 was not checked). |
 
 ## Plain-English summary
 

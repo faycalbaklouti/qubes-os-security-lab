@@ -1,5 +1,7 @@
 # Wave 1 Remediation Manifest — Qubes Core Python, Firewall, Paranoid Restore & Desktop Patches (v2 Post-Adversarial Review)
 
+> **5 December 2026 status note:** [`patches/verified/core-python/`](../../../patches/verified/core-python/README.md) now holds **25** patches ([`SHA256SUMS.txt`](../../../patches/verified/core-python/SHA256SUMS.txt)): `11317b`/`h07` were updated in [`../frontiers/repair-h07-11317b-SUMMARY.md`](../frontiers/repair-h07-11317b-SUMMARY.md), `11317c`/`h02` + `11317d` (`+2`) in [`../frontiers/repair-4-patches-SUMMARY.md`](../frontiers/repair-4-patches-SUMMARY.md), and `11317a-{main,r43}` on 5 December 2026 (`103fe9be...` / `0f61205f...`, `pylint` `max-returns=6`), with live Qubes 4.3.2 verification in [Traces 28, 30, and 31](../../../traces/README.md) and follow-on stacks in [`../post-saturation/README.md`](../post-saturation/README.md). The Wave-1 v2 manifest below is preserved for provenance.
+
 All **23** single-concern `git format-patch --stdout` patches below were generated and verified in isolated git worktrees on AWS under `/srv/qubes-lab/runs/wave1-core-python/`:
 
 - Every patch passes `git apply --check --whitespace=error` and `git am --whitespace=error` (zero warnings, zero fuzz) on a clean checkout of its exact upstream base commit (`main` and `release4.3`).

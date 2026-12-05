@@ -2,16 +2,13 @@
 
 **What this folder is.** Patch files for eight Qubes OS userspace repositories. They carry the fixes from
 lane P5 (inter-VM / IPC fuzzing) in the form the two hostile reviews accepted
-(`verify-fable-p5/review.md`, `verify-carbon-p5/review.md`), plus one leak fix that verify-fable-p5 found
-with LeakSanitizer. Each file applies with `git am --whitespace=error` on a fresh clone of the upstream
+([`verify-fable-p5.md`](../../../../verification/verified-patches/post-saturation/reviews/verify-fable-p5.md), [`verify-carbon-p5.md`](../../../../verification/verified-patches/post-saturation/reviews/verify-carbon-p5.md), and Round-3 sign-off in [`cross-signoff-rounds-1-2-3.md`](../../../../verification/verified-patches/post-saturation/reviews/cross-signoff-rounds-1-2-3.md)), plus one LeakSanitizer fix from `verify-fable-p5`. Each file applies with `git am --whitespace=error` on a fresh clone of the upstream
 GitHub repository (checked on 5 December 2026), on top of the verified patches named below.
 
-**Security status.** None of these is a security vulnerability. Both reviews placed every P5 item in
-`advisories/02-outside-threat-model-worth-fixing/`; the honest label for each is
-**"no security impact demonstrated"**. They are robustness, correctness and hardening fixes.
+**Security status ([`50-LOW`](../../../../advisories/02-outside-threat-model-worth-fixing/50-LOW-linux-utils-utf8-unpacker-qrexec-u2f-split-gpg2-and-rpm-oxide.md), non-QSB).** Both hostile reviews placed every item in `advisories/02-outside-threat-model-worth-fixing/`: three fixes address concrete operational, integrity, or untrusted-sender resource bugs (`qubes-app-linux-usb-proxy` silent `qubes.USBDetach` failure skipping `detach` on sysfs error & `usb-import` false attach success under POSIX `/bin/sh` (`bash` and `dash` on Fedora and Debian/Whonix qubes); `qubes-linux-utils` `unpack.c:272` untrusted-sender per-directory heap leak of up to `16 KiB` per created directory in `qfile-unpacker`/`qfile-dom0-unpacker`; and `qubes-core-qrexec` policy `KeyError` on stale `@dispvm:` rules plus policy-layer `AllowResolution` for a non-disposable `default_dispvm`, blocked separately by `qubesd`), while the remaining items (`unicode.c`, `gptfixer`, `qrexec` `parse_socket_ident`/fuzzers, `u2f` without the regressive `_mux()` timeout, `split-gpg2` `GENKEY` failing closed, `rpm-oxide`, and `input-proxy` whose extra codes are discarded by `/dev/uinput`) are robustness, build, and defense-in-depth fixes with **no security impact demonstrated**.
 
 **`-r43` files.** Five repositories have no `release4.3` branch upstream. The Qubes R4.3 build
-configuration (`qubes-builderv2/example-configs/qubes-os-r4.3.yml`, saved as `../../logs/00-qubes-os-r4.3.yml`)
+configuration (`qubes-builderv2/example-configs/qubes-os-r4.3.yml`)
 builds `app-u2f`, `app-linux-split-gpg2` and `app-linux-input-proxy` from `main`, and `rpm-oxide`'s
 `release4.3` is the same commit as its `main`. For those, the `-r43` file is byte-identical to the `-main`
 file and is checked against the branch R4.3 really builds.
@@ -24,19 +21,18 @@ file and is checked against the branch R4.3 really builds.
 
 | File | Upstream base | Apply first (in this order) |
 |---|---|---|
-| `qubes-linux-utils-main.patch` | `main` @ `a760ba7cd9` | `verified/frontiers/qubes-linux-utils-imgconverter-main.patch`, `verified/saturation/s6-ipc-unpacker-usb-auth/qubes-linux-utils-main.patch` |
+| `qubes-linux-utils-main.patch` | `main` @ `a760ba7cd9` | [`../../frontiers/qubes-linux-utils-imgconverter-main.patch`](../../frontiers/qubes-linux-utils-imgconverter-main.patch), [`../../saturation/s6-ipc-unpacker-usb-auth/qubes-linux-utils-main.patch`](../../saturation/s6-ipc-unpacker-usb-auth/qubes-linux-utils-main.patch) |
 | `qubes-linux-utils-r43.patch` | `release4.3` @ `2c79ddbf9d` | the same two files, `-r43` |
-| `qubes-core-qrexec-main.patch` | `main` @ `662cbf08f7` | `verified/userspace-c/11331a-qubes-core-qrexec-daemon-safety-main.patch`, `verified/core-python/h02-qubes-core-qrexec-policy-main.patch`, `verified/saturation/s6-ipc-unpacker-usb-auth/qubes-core-qrexec-main.patch` |
+| `qubes-core-qrexec-main.patch` | `main` @ `662cbf08f7` | [`../../userspace-c/11331a-qubes-core-qrexec-daemon-safety-main.patch`](../../userspace-c/11331a-qubes-core-qrexec-daemon-safety-main.patch), [`../../core-python/h02-qubes-core-qrexec-policy-main.patch`](../../core-python/h02-qubes-core-qrexec-policy-main.patch), [`../../saturation/s6-ipc-unpacker-usb-auth/qubes-core-qrexec-main.patch`](../../saturation/s6-ipc-unpacker-usb-auth/qubes-core-qrexec-main.patch) |
 | `qubes-core-qrexec-r43.patch` | `release4.3` @ `205db68abd` | the same three files, `-r43` |
-| `qubes-app-u2f-main.patch` = `-r43` | `main` @ `c3e581b080` | `verified/core-python/h07-qubes-app-u2f-ctap-main.patch`, `verified/saturation/s6-ipc-unpacker-usb-auth/qubes-app-u2f-main.patch` |
-| `qubes-app-linux-split-gpg2-main.patch` = `-r43` | `main` @ `506ed5d5d1` | `../rebased-and-pass2/qubes-app-linux-split-gpg2-main.patch` (P7's rebase, with the one-line `mypy --strict` fix of 5 December 2026; the verified s6 file does not apply alone) |
-| `qubes-rpm-oxide-main.patch` = `-r43` | `main` = `release4.3` @ `7d453a2889` | `verified/frontiers/qubes-rpm-oxide-main.patch`, `verified/saturation/s5-admin-salt-ansible-aem/qubes-rpm-oxide-s5b-main.patch` |
-| `qubes-app-linux-input-proxy-main.patch` = `-r43` | `main` @ `6a517c4c7d` | `verified/frontiers/qubes-app-linux-input-proxy-main.patch`, `verified/saturation/s4-dom0-wm-gui/qubes-app-linux-input-proxy-main.patch` |
-| `qubes-app-linux-usb-proxy-main.patch` | `main` @ `e15ab90f9a` | nothing: this file **is** P7's self-contained rebase (it already contains the shell fix; see below) |
-| `qubes-app-linux-usb-proxy-r43.patch` | `release4.3` @ `207cf66afa` | `verified/saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-usb-proxy-r43.patch` |
+| `qubes-app-u2f-main.patch` = `-r43` | `main` @ `c3e581b080` | [`../../core-python/h07-qubes-app-u2f-ctap-main.patch`](../../core-python/h07-qubes-app-u2f-ctap-main.patch), [`../../saturation/s6-ipc-unpacker-usb-auth/qubes-app-u2f-main.patch`](../../saturation/s6-ipc-unpacker-usb-auth/qubes-app-u2f-main.patch) |
+| `qubes-app-linux-split-gpg2-main.patch` = `-r43` | `main` @ `506ed5d5d1` | [`../../saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-split-gpg2-main.patch`](../../saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-split-gpg2-main.patch) (`3e5b5003...`, refreshed in place on 5 December 2026 with the standalone rebase + one-line `mypy --strict` fix) |
+| `qubes-rpm-oxide-main.patch` = `-r43` | `main` = `release4.3` @ `7d453a2889` | [`../../frontiers/qubes-rpm-oxide-main.patch`](../../frontiers/qubes-rpm-oxide-main.patch), [`../../saturation/s5-admin-salt-ansible-aem/qubes-rpm-oxide-s5b-main.patch`](../../saturation/s5-admin-salt-ansible-aem/qubes-rpm-oxide-s5b-main.patch) |
+| `qubes-app-linux-input-proxy-main.patch` = `-r43` | `main` @ `6a517c4c7d` | [`../../frontiers/qubes-app-linux-input-proxy-main.patch`](../../frontiers/qubes-app-linux-input-proxy-main.patch), [`../../saturation/s4-dom0-wm-gui/qubes-app-linux-input-proxy-main.patch`](../../saturation/s4-dom0-wm-gui/qubes-app-linux-input-proxy-main.patch) |
+| `qubes-app-linux-usb-proxy-main.patch` | `main` @ `e15ab90f9a` | nothing: this file (`6710e1bd...`) **is** the self-contained 2-commit rebase on `origin/main` and is **byte-identical** to [`../../saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-usb-proxy-main.patch`](../../saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-usb-proxy-main.patch) (**apply one or the other, not both**) |
+| `qubes-app-linux-usb-proxy-r43.patch` | `release4.3` @ `207cf66afa` | [`../../saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-usb-proxy-r43.patch`](../../saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-usb-proxy-r43.patch) |
 
-`../../scripts/110-final-verify.sh` replays every row from fresh clones and checks that the resulting tree is
-the one that was tested (`../../logs/110-final-verify.log`).
+Every row was replayed from fresh upstream clones with `git am --whitespace=error` and `sha256sum -c SHA256SUMS.txt` (`14/14 OK`; Round-3 sign-off in [`cross-signoff-rounds-1-2-3.md`](../../../../verification/verified-patches/post-saturation/reviews/cross-signoff-rounds-1-2-3.md)).
 
 ## qubes-linux-utils — 3 commits
 
@@ -44,13 +40,13 @@ the one that was tested (`../../logs/110-final-verify.log`).
 |---|---|---|
 | 1/3 `qrexec-lib: keep an exact-fit UTF-8 character when sanitizing for display` | A multi-byte character that fits exactly at the end of the output buffer was dropped (`>=` instead of `>`, `unicode.c:355`); the loop now tests `j` before reading the input (`unicode.c:341`); `pure.h` documents that the input must be NUL-terminated and that `max_line_length` is the output size. | verify-carbon-p5 replacement of P5-01 |
 | 2/3 `gptfixer: reject tiny devices and inverted partition entries` | `gptfix` aborted (`Assertion 'sectors >= 6'`) on 8–20 KiB disks; also rejects `StartingLBA > EndingLBA` (another assertion abort) and exits with `EXIT_IO` instead of success when reading the partition table fails. | verify-carbon-p5 replacement of P5-02 |
-| 3/3 `qrexec-lib: free path_dup when the unpacker creates a directory` | `process_one_file_dir()` leaked the path copy on every new directory (`unpack.c:272`). | verify-fable-p5 (LeakSanitizer finding) |
+| 3/3 `qrexec-lib: free path_dup when the unpacker creates a directory` | `process_one_file_dir()` leaked `strdup(untrusted_name)` (`strlen(name) + 1` bytes, up to `MAX_PATH_LENGTH` = `16 KiB` per directory) on every newly created top-level or nested directory during incoming `qvm-copy` / `qfile-dom0-unpacker` transfers (`unpack.c:272`; adds `free(path_dup);` while leaving `close(safe_dirfd)` unchanged). | verify-fable-p5 (LeakSanitizer finding) |
 
 Deliberate differences from the reviewers' files: the carbon `-r43` file also added a prototype of
 `qubes_pure_parse_nonneg_ll()`, a function that does not exist on `release4.3`; that line is **not** carried.
 Commits 1/3 and 2/3 are otherwise the carbon content (tree-identical on `main`), split by concern.
 
-Results (`../../logs/31-linux-utils-tests.log`; host, gcc 13.3 and clang 18.1):
+Results (host, gcc 13.3 and clang 18.1):
 
 | Check | Before (verified stack) | After |
 |---|---|---|
@@ -68,7 +64,7 @@ Results (`../../logs/31-linux-utils-tests.log`; host, gcc 13.3 and clang 18.1):
 
 | Commit | What it fixes |
 |---|---|
-| 1/3 `policy: do not fail on a DispVM template that no longer exists` | Policy evaluation raised `KeyError` (and refused the call) when a rule named a deleted disposable template; `@dispvm` with a missing or non-DispVM-template `default_dispvm` is now refused like `@dispvm:<name>`. |
+| 1/3 `policy: do not fail on a DispVM template that no longer exists` | Policy evaluation raised `KeyError` (including on `ask` prompt target collection) when a rule named a deleted disposable template, and returned policy-layer `AllowResolution` when `@dispvm` resolved a missing or non-DispVM-template `default_dispvm` such as `vault` (`qubesd` independently checks `template_for_dispvms`, and policy now refuses it directly like `@dispvm:<name>`). |
 | 2/3 `agent: parse the SOCKET ident of MSG_SERVICE_REFUSED strictly` | `sscanf("SOCKET%d")` closed an uninitialised fd for an empty ident and arbitrary fds for `SOCKET-5`, `SOCKET 3`, `SOCKET+3`, `SOCKET3garbage` or overflowing values; only dom0 can send this message. |
 | 3/3 `fuzz: return int from LLVMFuzzerTestOneInput()` | Two of the three upstream fuzzers never grew their corpus. |
 
@@ -79,18 +75,18 @@ Results:
 
 | Check | Before | After |
 |---|---|---|
-| P5-04, handler copied verbatim + stubs, ASan/UBSan/MSan (`../../logs/43-qrexec-host.log`) | `close(-5)`, `close(3)` for `SOCKET4294967299`, `SOCKET 3`, `SOCKET+3`, `SOCKET3garbage`; `close(0)`, `close(2)`, the trigger socket and the vchan fd; MSan "use-of-uninitialized-value" for `""` and `SOCKET`; `close(-1)` for 32 bytes without NUL | only `SOCKET7` and `SOCKET2147483647` close anything; everything else "no close" (main, r43; clang and gcc) |
+| P5-04, handler copied verbatim + stubs, ASan/UBSan/MSan | `close(-5)`, `close(3)` for `SOCKET4294967299`, `SOCKET 3`, `SOCKET+3`, `SOCKET3garbage`; `close(0)`, `close(2)`, the trigger socket and the vchan fd; MSan "use-of-uninitialized-value" for `""` and `SOCKET`; `close(-1)` for 32 bytes without NUL | only `SOCKET7` and `SOCKET2147483647` close anything; everything else "no close" (main, r43; clang and gcc) |
 | P5-05, fuzz harnesses, `-Wall -Wextra -Werror`; corpus growth in 20 s from one seed | `qubesrpc_parse_fuzzer` and `qrexec_remote_fuzzer` fail `-Wextra`; they added 1 and 0 corpus units | build clean; 57 and 766 units added; `qrexec_daemon_fuzzer` grows either way; 0 crashes |
-| upstream build with `BACKEND_VMM=socket` (upstream `-Wall -Wextra -Werror`), and clang ASan/UBSan compile of `agent/qrexec-agent.c` with the same flags (`../../logs/42-qrexec-container.log`) | OK, 0 warnings | OK, 0 warnings (main and r43) |
+| upstream build with `BACKEND_VMM=socket` (upstream `-Wall -Wextra -Werror`), and clang ASan/UBSan compile of `agent/qrexec-agent.c` with the same flags | OK, 0 warnings | OK, 0 warnings (main and r43) |
 | repository test suite, the `./run-tests` command under `xvfb-run` (Fedora 41 container, Python 3.13.9) | `main` 419 passed, 1 failed; `r43` 403 passed, 1 failed | **identical: no test changed its result** |
-| P5-03 policy cases (`../../scripts/tests/qr/p503_policy.py`): stale `@dispvm:<gone>` rules with an `ask` rule, `@dispvm` with a missing or non-DispVM-template `default_dispvm`, 4 controls | 5/11: `KeyError` in 4 cases; `@dispvm` allowed as `@dispvm:deleted-tpl` and as `@dispvm:vault` | 11/11 (both branches): `ask` works, the two `@dispvm` cases are refused, controls unchanged |
-| `black -l80 --check` and `pylint --rcfile=.pylintrc` on `qrexec/policy/parser.py` (`../../logs/52-lint-rerun.log`) | clean, 0 messages | clean, 0 messages |
+| P5-03 policy cases (11 policy cases): stale `@dispvm:<gone>` rules with an `ask` rule, `@dispvm` with a missing or non-DispVM-template `default_dispvm`, 4 controls | 5/11: `KeyError` in 4 cases; `@dispvm` allowed as `@dispvm:deleted-tpl` and as `@dispvm:vault` | 11/11 (both branches): `ask` works, the two `@dispvm` cases are refused, controls unchanged |
+| `black -l80 --check` and `pylint --rcfile=.pylintrc` on `qrexec/policy/parser.py` | clean, 0 messages | clean, 0 messages |
 
 About the test suite: the agent socket tests run commands through PAM, so the repository's own
-`agent/qrexec.pam` was installed as `/etc/pam.d/qrexec` inside the throw-away container (without it they hang;
-`../../logs/45-qrexec-pam-probe.log`). The one failing test, `TestAgentExecQubesRpc::test_exec_service_bad_service`
-(expects exit code 125, gets 1), fails the same way on plain upstream `main` in that container
-(`../../logs/46-qrexec-upstream-failing-test.log`), so it is caused by the test environment, not by any patch.
+`agent/qrexec.pam` was installed as `/etc/pam.d/qrexec` inside the throw-away container (without it they hang).
+The one failing test, `TestAgentExecQubesRpc::test_exec_service_bad_service`
+(expects exit code 125, gets 1), fails the same way on plain upstream `main` in that container,
+so it is caused by the test environment, not by any patch.
 
 ## qubes-app-u2f — 2 commits (the "clean" patch)
 
@@ -107,12 +103,11 @@ the `_mux()` hunk that gives up after one 5-second round (P5) or answers `TIMEOU
 verify-fable-p5's optional idea "0x12 only when CBOR decoding fails" is not implemented: no browser was
 available to check how browsers react to `0x12`.
 
-Results (`../../logs/51-u2f-tests.log`, `../../logs/52-lint-rerun.log`, `../../logs/53-u2f-upstream-lint.log`;
-Fedora 41 container, Python 3.13.9, python-fido2 1.1.2; the real `CTAPHIDDevice.handle_hid_output()` with only
+Results (Fedora 41 container, Python 3.13.9, python-fido2 1.1.2; the real `CTAPHIDDevice.handle_hid_output()` with only
 uhid faked, the real sys-usb `mux()` with a simulated token; no hardware key, no browser). The two right-hand
 columns are controls: the verified stack plus P5's original file, and plus verify-carbon-p5's replacement.
 In the slow-touch test one 5-second device round (`DEVICE_TIMEOUT`) is shortened to 0.3 s and
-`USER_TIMEOUT` is set to 3 (`../../scripts/tests/u2f/u2f_checks.py`).
+`USER_TIMEOUT` is set to 3.
 
 | Check | Before (verified stack) | **After (this file)** | P5 original | verify-carbon-p5 file |
 |---|---|---|---|---|
@@ -130,9 +125,7 @@ In the slow-touch test one 5-second device round (`DEVICE_TIMEOUT`) is shortened
 
 Of the 3 pylint messages before this patch, plain upstream `main` already has 1 with pylint 4.1.5 (W1202 in
 `client/uhid.py`); the two verified u2f patches add the other 2 (W0212 in `client/qctap_proxy.py`, R0916 in
-`ctap2.py`; `../../logs/53-u2f-upstream-lint.log`). This patch adds none. The lint lines inside
-`51-u2f-tests.log` are void (the lint tools could not start in that run); `52-lint-rerun.log` has the real
-results.
+`ctap2.py`). This patch adds none.
 
 ## qubes-app-linux-split-gpg2 — 1 commit
 
@@ -140,9 +133,7 @@ results.
 except for the author. It needs a non-default setting (`allow_keygen = yes`), and even then the existing
 length guard failed closed.
 
-Results (`../../logs/131-gpg2-closeout-tests.log`, on the prerequisite as it is now; the first runs, on
-the old prerequisite: `../../logs/71-gpg2-tests.log`, `../../logs/52-lint-rerun.log`; real
-`python3 -m splitgpg2` server and a real GnuPG 2.4.5 agent in a throw-away home inside the container;
+Results (real `python3 -m splitgpg2` server and a real GnuPG 2.4.5 agent in a throw-away home inside the container;
 request: `GENKEY` with 60 `--timestamp=` options, 787 bytes, below the 1000-byte line limit):
 
 | Check | Before (prerequisite only) | After (+ this file) |
@@ -152,15 +143,14 @@ request: `GENKEY` with 60 `--timestamp=` options, 787 bytes, below the 1000-byte
 | `allow_keygen = no` (default) | `ERR 67109888 Command filtered by split-gpg2.` | same |
 | `allow_keygen = yes` | no reply line, `AssertionError` in the server log | `ERR 67109888 Command filtered by split-gpg2.`, no `AssertionError` |
 
-**`mypy --strict` (fixed on 5 December 2026, in the prerequisite).** The first runs reported one
-`mypy --strict` error before and after this commit. It was never from this commit: it was
-`splitgpg2/test_hardening.py:166` (`Missing type arguments for generic type "dict"`), in the test file that
-the prerequisite adds. The prerequisite `../rebased-and-pass2/qubes-app-linux-split-gpg2-main.patch` now
-gives that annotation its type (a one-line change, described in `../rebased-and-pass2/README.md`), and
-`mypy --strict splitgpg2` reports no issues, as on plain upstream `main`. **This file did not change**
-(same bytes, sha256 `064913a2…`); it still applies with `git am --whitespace=error` on the new
-prerequisite, from a fresh clone (`../../logs/130-gpg2-mypy-fix.log`, `../../logs/110-final-verify.log`).
-The lint lines inside `71-gpg2-tests.log` are void (the lint tools could not start in that run).
+**`mypy --strict` (fixed on 5 December 2026, in the `s6` prerequisite).** Initial runs reported one
+`mypy --strict` error before and after this commit in `splitgpg2/test_hardening.py:166` (`Missing type
+arguments for generic type "dict"`), added by the prerequisite. On 5 December 2026,
+[`../../saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-split-gpg2-main.patch`](../../saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-split-gpg2-main.patch)
+(`3e5b5003...`) was updated in place with `typing.Dict[bytes, typing.Union[KeyInfo, SubKeyInfo]]`, so
+`mypy --strict splitgpg2` reports `0` issues as on plain upstream `main`. **This file did not change**
+(sha256 `064913a2…`) and applies cleanly with `git am --whitespace=error` on top of the updated `s6`
+prerequisite.
 
 ## qubes-rpm-oxide — 2 commits
 
@@ -171,7 +161,7 @@ The lint lines inside `71-gpg2-tests.log` are void (the lint tools could not sta
 
 Tree-identical to the verify-carbon-p5 file, split by concern.
 
-Results (`../../logs/91-rpm-tests-*.log`; Fedora 41: rustc 1.91.1, gcc 14.3.1, rpm 4.20.1; Fedora 44:
+Results (Fedora 41: rustc 1.91.1, gcc 14.3.1, rpm 4.20.1; Fedora 44:
 rustc 1.100.0, gcc 16.2.1, rpm 6.0.2; same result on both):
 
 | Check | Before (verified stack) | After |
@@ -191,7 +181,7 @@ The two "negative bit" guards of P5's file are dropped: verify-fable-p5 showed t
 checks that negative bits are still rejected. The kernel already ignored the extra event codes, so this has
 no security effect.
 
-Results (`../../logs/81-input-proxy-tests.log`; host gcc 13.3 / clang 18.1; the receiver's real
+Results (host gcc 13.3 / clang 18.1; the receiver's real
 `parse_options()`, `receive_and_validate_caps()` and `validate_and_forward_event()` with a hostile sender
 that offers every capability bit, all 65,536 codes of seven event types for the three service profiles):
 
@@ -205,14 +195,17 @@ that offers every capability bit, all 65,536 codes of seven event types for the 
 
 ## qubes-app-linux-usb-proxy — `release4.3` fix; `main` already correct
 
-In `if ! port_status=$(grep ...); then status=$?`, `$?` is always 0, so `qubes.USBDetach` reported success
-when the USB port was missing (grep exit 1) or the vhci status file unreadable (exit 2), and
-`wait_for_attached()` took an empty bus id for an attached device. P7's rebase for `main` already uses
-`port_status=$(grep ...) || { status=$?; ... }` and guards the empty bus id; the verified `release4.3` file
-did not, so `qubes-app-linux-usb-proxy-r43.patch` adds one commit with exactly `main`'s text.
+Under POSIX `/bin/sh` (`bash` and `dash` across Fedora, Debian, and Whonix), `if ! port_status=$(grep ...); then status=$?` always sets `$?` to `0`,
+so on `grep` exit `1` (missing port) or exit `2` (unreadable/failing `$DEVPATH/status`), the 2-argument frontend
+`qubes.USBDetach` (`<domain> <busid>`) skipped writing `detach`, left the USB device still attached with
+`$statefile` intact, and exited `0` (**silent detach failure**; 1-argument backend `qvm-usb detach` on `sys-usb` is
+unaffected), while `src/usb-import` (`qubes.USBAttach`) treated an empty `local_busid=""` as attached
+(**false attach success**) and masked sysfs errors in wait loops. `qubes-app-linux-usb-proxy-main.patch`
+(`6710e1bd...`, byte-identical to refreshed [`../../saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-usb-proxy-main.patch`](../../saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-usb-proxy-main.patch) — apply once)
+already uses `port_status=$(grep ...) || { status=$?; ... }` and guards empty `local_busid`; `qubes-app-linux-usb-proxy-r43.patch`
+adds one commit on top of `s6` `release4.3` with the exact same fix.
 
-Results (`../../logs/60-usb-stage.log`; scripts run under dash and under bash, absolute paths redirected
-into a scratch directory):
+Results (scripts run under `dash` and under `bash`, absolute paths redirected into a scratch directory):
 
 | Case | verified `release4.3` | `release4.3` + fix | `main` (P7) |
 |---|---|---|---|

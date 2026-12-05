@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| **Severity** | LOW, denial of service only (the first pass rated it MEDIUM) |
+| **Severity** | **MEDIUM operational availability DoS** (default-install, zero-interaction, cross-boundary `dom0` DoS; outside the QSB bar per Qubes's XSA DoS policy; historical `LOW` filename retained so links do not break) |
 | **Qubes threat model** | Outside, as decided in the second review pass: availability only. The Qubes project's XSA tracker says it does not classify mere denial-of-service attacks as affecting the security of Qubes. |
 | **How it was proven** | Part 1: the installed dom0 code on the live Qubes 4.3.2 lab raises the error when given the bad value. Part 2: source review only. |
 | **Hostile review** | Second pass: the Claude lane confirmed both mechanisms, and Gemini placed both outside the threat model as LOW (ledger rows QSB07-QMEMMAN and QSB07-QUBESDB). The ledger moved both out of the threat-model folder. |
-| **Fix** | Part 1: [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch). Part 2: [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch), rebuilt in the second pass (8 commits; only a qube's own writes count against its limits). |
+| **Fix** | Part 1: [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch). Part 2: [`patches/qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch), rebuilt in the second pass (8 commits; only a qube's own writes count against its limits). **5 December 2026:** the Part 1 commit is strict-`git am`-verified as commit 1/2 of [`pass2-unified/qubes-core-admin-main.patch`](../../patches/verified/post-saturation/pass2-unified/qubes-core-admin-main.patch) / [`-r43`](../../patches/verified/post-saturation/pass2-unified/qubes-core-admin-r43.patch) (identical `git patch-id` on `main`). The Part 2 limit commits (7/8 and 8/8) have **no** verified successor: they do not apply on top of the verified `11322` + `s6` QubesDB patches, and [`pass2-unified/qubes-core-qubesdb-pass2-*`](../../patches/verified/post-saturation/pass2-unified/README.md) carries only commits 1/8–4/8. |
 
 ## Plain-English summary
 

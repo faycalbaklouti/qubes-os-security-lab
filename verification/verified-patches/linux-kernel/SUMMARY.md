@@ -1,5 +1,7 @@
 # Wave 3 Remediation Summary — Linux Kernel 6.18.65 (`qubes-r4.3-base`, Post-Adversarial-Review v2)
 
+> **5 December 2026 status note:** `11331c-linux-xen-gntdev.patch` was subsequently updated with the `reapable_maps` index-reuse fix in [`../frontiers/repair-11331c-SUMMARY.md`](../frontiers/repair-11331c-SUMMARY.md) (current digests in [`patches/verified/linux-kernel/SHA256SUMS.txt`](../../../patches/verified/linux-kernel/SHA256SUMS.txt)), booted live on Qubes OS 4.3.2 in [Traces 27, 32, 34, and 35](../../../traces/README.md), and stacked beneath [`saturation/s3-linux-kernel/`](../../../patches/verified/saturation/s3-linux-kernel/) (`20` patches) and [`post-saturation/p2-linux-618/`](../../../patches/verified/post-saturation/p2-linux-618/README.md) (`13` patches).
+
 - **Base repository & tag:** `/srv/qubes-lab/tcb/linux-6.18` @ `qubes-r4.3-base` (`ba4fc73ae2d24f6bd2fcec46b8ca72945379c246`, Linux `6.18.65` with Qubes `stable-6.18` patches)
 - **Worktree & branch:** `/srv/qubes-lab/runs/wave3-linux-kernel/src` (`fix/security-hardening`)
 - **Strict Kbuild verification:** All 12 `.ko` modules + `drivers/xen/events/events_base.o` compiled cleanly under real Linux 6.18.65 Kbuild with **`KCFLAGS="-Wall -Wextra -Wno-unused-parameter -Werror"`** (`out/kbuild-all-modules.log`, `exit == 0`).

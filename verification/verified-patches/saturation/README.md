@@ -2,6 +2,8 @@
 
 This directory archives the **11 exhaustive component/line-by-line coverage ledgers** covering **124/124 Qubes OS R4.3 and Whonix/Kicksecure repositories** ([`upstream-refs-2026-12-04-124repos.json`](../../maintainer-triage/upstream-refs-2026-12-04-124repos.json)) plus **16 hostile verification reports** (`claude-opus-5-5` and `gemini-4-carbon`; `claude-fable-5-2` unavailable due to upstream Bedrock outage, and Anthropic automated refusals on `S3b` v1 and `S6-09` recorded transparently per project rules).
 
+> **5 December 2026 post-saturation & rebase update:** Nine saturation patch files across `s2-qemu-stubdom/` (`01b`, `02`), `s4-dom0-wm-gui/` (`qubes-desktop-linux-manager-main.patch`), `s6-ipc-unpacker-usb-auth/` (`split-gpg`, `split-gpg2` `mypy --strict`, `usb-proxy`), and `s8-whonix-kicksecure/` (`anon-gw-anonymizer-config` rebased onto `3:22.1-1` `d498a4a`, `qubes-whonix`, `whonix-firewall`) were refreshed in place on 5 December 2026 for strict `origin/HEAD` `git am --whitespace=error` and CI lint compliance, and **89 additional post-saturation & unified Pass-2 patches** (`322` verified patches total, `Advisories 45–50`, `Traces 39–40`) are documented in **[`../post-saturation/README.md`](../post-saturation/README.md)**.
+
 ## 1. Per-Lane 100% Repository & TCB Line-by-Line Coverage Ledgers
 
 - [`coverage-ledgers/s1-xen-boot-coverage.md`](coverage-ledgers/s1-xen-boot-coverage.md) — Xen `4.19.6-7` core & 10 boot/firmware/Xen packaging repositories

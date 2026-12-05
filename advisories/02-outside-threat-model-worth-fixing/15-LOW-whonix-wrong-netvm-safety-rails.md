@@ -6,7 +6,7 @@
 | **Why this is not a security bulletin** | Nothing here can be triggered by an attacker. Every case starts with the dom0 user choosing a wrong setting. The patch makes those mistakes harder to make. |
 | **How it was proven** | 4 unit tests, failing before the fix and passing after. They use stand-in objects, not a running Qubes system. Not reproduced on the live Qubes lab. |
 | **Hostile review** | Covered by the first review ([`verification/01`](../../verification/01-fable-5-2-adversarial-qsb-review.md)), which downgraded every item. |
-| **Fix** | [`patches/qubes-core-admin-addon-whonix.patch`](../../patches/qubes-core-admin-addon-whonix.patch) |
+| **Fix** | [`patches/qubes-core-admin-addon-whonix.patch`](../../patches/qubes-core-admin-addon-whonix.patch); the same 4 commits (identical `git patch-id`) are strict-`git am`-verified on `main` and `release4.3` as [`pass2-unified/qubes-core-admin-addon-whonix-main.patch`](../../patches/verified/post-saturation/pass2-unified/qubes-core-admin-addon-whonix-main.patch) / [`-r43`](../../patches/verified/post-saturation/pass2-unified/qubes-core-admin-addon-whonix-r43.patch) (`pylint` 0 warnings, `pytest` 10/10 and 9/9). |
 
 ## Plain-English summary
 

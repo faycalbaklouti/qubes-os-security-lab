@@ -1,5 +1,7 @@
 # Second-Pass Patch Re-Verification Summary (All 26 Patches)
 
+> **5 December 2026 status note:** Conflict-free `origin/HEAD` (`main` and `release4.3`) series for the non-overlapping Pass-2 commits stacked alongside [`patches/verified/`](../../../patches/verified/README.md) are published in [`patches/verified/post-saturation/pass2-unified/README.md`](../../../patches/verified/post-saturation/pass2-unified/README.md) (`14` files), unified `split-gpg` / `split-gpg2` / `usb-proxy` rebases are in [`patches/verified/saturation/s6-ipc-unpacker-usb-auth/`](../../../patches/verified/saturation/s6-ipc-unpacker-usb-auth/), and `QubesOS/qubes-gui-daemon` `v4.3.20` (`4.3.20-1.fc41` in R4.3 `current-testing`/`security-testing`) merged upstream clipboard & `border-bypass` fixes on 5 December 2026.
+
 Executed on `aws` inside `/srv/qubes-lab/runs/reverify-second-pass/` on **3 December 2026** against fresh detached git worktrees of `/srv/qubes-lab/repos/*` at current upstream `origin/HEAD` (`origin/release4.3` for `qubes-vmm-xen-r4.3.patch` and tag `v4.3.19` for `backports/qubes-gui-daemon-v4.3.19.patch`). Every repository's `origin/HEAD` (and `origin/release4.3`) was cross-checked via `git ls-remote https://github.com/QubesOS/<repo>.git` and matches current upstream GitHub HEAD commit-for-commit (`0` commits of upstream branch drift since 30 November 2026).
 
 All raw logs are stored under `/srv/qubes-lab/runs/reverify-second-pass/logs/{batch1,batch2,batch3,batch4,repaired}/`.

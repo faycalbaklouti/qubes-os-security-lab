@@ -1,6 +1,6 @@
-# Promoted Non-Overlapping Pass-2 Patches (`out/pass2-unified/`)
+# Unified Non-Overlapping Pass-2 Verified Patches (`pass2-unified`)
 
-All patches in this directory contain strictly non-overlapping Pass-2 security/reliability commits verified with `git am --whitespace=error` from `origin/HEAD` (`origin/main` and `origin/release4.3`) and stacked cleanly alongside `/srv/qubes-lab/tracker/patches/verified/` and `../p6-qubesd-net-whonix/`. Every commit preserves `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>`.
+All 14 patch files in this directory carry strictly non-overlapping second-pass (`patches/*.patch`) security and reliability commits rebased onto `origin/HEAD` (`origin/main` and `origin/release4.3`), verified with `git am --whitespace=error` stacked cleanly alongside [`patches/verified/`](../../README.md) and [`../p6-qubesd-net-whonix/`](../p6-qubesd-net-whonix/README.md), and signed off in [`cross-signoff-rounds-1-2-3.md`](../../../../verification/verified-patches/post-saturation/reviews/cross-signoff-rounds-1-2-3.md) (Rounds 2 & 3). Every commit preserves `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>`.
 
 | File | Target Repo & Branch | Commits | Verification Summary |
 |---|---|---:|---|

@@ -1,5 +1,7 @@
 # Wave 2 Remediation Summary — Qubes C Userspace Daemons
 
+> **5 December 2026 status note:** Current digests for all 25 C userspace patches are in [`patches/verified/userspace-c/SHA256SUMS.txt`](../../../patches/verified/userspace-c/SHA256SUMS.txt) (`h03` & `11330c` v3 updates in [`../frontiers/repair-4-patches-SUMMARY.md`](../frontiers/repair-4-patches-SUMMARY.md)), with live Qubes 4.3.2 verification in [Traces 26, 29, and 30](../../../traces/README.md). On 5 December 2026, upstream `QubesOS/qubes-gui-daemon` merged `border-bypass` (`QubesOS/qubes-issues#11316`) & clipboard fixes in `v4.3.20` (`0542143` / `4d8c251`; `4.3.20-1.fc41` in R4.3 `current-testing`/`security-testing`, `4.3.18-1.fc41` in `current`); follow-on stacks live in [`p4-gui-x11/`](../../../patches/verified/post-saturation/p4-gui-x11/README.md) ([Live Trace 39](../../../traces/39-live-gui-p401-p402-icccm-titlebar-and-workarea.txt)), [`p5-ipc-userspace/`](../../../patches/verified/post-saturation/p5-ipc-userspace/README.md), and [`pass2-unified/`](../../../patches/verified/post-saturation/pass2-unified/README.md).
+
 All patches, component build logs, and real-source sanitizer **pre-fix FAIL -> post-fix PASS** verification logs (including adversarial review regression fixes) are stored in `/srv/qubes-lab/runs/wave2-userspace-c/out/`.
 
 - **Zero compiler warnings suppressed** (`-Wno-*` strictly absent across all patches and build invocations).

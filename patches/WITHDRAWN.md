@@ -1,6 +1,6 @@
 # Withdrawn and repaired patches
 
-> **3–4 December 2026 update — use [`patches/verified/README.md`](verified/README.md):** All 18 historical bundles withdrawn below have been **superseded by clean, single-concern, `-Werror`-compiled, sanitizer-tested, and live-verified replacement patches** in [`patches/verified/`](verified/README.md) (`233` verified patch files total, plus [live post-fix Traces 26–35](../traces/README.md)). The 2 December 2026 withdrawal table below is preserved for audit provenance — never apply the retired originals.
+> **5 December 2026 update — use [`patches/verified/README.md`](verified/README.md):** All 18 historical bundles withdrawn below have been **superseded by clean, single-concern, `-Werror`-compiled, sanitizer-tested, and live-verified replacement patches** in [`patches/verified/`](verified/README.md) (`322` verified patch files total: `82` replacement + `20` frontier + `131` full-saturation + `89` [post-saturation & unified Pass-2](verified/post-saturation/README.md), plus [live & nested-Xen post-fix Traces 26–40](../traces/README.md)). The 2 December 2026 withdrawal table below is preserved for audit provenance — never apply the retired originals.
 
 ## URGENT: eighteen unsafe, incomplete or unverified patches withdrawn on 2 December 2026
 
@@ -48,7 +48,7 @@ The second review pass (30 November 2026) removed nine patch files from `patches
 
 ## Repaired and back in `patches/`
 
-Each repaired patch drops the parts the reviewers found wrong, has one change per commit, and has a test for every kept change that fails before it and passes after it. The maintainer re-ran those tests separately: [maintainer re-runs](../verification/adversarial-review/second-pass/patch-evidence/maintainer-reverify-r4/README.md).
+Each repaired patch drops the parts the reviewers found wrong, has one change per commit, and has a test for every kept change that fails before it and passes after it. The maintainer re-ran those tests separately: [maintainer re-runs](../verification/adversarial-review/second-pass/patch-evidence/maintainer-reverify-r4/README.md). Conflict-free `origin/HEAD` (`main` and `release4.3`) editions of the non-overlapping second-pass series stacked alongside [`verified/`](verified/README.md) are in [`verified/post-saturation/pass2-unified/README.md`](verified/post-saturation/pass2-unified/README.md) (and unified `split-gpg` / `split-gpg2` / `usb-proxy` rebases in [`verified/saturation/s6-ipc-unpacker-usb-auth/`](verified/saturation/s6-ipc-unpacker-usb-auth/); `qubes-gui-daemon` `v4.3.20` in R4.3 `current-testing`/`security-testing` also merged upstream `#11316` & clipboard fixes on 5 December 2026).
 
 | Patch | What was wrong in the first version | What the repaired version does |
 |---|---|---|

@@ -136,15 +136,6 @@ If you need a completely offline named disposable, setting `qvm-prefs <named-dis
 
 When a `DispVM` is constructed (`DispVM.__init__`), `self.firewall.clone(template.firewall)` copies the disposable template's rules into memory before `create_on_disk()` has created `/var/lib/qubes/appvms/<name>/`. Neither `DispVM.create_on_disk()`, `QubesVM.create_on_disk()`, `admin.vm.Create.*`, nor `DispVM.gen_disposable()` ever calls `self.firewall.save()` after the VM directory is created. Consequently, `/var/lib/qubes/appvms/<name>/firewall.xml` never exists on disk. Whenever `qubesd` reloads domains (on host reboot, `systemctl restart qubesd`, or RPM upgrade), `Firewall.load()` sees `os.path.exists(firewall_conf) == False` and silently initializes `[Rule(None, action='accept')]`.
 
-### Review-only code candidate (not a verified installed fix)
+### Verified standalone fix (`11318`)
 
-The narrow [main/release4.3 candidate](../../verification/maintainer-triage/candidates/11318/README.md), **not** withdrawn patch 03, adds a `domain-create-on-disk` event handler (`on_domain_create_on_disk`) to `DispVM` in `qubes/vm/dispvm.py`:
-
-```python
-@qubes.events.handler("domain-create-on-disk")
-def on_domain_create_on_disk(self, event, **kwargs):
-    # pylint: disable=unused-argument
-    self.firewall.save()
-```
-
-Offline `qubes.xml` save/close/reload unit tests show new named/unnamed disposables persist `firewall.xml` and include it in new backups. **Open review blocker:** adversarial review found that if a template carries an active `expire=` rule, calling `self.firewall.save()` on a short-lived unnamed disposable (`auto_cleanup=True`) schedules `_expire_rules()` without canceling it on `domain-remove-from-disk` (`FileNotFoundError` / `QubesException` after cleanup); cancel/guard `_expire_rules` before upstream submission. **No live patched-daemon post-fix packet result was recorded, and old backups lacking the file are not retroactively repaired.**
+The verified standalone patches [`11318-qubes-core-admin-dispvm-firewall-main.patch`](../../patches/verified/core-python/11318-qubes-core-admin-dispvm-firewall-main.patch) and [`r43`](../../patches/verified/core-python/11318-qubes-core-admin-dispvm-firewall-r43.patch) (superseding both withdrawn patch 03 and the earlier [review-only candidate](../../verification/maintainer-triage/candidates/11318/README.md)) persist `firewall.xml` on `domain-create-on-disk` in `qubes/vm/dispvm.py` **and** resolve the adversarial-review `_expire_timer` blocker by canceling/cleaning up scheduled `_expire_rules()` timer handles on `domain-remove-from-disk` (PEP 734 loop-safe). Live post-fix verification on Qubes OS 4.3.2 ([Trace 28](../../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt)) confirmed that newly created named disposables write `firewall.xml` and keep `0 drop` across `systemctl restart qubesd`. Old backups created before patching that lack `firewall.xml` are not retroactively repaired.

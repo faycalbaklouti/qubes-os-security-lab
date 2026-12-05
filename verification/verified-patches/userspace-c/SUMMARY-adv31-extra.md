@@ -1,5 +1,7 @@
 # Wave 2 Extra Remediation Summary — Advisory 31 (`W2-5-05`, `M2-04`, `LIBXL-QMP-01`)
 
+> **5 December 2026 status note:** On 5 December 2026, upstream `QubesOS/qubes-gui-daemon` merged 9 clipboard fixes + `border-bypass` in `v4.3.20` (`0542143` on `release4.3`, `4d8c251` on `main`; `4.3.20-1.fc41` in R4.3 `current-testing`/`security-testing`, while `current` ships `4.3.18-1.fc41`), so `w2-5-05-*` applies only on `<= v4.3.18` (see [`p4-gui-x11/`](../../../patches/verified/post-saturation/p4-gui-x11/README.md)); `m2-04` and `libxl-qmp-01` also stack cleanly on `qubes-vmm-xen` `v4.19.6-7` ([`p1-xen-419/`](../../../patches/verified/post-saturation/p1-xen-419/README.md)).
+
 All patches, real-source sanitizer test harnesses, build/test logs, and checksums are stored in `/srv/qubes-lab/runs/wave2-extra-31/out/`.
 
 - **Zero compiler warnings suppressed** (`-Wno-*` strictly absent across all patches and test builds).

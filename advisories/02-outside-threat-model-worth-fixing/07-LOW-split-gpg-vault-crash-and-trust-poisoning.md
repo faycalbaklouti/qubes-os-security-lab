@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| **Severity** | LOW in the second pass (the first pass rated it MEDIUM) |
+| **Severity** | **MEDIUM for classic Split-GPG (`qubes.Gpg`) users** (persistent cross-qube `vault` `trustdb.gpg` poisoning invisible to `--export-ownertrust`, proven on real GnuPG 2.4.4 in Trace 02); LOW / Non-QSB overall because `qubes.Gpg` has no default R4.3 policy and requires the attacker's key in the vault keyring |
 | **Qubes threat model** | Outside, as decided in the second review pass: the trust change needs the attacker's key already in the vault's keyring and does not happen on plain signing, and the header bug stays inside one request's process. Neither was shown live. |
 | **How it was proven** | Trust change: test against the real `gpg` binary (GnuPG 2.4.4). Memory bug: AddressSanitizer test harness. Neither was attacked on the live Qubes lab. |
 | **Hostile review** | Second pass: both reviewers downgraded the trust change (QSB04-TRUST; Gemini to LOW). For the header bug (QSB04-OOB) the Claude lane downgraded it, and Gemini placed it outside the threat model as LOW. The ledger moved both out of the threat-model folder. [What the reviews said](#what-the-reviews-said) covers the first pass. |
-| **Fix** | [`patches/qubes-app-linux-split-gpg.patch`](../../patches/qubes-app-linux-split-gpg.patch), rebuilt in the second pass on upstream 2.0.88, which fixed the header bug itself (commit `9502b1c`). It keeps only the trust-option change and keeps sops working. |
+| **Fix** | [`patches/qubes-app-linux-split-gpg.patch`](../../patches/qubes-app-linux-split-gpg.patch), rebuilt in the second pass on upstream 2.0.88, which fixed the header bug itself (commit `9502b1c`). It keeps only the trust-option change and keeps sops working. Rebased and strict-`git am`-verified as commits 1–2 of [`saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-split-gpg-main.patch`](../../patches/verified/saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-split-gpg-main.patch) (identical `git patch-id`). |
 
 ## Plain-English summary
 

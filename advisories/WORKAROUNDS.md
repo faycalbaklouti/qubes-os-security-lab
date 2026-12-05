@@ -12,22 +12,22 @@
 | [8. VPN qube: test for leaks and add a fail-closed kill switch](#8-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) | You route qubes through a user-configured VPN qube | **Yes (tested live in Traces [05](../traces/05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt)–[08](../traces/08-live-vpn-guide-19141-strict-command-line-method.txt)):** two-layer `dom0` + `oifgroup 1` `nftables` kill switch (`0` leaked lines in `sys-net`). Also see [`11320`](../patches/verified/core-python/README.md) for ProxyVM uplink forwarding. |
 | [5. Expiring firewall rules (`expire=`) surviving `qubesd` restart (`H05A-02`, `#11319`)](#5-expiring-firewall-rules-expire-surviving-qubesd-restart-h05a-02) | You use temporary firewall access (`expire=` / GUI "Allow full access for X min") | **Yes (tested live in [Trace 11](../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt)):** run `qvm-firewall --reload <vm>` (or re-save rules) after expiry/`qubesd` restart (`100% packet loss`). Permanent fix: [`11319` (`main`/`r43`)](../patches/verified/core-python/README.md) ([Trace 28](../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt)). |
 | [7. Runtime firewall tightening leaving active flows open (`H12-01`/`02`, `#11321`)](#7-runtime-firewall-tightening-leaving-active-tcpudp-and-icmpgre-flows-open-h12-01-and-h12-02) | You tighten `qvm-firewall` rules on a **running** qube | **Yes (tested live in [Trace 12](../traces/12-live-firewall-runtime-tightening-port-string-and-icmp.txt)):** flush `conntrack -D -s <ip>` / `-d <ip>` inside the NetVM after tightening rules. Permanent fix: [`11321` (`main`/`r43`)](../patches/verified/core-python/README.md) ([Trace 28](../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt)). |
-| [9. Firewall service stop and restart leak (`qubes-firewall`)](#9-firewall-service-stop-and-restart-leak-qubes-firewall) | You rely on `qvm-firewall` rules when `qubes-firewall.service` stops in a NetVM | **Yes (tested live in [Trace 01](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt)):** `ExecStopPost` `iifgroup 2 drop` drop-in (`0` packets while stopped). Permanent fix: [`qubes-core-agent-linux-firewall-leaks.patch`](../patches/qubes-core-agent-linux-firewall-leaks.patch). |
-| [10. Preloaded disposables keeping old firewall, and `qubes.StartApp`](#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids) | You tighten `default-dvm`'s firewall while disposables are preloaded | **Yes (tested live in [Trace 09](../traces/09-live-preloaded-disposables-keep-old-firewall.txt)):** cycle `preload-dispvm-max` to `0` and back (`0/3` leaked requests). Permanent fix: [`qubes-core-admin.patch`](../patches/qubes-core-admin.patch). |
+| [9. Firewall service stop and restart leak (`qubes-firewall`)](#9-firewall-service-stop-and-restart-leak-qubes-firewall) | You rely on `qvm-firewall` rules when `qubes-firewall.service` stops in a NetVM | **Yes (tested live in [Trace 01](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt)):** `ExecStopPost` `iifgroup 2 drop` drop-in (`0` packets while stopped). Permanent fix: [`qubes-core-agent-linux-firewall-leaks.patch`](../patches/qubes-core-agent-linux-firewall-leaks.patch); its stop/start commit is now strict-`git am`-verified on current upstream as commit 10/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch) (identical `git patch-id`), and its IPv6-off commit is superseded by commit 1/2 of [`p6-qubesd-net-whonix/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-agent-linux-r43.patch). |
+| [10. Preloaded disposables keeping old firewall, and `qubes.StartApp`](#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids) | You tighten `default-dvm`'s firewall while disposables are preloaded | **Yes (tested live in [Trace 09](../traces/09-live-preloaded-disposables-keep-old-firewall.txt)):** cycle `preload-dispvm-max` to `0` and back (`0/3` leaked requests). Permanent fix (source, unit-tested): commit 1 of [`p6-qubesd-net-whonix/qubes-core-admin-main.patch`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-main.patch) / [`-r43`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-r43.patch) (replaces commit 2/4 of the older [`qubes-core-admin.patch`](../patches/qubes-core-admin.patch); Fable + Gemini reviewed, [Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)); `qubes.StartApp`: commit 11/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch). |
 | [16. Early-boot `rd.qubes.hide_pci=`, Whonix `40_bisq`, & Qube Settings firewall edits](#16-frontier-self-checks-multiple-rdqubeshide_pci-flags-whonix-40_bisq-and-qubes-manager-firewall-edits) | Multiple `rd.qubes.hide_pci=` flags on `dom0` kernel cmdline, opt-in Whonix `40_bisq`, or Qube Settings `/0` / `icmp` / `expire=` edits | **Yes:** comma-join `rd.qubes.hide_pci=BDF1,BDF2` ([Trace 37](../traces/37-live-dom0-qubes-pciback-multi-hide-pci-and-vmd.txt)), isolate optional `40_bisq` gateways, and verify `qvm-firewall <vm> list` after GUI edits. Permanent fixes: [`patches/verified/frontiers/`](../patches/verified/frontiers/README.md). |
-| [17. Saturation checks: PCI `permissive=False` trap, `@dispvm` `domid` limit, `yubikey` PAM, & QWT](#17-saturation-self-checks-pci-permissivefalse-trap-dispvm-domid-limit-qubes-app-yubikey-pam-and-qwt) | Attaching PCI devices in `dom0`, untrusted `@dispvm` callers, opt-in `qubes-yubikey-dom0`, or opt-in Windows QWT | **Yes:** omit `-o permissive=False` (passing `"False"` evaluates truthy!), restrict `* * untrusted @dispvm ask`, verify non-empty 40-hex `yk-secret-key.hex`, and set `OpenURL`/`OpenInVM` -> Windows to `ask`/`deny`. |
+| [17. Saturation checks: PCI `permissive=False` trap, `@dispvm` `domid` limit, `yubikey` PAM, & QWT](#17-saturation-self-checks-pci-permissivefalse-trap-dispvm-domid-limit-qubes-app-yubikey-pam-and-qwt) | Attaching PCI devices in `dom0`, untrusted `@dispvm` callers, opt-in `qubes-yubikey-dom0`, or opt-in Windows QWT | **Yes:** omit `-o permissive=False` (passing `"False"` evaluates truthy!), restrict `* * untrusted @dispvm ask`, verify that `yk-secret-key.hex` holds exactly 40 hex characters (an empty or malformed key unlocks `dom0` without the YubiKey), and set `OpenURL`/`OpenInVM` -> Windows to `deny` (or `ask`) and keep Windows disposables out of `default_dispvm`. |
 | [3. Paranoid backup restore hardening & duplicate-IP check (`#11317`)](#3-paranoid-backup-restore-leftover-tags-and-duplicate-ip-h05b-02-and-h05b-01) | You run `qvm-backup-restore --paranoid-mode` or untrusted Admin API callers (non-QSB defense-in-depth) | **Yes:** drop-in `/etc/qubes/policy.d/30-hardened-backup-restore.policy` (`qubes-policy-lint` clean) + read-only tag/IP audit. Permanent fixes: [`11317a`–`11317d` (`main`/`r43`)](../patches/verified/core-python/README.md) ([Trace 31](../traces/31-live-admin-restore-appicons-11317-11324-pre-and-post-fix.txt)). |
-| [11–14. Classic Split-GPG, clipboard habits, `qmemman` recovery, & Firstboot USB keyboard](#11-split-gpg-check-who-your-vault-trusts) | Optional classic Split-GPG (`qubes.Gpg`), inter-qube clipboard, `qmemman` recovery, or unused USB keyboard rule | Read-only checks and safe policy/habit mitigations; permanent source patches in [`patches/`](../patches/README.md). |
+| [11–14. Classic Split-GPG, clipboard habits, `qmemman` recovery, & Firstboot USB keyboard](#11-split-gpg-check-who-your-vault-trusts) | Optional classic Split-GPG (`qubes.Gpg`), inter-qube clipboard, `qmemman` recovery, or unused USB keyboard rule | Read-only checks and safe policy/habit mitigations. Source fixes: Split-GPG — commits 1–2 of [`s6 …split-gpg-main.patch`](../patches/verified/saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-split-gpg-main.patch) (same `git patch-id` as [`qubes-app-linux-split-gpg.patch`](../patches/qubes-app-linux-split-gpg.patch)); clipboard — upstream `qubes-gui-daemon` `4.3.20` (not re-tested here) or [`qubes-gui-daemon.patch`](../patches/qubes-gui-daemon.patch) for `<= 4.3.18`; `qmemman` — commit 1/2 of [`pass2-unified/qubes-core-admin-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-admin-main.patch) / [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-admin-r43.patch); Firstboot — [`qubes-anaconda-addon.patch`](../patches/qubes-anaconda-addon.patch) (no newer verified version). |
 
 ### B. Bugs requiring a package/kernel/Xen build (no zero-rebuild runtime workaround)
 
 | Section | Applies to you if | Status & verified source patch |
 |---|---|---|
-| [Xen `ioreq` host-page UAF (`#11325`)](01-in-qubes-threat-model-qsb/00a-CRITICAL-xen-ioreq-p2m-host-page-uaf.md) & [`dom0` `xen-blkback` UAF (`#11315`, Section 1)](#1-dom0-kernel-xen-blkback-uaf-h10-01) | Unpatched `xen-hypervisor-4.19.6-6` (`sys-usb-dm`/`sys-net-dm`) or `kernel-6.18.64-1.qubes` (`dom0`) | **No runtime `sysctl`/boot flag workaround** — requires booted hypervisor/kernel fix: [`11325-xen-419-ioreq-p2m-uaf.patch`](../patches/verified/xen-qemu/11325-xen-419-ioreq-p2m-uaf.patch) ([Trace 33](../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt)) & [`11315-linux-xen-blkback-events-uaf.patch`](../patches/verified/linux-kernel/11315-linux-xen-blkback-events-uaf.patch) ([Trace 34](../traces/34-live-kernel-11315-blkback-uaf-post-fix.txt)). |
+| [Xen `ioreq` host-page UAF (`#11325`)](01-in-qubes-threat-model-qsb/00a-CRITICAL-xen-ioreq-p2m-host-page-uaf.md) & [`dom0` `xen-blkback` UAF (`#11315`, Section 1)](#1-dom0-kernel-xen-blkback-uaf-h10-01) | Unpatched `xen-hypervisor` `4.19.6-6` **or** `4.19.6-7` (`sys-usb-dm`/`sys-net-dm`; the QSB-126 update adds only XSA-543, not `11325`) or `kernel-6.18.64-1.qubes` (`dom0`) | **No runtime `sysctl`/boot flag workaround** — requires booted hypervisor/kernel fix: [`11325-xen-419-ioreq-p2m-uaf.patch`](../patches/verified/xen-qemu/11325-xen-419-ioreq-p2m-uaf.patch) ([Trace 33](../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt)) & [`11315-linux-xen-blkback-events-uaf.patch`](../patches/verified/linux-kernel/11315-linux-xen-blkback-events-uaf.patch) ([Trace 34](../traces/34-live-kernel-11315-blkback-uaf-post-fix.txt)). |
 | [0A. `xen-netback` NetVM panic (`M4-01`, `#11328`)](#0a-xen-netback-ring-0-double-free-infinite-loop--kernel-panic-m4-01-m4-03-m4-04) | Multi-queue `xen-netback` in a NetVM (availability crash only) | Load-time `max_queues=1 hash_cache_size=0` gates `M4-01`/`M4-04` in source (`provides_xdp_headroom=0` does **not** gate `M4-03`). Full Kbuild + live 10,000-round verified fix: [`11328a`–`11328c`](../patches/verified/linux-kernel/README.md) ([Trace 27](../traces/27-live-netback-m4-01-post-fix-10000-rounds.txt)). |
-| [2. GUI colored border skip on `override_redirect` popups (`#11316`)](#2-gui-colored-border-bypass-on-override_redirect-windows-h03-01) | GUI qubes on `qubes-gui-daemon` `4.3.18`–`4.3.19` | `gui-override-redirect disabled` breaks normal menus/tooltips; live-verified daemon fix (`0/1264 -> 1264/1264` red px in [Trace 29](../traces/29-live-gui-11316-11330ab-pre-and-post-fix.txt)): [`11316-qubes-gui-daemon-override-redirect-border-{main,r43}.patch`](../patches/verified/userspace-c/README.md). |
+| [2. GUI colored border skip on `override_redirect` popups (`#11316`)](#2-gui-colored-border-bypass-on-override_redirect-windows-h03-01) | GUI qubes on `qubes-gui-daemon` `4.3.18`–`4.3.19` (upstream fix in `4.3.20`, in `current-testing`/`security-testing` since 5 Dec 2026) | `gui-override-redirect disabled` breaks normal menus/tooltips; live-verified daemon fix for `<= 4.3.18` (`0/1264 -> 1264/1264` red px in [Trace 29](../traces/29-live-gui-11316-11330ab-pre-and-post-fix.txt)): [`11316-qubes-gui-daemon-override-redirect-border-{main,r43}.patch`](../patches/verified/userspace-c/README.md), or upstream `4.3.20` once it reaches your repositories (checked here only in `Xvfb`). |
 | [6. Custom VPN ProxyVM uplink forwarding (`#11320`)](#6-upstream-netvm-packet-injection-into-proxyvm-tunnels-h12-04) | User-created ProxyVM tunnels (`sys-vpn`, not default `sys-firewall`/`sys-net`) | Do **not** deploy `iifgroup != 2` (breaks group-0 containers). Live-verified narrow `iifgroup 1` fix: [`11320-qubes-core-agent-linux-nft-uplink-forward-{main,r43}.patch`](../patches/verified/core-python/README.md) ([Trace 28](../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt)). |
-| [0B–0F & 15. Retracted QSB chains, local `%qubes` notes, & optional CPU boot flags](#0b-retracted-qemu-stubdomain-stage-qstub-01--03) | Historical retracted claims (`0B`–`0E`), hardened non-default `%qubes` setups (`0F`), or optional CPU flags (`15`) | Do **not** change production Xen/GRUB/VM settings for unproven models; standalone `-Werror` source fixes for underlying defects live in [`patches/verified/`](../patches/verified/README.md). |
+| [0B–0F & 15. Retracted QSB chains, local `%qubes` notes, & optional CPU boot flags](#0b-retracted-qemu-stubdomain-stage-qstub-01--03) | Historical retracted claims (`0B`–`0E`), hardened non-default `%qubes` setups (`0F`), or optional CPU flags (`15`) | Do **not** change production Xen/GRUB/VM settings for unproven models; standalone `-Werror` source fixes for underlying defects live in [`patches/verified/`](../patches/verified/README.md). (`XEN-419-M5-02` now has an official fix — XSA-543 / QSB-126, Xen `4.19.6-7`; see §0E.) |
 
 ### C. Post-saturation checks — lab-verified or by construction, **not** live-verified
 
@@ -36,13 +36,13 @@ None of these workarounds was tested on a live Qubes OS 4.3.2 system. The column
 | Section | Applies to you if | Self-check and workaround (with what it rests on) |
 |---|---|---|
 | [18.1 HVM qubes and the Xen IO-APIC crash](#181-hvm-qubes-and-the-xen-io-apic-crash) | You run HVM qubes (by default `sys-net` and `sys-usb`; also Windows and other HVM qubes) | List your HVM qubes. No run-time workaround for PCI or Windows qubes; other Linux HVM qubes can be switched to PVH (by construction). Fix: [Advisory 45](02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md). |
-| [18.2 A qube hiding its window title](#182-a-qube-hiding-its-window-title) | Any GUI qube whose `gui-override-redirect` is not `disabled` (the default) | `qvm-features <qube> gui-override-redirect disabled` — lab-verified on the unpatched binary in `Xvfb` (0 of 30 attempts); the bug itself was shown live ([Trace 39](../traces/39-live-gui-p401-p402-icccm-titlebar-and-workarea.txt)). Breaks menus and tooltips in that qube. Fix: [Advisory 47](02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md). |
+| [18.2 A qube hiding its window title](#182-a-qube-hiding-its-window-title) | Any GUI qube whose `gui-override-redirect` is not `disabled` (the default) | `qvm-features <qube> gui-override-redirect disabled` — lab-verified on the unpatched binary in `Xvfb` (0 of 30 attempts); the oversized framed popup itself was shown live ([Trace 39](../traces/39-live-gui-p401-p402-icccm-titlebar-and-workarea.txt)). Breaks menus and tooltips in that qube. Upstream `4.3.20` is still affected. Fix: [Advisory 47](02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md). |
 | [18.3 Optional emulated devices of HVM qubes](#183-optional-emulated-devices-of-hvm-qubes) | HVM qubes with `audio-model`, `stubdom-qrexec`, `video-model=cirrus`, or a CD/ISO attached | Keep optional devices off for untrusted HVM qubes (by construction). Fix: [Advisory 46](02-outside-threat-model-worth-fixing/46-MEDIUM-qemu-902-stubdom-stdvga-cve-ide-uas-xhci-and-scsi-hardening.md). |
 | [18.4 DNS flows after a VPN or DNS change](#184-dns-flows-after-a-vpn-or-dns-change) | You run a VPN qube, or the DNS servers of a NetVM change | Flush the DNS connection-tracking entries after the change (verified in Linux network namespaces only). Do **not** make `qubes-nmhook` react to `down` or `dns-change`. Fix: [Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md). |
 | [18.5 IPv6-off rules inside qubes](#185-ipv6-off-rules-inside-qubes) | Any qube with IPv6 turned off (the default) | Read-only check; no action recommended. |
 | [18.6 Preloaded disposables are on by default on new installs](#186-preloaded-disposables-are-on-by-default-on-new-installs) | Fresh R4.3 installs with about 15 GB of RAM or more | Use the live-verified procedure in [section 10](#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids). |
-| [18.7 USB detach reporting success after a failure](#187-usb-detach-reporting-success-after-a-failure) | Qubes that use `qvm-usb` | Read-only check; no action needed. |
-| [18.8 Whonix gateway settings](#188-whonix-gateway-settings) | You use `sys-whonix` | Keep the `security-misc` IPv6 settings; enable only the `onion-grater` example profiles you need. |
+| [18.7 USB detach reporting success after a failure](#187-usb-detach-reporting-success-after-a-failure) | Qubes that use `qvm-usb` | Read-only check; after an attach or detach, confirm the result with `qvm-usb list` in dom0. |
+| [18.8 Whonix gateway settings](#188-whonix-gateway-settings) | You use `sys-whonix` | Keep the `security-misc` IPv6 settings; enable only the `onion-grater` example profiles you need, and do not share one gateway between workstations that use `40_cwtch`, `40_haveno` or `40_onionshare`. |
 
 
 Where a command must run is always stated: **dom0**, or the name of a qube.
@@ -129,9 +129,16 @@ An absent `EAGER_FPU` setting or a VM with `VCPUS >= 2` checks **proposed prereq
 
 ## 0E. Other Ring -1 Xen hypervisor bugs (`XEN-419-M5-02`, `W2-1-01`, `W2-1-02`, `W22-02`, `M5-03`, `W2-1-03`)
 
+> **Update, 4 December 2026 — `XEN-419-M5-02` has an official fix.** The Xen Project published XSA-543 for the same `replace_grant_p2m_mapping()` read-only/writable check, and the Qubes Security Team published [QSB-126](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-126-2026.txt) ("All supported Qubes OS releases are affected"). This lab never demonstrated the bug; follow QSB-126.
+>
+> - **Am I affected?** In **dom0**: `rpm -q xen-hypervisor`. Any version before `4.19.6-7` lacks the XSA-543 fix.
+> - **Fix:** update `dom0` with the Qubes Update tool (or `sudo qubes-dom0-update`) once Xen `4.19.6-7` reaches your enabled repositories — it is in `security-testing` now (`sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing`) and moves to `current` after community testing — then **restart `dom0`**. If you use Anti Evil Maid, reseal your secret afterwards (QSB-126).
+> - **Verify:** `rpm -q --last xen-hypervisor` shows `4.19.6-7` (or later), and `uptime -s` (last boot) is later than that install time.
+> - `4.19.6-7` adds **only** XSA-543 on top of `4.19.6-6`; it does not fix `11325` or the other items in this section.
+
 **What happens.** Source/model review proposes that a 1-vCPU PVH/HVM qube might reach `replace_grant_p2m_mapping()` type-safety code (`XEN-419-M5-02`) or a candidate 32-bit compat `XENMEM_increase_reservation` `BUG_ON` (`XEN-419-W2-1-01`); models suggest `shared_info` refcount and `SHUTDOWN_soft_reset` risks in HVM qubes, and possible PV-stubdomain paths to `decode.c:1125` `BUG()` (`XEN-419-W22-02`), `ioreq_send` NULL deref (`XEN-419-M5-03`/`W22-03`), or (for non-PCI HVMs) PoD superpage `BUG_ON` (`XEN-419-W2-1-03`).
 
-**Workaround status:** No **tested** runtime workaround or safely built Xen patch has been shown for these source-only candidates. Patches [`02`](../patches/fourth-pass/02-xen-419-hvm-grant-replace-p2m-type.patch) and [`04`](../patches/fourth-pass/04-xen-419-compat-memory-increase-reservation-xlat.patch)–[`09`](../patches/fourth-pass/09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch) only applied to snapshots. Do not change important VM or host configuration to mitigate an unverified model; see the [#11327 scope correction](../verification/maintainer-triage/11327-bounded-xen-source-notes.md).
+**Workaround status (other items):** No **tested** runtime workaround exists for `W2-1-01`, `W2-1-02`, `W22-02`, `M5-03` and `W2-1-03`. Built source fixes are `11327-03` (`W2-1-01`), `11327-04` (`W2-1-02`), `11327-05` (`W22-02`), `11327-07` (`M5-03`) and `11327-08` (`W2-1-03`) in [`patches/verified/xen-qemu/`](../patches/verified/xen-qemu/README.md) (`-Werror`, sanitizer pre-fail/post-pass, booted cleanly in [Trace 32](../traces/32-live-patched-xen-4196-and-kernel-61865-boot.txt); no guest-triggered pre/post test except `11327-07` in [Trace 33](../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt)). Patches [`02`](../patches/fourth-pass/02-xen-419-hvm-grant-replace-p2m-type.patch) and [`04`](../patches/fourth-pass/04-xen-419-compat-memory-increase-reservation-xlat.patch)–[`09`](../patches/fourth-pass/09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch) only applied to snapshots. Do not change important VM or host configuration to mitigate an unverified model; see the [#11327 scope correction](../verification/maintainer-triage/11327-bounded-xen-source-notes.md).
 
 ---
 
@@ -214,6 +221,8 @@ qvm-features -D untrusted gui-override-redirect
 
 Because disabling `override_redirect` breaks normal tooltips and application menus, use the split, FC41/FC44 `-Wall -Wextra -Werror` built and live-verified [`11316-qubes-gui-daemon-override-redirect-border-main.patch`](../patches/verified/userspace-c/11316-qubes-gui-daemon-override-redirect-border-main.patch) ([`r43`](../patches/verified/userspace-c/11316-qubes-gui-daemon-override-redirect-border-r43.patch), [Trace 29](../traces/29-live-gui-11316-11330ab-pre-and-post-fix.txt)) rather than the older multi-issue third-pass `02` draft.
 
+**Upstream status (5 December 2026):** upstream merged its own fix (`border-bypass`) into `main` `4d8c2519ec` and released it as `qubes-gui-daemon` `4.3.20` (`release4.3` `0542143e1b`); the RPM is in `current-testing`/`security-testing`, while `current` still has `4.3.18`. The `11316` patch above is for `<= 4.3.18` trees and does not apply to `4.3.20`. Upstream's fix was re-checked only in `Xvfb` (`1264/1264` border pixels, [Round-3 cross-signoff](../verification/verified-patches/post-saturation/reviews/cross-signoff-rounds-1-2-3.md)). Once `rpm -q qubes-gui-daemon` shows `4.3.20` or later and the qube has been restarted you can revert the per-qube setting with `qvm-features -D <qube> gui-override-redirect` — but keep it for untrusted qubes if you also want protection from [section 18.2](#182-a-qube-hiding-its-window-title), which `4.3.20` does not fix.
+
 ### Verify After Mitigation
 
 In **dom0**:
@@ -257,7 +266,7 @@ done | sort | awk '{ c[$1]++; v[$1]=v[$1]" "$2 } END { for (ip in c) if (c[ip]>1
 grep -n 'feature-pre-set:net.fake-ip' /usr/lib/python3.*/site-packages/qubes/vm/mix/net.py
 ```
 
-On unpatched Qubes OS 4.3.2 (`qubes-core-dom0-4.3.53`, `qubes-core-admin-client-4.3.36`), `85-admin-backup-restore.policy` allows wildcard `feature.Set *`, `property.Set *`, and `tag.Set *` from `@tag:backup-restore-mgmt`. Any qube printed by checks 1–3 should be inspected and cleaned up immediately. If check 4 matches `@qubes.events.handler("feature-pre-set:net.fake-ip")` (missing the `domain-` prefix), `dom0` skips IPv4 validation on `net.fake-ip`.
+On unpatched Qubes OS 4.3.2 (`qubes-core-dom0-4.3.53`, `qubes-core-admin-client-4.3.36`), `85-admin-backup-restore.policy` allows wildcard `feature.Set *`, `property.Set *`, and `tag.Set *` from `@tag:backup-restore-mgmt`. Any qube printed by checks 1–3 should be inspected and cleaned up immediately. If check 4 matches `@qubes.events.handler("feature-pre-set:net.fake-ip")` (missing the `domain-` prefix), `dom0` skips IPv4 validation on `net.fake-ip`. Source fixes: [`11317c`](../patches/verified/core-python/README.md) (validates `net.fake-ip`) and commit 2/2 of [`pass2-unified/qubes-core-admin-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-admin-main.patch) (the other `net.fake-*` and `ipv6` handlers).
 
 ### Immediate Workaround (No RPM Rebuild Required)
 
@@ -719,6 +728,8 @@ sudo nft list table inet qubes-firewall-failclosed
 
 **What this does not cover.** The workaround was tested for the stopped state. It was not tested for the short restart window, and it removes its rule just before the service starts, so a brief gap during a restart may remain. Until fixed packages exist, do not restart `qubes-firewall` while qubes that must stay blocked are running behind it. Shut them down first.
 
+**Source fix (not live-tested):** commit 10/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch) keeps forwarding filtered while `qubes-firewall` is stopped and replaces its tables in one step on start (the same change as commit 1/2 of the older [`qubes-core-agent-linux-firewall-leaks.patch`](../patches/qubes-core-agent-linux-firewall-leaks.patch)).
+
 ---
 
 ## 10. Preloaded disposables keeping old firewall, and `qubes.StartApp` long app IDs
@@ -733,7 +744,7 @@ Run in any TemplateVM (for `qubes.StartApp`):
 grep -n 'hash-app-dispvm' /etc/qubes-rpc/qubes.StartApp
 ```
 
-If line 24 reads `== arg:` instead of `== arg.encode():`, a `service.app-dispvm.<app>` rule does not take effect for apps whose `.desktop` ID is longer than 37 characters (no default template ships such an ID; no security impact demonstrated).
+If line 24 reads `== arg:` instead of `== arg.encode():`, a `service.app-dispvm.<app>` rule does not take effect for apps whose `.desktop` ID is longer than 37 characters (possible with long Flatpak-style IDs; no default template ships one): files and links from that app then open in the qube itself instead of a disposable.
 
 For preloaded disposables, check in **dom0**:
 
@@ -767,6 +778,8 @@ Once new preloads exist, confirm in **dom0** that each preloaded disposable list
 qvm-firewall default-dvm list
 for vm in $(qvm-features default-dvm preload-dispvm); do echo "== $vm"; qvm-firewall "$vm" list; done
 ```
+
+**Source fixes (unit-tested, not live-tested):** preloaded disposables — commit 1 of [`p6-qubesd-net-whonix/qubes-core-admin-main.patch`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-main.patch) / [`-r43`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-r43.patch) replaces waiting preloads when the template's firewall rules or tags change and when one of their temporary rules expires ([Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)); `qubes.StartApp` — commit 11/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch) compares the QubesDB entry with `arg.encode()`.
 
 ---
 
@@ -818,13 +831,15 @@ The key can be planted again for as long as a compromised client keeps its acces
 
 There is no safe way to test the memory bug on your own vault. Use the version check instead: in the vault, `rpm -q qubes-gpg-split` or `dpkg -l qubes-gpg-split`. Version 2.0.87 contains the bug; upstream fixed it in 2.0.88.
 
+**Source fix for the trust option (not live-tested):** commits 1–2 of [`s6 …split-gpg-main.patch`](../patches/verified/saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-split-gpg-main.patch) refuse `--trusted-key` and accept only `always`, `direct` and `auto` as `--trust-model` (the same changes as the older [`qubes-app-linux-split-gpg.patch`](../patches/qubes-app-linux-split-gpg.patch)).
+
 ---
 
 ## 12. Clipboard: copy again before every paste
 
 **What happens.** A qube in which you once pressed `Ctrl+Shift+C` can answer that request much later and put its own text into the Qubes clipboard. Full explanation: [clipboard advisory](02-outside-threat-model-worth-fixing/04-MEDIUM-gui-daemon-stale-clipboard-injection.md).
 
-**Am I affected?** In **dom0**: `rpm -q qubes-gui-dom0`. Version `4.3.18` is the one installed on the tested system.
+**Am I affected?** In **dom0**: `rpm -q qubes-gui-dom0 qubes-gui-daemon`. Version `4.3.18` is the one installed on the tested system. Upstream `4.3.20` (in `current-testing`/`security-testing` since 5 December 2026) contains upstream's own clipboard fixes; a source reading by this audit suggests the late-reply path described here is closed there (every reply now clears the pending request, and empty or oversized replies are checked against newer clipboard activity first), but this lab has **not** re-run its clipboard tests against `4.3.20`. Keep the habits below at least until `4.3.20` or later is installed.
 
 **Workaround.** There is no setting for this. Three habits remove what the attack needs:
 
@@ -871,6 +886,8 @@ qvm-shutdown --wait untrusted      # replace "untrusted" with the qube's name
 Balancing resumes once the offending qube is gone.
 
 The related problem in the same advisory, a qube growing its helper process in `dom0`, has no tested workaround either. Shutting the qube down ends that process.
+
+**Source fixes (not live-tested):** commit 1/2 of [`pass2-unified/qubes-core-admin-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-admin-main.patch) / [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-admin-r43.patch) makes `qmemman` reject reported values longer than 16 digits (the same change as commit 1/4 of the older [`qubes-core-admin.patch`](../patches/qubes-core-admin.patch)). The QubesDB growth fix (commits 7/8–8/8 of [`qubes-core-qubesdb.patch`](../patches/qubes-core-qubesdb.patch)) has **no** verified successor yet: it does not apply on top of the verified `11322` + `s6` QubesDB patches.
 
 ---
 
@@ -945,10 +962,10 @@ Two notes on spelling:
 1. **Multiple `rd.qubes.hide_pci=` kernel parameters (`DOM0-06`, [Advisory 32](02-outside-threat-model-worth-fixing/32-MEDIUM-fwupd-heads-whonix-flag-debian14-jcat-and-pciback-dracut.md)):** Passing `rd.qubes.hide_pci=` more than once on `/proc/cmdline` silently drops all but the last parameter ([Trace 37](../traces/37-live-dom0-qubes-pciback-multi-hide-pci-and-vmd.txt)).
    - **Am I affected? (in `dom0`):** `tr ' ' '\n' < /proc/cmdline | grep '^rd\.qubes\.hide_pci='`
    - **Workaround & verify:** If more than one line prints, combine all BDFs into a single comma-separated flag (`rd.qubes.hide_pci=00:14.0,02:00.0`) in `/etc/default/grub`, regenerate GRUB and `dracut -f`, reboot, and verify `lspci -k` shows `Kernel driver in use: pciback` on each hidden BDF. (Permanent fix: [`qubes-core-admin-linux-pciback-{main,r43}.patch`](../patches/verified/frontiers/README.md).)
-2. **Optional Whonix `onion-grater` profiles (`OG-01`, [Advisory 34](02-outside-threat-model-worth-fixing/34-MEDIUM-whonix-onion-grater-bisq-sdwdate-and-qubes-whonix.md)):** Default `sys-whonix` is **not** affected. Enabling optional `40_bisq.yml` allows `SETCONF DisableNetwork=1` and broadcasts `HS_DESC` `.onion` events across workstations sharing that gateway.
+2. **Optional Whonix `onion-grater` profiles (`OG-01`, [Advisory 34](02-outside-threat-model-worth-fixing/34-MEDIUM-whonix-onion-grater-bisq-sdwdate-and-qubes-whonix.md)):** Default `sys-whonix` is **not** affected. Enabling optional `40_bisq.yml` allows `SETCONF DisableNetwork=1` and broadcasts `HS_DESC` `.onion` events across workstations sharing that gateway; `40_cwtch`, `40_haveno` and `40_onionshare` pass the same `HS_DESC` events to every workstation that uses them ([Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)).
    - **Am I affected? (in `sys-whonix`):** `ls -la /etc/onion-grater-merger.d/ /usr/local/etc/onion-grater-merger.d/ 2>/dev/null; grep -nE 'DisableNetwork(=\[01\]|\.\*)' /etc/onion-grater.d/30_autogenerated.yml`
-   - **Workaround:** If using optional Bisq/Cwtch/Haveno/OnionShare profiles, assign a dedicated Whonix-Gateway qube per workstation or apply [`onion-grater-main.patch`](../patches/verified/frontiers/onion-grater-main.patch).
-3. **Qube Settings GUI firewall edits (`qubes-manager`, [Advisory 36](02-outside-threat-model-worth-fixing/36-LOW-qubes-manager-richtext-escaping-and-firewall-editor-fixes.md)):** Editing `0.0.0.0/0`, `::/0`, `icmp`, or temporary `drop` (`expire=`) rules in Qube Settings can widen the saved rule.
+   - **Workaround:** If using optional Bisq/Cwtch/Haveno/OnionShare profiles, assign a dedicated Whonix-Gateway qube per workstation or apply [`frontiers/onion-grater-main.patch`](../patches/verified/frontiers/onion-grater-main.patch) (`40_bisq`) followed by [`p6-qubesd-net-whonix/onion-grater-main.patch`](../patches/verified/post-saturation/p6-qubesd-net-whonix/onion-grater-main.patch) (`40_cwtch`, `40_haveno`, `40_onionshare`).
+3. **Qube Settings GUI firewall edits (`qubes-manager`, [Advisory 36](02-outside-threat-model-worth-fixing/36-LOW-qubes-manager-richtext-escaping-and-firewall-editor-fixes.md)):** Saving any change in Qube Settings → Firewall can silently re-grant an expired temporary full-network-access rule (`accept expire=…`), and editing `0.0.0.0/0`, `::/0`, `icmp`, or temporary `drop` (`expire=`) rules can widen the saved rule into `accept`.
    - **Workaround & verify (in `dom0`):** Do not click links in backup/restore/template error dialogs, check `qvm-firewall <vm> list` after saving in Qube Settings (`expire=` should appear only when requested), and use two `/1` rules (`0.0.0.0/1` + `128.0.0.0/1` or `::/1` + `8000::/1`) instead of `/0` (because `qvm-firewall` CLI also widens `/0` via `qubesadmin.firewall`).
 
 
@@ -964,11 +981,13 @@ Two notes on spelling:
 2. **Untrusted `@dispvm` `domid` exhaustion -> R4.3 `Patch 1011` `domctl_lock` hang ([Advisory 37](02-outside-threat-model-worth-fixing/37-MEDIUM-xen-r43-domctl-lock-leak-pt-irq-bounds-and-boot-hardening.md)):**
    - **Self-check (in `dom0`):** `xl list` (check highest `ID`; R4.3 caps non-reusable `domid`s at `32,751` per boot).
    - **Workaround:** Remove unprompted disposable-spawning rights from untrusted qubes via `qvm-prefs untrusted default_dispvm ""` or `* * untrusted @dispvm ask` in `/etc/qubes/policy.d/30-user.policy` (`qubes-policy-lint /etc/qubes/policy.d/30-user.policy`).
-3. **Opt-in `qubes-yubikey-dom0` empty-key PAM unlock ([Advisory 41](02-outside-threat-model-worth-fixing/41-MEDIUM-OPTIN-yubikey-pam-firewall-ipv6-rdnss-qfile-unpacker-qrexec-and-u2f.md)):**
-   - **Self-check (in `dom0`):** `rpm -q qubes-yubikey-dom0 2>/dev/null && grep -v '^[[:space:]]*\(#\|$\)' /etc/qubes/yk-keys/yk-secret-key.hex | wc -c`
-   - **Workaround:** Before enabling `pam_exec.so ... yk-auth` in `/etc/pam.d/`, ensure `yk-secret-key.hex` contains a valid 40-hex-character secret and `chmod 600 /etc/qubes/yk-keys/*`.
+3. **Opt-in `qubes-yubikey-dom0`: an empty or malformed key unlocks `dom0` without the YubiKey ([Advisory 41](02-outside-threat-model-worth-fixing/41-MEDIUM-OPTIN-yubikey-pam-firewall-ipv6-rdnss-qfile-unpacker-qrexec-and-u2f.md)):** when the YubiKey PAM file is used by the screen locker or LightDM, an empty, comment-only, malformed, odd-length or CRLF-edited `yk-secret-key.hex` lets anyone at the keyboard unlock with no YubiKey and any password (shown with Fedora 41/44 `pamtester` on the real package, not on a live `dom0`).
+   - **Self-check (in `dom0`):** `rpm -q qubes-yubikey-dom0 2>/dev/null && grep -ls yubikey /etc/pam.d/*` lists the PAM files that use it. Then check the key the same way `yk-auth` reads it: `key=$(grep -v '^#' /etc/qubes/yk-keys/yk-secret-key.hex | tr -d ' \n'); printf '%s' "$key" | grep -Eqx '[0-9A-Fa-f]{40}' && echo 'key format OK' || echo 'AFFECTED: key empty or not 40 hex characters'` (this check was tested on sample key files only).
+   - **Workaround:** Before enabling `pam_exec.so ... yk-auth` in `/etc/pam.d/`, ensure `yk-secret-key.hex` contains a valid 40-hex-character secret (no Windows line endings) and `chmod 600 /etc/qubes/yk-keys/*`. If the check prints `AFFECTED` while a PAM file includes `yubikey`, remove that `yubikey` line until the key is fixed.
+   - **Verify:** the key check prints `key format OK`, and with the YubiKey unplugged a wrong password no longer unlocks the screen locker.
 4. **Opt-in Qubes Windows Tools `OpenURL` / `OpenInVM` & local `SYSTEM` pipe ([Advisory 40](02-outside-threat-model-worth-fixing/40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md)):**
-   - **Workaround (in `dom0`):** Treat each Windows qube as a single trust domain and set `qubes.OpenURL * @anyvm <windows-vm> deny` / `qubes.OpenInVM * @anyvm <windows-vm> ask` in `/etc/qubes/policy.d/30-user.policy` until [`s7-windows-tools-pvdrivers/`](../patches/verified/saturation/s7-windows-tools-pvdrivers/) is installed.
+   - **Workaround (in `dom0`):** Treat each Windows qube as a single trust domain and set `qubes.OpenURL * @anyvm <windows-vm> deny` / `qubes.OpenInVM * @anyvm <windows-vm> deny` in `/etc/qubes/policy.d/30-user.policy` until [`s7-windows-tools-pvdrivers/`](../patches/verified/saturation/s7-windows-tools-pvdrivers/) is installed (`ask` only for senders you trust: approving a request lets the sending qube start any program in the Windows qube).
+   - **Also check (in `dom0`, read-only):** `for vm in $(qvm-ls --raw-list); do printf '%s: %s\n' "$vm" "$(qvm-prefs "$vm" default_dispvm 2>/dev/null)"; done`. The default policy allows `qubes.OpenURL`/`qubes.OpenInVM` to `@dispvm` without a prompt, so until the fix is installed no qube should have a Windows disposable template as its `default_dispvm`.
 
 ---
 
@@ -978,7 +997,7 @@ Two notes on spelling:
 
 ### 18.1 HVM qubes and the Xen IO-APIC crash
 
-A compromised HVM qube can crash the whole computer through a bug in Xen's emulated IO-APIC (shown in an isolated nested Xen 4.19.6 test machine, [Advisory 45](02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md)). PVH qubes cannot reach it.
+A compromised HVM qube — by default `sys-net` and `sys-usb`, plus Windows and other HVM qubes — can crash the whole computer through a bug in Xen's emulated IO-APIC (shown in an isolated nested Xen 4.19.6 test machine, not on a real Qubes `dom0`; rated HIGH as an upstream Xen denial of service, outside the QSB bar under Qubes' DoS policy; [Advisory 45](02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md)). PVH qubes cannot reach it.
 
 **Am I affected?** (dom0, read-only)
 
@@ -997,11 +1016,11 @@ Every listed qube can reach the bug if its kernel is compromised.
 qvm-prefs <qube> virt_mode pvh     # then restart the qube
 ```
 
-**Verify.** `qvm-prefs <qube> virt_mode` prints `pvh`. For the hypervisor fix itself there is no safe end-user test; check that the installed `xen-hypervisor` version is the one that ships the fix.
+**Verify.** `qvm-prefs <qube> virt_mode` prints `pvh`. For the hypervisor fix itself there is no safe end-user test; check that the installed `xen-hypervisor` version is one that ships the fix (none does yet: the QSB-126 update `4.19.6-7` does not contain patch `0012`).
 
 ### 18.2 A qube hiding its window title
 
-A compromised qube can hide the Xfwm4 title bar that shows `[qube-name]` and cover the whole screen; the 2-pixel border in its own colour stays visible ([Advisory 47](02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md), live demonstration in [Trace 39](../traces/39-live-gui-p401-p402-icccm-titlebar-and-workarea.txt)).
+A compromised qube can make one of its windows grow past the 90% popup size limit inside a window frame (shown live in `dom0`: `92.2%` of the screen, [Trace 39](../traces/39-live-gui-p401-p402-icccm-titlebar-and-workarea.txt)) and, on displays without a top panel at least 24 px tall — for example a secondary monitor, or a bottom or auto-hidden panel — also cover the title bar that shows `[qube-name]` (shown in lab `Xvfb` tests without a panel). In the lab a minimize → hide → show sequence reached the oversized framed popup `5/5` times, with no timing luck needed. The 2-pixel border in the qube's own colour stays visible ([Advisory 47](02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md)).
 
 **Am I affected?** (dom0, read-only)
 
@@ -1014,6 +1033,8 @@ done
 
 A qube is exposed unless its line says `disabled`.
 
+Every released `qubes-gui-daemon` up to and including `4.3.20` has this code path: the re-test on `main` `4d8c2519ec` and `v4.3.20` still reached the bad state in `13/30` and `17/30` attempts ([Advisory 47](02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md)).
+
 **Workaround** (dom0; restart the qube afterwards; its menus and tooltips become normal framed windows):
 
 ```bash
@@ -1022,11 +1043,11 @@ qvm-features <qube> gui-override-redirect disabled
 
 Lab check on the unpatched `qubes-guid` in `Xvfb`: 0 of 30 attempts reached the bad state with this setting; the other attack sequences need popup mode, which this setting never grants.
 
-**Verify.** `qvm-features <qube> gui-override-redirect` prints `disabled`. To undo after updating `qubes-gui-daemon`: `qvm-features --unset <qube> gui-override-redirect`.
+**Verify.** `qvm-features <qube> gui-override-redirect` prints `disabled`. To undo once a `qubes-gui-daemon` release with the Advisory 47 fix is installed (`4.3.20` does not have it): `qvm-features --unset <qube> gui-override-redirect`.
 
 ### 18.3 Optional emulated devices of HVM qubes
 
-Each HVM qube's QEMU 9.0.2 runs in its own stubdomain; the fixed bugs stay inside that stubdomain ([Advisory 46](02-outside-threat-model-worth-fixing/46-MEDIUM-qemu-902-stubdom-stdvga-cve-ide-uas-xhci-and-scsi-hardening.md)). The default VGA, IDE disk and USB tablet devices are always present; the ones below are optional.
+Each HVM qube's QEMU 9.0.2 runs in its own stubdomain, and no test showed the fixed bugs reaching beyond it ([Advisory 46](02-outside-threat-model-worth-fixing/46-MEDIUM-qemu-902-stubdom-stdvga-cve-ide-uas-xhci-and-scsi-hardening.md)); a compromised `sys-net-dm` or `sys-usb-dm` is, however, the starting point for the stubdomain → Xen bugs in [`#11325`](01-in-qubes-threat-model-qsb/00a-CRITICAL-xen-ioreq-p2m-host-page-uaf.md) and [Advisory 37](02-outside-threat-model-worth-fixing/37-MEDIUM-xen-r43-domctl-lock-leak-pt-irq-bounds-and-boot-hardening.md). The default VGA, IDE controller and USB tablet devices are always present (the `lsi53c895a` SCSI controller is created too, but Linux HVMs unplug it at boot); the ones below are optional.
 
 **Am I affected?** (dom0, read-only)
 
@@ -1047,7 +1068,7 @@ done
 
 ### 18.4 DNS flows after a VPN or DNS change
 
-When a NetVM's DNS servers change, Qubes replaces its DNS redirect rules, but a client that keeps one UDP socket or one TCP connection to port 53 can keep reaching the old resolver ([Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)). Clients that open a new socket per query are not affected. This was shown in Linux network namespaces with the real Qubes scripts and rules, not on a live Qubes system, and no leak across a boundary was demonstrated.
+When a NetVM's DNS servers change, Qubes replaces its DNS redirect rules, but a client that keeps one UDP socket or one TCP connection to port 53 can keep reaching the old resolver ([Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)). Clients that open a new socket per query are not affected. Such a client also kept getting answers after Qubes switched the DNS redirect to `drop` because no resolver was left. This was shown in Linux network namespaces with the real Qubes scripts and rules, not on a live Qubes system; a leak past a full-tunnel VPN to an ISP resolver was not demonstrated.
 
 **Am I affected?** (in the NetVM or VPN qube, read-only)
 
@@ -1084,7 +1105,7 @@ sudo nft list tables | grep '^table ip6'
 
 Only `table ip6 qubes` and no `table ip6 qbs-filter` means the IPv6-off rules are not in use.
 
-**Workaround.** None recommended. Loading the IPv6-off file by hand would also block IPv6 inside a VPN tunnel the qube runs itself, and the fix is in the package. If you use the IPv6 kill-switch line from a forum VPN guide (`nft add rule ip6 qubes custom-forward …`), keep it: the fixed package keeps that chain.
+**Workaround.** None recommended. Loading the IPv6-off file by hand would also block IPv6 inside a VPN tunnel the qube runs itself, and the proper fix belongs in the package (source fix: commit 1/2 of [`p6-qubesd-net-whonix/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-agent-linux-main.patch); not shipped yet). If you use the IPv6 kill-switch line from a forum VPN guide (`nft add rule ip6 qubes custom-forward …`), keep it: the fixed package keeps that chain.
 
 ### 18.6 Preloaded disposables are on by default on new installs
 
@@ -1094,7 +1115,7 @@ The installer pre-selects disposable preloading on machines with about 15 GB of 
 
 ### 18.7 USB detach reporting success after a failure
 
-In `qubes.USBDetach` and `usb-import`, a shell construct makes a failed lookup exit with status 0, so detaching a missing port reports success ([Advisory 50](02-outside-threat-model-worth-fixing/50-LOW-linux-utils-utf8-unpacker-qrexec-u2f-split-gpg2-and-rpm-oxide.md)). No security impact was demonstrated.
+In `qubes.USBDetach` and `usb-import`, a shell `$?` mistake turns a failed status lookup into exit status `0` ([Advisory 50](02-outside-threat-model-worth-fixing/50-LOW-linux-utils-utf8-unpacker-qrexec-u2f-split-gpg2-and-rpm-oxide.md)). As a result, `usb-import` — which runs in the receiving qube on every `qvm-usb attach` — can report a successful attach when the device never appeared, and the two-argument form of `qubes.USBDetach` can exit `0` without detaching the device. The normal `qvm-usb detach` from dom0 uses the one-argument form in `sys-usb` and is not affected. This was shown with tests of the real scripts, not on a live system; no wider security impact was demonstrated.
 
 **Check** (in a qube that uses USB pass-through, read-only):
 
@@ -1102,7 +1123,7 @@ In `qubes.USBDetach` and `usb-import`, a shell construct makes a failed lookup e
 grep -n 'if ! port_status=' /etc/qubes-rpc/qubes.USBDetach /usr/lib/qubes/usb-import 2>/dev/null
 ```
 
-Any output means the bug is present. **Workaround:** none needed; after a detach, confirm with `qvm-usb list` in dom0 that the device is really gone.
+Any output means the bug is present. **Workaround:** none needed; after an attach or a detach, confirm the result with `qvm-usb list` in dom0 (and, after an attach, with `lsusb` in the receiving qube).
 
 ### 18.8 Whonix gateway settings
 
@@ -1114,4 +1135,4 @@ The Whonix hardening in [Advisory 49](02-outside-threat-model-worth-fixing/49-ME
 sysctl net.ipv6.conf.all.accept_ra net.ipv6.conf.all.accept_redirects
 ```
 
-**Workaround.** Keep these `security-misc` defaults; enable only the `onion-grater` example profiles (`/usr/share/doc/onion-grater-merger/examples/`) that you really need.
+**Workaround.** Keep these `security-misc` defaults; enable only the `onion-grater` example profiles (`/usr/share/doc/onion-grater-merger/examples/`) that you really need (`ls /etc/onion-grater-merger.d/ /usr/local/etc/onion-grater-merger.d/ 2>/dev/null` lists the enabled ones). If several workstations share one `sys-whonix` and use `40_cwtch`, `40_haveno` or `40_onionshare`, each of them can see the others' `.onion` addresses until the [`onion-grater` fix](../patches/verified/post-saturation/p6-qubesd-net-whonix/onion-grater-main.patch) is installed; give such workstations their own gateway. In the non-default `timesync-fail-closed` mode, do not rely on it to keep local users of `sys-whonix` away from Tor before clock sync until the [`whonix-firewall` fix](../patches/verified/post-saturation/p6-qubesd-net-whonix/whonix-firewall.patch) is installed (both by construction, not tested).

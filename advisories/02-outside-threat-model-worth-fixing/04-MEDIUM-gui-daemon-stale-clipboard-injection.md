@@ -2,13 +2,15 @@
 
 > **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** Shown only in a test harness, and dom0 shows a notification naming the source qube. **The first patch was withdrawn and has now been repaired:** its time check stopped all copy and paste once the last clipboard use was more than about 24.9 days old. The repaired [`qubes-gui-daemon.patch`](../../patches/qubes-gui-daemon.patch) works for any gap and was re-tested; a backport for the 4.3 line is in [`patches/backports/`](../../patches/backports/README.md). Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
+> **Upstream status (5 December 2026) — source reading only, not re-tested:** `QubesOS/qubes-gui-daemon` merged 9 clipboard fixes into `main` (`4d8c2519ec`) and `release4.3` `v4.3.20` (`0542143e1b`), among them `432a384` / `ac7598d` "fix error handling on oversize/empty clipboard responses", `685c652` / `fdfded3` "fix memory leak in clipboar handling", `4209719` / `3222ec7` "do not allocate buffer for oversized clipboard data" and `115400b` / `cd97afd` "use paste event time when saving metadata on paste". In `v4.3.20`, `handle_clipboard_data()` clears the pending request on every reply (`xside.c:1311` on `release4.3`) and handles empty or oversized replies only after taking the clipboard lock and passing the wrap-safe timestamp check (`xside.c:1316–1328`). This reads like the late-reply path described below is closed, but the 15-case `test-xside` harness has **not** been re-run against `v4.3.20`, so that is not demonstrated. `qubes-gui-daemon-4.3.20-1.fc41` is in `current-testing`/`security-testing` since 5 December 2026. `patches/qubes-gui-daemon.patch` and the verified [`w2-5-05`](../../patches/verified/userspace-c/README.md) patch target `<= v4.3.18`; `w2-5-05` no longer applies to `v4.3.20`.
+
 | | |
 |---|---|
 | **Severity** | MEDIUM |
 | **Qubes threat model** | Outside, as decided in the second review pass: it was shown only in a test harness, and dom0 shows a notification naming the source qube. |
 | **How it was proven** | Test harness that compiles the real dom0 source (`xside.c`) with AddressSanitizer, UBSan and LeakSanitizer. Not reproduced on the live Qubes lab. |
 | **Hostile review** | Second pass: both reviewers downgraded the clipboard issue (QSB05-CLIPBOARD: Claude lane MEDIUM, Gemini LOW) and placed the memory growth (QSB05-LEAK) outside the threat model as LOW. The ledger moved both out of the threat-model folder. The repaired patch had no separate code review; the maintainer re-ran its tests commit by commit. |
-| **Fix** | [`patches/qubes-gui-daemon.patch`](../../patches/qubes-gui-daemon.patch), repaired in the second pass (15 single-change commits); a 4.3 backport is in [`patches/backports/`](../../patches/backports/README.md) |
+| **Fix** | [`patches/qubes-gui-daemon.patch`](../../patches/qubes-gui-daemon.patch), repaired in the second pass (15 single-change commits); a 4.3 backport is in [`patches/backports/`](../../patches/backports/README.md); both target `<= v4.3.18`. Upstream `v4.3.20` carries its own clipboard fixes (see the status note above). |
 
 ## Plain-English summary
 
@@ -24,7 +26,7 @@ The attacker cannot read another qube's clipboard this way. They can only replac
 
 | Where | Package | What we know |
 |---|---|---|
-| dom0 | `qubes-gui-dom0` | `4.3.18-1.fc41.x86_64` is installed on the updated lab. The review confirmed the logic in upstream `main` and in source tag `v4.3.19`. In tag `v4.3.18` the pending request is likewise cleared in only one place after start-up (`gui-daemon/xside.c:1324`). |
+| dom0 | `qubes-gui-dom0` | `4.3.18-1.fc41.x86_64` is installed on the lab (`4.3.20-1.fc41`, with upstream's clipboard fixes, has been in `current-testing`/`security-testing` since 5 December 2026 and was not tested here). The review confirmed the logic in upstream `main` and in source tag `v4.3.19`. In tag `v4.3.18` the pending request is likewise cleared in only one place after start-up (`gui-daemon/xside.c:1324`). |
 
 The tests ran against a build of the upstream source (base commit `9d1dc96`), not against the installed dom0 binary.
 
@@ -82,7 +84,7 @@ Things a maintainer should know before applying it:
 
 ## Immediate workaround
 
-There is no setting that turns this off. Until a fixed package ships, three habits remove the conditions the attack needs:
+There is no setting that turns this off. Until `qubes-gui-daemon` `4.3.20` or later (upstream's clipboard fixes, not re-tested here) is installed, three habits remove the conditions the attack needs:
 
 1. Copy again immediately before every paste. Do not press `Ctrl+Shift+V` a second time for the same copy.
 2. Avoid `Ctrl+Shift+C` inside qubes you do not trust.

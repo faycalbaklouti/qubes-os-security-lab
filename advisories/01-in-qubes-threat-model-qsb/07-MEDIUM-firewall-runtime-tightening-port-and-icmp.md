@@ -125,7 +125,7 @@ Alternatively, restarting the qube (or disconnecting and reconnecting its NetVM)
 
 ### Fix summary
 
-[WITHDRAWN patch 05 — DO NOT APPLY](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) updates `qubesagent/firewall.py` to:
+The verified standalone replacements [`11321-qubes-core-agent-linux-conntrack-tightening-main.patch`](../../patches/verified/core-python/11321-qubes-core-agent-linux-conntrack-tightening-main.patch) and [`r43`](../../patches/verified/core-python/11321-qubes-core-agent-linux-conntrack-tightening-r43.patch) (replacing [WITHDRAWN patch 05 — DO NOT APPLY](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch), and live-verified on Qubes OS 4.3.2 in [Trace 28](../../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt)) update `qubesagent/firewall.py` to:
 - Convert `con_dport` and `rule['dstports']` bounds to `int` in `is_blocked()`.
 - Retain portless connections (`dport=None`) and numeric protocol numbers for `unknown <num>` entries in `conntrack_get_connections()`, stopping at the second `src=` (reply tuple).
 - Omit `--dport` in `conntrack_drop()` when `con[2] is None`.

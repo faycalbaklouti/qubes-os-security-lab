@@ -7,7 +7,7 @@
 | **Severity** | LOW at most, after the second review pass. |
 | **Why this is not a security bulletin** | None of the eight gives a qube control of dom0 or Xen in a default Qubes 4.3 setup. Most need a feature that is off by default, dom0 access, or an already compromised helper domain. The audit report says the same: none "should be overstated as a default-config QSB". |
 | **How it was proven** | Source audit of Xen 4.19.6 and the Qubes R4.3 Xen patches, plus 7 regression tests on the fixed code. No Xen build was booted and nothing was tested on affected hardware. |
-| **Hostile review** | Not yet. This audit finished after the three hostile reviews in [`verification/`](../../verification/). |
+| **Hostile review** | Reviewed in the second pass ([second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md)), which led to the 13-commit rebuild summarized above; no newer `patches/verified/` file replaces those 13 packaging commits. |
 | **Fix** | [`patches/qubes-vmm-xen-r4.3.patch`](../../patches/qubes-vmm-xen-r4.3.patch) |
 
 ## Plain-English summary
@@ -31,7 +31,7 @@ Items 3, 7 and 8 are in upstream Xen code, not in Qubes patches, and belong upst
 
 ## Fix and how it was tested
 
-[`patches/qubes-vmm-xen-r4.3.patch`](../../patches/qubes-vmm-xen-r4.3.patch) is two commits on top of `qubes-vmm-xen` R4.3 at `version 4.19.6-6` (`9d37765`):
+[`patches/qubes-vmm-xen-r4.3.patch`](../../patches/qubes-vmm-xen-r4.3.patch) was rebuilt in the second pass as **13 single-change commits** on top of `qubes-vmm-xen` R4.3 (`9d37765`, `version 4.19.6-6`; re-checked on 5 December 2026: all 13 commits plus `s1-xen-boot/qubes-vmm-xen-r43-1011-domctl-lock-leak.patch` also apply cleanly with `git am --whitespace=nowarn` onto `9a0e6ec`, `4.19.6-7`, which adds `0510-xsa543.patch` / QSB-126 to `xen.spec.in`; no newer verified file replaces these packaging commits). The historical 2-commit table below records the superseded first draft (`aca3554`/`46f6576`):
 
 | Commit | Fixes | Qubes patch file changed |
 |---|---|---|

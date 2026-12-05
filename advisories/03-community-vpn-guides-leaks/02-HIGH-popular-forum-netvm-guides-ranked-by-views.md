@@ -67,7 +67,7 @@ The live trace contains a step labelled with guide #21172 ([`traces/01`](../../t
 Whatever guide you follow, check that you end up with both of these:
 
 1. **A dom0 firewall rule on the VPN qube** that allows only the VPN server's address, protocol and port, with no `dns` and no `icmp` line. This is enforced outside the VPN qube, so it holds even if the VPN qube misbehaves.
-2. **A kill switch inside the VPN qube** that drops forwarded traffic on the uplink for IPv4 and IPv6, and that is loaded before the qube starts forwarding.
+2. **A kill switch inside the VPN qube** that drops forwarded traffic on the uplink for IPv4 and IPv6, and that is loaded before the qube starts forwarding (and note [Advisory 49 §4](../02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md#4-a-netvm-or-vpn-qube-can-keep-sending-one-dns-flow-to-the-old-resolver-after-its-dns-servers-change) for flushing persistent UDP/TCP port-53 `conntrack` entries when DNS resolvers switch across VPN connects/disconnects).
 
 Then test it. Commands for both layers and for the test are in [WORKAROUNDS.md, section 8](../WORKAROUNDS.md#8-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch).
 

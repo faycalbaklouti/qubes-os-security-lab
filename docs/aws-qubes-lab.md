@@ -7,12 +7,14 @@ Everything labelled "live" in this repository was run on this lab. This page say
 | | |
 |---|---|
 | **Qubes version** | Qubes OS 4.3.2, installed from the official `Qubes-R4.3.2-x86_64.iso` after checking its PGP signature |
-| **Updates** | `dom0`, `fedora-44-xfce`, and `debian-13-xfce` are updated from the `current` and `security-testing` (`trixie-securitytesting`) repositories (`sys-whonix` runs `whonix-firewall 3:18.9-1`, `onion-grater 3:14.1-1`, `sdwdate 3:28.5-1`, `qubes-whonix 1:25.0-1`) |
+| **Updates** | `dom0`, `fedora-44-xfce`, and `debian-13-xfce` were updated from the `current` and `security-testing` (`trixie-securitytesting`) repositories (`sys-whonix` runs `whonix-firewall 3:18.9-1`, `onion-grater 3:14.1-1`, `sdwdate 3:28.5-1`, `qubes-whonix 1:25.0-1`). `dom0` still has Xen `4.19.6-6` and `qubes-gui-daemon` `4.3.18`: the newer QSB-126 Xen `4.19.6-7` and `qubes-gui-daemon` `4.3.20` packages are **not** installed (see the note below the package table). |
 | **Host** | One AWS `m8i.4xlarge` instance (`Intel Xeon 6975P-C`, 16 virtual CPUs, 61 GiB RAM, 290 GiB disk) plus Podman Fedora 41 (`dom0`) and Fedora 44 (`VM`) C/Rust/Python build containers |
-| **How Qubes runs on it** | As a virtual machine under QEMU/KVM with nested virtualisation (`-cpu host,+vmx,+invtsc`), so Xen `4.19.6-6` runs inside KVM with 10 virtual CPUs and 24 GiB RAM (`boot-qubes-vm.sh`). Destructive hypervisor and `dom0`-kernel boot tests ([Traces 32–35](../traces/README.md)) run on isolated copy-on-write (`qcow2` backing-file) clones so the primary VM is never put at risk. |
+| **How Qubes runs on it** | As a virtual machine under QEMU/KVM with nested virtualisation (`-cpu host,+vmx,+invtsc`), so Xen `4.19.6-6` runs inside KVM with 10 virtual CPUs and 24 GiB RAM (`boot-qubes-vm.sh`). Destructive hypervisor and `dom0`-kernel boot tests ([Traces 32–35](../traces/README.md)) run on isolated copy-on-write (`qcow2` backing-file) clones so the primary VM is never put at risk. The Xen IO-APIC crash test ([Trace 40](../traces/40-nested-xen-419-hvm-mmio-straddle-vioapic-pre-and-post.txt)) ran in a separate, throwaway nested-Xen 4.19.6 VM (`-m 512M -smp 2`), not in Qubes. |
 | **Access** | SSH restricted by the cloud firewall; `dom0` commands are serialized over the `hvc1` virtconsole socket via `flock` (`dom0-exec-locked.sh`). |
 
-Verified package versions on the live system:
+Verified package versions on the live system. The newest record of the `dom0` Xen, kernel and GUI packages is [Trace 39](../traces/39-live-gui-p401-p402-icccm-titlebar-and-workarea.txt) (5 December 2026, 15:08 UTC); a read-only `rpm -q` in `dom0` at 22:28 UTC the same day still showed `xen-hypervisor-4.19.6-6.fc41`, `qubes-gui-daemon-4.3.18-1.fc41` and `qubes-gui-dom0-4.3.18-1.fc41`.
+
+> **No longer the newest `security-testing` level:** R4.3 `security-testing` has since published `xen-hypervisor-4.19.6-7.fc41` ([QSB-126](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-126-2026.txt), XSA-543; repository index 4 December 2026 04:47) and `qubes-gui-daemon-4.3.20-1.fc41` / `qubes-gui-dom0-4.3.20-1.fc41` (5 December 2026 15:00), and this lab has not installed them. No live test in this repository ran on those packages (the source-level `v4.3.20` `Xvfb` checks and the Xen builds on `v4.19.6-7` are described in Advisories 47 and 45), and the template package versions below were not re-checked for this note.
 
 | Where | Installed packages (`current` + `security-testing`) |
 |---|---|
@@ -47,7 +49,7 @@ The scripts use fixed paths under `/srv/qubes-lab` and are published to show how
 
 ## What the lab can and cannot show
 
-**It can show** how Qubes software, policies, hypervisor page lifetimes, kernel backends, GUI borders, and firewall rules behave on real Qubes OS 4.3.2 packages — including isolated copy-on-write boots of patched `xen.gz`, `/usr/sbin/xenstored`, and `dom0`/VM `6.18.65` kernels ([Traces 26–38](../traces/README.md)).
+**It can show** how Qubes software, policies, hypervisor page lifetimes, kernel backends, GUI borders, and firewall rules behave on real Qubes OS 4.3.2 packages — including isolated copy-on-write boots of patched `xen.gz`, `/usr/sbin/xenstored`, and `dom0`/VM `6.18.65` kernels ([Traces 26–40](../traces/README.md); Trace 40 ran in a separate, isolated nested-Xen 4.19.6 VM, not in Qubes).
 
 **It cannot show:**
 

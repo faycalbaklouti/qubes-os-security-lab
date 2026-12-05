@@ -1,5 +1,7 @@
 # Whonix frontier fixes: onion-grater, sdwdate, qubes-whonix (v2)
 
+> **5 December 2026 status note:** [`patches/verified/frontiers/onion-grater-main.patch`](../../../patches/verified/frontiers/onion-grater-main.patch) (`grouped_pattern()` / `40_bisq` check, `0` new `pylint` warnings) and [`qubes-whonix-main.patch`](../../../patches/verified/frontiers/qubes-whonix-main.patch) (`origin/master` rebase) were refreshed in place on 5 December 2026 ([`SHA256SUMS.txt`](../../../patches/verified/frontiers/SHA256SUMS.txt)), and follow-on Whonix `onion-grater` (`40_cwtch`/`40_haveno`/`40_onionshare` `own-onions-only` + control-byte/tokenization hardening) and `whonix-firewall` (`timesync-fail-closed` `oifname "lo"`) patches are in [`patches/verified/post-saturation/p6-qubesd-net-whonix/README.md`](../../../patches/verified/post-saturation/p6-qubesd-net-whonix/README.md).
+
 Date: 2026-12-03. Input: `../lane6-whonix-frontier/report.md`, then the
 hostile review `../verify-gemini-whonix/report.md` (gemini-4-carbon) and the
 verification ledger `../verify-opus-56/report.md`. This is **v2**, after the

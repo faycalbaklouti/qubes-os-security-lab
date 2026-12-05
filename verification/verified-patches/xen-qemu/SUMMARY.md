@@ -1,5 +1,7 @@
 # Wave 4 Remediation Summary — Xen 4.19.6-6 Hypervisor, C `xenstored`, QEMU 9.0.2 Stubdomain & `double-buffer.c`
 
+> **5 December 2026 status note:** The built `xen.gz` (`dfdf4e70...`) and `/usr/sbin/xenstored` below were subsequently booted and verified live on isolated CoW Qubes OS 4.3.2 `dom0` in [Traces 32 and 33](../../../traces/README.md); `11327-01` was upstreamed as `0510-xsa543.patch` in `qubes-vmm-xen` `v4.19.6-7` ([QSB-126](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-126-2026.txt) / `XSA-543`, in R4.3 `security-testing`); `11327-xen-419-xenstored-domain-uaf.patch` requires companion `0010,0017,0018` in [`post-saturation/p1-xen-419/`](../../../patches/verified/post-saturation/p1-xen-419/README.md) ([Trace 40](../../../traces/40-nested-xen-419-hvm-mmio-straddle-vioapic-pre-and-post.txt)); and QEMU `9.0.2` stacks continue in [`saturation/s2-qemu-stubdom/`](../../../patches/verified/saturation/s2-qemu-stubdom/) (`8`) and [`post-saturation/p3-qemu-902/`](../../../patches/verified/post-saturation/p3-qemu-902/README.md) (`18`).
+
 All work was executed remotely on `aws` inside `/srv/qubes-lab/runs/wave4-xen-qemu/` against exact Qubes OS 4.3.2 source trees (`xen-4.19` tag `qubes-r4.3-base` `1e04cd7c`, `qemu-9.0.2` tag `qubes-r4.3-base` `eb2166f21`, `qubes-gui-agent-xen-hvm-stubdom` `397b35c`, and `qubes-gui-daemon` `origin/release4.3` `1fec627`) with zero compiler warning suppressions.
 
 ## 1. Real Production Binary Builds (`-Werror` Enabled, Zero Warnings/Errors)

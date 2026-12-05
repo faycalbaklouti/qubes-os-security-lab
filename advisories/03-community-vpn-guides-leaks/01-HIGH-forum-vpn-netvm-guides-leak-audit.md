@@ -62,7 +62,7 @@ Qubes speeds up forwarding by handing established connections to a fast path. A 
 
 This was captured live: a test qube kept sending one UDP packet every quarter second; a drop rule for the uplink was then added by hand in the firewall qube; all 28 packets still left `sys-net`, and the rule's counter stayed at 0. See [`traces/01`](../../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt), lines 110-165.
 
-Review rated this LOW, because only connections that were already leaving unprotected are affected, and Qubes's own per-qube rules do clear such connections when they change. It matters when a kill switch is loaded after traffic has started. After loading kill-switch rules by hand, clear existing connections with `sudo conntrack -F`. Check first that the tool is there with `command -v conntrack`.
+Review rated this LOW, because only connections that were already leaving unprotected are affected, and Qubes's own per-qube rules do clear such connections when they change. It matters when a kill switch is loaded after traffic has started. After loading kill-switch rules by hand, clear existing connections with `sudo conntrack -F`. Check first that the tool is there with `command -v conntrack`. For the related case where persistent UDP/TCP port-53 DNS flows keep reaching an earlier upstream resolver across VPN connects/disconnects or `dnat-dns` `drop`, see [Advisory 49 §4](../02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md#4-a-netvm-or-vpn-qube-can-keep-sending-one-dns-flow-to-the-old-resolver-after-its-dns-servers-change).
 
 ## Where the details are
 
