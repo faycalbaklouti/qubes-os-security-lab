@@ -1,4 +1,4 @@
-From 7e8c67f96ebae2126c78a926f700e8c8810eef3f Mon Sep 17 00:00:00 2001
+From 599cb76682c50e8f4e8f299977423a5410e258e1 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 20:10:47 +0000
 Subject: [PATCH 1/4] daemon: reject an OK reply that carries data
@@ -17,18 +17,18 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  daemon/db-cmds.c                  |   4 +
  tests/regression/.gitignore       |   1 +
- tests/regression/Makefile         |  38 +++++++
+ tests/regression/Makefile         |  35 ++++++
  tests/regression/qdb-regression.c | 183 ++++++++++++++++++++++++++++++
- 4 files changed, 226 insertions(+)
+ 4 files changed, 223 insertions(+)
  create mode 100644 tests/regression/.gitignore
  create mode 100644 tests/regression/Makefile
  create mode 100644 tests/regression/qdb-regression.c
 
 diff --git a/daemon/db-cmds.c b/daemon/db-cmds.c
-index 14f3ac4..6ebc14e 100644
+index 36b138b..c8f112b 100644
 --- a/daemon/db-cmds.c
 +++ b/daemon/db-cmds.c
-@@ -761,6 +761,10 @@ int handle_vchan_data(struct db_daemon_data *d) {
+@@ -762,6 +762,10 @@ int handle_vchan_data(struct db_daemon_data *d) {
              break;
  
          case QDB_RESP_OK:
@@ -48,10 +48,10 @@ index 0000000..0e29c16
 +qdb-regression
 diff --git a/tests/regression/Makefile b/tests/regression/Makefile
 new file mode 100644
-index 0000000..e77bb61
+index 0000000..a183f81
 --- /dev/null
 +++ b/tests/regression/Makefile
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,35 @@
 +# Deterministic regression tests for qubesdb-daemon message handling.
 +# Built with AddressSanitizer and UndefinedBehaviorSanitizer; each test case
 +# runs in its own process so one crash cannot mask the others.
@@ -59,9 +59,6 @@ index 0000000..e77bb61
 +SANITIZE ?= -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 +CFLAGS += -g -O1 -Wall -Wextra -Werror $(SANITIZE)
 +CFLAGS += -I. -I../../include -I../../daemon -I../../fuzz
-+# db-cmds.c has sign-compare and unused-parameter warnings that predate these
-+# tests; they are still printed, but do not fail the build.
-+CMDS_CFLAGS := -Wno-error=sign-compare -Wno-error=unused-parameter
 +LDFLAGS += $(SANITIZE)
 +HDRS := ../../include/qubesdb.h ../../daemon/qubesdb_internal.h ../../daemon/buffer.h
 +OBJS := qdb-regression.o db-cmds.o db-core.o buffer.o
@@ -75,7 +72,7 @@ index 0000000..e77bb61
 +	$(CC) $(CFLAGS) -c -o $@ $<
 +
 +db-cmds.o: ../../daemon/db-cmds.c $(HDRS) Makefile
-+	$(CC) $(CFLAGS) $(CMDS_CFLAGS) -c -o $@ $<
++	$(CC) $(CFLAGS) -c -o $@ $<
 +
 +db-core.o: ../../daemon/db-core.c $(HDRS) Makefile
 +	$(CC) $(CFLAGS) -c -o $@ $<
@@ -283,7 +280,7 @@ index 0000000..a44f09d
 2.43.0
 
 
-From 502c216964b17df0d994c238233a92653475ca09 Mon Sep 17 00:00:00 2001
+From bb3432b7028a1b65f409dc4e9424e415e20f5666 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 20:11:06 +0000
 Subject: [PATCH 2/4] daemon: reject RM with an empty path
@@ -300,10 +297,10 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  3 files changed, 93 insertions(+)
 
 diff --git a/daemon/db-cmds.c b/daemon/db-cmds.c
-index 6ebc14e..7e3edd1 100644
+index c8f112b..8ee3481 100644
 --- a/daemon/db-cmds.c
 +++ b/daemon/db-cmds.c
-@@ -478,6 +478,11 @@ static int handle_rm(struct db_daemon_data *d, struct client *client,
+@@ -479,6 +479,11 @@ static int handle_rm(struct db_daemon_data *d, struct client *client,
          return discard_data_and_send_error(d, client, hdr);
      }
  
@@ -316,7 +313,7 @@ index 6ebc14e..7e3edd1 100644
          /* A replicated removal may arrive after a local removal of the
           * same key. Both sides already agree on the resulting state. */
 diff --git a/daemon/db-core.c b/daemon/db-core.c
-index da2c83e..ead27e6 100644
+index 73b0102..a92264d 100644
 --- a/daemon/db-core.c
 +++ b/daemon/db-core.c
 @@ -161,6 +161,9 @@ int qubesdb_remove(struct qubesdb *db, char *path) {
@@ -443,7 +440,7 @@ index a44f09d..cb3d6b7 100644
 2.43.0
 
 
-From 1846fb559097bacb5a85d94492e11bde5234a573 Mon Sep 17 00:00:00 2001
+From be8486ae3c92bb21a2188e261a3599889d672efc Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 20:11:28 +0000
 Subject: [PATCH 3/4] daemon: keep the old value when the new one cannot be
@@ -462,7 +459,7 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  3 files changed, 62 insertions(+), 11 deletions(-)
 
 diff --git a/daemon/db-core.c b/daemon/db-core.c
-index ead27e6..032a0ca 100644
+index a92264d..7a02e71 100644
 --- a/daemon/db-core.c
 +++ b/daemon/db-core.c
 @@ -131,25 +131,31 @@ struct qubesdb_entry *qubesdb_insert(struct qubesdb *db, char *path) {
@@ -508,13 +505,13 @@ index ead27e6..032a0ca 100644
      return 1;
  }
 diff --git a/tests/regression/Makefile b/tests/regression/Makefile
-index e77bb61..4a8b8be 100644
+index a183f81..ef1bc2b 100644
 --- a/tests/regression/Makefile
 +++ b/tests/regression/Makefile
-@@ -8,7 +8,7 @@ CFLAGS += -I. -I../../include -I../../daemon -I../../fuzz
- # db-cmds.c has sign-compare and unused-parameter warnings that predate these
- # tests; they are still printed, but do not fail the build.
- CMDS_CFLAGS := -Wno-error=sign-compare -Wno-error=unused-parameter
+@@ -5,7 +5,7 @@ CC ?= gcc
+ SANITIZE ?= -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+ CFLAGS += -g -O1 -Wall -Wextra -Werror $(SANITIZE)
+ CFLAGS += -I. -I../../include -I../../daemon -I../../fuzz
 -LDFLAGS += $(SANITIZE)
 +LDFLAGS += $(SANITIZE) -Wl,--wrap=malloc
  HDRS := ../../include/qubesdb.h ../../daemon/qubesdb_internal.h ../../daemon/buffer.h
@@ -594,7 +591,7 @@ index cb3d6b7..63d194a 100644
 2.43.0
 
 
-From ae13dc289c72de179f16d3bf122403d85bc08b75 Mon Sep 17 00:00:00 2001
+From 4038c4239ec99e31acc78394ca85e05041b90c39 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 20:11:45 +0000
 Subject: [PATCH 4/4] daemon: reject WATCH and UNWATCH requests that carry data
@@ -611,7 +608,7 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  2 files changed, 69 insertions(+)
 
 diff --git a/daemon/db-cmds.c b/daemon/db-cmds.c
-index 7e3edd1..df6acf0 100644
+index 8ee3481..83872f0 100644
 --- a/daemon/db-cmds.c
 +++ b/daemon/db-cmds.c
 @@ -856,6 +856,11 @@ int handle_client_data(struct db_daemon_data *d, struct client *client,

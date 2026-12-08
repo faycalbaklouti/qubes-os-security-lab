@@ -13,6 +13,8 @@ All **23** single-concern `git format-patch --stdout` patches below were generat
 
 ## Patch Manifest (`23` Patches)
 
+> **8 December 2026 note:** the SHA-256 values and test counts below are those of the files as first generated; many files were replaced since (current values: [`SHA256SUMS.txt`](../../../patches/verified/core-python/SHA256SUMS.txt)). In particular rows 1 and 3 (`11318` and `11319` `main`, `672a795f…` and `fd411244…`, measured on `afb194637fe5`) were replaced on 8 December 2026 by the lint-cleaned files for `da440b65e2` (`6cd965cc…`, `1c044eb4…`).
+
 | # | Patch File | Issue / Finding | Repo & Branch | Base Commit SHA | Patch SHA-256 | Pre-Fix Result (`exit != 0`) | Post-Fix Result (`exit == 0`) | Logs |
 |---|---|---|---|---|---|---|---|---|
 | 1 | `11318-qubes-core-admin-dispvm-firewall-main.patch` | #11318 (`01/04-HIGH`) | `qubes-core-admin` (`main`) | `afb194637fe579a7dd7802dd99d2202230ebbac5` | `672a795fd49f5e9303d8d967aeaa299f21b6c1323074cb1e0e1e164bc2e70c52` | `7 failed, 34 passed, 2 warnings, 1 error in 2.33s` | `41 passed, 2 warnings in 3.17s` | `logs/11318-main-pre.log` / `logs/11318-main-post.log` |

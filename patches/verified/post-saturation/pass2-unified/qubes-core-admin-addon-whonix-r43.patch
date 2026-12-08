@@ -1,4 +1,4 @@
-From c9a1403aa96fa83b6236bff01637ff02e177b7ea Mon Sep 17 00:00:00 2001
+From 3f166b13119a9383cad25d23e06cf2cb31f9afc3 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 22:54:00 +0000
 Subject: [PATCH 1/4] fix(whonix): enforce Whonix-Gateway NetVM, restrict
@@ -18,16 +18,17 @@ Harden the Whonix extension:
   sys-whonix only if it exists and is a Whonix-Gateway.
 - Re-apply tags when the whonix-ws/whonix-gw feature is set, and tag
   Whonix templates whonix-updatevm.
-- Add a qubes.exc stub to test-packages so that the pylint CI job can
-  resolve the new import.
+- Add a qubes.exc stub and accept multiple events in qubes.ext.handler in
+  test-packages so that the pylint CI job checks the new handler cleanly.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  qubes-rpc-policy/80-whonix.policy |   6 +-
  qubeswhonix/__init__.py           |  53 ++++++++++++-
  test-packages/qubes/exc.py        |   2 +
+ test-packages/qubes/ext.py        |   2 +-
  tests/test_whonix_hardening.py    | 125 ++++++++++++++++++++++++++++++
- 4 files changed, 179 insertions(+), 7 deletions(-)
+ 5 files changed, 180 insertions(+), 8 deletions(-)
  create mode 100644 test-packages/qubes/exc.py
  create mode 100644 tests/test_whonix_hardening.py
 
@@ -172,6 +173,17 @@ index 0000000..28421bc
 @@ -0,0 +1,2 @@
 +class QubesValueError(ValueError):
 +    pass
+diff --git a/test-packages/qubes/ext.py b/test-packages/qubes/ext.py
+index 56e5feb..d9a2f88 100644
+--- a/test-packages/qubes/ext.py
++++ b/test-packages/qubes/ext.py
+@@ -1,5 +1,5 @@
+ class Extension:
+     pass
+ 
+-def handler(event, **kwargs):
++def handler(*events, **kwargs):
+     pass
 diff --git a/tests/test_whonix_hardening.py b/tests/test_whonix_hardening.py
 new file mode 100644
 index 0000000..982b342
@@ -307,7 +319,7 @@ index 0000000..982b342
 2.43.0
 
 
-From 5d74c766e6b0a355c87cab6344e73a4cd8b6c6a2 Mon Sep 17 00:00:00 2001
+From 21e0d0f4725239220123ecfe8b5fde29da07bb05 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 01:58:03 +0000
 Subject: [PATCH 2/4] security(whonix-addon): enforce Whonix netvm/dispvm when
@@ -326,12 +338,12 @@ user chose, such as a VPN qube that uses sys-whonix.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qubeswhonix/__init__.py        | 32 ++++++++++++++++++++++++++++--
+ qubeswhonix/__init__.py        | 26 ++++++++++++++++++++++--
  tests/test_whonix_hardening.py | 36 ++++++++++++++++++++++++++++++++++
- 2 files changed, 66 insertions(+), 2 deletions(-)
+ 2 files changed, 60 insertions(+), 2 deletions(-)
 
 diff --git a/qubeswhonix/__init__.py b/qubeswhonix/__init__.py
-index c8c59f2..73a6b26 100644
+index c8c59f2..9a96c2a 100644
 --- a/qubeswhonix/__init__.py
 +++ b/qubeswhonix/__init__.py
 @@ -184,6 +184,22 @@ class QubesWhonixExtension(qubes.ext.Extension):
@@ -357,7 +369,7 @@ index c8c59f2..73a6b26 100644
      def apply_tags_and_features(self, vm):
          """Apply the appropriate tags and features to Whonix-Gateway and
          Whonix-Workstation VMs."""
-@@ -295,9 +311,21 @@ class QubesWhonixExtension(qubes.ext.Extension):
+@@ -295,9 +311,15 @@ class QubesWhonixExtension(qubes.ext.Extension):
      def on_property_set_template(
          self, vm, event, name, newvalue, oldvalue=None
      ):
@@ -366,12 +378,6 @@ index c8c59f2..73a6b26 100644
 +        # pylint: disable=too-many-positional-arguments,unused-argument
 +        """Add tags to AppVMs that become based upon Whonix. Give AppVMs
 +        that switch from a non-Whonix template the Whonix NetVM and DispVM."""
-+        self.apply_tags_and_features(vm)
-+        if self.became_whonix(vm, oldvalue, "whonix-ws"):
-+            self.set_ws_netvm(vm.app, vm)
-+            self.set_ws_dispvm(vm.app, vm)
-+        elif self.became_whonix(vm, oldvalue, "whonix-gw"):
-+            self.set_gw_dispvm(vm.app, vm)
          self.apply_tags_and_features(vm)
 +        if self.became_whonix(vm, oldvalue, "whonix-ws"):
 +            self.set_ws_netvm(vm.app, vm)
@@ -429,28 +435,24 @@ index 982b342..bf3c5f4 100644
 2.43.0
 
 
-From abdb0e990cf4fd932b93429e29dbcbd41fcef3b5 Mon Sep 17 00:00:00 2001
+From f1244e12b29398de28747ff2ca3adf48c1a94c0e Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 14:35:06 +0000
 Subject: [PATCH 3/4] fix(whonix-addon): avoid KeyError on unmarked
- default_dispvm and defer netvm switch while AppVM is running
+ default_dispvm
 
-- Pass a default to check_with_template("whonix-ws") so that a template
-  whose default DispVM is not a Whonix-Workstation does not raise
-  KeyError.
-- core-admin defers the template switch of a running qube until the
-  qube shuts down and then fires property-reset:active_template; set
-  the Whonix NetVM/DispVM only then, not while the qube still runs its
-  old template.
+Pass a default of None to check_with_template("whonix-ws", None) in
+set_ws_dispvm() so that a Whonix-Workstation template whose current
+default DispVM is not marked whonix-ws does not raise KeyError.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qubeswhonix/__init__.py        |  8 +-------
+ qubeswhonix/__init__.py        |  2 +-
  tests/test_whonix_hardening.py | 19 +++++++++++++++++++
- 2 files changed, 20 insertions(+), 7 deletions(-)
+ 2 files changed, 20 insertions(+), 1 deletion(-)
 
 diff --git a/qubeswhonix/__init__.py b/qubeswhonix/__init__.py
-index 73a6b26..2971161 100644
+index 9a96c2a..2971161 100644
 --- a/qubeswhonix/__init__.py
 +++ b/qubeswhonix/__init__.py
 @@ -142,7 +142,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
@@ -462,19 +464,6 @@ index 73a6b26..2971161 100644
                  )
              ):
                  vm.template.default_dispvm = vm
-@@ -320,12 +320,6 @@ class QubesWhonixExtension(qubes.ext.Extension):
-             self.set_ws_dispvm(vm.app, vm)
-         elif self.became_whonix(vm, oldvalue, "whonix-gw"):
-             self.set_gw_dispvm(vm.app, vm)
--        self.apply_tags_and_features(vm)
--        if self.became_whonix(vm, oldvalue, "whonix-ws"):
--            self.set_ws_netvm(vm.app, vm)
--            self.set_ws_dispvm(vm.app, vm)
--        elif self.became_whonix(vm, oldvalue, "whonix-gw"):
--            self.set_gw_dispvm(vm.app, vm)
- 
-     @qubes.ext.handler("property-pre-set:netvm", "domain-pre-start")
-     def on_ws_netvm_check(self, vm, event, newvalue=None, **_kwargs):
 diff --git a/tests/test_whonix_hardening.py b/tests/test_whonix_hardening.py
 index bf3c5f4..77456ad 100644
 --- a/tests/test_whonix_hardening.py
@@ -516,18 +505,22 @@ index bf3c5f4..77456ad 100644
 2.43.0
 
 
-From 851fbf616a053247a002cf95b461e97a9bf61709 Mon Sep 17 00:00:00 2001
+From f205c688cdb99055666c3a5a70362c4977550199 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 15:02:28 +0000
 Subject: [PATCH 4/4] security(whonix-addon): fix Whonix+Kicksecure mutual
  bail-out so anon-vm/anon-gateway tags are always applied and revoked cleanly
 
+Track kicksecure separately in apply_tags_and_features() instead of
+returning early, so qubes carrying both kicksecure and whonix-ws/whonix-gw
+still receive anon-vm/anon-gateway tags, and switching from Whonix to
+Kicksecure removes anon-vm while keeping sdwdate-gui-client.
+
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  qubeswhonix/__init__.py        |  8 +++++---
- test-packages/qubes/ext.py     |  2 +-
  tests/test_whonix_hardening.py | 19 +++++++++++++++++++
- 3 files changed, 25 insertions(+), 4 deletions(-)
+ 2 files changed, 24 insertions(+), 3 deletions(-)
 
 diff --git a/qubeswhonix/__init__.py b/qubeswhonix/__init__.py
 index 2971161..49bdcf2 100644
@@ -555,17 +548,6 @@ index 2971161..49bdcf2 100644
  
          if isinstance(vm, qubes.vm.templatevm.TemplateVM) and (
              vm.features.check_with_template("whonix-gw", None)
-diff --git a/test-packages/qubes/ext.py b/test-packages/qubes/ext.py
-index 56e5feb..d9a2f88 100644
---- a/test-packages/qubes/ext.py
-+++ b/test-packages/qubes/ext.py
-@@ -1,5 +1,5 @@
- class Extension:
-     pass
- 
--def handler(event, **kwargs):
-+def handler(*events, **kwargs):
-     pass
 diff --git a/tests/test_whonix_hardening.py b/tests/test_whonix_hardening.py
 index 77456ad..c1130a5 100644
 --- a/tests/test_whonix_hardening.py

@@ -1,49 +1,59 @@
-From 0c7fde3d8329e8fb112d0492d606e492a951e67b Mon Sep 17 00:00:00 2001
+From 7d0a77747eabcac99b241cba7efb21d3f23d71d9 Mon Sep 17 00:00:00 2001
 From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
 Date: Sat, 5 Dec 2026 02:12:40 +0000
 Subject: [PATCH 18/18] hw/ide: drop unstarted BMDMA callback on reset and
  guard DMA callbacks
 
-A guest can issue an ATA or ATAPI DMA command (e.g. WRITE DMA) to one
-drive of a piix3-ide channel without setting the bus master Start bit,
-which leaves bm->dma_cb armed while BM_STATUS_DMAING remains 0.  While
-that drive has DRQ set, the guest cannot select the other drive, but a
-software reset (SRST), ATAPI DEVICE RESET, or PCI/bus reset
-(bmdma_reset(), where bmdma_cancel() only calls bmdma_set_inactive() when
-BM_STATUS_DMAING is set) clears DRQ and lets it do so.  A later PIO or
-flush command on the companion drive then updates bus->retry_unit, and
-setting Start runs the stale callback against the wrong or idle drive.
-For an ide-cd this divides by zero in ide_set_sector() (heads == sectors
-== 0) or reaches abort() for IDE_DMA_ATAPI.  The guest can only crash
-its own stubdomain device model this way.
+Hardening for the piix3-ide bus-master DMA and reset paths:
 
+1. Unstarted BMDMA callback across reset: a guest can issue an ATA or
+   ATAPI DMA command (e.g. WRITE DMA) to one drive of an IDE channel
+   without setting the bus master Start bit, leaving bm->dma_cb armed
+   while BM_STATUS_DMAING remains 0.  A software reset (SRST), ATAPI
+   DEVICE RESET, or PCI/bus reset (bmdma_reset(), where bmdma_cancel()
+   only calls bmdma_set_inactive() when BM_STATUS_DMAING is set) clears
+   DRQ and lets the guest select the companion drive; a later PIO or
+   flush command updates bus->retry_unit, and setting Start runs the
+   stale callback against the wrong or idle drive (dividing by zero in
+   ide_set_sector() for an ide-cd with heads == sectors == 0).
+2. Multi-chunk ATAPI DMA read on a slave drive across SRST:
+   ide_bus_perform_srst() calls ide_cancel_dma_sync() for the master
+   drive first.  Since 9b899ddb2706, ide_cancel_dma_sync() drains both
+   drives' BlockBackends, but it only orphaned buffered_requests on the
+   drive it was called for.  When the slave drive has a multi-chunk
+   (>128 KiB) ATAPI DMA read in flight, draining completes the current
+   chunk on the slave, ide_atapi_cmd_read_dma_cb() queues the next
+   buffered chunk, and ide_cancel_dma_sync() fails
+   assert(s->bus->dma->aiocb == NULL).
+
+Changes:
 - Drop an armed callback that was never started when a drive is reset by
-  SRST or DEVICE RESET via a new optional IDEDMAOps.cancel_unstarted hook
-  (BMDMA only), which clears bm->dma_cb only when no request is in flight
-  and the Start bit is clear.  Unlike ops->set_inactive(false), this does
-  not clear BM_STATUS_DMAING, preserving valid SFF-8038i guests that set
-  Start before an ATAPI PACKET command or across SRST, as well as the
-  Active status bit on stay-active PRDs.  Do not hook
-  ide_transfer_start_norecurse() for the same reason.
+  SRST or DEVICE RESET via an optional IDEDMAOps.cancel_unstarted hook
+  (BMDMA only), clearing bm->dma_cb only when no request is in flight
+  and BM_STATUS_DMAING is clear.  Unlike ops->set_inactive(false), this
+  preserves valid SFF-8038i guests that set Start before an ATAPI PACKET
+  command or across SRST, as well as the Active bit on stay-active PRDs.
 - Unconditionally clear bm->dma_cb = NULL in bmdma_reset() alongside
   zeroing bm->cmd / bm->status / bm->addr on PCI/system reset.
-- Guard ide_dma_cb() and ide_atapi_cmd_read_dma_cb() at entry against
-  NULL blk, mismatched drive_kind, or mismatched dma_cmd; check
-  !(s->status & DRQ_STAT) after dma_buf_commit() / eot (before starting a
-  new PRD transfer / readv) so draining an in-flight aiocb after
-  ide_transfer_halt() in cmd_device_reset() / ide_perform_srst() still
-  frees s->sg cleanly; replace abort() in ide_dma_cb() with
-  ide_dma_error().
-- Guard the CHS division in ide_set_sector() when heads == 0 ||
-  sectors == 0.
+- Orphan buffered_requests of both drives on the channel in
+  ide_cancel_dma_sync(), matching 9b899ddb2706's two-drive drain so an
+  in-flight slave ATAPI multi-chunk DMA read is cancelled cleanly on
+  SRST without re-arming bus->dma->aiocb.
+- As defense in depth, guard ide_dma_cb() and ide_atapi_cmd_read_dma_cb()
+  at entry against NULL blk, mismatched drive_kind, or mismatched
+  dma_cmd; check !(s->status & DRQ_STAT) after dma_buf_commit() / eot
+  (before starting a new PRD transfer / readv) so draining an in-flight
+  aiocb after ide_transfer_halt() still frees s->sg cleanly; replace
+  abort() in ide_dma_cb() with ide_dma_error(); and guard the CHS
+  division in ide_set_sector() when heads == 0 || sectors == 0.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- hw/ide/atapi.c           | 21 +++++++++++++++++++
- hw/ide/core.c            | 45 +++++++++++++++++++++++++++++++++++++++-
- hw/ide/pci.c             | 12 +++++++++++
+ hw/ide/atapi.c           | 21 +++++++++++++
+ hw/ide/core.c            | 65 +++++++++++++++++++++++++++++++++++-----
+ hw/ide/pci.c             | 12 ++++++++
  include/hw/ide/ide-dma.h |  1 +
- 4 files changed, 78 insertions(+), 1 deletion(-)
+ 4 files changed, 92 insertions(+), 7 deletions(-)
 
 diff --git a/hw/ide/atapi.c b/hw/ide/atapi.c
 index 90a6512..956abd9 100644
@@ -85,7 +95,7 @@ index 90a6512..956abd9 100644
      if (s->cd_sector_size == 2352) {
          n = 1;
 diff --git a/hw/ide/core.c b/hw/ide/core.c
-index 487d5fe..9404fa5 100644
+index 487d5fe..52506f7 100644
 --- a/hw/ide/core.c
 +++ b/hw/ide/core.c
 @@ -656,6 +656,9 @@ void ide_set_sector(IDEState *s, int64_t sector_num)
@@ -98,7 +108,35 @@ index 487d5fe..9404fa5 100644
          cyl = sector_num / (s->heads * s->sectors);
          r = sector_num % (s->heads * s->sectors);
          s->hcyl = cyl >> 8;
-@@ -890,6 +893,17 @@ static void ide_dma_cb(void *opaque, int ret)
+@@ -731,13 +734,21 @@ void ide_cancel_dma_sync(IDEState *s)
+     /* First invoke the callbacks of all buffered requests
+      * and flag those requests as orphaned. Ideally there
+      * are no unbuffered (Scatter Gather DMA Requests or
+-     * write requests) pending and we can avoid to drain. */
+-    QLIST_FOREACH(req, &s->buffered_requests, list) {
+-        if (!req->orphaned) {
+-            trace_ide_cancel_dma_sync_buffered(req->original_cb, req);
+-            req->original_cb(req->original_opaque, -ECANCELED);
++     * write requests) pending and we can avoid to drain.
++     *
++     * The request in flight may belong to the adjacent drive (a software
++     * reset cancels DMA for the master first), so do this for both drives.
++     * Otherwise the drain below completes one chunk of a multi-chunk ATAPI
++     * read, its callback submits the next chunk, and that request is still
++     * pending when the drain returns. */
++    for (int i = 0; i < 2; i++) {
++        QLIST_FOREACH(req, &s->bus->ifs[i].buffered_requests, list) {
++            if (!req->orphaned) {
++                trace_ide_cancel_dma_sync_buffered(req->original_cb, req);
++                req->original_cb(req->original_opaque, -ECANCELED);
++            }
++            req->orphaned = true;
+         }
+-        req->orphaned = true;
+     }
+ 
+     /*
+@@ -890,6 +901,17 @@ static void ide_dma_cb(void *opaque, int ret)
      bool stay_active = false;
      int32_t prep_size = 0;
  
@@ -116,7 +154,7 @@ index 487d5fe..9404fa5 100644
      if (ret == -EINVAL) {
          ide_dma_error(s);
          return;
-@@ -930,6 +944,18 @@ static void ide_dma_cb(void *opaque, int ret)
+@@ -930,6 +952,18 @@ static void ide_dma_cb(void *opaque, int ret)
          goto eot;
      }
  
@@ -135,7 +173,7 @@ index 487d5fe..9404fa5 100644
      /* launch next transfer */
      n = s->nsector;
      s->io_buffer_index = 0;
-@@ -983,7 +1009,8 @@ static void ide_dma_cb(void *opaque, int ret)
+@@ -983,7 +1017,8 @@ static void ide_dma_cb(void *opaque, int ret)
                                          DMA_DIRECTION_TO_DEVICE);
          break;
      default:
@@ -145,7 +183,7 @@ index 487d5fe..9404fa5 100644
      }
      return;
  
-@@ -1416,6 +1443,20 @@ static void ide_reset(IDEState *s)
+@@ -1416,6 +1451,20 @@ static void ide_reset(IDEState *s)
      s->media_changed = 0;
  }
  
@@ -166,7 +204,7 @@ index 487d5fe..9404fa5 100644
  static bool cmd_nop(IDEState *s, uint8_t cmd)
  {
      return true;
-@@ -1426,6 +1467,7 @@ static bool cmd_device_reset(IDEState *s, uint8_t cmd)
+@@ -1426,6 +1475,7 @@ static bool cmd_device_reset(IDEState *s, uint8_t cmd)
      /* Halt PIO (in the DRQ phase), then DMA */
      ide_transfer_halt(s);
      ide_cancel_dma_sync(s);
@@ -174,7 +212,7 @@ index 487d5fe..9404fa5 100644
  
      /* Reset any PIO commands, reset signature, etc */
      ide_reset(s);
-@@ -2334,6 +2376,7 @@ static void ide_perform_srst(IDEState *s)
+@@ -2334,6 +2384,7 @@ static void ide_perform_srst(IDEState *s)
  
      /* Cancel DMA -- may drain block device and invoke callbacks */
      ide_cancel_dma_sync(s);

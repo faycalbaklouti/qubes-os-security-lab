@@ -1,35 +1,41 @@
-From c49fe9f5bd115fbca10bc609e5abd48013c8766e Mon Sep 17 00:00:00 2001
+From 4ce1fc202b040efc9ca8bbe782648cb7fd4f0c80 Mon Sep 17 00:00:00 2001
 From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
 Date: Sat, 5 Dec 2026 00:47:30 +0000
 Subject: [PATCH 13/18] hw/audio, audio: fix HDA timer leak, check CORB/BDL DMA
  failures, guard NULL voice, and validate SB16 post_load
 
-Backport four upstream QEMU audio fixes to QEMU 9.0.2 and harden HDA DMA
-error handling:
-- f27206ceedbe + 6d6e23361fc7: close existing HDA stream and free QEMUTimer
-  on SET_STREAM_FORMAT and device exit, closing an unbounded guest-triggerable
-  stubdomain heap leak.
+Backport four maintained upstream QEMU audio fixes to QEMU 9.0.2 and
+harden HDA DMA error handling:
+- f27206ceedbe + 626b39006d2f: allocate each stream's QEMUTimer once in
+  hda_audio_init(), timer_del() it in hda_audio_setup() on
+  SET_STREAM_FORMAT, and timer_free() it in hda_audio_exit(), closing an
+  unbounded guest-triggerable stubdomain heap leak.  Follows upstream
+  626b39006d rather than 6d6e23361fc7, which upstream reverted in
+  e125d9835b (GitLab #2639) because closing and reopening the audio
+  voice on every format change broke audio output.
 - 5ddd6c8dc849: return 0 when sw == NULL in AUD_get_buffer_size_out().
 - cb1e8c18df62 (GitLab #3326): validate SB16 in_index and out_data_len
   in sb16_post_load().
-- hw/audio/intel-hda.c: initialize and check MemTxResult on CORB/BDL DMA
-  reads so failed .memory = 1 accesses do not consume uninitialized stack
-  bytes.
+- hw/audio/intel-hda.c: initialize verb/buf and check MemTxResult on
+  CORB/BDL DMA reads so failed .memory = 1 accesses stop the CORB (with
+  CMEI) or drop the buffer list cleanly instead of executing zeroed
+  verbs or descriptors.
 
 Upstream: f27206ceedbe2efae37c8d143c5eb2db05251508
-Upstream: 6d6e23361fc732e4fe36a8bc5873b85f264ed53a
+Upstream: 626b39006d2f9b1378a04cb88a2187bb852cb055
 Upstream: 5ddd6c8dc849b4af44bd06840c9133d64e62c27c
 Upstream: cb1e8c18df625dc9aed7f5fd5c8b961e8e4d1023
 Original-author: Marc-Andre Lureau <marcandre.lureau@redhat.com>
+Original-author: Paolo Bonzini <pbonzini@redhat.com>
 Original-author: Volker Rumelin <vr_qemu@t-online.de>
 Original-author: Jenny Guanni Qu <qguanni@gmail.com>
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  audio/audio.c        |  4 ++++
- hw/audio/hda-codec.c | 33 ++++++++++++++++++++-------------
+ hw/audio/hda-codec.c | 14 +++++++-------
  hw/audio/intel-hda.c | 22 +++++++++++++++++-----
  hw/audio/sb16.c      |  7 +++++++
- 4 files changed, 48 insertions(+), 18 deletions(-)
+ 4 files changed, 35 insertions(+), 12 deletions(-)
 
 diff --git a/audio/audio.c b/audio/audio.c
 index af0ae33..21ff223 100644
@@ -47,67 +53,53 @@ index af0ae33..21ff223 100644
  }
  
 diff --git a/hw/audio/hda-codec.c b/hw/audio/hda-codec.c
-index b22e486..4373565 100644
+index b22e486..407d670 100644
 --- a/hw/audio/hda-codec.c
 +++ b/hw/audio/hda-codec.c
-@@ -472,6 +472,24 @@ static void hda_audio_set_amp(HDAAudioStream *st)
-     }
- }
- 
-+static void hda_close_stream(HDAAudioState *a, HDAAudioStream *st)
-+{
-+    if (st->node == NULL) {
-+        return;
-+    }
-+    if (a->use_timer) {
-+        timer_free(st->buft);
-+        st->buft = NULL;
-+    }
-+    if (st->output) {
-+        AUD_close_out(&a->card, st->voice.out);
-+        st->voice.out = NULL;
-+    } else {
-+        AUD_close_in(&a->card, st->voice.in);
-+        st->voice.in = NULL;
-+    }
-+}
-+
- static void hda_audio_setup(HDAAudioStream *st)
- {
-     bool use_timer = st->state->use_timer;
-@@ -484,6 +502,7 @@ static void hda_audio_setup(HDAAudioStream *st)
-     trace_hda_audio_format(st->node->name, st->as.nchannels,
-                            fmt2name[st->as.fmt], st->as.freq);
- 
-+    hda_close_stream(st->state, st);
+@@ -487,8 +487,7 @@ static void hda_audio_setup(HDAAudioStream *st)
      if (st->output) {
          if (use_timer) {
              cb = hda_audio_output_cb;
-@@ -741,23 +760,11 @@ static void hda_audio_init(HDACodecDevice *hda,
- static void hda_audio_exit(HDACodecDevice *hda)
- {
-     HDAAudioState *a = HDA_AUDIO(hda);
--    HDAAudioStream *st;
-     int i;
- 
-     dprint(a, 1, "%s\n", __func__);
-     for (i = 0; i < ARRAY_SIZE(a->st); i++) {
--        st = a->st + i;
--        if (st->node == NULL) {
--            continue;
--        }
+-            st->buft = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+-                                    hda_audio_output_timer, st);
++            timer_del(st->buft);
+         } else {
+             cb = hda_audio_compat_output_cb;
+         }
+@@ -497,8 +496,7 @@ static void hda_audio_setup(HDAAudioStream *st)
+     } else {
+         if (use_timer) {
+             cb = hda_audio_input_cb;
+-            st->buft = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+-                                    hda_audio_input_timer, st);
++            timer_del(st->buft);
+         } else {
+             cb = hda_audio_compat_input_cb;
+         }
+@@ -726,8 +724,12 @@ static void hda_audio_init(HDACodecDevice *hda,
+                 st->gain_right = QEMU_HDA_AMP_STEPS;
+                 st->compat_bpos = sizeof(st->compat_buf);
+                 st->output = true;
++                st->buft = timer_new_ns(QEMU_CLOCK_VIRTUAL,
++                                        hda_audio_output_timer, st);
+             } else {
+                 st->output = false;
++                st->buft = timer_new_ns(QEMU_CLOCK_VIRTUAL,
++                                        hda_audio_input_timer, st);
+             }
+             st->format = AC_FMT_TYPE_PCM | AC_FMT_BITS_16 |
+                 (1 << AC_FMT_CHAN_SHIFT);
+@@ -750,9 +752,7 @@ static void hda_audio_exit(HDACodecDevice *hda)
+         if (st->node == NULL) {
+             continue;
+         }
 -        if (a->use_timer) {
 -            timer_del(st->buft);
 -        }
--        if (st->output) {
--            AUD_close_out(&a->card, st->voice.out);
--        } else {
--            AUD_close_in(&a->card, st->voice.in);
--        }
-+        hda_close_stream(a, a->st + i);
-     }
-     AUD_remove_card(&a->card);
- }
++        timer_free(st->buft);
+         if (st->output) {
+             AUD_close_out(&a->card, st->voice.out);
+         } else {
 diff --git a/hw/audio/intel-hda.c b/hw/audio/intel-hda.c
 index fb43264..beaa467 100644
 --- a/hw/audio/intel-hda.c

@@ -1,4 +1,4 @@
-From 2ddaa227c5dc63558c0fab76e23386d42815abbc Mon Sep 17 00:00:00 2001
+From 67097a52789210bbda8195b5c9d09f6c6d4f29fd Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 01:47:11 +0000
 Subject: [PATCH] dispvm, firewall: persist inherited firewall rules and cancel
@@ -21,16 +21,25 @@ Fixes QubesOS/qubes-issues#11318
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qubes/firewall.py        |  41 +++++-
- qubes/tests/vm/dispvm.py | 262 +++++++++++++++++++++++++++++++++++++++
- qubes/vm/dispvm.py       |  21 ++++
- 3 files changed, 318 insertions(+), 6 deletions(-)
+ qubes/firewall.py        |  43 +++++-
+ qubes/tests/vm/dispvm.py | 294 +++++++++++++++++++++++++++++++++++++++
+ qubes/vm/dispvm.py       |  24 ++++
+ 3 files changed, 355 insertions(+), 6 deletions(-)
 
 diff --git a/qubes/firewall.py b/qubes/firewall.py
-index 69954276..6cbc6367 100644
+index 69954276..af577801 100644
 --- a/qubes/firewall.py
 +++ b/qubes/firewall.py
-@@ -509,6 +509,9 @@ class Firewall:
+@@ -445,6 +445,8 @@ class Rule(qubes.PropertyHolder):
+ class Firewall:
+     def __init__(self, vm, load=True):
+         assert hasattr(vm, "firewall_conf")
++        #: pending rule expiration timer (asyncio.TimerHandle or None)
++        self._expire_timer = None
+         self.vm = vm
+         #: firewall rules
+         self.rules = []
+@@ -509,6 +511,9 @@ class Firewall:
  
      def _expire_rules(self):
          """Function called to reload expired rules"""
@@ -40,15 +49,12 @@ index 69954276..6cbc6367 100644
          self.load()
          # this will both save rules skipping those expired and trigger
          # QubesDB update; and possibly schedule another timer
-@@ -551,13 +554,32 @@ class Firewall:
+@@ -551,13 +556,29 @@ class Firewall:
  
          self.vm.fire_event("firewall-changed")
  
 +        if nearest_expire is not False:
-+            timer = getattr(self, "_expire_timer", None)
-+            if timer is not None:
-+                timer.cancel()
-+                self._expire_timer = None
++            self.cancel_expire_timer()
          if nearest_expire and not self.vm.app.vmm.offline_mode:
 -            loop = asyncio.get_event_loop()
 -            # by documentation call_at use loop.time() clock, which not
@@ -79,19 +85,22 @@ index 69954276..6cbc6367 100644
  
      def qdb_entries(self, addr_family=None):
          """Return firewall settings serialized for QubesDB entries
-@@ -577,3 +599,10 @@ class Firewall:
+@@ -577,3 +598,13 @@ class Firewall:
                  continue
              entries["{:04}".format(ruleno)] = rule.rule
          return entries
 +
++    def cancel_expire_timer(self):
++        """Cancel any pending rule expiration timer."""
++        if self._expire_timer is not None:
++            self._expire_timer.cancel()
++            self._expire_timer = None
++
 +    def close(self):
 +        """Cancel any pending rule expiration timer."""
-+        timer = getattr(self, "_expire_timer", None)
-+        if timer is not None:
-+            timer.cancel()
-+            self._expire_timer = None
++        self.cancel_expire_timer()
 diff --git a/qubes/tests/vm/dispvm.py b/qubes/tests/vm/dispvm.py
-index be395441..e27057de 100644
+index be395441..0e6a7600 100644
 --- a/qubes/tests/vm/dispvm.py
 +++ b/qubes/tests/vm/dispvm.py
 @@ -20,12 +20,18 @@
@@ -127,7 +136,7 @@ index be395441..e27057de 100644
          self.adminvm = self.app.add_new_vm(qubes.vm.adminvm.AdminVM)
          self.template = self.app.add_new_vm(
              qubes.vm.templatevm.TemplateVM, name="test-template", label="red"
-@@ -1023,3 +1036,252 @@ class TC_00_DispVM(qubes.tests.QubesTestCase):
+@@ -1023,3 +1036,284 @@ class TC_00_DispVM(qubes.tests.QubesTestCase):
          self.appvm_alt.template_for_dispvms = True
          dispvm.default_dispvm = self.appvm_alt
          dispvm.management_dispvm = self.appvm_alt
@@ -291,10 +300,16 @@ index be395441..e27057de 100644
 +        )
 +
 +    def test_004_unnamed_default_no_unnecessary_xml(self):
-+        self.assertFalse(self.appvm.has_firewall())
++        self.assertFalse(
++            os.path.exists(
++                os.path.join(self.appvm.dir_path, self.appvm.firewall_conf)
++            )
++        )
 +        name = self.create_unnamed()
 +        dispvm = self.app.domains[name]
-+        self.assertFalse(dispvm.has_firewall())
++        self.assertFalse(
++            os.path.exists(os.path.join(dispvm.dir_path, dispvm.firewall_conf))
++        )
 +        self.reload()
 +        self.assertEqual(
 +            self.app.domains[name].firewall.rules,
@@ -323,7 +338,7 @@ index be395441..e27057de 100644
 +        )
 +
 +    def test_030_unnamed_ephemeral_cleanup_and_expire_timer_cancelled(self):
-+        expire_ts = int(datetime.datetime.now().timestamp()) + 1
++        expire_ts = int(datetime.datetime.now().timestamp()) + 5
 +        expiring_rules = [
 +            qubes.firewall.Rule(None, action="accept", expire=expire_ts),
 +            qubes.firewall.Rule(None, action="drop"),
@@ -337,18 +352,32 @@ index be395441..e27057de 100644
 +        )
 +        self.addCleanup(self.loop.set_exception_handler, orig_handler)
 +
-+        with mock.patch.object(self.app.vmm, "_offline_mode", False), \
-+             mock.patch("qubes.vm.qubesvm.QubesVM.is_running", return_value=False), \
-+             mock.patch("qubes.vm.qubesvm.QubesVM.is_halted", return_value=True):
++        with mock.patch.object(
++            self.app.vmm, "_offline_mode", False
++        ), mock.patch(
++            "qubes.vm.qubesvm.QubesVM.is_running", return_value=False
++        ), mock.patch(
++            "qubes.vm.qubesvm.QubesVM.is_halted", return_value=True
++        ):
 +            name = self.create_unnamed()
 +            dispvm = self.app.domains[name]
 +            disp_dir = dispvm.dir_path
-+            self.assertTrue(dispvm.has_firewall())
++            self.assertTrue(
++                os.path.exists(
++                    os.path.join(dispvm.dir_path, dispvm.firewall_conf)
++                )
++            )
 +            timer = getattr(dispvm.firewall, "_expire_timer", None)
 +            self.assertIsNotNone(timer)
 +            self.assertFalse(timer.cancelled())
 +
-+            with mock.patch.object(dispvm, "storage") as mock_storage,                  mock.patch.object(dispvm, "is_halted", return_value=True),                  mock.patch.object(dispvm, "libvirt_undefine"):
++            with mock.patch.object(
++                dispvm, "storage"
++            ) as mock_storage, mock.patch.object(
++                dispvm, "is_halted", return_value=True
++            ), mock.patch.object(
++                dispvm, "libvirt_undefine"
++            ):
 +                mock_storage.remove.side_effect = self.mock_coro
 +                del self.app.domains[dispvm]
 +                self.loop.run_until_complete(dispvm.remove_from_disk())
@@ -356,7 +385,12 @@ index be395441..e27057de 100644
 +
 +            self.assertTrue(timer.cancelled())
 +            self.assertFalse(os.path.exists(disp_dir))
-+            self.loop.run_until_complete(asyncio.sleep(1.3))
++            self.loop.run_until_complete(
++                asyncio.sleep(
++                    max(0.0, expire_ts - datetime.datetime.now().timestamp())
++                    + 0.3
++                )
++            )
 +            self.assertEqual(loop_exceptions, [])
 +            self.assertFalse(os.path.exists(disp_dir))
 +
@@ -374,17 +408,32 @@ index be395441..e27057de 100644
 +        os.makedirs(dispvm.dir_path, exist_ok=True)
 +        asyncio.set_event_loop(None)
 +        try:
-+            with mock.patch.object(self.app.vmm, "_offline_mode", False), \
-+                 mock.patch("qubes.vm.qubesvm.QubesVM.is_running", return_value=False):
++            with mock.patch.object(
++                self.app.vmm, "_offline_mode", False
++            ), mock.patch(
++                "qubes.vm.qubesvm.QubesVM.is_running", return_value=False
++            ):
 +                dispvm.on_domain_create_on_disk("domain-create-on-disk")
-+                self.assertTrue(dispvm.has_firewall())
++                self.assertTrue(
++                    os.path.exists(
++                        os.path.join(dispvm.dir_path, dispvm.firewall_conf)
++                    )
++                )
 +        finally:
 +            asyncio.set_event_loop(self.loop)
 diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
-index f2ed2958..2bb47806 100644
+index f2ed2958..977d72f7 100644
 --- a/qubes/vm/dispvm.py
 +++ b/qubes/vm/dispvm.py
-@@ -615,6 +615,25 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+@@ -24,6 +24,7 @@ A disposable qube implementation
+ 
+ import asyncio
+ import copy
++import os
+ import subprocess
+ from typing import Optional
+ 
+@@ -615,6 +616,27 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
          # pylint: disable=unused-argument
          qubes.vm.appvm.domain_loaded(self)
  
@@ -399,7 +448,9 @@ index f2ed2958..2bb47806 100644
 +        rules on disk, and remove them on shutdown via remove_from_disk().
 +        """
 +        # pylint: disable=unused-argument
-+        if not self.auto_cleanup or self.template.has_firewall():
++        if not self.auto_cleanup or os.path.exists(
++            os.path.join(self.template.dir_path, self.template.firewall_conf)
++        ):
 +            self.firewall.save()
 +
 +    def close(self) -> None:
@@ -410,7 +461,7 @@ index f2ed2958..2bb47806 100644
      async def wait_operational_preload(
          self, service: str, timeout: int | float
      ) -> None:
-@@ -847,6 +866,8 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+@@ -847,6 +869,8 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
          shutdown, which can happen when a disposable is running, qubesd stops
          and system reboots.
          """

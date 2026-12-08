@@ -1,4 +1,4 @@
-From 44830f558973d6456d5d8fbc2607d89793596c92 Mon Sep 17 00:00:00 2001
+From 77ce5e513d2d8057c6be66656152230bdeda288f Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 02:05:10 +0000
 Subject: [PATCH] firewall, net: resync and schedule expiring firewall rules on
@@ -23,16 +23,16 @@ Fixes QubesOS/qubes-issues#11319
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qubes/firewall.py       |  71 +++++++++
- qubes/tests/firewall.py | 322 ++++++++++++++++++++++++++++++++++++++++
- qubes/vm/mix/net.py     |  50 +++++++
+ qubes/firewall.py       |  64 ++++++++
+ qubes/tests/firewall.py | 331 ++++++++++++++++++++++++++++++++++++++++
+ qubes/vm/mix/net.py     |  48 ++++++
  3 files changed, 443 insertions(+)
 
 diff --git a/qubes/firewall.py b/qubes/firewall.py
-index 69954276..a8f310e9 100644
+index af577801..18debe64 100644
 --- a/qubes/firewall.py
 +++ b/qubes/firewall.py
-@@ -466,6 +466,73 @@ class Firewall:
+@@ -468,6 +468,66 @@ class Firewall:
          """Load default firewall settings"""
          self.rules = [Rule(None, action="accept")]
  
@@ -48,16 +48,12 @@ index 69954276..a8f310e9 100644
 +            ):
 +                self.load()
 +                self.rules = [
-+                    r
-+                    for r in self.rules
-+                    if not (r.expire and r.expire.expired)
++                    r for r in self.rules if not (r.expire and r.expire.expired)
 +                ]
 +                self.save()
 +            else:
 +                self.rules = [
-+                    r
-+                    for r in self.rules
-+                    if not (r.expire and r.expire.expired)
++                    r for r in self.rules if not (r.expire and r.expire.expired)
 +                ]
 +                self.vm.fire_event("firewall-changed")
 +                self._schedule_expire()
@@ -70,10 +66,7 @@ index 69954276..a8f310e9 100644
 +
 +    def _schedule_expire(self):
 +        """Schedule expiration callback for the nearest unexpired rule."""
-+        timer = getattr(self, "_expire_timer", None)
-+        if timer is not None:
-+            timer.cancel()
-+            self._expire_timer = None
++        self.cancel_expire_timer()
 +        if self.vm.app.vmm.offline_mode:
 +            return
 +        nearest_expire = None
@@ -106,7 +99,7 @@ index 69954276..a8f310e9 100644
      def clone(self, other):
          """Clone firewall settings from other instance.
          This method discards pre-existing firewall settings.
-@@ -480,6 +547,7 @@ class Firewall:
+@@ -482,6 +542,7 @@ class Firewall:
              new_rule.clone_properties(rule)
              rules.append(new_rule)
          self.rules = rules
@@ -114,7 +107,7 @@ index 69954276..a8f310e9 100644
  
      def load(self):
          """Load firewall settings from a file"""
-@@ -499,6 +567,7 @@ class Firewall:
+@@ -501,6 +562,7 @@ class Firewall:
                  )
          else:
              self.load_defaults()
@@ -122,7 +115,7 @@ index 69954276..a8f310e9 100644
  
      def load_v2(self, xml_root):
          """Load new (Qubes >= 4.0) firewall XML format"""
-@@ -544,6 +613,8 @@ class Firewall:
+@@ -549,6 +611,8 @@ class Firewall:
                  firewall_conf, permissions=0o664
              ) as tmp_fh:
                  xml_tree.write(tmp_fh, encoding="UTF-8", pretty_print=True)
@@ -132,15 +125,16 @@ index 69954276..a8f310e9 100644
              msg = "firewall save error: {}".format(err)
              self.vm.log.error(msg)
 diff --git a/qubes/tests/firewall.py b/qubes/tests/firewall.py
-index 22fe3c0a..d00c7f67 100644
+index 22fe3c0a..9ab44998 100644
 --- a/qubes/tests/firewall.py
 +++ b/qubes/tests/firewall.py
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
 +import contextlib
++
  #
  # The Qubes OS Project, https://www.qubes-os.org/
  #
-@@ -20,6 +21,8 @@
+@@ -20,6 +22,8 @@
  
  import datetime
  import os
@@ -149,11 +143,10 @@ index 22fe3c0a..d00c7f67 100644
  
  import asyncio
  import lxml.etree
-@@ -617,3 +620,322 @@ class TC_10_Firewall(qubes.tests.QubesTestCase):
+@@ -617,3 +621,330 @@ class TC_10_Firewall(qubes.tests.QubesTestCase):
              f.write(xml_txt)
          with self.assertRaises(ValueError):
              qubes.firewall.Firewall(self.vm)
-+
 +
 +
 +class TC_11_FirewallExpireDomainLoadAndClone(qubes.tests.QubesTestCase):
@@ -323,7 +316,11 @@ index 22fe3c0a..d00c7f67 100644
 +            self.assertNotIn(b"expire", fh.read())
 +
 +        plain_loaded = self.app.domains["test-plain"]
-+        self.assertFalse(plain_loaded.has_firewall())
++        self.assertFalse(
++            os.path.exists(
++                os.path.join(plain_loaded.dir_path, plain_loaded.firewall_conf)
++            )
++        )
 +        self.assertIsNone(plain_loaded._firewall)
 +        comment_loaded = self.app.domains["test-comment"]
 +        self.assertIsNone(comment_loaded._firewall)
@@ -425,7 +422,8 @@ index 22fe3c0a..d00c7f67 100644
 +        finally:
 +            asyncio.set_event_loop(self.loop)
 +
-+        # 2. Malformed expire property in firewall.xml must log warning, not abort startup
++        # 2. Malformed expire property in firewall.xml must log warning,
++        #    not abort startup
 +        bad_xml = """<firewall version="2"><rules>
 +          <rule><properties><property name="action">accept</property><property name="expire">not_an_int</property></properties></rule>
 +        </rules></firewall>"""
@@ -457,7 +455,7 @@ index 22fe3c0a..d00c7f67 100644
 +        ), unittest.mock.patch(
 +            "qubes.vm.qubesvm.QubesVM.libvirt_undefine", lambda _self: None
 +        ):
-+            ts = int(datetime.datetime.now().timestamp()) + 1
++            ts = int(datetime.datetime.now().timestamp()) + 5
 +            vm.firewall.rules = [
 +                qubes.firewall.Rule(None, action="accept", expire=ts),
 +                qubes.firewall.Rule(None, action="drop"),
@@ -470,13 +468,25 @@ index 22fe3c0a..d00c7f67 100644
 +            vm.close()
 +            del vm
 +            self.assertTrue(timer.cancelled())
-+            self.loop.run_until_complete(asyncio.sleep(1.3))
++            self.loop.run_until_complete(
++                asyncio.sleep(
++                    max(0.0, ts - datetime.datetime.now().timestamp()) + 0.3
++                )
++            )
 +        self.assertEqual(loop_excs, [])
 diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
-index 56fbf295..f44dd5df 100644
+index 9b3c5309..b086b642 100644
 --- a/qubes/vm/mix/net.py
 +++ b/qubes/vm/mix/net.py
-@@ -307,6 +307,40 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -24,6 +24,7 @@
+ 
+ import asyncio
+ import ipaddress
++import os
+ import re
+ import types
+ 
+@@ -423,6 +424,40 @@ class NetVMMixin(qubes.events.Emitter):
              )
              self.netvm = None
  
@@ -517,17 +527,14 @@ index 56fbf295..f44dd5df 100644
      @qubes.events.handler("domain-shutdown")
      def on_domain_shutdown_net(self, event, **kwargs):
          """Cleanup network interfaces of connected, running VMs.
-@@ -783,3 +817,19 @@ class NetVMMixin(qubes.events.Emitter):
-     def has_firewall(self):
-         """Return `True` if there are some vm specific firewall rules set"""
-         return os.path.exists(os.path.join(self.dir_path, self.firewall_conf))
+@@ -984,3 +1019,16 @@ class NetVMMixin(qubes.events.Emitter):
+         if self._firewall is None:
+             self._firewall = qubes.firewall.Firewall(self)
+         return self._firewall
 +
 +    def _cancel_firewall_timer(self):
 +        if self._firewall is not None:
-+            timer = getattr(self._firewall, "_expire_timer", None)
-+            if timer is not None:
-+                timer.cancel()
-+                self._firewall._expire_timer = None
++            self._firewall.cancel_expire_timer()
 +
 +    @qubes.events.handler("domain-remove-from-disk")
 +    def on_domain_remove_from_disk_net(self, event, **kwargs):

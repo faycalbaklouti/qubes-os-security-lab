@@ -1,12 +1,26 @@
-From e2fff35209d9b50cbf95f199144f83f56f4dbd86 Mon Sep 17 00:00:00 2001
+From 800b9a4fbe9fe0cff5214f6117807fe58f0525d5 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Fri, 4 Dec 2026 22:44:48 +0000
-Subject: [PATCH 1/2] gui-agent-qemu: bound xen_refs allocation and validate
- domid
+Subject: [PATCH 1/2] gui-agent-qemu: free xen_refs on destroy/error and
+ reconnect to qubesgui_domid
 
-Apply the prerequisite xen_refs/domid hardening (tracked in
-qubes-vmm-xen-stubdom-linux qemu/gui-agent-qubes-gui.patch) directly onto
-origin/main so 01b applies cleanly standalone onto origin/main.
+- Reconnect to the configured GUI domain (qubesgui_domid) instead of
+  hardcoded domain 0 when the viewer vchan closes in
+  qubesgui_message_handler().
+- Free *refs and clear the pointer when xengntshr_open() or
+  xengntshr_share_pages() fails in qubesgui_alloc_surface_data().
+- Free opaque (the surface->xen_refs array passed by QEMU's QubesGUI
+  display surface destroy callback) in qubesgui_free_image_data().
+
+Note on surface height bounds in commit 2/2: commit 2/2 caps surface
+allocation to MAX_WINDOW_WIDTH (16384) x MAX_WINDOW_HEIGHT (6144) by
+returning NULL from qubesgui_alloc_surface_data(). On release4.3
+(QEMU 9.0.2), companion patch p3-qemu-902/0004 (updating ui/console.c
+and hw/display/vga.c) handles NULL surface allocation cleanly, whereas
+on main (QEMU 11.1.3) Qubes patch 0004-QubesGUI-display-options.patch
+still has assert(data != NULL) in ui/display-surface.c and no QEMU
+11.1.3 companion patch handles heights > 6144 (Bochs VBE allows up to
+12000) yet, so a guest choosing height > 6144 stops its own QEMU.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
@@ -57,7 +71,7 @@ index ade9045..2d19e33 100644
 2.43.0
 
 
-From 03ab62d1dc0837734ab98af3b5b51fb9a859b545 Mon Sep 17 00:00:00 2001
+From 178ae91e7b001f36e382c43e4a28266b24315a57 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Fri, 4 Dec 2026 14:00:10 +0000
 Subject: [PATCH 2/2] gui-agent-qemu: unref pending old_image on disconnect and
@@ -66,7 +80,15 @@ Subject: [PATCH 2/2] gui-agent-qemu: unref pending old_image on disconnect and
 - Unref pending qs->old_image and reset header/discard state on viewer
   vchan disconnect.
 - Validate surface dimensions against [1..MAX_WINDOW_WIDTH] x
-  [1..MAX_WINDOW_HEIGHT] using size_t arithmetic (defensive bounds).
+  [1..MAX_WINDOW_HEIGHT] (16384 x 6144) using size_t arithmetic.
+  Note: standard Bochs VBE allows guest heights up to 12000. On
+  release4.3 (QEMU 9.0.2), companion patch p3-qemu-902/0004 (updating
+  ui/console.c and hw/display/vga.c) handles NULL returns from
+  qubesgui_alloc_surface_data() cleanly, whereas on main (QEMU 11.1.3)
+  Qubes patch 0004-QubesGUI-display-options.patch still has
+  assert(data != NULL) in ui/display-surface.c and no QEMU 11.1.3
+  companion patch handles heights > 6144 yet, so a guest choosing a
+  display taller than 6144 pixels stops its own QEMU device model.
 - Zero-initialize outgoing vchan message structs and NUL-terminate
   send_wmname() (with NULL fallback) for protocol hygiene.
 - Guard handle_motion() against NULL surface, negative coordinates, and

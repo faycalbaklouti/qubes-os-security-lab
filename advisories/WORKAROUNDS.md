@@ -12,8 +12,9 @@
 | [8. VPN qube: test for leaks and add a fail-closed kill switch](#8-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) | You route qubes through a user-configured VPN qube | **Yes (tested live in Traces [05](../traces/05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt)–[08](../traces/08-live-vpn-guide-19141-strict-command-line-method.txt)):** two-layer `dom0` + `oifgroup 1` `nftables` kill switch (`0` leaked lines in `sys-net`). Also see [`11320`](../patches/verified/core-python/README.md) for ProxyVM uplink forwarding. |
 | [5. Expiring firewall rules (`expire=`) surviving `qubesd` restart (`H05A-02`, `#11319`)](#5-expiring-firewall-rules-expire-surviving-qubesd-restart-h05a-02) | You use temporary firewall access (`expire=` / GUI "Allow full access for X min") | **Yes (tested live in [Trace 11](../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt)):** run `qvm-firewall --reload <vm>` (or re-save rules) after expiry/`qubesd` restart (`100% packet loss`). Permanent fix: [`11319` (`main`/`r43`)](../patches/verified/core-python/README.md) ([Trace 28](../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt)). |
 | [7. Runtime firewall tightening leaving active flows open (`H12-01`/`02`, `#11321`)](#7-runtime-firewall-tightening-leaving-active-tcpudp-and-icmpgre-flows-open-h12-01-and-h12-02) | You tighten `qvm-firewall` rules on a **running** qube | **Yes (tested live in [Trace 12](../traces/12-live-firewall-runtime-tightening-port-string-and-icmp.txt)):** flush `conntrack -D -s <ip>` / `-d <ip>` inside the NetVM after tightening rules. Permanent fix: [`11321` (`main`/`r43`)](../patches/verified/core-python/README.md) ([Trace 28](../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt)). |
+| [18.2 A qube hiding its name and three sides of its window frame (`P4-01`)](#182-a-qube-hiding-its-name-and-three-sides-of-its-window-frame-p4-01) | Any GUI qube whose `gui-override-redirect` is not `disabled` (the default), with `qubes-gui-daemon` 4.3.18 or 4.3.20 on the default Xfce desktop | **Yes, on stock 4.3.18 only (tested live in [Trace 42](../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt), run 5: 0 of 5; the qube's monitor-layout call had to be killed by hand during that run):** `qvm-features <qube> gui-override-redirect disabled`, then restart the qube (the test restarted only the qube's GUI daemon with `qvm-start-daemon`; a full restart was not tested); its menus and tooltips become ordinary windows. Permanent fix: commit 1/2 of [`p4-gui-x11/`](../patches/verified/post-saturation/p4-gui-x11/README.md) (live before/after in Trace 42 (lab-assisted) on 4.3.18 and 4.3.20 builds; code review by two models). [`08-MEDIUM`](01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md). |
 | [9. Firewall service stop and restart leak (`qubes-firewall`)](#9-firewall-service-stop-and-restart-leak-qubes-firewall) | You rely on `qvm-firewall` rules when `qubes-firewall.service` stops in a NetVM | **Yes (tested live in [Trace 01](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt)):** `ExecStopPost` `iifgroup 2 drop` drop-in (`0` packets while stopped). Permanent fix: [`qubes-core-agent-linux-firewall-leaks.patch`](../patches/qubes-core-agent-linux-firewall-leaks.patch); its stop/start commit is now strict-`git am`-verified on current upstream as commit 10/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch) (identical `git patch-id`), and its IPv6-off commit is superseded by commit 1/2 of [`p6-qubesd-net-whonix/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-agent-linux-r43.patch). |
-| [10. Preloaded disposables keeping old firewall, and `qubes.StartApp`](#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids) | You tighten `default-dvm`'s firewall while disposables are preloaded | **Yes (tested live in [Trace 09](../traces/09-live-preloaded-disposables-keep-old-firewall.txt)):** cycle `preload-dispvm-max` to `0` and back (`0/3` leaked requests). Permanent fix (source, unit-tested): commit 1 of [`p6-qubesd-net-whonix/qubes-core-admin-main.patch`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-main.patch) / [`-r43`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-r43.patch) (replaces commit 2/4 of the older [`qubes-core-admin.patch`](../patches/qubes-core-admin.patch); Fable + Gemini reviewed, [Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)); `qubes.StartApp`: commit 11/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch). |
+| [10. Preloaded disposables keeping old firewall, and `qubes.StartApp`](#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids) | You tighten `default-dvm`'s firewall while disposables are preloaded | **Yes (tested live in [Trace 09](../traces/09-live-preloaded-disposables-keep-old-firewall.txt)):** cycle `preload-dispvm-max` to `0` and back (`0/3` leaked requests). Permanent fix (unit-tested; live-tested on stock 4.3.53 (adapted: one `firewall.py` hunk left out, see Advisory 49) in [Trace 41](../traces/41-live-preload-dispvm-p602-firewall-expire-and-tags-pre-and-post.txt)): commit 1 of [`p6-qubesd-net-whonix/qubes-core-admin-main.patch`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-main.patch) / [`-r43`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-r43.patch) (replaces commit 2/4 of the older [`qubes-core-admin.patch`](../patches/qubes-core-admin.patch); Fable + Gemini reviewed, [Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)); `qubes.StartApp`: commit 11/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch). |
 | [16. Early-boot `rd.qubes.hide_pci=`, Whonix `40_bisq`, & Qube Settings firewall edits](#16-frontier-self-checks-multiple-rdqubeshide_pci-flags-whonix-40_bisq-and-qubes-manager-firewall-edits) | Multiple `rd.qubes.hide_pci=` flags on `dom0` kernel cmdline, opt-in Whonix `40_bisq`, or Qube Settings `/0` / `icmp` / `expire=` edits | **Yes:** comma-join `rd.qubes.hide_pci=BDF1,BDF2` ([Trace 37](../traces/37-live-dom0-qubes-pciback-multi-hide-pci-and-vmd.txt)), isolate optional `40_bisq` gateways, and verify `qvm-firewall <vm> list` after GUI edits. Permanent fixes: [`patches/verified/frontiers/`](../patches/verified/frontiers/README.md). |
 | [17. Saturation checks: PCI `permissive=False` trap, `@dispvm` `domid` limit, `yubikey` PAM, & QWT](#17-saturation-self-checks-pci-permissivefalse-trap-dispvm-domid-limit-qubes-app-yubikey-pam-and-qwt) | Attaching PCI devices in `dom0`, untrusted `@dispvm` callers, opt-in `qubes-yubikey-dom0`, or opt-in Windows QWT | **Yes:** omit `-o permissive=False` (passing `"False"` evaluates truthy!), restrict `* * untrusted @dispvm ask`, verify that `yk-secret-key.hex` holds exactly 40 hex characters (an empty or malformed key unlocks `dom0` without the YubiKey), and set `OpenURL`/`OpenInVM` -> Windows to `deny` (or `ask`) and keep Windows disposables out of `default_dispvm`. |
 | [3. Paranoid backup restore hardening & duplicate-IP check (`#11317`)](#3-paranoid-backup-restore-leftover-tags-and-duplicate-ip-h05b-02-and-h05b-01) | You run `qvm-backup-restore --paranoid-mode` or untrusted Admin API callers (non-QSB defense-in-depth) | **Yes:** drop-in `/etc/qubes/policy.d/30-hardened-backup-restore.policy` (`qubes-policy-lint` clean) + read-only tag/IP audit. Permanent fixes: [`11317a`–`11317d` (`main`/`r43`)](../patches/verified/core-python/README.md) ([Trace 31](../traces/31-live-admin-restore-appicons-11317-11324-pre-and-post-fix.txt)). |
@@ -36,7 +37,6 @@ None of these workarounds was tested on a live Qubes OS 4.3.2 system. The column
 | Section | Applies to you if | Self-check and workaround (with what it rests on) |
 |---|---|---|
 | [18.1 HVM qubes and the Xen IO-APIC crash](#181-hvm-qubes-and-the-xen-io-apic-crash) | You run HVM qubes (by default `sys-net` and `sys-usb`; also Windows and other HVM qubes) | List your HVM qubes. No run-time workaround for PCI or Windows qubes; other Linux HVM qubes can be switched to PVH (by construction). Fix: [Advisory 45](02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md). |
-| [18.2 A qube hiding its window title](#182-a-qube-hiding-its-window-title) | Any GUI qube whose `gui-override-redirect` is not `disabled` (the default) | `qvm-features <qube> gui-override-redirect disabled` — lab-verified on the unpatched binary in `Xvfb` (0 of 30 attempts); the oversized framed popup itself was shown live ([Trace 39](../traces/39-live-gui-p401-p402-icccm-titlebar-and-workarea.txt)). Breaks menus and tooltips in that qube. Upstream `4.3.20` is still affected. Fix: [Advisory 47](02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md). |
 | [18.3 Optional emulated devices of HVM qubes](#183-optional-emulated-devices-of-hvm-qubes) | HVM qubes with `audio-model`, `stubdom-qrexec`, `video-model=cirrus`, or a CD/ISO attached | Keep optional devices off for untrusted HVM qubes (by construction). Fix: [Advisory 46](02-outside-threat-model-worth-fixing/46-MEDIUM-qemu-902-stubdom-stdvga-cve-ide-uas-xhci-and-scsi-hardening.md). |
 | [18.4 DNS flows after a VPN or DNS change](#184-dns-flows-after-a-vpn-or-dns-change) | You run a VPN qube, or the DNS servers of a NetVM change | Flush the DNS connection-tracking entries after the change (verified in Linux network namespaces only). Do **not** make `qubes-nmhook` react to `down` or `dns-change`. Fix: [Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md). |
 | [18.5 IPv6-off rules inside qubes](#185-ipv6-off-rules-inside-qubes) | Any qube with IPv6 turned off (the default) | Read-only check; no action recommended. |
@@ -221,7 +221,7 @@ qvm-features -D untrusted gui-override-redirect
 
 Because disabling `override_redirect` breaks normal tooltips and application menus, use the split, FC41/FC44 `-Wall -Wextra -Werror` built and live-verified [`11316-qubes-gui-daemon-override-redirect-border-main.patch`](../patches/verified/userspace-c/11316-qubes-gui-daemon-override-redirect-border-main.patch) ([`r43`](../patches/verified/userspace-c/11316-qubes-gui-daemon-override-redirect-border-r43.patch), [Trace 29](../traces/29-live-gui-11316-11330ab-pre-and-post-fix.txt)) rather than the older multi-issue third-pass `02` draft.
 
-**Upstream status (5 December 2026):** upstream merged its own fix (`border-bypass`) into `main` `4d8c2519ec` and released it as `qubes-gui-daemon` `4.3.20` (`release4.3` `0542143e1b`); the RPM is in `current-testing`/`security-testing`, while `current` still has `4.3.18`. The `11316` patch above is for `<= 4.3.18` trees and does not apply to `4.3.20`. Upstream's fix was re-checked only in `Xvfb` (`1264/1264` border pixels, [Round-3 cross-signoff](../verification/verified-patches/post-saturation/reviews/cross-signoff-rounds-1-2-3.md)). Once `rpm -q qubes-gui-daemon` shows `4.3.20` or later and the qube has been restarted you can revert the per-qube setting with `qvm-features -D <qube> gui-override-redirect` — but keep it for untrusted qubes if you also want protection from [section 18.2](#182-a-qube-hiding-its-window-title), which `4.3.20` does not fix.
+**Upstream status (5 December 2026):** the Qubes Security Team published [QSB-128](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt) for this bug (fixed in `qubes-gui-daemon` 4.3.20). Upstream merged its own fix (`border-bypass`) into `main` `4d8c2519ec` and released it as `qubes-gui-daemon` `4.3.20` (`release4.3` `0542143e1b`); the RPM is in `current-testing`/`security-testing`, while `current` still has `4.3.18`. The `11316` patch above is for `<= 4.3.18` trees and does not apply to `4.3.20`. Upstream's fix was re-checked only in `Xvfb` (`1264/1264` border pixels, [Round-3 cross-signoff](../verification/verified-patches/post-saturation/reviews/cross-signoff-rounds-1-2-3.md)). Once `rpm -q qubes-gui-daemon` shows `4.3.20` or later and the qube has been restarted you can revert the per-qube setting with `qvm-features -D <qube> gui-override-redirect` — but keep it for untrusted qubes if you also want protection from [section 18.2](#182-a-qube-hiding-its-name-and-three-sides-of-its-window-frame-p4-01) ([`08-MEDIUM`](01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md)), which `4.3.20` does not fix.
 
 ### Verify After Mitigation
 
@@ -751,6 +751,11 @@ For preloaded disposables, check in **dom0**:
 ```bash
 qvm-features dom0 preload-dispvm-max
 qvm-features default-dvm preload-dispvm
+# templates with their own setting, and their waiting disposables
+for vm in $(qvm-ls --raw-list); do
+  w=$(qvm-features "$vm" preload-dispvm 2>/dev/null)
+  [ -n "$w" ] && echo "$vm: max=$(qvm-features "$vm" preload-dispvm-max 2>/dev/null) waiting: $w"
+done
 ```
 
 ### Immediate Workaround
@@ -770,6 +775,8 @@ qvm-features default-dvm preload-dispvm       # repeat until this prints nothing
 qvm-features dom0 preload-dispvm-max 2        # put back the number you noted
 ```
 
+These four commands change the `dom0`-wide value, which governs only the global default disposable template. If a template has its own `preload-dispvm-max` (the loop above prints it), do the same toggle on that template (`qvm-features <template> preload-dispvm-max 0`, wait until `qvm-features <template> preload-dispvm` prints nothing, then restore the value); that form was checked in a unit run, not live. Disposables that are already **in use** keep the rules they were created with: close them after tightening their template.
+
 ### Verify After Mitigation
 
 Once new preloads exist, confirm in **dom0** that each preloaded disposable lists the same firewall rules as its template:
@@ -779,7 +786,9 @@ qvm-firewall default-dvm list
 for vm in $(qvm-features default-dvm preload-dispvm); do echo "== $vm"; qvm-firewall "$vm" list; done
 ```
 
-**Source fixes (unit-tested, not live-tested):** preloaded disposables — commit 1 of [`p6-qubesd-net-whonix/qubes-core-admin-main.patch`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-main.patch) / [`-r43`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-r43.patch) replaces waiting preloads when the template's firewall rules or tags change and when one of their temporary rules expires ([Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)); `qubes.StartApp` — commit 11/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch) compares the QubesDB entry with `arg.encode()`.
+This check works for a tightened template. It cannot show the temporary-rule case: after a temporary (`expire=`) rule has run out, `qvm-firewall` no longer lists it even while `sys-firewall` still applies it to a disposable that copied it ([`05-MEDIUM`](01-in-qubes-threat-model-qsb/05-MEDIUM-expiring-firewall-rule-survives-qubesd-restart.md), item 4); replace waiting disposables after such a rule ends as well.
+
+**Source fixes (unit-tested; the preloaded-disposable one was also live-tested on stock 4.3.53 (adapted: one `firewall.py` hunk left out, see Advisory 49) in [Trace 41](../traces/41-live-preload-dispvm-p602-firewall-expire-and-tags-pre-and-post.txt)):** preloaded disposables — commit 1 of [`p6-qubesd-net-whonix/qubes-core-admin-main.patch`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-main.patch) / [`-r43`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-r43.patch) replaces waiting preloads when the template's firewall rules or tags change and when one of their temporary rules expires; use it together with the `11319` fix ([Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)); `qubes.StartApp` — commit 11/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch) compares the QubesDB entry with `arg.encode()`.
 
 ---
 
@@ -839,7 +848,7 @@ There is no safe way to test the memory bug on your own vault. Use the version c
 
 **What happens.** A qube in which you once pressed `Ctrl+Shift+C` can answer that request much later and put its own text into the Qubes clipboard. Full explanation: [clipboard advisory](02-outside-threat-model-worth-fixing/04-MEDIUM-gui-daemon-stale-clipboard-injection.md).
 
-**Am I affected?** In **dom0**: `rpm -q qubes-gui-dom0 qubes-gui-daemon`. Version `4.3.18` is the one installed on the tested system. Upstream `4.3.20` (in `current-testing`/`security-testing` since 5 December 2026) contains upstream's own clipboard fixes; a source reading by this audit suggests the late-reply path described here is closed there (every reply now clears the pending request, and empty or oversized replies are checked against newer clipboard activity first), but this lab has **not** re-run its clipboard tests against `4.3.20`. Keep the habits below at least until `4.3.20` or later is installed.
+**Am I affected?** In **dom0**: `rpm -q qubes-gui-dom0 qubes-gui-daemon`. Version `4.3.18` is the one installed on the tested system. Upstream `4.3.20` (in `current-testing`/`security-testing` since 5 December 2026) contains upstream's own clipboard fixes, and the Qubes Security Team published [QSB-127](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-127-2026.txt) ("Global clipboard injection") for this kind of attack, naming `qubes-gui-daemon` 4.3.20 as the fix; a source reading by this audit suggests the late-reply path described here is closed there (every reply now clears the pending request, and empty or oversized replies are checked against newer clipboard activity first), but this lab has **not** re-run its clipboard tests against `4.3.20`. Keep the habits below at least until `4.3.20` or later is installed.
 
 **Workaround.** There is no setting for this. Three habits remove what the attack needs:
 
@@ -993,7 +1002,7 @@ Two notes on spelling:
 
 ## 18. Post-saturation self-checks (December 2026)
 
-**What this section covers.** Checks and workarounds for the six post-saturation advisories ([45](02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md)–[50](02-outside-threat-model-worth-fixing/50-LOW-linux-utils-utf8-unpacker-qrexec-u2f-split-gpg2-and-rpm-oxide.md)). None of these issues is a Qubes Security Bulletin, and none of the workarounds below was tested on a live Qubes system; each subsection says what it rests on. Review record: [post-saturation verification ledger](../verification/verified-patches/post-saturation/README.md).
+**What this section covers.** Checks and workarounds for the six post-saturation advisories ([45](02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md)–[50](02-outside-threat-model-worth-fixing/50-LOW-linux-utils-utf8-unpacker-qrexec-u2f-split-gpg2-and-rpm-oxide.md)). Since 8 December 2026 section 18.2 belongs to [`08-MEDIUM`](01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md), which moved to the threat-model folder. None of these issues has an official Qubes Security Bulletin. Only the workaround in section 18.2 was tested on a live Qubes system (Trace 42, run 5, on stock 4.3.18); none of the others was. Each subsection says what it rests on. Review record: [post-saturation verification ledger](../verification/verified-patches/post-saturation/README.md).
 
 ### 18.1 HVM qubes and the Xen IO-APIC crash
 
@@ -1018,32 +1027,46 @@ qvm-prefs <qube> virt_mode pvh     # then restart the qube
 
 **Verify.** `qvm-prefs <qube> virt_mode` prints `pvh`. For the hypervisor fix itself there is no safe end-user test; check that the installed `xen-hypervisor` version is one that ships the fix (none does yet: the QSB-126 update `4.19.6-7` does not contain patch `0012`).
 
-### 18.2 A qube hiding its window title
+<a id="182-a-qube-hiding-its-window-title"></a>
 
-A compromised qube can make one of its windows grow past the 90% popup size limit inside a window frame (shown live in `dom0`: `92.2%` of the screen, [Trace 39](../traces/39-live-gui-p401-p402-icccm-titlebar-and-workarea.txt)) and, on displays without a top panel at least 24 px tall — for example a secondary monitor, or a bottom or auto-hidden panel — also cover the title bar that shows `[qube-name]` (shown in lab `Xvfb` tests without a panel). In the lab a minimize → hide → show sequence reached the oversized framed popup `5/5` times, with no timing luck needed. The 2-pixel border in the qube's own colour stays visible ([Advisory 47](02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md)).
+### 18.2 A qube hiding its name and three sides of its window frame (`P4-01`)
+
+**What breaks:** A compromised qube can make one of its own windows cover the `[qube-name]` text of its title bar and the coloured frame on its left, right and bottom sides; only a thin band in the qube's colour stays visible at the top of the window. Details: [`08-MEDIUM`](01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md). Shown live and lab-assisted on the default Xfce desktop with `qubes-gui-daemon` 4.3.18 and 4.3.20 ([Trace 42](../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt), 5 of 5 faulty on each stock build). `qubes-gui-daemon` 4.3.20 (the QSB-128 update) does not fix it.
 
 **Am I affected?** (dom0, read-only)
 
 ```bash
 rpm -q qubes-gui-daemon
+qvm-features dom0 gui-default-override-redirect || echo 'global default: not set (popups allowed)'
 for vm in $(qvm-ls --raw-list | grep -vx dom0); do
-  printf '%s: %s\n' "$vm" "$(qvm-features "$vm" gui-override-redirect 2>/dev/null || echo 'allowed (default)')"
+  printf '%s: %s\n' "$vm" "$(qvm-features "$vm" gui-override-redirect 2>/dev/null || echo 'not set (follows the global default)')"
 done
 ```
 
-A qube is exposed unless its line says `disabled`.
+A qube is exposed unless its own line says `disabled`, or its line says "not set" and the global default is `disabled`. Both 4.3.18 and 4.3.20 were affected in the live test; no released `qubes-gui-daemon` has a fix (checked 8 December 2026).
 
-Every released `qubes-gui-daemon` up to and including `4.3.20` has this code path: the re-test on `main` `4d8c2519ec` and `v4.3.20` still reached the bad state in `13/30` and `17/30` attempts ([Advisory 47](02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md)).
-
-**Workaround** (dom0; restart the qube afterwards; its menus and tooltips become normal framed windows):
+**Workaround** (dom0):
 
 ```bash
 qvm-features <qube> gui-override-redirect disabled
+qvm-shutdown --wait <qube> && qvm-start <qube>
 ```
 
-Lab check on the unpatched `qubes-guid` in `Xvfb`: 0 of 30 attempts reached the bad state with this setting; the other attack sequences need popup mode, which this setting never grants.
+It applies from the next start of that qube's GUI daemon. Tested live on stock 4.3.18 only, by running `qvm-start-daemon <qube>` on the running qube: 0 of 5 faulty. A restart of the qube was not tested. The setting makes that qube's menus and tooltips ordinary windows. During that test run the monitor-layout call hung because the qube's GUI agent had been stopped for the test; it was killed by hand after 651 seconds and the run then finished. The recording shows the pause. (Source: [Trace 42](../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt), run 5.)
 
-**Verify.** `qvm-features <qube> gui-override-redirect` prints `disabled`. To undo once a `qubes-gui-daemon` release with the Advisory 47 fix is installed (`4.3.20` does not have it): `qvm-features --unset <qube> gui-override-redirect`.
+To set it for every qube that has no setting of its own: `qvm-features dom0 gui-default-override-redirect disabled`, then restart those qubes. This global form was read from `qvm-start-daemon`'s source (`qubesadmin/tools/qvm_start_daemon.py`: a qube without `gui-override-redirect` uses `gui-default-override-redirect` of its GUI qube, dom0 by default) and was not tested live.
+
+**Verify** (dom0, after the restart):
+
+```bash
+qvm-features <qube> gui-override-redirect          # expected: disabled
+grep override_redirect "/var/run/qubes/guid-conf.$(qvm-prefs <qube> xid)"
+# expected: override_redirect = "disabled";
+```
+
+The second line is what Trace 42 shows for run 5. To undo once a `qubes-gui-daemon` release with the `08-MEDIUM` fix is installed (4.3.20 does not have it): `qvm-features --unset <qube> gui-override-redirect` (and `qvm-features --unset dom0 gui-default-override-redirect` if you set the global default).
+
+Permanent fix: commit 1/2 of [`p4-gui-x11/`](../patches/verified/post-saturation/p4-gui-x11/README.md) — live before/after in Trace 42 (lab-assisted) on 4.3.18 and 4.3.20 builds; code review by two models. It needs a rebuilt `qubes-gui-daemon`.
 
 ### 18.3 Optional emulated devices of HVM qubes
 
@@ -1109,7 +1132,7 @@ Only `table ip6 qubes` and no `table ip6 qbs-filter` means the IPv6-off rules ar
 
 ### 18.6 Preloaded disposables are on by default on new installs
 
-The installer pre-selects disposable preloading on machines with about 15 GB of RAM or more (`preload-dispvm-max` 1, or 2 from 32 GB); this was read from the installer and Salt sources, not from a live dom0. While a disposable is waiting, tightening its template's firewall or tags does not reach it ([Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)).
+The installer pre-selects disposable preloading on machines with about 15 GB of RAM or more (`preload-dispvm-max` 1, or 2 from 32 GB), and in-place upgrades from 4.2 with `qubes-dist-upgrade` turn it on at stage 5 on machines with at least 15000 MiB. Both were read from the installer, Salt and upgrade sources (the upgrade was not run); the lab's first-boot `dom0` journal and the header of [Trace 41](../traces/41-live-preload-dispvm-p602-firewall-expire-and-tags-pre-and-post.txt) show `dom0` with `preload-dispvm-max` 1 and threshold 1500. While a disposable is waiting, tightening its template's firewall or tags does not reach it ([Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)).
 
 **Check** (dom0): `qvm-features dom0 preload-dispvm-max`. **Workaround and verification:** the live-verified procedure in [section 10](#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids).
 

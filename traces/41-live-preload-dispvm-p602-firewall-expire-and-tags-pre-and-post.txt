@@ -1,0 +1,224 @@
+
+=== Trace 41: Live Qubes OS 4.3.2 dom0 preload-dispvm P6-2 (stale firewall, expire, & audiovm-dom0 tag) pre-fix vs post-fix ===
+Date: 2026-12-05T23:52:31Z
+Qubes release 4.3.2 (R4.3)
+6.18.64-1.qubes.fc41.x86_64
+xen-hypervisor-4.19.6-6.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+dom0 preload-dispvm-max=1
+dom0 preload-dispvm-threshold=1500
+default-dvm preload-dispvm-max=(inherits dom0 global preload-dispvm-max=1 when default_dispvm=default-dvm)
+=== Stock SHA256SUMS (pre-test) ===
+f66106528523ce9bda09f9bb30fceb8c4a204209b1773f66b44ffaeb448287f3  /usr/lib/python3.13/site-packages/qubes/firewall.py
+e9a1b8970eb0a5bc7db42653f41a345d5e52d6f896cf18143e9b86b207524a82  /usr/lib/python3.13/site-packages/qubes/ext/audio.py
+fa23a879509022a45dc42c176240feba84ff47f0d04d98136e69a10a665c5315  /usr/lib/python3.13/site-packages/qubes/ext/gui.py
+1d04c19e0394866e4eb64d0c540cb64b1303a87ae1c486c674f784eca4d3857a  /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py
+e4ff148f315f4ed8257c2a2964264ecefec6ab80b7a6b1e2df368856b17ff811  /usr/lib/python3.13/site-packages/qubes/vm/mix/dvmtemplate.py
+
+=== [1. PRE-FIX (stock qubes-core-dom0-4.3.53): Create preload-test-dvm with audiovm='' and preload-dispvm-max=1] ===
+preload-test-dvm audiovm=''
+preload-test-dvm tags: created-by-dom0 guivm-dom0 
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+Waiting for preloaded disposable from preload-test-dvm...
+PRE_FIX_PRELOADED_DISP=disp8953
+PRE_FIX disp8953 audiovm=''
+PRE_FIX disp8953 tags:
+audiovm-dom0
+created-by-dom0
+guivm-dom0
+PRE_FIX_TAG_BUG_CONFIRMED: audiovm-dom0 wrongly stamped onto disp8953 despite audiovm=''
+
+=== [2. PRE-FIX (stock): Tighten preload-test-dvm firewall to 0 drop -> stale preloaded disp STILL LEAKS] ===
+preload-test-dvm firewall list:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+preload-test-dvm preload-dispvm feature after tightening: 'disp8953'
+disp8953 firewall list (STALE):
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+--- [PRE-FIX-TIGHTEN-DROP] running: qvm-run --pass-io --dispvm=preload-test-dvm 'hostname; ping -c 2 -W 1 198.51.100.88 || true' ---
+disp_hostname=disp8953
+PING 198.51.100.88 (198.51.100.88) 56(84) bytes of data.
+
+--- 198.51.100.88 ping statistics ---
+2 packets transmitted, 0 received, 100% packet loss, time 1057ms
+
+--- [PRE-FIX-TIGHTEN-DROP] sys-net tcpdump capture ---
+tcpdump: WARNING: any: That device doesn't support promiscuous mode
+(Promiscuous mode not supported on the "any" device)
+dropped privs to tcpdump
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on any, link-type LINUX_SLL2 (Linux cooked v2), snapshot length 262144 bytes
+23:53:27.624238 vif5.0 In  IP 10.138.18.33 > 198.51.100.88: ICMP echo request, id 59513, seq 1, length 64
+23:53:27.624342 eth0  Out IP 10.0.2.15 > 198.51.100.88: ICMP echo request, id 59513, seq 1, length 64
+23:53:28.680382 vif5.0 In  IP 10.138.18.33 > 198.51.100.88: ICMP echo request, id 59513, seq 2, length 64
+23:53:28.680417 eth0  Out IP 10.0.2.15 > 198.51.100.88: ICMP echo request, id 59513, seq 2, length 64
+
+4 packets captured
+4 packets received by filter
+0 packets dropped by kernel
+
+=== [3. PRE-FIX (stock): Expiring allow rule (0 accept expire=+100, 1 drop) on preloaded disp -> STILL LEAKS after expiry] ===
+preload-test-dvm firewall list (before expiry, exp_ts=1796514919):
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          +99s    -
+1   drop    -     -         -        -               -          -       -
+PRE_FIX_EXP_PRELOADED_DISP=disp5976 (now=1796514869, exp_ts=1796514919)
+disp5976 firewall list (before expiry):
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          +50s    -
+1   drop    -     -         -        -               -          -       -
+Waiting 53s for expire rule to lapse...
+After expiry (now=1796514922 > exp_ts=1796514919):
+preload-test-dvm firewall list:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+preload-test-dvm preload-dispvm feature after expiry: 'disp5976'
+--- [PRE-FIX-EXPIRED-RULE] running: qvm-run --pass-io --dispvm=preload-test-dvm 'hostname; ping -c 2 -W 1 198.51.100.88 || true' ---
+disp_hostname=disp5976
+PING 198.51.100.88 (198.51.100.88) 56(84) bytes of data.
+
+--- 198.51.100.88 ping statistics ---
+2 packets transmitted, 0 received, 100% packet loss, time 1034ms
+
+--- [PRE-FIX-EXPIRED-RULE] sys-net tcpdump capture ---
+tcpdump: WARNING: any: That device doesn't support promiscuous mode
+(Promiscuous mode not supported on the "any" device)
+dropped privs to tcpdump
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on any, link-type LINUX_SLL2 (Linux cooked v2), snapshot length 262144 bytes
+23:55:26.029787 vif5.0 In  IP 10.138.18.33 > 198.51.100.88: ICMP echo request, id 20897, seq 1, length 64
+23:55:26.029829 eth0  Out IP 10.0.2.15 > 198.51.100.88: ICMP echo request, id 20897, seq 1, length 64
+23:55:27.067674 vif5.0 In  IP 10.138.18.33 > 198.51.100.88: ICMP echo request, id 20897, seq 2, length 64
+23:55:27.067720 eth0  Out IP 10.0.2.15 > 198.51.100.88: ICMP echo request, id 20897, seq 2, length 64
+
+4 packets captured
+4 packets received by filter
+0 packets dropped by kernel
+
+=== [4. Applying P6-2 patch (Commit 1 of qubes-core-admin-r43.patch) + systemctl restart qubesd] ===
+=== Patched SHA256SUMS ===
+b8d0da0f3366a7eedbc832f60bfc5f1daeeba0eb2e78b3dfe95cf8c64c1fee42  /usr/lib/python3.13/site-packages/qubes/firewall.py
+1232db1ab620d0cc6aa62c5cdd22745d0b53cdd167f8a8ffa77a58a07d8efaa9  /usr/lib/python3.13/site-packages/qubes/ext/audio.py
+80a342ad2aa527aa43dcaf7d6a2e5646a704fd34a077e8ea9ceacf8827cd6cfd  /usr/lib/python3.13/site-packages/qubes/ext/gui.py
+6ee6ace73ddaa3dc0b57ea68da3761067358953c9ba699528422628e34bf7358  /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py
+00399c7dfac6a413d22c72b04ef75da13d71204b47930a0a2b3afd8209bc19ab  /usr/lib/python3.13/site-packages/qubes/vm/mix/dvmtemplate.py
+qubesd status after patch: active
+
+=== [5. POST-FIX (P6-2): Fresh preload dispYYYY has ZERO wrong audiovm-dom0 tag] ===
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+POST_FIX_PRELOADED_DISP=disp3646
+POST_FIX disp3646 audiovm=''
+POST_FIX disp3646 tags:
+created-by-dom0
+guivm-dom0
+POST_FIX_TAG_PASS: audiovm-dom0 is ABSENT (0 wrong audio tag)
+
+=== [6. POST-FIX (P6-2): Tighten preload-test-dvm firewall to 0 drop -> immediate invalidation & ZERO leak] ===
+preload-test-dvm firewall list:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+preload-test-dvm preload-dispvm feature immediately after tightening: ''
+DISP_POST_STATE=invalidated_and_removed
+--- [POST-FIX-TIGHTEN-DROP] running: qvm-run --pass-io --dispvm=preload-test-dvm 'hostname; ping -c 2 -W 1 198.51.100.88 || true' ---
+disp_hostname=disp9800
+PING 198.51.100.88 (198.51.100.88) 56(84) bytes of data.
+From 10.138.18.33 icmp_seq=1 Packet filtered
+From 10.138.18.33 icmp_seq=2 Packet filtered
+
+--- 198.51.100.88 ping statistics ---
+2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 1003ms
+
+--- [POST-FIX-TIGHTEN-DROP] sys-net tcpdump capture ---
+tcpdump: WARNING: any: That device doesn't support promiscuous mode
+(Promiscuous mode not supported on the "any" device)
+dropped privs to tcpdump
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on any, link-type LINUX_SLL2 (Linux cooked v2), snapshot length 262144 bytes
+
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+=== [7. POST-FIX (P6-2): Expiring allow rule (0 accept expire=+100, 1 drop) on preloaded disp -> auto-invalidated on expiry & ZERO leak] ===
+preload-test-dvm firewall list (before expiry, exp_ts=1796515145):
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          +99s    -
+1   drop    -     -         -        -               -          -       -
+POST_FIX_EXP_PRELOADED_DISP=disp8720 (now=1796515094, exp_ts=1796515145)
+disp8720 firewall list (before expiry):
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          +50s    -
+1   drop    -     -         -        -               -          -       -
+Waiting 54s for expire rule to lapse...
+After expiry (now=1796515148 > exp_ts=1796515145):
+preload-test-dvm firewall list:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+preload-test-dvm preload-dispvm feature after expiry: ''
+DISP_POST_EXP_STATE=invalidated_and_removed
+--- [POST-FIX-EXPIRED-PRELOAD] running: qvm-run --pass-io --dispvm=preload-test-dvm 'hostname; ping -c 2 -W 1 198.51.100.88 || true' ---
+disp_hostname=disp583
+PING 198.51.100.88 (198.51.100.88) 56(84) bytes of data.
+From 10.138.18.33 icmp_seq=1 Packet filtered
+From 10.138.18.33 icmp_seq=2 Packet filtered
+
+--- 198.51.100.88 ping statistics ---
+2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 1004ms
+
+--- [POST-FIX-EXPIRED-PRELOAD] sys-net tcpdump capture ---
+tcpdump: WARNING: any: That device doesn't support promiscuous mode
+(Promiscuous mode not supported on the "any" device)
+dropped privs to tcpdump
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on any, link-type LINUX_SLL2 (Linux cooked v2), snapshot length 262144 bytes
+
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+=== [8. POST-FIX (P6-2): Short expire=+5 allow rule (0 accept expire=+5, 1 drop), wait 7s -> ZERO leak] ===
+preload-test-dvm firewall list (right after adding expire=+5):
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          +4s     -
+1   drop    -     -         -        -               -          -       -
+preload-test-dvm firewall list (after waiting 7s):
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+--- [POST-FIX-SHORT-EXPIRE-5S] running: qvm-run --pass-io --dispvm=preload-test-dvm 'hostname; ping -c 2 -W 1 198.51.100.88 || true' ---
+disp_hostname=disp990
+PING 198.51.100.88 (198.51.100.88) 56(84) bytes of data.
+From 10.138.18.33 icmp_seq=1 Packet filtered
+From 10.138.18.33 icmp_seq=2 Packet filtered
+
+--- 198.51.100.88 ping statistics ---
+2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 1003ms
+
+--- [POST-FIX-SHORT-EXPIRE-5S] sys-net tcpdump capture ---
+tcpdump: WARNING: any: That device doesn't support promiscuous mode
+(Promiscuous mode not supported on the "any" device)
+dropped privs to tcpdump
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on any, link-type LINUX_SLL2 (Linux cooked v2), snapshot length 262144 bytes
+
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+=== [9. Cleanup & byte-for-byte stock dom0 file restoration verification] ===
+qubesd status after restore: active
+/usr/lib/python3.13/site-packages/qubes/firewall.py: OK
+/usr/lib/python3.13/site-packages/qubes/ext/audio.py: OK
+/usr/lib/python3.13/site-packages/qubes/ext/gui.py: OK
+/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py: OK
+/usr/lib/python3.13/site-packages/qubes/vm/mix/dvmtemplate.py: OK
+f66106528523ce9bda09f9bb30fceb8c4a204209b1773f66b44ffaeb448287f3  /usr/lib/python3.13/site-packages/qubes/firewall.py
+e9a1b8970eb0a5bc7db42653f41a345d5e52d6f896cf18143e9b86b207524a82  /usr/lib/python3.13/site-packages/qubes/ext/audio.py
+fa23a879509022a45dc42c176240feba84ff47f0d04d98136e69a10a665c5315  /usr/lib/python3.13/site-packages/qubes/ext/gui.py
+1d04c19e0394866e4eb64d0c540cb64b1303a87ae1c486c674f784eca4d3857a  /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py
+e4ff148f315f4ed8257c2a2964264ecefec6ab80b7a6b1e2df368856b17ff811  /usr/lib/python3.13/site-packages/qubes/vm/mix/dvmtemplate.py
+CLEANUP_OK: preload-test-dvm removed, qubesd active, all 5 stock dom0 Python files match original SHA256 byte-for-byte
+

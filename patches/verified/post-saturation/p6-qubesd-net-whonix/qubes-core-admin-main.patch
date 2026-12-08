@@ -1,4 +1,4 @@
-From 6c9b8febe7c53d8aea9aff807db72c24675ab0ed Mon Sep 17 00:00:00 2001
+From a831cb0962a8eaa7a409f2cefb571e27b348c58c Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Sat, 5 Dec 2026 00:02:00 +0000
 Subject: [PATCH 1/4] dispvm, gui, audio, firewall: invalidate outdated
@@ -70,10 +70,10 @@ index 0b124a76..d4655846 100644
 +                vm, event, name="guivm", newvalue=getattr(vm, "guivm", None)
 +            )
 diff --git a/qubes/firewall.py b/qubes/firewall.py
-index 7678c3c4..6863ce55 100644
+index 18debe64..53977193 100644
 --- a/qubes/firewall.py
 +++ b/qubes/firewall.py
-@@ -448,6 +448,7 @@ class Firewall:
+@@ -450,6 +450,7 @@ class Firewall:
          self.vm = vm
          #: firewall rules
          self.rules = []
@@ -81,7 +81,7 @@ index 7678c3c4..6863ce55 100644
  
          if load:
              self.load()
-@@ -464,6 +465,7 @@ class Firewall:
+@@ -466,6 +467,7 @@ class Firewall:
  
      def load_defaults(self):
          """Load default firewall settings"""
@@ -89,7 +89,7 @@ index 7678c3c4..6863ce55 100644
          self.rules = [Rule(None, action="accept")]
  
      def _on_expire_timer(self):
-@@ -477,18 +479,28 @@ class Firewall:
+@@ -479,14 +481,24 @@ class Firewall:
                  firewall_conf
              ):
                  self.load()
@@ -97,9 +97,7 @@ index 7678c3c4..6863ce55 100644
 +                    r.expire and r.expire.expired for r in self.rules
 +                )
                  self.rules = [
-                     r
-                     for r in self.rules
-                     if not (r.expire and r.expire.expired)
+                     r for r in self.rules if not (r.expire and r.expire.expired)
                  ]
                  self.save()
 +                if had_expired:
@@ -109,16 +107,14 @@ index 7678c3c4..6863ce55 100644
 +                    r.expire and r.expire.expired for r in self.rules
 +                )
                  self.rules = [
-                     r
-                     for r in self.rules
-                     if not (r.expire and r.expire.expired)
+                     r for r in self.rules if not (r.expire and r.expire.expired)
                  ]
 +                if had_expired:
 +                    self._had_expired_rule = True
                  self.vm.fire_event("firewall-changed")
                  self._schedule_expire()
          except Exception as err:  # pylint: disable=broad-except
-@@ -546,6 +558,7 @@ class Firewall:
+@@ -541,6 +553,7 @@ class Firewall:
              new_rule = Rule(action="drop")
              new_rule.clone_properties(rule)
              rules.append(new_rule)
@@ -126,7 +122,7 @@ index 7678c3c4..6863ce55 100644
          self.rules = rules
          self._schedule_expire()
  
-@@ -582,9 +595,12 @@ class Firewall:
+@@ -577,9 +590,12 @@ class Firewall:
          if not os.path.exists(self.vm.dir_path):
              return
          self.load()
@@ -140,10 +136,10 @@ index 7678c3c4..6863ce55 100644
      def save(self):
          """Save firewall rules to a file"""
 diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
-index 2bb47806..3d25a17f 100644
+index 977d72f7..8c0d54cc 100644
 --- a/qubes/vm/dispvm.py
 +++ b/qubes/vm/dispvm.py
-@@ -331,6 +331,8 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+@@ -332,6 +332,8 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
          assert isinstance(self, qubes.vm.BaseVM)
          self.volume_config = copy.deepcopy(self.default_volume_config)
          template = kwargs.get("template", None)
@@ -152,7 +148,7 @@ index 2bb47806..3d25a17f 100644
          self.preload_complete = asyncio.Event()
          self.preload_requested_event = asyncio.Event()
  
-@@ -419,6 +421,7 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+@@ -420,6 +422,7 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
                  ]
              )
              self.tags.update(template.tags)
@@ -160,7 +156,7 @@ index 2bb47806..3d25a17f 100644
  
      def _set_ephemeral_storage_config(self, app, template) -> None:
          """
-@@ -593,6 +596,30 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+@@ -594,6 +597,30 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
                  differed["volumes_outdated"] = [vol_name]
                  return differed
  
@@ -191,7 +187,7 @@ index 2bb47806..3d25a17f 100644
          appvm_props = appvm.property_dict()
          props = self.property_dict()
          differed_props = [
-@@ -601,10 +628,9 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+@@ -602,10 +629,9 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
              if k not in PRELOAD_OUTDATED_IGNORED_PROPERTIES
              and getattr(self, k, None) != getattr(appvm, k, None)
          ]
@@ -204,7 +200,7 @@ index 2bb47806..3d25a17f 100644
          return differed
  
      @qubes.events.handler("domain-load")
-@@ -614,6 +640,9 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+@@ -615,6 +641,9 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
          """
          # pylint: disable=unused-argument
          qubes.vm.appvm.domain_loaded(self)
@@ -214,7 +210,7 @@ index 2bb47806..3d25a17f 100644
  
      @qubes.events.handler("domain-create-on-disk")
      def on_domain_create_on_disk(self, event, **kwargs) -> None:
-@@ -1045,6 +1074,8 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+@@ -1048,6 +1077,8 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
          preload_dispvm.append(self.name)
          appvm.features["preload-dispvm"] = " ".join(preload_dispvm or [])
          self.features["internal"] = True
@@ -251,7 +247,7 @@ index 523c6a5c..5cea47e2 100644
 2.43.0
 
 
-From a7a80b215236c0a778cc913fed4ba28dc7b32ef5 Mon Sep 17 00:00:00 2001
+From 853abdbc3fb1cb1f055adbb9e88829a7aa9582e0 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Sat, 5 Dec 2026 00:02:00 +0000
 Subject: [PATCH 2/4] vm/qubesvm: clean up QubesVM.start() on CancelledError
@@ -275,14 +271,14 @@ shutdown(), or _domain_stopped_coro()):
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qubes/vm/qubesvm.py | 366 ++++++++++++++++++++++++--------------------
- 1 file changed, 197 insertions(+), 169 deletions(-)
+ qubes/vm/qubesvm.py | 370 ++++++++++++++++++++++++--------------------
+ 1 file changed, 199 insertions(+), 171 deletions(-)
 
 diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
-index 657f19f7..53859769 100644
+index 3e09a8b0..4d5f2844 100644
 --- a/qubes/vm/qubesvm.py
 +++ b/qubes/vm/qubesvm.py
-@@ -1471,7 +1471,10 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+@@ -1469,7 +1469,10 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
                      raise
  
      async def cancel_start(self) -> bool:
@@ -294,7 +290,7 @@ index 657f19f7..53859769 100644
              return False
          if not self.startup_lock.locked():
              return False
-@@ -1485,10 +1488,42 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+@@ -1483,13 +1486,45 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
              pass
          return True
  
@@ -307,10 +303,12 @@ index 657f19f7..53859769 100644
 +            else type(exc).__name__
 +        )
 +        self.log.error("Start failed: %s", reason)
+         # event values must be ASCII; libvirt errors may be translated
+-        reason = str(exc).encode("ascii", "backslashreplace").decode("ascii")
++        reason = reason.encode("ascii", "backslashreplace").decode("ascii")
          # let anyone receiving domain-pre-start know that startup failed
--        await self.fire_event_async("domain-start-failed", reason=str(exc))
-+        await self.fire_event_async("domain-start-failed", reason=reason)
-+
+         await self.fire_event_async("domain-start-failed", reason=reason)
+ 
 +    async def _abort_spawn(
 +        self, exc: BaseException, domain_created: bool
 +    ) -> None:
@@ -337,10 +335,11 @@ index 657f19f7..53859769 100644
 +                await qubes.utils.async_shield(self.kill())
 +            except qubes.exc.QubesVMNotStartedError:
 +                self._power_state = "Halted"
- 
++
      async def start(
          self, start_guid=True, notify_function=None, mem_required=None
-@@ -1502,195 +1537,182 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+     ):
+@@ -1502,197 +1537,184 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
  
          async with self.startup_lock:
              self.startup_task = asyncio.current_task()
@@ -523,7 +522,9 @@ index 657f19f7..53859769 100644
 -                    self.libvirt_domain.createWithFlags(
 -                        libvirt.VIR_DOMAIN_START_PAUSED,
 -                    )
--                self.create_xs_entries()
+-                    # before the wait, or vm-stats can see the qube without
+-                    # them; self.xid is only valid once STARTED is handled
+-                    self.create_xs_entries(self.libvirt_domain.ID())
 +            self._update_libvirt_domain()
  
 -                # the above allocates xid, lets announce that
@@ -556,7 +557,9 @@ index 657f19f7..53859769 100644
 -                await qubes.utils.async_shield(
 -                    self.notify_failed_startup(exc=exc)
 +                domain_created = True
-+            self.create_xs_entries()
++                # before the wait, or vm-stats can see the qube without
++                # them; self.xid is only valid once STARTED is handled
++                self.create_xs_entries(self.libvirt_domain.ID())
 +
 +            # the above allocates xid, lets announce that
 +            self.log.info("Received qid '%s' and xid '%s'", self.qid, self.xid)
@@ -680,7 +683,7 @@ index 657f19f7..53859769 100644
          return self
  
      @asynccontextmanager
-@@ -1708,9 +1730,13 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+@@ -1710,9 +1732,13 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
                  asyncio.get_running_loop().create_future()
              )
          waiter = self._lifecycle_waiter[event]
@@ -697,7 +700,7 @@ index 657f19f7..53859769 100644
  
      def end_lifecycle_waiter(
          self, event: LibvirtEvents, exc: BaseException | None = None
-@@ -1718,11 +1744,13 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+@@ -1720,11 +1746,13 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
          """
          Set power state waiter's result.
          """
@@ -720,7 +723,7 @@ index 657f19f7..53859769 100644
 2.43.0
 
 
-From cd077c464b77609f058dc9d578815edfd4fe38b3 Mon Sep 17 00:00:00 2001
+From 35c607e57fb687724577b8b8d24fd8a4a73b3125 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Sat, 5 Dec 2026 00:02:00 +0000
 Subject: [PATCH 3/4] api/admin: re-check domain existence under startup_lock
@@ -738,7 +741,7 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  1 file changed, 2 insertions(+)
 
 diff --git a/qubes/api/admin.py b/qubes/api/admin.py
-index 2a5043f3..c897824a 100644
+index b488b4d8..19ad7c26 100644
 --- a/qubes/api/admin.py
 +++ b/qubes/api/admin.py
 @@ -1802,6 +1802,8 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
@@ -754,7 +757,7 @@ index 2a5043f3..c897824a 100644
 2.43.0
 
 
-From 05e42f75161065ac0c56fcf4f4bcc4f2d5cc7d73 Mon Sep 17 00:00:00 2001
+From 4989c899a2f9e15da67ac1104dfa6da5cb386687 Mon Sep 17 00:00:00 2001
 From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 Date: Sat, 5 Dec 2026 00:02:00 +0000
 Subject: [PATCH 4/4] api/internal: serialize ImportEnd commit under

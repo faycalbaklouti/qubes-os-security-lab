@@ -1,7 +1,7 @@
-From b891c990817dad6c3001f1f1492ba6a175dd5af4 Mon Sep 17 00:00:00 2001
+From a95ea75e1f7a6c466a57c917ef47537f256ade1c Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 20:10:47 +0000
-Subject: [PATCH 1/2] daemon: reject an OK reply that carries data
+Subject: [PATCH 1/4] daemon: reject an OK reply that carries data
 
 handle_vchan_data() accepted a QDB_RESP_OK header with a non-zero data_len
 without reading the data, so those bytes were then parsed as the next
@@ -17,9 +17,9 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  daemon/db-cmds.c                  |   4 +
  tests/regression/.gitignore       |   1 +
- tests/regression/Makefile         |  38 +++++++
+ tests/regression/Makefile         |  35 ++++++
  tests/regression/qdb-regression.c | 183 ++++++++++++++++++++++++++++++
- 4 files changed, 226 insertions(+)
+ 4 files changed, 223 insertions(+)
  create mode 100644 tests/regression/.gitignore
  create mode 100644 tests/regression/Makefile
  create mode 100644 tests/regression/qdb-regression.c
@@ -48,10 +48,10 @@ index 0000000..0e29c16
 +qdb-regression
 diff --git a/tests/regression/Makefile b/tests/regression/Makefile
 new file mode 100644
-index 0000000..e77bb61
+index 0000000..a183f81
 --- /dev/null
 +++ b/tests/regression/Makefile
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,35 @@
 +# Deterministic regression tests for qubesdb-daemon message handling.
 +# Built with AddressSanitizer and UndefinedBehaviorSanitizer; each test case
 +# runs in its own process so one crash cannot mask the others.
@@ -59,9 +59,6 @@ index 0000000..e77bb61
 +SANITIZE ?= -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 +CFLAGS += -g -O1 -Wall -Wextra -Werror $(SANITIZE)
 +CFLAGS += -I. -I../../include -I../../daemon -I../../fuzz
-+# db-cmds.c has sign-compare and unused-parameter warnings that predate these
-+# tests; they are still printed, but do not fail the build.
-+CMDS_CFLAGS := -Wno-error=sign-compare -Wno-error=unused-parameter
 +LDFLAGS += $(SANITIZE)
 +HDRS := ../../include/qubesdb.h ../../daemon/qubesdb_internal.h ../../daemon/buffer.h
 +OBJS := qdb-regression.o db-cmds.o db-core.o buffer.o
@@ -75,7 +72,7 @@ index 0000000..e77bb61
 +	$(CC) $(CFLAGS) -c -o $@ $<
 +
 +db-cmds.o: ../../daemon/db-cmds.c $(HDRS) Makefile
-+	$(CC) $(CFLAGS) $(CMDS_CFLAGS) -c -o $@ $<
++	$(CC) $(CFLAGS) -c -o $@ $<
 +
 +db-core.o: ../../daemon/db-core.c $(HDRS) Makefile
 +	$(CC) $(CFLAGS) -c -o $@ $<
@@ -283,10 +280,10 @@ index 0000000..a44f09d
 2.43.0
 
 
-From bb128f3d3024a39271c4b00ff8854e3598db2991 Mon Sep 17 00:00:00 2001
+From c2d5cc01a8538f5a6692cce7cdf58bfcf710115d Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 20:11:06 +0000
-Subject: [PATCH 2/2] daemon: reject RM with an empty path
+Subject: [PATCH 2/4] daemon: reject RM with an empty path
 
 An empty path passes verify_path(), and qubesdb_remove() then read
 path[-1]. Return 0 from qubesdb_remove() for an empty path, and answer an
@@ -436,6 +433,289 @@ index a44f09d..cb3d6b7 100644
 +    { "core remove of an empty path reads nothing before it", test_rm_core_empty_path },
 +    { "RM with an empty path returns an error", test_rm_empty_path_rejected },
 +    { "RM of a key and of a directory still works", test_rm_valid_paths_still_work },
+ };
+ 
+ int main(void) {
+-- 
+2.43.0
+
+
+From b81e1f5377db0f1a21e4ef88ba12d5a7accb6020 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:11:28 +0000
+Subject: [PATCH 3/4] daemon: keep the old value when the new one cannot be
+ allocated
+
+qubesdb_write() freed the old value before allocating the new one, and
+when malloc() failed it copied into the NULL pointer. Allocate and copy
+the new value first; on failure return an error and leave the database
+unchanged.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ daemon/db-core.c                  | 26 +++++++++++-------
+ tests/regression/Makefile         |  2 +-
+ tests/regression/qdb-regression.c | 45 +++++++++++++++++++++++++++++++
+ 3 files changed, 62 insertions(+), 11 deletions(-)
+
+diff --git a/daemon/db-core.c b/daemon/db-core.c
+index ead27e6..032a0ca 100644
+--- a/daemon/db-core.c
++++ b/daemon/db-core.c
+@@ -131,25 +131,31 @@ struct qubesdb_entry *qubesdb_insert(struct qubesdb *db, char *path) {
+ 
+ int qubesdb_write(struct qubesdb *db, char *path, char *data, int data_len) {
+     struct qubesdb_entry *db_entry;
++    char *new_value;
++
++    /* prepare the new value first, so a failure leaves the DB unchanged */
++    if (data_len) {
++        new_value = malloc(data_len);
++        if (new_value)
++            memcpy(new_value, data, data_len);
++    } else {
++        new_value = strdup("");
++    }
++    if (!new_value) {
++        fputs("malloc(3) failed\n", stderr);
++        return 0;
++    }
+ 
+     db_entry = qubesdb_insert(db, path);
+     if (!db_entry) {
++        free(new_value);
+         return 0;
+     }
+     if (db_entry->value) {
+         buffer_secure_zero(db_entry->value, db_entry->value_len);
+         free(db_entry->value);
+     }
+-    if (data_len) {
+-        db_entry->value = malloc(data_len);
+-        memcpy(db_entry->value, data, data_len);
+-    } else {
+-        db_entry->value = strdup("");
+-    }
+-    if (!db_entry->value) {
+-        fputs("malloc(3) failed\n", stderr);
+-        _exit(1);
+-    }
++    db_entry->value = new_value;
+     db_entry->value_len = data_len;
+     return 1;
+ }
+diff --git a/tests/regression/Makefile b/tests/regression/Makefile
+index a183f81..ef1bc2b 100644
+--- a/tests/regression/Makefile
++++ b/tests/regression/Makefile
+@@ -5,7 +5,7 @@ CC ?= gcc
+ SANITIZE ?= -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+ CFLAGS += -g -O1 -Wall -Wextra -Werror $(SANITIZE)
+ CFLAGS += -I. -I../../include -I../../daemon -I../../fuzz
+-LDFLAGS += $(SANITIZE)
++LDFLAGS += $(SANITIZE) -Wl,--wrap=malloc
+ HDRS := ../../include/qubesdb.h ../../daemon/qubesdb_internal.h ../../daemon/buffer.h
+ OBJS := qdb-regression.o db-cmds.o db-core.o buffer.o
+ 
+diff --git a/tests/regression/qdb-regression.c b/tests/regression/qdb-regression.c
+index cb3d6b7..63d194a 100644
+--- a/tests/regression/qdb-regression.c
++++ b/tests/regression/qdb-regression.c
+@@ -25,6 +25,19 @@
+     } \
+ } while (0)
+ 
++/* ---- malloc failure injection (linked with -Wl,--wrap=malloc) ---- */
++void *__real_malloc(size_t size);
++void *__wrap_malloc(size_t size);
++static int fail_malloc;
++
++void *__wrap_malloc(size_t size) {
++    if (fail_malloc) {
++        errno = ENOMEM;
++        return NULL;
++    }
++    return __real_malloc(size);
++}
++
+ /* ---- scripted vchan: inbound bytes come from vchan_in ---- */
+ static char vchan_in[8192];
+ static size_t vchan_in_len, vchan_in_off;
+@@ -217,6 +230,36 @@ static void test_rm_valid_paths_still_work(void) {
+     fixture_fini(&f);
+ }
+ 
++/* ---- storing a value when memory runs out ---- */
++static void test_write_oom_keeps_old_value(void) {
++    struct fixture f;
++    int ret;
++
++    fixture_init(&f);
++    CHECK(client_write(&f, "/k", "old"));
++    fail_malloc = 1;
++    ret = client_send(&f, QDB_CMD_WRITE, "/k", "newvalue", 8);
++    fail_malloc = 0;
++    CHECK(ret == 0);                    /* a failed write drops the client */
++    CHECK(read_response(&f).type == QDB_RESP_ERROR);
++    CHECK(db_has(&f, "/k", "old"));
++    fixture_fini(&f);
++}
++
++static void test_write_oom_creates_no_entry(void) {
++    struct fixture f;
++    int ret;
++
++    fixture_init(&f);
++    fail_malloc = 1;
++    ret = client_send(&f, QDB_CMD_WRITE, "/n", "value", 5);
++    fail_malloc = 0;
++    CHECK(ret == 0);
++    CHECK(read_response(&f).type == QDB_RESP_ERROR);
++    CHECK(!db_has(&f, "/n", NULL));
++    fixture_fini(&f);
++}
++
+ struct test_case {
+     const char *name;
+     void (*fn)(void);
+@@ -228,6 +271,8 @@ static const struct test_case tests[] = {
+     { "core remove of an empty path reads nothing before it", test_rm_core_empty_path },
+     { "RM with an empty path returns an error", test_rm_empty_path_rejected },
+     { "RM of a key and of a directory still works", test_rm_valid_paths_still_work },
++    { "replacing a value under OOM keeps the old value", test_write_oom_keeps_old_value },
++    { "a new key under OOM is not created", test_write_oom_creates_no_entry },
+ };
+ 
+ int main(void) {
+-- 
+2.43.0
+
+
+From 09df6124b520f8acd02c768d08fb75f2997ddb11 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 20:11:45 +0000
+Subject: [PATCH 4/4] daemon: reject WATCH and UNWATCH requests that carry data
+
+WATCH and UNWATCH have no data field, but a request with a non-zero
+data_len was handled and its data left unread, to be parsed as the next
+request header. Discard the data and answer with QDB_RESP_ERROR, as is
+done for other requests that must not carry data.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ daemon/db-cmds.c                  | 10 ++++++
+ tests/regression/qdb-regression.c | 59 +++++++++++++++++++++++++++++++
+ 2 files changed, 69 insertions(+)
+
+diff --git a/daemon/db-cmds.c b/daemon/db-cmds.c
+index fd05544..2e78450 100644
+--- a/daemon/db-cmds.c
++++ b/daemon/db-cmds.c
+@@ -865,6 +865,11 @@ int handle_client_data(struct db_daemon_data *d, struct client *client,
+             break;
+ 
+         case QDB_CMD_WATCH:
++            if (hdr.data_len > 0) {
++                fprintf(stderr, "CMD_WATCH shouldn't have data field\n");
++                /* recovery path */
++                return discard_data_and_send_error(d, client, &hdr);
++            }
+             ret = qubesdb_add_watch(d->db, hdr.path, client);
+             hdr.type = ret ? QDB_RESP_OK : QDB_RESP_ERROR;
+             hdr.data_len = 0;
+@@ -873,6 +878,11 @@ int handle_client_data(struct db_daemon_data *d, struct client *client,
+             break;
+ 
+         case QDB_CMD_UNWATCH:
++            if (hdr.data_len > 0) {
++                fprintf(stderr, "CMD_UNWATCH shouldn't have data field\n");
++                /* recovery path */
++                return discard_data_and_send_error(d, client, &hdr);
++            }
+             ret = qubesdb_remove_watch(d->db, hdr.path, client);
+             hdr.type = ret ? QDB_RESP_OK : QDB_RESP_ERROR_NOENT;
+             hdr.data_len = 0;
+diff --git a/tests/regression/qdb-regression.c b/tests/regression/qdb-regression.c
+index 63d194a..969ef9c 100644
+--- a/tests/regression/qdb-regression.c
++++ b/tests/regression/qdb-regression.c
+@@ -169,6 +169,25 @@ static int db_has(struct fixture *f, const char *path, const char *value) {
+     return e->value_len == (int)strlen(value) && memcmp(e->value, value, e->value_len) == 0;
+ }
+ 
++/* Bytes the client sent that the daemon has not consumed. */
++static int unread_client_bytes(struct fixture *f) {
++    char buf[64];
++    ssize_t got = recv(f->client.fd, buf, sizeof(buf), MSG_DONTWAIT | MSG_PEEK);
++    if (got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
++        return 0;
++    CHECK(got >= 0);
++    return (int)got;
++}
++
++static int count_watches(struct fixture *f) {
++    int n = 0;
++    struct qubesdb_watch *w;
++
++    for (w = f->d.db->watches; w; w = w->next)
++        n++;
++    return n;
++}
++
+ /* ---- an OK reply on vchan must not carry data ---- */
+ static void test_vchan_ok_with_data_fatal(void) {
+     struct fixture f;
+@@ -260,6 +279,43 @@ static void test_write_oom_creates_no_entry(void) {
+     fixture_fini(&f);
+ }
+ 
++/* ---- WATCH and UNWATCH must not carry data ---- */
++static void test_watch_with_data_rejected(void) {
++    struct fixture f;
++
++    fixture_init(&f);
++    CHECK(client_send(&f, QDB_CMD_WATCH, "/w", "abcd", 4) == 1);
++    CHECK(read_response(&f).type == QDB_RESP_ERROR);
++    CHECK(count_watches(&f) == 0);
++    CHECK(unread_client_bytes(&f) == 0);
++    fixture_fini(&f);
++}
++
++static void test_unwatch_with_data_rejected(void) {
++    struct fixture f;
++
++    fixture_init(&f);
++    CHECK(qubesdb_add_watch(f.d.db, "/w", &f.client));
++    CHECK(client_send(&f, QDB_CMD_UNWATCH, "/w", "abcd", 4) == 1);
++    CHECK(read_response(&f).type == QDB_RESP_ERROR);
++    CHECK(count_watches(&f) == 1);
++    CHECK(unread_client_bytes(&f) == 0);
++    fixture_fini(&f);
++}
++
++static void test_watch_unwatch_without_data_accepted(void) {
++    struct fixture f;
++
++    fixture_init(&f);
++    CHECK(client_send(&f, QDB_CMD_WATCH, "/w", NULL, 0) == 1);
++    CHECK(read_response(&f).type == QDB_RESP_OK);
++    CHECK(count_watches(&f) == 1);
++    CHECK(client_send(&f, QDB_CMD_UNWATCH, "/w", NULL, 0) == 1);
++    CHECK(read_response(&f).type == QDB_RESP_OK);
++    CHECK(count_watches(&f) == 0);
++    fixture_fini(&f);
++}
++
+ struct test_case {
+     const char *name;
+     void (*fn)(void);
+@@ -273,6 +329,9 @@ static const struct test_case tests[] = {
+     { "RM of a key and of a directory still works", test_rm_valid_paths_still_work },
+     { "replacing a value under OOM keeps the old value", test_write_oom_keeps_old_value },
+     { "a new key under OOM is not created", test_write_oom_creates_no_entry },
++    { "WATCH with data is rejected and the data drained", test_watch_with_data_rejected },
++    { "UNWATCH with data is rejected and the data drained", test_unwatch_with_data_rejected },
++    { "WATCH and UNWATCH without data are accepted", test_watch_unwatch_without_data_accepted },
  };
  
  int main(void) {

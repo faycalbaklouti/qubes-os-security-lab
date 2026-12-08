@@ -1,39 +1,46 @@
-From c941e1fbfaa87d00bd8cb4773f7f698b91e521f5 Mon Sep 17 00:00:00 2001
+From 287e31ba9efb573ef508ed796b9743a32a6d0e29 Mon Sep 17 00:00:00 2001
 From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
 Date: Sat, 5 Dec 2026 00:49:53 +0000
 Subject: [PATCH 17/18] hw/xen, system/physmem: bound ioreq rep count, avoid
  buffered-ioreq livelock, fix mapcache search & invalid ram_addr
 
-Backport five upstream QEMU Xen/physmem fixes to QEMU 9.0.2:
+Backport six upstream QEMU Xen/physmem fixes to QEMU 9.0.2:
 - bc1237db3472 (GitLab #3756): reject size==0 and rep count > 4096 in
-  cpu_ioreq_pio() and cpu_ioreq_move() to prevent 2^32-iteration vCPU spin.
+  cpu_ioreq_pio() and cpu_ioreq_move() as defense-in-depth hardening
+  against a corrupted ioreq (Xen 4.19 already clips guest rep batches to
+  4096 in hvmemul_virtual_to_linear() and hvmemul_linear_to_phys(), before
+  the rep handlers send the request).
 - 410b4d560dfa: cap handle_buffered_iopage() per dispatch to one page of
   slots and reschedule via immediate timer to prevent guest buffered-ioreq
   livelock of the QEMU main loop.
 - a4b20f737cda: keep walking bucket chains in xen_map_cache_unlocked()
   rather than stopping at the first unlocked entry, avoiding duplicate
   mappings and entry->lock underflow.
-- 596ccccdbfa1: bail out of qemu_ram_block_from_host() when
-  xen_ram_addr_from_mapcache() returns RAM_ADDR_INVALID.
+- 337265dbf2c3 + 596ccccdbfa1: unlock and return RAM_ADDR_INVALID from
+  xen_ram_addr_from_mapcache() when no matching locked/cached entry is
+  found (instead of aborting or returning GPA 0), and bail out of its
+  sole caller qemu_ram_block_from_host() on RAM_ADDR_INVALID.
 - 2dbaf58bbe78: guard buf != NULL before buf += l in
   address_space_write_rom_internal() (UBSan).
 
 Upstream: bc1237db34720ceafd0c32653d6e732ea288d69a
 Upstream: 410b4d560dfa3b38a11ad19cf00180238651d9b7
 Upstream: a4b20f737cda06bb8706a83e27f7fa89863ae689
+Upstream: 337265dbf2c35bdfc26f19ed05a71d225318660b
 Upstream: 596ccccdbfa124adb42be8c2faf0c74f4849c7a6
 Upstream: 2dbaf58bbe78f415ec867dc238f90321ed8a3f62
 Original-author: David Woodhouse <dwmw@amazon.co.uk>
 Original-author: Ross Lagerwall <ross.lagerwall@citrix.com>
 Original-author: Aleksandr Partanen <alex.pentagrid@gmail.com>
+Original-author: Juergen Gross <jgross@suse.com>
 Original-author: Edgar E. Iglesias <edgar.iglesias@amd.com>
 Original-author: Thomas Huth <thuth@redhat.com>
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  hw/xen/xen-hvm-common.c | 40 +++++++++++++++++++++++++++++-----------
- hw/xen/xen-mapcache.c   |  6 +++---
+ hw/xen/xen-mapcache.c   | 16 ++++++----------
  system/physmem.c        |  7 ++++++-
- 3 files changed, 38 insertions(+), 15 deletions(-)
+ 3 files changed, 41 insertions(+), 22 deletions(-)
 
 diff --git a/hw/xen/xen-hvm-common.c b/hw/xen/xen-hvm-common.c
 index 1627da7..e82e118 100644
@@ -134,7 +141,7 @@ index 1627da7..e82e118 100644
  }
  
 diff --git a/hw/xen/xen-mapcache.c b/hw/xen/xen-mapcache.c
-index f4b139e..4b47daa 100644
+index f4b139e..69d120a 100644
 --- a/hw/xen/xen-mapcache.c
 +++ b/hw/xen/xen-mapcache.c
 @@ -293,12 +293,12 @@ tryagain:
@@ -153,6 +160,30 @@ index f4b139e..4b47daa 100644
              free_entry = entry;
              free_pentry = pentry;
          }
+@@ -395,12 +395,8 @@ ram_addr_t xen_ram_addr_from_mapcache(void *ptr)
+     }
+     if (!found) {
+         trace_xen_ram_addr_from_mapcache_not_found(ptr);
+-        QTAILQ_FOREACH(reventry, &mapcache->locked_entries, next) {
+-            trace_xen_ram_addr_from_mapcache_found(reventry->paddr_index,
+-                                                   reventry->vaddr_req);
+-        }
+-        abort();
+-        return 0;
++        mapcache_unlock();
++        return RAM_ADDR_INVALID;
+     }
+ 
+     entry = &mapcache->entry[paddr_index % mapcache->nr_buckets];
+@@ -413,7 +409,7 @@ ram_addr_t xen_ram_addr_from_mapcache(void *ptr)
+     }
+     if (!entry) {
+         trace_xen_ram_addr_from_mapcache_not_in_cache(ptr);
+-        raddr = 0;
++        raddr = RAM_ADDR_INVALID;
+     } else {
+         raddr = (reventry->paddr_index << MCACHE_BUCKET_SHIFT) +
+              ((unsigned long) ptr - (unsigned long) entry->vaddr_base);
 diff --git a/system/physmem.c b/system/physmem.c
 index a4fe3d2..085e431 100644
 --- a/system/physmem.c

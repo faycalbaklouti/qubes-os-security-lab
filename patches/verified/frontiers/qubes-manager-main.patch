@@ -1,5 +1,5 @@
-From b4dd75098f8eeb6233d324430ee396888b8eb0e8 Mon Sep 17 00:00:00 2001
-From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+From e5e763094dd06eede88f0385d4e6dbe71145ffa8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 16:53:28 +0000
 Subject: [PATCH] Show qube-supplied text literally; fix firewall rule
  round-trips
@@ -206,7 +206,7 @@ index d3333f5..8a5f4c7 100644
              self.add_ok_button(error=not result)
              self.progressBar.setMaximum(100)
 diff --git a/qubesmanager/restore.py b/qubesmanager/restore.py
-index d659057..4c75c6a 100644
+index f168ee1..e4f4e22 100644
 --- a/qubesmanager/restore.py
 +++ b/qubesmanager/restore.py
 @@ -69,9 +69,10 @@ class RestoreThread(QtCore.QThread):
@@ -224,15 +224,15 @@ index d659057..4c75c6a 100644
                          "~/QubesIncoming/backup#restore-*, "
 @@ -203,7 +204,8 @@ class RestoreVMsWindow(ui_restoredlg.Ui_Restore, QtWidgets.QWizard):
                  self.select_vms_widget.available_list.addItem(vmname)
-         except exc.QubesException as ex:
+         except (exc.QubesException, OSError) as ex:
              QtWidgets.QMessageBox.warning(
 -                self, self.tr("Restore error!"), str(ex))
 +                self, self.tr("Restore error!"),
 +                utils.plain_text_as_rich_text(ex))
+             self.backup_restore = None
+             self.vms_to_restore = None
              self.restart()
- 
-     def append_output(self, text):
-@@ -282,11 +284,11 @@ class RestoreVMsWindow(ui_restoredlg.Ui_Restore, QtWidgets.QWizard):
+@@ -287,11 +289,11 @@ class RestoreVMsWindow(ui_restoredlg.Ui_Restore, QtWidgets.QWizard):
          try:
              log_record = self.feedback_queue.get_nowait()
              while log_record:
@@ -248,10 +248,10 @@ index d659057..4c75c6a 100644
                  log_record = self.feedback_queue.get_nowait()
          except Empty:
 diff --git a/qubesmanager/settings.py b/qubesmanager/settings.py
-index 4d85ec8..d52433c 100644
+index bcc4be9..36e0790 100644
 --- a/qubesmanager/settings.py
 +++ b/qubesmanager/settings.py
-@@ -1970,6 +1970,9 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+@@ -1978,6 +1978,9 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
                  model.temp_full_access_expire_time - datetime.datetime.now().timestamp()
              )
              self.temp_full_access_time.setValue(int(expire_time / 60))
@@ -262,7 +262,7 @@ index 4d85ec8..d52433c 100644
      def disable_all_fw_conf(self):
          self.firewall_modified_outside_label.setVisible(True)
 diff --git a/qubesmanager/utils.py b/qubesmanager/utils.py
-index 95a8dcc..d4c29a4 100644
+index c0dc3b0..77fd1ad 100644
 --- a/qubesmanager/utils.py
 +++ b/qubesmanager/utils.py
 @@ -22,6 +22,7 @@
@@ -273,7 +273,7 @@ index 95a8dcc..d4c29a4 100644
  import itertools
  import os
  import re
-@@ -455,6 +456,27 @@ def debug(*args, **kwargs):
+@@ -467,6 +468,27 @@ def debug(*args, **kwargs):
      print(*args, **kwargs)
  
  

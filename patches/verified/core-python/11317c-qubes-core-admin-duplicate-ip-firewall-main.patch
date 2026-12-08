@@ -1,4 +1,4 @@
-From 8a85981df3fe91e225cb28261534335fd724bce3 Mon Sep 17 00:00:00 2001
+From 7fd011d0a9d1fe0399623434301d35034c1afbc5 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 01:51:21 +0000
 Subject: [PATCH] vm/net: prevent online duplicate IP assignment and guard
@@ -39,12 +39,12 @@ Fixes QubesOS/qubes-issues#11317
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  qubes/app.py              |  34 +++-
- qubes/tests/vm/mix/net.py | 407 ++++++++++++++++++++++++++++++++++++++
+ qubes/tests/vm/mix/net.py | 408 ++++++++++++++++++++++++++++++++++++++
  qubes/vm/mix/net.py       | 210 +++++++++++++++++++-
- 3 files changed, 648 insertions(+), 3 deletions(-)
+ 3 files changed, 649 insertions(+), 3 deletions(-)
 
 diff --git a/qubes/app.py b/qubes/app.py
-index 8a7edc10..b022e87f 100644
+index 86bedd87..a8b77f24 100644
 --- a/qubes/app.py
 +++ b/qubes/app.py
 @@ -54,6 +54,7 @@ import qubes.storage
@@ -112,7 +112,7 @@ index 8a7edc10..b022e87f 100644
  
  
 diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
-index 9b1f8916..f6b77bef 100644
+index 9b1f8916..3d97e2cf 100644
 --- a/qubes/tests/vm/mix/net.py
 +++ b/qubes/tests/vm/mix/net.py
 @@ -20,6 +20,10 @@
@@ -126,7 +126,7 @@ index 9b1f8916..f6b77bef 100644
  from unittest import mock
  from unittest.mock import patch
  
-@@ -436,3 +440,406 @@ class TC_00_NetVMMixin(
+@@ -436,3 +440,407 @@ class TC_00_NetVMMixin(
              with self.subTest(str(vmid)):
                  with self.assertRaisesRegex(ValueError, "vmid out of range"):
                      vmid_to_ipv4("1.1", vmid)
@@ -223,7 +223,7 @@ index 9b1f8916..f6b77bef 100644
 +        self.assertFalse(type(self.vm1).ip.clone)
 +        self.assertFalse(type(self.vm1).ip6.clone)
 +
-+    def test_003_xml_load_with_existing_duplicate_succeeds_and_guards_firewall(
++    def test_003_xml_load_existing_duplicate_succeeds_and_guards_firewall(
 +        self,
 +    ):
 +        self.vm1.firewall.rules = [qubes.firewall.Rule(None, action="drop")]
@@ -316,9 +316,10 @@ index 9b1f8916..f6b77bef 100644
 +        del self.vm2.ip6
 +        self.vm1.netvm = self.netvm1
 +
-+        # 3. Starting owner VM in 'Transient' state (before _update_libvirt_domain)
-+        #    with a halted legacy duplicate-IP sibling writes QubesDB firewall
-+        #    and preserves _power_state == 'Transient'
++        # 3. Starting owner VM in 'Transient' state (before
++        #    _update_libvirt_domain) with a halted legacy duplicate-IP
++        #    sibling writes QubesDB firewall and preserves
++        #    _power_state == 'Transient'
 +        self.vm1.firewall.rules = [qubes.firewall.Rule(None, action="drop")]
 +        self.vm1.firewall.save()
 +        self.vm2.firewall.rules = [qubes.firewall.Rule(None, action="accept")]
@@ -534,18 +535,18 @@ index 9b1f8916..f6b77bef 100644
 +        self.assertIs(vm4.netvm, self.netvm1)
 +        self.assertNotEqual(vm3.ip, vm4.ip)
 diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
-index 56fbf295..527f5853 100644
+index 8fabb070..9b3c5309 100644
 --- a/qubes/vm/mix/net.py
 +++ b/qubes/vm/mix/net.py
-@@ -26,6 +26,7 @@ import asyncio
+@@ -25,6 +25,7 @@
+ import asyncio
  import ipaddress
- import os
  import re
 +import types
  
  import libvirt  # pylint: disable=import-error
  import lxml.etree
-@@ -76,16 +77,128 @@ def _setter_netvm(self, prop, value):
+@@ -75,16 +76,128 @@ def _setter_netvm(self, prop, value):
              "The {!s} qube does not provide network".format(value)
          )
  
@@ -676,7 +677,7 @@ index 56fbf295..527f5853 100644
  def _setter_provides_network(self, prop, value):
      value = qubes.property.bool(self, prop, value)
      if not value:
-@@ -134,6 +247,8 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -133,6 +246,8 @@ class NetVMMixin(qubes.events.Emitter):
          "ip",
          type=ipaddress.IPv4Address,
          default=_default_ip,
@@ -685,7 +686,7 @@ index 56fbf295..527f5853 100644
          doc="IP address of this domain.",
      )
  
-@@ -141,6 +256,8 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -140,6 +255,8 @@ class NetVMMixin(qubes.events.Emitter):
          "ip6",
          type=ipaddress.IPv6Address,
          default=_default_ip6,
@@ -694,7 +695,7 @@ index 56fbf295..527f5853 100644
          doc="IPv6 address of this domain.",
      )
  
-@@ -500,6 +617,23 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -499,6 +616,23 @@ class NetVMMixin(qubes.events.Emitter):
  
          return self.netvm is not None
  
@@ -718,7 +719,7 @@ index 56fbf295..527f5853 100644
      def reload_firewall_for_vm(self, vm):
          """Reload the firewall rules for the vm"""
          if not self.is_running():
-@@ -509,6 +643,16 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -508,6 +642,16 @@ class NetVMMixin(qubes.events.Emitter):
              ip = vm.ip6 if addr_family == 6 else vm.ip
              if ip is None:
                  continue
@@ -735,7 +736,7 @@ index 56fbf295..527f5853 100644
              base_dir = "/qubes-firewall/{}/".format(ip)
              # remove old entries if any (but don't touch base empty entry - it
              # would trigger reload right away
-@@ -527,6 +671,17 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -526,6 +670,17 @@ class NetVMMixin(qubes.events.Emitter):
          This needs to be done before executing 'script'
          (`/etc/xen/scripts/vif-route-qubes`) in network providing VM
          """
@@ -753,7 +754,7 @@ index 56fbf295..527f5853 100644
          # add info about remapped IPs (VM IP hidden from the VM itself)
          mapped_ip_base = "/mapped-ip/{}".format(vm.ip)
          if vm.visible_ip:
-@@ -762,12 +917,63 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -761,12 +916,63 @@ class NetVMMixin(qubes.events.Emitter):
          if self.is_running() and self.netvm:
              self.netvm.reload_firewall_for_vm(self)  # pylint: disable=no-member
  

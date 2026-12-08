@@ -1,6 +1,6 @@
-From 7e57e555b27687c29b39f60838c3a84634fd0612 Mon Sep 17 00:00:00 2001
+From 38d8571ada8580de1c48040aeb9afc77be7e0f68 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
-Date: Fri, 4 Dec 2026 23:32:14 +0000
+Date: Sun, 6 Dec 2026 04:10:00 +0000
 Subject: [PATCH 1/2] gui-daemon: do not change override_redirect of a window
  the WM manages
 
@@ -37,32 +37,44 @@ awesome and i3).
   confirmation is recorded. Mapping it again would produce no MapNotify
   and leave the pending flag set for the rest of the window's life,
   which broke the XWithdrawWindow() below and later popups.
-- For the same reason, when handle_map() maps a window again as a
-  managed window, a MapNotify sent after its XGetWindowAttributes()
+- For the same reason, whenever handle_map() maps a window without
+  override-redirect, a MapNotify sent after its XGetWindowAttributes()
   query (which saw the window unmapped) clears the flag: if the WM maps
   the window for an earlier MapRequest between that query and our
   XMapWindow(), the XMapWindow() does nothing and no later MapNotify
-  comes. A MapNotify from before the query still does not count.
+  comes. A MapNotify from before the query still does not count. One
+  flag stands for possibly several outstanding MapRequests, so it is a
+  filter, not a proof that none is pending; the parent check and the
+  ReparentNotify handling below do not rely on it.
 - Only grant override_redirect to a window whose parent is the root
-  window at that moment. Ignore BadWindow from that XQueryTree() for a
-  window another dom0 client destroyed, as is already done for
-  XGetWindowAttributes(), and return from handle_map() when
-  XGetWindowAttributes() fails.
+  window at that moment. Return from handle_map() when
+  XGetWindowAttributes() fails (another dom0 client destroyed the
+  window). BadWindow from the new XQueryTree() is ignored like that of
+  XGetWindowAttributes(), so that the new request adds no exit of its
+  own; a window destroyed between the two queries still makes the
+  following XChangeWindowAttributes() fail, and qubes-guid exits there,
+  as it did before this change.
 - ICCCM 4.1.4: on MSG_UNMAP of a window that the WM keeps framed while
   it is already unmapped (IconicState, e.g. minimized), use
   XWithdrawWindow() so that the WM moves it to WithdrawnState;
   XUnmapWindow() alone does nothing for such a window.
 - If a window with override_redirect is ever reparented into a WM
-  frame, clear override_redirect again.
+  frame, clear override_redirect again the way
+  gui-override-redirect-protection does it: unmap the window if it is
+  mapped, clear the flag, map it again. The ReparentNotify can be out
+  of date (the window may be a child of the root window again when we
+  read it), and clearing the flag of a mapped window in place would
+  then leave it with neither a WM frame nor our colored border. Mapped
+  again, the window is managed by the WM in either case.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- gui-daemon/xside.c | 139 ++++++++++++++++++++++++++++++++++++++++++---
+ gui-daemon/xside.c | 154 ++++++++++++++++++++++++++++++++++++++++++---
  gui-daemon/xside.h |   2 +
- 2 files changed, 132 insertions(+), 9 deletions(-)
+ 2 files changed, 147 insertions(+), 9 deletions(-)
 
 diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
-index 501e6a8..efc001d 100644
+index 501e6a8..d4c2f21 100644
 --- a/gui-daemon/xside.c
 +++ b/gui-daemon/xside.c
 @@ -263,8 +263,10 @@ static int x11_error_handler(Display * dpy, XErrorEvent * ev)
@@ -78,7 +90,26 @@ index 501e6a8..efc001d 100644
          ev->error_code == BadWindow &&
          ev->resourceid != ghandles.root_win) {
  
-@@ -1957,10 +1959,28 @@ static void process_xevent_reparent(Ghandles *g, XReparentEvent *ev) {
+@@ -1948,6 +1950,18 @@ static void process_xevent_close(Ghandles * g, XID window)
+     write_struct(g->vchan, hdr);
+ }
+ 
++/* XMapWindow() of a window without override-redirect may only send a
++ * MapRequest to the window manager, which handles it later; remember that
++ * until process_xevent_mapnotify() sees the window mapped after this request */
++static void map_vm_window(Ghandles * g, struct windowdata *vm_window)
++{
++    if (!vm_window->override_redirect) {
++        vm_window->map_request_pending = true;
++        vm_window->map_request_serial = XNextRequest(g->display);
++    }
++    (void) XMapWindow(g->display, vm_window->local_winid);
++}
++
+ /* handle local Xserver event XReparentEvent
+  * store information whether the window is reparented into some frame window */
+ static void process_xevent_reparent(Ghandles *g, XReparentEvent *ev) {
+@@ -1957,10 +1971,39 @@ static void process_xevent_reparent(Ghandles *g, XReparentEvent *ev) {
       * window is reparented back into original structure (window manager
       * restart?)
       */
@@ -95,12 +126,23 @@ index 501e6a8..efc001d 100644
 +             * are no longer redirected to the WM and it can cover the frame
 +             * decoration. handle_map() should never get here; this is a
 +             * second line of defence.
++             *
++             * This event can be old: the window may be a child of the root
++             * window again by now. Clearing override_redirect of a mapped
++             * window in place would then leave it with neither a WM frame
++             * nor our border (the WM does not notice the change, QSB-072).
++             * So do what the override-redirect protection does: unmap, clear,
++             * map again. The WM then manages the window in either case.
 +             */
 +            XSetWindowAttributes attr;
 +            vm_window->override_redirect = 0;
 +            attr.override_redirect = 0;
++            if (vm_window->is_mapped)
++                XUnmapWindow(g->display, vm_window->local_winid);
 +            XChangeWindowAttributes(g->display, vm_window->local_winid,
 +                                    CWOverrideRedirect, &attr);
++            if (vm_window->is_mapped)
++                map_vm_window(g, vm_window);
 +            fprintf(stderr,
 +                    "Cleared override_redirect of window 0x%lx(0x%lx) reparented into frame 0x%lx\n",
 +                    vm_window->local_winid, vm_window->remote_winid, ev->parent);
@@ -109,26 +151,7 @@ index 501e6a8..efc001d 100644
      if (g->log_level > 1)
          fprintf(stderr,
              "process_xevent_reparent(synth %d) local 0x%x remote 0x%x, "
-@@ -1988,6 +2008,18 @@ static void send_configure(Ghandles * g, struct windowdata *vm_window, int x, in
- /* fix position of docked tray icon;
-  * icon position is relative to embedder 0,0 so we must translate it to
-  * absolute position */
-+/* XMapWindow() of a window without override-redirect may only send a
-+ * MapRequest to the window manager, which handles it later; remember that
-+ * until process_xevent_mapnotify() sees the window mapped after this request */
-+static void map_vm_window(Ghandles * g, struct windowdata *vm_window)
-+{
-+    if (!vm_window->override_redirect) {
-+        vm_window->map_request_pending = true;
-+        vm_window->map_request_serial = XNextRequest(g->display);
-+    }
-+    (void) XMapWindow(g->display, vm_window->local_winid);
-+}
-+
- static int fix_docked_xy(Ghandles * g, struct windowdata *vm_window, const char *caller)
- {
- 
-@@ -2080,7 +2112,7 @@ static void moveresize_vm_window(Ghandles * g, struct windowdata *vm_window,
+@@ -2080,7 +2123,7 @@ static void moveresize_vm_window(Ghandles * g, struct windowdata *vm_window,
                  CWOverrideRedirect, &attr);
      }
      if (vm_window->is_mapped && apply_override_redirect)
@@ -137,7 +160,7 @@ index 501e6a8..efc001d 100644
  }
  
  /* force window to not hide its frame
-@@ -2741,6 +2773,10 @@ static void process_xevent_mapnotify(Ghandles * g, const XMapEvent * ev)
+@@ -2741,6 +2784,10 @@ static void process_xevent_mapnotify(Ghandles * g, const XMapEvent * ev)
      int ret;
      XWindowAttributes attr;
      CHECK_NONMANAGED_WINDOW(g, ev->window);
@@ -148,10 +171,10 @@ index 501e6a8..efc001d 100644
      if (vm_window->is_mapped)
          return;
      ret = XGetWindowAttributes(g->display, vm_window->local_winid, &attr);
-@@ -3755,11 +3791,50 @@ static int restack_windows(Ghandles *g, struct windowdata *vm_window)
+@@ -3753,6 +3800,42 @@ static int restack_windows(Ghandles *g, struct windowdata *vm_window)
+ }
  
- /* handle VM message: MSG_MAP
-  * Map a window with given parameters */
+ 
 +/* is the window a direct child of the root window right now? */
 +static bool window_parent_is_root(Ghandles * g, Window w)
 +{
@@ -188,8 +211,10 @@ index 501e6a8..efc001d 100644
 +        (void) XUnmapWindow(g->display, vm_window->local_winid);
 +}
 +
+ /* handle VM message: MSG_MAP
+  * Map a window with given parameters */
  static void handle_map(Ghandles * g, struct windowdata *vm_window)
- {
+@@ -3760,6 +3843,9 @@ static void handle_map(Ghandles * g, struct windowdata *vm_window)
      struct genlist *trans;
      struct msg_map_info untrusted_txt;
      XSetWindowAttributes attr;
@@ -199,7 +224,7 @@ index 501e6a8..efc001d 100644
  
      read_struct(g->vchan, untrusted_txt);
      if (g->invisible)
-@@ -3774,6 +3849,48 @@ static void handle_map(Ghandles * g, struct windowdata *vm_window)
+@@ -3774,6 +3860,48 @@ static void handle_map(Ghandles * g, struct windowdata *vm_window)
       */
      if (vm_window->is_docked)
          return;
@@ -248,7 +273,7 @@ index 501e6a8..efc001d 100644
      if (untrusted_txt.transient_for
          && (trans =
          list_lookup(g->remote2local,
-@@ -3789,8 +3906,13 @@ static void handle_map(Ghandles * g, struct windowdata *vm_window)
+@@ -3789,8 +3917,13 @@ static void handle_map(Ghandles * g, struct windowdata *vm_window)
          vm_window->transient_for = NULL;
      }
  
@@ -263,16 +288,20 @@ index 501e6a8..efc001d 100644
      attr.override_redirect = vm_window->override_redirect;
      XChangeWindowAttributes(g->display, vm_window->local_winid,
                              CWOverrideRedirect, &attr);
-@@ -3799,7 +3921,7 @@ static void handle_map(Ghandles * g, struct windowdata *vm_window)
+@@ -3799,7 +3932,11 @@ static void handle_map(Ghandles * g, struct windowdata *vm_window)
                             "handle_map"))
          moveresize_vm_window(g, vm_window, false);
      vm_window->is_mapped = 1;
 -    (void) XMapWindow(g->display, vm_window->local_winid);
 +    map_vm_window(g, vm_window);
++    /* as above: the query saw the window unmapped, so a MapNotify sent after
++     * that query reports a map that happened since */
++    if (vm_window->map_request_pending)
++        vm_window->map_request_serial = attr_serial;
  
      if (vm_window->override_redirect) {
          /* force window update after XMapWindow to draw colorful frame even
-@@ -4237,8 +4359,7 @@ static void handle_message(Ghandles * g)
+@@ -4237,8 +4374,7 @@ static void handle_message(Ghandles * g)
           */
          if (vm_window->is_docked)
              break;
@@ -299,7 +328,7 @@ index 83a3b81..c3011ad 100644
 2.43.0
 
 
-From 06ad79e30d5eb53569b0e2860393bc012407ad17 Mon Sep 17 00:00:00 2001
+From 13dd35381eb671bbe1ce11989b87efccfbcad2f9 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Fri, 4 Dec 2026 23:32:54 +0000
 Subject: [PATCH 2/2] gui-daemon: read _NET_WORKAREA from its start in
@@ -325,7 +354,7 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  1 file changed, 21 insertions(+), 11 deletions(-)
 
 diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
-index efc001d..2e41fd8 100644
+index d4c2f21..5fe75b8 100644
 --- a/gui-daemon/xside.c
 +++ b/gui-daemon/xside.c
 @@ -507,9 +507,18 @@ static void update_work_area(Ghandles *g) {
