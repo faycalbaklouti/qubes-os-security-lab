@@ -13,7 +13,7 @@
 | **Who can trigger it** | A compromised qube with a GUI. Root inside the qube is enough: it can replace its own GUI agent and send a short series of ordinary GUI-protocol messages (minimize a window, hide it, show it, hide it, show it again as a popup, then ask for a size larger than the window's frame). No user action is needed. A qube is protected only if its `gui-override-redirect` feature is `disabled`; by default it is allowed. |
 | **How it was proven** | Live, lab-assisted, on the lab's Qubes OS 4.3.2 dom0 display `:0`: [Trace 42 `.txt`](../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt) / [`.cast`](../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.cast) and [20 screenshots with `SHA256SUMS.txt`](../../traces/42-shots/). 5 of 5 faulty on each stock build, 0 of 5 with the fix on both versions and with the workaround on 4.3.18. Test programs: [`reproducers/trace42-gui-p401/`](../../reproducers/trace42-gui-p401/README.md). Details below. |
 | **Fix** | Commit 1/2 of [`patches/verified/post-saturation/p4-gui-x11/`](../../patches/verified/post-saturation/p4-gui-x11/README.md). Live before/after in Trace 42 (lab-assisted) on 4.3.18 and 4.3.20 builds; code review by two models. No released `qubes-gui-daemon` contains a fix (newest 4.3 release checked on 8 December 2026: 4.3.20). |
-| **Workaround** | `qvm-features <qube> gui-override-redirect disabled` in dom0; it applies from the next start of the qube's GUI daemon, for example after a restart of the qube ([WORKAROUNDS.md §18.2](../WORKAROUNDS.md#182-a-qube-hiding-its-name-and-three-sides-of-its-window-frame-p4-01)). Tested live on stock 4.3.18 only, with `qvm-start-daemon` on the running qube; a restart of the qube was not tested. |
+| **Workaround** | `qvm-features <qube> gui-override-redirect disabled` in dom0; it applies from the next start of the qube's GUI daemon, for example after a restart of the qube ([WORKAROUNDS.md §18.2](../WORKAROUNDS.md#182-a-qube-hiding-its-name-and-three-sides-of-its-window-frame-p4-01)). Tested live with the installed 4.3.18 ([Trace 42](../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt), run 5) and with the `qubes-guid` from the signed 4.3.20 package ([Trace 43](../../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt), part B), each time with `qvm-start-daemon` on the running qube: 0 of 5 faulty in each. A restart of the qube was not tested. |
 
 ## How it was proven
 
@@ -25,7 +25,7 @@ In that state, counted on screenshots of the screen: the title text was complete
 
 What stayed visible in the qube's colour: the upper 7 rows of the title bar, without any text, and directly below them the top strip of the border — together a band 9 pixels high across the full width of the window. The window's button in the panel also kept the qube's coloured icon.
 
-With the same two versions plus our patch, and with the workaround on stock 4.3.18, the window was an ordinary framed window with its full title bar in 5 of 5 trials each (0 of 5 faulty).
+With the same two versions plus our patch, and with the workaround on stock 4.3.18, the window was an ordinary framed window with its full title bar in 5 of 5 trials each (0 of 5 faulty). [Trace 43](../../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt), part B, repeated the workaround with the signed 4.3.20 binary: 5 of 5 faulty without the setting, 0 of 5 with it.
 
 **How the test was set up, in more detail.**
 
@@ -249,10 +249,14 @@ A qube is exposed unless its own line says `disabled`, or its line says "not set
 
 ## Immediate workaround (dom0)
 
-`qvm-features <qube> gui-override-redirect disabled`. It applies from the next start of that qube's GUI daemon. Tested live on stock 4.3.18 only, by running `qvm-start-daemon <qube>` on the running qube: 0 of 5 faulty. A restart of the qube was not tested. The setting makes that qube's menus and tooltips ordinary windows. During that test run the monitor-layout call hung because the qube's GUI agent had been stopped for the test; it was killed by hand after 651 seconds and the run then finished. The recording shows the pause.
+`qvm-features <qube> gui-override-redirect disabled`. It applies from the next start of that qube's GUI daemon. Tested live twice, each time by running `qvm-start-daemon <qube>` on the running qube: with the installed 4.3.18 ([Trace 42](../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt), run 5) and with the `qubes-guid` from the signed 4.3.20 package ([Trace 43](../../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt), part B). Result: 0 of 5 faulty each time; with the same 4.3.20 binary and no setting, 5 of 5 faulty. A restart of the qube was not tested. The setting makes that qube's menus and tooltips ordinary windows.
+
+How it works: `qvm-start-daemon` writes `override_redirect = "disabled";` into `/var/run/qubes/guid-conf.<xid>` and starts `qubes-guid` with `-C /var/run/qubes/guid-conf.<xid>`. It does not put the setting on the command line. Starting `qubes-guid` by hand with the long option `--override-redirect=disabled` had the same effect ([Trace 43](../../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt), run B3: 0 of 5); there is no short option.
+
+Both tests were lab-assisted. In Trace 42 the monitor-layout call hung because the qube's GUI agent had been stopped for the test; it was killed by hand after 651 seconds, and the recording shows the pause. In Trace 43 the qube's monitor-layout service was replaced by a stub, so the call returned at once; the 4.3.20 binary was run from a temporary directory and `qvm-start-daemon` was pointed at it.
 
 ```bash
-# Per qube (the setting was tested live in Trace 42, run 5, on stock 4.3.18, with qvm-start-daemon):
+# Per qube (tested live with qvm-start-daemon: Trace 42 run 5 on 4.3.18, Trace 43 part B on the 4.3.20 binary):
 qvm-features <qube> gui-override-redirect disabled
 qvm-shutdown --wait <qube> && qvm-start <qube>      # makes the new setting take effect (a full restart was not tested)
 
@@ -274,7 +278,7 @@ grep override_redirect "/var/run/qubes/guid-conf.$(qvm-prefs <qube> xid)"
 # expected: override_redirect = "disabled";
 ```
 
-The second check is what Trace 42 shows for run 5 (`qvm-start-daemon wrote /var/run/qubes/guid-conf.255: … override_redirect = "disabled";`). There is no safe end-user test of the bug itself: it needs a qube whose GUI agent was replaced.
+The second check is what Trace 42 shows for run 5 (`qvm-start-daemon wrote /var/run/qubes/guid-conf.255: … override_redirect = "disabled";`) and what Trace 43 shows for run B2 (`/var/run/qubes/guid-conf.18`). There is no safe end-user test of the bug itself: it needs a qube whose GUI agent was replaced.
 
 ## The fix
 
@@ -296,10 +300,10 @@ Do **not** use the first P4 patch of the lane (`qubes-gui-daemon-p4-{main,r43}.p
 4. **One screen size, one window size per state, one theme, one label colour** (1280x800; 400x300 and 600x450; default theme; red). No other panel layout was tested live.
 5. **Nothing was tested with a person.** The trace measures pixels and X window state.
 6. **What stays visible:** a 9-pixel band in the qube's colour across the top of the window (7 upper rows of the title bar plus the 2-pixel top border) and the qube's coloured icon on the panel button. That is why this is MEDIUM and not HIGH.
-7. **Run 5 (workaround) needed help:** `qvm-start-daemon` started the stock `qubes-guid` (PID 2555071) and then waited on `qrexec-client … qubes.SetMonitorLayout` (PID 2555076), which could not finish because the qube's real GUI agent had been stopped for the test. After the transport gave up (600 s), the operator paused the recorder, killed only PID 2555076 and resumed; `qvm-start-daemon` printed `Failed to send monitor layout: b''` and went on. The `.cast` shows the 651.5-second gap in one continuous recording. The measured process was PID 2555071, `/usr/bin/qubes-guid`, hash `9eb7fd93…`, with `override_redirect = "disabled";`. Run 5 used 4.3.18 only.
+7. **Run 5 (workaround) needed help:** `qvm-start-daemon` started the stock `qubes-guid` (PID 2555071) and then waited on `qrexec-client … qubes.SetMonitorLayout` (PID 2555076), which could not finish because the qube's real GUI agent had been stopped for the test. After the transport gave up (600 s), the operator paused the recorder, killed only PID 2555076 and resumed; `qvm-start-daemon` printed `Failed to send monitor layout: b''` and went on. The `.cast` shows the 651.5-second gap in one continuous recording. The measured process was PID 2555071, `/usr/bin/qubes-guid`, hash `9eb7fd93…`, with `override_redirect = "disabled";`. Run 5 used 4.3.18 only; [Trace 43](../../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt), part B, repeated it with the 4.3.20 binary, with the monitor-layout service of the qube replaced by a stub.
 8. **Placement is a judgement.** Both reviews applied this repository's rule and the Qubes bulletins above. A reader who requires that no label colour at all remains would keep this item in folder `02`.
 
-**Recommended before any report to the Qubes Security Team** (from the Fable review, not yet done): install `qubes-gui-daemon` 4.3.20 from `security-testing` in the lab dom0 and repeat runs 3 and 4 with the daemon started the normal way by `qvm-start-daemon` (only the qube side replaced, and the monitor-layout call given a timeout).
+**Recommended before any report to the Qubes Security Team** (from the Fable review, not yet done): install `qubes-gui-daemon` 4.3.20 from `security-testing` in the lab dom0 and repeat runs 3 and 4 with the daemon started the normal way by `qvm-start-daemon` (only the qube side replaced, and the monitor-layout call given a timeout). Trace 43 did not do this either: 4.3.20 was again run from a temporary directory, and the faulty run was again started by hand.
 
 ## Earlier lab-only results (not part of this claim)
 
