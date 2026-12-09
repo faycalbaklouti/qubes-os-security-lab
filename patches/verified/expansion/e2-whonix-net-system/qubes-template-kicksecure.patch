@@ -1,0 +1,54 @@
+From 81a2f9a370584c9ffb577650faa9eea069aa2db8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:00:30 +0000
+Subject: [PATCH] Prefix DKMS MOK paths with INSTALL_DIR in
+ 04_install_qubes_post.sh
+
+04_install_qubes_post.sh runs outside the template chroot, so operating
+on unprefixed /var/lib/dkms/mok.{key,pub} and
+/etc/dkms/framework.conf.d/90-derivative-maker-build.conf targeted the
+builder filesystem instead of the INSTALL_DIR template chroot. Prefix
+both the MOK cleanup paths and the temporary DKMS configuration snippet
+directory with INSTALL_DIR.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ kicksecure/04_install_qubes_post.sh | 14 ++++++++------
+ 1 file changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/kicksecure/04_install_qubes_post.sh b/kicksecure/04_install_qubes_post.sh
+index 2dab80a..9e4e14f 100755
+--- a/kicksecure/04_install_qubes_post.sh
++++ b/kicksecure/04_install_qubes_post.sh
+@@ -27,8 +27,7 @@ if [ "$DEBUG" == "1" ]; then
+ fi
+ 
+ dkms_suppress_snippet_code='sign_file="/nonexistent"'
+-dkms_config_dir='/etc/dkms/framework.conf.d'
+-target_dkms_suppress_mok_snippet="${dkms_config_dir}/90-derivative-maker-build.conf"
++dkms_config_rel_dir='/etc/dkms/framework.conf.d'
+ 
+ #
+ # Handle legacy builder
+@@ -65,11 +64,14 @@ prepareChroot
+ 
+ mount --bind /dev "${INSTALL_DIR}/dev"
+ 
+-## Remove DKMS MOK files if they already exist at this point
+-rm --force -- /var/lib/dkms/mok.key
+-rm --force -- /var/lib/dkms/mok.pub
++dkms_config_dir="${INSTALL_DIR}${dkms_config_rel_dir}"
++target_dkms_suppress_mok_snippet="${dkms_config_dir}/90-derivative-maker-build.conf"
++
++## Remove DKMS MOK files inside the template chroot if they already exist
++rm --force -- "${INSTALL_DIR}/var/lib/dkms/mok.key"
++rm --force -- "${INSTALL_DIR}/var/lib/dkms/mok.pub"
+ 
+-## Prevent DKMS MOK files from being generated during the build
++## Prevent DKMS MOK files from being generated inside the template chroot during the build
+ mkdir --parents -- "${dkms_config_dir}"
+ printf '%s\n' "${dkms_suppress_snippet_code}" > "${target_dkms_suppress_mok_snippet}"
+ 
+-- 
+2.43.0
+

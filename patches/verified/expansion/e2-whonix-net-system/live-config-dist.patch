@@ -1,0 +1,208 @@
+From c7d9f8560495ea47f26d1a7b4785b1d8ab9c1873 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:16:28 +0000
+Subject: [PATCH] Fix persistence-setup, persistence-boot-sync, fixkblayout
+ /dev/shm race, and Polkit policy
+
+- persistence-setup: fix unbound "${crypt_msg[@]}" typo (should be
+  crypt_cmd), assign default_luks_uuid before UUID regex validation,
+  allow "--passphrase-file -" stdin mode, check "${#part_num_list[@]}",
+  and fix inverted do_force/use_freespace safety nesting plus missing
+  <<< "${col_partlabel}" / "--regexp=" so --device without --force
+  cannot silently wipe existing partition tables or filesystems.
+- persistence-boot-sync & zz-live-persistence-boot-sync: define
+  kernel_version="${1:-unknown}" and forward "$@" from the kernel
+  postinst hook so set -o nounset does not abort every sync.
+- fixkblayout-part1/part2: replace predictable world-writable
+  /dev/shm/fixkb-layout with a root-owned 0700 directory under
+  /run/live-config-dist/fixkblayout.
+- com.kicksecure.install-host-calamares-wrapper.policy: restrict
+  pkexec defaults from passwordless yes to no/no/auth_admin.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../postinst.d/zz-live-persistence-boot-sync  |  2 +-
+ usr/bin/persistence-boot-sync                 |  1 +
+ usr/bin/persistence-setup                     | 40 +++++++++++--------
+ .../live-config-dist/fixkblayout-part1        |  8 +++-
+ .../live-config-dist/fixkblayout-part2        |  5 ++-
+ ...cure.install-host-calamares-wrapper.policy |  6 +--
+ 6 files changed, 37 insertions(+), 25 deletions(-)
+
+diff --git a/etc/kernel/postinst.d/zz-live-persistence-boot-sync b/etc/kernel/postinst.d/zz-live-persistence-boot-sync
+index 6651da3..1a585fd 100755
+--- a/etc/kernel/postinst.d/zz-live-persistence-boot-sync
++++ b/etc/kernel/postinst.d/zz-live-persistence-boot-sync
+@@ -11,4 +11,4 @@ shopt -s inherit_errexit
+ shopt -s shift_verbose
+ export LC_ALL=C
+ 
+-/usr/bin/persistence-boot-sync
++/usr/bin/persistence-boot-sync "$@"
+diff --git a/usr/bin/persistence-boot-sync b/usr/bin/persistence-boot-sync
+index 024fc33..13ecabf 100755
+--- a/usr/bin/persistence-boot-sync
++++ b/usr/bin/persistence-boot-sync
+@@ -16,6 +16,7 @@ shopt -s inherit_errexit
+ shopt -s shift_verbose
+ export LC_ALL=C
+ 
++kernel_version="${1:-unknown}"
+ kernel_src_dir="${LIVE_PERSISTENCE_KERNEL_SRC:-/boot}"
+ persistence_label='persistence'
+ boot_label='persistbootx'
+diff --git a/usr/bin/persistence-setup b/usr/bin/persistence-setup
+index 5cf8e9e..e623a46 100755
+--- a/usr/bin/persistence-setup
++++ b/usr/bin/persistence-setup
+@@ -207,7 +207,7 @@ clear_overlay_area() {
+       fi
+     done < <(lsblk --noheadings --raw --paths --output=NAME,PARTN,PARTLABEL "${target_device}")
+ 
+-    if [ "${#part_num_list}" -eq 0 ]; then
++    if [ "${#part_num_list[@]}" -eq 0 ]; then
+       return 0
+     fi
+ 
+@@ -315,7 +315,7 @@ setup_persistence_fs() {
+         crypt_cmd+=(
+           --unlock-key-file="${keyfile}" -- "${persistence_partition}"
+         )
+-        log_run notice "${crypt_msg[@]}" || return 1
++        log_run notice "${crypt_cmd[@]}" || return 1
+       else
+         crypt_cmd+=( -- "${persistence_partition}" )
+         log notice "Command executing: $ ${crypt_cmd[*]}"
+@@ -329,7 +329,7 @@ setup_persistence_fs() {
+       crypt_cmd+=(
+         --key-file "${keyfile}" -- "${persistence_partition}" "${open_mapper}"
+       )
+-      log_run notice "${crypt_msg[@]}" || return 1
++      log_run notice "${crypt_cmd[@]}" || return 1
+     else
+       crypt_cmd+=( -- "${persistence_partition}" "${open_mapper}" )
+       log notice "Command executing: $ ${crypt_cmd[*]}"
+@@ -393,7 +393,13 @@ main() {
+         do_encrypt="${arg}"
+         ;;
+       passphrase-file)
+-        get_arg
++        if [ "${arg:-}" = '-' ]; then
++          if [ -z "${shift_n}" ]; then
++            shift_n=2
++          fi
++        else
++          get_arg
++        fi
+         passphrase_file="${arg}"
+         ;;
+       keyfile)
+@@ -449,7 +455,7 @@ main() {
+       die 1 'Cannot proceed.'
+     fi
+ 
+-    if [ -n "${passphrase_file}" ] && ! [ -r "${passphrase_file}" ]; then
++    if [ -n "${passphrase_file}" ] && [ "${passphrase_file}" != '-' ] && ! [ -r "${passphrase_file}" ]; then
+       die 1 'The specified passphrase file does not exist or cannot be read!'
+     fi
+ 
+@@ -463,15 +469,15 @@ main() {
+       fi
+     fi
+ 
+-    if ! [[ "${luks_uuid}" =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$ ]]; then
+-      die 1 "--luks-uuid must be a UUID, got '${luks_uuid}'."
+-    fi
+-
+     persist_type_guid="${persist_type_guid_luks}"
+     if [ -z "${luks_uuid}" ]; then
+       luks_uuid="${default_luks_uuid}"
+     fi
+ 
++    if ! [[ "${luks_uuid}" =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$ ]]; then
++      die 1 "--luks-uuid must be a UUID, got '${luks_uuid}'."
++    fi
++
+     if [ -n "${passphrase_file}" ]; then
+       read_passphrase
+       if [ -z "${passphrase}" ]; then
+@@ -530,17 +536,17 @@ main() {
+   fi
+ 
+   existing_state=''
+-  if [ "${use_freespace}" = 'true' ]; then
+-    ## Check for the types of partitions this script creates while ignoring
+-    ## those from the ISO.
+-    col_fstype="$(lsblk --noheadings --raw --output=FSTYPE -- "${target_device}")"
+-    col_partlabel="$(lsblk --noheadings --raw --output=PARTLABEL -- "${target_device}")"
+-    col_label="$(lsblk --noheadings --raw --output=LABEL -- "${target_device}")"
++  if [ "${do_force}" = 'false' ]; then
++    if [ "${use_freespace}" = 'true' ]; then
++      ## Check for the types of partitions this script creates while ignoring
++      ## those from the ISO.
++      col_fstype="$(lsblk --noheadings --raw --output=FSTYPE -- "${target_device}")"
++      col_partlabel="$(lsblk --noheadings --raw --output=PARTLABEL -- "${target_device}")"
++      col_label="$(lsblk --noheadings --raw --output=LABEL -- "${target_device}")"
+ 
+-    if [ "${do_force}" = 'false' ]; then
+       if grep --fixed-strings --line-regexp -- 'crypto_LUKS' <<< "${col_fstype}" >/dev/null 2>&1; then
+         existing_state='a LUKS volume'
+-      elif grep --fixed-strings --line-regexp --regexp="${persistence_label}" --regex="${boot_label}" >/dev/null 2>&1 \
++      elif grep --fixed-strings --line-regexp --regexp="${persistence_label}" --regexp="${boot_label}" <<< "${col_partlabel}" >/dev/null 2>&1 \
+         || grep --fixed-strings --line-regexp -- "${persistence_label}" <<< "${col_label}" >/dev/null 2>&1; then
+         existing_state='an existing overlay partition'
+       fi
+diff --git a/usr/libexec/live-config-dist/fixkblayout-part1 b/usr/libexec/live-config-dist/fixkblayout-part1
+index 684a197..309b26d 100755
+--- a/usr/libexec/live-config-dist/fixkblayout-part1
++++ b/usr/libexec/live-config-dist/fixkblayout-part1
+@@ -14,6 +14,10 @@ setxkbmap_output="$(setxkbmap -query)"
+ kb_layout="$(awk '/layout/{ print $2 }' <<< "${setxkbmap_output}")"
+ kb_variant="$(awk '/variant/{ print $2 }' <<< "${setxkbmap_output}")"
+ kb_options="$(awk '/options/{ print $2 }' <<< "${setxkbmap_output}")"
+-printf '%s\n' "${kb_layout}" "${kb_variant}" "${kb_options}" > /dev/shm/fixkb-layout
+ 
+-mount --bind /dev/shm "$1"/dev/shm
++kb_state_dir='/run/live-config-dist/fixkblayout'
++install -d -m 0700 -o root -g root -- "${kb_state_dir}"
++( umask 0077 && printf '%s\n' "${kb_layout}" "${kb_variant}" "${kb_options}" > "${kb_state_dir}/fixkb-layout" )
++
++install -d -m 0700 -o root -g root -- "${1}${kb_state_dir}"
++mount --bind -- "${kb_state_dir}" "${1}${kb_state_dir}"
+diff --git a/usr/libexec/live-config-dist/fixkblayout-part2 b/usr/libexec/live-config-dist/fixkblayout-part2
+index db5e7e7..a9d0d02 100755
+--- a/usr/libexec/live-config-dist/fixkblayout-part2
++++ b/usr/libexec/live-config-dist/fixkblayout-part2
+@@ -8,9 +8,10 @@ set -o nounset
+ set -o errtrace
+ set -o pipefail
+ 
+-readarray -t new_kb_lines < /dev/shm/fixkb-layout || true
++kb_state_file='/run/live-config-dist/fixkblayout/fixkb-layout'
++readarray -t new_kb_lines < "${kb_state_file}" || true
+ if [ "${#new_kb_lines[@]}" != '3' ]; then
+-  printf '%s\n' "$0: ERROR: Absent or corrupt keyboard layout information in '/dev/shm/fixkb-layout'!"
++  printf '%s\n' "$0: ERROR: Absent or corrupt keyboard layout information in '${kb_state_file}'!"
+   exit 1
+ fi
+ 
+diff --git a/usr/share/polkit-1/actions/com.kicksecure.install-host-calamares-wrapper.policy b/usr/share/polkit-1/actions/com.kicksecure.install-host-calamares-wrapper.policy
+index 32b89ea..accff22 100644
+--- a/usr/share/polkit-1/actions/com.kicksecure.install-host-calamares-wrapper.policy
++++ b/usr/share/polkit-1/actions/com.kicksecure.install-host-calamares-wrapper.policy
+@@ -15,9 +15,9 @@
+     <message>Authentication is required to run the installation program</message>
+     <icon_name>drive-harddisk</icon_name>
+     <defaults>
+-     <allow_any>yes</allow_any>
+-     <allow_inactive>yes</allow_inactive>
+-     <allow_active>yes</allow_active>
++     <allow_any>no</allow_any>
++     <allow_inactive>no</allow_inactive>
++     <allow_active>auth_admin</allow_active>
+     </defaults>
+     <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/install-host-calamares-wrapper</annotate>
+     <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
+-- 
+2.43.0
+

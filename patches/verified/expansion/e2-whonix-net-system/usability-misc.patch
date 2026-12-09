@@ -1,0 +1,61 @@
+From c009cb2da9f4cb4e0869d1398fe0a1adaca62fea Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:00:30 +0000
+Subject: [PATCH] Enforce HTTPS protocol in scurl-download and fix
+ dist-installer-cli keyring/popd bugs
+
+- Pass --proto =https via --curl-options in scurl-download (matching
+  sibling scurl) so plaintext HTTP URLs and HTTPS-to-HTTP redirects are
+  rejected instead of downloaded in the clear.
+- Check /usr/share/keyrings/oracle-virtualbox-2016.asc (matching
+  oracle_signedby_debsource) instead of /usr/share/keyrings/oracle.asc
+  in install_oracle_repository_debian().
+- Pop the directory stack in check_hash() before returning 1 on hash
+  failure so check_hash_test() does not leave PWD modified.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/bin/dist-installer-cli | 9 ++++++---
+ usr/bin/scurl-download     | 2 +-
+ 2 files changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/usr/bin/dist-installer-cli b/usr/bin/dist-installer-cli
+index 9cf1414..c771f46 100755
+--- a/usr/bin/dist-installer-cli
++++ b/usr/bin/dist-installer-cli
+@@ -2553,8 +2553,8 @@ install_oracle_repository_debian() {
+   if [ "${oracle_found}" = "1" ]; then
+     log info "Oracle Repository: Skipped adding Oracle repository because it was already found."
+   else
+-    if [ -f /usr/share/keyrings/oracle.asc ]; then
+-      log info "Oracle Repository: Key /usr/share/keyrings/oracle.asc already exists."
++    if [ -f /usr/share/keyrings/oracle-virtualbox-2016.asc ]; then
++      log info "Oracle Repository: Key /usr/share/keyrings/oracle-virtualbox-2016.asc already exists."
+     else
+       printf '%s\n' "${oracle_pgp}" | \
+         run_as_target_user tee -- "${log_dir_cur}/oracle-virtualbox-2016.asc" >/dev/null
+@@ -3948,7 +3948,10 @@ check_hash() {
+     run_as_target_user_and_dir "${dir}" "${checkhash[@]}" "${shafile}" || return 1
+   else
+       pushd -- "${dir}" >/dev/null
+-      log_run info run_as_target_user "${checkhash[@]}" "${shafile}" || return 1
++      if ! log_run info run_as_target_user "${checkhash[@]}" "${shafile}"; then
++        popd >/dev/null
++        return 1
++      fi
+       popd >/dev/null
+   fi
+   log info "SHA512 Hash Verification: 'success'"
+diff --git a/usr/bin/scurl-download b/usr/bin/scurl-download
+index 3c46668..a4739c7 100755
+--- a/usr/bin/scurl-download
++++ b/usr/bin/scurl-download
+@@ -10,4 +10,4 @@ set -o errtrace
+ shopt -s inherit_errexit
+ shopt -s shift_verbose
+ 
+-wcurl --curl-options=--tlsv1.3 "$@"
++wcurl --curl-options=--tlsv1.3 --curl-options=--proto --curl-options==https "$@"
+-- 
+2.43.0
+

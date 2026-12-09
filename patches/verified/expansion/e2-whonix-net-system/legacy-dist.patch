@@ -1,0 +1,84 @@
+From 2633de41b82e6207635e834e9cdbaca479c0bc3c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:19:32 +0000
+Subject: [PATCH] Fix policy-rc.d cleanup leak, extrepo abort, option parsing,
+ and Whonix check in release-upgrade
+
+- Register an EXIT trap calling revert_policy_rc_d_override so failed
+  upgrades never leave /usr/sbin/policy-rc.d returning 101 permanently
+  installed on the host.
+- Add missing "exit 1" when /etc/apt/sources.list.d/extrepo_kicksecure.sources
+  is detected.
+- Remove premature "break" statements in --downloadonly and --force so
+  combined CLI options are parsed.
+- Scope the Whonix derivative_list_contents check inside the legacy
+  derivative.list branch so systems already using derivative.sources do
+  not fail with an empty derivative_list_contents.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/sbin/release-upgrade | 16 ++++++++--------
+ 1 file changed, 8 insertions(+), 8 deletions(-)
+
+diff --git a/usr/sbin/release-upgrade b/usr/sbin/release-upgrade
+index 0f1b009..9a2f640 100755
+--- a/usr/sbin/release-upgrade
++++ b/usr/sbin/release-upgrade
+@@ -63,6 +63,7 @@ error_handler() {
+ }
+ 
+ trap error_handler ERR
++trap revert_policy_rc_d_override EXIT
+ 
+ override_policy_rc_d() {
+    true "INFO: Overriding policy-rc.d..."
+@@ -209,12 +210,10 @@ while true; do
+       --downloadonly)
+          downloadonly=true
+          shift
+-         break
+          ;;
+       --force)
+          force=true
+          shift
+-         break
+          ;;
+       --)
+          shift
+@@ -362,19 +361,19 @@ Aborting."
+          exit 1
+       fi
+    fi
+-fi
+ 
+-if ! printf '%s\n' "${derivative_list_contents}" | grep -- "whonix.org" >/dev/null 2>/dev/null; then
+-   if ! printf '%s\n' "${derivative_list_contents}" | grep -- "http://deb.w5j6stm77zs6652pgsij4awcjeel3eco7kvipheu6mtr623eyyehj4yd.onion" >/dev/null 2>/dev/null; then
+-      if test -e /usr/share/whonix/marker ; then
+-         true "ERROR: File /etc/apt/sources.list.d/derivative.list does not contain the Whonix repository.
++   if ! printf '%s\n' "${derivative_list_contents}" | grep -- "whonix.org" >/dev/null 2>/dev/null; then
++      if ! printf '%s\n' "${derivative_list_contents}" | grep -- "http://deb.w5j6stm77zs6652pgsij4awcjeel3eco7kvipheu6mtr623eyyehj4yd.onion" >/dev/null 2>/dev/null; then
++         if test -e /usr/share/whonix/marker ; then
++            true "ERROR: File /etc/apt/sources.list.d/derivative.list does not contain the Whonix repository.
+ Whonix repository is not enabled. Enable it first before proceeding.
+ 
+ See:
+ https://www.whonix.org/wiki/Project-APT-Repository
+ 
+ Aborting."
+-         exit 1
++            exit 1
++         fi
+       fi
+    fi
+ fi
+@@ -439,6 +438,7 @@ if [ -f /etc/apt/sources.list.d/extrepo_kicksecure.sources ]; then
+ Packages from this repo cannot be upgraded by this tool.
+ Most likely this system was distribution morphed from Debian to Kicksecure, but not all post-installation steps were done.
+ Please complete the post-installation steps at https://www.kicksecure.com/wiki/Debian#Post-Installation to prepare this system to be upgraded."
++   exit 1
+ fi
+ 
+ trap error_handler ERR
+-- 
+2.43.0
+

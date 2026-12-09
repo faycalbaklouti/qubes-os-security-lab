@@ -1,0 +1,105 @@
+From ac35bc6417050b9ef63c4ac58b6ee39a89a68838 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:15:10 +0000
+Subject: [PATCH] Fix read-only block device resolution for GPT, NVMe, and
+ partition >=2 roots
+
+Previously ro_test() ran "sed s/1//" on the blkid output and queried
+/sys/block/<root_disk>/ro, which broke on /dev/sda2, /dev/sda10,
+/dev/nvme0n1p1, /dev/nvme0n1p2, and /dev/mmcblk0p1 (crashing under
+set -e and failing to enable live mode on read-only media). Resolve
+the device via /sys/class/block/<dev>/ro and its parent whole-disk
+/sys/class/block/<dev>/../ro when a partition is in use.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../scripts/init-premount/livetest            | 55 ++++++++++++++++---
+ 1 file changed, 46 insertions(+), 9 deletions(-)
+
+diff --git a/etc/initramfs-tools/scripts/init-premount/livetest b/etc/initramfs-tools/scripts/init-premount/livetest
+index 5e3fc96..251b8b9 100755
+--- a/etc/initramfs-tools/scripts/init-premount/livetest
++++ b/etc/initramfs-tools/scripts/init-premount/livetest
+@@ -13,14 +13,46 @@ case "${1}" in
+ esac
+ 
+ output() {
+-   echo "live boot test: $@"
++   echo "live boot test: $*"
+ }
+ 
+ ro_test() {
+    output "Testing for live boot."
+-   root_uuid=$(echo "$ROOT" | sed 's/.*=//')
+-   root_disk=$(blkid -U "$root_uuid" | sed 's/1//' | sed 's#/dev/##')
+-   ro_check=$(cat /sys/block/"$root_disk"/ro)
++   case "$ROOT" in
++      UUID=*)
++         root_uuid="${ROOT#UUID=}"
++         root_dev="$(blkid -U "$root_uuid" 2>/dev/null || true)"
++         ;;
++      PARTUUID=*)
++         root_uuid=""
++         root_dev="$(blkid -t "$ROOT" -o device 2>/dev/null | head -n 1 || true)"
++         ;;
++      /dev/*)
++         root_uuid=""
++         root_dev="$(readlink -f "$ROOT" 2>/dev/null || printf '%s' "$ROOT")"
++         ;;
++      *)
++         root_uuid=""
++         root_dev=""
++         ;;
++   esac
++
++   root_dev_name="${root_dev#/dev/}"
++   root_disk="$root_dev_name"
++   ro_check=""
++
++   if [ -n "$root_dev_name" ] && [ -r "/sys/class/block/$root_dev_name/ro" ]; then
++      ro_check="$(cat "/sys/class/block/$root_dev_name/ro")"
++      if [ "$ro_check" = "0" ] && [ -e "/sys/class/block/$root_dev_name/partition" ] \
++         && [ -r "/sys/class/block/$root_dev_name/../ro" ]; then
++         parent_ro="$(cat "/sys/class/block/$root_dev_name/../ro")"
++         if [ "$parent_ro" = "1" ]; then
++            ro_check="1"
++         fi
++      fi
++   elif [ -n "$root_disk" ] && [ -r "/sys/block/$root_disk/ro" ]; then
++      ro_check="$(cat "/sys/block/$root_disk/ro")"
++   fi
+ 
+    if [ "$ro_check" = "0" ]; then
+       output "Read-write disk detected. Assuming persistent mode."
+@@ -36,9 +68,15 @@ ro_test() {
+ 
+ 
+ live_boot() {
+-   echo "root_uuid=\"$root_uuid"\" >> /scripts/local
+-   echo "BOOT=live" >> /scripts/local
+-   echo 'LIVE_BOOT_CMDLINE="root=/dev/disk/by-uuid/"$root_uuid" boot=live ip=frommedia plainroot union=overlay"' >> /scripts/local
++   if [ -n "$root_uuid" ]; then
++      printf 'root_uuid="%s"\n' "$root_uuid" >> /scripts/local
++      echo "BOOT=live" >> /scripts/local
++      echo 'LIVE_BOOT_CMDLINE="root=/dev/disk/by-uuid/"$root_uuid" boot=live ip=frommedia plainroot union=overlay"' >> /scripts/local
++   else
++      printf 'root_dev="%s"\n' "$root_dev" >> /scripts/local
++      echo "BOOT=live" >> /scripts/local
++      echo 'LIVE_BOOT_CMDLINE="root="$root_dev" boot=live ip=frommedia plainroot union=overlay"' >> /scripts/local
++   fi
+    output "Proceeding live boot."
+    exit 0
+ }
+@@ -49,8 +87,7 @@ read_write=error
+ ro_test
+ 
+ if [ "$read_write" = "error" ]; then
+-   output "Contents of /sys/block/<disk>/ro:"
+-   cat /sys/block/"$root_disk"/ro
++   output "Contents of /sys/class/block/<dev>/ro unavailable or invalid."
+    ## TODO: Should we exit 0 here or is non-zero more appropriate?
+    output "Proceeding persistent boot."
+    exit 0
+-- 
+2.43.0
+

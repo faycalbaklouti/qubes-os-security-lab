@@ -1,0 +1,257 @@
+From 12933f327061dfada6bb9fba47efc7bed2d73b49 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:09:43 +0000
+Subject: [PATCH] Fix kloakwl startup deadlock, integer overflows, and
+ find_wl_compositor env injection
+
+- Initialize wait_pollfd.fd after setting recv_read_fd = 0 in
+  applayer_config_init() to prevent an infinite poll(-1, -1) deadlock
+  when config messages arrive after kloakwl starts polling.
+- Prevent signed 32-bit integer overflows in layer_surface_configure()
+  (buffer stride*height*MAX_UNRELEASED_FRAMES), traverse_line() (64-bit
+  deltas/errors), and check_screen_touch() (64-bit bounds comparisons).
+- Strictly validate XDG_RUNTIME_DIR and WAYLAND_DISPLAY values in
+  find_wl_compositor before writing /run/kloak_wl_compositor_data so
+  unprivileged processes cannot inject newlines/environment variables
+  into root kloak.service via systemd EnvironmentFile; anchor regexes
+  with \A/\Z and open output with O_NOFOLLOW.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/kloakwl.c                        | 64 +++++++++++++---------------
+ usr/libexec/kloak/find_wl_compositor | 37 +++++++++++++---
+ 2 files changed, 61 insertions(+), 40 deletions(-)
+
+diff --git a/src/kloakwl.c b/src/kloakwl.c
+index fb8012e..d4a81c6 100644
+--- a/src/kloakwl.c
++++ b/src/kloakwl.c
+@@ -271,10 +271,10 @@ static bool check_screen_touch(struct output_geometry scr1,
+   grow_line_segment(&scr1.x, &scr1.width);
+   grow_line_segment(&scr1.y, &scr1.height);
+ 
+-  if (scr1.x < (scr2.x + scr2.width)
+-    && scr2.x < (scr1.x + scr1.width)
+-    && scr1.y < (scr2.y + scr2.height)
+-    && scr2.y < (scr1.y + scr1.height)) {
++  if ((int64_t)(scr1.x) < ((int64_t)(scr2.x) + (int64_t)(scr2.width))
++    && (int64_t)(scr2.x) < ((int64_t)(scr1.x) + (int64_t)(scr1.width))
++    && (int64_t)(scr1.y) < ((int64_t)(scr2.y) + (int64_t)(scr2.height))
++    && (int64_t)(scr2.y) < ((int64_t)(scr1.y) + (int64_t)(scr1.height))) {
+     return true;
+   }
+ 
+@@ -370,14 +370,15 @@ struct coord traverse_line(struct coord start, struct coord end,
+   static struct coord last_start = { 0 };
+   static struct coord last_end = { 0 };
+   static struct coord work_coord = { 0 };
+-  static struct coord err_adj = { 0 };
++  static int64_t err_adj_x = 0;
++  static int64_t err_adj_y = 0;
+   static struct coord direct_adj = { 0 };
+-  static int32_t err_val = 0;
+-  static int32_t err_2x_val = 0;
++  static int64_t err_val = 0;
++  static int64_t err_2x_val = 0;
+   static int32_t last_pos = 0;
+-  static int32_t max_pos = 0;
+-  static int32_t max_x = 0;
+-  static int32_t max_y = 0;
++  static int64_t max_pos = 0;
++  static int64_t max_x = 0;
++  static int64_t max_y = 0;
+   int32_t i = 0;
+ 
+   assert(pos >= 0);
+@@ -390,29 +391,21 @@ struct coord traverse_line(struct coord start, struct coord end,
+   if (last_start.x != start.x || last_start.y != start.y
+     || last_end.x != end.x || last_end.y != end.y || pos < last_pos) {
+     work_coord = start;
+-    err_adj.x = end.x - start.x;
+-    assert(err_adj.x != INT32_MIN);
+-    err_adj.x = abs(err_adj.x);
+-    err_adj.y = end.y - start.y;
+-    assert(err_adj.y != INT32_MIN);
+-    err_adj.y = -abs(err_adj.y);
++    err_adj_x = llabs((int64_t)(end.x) - (int64_t)(start.x));
++    err_adj_y = -llabs((int64_t)(end.y) - (int64_t)(start.y));
+     direct_adj.x = start.x < end.x ? 1 : -1;
+     direct_adj.y = start.y < end.y ? 1 : -1;
+-    err_val = err_adj.x + err_adj.y;
++    err_val = err_adj_x + err_adj_y;
+     err_2x_val = 0;
+     last_start = start;
+     last_end = end;
+     last_pos = 0;
+-    max_x = end.x - start.x;
+-    assert(max_x != INT32_MIN);
+-    max_x = abs(max_x);
+-    max_y = end.y - start.y;
+-    assert(max_y != INT32_MIN);
+-    max_y = abs(max_y);
++    max_x = err_adj_x;
++    max_y = -err_adj_y;
+     max_pos = MAX(max_x, max_y);
+   }
+ 
+-  if (pos > max_pos) {
++  if ((int64_t)(pos) > max_pos) {
+     *out_success = false;
+     return work_coord;
+   }
+@@ -422,18 +415,18 @@ struct coord traverse_line(struct coord start, struct coord end,
+ 
+   for (i = 0; i < pos - last_pos; i++) {
+     err_2x_val = err_val * 2;
+-    if (err_2x_val >= err_adj.y) {
++    if (err_2x_val >= err_adj_y) {
+       if (work_coord.x == end.x) {
+         break;
+       }
+-      err_val += err_adj.y;
++      err_val += err_adj_y;
+       work_coord.x += direct_adj.x;
+     }
+-    if (err_2x_val <= err_adj.x) {
++    if (err_2x_val <= err_adj_x) {
+       if (work_coord.y == end.y) {
+         break;
+       }
+-      err_val += err_adj.x;
++      err_val += err_adj_x;
+       work_coord.y += direct_adj.y;
+     }
+   }
+@@ -934,6 +927,11 @@ static void layer_surface_configure(__attribute__((unused)) void *data,
+   assert(height <= INT32_MAX);
+   assert(width > 0);
+   assert(height > 0);
++  if ((uint64_t)(width) * 4ULL * (uint64_t)(height)
++    > (uint64_t)(INT32_MAX / MAX_UNRELEASED_FRAMES)) {
++    errx(1, "FATAL ERROR: Layer dimensions %ux%u exceed maximum buffer size",
++      width, height);
++  }
+ 
+   /*
+    * The layer might already be initialized (if, for instance, one of the
+@@ -2090,16 +2088,14 @@ static void applayer_config_init(void) {
+   bool cursor_color_received = false;
+   enum ptc_packet_type msg_type = 0;
+   void *msg_obj = NULL;
+-  struct pollfd wait_pollfd = {
+-    .fd = recv_read_fd,
+-    .events = POLLIN,
+-    .revents = 0
+-  };
++  struct pollfd wait_pollfd = { 0 };
+   int wait_ret = 0;
+ 
+   init_msg_ring();
+   send_write_fd = 1; /* stdout */
+   recv_read_fd = 0; /* stdin */
++  wait_pollfd.fd = recv_read_fd;
++  wait_pollfd.events = POLLIN;
+ 
+   while (true) {
+     if (max_delay_received && cursor_color_received) {
+@@ -2119,7 +2115,7 @@ static void applayer_config_init(void) {
+       if (wait_ret == -1) {
+         err(1, "FATAL ERROR: Could not poll peer config fd");
+       }
+-      if (wait_pollfd.revents & POLLHUP) {
++      if (!(wait_pollfd.revents & POLLIN) && (wait_pollfd.revents & POLLHUP)) {
+         errx(0, "INFO: Peer disconnected during configuration, exiting");
+       }
+       continue;
+diff --git a/usr/libexec/kloak/find_wl_compositor b/usr/libexec/kloak/find_wl_compositor
+index 48a47f8..b174651 100755
+--- a/usr/libexec/kloak/find_wl_compositor
++++ b/usr/libexec/kloak/find_wl_compositor
+@@ -88,6 +88,23 @@ known_compositor_list: list[str] = [
+ 
+ kloak_env_save_str: str = "/run/kloak_wl_compositor_data"
+ 
++valid_xdg_runtime_dir_re: Pattern[str] = re.compile(
++    r"\A/[A-Za-z0-9._+-]+(?:/[A-Za-z0-9._+-]+)*\Z"
++)
++valid_wayland_display_re: Pattern[str] = re.compile(
++    r"\Awayland-[A-Za-z0-9._-]+\Z"
++)
++
++
++def is_safe_env_path(xdg_dir: str) -> bool:
++    """
++    Validates that XDG_RUNTIME_DIR is a clean absolute path with no newlines,
++    whitespace, or traversal components.
++    """
++    if valid_xdg_runtime_dir_re.match(xdg_dir) is None:
++        return False
++    return ".." not in Path(xdg_dir).parts
++
+ 
+ def wlsortmorph(obj: tuple[str, str]) -> str:
+     """
+@@ -101,14 +118,14 @@ def wlsortmorph(obj: tuple[str, str]) -> str:
+     ## there won't be UIDs higher than 9999999999), while the compositor index
+     ## is left-padded to four digits (no one will be running 10,000 Wayland
+     ## compositors at once, right?).
+-    extract_uid: Pattern[str] = re.compile(r"^(/[^/]+/[^/]+/)(\d+)$")
++    extract_uid: Pattern[str] = re.compile(r"\A(/[^/]+/[^/]+/)(\d+)\Z")
+     match_uid: Match[str] | None = extract_uid.match(obj[0])
+     if match_uid is None:
+         return "z"
+     uid_match_list: list[str] = list(match_uid.groups())
+     uid_match_list[1] = uid_match_list[1].zfill(10)
+ 
+-    extract_wl: Pattern[str] = re.compile(r"^(wayland-)(\d+)$")
++    extract_wl: Pattern[str] = re.compile(r"\A(wayland-)(\d+)\Z")
+     match_wl: Match[str] | None = extract_wl.match(obj[1])
+     if match_wl is None:
+         return "z"
+@@ -283,7 +300,7 @@ def scan(do_log: bool) -> bool:
+                 ## Logging not desirable here, process may have invalid text
+                 ## in its environment file.
+                 continue
+-            if current_process_env_str != "":
++            if is_safe_env_path(current_process_env_str):
+                 xdg_runtime_dir_set.add(current_process_env_str)
+ 
+     wayland_socket_list: list[tuple[str, str]] = []
+@@ -299,7 +316,10 @@ def scan(do_log: bool) -> bool:
+                     ## attempt to determine the file type of a FUSE
+                     ## mountpoint.
+                     continue
+-                if not xdg_runtime_dir_entry.name.startswith("wayland-"):
++                if (
++                    valid_wayland_display_re.match(xdg_runtime_dir_entry.name)
++                    is None
++                ):
+                     continue
+                 wayland_socket_list.append(
+                     (str(xdg_runtime_dir), xdg_runtime_dir_entry.name)
+@@ -330,7 +350,12 @@ def scan(do_log: bool) -> bool:
+         if found_compositor:
+             break
+ 
+-    if xdg_runtime_dir_var is None or wayland_display_var is None:
++    if (
++        xdg_runtime_dir_var is None
++        or wayland_display_var is None
++        or not is_safe_env_path(xdg_runtime_dir_var)
++        or valid_wayland_display_re.match(wayland_display_var) is None
++    ):
+         log_error(do_log, "No Wayland compositors found on active VT!")
+         return False
+ 
+@@ -338,7 +363,7 @@ def scan(do_log: bool) -> bool:
+         with os.fdopen(
+             os.open(
+                 kloak_env_save_str,
+-                os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_CLOEXEC,
++                os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_CLOEXEC | os.O_NOFOLLOW,
+                 mode=0o600,
+             ),
+             "r+",
+-- 
+2.43.0
+

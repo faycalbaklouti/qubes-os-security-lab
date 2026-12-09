@@ -1,0 +1,202 @@
+From 384cfafdc0ff7c95abeadf3b7fd8f6614737a900 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:00:29 +0000
+Subject: [PATCH] Confine security-misc helpers via dedicated
+ security_misc_pam_helpers profile
+
+etc/apparmor.d/abstractions/base.d/kicksecure is included via
+<abstractions/base> by confined profiles such as Tor Browser, HexChat,
+and systemcheck. Granting unconfined rUx transitions to the five bash
+scripts under /usr/libexec/security-misc/ allowed unprivileged confined
+processes (uid == euid) to execute commands unconfined via BASH_ENV or
+BASH_FUNC_* across all five scripts and via PATH overrides on scripts
+invoking unqualified commands, whereas changing those rules to rix
+caused AppArmor denials in pam-abort-on-locked-password and pam-info
+when invoked via pam_exec inside confined sudo/su callers.
+
+Transition all five helpers via rPx -> security_misc_pam_helpers to a
+dedicated AppArmor profile (etc/apparmor.d/usr.libexec.security-misc.pam-helpers)
+loaded by dh_apparmor and reload already-loaded AppArmor profiles on
+package configure via debian/apparmor-profile-dist.postinst. Permit only
+the fixed binaries and state files required by those helpers (including
+directory-inode mode lockdown /home/*/ w and capability fsetid for
+permission-lockdown) while denying network, unix, /home/*, /home/*/**,
+/root/**, /tmp/**, /var/tmp/**, /dev/shm/**, and /run/user/**.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ debian/apparmor-profile-dist.postinst         | 23 +++++
+ debian/rules                                  |  4 +
+ etc/apparmor.d/abstractions/base.d/kicksecure | 10 +-
+ .../usr.libexec.security-misc.pam-helpers     | 94 +++++++++++++++++++
+ 4 files changed, 126 insertions(+), 5 deletions(-)
+ create mode 100755 debian/apparmor-profile-dist.postinst
+ create mode 100644 etc/apparmor.d/usr.libexec.security-misc.pam-helpers
+
+diff --git a/debian/apparmor-profile-dist.postinst b/debian/apparmor-profile-dist.postinst
+new file mode 100755
+index 0000000..48b5f8f
+--- /dev/null
++++ b/debian/apparmor-profile-dist.postinst
+@@ -0,0 +1,23 @@
++#!/bin/sh
++
++## Copyright (C) 2012 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
++## See the file COPYING for copying conditions.
++
++set -e
++
++#DEBHELPER#
++
++## Profiles already loaded in the kernel were compiled from the previous
++## /etc/apparmor.d/abstractions/base.d/kicksecure. Recompile and replace them
++## so that the changed exec transitions take effect without a reboot.
++if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
++   if command -v aa-enabled >/dev/null 2>&1 && aa-enabled --quiet 2>/dev/null; then
++      if [ -x /lib/apparmor/apparmor.systemd ]; then
++         /lib/apparmor/apparmor.systemd reload >/dev/null 2>&1 || true
++      elif [ -x /usr/lib/apparmor/apparmor.systemd ]; then
++         /usr/lib/apparmor/apparmor.systemd reload >/dev/null 2>&1 || true
++      fi
++   fi
++fi
++
++exit 0
+diff --git a/debian/rules b/debian/rules
+index ca5e85c..8a71a1a 100755
+--- a/debian/rules
++++ b/debian/rules
+@@ -8,5 +8,9 @@
+ %:
+ 	dh $@ --with=config-package
+ 
++override_dh_install:
++	dh_install
++	dh_apparmor --profile-name=usr.libexec.security-misc.pam-helpers -papparmor-profile-dist
++
+ override_dh_installchangelogs:
+ 	dh_installchangelogs changelog.upstream upstream
+diff --git a/etc/apparmor.d/abstractions/base.d/kicksecure b/etc/apparmor.d/abstractions/base.d/kicksecure
+index 5f3f1bf..ab50c3a 100644
+--- a/etc/apparmor.d/abstractions/base.d/kicksecure
++++ b/etc/apparmor.d/abstractions/base.d/kicksecure
+@@ -77,11 +77,11 @@
+   ## AppArmor feature request:
+   ## allow adding permissions globally using drop-in .d folder
+   ## https://gitlab.com/apparmor/apparmor/issues/50
+-  /usr/libexec/security-misc/permission-lockdown rUx,
+-  /usr/libexec/security-misc/pam-abort-on-locked-password rUx,
+-  /usr/libexec/security-misc/pam-info rUx,
+-  /usr/libexec/security-misc/pam_only_if_login rUx,
+-  /usr/libexec/security-misc/pam_faillock_not_if_x rUx,
++  /usr/libexec/security-misc/permission-lockdown rPx -> security_misc_pam_helpers,
++  /usr/libexec/security-misc/pam-abort-on-locked-password rPx -> security_misc_pam_helpers,
++  /usr/libexec/security-misc/pam-info rPx -> security_misc_pam_helpers,
++  /usr/libexec/security-misc/pam_only_if_login rPx -> security_misc_pam_helpers,
++  /usr/libexec/security-misc/pam_faillock_not_if_x rPx -> security_misc_pam_helpers,
+   /etc/security/ r,
+   /etc/security/access-security-misc.conf r,
+   /etc/security/faillock.conf r,
+diff --git a/etc/apparmor.d/usr.libexec.security-misc.pam-helpers b/etc/apparmor.d/usr.libexec.security-misc.pam-helpers
+new file mode 100644
+index 0000000..ab45598
+--- /dev/null
++++ b/etc/apparmor.d/usr.libexec.security-misc.pam-helpers
+@@ -0,0 +1,94 @@
++include <tunables/global>
++
++## Copyright (C) 2012 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
++## See the file COPYING for copying conditions.
++
++profile security_misc_pam_helpers flags=(attach_disconnected) {
++  include <abstractions/base>
++  include <abstractions/consoles>
++  include if exists <local/usr.libexec.security-misc.pam-helpers>
++
++  deny network,
++  deny unix,
++  /home/*/ w,
++  @{HOMEDIRS}/*/ w,
++  /rw/home/*/ w,
++  deny /home/* rwlkmx,
++  deny /home/*/** rwlkmx,
++  deny @{HOMEDIRS}/* rwlkmx,
++  deny @{HOMEDIRS}/*/** rwlkmx,
++  deny /rw/home/* rwlkmx,
++  deny /rw/home/*/** rwlkmx,
++  deny /usr/local/lib/python3*/** r,
++  deny /root/** rwlkmx,
++  deny /tmp/** rwlkmx,
++  deny /var/tmp/** rwlkmx,
++  deny /dev/shm/** rwlkmx,
++  deny /run/user/** rwlkmx,
++
++  capability audit_write,
++  capability chown,
++  capability dac_override,
++  capability dac_read_search,
++  capability fowner,
++  capability fsetid,
++
++  /{,usr/}bin/bash mr,
++  /{,usr/}bin/bash rix,
++  /usr/libexec/security-misc/{permission-lockdown,pam-abort-on-locked-password,pam-info,pam_only_if_login,pam_faillock_not_if_x} r,
++
++  /{,usr/}bin/cat rix,
++  /{,usr/}bin/chmod rix,
++  /{,usr/}bin/cut rix,
++  /{,usr/}bin/dir rix,
++  /{,usr/}bin/get-kernel-param rix,
++  /{,usr/}bin/grep rix,
++  /{,usr/}bin/id rix,
++  /{,usr/}bin/mkdir rix,
++  /{,usr/}bin/passwd rix,
++  /{,usr/}bin/python3* rix,
++  /{,usr/}bin/str_replace rix,
++  /{,usr/}bin/touch rix,
++  /{,usr/}bin/wc rix,
++  /{,usr/}bin/whoami rix,
++  /{,usr/}sbin/faillock rix,
++
++  /etc/default/locale r,
++  /etc/environment r,
++  /etc/group r,
++  /etc/login.defs r,
++  /etc/nsswitch.conf r,
++  /etc/pam.d/ r,
++  /etc/pam.d/* r,
++  /etc/pam-info-debug r,
++  /etc/passwd r,
++  /etc/security/ r,
++  /etc/security/access-security-misc.conf r,
++  /etc/security/faillock.conf r,
++  /etc/security/faillock.conf.security-misc r,
++  /etc/security/faillock.conf.security-misc-orig r,
++  /etc/shadow r,
++
++  /home/ r,
++  /rw/home/ r,
++  /usr/bin/ r,
++  /usr/lib/python3/** r,
++  /usr/lib/python3.*/** mr,
++  /usr/local/etc/pam-info-debug r,
++  /usr/sbin/ r,
++  /usr/share/kicksecure/marker r,
++  /usr/share/whonix/marker r,
++
++  /var/cache/security-misc/ rw,
++  /var/cache/security-misc/state-files/ rw,
++  /var/cache/security-misc/state-files/* rw,
++  /var/lib/security-misc/ r,
++  /var/lib/security-misc/faillock/ rw,
++  /var/lib/security-misc/faillock/** rwk,
++  /run/faillock/ rw,
++  /run/faillock/** rwk,
++
++  @{PROC}/cmdline r,
++  @{PROC}/1/cmdline r,
++  @{PROC}/@{pid}/loginuid r,
++}
+-- 
+2.43.0
+

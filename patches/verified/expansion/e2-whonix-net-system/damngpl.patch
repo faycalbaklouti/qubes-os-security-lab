@@ -1,0 +1,173 @@
+From e45c01ddf9589fe91c0dca325f4380248dd0f460 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:13:57 +0000
+Subject: [PATCH] Fix 2-arg open() command execution, EOF stanza drop, and
+ metadata validation in damngpl
+
+- Replace 2-argument open(FILE, $file) with 3-argument open(my $fh, "<", $file)
+  and check @ARGV instead of $ARGV[0] so filenames containing pipe or
+  redirection characters cannot execute shell commands or clobber files
+  and filename "0" is handled properly.
+- Flush the final dpkg status stanza at EOF when the input does not end
+  with a blank line.
+- Validate extracted Debian source package names and versions against
+  policy-compliant character classes to prevent path traversal and
+  injection into downstream consumers.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/bin/damngpl | 116 ++++++++++++++++++++++++++++--------------------
+ 1 file changed, 67 insertions(+), 49 deletions(-)
+
+diff --git a/usr/bin/damngpl b/usr/bin/damngpl
+index e4a0f8b..37a7a33 100755
+--- a/usr/bin/damngpl
++++ b/usr/bin/damngpl
+@@ -47,70 +47,86 @@ if(!$opt_source && !$opt_dget && !$opt_snapshot) {
+   'nofile' => $opt_nofile,
+ );
+ 
+-if($ARGV[0]) {
+-  foreach $file (@ARGV) {
+-    open(FILE, $file) || die("Cannot open $file: $!");
+-    processstatus(FILE);
+-    close(FILE);
++if(@ARGV) {
++  foreach my $file (@ARGV) {
++    open(my $fh, '<', $file) || die("Cannot open $file: $!");
++    processstatus($fh);
++    close($fh);
+   }
+ } else {
+-  processstatus(STDIN);
++  processstatus(\*STDIN);
++}
++
++sub emitblock {
++  my($package, $status, $version, $source) = @_;
++  my($sourceversion, $sourceversionnoepoch);
++
++  return unless (defined($package) && $package ne "")
++             || (defined($status) && $status ne "")
++             || (defined($version) && $version ne "")
++             || (defined($source) && $source ne "");
++
++  $package = "" unless defined($package);
++  $status = "" unless defined($status);
++  $version = "" unless defined($version);
++  $source = "" unless defined($source);
++  $sourceversion = "";
++
++  if(($status =~ /not-installed/) || !$package || !$status || !$version) {
++    unless($status =~ /not-installed/) {
++      print STDERR "WARN: Cannot figure out block (package '$package', status '$status', version '$version', source '$source', sourceversion '$sourceversion')\n";
++    }
++    return;
++  }
++
++  # If the package doesn't have an explicit source, the source is the same name as the package.
++  $source = $package if(!$source);
++  $sourceversion = $version;
++
++  # If the source package name has parens in it, the source package version is in the parens,
++  # most likely different from the binary package's version.
++  if($source =~ /^(.*?) \((.*?)\)$/) {
++    $source = $1;
++    $sourceversion = $2;
++  }
++
++  # +bN is a binNMU, ignore that part of the version number.
++  if($sourceversion =~ /^(.*?)\+b\d+$/) {
++    $sourceversion = $1;
++  }
++
++  # Reject malformed package names or versions (e.g. path traversal or whitespace/control chars).
++  if($source !~ /\A[a-z0-9][a-z0-9+.-]+\z/i || $sourceversion !~ /\A[0-9][0-9A-Za-z.+:~-]*\z/) {
++    print STDERR "WARN: Ignoring invalid package metadata (source '$source', version '$sourceversion')\n";
++    return;
++  }
++
++  # A colon separates the epoch from the rest of the version.
++  ($sourceversionnoepoch = $sourceversion) =~ s/^\d+://g;
++
++  if(!$printed{"$source=$sourceversion"}) {
++    if(($config{'nofile'}) || (!-e "${source}_$sourceversionnoepoch.dsc")) {
++      if($config{'source'}) { print "$source=$sourceversion\n"; }
++      if($config{'dget'}) { print "${source}_$sourceversionnoepoch\n"; }
++      if($config{'snapshot'}) { print "deb-src http://snapshot.debian.net/archive pool $source\n"; }
++      $printed{"$source=$sourceversion"} = 1;
++    }
++  }
+ }
+ 
+ sub processstatus { # begin sub processstatus
+   my($fh) = shift;
+-  my($package, $status, $version, $source, $sourceversion, $sourceversionnoepoch);
++  my($package, $status, $version, $source) = ("", "", "", "");
+   my($l);
+ 
+   while($l = <$fh>) { # begin file line loop
+     chomp $l;
+     if($l eq "") { # begin block check
+-      # At this point the block is finished.
+-      if(($status =~ /not-installed/) || !$package || !$status || !$version) {
+-        # If I can't figure out the block, (possibly) warn and ignore it.
+-        unless($status =~ /not-installed/) {
+-          print STDERR "WARN: Cannot figure out block (package '$package', status '$status', version '$version', source '$source', sourceversion '$sourceversion')\n";
+-        }
+-        $package = "";
+-        $status = "";
+-        $version = "";
+-        $source = "";
+-        $sourceversion = "";
+-        next;
+-      }
+-      # If the package doesn't have an explicit source, the source is the same name as the package.
+-      $source = $package if(!$source);
+-      $sourceversion = $version;
+-
+-      # If the source package name has parens in it, the source package version is in the parens,
+-      # most likely different from the binary package's version.
+-      if($source =~ /^(.*?) \((.*?)\)$/) {
+-        $source = $1;
+-        $sourceversion = $2;
+-      }
+-
+-      # +bN is a binNMU, ignore that part of the version number.
+-      if($sourceversion =~ /^(.*?)\+b\d+$/) {
+-        $sourceversion = $1;
+-      }
+-
+-      # A colon separates the epoch from the rest of the version.
+-      ($sourceversionnoepoch = $sourceversion) =~ s/^\d+://g;
+-
+-      if(!$printed{"$source=$sourceversion"}) {
+-        if(($config{'nofile'}) || (!-e "${source}_$sourceversionnoepoch.dsc")) {
+-          if($config{'source'}) { print "$source=$sourceversion\n"; }
+-          if($config{'dget'}) { print "${source}_$sourceversionnoepoch\n"; }
+-          if($config{'snapshot'}) { print "deb-src http://snapshot.debian.net/archive pool $source\n"; }
+-          $printed{"$source=$sourceversion"} = 1;
+-        }
+-      }
+-
++      emitblock($package, $status, $version, $source);
+       $package = "";
+       $status = "";
+       $version = "";
+       $source = "";
+-      $sourceversion = "";
+     } else { # else block check
+       # If we are still in the middle of a block, continue collecting fields.
+       if($l =~ /^Package: (.*?)$/) { $package = $1; }
+@@ -120,6 +136,8 @@ sub processstatus { # begin sub processstatus
+     } # end block check
+   } # end file line loop
+ 
++  # Flush final stanza if the file did not end with a trailing blank line.
++  emitblock($package, $status, $version, $source);
+ } # end sub processstatus
+ 
+ __END__
+-- 
+2.43.0
+

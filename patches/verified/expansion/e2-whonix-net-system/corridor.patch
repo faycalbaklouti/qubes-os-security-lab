@@ -1,0 +1,82 @@
+From 612f0c4df14a34568db33b9f1b114ecd091afe15 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:00:30 +0000
+Subject: [PATCH] Lock ip6tables FORWARD idempotently and fix manual TTY --init
+ stdin block
+
+- Install an idempotent ip6tables CORRIDOR_FILTER FORWARD rejection
+  chain (flushing and re-inserting cleanly if a stale chain already
+  exists) before enabling net.ipv4.ip_forward=1 so IPv6 packets cannot
+  be forwarded if net.ipv6.conf.all.forwarding=1 is later enabled (for
+  example by Qubes network-proxy-setup.sh when the ipv6 feature is
+  active); tear down the ip6tables chain on stop.
+- Skip reading stdin via grep when corridor-load-ipset-logged is invoked
+  with --init (matching corridor-load-ipset-relays) so manual TTY
+  invocations of corridor-init-forwarding do not block waiting for EOF.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ sbin/corridor-init-forwarding   | 18 ++++++++++++++----
+ sbin/corridor-load-ipset-logged |  6 ++++--
+ sbin/corridor-stop-forwarding   |  6 ++++++
+ 3 files changed, 24 insertions(+), 6 deletions(-)
+
+diff --git a/sbin/corridor-init-forwarding b/sbin/corridor-init-forwarding
+index 3d51c77..109b778 100755
+--- a/sbin/corridor-init-forwarding
++++ b/sbin/corridor-init-forwarding
+@@ -14,10 +14,20 @@ iptables -w -A CORRIDOR_FILTER -m set --match-set corridor_logged src -j LOG \
+ iptables -w -A CORRIDOR_FILTER -j REJECT --reject-with icmp-host-prohibited
+ iptables -w -I FORWARD -j CORRIDOR_FILTER
+ 
+-# Enable IPv4 forwarding in general
+-sysctl net.ipv4.ip_forward=1
+-
+-# Disable IPv6 forwarding if the kernel supports IPv6
++# Fail closed for IPv6 forwarding if the kernel supports IPv6
+ if test -e /proc/sys/net/ipv6/conf/all/forwarding; then
+ 	sysctl net.ipv6.conf.all.forwarding=0
++	if command -v ip6tables >/dev/null 2>&1; then
++		if ip6tables -w -N CORRIDOR_FILTER 2>/dev/null; then
++			:
++		else
++			ip6tables -w -F CORRIDOR_FILTER
++		fi
++		ip6tables -w -A CORRIDOR_FILTER -j REJECT --reject-with icmp6-adm-prohibited
++		ip6tables -w -D FORWARD -j CORRIDOR_FILTER 2>/dev/null || true
++		ip6tables -w -I FORWARD -j CORRIDOR_FILTER
++	fi
+ fi
++
++# Enable IPv4 forwarding in general
++sysctl net.ipv4.ip_forward=1
+diff --git a/sbin/corridor-load-ipset-logged b/sbin/corridor-load-ipset-logged
+index 1281323..376e8e8 100755
+--- a/sbin/corridor-load-ipset-logged
++++ b/sbin/corridor-load-ipset-logged
+@@ -1,4 +1,6 @@
+ #!/bin/sh -e
+ 
+-grep '[^[:space:]]' |
+-corridor-load-ipset "$@" "${0##*-}" hash:net
++{
++	test "$1" = --init ||
++	grep '[^[:space:]]'
++} | corridor-load-ipset "$@" "${0##*-}" hash:net
+diff --git a/sbin/corridor-stop-forwarding b/sbin/corridor-stop-forwarding
+index 61c69f1..21c84c0 100755
+--- a/sbin/corridor-stop-forwarding
++++ b/sbin/corridor-stop-forwarding
+@@ -5,3 +5,9 @@ sysctl net.ipv4.ip_forward=0
+ iptables -w -D FORWARD -j CORRIDOR_FILTER
+ iptables -w -F CORRIDOR_FILTER
+ iptables -w -X CORRIDOR_FILTER
++
++if test -e /proc/sys/net/ipv6/conf/all/forwarding && command -v ip6tables >/dev/null 2>&1; then
++	ip6tables -w -D FORWARD -j CORRIDOR_FILTER 2>/dev/null || true
++	ip6tables -w -F CORRIDOR_FILTER 2>/dev/null || true
++	ip6tables -w -X CORRIDOR_FILTER 2>/dev/null || true
++fi
+-- 
+2.43.0
+

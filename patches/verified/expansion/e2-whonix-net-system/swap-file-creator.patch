@@ -1,0 +1,98 @@
+From 6f388a974e6a0d700628d605668e0910071cb8fd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:15:10 +0000
+Subject: [PATCH] Eliminate world-readable swapfile creation race and align
+ config defaults
+
+- Create the swap file under "umask 0077" so the inode is mode 0600 from
+  creation and local unprivileged users cannot open a readable file
+  descriptor before "chmod 0600" runs.
+- Align /etc/default/swap-file-creator comments with the actual variable
+  name (SWAPFILE_SIZE_CUSTOM_MB) and boolean values (VERBOSE and
+  DO_PRE_CHECK: true/false, preserving HIBERNATION yes/no as required by
+  calculate-swap-size), and accept legacy "yes"/"no" values for
+  DO_PRE_CHECK.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ etc/default/swap-file-creator                 | 16 ++++++++--------
+ usr/share/swap-file-creator/swap-file-creator |  8 ++++----
+ 2 files changed, 12 insertions(+), 12 deletions(-)
+
+diff --git a/etc/default/swap-file-creator b/etc/default/swap-file-creator
+index 28f0ada..5085520 100755
+--- a/etc/default/swap-file-creator
++++ b/etc/default/swap-file-creator
+@@ -5,16 +5,16 @@
+ 
+ ## bash fragment
+ 
+-## SWAP_FILE_SIZE_CUSTOM_MB
+-#SWAP_FILE_SIZE_CUSTOM_MB=2048
++## SWAPFILE_SIZE_CUSTOM_MB
++#SWAPFILE_SIZE_CUSTOM_MB=2048
+ 
+ ## verbose output
+ ## defaults to:
+-## no
++## false
+ ## possible values:
+-## yes
+-## no
+-#VERBOSE="no"
++## true
++## false
++#VERBOSE="false"
+ 
+ ## No change required unless you know what you are doing.
+ #UUID="0615ba72-85b0-4183-8d54-300bb0d2e491"
+@@ -42,10 +42,10 @@
+ ## Pass 'yes' to create a swap file large enough for hibernation.
+ #HIBERNATION="no"
+ 
+-## Pass 'yes' or 'no' to enable or disable both:
++## Pass 'true' or 'false' to enable or disable both:
+ ## - the LUKS check
+ ## - virtualizer check
+ ## Useful for:
+ ## - enabling swap on unencrypted installations
+ ## - using swap-file-creator inside Xen or Qubes.
+-#DO_PRE_CHECK="yes"
++#DO_PRE_CHECK="true"
+diff --git a/usr/share/swap-file-creator/swap-file-creator b/usr/share/swap-file-creator/swap-file-creator
+index ebbcb54..7e542f0 100755
+--- a/usr/share/swap-file-creator/swap-file-creator
++++ b/usr/share/swap-file-creator/swap-file-creator
+@@ -137,7 +137,7 @@ set_defaults() {
+ should_make_swapfile() {
+   local do_pre_check="$1" virt="$2" luks_ok="$3"
+ 
+-  if [ "${do_pre_check}" = 'false' ]; then
++  if [ "${do_pre_check}" = 'false' ] || [ "${do_pre_check}" = 'no' ]; then
+     printf '%s\n' 'proceed'
+     return 0
+   fi
+@@ -273,7 +273,7 @@ do_start() {
+ 
+   local luks_ok should_make_swapfile_status
+   luks_ok='false'
+-  if [ "${DO_PRE_CHECK}" = 'true' ] && [ "${systemd_detect_virt_output}" != 'xen' ]; then
++  if { [ "${DO_PRE_CHECK}" = 'true' ] || [ "${DO_PRE_CHECK}" = 'yes' ]; } && [ "${systemd_detect_virt_output}" != 'xen' ]; then
+     if luks-path-check "${SWAPFILE}" &>/dev/null ; then
+       luks_ok='true'
+     fi
+@@ -396,9 +396,9 @@ do_start() {
+     ## > swapon: /var/swapfile: swapon failed: Invalid argument
+     ## https://unix.stackexchange.com/questions/599949/swapfile-swapon-invalid-argument
+     ## https://btrfs.readthedocs.io/en/latest/Swapfile.html
+-    btrfs filesystem mkswapfile --uuid "${UUID}" --size "${swapfile_target_size_bytes}" "${SWAPFILE}"
++    ( umask 0077 && btrfs filesystem mkswapfile --uuid "${UUID}" --size "${swapfile_target_size_bytes}" "${SWAPFILE}" )
+   else
+-    fallocate --length "${swapfile_target_size_bytes}" "${SWAPFILE}"
++    ( umask 0077 && fallocate --length "${swapfile_target_size_bytes}" "${SWAPFILE}" )
+     # shellcheck disable=SC2086
+     mkswap --label "swapfile" --uuid "${UUID}" "${SWAPFILE}" ${MKSWAP_EXTRA} >/dev/null
+   fi
+-- 
+2.43.0
+

@@ -1,0 +1,129 @@
+From 03cae5b91f32ce66af277da8191bff875eaade07 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:00:30 +0000
+Subject: [PATCH] Enforce role-separated OpenPGP and SHA256 verification in
+ hardened-kernel build
+
+- Verify sha256sums.asc using gpgv --output against the kernel.org
+  autosigner keyring and parse only the verified gpgv output to validate
+  the SHA256 digest of linux-<version>.tar.xz prior to xz decompression.
+- Verify linux-<version>.tar.sign over the uncompressed .tar archive
+  against the kernel developer keyring and verify
+  linux-hardened-<version>.a.patch.sig against the linux-hardened
+  keyring before extracting or patching kernel sources, cleaning up
+  temporary keyrings and intermediate tar archives on any failure path.
+- Add gnupg, gpgv, and xz-utils to Depends in debian/control.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ debian/control                  |  1 +
+ usr/share/hardened-kernel/build | 78 ++++++++++++++++++++++++++++++++-
+ 2 files changed, 78 insertions(+), 1 deletion(-)
+
+diff --git a/debian/control b/debian/control
+index d644c84..8fe2c92 100644
+--- a/debian/control
++++ b/debian/control
+@@ -21,6 +21,7 @@ Architecture: all
+ Depends: build-essential,
+  libssl-dev, libncurses-dev, fakeroot,
+  libelf-dev, bison, flex, gcc-12-plugin-dev, curl, bc, kmod, cpio,
++ gnupg, gpgv, xz-utils,
+  ${misc:Depends}
+ Description: Hardened Kernel for Host and VMs
+  This is a hardened kernel configuration for Whonix / Kicksecure.
+diff --git a/usr/share/hardened-kernel/build b/usr/share/hardened-kernel/build
+index 58f509d..0c81378 100755
+--- a/usr/share/hardened-kernel/build
++++ b/usr/share/hardened-kernel/build
+@@ -93,10 +93,86 @@ ls "${source_folder}"
+ ls "${working_folder}"
+ 
+ ## Sanity tests.
++test -r "${source_folder}/sha256sums.asc"
++test -r "${source_folder}/linux-${version}.tar.sign"
+ test -r "${source_folder}/linux-${version}.tar.xz"
+ test -r "${source_folder}/linux-hardened-${version}.a.patch"
++test -r "${source_folder}/linux-hardened-${version}.a.patch.sig"
++
++## Cryptographically verify downloaded kernel archive (both checksum autosigner
++## SHA256 before xz decompression and developer OpenPGP signature over the
++## uncompressed .tar) plus the linux-hardened patch using role-separated keys.
++verify_and_extract_sources() {
++   local keys_folder gpg_tmp_dir autosigner_kr kernel_kr hardened_kr
++   local verified_sums expected_sha256 actual_sha256 uncompressed_tar
++   keys_folder="/usr/src/hardened-kernel/keys"
++   gpg_tmp_dir="$(mktemp --directory "${working_folder}/gpgv.XXXXXXXXXX")"
++   chmod 0700 -- "${gpg_tmp_dir}"
++
++   autosigner_kr="${gpg_tmp_dir}/autosigner.gpg"
++   kernel_kr="${gpg_tmp_dir}/kernel.gpg"
++   hardened_kr="${gpg_tmp_dir}/hardened.gpg"
++   verified_sums="${gpg_tmp_dir}/sha256sums.verified"
++   uncompressed_tar="${working_folder}/linux-${version}.tar"
++
++   if [ ! -r "${keys_folder}/B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1.asc" ] \
++      || [ ! -r "${keys_folder}/647F28654894E3BD457199BE38DBBDC86092693E.asc" ] \
++      || [ ! -r "${keys_folder}/E240B57E2C4630BA768E2F26FC1B547C8D8172C8.asc" ] \
++      || ! gpg --batch --dearmor < "${keys_folder}/B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1.asc" > "${autosigner_kr}" 2>/dev/null \
++      || ! gpg --batch --dearmor < "${keys_folder}/647F28654894E3BD457199BE38DBBDC86092693E.asc" > "${kernel_kr}" 2>/dev/null \
++      || ! gpg --batch --dearmor < "${keys_folder}/E240B57E2C4630BA768E2F26FC1B547C8D8172C8.asc" > "${hardened_kr}" 2>/dev/null \
++      || [ ! -s "${autosigner_kr}" ] || [ ! -s "${kernel_kr}" ] || [ ! -s "${hardened_kr}" ]; then
++      safe-rm -r -f -- "${gpg_tmp_dir}"
++      printf '%s\n' "ERROR: Missing or empty trusted OpenPGP key(s) in '${keys_folder}'." >&2
++      return 1
++   fi
++
++   if ! gpgv --keyring "${autosigner_kr}" --output "${verified_sums}" "${source_folder}/sha256sums.asc" >/dev/null 2>&1; then
++      safe-rm -r -f -- "${gpg_tmp_dir}"
++      printf '%s\n' "ERROR: OpenPGP signature verification failed for '${source_folder}/sha256sums.asc'!" >&2
++      return 1
++   fi
++
++   expected_sha256="$(awk -v f="linux-${version}.tar.xz" 'NF == 2 && ($2 == f || $2 == "*" f) { print $1; exit }' "${verified_sums}")"
++   if [ -z "${expected_sha256}" ]; then
++      safe-rm -r -f -- "${gpg_tmp_dir}"
++      printf '%s\n' "ERROR: Entry for 'linux-${version}.tar.xz' not found in verified output of '${source_folder}/sha256sums.asc'!" >&2
++      return 1
++   fi
++   actual_sha256="$(sha256sum -- "${source_folder}/linux-${version}.tar.xz" | awk '{ print $1 }')"
++   if [ "${actual_sha256}" != "${expected_sha256}" ]; then
++      safe-rm -r -f -- "${gpg_tmp_dir}"
++      printf '%s\n' "ERROR: SHA256 mismatch for 'linux-${version}.tar.xz'!" >&2
++      return 1
++   fi
++
++   if ! xz --decompress --keep --stdout -- "${source_folder}/linux-${version}.tar.xz" > "${uncompressed_tar}"; then
++      safe-rm -r -f -- "${gpg_tmp_dir}" "${uncompressed_tar}"
++      printf '%s\n' "ERROR: Failed to decompress '${source_folder}/linux-${version}.tar.xz'!" >&2
++      return 1
++   fi
++   if ! gpgv --keyring "${kernel_kr}" "${source_folder}/linux-${version}.tar.sign" "${uncompressed_tar}" >/dev/null 2>&1; then
++      safe-rm -r -f -- "${gpg_tmp_dir}" "${uncompressed_tar}"
++      printf '%s\n' "ERROR: OpenPGP developer signature verification failed for 'linux-${version}.tar.sign'!" >&2
++      return 1
++   fi
++
++   if ! gpgv --keyring "${hardened_kr}" "${source_folder}/linux-hardened-${version}.a.patch.sig" "${source_folder}/linux-hardened-${version}.a.patch" >/dev/null 2>&1; then
++      safe-rm -r -f -- "${gpg_tmp_dir}" "${uncompressed_tar}"
++      printf '%s\n' "ERROR: OpenPGP signature verification failed for '${source_folder}/linux-hardened-${version}.a.patch'!" >&2
++      return 1
++   fi
++
++   safe-rm -r -f -- "${gpg_tmp_dir}"
++   if ! tar -xf "${uncompressed_tar}" -C "${working_folder}"; then
++      safe-rm -f -- "${uncompressed_tar}"
++      printf '%s\n' "ERROR: Failed to extract '${uncompressed_tar}'!" >&2
++      return 1
++   fi
++   safe-rm -f -- "${uncompressed_tar}"
++}
+ 
+-tar -xf "${source_folder}/linux-${version}.tar.xz" -C "${working_folder}"
++verify_and_extract_sources
+ 
+ ## Debugging.
+ ls "${extracted_linux_kernel_sources_folder}"
+-- 
+2.43.0
+
