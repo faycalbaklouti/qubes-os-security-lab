@@ -1328,3 +1328,20 @@ sudo nft list table inet vpn-failclosed        # must print chain tunnel_only wi
 ```
 
 Then run `WORKAROUNDS.md` Section 8 Step 1 (keep a continuous UDP socket sending in the client qube while disconnecting the VPN tunnel and watching `tcpdump -nni <uplink>` in `sys-net`): expect **`0` leaked packets**.
+---
+
+## 22. Third-party Wyng encrypted backups (`wyng-backup` & `wyng-util-qubes`): plaintext archive swap self-check
+
+If you use the third-party community tool **Wyng** (`codeberg.org/tasket/wyng-backup` `v0.8.1` or `09alpha`, optionally with `wyng-util-qubes` in `dom0`) to store **encrypted** backups on an untrusted remote VM or server, stock Wyng exits `0` if the remote storage replaces your encrypted archive with an unencrypted (`ci = 00`) archive carrying a different UUID — restoring forged data on `receive` and writing your next `send` backup in cleartext without asking for a passphrase, with only a single `Un-encrypted archive` console line ([Advisory 55](02-outside-threat-model-worth-fixing/55-HIGH-COMMUNITY-wyng-backup-plaintext-downgrade-wyng-util-qubes-securedrop-and-tfc.md); proven with the real Wyng CLI on loop-mounted Btrfs in private namespaces, not run on a live Qubes `dom0`).
+
+**Am I affected / Pre-operation verification (until patched):**
+1. Check your installed Wyng local cache headers in `dom0` (read-only):
+
+```bash
+head -n 3 /var/lib/wyng/a_*/archive.ini 2>/dev/null
+```
+
+Encrypted archives show a non-zero cipher code (such as `ci = 35` or `ci = 32` beneath `[WYNG03]`/`[WYNG04]`), whereas `ci = 00` means unencrypted.
+2. Before running `wyng receive`, `wyng send`, or `wyng-util-qubes backup`/`restore` against an untrusted remote destination without [`tasket__wyng-backup.patch`](../patches/verified/expansion/c1-top-community/tasket__wyng-backup.patch) (or [`tasket__wyng-backup-09alpha.patch`](../patches/verified/expansion/c1-top-community/tasket__wyng-backup-09alpha.patch)), run `wyng arch-check --dest=<URL>` or `wyng list --dest=<URL>` interactively and **verify it prompts for your passphrase and never prints `Un-encrypted archive`**, and keep a consistent `--dest=<URL>` spelling across runs.
+3. **Permanent fix:** Apply [`tasket__wyng-backup.patch`](../patches/verified/expansion/c1-top-community/tasket__wyng-backup.patch) + [`tasket__wyng-util-qubes.patch`](../patches/verified/expansion/c1-top-community/tasket__wyng-util-qubes.patch) (or the `-09alpha` / `-10alpha` patches for Codeberg's development branches), after which any remote swap to an unencrypted `ci = 00` archive aborts with exit code `3` (`AuthenticationError: Encrypted cache, not present on remote!`).
+

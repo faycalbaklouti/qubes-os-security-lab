@@ -1,0 +1,390 @@
+From a54295f90e0b2fefdd688c379d24aed784a5c812 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 07:05:08 +0000
+Subject: [PATCH] Harden dom0 metadata tar/XML handling, VM name validation,
+ and passcmd order
+
+- Replace unfiltered 'tar -xzf' in WyngQubesContext.get_qubes_metadata() with
+  strict Python tarfile extraction that rejects symlinks, hardlinks, FIFOs,
+  special devices, path traversal entries, and oversized metadata archives,
+  validate only the active qubes.xml for XML DOCTYPE/ENTITY declarations
+  before Core3Qubes lxml parsing so historical /var/lib/qubes/backup/ copies
+  never block backups, and fail only the affected qube if its restored
+  firewall.xml is malformed or carries a DTD while refusing symlinked copies.
+- Strictly validate archive volume and qubes.xml VM names against Qubes OS
+  naming rules (\A...\Z, supporting dotted Qubes 4.3 VM names like debian-12.1
+  while rejecting '..', '/', flags, dom0, and trailing newlines).
+- Replace unquoted '--passcmd=echo $WYNGPASS' with '--passcmd=/usr/bin/printenv
+  WYNGPASS' inserted before the action and before any '--' volume separator so
+  verify, prune, and delete work for Python API callers.
+- Preserve the 'backup-restore-in-progress' tag when a VM restore settings step
+  fails, and build qmeta.tgz in _do_backup() via Python tarfile without
+  'shell=True'.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/wyng-util-qubes | 221 ++++++++++++++++++++++++++++++++++----------
+ 1 file changed, 171 insertions(+), 50 deletions(-)
+
+diff --git a/src/wyng-util-qubes b/src/wyng-util-qubes
+index 6bf5100..5a2c0ab 100755
+--- a/src/wyng-util-qubes
++++ b/src/wyng-util-qubes
+@@ -7,8 +7,8 @@
+ 
+ _program = "Wyng-util-qubes v0.9 beta rel 20260528"
+ 
+-import qubesadmin, signal, sys, os, shutil, subprocess, argparse, json, tempfile
+-import time, datetime
++import qubesadmin, signal, sys, os, re, shutil, subprocess, argparse, json, tarfile, tempfile
++import time, datetime, xml.parsers.expat
+ from qubesadmin.backup.core3 import Core3Qubes
+ from subprocess import CalledProcessError
+ 
+@@ -43,6 +43,97 @@ class AuthenticationError(ValueError):   pass
+ class StorageError(ValueError):   pass
+ 
+ 
++QUBE_NAME_RE      = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,62}\Z")
++MAX_QMETA_BYTES   = 128 * 1024 * 1024
++MAX_QMETA_MEMBERS = 16384
++
++
++def is_valid_qubename(name):
++    return (
++        isinstance(name, str)
++        and name not in ("dom0", "Dom0", "Domain-0")
++        and bool(QUBE_NAME_RE.match(name))
++    )
++
++
++def _validate_xml_no_dtd(xml_bytes, source_name="xml"):
++    parser = xml.parsers.expat.ParserCreate()
++
++    def _reject_dtd(*_args):
++        raise ValueError(f"XML DOCTYPE/ENTITY declarations are forbidden in {source_name}.")
++
++    parser.StartDoctypeDeclHandler = _reject_dtd
++    parser.EntityDeclHandler = _reject_dtd
++    parser.UnparsedEntityDeclHandler = _reject_dtd
++    parser.ExternalEntityRefHandler = _reject_dtd
++    try:
++        parser.Parse(xml_bytes, True)
++    except xml.parsers.expat.ExpatError as exc:
++        raise ValueError(f"Malformed XML in {source_name}: {exc}") from exc
++
++
++def _with_passphrase(wyng_cmd, ctx, passphrase=None):
++    cmd = wyng_cmd[:]
++    env = os.environ.copy()
++    pw = passphrase if passphrase is not None else getattr(ctx, "passphrase", None)
++    if pw:
++        assert type(pw) is str
++        # Keep --passcmd ahead of the action and ahead of any '--' volume separator
++        cmd.insert(1, "--passcmd=/usr/bin/printenv WYNGPASS")
++        env["WYNGPASS"] = pw
++    return cmd, {"env": env}
++
++
++def _create_qubes_metadata_tar(src_root, tar_dest):
++    base_real = os.path.realpath(src_root)
++    with tarfile.open(tar_dest, "w:gz") as tf:
++        for dirpath, dirnames, filenames in os.walk(base_real, followlinks=False):
++            dirnames[:] = sorted(d for d in dirnames if not os.path.islink(os.path.join(dirpath, d)))
++            for fname in sorted(filenames):
++                if not (fname.endswith(".xml") or fname == "notes.txt"):
++                    continue
++                full_path = os.path.join(dirpath, fname)
++                if os.path.islink(full_path) or not os.path.isfile(full_path):
++                    continue
++                rel_path = os.path.relpath(full_path, base_real)
++                tf.add(full_path, arcname=rel_path, recursive=False)
++
++
++def _safe_extract_qubes_metadata_tar(tar_src, dest_dir):
++    base_real = os.path.realpath(dest_dir)
++    total_bytes = 0
++    member_count = 0
++    with tarfile.open(tar_src, "r:gz") as tf:
++        for member in tf:
++            member_count += 1
++            if member_count > MAX_QMETA_MEMBERS:
++                raise ValueError("Metadata archive contains too many entries.")
++            if not (member.isfile() or member.isdir()):
++                raise ValueError(f"Unsupported non-regular tar entry in metadata archive: {member.name!r}")
++            raw_name = member.name.lstrip("./")
++            if not raw_name and member.isdir():
++                continue
++            parts = member.name.replace("\\", "/").split("/")
++            if member.name.startswith("/") or any(part == ".." for part in parts):
++                raise ValueError(f"Path traversal entry in metadata archive: {member.name!r}")
++            target_real = os.path.realpath(os.path.join(base_real, raw_name))
++            if os.path.commonpath([base_real, target_real]) != base_real or target_real == base_real:
++                raise ValueError(f"Metadata archive entry escapes destination: {member.name!r}")
++            if member.isdir():
++                os.makedirs(target_real, mode=0o700, exist_ok=True)
++            else:
++                if member.size < 0 or total_bytes + member.size > MAX_QMETA_BYTES:
++                    raise ValueError("Metadata archive exceeds maximum allowed decompressed size.")
++                total_bytes += member.size
++                os.makedirs(os.path.dirname(target_real), mode=0o700, exist_ok=True)
++                extracted = tf.extractfile(member)
++                if extracted is None:
++                    raise ValueError(f"Unable to read metadata archive entry: {member.name!r}")
++                with extracted, open(target_real, "wb") as outf:
++                    os.fchmod(outf.fileno(), 0o600)
++                    shutil.copyfileobj(extracted, outf, length=65536)
++
++
+ class QubesPool:
+     def __init__(self, qobj, path):
+         self.name = qobj.name    ; self.driver = qobj.driver    ; self.config = qobj.config
+@@ -80,11 +171,7 @@ def get_wyng_directory(ctx, stdin=None, passphrase=None):
+     wvolqubemap, wsessionqubes, wsessiontags = {}, {}, {}
+     volname  = qubename = None
+ 
+-    wyng_cmd = ctx.w_options[:]    ; run_opts = {"env": os.environ.copy()}
+-    if passphrase:
+-        assert type(passphrase) is str
+-        wyng_cmd.append("--passcmd=echo $WYNGPASS")
+-        run_opts["env"]["WYNGPASS"] = passphrase
++    wyng_cmd, run_opts = _with_passphrase(ctx.w_options, ctx, passphrase)
+ 
+     catch_signals()
+     res = run(wyng_cmd + ["--json", "list"], stdin=stdin or subprocess.DEVNULL,
+@@ -108,15 +195,18 @@ def get_wyng_directory(ctx, stdin=None, passphrase=None):
+         wsessiontags.setdefault(sname, {}).update(ses["tags"])
+ 
+     for sname, vols in wvolsessionmap.items():
+-        if s := set(get_qubename_parts(x)[1] for x in vols
++        if s := set(qname for x in vols
+                     if x.endswith(("-root","-private","/root.img","/private.img"))
+-                    and mvolname in wvolsessionmap[sname]):
++                    and mvolname in wvolsessionmap[sname]
++                    and (qname := get_qubename_parts(x)[1])):
+             wsessionqubes[sname] = s
+ 
+     # make qube_wvolmap...
+     for vol, sname in ((x,s) for x,y in wvolumemap.items() for s in y
+                      if x.startswith(("vm-","appvms/","vm-templates/"))):
+         prefix, qubename, suffix = get_qubename_parts(vol)
++        if not qubename:
++            continue
+         qube_wvolmap.setdefault(qubename, dict()).setdefault(sname, set()).add(vol)
+         if vol.endswith(("-root","/root.img")):
+             voltype = "root"
+@@ -146,11 +236,14 @@ def get_vm_volname(vm, voltype="private"):
+ 
+ def get_qubename_parts(n):
+     if n.startswith("vm-") and n.endswith(("-root","-private")):
+-        return ["vm"] + n.partition("vm-")[-1].rsplit("-",maxsplit=1)
++        qname, suffix = n.partition("vm-")[-1].rsplit("-", maxsplit=1)
++        if is_valid_qubename(qname):
++            return ["vm", qname, suffix]
+     elif n.startswith(("appvms/","vm-templates/")) and n.endswith(("/root.img","/private.img")):
+-        return ((t := n.split("/"))[0], "/".join(t[1:-1]), t[-1])
+-    else:
+-        return "","",""
++        t = n.split("/")
++        if len(t) == 3 and is_valid_qubename(t[1]):
++            return (t[0], t[1], t[2])
++    return "","",""
+ 
+ 
+ def convert_volname(n, to_pooltype, template, invert=False):
+@@ -236,11 +329,7 @@ def _do_create(ctx, passphrase=None):
+     if not ctx.options.dest:
+         raise OptionError("Dest URL is required to create an archive.")
+ 
+-    wyng_cmd = ctx.w_options[:]    ; run_opts = {"env": os.environ.copy()}
+-    if passphrase:
+-        assert type(passphrase) is str
+-        wyng_cmd.append("--passcmd=echo $WYNGPASS")
+-        run_opts["env"]["WYNGPASS"] = passphrase
++    wyng_cmd, run_opts = _with_passphrase(ctx.w_options, ctx, passphrase)
+ 
+     catch_signals()
+     p = run(wyng_cmd + ["arch-init"], stdout=sys.stdout, stderr=sys.stderr, **run_opts)
+@@ -282,10 +371,9 @@ def _do_backup(ctx, selected=None):
+ 
+     if not to_backup:   raise SelectionError("Please supply a list of Qubes VMs to backup.")
+ 
+-    # Copy the Qubes metadata to a .tar
+-    os.chdir(qubesvar)    ; print()
+-    run("find . -name '*.xml' -o -name notes.txt"
+-        " | tar -czf " +ctx.tarpath+ " --verbatim-files-from -T -", shell=True)
++    # Copy the Qubes metadata to a .tar without invoking a shell or following symlinks
++    print()
++    _create_qubes_metadata_tar(qubesvar, ctx.tarpath)
+ 
+     # Start Wyng backup with selected VM volumes and import of the metadata tar
+     if debug:   print("\nvols.lst:\n", json.dumps(pool_vols))
+@@ -297,8 +385,8 @@ def _do_backup(ctx, selected=None):
+     if options.dedup:      w_options.append("-d")
+ 
+     catch_signals()
+-    wyng_cmd = w_options + [f"--import-other-from={mvolname}:|:{ctx.tarpath}", "send"]
+-    p = run(wyng_cmd, stdout=sys.stdout, stderr=sys.stderr, check=False)
++    wyng_cmd, run_opts = _with_passphrase(w_options + [f"--import-other-from={mvolname}:|:{ctx.tarpath}", "send"], ctx)
++    p = run(wyng_cmd, stdout=sys.stdout, stderr=sys.stderr, check=False, **run_opts)
+     catch_signals(stop=True)
+ 
+     if p.returncode:
+@@ -317,8 +405,8 @@ def _do_backup(ctx, selected=None):
+             continue
+ 
+     if options.check_after_send:
+-        wyng_cmd = ctx.w_options + ["--session=newest", "arch-check"]
+-        p = run(wyng_cmd, stdout=sys.stdout, stderr=sys.stderr, check=False)
++        wyng_cmd, run_opts = _with_passphrase(ctx.w_options + ["--session=newest", "arch-check"], ctx)
++        p = run(wyng_cmd, stdout=sys.stdout, stderr=sys.stderr, check=False, **run_opts)
+ 
+         if p.returncode:
+             handle_wyng_error(ctx, p)
+@@ -428,7 +516,8 @@ def _do_restore(ctx, selected=None, session=None):
+                                 "--session="+session]
+         if not options.no_snapshot_restore:   wyng_cmd += ["--use-snapshot"]
+         catch_signals()
+-        p = run(wyng_cmd + ["receive"], check=False, stdout=sys.stdout, stderr=sys.stderr)
++        rcmd, run_opts = _with_passphrase(wyng_cmd + ["receive"], ctx)
++        p = run(rcmd, check=False, stdout=sys.stdout, stderr=sys.stderr, **run_opts)
+         catch_signals(stop=True)
+         if p.returncode:   handle_wyng_error(ctx, p, errfile=jsontmp+".error")
+ 
+@@ -446,12 +535,30 @@ def _do_restore(ctx, selected=None, session=None):
+         # Shutdown relevant vms, incl dvms that are based on dvm template
+         if not vm.is_halted():   vm.shutdown(force=True)
+ 
+-        # Restore nested xml and notes files
++        # Restore nested xml and notes files without following symlinks
++        if not is_valid_qubename(target):
++            raise ValueError(f"Refusing to restore invalid qube name: {target!r}")
++        qmd_base = os.path.realpath(os.path.join(ctx.tmpdir, "qmd"))
++        qvar_base = os.path.realpath(qubesvar)
+         for varfile in ("firewall.xml", "notes.txt"):
+-            if exists(qubesvar+subdir+target+"/"+varfile):
+-                os.remove(qubesvar+subdir+target+"/"+varfile)
+-            if exists("qmd/"+subdir+target+"/"+varfile):
+-                shutil.copy2("qmd/"+subdir+target+"/"+varfile, qubesvar+subdir+target+"/"+varfile)
++            dst_var = os.path.join(qubesvar, subdir, target, varfile)
++            src_var = os.path.join(ctx.tmpdir, "qmd", subdir, target, varfile)
++            if os.path.commonpath([qvar_base, os.path.realpath(os.path.dirname(dst_var))]) != qvar_base:
++                raise ValueError(f"Destination metadata path escapes {qubesvar}: {dst_var!r}")
++            if os.path.lexists(dst_var):
++                os.remove(dst_var)
++            if (not os.path.islink(src_var) and os.path.isfile(src_var)
++                    and os.path.commonpath([qmd_base, os.path.realpath(src_var)]) == qmd_base):
++                if varfile.endswith(".xml"):
++                    try:
++                        with open(src_var, "rb") as xf:
++                            _validate_xml_no_dtd(xf.read(), source_name=varfile)
++                    except ValueError as err:
++                        err_out("Error restoring %s for %s: %s" % (varfile, target, err))
++                        err_domains.append(target)
++                        continue
++                shutil.copyfile(src_var, dst_var)
++                os.chmod(dst_var, 0o660)
+ 
+         for prop in set(qube.properties) | set(vm.property_list()):
+             if prop in pref_excludes:
+@@ -547,7 +654,7 @@ def _do_restore(ctx, selected=None, session=None):
+             except Exception as err:
+                 err_out("Error adding tag %s.%s: %s" % (qube.name, tag, err))
+                 err_domains.append(qube.name)
+-        for tag in (x for x in vm.tags if x not in qube.tags):
++        for tag in [x for x in vm.tags if x not in qube.tags and x != "backup-restore-in-progress"]:
+             try:
+                 vm.tags.remove(tag)
+             except Exception as err:
+@@ -613,9 +720,9 @@ def _do_verify(ctx, selected=None, session=None):
+     if options.verbose or not options.unattended:   w_options.append("--verbose")
+     if ctx.arch_mdata["wversion"][:3] == "0.8" and ctx.arch_mdata["wdate"] > "20250526":
+         w_options.append("--vols-from="+jsontmp)
+-    wyng_cmd = w_options + ["--session="+session, "verify"] + [x[0] for x in lvolumes]
++    wyng_cmd, run_opts = _with_passphrase(w_options + ["--session="+session, "verify", "--"] + [x[0] for x in lvolumes], ctx)
+     catch_signals()
+-    p = run(wyng_cmd, check=False, stdout=sys.stdout, stderr=sys.stderr)
++    p = run(wyng_cmd, check=False, stdout=sys.stdout, stderr=sys.stderr, **run_opts)
+     catch_signals(stop=True)
+     if p.returncode:   handle_wyng_error(ctx, p, errfile=jsontmp+".error")
+ 
+@@ -642,8 +749,8 @@ def _do_prune(ctx, selected=None, session=None):
+     if options.autoprune: w_options.append("--autoprune="+options.autoprune)
+ 
+     catch_signals()
+-    wyng_cmd = w_options + ["prune"] + list(lvolumes)
+-    run(wyng_cmd, stdout=sys.stdout, stderr=sys.stderr)
++    wyng_cmd, run_opts = _with_passphrase(w_options + ["prune", "--"] + list(lvolumes), ctx)
++    run(wyng_cmd, stdout=sys.stdout, stderr=sys.stderr, **run_opts)
+     catch_signals(stop=True)
+ 
+ 
+@@ -664,11 +771,13 @@ def _do_delete(ctx, selected=None):
+         if input("Continue [y/N]? ").lower() not in ("y","yes"):   sys.exit(0)
+ 
+     for vol in lvolumes:
+-        wyng_cmd = w_options + ["-u", "--verbose" if options.verbose else "--quiet",
+-                                "delete", vol]
++        wyng_cmd, run_opts = _with_passphrase(
++            w_options + ["-u", "--verbose" if options.verbose else "--quiet", "delete", "--", vol],
++            ctx,
++        )
+         try:
+             catch_signals()
+-            run(wyng_cmd, stdout=sys.stdout, stderr=sys.stderr)
++            run(wyng_cmd, stdout=sys.stdout, stderr=sys.stderr, **run_opts)
+             catch_signals(stop=True)
+         except Exception as e:
+             ctx.err_domains.append(ctx.wvolqubemap[vol])
+@@ -767,6 +876,7 @@ class WyngQubesContext:
+         self.tmpdir     = tmpdir = self.tmpdir_obj.name
+ 
+         self.tarpath    = self.tmpdir+"/qmeta.tgz"
++        self.passphrase = passphrase
+ 
+         self.options, self.w_options = parse_options(util_args, parser_defs)
+ 
+@@ -793,19 +903,30 @@ class WyngQubesContext:
+ 
+     def get_qubes_metadata(self, session):
+         # Receive metadata
+-        shutil.rmtree(self.tmpdir+"/qmd", ignore_errors=True)
+-        os.makedirs(self.tmpdir+"/qmd", exist_ok=True)
+-
+-        wyng_cmd = self.w_options + ["-u", "--quiet", "--save-to="+self.tarpath,
+-                                    "--session="+session, "receive", mvolname]
++        qmd_dir = self.tmpdir + "/qmd"
++        shutil.rmtree(qmd_dir, ignore_errors=True)
++        os.makedirs(qmd_dir, mode=0o700, exist_ok=True)
++
++        wyng_cmd, run_opts = _with_passphrase(
++            self.w_options + ["-u", "--quiet", "--save-to="+self.tarpath,
++                              "--session="+session, "receive", mvolname],
++            self,
++        )
+         catch_signals()
+-        result   = run(wyng_cmd, check=True)
++        result   = run(wyng_cmd, check=True, **run_opts)
+         catch_signals(stop=True)
+ 
+-        tar_cmd  = ["tar", "-xzf", self.tarpath]
+-        result   = run(tar_cmd, cwd=self.tmpdir+"/qmd", check=True)
+-
+-        return Core3Qubes(self.tmpdir+"/qmd/"+qubesxml).domains
++        _safe_extract_qubes_metadata_tar(self.tarpath, qmd_dir)
++
++        # Only qubes.xml is parsed; other .xml files in the tar (boot-time copies in
++        # backup/, user files) must not be able to block a restore.
++        with open(qmd_dir + "/" + qubesxml, "rb") as xf:
++            _validate_xml_no_dtd(xf.read(), source_name=qubesxml)
++        domains = Core3Qubes(qmd_dir + "/" + qubesxml).domains
++        for dname in list(domains.keys()):
++            if dname != "dom0" and not is_valid_qubename(dname):
++                raise ValueError(f"Invalid domain name in backup qubes.xml: {dname!r}")
++        return domains
+ 
+     def get_qubes_version(self):
+         version = None
+-- 
+2.43.0
+

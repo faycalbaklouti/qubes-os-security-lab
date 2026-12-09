@@ -1,0 +1,588 @@
+From 3651cc2ef129c01db15f1034c8efa811e7c030c0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 07:02:41 +0000
+Subject: [PATCH] Harden archive downgrade detection, metadata path
+ confinement, and RPC staging
+
+- Block both UUID-swap and same-UUID plaintext (ci=00) downgrades in
+  get_configs_remote() when an encrypted cache exists for the destination URL
+  across both write and read-only (list/verify/receive) operations, while
+  supporting rotating backup drives, legitimate re-arch-init, --change-uuid,
+  fresh-machine empty-cache restores, and self-repair of damaged local caches.
+- Validate ArchiveVolume vid_chk and ArchiveSession name_chk (\A...\Z) before
+  directory creation or fetch_file_blobs() downloads, enforce realpath
+  confinement in fetch_file_blobs(), and validate/quote V2 upgrade names.
+- Strip S_ISUID/S_ISGID/S_ISVTX bits in LocalStorage.setperms(), isolate the
+  key-agent FIFO inside a 0700 per-UID directory, use sticky 1777 + noclobber
+  staging and proper shell quoting/target validation in Destination and
+  misc/sync-archive.py, and fix cleanup() LVM metadata snapshot release.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ misc/sync-archive.py |  57 +++++++----
+ src/wyng             | 239 +++++++++++++++++++++++++++++++++++--------
+ 2 files changed, 237 insertions(+), 59 deletions(-)
+
+diff --git a/misc/sync-archive.py b/misc/sync-archive.py
+index 3d81649..65b443b 100644
+--- a/misc/sync-archive.py
++++ b/misc/sync-archive.py
+@@ -4,19 +4,27 @@
+ # Use: sync-archive.py source_arch_path dest_arch_path
+ # dest_arch_path may be a dir path or a URL of the form 'ssh://[user@]hostname[:port]/remote/path'
+ 
+-import sys, os, subprocess as SPr
++import re, shlex, sys, os, subprocess as SPr
+ from urllib.parse import urlparse
+ 
++VOL_RE = re.compile(r"\AVol_[0-9a-fA-F]+\Z")
++SES_RE = re.compile(r"\AS_[0-9]{8}-[0-9]{6}\Z")
++
+ def dir_scan(netloc, path):
+-    vols, cmd = {}, rf"cd '{path}' && find . -maxdepth 2 -type d -name 'S_????????-??????'"
++    vols, cmd = {}, f"cd {shlex.quote(path)} && find . -maxdepth 2 -type d -name 'S_????????-??????'"
+     for ln in run_dest(cmd, netloc, capture_output=True).stdout.splitlines():
+-        v, s = ln.split("/")[-2:]
+-        if v.startswith("Vol_") and s.startswith("S_"):
++        parts = ln.split("/")
++        if len(parts) < 2:
++            continue
++        v, s = parts[-2:]
++        if VOL_RE.match(v) and SES_RE.match(s):
+             vols.setdefault(v, set()).add(s)
+     return vols
+ 
+ def run_dest(cmd, netloc, **kwargs):
+-    return SPr.run(["ssh", "ssh://"+netloc, cmd], shell=False, text=True, **kwargs) \
++    if netloc and (netloc.startswith("-") or any(c.isspace() for c in netloc)):
++        raise ValueError(f"Invalid SSH target: {netloc!r}")
++    return SPr.run(["ssh", "--", "ssh://"+netloc, cmd], shell=False, text=True, **kwargs) \
+         if netloc else SPr.run(cmd, shell=True, text=True, **kwargs)
+ 
+ 
+@@ -33,10 +41,13 @@ dipath = dest_url.path+"-incomplete"
+ if srcpath.endswith("/."):   srcpath = srcpath[:-2]
+ if srcpath.endswith("/"):    srcpath = srcpath[:-1]
+ 
+-run_dest(rf"if [ ! -e '{dipath}' ]; then"
+-         rf"   if [ ! -e {dest_url.path} ]; then mkdir -p '{dipath}';"
+-         rf"   else mv '{dest_url.path}' '{dipath}';"
+-         rf" fi; fi", dest_url.netloc)
++q_dipath = shlex.quote(dipath)
++q_dpath  = shlex.quote(dest_url.path)
++
++run_dest(f"if [ ! -e {q_dipath} ]; then"
++         f"   if [ ! -e {q_dpath} ]; then mkdir -p -- {q_dipath};"
++         f"   else mv -- {q_dpath} {q_dipath};"
++         f" fi; fi", dest_url.netloc)
+ 
+ src = dir_scan("", srcpath)    ; dest = dir_scan(dest_url.netloc, dipath)
+ 
+@@ -54,18 +65,26 @@ for v in src.keys() & dest.keys():
+ 
+         if ses < common[-1]:
+             print(f"Prune: {v}/{ses}")
+-            run_dest(rf"cd '{dipath}/{v}'"
+-                     rf" && cp -alf {ses_next}/* {ses}"
+-                     rf" && rm -r {ses_next}"
+-                     rf" && mv {ses} {ses_next}", dest_url.netloc)
++            q_vdir = shlex.quote(f"{dipath}/{v}")
++            q_ses  = shlex.quote(ses)
++            q_next = shlex.quote(ses_next)
++            run_dest(f"cd {q_vdir}"
++                     f" && cp -alf -- {q_next}/* {q_ses}"
++                     f" && rm -r -- {q_next}"
++                     f" && mv -- {q_ses} {q_next}", dest_url.netloc)
+             dest_l.pop(dpos)
+ 
+ rs0 = ["rsync", "-uaHW", "--progress", "--no-compress", "--delete"]
+-rs1 = ["--rsh=ssh" + (f" -p {dest_url.port}" if dest_url.port else "")] \
++rs1 = ["--rsh=ssh" + (f" -p {int(dest_url.port)}" if dest_url.port else "")] \
+         if dest_url.scheme=="ssh" else []
+ rs2 = [srcpath + "/."]
+-rs3 = [(dest_url.username+"@" if dest_url.username else "") + dest_url.hostname + ":" + dipath]
+-
+-print("\nExecuting:", " ".join(rs0 + rs1 + rs2 + rs3), flush=True)
+-SPr.run(rs0 + rs1 + rs2 + rs3)
+-run_dest(rf"mv '{dipath}' '{dest_url.path}'", dest_url.netloc)
++if dest_url.scheme == "ssh":
++    if not dest_url.hostname or dest_url.hostname.startswith("-"):
++        raise ValueError(f"Invalid SSH hostname: {dest_url.hostname!r}")
++    rs3 = [(dest_url.username+"@" if dest_url.username else "") + dest_url.hostname + ":" + dipath]
++else:
++    rs3 = [dipath]
++
++print("\nExecuting:", " ".join(rs0 + rs1 + ["--"] + rs2 + rs3), flush=True)
++SPr.run(rs0 + rs1 + ["--"] + rs2 + rs3, check=True)
++run_dest(f"mv -- {q_dipath} {q_dpath}", dest_url.netloc)
+diff --git a/src/wyng b/src/wyng
+index bc56a7b..9d17b50 100755
+--- a/src/wyng
++++ b/src/wyng
+@@ -25,7 +25,7 @@ import sys, signal, os, pwd, grp, stat, shutil, subprocess as SPr, time, datetim
+ import re, mmap, bz2, zlib, gzip, tarfile, io, fcntl, tempfile
+ import argparse, configparser, copy, hashlib, hmac, functools, uuid
+ import getpass, base64, platform, resource, itertools, string, struct
+-import xml.etree.ElementTree, json, ctypes, ctypes.util, atexit
++import xml.etree.ElementTree, json, ctypes, ctypes.util, atexit, shlex
+ from array import array   ; from urllib.parse import urlparse   ; from math import ceil
+ 
+ try:
+@@ -269,6 +269,8 @@ class ArchiveSet:
+ 
+             if vids and key not in vids:   continue
+             vid = key; hashval = value; vname = err = None
++            if not ArchiveVolume.vid_chk.match(vid):
++                raise DecodeError("Bad vid in archive config: " + repr(vid))
+ 
+             #loadses = allvols or self.in_process or options.from_arch or options.dedup or
+             try:
+@@ -289,8 +291,10 @@ class ArchiveSet:
+             return self.load_volumes(children, vids=[x[0] for x in errors], reload=True,
+                                      handle=handle, show=show)
+ 
+-        do_exec([[CP.chattr, "+c"] + list(self.conf["volumes"].keys())],
+-                cwd=self.path, check=False)
++        valid_vids = [k for k in self.conf["volumes"].keys() if ArchiveVolume.vid_chk.match(k)]
++        if valid_vids:
++            do_exec([[CP.chattr, "+c", "--"] + valid_vids],
++                    cwd=self.path, check=False)
+ 
+         return errors
+ 
+@@ -467,7 +471,7 @@ class ArchiveSet:
+ 
+ class ArchiveVolume:
+ 
+-    vid_chk       = re.compile(r"^Vol_[0-9a-fA-F]+$")
++    vid_chk       = re.compile(r"\AVol_[0-9a-fA-F]+\Z")
+     mdvol_chk     = re.compile(r"^wyng-.*metadata$")
+     max_sessions  = 16384    ; volname_len = 4000    ; sesname_sz = 17
+     max_volinfosz = (ArchiveSet.mhash_sz + sesname_sz + 10) * max_sessions \
+@@ -488,6 +492,7 @@ class ArchiveVolume:
+         self.name      = name                      ; self.desc      = ""
+         self.sessions  = {}                        ; self.sesnames= []
+ 
++        if not self.vid_chk.match(vid):   raise ValueError("Bad vid: "+repr(vid))
+         Ses = ArchiveSession
+         if show:  print("\n", vid, "-", name)
+         if path and not exists(path):   os.makedirs(path)
+@@ -738,7 +743,7 @@ class ArchiveSession:
+     __slots__ = attr_str + attr_int \
+               + ("tags","volume","archive","name","path","saved","loaded","toggle",
+                  "uuid","hashval","meta_checked","just_fetched")
+-    name_chk  = re.compile(r"^S_[0-9]{8}-[0-9]{6}$")
++    name_chk  = re.compile(r"\AS_[0-9]{8}-[0-9]{6}\Z")
+     sesname_sz= ArchiveVolume.sesname_sz    ; tag_len = 25    ; max_tags = 5    ; max_field = 64
+     max_permsz= 32 * 4 * 2 + 5  # user & group names in utf-8 plus mode
+     max_infosz= (tag_len * 4 + ArchiveSet.comment_len * 4 + 10) * max_tags + max_permsz \
+@@ -763,6 +768,9 @@ class ArchiveSession:
+         self.manifesthash = None
+         self.mfcs     = None
+ 
++        if not self.name_chk.match(self.name):
++            raise ValueError("Bad name field.")
++
+         if path and hashval:
+             buf = arch.decode_file(pjoin(path,"info"), hashval, self.max_infosz)
+             if show:   print(buf.decode("UTF-8"))
+@@ -915,12 +923,15 @@ class OldArchiveSet_V2:
+         # parser for the .ini formatted configuration
+         self.conf = cp   = configparser.ConfigParser()    ; cp.optionxform = lambda option: option
+         cp["var"], cp["volumes"] = {}, {}                 ; cp.read(pjoin(top, self.confname))
+-        for name in cp["var"].keys():
++        allowed_v2_attrs = {"uuid","chunksize","compression","compr_level","hashtype","vgname","poolname"}
++        for name in set(cp["var"].keys()) & allowed_v2_attrs:
+             setattr(self, name, int(cp["var"][name]) \
+                                 if name in self.a_ints else cp["var"][name])
+ 
+         # load volume metadata objects
+         for key in cp["volumes"]:
++            if ArchiveVolume.volname_check(key) or "/" in key or key.startswith("-"):
++                raise ValueError("Bad V2 volume name: " + repr(key))
+             fetch_file_blobs([(pjoin(key,"volinfo"), 100000000)], top, dest)
+             self.vols[key] = self.Volume(self, key, pjoin(top,key), self.vgname)
+ 
+@@ -943,6 +954,8 @@ class OldArchiveSet_V2:
+             if debug:  print("\nV2 VOLUME", self.name, self.first, self.last)
+             sprev = self.last
+             while sprev != "None":
++                if not ArchiveSession.name_chk.match(sprev):
++                    raise ValueError("Bad V2 session name: " + repr(sprev))
+                 if debug:  print(sprev, end="  ")
+                 fetch_file_blobs([(f"{name}/{sprev}/info", 100000000),
+                                   (f"{name}/{sprev}/manifest", 100000000)], archive.path, archive.dest)
+@@ -997,7 +1010,7 @@ def upgrade_from_v2(aset):
+ 
+     for vname, vol in aset.vols.items():
+         newvol = new_aset.add_volume_meta(vname, desc=vol.desc)
+-        assert newvol.vid not in aset.vols    ; moves.append(f"mv -T {vname} {newvol.vid}\n")
++        assert newvol.vid not in aset.vols    ; moves.append(f"mv -T -- {shlex.quote(vname)} {shlex.quote(newvol.vid)}\n")
+         for sname in vol.sesnames:
+             ses = vol.sessions[sname]    ; newses = newvol.new_session(sname)
+             for attr in ("tags","volsize","localtime"):
+@@ -1018,19 +1031,44 @@ def upgrade_from_v2(aset):
+     catch_signals(**signormal)    ; print("Done.", end="")
+ 
+ 
++def _get_agent_fifo_dir():
++    uid = os.getuid()
++    rundir = f"/run/user/{uid}"
++    base = rundir if (exists(rundir) and not os.path.islink(rundir)
++                      and os.lstat(rundir).st_uid == uid) else "/tmp"
++    agdir = f"{base}/wyng-agent-{uid}"
++    os.makedirs(agdir, mode=0o700, exist_ok=True)
++    st = os.lstat(agdir)
++    if not stat.S_ISDIR(st.st_mode) or st.st_uid != uid or (st.st_mode & 0o077):
++        raise PermissionError(f"Unsafe agent runtime directory: {agdir}")
++    return agdir
++
++
+ def agent_helper_write(path):
+     agent_program = r'''#  Copyright Christopher Laprise 2018-2025
+ #  Licensed under GNU General Public License v3. See wyng-backup/LICENSE file.
+-import os, sys, signal, time
++import os, stat, sys, signal, time
+ 
+ def gettimes():    return time.clock_gettime(time.CLOCK_BOOTTIME), time.monotonic()
+ 
+ def sighandler(s,f):
+     if s == ALRM:   raise TimeoutError("SIGALRM")
+ 
++def get_agdir():
++    uid = os.getuid()
++    rundir = f"/run/user/{uid}"
++    base = rundir if (os.path.exists(rundir) and not os.path.islink(rundir)
++                      and os.lstat(rundir).st_uid == uid) else "/tmp"
++    agdir = f"{base}/wyng-agent-{uid}"
++    os.makedirs(agdir, mode=0o700, exist_ok=True)
++    st = os.lstat(agdir)
++    if not stat.S_ISDIR(st.st_mode) or st.st_uid != uid or (st.st_mode & 0o077):
++        raise PermissionError(f"Unsafe agent runtime directory: {agdir}")
++    return agdir
++
+ def do_mkpipe():
+-    if exists("/tmp/"+agent_name):   os.remove("/tmp/"+agent_name)
+-    os.mkfifo("/tmp/"+agent_name, mode=0o600)
++    if exists(pipe_path):   os.remove(pipe_path)
++    os.mkfifo(pipe_path, mode=0o600)
+ 
+ class KeyHandler:
+     def __init__(self):
+@@ -1039,11 +1077,13 @@ class KeyHandler:
+     def __del__(self):
+         for key in self.keys:
+             for ii in range(len(key)):   key[ii] = 0
+-        os.remove("/tmp/"+agent_name)
++        if exists(pipe_path):   os.remove(pipe_path)
+ 
+ ## MAIN ##
+-cmd    = sys.argv[1]      ; agent_name = sys.argv[2]     ; inread = sys.stdin.buffer.read
+-KH     = KeyHandler()     ; magic  = b"\xff\x11\x15"     ; exists = os.path.exists
++cmd       = sys.argv[1]   ; agent_name = os.path.basename(sys.argv[2])
++exists    = os.path.exists; pipe_path  = get_agdir() + "/" + agent_name
++inread    = sys.stdin.buffer.read
++KH     = KeyHandler()     ; magic  = b"\xff\x11\x15"
+ SIGINT = signal.SIGINT    ; USR1   = signal.SIGUSR1      ; ALRM   = signal.SIGALRM
+ for s in (SIGINT,USR1,ALRM):   signal.signal(s, sighandler)   ; signal.siginterrupt(s, True)
+ 
+@@ -1062,7 +1102,10 @@ while True:
+             break
+         elif res is None:
+             continue
+-        with open("/tmp/"+agent_name,"wb") as npipe:
++        pst = os.lstat(pipe_path)
++        if not stat.S_ISFIFO(pst.st_mode) or pst.st_uid != os.getuid():
++            raise PermissionError("Agent FIFO ownership/type mismatch.")
++        with open(pipe_path,"wb") as npipe:
+             for key in KH.keys:
+                 npipe.write(magic + len(key).to_bytes(1,"big"))   ; npipe.write(key)
+         bstart, mstart = gettimes()
+@@ -1075,6 +1118,7 @@ while True:
+ 
+ 
+ def agent_get(agname, duration):
++    agname = os.path.basename(agname)
+     ps = SPr.check_output([CP.ps, "-u"+str(os.getuid()), "-o", "pid,command"], text=True)
+     findp  = [x for x in ps.splitlines() if (agname in x and prog_name+"_agent.py store" in x)]
+     if not findp:   return None
+@@ -1082,9 +1126,13 @@ def agent_get(agname, duration):
+     if duration == -1:   os_kill(pid)   ;  return None
+     result = []   ; catch_signals(["ALRM"], iflag=True) ;   signal.alarm(10)
+     try:
+-        with open("/tmp/"+agname, "rb") as npipe:
++        pipe_path = _get_agent_fifo_dir() + "/" + agname
++        pst = os.lstat(pipe_path)
++        if not stat.S_ISFIFO(pst.st_mode) or pst.st_uid != os.getuid():
++            raise ValueError("Unsafe agent FIFO.")
++        with open(pipe_path, "rb") as npipe:
+             for slot in range(2):
+-                if m := npipe.read(3) != Destination.magic:
++                if (m := npipe.read(3)) != Destination.magic:
+                     raise ValueError("*Magic not found, got "+repr(m))
+                 result.append(key := bytearray(npipe.read(ksz := npipe.read(1)[0])))
+                 if len(key) != ksz:   raise ValueError("Key length")
+@@ -1499,7 +1547,7 @@ class LocalStorage:
+                     self.snappath = self.path+"wyng_snapshot_tmp/"   ; self.can_snapshot = True
+                     self.pooltype = "rlnk"
+             elif self.fstype in self.rltypes:
+-                if "fs_online_factors" in opt.vouch:
++                if "fs_online_factors" in opts.vouch:
+                     self.pooltype = "rlnk"    ; self.local_tags.add(f"wyng_{self.fstype}_factors")
+                 self.snappath = ""   ; self.can_snapshot = self.pooltype == "rlnk"
+ 
+@@ -1556,7 +1604,7 @@ class LocalStorage:
+             pbits, user, group = p_t    ; pbits = int(pbits)
+ 
+         if os.path.isfile(path):
+-            os.chmod(path, stat.S_IMODE(pbits))
++            os.chmod(path, stat.S_IMODE(pbits) & ~(stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX))
+             if admin_permission and user and user in self.users:
+                 shutil.chown(path, user, group if group in self.groups else None)
+         elif self.pooltype == "tlvm" and path.startswith(self.path):
+@@ -2224,6 +2272,32 @@ def arch_init(aset):
+     aset.save_ini(init=True)    ; fssync(aset.path, force=True, sync=True)
+     update_dest(aset, pathlist=([aset.saltname, "salt.bak"]
+                                 if aset.datacrypto else []) + [aset.confname], sync=True)
++    if cachedir:
++        init_sub = "/a_" + ArchiveSet.get_combo_id(os.getuid(), aset.uuid, aset.dest.spec)
++        init_dir = cachedir + init_sub
++        os.makedirs(init_dir, exist_ok=True)
++        for fn in ([aset.saltname, "salt.bak"] if aset.datacrypto else []) + [aset.confname]:
++            if exists(pjoin(aset.path, fn)):
++                shutil.copyfile(pjoin(aset.path, fn), pjoin(init_dir, fn))
++        known_file = pjoin(cachedir, "cached")
++        try:
++            with open(known_file, "r") as rcf:
++                known = json.load(rcf)
++            if not isinstance(known, dict):
++                known = {}
++        except Exception:
++            known = {}
++        # Forget older index entries for this URL without deleting other drives' cache subdirs
++        for k_sub, k_meta in list(known.items()):
++            if isinstance(k_meta, list) and len(k_meta) == 2 and k_meta[1] == aset.dest.spec and k_sub != init_sub:
++                known.pop(k_sub, None)
++                if isinstance(globals().get("uuids"), dict):
++                    uuids.pop(k_sub, None)
++        known[init_sub] = [aset.uuid, aset.dest.spec]
++        if isinstance(globals().get("uuids"), dict):
++            uuids[init_sub] = [aset.uuid, aset.dest.spec]
++        with open(known_file, "w") as cf:
++            json.dump(known, cf)
+     return aset
+ 
+ 
+@@ -2623,11 +2697,40 @@ def get_configs_remote(dest, base_dir, opts):
+     else:
+         assert aset.updated_at is not None
+ 
++    def _read_cached_ci(ini_path):
++        with open(ini_path, "rb") as cf:
++            ch0, ch1 = cf.read(9), cf.read(8)
++        if ch0 == aset.confprefix and ch1.startswith(aset.modeprefix):
++            return ch0 + ch1, ch1[-3:-1].decode("ASCII", errors="ignore")
++        return ch0 + ch1, ""
++
++    # Check any previously cached archive entries bound to dest.spec to prevent UUID-swap plaintext downgrade
++    known_file = pjoin(base_dir, "cached") if base_dir else ""
++    if known_file and exists(known_file):
++        try:
++            with open(known_file, "r") as kf:
++                known_map = json.load(kf)
++        except Exception:
++            known_map = {}
++        for k_sub, k_meta in (known_map.items() if isinstance(known_map, dict) else []):
++            if not (isinstance(k_meta, list) and len(k_meta) == 2 and k_meta[1] == dest.spec):
++                continue
++            k_ini = pjoin(base_dir, k_sub.lstrip("/"), confname)
++            if exists(k_ini):
++                _, k_ci = _read_cached_ci(k_ini)
++                if k_ci not in ("", "00") and not aset.mcrypto:
++                    raise AuthenticationError("Encrypted cache, not present on remote!")
++
+     arch_dir = base_dir + aset.subdir    ; ini = pjoin(arch_dir, confname)
+     if debug:   print("\nArch dir:", arch_dir)
+ 
+     if exists(ini) and not hmac.compare_digest(aset.raw_hashval,
+                                         hashlib.sha256(open(ini,"rb").read()).hexdigest()):
++        cache_hdr, cache_ci = _read_cached_ci(ini)
++        if cache_ci not in ("", "00") and not aset.mcrypto:
++            raise AuthenticationError("Encrypted cache, not present on remote!")
++        if cache_ci and cache_hdr != aset.header:
++            raise ValueError("Cache and remote archive headers differ.")
+         try:
+             cache_aset = ArchiveSet(arch_dir, dest, opts, children=0, prior_auth=aset)
+         except Exception as e:
+@@ -2639,7 +2742,7 @@ def get_configs_remote(dest, base_dir, opts):
+                 raise ValueError("Cache and remote archive headers differ.")
+ 
+             elif cache_aset.mcrypto and not aset.mcrypto:
+-                raise ValueError("Encrypted cache, not present on remote!")
++                raise AuthenticationError("Encrypted cache, not present on remote!")
+ 
+             elif cache_aset.updated_at > aset.updated_at:
+                 # Cache ts is newer, check if contents are different and handle rollback
+@@ -2674,6 +2777,34 @@ def get_configs_remote(dest, base_dir, opts):
+         for f1, f2 in ((pjoin(tmpdir,x), pjoin(arch_dir,x)) for x,_ in root_list):
+             if exists(f1) and not exists(f2):   shutil.copyfile(f1, f2)
+ 
++    # Index this archive by URL now so read-only operations (list, receive, verify)
++    # are also protected against later UUID-swap plaintext downgrades.
++    if known_file and exists(ini):
++        try:
++            with open(known_file, "r") as kf:
++                known_map = json.load(kf)
++            if not isinstance(known_map, dict):
++                known_map = {}
++        except Exception:
++            known_map = {}
++        changed = False
++        if opts.remap or opts.force_allow_rollback:
++            for k_sub, k_meta in list(known_map.items()):
++                if isinstance(k_meta, list) and len(k_meta) == 2 and k_meta[1] == dest.spec and k_sub != aset.subdir:
++                    known_map.pop(k_sub, None)
++                    if isinstance(globals().get("uuids"), dict):
++                        uuids.pop(k_sub, None)
++                    changed = True
++        if isinstance(globals().get("uuids"), dict):
++            uuids[aset.subdir] = [aset.uuid, dest.spec]
++        if known_map.get(aset.subdir) != [aset.uuid, dest.spec]:
++            known_map[aset.subdir] = [aset.uuid, dest.spec]
++            changed = True
++        if changed or not exists(known_file):
++            os.makedirs(base_dir, exist_ok=True)
++            with open(known_file, "w") as cf:
++                json.dump(known_map, cf)
++
+     # Initial auth successful! Fetch + auth volume metadata...
+     if opts.action in ("arch-check","delete"):
+         depth = 0
+@@ -2763,6 +2894,16 @@ class Destination:
+         or (dtype == "qubes-ssh" and not all(dparts.netloc.partition(":"))) :
+             raise OptionError("Malformed --dest specification.")
+ 
++        if dtype in ("qubes", "qubes-ssh"):
++            qvm_target = dparts.netloc if dtype == "qubes" else dparts.netloc.split(":", 1)[0]
++            if not re.match(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,62}\Z", qvm_target):
++                raise OptionError(f"Invalid Qubes VM name in --dest: {qvm_target!r}")
++        if dtype in ("ssh", "qubes-ssh"):
++            ssh_target = dparts.netloc if dtype == "ssh" else dparts.netloc.split(":", 1)[1]
++            if (not ssh_target or ssh_target.startswith("-")
++                    or any(c.isspace() or c in "'\"`;$&|<>()\\" for c in ssh_target)):
++                raise OptionError(f"Invalid SSH target in --dest: {ssh_target!r}")
++
+         self.spec   = dest_url                        ; self.sys = dparts.netloc
+         self.path   = os.path.normpath(dparts.path)   ; self.archive_ini_hash = "none"
+         self.free   = self.dtmp     =  None           ; self.last_chunkdir    = "\x00\x00"
+@@ -2814,27 +2955,35 @@ class Destination:
+         # shunt commands to local tmp file
+         with tempfile.NamedTemporaryFile(dir=tmpdir+"/rpc", delete=False) as tmpf:
+             cmd = shell_prefix + trapcmd \
+-                + (f"cd '{destcd}'\n" if destcd else "") \
+-                + (f"export LC_ALL={lc}\n" if lc else "") \
++                + (f"cd {shlex.quote(destcd)}\n" if destcd else "") \
++                + (f"export LC_ALL={shlex.quote(lc)}\n" if lc else "") \
+                 + " ".join(commands) + "\n"
+             tmpf.write(bytes(cmd, encoding="UTF-8"))
+-            remotetmp = os.path.basename(tmpf.name)    ; rspath = tmpprefix+remotetmp
++            remotetmp = os.path.basename(tmpf.name)
++            rspath    = (self.dtmp + "/" + remotetmp) if self.dtmp else (tmpprefix + remotetmp)
++
++        stage_cmd = (
++            ("mkdir -p -m 1777 " + tmpprefix + " && chmod 1777 " + tmpprefix + " 2>/dev/null || true; "
++             if not self.dtmp else "")
++            + "umask 077 && set -C && cat >" + shlex.quote(rspath)
++        )
+ 
+         if dest_type == "qubes":
+-            do_exec([[CP.qvm_run] + self.qubes_opts + ["-p", self.sys,
+-                    ("mkdir -p "+tmpprefix+"; " if not self.dtmp else "")
+-                    +"cat >"+rspath]], infile=pjoin(tmpdir,"rpc",remotetmp))
++            do_exec([[CP.qvm_run] + self.qubes_opts + ["-p", "--", self.sys, stage_cmd]],
++                    infile=pjoin(tmpdir,"rpc",remotetmp))
+ 
+-            add_cmd = [CP.sh+" "+rspath]
++            add_cmd = ["--", self.sys, CP.sh+" "+shlex.quote(rspath)]
++            return [CP.qvm_run] + self.qubes_opts + ["-p"] + add_cmd
+ 
+         elif dest_type == "qubes-ssh":
+-            do_exec([[CP.qvm_run] + self.qubes_opts + ["-p", self.sys.split(":")[0],
+-                    CP.ssh+" "+" ".join(self.ssh_opts)+" ssh://"+self.sys.split(":",maxsplit=1)[1]
+-                    +" '"+("mkdir -p "+tmpprefix+"; " if not self.dtmp else "")
+-                    +"cat >"+rspath+"'"]], infile=pjoin(tmpdir,"rpc",remotetmp))
++            qvm_name, ssh_host = self.sys.split(":", maxsplit=1)
++            ssh_base = CP.ssh + " " + " ".join(map(shlex.quote, self.ssh_opts)) + " " + shlex.quote("ssh://" + ssh_host)
++            do_exec([[CP.qvm_run] + self.qubes_opts + ["-p", "--", qvm_name,
++                    ssh_base + " " + shlex.quote(stage_cmd)]],
++                    infile=pjoin(tmpdir,"rpc",remotetmp))
+ 
+-            add_cmd = [CP.ssh+" "+" ".join(self.ssh_opts)
+-                    +" ssh://"+self.sys.split(":",maxsplit=1)[1] + ' "/bin/sh '+rspath+'"' ]
++            add_cmd = ["--", qvm_name, ssh_base + " " + shlex.quote("/bin/sh " + shlex.quote(rspath))]
++            return [CP.qvm_run] + self.qubes_opts + ["-p"] + add_cmd
+ 
+         elif dest_type == "ssh":
+             #add_cmd = [' "$(cat '+pjoin(tmpdir,remotetmp)+')"']
+@@ -2857,12 +3006,13 @@ class Destination:
+                   + [shell_prefix + "mkdir -p /tmp/wyngrpc"]
+ 
+         tmpprefix = self.tmpprefix    ; tmpdigits = 12   ; NL = "\n"   ; error = None ; run = False
+-        cmd2 = [r"printf '\nwyng_run\n'" + (rf" && mkdir -p '{self.path}'" if not ro else "")
+-                +rf" && echo $SHELL : $0 && cd '{self.path}' && printf '\nwyng_dir_exists\n'"
++        qpath = shlex.quote(self.path)
++        cmd2 = [r"printf '\nwyng_run\n'" + (rf" && mkdir -p {qpath}" if not ro else "")
++                +rf" && echo $SHELL : $0 && cd {qpath} && printf '\nwyng_dir_exists\n'"
+                 +(r" && exec 2>&1 && python3 --version && uname -a" if debug else "")
+ 
+                 # send helper program to remote dest
+-                +NL+ r"mkdir -p -m 777 " + tmpprefix
++                +NL+ r"mkdir -p -m 1777 " + tmpprefix + r" && { chmod 1777 " + tmpprefix + r" 2>/dev/null || true; }"
+                 +r"  && tdir=$(mktemp -d " + tmpprefix +"tmp"+ ("X"*tmpdigits) + r")"
+                 +r"  && echo && echo $tdir && cat >$tdir/dest_helper.py"
+ 
+@@ -3343,9 +3493,18 @@ def fetch_file_blobs(recv_list, recv_dir, dest, ext="", skip0=False, skip_exists
+     recvp.stdin.write(("".join((x+"\n" for x,y in recv_list))).encode("UTF-8"))
+     recvp.stdin.flush()    ; rc = recvp.poll()    ; recvp.stdin.close()
+ 
++    base_real = os.path.realpath(recv_dir)
++    for fname, _ in recv_list:
++        norm_parts = fname.replace("\\", "/").split("/")
++        if fname.startswith("/") or any(part in ("", ".", "..") for part in norm_parts):
++            raise ValueError(f"Unsafe blob relative path: {fname!r}")
++        cand_real = os.path.realpath(os.path.join(base_real, fname + ext))
++        if os.path.commonpath([base_real, cand_real]) != base_real or cand_real == base_real:
++            raise ValueError(f"Blob path escapes receive directory: {fname!r}")
++
+     for fname, fsz in list(recv_list):
+         if debug:   print("Fetch", fname)
+-        fpath = recv_dir+"/"+fname+ext
++        fpath = os.path.join(base_real, fname + ext)
+         if exists(fpath):   os.remove(fpath)
+         if recvp.stdout.read(3) != magic:   read_error("Bad magic.")
+         # Read chunk size
+@@ -5587,9 +5746,9 @@ def err_out(text):
+ 
+ 
+ def show_exc(exc, showline=True):
+-    trace = exc.__traceback__    ; line = trace.tb_lineno
+-    while trace.tb_next:   trace = trace.tb_next   ; line = trace.tb_lineno
+-    err_out(f"\n{e.__class__.__name__}: {e}")
++    trace = exc.__traceback__    ; line = trace.tb_lineno if trace else 0
++    while trace and trace.tb_next:   trace = trace.tb_next   ; line = trace.tb_lineno
++    err_out(f"\n{exc.__class__.__name__}: {exc}")
+     if showline:   err_out(f"Line {line} of {trace.tb_frame.f_code.co_filename}")
+     for n in getattr(exc, "__notes__", []):   err_out(n)
+ 
+@@ -5600,7 +5759,7 @@ def cleanup():
+ 
+     try:
+         for tpool, sid in list(lvm_metadata_snaps):
+-            LocalStorage._lvm_meta_snapshot("release", tpool, sid, check=False, show=True)
++            LocalStorage.do_lvm_meta_snapshot("release", tpool, sid, check=False, show=True)
+     except Exception as e:
+         err_out(repr(e))
+ 
+-- 
+2.43.0
+

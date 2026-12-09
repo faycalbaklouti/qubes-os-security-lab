@@ -1,0 +1,1314 @@
+From f075c60aca8d75c98a0deab46ac5812adb88b6c7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 08:25:05 +0000
+Subject: [PATCH] Harden 09alpha downgrade checks, arch-sync chunk auth, KDF
+ bounds, and RPC paths
+
+- Block both UUID-swap and same-UUID plaintext (ci=00) downgrades in
+  get_configs_remote() across V3/V4 headers and read-only operations without
+  deleting encrypted local caches, while supporting rotating backup drives,
+  legitimate re-arch-init, setproperty --prop=uuid, fresh-machine restores,
+  and self-repair of damaged local caches (plus fixing _save_overview() pjoin).
+- Authenticate and hash-verify every received data chunk in _arch_sync()
+  before writing to dest, and synchronize mcrypto/datacrypto counters and
+  archive.salt to dest to prevent counter-mode nonce reuse on replica failover.
+- Replace assert-only V4 archive.salt KDF and slot checks (stripped under
+  python3 -O) with explicit runtime bounds, truncated-salt checks, and an
+  available-memory pre-check before scrypt allocation.
+- Validate vid_chk and name_chk with \A...\Z before directory creation or
+  fetch_file_blobs(), confine fetch_file_blobs() via realpath, use validated
+  VIDs instead of unquoted volume names in _arch_check --clean, and harden
+  misc/sync-archive.py.
+- Strip S_ISUID/S_ISGID/S_ISVTX in LocalStorage.setperms(), confine key-agent
+  FIFOs, lockfiles, and wyng-debug inside 0700 per-UID runtime directories,
+  validate Destination Qubes (supporting dotted Qubes 4.3 VM names) and SSH
+  targets with '--', and fix WyngContext time_start refresh, CLI arch-init,
+  CLI receive --save-to, delete args, and LVM metadata snapshot release.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ misc/sync-archive.py |  57 ++--
+ src/wyng09a          | 700 ++++++++++++++++++++++++++++++-------------
+ 2 files changed, 532 insertions(+), 225 deletions(-)
+
+diff --git a/misc/sync-archive.py b/misc/sync-archive.py
+index 3d81649..65b443b 100644
+--- a/misc/sync-archive.py
++++ b/misc/sync-archive.py
+@@ -4,19 +4,27 @@
+ # Use: sync-archive.py source_arch_path dest_arch_path
+ # dest_arch_path may be a dir path or a URL of the form 'ssh://[user@]hostname[:port]/remote/path'
+ 
+-import sys, os, subprocess as SPr
++import re, shlex, sys, os, subprocess as SPr
+ from urllib.parse import urlparse
+ 
++VOL_RE = re.compile(r"\AVol_[0-9a-fA-F]+\Z")
++SES_RE = re.compile(r"\AS_[0-9]{8}-[0-9]{6}\Z")
++
+ def dir_scan(netloc, path):
+-    vols, cmd = {}, rf"cd '{path}' && find . -maxdepth 2 -type d -name 'S_????????-??????'"
++    vols, cmd = {}, f"cd {shlex.quote(path)} && find . -maxdepth 2 -type d -name 'S_????????-??????'"
+     for ln in run_dest(cmd, netloc, capture_output=True).stdout.splitlines():
+-        v, s = ln.split("/")[-2:]
+-        if v.startswith("Vol_") and s.startswith("S_"):
++        parts = ln.split("/")
++        if len(parts) < 2:
++            continue
++        v, s = parts[-2:]
++        if VOL_RE.match(v) and SES_RE.match(s):
+             vols.setdefault(v, set()).add(s)
+     return vols
+ 
+ def run_dest(cmd, netloc, **kwargs):
+-    return SPr.run(["ssh", "ssh://"+netloc, cmd], shell=False, text=True, **kwargs) \
++    if netloc and (netloc.startswith("-") or any(c.isspace() for c in netloc)):
++        raise ValueError(f"Invalid SSH target: {netloc!r}")
++    return SPr.run(["ssh", "--", "ssh://"+netloc, cmd], shell=False, text=True, **kwargs) \
+         if netloc else SPr.run(cmd, shell=True, text=True, **kwargs)
+ 
+ 
+@@ -33,10 +41,13 @@ dipath = dest_url.path+"-incomplete"
+ if srcpath.endswith("/."):   srcpath = srcpath[:-2]
+ if srcpath.endswith("/"):    srcpath = srcpath[:-1]
+ 
+-run_dest(rf"if [ ! -e '{dipath}' ]; then"
+-         rf"   if [ ! -e {dest_url.path} ]; then mkdir -p '{dipath}';"
+-         rf"   else mv '{dest_url.path}' '{dipath}';"
+-         rf" fi; fi", dest_url.netloc)
++q_dipath = shlex.quote(dipath)
++q_dpath  = shlex.quote(dest_url.path)
++
++run_dest(f"if [ ! -e {q_dipath} ]; then"
++         f"   if [ ! -e {q_dpath} ]; then mkdir -p -- {q_dipath};"
++         f"   else mv -- {q_dpath} {q_dipath};"
++         f" fi; fi", dest_url.netloc)
+ 
+ src = dir_scan("", srcpath)    ; dest = dir_scan(dest_url.netloc, dipath)
+ 
+@@ -54,18 +65,26 @@ for v in src.keys() & dest.keys():
+ 
+         if ses < common[-1]:
+             print(f"Prune: {v}/{ses}")
+-            run_dest(rf"cd '{dipath}/{v}'"
+-                     rf" && cp -alf {ses_next}/* {ses}"
+-                     rf" && rm -r {ses_next}"
+-                     rf" && mv {ses} {ses_next}", dest_url.netloc)
++            q_vdir = shlex.quote(f"{dipath}/{v}")
++            q_ses  = shlex.quote(ses)
++            q_next = shlex.quote(ses_next)
++            run_dest(f"cd {q_vdir}"
++                     f" && cp -alf -- {q_next}/* {q_ses}"
++                     f" && rm -r -- {q_next}"
++                     f" && mv -- {q_ses} {q_next}", dest_url.netloc)
+             dest_l.pop(dpos)
+ 
+ rs0 = ["rsync", "-uaHW", "--progress", "--no-compress", "--delete"]
+-rs1 = ["--rsh=ssh" + (f" -p {dest_url.port}" if dest_url.port else "")] \
++rs1 = ["--rsh=ssh" + (f" -p {int(dest_url.port)}" if dest_url.port else "")] \
+         if dest_url.scheme=="ssh" else []
+ rs2 = [srcpath + "/."]
+-rs3 = [(dest_url.username+"@" if dest_url.username else "") + dest_url.hostname + ":" + dipath]
+-
+-print("\nExecuting:", " ".join(rs0 + rs1 + rs2 + rs3), flush=True)
+-SPr.run(rs0 + rs1 + rs2 + rs3)
+-run_dest(rf"mv '{dipath}' '{dest_url.path}'", dest_url.netloc)
++if dest_url.scheme == "ssh":
++    if not dest_url.hostname or dest_url.hostname.startswith("-"):
++        raise ValueError(f"Invalid SSH hostname: {dest_url.hostname!r}")
++    rs3 = [(dest_url.username+"@" if dest_url.username else "") + dest_url.hostname + ":" + dipath]
++else:
++    rs3 = [dipath]
++
++print("\nExecuting:", " ".join(rs0 + rs1 + ["--"] + rs2 + rs3), flush=True)
++SPr.run(rs0 + rs1 + ["--"] + rs2 + rs3, check=True)
++run_dest(f"mv -- {q_dipath} {q_dpath}", dest_url.netloc)
+diff --git a/src/wyng09a b/src/wyng09a
+index 78d9eb5..8093e24 100755
+--- a/src/wyng09a
++++ b/src/wyng09a
+@@ -26,7 +26,7 @@ import sys, signal, os, pwd, grp, stat, shutil, subprocess as SPr, time, datetim
+ import re, mmap, bz2, zlib, gzip, tarfile, io, fcntl, tempfile
+ import argparse, configparser, copy, hashlib, hmac, secrets, functools, uuid
+ import getpass, base64, platform, resource, itertools, collections, string, struct
+-import xml.etree.ElementTree, json, ctypes, ctypes.util, atexit
++import xml.etree.ElementTree, json, ctypes, ctypes.util, atexit, shlex
+ from array import array   ; from urllib.parse import urlparse   ; from math import ceil
+ from types import FunctionType
+ 
+@@ -126,7 +126,10 @@ class ArchiveSet:
+         cp.optionxform   = lambda option: option
+         cp["var"], cp["volumes"], cp["in_process"]  =  {},{},{}
+ 
+-        if type(passphrase) == bytes:    passphrase = bytearray(passphrase)
++        if isinstance(passphrase, str):
++            passphrase = bytearray(passphrase, "utf-8")
++        elif isinstance(passphrase, (bytes, bytearray)):
++            passphrase = bytearray(passphrase)
+ 
+         # configure new
+         if init:   self.arch_init(passphrase)   ; return
+@@ -306,7 +309,7 @@ class ArchiveSet:
+         chfactor = 3
+         if is_num(opts.chunk_factor):
+             # accepts an exponent from 1 to 6
+-            chfactor = int(opts.chfactor)
++            chfactor = int(opts.chunk_factor)
+             if not ( 0 < chfactor < 7 ):
+                 raise OptionError("Requested chunk size not supported.")
+         S.chunksize = (S.min_chunksize//2) * (2** chfactor)
+@@ -316,6 +319,14 @@ class ArchiveSet:
+         S.save_ini(init=True)    ; fssync(S.path, force=True, sync=True)
+         update_dest(S, pathlist=([S.saltname, "salt.bak"]
+                                     if S.datacrypto else []) + [S.confname], sync=True)
++        if cachedir:
++            init_sub = "/a_" + ArchiveSet.get_combo_id(os.getuid(), S.uuid, S.dest.spec)
++            init_dir = cachedir + init_sub
++            os.makedirs(init_dir, exist_ok=True)
++            for fn in ([S.saltname, "salt.bak"] if S.datacrypto else []) + [S.confname]:
++                if exists(pjoin(S.path, fn)):
++                    shutil.copyfile(pjoin(S.path, fn), pjoin(init_dir, fn))
++            _update_cached_map(cachedir, init_sub, S.uuid, S.dest.spec, prune_spec=True)
+         return S
+ 
+ 
+@@ -337,6 +348,8 @@ class ArchiveSet:
+ 
+             if vids and vid not in vids:   continue
+             vname = err = None
++            if not ArchiveVolume.vid_chk.match(vid):
++                raise DecodeError("Bad vid in archive config: " + repr(vid))
+ 
+             if (vol := self.get_vol_by_vid(vid)) and vol.loaded >= children and not reload:
+                 continue
+@@ -358,8 +371,10 @@ class ArchiveSet:
+             return self.load_volumes(children, vids=[x[0] for x in errors], reload=True,
+                                      handle=handle, show=show)
+ 
+-        do_exec([[CP.chattr, "+c"] + list(self.conf["volumes"].keys())],
+-                cwd=self.path, check=False)
++        valid_vids = [k for k in self.conf["volumes"].keys() if ArchiveVolume.vid_chk.match(k)]
++        if valid_vids:
++            do_exec([[CP.chattr, "+c", "--"] + valid_vids],
++                    cwd=self.path, check=False)
+ 
+         return errors
+ 
+@@ -582,7 +597,7 @@ class ArchiveSet:
+ 
+ class ArchiveVolume:
+ 
+-    vid_chk       = re.compile(r"^Vol_[0-9a-fA-F]+$")
++    vid_chk       = re.compile(r"\AVol_[0-9a-fA-F]+\Z")
+     mdvol_chk     = re.compile(r"^wyng-.*metadata$")
+     max_sessions  = 16384    ; volname_len = 4000    ; sesname_sz = 17
+     max_volinfosz = (ArchiveSet.mhash_sz + sesname_sz + 10) * max_sessions \
+@@ -603,6 +618,7 @@ class ArchiveVolume:
+         self.name      = name                      ; self.desc          = ""
+         self.sessions  = {}                        ; self.sesnames      = []
+ 
++        if not self.vid_chk.match(vid):   raise ValueError("Bad vid: "+repr(vid))
+         Ses = ArchiveSession
+         if show:  print("\n", vid, "-", name)
+         if path and not exists(path):   os.makedirs(path)
+@@ -644,6 +660,8 @@ class ArchiveVolume:
+         Ses = ArchiveSession    ; sesids = sesids or list(sessions.keys())    ; errors = []
+ 
+         for sname in sesids or sessions:
++            if not Ses.name_chk.match(sname):
++                raise ValueError("Bad session name: " + repr(sname))
+             if not (s := sessions[sname]).loaded:
+                 try:
+                     s = sessions[sname] = Ses(self, sname, s.hashval, path+"/"+sname, show=False)
+@@ -871,7 +889,7 @@ class ArchiveSession:
+     __slots__ = attr_str + attr_int \
+               + ("tags","volume","archive","name","path","saved","loaded","toggle",
+                  "uuid","hashval","meta_checked","just_fetched")
+-    name_chk  = re.compile(r"^S_[0-9]{8}-[0-9]{6}$")
++    name_chk  = re.compile(r"\AS_[0-9]{8}-[0-9]{6}\Z")
+     sesname_sz= ArchiveVolume.sesname_sz    ; tag_len = 25    ; max_tags = 5    ; max_field = 64
+     max_permsz= 32 * 4 * 2 + 5  # user & group names in utf-8 plus mode
+     max_infosz= (tag_len * 4 + ArchiveSet.comment_len * 4 + 10) * max_tags + max_permsz \
+@@ -896,6 +914,9 @@ class ArchiveSession:
+         self.manifesthash = None
+         self.mfcs     = None
+ 
++        if not self.name_chk.match(self.name):
++            raise ValueError("Bad name field.")
++
+         if path and hashval:
+             buf = arch.decode_file(pjoin(path,"info"), hashval, self.max_infosz)
+             if show:   print(buf.decode("UTF-8"))
+@@ -1052,12 +1073,15 @@ class OldArchiveSet_V2:
+         # parser for the .ini formatted configuration
+         self.conf = cp   = configparser.ConfigParser()    ; cp.optionxform = lambda option: option
+         cp["var"], cp["volumes"] = {}, {}                 ; cp.read(pjoin(top, self.confname))
+-        for name in cp["var"].keys():
++        allowed_v2_attrs = {"uuid","chunksize","compression","compr_level","hashtype","vgname","poolname"}
++        for name in set(cp["var"].keys()) & allowed_v2_attrs:
+             setattr(self, name, int(cp["var"][name]) \
+                                 if name in self.a_ints else cp["var"][name])
+ 
+         # load volume metadata objects
+         for key in cp["volumes"]:
++            if ArchiveVolume.volname_check(key) or "/" in key or key.startswith("-"):
++                raise ValueError("Bad V2 volume name: " + repr(key))
+             fetch_file_blobs([(pjoin(key,"volinfo"), 100000000)], top, dest)
+             self.vols[key] = self.Volume(self, key, pjoin(top,key), self.vgname)
+ 
+@@ -1080,6 +1104,8 @@ class OldArchiveSet_V2:
+             if debug:  print("\nV2 VOLUME", self.name, self.first, self.last)
+             sprev = self.last
+             while sprev != "None":
++                if not ArchiveSession.name_chk.match(sprev):
++                    raise ValueError("Bad V2 session name: " + repr(sprev))
+                 if debug:  print(sprev, end="  ")
+                 fetch_file_blobs([(f"{name}/{sprev}/info", 100000000),
+                                   (f"{name}/{sprev}/manifest", 100000000)], archive.path, archive.dest)
+@@ -1134,7 +1160,7 @@ def _upgrade_from_v2(aset):
+ 
+     for vname, vol in aset.vols.items():
+         newvol, _ = new_aset.add_volume_meta(vname, desc=vol.desc)
+-        assert newvol.vid not in aset.vols    ; moves.append(f"mv -T {vname} {newvol.vid}\n")
++        assert newvol.vid not in aset.vols    ; moves.append(f"mv -T -- {shlex.quote(vname)} {shlex.quote(newvol.vid)}\n")
+         for sname in vol.sesnames:
+             ses = vol.sessions[sname]    ; newses = newvol.new_session(sname)
+             for attr in ("tags","volsize","localtime"):
+@@ -1179,19 +1205,44 @@ def _upgrade_from_v3(aset):
+     catch_signals(**signormal)         ; print("Done.")
+ 
+ 
++def _get_agent_fifo_dir():
++    uid = os.getuid()
++    rundir = f"/run/user/{uid}"
++    base = rundir if (exists(rundir) and not os.path.islink(rundir)
++                      and os.lstat(rundir).st_uid == uid) else "/tmp"
++    agdir = f"{base}/wyng-agent-{uid}"
++    os.makedirs(agdir, mode=0o700, exist_ok=True)
++    st = os.lstat(agdir)
++    if not stat.S_ISDIR(st.st_mode) or st.st_uid != uid or (st.st_mode & 0o077):
++        raise PermissionError(f"Unsafe agent runtime directory: {agdir}")
++    return agdir
++
++
+ def agent_helper_write(path):
+     agent_program = r'''#  Copyright Christopher Laprise 2018-2025
+ #  Licensed under GNU General Public License v3. See wyng-backup/LICENSE file.
+-import os, sys, signal, time
++import os, stat, sys, signal, time
+ 
+ def gettimes():    return time.clock_gettime(time.CLOCK_BOOTTIME), time.monotonic()
+ 
+ def sighandler(s,f):
+     if s == ALRM:   raise TimeoutError("SIGALRM")
+ 
++def get_agdir():
++    uid = os.getuid()
++    rundir = f"/run/user/{uid}"
++    base = rundir if (os.path.exists(rundir) and not os.path.islink(rundir)
++                      and os.lstat(rundir).st_uid == uid) else "/tmp"
++    agdir = f"{base}/wyng-agent-{uid}"
++    os.makedirs(agdir, mode=0o700, exist_ok=True)
++    st = os.lstat(agdir)
++    if not stat.S_ISDIR(st.st_mode) or st.st_uid != uid or (st.st_mode & 0o077):
++        raise PermissionError(f"Unsafe agent runtime directory: {agdir}")
++    return agdir
++
+ def do_mkpipe():
+-    if exists("/tmp/"+agent_name):   os.remove("/tmp/"+agent_name)
+-    os.mkfifo("/tmp/"+agent_name, mode=0o600)
++    if exists(pipe_path):   os.remove(pipe_path)
++    os.mkfifo(pipe_path, mode=0o600)
+ 
+ class KeyHandler:
+     def __init__(self):
+@@ -1200,11 +1251,13 @@ class KeyHandler:
+     def __del__(self):
+         for key in self.keys:
+             for ii in range(len(key)):   key[ii] = 0
+-        os.remove("/tmp/"+agent_name)
++        if exists(pipe_path):   os.remove(pipe_path)
+ 
+ ## MAIN ##
+-cmd    = sys.argv[1]      ; agent_name = sys.argv[2]     ; inread = sys.stdin.buffer.read
+-KH     = KeyHandler()     ; magic  = b"\xff\x11\x15"     ; exists = os.path.exists
++cmd       = sys.argv[1]   ; agent_name = os.path.basename(sys.argv[2])
++exists    = os.path.exists; pipe_path  = get_agdir() + "/" + agent_name
++inread    = sys.stdin.buffer.read
++KH     = KeyHandler()     ; magic  = b"\xff\x11\x15"
+ SIGINT = signal.SIGINT    ; USR1   = signal.SIGUSR1      ; ALRM   = signal.SIGALRM
+ for s in (SIGINT,USR1,ALRM):   signal.signal(s, sighandler)   ; signal.siginterrupt(s, True)
+ 
+@@ -1223,7 +1276,10 @@ while True:
+             break
+         elif res is None:
+             continue
+-        with open("/tmp/"+agent_name,"wb") as npipe:
++        pst = os.lstat(pipe_path)
++        if not stat.S_ISFIFO(pst.st_mode) or pst.st_uid != os.getuid():
++            raise PermissionError("Agent FIFO ownership/type mismatch.")
++        with open(pipe_path,"wb") as npipe:
+             for key in KH.keys:
+                 npipe.write(magic + len(key).to_bytes(1,"big"))   ; npipe.write(key)
+         bstart, mstart = gettimes()
+@@ -1236,6 +1292,7 @@ while True:
+ 
+ 
+ def agent_get(agname, duration):
++    agname = os.path.basename(agname)
+     ps = SPr.check_output([CP.ps, "-u"+str(os.getuid()), "-o", "pid,command"], text=True)
+     findp  = [x for x in ps.splitlines() if (agname in x and prog_name+"_agent.py store" in x)]
+     if not findp:   return [None, None]
+@@ -1243,9 +1300,13 @@ def agent_get(agname, duration):
+     if duration == -1:   os_kill(pid)   ;  return [None, None]
+     result = []   ; catch_signals(["ALRM"], iflag=True) ;   signal.alarm(10)
+     try:
+-        with open("/tmp/"+agname, "rb") as npipe:
++        pipe_path = _get_agent_fifo_dir() + "/" + agname
++        pst = os.lstat(pipe_path)
++        if not stat.S_ISFIFO(pst.st_mode) or pst.st_uid != os.getuid():
++            raise ValueError("Unsafe agent FIFO.")
++        with open(pipe_path, "rb") as npipe:
+             for slot in range(2):
+-                if m := npipe.read(3) != Destination.magic:
++                if (m := npipe.read(3)) != Destination.magic:
+                     raise ValueError("*Magic not found, got "+repr(m))
+                 result.append(key := bytearray(npipe.read(ksz := npipe.read(1)[0])))
+                 if len(key) != ksz:   raise ValueError("Key length")
+@@ -1331,8 +1392,10 @@ class DataCryptography:
+ 
+         if tuple(time.gmtime(0))[:6] != (1970, 1, 1, 0, 0, 0):
+             raise SystemError("System time epoch is not 1970-01-01.")
+-        assert passphrase is None or type(passphrase) == bytearray
+-        assert type(cadence) is int and cadence > 0
++        if passphrase is not None and not isinstance(passphrase, bytearray):
++            raise TypeError("Passphrase must be a bytearray or None.")
++        if not (isinstance(cadence, int) and cadence > 0):
++            raise ValueError("Invalid counter cadence.")
+ 
+         if not Cryptodome \
+         or (ci_type.startswith("xchacha20") and Cryptodome.version_info[0:2] < (3,9)):
+@@ -1440,7 +1503,8 @@ class DataCryptography:
+ 
+         if kdf:
+             kdf_a = kdf.split(",")
+-            if len(kdf_a) != 2 or not all(map(is_num, kdf_a)) or kdf_a[0] != "0":
++            if (len(kdf_a) != 2 or not all(x.isdigit() for x in kdf_a)
++                    or kdf_a[0] != "0" or not (16 <= int(kdf_a[1]) <= 24)):
+                 raise OptionError("Invalid kdf option format.")
+         else:
+             kdf_a = self.kdf_default
+@@ -1464,7 +1528,10 @@ class DataCryptography:
+         keyd, kbin, idx  = self.keydef, self.keybin, ("data","meta")[slot]
+ 
+         # Get plaintext slots (salts + kdf + encrypted keys)
+-        for x,y in self.slotdef.items():   sbin[x] = [bytearray(sf.read(sz)) for sz in y]
++        for x, y in self.slotdef.items():
++            sbin[x] = [bytearray(sf.read(sz)) for sz in y]
++            if any(len(chunk) != sz for chunk, sz in zip(sbin[x], y)):
++                raise DecodeError(f"Truncated archive.salt in slot '{x}'.")
+         if (_m := sbin["data"][2] + sbin["meta"][2]) != bytearray(len(_m)):
+             raise DecodeError("Non-zero margin in salt")
+         ct, salt, _ = sbin[idx]
+@@ -1476,7 +1543,8 @@ class DataCryptography:
+ 
+         elif self.fmt_ver == 4 and slot == 1:
+             # Decrypt static keys (metadata and data) + peppers (noncek, mhashk)
+-            assert sbin["data"][1] == bytearray(self.salt_sz)
++            if sbin["data"][1] != bytearray(self.salt_sz):
++                raise DecodeError("Non-zero data salt field in V4 saltfile.")
+ 
+             # First get the base key, use it to decrypt static keys & peppers
+             self.key = basekey = agentkeys[1] or bytearray(
+@@ -1519,7 +1587,18 @@ class DataCryptography:
+         return h, enc_h
+ 
+     def derive_key(self, salt, passphrase, size, kdf):
+-        kdtype, exp = kdf    ; assert kdtype == 0 and 15 < exp < 25
++        if not (isinstance(kdf, (tuple, list)) and len(kdf) == 2):
++            raise DecodeError(f"Malformed KDF descriptor: {kdf!r}")
++        kdtype, exp = kdf
++        if not (isinstance(kdtype, int) and isinstance(exp, int) and kdtype == 0 and 16 <= exp <= 24):
++            raise DecodeError(f"Unsupported KDF parameters: {kdf!r}")
++        req_kb = 1 << exp
++        try:
++            avail_kb = get_mem_stat("MemAvailable")
++        except Exception:
++            avail_kb = 0
++        if avail_kb and req_kb > (avail_kb * 7) // 8:
++            raise MemoryError(f"KDF scrypt N=2^{exp} requires {req_kb // 1024} MiB, exceeding available RAM.")
+         key  = bytearray(scrypt(passphrase, salt, size, N=2**exp, r=8, p=1))
+         return key
+ 
+@@ -1721,7 +1800,7 @@ class LocalStorage:
+                     self.snappath = self.path+"wyng_snapshot_tmp/"   ; self.can_snapshot = True
+                     self.pooltype = "rlnk"
+             elif self.fstype in self.rltypes:
+-                if "fs_online_factors" in opt.vouch:
++                if "fs_online_factors" in opts.vouch:
+                     self.pooltype = "rlnk"    ; self.local_tags.add(f"wyng_{self.fstype}_factors")
+                 self.snappath = ""   ; self.can_snapshot = self.pooltype == "rlnk"
+ 
+@@ -1778,7 +1857,7 @@ class LocalStorage:
+             pbits, user, group = p_t    ; pbits = int(pbits)
+ 
+         if os.path.isfile(path):
+-            os.chmod(path, stat.S_IMODE(pbits))
++            os.chmod(path, stat.S_IMODE(pbits) & ~(stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX))
+             if admin_permission and user and user in self.users:
+                 shutil.chown(path, user, group if group in self.groups else None)
+         elif self.pooltype == "tlvm" and path.startswith(self.path):
+@@ -2191,7 +2270,7 @@ class ReflinkVolume(FileVolume):
+ class LvmVolume(LocalVolume):
+ 
+     snap_ext  = (".tick",".tock")
+-    maxname   = 112    ; maxpath = maxname    ; alphanumsym = r"^[a-zA-Z0-9\+\._-]+$"
++    maxname   = 112    ; maxpath = maxname    ; alphanumsym = r"\A[a-zA-Z0-9\+\._-]+\Z"
+     colnames  = {"vg_name","lv_name","lv_attr","lv_size",
+                  "lv_time","pool_lv","thin_id","tags"}
+     __slots__ = tuple(colnames)
+@@ -2319,7 +2398,7 @@ class LvmVolume(LocalVolume):
+             return "Y"
+ 
+     def check_pathname(path):
+-        if res := super.check_pathname(path):
++        if res := LocalVolume.check_pathname(path):
+             return res
+         if re.match(LvmVolume.alphanumsym, path) is None:
+             return "Only characters A-Z 0-9 . + _ - are allowed in LVM volume names."
+@@ -2482,16 +2561,21 @@ def _arch_check(aset, session=None, vol_list=None, startup=False, upgrade=False)
+     if selses and verbose:   print(f"Session {selses} selected.")
+ 
+     vol_list = vol_list or sorted(set(aset.vols.keys()) - set(opts.volex))
+-    vol_dirs = {x.name for x in os.scandir(aset.path) \
+-                       if x.is_dir() and x.name.startswith("Vol_")}
++    vol_dirs = {x.name for x in os.scandir(aset.path)
++                       if x.is_dir() and ArchiveVolume.vid_chk.match(x.name)}
+ 
+     vdir_strays = vol_dirs - set(aset.conf["volumes"].keys())
+     if debug:   print("Stray volume dirs:", vdir_strays)
+     if opts.clean and dest.writable:
+         if vdir_strays:
+             assert len([v for v in aset.vols.values() if v.vid in vdir_strays]) == 0
+-            dest.run(["rm -rf"] + list(vdir_strays), destcd=dest.path)
+-        dest.run([f"rm -rf {x}/S*-tmp\n" for x in vol_list],  destcd=dest.path)
++            dest.run(["rm -rf -- " + " ".join(map(shlex.quote, sorted(vdir_strays)))],
++                     destcd=dest.path)
++        clean_vids = [aset.vols[x].vid for x in vol_list
++                      if x in aset.vols and ArchiveVolume.vid_chk.match(aset.vols[x].vid)]
++        if clean_vids:
++            dest.run([f"rm -rf -- {shlex.quote(v)}/S*-tmp\n" for v in clean_vids],
++                     destcd=dest.path)
+         if debug:   print("Stray dirs deleted.")
+ 
+     # Check volume contents at various levels (dirs, metadata, content)
+@@ -2506,9 +2590,9 @@ def _arch_check(aset, session=None, vol_list=None, startup=False, upgrade=False)
+ 
+         # Remove session tmp dirs
+         for sdir in os.scandir(vol.path) if aset.writable else []:
+-            if sdir.name.startswith("S") and sdir.name.endswith("-tmp"):
++            if re.match(r"\AS[A-Za-z0-9_-]*-tmp\Z", sdir.name):
+                 if debug:   print("Removing partial session dir '%s'" % sdir.name)
+-                dest.run(["rm -rf " + vol.vid+"/"+sdir.name], destcd=dest.path)
++                dest.run(["rm -rf -- " + shlex.quote(vol.vid+"/"+sdir.name)], destcd=dest.path)
+                 shutil.rmtree(os.path.abspath(sdir), ignore_errors=True)
+ 
+             if sdir.name.endswith(".deltamap") and len(vol.sessions) \
+@@ -2681,6 +2765,47 @@ def parse_options(args, conffile=None, pdefs=None):
+     return _options
+ 
+ 
++def _read_cached_ci(ini_path):
++    with open(ini_path, "rb") as cf:
++        hdr = cf.read(17)
++    if (len(hdr) == 17 and hdr[:5] == b"[WYNG" and hdr[5:7].isdigit()
++            and hdr[7:14] == b"]\nci = " and hdr[14:16].isdigit() and hdr[16:17] == b"\n"):
++        return hdr, hdr[14:16].decode("ascii")
++    return hdr, ""
++
++
++def _update_cached_map(base_dir, subdir, arch_uuid, dest_spec,
++                       prune_spec=False, remove_old_dirs=False):
++    if not base_dir:
++        return
++    os.makedirs(base_dir, exist_ok=True)
++    known_file = pjoin(base_dir, "cached")
++    try:
++        with open(known_file, "r") as kf:
++            known = json.load(kf)
++        if not isinstance(known, dict):
++            known = {}
++    except Exception:
++        known = {}
++    changed = False
++    if prune_spec:
++        for k_sub, k_meta in list(known.items()):
++            if (isinstance(k_meta, list) and len(k_meta) == 2
++                    and k_meta[1] == dest_spec and k_sub != subdir):
++                if remove_old_dirs:
++                    shutil.rmtree(pjoin(base_dir, k_sub.lstrip("/")), ignore_errors=True)
++                known.pop(k_sub, None)
++                uuids.pop(k_sub, None)
++                changed = True
++    uuids[subdir] = [arch_uuid, dest_spec]
++    if known.get(subdir) != [arch_uuid, dest_spec]:
++        known[subdir] = [arch_uuid, dest_spec]
++        changed = True
++    if changed or not exists(known_file):
++        with open(known_file, "w") as kf:
++            json.dump(known, kf)
++
++
+ # Fetch copy of archive metadata from remote/dest
+ 
+ def get_configs_remote(dest, base_dir, opts, depth=2, auth=None, passphrase=None):
+@@ -2707,12 +2832,33 @@ def get_configs_remote(dest, base_dir, opts, depth=2, auth=None, passphrase=None
+     else:
+         assert aset.updated_at is not None
+ 
++    # Check previously cached archive bindings for dest.spec to block UUID-swap downgrade/rollback
++    if base_dir and exists(known_file := pjoin(base_dir, "cached")):
++        try:
++            with open(known_file, "r") as kf:
++                known_map = json.load(kf)
++        except Exception:
++            known_map = {}
++        for k_sub, k_meta in (known_map.items() if isinstance(known_map, dict) else []):
++            if not (isinstance(k_meta, list) and len(k_meta) == 2 and k_meta[1] == dest.spec):
++                continue
++            k_ini = pjoin(base_dir, k_sub.lstrip("/"), confname)
++            if exists(k_ini):
++                _, k_ci = _read_cached_ci(k_ini)
++                if k_ci not in ("", "00") and not aset.mcrypto:
++                    raise AuthenticationError("Encrypted cache, not present on remote!")
++
+     arch_dir = base_dir + aset.subdir    ; ini = pjoin(arch_dir, confname)    ; cont = True
+     if debug:   print("\nArch dir:", arch_dir)
+ 
+     if exists(ini) and not hmac.compare_digest(aset.raw_hashval,
+                                         hashlib.sha256(open(ini,"rb").read()).hexdigest()):
+         cont = False
++        cache_hdr, cache_ci = _read_cached_ci(ini)
++        if cache_ci not in ("", "00") and not aset.mcrypto:
++            raise AuthenticationError("Encrypted cache, not present on remote!")
++        if cache_ci and cache_hdr != aset.header:
++            raise ValueError("Cache and remote archive headers differ.")
+         try:
+             cache_aset = ArchiveSet(arch_dir, dest, children=0, prior_auth=aset)
+         except Exception as e:
+@@ -2725,7 +2871,7 @@ def get_configs_remote(dest, base_dir, opts, depth=2, auth=None, passphrase=None
+                 raise ValueError("Cache and remote archive headers differ.")
+ 
+             elif cache_aset.mcrypto and not aset.mcrypto:
+-                raise ValueError("Encrypted cache, not present on remote!")
++                raise AuthenticationError("Encrypted cache, not present on remote!")
+ 
+             elif cache_aset.updated_at > aset.updated_at:
+                 # Cache ts is newer, check if contents are different and handle rollback
+@@ -2760,6 +2906,10 @@ def get_configs_remote(dest, base_dir, opts, depth=2, auth=None, passphrase=None
+         for f1, f2 in ((pjoin(tmpdir,x), pjoin(arch_dir,x)) for x,_ in root_list):
+             if exists(f1) and not exists(f2):   shutil.copyfile(f1, f2)
+ 
++    if exists(ini):
++        _update_cached_map(base_dir, aset.subdir, aset.uuid, dest.spec,
++                           prune_spec=bool(opts.remap or opts.force_allow_rollback))
++
+     # Initial auth successful! Fetch + auth volume metadata...
+     return ArchiveSet(arch_dir, dest, cont=cont, children=depth, allvols=True,
+                       prior_auth=aset, show=show)
+@@ -2845,6 +2995,16 @@ class Destination:
+         or (dtype == "qubes-ssh" and not all(dparts.netloc.partition(":"))) :
+             raise OptionError("Malformed --dest specification.")
+ 
++        if dtype in ("qubes", "qubes-ssh"):
++            qvm_target = dparts.netloc if dtype == "qubes" else dparts.netloc.split(":", 1)[0]
++            if not re.match(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,62}\Z", qvm_target):
++                raise OptionError(f"Invalid Qubes VM name in --dest: {qvm_target!r}")
++        if dtype in ("ssh", "qubes-ssh"):
++            ssh_target = dparts.netloc if dtype == "ssh" else dparts.netloc.split(":", 1)[1]
++            if (not ssh_target or ssh_target.startswith("-")
++                    or any(c.isspace() or c in "'\"`;$&|<>()\\" for c in ssh_target)):
++                raise OptionError(f"Invalid SSH target in --dest: {ssh_target!r}")
++
+         self.sys    = dparts.netloc                   ; self.writable         = not ro
+         self.path   = os.path.normpath(dparts.path)   ; self.archive_ini_hash = "none"
+         self.free   = self.dtmp     =  None           ; self.last_chunkdir    = "\x00\x00"
+@@ -2853,11 +3013,11 @@ class Destination:
+                         + ArchiveSet.get_combo_id(os.getuid(), "", self.spec)
+ 
+         self.run_map = {"file":       [CP.sh],
+-                        "ssh":        [CP.ssh] + self.ssh_opts + ["ssh://"+self.sys],
++                        "ssh":        [CP.ssh] + self.ssh_opts + ["--", "ssh://"+self.sys],
+                         "qubes":      [CP.qvm_run] + self.qubes_opts
+-                                      + ["-p", self.sys],
++                                      + ["-p", "--", self.sys],
+                         "qubes-ssh":  [CP.qvm_run] + self.qubes_opts
+-                                      + ["-p", self.sys.split(":")[0]]
++                                      + ["-p", "--", self.sys.split(":")[0]]
+                         }
+ 
+ 
+@@ -2896,27 +3056,31 @@ class Destination:
+         # shunt commands to local tmp file
+         with tempfile.NamedTemporaryFile(dir=tmpdir+"/rpc", delete=False) as tmpf:
+             cmd = shell_prefix + trapcmd \
+-                + (f"cd '{destcd}'\n" if destcd else "") \
+-                + (f"export LC_ALL={lc}\n" if lc else "") \
++                + (f"cd {shlex.quote(destcd)}\n" if destcd else "") \
++                + (f"export LC_ALL={shlex.quote(lc)}\n" if lc else "") \
+                 + " ".join(commands) + "\n"
+             tmpf.write(bytes(cmd, encoding="UTF-8"))
+-            remotetmp = os.path.basename(tmpf.name)    ; rspath = tmpprefix+remotetmp
+-
+-        if dest_type in {"qubes","qubes-ssh"}:
+-            do_exec([[CP.qvm_run, "--no-color-stderr", "--no-color-output",
+-                    "--no-filter-escape-chars", "-p",
+-                      (self.sys if dest_type == "qubes" else self.sys.split(":")[0]),
+-                      (CP.mkdir+" -p "+tmpprefix+"; " if not self.dtmp else "")
+-                      + CP.cat+" >"+rspath
+-                    ]], infile=pjoin(tmpdir,"rpc",remotetmp))
+-            if dest_type == "qubes":
+-                add_cmd = [CP.sh+" "+rspath]
+-            else:
+-                add_cmd = [CP.cat+" "+rspath +" | "+ CP.ssh+" "+" ".join(self.ssh_opts)
+-                        +" ssh://"+self.sys.split(":", maxsplit=1)[1]
+-                        +' "mkdir -p '+tmpprefix+ ' && cat >'+rspath+'"\n'
+-                        +CP.ssh+" "+" ".join(self.ssh_opts)
+-                        +" ssh://"+self.sys.split(":", maxsplit=1)[1] + ' "/bin/sh '+rspath+'"']
++            remotetmp = os.path.basename(tmpf.name)
++            rspath    = (self.dtmp + "/" + remotetmp) if self.dtmp else (tmpprefix + remotetmp)
++
++        stage_cmd = (
++            ("mkdir -p -m 1777 " + tmpprefix + " && { chmod 1777 " + tmpprefix + " 2>/dev/null || true; }; "
++             if not self.dtmp else "")
++            + "umask 077 && set -C && cat >" + shlex.quote(rspath)
++        )
++
++        if dest_type == "qubes":
++            do_exec([self.run_map["qubes"] + [stage_cmd]],
++                    infile=pjoin(tmpdir,"rpc",remotetmp))
++            add_cmd = [CP.sh + " " + shlex.quote(rspath)]
++
++        elif dest_type == "qubes-ssh":
++            _, ssh_host = self.sys.split(":", maxsplit=1)
++            ssh_base = (CP.ssh + " " + " ".join(map(shlex.quote, self.ssh_opts))
++                        + " -- " + shlex.quote("ssh://" + ssh_host))
++            do_exec([self.run_map["qubes-ssh"] + [ssh_base + " " + shlex.quote(stage_cmd)]],
++                    infile=pjoin(tmpdir,"rpc",remotetmp))
++            add_cmd = [ssh_base + " " + shlex.quote(CP.sh + " " + shlex.quote(rspath))]
+ 
+         elif dest_type == "ssh":
+             #add_cmd = [' "$(cat '+pjoin(tmpdir,remotetmp)+')"']
+@@ -2935,16 +3099,17 @@ class Destination:
+         cmd1 = []    ; ro = not self.writable    ; dedup = self.opts.dedup and not ro
+         if self.dtype == "qubes-ssh":
+             # Enh: possibly remove dargs and use dest.run()
+-            cmd1  = self.run_map["qubes"][:-1] + [self.sys.split(":")[0]] \
+-                  + [shell_prefix + "mkdir -p /tmp/wyngrpc"]
++            cmd1  = self.run_map["qubes-ssh"] \
++                  + [shell_prefix + "mkdir -p -m 1777 /tmp/wyngrpc && { chmod 1777 /tmp/wyngrpc 2>/dev/null || true; }"]
+ 
+         tmpprefix = self.tmpprefix    ; tmpdigits = 12   ; NL = "\n"   ; error = None ; run = False
+-        cmd2 = [r"printf '\nwyng_run\n'" + (rf" && mkdir -p '{self.path}'" if not ro else "")
+-                +rf" && echo $SHELL : $0 && cd '{self.path}' && printf '\nwyng_dir_exists\n'"
++        qpath = shlex.quote(self.path)
++        cmd2 = [r"printf '\nwyng_run\n'" + (rf" && mkdir -p {qpath}" if not ro else "")
++                +rf" && echo $SHELL : $0 && cd {qpath} && printf '\nwyng_dir_exists\n'"
+                 +(r" && exec 2>&1 && python3 --version && uname -a" if debug else "")
+ 
+                 # send helper program to remote dest
+-                +NL+ r"mkdir -p -m 777 " + tmpprefix
++                +NL+ r"mkdir -p -m 1777 " + tmpprefix + r" && { chmod 1777 " + tmpprefix + r" 2>/dev/null || true; }"
+                 +r"  && tdir=$(mktemp -d " + tmpprefix +"tmp"+ ("X"*tmpdigits) + r")"
+                 +r"  && echo && echo $tdir && cat >$tdir/dest_helper.py"
+ 
+@@ -3409,10 +3574,27 @@ def update_dest(aset, dest=None, pathlist=[], volumes=[], sessions=[],
+ def fetch_file_blobs(recv_list, recv_dir, dest, ext="", skip0=False, skip_exists=False):
+     if debug:   print(f"Fetch requested to {recv_dir}:", recv_list)
+     exists    = os.path.exists    ; dirname = os.path.dirname    ; makedirs = os.makedirs
+-    recv_list = [(".",x,y) for x,y in recv_list if not skip_exists or not exists(recv_dir+"/"+x)]
+-
+-    for _, fname, untrusted_buf in blob_receiver_g(recv_list, dest, skip0=skip0):
+-        fpath = recv_dir+"/"+fname+ext
++    base_real = os.path.realpath(recv_dir)
++
++    def _validate_rel(rel_name):
++        norm_parts = rel_name.replace("\\", "/").split("/")
++        if rel_name.startswith("/") or any(part in ("", ".", "..") for part in norm_parts):
++            raise ValueError(f"Unsafe blob relative path: {rel_name!r}")
++        cand_real = os.path.realpath(os.path.join(base_real, rel_name + ext))
++        if os.path.commonpath([base_real, cand_real]) != base_real or cand_real == base_real:
++            raise ValueError(f"Blob path escapes receive directory: {rel_name!r}")
++        return os.path.join(base_real, rel_name + ext)
++
++    for fname, _ in recv_list:
++        _validate_rel(fname)
++
++    filtered = [(".", x, y) for x, y in recv_list
++                if not skip_exists or not exists(os.path.join(base_real, x))]
++
++    for _, fname, untrusted_buf in blob_receiver_g(filtered, dest, skip0=skip0):
++        fpath = _validate_rel(fname)
++        if os.path.islink(fpath):
++            raise ValueError(f"Refusing to overwrite symlink blob target: {fpath!r}")
+         if exists(fpath): os.remove(fpath)
+         else:             makedirs(dirname(fpath), exist_ok=True)
+         with open(fpath, "wb") as outf:   outf.write(untrusted_buf)
+@@ -3983,9 +4165,13 @@ def _arch_sync(ctx, source, dest, dedup=True, prep_only=False):
+         dedup = bool(dedup_linker)    ; b64dec  =  base64.urlsafe_b64decode
+         vid, sn, addrsplit  =  ses.volume.vid, ses.name, -address_split[1]
+         tf = tempfile.TemporaryFile(mode="w+t", dir=ses.archive.big_tmpdir)
++        expected_hashes = {}
+         with open(ses.path+"/manifest") as smf:
+             for ch, faddr in ((h,f) for h,f in map(str.split, smf) if h != "0"):
+-                lnkpath = dedup_linker(b64dec(ch), faddr) if dedup else "."
++                raw_digest = b64dec(ch)
++                lnkpath = dedup_linker(raw_digest, faddr) if dedup else "."
++                rel_chpath = f"{vid}/{sn}/{faddr[1:addrsplit]}/{faddr}"
++                expected_hashes[rel_chpath] = raw_digest
+                 print(ch, faddr, lnkpath, file=tf)
+             tf.flush()
+ 
+@@ -3995,7 +4181,7 @@ def _arch_sync(ctx, source, dest, dedup=True, prep_only=False):
+                 ch, faddr, lnkpath = ln.split()
+                 yield lnkpath, f"{vid}/{sn}/{faddr[1:addrsplit]}/{faddr}", maxsz
+ 
+-        return chunk_list_g
++        return chunk_list_g, expected_hashes
+ 
+     opts          =  ctx.opts
+     aset, dest_a  =  ctx.source_archive, ctx.archive
+@@ -4031,6 +4217,15 @@ def _arch_sync(ctx, source, dest, dedup=True, prep_only=False):
+     # Sanity check: all ses names, seq and ids must align
+     if aset.uuid != dest_a.uuid:   raise ValueError("Source and dest ID mismatch")
+     if aset.mcrypto and not dest_a.mcrypto:   raise DecodeError("Bad dest encryption status")
++    if aset.mcrypto and dest_a.mcrypto:
++        if dest_a.ci_mode != aset.ci_mode:
++            raise DecodeError(f"Source and dest cipher mode mismatch: {aset.ci_mode} != {dest_a.ci_mode}")
++        dest_a.mcrypto.counter = max(dest_a.mcrypto.counter, aset.mcrypto.counter, aset.mci_count)
++        dest_a.datacrypto.counter = max(dest_a.datacrypto.counter, aset.datacrypto.counter, aset.dataci_count)
++        dest_a.mci_count = dest_a.mcrypto.counter
++        dest_a.dataci_count = dest_a.datacrypto.counter
++        dest_a.mcrypto.save_counter()
++        dest_a.datacrypto.save_counter()
+     for svol in aset.vols.values():
+         if svol.name in dest_a.vols and svol.vid != dest_a.vols[svol.name].vid:
+             raise ValueError(f"Volume id mismatch: '{svol.name}' {svol.vid}"
+@@ -4053,83 +4248,97 @@ def _arch_sync(ctx, source, dest, dedup=True, prep_only=False):
+         tarf_addfile = tarf.addfile   ; tarf_add = tarf.add
+         #allchg = set()
+ 
+-    for svol in aset.vols.values() if not prep_only else []:
++    try:
++        for svol in aset.vols.values() if not prep_only else []:
+ 
+-        print(f"  \nSync '{svol.name}' ")
+-        if svol.name not in dest_a.vols:
+-            if (v := dest_a.get_vol_by_vid(svol.vid)):
+-                errs = dest_a.rename_volume_meta(v.name, svol.name,
+-                                                 desc=svol.desc, ext=".tmp")
+-            else:
+-                _, errs = dest_a.add_volume_meta(svol.name, vid=svol.vid,
+-                                                 desc=svol.desc, ext=".tmp")
+-            if errs:   err_out("\n".join(errs))   ; continue
+-        destvol = dest_a.vols[svol.name]
+-
+-        # Find latest shared session
+-        sesnames = []
+-        for sn in reversed(svol.sesnames):
+-            if sn in destvol.sesnames:   break
+-            sesnames.insert(0, sn)
+-
+-        for sn, s_ses in ((sn, svol.sessions[sn]) for sn in sesnames):
+-            if sn in destvol.sessions:   continue
+-
+-            if dedup and not dest_a.dedupindex:
+-                dest_a.init_dedup_index()
+-
+-            svol.decode_manifests([sn])
+-            d_ses, _   = destvol.dup_session(s_ses)    ; ct = 0
+-            stmp, sdir = svol.vid + "/S-tmp", svol.vid +"/" + sn
+-            d_ses.path = pjoin(dest_a.path, stmp)
+-            if exists(d_ses.path):   shutil.rmtree(d_ses.path)
+-            os.makedirs(d_ses.path)
+-
+-            # Run receiver as a generator in receive-send loop
+-            chlister   = make_chunk_list_cl(s_ses, aset.maxchunksz, dedup_linker=
+-                           make_dedup_linker_cl(dest_a, d_ses, "S-tmp") if dedup else None)
+-
+-            for lnkpath, chpath, untrusted_buf in blob_receiver_g(chlister, source):
+-                assert untrusted_buf is None or len(untrusted_buf) > 0    ; ct += 1
+-                if attended and ct % 100 == 0:
+-                    print(next(spinner), end="\b", flush=True)
+-
+-                tar_info = TarInfo(pjoin(stmp, *chpath.split("/")[-2:]))    ; tarf.members = []
+-                if dedup and len(lnkpath) > 1:
+-                    # Chunk already in archive, link to it
+-                    tar_info.type, tar_info.linkname = LNKTYPE, lnkpath
+-                    tarf_addfile(tarinfo=tar_info)
++            print(f"  \nSync '{svol.name}' ")
++            if svol.name not in dest_a.vols:
++                if (v := dest_a.get_vol_by_vid(svol.vid)):
++                    errs = dest_a.rename_volume_meta(v.name, svol.name,
++                                                     desc=svol.desc, ext=".tmp")
+                 else:
+-                    tar_info.size = len(untrusted_buf)
+-                    tarf_addfile(tarinfo=tar_info, fileobj=BytesIO(untrusted_buf))
+-
+-            del(chlister)
+-            if exists(p := pjoin(s_ses.path,"manifest.z")):
+-                shutil.copyfile(p, pjoin(d_ses.path,"manifest.z.tmp"))
+-            chg = d_ses.save_info(ext=".tmp", import_mf=False)    ; list(tarf_add(f) for f in chg)
+-            #allchg.update(chg)
+-
+-            catch_signals()
+-            _send_finalize(tarf, [[x, x[:-4]] for x in chg] + [[stmp, sdir]])
+-            p = d_ses.path   ; d_ses.path = pjoin(dest_a.path, sdir)
+-            if exists(d_ses.path):   shutil.rmtree(d_ses.path)
+-            os.replace(p, d_ses.path)
+-            d_ses.rename_saved(ext=".tmp")
+-            catch_signals(**signormal)
+-
+-
+-            #for f in (sdir+"/info", sdir+"/manifest.z"):   tarf_add(f)
+-            print(" +", end="", flush=True)
+-        #tarf_add(svol.vid+"/volinfo")
+-    #tarf_add(aset.confname)    ; shutil.copyfile(aset.confpath, dest_a.confpath)
+-    if tarf:
+-        try:
+-            tarf.close()    ; sender.stdin.close()    ; sender.wait(timeout=180)
+-        except SPr.TimeoutExpired:
+-            print("Warning: tar process timeout.")
+-            sender.kill()
+-
+-    os.chdir(orig_cdir)
++                    _, errs = dest_a.add_volume_meta(svol.name, vid=svol.vid,
++                                                     desc=svol.desc, ext=".tmp")
++                if errs:   err_out("\n".join(errs))   ; continue
++            destvol = dest_a.vols[svol.name]
++
++            # Find latest shared session
++            sesnames = []
++            for sn in reversed(svol.sesnames):
++                if sn in destvol.sesnames:   break
++                sesnames.insert(0, sn)
++
++            for sn, s_ses in ((sn, svol.sessions[sn]) for sn in sesnames):
++                if sn in destvol.sessions:   continue
++
++                if dedup and not dest_a.dedupindex:
++                    dest_a.init_dedup_index()
++
++                svol.decode_manifests([sn])
++                d_ses, _   = destvol.dup_session(s_ses)    ; ct = 0
++                stmp, sdir = svol.vid + "/S-tmp", svol.vid +"/" + sn
++                d_ses.path = pjoin(dest_a.path, stmp)
++                if exists(d_ses.path):   shutil.rmtree(d_ses.path)
++                os.makedirs(d_ses.path)
++
++                # Run receiver as a generator in receive-send loop and verify each chunk digest
++                chlister, expected_hashes = make_chunk_list_cl(
++                    s_ses, aset.maxchunksz,
++                    dedup_linker=make_dedup_linker_cl(dest_a, d_ses, "S-tmp") if dedup else None,
++                )
++                min_chunk_len = (aset.datacrypto.buf_start + 1) if aset.datacrypto else 1
++
++                for lnkpath, chpath, untrusted_buf in blob_receiver_g(chlister, source):
++                    assert untrusted_buf is None or len(untrusted_buf) > 0    ; ct += 1
++                    if attended and ct % 100 == 0:
++                        print(next(spinner), end="\b", flush=True)
++
++                    tar_info = TarInfo(pjoin(stmp, *chpath.split("/")[-2:]))    ; tarf.members = []
++                    if dedup and len(lnkpath) > 1:
++                        # Chunk already in archive, link to it
++                        tar_info.type, tar_info.linkname = LNKTYPE, lnkpath
++                        tarf_addfile(tarinfo=tar_info)
++                    else:
++                        exp_hash = expected_hashes.pop(chpath, None)
++                        if untrusted_buf is None or len(untrusted_buf) < min_chunk_len:
++                            raise DecodeError(f"Truncated chunk {chpath} received during arch-sync.")
++                        plain_chk = (aset.datacrypto.decrypt(untrusted_buf)
++                                     if aset.datacrypto else untrusted_buf)
++                        if exp_hash is None or not hmac.compare_digest(
++                            aset.getdatahash(plain_chk), exp_hash
++                        ):
++                            raise DecodeError(
++                                f"Chunk authentication/hash verification failed in arch-sync: {chpath}"
++                            )
++                        tar_info.size = len(untrusted_buf)
++                        tarf_addfile(tarinfo=tar_info, fileobj=BytesIO(untrusted_buf))
++
++                del(chlister, expected_hashes)
++                if exists(p := pjoin(s_ses.path,"manifest.z")):
++                    shutil.copyfile(p, pjoin(d_ses.path,"manifest.z.tmp"))
++                chg = d_ses.save_info(ext=".tmp", import_mf=False)    ; list(tarf_add(f) for f in chg)
++
++                catch_signals()
++                _send_finalize(tarf, [[x, x[:-4]] for x in chg] + [[stmp, sdir]])
++                p = d_ses.path   ; d_ses.path = pjoin(dest_a.path, sdir)
++                if exists(d_ses.path):   shutil.rmtree(d_ses.path)
++                os.replace(p, d_ses.path)
++                d_ses.rename_saved(ext=".tmp")
++                catch_signals(**signormal)
++
++                print(" +", end="", flush=True)
++    finally:
++        if tarf:
++            try:
++                tarf.close()
++            except Exception:
++                pass
++            try:
++                sender.stdin.close()
++                sender.wait(timeout=180)
++            except Exception:
++                sender.kill()
++        os.chdir(orig_cdir)
+     #Fix: dest metadata cmp & data spot check here
+     # Clear dest archive cache and reload it
+     #for destvol in dest_a.vols.values():   shutil.rmtree(destvol.path)
+@@ -4161,8 +4370,22 @@ def _arch_sync(ctx, source, dest, dedup=True, prep_only=False):
+         if (s1:=s_ses.sequence) != (s2:=d_ses.sequence):
+             raise ValueError(f"Session sequence mismatch: {svol.name} {sn} {s1} / {s2}")
+ 
+-    #     update_dest(aset, dest=dest, pathlist=list(allchg))
+-    #Fix: sync mcrypto counters
++    if dest_a.mcrypto:
++        dest_a.mcrypto.counter = max(dest_a.mcrypto.counter, aset.mcrypto.counter, aset.mci_count)
++        dest_a.datacrypto.counter = max(dest_a.datacrypto.counter, aset.datacrypto.counter, aset.dataci_count)
++        dest_a.mci_count = dest_a.mcrypto.counter
++        dest_a.dataci_count = dest_a.datacrypto.counter
++        dest_a.mcrypto.save_counter()
++        dest_a.datacrypto.save_counter()
++        if exists(dest_a.saltpath):
++            with open(pjoin(dest_a.path, "salt.bak"), "wb") as sbf, open(dest_a.saltpath, "rb") as srf:
++                sbf.write(bytes(x ^ 0xff for x in srf.read()))
++        catch_signals()
++        dest_a.save_ini(ext=".tmp")
++        update_dest(dest_a, dest=dest, pathlist=[dest_a.confname], ext=".tmp")
++        dest_a.rename_saved(ext=".tmp")
++        update_dest(dest_a, dest=dest, pathlist=[dest_a.saltname, "salt.bak"], sync=True)
++        catch_signals(**signormal)
+     print()
+ 
+ 
+@@ -5886,13 +6109,26 @@ def _set_property(aset, prop, value=None):
+             return
+         print("Old UUID:", oldid := aset.uuid)
+         while (newid := str(uuid.uuid4())) == oldid: time.sleep(0.2)
+-        print("New UUID:", newid)    ; aset.uuid = newid
++        print("New UUID:", newid)    ; aset.conf["var"]["uuid"] = aset.uuid = newid
+         catch_signals()    ; aset.save_ini(ext=".tmp")
+         update_dest(aset, pathlist=[aset.confname], ext=".tmp")
+         aset.rename_saved(ext=".tmp")
++        if cachedir:
++            new_sub = "/a_" + ArchiveSet.get_combo_id(os.getuid(), newid, aset.dest.spec)
++            new_dir = cachedir + new_sub
++            if exists(aset.path) and aset.path != new_dir:
++                shutil.rmtree(new_dir, ignore_errors=True)
++                os.replace(aset.path, new_dir)
++                aset.subdir     = new_sub
++                aset.path       = new_dir
++                aset.confpath   = pjoin(new_dir, aset.confname)
++                aset.saltpath   = pjoin(new_dir, aset.saltname)
++                aset.big_tmpdir = new_dir + "/.tmp"
++            _update_cached_map(cachedir, new_sub, newid, aset.dest.spec,
++                               prune_spec=True, remove_old_dirs=True)
+         catch_signals(**signormal)    ; return
+     else:
+-        raise OptionError("Unknown property '{aset.opts.prop}'.")
++        raise OptionError(f"Unknown property '{prop}'.")
+ 
+ 
+ def ts_to_datetime(ts):
+@@ -5997,10 +6233,10 @@ def err_out(text):
+ 
+ 
+ def show_exc(exc, showline=True):
+-    trace = exc.__traceback__    ; line = trace.tb_lineno
+-    while trace.tb_next:   trace = trace.tb_next   ; line = trace.tb_lineno
+-    err_out(f"\n{e.__class__.__name__}: {e}")
+-    if showline:   err_out(f"Line {line} of {trace.tb_frame.f_code.co_filename}")
++    trace = exc.__traceback__    ; line = trace.tb_lineno if trace else 0
++    while trace and trace.tb_next:   trace = trace.tb_next   ; line = trace.tb_lineno
++    err_out(f"\n{exc.__class__.__name__}: {exc}")
++    if showline and trace:   err_out(f"Line {line} of {trace.tb_frame.f_code.co_filename}")
+     for n in getattr(exc, "__notes__", []):   err_out(n)
+ 
+ 
+@@ -6013,7 +6249,7 @@ def _cleanup():
+             ecache = wyng_ctx.archive.error_cache if wyng_ctx.archive else None
+             wyng_ctx.close()
+             if ecache:
+-                err_out("\nError on volumes: " + ", ".join(sorted(set(aset.ecache))))
++                err_out("\nError on volumes: " + ", ".join(sorted(set(ecache))))
+                 os._exit(2)
+ 
+     except Exception as e:
+@@ -6024,17 +6260,19 @@ def _cleanup():
+ class WyngContext:
+ 
+     def __init__(self, opts, req_dest, req_arch, passphrase=None, ro=False, init=False):
+-        global wyng_ctx, tmpdir, cachedir, debug, verbose
++        global wyng_ctx, tmpdir, cachedir, debug, verbose, purgetmp, time_start, monotonic_start
+ 
+         if wyng_ctx is not None:   raise RuntimeError("Prior Wyng context did not exit")
+-        if not (type(opts) is None or type(opts) is argparse.Namespace):
++        if not (opts is None or type(opts) is argparse.Namespace):
+             raise OptionError("None or Namespace required for opts")
+ 
+-        self.opts        = opts or parse_options()
+-        self.storagesets = self.archive = self.closed  =  None
++        time_start, monotonic_start = time.time(), time.monotonic()
++        self.opts        = opts or parse_options([])
++        self.storagesets = self.archive = self.closed = self._lockf = None
+         self.tmpdir      = tmpdir = tempfile.mkdtemp(prefix=prog_name, dir="/tmp")
+         self.cachedir    = cachedir = opts.meta_dir or vardir
+-        #meta_reduce, meta_min = opts.meta_reduce.split(":")  #check in _exit_
++        if cachedir:
++            os.makedirs(cachedir, exist_ok=True)
+         debug     = opts.debug     ; verbose  = opts.verbose or debug
+         purgetmp  = opts.purge_tmp and not debug
+ 
+@@ -6053,15 +6291,14 @@ class WyngContext:
+         # early storage unlock (esp. tlvm)
+         _get_configs_storage(None, opts, require_local=False, unlock=True)
+ 
+-        # Allow only one instance at a time
+-        #try:
+-        os.makedirs(os.path.dirname(lockpath), exist_ok=True)
+-        lockf = open(lockpath, "w")
++        # Allow only one instance per UID at a time without sticky-dir /var/lock DoS
++        eff_lock = (lockpath if (lockpath and not lockpath.startswith("/var/lock/"))
++                    else ("/run/" + prog_name + ".lock"
++                          if (os.getuid() == 0 and os.access("/run", os.W_OK))
++                          else pjoin(_get_agent_fifo_dir(), prog_name + ".lock")))
++        os.makedirs(os.path.dirname(eff_lock), exist_ok=True)
++        self._lockf = lockf = open(eff_lock, "w")
+         fcntl.lockf(lockf, fcntl.LOCK_EX|fcntl.LOCK_NB)
+-        #except PermissionError:
+-        #    x_it(1, "ERROR: No writing permission on "+lockpath) ###
+-        #except IOError:
+-        #    x_it(1, "I/O ERROR obtaining lock on "+lockpath)
+         wyng_ctx = self
+ 
+         # Open the ArchiveSet
+@@ -6081,28 +6318,46 @@ class WyngContext:
+         if not dest.writable and not ro:
+             raise StorageError(5, "Destination not writable.")
+ 
+-        if init:
+-            if dest.archive_ini_hash != "none":
+-                raise StorageError(5, "Archive already exists: "+dest.spec)
+-            ArchiveSet(tmpdir, dest, passphrase=passphrase, init=True)
+-            self.close()    ; return
+-
+-        if req_arch and dest.archive_ini_hash == "none":
+-            raise StorageError(6, f"Archive not found at '{dest.spec}'")
+-        if req_arch and not dest.umatch:
+-            raise StorageError(5, "File ownership mis-match on destination.")
+-
+-
+-        if dest.archive_ini_hash != "none":
+-            aset = get_configs_remote(dest, cachedir, opts, passphrase=passphrase, depth=0)
+-            os.utime(aset.path)
++        pw_buf = (bytearray(passphrase, "utf-8") if isinstance(passphrase, str)
++                  else (bytearray(passphrase) if isinstance(passphrase, (bytes, bytearray)) else None))
++        try:
++            if init:
++                if dest.archive_ini_hash != "none":
++                    raise StorageError(5, "Archive already exists: "+dest.spec)
++                ArchiveSet(tmpdir, dest, passphrase=bytearray(pw_buf) if pw_buf is not None else None,
++                           init=True)
++                self.close()    ; return
+ 
+-        if opts.source:
+-            source = Destination(opts, dest_url=opts.source, ro=True)
+-            source.detect_state()
+-            self.source_archive = get_configs_remote(source, cachedir, opts, passphrase=passphrase)
++            if req_arch and dest.archive_ini_hash == "none":
++                raise StorageError(6, f"Archive not found at '{dest.spec}'")
++            if req_arch and not dest.umatch:
++                raise StorageError(5, "File ownership mis-match on destination.")
+ 
+-        if aset:   self.archive, uuids[aset.subdir]  =  aset, [aset.uuid, aset.dest.spec]
++            if dest.archive_ini_hash != "none":
++                aset = get_configs_remote(
++                    dest, cachedir, opts,
++                    passphrase=bytearray(pw_buf) if pw_buf is not None else None,
++                    depth=0,
++                )
++                os.utime(aset.path)
++
++            if opts.source:
++                source = Destination(opts, dest_url=opts.source, ro=True)
++                source.detect_state()
++                self.source_archive = get_configs_remote(
++                    source, cachedir, opts,
++                    passphrase=bytearray(pw_buf) if pw_buf is not None else None,
++                )
++
++            if aset:   self.archive, uuids[aset.subdir]  =  aset, [aset.uuid, aset.dest.spec]
++        except Exception:
++            self.close()
++            raise
++        finally:
++            if pw_buf is not None:
++                clear_array(pw_buf)
++            if isinstance(passphrase, bytearray):
++                clear_array(passphrase)
+ 
+ 
+     def __enter__(self):
+@@ -6118,9 +6373,15 @@ class WyngContext:
+         if self.closed:   return
+ 
+         for tpool, sid in list(lvm_metadata_snaps):
+-            LocalStorage._lvm_meta_snapshot("release", tpool, sid, check=False, show=True)
++            LocalStorage.do_lvm_meta_snapshot("release", tpool, sid, check=False, show=True)
+ 
+         if self.archive:   self.archive.stop()
++        if getattr(self, "_lockf", None) is not None:
++            try:
++                self._lockf.close()
++            except Exception:
++                pass
++            self._lockf = None
+         self.closed = True    ; wyng_ctx = None
+ 
+         try:
+@@ -6132,8 +6393,12 @@ class WyngContext:
+                 if purgetmp:
+                     shutil.rmtree(self.tmpdir, ignore_errors=True)
+                 else:
+-                    shutil.rmtree("/tmp/"+prog_name+"-debug", ignore_errors=True)
+-                    shutil.move(self.tmpdir, "/tmp/"+prog_name+"-debug")
++                    dbg_dst = pjoin(_get_agent_fifo_dir(), prog_name + "-debug")
++                    if os.path.islink(dbg_dst):
++                        os.unlink(dbg_dst)
++                    elif exists(dbg_dst):
++                        shutil.rmtree(dbg_dst, ignore_errors=True)
++                    shutil.move(self.tmpdir, dbg_dst)
+ 
+             if cachedir and meta_reduce in ("on","extra"):
+                 SPr.run([CP.find, cachedir, "(", "-name", "manifest", "-o", "-name", "manifest.tmp"]
+@@ -6141,21 +6406,40 @@ class WyngContext:
+                         + [")", "-cmin", "+"+str(meta_min), "-delete"])
+ 
+             self._save_overview()
+-            del(self.archive, self.storagesets)
++            self.archive = self.storagesets = None
+ 
+         except Exception as e:
+             err_out("Cleanup error: "+repr(e))
+ 
+     def _save_overview(self):
+-        if (aset := self.archive) and (not exists(f := aset.path+"/archive.cached")
+-                        or os.stat(aset.confpath).st_mtime_ns != os.stat(f).st_mtime_ns):
++        if (aset := getattr(self, "archive", None)) and (
++            not exists(f := aset.path+"/archive.cached")
++            or os.stat(aset.confpath).st_mtime_ns != os.stat(f).st_mtime_ns
++        ):
++            ts = os.stat(aset.confpath).st_mtime_ns
+             if all(v.loaded == 2 for v in aset.vols.values()):
+-                _show_list(self, None, depth=2, json_out=gzip.open(f, "wt"))
+-            ts = os.stat(aset.confpath).st_mtime_ns    ; os.utime(f, ns=(ts,ts))
++                with gzip.open(f, "wt") as gzf:
++                    _show_list(self, None, depth=2, json_out=gzf)
++            if exists(f):
++                os.utime(f, ns=(ts,ts))
+ 
+-            json.dump({x:y for x,y in uuids.items()
+-                      if exists(pjoin(cachedir,x,"archive.ini"))}, open(f:=cachedir+"/cached","w"))
+-            os.utime(f, ns=(ts,ts))
++            if cachedir:
++                cf_path = pjoin(cachedir, "cached")
++                try:
++                    with open(cf_path, "r") as rcf:
++                        merged = json.load(rcf)
++                    if not isinstance(merged, dict):
++                        merged = {}
++                except Exception:
++                    merged = {}
++                merged.update(uuids)
++                valid_map = {
++                    x: y for x, y in merged.items()
++                    if exists(pjoin(cachedir, x.lstrip("/"), "archive.ini"))
++                }
++                with open(cf_path, "w") as wcf:
++                    json.dump(valid_map, wcf)
++                os.utime(cf_path, ns=(ts,ts))
+ 
+     def _check_action(self, action, vgroups={}):
+         opts = self.opts    ; aset = self.archive
+@@ -6248,7 +6532,7 @@ class WyngContext:
+         vname_sz   = max(map(len, list(import_other) + stvols), default=30)
+ 
+         for storage, svols in self.storagesets.items():
+-            if not svols:   continue
++            if not svols and not import_other:   continue
+ 
+             sid, ses_tags = _monitor_send(storage, aset, svols, monitor_only=False,
+                                           use_sesid=sid, ses_tags=ses_tags, imports=import_other,
+@@ -6267,7 +6551,8 @@ class WyngContext:
+     def receive(self, session=None, vgroups=None, save_path="", options=None):
+         self._setopts(options)    ; self._check_action("receive", vgroups=vgroups)
+         opts, aset  =  self.opts, self.archive
+-        if save_path and vgroups and (len(vgroups) != 1 or len(list(vgroups.values())[0]) != 1):
++        save_path   =  save_path or opts.save_to or ""
++        if save_path and sum(len(x) for x in self.storagesets.values()) > 1:
+             raise SelectionError("Specify one volume for receive --save-to.")
+         if opts.session and len(opts.session.split(",")) > 1:
+             raise SelectionError("Specify only one session for receive.")
+@@ -6321,11 +6606,10 @@ class WyngContext:
+ 
+     def delete(self, vname=None, vid=None, force=False, options=None):
+         self._setopts(options)    ; self._check_action("delete")
+-        if not force:   return False
+         assert vid or vname
+         storage = list(self.storagesets)[0] if self.storagesets else None
+-        _delete_volume(self, storage=storage, **{"vid": self.opts.vid} if vid
+-                                              else { "vname": vname})
++        _delete_volume(self, storage=storage, force=force,
++                       **({"vid": vid} if vid else {"vname": vname}))
+         return True
+ 
+     def arch_check(self, session=None, vnames=None, upgrade=False, options=None):
+@@ -6401,8 +6685,11 @@ vardir      = "/var/lib/"+prog_name
+ cachedir    = vardir
+ meta_reduce, meta_min  =  "on", "3000"
+ 
+-os.makedirs(vardir, exist_ok=True)
+-shutil.rmtree("/tmp/"+prog_name+"-debug", ignore_errors=True)
++try:
++    os.makedirs(vardir, exist_ok=True)
++except PermissionError:
++    vardir = cachedir = pjoin(_get_agent_fifo_dir(), "cache")
++    os.makedirs(vardir, exist_ok=True)
+ 
+ try:
+     with open(cachedir+"/cached", "r") as f:  uuids = json.load(f)
+@@ -6531,7 +6818,7 @@ def main():
+     writing    = action in write_actions and not (action == "delete" and options.clean)
+     wyng_ctx   = WyngContext(options, action in dest_actions,
+                              action not in simple_actions | {"arch-init","arch-sync"},
+-                             ro=not writing)
++                             ro=not writing, init=(action == "arch-init"))
+     aset       = wyng_ctx.archive
+ 
+     # Process early commands.
+@@ -6616,8 +6903,9 @@ def main():
+             x_it(1, "Specify one volume to delete.")
+ 
+         else:
+-            wyng_ctx.delete(aset, **{"vid": options.vid} if options.vid
+-                                            else { "vname": options.volumes[0]})
++            wyng_ctx.delete(force=options.force,
++                            **({"vid": options.vid} if options.vid
++                               else {"vname": options.volumes[0]}))
+ 
+     elif action == "arch-check":
+         wyng_ctx.arch_check(session=options.session, vnames=options.volumes,
+-- 
+2.43.0
+

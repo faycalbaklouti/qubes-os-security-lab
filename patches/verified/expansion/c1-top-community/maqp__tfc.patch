@@ -1,0 +1,787 @@
+From 617eceafb4b85048b558fc73a30313a0e7c6aa8c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:59:03 +0000
+Subject: [PATCH] Harden Qubes qrexec packet buffering, replay bounds, and path
+ validation
+
+- Bound pre-validation missing_packet_numbers tracking to
+  ReplayLimits.MAX_PACKET_NUMBER_GAP (5000), defer sequence state updates until
+  after datagram header and payload validation, and resynchronize tracking on
+  validated post-outage sequence jumps in both Receiver and Relay gateway
+  dispatchers (preventing MemoryError OOM and single-packet lockout without
+  dropping traffic after long link outages).
+- Enforce fragment count, fragment size, per-sender byte caps, and bounded
+  concurrent sender eviction in DatagramFileMulticastFragment and
+  cache_file_fragment.
+- Bound incoming qrexec frame size and buffer queue depth in qubes/writer.py and
+  stage buffer files atomically via hidden temporary files and os.link so
+  concurrent writers and polling readers cannot truncate or clobber packets.
+- Restrict DatagramRelayResendFile / load_cached_file identifiers to base26
+  alphabetic names, reject '.' and '..' contact nicknames and filenames, pass
+  '--' to shred, and refresh pinned BLAKE2b source digests.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ install/install.sh                            |   2 +-
+ install/pinned_hashes.txt                     |  30 ++---
+ qubes/service.sh                              |   2 +-
+ qubes/writer.py                               | 113 ++++++++++++++----
+ src/common/entities/nick_name.py              |   5 +-
+ src/common/replay.py                          |   9 +-
+ src/common/statics.py                         |  13 +-
+ src/common/utils/io.py                        |  39 +++++-
+ src/common/utils/security.py                  |   2 +-
+ src/common/utils/validators.py                |   3 +
+ src/datagrams/receiver/file_multicast.py      |   6 +-
+ src/datagrams/relay/command/replay.py         |  13 +-
+ src/receiver/files/file_normal.py             |   2 +-
+ src/receiver/files/file_traffic_masking.py    |   2 +-
+ src/receiver/key_exchanges/pre_shared_key.py  |   2 +-
+ src/receiver/process_gateway_dispatcher_rx.py |  95 ++++++++++-----
+ src/relay/process_gateway_dispatcher.py       |  62 ++++++----
+ 17 files changed, 284 insertions(+), 116 deletions(-)
+
+diff --git a/install/install.sh b/install/install.sh
+index 40739ae..843a545 100644
+--- a/install/install.sh
++++ b/install/install.sh
+@@ -312,7 +312,7 @@ UV_BIN=''
+ # │ TFC source files │
+ # └──────────────────┘
+ PINNED_HASHES_FILE="${INSTALL_SUBDIR}/pinned_hashes.txt"
+-PINNED_HASHES_DIGEST='14222d292bff0f94868edf13d833e63b13d6b64ab69310eec0b1fce024ece05c2e9e991bb1d9e410b341e1b5fece515a60be697962da9e40f8089e7a587f5d9e'
++PINNED_HASHES_DIGEST='9c9b82673c1f7486f4ac980c07a93c77d83056b8b999f86b83957289f60523a108f72b87adafbeede11348dbf5facda029412c1028489df44a8c3b1ea5e86775'
+ declare -A tfc_file_hashes
+ pinned_hashes_loaded=false
+ 
+diff --git a/install/pinned_hashes.txt b/install/pinned_hashes.txt
+index 15c4dba..96fd92d 100644
+--- a/install/pinned_hashes.txt
++++ b/install/pinned_hashes.txt
+@@ -27,8 +27,8 @@ d8cf348f632d5385ae175a32216e7c925253935806bb03986a9566bec22705148c2fa87a2e4c5259
+ fa196c00f3a81449405daf8185221f429b42f8834b9b52b72b4f7a471cda749bbd512fdacf56ab096c8ce68e2e1917082cb2ff7a3889a4ba6c029eaea11b318c install/launchers/tfc-relay.desktop
+ 0b4535a3ae53a79c662629f81e0c23e7e558afef0e0f2fadc785ed119f4e828fb05882942d1e5a9ef0c7830116653e57b0497a0784c27a1c9c4bb4ba0ffe3bec install/launchers/tfc-transmitter-qubes.desktop
+ 3672640179a9b8f80268eb682094fb9f7ba82511d47f78572be5d8b44fc8988b426961b0301ec2a101f32ebe0fc902984d376e23b41a00dd9dbf2987d6a0c225 install/launchers/tfc-transmitter.desktop
+-31d8d4a128bac15793f0109d206c6519e7fcaefc540fb182b3072fbf9f8d7a05b5b0a72f74454df63984eaed1230adb413f038795e9f5d2a801c3af20f9b81dd qubes/service.sh
+-d70d556349e6fecd07c4dd232cbe6db021a96f92c925c2263aa49ef1c83c1af2d7531827df4e6cd90e7d03abb6f58c756f7bfae337430079e1a80d40bd7a0674 qubes/writer.py
++14656a11e0a9206d97776ffed8d99fea6058a899ee9b26bb0f01866904b545cb85611a00f3b651a9bf867023cf968f3596a3b39c737084d73425c1c45b5c5ba3 qubes/service.sh
++867c9dcacacfae67816190fc88ea3770831e3e3fa660a70f4429c0b8c7bf4b5555081c7d64dc8574edbc515b5fc41ef903c3161ef688537fc123c28a23765445 qubes/writer.py
+ 0f3ec05b9f2c83edff6bed3e35bc21eee95bcec1bf71ba4669260d6077b75fd77c0ada86af6e912b3cef7e60e67b6f282cb160dd4da558fd0a12bf95f3b837ba src/__init__.py
+ 0f3ec05b9f2c83edff6bed3e35bc21eee95bcec1bf71ba4669260d6077b75fd77c0ada86af6e912b3cef7e60e67b6f282cb160dd4da558fd0a12bf95f3b837ba src/common/__init__.py
+ 0f3ec05b9f2c83edff6bed3e35bc21eee95bcec1bf71ba4669260d6077b75fd77c0ada86af6e912b3cef7e60e67b6f282cb160dd4da558fd0a12bf95f3b837ba src/common/crypto/__init__.py
+@@ -60,7 +60,7 @@ b66429a21f89f61b9f5b3c6b160958f0ef392101f18bc3713e8a111cee2129411af9740001175fdc
+ 445b06098e81850c6f3d289df4063e4beb35d9e041125828fd4f906c2e283707c69d6755a2f81df33dc956b5b2b4d2d01c1fd5d47460f03eda52e9efb963afc7 src/common/entities/group_id.py
+ 460f42080c7ce555464d3ef34c93d946d6c9b0e527a1c686643dab2f04823bd4517eb2731a1b277e5c9c6c87c4468471fa248b160caa36fd653d5fd9d681640b src/common/entities/group_name.py
+ 3a6177bdc2edce5b274f89248e25d13506e9ee426cc85101298e6e96c78a2cf8eaaf6539530791ccd3e0f3e0761c8c0737ae25c38310ea8d1e360b7a100a6d9a src/common/entities/local_key_buffer.py
+-1e4be4cbac617da5c352b05cfcd6443f9bcea7ad94fd347a56c3deb6cf50b738c32c02d5ebfe4a9389347ee27bcfa2e7e356acd75869a497416f74c2bc878c7f src/common/entities/nick_name.py
++4e090fbbf59361a5fff2cae3ba0ed60a7f5fcf659d095a3b3a55e7af096085b0be04c146e21a89e64d449269f50ad2716d14bf2753360dde58c65a588ecbb304 src/common/entities/nick_name.py
+ 664ab4c6835db1e77faa11c0dafaacb3e5bfe0d808700cd1d91819a56ef23835f48f67889087cc39e11194d307f3666f2ed2ddf2d47ada917e0dff05f8277929 src/common/entities/payload.py
+ 06b818da26aed923dc367234c01cd83e67203cf37790c31667fe25bee05faaac4845bd9b773723fa942bf4e341a601613d6824c8686f3e50a35747a9597f85b6 src/common/entities/payload_buffer.py
+ 99938d023b765f6285eec07094cd71a867b3ddacf79a989c748ac26f702239045a59ff956c755d842fd0ddbed371ccd2583138cda7cf7b23ff64794ca52961c4 src/common/entities/serialized_command.py
+@@ -72,18 +72,18 @@ aeda15a9c6338dfd420097e02ad1a4d9a29c2e5feef795befa5a6a8243430a2bf21e1fe35cb74614
+ 1aabe0038d4416309010da68d28ebebc8592baca945902c40e17c1863441220d62f401f2f41d77cbca06e441fcb8b4d58d7735f532cee0d3ae51298f4ba4f9b0 src/common/process.py
+ d7c23d89e3a12f75401f6684a99ce3d8d9d814bf4518ba74ac16a427f7e3f472f57f7de5c003d1b46319bb27c969fa63c1b09818ada8677c0b89a3995ab91520 src/common/queues.py
+ f9fb23b161be84484d8c9b5feab69d3647b91b63847c83b64d79ade260da6e647d750971eead6b79e1d4221bc19e77722e7aaaa7e39cc83ba656b559e94f2b66 src/common/reed_solomon.py
+-872a39a907561f212a7d516951c29090049e3f75a053f9402c34f1485bd2d6181268a6c33f491b3ce0b5a8333a4b930050f067231de552bce2659f98ca36828f src/common/replay.py
+-7c238221bddbcfa6a25fd9525a04cb739fed9b5e88fc4b049305fc22738b5c3ff2461e76925ecb78604f3f6f8ebab459c362c5d37432fdebba0e7b3d9d8d1618 src/common/statics.py
++9563a2f39d7acb317685a9cbf9c96666b317eddc510a334f8b3ddd697e39fc4411e27fb100f2170627418a3cbd7a4ac12d3b8806cca06ea54c90e6dc44decaf1 src/common/replay.py
++7a06065c01c1b89d7ccd6a3392b229b919c2bf0fb6a72087d656eb659fb74b3a16dc9ba4fbfbdb93124ea1c4a4f1b28fcfb9e7863492cb94d0bdd926dcece3ee src/common/statics.py
+ 4a4f8d1bad2b690b8351654c41338324919e7420ad10911cc80ed1b10e6fe9abf87594c440aca517af70462309f81c2e543ee2afc4ffd5028cc01f2e32eaa6d9 src/common/types_compound.py
+ 3502c83d31d6076df7c29e96c26895e07f282be278bb8ae5520aa89c80bd108d28799b2c2e59f8d1a872d9b41de9df147c6825b747efc276eb79662f165d006d src/common/types_custom.py
+ 0f3ec05b9f2c83edff6bed3e35bc21eee95bcec1bf71ba4669260d6077b75fd77c0ada86af6e912b3cef7e60e67b6f282cb160dd4da558fd0a12bf95f3b837ba src/common/utils/__init__.py
+ 8f669c9db207ba19f9e265e26b856627ed99f3f911f39beccc99a01ca682a40d9ad1d3737ede875876cefaee30090a8d039205efa5646caafb46ea87fe597709 src/common/utils/conversion.py
+ d39526a16558924b796bff22534295861b2536ad816c3954c1b4cc5078d1d1c16622662efa8efa3544a59f37b427a7ddc0734ef0defdfaef75129850eb781e79 src/common/utils/date_time.py
+ a25d8d4338bd9f95fba84544a2b2bf2dfdac606dffe64989e5f3d47598b8608ae64cd4f1ae808245a202e6e9bd887163ab41e45529b833fd5175a0533763d029 src/common/utils/encoding.py
+-98d19c23f5377bb1b2178885d91d472c8deff78c1c1ad3b1458e12b94cfa71c17a78daf90b2b523e6c7a8ff17949aa78d084e4ca2cc8a31211984aabc0762de4 src/common/utils/io.py
+-dd1439e2a04925f00360e78ee731323317ec68c937a95b27e1ea3124180dcc6179a8807ff9dbbc32d1ef21347ebf3d19364cca29b50cffa946d0b48fafe8f7cf src/common/utils/security.py
++cd797389ea32b8c55d22d449e08e0cba83a3ba461ab73a2585d9789352b2b40202a506f96a19de70d5ba10ec0d47264929892cf23058677eabeb83731da7883b src/common/utils/io.py
++1e40c2fdb933206a0ad43ec262072696b5799a28bc3b541f492e9b52b97507c88164bb3e3ec935db4b25cf102d736506c27c2a22152ce4a33327345f359045ee src/common/utils/security.py
+ c04c663b05ba1889da83b72db8454cacd48e133475ae22a28fc248b1d20ef7c2c79c82dddd281ae7fe87d0a5528edc2f63e642ef3965136ea8aa992890fa41f8 src/common/utils/strings.py
+-c32471d03be37a5a8f67200c8ec0354c321292b888b31ba93bd65e1617c77c3464066b50a1153a8a69e93fe8f9d03f43f264d16e63a06c0669166e8624cc55b2 src/common/utils/validators.py
++f6c637c78d050d5429bc6e46e0dae90289212ae8fb693b98c8d0eb1cb8aa24aae09ff48726dacfabd344d83a639b4e0a533e8548891c5aba4623ab94dcb3a0e2 src/common/utils/validators.py
+ 0f3ec05b9f2c83edff6bed3e35bc21eee95bcec1bf71ba4669260d6077b75fd77c0ada86af6e912b3cef7e60e67b6f282cb160dd4da558fd0a12bf95f3b837ba src/database/__init__.py
+ 1f764652b396b500e157027fa188637f0aa5cca6ca34bce001f449d26c671465dc92c79f921f8fc532583b8c39015c43178b17475680dd46093e015371bb629a src/database/database.py
+ a27df5e703a29b048c5e1942f91a7e99a3de228f26e0b9c133e3ff803e07f3f7e9a16a216d53e82a7c10869f5286144d629d9e77372493b216eee5dd9dce7080 src/database/db_contacts.py
+@@ -100,7 +100,7 @@ cab99ec2cb6008ced5fc0c0216aef635f4ceadeaed5ec283d17121c28ca34812d932db05e0ea8d3a
+ 40a1e00e395d7d5f3ee582b95cf30c4be448d93e48725636c4bd85f0e00dc2e5e63278b5b0547358f9a9dcd311d6531625f0facacf46a57e4e5d054d2ebd3d53 src/datagrams/datagram.py
+ 0f3ec05b9f2c83edff6bed3e35bc21eee95bcec1bf71ba4669260d6077b75fd77c0ada86af6e912b3cef7e60e67b6f282cb160dd4da558fd0a12bf95f3b837ba src/datagrams/receiver/__init__.py
+ e134ff97692945d97705112bf5c0950c6836ce9ab6cc3496b9216009e1af65ada3ef025ba80fce895c8fbfb75c447efdb6f5b433bb918b0d2371cfe504e3d09a src/datagrams/receiver/command.py
+-6b7b0d09ec6ac89401c4cf2030aaf405dc074f8999ad26536accf25c304b5aeb4877719d7d30fc4f3187d4e5e15d1170498def46cf3d4e27a6b6036bf02445df src/datagrams/receiver/file_multicast.py
++2596d3326f6f28a02a5397fcfb2800099f0261368f1f14ae32ea3d3a2d64c7da9686dac71055e92cd8d0427502d94feb86bf62de80475d13bfe32a70bf3d87da src/datagrams/receiver/file_multicast.py
+ bd8181a90cd13881f64c8a68654b871d6060f4cde280b4bc70b0cf91ca917ab5bdcb9527c5c5abddc14cb90d4fa5f2979137c6dcab1e84fb46ffc85bc5fa352e src/datagrams/receiver/file_traffic_masking.py
+ c3f8f3f3e1d093b9e927798ddf46bf526ea3cc604df2b99a943ee4b6faf9fbe01fab398e1f8a9d704c893802f88a0b7724c47d0c5ded3ba0b2194159aefc0a79 src/datagrams/receiver/local_key.py
+ b467a40f41a46c24782b86be73babb040264aa27b728a7dc890c157aab367fa37e6b2c18e1805bf991993d8ea1d160d92420aa15e50081f19d48e015924830e1 src/datagrams/receiver/message.py
+@@ -111,7 +111,7 @@ f2082c1a9fac1a4b57703c7e8f7324081b1091eb877102c65d37ab004a8812920c94875a6649fcaa
+ 4bf7398d83653f1203fdb72b4b992afa037b0e0df0c95fb3c705b16c00b744d2fceda7723d22b2feccd924fb4dd959dc18704f849f43bd9b79c8b2c7119897b5 src/datagrams/relay/command/command_security.py
+ 2cb0d4c07fba911f4d7dc382f37638418e46184a902cc6478d2b149131e66ac65e03abb2eab84ab6af9f3ab7a9b50c834108c7df8cbfdc00a00b2d3d6eb1e5c3 src/datagrams/relay/command/contact_add.py
+ c650032abc0d46451db22fda3fd0863cedce7d271ec07fcbf0e3102f8f91aed15ba3f892aade1eb354a4a9fada221c70e80281ce3d8448f80bdc4be688932be1 src/datagrams/relay/command/contact_remove.py
+-b1ccb8112c18b1e0434e0854e1fdb5ef13c8d0098c009106bcff68f53ba84f1015058947acf2ec07531ae5a2f1d42a052e5c4f838a01fbc259ab80208b072674 src/datagrams/relay/command/replay.py
++1ae03d215371cfc94ac4bdfc30863945e3c2812537950bea8fcce01faf94dc9c1ad6087c7053e7681b6fb4e2e0767ba7a6a2ba6c3ed5082a403430dfabf9d7a6 src/datagrams/relay/command/replay.py
+ c5273cfa005e18e92e05d5bc41710bfc5b905d62a8c0f77403d3f60ef723d696523c3e0ae0b72daf9b58cbb6364481d19fd585f01e87f6ea0637b3e539d3bba4 src/datagrams/relay/command/setup_onion_service.py
+ 0f3ec05b9f2c83edff6bed3e35bc21eee95bcec1bf71ba4669260d6077b75fd77c0ada86af6e912b3cef7e60e67b6f282cb160dd4da558fd0a12bf95f3b837ba src/datagrams/relay/diff_comparison/__init__.py
+ 8abafd0031a7609d498f655f734bf26cc755512ff4caba24f73cd2405f6e8d0b3295ddff2bdf8f4b4938a73b243db97b8756a4b93e29893a16e48b8b2d76679e src/datagrams/relay/diff_comparison/diff_comparison_account.py
+@@ -136,18 +136,18 @@ abfa754cad52dc1587f3d28f05bce57c13fa43ab46c75ee09d44d88a12f8e0995f1fed39054d67c8
+ 3ec688eb246af3df7bf1ecccb6edd6c6f17f3f54491cb1ae333bb184548956b3595fecefceeba16fedbafcb08ec756e5c3852b5db24499c5e2763c18cef83d49 src/receiver/commands/security/clear_screens.py
+ ea9797325518119514d26bd2bd0bf84b1f9875fa0d6028c1a54ce4861416f6285764acc8177994e86991d93f7edfd222d525f58066dfbf72efaf17bb291291bd src/receiver/commands/security/exit_wipe.py
+ 0f3ec05b9f2c83edff6bed3e35bc21eee95bcec1bf71ba4669260d6077b75fd77c0ada86af6e912b3cef7e60e67b6f282cb160dd4da558fd0a12bf95f3b837ba src/receiver/files/__init__.py
+-29758e11c0128ca785ef0fa1460cb92aea5cd81f75851fff72b654b551b794c6f0af1657e7c3cc97a896af7422df852de45325890041132c42234a380c895f7f src/receiver/files/file_normal.py
+-b15f26ef3a8888ca1c6d47ce5d934316250ee8e220f2be883cfa82f4802e85c2f6454359c91cf0dbdf751264a781409e116289896d28e8854e41462135fb78ea src/receiver/files/file_traffic_masking.py
++ecf10f8ba8d59524ba31df8e4e00f907a4bbf96a2cfbb91cb262b850da59d8feaa3ab1ee18402a804c9331c032ca9903aa11241e4a491dc9f43d2432e8531c1c src/receiver/files/file_normal.py
++8b545c1964008c311e9b6b0de7a7c29f2dc7e81661207b20d72a74bc86b65545b725d8474e4beccb143f13509a6df6b6aaa63c9289b08755a87d1ad8a7a7429b src/receiver/files/file_traffic_masking.py
+ 0f3ec05b9f2c83edff6bed3e35bc21eee95bcec1bf71ba4669260d6077b75fd77c0ada86af6e912b3cef7e60e67b6f282cb160dd4da558fd0a12bf95f3b837ba src/receiver/key_exchanges/__init__.py
+ 92c23f8b28b09761add3fd551c498184790207d32f9475e49854422e68a25bcd95bc7830a170604c55c753ed8fca3ea4821e8b0968d551eb572c7fafa121404a src/receiver/key_exchanges/local_key.py
+-c3685fa4af181de384601be8358496ad5d8873fae4247fac30e38f375e7acfff9c0f32a69ec6c1cd7147e178db0ce8ed11d3b81f986ae6375ce4d2455e193f6c src/receiver/key_exchanges/pre_shared_key.py
++603fda96db42ee45eba5bbdc7bd650976e5038fa4dc586e85d7936df1259ee5813bd62ec83aef037df299cbbc2b3e190d61efb4b3bddda3c4a0f2f208d610c32 src/receiver/key_exchanges/pre_shared_key.py
+ 8cb9ff2cd92a5cb4f9a92ce33f7ee13f62ead745bc2b9b593e4c98b295c18f2de925b65c3f77d721d7616253eeea9b9c33828f2513687fb929bf1f0d9bc14de7 src/receiver/key_exchanges/x448.py
+ 0f3ec05b9f2c83edff6bed3e35bc21eee95bcec1bf71ba4669260d6077b75fd77c0ada86af6e912b3cef7e60e67b6f282cb160dd4da558fd0a12bf95f3b837ba src/receiver/messages/__init__.py
+ 304276741d7e8d16d64878ec8cd737ec79a5c0961478a8e16b638c637357badd2e1ca2eabf0f0f5186bc0a6b923d3dec1b7f8a3df8ac8cf550f417ceb00832f8 src/receiver/messages/decrypt_message_datagram.py
+ db938465bdd577854c5969406276c2886e357cb990997570b9b7c9eb7c922b021725fde7e695be0c25a855075b474440c8ceec406bb4df0f9202f2042f4b1511 src/receiver/messages/file_key_message.py
+ b1c052ccff9942fef350502ccbfa27c5882a107f4c65a011d3eea06ac42c80801c859118634073b21fdb1b71ecf66c057e20687bb7bf9abfcd271d035396e2fc src/receiver/messages/group_message.py
+ 164819b882207f814e10194df789d0a6a6088977179ec61dc0034ddb3085a2f5deb45a2e495b4b6d04099801c14d1917516c6f86af3012619f056263fbe3611b src/receiver/messages/handle_message_datagram.py
+-982abc84ad3d6badb7e0fcf5477ffdcdfe7da8f978f7c3b66225def9ab721099dbd99c459dc72788dbef0e59304e6b01b2ede654696c33f602b5d16ad34cfd85 src/receiver/process_gateway_dispatcher_rx.py
++a947642edd52c44777c08cfef71545099a4190ed011511b996daffb2fe6870564d5836f9dfb4a31871b7f9284a1d2ceff4eba66ba14835b5b981a8853cc1bf27 src/receiver/process_gateway_dispatcher_rx.py
+ f5f9002ae5c5012407038341a2e1e71902d5961576562bfa54e211419cf11c6d54b1335b5642cf07a3149d3206930fb8b910f58c4ead367986b3653d3d0aea52 src/receiver/process_output.py
+ 0f3ec05b9f2c83edff6bed3e35bc21eee95bcec1bf71ba4669260d6077b75fd77c0ada86af6e912b3cef7e60e67b6f282cb160dd4da558fd0a12bf95f3b837ba src/relay/__init__.py
+ 0f3ec05b9f2c83edff6bed3e35bc21eee95bcec1bf71ba4669260d6077b75fd77c0ada86af6e912b3cef7e60e67b6f282cb160dd4da558fd0a12bf95f3b837ba src/relay/client/__init__.py
+@@ -169,7 +169,7 @@ e0a2469fd66114f2f9e56731c2e4d924493ba8de508fb3a6676e1d9b33d3fbeedeb08406e2aa1733
+ 0d3c53730b0618ebe1f8d2373789846bd4aea20d4792926087ddd4504fb635183f41c4a8509b0ff3da0e809952caca4da76987743bb2cd50ca7f847dfc78a595 src/relay/process_diff_check_accounts.py
+ 2a690b3c81d89a7049880f0fd24609fb78aae63ac28172ccb9a9759d81223ef4d0bb9c1a148db80f74c5a106c7d2a03545ffbf5e61509b053cd1fa517085286d src/relay/process_diff_check_pub_keys.py
+ 185a06b18d0af9d6b864d8dc6ad7a138329b98bfed873947ac494362cecc4f36fe82cfa730e345b47b9299cdefa72b16fd2b43224231ba9bc3be5f27877f7d95 src/relay/process_dst_outgoing.py
+-4564daa09e5d58fa91a470c7afed48e34468aa6729213176ae20d28c4a24aa7085048420e5cd9473997aa2b88eea51472d7ad63c7fdf2f6eed4df3a069dd5a14 src/relay/process_gateway_dispatcher.py
++b50be90336b98d6cf133a199483fb396b889ebdc3ac2b49f1608c94882ad5e93b75bd30d034bf0430e2de5772d11ead1c432b0653f6dde00ace33014b6e84aca src/relay/process_gateway_dispatcher.py
+ 26787cba047b357ad176193549a9834bb5c005927f133d61fa22234fb43a5cdcd20597477151371322d2c57e13d36899696d94573411006c90c3c77e88e46d22 src/relay/process_group_msg_manager.py
+ 1cc80e879de052a81ab95cb96e55446bc39ac97f15368a5edc5a139b052331cee90c778c371d22cc71b8d1b5cb3e3202500b58cb890e4d81d647e5591268ebcd src/relay/process_onion_service.py
+ 9fbda14559a74f7ab1db0da2bb245b317338a7e697890bd787a33dde9839e3e9c61693845091de4f54f910803a86964b336283b36514bbfe50f32e60d3f3de72 src/relay/process_server_flask.py
+diff --git a/qubes/service.sh b/qubes/service.sh
+index e2f16c0..967a583 100644
+--- a/qubes/service.sh
++++ b/qubes/service.sh
+@@ -16,4 +16,4 @@
+ # You should have received a copy of the GNU General Public License
+ # along with TFC. If not, see <https://www.gnu.org/licenses/>.
+ 
+-head -n 1 |python3 /opt/tfc/qubes/writer.py 1>/dev/null 2>/dev/null
++exec python3 /opt/tfc/qubes/writer.py "$0" 1>/dev/null 2>/dev/null
+diff --git a/qubes/writer.py b/qubes/writer.py
+index 415dcf4..a0388b5 100644
+--- a/qubes/writer.py
++++ b/qubes/writer.py
+@@ -17,12 +17,19 @@ copy of the GNU General Public License along with TFC. If not, see
+ """
+ 
+ import base64
++import errno
+ import os
+ import sys
++import tempfile
+ 
+ from enum import Enum
+ 
+ 
++MAX_DST_STDIN_BYTES  = 1 * 1024 * 1024        # 1 MiB max Base85 frame into DestinationVM
++MAX_NET_STDIN_BYTES  = 256 * 1024 * 1024      # 256 MiB max Base85 multicast file into NetworkedVM
++MAX_BUFFERED_PACKETS = 10000
++
++
+ class QubesDir(Enum):
+     """Qubes directory enum."""
+     BUFFER_FILE_DIR  = '/home/user/.tfc/buffered_incoming_packets'
+@@ -34,37 +41,95 @@ class QubesFile(Enum):
+ 
+ 
+ def ensure_dir(directory: str) -> None:
+-    """Ensure directory exists."""
++    """Ensure directory exists with restrictive permissions."""
+     name = os.path.dirname(directory)
+     if not os.path.exists(name):
+         try:
+-            os.makedirs(name)
++            os.makedirs(name, mode=0o700, exist_ok=True)
+         except FileExistsError:
+             pass
+ 
+ 
++def _max_frame_bytes() -> int:
++    """Determine role-appropriate incoming frame limit."""
++    service_name = os.environ.get('QREXEC_SERVICE_FULL_NAME', '')
++    argv0 = sys.argv[1] if len(sys.argv) > 1 else sys.argv[0]
++    if 'NetworkerDestination' in service_name or 'NetworkerDestination' in argv0:
++        return MAX_DST_STDIN_BYTES
++    if os.path.exists('/opt/tfc/tfc-receiver.py') and not os.path.exists('/opt/tfc/tfc-relay.py'):
++        return MAX_DST_STDIN_BYTES
++    return MAX_NET_STDIN_BYTES
++
++
++def _read_bounded_first_line(max_bytes: int) -> bytes:
++    """Read at most one line up to max_bytes without unbounded memory allocation."""
++    chunks = bytearray()
++    remaining = max_bytes + 1
++    while remaining > 0:
++        chunk = sys.stdin.buffer.read(min(65536, remaining))
++        if not chunk:
++            break
++        nl = chunk.find(b'\n')
++        if nl != -1:
++            chunks.extend(chunk[:nl])
++            break
++        chunks.extend(chunk)
++        remaining -= len(chunk)
++    if len(chunks) > max_bytes:
++        raise ValueError('Incoming qrexec frame exceeded maximum permitted size.')
++    return bytes(chunks)
++
++
+ def store_unique(file_data : bytes,  # File data to store
+                  file_dir  : str,    # Directory to store file
+                  file_name : str     # Name of the file.
+                  ) -> None:
+-    """Store file under a unique filename.
+-
+-    Add trailing counter .# to ensure files are read in order.
+-    """
++    """Store file atomically under a unique monotonic filename."""
+     ensure_dir(f'{file_dir}/')
+ 
+-    try:
+-        file_numbers = [f[(len(file_name) + len('.')):] for f in os.listdir(file_dir) if f.startswith(file_name)]
+-        file_numbers = [n for n in file_numbers if n.isdigit()]
+-        greatest_num = sorted(file_numbers, key=int)[-1]
+-        ctr = int(greatest_num) + 1
+-    except IndexError:
+-        ctr = 0
++    prefix = f'{file_name}.'
++    entries = os.listdir(file_dir)
++    packet_entries = [f for f in entries if f.startswith(prefix)]
++    if len(packet_entries) >= MAX_BUFFERED_PACKETS:
++        raise RuntimeError('Incoming packet buffer is full.')
++
++    file_numbers = [f[len(prefix):] for f in packet_entries]
++    file_numbers_int = [int(n) for n in file_numbers if n.isdigit()]
++    ctr = max(file_numbers_int, default=-1) + 1
+ 
+-    with open(f'{file_dir}/{file_name}.{ctr}', 'wb+') as f:
+-        f.write(file_data)
+-        f.flush()
+-        os.fsync(f.fileno())
++    fd, tmp_path = tempfile.mkstemp(dir=file_dir, prefix='.staging_')
++    try:
++        os.fchmod(fd, 0o600)
++        with os.fdopen(fd, 'wb') as f:
++            f.write(file_data)
++            f.flush()
++            os.fsync(f.fileno())
++
++        while True:
++            target_path = f'{file_dir}/{file_name}.{ctr}'
++            try:
++                os.link(tmp_path, target_path)
++                break
++            except FileExistsError:
++                ctr += 1
++            except OSError as err:
++                if err.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.EXDEV):
++                    raise
++                try:
++                    excl_fd = os.open(target_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
++                except FileExistsError:
++                    ctr += 1
++                    continue
++                os.close(excl_fd)
++                os.replace(tmp_path, target_path)
++                tmp_path = ''
++                break
++    finally:
++        if tmp_path and os.path.exists(tmp_path):
++            try:
++                os.unlink(tmp_path)
++            except FileNotFoundError:
++                pass
+ 
+ 
+ def main() -> None:
+@@ -74,11 +139,15 @@ def main() -> None:
+     this utility encodes received raw bytes with Base85, that is decoded by the
+     Receiver Program prior to further authentication.
+     """
+-    data = sys.stdin.buffer.read()
+-
+-    store_unique(file_data = base64.b85encode(data),
+-                 file_dir  = QubesDir.BUFFER_FILE_DIR.value,
+-                 file_name = QubesFile.BUFFER_FILE_NAME.value)
++    try:
++        data = _read_bounded_first_line(_max_frame_bytes())
++        if not data:
++            return
++        store_unique(file_data = base64.b85encode(data),
++                     file_dir  = QubesDir.BUFFER_FILE_DIR.value,
++                     file_name = QubesFile.BUFFER_FILE_NAME.value)
++    except (ValueError, RuntimeError, OSError):
++        sys.exit(1)
+ 
+ 
+ if __name__ == '__main__':
+diff --git a/src/common/entities/nick_name.py b/src/common/entities/nick_name.py
+index b13a5d0..2d6c9d7 100644
+--- a/src/common/entities/nick_name.py
++++ b/src/common/entities/nick_name.py
+@@ -55,4 +55,7 @@ class Nick:
+     @property
+     def sender_dir_name(self) -> str:
+         """Map the nickname into a safe directory name for received files."""
+-        return self.value.replace('/', '-')
++        cleaned = self.value.replace('/', '-').replace('\\', '-')
++        if cleaned in ('', '.', '..'):
++            return '_contact_'
++        return cleaned
+diff --git a/src/common/replay.py b/src/common/replay.py
+index 7bc80fc..32f7d6a 100644
+--- a/src/common/replay.py
++++ b/src/common/replay.py
+@@ -242,8 +242,15 @@ def clear_cached_receive_data(namespace: str, *, clear_files: bool) -> int:
+ 
+ def load_cached_file(namespace: str, file_id: str) -> bytes:
+     """Load a cached Relay-side file packet by base26 identifier."""
+-    file_path = received_file_cache_dir(namespace) / f'{file_id.lower()}{FILE_CACHE_SUFFIX}'
++    normalized_id = file_id.lower()
++    if not normalized_id or not normalized_id.isascii() or not normalized_id.isalpha():
++        raise SoftError(f"Error: Invalid cached file identifier '{file_id}'.", clear_before=True)
++
++    cache_dir = received_file_cache_dir(namespace)
++    file_path = cache_dir / f'{normalized_id}{FILE_CACHE_SUFFIX}'
+     try:
++        if file_path.resolve().parent != cache_dir.resolve():
++            raise SoftError(f"Error: Invalid cached file identifier '{file_id}'.", clear_before=True)
+         return file_path.read_bytes()
+     except FileNotFoundError:
+         raise SoftError(f"Error: Cached file '{file_id}' was not available.", clear_before=True)
+diff --git a/src/common/statics.py b/src/common/statics.py
+index 7dad478..e22d460 100755
+--- a/src/common/statics.py
++++ b/src/common/statics.py
+@@ -1032,11 +1032,13 @@ class Delay(float, Enum):
+ 
+ class RelayLimits(IntEnum):
+     """Relay-side resource limits"""
+-    MAX_FILE_SIZE              = 200 * 1024 ** 2  # 200 MiB in total
+-    FILE_FETCH_CHUNK_SIZE      =  64 * 1024       #  64 KiB in total
+-    FILE_FRAGMENT_SIZE         = 512 * 1024       # 512 MiB in total
+-    CONTACT_REQUEST_QUEUE_SIZE = 300
+-    CONTACT_REQUEST_CACHE_SIZE = 300
++    MAX_FILE_SIZE               = 200 * 1024 ** 2  # 200 MiB in total
++    FILE_FETCH_CHUNK_SIZE       =  64 * 1024       #  64 KiB in total
++    FILE_FRAGMENT_SIZE          = 512 * 1024       # 512 KiB per fragment
++    MAX_FILE_FRAGMENTS          = 4096
++    MAX_CONCURRENT_FILE_SENDERS = 32
++    CONTACT_REQUEST_QUEUE_SIZE  = 300
++    CONTACT_REQUEST_CACHE_SIZE  = 300
+ 
+ 
+ class ReplayLimits(IntEnum):
+@@ -1044,6 +1046,7 @@ class ReplayLimits(IntEnum):
+     HASH_WINDOW_SIZE             = 51
+     IDLE_REPLAY_PACKET_COUNT     = 50
+     OUTGOING_DATAGRAM_CACHE_SIZE = 5000
++    MAX_PACKET_NUMBER_GAP        = 5000
+ 
+ 
+ # ┌───────────────────────────────────────────────────────────────────────────┐
+diff --git a/src/common/utils/io.py b/src/common/utils/io.py
+index e159d68..3b97e18 100644
+--- a/src/common/utils/io.py
++++ b/src/common/utils/io.py
+@@ -16,7 +16,9 @@ copy of the GNU General Public License along with TFC. If not, see
+ <https://www.gnu.org/licenses/>.
+ """
+ 
++import errno
+ import os
++import tempfile
+ 
+ from src.common.exceptions import SoftError, ignored
+ from src.common.statics import WorkingDir
+@@ -70,12 +72,39 @@ def store_unique(file_dir  : str,    # Directory to store file
+     file_numbers_str = [f[prefix_len:] for f in os.listdir(file_dir) if f.startswith(prefix)]
+     file_numbers_int = [int(n)         for n in file_numbers_str     if n.isdigit()]
+     ctr              = max(file_numbers_int, default=-1) + 1
+-    used_filename    = f'{file_name}.{ctr}'
+ 
+-    with open(f'{file_dir}/{used_filename}', 'wb+') as f:
+-        f.write(file_data)
+-        f.flush()
+-        os.fsync(f.fileno())
++    fd, tmp_path = tempfile.mkstemp(dir=file_dir.rstrip('/') or '.', prefix='.staging_')
++    try:
++        os.fchmod(fd, 0o600)
++        with os.fdopen(fd, 'wb') as f:
++            f.write(file_data)
++            f.flush()
++            os.fsync(f.fileno())
++
++        while True:
++            used_filename = f'{file_name}.{ctr}'
++            target_path = f'{file_dir}/{used_filename}'
++            try:
++                os.link(tmp_path, target_path)
++                break
++            except FileExistsError:
++                ctr += 1
++            except OSError as err:
++                if err.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.EXDEV):
++                    raise
++                try:
++                    excl_fd = os.open(target_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
++                except FileExistsError:
++                    ctr += 1
++                    continue
++                os.close(excl_fd)
++                os.replace(tmp_path, target_path)
++                tmp_path = ''
++                break
++    finally:
++        if tmp_path and os.path.exists(tmp_path):
++            with ignored(FileNotFoundError):
++                os.unlink(tmp_path)
+ 
+     return used_filename
+ 
+diff --git a/src/common/utils/security.py b/src/common/utils/security.py
+index ad34789..1f21a06 100644
+--- a/src/common/utils/security.py
++++ b/src/common/utils/security.py
+@@ -62,7 +62,7 @@ def clear_clipboard() -> bool:
+ 
+ def _shred_file(file_path: Path) -> None:
+     """Overwrite a file with `shred` and ensure it is removed on success."""
+-    result = subprocess.run(['shred', '-n', '3', '-z', '-u', str(file_path)])
++    result = subprocess.run(['shred', '-n', '3', '-z', '-u', '--', str(file_path)])
+     if result.returncode == 0 and file_path.exists():
+         file_path.unlink(missing_ok=True)
+ 
+diff --git a/src/common/utils/validators.py b/src/common/utils/validators.py
+index 2acae13..7325ecb 100644
+--- a/src/common/utils/validators.py
++++ b/src/common/utils/validators.py
+@@ -221,6 +221,9 @@ def validate_nick(nick          : str,
+     if nick == '':
+         raise ValidationError('Error: Nick cannot be empty.')
+ 
++    if nick.strip() in ('.', '..'):
++        raise ValidationError('Error: Nick cannot be a relative directory reference.')
++
+     # Receiver displays sent messages under 'Me'
+     if nick.lower() == SpecialHandle.USER.value.lower():
+         raise ValidationError(f"Error: '{SpecialHandle.USER.value}' is a reserved nick.")
+diff --git a/src/datagrams/receiver/file_multicast.py b/src/datagrams/receiver/file_multicast.py
+index 753e542..a2510dd 100644
+--- a/src/datagrams/receiver/file_multicast.py
++++ b/src/datagrams/receiver/file_multicast.py
+@@ -50,9 +50,9 @@ class DatagramFileMulticastFragment(DatagramContact):
+         if not isinstance(pub_key_contact, OnionPublicKeyContact):
+             raise CriticalError('Received public key was not OnionPublicKeyContact.')
+ 
+-        validate_int  (packet_number,    key='packet_number', min_value=1)
+-        validate_int  (packet_total,     key='packet_total',  min_value=1)
+-        validate_bytes(payload_fragment, key='payload_fragment')
++        validate_int  (packet_number,    key='packet_number', min_value=1, max_value=RelayLimits.MAX_FILE_FRAGMENTS.value)
++        validate_int  (packet_total,     key='packet_total',  min_value=1, max_value=RelayLimits.MAX_FILE_FRAGMENTS.value)
++        validate_bytes(payload_fragment, key='payload_fragment', max_length=RelayLimits.FILE_FRAGMENT_SIZE.value)
+ 
+         if packet_number > packet_total:
+             raise ValidationError('Packet number exceeded packet count.')
+diff --git a/src/datagrams/relay/command/replay.py b/src/datagrams/relay/command/replay.py
+index 08feb33..960ba5d 100644
+--- a/src/datagrams/relay/command/replay.py
++++ b/src/datagrams/relay/command/replay.py
+@@ -59,11 +59,16 @@ class DatagramRelayResendFile(DatagramRelayCommand):
+ 
+     def __init__(self, file_id: str) -> None:
+         """Create new DatagramRelayResendFile object."""
+-        self.file_id = file_id.lower()
++        from src.common.exceptions import ValidationError
++
++        normalized = file_id.lower()
++        if not normalized or len(normalized) > 32 or not normalized.isascii() or not normalized.isalpha():
++            raise ValidationError('Cached file ID must be a base26 alphabetic identifier.')
++        self.file_id = normalized
+ 
+     def to_txp_rep_bytes(self) -> bytes:
+         """Serializes the datagram for transport from Transmitter Program to Relay Program."""
+-        validate_bytes(self.file_id.encode(), min_length=1)
++        validate_bytes(self.file_id.encode(), min_length=1, max_length=32)
+         return (DatagramHeader.RELAY_COMMAND.value
+                 + RelayCommand.RESEND_FILE_TO_RECEIVER.value
+                 + self.file_id.encode())
+@@ -71,5 +76,5 @@ class DatagramRelayResendFile(DatagramRelayCommand):
+     @classmethod
+     def from_txp_rep_bytes(cls, timestamp: datetime, datagram_bytes: bytes) -> 'DatagramRelayResendFile':
+         """Deserializes the datagram from `Transmitter Program to Relay Program` bytes."""
+-        validate_bytes(datagram_bytes, min_length=1)
+-        return cls(datagram_bytes.decode())
++        validate_bytes(datagram_bytes, min_length=1, max_length=32)
++        return cls(datagram_bytes.decode('ascii'))
+diff --git a/src/receiver/files/file_normal.py b/src/receiver/files/file_normal.py
+index 13f1aae..2612706 100644
+--- a/src/receiver/files/file_normal.py
++++ b/src/receiver/files/file_normal.py
+@@ -103,7 +103,7 @@ def store_file(ts            : 'datetime',
+     except UnicodeError:
+         raise SoftError(f'Error: Name of file from {nick} had an invalid encoding.')
+ 
+-    if not file_name.isprintable() or not file_name or '/' in file_name:
++    if not file_name.isprintable() or not file_name or '/' in file_name or '\\' in file_name or file_name in ('.', '..'):
+         raise SoftError(f'Error: Name of file from {nick} was invalid.')
+ 
+     final_name = store_unique(file_dir = f'{DataDir.RECEIVED_FILES}/{nick.sender_dir_name}',
+diff --git a/src/receiver/files/file_traffic_masking.py b/src/receiver/files/file_traffic_masking.py
+index 6a1bd16..ca34ab3 100644
+--- a/src/receiver/files/file_traffic_masking.py
++++ b/src/receiver/files/file_traffic_masking.py
+@@ -59,7 +59,7 @@ def process_assembled_file(ts          : 'datetime',
+     except UnicodeError:
+         raise SoftError('Error: Received file name had an invalid encoding.')
+ 
+-    if not file_name.isprintable() or not file_name or '/' in file_name:
++    if not file_name.isprintable() or not file_name or '/' in file_name or '\\' in file_name or file_name in ('.', '..'):
+         raise SoftError('Error: Received file had an invalid name.')
+ 
+     # Decrypt inner CT
+diff --git a/src/receiver/key_exchanges/pre_shared_key.py b/src/receiver/key_exchanges/pre_shared_key.py
+index 7935e54..121ce22 100644
+--- a/src/receiver/key_exchanges/pre_shared_key.py
++++ b/src/receiver/key_exchanges/pre_shared_key.py
+@@ -210,7 +210,7 @@ def key_ex_psk_rx(ser_cmd      : 'SerializedCommand',
+     # ┌────────────────────────┐
+     # │ Destroy PSK ciphertext │
+     # └────────────────────────┘
+-    subprocess.Popen(['shred', '-n', '3', '-z', '-u', path_to_psk_file]).wait()
++    subprocess.Popen(['shred', '-n', '3', '-z', '-u', '--', path_to_psk_file]).wait()
+     if os.path.isfile(path_to_psk_file):
+         print_message(f'Warning! Overwriting of PSK ({path_to_psk_file}) failed. Press <Enter> to continue.',
+                       manual_proceed=True, box=True)
+diff --git a/src/receiver/process_gateway_dispatcher_rx.py b/src/receiver/process_gateway_dispatcher_rx.py
+index 5fba4e2..848ba6a 100755
+--- a/src/receiver/process_gateway_dispatcher_rx.py
++++ b/src/receiver/process_gateway_dispatcher_rx.py
+@@ -31,7 +31,7 @@ from src.common.exceptions import SoftError, ValidationError, ignored
+ from src.common.replay import cache_incoming_packet, format_missing_packet_numbers, make_numbered_packet, split_numbered_packet
+ from src.common.utils.strings import separate_headers
+ from src.ui.common.output.print_message import print_message
+-from src.common.statics import DatagramHeader, FieldLength, ReplayLimits, TFCSettingKey
++from src.common.statics import DatagramHeader, FieldLength, RelayLimits, ReplayLimits, TFCSettingKey
+ from src.datagrams.receiver.command import DatagramReceiverCommand
+ from src.datagrams.receiver.file_multicast import DatagramFileMulticast, DatagramFileMulticastFragment
+ from src.datagrams.receiver.local_key import DatagramReceiverLocalKey
+@@ -48,6 +48,11 @@ def cache_file_fragment(fragment_cache : dict['OnionPublicKeyContact', list[Data
+                         fragment       : DatagramFileMulticastFragment,
+                         ) -> O[DatagramFileMulticast]:
+     """Cache a file fragment and return a complete datagram once all fragments arrive."""
++    if (fragment.pub_key_contact not in fragment_cache
++            and len(fragment_cache) >= RelayLimits.MAX_CONCURRENT_FILE_SENDERS.value):
++        oldest_sender = next(iter(fragment_cache))
++        fragment_cache.pop(oldest_sender, None)
++
+     cached_fragments = fragment_cache.setdefault(fragment.pub_key_contact, [])
+ 
+     # A new first fragment supersedes any incomplete transfer from the same sender.
+@@ -55,6 +60,10 @@ def cache_file_fragment(fragment_cache : dict['OnionPublicKeyContact', list[Data
+         cached_fragments.clear()
+ 
+     cached_fragments[:] = [cached for cached in cached_fragments if cached.packet_number != fragment.packet_number]
++    total_bytes = sum(len(c.payload_fragment) for c in cached_fragments) + len(fragment.payload_fragment)
++    if total_bytes > RelayLimits.MAX_FILE_SIZE.value + 4096:
++        fragment_cache.pop(fragment.pub_key_contact, None)
++        raise ValidationError('File datagram fragments exceeded maximum file size.')
+     cached_fragments.append(fragment)
+ 
+     if len(cached_fragments) < fragment.packet_total:
+@@ -127,32 +136,24 @@ def process_dispatcher(queues    : 'RxQueue',
+             # ┌──────────────────────┐
+             # │ Handle packet resend │
+             # └──────────────────────┘
+-            packet_number, packet = split_numbered_packet(packet)
+-
+-            if expected_packet_number is None:
+-                expected_packet_number = packet_number + 1
+-
+-            elif packet_number in missing_packet_numbers:
+-                missing_packet_numbers.discard(packet_number)
+-
+-            elif packet_number < expected_packet_number:
++            try:
++                packet_number, packet = split_numbered_packet(packet)
++            except ValueError:
++                print_message('Error: Received packet was missing packet number.', padding_top=1, padding_bottom=1)
+                 continue
+ 
+-            elif packet_number > expected_packet_number:
+-                if settings.require_resends or settings.autoreplay_loop:
+-                    missing_packet_numbers.update(range(expected_packet_number, packet_number))
+-                expected_packet_number = packet_number + 1
+-
+-            else:
+-                expected_packet_number = packet_number + 1
+-
+-            if settings.require_resends and missing_packet_numbers:
+-                cache_incoming_packet(gateway.settings.program_id, packet_number, make_numbered_packet(packet_number, packet))
+-                print_message(f'Warning! Missing packets from Relay: {format_missing_packet_numbers(missing_packet_numbers)}.',
+-                              padding_top    = 1,
+-                              padding_bottom = 1)
++            if packet_number < 1 or packet_number >= (1 << 63):
++                print_message('Error: Received packet had an out-of-range packet number.', padding_top=1, padding_bottom=1)
++                continue
+ 
+-            recent_packet_hashes.append(packet_hash)
++            # A jump larger than the window (long outage, or a reset counter) restarts
++            # tracking from this packet once it has passed validation below.
++            resync = False
++            if expected_packet_number is not None and packet_number not in missing_packet_numbers:
++                if abs(packet_number - expected_packet_number) > ReplayLimits.MAX_PACKET_NUMBER_GAP.value:
++                    resync = True
++                elif packet_number < expected_packet_number:
++                    continue
+ 
+             # ┌──────────────────┐
+             # │ Validate Headers │
+@@ -180,18 +181,50 @@ def process_dispatcher(queues    : 'RxQueue',
+             # │ Process Payload │
+             # └─────────────────┘
+             try:
+-                if   header == DatagramHeader.LOCAL_KEY: queues.datagram_local_keys.put(DatagramReceiverLocalKey .from_rep_rxp_bytes(ts, payload))
+-                elif header == DatagramHeader.COMMAND:   queues.datagram_commands  .put(DatagramReceiverCommand  .from_rep_rxp_bytes(ts, payload))
+-                elif header == DatagramHeader.MESSAGE:   queues.datagram_messages  .put(DatagramIncomingMessage  .from_rep_rxp_bytes(ts, payload))
++                parsed_local_key = None
++                parsed_command   = None
++                parsed_message   = None
++                parsed_file_dg   = None
++
++                if   header == DatagramHeader.LOCAL_KEY: parsed_local_key = DatagramReceiverLocalKey.from_rep_rxp_bytes(ts, payload)
++                elif header == DatagramHeader.COMMAND:   parsed_command   = DatagramReceiverCommand .from_rep_rxp_bytes(ts, payload)
++                elif header == DatagramHeader.MESSAGE:   parsed_message   = DatagramIncomingMessage .from_rep_rxp_bytes(ts, payload)
+                 elif header == DatagramHeader.FILE:
+-                    file_fragment = DatagramFileMulticastFragment.from_rep_rxp_bytes(ts, payload)
+-                    file_datagram = cache_file_fragment(fragment_cache, file_fragment)
+-                    if file_datagram is not None:
+-                        queues.datagram_mc_files.put(file_datagram)
++                    file_fragment  = DatagramFileMulticastFragment.from_rep_rxp_bytes(ts, payload)
++                    parsed_file_dg = cache_file_fragment(fragment_cache, file_fragment)
+ 
+             except (SoftError, ValidationError, ValueError) as e:
+                 print_message(f'Error: Received packet payload failed validation. {e.args[0]}', padding_top=1, padding_bottom=1)
+                 continue
+ 
++            if expected_packet_number is None:
++                expected_packet_number = packet_number + 1
++            elif resync:
++                missing_packet_numbers.clear()
++                expected_packet_number = packet_number + 1
++                print_message('Warning! Packet numbering from Relay jumped; resend tracking was restarted.',
++                              padding_top=1, padding_bottom=1)
++            elif packet_number in missing_packet_numbers:
++                missing_packet_numbers.discard(packet_number)
++            elif packet_number > expected_packet_number:
++                if settings.require_resends or settings.autoreplay_loop:
++                    missing_packet_numbers.update(range(expected_packet_number, packet_number))
++                expected_packet_number = packet_number + 1
++            else:
++                expected_packet_number = packet_number + 1
++
++            if settings.require_resends and missing_packet_numbers:
++                cache_incoming_packet(gateway.settings.program_id, packet_number, make_numbered_packet(packet_number, packet))
++                print_message(f'Warning! Missing packets from Relay: {format_missing_packet_numbers(missing_packet_numbers)}.',
++                              padding_top    = 1,
++                              padding_bottom = 1)
++
++            recent_packet_hashes.append(packet_hash)
++
++            if   parsed_local_key is not None: queues.datagram_local_keys.put(parsed_local_key)
++            elif parsed_command   is not None: queues.datagram_commands  .put(parsed_command)
++            elif parsed_message   is not None: queues.datagram_messages  .put(parsed_message)
++            elif parsed_file_dg   is not None: queues.datagram_mc_files  .put(parsed_file_dg)
++
+             if unit_test:
+                 break
+diff --git a/src/relay/process_gateway_dispatcher.py b/src/relay/process_gateway_dispatcher.py
+index d059f52..d0f8293 100644
+--- a/src/relay/process_gateway_dispatcher.py
++++ b/src/relay/process_gateway_dispatcher.py
+@@ -101,32 +101,24 @@ def process_gateway_dispatcher(queues       : 'RelayQueue',
+             if packet_hash in recent_packet_hashes:
+                 continue
+ 
+-            packet_number, packet = split_numbered_packet(packet)
+-
+-            if expected_packet_number is None:
+-                expected_packet_number = packet_number + 1
+-
+-            elif packet_number in missing_packet_numbers:
+-                missing_packet_numbers.discard(packet_number)
+-
+-            elif packet_number < expected_packet_number:
++            try:
++                packet_number, packet = split_numbered_packet(packet)
++            except ValueError:
++                print_message('Error: Received packet was missing packet number.', padding_top=1, padding_bottom=1)
+                 continue
+ 
+-            elif packet_number > expected_packet_number:
+-                if require_resends or autoreplay_loop:
+-                    missing_packet_numbers.update(range(expected_packet_number, packet_number))
+-                expected_packet_number = packet_number + 1
+-
+-            else:
+-                expected_packet_number = packet_number + 1
+-
+-            if (require_resends or autoreplay_loop) and missing_packet_numbers:
+-                cache_incoming_packet(gateway.settings.program_id, packet_number, make_numbered_packet(packet_number, packet))
+-                print_message(f'Warning! Missing packets from Transmitter: {format_missing_packet_numbers(missing_packet_numbers)}.',
+-                              padding_top    = 1,
+-                              padding_bottom = 1)
++            if packet_number < 1 or packet_number >= (1 << 63):
++                print_message('Error: Received packet had an out-of-range packet number.', padding_top=1, padding_bottom=1)
++                continue
+ 
+-            recent_packet_hashes.append(packet_hash)
++            # A jump larger than the window (long outage, or a reset counter) restarts
++            # tracking from this packet once it has passed validation below.
++            resync = False
++            if expected_packet_number is not None and packet_number not in missing_packet_numbers:
++                if abs(packet_number - expected_packet_number) > ReplayLimits.MAX_PACKET_NUMBER_GAP.value:
++                    resync = True
++                elif packet_number < expected_packet_number:
++                    continue
+ 
+             # ┌─────────────────┐
+             # │ Validate header │
+@@ -195,5 +187,29 @@ def process_gateway_dispatcher(queues       : 'RelayQueue',
+                 print_message(f'Error: Received packet payload failed validation. {e.args[0]}', padding_top=1, padding_bottom=1)
+                 continue
+ 
++            if expected_packet_number is None:
++                expected_packet_number = packet_number + 1
++            elif resync:
++                missing_packet_numbers.clear()
++                expected_packet_number = packet_number + 1
++                print_message('Warning! Packet numbering from Transmitter jumped; resend tracking was restarted.',
++                              padding_top=1, padding_bottom=1)
++            elif packet_number in missing_packet_numbers:
++                missing_packet_numbers.discard(packet_number)
++            elif packet_number > expected_packet_number:
++                if require_resends or autoreplay_loop:
++                    missing_packet_numbers.update(range(expected_packet_number, packet_number))
++                expected_packet_number = packet_number + 1
++            else:
++                expected_packet_number = packet_number + 1
++
++            if (require_resends or autoreplay_loop) and missing_packet_numbers:
++                cache_incoming_packet(gateway.settings.program_id, packet_number, make_numbered_packet(packet_number, packet))
++                print_message(f'Warning! Missing packets from Transmitter: {format_missing_packet_numbers(missing_packet_numbers)}.',
++                              padding_top    = 1,
++                              padding_bottom = 1)
++
++            recent_packet_hashes.append(packet_hash)
++
+             if unit_testing:
+                 break
+-- 
+2.43.0
+

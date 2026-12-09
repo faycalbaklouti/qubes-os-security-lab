@@ -1,0 +1,835 @@
+From 057003fee3231899a54f2ae63d2f767450a039b1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 07:19:24 +0000
+Subject: [PATCH] Harden qrexec proxy, export tar extraction, log receiver, and
+ archive paths
+
+- Make X-Request-ID validation in securedrop-proxy case-insensitive (and reject
+  duplicate mixed-case X-Request-ID headers), validate HTTP method before
+  writing to syslog, bound non-stream JSON response bodies to 10 MB, and check
+  null handles / free qdb_read() buffers in config_qubesdb.
+- Reject FIFOs, device nodes, escaping links, and oversized tarballs in
+  securedrop_export.directory.safe_extractall() using PEP 706 data_filter (with
+  Python 3.11 fallback), normalize validated in-dest absolute member paths and
+  enforce 0700 permissions on extracted leaf/empty directories, validate
+  encryption_key string format in Metadata, and pass raw unquoted device paths +
+  escaped regexes to udisksctl/pexpect.
+- Enforce strict Qubes VM name validation and QubesIncomingLogs realpath
+  confinement in log_saver.py and redis_log.py (keeping logs_root creation
+  inside the daemon try/except error handler), tolerate malformed entries
+  without crashing the log daemon, and fix openfiles.values() cleanup.
+- Validate opts.sourceName via PathBuilder in ArchiveExporter.createArchive(),
+  bound gzip stream decompression in Crypto, gate whistleflow exports on
+  config.whistleflow in main-process IPC handlers, and add '--' option
+  terminators to qvm-open-in-vm and gpg --decrypt.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ app/src/main/crypto.ts                    |  23 ++-
+ app/src/main/export.ts                    |   6 +-
+ app/src/main/index.ts                     |   8 +-
+ export/securedrop_export/archive.py       |   8 ++
+ export/securedrop_export/directory.py     | 165 ++++++++++++----------
+ export/securedrop_export/disk/cli.py      |  21 +--
+ export/securedrop_export/print/service.py |   4 +-
+ log/log_server/log_saver.py               |  48 ++++---
+ log/log_server/redis_log.py               |  17 ++-
+ proxy/src/config_qubesdb.rs               |  32 +++--
+ proxy/src/main.rs                         |  47 +++++-
+ workstation-config/open-in-dvm.desktop    |   2 +-
+ 12 files changed, 243 insertions(+), 138 deletions(-)
+
+diff --git a/app/src/main/crypto.ts b/app/src/main/crypto.ts
+index 9b4f9b80..ec33af2f 100644
+--- a/app/src/main/crypto.ts
++++ b/app/src/main/crypto.ts
+@@ -1,5 +1,5 @@
+ import { spawn } from "child_process";
+-import { Readable } from "stream";
++import { Readable, Transform } from "stream";
+ import { createGunzip } from "zlib";
+ import { pipeline, finished } from "stream/promises";
+ 
+@@ -11,6 +11,7 @@ import { ms } from "../types";
+ 
+ // Allow 3 minutes for decryption, which might need to wait for sd-gpg to start
+ const SHELL_TIMEOUT = 180_000 as ms;
++export const MAX_DECOMPRESSED_FILE_BYTES = 500 * 1024 * 1024; // 500 MiB cap against gzip bombs
+ 
+ export interface CryptoConfig {
+   isQubes: boolean;
+@@ -783,12 +784,28 @@ export class Crypto {
+   private async streamDecompressGzipFile(
+     gzipFilePath: string,
+     outputPath: string,
++    maxBytes: number = MAX_DECOMPRESSED_FILE_BYTES,
+   ): Promise<void> {
+     const readStream = fs.createReadStream(gzipFilePath);
+     const writeStream = fs.createWriteStream(outputPath, { flags: "wx" });
+     const gunzip = createGunzip();
++    let totalOut = 0;
++    const sizeLimiter = new Transform({
++      transform(chunk: Buffer, _encoding, callback) {
++        totalOut += chunk.length;
++        if (totalOut > maxBytes) {
++          callback(
++            new Error(
++              `Decompressed submission exceeded maximum size (${maxBytes} bytes)`,
++            ),
++          );
++          return;
++        }
++        callback(null, chunk);
++      },
++    });
+ 
+-    await pipeline(readStream, gunzip, writeStream);
++    await pipeline(readStream, gunzip, sizeLimiter, writeStream);
+   }
+ 
+   /**
+@@ -954,7 +971,7 @@ export class Crypto {
+     signal?: AbortSignal,
+   ): Promise<{ decryptionKeyFingerprint: string | null }> {
+     const cmd = this.getGpgCommand();
+-    cmd.push("--status-fd", "3", "--decrypt", inputPath);
++    cmd.push("--status-fd", "3", "--decrypt", "--", inputPath);
+ 
+     return new Promise((resolve, reject) => {
+       let stderr = Buffer.alloc(0);
+diff --git a/app/src/main/export.ts b/app/src/main/export.ts
+index 9a8ed02d..75c3ad53 100644
+--- a/app/src/main/export.ts
++++ b/app/src/main/export.ts
+@@ -10,6 +10,7 @@ import * as path from "path";
+ import { spawn, ChildProcess } from "child_process";
+ import { promisify } from "util";
+ import * as tar from "tar";
++import { PathBuilder } from "./storage";
+ import {
+   DeviceErrorStatus,
+   DeviceStatus,
+@@ -276,9 +277,12 @@ export class ArchiveExporter {
+ 
+         let arcname: string;
+         if (opts.sourceName) {
++          const safeSourceName = new PathBuilder("/export_data/").validate(
++            opts.sourceName,
++          );
+           arcname = path.join(
+             ArchiveExporter.DISK_EXPORT_DIR,
+-            opts.sourceName,
++            safeSourceName,
+             filename,
+           );
+         } else {
+diff --git a/app/src/main/index.ts b/app/src/main/index.ts
+index 83cf0b3f..97895c78 100644
+--- a/app/src/main/index.ts
++++ b/app/src/main/index.ts
+@@ -772,7 +772,7 @@ if (!gotTheLock) {
+           // Unconditionally open in the sd-viewer dispVM
+           const command = "qvm-open-in-vm";
+           // spawn() does not use a shell so these don't need escaping
+-          const args = ["--view-only", "@dispvm:sd-viewer", filePath];
++          const args = ["--view-only", "@dispvm:sd-viewer", "--", filePath];
+ 
+           const process = spawn(command, args);
+           // Log errors but don't wait for the process to finish
+@@ -812,7 +812,7 @@ if (!gotTheLock) {
+               [filePath],
+               passphrase,
+               sourceName,
+-              whistleflow,
++              Boolean(whistleflow && config.whistleflow),
+             );
+           } catch (error) {
+             console.error(
+@@ -856,7 +856,7 @@ if (!gotTheLock) {
+             filenames,
+             passphrase,
+             sourceName,
+-            whistleflow,
++            Boolean(whistleflow && config.whistleflow),
+           );
+         },
+       );
+@@ -898,7 +898,7 @@ if (!gotTheLock) {
+               filenames,
+               passphrase,
+               sourceName,
+-              whistleflow,
++              Boolean(whistleflow && config.whistleflow),
+             );
+           } catch (error) {
+             console.error(`Failed to export source: ${sourceUuid}:`, error);
+diff --git a/export/securedrop_export/archive.py b/export/securedrop_export/archive.py
+index 3d6cde15..56d06c54 100755
+--- a/export/securedrop_export/archive.py
++++ b/export/securedrop_export/archive.py
+@@ -36,8 +36,16 @@ class Metadata:
+             with open(self.metadata_path) as f:
+                 logger.info("Parsing archive metadata")
+                 json_config = json.loads(f.read())
++                if not isinstance(json_config, dict):
++                    raise ValueError("Archive metadata top-level JSON must be an object")
+                 self.export_method = json_config.get("device", None)
+                 self.encryption_key = json_config.get("encryption_key", None)
++                if self.encryption_key is not None and (
++                    not isinstance(self.encryption_key, str)
++                    or "\n" in self.encryption_key
++                    or "\r" in self.encryption_key
++                ):
++                    raise ValueError("Invalid encryption_key format in metadata")
+                 logger.info(f"Command: {self.export_method}")
+ 
+         except Exception as ex:
+diff --git a/export/securedrop_export/directory.py b/export/securedrop_export/directory.py
+index 32dc4a0a..b456ba03 100644
+--- a/export/securedrop_export/directory.py
++++ b/export/securedrop_export/directory.py
+@@ -1,7 +1,11 @@
++import inspect
+ import os
+ import tarfile
+ from pathlib import Path
+ 
++MAX_ARCHIVE_MEMBERS = 4096
++MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB cap on extracted export archive
++
+ 
+ def safe_mkdir(
+     base_path: Path | str,
+@@ -10,13 +14,6 @@ def safe_mkdir(
+     """
+     Safely create directories with restricted 700 permissions inside the base_path directory. The
+     caller of this function should ensure that base_path comes from a hard-coded string.
+-
+-    Raises FileNotFoundError if base_path does not already exist or requires more than one new dir
+-    Raises RuntimeError if any dir in relative_path or the last dir of base_path have insecure perms
+-    Raises ValueError if any of the following conditions is true:
+-      * base_dir fails path traversal check, e.g. "/home/../traversed" fails check
+-      * the resolved relative_path is not a subdirectory of base_path
+-      * a child directory in relative_path already exists with permissions other than 700
+     """
+     base_path = Path(base_path)
+     if not base_path.is_absolute():
+@@ -30,91 +27,105 @@ def safe_mkdir(
+     else:
+         full_path = base_path
+ 
+-    # Create each parent directory, including base_path, first.
+-    #
+-    # Note: We do not use parents=True because the parent directories will not be created with the
+-    # specified mode. Parents are created using system default permissions, which we modify to be
+-    # 700 via os.umask in the Archive contructor. Creating directories one-by-one with mode=0o0700
+-    # is not necessary but adds defense in depth.
+-    relative_path = relative_filepath(full_path, base_path)
+-    for parent in reversed(relative_path.parents):
+-        base_path.joinpath(parent).mkdir(mode=0o0700, exist_ok=True)
+-
+-    # Now create the full_path directory.
+-    full_path.mkdir(mode=0o0700, exist_ok=True)
++    base_resolved = base_path.resolve()
++    rel_resolved = relative_filepath(full_path, base_resolved)
++    for parent in reversed(rel_resolved.parents):
++        base_resolved.joinpath(parent).mkdir(mode=0o0700, exist_ok=True)
+ 
+-    # Check permissions after creating the directories
+-    _check_all_permissions(relative_path, base_path)
++    full_path.mkdir(mode=0o0700, exist_ok=True)
++    _check_all_permissions(rel_resolved, base_resolved)
+ 
+ 
+ def safe_extractall(archive_file_path: str, dest_path: str) -> None:
+     """
+-    Safely extract a file specified by archive_file_path to dest_path.
++    Safely extract a tar archive specified by archive_file_path to dest_path.
++    Rejects FIFOs, devices, escaping links, path traversal, and oversized archives.
+     """
++    dest_resolved = Path(dest_path).resolve()
++    total_bytes = 0
+     with tarfile.open(archive_file_path) as tar:
+-        # Tarfile types include:
+-        #
+-        # FIFO special file (a named pipe)
+-        # Regular file
+-        # Directory
+-        # Symbolic link
+-        # Hard link
+-        # Block device
+-        # Character device
+-        for file_info in tar.getmembers():
+-            file_info.mode = 0o700 if file_info.isdir() else 0o600
+-
+-            _check_path_traversal(file_info.name)
++        members = tar.getmembers()
++        if len(members) > MAX_ARCHIVE_MEMBERS:
++            raise ValueError("Archive contains too many members")
++
++        for file_info in members:
++            if not (file_info.isfile() or file_info.isdir() or file_info.issym() or file_info.islnk()):
++                raise ValueError(f"Unsupported special archive entry: '{file_info.name}'")
++
++            member_path = Path(file_info.name)
++            if member_path.is_absolute():
++                rel_member = relative_filepath(member_path, dest_resolved)
++                file_info.name = str(rel_member)
++                target_resolved = dest_resolved / rel_member
++            else:
++                raw_parts = file_info.name.replace("\\", "/").split("/")
++                if any(part == ".." for part in raw_parts):
++                    raise ValueError(f"Unsafe file or directory name: '{file_info.name}'")
++                target_resolved = (dest_resolved / member_path).resolve()
++                try:
++                    rel_member = target_resolved.relative_to(dest_resolved)
++                except ValueError as exc:
++                    raise ValueError(f"Unsafe file or directory name: '{file_info.name}'") from exc
++                norm_rel = Path(*[p for p in raw_parts if p not in ("", ".")])
++                if rel_member != norm_rel:
++                    raise ValueError(f"Unsafe file or directory name: '{file_info.name}'")
++
++            if file_info.issym() or file_info.islnk():
++                link_path = Path(file_info.linkname)
++                if link_path.is_absolute():
++                    relative_filepath(link_path, dest_resolved)
++                else:
++                    link_parts = file_info.linkname.replace("\\", "/").split("/")
++                    if any(part == ".." for part in link_parts):
++                        raise ValueError(f"Unsafe link target: '{file_info.linkname}'")
++                    anchor = target_resolved.parent if file_info.issym() else dest_resolved
++                    try:
++                        (anchor / link_path).resolve().relative_to(dest_resolved)
++                    except ValueError as exc:
++                        raise ValueError(f"Unsafe link target: '{file_info.linkname}'") from exc
++
++            if file_info.isfile():
++                if file_info.size < 0 or total_bytes + file_info.size > MAX_ARCHIVE_BYTES:
++                    raise ValueError("Archive exceeds maximum allowed extracted size")
++                total_bytes += file_info.size
+ 
+-            # If the path is relative then we don't need to check that it resolves to dest_path
+-            if Path(file_info.name).is_absolute():
+-                relative_filepath(file_info.name, dest_path)
+-
+-            if file_info.islnk() or file_info.issym():
+-                _check_path_traversal(file_info.linkname)
+-                # If the path is relative then we don't need to check that it resolves to dest_path
+-                if Path(file_info.linkname).is_absolute():
+-                    relative_filepath(file_info.linkname, dest_path)
++            file_info.mode = 0o700 if file_info.isdir() else 0o600
+ 
+-        tar.extractall(dest_path)  # noqa: S202
++        if "filter" in inspect.signature(tar.extractall).parameters:
++            tar.extractall(dest_resolved, members=members, filter="data")
++        else:
++            tar.extractall(dest_resolved, members=members)  # noqa: S202
+ 
+-        # Ensure all directories (including implicitly created ones) have 0o700 permissions
+-        # We check for path traversal above, so do not need to re-check here.
+-        for file_info in tar.getmembers():
+-            _check_all_permissions(Path(file_info.name).parent, dest_path)
++        for file_info in members:
++            check_rel = Path(file_info.name) if file_info.isdir() else Path(file_info.name).parent
++            _check_all_permissions(check_rel, dest_resolved)
+ 
+ 
+ def relative_filepath(filepath: str | Path, base_dir: str | Path) -> Path:
+     """
+-    Raise ValueError if the filepath is not relative to the supplied base_dir or if base_dir is not
+-    an absolute path.
+-
+-    Note: resolve() will also resolve symlinks, so a symlink such as /tmp/tmp1a2s3d4f/innocent
+-    that points to ../../../../../tmp/traversed will raise a ValueError if the base_dir is the
+-    expected /tmp/tmp1a2s3d4f.
++    Raise ValueError if filepath is not relative to base_dir.
+     """
+-    return Path(filepath).resolve().relative_to(base_dir)
++    return Path(filepath).resolve().relative_to(Path(base_dir).resolve())
+ 
+ 
+ def _check_path_traversal(filename_or_filepath: str | Path) -> None:
+     """
+-    Raise ValueError if filename_or_filepath does any path traversal. This works on filenames,
+-    relative paths, and absolute paths.
++    Raise ValueError if filename_or_filepath does any path traversal.
+     """
+-    filename_or_filepath = Path(filename_or_filepath)
+-    if filename_or_filepath.is_absolute():
+-        base_path = filename_or_filepath
+-    else:
+-        base_path = Path.cwd()  # use cwd so we can next ensure relative path does not traverse up
++    raw_str = str(filename_or_filepath)
++    candidate = Path(filename_or_filepath)
++    raw_parts = raw_str.replace("\\", "/").split("/")
++    if any(part == ".." for part in raw_parts):
++        raise ValueError(f"Unsafe file or directory name: '{filename_or_filepath}'")
+ 
+-    try:
+-        relative_path = relative_filepath(filename_or_filepath, base_path)
++    if candidate.is_absolute():
++        return
+ 
+-        # One last check just to cover "weird/../traversals" that may not traverse past the relative
+-        # base, but can still have harmful side effects to the application. If this kind of
+-        # traversal is needed, then call relative_filepath instead in order to check that the
+-        # desired traversal does not go past a safe base directory.
+-        if relative_path != filename_or_filepath and not filename_or_filepath.is_absolute():
++    cwd_resolved = Path.cwd().resolve()
++    try:
++        resolved_rel = (cwd_resolved / candidate).resolve().relative_to(cwd_resolved)
++        expected_rel = Path(*[p for p in raw_parts if p not in ("", ".")])
++        if resolved_rel != expected_rel:
+             raise ValueError
+     except ValueError:
+         raise ValueError(f"Unsafe file or directory name: '{filename_or_filepath}'")
+@@ -124,19 +135,19 @@ def _check_all_permissions(path: str | Path, base_path: str | Path) -> None:
+     """
+     Check that the permissions of each directory between base_path and path are set to 700.
+     """
+-    base_path = Path(base_path)
+-    full_path = base_path.joinpath(path)
++    base_resolved = Path(base_path).resolve()
++    full_path = Path(base_path).joinpath(path)
+     if not full_path.exists():
+         return
+ 
+     Path(full_path).chmod(0o700)
+     _check_dir_permissions(full_path)
+ 
+-    relative_path = relative_filepath(full_path, base_path)
+-    for parent in relative_path.parents:
+-        full_path = base_path.joinpath(parent)
+-        Path(full_path).chmod(0o700)
+-        _check_dir_permissions(str(full_path))
++    rel_path = relative_filepath(full_path, base_resolved)
++    for parent in rel_path.parents:
++        parent_full = base_resolved.joinpath(parent)
++        Path(parent_full).chmod(0o700)
++        _check_dir_permissions(str(parent_full))
+ 
+ 
+ def _check_dir_permissions(dir_path: str | Path) -> None:
+diff --git a/export/securedrop_export/disk/cli.py b/export/securedrop_export/disk/cli.py
+index 8fe5c042..ae86d43d 100644
+--- a/export/securedrop_export/disk/cli.py
++++ b/export/securedrop_export/disk/cli.py
+@@ -3,6 +3,7 @@ import logging
+ import os
+ import subprocess
+ import time
++import re
+ from re import Pattern
+ from shlex import quote
+ 
+@@ -212,7 +213,7 @@ class CLI:
+                     "udisksctl",
+                     "info",
+                     "--block-device",
+-                    quote(volume.device_name),
++                    volume.device_name,
+                 ]
+             ).decode("utf-8")
+             if "IdType:                     crypto_TCRYPT\n" in info:
+@@ -244,7 +245,7 @@ class CLI:
+         logger.debug(f"Unlocking volume {quote(volume.device_name)}")
+ 
+         command = "udisksctl"
+-        args = ["unlock", "--block-device", quote(volume.device_name)]
++        args = ["unlock", "--block-device", volume.device_name]
+ 
+         # pexpect allows for a match list that contains pexpect.EOF and pexpect.TIMEOUT
+         # as well as string/regex matches:
+@@ -255,11 +256,11 @@ class CLI:
+             pexpect.TIMEOUT,
+         ]
+         expected: PexpectList = [
+-            f"Unlocked {volume.device_name} as (.*)[^\r\n].",
++            f"Unlocked {re.escape(volume.device_name)} as (.*)[^\r\n].",
+             "GDBus.Error:org.freedesktop.UDisks2.Error.Failed: Device "  # string continues
+-            f"{volume.device_name} is already unlocked as (.*)[^\r\n].",
++            f"{re.escape(volume.device_name)} is already unlocked as (.*)[^\r\n].",
+             "GDBus.Error:org.freedesktop.UDisks2.Error.Failed: Error "  # string continues
+-            f"unlocking {volume.device_name}: Failed to activate device: Incorrect passphrase",
++            f"unlocking {re.escape(volume.device_name)}: Failed to activate device: Incorrect passphrase",
+             pexpect.EOF,
+             pexpect.TIMEOUT,
+         ]
+@@ -315,12 +316,12 @@ class CLI:
+         """
+ 
+         info_cmd = "udisksctl"
+-        info_args = ["info", "--block-device", quote(volume.device_name)]
++        info_args = ["info", "--block-device", volume.device_name]
+         # The terminal output has colours and other formatting. A match is anything
+         # that includes our device identified as PreferredDevice on one line
+         # \x1b[37mPreferredDevice:\x1b[0m            /dev/sdaX\r\n
+         expected_info: PexpectList = [
+-            f"PreferredDevice:.*[^\r\n]{volume.device_name}",
++            f"PreferredDevice:.*[^\r\n]{re.escape(volume.device_name)}",
+             "Error looking up object for device",
+             pexpect.EOF,
+             pexpect.TIMEOUT,
+@@ -328,7 +329,7 @@ class CLI:
+         max_retries = 3
+ 
+         mount_cmd = "udisksctl"
+-        mount_args = ["mount", "--block-device", quote(full_unlocked_name)]
++        mount_args = ["mount", "--block-device", full_unlocked_name]
+ 
+         # We can't pass {full_unlocked_name} in the match statement since even if we
+         # pass in /dev/mapper/xxx, udisks2 may refer to the disk as /dev/dm-X.
+@@ -474,7 +475,7 @@ class CLI:
+                     "udisksctl",
+                     "unmount",
+                     "--block-device",
+-                    quote(mv.unlocked_name),
++                    mv.unlocked_name,
+                 ],
+                 # Redirect stderr/stdout to avoid broken pipe when subprocess terminates,
+                 # which results in qrexec attempting to parse error lines written to stderr
+@@ -495,7 +496,7 @@ class CLI:
+                     "udisksctl",
+                     "lock",
+                     "--block-device",
+-                    quote(mv.device_name),
++                    mv.device_name,
+                 ],
+                 # Redirect stderr/stdout to avoid broken pipe when subprocess terminates
+                 stdout=subprocess.DEVNULL,
+diff --git a/export/securedrop_export/print/service.py b/export/securedrop_export/print/service.py
+index b4f48f99..261518de 100644
+--- a/export/securedrop_export/print/service.py
++++ b/export/securedrop_export/print/service.py
+@@ -122,6 +122,8 @@ class Service:
+         files = os.listdir(print_directory)
+         for print_count, f in enumerate(files):
+             file_path = Path(print_directory, f)
++            if file_path.is_symlink() or not file_path.is_file():
++                raise ExportException(sdstatus=Status.ERROR_PRINT)
+             self._print_file(file_path)
+             logger.info(f"Printing document {print_count + 1} of {len(files)}")
+ 
+@@ -177,7 +179,7 @@ class Service:
+             # b'filename that may have spaces.docx: application/bla\n'
+             # use magic bytes (-M) for filetype detection
+             mimetype = (
+-                subprocess.check_output(["mimetype", filename]).decode().split(":")[-1].strip()
++                subprocess.check_output(["mimetype", "--", filename]).decode().split(":")[-1].strip()
+             )
+         except subprocess.CalledProcessError:
+             logger.error(f"Could not process mimetype of {filename}")
+diff --git a/log/log_server/log_saver.py b/log/log_server/log_saver.py
+index 5f0b5b07..a0ea9ba0 100755
+--- a/log/log_server/log_saver.py
++++ b/log/log_server/log_saver.py
+@@ -2,52 +2,60 @@
+ 
+ import errno
+ import os
++import re
+ import sys
+ 
+ import redis
+ 
++VALID_VMNAME_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,62}\Z")
++
+ 
+ def main():
+     rclient = redis.Redis()
+-    # This is the cache of open files for each vm
+     openfiles = {}
++    logs_root = os.path.realpath(
++        os.path.join(os.getenv("HOME", "/"), "QubesIncomingLogs")
++    )
++
+     try:
++        os.makedirs(logs_root, exist_ok=True)
+         while True:
+-            # Wait for the next message
+-            qname, data = rclient.blpop("syslogmsg")
+-            msg = data.decode("utf-8")
++            _qname, data = rclient.blpop("syslogmsg")
++            msg = data.decode("utf-8", errors="replace")
++            if "::" not in msg:
++                print("Ignoring malformed syslog queue entry missing delimiter", file=sys.stderr)
++                continue
+             vmname, msg_str = msg.split("::", 1)
++            if not VALID_VMNAME_RE.match(vmname):
++                print(f"Ignoring syslog entry with invalid VM name: {vmname!r}", file=sys.stderr)
++                continue
+ 
+             if vmname in openfiles:
+                 fh = openfiles[vmname]
+             else:
+-                # First open a file
+-                filepath = os.path.join(
+-                    os.getenv("HOME", "/"),
+-                    "QubesIncomingLogs",
+-                    f"{vmname}",  # Restricted to r"\A[0-9_.-].*\Z" by qubes.vm.validate_name()
+-                    "syslog.log",
+-                )
+-                dirpath = os.path.dirname(filepath)
++                dirpath = os.path.realpath(os.path.join(logs_root, vmname))
++                if os.path.commonpath([logs_root, dirpath]) != logs_root or dirpath == logs_root:
++                    print(f"Refusing out-of-bounds log directory for {vmname!r}", file=sys.stderr)
++                    continue
+                 try:
+-                    os.makedirs(dirpath)
++                    os.makedirs(dirpath, exist_ok=True)
+                 except OSError as err:
+                     if err.errno != errno.EEXIST:
+                         raise
+-                fh = open(filepath, "a")  # noqa: SIM115
+-
+-                # cache it for the next call
++                filepath = os.path.join(dirpath, "syslog.log")
++                if os.path.islink(filepath):
++                    print(f"Refusing symlinked syslog target: {filepath!r}", file=sys.stderr)
++                    continue
++                fh = open(filepath, "a", encoding="utf-8")  # noqa: SIM115
+                 openfiles[vmname] = fh
+ 
+-            # Now just write and flush
+             fh.write(msg_str)
+             fh.write("\n")
+             fh.flush()
+     except Exception as e:
+         print(e, file=sys.stderr)
+-        # Clean up all open files
+-        for _k, v in openfiles:
+-            v.close()
++        for fh in openfiles.values():
++            fh.close()
+         sys.exit(1)
+ 
+ 
+diff --git a/log/log_server/redis_log.py b/log/log_server/redis_log.py
+index d6285b20..c1cfffc9 100755
+--- a/log/log_server/redis_log.py
++++ b/log/log_server/redis_log.py
+@@ -1,16 +1,19 @@
+ #!/opt/venvs/securedrop-log/bin/python3
+ 
+-
+ import os
++import re
+ import sys
+ 
+ import redis
+ 
++VALID_VMNAME_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,62}\Z")
++MAX_QUEUE_DEPTH = 100_000
++
+ 
+ def sanitize_line(untrusted_line):
+     line = bytearray(untrusted_line)
+     for i, c in enumerate(line):
+-        if c >= 0x20 and c <= 0x7E:
++        if 0x20 <= c <= 0x7E:
+             pass
+         else:
+             line[i] = 0x2E
+@@ -18,17 +21,21 @@ def sanitize_line(untrusted_line):
+ 
+ 
+ def log(rd, msg, vmname="remote"):
++    if not VALID_VMNAME_RE.match(vmname):
++        raise ValueError(f"Invalid VM name: {vmname!r}")
++    if hasattr(rd, "llen") and rd.llen("syslogmsg") >= MAX_QUEUE_DEPTH:
++        return
+     redis_msg = f"{vmname}::{msg}"
+     rd.rpush("syslogmsg", redis_msg)
+ 
+ 
+ def main():
+-    stdin = sys.stdin.buffer  # python3
++    stdin = sys.stdin.buffer
+     rd = redis.Redis()
+ 
+     qrexec_remote = os.getenv("QREXEC_REMOTE_DOMAIN")
+-    if not qrexec_remote:
+-        print("ERROR: QREXEC_REMOTE_DOMAIN not set", file=sys.stderr)
++    if not qrexec_remote or not VALID_VMNAME_RE.match(qrexec_remote):
++        print("ERROR: QREXEC_REMOTE_DOMAIN missing or invalid", file=sys.stderr)
+         sys.exit(1)
+ 
+     while True:
+diff --git a/proxy/src/config_qubesdb.rs b/proxy/src/config_qubesdb.rs
+index a1108027..a55d53bd 100644
+--- a/proxy/src/config_qubesdb.rs
++++ b/proxy/src/config_qubesdb.rs
+@@ -5,30 +5,44 @@
+ include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
+ 
+ use anyhow::{bail, Result};
+-use std::ffi::{CStr, CString};
++use std::ffi::{c_void, CStr, CString};
+ use std::ptr;
+ 
++extern "C" {
++    fn free(ptr: *mut c_void);
++}
++
+ /// Read the named key from QubesDB and return its value if set; otherwise error out.
+ pub fn read(name: &str) -> Result<String> {
+     let path = format!("/vm-config/{name}");
+ 
+-    let path_raw = CString::new(path.clone()).unwrap().into_raw();
++    let path_raw = CString::new(path.clone())?.into_raw();
+     let mut len: u32 = 0;
+-    // SAFETY: path_raw will owned by the C caller and MUST be retaken.  When
+-    // len == 0, value_unsafe = NUL and MUST NOT be passed to CStr::from_ptr().
+-    let value_raw = unsafe {
++    // SAFETY: path_raw is retaken immediately after qdb_read; qdb_open handle is
++    // checked for null before use; value_unsafe returned by qdb_read is copied
++    // before freeing with libc free().
++    let owned_cstr = unsafe {
+         let db = qdb_open(ptr::null_mut());
++        if db.is_null() {
++            let _ = CString::from_raw(path_raw);
++            bail!("Could not open QubesDB");
++        }
+         let value_unsafe = qdb_read(db, path_raw, &mut len);
+         qdb_close(db);
+-        let _ = CString::from_raw(path_raw); // retake
++        let _ = CString::from_raw(path_raw);
+ 
+-        if len > 0 {
+-            CStr::from_ptr(value_unsafe)
++        if !value_unsafe.is_null() && len > 0 {
++            let copied = CStr::from_ptr(value_unsafe).to_owned();
++            free(value_unsafe as *mut c_void);
++            copied
+         } else {
++            if !value_unsafe.is_null() {
++                free(value_unsafe as *mut c_void);
++            }
+             bail!("Could not read from QubesDB: {}", path);
+         }
+     };
+ 
+-    let value = value_raw.to_owned().into_string()?;
++    let value = owned_cstr.into_string()?;
+     Ok(value)
+ }
+diff --git a/proxy/src/main.rs b/proxy/src/main.rs
+index 40a532d6..c7e092e5 100644
+--- a/proxy/src/main.rs
++++ b/proxy/src/main.rs
+@@ -35,6 +35,7 @@ const DISABLE_TOR: &str = "DISABLE_TOR";
+ // Read a max of 5MB from stdin. This should be much higher than what a
+ // server w/ 1k sources needs (~300KB), but still low enough to prevent a DoS.
+ const STDIN_LIMIT: u64 = 5_000_000;
++const MAX_JSON_RESPONSE_BYTES: usize = 10_000_000;
+ 
+ // Requests are tagged with an X-Request-ID header
+ const REQUEST_ID_HEADER: &str = "x-request-id";
+@@ -117,9 +118,18 @@ enum RequestId {
+ /// is not an error — the header is optional — and the request proceeds
+ /// without one.
+ fn extract_request_id(headers: &mut HashMap<String, String>) -> RequestId {
+-    let Some(value) = headers.get(REQUEST_ID_HEADER) else {
++    let matching: Vec<&String> = headers
++        .iter()
++        .filter(|(k, _)| k.eq_ignore_ascii_case(REQUEST_ID_HEADER))
++        .map(|(_, v)| v)
++        .collect();
++    if matching.is_empty() {
+         return RequestId::Missing;
+-    };
++    }
++    if matching.len() > 1 {
++        return RequestId::Invalid("duplicate X-Request-ID header".to_string());
++    }
++    let value = matching[0];
+     if valid_request_id(value) {
+         RequestId::Valid(value.clone())
+     } else {
+@@ -186,9 +196,23 @@ async fn handle_json_response(
+     request_id: &str,
+     syslog: &Syslog,
+ ) -> Result<()> {
++    if let Some(cl) = resp.content_length() {
++        if cl > MAX_JSON_RESPONSE_BYTES as u64 {
++            bail!("response body exceeds maximum size ({MAX_JSON_RESPONSE_BYTES} bytes)");
++        }
++    }
+     let headers = headers_to_map(&resp)?;
+     let status = resp.status().as_u16();
+-    let body = resp.text().await?;
++    let mut stream = resp.bytes_stream();
++    let mut raw_body = Vec::new();
++    while let Some(chunk) = stream.next().await {
++        let chunk = chunk?;
++        if raw_body.len().saturating_add(chunk.len()) > MAX_JSON_RESPONSE_BYTES {
++            bail!("response body exceeds maximum size ({MAX_JSON_RESPONSE_BYTES} bytes)");
++        }
++        raw_body.extend_from_slice(&chunk);
++    }
++    let body = String::from_utf8_lossy(&raw_body).into_owned();
+     syslog.info(&format!(
+         "{request_id} response: status={status} size={}",
+         body.len()
+@@ -265,9 +289,9 @@ async fn proxy() -> Result<()> {
+         // Apache-style placeholder in the log lines below
+         RequestId::Missing => "-".to_string(),
+     };
++    let method = Method::from_str(&incoming_request.method)?;
+     syslog.info(&format!(
+-        "{request_id} request: method={} body_size={}",
+-        incoming_request.method,
++        "{request_id} request: method={method} body_size={}",
+         incoming_request.body.as_deref().map_or(0, str::len)
+     ));
+     // We construct the URL by first parsing the origin and then appending the
+@@ -297,7 +321,7 @@ async fn proxy() -> Result<()> {
+     let client = builder.build()?;
+ 
+     let mut req =
+-        client.request(Method::from_str(&incoming_request.method)?, url);
++        client.request(method, url);
+     let header_map = HeaderMap::try_from(&incoming_request.headers)?;
+     req = req
+         .headers(header_map)
+@@ -390,7 +414,7 @@ mod tests {
+     fn test_extract_request_id_preserves_valid() {
+         let valid = "req-72d64b57-4632-4d3e-96b0-24a0428f7ec1";
+         // ... under any header-name casing
+-        for name in [REQUEST_ID_HEADER, "x-request-id"] {
++        for name in [REQUEST_ID_HEADER, "X-Request-ID", "X-Request-Id"] {
+             let mut headers =
+                 HashMap::from([(name.to_string(), valid.to_string())]);
+             assert_eq!(
+@@ -424,6 +448,15 @@ mod tests {
+             extract_request_id(&mut headers),
+             RequestId::Invalid("not a request ID".to_string())
+         );
++
++        let mut upper_headers = HashMap::from([(
++            "X-Request-ID".to_string(),
++            "not a request ID".to_string(),
++        )]);
++        assert_eq!(
++            extract_request_id(&mut upper_headers),
++            RequestId::Invalid("not a request ID".to_string())
++        );
+     }
+ 
+     #[test]
+diff --git a/workstation-config/open-in-dvm.desktop b/workstation-config/open-in-dvm.desktop
+index a3aaad78..0fafef92 100644
+--- a/workstation-config/open-in-dvm.desktop
++++ b/workstation-config/open-in-dvm.desktop
+@@ -4,7 +4,7 @@ Version=1.0
+ Name=Open in Disposable VM
+ Comment=Open file in a Disposable VM
+ TryExec=/usr/bin/qvm-open-in-vm
+-Exec=/usr/bin/qvm-open-in-vm --view-only @dispvm:sd-viewer %f
++Exec=/usr/bin/qvm-open-in-vm --view-only @dispvm:sd-viewer -- %f
+ Icon=/usr/share/icons/Qubes/dispvm-gray.png
+ Terminal=false
+ Categories=Utility
+-- 
+2.43.0
+

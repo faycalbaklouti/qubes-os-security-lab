@@ -1,0 +1,431 @@
+From 7ad73b68ba8dad843892db063741442920fbd75c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 07:07:57 +0000
+Subject: [PATCH] Fix dom0 helper script redirection/races, GPG checks, and VPN
+ nftables kill-switch
+
+- Fix reversed stream direction and shell double-quote command expansion in
+  code/productivity/qvm-copy-to-vm2.sh (which overwrote dom0 files instead of
+  writing into the target AppVM).
+- Fix quoted '~/QubesIncoming' literal directory bug, basename validation, and
+  remote double-quote variable expansion in code/productivity/qvm-copy-to-dom0.sh.
+- Eliminate the racy 5-second qvm-ls diff in code/OS-administration/mount_lvm_image.sh
+  by creating and starting an explicit named DispVM prior to qvm-block attach
+  and detaching/shutting down the DispVM before removal and QubesDB cleanup.
+- Replace predictable /tmp files and unvalidated VM names in
+  qvm-screenshot-to-clipboard with mktemp -d + trap cleanup.
+- Isolate GNUPGHOME and enforce fail-closed GPG commit verification in
+  build-archlinux.sh and docs/misc/iaq.adoc.
+- Upgrade Setup-ExpressVPN-Service-in-Qubes firewall kill-switch to Qubes R4.2/R4.3
+  nftables blocking both IPv4 eth0 forwarding and IPv6 leaks, and fix qubes.org URL.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ code/OS-administration/build-archlinux.sh     | 75 ++++++++-----------
+ code/OS-administration/mount_lvm_image.sh     | 60 +++++++++++----
+ code/productivity/qvm-copy-to-dom0.sh         | 34 ++++++---
+ code/productivity/qvm-copy-to-vm2.sh          | 33 +++++---
+ .../qvm-screenshot-to-clipboard               | 53 ++++++++-----
+ .../Setup-ExpressVPN-Service-in-Qubes         | 25 +++++--
+ docs/misc/iaq.adoc                            |  2 +-
+ 7 files changed, 176 insertions(+), 106 deletions(-)
+
+diff --git a/code/OS-administration/build-archlinux.sh b/code/OS-administration/build-archlinux.sh
+index bd7b3f7..eb25a5d 100644
+--- a/code/OS-administration/build-archlinux.sh
++++ b/code/OS-administration/build-archlinux.sh
+@@ -1,70 +1,57 @@
+ #!/bin/bash
++set -euo pipefail
++
+ BASE="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
+-directory=$BASE/qubes-builder
+-sudo rm -Rf "$directory"
++directory="$BASE/qubes-builder"
++sudo rm -Rf -- "$directory"
+ sudo dnf install wget make git qubes-gpg-split
+-git clone "https://github.com/QubesOS/qubes-builder.git"
++git clone "https://github.com/QubesOS/qubes-builder.git" "$directory"
++
++GNUPGHOME="$(mktemp -d)"
++export GNUPGHOME
++chmod 700 "$GNUPGHOME"
++trap 'rm -rf -- "$GNUPGHOME"' EXIT INT TERM
+ 
+-key1=$(curl -s https://keys.qubes-os.org/keys/qubes-master-signing-key.asc | sha512sum | cut -d " " -f 1)
++key1=$(curl -fsSL https://keys.qubes-os.org/keys/qubes-master-signing-key.asc | sha512sum | cut -d " " -f 1)
+ key2=$(sha512sum /usr/share/qubes/qubes-master-key.asc | cut -d " " -f 1)
+ 
+ if [ "$key1" != "$key2" ]; then
+-	echo "CRITICAL SECURITY FAILURE: qubes master signing key is not the same on different source (local and official qubes os website)" >&2
++  echo "CRITICAL SECURITY FAILURE: qubes master signing key is not the same on different source (local and official qubes os website)" >&2
+   exit 1
+ fi
+ 
+ gpg --import /usr/share/qubes/qubes-master-key.asc
+-echo "Check the key, if it is good for you, set the trust to 5 and exit"
+-echo "fpr" | gpg --edit-key 0x427F11FD0FAA4B080123F01CDDFA1A3E36879494
+-
+-wget https://keys.qubes-os.org/keys/qubes-developers-keys.asc
+-gpg --import qubes-developers-keys.asc
++echo "427F11FD0FAA4B080123F01CDDFA1A3E36879494:6:" | gpg --import-ownertrust
+ 
+-commit_data=$(cd "$directory" && git tag -v $(git describe) 2>&1 | grep "gpg: ")
+-echo "$commit_data"
+-echo "$commit_data"  | tail -n 1 | grep "Good signature from "
+-success=$?
++wget -O "$GNUPGHOME/qubes-developers-keys.asc" https://keys.qubes-os.org/keys/qubes-developers-keys.asc
++gpg --import "$GNUPGHOME/qubes-developers-keys.asc"
+ 
+-if (( $success == 1 )); then 
+-  echo "CRITICAL SECURITY FAILURE: last commit from qubes-builder is not signed with an approved gpg key" >&2
++if ! git -C "$directory" verify-commit HEAD; then
++  echo "CRITICAL SECURITY FAILURE: HEAD commit from qubes-builder is not signed with a trusted Qubes OS developer GPG key" >&2
+   exit 1
+ fi
+ 
+-echo "Does this seems good to you ?"
+-read trash
++echo "Does this seem good to you ?"
++read -r _
+ 
+-cp $directory/example-configs/qubes-os-r4.0.conf $directory/builder.conf
+-sed -i 's/DISTS_VM ?=.*/DISTS_VM ?= archlinux+minimal/' $directory/builder.conf
+-sed -i 's/#COMPONENTS += builder-archlinux/COMPONENTS += builder-archlinux/g' $directory/builder.conf
+-sed -i 's/#BUILDER_PLUGINS += builder-archlinux/BUILDER_PLUGINS += builder-archlinux/g' $directory/builder.conf
++cp "$directory/example-configs/qubes-os-r4.0.conf" "$directory/builder.conf"
++sed -i 's/DISTS_VM ?=.*/DISTS_VM ?= archlinux+minimal/' "$directory/builder.conf"
++sed -i 's/#COMPONENTS += builder-archlinux/COMPONENTS += builder-archlinux/g' "$directory/builder.conf"
++sed -i 's/#BUILDER_PLUGINS += builder-archlinux/BUILDER_PLUGINS += builder-archlinux/g' "$directory/builder.conf"
+ 
+ ( cd "$directory" && make get-sources )
+ ( cd "$directory" && make install-deps )
+ 
+-# If you need to use some custom version, you can do a copy and replace like the
+-# line below
+-# cp -R ~/qubes-gui-agent-linux "$directory/qubes-src/gui-agent-linux"
+-# This is really usefull when the template building fail and that you are trying
+-# fixes to make it work
+-#rm -Rf "$directory/qubes-src/gui-agent-linux/"
+-#cp -R ~/qubes-gui-agent-linux "$directory/qubes-src/gui-agent-linux"
+-
+ cd "$directory"
+ make qubes-vm
+ make template
+ 
+-# At this point, the packages and the template have been build and are ready to be used.
+-# The code below will sign everything with your GPG key then copy the result to another VM
+-# The goal is to create a archlinux repository, to update the
+-# qubes specific packages using "pacman -Syu".
+-# My personal webserver hosting the package I compile is here: https://neowutran.ovh/qubes/vm-archlinux/
+-
+-echo "Read to type your password ? "
+-read trash
++echo "Ready to type your password ? "
++read -r _
+ 
+-$directory/qubes-src/builder-archlinux/update-remote-repo.sh
+-rpmfile=$(ls -1 $directory/qubes-src/linux-template-builder/rpm/noarch/*.rpm | head -n 1)
+-qubes-gpg-client-wrapper --detach-sign $rpmfile > $rpmfile.sig
+-qvm-copy $rpmfile
+-qvm-copy $rpmfile.sig
+-qvm-copy $directory/qubes-packages-mirror-repo/vm-archlinux/pkgs/
++"$directory/qubes-src/builder-archlinux/update-remote-repo.sh"
++rpmfile=$(ls -1 "$directory"/qubes-src/linux-template-builder/rpm/noarch/*.rpm | head -n 1)
++qubes-gpg-client-wrapper --detach-sign "$rpmfile" > "$rpmfile.sig"
++qvm-copy "$rpmfile"
++qvm-copy "$rpmfile.sig"
++qvm-copy "$directory/qubes-packages-mirror-repo/vm-archlinux/pkgs/"
+diff --git a/code/OS-administration/mount_lvm_image.sh b/code/OS-administration/mount_lvm_image.sh
+index 55cae1e..4961724 100644
+--- a/code/OS-administration/mount_lvm_image.sh
++++ b/code/OS-administration/mount_lvm_image.sh
+@@ -2,21 +2,51 @@
+ 
+ ########################################################
+ # Make a LVM image appear in qvm-block
+-# Create a disposable VM
+-# Attach the image to the newly created disposable VM
+-# Wait until the disposable VM is destroyed
+-# Remove the LVM image from the qvm-block list
+-######################################################
++# Create a dedicated named disposable VM
++# Attach the image solely to that disposable VM
++# Wait until the disposable session exits
++# Remove the disposable VM and clean up QubesDB
++########################################################
++
++set -euo pipefail
+ 
+ image=${1?Image file is required, example "/dev/qubes_dom0/vm-debian-9-tmp-root"}
+ dvm=${2?DVM template name is required, example: "fedora-29-dvm"}
+-dev=$(basename $(readlink "$image"))
+-qubesdb-write /qubes-block-devices/$dev/desc "$image"
+-list_before=$(qvm-ls | cut -d " " -f1 | sort)
+-qvm-run -v --dispvm=$dvm --service qubes.StartApp+xterm &
+-sleep 5
+-list_after=$(qvm-ls | cut -d " " -f1 | sort)
+-diff=$(comm -3 <(echo "$list_before") <(echo "$list_after"))
+-qvm-block attach $diff dom0:$dev
+-wait
+-qubesdb-rm /qubes-block-devices/$dev/
++
++if [[ ! "$dvm" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$ ]] || [[ "$dvm" == "dom0" ]]; then
++    echo "Error: invalid DVM template name '$dvm'" >&2
++    exit 1
++fi
++
++resolved_image="$(readlink -f -- "$image")"
++if [[ -z "$resolved_image" || ! -e "$resolved_image" ]]; then
++    echo "Error: image '$image' does not exist" >&2
++    exit 1
++fi
++
++dev="$(basename -- "$resolved_image")"
++if [[ ! "$dev" =~ ^[A-Za-z0-9._-]+$ ]]; then
++    echo "Error: unexpected backing device name '$dev'" >&2
++    exit 1
++fi
++
++disp_name="disp-lvm-$$"
++cleaned=0
++cleanup() {
++    if [[ "$cleaned" -eq 1 ]]; then
++        return
++    fi
++    cleaned=1
++    qvm-block detach -- "$disp_name" "dom0:$dev" >/dev/null 2>&1 || true
++    qvm-shutdown --wait --force -- "$disp_name" >/dev/null 2>&1 || qvm-kill -- "$disp_name" >/dev/null 2>&1 || true
++    qvm-remove --force -- "$disp_name" >/dev/null 2>&1 || true
++    qubesdb-rm "/qubes-block-devices/$dev/" >/dev/null 2>&1 || true
++}
++trap cleanup EXIT INT TERM
++
++qubesdb-write "/qubes-block-devices/$dev/desc" "$image"
++qvm-create --class DispVM --template "$dvm" --label red -- "$disp_name"
++qvm-start -- "$disp_name"
++qvm-block attach -- "$disp_name" "dom0:$dev"
++qvm-run -v --service -- "$disp_name" qubes.StartApp+xterm
++cleanup
+diff --git a/code/productivity/qvm-copy-to-dom0.sh b/code/productivity/qvm-copy-to-dom0.sh
+index d03be4c..414fdc2 100644
+--- a/code/productivity/qvm-copy-to-dom0.sh
++++ b/code/productivity/qvm-copy-to-dom0.sh
+@@ -2,17 +2,31 @@
+ # qvm-copy-to-dom0
+ # Copy a file from an AppVM to dom0
+ # script has to be run in dom0
+-# qvm-copy-to-dom0 <AppVM> <Source in AppVM> <Destination in dom0>
++# qvm-copy-to-dom0 <AppVM> <Source in AppVM> [Destination in dom0]
+ # Initial author: https://github.com/one7two99/
+ 
+-# command line parameters
+-AppVM="$1"       # must be present
+-Source="$2"      # must be present
+-Destination="$3" # optionally
++set -euo pipefail
+ 
+-# if no Destination given on commandline use ~/QubesIncoming
+-if [ -z "$Destination" ];then mkdir -p -- "~/QubesIncoming" && \
+-                    Destination="~/QubesIncoming/$(basename "$Source")"; fi
++AppVM="${1:?Source AppVM name is required}"
++Source="${2:?Source path in AppVM is required}"
++Destination="${3:-}"
+ 
+-# copy file from AppVM to dom0
+-qvm-run --pass-io $AppVM "cat -- \"$Source\"" > "$Destination"
++if [[ ! "$AppVM" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$ ]] || [[ "$AppVM" == "dom0" ]]; then
++    echo "Error: invalid AppVM name '$AppVM'" >&2
++    exit 1
++fi
++
++if [[ -z "$Destination" ]]; then
++    base="$(basename -- "$Source")"
++    if [[ -z "$base" || "$base" == "." || "$base" == ".." || "$base" == "/" ]]; then
++        echo "Error: invalid source filename '$Source'" >&2
++        exit 1
++    fi
++    mkdir -p -- "$HOME/QubesIncoming"
++    Destination="$HOME/QubesIncoming/$base"
++fi
++
++sq_src="'${Source//\'/\'\\\'\'}'"
++
++# Copy file from AppVM to dom0 without expanding remote shell metacharacters
++qvm-run --pass-io --no-color-output -- "$AppVM" "cat -- $sq_src" > "$Destination"
+diff --git a/code/productivity/qvm-copy-to-vm2.sh b/code/productivity/qvm-copy-to-vm2.sh
+index 3a824e6..0d7ef5f 100644
+--- a/code/productivity/qvm-copy-to-vm2.sh
++++ b/code/productivity/qvm-copy-to-vm2.sh
+@@ -1,15 +1,30 @@
+ #!/bin/bash
+ # qvm-copy-to-vm2
+ # Copy a file from dom0 to a specific location in an AppVM
+-# qvm-copy-to-dom0 <Source in dom0> <AppVM> <Destination in dom0>
++# qvm-copy-to-vm2 <Source in dom0> <AppVM> [Destination in AppVM]
+ 
+-# command line parameters
+-Source="$1"      # must be present
+-AppVM="$2"       # must be present
+-Destination="$3" # must be present
++set -euo pipefail
+ 
+-# if no Destination given on commandline use /home/user/QubesIncoming
+-if [ -z "$Destination" ];then Destination="/home/user/QubesIncoming"; fi
++Source="${1:?Source file path in dom0 is required}"
++AppVM="${2:?Target AppVM name is required}"
++Destination="${3:-}"
+ 
+-# copy file from dom0 to AppVM
+-qvm-run --pass-io $AppVM "cat -- \"$Source\"" > "$Destination"
++if [[ ! "$AppVM" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$ ]] || [[ "$AppVM" == "dom0" ]]; then
++    echo "Error: invalid AppVM name '$AppVM'" >&2
++    exit 1
++fi
++
++if [[ ! -f "$Source" ]]; then
++    echo "Error: source file '$Source' does not exist in dom0" >&2
++    exit 1
++fi
++
++if [[ -z "$Destination" ]]; then
++    Destination="/home/user/QubesIncoming/dom0/$(basename -- "$Source")"
++fi
++
++sq_dest="'${Destination//\'/\'\\\'\'}'"
++
++# Stream file from dom0 into Destination inside AppVM without double-quote expansion
++qvm-run --pass-io --no-color-output -- "$AppVM" \
++    "sh -c 'mkdir -p -- \"\$(dirname -- \"\$1\")\" && cat > \"\$1\"' sh $sq_dest" < "$Source"
+diff --git a/code/productivity/screenshot-scripts/qvm-screenshot-to-clipboard b/code/productivity/screenshot-scripts/qvm-screenshot-to-clipboard
+index 46f3dc9..dfa117e 100644
+--- a/code/productivity/screenshot-scripts/qvm-screenshot-to-clipboard
++++ b/code/productivity/screenshot-scripts/qvm-screenshot-to-clipboard
+@@ -1,35 +1,48 @@
+ #!/bin/bash
+ # qvm-screenshot-to-clipboard
+ # Creates a dom0 screenshot and copy it to the Clipboard of an AppVM
+-# Version: 0.1 without any error checking
+ # Initial author: [799] - https://github.com/one7two99/
+ #
+ # Usage: qvm-screenshot-to-clipboard <Name of AppVM>
+ # Hint: make sure to have xclip available in dom0 and the AppVMs (Template)
+- 
+-# Define Variables
+-MyAppVM=$1
+-MyScreenshot=qvm-screenshot-to-clipboard.png
++
++set -euo pipefail
++
++MyAppVM="${1:?Target AppVM name is required}"
++if [[ ! "$MyAppVM" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$ ]] || [[ "$MyAppVM" == "dom0" ]]; then
++    echo "Error: invalid AppVM name '$MyAppVM'" >&2
++    exit 1
++fi
++
++MyScreenshot="qvm-screenshot-to-clipboard.png"
++workdir="$(mktemp -d "${TMPDIR:-/tmp}/qvm-screenshot.XXXXXXXXXX")"
++chmod 700 "$workdir"
++trap 'rm -rf -- "$workdir"' EXIT INT TERM
+ 
+ # Take screenshot in dom0 by selecting an area and adding border+shadow
+-gnome-screenshot --area --include-border --border-effect=shadow --file=/tmp/$MyScreenshot
++gnome-screenshot --area --include-border --border-effect=shadow --file="$workdir/$MyScreenshot"
++
++# Copy screenshot to AppVM
++qvm-move-to-vm "$MyAppVM" "$workdir/$MyScreenshot"
+ 
+-# Copy screenhot to AppVM 
+-qvm-move-to-vm $MyAppVM /tmp/$MyScreenshot
++# Create a helper script in an isolated temp dir to copy screenshot file to clipboard
++cat > "$workdir/file2clipboard.sh" <<EOF
++#!/bin/sh
++exec xclip -selection clipboard -l 1 -t image/png "/home/user/QubesIncoming/dom0/$MyScreenshot"
++EOF
++chmod 700 "$workdir/file2clipboard.sh"
++qvm-move-to-vm "$MyAppVM" "$workdir/file2clipboard.sh"
+ 
+-# Create a helper-Script in the AppVM to copy screenshot file to clipboard
+-echo "xclip -selection clipboard -l 1 -t image/png /home/user/QubesIncoming/dom0/$MyScreenshot" > /tmp/file2clipboard.sh
+-chmod +x /tmp/file2clipboard.sh
+-qvm-move-to-vm $MyAppVM /tmp/file2clipboard.sh
+-# Send notification for 5sec when Screenshot has been pasted into (!) AppVM
+-notify-send --urgency low --icon image --expire-time=5000 "qvm-screenshot-to-clipboard" "Screenshot available in $MyAppVM's clipboard"
+-# Run the helper script in the AppVM
+-qvm-run $MyAppVM /home/user/QubesIncoming/dom0/file2clipboard.sh
++# Send notification for 5sec when Screenshot has been pasted into AppVM
++notify-send --urgency low --icon image --expire-time=5000 \
++    "qvm-screenshot-to-clipboard" "Screenshot available in $MyAppVM's clipboard"
+ 
+-### The last command will remain active until the pasting has been done in the AppVM
++# Run the helper script in the AppVM (blocks until pasted once due to xclip -l 1)
++qvm-run -- "$MyAppVM" /home/user/QubesIncoming/dom0/file2clipboard.sh
+ 
+-# Send notification for 5sec after Screenshot has been pasted from (!) AppVM
+-notify-send --urgency low --icon image --expire-time=5000 "qvm-screenshot-to-clipboard" "Screenshot pasted from $MyAppVM's clipboard"
++# Send notification for 5sec after Screenshot has been pasted from AppVM
++notify-send --urgency low --icon image --expire-time=5000 \
++    "qvm-screenshot-to-clipboard" "Screenshot pasted from $MyAppVM's clipboard"
+ 
+ # Remove helper script and screenshot file in AppVM
+-qvm-run $MyAppVM "rm -f /home/user/QubesIncoming/dom0/file2clipboard.sh /home/user/QubesIncoming/dom0/$MyScreenshot"
++qvm-run -- "$MyAppVM" "rm -f -- /home/user/QubesIncoming/dom0/file2clipboard.sh /home/user/QubesIncoming/dom0/$MyScreenshot"
+diff --git a/docs/common-tasks/Setup-ExpressVPN-Service-in-Qubes b/docs/common-tasks/Setup-ExpressVPN-Service-in-Qubes
+index 6cde80a..fe1d95f 100644
+--- a/docs/common-tasks/Setup-ExpressVPN-Service-in-Qubes
++++ b/docs/common-tasks/Setup-ExpressVPN-Service-in-Qubes
+@@ -57,7 +57,7 @@ Hint: keep the original templates as baseline templates if you run into problems
+ qvm-clone fedora-28-minimal t-fedora-28-vpn
+ ```
+ Updates packages in the new template and install additional packages
+-See also: https://www.qubes.org/doc/templates/fedora-minimal
++See also: https://www.qubes-os.org/doc/templates/fedora-minimal
+           Section: Package Table for Qubes 4
+ ```
+ qvm-run --auto --user root t-fedora-28-vpn "xterm -hold -e 'dnf -y update && \
+@@ -157,12 +157,23 @@ In case that the VPN connection breaks you want to make sure that not data is le
+ qvm-run --user root sys-vpn "xterm -hold -e 'vi /rw/config/qubes-firewall-user-script'"
+ ```
+ 
+-Add those 4 lines (i to enable insert-mode):
+-```
+-# Block forwarding of connections through upstream network device
+-# (in case the vpn tunnel breaks)
+-iptables -I FORWARD -o eth0 -j DROP
+-iptables -I FORWARD -i eth0 -j DROP
++Add the following fail-closed kill-switch rules (compatible with Qubes OS R4.2/R4.3 `nftables` for both IPv4 and IPv6, with legacy `iptables`/`ip6tables` fallback):
++```sh
++# Block forwarding of cleartext IPv4 and IPv6 connections through upstream eth0
++# (fail-closed kill-switch in case the VPN tunnel breaks)
++if command -v nft >/dev/null 2>&1; then
++    nft add rule ip qubes custom-forward oifname "eth0" counter drop
++    nft add rule ip qubes custom-forward iifname "eth0" counter drop
++    if nft list table ip6 qubes >/dev/null 2>&1; then
++        nft add rule ip6 qubes custom-forward counter drop
++        nft add rule ip6 qubes custom-input iifname != "lo" counter drop
++    fi
++else
++    iptables -I FORWARD -o eth0 -j DROP
++    iptables -I FORWARD -i eth0 -j DROP
++    ip6tables -I FORWARD -j DROP
++    ip6tables -I INPUT ! -i lo -j DROP
++fi
+ ```
+ Save the file changes again (Escape, then :wq)
+ 
+diff --git a/docs/misc/iaq.adoc b/docs/misc/iaq.adoc
+index b7468aa..ae3fa60 100644
+--- a/docs/misc/iaq.adoc
++++ b/docs/misc/iaq.adoc
+@@ -225,7 +225,7 @@ qvm-features VMNAME linux-stubdom ''
+ gpg --fetch-keys https://keys.qubes-os.org/keys/qubes-developers-keys.asc
+ git clone https://github.com/QubesOS/qubes-builder.git
+ cd qubes-builder
+-git verify-commit HEAD || echo DANGER DANGER HIGH VOLTAGE
++git verify-commit HEAD || { echo "CRITICAL: GPG signature verification failed!" >&2; exit 1; }
+ cp example-configs/qubes-os-r4.0.conf builder.conf
+ variables='DISTS_VM= USE_QUBES_REPO_VERSION=4.0 USE_QUBES_REPO_TESTING=1 INSTALLER_KICKSTART=/tmp/qubes-installer/conf/travis-iso-full.ks'
+ make $variables COMPONENTS='installer-qubes-os builder-rpm' get-sources
+-- 
+2.43.0
+
