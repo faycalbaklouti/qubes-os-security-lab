@@ -1190,7 +1190,7 @@ chmod 1777 /var/cache/setup-dist/status-files
 **Verify:** Re-run `stat -c '%a %U:%G %n' /var/cache/setup-dist/status-files` — expected output: `1777 root:root /var/cache/setup-dist/status-files`. Permanent fix: [`expansion/e1-whonix-priv-browser/setup-wizard-dist.patch`](../patches/verified/expansion/e1-whonix-priv-browser/setup-wizard-dist.patch) (`postinst` + `tmpfiles.d`).
 ---
 
-## 20. Opt-in Qubes ArchLinux TemplateVM shipped `pacman` master secret key — self-check & keyring rotation
+## 20. Opt-in Qubes ArchLinux TemplateVM shipped `pacman` master secret key: self-check & keyring rotation
 
 Official published Qubes community ArchLinux template RPMs (`qubes-template-archlinux-4.3.0-202608190001` in R4.3 `templates-community-testing` and `qubes-template-archlinux-4.2.0-202309141139` in R4.2 `templates-community`) contain the build-time `Pacman Keyring Master Key <pacman@localhost>` secret key on their root disk because `arch-chroot-lite:91` omitted `"$1"` when calling `setup_volatile_secret_key_dir` ([Advisory 53](02-outside-threat-model-worth-fixing/53-HIGH-OPTIN-qubes-archlinux-template-pacman-master-secret-key-builderv2-and-extra-repos.md); verified on the official PGP-signed R4.3 and R4.2 RPMs in an Arch container and booted under plain KVM across reboots and a 335-package `pacman -Syu`, not booted under Qubes). At runtime `/etc/fstab` mounts an empty `ramfs` over `/etc/pacman.d/gnupg/private-keys-v1.d`, which hides the underlying `.key` file from a direct `ls` (and on R4.2 under plain KVM that `ramfs` mount was absent in 8 of 11 boots; using a temporary bind mount of `/` checks the real disk either way).
 
