@@ -22,9 +22,9 @@
 | Round-1 item | Round-2 result | What supports it now |
 |---|---|---|
 | **F1.** Loaded into a running qube, existing connections kept leaving. | **Fixed.** | `sys-dns` file: live for one open UDP socket (`C0`, after-state only) and model before and after. VPN file: model before and after only. |
-| **Side effect (a).** `conntrack -F` also forgot the VPN client's own connection. \| **Gone.** The qube's own connections are kept. \| Model only (the lane's `s23`; my `r23`, `r42`). The live check in the trace could not work (finding N2). |
+| **Side effect (a).** `conntrack -F` also forgot the VPN client's own connection. | **Gone.** The qube's own connections are kept. | Model only (the lane's `s23`; my `r23`, `r42`). The live check in the trace could not work (finding N2). |
 | **Side effect (b).** What happens to an open TCP port-53 connection to the local resolver. | **No harm.** Such connections are kept. | Model only (the lane's `s16`; my `r40`). The live check in the trace could not work (finding N2). |
-| **F2.** An invalid `VPN_IF` loaded nothing at all. \| **Fixed.** \| Model before and after, at qube start and at runtime. Live `D8`: the guard stays loaded and nothing leaks, but an earlier valid table was loaded too (finding N1). |
+| **F2.** An invalid `VPN_IF` loaded nothing at all. | **Fixed.** | Model before and after, at qube start and at runtime. Live `D8`: the guard stays loaded and nothing leaks, but an earlier valid table was loaded too (finding N1). |
 | **F3.** Instructions incomplete. | **Done.** All six points are in `report.md` section 4 and in the workarounds companion. | Text. One parenthesis is inaccurate (finding N6). |
 | **F4.** Lab help not disclosed; lab not at "latest + security-testing". | **Done.** | Trace and script. Exceptions: one read-only command is not echoed (N4); "stock defaults" is not shown (N5). |
 | **F5.** Sentences that said more than was shown. | **Done.** All nine points. | Text against the archived forum posts. One small wording point (N9). |
@@ -64,11 +64,11 @@ The kinds of evidence are kept apart, as the workspace rules require.
 | What I did | What kind of evidence it is | Where |
 |---|---|---|
 | Recounted the re-recorded Trace 45 from the lane's files | Re-reading of a recorded live trace. **No new live run.** | `evidence/01`, `02`, `05`, `08`, `11` |
-| Read `run_live_trace_forum_dns_vpn.sh` line by line for commands that do not reach the trace \| Source reading \| `evidence/11` |
+| Read `run_live_trace_forum_dns_vpn.sh` line by line for commands that do not reach the trace | Source reading | `evidence/11` |
 | Recounted the lane's 270 model phases from its per-run files | Recount of the lane's model | `evidence/04` |
 | Ran both reference files in my own test set-up, with new scenarios written for this round | **Network-namespace model on the lab host. Not Qubes. Not live.** | `evidence/09` to `17`, `runs/` |
 | Replayed the two failed live checks of the trace without Qubes | Model replay of a recorded command sequence | `evidence/16` |
-| Ran the files' two `awk` programs in Debian 13, Debian 12, Fedora 44 and Fedora 41 images \| Unit check of text processing (no network, no rules) \| `evidence/17` |
+| Ran the files' two `awk` programs in Debian 13, Debian 12, Fedora 44 and Fedora 41 images | Unit check of text processing (no network, no rules) | `evidence/17` |
 | Compared the report with the archived forum posts | Source reading | `evidence/07` |
 | Checked that each wording diff applies | `patch --dry-run`, then a byte comparison of the result. This says nothing about behaviour. | Appendix A |
 
@@ -169,12 +169,12 @@ Whether that state is the boot default of `sys-net` is not shown. It is plausibl
 
 | Property of the reference files | Live in Trace 45 | Model |
 |---|---|---|
-| Both files loaded at qube start; then uplink re-attach, resolver stop, `qubes-firewall` restart \| yes (`C1` to `C6`, `D4` to `D7`, `D9`) | yes |
-| `sys-dns` file loaded into a running qube, one open UDP socket \| yes (`C0`; with the Round-2 file only) | yes, before and after |
+| Both files loaded at qube start; then uplink re-attach, resolver stop, `qubes-firewall` restart | yes (`C1` to `C6`, `D4` to `D7`, `D9`) | yes |
+| `sys-dns` file loaded into a running qube, one open UDP socket | yes (`C0`; with the Round-2 file only) | yes, before and after |
 | VPN file loaded into a running qube with open connections | no | yes, before and after |
 | The qube's own connections are kept (side effect a) | no | yes |
 | Locally answered TCP port-53 connections are kept (side effect b) | no | yes |
-| Invalid `VPN_IF` at qube start \| no (`D8` is a runtime change with an earlier table, N1) | yes, before and after |
+| Invalid `VPN_IF` at qube start | no (`D8` is a runtime change with an earlier table, N1) | yes, before and after |
 
 **Change.** Appendix A: B4, B5, B17 to B21.
 
@@ -257,10 +257,10 @@ All rows as expected in six variants: IPv6 on (26 connections), IPv6 off (20), `
 
 | Scenario | Round-1 file | Round-2 file |
 |---|---|---|
-| Qube **starts** with `VPN_IF='invalid_iface_name_too_long'`, tunnel down (`r30`) \| nothing loaded, **27 leaked packets** \| guard loaded, **0**; IPv6 on: **0**; with `bash`: **0** |
+| Qube **starts** with `VPN_IF='invalid_iface_name_too_long'`, tunnel down (`r30`) | nothing loaded, **27 leaked packets** | guard loaded, **0**; IPv6 on: **0**; with `bash`: **0** |
 | Starts with a 16-character name, an empty value, `*`, or a name with a quote in it | quote: **27** | **0** in all four |
 | Then the user corrects `VPN_IF` and restarts `qubes-firewall`; tunnel up, then down | | guard gone, traffic flows inside the tunnel only, **0** and **0** |
-| File with the invalid name loaded into a **running**, leaking qube by a `qubes-firewall` restart, IPv6 on (`r21`) \| **148**, then **364**; still **148** after `conntrack -F` | **0**, **0**, **0** |
+| File with the invalid name loaded into a **running**, leaking qube by a `qubes-firewall` restart, IPv6 on (`r21`) | **148**, then **364**; still **148** after `conntrack -F` | **0**, **0**, **0** |
 | Same, started by hand, IPv6 off | not run | **0**, **0**, **0** |
 | The `D8` sequence (finding N1, `r50`) | 0, and 27 once the earlier table is gone | 0 and 0 |
 
@@ -303,23 +303,23 @@ Scripts: `work/check_cast_r2.py`, `work/check_phases_r2.py`, `work/check_excerpt
 
 | Check | Result |
 |---|---|
-| `.cast` is valid asciinema v2 \| PASS. Header `version: 2`, 140x44, start time 2026-12-09 08:05:04 UTC. 1,606 events, all well-formed `[time, "o", text]`, times never go backwards, last event at 1,437.50 s. |
-| `.cast` and `.txt` are the same stream \| PASS. Joining all event texts and turning CRLF into LF gives the `.txt` byte for byte (plus the one empty first line the recorder adds). 117,278 and 157,018 bytes, as the report says. The three copies of the `.txt` (top level, `live/`, `logs/record_trace_45.stdout.log`) are identical. |
+| `.cast` is valid asciinema v2 | PASS. Header `version: 2`, 140x44, start time 2026-12-09 08:05:04 UTC. 1,606 events, all well-formed `[time, "o", text]`, times never go backwards, last event at 1,437.50 s. |
+| `.cast` and `.txt` are the same stream | PASS. Joining all event texts and turning CRLF into LF gives the `.txt` byte for byte (plus the one empty first line the recorder adds). 117,278 and 157,018 bytes, as the report says. The three copies of the `.txt` (top level, `live/`, `logs/record_trace_45.stdout.log`) are identical. |
 | What a player shows | PASS. The stream contains no control characters other than CR and LF, so the lines a player prints are the lines of the `.txt` (1,606 lines; checked with my own small terminal model, `asciinema` itself is not installed on the lab host). Some lines are up to 987 characters long and wrap in a 140-column player. |
 | Timing is plausible | PASS. All 33 `tcpdump` packet lines carry a `sys-net` clock time that is 0 to 17 s before the moment the recorder printed them. The run ID in the trace equals the header's start time. |
-| 24 phases `A0` to `D9`, packet counts \| PASS, 230 of 230 checks. For each phase I recounted the printed packet lines and compared them with `leaked_marked_probes`, with the summary block at the end of the trace, with `live/*.summary.tsv`, with the table in `report.md` section 3.1 and with the table in `SUMMARY.md` section 2. Marked probes / outbound packets: `A0` 4/9, `A1` 4/9, `A2` 4/9, `A3` 4/9, `A4` 0/0, `A5` 4/9, `B1` 1/1, `B2` 4/9, `C0` to `C6` 0/0, `D1` 0/4, `D2` 4/9, `D3` to `D9` 0/0. Every printed packet is outbound from the `sys-net` uplink address and carries the marker of its own phase. |
-| `D1` "4 (bg)" \| PASS. The four packets are now printed in the trace: two queries for `yum.qubes-os.org` and two for a mirror name, none with a probe marker. |
+| 24 phases `A0` to `D9`, packet counts | PASS, 230 of 230 checks. For each phase I recounted the printed packet lines and compared them with `leaked_marked_probes`, with the summary block at the end of the trace, with `live/*.summary.tsv`, with the table in `report.md` section 3.1 and with the table in `SUMMARY.md` section 2. Marked probes / outbound packets: `A0` 4/9, `A1` 4/9, `A2` 4/9, `A3` 4/9, `A4` 0/0, `A5` 4/9, `B1` 1/1, `B2` 4/9, `C0` to `C6` 0/0, `D1` 0/4, `D2` 4/9, `D3` to `D9` 0/0. Every printed packet is outbound from the `sys-net` uplink address and carries the marker of its own phase. |
+| `D1` "4 (bg)" | PASS. The four packets are now printed in the trace: two queries for `yum.qubes-os.org` and two for a mirror name, none with a probe marker. |
 | Summary labels | PASS. Each summary row now has the expected label that the script passes in **and** an observed label computed from the counts; 24 of 24 agree. |
 | Numbers quoted in the text | PASS. "3/3 probes, 8 packets" (`A1` to `A3`, `B2`): 9 outbound packets, of which exactly one goes to `8.8.8.8`. `D2`: 3 DNS queries (8 packets) and 1 ping. `B1`: 1 packet, to `8.8.8.8`. The 8 is arithmetic from the trace; the capture files were deleted at cleanup. |
 | Excerpts in `report.md` section 3.2 | PASS. All 152 lines in the five blocks are lines of the trace, in the same order. |
 | Hash chain | PASS. The 7 `sha256=` values of the `# push` lines equal the files in `live/payload-20261209T080504Z/` and the hash computed inside the qube. Both pushed reference files are byte-identical to `reference/`. The guide scripts and the resolver stand-in are the Round-1 files, unchanged. |
 | Lab help is shown in the trace | PASS with the exceptions of finding N4. 37 `ethtool -K` command lines and 12 client `netvm` re-attach lines are in the trace. `vm_quiet`: 0. `conntrack -F`: only in sentences that say it is not used. Lab directory paths: 0. The `[lab-stand-in]` and `[lab-removed]` lines of the pushed guide scripts are printed (7 lines). |
-| `sys-net` restored \| PASS for "the values recorded before the run" (finding N5). The four `ethtool -k` lines printed before the run equal the four printed after cleanup. `sys-firewall`'s interface is never touched. |
+| `sys-net` restored | PASS for "the values recorded before the run" (finding N5). The four `ethtool -k` lines printed before the run equal the four printed after cleanup. `sys-firewall`'s interface is never touched. |
 | Loading at a real qube start | PASS. `qvm-shutdown --wait --force --timeout 120 t45-sys-dns; qvm-start t45-sys-dns` at trace line 724, then `inet sysdns-failclosed` and the `custom-input` rule are listed before `C1`. The same for `t45-sys-vpn` at line 1272: `inet vpn-failclosed` is listed before `D4`. Between the start and the listing there is no command that could load a file. |
 | `C0`, the live `F1` phase | PASS as an after-state, see below. |
 | `D8`, the live `F2` phase | The counts are right. What it proves is less than stated: finding N1. |
 | The two side-effect checks | Did not work as tests: finding N2. |
-| `dom0` package versions \| PASS. All 25 version strings quoted in the four documents are in the trace. The trace shows `xen-hypervisor-4.19.6-6` and `qubes-gui-daemon-4.3.18`; the documents say that the QSB-126/127/128 packages (Xen `4.19.6-7`, GUI `4.3.20`) are not installed, that no repository query was recorded, and that the trace must not be called "latest + security-testing". No document claims the opposite. |
+| `dom0` package versions | PASS. All 25 version strings quoted in the four documents are in the trace. The trace shows `xen-hypervisor-4.19.6-6` and `qubes-gui-daemon-4.3.18`; the documents say that the QSB-126/127/128 packages (Xen `4.19.6-7`, GUI `4.3.20`) are not installed, that no repository query was recorded, and that the trace must not be called "latest + security-testing". No document claims the opposite. |
 | Cleanup | PASS. `remaining_t45=0`; the list of 20 qubes printed after cleanup equals the list printed at the start; `sys-firewall` `netvm` is `sys-net` before and after. |
 | Secrets and lab identifiers | PASS, 0 hits in all 4,399 files of the lane. I ran the tracker's `secret_scan.py` patterns (imported, not copied) and searched for this host's public and private address, instance ID, image ID, MAC, network IDs, owner ID, host names and machine ID, read at run time so that they appear in no file of mine. In the files that would be published there is no UUID, no MAC address, no EC2 identifier, no home path and no e-mail address. |
 
@@ -342,22 +342,22 @@ How I checked: the four documents against the trace, against the archived forum 
 |---|---|---|
 | #13749 is MEDIUM, not HIGH | `report.md` row 1; `SUMMARY.md`; advisory header, table and "highest rating" line | PASS. The only remaining "HIGH" next to #13749 is the sentence that it was HIGH in the first pass. |
 | #3354 is MEDIUM | `report.md` row 3; `SUMMARY.md`; advisory | PASS |
-| "3/3 probes, 8 packets" | `report.md` rows 1 and 2; `SUMMARY.md`; advisory (three places) \| PASS. The fourth probe (straight to `8.8.8.8`) is described as never covered by the first post. |
+| "3/3 probes, 8 packets" | `report.md` rows 1 and 2; `SUMMARY.md`; advisory (three places) | PASS. The fourth probe (straight to `8.8.8.8`) is described as never covered by the first post. |
 | The thread has known since December 2023 | same places | PASS. Archive: posts #44 to #52 are all from 18 December 2023, #65 is from 20 December, #75 from 21 December; the first post is a wiki post last changed on 2023-09-07. |
-| Post #119: reach and the `sys-net` restart \| `report.md` row 2 \| PASS. `reads: 34` is in the archive; the `sys-net` restart is marked as model only. |
+| Post #119: reach and the `sys-net` restart | `report.md` row 2 | PASS. `reads: 34` is in the archive; the `sys-net` restart is marked as model only. |
 | #21172 on Debian: "not rated" | `report.md` row 5; `SUMMARY.md`; advisory | PASS. One wording point (N9). |
-| #23804: MEDIUM to LOW, written as a downgrade | `report.md` row 7; `SUMMARY.md`; advisory row \| PASS, with the reason (the `rc.local` patch is about DNS handover and was not run). |
-| Post #21 and the `rc.local` start-up window \| `report.md` row 13; `SUMMARY.md`; advisory | PASS. The numbers are from my Round-1 runs (N8). |
+| #23804: MEDIUM to LOW, written as a downgrade | `report.md` row 7; `SUMMARY.md`; advisory row | PASS, with the reason (the `rc.local` patch is about DNS handover and was not run). |
+| Post #21 and the `rc.local` start-up window | `report.md` row 13; `SUMMARY.md`; advisory | PASS. The numbers are from my Round-1 runs (N8). |
 | Post #17 wording; #3354 quotes; #4244 post #5; #25107 without "uplink re-attach" | `report.md` rows 3, 4, 6, 8 | PASS, checked against the archive. |
-| `qvm-shutdown --wait` before `qvm-firewall … reset`; restart steps \| `report.md` section 4; workarounds companion A.2 and B.1 | PASS |
-| `nft list table` check commands \| `report.md` section 4; workarounds companion A.3 and B.3 | PASS. One parenthesis is inaccurate (N6). |
+| `qvm-shutdown --wait` before `qvm-firewall … reset`; restart steps | `report.md` section 4; workarounds companion A.2 and B.1 | PASS |
+| `nft list table` check commands | `report.md` section 4; workarounds companion A.3 and B.3 | PASS. One parenthesis is inaccurate (N6). |
 | `VPN_IF` is the name `ip link` shows, at most 15 characters | both | PASS |
 | A firewall qube between `sys-dns` and the app qubes | both | PASS |
 | How the two kill switches relate; test with section 8, step 1 | workarounds companion, header and B.3 | PASS |
-| Tracker header: 18 guides, views, rating line, "how proven" | `advisories/02-HIGH-…` \| PASS. I added the 18 view counts again: 243,101. With the five source-only topics: 285,557. Six counts read again from the forum at 10:06 UTC differ by 0 to 4 views from the lane's list (`evidence/21`). |
+| Tracker header: 18 guides, views, rating line, "how proven" | `advisories/02-HIGH-…` | PASS. I added the 18 view counts again: 243,101. With the five source-only topics: 285,557. Six counts read again from the forum at 10:06 UTC differ by 0 to 4 views from the lane's list (`evidence/21`). |
 | `sha256sum -c SHA256SUMS.txt` | lane root | PASS, 28 of 28 OK. The list has to be made again after the wording changes. |
 | No secrets, no lab addresses, no VM UUIDs | all 4,399 files | PASS (section 5) |
-| The lane's model numbers | `logs/netns-all-phases.tsv` \| PASS. 270 rows in 52 runs; every row equals the per-run file; 127 of 127 `noleak` phases with the Round-2 files show 0 packets; the 2 FAIL rows are the Round-1 VPN file with the invalid `VPN_IF`. |
+| The lane's model numbers | `logs/netns-all-phases.tsv` | PASS. 270 rows in 52 runs; every row equals the per-run file; 127 of 127 `noleak` phases with the Round-2 files show 0 packets; the 2 FAIL rows are the Round-1 VPN file with the invalid `VPN_IF`. |
 
 The severity ratings need no change. Both findings stay community-guide issues in folder 03; neither is a Qubes bug. `MEDIUM` for #13749 and `MEDIUM` for #3354 are what the live phases `A1` to `A3`, `B2` and `D2` support, for the reasons given in Round 1.
 
@@ -385,16 +385,16 @@ One slip of my own, corrected: the first version of my replay script `r60` did n
 |---|---|
 | `review.md` | this document |
 | `evidence/01`, `02`, `05`, `08`, `11` | Trace 45: cast, phase recount, excerpts, package versions, hash chain and the live script's dom0 calls |
-| `evidence/03`, `04`, `06`, `07`, `21` \| the lane's own files: `SHA256SUMS.txt`, model recount, secret scan, forum archive facts, six view counts read again |
+| `evidence/03`, `04`, `06`, `07`, `21` | the lane's own files: `SHA256SUMS.txt`, model recount, secret scan, forum archive facts, six view counts read again |
 | `evidence/09-netns-results.tsv`, `09-netns-results.summary.txt`, `10-tested-bytes.txt` | every measured phase of my 71 scenario runs; installed copies against the files under test |
-| `evidence/12` to `15` \| per-connection tables (`r40`, `r42`), the qube's own connections (`r23`), eviction time (`r41`), invalid `VPN_IF` and `VPN_DNS` (`r30`, `r31`, `r50`) |
-| `evidence/16`, `17`, `18` \| replays of the two live checks (`r60`, `r61`); address text and `awk` (`r43`, `r44`); rule text unchanged since Round 1 |
+| `evidence/12` to `15` | per-connection tables (`r40`, `r42`), the qube's own connections (`r23`), eviction time (`r41`), invalid `VPN_IF` and `VPN_DNS` (`r30`, `r31`, `r50`) |
+| `evidence/16`, `17`, `18` | replays of the two live checks (`r60`, `r61`); address text and `awk` (`r43`, `r44`); rule text unchanged since Round 1 |
 | `evidence/19`, `20`, `22` | the hash check of the lane at the end; a scan of my own output for secrets and host identifiers; the check that the wording diffs apply |
 | `evidence/proposed-*.diff` | the four wording diffs (Appendix A) |
 | `evidence/optional-50-vpn-fail-closed-one-delete-per-source.diff` | the optional file change of finding N3 |
-| `tests/` \| my test set-up: `lib.sh`, scenarios `r*.sh`, helpers; `dropins-r1orig/` (the lane's Round-1 files), `dropins-fable/` (my Round-1 proposal), `dropins-r2/` (the files under review), `dropins-r2opt/` (with the optional change) |
+| `tests/` | my test set-up: `lib.sh`, scenarios `r*.sh`, helpers; `dropins-r1orig/` (the lane's Round-1 files), `dropins-fable/` (my Round-1 proposal), `dropins-r2/` (the files under review), `dropins-r2opt/` (with the optional change) |
 | `runs/` | captures, rule dumps and logs of every run |
-| `upstream-v4.3.48/` \| the upstream files used, with hashes (`SOURCE.txt`) |
+| `upstream-v4.3.48/` | the upstream files used, with hashes (`SOURCE.txt`) |
 | `snapshot/`, `lane-sha256-at-start.txt` | the copy of the lane that was reviewed, and its hashes |
 | `work/` | checker scripts and the generator of the wording diffs |
 

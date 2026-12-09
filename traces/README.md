@@ -97,7 +97,7 @@ Path of the traffic: `personal` -> `sys-firewall` -> `sys-net`. The address `10.
 Things to know:
 
 - `PING: BLOCKED` at line 17 means the ping got no reply. The requests themselves did leave `sys-net` (lines 27–28).
-- The step at lines 92–108 is labelled with forum guide #21172. The trace does not record the script that was run, so it is not proof about that guide. See [the guide audit](../advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md#a-note-on-the-live-capture).
+- The step at lines 92–108 is labelled with forum guide #21172. The trace does not record the script that was run, so it is not proof about that guide. See [the guide audit](../advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md).
 - Section headings inside the trace use short labels from the first audit pass. `F1` is the firewall stop and restart leak, `F2` the failed user script, `F7` the established-connection fast path, `F9` the IPv6 rule file, and `M1` the memory manager.
 
 What it supports: [firewall advisory](../advisories/02-outside-threat-model-worth-fixing/05-LOW-qubes-firewall-stop-and-restart-ip-leak.md), [dom0 denial-of-service advisory](../advisories/02-outside-threat-model-worth-fixing/06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md), and the test steps in [WORKAROUNDS.md](../advisories/WORKAROUNDS.md).
