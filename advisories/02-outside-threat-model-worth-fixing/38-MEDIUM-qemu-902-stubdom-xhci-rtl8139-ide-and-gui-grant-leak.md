@@ -31,3 +31,14 @@ No end-to-end guest -> stubdomain -> host exploit chain was demonstrated here, s
 ```bash
 rpm -q xen-hvm-stubdom-linux xen-hvm-stubdom-linux-full
 ```
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Tier-2 `<qube>-dm` → Xen/`dom0`: **Absent (`PC_CONTROLLED = 0`)** by PV stubdomain isolation; Tier-1 inside `<qube>-dm`: Class A1 (`SIGFPE`/`SIGABRT`/read-only) & Class C (`0` unassisted `PC` control; `PC_CONTROLLED = 0` across `104/104` runs & ASan `qemu-system-i386 -qtest` post-fix)
+- **What the proof shows:** In plain English: every HVM qube's QEMU runs inside its own unprivileged stubdomain (`<qube>-dm`), so none of these QEMU device bugs can control Xen's or `dom0`'s instruction pointer, and with the verified patches applied they cannot corrupt callbacks inside `<qube>-dm` either. Source and `objdump -d` verification of `qemu-system-i386` (with Full RELRO + PIE + NX + CET verified in [Proof 17a](../../verification/pc-control-proofs/proofs/lane-17-obscure-m1-m3-m4a-m7-userspace-abi.md)) confirm `piix3-ide` `nsector=0` faults on `idiv` (`SIGFPE`), `bm->dma_cb` is only ever assigned fixed `.text` symbols `{NULL, &ide_dma_cb, &ide_atapi_cmd_read_dma_cb}` (never guest bytes), `ehci` aborts via `g_assert_not_reached()`, and `rtl8139` is read-only (`PC_CONTROLLED = 0`). Unassisted heap/UAF cases (`std VGA`, `lsi53c895a` [unplugged at boot by Linux HVMs], `xhci`, `dirty_bitmap`, `mapcache`) yield `PC_CONTROLLED = 0` (reaching a dummy callback only when a unit harness artificially poisons `IRQState`/`QEMUTimer` inside `<qube>-dm`). Post-fix (`11326a..e`, `s2`, `p3-qemu-902` Round 2 + live `qemu-system-i386 -qtest`), `104/104` C runs and `-qtest` exit `0` with `canary_hits = 0, PC_CONTROLLED = 0`.
+- **Proof artifacts & recorded trace:** [`lane-06-11326-qemu-s2-p3.md`](../../verification/pc-control-proofs/proofs/lane-06-11326-qemu-s2-p3.md) (JSON verdict: [`lane-06-11326-qemu-s2-p3.json`](../../verification/pc-control-proofs/verdicts/lane-06-11326-qemu-s2-p3.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-06-11326-qemu-s2-p3/tests/run_test.py
+  ```
+

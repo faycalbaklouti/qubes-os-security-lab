@@ -95,3 +95,14 @@ Earlier [2 December Ubuntu GCC 13 build attempts](../../verification/maintainer-
   ```
 
   Expected for both `TEST_PROP=c:1` and `TEST_PROP=c:1,2,3,0x10`: PRE exits nonzero with ASan `heap-buffer-overflow WRITE of size 8`, and POST exits `0` with no sanitizer finding. The script extracts the function from upstream source and the **actual patch**; it will refuse to pass if the patch does not fix the parser. This is not a live setuid-root exploit or a full daemon rebuild.
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Class A1 / B / C (`0` cross-boundary `PC` control pre-fix under Fedora `-fstack-protector-strong -fcf-protection=full`; `PC_CONTROLLED = 0` across all cases post-fix)
+- **What the proof shows:** In plain English: none of these GUI-agent, audio, or notification bugs gives cross-qube `PC` control on Qubes OS 4.3.2, and all memory defects are closed post-fix. Specifically: `#11330a` (`qubes-guid -p`) is a local CLI flag only (`Class B`, `0` guest reachability); `#11330b` cross-boundary `handle_clipboard_data(0xFFFFFFFF)` faults on an unmapped `+4 GiB` data store in `.text` (`PC_CONTROLLED = 0`), and `handle_window_flags` writes at most one X11 `Atom` integer into 16-byte stack alignment padding 8 bytes *below* `%fs:0x28` (`PC_CONTROLLED = 0`), while intra-qube `09-LOW` (`act_fmt == 8`) is intercepted before `leave`/`ret` (including two-frame `RBP`-pivot attempts, [Proof 17a](../../verification/pc-control-proofs/proofs/lane-17-obscure-m1-m3-m4a-m7-userspace-abi.md) `M1`) by Fedora's `-fstack-protector-strong` `__stack_chk_fail` (`SIGABRT`, `PC_CONTROLLED = 0`); `#11330c` (`pacat-simple-vchan`) hits deterministic `pa_assert` `SIGABRT`; `qubes-notification-proxy` uses `#![forbid(unsafe_code)]` Rust unwind; and `pipewire-qubes` `qdb_watch_source` unload UAF is local intra-qube teardown only (`Class B`). Post-fix (`-DFIX_APPLIED`), all subtests exit `0` (even under `-fno-stack-protector`) with `PC_CONTROLLED = 0`.
+- **Proof artifacts & recorded trace:** [`lane-10-11330-gui-agent-pacat-pw.md`](../../verification/pc-control-proofs/proofs/lane-10-11330-gui-agent-pacat-pw.md) (JSON verdict: [`lane-10-11330-gui-agent-pacat-pw.json`](../../verification/pc-control-proofs/verdicts/lane-10-11330-gui-agent-pacat-pw.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-10-11330-gui-agent-pacat-pw/tests/run_test.py
+  ```
+

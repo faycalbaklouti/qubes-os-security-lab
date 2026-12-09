@@ -1,0 +1,169 @@
+{
+  "lane": "lane-01-11315-blkback",
+  "lane_id": "lane-01",
+  "upstream_issue": "#11315",
+  "finding_id": "H10-01",
+  "title": "Guest-triggerable dom0 kernel use-after-free in xen-blkback and events_base.c",
+  "advisory": "/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/01-HIGH-dom0-kernel-xen-blkback-uaf.md",
+  "verified_patch": "/srv/qubes-lab/tracker/patches/verified/linux-kernel/11315-linux-xen-blkback-events-uaf.patch",
+  "verified_patch_sha256": "d36dd19f22d0c994218f3ad7c53eab06a37c6485e56fe449df8057a3ea0a84e1",
+  "cross_boundary_surface": "Compromised PVH/HVM Linux guest -> dom0 Linux kernel (XenStore device/vbd/<vdev>/state -> XenbusStateUnknown with in-flight VBD I/O + interdomain event channels)",
+  "pc_control_class": "Class C",
+  "verdict": "CLASS_C_NO_DIRECT_POST_FREE_PC_CONTROL",
+  "direct_pc_control_pre_fix": false,
+  "direct_pc_control_post_fix": false,
+  "pc_controlled_pre_fix": 0,
+  "pc_controlled_post_fix": 0,
+  "canary_hits_pre_fix": 0,
+  "canary_hits_post_fix": 0,
+  "pc_in_rx_text_pre_fix": 1,
+  "pc_in_rx_text_post_fix": 1,
+  "indirect_calls_loading_from_xendev_post_free": 0,
+  "indirect_jmps_loading_from_xendev_post_free": 0,
+  "slab_reclaim_chain_demonstrated": false,
+  "live_dom0_reclaims_observed": 0,
+  "honest_scope_summary": "Class C: Direct post-free PC/RIP control from struct xenbus_device is not observed on the tested paths and binaries (0 dynamic indirect calls/jmps on every post-free reachable path in events_base.o and xen-blkback.ko; dev->release at +816 runs before kfree(), and post-free operations on xendev are strictly bounded 4-byte atomic counter writes at +960 event_channels and +964 events). Theoretical multi-step kmalloc-1k cross-object slab-reclaim chains were never demonstrated (RECLAIMS_OF_FREED_ADDRESS=0 live in Trace 17, 1/16 per-boot bucket isolation via CONFIG_RANDOM_KMALLOC_CACHES=y with RANDOM_KMALLOC_CACHES_NR=15, blind SLUB timing with no kernel read oracle). Post-fix patch 11315 pins struct device across events_base.c and xen-blkback, eliminating the post-free dereferences (PC_CONTROLLED=0 in the verified models and booted Trace 34).",
+  "object_geometry": {
+    "struct_name": "struct xenbus_device",
+    "sizeof_bytes": 984,
+    "kmalloc_cache": "kmalloc-1k",
+    "slot_size_bytes": 1024,
+    "offsets": {
+      "otherend_watch_will_handle": 56,
+      "otherend_watch_callback": 64,
+      "dev": 80,
+      "dev_kref": 136,
+      "dev_driver_data": 200,
+      "dev_release": 816,
+      "state": 864,
+      "event_channels": 960,
+      "events": 964,
+      "spurious_events": 968,
+      "jiffies_eoi_delayed": 972,
+      "spurious_threshold": 976
+    }
+  },
+  "static_elf_cfg_proof": {
+    "events_base_o": {
+      "binary": "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/events_base.o",
+      "functions": {
+        "__unbind_from_irq": {
+          "insns": 166,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0,
+          "xendev_access": "lock decl 0x3c0(%rax) -> atomic_dec(&dev->event_channels) at +960"
+        },
+        "handle_irq_for_port": {
+          "insns": 82,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0,
+          "xendev_access": "lock incl 0x3c4(%rax) -> atomic_inc(&dev->events) at +964"
+        },
+        "delayed_free_irq": {
+          "insns": 75,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0,
+          "xendev_access": "post-fix only: put_device(&info->u.interdomain->dev) at +0x50 while pinned"
+        },
+        "xen_irq_info_evtchn_setup": {
+          "insns": 52,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0,
+          "xendev_access": "pre-teardown setup/rebind: get_device/put_device (+0x50) and atomic_inc/dec (+0x3c0)"
+        },
+        "xen_irq_lateeoi_locked.part.0": {
+          "insns": 125,
+          "dyn_indirect_calls": 1,
+          "dyn_indirect_jmps": 0,
+          "reachable_post_free": false,
+          "note": "Unreachable post-free because xen_blkif_disconnect calls kthread_stop(ring->xenblkd) synchronously before returning -EBUSY and before kfree(xendev) (confirmed live: POST_FREE_LATEEOI_ACKS_ON_TARGET_IRQS=0). Its single indirect call at 0x157a loads global evtchn_ops->unmask (R_X86_64_PC32 evtchn_ops-0x4, mov 0x48(%rax),%rax), never xendev."
+        }
+      }
+    },
+    "xen_blkback_ko": {
+      "binary": "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/xen-blkback.ko",
+      "functions": {
+        "xen_blkif_disconnect": {
+          "insns": 156,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "xen_blkbk_remove": {
+          "insns": 65,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "xen_blkif_deferred_free": {
+          "insns": 36,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0,
+          "note": "static xen_blkif_free is inlined here"
+        },
+        "frontend_changed": {
+          "insns": 97,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "xen_blkbk_probe": {
+          "insns": 152,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        }
+      }
+    },
+    "standalone_harness_o": {
+      "functions_checked": 9,
+      "pre_fix_dyn_indirect_calls": 0,
+      "pre_fix_dyn_indirect_jmps": 0,
+      "post_fix_dyn_indirect_calls": 0,
+      "post_fix_dyn_indirect_jmps": 0,
+      "positive_control_put_device_indirect_calls": 1
+    }
+  },
+  "dynamic_execution_proof": {
+    "compilers_verified": [
+      "gcc",
+      "clang"
+    ],
+    "pc_guard_pre_fix_canary_fn_1024B": {
+      "exit_status": 0,
+      "pc_in_rx_text": 1,
+      "indirect_branch_fault": 0,
+      "canary_hits": 0,
+      "pc_controlled": 0,
+      "delta_offset_960": -2,
+      "delta_offset_964": 2,
+      "other_bytes_modified_in_1024B": 0
+    },
+    "pc_guard_pre_fix_sentinel_1024B": {
+      "exit_status": 0,
+      "pc_in_rx_text": 1,
+      "indirect_branch_fault": 0,
+      "canary_hits": 0,
+      "pc_controlled": 0,
+      "delta_offset_960": -2,
+      "delta_offset_964": 2,
+      "other_bytes_modified_in_1024B": 0
+    },
+    "pc_guard_post_fix_1024B": {
+      "exit_status": 0,
+      "pc_in_rx_text": 1,
+      "indirect_branch_fault": 0,
+      "canary_hits": 0,
+      "pc_controlled": 0,
+      "post_free_writes": 0,
+      "kref_balanced_to_zero": true
+    },
+    "asan_ubsan": {
+      "pre_fix_unbind_exit_code": 1,
+      "pre_fix_unbind_uaf_offset": 960,
+      "pre_fix_irq_exit_code": 1,
+      "pre_fix_irq_uaf_offset": 964,
+      "post_fix_exit_code": 0,
+      "post_fix_uafs": 0,
+      "post_fix_lsan_leaks": 0
+    }
+  },
+  "status": "PASS",
+  "timestamp_utc": "2026-12-09T11:55:00Z"
+}

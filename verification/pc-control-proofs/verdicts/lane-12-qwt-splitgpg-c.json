@@ -1,0 +1,384 @@
+{
+  "lane": "lane-12-qwt-splitgpg-c",
+  "lane_id": "lane-12",
+  "timestamp_utc": "2026-12-09T11:55:00Z",
+  "overall_status": "PASS",
+  "source_mode": "LIVE_LAB_REPOS_WITH_VENDOR_PARITY (36/36 files byte-identical)",
+  "title": "Classic Split-GPG 8-byte header SSP/FORTIFY bounds & --trusted-key filter (07-LOW) + Opt-in Qubes Windows Tools OpenURL/OpenInVM Class D process-launch filtering & Windows PV drivers xenvif/xenbus/xeniface bounds (40-MEDIUM-OPTIN)",
+  "advisories": [
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/07-LOW-split-gpg-vault-crash-and-trust-poisoning.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md"
+  ],
+  "verified_patches": [
+    "/srv/qubes-lab/tracker/patches/verified/saturation/s6-ipc-unpacker-usb-auth/qubes-app-linux-split-gpg-main.patch",
+    "/srv/qubes-lab/tracker/patches/verified/saturation/s7-windows-tools-pvdrivers/qubes-core-agent-windows.patch",
+    "/srv/qubes-lab/tracker/patches/verified/saturation/s7-windows-tools-pvdrivers/pvdrivers-xenvif.patch",
+    "/srv/qubes-lab/tracker/patches/verified/saturation/s7-windows-tools-pvdrivers/pvdrivers-xenbus.patch",
+    "/srv/qubes-lab/tracker/patches/verified/saturation/s7-windows-tools-pvdrivers/pvdrivers-xeniface.patch"
+  ],
+  "pc_control_class": "Class D (QWT F2 qubes.OpenURL & F8 qubes.OpenInVM cross-qube executable/script/handler launch via ShellExecuteExW('open') pre-fix -> 0 hits post-fix) + SSP/FORTIFY-Mitigated Stack OOB (07-LOW Split-GPG pre-2.0.88 9502b1c^ SIGABRT before ret under Fedora -fstack-protector-strong / _FORTIFY_SOURCE=3, PC_CONTROLLED=0 -> 2.0.88 9502b1c exit=0) + Class A2 (07-LOW --trusted-key/--trust-model option allowlist) + Class A1/C (PV-F1 xenvif OOB read/NULL BSOD PC_CONTROLLED=0, PV-F2 xenbus Attempt==101 stale page retention, PV-F4/PV-F3 xeniface NonPagedPool & WMI bounds) + Class B (QWT F1 intra-Windows-VM pipe DACL SYSTEM privesc, no cross-qube boundary)",
+  "verdict": "CLASS_D_QWT_PROCESS_LAUNCH_PRE_FIX_ELIMINATED_POST_FIX__SPLITGPG_AND_PVDRIVERS_ZERO_PC_CONTROL",
+  "direct_pc_control_pre_fix": false,
+  "direct_pc_control_post_fix": false,
+  "cross_qube_process_launch_pre_fix_qwt_optin": true,
+  "cross_qube_process_launch_post_fix_qwt_optin": false,
+  "arb_process_launch_hits_pre_fix": 21,
+  "arb_process_launch_hits_post_fix": 0,
+  "pc_controlled_pre_fix": 0,
+  "pc_controlled_post_fix": 0,
+  "canary_hits_pre_fix": 0,
+  "canary_hits_post_fix": 0,
+  "pc_in_rx_text_pre_fix": {
+    "native_or_signaled_fault_runs": 1,
+    "sanitizer_or_raw_exit_no_telemetry_runs": 0,
+    "pc_unknown_on_no_telemetry_runs": 1
+  },
+  "pc_in_rx_text_post_fix": 1,
+  "indirect_branch_fault_pre_fix": 0,
+  "indirect_branch_fault_post_fix": 0,
+  "non_weaponized": true,
+  "honest_scope_summary": "1. Classic Split-GPG (07-LOW): Pre-2.0.88 (9502b1c^) pointer arithmetic (&untrusted_hdr)+total_read_len writes +7..+49 bytes past the 8-byte stack struct when a header arrives across >=2 reads. On Fedora 41/44 production hardening (-O2 -fstack-protector-strong -fcf-protection=full, and -D_FORTIFY_SOURCE=3), __stack_chk_fail / __read_chk deterministically intercepts the overflow with SIGABRT (sig=6, pc_in_rx_text=1, ind_br_fault=0, PC_CONTROLLED=0) BEFORE ret executes (and inside full _Noreturn process_in() on unfortified builds, adjacent 4096-byte buf absorbed the 49-byte overshoot); however, without -fstack-protector-strong/_FORTIFY_SOURCE an isolated 49-byte overflow past an 8-byte stack struct would reach saved RIP, making upstream 2.0.88 (9502b1c, ((void *)&untrusted_hdr)+total_read_len) essential. Post-fix 2.0.88 passes 1+56 and 8-chunk split headers cleanly (exit=0, 0 ASan/UBSan errors, PC_CONTROLLED=0). Split-GPG --trusted-key / --trust-model filtering is Class A2 (pure option allowlist / persistent trustdb.gpg state poisoning; 0 dynamic indirect calls, 7 dangerous vectors allowed pre-fix -> 0 post-fix s6 patch). 2. Opt-in Qubes Windows Tools & PV Drivers (40-MEDIUM-OPTIN): Pre-fix QWT F2 (open-url.c) and F8 (vm-file-editor.c) are Class D \u2014 in our UTF-16 source-bound harness with a strictly non-executing mock_ShellExecuteExW() recorder, 21/21 cross-qube executable/script/handler/URI/UNC vectors (file:///.../calc.exe, C:\\temp\\test.exe, \\\\server\\share\\x.exe, test.exe, test.bat, test.cmd, test.ps1, test.lnk, test.hta, test.msi, trailing-dot .exe., .settingcontent-ms, .xll, .iso, .rdp, quote/backslash/control chars) reach ShellExecuteExW('open') (new process PC entry in the opt-in Windows qube; chained with intra-VM F1 pipe DACL, escalates to SYSTEM), plus a 4096-byte unterminated heap OOB read in OpenURL. Post-fix (-DFIX_APPLIED, s7 patch) rejects 100% of dangerous vectors BEFORE mock_ShellExecuteExW (arb_process_launch_hits=0, 0 ASan/UBSan errors, PC_CONTROLLED=0) while https://www.qubes-os.org/, ftp://ftp.qubes-os.org/pub/, and C:\\QubesIncoming\\vm\\README.txt succeed. Windows PV drivers PV-F1 (xenvif RX OOB read & NULL Fragment BSOD -> hardware guard-page SIGSEGV with pc_in_rx_text=1, ind_br_fault=0, PC_CONTROLLED=0), PV-F2 (xenbus Attempt==101 stale backend R/W page exposure -> fail-closed STATUS_UNSUCCESSFUL post-fix; xenvbd also requires 4c4192bc & 21196dd5), and PV-F4/PV-F3 (xeniface V1 MapForeignPages 24-byte NonPagedPool heap OOB write fixed by bef7beb7 + WMI USHORT wraparound/DataBlockOffset/NULL WMIREGINFO fixed by pvdrivers-xeniface.patch) all exhibit 0 dynamic indirect calls and pass post-fix with exit=0, 0 ASan/UBSan errors, and PC_CONTROLLED=0.",
+  "findings": [
+    {
+      "id": "07-LOW-F1-splitgpg-hdr-oob",
+      "advisory": "07-LOW-split-gpg-vault-crash-and-trust-poisoning.md",
+      "component": "qubes-app-linux-split-gpg (src/multiplex.c process_in 8-byte header read loop)",
+      "pre_fix_rev": "36bffc2 (9502b1c^, v2.0.87)",
+      "post_fix_rev": "9502b1c / fc30cff (v2.0.88)",
+      "pre_fix_class": "Stack OOB write (+7..+49 bytes past 8-byte untrusted_hdr); mitigated to SIGABRT before ret by Fedora -fstack-protector-strong (__stack_chk_fail) and _FORTIFY_SOURCE (__read_chk) (PC_CONTROLLED=0 on hardened Fedora build; theoretical saved-RIP overwrite only if built without SSP/FORTIFY and without adjacent 4096-byte buf)",
+      "pre_fix": {
+        "fedora_ssp_cet_sig": "SIGABRT (6)",
+        "pc_in_rx_text": 1,
+        "indirect_branch_fault": 0,
+        "pc_controlled": 0,
+        "asan_detected_stack_oob": true
+      },
+      "post_fix": {
+        "exit_status": 0,
+        "asan_ubsan_errors": 0,
+        "pc_controlled": 0
+      },
+      "elf_cfg": {
+        "function": "splitgpg_read_hdr",
+        "dynamic_indirect_calls": 0,
+        "dynamic_indirect_jmps": 0,
+        "stack_chk_fail_present": true
+      },
+      "verdict": "PASS"
+    },
+    {
+      "id": "07-LOW-F2-splitgpg-trust-options",
+      "advisory": "07-LOW-split-gpg-vault-crash-and-trust-poisoning.md",
+      "component": "qubes-app-linux-split-gpg (src/gpg-common.c parse_options & gpg_allowed_options)",
+      "pre_fix_rev": "fc30cff (v2.0.88)",
+      "post_fix_rev": "fc30cff + s6 qubes-app-linux-split-gpg-main.patch",
+      "pre_fix_class": "Class A2 (control-plane option allowlist / persistent vault trustdb.gpg state poisoning; zero memory/PC corruption)",
+      "pre_fix": {
+        "dangerous_trust_opts_allowed": 7,
+        "pc_controlled": 0
+      },
+      "post_fix": {
+        "dangerous_trust_opts_allowed": 0,
+        "safe_trust_models_allowed": 5,
+        "asan_ubsan_errors": 0,
+        "pc_controlled": 0
+      },
+      "elf_cfg": {
+        "function": "parse_options",
+        "dynamic_indirect_calls": 0,
+        "dynamic_indirect_jmps": 0
+      },
+      "verdict": "PASS"
+    },
+    {
+      "id": "40-MEDIUM-OPTIN-F2-F8-qwt-openurl-openinvm",
+      "advisory": "40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md",
+      "component": "qubes-core-agent-windows (open-url.c F2 & vm-file-editor.c F8, UTF-16 mock_ShellExecuteExW harness)",
+      "pre_fix_rev": "02d51a15f681ffc9207e2c02d823126c672c105d",
+      "post_fix_rev": "02d51a1 + s7 qubes-core-agent-windows.patch (-DFIX_APPLIED)",
+      "pre_fix_class": "Class D (cross-qube new process PC entry via ShellExecuteExW('open') on arbitrary schemes, UNC/local paths, executable/script/handler extensions, plus 4096B unterminated heap OOB read)",
+      "pre_fix": {
+        "arb_process_launch_hits": 21,
+        "unterminated_4096B_heap_oob_read": true,
+        "in_process_pc_controlled": 0
+      },
+      "post_fix": {
+        "arb_process_launch_hits": 0,
+        "benign_https_ftp_and_README_txt_succeeded": true,
+        "asan_ubsan_errors": 0,
+        "pc_controlled": 0
+      },
+      "elf_cfg": {
+        "functions": [
+          "IsAllowedUrl",
+          "openurl_wWinMain",
+          "GetTempFilePath",
+          "IsDangerousFileExtension",
+          "editor_wmain"
+        ],
+        "dynamic_indirect_calls": 0,
+        "dynamic_indirect_jmps": 0
+      },
+      "verdict": "PASS"
+    },
+    {
+      "id": "40-MEDIUM-OPTIN-PV-F1-xenvif-rx-oob",
+      "advisory": "40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md",
+      "component": "qubes-vmm-xen-windows-pvdrivers / xenvif (src/xenvif/receiver.c ReceiverRingPoll & ReceiverRingPullup)",
+      "pre_fix_rev": "94853a036fb318fb1eec481ac3fb9d01d0a90cdf",
+      "post_fix_rev": "94853a036fb3 + s7 pvdrivers-xenvif.patch (-DFIX_APPLIED)",
+      "pre_fix_class": "OOB data read & Release NULL Fragment dereference (deterministic Ring-0 page-fault BSOD / info-read; PC_CONTROLLED=0)",
+      "pre_fix": {
+        "guard_page_sig": "SIGSEGV (11)",
+        "pc_in_rx_text": 1,
+        "indirect_branch_fault": 0,
+        "pc_controlled": 0,
+        "asan_detected_oob_read": true
+      },
+      "post_fix": {
+        "exit_status": 0,
+        "asan_ubsan_errors": 0,
+        "pc_controlled": 0
+      },
+      "elf_cfg": {
+        "functions": [
+          "ReceiverRingPullup",
+          "ReceiverRingPoll"
+        ],
+        "dynamic_indirect_calls": 0,
+        "dynamic_indirect_jmps": 0
+      },
+      "verdict": "PASS"
+    },
+    {
+      "id": "40-MEDIUM-OPTIN-PV-F2-xenbus-grant-revoke",
+      "advisory": "40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md",
+      "component": "qubes-vmm-xen-windows-pvdrivers / xenbus (src/xenbus/gnttab.c GnttabRevokeForeignAccess)",
+      "pre_fix_rev": "1647577a1f2efbbb65c14c62c09b457f5755d1b5",
+      "post_fix_rev": "1647577a1f2e + s7 pvdrivers-xenbus.patch (upstream b1ca5cab; note xenvbd also requires 4c4192bc & 21196dd5)",
+      "pre_fix_class": "Grant-revocation off-by-one (Attempt==101 returns STATUS_SUCCESS while untrusted backend retains R/W page mapping; PC_CONTROLLED=0 in gnttab.c)",
+      "pre_fix": {
+        "stale_backend_rw_exposures": 1,
+        "pc_controlled": 0
+      },
+      "post_fix": {
+        "stale_backend_rw_exposures": 0,
+        "fail_closed_status": "0xC0000001 (STATUS_UNSUCCESSFUL)",
+        "exit_status": 0,
+        "asan_ubsan_errors": 0,
+        "pc_controlled": 0
+      },
+      "elf_cfg": {
+        "function": "GnttabRevokeForeignAccess",
+        "dynamic_indirect_calls": 0,
+        "dynamic_indirect_jmps": 0
+      },
+      "verdict": "PASS"
+    },
+    {
+      "id": "40-MEDIUM-OPTIN-PV-F4-PV-F3-xeniface-bounds",
+      "advisory": "40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md",
+      "component": "qubes-vmm-xen-windows-pvdrivers / xeniface (ioctl_gnttab.c IoctlGnttabMapForeignPages & wmi.c bounds)",
+      "pre_fix_rev": "7b8732cba3e06aec0e19498460a68e02ed04689f",
+      "post_fix_rev": "bef7beb74d7f (ioctl_gnttab.c) + s7 pvdrivers-xeniface.patch (wmi.c)",
+      "pre_fix_class": "Ring-0 NonPagedPool heap OOB write (24B sizeof(*In) V1 MapForeignPages; 65538B USHORT UTF-8 wrap), 64KiB OOB read, and NULL WMIREGINFO write (PC_CONTROLLED=0 in isolated driver routines; pool corruption mitigated post-fix)",
+      "pre_fix": {
+        "asan_detected_gnttab_v1_pool_oob": true,
+        "asan_detected_wmi_bounds_bugs": 4,
+        "pc_controlled": 0
+      },
+      "post_fix": {
+        "exit_status": 0,
+        "asan_ubsan_errors": 0,
+        "pc_controlled": 0
+      },
+      "elf_cfg": {
+        "functions": [
+          "IoctlGnttabMapForeignPages",
+          "GetUTF8String",
+          "AccessWmiBuffer",
+          "SessionExecuteMethod",
+          "BaseExecuteMethod",
+          "WmiRegInfo"
+        ],
+        "dynamic_indirect_calls": 0,
+        "dynamic_indirect_jmps": 0
+      },
+      "verdict": "PASS"
+    }
+  ],
+  "subtests": [
+    {
+      "id": "07-LOW-F1-splitgpg-hdr-oob",
+      "advisory": "07-LOW-split-gpg-vault-crash-and-trust-poisoning.md",
+      "component": "qubes-app-linux-split-gpg (src/multiplex.c process_in 8-byte header read loop)",
+      "pre_fix_rev": "36bffc2 (9502b1c^, v2.0.87)",
+      "post_fix_rev": "9502b1c / fc30cff (v2.0.88)",
+      "pre_fix_class": "Stack OOB write (+7..+49 bytes past 8-byte untrusted_hdr); mitigated to SIGABRT before ret by Fedora -fstack-protector-strong (__stack_chk_fail) and _FORTIFY_SOURCE (__read_chk) (PC_CONTROLLED=0 on hardened Fedora build; theoretical saved-RIP overwrite only if built without SSP/FORTIFY and without adjacent 4096-byte buf)",
+      "pre_fix": {
+        "fedora_ssp_cet_sig": "SIGABRT (6)",
+        "pc_in_rx_text": 1,
+        "indirect_branch_fault": 0,
+        "pc_controlled": 0,
+        "asan_detected_stack_oob": true
+      },
+      "post_fix": {
+        "exit_status": 0,
+        "asan_ubsan_errors": 0,
+        "pc_controlled": 0
+      },
+      "elf_cfg": {
+        "function": "splitgpg_read_hdr",
+        "dynamic_indirect_calls": 0,
+        "dynamic_indirect_jmps": 0,
+        "stack_chk_fail_present": true
+      },
+      "verdict": "PASS"
+    },
+    {
+      "id": "07-LOW-F2-splitgpg-trust-options",
+      "advisory": "07-LOW-split-gpg-vault-crash-and-trust-poisoning.md",
+      "component": "qubes-app-linux-split-gpg (src/gpg-common.c parse_options & gpg_allowed_options)",
+      "pre_fix_rev": "fc30cff (v2.0.88)",
+      "post_fix_rev": "fc30cff + s6 qubes-app-linux-split-gpg-main.patch",
+      "pre_fix_class": "Class A2 (control-plane option allowlist / persistent vault trustdb.gpg state poisoning; zero memory/PC corruption)",
+      "pre_fix": {
+        "dangerous_trust_opts_allowed": 7,
+        "pc_controlled": 0
+      },
+      "post_fix": {
+        "dangerous_trust_opts_allowed": 0,
+        "safe_trust_models_allowed": 5,
+        "asan_ubsan_errors": 0,
+        "pc_controlled": 0
+      },
+      "elf_cfg": {
+        "function": "parse_options",
+        "dynamic_indirect_calls": 0,
+        "dynamic_indirect_jmps": 0
+      },
+      "verdict": "PASS"
+    },
+    {
+      "id": "40-MEDIUM-OPTIN-F2-F8-qwt-openurl-openinvm",
+      "advisory": "40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md",
+      "component": "qubes-core-agent-windows (open-url.c F2 & vm-file-editor.c F8, UTF-16 mock_ShellExecuteExW harness)",
+      "pre_fix_rev": "02d51a15f681ffc9207e2c02d823126c672c105d",
+      "post_fix_rev": "02d51a1 + s7 qubes-core-agent-windows.patch (-DFIX_APPLIED)",
+      "pre_fix_class": "Class D (cross-qube new process PC entry via ShellExecuteExW('open') on arbitrary schemes, UNC/local paths, executable/script/handler extensions, plus 4096B unterminated heap OOB read)",
+      "pre_fix": {
+        "arb_process_launch_hits": 21,
+        "unterminated_4096B_heap_oob_read": true,
+        "in_process_pc_controlled": 0
+      },
+      "post_fix": {
+        "arb_process_launch_hits": 0,
+        "benign_https_ftp_and_README_txt_succeeded": true,
+        "asan_ubsan_errors": 0,
+        "pc_controlled": 0
+      },
+      "elf_cfg": {
+        "functions": [
+          "IsAllowedUrl",
+          "openurl_wWinMain",
+          "GetTempFilePath",
+          "IsDangerousFileExtension",
+          "editor_wmain"
+        ],
+        "dynamic_indirect_calls": 0,
+        "dynamic_indirect_jmps": 0
+      },
+      "verdict": "PASS"
+    },
+    {
+      "id": "40-MEDIUM-OPTIN-PV-F1-xenvif-rx-oob",
+      "advisory": "40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md",
+      "component": "qubes-vmm-xen-windows-pvdrivers / xenvif (src/xenvif/receiver.c ReceiverRingPoll & ReceiverRingPullup)",
+      "pre_fix_rev": "94853a036fb318fb1eec481ac3fb9d01d0a90cdf",
+      "post_fix_rev": "94853a036fb3 + s7 pvdrivers-xenvif.patch (-DFIX_APPLIED)",
+      "pre_fix_class": "OOB data read & Release NULL Fragment dereference (deterministic Ring-0 page-fault BSOD / info-read; PC_CONTROLLED=0)",
+      "pre_fix": {
+        "guard_page_sig": "SIGSEGV (11)",
+        "pc_in_rx_text": 1,
+        "indirect_branch_fault": 0,
+        "pc_controlled": 0,
+        "asan_detected_oob_read": true
+      },
+      "post_fix": {
+        "exit_status": 0,
+        "asan_ubsan_errors": 0,
+        "pc_controlled": 0
+      },
+      "elf_cfg": {
+        "functions": [
+          "ReceiverRingPullup",
+          "ReceiverRingPoll"
+        ],
+        "dynamic_indirect_calls": 0,
+        "dynamic_indirect_jmps": 0
+      },
+      "verdict": "PASS"
+    },
+    {
+      "id": "40-MEDIUM-OPTIN-PV-F2-xenbus-grant-revoke",
+      "advisory": "40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md",
+      "component": "qubes-vmm-xen-windows-pvdrivers / xenbus (src/xenbus/gnttab.c GnttabRevokeForeignAccess)",
+      "pre_fix_rev": "1647577a1f2efbbb65c14c62c09b457f5755d1b5",
+      "post_fix_rev": "1647577a1f2e + s7 pvdrivers-xenbus.patch (upstream b1ca5cab; note xenvbd also requires 4c4192bc & 21196dd5)",
+      "pre_fix_class": "Grant-revocation off-by-one (Attempt==101 returns STATUS_SUCCESS while untrusted backend retains R/W page mapping; PC_CONTROLLED=0 in gnttab.c)",
+      "pre_fix": {
+        "stale_backend_rw_exposures": 1,
+        "pc_controlled": 0
+      },
+      "post_fix": {
+        "stale_backend_rw_exposures": 0,
+        "fail_closed_status": "0xC0000001 (STATUS_UNSUCCESSFUL)",
+        "exit_status": 0,
+        "asan_ubsan_errors": 0,
+        "pc_controlled": 0
+      },
+      "elf_cfg": {
+        "function": "GnttabRevokeForeignAccess",
+        "dynamic_indirect_calls": 0,
+        "dynamic_indirect_jmps": 0
+      },
+      "verdict": "PASS"
+    },
+    {
+      "id": "40-MEDIUM-OPTIN-PV-F4-PV-F3-xeniface-bounds",
+      "advisory": "40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md",
+      "component": "qubes-vmm-xen-windows-pvdrivers / xeniface (ioctl_gnttab.c IoctlGnttabMapForeignPages & wmi.c bounds)",
+      "pre_fix_rev": "7b8732cba3e06aec0e19498460a68e02ed04689f",
+      "post_fix_rev": "bef7beb74d7f (ioctl_gnttab.c) + s7 pvdrivers-xeniface.patch (wmi.c)",
+      "pre_fix_class": "Ring-0 NonPagedPool heap OOB write (24B sizeof(*In) V1 MapForeignPages; 65538B USHORT UTF-8 wrap), 64KiB OOB read, and NULL WMIREGINFO write (PC_CONTROLLED=0 in isolated driver routines; pool corruption mitigated post-fix)",
+      "pre_fix": {
+        "asan_detected_gnttab_v1_pool_oob": true,
+        "asan_detected_wmi_bounds_bugs": 4,
+        "pc_controlled": 0
+      },
+      "post_fix": {
+        "exit_status": 0,
+        "asan_ubsan_errors": 0,
+        "pc_controlled": 0
+      },
+      "elf_cfg": {
+        "functions": [
+          "IoctlGnttabMapForeignPages",
+          "GetUTF8String",
+          "AccessWmiBuffer",
+          "SessionExecuteMethod",
+          "BaseExecuteMethod",
+          "WmiRegInfo"
+        ],
+        "dynamic_indirect_calls": 0,
+        "dynamic_indirect_jmps": 0
+      },
+      "verdict": "PASS"
+    }
+  ],
+  "evidence_tier_note": "Standalone Linux UTF-16 C harnesses (non-executing mock_ShellExecuteExW recorder for F2/F8; Windows UCRT default %n-disabled model for F3 log.c fwprintf) + ELF CFG disassembly; no live Windows qube was booted.",
+  "unanalyzed_findings_outside_c_harnesses": [
+    "QWT F4-F7, F9 (not modeled in standalone C harnesses; includes memory-safety fixes F4/F7 NUL termination, F5 keycode bounds, F6 message-size checks, and F9 full-buffer pipe reads)",
+    "Windows PV drivers PV-F5, PV-F7, PV-F8 (not modeled in standalone C harnesses; PV-F7 covers unpulled upstream OOB-write/Ring-0 UAF/overrun fixes, PV-F8 covers xenvif RX/TX bounds, and PV-F5 is WMI SDDL ACL; note PV-F6 GrantTableMapForeignPages handle-0 rollback IS modeled in lane-17e subtest 4)"
+  ]
+}

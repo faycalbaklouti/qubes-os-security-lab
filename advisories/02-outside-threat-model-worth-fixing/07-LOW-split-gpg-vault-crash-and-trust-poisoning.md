@@ -119,3 +119,14 @@ Exact commands: [WORKAROUNDS.md, section 11](../WORKAROUNDS.md#11-split-gpg-chec
 - Second review ([`verification/02`](../../verification/02-gemini-4-carbon-c-boundary-review.md)): both confirmed as inside the Qubes threat model at MEDIUM. It also found that `--trust-model classic` and `pgp` still changed the stored trust model in the first version of the patch. The published patch refuses both.
 
 Original first-pass audit notes: [`audit/phase2/split-gpg.md`](../../audit/phase2/split-gpg.md).
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Class C (Fedora `-fstack-protector-strong` / `_FORTIFY_SOURCE=3` containment pre-`2.0.88`) & Class A2 (`--trusted-key` option filter) -> `PC_CONTROLLED = 0` pre & post
+- **What the proof shows:** In plain English: the `--trusted-key` filter bug is pure option-list parsing (`0` dynamic indirect calls across `1,753` instructions in `parse_options`), and on hardened Fedora 41/44 builds the older 8-byte header two-piece `read()` bug (already fixed upstream in `2.0.88`, commit `9502b1c`) aborts in `__stack_chk_fail` / `__read_chk` **before** `leave` or `ret` can use a corrupted return address or saved `RBP` (including two-frame `RBP` stack-pivot attempts tested in [Proof 17a](../../verification/pc-control-proofs/proofs/lane-17-obscure-m1-m3-m4a-m7-userspace-abi.md) `M1`: `SIGABRT` in `libc` `.text`, `canary_hits = 0, PC_CONTROLLED = 0`). With `2.0.88` (`9502b1c`) and the `s6` option-filter patch applied, all split-header and trust-option tests exit `0` with `0` sanitizer errors and `PC_CONTROLLED = 0`.
+- **Proof artifacts & recorded trace:** [`lane-12-qwt-splitgpg-c.md`](../../verification/pc-control-proofs/proofs/lane-12-qwt-splitgpg-c.md) (JSON verdict: [`lane-12-qwt-splitgpg-c.json`](../../verification/pc-control-proofs/verdicts/lane-12-qwt-splitgpg-c.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-12-qwt-splitgpg-c/tests/run_test.py
+  ```
+

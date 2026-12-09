@@ -1,0 +1,226 @@
+{
+  "lane": "lane-02-11325-xen-ioreq",
+  "lane_id": "lane-02",
+  "upstream_issue": "#11325",
+  "finding_id": "XEN-419-M5-01",
+  "title": "Ring -1 Xen 4.19 host physical page use-after-free, cross-domain read/write, and lab-assisted dom0 code execution via ioreq GFN P2M re-insertion",
+  "advisory": "/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/00a-CRITICAL-xen-ioreq-p2m-host-page-uaf.md",
+  "verified_patch": "/srv/qubes-lab/tracker/patches/verified/xen-qemu/11325-xen-419-ioreq-p2m-uaf.patch",
+  "verified_patch_sha256": "67c0bcee8e405362d16c3964668b579c415362d704eb788d27b7444cfd961b99",
+  "live_traces": [
+    "/srv/qubes-lab/tracker/traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt",
+    "/srv/qubes-lab/tracker/traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt"
+  ],
+  "cross_boundary_surface": "Compromised PV device-model stubdomain (sys-usb-dm / sys-net-dm) -> Ring -1 Xen 4.19 ioreq/P2M 5-hypercall lifecycle -> stale p2m_ram_rw EPT/P2M mapping at GFN 0xfeff0 in paired HVM qube pointing to freed host physical MFN on Xen domheap",
+  "pc_control_class": "Class D",
+  "verdict": "CLASS_D_LAB_ASSISTED_CROSS_DOMAIN_PC_CONTROL_PRE_FIX__HYPERVISOR_RIP_NOT_DEMONSTRATED__ZERO_POST_FIX",
+  "ring_minus_1_xen_hypervisor_rip_controlled_post_fix": 0,
+  "direct_pc_control_pre_fix": false,
+  "direct_pc_control_post_fix": false,
+  "lab_assisted_cross_domain_pc_control_pre_fix": true,
+  "unassisted_cross_domain_pc_control_demonstrated": false,
+  "pc_controlled_pre_fix": 1,
+  "pc_controlled_post_fix": 0,
+  "canary_hits_pre_fix": 1,
+  "canary_hits_post_fix": 0,
+  "pc_in_rx_text_pre_fix": 1,
+  "pc_in_rx_text_post_fix": 1,
+  "stale_p2m_mapped_pre_fix": 1,
+  "stale_p2m_mapped_post_fix": 0,
+  "honest_scope_summary": "Class D (lab-assisted cross-domain PC control demonstrated pre-fix; unassisted guest->stubdom->dom0 chain NOT demonstrated; Ring -1 Xen hypervisor RIP control NOT demonstrated (0 indirect branches in ioreq; !SEPARATE_XENHEAP hypervisor page reuse not tested, so hypervisor compromise cannot be excluded pre-fix); post-fix zero stale P2M alias and zero PC control). Static ELF CFG analysis of xen-syms proves 0 dynamic indirect calls and 0 dynamic indirect jumps across all 11 ioreq lifecycle functions (823 instructions; struct ioreq_server and struct ioreq_page contain zero function pointers), confirming Ring -1 Xen hypervisor RIP itself remains PC_CONTROLLED == 0. Instead, pre-fix Path A (create -> enable(1) -> get_info -> decrease_reservation(0xfeff0) -> destroy) leaves a freed domheap MFN mapped p2m_ram_rw in the paired HVM guest's hardware EPT/P2M at GFN 0xfeff0. When a lab allocator reassigns that MFN to a victim domain's callback/code page (modeling why live Trace 23 achieved lab-assisted dom0 userspace execution when dom0 placed an executable victim on the reclaimed MFN, while explicitly noting unassisted guest->stubdom transition and blind MFN placement/discovery were not demonstrated), writing through P2M[0xfeff0] mutates victim_code_page->entry across the domain boundary (canary_hits == 1, PC_CONTROLLED == 1). Post-fix (-DFIX_APPLIED, matching 11325-xen-419-ioreq-p2m-uaf.patch and booted live Trace 33 PROBE_MAPPED=0) proves stale_p2m_mapped == 0, PROBE_MAPPED == 0, write_0xfeff0_rc == -14 (-EFAULT), canary_hits == 0, and PC_CONTROLLED == 0 across all lifecycle orderings (Path A, Path B1, Path B2-race, Path B2-serial, Path B3-no-enable) under both gcc and clang with ASan/UBSan.",
+  "object_geometry": {
+    "ioreq_server_sizeof_bytes": 144,
+    "ioreq_page_sizeof_bytes_post_fix": 32,
+    "function_pointers_in_ioreq_structs": 0,
+    "xen_syms_offsets": {
+      "target": "0x00",
+      "emulator": "0x08",
+      "lock": "0x10",
+      "ioreq.gfn": "0x18",
+      "ioreq.page": "0x20",
+      "ioreq.va": "0x28",
+      "ioreq.p2m_removed": "0x30",
+      "ioreq_vcpu_list": "0x38",
+      "bufioreq.gfn": "0x48",
+      "bufioreq.page": "0x50",
+      "bufioreq.va": "0x58",
+      "bufioreq.p2m_removed": "0x60",
+      "bufioreq_evtchn": "0x6c",
+      "range[0..2]": "0x70..0x80",
+      "enabled": "0x88",
+      "bufioreq_handling": "0x89"
+    }
+  },
+  "static_elf_cfg_proof": {
+    "binary": "/srv/qubes-lab/runs/wave4-xen-qemu/wt-xen-4.19/xen/xen-syms",
+    "functions_matched": 11,
+    "total_instructions": 823,
+    "total_dynamic_indirect_calls": 0,
+    "total_dynamic_indirect_jmps": 0,
+    "inlining_notes": {
+      "ioreq_server_get_info": "Inlined by GCC -O2 into ioreq_server_dm_op (op == 2 @ 0xffff82d04022a850, 11325 -EBUSY guard at 0xffff82d04022aa48..0xffff82d04022aa57)",
+      "hvm_add_ioreq_gfn": "Inlined twice by GCC -O2 into arch_ioreq_server_disable (0xffff82d0402bdc40, 11325 p2m_removed and PGC_allocated guards at +0x0f/+0x1c and +0x41/+0x91)"
+    },
+    "functions": {
+      "ioreq_server_dm_op": {
+        "address": "0xffff82d04022a550",
+        "insns": 483,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "ioreq_server_disable": {
+        "address": "0xffff82d0402294f0",
+        "insns": 17,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "ioreq_server_deinit": {
+        "address": "0xffff82d040229700",
+        "insns": 28,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "hvm_unmap_ioreq_gfn": {
+        "address": "0xffff82d0402bd890",
+        "insns": 36,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "hvm_map_ioreq_gfn": {
+        "address": "0xffff82d0402bd920",
+        "insns": 68,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "hvm_remove_ioreq_gfn": {
+        "address": "0xffff82d0402bda20",
+        "insns": 68,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "hvm_remove_ioreq_gfn.cold": {
+        "address": "0xffff82d04020fda8",
+        "insns": 14,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "arch_ioreq_server_map_pages": {
+        "address": "0xffff82d0402bdbb0",
+        "insns": 29,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "arch_ioreq_server_unmap_pages": {
+        "address": "0xffff82d0402bdc00",
+        "insns": 9,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "arch_ioreq_server_enable": {
+        "address": "0xffff82d0402bdc20",
+        "insns": 9,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "arch_ioreq_server_disable": {
+        "address": "0xffff82d0402bdc40",
+        "insns": 62,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      }
+    }
+  },
+  "dynamic_execution_proof": {
+    "harness_c": "tests/test_pc_11325_xen_ioreq.c",
+    "runner_py": "tests/run_test.py",
+    "compilers_verified": [
+      "gcc",
+      "clang"
+    ],
+    "compiler_flags": "-O2 -g -Wall -Wextra -Werror [+ -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer]",
+    "pre_fix": {
+      "ring_minus_1_hypervisor_rip": {
+        "exit_status": 0,
+        "pc_in_rx_text": 1,
+        "canary_hits": 0,
+        "pc_controlled": 0
+      },
+      "path_a_lab_assisted_victim_alias": {
+        "sequence": "create -> enable(1) -> get_info(0xfeff0) -> decrease_reservation(0xfeff0) -> destroy",
+        "probe_mapped": 1,
+        "stale_p2m_mapped": 1,
+        "reclaimed_victim_mfn": 0,
+        "hvm_write_0xfeff0_rc": 0,
+        "canary_hits": 1,
+        "pc_controlled": 1,
+        "harness_exit_code": 1
+      },
+      "asan_unreclaimed_domheap_uaf_probe": {
+        "asan_detected": "AddressSanitizer: use-after-poison",
+        "exit_code": 1
+      }
+    },
+    "post_fix": {
+      "paths_verified": [
+        {
+          "name": "Path-A",
+          "sequence": "create -> enable(1) -> get_info(-EBUSY) -> decrease -> destroy",
+          "get_info_rc": -16,
+          "probe_mapped": 0,
+          "stale_p2m_mapped": 0,
+          "write_0xfeff0_rc": -14,
+          "entry_untouched": 1,
+          "canary_hits": 0,
+          "pc_controlled": 0
+        },
+        {
+          "name": "Path-B1",
+          "sequence": "create -> get_info -> decrease -> enable(1)[domain_crash, p2m_removed=false] -> destroy",
+          "target_crashed": 1,
+          "probe_mapped": 0,
+          "stale_p2m_mapped": 0,
+          "write_0xfeff0_rc": -14,
+          "entry_untouched": 1,
+          "canary_hits": 0,
+          "pc_controlled": 0
+        },
+        {
+          "name": "Path-B2-race",
+          "sequence": "create -> get_info -> enable(1) -> [concurrent decrease clears PGC_allocated] -> destroy",
+          "probe_mapped": 0,
+          "stale_p2m_mapped": 0,
+          "write_0xfeff0_rc": -14,
+          "entry_untouched": 1,
+          "canary_hits": 0,
+          "pc_controlled": 0
+        },
+        {
+          "name": "Path-B2-serial",
+          "sequence": "create -> get_info -> enable(1) -> decrease(-ENOENT) -> destroy -> decrease",
+          "decrease_while_enabled_rc": -2,
+          "probe_mapped": 0,
+          "stale_p2m_mapped": 0,
+          "write_0xfeff0_rc": -14,
+          "entry_untouched": 1,
+          "canary_hits": 0,
+          "pc_controlled": 0
+        },
+        {
+          "name": "Path-B3-no-enable",
+          "sequence": "create -> get_info -> decrease -> destroy",
+          "probe_mapped": 0,
+          "stale_p2m_mapped": 0,
+          "write_0xfeff0_rc": -14,
+          "entry_untouched": 1,
+          "canary_hits": 0,
+          "pc_controlled": 0
+        }
+      ],
+      "harness_exit_code": 0,
+      "asan_ubsan_lsan_exit_code": 0
+    }
+  },
+  "status": "PASS",
+  "timestamp_utc": "2026-12-09T11:55:00Z",
+  "ring_minus_1_xen_hypervisor_rip_status_pre_fix": "not_demonstrated (0 indirect branches in 11 ioreq functions in xen-syms; !SEPARATE_XENHEAP shared-heap page reuse by Xen itself was not tested, so hypervisor compromise cannot be excluded pre-fix)"
+}

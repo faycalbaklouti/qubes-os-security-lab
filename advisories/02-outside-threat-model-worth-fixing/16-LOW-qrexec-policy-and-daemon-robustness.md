@@ -51,3 +51,14 @@ Open points from the reviews:
 | `--path` crash | `qrexec/tools/qrexec_policy_exec.py:247` |
 
 Original first-pass audit notes: [`audit/phase1/qrexec.md`](../../audit/phase1/qrexec.md).
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Class A1 for `qrexec-daemon` (`0` dynamic indirect calls across the entire 4,919-instruction `.text` binary) & Class B for `/dev/xen/*` (`0660 root:qubes` local-only + `0` indirect calls across 4 `.ko` modules); `PC_CONTROLLED = 0` pre & post
+- **What the proof shows:** In plain English: `qrexec-daemon` contains zero dynamic indirect call instructions in its entire binary, and `/dev/xen/*` device nodes are reachable only by local `root`/`qubes` processes inside the same domain. `elf_cfg_check.py` proves **`0` dynamic indirect calls** across all `4,919` `.text` instructions of `qrexec-daemon` (with `0` non-CRT dynamic indirect jumps; only the 2 glibc CRT `register_tm_clones`/`deregister_tm_clones` startup stubs use `jmp *%rax`) (`struct _policy_pending` has `0` pointers, and `i == 256` only reads adjacent `.bss` `clients[0].version` into `qrexec_log`) as well as across `xen-gntalloc.ko` (`24` fns), `xen-gntdev.ko` (`98` fns), `xen-privcmd.ko` (`58` fns), `xen-scsiback.ko` (`92` fns, unloaded by default), and `xen_pcibk_disconnect`. Obscure-mechanism suites ([Proof 17a](../../verification/pc-control-proofs/proofs/lane-17-obscure-m1-m3-m4a-m7-userspace-abi.md) `M3`/`M7`, [Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md) `M9`) also confirm PIE + Full RELRO + NX, async-signal-safe `sigchld_handler`, and `0` `LD_PRELOAD`/`BASH_ENV` environment fields in `qrexec.h`. Post-fix (`11331a..g`, `11327b`, `m2-04`, `libxl-qmp-01`), `12/12` subtests exit `0` with `PC_CONTROLLED = 0`.
+- **Proof artifacts & recorded trace:** [`lane-08-11331-dom0-xen-devs-qrexec.md`](../../verification/pc-control-proofs/proofs/lane-08-11331-dom0-xen-devs-qrexec.md) (JSON verdict: [`lane-08-11331-dom0-xen-devs-qrexec.json`](../../verification/pc-control-proofs/verdicts/lane-08-11331-dom0-xen-devs-qrexec.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-08-11331-dom0-xen-devs-qrexec/tests/run_test.py
+  ```
+

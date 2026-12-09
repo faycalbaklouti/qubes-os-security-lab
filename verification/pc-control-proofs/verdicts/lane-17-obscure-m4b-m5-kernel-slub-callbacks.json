@@ -1,0 +1,198 @@
+{
+  "lane": "lane-17-obscure-m4b-m5-kernel-slub-callbacks",
+  "lane_id": "lane-17b",
+  "mechanisms": [
+    "M4b",
+    "M5"
+  ],
+  "upstream_issues": [
+    "#11315",
+    "#11328",
+    "#11325",
+    "#11327",
+    "#11329",
+    "37-MEDIUM"
+  ],
+  "title": "Evaluation of Linux 6.18 SLUB Freelist Offset Disjointness, Upper-32-Bit Non-Kernel-.text Pointer-Wrap (PV-dom0 Accurate), and Embedded Deferred-Callback Paths (M4b & M5)",
+  "pc_control_class": "NOT_OBSERVED_ON_TESTED_MODELS_AND_BINARIES",
+  "verdict": "OBSCURE_M4B_SLUB_OFFSET_WRAP_AND_M5_DEFERRED_CALLBACK_PC_CONTROL_NOT_OBSERVED",
+  "direct_pc_control_pre_fix": false,
+  "direct_pc_control_post_fix": false,
+  "obscure_pc_control_pre_fix": false,
+  "obscure_pc_control_post_fix": false,
+  "pc_controlled_pre_fix": 0,
+  "pc_controlled_post_fix": 0,
+  "canary_hits_pre_fix": 0,
+  "canary_hits_post_fix": 0,
+  "pc_in_rx_text_pre_fix": 1,
+  "pc_in_rx_text_post_fix": 1,
+  "honest_scope_summary": "M4b & M5 evaluated across Qubes OS 4.3.2 Linux 6.18 and Xen 4.19.6-6. (1) M4b SLUB freelist disjointness: Linux 6.18 calculate_sizes() places the XOR-obfuscated freeptr at +512 (0x200) in kmalloc-1k, +32 in kmalloc-64, and +48 in kmalloc-96. For #11315 (struct xenbus_device, 984B in kmalloc-1k), post-free W2 (+960) and W1 (+964) are disjoint from [512..519]. (2) M4b upper-32-bit wrap (PV-dom0 accurate \u2014 Qubes PV dom0 runs at CPL 3 without hardware CR4.SMEP): across all 2^32 - 1 non-zero 32-bit increments at +964 from 0xffffffff, 0 yield a kernel or module .text address (wrapping into lower-half addresses \u2014 unmapped in pure kernel threads or governed by page-table mappings/NX rather than SMEP \u2014 non-canonical #GP(0), or NX physmap/vmalloc); W2 (+960 decrement) is bounded by the frontend-requested queue count (<= xenblk_max_queues == num_online_cpus() in dom0, tested up to 64); post-fix 11315 eliminates all post-free writes. (3) M5 7-binary pahole -E census confirms 0 reachable corrupted post-free callbacks.",
+  "m5_embedded_callback_dwarf_census": {
+    "binaries_inspected": [
+      "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/events_base.o",
+      "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/xen-blkback.ko",
+      "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/xen-netback.ko",
+      "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/usbip-core.ko",
+      "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/vhci-hcd.ko",
+      "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/xen-gntalloc.ko",
+      "/srv/qubes-lab/runs/wave4-xen-qemu/wt-xen-4.19/xen/xen-syms"
+    ],
+    "xenbus_device": {
+      "sizeof_bytes": 984,
+      "embedded_callbacks": [
+        {
+          "field": "otherend_watch.will_handle",
+          "offset": 64,
+          "post_free_reachable": false,
+          "reason": "Unregistered synchronously via free_otherend_watch() in xenbus_dev_remove() before put_device()/kfree()"
+        },
+        {
+          "field": "otherend_watch.callback",
+          "offset": 72,
+          "post_free_reachable": false,
+          "reason": "Unregistered synchronously via free_otherend_watch() in xenbus_dev_remove() before put_device()/kfree()"
+        },
+        {
+          "field": "dev.power.suspend_timer.function",
+          "offset": 432,
+          "post_free_reachable": false,
+          "reason": "Canceled in device_pm_remove() inside device_del() before kfree(); 528B below +960"
+        },
+        {
+          "field": "dev.power.work.func",
+          "offset": 488,
+          "post_free_reachable": false,
+          "reason": "Canceled in device_pm_remove() inside device_del() before kfree(); 472B below +960"
+        },
+        {
+          "field": "dev.power.set_latency_tolerance",
+          "offset": 608,
+          "post_free_reachable": false,
+          "reason": "Unused on xenbus devices and torn down before kfree(); 352B below +960"
+        },
+        {
+          "field": "dev.release",
+          "offset": 816,
+          "post_free_reachable": false,
+          "reason": "Set to xenbus_dev_release; executes inside device_release() BEFORE kfree(xendev)"
+        },
+        {
+          "field": "work.func",
+          "offset": 928,
+          "work_struct_start": 904,
+          "work_entry_offset": 912,
+          "post_free_reachable": false,
+          "reason": "INIT_WORK(&xdev->work) exists ONLY in guest frontend xenbus_probe_frontend.c:127, never in dom0 backend; +960/+964 are 48/52B past work.entry (+912) and 32/36B past work.func (+928)"
+        }
+      ],
+      "down_completion_wait": {
+        "offset": 880,
+        "type": "struct swait_queue_head",
+        "fn_ptr_count": 0,
+        "note": "swait_queue entries contain only task_struct* + list_head (0 callback fn ptrs) and down is unqueued post-free"
+      }
+    },
+    "xenvif_mcast_addr_11328": {
+      "sizeof_bytes": 40,
+      "rcu_offset": 16,
+      "rcu_func_offset": 24,
+      "disassembly_call": "lea 0x10(%reg),%rdi; mov %reg,%rsi; call kvfree_call_rcu",
+      "verified_sites_in_xen_netback_ko": 4,
+      "offset_lt_4096_enforced": true,
+      "rcu_func_ever_called_as_code": false,
+      "mechanism": "Under CONFIG_KVFREE_RCU_BATCHED=y, Channels 1/2 batch base ptr directly without reading rcu.func; Channel 3 overwrites head->func = ptr and passes ptr to kvfree(ptr) in kvfree_rcu_list()"
+    },
+    "zero_fnptr_structs_verified": {
+      "xen-syms:ioreq_server": {
+        "size_bytes": 144,
+        "fn_ptrs": 0
+      },
+      "xen-syms:ioreq_page": {
+        "size_bytes": 32,
+        "fn_ptrs": 0
+      },
+      "xen-syms:vcpu_time_info": {
+        "size_bytes": 32,
+        "fn_ptrs": 0
+      },
+      "xen-syms:hvm_irq": {
+        "size_bytes": 72,
+        "fn_ptrs": 0
+      },
+      "xen-syms:hvm_irq_dpci": {
+        "size_bytes": 784,
+        "fn_ptrs": 0
+      },
+      "xen-syms:hvm_girq_dpci_mapping": {
+        "size_bytes": 24,
+        "fn_ptrs": 0
+      },
+      "xen-syms:hvm_pirq_dpci": {
+        "size_bytes": 72,
+        "fn_ptrs": 0
+      },
+      "xen-gntalloc.ko:gntalloc_gref": {
+        "size_bytes": 64,
+        "fn_ptrs": 0
+      },
+      "xen-gntalloc.ko:gntalloc_file_private_data": {
+        "size_bytes": 24,
+        "fn_ptrs": 0
+      },
+      "vhci-hcd.ko:vhci_priv": {
+        "size_bytes": 40,
+        "fn_ptrs": 0
+      },
+      "vhci-hcd.ko:vhci_unlink": {
+        "size_bytes": 32,
+        "fn_ptrs": 0
+      },
+      "usbip-core.ko:usbip_header": {
+        "size_bytes": 48,
+        "fn_ptrs": 0
+      },
+      "usbip-core.ko:usbip_iso_packet_descriptor": {
+        "size_bytes": 16,
+        "fn_ptrs": 0
+      },
+      "usbip-core.ko:usbip_event": {
+        "size_bytes": 24,
+        "fn_ptrs": 0
+      }
+    }
+  },
+  "static_elf_cfg_proof": {
+    "compilers_verified": [
+      "gcc",
+      "clang"
+    ],
+    "standalone_target_functions_checked": 14,
+    "standalone_dyn_indirect_calls": 0,
+    "standalone_dyn_indirect_jmps": 0,
+    "positive_control_put_device_release_indirect_branches": 1,
+    "real_ko_zero_indirect_verified": [
+      "events_base.o:__unbind_from_irq",
+      "events_base.o:handle_irq_for_port",
+      "events_base.o:delayed_free_irq",
+      "xen-netback.ko:xenvif_mcast_match",
+      "xen-netback.ko:xenvif_mcast_addr_list_free",
+      "xen-netback.ko:xenvif_tx_build_gops.constprop.0"
+    ]
+  },
+  "dynamic_execution_proof": {
+    "pc_guard_subtests_passed": 5,
+    "pc_controlled_pre_fix": 0,
+    "pc_controlled_post_fix": 0,
+    "asan_pre_fix_unbind_uaf_offset": 960,
+    "asan_pre_fix_irq_uaf_offset": 964,
+    "asan_post_fix_exit_code": 0,
+    "asan_post_fix_leaks": 0
+  },
+  "verification_modes": {
+    "require_lab_exit_code": 0,
+    "clean_clone_unshare_tmpfs_exit_code": 0,
+    "negative_require_lab_under_tmpfs_rejected": true
+  },
+  "status": "PASS",
+  "timestamp_utc": "2026-12-09T11:55:00Z"
+}

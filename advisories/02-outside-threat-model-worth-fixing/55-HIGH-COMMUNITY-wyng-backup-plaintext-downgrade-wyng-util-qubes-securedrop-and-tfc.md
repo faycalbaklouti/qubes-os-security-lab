@@ -63,3 +63,13 @@
 - `../../patches/verified/expansion/c1-top-community/SHA256SUMS.txt` & `SHA256SUMS.txt` — SHA-256 integrity manifests for all patches, documentation, test suites, and verification logs.
 - `tests/test_*.py` — 8 deterministic Round-3 `pytest` regression suites (`7`, `8`, `6`, `4`, `7`, `5`, `7`, `5` tests respectively, with mandatory `2 GiB` `RLIMIT_AS` memory cap inside `tests/test_maqp_tfc.py` and `pytest` `tmp_path` test-directory isolation; run inside private `/run` and `/tmp` mount namespaces so Wyng `09alpha` runtime `/run/wyng.lock`, `/run/user/<uid>/`, and `/tmp/wyngrpc/` paths never touch the host).
 - `logs/*.log` — Verbatim pre-fix FAIL logs, post-fix PASS logs, upstream suite logs, and private-namespace Btrfs / `nftables` packet-capture logs.
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Class A2 (memory-safe Python 3 archive-authentication, symlink, & XML `DOCTYPE` checks in third-party `wyng-backup` / `wyng-util-qubes` / `SecureDrop` / `TFC` — `0` native memory corruption, `PC_CONTROLLED = 0` pre & post)
+- **What the proof shows:** Wyng's encrypted-backup UUID-swap / plaintext-archive downgrade (`wyng-backup` `v0.8.1` and `09alpha`) and `wyng-util-qubes` `qmeta.tgz` symlink / XML `DOCTYPE` flaws are pure Python 3 cryptographic-binding and file-extraction logic defects (`0` `ctypes`/`cffi` pointer writes, `0` `eval`/`exec`, and `wyng-util-qubes`'s Python-API `--passcmd=echo $WYNGPASS` expanded globs/spaces via Wyng's `shlex.split` without shell command execution; replaced post-fix by `/usr/bin/printenv WYNGPASS`). Static Python AST checks (`py_ast_boundary_check.py`) and boundary `pytest` verification confirm `PC_CONTROLLED = 0` pre- and post-fix.
+- **Proof artifacts & recorded trace:** [`lane-18-expansion-51-56.md`](../../verification/pc-control-proofs/proofs/lane-18-expansion-51-56.md) (JSON verdict: [`lane-18-expansion-51-56.json`](../../verification/pc-control-proofs/verdicts/lane-18-expansion-51-56.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+  PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-18-expansion-51-56/tests/run_test.py
+  ```

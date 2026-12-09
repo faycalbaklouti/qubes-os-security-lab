@@ -1,0 +1,208 @@
+{
+  "lane": "lane-05-xen-s1-p1",
+  "lane_id": "lane-05",
+  "status": "PASS",
+  "verdict": "ZERO_PC_CONTROL_DEMONSTRATED_PRE_FIX_AND_VERIFIED_ZERO_OOB_UAF_PC_CONTROL_POST_FIX",
+  "advisories": [
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/37-MEDIUM-xen-r43-domctl-lock-leak-pt-irq-bounds-and-boot-hardening.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md"
+  ],
+  "patch_series": {
+    "s1_xen_boot": {
+      "directory": "/srv/qubes-lab/tracker/patches/verified/saturation/s1-xen-boot",
+      "patch_count": 20,
+      "sha256sums_verified": true,
+      "sha256sums_file_sha256": "60673a24d8fcda8fad65967ed0d7f215eedc969132d1c413a95b0c6d96442f42"
+    },
+    "p1_xen_419": {
+      "directory": "/srv/qubes-lab/tracker/patches/verified/post-saturation/p1-xen-419",
+      "patch_count": 18,
+      "sha256sums_verified": true,
+      "sha256sums_file_sha256": "32ca8f4e3b30950a0edbac5fcfc8c3bf90a305931cf437fa5d0e0d3550edabb0"
+    }
+  },
+  "pc_control_class": "Class A1 (pure lock-hold hang / log flood / cache-flush DoS with 0 memory corruption: 37-MEDIUM S1-01 domctl_lock leak, 45-MEDIUM 0002/0003 printk rate-limit, 0014 pinned cache attrs) + Class A2 (deterministic Ring -1 pure data fault at unmapped NULL+0x18 cr2=0x18 or ud2 BUG_ON trap in static .text with 0 dynamic indirect calls: 45-MEDIUM 0012 vioapic_write/vioapic_read [Trace 40], 45-MEDIUM 0001 vPIC poll race BUG_ON, 37-MEDIUM 0001 AMD-Vi NULL deref, 0006 AMD 3DNow! FEMMS #NM) + Class B (unreachable across any untrusted guest boundary on Qubes R4.3 \u2014 fed only dom0 kernel/initramfs or dom0/firmware inputs: 45-MEDIUM 0005..0009 & 0011 unlzma/bunzip2/unlz4 boot decompressors, 0015 hypfs dom0-only buffer, 37-MEDIUM S1-02 pvgrub2, S1-03 TrenchBoot grub2, 0009..0011 & 0014..0015 libelf/lz4/libxenguest) + Class C (untested live on IOMMU/passthrough hardware; pointer/heap/OOB hazard in source model without demonstrated PC control -> post-fix verified bounds rejection -EINVAL / RCU deferred free with 0 OOB/UAF and 0 PC control: 37-MEDIUM S1B-01 bind_pt_irq struct hvm_irq bit-set/clear, 45-MEDIUM 0013 MSI-X msi_list RCU UAF, 45-MEDIUM 0004 vpt vpic[] OOB read)",
+  "direct_pc_control_pre_fix": false,
+  "direct_pc_control_post_fix": false,
+  "pc_controlled_pre_fix": 0,
+  "pc_controlled_post_fix": 0,
+  "pc_in_rx_text_pre_fix": {
+    "native_or_signaled_fault_runs": 1,
+    "sanitizer_or_raw_exit_no_telemetry_runs": 0,
+    "pc_unknown_on_no_telemetry_runs": 1
+  },
+  "pc_in_rx_text_post_fix": 1,
+  "indirect_branch_fault_pre_fix": 0,
+  "indirect_branch_fault_post_fix": 0,
+  "canary_hits_pre_fix": 0,
+  "canary_hits_post_fix": 0,
+  "honest_scope_summary": "Across all 38 verified patches in Advisory 37-MEDIUM (s1-xen-boot, 20 patches) and Advisory 45-MEDIUM (p1-xen-419, 18 patches), 0 dynamic indirect calls and 0 dynamic indirect jumps exist on any of the audited hypervisor fault/corruption paths across 9 real Xen 4.19.6 xen-syms builds (26/26 matched symbols) and standalone GCC + Clang object builds. Specifically: (1) 45-MEDIUM 0012 (vioapic_write / vioapic_read): when addr_vioapic() returns NULL on straddling rep MMIO (0xfec000f0..0xfec00103) or after shutdown, Xen executes a pure 32-bit data access at NULL+0x18 (0xffff82d0402c3bc0: 89 59 18 mov %ebx,0x18(%rcx) for VIOAPIC_REG_SELECT write, matching Trace 40 verbatim, and 44 8b 69 18 / 8b 41 18 mov 0x18(%rcx),... pure data load for VIOAPIC_REG_WINDOW / vioapic_read) on unmapped page 0 (L4[0]=0, cr2=0x18) with 0 dynamic indirect calls (Class A2). (2) 45-MEDIUM 0001 (vPIC poll race): unlocked poll bitfield RMW triggers a deterministic 0f 0b (ud2) BUG_ON(irq < 0) trap inside vpic_intack in static .text with 0 dynamic indirect calls (Class A2). (3) 37-MEDIUM S1-01 (Qubes patch 1011 domctl_lock leak): early returns in XEN_DOMCTL_createdomain skip domctl_lock_release(), causing pure spinlock/mutex hold and hypercall-continuation hang with zero memory corruption and zero PC control (Class A1). (4) 37-MEDIUM S1B-01 (bind_pt_irq struct hvm_irq OOB bit-set/clear across bytes 0..159 overlapping hvm_irq->dpci and adjacent xmalloc header/payload), 45-MEDIUM 0013 (MSI-X pdev->msi_list non-RCU list_del + xfree UAF race), and 45-MEDIUM 0004 (vpt pt_irq_vector GSI>=16 1-byte OOB read past vpic[2]): static CFG confirms 0 indirect calls in pt_irq_create_bind, pt_irq_destroy_bind, dpci_softirq, hvm_do_IRQ_dpci, hvm_dpci_eoi, vioapic_update_EOI, __hvm_pci_intx_{assert,deassert}, msixtbl_addr_to_desc, and msixtbl_write (and 0 function pointers in struct hvm_irq_dpci); honestly classified pre-fix as Class C (untested live on IOMMU/passthrough hardware; pointer/data corruption or UAF in source model without demonstrated PC control) -> post-fix enforces -EINVAL bounds rejection, RCU deferred freeing, and PTSRC_isa gating with 0 OOB/UAF and 0 PC control. (5) 45-MEDIUM 0005..0009, 0011 (unlzma/bunzip2/unlz4 boot decompressors) and 37-MEDIUM pvgrub2/grub2/libelf/libxenguest are Class B (fed only dom0 trusted kernel/initramfs or builder/firmware inputs on Qubes R4.3, unreachable across any untrusted guest boundary), with post-fix bounds verified clean under GCC + Clang ASan/UBSan.",
+  "static_elf_cfg_proof": {
+    "xen_syms_binaries_verified": 9,
+    "xen_syms_target_functions_per_binary": 26,
+    "xen_syms_dynamic_indirect_calls": 0,
+    "xen_syms_dynamic_indirect_jmps": 0,
+    "trace_40_exact_match": {
+      "binary": "/srv/qubes-lab/runs/post-sat-20261204/p1b-xen-rest/build/baseline-p11/xen-syms",
+      "trace_file": "/srv/qubes-lab/tracker/traces/40-nested-xen-419-hvm-mmio-straddle-vioapic-pre-and-post.txt",
+      "trace_sha256": "d8009258772f8e59e37624e3971adf2c6136f6b8281c04fccc67ace73902369c",
+      "fault_rip": "0xffff82d0402c3bc0 (vioapic_write+0x90/0x2f0)",
+      "fault_insn_select_write": "89 59 18 (mov %ebx, 0x18(%rcx) with %rcx = 0, cr2 = 0x18)",
+      "fault_insn_window_load": "44 8b 69 18 (mov 0x18(%rcx), %r13d at 0xffff82d0402c3b91, pure data load at NULL+0x18)",
+      "fault_insn_vioapic_read_load": "8b 41 18 / 8b 51 18 (mov 0x18(%rcx), %eax/%edx at 0xffff82d0402c3a80/+0x53, pure data load at NULL+0x18)",
+      "pagetable_l4_0": "0x0000000000000000 (unmapped page 0 in Xen HVM monitor pagetables)",
+      "dynamic_indirect_calls_before_fault": 0
+    },
+    "s1b_01_pt_irq_dpci_cfg": {
+      "pre_fix_binary": "/srv/qubes-lab/runs/saturation-20261204/verify-opus-s1b/build/hv-pre-rel/xen-syms",
+      "post_fix_binary": "/srv/qubes-lab/runs/saturation-20261204/verify-opus-s1b/build/hv-post-rel/xen-syms",
+      "pt_irq_create_bind_insns_pre_post": [
+        565,
+        582
+      ],
+      "pt_irq_destroy_bind_insns_pre_post": [
+        297,
+        308
+      ],
+      "pt_irq_time_out_note": "Removed prior to Xen 4.19; EOI/passthrough softirq functions dpci_softirq, hvm_do_IRQ_dpci, hvm_dpci_eoi, hvm_dpci_msi_eoi, vioapic_update_EOI all have 0 dynamic indirect calls.",
+      "indirect_calls_on_hvm_irq_dpci": 0,
+      "function_pointers_in_struct_hvm_irq_dpci": 0,
+      "post_fix_bounds_insns": "cmpb $0x1f, 0x9(%r12) (device <= 31) and cmpb $0x3, 0xa(%r12) (intx <= 3) -> -EINVAL"
+    },
+    "standalone_harness_cfg": {
+      "compilers_verified": [
+        "gcc",
+        "clang"
+      ],
+      "gcc_zero_indirect_functions": 18,
+      "clang_zero_indirect_functions": 17,
+      "dynamic_indirect_calls": 0,
+      "dynamic_indirect_jmps": 0,
+      "positive_control_lane05_cfg_positive_control_indirect_calls": 1
+    }
+  },
+  "dynamic_execution_proof": {
+    "compilers_verified": [
+      "gcc",
+      "clang"
+    ],
+    "subtests_count": 14,
+    "all_pre_fix_canary_hits": 0,
+    "all_pre_fix_pc_controlled": 0,
+    "all_post_fix_exit_status": 0,
+    "all_post_fix_asan_ubsan_errors": 0,
+    "all_post_fix_canary_hits": 0,
+    "all_post_fix_pc_controlled": 0,
+    "subtests": [
+      {
+        "id": "p1_0012_vioapic_write_straddle_cr2_0x18",
+        "patch": "p1-xen-419/0012",
+        "class": "Class A2",
+        "pre_fix": "SIGSEGV (sig=11), fault_addr=0x18, pc_in_rx_text=1, ind_br_fault=0, canary_hits=0, PC_CONTROLLED=0",
+        "post_fix": "exit=0, sig=0, domain marked crashed & hvm_mmio_accept returns false, PC_CONTROLLED=0"
+      },
+      {
+        "id": "p1_0012_vioapic_write_load_cr2_0x18",
+        "patch": "p1-xen-419/0012",
+        "class": "Class A2",
+        "pre_fix": "SIGSEGV (sig=11) pure data load at NULL+0x18 (VIOAPIC_REG_WINDOW), fault_addr=0x18, pc_in_rx_text=1, PC_CONTROLLED=0",
+        "post_fix": "exit=0, sig=0, returns X86EMUL_UNHANDLEABLE, PC_CONTROLLED=0"
+      },
+      {
+        "id": "p1_0012_vioapic_read_load_cr2_0x18",
+        "patch": "p1-xen-419/0012",
+        "class": "Class A2",
+        "pre_fix": "SIGSEGV (sig=11) pure data load at NULL+0x18, fault_addr=0x18, pc_in_rx_text=1, PC_CONTROLLED=0",
+        "post_fix": "exit=0, sig=0, *pval=~0UL, returns X86EMUL_UNHANDLEABLE, PC_CONTROLLED=0"
+      },
+      {
+        "id": "p1_0001_vpic_poll_race_bug_on_ud2",
+        "patch": "p1-xen-419/0001",
+        "class": "Class A2",
+        "pre_fix": "SIGILL (sig=4, deterministic ud2 BUG_ON(irq < 0) in vpic_intack), pc_in_rx_text=1, ind_br_fault=0, PC_CONTROLLED=0",
+        "post_fix": "exit=0, sig=0, vpic_lock excludes concurrent OCW3 write from poll RMW window, PC_CONTROLLED=0"
+      },
+      {
+        "id": "p1_0004_vpt_gsi20_vpic_oob",
+        "patch": "p1-xen-419/0004",
+        "class": "Class C",
+        "pre_fix": "UBSan index 2 out of bounds for hvm_hw_vpic[2] (1-byte read into poisoned vioapic ptr), canary_hits=0, PC_CONTROLLED=0",
+        "post_fix": "exit=0, 0 UBSan/ASan errors, PTSRC_ioapic returns -1 on PIC path, PC_CONTROLLED=0"
+      },
+      {
+        "id": "s1_S1B_01_bind_pt_irq_dpci_bitset_clr",
+        "patch": "s1-xen-boot/0012 (S1B-01)",
+        "class": "Class C",
+        "pre_fix": "OOB bit-set (hvm_dirq_assist) & zero-IRQ bit-clear (vioapic_update_EOI) corrupt hvm_irq->dpci data ptr; canary_hits=0, PC_CONTROLLED=0",
+        "post_fix": "exit=0, pt_irq_{create,destroy}_bind reject device>0x1f / intx>3 with -EINVAL, hvm_irq->dpci intact, PC_CONTROLLED=0"
+      },
+      {
+        "id": "s1_S1B_01_bind_pt_irq_heap_oob",
+        "patch": "s1-xen-boot/0012 (S1B-01)",
+        "class": "Class C",
+        "pre_fix": "AddressSanitizer: heap-buffer-overflow at byte 159 (43B past 116B struct hvm_irq) with canary-poisoned neighbours; canary_hits=0, PC_CONTROLLED=0",
+        "post_fix": "exit=0, 0 ASan errors, rejected with -EINVAL, valid (device=5,intx=1) bind/EOI/unbind passes, PC_CONTROLLED=0"
+      },
+      {
+        "id": "p1_0013_msix_list_rcu_uaf_race",
+        "patch": "p1-xen-419/0013",
+        "class": "Class C",
+        "pre_fix": "AddressSanitizer: heap-use-after-free READ of size 8 on m0->list.next (raw: #GP(0) SIGSEGV on non-canonical LIST_POISON1 data load, ind_br_fault=0); canary_hits=0, PC_CONTROLLED=0",
+        "post_fix": "exit=0, 0 ASan errors, list_del_rcu + call_rcu preserves m0 across RCU reader walk, PC_CONTROLLED=0"
+      },
+      {
+        "id": "p1_0013_msix_stale_irq_reuse",
+        "patch": "p1-xen-419/0013",
+        "class": "Class C",
+        "pre_fix": "Raced IRQ reallocation masks unrelated device MSI-X vector (ASSERT compiled out); canary_hits=0, PC_CONTROLLED=0",
+        "post_fix": "exit=0, runtime desc->msi_desc != msi_desc check aborts masking cleanly, PC_CONTROLLED=0"
+      },
+      {
+        "id": "p1_0007_bunzip2_eof_overread",
+        "patch": "p1-xen-419/0007",
+        "class": "Class B",
+        "pre_fix": "AddressSanitizer: heap-buffer-overflow READ past 10B truncated bzip2 buffer after failed refill; canary_hits=0, PC_CONTROLLED=0",
+        "post_fix": "exit=0, 0 ASan errors, inbufCount=inbufPos prevents post-EOF reads, PC_CONTROLLED=0"
+      },
+      {
+        "id": "p1_0008_bunzip2_run_len_overflow",
+        "patch": "p1-xen-419/0008",
+        "class": "Class B",
+        "pre_fix": "UBSan signed shift overflow + AddressSanitizer: heap-buffer-overflow WRITE past dbuf[] with canary-poisoned neighbours; canary_hits=0, PC_CONTROLLED=0",
+        "post_fix": "exit=0, 0 ASan/UBSan errors, runPos > dbufSize rejected with RETVAL_DATA_ERROR, PC_CONTROLLED=0"
+      },
+      {
+        "id": "p1_0011_lz4_short_chunk_overread",
+        "patch": "p1-xen-419/0011",
+        "class": "Class B",
+        "pre_fix": "AddressSanitizer: heap-buffer-overflow READ of size 8 past 13B short LZ4 chunk; canary_hits=0, PC_CONTROLLED=0",
+        "post_fix": "exit=0, 0 ASan errors, ip >= iend bounds check rejects short chunk & valid 16B frame round-trips cleanly, PC_CONTROLLED=0"
+      },
+      {
+        "id": "p1_0011_lz4_multichunk_overflow",
+        "patch": "p1-xen-419/0011",
+        "class": "Class B",
+        "pre_fix": "AddressSanitizer: heap-buffer-overflow WRITE of size 16 past 16B output buffer on trailing extra chunk; canary_hits=0, PC_CONTROLLED=0",
+        "post_fix": "exit=0, 0 ASan errors, last_chunk / out_len accounting rejects trailing chunk cleanly, PC_CONTROLLED=0"
+      },
+      {
+        "id": "s1_S1_01_domctl_lock_leak_hang",
+        "patch": "s1-xen-boot/xen-4.19-domctl-createdomain-lock-leak.patch (S1-01)",
+        "class": "Class A1",
+        "pre_fix": "Leaks domctl_lock & caller deadlock mutex on -ENOMEM/-EINVAL/-EEXIST, stalling destroydomain in continuation; 0 memory corruption, PC_CONTROLLED=0",
+        "post_fix": "exit=0, breaks through domctl_lock_release(), subsequent destroydomain succeeds cleanly, PC_CONTROLLED=0"
+      }
+    ]
+  },
+  "artifacts": {
+    "c_harness": "reproducers/pc-control-proofs/lane-05-xen-s1-p1/tests/test_pc_xen_s1_p1.c",
+    "c_harness_sha256": "95f5e32455e278b9974867aa4a0bfa9c3abbadecf49863823db4362300178dcb",
+    "python_runner": "reproducers/pc-control-proofs/lane-05-xen-s1-p1/tests/run_test.py",
+    "python_runner_sha256": "7f3923bea06f6c66e3bd51095325d2a7b8010e035dcf346a3bb935b5ed8f9a3e",
+    "results_log": "reproducers/pc-control-proofs/lane-05-xen-s1-p1/results.log",
+    "results_log_sha256": "25fc69fff458d309f51d83ad39eaa9b68f66fabdd234cc48e914fe24656bb65e",
+    "verdict_json": "reproducers/pc-control-proofs/lane-05-xen-s1-p1/verdict.json",
+    "proof_md": "reproducers/pc-control-proofs/lane-05-xen-s1-p1/PROOF.md"
+  },
+  "timestamp_utc": "2026-12-09T11:55:00Z"
+}

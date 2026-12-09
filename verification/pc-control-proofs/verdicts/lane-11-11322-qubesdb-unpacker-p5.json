@@ -1,0 +1,295 @@
+{
+  "lane": "lane-11-11322-qubesdb-unpacker-p5",
+  "lane_id": "lane-11",
+  "upstream_issue": "#11322",
+  "finding_id": "H09-01 + S5b + S6-01 + INPUT-01..04 + P5-01..10",
+  "title": "QubesDB #11322 72-byte qdb_hdr stack/padding disclosure, daemon cleanup/caps, qfile-unpacker & qfile-dom0-unpacker, qubes-input-proxy --name/optind, linux-utils (unicode/gptfixer/unpack), qrexec parse_socket_ident, and qubes-rpm-oxide",
+  "advisories": [
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/18-MEDIUM-qubesdb-dom0-stack-aslr-leak.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/17-INFO-qubesdb-daemon-cleanup.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/41-MEDIUM-OPTIN-yubikey-pam-firewall-ipv6-rdnss-qfile-unpacker-qrexec-and-u2f.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/42-MEDIUM-pci-permissive-truthiness-backup-device-modes-remote-support-salt-ansible-and-aem.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/32-MEDIUM-fwupd-heads-whonix-flag-debian14-jcat-and-pciback-dracut.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/50-LOW-linux-utils-utf8-unpacker-qrexec-u2f-split-gpg2-and-rpm-oxide.md"
+  ],
+  "pc_control_class": "Class A1 (#11322 read-only infoleak) + Class A (logic/bounds/resource leaks) + Class B (local CLI/initramfs deterministic SIGABRT)",
+  "verdict": "ZERO_PC_CONTROL_CONFIRMED_PRE_AND_POST_FIX",
+  "direct_pc_control_pre_fix": false,
+  "direct_pc_control_post_fix": false,
+  "pc_controlled_pre_fix": 0,
+  "pc_controlled_post_fix": 0,
+  "canary_hits_pre_fix": 0,
+  "canary_hits_post_fix": 0,
+  "pc_in_rx_text_pre_fix": 1,
+  "pc_in_rx_text_post_fix": 1,
+  "indirect_branch_fault_pre_fix": 0,
+  "indirect_branch_fault_post_fix": 0,
+  "honest_scope_summary": "Zero Program Counter (PC / RIP) control exists pre-fix or post-fix across any defect in Lane 11. Upstream #11322 (18-MEDIUM, fixed upstream in qubes-core-qubesdb PR #86 / v4.3.4) is a pure Class A1 read-only 72-byte struct qdb_hdr stack and 3-byte alignment-padding serialization over vchan: zero out-of-bounds write, zero dynamic indirect calls on qdb_hdr across qdb-client.o and db-cmds.o, PC_CONTROLLED == 0 pre & post, and 0 leaked tail/padding bytes post-fix. QubesDB daemon cleanup/DoS items (17-INFO, 06-LOW-DOS), qfile-unpacker mount/chroot hardening (41-MEDIUM), qfile-dom0-unpacker atoi(username) UID-0 fallback & atoll() wraparound (42-MEDIUM), unpack.c 16 KiB per-directory strdup() leak, unicode.c exact-fit UTF-8 sanitizer, qrexec-agent parse_socket_ident SOCKET4294967299 fd wrap, and qubes-rpm-oxide safe-Rust (#![forbid(unsafe_code)]) + librpm FFI RAII Drop leak/expiry fixes (42-MEDIUM, 50-LOW) are Class A data/logic/resource bugs with zero memory corruption and zero dynamic indirect calls (PC_CONTROLLED == 0). The two crashing items \u2014 qubes-input-proxy --name free(argv[i]) (32-MEDIUM, local CLI argument) and gptfixer tiny-disk assert(sectors >= 6) (50-LOW, guest initramfs) \u2014 are Class B symmetric aborts (SIGABRT inside glibc .text, pc_in_rx_text == 1, ind_br_fault == 0, PC_CONTROLLED == 0 pre-fix; clean exit 0 post-fix via strdup() and pre-assert bounds checks).",
+  "findings": [
+    {
+      "id": "11322 / H09-01 (18-MEDIUM)",
+      "component": "qubes-core-qubesdb (client/qdb-client.c, daemon/db-cmds.c)",
+      "class": "Class A1",
+      "cross_boundary": true,
+      "surface": "dom0 client/qubesdb-daemon -> untrusted guest vchan port 111",
+      "mechanism": "Read-only 72-byte struct qdb_hdr serialization copies uninitialized post-NUL path[strlen+1..63] and 3-byte padding [65..67] from dom0 userspace stack; zero OOB write, zero indirect call on qdb_hdr.",
+      "pre_fix_observed": "35-38 leaked stack/padding bytes in unit harness (26-29/48 live vchan), PC_CONTROLLED=0",
+      "post_fix_observed": "0 leaked bytes (both client memset and daemon verify_hdr clean_hdr), PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "17-INFO & 06-LOW-DOS (QubesDB half)",
+      "component": "qubes-core-qubesdb (daemon/db-core.c, daemon/db-cmds.c, daemon/buffer.c)",
+      "class": "Class A",
+      "cross_boundary": true,
+      "surface": "guest vchan / local client -> per-VM qubesdb-daemon in dom0",
+      "mechanism": "qubesdb_remove(\"\") reads path[-1] (which lands on hdr.type inside stack struct qdb_hdr in daemon), QDB_RESP_OK ignores unexpected data_len, and unbounded VM entry growth / buffer_append signed int check. Note qubesdb_fire_watches calls immutable startup function pointer db->send_watch_notify (&write_client_buffered), disjoint from qdb_hdr.",
+      "pre_fix_observed": "empty_rm_read_before=1, ok_with_data_accepted=1, overflow_guarded=0, PC_CONTROLLED=0",
+      "post_fix_observed": "empty_rm_read_before=0, ok_with_data_accepted=0, overflow_guarded=1, watch_cb_safe=1, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "S6-01 (41-MEDIUM)",
+      "component": "qubes-core-agent-linux (qubes-rpc/qfile-unpacker.c)",
+      "class": "Class A",
+      "cross_boundary": false,
+      "surface": "local VM user -> setuid-root qfile-unpacker",
+      "mechanism": "Mount/chroot syscall sequencing & statx device-number check (is_mounted_same_dev, fchdir onto bind mount before chroot, O_NOFOLLOW, remote domain traversal check). Zero memory corruption and 0 dynamic indirect calls.",
+      "pre_fix_observed": "traversal_blocked=0, crossdev_blocked=0, PC_CONTROLLED=0",
+      "post_fix_observed": "traversal_blocked=1, crossdev_blocked=1, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "S5b (42-MEDIUM)",
+      "component": "qubes-core-admin-linux (dom0-updates/qfile-dom0-unpacker.c)",
+      "class": "Class A",
+      "cross_boundary": false,
+      "surface": "dom0 caller / env -> setuid-root qfile-dom0-unpacker",
+      "mechanism": "getpwuid(atoi(username)) resolves non-numeric invalid usernames to UID 0 (root); atoll(UPDATES_MAX_*) wraps negative strings to large unsigned limits. Pure integer/user lookup logic; 0 dynamic indirect calls.",
+      "pre_fix_observed": "bad_user_rejected=0 (falls back to uid 0), neg_limit_rejected=0, PC_CONTROLLED=0",
+      "post_fix_observed": "bad_user_rejected=1, neg_limit_rejected=1, zero_limit_preserved=1, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "50-LOW (unpack.c leak)",
+      "component": "qubes-linux-utils (qrexec-lib/unpack.c)",
+      "class": "Class A",
+      "cross_boundary": true,
+      "surface": "qvm-copy sender -> qfile-unpacker / qfile-dom0-unpacker process_one_file_dir()",
+      "mechanism": "Early return after successful mkdirat() omits free(path_dup), leaking strlen(name)+1 bytes (up to 16 KiB) per newly created directory until process exit. Pure heap leak; zero UAF/OOB write; 0 dynamic indirect calls.",
+      "pre_fix_observed": "288 leaked bytes across 8 test directories, PC_CONTROLLED=0",
+      "post_fix_observed": "0 leaked bytes (LSan clean), PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "INPUT-01..04 & P5-10 (32-MEDIUM, 50-LOW)",
+      "component": "qubes-app-linux-input-proxy (src/input-proxy-receiver.c, src/input-proxy-sender.c)",
+      "class": "Class B",
+      "cross_boundary": false,
+      "surface": "local CLI --name argv & OSS-Fuzz repeated parse_options() / sys-usb event bitmap",
+      "mechanism": "opt->name = optarg aliases argv[i] without strdup(), causing free(opt.name) on exit to abort deterministically inside glibc/ASan free() (SIGABRT, pc_in_rx_text=1, ind_br_fault=0; or deterministic data-load fault in libc arena lookup on unaligned non-main-arena header bits, always inside libc r-xp .text with ind_br_fault=0). Missing optind = 0 skips flags on 2nd in-process call; REL/LED upper bitmap bits ignored by kernel.",
+      "pre_fix_observed": "exit=134 sig=6 (SIGABRT) pc_in_rx_text=1 ind_br_fault=0, PC_CONTROLLED=0",
+      "post_fix_observed": "exit=0 sig=0 (strdup + optind=0 + *_CNT bitmaps), PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "P5-01 (50-LOW unicode.c)",
+      "component": "qubes-linux-utils (qrexec-lib/unicode.c)",
+      "class": "Class A",
+      "cross_boundary": true,
+      "surface": "untrusted display string -> qubes_pure_sanitize_string_safe_for_display()",
+      "mechanism": "Off-by-one '>=' vs '>' dropped exact-fit multi-byte UTF-8 characters at end of output buffer; loop condition checked untrusted_str[i] before j < max_text_line_length. Zero OOB write and 0 dynamic indirect calls.",
+      "pre_fix_observed": "exact-fit 2-byte UTF-8 dropped (ret=1), PC_CONTROLLED=0",
+      "post_fix_observed": "exact-fit retained (ret=3) + PROT_NONE guard-page boundary clean, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "P5-02 & S6-07a (50-LOW, 41-MEDIUM gptfixer)",
+      "component": "qubes-linux-utils (gptfixer/gpt.c)",
+      "class": "Class B",
+      "cross_boundary": false,
+      "surface": "guest initramfs own root block device -> gptfix",
+      "mechanism": "assert(sectors >= 6) aborts via __assert_fail (SIGABRT) on 8-20 KiB disks; inverted StartingLBA > EndingLBA later trips assert(first_start_byte_offset < last_end_byte_offset); mismatched MyLBA only warned. 0 dynamic indirect calls.",
+      "pre_fix_observed": "exit=134 sig=6 (SIGABRT) pc_in_rx_text=1 ind_br_fault=0, PC_CONTROLLED=0",
+      "post_fix_observed": "exit=0 sig=0 clean error rejection on sectors<6, StartingLBA>EndingLBA, and MyLBA!=sector_offset, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "P5-04 (50-LOW parse_socket_ident)",
+      "component": "qubes-core-qrexec (agent/qrexec-agent.c)",
+      "class": "Class A",
+      "cross_boundary": false,
+      "surface": "dom0 qrexec-daemon MSG_SERVICE_REFUSED reply -> guest qrexec-agent",
+      "mechanism": "sscanf(params.ident, \"SOCKET%d\", &socket_fd) wraps SOCKET4294967299 (2^32+3) to fd 3 and treats EOF (-1) on empty ident as truthy. Pure integer-to-fd parsing; 0 dynamic indirect calls.",
+      "pre_fix_observed": "wrap_fd=3, empty_fd=777 (uninitialized stack), PC_CONTROLLED=0",
+      "post_fix_observed": "wrap_fd=-1, empty_fd=-1, valid SOCKET15 -> 15, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "S5b / Frontiers / P5-09 (42-MEDIUM, 50-LOW qubes-rpm-oxide)",
+      "component": "qubes-rpm-oxide (openpgp-parser, rpm-parser, rpm-crypto, rpm-writer)",
+      "class": "Class A",
+      "cross_boundary": true,
+      "surface": "untrusted RPM package / OpenPGP signature -> rpmcanon / qubes-rpm-oxide",
+      "mechanism": "openpgp-parser (#![forbid(missing_docs, unsafe_code, deprecated)]) relative expiration check; rpm-parser 65-byte UTF-8 slice safe Rust panic -> from_utf8_lossy; rpm-crypto validate_sig() FFI pass-by-value skipped Rust Drop (~2.3 KiB leak per call, zero UAF/double-free) -> borrowed .as_ptr(); ffi.c prototype enum typedef alignment (0 function pointers).",
+      "pre_fix_observed": "safe Rust catch_unwind panic on 65-byte UTF-8 boundary, 0 FFI drops (pure leak), PC_CONTROLLED=0",
+      "post_fix_observed": "clean Err/lossy formatting, RFC4880 relative expiry verified, 1 deterministic FFI RAII Drop, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    }
+  ],
+  "static_elf_cfg_proof": {
+    "qubesdb_daemon_prebuilt": {
+      "binary": "/srv/qubes-lab/runs/live-11322/qdb-r43/daemon/qubesdb-daemon",
+      "functions_found": 114,
+      "qdb_hdr_handlers_dyn_indirect_calls": 0,
+      "non_crt_indirect_calls": {
+        "qubesdb_fire_watches": "1 call (*%rax -> db->send_watch_notify, initialized once in qubesdb_init(write_client_buffered) inside heap struct qubesdb; unreachable from stack struct qdb_hdr)"
+      }
+    },
+    "libqubesdb_so_patched": {
+      "binary": "/srv/qubes-lab/runs/live-11322/libqubesdb.so.patched",
+      "functions_found": 40,
+      "non_crt_indirect_calls": 0
+    },
+    "compiled_objects_zero_indirect_calls": {
+      "qdb-client-pre.o": {
+        "functions": 18,
+        "dyn_indirect_calls": 0
+      },
+      "qdb-client-post.o": {
+        "functions": 18,
+        "dyn_indirect_calls": 0
+      },
+      "db-cmds-pre.o": {
+        "functions": 19,
+        "dyn_indirect_calls": 0
+      },
+      "db-cmds-post.o": {
+        "functions": 19,
+        "dyn_indirect_calls": 0
+      },
+      "db-core.o": {
+        "functions": 9,
+        "dyn_indirect_calls": 1,
+        "note": "qubesdb_fire_watches fixed startup callback only"
+      },
+      "buffer.o": {
+        "functions": 8,
+        "dyn_indirect_calls": 0
+      },
+      "unpack.o": {
+        "functions": 20,
+        "dyn_indirect_calls": 0
+      },
+      "qfile-unpacker.o": {
+        "functions": 8,
+        "dyn_indirect_calls": 0
+      },
+      "qfile-dom0-unpacker.o": {
+        "functions": 4,
+        "dyn_indirect_calls": 0
+      },
+      "unicode.o": {
+        "functions": 12,
+        "dyn_indirect_calls": 0
+      },
+      "gptfixer.o": {
+        "functions": 29,
+        "dyn_indirect_calls": 0
+      },
+      "input-proxy-sender.o": {
+        "functions": 11,
+        "dyn_indirect_calls": 0
+      },
+      "input-proxy-receiver.o": {
+        "functions": 19,
+        "dyn_indirect_calls": 0
+      },
+      "qrexec-agent.o": {
+        "functions": 26,
+        "dyn_indirect_calls": 0
+      },
+      "openpgp_parser.o": {
+        "functions": 8,
+        "forbid_unsafe_code": true
+      }
+    }
+  },
+  "dynamic_verification_matrix": {
+    "harness_c": "tests/test_pc_11322_unpacker_p5.c",
+    "runner_py": "tests/run_test.py",
+    "compiler_flags": "-O2 -g -Wall -Wextra -Werror [+ -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer]",
+    "configurations_executed": [
+      {
+        "name": "gcc_pre_native",
+        "exit_code": 1,
+        "defect_failures": 9,
+        "calibration_pc_controlled": 1,
+        "qubes_pc_controlled_max": 0
+      },
+      {
+        "name": "gcc_post_native",
+        "exit_code": 0,
+        "defect_failures": 0,
+        "calibration_pc_controlled": 1,
+        "qubes_pc_controlled_max": 0
+      },
+      {
+        "name": "gcc_pre_asan_ubsan",
+        "exit_code": 1,
+        "defect_failures": 9,
+        "calibration_pc_controlled": 1,
+        "qubes_pc_controlled_max": 0
+      },
+      {
+        "name": "gcc_post_asan_ubsan_lsan",
+        "exit_code": 0,
+        "defect_failures": 0,
+        "calibration_pc_controlled": 1,
+        "qubes_pc_controlled_max": 0
+      },
+      {
+        "name": "clang_pre_native",
+        "exit_code": 1,
+        "defect_failures": 9,
+        "calibration_pc_controlled": 1,
+        "qubes_pc_controlled_max": 0
+      },
+      {
+        "name": "clang_post_native",
+        "exit_code": 0,
+        "defect_failures": 0,
+        "calibration_pc_controlled": 1,
+        "qubes_pc_controlled_max": 0
+      },
+      {
+        "name": "clang_pre_asan_ubsan",
+        "exit_code": 1,
+        "defect_failures": 9,
+        "calibration_pc_controlled": 1,
+        "qubes_pc_controlled_max": 0
+      },
+      {
+        "name": "clang_post_asan_ubsan_lsan",
+        "exit_code": 0,
+        "defect_failures": 0,
+        "calibration_pc_controlled": 1,
+        "qubes_pc_controlled_max": 0
+      }
+    ],
+    "total_qubes_case_runs": 72,
+    "total_pc_controlled_events": 0
+  },
+  "timestamp_utc": "2026-12-09T11:55:00Z"
+}

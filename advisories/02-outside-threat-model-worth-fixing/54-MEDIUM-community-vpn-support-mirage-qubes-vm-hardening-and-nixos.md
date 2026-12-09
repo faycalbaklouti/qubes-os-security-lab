@@ -91,3 +91,13 @@ This Round-3 artifact finalizes the 11 community patches from `lane-c2-round2` b
 - 11 `git am --whitespace=error`-verified patches: `../../patches/verified/expansion/c2-community-vpn-mirage-hardening/*.patch`
 - Patch SHA-256 manifest: `../../patches/verified/expansion/c2-community-vpn-mirage-hardening/SHA256SUMS.txt`
 - Mechanical `git am` / `cmp -s` / `HEAD^{tree}` & container model verification logs: `logs/` (full independent Round-3 workspace and logs in `../verify-carbon-c2-r3/`)
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Class A2 / Class B (third-party community VPN scripts, memory-safe OCaml `mirage-qubes` protocol framing, & template hardening — `PC_CONTROLLED = 0` pre & post)
+- **What the proof shows:** All 11 third-party community repositories involve shell/`nftables` VPN rules, memory-safe OCaml 5.5 framing (`mirage-qubes`), or local VM hardening scripts (`0` native memory corruption). In particular, the Round-1 `liteqube` DomU-to-Dom0 shell/Lua injection hypothesis was explicitly refuted and withdrawn because `dom0` `qrexec-daemon`'s `sanitize_name()` strips every byte outside `[A-Za-z0-9_.-+]` before any RPC handler runs (verified in both [Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md) `M9` and [`lane-18-expansion-51-56.md`](../../verification/pc-control-proofs/proofs/lane-18-expansion-51-56.md)).
+- **Proof artifacts & recorded trace:** [`lane-18-expansion-51-56.md`](../../verification/pc-control-proofs/proofs/lane-18-expansion-51-56.md) (JSON verdict: [`lane-18-expansion-51-56.json`](../../verification/pc-control-proofs/verdicts/lane-18-expansion-51-56.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+  PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-18-expansion-51-56/tests/run_test.py
+  ```

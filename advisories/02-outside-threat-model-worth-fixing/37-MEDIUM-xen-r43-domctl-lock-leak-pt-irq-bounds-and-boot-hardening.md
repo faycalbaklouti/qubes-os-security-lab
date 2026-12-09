@@ -31,3 +31,14 @@ xl list
 ```
 
 Default Qubes 4.3 ships nine `@anyvm @dispvm allow` rules (`VMShell`, `VMExec`, `OpenInVM`, `OpenURL`, `StartApp`, `GetImageRGBA`, `PdfConvert`, etc.; even `anon-whonix` inherits `allow` for 5 of them: `VMShell`, `VMExec`, `VMExecGUI`, `GetImageRGBA`, and `PdfConvert`). To prevent an untrusted qube from churning disposable `domid`s without confirmation before patching, clear its `default_dispvm` (`qvm-prefs untrusted default_dispvm ""`) or add `* * untrusted @dispvm ask` in `/etc/qubes/policy.d/30-user.policy` (`qubes-policy-lint /etc/qubes/policy.d/30-user.policy`).
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Class A1 / A2 / B / C (`0` dynamic indirect calls across 9 `xen-syms` builds & `0` function pointers in `struct hvm_irq_dpci`; `PC_CONTROLLED = 0` pre & post)
+- **What the proof shows:** In plain English: these Xen hypervisor bugs can freeze domain creation or crash the host on an unmapped NULL-pointer data read (`cr2=0x18`), not hijack Xen's CPU instruction pointer. Disassembly across 9 compiled `xen-syms` binaries (`26/26` symbols) plus DWARF `pahole -E` ([Proof 17b](../../verification/pc-control-proofs/proofs/lane-17-obscure-m4b-m5-kernel-slub-callbacks.md) `M5`, [Proof 17c](../../verification/pc-control-proofs/proofs/lane-17-obscure-m2-m8-format-signext.md) `M8`, [Proof 17e](../../verification/pc-control-proofs/proofs/lane-17-obscure-m6-m12-dma-iommu-xen-emul.md) `M12`) prove **`0` dynamic indirect calls/jumps** in `vioapic_write`/`vioapic_read` (pure 32-bit data access at `NULL+0x18`), `vpic_ioport_read` (`ud2` `BUG_ON`), and `dpci_softirq`/`msixtbl_write` (while `pt_irq_{create,destroy}_bind` have `0` heap/register indirect calls and dispatch solely through post-boot read-only `.rodata` `hvm_funcs`, and `struct hvm_irq` / `struct hvm_irq_dpci` contain **`0` function pointers**), and `x86_emulate` (guest branches update shadow `_regs.rip` data only, never Ring -1 W^X stubs), while boot decompressors (`unlzma`/`bunzip2`/`unlz4`, `pvgrub2`/`grub2`) see only `dom0`'s own kernel image on Qubes R4.3. Post-fix (`s1-xen-boot` + `p1-xen-419`), all `14/14` subtests exit `0` with `PC_CONTROLLED = 0`.
+- **Proof artifacts & recorded trace:** [`lane-05-xen-s1-p1.md`](../../verification/pc-control-proofs/proofs/lane-05-xen-s1-p1.md) (JSON verdict: [`lane-05-xen-s1-p1.json`](../../verification/pc-control-proofs/verdicts/lane-05-xen-s1-p1.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-05-xen-s1-p1/tests/run_test.py
+  ```
+

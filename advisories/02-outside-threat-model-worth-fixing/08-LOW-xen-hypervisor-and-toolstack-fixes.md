@@ -75,3 +75,14 @@ Report IDs refer to the full audit report, [`audit/tcb/xen-4.19-hypervisor-and-q
 | 6 | not in the report | `libxl__grant_igd_opregion_permission()`, `tools/libs/light/libxl_pci.c`, from `1017` |
 | 7 | UARCH-01 | `xen/common/ioreq.c:73-80, 870, 922` |
 | 8 | UARCH-03 | `its_calculations()` and `rfds_calculations()`, `xen/arch/x86/spec_ctrl.c:1515-1550, 1950-1976` |
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Class A1 / Class C for Ring -1 Xen (`0` indirect calls across 18 functions, `PC_CONTROLLED = 0` pre & post); Class B on Qubes R4.3 for C `xenstored` (soft-reset blocked across guest→`dom0` by `XS_FLAG_PRIV` + `libxl` `0612`/`1003`/`0618`, `0` post-fix even standalone)
+- **What the proof shows:** In plain English: none of these Xen 4.19.6 hypervisor bugs lets a guest control Xen's Ring -1 instruction pointer, and Qubes OS 4.3.2 blocks guests from reaching the C `xenstored` soft-reset bug. `elf_cfg_check.py` on `xen-syms` (`18` core functions / `22` symbols) and `pahole -E` ([Proof 17b](../../verification/pc-control-proofs/proofs/lane-17-obscure-m4b-m5-kernel-slub-callbacks.md), [Proof 17e](../../verification/pc-control-proofs/proofs/lane-17-obscure-m6-m12-dma-iommu-xen-emul.md)) confirm **`0` dynamic indirect calls/jumps** (`11327-06/07/08` are deterministic `#NM`, `NULL+0x1e` data-read, and `ud2` `BUG_ON` traps; `11327-02` `vcpu_time_info` is a 32-byte numeric timestamp struct with `0` function pointers; `11327-05` updates shadow guest `regs->rip` only). In standalone *upstream* C `xenstored`, `talloc_chunk::destructor` at `-0x20` can be reached via soft-reset UAF (`canary_hits = 1`), **but on Qubes OS 4.3.2** `XS_INTRODUCE` requires `XS_FLAG_PRIV` (`EACCES`) and Qubes `libxl` patches `0612`/`1003`/`0618` abort `domain_soft_reset_cb()` before `xs_introduce_domain()` (`qubes_r43_cross_boundary_PC_CONTROLLED = 0`). Post-fix (`11327-01..09`, `h10-02`, `11327-xenstored` + `p1/0010,0017,0018`), all `11/11` subtests pass with `exit = 0, canary_hits = 0, PC_CONTROLLED = 0`.
+- **Proof artifacts & recorded trace:** [`lane-04-11327-xen-ring-minus1.md`](../../verification/pc-control-proofs/proofs/lane-04-11327-xen-ring-minus1.md) (JSON verdict: [`lane-04-11327-xen-ring-minus1.json`](../../verification/pc-control-proofs/verdicts/lane-04-11327-xen-ring-minus1.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-04-11327-xen-ring-minus1/tests/run_test.py
+  ```
+

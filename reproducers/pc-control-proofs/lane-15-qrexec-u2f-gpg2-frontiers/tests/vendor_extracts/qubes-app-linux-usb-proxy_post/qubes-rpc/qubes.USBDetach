@@ -1,0 +1,85 @@
+#!/bin/sh --
+set -eu
+
+read domain busid
+valid_busid() {
+    printf '%s\n' "$1" | grep -Eq '^[0-9]+-[0-9]+(\.[0-9]+)*$'
+}
+
+if [ -z "$busid" ]; then
+    # when only one argument given, detach local device from whateved domain it
+    # was exported to
+    busid="$domain"
+    if ! valid_busid "$busid"; then
+        echo "Invalid USB busid: $busid" >&2
+        exit 1
+    fi
+    usbip_sockfd="/sys/bus/usb/devices/$busid/usbip_sockfd"
+    if [ -w "$usbip_sockfd" ]; then
+        # may fail if the kernel already closed the connection, that's fine
+        echo -1 2>/dev/null > "$usbip_sockfd" || :
+
+        # The kernel shuts the connection down and resets the device later, in
+        # its event handler; unbinding before it is done may crash the kernel.
+        # TIMEOUT: 5s
+        i=0
+        while [ "$(cat "/sys/bus/usb/devices/$busid/usbip_status" 2>/dev/null)" = 2 ]; do
+            if [ "$i" -ge 50 ]; then
+                echo "Timeout waiting for usbip to release USB device $busid" >&2
+                exit 1
+            fi
+            sleep 0.1
+            i=$((i + 1))
+        done
+
+        # avoid zombie usb (visible from backend but held by usbip driver)
+        # disconnect usbip driver
+        if ! echo "$busid" > "/sys/bus/usb/drivers/usbip-host/unbind" 2>/dev/null; then
+            echo "Failed to unbind USB device $busid from usbip-host driver" >&2
+            exit 1
+        fi
+
+        # reset
+        if ! /usr/lib/qubes/usb-reset "/sys/bus/usb/devices/$busid"; then
+            echo "Failed to reset USB device $busid" >&2
+            exit 1
+        fi
+
+        # reload driver to make it fully available in backend again
+        if ! echo "$busid" > "/sys/bus/usb/drivers_probe"; then
+            echo "Failed to reload USB device $busid driver" >&2
+            exit 1
+        fi
+    else
+        echo "Device $busid not found or not attached to any VM!" >&2
+        exit 1
+    fi
+else
+    if ! printf '%s\n' "$domain" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]*$' || ! valid_busid "$busid"; then
+        echo "Invalid domain or USB busid!" >&2
+        exit 1
+    fi
+    DEVPATH="/sys/devices/platform/vhci_hcd"
+    if [ -d "${DEVPATH}.0" ]; then
+        DEVPATH="${DEVPATH}.0"
+    fi
+
+    statefile="/var/run/qubes/usb-import-${domain}-${busid}.state"
+    if [ ! -r "$statefile" ]; then
+        echo "Device $busid from domain $domain not attached!" >&2
+        exit 1
+    fi
+    read -r port < "$statefile"
+    case "$port" in ""|*[!0-9]*) echo "Invalid USB port: $port" >&2; exit 1 ;; esac
+    port_status=$(grep -- "^\\(hs\\|ss\\)\\? *$port " "$DEVPATH/status") || {
+        status=$?
+        echo "Failed to find USB port '$port'" >&2
+        exit "$status"
+    }
+    local_busid=${port_status##* }
+    echo "$port" > "$DEVPATH/detach"
+    rm -f -- "$statefile"
+    while [ -e "/sys/bus/usb/devices/$local_busid" ]; do
+        sleep 0.2
+    done
+fi

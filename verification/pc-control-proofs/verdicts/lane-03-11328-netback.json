@@ -1,0 +1,198 @@
+{
+  "lane": "lane-03-11328-netback",
+  "lane_id": "lane-03",
+  "upstream_issue": "#11328",
+  "finding_id": "M4-01 + M4-03 + M4-04",
+  "finding_ids": [
+    "M4-01",
+    "M4-03",
+    "M4-04"
+  ],
+  "title": "Guest-triggerable NetVM kernel xen-netback multi-queue multicast list race (M4-01), XDP headroom bounds/loop (M4-03), and Toeplitz hash disconnect/bounds defects (M4-04)",
+  "advisory": "/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/00d-CRITICAL-xen-netback-multiqueue-mcast-double-free-and-panics.md",
+  "verified_patches": [
+    {
+      "id": "11328a",
+      "finding": "M4-01",
+      "path": "/srv/qubes-lab/tracker/patches/verified/linux-kernel/11328a-linux-xen-netback-mcast-locking.patch",
+      "sha256": "8a006c398709caaa942b4d5b19111f6b0795ee8769734abb9983c4a305f6e084"
+    },
+    {
+      "id": "11328b",
+      "finding": "M4-03",
+      "path": "/srv/qubes-lab/tracker/patches/verified/linux-kernel/11328b-linux-xen-netback-xdp-headroom-bounds.patch",
+      "sha256": "cc6f0d8e5445088cde2279c75685628ca32f18550dc15288e861076e67d1eaf4"
+    },
+    {
+      "id": "11328c",
+      "finding": "M4-04",
+      "path": "/srv/qubes-lab/tracker/patches/verified/linux-kernel/11328c-linux-xen-netback-hash-safety.patch",
+      "sha256": "c57aaedadfa066a1d60896d5c95dfaeda4844f189bd964ab264ab8dd733e4a87"
+    }
+  ],
+  "cross_boundary_surface": "Compromised networked AppVM/DispVM -> upstream NetVM (sys-firewall / sys-net / sys-whonix) Linux 6.18.64-1.qubes Ring-0 kernel via xen-netback multi-queue TX extra info, XenStore xdp-headroom, and Toeplitz control-ring hash lifecycle (default bare-metal dom0 hosts no guest VIFs and is unaffected)",
+  "pc_control_class": "Class B (deterministic ud2 kernel BUG traps in static .text under CONFIG_LIST_HARDENED=y / CONFIG_DEBUG_LIST=y / CONFIG_BUG_ON_DATA_CORRUPTION=y for M4-01 and BUG_ON(cache.count) for M4-04) + Class C (0 function pointers read from struct xenvif_mcast_addr; theoretical kmalloc-64 cross-object slab reclaim undemonstrated under CONFIG_RANDOM_KMALLOC_CACHES=y + CONFIG_SLAB_FREELIST_HARDENED=y + CONFIG_PANIC_ON_OOPS=y) + Class A (data-only RX headroom arithmetic/memmove for M4-03 and data-only Toeplitz XOR/shift loop for M4-04)",
+  "verdict": "ZERO_PC_CONTROL_CONFIRMED_PRE_AND_POST_FIX",
+  "direct_pc_control_pre_fix": false,
+  "direct_pc_control_post_fix": false,
+  "pc_controlled_pre_fix": 0,
+  "pc_controlled_post_fix": 0,
+  "canary_hits_pre_fix": 0,
+  "canary_hits_post_fix": 0,
+  "pc_in_rx_text_pre_fix": 1,
+  "pc_in_rx_text_post_fix": 1,
+  "indirect_branch_fault_pre_fix": 0,
+  "indirect_branch_fault_post_fix": 0,
+  "honest_scope_summary": "Zero Program Counter (PC / RIP) control is demonstrated or directly reachable pre-fix or post-fix across any of the three #11328 xen-netback defects (M4-01, M4-03, M4-04); demonstrated live security impact is NetVM Ring-0 availability loss (DoS / kernel panic). Static ELF CFG analysis (elf_cfg_check.py + objdump -d -r) across wave3 xen-netback.ko, live-m401 patched xen-netback.ko, and unpatched baseline xen-netback.ko confirms 0 dynamic indirect calls and 0 dynamic indirect jumps across all 24-26 multicast, XDP headroom/RX, and Toeplitz hash functions. For M4-01 (11328a), struct xenvif_mcast_addr (40 bytes, kmalloc-64) contains zero read function-pointer fields (kfree_rcu passes compile-time offset +0x10 via kvfree_call_rcu(&mcast->rcu, mcast), never reading rcu.func), and Qubes 4.3.2 kernels enforce CONFIG_LIST_HARDENED=y, CONFIG_DEBUG_LIST=y, CONFIG_BUG_ON_DATA_CORRUPTION=y, and CONFIG_PANIC_ON_OOPS=y so __list_del_entry_valid_or_report() runs BEFORE writing next->prev or prev->next and executes a deterministic ud2 (0f 0b) trap inside static kernel .text (verified live in Trace 25 at RIP __list_del_entry_valid_or_report+0x92/0xe0; post-fix 11328a survived 2 x 10,000 live two-queue rounds in Trace 27). For M4-03 (11328b), the RX/XDP headroom path performs pure integer offset arithmetic and data copy/grant-batch descriptors with 0 indirect calls (live kernel impact for xdp-headroom==4096 is a zero-progress kthread loop and xenwatch deadlock; 4097..32767 is rejected by Xen GNTTABOP_copy with GNTST_bad_copy_arg). For M4-04 (11328c), xen_netif_toeplitz_hash() is a pure bitwise XOR/shift data loop with 0 indirect calls and multi-queue ctrl_irq==0 reconnect hits a deterministic ud2 BUG_ON(vif->hash.cache.count) trap at xenvif_init_hash+0x37. All 3 subtests pass pc_guard and ASan/UBSan/LSan pre-fix -> post-fix verification with canary_hits == 0 and PC_CONTROLLED == 0.",
+  "tcb_hardening": {
+    "config_file": "/srv/qubes-lab/tcb/qubes-kernel-base.config",
+    "CONFIG_LIST_HARDENED": true,
+    "CONFIG_DEBUG_LIST": true,
+    "CONFIG_BUG_ON_DATA_CORRUPTION": true,
+    "CONFIG_PANIC_ON_OOPS": true,
+    "CONFIG_SLAB_FREELIST_HARDENED": true,
+    "CONFIG_RANDOM_KMALLOC_CACHES": true
+  },
+  "live_trace_evidence": {
+    "pre_fix_trace_25": {
+      "path": "/srv/qubes-lab/tracker/traces/25-live-netback-m4-01-pre-fix-kernel-panic.txt",
+      "sha256": "648a1e11f7014f4136a8f8f2c152a3fc0008fe97a153784aec3441c94a059851",
+      "kernel": "6.18.64-1.qubes.fc41.x86_64",
+      "fault_rip": "0010:__list_del_entry_valid_or_report+0x92/0xe0",
+      "fault_opcode": "0f 0b (ud2)",
+      "bug_location": "lib/list_debug.c:59 (prev is LIST_POISON2 dead000000000122)",
+      "caller": "xenvif_tx_build_gops.constprop.0+0x58b/0x8f0 [xen_netback]",
+      "pc_in_static_kernel_text": true,
+      "pc_controlled": false
+    },
+    "post_fix_trace_27": {
+      "path": "/srv/qubes-lab/tracker/traces/27-live-netback-m4-01-post-fix-10000-rounds.txt",
+      "sha256": "1b33b1fed3a10239753c40f2a6aef670acc06611a97fdf4d3b9686aeed64afcf",
+      "patched_ko_sha256": "837ec9cb6e2e31f9da569762735905fb05d3f52de6c646cb4756198ee62dedb0",
+      "rounds_completed": "2 x 10,000 two-queue rounds (rc=0, m401_monitor count=0, 3/3 ICMP OK)"
+    }
+  },
+  "static_elf_cfg_proof": {
+    "wave3_ko": {
+      "path": "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/xen-netback.ko",
+      "sha256": "8bf140753d175de1aeeb9068e48df0135ae1d10e52e2b4a0e57ef24686e644e9",
+      "note": "Compiled during wave3 verification with 11328a-c applied",
+      "target_functions_matched": 24,
+      "dyn_indirect_calls": 0,
+      "dyn_indirect_jmps": 0,
+      "list_del_valid_check_precedes_writes": true,
+      "rcu_free_call": "kvfree_call_rcu(&mcast->rcu, mcast) via lea 0x10(%r15),%rdi (0 fn-ptr reads)"
+    },
+    "live_m401_patched_ko": {
+      "path": "/srv/qubes-lab/runs/live-m401/xen-netback-patched/xen-netback.ko",
+      "sha256": "837ec9cb6e2e31f9da569762735905fb05d3f52de6c646cb4756198ee62dedb0",
+      "note": "Live-tested 6.18.64-1.qubes module from Trace 27 with 11328a-c applied",
+      "target_functions_matched": 26,
+      "dyn_indirect_calls": 0,
+      "dyn_indirect_jmps": 0,
+      "list_del_valid_check_precedes_writes": true,
+      "rcu_free_call": "kvfree_call_rcu(&mcast->rcu, mcast) via lea 0x10(%rbx),%rdi (0 fn-ptr reads)"
+    },
+    "unpatched_baseline_ko": {
+      "path": "/srv/qubes-lab/runs/virtgpu.9xi0drYu/guest-kernel/build/linux/drivers/net/xen-netback/xen-netback.ko",
+      "sha256": "d3a9072f4f1241440c2d639445cdff5e20c8c5756d781a857cd590400f181f5d",
+      "note": "Unpatched baseline xen-netback.ko (clamps xdp-headroom to 0x7fff, lockless mcast)",
+      "target_functions_matched": 25,
+      "dyn_indirect_calls": 0,
+      "dyn_indirect_jmps": 0,
+      "list_del_valid_check_precedes_writes": true,
+      "rcu_free_call": "kvfree_call_rcu / kfree direct calls (0 fn-ptr reads)"
+    },
+    "harness_objects": {
+      "pre_fix_obj_functions_matched": 28,
+      "pre_fix_obj_dyn_indirect_calls": 0,
+      "pre_fix_obj_dyn_indirect_jmps": 0,
+      "post_fix_obj_functions_matched": 28,
+      "post_fix_obj_dyn_indirect_calls": 0,
+      "post_fix_obj_dyn_indirect_jmps": 0
+    }
+  },
+  "subtests": [
+    {
+      "id": "11328a",
+      "finding_id": "M4-01",
+      "description": "Multi-queue xenvif_mcast_{add,del} race + CONFIG_LIST_HARDENED list_del with canary/sentinel-poisoned surrounding & freed kmalloc-64 slots",
+      "pre_fix_pc_guard": {
+        "exit_status": 132,
+        "caught_sig": 4,
+        "signal_name": "SIGILL (ud2 / __builtin_trap in __list_del_entry_valid_or_report)",
+        "pc_in_rx_text": 1,
+        "indirect_branch_fault": 0,
+        "canary_hits": 0,
+        "pc_controlled": 0
+      },
+      "post_fix_pc_guard": {
+        "rounds": "2,000 concurrent 2-thread add/match/del rounds + 64-entry cap check + teardown",
+        "exit_status": 0,
+        "caught_sig": 0,
+        "pc_in_rx_text": 1,
+        "indirect_branch_fault": 0,
+        "canary_hits": 0,
+        "pc_controlled": 0
+      },
+      "pre_fix_sanitizer": "Deterministic SIGILL ud2 trap (rc=-4) before next->prev / prev->next write; canary_hits=0",
+      "post_fix_sanitizer": "PASS under ASan+UBSan+LSan (exit=0, 0 races/leaks/OOB, canary_hits=0, PC_CONTROLLED=0)"
+    },
+    {
+      "id": "11328b",
+      "finding_id": "M4-03",
+      "description": "Unvalidated frontend xdp_headroom bounds & per-SKB headroom snapshot across struct xenvif_rx data memmove/offset path with adjacent canary-poisoned slots",
+      "pre_fix_pc_guard": {
+        "exit_status": 139,
+        "caught_sig": 11,
+        "signal_name": "SIGSEGV (pure data memmove write across guard boundary in .text)",
+        "pc_in_rx_text": 1,
+        "indirect_branch_fault": 0,
+        "canary_hits": 0,
+        "pc_controlled": 0
+      },
+      "post_fix_pc_guard": {
+        "exit_status": 0,
+        "caught_sig": 0,
+        "pc_in_rx_text": 1,
+        "indirect_branch_fault": 0,
+        "canary_hits": 0,
+        "pc_controlled": 0
+      },
+      "pre_fix_sanitizer": "AddressSanitizer: heap-buffer-overflow WRITE of size 64 in xenvif_rx_data_slot -> memmove (rc=1, canary_hits=0)",
+      "post_fix_sanitizer": "PASS under ASan+UBSan+LSan (exit=0, headroom > 2048 rejected, 256B XDP works, canary_hits=0, PC_CONTROLLED=0)"
+    },
+    {
+      "id": "11328c",
+      "finding_id": "M4-04",
+      "description": "Toeplitz hash key/table/tag bounds & multi-queue ctrl_irq==0 disconnect/reconnect BUG_ON(vif->hash.cache.count) with canary-poisoned buffers",
+      "pre_fix_pc_guard": {
+        "exit_status": 132,
+        "caught_sig": 4,
+        "signal_name": "SIGILL (ud2 BUG_ON(vif->hash.cache.count) in xenvif_init_hash)",
+        "pc_in_rx_text": 1,
+        "indirect_branch_fault": 0,
+        "canary_hits": 0,
+        "pc_controlled": 0
+      },
+      "post_fix_pc_guard": {
+        "exit_status": 0,
+        "caught_sig": 0,
+        "pc_in_rx_text": 1,
+        "indirect_branch_fault": 0,
+        "canary_hits": 0,
+        "pc_controlled": 0
+      },
+      "pre_fix_sanitizer": "UBSan index 130 out of bounds for uint32_t[128] + ASan heap-buffer-overflow WRITE of size 40 in xenvif_set_hash_key (rc=1, canary_hits=0 on data-only Toeplitz XOR/shift loop)",
+      "post_fix_sanitizer": "PASS under ASan+UBSan+LSan (exit=0, single-page key bounce buffer + unconditional hash reset/flush on disconnect, canary_hits=0, PC_CONTROLLED=0)"
+    }
+  ],
+  "artifacts": {
+    "proof_md": "reproducers/pc-control-proofs/lane-03-11328-netback/PROOF.md",
+    "verdict_json": "reproducers/pc-control-proofs/lane-03-11328-netback/verdict.json",
+    "results_log": "reproducers/pc-control-proofs/lane-03-11328-netback/results.log",
+    "c_harness": "reproducers/pc-control-proofs/lane-03-11328-netback/tests/test_pc_11328_netback.c",
+    "python_runner": "reproducers/pc-control-proofs/lane-03-11328-netback/tests/run_test.py"
+  },
+  "timestamp_utc": "2026-12-09T11:55:00Z"
+}

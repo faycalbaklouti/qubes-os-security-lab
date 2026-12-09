@@ -27,3 +27,13 @@
 
 4. **Explicitly refuted & withdrawn Round-1 candidate (`apparmor-profile-torbrowser.patch`):**
    - Withdrawn after live kernel `aa-exec` testing showed that Linux `fs/proc/base.c` (`environ_open` -> `mm_access(task, PTRACE_MODE_READ_FSCREDS)`) triggers AppArmor `ptrace (read)` mediation against the target task's profile (already denying cross-profile `/proc/<pid>/environ` reads with `EACCES`), while `@{pid}` expands at profile compile time to a numeric regex that does not isolate sibling processes sharing `home.tor-browser.firefox`.
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Class B / Class A2 (intra-VM AppArmor PAM-helper confinement, optional / Host-Live-ISO / non-Qubes utilities, and build scripts — `0` cross-qube `PC` control; `PC_CONTROLLED = 0` pre & post)
+- **What the proof shows:** None of these 15 Whonix/Kicksecure patches crosses a Qubes or Xen VM boundary (`apparmor-profile-dist` transitions intra-VM `/usr/libexec/security-misc/` helpers from `rUx` to `rPx -> security_misc_pam_helpers`; `corridor` locks `ip6tables` `FORWARD`; `hardened-kernel` enforces `gpgv`; `live-config-dist` is Host Live ISO only). Source-bound C `pc_guard` + `elf_cfg_check.py` testing of non-Qubes Wayland daemon `kloak` (`find_wl_compositor` newline/`=` guard & 32-bit coordinate overflow) confirms `0` dynamic indirect calls and `PC_CONTROLLED = 0` pre- and post-fix.
+- **Proof artifacts & recorded trace:** [`lane-18-expansion-51-56.md`](../../verification/pc-control-proofs/proofs/lane-18-expansion-51-56.md) (JSON verdict: [`lane-18-expansion-51-56.json`](../../verification/pc-control-proofs/verdicts/lane-18-expansion-51-56.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+  PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-18-expansion-51-56/tests/run_test.py
+  ```

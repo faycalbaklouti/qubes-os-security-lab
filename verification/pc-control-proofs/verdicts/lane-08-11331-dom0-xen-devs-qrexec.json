@@ -1,0 +1,343 @@
+{
+  "lane": "lane-08-11331-dom0-xen-devs-qrexec",
+  "lane_id": "lane-08",
+  "upstream_issue": "#11331 (with #11327b, m2-04, libxl-qmp-01, 16-LOW, and 11330c cross-check)",
+  "finding_id": "11331a..g + 11327b + m2-04 + libxl-qmp-01 + 16-LOW",
+  "title": "qrexec-daemon policy_pending bounds & NULL deref (#11331a), local /dev/xen/{gntalloc,gntdev,evtchn,privcmd} kernel drivers (#11331b..e), xen-pciback (#11331f), xen-scsiback (#11331g), libxenvchan (#11327b), vchan-socket-proxy (m2-04), libxl_qmp (libxl-qmp-01), and qrexec robustness (16-LOW)",
+  "advisories": [
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/28-HIGH-LOCAL-linux-dom0-xen-core-gntalloc-gntdev-evtchn-privcmd.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/31-MEDIUM-dom0-pacat-vchan-proxy-qrexec-pciback-scsiback-and-libxl-qmp.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/16-LOW-qrexec-policy-and-daemon-robustness.md"
+  ],
+  "pc_control_class": "Class A1 (11331a policy_pending read-only .bss OOB & 16-LOW qrexec-agent ident over-read) + Class A (11331a NULL data deref & signal slot leak, libxl-qmp-01 SIGABRT DoS, m2-04 stubdom marker EBADF, 11330c guest-alone NULL cork SIGABRT) + Class B (11331b..e local 0660 root:qubes /dev/xen/* with no cross-qube boundary, 11331g unloaded =m xen-scsiback, 11327b local init error, m2-04 local AF_UNIX EAGAIN) + Class C (11331f stubdom xen-pciback disconnect ordering with 0 indirect calls)",
+  "verdict": "ZERO_CROSS_BOUNDARY_PC_CONTROL_CONFIRMED_PRE_AND_POST_FIX",
+  "direct_pc_control_pre_fix": false,
+  "direct_pc_control_post_fix": false,
+  "cross_boundary_pc_control_pre_fix": false,
+  "cross_boundary_pc_control_post_fix": false,
+  "pc_controlled_pre_fix": 0,
+  "pc_controlled_post_fix": 0,
+  "canary_hits_pre_fix": 0,
+  "canary_hits_post_fix": 0,
+  "pc_in_rx_text_pre_fix": {
+    "native_or_signaled_fault_runs": 1,
+    "sanitizer_or_raw_exit_no_telemetry_runs": 0,
+    "pc_unknown_on_no_telemetry_runs": 1
+  },
+  "pc_in_rx_text_post_fix": 1,
+  "indirect_branch_fault_pre_fix": 0,
+  "indirect_branch_fault_post_fix": 0,
+  "honest_scope_summary": "Zero cross-qube Program Counter (PC / RIP) control exists pre-fix or post-fix across any finding in Lane 08. (1) In qrexec-daemon (#11331a, 31-MEDIUM & 16-LOW), struct _policy_pending is a 40-byte (0x28) pure-data struct { pid_t pid; char params.ident[32]; enum policy_response response_sent; } with ZERO function pointers and ZERO heap pointers, followed in .bss (0xd980..0x10180) by clients[256] (0x10180..0x10980, struct _client { int state; int version; }). Stripped/unstripped qrexec-daemon is built with PIE, NX (GNU_STACK RW), Full RELRO (BIND_NOW), stack-protector (stack_chk=20), and has ZERO dynamic indirect calls across its entire .text section (4,919 instructions, 46 C functions). Pre-fix i == 256 performs a read-only .bss load of clients[0].version into qrexec_log() and terminates the local client fd; signal-killed reap_children() leaks slots (availability DoS only); and main-branch handshake_and_go(cmd=NULL) performs a deterministic NULL-page data load at 0x8 inside the forked per-request child (SIGSEGV, pc_in_rx_text=1, ind_br_fault=0, PC_CONTROLLED=0). (2) All four /dev/xen/{gntalloc,gntdev,evtchn,privcmd} kernel driver findings (#11331b..e, 28-HIGH-LOCAL) are Class B: no cross-qube trust boundary exists because /dev/xen/* is 0660 root:qubes inside the local domain (where %qubes already has NOPASSWD: ALL on default Qubes OS 4.3.2 installs), and xen-gntalloc.ko, xen-gntdev.ko, xen-privcmd.ko, and evtchn_ioctl/events_base lifecycle paths contain 0 dynamic indirect calls on the affected structs. (3) xen-pciback (#11331f) is connected to the stubdomain (not HVM), has 0 dynamic indirect calls in xen_pcibk_disconnect/xen_pcibk_do_op/xen_pcibk_handle_event, and manifests live as a xenwatch disconnect spin/deadlock (Class C / DoS). xen-scsiback (#11331g) has 0 dynamic indirect calls across the entire module and is never loaded (=m) in Qubes OS 4.3.2 (Class B). libxenvchan (#11327b) is a local init-error bad free() with 0 indirect calls (Class B); vchan-socket-proxy (m2-04) EAGAIN insiz=-1 is local AF_UNIX only while the cross-domain stubdomain 0x01 marker only triggers EBADF double-close; and libxl-qmp-01 triggers assert(!ev->tx_buf) SIGABRT DoS in virtxend (pc_in_rx_text=1, PC_CONTROLLED=0). All 12/12 C+ASan/UBSan+pc_guard subtests fail pre-fix with PC_CONTROLLED=0 and pass post-fix (-DFIX_APPLIED) with exit=0, 0 sanitizer errors, canary_hits=0, and PC_CONTROLLED=0.",
+  "static_elf_cfg_proof": {
+    "qrexec_daemon": {
+      "stripped_binary": "/srv/qubes-lab/runs/live-dom0-daemons/stage/dom0-bin/qrexec-daemon",
+      "stripped_sha256": "f3dc2e9c610c95d64f245da689ee9c08cb0457fc9140c0c6c52ab64ea6c7d81e",
+      "unstripped_symbol_peer": "/srv/qubes-lab/runs/live-dom0-daemons/bin/qrexec-daemon.fc41",
+      "unstripped_sha256": "7603b28e44ff5ef47fdbe6739200277ec70a2bcb7a4ecd9e16abfced902fa5aa",
+      "hardening": {
+        "pie": true,
+        "nx_stack": true,
+        "full_relro_bind_now": true,
+        "stack_protector": true,
+        "stack_chk_functions": 20
+      },
+      "text_total_insns": 4919,
+      "text_dynamic_indirect_calls": 0,
+      "policy_pending_geometry": {
+        "struct_name": "struct _policy_pending",
+        "sizeof_bytes": 40,
+        "array_count": 256,
+        "bss_start": "0xd980",
+        "bss_end": "0x10180",
+        "adjacent_bss_symbol": "clients (0x10180..0x10980, struct _client { int state; int version; })",
+        "function_pointer_fields": 0,
+        "data_pointer_fields": 0
+      },
+      "inspected_functions": {
+        "main (inlines handle_cmdline_body_from_client & reap_children)": {
+          "addr": "0x1780",
+          "insns": 1922,
+          "dyn_indirect_calls": 0
+        },
+        "signal_handler": {
+          "addr": "0x3e10",
+          "insns": 10,
+          "dyn_indirect_calls": 0
+        },
+        "send_service_refused": {
+          "addr": "0x3f20",
+          "insns": 59,
+          "dyn_indirect_calls": 0
+        },
+        "handle_execute_service (inlines find_policy_pending_slot)": {
+          "addr": "0x4960",
+          "insns": 530,
+          "dyn_indirect_calls": 0
+        },
+        "sigchld_handler": {
+          "addr": "0x5540",
+          "insns": 3,
+          "dyn_indirect_calls": 0
+        },
+        "handshake_and_go": {
+          "addr": "0x6730",
+          "insns": 119,
+          "dyn_indirect_calls": 0
+        }
+      }
+    },
+    "libqrexec_utils_so_4": {
+      "binary": "/srv/qubes-lab/runs/live-dom0-daemons/stage/dom0-bin/libqrexec-utils.so.4",
+      "sha256": "0df92088d82d42062e62672e5fb8d88cdc50c91a5a606fc83b2b1eb131b713e4",
+      "hardening": {
+        "dso_pic": true,
+        "nx_stack": true,
+        "full_relro_bind_now": true,
+        "stack_protector": true
+      },
+      "note": "0 dynamic indirect calls in load_service_config, parse_qubes_rpc_command, execute_parsed_qubes_rpc_command; sole indirect call in DSO is fix_fds (0x3854) invoking static exec_func (&do_exec) in child."
+    },
+    "kernel_modules": {
+      "xen_gntalloc_ko": {
+        "binary": "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/xen-gntalloc.ko",
+        "sha256": "b6d666558ea712279acf851c7e1b64f2f3840de95406602f2c12fc8d9f60d85c",
+        "functions_checked": 24,
+        "dynamic_indirect_calls": 0
+      },
+      "xen_gntdev_ko": {
+        "binary": "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/xen-gntdev.ko",
+        "sha256": "58270c3db73e24db69ea25e9d27461a3ef30aad659bfabfeb0cbfdcff64bea3d",
+        "functions_checked": 98,
+        "dynamic_indirect_calls": 0
+      },
+      "xen_evtchn_ko_and_events_base_o": {
+        "evtchn_binary": "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/xen-evtchn.ko",
+        "evtchn_sha256": "bc0888c302d90f8e3b509572fd4b3c4854934e23e148e0d947b09a3da8511c7a",
+        "events_base_binary": "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/events_base.o",
+        "events_base_sha256": "38fbe0b5e452c02495be726bf072f7b4ebef880646a22f3b99c313c18f363765",
+        "vulnerable_path_dynamic_indirect_calls": 0,
+        "note": "0 indirect calls in evtchn_ioctl, evtchn_bind_to_user, evtchn_read, evtchn_write, evtchn_open, evtchn_release, lateeoi_list_add, lateeoi_list_del, delayed_free_irq, irq_from_evtchn, evtchn_make_refcounted (sole indirect calls are VFS poll_wait in evtchn_poll and const global evtchn_ops->nr_channels in bind_evtchn_to_irq_chip)."
+      },
+      "xen_privcmd_ko": {
+        "binary": "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/xen-privcmd.ko",
+        "sha256": "f1e270f85407ee9943ea9560f44df9b2be03997a92447ea400d49f495b547c33",
+        "functions_checked": 58,
+        "dynamic_indirect_calls": 0
+      },
+      "xen_pciback_ko": {
+        "binary": "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/xen-pciback.ko",
+        "sha256": "b64f9b487b6ac5ad5849f7dd8f1075bf328c77b8aea88c5e4ea2457c0c431018",
+        "disconnect_and_op_dynamic_indirect_calls": 0,
+        "note": "0 dynamic indirect calls in xen_pcibk_disconnect (0x4970), xen_pcibk_do_op (0x47f0), xen_pcibk_handle_event (0x4860)."
+      },
+      "xen_scsiback_ko": {
+        "binary": "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/xen-scsiback.ko",
+        "sha256": "fafc730c97ebf07393312eea8d3faf89871db66330455c68c9cfe0181c4a4293",
+        "functions_checked": 92,
+        "dynamic_indirect_calls": 0
+      }
+    }
+  },
+  "findings": [
+    {
+      "id": "11331a (QREXEC-01: policy_pending OOB & signal reap)",
+      "advisory": "31-MEDIUM & 16-LOW",
+      "patch": "/srv/qubes-lab/tracker/patches/verified/userspace-c/11331a-qubes-core-qrexec-daemon-safety-r43.patch",
+      "patch_sha256": "0867121ebe8ae495504146b4efc090b9eef892c9c6a8eabf9c6d1d91f69faaa7",
+      "class": "Class A1",
+      "cross_boundary": true,
+      "surface": "Guest qrexec-agent (slot fill via signal-killed policy children) + local dom0 qrexec-client MSG_SERVICE_CONNECT -> dom0 qrexec-daemon",
+      "mechanism": "Read-only .bss OOB load of policy_pending[256].params.ident (reading adjacent clients[0].version) into qrexec_log() on unmatched MSG_SERVICE_CONNECT, plus WIFSIGNALED slot leak in reap_children(). Zero writes, zero function pointers, zero indirect calls.",
+      "pre_fix_observed": "ASan global-buffer-overflow READ of size 1 past g_policy_pending[256]; native pc_guard exit=0, canary_hits=0, PC_CONTROLLED=0",
+      "post_fix_observed": "Fail-closed WIFSIGNALED reap (RESPONSE_DENY, policy_pending_max -> -1), strict is_valid_connect_ident + strcmp, logs buf instead of policy_pending[i]; exit=0, 0 ASan/UBSan errors, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "11331a (QREXEC-02: handshake_and_go cmd==NULL & send_service_refused vchan==NULL)",
+      "advisory": "31-MEDIUM & 16-LOW",
+      "patch": "/srv/qubes-lab/tracker/patches/verified/userspace-c/11331a-qubes-core-qrexec-daemon-safety-main.patch",
+      "patch_sha256": "c027d8daaadca593d03f8ad5247acf7cf541dd81e2153c737521dad6824ad1ea",
+      "class": "Class A",
+      "cross_boundary": true,
+      "surface": "Guest service request (>255-byte name on upstream main / R4.4 only; absent in Qubes 4.3.2 qrexec 4.3.15) -> forked per-request dom0 child",
+      "mechanism": "NULL-page data load cmd->cmdline (0x8) when prepare_ret != 0 and cmd == NULL inside forked child; parent daemon unaffected.",
+      "pre_fix_observed": "UBSan null-pointer member access + SIGSEGV at addr=0x8 inside .text (pc_in_rx_text=1, ind_br_fault=0, canary_hits=0, PC_CONTROLLED=0)",
+      "post_fix_observed": "Ternary guard cmd ? cmd->cmdline : '(unparsed)' and vchan != NULL guard; exit=0, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "16-LOW (qrexec-agent handle_service_refused & dead-code load_service_config)",
+      "advisory": "16-LOW",
+      "patch": "/srv/qubes-lab/tracker/patches/qubes-core-qrexec.patch",
+      "patch_sha256": "f34c0dfbb3d8ac339f6905595a23f776a04e654853bf0ca5c2d19866c2fa035e",
+      "class": "Class A1",
+      "cross_boundary": true,
+      "surface": "dom0 qrexec-daemon MSG_SERVICE_REFUSED -> VM qrexec-agent",
+      "mechanism": "32-byte params.ident lacked forced NUL termination before LOG('%s') and checked truthy sscanf() instead of == 1 (treating EOF == -1 on empty string as match); load_service_config() free(user) is uncalled dead code.",
+      "pre_fix_observed": "ASan heap-buffer-overflow READ in printf_common & EOF branch trigger; canary_hits=0, PC_CONTROLLED=0",
+      "post_fix_observed": "Forced NUL at ident[31] and sscanf() == 1 check; exit=0, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "11331b (W2-4-01: xen-gntalloc next_file vs next_gref VMA close UAF)",
+      "advisory": "28-HIGH-LOCAL",
+      "patch": "/srv/qubes-lab/tracker/patches/verified/linux-kernel/11331b-linux-xen-gntalloc.patch",
+      "patch_sha256": "514af4762e3e6e8d7a12ad0af707635c25faf945d66a6bfcb0107cc5e962221b",
+      "class": "Class B",
+      "cross_boundary": false,
+      "surface": "Local intra-domain 0660 root:qubes /dev/xen/gntalloc only (%qubes already has NOPASSWD: ALL on default Qubes OS 4.3.2)",
+      "mechanism": "gntalloc_mmap walks next_file while gntalloc_vma_close walked global next_gref, prematurely freeing another fd's gref. Zero cross-qube path; 0 dynamic indirect calls in xen-gntalloc.ko.",
+      "pre_fix_observed": "ASan heap-use-after-free READ of size 4 on interleaved fdB gref; canary_hits=0, PC_CONTROLLED=0",
+      "post_fix_observed": "vm_priv->grefs[] records exact mapped grefs per VMA; exit=0, 0 ASan errors, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "11331c (W2-4-02..04: xen-gntdev mremap find_normal_page OOB, unmap_data reuse, dmabuf imp_list UAF)",
+      "advisory": "28-HIGH-LOCAL",
+      "patch": "/srv/qubes-lab/tracker/patches/verified/linux-kernel/11331c-linux-xen-gntdev.patch",
+      "patch_sha256": "a1d115bc02b31dd8f84764b9ad0fe7411d39a1e871599a45a3adeae9c282372f",
+      "class": "Class B",
+      "cross_boundary": false,
+      "surface": "Local intra-domain 0660 root:qubes /dev/xen/gntdev only (no cross-qube trigger)",
+      "mechanism": "Stale pages_vm_start after mremap indexes map->pages[] OOB; single embedded unmap_data reused on hole-split unmaps; dmabuf imp_list published before copy_to_user. 0 dynamic indirect calls in xen-gntdev.ko.",
+      "pre_fix_observed": "ASan heap-buffer-overflow READ of size 8 in gntdev_vma_find_normal_page; canary_hits=0, PC_CONTROLLED=0",
+      "post_fix_observed": "Rejects mremap/get_unmapped_area relocation, pins reapable_maps, bounds-checks pgnr, pre-allocates unmap_data[count]; exit=0, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "11331d (W2-4-05..06: xen-evtchn & events_base BIND_STATIC kernel IRQ free, refcnt clobber, RCU/eoi_list)",
+      "advisory": "28-HIGH-LOCAL",
+      "patch": "/srv/qubes-lab/tracker/patches/verified/linux-kernel/11331d-linux-xen-evtchn.patch",
+      "patch_sha256": "32f70646d3df387f7827632fedd1e33fd64766d5e94d3b2cc0b1144635f079d6",
+      "class": "Class B",
+      "cross_boundary": false,
+      "surface": "Local intra-domain 0660 root:qubes /dev/xen/evtchn only (no cross-qube trigger)",
+      "mechanism": "IOCTL_EVTCHN_BIND_STATIC on non-shared kernel port (refcnt == -1) failed request_irq(-EBUSY) and called unbind_from_irq(), freeing live irq_info; second user bind clobbered refcnt 2 -> 1.",
+      "pre_fix_observed": "ASan heap-use-after-free READ of size 4 in evtchn_from_irq; canary_hits=0, PC_CONTROLLED=0",
+      "post_fix_observed": "Rejects restricted fds / invalid ports / refcnt < 0 with -EBUSY, preserves refcnt > 1, RCU-frees irq_info; exit=0, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "11331e (W2-4-07: xen-privcmd mmap_resource VMA geometry & error rollback)",
+      "advisory": "28-HIGH-LOCAL",
+      "patch": "/srv/qubes-lab/tracker/patches/verified/linux-kernel/11331e-linux-xen-privcmd.patch",
+      "patch_sha256": "ac4d2379d52a234dedfbd73bf17a685cddd9505b3b28d4e84198b5d4db6471c2",
+      "class": "Class B",
+      "cross_boundary": false,
+      "surface": "Local intra-domain 0660 root:qubes /dev/xen/privcmd only (W2-4-08 CONFIG_XEN_PRIVCMD_EVENTFD disabled in Qubes 6.18.64)",
+      "mechanism": "privcmd_ioctl_mmap_resource omitted VMA size/start match and failed to roll back alloc_empty_pages() on hypercall error, causing privcmd_close() OOB read across smaller pages[]. 0 dynamic indirect calls in xen-privcmd.ko.",
+      "pre_fix_observed": "ASan heap-buffer-overflow READ of size 8 in privcmd_close; canary_hits=0, PC_CONTROLLED=0",
+      "post_fix_observed": "Validates unpopulated VMA start/size and rolls back vm_private_data on error; exit=0, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "11331f (M4-02: xen-pciback disconnect flush_work ordering & _XEN_PCIF_active spin)",
+      "advisory": "31-MEDIUM",
+      "patch": "/srv/qubes-lab/tracker/patches/verified/linux-kernel/11331f-linux-xen-pciback.patch",
+      "patch_sha256": "62cc6f6276b6245ecb550777746ecdc066c710641e2851c58c9fdceef3e554f5",
+      "class": "Class C",
+      "cross_boundary": true,
+      "surface": "Stubdomain (sys-net-dm / sys-usb-dm, not HVM) -> dom0 xen-pciback",
+      "mechanism": "xen_pcibk_disconnect unbound evtchn_irq before flush_work(&pdev->op_work) and spun while _XEN_PCIF_active stayed 1 (wedging xenwatch). Hostile review refuted lateeoi UAF on WQ_PERCPU; 0 dynamic indirect calls in xen_pcibk_disconnect / xen_pcibk_do_op / xen_pcibk_handle_event.",
+      "pre_fix_observed": "ASan heap-use-after-free READ on unquiesced op_work IRQ lookup; canary_hits=0, PC_CONTROLLED=0",
+      "post_fix_observed": "Sets _PDEVF_disconnecting, disables IRQ, flushes op_work before unbind_from_irqhandler; exit=0, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "11331g (M4-05: xen-scsiback indirect SG 0-len, i_seg OOB read & double-fetch)",
+      "advisory": "31-MEDIUM",
+      "patch": "/srv/qubes-lab/tracker/patches/verified/linux-kernel/11331g-linux-xen-scsiback.patch",
+      "patch_sha256": "5ed9c9a4ef78accf9d4139a7a189a1e7de2cbfa36a8d94b7e9824c42a014b911",
+      "class": "Class B",
+      "cross_boundary": false,
+      "surface": "Unloaded kernel module (=m, never loaded in Qubes OS 4.3.2)",
+      "mechanism": "0-segment SG crash, final-element i_seg++ OOB read past ring_req->seg[nr_sgl], shared-page seg->length TOCTOU, and unquiesced disconnect. 0 dynamic indirect calls across all 92 symbols in xen-scsiback.ko.",
+      "pre_fix_observed": "ASan heap-buffer-overflow READ of size 2 past ring_segs[1]; canary_hits=0, PC_CONTROLLED=0",
+      "post_fix_observed": "Rejects 0-segment SGs, single-fetches cur_seg, guards (i + 1) < nr_segments, quiesces IRQ on disconnect; exit=0, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "11327b (M2-03: libxenvchan malloc vs calloc uninitialized cleanup on init failure)",
+      "advisory": "31-MEDIUM",
+      "patch": "/srv/qubes-lab/tracker/patches/verified/userspace-c/11327b-xen-419-libxenvchan-init-cleanup.patch",
+      "patch_sha256": "c223c8549ddedfc75921a2f2f3c5a1e372c8fb685f8ea2b935f745970f0f7315",
+      "class": "Class B",
+      "cross_boundary": false,
+      "surface": "Local XenStore/grant init failure path freeing local process malloc() arena",
+      "mechanism": "malloc() left xs_path, read.buffer, write.buffer, and blocking uninitialized; early init failure called libxenvchan_close() passing uninitialized local heap bytes to free() / xengntshr_unshare() (0 function pointers in struct libxenvchan).",
+      "pre_fix_observed": "Invalid free fault / munmap_chunk() SIGABRT (pc_in_rx_text=1, ind_br_fault=0, canary_hits=0, PC_CONTROLLED=0)",
+      "post_fix_observed": "calloc(1, sizeof(*ctrl)) + non-NULL buffer & is_server unshare/unmap guards; exit=0, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "m2-04 (M2-04: vchan-socket-proxy EAGAIN insiz=-1 underflow & client reconnect-marker)",
+      "advisory": "31-MEDIUM",
+      "patch": "/srv/qubes-lab/tracker/patches/verified/userspace-c/m2-04-xen-419-vchan-socket-proxy.patch",
+      "patch_sha256": "d5d93efcc39d4c7fa91f68645a11b5f87471fa1442b471df59efbdec85b21012",
+      "class": "Class B (AF_UNIX EAGAIN) / Class A (stubdom 0x01 marker EBADF)",
+      "cross_boundary": false,
+      "surface": "Local AF_UNIX input_fd for EAGAIN insiz=-1 OOB; stubdomain vchan for 0x01 reconnect-marker EBADF/bleed (no memory corruption)",
+      "mechanism": "`if (ret) insiz += ret;` decremented insiz to -1 on local AF_UNIX EAGAIN; client-mode reconnect-marker parsed incoming 0x01 causing double-close (EBADF) and retained outbuf.",
+      "pre_fix_observed": "ASan heap-buffer-overflow WRITE of size 1 at inbuf[-1]; canary_hits=0, PC_CONTROLLED=0",
+      "post_fix_observed": "`if (ret > 0) insiz += ret;`, server-only marker gate, close_socket_fds() deduplication; exit=0, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "libxl-qmp-01 (LIBXL-QMP-01: pipelined QMP reply assert(!ev->tx_buf) DoS; plus 11330c cross-check)",
+      "advisory": "31-MEDIUM",
+      "patch": "/srv/qubes-lab/tracker/patches/verified/userspace-c/libxl-qmp-01-xen-419-qmp-txbuf-guard.patch",
+      "patch_sha256": "6c2404a0f2349fe99c41507fe156942dc06456b1efca6d11c9328882db25b771",
+      "class": "Class A",
+      "cross_boundary": true,
+      "surface": "Compromised stubdomain -> dom0 virtxend QMP state machine (and guest -> pacat-simple-vchan cross-checked with Lane 10)",
+      "mechanism": "Predictable initial QMP ID 0x786c7101 allowed stubdomain to pipeline greeting + reply before POLLOUT flushed ev->tx_buf, hitting assert(!ev->tx_buf) SIGABRT in virtxend (and guest-alone NULL play_stream hits pa_stream_is_corked(NULL) SIGABRT in 11330c).",
+      "pre_fix_observed": "Assertion `!ev->tx_buf' failed -> SIGABRT (sig=6, pc_in_rx_text=1, ind_br_fault=0, canary_hits=0, PC_CONTROLLED=0)",
+      "post_fix_observed": "Returns ERROR_PROTOCOL_ERROR_QMP (-24) cleanly when tx_buf/msg still pending; exit=0, PC_CONTROLLED=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    }
+  ],
+  "test_suite": {
+    "harness_c": "reproducers/pc-control-proofs/lane-08-11331-dom0-xen-devs-qrexec/tests/test_pc_11331_qrexec_and_xendevs.c",
+    "runner_py": "reproducers/pc-control-proofs/lane-08-11331-dom0-xen-devs-qrexec/tests/run_test.py",
+    "results_log": "reproducers/pc-control-proofs/lane-08-11331-dom0-xen-devs-qrexec/results.log",
+    "matrices": {
+      "pre_fix_asan_ubsan": {
+        "subtests": 12,
+        "non_zero_exits": 12,
+        "canary_hits_total": 0,
+        "pc_controlled_total": 0
+      },
+      "post_fix_asan_ubsan": {
+        "subtests": 12,
+        "non_zero_exits": 0,
+        "canary_hits_total": 0,
+        "pc_controlled_total": 0
+      },
+      "pre_fix_native_pc_guard": {
+        "subtests": 12,
+        "non_zero_exits": 4,
+        "canary_hits_total": 0,
+        "pc_controlled_total": 0
+      },
+      "post_fix_native_pc_guard": {
+        "subtests": 12,
+        "non_zero_exits": 0,
+        "canary_hits_total": 0,
+        "pc_controlled_total": 0
+      }
+    }
+  },
+  "timestamp_utc": "2026-12-09T11:55:00Z"
+}

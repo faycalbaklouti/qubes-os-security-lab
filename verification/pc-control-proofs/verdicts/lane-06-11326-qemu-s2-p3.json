@@ -1,0 +1,336 @@
+{
+  "lane": "lane-06-11326-qemu-s2-p3",
+  "lane_id": "lane-06",
+  "upstream_issue": "#11326",
+  "finding_id": "QSTUB-01..08 + S2-QEMU + P3-QEMU-0001..0018",
+  "title": "QEMU 9.0.2 HVM stubdomain (#11326 retracted QSB items, 30-MEDIUM LSI/xen_pt/double-buffer, 38-MEDIUM s2 backports & GUI grant leak, 46-MEDIUM p3 18-patch VGA/IDE/EHCI/xHCI/UAS/SCSI hardening)",
+  "advisories": [
+    "/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/30-MEDIUM-UPSTREAM-qemu-lsi-unplug-uaf-xen-pt-and-qubes-gui-stubdom.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/38-MEDIUM-qemu-902-stubdom-xhci-rtl8139-ide-and-gui-grant-leak.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/46-MEDIUM-qemu-902-stubdom-stdvga-cve-ide-uas-xhci-and-scsi-hardening.md"
+  ],
+  "verified_patch_dirs": [
+    "/srv/qubes-lab/tracker/patches/verified/xen-qemu/",
+    "/srv/qubes-lab/tracker/patches/verified/saturation/s2-qemu-stubdom/",
+    "/srv/qubes-lab/tracker/patches/verified/post-saturation/p3-qemu-902/"
+  ],
+  "cross_boundary_surface": "Tier 1: HVM guest -> own unprivileged Linux PV stubdomain (<qube>-dm qemu-system-i386, -sandbox on, NOT dom0). Tier 2: <qube>-dm -> Xen hypervisor / dom0 (architecturally isolated; 0 QEMU bugs cross Tier 2).",
+  "pc_control_class": "Tier-2 Xen/dom0: ZERO PC CONTROL. Tier-1 <qube>-dm in-process: Class A1 (piix3-ide nsector=0 SIGFPE, piix3-ide stale fixed-static bm->dma_cb SIGFPE/SIGABRT, ehci 4-state SIGABRT, rtl8139 read-only OOB, GUI/double-buffer leaks) + Heap Memory Corruption (std VGA panning_buf OOB write, lsi53c895a unplug UAF, xhci reentrancy UAF, #11326a/b: ABSENT_UNASSISTED_MEMORY_CORRUPTION_ONLY; callback reachability DEMONSTRATED_IN_HARNESS_CALLBACK inside <qube>-dm unit harness only; 0 post-fix).",
+  "verdict": "ZERO_XEN_OR_DOM0_PC_CONTROL__STUBDOM_CONTAINED_AND_ZERO_POST_FIX",
+  "direct_pc_control_pre_fix": false,
+  "direct_pc_control_post_fix": false,
+  "pc_controlled_xen_or_dom0_pre_fix": 0,
+  "pc_controlled_xen_or_dom0_post_fix": 0,
+  "pc_controlled_pre_fix": 0,
+  "pc_controlled_pre_fix_unassisted": 0,
+  "pc_controlled_pre_fix_harness_callback_sim": 1,
+  "pc_controlled_post_fix": 0,
+  "canary_hits_pre_fix": 0,
+  "canary_hits_pre_fix_unassisted": 0,
+  "canary_hits_pre_fix_harness_callback_sim": 3,
+  "canary_hits_post_fix": 0,
+  "pc_in_rx_text_pre_fix": {
+    "native_or_signaled_fault_runs": 1,
+    "sanitizer_or_raw_exit_no_telemetry_runs": 0,
+    "pc_unknown_on_no_telemetry_runs": 1
+  },
+  "pc_in_rx_text_post_fix": 1,
+  "indirect_branch_fault_pre_fix_unassisted": 0,
+  "indirect_branch_fault_post_fix": 0,
+  "live_xen_stubdomain_pc_control_demonstrated": false,
+  "honest_scope_summary": "In Qubes OS 4.3.2, HVM QEMU 9.0.2 runs inside an isolated, unprivileged per-qube Linux PV stubdomain (<qube>-dm with -sandbox on), never in dom0. Zero QEMU defects in #11326, 30-MEDIUM, 38-MEDIUM, or 46-MEDIUM ever control Xen hypervisor or dom0 PC/RIP. Inside <qube>-dm pre-fix: (1) piix3-ide nsector=0 (38-MEDIUM) is a synchronous hardware idiv divide-by-zero trap (0x3a3253 in ide_set_sector, SIGFPE, pc_in_rx_text=1, PC_CONTROLLED=0, Class A1); (2) piix3-ide unstarted BMDMA callback bm->dma_cb (46-MEDIUM 0018) is strictly assigned from the 3-element static set {NULL, &ide_dma_cb, &ide_atapi_cmd_read_dma_cb} (hw/ide/pci.c:203,329), never arbitrary guest bytes, causing SIGFPE/SIGABRT in valid .text (PC_CONTROLLED=0, Class A1); (3) ehci 4-state bad-schedule DMA failure (46-MEDIUM 0007) hits g_assert_not_reached() (SIGABRT, PC_CONTROLLED=0, Class A1); (4) rtl8139 VLAN loopback OOB read (38-MEDIUM) and double-buffer.c / GUI grant leaks (#11326e, 38-MEDIUM) are read-only/leak defects (PC_CONTROLLED=0, Class A1); (5) heap memory-corruption bugs (#11326a dirty_bitmap, #11326b mapcache, #11326c/0009 lsi53c895a unplug UAF [unplugged at t=0s on default Linux HVMs], 38/0006 xhci reentrancy UAF [-full stubdom only], and 46/0001 std VGA panning_buf heap OOB write) have PC_CONTROLLED=0 unassisted (ABSENT_UNASSISTED_MEMORY_CORRUPTION_ONLY), reach pc_canary_observer ONLY when the unit-test harness explicitly poisons/places a callback struct on the simulated <qube>-dm heap (DEMONSTRATED_IN_HARNESS_CALLBACK, never live in a Xen stubdomain), and post-fix (-DFIX_APPLIED across gcc+clang ASan/UBSan/LSan plus real patched ASan qemu-system-i386 -qtest) achieve 0 OOB/UAF/leaks, canary_hits=0, and PC_CONTROLLED=0.",
+  "two_tier_boundary_analysis": {
+    "tier_1_guest_to_qube_dm": {
+      "process": "qemu-system-i386 inside unprivileged Linux PV stubdomain <qube>-dm (144 MiB RAM, -sandbox on)",
+      "unassisted_pc_controlled": 0,
+      "harness_assisted_callback_sim_only": [
+        "tc03b_11326c_lsi_unplug_uaf_harness_cb (unplugged at t=0s on default Linux HVMs)",
+        "tc07b_38_46_xhci_reentrancy_uaf_harness_cb (-full stubdomain only)",
+        "tc08b_46_stdvga_panning_oob_harness_cb (synthetic adjacent callback struct in unit test)"
+      ],
+      "post_fix_pc_controlled": 0
+    },
+    "tier_2_qube_dm_to_xen_and_dom0": {
+      "boundary": "<qube>-dm PV stubdomain -> Xen 4.19 hypervisor / dom0 (qubes-guid, libxl)",
+      "pre_fix_pc_controlled": 0,
+      "post_fix_pc_controlled": 0,
+      "note": "Zero QEMU bugs alone cross out of <qube>-dm; QSB 00b was explicitly retracted."
+    }
+  },
+  "findings": [
+    {
+      "id": "11326a / QSTUB-01 (00b-RETRACTED)",
+      "component": "hw/i386/xen/xen-hvm.c (get_physmapping, xen_sync_dirty_bitmap)",
+      "class": "ABSENT_UNASSISTED_MEMORY_CORRUPTION_ONLY",
+      "pre_fix_observed": "ASan heap-buffer-overflow (120B write past 1-word dirty_bitmap); 0 dynamic indirect calls; PC_CONTROLLED=0",
+      "post_fix_observed": "dirty_bitmap_size tracked & reallocated, range containment enforced; 0 errors, PC_CONTROLLED=0",
+      "pc_controlled_pre_unassisted": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "11326b / QSTUB-03 (00b-RETRACTED)",
+      "component": "hw/xen/xen-mapcache.c (xen_invalidate_map_cache_entry_unlocked)",
+      "class": "ABSENT_UNASSISTED_MEMORY_CORRUPTION_ONLY",
+      "pre_fix_observed": "ASan heap-use-after-free on chained data buffer when vaddr_base ignored; 0 dynamic indirect calls; PC_CONTROLLED=0",
+      "post_fix_observed": "vaddr_base range matched & full bucket chain walked; 0 errors, PC_CONTROLLED=0",
+      "pc_controlled_pre_unassisted": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "11326c / QSTUB-02 / P3-0009 (30-MEDIUM, 46-MEDIUM)",
+      "component": "hw/scsi/lsi53c895a.c (lsi_execute_script reentrant unplug & MSGOUT UAF)",
+      "class": "ABSENT_UNASSISTED_MEMORY_CORRUPTION_ONLY (DEMONSTRATED_IN_HARNESS_CALLBACK when unit harness poisons freed IRQState)",
+      "qvm_scope": "Unplugged at t=0s on default Qubes Linux HVMs (sys-net, sys-usb); active only on non-unplugging kernel='' HVMs with RO/SCSI disk",
+      "pre_fix_observed": "Unassisted: ASan heap-use-after-free, PC_CONTROLLED=0. Harness-poisoned IRQState->handler (+0x28): canary_hits=1 inside <qube>-dm unit harness",
+      "post_fix_observed": "object_ref/object_unref + !DEVICE(s)->realized guards abort post-unplug IRQ/script execution; canary_hits=0, PC_CONTROLLED=0",
+      "pc_controlled_pre_unassisted": 0,
+      "pc_controlled_pre_harness_sim": 1,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "11326e / QSTUB-05 & S2-GUI-01 (30-MEDIUM, 38-MEDIUM)",
+      "component": "gui-common/double-buffer.c & qubes-gui-agent-xen-hvm-stubdom",
+      "class": "Class A1",
+      "pre_fix_observed": "8 KiB reconnect buffer leak + stale data_count + UBSan memcpy(dst, NULL, 0) + grant surface leak across resize; PC_CONTROLLED=0",
+      "post_fix_observed": "free(buffer), reset offsets, size==0 early return, MSG_WINDOW_DUMP_ACK grant free; 0 leaks/UB, PC_CONTROLLED=0",
+      "pc_controlled_pre_unassisted": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "S2-IDE-01 (38-MEDIUM)",
+      "component": "hw/ide/core.c (cmd_specify WIN_SPECIFY nsector=0 -> ide_set_sector)",
+      "class": "Class A1",
+      "pre_fix_observed": "Hardware #DE on `idiv %rdi` at 0x3a3253 in ide_set_sector -> SIGFPE (exit=136, sig=8), pc_in_rx_text=1, ind_br_fault=0, PC_CONTROLLED=0",
+      "post_fix_observed": "cmd_specify rejects nsector==0 || nsector>255 (status 0x41 in qtest) + ide_set_sector guards heads==0||sectors==0; exit=0, PC_CONTROLLED=0",
+      "pc_controlled_pre_unassisted": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "S2-NET-01 / P3-0015 (38-MEDIUM, 46-MEDIUM)",
+      "component": "hw/net/rtl8139.c & net/net.c (short VLAN loopback OOB read)",
+      "class": "Class A1",
+      "pre_fix_observed": "ASan 4-byte heap OOB READ into guest RX DMA buffer; 0 dynamic indirect calls in rtl8139_receive / rtl8139_transfer_frame; PC_CONTROLLED=0",
+      "post_fix_observed": "MIN_BUF_SIZE post-VLAN clamp removed + ETH_ZLEN loopback padding; 0 OOB read, PC_CONTROLLED=0",
+      "pc_controlled_pre_unassisted": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "S2-USB-01 / P3-0006 (38-MEDIUM, 46-MEDIUM)",
+      "component": "hw/usb/hcd-xhci.c (CVE-2026-17588 / CVE-2026-111819 timer & MSI-X reentrancy)",
+      "class": "ABSENT_UNASSISTED_MEMORY_CORRUPTION_ONLY (DEMONSTRATED_IN_HARNESS_CALLBACK when unit harness poisons freed QEMUTimer)",
+      "qvm_scope": "Only instantiated in -full stubdomain (audio-model or stubdom-qrexec)",
+      "pre_fix_observed": "Unassisted: SIGSEGV data-load fault on glibc tcache safe-linked epctx->xhci inside .text (pc_in_rx_text=1, PC_CONTROLLED=0) & ASan heap-UAF. Harness-poisoned QEMUTimer->cb (+0x10): canary_hits=1 in unit harness",
+      "post_fix_observed": "mem_reentrancy_guard engaged + MemTxAttrs {.memory = 1} blocks MSI-X MMIO reentrancy; canary_hits=0, PC_CONTROLLED=0",
+      "pc_controlled_pre_unassisted": 0,
+      "pc_controlled_pre_harness_sim": 1,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "P3-0001..0004 (46-MEDIUM)",
+      "component": "hw/display/vga.c (CVE-2026-17516 panning_buf & CVE-2026-77913 text surface OOB write)",
+      "class": "ABSENT_UNASSISTED_MEMORY_CORRUPTION_ONLY (DEMONSTRATED_IN_HARNESS_CALLBACK in synthetic adjacent-struct unit arena)",
+      "qvm_scope": "Default-active std VGA on every Qubes R4.3 HVM",
+      "pre_fix_observed": "Unassisted: 992-byte heap OOB write past 96B panning_buf (ASan heap-buffer-overflow, PC_CONTROLLED=0). Synthetic adjacent callback struct in unit harness: canary_hits=1",
+      "post_fix_observed": "Unconditional panning_buf g_realloc + text-mode surface bounds check; 0 errors in C ASan & real QEMU qtest, canary_hits=0, PC_CONTROLLED=0",
+      "pc_controlled_pre_unassisted": 0,
+      "pc_controlled_pre_harness_sim": 1,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "P3-0018 (46-MEDIUM)",
+      "component": "hw/ide/pci.c, hw/ide/core.c, hw/ide/atapi.c (stale unstarted bm->dma_cb & DRQ_STAT drain)",
+      "class": "Class A1",
+      "pre_fix_observed": "bmdma_cmd_writeb `call *%rdx` (0x3a9f85) invokes stale bm->dma_cb constrained strictly to fixed static QEMU .text set {&ide_dma_cb, &ide_atapi_cmd_read_dma_cb}, causing SIGFPE in ide_set_sector (pc_in_rx_text=1, canary_hits=0, PC_CONTROLLED=0)",
+      "post_fix_observed": "bmdma_cancel_unstarted + bmdma_reset clear bm->dma_cb, callback drive_kind/dma_cmd guards, post-commit DRQ_STAT sglist drain (0B LSan leak), qtest PASS, PC_CONTROLLED=0",
+      "pc_controlled_pre_unassisted": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "P3-0007 Round-2 (46-MEDIUM)",
+      "component": "hw/usb/hcd-ehci.c (4-state EST_WAITLISTHEAD / EST_FETCHQH / EST_FETCHSITD / EST_FETCHQTD DMA recovery)",
+      "class": "Class A1",
+      "qvm_scope": "Default-active usb-ehci + usb-tablet on every Qubes R4.3 HVM",
+      "pre_fix_observed": "g_assert_not_reached() SIGABRT (exit=134, sig=6, pc_in_rx_text=1, PC_CONTROLLED=0) on next ehci_work_bh after bad-schedule DMA failure; 0 dynamic indirect calls in ehci_advance_state",
+      "post_fix_observed": "Resets non-idle intermediate fetch state to EST_ACTIVE -> clean USBSTS_HSE halt & HCRST recovery across all 4 states in C & real Round-2 ASan qtest; PC_CONTROLLED=0",
+      "pc_controlled_pre_unassisted": 0,
+      "pc_controlled_post": 0
+    }
+  ],
+  "static_elf_cfg_proof": {
+    "unpatched_qemu_902_binary": "/srv/qubes-lab/runs/wave4-xen-qemu/qemu-902-build/qemu-system-i386",
+    "patched_round2_asan_qemu_902_binary": "/srv/qubes-lab/runs/post-sat-20261204/p7-live-and-stack/verify-fable-p3/logs/work/build-r2/qemu-system-i386",
+    "functions": {
+      "ide_set_sector": {
+        "unpatched_addr": "0x3a31d0",
+        "insns": 66,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0,
+        "trap_site": "0x3a3253: 48 f7 ff  idiv %rdi (synchronous #DE SIGFPE when heads*sectors == 0)"
+      },
+      "bmdma_cmd_writeb": {
+        "unpatched_addr": "0x3a9f00",
+        "insns": 95,
+        "dyn_indirect_calls": 1,
+        "dyn_indirect_jmps": 0,
+        "indirect_call_site": "0x3a9f85: ff d2  call *%rdx (loads bm->dma_cb at +0x58, assigned strictly from {NULL, &ide_dma_cb, &ide_atapi_cmd_read_dma_cb} in hw/ide/pci.c:203,329)"
+      },
+      "vga_update_display": {
+        "unpatched_addr": "0x38eca0",
+        "insns": 1201,
+        "dyn_indirect_calls": 7,
+        "dyn_indirect_jmps": 0,
+        "note": "Inlines static vga_draw_graphic(); indirect calls dispatch static vga_draw_line_table[] and GraphicHwOps/DisplayChangeListener callbacks"
+      },
+      "lsi_execute_script": {
+        "unpatched_addr": "0x459c90",
+        "insns": 3039,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "xen_invalidate_map_cache_entry_unlocked": {
+        "unpatched_addr": "0x625830",
+        "insns": 258,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "xen_sync_dirty_bitmap.isra.0": {
+        "unpatched_addr": "0x588fd0",
+        "insns": 174,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "rtl8139_receive": {
+        "unpatched_addr": "0x3f68b0",
+        "insns": 388,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0,
+        "note": "Inlines static rtl8139_do_receive()"
+      },
+      "rtl8139_transfer_frame.isra.0": {
+        "unpatched_addr": "0x3f4a10",
+        "insns": 100,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "ehci_advance_state": {
+        "unpatched_addr": "0x49d400",
+        "insns": 2217,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "bmdma_cancel_unstarted": {
+        "patched_r2_addr": "0x24efa60",
+        "insns": 100,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      }
+    }
+  },
+  "dynamic_verification_matrix": {
+    "harness_c": "tests/test_pc_qemu_stubdom.c",
+    "runner_py": "tests/run_test.py",
+    "compilers_verified": [
+      "gcc",
+      "clang"
+    ],
+    "compiler_flags": "-O2 -g -Wall -Wextra -Werror [+ -fsanitize=address,undefined -fno-sanitize-recover=all]",
+    "configurations_executed": [
+      {
+        "name": "gcc_pre_native",
+        "cases": 13,
+        "unassisted_pc_controlled": 0,
+        "harness_sim_canary_hits": 3,
+        "pass": true
+      },
+      {
+        "name": "gcc_post_native",
+        "cases": 13,
+        "pc_controlled": 0,
+        "canary_hits": 0,
+        "pass": true
+      },
+      {
+        "name": "gcc_pre_asan",
+        "cases": 13,
+        "unassisted_defects_caught": 10,
+        "harness_sim_canary_hits": 3,
+        "pass": true
+      },
+      {
+        "name": "gcc_post_asan_lsan",
+        "cases": 13,
+        "pc_controlled": 0,
+        "canary_hits": 0,
+        "sanitizer_errors": 0,
+        "pass": true
+      },
+      {
+        "name": "clang_pre_native",
+        "cases": 13,
+        "unassisted_pc_controlled": 0,
+        "harness_sim_canary_hits": 3,
+        "pass": true
+      },
+      {
+        "name": "clang_post_native",
+        "cases": 13,
+        "pc_controlled": 0,
+        "canary_hits": 0,
+        "pass": true
+      },
+      {
+        "name": "clang_pre_asan",
+        "cases": 13,
+        "unassisted_defects_caught": 10,
+        "harness_sim_canary_hits": 3,
+        "pass": true
+      },
+      {
+        "name": "clang_post_asan_lsan",
+        "cases": 13,
+        "pc_controlled": 0,
+        "canary_hits": 0,
+        "sanitizer_errors": 0,
+        "pass": true
+      }
+    ],
+    "total_c_case_executions": 104,
+    "post_fix_failures": 0
+  },
+  "patched_qemu_qtest_smoke": {
+    "executed": true,
+    "binary": "/srv/qubes-lab/runs/post-sat-20261204/p7-live-and-stack/verify-fable-p3/logs/work/build-r2/qemu-system-i386",
+    "accel": "pc,accel=qtest",
+    "elapsed_sec": 0.106,
+    "exit_code": 0,
+    "sanitizer_errors": false,
+    "checks": {
+      "ide_nsector0_no_sigfpe": {
+        "pass": true,
+        "specify_status": "0x41",
+        "post_chs_read_status": "0x58"
+      },
+      "ide_stale_bmdma_cb_reset": {
+        "pass": true,
+        "bmdma_status": "0x05"
+      },
+      "stdvga_panning_and_text_oob": {
+        "pass": true,
+        "misc_reg": "0x00"
+      },
+      "ehci_bad_schedule_dma_recovery": {
+        "pass": true,
+        "round2_4state_tested": true,
+        "usbsts_waitlisthead": "0x00003010",
+        "usbcmd_after_hse": "0x00080020",
+        "usbsts_fetchqh": "0x00001010",
+        "usbsts_fetchqtd": "0x00001010",
+        "usbsts_fetchsitd": "0x00001010",
+        "qmp_running": "running"
+      }
+    }
+  },
+  "status": "PASS",
+  "timestamp_utc": "2026-12-09T11:55:00Z"
+}

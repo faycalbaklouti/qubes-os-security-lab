@@ -12,3 +12,14 @@ The old unit tests identified these code paths but did not establish a vulnerabi
 **Important patch warning:** The historical [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch) still includes changes to `H05A-03` and `H05A-04`. It must be **split before any upstream proposal**: remove the retracted device-policy changes, then independently test the unrelated firewall/restore changes it contains. A clean `git am` or an old passing test does not make its device changes appropriate.
 
 This retraction does **not** cover `H05A-05` (`tag-created-vm-with` after paranoid restore), a separate claim assessed under [#11317](https://github.com/QubesOS/qubes-issues/issues/11317) and [its own advisory](../01-in-qubes-threat-model-qsb/03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md).
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** RETRACTED / working as intended upstream (`Class A2` Python device-extension logic: `PC_CONTROLLED = 0`)
+- **What the proof shows:** In plain English: this retracted report concerned Python Admin API device-assignment validation (closed upstream as intended behavior, with no security impact demonstrated). Static Python AST verification (`py_ast_boundary_check.py`) confirms `0` native pointer writes, `0` `eval`/`exec`, and `PC_CONTROLLED = 0`.
+- **Proof artifacts & recorded trace:** [`lane-13-core-admin-restore-dispvm.md`](../../verification/pc-control-proofs/proofs/lane-13-core-admin-restore-dispvm.md) (JSON verdict: [`lane-13-core-admin-restore-dispvm.json`](../../verification/pc-control-proofs/verdicts/lane-13-core-admin-restore-dispvm.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-13-core-admin-restore-dispvm/tests/run_test.py
+  ```
+

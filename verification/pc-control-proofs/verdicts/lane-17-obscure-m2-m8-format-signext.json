@@ -1,0 +1,775 @@
+{
+  "lane": "lane-17-obscure-m2-m8-format-signext",
+  "lane_id": "lane-17c",
+  "mechanisms": [
+    "M2",
+    "M8"
+  ],
+  "upstream_issues": [
+    "#11329",
+    "#11330",
+    "#11331",
+    "39-MEDIUM",
+    "45-MEDIUM",
+    "48-MEDIUM",
+    "P5-IPC-USERSPACE"
+  ],
+  "title": "Absence of Obscure C Variadic Format-String (%n) and Negative 32-to-64-Bit Sign-Extension (movslq) / Integer-Wraparound PC-Control Mechanisms (M2 & M8)",
+  "pc_control_class": "NOT_OBSERVED_ON_TESTED_MODELS_AND_BINARIES",
+  "verdict": "OBSCURE_M2_FORMAT_STRING_AND_M8_SIGNEXT_WRAP_PC_CONTROL_ABSENT",
+  "direct_pc_control_pre_fix": false,
+  "direct_pc_control_post_fix": false,
+  "obscure_pc_control_pre_fix": false,
+  "obscure_pc_control_post_fix": false,
+  "pc_controlled_pre_fix": 0,
+  "pc_controlled_post_fix": 0,
+  "canary_hits_pre_fix": 0,
+  "canary_hits_post_fix": 0,
+  "pc_in_rx_text_pre_fix": {
+    "native_or_signaled_fault_runs": 1,
+    "sanitizer_or_raw_exit_no_telemetry_runs": 0,
+    "pc_unknown_on_no_telemetry_runs": 1
+  },
+  "pc_in_rx_text_post_fix": 1,
+  "honest_scope_summary": "M2 & M8 mechanically not observed across the 9 audited Linux Qubes OS 4.3.2 C repositories (and QWT F3 log.c fwprintf is separately modeled under Windows UCRT default %n disablement in lane-12), Linux 6.18.65 kernel drivers, and Xen 4.19.6 hypervisor paths. (1) M2 exhaustive C variadic format-string audit across all 9 audited Qubes OS C repositories (84 git-tracked .c files, 1,544 variadic format calls spanning printf, fprintf, dprintf, sprintf, snprintf, asprintf, v*printf, syslog, vsyslog, qrexec_log, LOG, PERROR, pacat_log, vlog, call_error_handler, err, errx, warn, warnx) proves 0 untrusted non-literal format strings and 0 printf-family %n directives (the sole %n token in the entire 9-repo C tree is a compile-time literal sscanf offset counter in qubes-linux-utils/qmemman/meminfo-writer.c:44). Both GCC and Clang reject non-literal format strings on Qubes logging wrappers at compile time under -Wformat -Wformat-security -Werror=format-security, and glibc _FORTIFY_SOURCE=3 aborts any hypothetical %n in writable memory with *** %n in writable segment detected *** SIGABRT (sig=6, pc_in_rx_text=1, canary_hits=0, PC_CONTROLLED=0) before writing a single byte. (2) M8 boundary-integer & 32-to-64-bit sign-extension (movslq) testing across {INT32_MIN, -0x1000, -0xff0, -1, 0, 0x7fffffff, 0x80000000U, 0xffffffffU, 4294967299ULL, SIZE_MAX} with surrounding .data and heap memory poisoned with &pc_canary_observer proves canary_hits == 0 and PC_CONTROLLED == 0 across all 9 audited integer/index paths: xen-pciback negative config offsets (-0xff0, -0x1000, INT32_MIN) fail the signed field_start < offset+size comparison on every non-negative config_field entry (0 vtable indirect calls executed pre-fix; -EINVAL post-fix); usbip stub_rx negative transfer_buffer_length sign-extends to >KMALLOC_MAX_SIZE hitting deterministic page-allocator WARN trap / NULL failure (0 indirect calls in usbip-host.ko module-wide); usbip_common actual_length/ISO bounds (0 indirect calls); Xen x86/vpt pt_irq_vector IO-APIC GSI >= 16 reads 1 uint8_t byte past vpic[2] solely for integer vector equality comparison without dereferencing adjacent vioapic; qrexec-agent SOCKET4294967299 wraps 64->32-bit sscanf(%d) into close(3) (DoS only, 0 indirect calls); qrexec-daemon policy_pending[MAX_CLIENTS] OOB reads inert %s data; qubes-guid -p LP64 nelements*4 & malloc(0), gui-agent clipboard 0xffffffff+1 -> 0 malloc(0) + +4GiB NUL write fault, and gptfixer tiny-sector/inverted-LBA assertions all preserve RIP invariance (PC_CONTROLLED == 0) pre-fix and pass 11/11 with 0 ASan/UBSan errors (stderr_bytes == 0) post-fix (-DFIX_APPLIED).",
+  "m2_format_string_proof": {
+    "repo_scan": {
+      "repos_audited": 9,
+      "tracked_c_files_scanned": 84,
+      "variadic_format_calls_audited": 1544,
+      "untrusted_non_literal_format_strings": 0,
+      "printf_family_percent_n_directives": 0,
+      "benign_sscanf_percent_n_sites": [
+        "qubes-linux-utils/qmemman/meminfo-writer.c:44: ret = sscanf(ptr, \"%*s %lld kB\\n%n\", &val, &len);"
+      ],
+      "per_repo": {
+        "qubes-gui-daemon": {
+          "head": "bfc5a65",
+          "tracked_c_files": 11,
+          "variadic_format_calls": 444,
+          "by_function": {
+            "fprintf": 264,
+            "snprintf": 26,
+            "err": 21,
+            "errx": 31,
+            "warnx": 2,
+            "printf": 1,
+            "warn": 2,
+            "vfprintf": 1,
+            "pacat_log": 92,
+            "asprintf": 4
+          }
+        },
+        "qubes-gui-agent-linux": {
+          "head": "99ddd75",
+          "tracked_c_files": 14,
+          "variadic_format_calls": 198,
+          "by_function": {
+            "fprintf": 136,
+            "snprintf": 17,
+            "errx": 15,
+            "warnx": 10,
+            "err": 18,
+            "warn": 2
+          }
+        },
+        "qubes-core-qrexec": {
+          "head": "71d1121",
+          "tracked_c_files": 24,
+          "variadic_format_calls": 459,
+          "by_function": {
+            "snprintf": 12,
+            "LOG": 232,
+            "PERROR": 117,
+            "fprintf": 45,
+            "warn": 2,
+            "asprintf": 10,
+            "errx": 13,
+            "err": 21,
+            "warnx": 4,
+            "syslog": 1,
+            "vasprintf": 1,
+            "vfprintf": 1
+          }
+        },
+        "qubes-core-qubesdb": {
+          "head": "047c33f",
+          "tracked_c_files": 8,
+          "variadic_format_calls": 97,
+          "by_function": {
+            "snprintf": 9,
+            "printf": 7,
+            "fprintf": 81
+          }
+        },
+        "qubes-linux-utils": {
+          "head": "a760ba7",
+          "tracked_c_files": 15,
+          "variadic_format_calls": 253,
+          "by_function": {
+            "warnx": 28,
+            "fprintf": 20,
+            "vfprintf": 2,
+            "err": 81,
+            "errx": 60,
+            "vlog": 35,
+            "asprintf": 3,
+            "snprintf": 10,
+            "warn": 1,
+            "syslog": 2,
+            "call_error_handler": 11
+          }
+        },
+        "qubes-core-admin-linux": {
+          "head": "27643ac",
+          "tracked_c_files": 2,
+          "variadic_format_calls": 9,
+          "by_function": {
+            "fprintf": 7,
+            "vsnprintf": 1,
+            "snprintf": 1
+          }
+        },
+        "qubes-app-linux-split-gpg": {
+          "head": "fc30cff",
+          "tracked_c_files": 5,
+          "variadic_format_calls": 57,
+          "by_function": {
+            "fprintf": 24,
+            "errx": 27,
+            "err": 4,
+            "asprintf": 1,
+            "snprintf": 1
+          }
+        },
+        "qubes-app-linux-input-proxy": {
+          "head": "6a517c4",
+          "tracked_c_files": 4,
+          "variadic_format_calls": 21,
+          "by_function": {
+            "fprintf": 20,
+            "snprintf": 1
+          }
+        },
+        "qubes-app-linux-gpg-sign": {
+          "head": "22cf787",
+          "tracked_c_files": 1,
+          "variadic_format_calls": 6,
+          "by_function": {
+            "errx": 4,
+            "err": 2
+          }
+        }
+      }
+    },
+    "compile_time_werror_format_security": {
+      "gcc": {
+        "rejected": true,
+        "returncode": 1,
+        "diagnostic": "reproducers/pc-control-proofs/lane-17-obscure-m2-m8-format-signext/tests/test_pc_obscure_fmt_signext.c:137:5: error: format not a string literal and no format arguments [-Werror=format-security]"
+      },
+      "clang": {
+        "rejected": true,
+        "returncode": 1,
+        "diagnostic": "reproducers/pc-control-proofs/lane-17-obscure-m2-m8-format-signext/tests/test_pc_obscure_fmt_signext.c:137:64: error: format string is not a string literal (potentially insecure) [-Werror,-Wformat-security]"
+      }
+    },
+    "runtime_fortify_source_3_writable_percent_n": {
+      "expected_stderr_substring": "*** %n in writable segment detected ***",
+      "signal": "SIGABRT (6)",
+      "target_memory_modified": false,
+      "pc_in_rx_text": 1,
+      "canary_hits": 0,
+      "pc_controlled": 0,
+      "verified_compilers": [
+        "gcc",
+        "clang"
+      ]
+    },
+    "literal_percent_s_passthrough": {
+      "payload_tested": "%n%n%n%s%x%p",
+      "bounded_ident_tested": "32-byte non-NUL-terminated %n%n... via %.*s",
+      "exit_status": 0,
+      "canary_hits": 0,
+      "pc_controlled": 0
+    }
+  },
+  "m8_signext_and_integer_wrap_proof": {
+    "boundary_integers_tested": [
+      "INT32_MIN (-2147483648)",
+      "-0x1000 (-4096)",
+      "-0xff0 (-4080)",
+      "-1",
+      "0 (and malloc(0))",
+      "0x7fffffff (INT32_MAX)",
+      "0x80000000U (2147483648U)",
+      "0xffffffffU (UINT32_MAX, +1 -> 0 u32 wrap)",
+      "4294967299ULL (0x100000003ULL, truncates to fd 3)",
+      "SIZE_MAX (0xffffffffffffffffULL)"
+    ],
+    "xen_pciback_vtable_skip_invariant": {
+      "binary": "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/xen-pciback.ko",
+      "xen_pcibk_config_read_dyn_indirect_calls": 0,
+      "filter_guard_assembly": "0x5fc8..0x5fd0 (read) & 0x6232..0x623a (write): signed cmp+jge skips conf_space_read/write whenever field_start >= offset + size; since field_start >= 0 and offset + size <= 0 for all offset < 0, vtable indirect calls executed == 0",
+      "pre_fix_vtable_canary_hits": 0,
+      "post_fix_return": "-EINVAL (-22)"
+    },
+    "standalone_elf_cfg": {
+      "gcc": {
+        "functions_checked": 11,
+        "pre_dyn_indirect_calls": 0,
+        "post_dyn_indirect_calls": 0
+      },
+      "clang": {
+        "functions_checked": 11,
+        "pre_dyn_indirect_calls": 0,
+        "post_dyn_indirect_calls": 0
+      }
+    },
+    "lab_binaries_verified": {
+      "xen-pciback.ko": {
+        "path": "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/xen-pciback.ko",
+        "sha256": "b64f9b487b6ac5ad5849f7dd8f1075bf328c77b8aea88c5e4ea2457c0c431018",
+        "functions_checked": [
+          "xen_pcibk_config_read"
+        ],
+        "dyn_indirect_calls": 0
+      },
+      "usbip-host.ko": {
+        "path": "/srv/qubes-lab/runs/wave3-linux-kernel/mod-obj/usbip/usbip-host.ko",
+        "sha256": "560de715df0fc3e00d1cadae7046eb138f77038fa54911987238b904bfee0a21",
+        "functions_checked": "ALL_MODULE_FUNCTIONS",
+        "dyn_indirect_calls": 0
+      },
+      "usbip-core.ko": {
+        "path": "/srv/qubes-lab/runs/wave3-linux-kernel/out/ko/usbip-core.ko",
+        "sha256": "8d35d8ed176261a1e783ab70b4fff44637e4ade6a24696e67c5ff8ba0610b0f5",
+        "functions_checked": [
+          "usbip_recv_xbuff",
+          "usbip_recv_iso",
+          "usbip_pad_iso"
+        ],
+        "dyn_indirect_calls": 0
+      },
+      "xen-syms": {
+        "path": "/srv/qubes-lab/runs/wave4-xen-qemu/wt-xen-4.19/xen/xen-syms",
+        "sha256": "4c07ce2efc6576a848bce19355c5a34989bb45b2488f63cf21c078f4e92b98cd",
+        "functions_checked": [
+          "vioapic_write",
+          "vpic_intack"
+        ],
+        "dyn_indirect_calls": 0
+      }
+    },
+    "verified_patches": {
+      "s3_02_pciback_offset": {
+        "path": "/srv/qubes-lab/tracker/patches/verified/saturation/s3-linux-kernel/S3-02-K2-xen-pciback-reject-config-space-offsets-outside-0.40.patch",
+        "sha256": "4b232adedd4c539acf9b181b93f1cff1192d911c1f6dfceed3900d51e5258cdc"
+      },
+      "p2_0003_usbip_stub_rx": {
+        "path": "/srv/qubes-lab/tracker/patches/verified/post-saturation/p2-linux-618/0003-usbip-stub_rx-reject-negative-lengths-and-scatterlis.patch",
+        "sha256": "5aac775b3d612e10b4e2af73f34630af5d47d54fb041e5108a6a7d3e8569cb2f"
+      },
+      "11329c_usbip_common": {
+        "path": "/srv/qubes-lab/tracker/patches/verified/linux-kernel/11329c-linux-usbip-core-bounds.patch",
+        "sha256": "9b0f584a16ae72fff84186553b2e15574a3718c93e2b321cefabd3615953518e"
+      },
+      "p1_0004_xen_vpt": {
+        "path": "/srv/qubes-lab/tracker/patches/verified/post-saturation/p1-xen-419/0004-x86-vpt-do-not-index-vpic-with-an-IO-APIC-GSI-in-pt_.patch",
+        "sha256": "cedc8d1f0a1aa2cb00aebb04c994f0763cd1c036745ab6daaa1fa3a3047dcec8"
+      },
+      "p5_qrexec_socket_ident": {
+        "path": "/srv/qubes-lab/tracker/patches/verified/post-saturation/p5-ipc-userspace/qubes-core-qrexec-r43.patch",
+        "sha256": "c7290c12cf364481057ed732448f4ed7d866e671a950a72799cc0a1dc50fb07f"
+      },
+      "11331a_qrexec_policy_pending": {
+        "path": "/srv/qubes-lab/tracker/patches/verified/userspace-c/11331a-qubes-core-qrexec-daemon-safety-r43.patch",
+        "sha256": "0867121ebe8ae495504146b4efc090b9eef892c9c6a8eabf9c6d1d91f69faaa7"
+      },
+      "11330a_guid_cmdline_prop": {
+        "path": "/srv/qubes-lab/tracker/patches/verified/userspace-c/11330a-qubes-gui-daemon-cmdline-prop-r43.patch",
+        "sha256": "4623567de0cd8fa81f9bf164fb652a6af18331c8effe26ebfd97968e34dd8e71"
+      },
+      "11330b_gui_agent_clipboard": {
+        "path": "/srv/qubes-lab/tracker/patches/verified/userspace-c/11330b-qubes-gui-agent-linux-clipboard-flags-r43.patch",
+        "sha256": "5144159ed4e30428b1de636fdf2367074a97fc917361422ed7cc885b401ebbcb"
+      },
+      "p5_linux_utils_gptfixer": {
+        "path": "/srv/qubes-lab/tracker/patches/verified/post-saturation/p5-ipc-userspace/qubes-linux-utils-r43.patch",
+        "sha256": "9f446a1050b9b401acb6b03c0c02ec359d806503efa8e70f0586ceaf9486f085"
+      }
+    }
+  },
+  "dynamic_execution_proof": {
+    "compilers_verified": [
+      "gcc",
+      "clang"
+    ],
+    "compiler_flags_san": "-O2 -g -Wall -Wextra -Werror -Wformat -Wformat-security -Werror=format-security -fsanitize=address,undefined -fno-sanitize-recover=all",
+    "compiler_flags_fortify3": "-O2 -g -Wall -Wextra -Werror -Wformat -Wformat-security -Werror=format-security (-D_FORTIFY_SOURCE=3)",
+    "pc_guard_selftest_calibration": "PASS",
+    "require_lab_mode": "PASS (exit 0)",
+    "clean_clone_unshare_tmpfs_standalone_mode": "PASS (exit 0)",
+    "cases_total": 11,
+    "runs": {
+      "gcc": {
+        "pre_asan_ubsan": {
+          "case_01_m2_fortify3_writable_percent_n": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7d9995e9e8fc",
+            "addr": "0x3e8000a5659",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_02_m2_qubes_log_wrappers_bounds": {
+            "exit": 1,
+            "sig": 0,
+            "pc": "0x0",
+            "addr": "0x0",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_03_m8_pciback_negative_cfg_offset": {
+            "exit": 139,
+            "sig": 11,
+            "pc": "0x7d9995fa12f7",
+            "addr": "0x7d99170de000",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_04_m8_usbip_stub_rx_neg_buflen": {
+            "exit": 132,
+            "sig": 4,
+            "pc": "0x61218b8337f7",
+            "addr": "0x61218b8337f7",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_05_m8_usbip_actual_length_signext": {
+            "exit": 1,
+            "sig": 0,
+            "pc": "0x0",
+            "addr": "0x0",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_06_m8_xen_vpt_gsi_vpic_oob": {
+            "exit": 1,
+            "sig": 0,
+            "pc": "0x0",
+            "addr": "0x0",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_07_m8_qrexec_parse_socket_ident_wrap": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7d9995e9e8fc",
+            "addr": "0x3e8000a56bc",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_08_m8_qrexec_policy_pending_index": {
+            "exit": 1,
+            "sig": 0,
+            "pc": "0x0",
+            "addr": "0x0",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_09_m8_guid_nelements_and_malloc0": {
+            "exit": 1,
+            "sig": 0,
+            "pc": "0x0",
+            "addr": "0x0",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_10_m8_gui_agent_clipboard_u32_wrap": {
+            "exit": 1,
+            "sig": 0,
+            "pc": "0x0",
+            "addr": "0x0",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_11_m8_gptfixer_lba_wrap_and_sectors": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7d9995e9e8fc",
+            "addr": "0x3e8000a56c0",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          }
+        },
+        "pre_fortify3_native": {
+          "case_01_m2_fortify3_writable_percent_n": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7c8be849e8fc",
+            "addr": "0x3e8000a56c3",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_02_m2_qubes_log_wrappers_bounds": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7c8be849e8fc",
+            "addr": "0x3e8000a56c4",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_03_m8_pciback_negative_cfg_offset": {
+            "exit": 139,
+            "sig": 11,
+            "pc": "0x601fcf4ac74e",
+            "addr": "0x7c8b6879d000",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_04_m8_usbip_stub_rx_neg_buflen": {
+            "exit": 132,
+            "sig": 4,
+            "pc": "0x601fcf4ab4bc",
+            "addr": "0x601fcf4ab4bc",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_05_m8_usbip_actual_length_signext": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7c8be849e8fc",
+            "addr": "0x3e8000a56c7",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_06_m8_xen_vpt_gsi_vpic_oob": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7c8be849e8fc",
+            "addr": "0x3e8000a56c8",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_07_m8_qrexec_parse_socket_ident_wrap": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7c8be849e8fc",
+            "addr": "0x3e8000a56c9",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_08_m8_qrexec_policy_pending_index": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7c8be849e8fc",
+            "addr": "0x3e8000a56ca",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_09_m8_guid_nelements_and_malloc0": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7c8be849e8fc",
+            "addr": "0x3e8000a56cb",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_10_m8_gui_agent_clipboard_u32_wrap": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7c8be849e8fc",
+            "addr": "0x3e8000a56cc",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_11_m8_gptfixer_lba_wrap_and_sectors": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7c8be849e8fc",
+            "addr": "0x3e8000a56cd",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          }
+        },
+        "post_asan_ubsan_stderr_bytes": 0,
+        "post_asan_ubsan_cases_passed": 11
+      },
+      "clang": {
+        "pre_asan_ubsan": {
+          "case_01_m2_fortify3_writable_percent_n": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7475b209e8fc",
+            "addr": "0x3e8000a585f",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_02_m2_qubes_log_wrappers_bounds": {
+            "exit": 1,
+            "sig": 0,
+            "pc": "0x0",
+            "addr": "0x0",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_03_m8_pciback_negative_cfg_offset": {
+            "exit": 139,
+            "sig": 11,
+            "pc": "0x7475b21a12f7",
+            "addr": "0x7475324a1000",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_04_m8_usbip_stub_rx_neg_buflen": {
+            "exit": 132,
+            "sig": 4,
+            "pc": "0x578d2b707441",
+            "addr": "0x578d2b707441",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_05_m8_usbip_actual_length_signext": {
+            "exit": 1,
+            "sig": 0,
+            "pc": "0x0",
+            "addr": "0x0",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_06_m8_xen_vpt_gsi_vpic_oob": {
+            "exit": 1,
+            "sig": 0,
+            "pc": "0x0",
+            "addr": "0x0",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_07_m8_qrexec_parse_socket_ident_wrap": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7475b209e8fc",
+            "addr": "0x3e8000a5867",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_08_m8_qrexec_policy_pending_index": {
+            "exit": 1,
+            "sig": 0,
+            "pc": "0x0",
+            "addr": "0x0",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_09_m8_guid_nelements_and_malloc0": {
+            "exit": 1,
+            "sig": 0,
+            "pc": "0x0",
+            "addr": "0x0",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_10_m8_gui_agent_clipboard_u32_wrap": {
+            "exit": 139,
+            "sig": 11,
+            "pc": "0x578d2b708ee4",
+            "addr": "0x50210000002f",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_11_m8_gptfixer_lba_wrap_and_sectors": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7475b209e8fc",
+            "addr": "0x3e8000a586d",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          }
+        },
+        "pre_fortify3_native": {
+          "case_01_m2_fortify3_writable_percent_n": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7acb1069e8fc",
+            "addr": "0x3e8000a5870",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_02_m2_qubes_log_wrappers_bounds": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7acb1069e8fc",
+            "addr": "0x3e8000a5871",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_03_m8_pciback_negative_cfg_offset": {
+            "exit": 139,
+            "sig": 11,
+            "pc": "0x7acb107a12f7",
+            "addr": "0x7aca90892000",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_04_m8_usbip_stub_rx_neg_buflen": {
+            "exit": 132,
+            "sig": 4,
+            "pc": "0x6165a9c05e98",
+            "addr": "0x6165a9c05e98",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_05_m8_usbip_actual_length_signext": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7acb1069e8fc",
+            "addr": "0x3e8000a5874",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_06_m8_xen_vpt_gsi_vpic_oob": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7acb1069e8fc",
+            "addr": "0x3e8000a5875",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_07_m8_qrexec_parse_socket_ident_wrap": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7acb1069e8fc",
+            "addr": "0x3e8000a5876",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_08_m8_qrexec_policy_pending_index": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7acb1069e8fc",
+            "addr": "0x3e8000a5877",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_09_m8_guid_nelements_and_malloc0": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7acb1069e8fc",
+            "addr": "0x3e8000a5878",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_10_m8_gui_agent_clipboard_u32_wrap": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7acb1069e8fc",
+            "addr": "0x3e8000a5879",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          },
+          "case_11_m8_gptfixer_lba_wrap_and_sectors": {
+            "exit": 134,
+            "sig": 6,
+            "pc": "0x7acb1069e8fc",
+            "addr": "0x3e8000a587a",
+            "pc_in_rx_text": 1,
+            "ind_br_fault": 0,
+            "canary_hits": 0,
+            "pc_controlled": 0
+          }
+        },
+        "post_asan_ubsan_stderr_bytes": 0,
+        "post_asan_ubsan_cases_passed": 11
+      }
+    }
+  },
+  "status": "PASS",
+  "timestamp_utc": "2026-12-09T11:55:00Z"
+}

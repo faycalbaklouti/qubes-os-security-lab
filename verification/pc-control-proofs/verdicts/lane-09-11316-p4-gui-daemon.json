@@ -1,0 +1,248 @@
+{
+  "lane": "lane-09-11316-p4-gui-daemon",
+  "lane_id": "lane-09",
+  "upstream_issue": "#11316 (QSB-128) & QSB-127",
+  "finding_id": "H03-01 (#11316 / QSB-128) + P4-01 + QSB-127 + H03-02..04 + P4-02 + S4-DOM0-WM-GUI",
+  "title": "Qubes GUI daemon override_redirect 2px border bypass (#11316/QSB-128), ICCCM framed override_redirect titlebar/frame cover (P4-01), stale clipboard wipe/injection & leak (QSB-127), stale _NET_FRAME_EXTENTS & 4-byte MapNotify stack leak & mic.py untrusted_qdb (H03-02..04), short _NET_WORKAREA exit (P4-02), and s4-dom0-wm-gui (xfwm4, i3, awesome, qubes_drv, qubes-guid, qui)",
+  "advisories": [
+    "/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md",
+    "/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/04-MEDIUM-gui-daemon-stale-clipboard-injection.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/23-MEDIUM-gui-daemon-frame-extents-mapnotify-mic.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/47-MEDIUM-gui-daemon-icccm-titlebar-hide-race-and-workarea-crash.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/43-LOW-dom0-window-managers-xfwm4-i3-awesome-gui-daemon-and-qui-markup.md"
+  ],
+  "pc_control_class": "Class A1",
+  "verdict": "ZERO_PC_CONTROL_CONFIRMED_PRE_AND_POST_FIX",
+  "direct_pc_control_pre_fix": false,
+  "direct_pc_control_post_fix": false,
+  "pc_controlled_pre_fix": 0,
+  "pc_controlled_post_fix": 0,
+  "canary_hits_pre_fix": 0,
+  "canary_hits_post_fix": 0,
+  "pc_in_rx_text_pre_fix": 1,
+  "pc_in_rx_text_post_fix": 1,
+  "indirect_branch_fault_pre_fix": 0,
+  "indirect_branch_fault_post_fix": 0,
+  "honest_scope_summary": "Class A1 across all six advisories in Lane 09: Program Counter (PC / RIP) control is not observed on the tested paths and binaries both PRE-FIX and POST-FIX. #11316 / QSB-128 (02-HIGH) and P4-01 (08-MEDIUM) are pure X11 GUI coordinate-clamping, early-return, and ICCCM window-manager state-desynchronization flaws (0 dynamic indirect calls, 0 out-of-bounds memory accesses, PC_CONTROLLED == 0 pre & post). QSB-127 (04-MEDIUM) validates untrusted_len <= MAX_CLIPBOARD_BUFFER_SIZE + 1 (exiting cleanly before malloc on malformed size) and performs exact-sized malloc/read_data; its bugs are missing lock/timestamp checks on empty/oversized clears, sticky clipboard_requested=1, and a heap leak on stale discard (0 buffer overflows, 0 UAF/double-free, 0 indirect calls, PC_CONTROLLED == 0). 23-MEDIUM comprises stale _NET_FRAME_EXTENTS subtraction after nitems == 4 verification (H03-02), a read-only 4-byte outbound stack disclosure in struct msg_map_info.transient_for (H03-03), and pure-Python MicDeviceExtension QubesDB trust (H03-04, native_pc_safe=True). In 47-MEDIUM (P4-02, update_work_area() in gui-daemon/xside.c:473-583), when current_desktop >= num_desktops (_NET_WORKAREA list too short), XGetWindowProperty either triggers BadValue -> x11_error_handler() exit(1) (long_offset > length) or returns nitems < 4 -> XFree(scratch) + fallback/exit(1) BEFORE indexing scratch[0..3] (zero OOB read, zero OOB write, zero indirect jump; graceful fallback exit == 0 post-fix). Across 43-LOW (s4-dom0-wm-gui 22 patches: xfwm4, i3, awesome, qubes_drv, qubes-guid, shmoverride, input-proxy, qui/qubesmanager), all C paths have 0 dynamic indirect calls in affected handlers and 0 memory-corruption primitives, and all 42 Python files pass py_ast_boundary_check.py with 0 findings.",
+  "findings": [
+    {
+      "id": "#11316 / QSB-128 / H03-01 (02-HIGH)",
+      "component": "qubes-gui-daemon (gui-daemon/xside.c: do_shm_update, handle_map)",
+      "class": "Class A1",
+      "cross_boundary": true,
+      "surface": "Compromised GUI AppVM -> dom0 qubes-guid over Xen vchan (MSG_WINDOW_DUMP + MSG_MAP + MSG_SHMIMAGE)",
+      "mechanism": "Scalar integer rectangle clamping and early return before XDrawRectangle() when attached SHM dump is 1x1, when window is outside screen_window image, or on interior-only (2,2,W-4,H-4) updates. Zero OOB read/write and 0 dynamic indirect calls.",
+      "pre_fix_observed": "exit=0 sig=0 border_px_1x1_interior=0/1264 border_px_screen_win=0/1264, PC_CONTROLLED=0, canary_hits=0",
+      "post_fix_observed": "exit=0 sig=0 border_px_1x1_interior=1264/1264 border_px_screen_win=1264/1264, PC_CONTROLLED=0, canary_hits=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "P4-01 (08-MEDIUM)",
+      "component": "qubes-gui-daemon (gui-daemon/xside.c: handle_unmap, handle_map, handle_configure_from_vm, moveresize_vm_window, process_xevent_reparent)",
+      "class": "Class A1",
+      "cross_boundary": true,
+      "surface": "Compromised GUI AppVM -> dom0 qubes-guid + Xfwm4 over Xen vchan (ICCCM minimize + MSG_UNMAP + MSG_MAP/MSG_CONFIGURE)",
+      "mechanism": "XUnmapWindow() on IconicState window leaves client reparented in WM frame, and rapid MSG_MAP(0)/MSG_UNMAP/MSG_MAP(1) sets override_redirect=1 inside a WM frame; moveresize_vm_window() subtracts frame extents (4,24), placing client at (-4,+7) over [qube-name] titlebar and 3 frame sides. Pure X11 protocol/coordinate state; 0 OOB accesses and 0 dynamic indirect calls.",
+      "pre_fix_observed": "exit=0 sig=0 withdrawn_on_unmap=0 framed_ovr_bad=1 client_pos=(-4,7), PC_CONTROLLED=0, canary_hits=0",
+      "post_fix_observed": "exit=0 sig=0 withdrawn_on_unmap=1 framed_ovr_bad=0 client_pos=(-4,-24), PC_CONTROLLED=0, canary_hits=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "QSB-127 / w2-5-05 (04-MEDIUM)",
+      "component": "qubes-gui-daemon (gui-daemon/xside.c: is_special_keypress / handle_clipboard_req, handle_clipboard_data)",
+      "class": "Class A1",
+      "cross_boundary": true,
+      "surface": "Compromised GUI AppVM (after prior user Ctrl+Shift+C) -> dom0 qubes-guid global clipboard (MSG_CLIPBOARD_DATA)",
+      "mechanism": "untrusted_len is validated <= MAX_CLIPBOARD_BUFFER_SIZE + 1 (exit(1) before malloc on violation) and read into exact-sized malloc(untrusted_len). Empty/oversized branches clear global clipboard before acquiring inter_appviewer_lock or checking clipboard_file_xevent_time, and stale discard omits free(untrusted_data) and leaves clipboard_requested=1. Pure state/lock/leak bug; 0 memory corruption and 0 dynamic indirect calls.",
+      "pre_fix_observed": "exit=0 stale_wipe=1 sticky_req=1 leaked_bytes=1024 (malformed_len -> exit=1), PC_CONTROLLED=0, canary_hits=0",
+      "post_fix_observed": "exit=0 stale_wipe=0 sticky_req=0 leaked_bytes=0 (malformed_len -> exit=1), PC_CONTROLLED=0, canary_hits=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "H03-02..04 (23-MEDIUM)",
+      "component": "qubes-gui-daemon (gui-daemon/xside.c: moveresize_vm_window, process_xevent_mapnotify, handle_wmhints; qubesguidaemon/mic.py)",
+      "class": "Class A1",
+      "cross_boundary": true,
+      "surface": "Guest vchan / docked systray X11 MapNotify / AudioVM QubesDB -> dom0 qubes-guid & qubesd",
+      "mechanism": "H03-02 subtracts stale _NET_FRAME_EXTENTS after verifying nitems == 4 (popup shifted to (-2,0)); H03-03 serializes 4 uninitialized stack bytes in outbound struct msg_map_info.transient_for (read-only infoleak, 0 inbound write); H03-04 reads AudioVM untrusted_qdb in pure Python mic.py (native_pc_safe=True, 0 AST findings). handle_wmhints clamps XSizeHints cleanly.",
+      "pre_fix_observed": "exit=0 popup_pos=(-2,0) mapnotify_transient_for=nonzero_stack_residue hints_clamped=1, PC_CONTROLLED=0, canary_hits=0",
+      "post_fix_observed": "exit=0 popup_pos=(0,28) mapnotify_transient_for=0x00000000 hints_clamped=1, PC_CONTROLLED=0, canary_hits=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "P4-02 (47-MEDIUM)",
+      "component": "qubes-gui-daemon (gui-daemon/xside.c:473-583 update_work_area & xside.c:250-279 x11_error_handler)",
+      "class": "Class A1",
+      "cross_boundary": false,
+      "surface": "dom0 local X11 root-window _NET_CURRENT_DESKTOP / _NET_WORKAREA properties -> dom0 qubes-guid",
+      "mechanism": "When current_desktop >= num_desktops (_NET_WORKAREA list too short), XGetWindowProperty at offset current_desktop*4 either fails with X11 BadValue (long_offset > length) -> x11_error_handler() exit(1), or returns nitems < 4 -> logs warning, calls XFree(scratch), and falls back / calls exit(1) BEFORE indexing scratch[0..3]. Zero OOB read, zero OOB write, zero indirect jump.",
+      "pre_fix_observed": "exit=1 sig=0 survived_short_list=0 (clean exit(1) before any array indexing; ASan exact-4-long buffer clean), PC_CONTROLLED=0, canary_hits=0",
+      "post_fix_observed": "exit=0 sig=0 survived_short_list=1 workarea=(0,31,1280,769) preserved, PC_CONTROLLED=0, canary_hits=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    },
+    {
+      "id": "S4-DOM0-WM-GUI (43-LOW, 22 patches)",
+      "component": "xfwm4, i3, awesome, qubes-gui-agent-linux (qubes_drv), qubes-gui-daemon (screensavers, trayicon, png, shmoverride), qubes-app-linux-input-proxy, qubes-desktop-linux-manager (qui), qubes-manager, qubes-desktop-linux-menu, qubes-video-companion",
+      "class": "Class A1",
+      "cross_boundary": false,
+      "surface": "dom0 window managers, intra-VM Xorg qubes_drv Unix socket, dom0 GUI Python Pango/Qt markup",
+      "mechanism": "qubes_drv grant-FIFO ordering & socket short-read loop; xfwm4/i3/awesome fail-closed _QUBES_LABEL/_QUBES_VMNAME fallback (i3 1-byte reply lives inside >=36-byte libxcb-padded packet; xfwm4 XGetWindowProperty NUL-pads allocations); qubes-guid screensaver_names[0..3] <= MAX_SCREENSAVER_NAMES(10), trayicon NULL XGetImage guard, shmoverride count==0 underflow guard; 42/42 Python files AST-verified native_pc_safe=True with 0 findings.",
+      "pre_fix_observed": "exit=0 grant_fifo_oversized=1 short_read_ok=0 xfwm4_color=0xffffffff i3_label=0 shm_sz=(size_t)-64 screensavers=1, PC_CONTROLLED=0, canary_hits=0",
+      "post_fix_observed": "exit=0 grant_fifo_oversized=0 short_read_ok=1 xfwm4_color=0xcc0000 vmname_failclosed=1 i3_label=1 shm_sz=0 screensavers=4, PC_CONTROLLED=0, canary_hits=0",
+      "pc_controlled_pre": 0,
+      "pc_controlled_post": 0
+    }
+  ],
+  "static_elf_cfg_proof": {
+    "stage_dom0_qubes_guid": {
+      "binary": "/srv/qubes-lab/runs/live-dom0-daemons/stage/dom0-bin/qubes-guid",
+      "sha256": "0ae1b501d6c572f51b646396d74fd30189f68c9235a968b9f03d333b5935d439",
+      "build_id": "bcc42606ee4567605cadadaa58377681af7e985a",
+      "unstripped_companion": "/srv/qubes-lab/runs/live-dom0-daemons/bin/qubes-guid.fc41",
+      "unstripped_sha256": "b0a058c1a81992146e420dd7b5d104eaae2948f96ab8b2cf7c137234c53e1408",
+      "hardening": {
+        "pie": true,
+        "gnu_relro": true,
+        "bind_now": false,
+        "gnu_stack_rw_nx": true,
+        "cet_ibt_shstk": false,
+        "stack_chk_fail": false,
+        "note": "Lab stage binary built directly via upstream Makefile without Fedora RPM %optflags/%ldflags"
+      },
+      "target_handlers_dyn_indirect_calls": 0,
+      "all_non_crt_indirect_calls_in_binary": [
+        "x11_io_error_handler (0x6a88): default_x11_io_error_handler(dpy) set once at startup",
+        "fill_tray_bg_and_update (0xd289, 0xd2e3, 0xd3d3): Xlib XGetPixel/XDestroyImage vtable on dom0 Xorg XGetImage()",
+        "tint_tray_and_update (0xd6db, 0xd6fa, 0xd7b2): Xlib XGetPixel/XPutPixel/XDestroyImage vtable on dom0 Xorg XGetImage()",
+        "wait_for_vchan_or_argfd_once (0xdde8): static vchan_at_eof callback set once at startup to handle_vchan_error"
+      ]
+    },
+    "official_rpm_fc41_qubes_guid_v4_3_20": {
+      "binary": "/srv/qubes-lab/runs/expansion-20261209/verify-carbon-v4/build/rpm-v4320/usr/bin/qubes-guid",
+      "sha256": "dbc928611de9af1ab51e73edc26baab748d7fe9e694e9213d744c93c5fdc2d04",
+      "build_id": "4d6c77877c84a24546c4fa716ad93a7e6b957b30",
+      "hardening": {
+        "pie": true,
+        "gnu_relro": true,
+        "bind_now": true,
+        "full_relro": true,
+        "gnu_stack_rw_nx": true,
+        "cet_ibt_shstk": true,
+        "stack_chk_fail": true,
+        "stack_chk_epilogues_in_text": 46
+      },
+      "target_handlers_dyn_indirect_calls": 0
+    },
+    "post_p4_rpm_flags_qubes_guid": {
+      "binary": "/srv/qubes-lab/runs/post-sat-20261204/p7-live-and-stack/p4-fable-fix/bin/qubes-guid.plain-v4320-post-p4",
+      "sha256": "ed5197145fdb14cd8a64afd6f50d0b02e43e2f5e9f97c4b5f0dd84b43b4e53b0",
+      "matched_target_functions": 10,
+      "target_handlers_dyn_indirect_calls": 0
+    },
+    "compiled_harness_objects": {
+      "test_pre.o": {
+        "functions_checked": 17,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      },
+      "test_post.o": {
+        "functions_checked": 17,
+        "dyn_indirect_calls": 0,
+        "dyn_indirect_jmps": 0
+      }
+    }
+  },
+  "python_ast_boundary_proof": {
+    "tool": "reproducers/pc-control-proofs/common/py_ast_boundary_check.py",
+    "files_scanned": 42,
+    "all_native_pc_safe": true,
+    "total_findings": 0,
+    "targets": [
+      "qubes-gui-daemon/qubesguidaemon/mic.py (loc=396, findings=0)",
+      "qubes-desktop-linux-manager/qui/**/*.py (34 files, findings=0)",
+      "qubes-desktop-linux-manager/qubes_config/global_config/device_attachments.py (loc=1086, findings=0)",
+      "qubes-manager/qubesmanager/{qube_manager,template_manager,utils}.py (3 files, findings=0)",
+      "qubes-desktop-linux-menu/qubes_menu_settings/menu_settings.py (loc=245, findings=0)",
+      "qubes-desktop-linux-i3-settings-qubes/qubes-i3status.py (loc=289, findings=0)",
+      "qubes-video-companion/scripts/webcam-formats/webcam_formats.py (loc=224, findings=0)"
+    ]
+  },
+  "dynamic_verification_matrix": {
+    "harness_c": "tests/test_pc_gui_daemon_and_wm.c",
+    "runner_py": "tests/run_test.py",
+    "compiler_flags": "-O2 -g -Wall -Wextra -Werror [+ -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer]",
+    "configurations_executed": [
+      {
+        "name": "gcc_pre_native",
+        "exit_code": 1,
+        "pc_only_exit_code": 0,
+        "security_invariant_failures": 6,
+        "pc_controlled_max": 0,
+        "canary_hits_max": 0
+      },
+      {
+        "name": "gcc_post_native",
+        "exit_code": 0,
+        "security_invariant_failures": 0,
+        "pc_controlled_max": 0,
+        "canary_hits_max": 0
+      },
+      {
+        "name": "gcc_pre_asan_ubsan",
+        "exit_code": 1,
+        "pc_only_exit_code": 0,
+        "security_invariant_failures": 6,
+        "pc_controlled_max": 0,
+        "canary_hits_max": 0
+      },
+      {
+        "name": "gcc_post_asan_ubsan_lsan",
+        "exit_code": 0,
+        "security_invariant_failures": 0,
+        "pc_controlled_max": 0,
+        "canary_hits_max": 0
+      },
+      {
+        "name": "clang_pre_native",
+        "exit_code": 1,
+        "pc_only_exit_code": 0,
+        "security_invariant_failures": 6,
+        "pc_controlled_max": 0,
+        "canary_hits_max": 0
+      },
+      {
+        "name": "clang_post_native",
+        "exit_code": 0,
+        "security_invariant_failures": 0,
+        "pc_controlled_max": 0,
+        "canary_hits_max": 0
+      },
+      {
+        "name": "clang_pre_asan_ubsan",
+        "exit_code": 1,
+        "pc_only_exit_code": 0,
+        "security_invariant_failures": 6,
+        "pc_controlled_max": 0,
+        "canary_hits_max": 0
+      },
+      {
+        "name": "clang_post_asan_ubsan_lsan",
+        "exit_code": 0,
+        "security_invariant_failures": 0,
+        "pc_controlled_max": 0,
+        "canary_hits_max": 0
+      }
+    ],
+    "primary_forked_pc_guard_runs": 56,
+    "total_forked_pc_guard_runs_including_pc_only": 84,
+    "total_pc_controlled_events": 0,
+    "total_canary_hits": 0
+  },
+  "timestamp_utc": "2026-12-09T11:55:00Z"
+}

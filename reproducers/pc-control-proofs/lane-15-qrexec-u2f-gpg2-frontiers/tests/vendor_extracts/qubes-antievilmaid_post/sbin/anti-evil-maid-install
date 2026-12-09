@@ -1,0 +1,382 @@
+#!/bin/bash
+set -euo pipefail
+shopt -s expand_aliases
+. anti-evil-maid-lib
+BOOT_DIR=/boot
+GRUB_DIR=$BOOT_DIR/grub2
+GRUB_CFG=$GRUB_DIR/grub.cfg
+
+validatetpm || exit 1
+
+usage() {
+    cat <<END
+
+Usage:
+  anti-evil-maid-install [-s <suffix>] [-F] [-m] <device>
+
+  Installs Anti Evil Maid to your system's boot partition, or to a different
+  storage device (e.g. an SD card or a USB stick).
+
+
+Arguments:
+  -s: <device> gets labeled "$LABEL_PREFIX<suffix>"
+
+      <suffix> can be composed of 0-13 characters from the alphabet
+        $LABEL_SUFFIX_CHARS
+      It defaults to <device>'s current suffix, if any, or the empty string
+      otherwise. Each of your AEM installations must have a unique suffix.
+
+      This suffix has no particular meaning, except that you can let it end
+      in .rm=1 or .rm=0 to hint that <device> is removable or fixed,
+      respectively, no matter what the Linux kernel detects.
+
+  -F: passed on to mkfs.ext4 (don't ask for confirmation, etc.)
+
+  -m: set up a multi-factor auth AEM media
+      Using time-based one time password and a LUKS key file, provides
+      resistance to shoulder surfing and video surveillance based passphrase
+      snooping.
+
+
+Examples:
+  Install on the system's boot partition (assuming that it is /dev/sda1), and
+  label its current filesystem "$LABEL_PREFIX":
+
+    anti-evil-maid-install /dev/sda1
+
+  Install on an SD card's first partition, replacing its data with a new ext4
+  filesystem labeled "$LABEL_PREFIX.sd", and make it bootable:
+
+    anti-evil-maid-install -s .sd /dev/mmcblk0p1
+
+  Install MFA-enabled AEM on USB stick's first partition, overwriting it with
+  a new ext4 filesystem and marking it bootable:
+
+    anti-evil-maid-install -m /dev/sdb1
+
+END
+
+    exit 1
+}
+
+
+# check invocation
+
+alias mfa=false
+INSTALL_MOUNTED=0
+BOOT_BOUND=0
+rawkey=
+_install_cleanup() {
+    if [ -n "$rawkey" ] && [ -e "$rawkey" ]; then
+        shred -zu "$rawkey" 2>/dev/null || rm -f "$rawkey"
+    fi
+    if [ "$BOOT_BOUND" = 1 ]; then
+        umount "$BOOT_DIR" 2>/dev/null || true
+        BOOT_BOUND=0
+    fi
+    if [ "$INSTALL_MOUNTED" = 1 ]; then
+        umount "$PART_MNT" 2>/dev/null || true
+        INSTALL_MOUNTED=0
+    fi
+}
+add_exit_hook _install_cleanup
+
+LABEL_SUFFIX=
+LABEL_SUFFIX_SET=0
+F=()
+while getopts s:Fhm opt; do
+    case "$opt" in
+        s) LABEL_SUFFIX=$OPTARG; LABEL_SUFFIX_SET=1 ;;
+        F) F=( -F ) ;;
+        m) alias mfa=true ;;
+        *) usage ;;
+    esac
+done
+
+LABEL=$LABEL_PREFIX$LABEL_SUFFIX
+validatelabel "$LABEL" || usage
+
+shift $((OPTIND - 1))
+case $# in
+    1) PART_DEV=$1 ;;
+    *) usage ;;
+esac
+
+if [ "$(id -ur)" != 0 ]; then
+    log "This command must be run as root!"
+    exit 1
+fi
+
+if [ -z "$(getluksuuids)" ]; then
+    log "Anti Evil Maid requires encrypted disk!"
+    exit 1
+fi
+
+tpmstartservices
+
+# examine device
+
+BOOT_MAJMIN=$(mountpoint -d "$BOOT_DIR") || BOOT_MAJMIN=
+PART_DEV_MAJMIN=$(lsblk -dnr -o MAJ:MIN "$PART_DEV")
+
+if external "$PART_DEV" && [ "$BOOT_MAJMIN" != "$PART_DEV_MAJMIN" ]; then
+    alias replace=true
+else
+    alias replace=false
+fi
+
+WHOLE_DEV=$(lsblk -dnp -o PKNAME "$PART_DEV")
+if [ ! -b "$WHOLE_DEV" ] || [ "$WHOLE_DEV" == "$PART_DEV" ]; then
+    log "Couldn't find parent device: $WHOLE_DEV"
+    exit 1
+fi
+
+PART_DEV_REAL=$(readlink -f "$PART_DEV")
+PART_NUM=${PART_DEV_REAL##*[!0-9]}
+if ! [ "$PART_NUM" -gt 0 ]; then
+    log "Couldn't extract partition number: $PART_NUM"
+    exit 1
+fi
+
+
+# MFA-specific checks
+
+if mfa && ! external "$PART_DEV"; then
+    log "WARNING: Installing MFA AEM on the same disk"
+    log "as Qubes OS will NOT provide any resistance"
+    log "against keyboard observation during boot!"
+    log "Additionally, compromise recovery using"
+    log "freshness token revocation will be a lot"
+    log "less feasible."
+    waitforenter
+elif mfa && ! removable "$PART_DEV" "$LABEL" ; then
+    log "WARNING: Installing MFA AEM on an internal"
+    log "disk will NOT provide any resistance"
+    log "against keyboard observation during boot!"
+    log "Additionally, compromise recovery using"
+    log "freshness token revocation will be a lot"
+    log "less feasible."
+    log "You can safely ignore this warning if the"
+    log "device in question is, in fact, removable."
+    waitforenter
+fi
+
+
+# This check (instead of a more obvious 'mountpoint $BOOT_DIR') should work
+# even in unusual setups without any internal boot partition at all:
+
+if [ ! -e "$GRUB_CFG" ]; then
+    log "Couldn't find boot files at $BOOT_DIR"
+    exit 1
+fi
+
+
+# keep old label unless overridden explicitly
+
+OLD_LABEL=$(lsblk -dnr -o LABEL "$PART_DEV") ||
+OLD_LABEL=
+
+if validatelabel "$OLD_LABEL" && [ "$LABEL_SUFFIX_SET" = 0 ]; then
+    LABEL=$OLD_LABEL
+    LABEL_SUFFIX=${OLD_LABEL#"$LABEL_PREFIX"}
+fi
+
+
+# create and/or label fs
+
+if replace; then
+    log "Creating new ext4 filesystem labeled $LABEL"
+    mkfs.ext4 "${F[@]}" -L "$LABEL" "$PART_DEV"
+else
+    log "Labeling filesystem $LABEL"
+    e2label "$PART_DEV" "$LABEL"
+fi
+
+
+# move secrets if label changed
+
+if validatelabel "$OLD_LABEL" &&
+   [ "$OLD_LABEL" != "$LABEL" ] &&
+   [   -d "$AEM_DIR/$OLD_LABEL" ] &&
+   [ ! -e "$AEM_DIR/$LABEL" ]; then
+    mv -v "$AEM_DIR/$OLD_LABEL" "$AEM_DIR/$LABEL"
+fi
+
+
+# add the AEM media being created to the freshness database
+
+if suffixtoslot "$LABEL_SUFFIX" >/dev/null; then
+    log "WARNING: (possibly another) AEM media with the same"
+    log "label suffix is already enrolled in the freshness token"
+    log "database! Overwriting will result in the old AEM media"
+    log "failing to perform a successful AEM boot. If you're"
+    log "simply reinstalling on the same device or intentionally"
+    log "replacing an old AEM media that was lost/destroyed/etc.,"
+    log "it is safe to continue."
+    read -r -p "Proceed? [y/N] " response
+    case "$response" in
+        y|Y) echo "continuing..." ;;
+        *) exit ;;
+    esac
+else
+    assignslottosuffix "$LABEL_SUFFIX"
+    slot=$(suffixtoslot "$LABEL_SUFFIX")
+    log "Assigned slot $slot to this AEM media"
+fi
+
+
+# MFA: generate a TOTP seed
+
+if mfa && [ ! -e "$AEM_DIR/$LABEL/secret.otp" ]; then
+    log "Generating new 160-bit TOTP seed"
+    mkdir -p "$AEM_DIR/$LABEL"
+    otp_secret=$(head -c 20 /dev/random | base32 -w 0 | tr -d =)
+    echo "$otp_secret" > "$AEM_DIR/$LABEL/secret.otp"
+
+    # create an ANSI text QR code and show it in the terminal
+    otp_uri="otpauth://totp/${LABEL}?secret=${otp_secret}"
+    echo -n "$otp_uri" | qrencode -t ansiutf8
+    log "Please scan the above QR code with your OTP device."
+
+    # display the text form of secret to user, too
+    # shellcheck disable=SC2001
+    human_readable_secret="$(echo "$otp_secret" | sed 's/\(....\)/\1\ /g')"
+    log "Alternatively, you may manually enter the following"
+    log "secret into your OTP device:"
+    log "    $human_readable_secret"
+
+    if timedatectl status | grep -q 'RTC in local TZ: yes'; then
+        log ""
+        log "WARNING: Your computer's RTC (real-time clock) is set"
+        log "to store time in local timezone. This will cause wrong"
+        log "TOTP codes to be generated during AEM boot. Please fix"
+        log "this by running (as root):"
+        log "    timedatectl set-local-rtc 0"
+        waitforenter
+    fi
+
+    # check whether secret was provisioned correctly
+    log ""
+    log "After you have set up your OTP device, please enter"
+    log "the code displayed on your device and press <ENTER>"
+    log "to continue."
+    log ""
+
+    totp_tries=3
+    for try in $(seq $totp_tries); do
+        read -r -p "Code: "
+        if ! oathtool --totp -b "$otp_secret" "$REPLY" >/dev/null; then
+            log "Entered TOTP code is invalid!"
+            if [ "$try" -lt $totp_tries ]; then
+                log "Please check clock synchronization."
+                log "If you made mistake while manually entering the secret,"
+                log "remove the added token, repeat the process & try again."
+                log ""
+            else
+                log "Aborting AEM setup..."
+                exit 1
+            fi
+        else
+            break
+        fi
+    done
+
+    log "TOTP code matches, continuing AEM setup."
+fi
+
+
+# MFA: generate and enroll a LUKS key file if not already present
+
+if mfa && [ ! -e "$AEM_DIR/$LABEL/secret.key" ]; then
+    log "Generating new LUKS key file"
+    rawkey=$(mktemp)
+    head -c 64 /dev/random > "$rawkey"
+
+    log "Encrypting key file"
+    mkdir -p "$AEM_DIR/$LABEL"
+    scrypt enc "$rawkey" "$AEM_DIR/$LABEL/secret.key"
+
+    for uuid in $(getluksuuids); do
+        dev=/dev/disk/by-uuid/$uuid
+        devname=$(readlink -f "$dev")
+
+        log "Adding key file to new key slot for $devname (UUID $uuid)"
+
+        cryptsetup luksAddKey "$dev" "$rawkey"
+    done
+
+    log "Shredding the unencrypted key file"
+    shred -zu "$rawkey"
+fi
+
+
+# mount
+
+if CUR_MNT=$(devtomnt "$PART_DEV") && [ -n "$CUR_MNT" ]; then
+    PART_MNT=$CUR_MNT
+else
+    CUR_MNT=
+    PART_MNT=/mnt/anti-evil-maid/$LABEL
+
+    log "Mounting at $PART_MNT"
+    mkdir -p "$PART_MNT"
+    mount -o nodev,nosuid,noexec "$PART_DEV" "$PART_MNT"
+    INSTALL_MOUNTED=1
+fi
+
+
+# sync
+
+mkdir -p "$PART_MNT/aem"
+synctpms "$LABEL" "$PART_MNT"
+mkdir -p "$AEM_DIR/$LABEL"
+
+
+# make device bootable
+
+if replace; then
+    log "Setting bootable flag"
+    parted -s "$WHOLE_DEV" set "$PART_NUM" boot on
+
+    log "Copying boot files"
+    find "$BOOT_DIR" -maxdepth 1 -type f ! -name 'initramfs-*.img' \
+         -exec cp {} "$PART_MNT" \;
+
+    # TODO: If dracut is configured for no-hostonly mode (so we don't have to
+    # worry about picking up loaded kernel modules), just copy each initramfs
+    # instead of regenerating it
+    for img in "$BOOT_DIR"/initramfs-*.img; do
+        ver=${img%.img}
+        ver=${ver##*initramfs-}
+        log "Generating initramfs for kernel $ver"
+        dracut --force "$PART_MNT/${img##*/}" "$ver"
+    done
+
+    log "Copying GRUB themes"
+    dst=$PART_MNT/${GRUB_DIR#"$BOOT_DIR"/}
+    mkdir "$dst"
+    cp -r "$GRUB_DIR/themes" "$dst"
+
+    log "Installing GRUB"
+    grub2-install --boot-directory="$PART_MNT" "$WHOLE_DEV"
+
+    log "Bind mounting $PART_MNT at $BOOT_DIR"
+    mount --bind "$PART_MNT" "$BOOT_DIR"
+    BOOT_BOUND=1
+fi
+
+log "Generating GRUB configuration"
+grub2-mkconfig -o "$GRUB_CFG"
+
+if replace; then
+    log "Unmounting bind mounted $BOOT_DIR"
+    umount "$BOOT_DIR"
+    BOOT_BOUND=0
+fi
+
+
+if [ -z "$CUR_MNT" ]; then
+    log "Unmounting $PART_MNT"
+    umount "$PART_MNT"
+    INSTALL_MOUNTED=0
+fi

@@ -36,3 +36,14 @@ systemctl is-active onion-grater
 ```
 
 If `/etc/onion-grater-merger.d/` and `/usr/local/etc/onion-grater-merger.d/` contain no optional `40_*` symlinks and the `grep` prints `not affected`, `OG-01` is not active. If you enable optional `onion-grater` profiles (`onion-grater-add 40_bisq` / `40_cwtch` / `40_haveno` / `40_onionshare`), isolate each such workstation behind its own dedicated Whonix-Gateway qube rather than sharing `sys-whonix` across unrelated workstations, and verify with `qvm-prefs <workstation> netvm`.
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Class A1 (`tirdad` kernel C module & `sclockadj.c`: `0` dynamic indirect calls) & Class A2 (Whonix Python/Bash/`yaml.safe_load`/`nf_tables`); `PC_CONTROLLED = 0` pre & post
+- **What the proof shows:** In plain English: none of the Whonix or Kicksecure issues (`onion-grater`, `sdwdate`, `whonix-firewall`, `tirdad`, `replace-ips`, `qubes-core-admin-addon-whonix`) allows CPU instruction-pointer takeover or shell execution across a workstation→gateway boundary. `elf_cfg_check.py --assert-zero-indirect-calls` on Kbuild and userspace `tirdad.o` plus `sclockadj.o` proves **`0` dynamic indirect calls and `0` indirect jumps** (`livepatch` redirects via `ftrace` `RET` to immutable `.text`, matching the booted Clang kCFI `6.18.65` verification). `py_ast_boundary_check.py --assert-clean` across all 21 upstream Whonix Python files (`100%` `yaml.safe_load`, `0` `eval`/`exec`/`shell=True`) plus obscure-mechanism checks ([Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md) `M10`/`M11`: `!!python/object/apply` `ConstructorError` and `replace-ips` `O_DIRECTORY | O_NOFOLLOW` / `O_NONBLOCK` `.bashrc` & `/proc/self/mem` symlink/FIFO rejection) confirm `PC_CONTROLLED = 0` and `0` command executions pre & post.
+- **Proof artifacts & recorded trace:** [`lane-16-whonix-kicksecure.md`](../../verification/pc-control-proofs/proofs/lane-16-whonix-kicksecure.md) (JSON verdict: [`lane-16-whonix-kicksecure.json`](../../verification/pc-control-proofs/verdicts/lane-16-whonix-kicksecure.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-16-whonix-kicksecure/tests/run_test.py
+  ```
+

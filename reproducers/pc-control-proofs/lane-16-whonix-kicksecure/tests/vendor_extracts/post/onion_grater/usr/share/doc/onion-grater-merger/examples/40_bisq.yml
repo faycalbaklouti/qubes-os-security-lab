@@ -1,0 +1,83 @@
+## Copyright (C) 2018 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions
+
+#### meta start
+#### project Whonix
+#### category tor-control
+#### description
+## Shipped but not enabled by default onion-grater profile.
+#### meta end
+
+---
+- exe-paths:
+    - '*'
+  users:
+    - '*'
+  hosts:
+    - '*'
+  commands:
+    GETINFO:
+      - pattern:       'status/bootstrap-phase'
+        response:
+        - pattern:     '250-status/bootstrap-phase=.*'
+          replacement: '250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"'
+    ADD_ONION:
+      - pattern:     'NEW:(\S+) Port=9999,(\S+)'
+        replacement: 'NEW:{} Port=9999,{client-address}:{}'
+      - pattern:     '(\S+) Port=(\S+),(\S+)'
+        replacement: '{} Port={},{client-address}:{}'
+      - pattern:     '(\S+):(\S+) Port=9999,(\S+)'
+        replacement: '{}:{} Port=9999,{client-address}:{}'
+    DEL_ONION:
+      - '\S+'
+    HSFETCH:
+      - '\S+( SERVER=\S+)*'
+
+    ## Bisq 2
+    ## Bisq 2 only ever sends 'SETCONF DisableNetwork=0'. Do not allow
+    ## 'DisableNetwork=1', which would disable the network of the Tor of the
+    ## Whonix-Gateway for all Whonix-Workstations using it.
+    SETCONF:
+      - 'DisableNetwork=0'
+  events:
+    ## Bisq 2
+    SIGNAL:
+      suppress: true
+
+    CIRC:
+      suppress: true
+    ORCONN:
+      suppress: true
+    INFO:
+      suppress: true
+    NOTICE:
+      suppress: true
+    WARN:
+      suppress: true
+    ERR:
+      suppress: true
+    HS_DESC:
+      ## Only pass on events about the onion services of this Bisq (ADD_ONION)
+      ## and the ones it checks (HSFETCH), not those of other workstations.
+      own-onions-only: true
+      response:
+        - pattern:     '650 HS_DESC CREATED (\S+) (\S+) (\S+) \S+ (.+)'
+          replacement: '650 HS_DESC CREATED {} {} {} redacted {}'
+        - pattern:     '650 HS_DESC FAILED (\S+) \S+ \S+ \S+ (.+)'
+          replacement: '650 HS_DESC FAILED {} redacted redacted redacted {}'
+        ## Keep the HSDIR_INDEX key so that Bisq 2 still waits for UPLOADED.
+        ## Allow more KEY=VALUE fields that later Tor versions may add.
+        - pattern:     '650 HS_DESC UPLOAD (\S+) (\S+) \S+ \S+ HSDIR_INDEX=\S+(?: \S+)*'
+          replacement: '650 HS_DESC UPLOAD {} {} redacted redacted HSDIR_INDEX=redacted'
+        - pattern:     '650 HS_DESC UPLOADED (\S+) (\S+) .+'
+          replacement: '650 HS_DESC UPLOADED {} {} redacted'
+        - pattern:     '650 HS_DESC REQUESTED (\S+) NO_AUTH'
+          replacement: '650 HS_DESC REQUESTED {} NO_AUTH'
+        - pattern:     '650 HS_DESC REQUESTED (\S+) NO_AUTH \S+ \S+'
+          replacement: '650 HS_DESC REQUESTED {} NO_AUTH redacted redacted'
+        - pattern:     '650 HS_DESC RECEIVED (\S+) NO_AUTH \S+ \S+'
+          replacement: '650 HS_DESC RECEIVED {} NO_AUTH redacted redacted'
+        - pattern:     '.*'
+          replacement: ''
+    HS_DESC_CONTENT:
+      suppress: true

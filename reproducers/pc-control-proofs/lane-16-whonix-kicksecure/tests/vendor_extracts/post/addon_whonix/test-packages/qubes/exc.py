@@ -1,0 +1,2 @@
+class QubesValueError(ValueError):
+    pass

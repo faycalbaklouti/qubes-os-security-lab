@@ -52,3 +52,13 @@ If it prints `777` instead of `1777`, set the sticky bit immediately as `root` i
 chown --no-dereference root:root /var/cache/setup-dist/status-files
 chmod 1777 /var/cache/setup-dist/status-files
 ```
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Class B / Class A2 (intra-qube Whonix/Kicksecure `privleap`, UI preview, and `LD_PRELOAD` `bindp.so` fixes — `0` cross-qube `PC` control; `PC_CONTROLLED = 0` pre & post)
+- **What the proof shows:** All seven items operate strictly inside a single Whonix or Kicksecure VM (`setup-wizard-dist` `1777` sticky bit, `tb-starter` `open_tree`/`move_mount` `python3 -I`, `tb-updater` `UMOUNT_NOFOLLOW`, `tor-control-panel` `tcp-write-torrc`, `open-link-confirmation` preview escaping, `msgcollector`, and `bindp.so`). Disassembly (`elf_cfg_check.py`) and `pc_guard` testing of `bindp.c` confirm `0` dynamic indirect calls (`const struct sockaddr_in` `.rodata` mutation caused a deterministic data-write `SIGSEGV` inside `r-xp` `.text` with `pc_in_rx_text = 1, ind_br_fault = 0, canary_hits = 0, PC_CONTROLLED = 0` pre-fix, and `exit = 0, PC_CONTROLLED = 0` post-fix via stack copy + `sl` bounds + `pthread_once`), while Python AST and `bash -n` boundary tests verify `0` cross-boundary command execution.
+- **Proof artifacts & recorded trace:** [`lane-18-expansion-51-56.md`](../../verification/pc-control-proofs/proofs/lane-18-expansion-51-56.md) (JSON verdict: [`lane-18-expansion-51-56.json`](../../verification/pc-control-proofs/verdicts/lane-18-expansion-51-56.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+  PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-18-expansion-51-56/tests/run_test.py
+  ```

@@ -1,0 +1,474 @@
+#!/bin/bash
+
+## Copyright (C) 2025 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+## style-ok: no-strict
+## To avoid forcing callers to use strict Bash.
+
+# shellcheck source=./wc-test.sh
+source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/wc-test.sh
+
+## Maximum number of bytes output by some error messages. Very long messages
+## are truncated.
+STRINGS_BSH_REPORT_MAX=200
+
+## Scripts that source this file are expected to set at minimum:
+##   set -o errexit
+## Modern scripts should use:
+##   set -o errexit
+##   set -o errtrace
+##   set -o pipefail
+##   set -o nounset
+
+## check_runtime.bsh cannot be sourced here (this will be run when
+## derivative-maker is used, and the build host may not have helper-scripts
+## installed).
+## Literal code duplication is bad.
+## Confuses shellcheck for dist-installer-cli-standalone.
+if test -f "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh; then
+  ## Use 'source_encoded' to avoid
+  ## /usr/share/usability-misc/build-dist-installer-cli
+  ## from in-lining the source code.
+  source_encoded=source
+  "${source_encoded}" "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/check_runtime.bsh
+fi
+
+## NOTE: br_add and br_add_to_file are not HTML sanitization functions.
+## They only insert '<br />' tags at newlines.
+## For HTML sanitization, use strip-markup or sanitize-string from this
+## repository instead.
+br_add() {
+  local in out
+
+  if (($# > 1)); then
+    printf '%s\n' "br_add: too many arguments" >&2
+    return 1
+  fi
+
+  if (($# == 1)); then
+    in="$1"
+  else
+    in="$(cat)"
+  fi
+
+  out="${in//$'\n'/'<br />'$'\n'}"
+  printf '%s\n' "${out}"
+}
+
+br_add_to_file() {
+  local file_name="$1"
+
+  test -f "${file_name}"
+  safe-rm -f -- "${file_name}_br"
+  touch -- "${file_name}_br"
+
+  local line
+  while IFS= read -r line || [ -n "${line}" ]; do
+    printf '%s\n' "${line}<br />" | tee -a -- "${file_name}_br" >/dev/null
+  done <"${file_name}"
+}
+
+read_integer_file() {
+  local target_file lower_bound upper_bound file_contents
+
+  target_file="${1:-}"
+  lower_bound="${2:-}"
+  upper_bound="${3:-}"
+  if [ -z "${target_file}" ]; then
+    printf '%s\n' "$0: ERROR: No target file specified!" >&2
+    return 1
+  fi
+  if [ -n "${lower_bound}" ] && ! is_whole_number_int64 "${lower_bound}"; then
+    printf '%s\n' "$0: ERROR: Non-numeric or out-of-range lower bound specified!" >&2
+    return 1
+  fi
+  if [ -n "${upper_bound}" ] && ! is_whole_number_int64 "${upper_bound}"; then
+    printf '%s\n' "$0: ERROR: Non-numeric or out-of-range upper bound specified!" >&2
+    return 1
+  fi
+
+  if ! test -f "${target_file}"; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- \
+      "$0: ERROR: Target file '${target_file}' does not exist!" >&2
+    return 1
+  fi
+  if ! test -r "${target_file}"; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- \
+      "$0: ERROR: Target file '${target_file}' not readable!" >&2
+    return 1
+  fi
+  if ! file_contents="$(stcat -- "${target_file}")"; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- \
+      "$0: ERROR: Cannot stcat target file '${target_file}'!" >&2
+    return 1
+  fi
+  if [ -z "${file_contents}" ]; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- \
+      "$0: ERROR: Empty target file '${target_file}'!" >&2
+    return 1
+  fi
+  if ! is_whole_number_int64 "${file_contents}"; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- \
+      "$0: ERROR: Non-numeric or out-of-range value in target file '${target_file}'!" >&2
+    return 1
+  fi
+  if [ -n "${lower_bound}" ] && [ "${file_contents}" -lt "${lower_bound}" ]; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- \
+      "$0: ERROR: Target file's '${target_file}' value '${file_contents}' is below the lower bound '${lower_bound}'!" >&2
+    return 1
+  fi
+  if [ -n "${upper_bound}" ] && [ "${file_contents}" -gt "${upper_bound}" ]; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- \
+      "$0: ERROR: Target file's '${target_file}' value '${file_contents}' is above the upper bound '${upper_bound}'!" >&2
+    return 1
+  fi
+  printf '%s\n' "$0: INFO: Target file '${target_file}' file_contents: '${file_contents}'" >/dev/null
+  printf '%s\n' "${file_contents}"
+}
+
+## Set a variable at its SOURCE when it is unset OR empty.
+##
+##   default_if_empty TMP /tmp
+default_if_empty() {
+  if ! check_variable_name "${1:-}"; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- \
+      "$0: ERROR: ${FUNCNAME[0]}: not a variable name: '${1:-}'!" >&2
+    return 1
+  fi
+
+  if [ -v "$1" ] && [ -n "${!1}" ]; then
+    return 0
+  fi
+
+  ## style-ok: allow-unchecked-printf-v - linter misses the check_variable_name
+  ## call above.
+  printf -v "$1" '%s' "${2:-}"
+}
+
+## REMINDER: All validators set LC_ALL=C locally to prevent 'a-z' from matching
+## Unicode characters. External commands aren't affected by this and have
+## LC_ALL=C set in their environment individually if needed.
+check_is_alpha_numeric() {
+  if [ -z "${1:-}" ]; then
+    printf '%s\n' "$0: ERROR: No variable name provided to check_is_alpha_numeric." >&2
+    return 1
+  fi
+
+  check_variable_name "$1" || return 1
+  ## Dereference $1 before setting any other vars to avoid shadowing.
+  local strings_bsh_value="${!1}"
+  local strings_bsh_varname="$1"
+  local LC_ALL=C
+
+  if [ "${strings_bsh_value}" = "" ]; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- "$0: ${FUNCNAME[0]}: variable content is empty!
+\$1 (variable name): '${strings_bsh_varname}'" >&2
+    return 1
+  fi
+  if ! [[ "${strings_bsh_value}" =~ ^[0-9a-zA-Z_-]+$ ]]; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- "$0: ${FUNCNAME[0]}: invalid character!
+\$1 (variable name): '${strings_bsh_varname}'
+\$2 (variable content): '${strings_bsh_value}'" >&2
+    return 1
+  fi
+  return 0
+}
+
+validate_safe_filename() {
+  if [ -z "${1:-}" ]; then
+    printf '%s\n' "$0: ERROR: ${FUNCNAME[0]}: No variable name provided to validate_safe_filename!" >&2
+    return 1
+  fi
+
+  check_variable_name "$1" || return 1
+  ## Dereference $1 before setting any other vars to avoid shadowing.
+  local strings_bsh_value="${!1}"
+  local strings_bsh_varname="$1"
+  local strings_bsh_reason strings_bsh_re LC_ALL=C
+
+  if [[ -z "${strings_bsh_value}" ]]; then
+    strings_bsh_reason="Empty value!"
+  elif [[ "${strings_bsh_value}" == *"/"* || "${strings_bsh_value}" == *\\* ]]; then
+    strings_bsh_reason="Path separator not allowed!"
+  elif [[ "${strings_bsh_value}" == "." ]]; then
+    strings_bsh_reason="Dot path not allowed!"
+  elif [[ "${strings_bsh_value}" == ".." ]]; then
+    strings_bsh_reason="Double dot path not allowed!"
+  elif [[ "${strings_bsh_value}" == *".."* ]]; then
+    strings_bsh_reason="Contains '..'!"
+  elif [[ "${strings_bsh_value}" =~ [[:cntrl:]] ]]; then
+    strings_bsh_reason="Control character not allowed!"
+  elif [[ "${strings_bsh_value}" == -* ]]; then
+    strings_bsh_reason="Leading '-' not allowed!"
+  elif [ "$(printf '%s' "${strings_bsh_value}" | LC_ALL=C wc -c)" -gt 255 ]; then
+    strings_bsh_reason="Too long (>255 bytes)!"
+  else
+    ## Allow: ASCII letters/digits, underscore, dash, dot, space,
+    ## plus, comma, equals, @, parentheses, percent, braces, square brackets
+    strings_bsh_re='^[][:alnum:]_.:@+=,(){}%\[ -]+$'
+    if [[ "${strings_bsh_value}" =~ ${strings_bsh_re} ]]; then
+      return 0
+    fi
+    strings_bsh_reason="Invalid character!"
+  fi
+
+  sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- "$0: ${FUNCNAME[0]}: ${strings_bsh_reason}
+\$1 (variable name): '${strings_bsh_varname}'
+\$2 (variable content): '${strings_bsh_value}'" >&2
+
+  od -An -tx1 <<<"${strings_bsh_value}" | head --bytes="${STRINGS_BSH_REPORT_MAX}" >&2
+
+  return 1
+}
+
+check_valid_linux_user_account_name() {
+  ## Validates per /etc/adduser.conf SYS_NAME_REGEX
+  ## Return: 0 valid, 1 invalid. Prints nothing.
+
+  ## LC_ALL=C prevents 'a-z' from matching Unicode characters.
+  local LC_ALL=C
+  [[ "${1:-}" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*\$?$ ]]
+}
+
+check_is_not_empty_and_only_one_line() {
+  if [ -z "${1:-}" ]; then
+    printf '%s\n' "$0: ERROR: No variable name provided to check_is_not_empty_and_only_one_line." >&2
+    return 1
+  fi
+
+  check_variable_name "$1" || return 1
+  ## Dereference $1 before setting any other vars to avoid shadowing.
+  local strings_bsh_value="${!1}"
+  local strings_bsh_varname="$1"
+  local strings_bsh_number_of_lines strings_bsh_lines LC_ALL=C
+
+  ## Check if strings_bsh_value is empty or only contains spaces/newlines.
+  if [ -z "${strings_bsh_value//[[:space:]]/}" ]; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- "$0: ERROR: Variable '${strings_bsh_varname}' is empty or contains only whitespace/newlines." >&2
+    return 1
+  fi
+
+  ## Carriage returns are dangerous, prohibit them.
+  if [[ "${strings_bsh_value}" == *$'\r'* ]]; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- "$0: ERROR: Variable '${strings_bsh_varname}' contains a carriage return. Content:
+'${strings_bsh_value}'" >&2
+    return 1
+  fi
+
+  ## Don't strip a newline here. Bash automatically strips trailing newlines
+  ## when capturing subshell output, and single-line strings in memory do not
+  ## contain trailing newlines. A string in memory containing a trailing
+  ## newline is a two-line string with the second line empty.
+  mapfile -t strings_bsh_lines <<<"${strings_bsh_value}"
+  strings_bsh_number_of_lines="${#strings_bsh_lines[@]}"
+
+  if [ "${strings_bsh_number_of_lines}" -ne 1 ]; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- "$0: ERROR: Variable '${strings_bsh_varname}' contains more than one line. Content:
+'${strings_bsh_value}'" >&2
+    return 1
+  fi
+
+  return 0
+}
+
+## Rejects any control character in the named variable's value. Empty values
+## are accepted.
+check_no_control_chars() {
+  if [ -z "${1:-}" ]; then
+    printf '%s\n' "$0: ERROR: ${FUNCNAME[0]}: No variable name provided to check_no_control_chars!" >&2
+    return 1
+  fi
+
+  check_variable_name "$1" || return 1
+  ## Dereference $1 before setting any other vars to avoid shadowing.
+  local strings_bsh_value="${!1}"
+  local strings_bsh_varname="$1"
+  local LC_ALL=C
+
+  if [[ "${strings_bsh_value}" =~ [[:cntrl:]] ]]; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- "$0: ERROR: Control character not allowed in variable '${strings_bsh_varname}'!" >&2
+    return 1
+  fi
+
+  return 0
+}
+
+## Converts $1 to a newline-separated, properly escaped list.
+## Strips leading and trailing space, crunches multiple
+## consecutive spaces into single spaces, then converts spaces to newlines
+## and adds spaces and backslashes where necessary.
+trim_collapse_split() {
+  local input_list="$1"
+  local trimmed_list cleaned_list formatted_list LC_ALL=C
+
+  ## Step 1: Trim leading and trailing spaces.
+  trimmed_list="$(printf '%s\n' "${input_list}" | sed 's/^\s\+//g; s/\s\+$//g')"
+
+  ## Step 2: Replace multiple spaces with a single space.
+  cleaned_list="$(printf '%s\n' "${trimmed_list}" | sed 's/\s\+/ /g')"
+
+  ## Step 3: Replace spaces with ' \n' (newline prefixed by space).
+  formatted_list="$(printf '%s\n' "${cleaned_list}" | sed 's/\s/ \\\n/g')"
+
+  printf '%s\n' "${formatted_list}"
+}
+
+## Print a string quoted to prevent special characters in the string from being
+## interpreted by the shell. The output is guaranteed pure-ASCII printable
+## regardless of caller locale:
+##
+##   - Bytes > 0x7E (incl. valid UTF-8 multibyte sequences such as U+202E
+##     RIGHT-TO-LEFT OVERRIDE) are octal-escaped (\NNN).
+##   - Control bytes (NUL, ESC, BEL, DEL, ...) are escaped via bash $'...'
+##     literals.
+##   - Newlines are rendered as literal '\n', not real LF.
+##
+## LC_ALL=C is REQUIRED. Without it, printf %q under a UTF-8 locale (the
+## default on Debian / Ubuntu / GitHub Actions runners) passes valid UTF-8
+## multibyte sequences through unchanged because it considers them "printable"
+## - which would let trojan codepoints like U+202E survive the quote and
+## obfuscate text printed in proximity to attacker-controlled text or attempt
+## to exploit Unicode parsers.
+##
+## Use this whenever logging an untrusted-origin string (filename, archive
+## entry, network input, etc.).
+##
+## Example:
+##   log error "target '$(string_quote_safe "$path")' does not exist"
+##
+## Tested by ./unicode-testscript on the trojan-source corpus.
+string_quote_safe() {
+  LC_ALL=C printf '%q' "$1"
+}
+
+## success: whole positive numbers such as 1 2 3 456 etc., and 0. (purely numeric only) (isnum)
+## fail:
+## 5.5
+## 5,500
+## trailing spaces
+## leading spaces
+## empty input
+## space only
+## scientific notation such as 1.23e10
+## negative numbers such as -1
+is_whole_number() {
+  local LC_ALL=C
+  [[ "$1" =~ ^(0|[1-9][0-9]*)$ ]]
+}
+
+## same results as is_whole_number, but ensures the value is not larger than
+## 2^63 - 1.
+is_whole_number_int64() {
+  local LC_ALL=C
+  is_whole_number "$1" || return 1
+  [ "${#1}" -lt 19 ] && return 0
+  ## If the number is longer than 19 digits, or it is larger than the string
+  ## representation of 2^63 - 1 lexicographically, the number is too large.
+  # shellcheck disable=SC2071
+  [ "${#1}" -eq 19 ] && [[ ! "$1" > "9223372036854775807" ]]
+}
+
+## same results as is_whole_number, but also allows negative numbers
+is_integer() {
+  local LC_ALL=C
+  [[ "$1" =~ ^(0|-?[1-9][0-9]*)$ ]]
+}
+
+## same as is_whole_number, but rejects 0
+is_positive_integer() {
+  local LC_ALL=C
+  is_whole_number "$1" || return 1
+  [ "$1" = "0" ] && return 1
+  return 0
+}
+
+## NOTE: Duplicated in package 'uwt' file 'curl.anondist'.
+## Input is trusted. The caller is expected to pass a valid whole number.
+## /dev/random is used intentionally instead of /dev/urandom.
+## reason: https://www.kicksecure.com/wiki/Dev/Entropy
+random_alpha_numeric() {
+  local n="${1:-43}"
+  if ! is_whole_number_int64 "${n}"; then
+    sanitize-echo --max-length "${STRINGS_BSH_REPORT_MAX}" -- "$0: ERROR: random_alpha_numeric: non-numeric byte count: '${n}'" >&2
+    return 1
+  fi
+  local value
+  value="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/random | head --bytes="${n}")" || true
+  if [ "${#value}" -ne "${n}" ]; then
+    printf '%s\n' "$0: ERROR: random_alpha_numeric: got ${#value} of ${n} bytes" >&2
+    return 1
+  fi
+  printf '%s\n' "${value}"
+}
+
+gpg_bash_lib_function_displaytime() {
+  ## Thanks to Stephane Gimenez!
+  ## http://unix.stackexchange.com/a/27014/49297
+  ## Modified by Patrick Schleizer.
+  local T Y D H M S sep
+  T="${1-0}"
+
+  if ! is_whole_number_int64 "${T}"; then
+    T=0
+  fi
+
+  Y=$((T/60/60/24/365))
+  D=$((T/60/60/24%365))
+  H=$((T/60/60%24))
+  M=$((T/60%60))
+  S=$((T%60))
+
+  sep=''
+
+  if (( Y > 0 )); then
+    printf '%s' "${sep}${Y} years"
+    sep=' '
+  fi
+
+  if (( D > 0 )); then
+    printf '%s' "${sep}${D} days"
+    sep=' '
+  fi
+
+  if (( H > 0 )); then
+    printf '%s' "${sep}${H} hours"
+    sep=' '
+  fi
+
+  if (( M > 0 )); then
+    printf '%s' "${sep}${M} minutes"
+    sep=' '
+  fi
+
+  if (( S > 0 )); then
+    printf '%s' "${sep}${S} seconds"
+    sep=' '
+  fi
+
+  if (( Y == 0 && D == 0 && H == 0 && M == 0 && S == 0 )); then
+    printf '%s' '0 seconds'
+  fi
+
+  printf '%s\n' ''
+}
+
+check_variable_name() {
+  ## Ensures a string is a valid Bash variable name.
+  local LC_ALL=C
+  [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]
+}
+
+run_function_displaytime_test() {
+  local test_id="$1" seconds="$2" expected="$3" actual
+  printf '%s\n' "$0: Running test ${test_id}: gpg_bash_lib_function_displaytime"
+  actual="$(gpg_bash_lib_function_displaytime "${seconds}")"
+  if [ "${actual}" = "${expected}" ]; then
+    printf '%s\n' "$0: Test Passed"
+  else
+    printf '%s\n' "$0: Test Failed (Expected: '${expected}', Got: '${actual}')" >&2
+    return 1
+  fi
+  printf '%s\n' "---------------------------------"
+}
+

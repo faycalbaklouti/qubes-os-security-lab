@@ -51,3 +51,14 @@ Open points from the reviews:
 | Out-of-memory copy | `daemon/db-core.c:139-152` |
 
 Original first-pass audit notes: [`audit/phase1/qubesdb.md`](../../audit/phase1/qubesdb.md).
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Class A1 / Class B (`0` dynamic indirect calls across 13 compiled `.o` objects; `72/72` runs `PC_CONTROLLED = 0` pre & post)
+- **What the proof shows:** In plain English: `#11322` only copied 35–45 unzeroed stack/padding bytes out of a fixed 72-byte `struct qdb_hdr` (a read-only disclosure with zero memory write), and the unpacker, UTF-8, GPT, `parse_socket_ident`, `input-proxy`, and `#![forbid(unsafe_code)]` `qubes-rpm-oxide` bugs never divert `RIP`. `elf_cfg_check.py` across `qubesdb-daemon`, `libqubesdb.so`, and 15 compiled `.o` objects confirms **`0` dynamic indirect calls** in `qdb-client.o`, `db-cmds.o`, `unpack.o`, `qfile-unpacker.o`, `qfile-dom0-unpacker.o`, `unicode.o`, `gptfixer.o`, `input-proxy-{sender,receiver}.o`, and `qrexec-agent.o`. Obscure-mechanism suites ([Proof 17c](../../verification/pc-control-proofs/proofs/lane-17-obscure-m2-m8-format-signext.md) `M2`/`M8`, [Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md) `M9`/`M11`) also confirm `0` `%n` format strings, `AT_SECURE=1` `LD_PRELOAD` scrubbing, and `O_CREAT | O_EXCL | O_NOFOLLOW` rejection of `.bashrc` and `/proc/self/mem` symlinks (`72/72` `pc_guard` runs `PC_CONTROLLED = 0`).
+- **Proof artifacts & recorded trace:** [`lane-11-11322-qubesdb-unpacker-p5.md`](../../verification/pc-control-proofs/proofs/lane-11-11322-qubesdb-unpacker-p5.md) (JSON verdict: [`lane-11-11322-qubesdb-unpacker-p5.json`](../../verification/pc-control-proofs/verdicts/lane-11-11322-qubesdb-unpacker-p5.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-11-11322-qubesdb-unpacker-p5/tests/run_test.py
+  ```
+

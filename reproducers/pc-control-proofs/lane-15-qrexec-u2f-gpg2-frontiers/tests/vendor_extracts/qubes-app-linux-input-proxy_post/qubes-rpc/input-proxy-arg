@@ -1,0 +1,50 @@
+#!/bin/bash
+
+dev="$1"
+output="$2"
+
+# match and replace single bytes below, whatever the system locale is
+export LC_ALL=C
+
+sysfs_path="/sys/class/input/${dev##*/}/device/uevent"
+
+[ -e "$sysfs_path" ] || exit
+product="$(grep ^PRODUCT= "$sysfs_path")"
+[ -n "$product" ] || exit
+product="${product#*=}"
+product="${product//\"/}"
+product="${product//\//-}"
+# each part may contain only characters valid in a qrexec argument,
+# except '+', which separates the parts
+product="${product//[!a-zA-Z0-9_.-]/_}"
+
+port="$(grep ^PHYS= "$sysfs_path")"
+# by default include also physical port (if known), but allow opt-out
+if [ -n "$port" ] && ! [ -e /run/qubes-service/input-proxy-exclude-port ]; then
+    port="${port#*=}"
+    port="${port//\"/}"
+    port="${port%/*}"
+    port="${port//:/_}"
+    port="${port//[!a-zA-Z0-9_.-]/_}"
+    # separate port from device with '+'
+    port="${port}+"
+else
+    port=
+fi
+
+uniq="$(grep ^UNIQ= "$sysfs_path")"
+# include serial, if present, but allow opt-out
+if [ -n "$uniq" ] && ! [ -e /run/qubes-service/input-proxy-exclude-serial ]; then
+    uniq="${uniq#*=}"
+    uniq="${uniq//\"/}"
+    uniq="${uniq%/*}"
+    uniq="${uniq//:/_}"
+    uniq="${uniq//[!a-zA-Z0-9_.-]/_}"
+    # separate serial from device with '+'
+    uniq="+${uniq}"
+else
+    uniq=
+fi
+
+mkdir -p "${output%/*}"
+echo "QREXEC_ARG=+$port$product$uniq" > "$output"

@@ -1,0 +1,61 @@
+#!/bin/bash
+
+## Copyright (C) 2025 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+## This script runs on both the gateway and workstation.
+##
+## On the gateway, it waits for sdwdate-gui-server to start for the default
+## user, and symlinks its socket to the sdwdate-gui.Connect qrexec endpoint so
+## that the workstation can communicate with it.
+##
+## On the workstation, it drops a flag file that makes systemd enable the
+## sdwdate-gui-qubes@.socket units, enabling sdwdate-gui-client to communicate
+## with the server on the gateway.
+
+set -o errexit
+set -o nounset
+set -o pipefail
+set -o errtrace
+shopt -s inherit_errexit
+shopt -s shift_verbose
+export LC_ALL=C
+
+# shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/light_sleep.bsh
+source "${HELPER_SCRIPTS_PATH:-}/usr/libexec/helper-scripts/light_sleep.bsh"
+
+exithandler() {
+  local exit_code="$?"
+  if [ "${exit_code}" != '0' ]; then
+    touch /run/sdwdate-gui-qubes-proxy-helper-failed
+  fi
+}
+trap exithandler EXIT
+
+qubes_server_permitted="$(/usr/libexec/sdwdate-gui/sdwdate-gui-config-read 'run_server_in_qubes')" || exit 1
+default_user="$(qubesdb-read /default-user)" || exit 1
+default_user_uid="$(id -u "${default_user}")" || exit 1
+server_sock_path="/run/user/${default_user_uid}/sdwdate-gui/sdwdate-gui-server.socket"
+
+if [ "${qubes_server_permitted}" != 'true' ]; then
+  true "INFO: $0: Running on Qubes, but not supposed to run server in this VM. Enabling server proxy and exiting, ok."
+  touch -- /run/sdwdate-gui-qubes-should-proxy
+  exit 0
+else
+  server_disabled="$(/usr/libexec/sdwdate-gui/sdwdate-gui-config-read 'disable')" || exit 1
+  if [ "${server_disabled}" = 'true' ]; then
+    true "INFO: $0: Running on Qubes, but server disabled. Exiting, ok."
+    exit 0
+  fi
+  true "INFO: $0: Running on Qubes, and server enabled."
+  while true; do
+    light_sleep 1
+    true "INFO: $0: Check if '${server_sock_path}' socket file already exists..."
+    if [ -S "${server_sock_path}" ]; then
+      true "INFO: $0: socket file '${server_sock_path}' exists: yes"
+      ln -s --force -- "${server_sock_path}" '/run/qubes-rpc/sdwdate-gui.Connect'
+      break
+    fi
+    true "INFO: $0: socket file '${server_sock_path}' exists: no"
+  done
+fi

@@ -1,0 +1,40 @@
+#!/bin/bash
+
+## Copyright (C) 2025 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+
+## This script runs on both the gateway and workstation.
+##
+## On the gateway, /etc/qubes-rpc/sdwdate-gui.Connect connects directly as the
+## unprivileged user without needing a root-created symlink in /run/qubes-rpc.
+##
+## On the workstation, it drops a flag file that makes systemd enable the
+## sdwdate-gui-qubes@.socket units, enabling sdwdate-gui-client to communicate
+## with the server on the gateway.
+
+set -o errexit
+set -o nounset
+set -o pipefail
+set -o errtrace
+shopt -s inherit_errexit
+shopt -s shift_verbose
+export LC_ALL=C
+
+exithandler() {
+  local exit_code="$?"
+  if [ "${exit_code}" != '0' ]; then
+    touch /run/sdwdate-gui-qubes-proxy-helper-failed
+  fi
+}
+trap exithandler EXIT
+
+qubes_server_permitted="$(/usr/libexec/sdwdate-gui/sdwdate-gui-config-read 'run_server_in_qubes')" || exit 1
+
+if [ "${qubes_server_permitted}" != 'true' ]; then
+  true "INFO: $0: Running on Qubes, but not supposed to run server in this VM. Enabling server proxy and exiting, ok."
+  touch -- /run/sdwdate-gui-qubes-should-proxy
+  exit 0
+else
+  rm -f -- '/run/qubes-rpc/sdwdate-gui.Connect'
+  true "INFO: $0: Running on Qubes with server permitted; /etc/qubes-rpc/sdwdate-gui.Connect handles incoming connections."
+fi

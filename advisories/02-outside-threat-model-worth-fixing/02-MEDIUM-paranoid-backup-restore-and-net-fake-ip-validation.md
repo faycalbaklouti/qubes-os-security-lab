@@ -81,3 +81,14 @@ Permanent fixes in this repository:
 - [`patches/qubes-core-admin.patch`](../../patches/qubes-core-admin.patch): Denies privileged tags (`backup-restore-*`, `anon-gateway`, `whonix-updatevm`), sensitive features (`internal`, `whonix-*`, `net.fake-*`), and dangerous properties (`autostart`, `virt_mode`, `kernel`, `provides_network`) in `85-admin-backup-restore.policy`, and fixes all 5 dead handlers in `qubes/vm/mix/net.py` to `domain-feature-pre-set:*` / `domain-feature-set:*` with strict `ipaddress.IPv4Address` validation.
 - [`patches/qubes-core-admin-client.patch`](../../patches/qubes-core-admin-client.patch): Strips `backup-restore-mgmt` and `backup-restore-storage` from restored qubes in `qubesadmin/backup/dispvm.py:finalize_tags()`.
 - [`patches/qubes-core-agent-linux.patch`](../../patches/qubes-core-agent-linux.patch): Validates `appvm_ip` and `appvm_gw_ip` against a strict IPv4 regex in `network/vif-route-qubes` before sourcing `vif-qubes-nat.sh`.
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Class A2 (memory-safe Python 3 / Admin API / Pillow PNG logic — structurally `PC_CONTROLLED = 0` and `0` command executions both pre-fix and post-fix)
+- **What the proof shows:** In plain English: these `qubesd`, disposable-firewall, backup-restore, `qmemman`, and app-icon bugs live in Python 3 logic and XML/tag state, so they cannot corrupt native CPU registers or hijack `RIP`. `py_ast_boundary_check.py` across all 14 primary modules (`11,532` LOC) and 16 companion modules (`12,300` LOC) confirms **`0` `ctypes` pointer writes, `0` `eval`/`exec`/`compile`, `0` `pickle`/`marshal`, and `0` guest-interpolated `shell=True` calls**, while obscure-mechanism checks ([Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md) `M10`/`M11`) confirm Jinja2 `autoescape=True` SSTI immunity, `lxml` external-entity (`XXE`) rejection, and `.bashrc`/`/proc/self/mem` symlink rejection in `appicons_create` (`13/13` adversarial `pytest` suites pass with `0` command executions and `PC_CONTROLLED = 0` pre & post).
+- **Proof artifacts & recorded trace:** [`lane-13-core-admin-restore-dispvm.md`](../../verification/pc-control-proofs/proofs/lane-13-core-admin-restore-dispvm.md) (JSON verdict: [`lane-13-core-admin-restore-dispvm.json`](../../verification/pc-control-proofs/verdicts/lane-13-core-admin-restore-dispvm.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-13-core-admin-restore-dispvm/tests/run_test.py
+  ```
+

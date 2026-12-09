@@ -29,3 +29,14 @@ lsmod | grep -E '^(u2mfn|dummy_psu|v4l2loopback)\b' || echo "none loaded"
 ```
 
 If unused `u2mfn` is present on `6.18.x`, prevent accidental loading in TemplateVMs with `echo "install u2mfn /bin/false" | sudo tee /etc/modprobe.d/disable-u2mfn.conf`.
+
+## Program Counter (`PC` / `RIP`) control proof & verification
+
+- **Cross-boundary `PC` / `RIP` verdict:** Class A1 / Class C (`0` dynamic indirect calls across 5 entire `.ko` modules / 442 functions + VT-d/AMD-Vi IOMMU containment; `PC_CONTROLLED = 0` pre & post)
+- **What the proof shows:** In plain English: none of these Linux frontend, `pciback`, or `qvm-usb` kernel bugs lets an attacker hijack a CPU instruction pointer across a Qubes boundary. Module-wide `elf_cfg_check.py --assert-zero-indirect-calls` across **5 entire compiled kernel modules** (`xen-netfront.ko`, `xen-blkfront.ko`, `vhci-hcd.ko`, `usbip-host.ko`, `xen-blkback.ko` — `442` functions total) plus `usbip_pad_iso`/`usbip_recv_xbuff` in `usbip-core.ko` proves **`0` dynamic indirect calls and `0` dynamic indirect jumps**. Obscure-mechanism proofs ([Proof 17b](../../verification/pc-control-proofs/proofs/lane-17-obscure-m4b-m5-kernel-slub-callbacks.md) `M5`, [Proof 17c](../../verification/pc-control-proofs/proofs/lane-17-obscure-m2-m8-format-signext.md) `M8`, [Proof 17e](../../verification/pc-control-proofs/proofs/lane-17-obscure-m6-m12-dma-iommu-xen-emul.md) `M6`) further prove `0` function pointers in `vhci_*`/`usbip_*` structs, `0` indirect calls on negative `xen-pciback` config offsets (`-0xff0`/`-0x1000`), deterministic `ud2` traps on `blkfront`/`v4l2loopback` `BUG_ON`, and hardware VT-d/AMD-Vi IOMMU sandboxing of `sys-usb` DMA (`transfer_dma = 0` cannot touch Xen/`dom0`/other qubes). Post-fix (`11329a..d`, `s3`, `p2`), all `16/16` cases exit `0` with `PC_CONTROLLED = 0`.
+- **Proof artifacts & recorded trace:** [`lane-07-11329-linux-frontends-usbip.md`](../../verification/pc-control-proofs/proofs/lane-07-11329-linux-frontends-usbip.md) (JSON verdict: [`lane-07-11329-linux-frontends-usbip.json`](../../verification/pc-control-proofs/verdicts/lane-07-11329-linux-frontends-usbip.json); obscure-mechanism matrix `M1`–`M12`: [`verification/pc-control-proofs/README.md`](../../verification/pc-control-proofs/README.md); verbatim run: [`Trace 46`](../../traces/46-pc-register-control-absence-and-boundary-proofs.txt)).
+- **Reproduce from a clone of this repository:**
+  ```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-07-11329-linux-frontends-usbip/tests/run_test.py
+  ```
+

@@ -1,0 +1,332 @@
+Lane 14 PC/RIP Control Proof Runner — started 2026-12-09T12:46:31.990738+00:00
+Materialized temporary snapshots in /tmp/pc_lane14_c2clrx9s (mode=lab, nft_netns=enabled).
+
+=== Step 1: Static Python AST Boundary Check (Class A2: 0 ctypes/cffi, 0 eval/exec, 0 shell=True) ===
+$ /usr/bin/python3 -B /srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/common/py_ast_boundary_check.py --assert-clean /srv/qubes-lab/repos/qubes-core-agent-linux/qubesagent/firewall.py /tmp/pc_lane14_c2clrx9s/pre_fix/qubesagent/firewall.py /tmp/pc_lane14_c2clrx9s/post_fix/qubesagent/firewall.py /tmp/pc_lane14_c2clrx9s/pre_fix/network/qubes-setup-dnat-to-ns /tmp/pc_lane14_c2clrx9s/post_fix/network/qubes-setup-dnat-to-ns
+/srv/qubes-lab/repos/qubes-core-agent-linux/qubesagent/firewall.py: loc=804 native_pc_safe=True findings=0
+/tmp/pc_lane14_c2clrx9s/pre_fix/qubesagent/firewall.py: loc=702 native_pc_safe=True findings=0
+/tmp/pc_lane14_c2clrx9s/post_fix/qubesagent/firewall.py: loc=820 native_pc_safe=True findings=0
+/tmp/pc_lane14_c2clrx9s/pre_fix/network/qubes-setup-dnat-to-ns: loc=154 native_pc_safe=True findings=0
+/tmp/pc_lane14_c2clrx9s/post_fix/network/qubes-setup-dnat-to-ns: loc=185 native_pc_safe=True findings=0
+[exit_code=0]
+
+=== Step 2: Shell Syntax Gate (bash -n on qubes-iptables, vif-route-qubes, setup-ip) ===
+$ /usr/bin/bash -n /tmp/pc_lane14_c2clrx9s/pre_fix/network/qubes-iptables /tmp/pc_lane14_c2clrx9s/post_fix/network/qubes-iptables /tmp/pc_lane14_c2clrx9s/post_fix/network/vif-route-qubes /tmp/pc_lane14_c2clrx9s/post_fix/network/setup-ip
+[exit_code=0]
+
+=== Step 3a: Kernel nf_tables Netlink Bytecode Dry-Run (post-fix network/qubes-ipv4.nft with #11320 iifgroup 1 drop) ===
+$ sudo -n unshare -n /usr/sbin/nft --debug=netlink -c -f /tmp/pc_lane14_c2clrx9s/post_fix/network/qubes-ipv4.nft
+ip (null) (null) use 0
+ip (null) (null) use 0
+ip (null) (null) use 0
+ip (null) (null) use 0
+ip (null) (null) use 0
+ip qubes postrouting
+  [ meta load oifgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ immediate reg 0 accept ]
+
+ip qubes postrouting
+  [ meta load oif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 0 accept ]
+
+ip qubes postrouting
+  [ masq ]
+
+ip qubes input
+  [ immediate reg 0 jump -> custom-input ]
+
+ip qubes input
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000001 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+
+ip qubes input
+  [ meta load iifgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00004400 ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+
+ip qubes input
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000006 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 0 accept ]
+
+ip qubes input
+  [ meta load iifgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 0 accept ]
+
+ip qubes input
+  [ meta load iif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 0 accept ]
+
+ip qubes input
+  [ meta load iifgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ counter pkts 0 bytes 0 ]
+  [ reject type 0 code 10 ]
+
+ip qubes input
+  [ counter pkts 0 bytes 0 ]
+
+ip qubes forward
+  [ immediate reg 0 jump -> custom-forward ]
+
+ip qubes forward
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000001 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+
+ip qubes forward
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000006 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 0 accept ]
+
+ip qubes forward
+  [ meta load oifgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+
+ip qubes forward
+  [ meta load iifgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+[exit_code=0]
+
+=== Step 3b: Kernel nf_tables Netlink Bytecode Dry-Run (post-fix network/qubes-ipv6.nft with #11320 iifgroup 1 drop & P6-4 qbs-filter cleanup) ===
+$ sudo -n unshare -n /usr/sbin/nft --debug=netlink -c -f /tmp/pc_lane14_c2clrx9s/post_fix/network/qubes-ipv6.nft
+ip6 (null) (null) use 0
+ip6 (null) (null) use 0
+ip6 (null) (null) use 0
+ip6 (null) (null) use 0
+ip6 (null) (null) use 0
+ip6 (null) (null) use 0
+ip6 qubes postrouting
+  [ meta load oifgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ immediate reg 0 accept ]
+
+ip6 qubes postrouting
+  [ meta load oif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 0 accept ]
+
+ip6 qubes postrouting
+  [ masq ]
+
+ip6 qubes _icmpv6
+  [ meta load l4proto => reg 1 ]
+  [ cmp neq reg 1 0x0000003a ]
+  [ counter pkts 0 bytes 0 ]
+  [ reject type 0 code 1 ]
+
+__set%d qubes 3 size 2
+__set%d qubes 0
+	element 00000086  : 0 [end]	element 00000089  : 0 [end]
+ip6 qubes _icmpv6
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+
+ip6 qubes _icmpv6
+  [ immediate reg 0 accept ]
+
+ip6 qubes input
+  [ immediate reg 0 jump -> custom-input ]
+
+ip6 qubes input
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000001 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+
+ip6 qubes input
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000006 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 0 accept ]
+
+ip6 qubes input
+  [ meta load iifgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ immediate reg 0 goto -> _icmpv6 ]
+
+ip6 qubes input
+  [ meta load iif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 0 accept ]
+
+ip6 qubes input
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ payload load 8b @ network header + 8 => reg 1 ]
+  [ cmp eq reg 1 0x000080fe 0x00000000 ]
+  [ payload load 8b @ network header + 24 => reg 1 ]
+  [ cmp eq reg 1 0x000080fe 0x00000000 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00002202 ]
+  [ immediate reg 0 accept ]
+
+ip6 qubes input
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ immediate reg 0 accept ]
+
+ip6 qubes input
+  [ counter pkts 0 bytes 0 ]
+
+ip6 qubes forward
+  [ immediate reg 0 jump -> custom-forward ]
+
+ip6 qubes forward
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000001 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+
+ip6 qubes forward
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000006 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 0 accept ]
+
+ip6 qubes forward
+  [ meta load oifgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+
+ip6 qubes forward
+  [ meta load iifgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+[exit_code=0]
+
+=== Step 3c: Kernel nf_tables Netlink Bytecode Dry-Run (post-fix network/qubes-ipv6-disabled.nft with P6-4 custom-forward preservation) ===
+$ sudo -n unshare -n /usr/sbin/nft --debug=netlink -c -f /tmp/pc_lane14_c2clrx9s/post_fix/network/qubes-ipv6-disabled.nft
+ip6 (null) (null) use 0
+ip6 (null) (null) use 0
+ip6 qbs-filter input
+  [ meta load iif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 0 accept ]
+
+ip6 qbs-filter input
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000006 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 0 accept ]
+
+ip6 qbs-filter input
+  [ counter pkts 0 bytes 0 ]
+
+ip6 qbs-filter forward
+  [ counter pkts 0 bytes 0 ]
+
+ip6 (null) (null) use 0
+ip6 (null) (null) use 0
+[exit_code=0]
+
+=== Step 4: Upstream & Patch Regression Suite (qubesagent.test_firewall, test_firewall_leaks, test_qubes_iptables — 29 tests) ===
+$ /usr/bin/python3 -B -m unittest -v qubesagent.test_firewall qubesagent.test_firewall_leaks qubesagent.test_qubes_iptables
+test_conntrack_drop_portless_and_icmptype (qubesagent.test_firewall.TestFirewallWorker.test_conntrack_drop_portless_and_icmptype) ... ok
+test_conntrack_get_connections (qubesagent.test_firewall.TestFirewallWorker.test_conntrack_get_connections) ... ok
+test_conntrack_portless_icmp_and_offload (qubesagent.test_firewall.TestFirewallWorker.test_conntrack_portless_icmp_and_offload) ... ok
+test_handle_addr (qubesagent.test_firewall.TestFirewallWorker.test_handle_addr) ... Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic
+Failed to notify the user about: Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic (Command '['runuser', '-u', 'user', '--', 'notify-send', '-t', '8000', '--icon=network-error', "Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic"]' returned non-zero exit status 1.)
+Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic
+Failed to notify the user about: Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic (Command '['runuser', '-u', 'user', '--', 'notify-send', '-t', '8000', '--icon=network-error', "Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic"]' returned non-zero exit status 1.)
+ok
+test_is_blocked (qubesagent.test_firewall.TestFirewallWorker.test_is_blocked) ... ok
+test_is_blocked_integer_port_ranges_and_icmptype (qubesagent.test_firewall.TestFirewallWorker.test_is_blocked_integer_port_ranges_and_icmptype) ... ok
+test_is_ip6 (qubesagent.test_firewall.TestFirewallWorker.test_is_ip6) ... ok
+test_list_targets (qubesagent.test_firewall.TestFirewallWorker.test_list_targets) ... ok
+test_main (qubesagent.test_firewall.TestFirewallWorker.test_main) ... Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic
+Failed to notify the user about: Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic (Command '['runuser', '-u', 'user', '--', 'notify-send', '-t', '8000', '--icon=network-error', "Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic"]' returned non-zero exit status 1.)
+Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic
+Failed to notify the user about: Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic (Command '['runuser', '-u', 'user', '--', 'notify-send', '-t', '8000', '--icon=network-error', "Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic"]' returned non-zero exit status 1.)
+ok
+test_main_blocks_signals_during_qdb_operations (qubesagent.test_firewall.TestFirewallWorker.test_main_blocks_signals_during_qdb_operations) ... Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic
+Failed to notify the user about: Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic (Command '['runuser', '-u', 'user', '--', 'notify-send', '-t', '8000', '--icon=network-error', "Failed to parse rules for 10.137.0.3 (No 'policy' defined), blocking traffic"]' returned non-zero exit status 1.)
+Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic
+Failed to notify the user about: Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic (Command '['runuser', '-u', 'user', '--', 'notify-send', '-t', '8000', '--icon=network-error', "Failed to parse rules for 10.137.0.4 (Rule 'proto=tcp' lack action), blocking traffic"]' returned non-zero exit status 1.)
+ok
+test_read_rules (qubesagent.test_firewall.TestFirewallWorker.test_read_rules) ... ok
+test_run_user_script (qubesagent.test_firewall.TestFirewallWorker.test_run_user_script) ... ok
+test_000_chain_for_addr (qubesagent.test_firewall.TestNftablesWorker.test_000_chain_for_addr) ... ok
+test_001_create_chain (qubesagent.test_firewall.TestNftablesWorker.test_001_create_chain) ... ok
+test_002_prepare_rules4 (qubesagent.test_firewall.TestNftablesWorker.test_002_prepare_rules4) ... ok
+test_003_prepare_rules6 (qubesagent.test_firewall.TestNftablesWorker.test_003_prepare_rules6) ... ok
+test_004_apply_rules4 (qubesagent.test_firewall.TestNftablesWorker.test_004_apply_rules4) ... ok
+test_005_apply_rules6 (qubesagent.test_firewall.TestNftablesWorker.test_005_apply_rules6) ... ok
+test_006_init (qubesagent.test_firewall.TestNftablesWorker.test_006_init) ... ok
+test_007_cleanup (qubesagent.test_firewall.TestNftablesWorker.test_007_cleanup) ... ok
+test_008_update_connected_ips (qubesagent.test_firewall.TestNftablesWorker.test_008_update_connected_ips) ... ok
+test_009_update_connected_ips_empty (qubesagent.test_firewall.TestNftablesWorker.test_009_update_connected_ips_empty) ... ok
+test_010_update_connected_ips_missing (qubesagent.test_firewall.TestNftablesWorker.test_010_update_connected_ips_missing) ... ok
+test_701_dns_info (qubesagent.test_firewall.TestNftablesWorker.test_701_dns_info) ... ok
+test_702_dns_info_qubesdb_path_length_crash (qubesagent.test_firewall.TestNftablesWorker.test_702_dns_info_qubesdb_path_length_crash) ... Unable to add DNS information for prod-dynamite-prod-05-us-signaler-pa.clients6.google.com (10.137.0.22) due to qubesdb path length limit
+See https://github.com/QubesOS/qubes-issues/issues/9084
+ok
+test_000_stop_keeps_forward_chains (qubesagent.test_firewall_leaks.TestFirewallLeaks.test_000_stop_keeps_forward_chains)
+cleanup() removes the rules accepting traffic from connected qubes, ... ok
+test_010_start_replaces_tables_in_one_transaction (qubesagent.test_firewall_leaks.TestFirewallLeaks.test_010_start_replaces_tables_in_one_transaction)
+init() removes the tables kept by a previous run in the same nft ... ok
+test_000_ipv6_disabled_loads_disabled_rules (qubesagent.test_qubes_iptables.TestQubesIptables.test_000_ipv6_disabled_loads_disabled_rules) ... ok
+test_010_ipv6_enabled_loads_ipv6_rules (qubesagent.test_qubes_iptables.TestQubesIptables.test_010_ipv6_enabled_loads_ipv6_rules) ... ok
+
+----------------------------------------------------------------------
+Ran 29 tests in 0.186s
+
+OK
+[exit_code=0]
+
+=== Step 5: Lane 14 Adversarial Boundary & Class A2 PC-Invariance Pytest Suite (14 tests) ===
+$ /usr/bin/python3 -B -m pytest -v -p no:cacheprovider /srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-7.4.4, pluggy-1.4.0 -- /usr/bin/python3
+rootdir: /srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests
+collecting ... collected 14 items
+
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestClassA2StaticAstAndSubprocessBoundary::test_01_py_ast_boundary_check_clean_pre_and_post PASSED [  7%]
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestClassA2StaticAstAndSubprocessBoundary::test_02_ast_subprocess_and_execvp_strictly_argv_arrays PASSED [ 14%]
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestClassA2StaticAstAndSubprocessBoundary::test_03_shell_scripts_syntax_and_input_validation_gates PASSED [ 21%]
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestClassA2StaticAstAndSubprocessBoundary::test_04_kernel_nft_do_chain_and_declarative_bytecode_invariance PASSED [ 28%]
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestAdversarialMetacharactersZeroShellZeroCrashZeroPC::test_05_qubesdb_shell_metacharacters_pre_and_post_zero_exec PASSED [ 35%]
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestAdversarialMetacharactersZeroShellZeroCrashZeroPC::test_06_ipv6_rdnss_percent_iface_and_metachar_41_medium_s6_02 PASSED [ 42%]
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestFirewallFixesPreVsPostAndClassA2Invariance::test_07_issue_11321_dstports_2000_18080_and_mixed_digit_ranges PASSED [ 50%]
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestFirewallFixesPreVsPostAndClassA2Invariance::test_08_issue_11321_portless_icmp_gre_offload_and_virtual_dns_conntrack PASSED [ 57%]
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestFirewallFixesPreVsPostAndClassA2Invariance::test_09_issue_h12_04_ipv6_exthdr_nexthdr_vs_meta_l4proto PASSED [ 64%]
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestFirewallFixesPreVsPostAndClassA2Invariance::test_10_issue_11320_uplink_iifgroup1_forward_drop_ipv4_and_ipv6 PASSED [ 71%]
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestFirewallFixesPreVsPostAndClassA2Invariance::test_11_advisory_05_low_firewall_stop_and_restart_atomic_tables PASSED [ 78%]
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestFirewallFixesPreVsPostAndClassA2Invariance::test_12_advisory_49_qubes_iptables_ipv6_off_and_dns_conntrack_flush PASSED [ 85%]
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestFirewallFixesPreVsPostAndClassA2Invariance::test_13_community_vpn_guides_01_02_03_failclosed_killswitch_and_setup_ip PASSED [ 92%]
+../../srv/qubes-lab/runs/pc-control-20261209/tracker-wt/reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/test_pc_firewall_nft_vpn.py::TestFirewallFixesPreVsPostAndClassA2Invariance::test_14_upstream_and_patch_regression_suites_all_pass PASSED [100%]
+
+============================== 14 passed in 1.31s ==============================
+[exit_code=0]
+
+=== ALL LANE 14 CHECKS PASSED: 0 shell execution, 0 native crash, 0 PC/RIP control (Class A2) in pre-fix & post-fix ===
