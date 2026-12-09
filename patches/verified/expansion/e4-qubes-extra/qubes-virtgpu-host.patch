@@ -1,0 +1,303 @@
+From c8e5eb37ee37622cc71016844c0ca29f5ab3a3a6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:14:59 +0000
+Subject: [PATCH] Bound virtio-gpu decode allocations, fix plane-info write,
+ and harden shmem lifecycle
+
+- Cap guest memory entries at MAX_MEM_ENTRIES (16,384, matching QEMU and
+  upstream rust-vmm vhost-device-gpu) in ResourceAttachBacking and
+  ResourceCreateBlob so aliased guest memory descriptors cannot bypass
+  reader.available_bytes(), and validate required byte counts with checked
+  arithmetic in ResourceAttachBacking, CmdSubmit3d, and ResourceCreateBlob
+  (note: CmdSubmit3d command/fence sizes remain bounded only by
+  reader.available_bytes()).
+- Write virtio_gpu_resp_resource_plane_info to writer in GpuResponse::encode(),
+  check EDID blob length against EDID_BLOB_MAX_SIZE, and use writer.write_all()
+  for OkCapset so short writes fail cleanly instead of reporting bogus lengths.
+- Return errors instead of panicking in Renderer on GUEST_HANDLE flag,
+  unmapped ResourceUnmapBlob, and unexpected map access flags; fail when
+  export_blob() fails, reject double-mapping, and unmap active mappings on
+  unref_resource().
+- Use checked_add() in VhostUserGpuBackendInner::get_config().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ vhost-device-gpu/src/device.rs   |  7 ++-
+ vhost-device-gpu/src/protocol.rs | 56 ++++++++++++++++----
+ vhost-device-gpu/src/renderer.rs | 91 +++++++++++++++++++++-----------
+ 3 files changed, 110 insertions(+), 44 deletions(-)
+
+diff --git a/vhost-device-gpu/src/device.rs b/vhost-device-gpu/src/device.rs
+index f4137d3..e159593 100644
+--- a/vhost-device-gpu/src/device.rs
++++ b/vhost-device-gpu/src/device.rs
+@@ -540,11 +540,14 @@ impl VhostUserGpuBackendInner {
+ 
+         let buf = self.virtio_cfg.as_slice();
+ 
+-        if offset + size > buf.len() {
++        let Some(end) = offset.checked_add(size) else {
++            return Vec::new();
++        };
++        if end > buf.len() {
+             return Vec::new();
+         }
+ 
+-        buf[offset..offset + size].to_vec()
++        buf[offset..end].to_vec()
+     }
+ }
+ 
+diff --git a/vhost-device-gpu/src/protocol.rs b/vhost-device-gpu/src/protocol.rs
+index 4570994..7a85754 100644
+--- a/vhost-device-gpu/src/protocol.rs
++++ b/vhost-device-gpu/src/protocol.rs
+@@ -82,6 +82,11 @@ pub const VIRTIO_GPU_BIND_RENDER_TARGET: u32 = 2;
+ 
+ pub const VIRTIO_GPU_MAX_SCANOUTS: u32 = 16;
+ 
++/// Most memory entries a guest may pass with one `RESOURCE_ATTACH_BACKING` or
++/// `RESOURCE_CREATE_BLOB` request. QEMU and upstream rust-vmm
++/// vhost-device-gpu enforce the same limit.
++pub const MAX_MEM_ENTRIES: usize = 16384;
++
+ /// `CHROMIUM(b/277982577)` success responses
+ pub const VIRTIO_GPU_RESP_OK_RESOURCE_PLANE_INFO: u32 = 0x11FF;
+ 
+@@ -825,9 +830,18 @@ impl GpuCommand {
+             VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING => {
+                 let info: virtio_gpu_resource_attach_backing =
+                     reader.read_obj().map_err(|_| Error::DescriptorReadFailed)?;
+-                let mut entries =
+-                    Vec::with_capacity(<Le32 as Into<u32>>::into(info.nr_entries) as usize);
+-                for _ in 0..info.nr_entries.into() {
++                let entry_count = <Le32 as Into<u32>>::into(info.nr_entries) as usize;
++                if entry_count > MAX_MEM_ENTRIES {
++                    return Err(GpuCommandDecodeError::DescriptorReadFailed);
++                }
++                let required_bytes = entry_count
++                    .checked_mul(size_of::<virtio_gpu_mem_entry>())
++                    .ok_or(Error::DescriptorReadFailed)?;
++                if required_bytes > reader.available_bytes() {
++                    return Err(GpuCommandDecodeError::DescriptorReadFailed);
++                }
++                let mut entries = Vec::with_capacity(entry_count);
++                for _ in 0..entry_count {
+                     let entry: virtio_gpu_mem_entry =
+                         reader.read_obj().map_err(|_| Error::DescriptorReadFailed)?;
+                     entries.push((
+@@ -870,12 +884,22 @@ impl GpuCommand {
+             VIRTIO_GPU_CMD_SUBMIT_3D => {
+                 let info: virtio_gpu_cmd_submit =
+                     reader.read_obj().map_err(|_| Error::DescriptorReadFailed)?;
++                let cmd_size = <Le32 as Into<u32>>::into(info.size) as usize;
++                let num_in_fences = <Le32 as Into<u32>>::into(info.num_in_fences) as usize;
++                let fences_bytes = num_in_fences
++                    .checked_mul(size_of::<u64>())
++                    .ok_or(Error::DescriptorReadFailed)?;
++                let required_bytes = fences_bytes
++                    .checked_add(cmd_size)
++                    .ok_or(Error::DescriptorReadFailed)?;
++                if required_bytes > reader.available_bytes() {
++                    return Err(GpuCommandDecodeError::DescriptorReadFailed);
++                }
+ 
+-                let mut cmd_data = vec![0; <Le32 as Into<u32>>::into(info.size) as usize];
+-                let mut fence_ids: Vec<u64> =
+-                    Vec::with_capacity(<Le32 as Into<u32>>::into(info.num_in_fences) as usize);
++                let mut cmd_data = vec![0; cmd_size];
++                let mut fence_ids: Vec<u64> = Vec::with_capacity(num_in_fences);
+ 
+-                for _ in 0..info.num_in_fences.into() {
++                for _ in 0..num_in_fences {
+                     let fence_id = reader
+                         .read_obj::<u64>()
+                         .map_err(|_| Error::DescriptorReadFailed)?;
+@@ -895,8 +919,14 @@ impl GpuCommand {
+                 let info: virtio_gpu_resource_create_blob =
+                     reader.read_obj().map_err(|_| Error::DescriptorReadFailed)?;
+ 
+-                let entry_count = info.nr_entries.into();
+-                if reader.available_bytes() == 0 && entry_count > 0 {
++                let entry_count: u32 = info.nr_entries.into();
++                if entry_count as usize > MAX_MEM_ENTRIES {
++                    return Err(GpuCommandDecodeError::DescriptorReadFailed);
++                }
++                let required_bytes = (entry_count as usize)
++                    .checked_mul(size_of::<virtio_gpu_mem_entry>())
++                    .ok_or(Error::DescriptorReadFailed)?;
++                if required_bytes > reader.available_bytes() {
+                     return Err(GpuCommandDecodeError::DescriptorReadFailed);
+                 }
+ 
+@@ -1062,6 +1092,9 @@ impl GpuResponse {
+                 size_of_val(&disp_info)
+             }
+             Self::OkEdid { ref blob } => {
++                if blob.len() > EDID_BLOB_MAX_SIZE {
++                    return Err(GpuResponseEncodeError::SizeOverflow);
++                }
+                 let Ok(size) = u32::try_from(blob.len()) else {
+                     return Err(GpuResponseEncodeError::SizeOverflow);
+                 };
+@@ -1098,7 +1131,7 @@ impl GpuResponse {
+                     .write_obj(hdr)
+                     .map_err(|_| Error::DescriptorWriteFailed)?;
+                 writer
+-                    .write(data)
++                    .write_all(data)
+                     .map_err(|_| Error::DescriptorWriteFailed)?;
+                 size_of_val(&hdr) + data.len()
+             }
+@@ -1127,6 +1160,9 @@ impl GpuResponse {
+                     offsets,
+                 };
+                 if writer.available_bytes() >= size_of_val(&plane_info) {
++                    writer
++                        .write_obj(plane_info)
++                        .map_err(|_| Error::DescriptorWriteFailed)?;
+                     size_of_val(&plane_info)
+                 } else {
+                     // In case there is too little room in the response slice to store the
+diff --git a/vhost-device-gpu/src/renderer.rs b/vhost-device-gpu/src/renderer.rs
+index abc3f37..fe0089c 100644
+--- a/vhost-device-gpu/src/renderer.rs
++++ b/vhost-device-gpu/src/renderer.rs
+@@ -184,11 +184,24 @@ impl Renderer {
+     }
+ 
+     pub fn unref_resource(&mut self, resource_id: u32) -> VirtioGpuResult {
+-        let _resource = self
++        let resource = self
+             .resources
+             .remove(&resource_id)
+             .ok_or(ErrInvalidResourceId)?;
+ 
++        if let Some(shm_offset) = resource.shmem_offset {
++            if let Err(e) = self.backend.shmem_unmap(&VhostUserMMap {
++                shmid: virtio_gpu_shm_id_VIRTIO_GPU_SHM_ID_HOST_VISIBLE as _,
++                padding: Default::default(),
++                fd_offset: 0,
++                shm_offset,
++                len: resource.size,
++                flags: VhostUserMMapFlags::empty().bits(),
++            }) {
++                warn!("unref_resource: failed to unmap active blob mapping: {e:?}");
++            }
++        }
++
+         self.rutabaga.unref_resource(resource_id)?;
+         Ok(OkNoData)
+     }
+@@ -339,7 +352,8 @@ impl Renderer {
+         let mut rutabaga_iovecs = None;
+ 
+         if blob_flags & VIRTIO_GPU_BLOB_FLAG_CREATE_GUEST_HANDLE != 0 {
+-            todo!("GUEST_HANDLE unimplemented");
++            warn!("VIRTIO_GPU_BLOB_FLAG_CREATE_GUEST_HANDLE is unimplemented");
++            return Err(ErrInvalidParameter);
+         } else if blob_mem != VIRTIO_GPU_BLOB_MEM_HOST3D {
+             rutabaga_iovecs =
+                 Some(sglist_to_rutabaga_iovecs(&vecs[..], mem).map_err(|_| ErrUnspec)?);
+@@ -375,42 +389,51 @@ impl Renderer {
+             .get_mut(&resource_id)
+             .ok_or(ErrInvalidResourceId)?;
+ 
++        if resource.shmem_offset.is_some() {
++            warn!("resource {resource_id} is already mapped");
++            return Err(ErrInvalidParameter);
++        }
++
+         let map_info = self.rutabaga.map_info(resource_id).map_err(|_| ErrUnspec)?;
+ 
+         let prot = match map_info & RUTABAGA_MAP_ACCESS_MASK {
+             RUTABAGA_MAP_ACCESS_READ => VhostUserMMapFlags::empty(),
+             RUTABAGA_MAP_ACCESS_WRITE | RUTABAGA_MAP_ACCESS_RW => VhostUserMMapFlags::WRITABLE,
+-            _ => panic!("unexpected prot mode for mapping"),
+-        };
+-
+-        if let Ok(export) = self.rutabaga.export_blob(resource_id) {
+-            if let Some(mesa_handle) = export.as_mesa_handle() {
+-                if mesa_handle.handle_type == RUTABAGA_HANDLE_TYPE_MEM_SHM
+-                    || mesa_handle.handle_type == RUTABAGA_HANDLE_TYPE_MEM_DMABUF
+-                {
+-                    self.backend
+-                        .shmem_map(
+-                            &VhostUserMMap {
+-                                shmid: virtio_gpu_shm_id_VIRTIO_GPU_SHM_ID_HOST_VISIBLE as _,
+-                                padding: Default::default(),
+-                                fd_offset: 0,
+-                                shm_offset: offset,
+-                                len: resource.size,
+-                                flags: prot.bits(),
+-                            },
+-                            &mesa_handle.os_handle.as_fd(),
+-                        )
+-                        .map_err(|e| {
+-                            error!("shmem_map: {e:?}");
+-                            ErrUnspec
+-                        })?;
+-                } else {
+-                    warn!("unexpected blob handle type");
+-                    return Err(ErrUnspec);
+-                };
+-            } else {
++            _ => {
++                warn!("unexpected prot mode for mapping: {map_info:#x}");
+                 return Err(ErrUnspec);
+             }
++        };
++
++        let export = self.rutabaga.export_blob(resource_id).map_err(|e| {
++            error!("export_blob: {e:?}");
++            ErrUnspec
++        })?;
++        let Some(mesa_handle) = export.as_mesa_handle() else {
++            return Err(ErrUnspec);
++        };
++        if mesa_handle.handle_type == RUTABAGA_HANDLE_TYPE_MEM_SHM
++            || mesa_handle.handle_type == RUTABAGA_HANDLE_TYPE_MEM_DMABUF
++        {
++            self.backend
++                .shmem_map(
++                    &VhostUserMMap {
++                        shmid: virtio_gpu_shm_id_VIRTIO_GPU_SHM_ID_HOST_VISIBLE as _,
++                        padding: Default::default(),
++                        fd_offset: 0,
++                        shm_offset: offset,
++                        len: resource.size,
++                        flags: prot.bits(),
++                    },
++                    &mesa_handle.os_handle.as_fd(),
++                )
++                .map_err(|e| {
++                    error!("shmem_map: {e:?}");
++                    ErrUnspec
++                })?;
++        } else {
++            warn!("unexpected blob handle type");
++            return Err(ErrUnspec);
+         }
+ 
+         resource.shmem_offset = Some(offset);
+@@ -426,12 +449,16 @@ impl Renderer {
+             .get_mut(&resource_id)
+             .ok_or(ErrInvalidResourceId)?;
+ 
++        let Some(shm_offset) = resource.shmem_offset else {
++            return Err(ErrInvalidParameter);
++        };
++
+         self.backend
+             .shmem_unmap(&VhostUserMMap {
+                 shmid: virtio_gpu_shm_id_VIRTIO_GPU_SHM_ID_HOST_VISIBLE as _,
+                 padding: Default::default(),
+                 fd_offset: 0,
+-                shm_offset: resource.shmem_offset.unwrap(),
++                shm_offset,
+                 len: resource.size,
+                 flags: VhostUserMMapFlags::empty().bits(), // XXX: store used ones?
+             })
+-- 
+2.43.0
+

@@ -1,0 +1,190 @@
+From 9957e5947e1831616979f447717f1ae2fe5efe29 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:13:54 +0000
+Subject: [PATCH] Fix arch-chroot-lite secret key dir, step-04 signing, and
+ 00_prepare keyring
+
+- Pass "$1" (chrootdir) to setup_volatile_secret_key_dir() in
+  template_archlinux/arch-chroot-lite so the immutable directory and ramfs
+  mount are created inside the template chroot rather than on the host,
+  keeping the ephemeral pacman master secret key off the TemplateVM disk.
+- Initialize the in-memory pacman keyring, import the Qubes repository key,
+  and locally sign it within a single arch-chroot-lite invocation in
+  template_archlinux/04_install_qubes.sh.
+- Convert archlinux-master-keys.asc with gpg --dearmor (avoiding gpg-agent
+  socket path limits under long CACHE_DIR paths), verify the Arch bootstrap
+  tarball with gpgv against that isolated keyring, and clear chattr -i on
+  old bootstrap private-keys-v1.d before refreshing CACHE_DIR/bootstrap in
+  template_archlinux/00_prepare.sh.
+- Pass REPO_PROXY via positional arguments instead of shell string
+  interpolation and replace unquoted su -c redirections in 04_install_qubes.sh.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ prepare-chroot-builder                  |  3 ++-
+ template_archlinux/00_prepare.sh        | 22 +++++++++++++++++-----
+ template_archlinux/02_install_groups.sh |  6 ++++--
+ template_archlinux/04_install_qubes.sh  | 18 +++++++++++++-----
+ template_archlinux/arch-chroot-lite     |  3 ++-
+ update-local-repo.sh                    |  6 ++++--
+ 6 files changed, 42 insertions(+), 16 deletions(-)
+
+diff --git a/prepare-chroot-builder b/prepare-chroot-builder
+index 4cd71ef..167c29f 100755
+--- a/prepare-chroot-builder
++++ b/prepare-chroot-builder
+@@ -62,8 +62,9 @@ if ! [ -d "${INSTALL_DIR}/home/user" ]; then
+ 
+     echo "  --> Installing required makepkg dependencies..."
+     pkgs="base-devel binutils fakeroot sudo"
++    # shellcheck disable=SC2016
+     "${TEMPLATE_CONTENT_DIR}/arch-chroot-lite" "$INSTALL_DIR" /bin/sh -c \
+-        "http_proxy='${REPO_PROXY:-}' pacman -Sy --needed --noconfirm --noprogressbar --asdeps $pkgs"
++        'proxy=$1; shift; http_proxy=$proxy pacman -Sy --needed --noconfirm --noprogressbar --asdeps "$@"' sh "${REPO_PROXY:-}" $pkgs
+ 
+     # makepkg internally calls sudo without '-E', so we need to add an
+     # env_keep to honor proxy settings
+diff --git a/template_archlinux/00_prepare.sh b/template_archlinux/00_prepare.sh
+index 09d135b..54b946e 100755
+--- a/template_archlinux/00_prepare.sh
++++ b/template_archlinux/00_prepare.sh
+@@ -18,7 +18,11 @@ if [[ -n "${REPO_PROXY+x}" ]]; then
+     export "https_proxy=$REPO_PROXY" "http_proxy=$REPO_PROXY"
+ fi
+ ARCHLINUX_SRC_PREFIX="${ARCHLINUX_SRC_PREFIX:-https://mirrors.edge.kernel.org/archlinux}"
+-BOOTSTRAP_TARBALL=$(wget -O- "$ARCHLINUX_SRC_PREFIX"/iso/latest/sha256sums.txt | grep -o "archlinux-bootstrap-[0-9.]*-x86_64\.tar\.[a-z]*" | head -1)
++BOOTSTRAP_TARBALL=$(wget -O- "$ARCHLINUX_SRC_PREFIX"/iso/latest/sha256sums.txt | grep -Eo "archlinux-bootstrap-[0-9]+(\.[0-9]+)*-x86_64\.tar\.[a-z0-9]+" | head -1)
++if [ -z "${BOOTSTRAP_TARBALL}" ]; then
++    echo "ERROR: Failed to determine Arch Linux bootstrap tarball filename." >&2
++    exit 1
++fi
+ BOOTSTRAP_URL="${ARCHLINUX_SRC_PREFIX}/iso/latest/${BOOTSTRAP_TARBALL}"
+ 
+ mkdir -p "${CACHE_DIR}/pacman_cache"
+@@ -29,16 +33,24 @@ wget -N -P "$CACHE_DIR" "$BOOTSTRAP_URL"
+ wget -N -P "$CACHE_DIR" "${BOOTSTRAP_URL}.sig"
+ 
+ echo "  --> Preparing GnuPG to verify tarball..."
++rm -rf "${CACHE_DIR}/gpghome"
+ mkdir -p "${CACHE_DIR}/gpghome"
+-touch "${CACHE_DIR}/gpghome/pubring.gpg"
+-chmod -R go-rwx "${CACHE_DIR}/gpghome"
+-gpg --keyring "${CACHE_DIR}/gpghome/pubring.gpg" --import "${KEYS_DIR}/archlinux-master-keys.asc" || exit
++chmod 700 "${CACHE_DIR}/gpghome"
++# Only convert the key file for gpgv. "gpg --import" would also want a
++# gpg-agent, whose socket path under a long CACHE_DIR exceeds the limit.
++GNUPGHOME="${CACHE_DIR}/gpghome" gpg --batch --yes --dearmor --output "${CACHE_DIR}/gpghome/pubring.gpg" "${KEYS_DIR}/archlinux-master-keys.asc" || exit
+ 
+ echo "  --> Verifying tarball..."
+-gpg --keyring "${CACHE_DIR}/gpghome/pubring.gpg" --verify "${CACHE_DIR}/${BOOTSTRAP_TARBALL}.sig" "${CACHE_DIR}/${BOOTSTRAP_TARBALL}" || exit
++gpgv --keyring "${CACHE_DIR}/gpghome/pubring.gpg" "${CACHE_DIR}/${BOOTSTRAP_TARBALL}.sig" "${CACHE_DIR}/${BOOTSTRAP_TARBALL}" || exit
+ 
+ if [ "${CACHE_DIR}/${BOOTSTRAP_TARBALL}" -nt "${CACHE_DIR}/bootstrap/.extracted" ]; then
+     echo "  --> Extracting bootstrap tarball (nuking previous directory)..."
++    # arch-chroot-lite marks the chroot's private-keys-v1.d immutable; clear
++    # the flag first, otherwise the old bootstrap directory cannot be removed.
++    old_key_dir="${CACHE_DIR}/bootstrap/etc/pacman.d/gnupg/private-keys-v1.d"
++    if [ -d "$old_key_dir" ]; then
++        chattr -R -i -- "$old_key_dir"
++    fi
+     rm -rf "${CACHE_DIR}/bootstrap/"
+     mkdir -p "${CACHE_DIR}/bootstrap"
+     # By default will extract to a "root.x86_64" directory; strip that off
+diff --git a/template_archlinux/02_install_groups.sh b/template_archlinux/02_install_groups.sh
+index 71159a5..88a44b4 100755
+--- a/template_archlinux/02_install_groups.sh
++++ b/template_archlinux/02_install_groups.sh
+@@ -34,10 +34,12 @@ echo "  --> Synchronize resolv.conf..."
+ cp /etc/resolv.conf "${INSTALL_DIR}/etc/resolv.conf"
+ 
+ echo "  --> Updating installed packages..."
++# shellcheck disable=SC2016
+ "${TEMPLATE_CONTENT_DIR}/arch-chroot-lite" "$INSTALL_DIR" /bin/sh -c \
+-    "http_proxy='${REPO_PROXY}' pacman -Syu --noconfirm --noprogressbar"
++    'http_proxy=$1 pacman -Syu --noconfirm --noprogressbar' sh "${REPO_PROXY:-}"
+ 
+ echo "  --> Installing archlinux package groups..."
+ echo "    --> Selected packages: ${PKGGROUPS}"
++# shellcheck disable=SC2016
+ "${TEMPLATE_CONTENT_DIR}/arch-chroot-lite" "$INSTALL_DIR" /bin/sh -c \
+-    "http_proxy='${REPO_PROXY}' pacman -S --needed --noconfirm --noprogressbar ${PKGGROUPS}"
++    'proxy=$1; shift; http_proxy=$proxy pacman -S --needed --noconfirm --noprogressbar "$@"' sh "${REPO_PROXY:-}" ${PKGGROUPS}
+diff --git a/template_archlinux/04_install_qubes.sh b/template_archlinux/04_install_qubes.sh
+index ffe55f1..ab70cfb 100755
+--- a/template_archlinux/04_install_qubes.sh
++++ b/template_archlinux/04_install_qubes.sh
+@@ -24,9 +24,11 @@ fi
+ export PACMAN_CACHE_DIR PACMAN_CUSTOM_REPO_DIR "ALL_PROXY=$REPO_PROXY" NO_PROXY=127.0.0.1
+ 
+ echo "  --> Enabling x86 repos..."
+-su -c "echo '[multilib]' >> $INSTALL_DIR/etc/pacman.conf"
+-su -c "echo 'SigLevel = PackageRequired' >> $INSTALL_DIR/etc/pacman.conf"
+-su -c "echo 'Include = /etc/pacman.d/mirrorlist' >> $INSTALL_DIR/etc/pacman.conf"
++cat <<'EOF' | sudo tee -a "$INSTALL_DIR/etc/pacman.conf" >/dev/null
++[multilib]
++SigLevel = PackageRequired
++Include = /etc/pacman.d/mirrorlist
++EOF
+ sudo sed -Ei 's,^#(Server *= *https://mirrors\.kernel\.org/),\1,' "$INSTALL_DIR/etc/pacman.d/mirrorlist"
+ 
+ echo "  --> Updating Qubes custom repository..."
+@@ -92,9 +94,15 @@ if [ -n "$USE_QUBES_REPO_VERSION" ]; then
+     fi
+     cat "${repos_basename}-current.conf" \
+         >> "$INSTALL_DIR/etc/pacman.conf"
+-    "${TEMPLATE_CONTENT_DIR}/arch-chroot-lite" "$INSTALL_DIR" pacman-key --add /proc/self/fd/0 < "${key_path}"
+     key_fpr=$(gpg --with-colons --show-key "${key_path}"| grep ^fpr: | cut -d : -f 10)
+-    "${TEMPLATE_CONTENT_DIR}/arch-chroot-lite" "$INSTALL_DIR" pacman-key --lsign "$key_fpr"
++    # The pacman master secret key exists only in the ramfs that
++    # arch-chroot-lite mounts for one invocation, so the key has to be
++    # created, used to sign the Qubes repository key and discarded within a
++    # single invocation.
++    # shellcheck disable=SC2016
++    "${TEMPLATE_CONTENT_DIR}/arch-chroot-lite" "$INSTALL_DIR" /bin/sh -c \
++        'pacman-key --init && pacman-key --add /proc/self/fd/0 && pacman-key --lsign-key "$1"' \
++        sh "$key_fpr" < "${key_path}"
+     echo "  --> Updating pacman sources..."
+     run_pacman -Syu --noconfirm --noprogressbar
+ fi
+diff --git a/template_archlinux/arch-chroot-lite b/template_archlinux/arch-chroot-lite
+index 0bc4ef8..a1d197a 100755
+--- a/template_archlinux/arch-chroot-lite
++++ b/template_archlinux/arch-chroot-lite
+@@ -18,6 +18,7 @@ setup_volatile_secret_key_dir() {
+     if [ "$SKIP_VOLATILE_SECRET_KEY_DIR" = "true" ]; then
+         return
+     fi
++    [[ -n "$1" ]] || die 'setup_volatile_secret_key_dir requires chroot directory argument'
+ 
+     # This directory stores secret GPG keys, so its contents must be kept secret
+     # at all costs. Anyone with access to the files in it can compromise the
+@@ -88,7 +89,7 @@ chroot_setup() {
+         [ -c "$1/dev/$dev" ] || cp -a "/dev/$dev" "$1/dev/"
+     done &&
+ 
+-    setup_volatile_secret_key_dir &&
++    setup_volatile_secret_key_dir "$1" &&
+ 
+     chroot_add_mount proc "$1/proc" -t proc -o nosuid,noexec,nodev &&
+     chroot_add_mount sys "$1/sys" -t sysfs -o nosuid,noexec,nodev,ro &&
+diff --git a/update-local-repo.sh b/update-local-repo.sh
+index 118e907..8854b5c 100755
+--- a/update-local-repo.sh
++++ b/update-local-repo.sh
+@@ -42,9 +42,11 @@ chroot_cmd --user=user /bin/sh -c \
+ chroot_cmd sed "s/^ *CheckSpace/#CheckSpace/g" -i /etc/pacman.conf
+ 
+ # Update archlinux keyring first so that Archlinux can be updated even after a long time
++# shellcheck disable=SC2016
+ chroot_cmd /bin/sh -c \
+-    "http_proxy='${REPO_PROXY}' pacman -Sy --noconfirm --noprogressbar archlinux-keyring"
++    'http_proxy=$1 pacman -Sy --noconfirm --noprogressbar archlinux-keyring' sh "${REPO_PROXY:-}"
+ 
+ # Now update system
++# shellcheck disable=SC2016
+ chroot_cmd /bin/sh -c \
+-    "http_proxy='${REPO_PROXY}' pacman -Syu --noconfirm --noprogressbar"
++    'http_proxy=$1 pacman -Syu --noconfirm --noprogressbar' sh "${REPO_PROXY:-}"
+-- 
+2.43.0
+

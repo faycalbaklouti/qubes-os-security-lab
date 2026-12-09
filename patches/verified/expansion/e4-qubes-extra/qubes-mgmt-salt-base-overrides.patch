@@ -1,0 +1,78 @@
+From dca589852c0a807a4d1cec5767a96299accbe84b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:24:24 +0000
+Subject: [PATCH] Escape regex in localemod.gen_locale, pass argv lists, and
+ import sys in config.py
+
+- Escape locale with re.escape() in localemod.gen_locale() before matching
+  against /usr/share/i18n/SUPPORTED and /etc/locale.gen.
+- Pass argv lists instead of formatted command strings to cmd.retcode() in
+  _localectl_set() and set_locale(), and use dict.items() for Python 3 safety.
+- Add missing 'import sys' in src/qubessaltpatches/config.py where sys.exit()
+  is called on configuration errors.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ _modules/localemod.py          | 12 ++++++------
+ src/qubessaltpatches/config.py |  1 +
+ 2 files changed, 7 insertions(+), 6 deletions(-)
+
+diff --git a/_modules/localemod.py b/_modules/localemod.py
+index 6f1fb97..20f4d18 100644
+--- a/_modules/localemod.py
++++ b/_modules/localemod.py
+@@ -63,9 +63,9 @@ def _localectl_set(locale=''):
+     '''
+     locale_params = _parse_localectl()
+     locale_params['LANG'] = str(locale)
+-    args = ' '.join(['{0}="{1}"'.format(k, v)
+-                     for k, v in locale_params.iteritems()])
+-    cmd = 'localectl set-locale {0}'.format(args)
++    cmd = ['localectl', 'set-locale'] + [
++        '{0}={1}'.format(k, v) for k, v in locale_params.items()
++    ]
+     return __salt__['cmd.retcode'](cmd, python_shell=False) == 0
+ 
+ 
+@@ -135,7 +135,7 @@ def set_locale(locale):
+         #    __salt__['file.append']('/etc/default/locale',
+         #                            '"\nLANG={0}"'.format(locale))
+     elif 'Gentoo' in __grains__['os_family']:
+-        cmd = 'eselect --brief locale set {0}'.format(locale)
++        cmd = ['eselect', '--brief', 'locale', 'set', str(locale)]
+         return __salt__['cmd.retcode'](cmd, python_shell=False) == 0
+ 
+     return True
+@@ -241,7 +241,7 @@ def gen_locale(locale):
+ 
+     if on_debian or on_gentoo:
+         search = '/usr/share/i18n/SUPPORTED'
+-        valid = __salt__['file.search'](search, '^{0}$'.format(locale))
++        valid = __salt__['file.search'](search, '^{0}$'.format(re.escape(locale)))
+     else:
+         parts = _split_locale(locale)
+         parts['codeset'] = ''
+@@ -258,7 +258,7 @@ def gen_locale(locale):
+     if on_debian or on_gentoo:
+         __salt__['file.replace'](
+             '/etc/locale.gen',
+-            r'^#\s*{0}$'.format(locale),
++            r'^#\s*{0}$'.format(re.escape(locale)),
+             '{0}'.format(locale),
+             append_if_not_found=True
+         )
+diff --git a/src/qubessaltpatches/config.py b/src/qubessaltpatches/config.py
+index eef582a..ed60bc4 100644
+--- a/src/qubessaltpatches/config.py
++++ b/src/qubessaltpatches/config.py
+@@ -30,6 +30,7 @@ index a32e680..36134a7 100644
+ import glob
+ import collections
+ import os
++import sys
+ import wrapt
+ 
+ import salt.defaults.exitcodes
+-- 
+2.43.0
+

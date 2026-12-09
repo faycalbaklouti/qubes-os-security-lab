@@ -1,0 +1,269 @@
+From cdc53ca31833d44d35129a68b724725b84989352 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:14:59 +0000
+Subject: [PATCH] Fix UAF/double-free, NULL malloc checks, and length
+ signatures in hid.pyx
+
+- Initialize _c_hid to NULL, clear it on close(), close on __dealloc__ and
+  re-open, reject I/O operations on closed handles with ValueError, and
+  return '' from error() when _c_hid is NULL so error reporting after a
+  failed open() continues to work.
+- Validate max_length in read() and get_feature_report(), check malloc() for
+  NULL (raising MemoryError), free in finally, and raise IOError on negative
+  hidapi return codes (matching current upstream cython-hidapi).
+- Match hidapi.h size_t length signatures in chid.pxd and declare wcslen
+  from wchar.h returning size_t.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ chid.pxd |  10 ++---
+ hid.pyx  | 117 +++++++++++++++++++++++++++++++++++++++----------------
+ 2 files changed, 89 insertions(+), 38 deletions(-)
+
+diff --git a/chid.pxd b/chid.pxd
+index 38c710e..9acf1a6 100644
+--- a/chid.pxd
++++ b/chid.pxd
+@@ -23,12 +23,12 @@ cdef extern from "hidapi.h":
+   hid_device* hid_open(unsigned short, unsigned short, const wchar_t*)
+   hid_device* hid_open_path(char *path)
+   void hid_close(hid_device *)
+-  int hid_write(hid_device* device, unsigned char *data, int length) nogil
+-  int hid_read(hid_device* device, unsigned char* data, int max_length) nogil
+-  int hid_read_timeout(hid_device* device, unsigned char* data, int max_length, int milliseconds) nogil
++  int hid_write(hid_device* device, const unsigned char *data, size_t length) nogil
++  int hid_read(hid_device* device, unsigned char* data, size_t max_length) nogil
++  int hid_read_timeout(hid_device* device, unsigned char* data, size_t max_length, int milliseconds) nogil
+   int hid_set_nonblocking(hid_device* device, int value)
+-  int hid_send_feature_report(hid_device* device, unsigned char *data, int length) nogil
+-  int hid_get_feature_report(hid_device* device, unsigned char *data, int length) nogil
++  int hid_send_feature_report(hid_device* device, const unsigned char *data, size_t length) nogil
++  int hid_get_feature_report(hid_device* device, unsigned char *data, size_t length) nogil
+ 
+   int hid_get_manufacturer_string(hid_device*, wchar_t *, size_t)
+   int hid_get_product_string(hid_device*, wchar_t *, size_t)
+diff --git a/hid.pyx b/hid.pyx
+index c211e39..394b2f9 100644
+--- a/hid.pyx
++++ b/hid.pyx
+@@ -3,8 +3,8 @@ from chid cimport *
+ from libc.stddef cimport wchar_t, size_t
+ from cpython.unicode cimport PyUnicode_FromUnicode
+ 
+-cdef extern from "ctype.h":
+-  int wcslen(wchar_t*)
++cdef extern from "wchar.h":
++  size_t wcslen(const wchar_t*)
+ 
+ cdef extern from "stdlib.h":
+   void free(void* ptr)
+@@ -13,10 +13,10 @@ cdef extern from "stdlib.h":
+ cdef extern from *:
+   object PyUnicode_FromWideChar(const wchar_t *w, Py_ssize_t size)
+ 
+-cdef object U(wchar_t *wcs):
++cdef object U(const wchar_t *wcs):
+   if wcs == NULL:
+     return ''
+-  cdef int n = wcslen(wcs)
++  cdef size_t n = wcslen(wcs)
+   return PyUnicode_FromWideChar(wcs, n)
+ 
+ def enumerate(vendor_id=0, product_id=0):
+@@ -42,28 +42,44 @@ def enumerate(vendor_id=0, product_id=0):
+ 
+ cdef class device:
+   cdef hid_device *_c_hid
++
++  def __cinit__(self):
++      self._c_hid = NULL
++
++  def __dealloc__(self):
++      if self._c_hid != NULL:
++          hid_close(self._c_hid)
++          self._c_hid = NULL
++
+   def open(self, vendor_id, product_id):
++      self.close()
+       self._c_hid = hid_open(vendor_id, product_id, NULL)
+       if self._c_hid == NULL:
+           raise IOError('open failed')
+ 
+   def open_path(self, path):
++      self.close()
+       cdef char* cbuff = path
+       self._c_hid = hid_open_path(cbuff)
+       if self._c_hid == NULL:
+           raise IOError('open failed')
++
+   def close(self):
+-      hid_close(self._c_hid)
++      if self._c_hid != NULL:
++          hid_close(self._c_hid)
++          self._c_hid = NULL
+ 
+   def write(self, buff):
+       '''Accept a list of integers (0-255) and send them to the device'''
++      if self._c_hid == NULL:
++          raise ValueError('not open')
+       # convert to bytes
+       if sys.version_info < (3, 0):
+           buff = ''.join(map(chr, buff))
+       else:
+           buff = bytes(buff)
+       cdef hid_device * c_hid = self._c_hid
+-      cdef unsigned char* cbuff = buff # covert to c string
++      cdef const unsigned char* cbuff = buff # covert to c string
+       cdef size_t c_buff_len = len(buff)
+       cdef int result
+       with nogil:
+@@ -72,45 +88,66 @@ cdef class device:
+ 
+   def set_nonblocking(self, v):
+       '''Set the nonblocking flag'''
++      if self._c_hid == NULL:
++          raise ValueError('not open')
+       return hid_set_nonblocking(self._c_hid, v)
+ 
+   def read(self, max_length, timeout_ms = 0):
+       '''Return a list of integers (0-255) from the device up to max_length bytes.'''
++      if self._c_hid == NULL:
++          raise ValueError('not open')
++      if max_length < 0:
++          raise ValueError('max_length must be non-negative')
++      if max_length == 0:
++          return []
+       cdef unsigned char lbuff[16]
+       cdef unsigned char* cbuff
+       cdef size_t c_max_length = max_length
+       cdef int c_timeout_ms = timeout_ms
+       cdef hid_device * c_hid = self._c_hid
+-      if max_length <= 16:
++      cdef int n
++      if c_max_length <= 16:
+           cbuff = lbuff
+       else:
+-          cbuff = <unsigned char *>malloc(max_length)
+-      if timeout_ms > 0:
+-        with nogil:
+-            n = hid_read_timeout(c_hid, cbuff, c_max_length, c_timeout_ms)
+-      else:
+-        with nogil:
+-            n = hid_read(c_hid, cbuff, c_max_length)
+-      res = []
+-      for i in range(n):
+-          res.append(cbuff[i])
+-      if max_length > 16:
+-          free(cbuff)
+-      return res
++          cbuff = <unsigned char *>malloc(c_max_length)
++          if cbuff == NULL:
++              raise MemoryError()
++      try:
++          if timeout_ms > 0:
++            with nogil:
++                n = hid_read_timeout(c_hid, cbuff, c_max_length, c_timeout_ms)
++          else:
++            with nogil:
++                n = hid_read(c_hid, cbuff, c_max_length)
++          if n < 0:
++              raise IOError('read error')
++          res = []
++          for i in range(n):
++              res.append(cbuff[i])
++          return res
++      finally:
++          if c_max_length > 16:
++              free(cbuff)
+ 
+   def get_manufacturer_string(self):
++      if self._c_hid == NULL:
++          raise ValueError('not open')
+       cdef wchar_t buff[255]
+       cdef int r = hid_get_manufacturer_string(self._c_hid, buff, 255)
+       if not r:
+           return U(buff)
+ 
+   def get_product_string(self):
++      if self._c_hid == NULL:
++          raise ValueError('not open')
+       cdef wchar_t buff[255]
+       cdef int r = hid_get_product_string(self._c_hid, buff, 255)
+       if not r:
+           return U(buff)
+ 
+   def get_serial_number_string(self):
++      if self._c_hid == NULL:
++          raise ValueError('not open')
+       cdef wchar_t buff[255]
+       cdef int r = hid_get_serial_number_string(self._c_hid, buff, 255)
+       if not r:
+@@ -118,13 +155,15 @@ cdef class device:
+ 
+   def send_feature_report(self, buff):
+       '''Accept a list of integers (0-255) and send them to the device'''
++      if self._c_hid == NULL:
++          raise ValueError('not open')
+       # convert to bytes
+       if sys.version_info < (3, 0):
+           buff = ''.join(map(chr, buff))
+       else:
+           buff = bytes(buff)
+       cdef hid_device * c_hid = self._c_hid
+-      cdef unsigned char* cbuff = buff # covert to c string
++      cdef const unsigned char* cbuff = buff # covert to c string
+       cdef size_t c_buff_len = len(buff)
+       cdef int result
+       with nogil:
+@@ -132,24 +171,36 @@ cdef class device:
+       return result
+ 
+   def get_feature_report(self, report_num, max_length):
++      if self._c_hid == NULL:
++          raise ValueError('not open')
++      if max_length <= 0:
++          raise ValueError('max_length must be positive')
+       cdef hid_device * c_hid = self._c_hid
+       cdef unsigned char lbuff[16]
+       cdef unsigned char* cbuff
+       cdef size_t c_max_length = max_length
+       cdef int n
+-      if max_length <= 16:
++      if c_max_length <= 16:
+           cbuff = lbuff
+       else:
+-          cbuff = <unsigned char *>malloc(max_length)
+-      cbuff[0] = report_num
+-      with nogil:
+-        n = hid_get_feature_report(c_hid, cbuff, c_max_length)
+-      res = []
+-      for i in range(n):
+-          res.append(cbuff[i])
+-      if max_length > 16:
+-          free(cbuff)
+-      return res
++          cbuff = <unsigned char *>malloc(c_max_length)
++          if cbuff == NULL:
++              raise MemoryError()
++      try:
++          cbuff[0] = report_num
++          with nogil:
++            n = hid_get_feature_report(c_hid, cbuff, c_max_length)
++          if n < 0:
++              raise IOError('read error')
++          res = []
++          for i in range(n):
++              res.append(cbuff[i])
++          return res
++      finally:
++          if c_max_length > 16:
++              free(cbuff)
+ 
+   def error(self):
+-      return U(<wchar_t*>hid_error(self._c_hid))
++      if self._c_hid == NULL:
++          return ''
++      return U(<const wchar_t*>hid_error(self._c_hid))
+-- 
+2.43.0
+

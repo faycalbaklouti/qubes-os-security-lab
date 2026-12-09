@@ -1,0 +1,58 @@
+From b0d2a363a6ed9a3c1d596a1a690137d1be21dbdc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:14:59 +0000
+Subject: [PATCH] Harden untrusted appmenus whitelist filter and umount-kill
+ fixed-string matching
+
+- Escape the literal dot before 'desktop' and forbid leading '.'/'-' and '..'
+  in build_template_rpm while accepting empty whitelist files (grep exit 1)
+  and still aborting the build on missing/unreadable files (grep exit 2).
+- Use fixed-string matching (grep -F -- and awk index()) in both mountPoints()
+  and lsof process selection in umount-kill.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ build_template_rpm | 4 +++-
+ umount-kill        | 4 ++--
+ 2 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/build_template_rpm b/build_template_rpm
+index e1d8fa8..0e685b2 100755
+--- a/build_template_rpm
++++ b/build_template_rpm
+@@ -20,7 +20,9 @@ if [ -d "qubeized_images/$NAME/untrusted_appmenus" ]; then
+     rm -f appmenus
+     ln -s appmenus-$$ appmenus
+     for f in whitelisted-appmenus.list vm-whitelisted-appmenus.list netvm-whitelisted-appmenus.list; do
+-        grep '^[a-zA-Z0-9.()_-]\+.desktop$' "$srcdir/$f" > appmenus/$f
++        # grep exits 1 when no line matches (an empty list is fine) and 2 on a
++        # real error such as a missing list, which must still abort the build.
++        grep -E '^[a-zA-Z0-9]([a-zA-Z0-9()_-]|\.[a-zA-Z0-9()_-])*\.desktop$' "$srcdir/$f" > "appmenus/$f" || [ $? -eq 1 ]
+     done
+ fi
+ 
+diff --git a/umount-kill b/umount-kill
+index 3b5d242..4648a4f 100755
+--- a/umount-kill
++++ b/umount-kill
+@@ -61,7 +61,7 @@ mountPoints() {
+     local mount_point
+     mount_point="$(mountPoint "${1}")"
+     # shellcheck disable=SC2005
+-    echo "$(sudo grep "${mount_point}" /proc/mounts | cut -f2 -d" " | sort -r | grep "^${mount_point}" | uniq)"
++    echo "$(sudo grep -F -- "${mount_point}" /proc/mounts | cut -f2 -d" " | sort -r | awk -v mp="${mount_point}" 'index($0, mp) == 1' | uniq)"
+ }
+ 
+ # ${1} = full path to mountpoint;
+@@ -95,7 +95,7 @@ umount_kill() {
+         [[ ${cache["${dir}"]+_} ]] && continue || cache["${dir}"]=1
+ 
+         # Kill of any processes within mountpoint
+-        sudo lsof "${dir}" 2>/dev/null | grep "${dir}" | tail -n +2 | awk '{print $2}' | xargs --no-run-if-empty sudo kill -9
++        sudo lsof "${dir}" 2>/dev/null | grep -F -- "${dir}" | tail -n +2 | awk '{print $2}' | xargs --no-run-if-empty sudo kill -9
+ 
+         # Umount
+         if ! [ "${kill_only}" ]; then
+-- 
+2.43.0
+

@@ -1188,4 +1188,58 @@ chmod 1777 /var/cache/setup-dist/status-files
 ```
 
 **Verify:** Re-run `stat -c '%a %U:%G %n' /var/cache/setup-dist/status-files` — expected output: `1777 root:root /var/cache/setup-dist/status-files`. Permanent fix: [`expansion/e1-whonix-priv-browser/setup-wizard-dist.patch`](../patches/verified/expansion/e1-whonix-priv-browser/setup-wizard-dist.patch) (`postinst` + `tmpfiles.d`).
+---
+
+## 20. Opt-in Qubes ArchLinux TemplateVM shipped `pacman` master secret key — self-check & keyring rotation
+
+Official published Qubes community ArchLinux template RPMs (`qubes-template-archlinux-4.3.0-202608190001` in R4.3 `templates-community-testing` and `qubes-template-archlinux-4.2.0-202309141139` in R4.2 `templates-community`) contain the build-time `Pacman Keyring Master Key <pacman@localhost>` secret key on their root disk because `arch-chroot-lite:91` omitted `"$1"` when calling `setup_volatile_secret_key_dir` ([Advisory 53](02-outside-threat-model-worth-fixing/53-HIGH-OPTIN-qubes-archlinux-template-pacman-master-secret-key-builderv2-and-extra-repos.md); verified on the official PGP-signed R4.3 and R4.2 RPMs in an Arch container and booted under plain KVM across reboots and a 335-package `pacman -Syu`, not booted under Qubes). At runtime `/etc/fstab` mounts an empty `ramfs` over `/etc/pacman.d/gnupg/private-keys-v1.d`, which hides the underlying `.key` file from a direct `ls` (and on R4.2 under plain KVM that `ramfs` mount was absent in 8 of 11 boots; using a temporary bind mount of `/` checks the real disk either way).
+
+**Am I affected?** (run as `root` inside your `archlinux` TemplateVM, plus any cloned Arch TemplateVM or StandaloneVM):
+
+```bash
+mkdir -p /mnt/root-check
+mount --bind / /mnt/root-check
+find /mnt/root-check/etc/pacman.d/gnupg/private-keys-v1.d -type f -size +0c ! -name README -ls
+umount /mnt/root-check && rmdir /mnt/root-check
+pacman-key --finger pacman@localhost
+```
+
+If `find` lists a non-empty `*.key` file (~3,789 bytes; on `4.3.0-202608190001`, `88F86644797BFA44B3B740C4E0B2C31590A66331.key` with fingerprint `3FF9 24EE A035 1AFC 5418  560C 1EFE B636 D533 71BA`), the template still trusts the publicly shipped build key.
+
+**Workaround / Keyring Rotation** (run as `root` inside each `archlinux` TemplateVM, clone, and StandaloneVM):
+
+```bash
+gpgconf --homedir /etc/pacman.d/gnupg --kill all 2>/dev/null || true
+if mountpoint -q /etc/pacman.d/gnupg/private-keys-v1.d; then
+    umount /etc/pacman.d/gnupg/private-keys-v1.d
+fi
+chattr -R -i /etc/pacman.d/gnupg/private-keys-v1.d 2>/dev/null || true
+shred -u /etc/pacman.d/gnupg/private-keys-v1.d/*.key 2>/dev/null || true
+rm -rf /etc/pacman.d/gnupg
+
+install -d -m 0755 /etc/pacman.d/gnupg
+install -d -m 0000 /etc/pacman.d/gnupg/private-keys-v1.d
+chattr +i /etc/pacman.d/gnupg/private-keys-v1.d
+lsattr -d /etc/pacman.d/gnupg/private-keys-v1.d    # must show an "i" flag on disk
+mount /etc/pacman.d/gnupg/private-keys-v1.d        # mounts the ramfs entry from /etc/fstab
+
+pacman-key --init
+pacman-key --add /usr/share/pacman/keyrings/qubesos-vm.gpg
+pacman-key --populate archlinux qubesos-vm
+gpgconf --homedir /etc/pacman.d/gnupg --kill all 2>/dev/null || true
+pacman -Syu
+```
+
+*(Note: `pacman-key --populate` prints `gpg: error reading key: No public key` once or twice — that is normal. Run `pacman -Syu` before shutting down while the ephemeral master key is still in RAM, then shut down the TemplateVM with `poweroff` or `qvm-shutdown --wait archlinux` from `dom0` and restart any AppVMs based on it so the ephemeral key vanishes from RAM. On later boots, package signature checks work without any secret key; if a future `archlinux-keyring` package update prints `==> ERROR: There is no secret key available to sign with.`, run `mountpoint -q /etc/pacman.d/gnupg/private-keys-v1.d || mount /etc/pacman.d/gnupg/private-keys-v1.d && pacman-key --init && pacman-key --populate archlinux qubesos-vm` in that session before shutting down.)*
+
+**Verify:**
+
+```bash
+mkdir -p /mnt/root-check && mount --bind / /mnt/root-check
+find /mnt/root-check/etc/pacman.d/gnupg/private-keys-v1.d -type f -size +0c ! -name README | wc -l
+umount /mnt/root-check && rmdir /mnt/root-check
+pacman-key --list-keys "Qubes OS"
+```
+
+Expected: `0` key files on disk and `[  full  ]` trust on `Qubes OS 4.3 Archlinux Packages Signing Key` (`F3DFBD70558A3F45F01A7BA3AB187C9F85BDFCC0`; or `E5001C1D49BE9129DEEC06284C6270146C463D90` on R4.2). Permanent template-builder fix: [`expansion/e4-qubes-extra/qubes-builder-archlinux.patch`](../patches/verified/expansion/e4-qubes-extra/qubes-builder-archlinux.patch).
 

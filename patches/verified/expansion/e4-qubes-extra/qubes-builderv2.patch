@@ -1,0 +1,785 @@
+From d75cea27f4304e74142c9c2107eb8053b7e5a07b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:14:59 +0000
+Subject: [PATCH] Isolate host-side git from untrusted .git/config and harden
+ signing/fetch
+
+- Validate .git metadata and .git/config against a strict section/key
+  allowlist before any host-side git execution (QubesComponent.get_version,
+  QubesComponent.get_source_commit_hash, 'qb package diff', and after
+  FetchPlugin copy-out) and pass --no-pager, -c core.fsmonitor=false,
+  -c core.hooksPath=/dev/null, -c protocol.allow=never, GIT_NO_LAZY_FETCH=1,
+  GIT_CONFIG_NOSYSTEM=1, and shell=False so an untrusted or compromised
+  fetch cage cannot trigger command execution on the builder host (BV-1).
+- Use re.fullmatch() when validating 40-hex commit and module hashes in
+  FetchPlugin, shell-quote fetch commands, and reject '/', '..', or leading
+  '-' in git-basename and tag names.
+- Replace head --bytes=100MB (SI 100,000,000 B) with head --bytes=100M
+  (104,857,600 B) in PESign, WinSign.Sign, and WinSign.Timestamp, and
+  validate certificate/key names.
+- Use the primary key fingerprint (10th VALIDSIG field when present) in
+  get-and-verify-source.py so distinct subkeys of one maintainer count once
+  toward --minimum-distinct-maintainers while preserving the 500-byte
+  tag-list bound.
+- Check every --pubkey-file entry in verify-file (with EXIT cleanup) and
+  add '--' before SIGNATURE_URL in download-file.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesbuilder/cli/cli_package.py               |  40 ++-
+ qubesbuilder/common.py                        | 234 +++++++++++++++++-
+ qubesbuilder/component.py                     |  33 ++-
+ qubesbuilder/plugins/fetch/__init__.py        |  66 +++--
+ .../plugins/fetch/scripts/download-file       |   2 +-
+ .../fetch/scripts/get-and-verify-source.py    |   8 +-
+ .../plugins/fetch/scripts/verify-file         |  17 +-
+ rpc/qubesbuilder.PESign                       |  12 +-
+ rpc/qubesbuilder.WinSign.CreateKey            |   2 +
+ rpc/qubesbuilder.WinSign.DeleteKey            |   2 +
+ rpc/qubesbuilder.WinSign.GetCert              |   2 +
+ rpc/qubesbuilder.WinSign.QueryKey             |   1 +
+ rpc/qubesbuilder.WinSign.Sign                 |   4 +-
+ rpc/qubesbuilder.WinSign.Timestamp            |   2 +-
+ rpc/qubesbuilder.WinSign.common               |   7 +
+ 15 files changed, 381 insertions(+), 51 deletions(-)
+
+diff --git a/qubesbuilder/cli/cli_package.py b/qubesbuilder/cli/cli_package.py
+index 804cfba..519b51d 100644
+--- a/qubesbuilder/cli/cli_package.py
++++ b/qubesbuilder/cli/cli_package.py
+@@ -3,6 +3,8 @@ from typing import List
+ 
+ import click
+ 
++from qubesbuilder.cli.cli_exc import CliError
++from qubesbuilder.common import run_host_git
+ from qubesbuilder.cli.cli_base import (
+     aliased_group,
+     AliasedGroup,
+@@ -252,16 +254,36 @@ def diff(obj: ContextObj):
+     for component in obj.components:
+         if not component.source_dir.exists():
+             continue
+-        status = subprocess.run(
+-            f"git -C {component.source_dir} status | grep '^nothing to commit'",
+-            shell=True,
+-            stdout=subprocess.DEVNULL,
+-        )
+-        if not status.returncode == 0:
+-            subprocess.run(
+-                f"(echo -e 'Uncommitted changes in {component.source_dir}:\n\n'; git -C {component.source_dir} diff --color=always) | less -RM +Gg",
+-                shell=True,
++        try:
++            status = run_host_git(
++                component.source_dir,
++                # do not run git inside nested repositories of the tree:
++                # their git dirs are not covered by the config validation
++                ["status", "--porcelain", "--ignore-submodules=all"],
++                check=True,
+             )
++            if status.stdout.strip():
++                diff_res = run_host_git(
++                    component.source_dir,
++                    [
++                        "diff",
++                        "--ignore-submodules=all",
++                        "--no-ext-diff",
++                        "--no-textconv",
++                        "--color=always",
++                    ],
++                    check=True,
++                )
++                header = f"Uncommitted changes in {component.source_dir}:\n\n".encode()
++                subprocess.run(
++                    ["less", "-RM", "+Gg"],
++                    input=header + diff_res.stdout,
++                    check=False,
++                )
++        except (subprocess.CalledProcessError, ValueError) as e:
++            raise CliError(
++                f"Failed to inspect git tree for {component.source_dir}: {e}"
++            ) from e
+ 
+ 
+ @package.command()
+diff --git a/qubesbuilder/common.py b/qubesbuilder/common.py
+index 155d880..8e77cec 100644
+--- a/qubesbuilder/common.py
++++ b/qubesbuilder/common.py
+@@ -25,7 +25,7 @@ import tempfile
+ from enum import Enum
+ from pathlib import Path
+ from string import digits, ascii_letters
+-from typing import List
++from typing import Dict, List, Optional, Sequence, Set
+ 
+ PROJECT_PATH = Path(__file__).resolve().parents[1]
+ 
+@@ -210,3 +210,235 @@ def extract_lines_before(
+         except Exception:
+             pass
+     return None, None
++
++
++_ALLOWED_GIT_CONFIG_NO_SUBSECTION: Dict[str, Set[str]] = {
++    "core": {
++        "abbrev",
++        "autocrlf",
++        "bare",
++        "bigfilethreshold",
++        "checkstat",
++        "compression",
++        "eol",
++        "filemode",
++        "hidedotfiles",
++        "ignorecase",
++        "logallrefupdates",
++        "loosecompression",
++        "packedgitlimit",
++        "packedgitwindowsize",
++        "precomposeunicode",
++        "quotepath",
++        "repositoryformatversion",
++        "safecrlf",
++        "sharedrepository",
++        "symlinks",
++        "trustctime",
++        "warnambiguousrefs",
++        "worktree",
++    },
++    "user": {"email", "name", "signingkey", "useconfigonly"},
++    "init": {"defaultbranch"},
++    "fetch": {
++        "parallel",
++        "prune",
++        "prunetags",
++        "recursesubmodules",
++        "writecommitgraph",
++    },
++    "pull": {"ff", "rebase"},
++    "commit": {"gpgsign"},
++    "tag": {"forcesignannotated", "gpgsign"},
++    "gc": {"auto", "autodetach"},
++}
++
++_ALLOWED_GIT_CONFIG_WITH_SUBSECTION: Dict[str, Set[str]] = {
++    "remote": {
++        "fetch",
++        "mirror",
++        "prune",
++        "prunetags",
++        "push",
++        "pushurl",
++        "skipfetchall",
++        "tagopt",
++        "url",
++    },
++    "branch": {
++        "description",
++        "merge",
++        "pushremote",
++        "rebase",
++        "remote",
++        "vscode-merge-base",
++    },
++    "submodule": {
++        "active",
++        "branch",
++        "fetchrecursesubmodules",
++        "ignore",
++        "path",
++        "update",
++        "url",
++    },
++}
++
++
++def _validate_git_config_file(cfg_path: Path) -> None:
++    if cfg_path.is_symlink() or not cfg_path.is_file():
++        raise ValueError(f"Unsafe git config path: '{cfg_path}'")
++    env = {
++        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
++        "HOME": "/nonexistent",
++        "GIT_CONFIG_NOSYSTEM": "1",
++        "GIT_CONFIG_GLOBAL": "/dev/null",
++        "LC_ALL": "C",
++    }
++    res = subprocess.run(
++        [
++            "git",
++            "--no-pager",
++            "config",
++            "--file",
++            str(cfg_path),
++            "--null",
++            "--list",
++        ],
++        cwd="/",
++        env=env,
++        capture_output=True,
++        check=False,
++    )
++    if res.returncode != 0:
++        raise ValueError(f"Malformed git config in '{cfg_path}'")
++    for entry in res.stdout.split(b"\0"):
++        if not entry:
++            continue
++        raw_key, sep, raw_val = entry.partition(b"\n")
++        if not sep:
++            raise ValueError(f"Malformed git config entry in '{cfg_path}'")
++        key = raw_key.decode("utf-8", errors="replace")
++        val = raw_val.decode("utf-8", errors="replace")
++        parts = key.split(".")
++        if len(parts) < 2:
++            raise ValueError(f"Invalid git config key '{key}' in '{cfg_path}'")
++        section = parts[0]
++        varname = parts[-1]
++        if len(parts) == 2:
++            allowed = _ALLOWED_GIT_CONFIG_NO_SUBSECTION.get(section)
++            if not allowed or varname not in allowed:
++                raise ValueError(
++                    f"Disallowed git config key '{key}' in '{cfg_path}'"
++                )
++            if (
++                section == "core"
++                and varname == "repositoryformatversion"
++                and val != "0"
++            ):
++                raise ValueError(
++                    f"Unsupported repositoryformatversion '{val}' in '{cfg_path}'"
++                )
++        else:
++            allowed = _ALLOWED_GIT_CONFIG_WITH_SUBSECTION.get(section)
++            if not allowed or varname not in allowed:
++                raise ValueError(
++                    f"Disallowed git config key '{key}' in '{cfg_path}'"
++                )
++            if varname in ("url", "pushurl"):
++                if val.startswith("-") or "::" in val:
++                    raise ValueError(
++                        f"Disallowed git remote URL '{val}' in '{cfg_path}'"
++                    )
++            if section == "submodule" and varname == "update":
++                if val not in ("checkout", "rebase", "merge", "none"):
++                    raise ValueError(
++                        f"Disallowed submodule update mode '{val}' in '{cfg_path}'"
++                    )
++
++
++def _validate_git_metadata_dir(git_dir: Path) -> None:
++    if git_dir.is_symlink() or not git_dir.is_dir():
++        raise ValueError(f"Missing or unsafe .git directory: '{git_dir}'")
++    for forbidden in ("config.worktree", "commondir", "gitdir", "worktrees"):
++        candidate = git_dir / forbidden
++        if candidate.is_symlink() or candidate.exists():
++            raise ValueError(
++                f"Disallowed git metadata entry '{candidate}' in '{git_dir}'"
++            )
++    cfg = git_dir / "config"
++    if cfg.is_symlink() or cfg.exists():
++        _validate_git_config_file(cfg)
++    modules_dir = git_dir / "modules"
++    if modules_dir.is_symlink():
++        raise ValueError(f"Disallowed symlink '{modules_dir}'")
++    if modules_dir.exists():
++        for root, dirs, files in os.walk(modules_dir, followlinks=False):
++            root_path = Path(root)
++            for name in [*dirs, *files]:
++                entry_path = root_path / name
++                if entry_path.is_symlink():
++                    raise ValueError(
++                        f"Disallowed symlink '{entry_path}' in git modules"
++                    )
++            for forbidden in ("config.worktree", "commondir", "gitdir"):
++                if forbidden in files or forbidden in dirs:
++                    raise ValueError(
++                        f"Disallowed git module metadata '{root_path / forbidden}'"
++                    )
++            if "config" in files:
++                _validate_git_config_file(root_path / "config")
++
++
++def validate_safe_git_dir(source_dir: Path) -> None:
++    if source_dir.is_symlink() or not source_dir.is_dir():
++        raise ValueError(f"Invalid source directory '{source_dir}'")
++    _validate_git_metadata_dir(source_dir / ".git")
++
++
++def run_host_git(
++    source_dir: Path,
++    args: Sequence[str],
++    *,
++    check: bool = True,
++    text: bool = False,
++) -> subprocess.CompletedProcess:
++    validate_safe_git_dir(source_dir)
++    resolved_dir = source_dir.resolve()
++    env = os.environ.copy()
++    env.update(
++        {
++            "GIT_CONFIG_NOSYSTEM": "1",
++            "GIT_CONFIG_GLOBAL": "/dev/null",
++            "GIT_TERMINAL_PROMPT": "0",
++            "GIT_NO_LAZY_FETCH": "1",
++            "GIT_CEILING_DIRECTORIES": str(resolved_dir.parent),
++        }
++    )
++    # Name the git dir and work tree explicitly: with discovery, a tree whose
++    # ".git" is not a usable repository makes git treat the source directory
++    # itself as a bare repository and read its (unvalidated) "config".
++    cmd = [
++        "git",
++        "--no-pager",
++        "--git-dir",
++        str(resolved_dir / ".git"),
++        "--work-tree",
++        str(resolved_dir),
++        "-c",
++        "core.fsmonitor=false",
++        "-c",
++        "core.hooksPath=/dev/null",
++        "-c",
++        "protocol.allow=never",
++        "-C",
++        str(resolved_dir),
++        *args,
++    ]
++    return subprocess.run(
++        cmd,
++        capture_output=True,
++        text=text,
++        check=check,
++        env=env,
++    )
+diff --git a/qubesbuilder/component.py b/qubesbuilder/component.py
+index 82cc47c..d88362b 100644
+--- a/qubesbuilder/component.py
++++ b/qubesbuilder/component.py
+@@ -35,7 +35,12 @@ import yaml
+ # pylint: disable=protected-access
+ from packaging.version import Version, InvalidVersion, VERSION_PATTERN, _Version
+ 
+-from qubesbuilder.common import sanitize_line, deep_check, VerificationMode
++from qubesbuilder.common import (
++    VerificationMode,
++    deep_check,
++    run_host_git,
++    sanitize_line,
++)
+ from qubesbuilder.exc import ComponentError, NoQubesBuilderFileError
+ 
+ # allow fractional post-release (like 1.0-0.1)
+@@ -164,12 +169,16 @@ class QubesComponent:
+                     f"Invalid version for {self.source_dir}."
+                 ) from e
+         else:
+-            result = subprocess.run(
+-                "git describe --match='v*' --abbrev=0",
+-                capture_output=True,
+-                shell=True,
+-                cwd=self.source_dir,
+-            )
++            try:
++                result = run_host_git(
++                    self.source_dir,
++                    ["describe", "--match=v*", "--abbrev=0"],
++                    check=False,
++                )
++            except ValueError as e:
++                raise ComponentError(
++                    f"Cannot determine version for {self.source_dir}."
++                ) from e
+             if result.stdout:
+                 version = sanitize_line(result.stdout.rstrip(b"\n")).rstrip()
+                 version_re = re.compile(r"v?([0-9]+(?:\.[0-9]+)*)-([0-9]+.*)")
+@@ -300,13 +309,15 @@ class QubesComponent:
+         return self._source_hash
+ 
+     def get_source_commit_hash(self):
+-        cmd = ["git", "-C", str(self.source_dir), "rev-parse", "HEAD^{}"]
+         try:
+-            result = subprocess.run(
+-                cmd, capture_output=True, text=True, check=True
++            result = run_host_git(
++                self.source_dir,
++                ["rev-parse", "HEAD^{}"],
++                check=True,
++                text=True,
+             )
+             return result.stdout.strip("\n")
+-        except subprocess.CalledProcessError as e:
++        except (subprocess.CalledProcessError, ValueError) as e:
+             raise ComponentError(
+                 f"Cannot determine source commit hash for {self.source_dir}."
+             ) from e
+diff --git a/qubesbuilder/plugins/fetch/__init__.py b/qubesbuilder/plugins/fetch/__init__.py
+index a9c8ae2..e7d61b9 100644
+--- a/qubesbuilder/plugins/fetch/__init__.py
++++ b/qubesbuilder/plugins/fetch/__init__.py
+@@ -25,9 +25,13 @@ import tempfile
+ import urllib.parse
+ from pathlib import Path
+ from shlex import quote
+-from typing import Any, List, Union
++from typing import Any, List, Sequence, Union
+ 
+-from qubesbuilder.common import VerificationMode, get_archive_name
++from qubesbuilder.common import (
++    VerificationMode,
++    get_archive_name,
++    validate_safe_git_dir,
++)
+ from qubesbuilder.component import QubesComponent
+ from qubesbuilder.exc import NoQubesBuilderFileError
+ from qubesbuilder.executors import ExecutorError
+@@ -39,7 +43,7 @@ class FetchError(PluginError):
+     pass
+ 
+ 
+-def quote_list(args: List[Union[str, Path]]) -> str:
++def quote_list(args: Sequence[Union[str, Path]]) -> str:
+     return " ".join(map(lambda x: quote(str(x)), args))
+ 
+ 
+@@ -160,18 +164,30 @@ class FetchPlugin(Plugin):
+                     f"{self.component}: source already fetched. Updating."
+                 )
+                 if self.config.get("git-run-inplace", False):
+-                    cmd += [f"ln -s {local_source_dir} {source_dir}"]
++                    cmd += [
++                        quote_list(
++                            ["ln", "-s", "--", local_source_dir, source_dir]
++                        )
++                    ]
+                     copy_out = []
+                 else:
+                     copy_in += [(local_source_dir, executor.get_builder_dir())]
+ 
+         if do_fetch:
+             cmd += [
+-                f"cd {str(executor.get_builder_dir())}",
+-                " ".join(get_sources_cmd),
++                quote_list(["cd", "--", executor.get_builder_dir()]),
++                quote_list(get_sources_cmd),
+             ]
+             executor.run(cmd, copy_in, copy_out, environment=self.environment)
+ 
++        if local_source_dir.exists():
++            try:
++                validate_safe_git_dir(local_source_dir)
++            except ValueError as e:
++                raise FetchError(
++                    f"{self.component}: Unsafe git repository returned by fetch executor: {e}"
++                ) from e
++
+         # Update parameters based on previously fetched sources as .qubesbuilder
+         # is now available.
+         super().run()
+@@ -226,7 +242,7 @@ class FetchPlugin(Plugin):
+ 
+         # Get git hash and tags
+         if self.config.get("git-run-inplace", False):
+-            cmd = [f"ln -s {local_source_dir} {source_dir}"]
++            cmd = [quote_list(["ln", "-s", "--", local_source_dir, source_dir])]
+             copy_in = []
+         else:
+             cmd = []
+@@ -266,7 +282,7 @@ class FetchPlugin(Plugin):
+         with open(temp_dir / "hash") as f:
+             data = f.read().splitlines()
+ 
+-        if not re.match(r"[\da-f]{40}", data[0]):
++        if not data or not re.fullmatch(r"[\da-f]{40}", data[0]):
+             msg = f"{self.component}: Invalid git hash detected."
+             raise FetchError(msg)
+ 
+@@ -287,7 +303,9 @@ class FetchPlugin(Plugin):
+         if modules:
+             # Get git module hashes
+             if self.config.get("git-run-inplace", False):
+-                cmd = [f"ln -s {local_source_dir} {source_dir}"]
++                cmd = [
++                    quote_list(["ln", "-s", "--", local_source_dir, source_dir])
++                ]
+                 copy_in = []
+             else:
+                 cmd = []
+@@ -322,7 +340,7 @@ class FetchPlugin(Plugin):
+                 raise FetchError(msg)
+ 
+             for commit_hash in data:
+-                if not re.match("[0-9a-f]{40}", commit_hash):
++                if not re.fullmatch(r"[0-9a-f]{40}", commit_hash):
+                     msg = f"{self.component}: Invalid module hash detected."
+                     raise FetchError(msg)
+ 
+@@ -400,11 +418,21 @@ class FetchPlugin(Plugin):
+         repo_bn = os.path.basename(file["git-url"]).partition(".git")[0]
+         if "git-basename" in file:
+             archive_base = file["git-basename"]
++            if (
++                "/" in archive_base
++                or ".." in archive_base
++                or archive_base.startswith("-")
++            ):
++                raise FetchError(f"Invalid git-basename '{archive_base}'")
+         else:
+             archive_base = repo_bn
+         if "tag" in file:
+-            if "/" in file["tag"]:
+-                msg = "Tags with '/' are not supported"
++            if (
++                "/" in file["tag"]
++                or ".." in file["tag"]
++                or file["tag"].startswith("-")
++            ):
++                msg = "Tags with '/', '..' or leading '-' are not supported"
+                 raise FetchError(msg)
+         elif "commit-id" in file:
+             if not re.match(r"\A[a-z0-9]*\Z", file["commit-id"]) or len(
+@@ -460,9 +488,17 @@ class FetchPlugin(Plugin):
+             get_sources_cmd += ["--git-commit", file["commit-id"]]
+ 
+         cmd = [
+-            f"cd {str(executor.get_builder_dir())}",
+-            " ".join(get_sources_cmd),
+-            f"{executor.get_plugins_dir()}/fetch/scripts/create-archive --no-gitignore {source_dir} {archive_name} {archive_base}/",
++            quote_list(["cd", "--", executor.get_builder_dir()]),
++            quote_list(get_sources_cmd),
++            quote_list(
++                [
++                    executor.get_plugins_dir() / "fetch/scripts/create-archive",
++                    "--no-gitignore",
++                    source_dir,
++                    archive_name,
++                    f"{archive_base}/",
++                ]
++            ),
+         ]
+ 
+         copy_out = [(source_dir / archive_name, distfiles_dir)]
+diff --git a/qubesbuilder/plugins/fetch/scripts/download-file b/qubesbuilder/plugins/fetch/scripts/download-file
+index 6116fce..e517683 100755
+--- a/qubesbuilder/plugins/fetch/scripts/download-file
++++ b/qubesbuilder/plugins/fetch/scripts/download-file
+@@ -95,5 +95,5 @@ if [ -n "${SIGNATURE_URL}" ]; then
+     # Download signature file
+     SIGNATURE_FILE_NAME="$(basename "${SIGNATURE_URL}")"
+     UNTRUSTED_SIGNATURE_FILE_NAME="untrusted_${SIGNATURE_FILE_NAME}"
+-    "${FETCH_CMD[@]}" "${UNTRUSTED_SIGNATURE_FILE_NAME}" "${SIGNATURE_URL}"
++    "${FETCH_CMD[@]}" "${UNTRUSTED_SIGNATURE_FILE_NAME}" -- "${SIGNATURE_URL}"
+ fi
+diff --git a/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py b/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py
+index 7403b23..54300f4 100755
+--- a/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py
++++ b/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py
+@@ -95,12 +95,16 @@ def verify_git_obj(gpg_client, keyring_dir, repository_dir, obj_type, obj_path):
+             ):
+                 valid_sig_key = None
+                 valid_sig_re = re.compile(
+-                    rb"^\[GNUPG:\] VALIDSIG ([a-fA-F0-9]{40}) [0-9]{4}-[0-9]{2}-[0-9]{2}.*"
++                    rb"^\[GNUPG:\] VALIDSIG ([a-fA-F0-9]{40}) [0-9]{4}-[0-9]{2}-[0-9]{2}"
++                    rb"(?:\s+\S+){7}(?:\s+([a-fA-F0-9]{40}))?"
+                 )
+                 for line in output.splitlines():
+                     parsed_sig = valid_sig_re.match(line)
+                     if parsed_sig:
+-                        valid_sig_key = parsed_sig.group(1)
++                        # Prefer the primary key fingerprint (10th VALIDSIG field)
++                        # so distinct subkeys of one maintainer count as one maintainer.
++                        signing_fpr, primary_fpr = parsed_sig.groups()
++                        valid_sig_key = primary_fpr or signing_fpr
+                 if valid_sig_key:
+                     return valid_sig_key.decode()
+     except subprocess.CalledProcessError as e:
+diff --git a/qubesbuilder/plugins/fetch/scripts/verify-file b/qubesbuilder/plugins/fetch/scripts/verify-file
+index 4ece26c..5d8606c 100755
+--- a/qubesbuilder/plugins/fetch/scripts/verify-file
++++ b/qubesbuilder/plugins/fetch/scripts/verify-file
+@@ -84,19 +84,23 @@ if [ -n "${FILE_CHECKSUM}" ] && ! [ -e "${FILE_CHECKSUM}" ]; then
+     exit 1
+ fi
+ 
+-if [ -n "${UNTRUSTED_SIGNATURE_FILE}" ] && [ -z "${PUBKEY_FILE}" ]; then
++if [ -n "${UNTRUSTED_SIGNATURE_FILE}" ] && [ "${#PUBKEY_FILE[@]}" -eq 0 ]; then
+     echo "ERROR: Please provide PUBKEY_FILE to be used with UNTRUSTED_SIGNATURE_FILE."
+     exit 1
+ fi
+ 
+-if [ -z "${UNTRUSTED_SIGNATURE_FILE}" ] && [ -n "${PUBKEY_FILE}" ]; then
++if [ -z "${UNTRUSTED_SIGNATURE_FILE}" ] && [ "${#PUBKEY_FILE[@]}" -gt 0 ]; then
+     echo "ERROR: Please provide UNTRUSTED_SIGNATURE_FILE to be used with PUBKEY_FILE."
+     exit 1
+ fi
+ 
+-if [ -n "${UNTRUSTED_SIGNATURE_FILE}" ] && [ ! -e "${PUBKEY_FILE}" ]; then
+-    echo "ERROR: Cannot find '${PUBKEY_FILE}' pubkey for '${UNTRUSTED_SIGNATURE_FILE}'."
+-    exit 1
++if [ -n "${UNTRUSTED_SIGNATURE_FILE}" ]; then
++    for pk in "${PUBKEY_FILE[@]}"; do
++        if [ ! -e "${pk}" ]; then
++            echo "ERROR: Cannot find '${pk}' pubkey for '${UNTRUSTED_SIGNATURE_FILE}'."
++            exit 1
++        fi
++    done
+ fi
+ 
+ if [ -n "${FILE_CHECKSUM}" ]; then
+@@ -108,11 +112,12 @@ if [ -n "${FILE_CHECKSUM}" ]; then
+     "${CHECKSUM_CMD}" --status -c <(printf "%s  -\n" "$(cat "${FILE_CHECKSUM}")") \
+       < "${UNTRUSTED_FILE}" || { echo "${CHECKSUM_CMD}: wrong checksum on '${FILE_NAME}'."; exit 1; }
+ 
+-elif [ -n "${UNTRUSTED_SIGNATURE_FILE}" ] && [ -n "${PUBKEY_FILE}" ]; then
++elif [ -n "${UNTRUSTED_SIGNATURE_FILE}" ] && [ "${#PUBKEY_FILE[@]}" -gt 0 ]; then
+     UNTRUSTED_SIGNATURE_FILE_NAME="$(basename "$UNTRUSTED_SIGNATURE_FILE")"
+     SIGNATURE_FILE_NAME="${UNTRUSTED_SIGNATURE_FILE_NAME#untrusted_}"
+ 
+     keyring_dir="$(mktemp -d)"
++    trap 'rm -rf -- "$keyring_dir"' EXIT
+ 
+     # Import pubkey
+     if sq toolbox keyring merge </dev/null 2>/dev/null; then
+diff --git a/rpc/qubesbuilder.PESign b/rpc/qubesbuilder.PESign
+index e0f7a52..0e469fa 100755
+--- a/rpc/qubesbuilder.PESign
++++ b/rpc/qubesbuilder.PESign
+@@ -4,10 +4,14 @@ set -e -o pipefail
+ 
+ CERTIFICATE="$1"
+ [[ -z "$CERTIFICATE" ]] && { echo "Please provide certificate name" >&2; exit 1; };
++if [[ ! "$CERTIFICATE" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "$CERTIFICATE" == *..* ]]; then
++    echo "Invalid certificate name" >&2
++    exit 1
++fi
+ 
+ PESIGN_ARGS=()
+ # support per-certificate extra args, needed for hardware tokens
+-if [ -e "$HOME/.config/qubes-pesign/${CERTIFICATE}" ]; then
++if [ -f "$HOME/.config/qubes-pesign/${CERTIFICATE}" ]; then
+     # this may also override CERTIFICATE
+     # shellcheck disable=SC1090
+     . "$HOME/.config/qubes-pesign/${CERTIFICATE}"
+@@ -21,7 +25,7 @@ PAYLOAD_DIR="$(mktemp -d)"
+ cleanup() {
+     local payload_dir="$1"
+     if [ -n "${payload_dir}" ]; then
+-        rm -rf "${payload_dir}"
++        rm -rf -- "${payload_dir}"
+     fi
+ }
+ 
+@@ -30,8 +34,8 @@ trap "cleanup ${PAYLOAD_DIR}" EXIT
+ 
+ payload="${PAYLOAD_DIR}/payload"
+ 
+-# Limit stdin size
+-head --bytes=100MB > "$payload"
++# Limit stdin size (100M = 100 MiB = 104857600 bytes, matching the check below)
++head --bytes=100M > "$payload"
+ 
+ # We don't allow payload being at least 100MiB
+ if [ "$(stat --format=%s "$payload")" -ge $((100 * 1024 * 1024)) ]; then
+diff --git a/rpc/qubesbuilder.WinSign.CreateKey b/rpc/qubesbuilder.WinSign.CreateKey
+index 36fd4ed..9c3b1fd 100755
+--- a/rpc/qubesbuilder.WinSign.CreateKey
++++ b/rpc/qubesbuilder.WinSign.CreateKey
+@@ -17,6 +17,8 @@ if [ $# -ne 1 ]; then
+     usage
+ fi
+ 
++validate_key_name "$1"
++
+ ensure_db
+ 
+ KEY_NAME="${1//__/ }"
+diff --git a/rpc/qubesbuilder.WinSign.DeleteKey b/rpc/qubesbuilder.WinSign.DeleteKey
+index 877b725..a9f89f1 100755
+--- a/rpc/qubesbuilder.WinSign.DeleteKey
++++ b/rpc/qubesbuilder.WinSign.DeleteKey
+@@ -17,6 +17,8 @@ if [ $# -ne 1 ]; then
+     usage
+ fi
+ 
++validate_key_name "$1"
++
+ ensure_db
+ 
+ KEY_NAME="${1//__/ }"
+diff --git a/rpc/qubesbuilder.WinSign.GetCert b/rpc/qubesbuilder.WinSign.GetCert
+index 66433f6..81c4538 100755
+--- a/rpc/qubesbuilder.WinSign.GetCert
++++ b/rpc/qubesbuilder.WinSign.GetCert
+@@ -17,6 +17,8 @@ if [ $# -ne 1 ]; then
+     usage
+ fi
+ 
++validate_key_name "$1"
++
+ ensure_db
+ 
+ KEY_NAME="${1//__/ }"
+diff --git a/rpc/qubesbuilder.WinSign.QueryKey b/rpc/qubesbuilder.WinSign.QueryKey
+index 4b092dd..4ddca44 100755
+--- a/rpc/qubesbuilder.WinSign.QueryKey
++++ b/rpc/qubesbuilder.WinSign.QueryKey
+@@ -17,6 +17,7 @@ if [ $# -ne 1 ]; then
+     usage
+ fi
+ 
++validate_key_name "$1"
+ ensure_db
+ 
+ set +e
+diff --git a/rpc/qubesbuilder.WinSign.Sign b/rpc/qubesbuilder.WinSign.Sign
+index bc35fde..471f193 100755
+--- a/rpc/qubesbuilder.WinSign.Sign
++++ b/rpc/qubesbuilder.WinSign.Sign
+@@ -17,6 +17,8 @@ if [ $# -ne 1 ]; then
+     usage
+ fi
+ 
++validate_key_name "$1"
++
+ ensure_db
+ 
+ KEY_NAME="${1//__/ }"
+@@ -44,7 +46,7 @@ trap "cleanup ${PAYLOAD_DIR}" EXIT
+ payload="${PAYLOAD_DIR}/payload"
+ 
+ # Limit stdin size
+-head --bytes=100MB > "$payload"
++head --bytes=100M > "$payload"
+ 
+ if [ "$(stat --format=%s "$payload")" -ge $((100 * 1024 * 1024)) ]; then
+    >&2  echo "Input size must be less than 100MiB."
+diff --git a/rpc/qubesbuilder.WinSign.Timestamp b/rpc/qubesbuilder.WinSign.Timestamp
+index 50aa194..e7f2d41 100755
+--- a/rpc/qubesbuilder.WinSign.Timestamp
++++ b/rpc/qubesbuilder.WinSign.Timestamp
+@@ -19,7 +19,7 @@ trap "cleanup ${PAYLOAD_DIR}" EXIT
+ payload="${PAYLOAD_DIR}/payload"
+ 
+ # Limit stdin size
+-head --bytes=100MB > "$payload"
++head --bytes=100M > "$payload"
+ 
+ if [ "$(stat --format=%s "$payload")" -ge $((100 * 1024 * 1024)) ]; then
+    >&2  echo "Input size must be less than 100MiB."
+diff --git a/rpc/qubesbuilder.WinSign.common b/rpc/qubesbuilder.WinSign.common
+index dd1f11b..33f13cc 100644
+--- a/rpc/qubesbuilder.WinSign.common
++++ b/rpc/qubesbuilder.WinSign.common
+@@ -14,3 +14,10 @@ ensure_db() {
+ check_key_exists() {
+     [ -f "${KEYS_DIR}/$1".key ]
+ }
++
++validate_key_name() {
++    if [[ ! "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "$1" == *..* ]]; then
++        >&2 echo "Invalid key name '$1'"
++        exit 1
++    fi
++}
+-- 
+2.43.0
+

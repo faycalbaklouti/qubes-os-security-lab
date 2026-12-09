@@ -1,0 +1,726 @@
+From d9a5fb78e72babc08b8598718178180855539464 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:14:59 +0000
+Subject: [PATCH] Fix multi-dist Upload-component, isolate host git, and harden
+ webhooks/status
+
+- Accept and validate both comma-separated and space-separated distribution
+  lists for Upload-component in utils/parse-command and github-command.py,
+  passing all distributions to a single '--distribution' (nargs='+') flag
+  so multi-distribution uploads work end to end without overwriting earlier
+  distributions (BG-1).
+- Validate .git metadata (including .git/modules) and .git/config and
+  disable fsmonitor, hooks, and remote protocols before host-side git calls
+  in githubbuilder/notify_issues.py (BV-1 companion hardening).
+- Encode webhook secrets and request headers to UTF-8 bytes before calling
+  hmac.compare_digest(), fix the 'Reponse' NameError typo, and disable Flask
+  debug=True in webhooks/webhooks.py.
+- Enable Jinja2 autoescape=True in utils/combine-status.py, tighten
+  utils/parse-command and rpc-services/qubesbuilder.TriggerBuild validation,
+  use mktemp + shlex.quote in github-command.py, and bound line reads and
+  clean up .xz O_EXCL collisions in rpc-services/qubesbuilder.BuildLog.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ github-command.py                      |  37 ++--
+ githubbuilder/notify_issues.py         | 273 ++++++++++++++++++++-----
+ rpc-services/qubesbuilder.BuildLog     |  10 +-
+ rpc-services/qubesbuilder.TriggerBuild |  18 +-
+ utils/combine-status.py                |   2 +-
+ utils/parse-command                    |  32 ++-
+ webhooks/webhooks.py                   |  17 +-
+ 7 files changed, 296 insertions(+), 93 deletions(-)
+
+diff --git a/github-command.py b/github-command.py
+index d0db5bc..01844cc 100755
+--- a/github-command.py
++++ b/github-command.py
+@@ -100,7 +100,7 @@ def _run_dispatch(args):
+         raise GithubCommandError("Cannot find command file.")
+ 
+     command = command_file.read_text().rstrip("\n").split()
+-    if command[0] != args.command:
++    if not command or command[0] != args.command:
+         raise GithubCommandError("Wrong command file for requested command.")
+ 
+     # one reporting issue per command, shared by all builder instances
+@@ -110,7 +110,7 @@ def _run_dispatch(args):
+     component_name = None
+     commit_sha = None
+     repository_publish = None
+-    distribution_name = None
++    distributions: List[str] = []
+     template_name = None
+     template_timestamp = None
+     template_sha = None
+@@ -118,15 +118,31 @@ def _run_dispatch(args):
+     iso_timestamp = None
+     try:
+         if args.command == "Build-component":
++            if len(command) != 2:
++                raise GithubCommandError(
++                    "Build-component takes exactly 1 argument."
++                )
+             release_name, component_name = None, command[1]
+         elif args.command == "Upload-component":
++            if len(command) < 6:
++                raise GithubCommandError(
++                    "Upload-component takes at least 5 arguments."
++                )
+             (
+                 release_name,
+                 component_name,
+                 commit_sha,
+                 repository_publish,
+-                distribution_name,
+-            ) = command[1:]
++            ) = command[1:5]
++            distributions = [
++                d for tok in command[5:] for d in tok.split(",") if d
++            ]
++            if not distributions or (
++                "all" in distributions and len(distributions) != 1
++            ):
++                raise GithubCommandError(
++                    "Invalid distribution list for Upload-component."
++                )
+         elif args.command == "Build-template":
+             release_name, template_name, template_timestamp = command[1:]
+             timestamp = datetime.datetime.strptime(
+@@ -146,7 +162,7 @@ def _run_dispatch(args):
+             ) = command[1:]
+         else:
+             raise GithubCommandError(f"Unsupported command: {args.command}")
+-    except IndexError as e:
++    except (IndexError, ValueError) as e:
+         raise GithubCommandError(f"Wrong number of args provided: {str(e)}")
+ 
+     if timestamp:
+@@ -172,7 +188,7 @@ def _run_dispatch(args):
+         str(scripts_dir / "builder.lock"),
+         "bash",
+         "-c",
+-        f"trap 'rm -f /tmp/update-qubes-builder' EXIT && cp {str(scripts_dir / 'utils/update-qubes-builder')} /tmp && /tmp/update-qubes-builder {str(scripts_dir)}",
++        f"tmp_upd=$(mktemp) && trap 'rm -f -- \"$tmp_upd\"' EXIT && cp -- {shlex.quote(str(scripts_dir / 'utils/update-qubes-builder'))} \"$tmp_upd\" && chmod 700 \"$tmp_upd\" && \"$tmp_upd\" {shlex.quote(str(scripts_dir))}",
+     ]
+     if not args.no_builders_update:
+         run_command(cmd, wait=args.wait, ignore_exit_codes=(0, 11))
+@@ -251,18 +267,15 @@ def _run_dispatch(args):
+                 component_name
+                 and commit_sha
+                 and repository_publish
+-                and distribution_name
++                and distributions
+             )
+             action_cmd += [
+                 component_name,
+                 commit_sha,
+                 repository_publish,
++                "--distribution",
++                *distributions,
+             ]
+-            if distribution_name == "all":
+-                action_cmd += ["--distribution", "all"]
+-            else:
+-                for d in distribution_name.split(","):
+-                    action_cmd += ["--distribution", d]
+         elif args.command == "Build-template":
+             assert template_name and template_timestamp
+             action_cmd += [template_name, template_timestamp]
+diff --git a/githubbuilder/notify_issues.py b/githubbuilder/notify_issues.py
+index f6e99a6..c483f9b 100644
+--- a/githubbuilder/notify_issues.py
++++ b/githubbuilder/notify_issues.py
+@@ -53,6 +53,206 @@ release_name_re = re.compile("r[0-9.]+")
+ number_re = re.compile('"number": *([0-9]+)')
+ 
+ 
++_SAFE_GIT_SECTIONS_NO_SUB = {
++    "core": {
++        "abbrev",
++        "autocrlf",
++        "bare",
++        "bigfilethreshold",
++        "checkstat",
++        "compression",
++        "eol",
++        "filemode",
++        "hidedotfiles",
++        "ignorecase",
++        "logallrefupdates",
++        "loosecompression",
++        "packedgitlimit",
++        "packedgitwindowsize",
++        "precomposeunicode",
++        "quotepath",
++        "repositoryformatversion",
++        "safecrlf",
++        "sharedrepository",
++        "symlinks",
++        "trustctime",
++        "warnambiguousrefs",
++        "worktree",
++    },
++    "user": {"email", "name", "signingkey", "useconfigonly"},
++    "init": {"defaultbranch"},
++    "fetch": {
++        "parallel",
++        "prune",
++        "prunetags",
++        "recursesubmodules",
++        "writecommitgraph",
++    },
++    "pull": {"ff", "rebase"},
++    "commit": {"gpgsign"},
++    "tag": {"forcesignannotated", "gpgsign"},
++    "gc": {"auto", "autodetach"},
++}
++
++_SAFE_GIT_SECTIONS_WITH_SUB = {
++    "remote": {
++        "fetch",
++        "mirror",
++        "prune",
++        "prunetags",
++        "push",
++        "pushurl",
++        "skipfetchall",
++        "tagopt",
++        "url",
++    },
++    "branch": {
++        "description",
++        "merge",
++        "pushremote",
++        "rebase",
++        "remote",
++        "vscode-merge-base",
++    },
++    "submodule": {
++        "active",
++        "branch",
++        "fetchrecursesubmodules",
++        "ignore",
++        "path",
++        "update",
++        "url",
++    },
++}
++
++
++def _check_git_cfg(cfg_path: Path) -> None:
++    if cfg_path.is_symlink() or not cfg_path.is_file():
++        raise ValueError(f"Unsafe git config path: {cfg_path}")
++    res = subprocess.run(
++        [
++            "git",
++            "--no-pager",
++            "config",
++            "--file",
++            str(cfg_path),
++            "--null",
++            "--list",
++        ],
++        cwd="/",
++        env={
++            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
++            "HOME": "/nonexistent",
++            "GIT_CONFIG_NOSYSTEM": "1",
++            "GIT_CONFIG_GLOBAL": "/dev/null",
++            "LC_ALL": "C",
++        },
++        capture_output=True,
++        check=False,
++    )
++    if res.returncode != 0:
++        raise ValueError(f"Malformed git config: {cfg_path}")
++    for entry in res.stdout.split(b"\0"):
++        if not entry:
++            continue
++        raw_k, sep, raw_v = entry.partition(b"\n")
++        if not sep:
++            raise ValueError(f"Malformed git config entry: {cfg_path}")
++        key = raw_k.decode("utf-8", errors="replace")
++        val = raw_v.decode("utf-8", errors="replace")
++        parts = key.split(".")
++        if len(parts) == 2:
++            allowed = _SAFE_GIT_SECTIONS_NO_SUB.get(parts[0])
++            if not allowed or parts[1] not in allowed:
++                raise ValueError(f"Disallowed git config key '{key}'")
++            if parts[0] == "core" and parts[1] == "repositoryformatversion":
++                if val != "0":
++                    raise ValueError(
++                        f"Disallowed repositoryformatversion '{val}'"
++                    )
++        elif len(parts) >= 3:
++            allowed = _SAFE_GIT_SECTIONS_WITH_SUB.get(parts[0])
++            if not allowed or parts[-1] not in allowed:
++                raise ValueError(f"Disallowed git config key '{key}'")
++            if parts[-1] in ("url", "pushurl") and (
++                val.startswith("-") or "::" in val
++            ):
++                raise ValueError(f"Disallowed git remote URL '{val}'")
++            if parts[0] == "submodule" and parts[-1] == "update":
++                if val not in ("checkout", "rebase", "merge", "none"):
++                    raise ValueError(f"Disallowed submodule update '{val}'")
++        else:
++            raise ValueError(f"Invalid git config key '{key}'")
++
++
++def _run_safe_git(source_dir: Path, git_args: list[str]) -> bytes:
++    if source_dir.is_symlink() or not source_dir.is_dir():
++        raise ValueError(f"Invalid source directory: {source_dir}")
++    git_dir = source_dir / ".git"
++    if git_dir.is_symlink() or not git_dir.is_dir():
++        raise ValueError(f"Missing or unsafe .git directory: {git_dir}")
++    for forbidden in ("config.worktree", "commondir", "gitdir", "worktrees"):
++        cand = git_dir / forbidden
++        if cand.is_symlink() or cand.exists():
++            raise ValueError(f"Disallowed git metadata: {cand}")
++    cfg = git_dir / "config"
++    if cfg.is_symlink() or cfg.exists():
++        _check_git_cfg(cfg)
++    modules_dir = git_dir / "modules"
++    if modules_dir.is_symlink():
++        raise ValueError(f"Disallowed symlink: {modules_dir}")
++    if modules_dir.exists():
++        for root, dirs, files in os.walk(modules_dir, followlinks=False):
++            root_path = Path(root)
++            for name in [*dirs, *files]:
++                if (root_path / name).is_symlink():
++                    raise ValueError(
++                        f"Disallowed symlink in git modules: {root_path / name}"
++                    )
++            for forbidden in ("config.worktree", "commondir", "gitdir"):
++                if forbidden in files or forbidden in dirs:
++                    raise ValueError(
++                        f"Disallowed git module metadata: {root_path / forbidden}"
++                    )
++            if "config" in files:
++                _check_git_cfg(root_path / "config")
++    resolved = source_dir.resolve()
++    env = os.environ.copy()
++    env.update(
++        {
++            "GIT_CONFIG_NOSYSTEM": "1",
++            "GIT_CONFIG_GLOBAL": "/dev/null",
++            "GIT_TERMINAL_PROMPT": "0",
++            "GIT_NO_LAZY_FETCH": "1",
++            "GIT_CEILING_DIRECTORIES": str(resolved.parent),
++        }
++    )
++    res = subprocess.run(
++        [
++            "git",
++            "--no-pager",
++            "--git-dir",
++            str(resolved / ".git"),
++            "--work-tree",
++            str(resolved),
++            "-c",
++            "core.fsmonitor=false",
++            "-c",
++            "core.hooksPath=/dev/null",
++            "-c",
++            "protocol.allow=never",
++            "-C",
++            str(resolved),
++            *git_args,
++        ],
++        stdout=subprocess.PIPE,
++        stderr=subprocess.DEVNULL,
++        env=env,
++        check=False,
++    )
++    return res.stdout
++
++
+ class NotifyIssueError(Exception):
+     pass
+ 
+@@ -144,19 +344,15 @@ class NotifyIssueCli:
+         return add_labels, delete_labels
+ 
+     def get_current_commit(self):
+-        git_proc = subprocess.Popen(
++        b_current_commit = _run_safe_git(
++            self.source_dir,
+             [
+-                "git",
+-                "-C",
+-                str(self.source_dir),
+                 "log",
+                 "-n",
+                 "1",
+                 "--pretty=format:%H",
+             ],
+-            stdout=subprocess.PIPE,
+         )
+-        b_current_commit, _ = git_proc.communicate()
+         current_commit = b_current_commit.decode().strip()
+         return current_commit
+ 
+@@ -169,19 +365,15 @@ class NotifyIssueCli:
+         - git short log formatted with GitHub links
+         - referenced GitHub issues, in GitHub syntax
+         """
+-        git_proc = subprocess.Popen(
++        version_tags = _run_safe_git(
++            self.source_dir,
+             [
+-                "git",
+-                "-C",
+-                str(self.source_dir),
+                 "describe",
+                 "--match",
+                 "v*",
+                 "--always",
+             ],
+-            stdout=subprocess.PIPE,
+         )
+-        version_tags, _ = git_proc.communicate()
+         versions = version_tags.decode().splitlines()
+         if not versions:
+             raise ValueError("No version tags found")
+@@ -189,70 +381,53 @@ class NotifyIssueCli:
+ 
+         # get previous version
+         if previous_current_commit:
+-            git_proc = subprocess.Popen(
++            version_tags = _run_safe_git(
++                self.source_dir,
+                 [
+-                    "git",
+-                    "-C",
+-                    str(self.source_dir),
+                     "describe",
+                     "--match",
+                     "v*",
+                     "--exact-match",
+                     previous_current_commit,
+                 ],
+-                stdout=subprocess.PIPE,
+             )
+-            version_tags, _ = git_proc.communicate()
+             if not version_tags:
+                 # if no tag there, point at the commit directly
+                 version_tags = previous_current_commit.encode()
+         else:
+-            git_proc = subprocess.Popen(
++            version_tags = _run_safe_git(
++                self.source_dir,
+                 [
+-                    "git",
+-                    "-C",
+-                    str(self.source_dir),
+                     "describe",
+                     "--match",
+                     "v*",
+                     "--abbrev=0",
+                     current_commit + "~",
+                 ],
+-                stdout=subprocess.PIPE,
+             )
+-            version_tags, _ = git_proc.communicate()
+         if not version_tags:
+             # if no previous version tag, check from (some) root commit
+-            git_proc = subprocess.Popen(
++            version_tags = _run_safe_git(
++                self.source_dir,
+                 [
+-                    "git",
+-                    "-C",
+-                    str(self.source_dir),
+                     "rev-list",
+                     "--max-parents=0",
+                     current_commit + "~",
+                 ],
+-                stdout=subprocess.PIPE,
+             )
+-            version_tags, _ = git_proc.communicate()
+ 
+         if not version_tags:
+             # still nothing - looks there is only one commit - no history
+             return version, version, "", ""
+         previous_version = version_tags.decode().splitlines()[0]
+ 
+-        git_log_proc = subprocess.Popen(
++        b_git_log = _run_safe_git(
++            self.source_dir,
+             [
+-                "git",
+-                "-C",
+-                str(self.source_dir),
+                 "log",
+                 "{}..{}".format(previous_version, version),
+             ],
+-            stdout=subprocess.PIPE,
+         )
+-
+-        b_git_log, _ = git_log_proc.communicate()
+         git_log = b_git_log.decode()
+         referenced_issues = []
+         for line in git_log.splitlines():
+@@ -270,18 +445,14 @@ class NotifyIssueCli:
+ 
+         github_full_repo_name = "/".join(git_url.split("/")[-2:])
+ 
+-        git_log_proc = subprocess.Popen(
++        b_shortlog = _run_safe_git(
++            self.source_dir,
+             [
+-                "git",
+-                "-C",
+-                str(self.source_dir),
+                 "log",
+                 "--pretty=format:{}@%h %s".format(github_full_repo_name),
+                 "{}..{}".format(previous_version, version),
+             ],
+-            stdout=subprocess.PIPE,
+         )
+-        b_shortlog, _ = git_log_proc.communicate()
+         shortlog = b_shortlog.decode()
+ 
+         return version, previous_version, shortlog, referenced_issues_txt
+@@ -428,17 +599,13 @@ class NotifyIssueCli:
+             log.warning("Cannot find message template not adding comments")
+             message_template_path = None
+ 
+-        git_log_proc = subprocess.Popen(
++        b_git_log = _run_safe_git(
++            self.source_dir,
+             [
+-                "git",
+-                "-C",
+-                str(self.source_dir),
+                 "log",
+                 "{}..{}".format(previous_commit, current_commit),
+             ],
+-            stdout=subprocess.PIPE,
+         )
+-        b_git_log, _ = git_log_proc.communicate()
+         closed_issues = []
+         for line in b_git_log.decode().splitlines():
+             match = fixes_re.search(line)
+@@ -452,20 +619,16 @@ class NotifyIssueCli:
+ 
+         closed_issues = set(closed_issues)  # type: ignore
+ 
+-        git_log_proc = subprocess.Popen(
++        b_shortlog = _run_safe_git(
++            self.source_dir,
+             [
+-                "git",
+-                "-C",
+-                str(self.source_dir),
+                 "log",
+                 "--pretty=format:{}-{}@%h %s".format(
+                     github_repo_prefix, self.source_dir.name
+                 ),
+                 "{}..{}".format(previous_commit, current_commit),
+             ],
+-            stdout=subprocess.PIPE,
+         )
+-        b_shortlog, _ = git_log_proc.communicate()
+         shortlog = b_shortlog.decode()
+ 
+         git_url_var = "GIT_URL_" + self.source_dir.name.replace("-", "_")
+diff --git a/rpc-services/qubesbuilder.BuildLog b/rpc-services/qubesbuilder.BuildLog
+index a91e6fd..0855ed4 100755
+--- a/rpc-services/qubesbuilder.BuildLog
++++ b/rpc-services/qubesbuilder.BuildLog
+@@ -10,6 +10,7 @@ import sys
+ import tempfile
+ 
+ XZ_THRESHOLD = 10 * 2**20
++MAX_LINE_BYTES = 64 * 1024
+ 
+ 
+ def sanitize_line(untrusted_line):
+@@ -54,7 +55,7 @@ if len(sys.argv) > 1:
+ log("starting log", now=start, remote=False)
+ 
+ while True:
+-    untrusted_line = stdin.readline()
++    untrusted_line = stdin.readline(MAX_LINE_BYTES)
+     if untrusted_line == b"":
+         break
+ 
+@@ -80,12 +81,19 @@ while True:
+     if try_no > 0:
+         file_name = "{}.{}".format(file_name_base, try_no)
+ 
++    fd = None
+     try:
+         # check both compressed and uncompressed files availability, continue
+         # only if both are unused at the same time
+         fd = os.open(file_name, os.O_CREAT | os.O_EXCL, 0o664)
+         fd2 = os.open(file_name + ".xz", os.O_CREAT | os.O_EXCL, 0o664)
+     except OSError as err:
++        if fd is not None:
++            os.close(fd)
++            try:
++                os.unlink(file_name)
++            except OSError:
++                pass
+         if err.errno == errno.EEXIST:
+             try_no += 1
+             continue
+diff --git a/rpc-services/qubesbuilder.TriggerBuild b/rpc-services/qubesbuilder.TriggerBuild
+index e6ecf04..5258428 100755
+--- a/rpc-services/qubesbuilder.TriggerBuild
++++ b/rpc-services/qubesbuilder.TriggerBuild
+@@ -35,16 +35,14 @@ fi
+ 
+ # validate component name - forbid '/', '.' and space
+ # note that some validation has already been done by qrexec
+-case "${untrusted_component_name}" in
+-    *[/.\ ]*)
+-        echo "Forbidden character" >&2
+-        exit 1
+-        ;;
+-    "")
+-        echo "Empty component name" >&2
+-        exit 1
+-        ;;
+-esac
++if [[ -z "${untrusted_component_name}" ]]; then
++    echo "Empty component name" >&2
++    exit 1
++fi
++if [[ ! "${untrusted_component_name}" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then
++    echo "Forbidden character" >&2
++    exit 1
++fi
+ 
+ # shellcheck source=lib/functions.sh
+ . "$scripts_dir/lib/functions.sh"
+diff --git a/utils/combine-status.py b/utils/combine-status.py
+index d0bb856..ad59614 100755
+--- a/utils/combine-status.py
++++ b/utils/combine-status.py
+@@ -189,7 +189,7 @@ def main():
+             fd.write(yaml.dump(status))
+ 
+     # render HTML
+-    template = Template(HTML_TEMPLATE)
++    template = Template(HTML_TEMPLATE, autoescape=True)
+     template.globals.update(color=color)
+     html = template.render(status=status)
+ 
+diff --git a/utils/parse-command b/utils/parse-command
+index 3c9625f..7f777a8 100755
+--- a/utils/parse-command
++++ b/utils/parse-command
+@@ -83,9 +83,18 @@ def validate_upload_component_command(untrusted_command: bytes) -> None:
+             untrusted_repo_name.decode('ascii', 'strict')
+         ))
+ 
+-    if untrusted_args[5] == b"all":
++    if any(b"," in arg for arg in untrusted_args[1:5]):
++        raise BadCommandError('"," is only allowed in distribution list')
++    untrusted_dist_pairs = [
++        tok for arg in untrusted_args[5:] for tok in arg.split(b",")
++    ]
++    if b"" in untrusted_dist_pairs:
++        raise BadCommandError("Empty distribution name")
++    if b"all" in untrusted_dist_pairs:
++        if len(untrusted_dist_pairs) != 1:
++            raise BadCommandError('"all" cannot be combined with additional arguments')
+         return
+-    for untrusted_dist_pair in untrusted_args[5:]:
++    for untrusted_dist_pair in untrusted_dist_pairs:
+         # all other metacharacters caught sooner
+         if b"." in untrusted_dist_pair:
+             raise BadCommandError('Dist pair cannot contain "."')
+@@ -195,10 +204,10 @@ def validate_build_iso_command(untrusted_command: bytes) -> None:
+         )
+     if command != b"Build-iso":
+         raise AssertionError("Wrong command passed to validate_build_iso_command")
+-    if not untrusted_release_name:
+-        raise BadCommandError("Empty release name")
+-    if not untrusted_iso_version:
+-        raise BadCommandError("Empty iso version")
++    if not untrusted_release_name or b".." in untrusted_release_name:
++        raise BadCommandError("Invalid release name")
++    if not untrusted_iso_version or b".." in untrusted_iso_version:
++        raise BadCommandError("Invalid iso version")
+     timestamp_len = len(untrusted_iso_timestamp)
+     if timestamp_len != 12:
+         raise BadCommandError(f"Timestamp must be 12 bytes long, not {timestamp_len}")
+@@ -215,6 +224,7 @@ def check_command(untrusted_command: bytes) -> None:
+     """
+     if len(untrusted_command) > 255:
+         raise BadCommandError("command too long")
++    allow_comma = untrusted_command.startswith(b"Upload-component ")
+     last_c = 0x20
+     for i in untrusted_command:
+         if (
+@@ -226,8 +236,11 @@ def check_command(untrusted_command: bytes) -> None:
+         ):  # '.'
+             pass
+         elif (i == 0x2D) or (i == 0x20):  # '-'  # ' '
+-            if last_c == 0x20:
++            if last_c in (0x20, 0x2C):
+                 raise BadCommandError("Double spaces or space-dash in command")
++        elif allow_comma and (i == 0x2C):  # ','
++            if last_c in (0x20, 0x2C):
++                raise BadCommandError("Empty distribution in comma-separated list")
+         else:
+             raise BadCommandError("invalid character in command")
+         last_c = i
+@@ -390,7 +403,10 @@ def main(command_file, sig_file) -> None:
+         raise BadCommandError("bad hash algorithm")
+     hash_str = untrusted_input[41:47]
+ 
+-    untrusted_command, untrusted_sig = untrusted_input[49:].split(b"\n-----", 1)
++    parts = untrusted_input[49:].split(b"\n-----", 1)
++    if len(parts) != 2:
++        raise BadCommandError("Missing signature delimiter")
++    untrusted_command, untrusted_sig = parts
+     untrusted_sig = b"-----" + untrusted_sig
+     check_command(untrusted_command.rstrip(b"\n"))
+ 
+diff --git a/webhooks/webhooks.py b/webhooks/webhooks.py
+index b78cd8d..11477fe 100644
+--- a/webhooks/webhooks.py
++++ b/webhooks/webhooks.py
+@@ -107,19 +107,24 @@ def run(service_name):
+                     hashlib.sha256,
+                 ).hexdigest()
+             )
+-            if hmac_value != request.headers.get("X-Hub-Signature-256"):
++            sig_hdr = request.headers.get("X-Hub-Signature-256") or ""
++            if not hmac.compare_digest(
++                hmac_value.encode("utf-8"), sig_hdr.encode("utf-8")
++            ):
+                 return Response(
+                     "invalid hmac", status=403, mimetype="text/plain"
+                 )
+         elif event_type_gitlab:
+-            if webhooks_config["webhook_secret"] != request.headers.get(
+-                "X-Gitlab-Token"
+-            ):
++            tok_hdr = request.headers.get("X-Gitlab-Token") or ""
++            secret_bytes = str(webhooks_config["webhook_secret"]).encode(
++                "utf-8"
++            )
++            if not hmac.compare_digest(secret_bytes, tok_hdr.encode("utf-8")):
+                 return Response(
+                     "invalid token", status=403, mimetype="text/plain"
+                 )
+         else:
+-            return Reponse("no even type", status=400, mimetype="text/plain")
++            return Response("no event type", status=400, mimetype="text/plain")
+ 
+     if service_name not in webhooks_config.get("services", []):
+         raise ApiError("Unknown service", status_code=404)
+@@ -138,4 +143,4 @@ def run(service_name):
+ 
+ 
+ if __name__ == "__main__":
+-    app.run(debug=True)
++    app.run(debug=False)
+-- 
+2.43.0
+

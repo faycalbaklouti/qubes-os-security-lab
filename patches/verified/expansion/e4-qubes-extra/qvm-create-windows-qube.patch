@@ -1,0 +1,229 @@
+From 4b510bb5d135f0bede7c97e7beaee7432bf9520f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:14:59 +0000
+Subject: [PATCH] Verify HEAD in install.sh, fix mido.sh file cleanup/regex,
+ and harden arg checks
+
+- Verify git HEAD (rather than the initial root commit via --max-parents=0)
+  against pinned maintainer fingerprints in an isolated GNUPGHOME in
+  install.sh before copying qvm-create-windows-qube into dom0.
+- Fix mido.sh scurl_file() deleting the already-verified out_file instead of
+  part_file on failure, fix the non-POSIX case pattern $((error_code <= 125))
+  in handle_curl_error(), and escape literal dots and '[?]' in Microsoft
+  download URL grep patterns without breaking evaluation link extraction.
+- Validate --iso, --answer-file, and --packages against strict
+  [A-Za-z0-9._-] syntax (rejecting spaces, brackets, shell metacharacters,
+  leading '-', and '..'), remove invalid '--' from POSIX '[' file checks,
+  clean up temporary dom0 qubes.Filecopy policy via EXIT/ERR traps, and
+  pass -P only when --pool is specified.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ install.sh              | 14 +++++++++++--
+ qvm-create-windows-qube | 46 +++++++++++++++++++++++++++++++++--------
+ windows/isos/mido.sh    | 23 +++++++++------------
+ 3 files changed, 59 insertions(+), 24 deletions(-)
+
+diff --git a/install.sh b/install.sh
+index 770db3b..20433ec 100755
+--- a/install.sh
++++ b/install.sh
+@@ -115,8 +115,18 @@ done
+ echo -e "${BLUE}[i]${NC} Cloning qvm-create-windows-qube GitHub repository..." >&2
+ qvm-run -p "$resources_qube" "cd ${resources_dir%/*} && git clone https://github.com/ElliotKillick/qvm-create-windows-qube"
+ 
+-echo -e "${BLUE}[i]${NC} Please check for a \"Good signature\" from GPG (Verify it out-of-band if necessary)..." >&2
+-qvm-run -p "$resources_qube" "cd '$resources_dir' && gpg --import maintainers.asc && git verify-commit \$(git rev-list --max-parents=0 HEAD)"
++echo -e "${BLUE}[i]${NC} Verifying GPG signature on HEAD against pinned maintainer keys..." >&2
++qvm-run -p "$resources_qube" "bash -euo pipefail -s -- '$resources_dir'" <<'VERIFY_EOF'
++cd "$1"
++gnupghome="$(mktemp -d)"
++trap 'rm -rf -- "$gnupghome"' EXIT
++chmod 700 "$gnupghome"
++export GNUPGHOME="$gnupghome"
++gpg --batch --import maintainers.asc
++raw="$(git verify-commit --raw HEAD 2>&1)"
++echo "$raw"
++echo "$raw" | grep -Eq '^\[GNUPG:\] VALIDSIG [0-9A-F]{40} .* (018FB9DE6DFA13FB18FB5552F9B90D44F83DD5F2|77EEEF6D0386962AEA8CF84A9B8273F80AC219E6)$'
++VERIFY_EOF
+ 
+ echo -e "${BLUE}[i]${NC} Remember to download the desired version(s) of Windows using Mido in the $resources_qube qube..." >&2
+ qvm-run -p "$resources_qube" "'$resources_dir/windows/isos/mido.sh' --help"
+diff --git a/qvm-create-windows-qube b/qvm-create-windows-qube
+index a6dc888..63de5bd 100755
+--- a/qvm-create-windows-qube
++++ b/qvm-create-windows-qube
+@@ -16,13 +16,26 @@ echo_ok() { printf "%b%s%b" "${GREEN}[+]${NC} " "$1" "\n" >&2; }
+ echo_info() { printf "%b%s%b" "${BLUE}[i]${NC} " "$1" "\n" >&2; }
+ echo_err() { printf "%b%s%b" "${RED}[!]${NC} " "$1" "\n" >&2; }
+ 
++cleanup_policy() {
++    if [ -n "${policy_file:-}" ]; then
++        if [ "${qubes_version:-}" == "R4.0" ]; then
++            sed -i "/^${policy}$/d" "$policy_file" 2>/dev/null || true
++        else
++            sudo rm -f -- "$policy_file" 2>/dev/null || true
++        fi
++        policy_file=""
++    fi
++}
++
+ error() {
+     exit_code="$?"
++    cleanup_policy
+     echo_err "An unexpected error has occurred! Exiting..."
+     exit "$exit_code"
+ }
+ 
+ trap error ERR
++trap cleanup_policy EXIT
+ 
+ # Allow externally setting custom resources qube for advanced users
+ resources_qube="${RESOURCES_QUBE:-windows-mgmt}"
+@@ -234,6 +247,16 @@ if [ "$netvm" ]; then
+     fi
+ fi
+ 
++# Validate syntax of filename/package options before running commands in any qube
++if [ -n "${iso:-}" ] && { [[ ! "$iso" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "$iso" == *..* ]]; }; then
++    echo_err "Invalid ISO filename: $iso"
++    exit 1
++fi
++if [ -n "${answer_file:-}" ] && { [[ ! "$answer_file" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "$answer_file" == *..* ]]; }; then
++    echo_err "Invalid answer filename: $answer_file"
++    exit 1
++fi
++
+ if ! qvm-check --running "$resources_qube" &> /dev/null; then
+     echo_info "Starting $resources_qube..."
+     if ! qvm-start "$resources_qube"; then
+@@ -244,6 +267,11 @@ fi
+ 
+ # Validate packages
+ if [ "$packages" ]; then
++    if [[ ! "$packages" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(,[A-Za-z0-9][A-Za-z0-9._-]*)*$ ]] || [[ "$packages" == *..* ]]; then
++        echo_err "Invalid package list: $packages"
++        exit 1
++    fi
++
+     if ! [ "$netvm" ]; then
+         echo_err "A NetVM must be configured to use packages"
+         exit 1
+@@ -273,6 +301,9 @@ if ! [ "$iso" ]; then
+     echo_err "ISO not specified"
+     print_isos
+     exit 1
++elif [[ ! "$iso" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "$iso" == *..* ]]; then
++    echo_err "Invalid ISO filename: $iso"
++    exit 1
+ elif ! qvm-run -q "$resources_qube" "cd '$resources_dir/windows/isos' && if ! [ -f '$iso' ]; then exit 1; fi"; then
+     echo_err "File not found in $resources_qube:$resources_dir/windows/isos: $iso"
+     print_isos
+@@ -284,6 +315,9 @@ if ! [ "$answer_file" ]; then
+     echo_err "Answer file not specified"
+     print_answer_files
+     exit 1
++elif [[ ! "$answer_file" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "$answer_file" == *..* ]]; then
++    echo_err "Invalid answer filename: $answer_file"
++    exit 1
+ elif ! qvm-run -q "$resources_qube" "cd '$resources_dir/windows/answer-files' && if ! [ -f '$answer_file' ]; then exit 1; fi"; then
+     echo_err "File not found in $resources_qube:$resources_dir/windows/answer-files: $answer_file"
+     print_answer_files
+@@ -292,7 +326,7 @@ fi
+ 
+ # Put answer file into Windows media
+ echo_info "Preparing Windows media for automatic installation..."
+-if ! qvm-run -p "$resources_qube" "cd '$resources_dir/windows' && if ! [ -f out/$iso ]; then './create-media.sh' 'isos/$iso' 'answer-files/$answer_file'; fi"; then
++if ! qvm-run -p "$resources_qube" "cd '$resources_dir/windows' && if ! [ -f 'out/$iso' ]; then './create-media.sh' 'isos/$iso' 'answer-files/$answer_file'; fi"; then
+     echo_err "Failed to create media! Out of disk space? Exiting..."
+     exit 1
+ fi
+@@ -313,7 +347,7 @@ for (( counter = 1; counter <= count; counter++ )); do
+     fi
+ 
+     echo_info "Starting creation of $qube"
+-    qvm-create --class "$class" --label red "$qube" -P "$pool"
++    qvm-create --class "$class" --label red ${pool:+-P "$pool"} "$qube"
+     qvm-prefs "$qube" virt_mode hvm
+     qvm-prefs "$qube" memory 2048 # Minimum starting with newer versions of Windows 10
+     qvm-prefs "$qube" maxmem 0 # Disable currently unstable Qubes memory manager
+@@ -456,13 +490,7 @@ for (( counter = 1; counter <= count; counter++ )); do
+     # Clean up post scripts and remove policy
+     qvm-run -q "$qube" "rmdir /s /q $post_incoming_dir\\..\\.." || true
+ 
+-    if [ "$qubes_version" == "R4.0" ]; then
+-        # For R4.0: Remove modification from policy file
+-        sed -i "/^$policy$/d" "$policy_file"
+-    else
+-        # For R4.1 and later: Remove temporary policy file from policy.d directory
+-        sudo rm -f "$policy_file"
+-    fi
++    cleanup_policy
+ 
+     echo_info "Shutting down Windows..."
+     # Shutdown and wait until complete before finishing or starting next installation
+diff --git a/windows/isos/mido.sh b/windows/isos/mido.sh
+index 010c131..7ea09d0 100755
+--- a/windows/isos/mido.sh
++++ b/windows/isos/mido.sh
+@@ -196,19 +196,16 @@ handle_curl_error() {
+         63)
+             echo_err "Microsoft servers returned an unexpectedly large response!"
+             ;;
+-        # POSIX defines exit statuses 1-125 as usable by us
+-        # https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html#tag_18_08_02
+-        $((error_code <= 125)))
+-            # Must be some other server or network error (possibly with this specific request/file)
+-            # This is when accounting for all possible errors in the curl manual assuming a correctly formed curl command and HTTP(S) request, using only the curl features we're using, and a sane build
+-            echo_err "Miscellaneous server or network error!"
+-            ;;
+         126 | 127)
+             echo_err "Curl command not found! Please install curl and try again. Exiting..."
+             return "$fatal_error_action"
+             ;;
+-        # Exit statuses are undefined by POSIX beyond this point
+         *)
++            # POSIX defines exit statuses 1-125 as non-signal errors
++            if [ "$error_code" -le 125 ]; then
++                echo_err "Miscellaneous server or network error!"
++                return 1
++            fi
+             case "$(kill -l "$error_code")" in
+                 # Signals defined to exist by POSIX:
+                 # https://pubs.opengroup.org/onlinepubs/009695399/basedefs/signal.h.html
+@@ -247,11 +244,11 @@ scurl_file() {
+         error_action=$?
+ 
+         # Clean up and make sure future resumes don't happen from bad download resume files
+-        if [ -f "$out_file" ]; then
++        if [ -f "$part_file" ]; then
+             # If file is empty, bad HTTP code, or bad download resume file
+-            if [ ! -s "$out_file" ] || [ "$error_code" = 22 ] || [ "$error_code" = 36 ]; then
++            if [ ! -s "$part_file" ] || [ "$error_code" = 22 ] || [ "$error_code" = 36 ]; then
+                 echo_info "Deleting failed download..."
+-                rm -f "$out_file"
++                rm -f -- "$part_file"
+             fi
+         fi
+ 
+@@ -388,7 +385,7 @@ consumer_download() {
+     # Filter for 64-bit ISO download URL
+     # sed: HTML decode "&" character
+     # tr: Filter for only alphanumerics or punctuation
+-    iso_download_link="$(echo "$iso_download_link_html" | grep -o "https://software.download.prss.microsoft.com.*IsoX64" | cut -d '"' -f 1 | sed 's/&amp;/\&/g' | tr -cd '[:alnum:][:punct:]' | head -c 512)"
++    iso_download_link="$(echo "$iso_download_link_html" | grep -o "https://software\.download\.prss\.microsoft\.com.*IsoX64" | cut -d '"' -f 1 | sed 's/&amp;/\&/g' | tr -cd '[:alnum:][:punct:]' | head -c 512)"
+ 
+     if ! [ "$iso_download_link" ]; then
+         # This should only happen if there's been some change to the download endpoint web address
+@@ -429,7 +426,7 @@ enterprise_eval_download() {
+         return 1
+     fi
+ 
+-    iso_download_links="$(echo "$iso_download_page_html" | grep -o "https://go.microsoft.com/fwlink/p/?LinkID=[0-9]\+&clcid=0x[0-9a-z]\+&culture=en-us&country=US")" || {
++    iso_download_links="$(echo "$iso_download_page_html" | grep -o "https://go\.microsoft\.com/fwlink/p/[?]LinkID=[0-9]\+&clcid=0x[0-9a-z]\+&culture=en-us&country=US")" || {
+         # This should only happen if there's been some change to the download endpoint web address
+         echo_err "Windows enterprise evaluation download page gave us no download link"
+         return 1
+-- 
+2.43.0
+
