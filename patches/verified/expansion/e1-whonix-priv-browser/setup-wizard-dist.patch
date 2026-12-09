@@ -1,0 +1,55 @@
+From a741d2bdf1f57b15afa9ba6e06e113fc213db624 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:38:34 +0000
+Subject: [PATCH] postinst, tmpfiles.d: enforce 1777 sticky bit on status-files
+ directory
+
+Set /var/cache/setup-dist/status-files to root:root mode 1777 in postinst so
+Linux fs.protected_symlinks=1 prevents root privleap actions (setup-dist-done)
+from following unprivileged symlinks and prevents unprivileged accounts from
+unlinking root-owned status files.
+
+Also ship usr/lib/tmpfiles.d/setup-wizard-dist.conf so existing Qubes AppVMs
+that persist /var/cache/setup-dist via bind-dirs (/rw/bind-dirs) update from
+0777 to 1777 on boot after qubes-bind-dirs.service.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ debian/setup-wizard-dist.postinst         | 6 ++++--
+ usr/lib/tmpfiles.d/setup-wizard-dist.conf | 7 +++++++
+ 2 files changed, 11 insertions(+), 2 deletions(-)
+ create mode 100644 usr/lib/tmpfiles.d/setup-wizard-dist.conf
+
+diff --git a/debian/setup-wizard-dist.postinst b/debian/setup-wizard-dist.postinst
+index adcb384..b7f2093 100755
+--- a/debian/setup-wizard-dist.postinst
++++ b/debian/setup-wizard-dist.postinst
+@@ -20,8 +20,10 @@ case "$1" in
+       true "INFO: Configuring $DPKG_MAINTSCRIPT_PACKAGE..."
+ 
+       mkdir --parents "/var/cache/setup-dist/status-files"
+-      chmod g+w "/var/cache/setup-dist/status-files"
+-      chmod o+w "/var/cache/setup-dist/status-files"
++      chown --no-dereference root:root "/var/cache/setup-dist/status-files"
++      ## Set the sticky bit (1777) so unprivileged accounts cannot plant
++      ## symlinks followed by root helpers or delete root-owned status files.
++      chmod 1777 "/var/cache/setup-dist/status-files"
+ 
+       true "INFO: End configuring $DPKG_MAINTSCRIPT_PACKAGE."
+ 
+diff --git a/usr/lib/tmpfiles.d/setup-wizard-dist.conf b/usr/lib/tmpfiles.d/setup-wizard-dist.conf
+new file mode 100644
+index 0000000..9fb98b2
+--- /dev/null
++++ b/usr/lib/tmpfiles.d/setup-wizard-dist.conf
+@@ -0,0 +1,7 @@
++## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
++## See the file COPYING for copying conditions.
++
++## Re-apply 1777 root:root on boot so persistent Qubes AppVM bind-dirs
++## (/rw/bind-dirs/var/cache/setup-dist/status-files) upgrade cleanly after
++## qubes-bind-dirs.service runs.
++d /var/cache/setup-dist/status-files 1777 root root -
+-- 
+2.43.0
+

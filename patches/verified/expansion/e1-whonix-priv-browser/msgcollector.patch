@@ -1,0 +1,106 @@
+From 84b5a8736a69e98877a8692ff4ba486e7f84a70e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:40:21 +0000
+Subject: [PATCH] msgcollector: validate identifier and progressbaridx across
+ all subcommands
+
+Enforce msgcollector_check alphanumeric validation on --identifier in
+--forget and --forgetwaitcli, and on --progressbaridx in --progressbartitlex,
+--progressbarxrunning, --progressbarxprogresstxtexisting, and --forget so
+relative path segments cannot reference files outside msgcollector_run_dir.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/libexec/msgcollector/msgcollector | 32 ++++++++++++++++++++++++---
+ 1 file changed, 29 insertions(+), 3 deletions(-)
+
+diff --git a/usr/libexec/msgcollector/msgcollector b/usr/libexec/msgcollector/msgcollector
+index bf6c01a..d5d912b 100755
+--- a/usr/libexec/msgcollector/msgcollector
++++ b/usr/libexec/msgcollector/msgcollector
+@@ -574,6 +574,9 @@ collector() {
+ 
+    ## {{ --progressbartitlex
+    if [ -n "${progressbartitlex}" ]; then
++      if ! msgcollector_check "${progressbaridx}"; then
++         die 4 "Variable 'progressbaridx' is empty or invalid."
++      fi
+       ## variable $progressbartitlex exists
+       progressbartitlex="$(sanitize-string -- nolimit "${progressbartitlex}")"
+       printf '%s\n' "${progressbartitlex}" > "${msgcollector_run_dir}/${identifier}_${progressbaridx}_progressbartitlex"
+@@ -787,6 +790,9 @@ return_status() {
+ 
+    ## {{ --progressbarxrunning
+    if [ "${progressbarxrunning}" = "1" ]; then
++      if ! msgcollector_check "${progressbaridx}"; then
++         die 4 "Variable progressbaridx is empty or invalid."
++      fi
+       if [ -f "${msgcollector_run_dir}/${identifier}_${progressbaridx}_yadprogresspid" ]; then
+          ## || true to prevent race condition
+          yad_progress_pid="$(cat -- "${msgcollector_run_dir}/${identifier}_${progressbaridx}_yadprogresspid")" || true
+@@ -810,6 +816,9 @@ return_status() {
+ 
+    ## {{ --progressbarxprogresstxtexisting
+    if [ "${progressbarxprogresstxtexisting}" = "1" ]; then
++      if ! msgcollector_check "${progressbaridx}"; then
++         die 4 "Variable progressbaridx is empty or invalid."
++      fi
+       if [ -f "${msgcollector_run_dir}/${identifier}_${progressbaridx}_progresstxt" ]; then
+          exit 0
+       else
+@@ -859,6 +868,14 @@ return_status_file() {
+ forget() {
+    trap "error_handler" ERR
+ 
++   if ! msgcollector_check "${identifier}"; then
++      printf '%s\n' "${BASH_SOURCE[0]} ERROR: variable 'identifier' is empty or invalid."
++      exit 1
++   fi
++   if [ -n "${progressbaridx}" ] && ! msgcollector_check "${progressbaridx}"; then
++      die 4 "Variable 'progressbaridx' is empty or invalid."
++   fi
++
+    ## & disown to prevent long waiting.
+    ## Setting progress to 100, so any eventually still open progress bars get closed.
+    ## Deactivated.
+@@ -871,11 +888,8 @@ forget() {
+       "${msgcollector_run_dir}/${identifier}_titlex"
+       "${msgcollector_run_dir}/${identifier}_passivepopupqueuextitle"
+       "${msgcollector_run_dir}/${identifier}_passivepopupqueuextype"
+-      "${msgcollector_run_dir}/${identifier}_${progressbaridx}_progressbartitlex"
+       "${msgcollector_run_dir}/${identifier}_typecli"
+       "${msgcollector_run_dir}/${identifier}_typex"
+-      "${msgcollector_run_dir}/${identifier}_${progressbaridx}_progressbarx_done"
+-      "${msgcollector_run_dir}/${identifier}_${progressbaridx}_progressbarx"
+       "${msgcollector_run_dir}/${identifier}_passivepopupqueuex_done"
+       "${msgcollector_run_dir}/${identifier}_passivepopupqueuex"
+       "${msgcollector_run_dir}/${identifier}_messagex_done"
+@@ -887,6 +901,13 @@ forget() {
+       "${msgcollector_run_dir}/${identifier}_forceactive"
+       "${msgcollector_run_dir}/${identifier}_parenttty"
+    )
++   if [ -n "${progressbaridx}" ]; then
++      file_list+=(
++         "${msgcollector_run_dir}/${identifier}_${progressbaridx}_progressbartitlex"
++         "${msgcollector_run_dir}/${identifier}_${progressbaridx}_progressbarx_done"
++         "${msgcollector_run_dir}/${identifier}_${progressbaridx}_progressbarx"
++      )
++   fi
+ 
+    ## Better not deleting
+    ## "${msgcollector_run_dir}/${identifier}_${progressbaridx}_parentpid"
+@@ -907,6 +928,11 @@ forget() {
+ forgetwaitcli() {
+    trap "error_handler" ERR
+ 
++   if ! msgcollector_check "${identifier}"; then
++      printf '%s\n' "${BASH_SOURCE[0]} ERROR: variable 'identifier' is empty or invalid."
++      exit 1
++   fi
++
+    local file_list=(
+       "${msgcollector_run_dir}/${identifier}_waitmessagecli_done"
+       "${msgcollector_run_dir}/${identifier}_waitmessagecli"
+-- 
+2.43.0
+

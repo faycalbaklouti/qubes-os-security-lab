@@ -1,0 +1,188 @@
+From 99aa252b28bd7bd493e1699bb4c1c9d429928a91 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:38:34 +0000
+Subject: [PATCH] tcp-write-torrc: enforce torrc validation, reject CR, and
+ trim custom bridges
+
+In tor-control-panel 1:8.9-1, tcp-write-torrc logged failures from
+unicode-show and tcp-validate-torrc without exiting, and passed '--' to
+unicode-show (which treats '--' as a filename and exits 2). In addition,
+tcpl_parse_torrc() used read_text() universal-newline normalization (turning
+bare carriage returns into line breaks before control-character checks),
+accepted non-allowlisted ClientTransportPlugin specifications, and cleared
+bridge state before validating disabled bridge stanzas.
+
+Fix tcp-write-torrc to invoke unicode-show without '--' and exit 1 on
+validation failures; read torrc files with newline='' so bare CRs are
+rejected while permitting tabs; enforce tcpl_bridge_transport_dict on
+ClientTransportPlugin and Bridge lines; and trim custom bridge lines so
+trailing ASCII spaces on pasted bridges do not trigger unicode-show errors.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../tor_control_panel/tor_control_panel.py    |  7 ++-
+ .../tor_control_panel_lib.py                  | 55 +++++++++++++++----
+ usr/libexec/tor-control-panel/tcp-write-torrc |  6 +-
+ 3 files changed, 53 insertions(+), 15 deletions(-)
+
+diff --git a/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel.py b/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel.py
+index d19f502..7d3c269 100755
+--- a/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel.py
++++ b/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel.py
+@@ -1142,8 +1142,11 @@ is clicked or when a new log or file is selected.</i>"""
+             bridge_line_list = (
+                 self.custom_bridges_text_edit.toPlainText().split("\n")
+             )
+-            ## Remove blank lines.
+-            bridge_line_list = [x for x in bridge_line_list if x != ""]
++            ## Trim leading/trailing whitespace and remove blank lines so
++            ## copy-pasted custom bridges do not fail unicode-show checks.
++            bridge_line_list = [
++                x.strip() for x in bridge_line_list if x.strip() != ""
++            ]
+             sync_config_ui_result, sync_config_ui_msg = (
+                 self.sync_config_ui_to_tor_conf_info(bridge_line_list)
+             )
+diff --git a/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py b/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py
+index 9ab9728..74b5431 100755
+--- a/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py
++++ b/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py
+@@ -359,16 +359,13 @@ def tcpl_make_tor_conf_info_sane(
+ 
+     out_tor_conf_info: TcplTorConfInfo = copy.deepcopy(tor_conf_info)
+ 
+-    ## If bridges aren't enabled, ignore them.
+-    if not out_tor_conf_info.bridges_enabled:
+-        out_tor_conf_info.bridge_type_set.clear()
+-        out_tor_conf_info.bridge_line_list.clear()
+-
+     ## Trim leading and trailing whitespace from the bridge line list.
+     for idx, bridge_line in enumerate(out_tor_conf_info.bridge_line_list):
+         out_tor_conf_info.bridge_line_list[idx] = bridge_line.strip()
+ 
+-    ## Don't allow unrecognized proxy or bridge types.
++    ## Validate bridge types and bridge lines before clearing disabled bridge
++    ## state so tcp-validate-torrc rejects malformed torrc files even when
++    ## UseBridges is 0 or omitted.
+     for bridge_type in out_tor_conf_info.bridge_type_set:
+         if bridge_type not in tcpl_bridge_type_list[1:-1]:
+             return f"Unrecognized bridge type '{bridge_type}' found!"
+@@ -401,6 +398,11 @@ def tcpl_make_tor_conf_info_sane(
+                 + f"'{bridge_bit_list[1]}' found!"
+             )
+ 
++    ## If bridges aren't enabled, ignore them after validation succeeds.
++    if not out_tor_conf_info.bridges_enabled:
++        out_tor_conf_info.bridge_type_set.clear()
++        out_tor_conf_info.bridge_line_list.clear()
++
+     ## Don't allow a SOCKS5 username without a password, or vice-versa. Also
+     ## disallow overly long SOCKS5 credentials.
+     if proxy_auth_type == "SOCKS5":
+@@ -469,13 +471,26 @@ def tcpl_parse_torrc(
+         )
+ 
+     comment_re: re.Pattern[str] = re.compile(r"\s*#")
+-    torrc_contents: str = torrc_file.read_text(encoding="utf-8")
++    ## Use newline="" so Python does not normalize a bare carriage return (\r)
++    ## into a line break before control-character checks run; Tor does not treat
++    ## bare \r as a line separator.
++    torrc_contents: str
++    with open(torrc_file, "r", encoding="utf-8", newline="") as torrc_stream:
++        torrc_contents = torrc_stream.read()
+     for torrc_line in torrc_contents.split("\n"):
++        ## Horizontal tab (\t) is ordinary whitespace for Tor and unicode-show.
++        if any(
++            (ord(ch) < 0x20 and ch != "\t") or ord(ch) == 0x7F
++            for ch in torrc_line
++        ):
++            return "Control characters are not permitted in torrc!"
+         if comment_re.match(torrc_line):
+             continue
+         torrc_line = torrc_line.strip()
+         if torrc_line == "":
+             continue
++        if torrc_line.endswith("\\"):
++            return "Line continuations are not permitted in torrc!"
+         ## Not all torrc options can be safely split this way, some of them use
+         ## quoted values. However, all the options we care about can be safely
+         ## split this way.
+@@ -513,12 +528,26 @@ def tcpl_parse_torrc(
+                             + f"'{torrc_bit_list[1]}'!"
+                         )
+             case "ClientTransportPlugin":
+-                if not len(torrc_bit_list) > 1:
++                if not len(torrc_bit_list) > 2:
+                     return "Insufficient arguments for ClientTransportPlugin!"
+-                tor_conf_info.bridge_type_set.add(torrc_bit_list[1])
++                bridge_type: str = torrc_bit_list[1]
++                transport_spec: str = " ".join(torrc_bit_list[2:])
++                if (
++                    bridge_type not in tcpl_bridge_transport_dict
++                    or transport_spec != tcpl_bridge_transport_dict[bridge_type]
++                ):
++                    return (
++                        "Unexpected ClientTransportPlugin configuration "
++                        + f"'{torrc_line}'!"
++                    )
++                tor_conf_info.bridge_type_set.add(bridge_type)
+             case "Bridge":
+-                if not len(torrc_bit_list) > 1:
++                if not len(torrc_bit_list) > 2:
+                     return "Insufficient arguments for Bridge line!"
++                if torrc_bit_list[1] not in tcpl_bridge_transport_dict:
++                    return (
++                        f"Unrecognized bridge type '{torrc_bit_list[1]}' found!"
++                    )
+                 tor_conf_info.bridge_line_list.append(torrc_line)
+             case "HTTPSProxy" | "Socks4Proxy" | "Socks5Proxy":
+                 if not len(torrc_bit_list) == 2:
+@@ -634,13 +663,16 @@ DisableNetwork {"0"
+ if tor_conf_info.network_enabled
+ or tor_conf_info.network_enabled is None
+ else "1"}
+-UseBridges {"1" if len(tor_conf_info.bridge_line_list) > 0 else "0"}
++UseBridges {"1" if any(b.strip() != "" for b in tor_conf_info.bridge_line_list) else "0"}
+ """
+ 
+     seen_bridge_type_list: list[str] = []
+     client_transport_block: str = ""
+     bridge_block: str = ""
+     for bridge_line in tor_conf_info.bridge_line_list:
++        bridge_line = bridge_line.strip()
++        if bridge_line == "":
++            continue
+         bridge_bit_list: list[str] = bridge_line.split(" ", maxsplit=2)
+         bridge_type: str = bridge_bit_list[1]
+         assert bridge_type in tcpl_bridge_transport_dict
+@@ -772,6 +804,7 @@ def tcpl_bridge_lines_add_prefix(bridge_line_list: list[str]) -> list[str]:
+ 
+     out_line_list: list[str] = []
+     for bridge_line in bridge_line_list:
++        bridge_line = bridge_line.strip()
+         if bridge_line.startswith("Bridge ") and bridge_line != "":
+             raise ValueError(
+                 f"Bridge line '{bridge_line}' already starts with a 'Bridge' "
+diff --git a/usr/libexec/tor-control-panel/tcp-write-torrc b/usr/libexec/tor-control-panel/tcp-write-torrc
+index e0f87c3..e54223d 100755
+--- a/usr/libexec/tor-control-panel/tcp-write-torrc
++++ b/usr/libexec/tor-control-panel/tcp-write-torrc
+@@ -46,11 +46,13 @@ if ! [ -s "${torrc_temp_file_path}" ]; then
+   printf '%s\n' "$0: ERROR: No Tor configuration provided by client!" >&2
+   exit 1
+ fi
+-if ! unicode-show -- "${torrc_temp_file_path}" >/dev/null 2>&1 ; then
++if ! unicode-show "${torrc_temp_file_path}" >/dev/null 2>&1 ; then
+   printf '%s\n' "$0: ERROR: Tor configuration contains potentially malicious Unicode!" >&2
++  exit 1
+ fi
+ if ! validate_output="$(/usr/libexec/tor-control-panel/tcp-validate-torrc "${torrc_temp_file_path}" 2>&1)" ; then
+-  printf '%s\n' "$0: ERROR: ${validate_output}"
++  printf '%s\n' "$0: ERROR: ${validate_output}" >&2
++  exit 1
+ fi
+ 
+ mv -- "${torrc_temp_file_path}" "${torrc_file_path}"
+-- 
+2.43.0
+

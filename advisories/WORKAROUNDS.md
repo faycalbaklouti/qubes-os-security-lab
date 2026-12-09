@@ -1165,3 +1165,27 @@ sysctl net.ipv6.conf.all.accept_ra net.ipv6.conf.all.accept_redirects
 ```
 
 **Workaround.** Keep these `security-misc` defaults; enable only the `onion-grater` example profiles (`/usr/share/doc/onion-grater-merger/examples/`) that you really need (`ls /etc/onion-grater-merger.d/ /usr/local/etc/onion-grater-merger.d/ 2>/dev/null` lists the enabled ones). If several workstations share one `sys-whonix` and use `40_cwtch`, `40_haveno` or `40_onionshare`, each of them can see the others' `.onion` addresses until the [`onion-grater` fix](../patches/verified/post-saturation/p6-qubesd-net-whonix/onion-grater-main.patch) is installed; give such workstations their own gateway. In the non-default `timesync-fail-closed` mode, do not rely on it to keep local users of `sys-whonix` away from Tor before clock sync until the [`whonix-firewall` fix](../patches/verified/post-saturation/p6-qubesd-net-whonix/whonix-firewall.patch) is installed (both by construction, not tested).
+
+---
+
+## 19. Whonix 18 & Kicksecure intra-qube `status-files` directory permissions (`setup-wizard-dist`)
+
+In `setup-wizard-dist` (`3:13.4-1`, installed by default in `sys-whonix` and `anon-whonix`), `/var/cache/setup-dist/status-files` is created mode `0777` without the sticky bit (`+t`), and `/var/cache/setup-dist` is persisted across reboots by Qubes `bind-dirs` (`40_setup-dist.conf`). Without the sticky bit (`1777`), Linux's `fs.protected_symlinks=1` does not block root (`leaprun setup-dist-done`) from following a symlink planted by `user` inside that directory ([Advisory 51](02-outside-threat-model-worth-fixing/51-MEDIUM-whonix-kicksecure-setup-wizard-tor-control-panel-tb-starter-tb-updater-and-bindp.md); verified in a Debian 13 + `privleapd` container, not tested live in a Qubes VM).
+
+**Am I affected?** (run inside `sys-whonix` and `anon-whonix`, read-only):
+
+```bash
+stat -c '%a %U:%G %n' /var/cache/setup-dist/status-files 2>/dev/null
+```
+
+`777 root:root` means affected; `1777 root:root` means mitigated.
+
+**Workaround** (run as `root` inside `whonix-gateway-18`, `whonix-workstation-18`, `sys-whonix`, and any persistent Whonix AppVM):
+
+```bash
+chown --no-dereference root:root /var/cache/setup-dist/status-files
+chmod 1777 /var/cache/setup-dist/status-files
+```
+
+**Verify:** Re-run `stat -c '%a %U:%G %n' /var/cache/setup-dist/status-files` — expected output: `1777 root:root /var/cache/setup-dist/status-files`. Permanent fix: [`expansion/e1-whonix-priv-browser/setup-wizard-dist.patch`](../patches/verified/expansion/e1-whonix-priv-browser/setup-wizard-dist.patch) (`postinst` + `tmpfiles.d`).
+

@@ -1,0 +1,135 @@
+From 1540b236d4685dd3ecc0709b574b425e6592cade Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:38:34 +0000
+Subject: [PATCH] sandbox-update-torbrowser: harden resume-stash ownership and
+ wl_sock umount
+
+Keep /var/lib/tb-updater/resume-stash owned by root:root (0755) via
+tmpfiles.d and startup ensure_stash_dir() migration, removing any symlink or
+non-directory leaf before chown/chmod 0700 on the per-browser stash folder so
+the sandboxed tb-updater account cannot redirect root's chmod onto arbitrary
+paths.
+
+Also guard Wayland socket teardown in tb-updater-owned /run/user/<uid> with
+mountpoint --nofollow and umount2(..., UMOUNT_NOFOLLOW) so a symlink at
+wl_sock cannot cause root to unmount unrelated mountpoints.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/lib/tmpfiles.d/tb-updater.conf            |  1 +
+ .../tb-updater/sandbox-update-torbrowser      | 56 +++++++++++++++----
+ 2 files changed, 45 insertions(+), 12 deletions(-)
+
+diff --git a/usr/lib/tmpfiles.d/tb-updater.conf b/usr/lib/tmpfiles.d/tb-updater.conf
+index 3e49ce5..002ebf0 100644
+--- a/usr/lib/tmpfiles.d/tb-updater.conf
++++ b/usr/lib/tmpfiles.d/tb-updater.conf
+@@ -3,3 +3,4 @@
+ 
+ d /var/lib/tb-updater/work 0700 tb-updater tb-updater -
+ R /var/lib/tb-updater/work/*
++d /var/lib/tb-updater/resume-stash 0755 root root -
+diff --git a/usr/libexec/tb-updater/sandbox-update-torbrowser b/usr/libexec/tb-updater/sandbox-update-torbrowser
+index 59dae64..fe863fe 100755
+--- a/usr/libexec/tb-updater/sandbox-update-torbrowser
++++ b/usr/libexec/tb-updater/sandbox-update-torbrowser
+@@ -126,14 +126,42 @@ cleanup_dir_as_tb_updater() {
+   shopt -u nullglob
+ }
+ 
++umount_nofollow() {
++  ## -I: isolated mode, so modules are never imported from the current
++  ## directory of the root process.
++  python3 -I -Bu -c '
++import ctypes, ctypes.util, os, sys
++libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6", use_errno=True)
++libc.umount2.argtypes = [ctypes.c_char_p, ctypes.c_int]
++libc.umount2.restype = ctypes.c_int
++UMOUNT_NOFOLLOW = 8
++sys.exit(0 if libc.umount2(os.fsencode(sys.argv[1]), UMOUNT_NOFOLLOW) == 0 else 1)
++' "${1}"
++}
++
+ ensure_stash_dir() {
+-  ## Always re-apply ownership and mode, not just on create: an
+-  ## earlier run that crashed between mkdir and chown would leave
+-  ## a root-owned directory on disk, and the next stash/restore/purge
+-  ## (which runs under setpriv-tb-updater) would then fail.
++  ## Keep tb_updater_stash_root owned by root:root (0755) so account
++  ## 'tb-updater' cannot replace tb_updater_stash with a symlink that root
++  ## follows during chmod/mkdir. Only the per-browser leaf directory itself is
++  ## chowned (non-recursively) to tb-updater:tb-updater.
++  if [ -L "${tb_updater_stash_root}" ]; then
++    log error "Refusing unexpected symlink at '${tb_updater_stash_root}'!"
++    return 1
++  fi
++  mkdir --parents -- "${tb_updater_stash_root}"
++  chown --no-dereference -- root:root "${tb_updater_stash_root}"
++  chmod 0755 -- "${tb_updater_stash_root}"
++  if [ -L "${tb_updater_stash}" ] \
++    || { [ -e "${tb_updater_stash}" ] && [ ! -d "${tb_updater_stash}" ]; }; then
++    safe-rm --force -- "${tb_updater_stash}"
++  fi
+   mkdir --parents -- "${tb_updater_stash}"
+-  chown --recursive -- tb-updater:tb-updater "${tb_updater_stash_root}"
+-  chmod 0700 -- "${tb_updater_stash_root}" "${tb_updater_stash}"
++  if [ -L "${tb_updater_stash}" ] || [ ! -d "${tb_updater_stash}" ]; then
++    log error "Refusing non-directory stash path '${tb_updater_stash}'!"
++    return 1
++  fi
++  chown --no-dereference -- tb-updater:tb-updater "${tb_updater_stash}"
++  chmod 0700 -- "${tb_updater_stash}"
+ }
+ 
+ stash_tarball_to_stash() {
+@@ -264,12 +292,13 @@ frozen 0"
+     fi
+   fi
+ 
+-  if [ -S "${wl_sock}" ] \
++  if [ ! -L "${wl_sock}" ] && [ -S "${wl_sock}" ] \
+     && ! setfacl --remove u:tb-updater -- "${wl_sock}"; then
+     log warn "Cannot remove ACL on '${wl_sock}' to revoke account 'tb-updater' access!"
+   fi
+ 
+-  if mountpoint -- "${wl_sock}" >/dev/null 2>&1 && ! umount -- "${wl_sock}"; then
++  if [ ! -L "${wl_sock}" ] && mountpoint --nofollow -- "${wl_sock}" >/dev/null 2>&1 \
++    && ! umount_nofollow "${wl_sock}"; then
+     log warn "Cannot unmount '${wl_sock}'!"
+   fi
+ 
+@@ -431,6 +460,9 @@ sandbox_update_torbrowser() {
+   ## tb_updater_home, so the prior run's stashed partial (written
+   ## by error_handler) survives and is either restored or purged
+   ## below based on '--resume'.
++  ## Migrate any pre-existing tb-updater-owned resume-stash root to root:root
++  ## 0755 before cleanup or setpriv-tb-updater runs.
++  ensure_stash_dir
+   cleanup
+   if [ "${resume_enabled}" = 'true' ]; then
+     restore_tarball_from_stash
+@@ -520,9 +552,9 @@ sandbox_update_torbrowser() {
+       break
+     fi
+ 
+-    if [ -f "${wl_sock}" ] || [ -S "${wl_sock}" ]; then
+-      if mountpoint -- "${wl_sock}" >/dev/null 2>&1 \
+-        && ! umount -- "${wl_sock}"; then
++    if [ ! -L "${wl_sock}" ] && { [ -f "${wl_sock}" ] || [ -S "${wl_sock}" ]; }; then
++      if mountpoint --nofollow -- "${wl_sock}" >/dev/null 2>&1 \
++        && ! umount_nofollow "${wl_sock}"; then
+         log warn "'${wl_sock}' is a bind mount, but cannot be unmounted! GUI will be disabled."
+         break
+       fi
+@@ -547,7 +579,7 @@ sandbox_update_torbrowser() {
+ 
+     if ! setfacl --modify u:tb-updater:rw -- "${wl_sock}"; then
+       log warn "Cannot set ACL on '${wl_sock}' to permit account 'tb-updater' access! GUI will be disabled."
+-      umount -- "${wl_sock}" \
++      umount_nofollow "${wl_sock}" \
+         || log warn "Cannot clean up bind-mount of Wayland socket from '${orig_wl_sock}' to '${wl_sock}'!"
+       break
+     fi
+-- 
+2.43.0
+

@@ -1,0 +1,329 @@
+From b071a2fd7afab30a6ed95b1031b27bbf1f6b0128 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 03:38:44 +0000
+Subject: [PATCH] remount-exec, torbrowser: use fd-pinned mount syscalls and
+ topmost findmnt
+
+When /home is mounted noexec, remount-exec (invoked as root via privleap)
+previously matched unanchored mount output and passed user-owned pathnames
+to mount(8). Calling mount(8) on /proc/self/fd/<fd> still canonicalizes the
+descriptor back to /home/user/.tb via readlink(2) in libmount, leaving a
+pathname race window and clearing MOUNT_ATTR_RDONLY.
+
+Traverse target directories component-by-component with O_DIRECTORY|O_NOFOLLOW
+and owner checks, then invoke open_tree, mount_setattr, and move_mount with
+AT_EMPTY_PATH directly on the pinned file descriptors while clearing only
+MOUNT_ATTR_NOEXEC. Also fix check_noexec_do() in usr/bin/torbrowser to
+inspect the active topmost mount via findmnt | tail -n1.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/bin/torbrowser                  |  22 +--
+ usr/libexec/tb-starter/remount-exec | 253 +++++++++++++++++++++++-----
+ 2 files changed, 219 insertions(+), 56 deletions(-)
+
+diff --git a/usr/bin/torbrowser b/usr/bin/torbrowser
+index 17b6541..6e8a768 100755
+--- a/usr/bin/torbrowser
++++ b/usr/bin/torbrowser
+@@ -351,16 +351,18 @@ remount_exec() {
+ check_noexec_do() {
+    ## example tb_home_folder:
+    ## /home/user/.tb
+-   tb_home_folder_mount="$(mount | grep -- "${tb_home_folder}")" || true
+-   if [ ! "${tb_home_folder_mount}" = "" ]; then
+-      if printf '%s\n' "${tb_home_folder}" | grep --invert-match -- "noexec" >/dev/null 2>/dev/null ; then
+-         ## 'noexec' not found inside 'mount' line for tb_home_folder.
+-         ## I.e. not mounted noexec.
+-         true "INFO: noexec detected: no"
+-         return 1
+-      fi
+-   fi
+-   true "INFO: noexec detected: yes"
++   ## Returns 0 when tb_home_folder is executable (noexec NOT active),
++   ## or 1 when noexec is active on tb_home_folder or its backing mount.
++   tb_home_folder_mount="$(findmnt --noheadings --output OPTIONS --target "${tb_home_folder}" 2>/dev/null | tail -n1)" || true
++   if [ -n "${tb_home_folder_mount}" ]; then
++      case ",${tb_home_folder_mount}," in
++         *,noexec,*)
++            true "INFO: noexec detected: yes"
++            return 1
++            ;;
++      esac
++   fi
++   true "INFO: noexec detected: no"
+    return 0
+ }
+ 
+diff --git a/usr/libexec/tb-starter/remount-exec b/usr/libexec/tb-starter/remount-exec
+index 9cf2e96..96bda62 100755
+--- a/usr/libexec/tb-starter/remount-exec
++++ b/usr/libexec/tb-starter/remount-exec
+@@ -3,10 +3,6 @@
+ ## Copyright (C) 2019 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+ ## See the file COPYING for copying conditions.
+ 
+-## test:
+-## sudo tb_home_folder=/home/user/.tb bash -x /usr/libexec/tb-starter/remount-exec
+-
+-#set -x
+ set -o errexit
+ set -o nounset
+ set -o pipefail
+@@ -19,46 +15,211 @@ if [ "$(id -u)" != "0" ]; then
+    exit 112
+ fi
+ 
+-## Old code, used with sudo
+-
+-## example tb_home_folder:
+-## /home/user/.tb
+-
+-#if [ "$tb_home_folder" = "" ]; then
+-#   echo "$0: ERROR tb_home_folder is empty" >&2
+-#   exit 1
+-#fi
+-
+-## Validate tb_home_folder
+-#if [[ "${tb_home_folder}" =~ ^/home ]] \
+-#   || [[ "${tb_home_folder}" =~ ^/var/cache/tb-binary ]]; then
+-#   ## Check if already correct mount options.
+-#   if mount | grep "$tb_home_folder" | grep -q noexec ; then
+-#      ## noexec mount option found. Therefore remount.
+-#      mount --bind -o nosuid,nodev "$tb_home_folder" "$tb_home_folder"
+-#   fi
+-#fi
+-
+-## results in:
+-# mount | grep /home/user/.tb
+-# /dev/xvdb on /home/user/.tb type ext4 (rw,nosuid,nodev,relatime,discard)
+-# /dev/xvdb on /rw/home/user/.tb type ext4 (rw,nosuid,nodev,relatime,discard)
+-
+-## New code, used with privleap
+-##
+-## NOTE: Re-detecting and hardcoding tb_home_folder because tb-starter cannot
+-## communicate with remount-exec when running through privleap. This is not
+-## expected to be a problem for now.
+-
+-tb_home_folder_list=( '/home/user/.tb' )
+-if [ -f '/run/qubes/this-is-templatevm' ]; then
+-   tb_home_folder_list+=( '/var/cache/tb-binary/.tb' )
+-fi
++## -I: isolated mode. Without it Python puts the caller's current directory
++## first on its module search path, and this helper can be started through
++## sudo from any directory.
++python3 -I -Bu - << 'PY'
++import ctypes
++import ctypes.util
++import errno
++import os
++import pwd
++import sys
++from pathlib import Path
++
++AT_EMPTY_PATH = 0x1000
++OPEN_TREE_CLONE = 1
++OPEN_TREE_CLOEXEC = os.O_CLOEXEC
++MOVE_MOUNT_F_EMPTY_PATH = 0x00000004
++MOVE_MOUNT_T_EMPTY_PATH = 0x00000040
++MOUNT_ATTR_NOSUID = 0x00000002
++MOUNT_ATTR_NODEV = 0x00000004
++MOUNT_ATTR_NOEXEC = 0x00000008
++
++
++class MountAttr(ctypes.Structure):
++    _fields_ = [
++        ("attr_set", ctypes.c_uint64),
++        ("attr_clr", ctypes.c_uint64),
++        ("propagation", ctypes.c_uint64),
++        ("userns_fd", ctypes.c_uint64),
++    ]
++
++
++libc_name = ctypes.util.find_library("c") or "libc.so.6"
++libc = ctypes.CDLL(libc_name, use_errno=True)
++libc.open_tree.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
++libc.open_tree.restype = ctypes.c_int
++libc.mount_setattr.argtypes = [
++    ctypes.c_int,
++    ctypes.c_char_p,
++    ctypes.c_uint,
++    ctypes.POINTER(MountAttr),
++    ctypes.c_size_t,
++]
++libc.mount_setattr.restype = ctypes.c_int
++libc.move_mount.argtypes = [
++    ctypes.c_int,
++    ctypes.c_char_p,
++    ctypes.c_int,
++    ctypes.c_char_p,
++    ctypes.c_uint,
++]
++libc.move_mount.restype = ctypes.c_int
++
++
++def open_target_fds(
++    path_str: str, allowed_uids: set[int]
++) -> tuple[int, int] | None:
++    parts = [p for p in path_str.split("/") if p]
++    if not parts:
++        return None
++    cur_fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
++    parent_fd = -1
++    try:
++        for idx, part in enumerate(parts):
++            try:
++                next_fd = os.open(
++                    part,
++                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
++                    dir_fd=cur_fd,
++                )
++            except FileNotFoundError:
++                os.close(cur_fd)
++                cur_fd = -1
++                return None
++            except OSError as exc:
++                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
++                    os.close(cur_fd)
++                    cur_fd = -1
++                    print(
++                        f"remount-exec: ERROR: refusing symlink or non-directory component '{part}' in '{path_str}'!",
++                        file=sys.stderr,
++                    )
++                    sys.exit(1)
++                raise
++            st = os.fstat(next_fd)
++            expected = {0} if idx < 1 else allowed_uids
++            if st.st_uid not in expected:
++                os.close(next_fd)
++                os.close(cur_fd)
++                cur_fd = -1
++                print(
++                    f"remount-exec: ERROR: unexpected owner UID {st.st_uid} on '{path_str}' component '{part}'!",
++                    file=sys.stderr,
++                )
++                sys.exit(1)
++            if idx == len(parts) - 1:
++                parent_fd = cur_fd
++                cur_fd = next_fd
++            else:
++                os.close(cur_fd)
++                cur_fd = next_fd
++        return (parent_fd, cur_fd)
++    except BaseException:
++        if parent_fd >= 0:
++            try:
++                os.close(parent_fd)
++            except OSError:
++                pass
++        if cur_fd >= 0:
++            try:
++                os.close(cur_fd)
++            except OSError:
++                pass
++        raise
++
++
++def get_mnt_id(fd: int) -> int:
++    with open(f"/proc/self/fdinfo/{fd}", "r", encoding="utf-8") as fdi:
++        for line in fdi:
++            if line.startswith("mnt_id:"):
++                return int(line.split()[1])
++    raise RuntimeError(f"mnt_id missing in /proc/self/fdinfo/{fd}")
++
++
++def remount_fd_exec(parent_fd: int, dir_fd: int) -> None:
++    ## Operate strictly on pinned open file descriptors via AT_EMPTY_PATH so
++    ## util-linux libmount never canonicalizes /proc/self/fd/<fd> back to a
++    ## user-modifiable pathname under /home/user (eliminating TOCTOU), and
++    ## clear ONLY MOUNT_ATTR_NOEXEC without clearing MOUNT_ATTR_RDONLY.
++    attr = MountAttr(
++        attr_set=MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV,
++        attr_clr=MOUNT_ATTR_NOEXEC,
++        propagation=0,
++        userns_fd=0,
++    )
++    if get_mnt_id(dir_fd) != get_mnt_id(parent_fd):
++        if (
++            libc.mount_setattr(
++                dir_fd,
++                b"",
++                AT_EMPTY_PATH,
++                ctypes.byref(attr),
++                ctypes.sizeof(attr),
++            )
++            != 0
++        ):
++            err = ctypes.get_errno()
++            raise OSError(err, os.strerror(err))
++        return
++
++    tree_fd = libc.open_tree(
++        dir_fd, b"", AT_EMPTY_PATH | OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC
++    )
++    if tree_fd < 0:
++        err = ctypes.get_errno()
++        raise OSError(err, os.strerror(err))
++    try:
++        if (
++            libc.mount_setattr(
++                tree_fd,
++                b"",
++                AT_EMPTY_PATH,
++                ctypes.byref(attr),
++                ctypes.sizeof(attr),
++            )
++            != 0
++        ):
++            err = ctypes.get_errno()
++            raise OSError(err, os.strerror(err))
++        if (
++            libc.move_mount(
++                tree_fd,
++                b"",
++                dir_fd,
++                b"",
++                MOVE_MOUNT_F_EMPTY_PATH | MOVE_MOUNT_T_EMPTY_PATH,
++            )
++            != 0
++        ):
++            err = ctypes.get_errno()
++            raise OSError(err, os.strerror(err))
++    finally:
++        os.close(tree_fd)
++
++
++targets: list[tuple[str, set[int]]] = []
++try:
++    user_uid = pwd.getpwnam("user").pw_uid
++    targets.append(("/home/user/.tb", {0, user_uid}))
++except KeyError:
++    pass
++
++if Path("/run/qubes/this-is-templatevm").is_file():
++    targets.append(("/var/cache/tb-binary/.tb", {0}))
+ 
+-for tb_home_folder in "${tb_home_folder_list[@]}"; do
+-   ## Check if already correct mount options.
+-   if mount | grep "${tb_home_folder}" | grep noexec >/dev/null ; then
+-      ## noexec mount option found. Therefore remount.
+-      mount --bind -o nosuid,nodev "${tb_home_folder}" "${tb_home_folder}"
+-   fi
+-done
++for target_path, allowed_uids in targets:
++    fds = open_target_fds(target_path, allowed_uids)
++    if fds is None:
++        continue
++    parent_fd, dir_fd = fds
++    try:
++        vfs = os.statvfs(dir_fd)
++        if (vfs.f_flag & os.ST_NOEXEC) == 0:
++            continue
++        remount_fd_exec(parent_fd, dir_fd)
++    finally:
++        os.close(dir_fd)
++        os.close(parent_fd)
++PY
+-- 
+2.43.0
+

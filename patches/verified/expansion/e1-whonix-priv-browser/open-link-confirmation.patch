@@ -1,0 +1,89 @@
+From 0c1802db8e457f5f56ee0792a5d574a7d679104b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 03:38:44 +0000
+Subject: [PATCH] open-link-confirmation: fix newline confirmation skip and
+ HTMLParser truncation
+
+When 128 or more leading newlines preceded a target URL, sanitize-string's
+128-character preview became empty after command substitution, causing
+open-link-confirmation to treat the invocation as a zero-argument launch and
+skip the confirmation dialog on Kicksecure (while 128+ leading spaces or tabs
+left the displayed address blank). In addition, an unclosed '<tag' or '<!--'
+caused sanitize-string's HTMLParser to drop everything after '<' from the
+displayed preview while forwarding the full argument list to the browser.
+
+Track whether any non-empty argument was supplied via has_nonempty_arg, trim
+leading whitespace from the display copy, replace '<' and '>' with '_' before
+calling sanitize-string so trailing URLs or arguments remain visible, and show
+a placeholder when an argument contains only non-printable characters.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../open-link-confirmation                    | 30 +++++++++++++++----
+ 1 file changed, 25 insertions(+), 5 deletions(-)
+
+diff --git a/usr/libexec/open-link-confirmation/open-link-confirmation b/usr/libexec/open-link-confirmation/open-link-confirmation
+index f7fb3b0..a884e2d 100755
+--- a/usr/libexec/open-link-confirmation/open-link-confirmation
++++ b/usr/libexec/open-link-confirmation/open-link-confirmation
+@@ -28,6 +28,7 @@ default_if_empty EDITOR ""
+ default_if_empty OPEN_LINK_CONFIRMATION_COUNTER ""
+ default_if_empty OPEN_LINK_CONFIRMATION_MAXIMUM ""
+ default_if_empty extra_long_link ""
++default_if_empty has_nonempty_arg "0"
+ default_if_empty in_sysmaint_mode ""
+ default_if_empty input_object_original ""
+ default_if_empty input_object_stripped_and_trimmed ""
+@@ -137,6 +138,15 @@ preparation() {
+    ## Used by tb-starter.
+    export OPEN_LINK_CONFIRMATION="true"
+ 
++   has_nonempty_arg="0"
++   local arg_item
++   for arg_item in "$@"; do
++      if [ -n "${arg_item}" ]; then
++         has_nonempty_arg="1"
++         break
++      fi
++   done
++
+    if [ "$#" = "0" ]; then
+       ## Zero arguments.
+       is_file="0"
+@@ -146,10 +156,20 @@ preparation() {
+ 
+    trim="128"
+ 
+-   input_object_string_length="${#input_object_original}"
+-
+-   ## Trim input_object_original to 128 characters and sanitize.
+-   input_object_stripped_and_trimmed="$(/usr/bin/sanitize-string -- "${trim}" "${input_object_original}")"
++   local input_object_for_display
++   input_object_for_display="${input_object_original#"${input_object_original%%[![:space:]]*}"}"
++   ## Neutralize '<' and '>' before sanitize-string runs HTMLParser so an
++   ## unclosed '<tag' or '<!--' after a benign prefix cannot strip trailing
++   ## URLs or arguments from the confirmation dialog.
++   input_object_for_display="${input_object_for_display//[<>]/_}"
++   input_object_string_length="${#input_object_for_display}"
++
++   ## Trim input_object_for_display to 128 characters and sanitize.
++   input_object_stripped_and_trimmed="$(/usr/bin/sanitize-string -- "${trim}" "${input_object_for_display}")"
++   if [ "${has_nonempty_arg}" = "1" ] \
++      && [ -z "${input_object_stripped_and_trimmed//[[:space:]]/}" ]; then
++      input_object_stripped_and_trimmed="[non-printable or markup-stripped argument (${#input_object_original} chars)]"
++   fi
+ 
+    if [ "${input_object_string_length}" -gt "${trim}" ]; then
+       extra_long_link="<p><b>Note</b>: The address is too long, so only the first <u>${trim}</u> characters are shown.</p>"
+@@ -379,7 +399,7 @@ workstation() {
+       careful_text="<p>Be careful if <b>${open_in_tool_bin_name}</b> is already running as your activities might get linked.</p>"
+    fi
+ 
+-   if [ "${input_object_stripped_and_trimmed}" = "" ] || [ "${input_object_stripped_and_trimmed}" = " " ]; then
++   if [ "${has_nonempty_arg}" = "0" ]; then
+       if test -e /usr/share/kicksecure/marker ; then
+          skip_open_link_confirmation="1"
+          return 0
+-- 
+2.43.0
+
