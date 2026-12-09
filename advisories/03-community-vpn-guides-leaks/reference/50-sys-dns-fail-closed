@@ -1,0 +1,64 @@
+#!/bin/sh
+# Fail-closed DNS redirect for a user-created sys-dns qube on Qubes OS R4.3 (nftables only, no iptables).
+# Install in the sys-dns qube (or its disposable template) as /rw/config/qubes-firewall.d/50-sys-dns-fail-closed,
+# make it executable, then RESTART THE QUBE. qubes-firewall runs it at start (before forwarding is enabled) and
+# on every restart. (Not run in qubes that use the 'custom-persist' service: put it in /etc/qubes/qubes-firewall.d
+# of the template instead.)
+# Requires a local encrypting resolver listening on 127.0.0.1:53 (e.g. dnscrypt-proxy listen_addresses=['127.0.0.1:53']).
+# Effect: every DNS query (UDP/TCP 53, any destination, IPv4) from downstream qubes is answered by the local resolver.
+# If the resolver stops, queries fail; they are never forwarded upstream in cleartext. Forwarded port-53 traffic
+# (IPv4 and IPv6) is dropped. The table is separate from Qubes's 'ip qubes dnat-dns' chain, so Qubes rewriting
+# that chain (uplink re-attach, DNS change, qubes-firewall reload) does not undo it.
+set -e
+sysctl -qw net.ipv4.conf.all.route_localnet=1
+nft -f - <<'EOF'
+add table inet sysdns-failclosed
+delete table inet sysdns-failclosed
+table inet sysdns-failclosed {
+    chain redirect_dns {
+        type nat hook prerouting priority dstnat - 10; policy accept;
+        iifgroup 2 meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 counter dnat ip to 127.0.0.1:53
+    }
+    chain drop_forwarded_dns {
+        type filter hook forward priority filter - 10; policy accept;
+        meta l4proto { tcp, udp } th dport 53 counter drop
+    }
+}
+EOF
+# Qubes's own 'ip qubes input' chain rejects downstream packets unless 'custom-input' (reserved for users) accepts them.
+if ! nft list chain ip qubes custom-input | grep -q 'sysdns-failclosed'; then
+    nft add rule ip qubes custom-input iifgroup 2 ip daddr 127.0.0.1 meta l4proto '{ tcp, udp }' th dport 53 accept comment '"sysdns-failclosed"'
+fi
+# DNS connections that already existed when the rules above were loaded (same UDP socket, open TCP connection) keep
+# their old NAT decision, and Qubes's fast path (flowtable in 'inet qubes-nat-accel') lets them skip the forward
+# hook, so they would keep leaving in cleartext. Evict only forwarded port-53 flows whose original source and reply
+# source are both non-local, preserving existing TCP/UDP port-53 connections already answered by this qube's local
+# resolver (DNATed to 127.0.0.1 or connected directly to a local IP) and this qube's own OUTPUT traffic.
+if command -v conntrack >/dev/null 2>&1; then
+    local_ips=$(ip -o addr show 2>/dev/null | awk '{sub(/\/.*/, "", $4); print $4}')
+    for fam in ipv4 ipv6; do
+        for proto in udp tcp; do
+            conntrack -L -f "$fam" -p "$proto" --dport 53 2>/dev/null | awk -v locs="$local_ips" '
+                BEGIN {
+                    n = split(locs, a, /[[:space:]]+/)
+                    for (i = 1; i <= n; i++) if (a[i] != "") loc[a[i]] = 1
+                    loc["127.0.0.1"] = 1; loc["::1"] = 1
+                }
+                {
+                    os = ""; rs = ""
+                    for (i = 1; i <= NF; i++) {
+                        if ($i ~ /^src=/) {
+                            v = substr($i, 5)
+                            if (os == "") os = v; else if (rs == "") rs = v
+                        }
+                    }
+                    if (os != "" && rs != "" && !(os in loc) && !(rs in loc) && os !~ /^127\./ && rs !~ /^127\./) {
+                        key = os " " rs
+                        if (!(key in seen)) { seen[key] = 1; print os, rs }
+                    }
+                }' | while read -r osrc rsrc; do
+                conntrack -D -p "$proto" -s "$osrc" -r "$rsrc" --dport 53 >/dev/null 2>&1 || true
+            done
+        done
+    done
+fi

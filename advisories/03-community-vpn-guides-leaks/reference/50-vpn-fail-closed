@@ -1,0 +1,85 @@
+#!/bin/sh
+# Fail-closed kill switch for a user-created VPN qube on Qubes OS R4.3 (nftables only, no iptables).
+# Install in the VPN qube as /rw/config/qubes-firewall.d/50-vpn-fail-closed, make it executable, then RESTART THE
+# QUBE. qubes-firewall runs it at start (before forwarding is enabled) and on every restart. (Not run in qubes that
+# use the 'custom-persist' service: put it in /etc/qubes/qubes-firewall.d of the template instead.)
+# Set VPN_IF to the tunnel interface name or a prefix with '*' (wg0, wg0-mullvad, tun0, proton0, "wg*", "tun*").
+# Set VPN_DNS to the DNS server inside the tunnel (e.g. 10.64.0.1 for Mullvad), or leave empty to keep Qubes DNS
+# handling (DNS then only works while the tunnel carries it, and is dropped when the tunnel is down).
+# Effect: downstream qubes can only send through the tunnel interface, for IPv4 and IPv6, whatever the routing
+# table says; nothing from the uplink reaches downstream qubes. Qubes rewriting 'ip qubes dnat-dns' or the
+# default route (uplink re-attach) does not undo it.
+# Pair it with the dom0 layer:  qvm-firewall <vpn-qube> reset; qvm-firewall <vpn-qube> add accept dst4=<server>/32 proto=udp dstports=<port>;
+#                               qvm-firewall <vpn-qube> del --rule-no 0   # leaves only the server rule + implicit drop, no dns/icmp line
+#                               ('reset' allows everything for a moment: run these with the VPN qube shut down)
+VPN_IF=${VPN_IF:-wg0}
+VPN_DNS=${VPN_DNS:-}
+set -e
+# Stage 1: block ALL forwarding to and from downstream qubes. This part contains no user setting, so a typo in
+# VPN_IF / VPN_DNS cannot stop it from loading. If stage 2 fails, this block stays: no network, but no leak.
+nft -f - <<'EOF'
+add table inet vpn-failclosed-guard
+delete table inet vpn-failclosed-guard
+table inet vpn-failclosed-guard {
+    chain block_all {
+        type filter hook forward priority filter - 20; policy accept;
+        iifgroup 2 counter drop
+        oifgroup 2 counter drop
+    }
+}
+EOF
+# Stage 2: the real rules. The stage-1 block is removed in the same transaction, so only if they load.
+rc=0
+nft -f - <<EOF || rc=$?
+add table inet vpn-failclosed
+delete table inet vpn-failclosed
+table inet vpn-failclosed {
+    chain tunnel_only {
+        type filter hook forward priority filter - 10; policy accept;
+        iifgroup 2 oifname != "$VPN_IF" counter drop
+        oifgroup 2 iifname != "$VPN_IF" counter drop
+    }
+    chain dns_to_vpn {
+        type nat hook prerouting priority dstnat - 10; policy accept;
+    }
+}
+delete table inet vpn-failclosed-guard
+EOF
+if [ "$rc" = 0 ] && [ -n "$VPN_DNS" ]; then
+    nft add rule inet vpn-failclosed dns_to_vpn iifgroup 2 meta nfproto ipv4 meta l4proto '{ tcp, udp }' th dport 53 counter dnat ip to "$VPN_DNS" || rc=$?
+fi
+# Connections that already existed when the rules above were loaded can sit on Qubes's fast path (flowtable in
+# 'inet qubes-nat-accel'), which skips the forward hook: the drop rules would never see them and they would keep
+# leaving through the uplink. Evict all forwarded client-qube flows (where neither original source nor reply source
+# is a local IP of this VPN qube), while preserving this VPN qube's own local OUTPUT/INPUT connections (such as the
+# VPN client's own UDP/TCP tunnel session to its upstream VPN server).
+if command -v conntrack >/dev/null 2>&1; then
+    local_ips=$(ip -o addr show 2>/dev/null | awk '{sub(/\/.*/, "", $4); print $4}')
+    for fam in ipv4 ipv6; do
+        conntrack -L -f "$fam" 2>/dev/null | awk -v locs="$local_ips" '
+            BEGIN {
+                n = split(locs, a, /[[:space:]]+/)
+                for (i = 1; i <= n; i++) if (a[i] != "") loc[a[i]] = 1
+                loc["127.0.0.1"] = 1; loc["::1"] = 1
+            }
+            {
+                os = ""; rs = ""
+                for (i = 1; i <= NF; i++) {
+                    if ($i ~ /^src=/) {
+                        v = substr($i, 5)
+                        if (os == "") os = v; else if (rs == "") rs = v
+                    }
+                }
+                if (os != "" && rs != "" && !(os in loc) && !(rs in loc) && os !~ /^127\./ && rs !~ /^127\./) {
+                    key = os " " rs
+                    if (!(key in seen)) { seen[key] = 1; print os, rs }
+                }
+            }' | while read -r osrc rsrc; do
+            conntrack -D -s "$osrc" -r "$rsrc" >/dev/null 2>&1 || true
+        done
+    done
+fi
+if [ "$rc" != 0 ]; then
+    echo "50-vpn-fail-closed: rules for VPN_IF='$VPN_IF' VPN_DNS='$VPN_DNS' did not load completely (exit $rc); check both values" >&2
+    exit "$rc"
+fi

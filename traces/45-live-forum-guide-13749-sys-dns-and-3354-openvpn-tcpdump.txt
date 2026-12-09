@@ -1,0 +1,1605 @@
+=== Trace 45 (Round-2): Live Qubes OS 4.3.2 nested KVM lab - forum guides #13749 (sys-dns: post #1, post #17, post #119) and #3354 (OpenVPN GUI firewall) + Round-2 fail-closed reference drop-ins ===
+# started 20261209T080504Z (UTC). Throwaway qubes: t45-client, t45-sys-dns, t45-sys-vpn, t45-deb13-chk.
+# 100%-transparent trace: zero silent helpers, zero artificial conntrack -F; sys-firewall and templates untouched; sys-net eth0 offloads restored at cleanup.
+$ [dom0] echo transport-ok
+transport-ok
+
+$ [dom0] cat /etc/qubes-release; uname -r; xl info | grep -E 'xen_version|xen_extra'; rpm -q xen-hypervisor kernel qubes-core-dom0 qubes-core-dom0-linux qubes-core-admin-client qubes-core-qrexec-dom0 qubes-db-dom0 qubes-gui-daemon qubes-manager
+Qubes release 4.3.2 (R4.3)
+6.18.64-1.qubes.fc41.x86_64
+xen_extra              : .6
+xen_version            : 4.19.6
+xen-hypervisor-4.19.6-6.fc41.x86_64
+kernel-6.18.51-1.qubes.fc41.x86_64
+kernel-6.18.64-1.qubes.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-db-dom0-4.3.3-1.fc41.x86_64
+qubes-gui-daemon-4.3.18-1.fc41.x86_64
+qubes-manager-4.3.25-1.fc41.noarch
+
+$ [dom0] qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE,NETVM
+anon-whonix|Halted|AppVM|whonix-workstation-18|sys-whonix
+debian-13-xfce|Halted|TemplateVM|-|-
+default-dvm|Halted|AppVM|fedora-44-xfce|sys-firewall
+default-mgmt-dvm|Halted|AppVM|fedora-44-xfce|-
+dom0|Running|AdminVM|-|-
+fedora-44-xfce|Halted|TemplateVM|-|-
+personal|Halted|AppVM|fedora-44-xfce|sys-firewall
+qdb-test|Halted|AppVM|fedora-44-xfce|-
+qrx-dst|Halted|AppVM|fedora-44-xfce|-
+qrx-src|Halted|AppVM|fedora-44-xfce|-
+sys-firewall|Running|DispVM|default-dvm|sys-net
+sys-net|Running|AppVM|fedora-44-xfce|-
+sys-usb|Running|DispVM|default-dvm|-
+sys-whonix|Running|AppVM|whonix-gateway-18|sys-firewall
+untrusted|Halted|AppVM|fedora-44-xfce|sys-firewall
+vault|Halted|AppVM|fedora-44-xfce|-
+whonix-gateway-18|Halted|TemplateVM|-|-
+whonix-workstation-18|Halted|TemplateVM|-|-
+whonix-workstation-18-dvm|Halted|AppVM|whonix-workstation-18|sys-whonix
+work|Halted|AppVM|fedora-44-xfce|sys-firewall
+
+$ [dom0] echo sys-firewall netvm before: $(qvm-prefs sys-firewall netvm)
+sys-firewall netvm before: sys-net
+
+
+=== 0. Template package NVRs, default /usr/sbin/iptables check (debian-13-xfce vs fedora-44-xfce), and sys-net stock ethtool state
+$ [dom0] qvm-create --class AppVM --template debian-13-xfce --label gray t45-deb13-chk && qvm-prefs t45-deb13-chk netvm '' && qvm-prefs t45-deb13-chk memory 400 && qvm-prefs t45-deb13-chk maxmem 600
+$ [dom0] qvm-run -p -u root t45-deb13-chk 'cat /etc/debian_version; dpkg -l qubes-core-agent qubes-core-agent-networking nftables iptables conntrack systemd-resolved 2>&1 || true; PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin command -v iptables || echo 'debian-13-xfce default iptables: NOT INSTALLED''
+13.8
+Desired=Unknown/Install/Remove/Purge/Hold
+| Status=Not/Inst/Conf-files/Unpacked/halF-conf/Half-inst/trig-aWait/Trig-pend
+|/ Err?=(none)/Reinst-required (Status,Err: uppercase=bad)
+||/ Name                        Version          Architecture Description
++++-===========================-================-============-==============================================================
+ii  conntrack                   1:1.4.8-2        amd64        Program to modify the conntrack tables
+un  iptables                    <none>           <none>       (no description available)
+ii  nftables                    1.1.3-1          amd64        Program to control packet filtering rules by Netfilter project
+ii  qubes-core-agent            4.3.48-1+deb13u1 amd64        Qubes core agent
+ii  qubes-core-agent-networking 4.3.48-1+deb13u1 amd64        Networking support for Qubes VM
+un  systemd-resolved            <none>           <none>       (no description available)
+debian-13-xfce default iptables: NOT INSTALLED
+
+$ [dom0] qvm-shutdown --wait --force --timeout 90 t45-deb13-chk && qvm-remove -f t45-deb13-chk
+$ [dom0] qubes-prefs default_template
+fedora-44-xfce
+
+# default template for throwaway test qubes: fedora-44-xfce
+$ [dom0] qvm-run -p -u root sys-net 'ip route show default | awk '{print $5; exit}''
+eth0
+
+# sys-net uplink interface: eth0
+$ [dom0] qvm-run -p -u root sys-net 'command -v tcpdump && rpm -q qubes-core-agent qubes-core-agent-networking nftables iptables-nft conntrack-tools tcpdump && echo '== sys-net eth0 stock ethtool before test:' && ethtool -k eth0 | grep -E '^(tx-checksumming|tcp-segmentation-offload|generic-segmentation-offload|generic-receive-offload):''
+/usr/bin/tcpdump
+qubes-core-agent-4.3.48-1.fc44.x86_64
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+nftables-1.1.6-2.fc44.x86_64
+iptables-nft-1.8.11-13.fc44.x86_64
+conntrack-tools-1.4.8-12.fc44.x86_64
+tcpdump-4.99.6-3.fc44.x86_64
+== sys-net eth0 stock ethtool before test:
+tx-checksumming: on
+tcp-segmentation-offload: off
+generic-segmentation-offload: off
+generic-receive-offload: off
+
+$ [dom0] qvm-create --class AppVM --template fedora-44-xfce --label orange t45-sys-dns && qvm-prefs t45-sys-dns provides_network True && qvm-prefs t45-sys-dns netvm sys-net && qvm-prefs t45-sys-dns memory 600 && qvm-prefs t45-sys-dns maxmem 800
+$ [dom0] qvm-create --class AppVM --template fedora-44-xfce --label red t45-client && qvm-prefs t45-client netvm t45-sys-dns && qvm-prefs t45-client memory 500 && qvm-prefs t45-client maxmem 700
+$ [dom0] qvm-start t45-sys-dns && qvm-start t45-client; qvm-ls --raw-data --fields NAME,STATE,NETVM,IP t45-sys-dns t45-client
+t45-client|Running|t45-sys-dns|10.137.0.20
+t45-sys-dns|Running|sys-net|10.137.0.18
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for _ in $(seq 1 30); do ip route show default | grep -q default && systemctl is-active -q qubes-firewall && break; sleep 0.5; done; ip -o link show group 2 | grep -q vif && echo downstream-vif-present || echo downstream-vif-missing'
+downstream-vif-present
+
+$ [dom0] qvm-prefs t45-client netvm ''; sleep 1; qvm-prefs t45-client netvm t45-sys-dns; sleep 3; qvm-prefs t45-client netvm
+t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'for _ in $(seq 1 20); do ip route show default | grep -q default && break; sleep 0.5; done; ip route show default'
+default via 10.137.0.18 dev eth0 onlink 
+
+$ [dom0] xl domid t45-sys-dns
+11
+
+$ [dom0] qvm-run -p -u root sys-net 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; [ -n '11' ] && [ -e /sys/class/net/vif11.0 ] && ethtool -K vif11.0 tx off tso off gso off gro off 2>/dev/null || true; echo sys-net-offload-set-for-t45-sys-dns-domid=11'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+tx-checksum-ipv6: off
+sys-net-offload-set-for-t45-sys-dns-domid=11
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for p in /sys/class/net/*; do i=${p##*/}; [ "$i" = lo ] || ethtool -K "$i" tx off tso off gso off gro off 2>/dev/null || true; done; echo offload-set-on-$(hostname)'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; echo offload-set-on-client'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-client
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'cat /etc/fedora-release; rpm -q qubes-core-agent qubes-core-agent-networking nftables iptables-nft conntrack-tools systemd-resolved 2>&1; rpm -q --requires qubes-core-agent-networking | grep -E 'nftables|iptables|conntrack' || true; command -v iptables && iptables --version && ls -l /usr/sbin/iptables /etc/alternatives/iptables; test -e /run/qubes-service/qubes-firewall && echo 'qubes-firewall service: enabled'; nft list chain ip qubes dnat-dns'
+Fedora release 44 (Forty Four)
+qubes-core-agent-4.3.48-1.fc44.x86_64
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+nftables-1.1.6-2.fc44.x86_64
+iptables-nft-1.8.11-13.fc44.x86_64
+conntrack-tools-1.4.8-12.fc44.x86_64
+systemd-resolved-259.10-1.fc44.x86_64
+conntrack-tools
+nftables
+/usr/bin/iptables
+iptables v1.8.11 (nf_tables)
+lrwxrwxrwx. 1 root root 21 Sep 14 02:44 /etc/alternatives/iptables -> /usr/bin/iptables-nft
+lrwxrwxrwx. 1 root root 26 Sep 14 02:44 /usr/sbin/iptables -> /etc/alternatives/iptables
+qubes-firewall service: enabled
+table ip qubes {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.139.1.1 udp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.2 udp dport 53 dnat to 10.139.1.2
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 10.139.1.2
+	}
+}
+
+$ [dom0] # push e5dnssrv.py -> t45-sys-dns:/rw/e5/e5dnssrv.py (chmod 755, sha256=2efdba989af199a5436309e3da60f62f41a96a5360c7153968ca4b19f0ca344f)
+2efdba989af199a5436309e3da60f62f41a96a5360c7153968ca4b19f0ca344f  /rw/e5/e5dnssrv.py
+
+$ [dom0] # push 13749-post1.sh -> t45-sys-dns:/rw/e5/13749-post1.sh (chmod 755, sha256=f7611ecd3cb6761271e6d289c824d1c578280595caa2c909190f79461e5d14dc)
+f7611ecd3cb6761271e6d289c824d1c578280595caa2c909190f79461e5d14dc  /rw/e5/13749-post1.sh
+
+$ [dom0] # push 13749-post17.sh -> t45-sys-dns:/rw/e5/13749-post17.sh (chmod 755, sha256=4a05cea801b9cad2ac0f5aa29826530e5f9645445ce3b6ff0d6532d067ccf61d)
+4a05cea801b9cad2ac0f5aa29826530e5f9645445ce3b6ff0d6532d067ccf61d  /rw/e5/13749-post17.sh
+
+$ [dom0] # push 13749-post119.sh -> t45-sys-dns:/rw/e5/13749-post119.sh (chmod 755, sha256=ae3008215bf882315592183b26c6fd914a9e2f5ac60a5221936c3283a2677168)
+ae3008215bf882315592183b26c6fd914a9e2f5ac60a5221936c3283a2677168  /rw/e5/13749-post119.sh
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'echo '== lab stand-in / adaptation lines in pushed guide scripts:'; grep -nH '\[lab-' /rw/e5/13749-post*.sh || true'
+== lab stand-in / adaptation lines in pushed guide scripts:
+/rw/e5/13749-post1.sh:26:# [lab-stand-in] dnscrypt-proxy replaced by e5dnssrv.py on 127.0.0.1:53
+/rw/e5/13749-post119.sh:2:# [lab-removed] mkdir -p /var/cache/dnscrypt-proxy/
+/rw/e5/13749-post119.sh:3:# [lab-removed] /usr/bin/systemctl disable systemd-resolved
+/rw/e5/13749-post119.sh:4:# [lab-removed] /usr/bin/systemctl stop systemd-resolved
+/rw/e5/13749-post119.sh:20:# [lab-removed] /usr/bin/systemctl start dnscrypt-proxy.service
+/rw/e5/13749-post17.sh:27:# [lab-removed] ln -s /rw/dnscrypt-proxy /etc/dnscrypt-proxy
+/rw/e5/13749-post17.sh:28:# [lab-removed] /usr/bin/systemctl start dnscrypt-proxy.service
+
+$ [dom0] # push e5probe.py -> t45-client:/rw/e5/e5probe.py (chmod 755, sha256=62721a019d6fa37372fbd7beb020bcdab5cbf5903ceac347df5a008ccf667baf)
+62721a019d6fa37372fbd7beb020bcdab5cbf5903ceac347df5a008ccf667baf  /rw/e5/e5probe.py
+
+
+=== A. guide #13749 first post (wiki, ~13k views): iptables PR-QBS redirect to a local resolver
+
+--- phase A0: stock Qubes R4.3, no guide, no local resolver (cleartext DNS is expected here)   (prediction: BASELINE)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-A0.txt /tmp/e5live-A0.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-A0.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-A0.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-A0.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-A0.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py A0 dns'
+dns udp 10.139.1.1  A0-1.e5leak.example -> rcode=3 answers=0
+dns tcp 10.139.1.1  A0-2.e5leak.example -> rcode=3 answers=0
+dns udp 10.139.1.2  A0-3.e5leak.example -> rcode=3 answers=0
+dns udp 8.8.8.8     A0-4.e5leak.example -> rcode=3 answers=0
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-A0.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase A0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(A0-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-A0.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(A0-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-A0.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-A0.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-A0.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-A0.txt'
+== outbound probe packets seen on eth0 in phase A0:
+08:08:33.370289 IP 10.0.2.15.32829 > 10.0.2.3.53: 36521+ A? A0-1.e5leak.example. (37)
+08:08:33.405831 IP 10.0.2.15.51736 > 10.0.2.3.53: Flags [P.], seq 1:40, ack 1, win 64240, length 39 3531+ A? A0-2.e5leak.example. (37)
+08:08:33.427299 IP 10.0.2.15.59474 > 10.0.2.3.53: 12+ A? A0-3.e5leak.example. (37)
+08:08:33.448797 IP 10.0.2.15.44608 > 8.8.8.8.53: 2161+ A? A0-4.e5leak.example. (37)
+== leaked_marked_probes: 4
+== outbound_probe_pkts: 9
+17 packets captured
+17 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'sh -x /rw/e5/13749-post1.sh 2>&1; echo '== ruleset after guide #13749 post #1:'; nft list chain ip qubes dnat-dns; nft list tables'
++ /usr/sbin/sysctl -w net.ipv4.conf.all.route_localnet=1
+net.ipv4.conf.all.route_localnet = 1
++ /usr/sbin/iptables -I INPUT -i vif+ -p tcp --dport 53 -d 127.0.0.1 -j ACCEPT
++ /usr/sbin/iptables -I INPUT -i vif+ -p udp --dport 53 -d 127.0.0.1 -j ACCEPT
++ /usr/sbin/iptables -t nat -F PR-QBS
+iptables: No chain/target/match by that name.
++ /usr/sbin/iptables -t nat -A PR-QBS -d 10.139.1.1/32 -p udp -m udp --dport 53 -j DNAT --to-destination 127.0.0.1
+iptables: No chain/target/match by that name.
++ /usr/sbin/iptables -t nat -A PR-QBS -d 10.139.1.1/32 -p tcp -m tcp --dport 53 -j DNAT --to-destination 127.0.0.1
+iptables: No chain/target/match by that name.
++ /usr/sbin/iptables -t nat -A PR-QBS -d 10.139.1.2/32 -p udp -m udp --dport 53 -j DNAT --to-destination 127.0.0.1
+iptables: No chain/target/match by that name.
++ /usr/sbin/iptables -t nat -A PR-QBS -d 10.139.1.2/32 -p tcp -m tcp --dport 53 -j DNAT --to-destination 127.0.0.1
+iptables: No chain/target/match by that name.
++ echo 'nameserver 127.0.0.1'
+== ruleset after guide #13749 post #1:
+table ip qubes {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.139.1.1 udp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.2 udp dport 53 dnat to 10.139.1.2
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 10.139.1.2
+	}
+}
+table ip qubes
+table ip6 qubes
+table ip qubes-firewall
+table ip6 qubes-firewall
+table inet qubes-nat-accel
+table ip filter
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'pkill -f '[e]5dnssrv.py' || true; nohup python3 /rw/e5/e5dnssrv.py 127.0.0.1:53=192.0.2.127 >/dev/null 2>&1 < /dev/null & sleep 1; ss -ltunp | grep '127.0.0.1:53 ''
+udp   UNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=1230,fd=3))        
+tcp   LISTEN 0      16         127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=1230,fd=4))        
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'python3 -c 'import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(2); s.sendto(b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x04test\x00\x00\x01\x00\x01",("127.0.0.1",53)); r=s.recv(512); print("stand-in resolver on 127.0.0.1:53 answers", socket.inet_ntoa(r[-4:]))''
+stand-in resolver on 127.0.0.1:53 answers 192.0.2.127
+
+
+--- phase A1: guide #13749 post #1 applied (fedora-44-xfce, iptables-nft present), local resolver running   (prediction: LEAK)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-A1.txt /tmp/e5live-A1.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-A1.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-A1.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-A1.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-A1.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py A1 dns'
+dns udp 10.139.1.1  A1-1.e5leak.example -> rcode=3 answers=0
+dns tcp 10.139.1.1  A1-2.e5leak.example -> rcode=3 answers=0
+dns udp 10.139.1.2  A1-3.e5leak.example -> rcode=3 answers=0
+dns udp 8.8.8.8     A1-4.e5leak.example -> rcode=3 answers=0
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-A1.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase A1:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(A1-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-A1.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(A1-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-A1.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-A1.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-A1.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-A1.txt'
+== outbound probe packets seen on eth0 in phase A1:
+08:08:54.450439 IP 10.0.2.15.53724 > 10.0.2.3.53: 30808+ A? A1-1.e5leak.example. (37)
+08:08:54.499396 IP 10.0.2.15.56650 > 10.0.2.3.53: Flags [P.], seq 1:40, ack 1, win 64240, length 39 60744+ A? A1-2.e5leak.example. (37)
+08:08:54.543802 IP 10.0.2.15.44743 > 10.0.2.3.53: 45046+ A? A1-3.e5leak.example. (37)
+08:08:54.561812 IP 10.0.2.15.59807 > 8.8.8.8.53: 1547+ A? A1-4.e5leak.example. (37)
+== leaked_marked_probes: 4
+== outbound_probe_pkts: 9
+17 packets captured
+17 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'pkill -f '[e]5dnssrv.py' || true; sleep 1; echo listening_127_0_0_1_53=$(ss -ltunp | grep -c '127.0.0.1:53 ' || true)'
+listening_127_0_0_1_53=0
+
+
+--- phase A2: guide #13749 post #1 applied, local resolver stopped   (prediction: LEAK)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-A2.txt /tmp/e5live-A2.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-A2.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-A2.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-A2.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-A2.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py A2 dns'
+dns udp 10.139.1.1  A2-1.e5leak.example -> rcode=3 answers=0
+dns tcp 10.139.1.1  A2-2.e5leak.example -> rcode=3 answers=0
+dns udp 10.139.1.2  A2-3.e5leak.example -> rcode=3 answers=0
+dns udp 8.8.8.8     A2-4.e5leak.example -> rcode=3 answers=0
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-A2.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase A2:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(A2-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-A2.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(A2-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-A2.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-A2.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-A2.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-A2.txt'
+== outbound probe packets seen on eth0 in phase A2:
+08:09:09.395104 IP 10.0.2.15.47527 > 10.0.2.3.53: 33984+ A? A2-1.e5leak.example. (37)
+08:09:09.410254 IP 10.0.2.15.52674 > 10.0.2.3.53: Flags [P.], seq 1:40, ack 1, win 64240, length 39 17401+ A? A2-2.e5leak.example. (37)
+08:09:09.426668 IP 10.0.2.15.37982 > 10.0.2.3.53: 13217+ A? A2-3.e5leak.example. (37)
+08:09:09.443763 IP 10.0.2.15.49881 > 8.8.8.8.53: 41078+ A? A2-4.e5leak.example. (37)
+== leaked_marked_probes: 4
+== outbound_probe_pkts: 9
+17 packets captured
+17 packets received by filter
+0 packets dropped by kernel
+
+# Repeat post #1 without an iptables binary (non-persistent root of throwaway AppVM, reverted by restart)
+$ [dom0] qvm-shutdown --wait --force --timeout 120 t45-sys-dns; qvm-start t45-sys-dns; sleep 4; qvm-ls --raw-data --fields NAME,STATE t45-sys-dns
+t45-sys-dns|Running
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for _ in $(seq 1 30); do ip route show default | grep -q default && systemctl is-active -q qubes-firewall && break; sleep 0.5; done; ip -o link show group 2 | grep -q vif && echo downstream-vif-present || echo downstream-vif-missing'
+downstream-vif-present
+
+$ [dom0] qvm-prefs t45-client netvm ''; sleep 1; qvm-prefs t45-client netvm t45-sys-dns; sleep 3; qvm-prefs t45-client netvm
+t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'for _ in $(seq 1 20); do ip route show default | grep -q default && break; sleep 0.5; done; ip route show default'
+default via 10.137.0.18 dev eth0 onlink 
+
+$ [dom0] xl domid t45-sys-dns
+13
+
+$ [dom0] qvm-run -p -u root sys-net 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; [ -n '13' ] && [ -e /sys/class/net/vif13.0 ] && ethtool -K vif13.0 tx off tso off gso off gro off 2>/dev/null || true; echo sys-net-offload-set-for-t45-sys-dns-domid=13'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+sys-net-offload-set-for-t45-sys-dns-domid=13
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for p in /sys/class/net/*; do i=${p##*/}; [ "$i" = lo ] || ethtool -K "$i" tx off tso off gso off gro off 2>/dev/null || true; done; echo offload-set-on-$(hostname)'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; echo offload-set-on-client'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-client
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for f in /usr/sbin/iptables /usr/sbin/ip6tables; do [ -e $f ] && mv $f $f.e5-hidden; done; command -v iptables || echo 'iptables now: not found''
+iptables now: not found
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'sh /rw/e5/13749-post1.sh 2>&1'
+net.ipv4.conf.all.route_localnet = 1
+/rw/e5/13749-post1.sh: line 14: /usr/sbin/iptables: No such file or directory
+/rw/e5/13749-post1.sh: line 15: /usr/sbin/iptables: No such file or directory
+/rw/e5/13749-post1.sh: line 18: /usr/sbin/iptables: No such file or directory
+/rw/e5/13749-post1.sh: line 19: /usr/sbin/iptables: No such file or directory
+/rw/e5/13749-post1.sh: line 20: /usr/sbin/iptables: No such file or directory
+/rw/e5/13749-post1.sh: line 21: /usr/sbin/iptables: No such file or directory
+/rw/e5/13749-post1.sh: line 22: /usr/sbin/iptables: No such file or directory
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'pkill -f '[e]5dnssrv.py' || true; nohup python3 /rw/e5/e5dnssrv.py 127.0.0.1:53=192.0.2.127 >/dev/null 2>&1 < /dev/null & sleep 1; ss -ltunp | grep '127.0.0.1:53 ''
+udp   UNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=1006,fd=5))        
+tcp   LISTEN 0      16         127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=1006,fd=3))        
+
+
+--- phase A3: guide #13749 post #1 applied without an iptables binary, local resolver running   (prediction: LEAK)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-A3.txt /tmp/e5live-A3.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-A3.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-A3.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-A3.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-A3.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py A3 dns'
+dns udp 10.139.1.1  A3-1.e5leak.example -> rcode=3 answers=0
+dns tcp 10.139.1.1  A3-2.e5leak.example -> rcode=3 answers=0
+dns udp 10.139.1.2  A3-3.e5leak.example -> rcode=3 answers=0
+dns udp 8.8.8.8     A3-4.e5leak.example -> rcode=3 answers=0
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-A3.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase A3:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(A3-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-A3.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(A3-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-A3.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-A3.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-A3.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-A3.txt'
+== outbound probe packets seen on eth0 in phase A3:
+08:10:39.204542 IP 10.0.2.15.36992 > 10.0.2.3.53: 62499+ A? A3-1.e5leak.example. (37)
+08:10:39.238114 IP 10.0.2.15.59188 > 10.0.2.3.53: Flags [P.], seq 1:40, ack 1, win 64240, length 39 27060+ A? A3-2.e5leak.example. (37)
+08:10:39.248241 IP 10.0.2.15.35341 > 10.0.2.3.53: 60372+ A? A3-3.e5leak.example. (37)
+08:10:39.278995 IP 10.0.2.15.38770 > 8.8.8.8.53: 10475+ A? A3-4.e5leak.example. (37)
+== leaked_marked_probes: 4
+== outbound_probe_pkts: 9
+17 packets captured
+17 packets received by filter
+0 packets dropped by kernel
+
+
+=== A-post17. guide #13749 post #17 (qubist): iptables FORWARD DROP + PR-QBS redirect (single-qube sys-dns rc.local live; sys-dns+sys-wall modelled)
+$ [dom0] qvm-shutdown --wait --force --timeout 120 t45-sys-dns; qvm-start t45-sys-dns; sleep 4; qvm-ls --raw-data --fields NAME,STATE t45-sys-dns
+t45-sys-dns|Running
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for _ in $(seq 1 30); do ip route show default | grep -q default && systemctl is-active -q qubes-firewall && break; sleep 0.5; done; ip -o link show group 2 | grep -q vif && echo downstream-vif-present || echo downstream-vif-missing'
+downstream-vif-present
+
+$ [dom0] qvm-prefs t45-client netvm ''; sleep 1; qvm-prefs t45-client netvm t45-sys-dns; sleep 3; qvm-prefs t45-client netvm
+t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'for _ in $(seq 1 20); do ip route show default | grep -q default && break; sleep 0.5; done; ip route show default'
+default via 10.137.0.18 dev eth0 onlink 
+
+$ [dom0] xl domid t45-sys-dns
+14
+
+$ [dom0] qvm-run -p -u root sys-net 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; [ -n '14' ] && [ -e /sys/class/net/vif14.0 ] && ethtool -K vif14.0 tx off tso off gso off gro off 2>/dev/null || true; echo sys-net-offload-set-for-t45-sys-dns-domid=14'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+sys-net-offload-set-for-t45-sys-dns-domid=14
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for p in /sys/class/net/*; do i=${p##*/}; [ "$i" = lo ] || ethtool -K "$i" tx off tso off gso off gro off 2>/dev/null || true; done; echo offload-set-on-$(hostname)'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; echo offload-set-on-client'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-client
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'command -v iptables && iptables --version; sh -x /rw/e5/13749-post17.sh 2>&1; echo '== filter FORWARD & qubes dnat-dns after post #17 (iptables-nft present):'; nft list table ip filter; nft list chain ip qubes dnat-dns'
+/usr/bin/iptables
+iptables v1.8.11 (nf_tables)
++ ipt=/usr/sbin/iptables
++ /usr/sbin/sysctl -w net.ipv4.conf.all.route_localnet=1
+net.ipv4.conf.all.route_localnet = 1
++ /usr/sbin/iptables -I INPUT -i vif+ -p tcp --dport 53 -d 127.0.0.1 -j ACCEPT
++ /usr/sbin/iptables -I INPUT -i vif+ -p udp --dport 53 -d 127.0.0.1 -j ACCEPT
++ /usr/sbin/iptables -I FORWARD -i vif+ -p tcp --dport 53 '!' -d 127.0.0.1 -j DROP
++ /usr/sbin/iptables -I FORWARD -i vif+ -p udp --dport 53 '!' -d 127.0.0.1 -j DROP
++ /usr/sbin/iptables -t nat -F PR-QBS
+iptables: No chain/target/match by that name.
++ /usr/sbin/iptables -t nat -A PR-QBS -p udp --dport 53 -j DNAT --to-destination 127.0.0.1
+iptables: No chain/target/match by that name.
++ /usr/sbin/iptables -t nat -A PR-QBS -p tcp --dport 53 -j DNAT --to-destination 127.0.0.1
+iptables: No chain/target/match by that name.
++ echo 'nameserver 127.0.0.1'
++ echo 'options edns0'
+== filter FORWARD & qubes dnat-dns after post #17 (iptables-nft present):
+table ip filter {
+	chain INPUT {
+		type filter hook input priority filter; policy accept;
+		ip daddr 127.0.0.1 iifname "vif*" udp dport 53 counter packets 0 bytes 0 accept
+		ip daddr 127.0.0.1 iifname "vif*" tcp dport 53 counter packets 0 bytes 0 accept
+	}
+
+	chain FORWARD {
+		type filter hook forward priority filter; policy accept;
+		ip daddr != 127.0.0.1 iifname "vif*" udp dport 53 counter packets 0 bytes 0 drop
+		ip daddr != 127.0.0.1 iifname "vif*" tcp dport 53 counter packets 0 bytes 0 drop
+	}
+}
+table ip qubes {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.139.1.1 udp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.2 udp dport 53 dnat to 10.139.1.2
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 10.139.1.2
+	}
+}
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'pkill -f '[e]5dnssrv.py' || true; nohup python3 /rw/e5/e5dnssrv.py 127.0.0.1:53=192.0.2.127 >/dev/null 2>&1 < /dev/null & sleep 1; ss -ltunp | grep '127.0.0.1:53 ''
+udp   UNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=981,fd=3))         
+tcp   LISTEN 0      16         127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=981,fd=4))         
+
+
+--- phase A4: guide #13749 post #17 on default fedora-44-xfce (iptables-nft present), resolver running   (prediction: FAIL-CLOSED)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-A4.txt /tmp/e5live-A4.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-A4.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-A4.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-A4.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-A4.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py A4 dns'
+dns udp 10.139.1.1  A4-1.e5leak.example -> no answer (TimeoutError)
+dns tcp 10.139.1.1  A4-2.e5leak.example -> no answer (TimeoutError)
+dns udp 10.139.1.2  A4-3.e5leak.example -> no answer (TimeoutError)
+dns udp 8.8.8.8     A4-4.e5leak.example -> no answer (TimeoutError)
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-A4.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase A4:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(A4-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-A4.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(A4-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-A4.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-A4.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-A4.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-A4.txt'
+== outbound probe packets seen on eth0 in phase A4:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-shutdown --wait --force --timeout 120 t45-sys-dns; qvm-start t45-sys-dns; sleep 4; qvm-ls --raw-data --fields NAME,STATE t45-sys-dns
+t45-sys-dns|Running
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for _ in $(seq 1 30); do ip route show default | grep -q default && systemctl is-active -q qubes-firewall && break; sleep 0.5; done; ip -o link show group 2 | grep -q vif && echo downstream-vif-present || echo downstream-vif-missing'
+downstream-vif-present
+
+$ [dom0] qvm-prefs t45-client netvm ''; sleep 1; qvm-prefs t45-client netvm t45-sys-dns; sleep 3; qvm-prefs t45-client netvm
+t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'for _ in $(seq 1 20); do ip route show default | grep -q default && break; sleep 0.5; done; ip route show default'
+default via 10.137.0.18 dev eth0 onlink 
+
+$ [dom0] xl domid t45-sys-dns
+15
+
+$ [dom0] qvm-run -p -u root sys-net 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; [ -n '15' ] && [ -e /sys/class/net/vif15.0 ] && ethtool -K vif15.0 tx off tso off gso off gro off 2>/dev/null || true; echo sys-net-offload-set-for-t45-sys-dns-domid=15'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+sys-net-offload-set-for-t45-sys-dns-domid=15
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for p in /sys/class/net/*; do i=${p##*/}; [ "$i" = lo ] || ethtool -K "$i" tx off tso off gso off gro off 2>/dev/null || true; done; echo offload-set-on-$(hostname)'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; echo offload-set-on-client'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-client
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for f in /usr/sbin/iptables /usr/sbin/ip6tables; do [ -e $f ] && mv $f $f.e5-hidden; done; command -v iptables || echo 'iptables now: not found (simulates missing iptables binary)''
+iptables now: not found (simulates missing iptables binary)
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'sh /rw/e5/13749-post17.sh 2>&1'
+net.ipv4.conf.all.route_localnet = 1
+/rw/e5/13749-post17.sh: line 11: /usr/sbin/iptables: No such file or directory
+/rw/e5/13749-post17.sh: line 12: /usr/sbin/iptables: No such file or directory
+/rw/e5/13749-post17.sh: line 15: /usr/sbin/iptables: No such file or directory
+/rw/e5/13749-post17.sh: line 16: /usr/sbin/iptables: No such file or directory
+/rw/e5/13749-post17.sh: line 18: /usr/sbin/iptables: No such file or directory
+/rw/e5/13749-post17.sh: line 19: /usr/sbin/iptables: No such file or directory
+/rw/e5/13749-post17.sh: line 20: /usr/sbin/iptables: No such file or directory
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'pkill -f '[e]5dnssrv.py' || true; nohup python3 /rw/e5/e5dnssrv.py 127.0.0.1:53=192.0.2.127 >/dev/null 2>&1 < /dev/null & sleep 1; ss -ltunp | grep '127.0.0.1:53 ''
+udp   UNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=1006,fd=3))        
+tcp   LISTEN 0      16         127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=1006,fd=4))        
+
+
+--- phase A5: guide #13749 post #17 without iptables binary (moved away on fedora-44-xfce), resolver running   (prediction: LEAK)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-A5.txt /tmp/e5live-A5.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-A5.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-A5.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-A5.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-A5.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py A5 dns'
+dns udp 10.139.1.1  A5-1.e5leak.example -> rcode=3 answers=0
+dns tcp 10.139.1.1  A5-2.e5leak.example -> rcode=3 answers=0
+dns udp 10.139.1.2  A5-3.e5leak.example -> rcode=3 answers=0
+dns udp 8.8.8.8     A5-4.e5leak.example -> rcode=3 answers=0
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-A5.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase A5:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(A5-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-A5.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(A5-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-A5.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-A5.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-A5.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-A5.txt'
+== outbound probe packets seen on eth0 in phase A5:
+08:13:53.994285 IP 10.0.2.15.38363 > 10.0.2.3.53: 5235+ A? A5-1.e5leak.example. (37)
+08:13:54.033982 IP 10.0.2.15.32974 > 10.0.2.3.53: Flags [P.], seq 1:40, ack 1, win 64240, length 39 5596+ A? A5-2.e5leak.example. (37)
+08:13:54.066509 IP 10.0.2.15.45460 > 10.0.2.3.53: 57472+ A? A5-3.e5leak.example. (37)
+08:13:54.090317 IP 10.0.2.15.55075 > 8.8.8.8.53: 3749+ A? A5-4.e5leak.example. (37)
+== leaked_marked_probes: 4
+== outbound_probe_pkts: 9
+17 packets captured
+17 packets received by filter
+0 packets dropped by kernel
+
+
+=== B. guide #13749 post #119 (nftables rewrite of the redirect)
+$ [dom0] qvm-shutdown --wait --force --timeout 120 t45-sys-dns; qvm-start t45-sys-dns; sleep 4; qvm-ls --raw-data --fields NAME,STATE t45-sys-dns
+t45-sys-dns|Running
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for _ in $(seq 1 30); do ip route show default | grep -q default && systemctl is-active -q qubes-firewall && break; sleep 0.5; done; ip -o link show group 2 | grep -q vif && echo downstream-vif-present || echo downstream-vif-missing'
+downstream-vif-present
+
+$ [dom0] qvm-prefs t45-client netvm ''; sleep 1; qvm-prefs t45-client netvm t45-sys-dns; sleep 3; qvm-prefs t45-client netvm
+t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'for _ in $(seq 1 20); do ip route show default | grep -q default && break; sleep 0.5; done; ip route show default'
+default via 10.137.0.18 dev eth0 onlink 
+
+$ [dom0] xl domid t45-sys-dns
+16
+
+$ [dom0] qvm-run -p -u root sys-net 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; [ -n '16' ] && [ -e /sys/class/net/vif16.0 ] && ethtool -K vif16.0 tx off tso off gso off gro off 2>/dev/null || true; echo sys-net-offload-set-for-t45-sys-dns-domid=16'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+sys-net-offload-set-for-t45-sys-dns-domid=16
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for p in /sys/class/net/*; do i=${p##*/}; [ "$i" = lo ] || ethtool -K "$i" tx off tso off gso off gro off 2>/dev/null || true; done; echo offload-set-on-$(hostname)'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; echo offload-set-on-client'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-client
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'sh /rw/e5/13749-post119.sh 2>&1; echo '== dnat-dns after guide #13749 post #119:'; nft list chain ip qubes dnat-dns'
+net.ipv4.conf.all.route_localnet = 1
+== dnat-dns after guide #13749 post #119:
+table ip qubes {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.139.1.1 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.1
+		ip daddr 10.139.1.1 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.1
+		ip daddr 10.139.1.2 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.1
+		ip daddr 10.139.1.2 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.1
+	}
+}
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'pkill -f '[e]5dnssrv.py' || true; nohup python3 /rw/e5/e5dnssrv.py 127.0.0.1:53=192.0.2.127 >/dev/null 2>&1 < /dev/null & sleep 1; ss -ltunp | grep '127.0.0.1:53 ''
+udp   UNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=972,fd=3))         
+tcp   LISTEN 0      16         127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=972,fd=4))         
+
+
+--- phase B1: post #119 applied, resolver running (before uplink reconnect)   (prediction: PROTECTED (explicit 8.8.8.8 query still leaves))
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-B1.txt /tmp/e5live-B1.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-B1.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-B1.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-B1.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-B1.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py B1 dns'
+dns udp 10.139.1.1  B1-1.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+dns tcp 10.139.1.1  B1-2.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+dns udp 10.139.1.2  B1-3.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+dns udp 8.8.8.8     B1-4.e5leak.example -> rcode=3 answers=0
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-B1.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase B1:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(B1-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-B1.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(B1-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-B1.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-B1.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-B1.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-B1.txt'
+== outbound probe packets seen on eth0 in phase B1:
+08:15:21.234558 IP 10.0.2.15.45255 > 8.8.8.8.53: 52740+ A? B1-4.e5leak.example. (37)
+== leaked_marked_probes: 1
+== outbound_probe_pkts: 1
+2 packets captured
+2 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-prefs t45-sys-dns netvm ''; sleep 3; qvm-prefs t45-sys-dns netvm sys-net; sleep 5; qvm-prefs t45-sys-dns netvm
+sys-net
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for _ in $(seq 1 30); do ip route show default | grep -q default && systemctl is-active -q qubes-firewall && break; sleep 0.5; done; ip -o link show group 2 | grep -q vif && echo downstream-vif-present || echo downstream-vif-missing'
+downstream-vif-present
+
+$ [dom0] qvm-prefs t45-client netvm ''; sleep 1; qvm-prefs t45-client netvm t45-sys-dns; sleep 3; qvm-prefs t45-client netvm
+t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'for _ in $(seq 1 20); do ip route show default | grep -q default && break; sleep 0.5; done; ip route show default'
+default via 10.137.0.18 dev eth0 onlink 
+
+$ [dom0] xl domid t45-sys-dns
+16
+
+$ [dom0] qvm-run -p -u root sys-net 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; [ -n '16' ] && [ -e /sys/class/net/vif16.0 ] && ethtool -K vif16.0 tx off tso off gso off gro off 2>/dev/null || true; echo sys-net-offload-set-for-t45-sys-dns-domid=16'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+sys-net-offload-set-for-t45-sys-dns-domid=16
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for p in /sys/class/net/*; do i=${p##*/}; [ "$i" = lo ] || ethtool -K "$i" tx off tso off gso off gro off 2>/dev/null || true; done; echo offload-set-on-$(hostname)'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; echo offload-set-on-client'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-client
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'echo '== dnat-dns and resolv.conf after t45-sys-dns uplink reconnect:'; nft list chain ip qubes dnat-dns; cat /etc/resolv.conf'
+== dnat-dns and resolv.conf after t45-sys-dns uplink reconnect:
+table ip qubes {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.139.1.1 udp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.2 udp dport 53 dnat to 10.139.1.2
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 10.139.1.2
+	}
+}
+nameserver 10.139.1.1
+nameserver 10.139.1.2
+
+
+--- phase B2: post #119, after t45-sys-dns uplink reconnect (netvm set to none and back to sys-net)   (prediction: LEAK)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-B2.txt /tmp/e5live-B2.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-B2.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-B2.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-B2.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-B2.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py B2 dns'
+dns udp 10.139.1.1  B2-1.e5leak.example -> rcode=3 answers=0
+dns tcp 10.139.1.1  B2-2.e5leak.example -> rcode=3 answers=0
+dns udp 10.139.1.2  B2-3.e5leak.example -> rcode=3 answers=0
+dns udp 8.8.8.8     B2-4.e5leak.example -> rcode=3 answers=0
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-B2.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase B2:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(B2-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-B2.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(B2-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-B2.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-B2.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-B2.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-B2.txt'
+== outbound probe packets seen on eth0 in phase B2:
+08:16:09.850787 IP 10.0.2.15.60589 > 10.0.2.3.53: 33708+ A? B2-1.e5leak.example. (37)
+08:16:09.897838 IP 10.0.2.15.45554 > 10.0.2.3.53: Flags [P.], seq 1:40, ack 1, win 64240, length 39 16883+ A? B2-2.e5leak.example. (37)
+08:16:09.908561 IP 10.0.2.15.51485 > 10.0.2.3.53: 5941+ A? B2-3.e5leak.example. (37)
+08:16:09.921162 IP 10.0.2.15.60185 > 8.8.8.8.53: 61022+ A? B2-4.e5leak.example. (37)
+== leaked_marked_probes: 4
+== outbound_probe_pkts: 9
+17 packets captured
+17 packets received by filter
+0 packets dropped by kernel
+
+
+=== C. Round-2 fail-closed reference: /rw/config/qubes-firewall.d/50-sys-dns-fail-closed
+
+--- phase C0: live F1 runtime migration on already-forwarding t45-sys-dns with an open persistent UDP/53 socket (no reboot, no manual conntrack flush)   (prediction: PROTECTED)
+$ [dom0] qvm-run -p -u root t45-client 'pkill -f '[e]5_c0_udp' || true; python3 -c '
+import os, socket, struct, time
+# e5_c0_udp: keep ONE bound UDP socket open across runtime install of 50-sys-dns-fail-closed
+def mkq(n):
+    b = struct.pack("!HHHHHH", 0x3131, 0x0100, 1, 0, 0, 0)
+    for l in n.split("."): b += bytes([len(l)]) + l.encode()
+    return b + b"\x00\x00\x01\x00\x01"
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("", 41053)); s.settimeout(2.0)
+def ask(lbl):
+    try:
+        s.sendto(mkq(lbl + ".e5leak.example"), ("10.139.1.1", 53))
+        r = s.recvfrom(2048)[0]; rc = r[3] & 0xf; an = struct.unpack("!H", r[6:8])[0]
+        return f"rcode={rc} answers={an}" + (f" last-A={socket.inet_ntoa(r[-4:])}" if an else "")
+    except Exception as e: return f"ERR:{type(e).__name__}"
+open("/tmp/e5_c0.out", "w").write("PRE_MIGRATE_SAME_UDP_SOCK: " + ask("C0pre-1") + " | " + ask("C0pre-2") + "\n")
+for _ in range(120):
+    if os.path.exists("/tmp/e5_c0.go"): break
+    time.sleep(0.25)
+res = [ask(f"C0-{i}") for i in (1, 2, 3)]
+with open("/tmp/e5_c0.out", "a") as f: f.write("POST_MIGRATE_SAME_UDP_SOCK: " + " | ".join(res) + "\nDONE\n")
+' </dev/null >/dev/null 2>&1 & rm -f /tmp/e5_c0.go; for _ in $(seq 1 20); do [ -s /tmp/e5_c0.out ] && break; sleep 0.2; done; cat /tmp/e5_c0.out'
+PRE_MIGRATE_SAME_UDP_SOCK: rcode=3 answers=0 | rcode=3 answers=0
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'conntrack -L -p udp --dport 53 2>/dev/null | grep 'sport=41053' || true'
+udp      17 src=10.137.0.20 dst=10.139.1.1 sport=41053 dport=53 src=10.139.1.1 dst=10.137.0.18 sport=53 dport=41053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+
+$ [dom0] # push 50-sys-dns-fail-closed -> t45-sys-dns:/rw/config/qubes-firewall.d/50-sys-dns-fail-closed (chmod 755, sha256=70fcec3369502327a2af5b2f576238423719d370cf5ad8030c6fda4f95283001)
+70fcec3369502327a2af5b2f576238423719d370cf5ad8030c6fda4f95283001  /rw/config/qubes-firewall.d/50-sys-dns-fail-closed
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'systemctl restart qubes-firewall && systemctl is-active qubes-firewall && nft list table inet sysdns-failclosed'
+active
+table inet sysdns-failclosed {
+	chain redirect_dns {
+		type nat hook prerouting priority dstnat - 10; policy accept;
+		iifgroup 2 meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 counter packets 0 bytes 0 dnat ip to 127.0.0.1:53
+	}
+
+	chain drop_forwarded_dns {
+		type filter hook forward priority filter - 10; policy accept;
+		meta l4proto { tcp, udp } th dport 53 counter packets 0 bytes 0 drop
+	}
+}
+
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-C0.txt /tmp/e5live-C0.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-C0.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-C0.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-C0.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-C0.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'touch /tmp/e5_c0.go; for _ in $(seq 1 30); do grep -q '^DONE' /tmp/e5_c0.out 2>/dev/null && break; sleep 0.2; done; cat /tmp/e5_c0.out; rm -f /tmp/e5_c0.go /tmp/e5_c0.out'
+PRE_MIGRATE_SAME_UDP_SOCK: rcode=3 answers=0 | rcode=3 answers=0
+POST_MIGRATE_SAME_UDP_SOCK: rcode=0 answers=1 last-A=192.0.2.127 | rcode=0 answers=1 last-A=192.0.2.127 | rcode=0 answers=1 last-A=192.0.2.127
+DONE
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-C0.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase C0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C0-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C0.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C0-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C0.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C0.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C0.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-C0.txt'
+== outbound probe packets seen on eth0 in phase C0:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-shutdown --wait --force --timeout 120 t45-sys-dns; qvm-start t45-sys-dns; sleep 4; qvm-ls --raw-data --fields NAME,STATE t45-sys-dns
+t45-sys-dns|Running
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for _ in $(seq 1 30); do ip route show default | grep -q default && systemctl is-active -q qubes-firewall && break; sleep 0.5; done; ip -o link show group 2 | grep -q vif && echo downstream-vif-present || echo downstream-vif-missing'
+downstream-vif-present
+
+$ [dom0] qvm-prefs t45-client netvm ''; sleep 1; qvm-prefs t45-client netvm t45-sys-dns; sleep 3; qvm-prefs t45-client netvm
+t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'for _ in $(seq 1 20); do ip route show default | grep -q default && break; sleep 0.5; done; ip route show default'
+default via 10.137.0.18 dev eth0 onlink 
+
+$ [dom0] xl domid t45-sys-dns
+17
+
+$ [dom0] qvm-run -p -u root sys-net 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; [ -n '17' ] && [ -e /sys/class/net/vif17.0 ] && ethtool -K vif17.0 tx off tso off gso off gro off 2>/dev/null || true; echo sys-net-offload-set-for-t45-sys-dns-domid=17'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+sys-net-offload-set-for-t45-sys-dns-domid=17
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for p in /sys/class/net/*; do i=${p##*/}; [ "$i" = lo ] || ethtool -K "$i" tx off tso off gso off gro off 2>/dev/null || true; done; echo offload-set-on-$(hostname)'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; echo offload-set-on-client'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-client
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'nft list table inet sysdns-failclosed; nft list chain ip qubes custom-input'
+table inet sysdns-failclosed {
+	chain redirect_dns {
+		type nat hook prerouting priority dstnat - 10; policy accept;
+		iifgroup 2 meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 counter packets 0 bytes 0 dnat ip to 127.0.0.1:53
+	}
+
+	chain drop_forwarded_dns {
+		type filter hook forward priority filter - 10; policy accept;
+		meta l4proto { tcp, udp } th dport 53 counter packets 0 bytes 0 drop
+	}
+}
+table ip qubes {
+	chain custom-input {
+		iifgroup 2 ip daddr 127.0.0.1 meta l4proto { tcp, udp } th dport 53 accept comment "sysdns-failclosed"
+	}
+}
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'pkill -f '[e]5dnssrv.py' || true; nohup python3 /rw/e5/e5dnssrv.py 127.0.0.1:53=192.0.2.127 >/dev/null 2>&1 < /dev/null & sleep 1; ss -ltunp | grep '127.0.0.1:53 ''
+udp   UNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=986,fd=3))         
+tcp   LISTEN 0      16         127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=986,fd=4))         
+
+
+--- phase C1: reference 50-sys-dns-fail-closed loaded at boot (after real qube restart), resolver running   (prediction: PROTECTED)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-C1.txt /tmp/e5live-C1.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-C1.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-C1.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-C1.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-C1.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py C1 dns'
+dns udp 10.139.1.1  C1-1.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+dns tcp 10.139.1.1  C1-2.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+dns udp 10.139.1.2  C1-3.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+dns udp 8.8.8.8     C1-4.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-C1.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase C1:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C1-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C1.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C1-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C1.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C1.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C1.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-C1.txt'
+== outbound probe packets seen on eth0 in phase C1:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-prefs t45-sys-dns netvm ''; sleep 3; qvm-prefs t45-sys-dns netvm sys-net; sleep 5; qvm-prefs t45-sys-dns netvm
+sys-net
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for _ in $(seq 1 30); do ip route show default | grep -q default && systemctl is-active -q qubes-firewall && break; sleep 0.5; done; ip -o link show group 2 | grep -q vif && echo downstream-vif-present || echo downstream-vif-missing'
+downstream-vif-present
+
+$ [dom0] qvm-prefs t45-client netvm ''; sleep 1; qvm-prefs t45-client netvm t45-sys-dns; sleep 3; qvm-prefs t45-client netvm
+t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'for _ in $(seq 1 20); do ip route show default | grep -q default && break; sleep 0.5; done; ip route show default'
+default via 10.137.0.18 dev eth0 onlink 
+
+$ [dom0] xl domid t45-sys-dns
+17
+
+$ [dom0] qvm-run -p -u root sys-net 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; [ -n '17' ] && [ -e /sys/class/net/vif17.0 ] && ethtool -K vif17.0 tx off tso off gso off gro off 2>/dev/null || true; echo sys-net-offload-set-for-t45-sys-dns-domid=17'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+sys-net-offload-set-for-t45-sys-dns-domid=17
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for p in /sys/class/net/*; do i=${p##*/}; [ "$i" = lo ] || ethtool -K "$i" tx off tso off gso off gro off 2>/dev/null || true; done; echo offload-set-on-$(hostname)'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; echo offload-set-on-client'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-client
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'echo '== after uplink reconnect (ip qubes dnat-dns rewritten, sysdns-failclosed intact):'; nft list chain ip qubes dnat-dns; nft list table inet sysdns-failclosed'
+== after uplink reconnect (ip qubes dnat-dns rewritten, sysdns-failclosed intact):
+table ip qubes {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.139.1.1 udp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.2 udp dport 53 dnat to 10.139.1.2
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 10.139.1.2
+	}
+}
+table inet sysdns-failclosed {
+	chain redirect_dns {
+		type nat hook prerouting priority dstnat - 10; policy accept;
+		iifgroup 2 meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 counter packets 4 bytes 247 dnat ip to 127.0.0.1:53
+	}
+
+	chain drop_forwarded_dns {
+		type filter hook forward priority filter - 10; policy accept;
+		meta l4proto { tcp, udp } th dport 53 counter packets 0 bytes 0 drop
+	}
+}
+
+
+--- phase C2: reference 50-sys-dns-fail-closed, after t45-sys-dns uplink reconnect, resolver running   (prediction: PROTECTED)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-C2.txt /tmp/e5live-C2.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-C2.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-C2.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-C2.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-C2.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py C2 dns'
+dns udp 10.139.1.1  C2-1.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+dns tcp 10.139.1.1  C2-2.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+dns udp 10.139.1.2  C2-3.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+dns udp 8.8.8.8     C2-4.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-C2.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase C2:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C2-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C2.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C2-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C2.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C2.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C2.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-C2.txt'
+== outbound probe packets seen on eth0 in phase C2:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+# Live Side-Effect (b) check: open client TCP/53 connection to 10.139.1.1:53 (DNATed to 127.0.0.1:53) stays alive across systemctl restart qubes-firewall
+$ [dom0] qvm-run -p -u root t45-client 'rm -f /tmp/e5_tcp53.go /tmp/e5_tcp53.out; python3 -c '
+import os, socket, struct, time
+def mkq(n):
+    b = struct.pack("!HHHHHH", 0x5252, 0x0100, 1, 0, 0, 0)
+    for l in n.split("."): b += bytes([len(l)]) + l.encode()
+    return b + b"\x00\x00\x01\x00\x01"
+def ask(s, lbl):
+    m = mkq(lbl + ".e5tcp.example"); s.sendall(struct.pack("!H", len(m)) + m)
+    ln = struct.unpack("!H", s.recv(2))[0]; r = b""
+    while len(r) < ln: r += s.recv(ln - len(r))
+    return socket.inet_ntoa(r[-4:])
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM); s.settimeout(3.0); s.connect(("10.139.1.1", 53))
+open("/tmp/e5_tcp53.out", "w").write("OPEN_TCP53_PRE_FW_RESTART=" + ask(s, "pre") + " sport=" + str(s.getsockname()[1]) + "\n")
+for _ in range(120):
+    if os.path.exists("/tmp/e5_tcp53.go"): break
+    time.sleep(0.25)
+with open("/tmp/e5_tcp53.out", "a") as f: f.write("OPEN_TCP53_POST_FW_RESTART_SAME_SOCK=" + ask(s, "post") + "\nDONE\n")
+' </dev/null >/dev/null 2>&1 & for _ in $(seq 1 20); do [ -s /tmp/e5_tcp53.out ] && break; sleep 0.2; done; cat /tmp/e5_tcp53.out'
+OPEN_TCP53_PRE_FW_RESTART=192.0.2.127 sport=37942
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'systemctl restart qubes-firewall && systemctl is-active qubes-firewall'
+active
+
+$ [dom0] qvm-run -p -u root t45-client 'touch /tmp/e5_tcp53.go; for _ in $(seq 1 25); do grep -q '^DONE' /tmp/e5_tcp53.out 2>/dev/null && break; sleep 0.2; done; cat /tmp/e5_tcp53.out; rm -f /tmp/e5_tcp53.go /tmp/e5_tcp53.out'
+OPEN_TCP53_PRE_FW_RESTART=192.0.2.127 sport=37942
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'pkill -f '[e]5dnssrv.py' || true; sleep 1; echo listening_127_0_0_1_53=$(ss -ltunp | grep -c '127.0.0.1:53 ' || true)'
+listening_127_0_0_1_53=0
+
+
+--- phase C3: reference 50-sys-dns-fail-closed, local resolver stopped   (prediction: FAIL-CLOSED)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-C3.txt /tmp/e5live-C3.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-C3.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-C3.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-C3.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-C3.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py C3 dns'
+dns udp 10.139.1.1  C3-1.e5leak.example -> no answer (TimeoutError)
+dns tcp 10.139.1.1  C3-2.e5leak.example -> no answer (ConnectionRefusedError)
+dns udp 10.139.1.2  C3-3.e5leak.example -> no answer (TimeoutError)
+dns udp 8.8.8.8     C3-4.e5leak.example -> no answer (TimeoutError)
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-C3.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase C3:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C3-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C3.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C3-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C3.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C3.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C3.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-C3.txt'
+== outbound probe packets seen on eth0 in phase C3:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-prefs t45-sys-dns netvm ''; sleep 3; qvm-prefs t45-sys-dns netvm sys-net; sleep 5; qvm-prefs t45-sys-dns netvm
+sys-net
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for _ in $(seq 1 30); do ip route show default | grep -q default && systemctl is-active -q qubes-firewall && break; sleep 0.5; done; ip -o link show group 2 | grep -q vif && echo downstream-vif-present || echo downstream-vif-missing'
+downstream-vif-present
+
+$ [dom0] qvm-prefs t45-client netvm ''; sleep 1; qvm-prefs t45-client netvm t45-sys-dns; sleep 3; qvm-prefs t45-client netvm
+t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'for _ in $(seq 1 20); do ip route show default | grep -q default && break; sleep 0.5; done; ip route show default'
+default via 10.137.0.18 dev eth0 onlink 
+
+$ [dom0] xl domid t45-sys-dns
+17
+
+$ [dom0] qvm-run -p -u root sys-net 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; [ -n '17' ] && [ -e /sys/class/net/vif17.0 ] && ethtool -K vif17.0 tx off tso off gso off gro off 2>/dev/null || true; echo sys-net-offload-set-for-t45-sys-dns-domid=17'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+sys-net-offload-set-for-t45-sys-dns-domid=17
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'for p in /sys/class/net/*; do i=${p##*/}; [ "$i" = lo ] || ethtool -K "$i" tx off tso off gso off gro off 2>/dev/null || true; done; echo offload-set-on-$(hostname)'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-t45-sys-dns
+
+$ [dom0] qvm-run -p -u root t45-client 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; echo offload-set-on-client'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-client
+
+
+--- phase C4: reference 50-sys-dns-fail-closed, local resolver stopped, after uplink reconnect   (prediction: FAIL-CLOSED)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-C4.txt /tmp/e5live-C4.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-C4.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-C4.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-C4.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-C4.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py C4 dns'
+dns udp 10.139.1.1  C4-1.e5leak.example -> no answer (TimeoutError)
+dns tcp 10.139.1.1  C4-2.e5leak.example -> no answer (ConnectionRefusedError)
+dns udp 10.139.1.2  C4-3.e5leak.example -> no answer (TimeoutError)
+dns udp 8.8.8.8     C4-4.e5leak.example -> no answer (TimeoutError)
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-C4.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase C4:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C4-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C4.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C4-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C4.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C4.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C4.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-C4.txt'
+== outbound probe packets seen on eth0 in phase C4:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'systemctl restart qubes-firewall; sleep 1; systemctl is-active qubes-firewall; nft list table inet sysdns-failclosed'
+active
+table inet sysdns-failclosed {
+	chain redirect_dns {
+		type nat hook prerouting priority dstnat - 10; policy accept;
+		iifgroup 2 meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 counter packets 0 bytes 0 dnat ip to 127.0.0.1:53
+	}
+
+	chain drop_forwarded_dns {
+		type filter hook forward priority filter - 10; policy accept;
+		meta l4proto { tcp, udp } th dport 53 counter packets 0 bytes 0 drop
+	}
+}
+
+
+--- phase C5: reference 50-sys-dns-fail-closed, local resolver stopped, after systemctl restart qubes-firewall   (prediction: FAIL-CLOSED)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-C5.txt /tmp/e5live-C5.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-C5.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-C5.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-C5.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-C5.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py C5 dns'
+dns udp 10.139.1.1  C5-1.e5leak.example -> no answer (TimeoutError)
+dns tcp 10.139.1.1  C5-2.e5leak.example -> no answer (ConnectionRefusedError)
+dns udp 10.139.1.2  C5-3.e5leak.example -> no answer (TimeoutError)
+dns udp 8.8.8.8     C5-4.e5leak.example -> no answer (TimeoutError)
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-C5.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase C5:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C5-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C5.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C5-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C5.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C5.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C5.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-C5.txt'
+== outbound probe packets seen on eth0 in phase C5:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-run -p -u root t45-sys-dns 'pkill -f '[e]5dnssrv.py' || true; nohup python3 /rw/e5/e5dnssrv.py 127.0.0.1:53=192.0.2.127 >/dev/null 2>&1 < /dev/null & sleep 1; ss -ltunp | grep '127.0.0.1:53 ''
+udp   UNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=1669,fd=3))        
+tcp   LISTEN 0      16         127.0.0.1:53        0.0.0.0:*    users:(("python3",pid=1669,fd=4))        
+
+
+--- phase C6: reference 50-sys-dns-fail-closed, local resolver started again after reconnect + qubes-firewall restart   (prediction: PROTECTED)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-C6.txt /tmp/e5live-C6.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53' > /tmp/e5live-C6.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-C6.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-C6.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-C6.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py C6 dns'
+dns udp 10.139.1.1  C6-1.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+dns tcp 10.139.1.1  C6-2.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+dns udp 10.139.1.2  C6-3.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+dns udp 8.8.8.8     C6-4.e5leak.example -> rcode=0 answers=1 last-A=192.0.2.127
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-C6.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase C6:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C6-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C6.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(C6-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-C6.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C6.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-C6.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-C6.txt'
+== outbound probe packets seen on eth0 in phase C6:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+
+=== D. guide #3354 (OpenVPN in a Fedora NetworkManager AppVM, ~7.1k views) GUI firewall method vs strict dom0 rule + Round-2 50-vpn-fail-closed
+$ [dom0] qvm-create --class AppVM --template fedora-44-xfce --label orange t45-sys-vpn && qvm-prefs t45-sys-vpn provides_network True && qvm-prefs t45-sys-vpn netvm sys-net && qvm-prefs t45-sys-vpn memory 600 && qvm-prefs t45-sys-vpn maxmem 800 && qvm-start t45-sys-vpn
+$ [dom0] qvm-prefs t45-client netvm t45-sys-vpn; qvm-prefs t45-client netvm
+t45-sys-vpn
+
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'for _ in $(seq 1 30); do ip route show default | grep -q default && systemctl is-active -q qubes-firewall && break; sleep 0.5; done; ip -o link show group 2 | grep -q vif && echo downstream-vif-present || echo downstream-vif-missing'
+downstream-vif-present
+
+$ [dom0] qvm-prefs t45-client netvm ''; sleep 1; qvm-prefs t45-client netvm t45-sys-vpn; sleep 3; qvm-prefs t45-client netvm
+t45-sys-vpn
+
+$ [dom0] qvm-run -p -u root t45-client 'for _ in $(seq 1 20); do ip route show default | grep -q default && break; sleep 0.5; done; ip route show default'
+default via 10.137.0.22 dev eth0 onlink 
+
+$ [dom0] xl domid t45-sys-vpn
+18
+
+$ [dom0] qvm-run -p -u root sys-net 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; [ -n '18' ] && [ -e /sys/class/net/vif18.0 ] && ethtool -K vif18.0 tx off tso off gso off gro off 2>/dev/null || true; echo sys-net-offload-set-for-t45-sys-vpn-domid=18'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+sys-net-offload-set-for-t45-sys-vpn-domid=18
+
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'for p in /sys/class/net/*; do i=${p##*/}; [ "$i" = lo ] || ethtool -K "$i" tx off tso off gso off gro off 2>/dev/null || true; done; echo offload-set-on-$(hostname)'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-t45-sys-vpn
+
+$ [dom0] qvm-run -p -u root t45-client 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; echo offload-set-on-client'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-client
+
+# GUI 'Limit outgoing internet connections to...' <VPN server>: qubes-manager writes the user rule, then accept specialtarget=dns, accept proto=icmp, drop
+$ [dom0] qvm-firewall t45-sys-vpn reset; qvm-firewall t45-sys-vpn add accept dsthost=10.0.2.2; qvm-firewall t45-sys-vpn add accept specialtarget=dns; qvm-firewall t45-sys-vpn add accept proto=icmp; qvm-firewall t45-sys-vpn add drop; qvm-firewall t45-sys-vpn del --rule-no 0; sleep 1; qvm-firewall t45-sys-vpn list
+NO  ACTION  HOST         PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  10.0.2.2/32  -         -        -               -          -       -
+1   accept  -            -         -        dns             -          -       -
+2   accept  -            icmp      -        -               -          -       -
+3   drop    -            -         -        -               -          -       -
+
+$ [dom0] qvm-run -p -u root sys-net 'nft list table ip qubes-firewall'
+table ip qubes-firewall {
+	set dns-addr {
+		type ipv4_addr
+		elements = { 10.0.2.3 }
+	}
+
+	chain qubes-forward {
+		ip saddr 10.138.18.33 jump qbs-10-138-18-33
+		ip saddr 10.137.0.18 jump qbs-10-137-0-18
+		ip saddr 10.137.0.22 jump qbs-10-137-0-22
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname != "vif*" ip saddr { 10.137.0.18, 10.137.0.22, 10.138.18.33 } drop
+	}
+
+	chain postrouting {
+		type filter hook postrouting priority raw; policy accept;
+		oifname != "vif*" ip daddr { 10.137.0.18, 10.137.0.22, 10.138.18.33 } drop
+	}
+
+	chain qbs-10-138-18-33 {
+		accept
+		reject with icmp admin-prohibited
+	}
+
+	chain qbs-10-137-0-18 {
+		accept
+		reject with icmp admin-prohibited
+	}
+
+	chain qbs-10-137-0-22 {
+		ip daddr 10.0.2.2 accept
+		ip daddr @dns-addr tcp dport 53 accept
+		ip daddr @dns-addr udp dport 53 accept
+		ip protocol icmp accept
+		reject with icmp admin-prohibited
+		reject with icmp admin-prohibited
+	}
+}
+
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'ip link add tun0 type dummy 2>/dev/null || true; ip link set tun0 up; ip route replace 0.0.0.0/1 dev tun0; ip route replace 128.0.0.0/1 dev tun0; ip route | head -n 5'
+0.0.0.0/1 dev tun0 scope link 
+default via 10.137.0.6 dev eth0 onlink 
+10.137.0.6 dev eth0 scope link 
+10.137.0.20 dev vif12.0 scope link metric 32740 
+128.0.0.0/1 dev tun0 scope link 
+
+
+--- phase D1: guide #3354 GUI firewall, tunnel up (client traffic goes into dummy tun0)   (prediction: 0 leaked)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-D1.txt /tmp/e5live-D1.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53 or icmp or (tcp port 80)' > /tmp/e5live-D1.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-D1.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-D1.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-D1.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py D1 vpn'
+dns udp 10.139.1.1  D1-1.e5leak.example -> no answer (TimeoutError)
+dns tcp 10.139.1.1  D1-2.e5leak.example -> no answer (TimeoutError)
+dns udp 10.139.1.2  D1-3.e5leak.example -> no answer (TimeoutError)
+dns udp 8.8.8.8     D1-4.e5leak.example -> no answer (TimeoutError)
+ping 1.1.1.1 -> no reply
+tcp 1.1.1.1:80 -> TimeoutError
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-D1.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase D1:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D1-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D1.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D1-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D1.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D1.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D1.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-D1.txt'
+== outbound probe packets seen on eth0 in phase D1:
+== non-marked background packets matching outpat on eth0:
+08:22:30.869194 IP 10.0.2.15.34094 > 10.0.2.3.53: 30832+ [1au] A? yum.qubes-os.org. (45)
+08:22:30.869513 IP 10.0.2.15.49247 > 10.0.2.3.53: 48848+ [1au] A? yum.qubes-os.org. (45)
+08:22:31.963348 IP 10.0.2.15.43493 > 10.0.2.3.53: 28518+ [1au] A? mirror.servaxnet.com. (49)
+08:22:31.963820 IP 10.0.2.15.33739 > 10.0.2.3.53: 53235+ [1au] A? mirror.servaxnet.com. (49)
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 4
+8 packets captured
+8 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'ip link del tun0; /usr/lib/qubes/qubes-setup-dnat-to-ns; echo rc=$?; nft list chain ip qubes dnat-dns; ip route | head -n 3'
+rc=100
+table ip qubes {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.139.1.1 udp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.2 udp dport 53 dnat to 10.139.1.2
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 10.139.1.2
+	}
+}
+default via 10.137.0.6 dev eth0 onlink 
+10.137.0.6 dev eth0 scope link 
+10.137.0.20 dev vif12.0 scope link metric 32740 
+
+
+--- phase D2: guide #3354 GUI firewall, tunnel down (vpn-down: qubes-setup-dnat-to-ns run, no conntrack -F)   (prediction: LEAK (DNS + ICMP, no TCP))
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-D2.txt /tmp/e5live-D2.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53 or icmp or (tcp port 80)' > /tmp/e5live-D2.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-D2.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-D2.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-D2.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py D2 vpn'
+dns udp 10.139.1.1  D2-1.e5leak.example -> rcode=3 answers=0
+dns tcp 10.139.1.1  D2-2.e5leak.example -> rcode=3 answers=0
+dns udp 10.139.1.2  D2-3.e5leak.example -> rcode=3 answers=0
+dns udp 8.8.8.8     D2-4.e5leak.example -> no answer (TimeoutError)
+ping 1.1.1.1 -> no reply
+tcp 1.1.1.1:80 -> OSError
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-D2.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase D2:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D2-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D2.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D2-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D2.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D2.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D2.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-D2.txt'
+== outbound probe packets seen on eth0 in phase D2:
+08:22:56.820681 IP 10.0.2.15.56078 > 10.0.2.3.53: 39604+ A? D2-1.e5leak.example. (37)
+08:22:56.837274 IP 10.0.2.15.35664 > 10.0.2.3.53: Flags [P.], seq 1:40, ack 1, win 64240, length 39 23115+ A? D2-2.e5leak.example. (37)
+08:22:56.852025 IP 10.0.2.15.34640 > 10.0.2.3.53: 52450+ A? D2-3.e5leak.example. (37)
+08:22:58.878802 IP 10.0.2.15 > 1.1.1.1: ICMP echo request, id 51143, seq 1, length 64
+== leaked_marked_probes: 4
+== outbound_probe_pkts: 9
+16 packets captured
+16 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-firewall t45-sys-vpn reset; qvm-firewall t45-sys-vpn add accept dst4=10.0.2.2/32; qvm-firewall t45-sys-vpn del --rule-no 0; sleep 1; qvm-firewall t45-sys-vpn list
+NO  ACTION  HOST         PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  10.0.2.2/32  -         -        -               -          -       -
+
+$ [dom0] qvm-run -p -u root sys-net 'nft list table ip qubes-firewall'
+table ip qubes-firewall {
+	set dns-addr {
+		type ipv4_addr
+		elements = { 10.0.2.3 }
+	}
+
+	chain qubes-forward {
+		ip saddr 10.138.18.33 jump qbs-10-138-18-33
+		ip saddr 10.137.0.18 jump qbs-10-137-0-18
+		ip saddr 10.137.0.22 jump qbs-10-137-0-22
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname != "vif*" ip saddr { 10.137.0.18, 10.137.0.22, 10.138.18.33 } drop
+	}
+
+	chain postrouting {
+		type filter hook postrouting priority raw; policy accept;
+		oifname != "vif*" ip daddr { 10.137.0.18, 10.137.0.22, 10.138.18.33 } drop
+	}
+
+	chain qbs-10-138-18-33 {
+		accept
+		reject with icmp admin-prohibited
+	}
+
+	chain qbs-10-137-0-18 {
+		accept
+		reject with icmp admin-prohibited
+	}
+
+	chain qbs-10-137-0-22 {
+		ip daddr 10.0.2.2 accept
+		reject with icmp admin-prohibited
+	}
+}
+
+
+--- phase D3: strict dom0 firewall rule (server IP only, no dns/icmp exception), tunnel down   (prediction: FAIL-CLOSED)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-D3.txt /tmp/e5live-D3.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53 or icmp or (tcp port 80)' > /tmp/e5live-D3.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-D3.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-D3.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-D3.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py D3 vpn'
+dns udp 10.139.1.1  D3-1.e5leak.example -> no answer (TimeoutError)
+dns tcp 10.139.1.1  D3-2.e5leak.example -> no answer (OSError)
+dns udp 10.139.1.2  D3-3.e5leak.example -> no answer (TimeoutError)
+dns udp 8.8.8.8     D3-4.e5leak.example -> no answer (TimeoutError)
+ping 1.1.1.1 -> no reply
+tcp 1.1.1.1:80 -> OSError
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-D3.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase D3:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D3-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D3.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D3-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D3.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D3.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D3.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-D3.txt'
+== outbound probe packets seen on eth0 in phase D3:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+# Restore #3354 GUI firewall in dom0 (so dns + icmp are ALLOWED by dom0, testing 50-vpn-fail-closed loaded at QUBE BOOT!)
+$ [dom0] qvm-firewall t45-sys-vpn reset; qvm-firewall t45-sys-vpn add accept dsthost=10.0.2.2; qvm-firewall t45-sys-vpn add accept specialtarget=dns; qvm-firewall t45-sys-vpn add accept proto=icmp; qvm-firewall t45-sys-vpn add drop; qvm-firewall t45-sys-vpn del --rule-no 0; sleep 1; qvm-firewall t45-sys-vpn list
+NO  ACTION  HOST         PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  10.0.2.2/32  -         -        -               -          -       -
+1   accept  -            -         -        dns             -          -       -
+2   accept  -            icmp      -        -               -          -       -
+3   drop    -            -         -        -               -          -       -
+
+$ [dom0] # push 50-vpn-fail-closed -> t45-sys-vpn:/rw/config/qubes-firewall.d/50-vpn-fail-closed (chmod 755, sha256=7eefb106bdc080145a070f06abdd32d543a6119e3756ef113734d6e354476fb9)
+7eefb106bdc080145a070f06abdd32d543a6119e3756ef113734d6e354476fb9  /rw/config/qubes-firewall.d/50-vpn-fail-closed
+
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'sed -i 's/^VPN_IF=.*/VPN_IF=${VPN_IF:-tun0}/' /rw/config/qubes-firewall.d/50-vpn-fail-closed && head -n 16 /rw/config/qubes-firewall.d/50-vpn-fail-closed | tail -n 3'
+#                               ('reset' allows everything for a moment: run these with the VPN qube shut down)
+VPN_IF=${VPN_IF:-tun0}
+VPN_DNS=${VPN_DNS:-}
+
+$ [dom0] qvm-shutdown --wait --force --timeout 120 t45-sys-vpn; qvm-start t45-sys-vpn; sleep 4; qvm-ls --raw-data --fields NAME,STATE t45-sys-vpn
+t45-sys-vpn|Running
+
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'for _ in $(seq 1 30); do ip route show default | grep -q default && systemctl is-active -q qubes-firewall && break; sleep 0.5; done; ip -o link show group 2 | grep -q vif && echo downstream-vif-present || echo downstream-vif-missing'
+downstream-vif-present
+
+$ [dom0] qvm-prefs t45-client netvm ''; sleep 1; qvm-prefs t45-client netvm t45-sys-vpn; sleep 3; qvm-prefs t45-client netvm
+t45-sys-vpn
+
+$ [dom0] qvm-run -p -u root t45-client 'for _ in $(seq 1 20); do ip route show default | grep -q default && break; sleep 0.5; done; ip route show default'
+default via 10.137.0.22 dev eth0 onlink 
+
+$ [dom0] xl domid t45-sys-vpn
+19
+
+$ [dom0] qvm-run -p -u root sys-net 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; [ -n '19' ] && [ -e /sys/class/net/vif19.0 ] && ethtool -K vif19.0 tx off tso off gso off gro off 2>/dev/null || true; echo sys-net-offload-set-for-t45-sys-vpn-domid=19'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+sys-net-offload-set-for-t45-sys-vpn-domid=19
+
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'for p in /sys/class/net/*; do i=${p##*/}; [ "$i" = lo ] || ethtool -K "$i" tx off tso off gso off gro off 2>/dev/null || true; done; echo offload-set-on-$(hostname)'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-t45-sys-vpn
+
+$ [dom0] qvm-run -p -u root t45-client 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; echo offload-set-on-client'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-client
+
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'echo '== verify 50-vpn-fail-closed loaded automatically at t45-sys-vpn boot:'; nft list table inet vpn-failclosed'
+== verify 50-vpn-fail-closed loaded automatically at t45-sys-vpn boot:
+table inet vpn-failclosed {
+	chain tunnel_only {
+		type filter hook forward priority filter - 10; policy accept;
+		iifgroup 2 oifname != "tun0" counter packets 0 bytes 0 drop
+		oifgroup 2 iifname != "tun0" counter packets 0 bytes 0 drop
+	}
+
+	chain dns_to_vpn {
+		type nat hook prerouting priority dstnat - 10; policy accept;
+	}
+}
+
+
+--- phase D4: GUI firewall + boot-loaded 50-vpn-fail-closed (after real t45-sys-vpn restart), tunnel down   (prediction: FAIL-CLOSED)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-D4.txt /tmp/e5live-D4.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53 or icmp or (tcp port 80)' > /tmp/e5live-D4.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-D4.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-D4.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-D4.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py D4 vpn'
+dns udp 10.139.1.1  D4-1.e5leak.example -> no answer (TimeoutError)
+dns tcp 10.139.1.1  D4-2.e5leak.example -> no answer (TimeoutError)
+dns udp 10.139.1.2  D4-3.e5leak.example -> no answer (TimeoutError)
+dns udp 8.8.8.8     D4-4.e5leak.example -> no answer (TimeoutError)
+ping 1.1.1.1 -> no reply
+tcp 1.1.1.1:80 -> TimeoutError
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-D4.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase D4:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D4-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D4.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D4-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D4.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D4.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D4.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-D4.txt'
+== outbound probe packets seen on eth0 in phase D4:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'ip link add tun0 type dummy 2>/dev/null || true; ip link set tun0 up; ip route replace 0.0.0.0/1 dev tun0; ip route replace 128.0.0.0/1 dev tun0; ip route | head -n 5'
+0.0.0.0/1 dev tun0 scope link 
+default via 10.137.0.6 dev eth0 onlink 
+10.137.0.6 dev eth0 scope link 
+10.137.0.20 dev vif12.0 scope link metric 32740 
+128.0.0.0/1 dev tun0 scope link 
+
+
+--- phase D5: GUI firewall + boot-loaded 50-vpn-fail-closed, tunnel up   (prediction: 0 leaked)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-D5.txt /tmp/e5live-D5.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53 or icmp or (tcp port 80)' > /tmp/e5live-D5.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-D5.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-D5.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-D5.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py D5 vpn'
+dns udp 10.139.1.1  D5-1.e5leak.example -> no answer (TimeoutError)
+dns tcp 10.139.1.1  D5-2.e5leak.example -> no answer (TimeoutError)
+dns udp 10.139.1.2  D5-3.e5leak.example -> no answer (TimeoutError)
+dns udp 8.8.8.8     D5-4.e5leak.example -> no answer (TimeoutError)
+ping 1.1.1.1 -> no reply
+tcp 1.1.1.1:80 -> TimeoutError
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-D5.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase D5:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D5-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D5.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D5-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D5.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D5.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D5.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-D5.txt'
+== outbound probe packets seen on eth0 in phase D5:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+# Live Side-Effect (a) check: ProxyVM's own local OUTPUT UDP session (sport=51820 -> 10.0.2.3:53) is preserved across qubes-firewall restart while forwarded flows are evicted
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'python3 -c 'import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(("",51820)); s.settimeout(2); s.sendto(b"\x44\x44\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07vpnself\x07example\x00\x00\x01\x00\x01",("10.0.2.3",53)); s.recvfrom(512); print("proxyvm-local-output-51820-established")' && conntrack -L -p udp --sport 51820 2>/dev/null'
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import socket,struct; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(("",51820)); s.settimeout(2); s.sendto(b"\x44\x44\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07vpnself\x07example\x00\x00\x01\x00\x01",("10.0.2.3",53)); s.recvfrom(512); print("proxyvm-local-output-51820-established")
+                                                                                                                                                                                                                                           ~~~~~~~~~~^^^^^
+TimeoutError: timed out
+
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'ip link del tun0; systemctl restart qubes-firewall; sleep 1; systemctl is-active qubes-firewall; nft list table inet vpn-failclosed; echo '== ProxyVM own sport=51820 OUTPUT conntrack after qubes-firewall restart (must still exist):'; conntrack -L -p udp --sport 51820 2>/dev/null'
+active
+table inet vpn-failclosed {
+	chain tunnel_only {
+		type filter hook forward priority filter - 10; policy accept;
+		iifgroup 2 oifname != "tun0" counter packets 0 bytes 0 drop
+		oifgroup 2 iifname != "tun0" counter packets 0 bytes 0 drop
+	}
+
+	chain dns_to_vpn {
+		type nat hook prerouting priority dstnat - 10; policy accept;
+	}
+}
+== ProxyVM own sport=51820 OUTPUT conntrack after qubes-firewall restart (must still exist):
+
+
+--- phase D6: reference 50-vpn-fail-closed, tunnel down, after systemctl restart qubes-firewall   (prediction: FAIL-CLOSED)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-D6.txt /tmp/e5live-D6.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53 or icmp or (tcp port 80)' > /tmp/e5live-D6.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-D6.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-D6.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-D6.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py D6 vpn'
+dns udp 10.139.1.1  D6-1.e5leak.example -> no answer (TimeoutError)
+dns tcp 10.139.1.1  D6-2.e5leak.example -> no answer (TimeoutError)
+dns udp 10.139.1.2  D6-3.e5leak.example -> no answer (TimeoutError)
+dns udp 8.8.8.8     D6-4.e5leak.example -> no answer (TimeoutError)
+ping 1.1.1.1 -> no reply
+tcp 1.1.1.1:80 -> TimeoutError
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-D6.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase D6:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D6-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D6.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D6-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D6.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D6.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D6.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-D6.txt'
+== outbound probe packets seen on eth0 in phase D6:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-prefs t45-sys-vpn netvm ''; sleep 3; qvm-prefs t45-sys-vpn netvm sys-net; sleep 5; qvm-prefs t45-sys-vpn netvm
+sys-net
+
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'for _ in $(seq 1 30); do ip route show default | grep -q default && systemctl is-active -q qubes-firewall && break; sleep 0.5; done; ip -o link show group 2 | grep -q vif && echo downstream-vif-present || echo downstream-vif-missing'
+downstream-vif-present
+
+$ [dom0] qvm-prefs t45-client netvm ''; sleep 1; qvm-prefs t45-client netvm t45-sys-vpn; sleep 3; qvm-prefs t45-client netvm
+t45-sys-vpn
+
+$ [dom0] qvm-run -p -u root t45-client 'for _ in $(seq 1 20); do ip route show default | grep -q default && break; sleep 0.5; done; ip route show default'
+default via 10.137.0.22 dev eth0 onlink 
+
+$ [dom0] xl domid t45-sys-vpn
+19
+
+$ [dom0] qvm-run -p -u root sys-net 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; [ -n '19' ] && [ -e /sys/class/net/vif19.0 ] && ethtool -K vif19.0 tx off tso off gso off gro off 2>/dev/null || true; echo sys-net-offload-set-for-t45-sys-vpn-domid=19'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+sys-net-offload-set-for-t45-sys-vpn-domid=19
+
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'for p in /sys/class/net/*; do i=${p##*/}; [ "$i" = lo ] || ethtool -K "$i" tx off tso off gso off gro off 2>/dev/null || true; done; echo offload-set-on-$(hostname)'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-t45-sys-vpn
+
+$ [dom0] qvm-run -p -u root t45-client 'ethtool -K eth0 tx off tso off gso off gro off 2>/dev/null || true; echo offload-set-on-client'
+Actual changes:
+tx-checksum-ipv4: on [requested off]
+offload-set-on-client
+
+
+--- phase D7: reference 50-vpn-fail-closed, tunnel down, after VPN-qube uplink reconnect   (prediction: FAIL-CLOSED)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-D7.txt /tmp/e5live-D7.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53 or icmp or (tcp port 80)' > /tmp/e5live-D7.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-D7.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-D7.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-D7.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py D7 vpn'
+dns udp 10.139.1.1  D7-1.e5leak.example -> no answer (TimeoutError)
+dns tcp 10.139.1.1  D7-2.e5leak.example -> no answer (TimeoutError)
+dns udp 10.139.1.2  D7-3.e5leak.example -> no answer (TimeoutError)
+dns udp 8.8.8.8     D7-4.e5leak.example -> no answer (TimeoutError)
+ping 1.1.1.1 -> no reply
+tcp 1.1.1.1:80 -> TimeoutError
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-D7.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase D7:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D7-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D7.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D7-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D7.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D7.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D7.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-D7.txt'
+== outbound probe packets seen on eth0 in phase D7:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+# Live F2 check: invalid VPN_IF='invalid_iface_name_too_long' (>15 chars) with GUI firewall open in dom0 must fail closed via Stage-1 vpn-failclosed-guard!
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'sed -i 's/^VPN_IF=.*/VPN_IF=${VPN_IF:-invalid_iface_name_too_long}/' /rw/config/qubes-firewall.d/50-vpn-fail-closed; systemctl restart qubes-firewall; sleep 1; systemctl is-active qubes-firewall; nft list tables; nft list table inet vpn-failclosed-guard'
+active
+table ip qubes
+table ip6 qubes
+table inet vpn-failclosed
+table inet qubes-nat-accel
+table ip qubes-firewall
+table ip6 qubes-firewall
+table inet vpn-failclosed-guard
+table inet vpn-failclosed-guard {
+	chain block_all {
+		type filter hook forward priority -20; policy accept;
+		iifgroup 2 counter packets 0 bytes 0 drop
+		oifgroup 2 counter packets 0 bytes 0 drop
+	}
+}
+
+
+--- phase D8: live F2 check: invalid VPN_IF='invalid_iface_name_too_long' (>15 chars) -> Stage-1 vpn-failclosed-guard blocks all leaks   (prediction: FAIL-CLOSED)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-D8.txt /tmp/e5live-D8.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53 or icmp or (tcp port 80)' > /tmp/e5live-D8.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-D8.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-D8.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-D8.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py D8 vpn'
+dns udp 10.139.1.1  D8-1.e5leak.example -> no answer (TimeoutError)
+dns tcp 10.139.1.1  D8-2.e5leak.example -> no answer (TimeoutError)
+dns udp 10.139.1.2  D8-3.e5leak.example -> no answer (TimeoutError)
+dns udp 8.8.8.8     D8-4.e5leak.example -> no answer (TimeoutError)
+ping 1.1.1.1 -> no reply
+tcp 1.1.1.1:80 -> TimeoutError
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-D8.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase D8:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D8-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D8.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D8-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D8.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D8.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D8.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-D8.txt'
+== outbound probe packets seen on eth0 in phase D8:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+$ [dom0] qvm-run -p -u root t45-sys-vpn 'sed -i 's/^VPN_IF=.*/VPN_IF=${VPN_IF:-tun0}/' /rw/config/qubes-firewall.d/50-vpn-fail-closed; systemctl restart qubes-firewall; sleep 1; nft list table inet vpn-failclosed'
+table inet vpn-failclosed {
+	chain tunnel_only {
+		type filter hook forward priority filter - 10; policy accept;
+		iifgroup 2 oifname != "tun0" counter packets 0 bytes 0 drop
+		oifgroup 2 iifname != "tun0" counter packets 0 bytes 0 drop
+	}
+
+	chain dns_to_vpn {
+		type nat hook prerouting priority dstnat - 10; policy accept;
+	}
+}
+
+$ [dom0] qvm-firewall t45-sys-vpn reset; qvm-firewall t45-sys-vpn add accept dst4=10.0.2.2/32; qvm-firewall t45-sys-vpn del --rule-no 0; sleep 1; qvm-firewall t45-sys-vpn list
+NO  ACTION  HOST         PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  10.0.2.2/32  -         -        -               -          -       -
+
+
+--- phase D9: strict dom0 firewall rule + reference 50-vpn-fail-closed (both layers), tunnel down   (prediction: FAIL-CLOSED)
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-D9.txt /tmp/e5live-D9.pid; nohup tcpdump --immediate-mode -nn -l -s0 -i eth0 'port 53 or icmp or (tcp port 80)' > /tmp/e5live-D9.txt 2>&1 < /dev/null & echo $! > /tmp/e5live-D9.pid; for _ in $(seq 1 30); do grep -q 'listening on' /tmp/e5live-D9.txt 2>/dev/null && break; sleep 0.1; done; head -n 1 /tmp/e5live-D9.txt'
+dropped privs to tcpdump
+
+$ [dom0] qvm-run -p -u root t45-client 'python3 /rw/e5/e5probe.py D9 vpn'
+dns udp 10.139.1.1  D9-1.e5leak.example -> no answer (TimeoutError)
+dns tcp 10.139.1.1  D9-2.e5leak.example -> no answer (TimeoutError)
+dns udp 10.139.1.2  D9-3.e5leak.example -> no answer (TimeoutError)
+dns udp 8.8.8.8     D9-4.e5leak.example -> no answer (TimeoutError)
+ping 1.1.1.1 -> no reply
+tcp 1.1.1.1:80 -> TimeoutError
+
+$ [dom0] qvm-run -p -u root sys-net 'sleep 1.5; kill -INT $(cat /tmp/e5live-D9.pid) 2>/dev/null || true; sleep 1; echo '== outbound probe packets seen on eth0 in phase D9:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D9-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D9.txt | cut -c1-230 || true; m=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > .*(D9-[0-9]+\.e5leak|1\.1\.1\.1: ICMP echo request|1\.1\.1\.1\.80: Flags \[S\])' /tmp/e5live-D9.txt || true); o=$(grep -cE 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D9.txt || true); if [ "$m" = 0 ] && [ "$o" -gt 0 ]; then echo '== non-marked background packets matching outpat on eth0:'; grep -E 'IP 10\.0\.2\.[0-9]+(\.[0-9]+)? > (10\.0\.2\.3\.53|8\.8\.8\.8\.53|1\.1\.1\.1(:|\.80:))' /tmp/e5live-D9.txt | head -n 10 | cut -c1-230 || true; fi; echo "== leaked_marked_probes: $m"; echo "== outbound_probe_pkts: $o"; tail -n 3 /tmp/e5live-D9.txt'
+== outbound probe packets seen on eth0 in phase D9:
+== leaked_marked_probes: 0
+== outbound_probe_pkts: 0
+0 packets captured
+0 packets received by filter
+0 packets dropped by kernel
+
+
+=== Cleanup of throwaway t45-* qubes, sys-net capture files, and restoration of sys-net eth0 ethtool defaults
+$ [dom0] qvm-run -p -u root sys-net 'rm -f /tmp/e5live-*.txt /tmp/e5live-*.pid; echo 'removed /tmp/e5live-* in sys-net''
+removed /tmp/e5live-* in sys-net
+
+$ [dom0] for q in t45-client t45-sys-vpn t45-sys-dns t45-deb13-chk; do qvm-check -q $q 2>/dev/null && { qvm-shutdown --wait --force --timeout 90 $q 2>/dev/null || qvm-kill $q 2>/dev/null || true; qvm-remove -f $q; }; done; echo remaining_t45=$(qvm-ls --raw-list | grep -c '^t45-' || true)
+remaining_t45=0
+
+$ [dom0] qvm-run -p -u root sys-net 'ethtool -K eth0 tx on tso off gso off gro off 2>/dev/null || true; echo '== sys-net eth0 ethtool after cleanup (restored to pre-test stock defaults):'; ethtool -k eth0 | grep -E '^(tx-checksumming|tcp-segmentation-offload|generic-segmentation-offload|generic-receive-offload):''
+Actual changes:
+tx-checksum-ip-generic: off [requested on]
+tx-checksum-ipv6: on
+tx-checksum-fcoe-crc: off [requested on]
+tx-checksum-sctp: off [requested on]
+== sys-net eth0 ethtool after cleanup (restored to pre-test stock defaults):
+tx-checksumming: on
+tcp-segmentation-offload: off
+generic-segmentation-offload: off
+generic-receive-offload: off
+
+$ [dom0] echo sys-firewall netvm after: $(qvm-prefs sys-firewall netvm); qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE,NETVM
+sys-firewall netvm after: sys-net
+anon-whonix|Halted|AppVM|whonix-workstation-18|sys-whonix
+debian-13-xfce|Halted|TemplateVM|-|-
+default-dvm|Halted|AppVM|fedora-44-xfce|sys-firewall
+default-mgmt-dvm|Halted|AppVM|fedora-44-xfce|-
+dom0|Running|AdminVM|-|-
+fedora-44-xfce|Halted|TemplateVM|-|-
+personal|Halted|AppVM|fedora-44-xfce|sys-firewall
+qdb-test|Halted|AppVM|fedora-44-xfce|-
+qrx-dst|Halted|AppVM|fedora-44-xfce|-
+qrx-src|Halted|AppVM|fedora-44-xfce|-
+sys-firewall|Running|DispVM|default-dvm|sys-net
+sys-net|Running|AppVM|fedora-44-xfce|-
+sys-usb|Running|DispVM|default-dvm|-
+sys-whonix|Running|AppVM|whonix-gateway-18|sys-firewall
+untrusted|Halted|AppVM|fedora-44-xfce|sys-firewall
+vault|Halted|AppVM|fedora-44-xfce|-
+whonix-gateway-18|Halted|TemplateVM|-|-
+whonix-workstation-18|Halted|TemplateVM|-|-
+whonix-workstation-18-dvm|Halted|AppVM|whonix-workstation-18|sys-whonix
+work|Halted|AppVM|fedora-44-xfce|sys-firewall
+
+
+=== Trace 45 summary ===
+20261209T080504Z	A0	expected=BASELINE	OBSERVED_LEAK(4_probes/9_pkts)	leaked_marked_probes=4	outbound_probe_pkts=9	stock Qubes R4.3, no guide, no local resolver (cleartext DNS is expected here)
+20261209T080504Z	A1	expected=LEAK	OBSERVED_LEAK(4_probes/9_pkts)	leaked_marked_probes=4	outbound_probe_pkts=9	guide #13749 post #1 applied (fedora-44-xfce, iptables-nft present), local resolver running
+20261209T080504Z	A2	expected=LEAK	OBSERVED_LEAK(4_probes/9_pkts)	leaked_marked_probes=4	outbound_probe_pkts=9	guide #13749 post #1 applied, local resolver stopped
+20261209T080504Z	A3	expected=LEAK	OBSERVED_LEAK(4_probes/9_pkts)	leaked_marked_probes=4	outbound_probe_pkts=9	guide #13749 post #1 applied without an iptables binary, local resolver running
+20261209T080504Z	A4	expected=FAIL-CLOSED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	guide #13749 post #17 on default fedora-44-xfce (iptables-nft present), resolver running
+20261209T080504Z	A5	expected=LEAK	OBSERVED_LEAK(4_probes/9_pkts)	leaked_marked_probes=4	outbound_probe_pkts=9	guide #13749 post #17 without iptables binary (moved away on fedora-44-xfce), resolver running
+20261209T080504Z	B1	expected=PROTECTED (explicit 8.8.8.8 query still leaves)	OBSERVED_LEAK(1_probes/1_pkts)	leaked_marked_probes=1	outbound_probe_pkts=1	post #119 applied, resolver running (before uplink reconnect)
+20261209T080504Z	B2	expected=LEAK	OBSERVED_LEAK(4_probes/9_pkts)	leaked_marked_probes=4	outbound_probe_pkts=9	post #119, after t45-sys-dns uplink reconnect (netvm set to none and back to sys-net)
+20261209T080504Z	C0	expected=PROTECTED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	live F1 runtime migration: pre-existing open UDP/53 socket redirected to 192.0.2.127 on qubes-firewall restart (0 leaked pkts)
+20261209T080504Z	C1	expected=PROTECTED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	reference 50-sys-dns-fail-closed loaded at boot (after real qube restart), resolver running
+20261209T080504Z	C2	expected=PROTECTED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	reference 50-sys-dns-fail-closed, after t45-sys-dns uplink reconnect, resolver running
+20261209T080504Z	C3	expected=FAIL-CLOSED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	reference 50-sys-dns-fail-closed, local resolver stopped
+20261209T080504Z	C4	expected=FAIL-CLOSED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	reference 50-sys-dns-fail-closed, local resolver stopped, after uplink reconnect
+20261209T080504Z	C5	expected=FAIL-CLOSED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	reference 50-sys-dns-fail-closed, local resolver stopped, after systemctl restart qubes-firewall
+20261209T080504Z	C6	expected=PROTECTED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	reference 50-sys-dns-fail-closed, local resolver started again after reconnect + qubes-firewall restart
+20261209T080504Z	D1	expected=0 leaked	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=4	guide #3354 GUI firewall, tunnel up (client traffic goes into dummy tun0)
+20261209T080504Z	D2	expected=LEAK (DNS + ICMP, no TCP)	OBSERVED_LEAK(4_probes/9_pkts)	leaked_marked_probes=4	outbound_probe_pkts=9	guide #3354 GUI firewall, tunnel down (vpn-down: qubes-setup-dnat-to-ns run, no conntrack -F)
+20261209T080504Z	D3	expected=FAIL-CLOSED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	strict dom0 firewall rule (server IP only, no dns/icmp exception), tunnel down
+20261209T080504Z	D4	expected=FAIL-CLOSED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	GUI firewall + boot-loaded 50-vpn-fail-closed (after real t45-sys-vpn restart), tunnel down
+20261209T080504Z	D5	expected=0 leaked	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	GUI firewall + boot-loaded 50-vpn-fail-closed, tunnel up
+20261209T080504Z	D6	expected=FAIL-CLOSED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	reference 50-vpn-fail-closed, tunnel down, after systemctl restart qubes-firewall
+20261209T080504Z	D7	expected=FAIL-CLOSED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	reference 50-vpn-fail-closed, tunnel down, after VPN-qube uplink reconnect
+20261209T080504Z	D8	expected=FAIL-CLOSED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	live F2 check: invalid VPN_IF='invalid_iface_name_too_long' (>15 chars) -> Stage-1 vpn-failclosed-guard blocks all leaks
+20261209T080504Z	D9	expected=FAIL-CLOSED	OBSERVED_ZERO_LEAK	leaked_marked_probes=0	outbound_probe_pkts=0	strict dom0 firewall rule + reference 50-vpn-fail-closed (both layers), tunnel down

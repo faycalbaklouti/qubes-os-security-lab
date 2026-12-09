@@ -1243,3 +1243,88 @@ pacman-key --list-keys "Qubes OS"
 
 Expected: `0` key files on disk and `[  full  ]` trust on `Qubes OS 4.3 Archlinux Packages Signing Key` (`F3DFBD70558A3F45F01A7BA3AB187C9F85BDFCC0`; or `E5001C1D49BE9129DEEC06284C6270146C463D90` on R4.2). Permanent template-builder fix: [`expansion/e4-qubes-extra/qubes-builder-archlinux.patch`](../patches/verified/expansion/e4-qubes-extra/qubes-builder-archlinux.patch).
 
+---
+
+## 21. User-created `sys-dns` qube (#13749) & no-template-edit VPN drop-ins (`50-sys-dns-fail-closed` & `50-vpn-fail-closed`)
+
+> Tested live on Qubes OS 4.3.2 (`Trace 45` Round-2, [`45-live-forum-guide-13749-sys-dns-and-3354-openvpn-tcpdump.txt`](../traces/45-live-forum-guide-13749-sys-dns-and-3354-openvpn-tcpdump.txt) ([`.cast`](../traces/45-live-forum-guide-13749-sys-dns-and-3354-openvpn-tcpdump.cast))) and in 250+ Linux network-namespace model phases (`qubes-core-agent-linux` `v4.3.48`, IPv6 off and IPv6 on). Live: the guides' leaks, both files loaded at qube start (then uplink re-attach, resolver stop, `qubes-firewall` restart), and the `sys-dns` file loaded into a running qube with one open UDP DNS socket. Model only: the VPN file loaded into a running qube with open connections, both files keeping the qube's own and locally answered connections, and an invalid `VPN_IF` at qube start.
+>
+> **How `50-vpn-fail-closed` relates to `WORKAROUNDS.md` Section 8:** `WORKAROUNDS.md` Section 8 remains the primary two-layer VPN kill-switch procedure (template systemd unit `vpn-failclosed-killswitch.service` + 3-terminal persistent-UDP-socket leak test). [`50-vpn-fail-closed`](03-community-vpn-guides-leaks/reference/50-vpn-fail-closed) is the **no-template-modification variant** for `/rw/config/qubes-firewall.d/` inside an individual VPN AppVM (unless the qube uses `custom-persist`, in which case use `/etc/qubes/qubes-firewall.d/` in the template). Always use Section 8 Step 1's 3-terminal persistent-socket test to verify your setup.
+
+---
+
+### A. User-Created `sys-dns` Qube (`#13749`): Am I Affected, Fail-Closed Fix, and Verification
+
+**What breaks.** Qubes Forum guide [#13749](https://forum.qubes-os.org/t/13749) (*"How to set up a `sys-dns` qube"*, first post) uses Qubes R4.1 `iptables -t nat ... PR-QBS` commands. On Qubes OS 4.2 and 4.3, `PR-QBS` no longer exists, while Qubes's `ip qubes dnat-dns` chain remains active and silently forwards every client DNS query to the upstream (ISP) resolver in cleartext. DNS lookups continue working, so there is no visible error. `nftables` replies that only rewrite `ip qubes dnat-dns` (such as post #119) work at boot, then silently revert to cleartext whenever `sys-dns`'s uplink is re-attached (`sys-net` restart or `netvm` change).
+
+#### 1. Am I affected?
+
+In **`sys-dns`**, run:
+
+```sh
+sudo nft list chain ip qubes dnat-dns
+sudo nft list tables
+```
+
+If `ip qubes dnat-dns` shows `dnat to 10.139.x.x` or your upstream router/ISP IP (and you have no separate `dstnat - 10` redirect table), your `sys-dns` redirect is inactive or was overwritten. Confirm from **`sys-net`** while resolving a test name from a client qube behind `sys-dns`:
+
+```sh
+# Terminal 1 (in sys-net, replacing eth0 with your uplink from 'ip route show default'):
+sudo tcpdump -nni eth0 port 53
+
+# Terminal 2 (in a client qube behind sys-dns):
+getent hosts sysdns-leak-check.example
+```
+
+If `sysdns-leak-check.example` appears on `sys-net`'s uplink in cleartext, your `sys-dns` qube is bypassing its local encrypting resolver.
+
+#### 2. Fail-closed workaround (`50-sys-dns-fail-closed`)
+
+1. Keep a firewall qube between `sys-dns` and your app qubes: **`sys-net` <- `sys-dns` <- `sys-firewall` <- app qubes** (the topology from guide #13749's first post). For any qube attached *directly* to `sys-dns`, per-qube `qvm-firewall` rules without a `dns` line will no longer block DNS because redirected queries are answered locally inside `sys-dns` before `forward`; keeping `sys-firewall` downstream preserves per-qube DNS blocking.
+2. In **`sys-dns`** (or its DVM template if `sys-dns` is a named DisposableVM; if `custom-persist` is enabled, install in `/etc/qubes/qubes-firewall.d/` of the template instead), remove the old `iptables` / `dnat-dns` lines from `/rw/config/rc.local`, ensure your encrypting resolver listens on `127.0.0.1:53` (e.g. `dnscrypt-proxy` `listen_addresses = ['127.0.0.1:53']`), install [`50-sys-dns-fail-closed`](03-community-vpn-guides-leaks/reference/50-sys-dns-fail-closed) as `/rw/config/qubes-firewall.d/50-sys-dns-fail-closed`, make it executable, and **restart `sys-dns`**:
+
+```sh
+sudo install -d -m 0755 /rw/config/qubes-firewall.d
+sudo install -m 0755 50-sys-dns-fail-closed /rw/config/qubes-firewall.d/50-sys-dns-fail-closed
+```
+
+Then in **`dom0`**, restart `sys-dns` (`qvm-shutdown --wait sys-dns && qvm-start sys-dns`). Restarting loads the rules via `qubes-firewall` *before* `qubes-network` enables IP forwarding (avoiding `/rw/config/rc.local`'s early-boot forwarding window). If you cannot restart immediately, execute `sudo /rw/config/qubes-firewall.d/50-sys-dns-fail-closed` in `sys-dns`: Round-2 `50-sys-dns-fail-closed` then forgets existing forwarded port-53 connections (shown live for one open UDP socket, otherwise in the model) and keeps port-53 connections that `sys-dns`'s local resolver already answers (model).
+
+#### 3. Verify after the fix
+
+In **`sys-dns`**:
+
+```sh
+sudo nft list table inet sysdns-failclosed     # must show redirect_dns (dnat ip to 127.0.0.1:53) and drop_forwarded_dns
+sudo nft list chain ip qubes custom-input      # must show comment "sysdns-failclosed"
+```
+
+Repeat the `tcpdump -nni eth0 port 53` check in `sys-net` while querying from a downstream qube (including a direct query `dig @8.8.8.8 example.com`, after re-attaching `sys-dns` to `sys-net`, and after stopping `dnscrypt-proxy` to verify lookups fail closed): **`0` cleartext DNS packets** from downstream qubes should leave `sys-net`. (Note: `dnscrypt-proxy` itself may send its own configured bootstrap queries from `sys-dns` at daemon startup if bootstrap resolvers use UDP/53.)
+
+---
+
+### B. No-Template-Edit VPN Kill-Switch Drop-In (`50-vpn-fail-closed`)
+
+Pair **both** layers below (and test with the 3-terminal persistent-socket procedure in `WORKAROUNDS.md` Section 8 Step 1):
+
+1. **Layer 1 (`dom0`, with the VPN qube shut down first because `qvm-firewall reset` briefly allows all traffic):**
+
+```sh
+qvm-shutdown --wait <vpn-qube>
+qvm-firewall <vpn-qube> reset
+qvm-firewall <vpn-qube> add accept dst4=<server-ip>/32 proto=udp dstports=<port>
+qvm-firewall <vpn-qube> del --rule-no 0
+qvm-firewall <vpn-qube> list     # verify: ONLY your VPN server line; NO 'dns' line and NO 'icmp' line
+```
+
+2. **Layer 2 (inside `<vpn-qube>`, no template edit required unless `custom-persist` is enabled):**
+   Copy [`50-vpn-fail-closed`](03-community-vpn-guides-leaks/reference/50-vpn-fail-closed) to `/rw/config/qubes-firewall.d/50-vpn-fail-closed` (`chmod 0755`), set `VPN_IF` to the **actual kernel tunnel interface name shown by `ip link`** (`wg0`, `tun0`, `wg*`, etc. — **at most 15 characters**, never the human-readable VPN profile name), and **restart `<vpn-qube>`** (or run `sudo systemctl restart qubes-firewall`; that was run live with new connections only. For connections that are already open at that moment there is a model result only: the file then forgets existing forwarded connections so they cannot keep using Qubes's `qubes-accel` fast path, keeps the VPN client's own connection to its server, and leaves stage-1 `inet vpn-failclosed-guard` blocking all client forwarding if `nft` rejects `VPN_IF`. Forgetting takes about one second per 200 open connections to different hosts, and those connections can still send during that time).
+
+3. **Verify inside `<vpn-qube>` AND in `sys-net`:**
+
+```sh
+# Inside <vpn-qube> (proves the in-qube layer loaded; 0 packets in sys-net alone could just be the dom0 rule!):
+sudo nft list table inet vpn-failclosed        # must print chain tunnel_only with both iifgroup 2 / oifgroup 2 drop rules
+```
+
+Then run `WORKAROUNDS.md` Section 8 Step 1 (keep a continuous UDP socket sending in the client qube while disconnecting the VPN tunnel and watching `tcpdump -nni <uplink>` in `sys-net`): expect **`0` leaked packets**.
