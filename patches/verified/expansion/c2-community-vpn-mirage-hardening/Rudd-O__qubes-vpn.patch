@@ -1,0 +1,456 @@
+From c170322263ad71fd891c63355c699b469139be43 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:40:31 +0000
+Subject: [PATCH] hardening: block IPv6 leaks, support Qubes 4.3 nftables DNS &
+ OpenVPN 2.6/2.7, remove eval
+
+Address leak, compatibility, and input-handling defects on Qubes OS 4.3:
+1. qubes-vpn-forwarding: blackhole IPv6 table 78, install an inet nftables
+   table (qubes-vpn-forwarding) blocking vif* <-> eth* cleartext forwarding
+   for both IPv4 and IPv6 while marking vif* packets 0x78, and replace the
+   blackhole route before deleting old routes in 'blackhole' so table 78 is
+   never transiently empty on legacy setups.
+2. qubes-vpn-interface-control: export PATH including sbin directories
+   (@SBINDIR@:@BINDIR@:/usr/sbin:/usr/bin:/sbin:/bin) so OpenVPN --up/--down
+   hooks find /usr/sbin/nft on Fedora 41 and older; query
+   /qubes-netvm-primary-dns (instead of /qubes-netvm-gateway) and
+   atomically update table ip qubes chain dnat-dns on Qubes 4.3
+   (fail-closed DNS drop on down); fall back to tun_mtu when link_mtu is
+   omitted and make ifconfig_broadcast optional so tunnels forward
+   properly under OpenVPN 2.6 and 2.7.
+3. qubes-vpn-interface-control: eliminate eval on foreign_option_*,
+   route_*_*, and ipcalc output; validate IPv4/MTU/interface parameters
+   and fix the broken '[ -z "$ifconfig_netmask" -o ]' test expression.
+4. qubes-vpn-config-change-detector: parenthesize md5sum || true before
+   piping to grep -v '\.sample$' so .sample files are actually ignored.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../qubes-vpn-config-change-detector.in       |   2 +-
+ src/usr/sbin/qubes-vpn-forwarding.in          |  75 ++++--
+ src/usr/sbin/qubes-vpn-interface-control.in   | 227 +++++++++++++-----
+ 3 files changed, 229 insertions(+), 75 deletions(-)
+
+diff --git a/src/usr/libexec/qubes-vpn-config-change-detector.in b/src/usr/libexec/qubes-vpn-config-change-detector.in
+index ba8ce0e..f62cb0b 100755
+--- a/src/usr/libexec/qubes-vpn-config-change-detector.in
++++ b/src/usr/libexec/qubes-vpn-config-change-detector.in
+@@ -1,6 +1,6 @@
+ #!/bin/bash -e
+ 
+-currstate=$(md5sum "@VPNCONFDIR@"/* 2>/dev/null || true | grep -v '.sample' | sort)
++currstate=$((md5sum "@VPNCONFDIR@"/* 2>/dev/null || true) | grep -v '\.sample$' | sort)
+ prevstate=$(cat "@VPNRUNDIR@"/config-state 2>/dev/null || true)
+ echo "$currstate" > "@VPNRUNDIR@"/config-state 2>/dev/null || true
+ 
+diff --git a/src/usr/sbin/qubes-vpn-forwarding.in b/src/usr/sbin/qubes-vpn-forwarding.in
+index 091daf0..911bb11 100755
+--- a/src/usr/sbin/qubes-vpn-forwarding.in
++++ b/src/usr/sbin/qubes-vpn-forwarding.in
+@@ -4,33 +4,76 @@ if [ -e "@VPNRUNDIR@"/debug ] ; then
+     set -x
+ fi
+ 
++is_valid_ifname() {
++    [[ "$1" =~ ^[a-zA-Z0-9._-]+$ ]]
++}
++
+ if [ "$1" == "on" ] ; then
+-    @SBINDIR@/ip route add table 78 blackhole default metric 1000
+-    @SBINDIR@/ip rule add fwmark 0x78 table 78
+-    @SBINDIR@/iptables -t mangle -A PREROUTING -j MARK --set-mark 0x78 -i vif+
+-    @SBINDIR@/iptables -t nat -L QUBES-VPN >& /dev/null || {
+-        @SBINDIR@/iptables -t nat -N QUBES-VPN
++    @SBINDIR@/ip route replace table 78 blackhole default metric 1000
++    @SBINDIR@/ip rule list | grep -q 'fwmark 0x78 lookup 78' || @SBINDIR@/ip rule add fwmark 0x78 table 78
++    # Fail closed for IPv6 downstream traffic as well (prevent cleartext IPv6 leaks).
++    @SBINDIR@/ip -6 route replace table 78 blackhole default metric 1000 2>/dev/null || true
++    @SBINDIR@/ip -6 rule list 2>/dev/null | grep -q 'fwmark 0x78 lookup 78' || @SBINDIR@/ip -6 rule add fwmark 0x78 table 78 2>/dev/null || true
++    if command -v nft >/dev/null 2>&1 && nft list table ip qubes >/dev/null 2>&1 ; then
++        nft -f - << 'NFT'
++add table inet qubes-vpn-forwarding
++flush table inet qubes-vpn-forwarding
++table inet qubes-vpn-forwarding {
++    chain prerouting {
++        type filter hook prerouting priority mangle; policy accept;
++        iifname "vif*" meta mark set 0x78
+     }
+-    @SBINDIR@/iptables-save | grep -q -- '-j QUBES-VPN' || {
+-        @SBINDIR@/iptables -t nat -I PREROUTING 1 -m mark --mark 0x78 -j QUBES-VPN
++    chain forward {
++        type filter hook forward priority filter - 5; policy accept;
++        iifname "vif*" oifname "eth*" counter drop
++        iifname "eth*" oifname "vif*" counter drop
+     }
++}
++NFT
++    else
++        @SBINDIR@/iptables -t mangle -A PREROUTING -j MARK --set-mark 0x78 -i vif+
++        @SBINDIR@/ip6tables -t mangle -A PREROUTING -j MARK --set-mark 0x78 -i vif+ 2>/dev/null || true
++        @SBINDIR@/iptables -t nat -L QUBES-VPN >& /dev/null || {
++            @SBINDIR@/iptables -t nat -N QUBES-VPN
++        }
++        @SBINDIR@/iptables-save | grep -q -- '-j QUBES-VPN' || {
++            @SBINDIR@/iptables -t nat -I PREROUTING 1 -m mark --mark 0x78 -j QUBES-VPN
++        }
++    fi
+ elif [ "$1" == "off" ] ; then
+-    @SBINDIR@/iptables -t mangle -F PREROUTING
+-    @SBINDIR@/ip rule del fwmark 0x78
+-    @SBINDIR@/ip route flush table 78
++    if command -v nft >/dev/null 2>&1 && nft list table inet qubes-vpn-forwarding >/dev/null 2>&1 ; then
++        nft delete table inet qubes-vpn-forwarding
++    else
++        @SBINDIR@/iptables -t mangle -F PREROUTING || true
++        @SBINDIR@/ip6tables -t mangle -F PREROUTING 2>/dev/null || true
++    fi
++    @SBINDIR@/ip rule del fwmark 0x78 2>/dev/null || true
++    @SBINDIR@/ip route flush table 78 2>/dev/null || true
++    @SBINDIR@/ip -6 rule del fwmark 0x78 2>/dev/null || true
++    @SBINDIR@/ip -6 route flush table 78 2>/dev/null || true
+ elif [ "$1" == "blackhole" ] ; then
+-    while true ; do
+-      if [ "$( @SBINDIR@/ip route list table 78 | head -1 | grep -v ^blackhole || true )" == "" ] ; then
+-        break
+-      fi
+-      @SBINDIR@/ip route del table 78 $( @SBINDIR@/ip route list table 78 | head -1 | grep -v ^blackhole || true )
++    # Never leave table 78 empty, not even for an instant: marked traffic would
++    # fall through to the main table and leave through the uplink in cleartext.
++    # Make sure the blackhole is there first, then drop every other route.
++    @SBINDIR@/ip route replace table 78 blackhole default metric 1000
++    @SBINDIR@/ip route show table 78 2>/dev/null | while read -r route ; do
++        case "$route" in blackhole*) continue ;; esac
++        # shellcheck disable=SC2086
++        @SBINDIR@/ip route del table 78 $route 2>/dev/null || true
++    done
++    @SBINDIR@/ip -6 route replace table 78 blackhole default metric 1000 2>/dev/null || true
++    @SBINDIR@/ip -6 route show table 78 2>/dev/null | while read -r route ; do
++        case "$route" in blackhole*) continue ;; esac
++        # shellcheck disable=SC2086
++        @SBINDIR@/ip -6 route del table 78 $route 2>/dev/null || true
+     done
+ elif [ "$1" == "setuprouting" ] ; then
+     subnet=$2
+     gateway=$3
+     device=$4
++    is_valid_ifname "$device" || { echo "Invalid device name: $device" >&2; exit 1; }
+     @SBINDIR@/ip route replace table 78 to "$subnet" dev "$device"
+     @SBINDIR@/ip route replace table 78 to default via "$gateway" dev "$device"
+-    @SBINDIR@/ip route del to "$subnet" dev "$device"
++    @SBINDIR@/ip route del to "$subnet" dev "$device" || true
+     @SBINDIR@/sysctl -w net.ipv4.conf."$device".rp_filter=2
+ fi
+diff --git a/src/usr/sbin/qubes-vpn-interface-control.in b/src/usr/sbin/qubes-vpn-interface-control.in
+index f7789d9..5eff8cb 100755
+--- a/src/usr/sbin/qubes-vpn-interface-control.in
++++ b/src/usr/sbin/qubes-vpn-interface-control.in
+@@ -6,6 +6,11 @@ fi
+ 
+ myname=$( basename "$0" )
+ 
++# OpenVPN runs --up/--down scripts without PATH.  bash then falls back to a
++# built-in default that has no sbin directory on Fedora 41 and older, where
++# nft lives in /usr/sbin.
++export PATH="@SBINDIR@:@BINDIR@:/usr/sbin:/usr/bin:/sbin:/bin"
++
+ if [ "$UID" != "0" ] ; then
+   @BINDIR@/env | sudo -u root -H -- "$0" "$@"
+   exit $?
+@@ -13,6 +18,58 @@ fi
+ 
+ exec 1> >(logger -s -t "$myname") 2>&1
+ 
++is_valid_ipv4() {
++  local ip="$1" o1 o2 o3 o4
++  [[ "$ip" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
++  o1="${BASH_REMATCH[1]}"; o2="${BASH_REMATCH[2]}"; o3="${BASH_REMATCH[3]}"; o4="${BASH_REMATCH[4]}"
++  (( 10#$o1 <= 255 && 10#$o2 <= 255 && 10#$o3 <= 255 && 10#$o4 <= 255 ))
++}
++
++is_valid_ifname() {
++  [[ "$1" =~ ^[a-zA-Z0-9._-]+$ ]]
++}
++
++read_qubes_dns() {
++  local val
++  val=$(@BINDIR@/qubesdb-read "$1" 2>/dev/null || true)
++  if is_valid_ipv4 "$val" ; then
++    echo "$val"
++  fi
++}
++
++apply_nft_dns() {
++  local p_src="$1" p_dst="$2" s_src="$3" s_dst="$4"
++  local rules=""
++  if [ -n "$p_src" ] ; then
++    if [ -n "$p_dst" ] ; then
++      rules+="        ip daddr ${p_src} udp dport 53 dnat to ${p_dst}"$'\n'
++      rules+="        ip daddr ${p_src} tcp dport 53 dnat to ${p_dst}"$'\n'
++    else
++      rules+="        ip daddr ${p_src} udp dport 53 drop"$'\n'
++      rules+="        ip daddr ${p_src} tcp dport 53 drop"$'\n'
++    fi
++  fi
++  if [ -n "$s_src" ] ; then
++    if [ -n "$s_dst" ] ; then
++      rules+="        ip daddr ${s_src} udp dport 53 dnat to ${s_dst}"$'\n'
++      rules+="        ip daddr ${s_src} tcp dport 53 dnat to ${s_dst}"$'\n'
++    else
++      rules+="        ip daddr ${s_src} udp dport 53 drop"$'\n'
++      rules+="        ip daddr ${s_src} tcp dport 53 drop"$'\n'
++    fi
++  fi
++  nft -f - << NFT
++add table ip qubes
++add chain ip qubes dnat-dns
++delete chain ip qubes dnat-dns
++table ip qubes {
++    chain dnat-dns {
++        type nat hook prerouting priority dstnat; policy accept;
++${rules}    }
++}
++NFT
++}
++
+ # Now we securely read the variables from standard input.
+ # We only accept those variables we care about.
+ while IFS== read -r v V ; do
+@@ -24,7 +81,8 @@ while IFS== read -r v V ; do
+   if [ "$v" == "ifconfig_broadcast" ] ; then process=1 ; fi
+   if [ "$v" == "route_vpn_gateway"  ] ; then process=1 ; fi
+   if [ "$v" == "link_mtu"           ] ; then process=1 ; fi
+-  if [[ $v  == foreign_option_*    ]] ; then process=1 ; fi
++  if [ "$v" == "tun_mtu"            ] ; then process=1 ; fi
++  if [[ $v =~ ^foreign_option_[0-9]+$ ]] ; then process=1 ; fi
+ 
+   if [ "$process" == "1" ] ; then
+     export "$v"="$V"
+@@ -34,34 +92,72 @@ done
+ initorrestart="$6"
+ device="$1"
+ 
++if [ -n "$device" ] && ! is_valid_ifname "$device" ; then
++  logger -s -t "$myname" -p error "Invalid device name"
++  exit 1
++fi
++
++use_nft=0
++if command -v nft >/dev/null 2>&1 && nft list table ip qubes >/dev/null 2>&1 ; then
++  use_nft=1
++fi
++
++primary_dns=$(read_qubes_dns /qubes-netvm-primary-dns)
++if [ -z "$primary_dns" ] ; then
++  primary_dns=$(read_qubes_dns /qubes-netvm-gateway)
++fi
++secondary_dns=$(read_qubes_dns /qubes-netvm-secondary-dns)
++
++# OpenVPN 2.6 and later no longer export link_mtu (and never ifconfig_broadcast);
++# they export tun_mtu, which is what the tunnel device needs anyway.
++mtu="${link_mtu-}"
++if ! [[ "$mtu" =~ ^[0-9]+$ ]] || [ "$mtu" -eq 0 ] ; then
++  mtu="${tun_mtu-}"
++fi
++
+ if [ "$script_type" == "up" ] ; then
+   @SBINDIR@/qubes-vpn-forwarding blackhole
+ 
+   # Set up DNS.
+-  @SBINDIR@/iptables -t nat -F QUBES-VPN
++  if [ "$use_nft" -eq 0 ] ; then
++    @SBINDIR@/iptables -t nat -F QUBES-VPN
++  fi
+   primary_dns_vpn=
+   secondary_dns_vpn=
+   dnsstep=primary
+-  for n in `seq 10000` ; do
+-    if [ -n "$(eval echo \$foreign_option_$n)" ] ; then
+-      dns=$(eval echo \$foreign_option_$n | grep DNS | awk ' { print $3 } ')
+-      if [ -n "$dns" ] ; then
++  last_valid_dns=
++  for (( n=1; n<=10000; n++ )) ; do
++    optvar="foreign_option_${n}"
++    optval="${!optvar-}"
++    if [ -n "$optval" ] ; then
++      read -r -a optfields <<< "$optval"
++      if [ "${optfields[0]-}" == "dhcp-option" ] && [ "${optfields[1]-}" == "DNS" ] ; then
++        dns="${optfields[2]-}"
++        if ! is_valid_ipv4 "$dns" ; then
++          logger -s -t "$myname" -p warning "Ignoring invalid DNS address in ${optvar}"
++          continue
++        fi
++        last_valid_dns="$dns"
+         if [ "$dnsstep" == "primary" ] ; then
+-          primary_dns=`@BINDIR@/qubesdb-read /qubes-netvm-gateway`
+-          echo "Forwarding primary DNS $primary_dns to $dns" >&2
+-          @SBINDIR@/iptables -t nat -A QUBES-VPN -p udp -m udp --dport 53 -d "$primary_dns" -j DNAT --to-destination "$dns"
+-          @SBINDIR@/iptables -t nat -A QUBES-VPN -p tcp -m tcp --dport 53 -d "$primary_dns" -j DNAT --to-destination "$dns"
++          if [ -n "$primary_dns" ] ; then
++            echo "Forwarding primary DNS $primary_dns to $dns" >&2
++            if [ "$use_nft" -eq 0 ] ; then
++              @SBINDIR@/iptables -t nat -A QUBES-VPN -p udp -m udp --dport 53 -d "$primary_dns" -j DNAT --to-destination "$dns"
++              @SBINDIR@/iptables -t nat -A QUBES-VPN -p tcp -m tcp --dport 53 -d "$primary_dns" -j DNAT --to-destination "$dns"
++            fi
++          fi
+           primary_dns_vpn="$dns"
+           dnsstep=secondary
+         elif [ "$dnsstep" == "secondary" ] ; then
+-          secondary_dns=`@BINDIR@/qubesdb-read /qubes-netvm-secondary-dns`
+-          echo "Forwarding secondary DNS $secondary_dns to $dns" >&2
+-          @SBINDIR@/iptables -t nat -A QUBES-VPN -p udp -m udp --dport 53 -d "$secondary_dns" -j DNAT --to-destination "$dns"
+-          @SBINDIR@/iptables -t nat -A QUBES-VPN -p tcp -m tcp --dport 53 -d "$secondary_dns" -j DNAT --to-destination "$dns"
++          if [ -n "$secondary_dns" ] ; then
++            echo "Forwarding secondary DNS $secondary_dns to $dns" >&2
++            if [ "$use_nft" -eq 0 ] ; then
++              @SBINDIR@/iptables -t nat -A QUBES-VPN -p udp -m udp --dport 53 -d "$secondary_dns" -j DNAT --to-destination "$dns"
++              @SBINDIR@/iptables -t nat -A QUBES-VPN -p tcp -m tcp --dport 53 -d "$secondary_dns" -j DNAT --to-destination "$dns"
++            fi
++          fi
+           secondary_dns_vpn="$dns"
+           dnsstep=nomoarnomoar
+-        else
+-          true
+         fi
+       fi
+     else
+@@ -69,65 +165,77 @@ if [ "$script_type" == "up" ] ; then
+     fi
+   done
+   # Catch DNS requests when the remote side did not send us two DNS servers.
+-  if [ "$dnsstep" == "secondary" -a -n "$dns" ] ; then
+-    secondary_dns=`@BINDIR@/qubesdb-read /qubes-netvm-secondary-dns`
+-    echo "Forwarding secondary DNS $secondary_dns to $dns" >&2
+-    @SBINDIR@/iptables -t nat -A QUBES-VPN -p udp -m udp --dport 53 -d "$secondary_dns" -j DNAT --to-destination "$dns"
+-    @SBINDIR@/iptables -t nat -A QUBES-VPN -p tcp -m tcp --dport 53 -d "$secondary_dns" -j DNAT --to-destination "$dns"
+-    secondary_dns_vpn="$dns"
++  if [ "$dnsstep" == "secondary" ] && [ -n "$last_valid_dns" ] ; then
++    if [ -n "$secondary_dns" ] ; then
++      echo "Forwarding secondary DNS $secondary_dns to $last_valid_dns" >&2
++      if [ "$use_nft" -eq 0 ] ; then
++        @SBINDIR@/iptables -t nat -A QUBES-VPN -p udp -m udp --dport 53 -d "$secondary_dns" -j DNAT --to-destination "$last_valid_dns"
++        @SBINDIR@/iptables -t nat -A QUBES-VPN -p tcp -m tcp --dport 53 -d "$secondary_dns" -j DNAT --to-destination "$last_valid_dns"
++      fi
++    fi
++    secondary_dns_vpn="$last_valid_dns"
+     dnsstep=nomoarnomoar
+   fi
++  if [ "$use_nft" -eq 1 ] ; then
++    apply_nft_dns "$primary_dns" "$primary_dns_vpn" "$secondary_dns" "$secondary_dns_vpn"
++  fi
+ 
+   echo "Starting Qubes VPN initialization" >&2
+   if [ "$initorrestart" == "init" ] ; then
+-    if [ -z "$ifconfig_local" ] ; then
+-      logger -t "$myname" -p error "OpenVPN did not pass us a valid ifconfig_local variable"
+-      env | sort >&2
+-    elif [ -z "$link_mtu" ] ; then
+-      logger -t "$myname" -p error "OpenVPN did not pass us a valid link_mtu variable"
+-      env | sort >&2
+-    elif [ -z "$route_vpn_gateway" ] ; then
+-      logger -t "$myname" -p error "OpenVPN did not pass us a valid route_vpn_gateway variable"
+-      env | sort >&2
++    if ! is_valid_ipv4 "${ifconfig_local-}" ; then
++      logger -s -t "$myname" -p error "OpenVPN did not pass us a valid ifconfig_local variable"
++    elif ! [[ "$mtu" =~ ^[0-9]+$ ]] ; then
++      logger -s -t "$myname" -p error "OpenVPN did not pass us a valid link_mtu or tun_mtu variable"
++    elif ! is_valid_ipv4 "${route_vpn_gateway-}" ; then
++      logger -s -t "$myname" -p error "OpenVPN did not pass us a valid route_vpn_gateway variable"
+     else
+-      if [ -n "$ifconfig_remote" ] ; then
+-        echo "Setting up $dev_type device $device with MTU $link_mtu" >&2
+-        @SBINDIR@/ip link set dev "$device" up mtu "$link_mtu"
++      if [ -n "${ifconfig_remote-}" ] ; then
++        if ! is_valid_ipv4 "$ifconfig_remote" ; then
++          logger -s -t "$myname" -p error "OpenVPN did not pass us a valid ifconfig_remote variable"
++          exit 1
++        fi
++        echo "Setting up $dev_type device $device with MTU $mtu" >&2
++        @SBINDIR@/ip link set dev "$device" up mtu "$mtu"
+         echo "Setting up address $ifconfig_local with peer $ifconfig_remote" >&2
+         @SBINDIR@/ip addr add dev "$device" "$ifconfig_local" peer "$ifconfig_remote"
+         echo "Adding default route $route_vpn_gateway and peer route $ifconfig_remote in $device to VPN routing table" >&2
+         @SBINDIR@/qubes-vpn-forwarding setuprouting "$ifconfig_remote"/255.255.255.255 "$route_vpn_gateway" "$device"
+       else
+-        if [ -z "$ifconfig_netmask" -o ] ; then
+-          logger -t "$myname" -p error "OpenVPN did not pass us a valid ifconfig_netmask variable"
+-          env | sort >&2
+-        elif [ -z "$ifconfig_broadcast" ] ; then
+-          logger -t "$myname" -p error "OpenVPN did not pass us a valid ifconfig_broadcast variable"
+-          env | sort >&2
++        if ! is_valid_ipv4 "${ifconfig_netmask-}" ; then
++          logger -s -t "$myname" -p error "OpenVPN did not pass us a valid ifconfig_netmask variable"
++          exit 1
++        elif [ -n "${ifconfig_broadcast-}" ] && ! is_valid_ipv4 "$ifconfig_broadcast" ; then
++          logger -s -t "$myname" -p error "OpenVPN did not pass us a valid ifconfig_broadcast variable"
++          exit 1
++        fi
++        ifconfig_network=$(@BINDIR@/ipcalc -4n "$ifconfig_local" "$ifconfig_netmask" | awk -F= '$1=="NETWORK"{print $2}')
++        if ! is_valid_ipv4 "$ifconfig_network" ; then
++          logger -s -t "$myname" -p error "ipcalc did not return a valid network address"
++          exit 1
+         fi
+-        eval $(@BINDIR@/ipcalc -4n "$ifconfig_local" "$ifconfig_netmask") ; ifconfig_network="$NETWORK" ; unset NETWORK
+-        echo "Setting up $dev_type device $device with MTU $link_mtu" >&2
+-        @SBINDIR@/ip link set dev "$device" up mtu "$link_mtu"
++        echo "Setting up $dev_type device $device with MTU $mtu" >&2
++        @SBINDIR@/ip link set dev "$device" up mtu "$mtu"
+         echo "Setting up address $ifconfig_local with netmask $ifconfig_netmask" >&2
+-        @SBINDIR@/ip addr add dev "$device" "$ifconfig_local"/"$ifconfig_netmask" broadcast "$ifconfig_broadcast"
++        @SBINDIR@/ip addr add dev "$device" "$ifconfig_local"/"$ifconfig_netmask" broadcast "${ifconfig_broadcast:-+}"
+         echo "Adding default route $route_vpn_gateway and subnet route $ifconfig_network/$ifconfig_netmask in $device to VPN routing table" >&2
+         @SBINDIR@/qubes-vpn-forwarding setuprouting "$ifconfig_network"/"$ifconfig_netmask" "$route_vpn_gateway" "$device"
+       fi
+-      for n in `seq 10000` ; do
+-        if [ -n "$(eval echo \$route_network_$n)" ] ; then
+-          net=$(eval echo \$route_network_$n )
+-          mask=$(eval echo \$route_netmask_$n )
+-          gateway=$(eval echo \$route_gateway_$n )
+-          metric=$(eval echo \$route_metric_$n )
++      for (( n=1; n<=10000; n++ )) ; do
++        rn_var="route_network_${n}"
++        net="${!rn_var-}"
++        if [ -n "$net" ] ; then
++          rm_var="route_netmask_${n}"; mask="${!rm_var-}"
++          rg_var="route_gateway_${n}"; gateway="${!rg_var-}"
++          rt_var="route_metric_${n}"; metric="${!rt_var-}"
+           echo "Server sent us additional routes: $net/$mask gw $gateway metric $metric" >&2
+         else
+           break
+         fi
+       done
+       msg="Traffic flows through $route_vpn_gateway."
+-      if [ -n "$primary_dns" ] ; then
++      if [ -n "$primary_dns_vpn" ] ; then
+         msg="$msg\nDNS requests go to $primary_dns_vpn"
+-        if [ -n "$secondary_dns" ] ; then
++        if [ -n "$secondary_dns_vpn" ] ; then
+           msg="$msg and $secondary_dns_vpn"
+         fi
+         msg="$msg."
+@@ -140,14 +248,17 @@ elif [ "$script_type" == "down" ] ; then
+   echo "Starting Qubes VPN turndown" >&2
+   echo "Blackholing the VPN routing table" >&2
+   @SBINDIR@/qubes-vpn-forwarding blackhole
++  if [ "$use_nft" -eq 1 ] ; then
++    apply_nft_dns "$primary_dns" "" "$secondary_dns" ""
++  else
++    @SBINDIR@/iptables -t nat -F QUBES-VPN || true
++  fi
+   echo "Qubes VPN on $HOSTNAME disconnected: All traffic has been blackholed." >> "@VPNRUNDIR@"/events
+   if [ "$initorrestart" == "init" ] ; then
+-    if [ -z "$ifconfig_local" ] ; then
+-      logger -t "$myname" -p error "OpenVPN did not pass us a valid ifconfig_local variable"
+-      env | sort >&2
+-    elif [ -z "$ifconfig_netmask" ] ; then
+-      logger -t "$myname" -p error "OpenVPN did not pass us a valid ifconfig_netmask variable"
+-      env | sort >&2
++    if ! is_valid_ipv4 "${ifconfig_local-}" ; then
++      logger -s -t "$myname" -p error "OpenVPN did not pass us a valid ifconfig_local variable"
++    elif ! is_valid_ipv4 "${ifconfig_netmask-}" ; then
++      logger -s -t "$myname" -p error "OpenVPN did not pass us a valid ifconfig_netmask variable"
+     else
+       @SBINDIR@/ip link show dev "$device" >/dev/null 2>&1 && {
+         @SBINDIR@/ip addr del dev "$device" "$ifconfig_local"/"$ifconfig_netmask"
+-- 
+2.43.0
+

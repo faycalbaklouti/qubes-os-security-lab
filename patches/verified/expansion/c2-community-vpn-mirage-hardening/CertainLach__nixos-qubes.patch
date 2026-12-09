@@ -1,0 +1,338 @@
+From a0b56a318bc6427d220a04ff6dbeaa2aba020bad Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:55:31 +0000
+Subject: [PATCH] hardening: fix kernel/template path validation, reconciler
+ bugs, GetDate+nanoseconds RPC, and packaging
+
+1. nixos-qubes-tools/__init__.py: reject empty, '.', '..', '/', and NUL
+   in check_kernel_name (preventing remove_kernel('..') from targeting
+   /var/lib/qubes); fix remove_kernel(app) -> remove_kernel(kernel_name);
+   pass .read() strings to Pydantic model_validate_json().
+2. nixos-qubes-install-{kernel,template}-{rpm,url} & nix/installer/install.sh:
+   reject path traversal in kernel/template names; add EXIT cleanup traps
+   and drop exec in -url wrappers so temp RPM dirs are cleaned up; restrict
+   -url curl downloads to HTTPS TLS >=1.2 (--proto '=https'); exit 1 on
+   missing template.conf and unquote app-menu globs in install.sh.
+3. qubes-core-admin: fix 0-arg handling and support
+   qubes.GetDate+nanoseconds (any non-empty non-"0" argument under
+   LC_ALL=C, matching upstream qvm-sync-clock) in qubes.GetDate RPC; fix
+   doubled /system/system/ path in 0001-refactor-use-mutable-systemd.patch.
+4. qubes-desktop-linux-kde & oobe.nix: fix corrupt 'Exec=#!' shebang,
+   remove qubes-oobe-kernels.target self-dependency cycle, add missing
+   exit 0 when already installed, and fix template.path -> template.source.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ nix/installer/install.sh                      | 21 ++++++++++---
+ nixos/modules/virtualisation/qubes/oobe.nix   | 30 ++++++++++---------
+ .../src/nixos-qubes-install-kernel-rpm        | 14 +++++++++
+ .../src/nixos-qubes-install-kernel-url        |  6 ++--
+ .../src/nixos-qubes-install-template-rpm      |  8 +++++
+ .../src/nixos-qubes-install-template-url      |  4 +--
+ .../src/nixos_qubes_tools/__init__.py         | 20 +++++++------
+ .../qu/qubes-desktop-linux-kde/package.nix    |  2 +-
+ .../0001-refactor-use-mutable-systemd.patch   |  2 +-
+ .../qubes-core-admin/default.nix              |  8 +++--
+ 10 files changed, 78 insertions(+), 37 deletions(-)
+
+diff --git a/nix/installer/install.sh b/nix/installer/install.sh
+index 3f8a1d5..7481591 100644
+--- a/nix/installer/install.sh
++++ b/nix/installer/install.sh
+@@ -1,19 +1,32 @@
+ #!/bin/sh
++set -eu
++
++if [ "$#" -ne 1 ]; then
++  echo "Usage: $0 <template-name>" >&2
++  exit 1
++fi
+ 
+ template_name=$1
++case "$template_name" in
++  ""|"."|".."|*/*|-*)
++    echo "invalid template name: $template_name" >&2
++    exit 1
++    ;;
++esac
++
+ src_dir=$template_name
+ 
+ if ! test -f "$src_dir/template.conf"; then
+-  echo "invalid template dir"
++  echo "invalid template dir" >&2
++  exit 1
+ fi
+ 
+ dest_dir=/var/lib/qubes/vm-templates/$template_name
+ mkdir -p "$dest_dir"
+ 
+-if ls "$dest_dir/apps/*.directory" "$dest_dir/apps/*.desktop" >/dev/null 2>&1; then
++if ls "$dest_dir"/apps/*.directory "$dest_dir"/apps/*.desktop >/dev/null 2>&1; then
+   echo "--> Removing previous menu shortcuts..."
+-  xdg-desktop-menu uninstall --mode system \
+-    "$dest_dir/apps/*.directory" "$dest_dir/apps/*.desktop"
++  xdg-desktop-menu uninstall --mode system     "$dest_dir"/apps/*.directory "$dest_dir"/apps/*.desktop
+ fi
+ 
+ echo "--> Processing root.img... (this might take a while)"
+diff --git a/nixos/modules/virtualisation/qubes/oobe.nix b/nixos/modules/virtualisation/qubes/oobe.nix
+index a986e0a..eb86da6 100644
+--- a/nixos/modules/virtualisation/qubes/oobe.nix
++++ b/nixos/modules/virtualisation/qubes/oobe.nix
+@@ -48,9 +48,9 @@ in
+ 
+   config = mkIf cfg.enable {
+     systemd.targets.qubes-oobe-kernels = {
+-      description = "Target which installs Qubes templates";
++      description = "Target which installs Qubes kernels";
+       wantedBy = [ "multi-user.target" ];
+-      after = [ "qubes-oobe-kernels.target" ];
++      after = [ "qubesd.service" ];
+     };
+     systemd.targets.qubes-oobe-templates = {
+       description = "Target which installs Qubes templates";
+@@ -69,11 +69,12 @@ in
+           # But it won't allow removing templates this way. Create a reconciler managing
+           # templates marked as installed_by_rpm?
+           script = ''
+-            				if test -d "/var/lib/qubes/vm-templates/${name}"; then
+-            					echo "template is already installed";
+-            				fi
+-            				nixos-qubes-install-template-rpm "${name}" "${template.path}"
+-            			'';
++                    if test -d "/var/lib/qubes/vm-templates/${name}"; then
++                      echo "template is already installed";
++                      exit 0
++                    fi
++                    nixos-qubes-install-template-rpm "${name}" "${template.source}"
++                  '';
+           path = with pkgs; [ nixos-qubes-tools ];
+         }
+       )
+@@ -84,13 +85,14 @@ in
+           after = [ "qubesd.service" ];
+ 
+           script = ''
+-            				if test -d "/var/lib/qubes/vm-kernels/${name}"; then
+-            					echo "kernel is already installed";
+-            				fi
+-            				nixos-qubes-install-kernel-rpm "${name}" \
+-            					"${kernel.version}" "${kernel.fedoraVersion}" \
+-            					"${kernel.kernel}" "${kernel.modules}"
+-            			'';
++                    if test -d "/var/lib/qubes/vm-kernels/${name}"; then
++                      echo "kernel is already installed";
++                      exit 0
++                    fi
++                    nixos-qubes-install-kernel-rpm "${name}" \
++                      "${kernel.version}" "${kernel.fedoraVersion}" \
++                      "${kernel.kernel}" "${kernel.modules}"
++                  '';
+           path = with pkgs; [ nixos-qubes-tools ];
+         }
+       );
+diff --git a/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-kernel-rpm b/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-kernel-rpm
+index 68f60d0..b297305 100755
+--- a/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-kernel-rpm
++++ b/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-kernel-rpm
+@@ -26,9 +26,23 @@ fedoraver=$3
+ rpmkernel=$4
+ rpmmodules=$5
+ 
++validate_component() {
++	case "$1" in
++		""|"."|".."|*/*|-*)
++			echo "ERROR: invalid $2: $1" >&2
++			exit 1
++			;;
++	esac
++}
++
++validate_component "$name" "kernel name"
++validate_component "$kernelver" "kernel version"
++validate_component "$fedoraver" "fedora version"
++
+ destdir=/var/lib/qubes/vm-kernels/$name
+ 
+ dir=$(mktemp -d)
++trap 'rm -rf "$dir"' EXIT
+ cd "$dir" || exit 1
+ 
+ rpmextract "$rpmkernel"
+diff --git a/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-kernel-url b/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-kernel-url
+index 56fea5b..777a088 100755
+--- a/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-kernel-url
++++ b/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-kernel-url
+@@ -41,9 +41,9 @@ kernel_rpm="$dir/kernel.rpm"
+ modules_rpm="$dir/modules.rpm"
+ 
+ echo "Downloading kernel RPM..."
+-curl --fail --location --progress-bar -o "$kernel_rpm" "$kernel_url"
++curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --progress-bar -o "$kernel_rpm" "$kernel_url"
+ echo "Downloading modules RPM..."
+-curl --fail --location --progress-bar -o "$modules_rpm" "$modules_url"
++curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --progress-bar -o "$modules_rpm" "$modules_url"
+ 
+ if [ -n "$gpg_key" ]; then
+ 	echo "Verifying RPM signatures..."
+@@ -64,4 +64,4 @@ else
+ fi
+ 
+ echo "Installing kernel '$name'..."
+-exec nixos-qubes-install-kernel-rpm "$name" "$kernelver" "$fedoraver" "$kernel_rpm" "$modules_rpm"
++nixos-qubes-install-kernel-rpm "$name" "$kernelver" "$fedoraver" "$kernel_rpm" "$modules_rpm"
+diff --git a/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-template-rpm b/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-template-rpm
+index fdee6e4..5a63eb7 100755
+--- a/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-template-rpm
++++ b/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-template-rpm
+@@ -20,7 +20,15 @@ fi
+ template_name=$1
+ template_file=$2
+ 
++case "$template_name" in
++	""|"."|".."|*/*|-*)
++		echo "ERROR: invalid template name: $template_name" >&2
++		exit 1
++		;;
++esac
++
+ dir=$(mktemp -d)
++trap 'rm -rf "$dir"' EXIT
+ cd "$dir" || exit 1
+ 
+ rpmextract "$template_file"
+diff --git a/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-template-url b/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-template-url
+index 6544e96..7478d7e 100755
+--- a/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-template-url
++++ b/pkgs/by-name/ni/nixos-qubes-tools/src/nixos-qubes-install-template-url
+@@ -31,7 +31,7 @@ trap 'rm -rf "$dir"' EXIT
+ 
+ rpm_file="$dir/template.rpm"
+ echo "Downloading $rpm_url..."
+-curl --fail --location --progress-bar -o "$rpm_file" "$rpm_url"
++curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --progress-bar -o "$rpm_file" "$rpm_url"
+ 
+ if [ -n "$gpg_key" ]; then
+ 	echo "Verifying RPM signature..."
+@@ -50,4 +50,4 @@ else
+ fi
+ 
+ echo "Installing template '$template_name'..."
+-exec nixos-qubes-install-template-rpm "$template_name" "$rpm_file"
++nixos-qubes-install-template-rpm "$template_name" "$rpm_file"
+diff --git a/pkgs/by-name/ni/nixos-qubes-tools/src/nixos_qubes_tools/__init__.py b/pkgs/by-name/ni/nixos-qubes-tools/src/nixos_qubes_tools/__init__.py
+index d0ff088..9e6b11d 100644
+--- a/pkgs/by-name/ni/nixos-qubes-tools/src/nixos_qubes_tools/__init__.py
++++ b/pkgs/by-name/ni/nixos-qubes-tools/src/nixos_qubes_tools/__init__.py
+@@ -29,8 +29,8 @@ kernel_pool = "/var/lib/qubes/vm-kernels"
+ nix_marker = "MANAGED_BY_NIX"
+ 
+ def check_kernel_name(name):
+-    if '/' in name:
+-        raise Exception("invalid kernel name: %s" % name)
++    if not name or name in ('.', '..') or '/' in name or '\x00' in name:
++        raise ValueError("invalid kernel name: %s" % name)
+ 
+ def is_kernel_valid(name):
+     kernel = join(kernel_pool, name)
+@@ -54,8 +54,8 @@ def is_kernel_managed(name):
+     return isfile(join(kernel_pool, name, nix_marker))
+ def read_management_data(name) -> KernelManagementData:
+     file = join(kernel_pool, name, nix_marker)
+-    with open(file) as marker:
+-        return KernelManagementData.model_validate_json(marker)
++    with open(file, encoding="utf-8") as marker:
++        return KernelManagementData.model_validate_json(marker.read())
+ 
+ def remove_kernel(name):
+     # Wouldn't be funny if there was a wild / in the name
+@@ -82,7 +82,7 @@ def reconcile_kernels(app, data: Data):
+ 
+         if not is_kernel_valid(kernel_name):
+             print("  is invalid, removing")
+-            remove_kernel(app)
++            remove_kernel(kernel_name)
+             continue
+         if not is_kernel_managed(kernel_name):
+             print("  is unmanaged")
+@@ -108,8 +108,10 @@ def reconcile_kernels(app, data: Data):
+         print("  is valid, skipping")
+         del kernels[kernel_name]
+     for kernel_name, kernel_path in kernels.items():
+-        if '/' in kernel_name:
+-            print("kernel name should not contain /")
++        try:
++            check_kernel_name(kernel_name)
++        except ValueError:
++            print("invalid kernel name:", kernel_name)
+             continue
+ 
+         kernel = join(kernel_pool, kernel_name)
+@@ -135,8 +137,8 @@ def reconcile_kernels(app, data: Data):
+ async def main_async(args):
+     app = args.app
+ 
+-    with open(args.data) as data_file:
+-        data = Data.model_validate_json(data_file)
++    with open(args.data, encoding="utf-8") as data_file:
++        data = Data.model_validate_json(data_file.read())
+ 
+     reconcile_kernels(app, data)
+ 
+diff --git a/pkgs/by-name/qu/qubes-desktop-linux-kde/package.nix b/pkgs/by-name/qu/qubes-desktop-linux-kde/package.nix
+index 8896210..8bea3f3 100644
+--- a/pkgs/by-name/qu/qubes-desktop-linux-kde/package.nix
++++ b/pkgs/by-name/qu/qubes-desktop-linux-kde/package.nix
+@@ -24,7 +24,7 @@ stdenv.mkDerivation {
+     substituteInPlace qubes-generate-color-palette.desktop \
+       --replace-fail "Exec=" "Exec=$out/libexec/"
+     substituteInPlace qubes-generate-color-palette \
+-      --replace-fail "#!/usr/bin/python3" "Exec=#!/usr/bin/env python3"
++      --replace-fail "#!/usr/bin/python3" "#!/usr/bin/env python3"
+   '';
+ 
+   nativeBuildInputs = [
+diff --git a/pkgs/development/python-modules/qubes-core-admin/0001-refactor-use-mutable-systemd.patch b/pkgs/development/python-modules/qubes-core-admin/0001-refactor-use-mutable-systemd.patch
+index 80e9650..a5b7f90 100644
+--- a/pkgs/development/python-modules/qubes-core-admin/0001-refactor-use-mutable-systemd.patch
++++ b/pkgs/development/python-modules/qubes-core-admin/0001-refactor-use-mutable-systemd.patch
+@@ -31,7 +31,7 @@ index 9c8d67c..ebc6397 100644
+ -                    "qubes-vm@{}.service".format(self.name),
+ +                    "rm",
+ +                    "-f",
+-+                    "/etc/systemd-mutable/system/system/multi-user.target.wants/qubes-vm@{}.service".format(self.name),
+++                    "/etc/systemd-mutable/system/multi-user.target.wants/qubes-vm@{}.service".format(self.name),
+                  ]
+              )
+          if retcode:
+diff --git a/pkgs/development/python-modules/qubes-core-admin/default.nix b/pkgs/development/python-modules/qubes-core-admin/default.nix
+index d719d46..f85a70a 100644
+--- a/pkgs/development/python-modules/qubes-core-admin/default.nix
++++ b/pkgs/development/python-modules/qubes-core-admin/default.nix
+@@ -41,17 +41,19 @@ let
+   # The only bad thing here is that original supports ClockVM... But they are
+   # not used in dom0 anyway.
+   getDateRpc = writeShellScript "qubes.GetDate" ''
+-    if test "$#" -lt 1 || test "$#" -gt 2; then
++    if test "$#" -gt 1; then
+       echo "wrong number of arguments, must have at most 1" >&2
+       exit 1
+     fi
+ 
+     arg="-Iseconds"
+-    if test "$#" -ge 2 && test "$1" -ne 0; then
++    # Match upstream qubes.GetDate: any non-empty argument other than "0"
++    # (Qubes qvm-sync-clock sends "nanoseconds") selects nanosecond resolution.
++    if test "$#" -eq 1 && test -n "$1" && test "$1" != "0"; then
+       arg="-Ins"
+     fi
+ 
+-    env -i date -u $arg
++    env -i LC_ALL=C date -u "$arg"
+   '';
+ 
+   version = "4.3.44";
+-- 
+2.43.0
+

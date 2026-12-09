@@ -1,0 +1,491 @@
+From 3549dc5c7473411e2d1ec93483048515151bbd6f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:43:31 +0000
+Subject: [PATCH] hardening: add Qubes 4.3 nftables, OpenVPN DCO & WireGuard
+ support, and harden option/DNS handling
+
+1. proxy-firewall-restrict & qubes-vpn-setup --check-firewall: support
+   native Qubes OS 4.2/4.3 nftables via table inet qubes-vpn-restrict so
+   firewall restrictions fail closed at boot on nft-only templates (e.g.
+   Debian 13 without iptables), allow established/related INPUT return
+   packets, permit established TCP/UDP egress on eth0 for OpenVPN 2.7
+   kernel data channel (ovpn-dco) packets lacking socket skgid, and pass
+   firewall integrity checks.
+2. qubes-vpn-ns: atomically manage table ip qubes chain dnat-dns on Qubes
+   4.3 (fail-closed drop on down) instead of failing on missing PR-QBS;
+   eliminate glob expansion on foreign_option_* and strictly validate IPv4
+   DNS literals; fix do_notify quoting.
+3. qubes-vpn-handler.service & qubes-vpn-setup: improve upstream's
+   best effort filter_opts option filter with a quote-stripping, BOM- and
+   inline-block-aware awk parser (not a privilege boundary on root-owned
+   configs) that filters 'setenv opt <directive>' by '<directive>',
+   preserves 'setenv' for vpn_dns, CLIENT_CERT, FORWARD_COMPATIBLE, and
+   PUSH_PEER_INFO (stripping other setenv lines), and removes common
+   script/plugin/file/config overrides; write /tmp/vpn-client.conf and
+   /tmp/userpassword.txt with mode 0600.
+4. 10_wg.conf.example: use root-only /run/qubes-vpn-wg instead of /tmp,
+   deduplicate the 0x0*ca6c nft mark check and avoid systemd sed escape
+   warnings, and permit kernel WireGuard outer UDP packets carrying
+   wg-quick FwMark 51820 (0xca6c) on eth0 without opening general ProxyVM
+   OUTPUT (profiles with a different custom FwMark fail closed unless
+   adjusted, documented in 10_wg.conf.example).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ files-main/proxy-firewall-restrict            |  66 ++++++++-
+ files-main/qubes-vpn-handler.service          |   3 +-
+ .../10_wg.conf.example                        |  23 +--
+ files-main/qubes-vpn-ns                       | 132 +++++++++++++++---
+ files-main/qubes-vpn-setup                    |  84 +++++++++--
+ 5 files changed, 256 insertions(+), 52 deletions(-)
+
+diff --git a/files-main/proxy-firewall-restrict b/files-main/proxy-firewall-restrict
+index 180afd1..4c86b5c 100644
+--- a/files-main/proxy-firewall-restrict
++++ b/files-main/proxy-firewall-restrict
+@@ -8,10 +8,63 @@
+ ##  Note: For customization, add rules to a filename in firewall.d
+ ##  other than '90_tunnel-restrict'.
+ 
++set -e
+ 
+ groupadd -rf qvpn && sync
+ 
+-# Set firewall restriction policy
++# Native nftables path for Qubes OS 4.2/4.3 (works even when iptables is absent)
++if command -v nft >/dev/null 2>&1 && nft list table ip qubes >/dev/null 2>&1; then
++    no_icmp=0
++    [ -e /var/run/qubes-service/vpn-handler-no-icmp ] && no_icmp=1
++    allow_egress=0
++    [ -e /var/run/qubes-service/vpn-handler-egress ] && allow_egress=1
++
++    {
++        echo "add table inet qubes-vpn-restrict"
++        echo "flush table inet qubes-vpn-restrict"
++        echo "table inet qubes-vpn-restrict {"
++        echo "    chain forward {"
++        echo "        type filter hook forward priority filter - 5; policy drop;"
++        echo "        ct state invalid drop"
++        echo "        oifname \"eth0\" drop"
++        echo "        iifname \"eth0\" drop"
++        echo "        iifname \"vif*\" oifname != \"eth0\" accept"
++        echo "        oifname \"vif*\" iifname != \"eth0\" ct state established,related accept"
++        echo "    }"
++        echo "    chain input {"
++        echo "        type filter hook input priority filter - 5; policy drop;"
++        echo "        iif \"lo\" accept"
++        echo "        ct state established,related accept"
++        if [ "$no_icmp" -eq 0 ]; then
++            echo "        meta l4proto { icmp, ipv6-icmp } accept"
++        fi
++        echo "    }"
++        if [ "$allow_egress" -eq 0 ]; then
++            echo "    chain output {"
++            echo "        type filter hook output priority filter - 5; policy drop;"
++            echo "        oif \"lo\" accept"
++            if [ "$no_icmp" -eq 1 ]; then
++                echo "        oifname \"eth0\" meta l4proto { icmp, ipv6-icmp } drop"
++            else
++                echo "        meta skgid \"qvpn\" meta l4proto { icmp, ipv6-icmp } accept"
++            fi
++            echo "        oifname \"eth0\" meta skgid \"qvpn\" accept"
++            # Kernel-offloaded tunnel data (OpenVPN 2.7 DCO) leaves without a socket owner:
++            # let it follow a flow that a qvpn process opened.
++            echo "        oifname \"eth0\" meta l4proto { tcp, udp } ct state established accept"
++            echo "    }"
++        elif [ "$no_icmp" -eq 1 ]; then
++            echo "    chain output {"
++            echo "        type filter hook output priority filter - 5; policy accept;"
++            echo "        oifname \"eth0\" meta l4proto { icmp, ipv6-icmp } drop"
++            echo "    }"
++        fi
++        echo "}"
++    } | nft -f -
++    exit 0
++fi
++
++# Legacy iptables fallback (Qubes OS 4.0/4.1)
+ 
+ # Stop all leaks between downstream (vif+) and upstream (Internet eth0):
+ iptables -P FORWARD DROP
+@@ -26,9 +79,9 @@ ip6tables -I FORWARD -i eth0 -j DROP
+ iptables  -P INPUT DROP
+ ip6tables -P INPUT DROP
+ 
+-# Allow established v6 traffic (v4 rule already present):
+-#iptables -A INPUT -m conntrack --ctstate ESTABLISHED -j ACCEPT
+-ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED -j ACCEPT
++# Allow established v4 and v6 traffic:
++iptables  -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
++ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+ 
+ # Disable icmp packets
+ if [ -e /var/run/qubes-service/vpn-handler-no-icmp ]; then
+@@ -57,4 +110,7 @@ iptables -I OUTPUT -p all -o eth0 -m owner --gid-owner qvpn -j ACCEPT
+ ip6tables -P OUTPUT DROP
+ ip6tables -I OUTPUT -o lo -j ACCEPT
+ ip6tables -I OUTPUT -p all -o eth0 -m owner --gid-owner qvpn -j ACCEPT
+-
++iptables  -A OUTPUT -o eth0 -p tcp -m conntrack --ctstate ESTABLISHED -j ACCEPT
++iptables  -A OUTPUT -o eth0 -p udp -m conntrack --ctstate ESTABLISHED -j ACCEPT
++ip6tables -A OUTPUT -o eth0 -p tcp -m conntrack --ctstate ESTABLISHED -j ACCEPT
++ip6tables -A OUTPUT -o eth0 -p udp -m conntrack --ctstate ESTABLISHED -j ACCEPT
+diff --git a/files-main/qubes-vpn-handler.service b/files-main/qubes-vpn-handler.service
+index 67621e0..1295bfd 100644
+--- a/files-main/qubes-vpn-handler.service
++++ b/files-main/qubes-vpn-handler.service
+@@ -17,7 +17,7 @@ Group=qvpn
+ Restart=always
+ RestartSec=10
+ TimeoutStopSec=2
+-Environment="filter_opts=user |group |up |down |ping |script-security|keepalive|persist-tun|resolv-retry|auth-user-pass|ping-restart|ping-exit|connect-retry|connect-retry-max"
++Environment="filter_opts=user|group|up|down|down-pre|up-restart|route-up|route-pre-down|ipchange|tls-verify|tls-crypt-v2-verify|dns-updown|client-connect|client-disconnect|learn-address|auth-user-pass-verify|plugin|config|log|log-append|status|writepid|ifconfig-pool-persist|chroot|daemon|setenv|setenv-safe|ping|script-security|keepalive|persist-tun|resolv-retry|auth-user-pass|ping-restart|ping-exit|connect-retry|connect-retry-max"
+ Environment="client_cmd=/usr/sbin/openvpn"
+ Environment="client_opt1=--cd /rw/config/vpn/ --config /tmp/vpn-client.conf --verb 3"
+ Environment="client_opt2=--mlock --ping 10 --ping-restart 42 --connect-retry 5 30"
+@@ -35,4 +35,3 @@ ExecStopPost=/usr/lib/qubes/qubes-vpn-setup --post-stop
+ 
+ [Install]
+ WantedBy=multi-user.target
+-
+diff --git a/files-main/qubes-vpn-handler.service.d/10_wg.conf.example b/files-main/qubes-vpn-handler.service.d/10_wg.conf.example
+index 7610e48..e70a921 100644
+--- a/files-main/qubes-vpn-handler.service.d/10_wg.conf.example
++++ b/files-main/qubes-vpn-handler.service.d/10_wg.conf.example
+@@ -8,7 +8,7 @@ RemainAfterExit=true
+ Environment="filter_opts="
+ 
+ Environment="client_cmd="
+-Environment="client_cmd=/tmp/wg-quick"
++Environment="client_cmd=/run/qubes-vpn-wg/wg-quick"
+ 
+ Environment="client_opt1="
+ Environment="client_opt1=up /tmp/vpn-client.conf"
+@@ -19,12 +19,15 @@ Environment="client_opt5="
+ 
+ Environment="userpassword_opt="
+ 
+-# Override wg-quick DNS functions:
+-ExecStartPre=/bin/cp -a /usr/bin/wg-quick /tmp
+-ExecStartPre=/bin/sed -i "/~~ function override insertion point/a set_dns() { export vpn_dns=\$DNS; /usr/lib/qubes/qubes-vpn-ns up; HAVE_SET_DNS=1; }" /tmp/wg-quick
+-ExecStartPre=/bin/sed -i "/~~ function override insertion point/a unset_dns() { /usr/lib/qubes/qubes-vpn-ns down; }" /tmp/wg-quick
+-
+-# Workaround: Allow wg access to net
+-ExecStartPre=/sbin/iptables -P OUTPUT ACCEPT
+-
+-ExecStop=/tmp/wg-quick down /tmp/vpn-client.conf
++# Override wg-quick DNS functions in a root-only runtime directory (never world-writable /tmp):
++ExecStartPre=/usr/bin/install -d -m 0700 /run/qubes-vpn-wg
++ExecStartPre=/bin/cp -a /usr/bin/wg-quick /run/qubes-vpn-wg/wg-quick
++ExecStartPre=/bin/sed -i "/~~ function override insertion point/a set_dns() { export vpn_dns=\$DNS; /usr/lib/qubes/qubes-vpn-ns up; HAVE_SET_DNS=1; }" /run/qubes-vpn-wg/wg-quick
++ExecStartPre=/bin/sed -i "/~~ function override insertion point/a unset_dns() { /usr/lib/qubes/qubes-vpn-ns down; }" /run/qubes-vpn-wg/wg-quick
++# Allow kernel WireGuard outer UDP packets carrying wg-quick FwMark 51820 (0xca6c) without opening OUTPUT.
++# Note: Profiles specifying a custom FwMark other than 51820 (0xca6c) will fail closed unless 0xca6c below is adjusted to match:
++ExecStartPre=/bin/sh -c 'if command -v nft >/dev/null 2>&1 && nft list chain inet qubes-vpn-restrict output >/dev/null 2>&1; then nft list chain inet qubes-vpn-restrict output | grep -Eq "mark 0x0*ca6c" || nft add rule inet qubes-vpn-restrict output oifname "eth0" meta l4proto udp meta mark 0xca6c accept; elif command -v iptables >/dev/null 2>&1; then iptables -C OUTPUT -o eth0 -p udp -m mark --mark 0xca6c -j ACCEPT 2>/dev/null || iptables -I OUTPUT -o eth0 -p udp -m mark --mark 0xca6c -j ACCEPT; ip6tables -C OUTPUT -o eth0 -p udp -m mark --mark 0xca6c -j ACCEPT 2>/dev/null || ip6tables -I OUTPUT -o eth0 -p udp -m mark --mark 0xca6c -j ACCEPT 2>/dev/null || true; fi'
++ExecStartPre=/bin/sh -c 'grep -qi "^[[:space:]]*FwMark[[:space:]]*=" /tmp/vpn-client.conf 2>/dev/null || sed -i "/^[[:space:]]*[[]Interface[]]/I a FwMark = 51820" /tmp/vpn-client.conf'
++ExecStartPost=/bin/sh -c 'for dev in $(wg show interfaces 2>/dev/null); do [ "$(wg show "$dev" fwmark 2>/dev/null)" != "off" ] || wg set "$dev" fwmark 51820; done'
++
++ExecStop=/run/qubes-vpn-wg/wg-quick down /tmp/vpn-client.conf
+diff --git a/files-main/qubes-vpn-ns b/files-main/qubes-vpn-ns
+index 91981cb..95a5f55 100644
+--- a/files-main/qubes-vpn-ns
++++ b/files-main/qubes-vpn-ns
+@@ -14,44 +14,123 @@
+ set -e
+ export PATH="$PATH:/usr/sbin:/sbin:/bin"
+ nspath=/var/run/qubes/qubes-vpn-ns
+-rm -f $nspath
++rm -f "$nspath"
+ hostname=$(hostname)
+ 
++is_valid_ipv4() {
++    local ip="$1" o1 o2 o3 o4
++    [[ "$ip" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
++    o1="${BASH_REMATCH[1]}"; o2="${BASH_REMATCH[2]}"; o3="${BASH_REMATCH[3]}"; o4="${BASH_REMATCH[4]}"
++    (( 10#$o1 <= 255 && 10#$o2 <= 255 && 10#$o3 <= 255 && 10#$o4 <= 255 ))
++}
++
+ do_notify() {
+     if [ ! -e /etc/fedora-release-NONE ]; then
+-        echo \'"sleep 2; notify-send \"$hostname: $1\"" --icon=$2\' | xargs su - user -c &
++        local msg="$hostname: $1"
++        local icon="${2:-network-idle}"
++        su - user -c 'sleep 2; notify-send --icon="$1" -- "$2"' _ "$icon" "$msg" >/dev/null 2>&1 &
+     fi
+ }
+ 
++use_nft=0
++if command -v nft >/dev/null 2>&1 && nft list table ip qubes >/dev/null 2>&1; then
++    use_nft=1
++fi
++
++apply_nft_dns() {
++    local ns1="$1" ns2="$2"
++    shift 2
++    local dns_list=("$@")
++    local rules=""
++    if [ "${#dns_list[@]}" -gt 0 ]; then
++        local primary="${dns_list[0]}"
++        local secondary="${dns_list[1]:-${dns_list[0]}}"
++        if is_valid_ipv4 "$ns1"; then
++            rules+="        ip daddr ${ns1} udp dport 53 dnat to ${primary}"$'\n'
++            rules+="        ip daddr ${ns1} tcp dport 53 dnat to ${primary}"$'\n'
++        fi
++        if is_valid_ipv4 "$ns2"; then
++            rules+="        ip daddr ${ns2} udp dport 53 dnat to ${secondary}"$'\n'
++            rules+="        ip daddr ${ns2} tcp dport 53 dnat to ${secondary}"$'\n'
++        fi
++        rules+="        iifname \"vif*\" udp dport 53 dnat to ${primary}"$'\n'
++        rules+="        iifname \"vif*\" tcp dport 53 dnat to ${primary}"$'\n'
++    else
++        if is_valid_ipv4 "$ns1"; then
++            rules+="        ip daddr ${ns1} udp dport 53 drop"$'\n'
++            rules+="        ip daddr ${ns1} tcp dport 53 drop"$'\n'
++        fi
++        if is_valid_ipv4 "$ns2"; then
++            rules+="        ip daddr ${ns2} udp dport 53 drop"$'\n'
++            rules+="        ip daddr ${ns2} tcp dport 53 drop"$'\n'
++        fi
++    fi
++    nft -f - << NFT
++add table ip qubes
++add chain ip qubes dnat-dns
++delete chain ip qubes dnat-dns
++table ip qubes {
++    chain dnat-dns {
++        type nat hook prerouting priority dstnat; policy accept;
++${rules}    }
++}
++NFT
++}
+ 
++valid_dns=()
+ case "$1" in
+ up|test-up)
+-    rm -f $nspath
+-    if [[ -z "$vpn_dns" ]] ; then
+-        # Parses DHCP option variables to set DNS address translation:
+-        for optionname in ${!foreign_option_*} ; do
++    rm -f "$nspath"
++    if [[ -n "$vpn_dns" ]]; then
++        read -r -a raw_dns <<< "$vpn_dns"
++        for cand in "${raw_dns[@]}"; do
++            if is_valid_ipv4 "$cand"; then
++                valid_dns+=("$cand")
++            else
++                echo "Ignoring invalid DNS address in vpn_dns: $cand" >&2
++            fi
++        done
++    else
++        # Parses DHCP option variables without glob expansion or unquoted splitting:
++        for optionname in "${!foreign_option_@}" ; do
+             option="${!optionname}"
+-            unset fops; fops=($option)
+-            if [ ${fops[1]} == "DNS" ] ; then vpn_dns="${fops[2]} $vpn_dns" ; fi
++            read -r -a fops <<< "$option"
++            if [ "${fops[0]-}" = "dhcp-option" ] && [ "${fops[1]-}" = "DNS" ] ; then
++                if is_valid_ipv4 "${fops[2]-}"; then
++                    valid_dns=("${fops[2]}" "${valid_dns[@]}")
++                else
++                    echo "Ignoring invalid DNS address in ${optionname}" >&2
++                fi
++            fi
+         done
+     fi
++    vpn_dns="${valid_dns[*]}"
+ 
+ ;;&
+ up)
+-    if [[ -n "$vpn_dns" ]] ; then
++    NS1=""
++    NS2=""
++    [ -r /var/run/qubes/qubes-ns ] && . /var/run/qubes/qubes-ns
++    if [ "${#valid_dns[@]}" -gt 0 ] ; then
+         # Set DNS address translation in firewall:
+-        echo "$vpn_dns " >$nspath
++        printf '%s \n' "$vpn_dns" > "$nspath"
+         echo "Using DNS servers $vpn_dns"
+-        iptables -t nat -F PR-QBS
+-        . /var/run/qubes/qubes-ns
+-        q_addr=""
+-        for DNS in $vpn_dns; do
+-            iptables -t nat -I PR-QBS $q_addr -i vif+ -p tcp --dport 53 -j DNAT --to $DNS
+-            iptables -t nat -I PR-QBS $q_addr -i vif+ -p udp --dport 53 -j DNAT --to $DNS
+-            q_addr="-d $NS1"
+-        done
++        if [ "$use_nft" -eq 1 ]; then
++            apply_nft_dns "${NS1:-10.139.1.1}" "${NS2:-10.139.1.2}" "${valid_dns[@]}"
++        else
++            iptables -t nat -F PR-QBS
++            q_addr=""
++            for DNS in "${valid_dns[@]}"; do
++                iptables -t nat -I PR-QBS $q_addr -i vif+ -p tcp --dport 53 -j DNAT --to "$DNS"
++                iptables -t nat -I PR-QBS $q_addr -i vif+ -p udp --dport 53 -j DNAT --to "$DNS"
++                q_addr="-d $NS1"
++            done
++        fi
+         do_notify "LINK IS UP." "network-idle"
+     else
++        if [ "$use_nft" -eq 1 ]; then
++            apply_nft_dns "${NS1:-10.139.1.1}" "${NS2:-10.139.1.2}"
++        fi
+         do_notify "LINK UP, NO DNS!" "dialog-error"
+     fi
+ 
+@@ -60,18 +139,25 @@ test-up)
+ 
+ ##  Use test-up parameter to test your basic VPN link before enabling firewall script.
+ ##  Do NOT use beyond testing period.
+-    if [[ -z "$vpn_dns" ]]; then echo "NO DNS ADDRESS FOUND."; exit 0; fi
++    if [ "${#valid_dns[@]}" -eq 0 ]; then echo "NO DNS ADDRESS FOUND."; exit 0; fi
+     [ -e /etc/resolv.vpnbak ] || cp -a /etc/resolv.conf /etc/resolv.vpnbak
+-    rm /etc/resolv.conf
+-    for DNS in $vpn_dns; do
+-        echo "nameserver $DNS" >>/etc/resolv.conf
++    rm -f /etc/resolv.conf
++    for DNS in "${valid_dns[@]}"; do
++        printf 'nameserver %s\n' "$DNS" >> /etc/resolv.conf
+     done
+     /usr/lib/qubes/qubes-setup-dnat-to-ns
+     do_notify "TEST LINK IS UP." "network-idle"
+ 
+ ;;
+ down)
+-    iptables -t nat -F PR-QBS
++    NS1=""
++    NS2=""
++    [ -r /var/run/qubes/qubes-ns ] && . /var/run/qubes/qubes-ns
++    if [ "$use_nft" -eq 1 ]; then
++        apply_nft_dns "${NS1:-10.139.1.1}" "${NS2:-10.139.1.2}"
++    else
++        iptables -t nat -F PR-QBS
++    fi
+     do_notify "LINK IS DOWN !" "dialog-error"
+ 
+ ;;
+diff --git a/files-main/qubes-vpn-setup b/files-main/qubes-vpn-setup
+index ae78ae1..4878666 100755
+--- a/files-main/qubes-vpn-setup
++++ b/files-main/qubes-vpn-setup
+@@ -9,7 +9,9 @@ hostname=$(hostname)
+ 
+ do_notify() {
+     if [ ! -e /etc/fedora-release-NONE ]; then
+-        echo \'"sleep 2; notify-send \"$hostname: $1\"" --icon=$2\' | xargs su - user -c &
++        local msg="$hostname: $1"
++        local icon="${2:-network-idle}"
++        su - user -c 'sleep 2; notify-send --icon="$1" -- "$2"' _ "$icon" "$msg" >/dev/null 2>&1 &
+     fi
+ }
+ 
+@@ -30,10 +32,12 @@ do_userpass() {
+       echo "Password login deactivated."
+     else
+       rm -f $qvpnpath/no-$upfile
+-      cat <<<"${username}" >$tmppath.tmp
+-      cat <<<"${upassword}" >>$tmppath.tmp
+-      chmod 600 $tmppath.tmp
+-      mv $tmppath.tmp $tmppath
++      umask 077
++      rm -f "$tmppath.tmp"
++      install -m 600 /dev/null "$tmppath.tmp"
++      cat <<<"${username}" >"$tmppath.tmp"
++      cat <<<"${upassword}" >>"$tmppath.tmp"
++      mv -f "$tmppath.tmp" "$tmppath"
+       cp -a $tmppath $qvpnpath/$upfile
+       echo -e "\nLogin info saved to $qvpnpath/$upfile"
+     fi
+@@ -53,12 +57,19 @@ firewall_link() {
+ case "$1" in
+ --check-firewall)
+     for i in 1 2 3; do
+-        if iptables -C FORWARD -o eth0 -j DROP \
++        if command -v nft >/dev/null 2>&1 && nft list table inet qubes-vpn-restrict >/dev/null 2>&1; then
++            nft_rules=$(nft list chain inet qubes-vpn-restrict forward 2>/dev/null || true)
++            if grep -q 'oifname "eth0" drop' <<<"$nft_rules" && grep -q 'iifname "eth0" drop' <<<"$nft_rules"; then
++                exit 0
++            fi
++        elif command -v iptables >/dev/null 2>&1 && command -v ip6tables >/dev/null 2>&1 \
++        && iptables -C FORWARD -o eth0 -j DROP \
+         && iptables -C FORWARD -i eth0 -j DROP  \
+         && ip6tables -C FORWARD -o eth0 -j DROP  \
+         && ip6tables -C FORWARD -i eth0 -j DROP ; then
+             exit 0
+-        elif [ $i = 3 ]; then
++        fi
++        if [ "$i" = 3 ]; then
+             echo "Error: Firewall rule(s) not enabled!"
+             exit 1
+         fi
+@@ -78,14 +89,63 @@ case "$1" in
+         mv $tmppath.tmp $tmppath
+ 
+     fi
++    umask 077
++    rm -f /tmp/vpn-client.conf
++    install -m 600 /dev/null /tmp/vpn-client.conf
+     if [ -n "$filter_opts" ]; then
+-        # workaround for option parser bugs and overrides:
+-        # process config to remove options.
+-        grep -Ev '^[[:space:]]*('"$filter_opts"')[[:space:]]*' \
+-          $qvpnpath/vpn-client.conf  >/tmp/vpn-client.conf
++        # Quote-aware, inline-PEM-safe directive filter preserving documented 'setenv vpn_dns':
++        FILTER_RE="^(${filter_opts})$" awk '
++        BEGIN { in_block = ""; re = ENVIRON["FILTER_RE"] }
++        NR == 1 { sub(/^\357\273\277/, "") }
++        in_block != "" {
++            print
++            line = $0
++            sub(/^[[:space:]]+/, "", line)
++            # OpenVPN ends an inline block at any line that STARTS with the closing tag
++            if (index(line, "</" in_block ">") == 1) in_block = ""
++            next
++        }
++        {
++            line = $0
++            sub(/^[[:space:]]+/, "", line)
++            if (line == "" || substr(line, 1, 1) == "#" || substr(line, 1, 1) == ";") {
++                print
++                next
++            }
++            if (match(line, /^<[A-Za-z0-9_-]+>[[:space:]]*$/)) {
++                tag = line
++                sub(/^</, "", tag); sub(/>[[:space:]]*$/, "", tag)
++                in_block = tag
++                print
++                next
++            }
++            n = split(line, toks, /[[:space:]]+/)
++            t1 = toks[1]
++            gsub(/["\047\\]/, "", t1)
++            sub(/^--/, "", t1)
++            t1 = tolower(t1)
++            t2 = (n >= 2 ? toks[2] : "")
++            gsub(/["\047\\]/, "", t2)
++            if (t1 == "setenv" && t2 == "opt") {
++                # "setenv opt X ..." is the directive X: judge it by X
++                t3 = (n >= 3 ? toks[3] : "")
++                gsub(/["\047\\]/, "", t3)
++                sub(/^--/, "", t3)
++                if (tolower(t3) ~ re) next
++                print
++                next
++            }
++            if (t1 == "setenv" && (t2 == "vpn_dns" || t2 == "CLIENT_CERT" || t2 == "FORWARD_COMPATIBLE" || t2 == "PUSH_PEER_INFO")) {
++                print
++                next
++            }
++            if (t1 ~ re) next
++            print
++        }' "$qvpnpath/vpn-client.conf" >/tmp/vpn-client.conf
+     else
+-        cp -aL $qvpnpath/vpn-client.conf /tmp
++        cat "$qvpnpath/vpn-client.conf" >/tmp/vpn-client.conf
+     fi
++    chmod 600 /tmp/vpn-client.conf
+     sync
+     if [ ! -e /etc/fedora-release ]; then
+         do_notify "Ready to start link."
+-- 
+2.43.0
+

@@ -1,0 +1,490 @@
+From 5b8d16f8b6ec313ebcb9b0492ece8fbd49e1413e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:45:52 +0000
+Subject: [PATCH] protocol: bound frame lengths, fix RExec callbacks/ports, and
+ align GUI wire formats
+
+Harden Qrexec, QubesDB, and GUI wire protocol parsing and framing while
+preserving all public .mli signatures:
+1. formats.ml & msg_chan.ml: reject negative (uint32 >= 0x80000000) and
+   oversized frame lengths before allocation/slicing (Qrexec max 66560,
+   QubesDB max QDB_MAX_DATA=3072, GUI max 262144), preventing unbounded
+   buffering on data channels.
+2. rExec.ml: fix Flow.read_line off-by-one bug that failed to advance past
+   '\n'; validate payload lengths in Data_exit_code, Hello, parse_cmdline,
+   exec, and start_connection; validate exec connect_port via
+   Vchan.Port.of_string inside Lwt.finalize so invalid ports do not raise
+   uncaught async exceptions; use Lwt.try_bind in start_connection so the
+   application callback is invoked at most once per rExec.mli and unknown
+   request_ids do not leak a vchan server; clean up pending client on EOF.
+3. gUI.ml & formats.ml: match qubes-gui-protocol.h and gui-daemon/xside.c
+   for MSG_CLIPBOARD_DATA (raw payload without an 8-byte sub-header, bounded
+   to 256001 bytes, negotiating protocol 1.2 with fallback window routing
+   for 1.1 headers); align C struct layouts and header sizes for
+   make_msg_configure (20 B), make_msg_window_hints (36 B), make_msg_wmname
+   (clamped to 128 B), make_msg_create ([x; y; width; height; parent;
+   override_redirect]), make_msg_map_info ([transient_for;
+   override_redirect]), and make_msg_mfndump (shmid/domid placeholders and
+   MFN list); guard short buffers in decode_msg_{button,motion,crossing,configure}.
+4. dB.ml: handle non-NUL-terminated 64-byte QubesDB paths with
+   String.index_opt instead of raising Not_found.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ lib/dB.ml       |  6 +++-
+ lib/formats.ml  | 67 ++++++++++++++++++++++++++-----------
+ lib/gUI.ml      | 38 ++++++++++++---------
+ lib/msg_chan.ml |  3 ++
+ lib/rExec.ml    | 88 ++++++++++++++++++++++++++++++++++---------------
+ 5 files changed, 139 insertions(+), 63 deletions(-)
+
+diff --git a/lib/dB.ml b/lib/dB.ml
+index 49f636e..6d89b0c 100644
+--- a/lib/dB.ml
++++ b/lib/dB.ml
+@@ -56,7 +56,11 @@ let recv t =
+     | None -> Fmt.failwith "Invalid message type %d" ty
+     | Some ty -> ty in
+   let path = get_msg_header_path hdr in
+-  let path = String.sub path 0 (String.index path '\x00') in
++  let path =
++    match String.index_opt path '\x00' with
++    | Some i -> String.sub path 0 i
++    | None -> path
++  in
+   Lwt.return (ty, path, data)
+ 
+ let values_for_key store key =
+diff --git a/lib/formats.ml b/lib/formats.ml
+index 2126d4f..0d19bd6 100644
+--- a/lib/formats.ml
++++ b/lib/formats.ml
+@@ -6,6 +6,13 @@ let of_int32_le i =
+   Bytes.set_int32_le b 0 i ;
+   Bytes.unsafe_to_string b
+ 
++let check_body_size ~proto ~max_size raw =
++  let size = Int32.to_int raw in
++  if Int32.compare raw 0l < 0 || size < 0 || size > max_size then
++    failwith (Printf.sprintf "%s: invalid frame body length %lu (max %d)" proto raw max_size)
++  else
++    size
++
+ module type FRAMING = sig
+   val header_size : int
+   val body_size_from_header : string -> int
+@@ -140,7 +147,9 @@ module Qrexec = struct
+ 
+   module Framing = struct
+     let header_size = sizeof_msg_header
+-    let body_size_from_header h = get_msg_header_len h |> Int32.to_int
++    let max_body_size = 65536 + 1024
++    let body_size_from_header h =
++      get_msg_header_len h |> check_body_size ~proto:"Qrexec" ~max_size:max_body_size
+   end
+ end
+ 
+@@ -174,12 +183,12 @@ module GUI = struct
+ 
+   (** VM -> Dom0, Dom0 -> VM *)
+       type msg_map_info = {
+-        override_redirect : int32;
+         transient_for     : int32;
++        override_redirect : int32;
+       }
+-      let get_msg_map_info_override_redirect h = String.get_int32_le h 0
+-      (* let set_msg_map_info_override_redirect h v = Bytes.set_int32_le h 0 v *)
+-      let get_msg_map_info_transient_for h = String.get_int32_le h 4
++      let get_msg_map_info_transient_for h = String.get_int32_le h 0
++      (* let set_msg_map_info_transient_for h v = Bytes.set_int32_le h 0 v *)
++      let get_msg_map_info_override_redirect h = String.get_int32_le h 4
+       (* let set_msg_map_info_transient_for h v = Bytes.set_int32_le h 4 v *)
+       let sizeof_msg_map_info = 8
+ 
+@@ -286,6 +295,8 @@ module GUI = struct
+    let sizeof_msg_button = 20
+ 
+   let decode_msg_button b: msg_button_t option =
++    if String.length b < sizeof_msg_button then None
++    else
+     Some ({ ty = get_msg_button_ty b ;
+             x = get_msg_button_x b ;
+             y = get_msg_button_y b ;
+@@ -307,7 +318,9 @@ module GUI = struct
+       let get_msg_motion_is_hint h = String.get_int32_le h 12
+       let sizeof_msg_motion = 16
+ 
+-  let decode_msg_motion str : msg_motion_t option = (*TODO catch exceptions *)
++  let decode_msg_motion str : msg_motion_t option =
++  if String.length str < sizeof_msg_motion then None
++  else
+   let i32 = fun f -> (f str |> Int32.to_int) in
+   Some ({
+       x = i32 get_msg_motion_x
+@@ -356,7 +369,8 @@ module GUI = struct
+    let sizeof_msg_crossing = 28
+ 
+   let decode_msg_crossing str  : msg_crossing_t option =
+-     (*TODO catch exceptions *)
++    if String.length str < sizeof_msg_crossing then None
++    else
+     Some ({ ty = get_msg_crossing_ty str
+           ;  x = get_msg_crossing_x  str
+           ;  y = get_msg_crossing_y  str
+@@ -398,6 +412,8 @@ module GUI = struct
+       let sizeof_msg_configure = 20
+ 
+   let decode_msg_configure b : msg_configure_t option =
++    if String.length b < sizeof_msg_configure then None
++    else
+     Some ({ x = get_msg_configure_x b ;
+             y = get_msg_configure_y b ;
+             width = get_msg_configure_width b ;
+@@ -701,14 +717,15 @@ http://ccrc.web.nthu.edu.tw/ezfiles/16/1016/img/598/v14n_xen.pdf
+     let offset  = 0x0l in
+     (* TODO let n = (4 * width * height + offset
+                      + (XC_PAGE_SIZE-1)) / XC_PAGE_SIZE; *)
+-    let cmds = mfns |> List.mapi (fun i -> fun _ ->
+-        of_int32_le (Int32.of_int (sizeof_shm_cmd + i*4))) in
++    let cmds = List.map of_int32_le mfns in
+     let body = String.concat "" @@ List.append [
++        of_int32_le 0l ; (* shmid placeholder filled by guid *)
+         of_int32_le width ;
+         of_int32_le height ;
+         of_int32_le 24l ; (* bits per pixel *)
+         of_int32_le offset ;
+         of_int32_le @@ Int32.of_int (num_mfn) ;
++        of_int32_le 0l ; (* domid placeholder filled by guid *)
+     ] cmds in
+     (* From https://www.qubes-os.org/doc/gui/
+        >> "shmid" and "domid" parameters are just placeholders (to be filled
+@@ -730,28 +747,33 @@ http://ccrc.web.nthu.edu.tw/ezfiles/16/1016/img/598/v14n_xen.pdf
+ 
+   let make_msg_create ~window ~width ~height ~x ~y ~override_redirect ~parent =
+     let body = String.concat "" [
+-        of_int32_le width ;
+-        of_int32_le height ;
+         of_int32_le x ;
+         of_int32_le y ;
+-        of_int32_le override_redirect ;
++        of_int32_le width ;
++        of_int32_le height ;
+         of_int32_le parent ;
++        of_int32_le override_redirect ;
+     ] in
+     let body_len = Int32.of_int sizeof_msg_create in
+     make_with_header ~window ~ty:MSG_CREATE ~body_len body
+ 
+   let make_msg_map_info ~window ~override_redirect ~transient_for =
+     let body =
+-        of_int32_le override_redirect ^
+-        of_int32_le transient_for
++        of_int32_le transient_for ^
++        of_int32_le override_redirect
+     in
+     let body_len = Int32.of_int sizeof_msg_map_info in
+     make_with_header ~window ~ty:MSG_MAP ~body_len body
+ 
+   let make_msg_wmname ~window ~wmname =
++    let max_title = sizeof_msg_wmname - 1 in
++    let wmname =
++      if String.length wmname > max_title then String.sub wmname 0 max_title
++      else wmname
++    in
+     let body =
+         wmname ^
+-        String.make (sizeof_msg_wmname-String.(length wmname)) '\000' ; (* padding to sizeof_msg_wmname *)
++        String.make (sizeof_msg_wmname - String.length wmname) '\000' ; (* padding to sizeof_msg_wmname *)
+     in
+     let body_len = Int32.of_int sizeof_msg_wmname in
+     make_with_header ~window ~ty:MSG_WMNAME ~body_len body
+@@ -764,6 +786,10 @@ http://ccrc.web.nthu.edu.tw/ezfiles/16/1016/img/598/v14n_xen.pdf
+         of_int32_le height ; (* min height *)
+         of_int32_le width ;  (* max width *)
+         of_int32_le height ; (* max height *)
++        of_int32_le 0l ;     (* width_inc *)
++        of_int32_le 0l ;     (* height_inc *)
++        of_int32_le 0l ;     (* base_width *)
++        of_int32_le 0l ;     (* base_height *)
+     ] in
+     let body_len = Int32.of_int sizeof_msg_window_hints in
+     make_with_header ~window ~ty:MSG_WINDOW_HINTS ~body_len body
+@@ -776,13 +802,14 @@ http://ccrc.web.nthu.edu.tw/ezfiles/16/1016/img/598/v14n_xen.pdf
+         of_int32_le height ;
+         of_int32_le 0l ; (* override_redirect *)
+     ] in
+-    let body_len = Int32.of_int sizeof_msg_window_hints in
++    let body_len = Int32.of_int sizeof_msg_configure in
+     make_with_header ~window ~ty:MSG_CONFIGURE ~body_len body
+ 
+   module Framing = struct
+     let header_size = sizeof_msg_header
+-    let body_size_from_header _h =
+-      get_msg_header_untrusted_len _h |> Int32.to_int
++    let max_body_size = 262144
++    let body_size_from_header h =
++      get_msg_header_untrusted_len h |> check_body_size ~proto:"GUI" ~max_size:max_body_size
+   end
+ end
+ 
+@@ -880,7 +907,9 @@ module QubesDB = struct
+ 
+   module Framing = struct
+     let header_size = sizeof_msg_header
+-    let body_size_from_header h = get_msg_header_data_len h |> Int32.to_int
++    let max_body_size = 3072
++    let body_size_from_header h =
++      get_msg_header_data_len h |> check_body_size ~proto:"QubesDB" ~max_size:max_body_size
+   end
+ end
+ 
+diff --git a/lib/gUI.ml b/lib/gUI.ml
+index d5fd7e1..8e0bace 100644
+--- a/lib/gUI.ml
++++ b/lib/gUI.ml
+@@ -11,7 +11,7 @@ module Log = (val Logs.src_log src : Logs.LOG)
+ 
+ (* QUBES_GUID_PROTOCOL_VERSION_MAJOR << 16 | QUBES_GUID_PROTOCOL_VERSION_MINOR
+    see ./qubes-gui-common/include/qubes-gui-protocol.h *)
+-let qubes_gui_protocol_version_linux = Int32.logor 0x1_0000_l 0x0001_l
++let qubes_gui_protocol_version_linux = Int32.logor 0x1_0000_l 0x0002_l
+ 
+ let gui_agent_port =
+   match Vchan.Port.of_string "6000" with
+@@ -78,18 +78,18 @@ let decode_MSG_CLOSE buf =
+   Log.warn (fun f -> f "Event: CLOSE: %a" Ohex.pp buf);
+   Window_close
+ 
++let max_clipboard_data_len = 256001
++
+ let decode_CLIPBOARD_DATA buf =
+-  Log.warn (fun f -> f "Event: CLIPBOARD_DATA: %a" Ohex.pp buf);
+-  let len = get_msg_clipboard_data_len buf |> Int32.to_int in
+-  match
+-    Int32.compare (get_msg_clipboard_data_len buf) 0l = -1
+-    || String.length buf + sizeof_msg_clipboard_data <> len with
+-  | true ->
+-    Logs.warn (fun m -> m "Got invalid CLIPBOARD_DATA msg from dom0");
++  (* In qubes-gui-protocol.h / gui-daemon/xside.c, MSG_CLIPBOARD_DATA has no
++     sub-header: msg_hdr.untrusted_len gives the exact payload byte count
++     already read by Msg_chan. *)
++  Log.debug (fun f -> f "Event: CLIPBOARD_DATA (%d bytes)" (String.length buf));
++  if String.length buf > max_clipboard_data_len then (
++    Logs.warn (fun m -> m "Got oversized CLIPBOARD_DATA msg from dom0 (%d bytes)" (String.length buf));
+     UNIT ()
+-  | false ->
+-    (* TODO expose the window id of the recipient window *)
+-    Clipboard_data (String.sub buf sizeof_msg_clipboard_data len)
++  ) else
++    Clipboard_data buf
+ 
+ let int32_of_window (w : window) : int32 = w.no
+ 
+@@ -175,15 +175,21 @@ let rec listen t () =
+   | `Eof -> failwith "End-of-file from GUId in dom0"
+   | `Ok (msg_header , msg_buf) ->
+   let window = get_msg_header_window msg_header in
++  let msg_ty = int_to_msg_type (get_msg_header_ty msg_header) in
+   let send_to_window event =
+-    match List.find (fun t -> t.no = window) t.mvar with
+-    | w -> Lwt_mvar.put w.mvar event
+-    | exception _ -> Log.warn (fun m -> m "No such window %ld" window);
+-                     Lwt.return_unit
++    match List.find_opt (fun t -> t.no = window) t.mvar with
++    | Some w -> Lwt_mvar.put w.mvar event
++    | None ->
++      begin match msg_ty, t.mvar with
++      | Some MSG_CLIPBOARD_DATA, w :: _ -> Lwt_mvar.put w.mvar event
++      | _ ->
++        Log.warn (fun m -> m "No such window %ld" window);
++        Lwt.return_unit
++      end
+   in
+   let msg_len = get_msg_header_untrusted_len msg_header |> Int32.to_int in
+   send_to_window
+-  begin match int_to_msg_type (get_msg_header_ty msg_header) with
++  begin match msg_ty with
+ 
+   (* handle fixed-length messages *)
+ 
+diff --git a/lib/msg_chan.ml b/lib/msg_chan.ml
+index 5f5032e..e59e496 100644
+--- a/lib/msg_chan.ml
++++ b/lib/msg_chan.ml
+@@ -24,6 +24,9 @@ module Make (F : Formats.FRAMING) = struct
+   }
+ 
+   let rec read_exactly t size =
++    if size < 0 then
++      fail (Failure (Printf.sprintf "Msg_chan: invalid negative read size %d" size))
++    else
+     let avail = String.length t.buffer in
+     if avail >= size then (
+       let retval = String.sub t.buffer 0 size in
+diff --git a/lib/rExec.ml b/lib/rExec.ml
+index b201f28..7898394 100644
+--- a/lib/rExec.ml
++++ b/lib/rExec.ml
+@@ -116,7 +116,7 @@ module Flow = struct
+     match i with
+     | Some i ->
+         let retval = String.sub buf 0 i in
+-        flow.stdin_buf <- String.sub flow.stdin_buf i (String.length buf-i);
++        flow.stdin_buf <- String.sub flow.stdin_buf (i + 1) (String.length buf - i - 1);
+         Lwt.return (`Ok retval)
+     | None ->
+         read_raw flow >>!= fun buf ->
+@@ -161,7 +161,13 @@ module Client_flow = struct
+       t.stderr_buf <- t.stderr_buf ^ data;
+       Lwt.return (`Ok t)
+     | `Ok (`Data_exit_code, data) ->
+-      Lwt.return (`Exit_code (Formats.Qrexec.get_exit_status_return_code data))
++      if String.length data <> Formats.Qrexec.sizeof_exit_status then (
++        Log.err (fun f -> f "invalid DATA_EXIT_CODE payload length %d; closing connection"
++          (String.length data));
++        QV.disconnect t.dstream >>= fun () ->
++        Lwt.return `Eof
++      ) else
++        Lwt.return (`Exit_code (Formats.Qrexec.get_exit_status_return_code data))
+     | `Ok (ty, _) ->
+       Log.err Formats.Qrexec.(fun f -> f "unexpected message of type %ld (%s) received; \
+                                           closing connection" (int_of_type ty) (string_of_type ty));
+@@ -218,8 +224,11 @@ let recv_hello t =
+   recv t >>= function
+   | `Eof -> Fmt.failwith "End-of-file waiting for msg_hello"
+   | `Ok (`Hello, resp) ->
+-    let peer_version = get_peer_info_version resp in
+-    Lwt.return (version_of_int peer_version)
++    if String.length resp <> sizeof_peer_info then
++      Fmt.failwith "Invalid msg_hello length %d" (String.length resp)
++    else
++      let peer_version = get_peer_info_version resp in
++      Lwt.return (version_of_int peer_version)
+   | `Ok (ty, _) -> Fmt.failwith "Expected msg_hello, got %ld" (int_of_type ty)
+ 
+ let negotiate_version (peer_version : [ version | `Unknown_version of int32 ])
+@@ -271,12 +280,10 @@ let with_flow ~ty ~domid ~port fn =
+     )
+ 
+ let port_of_int i =
+-  match Int32.to_string i |> Vchan.Port.of_string with
+-  | Ok p -> p
+-  | Error (`Msg msg) -> failwith msg
++  Printf.sprintf "%lu" i |> Vchan.Port.of_string
+ 
+ let parse_cmdline cmd =
+-  if cmd.[String.length cmd - 1] <> '\x00' then
++  if String.length cmd = 0 || cmd.[String.length cmd - 1] <> '\x00' then
+     failwith "Command not null-terminated"
+   else (
+     let cmd = String.sub cmd 0 (String.length cmd - 1) in
+@@ -286,20 +293,28 @@ let parse_cmdline cmd =
+   )
+ 
+ let exec t ~ty ~handler msg =
++  let len = String.length msg in
++  if len < sizeof_exec_params then
++    Log.warn (fun f -> f "Ignoring truncated exec message (%d bytes)" len)
++  else
+   Lwt.async (fun () ->
+     let domid = get_exec_params_connect_domain msg |> Int32.to_int in
+-    let port = get_exec_params_connect_port msg |> port_of_int in
+-    let len = String.length msg in
++    let raw_port = get_exec_params_connect_port msg in
+     let cmdline = String.sub msg sizeof_exec_params (len - sizeof_exec_params) in
+     Log.debug (fun f -> f "Execute %S" cmdline);
+     Lwt.finalize
+       (fun () ->
+-        with_flow ~ty ~domid ~port (fun flow ->
+-          parse_cmdline cmdline >>= fun (user, cmd) ->
+-          handler ~user cmd flow >>= fun return_code ->
+-          Log.debug (fun f -> f "%S returned exit status %d" cmd return_code);
+-          Lwt.return return_code
+-        )
++        match port_of_int raw_port with
++        | Error (`Msg err) ->
++          Log.warn (fun f -> f "Ignoring exec with invalid vchan port %lu: %s" raw_port err);
++          Lwt.return_unit
++        | Ok port ->
++          with_flow ~ty ~domid ~port (fun flow ->
++            parse_cmdline cmdline >>= fun (user, cmd) ->
++            handler ~user cmd flow >>= fun return_code ->
++            Log.debug (fun f -> f "%S returned exit status %d" cmd return_code);
++            Lwt.return return_code
++          )
+       )
+       (fun () ->
+         let reply = String.sub msg 0 sizeof_exec_params in
+@@ -309,12 +324,16 @@ let exec t ~ty ~handler msg =
+   )
+ 
+ let start_connection params clients =
++  if String.length params < sizeof_exec_params then (
++    Log.warn (fun f -> f "Ignoring truncated service_connect message (%d bytes)" (String.length params));
++    Lwt.return_unit
++  ) else
+   let domid = Formats.Qrexec.get_exec_params_connect_domain params in
+   let port = Formats.Qrexec.get_exec_params_connect_port params in
+   let request_id = String.sub params sizeof_exec_params (String.length params - sizeof_exec_params) in
+   Log.debug (fun f -> f "service_connect message received: domain %lu, port %lu, request_id %S" domid port request_id);
+   Log.debug (fun f -> f "Connecting...");
+-  match Vchan.Port.of_string (Int32.to_string port) with
++  match port_of_int port with
+   (* XXX: When does this ever happen? *)
+   | Error (`Msg msg) ->
+     begin match Hashtbl.find_opt clients request_id with
+@@ -326,18 +345,33 @@ let start_connection params clients =
+         Lwt.return_unit
+     end
+   | Ok port ->
+-    QV.server ~domid:(Int32.to_int domid) ~port () >>= fun remote ->
+-    send_hello remote >>= fun () ->
+-    recv_hello remote >>= fun peer_version ->
+-    let version = negotiate_version peer_version in
+-    Log.debug (fun f -> f "server connected on port %s, using protocol version %ld" (Vchan.Port.to_string port) (int_of_version version));
+     match Hashtbl.find_opt clients request_id with
++    | None ->
++      Log.debug (fun f -> f "request_id %S without client" request_id);
++      Lwt.return_unit
+     | Some client ->
+       Hashtbl.remove clients request_id;
+-      client (`Ok (Client_flow.create ~version remote))
+-    | None ->
+-        Log.debug (fun f -> f "request_id %S without client" request_id);
+-        Lwt.return_unit
++      (* Only connection setup is guarded here: [client] must be called
++         exactly once (see rExec.mli), so it runs outside the error handler. *)
++      Lwt.try_bind
++        (fun () ->
++          QV.server ~domid:(Int32.to_int domid) ~port () >>= fun remote ->
++          Lwt.catch
++            (fun () ->
++              send_hello remote >>= fun () ->
++              recv_hello remote >|= fun peer_version ->
++              let version = negotiate_version peer_version in
++              Log.debug (fun f -> f "server connected on port %s, using protocol version %ld" (Vchan.Port.to_string port) (int_of_version version));
++              Client_flow.create ~version remote
++            )
++            (fun ex -> QV.disconnect remote >>= fun () -> Lwt.reraise ex)
++        )
++        (fun flow -> client (`Ok flow))
++        (fun ex ->
++          let msg = Printexc.to_string ex in
++          Log.warn (fun f -> f "service_connect failed for %S: %s" request_id msg);
++          client (`Error msg)
++        )
+ 
+ let noop_handler ~user:_ cmd _flow =
+   match cmd with
+@@ -408,7 +442,7 @@ let qrexec t ~vm ~service client =
+   Hashtbl.add t.clients request_id client;
+   send t.t ~version:t.version ~ty trigger_service_params >>= function
+   | `Eof ->
+-    (* XXX: Should we handle this differently? *)
++    Hashtbl.remove t.clients request_id;
+     Lwt.async (fun () -> client (`Error "dom0 closed connection"));
+     Lwt.return `Closed
+   | `Ok () ->
+-- 
+2.43.0
+

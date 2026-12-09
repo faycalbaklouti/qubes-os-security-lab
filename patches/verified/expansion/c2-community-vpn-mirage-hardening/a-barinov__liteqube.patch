@@ -1,0 +1,842 @@
+From 0133a198425ed53418211689ca1da8b5d7566e98 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:59:47 +0000
+Subject: [PATCH] hardening: fix USB blkid eval, TorSetAP traversal, boot/VPN
+ kill-switch, and RPC/vault handling
+
+1. dom0 RPC handlers (liteqube.{Error,Message,SignalTor,SignalWifi,
+   SignalStorage,SignalVPN,SignalSound,SplitPassword}): avoid /bin/sh -c
+   wrappers and wildcard globbing (set -f in SignalStorage) as
+   defense-in-depth alongside qrexec-daemon argument sanitization; validate
+   tokens before AwesomeWM Remote.Eval; restrict __liteqube_internal__ in
+   SplitPassword, pass passwords over stdin instead of argv, and fix
+   broken '[ ... || ... ]' test syntax.
+2. core-keys RPC handlers (liteqube.SplitPasswordSave, SplitPasswordChecksum):
+   validate VM and token names against path traversal and shell syntax,
+   safely single-quote-escape passwords so single quotes do not corrupt
+   stored password scripts, and write checksums with printf '%s\n%s\n'.
+3. USB/storage/decrypt scripts (liteqube.StorageConfig, 3x liteqube-amount):
+   replace 'eval $(/sbin/blkid -o udev ...)' with safe 'blkid -o value -s'
+   field queries and validate device names.
+4. core-tor liteqube.TorSetAP: reject '..' and invalid characters in AP names.
+5. vm-boot-protect.sh: refuse symlinked /rw/QUARANTINE and non-symlink target
+   symlinks before chmod/chown; replace 'find | xargs chattr' with -exec.
+6. core-vpn (rc.local & liteqube-vpn): install idempotent eth0 FORWARD drop
+   rules at boot before qubes-network and at the start of ovpn_start before
+   OpenVPN connects; validate profile names and extract profile archives
+   explicitly via zipfile; pass OpenVPN credentials via 0640 root:user auth
+   file (/run/liteqube 0711, /run/liteqube/ovpn 0750 root:user) readable by
+   '--user user' on reconnects instead of bash -c argv; flush Qubes nft
+   dnat-dns before PREROUTING DNS DNAT and guard legacy PR-QBS calls.
+7. Fix CNNECTION_PORT typo in liteqube.RDP, inverted WIFI_SIGNAL check in
+   liteqube.WifiMonitor, and replace eval with 'IFS= read -r' in
+   4.VPN/9.Mail lq-addkey.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../etc/protect/vm-boot-protect.sh            | 19 ++++---
+ .../qubes-rpc/liteqube.SplitPasswordChecksum  | 12 ++--
+ .../etc/qubes-rpc/liteqube.SplitPasswordSave  | 56 +++++++++++++------
+ .../default/dom0/etc/qubes-rpc/liteqube.Error | 12 +---
+ .../dom0/etc/qubes-rpc/liteqube.Message       | 12 +---
+ .../dom0/etc/qubes-rpc/liteqube.SplitPassword | 22 +++++---
+ .../etc/qubes-rpc/liteqube.TorSetAP           | 12 ++++
+ .../etc/qubes-rpc/liteqube.WifiMonitor        |  2 +-
+ .../dom0/etc/qubes-rpc/liteqube.SignalTor     | 17 +++---
+ .../dom0/etc/qubes-rpc/liteqube.SignalWifi    | 44 ++++++++-------
+ .../usrlocal/bin/liteqube-amount              |  7 ++-
+ .../etc/qubes-rpc/liteqube.StorageConfig      |  6 +-
+ .../dom0/etc/qubes-rpc/liteqube.SignalStorage | 38 +++++++++----
+ .../protect/template.core-vpn/config/rc.local | 12 +++-
+ .../usrlocal/bin/liteqube-vpn                 | 45 ++++++++++++---
+ .../dom0/etc/qubes-rpc/liteqube.SignalVPN     | 18 +++---
+ 4.VPN/dom0-scripts/lq-addkey                  |  7 ++-
+ .../usrlocal/bin/liteqube-amount              |  7 ++-
+ .../usrlocal/bin/liteqube-amount              |  7 ++-
+ .../debian-core/etc/qubes-rpc/liteqube.RDP    |  2 +-
+ .../dom0/etc/qubes-rpc/liteqube.SignalSound   |  5 +-
+ 9.Mail/dom0-scripts/lq-addkey                 |  7 ++-
+ 22 files changed, 242 insertions(+), 127 deletions(-)
+
+diff --git a/1.Base/default/debian-core/etc/protect/vm-boot-protect.sh b/1.Base/default/debian-core/etc/protect/vm-boot-protect.sh
+index 3bfacbb..69b517c 100755
+--- a/1.Base/default/debian-core/etc/protect/vm-boot-protect.sh
++++ b/1.Base/default/debian-core/etc/protect/vm-boot-protect.sh
+@@ -80,15 +80,18 @@ find_file(){
+ # Quarantine file
+ quarantine(){
+     __QRN_FILE__="${1}"
+-    __QRN_TARGET__="${QUARANTINE_DIR}/$(basename "${__QRN_FILE__}")"
++    __QRN_TARGET__="${QUARANTINE_DIR}/$(basename -- "${__QRN_FILE__}")"
+     check "$QUARANTINE" || return 1
++    if [ -L "${QUARANTINE_DIR}" ] ; then
++        error "ERROR: Refusing symlinked quarantine directory ${QUARANTINE_DIR}" exit
++    fi
+     if [ ! -d "${QUARANTINE_DIR}" ] ; then
+         if ! mkdir -p "${QUARANTINE_DIR}" ; then
+             error "ERROR: Failed to quarantine ${__QRN_FILE__}"
+             return 1
+         fi
+     fi
+-    find "${__QRN_FILE__}" | xargs chattr -d -f -i
++    find "${__QRN_FILE__}" -exec chattr -d -f -i {} + 2>/dev/null || true
+     if [ -e "${__QRN_TARGET__}" ] ; then
+         if ! mv "${__QRN_TARGET__}" "${__QRN_TARGET__}.$(date +%s%N)" ; then
+             error "ERROR: Failed to quarantine ${__QRN_FILE__}"
+@@ -109,7 +112,7 @@ deploy(){
+     __DPL_SOURCE__="${1}"
+     __DPL_TARGET__="${2}"
+     if [ -e "${__DPL_TARGET__}" ] ; then
+-        find "${__DPL_TARGET__}" | xargs chattr -d -f -i
++        find "${__DPL_TARGET__}" -exec chattr -d -f -i {} + 2>/dev/null || true
+         if ! quarantine "${__DPL_TARGET__}" ; then
+             if ! mv "${__DPL_TARGET__}" "${__DPL_TARGET__}.$(date +%s%N)" ; then
+                 error "ERROR: Failed to deploy ${__DPL_TARGET__}"
+@@ -191,7 +194,7 @@ for FILE in $(cd "${MOUNTPOINT}" && find -P . -mindepth 1 -path "./${EXCUDE}" -p
+             fi
+         # Directory
+         elif [ -d "${SOURCE}/${FILE}" ] ; then
+-            if [ -d "${MOUNTPOINT}/${FILE}" ] ; then
++            if [ ! -L "${MOUNTPOINT}/${FILE}" ] && [ -d "${MOUNTPOINT}/${FILE}" ] ; then
+                 permissions "${SOURCE}/${FILE}" "${MOUNTPOINT}/${FILE}"
+             else
+                 deploy "${SOURCE}/${FILE}" "${MOUNTPOINT}/${FILE}"
+@@ -206,7 +209,7 @@ for FILE in $(cd "${MOUNTPOINT}" && find -P . -mindepth 1 -path "./${EXCUDE}" -p
+             fi
+         # Regular file
+         elif [ -f "${SOURCE}/${FILE}" ] ; then
+-            if [ -f "${MOUNTPOINT}/${FILE}" ] && diff "${SOURCE}/${FILE}" "${MOUNTPOINT}/${FILE}" 1>/dev/null 2>&1 ; then
++            if [ ! -L "${MOUNTPOINT}/${FILE}" ] && [ -f "${MOUNTPOINT}/${FILE}" ] && diff "${SOURCE}/${FILE}" "${MOUNTPOINT}/${FILE}" 1>/dev/null 2>&1 ; then
+                 permissions "${SOURCE}/${FILE}" "${MOUNTPOINT}/${FILE}"
+             else
+                 echo "ERROR: ${MOUNTPOINT}/${FILE} is different, here is the log:"
+@@ -220,7 +223,7 @@ for FILE in $(cd "${MOUNTPOINT}" && find -P . -mindepth 1 -path "./${EXCUDE}" -p
+     elif find_file "${FILE}" "${BASEDIR}/checksum.${VM}" "${BASEDIR}/checksum.ALL"  "SOURCE" ; then
+         # Regular files
+         if [ -f "${SOURCE}/${FILE}" ] ; then
+-            if [ -f "${MOUNTPOINT}/${FILE}" ] && [ "$(head -n 1 < "${SOURCE}/${FILE}")" = "$(sha256sum "${MOUNTPOINT}/${FILE}" | cut -d" " -f1)" ] && [ "$(tail -n 1 < "${SOURCE}/${FILE}")" = "$(sha512sum "${MOUNTPOINT}/${FILE}" | cut -d" " -f1)" ] ; then
++            if [ ! -L "${MOUNTPOINT}/${FILE}" ] && [ -f "${MOUNTPOINT}/${FILE}" ] && [ "$(head -n 1 < "${SOURCE}/${FILE}")" = "$(sha256sum "${MOUNTPOINT}/${FILE}" | cut -d" " -f1)" ] && [ "$(tail -n 1 < "${SOURCE}/${FILE}")" = "$(sha512sum "${MOUNTPOINT}/${FILE}" | cut -d" " -f1)" ] ; then
+                 permissions "${SOURCE}/${FILE}" "${MOUNTPOINT}/${FILE}"
+                 immutable "${MOUNTPOINT}/${FILE}"
+             else
+@@ -228,7 +231,7 @@ for FILE in $(cd "${MOUNTPOINT}" && find -P . -mindepth 1 -path "./${EXCUDE}" -p
+             fi
+         # Dirs
+         elif [ -d "${SOURCE}/${FILE}" ] ; then
+-            if [ -d "${MOUNTPOINT}/${FILE}" ] ; then
++            if [ ! -L "${MOUNTPOINT}/${FILE}" ] && [ -d "${MOUNTPOINT}/${FILE}" ] ; then
+                 permissions "${SOURCE}/${FILE}" "${MOUNTPOINT}/${FILE}"
+             else
+                 quarantine "${MOUNTPOINT}/${FILE}"
+@@ -237,7 +240,7 @@ for FILE in $(cd "${MOUNTPOINT}" && find -P . -mindepth 1 -path "./${EXCUDE}" -p
+ 
+     # Explicitly whitelisted files and dirs
+     elif find_file "${FILE}" "${BASEDIR}/whitelist.${VM}" "${BASEDIR}/whitelist.ALL" "SOURCE" ; then
+-        if [ -f "${SOURCE}/${FILE}" -a -f "${MOUNTPOINT}/${FILE}" ] || [ -d "${SOURCE}/${FILE}" -a -d "${MOUNTPOINT}/${FILE}" ] ; then
++        if [ ! -L "${MOUNTPOINT}/${FILE}" ] && { [ -f "${SOURCE}/${FILE}" -a -f "${MOUNTPOINT}/${FILE}" ] || [ -d "${SOURCE}/${FILE}" -a -d "${MOUNTPOINT}/${FILE}" ]; } ; then
+             permissions "${SOURCE}/${FILE}" "${MOUNTPOINT}/${FILE}"
+         else
+             quarantine "${MOUNTPOINT}/${FILE}"
+diff --git a/1.Base/default/debian-core/etc/qubes-rpc/liteqube.SplitPasswordChecksum b/1.Base/default/debian-core/etc/qubes-rpc/liteqube.SplitPasswordChecksum
+index a324e24..ea24def 100755
+--- a/1.Base/default/debian-core/etc/qubes-rpc/liteqube.SplitPasswordChecksum
++++ b/1.Base/default/debian-core/etc/qubes-rpc/liteqube.SplitPasswordChecksum
+@@ -1,8 +1,12 @@
+ #!/bin/sh
+ 
+-read VM
+-read SHA256
+-read SHA512
++IFS= read -r VM || exit 1
++IFS= read -r SHA256 || exit 1
++IFS= read -r SHA512 || exit 1
++
++case "${VM}" in
++    ""|"."|".."|*[!A-Za-z0-9._-]*) exit 1 ;;
++esac
+ 
+ PWD_FILE="/etc/protect/checksum.core-keys/home/user/password-${VM}"
+ 
+@@ -12,7 +16,7 @@ chmod 0700 "/etc/protect/checksum.core-keys"
+ chmod 0755 "/etc/protect/checksum.core-keys/home"
+ chmod 0700 "/etc/protect/checksum.core-keys/home/user"
+ 
+-echo "${SHA256}\n${SHA512}" > "${PWD_FILE}" 2>/dev/null
++printf '%s\n%s\n' "${SHA256}" "${SHA512}" > "${PWD_FILE}" 2>/dev/null
+ chown user:user "${PWD_FILE}" >/dev/null 2>&1
+ chmod 0700 "${PWD_FILE}" >/dev/null 2>&1
+ 
+diff --git a/1.Base/default/debian-core/etc/qubes-rpc/liteqube.SplitPasswordSave b/1.Base/default/debian-core/etc/qubes-rpc/liteqube.SplitPasswordSave
+index b80c914..1f514bf 100755
+--- a/1.Base/default/debian-core/etc/qubes-rpc/liteqube.SplitPasswordSave
++++ b/1.Base/default/debian-core/etc/qubes-rpc/liteqube.SplitPasswordSave
+@@ -3,33 +3,57 @@
+ /usr/bin/sudo /sbin/shutdown -c 1>/dev/null 2>&1
+ /usr/bin/sudo /sbin/shutdown +2 1>/dev/null 2>&1
+ 
+-read VM
+-read TOKEN
+-read PASSWORD
++IFS= read -r VM || exit 1
++IFS= read -r TOKEN || exit 1
++IFS= read -r PASSWORD || exit 1
++
++case "${VM}" in
++    ""|"."|".."|*[!A-Za-z0-9._-]*) exit 1 ;;
++esac
++case "${TOKEN}" in
++    ""|*[!A-Za-z0-9._@+-]*) exit 1 ;;
++esac
+ 
+ PWD_SCRIPT="/home/user/password-${VM}"
+ 
+ if ! [ -x "${PWD_SCRIPT}" ] ; then
+     /usr/bin/qrexec-client-vm dom0 liteqube.Message+"Creating password file for ${VM}"
+-    echo '#!/bin/sh' > "${PWD_SCRIPT}"
+-    echo 'case "${1}" in' >> "${PWD_SCRIPT}"
+-    echo '    *)' >> "${PWD_SCRIPT}"
+-    echo '        /usr/bin/qrexec-client-vm dom0 liteqube.Error+"${QREXEC_REMOTE_DOMAIN} requested unknown password ${1}"' >> "${PWD_SCRIPT}"
+-    echo '        ;;' >> "${PWD_SCRIPT}"
+-    echo 'esac' >> "${PWD_SCRIPT}"
+-    echo 'exit 0' >> "${PWD_SCRIPT}"
++    cat > "${PWD_SCRIPT}" << 'SCRIPT_EOF'
++#!/bin/sh
++case "${1}" in
++    *)
++        /usr/bin/qrexec-client-vm dom0 liteqube.Error+"${QREXEC_REMOTE_DOMAIN} requested unknown password ${1}"
++        ;;
++esac
++exit 0
++SCRIPT_EOF
+     chown user:user "${PWD_SCRIPT}" >/dev/null 2>&1
+     chmod 0600 "${PWD_SCRIPT}" >/dev/null 2>&1
+-elif ! grep 'case "${1}" in' < ${PWD_SCRIPT} >/dev/null 2>&1 ; then
++elif ! grep -q 'case "${1}" in' < "${PWD_SCRIPT}" >/dev/null 2>&1 ; then
+     /usr/bin/qrexec-client-vm dom0 liteqube.Error+"Unknown password file format for ${VM}"
+     exit 1
+ fi
+ 
+-chattr -i "${PWD_SCRIPT}"
+-LINE="$(awk 'index($0, "*)") {print NR}' "${PWD_SCRIPT}")"
+-sed -i "3i\\ \\ \\ \\ $TOKEN)" "${PWD_SCRIPT}"
+-sed -i "4i\\ \\ \\ \\ \\ \\ \\ \\ echo -n '$PASSWORD'" "${PWD_SCRIPT}"
+-sed -i "5i\\ \\ \\ \\ \\ \\ \\ \\ ;;" "${PWD_SCRIPT}"
++chattr -i "${PWD_SCRIPT}" 2>/dev/null || true
++
++# Safely shell-escape single quotes in PASSWORD and rewrite script without sed injection
++ESC_PASS=$(printf '%s' "${PASSWORD}" | sed "s/'/'\\\\''/g")
++TMP_SCRIPT="${PWD_SCRIPT}.tmp.$$"
++umask 077
++ESC_PASS="${ESC_PASS}" TOK="${TOKEN}" awk '
++NR == 2 {
++    print
++    print "    " ENVIRON["TOK"] ")"
++    print "        printf \"%s\" \x27" ENVIRON["ESC_PASS"] "\x27"
++    print "        ;;"
++    next
++}
++{ print }
++' "${PWD_SCRIPT}" > "${TMP_SCRIPT}" || { rm -f "${TMP_SCRIPT}"; exit 1; }
++mv -f "${TMP_SCRIPT}" "${PWD_SCRIPT}"
++chown user:user "${PWD_SCRIPT}" >/dev/null 2>&1
++chmod 0700 "${PWD_SCRIPT}" >/dev/null 2>&1
++
+ sha256sum -b "${PWD_SCRIPT}" | cut -d' ' -f1 2>/dev/null
+ sha512sum -b "${PWD_SCRIPT}" | cut -d' ' -f1 2>/dev/null
+ 
+diff --git a/1.Base/default/dom0/etc/qubes-rpc/liteqube.Error b/1.Base/default/dom0/etc/qubes-rpc/liteqube.Error
+index 96c42ed..23a4f95 100755
+--- a/1.Base/default/dom0/etc/qubes-rpc/liteqube.Error
++++ b/1.Base/default/dom0/etc/qubes-rpc/liteqube.Error
+@@ -1,17 +1,9 @@
+ #!/bin/sh
+ 
+-#USER="$(ls -1 /home | head -n 1)"
+-#BUS="/run/user/1000/bus"
+-
+-#if [ -d "/home/${USER}/.dbus/session-bus/" ] ; then
+-#    LINE="$(cat /home/${USER}/.dbus/session-bus/* | grep DBUS_SESSION_BUS_ADDRESS= | tail -n 1 )"
+-#    BUS="${LINE:25}"
+-#fi
+-
++MSG=$(printf '%s' "${1}" | tr '_' ' ')
+ LINEBREAK="
+ "
+ 
+-#sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u critical -t 5000 -i dialog-error \"${QREXEC_REMOTE_DOMAIN}$LINEBREAK${1//_/ }\"" >/dev/null 2>&1
+-sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u critical -t 5000 -i dialog-error \"${QREXEC_REMOTE_DOMAIN}$LINEBREAK${1//_/ }\"" >/dev/null 2>&1
++sudo -u user env DISPLAY=:0 notify-send -u critical -t 5000 -i dialog-error -- "${QREXEC_REMOTE_DOMAIN}${LINEBREAK}${MSG}" >/dev/null 2>&1
+ 
+ exit 0
+diff --git a/1.Base/default/dom0/etc/qubes-rpc/liteqube.Message b/1.Base/default/dom0/etc/qubes-rpc/liteqube.Message
+index 02310b1..dcb8bc0 100755
+--- a/1.Base/default/dom0/etc/qubes-rpc/liteqube.Message
++++ b/1.Base/default/dom0/etc/qubes-rpc/liteqube.Message
+@@ -1,17 +1,9 @@
+ #!/bin/sh
+ 
+-#USER="$(ls -1 /home | head -n 1)"
+-#BUS="/run/user/1000/bus"
+-
+-#if [ -d "/home/${USER}/.dbus/session-bus/" ] ; then
+-#    LINE="$(cat /home/${USER}/.dbus/session-bus/* | grep DBUS_SESSION_BUS_ADDRESS= | tail -n 1 )"
+-#    BUS="${LINE:25}"
+-#fi
+-
++MSG=$(printf '%s' "${1}" | tr '_' ' ')
+ LINEBREAK="
+ "
+ 
+-#sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"${QREXEC_REMOTE_DOMAIN}$LINEBREAK${1//_/ }\"" >/dev/null 2>&1
+-sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"${QREXEC_REMOTE_DOMAIN}$LINEBREAK${1//_/ }\"" >/dev/null 2>&1
++sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "${QREXEC_REMOTE_DOMAIN}${LINEBREAK}${MSG}" >/dev/null 2>&1
+ 
+ exit 0
+diff --git a/1.Base/default/dom0/etc/qubes-rpc/liteqube.SplitPassword b/1.Base/default/dom0/etc/qubes-rpc/liteqube.SplitPassword
+index 518a252..358645a 100755
+--- a/1.Base/default/dom0/etc/qubes-rpc/liteqube.SplitPassword
++++ b/1.Base/default/dom0/etc/qubes-rpc/liteqube.SplitPassword
+@@ -5,15 +5,21 @@ export DISPLAY=":0"
+ [ -z "${1}" ] && exit 1
+ 
+ if [ x"${1}" = x"__liteqube_internal__" ] ; then
++    # Only allow internal self-invocation (never from an untrusted remote VM over qrexec)
++    [ -z "${QREXEC_REMOTE_DOMAIN}" ] || exit 1
++    IFS= read -r PASSWORD || exit 1
+ 
+     # Save password if asked
+     sleep 1
+-    zenity --title="Password Request" --no-wrap --timeout=120 --question --text="Save password for '${3}' in '${2}'?" >>/tmp/log.txt 2>&1
++    zenity --title="Password Request" --no-wrap --timeout=120 --question --text="Save password for '${3}' in '${2}'?" >/dev/null 2>&1
+     if [ x"${?}" = x"0" ] ; then
+-        HASH="1"
+-        HASH="$(echo -e "${2}\n${3}\n${4}" | qvm-run --quiet --autostart --pass-io --no-gui --no-color-output --user root --service core-keys liteqube.SplitPasswordSave 2>/dev/null)"
+-        [ -z "${HASH}" ] || echo -e "${2}\n${HASH}" | qvm-run --quiet --autostart --pass-io --no-gui --no-color-output --user root --service debian-core liteqube.SplitPasswordChecksum 1>/dev/null 2>&1
+-        if [ -z "${HASH}" || ${?} -ne 0 ] ; then
++        HASH="$(printf '%s\n%s\n%s\n' "${2}" "${3}" "${PASSWORD}" | qvm-run --quiet --autostart --pass-io --no-gui --no-color-output --user root --service core-keys liteqube.SplitPasswordSave 2>/dev/null)"
++        CK_RC=1
++        if [ -n "${HASH}" ] ; then
++            printf '%s\n%s\n' "${2}" "${HASH}" | qvm-run --quiet --autostart --pass-io --no-gui --no-color-output --user root --service debian-core liteqube.SplitPasswordChecksum 1>/dev/null 2>&1
++            CK_RC=$?
++        fi
++        if [ -z "${HASH}" ] || [ "${CK_RC}" -ne 0 ] ; then
+             zenity --title="Password Request" --error --no-wrap --text "Password for '${3}' in '${2}' NOT saved"
+         else
+             zenity --title="Password Request" --info --no-wrap --text "Password for '${3}' in '${2}' saved"
+@@ -25,8 +31,10 @@ else
+ 
+     # Request password
+     PASSWORD="$(zenity --title="Password Request" --timeout=30 --entry --text="'${QREXEC_REMOTE_DOMAIN}' is requesting password for '${1}'" --hide-text 2>/dev/null)"
+-    echo -n "${PASSWORD}"
+-    [ -z "${PASSWORD}" ] || nohup setsid --fork ${0} "__liteqube_internal__" "${QREXEC_REMOTE_DOMAIN}" "${1}" "${PASSWORD}" >/dev/null 2>&1 &
++    printf '%s' "${PASSWORD}"
++    if [ -n "${PASSWORD}" ] ; then
++        ( printf '%s\n' "${PASSWORD}" | env -u QREXEC_REMOTE_DOMAIN "${0}" "__liteqube_internal__" "${QREXEC_REMOTE_DOMAIN}" "${1}" ) >/dev/null 2>&1 &
++    fi
+ 
+ fi
+ 
+diff --git a/2.Network/default.first/debian-core/etc/qubes-rpc/liteqube.TorSetAP b/2.Network/default.first/debian-core/etc/qubes-rpc/liteqube.TorSetAP
+index c41942f..b3cd7e9 100755
+--- a/2.Network/default.first/debian-core/etc/qubes-rpc/liteqube.TorSetAP
++++ b/2.Network/default.first/debian-core/etc/qubes-rpc/liteqube.TorSetAP
+@@ -2,6 +2,15 @@
+ 
+ [ x"${USER}" = x"root" ] || exec sudo "${0}" "${1}"
+ 
++if [ -n "${1}" ] ; then
++    case "${1}" in
++        "."|".."|*[!A-Za-z0-9._+-]*)
++            echo "ERROR: invalid AP name" >&2
++            exit 1
++            ;;
++    esac
++fi
++
+ # Base dirs
+ APFILE="/rw/config/tor/ap"
+ OBFS4="/rw/config/tor/obfs4"
+@@ -13,6 +22,9 @@ TEMPLATE="/etc/tor/torrc"
+ # Where are we now?
+ [ -e "${APFILE}" ] || touch "${APFILE}"
+ AP=$(cat "${APFILE}")
++case "${AP}" in
++    ""|"."|".."|*[!A-Za-z0-9._+-]*) AP="" ;;
++esac
+ 
+ if [ -z "$1" ] ; then
+     /bin/systemctl stop tor
+diff --git a/2.Network/default.first/debian-core/etc/qubes-rpc/liteqube.WifiMonitor b/2.Network/default.first/debian-core/etc/qubes-rpc/liteqube.WifiMonitor
+index f34c1e7..297aa26 100755
+--- a/2.Network/default.first/debian-core/etc/qubes-rpc/liteqube.WifiMonitor
++++ b/2.Network/default.first/debian-core/etc/qubes-rpc/liteqube.WifiMonitor
+@@ -52,7 +52,7 @@ else
+         qrexec-client-vm -tT dom0 "liteqube.SignalWifi+AP-${WIFI_AP}"
+         qrexec-client-vm -tT dom0 "liteqube.SignalWifi+ST-100"
+         get_signal_strength
+-        [ -z "${WIFI_SIGNAL}" ] || WIFI_SIGNAL="0"
++        [ -z "${WIFI_SIGNAL}" ] && WIFI_SIGNAL="0"
+         qrexec-client-vm -tT dom0 "liteqube.SignalWifi+SI-${WIFI_SIGNAL}"
+     else
+         [ x"${WIFI_STATUS}" = x"disconnected" ] && qrexec-client-vm -tT dom0 "liteqube.SignalWifi+ST-0"
+diff --git a/2.Network/default.first/dom0/etc/qubes-rpc/liteqube.SignalTor b/2.Network/default.first/dom0/etc/qubes-rpc/liteqube.SignalTor
+index 9779a20..7b20671 100755
+--- a/2.Network/default.first/dom0/etc/qubes-rpc/liteqube.SignalTor
++++ b/2.Network/default.first/dom0/etc/qubes-rpc/liteqube.SignalTor
+@@ -2,27 +2,26 @@
+ 
+ SEND_MESSAGE="True"
+ 
+-#LINE=$(cat /home/user/.dbus/session-bus/* | grep DBUS_SESSION_BUS_ADDRESS= | tail -n 1)
+-#BUS=${LINE:25}
++# Strictly validate numeric state before passing to AwesomeWM Remote.Eval
++case "${1}" in
++    ""|*[!0-9]*) exit 1 ;;
++esac
+ 
+ case x"${1}" in
+     x"100")
+-        #[ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"Tor connected\"" >/dev/null 2>&1
+-        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"Tor connected\"" >/dev/null 2>&1
++        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "Tor connected" >/dev/null 2>&1
+         ;;
+     x"200")
+-        #[ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"Tor disconnected\"" >/dev/null 2>&1
+-        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"Tor disconnected\"" >/dev/null 2>&1
++        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "Tor disconnected" >/dev/null 2>&1
+         ;;
+     x"999")
+         true
+         ;;
+     *)
+-        #[ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"Tor connecting\"" >/dev/null 2>&1
+-        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"Tor connecting\"" >/dev/null 2>&1
++        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "Tor connecting" >/dev/null 2>&1
+         ;;
+ esac
+ 
+-sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval string:\"tor_state(${1})\"" 1>/dev/null 2>&1
++sudo -u user env DISPLAY=:0 dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval "string:tor_state(${1})" 1>/dev/null 2>&1
+ 
+ exit 0
+diff --git a/2.Network/default.first/dom0/etc/qubes-rpc/liteqube.SignalWifi b/2.Network/default.first/dom0/etc/qubes-rpc/liteqube.SignalWifi
+index c28bbea..b459637 100755
+--- a/2.Network/default.first/dom0/etc/qubes-rpc/liteqube.SignalWifi
++++ b/2.Network/default.first/dom0/etc/qubes-rpc/liteqube.SignalWifi
+@@ -2,43 +2,45 @@
+ 
+ SEND_MESSAGE="True"
+ 
+-#LINE=$(cat /home/user/.dbus/session-bus/* | grep DBUS_SESSION_BUS_ADDRESS= | tail -n 1)
+-#BUS=${LINE:25}
++PREFIX="${1:0:2}"
++VAL="${1:3}"
+ 
+-case ${1:0:2} in
++case "${PREFIX}" in
+     "EN")
+-        sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval string:\"wifi_state('Enabled', ${1:3})\"" 1>/dev/null 2>&1
++        [[ "${VAL}" =~ ^[0-9]+$ ]] || exit 1
++        sudo -u user env DISPLAY=:0 dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval "string:wifi_state('Enabled', ${VAL})" 1>/dev/null 2>&1
+         if [ x"${SEND_MESSAGE}" = x"True" ] ; then
+-            if [ x"${1:3}" = x"1" ] ; then
+-                #sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"WiFi Enabled\"" >/dev/null 2>&1
+-                sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"WiFi Enabled\"" >/dev/null 2>&1
++            if [ x"${VAL}" = x"1" ] ; then
++                sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "WiFi Enabled" >/dev/null 2>&1
+             else
+-                #sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"WiFi Disabled\"" >/dev/null 2>&1
+-                sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"WiFi Disabled\"" >/dev/null 2>&1
++                sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "WiFi Disabled" >/dev/null 2>&1
+             fi
+         fi
+         ;;
+     "ST")
+-        sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval string:\"wifi_state('State', ${1:3})\"" 1>/dev/null 2>&1
++        [[ "${VAL}" =~ ^[0-9]+$ ]] || exit 1
++        sudo -u user env DISPLAY=:0 dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval "string:wifi_state('State', ${VAL})" 1>/dev/null 2>&1
+         if [ x"${SEND_MESSAGE}" = x"True" ] ; then
+-            if [ x"${1:3}" = x"0" ] ; then
+-                #sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"WiFi Disconnected\"" >/dev/null 2>&1
+-                sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"WiFi Disconnected\"" >/dev/null 2>&1
+-            elif [ x"${1:3}" = x"30" ] ; then
+-                #sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"WiFi Connecting\"" >/dev/null 2>&1
+-                sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"WiFi Connecting\"" >/dev/null 2>&1
++            if [ x"${VAL}" = x"0" ] ; then
++                sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "WiFi Disconnected" >/dev/null 2>&1
++            elif [ x"${VAL}" = x"30" ] ; then
++                sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "WiFi Connecting" >/dev/null 2>&1
+             fi
+         fi
+         ;;
+     "AP")
+-        sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval string:\"wifi_state('AccessPoint', '${1:3}')\"" 1>/dev/null 2>&1
+-        if [ x"${SEND_MESSAGE}" = x"True" ] && ! [ x"" = x"${1:3}" ] ; then
+-            #sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"Connected to ${1:3}\"" >/dev/null 2>&1
+-            sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"Connected to ${1:3}\"" >/dev/null 2>&1
++        [[ -z "${VAL}" || "${VAL}" =~ ^[A-Za-z0-9._+-]+$ ]] || exit 1
++        sudo -u user env DISPLAY=:0 dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval "string:wifi_state('AccessPoint', '${VAL}')" 1>/dev/null 2>&1
++        if [ x"${SEND_MESSAGE}" = x"True" ] && ! [ x"" = x"${VAL}" ] ; then
++            sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "Connected to ${VAL}" >/dev/null 2>&1
+         fi
+         ;;
+     "SI")
+-        sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval string:\"wifi_state('Signal', ${1:3})\"" 1>/dev/null 2>&1
++        [[ "${VAL}" =~ ^[0-9]+$ ]] || exit 1
++        sudo -u user env DISPLAY=:0 dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval "string:wifi_state('Signal', ${VAL})" 1>/dev/null 2>&1
++        ;;
++    *)
++        exit 1
+         ;;
+ esac
+ 
+diff --git a/3.USB/default/debian-core/etc/protect/template.core-usb/usrlocal/bin/liteqube-amount b/3.USB/default/debian-core/etc/protect/template.core-usb/usrlocal/bin/liteqube-amount
+index 03e768a..780a139 100755
+--- a/3.USB/default/debian-core/etc/protect/template.core-usb/usrlocal/bin/liteqube-amount
++++ b/3.USB/default/debian-core/etc/protect/template.core-usb/usrlocal/bin/liteqube-amount
+@@ -5,8 +5,13 @@ if [ $# -ne 2 ]; then
+ fi
+ 
+ DEV_NAME="$2"
++case "${DEV_NAME}" in
++    ""|"."|".."|*[!A-Za-z0-9._-]*) exit 1 ;;
++esac
+ DEV_PATH="/dev/${DEV_NAME}"
+-eval $(/sbin/blkid -o udev "${DEV_PATH}")
++ID_FS_TYPE="$(/sbin/blkid -o value -s TYPE "${DEV_PATH}" 2>/dev/null || true)"
++ID_PART_TABLE_TYPE="$(/sbin/blkid -o value -s PTTYPE "${DEV_PATH}" 2>/dev/null || true)"
++ID_FS_UUID="$(/sbin/blkid -o value -s UUID "${DEV_PATH}" 2>/dev/null || true)"
+ 
+ case "$1" in
+     add)
+diff --git a/3.USB/default/debian-core/etc/qubes-rpc/liteqube.StorageConfig b/3.USB/default/debian-core/etc/qubes-rpc/liteqube.StorageConfig
+index 4843840..df4062a 100755
+--- a/3.USB/default/debian-core/etc/qubes-rpc/liteqube.StorageConfig
++++ b/3.USB/default/debian-core/etc/qubes-rpc/liteqube.StorageConfig
+@@ -1,7 +1,11 @@
+ #!/bin/sh
+ 
++case "${1}" in
++    ""|"."|".."|*[!A-Za-z0-9._-]*) exit 1 ;;
++esac
+ DEVICE="/dev/${1}"
+-eval $(/sbin/blkid -o udev "${DEVICE}")
++ID_FS_TYPE="$(/sbin/blkid -o value -s TYPE "${DEVICE}" 2>/dev/null || true)"
++ID_PART_TABLE_TYPE="$(/sbin/blkid -o value -s PTTYPE "${DEVICE}" 2>/dev/null || true)"
+ 
+ SIZE="$(/sbin/blockdev --getsize64 "${DEVICE}")"
+ if [ $SIZE -lt 1024 ] ; then
+diff --git a/3.USB/default/dom0/etc/qubes-rpc/liteqube.SignalStorage b/3.USB/default/dom0/etc/qubes-rpc/liteqube.SignalStorage
+index 59c92a4..48c0672 100755
+--- a/3.USB/default/dom0/etc/qubes-rpc/liteqube.SignalStorage
++++ b/3.USB/default/dom0/etc/qubes-rpc/liteqube.SignalStorage
+@@ -2,31 +2,45 @@
+ 
+ SEND_MESSAGE="True"
+ 
+-LINE=$(cat /home/user/.dbus/session-bus/* | grep DBUS_SESSION_BUS_ADDRESS= | tail -n 1)
+-BUS=${LINE:25}
++is_safe_token() {
++    case "$1" in
++        ""|*[!A-Za-z0-9._-]*) return 1 ;;
++        *) return 0 ;;
++    esac
++}
+ 
++OLD_IFS="$IFS"
+ IFS="_"
++set -f
+ set -- "junk" ${1}
+-ACTION=${2}
+-DEVICE=${3}
+-FS=${4}
+-SIZE=${5}
++set +f
++IFS="$OLD_IFS"
++ACTION="${2}"
++DEVICE="${3}"
++FS="${4}"
++SIZE="${5}"
++
++case "${ACTION}" in
++    A|R) ;;
++    *) exit 1 ;;
++esac
++is_safe_token "${DEVICE}" || exit 1
++[ -z "${FS}" ] || is_safe_token "${FS}" || exit 1
++[ -z "${SIZE}" ] || is_safe_token "${SIZE}" || exit 1
++[ -z "${QREXEC_REMOTE_DOMAIN}" ] || is_safe_token "${QREXEC_REMOTE_DOMAIN}" || exit 1
+ 
+ LINEBREAK="
+ "
+ 
+ case x"${ACTION}" in
+     x"A")
+-        #[ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"Device connected: ${QREXEC_REMOTE_DOMAIN}:$DEVICE $LINEBREAK$FS $SIZE\"" >/dev/null 2>&1
+-        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"Device connected: ${QREXEC_REMOTE_DOMAIN}:$DEVICE $LINEBREAK$FS $SIZE\"" >/dev/null 2>&1
++        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "Device connected: ${QREXEC_REMOTE_DOMAIN}:${DEVICE} ${LINEBREAK}${FS} ${SIZE}" >/dev/null 2>&1
+         ;;
+     x"R")
+-        #[ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"Device disconnected: ${QREXEC_REMOTE_DOMAIN}:$DEVICE\"" >/dev/null 2>&1
+-        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"Device disconnected: ${QREXEC_REMOTE_DOMAIN}:$DEVICE\"" >/dev/null 2>&1
++        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "Device disconnected: ${QREXEC_REMOTE_DOMAIN}:${DEVICE}" >/dev/null 2>&1
+         ;;
+ esac
+ 
+-#sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval string:\"storage_state('${ACTION}', '${QREXEC_REMOTE_DOMAIN}', '${DEVICE}', '${FS}', '${SIZE}')\"" 1>/dev/null 2>&1
+-sudo -u user /bin/sh -c "DISPLAY=:0 dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval string:\"storage_state('${ACTION}', '${QREXEC_REMOTE_DOMAIN}', '${DEVICE}', '${FS}', '${SIZE}')\"" 1>/dev/null 2>&1
++sudo -u user env DISPLAY=:0 dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval "string:storage_state('${ACTION}', '${QREXEC_REMOTE_DOMAIN}', '${DEVICE}', '${FS}', '${SIZE}')" 1>/dev/null 2>&1
+ 
+ exit 0
+diff --git a/4.VPN/default/debian-core/etc/protect/template.core-vpn/config/rc.local b/4.VPN/default/debian-core/etc/protect/template.core-vpn/config/rc.local
+index 16f139e..eb317e5 100644
+--- a/4.VPN/default/debian-core/etc/protect/template.core-vpn/config/rc.local
++++ b/4.VPN/default/debian-core/etc/protect/template.core-vpn/config/rc.local
+@@ -12,10 +12,20 @@ echo "nameserver ${NS1}${RETURN}nameserver ${NS2}" > /run/resolv.conf
+ /bin/systemctl enable qubes-iptables
+ /bin/systemctl start qubes-iptables
+ 
++[ -x "/rw/config/liteqube-settings" ] && . /rw/config/liteqube-settings
++
++# OpenVPN mode: block forwarding to and from the uplink before forwarding is
++# enabled.  Without the rule the network is not started at all.
++if [ x"${VPN_TYPE}" = x"ovpn" ] ; then
++    iptables -C FORWARD -o eth0 -j DROP 2>/dev/null || iptables -I FORWARD -o eth0 -j DROP || exit 1
++    iptables -C FORWARD -i eth0 -j DROP 2>/dev/null || iptables -I FORWARD -i eth0 -j DROP || exit 1
++    ip6tables -C FORWARD -o eth0 -j DROP 2>/dev/null || ip6tables -I FORWARD -o eth0 -j DROP 2>/dev/null || true
++    ip6tables -C FORWARD -i eth0 -j DROP 2>/dev/null || ip6tables -I FORWARD -i eth0 -j DROP 2>/dev/null || true
++fi
++
+ /bin/systemctl enable qubes-network
+ /bin/systemctl start qubes-network
+ 
+-[ -x "/rw/config/liteqube-settings" ] && . /rw/config/liteqube-settings
+ [ -n "${SSH_PORT}" ] && SSH_PORT=":${SSH_PORT}"
+ [ x"${VPN_TYPE}" = x"ssh" -o x"${VPN_TYPE}" = x"ssh-dns" ] && SERVICE="${VPN_TYPE}:${SSH_USER}:${SSH_SERVER}${SSH_PORT}"
+ [ x"${VPN_TYPE}" = x"ovpn" ] && SERVICE="${VPN_TYPE}:${OVPN_USER}:${OVPN_PROFILE}"
+diff --git a/4.VPN/default/debian-core/etc/protect/template.core-vpn/usrlocal/bin/liteqube-vpn b/4.VPN/default/debian-core/etc/protect/template.core-vpn/usrlocal/bin/liteqube-vpn
+index ccd28cb..6df2071 100644
+--- a/4.VPN/default/debian-core/etc/protect/template.core-vpn/usrlocal/bin/liteqube-vpn
++++ b/4.VPN/default/debian-core/etc/protect/template.core-vpn/usrlocal/bin/liteqube-vpn
+@@ -65,6 +65,9 @@ ssh_start() (
+     echo 1 > /proc/sys/net/ipv4/conf/default/route_localnet
+     iptables -t nat -D PREROUTING -j PR-QBS || true
+     iptables -t nat -D PREROUTING -j PR-QBS-SERVICES || true
++    if command -v nft >/dev/null 2>&1 && nft list chain ip qubes dnat-dns >/dev/null 2>&1 ; then
++        nft flush chain ip qubes dnat-dns || true
++    fi
+     iptables -t nat -I PREROUTING -i vif+ -p tcp -m tcp --tcp-flags FIN,SYN,RST,ACK SYN -j DNAT --to-destination 127.0.0.1:9040
+     if [ -n "${SSH_DNS}" ] ; then
+         iptables -t nat -I PREROUTING -i vif+ -p udp -m udp --dport 53 -j DNAT --to-destination 127.0.0.1:9053
+@@ -170,18 +173,43 @@ ovpn_start() {
+     ovpn_read_parameters "${1}"
+     /usr/bin/qrexec-client-vm dom0 liteqube.SignalVPN+connecting
+ 
+-    mkdir -p -m 0755 "/run/liteqube/ovpn"
++    case "${OVPN_PROFILE}" in
++        ""|"."|".."|*[!A-Za-z0-9._-]*) exit_with_error "ERROR: Invalid openvpn profile name" ;;
++    esac
++    # Block forwarding to and from the uplink before anything else happens, so
++    # that nothing is forwarded in clear while the tunnel is not up (yet).
++    iptables -C FORWARD -o eth0 -j DROP 2>/dev/null || iptables -I FORWARD -o eth0 -j DROP
++    iptables -C FORWARD -i eth0 -j DROP 2>/dev/null || iptables -I FORWARD -i eth0 -j DROP
++    ip6tables -C FORWARD -o eth0 -j DROP 2>/dev/null || ip6tables -I FORWARD -o eth0 -j DROP 2>/dev/null || true
++    ip6tables -C FORWARD -i eth0 -j DROP 2>/dev/null || ip6tables -I FORWARD -i eth0 -j DROP 2>/dev/null || true
++    umask 077
++    mkdir -p "/run/liteqube/ovpn"
++    chmod 0711 "/run/liteqube"
++    chmod 0750 "/run/liteqube/ovpn"
++    chgrp user "/run/liteqube/ovpn" 2>/dev/null || true
+     qrexec-client-vm core-keys "liteqube.SplitFile+${OVPN_PROFILE}.zip" > "/run/liteqube/ovpn/${OVPN_PROFILE}.zip" || exit_with_error "ERROR: Cannot read openvpn profile ${OVPN_PROFILE}"
+-    python3 -c "import shutil ; shutil.unpack_archive('/run/liteqube/ovpn/${OVPN_PROFILE}.zip', '/run/liteqube/ovpn')" || exit_with_error "ERROR: ${OVPN_PROFILE}.zip openvpn profile is broken"
+-    OVPN_CONFIG="$(ls -1 /run/liteqube/ovpn | grep ".ovpn")"
+-    [ -e "/run/liteqube/ovpn/${OVPN_CONFIG}" ] || exit_with_error "ERROR: Cannot find openvpn config inside ${OVPN_PROFILE}.zip"
++    python3 - "/run/liteqube/ovpn/${OVPN_PROFILE}.zip" "/run/liteqube/ovpn" << 'PY_EOF' || exit_with_error "ERROR: ${OVPN_PROFILE}.zip openvpn profile is broken"
++import os, sys, zipfile
++zip_path, dest = sys.argv[1], os.path.realpath(sys.argv[2])
++with zipfile.ZipFile(zip_path) as zf:
++    for info in zf.infolist():
++        target = os.path.realpath(os.path.join(dest, info.filename))
++        if target != dest and not target.startswith(dest + os.sep):
++            raise ValueError(f"Unsafe zip member path: {info.filename}")
++    zf.extractall(dest)
++PY_EOF
++    OVPN_CONFIG="$(ls -1 /run/liteqube/ovpn | grep '\.ovpn$' | head -n 1)"
++    [ -n "${OVPN_CONFIG}" ] && [ -f "/run/liteqube/ovpn/${OVPN_CONFIG}" ] || exit_with_error "ERROR: Cannot find openvpn config inside ${OVPN_PROFILE}.zip"
+ 
+     OVPN_PASSWORD="$(/usr/bin/qrexec-client-vm core-keys liteqube.SplitPassword+"${OVPN_PROFILE}")" || true
+     [ -n "${OVPN_PASSWORD}" ] || OVPN_PASSWORD="$(/usr/bin/qrexec-client-vm dom0 liteqube.SplitPassword+"${OVPN_PROFILE}")"
+     [ -n "${OVPN_PASSWORD}" ] || exit_with_error "ERROR: Cannot proceed without password"
+ 
++    install -m 0640 /dev/null /run/liteqube/ovpn/auth.txt
++    chgrp user /run/liteqube/ovpn/auth.txt 2>/dev/null || true
++    printf '%s\n%s\n' "${OVPN_USER}" "${OVPN_PASSWORD}" > /run/liteqube/ovpn/auth.txt
+     OVPN_READY_COUNT="$(journalctl -t openvpn | grep 'Initialization Sequence Completed' | wc -l)"
+-    bash -c "exec openvpn --daemon --cd /run/liteqube/ovpn --user user --group user --persist-tun --persist-key --config '${OVPN_CONFIG}' --auth-user-pass  <(echo '${OVPN_USER}${ENTER}${OVPN_PASSWORD}')"
++    openvpn --daemon --cd /run/liteqube/ovpn --user user --group user --persist-tun --persist-key --script-security 1 --config "${OVPN_CONFIG}" --auth-user-pass /run/liteqube/ovpn/auth.txt
+     for TIMEOUT in 1 1 1 2 2 2 3 3 3 4 4 4 5 5 5 5 5 5 0 ; do
+         sleep "${TIMEOUT}"
+         [ "${OVPN_READY_COUNT}" = "$(journalctl -t openvpn | grep 'Initialization Sequence Completed' | wc -l)" ] || break
+@@ -194,6 +222,9 @@ ovpn_start() {
+ 
+     iptables -t nat -D PREROUTING -j PR-QBS || true
+     iptables -t nat -D PREROUTING -j PR-QBS-SERVICES || true
++    if command -v nft >/dev/null 2>&1 && nft list chain ip qubes dnat-dns >/dev/null 2>&1 ; then
++        nft flush chain ip qubes dnat-dns || true
++    fi
+     iptables -t nat -A POSTROUTING -o tun0 -j MASQUERADE
+     iptables -t nat -A PREROUTING -i vif+ -p udp -m udp --dport 53 -j DNAT --to-destination 1.1.1.1
+     iptables -t nat -A PREROUTING -i vif+ -p tcp -m tcp --dport 53 -j DNAT --to-destination 1.1.1.1
+@@ -210,8 +241,8 @@ ovpn_start() {
+ ovpn_stop() {
+     ovpn_read_parameters "${1}"
+ 
+-    iptables -t nat -I PREROUTING -j PR-QBS
+-    iptables -t nat -I PREROUTING -j PR-QBS-SERVICES
++    iptables -t nat -I PREROUTING -j PR-QBS || true
++    iptables -t nat -I PREROUTING -j PR-QBS-SERVICES || true
+     iptables -t nat -D POSTROUTING -o tun0 -j MASQUERADE || true
+     iptables -t nat -D PREROUTING -i vif+ -p udp -m udp --dport 53 -j DNAT --to-destination 1.1.1.1 || true
+     iptables -t nat -D PREROUTING -i vif+ -p tcp -m tcp --dport 53 -j DNAT --to-destination 1.1.1.1 || true
+diff --git a/4.VPN/default/dom0/etc/qubes-rpc/liteqube.SignalVPN b/4.VPN/default/dom0/etc/qubes-rpc/liteqube.SignalVPN
+index d43bf81..bd86c1c 100755
+--- a/4.VPN/default/dom0/etc/qubes-rpc/liteqube.SignalVPN
++++ b/4.VPN/default/dom0/etc/qubes-rpc/liteqube.SignalVPN
+@@ -2,25 +2,21 @@
+ 
+ SEND_MESSAGE="True"
+ 
+-LINE=$(cat /home/user/.dbus/session-bus/* | grep DBUS_SESSION_BUS_ADDRESS= | tail -n 1)
+-BUS=${LINE:25}
+-
+ case x"${1}" in
+     x"connecting")
+-        #[ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"VPN connecting\"" >/dev/null 2>&1
+-        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"VPN connecting\"" >/dev/null 2>&1
++        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "VPN connecting" >/dev/null 2>&1
+         ;;
+     x"connected")
+-        #[ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"VPN connected\"" >/dev/null 2>&1
+-        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"VPN connected\"" >/dev/null 2>&1
++        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "VPN connected" >/dev/null 2>&1
+         ;;
+     x"disconnected")
+-        #[ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} notify-send -u normal -t 2000 -i dialog-information \"VPN disconnecting\"" >/dev/null 2>&1
+-        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user /bin/sh -c "DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information \"VPN disconnecting\"" >/dev/null 2>&1
++        [ x"${SEND_MESSAGE}" = x"True" ] && sudo -u user env DISPLAY=:0 notify-send -u normal -t 2000 -i dialog-information -- "VPN disconnecting" >/dev/null 2>&1
++        ;;
++    *)
++        exit 1
+         ;;
+ esac
+ 
+-#sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval string:\"vpn_state('${1}')\"" 1>/dev/null 2>&1
+-sudo -u user /bin/sh -c "DISPLAY=:0 dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval string:\"vpn_state('${1}')\"" 1>/dev/null 2>&1
++sudo -u user env DISPLAY=:0 dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval "string:vpn_state('${1}')" 1>/dev/null 2>&1
+ 
+ exit 0
+diff --git a/4.VPN/dom0-scripts/lq-addkey b/4.VPN/dom0-scripts/lq-addkey
+index faece4a..3a47223 100755
+--- a/4.VPN/dom0-scripts/lq-addkey
++++ b/4.VPN/dom0-scripts/lq-addkey
+@@ -58,7 +58,12 @@ read_password() {
+     done
+     stty icanon -echo
+     echo
+-    eval "${_RP_VAR}='${_RP_PASSWORD}'"
++    case "${_RP_VAR}" in
++        ""|*[!A-Za-z0-9_]*) exit 1 ;;
++    esac
++    IFS= read -r "${_RP_VAR}" << _RP_EOF
++${_RP_PASSWORD}
++_RP_EOF
+ }
+ 
+ check_policy() {
+diff --git a/5.Storage/default.iscsi/debian-core/etc/protect/template.core-iscsi/usrlocal/bin/liteqube-amount b/5.Storage/default.iscsi/debian-core/etc/protect/template.core-iscsi/usrlocal/bin/liteqube-amount
+index 03e768a..780a139 100755
+--- a/5.Storage/default.iscsi/debian-core/etc/protect/template.core-iscsi/usrlocal/bin/liteqube-amount
++++ b/5.Storage/default.iscsi/debian-core/etc/protect/template.core-iscsi/usrlocal/bin/liteqube-amount
+@@ -5,8 +5,13 @@ if [ $# -ne 2 ]; then
+ fi
+ 
+ DEV_NAME="$2"
++case "${DEV_NAME}" in
++    ""|"."|".."|*[!A-Za-z0-9._-]*) exit 1 ;;
++esac
+ DEV_PATH="/dev/${DEV_NAME}"
+-eval $(/sbin/blkid -o udev "${DEV_PATH}")
++ID_FS_TYPE="$(/sbin/blkid -o value -s TYPE "${DEV_PATH}" 2>/dev/null || true)"
++ID_PART_TABLE_TYPE="$(/sbin/blkid -o value -s PTTYPE "${DEV_PATH}" 2>/dev/null || true)"
++ID_FS_UUID="$(/sbin/blkid -o value -s UUID "${DEV_PATH}" 2>/dev/null || true)"
+ 
+ case "$1" in
+     add)
+diff --git a/5.Storage/default/debian-core/etc/protect/template.core-decrypt/usrlocal/bin/liteqube-amount b/5.Storage/default/debian-core/etc/protect/template.core-decrypt/usrlocal/bin/liteqube-amount
+index 7df08e7..61ba560 100755
+--- a/5.Storage/default/debian-core/etc/protect/template.core-decrypt/usrlocal/bin/liteqube-amount
++++ b/5.Storage/default/debian-core/etc/protect/template.core-decrypt/usrlocal/bin/liteqube-amount
+@@ -7,8 +7,13 @@ fi
+ 
+ 
+ DEV_NAME="$2"
++case "${DEV_NAME}" in
++    ""|"."|".."|*[!A-Za-z0-9._-]*) exit 1 ;;
++esac
+ DEV_PATH="/dev/${DEV_NAME}"
+-eval $(/sbin/blkid -o udev "${DEV_PATH}")
++ID_FS_TYPE="$(/sbin/blkid -o value -s TYPE "${DEV_PATH}" 2>/dev/null || true)"
++ID_PART_TABLE_TYPE="$(/sbin/blkid -o value -s PTTYPE "${DEV_PATH}" 2>/dev/null || true)"
++ID_FS_UUID="$(/sbin/blkid -o value -s UUID "${DEV_PATH}" 2>/dev/null || true)"
+ LVM="lvm-${DEV_NAME}"
+ 
+ 
+diff --git a/6.RDP/default/debian-core/etc/qubes-rpc/liteqube.RDP b/6.RDP/default/debian-core/etc/qubes-rpc/liteqube.RDP
+index 9dde19e..f5a9137 100644
+--- a/6.RDP/default/debian-core/etc/qubes-rpc/liteqube.RDP
++++ b/6.RDP/default/debian-core/etc/qubes-rpc/liteqube.RDP
+@@ -109,7 +109,7 @@ if ! [ x"${CONNECTION_SSH}" = x"" ] ; then
+     sudo /bin/systemctl start liteqube-split-ssh.socket
+     /usr/bin/ssh -L "127.0.0.1:${CONNECTION_PORT}:${CONNECTION_SERVER}:${CONNECTION_PORT}" ${SSH_PARAMS} -p "${SSH_PORT}" "${SSH_SERVER}" sleep 30 &
+     for DELAY in 1 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 0 ; do
+-        if netstat -pntl 2>/dev/null | grep "${CNNECTION_PORT}" >/dev/null 2>&1 ; then
++        if netstat -pntl 2>/dev/null | grep "${CONNECTION_PORT}" >/dev/null 2>&1 ; then
+             break
+         else
+             if [ ${DELAY} = 0 ] ; then
+diff --git a/7.Audio/default/dom0/etc/qubes-rpc/liteqube.SignalSound b/7.Audio/default/dom0/etc/qubes-rpc/liteqube.SignalSound
+index 5bb6217..9902a2b 100755
+--- a/7.Audio/default/dom0/etc/qubes-rpc/liteqube.SignalSound
++++ b/7.Audio/default/dom0/etc/qubes-rpc/liteqube.SignalSound
+@@ -1,8 +1,7 @@
+ #!/bin/bash
+ 
+-LINE=$(cat /home/user/.dbus/session-bus/* | grep DBUS_SESSION_BUS_ADDRESS= | tail -n 1)
+-BUS=${LINE:25}
++[[ "${1}" =~ ^[MU][0-9]{1,3}$ ]] || exit 1
+ 
+-sudo -u user /bin/sh -c "DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=${BUS} dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval string:\"sound_state('${1}')\"" 1>/dev/null 2>&1
++sudo -u user env DISPLAY=:0 dbus-send --dest=org.awesomewm.awful --type=method_call --print-reply / org.awesomewm.awful.Remote.Eval "string:sound_state('${1}')" 1>/dev/null 2>&1
+ 
+ exit 0
+diff --git a/9.Mail/dom0-scripts/lq-addkey b/9.Mail/dom0-scripts/lq-addkey
+index 691f3d7..180aaf0 100644
+--- a/9.Mail/dom0-scripts/lq-addkey
++++ b/9.Mail/dom0-scripts/lq-addkey
+@@ -64,7 +64,12 @@ read_password() {
+     done
+     stty icanon -echo
+     echo
+-    eval "${_RP_VAR}='${_RP_PASSWORD}'"
++    case "${_RP_VAR}" in
++        ""|*[!A-Za-z0-9_]*) exit 1 ;;
++    esac
++    IFS= read -r "${_RP_VAR}" << _RP_EOF
++${_RP_PASSWORD}
++_RP_EOF
+ }
+ 
+ check_policy() {
+-- 
+2.43.0
+

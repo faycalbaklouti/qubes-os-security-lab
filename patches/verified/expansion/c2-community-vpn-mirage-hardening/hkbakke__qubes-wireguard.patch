@@ -1,0 +1,65 @@
+From 2e9b60693cbfbe227e7b30bbbcd65668ece9726a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:37:00 +0000
+Subject: [PATCH] firewall: scope established return rules to wg* and decouple
+ ip6 flush
+
+Tighten rule hygiene and future-proofing in bin/firewall:
+1. Drop invalid conntrack states before forwarding rules, scope MSS
+   clamping to 'iifname "vif*" oifname "wg*"', and restrict
+   'ct state related,established' acceptance in custom-forward to
+   'iifname "wg*" oifname "vif*"' rather than matching any interface.
+2. Add 'set -eu', single-quote nft heredocs, and apply ip and ip6
+   custom-forward updates in separate nft transactions guarded on
+   'ip6 qubes custom-forward' chain existence so IPv4 rules still load
+   on custom setups where table ip6 qubes is absent.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ bin/firewall | 20 ++++++++++++++------
+ 1 file changed, 14 insertions(+), 6 deletions(-)
+
+diff --git a/bin/firewall b/bin/firewall
+index f41cb49..7a24d51 100755
+--- a/bin/firewall
++++ b/bin/firewall
+@@ -1,22 +1,30 @@
+ #!/usr/bin/env sh
++set -eu
+ 
+-nft -f - << EOF
++nft -f - << 'EOF'
+ flush chain ip qubes custom-forward
+-flush chain ip6 qubes custom-forward
+ table ip qubes {
+     chain custom-forward {
+-        ct state related,established counter accept
+-        oifname "wg*" tcp flags syn tcp option maxseg size set rt mtu counter
++        ct state invalid counter drop
++        iifname "vif*" oifname "wg*" tcp flags syn tcp option maxseg size set rt mtu counter
+         iifname "vif*" oifname "wg*" counter accept
++        iifname "wg*" oifname "vif*" ct state related,established counter accept
+         counter reject
+     }
+ }
++EOF
++
++if nft list chain ip6 qubes custom-forward >/dev/null 2>&1; then
++    nft -f - << 'EOF'
++flush chain ip6 qubes custom-forward
+ table ip6 qubes {
+     chain custom-forward {
+-        ct state related,established counter accept
+-        oifname "wg*" tcp flags syn tcp option maxseg size set rt mtu counter
++        ct state invalid counter drop
++        iifname "vif*" oifname "wg*" tcp flags syn tcp option maxseg size set rt mtu counter
+         iifname "vif*" oifname "wg*" counter accept
++        iifname "wg*" oifname "vif*" ct state related,established counter accept
+         counter reject
+     }
+ }
+ EOF
++fi
+-- 
+2.43.0
+

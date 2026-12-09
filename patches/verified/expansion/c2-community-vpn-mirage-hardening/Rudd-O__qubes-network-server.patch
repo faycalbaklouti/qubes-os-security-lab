@@ -1,0 +1,144 @@
+From 144e2f4f1ada36b5c8d350ec225ad4715b723524 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:48:15 +0000
+Subject: [PATCH] cleanup: fix connected_vms attribute typo and tidy
+ routing/sysctl handling
+
+Defensive code cleanup across the dom0 extension and routing manager:
+1. qubesnetworkserver/__init__.py: fix the self.connected_vms attribute
+   typo to vm.connected_vms in on_domain_shutdown.
+2. qubesroutingmanager/__init__.py: parse and canonicalize IPv4/IPv6
+   addresses with ipaddress before nft rule lookup/insertion; skip
+   gracefully when the target nft table is absent; log and return
+   instead of raising UnboundLocalError if the anchor rule is missing.
+3. qubesroutingmanager/worker.py: skip 'default' alongside 'all', 'lo',
+   and 'vif*' in setup_proxy_arp_ndp; open procfs sysctl files with r+
+   instead of w+; log and ignore malformed QubesDB addresses.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesnetworkserver/__init__.py  |  2 +-
+ qubesroutingmanager/__init__.py | 29 ++++++++++++++++++++++-------
+ qubesroutingmanager/worker.py   | 20 ++++++++++++--------
+ 3 files changed, 35 insertions(+), 16 deletions(-)
+
+diff --git a/qubesnetworkserver/__init__.py b/qubesnetworkserver/__init__.py
+index cbd015d..23ed7c0 100644
+--- a/qubesnetworkserver/__init__.py
++++ b/qubesnetworkserver/__init__.py
+@@ -97,7 +97,7 @@ class QubesNetworkServerExtension(qubes.ext.Extension):
+         # pylint: disable=unused-argument
+         l("domain shutdown %s %s", vm, event)
+         try:
+-            for downstream_vm in self.connected_vms:
++            for downstream_vm in vm.connected_vms:
+                 self.shutdown_routing_for_vm(vm, downstream_vm)
+         except AttributeError:
+             pass
+diff --git a/qubesroutingmanager/__init__.py b/qubesroutingmanager/__init__.py
+index 652c7c3..954f24c 100644
+--- a/qubesroutingmanager/__init__.py
++++ b/qubesroutingmanager/__init__.py
+@@ -1,5 +1,6 @@
+ #!/usr/bin/python3
+ 
++import ipaddress
+ import json
+ import logging
+ import subprocess
+@@ -197,12 +198,16 @@ def delete_rule(
+ 
+ 
+ def setup_plain_forwarding_for_address(source: str, enable: bool, family: int) -> None:
+-    logging.info("Handling forwarding for address %s family %s.", source, family)
++    if family == 6:
++        source = str(ipaddress.IPv6Address(source))
++        af: ADDRESS_FAMILIES = ADDRESS_FAMILY_IPV6
++    elif family == 4:
++        source = str(ipaddress.IPv4Address(source))
++        af = ADDRESS_FAMILY_IPV4
++    else:
++        raise ValueError(f"Unsupported address family: {family}")
+ 
+-    af = cast(
+-        ADDRESS_FAMILIES,
+-        ADDRESS_FAMILY_IPV6 if family == 6 else ADDRESS_FAMILY_IPV4,
+-    )
++    logging.info("Handling forwarding for address %s family %s.", source, family)
+ 
+     # table ip qubes {
+     #     set downstream {
+@@ -210,7 +215,16 @@ def setup_plain_forwarding_for_address(source: str, enable: bool, family: int) -
+     #         elements = { 10.137.0.10, 10.250.4.13 }
+     #     }
+     #     ...
+-    existing_table_output = get_table(af, TABLE_NAME)
++    try:
++        existing_table_output = get_table(af, TABLE_NAME)
++    except subprocess.CalledProcessError:
++        logging.warning(
++            "Table %s %s not found, skipping forwarding setup for %s.",
++            af,
++            TABLE_NAME,
++            source,
++        )
++        return
+     existing_table_items = existing_table_output["nftables"]
+ 
+     existing_chains = [x["chain"] for x in existing_table_items if "chain" in x]  # type: ignore
+@@ -310,11 +324,12 @@ def setup_plain_forwarding_for_address(source: str, enable: bool, family: int) -
+                     x for x in existing_rules if previous_rule_detector(x)
+                 ][0]
+             except IndexError:
+-                logging.warn(
++                logging.warning(
+                     "Cannot find appropriate previous rule in chain %s of table %s, not setting up forwarding",
+                     parent_chain["name"],
+                     TABLE_NAME,
+                 )
++                return
+             logging.info(
+                 "Adding rule to jump from chain %s to chain %s in table %s",
+                 parent_chain["name"],
+diff --git a/qubesroutingmanager/worker.py b/qubesroutingmanager/worker.py
+index ca0f95a..468df6a 100644
+--- a/qubesroutingmanager/worker.py
++++ b/qubesroutingmanager/worker.py
+@@ -62,10 +62,10 @@ class AdjunctWorker(object):
+         matches = glob.glob(globber)
+         for m in matches:
+             iface = m.split("/")[6]
+-            if iface in ("all", "lo") or iface.startswith("vif"):
+-                # No need to enable it for "all", or VIFs, or loopback.
++            if iface in ("all", "default", "lo") or iface.startswith("vif"):
++                # No need to enable it for "all", "default", VIFs, or loopback.
+                 continue
+-            with open(m, "w+") as f:
++            with open(m, "r+") as f:
+                 oldval = f.read()
+                 if oldval != val:
+                     logging.info("%s %s on interface %s.", action, name, iface)
+@@ -75,11 +75,15 @@ class AdjunctWorker(object):
+     def handle_addr(self, addr):
+         # Setup plain forwarding for this specific address.
+         routing_method = _s(self.qdb.read("/qubes-routing-method/{}".format(addr)))
+-        setup_plain_forwarding_for_address(
+-            addr,
+-            routing_method == FORWARD_ROUTING_METHOD,
+-            6 if self.is_ip6(addr) else 4,
+-        )
++        try:
++            setup_plain_forwarding_for_address(
++                addr,
++                routing_method == FORWARD_ROUTING_METHOD,
++                6 if self.is_ip6(addr) else 4,
++            )
++        except ValueError as err:
++            logging.warning("Ignoring invalid address %r from QubesDB: %s", addr, err)
++            return
+ 
+         # Manipulate proxy ARP for all known addresses.
+         methods = [
+-- 
+2.43.0
+

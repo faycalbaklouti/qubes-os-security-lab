@@ -1,0 +1,114 @@
+From 3883eb5f3c22a421ffc5fc3e7aeabc8f138aff63 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:47:28 +0000
+Subject: [PATCH] hardening: bound request buffer, handle short commands
+ cleanly, guard Blob keys
+
+1. unikernel.ml: enforce a 256 KiB per-message buffer ceiling
+   (matching OpenSSH MAX_AGENT_MSG_LEN) so an untrusted client VM
+   cannot buffer unbounded partial request frames in unikernel memory.
+2. unikernel.ml: check String.length command >= String.length prefix
+   before String.sub and return exit code 1 cleanly on short or
+   unexpected service commands instead of raising Invalid_argument to
+   with_flow.
+3. agent.ml: defensively return Ssh_agent_failure on
+   Ssh_agent.Privkey.Blob variants in Ssh_agentc_add_identity and
+   Ssh_agentc_add_id_constrained rather than storing unhandled
+   variants if passed directly to Agent.handler.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ agent.ml     |  6 ++++++
+ unikernel.ml | 24 +++++++++++++++---------
+ 2 files changed, 21 insertions(+), 9 deletions(-)
+
+diff --git a/agent.ml b/agent.ml
+index ac250d3..6f0e25b 100644
+--- a/agent.ml
++++ b/agent.ml
+@@ -45,6 +45,9 @@ let handler (type req_type) (request : req_type Ssh_agent.ssh_agent_request)
+     | exception Not_found ->
+       Ssh_agent_failure
+     end
++  | Ssh_agentc_add_identity { privkey = Ssh_agent.Privkey.Blob _; _ } ->
++    Log.warn (fun f -> f "Rejecting unsupported opaque private key blob");
++    Ssh_agent_failure
+   | Ssh_agentc_add_identity { privkey; key_comment } ->
+     let new_identities =
+       List.filter (fun { privkey = other_privkey; _ } -> other_privkey <> privkey) !identities in
+@@ -69,6 +72,9 @@ let handler (type req_type) (request : req_type Ssh_agent.ssh_agent_request)
+     Ssh_agent_failure
+   | Ssh_agentc_unlock _ ->
+     Ssh_agent_failure
++  | Ssh_agentc_add_id_constrained { privkey = Ssh_agent.Privkey.Blob _; _ } ->
++    Log.warn (fun f -> f "Rejecting unsupported constrained opaque private key blob");
++    Ssh_agent_failure
+   | Ssh_agentc_add_id_constrained { privkey; key_comment; key_constraints = [Confirm] } ->
+     let new_identities =
+       List.filter (fun { privkey = other_privkey; _ } -> other_privkey <> privkey) !identities in
+diff --git a/unikernel.ml b/unikernel.ml
+index bcff1aa..46b467b 100644
+--- a/unikernel.ml
++++ b/unikernel.ml
+@@ -4,6 +4,7 @@ let src = Logs.Src.create "unikernel" ~doc:"Main unikernel code"
+ module Log = (val Logs.src_log src : Logs.LOG)
+ 
+ let prefix = "QUBESRPC qubes.SshAgent "
++let max_message_bytes = 256 * 1024
+ 
+ let with_faraday (f : Faraday.t -> unit) : string =
+   let buf = Faraday.create 1024 in
+@@ -15,12 +16,12 @@ let bigstring_of_unconsumed { Angstrom.Buffered.buf; len; off } =
+ 
+ let handler ~user command flow : int Lwt.t =
+   Log.info (fun f -> f "Connection %S:%S\n" user command);
+-  let prefix' = String.sub command 0 (String.length prefix) in
+-  if prefix <> prefix'
++  let plen = String.length prefix in
++  if String.length command < plen || String.sub command 0 plen <> prefix
+   then begin Log.info (fun f -> f "Wrong prefix");
+-    Lwt.return 0 (* Ignore, I guess *) end
++    Lwt.return 1 end
+   else
+-    let rec loop (state : Ssh_agent.any_ssh_agent_request Angstrom.Buffered.state) =
++    let rec loop buffered (state : Ssh_agent.any_ssh_agent_request Angstrom.Buffered.state) =
+       match state with
+       | Angstrom.Buffered.Done (u, Ssh_agent.Any_request req) ->
+         let resp = Agent.handler req in
+@@ -30,15 +31,20 @@ let handler ~user command flow : int Lwt.t =
+         let state = Angstrom.Buffered.parse Ssh_agent.Parse.ssh_agentc_message in
+         let state = Angstrom.Buffered.feed state
+             (`Bigstring (bigstring_of_unconsumed u)) in
+-        loop state
++        loop u.Angstrom.Buffered.len state
+       | Angstrom.Buffered.Partial _ ->
+         Qubes.RExec.Flow.read flow >>= begin function
+           | `Eof ->
+             let state = Angstrom.Buffered.feed state `Eof in
+-            loop state
++            loop buffered state
+           | `Ok input ->
+-            let state = Angstrom.Buffered.feed state (`Bigstring (Cstruct.to_bigarray input)) in
+-            loop state
++            let buffered = buffered + Cstruct.length input in
++            if buffered > max_message_bytes then begin
++              Log.warn (fun f -> f "Request exceeded max_message_bytes (%d)" max_message_bytes);
++              Lwt.return 1
++            end else
++              let state = Angstrom.Buffered.feed state (`Bigstring (Cstruct.to_bigarray input)) in
++              loop buffered state
+         end
+       | Angstrom.Buffered.Fail ({ Angstrom.Buffered.len = 0; _ }, _, _e) ->
+         (* Connection closed with no partial messages *)
+@@ -49,7 +55,7 @@ let handler ~user command flow : int Lwt.t =
+         Lwt.return 1
+     in
+     let state = Angstrom.Buffered.parse Ssh_agent.Parse.ssh_agentc_message in
+-    loop state
++    loop 0 state
+ 
+ module Main (Random : Mirage_random.S) (DB : Qubes.S.DB) = struct
+ 
+-- 
+2.43.0
+

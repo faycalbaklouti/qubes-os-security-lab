@@ -1,0 +1,483 @@
+From fdcfe9c63ed56a918b1e1b3b32bff7ff81b36d19 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:54:24 +0000
+Subject: [PATCH] hardening: fail-closed HTTPS download(), fix umask 077 modes,
+ SshAgent, and units
+
+1. All 17 template scripts: harden download() with curl -fsSL
+   --proto '=https' --proto-redir '=https' --tlsv1.2 writing to a temp
+   file and atomically installing with explicit mode 0644 (preventing
+   HTTP error bodies from overwriting config files and avoiding 0600
+   root-only files under umask 077). Harden OnlyKey .deb curl in
+   debian-gnome/sys-usb.sh.
+2. whonix/whonix-gateway.sh: chmod 644 /usr/local/etc/torrc.d/50_user.conf
+   so debian-tor can read ConnectionPadding 1 despite umask 077.
+3. fedora-minimal/{sys-net,fedora-minimal}.sh & fedora-gnome/fedora-gnome.sh:
+   normalize raw.githubusercontent.com branch URLs from /main/ to
+   /master/ in sys-net.sh, fix https_proxy scheme to
+   http://127.0.0.1:8082 in fedora-minimal.sh, and pass
+   /etc/sysctl.d/99-workstation.conf explicitly to sysctl -p in
+   fedora-gnome.sh.
+4. etc/qubes-rpc/qubes.SshAgent: require a valid SSH_AUTH_SOCK UNIX
+   socket, pass '--' to notify-send, and exec socat.
+5. etc/systemd/system/dnat-to-ns*.service: add SuccessExitStatus=100 for
+   qubes-setup-dnat-to-ns unchanged-rules exit status.
+6. dom0.sh: scope anti-evil-maid.conf sed edits to /--pcr/ lines so any
+   custom non-PCR assignments are left untouched.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ debian-gnome/debian-gnome.sh               |  8 +++++++-
+ debian-gnome/lokinet.sh                    |  8 +++++++-
+ debian-gnome/sys-usb.sh                    | 10 ++++++++--
+ dom0.sh                                    |  4 ++--
+ etc/qubes-rpc/qubes.SshAgent               | 10 ++++++++--
+ etc/systemd/system/dnat-to-ns-boot.service |  1 +
+ etc/systemd/system/dnat-to-ns.service      |  3 ++-
+ fedora-gnome/development.sh                |  8 +++++++-
+ fedora-gnome/fedora-gnome.sh               | 10 ++++++++--
+ fedora-gnome/ivpn.sh                       |  8 +++++++-
+ fedora-gnome/microsoft-edge.sh             |  8 +++++++-
+ fedora-gnome/mullvad-browser.sh            |  8 +++++++-
+ fedora-gnome/mullvad.sh                    |  8 +++++++-
+ fedora-gnome/sys-usb.sh                    |  8 +++++++-
+ fedora-gnome/thunderbird.sh                |  8 +++++++-
+ fedora-gnome/trivalent.sh                  |  8 +++++++-
+ fedora-gnome/vault.sh                      |  8 +++++++-
+ fedora-minimal/fedora-minimal.sh           | 10 ++++++++--
+ fedora-minimal/sys-net.sh                  | 12 +++++++++---
+ whonix/whonix-gateway.sh                   |  9 ++++++++-
+ whonix/whonix-workstation.sh               |  8 +++++++-
+ 21 files changed, 138 insertions(+), 27 deletions(-)
+
+diff --git a/debian-gnome/debian-gnome.sh b/debian-gnome/debian-gnome.sh
+index ebaf01a..c3e8bf0 100644
+--- a/debian-gnome/debian-gnome.sh
++++ b/debian-gnome/debian-gnome.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ 
+diff --git a/debian-gnome/lokinet.sh b/debian-gnome/lokinet.sh
+index bcad917..237cb4f 100644
+--- a/debian-gnome/lokinet.sh
++++ b/debian-gnome/lokinet.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ umask 022
+diff --git a/debian-gnome/sys-usb.sh b/debian-gnome/sys-usb.sh
+index c0ecf42..09f2904 100644
+--- a/debian-gnome/sys-usb.sh
++++ b/debian-gnome/sys-usb.sh
+@@ -21,10 +21,16 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+-curl -s --proxy http://127.0.0.1:8082 -L https://github.com/trustcrypto/OnlyKey-App/releases/download/v5.5.0/OnlyKey_5.5.0_amd64.deb -O
++curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 https://github.com/trustcrypto/OnlyKey-App/releases/download/v5.5.0/OnlyKey_5.5.0_amd64.deb -O
+ 
+ sudo apt-get install gnome-disk-utility qubes-video-companion ./OnlyKey_5.5.0_amd64.deb
+ 
+diff --git a/dom0.sh b/dom0.sh
+index b6be2c4..9263d0d 100644
+--- a/dom0.sh
++++ b/dom0.sh
+@@ -26,8 +26,8 @@ sudo qubes-dom0-update anti-evil-maid qubes-ctap-dom0 qubes-dist-upgrade qubes-v
+ #sudo dnf remove -y kernel kernel-devel kernel-modules kernel-qubes-vm
+ 
+ # Configure PCRs
+-sudo sed -i 's/ --pcr 19//' /etc/anti-evil-maid.conf
+-sudo sed -i 's/="/="--pcr 0 --pcr 1 --pcr 2 --pcr 3 --pcr 4 /' /etc/anti-evil-maid.conf
++sudo sed -i '/--pcr/s/ --pcr 19//' /etc/anti-evil-maid.conf
++sudo sed -i '/--pcr/s/="/="--pcr 0 --pcr 1 --pcr 2 --pcr 3 --pcr 4 /' /etc/anti-evil-maid.conf
+ 
+ # Configure sudo prompt for domUs
+ echo "/usr/bin/echo '1'" | sudo tee /etc/qubes-rpc/qubes.VMAuth
+diff --git a/etc/qubes-rpc/qubes.SshAgent b/etc/qubes-rpc/qubes.SshAgent
+index 2144502..87d03b7 100644
+--- a/etc/qubes-rpc/qubes.SshAgent
++++ b/etc/qubes-rpc/qubes.SshAgent
+@@ -1,8 +1,14 @@
+ #!/bin/sh
+ # Qubes App Split SSH Script
++set -eu
++
++if [ -z "${SSH_AUTH_SOCK:-}" ] || [ ! -S "${SSH_AUTH_SOCK}" ]; then
++  echo "SSH_AUTH_SOCK is unset or not a socket" >&2
++  exit 1
++fi
+ 
+ # safeguard - Qubes notification bubble for each ssh request
+-notify-send "[$(qubesdb-read /name)] SSH agent access from: $QREXEC_REMOTE_DOMAIN"
++notify-send -- "[$(qubesdb-read /name 2>/dev/null || hostname)] SSH agent access from: ${QREXEC_REMOTE_DOMAIN:-unknown}" || true
+ 
+ # SSH connection
+-socat - "UNIX-CONNECT:$SSH_AUTH_SOCK"
+\ No newline at end of file
++exec socat - "UNIX-CONNECT:${SSH_AUTH_SOCK}"
+diff --git a/etc/systemd/system/dnat-to-ns-boot.service b/etc/systemd/system/dnat-to-ns-boot.service
+index 332632c..1d2fdd6 100644
+--- a/etc/systemd/system/dnat-to-ns-boot.service
++++ b/etc/systemd/system/dnat-to-ns-boot.service
+@@ -6,6 +6,7 @@ After=qubes-network-uplink.service
+ Type=oneshot
+ ExecStart=sleep 15
+ ExecStart=/usr/lib/qubes/qubes-setup-dnat-to-ns
++SuccessExitStatus=100
+ 
+ [Install]
+ WantedBy=multi-user.target
+diff --git a/etc/systemd/system/dnat-to-ns.service b/etc/systemd/system/dnat-to-ns.service
+index 2b5768f..6803738 100644
+--- a/etc/systemd/system/dnat-to-ns.service
++++ b/etc/systemd/system/dnat-to-ns.service
+@@ -4,4 +4,5 @@ StartLimitIntervalSec=0
+ 
+ [Service]
+ Type=oneshot
+-ExecStart=/usr/lib/qubes/qubes-setup-dnat-to-ns
+\ No newline at end of file
++ExecStart=/usr/lib/qubes/qubes-setup-dnat-to-ns
++SuccessExitStatus=100
+\ No newline at end of file
+diff --git a/fedora-gnome/development.sh b/fedora-gnome/development.sh
+index 2b9d037..7437cd5 100644
+--- a/fedora-gnome/development.sh
++++ b/fedora-gnome/development.sh
+@@ -23,7 +23,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ echo '[code]
+diff --git a/fedora-gnome/fedora-gnome.sh b/fedora-gnome/fedora-gnome.sh
+index 52b50f5..7b93543 100644
+--- a/fedora-gnome/fedora-gnome.sh
++++ b/fedora-gnome/fedora-gnome.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ # Compliance
+@@ -46,7 +52,7 @@ download https://raw.githubusercontent.com/secureblue/secureblue/live/files/syst
+ download https://raw.githubusercontent.com/Metropolis-Nexus/Common-Files/master/etc/sysctl.d/99-workstation.conf /etc/sysctl.d/99-workstation.conf
+ # Dracut doesn't seem to work - need to investigate
+ # dracut -f
+-sudo sysctl -p
++sudo sysctl -p /etc/sysctl.d/99-workstation.conf
+ 
+ # Disable coredump
+ download https://raw.githubusercontent.com/Metropolis-Nexus/Common-Files/master/etc/security/limits.d/30-disable-coredump.conf /etc/security/limits.d/30-disable-coredump.conf
+diff --git a/fedora-gnome/ivpn.sh b/fedora-gnome/ivpn.sh
+index f4e219e..56ed9ea 100644
+--- a/fedora-gnome/ivpn.sh
++++ b/fedora-gnome/ivpn.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ sudo dnf config-manager addrepo --from-repofile=https://repo.ivpn.net/stable/fedora/generic/ivpn.repo
+diff --git a/fedora-gnome/microsoft-edge.sh b/fedora-gnome/microsoft-edge.sh
+index 0a223cb..48e73b4 100644
+--- a/fedora-gnome/microsoft-edge.sh
++++ b/fedora-gnome/microsoft-edge.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ umask 022
+diff --git a/fedora-gnome/mullvad-browser.sh b/fedora-gnome/mullvad-browser.sh
+index ec8c8f0..38987ba 100644
+--- a/fedora-gnome/mullvad-browser.sh
++++ b/fedora-gnome/mullvad-browser.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ sudo dnf config-manager addrepo --from-repofile=https://repository.mullvad.net/rpm/stable/mullvad.repo
+diff --git a/fedora-gnome/mullvad.sh b/fedora-gnome/mullvad.sh
+index e38fe5d..08c9a48 100644
+--- a/fedora-gnome/mullvad.sh
++++ b/fedora-gnome/mullvad.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ sudo dnf config-manager addrepo --from-repofile=https://repository.mullvad.net/rpm/stable/mullvad.repo
+diff --git a/fedora-gnome/sys-usb.sh b/fedora-gnome/sys-usb.sh
+index be3e661..a3f02b8 100644
+--- a/fedora-gnome/sys-usb.sh
++++ b/fedora-gnome/sys-usb.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ sudo dnf install -y android-tools mediawriter gnome-disk-utility
+diff --git a/fedora-gnome/thunderbird.sh b/fedora-gnome/thunderbird.sh
+index db9a3fd..f3b4d96 100644
+--- a/fedora-gnome/thunderbird.sh
++++ b/fedora-gnome/thunderbird.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ sudo dnf install -y thunderbird
+diff --git a/fedora-gnome/trivalent.sh b/fedora-gnome/trivalent.sh
+index 92b82c0..8cf3c11 100644
+--- a/fedora-gnome/trivalent.sh
++++ b/fedora-gnome/trivalent.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ sudo dnf config-manager addrepo --from-repofile=https://repo.secureblue.dev/secureblue.repo
+diff --git a/fedora-gnome/vault.sh b/fedora-gnome/vault.sh
+index 59d27a3..63e5407 100644
+--- a/fedora-gnome/vault.sh
++++ b/fedora-gnome/vault.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ download https://raw.githubusercontent.com/TommyTran732/QubesOS-Scripts/master/etc/qubes-rpc/qubes.SshAgent /etc/qubes-rpc/qubes.SshAgent
+diff --git a/fedora-minimal/fedora-minimal.sh b/fedora-minimal/fedora-minimal.sh
+index 3f890b0..da7a540 100644
+--- a/fedora-minimal/fedora-minimal.sh
++++ b/fedora-minimal/fedora-minimal.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ # Compliance
+@@ -62,7 +68,7 @@ download https://raw.githubusercontent.com/Metropolis-Nexus/Common-Files/master/
+ sudo dnf install -y qubes-core-agent-selinux
+ 
+ # Setup hardened_malloc
+-sudo https_proxy=https://127.0.0.1:8082 dnf copr enable secureblue/hardened_malloc -y
++sudo https_proxy=http://127.0.0.1:8082 dnf copr enable secureblue/hardened_malloc -y
+ sudo dnf install -y hardened_malloc
+ echo 'libhardened_malloc.so' | sudo tee /etc/ld.so.preload
+ sudo chmod 644 /etc/ld.so.preload
+diff --git a/fedora-minimal/sys-net.sh b/fedora-minimal/sys-net.sh
+index 9ab1b0e..cfc21cc 100644
+--- a/fedora-minimal/sys-net.sh
++++ b/fedora-minimal/sys-net.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ # Install necessary packages
+@@ -34,10 +40,10 @@ download https://raw.githubusercontent.com/Metropolis-nexus/Common-Files/master/
+ 
+ # Theming
+ sudo mkdir -p /etc/gtk-3.0
+-download https://raw.githubusercontent.com/TommyTran732/QubesOS-Scripts/main/etc/gtk-3.0/settings.ini /etc/gtk-3.0/settings.ini
++download https://raw.githubusercontent.com/TommyTran732/QubesOS-Scripts/master/etc/gtk-3.0/settings.ini /etc/gtk-3.0/settings.ini
+ 
+ sudo mkdir -p /etc/gtk-4.0
+-download https://raw.githubusercontent.com/TommyTran732/QubesOS-Scripts/main/etc/gtk-4.0/settings.ini /etc/gtk-4.0/settings.ini
++download https://raw.githubusercontent.com/TommyTran732/QubesOS-Scripts/master/etc/gtk-4.0/settings.ini /etc/gtk-4.0/settings.ini
+ 
+ # Networking
+ download https://raw.githubusercontent.com/Metropolis-nexus/Common-Files/master/etc/NetworkManager/conf.d/00-macrandomize.conf /etc/NetworkManager/conf.d/00-macrandomize.conf
+diff --git a/whonix/whonix-gateway.sh b/whonix/whonix-gateway.sh
+index 53b5ab5..faa4e71 100644
+--- a/whonix/whonix-gateway.sh
++++ b/whonix/whonix-gateway.sh
+@@ -21,7 +21,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ # Setting umask to 077
+@@ -50,6 +56,7 @@ sudo systemctl enable --now hide-hardware-info.service
+ 
+ # Enforce connection padding
+ echo 'ConnectionPadding 1' | sudo tee /usr/local/etc/torrc.d/50_user.conf
++sudo chmod 644 /usr/local/etc/torrc.d/50_user.conf
+ 
+ # Theming
+ download https://raw.githubusercontent.com/TommyTran732/QubesOS-Scripts/master/etc/environment /etc/environment
+diff --git a/whonix/whonix-workstation.sh b/whonix/whonix-workstation.sh
+index c838953..88a68aa 100644
+--- a/whonix/whonix-workstation.sh
++++ b/whonix/whonix-workstation.sh
+@@ -23,7 +23,13 @@ unpriv(){
+ }
+ 
+ download() {
+-  unpriv curl -s --proxy http://127.0.0.1:8082 "${1}" | sudo tee "${2}" > /dev/null
++  _dl_tmp=$(mktemp)
++  if ! unpriv curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --proxy http://127.0.0.1:8082 "${1}" > "${_dl_tmp}"; then
++    rm -f "${_dl_tmp}"
++    return 1
++  fi
++  sudo install -m "${3:-0644}" "${_dl_tmp}" "${2}"
++  rm -f "${_dl_tmp}"
+ }
+ 
+ # Setting umask to 077
+-- 
+2.43.0
+

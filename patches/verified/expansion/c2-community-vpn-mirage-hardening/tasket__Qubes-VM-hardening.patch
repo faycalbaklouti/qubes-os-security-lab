@@ -1,0 +1,349 @@
+From d579d90596475b3cad6451ae13458f43621b210b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:52:32 +0000
+Subject: [PATCH] hardening: prevent /rw symlink escapes and immutable bypasses
+ while preserving dotfiles & VPN links
+
+1. vm-boot-protect.sh: add check_no_symlinks() and set_aside_symlinks()
+   to reject symlinks and '..' traversal on /rw/vm-boot-protect
+   (preventing mv from writing /rw files onto the live rootfs),
+   SHA-verified paths, and whitelist parent directories (while still
+   restoring whitelisted leaf symlinks such as
+   /rw/config/qubes-firewall.d/90_tunnel-restrict); set aside symlinks
+   on protected startup paths and default-deployment destinations as
+   *.vm-boot-protect-symlink instead of following them or relocating
+   the private volume, and copy top-level entries from $defdir/$vmset/rw
+   so /rw owner and mode are preserved; clear chattr +i on $rw, $rwbak,
+   and mounted $rw/$subdir (chattr -f -i) and abort fail-closed if any
+   quarantine mv/rm fails; use mktemp and stable sort -s -u for SHA
+   overrides; guard blockdev and cd failures; fix multiline printf
+   formats.
+2. configure-sudo-prompt: comment out %qubes NOPASSWD rules in
+   /etc/sudoers.d/qubes for tidiness alongside ^user, and prefer
+   /usr/bin/qrexec-client-vm when present.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ configure-sudo-prompt |   7 +-
+ vm-boot-protect.sh    | 213 +++++++++++++++++++++++++++++++++---------
+ 2 files changed, 173 insertions(+), 47 deletions(-)
+
+diff --git a/configure-sudo-prompt b/configure-sudo-prompt
+index 4b67852..f4d6705 100644
+--- a/configure-sudo-prompt
++++ b/configure-sudo-prompt
+@@ -40,16 +40,17 @@ if [ $force = 0 ]; then
+ fi
+ if [[ $answer == @(y|Y) ]] || [ $force = 1 ]; then
+ 
++    qrexec_bin="/usr/bin/qrexec-client-vm"
++    [ -x "$qrexec_bin" ] || qrexec_bin="/usr/lib/qubes/qrexec-client-vm"
+     mv -fb /etc/pam.d/common-auth /etc/pam.d/common-auth~
+     cat >/etc/pam.d/common-auth <<_EOF
+-auth  [success=1 default=ignore]  pam_exec.so seteuid /usr/lib/qubes/qrexec-client-vm dom0 qubes.VMAuth /bin/grep -q ^1$
++auth  [success=1 default=ignore]  pam_exec.so seteuid ${qrexec_bin} dom0 qubes.VMAuth /bin/grep -q ^1$
+ auth  requisite  pam_deny.so
+ auth  required   pam_permit.so
+ _EOF
+ 
+ 
+-#    sed -i 's/^user ALL=(ALL) NOPASSWD: ALL/user ALL=(ALL) ALL/' /etc/sudoers.d/qubes
+-    sed -i 's/^user/#user/' /etc/sudoers.d/qubes
++    sed -i -E 's/^(user|%qubes)/#\1/' /etc/sudoers.d/qubes
+     echo 'user ALL=(ALL) ALL' >>/etc/sudoers.d/qubes
+ 
+     sed -ri 's/^(auth[[:space:]]sufficient[[:space:]]pam_permit.so)/#\1/' /etc/pam.d/su
+diff --git a/vm-boot-protect.sh b/vm-boot-protect.sh
+index de861b5..dd8492b 100755
+--- a/vm-boot-protect.sh
++++ b/vm-boot-protect.sh
+@@ -57,6 +57,58 @@ fi
+ vm_boot_finish() { return; }
+ 
+ 
++# Reject symlinks anywhere along a relative path inside $rw
++check_no_symlinks() {
++    base="$1"
++    rel="$2"
++    cur="$base"
++    if [ -L "$cur" ]; then
++        return 1
++    fi
++    oldifs="$IFS"
++    IFS='/'
++    for part in $rel; do
++        [ -z "$part" ] && continue
++        if [ "$part" = ".." ] || [ "$part" = "." ]; then
++            IFS="$oldifs"
++            return 1
++        fi
++        cur="$cur/$part"
++        if [ -L "$cur" ]; then
++            IFS="$oldifs"
++            return 1
++        fi
++    done
++    IFS="$oldifs"
++    return 0
++}
++
++
++# A symlink on a protected startup path is set aside (not followed, not deleted)
++# so that the path can be recreated as a real file or directory and made immutable.
++set_aside_symlinks() {
++    base="$1"
++    rel="$2"
++    cur="$base"
++    oldifs="$IFS"
++    IFS='/'
++    for part in $rel; do
++        [ -z "$part" ] && continue
++        if [ "$part" = ".." ] || [ "$part" = "." ]; then
++            IFS="$oldifs"
++            return 1
++        fi
++        cur="$cur/$part"
++        if [ -L "$cur" ]; then
++            echo "Symlink at protected startup path $cur moved to $cur.vm-boot-protect-symlink"
++            mv -f -T -- "$cur" "$cur.vm-boot-protect-symlink" 2>/dev/null || rm -f -- "$cur"
++        fi
++    done
++    IFS="$oldifs"
++    return 0
++}
++
++
+ # Remount fs as read-write
+ remount_rw() {
+     # Begin write operations
+@@ -73,10 +125,23 @@ make_immutable() {
+     echo "Making files IMMUTABLE"
+     remount_rw
+     #initialize_home $rw/home ifneeded
+-    cd $rw/home/user
++    if [ -L "$rw/home" ] || [ -L "$rw/home/user" ] || [ ! -d "$rw/home/user" ]; then
++        abort_startup RELOCATE "Invalid or symlinked home directory on private volume!"
++    fi
++    for item in $chdirs $chdirs_add $chfiles $chfiles_add; do
++        if ! set_aside_symlinks "$rw/home/user" "$item"; then
++            abort_startup RELOCATE "Invalid protected startup path: $item"
++        fi
++    done
++    cd "$rw/home/user" || abort_startup RELOCATE "Cannot enter $rw/home/user"
+     su user -c "mkdir -p $chdirs $chdirs_add; touch $chfiles $chfiles_add 2>/dev/null"
++    for item in $chdirs $chdirs_add $chfiles $chfiles_add; do
++        if ! check_no_symlinks "$rw/home/user" "$item"; then
++            abort_startup RELOCATE "Symlink detected at protected startup path: $item"
++        fi
++    done
+     chattr -R -f +i $chfiles $chfiles_add $chdirs $chdirs_add
+-    cd /root
++    cd /root || cd /
+ }
+ 
+ 
+@@ -144,8 +209,8 @@ if qsvc vm-boot-protect || qsvc vm-boot-protect-root; then
+     else
+         echo "Mount failed."
+         # decide if this is initial boot or a bad volume
+-        private_size_512=$(blockdev --getsz "$dev")
+-        if head -c $(( private_size_512 * 512 )) /dev/zero | diff "$dev" - >/dev/null; then
++        private_size_512=$(blockdev --getsz "$dev" 2>/dev/null || echo "")
++        if [ -n "$private_size_512" ] && head -c $(( private_size_512 * 512 )) /dev/zero | diff "$dev" - >/dev/null; then
+             touch /var/run/qubes/VM-BOOT-PROTECT-INITIALIZERW
+             abort_startup OK "FIRST BOOT INITIALIZATION: PLEASE RESTART VM!"
+         else
+@@ -176,20 +241,33 @@ if qsvc vm-boot-protect-root && [ $rwonly_pers = 1 ]; then
+ 
+     # Check hashes
+     checkcode=0
++    sha_tmp=$(mktemp /tmp/vm-boot-protect-sha.XXXXXX)
++    chmod 600 "$sha_tmp"
+     for sha_base in $vmname $tags vms.all; do
+         if [ -e "$defdir/$sha_base.SHA" ]; then
+-            cat "$defdir/$sha_base.SHA" >>/tmp/vm-boot-protect-sha
++            cat "$defdir/$sha_base.SHA" >>"$sha_tmp"
+         fi
+     done
+-    if [ -e /tmp/vm-boot-protect-sha ]; then
++    if [ -s "$sha_tmp" ]; then
+         echo "Checking file hashes." |tee $errlog
+-        # Strip padding, get unique paths and switch path to $rw before check;
+-        # this allows hashes in $vmname.SHA to override ones in vms.all.SHA.
+-        sed 's/^ *//; s/ *$//; /^$/d;' /tmp/vm-boot-protect-sha \
+-        | sort -u -k2,2 \
+-        | sed -r 's|^(\S+\s+)/rw|\1'$rw'|' \
+-        | sha256sum --strict -c >>$errlog; checkcode=$?
++        # Strip padding, get unique paths stably so $vmname.SHA overrides vms.all.SHA.
++        sed 's/^ *//; s/ *$//; /^$/d;' "$sha_tmp" \
++        | sort -s -u -k2,2 \
++        | sed -r 's|^(\S+\s+)/rw|\1'"$rw"'|' > "$sha_tmp.resolved"
++        while IFS= read -r shaline; do
++            shatarget=$(printf '%s\n' "$shaline" | sed -r 's|^\S+\s+||')
++            relpath=$(printf '%s\n' "$shatarget" | sed -r "s|^$rw/||")
++            if ! check_no_symlinks "$rw" "$relpath"; then
++                echo "Symlink detected in SHA target: $shatarget" >>$errlog
++                checkcode=1
++            fi
++        done < "$sha_tmp.resolved"
++        if [ "$checkcode" -eq 0 ]; then
++            sha256sum --strict -c < "$sha_tmp.resolved" >>$errlog; checkcode=$?
++        fi
++        rm -f "$sha_tmp.resolved"
+     fi
++    rm -f "$sha_tmp"
+ 
+     # Divert startup on hash mismatch:
+     if [ $checkcode != 0 ]; then
+@@ -198,29 +276,51 @@ if qsvc vm-boot-protect-root && [ $rwonly_pers = 1 ]; then
+ 
+     remount_rw
+ 
+-    # Files mutable for del/copy operations
+-    cd $rw/home/user
+-    chattr -R -f -i $chfiles $chfiles_add $chdirs $chdirs_add $privdirs $privdirs_add \
+-                    $rwbak/BAK-*
+-    cd /root
++    # Reject symlinked quarantine/backup or home paths before mutating private volume
++    if [ -L "$rwbak" ]; then
++        abort_startup RELOCATE "Symlink detected at $rwbak!"
++    fi
++    if [ -L "$rw/home" ] || [ -L "$rw/home/user" ]; then
++        abort_startup RELOCATE "Symlink detected at $rw/home/user!"
++    fi
++
++    # Files mutable for del/copy operations (including $rw root and mounted $rw/$subdir)
++    chattr -f -i "$rw" 2>/dev/null || true
++    [ -e "$rwbak" ] && chattr -R -f -i "$rwbak" 2>/dev/null || true
++    if [ -d "$rw/home/user" ]; then
++        cd "$rw/home/user" || abort_startup RELOCATE "Cannot enter $rw/home/user"
++        chattr -R -f -i $chfiles $chfiles_add $chdirs $chdirs_add 2>/dev/null || true
++        cd /root || cd /
++    fi
+ 
+ 
+     # Deactivate private.img config dirs
+-    mkdir -p $rwbak
++    mkdir -p "$rwbak" || abort_startup RELOCATE "Failed to create $rwbak!"
+     for dir in $privdirs $privdirs_add; do # maybe use 'eval' for privdirs quotes/escaping
+         # echo "Deactivate $dir"
+-        subdir=`echo $dir |sed -r 's|^/rw/||'`
++        subdir=`echo "$dir" |sed -r 's|^/rw/||'`
++        if ! check_no_symlinks "$rw" "$subdir"; then
++            abort_startup RELOCATE "Symlink or invalid path at $rw/$subdir!"
++        fi
++        if [ -e "$rw/$subdir" ]; then
++            chattr -R -f -i "$rw/$subdir" 2>/dev/null || true
++        fi
+         bakdir="$rwbak/BAK-$subdir"
+         origdir="$rwbak/ORIG-$subdir"
++        if [ -L "$bakdir" ] || [ -L "$origdir" ]; then
++            abort_startup RELOCATE "Symlink detected in backup path $rwbak!"
++        fi
+         if [ -e "$bakdir" ] && [ ! -e "$origdir" ]; then
+-            mv "$bakdir" "$origdir"
++            mv "$bakdir" "$origdir" || abort_startup RELOCATE "Failed to archive $bakdir!"
+         fi
+         if [ -e "$bakdir" ]; then
+-            #chattr -R -i "$bakdir"
+-            rm -rf "$bakdir"
++            chattr -R -f -i "$bakdir" 2>/dev/null || true
++            rm -rf "$bakdir" || abort_startup RELOCATE "Failed to clean $bakdir!"
++        fi
++        if [ -e "$rw/$subdir" ]; then
++            mv "$rw/$subdir" "$bakdir" || abort_startup RELOCATE "Failed to quarantine $rw/$subdir!"
+         fi
+-        mv "$rw/$subdir" "$bakdir"
+-        mkdir -p "$rw/$subdir"
++        mkdir -p "$rw/$subdir" || abort_startup RELOCATE "Failed to recreate $rw/$subdir!"
+ 
+         # Populate /home/user w skel files if it was in privdirs
+         case "$subdir" in
+@@ -237,39 +337,64 @@ if qsvc vm-boot-protect-root && [ $rwonly_pers = 1 ]; then
+     for vmset in vms.all $tags $vmname; do
+ 
+         # Process whitelists...
+-        if [ -e $defdir/$vmset.whitelist ]; then
+-            cat $defdir/$vmset.whitelist \
+-            | while read wlfile; do
+-                # Must begin with '/rw/'
+-                if echo $wlfile |grep -q "^\/rw\/"; then
+-                    srcfile="`echo $wlfile |sed -r \"s|^/rw/(.+)$|$rwbak/BAK-\1|\"`"
+-                    dstfile="`echo $wlfile |sed -r \"s|^/rw/(.+)$|$rw/\1|\"`"
+-                    dstdir="`dirname \"$dstfile\"`"
+-                    if [ ! -e "$srcfile" ]; then
+-                        # echo "Whitelist entry not present in filesystem:"
+-                        # echo "$srcfile"
++        if [ -e "$defdir/$vmset.whitelist" ]; then
++            while IFS= read -r wlfile; do
++                # Must begin with '/rw/' and must not contain '..' or symlink components
++                if printf '%s\n' "$wlfile" | grep -q "^/rw/"; then
++                    relwl=$(printf '%s\n' "$wlfile" | sed -r 's|^/rw/(.+)$|\1|')
++                    relwl=${relwl%/}
++                    case "/$relwl/" in
++                        */../*|*/./*|*//*)
++                            echo "Unsafe traversal in whitelist path: $wlfile. Skipped."
++                            continue
++                            ;;
++                    esac
++                    case "$relwl" in
++                        */*) wlparent=${relwl%/*} ;;
++                        *) wlparent="" ;;
++                    esac
++                    if ! check_no_symlinks "$rwbak" "BAK-$wlparent" || ! check_no_symlinks "$rw" "$wlparent"; then
++                        echo "Unsafe symlink in whitelist path: $wlfile. Skipped."
++                        continue
++                    fi
++                    srcfile="$rwbak/BAK-$relwl"
++                    dstfile="$rw/$relwl"
++                    dstdir=$(dirname "$dstfile")
++                    if [ ! -e "$srcfile" ] && [ ! -L "$srcfile" ]; then
+                         continue
+                     # For very large dirs: mv whole dir when entry ends with '/'
+-                    elif echo $wlfile |grep -q "\/$"; then
+-                        # echo "Whitelist mv $srcfile"
+-                        # echo "to $dstfile"
++                    elif printf '%s\n' "$wlfile" | grep -q "/$"; then
++                        if [ -L "$srcfile" ]; then
++                            echo "Unsafe symlink for directory whitelist path: $wlfile. Skipped."
++                            continue
++                        fi
+                         mkdir -p "$dstdir"
+                         mv -T "$srcfile" "$dstfile"
+                     else
+-                        # echo "Whitelist cp $srcfile"
+                         mkdir -p "$dstdir"
+                         cp -a --link "$srcfile" "$dstdir"
+                     fi
+                 elif [ -n "$wlfile" ]; then
+                     echo "Whitelist path must begin with /rw/. Skipped."
+                 fi
+-            done
++            done < "$defdir/$vmset.whitelist"
+         fi
+ 
+-        # Copy default files...
+-        if [ -d $defdir/$vmset/rw ]; then
+-            # echo "Copy files from $defdir/$vmset/rw"
+-            cp -af $defdir/$vmset/rw/* $rw
++        # Copy default files.  A symlink on a destination path is never followed: it is
++        # set aside (as for the protected startup files) and the default takes its place.
++        if [ -d "$defdir/$vmset/rw" ]; then
++            while IFS= read -r defrel; do
++                [ -z "$defrel" ] && continue
++                if ! set_aside_symlinks "$rw" "$defrel" || ! check_no_symlinks "$rw" "$defrel"; then
++                    abort_startup RELOCATE "Symlink or invalid path in default destination: $rw/$defrel"
++                fi
++            done <<EOF_DEFPATHS
++$(cd "$defdir/$vmset/rw" && find . -mindepth 1 | sed 's|^\./||')
++EOF_DEFPATHS
++            # Copy the entries, not the directory itself, so that owner and mode of the
++            # defaults directory are not applied to the root of the private volume.
++            ( cd "$defdir/$vmset/rw" && find . -mindepth 1 -maxdepth 1 -exec cp -af -t "$rw" -- {} + ) \
++                || abort_startup RELOCATE "Failed to deploy defaults from $defdir/$vmset/rw!"
+         fi
+     done
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,126 @@
+From 33739d16280edce68ca8f518f7d2eb9f91b8844c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:56:25 +0000
+Subject: [PATCH] hardening: restrict qrexec sshd to loopback, escape update
+ flags, harden mounts and scripts
+
+1. modules/qubes/sshd.nix: bind services.openssh to 127.0.0.1 and set
+   openFirewall = false by default so enabling sshd-over-qrexec does not
+   expose TCP port 22 on external VM interfaces.
+2. modules/qubes/updates.nix: use lib.escapeShellArgs for update flags,
+   add an EXIT trap to remove /tmp/tmp.nix-updateinfo.* on build failure,
+   and quote shell variables.
+3. modules/qubes/core.nix: add nosuid,nodev options to /usr/local bind mount.
+4. tools/iso.nix: initialize DEVICE_MAIN="" under set -u so missing-disk
+   error handling executes instead of failing with an unbound variable.
+5. update.sh: quote $version_regex and remove trailing backslash at EOF.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ modules/qubes/core.nix    |  2 ++
+ modules/qubes/sshd.nix    | 11 ++++++++++-
+ modules/qubes/updates.nix | 11 ++++++-----
+ tools/iso.nix             |  1 +
+ update.sh                 |  4 ++--
+ 5 files changed, 21 insertions(+), 8 deletions(-)
+
+diff --git a/modules/qubes/core.nix b/modules/qubes/core.nix
+index a66508f..8c7c897 100644
+--- a/modules/qubes/core.nix
++++ b/modules/qubes/core.nix
+@@ -96,6 +96,8 @@ in
+               "noauto"
+               "bind"
+               "defaults"
++              "nosuid"
++              "nodev"
+             ];
+           };
+         };
+diff --git a/modules/qubes/sshd.nix b/modules/qubes/sshd.nix
+index f2eb7f5..ce0cbf7 100644
+--- a/modules/qubes/sshd.nix
++++ b/modules/qubes/sshd.nix
+@@ -12,6 +12,15 @@ with lib; {
+     services.qubes.qrexec.enable = true;
+ 
+     services.qubes.qrexec.packages = [pkgs.qubes-sshd];
+-    services.openssh.enable = true;
++    services.openssh = {
++      enable = true;
++      openFirewall = lib.mkDefault false;
++      listenAddresses = lib.mkDefault [
++        {
++          addr = "127.0.0.1";
++          port = 22;
++        }
++      ];
++    };
+   };
+ }
+diff --git a/modules/qubes/updates.nix b/modules/qubes/updates.nix
+index 9973057..e2e460d 100644
+--- a/modules/qubes/updates.nix
++++ b/modules/qubes/updates.nix
+@@ -68,9 +68,10 @@ with lib; {
+ 
+           # FIXME a lot of assumptions here...
+           tempdir=$(mktemp -d /tmp/tmp.nix-updateinfo.XXX)
+-          cp -r /etc/nixos/. $tempdir
+-          cd $tempdir
+-          ${config.nix.package.out}/bin/nix build ".#nixosConfigurations.$(${pkgs.nettools}/bin/hostname).config.system.build.toplevel" ${toString config.services.qubes.updates.flags} 1>&2
++          trap 'rm -rf "$tempdir"' EXIT
++          cp -r /etc/nixos/. "$tempdir"
++          cd "$tempdir"
++          ${config.nix.package.out}/bin/nix build ".#nixosConfigurations.$(${pkgs.nettools}/bin/hostname).config.system.build.toplevel" ${lib.escapeShellArgs config.services.qubes.updates.flags} 1>&2
+           nix_diff=$(${config.nix.package.out}/bin/nix store diff-closures /run/current-system ./result \
+             | ${pkgs.gawk}/bin/awk '/[0-9] →|→ [0-9]/ && !/nixos/' || true)
+           echo "$nix_diff" 1>&2
+@@ -92,11 +93,11 @@ with lib; {
+           export PATH=${lib.makeBinPath config.services.qubes.updates.extraPackages}:$PATH
+ 
+           # in update-proxy-configs we might set proxy via an override
+-          export all_proxy=$(systemctl show nix-daemon -p Environment | grep -oP '(?<=all_proxy=)[^ ]*')
++          export all_proxy="$(systemctl show nix-daemon -p Environment | grep -oP '(?<=all_proxy=)[^ ]*' || true)"
+ 
+           # by default switch to the new generation, updating the system
+           if [ $# -eq 0 ]; then
+-            ${config.system.build.nixos-rebuild}/bin/nixos-rebuild switch ${toString config.services.qubes.updates.flags}
++            ${config.system.build.nixos-rebuild}/bin/nixos-rebuild switch ${lib.escapeShellArgs config.services.qubes.updates.flags}
+           else
+             ${config.system.build.nixos-rebuild}/bin/nixos-rebuild "$@"
+           fi
+diff --git a/tools/iso.nix b/tools/iso.nix
+index 210bf96..7df48f1 100644
+--- a/tools/iso.nix
++++ b/tools/iso.nix
+@@ -33,6 +33,7 @@
+       set -euo pipefail
+ 
+       echo "Setting up disks..."
++      DEVICE_MAIN=""
+       for i in $(lsblk -pln -o NAME,TYPE | grep disk | awk '{ print $1 }'); do
+         if [[ "$i" == "/dev/fd0" ]]; then
+           echo "$i is a floppy, skipping..."
+diff --git a/update.sh b/update.sh
+index 05752f3..78826d8 100755
+--- a/update.sh
++++ b/update.sh
+@@ -12,7 +12,7 @@ update_packages() {
+   for dir in "${dirs[@]}"; do
+     local pkg_name=$(basename "$dir")
+     nix-update \
+-      --version-regex $version_regex \
++      --version-regex "$version_regex" \
+       --system x86_64-linux \
+       --override-filename "$dir/default.nix" \
+       --use-github-releases \
+@@ -41,4 +41,4 @@ update_packages "v(1\.3\.[0-9.]+)" ".src" \
+ 
+ # these packages should work for both 4.2 and 4.3
+ update_packages "v([0-9.]+)" ".src" \
+-  "pkgs/qubes-gpg-split" \
++  "pkgs/qubes-gpg-split"
+-- 
+2.43.0
+
