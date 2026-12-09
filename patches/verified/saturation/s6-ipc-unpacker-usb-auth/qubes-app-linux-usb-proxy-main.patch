@@ -1,21 +1,21 @@
-From 7403ea5e90bb0d383eeb5651df1be9dbbd88bebf Mon Sep 17 00:00:00 2001
+From 8d4e982174471a464ada7c7c6bcf4e19b3247ef5 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 21:53:45 +0000
-Subject: [PATCH 1/2] fix(usb): cache device serial and propagate port lookup
- errors
+Subject: [PATCH 1/2] fix(usb): propagate port lookup errors and test serial
+ caching
 
-- core3ext: store the sanitized serial in _serial instead of overwriting _name (F5)
 - qubes.USBDetach, usb-import: capture grep's exit status with `|| { status=$?; ... }` instead of `$?` after `if !` (always 0), and replace the bash-only [[ ]] with [ ] for /bin/sh (F6)
 
-Adds regression tests: TC_30 name/serial caching and TC_40 which runs the scripts under dash against a fake sysfs tree.
+The serial caching bug (F5, the serial stored in _name) is fixed upstream by b59e15d ("q-dev: cache the loaded serial in `_serial`, not in `_name`", v4.3.8), so this commit no longer changes core3ext.py.
+
+Adds regression tests: TC_30 test_110 for name/serial caching and TC_40 which runs the scripts under dash against a fake sysfs tree.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  qubes-rpc/qubes.USBDetach |   4 +-
- qubesusbproxy/core3ext.py |   2 +-
  qubesusbproxy/tests.py    | 130 +++++++++++++++++++++++++++++++++++++-
  src/usb-import            |  14 ++--
- 4 files changed, 139 insertions(+), 11 deletions(-)
+ 3 files changed, 138 insertions(+), 10 deletions(-)
 
 diff --git a/qubes-rpc/qubes.USBDetach b/qubes-rpc/qubes.USBDetach
 index 7e99947..4ce4043 100644
@@ -35,21 +35,8 @@ index 7e99947..4ce4043 100644
      local_busid=${port_status##* }
      echo "$port" > "$DEVPATH/detach"
      rm -f -- "$statefile"
-diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
-index 05b4b6c..0b17555 100644
---- a/qubesusbproxy/core3ext.py
-+++ b/qubesusbproxy/core3ext.py
-@@ -309,7 +309,7 @@ class USBDevice(DeviceInfo):
-             untrusted_manufacturer
-         )
-         self._name = result["name"] = self._sanitize(untrusted_name)
--        self._name = result["serial"] = self._sanitize(untrusted_serial)
-+        self._serial = result["serial"] = self._sanitize(untrusted_serial)
-         return result
- 
-     def _sanitize(
 diff --git a/qubesusbproxy/tests.py b/qubesusbproxy/tests.py
-index e492df2..05f0e48 100644
+index 63b1524..c38ea76 100644
 --- a/qubesusbproxy/tests.py
 +++ b/qubesusbproxy/tests.py
 @@ -21,6 +21,11 @@
@@ -64,11 +51,11 @@ index e492df2..05f0e48 100644
  import time
  import uuid
  import unittest
-@@ -1034,6 +1039,129 @@ class TC_30_USBProxy_core3(qubes.tests.QubesTestCase):
-         )
-         self.assertIsNone(self.ext.devices_cache["sys-usb"]["1-1"])
+@@ -1089,6 +1094,129 @@ class TC_30_USBProxy_core3(qubes.tests.QubesTestCase):
+                 )
+                 self.assertEqual(assignment.device_id, dev.device_id)
  
-+    def test_100_device_name_and_serial_cached(self):
++    def test_110_device_name_and_serial_cached(self):
 +        back = TestVM(
 +            qdb={"/qubes-usb-devices/1-1/desc": b"1234:5678 Mfr Widget SER01"},
 +            name="sys-usb",
@@ -194,7 +181,7 @@ index e492df2..05f0e48 100644
  
  def list_tests():
      tests = [TC_00_USBProxy]
-@@ -1043,7 +1171,7 @@ def list_tests():
+@@ -1098,7 +1226,7 @@ def list_tests():
  
  
  def list_unit_tests():
@@ -242,7 +229,7 @@ index ce78a26..03aaddb 100755
 2.43.0
 
 
-From fa8f174756611e2429fbe8b740a8d2add73fda37 Mon Sep 17 00:00:00 2001
+From 3451cbae75cb7e909a09482f7dc0b24c5ec48d4c Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Fri, 4 Dec 2026 14:39:15 +0000
 Subject: [PATCH 2/2] fix(usb): fix usb-export cleanup, sysfs/port validation,
@@ -314,10 +301,10 @@ index 4ce4043..c1ac58f 100644
          echo "Failed to find USB port '$port'" >&2
          exit "$status"
 diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
-index 0b17555..a926a3e 100644
+index 595daec..3cbb997 100644
 --- a/qubesusbproxy/core3ext.py
 +++ b/qubesusbproxy/core3ext.py
-@@ -244,13 +244,16 @@ class USBDevice(DeviceInfo):
+@@ -251,13 +251,16 @@ class USBDevice(DeviceInfo):
          )
          if not untrusted_interfaces:
              return result
@@ -335,7 +322,7 @@ index 0b17555..a926a3e 100644
          return result
  
      def _load_desc_from_qubesdb(self) -> Dict[str, str]:
-@@ -660,9 +663,10 @@ class USBDeviceExtension(qubes.ext.Extension):
+@@ -669,9 +672,10 @@ class USBDeviceExtension(qubes.ext.Extension):
          if not vm.is_running():
              return
  
@@ -349,7 +336,7 @@ index 0b17555..a926a3e 100644
              yield USBDevice(Port(vm, port_id, "usb"))
  
      @staticmethod
-@@ -724,11 +728,15 @@ class USBDeviceExtension(qubes.ext.Extension):
+@@ -733,11 +737,15 @@ class USBDeviceExtension(qubes.ext.Extension):
  
          # update the cache before the call, to avoid sending duplicated events
          # (one on qubesdb watch and the other by the caller of this method)
@@ -365,7 +352,7 @@ index 0b17555..a926a3e 100644
          try:
              # and actual attach
              try:
-@@ -739,6 +747,7 @@ class USBDeviceExtension(qubes.ext.Extension):
+@@ -748,6 +756,7 @@ class USBDeviceExtension(qubes.ext.Extension):
                      f"{device.port_id}\n".encode(),
                      **extra_kwargs,
                  )
@@ -373,7 +360,7 @@ index 0b17555..a926a3e 100644
              except subprocess.CalledProcessError as e:
                  # pylint: disable=raise-missing-from
                  if e.returncode == 127:
-@@ -750,6 +759,10 @@ class USBDeviceExtension(qubes.ext.Extension):
+@@ -759,6 +768,10 @@ class USBDeviceExtension(qubes.ext.Extension):
                      f" {sanitize_stderr_for_log(e.stderr)}"
                  )
          finally:
@@ -384,7 +371,7 @@ index 0b17555..a926a3e 100644
              modify_qrexec_policy(
                  f"qubes.USB+{device.port_id}", policy_line, False
              )
-@@ -771,6 +784,7 @@ class USBDeviceExtension(qubes.ext.Extension):
+@@ -780,6 +793,7 @@ class USBDeviceExtension(qubes.ext.Extension):
          # update the cache before the call, to avoid sending duplicated events
          # (one on qubesdb watch and the other by the caller of this method)
          backend = attached.backend_domain
@@ -392,7 +379,7 @@ index 0b17555..a926a3e 100644
          self.devices_cache[backend.name][attached.port_id] = None
  
          try:
-@@ -780,6 +794,7 @@ class USBDeviceExtension(qubes.ext.Extension):
+@@ -789,6 +803,7 @@ class USBDeviceExtension(qubes.ext.Extension):
                  input=f"{attached.port_id}\n".encode(),
              )
          except subprocess.CalledProcessError as e:

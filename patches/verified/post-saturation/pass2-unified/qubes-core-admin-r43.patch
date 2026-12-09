@@ -1,4 +1,4 @@
-From 06c0ced53c18136fd638315fd8010bb8065aaf8e Mon Sep 17 00:00:00 2001
+From f0b906c6466c33c664b5594add193326c521c5db Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 23:17:27 +0000
 Subject: [PATCH 1/2] security: harden qmemman, vm tags, property sanitize,
@@ -19,7 +19,8 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  qubes/tests/test_security_hardening.py | 150 +++++++++++++++++++++++++
  qubes/vm/dispvm.py                     |   8 +-
  qubes/vm/mix/dvmtemplate.py            |   4 +-
- 13 files changed, 285 insertions(+), 25 deletions(-)
+ rpm_spec/core-dom0.spec.in             |   1 +
+ 14 files changed, 286 insertions(+), 25 deletions(-)
  create mode 100644 qubes/tests/test_security_hardening.py
 
 diff --git a/qubes-rpc/qubes.ConnectTCP b/qubes-rpc/qubes.ConnectTCP
@@ -53,7 +54,7 @@ index bf76a5e3..c712d46d 100644
                      "Invalid characters in property value"
                  )
 diff --git a/qubes/api/admin.py b/qubes/api/admin.py
-index ce6a8058..e69c7ebc 100644
+index 3bcf61e0..5bc4c22a 100644
 --- a/qubes/api/admin.py
 +++ b/qubes/api/admin.py
 @@ -1303,10 +1303,10 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
@@ -69,7 +70,7 @@ index ce6a8058..e69c7ebc 100644
              if isinstance(vm, qubes.vm.qubesvm.QubesVM):
                  await vm.create_on_disk(pool=pool, pools=pools)
          except:
-@@ -1890,7 +1890,7 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+@@ -1892,7 +1892,7 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
                  )
                  # make it foolproof against "echo passphrase" implementation
                  passphrase = passphrase.strip()
@@ -111,7 +112,7 @@ index 8a2fb5f9..87ce961e 100644
      p, pty = await launch_proc_with_pty(
          command_line,
 diff --git a/qubes/ext/audio.py b/qubes/ext/audio.py
-index 1f8b0c0d..50ca37df 100644
+index eb70f5f1..4628e9ec 100644
 --- a/qubes/ext/audio.py
 +++ b/qubes/ext/audio.py
 @@ -18,10 +18,14 @@
@@ -234,7 +235,7 @@ index a6e26a73..960d5909 100644
          """
          If the device is partition return partition number.
 diff --git a/qubes/ext/gui.py b/qubes/ext/gui.py
-index 01027c66..72deab6a 100644
+index 953240cd..d885e42e 100644
 --- a/qubes/ext/gui.py
 +++ b/qubes/ext/gui.py
 @@ -22,10 +22,13 @@
@@ -515,7 +516,7 @@ index 00000000..c1690748
 +            )
 +            assert r.returncode != 0, f"ConnectTCP accepted {bad!r}: {r.stdout}"
 diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
-index bce5298f..094d1c96 100644
+index b416ffa7..e92d97db 100644
 --- a/qubes/vm/dispvm.py
 +++ b/qubes/vm/dispvm.py
 @@ -81,7 +81,13 @@ def get_preload_max(qube) -> int | None:
@@ -534,10 +535,10 @@ index bce5298f..094d1c96 100644
  
  # Keep in sync with linux/aux-tools/preload-dispvm
 diff --git a/qubes/vm/mix/dvmtemplate.py b/qubes/vm/mix/dvmtemplate.py
-index d00976a1..6292fcb3 100644
+index c7e22f98..560edf39 100644
 --- a/qubes/vm/mix/dvmtemplate.py
 +++ b/qubes/vm/mix/dvmtemplate.py
-@@ -230,9 +230,9 @@ class DVMTemplateMixin(qubes.events.Emitter):
+@@ -243,9 +243,9 @@ class DVMTemplateMixin(qubes.events.Emitter):
              )
  
          value = value or "0"
@@ -549,11 +550,23 @@ index d00976a1..6292fcb3 100644
              )
  
      @qubes.events.handler("domain-feature-set:preload-dispvm-max")
+diff --git a/rpm_spec/core-dom0.spec.in b/rpm_spec/core-dom0.spec.in
+index 1260ec66..76fb2f9f 100644
+--- a/rpm_spec/core-dom0.spec.in
++++ b/rpm_spec/core-dom0.spec.in
+@@ -500,6 +500,7 @@ done
+ %{python3_sitelib}/qubes/tests/storage_callback.py
+ %{python3_sitelib}/qubes/tests/tarwriter.py
+ %{python3_sitelib}/qubes/tests/ext_admin.py
++%{python3_sitelib}/qubes/tests/test_security_hardening.py
+ 
+ %dir %{python3_sitelib}/qubes/tests/vm
+ %dir %{python3_sitelib}/qubes/tests/vm/__pycache__
 -- 
 2.43.0
 
 
-From eddfc2980215a8e34f88279c7f739d359526572c Mon Sep 17 00:00:00 2001
+From 8342050cbd98e63ed21f5974493b48a6d4d03d2a Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 18:50:31 +0000
 Subject: [PATCH 2/2] net: make the net.fake-* and ipv6 feature handlers run
@@ -578,7 +591,7 @@ Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
  2 files changed, 118 insertions(+), 34 deletions(-)
 
 diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
-index 7db49606..0ab10e84 100644
+index 377813bb..0bad15c4 100644
 --- a/qubes/tests/vm/mix/net.py
 +++ b/qubes/tests/vm/mix/net.py
 @@ -352,6 +352,58 @@ class TC_00_NetVMMixin(
@@ -668,7 +681,7 @@ index 7db49606..0ab10e84 100644
          vm = self.get_vm()
          vm2 = self.get_vm("test2", qid=3)
 diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
-index 365e7241..6be8b706 100644
+index d3f50a6f..2bc4d1a8 100644
 --- a/qubes/vm/mix/net.py
 +++ b/qubes/vm/mix/net.py
 @@ -875,37 +875,60 @@ class NetVMMixin(qubes.events.Emitter):

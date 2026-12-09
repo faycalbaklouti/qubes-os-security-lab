@@ -1,4 +1,4 @@
-From caf8c0313b57aabd61f8bc9947b7c22864bd757c Mon Sep 17 00:00:00 2001
+From 33da443dd30d3780456cf4209ce847f5d4863d8f Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
 Date: Thu, 3 Dec 2026 02:41:53 +0000
 Subject: [PATCH] vm/net: prevent online duplicate IP assignment and guard
@@ -39,9 +39,9 @@ Fixes QubesOS/qubes-issues#11317
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  qubes/app.py              |  34 +++-
- qubes/tests/vm/mix/net.py | 408 ++++++++++++++++++++++++++++++++++++++
- qubes/vm/mix/net.py       | 210 +++++++++++++++++++-
- 3 files changed, 649 insertions(+), 3 deletions(-)
+ qubes/tests/vm/mix/net.py | 409 ++++++++++++++++++++++++++++++++++++++
+ qubes/vm/mix/net.py       | 210 ++++++++++++++++++-
+ 3 files changed, 650 insertions(+), 3 deletions(-)
 
 diff --git a/qubes/app.py b/qubes/app.py
 index 596b4db6..7bd16a05 100644
@@ -112,7 +112,7 @@ index 596b4db6..7bd16a05 100644
  
  
 diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
-index 93763fd6..7db49606 100644
+index 93763fd6..377813bb 100644
 --- a/qubes/tests/vm/mix/net.py
 +++ b/qubes/tests/vm/mix/net.py
 @@ -20,6 +20,11 @@
@@ -127,7 +127,7 @@ index 93763fd6..7db49606 100644
  from unittest.mock import patch
  
  import qubes
-@@ -418,3 +423,406 @@ class TC_00_NetVMMixin(
+@@ -418,3 +423,407 @@ class TC_00_NetVMMixin(
                      ipaddress.IPv4Address("1.1." + ip),
                      vmid_to_ipv4("1.1", vmid),
                  )
@@ -224,7 +224,7 @@ index 93763fd6..7db49606 100644
 +        self.assertFalse(type(self.vm1).ip.clone)
 +        self.assertFalse(type(self.vm1).ip6.clone)
 +
-+    def test_003_xml_load_with_existing_duplicate_succeeds_and_guards_firewall(
++    def test_003_xml_load_existing_dup_ip_guards_firewall(
 +        self,
 +    ):
 +        self.vm1.firewall.rules = [qubes.firewall.Rule(None, action="drop")]
@@ -297,7 +297,7 @@ index 93763fd6..7db49606 100644
 +                "action=drop",
 +            )
 +
-+    def test_004_ipv6_default_reconnect_fake_ip_empty_and_transient_prespawn(
++    def test_004_ipv6_reconnect_fake_ip_empty_transient_prespawn(
 +        self,
 +    ):
 +        # 1. Empty net.fake-ip allowed; invalid string raises QubesValueError
@@ -317,9 +317,10 @@ index 93763fd6..7db49606 100644
 +        del self.vm2.ip6
 +        self.vm1.netvm = self.netvm1
 +
-+        # 3. Starting owner VM in 'Transient' state (before _update_libvirt_domain)
-+        #    with a halted legacy duplicate-IP sibling writes QubesDB firewall
-+        #    and preserves _power_state == 'Transient'
++        # 3. Starting owner VM in 'Transient' state (before
++        #    _update_libvirt_domain) with a halted legacy duplicate-IP
++        #    sibling writes QubesDB firewall and preserves
++        #    _power_state == 'Transient'
 +        self.vm1.firewall.rules = [qubes.firewall.Rule(None, action="drop")]
 +        self.vm1.firewall.save()
 +        self.vm2.firewall.rules = [qubes.firewall.Rule(None, action="accept")]
