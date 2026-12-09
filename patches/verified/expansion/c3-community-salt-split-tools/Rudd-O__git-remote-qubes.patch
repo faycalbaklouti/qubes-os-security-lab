@@ -1,0 +1,218 @@
+From e427d2dbdbe2f4257cc54ed35d02eca2593f8afa Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:39:20 +0000
+Subject: [PATCH] security: replace assert checks and harden repository path
+ and target validation
+
+Enforce command allowlist and framing validation without relying on assert statements (which python -O strips), validate git_dir as a canonical absolute path without '..' segments or leading dash, pass -- before git_dir and qrexec-client-vm target, support Qubes 4.3 dotted VM names and @default/@dispvm/uuid qrexec targets, preserve character-count argument framing for UTF-8 compatibility, and fix copier.py str encoding.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/gitremotequbes/client.py | 20 ++++++---
+ src/gitremotequbes/copier.py |  2 +-
+ src/gitremotequbes/server.py | 79 +++++++++++++++++++++++++++---------
+ 3 files changed, 76 insertions(+), 25 deletions(-)
+
+diff --git a/src/gitremotequbes/client.py b/src/gitremotequbes/client.py
+index 1adf379..b493ad5 100644
+--- a/src/gitremotequbes/client.py
++++ b/src/gitremotequbes/client.py
+@@ -1,6 +1,7 @@
+ import argparse
+ import logging
+ import os
++import re
+ import shlex
+ import subprocess
+ import sys
+@@ -25,9 +26,13 @@ def main():
+     p = get_main_parser()
+     args = p.parse_args()
+     url = urllib.parse.urlparse(args.url)
+-    assert url.scheme == "qubes"
+-
+     l = logging.getLogger()
++    if url.scheme != "qubes":
++        l.error("unsupported URL scheme: %r", url.scheme)
++        return 1
++    if not re.fullmatch(r"[a-zA-Z0-9@$][a-zA-Z0-9_.:@$-]*", url.netloc):
++        l.error("invalid target VM name: %r", url.netloc)
++        return 1
+ 
+     rpcarg = subprocess.check_output([
+         "systemd-escape", "--", url.path
+@@ -38,6 +43,7 @@ def main():
+ 
+     vm = subprocess.Popen(
+         ["/usr/lib/qubes/qrexec-client-vm",
++         "--",
+          url.netloc,
+          "ruddo.Git" + ("+%s" % rpcarg if rpcarg else "")],
+         stdin=subprocess.PIPE,
+@@ -46,7 +52,9 @@ def main():
+     )
+ 
+     cmd = sys.stdin.readline()
+-    assert cmd == "capabilities\n"
++    if cmd != "capabilities\n":
++        l.error("unexpected initial command from git: %r", cmd)
++        return 1
+     sys.stdout.write("connect\n\n")
+     sys.stdout.flush()
+ 
+@@ -75,8 +83,10 @@ def main():
+         elif cmd.startswith("connect "):
+             l.debug("asked to run %s", cmd)
+             vm.stdin.write(cmd.encode("utf-8"))
+-            reply = vm.stdout.readline().decode("utf-8")
+-            assert reply == "\n", "local: wrong reply %r" % reply
++            reply = vm.stdout.readline().decode("utf-8", "replace")
++            if reply != "\n":
++                l.error("local: wrong reply %r", reply)
++                return 128
+             sys.stdout.write(reply)
+             sys.stdout.flush()
+ 
+diff --git a/src/gitremotequbes/copier.py b/src/gitremotequbes/copier.py
+index a6a9d09..563cf55 100644
+--- a/src/gitremotequbes/copier.py
++++ b/src/gitremotequbes/copier.py
+@@ -70,7 +70,7 @@ class Copy(threading.Thread):
+                     break
+                 chunk = r[0].read()
+                 if type(chunk) is str:
+-                    chunk = str.encode("utf-8")
++                    chunk = chunk.encode("utf-8")
+                 if chunk == '' or chunk == b"":
+                     l.debug("%s closed", fdname(readable))
+                     readable.close()
+diff --git a/src/gitremotequbes/server.py b/src/gitremotequbes/server.py
+index ca6e9c7..f763cc9 100644
+--- a/src/gitremotequbes/server.py
++++ b/src/gitremotequbes/server.py
+@@ -1,40 +1,70 @@
+ import logging
+ import os
+ import shlex
+-import signal
+ import subprocess
+ import sys
+ 
+ import gitremotequbes.copier
+ 
+ 
++ALLOWED_COMMANDS = ("git-upload-pack", "git-receive-pack")
++
++
++def validate_git_dir(git_dir):
++    if not isinstance(git_dir, str) or not git_dir:
++        raise ValueError("empty repository path")
++    if "\x00" in git_dir or "\n" in git_dir or "\r" in git_dir:
++        raise ValueError("control character in repository path")
++    if git_dir.startswith("-"):
++        raise ValueError("repository path must not start with '-'")
++    if not os.path.isabs(git_dir):
++        raise ValueError("repository path must be absolute")
++    if ".." in git_dir.split("/"):
++        raise ValueError("path traversal segment in repository path")
++    return os.path.normpath(git_dir)
++
++
+ def main():
+-    quotedlen = sys.stdin.readline()
+-    if not quotedlen:
++    quotedlen_raw = sys.stdin.readline()
++    if not quotedlen_raw:
+         logging.basicConfig(format="remote:" + logging.BASIC_FORMAT, level=logging.INFO)
+-        l = logging.getLogger()
+         logging.error("Peer disconnected early.")
+         return 8
+-    quotedlen = int(quotedlen, 10)
++    try:
++        quotedlen = int(quotedlen_raw, 10)
++    except ValueError:
++        logging.basicConfig(format="remote:" + logging.BASIC_FORMAT, level=logging.INFO)
++        logging.error("Invalid argument length.")
++        return 1
+     if quotedlen > 65535 or quotedlen < 1:
+-        assert 0, "invalid len"
+-    args = sys.stdin.read(quotedlen)
+-    if len(args) != quotedlen:
+-        assert 0, "invalid argument list"
++        logging.basicConfig(format="remote:" + logging.BASIC_FORMAT, level=logging.INFO)
++        logging.error("Invalid argument length: %d", quotedlen)
++        return 1
++    raw_args = sys.stdin.read(quotedlen)
++    if len(raw_args) != quotedlen:
++        logging.basicConfig(format="remote:" + logging.BASIC_FORMAT, level=logging.INFO)
++        logging.error("Truncated argument list.")
++        return 1
+     try:
+-        args = shlex.split(args)
++        args = shlex.split(raw_args)
+     except Exception as e:
+-        assert 0, "invalid argument list: %s" % e
+-    if args[0] == "-d":
++        logging.basicConfig(format="remote:" + logging.BASIC_FORMAT, level=logging.INFO)
++        logging.error("Invalid argument list: %s", e)
++        return 1
++    if args and args[0] == "-d":
+         args = args[1:]
+         level = logging.DEBUG
+     else:
+         level = logging.INFO
+-    git_dir = args[1]
+ 
+     logging.basicConfig(format="remote:" + logging.BASIC_FORMAT, level=level)
+     l = logging.getLogger()
+ 
++    if len(args) < 2:
++        l.error("Missing repository argument.")
++        return 1
++    git_dir = args[1]
++
+     trustedarg = os.getenv("QREXEC_SERVICE_ARGUMENT")
+     if trustedarg:
+         # Qubes OS subsystem has sent us an argument, and that argument
+@@ -42,9 +72,16 @@ def main():
+         l.debug("trustworthy argument %r sent by Qubes OS", trustedarg)
+         git_dir = subprocess.check_output([
+             "systemd-escape", "--unescape", "--", trustedarg
+-        ], universal_newlines=True)[:-1]
++        ], universal_newlines=True).rstrip("\n")
++
++    try:
++        git_dir = validate_git_dir(git_dir)
++    except ValueError as e:
++        l.error("Rejected repository path %r: %s", git_dir, e)
++        return 1
+ 
+     sys.stdout.write("confirmed\n")
++    sys.stdout.flush()
+ 
+     while True:
+         for f in sys.stdin, sys.stdout:
+@@ -55,11 +92,15 @@ def main():
+             l.debug("no more commands, exiting")
+             break
+         if cmd.startswith("connect "):
+-            cmd = cmd[8:-1]
+-            assert cmd in ("git-upload-pack", "git-receive-pack"), \
+-                "remote: bad command %r" % cmd
++            cmd = cmd[8:].rstrip("\r\n")
++            if cmd not in ALLOWED_COMMANDS:
++                l.error("remote: bad command %r", cmd)
++                return 1
+             sys.stdout.write("\n")
++            sys.stdout.flush()
+             # And here we go.  We no longer are in control.  Child is.
+-            os.execvp("git", ["git", cmd[4:], git_dir])
++            os.execvp("git", ["git", cmd[4:], "--", git_dir])
+         else:
+-            assert 0, "invalid command %r" % cmd
++            l.error("invalid command %r", cmd)
++            return 1
++    return 0
+-- 
+2.43.0
+

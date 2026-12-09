@@ -1,0 +1,496 @@
+From fb3a462020b990f537d418ef4824f059062f89e4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:54:15 +0000
+Subject: [PATCH] security: harden WireGuard/Pi-hole firewall rules, GPG
+ verification, RPC checks, and dom0 helpers
+
+Fix IPv6 unbound variable, strip inline comments, and strictly validate IPv4/RFC-4291 IPv6 endpoints and ports in qvm-wireguard; parse and validate DNS IPs safely in 50-sys-wireguard-var while preserving full drop when no valid DNS server is configured; guard table/chain creation, fix ipv6-icmp matching, and prioritize custom-dnat ahead of dnat-dns across WireGuard and Pi-hole nftables files; count unique trusted VALIDSIG fingerprints in sys-bitcoin, verify explicit archive target in electrum, and fix root GNUPGHOME in sys-pihole; fix @tag:bitcoin-client deny rule typo, set umask 077, and allow Qubes 4.3 dotted VM names with literal prefix matching in qusal.BitcoinAuthGet; validate host/port strictly in qusal.ConnectTCP; and harden qvm-backup-find-last and qvm-copy-to-dom0.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ salt/dom0/files/bin/qvm-backup-find-last      | 10 +-
+ salt/dom0/files/bin/qvm-copy-to-dom0          | 11 +++
+ salt/electrum/configure-builder.sls           |  2 +-
+ salt/sys-bitcoin/configure-builder.sls        |  9 +-
+ .../files/admin/policy/default.policy         |  2 +-
+ .../files/server/rpc/qusal.BitcoinAuthGet     |  9 +-
+ .../sys-net/files/server/rpc/qusal.ConnectTCP | 19 ++--
+ .../server/qubes-firewall.d/50-sys-pihole     |  7 ++
+ salt/sys-pihole/install.sls                   |  7 +-
+ .../files/admin/bin/qvm-wireguard             | 74 ++++++++++++--
+ .../qubes-firewall.d/50-sys-wireguard-var     | 99 ++++++++++++++-----
+ .../qubes-firewall.d/55-sys-wireguard-tunnel  | 14 ++-
+ .../qubes-firewall.d/60-sys-wireguard-nat     |  7 +-
+ 13 files changed, 215 insertions(+), 55 deletions(-)
+
+diff --git a/salt/dom0/files/bin/qvm-backup-find-last b/salt/dom0/files/bin/qvm-backup-find-last
+index cd7e32a..95df151 100755
+--- a/salt/dom0/files/bin/qvm-backup-find-last
++++ b/salt/dom0/files/bin/qvm-backup-find-last
+@@ -35,7 +35,8 @@ path="${2}"
+ cmd="${3-}"
+ 
+ find_pattern="qubes-backup-*"
+-find_cmd="find \"${path}\" -maxdepth 1 -type f -name \"${find_pattern}\""
++path_quoted="'$(printf '%s' "${path}" | sed "s/'/'\\''/g")'"
++find_cmd="find -- ${path_quoted} -maxdepth 1 -type f -name '${find_pattern}'"
+ export LC_ALL=C
+ 
+ last_backup="$(list_last_backup)"
+@@ -48,6 +49,13 @@ max_path_size=4096
+ path_size=$(printf '%s' "${last_backup}" | wc -c)
+ if test "${path_size}" -gt "${max_path_size}"; then
+   printf '%s\n' "error: absolute path larger than ${max_path_size}" >&2
++  exit 1
+ fi
++case "${last_backup}" in
++  *..*|*[[:cntrl:]]*)
++    printf '%s\n' "error: invalid backup path from qube" >&2
++    exit 1
++    ;;
++esac
+ 
+ printf '%.*s' "${max_path_size}" "${last_backup}"
+diff --git a/salt/dom0/files/bin/qvm-copy-to-dom0 b/salt/dom0/files/bin/qvm-copy-to-dom0
+index f949bdc..e335907 100755
+--- a/salt/dom0/files/bin/qvm-copy-to-dom0
++++ b/salt/dom0/files/bin/qvm-copy-to-dom0
+@@ -19,10 +19,21 @@ test -n "${2-}" || usage
+ qube="${1}"
+ shift
+ 
++if ! printf '%s\n' "${qube}" | grep -qE '^[a-zA-Z][a-zA-Z0-9_.-]*$'; then
++  printf '%s\n' "error: invalid qube name" >&2
++  exit 1
++fi
+ dir="${HOME}/QubesIncoming/${qube}"
+ user="$(qvm-prefs --get -- "${qube}" default_user)"
+ max_bytes="${UPDATES_MAX_BYTES:-4GiB}"
+ max_files="${UPDATES_MAX_FILES:-2048}"
++if ! printf '%s\n' "${user}" | grep -qE '^[a-zA-Z_][a-zA-Z0-9_.-]*$' ||
++  ! printf '%s\n' "${max_bytes}" | grep -qE '^[0-9]+[A-Za-z]*$' ||
++  ! printf '%s\n' "${max_files}" | grep -qE '^[0-9]+$'
++then
++  printf '%s\n' "error: invalid user or quota parameters" >&2
++  exit 1
++fi
+ qvm-run --no-gui --pass-io --localcmd="
+   UPDATES_MAX_BYTES=\"${max_bytes}\" UPDATES_MAX_FILES=\"${max_files}\"
+   /usr/libexec/qubes/qfile-dom0-unpacker \"${user}\" \"${dir}\"" \
+diff --git a/salt/electrum/configure-builder.sls b/salt/electrum/configure-builder.sls
+index 9e12976..98b2439 100644
+--- a/salt/electrum/configure-builder.sls
++++ b/salt/electrum/configure-builder.sls
+@@ -97,7 +97,7 @@ include:
+     ## Multiple detached signatures has bad UX with GPG.
+     - env:
+       - GNUPGHOME: /home/user/.gnupg/electrum/
+-    - name: gpg --status-fd=2 --verify "{{ electrum_file_sig }}"
++    - name: gpg --status-fd=2 --verify "{{ electrum_file_sig }}" "{{ electrum_file_archive }}"
+     - cwd: /tmp/electrum-download
+     - runas: user
+ 
+diff --git a/salt/sys-bitcoin/configure-builder.sls b/salt/sys-bitcoin/configure-builder.sls
+index 21a69eb..24735be 100644
+--- a/salt/sys-bitcoin/configure-builder.sls
++++ b/salt/sys-bitcoin/configure-builder.sls
+@@ -66,8 +66,13 @@ include:
+     ## Multiple detached signatures has bad UX with GPG.
+     - name: |
+         trusted_sigs_number="4"
+-        read_sigs_number="$(GNUPGHOME=/home/user/.gnupg/bitcoin/ gpg --status-fd=2 --verify SHA256SUMS.asc 2>&1 | grep -c -e "^\[GNUPG:\] GOODSIG \S\+ ")"
+-        if test -z "${trusted_sigs_number}" || test "${read_sigs_number}" -lt "${trusted_sigs_number}"; then
++        read_sigs_number="$(GNUPGHOME=/home/user/.gnupg/bitcoin/ gpg --status-fd=1 --verify SHA256SUMS.asc SHA256SUMS 2>/dev/null | awk '
++          /^\[GNUPG:\] VALIDSIG / { fpr=$12 ? $12 : $3 }
++          /^\[GNUPG:\] TRUST_(ULTIMATE|FULLY)/ { if (fpr != "" && !(fpr in seen)) { seen[fpr]=1; count++ } fpr="" }
++          /^\[GNUPG:\] NEWSIG/ { fpr="" }
++          END { print count + 0 }
++        ')"
++        if test -z "${read_sigs_number}" || test "${read_sigs_number}" -lt "${trusted_sigs_number}"; then
+           exit 1
+         fi
+     - cwd: /tmp/bitcoin-download
+diff --git a/salt/sys-bitcoin/files/admin/policy/default.policy b/salt/sys-bitcoin/files/admin/policy/default.policy
+index 6206bd9..b24637d 100644
+--- a/salt/sys-bitcoin/files/admin/policy/default.policy
++++ b/salt/sys-bitcoin/files/admin/policy/default.policy
+@@ -13,7 +13,7 @@ qusal.BitcoinAuthGet * @anyvm              @anyvm   deny
+ qubes.ConnectTCP +8332 @tag:bitcoin-client @default allow target=sys-bitcoin
+ qubes.ConnectTCP +8333 @tag:bitcoin-client @default allow target=sys-bitcoin
+ qubes.ConnectTCP +8433 @tag:bitcoin-client @default allow target=sys-bitcoin
+-qubes.ConnectTCP *     @tag:bitcoin-clinet @anyvm   deny
++qubes.ConnectTCP *     @tag:bitcoin-client @anyvm   deny
+ 
+ qubes.UpdatesProxy * @tag:updatevm-sys-bitcoin-gateway @default allow target=sys-bitcoin-gateway
+ qubes.UpdatesProxy * @tag:updatevm-sys-bitcoin-gateway @anyvm   deny
+diff --git a/salt/sys-bitcoin/files/server/rpc/qusal.BitcoinAuthGet b/salt/sys-bitcoin/files/server/rpc/qusal.BitcoinAuthGet
+index 2ce5020..b4899e5 100755
+--- a/salt/sys-bitcoin/files/server/rpc/qusal.BitcoinAuthGet
++++ b/salt/sys-bitcoin/files/server/rpc/qusal.BitcoinAuthGet
+@@ -8,11 +8,16 @@
+ # is running remotely, there is no way to set a new option with bitcoin-cli.
+ 
+ set -eu
++umask 077
+ 
+ bitcoin_conf="/home/user/.bitcoin/conf.d/rpcauth.conf"
+ bitcoin_pass="/home/user/.bitcoin/rpcclient.pass"
+ # shellcheck disable=SC2154
+ user="${QREXEC_REMOTE_DOMAIN}"
++if ! printf '%s\n' "${user}" | grep -qE '^[a-zA-Z][a-zA-Z0-9_.-]*$'; then
++  printf '%s\n' "invalid remote domain" >&2
++  exit 1
++fi
+ 
+ if ! systemctl is-active bitcoind >/dev/null 2>&1; then
+   printf '%s\n' "systemd service 'bitcoind' is not active" >&2
+@@ -21,8 +26,8 @@ if ! systemctl is-active bitcoind >/dev/null 2>&1; then
+ fi
+ 
+ if test -r "${bitcoin_conf}"; then
+-  if grep -qs -e "^\s*rpcauth=${user}:" -- "${bitcoin_conf}"; then
+-    grep -m1 -e "^${user}:" -- "${bitcoin_pass}"
++  if awk -v u="${user}" '$1 ~ "^rpcauth=" && substr($1, 9, length(u) + 1) == u ":" { found=1; exit } END { exit !found }' "${bitcoin_conf}"; then
++    awk -v u="${user}" 'substr($0, 1, length(u) + 1) == u ":" { print; exit }' "${bitcoin_pass}"
+     exit
+   fi
+ fi
+diff --git a/salt/sys-net/files/server/rpc/qusal.ConnectTCP b/salt/sys-net/files/server/rpc/qusal.ConnectTCP
+index d3cccc6..bffa2bf 100755
+--- a/salt/sys-net/files/server/rpc/qusal.ConnectTCP
++++ b/salt/sys-net/files/server/rpc/qusal.ConnectTCP
+@@ -20,17 +20,24 @@ set -eu
+ # shellcheck disable=SC2154
+ arg="${QREXEC_SERVICE_ARGUMENT}"
+ host="${arg%%+*}"
+-port="${arg##*+}"
++rest="${arg#*+}"
+ 
+-if test -z "${port}" || test -z "${host}" || test "${port}" = "${host}"; then
+-  printf '%s\n' "Missing either host, port or both" >&2
++if test -z "${host}" || test -z "${rest}" || test "${rest}" = "${arg}" ||
++  printf '%s\n' "${rest}" | grep -qF -e "+"
++then
++  printf '%s\n' "Missing either host, port or malformed argument" >&2
+   exit 1
+ fi
+-if test "${#host}" -gt 256; then
+-  printf '%s\n' "Host size exceeds limit" >&2
++port="${rest}"
++if test "${#host}" -gt 253 ||
++  ! printf '%s\n' "${host}" | grep -qE '^[A-Za-z0-9][A-Za-z0-9.-]*$'
++then
++  printf '%s\n' "Invalid host name or address" >&2
+   exit 1
+ fi
+-if test "${#port}" -gt 5 || test "${port}" -gt 65535; then
++if ! printf '%s\n' "${port}" | grep -qE '^[1-9][0-9]*$' ||
++  test "${#port}" -gt 5 || test "${port}" -gt 65535
++then
+   printf '%s\n' "Invalid port number, it must be between 1 and 65535" >&2
+   exit 1
+ fi
+diff --git a/salt/sys-pihole/files/server/qubes-firewall.d/50-sys-pihole b/salt/sys-pihole/files/server/qubes-firewall.d/50-sys-pihole
+index f67af4c..7882253 100644
+--- a/salt/sys-pihole/files/server/qubes-firewall.d/50-sys-pihole
++++ b/salt/sys-pihole/files/server/qubes-firewall.d/50-sys-pihole
+@@ -5,7 +5,14 @@
+ #
+ # SPDX-License-Identifier: AGPL-3.0-or-later
+ 
++add table ip  qubes
++add table ip6 qubes
++add chain ip  qubes dnat-dns { type nat hook prerouting priority dstnat; policy accept; }
+ add chain ip6 qubes dnat-dns { type nat hook prerouting priority dstnat; policy accept; }
++add chain ip  qubes custom-forward
++add chain ip6 qubes custom-forward
++add chain ip  qubes custom-input
++add chain ip6 qubes custom-input
+ 
+ flush chain ip  qubes dnat-dns
+ flush chain ip6 qubes dnat-dns
+diff --git a/salt/sys-pihole/install.sls b/salt/sys-pihole/install.sls
+index 4be6934..f389fbc 100644
+--- a/salt/sys-pihole/install.sls
++++ b/salt/sys-pihole/install.sls
+@@ -63,8 +63,8 @@ include:
+       - file: "{{ slsdotpath }}-gnupg-home"
+     - name: /root/.gnupg/pihole/download/
+     - source: salt://{{ slsdotpath }}/files/server/keys/
+-    - user: user
+-    - group: user
++    - user: root
++    - group: root
+     - file_mode: '0600'
+     - dir_mode: '0700'
+     - makedirs: True
+@@ -90,8 +90,9 @@ include:
+   cmd.run:
+     - require:
+       - git: "{{ slsdotpath }}-git-clone"
++      - cmd: "{{ slsdotpath }}-import-ownertrust"
+     - env:
+-      - GNUPGHOME: "/home/user/.gnupg/pihole"
++      - GNUPGHOME: "/root/.gnupg/pihole"
+     - name: git -c gpg.program=gpg2 verify-commit {{ pihole_tag }}
+     - cwd: /root/pi-hole
+     - runas: root
+diff --git a/salt/sys-wireguard/files/admin/bin/qvm-wireguard b/salt/sys-wireguard/files/admin/bin/qvm-wireguard
+index 77310a5..51d8678 100755
+--- a/salt/sys-wireguard/files/admin/bin/qvm-wireguard
++++ b/salt/sys-wireguard/files/admin/bin/qvm-wireguard
+@@ -47,24 +47,78 @@ qvm-run --no-gui -- "${qube}" test -f "${user_conf}" || {
+ 
+ qvm-run --no-gui -u root -- "${qube}" cp -- "${user_conf}" "${system_conf}"
+ 
++is_valid_ip(){
++  awk -v ip="$1" '
++    function is_ipv4(s,   n, a, i) {
++      if (s !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) return 0
++      n = split(s, a, ".")
++      if (n != 4) return 0
++      for (i = 1; i <= 4; i++) {
++        if (length(a[i]) > 3 || a[i] + 0 > 255 || (length(a[i]) > 1 && substr(a[i], 1, 1) == "0")) return 0
++      }
++      return 4
++    }
++    function is_ipv6(s,   n, halves, l, r, nl, nr, i) {
++      if (s !~ /^[0-9a-fA-F:]+$/ || index(s, ":") == 0 || index(s, ":::") > 0) return 0
++      n = split(s, halves, "::")
++      if (n > 2) return 0
++      if (n == 2) {
++        nl = (halves[1] == "") ? 0 : split(halves[1], l, ":")
++        nr = (halves[2] == "") ? 0 : split(halves[2], r, ":")
++        if (nl + nr >= 8) return 0
++        for (i = 1; i <= nl; i++) if (l[i] !~ /^[0-9a-fA-F]+$/ || length(l[i]) > 4) return 0
++        for (i = 1; i <= nr; i++) if (r[i] !~ /^[0-9a-fA-F]+$/ || length(r[i]) > 4) return 0
++        return 6
++      }
++      nl = split(s, l, ":")
++      if (nl != 8) return 0
++      for (i = 1; i <= 8; i++) if (l[i] !~ /^[0-9a-fA-F]+$/ || length(l[i]) > 4) return 0
++      return 6
++    }
++    BEGIN {
++      v = is_ipv4(ip)
++      if (!v) v = is_ipv6(ip)
++      if (!v) exit 1
++      print v
++    }
++  '
++}
++
+ ## TOFU
+ # shellcheck disable=SC2016
+ endpoint="$(qvm-run --no-gui -p -u root -- "${qube}" \
+-  awk -- '/Endpoint/{print $3}' "${system_conf}")"
+-if printf '%s\n' "${endpoint}" | grep -qF -e "["; then
+-  ip="${ip##[\[]}"
+-  ip="${ip%%\]*}"
+-  port="${endpoint##*:}"
+-else
+-  ip="${endpoint%%:*}"
+-  port="${endpoint##*:}"
+-fi
++  awk -F= -- '/^[[:space:]]*Endpoint[[:space:]]*=/{val=$2; sub(/#.*/, "", val); gsub(/[[:space:]]/, "", val); print val; exit}' "${system_conf}")"
++ip=""
++port=""
++case "${endpoint}" in
++  \[*\]:*)
++    ip="${endpoint#\[}"
++    ip="${ip%%\]:*}"
++    port="${endpoint##*\]:}"
++    ;;
++  *:*)
++    ip="${endpoint%:*}"
++    port="${endpoint##*:}"
++    ;;
++esac
+ 
+-if test -z "${ip}" || test -z "${port}";then
++if test -z "${ip}" || test -z "${port}"; then
+   printf '%s\n' "Endpoint (IP:Port) not found: ${system_conf}" >&2
+   exit 1
+ fi
+ 
++## Validate untrusted endpoint IP and port strictly (reject CIDRs, ranges, options)
++if ! is_valid_ip "${ip}" >/dev/null; then
++  printf '%s\n' "Invalid endpoint IP address: ${ip}" >&2
++  exit 1
++fi
++if ! printf '%s\n' "${port}" | grep -qE '^[1-9][0-9]*$' ||
++  test "${port}" -gt 65535
++then
++  printf '%s\n' "Invalid endpoint port: ${port}" >&2
++  exit 1
++fi
++
+ if qvm-check -q --running -- "${qube}" >/dev/null 2>&1; then
+   qvm-pause --verbose -- "${qube}"
+ fi
+diff --git a/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var b/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var
+index 4a75649..b44222c 100755
+--- a/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var
++++ b/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var
+@@ -26,34 +26,83 @@ set_nft_dnat(){
+   set_nft "${rule_prefix} ${rule_suffix}"
+ }
+ 
+-dns="$(grep -s -e "^\s*DNS\s*=\s*\S\+" -- "${wg_conf}" |
+-  sed -e "s/.*=//;s/ //g")"
++dns_list="$(awk -F= '/^[[:space:]]*DNS[[:space:]]*=/{
++  val=$2
++  sub(/#.*/, "", val)
++  gsub(/[[:space:]]/, "", val)
++  n=split(val, arr, ",")
++  for (i=1; i<=n; i++) {
++    if (arr[i] != "") print arr[i]
++  }
++}' "${wg_conf}" 2>/dev/null || true)"
+ 
+-if test -z "${dns}"; then
+-  set_nft "insert rule ip  qubes custom-dnat drop"
+-  set_nft "insert rule ip6 qubes custom-dnat drop"
+-  exit
+-fi
+-
+-dns_primary="$(printf '%s\n' "${dns}" | cut -d "," -f 1)"
+-dns_secondary="$(printf '%s\n' "${dns}" | cut -d "," -f 2)"
+-
+-dns_primary_ipv=""
+-if printf '%s\n' "${dns_primary}" | grep -qF -e ":"; then
+-  dns_primary_ipv=6
+-fi
++is_valid_ip(){
++  awk -v ip="$1" '
++    function is_ipv4(s,   n, a, i) {
++      if (s !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) return 0
++      n = split(s, a, ".")
++      if (n != 4) return 0
++      for (i = 1; i <= 4; i++) {
++        if (length(a[i]) > 3 || a[i] + 0 > 255 || (length(a[i]) > 1 && substr(a[i], 1, 1) == "0")) return 0
++      }
++      return 4
++    }
++    function is_ipv6(s,   n, halves, l, r, nl, nr, i) {
++      if (s !~ /^[0-9a-fA-F:]+$/ || index(s, ":") == 0 || index(s, ":::") > 0) return 0
++      n = split(s, halves, "::")
++      if (n > 2) return 0
++      if (n == 2) {
++        nl = (halves[1] == "") ? 0 : split(halves[1], l, ":")
++        nr = (halves[2] == "") ? 0 : split(halves[2], r, ":")
++        if (nl + nr >= 8) return 0
++        for (i = 1; i <= nl; i++) if (l[i] !~ /^[0-9a-fA-F]+$/ || length(l[i]) > 4) return 0
++        for (i = 1; i <= nr; i++) if (r[i] !~ /^[0-9a-fA-F]+$/ || length(r[i]) > 4) return 0
++        return 6
++      }
++      nl = split(s, l, ":")
++      if (nl != 8) return 0
++      for (i = 1; i <= 8; i++) if (l[i] !~ /^[0-9a-fA-F]+$/ || length(l[i]) > 4) return 0
++      return 6
++    }
++    BEGIN {
++      v = is_ipv4(ip)
++      if (!v) v = is_ipv6(ip)
++      if (!v) exit 1
++      print v
++    }
++  '
++}
+ 
+-dns_secondary_ipv=""
+-if printf '%s\n' "${dns_secondary}" | grep -qF -e ":"; then
+-  dns_secondary_ipv=6
+-fi
++added_v4=0
++added_v6=0
++for entry in ${dns_list}; do
++  ipv_ver="$(is_valid_ip "${entry}" || true)"
++  if test "${ipv_ver}" = "4"; then
++    if test "${added_v4}" -eq 0; then
++      set_nft_dnat "" udp "${entry}"
++      set_nft_dnat "" tcp "${entry}"
++      added_v4=1
++    fi
++  elif test "${ipv_ver}" = "6"; then
++    if test "${added_v6}" -eq 0; then
++      set_nft_dnat 6 udp "${entry}"
++      set_nft_dnat 6 tcp "${entry}"
++      added_v6=1
++    fi
++  fi
++done
+ 
+-if test -n "${dns}"; then
+-  set_nft_dnat "${dns_primary_ipv}" udp "${dns_primary}"
+-  set_nft_dnat "${dns_primary_ipv}" tcp "${dns_primary}"
+-  if printf '%s\n' "${dns}" | grep -qF -e ","; then
+-    set_nft_dnat "${dns_secondary_ipv}" udp "${dns_secondary}"
+-    set_nft_dnat "${dns_secondary_ipv}" tcp "${dns_secondary}"
++if test "${added_v4}" -eq 0 && test "${added_v6}" -eq 0; then
++  set_nft "insert rule ip  qubes custom-dnat drop"
++  set_nft "insert rule ip6 qubes custom-dnat drop"
++else
++  if test "${added_v4}" -eq 0; then
++    set_nft "insert rule ip  qubes custom-dnat iifgroup 2 udp dport 53 drop"
++    set_nft "insert rule ip  qubes custom-dnat iifgroup 2 tcp dport 53 drop"
++  fi
++  if test "${added_v6}" -eq 0; then
++    set_nft "insert rule ip6 qubes custom-dnat iifgroup 2 udp dport 53 drop"
++    set_nft "insert rule ip6 qubes custom-dnat iifgroup 2 tcp dport 53 drop"
+   fi
+ fi
+ 
+diff --git a/salt/sys-wireguard/files/server/qubes-firewall.d/55-sys-wireguard-tunnel b/salt/sys-wireguard/files/server/qubes-firewall.d/55-sys-wireguard-tunnel
+index c8b9839..34e5210 100755
+--- a/salt/sys-wireguard/files/server/qubes-firewall.d/55-sys-wireguard-tunnel
++++ b/salt/sys-wireguard/files/server/qubes-firewall.d/55-sys-wireguard-tunnel
+@@ -7,6 +7,12 @@
+ #
+ # SPDX-License-Identifier: GPL-3.0-or-later
+ 
++add table ip  qubes
++add table ip6 qubes
++add chain ip  qubes custom-forward
++add chain ip6 qubes custom-forward
++add chain ip  qubes custom-input
++add chain ip6 qubes custom-input
+ add chain ip  qubes output { type filter hook output priority 0; policy accept; }
+ add chain ip6 qubes output { type filter hook output priority 0; policy accept; }
+ 
+@@ -17,7 +23,11 @@ insert rule ip6 qubes custom-forward iifgroup 1 drop
+ insert rule ip  qubes custom-forward oifgroup 1 drop
+ insert rule ip6 qubes custom-forward oifgroup 1 drop
+ 
++flush chain ip  qubes custom-input
++flush chain ip6 qubes custom-input
++flush chain ip  qubes output
++flush chain ip6 qubes output
+ insert rule ip  qubes custom-input      meta l4proto icmp drop
+-insert rule ip6 qubes custom-input      meta l4proto icmp drop
++insert rule ip6 qubes custom-input      meta l4proto ipv6-icmp drop
+ insert rule ip  qubes output oifgroup 1 meta l4proto icmp drop
+-insert rule ip6 qubes output oifgroup 1 meta l4proto icmp drop
++insert rule ip6 qubes output oifgroup 1 meta l4proto ipv6-icmp drop
+diff --git a/salt/sys-wireguard/files/server/qubes-firewall.d/60-sys-wireguard-nat b/salt/sys-wireguard/files/server/qubes-firewall.d/60-sys-wireguard-nat
+index eb1b112..62b4de8 100755
+--- a/salt/sys-wireguard/files/server/qubes-firewall.d/60-sys-wireguard-nat
++++ b/salt/sys-wireguard/files/server/qubes-firewall.d/60-sys-wireguard-nat
+@@ -6,9 +6,12 @@
+ #
+ # SPDX-License-Identifier: AGPL-3.0-or-later
+ 
++add table ip  qubes
++add table ip6 qubes
++add chain ip  qubes dnat-dns { type nat hook prerouting priority dstnat; policy accept; }
+ add chain ip6 qubes dnat-dns { type nat hook prerouting priority dstnat; policy accept; }
+-add chain ip  qubes custom-dnat { type nat hook prerouting priority dstnat; policy accept; }
+-add chain ip6 qubes custom-dnat { type nat hook prerouting priority dstnat; policy accept; }
++add chain ip  qubes custom-dnat { type nat hook prerouting priority dstnat - 1; policy accept; }
++add chain ip6 qubes custom-dnat { type nat hook prerouting priority dstnat - 1; policy accept; }
+ 
+ flush chain ip  qubes dnat-dns
+ flush chain ip6 qubes dnat-dns
+-- 
+2.43.0
+

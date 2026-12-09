@@ -1,0 +1,302 @@
+From aacc5954b306ad8a033d094b9c5c864da6f6036d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:44:55 +0000
+Subject: [PATCH] security: validate pass RPC paths/keys without globbing,
+ propagate errors, and harden qvm-pass
+
+Validate entry paths without filename globbing (rejecting empty, absolute, '..', dot-prefixed hidden segments, '//', control characters, and leading dashes while preserving existing entries with '*', '?', '[', or trailing-slash directory targets) and allow spaces and non-ASCII characters in GPG user IDs while blocking leading dashes and control characters. Propagate pass exit codes in ruddo.PassRead, pass -- to pass init and logger, validate integer lengths and PASSWORD_STORE_CLIP_TIME after die() definition, support Qubes 4.3 dotted VM names and @default/@dispvm/uuid targets with -- in qvm-pass, and fix Python 3 newline stripping.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ bin/qvm-pass                   |   9 ++-
+ etc/qubes-rpc/ruddo.PassManage | 104 ++++++++++++++++++++++++---------
+ etc/qubes-rpc/ruddo.PassRead   |  42 ++++++++++---
+ 3 files changed, 116 insertions(+), 39 deletions(-)
+
+diff --git a/bin/qvm-pass b/bin/qvm-pass
+index 76e5e93..21a4fdd 100755
+--- a/bin/qvm-pass
++++ b/bin/qvm-pass
+@@ -5,6 +5,7 @@ import argparse
+ import base64
+ import getpass
+ import os
++import re
+ import signal
+ import subprocess
+ import sys
+@@ -69,6 +70,7 @@ die() {
+ 	echo "$@" >&2
+ 	exit 1
+ }
++[[ "$CLIP_TIME" =~ ^[0-9]+$ ]] || die "Error: Invalid PASSWORD_STORE_CLIP_TIME"
+ 
+ clip() {
+ 	if [[ -n $WAYLAND_DISPLAY ]]; then
+@@ -328,10 +330,13 @@ PASS_MANAGE = "ruddo.PassManage"
+ 
+ 
+ def send_args(rpc, *args, **kwargs):
++    if not re.fullmatch(r"[a-zA-Z0-9@$][a-zA-Z0-9_.:@$-]*", opts.dest_vm):
++        usage("error: invalid destination VM name: %r\n", opts.dest_vm)
+     cmd = [
+         "/usr/lib/qubes/qrexec-client-vm",
+         "--no-filter-escape-chars-stdout",
+         "--no-filter-escape-chars-stderr",
++        "--",
+         opts.dest_vm,
+         rpc,
+     ]
+@@ -350,7 +355,7 @@ def send_args(rpc, *args, **kwargs):
+             arg = base64.b64encode(arg) + b"\n"
+         p.stdin.write(arg)
+     if return_stdout:
+-        out, unused_err = p.communicate("")
++        out, unused_err = p.communicate(b"")
+     p.stdin.close()
+     if return_stdout:
+         return p.wait(), out
+@@ -541,7 +546,7 @@ elif opts.subcommand == "insert":
+                 pw = sys.stdin.buffer.readline()
+             if not sys.stdin.isatty():
+                 print()
+-            if pw and pw[-1] == b"\n":
++            if pw and pw.endswith(b"\n"):
+                 pw = pw[:-1]
+             return pw
+ 
+diff --git a/etc/qubes-rpc/ruddo.PassManage b/etc/qubes-rpc/ruddo.PassManage
+index cb1c1e4..ef42a1e 100644
+--- a/etc/qubes-rpc/ruddo.PassManage
++++ b/etc/qubes-rpc/ruddo.PassManage
+@@ -12,8 +12,35 @@ export TERM="xterm-256color"
+ set -e
+ set -o pipefail
+ 
+-read -n 4096 cmd
+-cmd=$(echo "$cmd" | base64 -d)
++validate_entry() {
++  local e="$1"
++  if [ -z "$e" ] || [[ "$e" == /* ]] || [[ "$e" == -* ]] || [[ "$e" == *[[:cntrl:]]* ]]; then
++    echo "Invalid password entry path." >&2
++    exit 2
++  fi
++  local -
++  set -f
++  local segs=()
++  IFS='/' read -r -a segs <<< "$e"
++  local seg
++  for seg in "${segs[@]}"; do
++    if [ -z "$seg" ] || [ "$seg" == "." ] || [ "$seg" == ".." ] || [[ "$seg" == .* ]]; then
++      echo "Invalid password entry path." >&2
++      exit 2
++    fi
++  done
++}
++
++validate_gpg_id() {
++  local k="$1"
++  if [ -z "$k" ] || [[ "$k" == -* ]] || [[ "$k" == *[[:cntrl:]]* ]]; then
++    echo "Invalid GPG key ID." >&2
++    exit 2
++  fi
++}
++
++IFS= read -r -n 4096 cmd
++cmd=$(printf '%s' "$cmd" | base64 -d)
+ 
+ if [ "$cmd" == "init" ] ; then
+ 
+@@ -24,26 +51,36 @@ if [ "$cmd" == "init" ] ; then
+   fi
+ 
+   keys=()
+-  while read -n 128 key ; do
+-    key=$(echo "$key" | base64 -d)
++  while IFS= read -r -n 128 key ; do
++    key=$(printf '%s' "$key" | base64 -d)
++    validate_gpg_id "$key"
+     keys+=("$key")
+   done
++  if [ "${#keys[@]}" -eq 0 ] ; then
++    echo "No GPG key IDs provided." >&2
++    exit 2
++  fi
+ 
+-  pass init "${keys[@]}"
++  pass init -- "${keys[@]}"
+   echo "Do not forget to back up your password store regularly." >&2
+   echo "To back up your password store, back up the entire $HOSTNAME VM using Qubes backup." >&2
+   echo "Key files to backup: $HOME/.password-store and $HOME/.gnupg2" >&2
+ 
+ elif [ "$cmd" == "generate" ] ; then
+ 
+-  read -n 4096 entry
+-  read -n 4096 nosymbols
+-  read -n 4096 numchars
+-  entry=$(echo "$entry" | base64 -d)
+-  nosymbols=$(echo "$nosymbols" | base64 -d)
+-  numchars=$(echo "$numchars" | base64 -d)
++  IFS= read -r -n 4096 entry
++  IFS= read -r -n 4096 nosymbols
++  IFS= read -r -n 4096 numchars
++  entry=$(printf '%s' "$entry" | base64 -d)
++  nosymbols=$(printf '%s' "$nosymbols" | base64 -d)
++  numchars=$(printf '%s' "$numchars" | base64 -d)
++  validate_entry "$entry"
++  if [[ ! "$numchars" =~ ^[1-9][0-9]*$ ]] || [ "$numchars" -gt 4096 ] ; then
++    echo "Invalid password length." >&2
++    exit 2
++  fi
+ 
+-  logger -t ruddo.PassManage "creating password entry $entry"
++  logger -t ruddo.PassManage -- "creating password entry $entry"
+   ret=0
+   if [ "$nosymbols" == "1" ] ; then
+     pass generate -n -f -- "$entry" "$numchars" || ret=$?
+@@ -51,18 +88,19 @@ elif [ "$cmd" == "generate" ] ; then
+     pass generate -f -- "$entry" "$numchars" || ret=$?
+   fi
+   if [ "$ret" != "0" ] ; then
+-    logger -t ruddo.PassManage "Password generation failed: $out" >&2
++    logger -t ruddo.PassManage -- "Password generation failed with exit status $ret"
+     exit "$ret"
+   fi
+ 
+ elif [ "$cmd" == "insert" ] ; then
+ 
+-  read -n 4096 entry
+-  read -n 4096 multiline
+-  entry=$(echo "$entry" | base64 -d)
+-  multiline=$(echo "$multiline" | base64 -d)
++  IFS= read -r -n 4096 entry
++  IFS= read -r -n 4096 multiline
++  entry=$(printf '%s' "$entry" | base64 -d)
++  multiline=$(printf '%s' "$multiline" | base64 -d)
++  validate_entry "$entry"
+ 
+-  logger -t ruddo.PassManage "creating password entry $entry"
++  logger -t ruddo.PassManage -- "creating password entry $entry"
+ 
+   if [ "$multiline" == "1" ] ; then
+       base64 -d - | pass insert --multiline --force -- "$entry" | (egrep -v '(when finished:|^$)' || true)
+@@ -72,29 +110,37 @@ elif [ "$cmd" == "insert" ] ; then
+ 
+ elif [ "$cmd" == "rm" ] ; then
+ 
+-  read -n 4096 entry
+-  entry=$(echo "$entry" | base64 -d)
++  IFS= read -r -n 4096 entry
++  entry=$(printf '%s' "$entry" | base64 -d)
++  validate_entry "$entry"
+ 
+-  logger -t ruddo.PassManage "removing password entry $entry"
++  logger -t ruddo.PassManage -- "removing password entry $entry"
+ 
+   pass rm -- "$entry"
+ 
+ elif [ "$cmd" == "mv" -o "$cmd" == "cp" ] ; then
+ 
+-  read -n 4096 entry
+-  entry=$(echo "$entry" | base64 -d)
+-  read -n 4096 newentry
+-  newentry=$(echo "$newentry" | base64 -d)
+-  read -n 4096 force
+-  force=$(echo "$force" | base64 -d)
++  IFS= read -r -n 4096 entry
++  entry=$(printf '%s' "$entry" | base64 -d)
++  IFS= read -r -n 4096 newentry
++  newentry=$(printf '%s' "$newentry" | base64 -d)
++  IFS= read -r -n 4096 force
++  force=$(printf '%s' "$force" | base64 -d)
++  validate_entry "$entry"
++  validate_entry "$newentry"
+   if [ "$force" == "1" ] ; then
+       force=-f
+   else
+       force=
+   fi
+ 
+-  logger -t ruddo.PassManage "$cmd password entry $entry to $entry"
++  logger -t ruddo.PassManage -- "$cmd password entry $entry to $newentry"
++
++  pass "$cmd" ${force:+"$force"} -- "$entry" "$newentry"
++
++else
+ 
+-  pass "$cmd" $f -- "$entry" "$newentry"
++  echo "Invalid command." >&2
++  exit 2
+ 
+ fi
+diff --git a/etc/qubes-rpc/ruddo.PassRead b/etc/qubes-rpc/ruddo.PassRead
+index 24930aa..dbb58b3 100644
+--- a/etc/qubes-rpc/ruddo.PassRead
++++ b/etc/qubes-rpc/ruddo.PassRead
+@@ -10,29 +10,55 @@
+ export TERM="xterm-256color"
+ 
+ set -e
++set -o pipefail
+ 
+-read -n 4096 cmd
+-cmd=$(echo "$cmd" | base64 -d)
++validate_entry() {
++  local e="$1"
++  if [ -z "$e" ] || [[ "$e" == /* ]] || [[ "$e" == -* ]] || [[ "$e" == *[[:cntrl:]]* ]]; then
++    echo "Invalid password entry path." >&2
++    exit 2
++  fi
++  local -
++  set -f
++  local segs=()
++  IFS='/' read -r -a segs <<< "$e"
++  local seg
++  for seg in "${segs[@]}"; do
++    if [ -z "$seg" ] || [ "$seg" == "." ] || [ "$seg" == ".." ] || [[ "$seg" == .* ]]; then
++      echo "Invalid password entry path." >&2
++      exit 2
++    fi
++  done
++}
++
++IFS= read -r -n 4096 cmd
++cmd=$(printf '%s' "$cmd" | base64 -d)
+ 
+ if [ "$cmd" == "list" ] ; then
+ 
+-  logger -t ruddo.PassRead "requested password list".
++  logger -t ruddo.PassRead -- "requested password list"
+   exec pass
+ 
+ elif [ "$cmd" == "get" ] ; then
+ 
+-  read -n 4096 entry
+-  entry=$(echo "$entry" | base64 -d)
+-  logger -t ruddo.PassRead "requested password entry $entry"
++  IFS= read -r -n 4096 entry
++  entry=$(printf '%s' "$entry" | base64 -d)
++  validate_entry "$entry"
++  logger -t ruddo.PassRead -- "requested password entry $entry"
+ 
+   tmp=$(mktemp)
+   trap 'rm -f "$tmp"' EXIT
+-  ret=0 ; pass -- "$entry" 2> "$tmp" || ret=$?
++  ret=0 ; pass show -- "$entry" 2> "$tmp" || ret=$?
+   if grep -qF -- "$entry is not in the password store." "$tmp" ; then
+       cat "$tmp" >&2
+       exit 8
+   fi
+   cat "$tmp" >&2
+-  exit $?
++  exit "$ret"
++
++else
++
++  echo "Invalid command." >&2
++  exit 2
+ 
+ fi
+-- 
+2.43.0
+

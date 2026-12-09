@@ -1,0 +1,344 @@
+From 569a434073435ac7bb898fd2d65c6dfdc3a773bb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:53:01 +0000
+Subject: [PATCH] security: bound remote lengths, fix Python 3 exception
+ round-trip, and remove debug log
+
+Fix stderr_len validation typo in connection_plugins/qubes.py, encode/decode Python 3 OSError subclasses cleanly over stdout with bounded field lengths and immediate popen flush/return on error, remove the unconditional ~/ansible-qubes.log monkey-patch, validate Qubes 4.3 dotted VM names, @default/@dispvm/uuid targets, and proxy hosts, pass -- to ssh and qrexec-client-vm, bound confirmation/frame sizes in bombshell-client, and stage remote bootstrap via mktemp.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ bin/bombshell-client           | 24 +++++++++-
+ bin/qrun                       | 15 ++++--
+ connection_plugins/qubes.py    | 84 +++++++++++++++++++++-------------
+ tests/fakebin/qrexec-client-vm |  5 +-
+ 4 files changed, 90 insertions(+), 38 deletions(-)
+
+diff --git a/bin/bombshell-client b/bin/bombshell-client
+index 1666209..79089b6 100755
+--- a/bin/bombshell-client
++++ b/bin/bombshell-client
+@@ -9,6 +9,7 @@ import errno
+ import fcntl
+ import json
+ import os
++import re
+ import select
+ import signal
+ import struct
+@@ -20,6 +21,8 @@ from shlex import quote
+ 
+ 
+ MAX_MUX_READ = 128 * 1024
++MAX_CONFIRM_ERRMSG = 65536
++MAX_FRAME_LEN = 16 * 1024 * 1024
+ PACKLEN = 8
+ PACKFORMAT = "!HbIx"
+ 
+@@ -481,6 +484,10 @@ def main_remote():
+             acc += chunk
+             while len(acc) >= PACKLEN:
+                 n, active, ln = struct.unpack(PACKFORMAT, acc[:PACKLEN])
++                if active and ln > MAX_FRAME_LEN:
++                    logging.error("remote frame length exceeds limit: %d", ln)
++                    p.kill()
++                    return 1
+                 need = PACKLEN + (0 if not active else ln)
+                 if len(acc) < need:
+                     break  # partial body: wait
+@@ -529,9 +536,14 @@ def main_master():
+         args = args[1:]
+         debug_enabled = True
+ 
++    if len(args) < 2:
++        logging.error("missing VM name or command")
++        return 125
+     remote_vm = args[0]
++    if not re.fullmatch(r"([@$]default|[@$]dispvm(:[a-zA-Z][a-zA-Z0-9_.-]*)?|uuid:[0-9a-fA-F-]+|[a-zA-Z0-9][a-zA-Z0-9_.-]*)", remote_vm):
++        logging.error("invalid target VM name: %r", remote_vm)
++        return 125
+     remote_command = args[1:]
+-    assert remote_command
+ 
+     def anypython(exe):
+         return "` test -x %s && echo %s || echo python3`" % (
+@@ -570,7 +582,7 @@ def main_master():
+ 
+     try:
+         p = subprocess.Popen(
+-            ["qrexec-client-vm", remote_vm, "qubes.VMShell"],
++            ["qrexec-client-vm", "--", remote_vm, "qubes.VMShell"],
+             stdin=subprocess.PIPE,
+             stdout=subprocess.PIPE,
+             close_fds=True,
+@@ -603,6 +615,10 @@ def main_master():
+                     code = struct.unpack("!H", bytes(conf[:2]))[0]
+                     if len(conf) >= 6:
+                         ln = struct.unpack("!I", bytes(conf[2:6]))[0]
++                        if ln > MAX_CONFIRM_ERRMSG:
++                            logging.error("confirmation error message too large: %d", ln)
++                            p.kill()
++                            return 125
+                         if len(conf) >= 6 + ln:
+                             errmsg = bytes(conf[6 : 6 + ln])
+                             if code != 0:
+@@ -651,6 +667,10 @@ def main_master():
+                 acc += got
+             while len(acc) >= PACKLEN:
+                 n, active, ln = struct.unpack(PACKFORMAT, acc[:PACKLEN])
++                if active and ln > MAX_FRAME_LEN:
++                    logging.error("remote frame length exceeds limit: %d", ln)
++                    p.kill()
++                    return 1
+                 need = PACKLEN + (0 if not active else ln)
+                 if len(acc) < need:
+                     break  # partial body: wait
+diff --git a/bin/qrun b/bin/qrun
+index 7e6d5ce..e833a50 100755
+--- a/bin/qrun
++++ b/bin/qrun
+@@ -5,6 +5,7 @@ try:
+ except ImportError:
+     from shlex import quote
+ import os
++import re
+ import subprocess
+ import sys
+ 
+@@ -15,6 +16,12 @@ if argv[0].startswith("--proxy="):
+ else:
+     remotehost = None
+ host, parms = argv[0], argv[1:]
++if remotehost is not None and (not remotehost or remotehost.startswith("-")):
++    sys.stderr.write("invalid management proxy host: %r\n" % (remotehost,))
++    sys.exit(2)
++if not host or not re.fullmatch(r"([@$]default|[@$]dispvm(:[a-zA-Z][a-zA-Z0-9_.-]*)?|uuid:[0-9a-fA-F-]+|[a-zA-Z0-9][a-zA-Z0-9_.-]*)", host):
++    sys.stderr.write("invalid target VM name: %r\n" % (host,))
++    sys.exit(2)
+ 
+ path_to_bombshell = os.path.join(os.path.dirname(__file__), "bombshell-client")
+ 
+@@ -39,9 +46,10 @@ if remotehost:
+         which bombshell-client >/dev/null 2>&1 && {
+             exec bombshell-client %s %s %s
+         } || {
+-            echo %s > .bombshell-client.tmp
+-            chmod +x .bombshell-client.tmp
+-            mv -fT .bombshell-client.tmp .bombshell-client
++            tmpf=$(mktemp ./.bombshell-client.XXXXXX)
++            printf '%%s\n' %s > "$tmpf"
++            chmod 0700 "$tmpf"
++            mv -fT "$tmpf" .bombshell-client
+             exec ./.bombshell-client %s %s %s
+         }
+     ''')
+@@ -57,6 +65,7 @@ if remotehost:
+     cmd = [
+         'ssh',
+         '-o', 'BatchMode yes',
++        '--',
+         remotehost,
+         therest,
+     ]
+diff --git a/connection_plugins/qubes.py b/connection_plugins/qubes.py
+index 5dbbde6..0814b57 100644
+--- a/connection_plugins/qubes.py
++++ b/connection_plugins/qubes.py
+@@ -39,7 +39,11 @@ import os
+ import shlex
+ import sys
+ import subprocess
+-import pipes
++import re
++try:
++    from shlex import quote as shell_quote
++except ImportError:
++    from pipes import quote as shell_quote
+ from ansible import errors
+ from ansible import utils
+ from ansible.plugins.loader import connection_loader
+@@ -53,14 +57,7 @@ try:
+ except ImportError:
+     from ansible.utils.display import Display
+     display = Display()
+-class x(object):
+-    def vvvv(self, text, host=None):
+-        with open(os.path.expanduser("~/ansible-qubes.log"), "a") as f:
+-            print(text, host, file=f)
+-    def vvv(self, text, host=None):
+-        with open(os.path.expanduser("~/ansible-qubes.log"), "a") as f:
+-            print(text, host, file=f)
+-display = x()
++
+ 
+ 
+ BUFSIZE = 64*1024  # any bigger and it causes issues because we don't read multiple chunks until completion
+@@ -75,26 +72,49 @@ def debug(text):
+     print(text, file=sys.stderr)
+ 
+ 
++_ALLOWED_EXC_TYPES = {
++    "IOError": IOError,
++    "OSError": OSError,
++    "FileNotFoundError": FileNotFoundError,
++    "PermissionError": PermissionError,
++    "FileExistsError": FileExistsError,
++    "IsADirectoryError": IsADirectoryError,
++    "NotADirectoryError": NotADirectoryError,
++    "ProcessLookupError": ProcessLookupError,
++    "TimeoutError": TimeoutError,
++    "BrokenPipeError": BrokenPipeError,
++    "InterruptedError": InterruptedError,
++}
++
++
+ def encode_exception(exc, stream):
+     debug("encoding exception")
+-    stream.write('{}\n'.format(len(exc.__class__.__name__)).encode('ascii'))
+-    stream.write('{}'.format(exc.__class__.__name__).encode('ascii'))
+-    for attr in "errno", "filename", "message", "strerror":
+-        stream.write('{}\n'.format(len('{}'.format(getattr(exc, attr)))).encode('ascii'))
+-        stream.write('{}'.format('{}'.format(getattr(exc, attr))).encode('ascii'))
++    cls_bytes = exc.__class__.__name__.encode("utf-8")
++    stream.write('{}\n'.format(len(cls_bytes)).encode('ascii'))
++    stream.write(cls_bytes)
++    for attr in ("errno", "filename", "message", "strerror"):
++        val_bytes = '{}'.format(getattr(exc, attr, None)).encode("utf-8")
++        stream.write('{}\n'.format(len(val_bytes)).encode('ascii'))
++        stream.write(val_bytes)
+ 
+ 
+ def decode_exception(stream):
+     debug("decoding exception")
+-    name_len = stream.readline(16)
+-    name_len = int(name_len)
++    name_len = int(stream.readline(16))
++    if name_len < 0 or name_len > 1024:
++        raise ValueError("Invalid exception name length: %r" % (name_len,))
+     name = stream.read(name_len)
++    if isinstance(name, bytes):
++        name = name.decode("utf-8", "replace")
+     keys = ["errno", "filename", "message", "strerror"]
+     vals = dict((a, None) for a in keys)
+     for k in keys:
+-        v_len = stream.readline(16)
+-        v_len = int(v_len)
++        v_len = int(stream.readline(16))
++        if v_len < 0 or v_len > 65536:
++            raise ValueError("Invalid exception attribute length: %r" % (v_len,))
+         v = stream.read(v_len)
++        if isinstance(v, bytes):
++            v = v.decode("utf-8", "replace")
+         if v == 'None':
+             vals[k] = None
+         else:
+@@ -102,12 +122,8 @@ def decode_exception(stream):
+                 vals[k] = int(v)
+             except Exception:
+                 vals[k] = v
+-    if name == "IOError":
+-        e = IOError()
+-    elif name == "OSError":
+-        e = OSError()
+-    else:
+-        raise TypeError("Exception %s cannot be decoded" % name)
++    exc_cls = _ALLOWED_EXC_TYPES.get(name, OSError)
++    e = exc_cls()
+     for k, v in vals.items():
+         setattr(e, k, v)
+     return e
+@@ -125,7 +141,9 @@ def popen(cmd, in_data, outf=sys.stdout):
+         outf.write('{}\n'.format('Y').encode('ascii'))
+     except (IOError, OSError) as e:
+         outf.write('{}\n'.format('N').encode('ascii'))
+-        encode_exception(e, out)
++        encode_exception(e, outf)
++        outf.flush()
++        return
+     outf.write('{}\n'.format(ret).encode('ascii'))
+     outf.write('{}\n'.format(len(out)).encode('ascii'))
+     outf.write(out)
+@@ -316,6 +334,8 @@ class Connection(ConnectionBase):
+                  'python3', '-u', '-i', '-c', preamble
+             ]]
+             addr = self._play_context.remote_addr
++            if not isinstance(addr, str) or not re.fullmatch(r"([@$]default|[@$]dispvm(:[a-zA-Z][a-zA-Z0-9_.-]*)?|uuid:[0-9a-fA-F-]+|[a-zA-Z0-9][a-zA-Z0-9_.-]*)", addr):
++                raise errors.AnsibleError("invalid Qubes VM name: %r" % (addr,))
+             proxy = to_bytes(self.get_option("management_proxy")) if self.get_option("management_proxy") else ""
+             if proxy:
+                 proxy = [b"--proxy=%s" % proxy] if proxy else []
+@@ -334,7 +354,7 @@ class Connection(ConnectionBase):
+                 self._transport.stdin.flush()
+                 ok = self._transport.stdout.readline(16)
+                 if not ok.startswith(b"OK\n"):
+-                    cmdquoted =  " ".join(pipes.quote(x.decode("utf-8")) for x in cmd)
++                    cmdquoted =  " ".join(shell_quote(x.decode("utf-8")) for x in cmd)
+                     raise errors.AnsibleError("the remote end of the Qubes connection was not ready: %s yielded %r" % (cmdquoted, ok))
+             except Exception:
+                 self._abort_transport()
+@@ -408,7 +428,7 @@ class Connection(ConnectionBase):
+                     stderr_len = int(stderr_len)
+                 except Exception:
+                     raise errors.AnsibleError("stderr size from remote end is unexpected: %r" % stderr_len)
+-                if stdout_len > 1024*1024*1024 or stdout_len < 0:
++                if stderr_len > 1024*1024*1024 or stderr_len < 0:
+                     raise errors.AnsibleError("stderr size from remote end is invalid: %s" % stderr_len)
+                 stderr = self._transport.stdout.read(stderr_len) if stderr_len != 0 else ''
+                 if len(stderr) != stderr_len:
+@@ -418,7 +438,7 @@ class Connection(ConnectionBase):
+                 self._abort_transport()
+                 raise
+         elif yesno == "N\n" or yesno == b"N\n":
+-            exc = decode_exception(self._transport.stdin)
++            exc = decode_exception(self._transport.stdout)
+             raise exc
+         else:
+             self._abort_transport()
+@@ -437,7 +457,7 @@ class Connection(ConnectionBase):
+         if yesno == "Y\n" or yesno == b"Y\n":
+             pass
+         elif yesno == "N\n" or yesno == b"N\n":
+-            exc = decode_exception(self._transport.stdin)
++            exc = decode_exception(self._transport.stdout)
+             raise exc
+         else:
+             self._abort_transport()
+@@ -460,7 +480,7 @@ class Connection(ConnectionBase):
+                 if yesno == "Y\n" or yesno == b"Y\n":
+                     pass
+                 elif yesno == "N\n" or yesno == b"N\n":
+-                    exc = decode_exception(self._transport.stdin)
++                    exc = decode_exception(self._transport.stdout)
+                     raise exc
+                 else:
+                     self._abort_transport()
+@@ -487,8 +507,8 @@ class Connection(ConnectionBase):
+                     try:
+                         chunk_len = int(chunk_len)
+                     except Exception:
+-                        if chunk_len == "N\n":
+-                            exc = decode_exception(self._transport.stdin)
++                        if chunk_len in ("N\n", b"N\n"):
++                            exc = decode_exception(self._transport.stdout)
+                             raise exc
+                         else:
+                             self._abort_transport()
+diff --git a/tests/fakebin/qrexec-client-vm b/tests/fakebin/qrexec-client-vm
+index 5f939ae..dc22345 100755
+--- a/tests/fakebin/qrexec-client-vm
++++ b/tests/fakebin/qrexec-client-vm
+@@ -55,7 +55,10 @@ def read_logical_line(stdin):
+ 
+ 
+ def main():
+-    vm = sys.argv[1] if len(sys.argv) > 1 else ""
++    args = sys.argv[1:]
++    if args and args[0] == "--":
++        args = args[1:]
++    vm = args[0] if args else ""
+     line = read_logical_line(sys.stdin)
+     if not line:
+         return 1
+-- 
+2.43.0
+

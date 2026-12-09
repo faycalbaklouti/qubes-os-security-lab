@@ -1,6 +1,6 @@
 # Withdrawn and repaired patches
 
-> **5 December 2026 update — use [`patches/verified/README.md`](verified/README.md):** All 18 historical bundles withdrawn below have been **superseded by clean, single-concern, `-Werror`-compiled, sanitizer-tested, and live-verified replacement patches** in [`patches/verified/`](verified/README.md) (`383` verified patch files total: `82` replacement + `20` frontier + `133` full-saturation + `94` [post-saturation & unified Pass-2](verified/post-saturation/README.md) + `54` [expansion & community](verified/expansion/README.md), plus [live & nested-Xen post-fix Traces 26–45](../traces/README.md)). The 2 December 2026 withdrawal table below is preserved for audit provenance — never apply the retired originals.
+> **5 December 2026 update — use [`patches/verified/README.md`](verified/README.md):** All 18 historical bundles withdrawn below have been **superseded by clean, single-concern, `-Werror`-compiled, sanitizer-tested, and live-verified replacement patches** in [`patches/verified/`](verified/README.md) (`395` verified patch files total: `82` replacement + `20` frontier + `133` full-saturation + `94` [post-saturation & unified Pass-2](verified/post-saturation/README.md) + `66` [expansion & community](verified/expansion/README.md), plus [live & nested-Xen post-fix Traces 26–45](../traces/README.md)). The 2 December 2026 withdrawal table below is preserved for audit provenance — never apply the retired originals.
 
 ## URGENT: eighteen unsafe, incomplete or unverified patches withdrawn on 2 December 2026
 

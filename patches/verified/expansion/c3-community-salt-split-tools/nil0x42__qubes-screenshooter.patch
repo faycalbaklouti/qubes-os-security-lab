@@ -1,0 +1,250 @@
+From 693d5697b1504f0b3ae6c63d37b4da5291251a65 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:39:20 +0000
+Subject: [PATCH] security: fail closed on mogrify errors and harden dom0/VM
+ file and clipboard handling
+
+Use list-form mogrify calls with -- and abort before transfer if window geometry lookup, cropping, or EXIF stripping fails. Validate Qubes 4.3 VM names (including dotted names), support 1- and 2-cardinal _NET_ACTIVE_WINDOW output, prefix relative filepaths with ./ before passing to qvm-move-to-vm, XML-escape notification markup, and single-quote filenames with safe printf formatting and xclip arguments in qvm-run.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ send-screenshot-to-active-vm | 95 ++++++++++++++++++++++++++----------
+ send-screenshot-to-chosen-vm | 67 ++++++++++++++++++-------
+ 2 files changed, 117 insertions(+), 45 deletions(-)
+
+diff --git a/send-screenshot-to-active-vm b/send-screenshot-to-active-vm
+index 442482a..358068a 100755
+--- a/send-screenshot-to-active-vm
++++ b/send-screenshot-to-active-vm
+@@ -5,62 +5,103 @@
+ use strict;
+ use warnings;
+ 
++sub validate_vm {
++    my $vm = shift;
++    defined($vm) && length($vm) <= 31 && $vm =~ /\A[a-zA-Z][a-zA-Z0-9_.-]*\z/
++        or die "invalid VM name\n";
++    return $vm;
++}
++
++sub sh_quote {
++    my $s = shift;
++    $s =~ s/'/'\\''/g;
++    return "'$s'";
++}
++
++sub xml_escape {
++    my $s = shift;
++    $s =~ s/&/&amp;/g;
++    $s =~ s/</&lt;/g;
++    $s =~ s/>/&gt;/g;
++    $s =~ s/"/&quot;/g;
++    $s =~ s/'/&#39;/g;
++    return $s;
++}
++
+ # - strip image's EXIF info
+ # - strip window borders from image
+ # - save screenshot on VM
+ # - load screenshot in VM clipboard
+ sub vm_screenshot {
+-    my $vm = shift;
++    my $vm = validate_vm(shift);
+     my $filepath = shift;
++    defined($filepath) && length($filepath) && $filepath !~ /[\0\r\n]/
++        or die "invalid screenshot filepath\n";
++    $filepath = "./$filepath" if $filepath !~ m{\A/};
++    -f $filepath or die "screenshot file does not exist\n";
+     my $filename;
+-    ($filename = $filepath) =~s/.*\///s;
+-    my $remotepath = "~/QubesIncoming/dom0/${filename}";
++    ($filename = $filepath) =~ s/.*\///s;
++    length($filename) or die "empty screenshot filename\n";
+ 
+     # get window border coordinates (yes, perl is ugly).
+     $_ = `xprop -notype -root _NET_ACTIVE_WINDOW`;
+-    /^_NET_ACTIVE_WINDOW: window id # (?<id>0x[0-9a-f]+), 0x0$/m
++    /^_NET_ACTIVE_WINDOW: window id # (?<id>0x[0-9a-fA-F]+)(?:, 0x0)?$/m && lc($+{id}) ne '0x0'
+         or die "unable to get active window\n";
+-    $_ = `xwininfo -id "$+{id}" -stats`;
+-    /Relative.*X:\s+(?<x>[0-9]+)/m;
++    my $win_id = $+{id};
++    my $info = '';
++    open(my $xfh, '-|', 'xwininfo', '-id', $win_id, '-stats')
++        or die "unable to run xwininfo\n";
++    { local $/; $info = <$xfh>; }
++    close($xfh) or die "xwininfo failed\n";
++    $info =~ /Relative.*X:\s+(?<x>[0-9]+)/m or die "unable to get window X\n";
+     my $x = "$+{x}";
+-    /Relative.*Y:\s+(?<y>[0-9]+)/m;
++    $info =~ /Relative.*Y:\s+(?<y>[0-9]+)/m or die "unable to get window Y\n";
+     my $y = "$+{y}";
+-    /Width:\s+(?<w>[0-9]+)/m;
++    $info =~ /Width:\s+(?<w>[0-9]+)/m or die "unable to get window width\n";
+     my $w = "$+{w}";
+-    /Height:\s+(?<h>[0-9]+)/m;
++    $info =~ /Height:\s+(?<h>[0-9]+)/m or die "unable to get window height\n";
+     my $h = "$+{h}";
+ 
+     # prevent leaking VM name & border color, by stripping it
+-    system "mogrify -crop ${w}x${h}+${x}+${y} ${filepath}";
++    system('mogrify', '-crop', "${w}x${h}+${x}+${y}", '--', $filepath) == 0
++        or die "mogrify crop failed\n";
+ 
+     # strip EXIF infos from image (OPSEC)
+-    system "mogrify -strip ${filepath}";
++    system('mogrify', '-strip', '--', $filepath) == 0
++        or die "mogrify strip failed\n";
+ 
+-    # move image to VM
+-    system 'qvm-move-to-vm', $vm, $filepath;
++    # move image to VM (dom0 qvm-move-to-vm does not accept --; $vm and $filepath cannot start with '-')
++    system('qvm-move-to-vm', $vm, $filepath) == 0
++        or die "qvm-move-to-vm failed\n";
+ 
+     # send Qubes OS desktop notification
+-    system 'notify-send', 'Qubes Screenshot',
+-           "Screenshot sent to \'<b>$vm</b>\' VM\'s clipboard\n" .
+-           "<small><tt>~/QubesIncoming/dom0/<b>$filename</b></tt></small>";
++    my $safe_filename = xml_escape($filename);
++    system('notify-send', '--', 'Qubes Screenshot',
++           "Screenshot sent to '<b>$vm</b>' VM's clipboard\n" .
++           "<small><tt>~/QubesIncoming/dom0/<b>$safe_filename</b></tt></small>");
+ 
+-    # xclip daemon keeps running until another process takes clipboard ownership
+-    exec ('qvm-run', '-q', '--', $vm,
+-          # "xdg-open ~/QubesIncoming/dom0/ & " .
+-          "printf ${remotepath} | xclip; " .
+-          "xclip -sel c -t image/png ${remotepath}"
+-          ) or die "qvm-run exec failed\n";
++    # xclip daemon keeps running until another process takes clipboard ownership (xclip uses XrmParseCommand and rejects --)
++    my $qfile = sh_quote($filename);
++    my $remote_cmd = 'p="${HOME:-/home/user}/QubesIncoming/dom0/"' . $qfile . '; '
++                   . 'printf "%s" "$p" | xclip && '
++                   . 'xclip -sel c -t image/png "$p"';
++    exec('qvm-run', '-q', '--', $vm, $remote_cmd)
++        or die "qvm-run exec failed\n";
+ }
+ 
+ 
+ sub front_vm {
+     $_ = `xprop -notype -root _NET_ACTIVE_WINDOW`;
+-    /^_NET_ACTIVE_WINDOW: window id # (?<id>0x[0-9a-f]+), 0x0$/m
++    /^_NET_ACTIVE_WINDOW: window id # (?<id>0x[0-9a-fA-F]+)(?:, 0x0)?$/m && lc($+{id}) ne '0x0'
+         or die "unable to get active window\n";
+-    $_ = `xprop -id "$+{id}" -notype _QUBES_VMNAME`;
+-    if (/^_QUBES_VMNAME = \"(?<vm>[^\"]+)\"$/m) {
+-        length $+{vm} or die "empty string VM is invalid\n";
+-        return $+{vm};
++    my $win_id = $+{id};
++    my $prop = '';
++    open(my $pfh, '-|', 'xprop', '-id', $win_id, '-notype', '_QUBES_VMNAME')
++        or die "unable to run xprop\n";
++    { local $/; $prop = <$pfh>; }
++    close($pfh);
++    if (defined($prop) && $prop =~ /^_QUBES_VMNAME = "(?<vm>[^"]+)"$/m) {
++        return validate_vm($+{vm});
+     }
+     return undef;
+ }
+diff --git a/send-screenshot-to-chosen-vm b/send-screenshot-to-chosen-vm
+index 846ae27..d76925a 100755
+--- a/send-screenshot-to-chosen-vm
++++ b/send-screenshot-to-chosen-vm
+@@ -5,39 +5,70 @@
+ use strict;
+ use warnings;
+ 
++sub validate_vm {
++    my $vm = shift;
++    defined($vm) && length($vm) <= 31 && $vm =~ /\A[a-zA-Z][a-zA-Z0-9_.-]*\z/
++        or die "invalid VM name\n";
++    return $vm;
++}
++
++sub sh_quote {
++    my $s = shift;
++    $s =~ s/'/'\\''/g;
++    return "'$s'";
++}
++
++sub xml_escape {
++    my $s = shift;
++    $s =~ s/&/&amp;/g;
++    $s =~ s/</&lt;/g;
++    $s =~ s/>/&gt;/g;
++    $s =~ s/"/&quot;/g;
++    $s =~ s/'/&#39;/g;
++    return $s;
++}
++
+ # - strip image's EXIF info
+ # - save screenshot on VM
+ # - load screenshot in VM clipboard
+ sub vm_screenshot {
+-    my $vm = shift;
++    my $vm = validate_vm(shift);
+     my $filepath = shift;
++    defined($filepath) && length($filepath) && $filepath !~ /[\0\r\n]/
++        or die "invalid screenshot filepath\n";
++    $filepath = "./$filepath" if $filepath !~ m{\A/};
++    -f $filepath or die "screenshot file does not exist\n";
+     my $filename;
+-    ($filename = $filepath) =~s/.*\///s;
+-    my $remotepath = "~/QubesIncoming/dom0/${filename}";
++    ($filename = $filepath) =~ s/.*\///s;
++    length($filename) or die "empty screenshot filename\n";
+ 
+     # strip EXIF infos from image (OPSEC)
+-    system "mogrify -strip ${filepath}";
++    system('mogrify', '-strip', '--', $filepath) == 0
++        or die "mogrify strip failed\n";
+ 
+-    # move image to VM
+-    system 'qvm-move-to-vm', $vm, $filepath;
++    # move image to VM (dom0 qvm-move-to-vm does not accept --; $vm and $filepath cannot start with '-')
++    system('qvm-move-to-vm', $vm, $filepath) == 0
++        or die "qvm-move-to-vm failed\n";
+ 
+     # send Qubes OS desktop notification
+-    system 'notify-send', 'Qubes Screenshot',
+-           "Screenshot sent to \'<b>$vm</b>\' VM\'s clipboard\n" .
+-           "<small><tt>~/QubesIncoming/dom0/<b>$filename</b></tt></small>";
+-
+-    # xclip daemon keeps running until another process takes clipboard ownership
+-    exec ('qvm-run', '-q', '--', $vm,
+-           # "xdg-open ~/QubesIncoming/dom0/ & " .
+-          "printf ${remotepath} | xclip; " .
+-          "xclip -sel c -t image/png ${remotepath}"
+-          ) or die "qvm-run exec failed\n";
++    my $safe_filename = xml_escape($filename);
++    system('notify-send', '--', 'Qubes Screenshot',
++           "Screenshot sent to '<b>$vm</b>' VM's clipboard\n" .
++           "<small><tt>~/QubesIncoming/dom0/<b>$safe_filename</b></tt></small>");
++
++    # xclip daemon keeps running until another process takes clipboard ownership (xclip uses XrmParseCommand and rejects --)
++    my $qfile = sh_quote($filename);
++    my $remote_cmd = 'p="${HOME:-/home/user}/QubesIncoming/dom0/"' . $qfile . '; '
++                   . 'printf "%s" "$p" | xclip && '
++                   . 'xclip -sel c -t image/png "$p"';
++    exec('qvm-run', '-q', '--', $vm, $remote_cmd)
++        or die "qvm-run exec failed\n";
+ }
+ 
+ # let user choose target VM with `zenity`
+ sub choose_vm {
+     return `qvm-ls | grep 'Running' | grep -Ev '^(dom0|sys-)' |
+-            cut -d' ' -f1 | sort | 
++            cut -d' ' -f1 | sort |
+             zenity --list --height 300 \\
+                    --title 'Screenshot to VM' \\
+                    --text 'Select the VM to copy the screenshot' \\
+@@ -45,4 +76,4 @@ sub choose_vm {
+ }
+ 
+ chomp(my $vm = choose_vm) or die;
+-vm_screenshot $vm, shift;
++vm_screenshot validate_vm($vm), shift;
+-- 
+2.43.0
+

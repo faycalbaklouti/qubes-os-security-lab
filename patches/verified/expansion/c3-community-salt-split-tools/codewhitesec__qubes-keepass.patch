@@ -1,0 +1,176 @@
+From 36b4a51d4346ff3dca205e1414c2deb012377019 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:39:20 +0000
+Subject: [PATCH] security: harden dom0 xprop parsing, xfwm4 window ID
+ extraction, and trust-level checks
+
+Extract the active window ID from both 2-cardinal xfwm4 and single-cardinal _NET_ACTIVE_WINDOW properties, query _QUBES_VMNAME and _QUBES_LABEL directly via xprop -notype with anchored parsing and quoted output, support Qubes 4.3 dotted VM names, and pass -- separators in qubes-keepass-dom0.sh and qubes-keepass.py. Guard trust_level < 1 wrap-around and trust_level=None fail-open on direct CLI invocations, and fix Config.getboolean multi-section lookup and MissingConfigException handling.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-keepass-dom0.sh | 44 +++++++++++++++++++++++++++----------------
+ qubes-keepass.py      | 26 ++++++++++++++++---------
+ 2 files changed, 45 insertions(+), 25 deletions(-)
+
+diff --git a/qubes-keepass-dom0.sh b/qubes-keepass-dom0.sh
+index 5ee995d..e517e6b 100755
+--- a/qubes-keepass-dom0.sh
++++ b/qubes-keepass-dom0.sh
+@@ -16,8 +16,11 @@ function get_id() {
+     # Returns:
+     #   currently focused window id
+     #
+-    local ID=$(xprop -root _NET_ACTIVE_WINDOW)
+-    echo ${ID##* }
++    local ID
++    ID=$(xprop -root _NET_ACTIVE_WINDOW)
++    if [[ "${ID}" =~ (0x[0-9a-fA-F]+) ]] && [ "${BASH_REMATCH[1]}" != "0x0" ]; then
++        printf '%s\n' "${BASH_REMATCH[1]}"
++    fi
+ }
+ 
+ 
+@@ -35,18 +38,22 @@ function get_xprop() {
+     local ID=${1}
+     local PROP=${2}
+     local TYPE=${3}
++    local VALUE
+ 
+-    local VALUE=$(xprop -id "${ID}" | grep "${PROP}")
++    VALUE=$(xprop -id "${ID}" -notype "${PROP}")
+ 
+     if [ "${TYPE}" == "str" ]; then
+-        VALUE=${VALUE#*\"}
+-        echo ${VALUE%\"*}
++        if [[ "${VALUE}" =~ ^${PROP}\ =\ \"([^\"]+)\"$ ]]; then
++            printf '%s\n' "${BASH_REMATCH[1]}"
++        fi
+ 
+     elif [ "${TYPE}" == "int" ]; then
+-        echo ${VALUE#*= }
++        if [[ "${VALUE}" =~ ^${PROP}\ =\ ([0-9]+)$ ]]; then
++            printf '%s\n' "${BASH_REMATCH[1]}"
++        fi
+ 
+     else
+-        echo ''
++        printf '\n'
+     fi
+ }
+ 
+@@ -64,20 +71,25 @@ function main() {
+     set -e
+     set -x
+ 
+-    qvm-check --running -q "${VAULT}"
+-
+-    if [ $? -ne 0 ]; then
++    if ! qvm-check --running -q -- "${VAULT}"; then
+         echo "[-] Your vault qube ${VAULT} is not running yet."
+         echo "[-] Aborting to prevent unwanted qube startup."
+-        return
++        return 1
++    fi
++
++    local ID
++    ID=$(get_id)
++    if [ -z "${ID}" ]; then
++        return 1
+     fi
+ 
+-    local ID=$(get_id)
+-    local VM=$(get_xprop "${ID}" '_QUBES_VMNAME(STRING)' 'str')
+-    local LABEL=$(get_xprop "${ID}" '_QUBES_LABEL(CARDINAL)' 'int')
++    local VM
++    local LABEL
++    VM=$(get_xprop "${ID}" '_QUBES_VMNAME' 'str')
++    LABEL=$(get_xprop "${ID}" '_QUBES_LABEL' 'int')
+ 
+-    if [ -n "${VM}" ] && [ -n "${LABEL}" ]; then
+-        qvm-run --no-shell "${VAULT}" '/home/user/.local/bin/qubes-keepass.py' "${VM}" --trust-level "${LABEL}"
++    if [[ "${VM}" =~ ^[a-zA-Z][a-zA-Z0-9_.-]*$ ]] && [[ "${LABEL}" =~ ^[0-9]+$ ]]; then
++        qvm-run --no-shell -- "${VAULT}" '/home/user/.local/bin/qubes-keepass.py' --trust-level "${LABEL}" -- "${VM}"
+     fi
+ }
+ 
+diff --git a/qubes-keepass.py b/qubes-keepass.py
+index 085a55e..9c29fa2 100755
+--- a/qubes-keepass.py
++++ b/qubes-keepass.py
+@@ -359,8 +359,7 @@ class Config:
+             if value is not None:
+                 return value
+ 
+-            else:
+-                return False
++        return False
+ 
+     def getint(key: str) -> int:
+         '''
+@@ -405,6 +404,9 @@ class Config:
+         Returns:
+             numerical trust level according to the user configuration
+         '''
++        if trust_level is None or trust_level < 1:
++            return 0
++
+         try:
+             color_value = Config.default_trust_order[trust_level - 1]
+             return Config.getint(f'trust_level_{color_value}')
+@@ -428,7 +430,7 @@ class Config:
+             True if the specified trust level is considered trusted
+         '''
+         if trust_level is None:
+-            return True
++            return threshold <= 0
+ 
+         translated_trust = Config.translate_trust(trust_level)
+ 
+@@ -448,18 +450,20 @@ class Config:
+         Returns:
+             Config
+         '''
++        config_file = None
++
+         if path is not None:
+             config_file = Path(path)
+ 
+         else:
+ 
+-            for path in Config.config_locations:
++            for candidate in Config.config_locations:
+ 
+-                if path.is_file():
+-                    config_file = path
++                if candidate.is_file():
++                    config_file = candidate
+                     break
+ 
+-        if not config_file.is_file():
++        if config_file is None or not config_file.is_file():
+             raise MissingConfigException('No config file found.')
+ 
+         Config.parser = configparser.ConfigParser()
+@@ -698,8 +702,11 @@ def perform_copy(qube: str, data: str) -> None:
+     Returns:
+         None
+     '''
++    if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_.-]*', qube):
++        raise InternalError(f'Invalid target qube name: {qube!r}')
++
+     if socket.gethostname() != qube:
+-        process = subprocess.Popen(['qrexec-client-vm', qube, 'custom.QubesKeepass'], stdin=subprocess.PIPE)
++        process = subprocess.Popen(['qrexec-client-vm', '--', qube, 'custom.QubesKeepass'], stdin=subprocess.PIPE)
+ 
+     else:
+         process = subprocess.Popen(['/etc/qubes-rpc/custom.QubesKeepass'], stdin=subprocess.PIPE)
+@@ -942,4 +949,5 @@ def main() -> None:
+         return
+ 
+ 
+-main()
++if __name__ == '__main__':
++    main()
+-- 
+2.43.0
+

@@ -1,0 +1,179 @@
+From df10b4fb9955cd59b8c8268df59d041eed44f103 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:44:55 +0000
+Subject: [PATCH] security: harden native helper validation, google.*/url
+ redirect check, and Qubes 4.3 VM names
+
+Enforce native messaging size bounds, strict http(s) URL and Qubes 4.3 VM/DispVM name validation (including dotted names and @default/$default) with fullmatch and -- in qvm-open-in-vm-we.py and settings.js; require non-empty http(s) redirect targets in req_handler.js anti_rdr before short-circuiting the whitelist check; restrict extension UI href attributes to http(s); and escape scheme regexes and catch invalid RegExp patterns in whitelist_entries.js.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ common/js/backend/core/settings.js          |  3 +-
+ common/js/backend/core/whitelist_entries.js | 12 +++++--
+ common/js/backend/req_handler.js            |  7 ++--
+ common/js/frontend/firewall.js              |  9 +++--
+ common/js/frontend/req_popup.js             |  2 +-
+ common/qvm-open-in-vm-we.py                 | 37 ++++++++++++++++-----
+ 6 files changed, 54 insertions(+), 16 deletions(-)
+
+diff --git a/common/js/backend/core/settings.js b/common/js/backend/core/settings.js
+index 6fc15d0..bb315f7 100644
+--- a/common/js/backend/core/settings.js
++++ b/common/js/backend/core/settings.js
+@@ -32,7 +32,8 @@
+         default_vm: null
+     };
+ 
+-    const isValidVmName = (v) => (typeof v === "string" && v !== "") || (v === null);
++    const vmNameRE = /^(?:[@$]default|[@$]dispvm(?::[a-zA-Z][a-zA-Z0-9_.-]*)?|[a-zA-Z][a-zA-Z0-9_.-]*)$/;
++    const isValidVmName = (v) => (typeof v === "string" && vmNameRE.test(v)) || (v === null);
+     const isValidAction = (v) => Object.values(ACTION).some((x) => x === v);
+     function isValidSettings (settings) {
+         const {default_action, default_vm} = settings;
+diff --git a/common/js/backend/core/whitelist_entries.js b/common/js/backend/core/whitelist_entries.js
+index a52f7e6..a4cbba7 100644
+--- a/common/js/backend/core/whitelist_entries.js
++++ b/common/js/backend/core/whitelist_entries.js
+@@ -71,6 +71,9 @@ QUR.whitelist_entries = (function () {
+ 
+             const type = obj.getType();
+             const compEntry = ENTRIES[type];
++            if (!compEntry) {
++                return false;
++            }
+             return Object.keys(obj).every((k) => typeof obj[k] === typeof compEntry[k]);
+         },
+         makeRegexp (spec) {
+@@ -82,7 +85,12 @@ QUR.whitelist_entries = (function () {
+             const that = QUR.whitelist_entries;
+ 
+             const MY_TYPE = that.ENTRY_TYPE.REGEXP;
+-            const reObj = new RegExp(regexp);
++            let reObj;
++            try {
++                reObj = new RegExp(regexp);
++            } catch (e) {
++                return null;
++            }
+             const nspec = _normalizeSpec(spec);
+             const json = Object.freeze({type: MY_TYPE, spec: nspec});
+             return Object.freeze({
+@@ -144,7 +152,7 @@ QUR.whitelist_entries = (function () {
+ 
+             const MY_TYPE = that.ENTRY_TYPE.URL;
+             const reObj = new RegExp(function () {
+-                const schemePrefix = "^" + scheme + "://";
++                const schemePrefix = "^" + that.escapeRE(scheme) + "://";
+ 
+                 const escapedPqf = that.escapeRE(pqf);
+                 const pqfSuffix = escapedPqf + ((pqf === "" || pqf.slice(-1) === "/") ? "" : "$");
+diff --git a/common/js/backend/req_handler.js b/common/js/backend/req_handler.js
+index 6aabc89..2983d0f 100644
+--- a/common/js/backend/req_handler.js
++++ b/common/js/backend/req_handler.js
+@@ -54,7 +54,7 @@ QUR.ready.then(function () {
+             const antis = [
+                 {
+                     /* google rwt */
+-                    urlRegexp: /^(?:https:?\/\/)?(?:www\.)?google\.\w+\/url\?/,
++                    urlRegexp: /^https?:\/\/(?:www\.)?google\.\w+\/url\?/,
+                     parameter: "url"
+                 }
+             ];
+@@ -63,7 +63,10 @@ QUR.ready.then(function () {
+             const i = antis.findIndex((a) => a.urlRegexp.test(url));
+             if (i > -1 && _isTopRequest(details)) {
+                 const anti = antis[i];
+-                return {redirectUrl: new URL(url).searchParams.get(anti.parameter)};
++                const target = new URL(url).searchParams.get(anti.parameter);
++                if (typeof target === "string" && /^https?:\/\//i.test(target)) {
++                    return {redirectUrl: target};
++                }
+             }
+         },
+         function tabIsWhitelisted (details) {
+diff --git a/common/js/frontend/firewall.js b/common/js/frontend/firewall.js
+index 420370c..8549e64 100644
+--- a/common/js/frontend/firewall.js
++++ b/common/js/frontend/firewall.js
+@@ -21,6 +21,11 @@
+     "use strict";
+ 
+     const blocked_url = document.getElementById("blocked_url");
+-    blocked_url.setAttribute("href", url);
+-    blocked_url.textContent = url;
++    const safeUrl = typeof url === "string" ? url : "";
++    if (/^https?:\/\//i.test(safeUrl)) {
++        blocked_url.setAttribute("href", safeUrl);
++    } else {
++        blocked_url.setAttribute("href", "#");
++    }
++    blocked_url.textContent = safeUrl;
+ }(new URL(window.location.href).searchParams.get("url")))
+diff --git a/common/js/frontend/req_popup.js b/common/js/frontend/req_popup.js
+index 0b450cb..11e95c5 100644
+--- a/common/js/frontend/req_popup.js
++++ b/common/js/frontend/req_popup.js
+@@ -51,7 +51,7 @@ const REQ_POPUP = {
+ 
+     function addRes (res) {
+         const row = document.getElementById("req_row_tpl").content.cloneNode(true);
+-        row.querySelector(".url").setAttribute("href", res.url);
++        row.querySelector(".url").setAttribute("href", /^https?:\/\//i.test(res.url) ? res.url : "#");
+         row.querySelector(".url").textContent = res.url;
+         row.querySelector(".type").textContent = res.type;
+ 
+diff --git a/common/qvm-open-in-vm-we.py b/common/qvm-open-in-vm-we.py
+index 5aec140..222d7bc 100755
+--- a/common/qvm-open-in-vm-we.py
++++ b/common/qvm-open-in-vm-we.py
+@@ -5,17 +5,38 @@ import struct
+ import re
+ import os
+ 
++MAX_MESSAGE_BYTES = 1024 * 1024
++VMNAME_RE = re.compile(r"\A([@$]default|[@$]dispvm(:[a-zA-Z][a-zA-Z0-9_.-]*)?|[a-zA-Z][a-zA-Z0-9_.-]*)\Z")
++URL_RE = re.compile(r"\Ahttps?://[^\s\x00-\x1f\x7f]+\Z", re.IGNORECASE)
++
++
+ def getMessage():
+-    msglen = sys.stdin.buffer.read(4)
+-    if len(msglen) == 0:
++    raw_len = sys.stdin.buffer.read(4)
++    if len(raw_len) != 4:
++        sys.exit(1)
++    msglen = struct.unpack("@I", raw_len)[0]
++    if msglen == 0 or msglen > MAX_MESSAGE_BYTES:
++        sys.exit(1)
++    raw_msg = sys.stdin.buffer.read(msglen)
++    if len(raw_msg) != msglen:
++        sys.exit(1)
++    try:
++        return json.loads(raw_msg.decode("utf-8"))
++    except (UnicodeDecodeError, ValueError):
+         sys.exit(1)
+-    msglen = struct.unpack("@I", msglen)[0]
+-    msg = sys.stdin.buffer.read(msglen).decode("utf-8")
+-    return json.loads(msg)
++
+ 
+ msg = getMessage()
+-if not re.match(".*://.*", msg["url"]):
++if not isinstance(msg, dict):
++    sys.exit(1)
++
++vmname = msg.get("vmname")
++url = msg.get("url")
++if not isinstance(vmname, str) or not isinstance(url, str):
++    sys.exit(1)
++if not URL_RE.fullmatch(url):
++    sys.exit(1)
++if not VMNAME_RE.fullmatch(vmname):
+     sys.exit(1)
+ 
+-#check msg["vmname"]
+-os.execvp("sudo", ["sudo", "-u", "user", "qvm-open-in-vm", msg["vmname"], msg["url"]]);
++os.execvp("sudo", ["sudo", "-u", "user", "--", "qvm-open-in-vm", "--", vmname, url])
+-- 
+2.43.0
+

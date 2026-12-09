@@ -1,0 +1,80 @@
+From 28695947bd4d90748ac2fe52750d1c95b74acaf8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:53:02 +0000
+Subject: [PATCH] security: bind rsyncd to loopback with chroot confinement and
+ avoid world-writable shares
+
+Bind rsyncd strictly to 127.0.0.1 with hosts allow/deny and use chroot = yes under uid/gid user (without munge symlinks so legitimate in-chroot symlinks remain usable; existing stores owned by nobody may require chown), point qubes.Rsync and qubes.ssh explicitly to 127.0.0.1, and replace chmod 777 guidance in README.md.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ README.md   | 4 ++--
+ qubes.Rsync | 2 +-
+ qubes.ssh   | 2 +-
+ rsyncd.conf | 7 ++++++-
+ 4 files changed, 10 insertions(+), 5 deletions(-)
+
+diff --git a/README.md b/README.md
+index c0f86e7..cc33693 100644
+--- a/README.md
++++ b/README.md
+@@ -28,7 +28,7 @@ Copy `qubes-rsync-forwarder.socket` to `/lib/systemd/system`
+ ### On the server:  
+ Create `/home/user/shared` and `/home/user/archive`, and populate with data.  
+ chmod as appropriate:  
+-`chmod 777 /home/user/shared.`  
++`chmod 700 /home/user/shared`
+ 
+ Start the rsync service:
+ `systemctl start rsync`
+@@ -89,7 +89,7 @@ On the server, `mkdir .ssh && cat QubesIncoming/<client>/id_rsa.pub >> .ssh/auth
+ ### On the server: 
+ There's a little set-up to do, as root:
+ `mkdir /home/tx`
+-`chmod 777 /home/tx`
++`chown user:user /home/tx && chmod 700 /home/tx`
+ `systemctl start sshd`
+ 
+ ### On the clients:  
+diff --git a/qubes.Rsync b/qubes.Rsync
+index 91c050e..5b78e88 100644
+--- a/qubes.Rsync
++++ b/qubes.Rsync
+@@ -1,2 +1,2 @@
+ #!/bin/sh
+-exec socat STDIO TCP:localhost:873
++exec socat STDIO TCP4:127.0.0.1:873
+diff --git a/qubes.ssh b/qubes.ssh
+index 4899500..28550d5 100644
+--- a/qubes.ssh
++++ b/qubes.ssh
+@@ -1,2 +1,2 @@
+ #!/bin/sh
+-exec socat STDIO TCP:localhost:22
++exec socat STDIO TCP4:127.0.0.1:22
+diff --git a/rsyncd.conf b/rsyncd.conf
+index 8c1b91c..44673da 100644
+--- a/rsyncd.conf
++++ b/rsyncd.conf
+@@ -11,7 +11,13 @@
+ # pid file=/var/run/rsyncd.pid
+ #syslog facility=daemon
+ #socket options=
++address = 127.0.0.1
+ port = 873
++hosts allow = 127.0.0.1
++hosts deny = *
++uid = user
++gid = user
++use chroot = yes
+ 
+ # MODULE OPTIONS
+ 
+@@ -24,4 +30,3 @@ read only = no
+ path = /home/user/archive
+ comment =  Shared read only area
+ read only = yes
+-
+-- 
+2.43.0
+

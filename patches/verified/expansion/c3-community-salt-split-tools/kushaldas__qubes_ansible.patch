@@ -1,0 +1,117 @@
+From 1fe66ed12c3b7035fe982b5098d0c7760cceadbc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:39:20 +0000
+Subject: [PATCH] security: fix shell quoting, redirect failure handling, and
+ Qubes 4.3 VM validation
+
+Validate Qubes 4.3 VM names (including dotted names) and usernames with fullmatch, terminate qvm-run options with --, quote remote paths with shlex.quote in put_file and fetch_file, use single-line 'set -e; exec cat > ...' in put_file so redirection errors terminate the remote shell before reading file data from stdin, and pass in_data in exec_command.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ansible_module/conns/qubes.py | 46 +++++++++++++++++++++++++++--------
+ 1 file changed, 36 insertions(+), 10 deletions(-)
+
+diff --git a/ansible_module/conns/qubes.py b/ansible_module/conns/qubes.py
+index 97c0288..0ac8748 100644
+--- a/ansible_module/conns/qubes.py
++++ b/ansible_module/conns/qubes.py
+@@ -38,6 +38,7 @@ DOCUMENTATION = """
+ #            - name: hosts
+ """
+ 
++import re
+ import shlex
+ import shutil
+ 
+@@ -57,6 +58,23 @@ except ImportError:
+     display = Display()
+ 
+ 
++
++_VMNAME_RE = re.compile(r'\A[a-zA-Z][a-zA-Z0-9_.-]*\Z')
++_USER_RE = re.compile(r'\A[a-zA-Z_][a-zA-Z0-9_.-]*\Z')
++
++
++def _validate_vmname(vmname):
++    if not isinstance(vmname, str) or not _VMNAME_RE.fullmatch(vmname):
++        raise ValueError("Invalid Qubes VM name: %r" % (vmname,))
++    return vmname
++
++
++def _validate_username(username):
++    if not isinstance(username, str) or not _USER_RE.fullmatch(username):
++        raise ValueError("Invalid remote username: %r" % (username,))
++    return username
++
++
+ # this _has to be_ named Connection
+ class Connection(ConnectionBase):
+     """This is a connection plugin for qubes: it uses qubes-run-vm binary to interact with the containers."""
+@@ -87,15 +105,16 @@ class Connection(ConnectionBase):
+             cmd = cmd + "\n"
+         local_cmd = []
+ 
++        vmname = _validate_vmname(self._remote_vmname)
++        user = _validate_username(self.user)
++
+         # For dom0
+         local_cmd.extend(["qvm-run", "--pass-io", "--service"])
+-        if self.user != "user":
++        if user != "user":
+             # Means we have a remote_user value
+-            local_cmd.extend(["-u", self.user])
+-
+-        local_cmd.append(self._remote_vmname)
++            local_cmd.extend(["-u", user])
+ 
+-        local_cmd.append(shell)
++        local_cmd.extend(["--", vmname, shell])
+ 
+         local_cmd = [to_bytes(i, errors='surrogate_or_strict') for i in local_cmd]
+ 
+@@ -122,9 +141,9 @@ class Connection(ConnectionBase):
+ 
+         display.vvvv("CMD IS: %s" % cmd)
+ 
+-        rc, stdout, stderr = self._qubes(cmd)
++        rc, stdout, stderr = self._qubes(cmd, in_data=in_data)
+ 
+-        display.vvvvv("STDOUT %r STDERR %r" % (stderr, stderr))
++        display.vvvvv("STDOUT %r STDERR %r" % (stdout, stderr))
+         return rc, stdout, stderr
+ 
+     def put_file(self, in_path, out_path):
+@@ -135,11 +154,13 @@ class Connection(ConnectionBase):
+         with open(in_path, "rb") as fobj:
+             source_data = fobj.read()
+ 
+-        retcode, dummy, dummy = self._qubes('cat > "{0}"\n'.format(out_path), source_data, "qubes.VMRootShell")
++        quoted_out = shlex.quote(out_path)
++        write_cmd = 'set -e; exec cat > {0}\n'.format(quoted_out)
++        retcode, dummy, dummy = self._qubes(write_cmd, source_data, "qubes.VMRootShell")
+         # if qubes.VMRootShell service not supported, fallback to qubes.VMShell and
+         # hope it will have appropriate permissions
+         if retcode == 127:
+-            retcode, dummy, dummy = self._qubes('cat > "{0}"\n'.format(out_path), source_data)
++            retcode, dummy, dummy = self._qubes(write_cmd, source_data)
+ 
+         if retcode != 0:
+             raise RuntimeError('Failed to put_file to {0}'.format(out_path))
+@@ -149,8 +170,13 @@ class Connection(ConnectionBase):
+         super(Connection, self).fetch_file(in_path, out_path)
+         display.vvv("FETCH %s TO %s" % (in_path, out_path), host=self._remote_vmname)
+ 
++        vmname = _validate_vmname(self._remote_vmname)
++        user = _validate_username(self.user)
+         # We are running in dom0
+-        cmd_args_list = ["qvm-run", "--pass-io", self._remote_vmname, "cat {0}".format(in_path)]
++        cmd_args_list = ["qvm-run", "--pass-io"]
++        if user != "user":
++            cmd_args_list.extend(["-u", user])
++        cmd_args_list.extend(["--", vmname, "cat -- {0}".format(shlex.quote(in_path))])
+         with open(out_path, "wb") as fobj:
+             p = subprocess.Popen(cmd_args_list, shell=False, stdout=fobj)
+             p.communicate()
+-- 
+2.43.0
+
