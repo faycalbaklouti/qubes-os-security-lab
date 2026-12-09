@@ -1,0 +1,68 @@
+From c8f6d606d111252d758f01a04c841badf3a95ec4 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:23:52 +0000
+Subject: [PATCH 19/19] bunzip2: bail out on EOF in Huffman loop and avoid
+ 31/32-bit shift UB
+
+1. After commit "bunzip2: do not read past the end of the input after a
+   failed refill" (0007), get_bits() returns 0 on EOF without consuming
+   bd->inbufBitCount, while the open-coded Huffman symbol reader in
+   get_next_block() still jumps to got_huff_bits and adds back
+   (hufGroup->maxLen - i) phantom bits.  On a truncated stream that
+   switches from a wide Huffman group (e.g. maxLen=20, minLen=1) to a
+   narrow group (maxLen=2), bd->inbufBitCount can climb to 34..38 so the
+   next inline decode evaluates (bd->inbufBits >> bd->inbufBitCount) with
+   a shift count >= 32 (C undefined behaviour under UBSan; no OOB memory
+   access occurs and the stream is still rejected).  Check bd->io_error
+   immediately after the fallback get_bits() call and return it
+   (RETVAL_UNEXPECTED_INPUT_EOF).
+
+2. In get_bits(), use unsigned 1U shifts when masking bd->inbufBits (when
+   bd->inbufBitCount == 31 during a 32-bit CRC read on valid streams at
+   bit offset 1 mod 8, signed 1 << 31 overflows int).  The second mask is
+   made unsigned as well and handles bits_wanted == 32 explicitly.  That
+   case cannot occur today (a 32-bit read always dumps the bit buffer
+   first, which leaves bits_wanted <= 8); it is hardening only.  Linux
+   fixed the same two masks with 1ULL in commit d4dba3b9c03a ("lib:
+   decompress_bunzip2: fix 32-bit shift undefined behavior").
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/bunzip2.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/xen/common/bunzip2.c b/xen/common/bunzip2.c
+index bbc986d..1bd8c69 100644
+--- a/xen/common/bunzip2.c
++++ b/xen/common/bunzip2.c
+@@ -133,7 +133,7 @@ static unsigned int __init get_bits(struct bunzip_data *bd, char bits_wanted)
+ 		}
+ 		/* Avoid 32-bit overflow (dump bit buffer to top of output) */
+ 		if (bd->inbufBitCount >= 24) {
+-			bits = bd->inbufBits&((1 << bd->inbufBitCount)-1);
++			bits = bd->inbufBits & ((1U << bd->inbufBitCount) - 1);
+ 			bits_wanted -= bd->inbufBitCount;
+ 			bits <<= bits_wanted;
+ 			bd->inbufBitCount = 0;
+@@ -144,7 +144,8 @@ static unsigned int __init get_bits(struct bunzip_data *bd, char bits_wanted)
+ 	}
+ 	/* Calculate result */
+ 	bd->inbufBitCount -= bits_wanted;
+-	bits |= (bd->inbufBits >> bd->inbufBitCount)&((1 << bits_wanted)-1);
++	bits |= (bd->inbufBits >> bd->inbufBitCount) &
++		(bits_wanted == 32 ? ~0U : (1U << bits_wanted) - 1);
+ 
+ 	return bits;
+ }
+@@ -385,6 +386,8 @@ static int __init get_next_block(struct bunzip_data *bd)
+ 		while (bd->inbufBitCount < hufGroup->maxLen) {
+ 			if (bd->inbufPos == bd->inbufCount) {
+ 				j = get_bits(bd, hufGroup->maxLen);
++				if (bd->io_error)
++					return bd->io_error;
+ 				goto got_huff_bits;
+ 			}
+ 			bd->inbufBits =
+-- 
+2.43.0
+

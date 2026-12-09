@@ -1,0 +1,63 @@
+From 7b3687b9a87d2a4b17012bd0790d874cae264579 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:26:42 +0000
+Subject: [PATCH 20/20] hw/usb/dev-uas: complete attached data packet on
+ request free and clear data_async on cancel
+
+Fix two guest-triggerable assertion aborts in USB Attached SCSI (usb-uas)
+packet lifecycle tracking (note: usb-uas is compiled into the Qubes HVM
+stubdomain QEMU binary, though Qubes libxl does not instantiate it):
+
+1. When an in-flight SCSI request is cancelled (UAS_TMF_ABORT_TASK,
+   UAS_TMF_LOGICAL_UNIT_RESET, or xHCI port reset / usb_device_reset())
+   while an asynchronous data USBPacket is attached to req->data,
+   usb_uas_scsi_free_request() freed the UASRequest without completing or
+   detaching req->data.  A subsequent HCD endpoint stop or slot teardown
+   then cancelled the orphaned packet and hit
+   assert(!"canceled usb packet not found") in usb_uas_cancel_io().
+   Call usb_uas_complete_data_packet(req) before freeing req.
+
+2. When usb_uas_cancel_io() cancels an in-flight req->data packet (e.g.
+   xHCI Stop Endpoint), it cleared req->data = NULL without clearing
+   req->data_async.  A subsequent synchronous data packet for the same
+   command then entered usb_uas_complete_data_packet() while still in
+   USB_PACKET_SETUP state and hit assert(!"usb packet state check
+   failed") in usb_packet_check_state().  Clear req->data_async = false
+   alongside req->data = NULL.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/usb/dev-uas.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/hw/usb/dev-uas.c b/hw/usb/dev-uas.c
+index e2dd6dc..4c5c73d 100644
+--- a/hw/usb/dev-uas.c
++++ b/hw/usb/dev-uas.c
+@@ -583,6 +583,15 @@ static void usb_uas_scsi_free_request(SCSIBus *bus, void *priv)
+         uas->dataout2 = NULL;
+     }
+     QTAILQ_REMOVE(&uas->requests, req, next);
++    if (req->data) {
++        /*
++         * Complete an attached async data packet before freeing a cancelled
++         * request (ABORT TASK, LOGICAL UNIT RESET, or USB device/port reset)
++         * so the HCD transfer does not remain orphaned on the endpoint queue
++         * and later abort in usb_uas_cancel_io().
++         */
++        usb_uas_complete_data_packet(req);
++    }
+     g_free(req);
+     usb_uas_start_next_transfer(uas);
+ }
+@@ -703,6 +712,7 @@ static void usb_uas_cancel_io(USBDevice *dev, USBPacket *p)
+     QTAILQ_FOREACH_SAFE(req, &uas->requests, next, nreq) {
+         if (req->data == p) {
+             req->data = NULL;
++            req->data_async = false;
+             return;
+         }
+     }
+-- 
+2.43.0
+
