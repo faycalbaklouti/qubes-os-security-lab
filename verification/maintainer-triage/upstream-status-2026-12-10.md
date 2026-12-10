@@ -93,7 +93,7 @@ The bot's summary (updated 2026-12-08) shows 7 new failures. They are in `system
 
 - **Reporting channel:** there is no `SECURITY.md`, private vulnerability reporting is **disabled**, and there is no org-level `.github` repo. The README section "Security advisories" points to issues labelled `security`. That means public issues and PRs are the expected channel.
 - **Still present upstream.** `main` is identical to the audited `1c582c82f6da`. In `rules.ml` `matches_proto`, the `| Some rule_proto, _ ->` branch ignores `specialtarget`. So `specialtarget=dns proto=udp` matches any UDP destination and port, not only DNS servers on port 53.
-- **No existing issue.** The only `specialtarget` issue is #142 (closed 2022). We have not filed anything there.
+- **Upstream issue filed (10 December 2026):** [`mirage/qubes-mirage-firewall#238`](https://github.com/mirage/qubes-mirage-firewall/issues/238) (the only prior `specialtarget` issue was #142, closed 2022).
 - **Published in repository:** [`57-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/57-MEDIUM-mirage-firewall-split-git-qubes-tunnel-and-contrib-packages.md) and [`patches/verified/expansion/e3-contrib-mirage/qubes-mirage-firewall.patch`](../../patches/verified/expansion/e3-contrib-mirage/qubes-mirage-firewall.patch).
 - **Evidence tier:** we tested the real OCaml forwarding modules with stand-ins. We did not test a booted Xen unikernel on Qubes. Any issue text must say this, and the scope is limited to users who hand-wrote a rule combining `specialtarget=dns` with `proto=`.
 - **Recommended route:** a public GitHub issue plus PR, linked to the workaround (`accept specialtarget=dns` without `proto=`, or move clients back to `sys-firewall`).
