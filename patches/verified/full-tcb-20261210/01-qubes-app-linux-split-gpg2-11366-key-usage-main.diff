@@ -1,35 +1,34 @@
-From 58cda621d8f047b217c5aa2f73aa92bfc028c09f Mon Sep 17 00:00:00 2001
-From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
-Date: Thu, 10 Dec 2026 15:21:59 +0000
+From e1983c03b8c3d1dfc2d233dc1d00a394dade4d02 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 21:08:54 +0100
 Subject: [PATCH] Enforce OpenPGP key usage flags on SIGKEY/PKSIGN and
  SETKEY/PKDECRYPT
 
 gpg-agent stores raw key material in private-keys-v1.d without OpenPGP
 usage flags, so SETKEY followed by PKDECRYPT runs a raw RSA private-key
 operation on a signing-only subkey, and SIGKEY followed by PKSIGN signs
-with an encryption-only subkey.  For an RSA signing subkey the PKDECRYPT
+with an encryption-only subkey. For an RSA signing subkey the PKDECRYPT
 result is byte-identical to the PKSIGN signature over the same digest,
 so with pkdecrypt_autoaccept enabled and pksign_autoaccept = no a client
-qube gets signatures without the PKSIGN confirmation prompt.
+qube obtains valid signatures without the PKSIGN confirmation prompt.
 
 Check the selected key's own lowercase usage flags (e for SETKEY,
 s/c/a for SIGKEY) and reject secret-less '#' stubs before forwarding
-SIGKEY or SETKEY to gpg-agent.  Return standard Assuan ERR lines (Wrong
+SIGKEY or SETKEY to gpg-agent. Return standard Assuan ERR lines (Wrong
 key usage or No secret key) rather than closing the connection, so GnuPG
 can skip non-encryption subkeys during --throw-keyids decryption without
 spurious PKDECRYPT prompts.
 
-gpg-agent keeps a single selected key for both SIGKEY and SETKEY, so
-each selection attempt clears both sign_key_ok and decrypt_key_ok and
-then sets them from the newly selected key's flags.  Otherwise
-SETKEY <enc> followed by SIGKEY <sign> would leave PKDECRYPT enabled for
-the signing key.  RESET clears both flags as well.
+Because gpg-agent keeps a single selected key for both SIGKEY and
+SETKEY, clear both sign_key_ok and decrypt_key_ok on every selection
+attempt and set them from the newly selected key's flags (and clear both
+on RESET).
 
-Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Fixes QubesOS/qubes-issues#11366
 ---
  splitgpg2/__init__.py       | 107 +++++++++++--
- splitgpg2/test_key_usage.py | 296 ++++++++++++++++++++++++++++++++++++
- 2 files changed, 389 insertions(+), 14 deletions(-)
+ splitgpg2/test_key_usage.py | 310 ++++++++++++++++++++++++++++++++++++
+ 2 files changed, 403 insertions(+), 14 deletions(-)
  create mode 100644 splitgpg2/test_key_usage.py
 
 diff --git a/splitgpg2/__init__.py b/splitgpg2/__init__.py
@@ -119,7 +118,7 @@ index 034c85e..accccf5 100755
                   'config_loaded',
                   'agent_socket_path',
                   'agent_unrestricted_socket_path',
-@@ -290,6 +315,9 @@ class GpgServer:
+@@ -290,6 +315,9 @@ def __init__(self, reader: asyncio.StreamReader,
  
          self.seen_data = False
          self.config_loaded = False
@@ -129,7 +128,7 @@ index 034c85e..accccf5 100755
  
          if debug_log:
              handler = logging.FileHandler(debug_log)
-@@ -710,6 +738,8 @@ class GpgServer:
+@@ -710,6 +738,8 @@ def sanitize_key_desc(self, untrusted_args: bytes) -> bytes:
      async def command_RESET(self, untrusted_args: Optional[bytes]) -> None:
          if untrusted_args is not None:
              raise Filtered
@@ -138,7 +137,7 @@ index 034c85e..accccf5 100755
          await self.send_agent_command(b'RESET', None)
  
      async def command_OPTION(self, untrusted_args: Optional[bytes]) -> None:
-@@ -808,15 +838,54 @@ class GpgServer:
+@@ -808,15 +838,54 @@ async def command_GENKEY(self, untrusted_args: Optional[bytes]) -> None:
  
          await self.send_agent_command(b'GENKEY', b' '.join(args))
  
@@ -198,7 +197,7 @@ index 034c85e..accccf5 100755
  
      async def setkeydesc(self, keygrip: bytes) -> None:
          key: Union[KeyInfo, SubKeyInfo]
-@@ -906,10 +975,12 @@ class GpgServer:
+@@ -906,10 +975,12 @@ def update_keygrip_map(self) -> None:
              if fields[0] in [b"sec", b""] and primary_key is not None:
                  keys.append(primary_key)
              if fields[0] == b"sec":
@@ -213,7 +212,7 @@ index 034c85e..accccf5 100755
              elif fields[0] == b"fpr":
                  assert primary_key is not None, 'bad output from GnuPG'
                  if subkey is None:
-@@ -950,6 +1021,9 @@ class GpgServer:
+@@ -950,6 +1021,9 @@ async def command_NOP(self, untrusted_args: Optional[bytes]) -> None:
      async def command_PKDECRYPT(self, untrusted_args: Optional[bytes]) -> None:
          if untrusted_args is not None:
              raise Filtered
@@ -223,7 +222,7 @@ index 034c85e..accccf5 100755
          self.request_timer('PKDECRYPT')
          await self.send_agent_command(b'PKDECRYPT', None)
  
-@@ -985,6 +1059,9 @@ class GpgServer:
+@@ -985,6 +1059,9 @@ async def command_PKSIGN(self, untrusted_args: Optional[bytes]) -> None:
              if self.cache_nonce_regex.match(untrusted_args[3:]) is None:
                  raise Filtered
          args = untrusted_args
@@ -233,7 +232,7 @@ index 034c85e..accccf5 100755
  
          self.request_timer('PKSIGN')
  
-@@ -1062,6 +1139,7 @@ class GpgServer:
+@@ -1062,6 +1139,7 @@ async def send_agent_command(self, command: bytes, args: Optional[bytes],
                  cmd_with_args = command + b' ' + args + b'\n'
              else:
                  cmd_with_args = command + b'\n'
@@ -241,7 +240,7 @@ index 034c85e..accccf5 100755
              self.agent_write(cmd_with_args, writer)
              while True:
                  more_expected = await self.handle_agent_response(expected_inquires, reader)
-@@ -1121,6 +1199,7 @@ class GpgServer:
+@@ -1121,6 +1199,7 @@ async def handle_agent_response(self,
              return True
          if untrusted_res in (b'OK', b'ERR'):
              # passthrough to the client and signal command complete
@@ -251,10 +250,10 @@ index 034c85e..accccf5 100755
          if untrusted_res == b'INQUIRE':
 diff --git a/splitgpg2/test_key_usage.py b/splitgpg2/test_key_usage.py
 new file mode 100644
-index 0000000..ac18c5f
+index 0000000..936534c
 --- /dev/null
 +++ b/splitgpg2/test_key_usage.py
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,310 @@
 +#!/usr/bin/python3
 +#
 +# Tests for OpenPGP key usage enforcement in split-gpg2.
@@ -465,17 +464,22 @@ index 0000000..ac18c5f
 +                    grips[cur_cap] = parts[9]
 +            pub = subprocess.check_output(
 +                ['gpg', '--batch', '--export', fpr], env=s_env)
-+            subprocess.run(['gpg', '--batch', '--import'], input=pub,
-+                           env=c_env, check=True, capture_output=True)
++            subprocess.run(['gpg', '--batch', '--no-autostart', '--import'],
++                           input=pub, env=c_env, check=True,
++                           capture_output=True)
 +            ct = subprocess.check_output(
-+                ['gpg', '--batch', '--trust-model', 'always',
-+                 '--throw-keyids', '--encrypt', '-r', fpr],
++                ['gpg', '--batch', '--no-autostart', '--trust-model',
++                 'always', '--throw-keyids', '--encrypt', '-r', fpr],
 +                input=b'anonymous recipient test\n', env=c_env)
++            subprocess.run(['gpgconf', '--homedir', cli_home, '--kill', 'all'],
++                           check=False)
 +            sock_path = subprocess.check_output(
 +                ['gpgconf', '--list-dirs', 'agent-socket'],
 +                env=c_env).decode().strip()
++            os.makedirs(os.path.dirname(sock_path), mode=0o700, exist_ok=True)
 +
 +            prompts: List[str] = []
++            conn_tasks: List[asyncio.Task[None]] = []
 +            cfg = configparser.ConfigParser()
 +            cfg.read_string(
 +                f'[DEFAULT]\ngnupghome = {srv_home}\n'
@@ -491,7 +495,7 @@ index 0000000..ac18c5f
 +                        writer: asyncio.StreamWriter) -> None:
 +                srv = RecordingServer(reader, writer, 'testvm')
 +                srv.load_config(cfg['DEFAULT'])
-+                asyncio.ensure_future(srv.run())
++                conn_tasks.append(asyncio.ensure_future(srv.run()))
 +
 +            if os.path.exists(sock_path):
 +                os.unlink(sock_path)
@@ -529,18 +533,19 @@ index 0000000..ac18c5f
 +                self.loop.run_until_complete(check_raw_assuan())
 +                self.assertEqual(prompts, [])
 +
-+                async def decrypt() -> Tuple[int, bytes]:
++                async def decrypt() -> Tuple[int, bytes, bytes]:
 +                    proc = await asyncio.create_subprocess_exec(
-+                        'gpg', '--batch', '--no-tty', '--decrypt',
++                        'gpg', '--batch', '--no-tty', '--no-autostart',
++                        '--try-secret-key', fpr, '--decrypt',
 +                        env=c_env, stdin=asyncio.subprocess.PIPE,
 +                        stdout=asyncio.subprocess.PIPE,
 +                        stderr=asyncio.subprocess.PIPE)
-+                    out_b, _ = await proc.communicate(ct)
++                    out_b, err_b = await proc.communicate(ct)
 +                    assert proc.returncode is not None
-+                    return proc.returncode, out_b
++                    return proc.returncode, out_b, err_b
 +
-+                rc, dec_out = self.loop.run_until_complete(decrypt())
-+                self.assertEqual(rc, 0)
++                rc, dec_out, dec_err = self.loop.run_until_complete(decrypt())
++                self.assertEqual(rc, 0, dec_err.decode('utf-8', 'replace'))
 +                self.assertEqual(dec_out, b'anonymous recipient test\n')
 +                self.assertEqual(prompts, ['PKDECRYPT'])
 +            finally:
@@ -548,9 +553,14 @@ index 0000000..ac18c5f
 +                with contextlib.suppress(asyncio.TimeoutError):
 +                    self.loop.run_until_complete(
 +                        asyncio.wait_for(unix_srv.wait_closed(), 10))
-+                for home in (srv_home, srv_home + '/qubes-auto-keyring'):
++                if conn_tasks:
++                    with contextlib.suppress(asyncio.TimeoutError):
++                        self.loop.run_until_complete(
++                            asyncio.wait_for(
++                                asyncio.gather(*conn_tasks,
++                                               return_exceptions=True),
++                                5))
++                for home in (cli_home, srv_home,
++                             srv_home + '/qubes-auto-keyring'):
 +                    subprocess.run(['gpgconf', '--homedir', home,
 +                                    '--kill', 'all'], check=False)
--- 
-2.43.0
-
