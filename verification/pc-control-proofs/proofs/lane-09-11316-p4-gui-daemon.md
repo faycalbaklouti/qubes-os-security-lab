@@ -86,29 +86,29 @@ In `qubes-gui-daemon/gui-daemon/xside.c:473-583`, the `_NET_WORKAREA` reader is 
 
 ```text
 === Lane 09 (PRE-FIX): qubes-gui-daemon & dom0 WM PC/RIP Control Suite ===
-[T1-#11316-QSB128-border] exit=0 sig=0 pc=0x5e9e2f4d26a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
-[T2-P4-01-ICCCM-frame-ovr] exit=0 sig=0 pc=0x5e9e2f4d26a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
-[T3a-QSB127-clipboard-state] exit=0 sig=0 pc=0x5e9e2f4d26a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
-[T3b-QSB127-clipboard-malformed-len] exit=1 sig=0 pc=0x5e9e2f4d26a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
-[T4-H03-02-03-extents-mapnotify-hints] exit=0 sig=0 pc=0x5e9e2f4d26a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
-[T5-P4-02-NET_WORKAREA-short] exit=1 sig=0 pc=0x5e9e2f4d26a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
-[T6-S4-qubes_drv-xfwm4-i3-guid] exit=0 sig=0 pc=0x5e9e2f4d26a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T1-#11316-QSB128-border] exit=0 sig=0 pc=0x5cafc8d556a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T2-P4-01-ICCCM-frame-ovr] exit=0 sig=0 pc=0x5cafc8d556a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T3a-QSB127-clipboard-state] exit=0 sig=0 pc=0x5cafc8d556a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T3b-QSB127-clipboard-malformed-len] exit=1 sig=0 pc=0x5cafc8d556a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T4-H03-02-03-extents-mapnotify-hints] exit=0 sig=0 pc=0x5cafc8d556a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T5-P4-02-NET_WORKAREA-short] exit=1 sig=0 pc=0x5cafc8d556a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T6-S4-qubes_drv-xfwm4-i3-guid] exit=0 sig=0 pc=0x5cafc8d556a0 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
   [Obs T1 #11316] border_px_1x1_interior=0/1264 border_px_screen_win=0/1264
   [Obs T2 P4-01 ] withdrawn_on_unmap=0 framed_ovr_bad=1 client_pos=(-4,7)
   [Obs T3 QSB127] stale_wipe=1 sticky_req=1 leaked_bytes=1024 malformed_exit=1
-  [Obs T4 H03   ] popup_pos=(-2,0) mapnotify_transient_for=0x00005e9e hints_clamped=1
+  [Obs T4 H03   ] popup_pos=(-2,0) mapnotify_transient_for=0x00005caf hints_clamped=1
   [Obs T5 P4-02 ] child_exit=1 survived_short_list=0 workarea=(0,0,0,0)
   [Obs T6 S4-WM ] grant_fifo_oversized=1 short_read_ok=0 xfwm4_color=0xffffffff vmname_failclosed=0 i3_label=0 shm_sz=18446744073709551552 screensavers=1
 [PRE-FIX SUMMARY] ALL_PC_CONTROLLED=0 ALL_CANARY_HITS=0 security_invariant_failures=6/6
 
 === Lane 09 (POST-FIX): qubes-gui-daemon & dom0 WM PC/RIP Control Suite ===
-[T1-#11316-QSB128-border] exit=0 sig=0 pc=0x5dbe5dc54700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
-[T2-P4-01-ICCCM-frame-ovr] exit=0 sig=0 pc=0x5dbe5dc54700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
-[T3a-QSB127-clipboard-state] exit=0 sig=0 pc=0x5dbe5dc54700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
-[T3b-QSB127-clipboard-malformed-len] exit=1 sig=0 pc=0x5dbe5dc54700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
-[T4-H03-02-03-extents-mapnotify-hints] exit=0 sig=0 pc=0x5dbe5dc54700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
-[T5-P4-02-NET_WORKAREA-short] exit=0 sig=0 pc=0x5dbe5dc54700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
-[T6-S4-qubes_drv-xfwm4-i3-guid] exit=0 sig=0 pc=0x5dbe5dc54700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T1-#11316-QSB128-border] exit=0 sig=0 pc=0x5c0d85aff700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T2-P4-01-ICCCM-frame-ovr] exit=0 sig=0 pc=0x5c0d85aff700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T3a-QSB127-clipboard-state] exit=0 sig=0 pc=0x5c0d85aff700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T3b-QSB127-clipboard-malformed-len] exit=1 sig=0 pc=0x5c0d85aff700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T4-H03-02-03-extents-mapnotify-hints] exit=0 sig=0 pc=0x5c0d85aff700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T5-P4-02-NET_WORKAREA-short] exit=0 sig=0 pc=0x5c0d85aff700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
+[T6-S4-qubes_drv-xfwm4-i3-guid] exit=0 sig=0 pc=0x5c0d85aff700 addr=0x0 pc_in_rx_text=1 ind_br_fault=0 canary_hits=0 msg_valid=1 pc_unknown=0 PC_CONTROLLED=0
   [Obs T1 #11316] border_px_1x1_interior=1264/1264 border_px_screen_win=1264/1264
   [Obs T2 P4-01 ] withdrawn_on_unmap=1 framed_ovr_bad=0 client_pos=(-4,-24)
   [Obs T3 QSB127] stale_wipe=0 sticky_req=0 leaked_bytes=0 malformed_exit=1

@@ -1,0 +1,293 @@
+{
+  "lane": "lane-21-chain-grant-p2m-dma-cross-qube",
+  "lane_id": "lane-21",
+  "timestamp_utc": "2026-12-10T02:20:00Z",
+  "chains_covered": [
+    "C3-A",
+    "C3-B",
+    "C3-C"
+  ],
+  "traces_referenced": [
+    "Trace 46 (traces/46-pc-register-control-absence-and-boundary-proofs.txt)",
+    "Trace 47 (traces/47-multi-step-cross-boundary-pc-chain-proofs.txt)"
+  ],
+  "finding_id": "Chain C3-A (3-Step #11327-01 / XSA-543 / CVE-2026-142564 / QSB-126 grantor page-reuse chain) + Chain C3-B (2-Step 40-MEDIUM-OPTIN PV-F2 Windows xenbus Attempt == 101 false STATUS_SUCCESS + Windows page-reuse chain & PV-F6 handle-0 rollback) + Chain C3-C (3-Primitive #11327-09 + #11327-02 + 22-MEDIUM H10-02 composite attempt)",
+  "title": "Multi-Step Grant-Table & P2M Page-Reuse Cross-Qube Program Counter (PC / RIP) Chain Verification Proof",
+  "evidence_tier": "standalone C multi-step state-machine models (common/pc_guard.h) + GCC/Clang ASan/UBSan/LSan pre/post probes + static ELF CFG & disassembly verification (common/elf_cfg_check.py, objdump -d on xen-syms) + TCB/PV-driver source & verified-patch audit; no new live Qubes hypervisor exploit or live Windows HVM test executed",
+  "advisories": [
+    "/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md",
+    "/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/00f-HIGH-xen-ring-minus-1-guest-host-panics.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/22-MEDIUM-xen-419-guest-physmap-add-page-m2p-race.md",
+    "/srv/qubes-lab/tracker/advisories/02-outside-threat-model-worth-fixing/40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md"
+  ],
+  "verified_patches": [
+    {
+      "id": "11327-01",
+      "upstream_status": "Matches upstream XSA-543 (CVE-2026-142564) / QSB-126 in qubes-vmm-xen 4.19.6-7 (0510-xsa543.patch)",
+      "path": "/srv/qubes-lab/tracker/patches/verified/xen-qemu/11327-01-xen-419-hvm-grant-replace-p2m-type.patch",
+      "sha256": "da0ca0d172b9b6d06276db5d21aa040e63df63bff7db74f9c3f3ad16b15a9d25"
+    },
+    {
+      "id": "11327-02",
+      "path": "/srv/qubes-lab/tracker/patches/verified/xen-qemu/11327-02-xen-419-vcpu-time-area-uaf.patch",
+      "sha256": "26dc6143cbea976bf03e9020974ad64f3a0e4ab2a12658edb71ed7e6d86e58cc"
+    },
+    {
+      "id": "11327-09",
+      "path": "/srv/qubes-lab/tracker/patches/verified/xen-qemu/11327-09-xen-419-gnttab-ro-and-ioreq-write-guard.patch",
+      "sha256": "9e53b084e9e7420022d9cef2d6fa6719e55c52a8c7420a0e24e64e40a5cbaf06"
+    },
+    {
+      "id": "h10-02",
+      "path": "/srv/qubes-lab/tracker/patches/verified/xen-qemu/h10-02-xen-419-physmap-m2p-race.patch",
+      "sha256": "4c7ab8d3d31a621fd63561ba329f6132fee8e1a00b0f600971dafaa2f368f0ae"
+    },
+    {
+      "id": "pvdrivers-xenbus",
+      "upstream_status": "Backports upstream xenbus b1ca5cabe0a7 + PV-F6 handle-0 rollback; qubes-vmm-xen-windows-pvdrivers xenvbd db1af4de also requires upstream 4c4192bc and 21196dd5 to quarantine failed-revoke SRB/ring pages",
+      "path": "/srv/qubes-lab/tracker/patches/verified/saturation/s7-windows-tools-pvdrivers/pvdrivers-xenbus.patch",
+      "sha256": "e3bd72d2127239dfdd1f374d2c53f846e4339add365f75f231d90c4524064b90"
+    }
+  ],
+  "cross_boundary_surface": "HVM/PVH grantee -> grantor domain physical frame via mismatched replace_grant_p2m_mapping (C3-A); untrusted Linux qvm-block / NetVM backend -> opt-in Windows HVM frontend physical RAM pool via xenbus Attempt == 101 false grant-revoke STATUS_SUCCESS (C3-B); guest grant copy / PV gnttab_transfer physmap M2P / cross-vCPU vcpu_time_info -> Xen 4.19 Ring -1 & PV dom0 (C3-C)",
+  "pc_control_class": "Chain C3-A (#11327-01 / XSA-543 / QSB-126): Class D pre-fix (modeled 3-step grantor callback overwrite chain_xsa543_grantor_pc = 1; 0 indirect branches inside replace_grant_p2m_mapping; !SEPARATE_XENHEAP hypervisor heap reuse not tested) -> closed post-fix (GNTST_general_error = -1, chain_xsa543_grantor_pc = 0). Chain C3-B (40-MEDIUM-OPTIN PV-F2 Windows xenbus Attempt == 101): newly surfaced multi-step Class D pre-fix (0 indirect calls in 1-step GnttabRevokeForeignAccess, step1_gnttab_pc = 0, whereas 2-step cross-VM page reuse yields chain_pvf2_windows_pc = 1, matching QSB-078/XSA-396 & QSB-082/XSA-403/405 class; opt-in QWT, no live Windows VM run) -> closed post-fix (STATUS_UNSUCCESSFUL 0xC0000001 + page quarantine as in xenvbd 4c4192bc/21196dd5, chain_pvf2_windows_pc = 0, handle0_leaked = 0). Chain C3-C (#11327-09 + #11327-02 + 22-MEDIUM H10-02): Class A1 / Class C (0 indirect branches across 13 xen-syms functions, PVH -ENOSYS = -38 on GNTTABOP_transfer, self-domain get_paged_frame scope, 32-byte numeric vcpu_time_info, chain_c3c_combined_pc = 0 pre-fix and post-fix).",
+  "verdict": "C3A_XSA543_AND_C3B_PVF2_MULTISTEP_CLASS_D_CLOSED_POST_FIX__C3C_COMPOSITE_PC_CONTROLLED_0",
+  "chain_xsa543_grantor_pc_pre_fix_modeled": 1,
+  "chain_xsa543_grantor_pc_post_fix": 0,
+  "step1_pvf2_gnttab_pc_pre_fix": 0,
+  "chain_pvf2_windows_pc_pre_fix_modeled": 1,
+  "chain_pvf2_windows_pc_post_fix": 0,
+  "chain_c3c_combined_pc_pre_fix": 0,
+  "chain_c3c_combined_pc_post_fix": 0,
+  "ring_minus_1_xen_hypervisor_rip_status_pre_fix": "not_demonstrated (0 indirect branches across 13 audited grant/P2M/physmap/time functions in xen-syms; !SEPARATE_XENHEAP shared-heap page reuse by Xen itself on #11327-01 was not tested)",
+  "ring_minus_1_xen_hypervisor_rip_controlled_post_fix": 0,
+  "pc_in_rx_text_pre_fix": 1,
+  "pc_in_rx_text_post_fix": 1,
+  "pc_unknown_runs_count": 0,
+  "pc_controlled_pre_fix": 1,
+  "pc_controlled_post_fix": 0,
+  "canary_hits_pre_fix": 2,
+  "canary_hits_post_fix": 0,
+  "subtests_total": 3,
+  "subtests_reproduced_pre_fix": 3,
+  "subtests_clean_post_fix": 3,
+  "compilers_verified": [
+    "gcc-13.3.0",
+    "clang-18.1.3"
+  ],
+  "clean_clone_standalone_unshare_tmpfs_verified": true,
+  "negative_require_lab_unshare_tmpfs_failed_closed": true,
+  "require_lab_mode_verified": true,
+  "post_fix_asan_ubsan_lsan_errors": 0,
+  "non_weaponized": true,
+  "static_elf_cfg_proof": {
+    "standalone_harness_object": {
+      "zero_indirect_boundary_functions_verified": 14,
+      "positive_control_victim_dispatchers_verified": 2
+    },
+    "xen_syms": {
+      "binary": "/srv/qubes-lab/runs/wave4-xen-qemu/wt-xen-4.19/xen/xen-syms",
+      "sha256": "4c07ce2efc6576a848bce19355c5a34989bb45b2488f63cf21c078f4e92b98cd",
+      "zero_indirect_call_functions_verified": 13,
+      "total_instructions_audited": 4457,
+      "functions": {
+        "get_paged_frame": {
+          "addr": "0xffff82d04021f300",
+          "insns": 50,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "unmap_common.constprop.0": {
+          "addr": "0xffff82d0402202c0",
+          "insns": 380,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "gnttab_transfer": {
+          "addr": "0xffff82d040221e80",
+          "insns": 689,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "map_grant_ref": {
+          "addr": "0xffff82d040222a80",
+          "insns": 990,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "gnttab_copy": {
+          "addr": "0xffff82d040224a80",
+          "insns": 381,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "do_grant_table_op": {
+          "addr": "0xffff82d040225130",
+          "insns": 1376,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "create_grant_p2m_mapping": {
+          "addr": "0xffff82d0402b1890",
+          "insns": 26,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "replace_grant_p2m_mapping": {
+          "addr": "0xffff82d0402b18f0",
+          "insns": 72,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "hvm_grant_table_op": {
+          "addr": "0xffff82d0402bb570",
+          "insns": 19,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "guest_physmap_add_page": {
+          "addr": "0xffff82d0402e4c40",
+          "insns": 84,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "do_vcpu_op": {
+          "addr": "0xffff82d0402fd870",
+          "insns": 192,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "update_secondary_system_time": {
+          "addr": "0xffff82d040322d60",
+          "insns": 145,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        },
+        "force_update_vcpu_system_time": {
+          "addr": "0xffff82d040323b10",
+          "insns": 3,
+          "dyn_indirect_calls": 0,
+          "dyn_indirect_jmps": 0
+        }
+      }
+    }
+  },
+  "chains": [
+    {
+      "chain_id": "C3-A",
+      "steps": 3,
+      "advisory": "00c / #11327-01 / XSA-543 (CVE-2026-142564) / QSB-126",
+      "classification_pre_fix": "Class D (modeled cross-domain stale writable grant P2M retention + grantor page reuse)",
+      "pre_fix": {
+        "reproduced": 1,
+        "mismatch_unmap_rc": 0,
+        "stale_ept_iommu_rw": 1,
+        "step1_2_ring_minus1_pc": 0,
+        "asan_use_after_poison": 1,
+        "msg_valid": 1,
+        "pc_unknown": 0,
+        "canary_hits": 1,
+        "chain_xsa543_grantor_pc": 1,
+        "pc_controlled": 1
+      },
+      "post_fix": {
+        "exit": 0,
+        "mismatch_unmap_rc": -1,
+        "stale_ept_iommu_rw": 0,
+        "asan_ubsan_errors": 0,
+        "msg_valid": 1,
+        "pc_unknown": 0,
+        "canary_hits": 0,
+        "chain_xsa543_grantor_pc": 0,
+        "pc_controlled": 0
+      }
+    },
+    {
+      "chain_id": "C3-B",
+      "steps": 2,
+      "advisory": "40-MEDIUM-OPTIN (PV-F2 xenbus Attempt == 101 false STATUS_SUCCESS + Windows page reuse; PV-F6 handle-0 rollback; xenvbd 4c4192bc/21196dd5 quarantine requirement)",
+      "classification_pre_fix": "Class D (newly surfaced 2-step cross-VM retained-grant page-reuse chain for opt-in QWT users; QSB-078/XSA-396 & QSB-082/XSA-403/405 class)",
+      "pre_fix": {
+        "reproduced": 1,
+        "pinned_status": "0x00000000",
+        "attempts": 101,
+        "quarantined": 0,
+        "reallocated_cb_pfn": "0x3100",
+        "spin100_status": "0xC0000001",
+        "handle0_leaked": 1,
+        "step1_gnttab_pc": 0,
+        "asan_heap_uaf": 1,
+        "msg_valid": 1,
+        "pc_unknown": 0,
+        "canary_hits": 1,
+        "chain_pvf2_windows_pc": 1,
+        "pc_controlled": 1
+      },
+      "post_fix": {
+        "exit": 0,
+        "pinned_status": "0xC0000001",
+        "attempts": 100,
+        "quarantined": 1,
+        "reallocated_cb_pfn": "0x3101",
+        "spin100_status": "0x00000000",
+        "handle0_leaked": 0,
+        "step1_gnttab_pc": 0,
+        "asan_ubsan_errors": 0,
+        "msg_valid": 1,
+        "pc_unknown": 0,
+        "canary_hits": 0,
+        "chain_pvf2_windows_pc": 0,
+        "pc_controlled": 0
+      }
+    },
+    {
+      "chain_id": "C3-C",
+      "steps": 3,
+      "advisory": "00f (#11327-09) + 00c (#11327-02) + 22-MEDIUM (H10-02)",
+      "classification_pre_fix": "Class A1 / Class C (0 indirect branches, PVH -ENOSYS on GNTTABOP_transfer, self-domain get_paged_frame scope, 32-byte numeric vcpu_time_info)",
+      "pre_fix": {
+        "reproduced": 1,
+        "ro_write_rc": 0,
+        "ioreq_write_rc": 0,
+        "foreign_write_rc": -9,
+        "mmio_trap_sig": "SIGILL (4)",
+        "pvh_transfer_rc": -38,
+        "pv_m2p_corrupted": 1,
+        "remote_vcpu_time_ver": 5,
+        "asan_vcpu_time_heap_uaf": 1,
+        "msg_valid": 1,
+        "pc_unknown": 0,
+        "canary_hits": 0,
+        "chain_c3c_combined_pc": 0,
+        "pc_controlled": 0
+      },
+      "post_fix": {
+        "exit": 0,
+        "ro_write_rc": -9,
+        "ioreq_write_rc": -9,
+        "foreign_write_rc": -9,
+        "mmio_eperm_rc": -9,
+        "pvh_transfer_rc": -38,
+        "physmap_stale_rc": -22,
+        "dom0_m2p": "0x5",
+        "remote_vcpu_time_ver": 0,
+        "asan_ubsan_errors": 0,
+        "msg_valid": 1,
+        "pc_unknown": 0,
+        "canary_hits": 0,
+        "chain_c3c_combined_pc": 0,
+        "pc_controlled": 0
+      }
+    }
+  ],
+  "artifacts": {
+    "c_test_suite": {
+      "path": "reproducers/pc-control-proofs/lane-21-chain-grant-p2m-dma-cross-qube/tests/test_chain_grant_p2m_pvf2.c",
+      "sha256": "0460a72d01feeec8585641129da33f0894a88547a64e9a153f890774e40e6527"
+    },
+    "python_runner": {
+      "path": "reproducers/pc-control-proofs/lane-21-chain-grant-p2m-dma-cross-qube/tests/run_test.py",
+      "sha256": "40917f4b0f2e9dc3269440c915091dc0155b4925d6b5712cffd095ff6c137267"
+    }
+  }
+}

@@ -15,7 +15,12 @@ Executes:
      covering the analyzed findings across all 16 active linked qubes-issues
      (#11315-#11322, #11324-#11331; closed #11323 documented) and all 73
      advisories in folders 01, 02, and 03.
-  3. All 5 obscure-mechanism deep-proof suites (lane-17-obscure-*) covering all
+  3. All 9 multi-step & cross-component chain suites (lane-19..lane-27),
+     testing 2- to 8-hop combinations across stubdomains, Xen P2M/grants,
+     Linux 6.18 kmalloc-1k SLUB reclaim & refcount_t saturation, ASLR leaks,
+     QWT OpenURL->Pipe SYSTEM, Wyng/restore/Pillow barriers, Whonix, and
+     build-host git pipelines.
+  4. All 5 obscure-mechanism deep-proof suites (lane-17-obscure-*) covering all
      12 obscure indirect PC-control mechanisms (M1-M12: saved-RBP two-frame
      stack pivot, format-string %n, GOT/.fini_array RELRO, glibc hooks/tcache
      safe-linking/_IO_vtable_check, Linux SLUB +512 freeptr & non-kernel-.text
@@ -71,7 +76,7 @@ def run_selftest(scratch: Path) -> None:
             )
             if "SELFTEST_PASS" not in res.stdout:
                 raise RuntimeError(f"pc_guard selftest failed under {cc} ({tag}):\n{res.stdout}")
-            print(f"[CALIBRATION PASS] {cc} ({tag}) selftest_pc_guard.c (11/11 positive+negative+UNKNOWN RIP cases)")
+            print(f"[CALIBRATION PASS] {cc} ({tag}) selftest_pc_guard.c (11/11 positive+negative+UNKNOWN RIP cases)", flush=True)
 
 
 def main() -> int:
@@ -96,11 +101,11 @@ def main() -> int:
     failures = 0
 
     try:
-        print("========================================================================================")
-        print("Qubes OS 4.3.2 Cross-Boundary & Obscure-Mechanism PC / RIP / EIP Proof Suite (22 Lanes)")
-        print("========================================================================================")
+        print("========================================================================================", flush=True)
+        print("Qubes OS 4.3.2 Cross-Boundary & Obscure-Mechanism PC / RIP / EIP Proof Suite (31 Lanes)", flush=True)
+        print("========================================================================================", flush=True)
         run_selftest(scratch)
-        print("----------------------------------------------------------------------------------------")
+        print("----------------------------------------------------------------------------------------", flush=True)
 
         env = dict(
             os.environ,
@@ -143,7 +148,7 @@ def main() -> int:
         shutil.rmtree(scratch, ignore_errors=True)
 
     total_dt = time.monotonic() - t0
-    print("----------------------------------------------------------------------------------------")
+    print("----------------------------------------------------------------------------------------", flush=True)
     print(f"Completed {len(lanes)} lanes in {total_dt:.2f}s: passed={len(lanes) - failures}, failed={failures}")
     if args.json_out:
         Path(args.json_out).write_text(json.dumps({
