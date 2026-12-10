@@ -1,0 +1,363 @@
+{
+  "track": "track-05",
+  "title": "Qrexec Daemon/Agent/Policy Engine, QubesDB v4.3.4, Filecopy/Archive Unpacker, and qmemman/imgconverter Cross-Boundary Inventory",
+  "generated_at": "2026-12-10",
+  "qubes_release": "R4.3 (4.3.2)",
+  "repository_heads": {
+    "qubes-core-qrexec": "af105736920a03d5ad1baa4c0406c67578404d20",
+    "qubes-core-qubesdb": "ec6e82998c4a86d99ad7bd0ba1173a75c0029ba9",
+    "qubes-linux-utils": "caf6beb0f4a54d613d93d2c2e90b0af4d22ecfb3",
+    "qubes-core-agent-linux": "573c5c057134b6966c2d507e671d7f55dfbd5e1b",
+    "qubes-core-admin (qmemman)": "cbc49fc8033b"
+  },
+  "accounted_upstream_prs_and_verified_patches": [
+    "QubesOS/qubes-core-qrexec#256 (daemon: fix policy_pending bounds and signal cleanup)",
+    "QubesOS/qubes-core-qrexec#257 (qrexec-client-vm: retry with default buffers if allocation fails)",
+    "QubesOS/qubes-core-qrexec#259 (agent: do not wake up every second when idle)",
+    "userspace-c/11331a-qubes-core-qrexec-daemon-safety-main.patch",
+    "core-python/h02-qubes-core-qrexec-policy-main.patch",
+    "saturation/s6-ipc-unpacker-usb-auth/qubes-core-qrexec-main.patch",
+    "post-saturation/p5-ipc-userspace/qubes-core-qrexec-main.patch",
+    "qubes-core-qubesdb v4.3.4 (PR #84 dom0 vchan reconnect, PR #86 #11322 zero-init struct qdb_hdr)",
+    "saturation/s6-ipc-unpacker-usb-auth/qubes-core-qubesdb-main.patch",
+    "post-saturation/pass2-unified/qubes-core-qubesdb-pass2-main.patch",
+    "QubesOS/qubes-linux-utils#155 (meminfo-writer swapinfo dedup) & #156 (qrexec-lib slicing-by-4 CRC32 & 64 KiB copy_file)",
+    "frontiers/qubes-linux-utils-imgconverter-main.patch",
+    "saturation/s6-ipc-unpacker-usb-auth/qubes-linux-utils-main.patch",
+    "post-saturation/p5-ipc-userspace/qubes-linux-utils-main.patch",
+    "QubesOS/qubes-core-agent-linux#703..#709",
+    "saturation/s6-ipc-unpacker-usb-auth/qubes-core-agent-linux-main.patch",
+    "post-saturation/pass2-unified/qubes-core-agent-linux-main.patch",
+    "post-saturation/pass2-unified/qubes-core-admin-main.patch (qmemman 16-digit ASCII bound)"
+  ],
+  "new_track05_patches": [
+    "patches/qubes-core-qrexec-track05.patch",
+    "patches/qubes-core-qubesdb-track05.patch",
+    "patches/qubes-linux-utils-track05.patch"
+  ],
+  "evidence_scope": "Source-bound compile, sanitizer (-Wall -Wextra -Werror -fsanitize=address,undefined under gcc and clang), and pytest verification on the AWS build host using real compiled binaries, libvchan-socket, a 4096-byte Xen control-ring LD_PRELOAD shim, and libvchan-xen link verification. Shared live dom0 was not touched.",
+  "entry_points": [
+    {
+      "id": "EP-QREXEC-DAEMON-HELLO",
+      "repo": "qubes-core-qrexec",
+      "file": "daemon/qrexec-daemon.c",
+      "functions": [
+        "handle_agent_hello",
+        "init",
+        "handle_agent_restart"
+      ],
+      "lines": "235-284, 393-457, 1594-1664",
+      "boundary": "VM A (qrexec-agent on ctrl_vchan port 512) -> dom0 (qrexec-daemon)",
+      "peer_controlled_input": "MSG_HELLO header (type, len) and peer_info.version",
+      "invariants": [
+        "Requires hdr.type == MSG_HELLO and hdr.len == sizeof(struct peer_info)",
+        "Negotiates min(remote, local) protocol version and rejects < QREXEC_PROTOCOL_V2",
+        " incompatible_protocol_error_message uses dom0-configured remote_domain_name and integer %d",
+        "On agent disconnect, unlinks sockets, terminates local clients (killing waiting DispVMs), resets policy_pending, and reconnects"
+      ],
+      "status": "verified_safe",
+      "proof": [
+        "socket/daemon.py",
+        "code-read"
+      ]
+    },
+    {
+      "id": "EP-QREXEC-DAEMON-TRIGGER",
+      "repo": "qubes-core-qrexec",
+      "file": "daemon/qrexec-daemon.c",
+      "functions": [
+        "sanitize_message_from_agent",
+        "validate_request_id",
+        "validate_service_name",
+        "sanitize_name",
+        "handle_message_from_agent",
+        "handle_execute_service",
+        "handle_execute_service_child"
+      ],
+      "lines": "861-879, 1182-1314, 1338-1589",
+      "boundary": "VM A (qrexec-agent) -> dom0 (qrexec-daemon -> qrexec-policy-daemon) -> Target VM B (qrexec-daemon)",
+      "peer_controlled_input": "MSG_TRIGGER_SERVICE / MSG_TRIGGER_SERVICE3 / MSG_TRIGGER_SERVICE4 (source_domain, target_domain, request_id, service_name up to 65000 bytes)",
+      "invariants": [
+        "Enforces protocol_version gating and MAX_SERVICE_NAME_LEN (65000) without unsigned underflow",
+        "Rejects embedded NULs, non-NUL bytes after NUL in request_id, leading '+', and empty service_name",
+        "Sanitizes service_name to [A-Za-z0-9_.-+] and source/target domains to [A-Za-z0-9_.-@:]",
+        "Caps concurrent pending policy children at MAX_CLIENTS (256) and refuses slot 257 with MSG_SERVICE_REFUSED",
+        "Refuses fallback from policy.sock to qrexec-policy-exec when non-self requested_source is set (s6)",
+        "NEW FIX (qubes-core-qrexec-track05.patch 1/2): streams MSG_TRIGGER_SERVICE3/4 payloads > 4096B with read_vchan_all() instead of single-ring libvchan_recv()"
+      ],
+      "status": "fixed_in_track05",
+      "threat_model_tier": "outside-qsb-availability-and-functionality (cross-VM/dom0 daemon crash on >4096B service argument over 4096B Xen ctrl_vchan ring)",
+      "proof": [
+        "test_track05_boundaries.py::test_01_qrexec_ctrl_vchan_4096_ring_prefix_fail_postfix_pass",
+        "socket/daemon.py"
+      ]
+    },
+    {
+      "id": "EP-QREXEC-DAEMON-CLIENT-CONNECT",
+      "repo": "qubes-core-qrexec",
+      "file": "daemon/qrexec-daemon.c",
+      "functions": [
+        "handle_cmdline_message_from_client",
+        "handle_cmdline_body_from_client",
+        "allocate_vchan_port",
+        "release_vchan_port",
+        "handle_connection_terminated",
+        "reap_children"
+      ],
+      "lines": "479-715, 813-859, 1317-1336",
+      "boundary": "Source VM policy child / qrexec-client in dom0 -> Target VM qrexec-daemon -> Target VM qrexec-agent; VM agent MSG_CONNECTION_TERMINATED -> dom0 qrexec-daemon",
+      "peer_controlled_input": "Forwarded QUBESRPC command line up to MAX_QREXEC_CMD_LEN (65535), MSG_SERVICE_CONNECT ident, MSG_CONNECTION_TERMINATED (connect_domain, connect_port)",
+      "invariants": [
+        "Validates MSG_SERVICE_CONNECT ident buffer and logs buf instead of OOB policy_pending[256] (PR #256 / 11331a)",
+        "reap_children() fails closed on signal-killed policy children and decrements policy_pending_max to -1 (PR #256 / 11331a)",
+        "Parity port allocation (odd/even by domid comparison) prevents port collision between VM pairs; release_vchan_port verifies expected_remote_id and bounds port in [513, 768]",
+        "NEW FIX (qubes-core-qrexec-track05.patch 1/2): streams MSG_EXEC_CMDLINE / MSG_JUST_EXEC payloads > 4096B to the target qrexec-agent via write_vchan_all(), so long dom0-initiated command lines no longer make the target qube's qrexec-daemon exit (functional fix; a qube-initiated call stays <= ~4055B unless policy sets a >45-char user= or a RemoteVM transport rewrites the service, untested)"
+      ],
+      "status": "fixed_in_track05",
+      "threat_model_tier": "functional-bug-no-security-impact-demonstrated (>4096B exec command line from dom0, e.g. qvm-run, makes the target qube's qrexec-daemon exit; qube-initiated cross-VM reach not shown)",
+      "proof": [
+        "test_track05_boundaries.py::test_01_qrexec_ctrl_vchan_4096_ring_prefix_fail_postfix_pass",
+        "socket/daemon.py"
+      ]
+    },
+    {
+      "id": "EP-QREXEC-DISPVM-SPAWN",
+      "repo": "qubes-core-qrexec",
+      "file": "daemon/qrexec-daemon-common.c",
+      "functions": [
+        "qrexec_execute_vm",
+        "run_qrexec_to_dom0",
+        "handshake_and_go"
+      ],
+      "lines": "109-228, 499-591",
+      "boundary": "VM A -> dom0 qrexec-daemon child -> qubesd (admin.vm.CreateDisposable / Start / Kill) -> DispVM / Target VM",
+      "peer_controlled_input": "Disposables triggered via @dispvm / @dispvm:<tpl>, data vchan MSG_HELLO handshake",
+      "invariants": [
+        "Uses target_uuid (@dispvm:uuid:<uuid> and uuid:<disp_uuid>) to prevent concurrent VM rename TOCTOU",
+        "Validates qubesd response length, NUL-absence, and uuid: prefix; kills created DispVM if Start or port negotiation fails (s6)",
+        "Guards NULL cmd in handshake_and_go() on failed dom0 command parse (11331a)"
+      ],
+      "status": "verified_safe",
+      "proof": [
+        "socket/daemon.py",
+        "code-read"
+      ]
+    },
+    {
+      "id": "EP-QREXEC-AGENT-AND-FORKSERVER",
+      "repo": "qubes-core-qrexec",
+      "file": "agent/qrexec-agent.c, agent/qrexec-agent-data.c, agent/qrexec-client-vm.c, agent/qrexec-fork-server.c, libqrexec/exec.c, libqrexec/remote.c, libqrexec/process_io.c, libqrexec/toml.c",
+      "functions": [
+        "handle_server_exec_request_init",
+        "handle_service_refused",
+        "handle_trigger_client_io",
+        "parse_qubes_rpc_command",
+        "find_qrexec_service",
+        "exec_qubes_rpc2",
+        "handle_remote_data_v2"
+      ],
+      "lines": "qrexec-agent.c:596-980, exec.c:63-950, remote.c:35-148",
+      "boundary": "dom0 -> VM B (qrexec-agent / qrexec-fork-server); VM A <-> VM B data vchan (MSG_DATA_STDIN/STDOUT/STDERR/EXIT_CODE)",
+      "peer_controlled_input": "exec_params cmdline, data vchan chunks up to 64 KiB, TCP port/host service args, TOML rpc-config",
+      "invariants": [
+        "exec_qubes_rpc2 strips inherited QREXEC_* env vars (except SERVICE_PATH and AGENT_PID), sets QREXEC_REMOTE_DOMAIN from dom0-verified source_domain, and avoids shell expansion",
+        "find_file bounds service_name <= NAME_MAX (255); qubes_tcp_connect validates port 1..65535 with AI_NUMERICHOST | AI_NUMERICSERV",
+        "buffer_append enforces 50 MB BUFFER_LIMIT with __builtin_add_overflow; handle_remote_data_v2 enforces hdr.len <= max_chunk_size (64 KiB) and ignores peer MSG_DATA_EXIT_CODE/STDERR when is_service is true",
+        "parse_socket_ident strictly validates SOCKET<fd> in MSG_SERVICE_REFUSED (p5); data vchan falls back to 64 KiB on grant exhaustion (PR #257)",
+        "NEW FIX (qubes-core-qrexec-track05.patch 1/2): qrexec-agent reads exec_params with read_vchan_all() and txrx-vchan rejects ret <= 0"
+      ],
+      "status": "fixed_in_track05",
+      "proof": [
+        "test_track05_boundaries.py::test_01_qrexec_ctrl_vchan_4096_ring_prefix_fail_postfix_pass",
+        "socket/agent.py"
+      ]
+    },
+    {
+      "id": "EP-QREXEC-POLICY-ENGINE",
+      "repo": "qubes-core-qrexec",
+      "file": "qrexec/policy/parser.py, qrexec/policy/admin.py, qrexec/policy/admin_client.py, qrexec/policy/utils.py, qrexec/server.py, qrexec/tools/qrexec_policy_daemon.py, qrexec/tools/qrexec_policy_exec.py",
+      "functions": [
+        "FilePolicy.evaluate",
+        "AbstractPolicy.collect_targets_for_ask",
+        "Request.__init__",
+        "Allow.evaluate",
+        "Ask.evaluate",
+        "AllowResolution.execute",
+        "AgentAskResolution.execute",
+        "qrexec_policy_eval",
+        "PolicyAdmin.handle_request"
+      ],
+      "lines": "parser.py:1-2395, qrexec_policy_exec.py:1-560, qrexec_policy_daemon.py:1-378, admin.py:1-360",
+      "boundary": "VM A -> dom0 policy evaluation (policy.sock, policy.EvalSimple, policy.EvalGUI, PolicyAdmin API, GuiVM policy.Ask)",
+      "peer_controlled_input": "source, requested_source, intended_target, service_and_arg, GuiVM ask response (allow:<target> / deny), PolicyAdmin token + content",
+      "invariants": [
+        "First-match-wins rule precedence across /run/qubes/policy.d then /etc/qubes/policy.d sorted lexicographically",
+        "requested_source authorized strictly when source is the configured relayvm of a RemoteVM; RemoteVM service formatted with resolved uuid_to_name(self.target) (h02)",
+        "Non-dom0 GuiVM only offered and only permitted to approve targets it owns (never dom0, headless qubes, or another GuiVM's qubes) (h02)",
+        "@dispvm:<tpl>, @dispvm:uuid:<uuid>, and @dispvm:@tag:<tag> match DispVM sources and @dispvm requests consistently across direct eval and collect_targets_for_ask (h02); deleted DispVM templates handled without KeyError (p5)",
+        "AllowResolution pins target_uuid=uuid:<uuid> from the evaluation snapshot, preventing concurrent VM rename/recreate TOCTOU during ask prompts",
+        "PolicyAdmin validates changes via ValidateParser under flock(LOCK_EX) and enforces strict ^[a-z0-9_-]+$ filenames inside policy_path"
+      ],
+      "status": "verified_safe",
+      "proof": [
+        "qrexec/tests/policy/parser.py",
+        "qrexec/tests/policy/admin.py",
+        "qrexec/tests/tools/qrexec_policy_exec.py",
+        "qrexec/tests/tools/qrexec_policy_daemon.py",
+        "test_track05_boundaries.py::test_04_policy_engine_precedence_tokens_guivm_and_toctou"
+      ]
+    },
+    {
+      "id": "EP-QREXEC-REGISTER-ARGUMENT",
+      "repo": "qubes-core-qrexec",
+      "file": "qubes-rpc-dom0/policy.RegisterArgument",
+      "functions": [
+        "main",
+        "is_valid_qube_name"
+      ],
+      "lines": "90-195",
+      "boundary": "Backend VM allowed by an admin-written wildcard 'policy.RegisterArgument * <backend> @anyvm allow target=dom0' rule -> dom0 (/etc/qubes/policy.d/60-registered-arguments.policy); the U2F Proxy rule pins the service name and is not exploitable",
+      "peer_controlled_input": "QREXEC_SERVICE_ARGUMENT (rpcname), QREXEC_REQUESTED_TARGET (frontend), QREXEC_REMOTE_DOMAIN (backend), stdin argument up to 65000 bytes",
+      "invariants": [
+        "NEW FIX (qubes-core-qrexec-track05.patch 2/2): validates rpcname (non-empty, != '*', <= 255 chars, no '+'), requires an explicit qube name for backend and an explicit qube name or uuid:<uuid> (not dom0's) for frontend, and parse-checks the rule with Rule.from_line() before writing",
+        "NEW FIX (qubes-core-qrexec-track05.patch 2/2): opens with O_NOFOLLOW and sets 0664 mode + qubes group ownership via fchmod/fchown so qrexec-daemon's 0077 umask does not create a 0600 root-only file that breaks non-root dom0 PolicyAdmin / Qubes Global Config"
+      ],
+      "status": "fixed_in_track05",
+      "threat_model_tier": "outside-qsb-optin-persistent-dom0-dos-and-policy-lockout (needs an admin-written wildcard 'policy.RegisterArgument * <backend> ...' rule; the U2F Proxy '+u2f.Authenticate' rule is not exploitable; 0600 file mode is a functional bug)",
+      "proof": [
+        "test_track05_boundaries.py::test_02_policy_register_argument_prefix_fail_postfix_pass"
+      ]
+    },
+    {
+      "id": "EP-QUBESDB-DAEMON-VCHAN-AND-LOCAL",
+      "repo": "qubes-core-qubesdb",
+      "file": "daemon/db-cmds.c, daemon/db-core.c, daemon/db-daemon.c, daemon/buffer.c, client/qdb-client.c, python/qubesdb.c",
+      "functions": [
+        "verify_hdr",
+        "verify_path",
+        "verify_data",
+        "handle_vchan_data",
+        "handle_client_data",
+        "handle_write",
+        "handle_rm",
+        "handle_read",
+        "handle_multiread",
+        "handle_list",
+        "qubesdb_write",
+        "qubesdb_remove",
+        "handle_client_disconnect",
+        "init_vchan"
+      ],
+      "lines": "db-cmds.c:38-895, db-core.c:16-295, db-daemon.c:49-1080, buffer.c:29-115, qdb-client.c:104-860",
+      "boundary": "VM A <-> dom0 qubesdb-daemon (vchan port 111); local clients <-> qubesdb-daemon Unix sockets",
+      "peer_controlled_input": "72-byte struct qdb_hdr (type, path[64], padding[3], data_len) and value payload up to 3071 bytes",
+      "invariants": [
+        "struct qdb_hdr explicit padding[3] zero-initialized across client and daemon (v4.3.4 #11322)",
+        "vchan peer restricted to QDB_CMD_WRITE, QDB_CMD_MULTIREAD (once), QDB_CMD_RM, QDB_RESP_OK (data_len==0), QDB_RESP_ERROR (data_len==0), QDB_RESP_MULTIREAD (only when requested); READ/LIST/WATCH/UNWATCH rejected on vchan",
+        "dom0 daemon drops vchan and reconnects on bad VM data instead of exiting (v4.3.4 PR #84); empty-path RM OOB read and OOM write corruption fixed (pass2-unified)",
+        "handle_client_disconnect removes all watches and frees write_queue buffer",
+        "NEW FIX (qubes-core-qubesdb-track05.patch): enforces per-VM dom0 quotas (16384 entries, 16 MiB value bytes, 1 MiB unread reply queue) isolated from dom0 writes, sets libvchan_set_blocking(false) on Xen with exact libvchan_recv() byte-count checks against shared-ring TOCTOU hangs/short reads, rejects non-NUL 64B paths, and drops local clients with data_len >= QDB_MAX_DATA"
+      ],
+      "status": "fixed_in_track05",
+      "threat_model_tier": "outside-qsb-dom0-memory-and-availability-dos (compromised VM unbounded dom0 memory growth or shared-ring blocking hang in qubesdb-daemon)",
+      "proof": [
+        "tests/test_qubesdb_track05_asan.c",
+        "qubes-core-qubesdb/tests/regression/qdb-regression.c"
+      ]
+    },
+    {
+      "id": "EP-FILECOPY-UNPACKER",
+      "repo": "qubes-linux-utils + qubes-core-agent-linux",
+      "file": "qubes-linux-utils/qrexec-lib/unpack.c, unicode.c, copy-file.c, pack.c; qubes-core-agent-linux/qubes-rpc/qfile-unpacker.c, qfile-agent.c, qubes-fs-tree-check.c",
+      "functions": [
+        "do_unpack_ext",
+        "process_one_file",
+        "process_one_file_reg",
+        "process_one_file_dir",
+        "process_one_file_link",
+        "opendir_safe",
+        "qubes_pure_validate_file_name_v2",
+        "qubes_pure_validate_symbolic_link_v2",
+        "qfile-unpacker:main"
+      ],
+      "lines": "unpack.c:48-394, unicode.c:166-368, qfile-unpacker.c:100-415",
+      "boundary": "Sender VM A (qfile-agent / raw stream) -> Receiver VM B or dom0 updates unpacker (qfile-unpacker / libqubes-rpc-filecopy)",
+      "peer_controlled_input": "struct file_header (namelen, mode, filelen, atime/mtime), file path, symlink target, file content stream",
+      "invariants": [
+        "qfile-unpacker opens target dir with O_NOFOLLOW | O_DIRECTORY, verifies UID ownership, bind-mounts MS_NODEV | MS_NOEXEC | MS_NOSUID, closes outside dir FDs before chroot('.'), and drops to unprivileged UID (s6)",
+        "opendir_safe walks intermediate directories with O_RDONLY | O_DIRECTORY | O_NOFOLLOW; regular files use O_TMPFILE + linkat (or O_CREAT | O_EXCL | O_NOFOLLOW)",
+        "Symlinks require depth >= 2 and leading '..' <= depth - 2 so links never escape top-level incoming subdirectory; hardlinks/devices/FIFOs/sockets rejected with EINVAL",
+        "Truncated streams without namelen==0 end marker fail closed with EREMOTEIO (121 != 0); mid-name/mid-body EOF fails closed with LEGAL_EOF (exit 118 != 0) without linking O_TMPFILE",
+        "NEW FIX (qubes-linux-utils-track05.patch): process_one_file_dir negates negative errno (-rc) in do_exit() so rejected directory names report EILSEQ (84), and skips close(AT_FDCWD)"
+      ],
+      "status": "fixed_in_track05",
+      "threat_model_tier": "outside-qsb-defense-in-depth-hygiene (status-header errno sign and AT_FDCWD close hygiene)",
+      "proof": [
+        "tests/test_unpack_and_meminfo_asan.c",
+        "qubes-linux-utils/qrexec-lib/validator-test.c"
+      ]
+    },
+    {
+      "id": "EP-OPENINVM-OPENURL-TAR2QFILE",
+      "repo": "qubes-core-agent-linux",
+      "file": "qubes-rpc/vm-file-editor.c, qopen-in-vm.c, qubes-open, qvm-open-in-vm, qubes.OpenURL, tar2qfile.c, vm-log.c, qubesagent/vmexec.py",
+      "functions": [
+        "vm-file-editor:get_directory",
+        "vm-file-editor:get_filename",
+        "vm-file-editor:copy_file_by_name",
+        "qopen-in-vm:send_file",
+        "qopen-in-vm:recv_file",
+        "qubes.OpenURL",
+        "tar2qfile:ustar_rd"
+      ],
+      "lines": "vm-file-editor.c:44-231, qopen-in-vm.c:16-134, qubes.OpenURL:1-16, tar2qfile.c:420-955",
+      "boundary": "Caller VM A <-> Target/Disposable VM B (qubes.OpenInVM, qubes.OpenURL, qubes.Log, qubes.VMExec)",
+      "peer_controlled_input": "256-byte DVM filename + file stream, returned edited file stream, URL line, log lines, encoded VMExec command, tar stream",
+      "invariants": [
+        "vm-file-editor validates QREXEC_REMOTE_DOMAIN (no '/', '.', '..'), creates private 0700 mkdtemp /tmp/<vm>-XXXXXX, sanitizes filename to [0-9a-zA-Z._-+@] (rejecting '/'), opens with O_CREAT | O_EXCL (rejecting '.' and '..' with EEXIST), chmods 0400 in view-only mode, and passes path safely via execl to qubes-open",
+        "qopen-in-vm discards returned bytes to /dev/null in --view-only mode and uses mkstemp + rename in editable mode",
+        "qubes.OpenURL restricts URLs to http://*, https://*, ftp://* and passes URL as a single quoted argument to qubes-open -> xdg-open without eval",
+        "vm-log validates QREXEC_REMOTE_DOMAIN with qubes_pure_is_valid_qube_name and sanitizes log lines via qubes_pure_sanitize_string_safe_for_display",
+        "tar2qfile exits 1 on OOM or invalid tar header and matches path filters on whole components (pass2-unified)"
+      ],
+      "status": "verified_safe",
+      "proof": [
+        "qubes-core-agent-linux/qubes-rpc/tests/test-vm-file-editor.c",
+        "qubes-core-agent-linux/qubes-rpc/tests/test-tar2qfile.c",
+        "qubes-core-agent-linux/qubes-rpc/tests/test-gui-fatal.c",
+        "test_track05_boundaries.py::test_05_agent_linux_rpc_shell_and_openurl_validation"
+      ]
+    },
+    {
+      "id": "EP-QMEMMAN-AND-IMGCONVERTER",
+      "repo": "qubes-linux-utils + qubes-core-admin",
+      "file": "qubes-linux-utils/qmemman/meminfo-writer.c, qubes-linux-utils/imgconverter/qubesimgconverter/__init__.py, qubes-core-admin/qubes/qmemman/algo.py, systemstate.py, qubes/tools/qmemmand.py",
+      "functions": [
+        "meminfo-writer:parse",
+        "algo:sanitize_and_parse_meminfo",
+        "algo:pref_mem",
+        "algo:balloon",
+        "algo:balance_when_enough_mem",
+        "algo:balance_when_low_on_mem",
+        "Image.get_from_stream",
+        "Image.get_from_stream_async",
+        "Image.get_through_dvm"
+      ],
+      "lines": "meminfo-writer.c:26-110, algo.py:37-293, systemstate.py:76-559, __init__.py:160-325",
+      "boundary": "Guest VM (/local/domain/<domid>/memory/meminfo in XenStore) -> dom0 qmemmand; Untrusted VM / DispVM (qubes.GetImageRGBA) -> Caller VM / dom0 (qubesimgconverter)",
+      "peer_controlled_input": "XenStore memory/meminfo byte string; RGBA stream header '<width> <height>\\n' + raw pixel bytes",
+      "invariants": [
+        "XenStore permissions only grant guest write access to memory/meminfo and memory/swapinfo; dom0 owns static-max, hotplug-max, and target",
+        "With pass2-unified 16-digit ASCII bound in sanitize_and_parse_meminfo, 310-digit float OverflowError is rejected, zero/max values never divide by zero, acceptor distribution terminates in <= len(dom_dict) iterations, and pref_mem clamps guest claims to dom.mem_max so dom0 (with DOM0_MEM_BOOST) and sibling VMs (with MIN_PREFMEM) cannot be starved",
+        "meminfo-writer parse() terminates cleanly at NUL on truncated inputs without unaligned casts (s6)",
+        "qubesimgconverter enforces strict ASCII header regex br'^\\d+ \\d+\\n$', bounds 0 < width <= MAX_WIDTH (8192) and 0 < height <= MAX_HEIGHT (5120) (or 2048 for icons), validates exact width*height*4 byte count, validates TYPE:PATH prefix against [A-Za-z0-9+-]+, and prefixes leading '-'/'+' filenames for gm (frontiers)"
+      ],
+      "status": "verified_safe_with_accounted_patches",
+      "proof": [
+        "tests/test_meminfo_writer_asan.c",
+        "test_track05_boundaries.py::test_03_qmemman_dom0_parser_and_starvation_bounds",
+        "qubes-linux-utils/imgconverter/qubesimgconverter/test.py"
+      ]
+    }
+  ]
+}

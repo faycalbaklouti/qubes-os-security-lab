@@ -1,0 +1,2502 @@
+{
+ "track": "04 GUI virtualization, clipboard, audio",
+ "generated": "2026-12-10",
+ "commits": {
+  "gui-daemon main+PRs": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+  "gui-daemon v4.3.20": "0542143e1bafbab52230feb8bed8433d86672ff2",
+  "gui-agent-linux main": "2ff799ab85421dcbb34a2983c8c4e23dd611fc28",
+  "desktop-linux-manager main": "d5aefb9de99c211056bf1df86667d37d1555ab11",
+  "qubes-manager main": "55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b"
+ },
+ "bases": {
+  "qubes-gui-daemon origin/main": "4d8c2519ec7037d4cf7199404505418d343e401d",
+  "qubes-gui-daemon v4.3.20 (release4.3)": "0542143e1bafbab52230feb8bed8433d86672ff2",
+  "qubes-gui-daemon main + PRs #190 #191 #193 #196 (merge, lab only)": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+  "qubes-gui-daemon v4.3.20 + the four PRs cherry-picked (lab only)": "b7bec8bb0cca5ad27612ebc12ec333cd2e88dac1",
+  "PR heads": {
+   "190": "f14872854767c358e0fd8c4f3e67f612cc1d06ae",
+   "191": "c61820dec99913b896dd7e4c9efa5360d0129277",
+   "193": "63761e0a605abae5f6953e249faac4764a43d88d",
+   "196": "bd2b839cbe816bb15254ffb40c36cec220674ed1"
+  },
+  "qubes-manager PR #484 head": "621179325416a38eb682ba99ab17c1f314a032c7",
+  "qubes-gui-common origin/main": "f8237f662f1b8dd66388bad6616b5764be705a14",
+  "qubes-gui-agent-linux origin/main": "2ff799ab85421dcbb34a2983c8c4e23dd611fc28"
+ },
+ "evidence_scope": "Lab-assisted: real qubes-guid (gcc 14.3.1, -Wall -Wextra -Werror, ASan+UBSan) on Xvfb 21.1.21 in a Fedora 41 container on the AWS build host, fake GUI agent over the socket vchan backend, /dev/xen/gntdev emulated. Not a live dom0.",
+ "entry_points": [
+  {
+   "id": "protocol-handshake",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "get_protocol_version": [
+       4549,
+       4586
+      ],
+      "send_xconf": [
+       4528,
+       4545
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "get_protocol_version": [
+       4166,
+       4203
+      ],
+      "send_xconf": [
+       4145,
+       4162
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "major version must equal 1, else exit(1)",
+    "negotiated minor = min(agent minor, daemon minor)"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py (every case negotiates 1.9)",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts): first input byte selects minor 0..9"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "dispatcher",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_message": [
+       4364,
+       4477
+      ],
+      "bad_length": [
+       4152,
+       4165
+      ],
+      "msg_too_short_error": [
+       4357,
+       4361
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_message": [
+       3985,
+       4094
+      ],
+      "bad_length": [
+       3773,
+       3786
+      ],
+      "msg_too_short_error": [
+       3978,
+       3982
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "12-byte header; type must be one of the 15 accepted VM->daemon types, else exit(1)",
+    "every type except MSG_CREATE and the two clipboard types needs an existing window id, else exit(1)",
+    "MSG_CREATE for an existing id: exit(1)",
+    "fixed-size bodies: untrusted_len must equal sizeof(struct) from protocol 1.6 on, else exit(1)"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: F1, F2, F3, F4, F5-* (11 daemon-only types)",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_CREATE",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_create": [
+       3289,
+       3347
+      ],
+      "mkwindow": [
+       361,
+       464
+      ],
+      "validate_override_redirect": [
+       2301,
+       2364
+      ],
+      "force_on_screen": [
+       2205,
+       2299
+      ],
+      "handle_message: MSG_CREATE": [
+       4383,
+       4383
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_create": [
+       2977,
+       3035
+      ],
+      "mkwindow": [
+       358,
+       461
+      ],
+      "validate_override_redirect": [
+       1993,
+       2056
+      ],
+      "force_on_screen": [
+       1897,
+       1991
+      ],
+      "handle_message: MSG_CREATE": [
+       4000,
+       4000
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "width/height: negative -> VERIFY() drops the message; clamped to 16384x6144",
+    "x/y clamped to [-16384,16384] / [-6144,6144]",
+    "parent field ignored",
+    "override_redirect only if allowed, not docked and window <= 90% of the work area",
+    "override-redirect window is moved inside the work area unless it is entirely off-screen"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: C1, C2, C3, C4, M2",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": "0x0 size reaches XCreateWindow and the BadValue error ends qubes-guid (case C4). The qube only loses its own GUI."
+  },
+  {
+   "id": "MSG_DESTROY",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_destroy": [
+       3372,
+       3401
+      ],
+      "check_window_references": [
+       3353,
+       3368
+      ],
+      "release_mapped_mfns": [
+       4050,
+       4058
+      ],
+      "handle_message: MSG_DESTROY": [
+       4409,
+       4409
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_destroy": [
+       3060,
+       3089
+      ],
+      "check_window_references": [
+       3041,
+       3056
+      ],
+      "release_mapped_mfns": [
+       3671,
+       3679
+      ],
+      "handle_message: MSG_DESTROY": [
+       4026,
+       4026
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "length 0",
+    "transient_for pointers to the window are cleared before free()",
+    "g->screen_window cleared when window 0 is destroyed",
+    "both lookup lists drop the entry"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: M1, S6",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": "check_window_references() deletes WM_TRANSIENT_FOR on the window being destroyed, not on the child that points to it. The child keeps a stale window id in that property; ids come from this daemon's own range, so it can only ever name another window of the same qube. No security impact demonstrated."
+  },
+  {
+   "id": "MSG_MAP",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_map": [
+       3889,
+       4001
+      ],
+      "map_vm_window": [
+       2036,
+       2043
+      ],
+      "window_parent_is_root": [
+       3875,
+       3885
+      ],
+      "restack_windows": [
+       3820,
+       3871
+      ],
+      "should_keep_on_top": [
+       3786,
+       3815
+      ],
+      "handle_message: MSG_MAP": [
+       4413,
+       4413
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_map": [
+       3564,
+       3622
+      ],
+      "restack_windows": [
+       3508,
+       3559
+      ],
+      "should_keep_on_top": [
+       3474,
+       3503
+      ],
+      "handle_message: MSG_MAP": [
+       4030,
+       4030
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "ignored when already mapped, docked or daemon invisible",
+    "transient_for must name an existing window of the same qube",
+    "override_redirect re-validated (90% rule, top-level only, not while a WM frame or MapRequest is pending: PR #193)",
+    "override-redirect window: frame drawn right after XMapWindow, stacked below screen lockers"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: M1, M2, M3, M4 (xfwm4), S1-S7, G1-G5",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)",
+    "M4 on plain v4.3.20: 2 of 12 rounds framed+override_redirect; with PR #193: 0 of 12"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_UNMAP",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_message: MSG_UNMAP": [
+       4417,
+       4417
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_message: MSG_UNMAP": [
+       4034,
+       4034
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "length 0",
+    "ignored for docked windows",
+    "image segment released except for window 0"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: S7, M3, M4",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_CONFIGURE",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_configure_from_vm": [
+       2436,
+       2517
+      ],
+      "moveresize_vm_window": [
+       2142,
+       2200
+      ],
+      "force_on_screen": [
+       2205,
+       2299
+      ],
+      "send_configure": [
+       2097,
+       2109
+      ],
+      "handle_message: MSG_CONFIGURE": [
+       4431,
+       4431
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_configure_from_vm": [
+       2128,
+       2209
+      ],
+      "moveresize_vm_window": [
+       1834,
+       1892
+      ],
+      "force_on_screen": [
+       1897,
+       1991
+      ],
+      "send_configure": [
+       1789,
+       1801
+      ],
+      "handle_message: MSG_CONFIGURE": [
+       4048,
+       4048
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "width/height clamped to 16384x6144; 0 -> VERIFY() drops the message",
+    "x/y clamped as in MSG_CREATE (no int overflow in x+w)",
+    "override_redirect field ignored",
+    "docked windows cannot be resized",
+    "override-redirect window growing past 90% loses override_redirect (unmap, change, map)",
+    "override-redirect window stays inside the work area"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: G1, G2, G3, G4, G5, K1",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": "force_on_screen() tests (y < 0 && w + h <= 0) where y + h is meant. The effect is stricter, not weaker: a window entirely above the screen is moved on-screen. No security impact."
+  },
+  {
+   "id": "MSG_MFNDUMP",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_mfndump": [
+       4179,
+       4249
+      ],
+      "qubes_xcb_send_xen_fd": [
+       4061,
+       4140
+      ],
+      "handle_message: MSG_MFNDUMP": [
+       4435,
+       4435
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_mfndump": [
+       3800,
+       3870
+      ],
+      "qubes_xcb_send_xen_fd": [
+       3682,
+       3761
+      ],
+      "handle_message: MSG_MFNDUMP": [
+       4052,
+       4052
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "only in dom0, else exit(1)",
+    "num_mfn <= MAX_MFN_COUNT, width/height <= 16384x6144, off < 4096",
+    "length must equal header + 4*num_mfn",
+    "num_mfn*4096 >= width*height*4 + off"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: D9 (refused outside dom0)",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts): dom0 mode bit set in half of the inputs"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_WINDOW_DUMP",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_window_dump": [
+       4305,
+       4354
+      ],
+      "handle_window_dump_body": [
+       4291,
+       4303
+      ],
+      "handle_window_dump_body_grant_refs": [
+       4251,
+       4289
+      ],
+      "qubes_xcb_send_xen_fd": [
+       4061,
+       4140
+      ],
+      "release_mapped_mfns": [
+       4050,
+       4058
+      ],
+      "handle_message: MSG_WINDOW_DUMP": [
+       4465,
+       4465
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_window_dump": [
+       3926,
+       3975
+      ],
+      "handle_window_dump_body": [
+       3912,
+       3924
+      ],
+      "handle_window_dump_body_grant_refs": [
+       3872,
+       3910
+      ],
+      "qubes_xcb_send_xen_fd": [
+       3682,
+       3761
+      ],
+      "release_mapped_mfns": [
+       3671,
+       3679
+      ],
+      "handle_message: MSG_WINDOW_DUMP": [
+       4082,
+       4082
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "type must be WINDOW_DUMP_TYPE_GRANT_REFS",
+    "width/height <= 16384x6144",
+    "body length multiple of 4 and <= MAX_GRANT_REFS_COUNT*4",
+    "refs*4096 >= width*height*4",
+    "shm_args_len <= SHM_ARGS_SIZE",
+    "MSG_WINDOW_DUMP_ACK sent from protocol 1.7 on"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: D1-D8, D10",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_SHMIMAGE",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_shmimage": [
+       3267,
+       3284
+      ],
+      "do_shm_update": [
+       2612,
+       2842
+      ],
+      "handle_message: MSG_SHMIMAGE": [
+       4441,
+       4441
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_shmimage": [
+       2955,
+       2972
+      ],
+      "do_shm_update": [
+       2304,
+       2534
+      ],
+      "handle_message: MSG_SHMIMAGE": [
+       4058,
+       4058
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "ignored unless mapped or docked",
+    "negative x/y/w/h: ignored",
+    "rectangle clamped to the window, then to the image (own segment) or to the screen image (window 0) shifted by the window position",
+    "no image at all: only the frame is drawn",
+    "override-redirect: 2-pixel frame in the label colour is never painted over and is redrawn whenever the update touches it; docked: optional 1-pixel frame"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: S1 (no image), S2 (own image), S3 (image smaller than window, QSB-128), S4 (extremes), S5 (screen image, negative origin), S6 (screen window destroyed), S7, G5: frame 100% in every case",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_WMNAME",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_wmname": [
+       3511,
+       3549
+      ],
+      "sanitize_string_from_vm": [
+       3490,
+       3507
+      ],
+      "validate_utf8_char": [
+       3405,
+       3486
+      ],
+      "handle_message: MSG_WMNAME": [
+       4445,
+       4445
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_wmname": [
+       3199,
+       3237
+      ],
+      "sanitize_string_from_vm": [
+       3178,
+       3195
+      ],
+      "validate_utf8_char": [
+       3093,
+       3174
+      ],
+      "handle_message: MSG_WMNAME": [
+       4062,
+       4062
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "128 bytes, forced NUL at byte 127",
+    "bytes outside 0x20..0x7e become '_' (valid UTF-8 kept only with allow_utf8_titles)",
+    "with -T the title starts with \"[vmname] \"; the name also goes to _QUBES_VMNAME for the window manager"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: N1 (ESC, BEL, CR/LF, U+202E, invalid UTF-8, no terminator), N2",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": "With allow_utf8_titles enabled by the user, valid UTF-8 including bidi controls passes; that is the documented trade-off of that option, not tested here (guid.conf is not read in the container)."
+  },
+  {
+   "id": "MSG_WMCLASS",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_wmclass": [
+       3553,
+       3584
+      ],
+      "sanitize_string_from_vm": [
+       3490,
+       3507
+      ],
+      "handle_message: MSG_WMCLASS": [
+       4449,
+       4449
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_wmclass": [
+       3241,
+       3272
+      ],
+      "sanitize_string_from_vm": [
+       3178,
+       3195
+      ],
+      "handle_message: MSG_WMCLASS": [
+       4066,
+       4066
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "2x64 bytes, forced NUL",
+    "ASCII only",
+    "both strings get the \"vmname:\" prefix",
+    "ignored while mapped"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: N3",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_DOCK",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_dock": [
+       4006,
+       4032
+      ],
+      "dock_window": [
+       3020,
+       3043
+      ],
+      "dock_all_windows": [
+       3045,
+       3053
+      ],
+      "handle_message: MSG_DOCK": [
+       4453,
+       4453
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_dock": [
+       3627,
+       3653
+      ],
+      "dock_window": [
+       2708,
+       2731
+      ],
+      "dock_all_windows": [
+       2733,
+       2741
+      ],
+      "handle_message: MSG_DOCK": [
+       4070,
+       4070
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "length 0",
+    "refused for a mapped window",
+    "override_redirect cleared",
+    "afterwards MSG_MAP/UNMAP/CONFIGURE cannot move, resize or map the window"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: K1, K2-* (7 tray modes, images smaller and larger than the icon)",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "tray painting",
+   "kind": "internal",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/trayicon.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "fill_tray_bg_and_update": [
+       45,
+       129
+      ],
+      "tint_tray_and_update": [
+       232,
+       280
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/trayicon.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "fill_tray_bg_and_update": [
+       45,
+       129
+      ],
+      "tint_tray_and_update": [
+       232,
+       280
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "rectangle already clamped to the image by do_shm_update()",
+    "mask buffer (image_width/8+1)*image_height bytes"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: K2-*",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_WINDOW_HINTS",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_wmhints": [
+       3588,
+       3662
+      ],
+      "handle_message: MSG_WINDOW_HINTS": [
+       4457,
+       4457
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_wmhints": [
+       3276,
+       3350
+      ],
+      "handle_message: MSG_WINDOW_HINTS": [
+       4074,
+       4074
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "only PMinSize, PMaxSize, PResizeInc, PBaseSize, PPosition, USPosition",
+    "each value <= 16384 / 6144, else that hint is dropped"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: H1",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_WINDOW_FLAGS",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_wmflags": [
+       3666,
+       3782
+      ],
+      "handle_message: MSG_WINDOW_FLAGS": [
+       4461,
+       4461
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_wmflags": [
+       3354,
+       3470
+      ],
+      "handle_message: MSG_WINDOW_FLAGS": [
+       4078,
+       4078
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "set and unset must not overlap (VERIFY)",
+    "only FULLSCREEN, DEMANDS_ATTENTION, MINIMIZE",
+    "fullscreen becomes maximize unless allow_fullscreen is set for the qube"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: H2, K1",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_CURSOR",
+   "kind": "wire",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_cursor": [
+       1783,
+       1816
+      ],
+      "handle_message: MSG_CURSOR": [
+       4470,
+       4470
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_cursor": [
+       1543,
+       1576
+      ],
+      "handle_message: MSG_CURSOR": [
+       4087,
+       4087
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "0 or 0x100..0x199 only (VERIFY)",
+    "index < XC_num_glyphs into the preloaded cursor table"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: U1",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_CLIPBOARD_DATA",
+   "kind": "wire+clipboard writer",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_clipboard_data": [
+       1345,
+       1465
+      ],
+      "discard_vchan_data": [
+       1334,
+       1339
+      ],
+      "get_clipboard_xevent_timestamp": [
+       1030,
+       1057
+      ],
+      "load_clipboard_metadata": [
+       910,
+       1004
+      ],
+      "save_clipboard_metadata": [
+       874,
+       908
+      ],
+      "save_clipboard_source_vmname": [
+       857,
+       871
+      ],
+      "save_clipboard_file_xevent_timestamp": [
+       840,
+       854
+      ],
+      "clear_clipboard": [
+       1007,
+       1020
+      ],
+      "handle_message: MSG_CLIPBOARD_DATA": [
+       4374,
+       4374
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "handle_clipboard_data": [
+       1251,
+       1367
+      ],
+      "discard_vchan_data": [
+       1240,
+       1245
+      ],
+      "get_clipboard_xevent_timestamp": [
+       1003,
+       1030
+      ],
+      "load_clipboard_metadata": [
+       894,
+       982
+      ],
+      "save_clipboard_metadata": [
+       861,
+       892
+      ],
+      "save_clipboard_source_vmname": [
+       844,
+       858
+      ],
+      "save_clipboard_file_xevent_timestamp": [
+       827,
+       841
+      ],
+      "clear_clipboard": [
+       985,
+       993
+      ],
+      "handle_message: MSG_CLIPBOARD_DATA": [
+       3995,
+       3995
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "length > 256001 (65000 before protocol 1.8): exit(1)",
+    "length > per-qube limit: data discarded from the vchan without allocation",
+    "dropped unless this daemon sent MSG_CLIPBOARD_REQ; the request is consumed by the first reply",
+    "under appviewer.lock: dropped if .metadata records an operation at or after the Ctrl+Shift+C time (wrap-safe, QSB-127), before anything is cleared or written",
+    ".image truncated, then .bin, .source, .xevent, .metadata written"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: P1, P2, P6, P7 (late text / empty / oversized reply)",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)",
+    "tests/t4_clip.py: the same guard with the newer operation made by dom0 tools (see finding T04-CLIP-1)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_CLIPBOARD_DATA_IMAGE",
+   "kind": "wire+clipboard writer",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "handle_clipboard_data_image": [
+       1470,
+       1599
+      ],
+      "handle_message: MSG_CLIPBOARD_DATA_IMAGE": [
+       4378,
+       4378
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "protocol 1.9 only",
+    "8 <= length, pixel bytes <= 64 MiB, else exit(1)",
+    "1 <= width,height <= 4096 and width*height*4 == pixel bytes (64-bit), else exit(1)",
+    "same request and timestamp guard as text",
+    ".bin truncated, .image written"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: P3, P4, P5 (main); P3 on v4.3.20: type refused",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)",
+    "tests/t4_clip.py image scenario"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "secure copy / paste keys",
+   "kind": "X11 event + clipboard reader",
+   "direction": "dom0 X server (trusted) -> qubes-guid -> qube",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "is_special_keypress": [
+       1821,
+       1935
+      ],
+      "get_qubes_clipboard": [
+       1061,
+       1127
+      ],
+      "evaluate_clipboard_policy": [
+       1742,
+       1778
+      ],
+      "evaluate_clipboard_policy_dom0": [
+       1660,
+       1692
+      ],
+      "evaluate_clipboard_policy_domU": [
+       1603,
+       1642
+      ],
+      "evaluate_clipboard_policy_socket": [
+       1694,
+       1740
+      ],
+      "process_xevent_keypress": [
+       1950,
+       1968
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "is_special_keypress": [
+       1581,
+       1668
+      ],
+      "get_qubes_clipboard": [
+       1034,
+       1100
+      ],
+      "evaluate_clipboard_policy": [
+       1503,
+       1538
+      ],
+      "evaluate_clipboard_policy_dom0": [
+       1426,
+       1453
+      ],
+      "evaluate_clipboard_policy_domU": [
+       1371,
+       1408
+      ],
+      "evaluate_clipboard_policy_socket": [
+       1455,
+       1501
+      ],
+      "process_xevent_keypress": [
+       1683,
+       1701
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "copy: remembers the key press time and sends MSG_CLIPBOARD_REQ",
+    "paste: under appviewer.lock; refused if .metadata records an operation at or after the key press; qubes.ClipboardPaste policy asked with the name in .source; data type and image size come from .metadata; clipboard cleared after the paste and the paste time recorded"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: P6, P7",
+    "tests/t4_clip.py (real XTEST Ctrl+Shift+C / Ctrl+Shift+V, two qubes-guid processes)",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "image paste reader",
+   "kind": "clipboard reader",
+   "direction": "dom0 files -> qube",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "get_qubes_clipboard_image": [
+       1144,
+       1194
+      ],
+      "clipboard_holds_image": [
+       1130,
+       1141
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "width*height*4 from .metadata must be 1..64 MiB and equal the .image file size exactly"
+   ],
+   "test_proof": [
+    "tests/t4_clip.py image scenario"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "qrexec clipboard",
+   "kind": "clipboard writer/reader",
+   "direction": "qube -> dom0 through qubes.ClipboardCopy / Paste",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "fetch_qubes_clipboard_using_qrexec": [
+       1271,
+       1298
+      ],
+      "paste_qubes_clipboard_using_qrexec": [
+       1301,
+       1332
+      ],
+      "run_clipboard_rpc": [
+       1197,
+       1268
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "fetch_qubes_clipboard_using_qrexec": [
+       1177,
+       1204
+      ],
+      "paste_qubes_clipboard_using_qrexec": [
+       1207,
+       1238
+      ],
+      "run_clipboard_rpc": [
+       1103,
+       1174
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "only for qubes configured with qrexec_clipboard",
+    "copy output limited by RLIMIT_FSIZE to the per-qube limit",
+    "runs synchronously with appviewer.lock held"
+   ],
+   "test_proof": [
+    "not run (needs qrexec-client); source reading only"
+   ],
+   "notes": "The lock is held while the qube's qubes.ClipboardCopy service runs, with no timeout. A qube with qrexec_clipboard that stalls the service keeps every other qubes-guid waiting at its next window dump or clipboard operation until the qube is killed. Availability only, needs Ctrl+Shift+C in that qube, not tested, no security claim."
+  },
+  {
+   "id": "MSG_KEYPRESS",
+   "kind": "wire",
+   "direction": "qubes-guid -> qube (emitted only; rejected if a qube sends it)",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "process_xevent_keypress": [
+       1950,
+       1968
+      ],
+      "update_wm_user_time": [
+       1937,
+       1945
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "process_xevent_keypress": [
+       1683,
+       1701
+      ],
+      "update_wm_user_time": [
+       1670,
+       1678
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "event of a window owned by this daemon; copy/paste shortcuts are not forwarded"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: F5-* shows qubes-guid exits when a qube sends a daemon-only type",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts): dom0 events 0..7 injected between messages"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_BUTTON",
+   "kind": "wire",
+   "direction": "qubes-guid -> qube (emitted only; rejected if a qube sends it)",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "process_xevent_button": [
+       1992,
+       2019
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "process_xevent_button": [
+       1725,
+       1752
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "event of a window owned by this daemon"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: F5-* shows qubes-guid exits when a qube sends a daemon-only type",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts): dom0 events 0..7 injected between messages"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_MOTION",
+   "kind": "wire",
+   "direction": "qubes-guid -> qube (emitted only; rejected if a qube sends it)",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "process_xevent_motion": [
+       2556,
+       2570
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "process_xevent_motion": [
+       2248,
+       2262
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "event of a window owned by this daemon"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: F5-* shows qubes-guid exits when a qube sends a daemon-only type",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts): dom0 events 0..7 injected between messages"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_CROSSING + MSG_KEYMAP_NOTIFY",
+   "kind": "wire",
+   "direction": "qubes-guid -> qube (emitted only; rejected if a qube sends it)",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "process_xevent_crossing": [
+       2522,
+       2552
+      ],
+      "fix_docked_xy": [
+       2114,
+       2137
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "process_xevent_crossing": [
+       2214,
+       2244
+      ],
+      "fix_docked_xy": [
+       1806,
+       1829
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "keymap sent only on EnterNotify of an own window"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: F5-* shows qubes-guid exits when a qube sends a daemon-only type",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts): dom0 events 0..7 injected between messages"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_FOCUS + MSG_KEYMAP_NOTIFY",
+   "kind": "wire",
+   "direction": "qubes-guid -> qube (emitted only; rejected if a qube sends it)",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "process_xevent_focus": [
+       2574,
+       2605
+      ],
+      "process_xevent_xembed": [
+       2983,
+       3018
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "process_xevent_focus": [
+       2266,
+       2297
+      ],
+      "process_xevent_xembed": [
+       2671,
+       2706
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "grab/ungrab focus events are not forwarded"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: F5-* shows qubes-guid exits when a qube sends a daemon-only type",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts): dom0 events 0..7 injected between messages"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_CLOSE",
+   "kind": "wire",
+   "direction": "qubes-guid -> qube (emitted only; rejected if a qube sends it)",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "process_xevent_close": [
+       2023,
+       2031
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "process_xevent_close": [
+       1756,
+       1764
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "WM_DELETE_WINDOW of an own window"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: F5-* shows qubes-guid exits when a qube sends a daemon-only type",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts): dom0 events 0..7 injected between messages"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_CONFIGURE (to qube)",
+   "kind": "wire",
+   "direction": "qubes-guid -> qube (emitted only; rejected if a qube sends it)",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "process_xevent_configure": [
+       2368,
+       2432
+      ],
+      "send_configure": [
+       2097,
+       2109
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "process_xevent_configure": [
+       2060,
+       2124
+      ],
+      "send_configure": [
+       1789,
+       1801
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "override-redirect window moved outside the work area is moved back"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: F5-* shows qubes-guid exits when a qube sends a daemon-only type",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts): dom0 events 0..7 injected between messages"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_MAP (to qube)",
+   "kind": "wire",
+   "direction": "qubes-guid -> qube (emitted only; rejected if a qube sends it)",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "process_xevent_mapnotify": [
+       2855,
+       2893
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "process_xevent_mapnotify": [
+       2547,
+       2581
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "a window mapped by the WM while the qube has it unmapped is unmapped again"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: F5-* shows qubes-guid exits when a qube sends a daemon-only type",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts): dom0 events 0..7 injected between messages"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_WINDOW_FLAGS (to qube)",
+   "kind": "wire",
+   "direction": "qubes-guid -> qube (emitted only; rejected if a qube sends it)",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "process_xevent_propertynotify": [
+       2910,
+       2979
+      ],
+      "flags_from_atom": [
+       2895,
+       2906
+      ],
+      "qubes_get_all_atom_properties": [
+       653,
+       678
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "process_xevent_propertynotify": [
+       2598,
+       2667
+      ],
+      "flags_from_atom": [
+       2583,
+       2594
+      ],
+      "qubes_get_all_atom_properties": [
+       640,
+       665
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "only _NET_WM_STATE of a mapped own window"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: F5-* shows qubes-guid exits when a qube sends a daemon-only type",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts): dom0 events 0..7 injected between messages"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_WINDOW_DUMP_ACK",
+   "kind": "wire",
+   "direction": "qubes-guid -> qube (emitted only; rejected if a qube sends it)",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "qubes_xcb_send_xen_fd": [
+       4061,
+       4140
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "qubes_xcb_send_xen_fd": [
+       3682,
+       3761
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "sent after the attach attempt, protocol >= 1.7"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: F5-* shows qubes-guid exits when a qube sends a daemon-only type",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts): dom0 events 0..7 injected between messages"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_CLIPBOARD_REQ",
+   "kind": "wire",
+   "direction": "qubes-guid -> qube (emitted only; rejected if a qube sends it)",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "is_special_keypress": [
+       1821,
+       1935
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "is_special_keypress": [
+       1581,
+       1668
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "only on the configured copy shortcut"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: F5-* shows qubes-guid exits when a qube sends a daemon-only type",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts): dom0 events 0..7 injected between messages"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "MSG_EXECUTE, MSG_RESIZE",
+   "kind": "wire",
+   "direction": "unused",
+   "source": {
+    "gui-common main": {
+     "file": "include/qubes-gui-protocol.h",
+     "commit": "f8237f662f1b8dd66388bad6616b5764be705a14",
+     "lines": {
+      "MSG_RESIZE": [
+       158,
+       158
+      ],
+      "MSG_EXECUTE": [
+       170,
+       170
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "no code in qubes-guid or the Linux agent reads or writes these types; a qube sending them ends its qubes-guid"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: F5-vm-sends-dom0-only-EXECUTE, F5-vm-sends-dom0-only-RESIZE"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "X event loop",
+   "kind": "X11 event",
+   "direction": "dom0 X server (trusted) -> qubes-guid",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "process_xevent": [
+       3244,
+       3262
+      ],
+      "process_xevent_core": [
+       3132,
+       3219
+      ],
+      "ebuf_queue_xevent": [
+       3094,
+       3129
+      ],
+      "ebuf_release_xevents": [
+       3222,
+       3241
+      ],
+      "process_xevent_expose": [
+       2847,
+       2851
+      ],
+      "process_xevent_reparent": [
+       2047,
+       2094
+      ],
+      "check_nonmanaged_window": [
+       827,
+       837
+      ],
+      "x11_error_handler": [
+       251,
+       282
+      ],
+      "x11_io_error_handler": [
+       288,
+       294
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "process_xevent": [
+       2932,
+       2950
+      ],
+      "process_xevent_core": [
+       2820,
+       2907
+      ],
+      "ebuf_queue_xevent": [
+       2782,
+       2817
+      ],
+      "ebuf_release_xevents": [
+       2910,
+       2929
+      ],
+      "process_xevent_expose": [
+       2539,
+       2543
+      ],
+      "process_xevent_reparent": [
+       1768,
+       1786
+      ],
+      "check_nonmanaged_window": [
+       814,
+       824
+      ],
+      "x11_error_handler": [
+       250,
+       279
+      ],
+      "x11_io_error_handler": [
+       285,
+       291
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "events for windows not in wid2windowdata are ignored",
+    "main loop takes one X event and one qube message per turn, so a message flood cannot hold back Expose handling",
+    "X errors are fatal except BadWindow on six listed requests"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py: M3 (300 map/unmap rounds), M4, G5",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "work area",
+   "kind": "X11 property",
+   "direction": "window manager (trusted) -> qubes-guid",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/xside.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "update_work_area": [
+       476,
+       596
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/xside.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "update_work_area": [
+       473,
+       583
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "_NET_CURRENT_DESKTOP <= 2^20",
+    "_NET_WORKAREA read from offset 0 (PR #196); short or malformed property keeps the old area",
+    "each value <= 2^20"
+   ],
+   "test_proof": [
+    "PR #196 evidence (earlier P4-02 runs, not repeated here)",
+    "fuzz/guid_fuzz.c (stateful libFuzzer, 600 s per tree, 0 artifacts)"
+   ],
+   "notes": "Only dom0 X clients can change these properties."
+  },
+  {
+   "id": "vchan transport",
+   "kind": "transport",
+   "direction": "qube (untrusted) -> qubes-guid in dom0 / GUI domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-common/txrx-vchan.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "read_data": [
+       94,
+       108
+      ],
+      "write_data": [
+       71,
+       85
+      ],
+      "real_write_message": [
+       87,
+       92
+      ],
+      "wait_for_vchan_or_argfd_once": [
+       110,
+       140
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-common/txrx-vchan.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "read_data": [
+       94,
+       108
+      ],
+      "write_data": [
+       71,
+       85
+      ],
+      "real_write_message": [
+       87,
+       92
+      ],
+      "wait_for_vchan_or_argfd_once": [
+       110,
+       140
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "read_data() returns only full reads; vchan error or EOF ends or restarts the daemon"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py (all cases run over the socket vchan backend)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "output buffer",
+   "kind": "transport",
+   "direction": "qubes-guid -> qube",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-common/double-buffer.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "double_buffer_append": [
+       51,
+       98
+      ],
+      "double_buffer_substract": [
+       110,
+       133
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-common/double-buffer.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "double_buffer_append": [
+       50,
+       84
+      ],
+      "double_buffer_substract": [
+       96,
+       119
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "single write <= BUFFER_SIZE_MAX, total <= BUFFER_SIZE_MAX, else exit(1); PR #190 sizes it for 64 MiB images and skips zero-size memcpy"
+   ],
+   "test_proof": [
+    "tests/t4_suite.py on the +PRs builds runs with -fsanitize=undefined including nonnull-attribute: 0 reports"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "label icon PNG",
+   "kind": "file",
+   "direction": "dom0 file (trusted) -> qubes-guid",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "gui-daemon/png.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "load_png": [
+       11,
+       129
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "gui-daemon/png.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "load_png": [
+       11,
+       129
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "png.c only decodes the icon file named on the dom0 command line; no qube data reaches it"
+   ],
+   "test_proof": [
+    "none needed"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "qui-clipboard",
+   "kind": "clipboard writer/reader",
+   "direction": "dom0 user -> global clipboard files",
+   "source": {
+    "desktop-linux-manager main": {
+     "file": "qui/clipboard.py",
+     "commit": "d5aefb9de99c211056bf1df86667d37d1555ab11",
+     "lines": {
+      "copy_dom0_clipboard": [
+       454,
+       510
+      ],
+      "write_metadata": [
+       513,
+       538
+      ],
+      "clear_clipboard": [
+       565,
+       582
+      ],
+      "process_IN_CLOSE_WRITE": [
+       223,
+       274
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "writes .bin or .image, .source, .xevent and .metadata under appviewer.lock, with the GTK event time"
+   ],
+   "test_proof": [
+    "source reading; not driven in the container (needs a real tray click for the event time)"
+   ],
+   "notes": "Upstream PR #361 (HW42) adds size limits here."
+  },
+  {
+   "id": "qubes_config copy_to_global_clipboard",
+   "kind": "clipboard writer",
+   "direction": "dom0 user (Qubes Update, Global Config) -> global clipboard files",
+   "source": {
+    "desktop-linux-manager main": {
+     "file": "qubes_config/widgets/gtk_utils.py",
+     "commit": "d5aefb9de99c211056bf1df86667d37d1555ab11",
+     "lines": {
+      "copy_to_global_clipboard": [
+       326,
+       334
+      ],
+      "appviewer_lock": [
+       315,
+       323
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "BEFORE the Track 04 patch: writes .bin, .source, .xevent only; .metadata and .image keep describing the previous operation",
+    "AFTER: rejects empty text and UTF-8 payloads over 256,000 bytes, sets umask(0o007) (0660) under appviewer.lock, truncates .image, writes .xevent and .metadata with uint32 time.monotonic() ms, and writes .source last in place"
+   ],
+   "test_proof": [
+    "tests/t4_clip.py: FAIL before, PASS after, on qubes-guid v4.3.20, v4.3.20+PRs and main+PRs",
+    "qubes_config/tests/test_gtk_utils.py: 2 failed before, all passed after"
+   ],
+   "notes": "Finding T04-CLIP-1."
+  },
+  {
+   "id": "qubesmanager clipboard",
+   "kind": "clipboard writer",
+   "direction": "dom0 user (Qube Manager log viewer) -> global clipboard files",
+   "source": {
+    "qubes-manager main": {
+     "file": "qubesmanager/clipboard.py",
+     "commit": "55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b",
+     "lines": {
+      "copy_text_to_qubes_clipboard": [
+       39,
+       73
+      ],
+      "do_dom0_copy": [
+       35,
+       36
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "main and v4.3.25: writes .bin and .source only",
+    "with PR qubes-manager#484: size limit, .image truncated, .xevent and .metadata written"
+   ],
+   "test_proof": [
+    "tests/t4_clip.py: FAIL with qubes-manager main and release4.3, PASS with PR #484"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "agent clipboard handlers",
+   "kind": "clipboard reader (in the qube)",
+   "direction": "qubes-guid (trusted by the qube) -> GUI agent",
+   "source": {
+    "gui-agent-linux main": {
+     "file": "gui-agent/vmside.c",
+     "commit": "2ff799ab85421dcbb34a2983c8c4e23dd611fc28",
+     "lines": {
+      "handle_clipboard_req": [
+       2609,
+       2626
+      ],
+      "handle_clipboard_data": [
+       2628,
+       2651
+      ],
+      "handle_clipboard_data_image": [
+       2653,
+       2677
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "text: allocates len+1 and reads len bytes; no upper bound in main (upstream PR qubes-gui-agent-linux#278 and the verified 11330b patch add one)",
+    "image: length and geometry validated"
+   ],
+   "test_proof": [
+    "not re-tested here; see verified patch 11330b and advisory 29-HIGH-OPTIN"
+   ],
+   "notes": "The sender is dom0 or the GUI domain, which the qube already trusts with its display and input."
+  },
+  {
+   "id": "audio playback data",
+   "kind": "audio vchan",
+   "direction": "qube -> pacat-simple-vchan in dom0 / audio domain",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "pulse/pacat-simple-vchan.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "vchan_play_callback": [
+       420,
+       436
+      ],
+      "process_playback_data": [
+       208,
+       274
+      ],
+      "stream_write_callback": [
+       347,
+       354
+      ],
+      "playback_stream_drain": [
+       276,
+       291
+      ],
+      "playback_stream_drain_cb": [
+       293,
+       344
+      ],
+      "start_drain": [
+       190,
+       206
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "pulse/pacat-simple-vchan.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "vchan_play_callback": [
+       420,
+       436
+      ],
+      "process_playback_data": [
+       208,
+       274
+      ],
+      "stream_write_callback": [
+       347,
+       354
+      ],
+      "playback_stream_drain": [
+       276,
+       291
+      ],
+      "playback_stream_drain_cb": [
+       293,
+       344
+      ],
+      "start_drain": [
+       190,
+       206
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "read length = min(vchan data ready, PulseAudio writable size), into a buffer PulseAudio sized",
+    "short read, error or EOF: quit"
+   ],
+   "test_proof": [
+    "fuzz/pacat_fuzz.c model harness, 90 s per tree"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "audio control commands",
+   "kind": "audio vchan",
+   "direction": "qube -> pacat-simple-vchan",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "pulse/pacat-simple-vchan.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "vchan_rec_callback": [
+       438,
+       517
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "pulse/pacat-simple-vchan.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "vchan_rec_callback": [
+       438,
+       517
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "4-byte commands; only SOURCE_START/STOP and SINK_CORK/UNCORK act, others ignored",
+    "recording is un-corked only while QubesDB audio-input-config is 1"
+   ],
+   "test_proof": [
+    "fuzz/pacat_fuzz.c: upstream code aborts in the libpulse model (\"cork on NULL stream\") when a command arrives before the PulseAudio stream exists; with verified patch 11330c: 0 crashes in 250k+ runs",
+    "privacy oracle of the harness (no microphone bytes unless QubesDB said 1): never tripped"
+   ],
+   "notes": "Known, published as 31-MEDIUM (outside the threat model): the qube only ends its own audio proxy. Not fixed by any open upstream PR."
+  },
+  {
+   "id": "audio record data",
+   "kind": "audio vchan",
+   "direction": "pacat-simple-vchan -> qube",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "pulse/pacat-simple-vchan.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "send_rec_data": [
+       356,
+       407
+      ],
+      "stream_read_callback": [
+       410,
+       417
+      ],
+      "is_rec_allowed_from_qdb": [
+       910,
+       934
+      ],
+      "connect_disconnect_rec_stream_locked": [
+       661,
+       717
+      ],
+      "control_socket_callback": [
+       936,
+       971
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "pulse/pacat-simple-vchan.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "send_rec_data": [
+       356,
+       407
+      ],
+      "stream_read_callback": [
+       410,
+       417
+      ],
+      "is_rec_allowed_from_qdb": [
+       910,
+       934
+      ],
+      "connect_disconnect_rec_stream_locked": [
+       661,
+       717
+      ],
+      "control_socket_callback": [
+       936,
+       971
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "nothing is written unless rec_allowed",
+    "never_block: write limited to vchan buffer space"
+   ],
+   "test_proof": [
+    "fuzz/pacat_fuzz.c privacy oracle"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "audio vchan lifecycle",
+   "kind": "audio vchan",
+   "direction": "qube -> pacat-simple-vchan",
+   "source": {
+    "gui-daemon main+PRs": {
+     "file": "pulse/pacat-simple-vchan.c",
+     "commit": "307b3ae7d40748b6e71bd4a1451341983320bb90",
+     "lines": {
+      "check_vchan_eof_timer": [
+       892,
+       908
+      ],
+      "vchan_play_async_connect": [
+       1090,
+       1115
+      ],
+      "vchan_rec_async_connect": [
+       1117,
+       1142
+      ],
+      "pulseaudio_reconnect": [
+       125,
+       156
+      ],
+      "context_state_callback": [
+       733,
+       838
+      ]
+     }
+    },
+    "gui-daemon v4.3.20": {
+     "file": "pulse/pacat-simple-vchan.c",
+     "commit": "0542143e1bafbab52230feb8bed8433d86672ff2",
+     "lines": {
+      "check_vchan_eof_timer": [
+       892,
+       908
+      ],
+      "vchan_play_async_connect": [
+       1090,
+       1115
+      ],
+      "vchan_rec_async_connect": [
+       1117,
+       1142
+      ],
+      "pulseaudio_reconnect": [
+       125,
+       156
+      ],
+      "context_state_callback": [
+       733,
+       838
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "peer disconnect: drain and quit"
+   ],
+   "test_proof": [
+    "fuzz/pacat_fuzz.c (EOF and reconnect events)"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "PipeWire agent: capture",
+   "kind": "audio vchan (in the qube)",
+   "direction": "audio domain / dom0 -> PipeWire module in the qube",
+   "source": {
+    "gui-agent-linux main": {
+     "file": "pipewire/qubes-pw-module.c",
+     "commit": "2ff799ab85421dcbb34a2983c8c4e23dd611fc28",
+     "lines": {
+      "capture_stream_process": [
+       1189,
+       1260
+      ],
+      "discard_unwanted_recorded_data": [
+       997,
+       1022
+      ],
+      "vchan_ready": [
+       882,
+       931
+      ],
+      "trigger_process": [
+       485,
+       535
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "bytes read = min(requested*frame_size, buffer maxsize, vchan data ready); the rest of the buffer is zeroed",
+    "unwanted data discarded through a 512-byte stack buffer with bounded reads"
+   ],
+   "test_proof": [
+    "source reading; frontier patch qubes-gui-agent-linux-pipewire-main.patch (68/68 ASan/UBSan tests, earlier run) still applies to origin/main"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "PipeWire agent: playback and control",
+   "kind": "audio vchan (in the qube)",
+   "direction": "PipeWire module in the qube -> audio domain / dom0",
+   "source": {
+    "gui-agent-linux main": {
+     "file": "pipewire/qubes-pw-module.c",
+     "commit": "2ff799ab85421dcbb34a2983c8c4e23dd611fc28",
+     "lines": {
+      "playback_stream_process": [
+       1262,
+       1315
+      ],
+      "process_control_commands": [
+       1046,
+       1103
+      ],
+      "connect_stream": [
+       659,
+       696
+      ],
+      "stream_shutdown": [
+       703,
+       711
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "bytes written = min(chunk size, vchan buffer space)",
+    "control commands need 4 bytes of buffer space"
+   ],
+   "test_proof": [
+    "source reading; same frontier patch"
+   ],
+   "notes": ""
+  },
+  {
+   "id": "PulseAudio agent module",
+   "kind": "audio vchan (in the qube)",
+   "direction": "audio domain / dom0 <-> module-vchan-sink in the qube",
+   "source": {
+    "gui-agent-linux main": {
+     "file": "pulse/module-vchan-sink.c",
+     "commit": "2ff799ab85421dcbb34a2983c8c4e23dd611fc28",
+     "lines": {
+      "process_source_data": [
+       381,
+       413
+      ],
+      "process_sink_render": [
+       333,
+       379
+      ],
+      "write_to_vchan": [
+       306,
+       331
+      ],
+      "thread_func": [
+       415,
+       514
+      ]
+     }
+    }
+   },
+   "invariants": [
+    "record read bounded by the remaining memblock length (16 KiB block)",
+    "discard read bounded by sizeof(buf)"
+   ],
+   "test_proof": [
+    "source reading only"
+   ],
+   "notes": ""
+  }
+ ]
+}

@@ -1,0 +1,259 @@
+=== Trace 55: Live Qubes OS 4.3.2 dom0 Pre/Post Verification of Clone-Safe Duplicate-IP NetVM Firewall Guard (#11365 / qubes-core-admin#1011) ===
+Date: 2026-12-10
+
+### dom0 environment and package versions
+Thu Dec 10 19:05:46 UTC 2026
+xen-hypervisor-4.19.6-7.fc41.x86_64
+kernel-6.18.51-1.qubes.fc41.x86_64
+kernel-6.18.64-1.qubes.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-db-dom0-4.3.3-1.fc41.x86_64
+$ uname -r
+6.18.64-1.qubes.fc41.x86_64
+[rc=0]
+$ sha256sum /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py /usr/lib/python3.13/site-packages/qubes/app.py
+9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5  /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+bb20fce4b1adfb0b226a775c93276315dddca21534f53fd35485dfc3b064b4f6  /usr/lib/python3.13/site-packages/qubes/app.py
+[rc=0]
+$ rpm -V qubes-core-dom0
+missing     /usr/lib/python3.13/site-packages/qubes/__pycache__/firewall.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/__pycache__/firewall.cpython-313.pyc
+missing     /usr/lib/python3.13/site-packages/qubes/ext/__pycache__/audio.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/ext/__pycache__/audio.cpython-313.pyc
+missing     /usr/lib/python3.13/site-packages/qubes/ext/__pycache__/gui.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/ext/__pycache__/gui.cpython-313.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/__pycache__/dispvm.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/__pycache__/dispvm.cpython-313.pyc
+missing     /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/dvmtemplate.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/dvmtemplate.cpython-313.pyc
+.M.......    /var/run/qubes
+[rc=1]
+
+### PRE-FIX (stock qubes-core-dom0 4.3.53): duplicate static IP allows two running qubes and overwrites running qube's firewall on sys-firewall
+$ qvm-create -q -l red -t fedora-44-xfce t15-src
+[rc=0]
+$ qvm-prefs t15-src netvm sys-firewall
+[rc=0]
+$ qvm-prefs t15-src guivm 
+[rc=0]
+$ qvm-prefs t15-src memory 600
+[rc=0]
+$ qvm-prefs t15-src maxmem 1000
+[rc=0]
+$ qvm-prefs t15-src qrexec_timeout 1200
+[rc=0]
+$ qvm-prefs t15-src kernelopts swiotlb=2048 xen_scrub_pages=0
+[rc=0]
+$ qvm-prefs t15-src ip 10.137.0.233
+[rc=0]
+$ qvm-firewall t15-src add action=drop
+[rc=0]
+$ qvm-firewall t15-src del --rule-no 0
+[rc=0]
+$ qvm-firewall --raw t15-src list
+action=drop
+[rc=0]
+$ qvm-start -q t15-src
+[rc=0]
+$ qvm-ls t15-src
+please wait... ........
+NAME     STATE    CLASS  LABEL  TEMPLATE        NETVM
+t15-src  Running  AppVM  red    fedora-44-xfce  sys-firewall
+[rc=0]
+$ qubesdb-multiread -d sys-firewall /qubes-firewall/10.137.0.233/
+0000 = action=drop
+policy = drop
+[rc=0]
+$ qubesdb-read -d sys-firewall /qubes-firewall/10.137.0.233/0000
+action=drop
+[rc=0]
+$ qvm-clone -q t15-src t15-clone
+[rc=0]
+$ qvm-prefs t15-clone ip
+10.137.0.233
+[rc=0]
+$ qvm-firewall t15-clone reset
+[rc=0]
+$ qvm-firewall --raw t15-clone list
+action=accept
+[rc=0]
+$ qvm-start -q t15-clone
+[rc=0]
+$ qvm-ls t15-src t15-clone
+please wait... ..............
+NAME       STATE    CLASS  LABEL  TEMPLATE        NETVM
+t15-clone  Running  AppVM  red    fedora-44-xfce  sys-firewall
+t15-src    Running  AppVM  red    fedora-44-xfce  sys-firewall
+[rc=0]
+$ qubesdb-multiread -d sys-firewall /qubes-firewall/10.137.0.233/
+0000 = action=accept
+policy = drop
+[rc=0]
+$ qubesdb-read -d sys-firewall /qubes-firewall/10.137.0.233/0000
+action=accept
+[rc=0]
+$ qvm-shutdown -q --wait --timeout 120 t15-clone
+[rc=0]
+$ qvm-remove -q -f t15-clone
+[rc=0]
+$ qvm-shutdown -q --wait --timeout 120 t15-src
+[rc=0]
+
+### POST-FIX: apply 11317c-clone-safe-r43.patch to temporary copies of net.py and app.py, bind-mount, restart qubesd
+$ python3 /tmp/t15_net/apply_11317c.py /tmp/t15_net/11317c-clone-safe-r43.patch /usr/lib/python3.13/site-packages /tmp/t15_net/patched
+patched /usr/lib/python3.13/site-packages/qubes/app.py -> /tmp/t15_net/patched/app.py (fuzz=0, sha256=5eace54fee53b6136866b7ac258782e942640a1f3a2e7e5ed7ed768185890abf)
+patched /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py -> /tmp/t15_net/patched/net.py (fuzz=0, sha256=b34472c807431396ade7dacaf688085740173414472f001a2114d061940de406)
+[rc=0]
+$ getenforce
+Disabled
+[rc=0]
+$ mount --bind /tmp/t15_net/patched/net.py /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+[rc=0]
+$ mount --bind /tmp/t15_net/patched/app.py /usr/lib/python3.13/site-packages/qubes/app.py
+[rc=0]
+$ sha256sum /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py /usr/lib/python3.13/site-packages/qubes/app.py
+b34472c807431396ade7dacaf688085740173414472f001a2114d061940de406  /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+5eace54fee53b6136866b7ac258782e942640a1f3a2e7e5ed7ed768185890abf  /usr/lib/python3.13/site-packages/qubes/app.py
+[rc=0]
+$ systemctl restart qubesd
+[rc=0]
+$ systemctl is-active qubesd
+active
+[rc=0]
+
+### POST-FIX step 1: start t15-src with static IP 10.137.0.233 and drop firewall
+$ qvm-prefs t15-src ip 10.137.0.233
+[rc=0]
+$ qvm-firewall --raw t15-src list
+action=drop
+[rc=0]
+$ qvm-start -q t15-src
+[rc=0]
+$ qvm-ls t15-src
+please wait... ........
+NAME     STATE    CLASS  LABEL  TEMPLATE        NETVM
+t15-src  Running  AppVM  red    fedora-44-xfce  sys-firewall
+[rc=0]
+$ qubesdb-multiread -d sys-firewall /qubes-firewall/10.137.0.233/
+0000 = action=drop
+policy = drop
+[rc=0]
+$ qubesdb-read -d sys-firewall /qubes-firewall/10.137.0.233/0000
+action=drop
+[rc=0]
+
+### POST-FIX step 2: unmodified qvm-clone t15-src t15-clone succeeds while t15-src is running
+$ qvm-clone t15-src t15-clone
+t15-clone: Cloning private volume
+[rc=0]
+$ qvm-prefs t15-clone netvm
+sys-firewall
+[rc=0]
+$ qvm-prefs t15-clone ip
+10.137.0.233
+[rc=0]
+
+### POST-FIX step 3: setting t15-clone firewall to accept leaves sys-firewall /qubes-firewall/10.137.0.233/0000 untouched (action=drop)
+$ qvm-firewall t15-clone reset
+[rc=0]
+$ qvm-firewall --raw t15-clone list
+action=accept
+[rc=0]
+$ qubesdb-multiread -d sys-firewall /qubes-firewall/10.137.0.233/
+0000 = action=drop
+policy = drop
+[rc=0]
+$ qubesdb-read -d sys-firewall /qubes-firewall/10.137.0.233/0000
+action=drop
+[rc=0]
+
+### POST-FIX step 4: qvm-start t15-clone while t15-src runs is refused cleanly
+$ qvm-start t15-clone
+Error: Cannot start qube t15-clone: address 10.137.0.233 is already used by another running qube on sys-firewall
+[rc=1]
+$ qvm-ls t15-src t15-clone
+please wait... ..............
+NAME       STATE    CLASS  LABEL  TEMPLATE        NETVM
+t15-clone  Halted   AppVM  red    fedora-44-xfce  sys-firewall
+t15-src    Running  AppVM  red    fedora-44-xfce  sys-firewall
+[rc=0]
+$ qubesdb-multiread -d sys-firewall /qubes-firewall/10.137.0.233/
+0000 = action=drop
+policy = drop
+[rc=0]
+$ qubesdb-read -d sys-firewall /qubes-firewall/10.137.0.233/0000
+action=drop
+[rc=0]
+
+### POST-FIX step 5: changing t15-src ip online to 10.137.0.234 without restarting still protects live interface 10.137.0.233 (_active_net)
+$ qvm-prefs t15-src ip 10.137.0.234
+[rc=0]
+$ qvm-prefs t15-src ip
+10.137.0.234
+[rc=0]
+$ qvm-prefs t15-clone ip
+10.137.0.233
+[rc=0]
+$ qvm-start t15-clone
+Error: Cannot start qube t15-clone: address 10.137.0.233 is already used by another running qube on sys-firewall
+[rc=1]
+$ qvm-ls t15-src t15-clone
+please wait... ..............
+NAME       STATE    CLASS  LABEL  TEMPLATE        NETVM
+t15-clone  Halted   AppVM  red    fedora-44-xfce  sys-firewall
+t15-src    Running  AppVM  red    fedora-44-xfce  sys-firewall
+[rc=0]
+$ qubesdb-multiread -d sys-firewall /qubes-firewall/10.137.0.233/
+0000 = action=drop
+policy = drop
+[rc=0]
+$ qubesdb-read -d sys-firewall /qubes-firewall/10.137.0.233/0000
+action=drop
+[rc=0]
+
+### POST-FIX step 6: after qvm-shutdown --wait t15-src, qvm-start t15-clone succeeds with t15-clone's own accept rules
+$ qvm-shutdown --wait --timeout 120 t15-src
+[rc=0]
+$ qvm-start -q t15-clone
+[rc=0]
+$ qvm-ls t15-src t15-clone
+please wait... ..............
+NAME       STATE    CLASS  LABEL  TEMPLATE        NETVM
+t15-clone  Running  AppVM  red    fedora-44-xfce  sys-firewall
+t15-src    Halted   AppVM  red    fedora-44-xfce  sys-firewall
+[rc=0]
+$ qubesdb-multiread -d sys-firewall /qubes-firewall/10.137.0.233/
+0000 = action=accept
+policy = drop
+[rc=0]
+$ qubesdb-read -d sys-firewall /qubes-firewall/10.137.0.233/0000
+action=accept
+[rc=0]
+$ qvm-shutdown --wait --timeout 120 t15-clone
+[rc=0]
+
+### CLEANUP (trap)
+$ findmnt -n /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+[rc=1]
+$ findmnt -n /usr/lib/python3.13/site-packages/qubes/app.py
+[rc=1]
+$ sha256sum /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py /usr/lib/python3.13/site-packages/qubes/app.py
+9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5  /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+bb20fce4b1adfb0b226a775c93276315dddca21534f53fd35485dfc3b064b4f6  /usr/lib/python3.13/site-packages/qubes/app.py
+[rc=0]
+$ sh -c qvm-ls --raw-list | grep '^t15-'
+[rc=1]
+$ rpm -V qubes-core-dom0
+missing     /usr/lib/python3.13/site-packages/qubes/__pycache__/firewall.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/__pycache__/firewall.cpython-313.pyc
+missing     /usr/lib/python3.13/site-packages/qubes/ext/__pycache__/audio.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/ext/__pycache__/audio.cpython-313.pyc
+missing     /usr/lib/python3.13/site-packages/qubes/ext/__pycache__/gui.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/ext/__pycache__/gui.cpython-313.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/__pycache__/dispvm.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/__pycache__/dispvm.cpython-313.pyc
+missing     /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/dvmtemplate.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/dvmtemplate.cpython-313.pyc
+.M.......    /var/run/qubes
+[rc=1]

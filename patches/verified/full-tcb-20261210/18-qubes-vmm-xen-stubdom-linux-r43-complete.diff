@@ -1,0 +1,392 @@
+From e85008217bdec864c715e4d0a2b4d8c17178678a Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 13:59:29 +0000
+Subject: [PATCH] vchan-socket-proxy, rootfs/init, Patch0005: complete R4.3
+ backport and FD/EOF guards
+
+Backport the missing commits 1/3 and 2/3 from s2/02 onto release4.3
+(45b6b86 + s2/02b) and tighten select() bounds:
+
+1. helpers/vchan-socket-proxy.c: only add positive read() return values
+   to insiz so EAGAIN/EINTR (-1) cannot underflow insiz to -1 and write
+   before inbuf or pass SIZE_MAX to libxenvchan_write(); initialize
+   ctrl->blocking = 0; add 'r:' to getopt_long() and validate
+   --reconnect-marker with strtol(); validate file descriptors against
+   [0, FD_SETSIZE) in parse_fd(), flush_socket_out(), and data_loop();
+   bound socket-EOF vchan draining with a 1s select() timeout.
+2. rootfs/init: preserve per-entry dm-argv positional arguments (skipping
+   empty entries) instead of joining and re-splitting on newlines.
+3. qemu/patches/0005: fix 1 << 32 shift UB, shift and bound emul_mask,
+   and pass merged d->config bytes with w1cmask masked.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ helpers/vchan-socket-proxy.c                  | 120 ++++++++++++++----
+ ...ve-back-data-only-for-declared-regis.patch |  18 ++-
+ rootfs/init                                   |  38 ++++--
+ 3 files changed, 137 insertions(+), 39 deletions(-)
+
+diff --git a/helpers/vchan-socket-proxy.c b/helpers/vchan-socket-proxy.c
+index 19120ac..cc71d3b 100644
+--- a/helpers/vchan-socket-proxy.c
++++ b/helpers/vchan-socket-proxy.c
+@@ -166,6 +166,10 @@ static void flush_socket_out(int output_fd) {
+             struct timeval tv = { .tv_sec = 1, .tv_usec = 0 };
+             int sret;
+ 
++            if (output_fd >= FD_SETSIZE) {
++                outsiz = 0;
++                break;
++            }
+             FD_ZERO(&wfds);
+             FD_SET(output_fd, &wfds);
+             sret = select(output_fd + 1, NULL, &wfds, NULL, &tv);
+@@ -179,6 +183,37 @@ static void flush_socket_out(int output_fd) {
+     }
+ }
+ 
++static void flush_vchan_in(struct libxenvchan *ctrl) {
++    int vfd = libxenvchan_fd_for_select(ctrl);
++
++    while (insiz > 0 && libxenvchan_is_open(ctrl)) {
++        vchan_wr(ctrl);
++        if (insiz <= 0)
++            break;
++        if (vfd < 0 || vfd >= FD_SETSIZE) {
++            insiz = 0;
++            break;
++        }
++        fd_set rfds;
++        struct timeval tv = { .tv_sec = 1, .tv_usec = 0 };
++        int sret;
++
++        FD_ZERO(&rfds);
++        FD_SET(vfd, &rfds);
++        sret = select(vfd + 1, &rfds, NULL, NULL, &tv);
++        if (sret < 0 && errno == EINTR)
++            continue;
++        if (sret <= 0) {
++            insiz = 0;
++            break;
++        }
++        if (libxenvchan_wait(ctrl) < 0) {
++            insiz = 0;
++            break;
++        }
++    }
++}
++
+ static int set_nonblocking(int fd, int nonblocking) {
+     int flags = fcntl(fd, F_GETFL);
+     if (flags == -1)
+@@ -195,19 +230,42 @@ static int set_nonblocking(int fd, int nonblocking) {
+     return 0;
+ }
+ 
++static int parse_fd(const char *path_or_fd, int *fd) {
++    char *endptr;
++    long long value;
++
++    if (path_or_fd[0] == '\0') {
++        fprintf(stderr, "empty socket path\n");
++        return -1;
++    }
++
++    errno = 0;
++    value = strtoll(path_or_fd, &endptr, 0);
++    if (*endptr != '\0')
++        return 0;
++    if (errno != 0 || value < 0 || value >= FD_SETSIZE) {
++        fprintf(stderr, "invalid file descriptor \"%s\"\n", path_or_fd);
++        return -1;
++    }
++
++    *fd = (int)value;
++    return 1;
++}
++
+ static int connect_socket(const char *path_or_fd) {
+     int fd;
+-    char *endptr;
+     struct sockaddr_un addr;
+ 
+-    fd = strtoll(path_or_fd, &endptr, 0);
+-    if (*endptr == '\0') {
++    switch (parse_fd(path_or_fd, &fd)) {
++    case -1:
++        return -1;
++    case 1:
+         set_nonblocking(fd, 1);
+         return fd;
+     }
+ 
+     if (strlen(path_or_fd) >= sizeof(addr.sun_path)) {
+-        fprintf(stderr, "UNIX socket path \"%s\" too long (%zd >= %zd)\n",
++        fprintf(stderr, "UNIX socket path \"%s\" too long (%zu >= %zu)\n",
+                 path_or_fd, strlen(path_or_fd), sizeof(addr.sun_path));
+         return -1;
+     }
+@@ -233,16 +291,17 @@ static int connect_socket(const char *path_or_fd) {
+ 
+ static int listen_socket(const char *path_or_fd) {
+     int fd;
+-    char *endptr;
+     struct sockaddr_un addr;
+ 
+-    fd = strtoll(path_or_fd, &endptr, 0);
+-    if (*endptr == '\0') {
++    switch (parse_fd(path_or_fd, &fd)) {
++    case -1:
++        return -1;
++    case 1:
+         return fd;
+     }
+ 
+     if (strlen(path_or_fd) >= sizeof(addr.sun_path)) {
+-        fprintf(stderr, "UNIX socket path \"%s\" too long (%zd >= %zd)\n",
++        fprintf(stderr, "UNIX socket path \"%s\" too long (%zu >= %zu)\n",
+                 path_or_fd, strlen(path_or_fd), sizeof(addr.sun_path));
+         return -1;
+     }
+@@ -303,8 +362,10 @@ static struct libxenvchan *connect_vchan(int domid, const char *path) {
+         /* don't care about exact which fired the watch */
+         free(watch_ret);
+         ctrl = libxenvchan_client_init(NULL, domid, path);
+-        if (ctrl)
++        if (ctrl) {
++            ctrl->blocking = 0;
+             break;
++        }
+ 
+         ret = xc_domain_getinfo_single(xc, domid, &dominfo);
+         /* break the loop if domain is definitely not there anymore, but
+@@ -352,13 +413,20 @@ int data_loop(struct vchan_proxy_state *state)
+         FD_ZERO(&rfds);
+         FD_ZERO(&wfds);
+ 
++        if (libxenvchan_fd < 0 || libxenvchan_fd >= FD_SETSIZE ||
++            state->input_fd >= FD_SETSIZE || state->output_fd >= FD_SETSIZE) {
++            fprintf(stderr, "file descriptor exceeds FD_SETSIZE\n");
++            close_state_fds(state);
++            return -1;
++        }
++
+         max_fd = -1;
+-        if (state->input_fd != -1 && insiz != BUFSIZE) {
++        if (state->input_fd >= 0 && insiz != BUFSIZE) {
+             FD_SET(state->input_fd, &rfds);
+             if (state->input_fd > max_fd)
+                 max_fd = state->input_fd;
+         }
+-        if (state->output_fd != -1 && outsiz) {
++        if (state->output_fd >= 0 && outsiz) {
+             FD_SET(state->output_fd, &wfds);
+             if (state->output_fd > max_fd)
+                 max_fd = state->output_fd;
+@@ -388,25 +456,22 @@ int data_loop(struct vchan_proxy_state *state)
+ 
+         if (state->input_fd >= 0 && FD_ISSET(state->input_fd, &rfds)) {
+             ret = read(state->input_fd, inbuf + insiz, BUFSIZE - insiz);
+-            if (ret < 0 && errno != EAGAIN)
++            /* on EAGAIN/EINTR retry on the next select() iteration */
++            if (ret < 0 && errno != EAGAIN && errno != EINTR)
+                 exit(1);
+-            if (verbose)
++            if (verbose && ret > 0)
+                 fprintf(stderr, "from-unix: %.*s\n", ret, inbuf + insiz);
+             if (ret == 0) {
+                 /* EOF on socket, write everything in the buffer and close the
+                  * state->input_fd socket */
+-                while (insiz && libxenvchan_is_open(state->ctrl)) {
+-                    vchan_wr(state->ctrl);
+-                    if (insiz)
+-                        libxenvchan_wait(state->ctrl);
+-                }
++                flush_vchan_in(state->ctrl);
+                 close_state_fds(state);
+                 insiz = 0;
+                 outsiz = 0;
+                 /* TODO: maybe signal the vchan client somehow? */
+                 break;
+             }
+-            if (ret)
++            if (ret > 0)
+                 insiz += ret;
+             vchan_wr(state->ctrl);
+         }
+@@ -488,7 +553,7 @@ int main(int argc, char **argv)
+ 
+     signal(SIGPIPE, SIG_IGN);
+ 
+-    while ((opt = getopt_long(argc, argv, "m:vs:", options, NULL)) != -1) {
++    while ((opt = getopt_long(argc, argv, "m:vs:r:", options, NULL)) != -1) {
+         switch (opt) {
+             case 'm':
+                 if (strcmp(optarg, "server") == 0)
+@@ -507,15 +572,21 @@ int main(int argc, char **argv)
+             case 's':
+                 state_path = optarg;
+                 break;
+-            case 'r':
++            case 'r': {
++                char *endptr;
++                long value;
++
+                 errno = 0;
+-                reconnect_marker_value = strtol(optarg, NULL, 0);
+-                if (errno != 0 || reconnect_marker_value < 0 || reconnect_marker_value > 255) {
++                value = strtol(optarg, &endptr, 0);
++                if (errno != 0 || endptr == optarg || *endptr != '\0' ||
++                        value < 0 || value > 255) {
+                     fprintf(stderr, "invalid argument for --reconnect-marker, "
+                                     "must be a number between 0 and 255\n");
+                     usage(argv);
+                 }
++                reconnect_marker_value = (int)value;
+                 break;
++            }
+             case '?':
+                 usage(argv);
+         }
+@@ -534,6 +605,7 @@ int main(int argc, char **argv)
+             perror("libxenvchan_server_init");
+             exit(1);
+         }
++        state.ctrl->blocking = 0;
+     } else {
+         if (strcmp(socket_path, "-") == 0) {
+             state.input_fd = 0;
+@@ -608,7 +680,7 @@ int main(int argc, char **argv)
+                 const char marker_buf[] = { reconnect_marker_value };
+ 
+                 if (libxenvchan_write(state.ctrl, marker_buf, sizeof(marker_buf))
+-                        != sizeof(marker_buf)) {
++                        != (int)sizeof(marker_buf)) {
+                     fprintf(stderr, "failed to send reconnect marker\n");
+                     break;
+                 }
+diff --git a/qemu/patches/0005-hw-xen-xen_pt-Save-back-data-only-for-declared-regis.patch b/qemu/patches/0005-hw-xen-xen_pt-Save-back-data-only-for-declared-regis.patch
+index 09b8838..b818679 100644
+--- a/qemu/patches/0005-hw-xen-xen_pt-Save-back-data-only-for-declared-regis.patch
++++ b/qemu/patches/0005-hw-xen-xen_pt-Save-back-data-only-for-declared-regis.patch
+@@ -48,31 +48,35 @@ index 36e6f93c3..1c08990bf 100644
+                  return;
+              }
+  
+-+            emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
+++            emul_mask |= (uint32_t)(((1ULL << (reg->size * 8)) - 1ULL) << ((find_addr & 3) * 8));
+ +
+              /* calculate next address to find */
+              emul_len -= reg->size;
+              if (emul_len > 0) {
+-@@ -396,6 +398,24 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
++@@ -396,6 +398,28 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+      /* need to shift back before passing them to xen_host_pci_set_block. */
+      val >>= (addr & 3) << 3;
+  
+ +    /* store emulated registers after calling their handlers */
+-+    write_val = val;
+++    emul_mask >>= (addr & 3) << 3;
+ +    for (index = 0; index < len; index += emul_len) {
+ +        emul_len = 0;
+-+        while (emul_mask & 0xff) {
+++        while (index + emul_len < len && (emul_mask & 0xff)) {
+ +            emul_len++;
+ +            emul_mask >>= 8;
+ +        }
+ +        if (emul_len) {
+-+            uint32_t mask = ((1L << (emul_len * 8)) - 1);
+-+            pci_default_write_config(d, addr + index, write_val & mask, emul_len);
+++            uint32_t saved_w1c = 0;
+++            write_val = 0;
+++            memcpy(&write_val, d->config + addr + index, emul_len);
+++            memcpy(&saved_w1c, d->w1cmask + addr + index, emul_len);
+++            memset(d->w1cmask + addr + index, 0, emul_len);
+++            pci_default_write_config(d, addr + index, write_val, emul_len);
+++            memcpy(d->w1cmask + addr + index, &saved_w1c, emul_len);
+ +        } else {
+ +            emul_mask >>= 8;
+ +            emul_len = 1;
+ +        }
+-+        write_val >>= emul_len * 8;
+ +    }
+ +
+      memory_region_transaction_commit();
+diff --git a/rootfs/init b/rootfs/init
+index 8a14250..2f38803 100755
+--- a/rootfs/init
++++ b/rootfs/init
+@@ -16,9 +16,16 @@ printf "%d\n" "$((2**30))" > /sys/module/xen_gntalloc/parameters/limit
+ 
+ domid=$(/bin/xenstore-read "target")
+ vm_path=$(xenstore-read "/local/domain/$domid/vm")
+-# convert multiple keys into \n separated arguments, as shell doesn't handle
+-# NUL well
+-dm_args=$(xenstore-read $(xenstore-list -p "$vm_path/image/dm-argv"|sort))
++# read each dm-argv key into its own positional parameter, so that arguments
++# containing spaces or newlines are preserved intact (empty entries are skipped below)
++dm_argv_keys=$(xenstore-list -p "$vm_path/image/dm-argv")
++set --
++for key in $(echo "$dm_argv_keys"|sort); do
++    arg=$(xenstore-read "$key")
++    set -- "$@" "$arg"
++done
++# \n separated copy of the arguments, only used to look for options below
++dm_args=$(printf '%s\n' "$@")
+ 
+ usb_args=
+ if test -e /bin/qrexec-agent; then
+@@ -60,7 +67,6 @@ if [ -n "$audio_model" ] ; then
+             -L "module-null-sink" \
+             -L "module-null-source" &
+     fi
+-    dm_args=$(echo "$dm_args" | sed 's/^\(hda-duplex\)$/\0,audiodev=qemupa/')
+ fi
+ 
+ # Extract network parameters and remove them from dm_args
+@@ -168,8 +174,24 @@ if [ -n "$audio_model" ]; then
+ fi
+ 
+ # replace $STUBDOM_RESTORE_INCOMING_ARG with argument for incoming state - if
+-# applicable
+-dm_args=$(echo "$dm_args" | sed 's/\$STUBDOM_RESTORE_INCOMING_ARG/fd:3/')
++# applicable, attach audiodev to hda-duplex and drop the Qubes-specific options
++for arg do
++    shift
++    case "$arg" in
++        ""|-qubes-audio:*|-qubes-net:*)
++            continue
++            ;;
++        hda-duplex)
++            if [ -n "$audio_model" ]; then
++                arg="$arg,audiodev=qemupa"
++            fi
++            ;;
++        *'$STUBDOM_RESTORE_INCOMING_ARG'*)
++            arg="${arg%%\$STUBDOM_RESTORE_INCOMING_ARG*}fd:3${arg#*\$STUBDOM_RESTORE_INCOMING_ARG}"
++            ;;
++    esac
++    set -- "$@" "$arg"
++done
+ 
+ # setup FD 3 and 4 for migration stream (incoming, outgoing), actual qemu
+ # options are controlled by the toolstack
+@@ -183,13 +205,13 @@ if xenstore-read device/console/1 >/dev/null 2>&1; then
+         stty raw -echo -echoctl <&4
+     fi
+ fi
+-# $dm_args and $kernel are separated with \n to allow for spaces in arguments.
++# $pa_args, $usb_args, and $kernel are separated with \n; "$@" holds exact dm-argv items.
+ IFS=$'\n'
+ set -f
+ qemu -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny \
+ -chardev pipe,path=/tmp/qmp/qemu,id=m -mon chardev=m,mode=control \
+ -chardev socket,server,nowait,path=/tmp/qemu.qmp,id=m2 -mon chardev=m2,mode=control \
+-    $dm_args $pa_args $usb_args $kernel &
++    "$@" $pa_args $usb_args $kernel &
+ set +f
+ unset IFS
+ 
+-- 
+2.43.0
+

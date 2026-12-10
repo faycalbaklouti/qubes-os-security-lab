@@ -1,0 +1,57 @@
+From b689229968e6c986d23b36bdb399d4a2cdc316d1 Mon Sep 17 00:00:00 2001
+From: Track 14 Research <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 17:05:24 +0000
+Subject: [PATCH] udev: make /dev/xen/privcmd and hypercall root-only in VMs
+
+With libvchan using IOCTL_EVTCHN_STATUS on /dev/xen/evtchn, normal users
+in a VM no longer need /dev/xen/privcmd or /dev/xen/hypercall. Leave them
+at the kernel default (0600 root:root) in VMs. dom0 keeps 0660 root:qubes,
+since qubes-group users there are administrators anyway and libvchan in
+dom0 still uses libxenctrl.
+
+The tmpfiles.d entries are dropped because tmpfiles.d has no way to tell
+dom0 from a VM; the udev rule applies the dom0 exception.
+
+xen_privcmd.unrestricted is left in grub.qubes-kernel-vm-support: kernels
+booted from inside a VM usually lack IOCTL_EVTCHN_STATUS, and root
+daemons there still need EVTCHNOP_status through privcmd.
+
+Related to QubesOS/qubes-issues#9717
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ udev/udev-qubes-misc.rules  | 6 ++++--
+ udev/xen-devices-qubes.conf | 4 ++--
+ 2 files changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/udev/udev-qubes-misc.rules b/udev/udev-qubes-misc.rules
+index f5d17e7..a2e706b 100644
+--- a/udev/udev-qubes-misc.rules
++++ b/udev/udev-qubes-misc.rules
+@@ -2,6 +2,8 @@
+ KERNEL=="xen/evtchn", MODE="0660", GROUP="qubes"
+ KERNEL=="xen/gntdev", MODE="0660", GROUP="qubes"
+ KERNEL=="xen/gntalloc", MODE="0660", GROUP="qubes"
+-KERNEL=="xen/privcmd", MODE="0660", GROUP="qubes"
+ KERNEL=="xen/xenbus", MODE="0660", GROUP="qubes"
+-KERNEL=="xen/hypercall", MODE="0660", GROUP="qubes"
++# In VMs, libvchan uses IOCTL_EVTCHN_STATUS on /dev/xen/evtchn, so normal
++# users don't need hypercall access. dom0 keeps the old permissions.
++KERNEL=="xen/privcmd|xen/hypercall", TEST=="/usr/share/qubes/marker-vm", MODE="0600", GROUP="root"
++KERNEL=="xen/privcmd|xen/hypercall", TEST!="/usr/share/qubes/marker-vm", MODE="0660", GROUP="qubes"
+diff --git a/udev/xen-devices-qubes.conf b/udev/xen-devices-qubes.conf
+index f466c5b..ce4936a 100644
+--- a/udev/xen-devices-qubes.conf
++++ b/udev/xen-devices-qubes.conf
+@@ -2,6 +2,6 @@
+ z /dev/xen/evtchn    0660 - qubes -
+ z /dev/xen/gntdev    0660 - qubes -
+ z /dev/xen/gntalloc  0660 - qubes -
+-z /dev/xen/privcmd   0660 - qubes -
+ z /dev/xen/xenbus    0660 - qubes -
+-z /dev/xen/hypercall 0660 - qubes -
++# /dev/xen/privcmd and /dev/xen/hypercall keep the kernel default (0600 root)
++# until udev runs; see udev-qubes-misc.rules for the dom0 exception.
+-- 
+2.43.0
+

@@ -1,0 +1,496 @@
+From 8be1b97eb75dba6f2a3edfde9713e58c69c5393f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 14:01:49 +0000
+Subject: [PATCH] Harden dom0 secret key handling, USB key export, vault path
+ confinement, and PGP validation (rebased to 3adb253708)
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ files/securedrop-submission-key.py            | 62 +++++++++----
+ .../securedrop-workstation-dom0-config.spec   |  2 +-
+ scripts/configure-environment.py              | 16 +++-
+ securedrop_manage/main.py                     | 14 ++-
+ securedrop_manage/tails_import.py             | 93 +++++++++++++++----
+ securedrop_manage/validate.py                 | 53 ++++++++---
+ 6 files changed, 185 insertions(+), 55 deletions(-)
+
+diff --git a/files/securedrop-submission-key.py b/files/securedrop-submission-key.py
+index 6237325..2bd7f95 100644
+--- a/files/securedrop-submission-key.py
++++ b/files/securedrop-submission-key.py
+@@ -5,6 +5,8 @@ Generate a new Submission Key in dom0 and export the fingerprint, secret and pub
+ 
+ import argparse
+ import json
++import os
++import posixpath
+ import shlex
+ import subprocess
+ import sys
+@@ -48,6 +50,8 @@ def generate_key(organization: str) -> tuple[str, str, str]:
+     """
+     Generate an RSA 4096 keypair with no expiry and no passphrase.
+     """
++    if not organization or not organization.isprintable() or any(c in organization for c in "\r\n"):
++        raise SubmissionKeyException("Organization name must not be empty or contain control characters.")
+     real_name = "SecureDrop"
+     comment = f"[{organization}] SecureDrop Submission Key"
+     params = "\n".join(
+@@ -130,16 +134,22 @@ def generate_submission_key(args: argparse.Namespace) -> None:
+     write_private(DOM0_SEC_KEY_PATH, secret_key)
+     DOM0_PUB_KEY_PATH.write_text(public_key)
+ 
+-    # Edit or create config.json and set submission_key_fpr
++    # Edit or create config.json and set submission_key_fpr with restricted permissions
+     config = json.loads(DOM0_CONFIG_PATH.read_text()) if DOM0_CONFIG_PATH.exists() else {}
+     config["submission_key_fpr"] = fingerprint
+-    DOM0_CONFIG_PATH.write_text(json.dumps(config, indent=2) + "\n")
++    write_private(DOM0_CONFIG_PATH, json.dumps(config, indent=2) + "\n")
+ 
+     print(f"Generated Submission Key with fingerprint: {fingerprint}")
+     print(f"Secret key is saved to: {DOM0_SEC_KEY_PATH}")
+     print(f"Public key is saved to: {DOM0_PUB_KEY_PATH}")
+ 
+ 
++def _quote_qube_path(path_str: str) -> str:
++    if path_str.startswith("~/"):
++        return "~/" + shlex.quote(path_str[2:])
++    return shlex.quote(path_str)
++
++
+ def copy_file_to_qube(
+     local_path: str | Path,
+     target_qube: QubesVM,
+@@ -147,10 +157,14 @@ def copy_file_to_qube(
+     overwrite: bool,
+     sudo: bool = False,
+ ) -> None:
+-    # Check if file overriding allowed
++    target_str = str(target_path)
++    q_target = _quote_qube_path(target_str)
++    q_parent = _quote_qube_path(str(Path(target_str).parent))
++
++    # Check if file overriding allowed (and always refuse symlink targets)
+     if not overwrite:
+         try:
+-            target_qube.run(f"test ! -e {target_path}")
++            target_qube.run(f"test ! -e {q_target} && test ! -L {q_target}")
+         except subprocess.CalledProcessError as e:
+             raise SubmissionKeyException(
+                 f"a submission key already exists in '{target_qube.name}' at "
+@@ -160,12 +174,17 @@ def copy_file_to_qube(
+     try:
+         kwargs = {"user": "root"} if sudo else {}
+ 
+-        # Create path if it doesn't already exist
+-        target_qube.run(f"mkdir -p {Path(target_path).parent}", **kwargs)
++        # Create parent path if it doesn't already exist, refusing symlinked directories or targets
++        target_qube.run(f"mkdir -p -- {q_parent} && test ! -L {q_parent} && test ! -L {q_target}", **kwargs)
+ 
+-        # Write file with default permissions
++        # Write file safely without following a pre-existing symlink
++        write_cmd = (
++            f"rm -f -- {q_target} && (set -C; cat > {q_target})"
++            if overwrite
++            else f"(set -C; cat > {q_target})"
++        )
+         with open(local_path, "rb") as pub_key_f:
+-            target_qube.run(f"tee {target_path}", input=pub_key_f.read(), **kwargs)
++            target_qube.run(write_cmd, input=pub_key_f.read(), **kwargs)
+     except subprocess.CalledProcessError:
+         raise SubmissionKeyException(f"Failed to save '{local_path}' in qube '{target_qube.name}'")
+ 
+@@ -198,7 +217,7 @@ def export_submission_pub_key_to_admin(args: argparse.Namespace) -> None:
+         for key, value in site_specific_changes.items():
+             sd_admin_qube.run(
+                 "securedrop-set-site-specific --file "
+-                + f"{SD_ADMIN_SITE_SPECIFIC_PATH} {key} {value}",
++                + f"{_quote_qube_path(SD_ADMIN_SITE_SPECIFIC_PATH)} {shlex.quote(key)} {_quote_qube_path(value)}",
+             )
+     except subprocess.CalledProcessError as e:
+         raise SubmissionKeyException("Failed to update site-specific configurations") from e
+@@ -218,15 +237,26 @@ def copy_pub_key_to_usb(vm: qubesadmin.vm.QubesVM, overwrite: bool) -> None:
+             stdout, _ = vm.run_service_for_stdio("qubes.SelectDirectory")
+         except subprocess.CalledProcessError:
+             raise SubmissionKeyException("no folder selected")
+-        untrusted_directory = stdout.decode("ascii", errors="ignore")
+-        directory = shlex.quote(untrusted_directory.removesuffix("\n"))
+-        if directory.startswith(("/media/", "/run/media/")):
++        raw_directory = stdout.decode("utf-8", errors="replace").removesuffix("\n")
++        norm_directory = posixpath.normpath(raw_directory) if raw_directory.startswith("/") else ""
++        if (
++            raw_directory
++            and all(c.isprintable() for c in raw_directory)
++            and ".." not in raw_directory.split("/")
++            and (
++                norm_directory.startswith("/media/")
++                and len(norm_directory) > len("/media/")
++                or norm_directory.startswith("/run/media/")
++                and len(norm_directory) > len("/run/media/")
++            )
++        ):
++            raw_dir_clean = norm_directory
+             break
+-        print(f"Selected folder is not on a USB drive: {directory}")
++        print(f"Selected folder is not on a USB drive: {shlex.quote(raw_directory)}")
+         if input("Pick another folder? [Y/n] ").lower() == "n":
+             raise SubmissionKeyException("export cancelled")
+ 
+-    target_path = f"{directory}/{Path(SD_ADMIN_PUB_KEY_FILE_NAME).name}"
++    target_path = f"{raw_dir_clean}/{Path(SD_ADMIN_PUB_KEY_FILE_NAME).name}"
+     copy_file_to_qube(
+         local_path=DOM0_PUB_KEY_PATH,
+         target_qube=vm,
+@@ -238,17 +268,17 @@ def copy_pub_key_to_usb(vm: qubesadmin.vm.QubesVM, overwrite: bool) -> None:
+     print("Public key successfully exported to USB device")
+     try:
+         # Unmount the filesystem (optional)
++        q_dir = shlex.quote(raw_dir_clean)
+         subprocess.run(
+             [
+                 "qvm-run",
+                 vm.name,
+-                f"udisksctl unmount -b $(findmnt -no SOURCE --target {directory})",
++                f'src=$(findmnt -no SOURCE --target {q_dir}) && [ -n "$src" ] && udisksctl unmount -b "$src"',
+             ],
+             check=True,
+             stdout=subprocess.DEVNULL,
+             stderr=subprocess.DEVNULL,
+         )
+-        print("Failed to unmount drive")
+ 
+     except subprocess.CalledProcessError:
+         print(f"{BOLD}{RED}WARNING:{RESET} failed to unmount drive", file=sys.stderr)
+diff --git a/rpm-build/SPECS/securedrop-workstation-dom0-config.spec b/rpm-build/SPECS/securedrop-workstation-dom0-config.spec
+index 4b2e283..82af57c 100644
+--- a/rpm-build/SPECS/securedrop-workstation-dom0-config.spec
++++ b/rpm-build/SPECS/securedrop-workstation-dom0-config.spec
+@@ -174,7 +174,7 @@ install -m 644 files/admin-applications/*.desktop %{buildroot}%{_datadir}/applic
+ %dir /srv/salt/securedrop_salt
+ /srv/salt/securedrop_salt/*
+ # Copied into place by securedrop-manage at provisioning time
+-%ghost %attr(0644, root, root) /srv/salt/securedrop_salt/config.json
++%ghost %attr(0600, root, root) /srv/salt/securedrop_salt/config.json
+ %attr(755, root, root) %{_bindir}/securedrop-submission-key
+ %attr(644, root, root) %{_datadir}/applications/press.freedom.SecureDropUpdater.desktop
+ %{_userunitdir}/securedrop-user-xfce-settings.service
+diff --git a/scripts/configure-environment.py b/scripts/configure-environment.py
+index 6ff8e4a..b8f36fd 100755
+--- a/scripts/configure-environment.py
++++ b/scripts/configure-environment.py
+@@ -75,13 +75,19 @@ def apply_config(config_path: str) -> None:
+     user_config_dir = USER_CONFIG_DIR
+     salt_config_dir = Path("/srv/salt/securedrop_salt")
+ 
+-    user_config_dir.mkdir(parents=True, exist_ok=True)
++    user_config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+ 
+     for file in ["config.json", "sd-journalist.sec"]:
+-        subprocess.run(["cp", "-v", config_source / file, user_config_dir], check=True)
+-        subprocess.run(["chmod", "ugo+r", user_config_dir / file], check=True)
+-        subprocess.run(["sudo", "cp", "-v", config_source / file, salt_config_dir], check=True)
+-        subprocess.run(["sudo", "chmod", "ugo+r", salt_config_dir / file], check=True)
++        subprocess.run(
++            ["install", "-m", "0600", config_source / file, user_config_dir / file],
++            check=True,
++        )
++
++    # Only config.json is read by Salt states; never copy sd-journalist.sec into /srv/salt!
++    subprocess.run(
++        ["sudo", "install", "-m", "0600", config_source / "config.json", salt_config_dir / "config.json"],
++        check=True,
++    )
+ 
+ 
+ def configure_admin(environment: str) -> None:
+diff --git a/securedrop_manage/main.py b/securedrop_manage/main.py
+index 341f600..9e2f7cf 100644
+--- a/securedrop_manage/main.py
++++ b/securedrop_manage/main.py
+@@ -188,6 +188,7 @@ def move_legacy_config(old_location: Path, new_location: Path) -> None:
+         if not expected_location.is_file() and legacy_location.is_file():
+             try:
+                 shutil.copy(legacy_location, expected_location)
++                expected_location.chmod(0o600)
+                 files_were_copied = True
+                 subprocess.check_call(["sudo", "rm", legacy_location])
+             except Exception as e:
+@@ -202,10 +203,19 @@ def move_legacy_config(old_location: Path, new_location: Path) -> None:
+ 
+ def copy_config() -> None:
+     """
+-    Copies config.json to /srv/salt/securedrop_salt
++    Copies config.json to /srv/salt/securedrop_salt with root-only 0600 permissions
+     """
+     try:
+-        subprocess.check_call(["sudo", "cp", CONFIG_PATH / CONFIG_FILENAME, SALT_PATH])
++        subprocess.check_call(
++            [
++                "sudo",
++                "install",
++                "-m",
++                "0600",
++                CONFIG_PATH / CONFIG_FILENAME,
++                SALT_PATH / CONFIG_FILENAME,
++            ]
++        )
+     except subprocess.CalledProcessError:
+         raise ManageException("Error copying configuration")
+ 
+diff --git a/securedrop_manage/tails_import.py b/securedrop_manage/tails_import.py
+index a6e61e7..cb3fb5b 100644
+--- a/securedrop_manage/tails_import.py
++++ b/securedrop_manage/tails_import.py
+@@ -1,6 +1,10 @@
+ import json
++import os
++import posixpath
++import re
+ import subprocess
+ import sys
++import tempfile
+ from dataclasses import dataclass
+ from pathlib import Path
+ from shlex import quote
+@@ -93,14 +97,34 @@ def extract_secret_key_fingerprints(gpg_output: str) -> list[str]:
+ 
+         # Secret key
+         if record_type == "sec":
+-            # Following line should be the secret key fingerprint
++            # Following line should be the secret key fingerprint (strict 40-char hex)
+             fpr_fields = lines[idx + 1].split(":")
+-            if fpr_fields[0] == "fpr" and len(fpr_fields) > 9 and fpr_fields[9]:
+-                fingerprints.append(fpr_fields[9])
++            if (
++                fpr_fields[0] == "fpr"
++                and len(fpr_fields) > 9
++                and re.fullmatch(r"[0-9A-Fa-f]{40}", fpr_fields[9])
++            ):
++                fingerprints.append(fpr_fields[9].upper())
+ 
+     return fingerprints
+ 
+ 
++def _write_private_atomic(target: Path, content: str) -> None:
++    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
++    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
++    tmp_path = Path(tmp_name)
++    try:
++        os.fchmod(fd, 0o600)
++        with os.fdopen(fd, "w", encoding="utf-8") as handle:
++            handle.write(content)
++            handle.flush()
++            os.fsync(handle.fileno())
++        tmp_path.replace(target)
++    finally:
++        if tmp_path.exists():
++            tmp_path.unlink()
++
++
+ def _prompt_choose_submission_key(fingerprints: list[str]) -> str | None:
+     print(
+         "Multiple eligible secret keys found in the keyring.\n"
+@@ -156,7 +180,7 @@ def import_submission_key() -> str:
+             "qvm-run",
+             "--pass-io",
+             "vault",
+-            f"gpg --homedir {TAILS_GNUPG_PATH} -K --fingerprint --with-colon",
++            f"gpg --no-options --batch --homedir {quote(str(TAILS_GNUPG_PATH))} -K --fingerprint --with-colon",
+         ],
+         text=True,
+     )
+@@ -172,21 +196,20 @@ def import_submission_key() -> str:
+     else:
+         fingerprint = fingerprints[0]
+ 
++    if not re.fullmatch(r"[0-9A-Fa-f]{40}", fingerprint):
++        raise ManageException("Error importing submission key: malformed key fingerprint")
++
+     gpg_privkey = subprocess.check_output(
+         [
+             "qvm-run",
+             "--pass-io",
+             "vault",
+-            f"gpg --homedir {TAILS_GNUPG_PATH} --export-secret-keys --armor {fingerprint}",
++            f"gpg --no-options --batch --homedir {quote(str(TAILS_GNUPG_PATH))} --export-secret-keys --armor -- {quote(fingerprint)}",
+         ],
+         text=True,
+     )
+ 
+-    temp_file = f"/tmp/{SUBMISSION_KEY_FILENAME}"
+-    with open(temp_file, "w") as f:
+-        f.write(gpg_privkey)
+-
+-    subprocess.check_call(["cp", temp_file, CONFIG_PATH])
++    _write_private_atomic(CONFIG_PATH / SUBMISSION_KEY_FILENAME, gpg_privkey)
+ 
+     return fingerprint
+ 
+@@ -228,8 +251,12 @@ def import_journalist_interface_config() -> tuple[str, str]:
+             )
+ 
+     fields = journalist_interface_config.strip().split(":")
++    if len(fields) < 4:
++        raise ManageException("Malformed journalist interface configuration on USB.")
+     addr = fields[0]
+     auth_token = fields[3]
++    if not re.fullmatch(r"[a-z2-7]{56}", addr) or not re.fullmatch(r"[A-Z2-7]{52}", auth_token):
++        raise ManageException("Invalid journalist interface onion address or auth token on USB.")
+     return addr, auth_token
+ 
+ 
+@@ -348,10 +375,7 @@ def _import_new_journalist_config() -> bool:
+         "environment": "prod",
+         "vmsizes": {"sd_app": DEFAULT_SD_APP_GB, "sd_log": DEFAULT_SD_LOG_GB},
+     }
+-    temp_file = f"/tmp/{CONFIG_FILENAME}"
+-    with open(temp_file, "w") as f:
+-        json.dump(config, f, indent=2)
+-    subprocess.check_call(["cp", temp_file, CONFIG_PATH])
++    _write_private_atomic(CONFIG_PATH / CONFIG_FILENAME, json.dumps(config, indent=2) + "\n")
+     print("Journalist Interface import complete!\n")
+     print("Validating configuration...")
+     validate_config(CONFIG_PATH, Product.JOURNALIST)
+@@ -408,18 +432,29 @@ def copy_admin_config() -> list[str]:
+     cleanup = f"rm -rf {staging}"
+ 
+     try:
+-        names = subprocess.check_output(
++        raw_names = subprocess.check_output(
+             [
+                 "qvm-run",
+                 "--pass-io",
+                 "vault",
+-                f"find {quote(str(TAILS_ADMIN_CONFIG_PATH))} -maxdepth 1 -type f -printf '%f\\n'",
++                f"find {quote(str(TAILS_ADMIN_CONFIG_PATH))} -maxdepth 1 -type f -printf '%f\\0'",
+             ],
+             text=True,
+-        ).splitlines()
++        )
+     except subprocess.CalledProcessError:
+         raise ManageException("Error listing securedrop-admin configuration in vault")
+ 
++    names = [entry for entry in raw_names.split("\0") if entry]
++    for name in names:
++        if (
++            "/" in name
++            or name in (".", "..")
++            or not all(c.isprintable() for c in name)
++        ):
++            raise ManageException(
++                "Invalid configuration file name returned from vault"
++            )
++
+     try:
+         if not _check_in_qube(
+             SD_ADMIN_VM, f"{cleanup} && mkdir -m 700 {staging} && mkdir -m 700 {staging_config}"
+@@ -472,13 +507,33 @@ def find_keepassxc_databases() -> list[Path]:
+                 "vault",
+                 f"find {quote(str(TAILS_PERSISTENT_PATH))}"
+                 f" -path {quote(str(TAILS_GIT_CHECKOUT_PATH))} -prune"
+-                " -o -type f -iname '*.kdbx' -print",
++                " -o -type f -iname '*.kdbx' -print0",
+             ],
+             text=True,
+         )
+     except subprocess.CalledProcessError:
+         raise ManageException(f"Error searching for KeePassXC databases in {TAILS_PERSISTENT_PATH}")
+-    found = sorted(Path(line) for line in output.splitlines() if line)
++
++    base_norm = posixpath.normpath(str(TAILS_PERSISTENT_PATH))
++    base_prefix = base_norm.rstrip("/") + "/"
++    found_paths: list[Path] = []
++    for entry in output.split("\0"):
++        if not entry:
++            continue
++        norm_entry = posixpath.normpath(entry)
++        if (
++            not entry.startswith("/")
++            or ".." in entry.split("/")
++            or not norm_entry.startswith(base_prefix)
++            or not norm_entry.lower().endswith(".kdbx")
++            or not all(c.isprintable() for c in entry)
++        ):
++            raise ManageException(
++                "Unsafe KeePassXC database path returned from vault"
++            )
++        found_paths.append(Path(norm_entry))
++
++    found = sorted(found_paths)
+     return sorted(found, key=lambda path: path != TAILS_KEEPASSXC_PATH)
+ 
+ 
+diff --git a/securedrop_manage/validate.py b/securedrop_manage/validate.py
+index cca883f..bf7d3ae 100644
+--- a/securedrop_manage/validate.py
++++ b/securedrop_manage/validate.py
+@@ -7,6 +7,7 @@ from __future__ import annotations
+ import json
+ import os
+ import re
++import shutil
+ import subprocess
+ import sys
+ import tempfile
+@@ -98,18 +99,46 @@ class JournalistConfigValidator:
+             raise ValidationError(f"PGP secret key is not valid: {self.secret_key_filepath}")
+ 
+     def confirm_submission_privkey_fingerprint(self) -> None:
+-        """Cross-check the configured fingerprint against the on-disk key file."""
+-        gpg_cmd = ["gpg2", "--show-keys", self.secret_key_filepath]
+-        try:
+-            out = subprocess.check_output(gpg_cmd, stderr=subprocess.STDOUT).decode(
+-                sys.stdout.encoding
+-            )
+-            match = f"      {self.config.submission_key_fpr}"
+-            if not re.search(match, out):
+-                raise ValidationError("Configured fingerprint does not match key!")
+-
+-        except subprocess.CalledProcessError as e:
+-            raise ValidationError(f"Key validation failed: {e.output.decode(sys.stdout.encoding)}")
++        """Cross-check the configured fingerprint against the primary secret key in the file."""
++        gpg_bin = shutil.which("gpg2") or "gpg"
++        with tempfile.TemporaryDirectory() as d:
++            gpg_cmd = [
++                gpg_bin,
++                "--no-options",
++                "--batch",
++                "--with-colons",
++                "--with-fingerprint",
++                "--show-keys",
++                "--",
++                self.secret_key_filepath,
++            ]
++            try:
++                out = subprocess.check_output(
++                    gpg_cmd,
++                    env={"GNUPGHOME": d},
++                    stderr=subprocess.STDOUT,
++                ).decode(sys.stdout.encoding or "utf-8", errors="replace")
++            except subprocess.CalledProcessError as e:
++                raise ValidationError(
++                    f"Key validation failed: {e.output.decode(sys.stdout.encoding or 'utf-8', errors='replace')}"
++                )
++
++        lines = [ln for ln in out.splitlines() if ln.strip()]
++        sec_fprs: list[str] = []
++        pub_primary_count = 0
++        for idx, line in enumerate(lines):
++            rec = line.split(":")[0]
++            if rec == "pub":
++                pub_primary_count += 1
++            elif rec == "sec":
++                if idx + 1 < len(lines):
++                    next_fields = lines[idx + 1].split(":")
++                    if next_fields[0] == "fpr" and len(next_fields) > 9 and next_fields[9]:
++                        sec_fprs.append(next_fields[9].upper())
++
++        expected_fpr = self.config.submission_key_fpr.upper()
++        if pub_primary_count > 0 or len(sec_fprs) != 1 or sec_fprs[0] != expected_fpr:
++            raise ValidationError("Configured fingerprint does not match key!")
+ 
+     def read_config_file(self) -> Any:
+         with open(self.config_filepath) as f:
+-- 
+2.43.0
+

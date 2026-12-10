@@ -1,0 +1,490 @@
+=== Trace 56: Live Qubes OS 4.3.2 Cross-VM qrexec Verification of qubes-app-linux-split-gpg2 OpenPGP Key-Usage Enforcement (#11366 / qubes-app-linux-split-gpg2#43) ===
+Date: 2026-12-10
+
+### dom0 environment, package versions, and split-gpg2 stock (c72f19ce425e) vs patched (58cda62) diff
+Thu Dec 10 19:27:29 UTC 2026
+xen-hypervisor-4.19.6-7.fc41.x86_64
+kernel-6.18.51-1.qubes.fc41.x86_64
+kernel-6.18.64-1.qubes.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-core-qrexec-4.3.15-1.fc41.x86_64
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+$ uname -r
+6.18.64-1.qubes.fc41.x86_64
+[rc=0]
+$ sha256sum /tmp/t15_sg2/trees/stock/splitgpg2/__init__.py /tmp/t15_sg2/trees/patched/splitgpg2/__init__.py
+ea28a91d0aa360af264ad35d732defe9c77f991a2bc7bbc4c8d4eb2c3e6dc4e1  /tmp/t15_sg2/trees/stock/splitgpg2/__init__.py
+c7696ab65a8e3f9cacb9e57ae46ff97760ca6c4a363fcff4b1265f95cc217d2c  /tmp/t15_sg2/trees/patched/splitgpg2/__init__.py
+[rc=0]
+$ diff -u /tmp/t15_sg2/trees/stock/splitgpg2/__init__.py /tmp/t15_sg2/trees/patched/splitgpg2/__init__.py
+--- /tmp/t15_sg2/trees/stock/splitgpg2/__init__.py	2026-12-10 17:27:33.000000000 +0000
++++ /tmp/t15_sg2/trees/patched/splitgpg2/__init__.py	2026-12-10 17:27:33.000000000 +0000
+@@ -91,10 +91,16 @@
+     # see gpg-error.h
+     SOURCE_SHIFT = 24
+     SOURCE_GPGAGENT = 4
+-    ERR_USER_1 = 1024
++    ERR_NO_SECKEY = 17
++    ERR_UNUSABLE_SECKEY = 54
+     ERR_NO_SCDAEMON = 119
++    ERR_WRONG_KEY_USAGE = 125
+     ERR_ASS_UNKNOWN_CMD = 275
++    ERR_USER_1 = 1024
+ 
++    NoSecKey = SOURCE_GPGAGENT << SOURCE_SHIFT | ERR_NO_SECKEY
++    UnusableSecKey = SOURCE_GPGAGENT << SOURCE_SHIFT | ERR_UNUSABLE_SECKEY
++    WrongKeyUsage = SOURCE_GPGAGENT << SOURCE_SHIFT | ERR_WRONG_KEY_USAGE
+     UnknownIPCCommand = SOURCE_GPGAGENT << SOURCE_SHIFT | ERR_ASS_UNKNOWN_CMD
+     NoSCDaemon = SOURCE_GPGAGENT << SOURCE_SHIFT | ERR_NO_SCDAEMON
+ 
+@@ -137,25 +143,38 @@
+     fingerprint: Optional[bytes]
+     keygrip: Optional[bytes]
+     capabilities: bytes
+-    __slots__ = ('fingerprint', 'keygrip', 'capabilities')
+-    def __init__(self, capabilities: bytes) -> None:
++    is_stub: bool
++    __slots__ = ('fingerprint', 'keygrip', 'capabilities', 'is_stub')
++    def __init__(self, capabilities: bytes, is_stub: bool = False) -> None:
+         self.fingerprint = None
+         self.keygrip = None
+         self.capabilities = capabilities
++        self.is_stub = is_stub
++
++    def can_sign(self) -> bool:
++        # GnuPG prints this key's own usage flags in lower case and the
++        # whole keyblock's combined flags in upper case.
++        return not self.is_stub and any(
++            c in self.capabilities for c in (b's', b'c', b'a')
++        )
++
++    def can_encrypt(self) -> bool:
++        return not self.is_stub and b'e' in self.capabilities
+ 
+ class SubKeyInfo(BaseKeyInfo):
+     key: 'KeyInfo'
+     __slots__ = ('key',)
+-    def __init__(self, capabilities: bytes, key: 'KeyInfo'):
+-        super().__init__(capabilities)
++    def __init__(self, capabilities: bytes, key: 'KeyInfo',
++                 is_stub: bool = False):
++        super().__init__(capabilities, is_stub=is_stub)
+         self.key = key
+ 
+ class KeyInfo(BaseKeyInfo):
+     subkeys: List[SubKeyInfo]
+     first_uid: Optional[bytes]
+     __slots__ = ('subkeys', 'first_uid')
+-    def __init__(self, capabilities: bytes):
+-        super().__init__(capabilities)
++    def __init__(self, capabilities: bytes, is_stub: bool = False):
++        super().__init__(capabilities, is_stub=is_stub)
+         self.first_uid = None
+         self.subkeys = []
+ 
+@@ -224,6 +243,9 @@
+     options: Dict[bytes, Tuple[OptionHandlingType, Optional[bytes]]]
+     commands: Dict[bytes, 'NoneCallback']
+     seen_data: bool
++    last_command_ok: bool
++    sign_key_ok: bool
++    decrypt_key_ok: bool
+     config_loaded: bool
+     agent_unrestricted_socket_path: Optional[str]
+     agent_socket_path: Optional[str]
+@@ -251,6 +273,9 @@
+                  'options',
+                  'commands',
+                  'seen_data',
++                 'last_command_ok',
++                 'sign_key_ok',
++                 'decrypt_key_ok',
+                  'config_loaded',
+                  'agent_socket_path',
+                  'agent_unrestricted_socket_path',
+@@ -290,6 +315,9 @@
+ 
+         self.seen_data = False
+         self.config_loaded = False
++        self.last_command_ok = False
++        self.sign_key_ok = False
++        self.decrypt_key_ok = False
+ 
+         if debug_log:
+             handler = logging.FileHandler(debug_log)
+@@ -710,6 +738,8 @@
+     async def command_RESET(self, untrusted_args: Optional[bytes]) -> None:
+         if untrusted_args is not None:
+             raise Filtered
++        self.sign_key_ok = False
++        self.decrypt_key_ok = False
+         await self.send_agent_command(b'RESET', None)
+ 
+     async def command_OPTION(self, untrusted_args: Optional[bytes]) -> None:
+@@ -808,15 +838,54 @@
+ 
+         await self.send_agent_command(b'GENKEY', b' '.join(args))
+ 
++    def _lookup_key(self, keygrip: bytes) -> Optional[Union[KeyInfo, SubKeyInfo]]:
++        info = self.keygrip_map.get(keygrip)
++        if info is None:
++            self.update_keygrip_map()
++            info = self.keygrip_map.get(keygrip)
++        return info
++
++    def _reject_unusable_key(self, info: Optional[Union[KeyInfo, SubKeyInfo]]) -> None:
++        if info is not None and info.is_stub:
++            self.fake_respond(
++                b'ERR %d No secret key <GPG Agent>' % GPGErrorCode.NoSecKey
++            )
++        elif info is not None:
++            self.fake_respond(
++                b'ERR %d Wrong key usage <GPG Agent>' % GPGErrorCode.WrongKeyUsage
++            )
++        else:
++            self.fake_respond(
++                b'ERR %d Unusable secret key <GPG Agent>' % GPGErrorCode.UnusableSecKey
++            )
++
+     async def command_SIGKEY(self, untrusted_args: Optional[bytes]) -> None:
+-        args = self.verify_keygrip_arguments(1, 1, untrusted_args, False)
+-        await self.send_agent_command(b'SIGKEY', args)
+-        await self.setkeydesc(args)
++        await self.select_key(b'SIGKEY', untrusted_args)
+ 
+     async def command_SETKEY(self, untrusted_args: Optional[bytes]) -> None:
++        await self.select_key(b'SETKEY', untrusted_args)
++
++    async def select_key(self, command: bytes,
++                         untrusted_args: Optional[bytes]) -> None:
+         args = self.verify_keygrip_arguments(1, 1, untrusted_args, False)
+-        await self.send_agent_command(b'SETKEY', args)
+-        await self.setkeydesc(args)
++        # gpg-agent has a single selected key for both SIGKEY and SETKEY,
++        # so every selection attempt invalidates the previous one.
++        self.sign_key_ok = False
++        self.decrypt_key_ok = False
++        info = self._lookup_key(args)
++        if info is not None and not (
++                info.can_sign() if command == b'SIGKEY' else info.can_encrypt()):
++            self._reject_unusable_key(info)
++            return
++        await self.send_agent_command(command, args)
++        if self.last_command_ok:
++            await self.setkeydesc(args)
++            if info is None:
++                self.sign_key_ok = command == b'SIGKEY'
++                self.decrypt_key_ok = command == b'SETKEY'
++            else:
++                self.sign_key_ok = info.can_sign()
++                self.decrypt_key_ok = info.can_encrypt()
+ 
+     async def setkeydesc(self, keygrip: bytes) -> None:
+         key: Union[KeyInfo, SubKeyInfo]
+@@ -906,10 +975,12 @@
+             if fields[0] in [b"sec", b""] and primary_key is not None:
+                 keys.append(primary_key)
+             if fields[0] == b"sec":
+-                primary_key = KeyInfo(fields[11])
++                is_stub = len(fields) > 14 and fields[14] == b"#"
++                primary_key = KeyInfo(fields[11], is_stub=is_stub)
+             elif fields[0] == b"ssb":
+                 assert primary_key is not None, 'subkey before primary key?'
+-                subkey = SubKeyInfo(fields[11], primary_key)
++                is_stub = len(fields) > 14 and fields[14] == b"#"
++                subkey = SubKeyInfo(fields[11], primary_key, is_stub=is_stub)
+             elif fields[0] == b"fpr":
+                 assert primary_key is not None, 'bad output from GnuPG'
+                 if subkey is None:
+@@ -950,6 +1021,9 @@
+     async def command_PKDECRYPT(self, untrusted_args: Optional[bytes]) -> None:
+         if untrusted_args is not None:
+             raise Filtered
++        if not self.decrypt_key_ok:
++            self._reject_unusable_key(None)
++            return
+         self.request_timer('PKDECRYPT')
+         await self.send_agent_command(b'PKDECRYPT', None)
+ 
+@@ -985,6 +1059,9 @@
+             if self.cache_nonce_regex.match(untrusted_args[3:]) is None:
+                 raise Filtered
+         args = untrusted_args
++        if not self.sign_key_ok:
++            self._reject_unusable_key(None)
++            return
+ 
+         self.request_timer('PKSIGN')
+ 
+@@ -1062,6 +1139,7 @@
+                 cmd_with_args = command + b' ' + args + b'\n'
+             else:
+                 cmd_with_args = command + b'\n'
++            self.last_command_ok = False
+             self.agent_write(cmd_with_args, writer)
+             while True:
+                 more_expected = await self.handle_agent_response(expected_inquires, reader)
+@@ -1121,6 +1199,7 @@
+             return True
+         if untrusted_res in (b'OK', b'ERR'):
+             # passthrough to the client and signal command complete
++            self.last_command_ok = untrusted_res == b'OK'
+             self.client_write(untrusted_line + b'\n')
+             return False
+         if untrusted_res == b'INQUIRE':
+[rc=1]
+
+### Install temporary qrexec policy /etc/qubes/policy.d/35-t15-gpg2.policy and create two offline AppVMs (t15-gpg-vault and t15-gpg-client)
+$ cat /etc/qubes/policy.d/35-t15-gpg2.policy
+qubes.Gpg2 * t15-gpg-client t15-gpg-vault allow
+[rc=0]
+$ qvm-create -q -l red -t fedora-44-xfce t15-gpg-vault
+[rc=0]
+$ qvm-prefs t15-gpg-vault netvm 
+[rc=0]
+$ qvm-prefs t15-gpg-vault guivm 
+[rc=0]
+$ qvm-prefs t15-gpg-vault memory 600
+[rc=0]
+$ qvm-prefs t15-gpg-vault maxmem 1000
+[rc=0]
+$ qvm-prefs t15-gpg-vault qrexec_timeout 1200
+[rc=0]
+$ qvm-prefs t15-gpg-vault kernelopts swiotlb=2048 xen_scrub_pages=0
+[rc=0]
+$ qvm-create -q -l red -t fedora-44-xfce t15-gpg-client
+[rc=0]
+$ qvm-prefs t15-gpg-client netvm 
+[rc=0]
+$ qvm-prefs t15-gpg-client guivm 
+[rc=0]
+$ qvm-prefs t15-gpg-client memory 600
+[rc=0]
+$ qvm-prefs t15-gpg-client maxmem 1000
+[rc=0]
+$ qvm-prefs t15-gpg-client qrexec_timeout 1200
+[rc=0]
+$ qvm-prefs t15-gpg-client kernelopts swiotlb=2048 xen_scrub_pages=0
+[rc=0]
+
+### Start t15-gpg-vault and t15-gpg-client in parallel
+$ qvm-start -q t15-gpg-vault & qvm-start -q t15-gpg-client & wait
+[vault_rc=0 client_rc=0]
+$ qvm-ls t15-gpg-vault t15-gpg-client
+please wait... ..............
+NAME            STATE    CLASS  LABEL  TEMPLATE        NETVM
+t15-gpg-client  Running  AppVM  red    fedora-44-xfce  -
+t15-gpg-vault   Running  AppVM  red    fedora-44-xfce  -
+[rc=0]
+
+### Provision t15-gpg-vault (pkdecrypt_autoaccept=yes, pksign_autoaccept=no, RSA [C] + RSA [S] + RSA [E])
+$ qvm-run -q -p -u root t15-gpg-vault gpg --version | head -n 2; python3 --version
+gpg (GnuPG) 2.4.9
+libgcrypt 1.12.2-unknown
+Python 3.14.10
+[rc=0]
+$ python3 -c import json; m=json.load(open("/tmp/t15_sg2/meta.json")); print("Vault keyring:\n" + m["listing"].strip()); print("Keys:", json.dumps(m["keys"], indent=2))
+Vault keyring:
+sec:u:2048:1:D8B19DD0257BE20D:1796931332:::u:::cESC:::+:::23::0:
+fpr:::::::::7EB083AE013E94DAD7B738F3D8B19DD0257BE20D:
+grp:::::::::1316E8203A06C01710AC3521285B4C956498E4AF:
+uid:u::::1796931332::B98D1C7D355E896FAA3F6ED8D71BF8DB5649E79A::Track15 Vault <t15@example.org>::::::::::0:
+ssb:u:2048:1:F16E2B69299EC5B0:1796931341::::::s:::+:::23:
+fpr:::::::::3D94BF78864ACFCA6B9EA702F16E2B69299EC5B0:
+grp:::::::::A802F40400D2028FE036391F60DF6C27E46A68FB:
+ssb:u:2048:1:FCB1DA82D6A6221C:1796931362::::::e:::+:::23:
+fpr:::::::::359AFE6613FD869C0F8925EAFCB1DA82D6A6221C:
+grp:::::::::C5AB48A89C01A1C1617F30D8BFDAEAAEFF1DB8ED:
+Keys: {
+  "primary": {
+    "record": "sec",
+    "caps": "cESC",
+    "fpr": "7EB083AE013E94DAD7B738F3D8B19DD0257BE20D",
+    "grip": "1316E8203A06C01710AC3521285B4C956498E4AF"
+  },
+  "s": {
+    "record": "ssb",
+    "caps": "s",
+    "fpr": "3D94BF78864ACFCA6B9EA702F16E2B69299EC5B0",
+    "grip": "A802F40400D2028FE036391F60DF6C27E46A68FB"
+  },
+  "e": {
+    "record": "ssb",
+    "caps": "e",
+    "fpr": "359AFE6613FD869C0F8925EAFCB1DA82D6A6221C",
+    "grip": "C5AB48A89C01A1C1617F30D8BFDAEAAEFF1DB8ED"
+  }
+}
+[rc=0]
+$ qvm-run -q -p -u user t15-gpg-vault cat ~/.config/qubes-split-gpg2/qubes-split-gpg2.conf
+[DEFAULT]
+gnupghome = /home/user/t15-gnupg
+pkdecrypt_autoaccept = yes
+pksign_autoaccept = no
+[rc=0]
+$ qvm-run -q -p -u root t15-gpg-vault cat /etc/qubes-rpc/qubes.Gpg2; cat /tmp/sg2/active_tree
+#!/bin/bash
+set -eu
+export PATH="/tmp/t15-vault-bin:$PATH"
+export LC_ALL=C
+unset DISPLAY
+TREE=$(cat /tmp/sg2/active_tree)
+export PYTHONPATH="$TREE"
+exec /usr/bin/python3 -m splitgpg2
+/tmp/sg2/stock
+[rc=0]
+
+### Provision t15-gpg-client with public key and cross-VM qrexec-client-vm probe
+$ qvm-run -q -p -u user t15-gpg-client gpg --version | head -n 2; ls -l /usr/bin/qrexec-client-vm
+gpg (GnuPG) 2.4.9
+libgcrypt 1.12.2-unknown
+-rwxr-xr-x. 1 root root 20240 Sep 19 00:00 /usr/bin/qrexec-client-vm
+[rc=0]
+
+### PRE-FIX (unpatched split-gpg2 c72f19ce425e in t15-gpg-vault): SETKEY <S> -> PKDECRYPT across real qrexec-client-vm
+$ qvm-run -q -p -u user t15-gpg-client python3 /tmp/t15-cli/client_probe.py /tmp/t15-cli/meta.json unpatched t15-gpg-vault
+
+Traceback (most recent call last):
+  File "/tmp/sg2/stock/splitgpg2/__init__.py", line 529, in handle_command
+    await command(untrusted_args=untrusted_args)
+  File "/tmp/sg2/stock/splitgpg2/__init__.py", line 989, in command_PKSIGN
+    self.request_timer('PKSIGN')
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/tmp/sg2/stock/splitgpg2/__init__.py", line 638, in request_timer
+    raise Filtered
+splitgpg2.Filtered
+
+Traceback (most recent call last):
+  File "/tmp/sg2/stock/splitgpg2/__init__.py", line 529, in handle_command
+    await command(untrusted_args=untrusted_args)
+  File "/tmp/sg2/stock/splitgpg2/__init__.py", line 989, in command_PKSIGN
+    self.request_timer('PKSIGN')
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/tmp/sg2/stock/splitgpg2/__init__.py", line 638, in request_timer
+    raise Filtered
+splitgpg2.Filtered
+command filtered out; Closing!
+[client] Vault keygrips: primary[C]=1316E8203A06C01710AC3521285B4C956498E4AF sign[S]=A802F40400D2028FE036391F60DF6C27E46A68FB encr[E]=C5AB48A89C01A1C1617F30D8BFDAEAAEFF1DB8ED
+[client] Step 1: Confirm normal PKSIGN (gpg --detach-sign) is denied when pksign_autoaccept=no
+  gpg --detach-sign rc=2 stderr='gpg: signing failed: User defined error code 1\ngpg: signing failed: User defined error code 1'
+[client] Step 2: Unpatched c72f19ce425e SETKEY <S> -> PKDECRYPT across qrexec-client-vm
+  qrexec << OK Pleased to meet you, process 1142
+  qrexec >> SETKEY A802F40400D2028FE036391F60DF6C27E46A68FB
+  qrexec << OK
+  qrexec >> PKDECRYPT
+  qrexec << INQUIRE CIPHERTEXT (sending 282-byte RSA s-exp)
+  qrexec << OK
+  $ gpg --trust-model always --verify forged_via_pkdecrypt.sig msg.txt -> rc=0
+    gpg: Signature made Thu Dec 10 19:38:33 2026 UTC
+    gpg:                using RSA key 3D94BF78864ACFCA6B9EA702F16E2B69299EC5B0
+    gpg: Good signature from "Track15 Vault <t15@example.org>" [unknown]
+    gpg: WARNING: Using untrusted key!
+[rc=0]
+$ qvm-run -q -p -u root t15-gpg-vault cat /tmp/t15-vault-prompts.log; gpg --homedir /home/user/t15-gnupg/qubes-auto-keyring --with-colons --with-keygrip -K
+[zenity DENIED] --question --title split-gpg2: 't15-gpg-client' wants to execute PKSIGN --text split-gpg2: 't15-gpg-client' wants to execute PKSIGN
+Do you want to allow this? --timeout 30
+[notify-send] split-gpg2: command filtered out
+[notify-send] split-gpg2: command PKDECRYPT automatically allowed
+gpg: WARNING: unsafe ownership on homedir '/home/user/t15-gnupg/qubes-auto-keyring'
+sec:-:2048:1:D8B19DD0257BE20D:1796931332:::-:::cESC:::#:::23::0:
+fpr:::::::::7EB083AE013E94DAD7B738F3D8B19DD0257BE20D:
+grp:::::::::1316E8203A06C01710AC3521285B4C956498E4AF:
+uid:-::::1796931332::B98D1C7D355E896FAA3F6ED8D71BF8DB5649E79A::Track15 Vault <t15@example.org>::::::::::0:
+ssb:-:2048:1:F16E2B69299EC5B0:1796931341::::::s:::+:::23:
+fpr:::::::::3D94BF78864ACFCA6B9EA702F16E2B69299EC5B0:
+grp:::::::::A802F40400D2028FE036391F60DF6C27E46A68FB:
+ssb:-:2048:1:FCB1DA82D6A6221C:1796931362::::::e:::+:::23:
+fpr:::::::::359AFE6613FD869C0F8925EAFCB1DA82D6A6221C:
+grp:::::::::C5AB48A89C01A1C1617F30D8BFDAEAAEFF1DB8ED:
+[rc=0]
+
+### POST-FIX (patched split-gpg2 58cda62 in t15-gpg-vault): key-usage & shared-slot checks + normal [E] decryption across qrexec-client-vm
+/tmp/sg2/patched
+$ qvm-run -q -p -u user t15-gpg-client python3 /tmp/t15-cli/client_probe.py /tmp/t15-cli/meta.json patched t15-gpg-vault
+[client] Step 1: Patched 58cda62 SETKEY <S> -> PKDECRYPT and SETKEY <E> -> SIGKEY <S> -> PKDECRYPT across qrexec-client-vm
+  qrexec << OK Pleased to meet you, process 1277
+  qrexec >> SETKEY A802F40400D2028FE036391F60DF6C27E46A68FB
+  qrexec << ERR 67108989 Wrong key usage <GPG Agent>
+  qrexec >> PKDECRYPT
+  qrexec << ERR 67108918 Unusable secret key <GPG Agent>
+  qrexec >> SIGKEY C5AB48A89C01A1C1617F30D8BFDAEAAEFF1DB8ED
+  qrexec << ERR 67108989 Wrong key usage <GPG Agent>
+  qrexec >> SETKEY 1316E8203A06C01710AC3521285B4C956498E4AF
+  qrexec << ERR 67108881 No secret key <GPG Agent>
+  qrexec >> SETKEY C5AB48A89C01A1C1617F30D8BFDAEAAEFF1DB8ED
+  qrexec << OK
+  qrexec >> SIGKEY A802F40400D2028FE036391F60DF6C27E46A68FB
+  qrexec << OK
+  qrexec >> PKDECRYPT
+  qrexec << ERR 67108918 Unusable secret key <GPG Agent>
+  qrexec >> SETKEY C5AB48A89C01A1C1617F30D8BFDAEAAEFF1DB8ED
+  qrexec << OK
+  qrexec >> SIGKEY C5AB48A89C01A1C1617F30D8BFDAEAAEFF1DB8ED
+  qrexec << ERR 67108989 Wrong key usage <GPG Agent>
+  qrexec >> PKDECRYPT
+  qrexec << ERR 67108918 Unusable secret key <GPG Agent>
+[client] Step 2: Patched 58cda62 normal [E] decryption (including --throw-keyids) across qrexec-client-vm
+  $ gpg --decrypt (--throw-keyids ciphertext) -> rc=0
+    plaintext=b'live cross-vm split-gpg2 encrypted payload\n'
+[rc=0]
+$ qvm-run -q -p -u root t15-gpg-vault cat /tmp/t15-vault-prompts.log
+[notify-send] split-gpg2: command PKDECRYPT automatically allowed
+[rc=0]
+
+### POST-FIX (patched split-gpg2 58cda62 in t15-gpg-vault): normal [S] signing succeeds when user approves PKSIGN
+$ qvm-run -q -p -u user t15-gpg-client python3 /tmp/t15-cli/client_probe.py /tmp/t15-cli/meta.json patched-sign t15-gpg-vault
+[client] Step 3: Patched 58cda62 normal [S] signing when user approves PKSIGN prompt
+  $ gpg -u 3D94BF78864ACFCA6B9EA702F16E2B69299EC5B0! --detach-sign -> rc=0
+  $ gpg --trust-model always --verify legit.sig msg.txt -> rc=0
+    gpg: Signature made Thu Dec 10 19:39:21 2026 UTC
+    gpg:                using RSA key 3D94BF78864ACFCA6B9EA702F16E2B69299EC5B0
+    gpg: Good signature from "Track15 Vault <t15@example.org>" [unknown]
+    gpg: WARNING: Using untrusted key!
+[rc=0]
+$ qvm-run -q -p -u root t15-gpg-vault cat /tmp/t15-vault-prompts.log
+[zenity APPROVED] --question --title split-gpg2: 't15-gpg-client' wants to execute PKSIGN --text split-gpg2: 't15-gpg-client' wants to execute PKSIGN
+Do you want to allow this? --timeout 30
+[notify-send] split-gpg2: command PKSIGN allowed
+[rc=0]
+
+### Shut down t15-gpg-client and t15-gpg-vault
+$ qvm-shutdown -q --wait --timeout 90 t15-gpg-client
+[rc=0]
+$ qvm-shutdown -q --wait --timeout 90 t15-gpg-vault
+[rc=0]
+
+### CLEANUP (trap)
+$ sh -c test ! -e /etc/qubes/policy.d/35-t15-gpg2.policy && echo policy-removed
+policy-removed
+[rc=0]
+$ sh -c test ! -e /tmp/t15_sg2 && echo work-removed
+work-removed
+[rc=0]
+$ sh -c qvm-ls --raw-list | grep '^t15-'
+[rc=1]
+
+
+### Final dom0 rpm -V check against baseline-rpm-V.txt
+$ rpm -V qubes-core-dom0 qubes-core-admin-client qubes-core-admin-addon-whonix qubes-desktop-linux-manager qubes-gui-daemon qubes-db-dom0 qubes-core-qrexec qubes-core-qrexec-dom0
+missing     /usr/lib/python3.13/site-packages/qubes/__pycache__/firewall.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/__pycache__/firewall.cpython-313.pyc
+missing     /usr/lib/python3.13/site-packages/qubes/ext/__pycache__/audio.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/ext/__pycache__/audio.cpython-313.pyc
+missing     /usr/lib/python3.13/site-packages/qubes/ext/__pycache__/gui.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/ext/__pycache__/gui.cpython-313.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/__pycache__/dispvm.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/__pycache__/dispvm.cpython-313.pyc
+missing     /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/dvmtemplate.cpython-313.opt-1.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/dvmtemplate.cpython-313.pyc
+.M.......    /var/run/qubes
+$ diff -u <(tail -n +2 baseline-rpm-V.txt) post-rpm-V.txt
+[rc=0] (matches baseline-rpm-V.txt byte-for-byte)
+=== dom0 bind-mounts under /usr/lib/python3.13 ===
+zero-site-packages-bind-mounts
+=== dom0 /tmp/t15* ===
+zero-t15-tmp-dirs
+=== dom0 t15-* qubes ===
+zero-t15-qubes
+=== dom0 /etc/qubes/policy.d/*t15* ===
+zero-t15-policies

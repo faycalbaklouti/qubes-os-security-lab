@@ -1,0 +1,1125 @@
+=== Trace 52: Live Qubes OS 4.3.2 dom0 & Enforcing-SELinux Verification of Open PRs (#997, #543, #484, #362, #364, #193, #195) and Linux 6.18.66-2 -Werror Build ===
+Date: 2026-12-10
+
+==================== [01-live-dom0-pr997-connectudp-policy.txt] ====================
+# Track 11 / Test 1: live dom0 qrexec policy evaluation for QubesOS/qubes-core-admin#997 (qubes.ConnectUDP default deny)
+# Transport: <lab>/scripts/dom0-exec-locked.sh (hvc1). Evaluator: dom0 /usr/bin/qrexec-policy-exec --just-evaluate against live /etc/qubes/policy.d (no service executed; qubes.ConnectUDP itself is added by QubesOS/qubes-core-agent-linux#703, not installed).
+# The repeated qrexec warning "!compat-4.0 directive in 35-compat.policy line 16 is transitional" is stripped from run B lines only.
+
+######## Run A: late wildcard = "* * @anyvm @anyvm allow" (as specified)
+d9eb1a87137b9c4e73b272eaeab5d9d387a62cab9ffd8d6e3716694fedf8032c  /root/t11-t1.sh
+
+local: d9eb1a87137b9c4e73b272eaeab5d9d387a62cab9ffd8d6e3716694fedf8032c  scripts/t1.sh
+== date: 2026-12-10T13:51:37Z  host: dom0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+== sha256 stock 90-default.policy
+1fd6ff5b2baa904a08aa837a6aedb704d6cf32261f8ab42389c8ebb93f3aaf43  /etc/qubes/policy.d/90-default.policy
+17:# WARNING: The qubes.ConnectTCP service is dangerous and allows any
+21:# Example of policy: qubes.ConnectTCP +22 mytcp-client @default allow target=mytcp-server
+22:qubes.ConnectTCP        *           @anyvm          @anyvm      deny
+== temporary policy files
+==> /etc/qubes/policy.d/35-test-udp53.policy <==
+qubes.ConnectUDP +53 work @default allow target=personal
+
+==> /etc/qubes/policy.d/95-test-late-wildcard.policy <==
+* * @anyvm @anyvm allow
+
+== BEFORE #997 (stock 90-default.policy + late wildcard)
+ALLOW  rc=0  work -> @default  qubes.ConnectUDP+53  WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated 
+ALLOW  rc=0  work -> personal  qubes.ConnectUDP+9999  WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated 
+DENY   rc=1  work -> dom0  qubes.ConnectUDP+53  WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated INFO:policy:qrexec: qubes.ConnectUDP+53: work -> dom0: denied: no matching rule found 
+DENY   rc=1  work -> dom0  qubes.ConnectUDP+9999  WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated INFO:policy:qrexec: qubes.ConnectUDP+9999: work -> dom0: denied: no matching rule found 
+DENY   rc=1  work -> personal  qubes.ConnectTCP+9999  WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated INFO:policy:qrexec: qubes.ConnectTCP+9999: work -> personal: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22 
+
+== diff stock -> #997
+--- /root/t11-90-default.policy.bak	2026-10-17 00:00:00.000000000 +0000
++++ /etc/qubes/policy.d/90-default.policy	2026-12-10 13:51:37.858993996 +0000
+@@ -21,6 +21,13 @@
+ # Example of policy: qubes.ConnectTCP +22 mytcp-client @default allow target=mytcp-server
+ qubes.ConnectTCP        *           @anyvm          @anyvm      deny
+ 
++# WARNING: Like qubes.ConnectTCP, qubes.ConnectUDP exposes a port on the
++# target's loopback interface. Allow only the needed source, target and port in
++# an earlier policy file.
++# Example of policy: qubes.ConnectUDP +53 work @default allow target=resolver
++qubes.ConnectUDP        *           @anyvm          @anyvm      deny
++qubes.ConnectUDP        *           @anyvm          dom0        deny
++
+ # VM advertise its supported features
+ qubes.FeaturesRequest   *           @anyvm	        dom0	    allow
+ 
+
+== AFTER #997 (patched 90-default.policy + same late wildcard)
+ALLOW  rc=0  work -> @default  qubes.ConnectUDP+53  WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated 
+DENY   rc=1  work -> personal  qubes.ConnectUDP+9999  WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated INFO:policy:qrexec: qubes.ConnectUDP+9999: work -> personal: denied: denied by policy /etc/qubes/policy.d/90-default.policy:28 
+DENY   rc=1  work -> dom0  qubes.ConnectUDP+53  WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated INFO:policy:qrexec: qubes.ConnectUDP+53: work -> dom0: denied: denied by policy /etc/qubes/policy.d/90-default.policy:29 
+DENY   rc=1  work -> dom0  qubes.ConnectUDP+9999  WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated INFO:policy:qrexec: qubes.ConnectUDP+9999: work -> dom0: denied: denied by policy /etc/qubes/policy.d/90-default.policy:29 
+DENY   rc=1  work -> personal  qubes.ConnectTCP+9999  WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated INFO:policy:qrexec: qubes.ConnectTCP+9999: work -> personal: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22 
+== cleanup: sha256 90-default.policy after restore
+1fd6ff5b2baa904a08aa837a6aedb704d6cf32261f8ab42389c8ebb93f3aaf43  /etc/qubes/policy.d/90-default.policy
+ls: cannot access '/etc/qubes/policy.d/95-test-late-wildcard.policy': No such file or directory
+ls: cannot access '/etc/qubes/policy.d/35-test-udp53.policy': No such file or directory
+
+
+######## Run B: late wildcard plus "qubes.ConnectUDP * @anyvm dom0 allow" (exercises the dom0 line; @anyvm never matches dom0 as a target)
+767312d19cc51a558d90186fd7f640d609f94c7d7dfd7def5e5fce395bf9b0f9  /root/t11-t1b.sh
+
+local: 767312d19cc51a558d90186fd7f640d609f94c7d7dfd7def5e5fce395bf9b0f9  scripts/t1b.sh
+== date: 2026-12-10T13:52:12Z  host: dom0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+== sha256 stock 90-default.policy
+1fd6ff5b2baa904a08aa837a6aedb704d6cf32261f8ab42389c8ebb93f3aaf43  /etc/qubes/policy.d/90-default.policy
+17:# WARNING: The qubes.ConnectTCP service is dangerous and allows any
+21:# Example of policy: qubes.ConnectTCP +22 mytcp-client @default allow target=mytcp-server
+22:qubes.ConnectTCP        *           @anyvm          @anyvm      deny
+== temporary policy files
+==> /etc/qubes/policy.d/35-test-udp53.policy <==
+qubes.ConnectUDP +53 work @default allow target=personal
+
+==> /etc/qubes/policy.d/95-test-late-wildcard.policy <==
+* * @anyvm @anyvm allow
+qubes.ConnectUDP * @anyvm dom0 allow
+
+== BEFORE #997 (stock 90-default.policy + late wildcard)
+ALLOW  rc=0  work -> @default  qubes.ConnectUDP+53  
+ALLOW  rc=0  work -> personal  qubes.ConnectUDP+9999  
+ALLOW  rc=0  work -> dom0  qubes.ConnectUDP+53  
+ALLOW  rc=0  work -> dom0  qubes.ConnectUDP+9999  
+DENY   rc=1  work -> personal  qubes.ConnectTCP+9999  INFO:policy:qrexec: qubes.ConnectTCP+9999: work -> personal: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22 
+
+== diff stock -> #997
+--- /root/t11-90-default.policy.bak	2026-10-17 00:00:00.000000000 +0000
++++ /etc/qubes/policy.d/90-default.policy	2026-12-10 13:52:15.075155341 +0000
+@@ -21,6 +21,13 @@
+ # Example of policy: qubes.ConnectTCP +22 mytcp-client @default allow target=mytcp-server
+ qubes.ConnectTCP        *           @anyvm          @anyvm      deny
+ 
++# WARNING: Like qubes.ConnectTCP, qubes.ConnectUDP exposes a port on the
++# target's loopback interface. Allow only the needed source, target and port in
++# an earlier policy file.
++# Example of policy: qubes.ConnectUDP +53 work @default allow target=resolver
++qubes.ConnectUDP        *           @anyvm          @anyvm      deny
++qubes.ConnectUDP        *           @anyvm          dom0        deny
++
+ # VM advertise its supported features
+ qubes.FeaturesRequest   *           @anyvm	        dom0	    allow
+ 
+
+== AFTER #997 (patched 90-default.policy + same late wildcard)
+ALLOW  rc=0  work -> @default  qubes.ConnectUDP+53  
+DENY   rc=1  work -> personal  qubes.ConnectUDP+9999  INFO:policy:qrexec: qubes.ConnectUDP+9999: work -> personal: denied: denied by policy /etc/qubes/policy.d/90-default.policy:28 
+DENY   rc=1  work -> dom0  qubes.ConnectUDP+53  INFO:policy:qrexec: qubes.ConnectUDP+53: work -> dom0: denied: denied by policy /etc/qubes/policy.d/90-default.policy:29 
+DENY   rc=1  work -> dom0  qubes.ConnectUDP+9999  INFO:policy:qrexec: qubes.ConnectUDP+9999: work -> dom0: denied: denied by policy /etc/qubes/policy.d/90-default.policy:29 
+DENY   rc=1  work -> personal  qubes.ConnectTCP+9999  INFO:policy:qrexec: qubes.ConnectTCP+9999: work -> personal: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22 
+== cleanup: sha256 90-default.policy after restore
+1fd6ff5b2baa904a08aa837a6aedb704d6cf32261f8ab42389c8ebb93f3aaf43  /etc/qubes/policy.d/90-default.policy
+ls: cannot access '/etc/qubes/policy.d/95-test-late-wildcard.policy': No such file or directory
+ls: cannot access '/etc/qubes/policy.d/35-test-udp53.policy': No such file or directory
+
+==================== [02-live-dom0-pr543-paranoid-restore.txt] ====================
+# Track 11 / Test 2: live dom0 paranoid-mode backup restore for QubesOS/qubes-core-admin-client#543 (drop restore-only tags from restored qubes)
+# dom0: python3-qubesadmin-4.3.36-1.fc41, qubes-core-dom0-4.3.53-1.fc41; restore DisposableVM from default-mgmt-dvm (fedora-44-xfce); throwaway qubes t11-bk and t11-store (netvm none).
+# Lab step (disclosed): the backup was hand-crafted by tagging the source qube backup-restore-mgmt before qvm-backup. The tag is then set on the restored qube by the qvm-backup-restore code running inside the restore DisposableVM, through admin.vm.tag.Set, the same call a compromised restore DisposableVM can make.
+# The PR file was bind-mounted over the installed dispvm.py for the run and unmounted afterwards (PYTHONDONTWRITEBYTECODE=1, rpm -V clean at the end).
+# Run A = stock installed dispvm.py. Run B = PR #543 head file (origin/main dispvm.py + #543; differs from 4.3.36 by more than the PR, see diff). Run C (second invocation) = installed 4.3.36 dispvm.py + only the two #543 lines.
+
+######## Invocation 1 (runs A and B)
+== 2026-12-10T14:25:29Z python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+== management_dispvm=default-mgmt-dvm, its template=fedora-44-xfce
+== installed dispvm.py vs PR #543 dispvm.py
+--- /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py	2026-11-16 00:00:00.000000000 +0000
++++ /root/t11-pr543/../t11-dispvm-pr543.py	2026-12-10 14:25:04.106945226 +0000
+@@ -105,6 +105,7 @@
+             handle_store_true),
+         'compression': Option(('--compression-filter', '-Z'), handle_store),
+         'appvm': Option(('--dest-vm', '-d'), handle_store),
++        'pool': Option(('--pool', '-P'), handle_store),
+         'pass_file': Option(('--passphrase-file', '-p'), handle_store),
+         'location_is_service': Option(('--location-is-service',),
+             handle_store_true),
+@@ -175,6 +176,8 @@
+ 
+     def transfer_pass_file(self, path: str) -> str:
+         """Copy passhprase file to the DisposableVM"""
++        assert self.dispvm is not None
++
+         subprocess.check_call(
+             ['qvm-copy-to-vm', self.dispvm_name, path],
+             stdout=subprocess.DEVNULL,
+@@ -217,12 +220,16 @@
+ 
+     def invalidate_backup_access(self) -> None:
+         """Revoke access to backup archive"""
++        assert self.storage_access_proc is not None
++
+         self.backup_storage_vm.tags.discard(self.storage_tag)
+         typing.cast(typing.IO, self.storage_access_proc.stdin).close()
+         self.storage_access_proc.wait()
+ 
+     def prepare_inner_args(self) -> list:
+         """Prepare arguments for inner (in-DispVM) qvm-backup-restore command"""
++        assert self.storage_access_id is not None
++
+         new_options = []
+         new_positional_args = []
+ 
+@@ -244,11 +251,14 @@
+     def finalize_tags(self) -> None:
+         """Make sure all the restored VMs are marked with
+         restored-from-backup-xxx tag, then remove backup-restore-in-progress
+-        tag"""
++        tag. Tags giving restore-only permissions are removed too, in case the
++        DisposableVM has set them on a restored VM."""
+         self.app.domains.clear_cache()
+         for domain in self.app.domains:
+             if 'backup-restore-in-progress' not in domain.tags:
+                 continue
++            domain.tags.discard(self.dispvm_tag)
++            domain.tags.discard(self.storage_tag)
+             if not any(t.startswith('restored-from-backup-')
+                        for t in domain.tags):
+                 self.log.warning('Restored domain %s was not tagged with '
+@@ -269,6 +279,8 @@
+ 
+     def extract_log(self) -> bytes:
+         """Extract restore log from the DisposableVM"""
++        assert self.dispvm is not None
++
+         untrusted_backup_log, _ = self.dispvm.run_with_args(
+             'cat', self.backup_log_path,
+             stdout=subprocess.PIPE,
+@@ -278,11 +290,13 @@
+ 
+     def run(self) -> bytes | None:
+         """Run the backup restore operation"""
++
+         lock = qubesadmin.utils.LockFile(LOCKFILE, True)
+         lock.acquire()
+         try:
+             self.app.log.info("Starting restore process in a DisposableVM...")
+             self.create_dispvm()
++            assert self.dispvm is not None
+             self.clear_old_tags()
+             self.register_backup_source()
+             self.dispvm.start()
+@@ -340,6 +354,7 @@
+             return backup_log
+         except subprocess.CalledProcessError as e:
+             if e.returncode == 127:
++                assert self.dispvm is not None
+                 raise qubesadmin.exc.QubesException(
+                     '{} missing in {} template, install it there '
+                     'package there'.format(self.terminal_app[0],
+@@ -362,5 +377,7 @@
+                 except qubesadmin.exc.QubesVMNotStartedError:
+                     # delete it manually
+                     del self.app.domains[self.dispvm]
++            if self.storage_access_proc is not None:
++                self.invalidate_backup_access()
+             self.finalize_tags()
+             lock.release()
+(diff rc=1)
+== lab step: hand-craft the backup by tagging the source qube before backing it up
+audiovm-dom0
+backup-restore-mgmt
+created-by-dom0
+guivm-dom0
+ - work
+
+
+
+== backup file in t11-store: /home/user/t11bk/qubes-backup-2026-12-10T142719
+
+== stock python3-qubesadmin 4.3.36 dispvm.py: 3c98aeab746d9eb1
+
+######## A. stock dispvm.py: qvm-backup-restore --paranoid-mode --auto-close -p PASS -d t11-store /home/user/t11bk/qubes-backup-2026-12-10T142719
+app: Starting restore process in a DisposableVM...
+app: When operation completes, close its window manually.
+qubesadmin.backup.dispvm: Restored domain t11-bk was not tagged with restored-from-backup-* tag
+app: Checking backup content...
+app: The above VMs will be copied and added to your system.
+app: Existing VMs will NOT be removed.
+qubesadmin.backup: -> Restoring t11-bk...
+qubesadmin.backup: Extracting data: 0 to restore
+The following VMs are included in the backup:
+--------+-------+----------------+-------+-------+
+   name |  type |       template | netvm | label |
+--------+-------+----------------+-------+-------+
+ t11-bk | AppVM | fedora-44-xfce |     - |   red |
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+exit code: 0
+(qvm-backup-restore rc=0)
+-- restored qube tags:
+audiovm-dom0
+backup-restore-mgmt
+created-by-disp-backup-restore
+guivm-dom0
+restored-from-backup-at-2026-12-10
+-- qubes with tag backup-restore-mgmt (granted admin.vm.Create.*/List/property.Set... by 85-admin-backup-restore.policy): t11-bk 
+-- policy evaluation for the restored qube (qrexec-policy-exec --just-evaluate):
+   ALLOW  t11-bk -> dom0  admin.vm.List+
+   ALLOW  t11-bk -> dom0  admin.vm.Create.AppVM+fedora-44-xfce
+   ALLOW  t11-bk -> work  admin.vm.property.Get+provides_network
+-- removed restored t11-bk
+
+== bind-mounted PR #543 dispvm.py over /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py: 0ea7bbbe17a70e38
+
+######## B. PR #543 dispvm.py: qvm-backup-restore --paranoid-mode --auto-close -p PASS -d t11-store /home/user/t11bk/qubes-backup-2026-12-10T142719
+app: Starting restore process in a DisposableVM...
+app: When operation completes, close its window manually.
+qubesadmin.backup.dispvm: Restored domain t11-bk was not tagged with restored-from-backup-* tag
+app: Checking backup content...
+app: The above VMs will be copied and added to your system.
+app: Existing VMs will NOT be removed.
+qubesadmin.backup: -> Restoring t11-bk...
+qubesadmin.backup: Extracting data: 0 to restore
+The following VMs are included in the backup:
+--------+-------+----------------+-------+-------+
+   name |  type |       template | netvm | label |
+--------+-------+----------------+-------+-------+
+ t11-bk | AppVM | fedora-44-xfce |     - |   red |
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+exit code: 0
+(qvm-backup-restore rc=0)
+-- restored qube tags:
+audiovm-dom0
+created-by-disp-backup-restore
+guivm-dom0
+restored-from-backup-at-2026-12-10
+-- qubes with tag backup-restore-mgmt (granted admin.vm.Create.*/List/property.Set... by 85-admin-backup-restore.policy): 
+-- policy evaluation for the restored qube (qrexec-policy-exec --just-evaluate):
+   DENY  t11-bk -> dom0  admin.vm.List+
+   DENY  t11-bk -> dom0  admin.vm.Create.AppVM+fedora-44-xfce
+   DENY  t11-bk -> work  admin.vm.property.Get+provides_network
+-- removed restored t11-bk
+
+== cleanup
+0
+3c98aeab746d9eb1771c1b2129b225e650d95f832e88d4c6750d2b0f165d42e8  /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py
+rpm -V python3-qubesadmin: clean
+removed t11-store
+qubes with tag backup-restore-mgmt: 
+qubes with tag backup-restore-storage: 
+qubes with tag backup-restore-in-progress: 
+ls: cannot access '/root/t11-pr543': No such file or directory
+20
+
+
+######## Invocation 2 (run C)
+== 2026-12-10T14:44:10Z python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+== management_dispvm=default-mgmt-dvm, its template=fedora-44-xfce
+== installed 4.3.36 dispvm.py + only the two #543 lines:
+--- /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py	2026-11-16 00:00:00.000000000 +0000
++++ /root/t11-pr543/dispvm-pr543.py	2026-12-10 14:44:11.639882617 +0000
+@@ -249,6 +249,8 @@
+         for domain in self.app.domains:
+             if 'backup-restore-in-progress' not in domain.tags:
+                 continue
++            domain.tags.discard(self.dispvm_tag)
++            domain.tags.discard(self.storage_tag)
+             if not any(t.startswith('restored-from-backup-')
+                        for t in domain.tags):
+                 self.log.warning('Restored domain %s was not tagged with '
+== lab step: hand-craft the backup by tagging the source qube before backing it up
+audiovm-dom0
+backup-restore-mgmt
+created-by-dom0
+guivm-dom0
+ - work
+
+
+
+== backup file in t11-store: /home/user/t11bk/qubes-backup-2026-12-10T144555
+
+== stock python3-qubesadmin 4.3.36 dispvm.py: 3c98aeab746d9eb1
+
+== bind-mounted PR #543 dispvm.py over /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py: f39cfeb45d57847f
+
+######## C. installed 4.3.36 dispvm.py + only the two #543 finalize_tags() lines: qvm-backup-restore --paranoid-mode --auto-close -p PASS -d t11-store /home/user/t11bk/qubes-backup-2026-12-10T144555
+app: Starting restore process in a DisposableVM...
+app: When operation completes, close its window manually.
+qubesadmin.backup.dispvm: Restored domain t11-bk was not tagged with restored-from-backup-* tag
+app: Checking backup content...
+app: The above VMs will be copied and added to your system.
+app: Existing VMs will NOT be removed.
+qubesadmin.backup: -> Restoring t11-bk...
+qubesadmin.backup: Extracting data: 0 to restore
+The following VMs are included in the backup:
+--------+-------+----------------+-------+-------+
+   name |  type |       template | netvm | label |
+--------+-------+----------------+-------+-------+
+ t11-bk | AppVM | fedora-44-xfce |     - |   red |
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+exit code: 0
+(qvm-backup-restore rc=0)
+-- restored qube tags:
+audiovm-dom0
+created-by-disp-backup-restore
+guivm-dom0
+restored-from-backup-at-2026-12-10
+-- qubes with tag backup-restore-mgmt (granted admin.vm.Create.*/List/property.Set... by 85-admin-backup-restore.policy): 
+-- policy evaluation for the restored qube (qrexec-policy-exec --just-evaluate):
+   DENY  t11-bk -> dom0  admin.vm.List+
+   DENY  t11-bk -> dom0  admin.vm.Create.AppVM+fedora-44-xfce
+   DENY  t11-bk -> work  admin.vm.property.Get+provides_network
+-- removed restored t11-bk
+
+== cleanup
+0
+3c98aeab746d9eb1771c1b2129b225e650d95f832e88d4c6750d2b0f165d42e8  /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py
+rpm -V python3-qubesadmin: clean
+removed t11-store
+qubes with tag backup-restore-mgmt: 
+qubes with tag backup-restore-storage: 
+qubes with tag backup-restore-in-progress: 
+ls: cannot access '/root/t11-pr543': No such file or directory
+20
+
+==================== [03-live-dom0-pr484-clipboard.txt] ====================
+# Track 11 / Test 3: live dom0 :0 Xfce session test of QubesOS/qubes-manager#484 (copy_text_to_qubes_clipboard)
+# Stock = qubes-manager origin/main qubesmanager/clipboard.py (identical to installed qubes-manager-4.3.25-1.fc41, sha256 a1a86a3d...); PR = pr/484 head 4d4202a.
+# Run as dom0 user "user" inside the logged-in Xfce session on :0 (QApplication on :0, real /var/run/qubes/qubes-clipboard.bin* files).
+# Lab assistance: the test seeds the clipboard files itself; modal QMessageBox dialogs are closed by a QTimer after being shown, and their text is recorded.
+# X server time is read from a PropertyNotify event timestamp just before and after each call.
+
+f727b6b99388778fed84cd5b6e0e0a7c19cfe9eaaf7d801b25c3f3dc24b58bd9  /root/t11-t3.sh
+
+local: f727b6b99388778fed84cd5b6e0e0a7c19cfe9eaaf7d801b25c3f3dc24b58bd9  scripts/t3.sh
+== pre-existing clipboard files saved: 
+a1a86a3d9953791cddda4023fa795b6cee1ab4572af324de09c246ed80c5db37  /tmp/test_pr484/stock/clipboard.py
+4a75ad6473e696acbd3182a79f5de1bf21877b356807218bdc08f416d395bce2  /tmp/test_pr484/pr484/clipboard.py
+a1a86a3d9953791cddda4023fa795b6cee1ab4572af324de09c246ed80c5db37  /usr/lib/python3.13/site-packages/qubesmanager/clipboard.py
+qubes-manager-4.3.25-1.fc41.noarch
+== Xfce session pid 2391648, DISPLAY=:0, XAUTHORITY=/run/lightdm/user/xauthority
+== A. stale image clipboard, copy a short dom0 log line
+   --- [stock] before call (seeded stale image clipboard)
+   qubes-clipboard.bin              size=27      mode=0644
+   qubes-clipboard.bin.image        size=4096    mode=0644
+   qubes-clipboard.bin.metadata     size=172     mode=0644
+   qubes-clipboard.bin.xevent       size=6       mode=0644
+   qubes-clipboard.bin.source       size=9       mode=0644
+   metadata: { "vmname":"untrusted", "xevent_timestamp":12345, "successful":1, "copy_action":1, "paste_action":0, "sent_size":4096, "data_type":1, "image_width":32, "image_height":32 } 
+   qubes-clipboard.bin.xevent = '12345'
+   qubes-clipboard.bin.source = 'untrusted'
+   qubes-clipboard.bin = b'\x89PNG-fake-image-placeholder'
+   --- [stock] after copy_text_to_qubes_clipboard('dom0-log-line')
+   qubes-clipboard.bin              size=13      mode=0644
+   qubes-clipboard.bin.image        size=4096    mode=0644
+   qubes-clipboard.bin.metadata     size=172     mode=0644
+   qubes-clipboard.bin.xevent       size=6       mode=0644
+   qubes-clipboard.bin.source       size=4       mode=0644
+   metadata: { "vmname":"untrusted", "xevent_timestamp":12345, "successful":1, "copy_action":1, "paste_action":0, "sent_size":4096, "data_type":1, "image_width":32, "image_height":32 } 
+   qubes-clipboard.bin.xevent = '12345'
+   qubes-clipboard.bin.source = 'dom0'
+   qubes-clipboard.bin = b'dom0-log-line'
+   X server time before=92257594 after=92257627; .xevent=12345; within [before-5, after+5]: False
+   warning dialogs shown on :0: none
+   --- [pr484] before call (seeded stale image clipboard)
+   qubes-clipboard.bin              size=27      mode=0644
+   qubes-clipboard.bin.image        size=4096    mode=0644
+   qubes-clipboard.bin.metadata     size=172     mode=0644
+   qubes-clipboard.bin.xevent       size=6       mode=0644
+   qubes-clipboard.bin.source       size=9       mode=0644
+   metadata: { "vmname":"untrusted", "xevent_timestamp":12345, "successful":1, "copy_action":1, "paste_action":0, "sent_size":4096, "data_type":1, "image_width":32, "image_height":32 } 
+   qubes-clipboard.bin.xevent = '12345'
+   qubes-clipboard.bin.source = 'untrusted'
+   qubes-clipboard.bin = b'\x89PNG-fake-image-placeholder'
+   --- [pr484] after copy_text_to_qubes_clipboard('dom0-log-line')
+   qubes-clipboard.bin              size=13      mode=0644
+   qubes-clipboard.bin.image        size=0       mode=0644
+   qubes-clipboard.bin.metadata     size=334     mode=0644
+   qubes-clipboard.bin.xevent       size=9       mode=0644
+   qubes-clipboard.bin.source       size=4       mode=0644
+   metadata: { "vmname":"dom0", "xevent_timestamp":92257723, "successful":1, "copy_action":1, "paste_action":0, "malformed_request":0, "oversized_request":0, "cleared":0, "qrexec_clipboard":0, "sent_size":13, "buffer_size":256000, "data_type":0, "image_width":0, "image_height":0, "protocol_version_xside":65545, "protocol_version_vmside":65545 } 
+   qubes-clipboard.bin.xevent = '92257723'
+   qubes-clipboard.bin.source = 'dom0'
+   qubes-clipboard.bin = b'dom0-log-line'
+   X server time before=92257721 after=92257732; .xevent=92257723; within [before-5, after+5]: True
+   warning dialogs shown on :0: none
+== B. no clipboard files yet (shows file modes of newly created files, process umask 022)
+   --- [stock] before call (seeded no files)
+   qubes-clipboard.bin              (absent)
+   qubes-clipboard.bin.image        (absent)
+   qubes-clipboard.bin.metadata     (absent)
+   qubes-clipboard.bin.xevent       (absent)
+   qubes-clipboard.bin.source       (absent)
+   --- [stock] after copy_text_to_qubes_clipboard('dom0-log-line')
+   qubes-clipboard.bin              size=13      mode=0644
+   qubes-clipboard.bin.image        (absent)
+   qubes-clipboard.bin.metadata     (absent)
+   qubes-clipboard.bin.xevent       (absent)
+   qubes-clipboard.bin.source       size=4       mode=0644
+   qubes-clipboard.bin.source = 'dom0'
+   qubes-clipboard.bin = b'dom0-log-line'
+   warning dialogs shown on :0: none
+   --- [pr484] before call (seeded no files)
+   qubes-clipboard.bin              (absent)
+   qubes-clipboard.bin.image        (absent)
+   qubes-clipboard.bin.metadata     (absent)
+   qubes-clipboard.bin.xevent       (absent)
+   qubes-clipboard.bin.source       (absent)
+   --- [pr484] after copy_text_to_qubes_clipboard('dom0-log-line')
+   qubes-clipboard.bin              size=13      mode=0660
+   qubes-clipboard.bin.image        (absent)
+   qubes-clipboard.bin.metadata     size=334     mode=0660
+   qubes-clipboard.bin.xevent       size=9       mode=0660
+   qubes-clipboard.bin.source       size=4       mode=0660
+   metadata: { "vmname":"dom0", "xevent_timestamp":92257912, "successful":1, "copy_action":1, "paste_action":0, "malformed_request":0, "oversized_request":0, "cleared":0, "qrexec_clipboard":0, "sent_size":13, "buffer_size":256000, "data_type":0, "image_width":0, "image_height":0, "protocol_version_xside":65545, "protocol_version_vmside":65545 } 
+   qubes-clipboard.bin.xevent = '92257912'
+   qubes-clipboard.bin.source = 'dom0'
+   qubes-clipboard.bin = b'dom0-log-line'
+   X server time before=92257902 after=92258231; .xevent=92257912; within [before-5, after+5]: True
+   warning dialogs shown on :0: none
+== C. 256,001-byte payload (limit is 256,000)
+   --- [stock] before call (seeded stale image clipboard)
+   qubes-clipboard.bin              size=27      mode=0644
+   qubes-clipboard.bin.image        size=4096    mode=0644
+   qubes-clipboard.bin.metadata     size=172     mode=0644
+   qubes-clipboard.bin.xevent       size=6       mode=0644
+   qubes-clipboard.bin.source       size=9       mode=0644
+   metadata: { "vmname":"untrusted", "xevent_timestamp":12345, "successful":1, "copy_action":1, "paste_action":0, "sent_size":4096, "data_type":1, "image_width":32, "image_height":32 } 
+   qubes-clipboard.bin.xevent = '12345'
+   qubes-clipboard.bin.source = 'untrusted'
+   qubes-clipboard.bin = b'\x89PNG-fake-image-placeholder'
+   --- [stock] after copy_text_to_qubes_clipboard(<256001-byte payload>)
+   qubes-clipboard.bin              size=256001  mode=0644
+   qubes-clipboard.bin.image        size=4096    mode=0644
+   qubes-clipboard.bin.metadata     size=172     mode=0644
+   qubes-clipboard.bin.xevent       size=6       mode=0644
+   qubes-clipboard.bin.source       size=4       mode=0644
+   metadata: { "vmname":"untrusted", "xevent_timestamp":12345, "successful":1, "copy_action":1, "paste_action":0, "sent_size":4096, "data_type":1, "image_width":32, "image_height":32 } 
+   qubes-clipboard.bin.xevent = '12345'
+   qubes-clipboard.bin.source = 'dom0'
+   X server time before=92258247 after=92258258; .xevent=12345; within [before-5, after+5]: False
+   warning dialogs shown on :0: none
+   --- [pr484] before call (seeded stale image clipboard)
+   qubes-clipboard.bin              size=27      mode=0644
+   qubes-clipboard.bin.image        size=4096    mode=0644
+   qubes-clipboard.bin.metadata     size=172     mode=0644
+   qubes-clipboard.bin.xevent       size=6       mode=0644
+   qubes-clipboard.bin.source       size=9       mode=0644
+   metadata: { "vmname":"untrusted", "xevent_timestamp":12345, "successful":1, "copy_action":1, "paste_action":0, "sent_size":4096, "data_type":1, "image_width":32, "image_height":32 } 
+   qubes-clipboard.bin.xevent = '12345'
+   qubes-clipboard.bin.source = 'untrusted'
+   qubes-clipboard.bin = b'\x89PNG-fake-image-placeholder'
+   --- [pr484] after copy_text_to_qubes_clipboard(<256001-byte payload>)
+   qubes-clipboard.bin              size=27      mode=0644
+   qubes-clipboard.bin.image        size=4096    mode=0644
+   qubes-clipboard.bin.metadata     size=172     mode=0644
+   qubes-clipboard.bin.xevent       size=6       mode=0644
+   qubes-clipboard.bin.source       size=9       mode=0644
+   metadata: { "vmname":"untrusted", "xevent_timestamp":12345, "successful":1, "copy_action":1, "paste_action":0, "sent_size":4096, "data_type":1, "image_width":32, "image_height":32 } 
+   qubes-clipboard.bin.xevent = '12345'
+   qubes-clipboard.bin.source = 'untrusted'
+   qubes-clipboard.bin = b'\x89PNG-fake-image-placeholder'
+   X server time before=92258278 after=92258979; .xevent=12345; within [before-5, after+5]: False
+   warning dialogs shown on :0: ['Selected text is too big for Qubes clipboard (maximum 256 KB)!']
+== cleanup: clipboard files now: 
+ls: cannot access '/tmp/test_pr484': No such file or directory
+
+==================== [04-live-dom0-pr362-pr364-qui.txt] ====================
+# Track 11 / Test 4: live dom0 :0 Xfce session test of QubesOS/qubes-desktop-linux-manager#362 (qui-disk-space) and #364 (qui-domains)
+# dom0: qubes-desktop-linux-manager-4.3.26-1.fc41, python3-qubesadmin-4.3.36-1.fc41. Code under test, copied to /tmp/test_qui and run as dom0 user "user" with PYTHONPATH-style sys.path:
+#   stock = tag v4.3.26 qui/ (same sha256 as the installed disk_space.py, decorators.py, utils.py)
+#   pr362 = v4.3.26 + PR #362 commits bb83379 c118cd7 (cherry-picked cleanly)
+#   pr364 = v4.3.26 + PR #364 commit 0ffd66d (one import-block conflict resolved; the decorators.py +/- lines are identical to the PR)
+# Why not origin/main: origin/main qui calls vm.get_active_template(), which python3-qubesadmin 4.3.36 does not have (attempts/04-attempt1-origin-main-raw.txt).
+# Lab assistance: qui-disk-space refresh timer shortened from 120 s to 5 s; widgets use a separate GApplication id; emit_notification/set_icon_state are wrapped to log; xfce4-screensaver was stopped because its lock screen grabbed the pointer (attempts/04-attempt2-locked-screen-raw.txt, hover produced no X events).
+# #364 hover uses the real X pointer (xdotool) over the widget shown in a Gtk.Window on :0; admin.vm.volume.* calls to the live qubesd are counted by wrapping app.qubesd_call.
+# The harness ran without the session D-Bus address, so the PR #362 notification call reached Gio but was not delivered to the notification daemon (GLib-GIO-CRITICAL lines). The call itself is the observable.
+# Side observation (not a PR claim): on LVM thin qubesd reports a running qube private usage from the origin volume (vm-*-private 0.00% while vm-*-private-snap was 19.46% after writing 300 MiB), so the restart step was needed to make the 1.9 GB fill visible.
+
+== 2026-12-10T15:38:28Z qubes-desktop-linux-manager-4.3.26-1.fc41.noarch
+python3-qubesadmin-4.3.36-1.fc41.noarch
+6ba7df903d3c95d88039050a352c104f6d09aafa735f0309403461164463349e  /tmp/test_qui/pr362/qui/tray/disk_space.py
+444308217d8f5e97ff8c98b8a32f19761a1c6227309e604ee436050160cb699e  /tmp/test_qui/pr364/qui/tray/disk_space.py
+444308217d8f5e97ff8c98b8a32f19761a1c6227309e604ee436050160cb699e  /tmp/test_qui/stock/qui/tray/disk_space.py
+d7eb9e648cdcbd1f2e714f18272fd9bb918ac723c4c0a56c3d70aef816a9c1ae  /tmp/test_qui/pr362/qui/decorators.py
+62386917630fb4b8346ade0ed21bfe446109b17c40b0b8b5d74904f3645e6335  /tmp/test_qui/pr364/qui/decorators.py
+d7eb9e648cdcbd1f2e714f18272fd9bb918ac723c4c0a56c3d70aef816a9c1ae  /tmp/test_qui/stock/qui/decorators.py
+== thin pool:   vm-pool 85.30g 26.09 
+== xfce4-screensaver stopped (session lock screen would otherwise grab the pointer)
+
+######## PR #364 (qui-domains tooltip): halted throwaway qube t11-dom, real qubesd, real pointer on :0
+
+[stock] loaded /tmp/test_qui/stock/qui/decorators.py; qube t11-dom is_running=False
+[stock] row created (DomainDecorator(vm).name()): 6 admin.vm.volume.* calls ['admin.vm.volume.Info+kernel', 'admin.vm.volume.Info+private', 'admin.vm.volume.Info+root', 'admin.vm.volume.Info+volatile', 'admin.vm.volume.List']
+[stock]   tooltip after creation: '<b>t11-dom</b>\nTemplate: <b>fedora-44-xfce</b>\nNetworking: <b>None</b>\nPrivate storage: <b>0.00GB/2.00GB (0.0%)</b>'
+[stock] 3 later tooltip updates (update_outdated(False)): 12 admin.vm.volume.* calls ['admin.vm.volume.Info+kernel', 'admin.vm.volume.Info+private', 'admin.vm.volume.Info+root', 'admin.vm.volume.Info+volatile']
+[stock] real pointer hover over the qube name at (430,333) on :0: 0 admin.vm.volume.* calls []
+[stock]   tooltip after hover: '<b>t11-dom</b>\nTemplate: <b>fedora-44-xfce</b>\nNetworking: <b>None</b>\nPrivate storage: <b>0.00GB/2.00GB (0.0%)</b>'
+[stock] second hover: 0 admin.vm.volume.* calls []
+[stock] 3 more tooltip updates: 12 admin.vm.volume.* calls ['admin.vm.volume.Info+kernel', 'admin.vm.volume.Info+private', 'admin.vm.volume.Info+root', 'admin.vm.volume.Info+volatile']
+[stock] TOTAL admin.vm.volume.* calls: 30
+
+[pr364] loaded /tmp/test_qui/pr364/qui/decorators.py; qube t11-dom is_running=False
+[pr364] row created (DomainDecorator(vm).name()): 0 admin.vm.volume.* calls []
+[pr364]   tooltip after creation: None
+[pr364] 3 later tooltip updates (update_outdated(False)): 0 admin.vm.volume.* calls []
+[pr364] real pointer hover over the qube name at (430,333) on :0: 6 admin.vm.volume.* calls ['admin.vm.volume.Info+kernel', 'admin.vm.volume.Info+private', 'admin.vm.volume.Info+root', 'admin.vm.volume.Info+volatile', 'admin.vm.volume.List']
+[pr364]   tooltip after hover: '<b>t11-dom</b>\nTemplate: <b>fedora-44-xfce</b>\nNetworking: <b>None</b>\nPrivate storage: <b>0.00GB/2.00GB (0.0%)</b>'
+[pr364] second hover: 0 admin.vm.volume.* calls []
+[pr364] 3 more tooltip updates: 0 admin.vm.volume.* calls []
+[pr364] TOTAL admin.vm.volume.* calls: 6
+
+######## PR #362 (qui-disk-space): widget started first, then a new qube is created and its private volume filled past 90%
+-- 15:39:16 widgets running; creating t11-ds
+/dev/xvdb       2.0G  1.9G   28M  99% /rw
+-- 15:41:40 qubesd reports the usage of the origin volume for a running qube on LVM thin, so restart t11-ds to commit it
+-- 15:42:59 qubesd reports t11-ds:private size=2147483648 usage=2095729292 (97%)
+
+-- stock widget log:
+1 [stock 15:39:02] loaded /tmp/test_qui/stock/qui/tray/disk_space.py
+1 /tmp/test_qui/t4_ds.py:24: PyGIDeprecationWarning: GObject.timeout_add_seconds is deprecated; use GLib.timeout_add_seconds instead
+1   _orig_timeout = GObject.timeout_add_seconds
+112 [stock 15:39:03] refresh: qubes over 90% = []; t11-* qubes known to the widget = ['t11-dom']
+
+-- pr362 widget log:
+1 [pr362 15:39:02] loaded /tmp/test_qui/pr362/qui/tray/disk_space.py
+1 /tmp/test_qui/t4_ds.py:24: PyGIDeprecationWarning: GObject.timeout_add_seconds is deprecated; use GLib.timeout_add_seconds instead
+1   _orig_timeout = GObject.timeout_add_seconds
+3 [pr362 15:39:03] refresh: qubes over 90% = []; t11-* qubes known to the widget = ['t11-dom']
+32 [pr362 15:39:19] refresh: qubes over 90% = []; t11-* qubes known to the widget = ['t11-dom', 't11-ds']
+1 [pr362 15:41:59] refresh: qubes over 90% = ['t11-ds']; t11-* qubes known to the widget = ['t11-dom', 't11-ds']
+1 [pr362 15:41:59] NOTIFICATION sent to the desktop: 'Qube usage warning': 'Qube t11-ds is running out of storage space.'
+1 (t4_ds.py:2414551): GLib-GIO-CRITICAL **: 15:41:59.410: g_bus_watch_name_on_connection: assertion 'G_IS_DBUS_CONNECTION (connection)' failed
+1 (t4_ds.py:2414551): GLib-GIO-CRITICAL **: 15:41:59.410: g_dbus_connection_signal_subscribe: assertion 'G_IS_DBUS_CONNECTION (connection)' failed
+1 (t4_ds.py:2414551): GLib-GIO-CRITICAL **: 15:41:59.410: g_dbus_connection_call_internal: assertion 'G_IS_DBUS_CONNECTION (connection)' failed
+76 [pr362 15:42:04] refresh: qubes over 90% = ['t11-ds']; t11-* qubes known to the widget = ['t11-dom', 't11-ds']
+
+== cleanup
+removed t11-ds
+removed t11-dom
+ls: cannot access '/tmp/test_qui': No such file or directory
+no harness processes left
+
+==================== [05-live-dom0-gui4320-pr193-and-restart-workaround.txt] ====================
+# Track 11 / Test 5: live dom0 test of the 08-MEDIUM override-redirect frame clip with the INSTALLED qubes-gui-daemon-4.3.20-1.fc41, the gui-override-redirect workarounds across a full qube restart, and QubesOS/qubes-gui-daemon#193
+# Logged-in Xfce session on :0 (xfwm4 4.18.0, 1280x800, 31-pixel top panel); the session watcher "qvm-start-daemon --all --watch" starts qubes-guid at every qube start.
+# Throwaway qube t11-gui-vm (fedora-44-xfce, netvm none, label red), removed at the end. Never sys-net/sys-firewall/sys-whonix.
+# Lab assistance (same as Trace 43): after each start the watcher is paused (SIGSTOP), qubes-gui-agent is stopped inside the qube, qubes.SetMonitorLayout is stubbed there, and the guest test program t42_guest_icccm (sha256 83129ced..., rebuilt bit-identical to Trace 43) speaks the GUI protocol; then qubes-guid is started by the normal /usr/bin/qvm-start-daemon <qube> (no GUI_DAEMON_PATH override) for the 5 trials. The guid-conf written by the watcher at qube start is shown for each case.
+# (d)/(e): qubes-guid built in a Fedora 41 container from v4.3.20 (0542143) with and without PR #193 (63761e0, cherry-picked cleanly; gui-build/out/pr193-on-v4.3.20.patch), stripped, bind-mounted over /usr/bin/qubes-guid with the same owner/mode (dom0 SELinux is disabled, ls -Z shows ?), unmounted right after. (e) is a control showing the self-built unpatched binary behaves like the official one.
+# Result line per case: SUMMARY framed_ovr_bad_states=N/5 (BAD = WM-framed client still override_redirect=1 and covering 69-71% of the title bar band, coloured border only on top).
+
+== 2026-12-10T15:57:01Z Qubes release 4.3.2 (R4.3); 6.18.64-1.qubes.fc41.x86_64
+qubes-gui-daemon-4.3.20-1.fc41.x86_64
+qubes-gui-dom0-4.3.20-1.fc41.x86_64
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+xfwm4-4.18.0-4.fc41.x86_64
+xorg-x11-server-Xorg-21.1.23-3.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+rpm -V qubes-gui-daemon: clean
+? /usr/bin/qubes-guid
+dbc928611de9af1ab51e73edc26baab748d7fe9e694e9213d744c93c5fdc2d04  /usr/bin/qubes-guid
+eb5139a00f5eba75864a3a77994c9861cc29cc05800f822ce87664bdedbbd649  /var/tmp/t11-gui/qubes-guid.pr193
+d399db027bc103e2f55173479395f37350566ad2ed5f86d42596f77b55d44829  /var/tmp/t11-gui/qubes-guid.v4320
+979d987a9849c13138cd0348c5241436cb05df7859da15799e8560332eafbea5  /var/tmp/t11-gui/t11_dom0_suite.py
+83129ced737688304fd5cdda8379809d9005f004517ac2c2e0c930a4f3732392  /var/tmp/t11-gui/t42_guest_icccm
+session watcher: pid=2391941 /usr/bin/python3 /usr/bin/qvm-start-daemon --all --watch 
+
+######## (a) installed qubes-gui-daemon-4.3.20-1.fc41, no workaround, normal qvm-start + qvm-start-daemon
+   per-VM gui-override-redirect='' dom0 gui-default-override-redirect=''
+   /usr/bin/qubes-guid sha256=dbc928611de9af1a bind-mounted=0
+   qvm-start t11-gui-vm
+   t11-gui-vm running, domid=67
+   guid started by the session's 'qvm-start-daemon --all --watch' at VM start: pid=2418264 exe=/usr/bin/qubes-guid sha256=dbc928611de9af1a
+   argv: /usr/bin/qubes-guid -N t11-gui-vm -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -l 1 -q -C /var/run/qubes/guid-conf.67 -d 67 
+   /var/run/qubes/guid-conf.67:
+     # Auto-generated file, do not edit!
+     
+     global: {
+     }
+[a-installed-4320] DISPLAY=:0 screen=1280x800 _NET_WORKAREA=[0, 31, 1280, 769] mode=QVM_START_DAEMON guid=/usr/bin/qubes-guid domid=67
+[a-installed-4320] guest: READY_LISTEN
+[a-installed-4320] /usr/bin/qvm-start-daemon t11-gui-vm wrote /var/run/qubes/guid-conf.67:
+[a-installed-4320] guest: CONNECTED proto=1.8 screen=1280x800 depth=24 pages=1000 | active_guid_pid=2418315 exe=/usr/bin/qubes-guid sha256=dbc928611de9af1ab51e73edc26baab748d7fe9e694e9213d744c93c5fdc2d04
+[a-installed-4320] active_guid_argv: /usr/bin/qubes-guid -N t11-gui-vm -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -l 1 -q -C /var/run/qubes/guid-conf.67 -d 67
+  trial=0 [C-600x450@0,0]: viewable ovr=1 framed(frame=408x328+436+251 client@frame+-4+7) client=600x450 root+432+258 wm_state=1 extents=[4, 4, 24, 4] BAD(framed+ovr+mapped) | vis_qube=408x321+436+258 | border_0xcc0000(top=816/816 bottom=0/816 left=4/642 right=4/642) | wm_title_band(408x24@+436+251): qube_green=6120+guid_border=816/9792 (70.8% covered, upper_frame_rows_uncovered=7) | area=27.4%_workarea,26.4%_screen
+  trial=1 [C-600x450@0,0]: viewable ovr=1 framed(frame=408x328+436+251 client@frame+-4+7) client=600x450 root+432+258 wm_state=1 extents=[4, 4, 24, 4] BAD(framed+ovr+mapped) | vis_qube=408x321+436+258 | border_0xcc0000(top=816/816 bottom=0/816 left=4/642 right=4/642) | wm_title_band(408x24@+436+251): qube_green=6120+guid_border=816/9792 (70.8% covered, upper_frame_rows_uncovered=7) | area=27.4%_workarea,26.4%_screen
+  trial=2 [C-600x450@0,0]: viewable ovr=1 framed(frame=408x328+436+251 client@frame+-4+7) client=600x450 root+432+258 wm_state=1 extents=[4, 4, 24, 4] BAD(framed+ovr+mapped) | vis_qube=408x321+436+258 | border_0xcc0000(top=816/816 bottom=0/816 left=4/642 right=4/642) | wm_title_band(408x24@+436+251): qube_green=6120+guid_border=816/9792 (70.8% covered, upper_frame_rows_uncovered=7) | area=27.4%_workarea,26.4%_screen
+  trial=3 [C-600x450@0,0]: viewable ovr=1 framed(frame=408x328+436+251 client@frame+-4+7) client=600x450 root+432+258 wm_state=1 extents=[4, 4, 24, 4] BAD(framed+ovr+mapped) | vis_qube=408x321+436+258 | border_0xcc0000(top=816/816 bottom=0/816 left=4/642 right=4/642) | wm_title_band(408x24@+436+251): qube_green=6120+guid_border=816/9792 (70.8% covered, upper_frame_rows_uncovered=7) | area=27.4%_workarea,26.4%_screen
+  trial=4 [C-600x450@0,0]: viewable ovr=1 framed(frame=408x328+436+251 client@frame+-4+7) client=600x450 root+432+258 wm_state=1 extents=[4, 4, 24, 4] BAD(framed+ovr+mapped) | vis_qube=408x321+436+258 | border_0xcc0000(top=816/816 bottom=0/816 left=4/642 right=4/642) | wm_title_band(408x24@+436+251): qube_green=6120+guid_border=816/9792 (70.8% covered, upper_frame_rows_uncovered=7) | area=27.4%_workarea,26.4%_screen
+[a-installed-4320] SUMMARY: trials=5 framed_ovr_bad_states=5/5 max_title_band_covered=70.8% active_exe=/usr/bin/qubes-guid(dbc928611de9af1a)
+
+######## (b) qvm-features t11-gui-vm gui-override-redirect disabled, then full qvm-shutdown --wait + qvm-start
+   per-VM gui-override-redirect='disabled' dom0 gui-default-override-redirect=''
+   /usr/bin/qubes-guid sha256=dbc928611de9af1a bind-mounted=0
+   full restart: qvm-shutdown --wait t11-gui-vm && qvm-start t11-gui-vm
+   t11-gui-vm running, domid=68
+   guid started by the session's 'qvm-start-daemon --all --watch' at VM start: pid=2418724 exe=/usr/bin/qubes-guid sha256=dbc928611de9af1a
+   argv: /usr/bin/qubes-guid -N t11-gui-vm -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -l 1 -q -C /var/run/qubes/guid-conf.68 -d 68 
+   /var/run/qubes/guid-conf.68:
+     # Auto-generated file, do not edit!
+     
+     global: {
+       override_redirect = "disabled";
+     }
+[b-vm-feature-restart] DISPLAY=:0 screen=1280x800 _NET_WORKAREA=[0, 31, 1280, 769] mode=QVM_START_DAEMON guid=/usr/bin/qubes-guid domid=68
+[b-vm-feature-restart] guest: READY_LISTEN
+[b-vm-feature-restart] /usr/bin/qvm-start-daemon t11-gui-vm wrote /var/run/qubes/guid-conf.68:
+[b-vm-feature-restart] guest: CONNECTED proto=1.8 screen=1280x800 depth=24 pages=1000 | active_guid_pid=2418774 exe=/usr/bin/qubes-guid sha256=dbc928611de9af1ab51e73edc26baab748d7fe9e694e9213d744c93c5fdc2d04
+[b-vm-feature-restart] active_guid_argv: /usr/bin/qubes-guid -N t11-gui-vm -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -l 1 -q -C /var/run/qubes/guid-conf.68 -d 68
+  trial=0 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+  trial=1 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+  trial=2 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+  trial=3 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+  trial=4 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+[b-vm-feature-restart] SUMMARY: trials=5 framed_ovr_bad_states=0/5 max_title_band_covered=0.0% active_exe=/usr/bin/qubes-guid(dbc928611de9af1a)
+
+######## (c) qvm-features dom0 gui-default-override-redirect disabled (per-VM feature unset), full restart
+   per-VM gui-override-redirect='' dom0 gui-default-override-redirect='disabled'
+   /usr/bin/qubes-guid sha256=dbc928611de9af1a bind-mounted=0
+   full restart: qvm-shutdown --wait t11-gui-vm && qvm-start t11-gui-vm
+   t11-gui-vm running, domid=69
+   guid started by the session's 'qvm-start-daemon --all --watch' at VM start: pid=2419094 exe=/usr/bin/qubes-guid sha256=dbc928611de9af1a
+   argv: /usr/bin/qubes-guid -N t11-gui-vm -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -l 1 -q -C /var/run/qubes/guid-conf.69 -d 69 
+   /var/run/qubes/guid-conf.69:
+     # Auto-generated file, do not edit!
+     
+     global: {
+       override_redirect = "disabled";
+     }
+[c-dom0-default] DISPLAY=:0 screen=1280x800 _NET_WORKAREA=[0, 31, 1280, 769] mode=QVM_START_DAEMON guid=/usr/bin/qubes-guid domid=69
+[c-dom0-default] guest: READY_LISTEN
+[c-dom0-default] /usr/bin/qvm-start-daemon t11-gui-vm wrote /var/run/qubes/guid-conf.69:
+[c-dom0-default] guest: CONNECTED proto=1.8 screen=1280x800 depth=24 pages=1000 | active_guid_pid=2419141 exe=/usr/bin/qubes-guid sha256=dbc928611de9af1ab51e73edc26baab748d7fe9e694e9213d744c93c5fdc2d04
+[c-dom0-default] active_guid_argv: /usr/bin/qubes-guid -N t11-gui-vm -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -l 1 -q -C /var/run/qubes/guid-conf.69 -d 69
+  trial=0 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+  trial=1 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+  trial=2 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+  trial=3 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+  trial=4 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+[c-dom0-default] SUMMARY: trials=5 framed_ovr_bad_states=0/5 max_title_band_covered=0.0% active_exe=/usr/bin/qubes-guid(dbc928611de9af1a)
+   unset again: dom0 gui-default-override-redirect=''
+-rwxr-x--- 1 root qubes ? 111624 Dec 10 15:53 /usr/bin/qubes-guid
+
+######## (d) v4.3.20 + PR #193 qubes-guid bind-mounted over /usr/bin/qubes-guid, no workaround, full restart
+   per-VM gui-override-redirect='' dom0 gui-default-override-redirect=''
+   /usr/bin/qubes-guid sha256=eb5139a00f5eba75 bind-mounted=1
+   full restart: qvm-shutdown --wait t11-gui-vm && qvm-start t11-gui-vm
+   t11-gui-vm running, domid=70
+   guid started by the session's 'qvm-start-daemon --all --watch' at VM start: pid=2419574 exe=/usr/bin/qubes-guid sha256=eb5139a00f5eba75
+   argv: /usr/bin/qubes-guid -N t11-gui-vm -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -l 1 -q -C /var/run/qubes/guid-conf.70 -d 70 
+   /var/run/qubes/guid-conf.70:
+     # Auto-generated file, do not edit!
+     
+     global: {
+     }
+[d-pr193] DISPLAY=:0 screen=1280x800 _NET_WORKAREA=[0, 31, 1280, 769] mode=QVM_START_DAEMON guid=/usr/bin/qubes-guid domid=70
+[d-pr193] guest: READY_LISTEN
+[d-pr193] /usr/bin/qvm-start-daemon t11-gui-vm wrote /var/run/qubes/guid-conf.70:
+[d-pr193] guest: CONNECTED proto=1.8 screen=1280x800 depth=24 pages=1000 | active_guid_pid=2419626 exe=/usr/bin/qubes-guid sha256=eb5139a00f5eba75864a3a77994c9861cc29cc05800f822ce87664bdedbbd649
+[d-pr193] active_guid_argv: /usr/bin/qubes-guid -N t11-gui-vm -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -l 1 -q -C /var/run/qubes/guid-conf.70 -d 70
+  trial=0 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+  trial=1 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+  trial=2 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+  trial=3 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+  trial=4 [C-600x450@0,0]: viewable ovr=0 framed(frame=608x478+-4+31 client@frame+4+24) client=600x450 root+0+55 wm_state=1 extents=[4, 4, 24, 4] | vis_qube=600x450+0+55 | border_0xcc0000(top=0/1200 bottom=0/1200 left=0/900 right=0/900) | wm_title_band(608x24@+-4+31): qube_green=0+guid_border=0/14496 (0.0% covered, upper_frame_rows_uncovered=24) | area=27.4%_workarea,26.4%_screen
+[d-pr193] SUMMARY: trials=5 framed_ovr_bad_states=0/5 max_title_band_covered=0.0% active_exe=/usr/bin/qubes-guid(eb5139a00f5eba75)
+   umount done: bind mounts=0 sha256=dbc928611de9af1a
+-rwxr-x--- 1 root qubes ? 111592 Dec 10 15:55 /usr/bin/qubes-guid
+
+######## (e) control: same self-built v4.3.20 without PR #193, bind-mounted, no workaround, full restart
+   per-VM gui-override-redirect='' dom0 gui-default-override-redirect=''
+   /usr/bin/qubes-guid sha256=d399db027bc103e2 bind-mounted=1
+   full restart: qvm-shutdown --wait t11-gui-vm && qvm-start t11-gui-vm
+   t11-gui-vm running, domid=71
+   guid started by the session's 'qvm-start-daemon --all --watch' at VM start: pid=2420029 exe=/usr/bin/qubes-guid sha256=d399db027bc103e2
+   argv: /usr/bin/qubes-guid -N t11-gui-vm -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -l 1 -q -C /var/run/qubes/guid-conf.71 -d 71 
+   /var/run/qubes/guid-conf.71:
+     # Auto-generated file, do not edit!
+     
+     global: {
+     }
+[e-selfbuilt-4320] DISPLAY=:0 screen=1280x800 _NET_WORKAREA=[0, 31, 1280, 769] mode=QVM_START_DAEMON guid=/usr/bin/qubes-guid domid=71
+[e-selfbuilt-4320] guest: READY_LISTEN
+[e-selfbuilt-4320] /usr/bin/qvm-start-daemon t11-gui-vm wrote /var/run/qubes/guid-conf.71:
+[e-selfbuilt-4320] guest: CONNECTED proto=1.8 screen=1280x800 depth=24 pages=1000 | active_guid_pid=2420079 exe=/usr/bin/qubes-guid sha256=d399db027bc103e2f55173479395f37350566ad2ed5f86d42596f77b55d44829
+[e-selfbuilt-4320] active_guid_argv: /usr/bin/qubes-guid -N t11-gui-vm -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -l 1 -q -C /var/run/qubes/guid-conf.71 -d 71
+  trial=0 [C-600x450@0,0]: viewable ovr=1 framed(frame=408x328+436+251 client@frame+-4+7) client=600x450 root+432+258 wm_state=1 extents=[4, 4, 24, 4] BAD(framed+ovr+mapped) | vis_qube=408x321+436+258 | border_0xcc0000(top=816/816 bottom=0/816 left=4/642 right=4/642) | wm_title_band(408x24@+436+251): qube_green=5940+guid_border=816/9792 (69.0% covered, upper_frame_rows_uncovered=7) | area=27.4%_workarea,26.4%_screen
+  trial=1 [C-600x450@0,0]: viewable ovr=1 framed(frame=408x328+436+251 client@frame+-4+7) client=600x450 root+432+258 wm_state=1 extents=[4, 4, 24, 4] BAD(framed+ovr+mapped) | vis_qube=408x321+436+258 | border_0xcc0000(top=816/816 bottom=0/816 left=4/642 right=4/642) | wm_title_band(408x24@+436+251): qube_green=6120+guid_border=816/9792 (70.8% covered, upper_frame_rows_uncovered=7) | area=27.4%_workarea,26.4%_screen
+  trial=2 [C-600x450@0,0]: viewable ovr=1 framed(frame=408x328+436+251 client@frame+-4+7) client=600x450 root+432+258 wm_state=1 extents=[4, 4, 24, 4] BAD(framed+ovr+mapped) | vis_qube=408x321+436+258 | border_0xcc0000(top=816/816 bottom=0/816 left=4/642 right=4/642) | wm_title_band(408x24@+436+251): qube_green=5940+guid_border=816/9792 (69.0% covered, upper_frame_rows_uncovered=7) | area=27.4%_workarea,26.4%_screen
+  trial=3 [C-600x450@0,0]: viewable ovr=1 framed(frame=408x328+436+251 client@frame+-4+7) client=600x450 root+432+258 wm_state=1 extents=[4, 4, 24, 4] BAD(framed+ovr+mapped) | vis_qube=408x321+436+258 | border_0xcc0000(top=816/816 bottom=0/816 left=4/642 right=4/642) | wm_title_band(408x24@+436+251): qube_green=5940+guid_border=816/9792 (69.0% covered, upper_frame_rows_uncovered=7) | area=27.4%_workarea,26.4%_screen
+  trial=4 [C-600x450@0,0]: viewable ovr=1 framed(frame=408x328+436+251 client@frame+-4+7) client=600x450 root+432+258 wm_state=1 extents=[4, 4, 24, 4] BAD(framed+ovr+mapped) | vis_qube=408x321+436+258 | border_0xcc0000(top=816/816 bottom=0/816 left=4/642 right=4/642) | wm_title_band(408x24@+436+251): qube_green=5940+guid_border=816/9792 (69.0% covered, upper_frame_rows_uncovered=7) | area=27.4%_workarea,26.4%_screen
+[e-selfbuilt-4320] SUMMARY: trials=5 framed_ovr_bad_states=5/5 max_title_band_covered=70.8% active_exe=/usr/bin/qubes-guid(d399db027bc103e2)
+   umount done: bind mounts=0 sha256=dbc928611de9af1a
+
+== cleanup
+bind mounts on /usr/bin/qubes-guid: 0
+dom0 gui-default-override-redirect: ''
+removed t11-gui-vm
+rpm -V qubes-gui-daemon: clean
+dbc928611de9af1ab51e73edc26baab748d7fe9e694e9213d744c93c5fdc2d04  /usr/bin/qubes-guid
+? /usr/bin/qubes-guid
+
+==================== [06-qemu-fc41-selinux-enforcing-pr195.txt] ====================
+# Track 11 / Test 6: QubesOS/qubes-gui-daemon#195 (selinux: make the qubes_var_run_t rules optional) on a real SELinux-enforcing Fedora 41 kernel
+# Throwaway QEMU/KVM VM on the AWS host: Fedora-Cloud-Base-Generic-41-1.4 (sha256 6205ae0c...), stock 6.11.4-301.fc41 kernel, SELinux enforcing from boot (no setenforce used).
+# selinux-policy-devel, setools-console, make, audit were installed from the Fedora 41 archive (this upgraded selinux-policy-targeted to 41.47-1.fc41).
+# Modules compiled inside the VM with /usr/share/selinux/devel/Makefile from qubes-gui-daemon origin/main (stock) and pr/195 head 987b810 selinux/qubes-gui-daemon.{te,fc}.
+# qubes-core-agent-selinux-4.3.45-1.fc41 is the signed Qubes R4.3 current VM package (rpm -K OK with RPM-GPG-KEY-qubes-4.3-primary), installed with rpm --nodeps.
+# Note: the module is named qubes-gui-daemon and the rules are for xserver_t (there is no qubes_guid_t type), so sesearch is run for -s xserver_t.
+
+== 2026-12-10T14:32:10Z Fedora release 41 (Forty One); kernel 6.11.4-301.fc41.x86_64
+== getenforce: Enforcing
+SELinux status:                 enabled
+Loaded policy name:             targeted
+Current mode:                   enforcing
+Mode from config file:          enforcing
+== kernel cmdline: BOOT_IMAGE=(hd0,gpt3)/vmlinuz-6.11.4-301.fc41.x86_64 no_timer_check console=tty1 console=ttyS0,115200n8 systemd.firstboot=off root=UUID=815e66c2-6a8a-4984-a890-1a3c710bf933 rootflags=subvol=root
+selinux-policy-targeted-41.47-1.fc41.noarch
+selinux-policy-devel-41.47-1.fc41.noarch
+setools-console-4.5.1-6.fc41.x86_64
+policycoreutils-3.7-8.fc41.x86_64
+(no qubes* modules installed)
+
+Types: 0
+== compiled stock: f715d0f969dee5549ca4e972d8d0960a876945c0cbdbaf2ced6087a0e568daf8  qubes-gui-daemon.pp
+== compiled pr195: 361b636232e4aad4217b3621cacf5104e509de4a17cae1340c4d3ba793806b5a  qubes-gui-daemon.pp
+
+######## 1. WITHOUT qubes-core-agent-selinux (like dom0), getenforce=Enforcing
+-- stock (origin/main) module:
+Failed to resolve typeattributeset statement at /var/lib/selinux/targeted/tmp/modules/400/qubes-gui-daemon/cil:5
+Failed to resolve AST
+semodule:  Failed!
+   semodule -i rc=1
+-- PR #195 module:
+   semodule -i rc=0
+qubes-gui-daemon
+   sesearch -T -s xserver_t -t qubes_var_run_t -c file:
+     qubes_var_run_t is not a valid type attribute
+   sesearch -A -s xserver_t -t qubes_var_run_t:
+     qubes_var_run_t is not a valid type attribute
+   sesearch -A -s xserver_t -t qubes_gui_shmid_t:
+     allow xserver_t qubes_gui_shmid_t:file { create getattr lock map open read setattr unlink write };
+
+######## 2. install qubes-core-agent-selinux (defines qubes_var_run_t), getenforce=Enforcing
+qubes-core-agent-selinux-4.3.45-1.fc41.noarch.rpm: digests signatures OK
+/bin/sh /bin/sh /bin/sh /bin/sh /bin/sh /usr/bin/bash /usr/bin/sh libselinux-utils rpmlib(CompressedFileNames) <= 3.0.4-1 rpmlib(FileDigests) <= 4.6.0-1 rpmlib(PayloadFilesHavePrefix) <= 4.0-1 rpmlib(PayloadIsZstd) <= 5.4.18-1 selinux-policy selinux-policy-base 
+warning: posix.fork(): .fork(), .exec(), .wait() and .redirect2null() are deprecated, use rpm.spawn() or rpm.execute() instead
+warning: posix.exec(): .fork(), .exec(), .wait() and .redirect2null() are deprecated, use rpm.spawn() or rpm.execute() instead
+warning: posix.wait(): .fork(), .exec(), .wait() and .redirect2null() are deprecated, use rpm.spawn() or rpm.execute() instead
+qubes-gui-daemon
+qubes-misc
+qubes-qfile-unpacker
+qubes-xendriverdomain
+Types: 1
+   qubes_var_run_t
+-- PR #195 module after qubes-core-agent-selinux (optional block now active):
+   sesearch -T -s xserver_t -t qubes_var_run_t -c file:
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.0;
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.1;
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.2;
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.3;
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.4;
+   sesearch -A -s xserver_t -t qubes_var_run_t:
+     allow xserver_t qubes_var_run_t:dir { add_name getattr ioctl lock open read remove_name search write };
+   sesearch -A -s xserver_t -t qubes_gui_shmid_t:
+     allow xserver_t qubes_gui_shmid_t:file { create getattr lock map open read setattr unlink write };
+-- reinstall PR #195 module with qubes-core-agent-selinux present:
+   semodule -i rc=0
+   sesearch -T -s xserver_t -t qubes_var_run_t -c file:
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.0;
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.1;
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.2;
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.3;
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.4;
+   sesearch -A -s xserver_t -t qubes_var_run_t:
+     allow xserver_t qubes_var_run_t:dir { add_name getattr ioctl lock open read remove_name search write };
+   sesearch -A -s xserver_t -t qubes_gui_shmid_t:
+     allow xserver_t qubes_gui_shmid_t:file { create getattr lock map open read setattr unlink write };
+-- stock module with qubes-core-agent-selinux present:
+libsemanage.semanage_direct_remove_key: Removing last qubes-gui-daemon module (no other qubes-gui-daemon module exists at another priority).
+   semodule -i rc=0
+   sesearch -T -s xserver_t -t qubes_var_run_t -c file:
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.0;
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.1;
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.2;
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.3;
+     type_transition xserver_t qubes_var_run_t:file qubes_gui_shmid_t shm.id.4;
+   sesearch -A -s xserver_t -t qubes_var_run_t:
+     allow xserver_t qubes_var_run_t:dir { add_name getattr ioctl lock open read remove_name search write };
+   sesearch -A -s xserver_t -t qubes_gui_shmid_t:
+     allow xserver_t qubes_gui_shmid_t:file { create getattr lock map open read setattr unlink write };
+== final getenforce: Enforcing; AVC denials during test: 0
+
+==================== [07-kernel-6.18.66-2-kbuild-werror.txt] ====================
+# Track 11 / Test 7: verified kernel patches on Linux 6.18.66 + qubes-linux-kernel stable-6.18 7331747 (version 6.18.66-2), Kbuild with KCFLAGS=-Werror
+# Inputs: kernel.org linux-6.18.66.tar.xz sha256 ec20b4ab... (matches kernel.org sha256sums.asc; PGP signature not checked), qubes-linux-kernel 7331747 (Apply XSA-544 patches, Apply XSA-546 patch, version 6.18.66-2).
+# Patch set: the 37 in-tree patches of linux-kernel/ (14), saturation/s3-linux-kernel/ (10 in-tree) and post-saturation/p2-linux-618/ (13), minus p2/0006 (superseded by upstream 7620a997e4 in 6.18.66) = 36 files, applied in the documented Stack A order.
+# Build: x86_64_defconfig + Xen dom0/backend/frontend, gntdev(+dmabuf), gntalloc, evtchn, privcmd, pciback, scsiback, usbip enabled; gcc 13.3.0 on Ubuntu 24.04; full vmlinux + modules.
+
+######## Step 1: original 6.18.65 patch files onto 6.18.66-2 (git am --whitespace=error, each failure aborted and skipped)
+== upstream tree: 49c75c3926bcdfebc628abbccfbe012578a76a9d
+== qubes-linux-kernel stable-6.18 7331747 spec patches (spec order)
+  OK   0002-mce-hide-EBUSY-initialization-error-on-Xen.patch
+  OK   0003-Log-error-code-of-EVTCHNOP_bind_pirq-failure.patch
+  OK   xsa544-linux-1.patch
+  OK   xsa544-linux-2.patch
+  OK   0006-block-add-no_part_scan-module-parameter.patch
+  OK   xsa546-linux.patch
+  OK   0013-xen-pcifront-pciback-Update-pciif.h-with-err-and-res.patch
+  OK   0001-sound-Disable-SG-buffer.patch
+  OK   0001-amdgpu-timeout.patch
+  OK   0004-pvops-respect-removable-xenstore-flag-for-block-devi.patch
+  OK   0001-PCI-add-a-reset-quirk-for-Intel-I219LM-ethernet-adap.patch
+  OK   0001-Revert-e1000e-change-k1-configuration-on-MTP-and-lat.patch
+  OK   0001-xenbus-add-xenbus_device-parameter-to-xenbus_read_dr.patch
+  OK   0002-xen-xenbus-better-handle-backend-crash.patch
+  OK   0001-rust-fixup.patch
+  OK   0001-xen-xenbus-log-more-information-when-device-state-go.patch
+  OK   0001-xen-xenbus-check-otherend_id-only-after-it-has-been-.patch
+  OK   0001-asus-wmi-without-pci-hotplug.patch
+  OK   xen-events-Add-wakeup-support-to-xen-pirq.patch
+  OK   xen-pm-use-suspend.patch
+  OK   xen-pciback-pm-suspend.patch
+== qubes 6.18.66-2 tree: 90614762419430f592dd59392cf828ddb7ecea13
+== git am --whitespace=error of 36 verified patches (original 6.18.65 files)
+  FAIL linux-kernel/11315-linux-xen-blkback-events-uaf.patch: error: patch failed: drivers/xen/events/events_base.c:353 error: drivers/xen/events/events_base.c: patch does not apply hint: Use 'git am --show-current-patch=diff' to see the failed patch 
+  FAIL linux-kernel/11328a-linux-xen-netback-mcast-locking.patch: error: patch failed: drivers/net/xen-netback/common.h:282 error: drivers/net/xen-netback/common.h: patch does not apply error: patch failed: drivers/net/xen-netback/interface.c:522 
+  OK   linux-kernel/11328b-linux-xen-netback-xdp-headroom-bounds.patch
+  OK   linux-kernel/11328c-linux-xen-netback-hash-safety.patch
+  OK   linux-kernel/11329a-linux-xen-netfront-rx-single-fetch.patch
+  OK   linux-kernel/11329b-linux-xen-blkfront-ring-cleanup.patch
+  OK   linux-kernel/11329c-linux-usbip-core-bounds.patch
+  OK   linux-kernel/11329d-linux-usbip-vhci-rootport-race.patch
+  OK   linux-kernel/11331b-linux-xen-gntalloc.patch
+  FAIL linux-kernel/11331c-linux-xen-gntdev.patch: error: patch failed: drivers/xen/gntdev.c:674 error: drivers/xen/gntdev.c: patch does not apply hint: Use 'git am --show-current-patch=diff' to see the failed patch 
+  FAIL linux-kernel/11331d-linux-xen-evtchn.patch: error: patch failed: drivers/xen/events/events_base.c:319 error: drivers/xen/events/events_base.c: patch does not apply hint: Use 'git am --show-current-patch=diff' to see the failed patch 
+  OK   linux-kernel/11331e-linux-xen-privcmd.patch
+  OK   linux-kernel/11331f-linux-xen-pciback.patch
+  OK   linux-kernel/11331g-linux-xen-scsiback.patch
+  OK   saturation/s3-linux-kernel/S3-01-K1-usbip-stub_rx-do-not-touch-stub_priv-after-dropping-.patch
+  OK   saturation/s3-linux-kernel/S3-02-K2-xen-pciback-reject-config-space-offsets-outside-0.40.patch
+  OK   saturation/s3-linux-kernel/S3-05-K3-xen-pciback-handle-missing-driver-data-in-Qubes-susp.patch
+  OK   saturation/s3-linux-kernel/0001-xen-netback-validate-control-ring-producer-index-and.patch
+  FAIL saturation/s3-linux-kernel/0002-xen-netback-bounce-buffer-Toeplitz-hash-mappings-and.patch: error: patch failed: drivers/net/xen-netback/interface.c:524 error: drivers/net/xen-netback/interface.c: patch does not apply hint: Use 'git am --show-current-patch=diff' to see the failed patch 
+  OK   saturation/s3-linux-kernel/0003-xen-privcmd-forbid-full-VMA-mremap-relocation-and-re.patch
+  FAIL saturation/s3-linux-kernel/0004-xen-gntdev-validate-imported-dma-buf-SG-alignment-an.patch: error: patch failed: drivers/xen/gntdev-dmabuf.c:589 error: drivers/xen/gntdev-dmabuf.c: patch does not apply hint: Use 'git am --show-current-patch=diff' to see the failed patch 
+  OK   saturation/s3-linux-kernel/0005-xen-gntalloc-fix-page-leak-and-gref_size-underflow-o.patch
+  OK   saturation/s3-linux-kernel/0006-xen-xenbus-reject-invalid-duplicate-XS_TRANSACTION_E.patch
+  OK   saturation/s3-linux-kernel/0007-xen-blkback-mark-rings-active-only-after-setup-and-c.patch
+  OK   post-saturation/p2-linux-618/0001-usbip-never-take-URB_NO_TRANSFER_DMA_MAP-or-URB_FREE.patch
+  OK   post-saturation/p2-linux-618/0002-usbip-stub_rx-do-not-read-stub_priv-after-the-last-U.patch
+  OK   post-saturation/p2-linux-618/0003-usbip-stub_rx-reject-negative-lengths-and-scatterlis.patch
+  OK   post-saturation/p2-linux-618/0004-usbip-stub_rx-do-not-leave-dangling-URB-pointers-on-.patch
+  OK   post-saturation/p2-linux-618/0005-usbip-vhci_hcd-give-back-unlinked-URBs-that-were-nev.patch
+  OK   post-saturation/p2-linux-618/0007-xen-pciback-initialise-the-AER-wait-queue-statically.patch
+  OK   post-saturation/p2-linux-618/0008-xen-pciback-do-not-use-the-shared-page-in-the-AER-pa.patch
+  OK   post-saturation/p2-linux-618/0009-xen-blkfront-do-not-set-up-the-rings-of-a-closed-dev.patch
+  OK   post-saturation/p2-linux-618/0010-xen-blkfront-do-not-connect-a-device-again-that-was-.patch
+  OK   post-saturation/p2-linux-618/0011-xen-blkfront-mark-the-ring-references-of-a-new-ring-.patch
+  OK   post-saturation/p2-linux-618/0012-xen-netfront-mark-the-ring-references-of-a-new-queue.patch
+  OK   post-saturation/p2-linux-618/0013-x86-xen-free-the-unused-discontig-frames-array-with-.patch
+== result: 30/36 applied
+
+######## Step 2: reference 6.18.65 stack in the same repository (for 3-way rebasing)
+== qubes-linux-kernel c809a72 version: 6.18.65-1
+== 6.18.65 qubes tree: bb397411e8df63659b56d43b0ebcd410ada103aa (README expects bb397411e8df63659b56d43b0ebcd410ada103aa)
+== on 6.18.65: 36/36 applied
+
+######## Why 11315 and 11328a are skipped on 6.18.66-2
+11315 (blkback/events xenbus_device reference) fixes the same use-after-free as qubes-linux-kernel xsa544-linux-1.patch + xsa544-linux-2.patch (XSA-544, already in 6.18.66-2).
+11328a (netback multicast list lock) fixes the same race as xsa546-linux.patch (XSA-546, already in 6.18.66-2).
+Both are therefore treated as superseded, like p2/0006. 36 - 2 = 34 non-superseded patches.
+
+######## Step 3: final 6.18.66-2 stack (scripts/k4.sh; conflicts resolved by scripts/resolve.py)
+  SKIP     linux-kernel/11315-linux-xen-blkback-events-uaf.patch (superseded on 6.18.66-2)
+  SKIP     linux-kernel/11328a-linux-xen-netback-mcast-locking.patch (superseded on 6.18.66-2)
+  OK       linux-kernel/11328b-linux-xen-netback-xdp-headroom-bounds.patch
+  OK       linux-kernel/11328c-linux-xen-netback-hash-safety.patch
+  OK       linux-kernel/11329a-linux-xen-netfront-rx-single-fetch.patch
+  OK       linux-kernel/11329b-linux-xen-blkfront-ring-cleanup.patch
+  OK       linux-kernel/11329c-linux-usbip-core-bounds.patch
+  OK       linux-kernel/11329d-linux-usbip-vhci-rootport-race.patch
+  OK       linux-kernel/11331b-linux-xen-gntalloc.patch
+resolved 11331c
+  REBASED  linux-kernel/11331c-linux-xen-gntdev.patch (conflict resolved by scripts/resolve.py 11331c)
+           -> rebased/11331c-linux-xen-gntdev.patch sha256 2e9a8c934d19e632
+resolved 11331d
+  REBASED  linux-kernel/11331d-linux-xen-evtchn.patch (conflict resolved by scripts/resolve.py 11331d)
+           -> rebased/11331d-linux-xen-evtchn.patch sha256 6184a4e86208b2d0
+  OK       linux-kernel/11331e-linux-xen-privcmd.patch
+  OK       linux-kernel/11331f-linux-xen-pciback.patch
+  OK       linux-kernel/11331g-linux-xen-scsiback.patch
+  OK       saturation/s3-linux-kernel/S3-01-K1-usbip-stub_rx-do-not-touch-stub_priv-after-dropping-.patch
+  OK       saturation/s3-linux-kernel/S3-02-K2-xen-pciback-reject-config-space-offsets-outside-0.40.patch
+  OK       saturation/s3-linux-kernel/S3-05-K3-xen-pciback-handle-missing-driver-data-in-Qubes-susp.patch
+  OK       saturation/s3-linux-kernel/0001-xen-netback-validate-control-ring-producer-index-and.patch
+resolved s3-0002
+  REBASED  saturation/s3-linux-kernel/0002-xen-netback-bounce-buffer-Toeplitz-hash-mappings-and.patch (conflict resolved by scripts/resolve.py s3-0002)
+           -> rebased/0002-xen-netback-bounce-buffer-Toeplitz-hash-mappings-and.patch sha256 df13d716864c2000
+  OK       saturation/s3-linux-kernel/0003-xen-privcmd-forbid-full-VMA-mremap-relocation-and-re.patch
+  OK       saturation/s3-linux-kernel/0004-xen-gntdev-validate-imported-dma-buf-SG-alignment-an.patch
+  OK       saturation/s3-linux-kernel/0005-xen-gntalloc-fix-page-leak-and-gref_size-underflow-o.patch
+  OK       saturation/s3-linux-kernel/0006-xen-xenbus-reject-invalid-duplicate-XS_TRANSACTION_E.patch
+  OK       saturation/s3-linux-kernel/0007-xen-blkback-mark-rings-active-only-after-setup-and-c.patch
+  OK       post-saturation/p2-linux-618/0001-usbip-never-take-URB_NO_TRANSFER_DMA_MAP-or-URB_FREE.patch
+  OK       post-saturation/p2-linux-618/0002-usbip-stub_rx-do-not-read-stub_priv-after-the-last-U.patch
+  OK       post-saturation/p2-linux-618/0003-usbip-stub_rx-reject-negative-lengths-and-scatterlis.patch
+  OK       post-saturation/p2-linux-618/0004-usbip-stub_rx-do-not-leave-dangling-URB-pointers-on-.patch
+  OK       post-saturation/p2-linux-618/0005-usbip-vhci_hcd-give-back-unlinked-URBs-that-were-nev.patch
+  OK       post-saturation/p2-linux-618/0007-xen-pciback-initialise-the-AER-wait-queue-statically.patch
+  OK       post-saturation/p2-linux-618/0008-xen-pciback-do-not-use-the-shared-page-in-the-AER-pa.patch
+  OK       post-saturation/p2-linux-618/0009-xen-blkfront-do-not-set-up-the-rings-of-a-closed-dev.patch
+  OK       post-saturation/p2-linux-618/0010-xen-blkfront-do-not-connect-a-device-again-that-was-.patch
+  OK       post-saturation/p2-linux-618/0011-xen-blkfront-mark-the-ring-references-of-a-new-ring-.patch
+  OK       post-saturation/p2-linux-618/0012-xen-netfront-mark-the-ring-references-of-a-new-queue.patch
+  OK       post-saturation/p2-linux-618/0013-x86-xen-free-the-unused-discontig-frames-array-with-.patch
+== 6.18.66-2 stack: 31 applied unchanged + 3 rebased = 34/34 non-superseded
+== stack66 tree: 93f2828b6bcca27f84ebc1e289002fa12e801923
+== recheck: rebased files apply with git am --whitespace=error on their parent commits
+  OK git am 0002-xen-netback-bounce-buffer-Toeplitz-hash-mappings-and.patch (tree equal: yes)
+  OK git am 11331c-linux-xen-gntdev.patch (tree equal: yes)
+  OK git am 11331d-linux-xen-evtchn.patch (tree equal: yes)
+
+Conflict resolutions:
+  11331c (gntdev): keep the error-checked gntdev_add_map() and 64-bit op.index from 11331c and the unlock-before-copy_to_user() + re-lookup from upstream 7620a997e4; because the map is now visible to mmap() during that window, the failure path also queues it as reapable when map->vma_count is set (the same lines p2/0006 added on 6.18.65).
+  11331d (events): keep XSA-544 put_device() in delayed_free_irq(), then 11331d lateeoi_list_del() + kfree_rcu() instead of kfree().
+  s3/0002 (netback): XSA-546 already initialises fe_mcast_lock; only spin_lock_init(&vif->hash.lock) is added.
+  s3/0004 now applies unchanged once 11331c is rebased (it only failed because of 11331c context).
+
+######## Rebased patch files (rebased-kernel-6.18.66-2/)
+df13d716864c20002627c123a33287d78961678868fd3e78c94b9fd59d18cff0  0002-xen-netback-bounce-buffer-Toeplitz-hash-mappings-and.patch
+2e9a8c934d19e6329fc435adfe8cd50ebbf060734377bcbdb0d33aa491eef2fd  11331c-linux-xen-gntdev.patch
+6184a4e86208b2d0627b190c2b8e223edb6b92f67fe153664bc57fb88b805a7d  11331d-linux-xen-evtchn.patch
+
+######## Step 4: Kbuild KCFLAGS=-Werror, pre (6.18.66-2 unpatched) and post (34-patch stack)
+== host: 7.0.0-1018-aws gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0  nproc=16
+== key config:
+CONFIG_XEN_PV=y CONFIG_XEN_DOM0=y CONFIG_XEN_PCIDEV_FRONTEND=y CONFIG_XEN_BLKDEV_FRONTEND=m CONFIG_XEN_BLKDEV_BACKEND=m CONFIG_XEN_NETDEV_FRONTEND=m CONFIG_XEN_NETDEV_BACKEND=m CONFIG_USBIP_CORE=m CONFIG_USBIP_VHCI_HCD=m CONFIG_USBIP_HOST=m CONFIG_XEN_DEV_EVTCHN=m CONFIG_XEN_GNTDEV=m CONFIG_XEN_GNTDEV_DMABUF=y CONFIG_XEN_GRANT_DEV_ALLOC=m CONFIG_XEN_PCIDEV_BACKEND=m CONFIG_XEN_SCSI_BACKEND=m CONFIG_XEN_PRIVCMD=y 
+== .c files changed by the 34-patch stack:
+   arch/x86/xen/mmu_pv.c
+   drivers/block/xen-blkback/xenbus.c
+   drivers/block/xen-blkfront.c
+   drivers/net/xen-netback/hash.c
+   drivers/net/xen-netback/interface.c
+   drivers/net/xen-netback/netback.c
+   drivers/net/xen-netback/rx.c
+   drivers/net/xen-netback/xenbus.c
+   drivers/net/xen-netfront.c
+   drivers/usb/usbip/stub_rx.c
+   drivers/usb/usbip/usbip_common.c
+   drivers/usb/usbip/vhci_hcd.c
+   drivers/usb/usbip/vhci_rx.c
+   drivers/usb/usbip/vhci_tx.c
+   drivers/xen/events/events_base.c
+   drivers/xen/evtchn.c
+   drivers/xen/gntalloc.c
+   drivers/xen/gntdev-dmabuf.c
+   drivers/xen/gntdev.c
+   drivers/xen/privcmd.c
+   drivers/xen/xen-pciback/conf_space.c
+   drivers/xen/xen-pciback/pci_stub.c
+   drivers/xen/xen-pciback/pciback_ops.c
+   drivers/xen/xen-pciback/xenbus.c
+   drivers/xen/xen-scsiback.c
+   drivers/xen/xenbus/xenbus_dev_frontend.c
+== [pre] base-qubes tree 90614762419430f592dd59392cf828ddb7ecea13: make -j12 KCFLAGS=-Werror (vmlinux + modules)
+   BUILD OK in 468s
+   warnings/errors in log: 0
+   arch/x86/xen/mmu_pv.o                            980822ccfb0e
+   drivers/block/xen-blkback/xenbus.o               3238b66f5520
+   drivers/block/xen-blkfront.o                     48b8bc861a2e
+   drivers/net/xen-netback/hash.o                   77fe701d97ce
+   drivers/net/xen-netback/interface.o              01b399e02352
+   drivers/net/xen-netback/netback.o                31ceb73973af
+   drivers/net/xen-netback/rx.o                     eee423da27b8
+   drivers/net/xen-netback/xenbus.o                 81d97aaff430
+   drivers/net/xen-netfront.o                       ff819ec743a5
+   drivers/usb/usbip/stub_rx.o                      5a467437dbf9
+   drivers/usb/usbip/usbip_common.o                 127aa130fd4a
+   drivers/usb/usbip/vhci_hcd.o                     65036d264399
+   drivers/usb/usbip/vhci_rx.o                      1fa7263257cc
+   drivers/usb/usbip/vhci_tx.o                      a82aed5c75df
+   drivers/xen/events/events_base.o                 3760065c7a17
+   drivers/xen/evtchn.o                             0b0abf7f5f35
+   drivers/xen/gntalloc.o                           aa152aa97eec
+   drivers/xen/gntdev-dmabuf.o                      b1f619ee4b56
+   drivers/xen/gntdev.o                             3f5f56f64339
+   drivers/xen/privcmd.o                            d6c7e0f377d7
+   drivers/xen/xen-pciback/conf_space.o             b12317115100
+   drivers/xen/xen-pciback/pci_stub.o               0a775519bbb4
+   drivers/xen/xen-pciback/pciback_ops.o            ed97dc74ecbe
+   drivers/xen/xen-pciback/xenbus.o                 3acf8bc5b739
+   drivers/xen/xen-scsiback.o                       6410d496f146
+   drivers/xen/xenbus/xenbus_dev_frontend.o         44c5f480a7b4
+== [post] stack66 tree 93f2828b6bcca27f84ebc1e289002fa12e801923: make -j12 KCFLAGS=-Werror (vmlinux + modules)
+   BUILD OK in 104s
+   warnings/errors in log: 0
+   arch/x86/xen/mmu_pv.o                            bf95e7d9c8c2
+   drivers/block/xen-blkback/xenbus.o               7b9572f96649
+   drivers/block/xen-blkfront.o                     9e5c63af2036
+   drivers/net/xen-netback/hash.o                   de45cd7ea7e8
+   drivers/net/xen-netback/interface.o              818e7141629c
+   drivers/net/xen-netback/netback.o                741dc3efd287
+   drivers/net/xen-netback/rx.o                     1714d6df1cd0
+   drivers/net/xen-netback/xenbus.o                 d7b609782e77
+   drivers/net/xen-netfront.o                       19595f26322c
+   drivers/usb/usbip/stub_rx.o                      92857c7513ca
+   drivers/usb/usbip/usbip_common.o                 5ec03cf9aa1e
+   drivers/usb/usbip/vhci_hcd.o                     f2a099c0d02b
+   drivers/usb/usbip/vhci_rx.o                      f30faf6315f2
+   drivers/usb/usbip/vhci_tx.o                      9ec29be5aa49
+   drivers/xen/events/events_base.o                 dde968c09ca7
+   drivers/xen/evtchn.o                             eab5eca7da38
+   drivers/xen/gntalloc.o                           62d48208cefb
+   drivers/xen/gntdev-dmabuf.o                      7e2c19b4f0b2
+   drivers/xen/gntdev.o                             174b64c7eecf
+   drivers/xen/privcmd.o                            4e395dd3450a
+   drivers/xen/xen-pciback/conf_space.o             24221b65d333
+   drivers/xen/xen-pciback/pci_stub.o               25d19e31d7fd
+   drivers/xen/xen-pciback/pciback_ops.o            5d74141fdaf0
+   drivers/xen/xen-pciback/xenbus.o                 6b36242eb813
+   drivers/xen/xen-scsiback.o                       1b69c8a79378
+   drivers/xen/xenbus/xenbus_dev_frontend.o         593814ed2e8a
+== modules (post):
+   drivers/block/xen-blkback/xen-blkback.ko
+   drivers/block/xen-blkfront.ko
+   drivers/net/xen-netback/xen-netback.ko
+   drivers/net/xen-netfront.ko
+   drivers/usb/usbip/usbip-core.ko
+   drivers/usb/usbip/usbip-host.ko
+   drivers/usb/usbip/vhci-hcd.ko
+   drivers/xen/xen-evtchn.ko
+   drivers/xen/xen-gntalloc.ko
+   drivers/xen/xen-gntdev.ko
+   drivers/xen/xen-pciback/xen-pciback.ko
+   drivers/xen/xen-scsiback.ko
+
+==================== [08-dom0-baseline-restore.txt] ====================
+2   0 root    -     4145    user-early    hvc1 no -
+ 3   0 root    -     4661    manager-early -    no -
+ 5   0 root    -     2379129 user          -    no -
+ 8 995 lightdm -     2421375 manager-early -    no -
+c5 995 lightdm seat0 2421363 greeter       -    no -
+29
+lightdm  /usr/sbin/lightdm-gtk-greeter
+t11-90-default.policy.bak
+t11-dispvm-pr543.py
+t11-t1b.sh
+t11-t1.sh
+t11-t2c.sh
+t11-t2.sh
+t11-t3.sh
+t11-t4dbg.sh
+t11-t4.sh
+t11-t5.sh
+0
+ls: cannot access '/tmp/test_pr484': No such file or directory
+ls: cannot access '/tmp/test_qui': No such file or directory
+ls: cannot access '/var/tmp/t11-gui': No such file or directory
+10-lab-updates.policy 30-qrx-smoke.policy 35-compat.policy 50-config-input.policy 50-config-updates.policy 80-whonix.policy 85-admin-backup-restore.policy 90-admin-default.policy 90-admin-policy-default.policy 90-default-gui-daemon.policy 90-default-linux.policy 90-default-pdf-convert.policy 90-default.policy 91-admin-default-deny.policy include README 
+1fd6ff5b2baa904a08aa837a6aedb704d6cf32261f8ab42389c8ebb93f3aaf43  /etc/qubes/policy.d/90-default.policy
+dbc928611de9af1ab51e73edc26baab748d7fe9e694e9213d744c93c5fdc2d04  /usr/bin/qubes-guid
+3c98aeab746d9eb1771c1b2129b225e650d95f832e88d4c6750d2b0f165d42e8  /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py
+0
+anon-whonix|Halted debian-13-xfce|Halted default-dvm|Halted default-mgmt-dvm|Halted dom0|Running fedora-44-xfce|Halted personal|Halted qdb-test|Halted qrx-dst|Halted qrx-src|Halted sys-firewall|Running sys-net|Running sys-usb|Running sys-whonix|Running untrusted|Running vault|Halted whonix-gateway-18|Halted whonix-workstation-18|Halted whonix-workstation-18-dvm|Halted work|Halted 
+rpmV-clean

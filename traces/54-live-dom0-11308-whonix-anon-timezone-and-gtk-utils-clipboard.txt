@@ -1,0 +1,416 @@
+=== Trace 54: Live Qubes OS 4.3.2 dom0 Pre/Post Verification of Whonix anon-timezone (#11308 / qubes-core-admin-addon-whonix#32) and qubes-desktop-linux-manager gtk_utils Clipboard (#365) ===
+Date: 2026-12-10
+
+==================== [1] QubesOS/qubes-issues#11308 (qubes-core-admin-addon-whonix#32) ====================
+### dom0 environment and package versions
+Thu Dec 10 17:21:46 UTC 2026
+xen-hypervisor-4.19.6-7.fc41.x86_64
+kernel-6.18.51-1.qubes.fc41.x86_64
+kernel-6.18.64-1.qubes.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-gui-daemon-4.3.20-1.fc41.x86_64
+qubes-db-dom0-4.3.3-1.fc41.x86_64
+qubes-core-admin-addon-whonix-4.3.7-1.fc41.noarch
+$ uname -r
+6.18.64-1.qubes.fc41.x86_64
+[rc=0]
+$ sha256sum /usr/lib/python3.13/site-packages/qubeswhonix/__init__.py /usr/lib/python3.13/site-packages/qubeswhonix/__pycache__/__init__.cpython-313.pyc /tmp/t15_whonix/__init__.py
+f99d12dab901bbc2c29c294f47313b0708100554ea09510a251e85804ca1bcad  /usr/lib/python3.13/site-packages/qubeswhonix/__init__.py
+78edd682ec53120edf8fab084289e1e8a166d33f372d824f119b45e42f470780  /usr/lib/python3.13/site-packages/qubeswhonix/__pycache__/__init__.cpython-313.pyc
+7a233c241eb3f69d70149d75705342c9cef628dd61a223cf23cacde54d1d1352  /tmp/t15_whonix/__init__.py
+[rc=0]
+$ sh -c rpm -V qubes-core-admin-addon-whonix && echo rpm-V-clean
+rpm-V-clean
+[rc=0]
+
+### PRE-FIX (stock qubes-core-admin-addon-whonix 4.3.7): feature state
+$ qvm-features whonix-workstation-18 anon-timezone
+[rc=1]
+$ qvm-features whonix-gateway-18 anon-timezone
+[rc=1]
+whonix-workstation-18      own anon-timezone='<unset>'  check_with_template=None
+whonix-gateway-18          own anon-timezone='<unset>'  check_with_template=None
+anon-whonix                own anon-timezone='<unset>'  check_with_template=None
+sys-whonix                 own anon-timezone='<unset>'  check_with_template=None
+whonix-workstation-18-dvm  own anon-timezone='<unset>'  check_with_template=None
+$ python3 -c import qubes.utils; print("dom0 get_timezone():", qubes.utils.get_timezone())
+dom0 get_timezone(): UTC
+[rc=0]
+$ qubesdb-read -d sys-whonix /qubes-timezone
+UTC
+[rc=0]
+
+### Temporarily set dom0 timezone to America/New_York so the exposed value is distinct from UTC (restored in trap)
+$ readlink /etc/localtime
+../usr/share/zoneinfo/America/New_York
+[rc=0]
+$ python3 -c import qubes.utils; print("dom0 get_timezone():", qubes.utils.get_timezone())
+dom0 get_timezone(): America/New_York
+[rc=0]
+
+### PRE-FIX: throwaway AppVM t15-wws on whonix-workstation-18 (offline)
+$ qvm-create -q -l red -t whonix-workstation-18 t15-wws
+[rc=0]
+$ qvm-prefs t15-wws netvm 
+[rc=0]
+$ qvm-prefs t15-wws guivm 
+[rc=0]
+$ qvm-prefs t15-wws memory 600
+[rc=0]
+$ qvm-prefs t15-wws maxmem 1000
+[rc=0]
+$ qvm-prefs t15-wws qrexec_timeout 540
+[rc=0]
+$ qvm-prefs t15-wws kernelopts swiotlb=2048 xen_scrub_pages=0
+[rc=0]
+t15-wws                    own anon-timezone='<unset>'  check_with_template=None
+$ qvm-start -q t15-wws
+[rc=0]
+$ qubesdb-read -d t15-wws /qubes-timezone
+America/New_York
+[rc=0]
+$ qvm-run -q -p -u root t15-wws qubesdb-read /qubes-timezone; echo in-vm-rc=$?
+America/New_York
+in-vm-rc=0
+[rc=0]
+$ qvm-shutdown -q --wait --timeout 90 t15-wws
+[rc=0]
+
+### POST-FIX: bind-mount patched qubeswhonix/__init__.py and restart qubesd
+$ diff -u /usr/lib/python3.13/site-packages/qubeswhonix/__init__.py /tmp/t15_whonix/__init__.py
+--- /usr/lib/python3.13/site-packages/qubeswhonix/__init__.py	2026-04-16 20:01:47.000000000 -0400
++++ /tmp/t15_whonix/__init__.py	2026-12-10 12:21:22.133927800 -0500
+@@ -175,6 +175,20 @@
+         if not default_dispvm.features.check_with_template("whonix-ws", None):
+             vm.default_dispvm = None
+ 
++    @staticmethod
++    def set_anon_timezone(vm):
++        """Do not expose dom0's timezone to Whonix qubes"""
++        if not isinstance(vm, qubes.vm.LocalVM):
++            return
++        # Set it only where there is no template. Template-based qubes
++        # inherit it and lose it when switched to a non-Whonix template.
++        if hasattr(vm, "template"):
++            return
++        if vm.features.check_with_template("kicksecure", None):
++            return
++        if "anon-timezone" not in vm.features:
++            vm.features["anon-timezone"] = True
++
+     def apply_tags_and_features(self, vm):
+         """Apply the appropriate tags and features to Whonix-Gateway and
+         Whonix-Workstation VMs."""
+@@ -187,6 +201,7 @@
+         if vm.features.check_with_template("whonix-gw", None):
+             vm.tags.add("anon-gateway")
+             vm.tags.add("sdwdate-gui-server")
++            self.set_anon_timezone(vm)
+         else:
+             vm.tags.discard("anon-gateway")
+             vm.tags.discard("sdwdate-gui-server")
+@@ -194,6 +209,7 @@
+         if vm.features.check_with_template("whonix-ws", None):
+             vm.tags.add("anon-vm")
+             vm.tags.add("sdwdate-gui-client")
++            self.set_anon_timezone(vm)
+             if "gui-events-max-delay" not in vm.features:
+                 vm.features["gui-events-max-delay"] = 100
+         else:
+@@ -233,6 +249,7 @@
+         # pylint: disable=unused-argument,too-many-positional-arguments
+         if not value:
+             return
++        self.set_anon_timezone(vm)
+         self.set_ws_netvm(vm.app, vm)
+         self.set_ws_dispvm(vm.app, vm)
+ 
+@@ -251,6 +268,7 @@
+         # pylint: disable=unused-argument,too-many-positional-arguments
+         if not value:
+             return
++        self.set_anon_timezone(vm)
+         self.set_gw_dispvm(vm.app, vm)
+ 
+     @qubes.ext.handler("features-request")
+[rc=1]
+$ getenforce
+Disabled
+[rc=0]
+$ mount --bind /tmp/t15_whonix/__init__.py /usr/lib/python3.13/site-packages/qubeswhonix/__init__.py
+[rc=0]
+$ sha256sum /usr/lib/python3.13/site-packages/qubeswhonix/__init__.py
+7a233c241eb3f69d70149d75705342c9cef628dd61a223cf23cacde54d1d1352  /usr/lib/python3.13/site-packages/qubeswhonix/__init__.py
+[rc=0]
+$ systemctl restart qubesd
+[rc=0]
+$ systemctl is-active qubesd
+active
+[rc=0]
+
+### POST-FIX: feature state after qubesd restart (domain-load handler)
+$ qvm-features whonix-workstation-18 anon-timezone
+1
+[rc=0]
+$ qvm-features whonix-gateway-18 anon-timezone
+1
+[rc=0]
+whonix-workstation-18      own anon-timezone='1'        check_with_template='1'
+whonix-gateway-18          own anon-timezone='1'        check_with_template='1'
+anon-whonix                own anon-timezone='<unset>'  check_with_template='1'
+sys-whonix                 own anon-timezone='<unset>'  check_with_template='1'
+whonix-workstation-18-dvm  own anon-timezone='<unset>'  check_with_template='1'
+t15-wws                    own anon-timezone='<unset>'  check_with_template='1'
+$ qvm-features t15-wws anon-timezone
+[rc=1]
+
+### POST-FIX: start t15-wws (template whonix-workstation-18) -> /qubes-timezone omitted
+$ qvm-start -q t15-wws
+[rc=0]
+$ qubesdb-read -d t15-wws /qubes-timezone
+Failed to read /qubes-timezone
+[rc=2]
+$ qvm-run -q -p -u root t15-wws qubesdb-read /qubes-timezone; echo in-vm-rc=$?
+Failed to read /qubes-timezone
+in-vm-rc=2
+[rc=0]
+$ qvm-shutdown -q --wait --timeout 90 t15-wws
+[rc=0]
+
+### POST-FIX: switch t15-wws template to fedora-44-xfce -> /qubes-timezone restored
+$ qvm-prefs t15-wws template fedora-44-xfce
+[rc=0]
+t15-wws                    own anon-timezone='<unset>'  check_with_template=None
+$ qvm-start -q t15-wws
+[rc=0]
+$ qubesdb-read -d t15-wws /qubes-timezone
+America/New_York
+[rc=0]
+$ qvm-run -q -p -u root t15-wws qubesdb-read /qubes-timezone; echo in-vm-rc=$?
+America/New_York
+in-vm-rc=0
+[rc=0]
+$ qvm-shutdown -q --wait --timeout 90 t15-wws
+[rc=0]
+### POST-CLEANUP VERIFICATION
+$ readlink /etc/localtime
+../usr/share/zoneinfo/UTC
+[rc=0]
+$ findmnt -n /usr/lib/python3.13/site-packages/qubeswhonix/__init__.py
+[rc=1]
+$ sha256sum /usr/lib/python3.13/site-packages/qubeswhonix/__init__.py /usr/lib/python3.13/site-packages/qubeswhonix/__pycache__/__init__.cpython-313.pyc
+f99d12dab901bbc2c29c294f47313b0708100554ea09510a251e85804ca1bcad  /usr/lib/python3.13/site-packages/qubeswhonix/__init__.py
+78edd682ec53120edf8fab084289e1e8a166d33f372d824f119b45e42f470780  /usr/lib/python3.13/site-packages/qubeswhonix/__pycache__/__init__.cpython-313.pyc
+[rc=0]
+$ qvm-features whonix-workstation-18 anon-timezone
+[rc=1]
+$ qvm-features whonix-gateway-18 anon-timezone
+[rc=1]
+$ sh -c qvm-ls --raw-list | grep '^t15-'
+[rc=1]
+$ python3 -c import qubes.utils; print(qubes.utils.get_timezone())
+UTC
+[rc=0]
+$ sh -c rpm -V qubes-core-admin-addon-whonix && echo rpm-V-clean
+rpm-V-clean
+[rc=0]
+
+==================== [2] qubes-desktop-linux-manager#365 (gtk_utils.copy_to_global_clipboard) ====================
+### dom0 environment and package versions
+Thu Dec 10 16:54:06 UTC 2026
+xen-hypervisor-4.19.6-7.fc41.x86_64
+kernel-6.18.51-1.qubes.fc41.x86_64
+kernel-6.18.64-1.qubes.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-gui-daemon-4.3.20-1.fc41.x86_64
+qubes-desktop-linux-manager-4.3.26-1.fc41.noarch
+$ uname -r
+6.18.64-1.qubes.fc41.x86_64
+[rc=0]
+$ sha256sum /usr/lib/python3.13/site-packages/qubes_config/widgets/gtk_utils.py /tmp/t15_gtk/patched_gtk_utils.py
+a79640b497508efb073ef757cf585058889abd273f9a9bb7f1a048fac4d816f1  /usr/lib/python3.13/site-packages/qubes_config/widgets/gtk_utils.py
+915f90320e2121c9494b33f09de00d3eaefff2477e1d737517bfa48186459975  /tmp/t15_gtk/patched_gtk_utils.py
+[rc=0]
+$ diff -u /usr/lib/python3.13/site-packages/qubes_config/widgets/gtk_utils.py /tmp/t15_gtk/patched_gtk_utils.py
+--- /usr/lib/python3.13/site-packages/qubes_config/widgets/gtk_utils.py	2026-07-10 00:00:00.000000000 +0000
++++ /tmp/t15_gtk/patched_gtk_utils.py	2026-12-10 16:51:47.941908400 +0000
+@@ -21,6 +21,7 @@
+ import contextlib
+ import importlib.resources
+ import os
++import time
+ 
+ import fcntl
+ 
+@@ -46,9 +47,14 @@
+ 
+ APPVIEWER_LOCK = "/var/run/qubes/appviewer.lock"
+ DATA = "/var/run/qubes/qubes-clipboard.bin"
++DATA_IMAGE = "/var/run/qubes/qubes-clipboard.bin.image"
++METADATA = "/var/run/qubes/qubes-clipboard.bin.metadata"
+ FROM = "/var/run/qubes/qubes-clipboard.bin.source"
+ XEVENT = "/var/run/qubes/qubes-clipboard.bin.xevent"
+ 
++MAX_CLIPBOARD_BUFFER_SIZE = 256000
++CLIPBOARD_PROTOCOL_VERSION = 0x00010009
++
+ 
+ def load_icon_at_gtk_size(
+     icon_name, icon_size: Gtk.IconSize = Gtk.IconSize.LARGE_TOOLBAR
+@@ -257,24 +263,68 @@
+ @contextlib.contextmanager
+ def appviewer_lock():
+     """Used for purposes of copying to Qubes Global Clipboard"""
+-    fd = os.open(APPVIEWER_LOCK, os.O_RDWR | os.O_CREAT, 0o0666)
++    old_umask = os.umask(0o007)
+     try:
+-        fcntl.flock(fd, fcntl.LOCK_EX)
+-        yield
++        fd = os.open(APPVIEWER_LOCK, os.O_RDWR | os.O_CREAT, 0o0660)
++        try:
++            fcntl.flock(fd, fcntl.LOCK_EX)
++            try:
++                yield
++            finally:
++                fcntl.flock(fd, fcntl.LOCK_UN)
++        finally:
++            os.close(fd)
+     finally:
+-        fcntl.flock(fd, fcntl.LOCK_UN)
+-        os.close(fd)
++        os.umask(old_umask)
+ 
+ 
+ def copy_to_global_clipboard(text: str):
+     """Copy provided text to global clipboard"""
++    if not text:
++        raise ValueError(_("Global Clipboard text cannot be empty"))
++    data = text.encode("utf-8")
++    if len(data) > MAX_CLIPBOARD_BUFFER_SIZE:
++        raise ValueError(
++            _("Selected text is too big for Global Clipboard (maximum 256 KB)")
++        )
+     with appviewer_lock():
+-        with open(DATA, "w", encoding="utf-8") as contents:
+-            contents.write(text)
++        # Matches Xorg GetTimeInMillis() (uint32 CLOCK_MONOTONIC ms).
++        xevent_time = int(time.monotonic() * 1000) & 0xFFFFFFFF
++        with open(DATA, "wb") as contents:
++            contents.write(data)
++        try:
++            os.truncate(DATA_IMAGE, 0)
++        except FileNotFoundError:
++            pass
++        with open(XEVENT, "w", encoding="ascii") as timestamp:
++            timestamp.write(f"{xevent_time}\n")
++        # qubes-guid reads the time of the last clipboard operation and the
++        # data type from this file, so it has to describe this copy
++        fields = {
++            "xevent_timestamp": xevent_time,
++            "successful": 1,
++            "copy_action": 1,
++            "paste_action": 0,
++            "malformed_request": 0,
++            "oversized_request": 0,
++            "cleared": 0,
++            "qrexec_clipboard": 0,
++            "sent_size": len(data),
++            "buffer_size": MAX_CLIPBOARD_BUFFER_SIZE,
++            "data_type": 0,
++            "image_width": 0,
++            "image_height": 0,
++            "protocol_version_xside": CLIPBOARD_PROTOCOL_VERSION,
++            "protocol_version_vmside": CLIPBOARD_PROTOCOL_VERSION,
++        }
++        lines = ['"vmname":"dom0"']
++        lines += [f'"{key}":{value}' for key, value in fields.items()]
++        with open(METADATA, "w", encoding="ascii") as metadata:
++            metadata.write("{\n" + ",\n".join(lines) + "\n}\n")
++        # Write .source last in place: qui-clipboard watches its inode for
++        # IN_CLOSE_WRITE and stops on IN_MOVE_SELF.
+         with open(FROM, "w", encoding="ascii") as source:
+             source.write("dom0")
+-        with open(XEVENT, "w", encoding="ascii") as timestamp:
+-            timestamp.write(str(Gtk.get_current_event_time()))
+ 
+ 
+ def resize_window_to_reasonable(window: Gtk.Window, min_width: int = 1100):
+[rc=1]
+
+### Live dom0 verification of stock vs patched copy_to_global_clipboard in /tmp/t15_gtk/
+$ python3 /tmp/t15_gtk/t3_check.py
+1) PRE-FIX: stock gtk_utils.copy_to_global_clipboard (/usr/lib/python3.13/...)
+Authorization required, but no authorization protocol specified
+
+Authorization required, but no authorization protocol specified
+
+--- PRE-FIX after copy_to_global_clipboard('dom0 diagnostic log') ---
+write_order: ['qubes-clipboard.bin', 'qubes-clipboard.bin.source', 'qubes-clipboard.bin.xevent']
+  appviewer.lock                 size=0       mode=0o644 ino=2481
+  qubes-clipboard.bin            size=19      mode=0o644 ino=2482
+  qubes-clipboard.bin.image      size=4096    mode=0o660 ino=2478
+  qubes-clipboard.bin.metadata   size=109     mode=0o660 ino=2480
+  qubes-clipboard.bin.source     size=4       mode=0o660 ino=2479
+  qubes-clipboard.bin.xevent     size=1       mode=0o644 ino=2483
+source_inode_preserved_in_place: True (2479 -> 2479)
+qubes-clipboard.bin.source: 'dom0'
+qubes-clipboard.bin.xevent: '0'
+qubes-clipboard.bin.metadata:
+  {
+  "vmname":"work",
+  "xevent_timestamp":500,
+  "cleared":0,
+  "data_type":1,
+  "image_width":64,
+  "image_height":64
+  }
+PRE-FIX oversized 90,000x U+20AC (270,000 UTF-8 bytes): ACCEPTED without error; qubes-clipboard.bin size=270000
+
+2) POST-FIX: patched gtk_utils.copy_to_global_clipboard (qubes-desktop-linux-manager-global-clipboard-metadata-r43.patch)
+--- POST-FIX after copy_to_global_clipboard('dom0 diagnostic log') ---
+write_order: ['qubes-clipboard.bin', 'qubes-clipboard.bin.xevent', 'qubes-clipboard.bin.metadata', 'qubes-clipboard.bin.source']
+  appviewer.lock                 size=0       mode=0o660 ino=2489
+  qubes-clipboard.bin            size=19      mode=0o660 ino=2490
+  qubes-clipboard.bin.image      size=0       mode=0o660 ino=2486
+  qubes-clipboard.bin.metadata   size=335     mode=0o660 ino=2488
+  qubes-clipboard.bin.source     size=4       mode=0o660 ino=2487
+  qubes-clipboard.bin.xevent     size=10      mode=0o660 ino=2491
+source_inode_preserved_in_place: True (2487 -> 2487)
+qubes-clipboard.bin.source: 'dom0'
+qubes-clipboard.bin.xevent: '101336165\n'
+qubes-clipboard.bin.metadata:
+  {
+  "vmname":"dom0",
+  "xevent_timestamp":101336165,
+  "successful":1,
+  "copy_action":1,
+  "paste_action":0,
+  "malformed_request":0,
+  "oversized_request":0,
+  "cleared":0,
+  "qrexec_clipboard":0,
+  "sent_size":19,
+  "buffer_size":256000,
+  "data_type":0,
+  "image_width":0,
+  "image_height":0,
+  "protocol_version_xside":65545,
+  "protocol_version_vmside":65545
+  }
+monotonic uint32 ms check: t_before=101336165 <= xevent_timestamp=101336165 <= t_after=101336165
+POST-FIX fresh creation modes under caller umask 0o077: {'appviewer.lock': '0o660', 'qubes-clipboard.bin': '0o660', 'qubes-clipboard.bin.metadata': '0o660', 'qubes-clipboard.bin.source': '0o660', 'qubes-clipboard.bin.xevent': '0o660'}
+POST-FIX rejected empty string (0 bytes): ValueError('Global Clipboard text cannot be empty')
+POST-FIX rejected 256,001 ASCII bytes: ValueError('Selected text is too big for Global Clipboard (maximum 256 KB)')
+POST-FIX rejected 90,000x U+20AC (270,000 UTF-8 bytes): ValueError('Selected text is too big for Global Clipboard (maximum 256 KB)')
+POST-FIX existing clipboard payload preserved after rejected writes: size= 19
+ALL_GTK_CLIPBOARD_CHECKS_PASSED
+[rc=0]
+
+### CLEANUP (trap)
+$ sh -c test ! -e /tmp/t15_gtk && echo /tmp/t15_gtk-removed
+/tmp/t15_gtk-removed
+[rc=0]
+$ sh -c rpm -V qubes-desktop-linux-manager && echo rpm-V-clean
+rpm-V-clean
+[rc=0]

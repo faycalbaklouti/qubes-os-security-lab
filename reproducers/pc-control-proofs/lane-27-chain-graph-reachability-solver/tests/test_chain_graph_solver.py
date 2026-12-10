@@ -3,7 +3,7 @@
 Lane 27 (lane-27-chain-graph-reachability-solver)
 All-Pairs Multi-Hop Qubes OS 4.3.2 Trust-Boundary & Primitive Composition Solver.
 
-Encodes all 74 advisories across folders 01 (14), 02 (57), and 03 (3) as typed
+Encodes all 75 advisories across folders 01 (14), 02 (58), and 03 (3) as typed
 transition edges over Qubes OS 4.3.2 domains/privilege states and typed security
 primitives, then runs three automated 1..8-hop graph proofs:
   1. Pre-fix reachability census (confirming the exact 5 modeled Class D
@@ -13,14 +13,14 @@ primitives, then runs three automated 1..8-hop graph proofs:
      8 candidate broken chains).
   2. Post-fix (patches/verified/ applied) all-lengths (1..8 hops) closure
      confirming 0 reachable cross-boundary TARGET_PC_CONTROL paths of any hop
-     count across all 74 advisories.
+     count across all 75 advisories.
   3. Single-patch failure / defense-in-depth cut-set analysis identifying
      chains severed independently by >= 2 distinct patch cut-sets vs single
      or coupled AND patch cut-sets.
 
 Scope & honesty boundary:
   This solver proves multi-hop reachability strictly within the modeled
-  74-advisory primitive graph. It is not a formal verification of all 30M+ LoC
+  75-advisory primitive graph. It is not a formal verification of all 30M+ LoC
   of unmodeled Linux, Xen, QEMU, or Windows source outside the audited catalog.
 """
 
@@ -233,7 +233,7 @@ def _e(
 
 
 def build_advisory_catalog() -> tuple[AdvisoryRecord, ...]:
-    """Build the complete 74-advisory typed transition graph (14 + 57 + 3)."""
+    """Build the complete 75-advisory typed transition graph (14 + 58 + 3)."""
     p01 = "advisories/01-in-qubes-threat-model-qsb/"
     p02 = "advisories/02-outside-threat-model-worth-fixing/"
     p03 = "advisories/03-community-vpn-guides-leaks/"
@@ -795,6 +795,13 @@ def build_advisory_catalog() -> tuple[AdvisoryRecord, ...]:
                 "pvh_appvm", "sys_firewall", "FIREWALL_PACKET_BYPASS", ("PATCH_E3_CONTRIB_MIRAGE_57",),
                 opt_in_scope=True),),
         ),
+        AdvisoryRecord(
+            "02-58", "02", p02 + "58-HIGH-OPTIN-split-gpg2-rsa-pkdecrypt-signing-subkey-bypass.md", "Class A2",
+            "Opt-in qubes-app-linux-split-gpg2 RSA signing-subkey PKDECRYPT signature generation without PKSIGN prompt (#11366 / PR #43)",
+            (_e("E-02-58-1", p02 + "58-HIGH-OPTIN-split-gpg2-rsa-pkdecrypt-signing-subkey-bypass.md",
+                "pvh_appvm", "split_gpg_vault", "CONTROL_PLANE_POLICY_OR_RESOURCE_DRIFT", ("PATCH_SPLIT_GPG2_KEY_USAGE_58",),
+                opt_in_scope=True),),
+        ),
 
         # === Folder 03: 3 advisories ===
         AdvisoryRecord(
@@ -1246,7 +1253,7 @@ def resolve_lab_root() -> Path | None:
 
 
 def verify_lab_disk_crosscheck() -> dict[str, object]:
-    """Fail-closed disk cross-check of all 74 advisory files and 21 key patch files."""
+    """Fail-closed disk cross-check of all 75 advisory files and 21 key patch files."""
     lab_root = resolve_lab_root()
     if lab_root is None:
         raise FileNotFoundError(
@@ -1329,7 +1336,7 @@ def build_full_solver_report(require_lab: bool = False) -> dict[str, object]:
         "solver": "lane-27-chain-graph-reachability-solver",
         "scope_statement": (
             "Proves multi-hop primitive reachability strictly within the modeled "
-            "74-advisory Qubes OS 4.3.2 boundary graph (1..8 hops); not a formal "
+            "75-advisory Qubes OS 4.3.2 boundary graph (1..8 hops); not a formal "
             "verification of all 30M+ LoC of unmodeled Linux/Xen/QEMU source."
         ),
         "advisory_counts": {
@@ -1392,17 +1399,17 @@ def build_full_solver_report(require_lab: bool = False) -> dict[str, object]:
 # Pytest Automated Verification Suite
 # ==============================================================================
 
-def test_01_complete_74_advisory_domain_and_primitive_coverage() -> None:
-    assert len(ADVISORY_CATALOG) == 74
+def test_01_complete_75_advisory_domain_and_primitive_coverage() -> None:
+    assert len(ADVISORY_CATALOG) == 75
     c01 = [r for r in ADVISORY_CATALOG if r.folder == "01"]
     c02 = [r for r in ADVISORY_CATALOG if r.folder == "02"]
     c03 = [r for r in ADVISORY_CATALOG if r.folder == "03"]
     assert len(c01) == 14
-    assert len(c02) == 57
+    assert len(c02) == 58
     assert len(c03) == 3
 
     relpaths = [r.relpath for r in ADVISORY_CATALOG]
-    assert len(set(relpaths)) == 74
+    assert len(set(relpaths)) == 75
 
     used_domains = {e.src for e in ALL_EDGES} | {e.dst for e in ALL_EDGES}
     for req_dom in REQUIRED_18_QUBES_DOMAINS:
@@ -1509,14 +1516,14 @@ def test_05_broken_chains_termination_and_optional_lab_bijection() -> None:
     require_lab = os.environ.get("PC_LANE27_REQUIRE_LAB") == "1"
     if require_lab or resolve_lab_root() is not None:
         info = verify_lab_disk_crosscheck()
-        assert info["disk_advisories_verified"] == 74
-        assert info["folder_counts"] == {"01": 14, "02": 57, "03": 3}
+        assert info["disk_advisories_verified"] == 75
+        assert info["folder_counts"] == {"01": 14, "02": 58, "03": 3}
         assert info["key_verified_patches_checked"] == len(KEY_VERIFIED_PATCH_PATHS)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="Lane 27 74-Advisory Multi-Hop Trust-Boundary & Primitive Reachability Solver"
+        description="Lane 27 75-Advisory Multi-Hop Trust-Boundary & Primitive Reachability Solver"
     )
     ap.add_argument(
         "--require-lab",
@@ -1550,7 +1557,7 @@ def main() -> int:
     lab = report["lab_disk_crosscheck"]
 
     print("================================================================================")
-    print("Lane 27: 74-Advisory Multi-Hop Trust-Boundary & Primitive Reachability Solver")
+    print("Lane 27: 75-Advisory Multi-Hop Trust-Boundary & Primitive Reachability Solver")
     print("================================================================================")
     print(f"Scope: {report['scope_statement']}")
     print(
@@ -1560,7 +1567,7 @@ def main() -> int:
     )
     if lab is not None:
         print(
-            f"Lab Cross-Check: VERIFIED {lab['disk_advisories_verified']}/74 advisories & "
+            f"Lab Cross-Check: VERIFIED {lab['disk_advisories_verified']}/75 advisories & "
             f"{lab['key_verified_patches_checked']} patch files under {lab['lab_root']}"
         )
     else:
@@ -1597,7 +1604,7 @@ def main() -> int:
     for b in report["broken_chains_termination_ledger"]:
         print(f"    - {b['broken_chain_id']}: reaches_PC={b['reaches_target_pc_control_pre_fix']}")
 
-    print("\nLANE27_SOLVER_CLI_PASS: 74/74 advisories modeled, pre_fix_classD=5, post_fix_1_to_8_hops=0.")
+    print("\nLANE27_SOLVER_CLI_PASS: 75/75 advisories modeled, pre_fix_classD=5, post_fix_1_to_8_hops=0.")
     return 0
 
 

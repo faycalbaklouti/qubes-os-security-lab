@@ -1,0 +1,285 @@
+From d97a4c4f5f4d5c76727741e00d772d1d45b1d837 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 14:19:16 +0000
+Subject: [PATCH] Backport usbip ISO descriptor bounds checks
+
+A USB/IP server can make the client write outside the URB's transfer
+buffer. usbip_pad_iso() moves ISO packet data to an offset taken from
+the server's reply without checking it against the buffer size. With
+qvm-usb the server is the USB qube and the client is the qube the
+device is attached to.
+
+Add the three mainline commits that validate the packet count, the
+per-packet length and the source and destination ranges: 1897852293fa,
+591c1d972d8f and 74a2287209a8. They have no stable tag and are not in
+6.18.66 or 6.18.67. They apply unchanged.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...x-integer-overflow-in-usbip_recv_iso.patch | 75 ++++++++++++++++++
+ ...te-iso-frame-actual_length-in-usbip_.patch | 69 ++++++++++++++++
+ ...-fix-OOB-read-write-in-usbip_pad_iso.patch | 79 +++++++++++++++++++
+ kernel.spec.in                                |  3 +
+ 4 files changed, 226 insertions(+)
+ create mode 100644 0001-usb-usbip-fix-integer-overflow-in-usbip_recv_iso.patch
+ create mode 100644 0002-usb-usbip-validate-iso-frame-actual_length-in-usbip_.patch
+ create mode 100644 0003-usb-usbip-fix-OOB-read-write-in-usbip_pad_iso.patch
+
+diff --git a/0001-usb-usbip-fix-integer-overflow-in-usbip_recv_iso.patch b/0001-usb-usbip-fix-integer-overflow-in-usbip_recv_iso.patch
+new file mode 100644
+index 0000000..55ee9bb
+--- /dev/null
++++ b/0001-usb-usbip-fix-integer-overflow-in-usbip_recv_iso.patch
+@@ -0,0 +1,75 @@
++From 1897852293faca4c2be51e0a19f739622f771623 Mon Sep 17 00:00:00 2001
++From: Kelvin Mbogo <addcontent08@gmail.com>
++Date: Wed, 25 Mar 2026 13:36:38 +0300
++Subject: [PATCH] usb: usbip: fix integer overflow in usbip_recv_iso()
++
++usbip_recv_iso() computes the iso descriptor buffer size as:
++
++    int size = np * sizeof(*iso);
++
++where np comes straight from the wire (urb->number_of_packets, set by
++usbip_pack_ret_submit() before we get here).  With np = 0x10000001 and
++sizeof(*iso) == 16 the product is 0x100000010 which truncates to 16 on
++a 32-bit int.  kzalloc(16) succeeds but the following receive loop
++writes np * 16 bytes into it - game over.
++
++USBIP_MAX_ISO_PACKETS (1024) already exists in usbip_common.h for the
++submit path but was never enforced on the receive side.
++
++Clamp np to [1, USBIP_MAX_ISO_PACKETS] and switch to kcalloc() so
++the allocator itself can catch overflows in the future.  Fold the
++existing np == 0 early return into the new bounds check.
++
++usbip_pack_ret_submit() already copied the bogus np into
++urb->number_of_packets before we run, so just returning -EPROTO is
++not enough - processcompl() in the HCD will still iterate that many
++iso_frame_desc entries when it completes the failed URB.  Zero out
++urb->number_of_packets before bailing to prevent that secondary crash
++(confirmed on 6.12.0, processcompl+0x63 with CR2 in unmapped slab).
++
++Signed-off-by: Kelvin Mbogo <addcontent08@gmail.com>
++Link: https://patch.msgid.link/20260325103640.8090-1-addcontent08@gmail.com
++Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
++---
++ drivers/usb/usbip/usbip_common.c | 20 +++++++++++++++-----
++ 1 file changed, 15 insertions(+), 5 deletions(-)
++
++diff --git a/drivers/usb/usbip/usbip_common.c b/drivers/usb/usbip/usbip_common.c
++index a2b2da1255dda0..8b6eb74767475b 100644
++--- a/drivers/usb/usbip/usbip_common.c
+++++ b/drivers/usb/usbip/usbip_common.c
++@@ -662,7 +662,7 @@ int usbip_recv_iso(struct usbip_device *ud, struct urb *urb)
++ 	void *buff;
++ 	struct usbip_iso_packet_descriptor *iso;
++ 	int np = urb->number_of_packets;
++-	int size = np * sizeof(*iso);
+++	int size;
++ 	int i;
++ 	int ret;
++ 	int total_length = 0;
++@@ -670,11 +670,21 @@ int usbip_recv_iso(struct usbip_device *ud, struct urb *urb)
++ 	if (!usb_pipeisoc(urb->pipe))
++ 		return 0;
++ 
++-	/* my Bluetooth dongle gets ISO URBs which are np = 0 */
++-	if (np == 0)
++-		return 0;
+++	if (np <= 0 || np > USBIP_MAX_ISO_PACKETS) {
+++		dev_err(&urb->dev->dev,
+++			"recv iso: invalid number_of_packets %d\n", np);
+++		/*
+++		 * usbip_pack_ret_submit() already set urb->number_of_packets
+++		 * from the wire.  Zero it so processcompl() does not iterate
+++		 * OOB descriptors on the way out.
+++		 */
+++		urb->number_of_packets = 0;
+++		return -EPROTO;
+++	}
+++
+++	size = np * sizeof(*iso);
++ 
++-	buff = kzalloc(size, GFP_KERNEL);
+++	buff = kcalloc(np, sizeof(*iso), GFP_KERNEL);
++ 	if (!buff)
++ 		return -ENOMEM;
++ 
+diff --git a/0002-usb-usbip-validate-iso-frame-actual_length-in-usbip_.patch b/0002-usb-usbip-validate-iso-frame-actual_length-in-usbip_.patch
+new file mode 100644
+index 0000000..5928510
+--- /dev/null
++++ b/0002-usb-usbip-validate-iso-frame-actual_length-in-usbip_.patch
+@@ -0,0 +1,69 @@
++From 591c1d972d8f19862ecd7279c7ef4df48b0a9b33 Mon Sep 17 00:00:00 2001
++From: Kelvin Mbogo <addcontent08@gmail.com>
++Date: Wed, 25 Mar 2026 13:36:39 +0300
++Subject: [PATCH] usb: usbip: validate iso frame actual_length in
++ usbip_recv_iso()
++
++usbip_recv_iso() sums each frame's actual_length into an int
++accumulator without checking the individual values first:
++
++    total_length += urb->iso_frame_desc[i].actual_length;
++
++A malicious server can send actual_length = 0xFFFFFFFC for one frame
++and a small value for the other, making the signed sum wrap around to
++match urb->actual_length.  The sanity check passes, and usbip_pad_iso()
++later computes a negative actualoffset, feeding it to memmove() as a
++source pointer - reads before the allocation, leaked to userspace via
++USBDEVFS_REAPURB.
++
++Reject any frame whose actual_length exceeds transfer_buffer_length
++(one frame can't carry more data than the whole buffer), and widen the
++accumulator to u32 so that many moderately-large frames can't wrap it
++either.
++
++Signed-off-by: Kelvin Mbogo <addcontent08@gmail.com>
++Link: https://patch.msgid.link/20260325103640.8090-2-addcontent08@gmail.com
++Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
++---
++ drivers/usb/usbip/usbip_common.c | 15 ++++++++++++---
++ 1 file changed, 12 insertions(+), 3 deletions(-)
++
++diff --git a/drivers/usb/usbip/usbip_common.c b/drivers/usb/usbip/usbip_common.c
++index 8b6eb74767475b..fd620e96003947 100644
++--- a/drivers/usb/usbip/usbip_common.c
+++++ b/drivers/usb/usbip/usbip_common.c
++@@ -665,7 +665,7 @@ int usbip_recv_iso(struct usbip_device *ud, struct urb *urb)
++ 	int size;
++ 	int i;
++ 	int ret;
++-	int total_length = 0;
+++	u32 total_length = 0;
++ 
++ 	if (!usb_pipeisoc(urb->pipe))
++ 		return 0;
++@@ -706,14 +706,23 @@ int usbip_recv_iso(struct usbip_device *ud, struct urb *urb)
++ 	for (i = 0; i < np; i++) {
++ 		usbip_iso_packet_correct_endian(&iso[i], 0);
++ 		usbip_pack_iso(&iso[i], &urb->iso_frame_desc[i], 0);
+++		if (urb->iso_frame_desc[i].actual_length >
+++				(unsigned int)urb->transfer_buffer_length) {
+++			dev_err(&urb->dev->dev,
+++				"recv iso: frame actual_length %u exceeds buffer %d\n",
+++				urb->iso_frame_desc[i].actual_length,
+++				urb->transfer_buffer_length);
+++			kfree(buff);
+++			return -EPROTO;
+++		}
++ 		total_length += urb->iso_frame_desc[i].actual_length;
++ 	}
++ 
++ 	kfree(buff);
++ 
++-	if (total_length != urb->actual_length) {
+++	if (total_length != (u32)urb->actual_length) {
++ 		dev_err(&urb->dev->dev,
++-			"total length of iso packets %d not equal to actual length of buffer %d\n",
+++			"total length of iso packets %u not equal to actual length of buffer %d\n",
++ 			total_length, urb->actual_length);
++ 
++ 		if (ud->side == USBIP_STUB || ud->side == USBIP_VUDC)
+diff --git a/0003-usb-usbip-fix-OOB-read-write-in-usbip_pad_iso.patch b/0003-usb-usbip-fix-OOB-read-write-in-usbip_pad_iso.patch
+new file mode 100644
+index 0000000..559ac86
+--- /dev/null
++++ b/0003-usb-usbip-fix-OOB-read-write-in-usbip_pad_iso.patch
+@@ -0,0 +1,79 @@
++From 74a2287209a858470d15e2996ead2337bd293ff4 Mon Sep 17 00:00:00 2001
++From: Kelvin Mbogo <addcontent08@gmail.com>
++Date: Wed, 25 Mar 2026 13:36:40 +0300
++Subject: [PATCH] usb: usbip: fix OOB read/write in usbip_pad_iso()
++
++usbip_pad_iso() repositions ISO frame data within the transfer buffer
++via memmove().  Neither the source offset (actualoffset, derived by
++subtracting wire-supplied actual_length values) nor the destination
++offset (iso_frame_desc[i].offset, taken directly from the wire) is
++bounds-checked.
++
++If a crafted actual_length wraps actualoffset negative through the
++subtraction (see patch 2/3 for the root cause), the memmove source
++points before the allocation - slab OOB read, data returned to
++userspace.
++
++Independently, iso_frame_desc[i].offset is never validated against
++transfer_buffer_length.  Setting offset past the end of the buffer
++gives a fully controlled OOB write into whatever sits next in the
++slab - confirmed with offset=400 on a 392-byte buffer, 64-byte write.
++
++Add bounds checks for both the source and destination ranges before
++each memmove call.  Use unsigned comparisons after the sign check on
++actualoffset to avoid signed/unsigned conversion surprises.
++
++Signed-off-by: Kelvin Mbogo <addcontent08@gmail.com>
++Link: https://patch.msgid.link/20260325103640.8090-3-addcontent08@gmail.com
++Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
++---
++ drivers/usb/usbip/usbip_common.c | 36 ++++++++++++++++++++++++++++++++
++ 1 file changed, 36 insertions(+)
++
++diff --git a/drivers/usb/usbip/usbip_common.c b/drivers/usb/usbip/usbip_common.c
++index fd620e96003947..8ebaaeaf848e5b 100644
++--- a/drivers/usb/usbip/usbip_common.c
+++++ b/drivers/usb/usbip/usbip_common.c
++@@ -770,6 +770,42 @@ void usbip_pad_iso(struct usbip_device *ud, struct urb *urb)
++ 	 */
++ 	for (i = np-1; i > 0; i--) {
++ 		actualoffset -= urb->iso_frame_desc[i].actual_length;
+++
+++		/*
+++		 * Validate source range: actualoffset can go negative
+++		 * via crafted actual_length values from the wire.
+++		 */
+++		if (actualoffset < 0 ||
+++		    (unsigned int)actualoffset >
+++				(unsigned int)urb->transfer_buffer_length ||
+++		    urb->iso_frame_desc[i].actual_length >
+++				(unsigned int)urb->transfer_buffer_length -
+++				(unsigned int)actualoffset) {
+++			dev_err(&urb->dev->dev,
+++				"pad_iso: bad src off=%d len=%u bufsz=%d\n",
+++				actualoffset,
+++				urb->iso_frame_desc[i].actual_length,
+++				urb->transfer_buffer_length);
+++			return;
+++		}
+++
+++		/*
+++		 * Validate destination range: iso_frame_desc[i].offset
+++		 * is wire-supplied and must not exceed the buffer.
+++		 */
+++		if (urb->iso_frame_desc[i].offset >
+++				(unsigned int)urb->transfer_buffer_length ||
+++		    urb->iso_frame_desc[i].actual_length >
+++				(unsigned int)urb->transfer_buffer_length -
+++				urb->iso_frame_desc[i].offset) {
+++			dev_err(&urb->dev->dev,
+++				"pad_iso: bad dst off=%u len=%u bufsz=%d\n",
+++				urb->iso_frame_desc[i].offset,
+++				urb->iso_frame_desc[i].actual_length,
+++				urb->transfer_buffer_length);
+++			return;
+++		}
+++
++ 		memmove(urb->transfer_buffer + urb->iso_frame_desc[i].offset,
++ 			urb->transfer_buffer + actualoffset,
++ 			urb->iso_frame_desc[i].actual_length);
+diff --git a/kernel.spec.in b/kernel.spec.in
+index 00de955..4045e04 100644
+--- a/kernel.spec.in
++++ b/kernel.spec.in
+@@ -155,6 +155,9 @@ Patch5: 0006-block-add-no_part_scan-module-parameter.patch
+ Patch6: xsa546-linux.patch
+ Patch7: xsa545-linux.patch
+ Patch8: xsa547-linux.patch
++Patch9: 0001-usb-usbip-fix-integer-overflow-in-usbip_recv_iso.patch
++Patch10: 0002-usb-usbip-validate-iso-frame-actual_length-in-usbip_.patch
++Patch11: 0003-usb-usbip-fix-OOB-read-write-in-usbip_pad_iso.patch
+ Patch12: 0013-xen-pcifront-pciback-Update-pciif.h-with-err-and-res.patch
+ Patch26: 0001-sound-Disable-SG-buffer.patch
+ Patch27: 0001-amdgpu-timeout.patch
+-- 
+2.43.0
+

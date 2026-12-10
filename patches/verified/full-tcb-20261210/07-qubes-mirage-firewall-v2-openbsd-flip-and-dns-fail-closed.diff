@@ -1,0 +1,1196 @@
+From 1a96cd175bf1ef10c1db8dfc83f66a29358171ed Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:44:28 +0000
+Subject: [PATCH 1/2] Block inter-client forwarding, read QubesDB rules across
+ gaps, and harden DNS/NAT/Salt
+
+- Always drop client-to-client packets in Rules.from_client (removing
+  inter-client forwarding to match stock Qubes sys-firewall 'oifgroup 2 drop')
+  and drop pre-seeded NAT translations from non-NetVM clients in
+  Dispatcher.ipv4_from_client whose destination resolves to an internal client
+  or the firewall itself, while preserving replies from an OpenBSD-like NetVM
+  connected as a client interface.
+- Read all 4-digit rules under /qubes-firewall/<ip>/ in sorted order across
+  numbering gaps left by expired temporary rules or IPv6 rules (so allowed
+  rules after a gap are no longer ignored), honor policy, and fail closed on
+  malformed or unexpected keys.
+- Enforce specialtarget=dns destination IP and port 53 checks even when proto
+  is explicitly specified in Rules.Classifier.matches_proto.
+- Check physical interface identity in Client_eth.remove_client, undo queued
+  add_client wakeups for disconnected VIFs, and remove both outbound and
+  inbound NAT entries of a disconnected client while preserving active HVM
+  dual-VIF handoffs.
+- Bind My_dns requests to (txid, src_port), check upstream DNS source IP and
+  port 53, stop diverting last_resort_port when idle, and guard empty QubesDB
+  network config values while preserving incremental secondary-DNS delivery.
+- Harden SaltScriptToDownloadAndInstallMirageFirewallInQubes.sls by allowing
+  valid R4.3 dotted VM names and 2/3-part release tags before dom0 command
+  rendering and checking the transferred kernel digest against the release
+  sha256 file before moving vmlinuz into place.
+- Update qubes-firewall.sha256 for the reproducible Xen unikernel build.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...ownloadAndInstallMirageFirewallInQubes.sls | 115 ++++++----
+ client_eth.ml                                 |   8 +-
+ dao.ml                                        |  88 ++++++--
+ dispatcher.ml                                 |  78 +++++--
+ my_dns.ml                                     |  69 +++---
+ my_nat.ml                                     | 203 +++++++++++++++---
+ qubes-firewall.sha256                         |   2 +-
+ rules.ml                                      |  61 +++---
+ 8 files changed, 463 insertions(+), 161 deletions(-)
+
+diff --git a/SaltScriptToDownloadAndInstallMirageFirewallInQubes.sls b/SaltScriptToDownloadAndInstallMirageFirewallInQubes.sls
+index 492d34f..abc3e56 100644
+--- a/SaltScriptToDownloadAndInstallMirageFirewallInQubes.sls
++++ b/SaltScriptToDownloadAndInstallMirageFirewallInQubes.sls
+@@ -1,12 +1,11 @@
+ # How to install the superlight mirage-firewall for Qubes OS by using saltstack
+ # Tested on Qubes v4.3 and mirage v0.9.5
+-# Integrity checks are using sha256 from github. Latest release version of mirage is downloaded and installed into dom0.
++# Integrity checks are using sha256 from github and verified in dom0 before install.
+ # After the install, you have to switch your AppVMs to use the mirage firewall vm created by this script e.g. by using "Qubes Global Settings"
+ # inspired by: https://github.com/one7two99/my-qubes/tree/master/mirage-firewall
+ 
+-# default template + dispvm template are used. Possible optimization is to use min-dvms
+-{% set DownloadVMTemplate = salt['cmd.shell']("qubes-prefs default_template") %}
+-{% set DispVM = salt['cmd.shell']("qubes-prefs default_dispvm") %}
++{% set DownloadVMTemplate = salt['cmd.shell']("qubes-prefs default_template") | trim %}
++{% set DispVM = salt['cmd.shell']("qubes-prefs default_dispvm") | trim %}
+ 
+ {% set DownloadVM = "DownloadVmMirage" %}
+ {% set MirageFW = "sys-mirage-fw" %}
+@@ -15,53 +14,92 @@
+ {% set Shasum = "qubes-firewall-release.sha256" %}
+ {% set MirageInstallDir = "/var/lib/qubes/vm-kernels/mirage-firewall" %}
+ 
+-{% set Release = salt['cmd.shell']("qvm-run --dispvm " ~ DispVM ~ " --pass-io \"curl --silent --location -o /dev/null -w %{url_effective} " ~ GithubUrl ~ "/releases/latest | rev | cut -d \"/\" -f 1 | rev\"") %}
++{# Strictly validate VM names and release tag (vX.Y or vX.Y.Z) before any dom0 shell command #}
++{% set SafeVmChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-" %}
++{% set ns = namespace(valid_vms=(DownloadVMTemplate | length > 0 and DispVM | length > 0), valid_release=false) %}
++{% for ch in (DownloadVMTemplate ~ DispVM) %}
++  {% if ch not in SafeVmChars %}
++    {% set ns.valid_vms = false %}
++  {% endif %}
++{% endfor %}
++
++{% if ns.valid_vms %}
++{% set Release = salt['cmd.shell']("qvm-run --dispvm " ~ DispVM ~ " --pass-io 'curl --proto =https --tlsv1.2 -fsSL -o /dev/null -w %{url_effective} " ~ GithubUrl ~ "/releases/latest'" ) | trim %}
++{% set ReleaseTag = Release.split('/')[-1] | trim %}
++{% set RelParts = ReleaseTag[1:].split('.') if ReleaseTag.startswith('v') else [] %}
++{% set ns.valid_release = RelParts | length in [2, 3] %}
++{% for part in RelParts %}
++  {% if not (part.isascii() and part.isdigit()) %}
++    {% set ns.valid_release = false %}
++  {% endif %}
++{% endfor %}
++{% else %}
++{% set ReleaseTag = "" %}
++{% endif %}
+ 
+-{% if Release != salt['cmd.shell']("[ ! -f " ~ MirageInstallDir ~ "/version.txt" ~ " ] && mkdir -p " ~ MirageInstallDir ~ " && touch " ~ MirageInstallDir ~ "/version.txt" ~ " ; cat " ~ MirageInstallDir ~ "/version.txt") %}
++{% if not ns.valid_vms or not ns.valid_release %}
++abort-invalid-mirage-release-metadata:
++  test.fail_without_changes:
++    - name: "Refusing to run dom0 commands: invalid template/dispvm or release tag format"
++{% elif ReleaseTag != (salt['cmd.shell']("if [ -f " ~ MirageInstallDir ~ "/version.txt ]; then cat " ~ MirageInstallDir ~ "/version.txt; fi") | trim) %}
+ 
+ create-downloader-VM:
+   qvm.vm:
+-     - name: {{ DownloadVM }}
+-     - present:
+-       - template: {{ DownloadVMTemplate }}
+-       - label: red
+-     - prefs:
+-       - template: {{ DownloadVMTemplate }}
+-       - include-in-backups: false
++    - name: {{ DownloadVM }}
++    - present:
++      - template: {{ DownloadVMTemplate }}
++      - label: red
++    - prefs:
++      - template: {{ DownloadVMTemplate }}
++      - include-in-backups: false
+ 
+-{% set DownloadBinary = GithubUrl ~ "/releases/download/" ~ Release ~ "/" ~ KernelFileName %}
+-{% set DownloadShasum = GithubUrl ~ "/releases/download/" ~ Release ~ "/" ~ Shasum %}
++{% set DownloadBinary = GithubUrl ~ "/releases/download/" ~ ReleaseTag ~ "/" ~ KernelFileName %}
++{% set DownloadShasum = GithubUrl ~ "/releases/download/" ~ ReleaseTag ~ "/" ~ Shasum %}
+ 
+ download-and-unpack-in-DownloadVM4mirage:
+-  cmd.run: 
++  cmd.run:
+     - names:
+-      - qvm-run --pass-io {{ DownloadVM }} {{ "curl -L -O " ~ DownloadBinary }}
+-      - qvm-run --pass-io {{ DownloadVM }} {{ "curl -L -O " ~ DownloadShasum }}
+-    - require: 
++      - qvm-run --pass-io {{ DownloadVM }} 'curl --proto =https --tlsv1.2 -fsSL -O {{ DownloadBinary }}'
++      - qvm-run --pass-io {{ DownloadVM }} 'curl --proto =https --tlsv1.2 -fsSL -O {{ DownloadShasum }}'
++    - require:
+       - create-downloader-VM
+ 
+-
+ check-checksum-in-DownloadVM:
+-  cmd.run: 
++  cmd.run:
+     - names:
+-      - qvm-run --pass-io {{ DownloadVM }} {{ "\"echo \\\"Checksum of release on github:\\\";cat " ~ Shasum ~ " | cut -d\' \' -f1\"" }}
+-      - qvm-run --pass-io {{ DownloadVM }} {{ "\"echo \\\"Checksum of downloaded local file:\\\";sha256sum " ~ KernelFileName ~ " | cut -d\' \' -f1\"" }}
+-      - qvm-run --pass-io {{ DownloadVM }} {{ "\"diff <(cat " ~ Shasum ~ " | cut -d\' \' -f1) <(sha256sum " ~ KernelFileName ~ " | cut -d\' \' -f1) && echo \\\"Checksums DO match.\\\" || (echo \\\"Checksums do NOT match.\\\";exit 101)\"" }}
+-    - require: 
++      - >-
++        qvm-run --pass-io {{ DownloadVM }}
++        'expected=$(awk "NR==1{print \$1}" {{ Shasum }}) &&
++        actual=$(sha256sum {{ KernelFileName }} | awk "{print \$1}") &&
++        [ -n "$expected" ] && [ "$expected" = "$actual" ] &&
++        echo "Checksums DO match." || (echo "Checksums do NOT match."; exit 101)'
++    - require:
+       - download-and-unpack-in-DownloadVM4mirage
+ 
+ copy-mirage-kernel-to-dom0:
+-  cmd.run: 
+-    - name: mkdir -p {{ MirageInstallDir }}; qvm-run --pass-io --no-gui {{ DownloadVM }} {{ "cat " ~ KernelFileName }} > {{ MirageInstallDir ~ "/vmlinuz" }}
+-    - require: 
++  cmd.run:
++    - name: >-
++        set -eu;
++        mkdir -p '{{ MirageInstallDir }}';
++        expected=$(qvm-run --pass-io --no-gui {{ DownloadVM }} 'awk "NR==1{print \$1}" {{ Shasum }}');
++        printf '%s\n' "$expected" | awk 'length($0) == 64 && $0 ~ /^[0-9a-f]+$/ { ok = 1 } END { exit !ok }' || { echo "Invalid SHA-256 format" >&2; exit 101; };
++        qvm-run --pass-io --no-gui {{ DownloadVM }} 'cat {{ KernelFileName }}' > '{{ MirageInstallDir }}/vmlinuz.tmp';
++        actual=$(sha256sum '{{ MirageInstallDir }}/vmlinuz.tmp' | awk '{print $1}');
++        if [ "$actual" != "$expected" ]; then
++          rm -f '{{ MirageInstallDir }}/vmlinuz.tmp';
++          echo "dom0 SHA-256 verification failed" >&2;
++          exit 101;
++        fi;
++        mv -f '{{ MirageInstallDir }}/vmlinuz.tmp' '{{ MirageInstallDir }}/vmlinuz'
++    - require:
+       - download-and-unpack-in-DownloadVM4mirage
+       - check-checksum-in-DownloadVM
+ 
+ update-version:
+-  cmd.run: 
+-    - names: 
+-      - echo {{ Release }} > {{ MirageInstallDir ~ "/version.txt" }}
+-    - require: 
++  cmd.run:
++    - names:
++      - printf '%s\n' '{{ ReleaseTag }}' > '{{ MirageInstallDir }}/version.txt'
++    - require:
+       - copy-mirage-kernel-to-dom0
+ 
+ create-sys-mirage-fw:
+@@ -86,21 +124,20 @@ create-sys-mirage-fw:
+         - qubes-firewall
+         - no-default-kernelopts
+         - skip-update
+-    - require: 
++    - require:
+       - copy-mirage-kernel-to-dom0
+ 
+-
+ cleanup-in-DownloadVM:
+   cmd.run:
+-   - names:
+-      - qvm-run -a --pass-io --no-gui {{ DownloadVM }} "{{ "rm " ~ KernelFileName ~ " " ~ Shasum }}"
+-   - require: 
+-     - update-version 
++    - names:
++      - qvm-run -a --pass-io --no-gui {{ DownloadVM }} 'rm -f {{ KernelFileName }} {{ Shasum }}'
++    - require:
++      - update-version
+ 
+ remove-DownloadVM4mirage:
+   qvm.absent:
+     - name: {{ DownloadVM }}
+-    - require: 
++    - require:
+       - cleanup-in-DownloadVM
+ 
+ {% endif %}
+diff --git a/client_eth.ml b/client_eth.ml
+index 5fa4064..d7a87ee 100644
+--- a/client_eth.ml
++++ b/client_eth.ml
+@@ -46,9 +46,11 @@ let add_client t iface =
+ 
+ let remove_client t iface =
+   let ip = iface#other_ip in
+-  assert (Ipaddr.V4.Map.mem ip t.iface_of_ip);
+-  t.iface_of_ip <- t.iface_of_ip |> Ipaddr.V4.Map.remove ip;
+-  Lwt_condition.broadcast t.changed ()
++  match Ipaddr.V4.Map.find_opt ip t.iface_of_ip with
++  | Some current when current == iface ->
++      t.iface_of_ip <- t.iface_of_ip |> Ipaddr.V4.Map.remove ip;
++      Lwt_condition.broadcast t.changed ()
++  | Some _ | None -> ()
+ 
+ let lookup t ip = Ipaddr.V4.Map.find_opt ip t.iface_of_ip
+ 
+diff --git a/dao.ml b/dao.ml
+index 9219fa6..0ec0e5e 100644
+--- a/dao.ml
++++ b/dao.ml
+@@ -34,27 +34,72 @@ let directory ~handle dir =
+ 
+ let db_root client_ip = "/qubes-firewall/" ^ Ipaddr.V4.to_string client_ip
+ 
++let is_four_digits s =
++  String.length s = 4
++  &&
++  let ok = ref true in
++  for i = 0 to 3 do
++    let c = s.[i] in
++    if c < '0' || c > '9' then ok := false
++  done;
++  !ok
++
+ let read_rules rules client_ip =
+-  let root = db_root client_ip in
+-  let rec get_rule n l : (Pf_qubes.Parse_qubes.rule list, string) result =
+-    let pattern = root ^ "/" ^ Printf.sprintf "%04d" n in
+-    Log.debug (fun f -> f "reading %s" pattern);
+-    match Qubes.DB.KeyMap.find_opt pattern rules with
+-    | None ->
+-        Log.debug (fun f -> f "rule %d does not exist; won't look for more" n);
+-        Ok (List.rev l)
+-    | Some rule -> (
+-        Log.debug (fun f -> f "rule %d: %s" n rule);
+-        match Pf_qubes.Parse_qubes.parse_qubes ~number:n rule with
+-        | Error e ->
+-            Log.warn (fun f -> f "Error parsing rule %d: %s" n e);
+-            Error e
+-        | Ok rule ->
+-            Log.debug (fun f ->
+-                f "parsed rule: %a" Pf_qubes.Parse_qubes.pp_rule rule);
+-            get_rule (n + 1) (rule :: l))
++  let prefix = db_root client_ip ^ "/" in
++  let prefix_len = String.length prefix in
++  let starts_with_prefix k =
++    String.length k >= prefix_len && String.sub k 0 prefix_len = prefix
++  in
++  let parse_entries () : (Pf_qubes.Parse_qubes.rule list, string) result =
++    let policy_accept = ref false in
++    let rec loop acc = function
++      | [] ->
++          let parsed = List.rev acc in
++          if !policy_accept then
++            Ok
++              (parsed
++              @ [
++                  Pf_qubes.Parse_qubes.
++                    {
++                      action = Accept;
++                      proto = None;
++                      specialtarget = None;
++                      dst = `any;
++                      dstports = None;
++                      icmp_type = None;
++                      number = 10000;
++                    };
++                ])
++          else Ok parsed
++      | (k, v) :: rest ->
++          if not (starts_with_prefix k) then loop acc rest
++          else
++            let suffix =
++              String.sub k prefix_len (String.length k - prefix_len)
++            in
++            if String.equal suffix "policy" then
++              match String.trim v with
++              | "drop" -> loop acc rest
++              | "accept" ->
++                  policy_accept := true;
++                  loop acc rest
++              | other -> Error ("Invalid policy: " ^ other)
++            else if is_four_digits suffix then (
++              let n = int_of_string suffix in
++              Log.debug (fun f -> f "rule %d: %s" n v);
++              match Pf_qubes.Parse_qubes.parse_qubes ~number:n v with
++              | Error e ->
++                  Log.warn (fun f -> f "Error parsing rule %d: %s" n e);
++                  Error e
++              | Ok rule ->
++                  Log.debug (fun f ->
++                      f "parsed rule: %a" Pf_qubes.Parse_qubes.pp_rule rule);
++                  loop (rule :: acc) rest)
++            else Error ("Unexpected non-rule key: " ^ suffix)
++    in
++    loop [] (Qubes.DB.KeyMap.bindings rules)
+   in
+-  match get_rule 0 [] with
++  match parse_entries () with
+   | Ok l -> l
+   | Error e ->
+       Log.warn (fun f ->
+@@ -146,7 +191,10 @@ let try_read_network_config db =
+   let get name =
+     match DB.KeyMap.find_opt name db with
+     | None -> raise (Missing_key name)
+-    | Some value -> Ipaddr.V4.of_string_exn value
++    | Some value -> (
++        match Ipaddr.V4.of_string (String.trim value) with
++        | Ok ip when Ipaddr.V4.compare ip Ipaddr.V4.any <> 0 -> ip
++        | Ok _ | Error _ -> raise (Missing_key name))
+   in
+   let our_ip = get "/qubes-ip" in
+   (* - IP address for this VM (only when VM has netvm set) *)
+diff --git a/dispatcher.ml b/dispatcher.ml
+index 472bad5..ed970e9 100644
+--- a/dispatcher.ml
++++ b/dispatcher.ml
+@@ -149,7 +149,20 @@ let target t buf =
+       | Some uplink -> Some uplink.interface)
+ 
+ let add_client t = Client_eth.add_client t.clients
+-let remove_client t = Client_eth.remove_client t.clients
++
++let remove_client t iface =
++  let ip = iface#other_ip in
++  let was_active =
++    match Client_eth.lookup t.clients ip with
++    | Some current -> current == iface
++    | None -> false
++  in
++  Client_eth.remove_client t.clients iface;
++  if was_active then
++    Lwt.async (fun () ->
++        Lwt.pause () >|= fun () ->
++        if Client_eth.lookup t.clients ip = None then
++          My_nat.remove_connections t.nat ip)
+ 
+ let classify t ip =
+   if ip = Ipaddr.V4 t.config.our_ip then `Firewall
+@@ -310,8 +323,16 @@ let ipv4_from_client resolver dns_servers t ~src packet =
+   | `Ok -> (
+       (* Check for existing NAT entry for this packet *)
+       match translate t packet with
+-      | Some frame ->
+-          forward_ipv4 t frame (* Some existing connection or redirect *)
++      | Some frame -> (
++          let (`IPv4 (frame_ip, _)) = frame in
++          match classify t (Ipaddr.V4 frame_ip.Ipv4_packet.dst) with
++          | (`Client _ | `Firewall) when src#other_ip <> t.config.netvm_ip ->
++              Log.debug (fun f ->
++                  f "Dropped translated client packet to internal host %a"
++                    Nat_packet.pp frame);
++              Lwt.return_unit
++          | `Client _ | `Firewall | `NetVM | `External _ ->
++              forward_ipv4 t frame (* Some existing connection or redirect *))
+       | None -> (
+           (* No existing NAT entry. Check the firewall rules. *)
+           let (`IPv4 (ip, _transport)) = packet in
+@@ -323,8 +344,10 @@ let ipv4_from_client resolver dns_servers t ~src packet =
+               with
+               | None -> Lwt.return_unit
+               | Some firewall_packet ->
++                  let _ = dns_servers in
++                  let active_dns = [ t.config.Dao.dns; t.config.Dao.dns2 ] in
+                   apply_rules t
+-                    (Rules.from_client resolver dns_servers)
++                    (Rules.from_client resolver active_dns)
+                     ~dst firewall_packet)
+           | `NetVM -> ipv4_from_netvm t packet
+           | `External _ ->
+@@ -462,15 +485,27 @@ let add_client get_ts dns_client dns_servers ~router vif client_ip qubesDB
+     new client_iface eth backend ~domid ~gateway_ip ~client_ip client_mac
+   in
+ 
+-  Cleanup.on_cleanup cleanup_tasks (fun () -> remove_client router iface);
+-  Lwt.async (fun () ->
+-      Lwt.catch
+-        (fun () -> add_client router iface)
+-        (fun ex ->
+-          Log.warn (fun f ->
+-              f "Error with client %a: %s" Dao.ClientVif.pp vif
+-                (Printexc.to_string ex));
+-          Lwt.return_unit));
++  let disconnected = ref false in
++  let add_waiter =
++    Lwt.catch
++      (fun () ->
++        add_client router iface >|= fun () ->
++        (* The wake-up of a waiting [add_client] may already be queued when
++           this vif is cleaned up, so it can still register a vif that is
++           gone. Undo that, or the address stays bound to a dead vif. *)
++        if !disconnected then remove_client router iface)
++      (function
++        | Lwt.Canceled -> Lwt.return_unit
++        | ex ->
++            Log.warn (fun f ->
++                f "Error with client %a: %s" Dao.ClientVif.pp vif
++                  (Printexc.to_string ex));
++            Lwt.return_unit)
++  in
++  Cleanup.on_cleanup cleanup_tasks (fun () ->
++      disconnected := true;
++      Lwt.cancel add_waiter;
++      remove_client router iface);
+ 
+   let* () =
+     Lwt.catch
+@@ -572,14 +607,22 @@ let rec uplink_listen get_ts dns_responses router =
+                               Nat_packet.pp_error e);
+                         Lwt.return ()
+                     | Ok None -> Lwt.return_unit
+-                    | Ok (Some (`IPv4 (header, packet))) -> (
++                    | Ok (Some (`IPv4 (ip_header, packet))) -> (
+                         let open Udp_packet in
++                        let pkt_src = ip_header.Ipv4_packet.src in
+                         Log.debug (fun f ->
+                             f "received ipv4 packet from %a on uplink"
+-                              Ipaddr.V4.pp header.Ipv4_packet.src);
++                              Ipaddr.V4.pp pkt_src);
+                         match packet with
+                         | `UDP (header, packet)
+-                          when My_nat.dns_port router.nat header.dst_port ->
++                          when My_nat.dns_port router.nat header.dst_port
++                               && header.src_port = 53
++                               && (Ipaddr.V4.compare pkt_src
++                                     router.config.Dao.dns
++                                   = 0
++                                  || Ipaddr.V4.compare pkt_src
++                                       router.config.Dao.dns2
++                                     = 0) ->
+                             Log.debug (fun f ->
+                                 f
+                                   "found a DNS packet whose dst_port (%d) was \
+@@ -587,7 +630,8 @@ let rec uplink_listen get_ts dns_responses router =
+                                   header.dst_port);
+                             Lwt_mvar.put dns_responses
+                               (header, Cstruct.to_string packet)
+-                        | _ -> ipv4_from_netvm router (`IPv4 (header, packet))))
++                        | _ ->
++                            ipv4_from_netvm router (`IPv4 (ip_header, packet))))
+                   ~ipv6:(fun _ip -> Lwt.return_unit)
+                   frame)
+             >|= or_raise "Uplink listen loop" Netif.pp_error)
+diff --git a/my_dns.ml b/my_dns.ml
+index e3bb267..fca6dfb 100644
+--- a/my_dns.ml
++++ b/my_dns.ml
+@@ -12,29 +12,42 @@ type stack =
+     (unit, [ `Msg of string ]) result Lwt.t)
+   * (Udp_packet.t * string) Lwt_mvar.t
+ 
+-module IM = Map.Make (Int)
++module ReqKey = struct
++  type t = int * int
++
++  let compare (id1, p1) (id2, p2) =
++    let c = Int.compare id1 id2 in
++    if c <> 0 then c else Int.compare p1 p2
++end
++
++module RM = Map.Make (ReqKey)
+ 
+ type t = {
+   protocol : Dns.proto;
+   nameserver : io_addr;
+   stack : stack;
+   timeout_ns : int64;
+-  mutable requests : string Lwt_condition.t IM.t;
++  mutable requests : (int * string Lwt_condition.t) RM.t;
+ }
+ 
+ type context = t
+ 
+-let nameservers { protocol; nameserver; _ } = (protocol, [ nameserver ])
++let nameservers { protocol; nameserver = _, port; stack = router, _, _; _ } =
++  (protocol, [ (router.config.Dao.dns, port) ])
++
+ let rng = Mirage_crypto_rng.generate ?g:None
+ let clock = Mirage_mtime.elapsed_ns
+ 
+ let rec read t =
+   let _, _, answer = t.stack in
+-  Lwt_mvar.take answer >>= fun (_, data) ->
+-  (if String.length data > 2 then
+-     match IM.find_opt (String.get_uint16_be data 0) t.requests with
+-     | Some cond -> Lwt_condition.broadcast cond data
+-     | None -> ());
++  Lwt_mvar.take answer >>= fun (udp_hdr, data) ->
++  (if String.length data >= 12 then
++     let key = (String.get_uint16_be data 0, udp_hdr.Udp_packet.dst_port) in
++     match RM.find_opt key t.requests with
++     | Some (expected_src_port, cond)
++       when udp_hdr.Udp_packet.src_port = expected_src_port ->
++         Lwt_condition.broadcast cond data
++     | Some _ | None -> ());
+   read t
+ 
+ let create ?nameservers ~timeout stack =
+@@ -44,7 +57,7 @@ let create ?nameservers ~timeout stack =
+     | Some (proto, ns :: _) -> (proto, ns)
+   in
+   let t =
+-    { protocol; nameserver; stack; timeout_ns = timeout; requests = IM.empty }
++    { protocol; nameserver; stack; timeout_ns = timeout; requests = RM.empty }
+   in
+   Lwt.async (fun () -> read t);
+   t
+@@ -58,23 +71,27 @@ let with_timeout timeout_ns f =
+ let connect (t : t) = Lwt.return (Ok (t.protocol, t))
+ 
+ let send_recv (ctx : context) buf : (string, [> `Msg of string ]) result Lwt.t =
+-  let dst, dst_port = ctx.nameserver in
+-  let router, send_udp, _ = ctx.stack in
+-  let src_port, evict =
+-    My_nat.free_udp_port router.nat ~src:router.config.our_ip ~dst ~dst_port:53
+-  in
+-  let id = String.get_uint16_be buf 0 in
+-  with_timeout ctx.timeout_ns
+-    (let cond = Lwt_condition.create () in
+-     ctx.requests <- IM.add id cond ctx.requests;
+-     send_udp ~src_port ~dst ~dst_port buf >|= Rresult.R.open_error_msg
+-     >>= function
+-     | Ok () -> Lwt_condition.wait cond >|= fun dns_response -> Ok dns_response
+-     | Error _ as e -> Lwt.return e)
+-  >|= fun result ->
+-  ctx.requests <- IM.remove id ctx.requests;
+-  evict ();
+-  result
++  if String.length buf < 12 then Lwt.return (Error (`Msg "Truncated DNS query"))
++  else
++    let _, dst_port = ctx.nameserver in
++    let router, send_udp, _ = ctx.stack in
++    let dst = router.config.Dao.dns in
++    let src_port, evict =
++      My_nat.free_udp_port router.nat ~src:router.config.our_ip ~dst ~dst_port
++    in
++    let key = (String.get_uint16_be buf 0, src_port) in
++    with_timeout ctx.timeout_ns
++      (let cond = Lwt_condition.create () in
++       ctx.requests <- RM.add key (dst_port, cond) ctx.requests;
++       send_udp ~src_port ~dst ~dst_port buf >|= Rresult.R.open_error_msg
++       >>= function
++       | Ok () ->
++           Lwt_condition.wait cond >|= fun dns_response -> Ok dns_response
++       | Error _ as e -> Lwt.return e)
++    >|= fun result ->
++    ctx.requests <- RM.remove key ctx.requests;
++    evict ();
++    result
+ 
+ let close _ = Lwt.return_unit
+ let bind = Lwt.bind
+diff --git a/my_nat.ml b/my_nat.ml
+index e6b70e6..02dd140 100644
+--- a/my_nat.ml
++++ b/my_nat.ml
+@@ -15,7 +15,17 @@ module S = Set.Make (struct
+   let compare (a : int) (b : int) = compare a b
+ end)
+ 
+-type t = { table : Nat.t; mutable udp_dns : S.t; last_resort_port : int }
++type proto_tag = [ `Tcp | `Udp | `Icmp ]
++type inbound_key = proto_tag * Ipaddr.V4.t * int * int
++
++type t = {
++  table : Nat.t;
++  max_entries : int;
++  mutable udp_dns : S.t;
++  last_resort_port : int;
++  mutable last_resort_in_use : int;
++  inbound_owner : (inbound_key, Ipaddr.V4.t) Hashtbl.t;
++}
+ 
+ let pick_port () = 1024 + Random.int (0xffff - 1024)
+ 
+@@ -24,7 +34,14 @@ let create ~max_entries =
+   let udp_size = max_entries - tcp_size in
+   let table = Nat.empty ~tcp_size ~udp_size ~icmp_size:100 in
+   let last_resort_port = pick_port () in
+-  { table; udp_dns = S.empty; last_resort_port }
++  {
++    table;
++    max_entries;
++    udp_dns = S.empty;
++    last_resort_port;
++    last_resort_in_use = 0;
++    inbound_owner = Hashtbl.create 64;
++  }
+ 
+ let pick_free_port t proto =
+   let rec go retries =
+@@ -37,26 +54,71 @@ let pick_free_port t proto =
+   in
+   go 10
+ 
++let use_last_resort t =
++  t.last_resort_in_use <- t.last_resort_in_use + 1;
++  let released = ref false in
++  let release () =
++    if not !released then (
++      released := true;
++      t.last_resort_in_use <- max 0 (t.last_resort_in_use - 1))
++  in
++  (t.last_resort_port, release)
++
+ let free_udp_port t ~src ~dst ~dst_port =
+   let rec go retries =
+-    if retries = 0 then (t.last_resort_port, Fun.id)
++    if retries = 0 then use_last_resort t
+     else
+-      let src_port =
+-        Option.value ~default:t.last_resort_port (pick_free_port t `Udp)
+-      in
+-      if Nat.is_port_free t.table `Udp ~src ~dst ~src_port ~dst_port then
+-        let remove =
+-          if src_port <> t.last_resort_port then (
++      match pick_free_port t `Udp with
++      | None -> use_last_resort t
++      | Some src_port ->
++          if Nat.is_port_free t.table `Udp ~src ~dst ~src_port ~dst_port then (
+             t.udp_dns <- S.add src_port t.udp_dns;
+-            fun () -> t.udp_dns <- S.remove src_port t.udp_dns)
+-          else Fun.id
+-        in
+-        (src_port, remove)
+-      else go (retries - 1)
++            let released = ref false in
++            let remove () =
++              if not !released then (
++                released := true;
++                t.udp_dns <- S.remove src_port t.udp_dns)
++            in
++            (src_port, remove))
++          else go (retries - 1)
+   in
+   go 10
+ 
+-let dns_port t port = S.mem port t.udp_dns || port = t.last_resort_port
++let dns_port t port =
++  S.mem port t.udp_dns || (t.last_resort_in_use > 0 && port = t.last_resort_port)
++
++let inbound_key_of_packet (packet : Nat_packet.t) : inbound_key option =
++  match packet with
++  | `IPv4 (ip, `TCP (h, _)) ->
++      Some (`Tcp, ip.Ipv4_packet.src, h.Tcp.Tcp_packet.src_port, h.dst_port)
++  | `IPv4 (ip, `UDP (h, _)) ->
++      Some (`Udp, ip.Ipv4_packet.src, h.Udp_packet.src_port, h.dst_port)
++  | `IPv4 (ip, `ICMP ({ Icmpv4_packet.subheader = Id_and_seq (id, _); _ }, _))
++    ->
++      Some (`Icmp, ip.Ipv4_packet.src, 0, id)
++  | `IPv4 (_, `ICMP (_, payload)) -> (
++      match Ipv4_packet.Unmarshal.header_of_cstruct payload with
++      | Error _ -> None
++      | Ok (inner_ip, hdr_len) -> (
++          let inner = Cstruct.shift payload hdr_len in
++          if Cstruct.length inner < 8 then None
++          else
++            let ext_ip = inner_ip.Ipv4_packet.dst in
++            match
++              Ipv4_packet.Unmarshal.int_to_protocol inner_ip.Ipv4_packet.proto
++            with
++            | Some `TCP ->
++                let xl_port = Tcp.Tcp_wire.get_src_port inner in
++                let ext_port = Tcp.Tcp_wire.get_dst_port inner in
++                Some (`Tcp, ext_ip, ext_port, xl_port)
++            | Some `UDP ->
++                let xl_port = Udp_wire.get_src_port inner in
++                let ext_port = Udp_wire.get_dst_port inner in
++                Some (`Udp, ext_ip, ext_port, xl_port)
++            | Some `ICMP ->
++                let xl_id = Cstruct.BE.get_uint16 inner 4 in
++                Some (`Icmp, ext_ip, 0, xl_id)
++            | _ -> None))
+ 
+ let translate t packet =
+   match Nat.translate t.table packet with
+@@ -64,23 +126,110 @@ let translate t packet =
+       Log.debug (fun f ->
+           f "Failed to NAT %a: %a" Nat_packet.pp packet Mirage_nat.pp_error e);
+       None
+-  | Ok packet -> Some packet
++  | Ok translated ->
++      let (`IPv4 (orig_ip, _)) = packet in
++      let (`IPv4 (new_ip, _)) = translated in
++      (* Inbound DNAT rewrites dst to the client IP while keeping src. Verify
++         that the mapping was not invalidated by [remove_connections]. *)
++      if
++        Ipaddr.V4.compare orig_ip.Ipv4_packet.src new_ip.Ipv4_packet.src = 0
++        && Ipaddr.V4.compare orig_ip.Ipv4_packet.dst new_ip.Ipv4_packet.dst <> 0
++      then
++        match inbound_key_of_packet packet with
++        | Some key -> (
++            match Hashtbl.find_opt t.inbound_owner key with
++            | Some owner when Ipaddr.V4.compare owner new_ip.Ipv4_packet.dst = 0
++              ->
++                Some translated
++            | Some _ | None -> None)
++        | None -> None
++      else Some translated
+ 
+-let remove_connections t ip = ignore (Nat.remove_connections t.table ip)
++let remove_connections t ip =
++  ignore (Nat.remove_connections t.table ip);
++  let doomed =
++    Hashtbl.fold
++      (fun k owner acc ->
++        if Ipaddr.V4.compare owner ip = 0 then k :: acc else acc)
++      t.inbound_owner []
++  in
++  List.iter (Hashtbl.remove t.inbound_owner) doomed
++
++let prune_inbound_owners t ~xl_host =
++  if Hashtbl.length t.inbound_owner >= t.max_entries then
++    let stale =
++      Hashtbl.fold
++        (fun ((proto, ext_ip, ext_port, xl_port) as k) _ acc ->
++          let free =
++            match proto with
++            | (`Tcp | `Udp) as p ->
++                Nat.is_port_free t.table p ~src:ext_ip ~dst:xl_host
++                  ~src_port:ext_port ~dst_port:xl_port
++            | `Icmp ->
++                Nat.is_port_free t.table `Icmp ~src:ext_ip ~dst:xl_host
++                  ~src_port:xl_port ~dst_port:0
++          in
++          if free then k :: acc else acc)
++        t.inbound_owner []
++    in
++    List.iter (Hashtbl.remove t.inbound_owner) stale
+ 
+ let add_nat_rule_and_translate t ~xl_host action packet =
+-  let proto =
++  let proto, client_ip, orig_dst, orig_dport =
+     match packet with
+-    | `IPv4 (_, `TCP _) -> `Tcp
+-    | `IPv4 (_, `UDP _) -> `Udp
+-    | `IPv4 (_, `ICMP _) -> `Icmp
++    | `IPv4 (ip, `TCP (h, _)) ->
++        (`Tcp, ip.Ipv4_packet.src, ip.dst, h.Tcp.Tcp_packet.dst_port)
++    | `IPv4 (ip, `UDP (h, _)) ->
++        (`Udp, ip.Ipv4_packet.src, ip.dst, h.Udp_packet.dst_port)
++    | `IPv4 (ip, `ICMP _) -> (`Icmp, ip.Ipv4_packet.src, ip.dst, 0)
++  in
++  let final_dst, final_dport =
++    match action with
++    | `NAT -> (orig_dst, orig_dport)
++    | `Redirect (d, p) -> (d, p)
++  in
++  let pick_non_overlapping () =
++    let rec retry n =
++      if n = 0 then None
++      else
++        match pick_free_port t proto with
++        | None -> None
++        | Some p ->
++            let inbound_free =
++              match proto with
++              | (`Tcp | `Udp) as pr ->
++                  Nat.is_port_free t.table pr ~src:final_dst ~dst:xl_host
++                    ~src_port:final_dport ~dst_port:p
++              | `Icmp ->
++                  Nat.is_port_free t.table `Icmp ~src:final_dst ~dst:xl_host
++                    ~src_port:p ~dst_port:0
++            in
++            if inbound_free then Some p else retry (n - 1)
++    in
++    retry 10
+   in
+-  match
+-    Nat.add t.table packet xl_host (fun () -> pick_free_port t proto) action
+-  with
++  match Nat.add t.table packet xl_host pick_non_overlapping action with
+   | Error `Overlap -> Error "Too many retries"
+   | Error `Cannot_NAT -> Error "Cannot NAT this packet"
+-  | Ok () ->
++  | Ok () -> (
+       Log.debug (fun f -> f "Updated NAT table: %a" Nat.pp_summary t.table);
+-      Option.to_result ~none:"No NAT entry, even after adding one!"
+-        (translate t packet)
++      match Nat.translate t.table packet with
++      | Error _ -> Error "No NAT entry, even after adding one!"
++      | Ok translated ->
++          prune_inbound_owners t ~xl_host;
++          (match translated with
++          | `IPv4 (_, `TCP (h, _)) ->
++              Hashtbl.replace t.inbound_owner
++                (`Tcp, final_dst, final_dport, h.Tcp.Tcp_packet.src_port)
++                client_ip
++          | `IPv4 (_, `UDP (h, _)) ->
++              Hashtbl.replace t.inbound_owner
++                (`Udp, final_dst, final_dport, h.Udp_packet.src_port)
++                client_ip
++          | `IPv4
++              (_, `ICMP ({ Icmpv4_packet.subheader = Id_and_seq (id, _); _ }, _))
++            ->
++              Hashtbl.replace t.inbound_owner (`Icmp, final_dst, 0, id)
++                client_ip
++          | `IPv4 (_, `ICMP _) -> ());
++          Ok translated)
+diff --git a/qubes-firewall.sha256 b/qubes-firewall.sha256
+index 91f6da7..85aeab1 100644
+--- a/qubes-firewall.sha256
++++ b/qubes-firewall.sha256
+@@ -1 +1 @@
+-a2be6be545412daf4af794e1ca6ac4f4a93d4eaf9e41f9429ed438e59762d350  dist/qubes-firewall.xen
++00b588cbdaa426a702e8e81aa7c61512c95f14c373de5beec6f193f1dd39772a  dist/qubes-firewall.xen
+diff --git a/rules.ml b/rules.ml
+index c85a596..a49cbd5 100644
+--- a/rules.ml
++++ b/rules.ml
+@@ -20,33 +20,38 @@ module Classifier = struct
+     | Some (Q.Range_inclusive (min, max)) -> min <= port && port <= max
+ 
+   let matches_proto rule dns_servers packet =
+-    match (rule.Q.proto, rule.Q.specialtarget) with
+-    | None, None -> true
+-    | None, Some `dns
+-      when List.mem packet.ipv4_header.Ipv4_packet.dst dns_servers -> (
+-        (* specialtarget=dns applies only to the specialtarget destination IPs, and
+-         specialtarget=dns is also implicitly tcp/udp port 53 *)
+-        match packet.transport_header with
+-        | `TCP header -> header.Tcp.Tcp_packet.dst_port = dns_port
+-        | `UDP header -> header.Udp_packet.dst_port = dns_port
+-        | _ -> false)
+-    (* DNS rules can only match traffic headed to the specialtarget hosts, so any other destination
+-   isn't a match for DNS rules *)
+-    | None, Some `dns -> false
+-    | Some rule_proto, _ -> (
+-        match (rule_proto, packet.transport_header) with
+-        | `tcp, `TCP header ->
+-            matches_port rule.Q.dstports header.Tcp.Tcp_packet.dst_port
+-        | `udp, `UDP header ->
+-            matches_port rule.Q.dstports header.Udp_packet.dst_port
+-        | `icmp, `ICMP header -> (
+-            match rule.Q.icmp_type with
+-            | None -> true
+-            | Some rule_icmp_type ->
+-                0
+-                = compare rule_icmp_type
+-                  @@ Icmpv4_wire.ty_to_int header.Icmpv4_packet.ty)
+-        | _, _ -> false)
++    (* specialtarget=dns applies only to the configured DNS destination IPs
++       on TCP/UDP port 53, even when proto is explicitly specified. *)
++    match rule.Q.specialtarget with
++    | Some `dns -> (
++        if not (List.mem packet.ipv4_header.Ipv4_packet.dst dns_servers) then
++          false
++        else
++          match (rule.Q.proto, packet.transport_header) with
++          | (None | Some `tcp), `TCP header ->
++              header.Tcp.Tcp_packet.dst_port = dns_port
++              && matches_port rule.Q.dstports header.Tcp.Tcp_packet.dst_port
++          | (None | Some `udp), `UDP header ->
++              header.Udp_packet.dst_port = dns_port
++              && matches_port rule.Q.dstports header.Udp_packet.dst_port
++          | _, _ -> false)
++    | None -> (
++        match rule.Q.proto with
++        | None -> true
++        | Some rule_proto -> (
++            match (rule_proto, packet.transport_header) with
++            | `tcp, `TCP header ->
++                matches_port rule.Q.dstports header.Tcp.Tcp_packet.dst_port
++            | `udp, `UDP header ->
++                matches_port rule.Q.dstports header.Udp_packet.dst_port
++            | `icmp, `ICMP header -> (
++                match rule.Q.icmp_type with
++                | None -> true
++                | Some rule_icmp_type ->
++                    0
++                    = compare rule_icmp_type
++                      @@ Icmpv4_wire.ty_to_int header.Icmpv4_packet.ty)
++            | _, _ -> false))
+ 
+   let matches_dest dns_client rule packet =
+     let ip = packet.ipv4_header.Ipv4_packet.dst in
+@@ -112,7 +117,7 @@ let from_client dns_client dns_servers
+   | { dst = `Firewall; _ } ->
+       Lwt.return @@ `Drop "packet addressed to firewall itself"
+   | { dst = `Client _; _ } ->
+-      classify_client_packet dns_client dns_servers packet
++      Lwt.return @@ `Drop "prevent communication between client VMs by default"
+   | _ -> Lwt.return @@ `Drop "could not classify packet"
+ 
+ (** Packets from the outside world that don't match any NAT table entry are
+-- 
+2.43.0
+
+
+From da90bbfd02be5a3c2a10b2034aa7d16841400a45 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 14:16:26 +0000
+Subject: [PATCH 2/2] Resolve DNS through a BSD netvm client and fail closed on
+ unresolved dsthost drop rules
+
+With a BSD netvm connected as a client (kernelopts --ipv4=X --ipv4-gw=Y,
+router.uplink = None), send_dns_client_query always failed with "No uplink
+interface", so every dsthost= rule went unresolved. Matching an unresolved
+rule returned No_match for both actions, so a "drop dsthost=..." rule was
+skipped and a later "accept" rule allowed the traffic it was meant to block.
+The same happens in the normal sys-net setup whenever the DNS lookup fails.
+
+- Send the firewall's own DNS queries out the netvm client vif when there is
+  no uplink (checking packet length and link MTU bounds and randomizing IP ID
+  if fragmentation is needed), register dns_responses when My_dns is created,
+  and pass validated replies arriving on that vif (port reserved by My_dns,
+  source port 53, from a configured DNS server, to our IP) to the DNS client.
+- Check the inbound NAT response tuple in My_nat.free_udp_port so the
+  firewall's own DNS client never collides with or hijacks an active client
+  NAT UDP DNS port.
+- Catch fatal per-client listener errors inside Dispatcher.conf_vif so one
+  failing client vif is disconnected instead of terminating the unikernel via
+  Lwt.async_exception_hook.
+- When a dsthost= name cannot be resolved, keep skipping accept rules and
+  treat drop rules as matching without assert false, so resolution failures
+  always fail closed.
+- Rebuild the reproducible unikernel and update qubes-firewall.sha256.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ dispatcher.ml         | 106 ++++++++++++++++++++++++++++++++----------
+ my_dns.ml             |   2 +
+ my_nat.ml             |   6 ++-
+ qubes-firewall.sha256 |   2 +-
+ rules.ml              |  23 +++++----
+ 5 files changed, 105 insertions(+), 34 deletions(-)
+
+diff --git a/dispatcher.ml b/dispatcher.ml
+index ed970e9..90acef1 100644
+--- a/dispatcher.ml
++++ b/dispatcher.ml
+@@ -110,6 +110,7 @@ type t = {
+   clients : Client_eth.t;
+   nat : My_nat.t;
+   mutable uplink : uplink option;
++  mutable dns_responses : (Udp_packet.t * string) Lwt_mvar.t option;
+ }
+ 
+ let create ~config ~clients ~nat ~uplink =
+@@ -121,8 +122,11 @@ let create ~config ~clients ~nat ~uplink =
+     clients;
+     nat;
+     uplink;
++    dns_responses = None;
+   }
+ 
++let set_dns_responses t dns_responses = t.dns_responses <- Some dns_responses
++
+ let update t ~config ~uplink =
+   t.config <- config;
+   t.uplink <- uplink;
+@@ -378,6 +382,15 @@ let client_handle_arp ~fixed_arp ~(iface : #interface) request =
+                     (Printexc.to_string ex));
+               Lwt.return_unit))
+ 
++(* A reply to one of our own DNS queries: from a configured DNS server port 53,
++   to us, on a port My_dns reserved. *)
++let is_dns_reply router (ip : Ipv4_packet.t) (udp : Udp_packet.t) =
++  My_nat.dns_port router.nat udp.Udp_packet.dst_port
++  && udp.Udp_packet.src_port = 53
++  && Ipaddr.V4.compare ip.Ipv4_packet.dst router.config.Dao.our_ip = 0
++  && (Ipaddr.V4.compare ip.Ipv4_packet.src router.config.Dao.dns = 0
++     || Ipaddr.V4.compare ip.Ipv4_packet.src router.config.Dao.dns2 = 0)
++
+ (** Handle an IPv4 packet from the client. *)
+ let client_handle_ipv4 get_ts cache ~iface ~router dns_client dns_servers packet
+     =
+@@ -389,19 +402,27 @@ let client_handle_ipv4 get_ts cache ~iface ~router dns_client dns_servers packet
+           f "Ignored unknown IPv4 message: %a" Nat_packet.pp_error e);
+       Lwt.return_unit
+   | Ok None -> Lwt.return_unit
+-  | Ok (Some packet) ->
+-      let (`IPv4 (ip, _)) = packet in
++  | Ok (Some packet) -> (
++      let (`IPv4 (ip, transport)) = packet in
+       let src = ip.Ipv4_packet.src in
+-      if src = iface#other_ip then
+-        ipv4_from_client dns_client dns_servers router ~src:iface packet
+-      else if iface#other_ip = router.config.netvm_ip then
+-        (* This can occurs when used with *BSD as netvm (and a gateway is set) *)
+-        ipv4_from_netvm router packet
+-      else (
+-        Log.warn (fun f ->
+-            f "Incorrect source IP %a in IP packet from %a (dropping)"
+-              Ipaddr.V4.pp src Ipaddr.V4.pp iface#other_ip);
+-        Lwt.return_unit)
++      match (transport, router.dns_responses) with
++      | `UDP (udp, payload), Some dns_responses
++        when iface#other_ip = router.config.netvm_ip
++             && is_dns_reply router ip udp ->
++          (* With a BSD netvm as client, our DNS replies come back here, not
++             on an uplink. *)
++          Lwt_mvar.put dns_responses (udp, Cstruct.to_string payload)
++      | _ ->
++          if src = iface#other_ip then
++            ipv4_from_client dns_client dns_servers router ~src:iface packet
++          else if iface#other_ip = router.config.netvm_ip then
++            (* This can occurs when used with *BSD as netvm (and a gateway is set) *)
++            ipv4_from_netvm router packet
++          else (
++            Log.warn (fun f ->
++                f "Incorrect source IP %a in IP packet from %a (dropping)"
++                  Ipaddr.V4.pp src Ipaddr.V4.pp iface#other_ip);
++            Lwt.return_unit))
+ 
+ (** Connect to a new client's interface and listen for incoming frames and
+     firewall rule changes. *)
+@@ -463,7 +484,15 @@ let conf_vif get_ts vif backend client_eth dns_client dns_servers ~client_ip
+   Cleanup.on_cleanup cleanup_tasks (fun () -> Lwt.cancel listener);
+   (* NOTE(dinosaure): [qubes_updater] and [listener] can be forgotten, our [cleanup_task]
+        will cancel them if the client is disconnected. *)
+-  Lwt.async (fun () -> Lwt.pick [ qubesdb_updater; listener ]);
++  Lwt.async (fun () ->
++      Lwt.catch
++        (fun () -> Lwt.pick [ qubesdb_updater; listener ])
++        (fun ex ->
++          Log.err (fun f ->
++              f "Client %d:%d stopped on error: %s" domid device_id
++                (Printexc.to_string ex));
++          remove_client router iface;
++          Netif.disconnect backend));
+   Lwt.return_unit
+ 
+ (** A new client VM has been found in XenStore. Find its interface and connect
+@@ -558,9 +587,44 @@ let wait_clients get_ts dns_client dns_servers qubesDB router =
+ 
+ let send_dns_client_query t ~src_port ~dst ~dst_port buf =
+   match t.uplink with
+-  | None ->
+-      Log.err (fun f -> f "No uplink interface");
+-      Lwt.return (Error (`Msg "failure"))
++  | None -> (
++      (* A BSD netvm is one of our clients rather than an uplink. *)
++      match Client_eth.lookup t.clients t.config.netvm_ip with
++      | None ->
++          Log.err (fun f -> f "No uplink interface");
++          Lwt.return (Error (`Msg "failure"))
++      | Some iface ->
++          let payload = Cstruct.of_string buf in
++          let pkt_len =
++            Ipv4_wire.sizeof_ipv4 + Udp_wire.sizeof_udp + Cstruct.length payload
++          in
++          if
++            pkt_len > 65535
++            || iface#mtu < Ipv4_wire.sizeof_ipv4 + Udp_wire.sizeof_udp + 8
++          then (
++            Log.err (fun f ->
++                f "Cannot send %d-byte DNS query on mtu %d" pkt_len iface#mtu);
++            Lwt.return (Error (`Msg "DNS request not sent")))
++          else
++            let id =
++              if pkt_len > iface#mtu then
++                String.get_uint16_be (Mirage_crypto_rng.generate ?g:None 2) 0
++              else 0
++            in
++            let ip =
++              {
++                Ipv4_packet.src = t.config.our_ip;
++                dst;
++                id;
++                off = 0;
++                ttl = 38;
++                proto = Ipv4_packet.Marshal.protocol_to_int `UDP;
++                options = Cstruct.empty;
++              }
++            in
++            let udp = { Udp_packet.src_port; dst_port } in
++            transmit_ipv4 (`IPv4 (ip, `UDP (udp, payload))) iface >|= fun () ->
++            Ok ())
+   | Some uplink ->
+       Lwt.catch
+         (fun () ->
+@@ -580,6 +644,7 @@ let send_dns_client_query t ~src_port ~dst ~dst_port buf =
+ 
+ (** Wait for packet from our uplink (we must have an uplink here...). *)
+ let rec uplink_listen get_ts dns_responses router =
++  router.dns_responses <- Some dns_responses;
+   Lwt_condition.wait router.uplink_connected >>= fun () ->
+   match router.uplink with
+   | None ->
+@@ -615,14 +680,7 @@ let rec uplink_listen get_ts dns_responses router =
+                               Ipaddr.V4.pp pkt_src);
+                         match packet with
+                         | `UDP (header, packet)
+-                          when My_nat.dns_port router.nat header.dst_port
+-                               && header.src_port = 53
+-                               && (Ipaddr.V4.compare pkt_src
+-                                     router.config.Dao.dns
+-                                   = 0
+-                                  || Ipaddr.V4.compare pkt_src
+-                                       router.config.Dao.dns2
+-                                     = 0) ->
++                          when is_dns_reply router ip_header header ->
+                             Log.debug (fun f ->
+                                 f
+                                   "found a DNS packet whose dst_port (%d) was \
+diff --git a/my_dns.ml b/my_dns.ml
+index fca6dfb..d36ba1d 100644
+--- a/my_dns.ml
++++ b/my_dns.ml
+@@ -56,6 +56,8 @@ let create ?nameservers ~timeout stack =
+     | None | Some (_, []) -> invalid_arg "no nameserver found"
+     | Some (proto, ns :: _) -> (proto, ns)
+   in
++  let router, _, answer = stack in
++  Dispatcher.set_dns_responses router answer;
+   let t =
+     { protocol; nameserver; stack; timeout_ns = timeout; requests = RM.empty }
+   in
+diff --git a/my_nat.ml b/my_nat.ml
+index 02dd140..8266e06 100644
+--- a/my_nat.ml
++++ b/my_nat.ml
+@@ -71,7 +71,11 @@ let free_udp_port t ~src ~dst ~dst_port =
+       match pick_free_port t `Udp with
+       | None -> use_last_resort t
+       | Some src_port ->
+-          if Nat.is_port_free t.table `Udp ~src ~dst ~src_port ~dst_port then (
++          if
++            Nat.is_port_free t.table `Udp ~src:dst ~dst:src ~src_port:dst_port
++              ~dst_port:src_port
++            && Nat.is_port_free t.table `Udp ~src ~dst ~src_port ~dst_port
++          then (
+             t.udp_dns <- S.add src_port t.udp_dns;
+             let released = ref false in
+             let remove () =
+diff --git a/qubes-firewall.sha256 b/qubes-firewall.sha256
+index 85aeab1..7b5255b 100644
+--- a/qubes-firewall.sha256
++++ b/qubes-firewall.sha256
+@@ -1 +1 @@
+-00b588cbdaa426a702e8e81aa7c61512c95f14c373de5beec6f193f1dd39772a  dist/qubes-firewall.xen
++78935fec9a73d8d1469f29028630ae4c9384579f4e21122c896f5d684dacd45e  dist/qubes-firewall.xen
+diff --git a/rules.ml b/rules.ml
+index a49cbd5..2deb030 100644
+--- a/rules.ml
++++ b/rules.ml
+@@ -67,14 +67,21 @@ module Classifier = struct
+         dns_client name >|= function
+         | Ok (_ttl, found_ips) ->
+             if Ipaddr.V4.Set.mem ip found_ips then `Match rule else `No_match
+-        | Error (`Msg m) ->
+-            Log.warn (fun f ->
+-                f "Ignoring rule %a, could not resolve" Q.pp_rule rule);
+-            Log.debug (fun f -> f "%s" m);
+-            `No_match
+-        | Error _ ->
+-            assert
+-              false (* TODO: fix type of dns_client so that this case can go *))
++        | Error err -> (
++            (match err with `Msg m -> Log.debug (fun f -> f "%s" m) | _ -> ());
++            (* Fail closed: an accept rule cannot allow what we could not
++               resolve, and a drop rule must not be skipped, or the next rule
++               could accept the very traffic it was meant to block. *)
++            match rule.Q.action with
++            | Q.Accept ->
++                Log.warn (fun f ->
++                    f "Ignoring rule %a, could not resolve" Q.pp_rule rule);
++                `No_match
++            | Q.Drop ->
++                Log.warn (fun f ->
++                    f "Could not resolve %a, dropping as if it matched"
++                      Q.pp_rule rule);
++                `Match rule))
+ end
+ 
+ let find_first_match dns_client dns_servers packet acc rule =
+-- 
+2.43.0
+

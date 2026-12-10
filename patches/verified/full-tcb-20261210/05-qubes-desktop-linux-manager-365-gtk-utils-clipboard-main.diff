@@ -1,0 +1,396 @@
+From a17e2d0d9a45f849e024b8debc455815fee92b46 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 14:36:08 +0000
+Subject: [PATCH] gtk_utils: enforce size limit and write clipboard metadata on
+ dom0 copy
+
+copy_to_global_clipboard() (used by the "copy to global clipboard"
+buttons in Qubes Update and in Global Config -> This Device) wrote
+qubes-clipboard.bin, .source and .xevent without a size check, left
+qubes-clipboard.bin.metadata and .image untouched, did not set
+umask(0o007), and closed .source before finishing the remaining files.
+
+qubes-guid reads the timestamp of the last clipboard operation and the
+payload type from .metadata. With the previous .metadata still in place:
+
+- a qube that received Ctrl+Shift+C earlier and held back its reply
+  could answer after the dom0 copy and overwrite the global clipboard,
+  because qubes-guid saw no newer timestamp;
+- after an image copy from a qube, pasting sent the stale image instead
+  of the dom0 text and evaluated policy with dom0 as the source;
+- an update log over 256,000 UTF-8 bytes exceeded protocol 1.8's
+  MAX_CLIPBOARD_BUFFER_SIZE.
+
+Reject empty text and UTF-8 payloads over 256,000 bytes, set
+umask(0o007) (mode 0660) while holding appviewer.lock, truncate .image,
+write .xevent and .metadata using uint32 monotonic milliseconds
+(matching Xorg GetTimeInMillis), and write .source last in place so
+qui-clipboard's pyinotify inode watch fires only after all clipboard
+files are ready. Handle ValueError and OSError in QubeUpdateDetails so
+oversized update logs show an error dialog instead of an unhandled
+callback traceback.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes_config/tests/test_gtk_utils.py    | 145 ++++++++++++++++++++++++
+ qubes_config/widgets/gtk_utils.py       |  68 +++++++++--
+ qui/updater/progress_page.py            |  16 ++-
+ qui/updater/tests/test_progress_page.py |  30 +++++
+ 4 files changed, 249 insertions(+), 10 deletions(-)
+
+diff --git a/qubes_config/tests/test_gtk_utils.py b/qubes_config/tests/test_gtk_utils.py
+index f39dffd..5ce9f0d 100644
+--- a/qubes_config/tests/test_gtk_utils.py
++++ b/qubes_config/tests/test_gtk_utils.py
+@@ -20,6 +20,11 @@
+ """Tests for gtk utils"""
+ 
+ import asyncio
++import builtins
++import json
++import os
++import re
++import stat
+ from unittest.mock import patch, call, Mock
+ 
+ import gi
+@@ -28,12 +33,14 @@ gi.require_version("Gtk", "3.0")
+ gi.require_version("GdkPixbuf", "2.0")
+ from gi.repository import GdkPixbuf, Gtk, Gdk
+ 
++from ..widgets import gtk_utils
+ from ..widgets.gtk_utils import (
+     load_icon,
+     load_icon_at_gtk_size,
+     ask_question,
+     show_error,
+     is_theme_light,
++    copy_to_global_clipboard,
+     show_dialog_with_icon_async,
+     RESPONSES_OK,
+ )
+@@ -142,3 +149,141 @@ label {
+     label = Gtk.Label()
+ 
+     assert is_theme_light(label)
++
++
++import pytest
++
++
++def _clipboard_paths(tmp_path):
++    names = {
++        "APPVIEWER_LOCK": "appviewer.lock",
++        "DATA": "qubes-clipboard.bin",
++        "DATA_IMAGE": "qubes-clipboard.bin.image",
++        "METADATA": "qubes-clipboard.bin.metadata",
++        "FROM": "qubes-clipboard.bin.source",
++        "XEVENT": "qubes-clipboard.bin.xevent",
++    }
++    return {key: tmp_path / name for key, name in names.items()}
++
++
++def test_copy_to_global_clipboard(tmp_path):
++    paths = _clipboard_paths(tmp_path)
++    # Pre-populate files left by an earlier image copy from a qube and verify
++    # that .source is overwritten in place (same inode) as the final write.
++    paths["DATA_IMAGE"].write_bytes(b"\xff" * 16)
++    paths["FROM"].write_text("work", encoding="ascii")
++    source_inode_before = paths["FROM"].stat().st_ino
++    paths["METADATA"].write_text(
++        '{\n"vmname":"work",\n"xevent_timestamp":5,\n"cleared":0,\n'
++        '"data_type":1,\n"image_width":2,\n"image_height":2\n}\n',
++        encoding="ascii",
++    )
++
++    real_open = builtins.open
++    write_order = []
++
++    def tracking_open(file, mode, *args, **kwargs):
++        if "w" in mode:
++            write_order.append(os.path.basename(str(file)))
++        return real_open(file, mode, *args, **kwargs)
++
++    prev_umask = os.umask(0o022)
++    try:
++        with patch.multiple(
++            "qubes_config.widgets.gtk_utils",
++            **{key: str(path) for key, path in paths.items()},
++        ), patch(
++            "qubes_config.widgets.gtk_utils.time.monotonic",
++            return_value=123.456,
++        ), patch(
++            "builtins.open",
++            side_effect=tracking_open,
++        ):
++            copy_to_global_clipboard("zażółć")
++    finally:
++        restored_umask = os.umask(prev_umask)
++    assert restored_umask == 0o022
++
++    assert write_order == [
++        "qubes-clipboard.bin",
++        "qubes-clipboard.bin.xevent",
++        "qubes-clipboard.bin.metadata",
++        "qubes-clipboard.bin.source",
++    ]
++    assert paths["FROM"].stat().st_ino == source_inode_before
++    for key in ("APPVIEWER_LOCK", "DATA", "XEVENT"):
++        assert stat.S_IMODE(paths[key].stat().st_mode) == 0o660
++
++    assert paths["DATA"].read_bytes() == "zażółć".encode("utf-8")
++    assert paths["FROM"].read_text(encoding="ascii") == "dom0"
++    assert paths["XEVENT"].read_text(encoding="ascii") == "123456\n"
++    assert paths["DATA_IMAGE"].read_bytes() == b""
++
++    raw_metadata = paths["METADATA"].read_text(encoding="ascii")
++    lines = raw_metadata.splitlines()
++    assert lines[0] == "{" and lines[-1] == "}"
++    assert all(len(line) < 255 for line in lines)
++    for idx, line in enumerate(lines[1:-1]):
++        if idx < len(lines) - 3:
++            assert line.endswith(",")
++            line = line[:-1]
++        assert re.fullmatch(r'"[A-Za-z0-9_-]+":("dom0"|[0-9]+)', line), line
++
++    metadata = json.loads(raw_metadata)
++    assert metadata["vmname"] == "dom0"
++    assert metadata["xevent_timestamp"] == 123456
++    assert metadata["copy_action"] == 1
++    assert metadata["paste_action"] == 0
++    assert metadata["successful"] == 1
++    assert metadata["cleared"] == 0
++    assert metadata["data_type"] == 0
++    assert metadata["sent_size"] == len("zażółć".encode("utf-8"))
++    assert gtk_utils.MAX_CLIPBOARD_BUFFER_SIZE == 256000
++    assert metadata["buffer_size"] == 256000
++
++
++def test_copy_to_global_clipboard_wraparound_and_permissions(tmp_path):
++    paths = _clipboard_paths(tmp_path)
++
++    prev_umask = os.umask(0o077)
++    try:
++        with patch.multiple(
++            "qubes_config.widgets.gtk_utils",
++            **{key: str(path) for key, path in paths.items()},
++        ), patch(
++            "qubes_config.widgets.gtk_utils.time.monotonic",
++            return_value=4294967.296 + 1.5,
++        ):
++            copy_to_global_clipboard("a" * 256000)
++    finally:
++        restored_umask = os.umask(prev_umask)
++    assert restored_umask == 0o077
++
++    metadata = json.loads(paths["METADATA"].read_text(encoding="ascii"))
++    # the 32-bit millisecond clock of the X server wraps around
++    assert metadata["xevent_timestamp"] == 1500
++    assert metadata["sent_size"] == 256000
++    assert paths["XEVENT"].read_text(encoding="ascii") == "1500\n"
++    assert not paths["DATA_IMAGE"].exists()
++    for key in ("APPVIEWER_LOCK", "DATA", "XEVENT", "METADATA", "FROM"):
++        assert stat.S_IMODE(paths[key].stat().st_mode) == 0o660
++
++
++def test_copy_to_global_clipboard_rejects_empty_and_oversized(tmp_path):
++    paths = _clipboard_paths(tmp_path)
++    paths["DATA"].write_bytes(b"existing")
++
++    with patch.multiple(
++        "qubes_config.widgets.gtk_utils",
++        **{key: str(path) for key, path in paths.items()},
++    ):
++        with pytest.raises(ValueError):
++            copy_to_global_clipboard("")
++        # 90,000 3-byte UTF-8 characters = 270,000 bytes (> 256,000)
++        with pytest.raises(ValueError):
++            copy_to_global_clipboard("\u20ac" * 90000)
++        with pytest.raises(ValueError):
++            copy_to_global_clipboard("a" * (256000 + 1))
++
++    assert paths["DATA"].read_bytes() == b"existing"
++    assert not paths["METADATA"].exists()
+diff --git a/qubes_config/widgets/gtk_utils.py b/qubes_config/widgets/gtk_utils.py
+index 41f7975..cebb027 100644
+--- a/qubes_config/widgets/gtk_utils.py
++++ b/qubes_config/widgets/gtk_utils.py
+@@ -23,6 +23,7 @@ import asyncio
+ import contextlib
+ import importlib.resources
+ import os
++import time
+ 
+ import fcntl
+ 
+@@ -48,9 +49,14 @@ RESPONSES_YES_NO_CANCEL = {
+ 
+ APPVIEWER_LOCK = "/var/run/qubes/appviewer.lock"
+ DATA = "/var/run/qubes/qubes-clipboard.bin"
++DATA_IMAGE = "/var/run/qubes/qubes-clipboard.bin.image"
++METADATA = "/var/run/qubes/qubes-clipboard.bin.metadata"
+ FROM = "/var/run/qubes/qubes-clipboard.bin.source"
+ XEVENT = "/var/run/qubes/qubes-clipboard.bin.xevent"
+ 
++MAX_CLIPBOARD_BUFFER_SIZE = 256000
++CLIPBOARD_PROTOCOL_VERSION = 0x00010009
++
+ 
+ # Icon of a qube whose own icon cannot be read
+ UNKNOWN_QUBE_ICON = "qube-unknown"
+@@ -314,24 +320,68 @@ def is_theme_light(widget):
+ @contextlib.contextmanager
+ def appviewer_lock():
+     """Used for purposes of copying to Qubes Global Clipboard"""
+-    fd = os.open(APPVIEWER_LOCK, os.O_RDWR | os.O_CREAT, 0o0666)
++    old_umask = os.umask(0o007)
+     try:
+-        fcntl.flock(fd, fcntl.LOCK_EX)
+-        yield
++        fd = os.open(APPVIEWER_LOCK, os.O_RDWR | os.O_CREAT, 0o0660)
++        try:
++            fcntl.flock(fd, fcntl.LOCK_EX)
++            try:
++                yield
++            finally:
++                fcntl.flock(fd, fcntl.LOCK_UN)
++        finally:
++            os.close(fd)
+     finally:
+-        fcntl.flock(fd, fcntl.LOCK_UN)
+-        os.close(fd)
++        os.umask(old_umask)
+ 
+ 
+ def copy_to_global_clipboard(text: str):
+     """Copy provided text to global clipboard"""
++    if not text:
++        raise ValueError(_("Global Clipboard text cannot be empty"))
++    data = text.encode("utf-8")
++    if len(data) > MAX_CLIPBOARD_BUFFER_SIZE:
++        raise ValueError(
++            _("Selected text is too big for Global Clipboard (maximum 256 KB)")
++        )
+     with appviewer_lock():
+-        with open(DATA, "w", encoding="utf-8") as contents:
+-            contents.write(text)
++        # Matches Xorg GetTimeInMillis() (uint32 CLOCK_MONOTONIC ms).
++        xevent_time = int(time.monotonic() * 1000) & 0xFFFFFFFF
++        with open(DATA, "wb") as contents:
++            contents.write(data)
++        try:
++            os.truncate(DATA_IMAGE, 0)
++        except FileNotFoundError:
++            pass
++        with open(XEVENT, "w", encoding="ascii") as timestamp:
++            timestamp.write(f"{xevent_time}\n")
++        # qubes-guid reads the time of the last clipboard operation and the
++        # data type from this file, so it has to describe this copy
++        fields = {
++            "xevent_timestamp": xevent_time,
++            "successful": 1,
++            "copy_action": 1,
++            "paste_action": 0,
++            "malformed_request": 0,
++            "oversized_request": 0,
++            "cleared": 0,
++            "qrexec_clipboard": 0,
++            "sent_size": len(data),
++            "buffer_size": MAX_CLIPBOARD_BUFFER_SIZE,
++            "data_type": 0,
++            "image_width": 0,
++            "image_height": 0,
++            "protocol_version_xside": CLIPBOARD_PROTOCOL_VERSION,
++            "protocol_version_vmside": CLIPBOARD_PROTOCOL_VERSION,
++        }
++        lines = ['"vmname":"dom0"']
++        lines += [f'"{key}":{value}' for key, value in fields.items()]
++        with open(METADATA, "w", encoding="ascii") as metadata:
++            metadata.write("{\n" + ",\n".join(lines) + "\n}\n")
++        # Write .source last in place: qui-clipboard watches its inode for
++        # IN_CLOSE_WRITE and stops on IN_MOVE_SELF.
+         with open(FROM, "w", encoding="ascii") as source:
+             source.write("dom0")
+-        with open(XEVENT, "w", encoding="ascii") as timestamp:
+-            timestamp.write(str(Gtk.get_current_event_time()))
+ 
+ 
+ def resize_window_to_reasonable(window: Gtk.Window, min_width: int = 1100):
+diff --git a/qui/updater/progress_page.py b/qui/updater/progress_page.py
+index 62e5570..1de75cb 100644
+--- a/qui/updater/progress_page.py
++++ b/qui/updater/progress_page.py
+@@ -37,6 +37,7 @@ from locale import gettext as l
+ from qubes_config.widgets.gtk_utils import (
+     copy_to_global_clipboard,
+     load_icon_at_gtk_size,
++    show_error,
+ )
+ from qui.updater.updater_settings import Settings
+ from qui.updater.utils import UpdateStatus, RowWrapper
+@@ -414,7 +415,20 @@ class QubeUpdateDetails:
+         if not text:
+             return
+ 
+-        copy_to_global_clipboard(text)
++        try:
++            copy_to_global_clipboard(text)
++        except ValueError as ex:
++            show_error(
++                self.copy_button.get_toplevel(),
++                l("Failed to copy to Global Clipboard"),
++                str(ex),
++            )
++        except OSError:
++            show_error(
++                self.copy_button.get_toplevel(),
++                l("Failed to copy to Global Clipboard"),
++                l("An error occurred while trying to access Global Clipboard"),
++            )
+ 
+     def restart(self, _emitter):
+         if self.active_row is not None and self.restart_callback is not None:
+diff --git a/qui/updater/tests/test_progress_page.py b/qui/updater/tests/test_progress_page.py
+index 37f555e..5b3fb15 100644
+--- a/qui/updater/tests/test_progress_page.py
++++ b/qui/updater/tests/test_progress_page.py
+@@ -320,6 +320,36 @@ def test_set_active_row_none(real_builder):
+     assert not sut.copy_button.get_visible()
+ 
+ 
++def test_copy_content(real_builder, updateable_vms_list):
++    sut = QubeUpdateDetails(real_builder)
++    row = updateable_vms_list[0]
++
++    with patch(
++        "qui.updater.progress_page.copy_to_global_clipboard"
++    ) as mock_copy, patch("qui.updater.progress_page.show_error") as mock_error:
++        sut.copy_content(None)
++        mock_copy.assert_not_called()
++
++        sut.active_row = row
++        row.buffer = ""
++        sut.copy_content(None)
++        mock_copy.assert_not_called()
++
++        row.buffer = "update log"
++        sut.copy_content(None)
++        mock_copy.assert_called_once_with("update log")
++        mock_error.assert_not_called()
++
++        mock_copy.side_effect = ValueError("too big")
++        sut.copy_content(None)
++        assert mock_error.call_count == 1
++        assert mock_error.call_args[0][2] == "too big"
++
++        mock_copy.side_effect = OSError("denied")
++        sut.copy_content(None)
++        assert mock_error.call_count == 2
++
++
+ @patch("asyncio.get_running_loop")
+ def test_restart_update(
+     mock_get_running_loop,
+-- 
+2.43.0
+

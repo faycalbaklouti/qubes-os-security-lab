@@ -1,0 +1,1830 @@
+{
+ "track": "03",
+ "date": "2026-12-10",
+ "audited_tree": {
+  "kernel": "linux-6.18.66 (kernel.org tarball, sha256 ec20b4abccab56c0656ae93aa869d650b3436edb6a88cf557b66fb44911811a9)",
+  "qubes_linux_kernel": "stable-6.18 733174787f5f9df892d8bffb3000fb5ddbcb2d50 (version 6.18.66-2), 21 patches from kernel.spec.in applied with patch -p1 -F0",
+  "git": "track-03/src, tags base-6.18.66 and qubes-stable-6.18-7331747",
+  "config": "config-base + config-qubes merged like gen-config (track-03/build/config.qubes-full)",
+  "xsa_in_tree": [
+   "XSA-544 (xsa544-linux-1.patch, xsa544-linux-2.patch)",
+   "XSA-546 (xsa546-linux.patch)"
+  ],
+  "xsa_not_in_tree": [
+   "XSA-545 (xen-pciback)",
+   "XSA-547 (xen-netback)"
+  ]
+ },
+ "evidence_tiers": {
+  "test:<id>": "kernel functions extracted verbatim at two git refs and run in userspace under ASan/UBSan (or TSan) with stand-ins for kernel infrastructure; run by verify_track03.py. Not a booted kernel.",
+  "code-read": "read line-by-line in the audited 6.18.66-2 tree during Track 03 / Track 03b; no test",
+  "tracker:<patch>": "an earlier tracker patch with its own source-level evidence on 6.18.65; verified against 6.18.66-2 here"
+ },
+ "drivers": [
+  {
+   "id": "xen-blkback",
+   "config": {
+    "CONFIG_XEN_BLKDEV_BACKEND": "m"
+   },
+   "module": "xen-blkback.ko",
+   "runs_in": "dom0 for every qube disk; any qube that exports a block device with qvm-block (for example sys-usb)",
+   "untrusted_peer": "the frontend qube (xen-blkfront or a hostile kernel)",
+   "reachable_in_default_qubes": true,
+   "entry_points": [
+    {
+     "function": "xen_blkif_be_int",
+     "file": "drivers/block/xen-blkback/blkback.c",
+     "kind": "irq",
+     "peer_controlled_input": "event channel notifications",
+     "invariants": [
+      "only wakes the ring thread (blkif_notify_work); EOI is sent late from the thread",
+      "the xenbus device behind the IRQ stays allocated until the IRQ is freed (XSA-544 part 1)"
+     ],
+     "status": "ok",
+     "proof": [
+      "test:xsa544-events",
+      "code-read"
+     ]
+    },
+    {
+     "function": "__do_block_io_op",
+     "file": "drivers/block/xen-blkback/blkback.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "req_prod and every request slot",
+     "invariants": [
+      "req_prod is read once and checked with RING_REQUEST_PROD_OVERFLOW",
+      "each request is copied to the stack once (memcpy or blkif_get_x86_{32,64}_req with READ_ONCE on operation and nr_segments) before any check",
+      "req_cons is advanced before a response can be written to the same slot"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "dispatch_rw_block_io",
+     "file": "drivers/block/xen-blkback/blkback.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "operation, nr_segments, sector, segment first/last sector, grant refs",
+     "invariants": [
+      "nr_segments <= 11 (direct) or <= 256 (indirect); last_sect < 8 and >= first_sect",
+      "sector range checked against the vbd size, with overflow check, in xen_vbd_translate",
+      "read-only vbd refuses writes",
+      "failed grant maps are unmapped and answered with an error"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_blkbk_parse_indirect",
+     "file": "drivers/block/xen-blkback/blkback.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "indirect descriptor pages mapped from the frontend",
+     "invariants": [
+      "each descriptor field is read once (READ_ONCE for first_sect/last_sect, single read of gref)",
+      "indirect pages are unmapped on every path"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "dispatch_discard_io",
+     "file": "drivers/block/xen-blkback/blkback.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "sector_number, nr_sectors, flag",
+     "invariants": [
+      "range checked by xen_vbd_translate; secure erase only if the backing device supports it"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_blkbk_map",
+     "file": "drivers/block/xen-blkback/blkback.c",
+     "kind": "grant_map",
+     "peer_controlled_input": "grant references",
+     "invariants": [
+      "a failed map sets the handle to BLKBACK_INVALID_HANDLE so it is never unmapped",
+      "a persistent grant that is in use is not handed out a second time"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "frontend_changed",
+     "file": "drivers/block/xen-blkback/xenbus.c",
+     "kind": "xenstore_state",
+     "peer_controlled_input": "frontend state node",
+     "invariants": [
+      "connect only after a successful xen_blkif_disconnect(); failed connect_ring() immediately runs xen_blkif_disconnect()",
+      "Closed/Unknown ends in device_unregister(); the deferred xen_blkif_free() may still use the device"
+     ],
+     "status": "ok",
+     "proof": [
+      "test:xsa544-blkback",
+      "code-read"
+     ]
+    },
+    {
+     "function": "connect_ring",
+     "file": "drivers/block/xen-blkback/xenbus.c",
+     "kind": "xenstore_read",
+     "peer_controlled_input": "protocol, multi-queue-num-queues, ring-page-order, ring-ref*, event-channel",
+     "invariants": [
+      "queues <= xenblk_max_queues and != 0; ring order <= xen_blkif_max_ring_order",
+      "takes one device reference per connect, dropped by the disconnect that finishes (XSA-544 part 2)"
+     ],
+     "status": "ok",
+     "proof": [
+      "test:xsa544-blkback"
+     ]
+    },
+    {
+     "function": "xen_blkif_map",
+     "file": "drivers/block/xen-blkback/xenbus.c",
+     "kind": "ring_setup",
+     "peer_controlled_input": "initial req_prod/rsp_prod in the shared ring",
+     "invariants": [
+      "req_prod - rsp_prod <= ring size, read once with READ_ONCE"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_blkif_disconnect",
+     "file": "drivers/block/xen-blkback/xenbus.c",
+     "kind": "teardown",
+     "peer_controlled_input": "in-flight I/O keeps rings busy",
+     "invariants": [
+      "returns -EBUSY while a ring has I/O in flight; IRQ and ring stay mapped until then",
+      "device reference dropped only once all rings are idle"
+     ],
+     "status": "ok",
+     "proof": [
+      "test:xsa544-blkback"
+     ]
+    },
+    {
+     "function": "xen_blkif_free",
+     "file": "drivers/block/xen-blkback/xenbus.c",
+     "kind": "deferred_work",
+     "peer_controlled_input": "runs after the last request completes, possibly after device removal",
+     "invariants": [
+      "must not touch a freed xenbus device; frees blkif->be only after xen_blkif_disconnect()"
+     ],
+     "status": "ok",
+     "proof": [
+      "test:xsa544-blkback"
+     ]
+    }
+   ],
+   "known_open": [
+    "A failed connect_ring() leaves rings marked active and trips a WARN_ON in the cleanup (log only; tracker patch saturation/s3-linux-kernel/0007). The xsa544-blkback test prints it."
+   ]
+  },
+  {
+   "id": "xen-netback",
+   "config": {
+    "CONFIG_XEN_NETDEV_BACKEND": "m"
+   },
+   "module": "xen-netback.ko",
+   "runs_in": "sys-net, sys-firewall, sys-whonix and every other qube that provides network",
+   "untrusted_peer": "the downstream qube (xen-netfront or a hostile kernel)",
+   "reachable_in_default_qubes": true,
+   "entry_points": [
+    {
+     "function": "xenvif_tx_interrupt",
+     "file": "drivers/net/xen-netback/interface.c",
+     "kind": "irq",
+     "peer_controlled_input": "event channel notifications",
+     "invariants": [
+      "schedules NAPI if the ring has requests, otherwise a spurious late EOI"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xenvif_rx_interrupt",
+     "file": "drivers/net/xen-netback/interface.c",
+     "kind": "irq",
+     "peer_controlled_input": "event channel notifications",
+     "invariants": [
+      "kicks the RX thread only"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xenvif_tx_build_gops",
+     "file": "drivers/net/xen-netback/netback.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "TX req_prod and request slots",
+     "invariants": [
+      "req_prod - req_cons <= ring size or the vif is disabled",
+      "every slot is copied with RING_COPY_REQUEST before use",
+      "offset + size <= XEN_PAGE_SIZE for every slot; first slot size >= ETH_HLEN"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xenvif_get_extras",
+     "file": "drivers/net/xen-netback/netback.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "extra info slots",
+     "invariants": [
+      "extra type in 1..XEN_NETIF_EXTRA_TYPE_MAX-1 or the vif is disabled; slot count bounded by work_to_do"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xenvif_count_requests",
+     "file": "drivers/net/xen-netback/netback.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "more_data chains",
+     "invariants": [
+      "at most fatal_skb_slots slots; more than 18 slots are dropped; cross-page slots disable the vif"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xenvif_mcast_add",
+     "file": "drivers/net/xen-netback/netback.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "XEN_NETIF_EXTRA_TYPE_MCAST_ADD from any queue",
+     "invariants": [
+      "list and counter updates are serialised across queues; at most 64 addresses (XSA-546)"
+     ],
+     "status": "ok",
+     "proof": [
+      "test:xsa546-mcast",
+      "test:xsa546-mcast-tsan"
+     ]
+    },
+    {
+     "function": "xenvif_mcast_del",
+     "file": "drivers/net/xen-netback/netback.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "XEN_NETIF_EXTRA_TYPE_MCAST_DEL from any queue",
+     "invariants": [
+      "an address is unlinked and freed once (XSA-546)"
+     ],
+     "status": "ok",
+     "proof": [
+      "test:xsa546-mcast",
+      "test:xsa546-mcast-tsan"
+     ]
+    },
+    {
+     "function": "xenvif_tx_check_gop",
+     "file": "drivers/net/xen-netback/netback.c",
+     "kind": "grant_map",
+     "peer_controlled_input": "grant copy/map status",
+     "invariants": [
+      "a grant handle is stored only for successful maps; on error all mapped frags are unmapped and released once"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xenvif_rx_skb",
+     "file": "drivers/net/xen-netback/rx.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "RX request slots (id, gref)",
+     "invariants": [
+      "request fields are read from the shared slot (id once; gref once per copy chunk) and used only as the destination grant of a hypervisor grant copy into the frontend's own pages",
+      "slots needed are computed without the frontend's xdp-headroom"
+     ],
+     "status": "known-open",
+     "proof": [
+      "code-read",
+      "tracker:verified/linux-kernel/11328b"
+     ]
+    },
+    {
+     "function": "xenvif_ctrl_irq_fn",
+     "file": "drivers/net/xen-netback/netback.c",
+     "kind": "irq_thread",
+     "peer_controlled_input": "control ring req_prod and request slots",
+     "invariants": [
+      "requests are copied with RING_COPY_REQUEST",
+      "req_prod is not range checked: a bogus value makes the thread walk the ring up to 2^32 times (CPU only)"
+     ],
+     "status": "known-open",
+     "proof": [
+      "code-read",
+      "tracker:saturation/s3-linux-kernel/0001"
+     ]
+    },
+    {
+     "function": "xenvif_set_hash_key",
+     "file": "drivers/net/xen-netback/hash.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "gref, length",
+     "invariants": [
+      "length <= 40; data fetched with a grant copy"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xenvif_set_hash_mapping",
+     "file": "drivers/net/xen-netback/hash.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "gref, length, offset",
+     "invariants": [
+      "offset + length <= mapping size; entries must be < num_queues at the time of the request"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xenvif_select_queue",
+     "file": "drivers/net/xen-netback/interface.c",
+     "kind": "datapath",
+     "peer_controlled_input": "hash configuration left by the frontend",
+     "invariants": [
+      "must not hash into the cache without a control ring (XSA-547)",
+      "queue index is reduced modulo num_queues in xenvif_start_xmit"
+     ],
+     "status": "open-xsa547",
+     "proof": [
+      "test:xsa547-hash"
+     ]
+    },
+    {
+     "function": "xenvif_disconnect_ctrl",
+     "file": "drivers/net/xen-netback/interface.c",
+     "kind": "teardown",
+     "peer_controlled_input": "frontend-driven reconnects",
+     "invariants": [
+      "unbinds ctrl_irq before resetting hash configuration together with the control ring (XSA-547)"
+     ],
+     "status": "open-xsa547",
+     "proof": [
+      "test:xsa547-hash"
+     ]
+    },
+    {
+     "function": "frontend_changed",
+     "file": "drivers/net/xen-netback/xenbus.c",
+     "kind": "xenstore_state",
+     "peer_controlled_input": "frontend state node",
+     "invariants": [
+      "state machine in set_backend_state(); reconnects are allowed and tear down queues before the control ring"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "connect",
+     "file": "drivers/net/xen-netback/xenbus.c",
+     "kind": "xenstore_read",
+     "peer_controlled_input": "multi-queue-num-queues, ring refs, event channels, feature flags",
+     "invariants": [
+      "queues <= xenvif_max_queues; ring refs and event channels read per queue"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "read_xenbus_frontend_xdp",
+     "file": "drivers/net/xen-netback/xenbus.c",
+     "kind": "xenstore_read",
+     "peer_controlled_input": "xdp-headroom",
+     "invariants": [
+      "clamped to 0x7fff only, not to less than a page"
+     ],
+     "status": "known-open",
+     "proof": [
+      "code-read",
+      "tracker:verified/linux-kernel/11328b"
+     ]
+    },
+    {
+     "function": "xen_mcast_ctrl_changed",
+     "file": "drivers/net/xen-netback/xenbus.c",
+     "kind": "xenstore_watch",
+     "peer_controlled_input": "request-multicast-control",
+     "invariants": [
+      "boolean only"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "backend_disconnect",
+     "file": "drivers/net/xen-netback/xenbus.c",
+     "kind": "teardown",
+     "peer_controlled_input": "frontend-driven",
+     "invariants": [
+      "NAPI and threads stopped and synchronize_net() done before the multicast list and queues are freed"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    }
+   ],
+   "known_open": [
+    "XSA-547 (hash configuration survives the control ring) is not in 733174787f. Maintainer comment on qubes-linux-kernel#1427: it will arrive with a normal stable update.",
+    "xdp-headroom, live hash mapping updates and control-ring req_prod: see tracker patches 11328b, 11328c and saturation 0001..0002 (source-level evidence only)."
+   ]
+  },
+  {
+   "id": "xen-pciback",
+   "config": {
+    "CONFIG_XEN_PCIDEV_BACKEND": "m"
+   },
+   "module": "xen-pciback.ko",
+   "runs_in": "dom0",
+   "untrusted_peer": "xen-pcifront in the Linux stubdomain of an HVM qube with a PCI device (sys-net, sys-usb), reachable after the guest has taken over QEMU in that stubdomain; or a PV qube with a PCI device",
+   "reachable_in_default_qubes": true,
+   "entry_points": [
+    {
+     "function": "xen_pcibk_handle_event",
+     "file": "drivers/xen/xen-pciback/pciback_ops.c",
+     "kind": "irq",
+     "peer_controlled_input": "event channel notifications",
+     "invariants": [
+      "schedules op_work only when XEN_PCIF_active is set and no op is running"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_pcibk_do_one_op",
+     "file": "drivers/xen/xen-pciback/pciback_ops.c",
+     "kind": "shared_page_consumer",
+     "peer_controlled_input": "struct xen_pci_op in the shared page",
+     "invariants": [
+      "the op is copied to pdev->op once before use; results are written back field by field",
+      "the device is looked up among the devices exported to this frontend only (vpci.c and passthrough.c)"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_pcibk_config_read",
+     "file": "drivers/xen/xen-pciback/conf_space.c",
+     "kind": "shared_page_consumer",
+     "peer_controlled_input": "offset, size",
+     "invariants": [
+      "size is 1, 2 or 4 and offset is aligned",
+      "offset must lie inside the device's config space (XSA-545; dev->cfg_size is always 256 or 4096)"
+     ],
+     "status": "open-xsa545",
+     "proof": [
+      "test:xsa545-pciback"
+     ]
+    },
+    {
+     "function": "xen_pcibk_config_write",
+     "file": "drivers/xen/xen-pciback/conf_space.c",
+     "kind": "shared_page_consumer",
+     "peer_controlled_input": "offset, size, value",
+     "invariants": [
+      "writes reach hardware only through registered config fields unless permissive is set",
+      "same offset check as reads (XSA-545)"
+     ],
+     "status": "open-xsa545",
+     "proof": [
+      "test:xsa545-pciback",
+      "code-read"
+     ]
+    },
+    {
+     "function": "command_write",
+     "file": "drivers/xen/xen-pciback/conf_space_header.c",
+     "kind": "conf_space_filter",
+     "peer_controlled_input": "PCI_COMMAND register writes",
+     "invariants": [
+      "enables/disables memory, I/O, bus master, MWI, and INTx via PCI core helpers; restricts raw config bits to PCI_COMMAND_GUEST even when permissive"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "bar_write",
+     "file": "drivers/xen/xen-pciback/conf_space_header.c",
+     "kind": "conf_space_filter",
+     "peer_controlled_input": "PCI_BASE_ADDRESS_0..5 register writes",
+     "invariants": [
+      "only toggles virtual BAR sizing (~0) or restores the saved host BAR address"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "rom_write",
+     "file": "drivers/xen/xen-pciback/conf_space_header.c",
+     "kind": "conf_space_filter",
+     "peer_controlled_input": "PCI_ROM_ADDRESS register writes",
+     "invariants": [
+      "only toggles virtual ROM BAR sizing or restores the saved ROM BAR value"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "bist_write",
+     "file": "drivers/xen/xen-pciback/conf_space_header.c",
+     "kind": "conf_space_filter",
+     "peer_controlled_input": "PCI_BIST register writes",
+     "invariants": [
+      "only allows setting PCI_BIST_START"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "vpd_address_write",
+     "file": "drivers/xen/xen-pciback/conf_space_capability.c",
+     "kind": "conf_space_filter",
+     "peer_controlled_input": "PCI_VPD_ADDR capability writes",
+     "invariants": [
+      "refuses VPD write flag PCI_VPD_ADDR_F with PCIBIOS_SET_FAILED"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "pm_ctrl_write",
+     "file": "drivers/xen/xen-pciback/conf_space_capability.c",
+     "kind": "conf_space_filter",
+     "peer_controlled_input": "PCI_PM_CTRL capability writes",
+     "invariants": [
+      "masks writable bits to PM_OK_BITS (disallows PME_ENABLE) and delegates power state changes to pci_set_power_state()"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "msi_msix_flags_write",
+     "file": "drivers/xen/xen-pciback/conf_space_capability.c",
+     "kind": "conf_space_filter",
+     "peer_controlled_input": "PCI_MSI_FLAGS / PCI_MSIX_FLAGS capability writes",
+     "invariants": [
+      "requires allow_interrupt_control (unless permissive), allows only enable/maskall bits, and forbids enabling MSI and MSI-X simultaneously"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_pcibk_enable_msi",
+     "file": "drivers/xen/xen-pciback/pciback_ops.c",
+     "kind": "shared_page_consumer",
+     "peer_controlled_input": "XEN_PCI_OP_enable_msi",
+     "invariants": [
+      "refuses if MSI or MSI-X is already enabled; returns mapped Xen PIRQ"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_pcibk_disable_msi",
+     "file": "drivers/xen/xen-pciback/pciback_ops.c",
+     "kind": "shared_page_consumer",
+     "peer_controlled_input": "XEN_PCI_OP_disable_msi",
+     "invariants": [
+      "disables MSI if enabled and restores legacy PIRQ value"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_pcibk_enable_msix",
+     "file": "drivers/xen/xen-pciback/pciback_ops.c",
+     "kind": "shared_page_consumer",
+     "peer_controlled_input": "entry count and entries",
+     "invariants": [
+      "entry count <= SH_INFO_MAX_VEC (unsigned comparison on uint32_t op->value); requires PCI_COMMAND_MEMORY and !msi_enabled"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_pcibk_disable_msix",
+     "file": "drivers/xen/xen-pciback/pciback_ops.c",
+     "kind": "shared_page_consumer",
+     "peer_controlled_input": "XEN_PCI_OP_disable_msix",
+     "invariants": [
+      "disables MSI-X if enabled and returns legacy PIRQ or 0 for SR-IOV VFs"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_pcibk_frontend_changed",
+     "file": "drivers/xen/xen-pciback/xenbus.c",
+     "kind": "xenstore_state",
+     "peer_controlled_input": "frontend state node",
+     "invariants": [
+      "attach once; Closed/Unknown unregisters the device"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_pcibk_attach",
+     "file": "drivers/xen/xen-pciback/xenbus.c",
+     "kind": "xenstore_read",
+     "peer_controlled_input": "pci-op-ref, event-channel, magic",
+     "invariants": [
+      "guarded by dev_lock and XenbusStateInitialised; magic must match XEN_PCI_MAGIC"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_pcibk_reconfigure",
+     "file": "drivers/xen/xen-pciback/xenbus.c",
+     "kind": "xenstore_state",
+     "peer_controlled_input": "XenbusStateReconfiguring trigger",
+     "invariants": [
+      "reads num_devs, state-N, dev-N, vdev-N only from backend-owned xenstore nodename under dev_lock"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_pcibk_disconnect",
+     "file": "drivers/xen/xen-pciback/xenbus.c",
+     "kind": "teardown",
+     "peer_controlled_input": "frontend-driven",
+     "invariants": [
+      "IRQ unbound, then op_work flushed, then the shared page unmapped"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "common_process",
+     "file": "drivers/xen/xen-pciback/pci_stub.c",
+     "kind": "shared_page_aer",
+     "peer_controlled_input": "sh_info->aer_op.err and _XEN_PCIB_active during host PCIe AER recovery",
+     "invariants": [
+      "reads/writes sh_info->aer_op in the shared page when _XEN_PCIB_AERHANDLER is set by the frontend"
+     ],
+     "status": "known-open",
+     "proof": [
+      "code-read",
+      "tracker:post-saturation/p2-linux-618/0008"
+     ]
+    }
+   ],
+   "known_open": [
+    "XSA-545 is not in 733174787f and has no Qubes PR. It only matters for a passed-through device outside PCI segment 0.",
+    "Host AER shared-page handling, static waitqueue init, and missing drvdata check in Qubes suspend_noirq: tracker patches 11331f, saturation S3-02-K2, S3-05-K3, and post-saturation 0007..0008."
+   ]
+  },
+  {
+   "id": "xen-scsiback",
+   "config": {
+    "CONFIG_XEN_SCSI_BACKEND": "m"
+   },
+   "module": "xen-scsiback.ko",
+   "runs_in": "nowhere in a default install: the module only loads for a backend/vscsi xenstore node, which the Qubes toolstack never creates",
+   "untrusted_peer": "none unless an administrator configures PV SCSI by hand",
+   "reachable_in_default_qubes": false,
+   "entry_points": [
+    {
+     "function": "scsiback_irq_fn",
+     "file": "drivers/xen/xen-scsiback.c",
+     "kind": "irq_thread",
+     "peer_controlled_input": "event channel notifications",
+     "invariants": [
+      "late EOI; keeps event channel masked on ring error"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "scsiback_do_cmd_fn",
+     "file": "drivers/xen/xen-scsiback.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "req_prod and request slots",
+     "invariants": [
+      "req_prod checked with RING_REQUEST_PROD_OVERFLOW; requests copied with RING_COPY_REQUEST"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "prepare_pending_reqs",
+     "file": "drivers/xen/xen-scsiback.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "sc_data_direction, cmd_len, channel, id, lun, cmnd",
+     "invariants": [
+      "validates DMA direction and cmd_len <= VSCSIIF_MAX_COMMAND_SIZE; translates (chn, tgt, lun) against exported v2p_entry_lists"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "scsiback_gnttab_data_map",
+     "file": "drivers/xen/xen-scsiback.c",
+     "kind": "grant_map",
+     "peer_controlled_input": "nr_segments, direct or VSCSIIF_SG_GRANT indirect segment descriptors",
+     "invariants": [
+      "direct nr_segments <= VSCSIIF_SG_TABLESIZE; indirect nr_segments <= SG_ALL; checks offset + length <= PAGE_SIZE",
+      "indirect SGL path reads seg->length twice from the mapped guest page (unreachable in default Qubes)"
+     ],
+     "status": "known-open",
+     "proof": [
+      "code-read",
+      "tracker:verified/linux-kernel/11331g"
+     ]
+    },
+    {
+     "function": "scsiback_device_action",
+     "file": "drivers/xen/xen-scsiback.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "VSCSIIF_ACT_SCSI_ABORT / VSCSIIF_ACT_SCSI_RESET",
+     "invariants": [
+      "submits TMR to target core and waits for completion before freeing command"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "scsiback_map",
+     "file": "drivers/xen/xen-scsiback.c",
+     "kind": "xenstore_read",
+     "peer_controlled_input": "ring-ref, event-channel",
+     "invariants": [
+      "refuses double-init if info->irq != 0; unmaps ring on IRQ setup failure"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "scsiback_disconnect",
+     "file": "drivers/xen/xen-scsiback.c",
+     "kind": "teardown",
+     "peer_controlled_input": "in-flight requests",
+     "invariants": [
+      "waits for nr_unreplied_reqs == 0 before unbinding IRQ and unmapping ring"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "scsiback_frontend_changed",
+     "file": "drivers/xen/xen-scsiback.c",
+     "kind": "xenstore_state",
+     "peer_controlled_input": "frontend state node",
+     "invariants": [
+      "not reachable by default"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    }
+   ],
+   "known_open": [
+    "Not reachable in default Qubes OS (no backend/vscsi xenstore nodes are ever created). Indirect SGL double-fetch hardening is in tracker patch 11331g."
+   ]
+  },
+  {
+   "id": "xen-events",
+   "config": {
+    "CONFIG_XEN": "y"
+   },
+   "module": "built in",
+   "runs_in": "every domain",
+   "untrusted_peer": "any domain that shares an event channel",
+   "reachable_in_default_qubes": true,
+   "entry_points": [
+    {
+     "function": "xen_evtchn_do_upcall",
+     "file": "drivers/xen/events/events_base.c",
+     "kind": "upcall",
+     "peer_controlled_input": "pending event bits",
+     "invariants": [
+      "runs under rcu_read_lock(); irq_info is freed only after a grace period"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "handle_irq_for_port",
+     "file": "drivers/xen/events/events_base.c",
+     "kind": "upcall",
+     "peer_controlled_input": "event storms",
+     "invariants": [
+      "a second event while one is active is dropped; EOI is deferred after event_loop_timeout",
+      "the per-device event counter is on a device that is still allocated (XSA-544 part 1)"
+     ],
+     "status": "ok",
+     "proof": [
+      "test:xsa544-events",
+      "code-read"
+     ]
+    },
+    {
+     "function": "xen_irq_lateeoi_locked",
+     "file": "drivers/xen/events/events_base.c",
+     "kind": "eoi",
+     "peer_controlled_input": "spurious events",
+     "invariants": [
+      "the spurious-event counters live in the xenbus device, which is pinned by the IRQ (XSA-544 part 1)"
+     ],
+     "status": "ok",
+     "proof": [
+      "test:xsa544-events"
+     ]
+    },
+    {
+     "function": "xen_irq_info_evtchn_setup",
+     "file": "drivers/xen/events/events_base.c",
+     "kind": "bind",
+     "peer_controlled_input": "none (local)",
+     "invariants": [
+      "one device reference per IRQ, also when the setup fails and the caller unbinds; rebind_evtchn_irq() is only used by console/xenstore IRQs with dev == NULL"
+     ],
+     "status": "ok",
+     "proof": [
+      "test:xsa544-events",
+      "code-read"
+     ]
+    },
+    {
+     "function": "delayed_free_irq",
+     "file": "drivers/xen/events/events_base.c",
+     "kind": "rcu_work",
+     "peer_controlled_input": "none (local)",
+     "invariants": [
+      "drops the device reference for IRQT_EVTCHN only; PIRQ data sharing the union is not treated as a pointer"
+     ],
+     "status": "ok",
+     "proof": [
+      "test:xsa544-events"
+     ]
+    }
+   ],
+   "known_open": []
+  },
+  {
+   "id": "xenbus-and-grant-table",
+   "config": {
+    "CONFIG_XEN": "y",
+    "CONFIG_XEN_BACKEND": "y",
+    "CONFIG_XEN_XENBUS_FRONTEND": "y"
+   },
+   "module": "built in",
+   "runs_in": "every domain",
+   "untrusted_peer": "the other end of a device (state node and device directory); grant status codes come from Xen",
+   "reachable_in_default_qubes": true,
+   "entry_points": [
+    {
+     "function": "xenbus_otherend_changed",
+     "file": "drivers/xen/xenbus/xenbus_probe.c",
+     "kind": "xenstore_watch",
+     "peer_controlled_input": "the other end's state node",
+     "invariants": [
+      "events for a path outside the current otherend directory are ignored; the driver callback runs in the xenwatch thread"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xenbus_dev_changed",
+     "file": "drivers/xen/xenbus/xenbus_probe.c",
+     "kind": "xenstore_watch",
+     "peer_controlled_input": "the domain's own device directory (written by dom0 or by the domain itself)",
+     "invariants": [
+      "Qubes patches: a frontend whose state was reset to Initialising, or whose backend-id changed, is unregistered and probed again; a backend qube cannot write these nodes"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "__xenbus_switch_state",
+     "file": "drivers/xen/xenbus/xenbus_client.c",
+     "kind": "xenstore_write",
+     "peer_controlled_input": "own state node",
+     "invariants": [
+      "Qubes patch: no state write for a device marked vanished"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xenbus_map_ring_valloc",
+     "file": "drivers/xen/xenbus/xenbus_client.c",
+     "kind": "grant_map",
+     "peer_controlled_input": "grant references from the other end",
+     "invariants": [
+      "at most XENBUS_MAX_RING_GRANTS; failed maps are unmapped"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "gnttab_map_refs",
+     "file": "drivers/xen/grant-table.c",
+     "kind": "grant_map",
+     "peer_controlled_input": "grant references",
+     "invariants": [
+      "GNTST_eagain is retried; other failures are left to the caller"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "gnttab_unmap_refs_sync",
+     "file": "drivers/xen/grant-table.c",
+     "kind": "grant_unmap",
+     "peer_controlled_input": "page reference counts held by I/O",
+     "invariants": [
+      "6.18.66: the retry work of an on-stack request is initialised and destroyed as an on-stack object"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    }
+   ],
+   "known_open": []
+  },
+  {
+   "id": "xen-blkfront",
+   "config": {
+    "CONFIG_XEN_BLKDEV_FRONTEND": "m"
+   },
+   "module": "xen-blkfront.ko",
+   "runs_in": "every qube",
+   "untrusted_peer": "the backend. It is dom0 (trusted) for system disks and the exporting qube for qvm-block devices (for example sys-usb)",
+   "reachable_in_default_qubes": true,
+   "entry_points": [
+    {
+     "function": "blkif_interrupt",
+     "file": "drivers/block/xen-blkfront.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "rsp_prod and response slots",
+     "invariants": [
+      "rsp_prod read once with READ_ONCE and checked with RING_RESPONSE_PROD_OVERFLOW",
+      "each response copied with RING_COPY_RESPONSE; id < BLK_RING_SIZE, shadow state REQ_WAITING and matching operation, else the device is marked broken"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "blkif_completion",
+     "file": "drivers/block/xen-blkfront.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "response status and grant unmap state for a known request",
+     "invariants": [
+      "called only after blkif_interrupt() validated the id and state; bounce-copies READ data using frontend sg offsets/lengths only",
+      "when !feature_persistent, partial grant unmap failure returns -1 after returning earlier grants to rinfo->grants while shadow[id].request stays non-NULL"
+     ],
+     "status": "known-open",
+     "proof": [
+      "code-read",
+      "tracker:verified/linux-kernel/11329b"
+     ]
+    },
+    {
+     "function": "blkif_free_ring",
+     "file": "drivers/block/xen-blkfront.c",
+     "kind": "teardown",
+     "peer_controlled_input": "grants still mapped by backend or left on shadow[] after error",
+     "invariants": [
+      "unbinds IRQ first; pins pages still mapped by backend via gnttab_end_foreign_access()",
+      "walks both rinfo->grants and active shadow[i].grants_used; needs ring_ref initialized to INVALID_GRANT_REF on partial setup failure"
+     ],
+     "status": "known-open",
+     "proof": [
+      "code-read",
+      "tracker:verified/linux-kernel/11329b",
+      "tracker:post-saturation/p2-linux-618/0011"
+     ]
+    },
+    {
+     "function": "talk_to_blkback",
+     "file": "drivers/block/xen-blkfront.c",
+     "kind": "xenstore_read",
+     "peer_controlled_input": "max-ring-page-order, multi-queue-max-queues",
+     "invariants": [
+      "enables bounce buffering whenever frontend trusted=0 (qvm-block); clamps ring_page_order <= xen_blkif_max_ring_order"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "negotiate_mq",
+     "file": "drivers/block/xen-blkfront.c",
+     "kind": "xenstore_read",
+     "peer_controlled_input": "multi-queue-max-queues",
+     "invariants": [
+      "clamps nr_rings to 1..xen_blkif_max_queues"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "blkfront_setup_indirect",
+     "file": "drivers/block/xen-blkfront.c",
+     "kind": "ring_setup",
+     "peer_controlled_input": "indirect descriptor and bounce grant pool sizing",
+     "invariants": [
+      "allocates zeroed bounce pages and indirect pages bounded by xen_blkif_max_segments (32)"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "blkfront_setup_discard",
+     "file": "drivers/block/xen-blkfront.c",
+     "kind": "xenstore_read",
+     "peer_controlled_input": "discard-granularity, discard-alignment, discard-secure",
+     "invariants": [
+      "queue limits validated by blk_validate_limits() in blk_mq_alloc_disk()"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "blkback_changed",
+     "file": "drivers/block/xen-blkfront.c",
+     "kind": "xenstore_state",
+     "peer_controlled_input": "backend state node",
+     "invariants": [
+      "Connected calls blkfront_connect(); Closing/Closed calls blkfront_closing(); closed-device state transitions covered by p2 0009..0010"
+     ],
+     "status": "known-open",
+     "proof": [
+      "code-read",
+      "tracker:post-saturation/p2-linux-618/0009",
+      "tracker:post-saturation/p2-linux-618/0010"
+     ]
+    },
+    {
+     "function": "blkfront_connect",
+     "file": "drivers/block/xen-blkfront.c",
+     "kind": "xenstore_read",
+     "peer_controlled_input": "sectors, sector-size, physical-sector-size, info, removable (Qubes patch)",
+     "invariants": [
+      "logical/physical sector sizes validated by blk_mq_alloc_disk(); the Qubes removable flag only sets VDISK_REMOVABLE"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "blkfront_gather_backend_features",
+     "file": "drivers/block/xen-blkfront.c",
+     "kind": "xenstore_read",
+     "peer_controlled_input": "feature-* nodes",
+     "invariants": [
+      "indirect segments capped by xen_blkif_max_segments; persistent grants force bounce=true"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "blkfront_closing",
+     "file": "drivers/block/xen-blkfront.c",
+     "kind": "teardown",
+     "peer_controlled_input": "backend Closing/Closed transition",
+     "invariants": [
+      "marks disk dead, cancels and flushes gnttab callback work, switches frontend to Closed"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "blkfront_resume",
+     "file": "drivers/block/xen-blkfront.c",
+     "kind": "reconnect",
+     "peer_controlled_input": "suspend/resume ring teardown and requeue",
+     "invariants": [
+      "extracts bios/requests from shadows, frees old rings, and renegotiates with talk_to_blkback()"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "blkif_recover",
+     "file": "drivers/block/xen-blkfront.c",
+     "kind": "reconnect",
+     "peer_controlled_input": "post-resume feature and queue-limit update",
+     "invariants": [
+      "updates queue limits and indirect pools before setting BLKIF_STATE_CONNECTED"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    }
+   ],
+   "known_open": [
+    "Ring cleanup on partial unmap / partial ring setup and closed-device state transitions: tracker patches 11329b and post-saturation 0009..0011 (source-level evidence only)."
+   ]
+  },
+  {
+   "id": "xen-netfront",
+   "config": {
+    "CONFIG_XEN_NETDEV_FRONTEND": "m"
+   },
+   "module": "xen-netfront.ko",
+   "runs_in": "every qube with a network",
+   "untrusted_peer": "the network backend qube (sys-net, sys-firewall, a VPN or Tor proxy)",
+   "reachable_in_default_qubes": true,
+   "entry_points": [
+    {
+     "function": "xennet_handle_rx",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "irq",
+     "peer_controlled_input": "RX event channel notifications and rsp_prod monotonicity",
+     "invariants": [
+      "checks XEN_RING_NR_UNCONSUMED_RESPONSES; marks info->broken = true if rsp_prod moves backwards"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xennet_tx_buf_gc",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "TX rsp_prod and response slots",
+     "invariants": [
+      "rsp_prod checked with RING_RESPONSE_PROD_OVERFLOW; responses copied with RING_COPY_RESPONSE; id < ring size and tx_link[id] == TX_PENDING, else the device is marked broken",
+      "refuses completion and marks broken if backend kept the TX grant mapped"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xennet_poll",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "RX rsp_prod and response slots",
+     "invariants": [
+      "rsp_prod checked with RING_RESPONSE_PROD_OVERFLOW; first response copied with RING_COPY_RESPONSE"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xennet_get_responses",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "RX response chains (offset, status, flags, id)",
+     "invariants": [
+      "status >= 0 and offset + status <= XEN_PAGE_SIZE; a chain cannot run past rsp_prod; continuation slots are copied with RING_COPY_RESPONSE",
+      "marks info->broken = true if backend kept an RX grant mapped"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xennet_fill_frags",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "RX continuation response slots (offset, status)",
+     "invariants": [
+      "re-reads continuation slots from the shared RX ring with RING_COPY_RESPONSE after xennet_get_responses() already validated them"
+     ],
+     "status": "known-open",
+     "proof": [
+      "code-read",
+      "tracker:verified/linux-kernel/11329a"
+     ]
+    },
+    {
+     "function": "xennet_get_extras",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "extra info slots",
+     "invariants": [
+      "type range checked; slot count bounded by rsp_prod"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xennet_set_skb_gso",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "ring_consumer",
+     "peer_controlled_input": "XEN_NETIF_EXTRA_TYPE_GSO size and type",
+     "invariants": [
+      "requires non-zero gso.size and TCPV4/TCPV6 type; sets SKB_GSO_DODGY for stack header validation"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "handle_incoming_queue",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "datapath",
+     "peer_controlled_input": "assembled RX skbs and first-slot pull_to length",
+     "invariants": [
+      "enforces pskb_may_pull(skb, max(pull_to, ETH_HLEN)) and skb_checksum_setup() before napi_gro_receive()"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xennet_run_xdp",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "datapath",
+     "peer_controlled_input": "single-slot RX page when an XDP BPF program is attached (non-default in Qubes)",
+     "invariants": [
+      "unreachable in default Qubes VMs (xdp_prog == NULL); xdp_update_frame_from_buff() rejects frames without skb_shared_info tailroom on XDP_TX/REDIRECT"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xennet_fix_features",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "xenstore_read",
+     "peer_controlled_input": "feature-sg, feature-ipv6-csum-offload, feature-gso-tcpv4, feature-gso-tcpv6",
+     "invariants": [
+      "only clears unsupported offload bits; reduces MTU to ETH_DATA_LEN if SG is disabled"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "xennet_connect",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "xenstore_read",
+     "peer_controlled_input": "feature-rx-copy, feature-xdp-headroom",
+     "invariants": [
+      "refuses connection unless backend advertises feature-rx-copy; bounces TX skbs to zeroed pages when trusted=0"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "netback_changed",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "xenstore_state",
+     "peer_controlled_input": "backend state node",
+     "invariants": [
+      "connects on InitWait only while the local state is Initialising; Closing calls xenbus_frontend_closed()"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "talk_to_netback",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "xenstore_read",
+     "peer_controlled_input": "multi-queue-max-queues, feature-split-event-channels",
+     "invariants": [
+      "queues <= min(backend max, xennet_max_queues); max_queues == 0 fails cleanly in xennet_create_queues()",
+      "new queue ring_ref fields are zero before setup_netfront()"
+     ],
+     "status": "known-open",
+     "proof": [
+      "code-read",
+      "tracker:post-saturation/p2-linux-618/0012"
+     ]
+    },
+    {
+     "function": "xennet_disconnect_backend",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "teardown",
+     "peer_controlled_input": "grants still mapped by backend on disconnect",
+     "invariants": [
+      "stops timers, unbinds IRQs, napi_synchronize(), pins TX/RX pages via get_page() before gnttab_end_foreign_access()"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "netfront_resume",
+     "file": "drivers/net/xen-netfront.c",
+     "kind": "reconnect",
+     "peer_controlled_input": "suspend/resume queue teardown",
+     "invariants": [
+      "detaches netdev, disconnects backend grants/IRQs, and destroys queues under rtnl_lock"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    }
+   ],
+   "known_open": [
+    "RX continuation slot read twice in xennet_fill_frags() and uninitialised ring_ref on partial queue setup failure: tracker patches 11329a and post-saturation 0012 (source-level evidence only)."
+   ]
+  },
+  {
+   "id": "usbip-vhci-hcd",
+   "config": {
+    "CONFIG_USBIP_CORE": "m",
+    "CONFIG_USBIP_VHCI_HCD": "m"
+   },
+   "module": "usbip-core.ko, vhci-hcd.ko",
+   "runs_in": "a qube that has a USB device attached with qvm-usb",
+   "untrusted_peer": "the USB qube (sys-usb), which is the USB/IP server at the other end of the qrexec stream",
+   "reachable_in_default_qubes": true,
+   "entry_points": [
+    {
+     "function": "vhci_rx_pdu",
+     "file": "drivers/usb/usbip/vhci_rx.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "USB/IP header",
+     "invariants": [
+      "only RET_SUBMIT and RET_UNLINK are accepted"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "vhci_recv_ret_submit",
+     "file": "drivers/usb/usbip/vhci_rx.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "seqnum, status, actual_length, number_of_packets",
+     "invariants": [
+      "seqnum must match a pending URB; sets urb->status = -EPROTO if xbuff or iso receive returns < 0"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "usbip_pack_ret_submit",
+     "file": "drivers/usb/usbip/usbip_common.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "number_of_packets",
+     "invariants": [
+      "a reply cannot claim more ISO packets than the URB was submitted with (step 2 of the usbip-iso test reaches this check and passes at the tip)"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "usbip_recv_xbuff",
+     "file": "drivers/usb/usbip/usbip_common.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "actual_length",
+     "invariants": [
+      "actual_length <= transfer_buffer_length"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "usbip_recv_iso",
+     "file": "drivers/usb/usbip/usbip_common.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "ISO packet descriptors (offset, length, actual_length, status)",
+     "invariants": [
+      "per-packet actual_length must fit the buffer and the sum must not wrap",
+      "mainline 1897852293fa..74a2287209a8 still let usbip_pack_iso(..., 0) overwrite urb->iso_frame_desc[i].offset/length with OOB values that reach class driver completion handlers when actual_length == transfer_buffer_length, on packet 0, or when usbip_pad_iso() returns void without setting urb->status; tracker patch 11329c refuses any offset/length mismatch"
+     ],
+     "status": "open-mainline-fix-missing",
+     "proof": [
+      "test:usbip-iso",
+      "test:usbip-vhci-iso-persist",
+      "tracker:verified/linux-kernel/11329c"
+     ]
+    },
+    {
+     "function": "usbip_pad_iso",
+     "file": "drivers/usb/usbip/usbip_common.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "ISO packet offsets and lengths",
+     "invariants": [
+      "source and destination of every memmove must lie inside the transfer buffer",
+      "must also fail the URB (or reject in usbip_recv_iso as 11329c does) so status-0 URBs never carry OOB iso_frame_desc[i].offset to uvcvideo/snd-usb-audio"
+     ],
+     "status": "open-mainline-fix-missing",
+     "proof": [
+      "test:usbip-iso",
+      "test:usbip-vhci-iso-persist",
+      "tracker:verified/linux-kernel/11329c"
+     ]
+    },
+    {
+     "function": "vhci_recv_ret_unlink",
+     "file": "drivers/usb/usbip/vhci_rx.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "seqnum, status",
+     "invariants": [
+      "unlink must be pending"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "vhci_shutdown_connection",
+     "file": "drivers/usb/usbip/vhci_hcd.c",
+     "kind": "teardown",
+     "peer_controlled_input": "peer socket close or protocol error",
+     "invariants": [
+      "shuts down socket, stops rx/tx threads, cleans up pending unlinks, disconnects virtual root-hub port"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    }
+   ],
+   "known_open": [
+    "Mainline commits 1897852293fa, 591c1d972d8f and 74a2287209a8 are not in 6.18.66/6.18.67, and even with those three commits applied, OOB iso_frame_desc[i].offset values from the server survive into status-0 URB giveback in three cases (test:usbip-vhci-iso-persist); tracker patch 11329c closes all of them.",
+    "Root-hub port and URB lifetime races: tracker patches 11329d and post-saturation 0001, 0005 (source-level evidence only)."
+   ]
+  },
+  {
+   "id": "usbip-host",
+   "config": {
+    "CONFIG_USBIP_HOST": "m"
+   },
+   "module": "usbip-host.ko",
+   "runs_in": "the USB qube (sys-usb) while a device is attached to another qube",
+   "untrusted_peer": "the qube that received the device (USB/IP client)",
+   "reachable_in_default_qubes": true,
+   "entry_points": [
+    {
+     "function": "stub_rx_pdu",
+     "file": "drivers/usb/usbip/stub_rx.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "USB/IP header",
+     "invariants": [
+      "devid must match and the device must be in use; only CMD_SUBMIT and CMD_UNLINK"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "stub_recv_cmd_submit",
+     "file": "drivers/usb/usbip/stub_rx.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "ep, direction, transfer_flags, transfer_buffer_length, number_of_packets, setup",
+     "invariants": [
+      "endpoint must exist on the device; ISO packet count 0..1024; transfer flags masked by masking_bogus_flags()"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "get_pipe",
+     "file": "drivers/usb/usbip/stub_rx.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "ep, direction",
+     "invariants": [
+      "0 <= ep <= 15 and the endpoint exists"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "tweak_special_requests",
+     "file": "drivers/usb/usbip/stub_rx.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "CLEAR_FEATURE(HALT), SET_INTERFACE, SET_CONFIGURATION, PORT_RESET control URBs",
+     "invariants": [
+      "operates only on the attached sdev->udev under USB device locks"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "masking_bogus_flags",
+     "file": "drivers/usb/usbip/stub_rx.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "transfer_flags",
+     "invariants": [
+      "strips unsupported URB flags; URB_NO_TRANSFER_DMA_MAP and URB_FREE_BUFFER hardening in tracker p2 0001"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "stub_recv_cmd_unlink",
+     "file": "drivers/usb/usbip/stub_rx.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "seqnum",
+     "invariants": [
+      "the seqnum is looked up in this device's priv_init list only"
+     ],
+     "status": "ok",
+     "proof": [
+      "code-read"
+     ]
+    },
+    {
+     "function": "usbip_recv_iso",
+     "file": "drivers/usb/usbip/usbip_common.c",
+     "kind": "socket_rx",
+     "peer_controlled_input": "ISO packet descriptors (offset, length) of a CMD_SUBMIT",
+     "invariants": [
+      "offset + length of every packet must lie inside the transfer buffer before the URB goes to the host controller driver",
+      "verified in 6.18.66 source: usb_submit_urb() (drivers/usb/core/urb.c:480-488) checks only 0 <= length <= max and NEVER bounds offset; map_urb_for_dma() (drivers/usb/core/hcd.c:1492) maps transfer_buffer_length; xhci_queue_isoc_tx() (drivers/usb/host/xhci-ring.c:4163,4176,4266) queues TRBs directly at transfer_dma + offset"
+     ],
+     "status": "known-open",
+     "proof": [
+      "test:usbip-stub-iso",
+      "code-read",
+      "tracker:verified/linux-kernel/11329c"
+     ]
+    },
+    {
+     "function": "stub_send_ret_submit",
+     "file": "drivers/usb/usbip/stub_tx.c",
+     "kind": "socket_tx",
+     "peer_controlled_input": "completed ISO IN URB iso_frame_desc[i].offset and actual_length",
+     "invariants": [
+      "sends iov_base = urb->transfer_buffer + urb->iso_frame_desc[i].offset for actual_length bytes via kernel_sendmsg() (drivers/usb/usbip/stub_tx.c:277-284,316), reading out of bounds if CMD_SUBMIT offset was not bounded"
+     ],
+     "status": "known-open",
+     "proof": [
+      "test:usbip-stub-iso",
+      "code-read",
+      "tracker:verified/linux-kernel/11329c"
+     ]
+    }
+   ],
+   "known_open": [
+    "ISO offsets from the client are not checked on this side at the tip or with the three mainline usbip commits. Source trace in 6.18.66 confirms usb_submit_urb() does not check iso_frame_desc[i].offset, xhci_queue_isoc_tx() DMAs at transfer_dma + offset, and stub_send_ret_submit() sends from transfer_buffer + offset. Tracker patch 11329c blocks it in usbip_recv_iso(). No live host controller test was run.",
+    "stub_rx lifetime and length checks: tracker patches saturation S3-01-K1 and post-saturation 0001..0004 (source-level evidence only)."
+   ]
+  }
+ ],
+ "enabled_but_no_untrusted_peer_in_qubes": [
+  {
+   "id": "usbip-vudc",
+   "config": {
+    "CONFIG_USBIP_VUDC": "m"
+   },
+   "why": "needs a USB gadget configured in the qube; qubes-usb-proxy does not use it"
+  },
+  {
+   "id": "xen-pcifront",
+   "config": {
+    "CONFIG_XEN_PCIDEV_FRONTEND": "m"
+   },
+   "why": "used by PV qubes with a PCI device; the backend is dom0, which is trusted. (The stubdomain's pcifront is built from the stubdomain kernel, not this one.)"
+  },
+  {
+   "id": "hvc_xen",
+   "config": {
+    "CONFIG_HVC_XEN": "y",
+    "CONFIG_HVC_XEN_FRONTEND": "y"
+   },
+   "why": "the console backend is xenconsoled in dom0, which is trusted"
+  },
+  {
+   "id": "xen-scsifront",
+   "config": {
+    "CONFIG_XEN_SCSI_FRONTEND": "m"
+   },
+   "why": "no vscsi device is ever created by the Qubes toolstack"
+  },
+  {
+   "id": "xen-hcd",
+   "config": {
+    "CONFIG_USB_XEN_HCD": "m"
+   },
+   "why": "no vusb device is created; Qubes uses USB/IP over qrexec"
+  },
+  {
+   "id": "9p-xen",
+   "config": {
+    "CONFIG_NET_9P_XEN": "m"
+   },
+   "why": "no 9pfs device is created"
+  },
+  {
+   "id": "xen-kbdfront",
+   "config": {
+    "CONFIG_INPUT_XEN_KBDDEV_FRONTEND": "m"
+   },
+   "why": "no vkbd device is created for PVH qubes; HVM qubes use the emulated devices of the stubdomain"
+  },
+  {
+   "id": "xen-fbfront",
+   "config": {
+    "CONFIG_XEN_FBDEV_FRONTEND": "y"
+   },
+   "why": "no vfb device is created"
+  },
+  {
+   "id": "snd-xen-front",
+   "config": {
+    "CONFIG_SND_XEN_FRONTEND": "m"
+   },
+   "why": "no vsnd device is created"
+  },
+  {
+   "id": "pvcalls",
+   "config": {
+    "CONFIG_XEN_PVCALLS_FRONTEND": "n",
+    "CONFIG_XEN_PVCALLS_BACKEND": "n"
+   },
+   "why": "not built"
+  },
+  {
+   "id": "xen-virtio",
+   "config": {
+    "CONFIG_XEN_VIRTIO": "n"
+   },
+   "why": "disabled in config-qubes"
+  }
+ ],
+ "local_device_nodes_not_cross_vm": {
+  "note": "udev sets /dev/xen/{evtchn,gntdev,gntalloc,privcmd} to 0660 root:qubes (qubes-linux-utils udev-qubes-misc.rules). Their ioctl/mmap callers are processes of the same VM, while their cross-VM peer surfaces (foreign grant status/revocation, peer grant retention, and remote event storms) were audited 100% line-by-line on 6.18.66-2 in Track 03b.",
+  "nodes": [
+   {
+    "id": "xen-gntdev",
+    "config": {
+     "CONFIG_XEN_GNTDEV": "m",
+     "CONFIG_XEN_GNTDEV_DMABUF": "y"
+    },
+    "node": "/dev/xen/gntdev",
+    "audit_6_18_66": "100% line-by-line read of gntdev.c (1215 lines, including 6.18.66 commit 7620a997e4 dropping priv->lock before copy_to_user and re-looking up map on -EFAULT) and gntdev-dmabuf.c (841 lines, disabled in PV dom0). Partial foreign grant map failures and read-only grants from untrusted peers unmap cleanly without live_grants underflow or UAF."
+   },
+   {
+    "id": "xen-gntalloc",
+    "config": {
+     "CONFIG_XEN_GRANT_DEV_ALLOC": "m"
+    },
+    "node": "/dev/xen/gntalloc",
+    "audit_6_18_66": "100% line-by-line read of gntalloc.c (607 lines). If an untrusted peer keeps a granted vchan page mapped after local close/dealloc, __del_gref() hands the page to gnttab_end_foreign_access() deferred cleanup (preventing page UAF) while decrementing gref_size."
+   },
+   {
+    "id": "xen-evtchn",
+    "config": {
+     "CONFIG_XEN_DEV_EVTCHN": "m"
+    },
+    "node": "/dev/xen/evtchn",
+    "audit_6_18_66": "100% line-by-line read of evtchn.c (732 lines). Uses lateeoi with dev == NULL, keeps each port masked until local evtchn_write(), bounds ring writes under ring_prod_lock against ring_size, and synchronizes unbind via disable_irq() + unbind_from_irqhandler()."
+   },
+   {
+    "id": "xen-privcmd",
+    "config": {
+     "CONFIG_XEN_PRIVCMD": "m"
+    },
+    "node": "/dev/xen/privcmd",
+    "audit_6_18_66": "0660 root:qubes local hypercall/foreign-mmap interface; 6.18.66 diff (irqfd_is_active guard against double queue_work in irqfd_deactivate) reviewed line-by-line."
+   },
+   {
+    "id": "u2mfn",
+    "config": {
+     "out-of-tree": "qubes-linux-utils 97271bab (submodule pinned by stable-6.18)"
+    },
+    "node": "/proc/u2mfn"
+   }
+  ]
+ }
+}

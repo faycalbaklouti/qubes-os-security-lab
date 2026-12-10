@@ -1,0 +1,58 @@
+From 1c6ea40e2e178dee9df7173b96e495b9da88e854 Mon Sep 17 00:00:00 2001
+From: track01 <track01@lab.invalid>
+Date: Thu, 10 Dec 2026 14:23:28 +0000
+Subject: [PATCH 6/6] x86/mm: add missing page offset and 8-byte bound in
+ subpage_mmio_write_emulate()
+
+Qubes release4.3 Patch 0301 (0301-x86-mm-add-API-for-marking-only-part-of-a-MMIO-page-.patch)
+carries an early draft of subpage_mmio_write_emulate() that passes the base
+page mapping addr instead of addr + offset to writeb()/writew()/writel()/writeq().
+Any permitted write to a non-read-only offset on a subpage_ro_ranges MMIO page
+therefore writes to page offset 0 instead of the requested register offset,
+corrupting offset 0 and bypassing ro_elems write-protection when the read-only
+sub-page region covers offset 0.
+
+In addition, mmio_ro_emulated_write() checks natural alignment without bounding
+bytes <= 8, allowing 16/32/64-byte aligned SIMD stores to reach
+ASSERT_UNREACHABLE() in subpage_mmio_write_emulate().
+
+Add offset to addr and bound emulated stores to <= 8 bytes, matching upstream
+Xen 4.20+.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/arch/x86/mm.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/x86/mm.c b/xen/arch/x86/mm.c
+index 5b916f69..1bc6a14b 100644
+--- a/xen/arch/x86/mm.c
++++ b/xen/arch/x86/mm.c
+@@ -5185,6 +5185,8 @@ static void subpage_mmio_write_emulate(
+         return;
+     }
+ 
++    addr += offset;
++
+     switch ( len )
+     {
+     case 1:
+@@ -5248,8 +5250,13 @@ int cf_check mmio_ro_emulated_write(
+         return X86EMUL_UNHANDLEABLE;
+     }
+ 
+-    subpage_mmio_write_emulate(mmio_ro_ctxt->mfn, PAGE_OFFSET(offset),
+-                               p_data, bytes);
++    if ( bytes <= 8 )
++        subpage_mmio_write_emulate(mmio_ro_ctxt->mfn, PAGE_OFFSET(offset),
++                                   p_data, bytes);
++    else if ( subpage_mmio_find_page(mmio_ro_ctxt->mfn) )
++        gprintk(XENLOG_WARNING,
++                "unsupported %u-byte write to R/O MMIO 0x%"PRI_mfn"%03lx\n",
++                bytes, mfn_x(mmio_ro_ctxt->mfn), PAGE_OFFSET(offset));
+ 
+     return X86EMUL_OKAY;
+ }
+-- 
+2.43.0
+

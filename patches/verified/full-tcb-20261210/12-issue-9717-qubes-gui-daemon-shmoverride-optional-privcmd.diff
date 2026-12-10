@@ -1,0 +1,74 @@
+From 40b53bef94b0394912da995ac4cde8141d475a89 Mon Sep 17 00:00:00 2001
+From: Track 14 Research <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 15:44:50 +0000
+Subject: [PATCH] shmoverride: keep grant-ref mode active when privcmd is
+ root-only
+
+GuiVM runs Xorg as non-root and rejects MSG_MFNDUMP, using only
+SHM_ARGS_TYPE_GRANT_REFS via /dev/xen/gntdev. Do not abort shmoverride
+initialization when xc_interface_open() fails with EACCES, and fix the
+inverted null check on cleanup.
+
+Related to QubesOS/qubes-issues#9717
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ shmoverride/shmoverride.c | 23 +++++++++++++++++------
+ 1 file changed, 17 insertions(+), 6 deletions(-)
+
+diff --git a/shmoverride/shmoverride.c b/shmoverride/shmoverride.c
+index ce71a29..1ac13aa 100644
+--- a/shmoverride/shmoverride.c
++++ b/shmoverride/shmoverride.c
+@@ -101,6 +101,19 @@ static uint8_t *mmap_mfns(struct shm_args_hdr *shm_args) {
+     for (i = 0; i < shm_args_mfns->count; i++)
+         pfntable[i] = shm_args_mfns->mfns[i];
+ 
++#ifdef XENCTRL_HAS_XC_INTERFACE
++    if (!xc_hnd) {
++        free(pfntable);
++        errno = EPERM;
++        return NULL;
++    }
++#else
++    if (xc_hnd < 0) {
++        free(pfntable);
++        errno = EPERM;
++        return NULL;
++    }
++#endif
+     map = xc_map_foreign_pages(xc_hnd, shm_args->domid, PROT_READ,
+                                 pfntable, shm_args_mfns->count);
+     free(pfntable);
+@@ -508,16 +521,14 @@ static int try_init(void)
+         fprintf(stderr, "/dev/xen/gntdev is not a character special file");
+         goto cleanup;
+     }
++    /* Optional: only legacy dom0 SHM_ARGS_TYPE_MFNS uses xc_hnd; non-root
++     * GuiVM Xorg uses SHM_ARGS_TYPE_GRANT_REFS via /dev/xen/gntdev.
++     */
+ #ifdef XENCTRL_HAS_XC_INTERFACE
+     xc_hnd = xc_interface_open(NULL, NULL, 0);
+-    if (!xc_hnd) {
+ #else
+     xc_hnd = xc_interface_open();
+-    if (xc_hnd < 0) {
+ #endif
+-        perror("shmoverride xc_interface_open");
+-        goto cleanup;  //allow it to run when not under Xen
+-    }
+ 
+     xgt = xengnttab_open(NULL, 0);
+     if (xgt == NULL) {
+@@ -572,7 +583,7 @@ static int try_init(void)
+ cleanup:
+     fprintf(stderr, "shmoverride: running without override\n");
+ #ifdef XENCTRL_HAS_XC_INTERFACE
+-    if (!xc_hnd) {
++    if (xc_hnd) {
+         xc_interface_close(xc_hnd);
+         xc_hnd = NULL;
+     }
+-- 
+2.43.0
+

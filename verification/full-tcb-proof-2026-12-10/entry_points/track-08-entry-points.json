@@ -1,0 +1,114 @@
+{
+  "track": "08",
+  "scope": "NetVM/ProxyVM firewall (nftables), Whonix 18 / Kicksecure Tor gateway isolation, qubes-mirage-firewall unikernel",
+  "source_refs": {
+    "qubes-core-agent-linux": "573c5c057134b6966c2d507e671d7f55dfbd5e1b (upstream main == origin/HEAD, verified with git ls-remote 2026-12-10)",
+    "qubes-core-agent-linux fix/security-hardening": "4f3a093e206a0fd8dd6c07c6a87b105e78c7ceeb (contains PR #704 / #705 commits 9a997001, 317afe2f plus IPv6 l4proto commit 4f3a093e)",
+    "whonix-firewall": "919cbd6973baddadbe5de26a5b292d3c031c22db",
+    "qubes-whonix": "f4176a737239723554c20089e2cd3ddba7174264",
+    "qubes-core-admin-addon-whonix": "cc2b3689c8e0b1f7776dd377043887e4b9302dff",
+    "onion-grater": "347c8f0af8c7481c0ef534007ad7fddfabdb4491",
+    "anon-gw-anonymizer-config (onion-grater default profile)": "local clone d85b013 (not re-checked against upstream)",
+    "qubes-tunnel": "30854921e7d44b871a92f2c17bc90616a7a47956",
+    "qubes-app-linux-tor": "c1a9dc8ba9bf6b7aea889bb5ca9ebe134a71f8e7 (upstream marks it unmaintained)",
+    "qubes-mirage-firewall": "1c582c82f6da3516e430b543b884df1d60598baa (pre); + tracker patch e3-contrib-mirage (post)"
+  },
+  "entry_points": [
+    {
+      "id": "mirage-rules-specialtarget-dns-proto",
+      "component": "qubes-mirage-firewall rules.ml Classifier.matches_proto",
+      "boundary": "client AppVM -> mirage firewall VM -> uplink NetVM (per-qube firewall policy)",
+      "attacker": "software in a client qube whose owner restricted it with qvm-firewall",
+      "config_needed": "qube uses qubes-mirage-firewall (opt-in, third party) AND has a rule combining specialtarget=dns with proto=udp or proto=tcp",
+      "status": "CONFIRMED live on booted unikernel; FIXED by tracker patch (live post-fix 0 leaks)",
+      "evidence": "mirage-booted-xen-pre-and-post.txt"
+    },
+    {
+      "id": "linux-fw-same-rules-reference",
+      "component": "qubesagent/firewall.py NftablesWorker.prepare_rules + qubes-ipv4.nft",
+      "boundary": "client AppVM -> sys-firewall -> sys-net",
+      "status": "NO ISSUE: the Linux sys-firewall enforces the same rule set correctly (0 leaked, DNS 3/3)",
+      "evidence": "verify_track08.py checks A1, A2, A3"
+    },
+    {
+      "id": "linux-fw-antispoof",
+      "component": "qubes-antispoof.nft (ip/ip6 qubes allowed set, prerouting raw), vif-route-qubes element add",
+      "boundary": "client AppVM spoofing source address towards sys-firewall",
+      "status": "NO ISSUE: spoofed IPv4 source dropped",
+      "evidence": "verify_track08.py check A4"
+    },
+    {
+      "id": "linux-fw-inter-client",
+      "component": "qubes-ipv4.nft / qubes-ipv6.nft forward chain 'oifgroup 2 drop'",
+      "boundary": "client AppVM -> other client AppVM behind same firewall",
+      "status": "NO ISSUE: 0 packets delivered",
+      "evidence": "verify_track08.py check A5"
+    },
+    {
+      "id": "linux-fw-uplink-inbound",
+      "component": "qubes-ipv4.nft forward chain (stock sys-firewall layout)",
+      "boundary": "uplink/NetVM -> client AppVM, unsolicited",
+      "status": "NO ISSUE for the stock layout (0 packets). The custom-tunnel case is tracked separately as qubes-issues#11320 / core-agent-linux#705 and was not re-tested here",
+      "evidence": "verify_track08.py check A6"
+    },
+    {
+      "id": "linux-fw-ipv6-extension-header-drop-rule",
+      "component": "qubesagent/firewall.py prepare_rules: 'ip6 nexthdr <proto>' for family 6",
+      "boundary": "client AppVM -> sys-firewall -> sys-net over IPv6",
+      "attacker": "software in a client qube that the owner restricted with an IPv6 protocol-specific drop rule",
+      "config_needed": "IPv6 enabled for the qube's network (qvm-features <netvm> ipv6 1; off by default) AND a drop rule with proto= followed by a broader accept",
+      "status": "CONFIRMED in kernel netns: 5/5 UDP packets with a Destination Options header pass the drop rule at 573c5c0; 0/5 with 4f3a093e (meta l4proto). Not re-tested in the live Qubes VM",
+      "evidence": "verify_track08.py checks B-*"
+    },
+    {
+      "id": "linux-fw-conntrack-tightening",
+      "component": "firewall.py is_blocked / conntrack_drop",
+      "status": "TRACKED ELSEWHERE (qubes-issues#11321, core-agent-linux#704); not re-tested in this track"
+    },
+    {
+      "id": "linux-fw-dnat-dns",
+      "component": "qubes-setup-dnat-to-ns, dnat-dns chain, qubes-whonix qubes-setup-dnat-to-ns.anondist",
+      "status": "REVIEWED by reading; DNS forwarding path exercised in checks A2 and the live Mirage pass. No new issue"
+    },
+    {
+      "id": "whonix-gateway-forward-and-transparent-proxy",
+      "component": "whonix-firewall whonix-gateway-firewall / firewall-common (forward reject, TransPort 9040, DnsPort 5300 redirect, IPv6)",
+      "boundary": "Whonix-Workstation -> Whonix-Gateway -> clearnet",
+      "status": "NO ISSUE: 0 clear packets (UDP, DNS, TCP SYN, ICMP, IPv6 UDP) leave the gateway uplink with the shipped ruleset, for both eth1 and Qubes 'vif*' internal interface; control without ruleset shows 18 packets",
+      "evidence": "verify_track08.py checks C0, C1, C-qubes0, C-qubes1"
+    },
+    {
+      "id": "whonix-workstation-output",
+      "component": "whonix-workstation-firewall output chain ('ip protocol != tcp reject' only matches IPv4)",
+      "status": "NOT A FINDING: IPv6 non-TCP output is allowed by the workstation's own ruleset, but the gateway is the enforcement point and drops it (check C1). Workstation-local only, no leak demonstrated"
+    },
+    {
+      "id": "onion-grater-control-filter",
+      "component": "onion-grater FilteredControlPortProxySession.get_client_request / handle / get_rule",
+      "boundary": "Whonix-Workstation -> Whonix-Gateway Tor control port filter",
+      "status": "REVIEWED by reading, NOT live tested. Lines split on LF, arg_str regex excludes CR/LF, rule patterns anchored with '$' via re.match, non-ASCII input aborts only the caller's own session, multi-line '+' commands are not in any allowed list. Whonix default profile (30_whonix-default.yml) allows only SIGNAL NEWNYM and 6 fixed GETINFO keys. No issue found"
+    },
+    {
+      "id": "qubes-core-admin-addon-whonix",
+      "component": "qubeswhonix/__init__.py (template/feature handling in dom0)",
+      "status": "REVIEWED by reading. No network packet path; no issue in this track"
+    },
+    {
+      "id": "qubes-tunnel",
+      "component": "tunnel-restrict-firewall, qtunnel-connect, qtunnel-setup",
+      "status": "TRACKED ELSEWHERE (expansion lane e3, patch qubes-tunnel.patch, netns tests). Not repeated here"
+    },
+    {
+      "id": "qubes-app-linux-tor",
+      "component": "legacy TorVM",
+      "status": "OUT OF SCOPE: upstream README marks it unmaintained"
+    }
+  ],
+  "not_covered": [
+    "ICMP/ICMPv6 error-payload NAT handling in Linux and Mirage was not packet-tested in this track",
+    "ARP/NDP neighbour proxy abuse was not packet-tested",
+    "conntrack flush on DNS change was not re-tested (see #704)",
+    "Forum VPN guides were covered by expansion lane e5, not repeated",
+    "Kicksecure has no gateway role; kicksecure-network-conf was not packet-tested"
+  ]
+}

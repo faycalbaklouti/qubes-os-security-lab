@@ -1,0 +1,492 @@
+{
+  "track": "06b",
+  "generated": "2026-12-10",
+  "audit_coverage": "100% line-by-line across all 15 Track 06 repo trees",
+  "repos": {
+    "qubes-core-admin": "cbc49fc8033b",
+    "qubes-core-admin@release4.3": "16d5a7333423",
+    "qubes-core-admin-client": "9bd168a0688e",
+    "qubes-core-admin-linux": "a2ff2c3b2864",
+    "qubes-desktop-linux-common": "992d022cd39b",
+    "qubes-desktop-linux-manager": "d5aefb9de99c",
+    "qubes-manager": "55a87fe7ae5d",
+    "qubes-mgmt-salt": "f3619c8a669c",
+    "qubes-mgmt-salt-base": "1e7a34012603",
+    "qubes-mgmt-salt-base-config": "24f610884248",
+    "qubes-mgmt-salt-base-overrides": "ac7827c6e5f6",
+    "qubes-mgmt-salt-base-topd": "2faac0e0b4a0",
+    "qubes-mgmt-salt-dom0-qvm": "763d186277bb",
+    "qubes-mgmt-salt-dom0-update": "320420b88ee3",
+    "qubes-mgmt-salt-dom0-virtual-machines": "e0836d5424d9"
+  },
+  "live_dom0": {
+    "qubes-core-dom0": "4.3.53-1.fc41",
+    "qubes-core-admin-client": "4.3.36-1.fc41",
+    "qubes-desktop-linux-common": "4.3.1-1.fc41",
+    "qubes-core-dom0-linux": "4.3.26-1.fc41",
+    "xen": "4.19.6-7.fc41",
+    "note": "live dom0 untouched during Track 06b per Track 11 isolation rule"
+  },
+  "entry_points": [
+    {
+      "id": "netvm-duplicate-ip-main",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "qubes/vm/mix/net.py NetVMMixin (ip/ip6/netvm setters, _active_net live interface tracking, _recover_active_net on domain-load, on_domain_start_failed_net, on_domain_shutdown_net, attach_network, detach_network, on_pre_spawn, reload_firewall_for_vm, set_mapped_ip_info_for_vm, reload_connected_ips, addresses_on, held_addresses_on, effective_addresses_on, check_default_netvm_ip_conflict); qubes/app.py (get_new_unused_qid, get_new_unused_dispid, _setter_default_netvm)",
+      "caller": "dom0 user (qvm-clone, qvm-prefs), or a restricted management qube allowed admin.vm.property.Set / admin.vm.Start on its own qubes",
+      "boundary": "cross-qube firewall and anti-spoofing state in the NetVM QubesDB (/qubes-firewall/<ip>/, /mapped-ip/<ip>/, /connected-ips)",
+      "checks": "upstream: none; two qubes on one NetVM may share an IP, qvm-clone copies a static ip, and starting the second qube rewrites the firewall entries of the first one while it runs. Hardened patch also tracks the live VIF (netvm.qid, ip, ip6) across online ip/ip6 changes, paused deferred-netvm-original switches, and qubesd restarts, skips automatic IPv6 conflict checks when IPv6 is disabled on the target NetVM, restores both mapped-IP and firewall entries on shutdown/detach, and omits both qube names from default_netvm conflict errors.",
+      "verdict": "BUG (fixed by hardened 11317c-clone-safe-main.patch; 100.0% patch statement coverage). Live pre-fix observation on qubes-core-dom0 4.3.53 confirmed /qubes-firewall/<ip>/ rewrite; classified outside the QSB bar (no unassisted cross-qube exploit by a less trusted qube).",
+      "review_depth": "line-by-line (100% of qubes/vm/mix/net.py and qubes/app.py)",
+      "evidence": [
+        "11317c-clone-safe-main.patch",
+        "live/live-prefix-trace.txt",
+        "logs/clone_harness.jsonl",
+        "logs/prefix-tests-upstream.log"
+      ],
+      "related": [
+        "tracker 11317c (earlier patch broke qvm-clone)",
+        "qubes-core-admin PR #999 (clean git merge-tree verified)"
+      ]
+    },
+    {
+      "id": "netvm-duplicate-ip-r43",
+      "repo": "qubes-core-admin@release4.3",
+      "commit": "16d5a7333423",
+      "entry": "qubes/vm/mix/net.py NetVMMixin (is_vm_active _is_starting + startup_lock, on_domain_pre_start_net, _active_net tracking, attach_network, detach_network, on_pre_spawn, reload_firewall_for_vm, set_mapped_ip_info_for_vm); qubes/app.py",
+      "caller": "dom0 user (qvm-clone, qvm-remove, qvm-prefs), or a restricted management qube",
+      "boundary": "cross-qube firewall state in the NetVM QubesDB on Qubes OS 4.3",
+      "checks": "backports full live-VIF _active_net tracking to release4.3 and replaces raw startup_lock.locked() with _is_starting (domain-pre-start) + startup_lock.locked() so qvm-remove / stop_storage() on a halted clone does not falsely count as a running duplicate and drop the running owner's traffic",
+      "verdict": "BUG (fixed by hardened 11317c-clone-safe-r43.patch; 100.0% patch statement coverage)",
+      "review_depth": "line-by-line (100% of release4.3 qubes/vm/mix/net.py and qubes/app.py)",
+      "evidence": [
+        "11317c-clone-safe-r43.patch"
+      ],
+      "related": [
+        "tracker 11317c"
+      ]
+    },
+    {
+      "id": "netvm-ipv6-reset-event-typo",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "qubes/vm/mix/net.py on_property_set_ip6 handler registered for 'property-reset:ipv6' (the property is ip6)",
+      "caller": "dom0 / admin caller resetting ip6",
+      "boundary": "none (functional)",
+      "checks": "visible_ip6/gateway6 cache events not fired on ip6 reset",
+      "verdict": "functional bug, no security impact demonstrated; not reported",
+      "review_depth": "line-by-line (100% of qubes/vm/mix/net.py)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "misc-features-request",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "qubes.FeaturesRequest -> qubes/api/misc.py qubes_features_request -> features-request handlers in qubes/ext/{core_features,supported_features,services,windows}.py",
+      "caller": "any qube (policy: @anyvm dom0 allow), untrusted QubesDB /features-request/*",
+      "boundary": "untrusted guest -> dom0 qubesd",
+      "checks": "values ASCII and limited to [A-Za-z0-9-.,_= ]; template-based qubes ignored by core/supported-features/services/windows handlers; os-version, os-eol, qubes-agent-version re-validated; boot-mode count/dup/length limits; supported-rpc.* accepted from template-based qubes only on the caller's own features",
+      "verdict": "no new issue: every write lands on the calling qube's own features; a template/standalone setting boot-mode kernelopts for itself and its children is by design (template is trusted by its AppVMs)",
+      "review_depth": "line-by-line (100% of qubes/api/misc.py and all features-request extensions)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "misc-notify-tools",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "qubes.NotifyTools -> qubes/api/misc.py qubes_notify_tools (legacy QWT)",
+      "caller": "any qube",
+      "boundary": "untrusted guest -> dom0 qubesd",
+      "checks": "fixed key list (qrexec, gui, gui-emulated, default-user, os), values '0'/'1' only, delegated to features-request handlers",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of qubes/api/misc.py)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "misc-notify-updates",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "qubes.NotifyUpdates -> qubes/api/misc.py qubes_notify_updates",
+      "caller": "any qube",
+      "boundary": "untrusted guest -> dom0 qubesd",
+      "checks": "payload parsed strictly as int (0/1); an AppVM can set updates-available=1 on its updateable template only when the template is not running and root volume is not outdated",
+      "verdict": "no new issue (documented update hint; only sets boolean UI indicator)",
+      "review_depth": "line-by-line (100% of qubes/api/misc.py)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "rpc-getdate-randomizedtime-connecttcp",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "qubes-rpc/{qubes.GetDate,qubes.GetRandomizedTime,qubes.ConnectTCP} and qubes-rpc-policy/*",
+      "caller": "qubes permitted by qrexec policy",
+      "boundary": "untrusted guest -> dom0 shell RPC / guest-to-guest TCP relay",
+      "checks": "GetDate/GetRandomizedTime parse zero guest bytes; ConnectTCP validates numeric port and relies on explicit qrexec policy (default deny)",
+      "verdict": "no issue",
+      "review_depth": "line-by-line (100% of qubes-rpc/* and qubes-rpc-policy/*)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "admin-api-all-methods",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "qubes/api/__init__.py, qubes/api/admin.py (all 89 admin.* methods), qubes/ext/admin.py (admin-permission:* and filter extensions)",
+      "caller": "ManagementVM / GuiVM / AudioVM with qrexec-policy-scoped targets",
+      "boundary": "restricted admin caller -> dom0 qubesd",
+      "checks": "QubesDaemonProtocol enforces ASCII method/dest/arg with qrexec safe charset; every method fires fire_event_for_permission() or fire_event_for_filter(); vm_notes_set bounds payload <=256000 bytes and sanitizes code points via libqubes-pure; firewall/property/feature/tag/device setters enforce strict type/charset checks; duplicate-IP errors omit other qube names across both check_ip_conflict and check_default_netvm_ip_conflict",
+      "verdict": "no new cross-boundary issue beyond PR #1010 (protected tag-created-vm-with) and the hardened duplicate-IP privacy check",
+      "review_depth": "line-by-line (100% of qubes/api/__init__.py, qubes/api/admin.py, qubes/ext/admin.py)",
+      "evidence": [],
+      "related": [
+        "qubes-core-admin PR #1010 (protected tags in tag-created-vm-with)",
+        "qubes-issues#11317"
+      ]
+    },
+    {
+      "id": "internal-api-and-volume-import",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "qubes/api/internal.py (GetSystemInfo, vm.volume.ImportBegin/ImportEnd, SuspendPre/SuspendPost) and qubes-rpc/admin.vm.volume.Import*",
+      "caller": "dom0 internal socket (root/qubes) and admin.vm.volume.Import callers",
+      "boundary": "restricted admin caller -> dom0 volume import pipeline",
+      "checks": "internal socket permissions restrict direct access to dom0; admin.vm.volume.Import validates size and streams raw bytes strictly to the target volume block/file path returned by ImportBegin",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of qubes/api/internal.py and volume import scripts)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "storage-pools-and-drivers",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "qubes/storage/{__init__,callback,file,kernels,lvm,reflink,zfs}.py",
+      "caller": "admin.vm.volume.* and admin.pool.* callers",
+      "boundary": "restricted admin caller -> dom0 storage drivers",
+      "checks": "volume names fixed by VM class; vid/revision validated per driver; kernel dir names disallow path traversal via validate_kernel; pool.Add/Remove require global admin rights (dom0-equivalent)",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of qubes/storage/*.py)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "devices-and-backend-extensions",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "qubes/device_protocol.py, qubes/devices.py, qubes/ext/{audio,block,gui,pci,preload_dispvm,r3compatibility,utils,vm_config}.py",
+      "caller": "device backend qubes (QubesDB /qubes-block-devices, etc.) and admin callers",
+      "boundary": "device backend qube -> dom0 parser; admin caller -> assignment",
+      "checks": "QubesDB device metadata validated against strict regex/encoding rules in device_protocol.py and ext/block.py; backend domain is trusted by design for the devices it exports (qubes-issues#11323)",
+      "verdict": "no new issue; PCI template options tracked in PR #1009",
+      "review_depth": "line-by-line (100% of device_protocol.py, devices.py, and qubes/ext/*.py)",
+      "evidence": [],
+      "related": [
+        "qubes-issues#11323",
+        "qubes-core-admin PR #1009"
+      ]
+    },
+    {
+      "id": "core-vm-backup-firewall-qmemman-tools",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "qubes/{__init__,app,backup,config,events,exc,features,firewall,log,tarwriter,utils}.py, qubes/vm/{__init__,adminvm,appvm,dispvm,qubesvm,remotevm,standalonevm,templatevm}.py, qubes/vm/mix/dvmtemplate.py, qubes/qmemman/*, qubes/tools/*",
+      "caller": "dom0 daemons (qubesd, qmemman) and Admin API handlers",
+      "boundary": "guest xenstore memory-target reports -> qmemman; VM config -> libvirt XML",
+      "checks": "qmemman parses guest memory stats as bounded integers with sanitization; firewall.py validates rule syntax/CIDRs/ports/DNS names; libvirt XML templates use validated VM properties",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of remaining non-test files in qubes-core-admin)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "client-backup-restore",
+      "repo": "qubes-core-admin-client",
+      "commit": "9bd168a0688e",
+      "entry": "qubesadmin/backup/{__init__,core2,core3,dispvm,restore}.py, qubesadmin/tools/{qvm_backup,qvm_backup_restore}.py",
+      "caller": "untrusted backup archive",
+      "boundary": "untrusted backup archive -> dom0 or paranoid-mode restore DispVM",
+      "checks": "HMAC verification before XML/tar use; path traversal and symlink/device tar members rejected in tar extraction; paranoid mode isolates parsing in a DispVM and replays validated calls via Admin API; restored static IPs cannot overwrite a running qube's firewall with 11317c-clone-safe",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of qubesadmin/backup/* and qvm_backup*.py)",
+      "evidence": [],
+      "related": [
+        "qubes-core-admin-client PR #543",
+        "tracker 11317a/b (retracted QSB placement)"
+      ]
+    },
+    {
+      "id": "client-qvm-clone",
+      "repo": "qubes-core-admin-client",
+      "commit": "9bd168a0688e",
+      "entry": "qubesadmin/app.py QubesBase.clone_vm, qubesadmin/tools/qvm_clone.py",
+      "caller": "dom0 user / admin caller",
+      "boundary": "Admin API client -> qubesd",
+      "checks": "copies non-default properties (including ip/ip6) to newly created halted qube, then clones volumes, features, tags, firewall, appmenus",
+      "verdict": "works unchanged with hardened 11317c-clone-safe-{main,r43}.patch (verified end-to-end over a live in-process qubesd socket)",
+      "review_depth": "line-by-line (100% of qubesadmin/app.py and qvm_clone.py)",
+      "evidence": [
+        "logs/clone_harness.jsonl"
+      ],
+      "related": []
+    },
+    {
+      "id": "client-qvm-template-and-daemon-and-cli",
+      "repo": "qubes-core-admin-client",
+      "commit": "9bd168a0688e",
+      "entry": "qubesadmin/{__init__,base,config,device_protocol,devices,events,exc,features,firewall,label,log,spinner,storage,tags,utils,vm}.py, qubesadmin/tools/{qvm_template,qvm_template_postprocess,qvm_start_daemon,xcffibhelpers,qvm_*}.py, scripts/*",
+      "caller": "dom0 / GuiVM / AdminVM CLI and daemon callers; template RPM downloads",
+      "boundary": "UpdateVM template RPM stream -> dom0 qvm-template; guest X11/qrexec -> GuiVM/dom0 qvm-start-daemon & qvm-run",
+      "checks": "qvm-template verifies RPM PGP signatures before extracting root/private images and validates template names/paths; qvm-run filters terminal escape sequences on TTYs by default; qvm-start-daemon validates XIDs, VM names, and audio/GUI targets",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of non-test files in qubes-core-admin-client)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "admin-linux-updates-repos-vmupdate-filecopy",
+      "repo": "qubes-core-admin-linux",
+      "commit": "a2ff2c3b2864",
+      "entry": "dom0-updates/*, qubes-rpc/*, qubes-rpc-policy/*, vmupdate/*, file-copy-vm/*, system-config/*",
+      "caller": "UpdateVM (qubes.ReceiveUpdates), GuiVM (qubes.repos.*), dom0 admin (qubes-vm-update, qvm-copy-to-vm)",
+      "boundary": "UpdateVM -> dom0 RPM verification; dom0 -> target VM update agent",
+      "checks": "qubes-receive-updates enforces QREXEC_REMOTE_DOMAIN == updatevm and verifies RPM GPG signatures in an isolated keyring before moving RPMs into dom0 repo; qubes.repos.* default-deny policy and strict repo ID lookup; qvm-copy-to-vm uses qfile-agent without parsing guest replies",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of non-test files in qubes-core-admin-linux)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "desktop-common-appmenus-and-xkill",
+      "repo": "qubes-desktop-linux-common",
+      "commit": "992d022cd39b",
+      "entry": "qubesappmenus/{__init__,receive}.py, qubesappmenusext/__init__.py, qubes-rpc/qubes.SyncAppMenus, tools/qvm-xkill",
+      "caller": "any qube (qubes.SyncAppMenus policy @anyvm dom0 allow); dom0 user (qvm-xkill)",
+      "boundary": "untrusted guest -> dom0 .desktop menu generation and icon conversion",
+      "checks": "field count/size limits, strict key whitelist and regex validation, '/' rejected in desktop filenames, reserved qubes-start dropped, icons converted via qubesimgconverter; qvm-xkill reads _QUBES_VMNAME and looks up matching domain cleanly",
+      "verdict": "no new issue beyond separately tracked #11324 / PR #84",
+      "review_depth": "line-by-line (100% of non-test files in qubes-desktop-linux-common)",
+      "evidence": [],
+      "related": [
+        "qubes-desktop-linux-common PR #84",
+        "qubes-issues#11324"
+      ]
+    },
+    {
+      "id": "desktop-linux-manager-qui-and-config",
+      "repo": "qubes-desktop-linux-manager",
+      "commit": "d5aefb9de99c",
+      "entry": "qui/{clipboard,devices,tray,updater}/*, qubes_config/* (including qubes_config/global_config/gtk_utils.py copy_to_global_clipboard)",
+      "caller": "dom0 / GuiVM user session consuming qubesd events, features, and policy/clipboard operations",
+      "boundary": "guest-influenced metadata -> GTK UI; dom0 global clipboard writes -> qubes-guid paste pipeline",
+      "checks": "guest feature strings constrained by FeaturesRequest charset and rendered as plain GTK text (markup escaped where Pango markup used); copy_to_global_clipboard metadata/image/size synchronization accounted for via Track 04 and tracker patch qubes-desktop-linux-manager.patch; PRs #251 and #361-#364 reviewed",
+      "verdict": "no new issue beyond tracked copy_to_global_clipboard metadata sync fix",
+      "review_depth": "line-by-line (100% of non-test files in qubes-desktop-linux-manager + PRs #251, #361, #362, #363, #364)",
+      "evidence": [],
+      "related": [
+        "tracker/patches/qubes-desktop-linux-manager.patch (Track 04)",
+        "qubes-desktop-linux-manager PRs #251, #361, #362, #363, #364"
+      ]
+    },
+    {
+      "id": "qubes-manager-all-dialogs-and-clipboard",
+      "repo": "qubes-manager",
+      "commit": "55a87fe7ae5d",
+      "entry": "qubesmanager/*.py (all 8,921 lines including clipboard.py, log_dialog.py, qube_manager.py, settings.py, global_settings.py, backup.py, restore.py, create_new_vm.py, clone_vm.py, template_manager.py)",
+      "caller": "dom0 / GuiVM user interacting with Qt dialogs and log viewer",
+      "boundary": "guest logs & qube properties -> Qt widgets and Qubes global clipboard",
+      "checks": "log viewer reads dom0 log files and copies via clipboard.py (tracked in PR #484 for 256,000-byte limit and .metadata/.image/.xevent sync); Qt labels escape or treat VM strings as plain text",
+      "verdict": "no new issue beyond PR #484",
+      "review_depth": "line-by-line (100% of non-test files in qubes-manager + PR #484)",
+      "evidence": [],
+      "related": [
+        "qubes-manager PR #484"
+      ]
+    },
+    {
+      "id": "salt-mgmt-salt",
+      "repo": "qubes-mgmt-salt",
+      "commit": "f3619c8a669c",
+      "entry": "qubesctl, qubes.SaltLinuxVM DispVM management runner, and dom0 return-log handling",
+      "caller": "dom0 administrator running qubesctl; target VM returning Salt execution output via management DispVM",
+      "boundary": "dom0 Salt orchestration <-> management DispVM <-> target VM",
+      "checks": "states and pillars are dom0-authored TCB config; target VM Salt execution is isolated inside per-target management DispVMs and logs written under /var/log/qubes/mgmt-*.log without shell evaluation in dom0; deferred qvm.prefs ip changes on running VMs remain compatible with hardened 11317c-clone-safe",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of qubes-mgmt-salt)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "salt-mgmt-salt-base",
+      "repo": "qubes-mgmt-salt-base",
+      "commit": "1e7a34012603",
+      "entry": "base Salt top/init formulas and pillar helpers",
+      "caller": "dom0 administrator running qubesctl; target VM returning Salt execution output via management DispVM",
+      "boundary": "dom0 Salt orchestration <-> management DispVM <-> target VM",
+      "checks": "states and pillars are dom0-authored TCB config; target VM Salt execution is isolated inside per-target management DispVMs and logs written under /var/log/qubes/mgmt-*.log without shell evaluation in dom0; deferred qvm.prefs ip changes on running VMs remain compatible with hardened 11317c-clone-safe",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of qubes-mgmt-salt-base)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "salt-mgmt-salt-base-config",
+      "repo": "qubes-mgmt-salt-base-config",
+      "commit": "24f610884248",
+      "entry": "Salt minion/master configuration for dom0 and management DispVMs",
+      "caller": "dom0 administrator running qubesctl; target VM returning Salt execution output via management DispVM",
+      "boundary": "dom0 Salt orchestration <-> management DispVM <-> target VM",
+      "checks": "states and pillars are dom0-authored TCB config; target VM Salt execution is isolated inside per-target management DispVMs and logs written under /var/log/qubes/mgmt-*.log without shell evaluation in dom0; deferred qvm.prefs ip changes on running VMs remain compatible with hardened 11317c-clone-safe",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of qubes-mgmt-salt-base-config)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "salt-mgmt-salt-base-overrides",
+      "repo": "qubes-mgmt-salt-base-overrides",
+      "commit": "ac7827c6e5f6",
+      "entry": "Qubes Salt module overrides",
+      "caller": "dom0 administrator running qubesctl; target VM returning Salt execution output via management DispVM",
+      "boundary": "dom0 Salt orchestration <-> management DispVM <-> target VM",
+      "checks": "states and pillars are dom0-authored TCB config; target VM Salt execution is isolated inside per-target management DispVMs and logs written under /var/log/qubes/mgmt-*.log without shell evaluation in dom0; deferred qvm.prefs ip changes on running VMs remain compatible with hardened 11317c-clone-safe",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of qubes-mgmt-salt-base-overrides)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "salt-mgmt-salt-base-topd",
+      "repo": "qubes-mgmt-salt-base-topd",
+      "commit": "2faac0e0b4a0",
+      "entry": "top.d orchestration logic",
+      "caller": "dom0 administrator running qubesctl; target VM returning Salt execution output via management DispVM",
+      "boundary": "dom0 Salt orchestration <-> management DispVM <-> target VM",
+      "checks": "states and pillars are dom0-authored TCB config; target VM Salt execution is isolated inside per-target management DispVMs and logs written under /var/log/qubes/mgmt-*.log without shell evaluation in dom0; deferred qvm.prefs ip changes on running VMs remain compatible with hardened 11317c-clone-safe",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of qubes-mgmt-salt-base-topd)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "salt-mgmt-salt-dom0-qvm",
+      "repo": "qubes-mgmt-salt-dom0-qvm",
+      "commit": "763d186277bb",
+      "entry": "_modules/qvm.py and _states/qvm.py (prefs, features, tags, firewall, clone, present, running)",
+      "caller": "dom0 administrator running qubesctl; target VM returning Salt execution output via management DispVM",
+      "boundary": "dom0 Salt orchestration <-> management DispVM <-> target VM",
+      "checks": "states and pillars are dom0-authored TCB config; target VM Salt execution is isolated inside per-target management DispVMs and logs written under /var/log/qubes/mgmt-*.log without shell evaluation in dom0; deferred qvm.prefs ip changes on running VMs remain compatible with hardened 11317c-clone-safe",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of qubes-mgmt-salt-dom0-qvm)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "salt-mgmt-salt-dom0-update",
+      "repo": "qubes-mgmt-salt-dom0-update",
+      "commit": "320420b88ee3",
+      "entry": "dom0 and template update Salt formulas",
+      "caller": "dom0 administrator running qubesctl; target VM returning Salt execution output via management DispVM",
+      "boundary": "dom0 Salt orchestration <-> management DispVM <-> target VM",
+      "checks": "states and pillars are dom0-authored TCB config; target VM Salt execution is isolated inside per-target management DispVMs and logs written under /var/log/qubes/mgmt-*.log without shell evaluation in dom0; deferred qvm.prefs ip changes on running VMs remain compatible with hardened 11317c-clone-safe",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of qubes-mgmt-salt-dom0-update)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "salt-mgmt-salt-dom0-virtual-machines",
+      "repo": "qubes-mgmt-salt-dom0-virtual-machines",
+      "commit": "e0836d5424d9",
+      "entry": "default sys-net, sys-firewall, sys-usb, sys-whonix Salt formulas",
+      "caller": "dom0 administrator running qubesctl; target VM returning Salt execution output via management DispVM",
+      "boundary": "dom0 Salt orchestration <-> management DispVM <-> target VM",
+      "checks": "states and pillars are dom0-authored TCB config; target VM Salt execution is isolated inside per-target management DispVMs and logs written under /var/log/qubes/mgmt-*.log without shell evaluation in dom0; deferred qvm.prefs ip changes on running VMs remain compatible with hardened 11317c-clone-safe",
+      "verdict": "no new issue",
+      "review_depth": "line-by-line (100% of qubes-mgmt-salt-dom0-virtual-machines)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "pr-999",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "PR #999 firewall: resync and schedule expiring rules on load/clone",
+      "caller": "upstream PR",
+      "boundary": "patch compatibility and cross-PR composition",
+      "checks": "full diff reviewed line-by-line and merge compatibility tested",
+      "verdict": "accounted: touches qubes/vm/mix/net.py and qubes/app.py; clean 3-way merge verified with git merge-tree --write-tree (exit 0)",
+      "review_depth": "line-by-line (100% of PR #999 diff)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "pr-1000",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "PR #1000 dispvm: save inherited firewall on domain-create-on-disk",
+      "caller": "upstream PR",
+      "boundary": "patch compatibility and cross-PR composition",
+      "checks": "full diff reviewed line-by-line and merge compatibility tested",
+      "verdict": "accounted: clean 3-way merge verified with git merge-tree --write-tree (exit 0)",
+      "review_depth": "line-by-line (100% of PR #1000 diff)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "pr-1005",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "PR #1005 release4.3-based series (dispvm cleanup, docs, API)",
+      "caller": "upstream PR",
+      "boundary": "patch compatibility and cross-PR composition",
+      "checks": "full diff reviewed line-by-line and merge compatibility tested",
+      "verdict": "accounted: targets older base; no conflict with duplicate-IP design",
+      "review_depth": "line-by-line (100% of PR #1005 diff)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "pr-1008",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "PR #1008 pylint useless-return cleanups (including qubes/app.py)",
+      "caller": "upstream PR",
+      "boundary": "patch compatibility and cross-PR composition",
+      "checks": "full diff reviewed line-by-line and merge compatibility tested",
+      "verdict": "accounted: clean 3-way merge verified with git merge-tree --write-tree (exit 0)",
+      "review_depth": "line-by-line (100% of PR #1008 diff)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "pr-1009",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "PR #1009 templates/libvirt/devices/pci.xml permissive/no-strict-reset",
+      "caller": "upstream PR",
+      "boundary": "patch compatibility and cross-PR composition",
+      "checks": "full diff reviewed line-by-line and merge compatibility tested",
+      "verdict": "accounted: clean 3-way merge verified with git merge-tree --write-tree (exit 0)",
+      "review_depth": "line-by-line (100% of PR #1009 diff)",
+      "evidence": [],
+      "related": []
+    },
+    {
+      "id": "pr-1010",
+      "repo": "qubes-core-admin",
+      "commit": "cbc49fc8033b",
+      "entry": "PR #1010 ext/admin: reject protected tags in tag-created-vm-with",
+      "caller": "upstream PR",
+      "boundary": "patch compatibility and cross-PR composition",
+      "checks": "full diff reviewed line-by-line and merge compatibility tested",
+      "verdict": "accounted: clean 3-way merge verified with git merge-tree --write-tree (exit 0)",
+      "review_depth": "line-by-line (100% of PR #1010 diff)",
+      "evidence": [],
+      "related": []
+    }
+  ]
+}

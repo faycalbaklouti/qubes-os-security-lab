@@ -1,0 +1,67 @@
+From 0ad6b2980aeb8e4828a603a7247759a60b4a8eca Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 13:55:15 +0000
+Subject: [PATCH] gui-agent-qemu, txrx-vchan: survive viewer disconnect during
+ updates and handshake
+
+1. In write_data() (gui-common/txrx-vchan.c), when double_buffered is
+   enabled (stubdomain QEMU GUI server), return early if
+   !libvchan_is_open(vchan) instead of calling write_data_exact().
+   Because libxenvchan_buffer_space() still reports available ring space
+   after cli_live becomes 0 while libxenvchan_write() returns -1, a
+   guest display update firing before qubesgui_message_handler()
+   processed the viewer disconnect previously triggered
+   handle_vchan_error() -> exit(0), terminating qemu-system-i386.
+2. In qubesgui_message_handler() (gui-agent-qemu/qubes-gui.c), check
+   !libvchan_is_open(qs->vchan) before !qs->init_done so a viewer
+   disconnecting mid-handshake (init_state 1 or 2) also tears down the
+   closed vchan and re-initializes the port-6000 server.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-agent-qemu/qubes-gui.c | 8 ++++----
+ gui-common/txrx-vchan.c    | 2 ++
+ 2 files changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/gui-agent-qemu/qubes-gui.c b/gui-agent-qemu/qubes-gui.c
+index f808d83..cef799c 100644
+--- a/gui-agent-qemu/qubes-gui.c
++++ b/gui-agent-qemu/qubes-gui.c
+@@ -498,10 +498,6 @@ static void qubesgui_message_handler(void *opaque)
+ 
+ 
+     libvchan_wait(qs->vchan);
+-    if (!qs->init_done) {
+-        qubesgui_init_connection(qs);
+-        return;
+-    }
+     if (!libvchan_is_open(qs->vchan)) {
+         if (qs->old_image) {
+             pixman_image_unref(qs->old_image);
+@@ -521,6 +517,10 @@ static void qubesgui_message_handler(void *opaque)
+                 "qubes_gui: viewer disconnected, waiting for new connection\n");
+         return;
+     }
++    if (!qs->init_done) {
++        qubesgui_init_connection(qs);
++        return;
++    }
+ 
+     // trigger write of queued data, if any present
+     write_data(qs->vchan, NULL, 0);
+diff --git a/gui-common/txrx-vchan.c b/gui-common/txrx-vchan.c
+index 8d53e90..42b7644 100644
+--- a/gui-common/txrx-vchan.c
++++ b/gui-common/txrx-vchan.c
+@@ -62,6 +62,8 @@ int write_data(libvchan_t *vchan, char *buf, int size)
+     if (!double_buffered)
+         return write_data_exact(vchan, buf, size); // this may block
+     double_buffer_append(buf, size);
++    if (!libvchan_is_open(vchan))
++        return size;
+     count = libvchan_buffer_space(vchan);
+     if (count > double_buffer_datacount())
+         count = double_buffer_datacount();
+-- 
+2.43.0
+

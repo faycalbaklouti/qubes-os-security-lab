@@ -3,7 +3,7 @@
  * Companion C Multi-Hop Primitive-Composition Algebra & 8-Hop Closure Verifier.
  *
  * Verifies multi-stage state-machine composition invariants across the modeled
- * 74-advisory Qubes OS 4.3.2 domain & primitive graph under common/pc_guard.h
+ * 75-advisory Qubes OS 4.3.2 domain & primitive graph under common/pc_guard.h
  * and common/elf_cfg_check.py (--assert-zero-indirect-calls):
  *   - 0 dynamic indirect calls and 0 dynamic indirect jumps across all 12
  *     modeled state-machine verifier functions;
@@ -20,7 +20,7 @@
  *     Build Host), and coupled AND-mitigation verified for Windows PV-F2
  *     (xenbus + xenvbd).
  *
- * Scope note: models reachability within the 74-advisory primitive graph only,
+ * Scope note: models reachability within the 75-advisory primitive graph only,
  * not unmodeled Linux/Xen/QEMU source outside the audited catalog.
  * Zero shellcode, zero ROP gadgets, zero offensive payloads.
  */

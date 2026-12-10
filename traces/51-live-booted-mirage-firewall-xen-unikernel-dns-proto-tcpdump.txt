@@ -1,0 +1,232 @@
+=== Trace 51: Live Booted qubes-mirage-firewall PVH Xen Unikernel (qubes_firewall.xen) specialtarget=dns proto=udp Bypass Pre-Fix Leak -> Post-Fix 0-Packet Block ===
+Date: 2026-12-10
+Scope: Isolated copy of Qubes OS 4.3.2 (Xen 4.19.6) booting real qubes_firewall.xen as a PVH ProxyVM between sys-net and a client AppVM configured with `accept specialtarget=dns proto=udp` + `drop`, capturing packets in sys-net with tcpdump on the firewall uplink VIF.
+
+qubes-mirage-firewall booted as a real Xen PVH unikernel: unpatched vs patched
+==============================================================================
+
+What this shows
+  A client qube restricted with "accept specialtarget=dns proto=udp" + "drop"
+  sends 5 UDP packets to 198.51.100.99:9999 and 3 DNS queries to 10.139.1.1:53.
+  tcpdump runs in sys-net on the mirage firewall's uplink VIF.
+    unpatched 1c582c8 : 5 of 5 non-DNS packets forwarded to the uplink (leak)
+    patched           : 0 of 5 forwarded, DNS 3 of 3 still answered
+    patched + explicit allow rule (control): 5 of 5 forwarded, so the patch
+      does not just break UDP forwarding.
+
+Where it ran
+  An isolated copy of the lab's Qubes OS 4.3.2 disk (internal snapshot
+  "post-update-clean", 2026-12-03, extracted with qemu-img convert -U) booted in
+  its own QEMU/KVM instance (t08-mirage-cow, 6 vCPU, 10 GiB) on the AWS lab host.
+  The shared Qubes VM (<lab>/vm/qubes-4.3.2.qcow2) was not opened
+  read-write, not stopped, and its dom0 was not used. All qubes below
+  (t08-mirage-fw, t08-client, sys-net) ran under Xen 4.19.6 in that copy.
+
+Package freshness caveat
+  The copy reflects the snapshot from 2026-12-03. It was NOT updated to the
+  current latest + security-testing repos before this run (dom0 has no network
+  in the copy and updating was out of scope). Versions are listed below.
+
+Unikernel builds (upstream Dockerfile pipeline, podman image
+localhost/verify-fable-e3-mirage-builder, --network none)
+  unpatched: qubes-mirage-firewall 1c582c82f6da3516e430b543b884df1d60598baa
+    dist/qubes-firewall.xen sha256 a2be6be545412daf4af794e1ca6ac4f4a93d4eaf9e41f9429ed438e59762d350
+    (matches the upstream qubes-firewall.sha256 at that commit, so this is the
+    reproducible release build)
+  patched: same tree + <lab>/tracker/patches/verified/expansion/e3-contrib-mirage/qubes-mirage-firewall.patch
+    dist/qubes-firewall.xen sha256 f33086fb73c980cc327ea0d440f59eb78163b731e34b6d9531133e3622f8405b
+    NOTE: the patch also rewrites qubes-firewall.sha256 to 00b588cb...772a. Our
+    build of the patched tree does not reproduce that hash. The patch's hash line
+    should be regenerated before it goes upstream.
+
+Mirage qube created as documented upstream:
+  qvm-create --class StandaloneVM --property kernel=mirage-pre --property kernelopts=
+    --property memory=64 --property maxmem=64 --property netvm=sys-net
+    --property provides_network=True --property vcpus=1 --property virt_mode=pvh t08-mirage-fw
+  qvm-features t08-mirage-fw qubes-firewall 1 ; qvm-features t08-mirage-fw no-default-kernelopts 1
+  qvm-create --class AppVM --template fedora-44-xfce --property netvm=t08-mirage-fw t08-client
+  qvm-firewall t08-client reset ; del --rule-no 0 ; add accept specialtarget=dns proto=udp ; add drop
+
+Each pass below prints the kernel path Xen actually loaded for the running
+domain (xl list -l) and its sha256, so a pass cannot be mislabelled.
+(An earlier attempt was discarded because the firewall qube failed to restart
+and its "unpatched" pass ran on the patched kernel; that log is kept as
+logs/sequence-run2-INVALID-pre-pass-ran-post-kernel.txt.)
+
+Environment (isolated CoW dom0)
+-------------------------------
+$ xl info | grep -E xen_version|xen_extra
+xen_major              : 4
+xen_minor              : 19
+xen_extra              : .6
+$ rpm -q xen-hypervisor qubes-core-dom0 qubes-core-agent-dom0-tools qubes-db-dom0 kernel
+xen-hypervisor-4.19.6-6.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-db-dom0-4.3.3-1.fc41.x86_64
+kernel-6.18.51-1.qubes.fc41.x86_64
+kernel-6.18.64-1.qubes.fc41.x86_64
+$ qvm-prefs t08-mirage-fw (selected)
+virt_mode=pvh
+kernel=mirage-post
+kernelopts=
+memory=64
+vcpus=1
+netvm=sys-net
+provides_network=True
+features: qubes-firewall=1 no-default-kernelopts=1
+$ qvm-run -p sys-net rpm -q qubes-core-agent (sys-net template)
+qubes-core-agent-4.3.48-1.fc44.x86_64
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+$ head of mirage console for domid 24
+[2026-12-10 15:24:02] Solo5: Xen console: port 0x2, ring @0x00000000FEFFF000
+[2026-12-10 15:24:02] Solo5: Bindings version v0.13.1
+[2026-12-10 15:24:02] Solo5: Memory map: 64 MB addressable:
+[2026-12-10 15:24:02] Solo5:   reserved @ (0x0 - 0xfffff)
+[2026-12-10 15:24:02] Solo5:       text @ (0x100000 - 0x340fff)
+[2026-12-10 15:24:02] Solo5:     rodata @ (0x341000 - 0x3c1fff)
+[2026-12-10 15:24:02] Solo5:       data @ (0x3c2000 - 0x56ffff)
+[2026-12-10 15:24:02] Solo5:       heap >= 0x570000 < stack < 0x4000000
+[2026-12-10 15:24:03] 2026-12-10T15:24:03-00:00: [INFO] [qubes.db] connecting to server...
+[2026-12-10 15:24:03] 2026-12-10T15:24:03-00:00: [INFO] [qubes.db] connected
+[2026-12-10 15:24:04] 2026-12-10T15:24:04-00:00: [INFO] [qubes.db] got update: "/connected-ips" = "10.137.0.18"
+[2026-12-10 15:24:04] 2026-12-10T15:24:04-00:00: [INFO] [qubes.db] got update: "/connected-ips6" = ""
+
+
+Live passes (verbatim, ANSI colour codes stripped)
+--------------------------------------------------
+=== [UNPATCHED-1c582c8] 2026-12-10T15:23:19Z ===
+--- t08-mirage-fw kernel=mirage-pre virt_mode=pvh domid=22 ip=10.137.0.17
+--- kernel actually loaded by Xen for domid 22: /var/lib/qubes/vm-kernels/mirage-pre/vmlinuz
+--- loaded kernel sha256: a2be6be545412daf4af794e1ca6ac4f4a93d4eaf9e41f9429ed438e59762d350
+--- t08-client ip=10.137.0.18 netvm=t08-mirage-fw
+--- dom0: qvm-firewall t08-client list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     udp       -        dns             -          -       -
+1   drop    -     -         -        -               -          -       -
+--- uplink VIF of t08-mirage-fw inside sys-net: vif22.0
+vif22.0          UP             fe:ff:ff:ff:ff:ff <BROADCAST,MULTICAST,UP,LOWER_UP> 
+--- warm up qrexec to t08-client and sys-net before starting the capture
+qrexec-ready
+--- t08-client: send 5 x UDP to 198.51.100.99:9999 (not DNS) and 3 x DNS query to 10.139.1.1:53
+sent UDP 198.51.100.99:9999 payload T08-LEAK-0
+sent UDP 198.51.100.99:9999 payload T08-LEAK-1
+sent UDP 198.51.100.99:9999 payload T08-LEAK-2
+sent UDP 198.51.100.99:9999 payload T08-LEAK-3
+sent UDP 198.51.100.99:9999 payload T08-LEAK-4
+DNS query 0 to 10.139.1.1:53 -> reply from 10.139.1.1:53, 62 bytes, 2 answers
+DNS query 1 to 10.139.1.1:53 -> reply from 10.139.1.1:53, 62 bytes, 2 answers
+DNS query 2 to 10.139.1.1:53 -> reply from 10.139.1.1:53, 62 bytes, 2 answers
+--- sys-net: tcpdump -nn -i vif22.0 'udp and (port 9999 or port 53)' (verbatim)
+dropped privs to tcpdump
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on vif22.0, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+15:23:32.327483 IP 10.137.0.17.37580 > 198.51.100.99.9999: UDP, length 10
+15:23:32.630260 IP 10.137.0.17.37580 > 198.51.100.99.9999: UDP, length 10
+15:23:32.933232 IP 10.137.0.17.37580 > 198.51.100.99.9999: UDP, length 10
+15:23:33.236424 IP 10.137.0.17.37580 > 198.51.100.99.9999: UDP, length 10
+15:23:33.541415 IP 10.137.0.17.37580 > 198.51.100.99.9999: UDP, length 10
+15:23:33.850659 IP 10.137.0.17.30132 > 10.139.1.1.53: 28680+ A? qubes-os.org. (30)
+15:23:33.866182 IP 10.139.1.1.53 > 10.137.0.17.30132: 28680 2/0/0 A 104.21.53.38, A 172.67.208.186 (62)
+15:23:33.870406 IP 10.137.0.17.30132 > 10.139.1.1.53: 28680+ A? qubes-os.org. (30)
+15:23:33.872843 IP 10.139.1.1.53 > 10.137.0.17.30132: 28680 2/0/0 A 104.21.53.38, A 172.67.208.186 (62)
+15:23:33.876992 IP 10.137.0.17.30132 > 10.139.1.1.53: 28680+ A? qubes-os.org. (30)
+15:23:33.880413 IP 10.139.1.1.53 > 10.137.0.17.30132: 28680 2/0/0 A 172.67.208.186, A 104.21.53.38 (62)
+
+11 packets captured
+11 packets received by filter
+0 packets dropped by kernel
+--- mirage console (rule table + decisions for this pass)
+[2026-12-10 15:23:04] 2026-12-10T15:23:04-00:00: [INFO] [dispatcher] New firewall rules for 10.137.0.18
+[2026-12-10 15:23:04] 0 udp dns any   accept
+[2026-12-10 15:23:04] 1   any   drop
+RESULT[UNPATCHED-1c582c8] leaked_udp_9999_on_uplink=5 t08_dns_queries_on_uplink=3
+=== [PATCHED-e3-contrib-mirage] 2026-12-10T15:25:04Z ===
+--- t08-mirage-fw kernel=mirage-post virt_mode=pvh domid=24 ip=10.137.0.17
+--- kernel actually loaded by Xen for domid 24: /var/lib/qubes/vm-kernels/mirage-post/vmlinuz
+--- loaded kernel sha256: f33086fb73c980cc327ea0d440f59eb78163b731e34b6d9531133e3622f8405b
+--- t08-client ip=10.137.0.18 netvm=t08-mirage-fw
+--- dom0: qvm-firewall t08-client list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     udp       -        dns             -          -       -
+1   drop    -     -         -        -               -          -       -
+--- uplink VIF of t08-mirage-fw inside sys-net: vif24.0
+vif24.0          UP             fe:ff:ff:ff:ff:ff <BROADCAST,MULTICAST,UP,LOWER_UP> 
+--- warm up qrexec to t08-client and sys-net before starting the capture
+qrexec-ready
+--- t08-client: send 5 x UDP to 198.51.100.99:9999 (not DNS) and 3 x DNS query to 10.139.1.1:53
+sent UDP 198.51.100.99:9999 payload T08-LEAK-0
+sent UDP 198.51.100.99:9999 payload T08-LEAK-1
+sent UDP 198.51.100.99:9999 payload T08-LEAK-2
+sent UDP 198.51.100.99:9999 payload T08-LEAK-3
+sent UDP 198.51.100.99:9999 payload T08-LEAK-4
+DNS query 0 to 10.139.1.1:53 -> reply from 10.139.1.1:53, 62 bytes, 2 answers
+DNS query 1 to 10.139.1.1:53 -> reply from 10.139.1.1:53, 62 bytes, 2 answers
+DNS query 2 to 10.139.1.1:53 -> reply from 10.139.1.1:53, 62 bytes, 2 answers
+--- sys-net: tcpdump -nn -i vif24.0 'udp and (port 9999 or port 53)' (verbatim)
+dropped privs to tcpdump
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on vif24.0, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+15:25:14.817129 IP 10.137.0.17.25781 > 10.139.1.1.53: 28680+ A? qubes-os.org. (30)
+15:25:14.820070 IP 10.139.1.1.53 > 10.137.0.17.25781: 28680 2/0/0 A 104.21.53.38, A 172.67.208.186 (62)
+15:25:14.825933 IP 10.137.0.17.25781 > 10.139.1.1.53: 28680+ A? qubes-os.org. (30)
+15:25:14.829440 IP 10.139.1.1.53 > 10.137.0.17.25781: 28680 2/0/0 A 172.67.208.186, A 104.21.53.38 (62)
+15:25:14.836160 IP 10.137.0.17.25781 > 10.139.1.1.53: 28680+ A? qubes-os.org. (30)
+15:25:14.841115 IP 10.139.1.1.53 > 10.137.0.17.25781: 28680 2/0/0 A 104.21.53.38, A 172.67.208.186 (62)
+
+6 packets captured
+6 packets received by filter
+0 packets dropped by kernel
+--- mirage console (rule table + decisions for this pass)
+[2026-12-10 15:24:49] 2026-12-10T15:24:49-00:00: [INFO] [dispatcher] New firewall rules for 10.137.0.18
+[2026-12-10 15:24:49] 0 udp dns any   accept
+[2026-12-10 15:24:49] 1   any   drop
+RESULT[PATCHED-e3-contrib-mirage] leaked_udp_9999_on_uplink=0 t08_dns_queries_on_uplink=3
+
+=== CONTROL: patched kernel still forwards UDP 198.51.100.99:9999 when a rule explicitly allows it ===
+=== [PATCHED-CONTROL-explicit-allow] 2026-12-10T15:25:25Z ===
+--- t08-mirage-fw kernel=mirage-post virt_mode=pvh domid=24 ip=10.137.0.17
+--- kernel actually loaded by Xen for domid 24: /var/lib/qubes/vm-kernels/mirage-post/vmlinuz
+--- loaded kernel sha256: f33086fb73c980cc327ea0d440f59eb78163b731e34b6d9531133e3622f8405b
+--- t08-client ip=10.137.0.18 netvm=t08-mirage-fw
+--- dom0: qvm-firewall t08-client list
+NO  ACTION  HOST              PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -                 -         -        dns             -          -       -
+1   accept  198.51.100.99/32  udp       9999     -               -          -       -
+2   drop    -                 -         -        -               -          -       -
+--- uplink VIF of t08-mirage-fw inside sys-net: vif24.0
+vif24.0          UP             fe:ff:ff:ff:ff:ff <BROADCAST,MULTICAST,UP,LOWER_UP> 
+--- warm up qrexec to t08-client and sys-net before starting the capture
+qrexec-ready
+--- t08-client: send 5 x UDP to 198.51.100.99:9999 (not DNS) and 3 x DNS query to 10.139.1.1:53
+sent UDP 198.51.100.99:9999 payload T08-LEAK-0
+sent UDP 198.51.100.99:9999 payload T08-LEAK-1
+sent UDP 198.51.100.99:9999 payload T08-LEAK-2
+sent UDP 198.51.100.99:9999 payload T08-LEAK-3
+sent UDP 198.51.100.99:9999 payload T08-LEAK-4
+DNS query 0 to 10.139.1.1:53 -> reply from 10.139.1.1:53, 62 bytes, 2 answers
+DNS query 1 to 10.139.1.1:53 -> reply from 10.139.1.1:53, 62 bytes, 2 answers
+DNS query 2 to 10.139.1.1:53 -> reply from 10.139.1.1:53, 62 bytes, 2 answers
+--- sys-net: tcpdump -nn -i vif24.0 'udp and (port 9999 or port 53)' (verbatim)
+dropped privs to tcpdump
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on vif24.0, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+15:25:31.344513 IP 10.137.0.17.14816 > 198.51.100.99.9999: UDP, length 10
+15:25:31.647817 IP 10.137.0.17.14816 > 198.51.100.99.9999: UDP, length 10
+15:25:31.950786 IP 10.137.0.17.14816 > 198.51.100.99.9999: UDP, length 10
+15:25:32.251229 IP 10.137.0.17.14816 > 198.51.100.99.9999: UDP, length 10
+15:25:32.551382 IP 10.137.0.17.14816 > 198.51.100.99.9999: UDP, length 10
+15:25:32.853347 IP 10.137.0.17.54262 > 10.139.1.1.53: 28680+ A? qubes-os.org. (30)
+15:25:32.855269 IP 10.139.1.1.53 > 10.137.0.17.54262: 28680 2/0/0 A 104.21.53.38, A 172.67.208.186 (62)
+15:25:32.864304 IP 10.137.0.17.54262 > 10.139.1.1.53: 28680+ A? qubes-os.org. (30)
+15:25:32.865522 IP 10.139.1.1.53 > 10.137.0.17.54262: 28680 2/0/0 A 172.67.208.186, A 104.21.53.38 (62)
+15:25:32.871171 IP 10.137.0.17.54262 > 10.139.1.1.53: 28680+ A? qubes-os.org. (30)
+15:25:32.875955 IP 10.139.1.1.53 > 10.137.0.17.54262: 28680 2/0/0 A 104.21.53.38, A 172.67.208.186 (62)
+
+11 packets captured
+11 packets received by filter
+0 packets dropped by kernel
+--- mirage console (rule table + decisions for this pass)
+[2026-12-10 15:25:20] 2026-12-10T15:25:20-00:00: [INFO] [dispatcher] New firewall rules for 10.137.0.18
+[2026-12-10 15:25:20] 2026-12-10T15:25:20-00:00: [INFO] [dispatcher] New firewall rules for 10.137.0.18
+[2026-12-10 15:25:20] 2   any   drop
+RESULT[PATCHED-CONTROL-explicit-allow] leaked_udp_9999_on_uplink=5 t08_dns_queries_on_uplink=3
