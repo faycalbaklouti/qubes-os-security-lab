@@ -1,0 +1,104 @@
+Base: QEMU master 7223ad1c9ba358d5ead37c5b536061dfe2b3257c
+SPDX-License-Identifier: CC0-1.0 (for the changes in this diff)
+
+diff --git a/hw/xen/xen-mapcache.c b/hw/xen/xen-mapcache.c
+index e30c07c..73e5e20 100644
+--- a/hw/xen/xen-mapcache.c
++++ b/hw/xen/xen-mapcache.c
+@@ -92,6 +92,23 @@ static inline void mapcache_unlock(MapCache *mc)
+     qemu_mutex_unlock(&mc->lock);
+ }
+ 
++/*
++ * Several entries in one bucket chain can share paddr_index and size, for
++ * example when a locked entry lacks a page that a later request needs.
++ * Use the mapped address to find the entry that owns a pointer.
++ */
++static bool xen_map_cache_entry_matches(const MapCacheEntry *entry,
++                                        hwaddr paddr_index, hwaddr size,
++                                        const uint8_t *ptr)
++{
++    uintptr_t base = (uintptr_t)entry->vaddr_base;
++    uintptr_t addr = (uintptr_t)ptr;
++
++    return entry->paddr_index == paddr_index && entry->size == size &&
++           entry->vaddr_base != NULL && addr >= base &&
++           addr - base < entry->size;
++}
++
+ static inline int test_bits(int nr, int size, const unsigned long *addr)
+ {
+     unsigned long res = find_next_zero_bit(addr, size + nr, nr);
+@@ -512,7 +529,8 @@ static ram_addr_t xen_ram_addr_from_mapcache_single(MapCache *mc, void *ptr)
+     }
+ 
+     entry = &mc->entry[paddr_index % mc->nr_buckets];
+-    while (entry && (entry->paddr_index != paddr_index || entry->size != size)) {
++    while (entry &&
++           !xen_map_cache_entry_matches(entry, paddr_index, size, ptr)) {
+         entry = entry->next;
+     }
+     if (!entry) {
+@@ -580,7 +598,8 @@ static void xen_invalidate_map_cache_entry_unlocked(MapCache *mc,
+     }
+ 
+     entry = &mc->entry[paddr_index % mc->nr_buckets];
+-    while (entry && (entry->paddr_index != paddr_index || entry->size != size)) {
++    while (entry &&
++           !xen_map_cache_entry_matches(entry, paddr_index, size, buffer)) {
+         pentry = entry;
+         entry = entry->next;
+     }
+@@ -685,25 +704,36 @@ static void xen_invalidate_map_cache_single(MapCache *mc)
+     }
+ 
+     for (i = 0; i < mc->nr_buckets; i++) {
+-        MapCacheEntry *entry = &mc->entry[i];
++        MapCacheEntry *entry = &mc->entry[i], *pentry = NULL, *next;
+ 
+-        if (entry->vaddr_base == NULL) {
+-            continue;
+-        }
+-        if (entry->lock > 0) {
+-            continue;
+-        }
++        /* Walk the whole chain, not only the bucket head. */
++        for (; entry; entry = next) {
++            next = entry->next;
+ 
+-        if (munmap(entry->vaddr_base, entry->size) != 0) {
+-            perror("unmap fails");
+-            exit(-1);
+-        }
++            if (entry->vaddr_base == NULL || entry->lock > 0) {
++                pentry = entry;
++                continue;
++            }
+ 
+-        entry->paddr_index = 0;
+-        entry->vaddr_base = NULL;
+-        entry->size = 0;
+-        g_free(entry->valid_mapping);
+-        entry->valid_mapping = NULL;
++            if (munmap(entry->vaddr_base, entry->size) != 0) {
++                perror("unmap fails");
++                exit(-1);
++            }
++
++            g_free(entry->valid_mapping);
++            if (pentry) {
++                pentry->next = next;
++                g_free(entry);
++                continue;
++            }
++
++            entry->paddr_index = 0;
++            entry->vaddr_base = NULL;
++            entry->size = 0;
++            entry->valid_mapping = NULL;
++            entry->flags = 0;
++            pentry = entry;
++        }
+     }
+ 
+     mc->last_entry = NULL;

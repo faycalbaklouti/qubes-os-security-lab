@@ -1,0 +1,103 @@
+Base: QEMU master 7223ad1c9ba358d5ead37c5b536061dfe2b3257c
+SPDX-License-Identifier: CC0-1.0 (for the changes in this diff)
+
+diff --git a/hw/i386/xen/xen-hvm.c b/hw/i386/xen/xen-hvm.c
+index f7a154b..e7ed7c7 100644
+--- a/hw/i386/xen/xen-hvm.c
++++ b/hw/i386/xen/xen-hvm.c
+@@ -67,6 +67,7 @@ static QLIST_HEAD(, XenPhysmap) xen_physmap;
+ static const XenPhysmap *log_for_dirtybit;
+ /* Buffer used by xen_sync_dirty_bitmap */
+ static unsigned long *dirty_bitmap;
++static size_t dirty_bitmap_size;
+ static Notifier suspend;
+ static Notifier wakeup;
+ 
+@@ -398,6 +399,7 @@ static int xen_remove_from_physmap(XenIOState *state,
+         log_for_dirtybit = NULL;
+         g_free(dirty_bitmap);
+         dirty_bitmap = NULL;
++        dirty_bitmap_size = 0;
+     }
+     g_free(physmap);
+ 
+@@ -416,6 +418,7 @@ static void xen_sync_dirty_bitmap(XenIOState *state,
+     size_t bitmap_size = DIV_ROUND_UP(npages, width);
+     int rc, i, j;
+     const XenPhysmap *physmap = NULL;
++    hwaddr offset;
+ 
+     physmap = get_physmapping(start_addr, size, page_mask);
+     if (physmap == NULL) {
+@@ -423,14 +426,35 @@ static void xen_sync_dirty_bitmap(XenIOState *state,
+         return;
+     }
+ 
++    /*
++     * The framebuffer can be split into several sections. Only handle a
++     * section that lies entirely inside the physmap entry, and report
++     * dirty pages relative to the start of that entry.
++     */
++    if (start_addr < physmap->start_addr || size > physmap->size ||
++        start_addr - physmap->start_addr > physmap->size - size) {
++        return;
++    }
++    if (npages == 0) {
++        return;
++    }
++    offset = start_addr - physmap->start_addr;
++
+     if (log_for_dirtybit == NULL) {
+         log_for_dirtybit = physmap;
+-        dirty_bitmap = g_new(unsigned long, bitmap_size);
+     } else if (log_for_dirtybit != physmap) {
+         /* Only one range for dirty bitmap can be tracked. */
+         return;
+     }
+ 
++    /* A later section of the same entry can be larger than the first one. */
++    if (bitmap_size > dirty_bitmap_size) {
++        g_free(dirty_bitmap);
++        dirty_bitmap = g_new(unsigned long, bitmap_size);
++        dirty_bitmap_size = bitmap_size;
++    }
++    dirty_bitmap[bitmap_size - 1] = 0;
++
+     rc = xen_track_dirty_vram(xen_domid, start_addr >> target_page_bits,
+                               npages, dirty_bitmap);
+     if (rc < 0) {
+@@ -438,7 +462,7 @@ static void xen_sync_dirty_bitmap(XenIOState *state,
+ #define ENODATA  ENOENT
+ #endif
+         if (errno == ENODATA) {
+-            memory_region_set_dirty(framebuffer, 0, size);
++            memory_region_set_dirty(framebuffer, offset, size);
+             DPRINTF("xen: track_dirty_vram failed (0x" HWADDR_FMT_plx
+                     ", 0x" HWADDR_FMT_plx "): %s\n",
+                     start_addr, start_addr + size, strerror(errno));
+@@ -449,10 +473,15 @@ static void xen_sync_dirty_bitmap(XenIOState *state,
+     for (i = 0; i < bitmap_size; i++) {
+         unsigned long map = dirty_bitmap[i];
+         while (map != 0) {
++            hwaddr page_idx;
+             j = ctzl(map);
+             map &= ~(1ul << j);
+-            memory_region_set_dirty(framebuffer,
+-                                    (i * width + j) * page_size, page_size);
++            page_idx = (hwaddr)i * width + j;
++            if (page_idx < npages) {
++                memory_region_set_dirty(framebuffer,
++                                        offset + page_idx * page_size,
++                                        page_size);
++            }
+         };
+     }
+ }
+@@ -476,6 +505,7 @@ static void xen_log_stop(MemoryListener *listener, MemoryRegionSection *section,
+         log_for_dirtybit = NULL;
+         g_free(dirty_bitmap);
+         dirty_bitmap = NULL;
++        dirty_bitmap_size = 0;
+         /* Disable dirty bit tracking */
+         xen_track_dirty_vram(xen_domid, 0, 0, NULL);
+     }

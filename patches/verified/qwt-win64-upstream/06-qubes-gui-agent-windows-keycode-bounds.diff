@@ -1,0 +1,43 @@
+From b932a1b769dcbbdd4ce8e2d0453e0d8a0b5f7103 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 07:32:05 +0000
+Subject: [PATCH] vchan-handlers: ignore keycodes outside of the keymap tables
+
+The keycode from MSG_KEYPRESS (a 32-bit value from the GUI daemon) was
+used as an index into the 256-entry keycode tables without a bounds
+check. Ignore invalid keycodes.
+
+The GUI daemon is trusted, so this only hardens the agent against
+malformed messages.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-agent/vchan-handlers.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/gui-agent/vchan-handlers.c b/gui-agent/vchan-handlers.c
+index 726df64..8cfbe6c 100644
+--- a/gui-agent/vchan-handlers.c
++++ b/gui-agent/vchan-handlers.c
+@@ -161,9 +161,17 @@ static DWORD HandleKeymapNotify(void)
+ // Translates x11 keycode to physical scancode and uses that to synthesize keyboard input.
+ static DWORD SynthesizeKeycode(IN UINT keycode, IN BOOL release)
+ {
+-    WORD scanCode = g_KeycodeToScancode[keycode];
++    WORD scanCode;
+     INPUT inputEvent;
+ 
++    if (keycode >= ARRAYSIZE(g_KeycodeToScancode))
++    {
++        LogWarning("ignoring invalid keycode 0x%x", keycode);
++        return ERROR_SUCCESS;
++    }
++
++    scanCode = g_KeycodeToScancode[keycode];
++
+     // If the scancode already has 0x80 bit set, do not send key release.
+     if (release && (scanCode & 0x80))
+         return ERROR_SUCCESS;
+-- 
+2.43.0
+

@@ -1,0 +1,77 @@
+Base: QEMU master 7223ad1c9ba358d5ead37c5b536061dfe2b3257c
+SPDX-License-Identifier: CC0-1.0 (for the changes in this diff)
+
+diff --git a/hw/usb/xen-usb.c b/hw/usb/xen-usb.c
+index caf9efb..5383764 100644
+--- a/hw/usb/xen-usb.c
++++ b/hw/usb/xen-usb.c
+@@ -393,7 +393,7 @@ static void usbback_process_unlink_req(struct usbback_req *usbback_req)
+ {
+     struct usbback_info *usbif;
+     struct usbback_req *unlink_req;
+-    unsigned int id, devnum;
++    unsigned int id, devnum, port;
+     int ret;
+ 
+     usbif = usbback_req->usbif;
+@@ -402,12 +402,12 @@ static void usbback_process_unlink_req(struct usbback_req *usbback_req)
+     TR_REQ(&usbif->xendev, "unlink id %d\n", id);
+     devnum = usbif_pipedevice(usbback_req->req.pipe);
+     if (unlikely(devnum == 0)) {
+-        usbback_req->stub = usbif->ports +
+-                            usbif_pipeportnum(usbback_req->req.pipe) - 1;
+-        if (unlikely(!usbback_req->stub)) {
++        port = usbif_pipeportnum(usbback_req->req.pipe);
++        if (unlikely(port == 0 || port > usbif->num_ports)) {
+             ret = -ENODEV;
+             goto fail_response;
+         }
++        usbback_req->stub = usbif->ports + port - 1;
+     } else {
+         if (unlikely(!usbif->addr_table[devnum])) {
+             ret = -ENODEV;
+@@ -438,7 +438,7 @@ fail_response:
+ static int usbback_check_and_submit(struct usbback_req *usbback_req)
+ {
+     struct usbback_info *usbif;
+-    unsigned int devnum;
++    unsigned int devnum, port;
+     struct usbback_stub *stub;
+     struct usbif_ctrlrequest *ctrl;
+     int ret;
+@@ -464,7 +464,12 @@ static int usbback_check_and_submit(struct usbback_req *usbback_req)
+      * then the device is finally ready to use.
+      */
+     if (unlikely(devnum == 0)) {
+-        stub = usbif->ports + usbif_pipeportnum(usbback_req->req.pipe) - 1;
++        port = usbif_pipeportnum(usbback_req->req.pipe);
++        if (unlikely(port == 0 || port > usbif->num_ports)) {
++            ret = -ENODEV;
++            goto do_response;
++        }
++        stub = usbif->ports + port - 1;
+         if (!stub->dev || !stub->attached) {
+             ret = -ENODEV;
+             goto do_response;
+@@ -485,6 +490,10 @@ static int usbback_check_and_submit(struct usbback_req *usbback_req)
+              * add attached device to addr_table.
+              */
+             TR_REQ(&usbif->xendev, "devnum 0 SET_ADDRESS\n");
++            if (wValue >= USB_DEV_ADDR_SIZE) {
++                ret = -EINVAL;
++                break;
++            }
+             usbback_set_address(usbif, stub, 0, wValue);
+             ret = 0;
+             break;
+@@ -512,6 +521,10 @@ static int usbback_check_and_submit(struct usbback_req *usbback_req)
+      * SET_ADDRESS request to addressed device.
+      * change addr or remove from addr_table.
+      */
++    if (wValue >= USB_DEV_ADDR_SIZE) {
++        ret = -EINVAL;
++        goto do_response;
++    }
+     usbback_set_address(usbif, usbback_req->stub, devnum, wValue);
+     ret = 0;
+ 

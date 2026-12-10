@@ -1,0 +1,447 @@
+=== Trace 50: QEMU master (7223ad1c9ba3) Compiled-Object ASan/UBSan Pre-Fix vs Post-Fix Verification (hw/usb/xen-usb.c, hw/i386/xen/xen-hvm.c, hw/xen/xen-mapcache.c) ===
+Date: 2026-12-10
+Scope: QEMU master 7223ad1c9ba358d5ead37c5b536061dfe2b3257c configured with --target-list=x86_64-softmmu --enable-xen --enable-xen-pci-passthrough --enable-libusb --enable-werror --enable-asan --enable-ubsan. Test drivers link directly against the real compiled build objects (hw_usb_xen-usb.c.o, hw_i386_xen_xen-hvm.c.o, hw_xen_xen-mapcache.c.o) and libqemuutil.a with stand-in Xen library helpers. Source-bound compiled-object sanitizer test (8/8 pre-fix FAIL -> 8/8 post-fix PASS); not a live Xen guest execution.
+
+--- [0] Summary ---
+pre   test-xen-usb         port0      exit=1
+pre   test-xen-usb         addr128    exit=1
+pre   test-xen-usb         addr0      exit=1
+pre   test-xen-usb         addrN      exit=1
+pre   test-xen-hvm-dirty   grow       exit=1
+pre   test-xen-hvm-dirty   offset     exit=1
+pre   test-xen-mapcache    lookup     exit=1
+pre   test-xen-mapcache    invalidate exit=1
+post  test-xen-usb         port0      exit=0
+post  test-xen-usb         addr128    exit=0
+post  test-xen-usb         addr0      exit=0
+post  test-xen-usb         addrN      exit=0
+post  test-xen-hvm-dirty   grow       exit=0
+post  test-xen-hvm-dirty   offset     exit=0
+post  test-xen-mapcache    lookup     exit=0
+post  test-xen-mapcache    invalidate exit=0
+
+--- [post-test-xen-hvm-dirty-grow.log] ---
+$ post/test-xen-hvm-dirty grow
+framebuffer physmap: [0xf0000000, +0x1000000)
+log_sync piece 1: section [0xf0000000, +0x100000)
+  Xen track_dirty_vram: first_pfn 0xf0000, nr 256 -> copying 32 bitmap bytes
+  memory_region_set_dirty(vram, offset 0x0, size 0x1000)
+  memory_region_set_dirty(vram, offset 0x2000, size 0x1000)
+log_sync piece 2: section [0xf0200000, +0xe00000)
+  Xen track_dirty_vram: first_pfn 0xf0200, nr 3584 -> copying 448 bitmap bytes
+  memory_region_set_dirty(vram, offset 0x200000, size 0x1000)
+  memory_region_set_dirty(vram, offset 0x202000, size 0x1000)
+done, 4 set_dirty calls
+exit=0
+
+--- [post-test-xen-hvm-dirty-offset.log] ---
+$ post/test-xen-hvm-dirty offset
+framebuffer physmap: [0xf0000000, +0x1000000)
+log_sync piece 1: section [0xf0000000, +0x1000000)
+  Xen track_dirty_vram: first_pfn 0xf0000, nr 4096 -> copying 512 bitmap bytes
+  memory_region_set_dirty(vram, offset 0x0, size 0x1000)
+  memory_region_set_dirty(vram, offset 0x2000, size 0x1000)
+log_sync piece 2: section [0xf0100000, +0x10000)
+  Xen track_dirty_vram: first_pfn 0xf0100, nr 16 -> copying 2 bitmap bytes
+  memory_region_set_dirty(vram, offset 0x100000, size 0x1000)
+  memory_region_set_dirty(vram, offset 0x102000, size 0x1000)
+offset: PASS
+done, 4 set_dirty calls
+exit=0
+
+--- [post-test-xen-mapcache-invalidate.log] ---
+$ post/test-xen-mapcache invalidate
+entry A: locked DMA map of gpa 0x701000 -> 0x7fe0a9901000
+entry C: unlocked map of gpa 0x705000 -> 0x7fe0a9705000, data 0x11
+after xen_invalidate_map_cache(): C still mapped = no
+remap gpa 0x705000 -> 0x7fe0a9705000, data 0x22 (fresh mapping has 0x22) -> OK
+invalidate: PASS
+exit=0
+
+--- [post-test-xen-mapcache-lookup.log] ---
+$ post/test-xen-mapcache lookup
+entry A: DMA map of gpa 0x701000 -> 0x7fb823f01000
+entry B: DMA map of gpa 0x705000 -> 0x7fb823d05000 (same bucket, chained after A)
+xen_ram_addr_from_mapcache(B) = 0x705000 (expected 0x705000) -> OK
+after releasing B: A still mapped = yes
+DMA user of A reads its buffer: 0x11
+lookup: PASS
+exit=0
+
+--- [post-test-xen-usb-addr0.log] ---
+$ post/test-xen-usb addr0
+  [xen-usb backend] urb-ring-ref 10, conn-ring-ref 11, remote port 5, local port 1
+backend connected: struct usbback_info is 6576 bytes, host device attached on port 1
+[baseline] port 1, dev 0, SET_ADDRESS wValue=5      -> OK (0)
+[addr]     port 1, dev 5, SET_ADDRESS wValue=0      -> OK (0) (device back to address 0)
+[addr]     port 1, dev 0, SET_ADDRESS wValue=0x8000 -> -EINVAL
+done
+exit=0
+
+--- [post-test-xen-usb-addr128.log] ---
+$ post/test-xen-usb addr128
+  [xen-usb backend] urb-ring-ref 10, conn-ring-ref 11, remote port 5, local port 1
+backend connected: struct usbback_info is 6576 bytes, host device attached on port 1
+[baseline] port 1, dev 0, SET_ADDRESS wValue=5      -> OK (0)
+[addr]     port 1, dev 0, SET_ADDRESS wValue=128    -> -EINVAL
+[addr]     next event-channel kick                  -> bottom half intact
+done
+exit=0
+
+--- [post-test-xen-usb-addrN.log] ---
+$ post/test-xen-usb addrN
+  [xen-usb backend] urb-ring-ref 10, conn-ring-ref 11, remote port 5, local port 1
+backend connected: struct usbback_info is 6576 bytes, host device attached on port 1
+[baseline] port 1, dev 0, SET_ADDRESS wValue=5      -> OK (0)
+[addr]     port 1, dev 5, SET_ADDRESS wValue=300    -> -EINVAL
+done
+exit=0
+
+--- [post-test-xen-usb-ctrl-unrelated.log] ---
+$ post/test-xen-usb ctrl
+  [xen-usb backend] urb-ring-ref 10, conn-ring-ref 11, remote port 5, local port 1
+backend connected: struct usbback_info is 6576 bytes, host device attached on port 1
+[baseline] port 1, dev 0, SET_ADDRESS wValue=5      -> OK (0)
+../hw/usb/xen-usb.c:260:29: runtime error: load of misaligned address 0x51300000005c for type 'uint64_t', which requires 8 byte alignment
+0x51300000005c: note: pointer points here
+  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+              ^ 
+    #0 0x5609701adb98 in usbback_init_packet ../hw/usb/xen-usb.c:260
+    #1 0x5609701adb98 in usbback_dispatch ../hw/usb/xen-usb.c:573
+    #2 0x5609701adb98 in usbback_bh ../hw/usb/xen-usb.c:686
+    #3 0x5609701adb98 in usbback_bh ../hw/usb/xen-usb.c:646
+    #4 0x56097019eb71 in run_bh <qemu-run>/harness/test-xen-usb.c:276
+    #5 0x56097019ee9d in submit <qemu-run>/harness/test-xen-usb.c:321
+    #6 0x56097019d911 in main <qemu-run>/harness/test-xen-usb.c:419
+    #7 0x7f9258635ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #8 0x7f9258635d64 in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x29d64) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #9 0x56097019e9a0 in _start (<qemu-run>/harness/post/test-xen-usb+0xab9a0) (BuildId: 6bd532d0916fac0a085a458f39d4a295fae366e6)
+
+exit=1
+
+--- [post-test-xen-usb-port0.log] ---
+$ post/test-xen-usb port0
+  [xen-usb backend] urb-ring-ref 10, conn-ring-ref 11, remote port 5, local port 1
+backend connected: struct usbback_info is 6576 bytes, host device attached on port 1
+[baseline] port 1, dev 0, SET_ADDRESS wValue=5      -> OK (0)
+[port0]    port 0, dev 0, GET_DESCRIPTOR           -> -ENODEV, packets passed to a USB device: 0
+[port0]    port 0, dev 0, UNLINK id 77             -> -ENODEV
+done
+exit=0
+
+--- [pre-test-xen-hvm-dirty-grow.log] ---
+$ pre/test-xen-hvm-dirty grow
+framebuffer physmap: [0xf0000000, +0x1000000)
+log_sync piece 1: section [0xf0000000, +0x100000)
+  Xen track_dirty_vram: first_pfn 0xf0000, nr 256 -> copying 32 bitmap bytes
+  memory_region_set_dirty(vram, offset 0x0, size 0x1000)
+  memory_region_set_dirty(vram, offset 0x2000, size 0x1000)
+log_sync piece 2: section [0xf0200000, +0xe00000)
+  Xen track_dirty_vram: first_pfn 0xf0200, nr 3584 -> copying 448 bitmap bytes
+=================================================================
+==238113==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x503000000450 at pc 0x7f6e680f27ef bp 0x7fff0f643370 sp 0x7fff0f642b30
+WRITE of size 448 at 0x503000000450 thread T0
+    #0 0x7f6e680f27ee in memcpy ../../../../src/libsanitizer/sanitizer_common/sanitizer_common_interceptors_memintrinsics.inc:115
+    #1 0x55c7f59b0dd5 in memcpy /usr/include/x86_64-linux-gnu/bits/string_fortified.h:29
+    #2 0x55c7f59b0dd5 in xendevicemodel_track_dirty_vram <qemu-run>/harness/test-xen-hvm-dirty.c:87
+    #3 0x55c7f59b1669 in xen_track_dirty_vram <qemu-run>/qemu/include/hw/xen/xen_native.h:284
+    #4 0x55c7f59b1669 in xen_sync_dirty_bitmap ../hw/i386/xen/xen-hvm.c:434
+    #5 0x55c7f59b0bad in do_sync <qemu-run>/harness/test-xen-hvm-dirty.c:312
+    #6 0x55c7f59afaf2 in main <qemu-run>/harness/test-xen-hvm-dirty.c:346
+    #7 0x7f6e67435ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #8 0x7f6e67435d64 in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x29d64) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #9 0x55c7f59b08d0 in _start (<qemu-run>/harness/pre/test-xen-hvm-dirty+0xcb8d0) (BuildId: a9315e8288cc13b95dd04c5efb7df27432121c97)
+
+0x503000000450 is located 0 bytes after 32-byte region [0x503000000430,0x503000000450)
+allocated by thread T0 here:
+    #0 0x7f6e680f4c57 in malloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:69
+    #1 0x7f6e68786821 in g_malloc (/lib/x86_64-linux-gnu/libglib-2.0.so.0+0x65821) (BuildId: 4b881c2eb20a863a8c8f695345453dd32248ffb4)
+    #2 0x55c7f59b0bad in do_sync <qemu-run>/harness/test-xen-hvm-dirty.c:312
+    #3 0x55c7f59afadc in main <qemu-run>/harness/test-xen-hvm-dirty.c:345
+    #4 0x7f6e67435ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow ../../../../src/libsanitizer/sanitizer_common/sanitizer_common_interceptors_memintrinsics.inc:115 in memcpy
+Shadow bytes around the buggy address:
+  0x503000000180: fa fa fd fd fd fd fa fa fd fd fd fd fa fa fd fd
+  0x503000000200: fd fd fa fa fd fd fd fa fa fa fd fd fd fd fa fa
+  0x503000000280: 00 00 00 00 fa fa 00 00 00 00 fa fa 00 00 00 00
+  0x503000000300: fa fa 00 00 00 00 fa fa 00 00 00 00 fa fa 00 00
+  0x503000000380: 00 00 fa fa 00 00 00 00 fa fa 00 00 00 fa fa fa
+=>0x503000000400: 00 00 00 00 fa fa 00 00 00 00[fa]fa fd fd fd fd
+  0x503000000480: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x503000000500: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x503000000580: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x503000000600: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x503000000680: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==238113==ABORTING
+exit=1
+
+--- [pre-test-xen-hvm-dirty-offset.log] ---
+$ pre/test-xen-hvm-dirty offset
+framebuffer physmap: [0xf0000000, +0x1000000)
+log_sync piece 1: section [0xf0000000, +0x1000000)
+  Xen track_dirty_vram: first_pfn 0xf0000, nr 4096 -> copying 512 bitmap bytes
+  memory_region_set_dirty(vram, offset 0x0, size 0x1000)
+  memory_region_set_dirty(vram, offset 0x2000, size 0x1000)
+log_sync piece 2: section [0xf0100000, +0x10000)
+  Xen track_dirty_vram: first_pfn 0xf0100, nr 16 -> copying 2 bitmap bytes
+  memory_region_set_dirty(vram, offset 0x0, size 0x1000)
+  memory_region_set_dirty(vram, offset 0x2000, size 0x1000)
+offset: FAIL (piece 2 must dirty 0x100000 and 0x102000)
+exit=1
+
+--- [pre-test-xen-mapcache-invalidate.log] ---
+$ pre/test-xen-mapcache invalidate
+entry A: locked DMA map of gpa 0x701000 -> 0x7f86f6d01000
+entry C: unlocked map of gpa 0x705000 -> 0x7f86f6b05000, data 0x11
+after xen_invalidate_map_cache(): C still mapped = YES (stale)
+remap gpa 0x705000 -> 0x7f86f6b05000, data 0x11 (fresh mapping has 0x22) -> STALE
+invalidate: FAIL
+exit=1
+
+--- [pre-test-xen-mapcache-lookup.log] ---
+$ pre/test-xen-mapcache lookup
+entry A: DMA map of gpa 0x701000 -> 0x7f0982101000
+entry B: DMA map of gpa 0x705000 -> 0x7f0981f05000 (same bucket, chained after A)
+xen_ram_addr_from_mapcache(B) = 0x505000 (expected 0x705000) -> WRONG
+after releasing B: A still mapped = NO
+AddressSanitizer:DEADLYSIGNAL
+=================================================================
+==238122==ERROR: AddressSanitizer: SEGV on unknown address 0x7f0982101000 (pc 0x558dbe676959 bp 0x7ffd3d68cf10 sp 0x7ffd3d68ce40 T0)
+==238122==The signal is caused by a READ memory access.
+    #0 0x558dbe676959 in test_lookup <qemu-run>/harness/test-xen-mapcache.c:154
+    #1 0x558dbe676959 in main <qemu-run>/harness/test-xen-mapcache.c:202
+    #2 0x7f0982c35ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #3 0x7f0982c35d64 in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x29d64) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #4 0x558dbe677fb0 in _start (<qemu-run>/harness/pre/test-xen-mapcache+0x22bfb0) (BuildId: 1c84af9f9ae5833c223ba3ee2f957f5d4484f124)
+
+AddressSanitizer can not provide additional info.
+SUMMARY: AddressSanitizer: SEGV <qemu-run>/harness/test-xen-mapcache.c:154 in test_lookup
+==238122==ABORTING
+exit=1
+
+--- [pre-test-xen-usb-addr0-asan.log] ---
+$ UBSAN_OPTIONS=print_stacktrace=0:halt_on_error=0 pre/test-xen-usb addr0   # let ASan see the write
+  [xen-usb backend] urb-ring-ref 10, conn-ring-ref 11, remote port 5, local port 1
+backend connected: struct usbback_info is 6576 bytes, host device attached on port 1
+[baseline] port 1, dev 0, SET_ADDRESS wValue=5      -> OK (0)
+[addr]     port 1, dev 5, SET_ADDRESS wValue=0      -> OK (0) (device back to address 0)
+../hw/usb/xen-usb.c:378:26: runtime error: index 32768 out of bounds for type 'usbback_stub *[128]'
+AddressSanitizer:DEADLYSIGNAL
+=================================================================
+==253116==ERROR: AddressSanitizer: SEGV on unknown address 0x5230000416a8 (pc 0x5569936882cf bp 0x7ffebc789580 sp 0x7ffebc7892c0 T0)
+==253116==The signal is caused by a WRITE memory access.
+    #0 0x5569936882cf in usbback_set_address ../hw/usb/xen-usb.c:378
+    #1 0x5569936882cf in usbback_set_address ../hw/usb/xen-usb.c:370
+    #2 0x5569936882cf in usbback_check_and_submit ../hw/usb/xen-usb.c:488
+    #3 0x5569936882cf in usbback_dispatch ../hw/usb/xen-usb.c:541
+    #4 0x5569936882cf in usbback_bh ../hw/usb/xen-usb.c:673
+    #5 0x5569936882cf in usbback_bh ../hw/usb/xen-usb.c:633
+    #6 0x55699367ab71 in run_bh <qemu-run>/harness/test-xen-usb.c:276
+    #7 0x55699367ae9d in submit <qemu-run>/harness/test-xen-usb.c:321
+    #8 0x5569936797b7 in main <qemu-run>/harness/test-xen-usb.c:412
+    #9 0x7fe230035ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #10 0x7fe230035d64 in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x29d64) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #11 0x55699367a9a0 in _start (<qemu-run>/harness/pre/test-xen-usb+0xab9a0) (BuildId: 08dae60e4886e2a17c668a337a6c49c8e06ddfa6)
+
+AddressSanitizer can not provide additional info.
+SUMMARY: AddressSanitizer: SEGV ../hw/usb/xen-usb.c:378 in usbback_set_address
+==253116==ABORTING
+exit=1
+
+--- [pre-test-xen-usb-addr0.log] ---
+$ pre/test-xen-usb addr0
+  [xen-usb backend] urb-ring-ref 10, conn-ring-ref 11, remote port 5, local port 1
+backend connected: struct usbback_info is 6576 bytes, host device attached on port 1
+[baseline] port 1, dev 0, SET_ADDRESS wValue=5      -> OK (0)
+[addr]     port 1, dev 5, SET_ADDRESS wValue=0      -> OK (0) (device back to address 0)
+../hw/usb/xen-usb.c:378:26: runtime error: index 32768 out of bounds for type 'usbback_stub *[128]'
+    #0 0x55b4bb5b5ab2 in usbback_set_address ../hw/usb/xen-usb.c:378
+    #1 0x55b4bb5b5ab2 in usbback_set_address ../hw/usb/xen-usb.c:370
+    #2 0x55b4bb5b5ab2 in usbback_check_and_submit ../hw/usb/xen-usb.c:488
+    #3 0x55b4bb5b5ab2 in usbback_dispatch ../hw/usb/xen-usb.c:541
+    #4 0x55b4bb5b5ab2 in usbback_bh ../hw/usb/xen-usb.c:673
+    #5 0x55b4bb5b5ab2 in usbback_bh ../hw/usb/xen-usb.c:633
+    #6 0x55b4bb5a6b71 in run_bh <qemu-run>/harness/test-xen-usb.c:276
+    #7 0x55b4bb5a6e9d in submit <qemu-run>/harness/test-xen-usb.c:321
+    #8 0x55b4bb5a57b7 in main <qemu-run>/harness/test-xen-usb.c:412
+    #9 0x7fcd89235ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #10 0x7fcd89235d64 in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x29d64) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #11 0x55b4bb5a69a0 in _start (<qemu-run>/harness/pre/test-xen-usb+0xab9a0) (BuildId: 08dae60e4886e2a17c668a337a6c49c8e06ddfa6)
+
+exit=1
+
+--- [pre-test-xen-usb-addr128-recover.log] ---
+$ UBSAN_OPTIONS=print_stacktrace=0:halt_on_error=0 pre/test-xen-usb addr128   # recover mode
+  [xen-usb backend] urb-ring-ref 10, conn-ring-ref 11, remote port 5, local port 1
+backend connected: struct usbback_info is 6576 bytes, host device attached on port 1
+[baseline] port 1, dev 0, SET_ADDRESS wValue=5      -> OK (0)
+../hw/usb/xen-usb.c:378:26: runtime error: index 128 out of bounds for type 'usbback_stub *[128]'
+[addr]     port 1, dev 0, SET_ADDRESS wValue=128    -> OK (0)
+  !! qemu_bh_schedule() called with bh=0x523000000a10, not the backend's bottom half 0x503000000400 (usbif->bh was overwritten)
+exit=3
+
+--- [pre-test-xen-usb-addr128.log] ---
+$ pre/test-xen-usb addr128
+  [xen-usb backend] urb-ring-ref 10, conn-ring-ref 11, remote port 5, local port 1
+backend connected: struct usbback_info is 6576 bytes, host device attached on port 1
+[baseline] port 1, dev 0, SET_ADDRESS wValue=5      -> OK (0)
+../hw/usb/xen-usb.c:378:26: runtime error: index 128 out of bounds for type 'usbback_stub *[128]'
+    #0 0x563183cf1ab2 in usbback_set_address ../hw/usb/xen-usb.c:378
+    #1 0x563183cf1ab2 in usbback_set_address ../hw/usb/xen-usb.c:370
+    #2 0x563183cf1ab2 in usbback_check_and_submit ../hw/usb/xen-usb.c:488
+    #3 0x563183cf1ab2 in usbback_dispatch ../hw/usb/xen-usb.c:541
+    #4 0x563183cf1ab2 in usbback_bh ../hw/usb/xen-usb.c:673
+    #5 0x563183cf1ab2 in usbback_bh ../hw/usb/xen-usb.c:633
+    #6 0x563183ce2b71 in run_bh <qemu-run>/harness/test-xen-usb.c:276
+    #7 0x563183ce2e9d in submit <qemu-run>/harness/test-xen-usb.c:321
+    #8 0x563183ce1883 in main <qemu-run>/harness/test-xen-usb.c:426
+    #9 0x7fc0f7235ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #10 0x7fc0f7235d64 in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x29d64) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #11 0x563183ce29a0 in _start (<qemu-run>/harness/pre/test-xen-usb+0xab9a0) (BuildId: 08dae60e4886e2a17c668a337a6c49c8e06ddfa6)
+
+exit=1
+
+--- [pre-test-xen-usb-addrN-asan.log] ---
+$ UBSAN_OPTIONS=print_stacktrace=0:halt_on_error=0 pre/test-xen-usb addrN   # let ASan see the write
+  [xen-usb backend] urb-ring-ref 10, conn-ring-ref 11, remote port 5, local port 1
+backend connected: struct usbback_info is 6576 bytes, host device attached on port 1
+[baseline] port 1, dev 0, SET_ADDRESS wValue=5      -> OK (0)
+../hw/usb/xen-usb.c:378:26: runtime error: index 300 out of bounds for type 'usbback_stub *[128]'
+=================================================================
+==253112==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x523000002008 at pc 0x5571713f9b05 bp 0x7fffec446b20 sp 0x7fffec446b18
+WRITE of size 8 at 0x523000002008 thread T0
+    #0 0x5571713f9b04 in usbback_set_address ../hw/usb/xen-usb.c:378
+    #1 0x5571713f9b04 in usbback_set_address ../hw/usb/xen-usb.c:370
+    #2 0x5571713f9b04 in usbback_check_and_submit ../hw/usb/xen-usb.c:515
+    #3 0x5571713f9b04 in usbback_dispatch ../hw/usb/xen-usb.c:541
+    #4 0x5571713f9b04 in usbback_bh ../hw/usb/xen-usb.c:673
+    #5 0x5571713f9b04 in usbback_bh ../hw/usb/xen-usb.c:633
+    #6 0x5571713eab71 in run_bh <qemu-run>/harness/test-xen-usb.c:276
+    #7 0x5571713eae9d in submit <qemu-run>/harness/test-xen-usb.c:321
+    #8 0x5571713e9743 in main <qemu-run>/harness/test-xen-usb.c:439
+    #9 0x7f2cf7235ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #10 0x7f2cf7235d64 in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x29d64) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #11 0x5571713ea9a0 in _start (<qemu-run>/harness/pre/test-xen-usb+0xab9a0) (BuildId: 08dae60e4886e2a17c668a337a6c49c8e06ddfa6)
+
+0x523000002008 is located 1368 bytes after 6576-byte region [0x523000000100,0x523000001ab0)
+allocated by thread T0 here:
+    #0 0x7f2cf7ef4610 in calloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:77
+    #1 0x7f2cf8580879 in g_malloc0 (/lib/x86_64-linux-gnu/libglib-2.0.so.0+0x65879) (BuildId: 4b881c2eb20a863a8c8f695345453dd32248ffb4)
+    #2 0x7f2cf7235ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow ../hw/usb/xen-usb.c:378 in usbback_set_address
+Shadow bytes around the buggy address:
+  0x523000001d80: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x523000001e00: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x523000001e80: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x523000001f00: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x523000001f80: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+=>0x523000002000: fa[fa]fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x523000002080: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x523000002100: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x523000002180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x523000002200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x523000002280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==253112==ABORTING
+exit=1
+
+--- [pre-test-xen-usb-addrN.log] ---
+$ pre/test-xen-usb addrN
+  [xen-usb backend] urb-ring-ref 10, conn-ring-ref 11, remote port 5, local port 1
+backend connected: struct usbback_info is 6576 bytes, host device attached on port 1
+[baseline] port 1, dev 0, SET_ADDRESS wValue=5      -> OK (0)
+../hw/usb/xen-usb.c:378:26: runtime error: index 300 out of bounds for type 'usbback_stub *[128]'
+    #0 0x55be03cdac01 in usbback_set_address ../hw/usb/xen-usb.c:378
+    #1 0x55be03cdac01 in usbback_set_address ../hw/usb/xen-usb.c:370
+    #2 0x55be03cdac01 in usbback_check_and_submit ../hw/usb/xen-usb.c:515
+    #3 0x55be03cdac01 in usbback_dispatch ../hw/usb/xen-usb.c:541
+    #4 0x55be03cdac01 in usbback_bh ../hw/usb/xen-usb.c:673
+    #5 0x55be03cdac01 in usbback_bh ../hw/usb/xen-usb.c:633
+    #6 0x55be03ccbb71 in run_bh <qemu-run>/harness/test-xen-usb.c:276
+    #7 0x55be03ccbe9d in submit <qemu-run>/harness/test-xen-usb.c:321
+    #8 0x55be03cca743 in main <qemu-run>/harness/test-xen-usb.c:439
+    #9 0x7f1ef7435ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #10 0x7f1ef7435d64 in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x29d64) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #11 0x55be03ccb9a0 in _start (<qemu-run>/harness/pre/test-xen-usb+0xab9a0) (BuildId: 08dae60e4886e2a17c668a337a6c49c8e06ddfa6)
+
+exit=1
+
+--- [pre-test-xen-usb-ctrl-unrelated.log] ---
+$ pre/test-xen-usb ctrl
+  [xen-usb backend] urb-ring-ref 10, conn-ring-ref 11, remote port 5, local port 1
+backend connected: struct usbback_info is 6576 bytes, host device attached on port 1
+[baseline] port 1, dev 0, SET_ADDRESS wValue=5      -> OK (0)
+../hw/usb/xen-usb.c:260:29: runtime error: load of misaligned address 0x51300000005c for type 'uint64_t', which requires 8 byte alignment
+0x51300000005c: note: pointer points here
+  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+              ^ 
+    #0 0x5581fcfbbac9 in usbback_init_packet ../hw/usb/xen-usb.c:260
+    #1 0x5581fcfbbac9 in usbback_dispatch ../hw/usb/xen-usb.c:560
+    #2 0x5581fcfbbac9 in usbback_bh ../hw/usb/xen-usb.c:673
+    #3 0x5581fcfbbac9 in usbback_bh ../hw/usb/xen-usb.c:633
+    #4 0x5581fcfabb71 in run_bh <qemu-run>/harness/test-xen-usb.c:276
+    #5 0x5581fcfabe9d in submit <qemu-run>/harness/test-xen-usb.c:321
+    #6 0x5581fcfaa911 in main <qemu-run>/harness/test-xen-usb.c:419
+    #7 0x7fc2f5a35ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #8 0x7fc2f5a35d64 in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x29d64) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #9 0x5581fcfab9a0 in _start (<qemu-run>/harness/pre/test-xen-usb+0xab9a0) (BuildId: 08dae60e4886e2a17c668a337a6c49c8e06ddfa6)
+
+exit=1
+
+--- [pre-test-xen-usb-port0.log] ---
+$ pre/test-xen-usb port0
+  [xen-usb backend] urb-ring-ref 10, conn-ring-ref 11, remote port 5, local port 1
+backend connected: struct usbback_info is 6576 bytes, host device attached on port 1
+[baseline] port 1, dev 0, SET_ADDRESS wValue=5      -> OK (0)
+../hw/usb/xen-usb.c:468:32: runtime error: load of value 48, which is not a valid value for type '_Bool'
+    #0 0x55a8d6c850d7 in usbback_check_and_submit ../hw/usb/xen-usb.c:468
+    #1 0x55a8d6c850d7 in usbback_dispatch ../hw/usb/xen-usb.c:541
+    #2 0x55a8d6c850d7 in usbback_bh ../hw/usb/xen-usb.c:673
+    #3 0x55a8d6c850d7 in usbback_bh ../hw/usb/xen-usb.c:633
+    #4 0x55a8d6c89b71 in run_bh <qemu-run>/harness/test-xen-usb.c:276
+    #5 0x55a8d6c89e9d in submit <qemu-run>/harness/test-xen-usb.c:321
+    #6 0x55a8d6c887fb in main <qemu-run>/harness/test-xen-usb.c:398
+    #7 0x7fdc63c35ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #8 0x7fdc63c35d64 in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x29d64) (BuildId: e907bd205d03af51e2d0b55c81ba97353bd2e3f5)
+    #9 0x55a8d6c899a0 in _start (<qemu-run>/harness/pre/test-xen-usb+0xab9a0) (BuildId: 08dae60e4886e2a17c668a337a6c49c8e06ddfa6)
+
+exit=1

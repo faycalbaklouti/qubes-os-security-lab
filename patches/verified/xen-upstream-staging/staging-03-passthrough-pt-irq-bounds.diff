@@ -1,0 +1,76 @@
+diff --git a/xen/arch/x86/domctl.c b/xen/arch/x86/domctl.c
+index 3383d32db6..210660902b 100644
+--- a/xen/arch/x86/domctl.c
++++ b/xen/arch/x86/domctl.c
+@@ -627,7 +627,10 @@ long arch_do_domctl(
+ 
+         irq = domain_pirq_to_irq(d, bind->machine_irq);
+         if ( irq <= 0 )
++        {
+             ret = -EPERM;
++            break;
++        }
+ 
+         read_lock(&currd->caps_lock);
+ 
+@@ -653,7 +656,7 @@ long arch_do_domctl(
+     case XEN_DOMCTL_unbind_pt_irq:
+     {
+         struct xen_domctl_bind_pt_irq *bind = &domctl->u.bind_pt_irq;
+-        int irq = domain_pirq_to_irq(d, bind->machine_irq);
++        int irq;
+ 
+         ret = -EINVAL;
+         if ( !is_hvm_domain(d) )
+@@ -663,6 +666,13 @@ long arch_do_domctl(
+         if ( ret )
+             break;
+ 
++        irq = domain_pirq_to_irq(d, bind->machine_irq);
++        if ( irq <= 0 )
++        {
++            ret = -EPERM;
++            break;
++        }
++
+         read_lock(&currd->caps_lock);
+ 
+         if ( !irq_access_permitted(currd, irq) )
+diff --git a/xen/drivers/passthrough/x86/hvm.c b/xen/drivers/passthrough/x86/hvm.c
+index 9f8e6c8cd5..9f0c1e8383 100644
+--- a/xen/drivers/passthrough/x86/hvm.c
++++ b/xen/drivers/passthrough/x86/hvm.c
+@@ -228,6 +228,12 @@ int pt_irq_create_bind(
+     if ( pirq < 0 || pirq >= d->nr_pirqs )
+         return -EINVAL;
+ 
++    if ( (pt_irq_bind->irq_type == PT_IRQ_TYPE_PCI ||
++          pt_irq_bind->irq_type == PT_IRQ_TYPE_MSI_TRANSLATE) &&
++         !is_hardware_domain(d) &&
++         (pt_irq_bind->u.pci.device > 0x1f || pt_irq_bind->u.pci.intx > 3) )
++        return -EINVAL;
++
+     ASSERT(local_irq_is_enabled());
+ 
+  restart:
+@@ -589,12 +595,20 @@ int pt_irq_destroy_bind(
+     struct pirq *pirq;
+     const char *what = NULL;
+ 
++    if ( machine_gsi >= d->nr_pirqs )
++        return -EINVAL;
++
+     ASSERT(local_irq_is_enabled());
+ 
+     switch ( pt_irq_bind->irq_type )
+     {
+     case PT_IRQ_TYPE_PCI:
+     case PT_IRQ_TYPE_MSI_TRANSLATE:
++        if ( !is_hardware_domain(d) &&
++             (pt_irq_bind->u.pci.device > 0x1f ||
++              pt_irq_bind->u.pci.intx > 3) )
++            return -EINVAL;
++
+         if ( iommu_verbose )
+         {
+             unsigned int device = pt_irq_bind->u.pci.device;

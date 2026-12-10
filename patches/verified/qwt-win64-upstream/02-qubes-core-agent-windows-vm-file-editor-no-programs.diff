@@ -1,0 +1,189 @@
+From d84453a863284ed128141006f58c06148d0f131a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 07:31:29 +0000
+Subject: [PATCH 1/2] vm-file-editor: put the received file into its temporary
+ directory
+
+GetTempFilePath() joined the new temporary directory and the file name
+without a path separator. The file was therefore written next to the
+directory, into the user's temp directory, with the directory's name
+as a prefix, and the directory itself stayed empty.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/qubes-rpc-services/vm-file-editor/vm-file-editor.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c b/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
+index 4edbd7d..4e8e8dc 100644
+--- a/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
++++ b/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
+@@ -142,12 +142,12 @@ WCHAR *GetTempFilePath(OUT WCHAR **tempDirPath)
+         return NULL;
+     }
+ 
+-    size_t cchFullPath = cchTempDirPath + cchFileName + 1;
++    size_t cchFullPath = cchTempDirPath + 1 + cchFileName + 1;
+     WCHAR* fullPath = malloc(sizeof(WCHAR) * cchFullPath);
+     if (!fullPath)
+         exit(ERROR_OUTOFMEMORY);
+ 
+-    StringCchPrintf(fullPath, cchFullPath, L"%s%s", *tempDirPath, fileName);
++    StringCchPrintf(fullPath, cchFullPath, L"%s\\%s", *tempDirPath, fileName);
+     return fullPath;
+ }
+ 
+-- 
+2.43.0
+
+
+From df70119daade91242b4e470dd76f6f5085d78892 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 07:31:52 +0000
+Subject: [PATCH 2/2] vm-file-editor: refuse program and script types in
+ OpenInVM
+
+qubes.OpenInVM saves the received file under the name chosen by the
+calling qube and opens it with ShellExecuteEx("open"). For programs,
+scripts and shell packages (.exe, .bat, .js, .hta, .lnk, .theme, ...)
+"open" executes them. On Linux the file is saved without execute
+permission and passed to xdg-open.
+
+Refuse an explicit blocklist of executable, script, shortcut and
+package extensions, extensions containing non-alphanumeric characters
+(such as .{CLSID} shell suffixes), and types AssocIsDangerous() marks
+dangerous, before writing the received file. Also replace : in the
+name (NTFS stream separator) and strip trailing dots (which Windows
+trims), refusing names that become empty.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../vm-file-editor/vm-file-editor.c           | 65 ++++++++++++++++++-
+ .../vm-file-editor/vm-file-editor.vcxproj     |  4 +-
+ 2 files changed, 66 insertions(+), 3 deletions(-)
+
+diff --git a/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c b/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
+index 4e8e8dc..b008ddb 100644
+--- a/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
++++ b/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
+@@ -24,6 +24,7 @@
+ #include <string.h>
+ #include <stdlib.h>
+ #include <shellapi.h>
++#include <shlwapi.h>
+ #include <rpc.h>
+ #include <strsafe.h>
+ 
+@@ -122,10 +123,21 @@ WCHAR *GetTempFilePath(OUT WCHAR **tempDirPath)
+     for (int i = 0; i < DVM_FILENAME_SIZE && fileNameUtf8[i] != 0; i++)
+     {
+         // replace some characters with _ (eg mimeopen have problems with some of them)
+-        if (strchr(" !?\"#$%^&*()[]<>;`~", fileNameUtf8[i]))
++        // ':' would select an NTFS stream
++        if (strchr(" !?\"#$%^&*()[]<>;`~:", fileNameUtf8[i]))
+             fileNameUtf8[i] = '_';
+     }
+ 
++    // Windows drops trailing dots from file names, don't let them hide the extension
++    for (size_t len = strlen(fileNameUtf8); len > 0 && fileNameUtf8[len - 1] == '.'; len--)
++        fileNameUtf8[len - 1] = '\0';
++
++    if (fileNameUtf8[0] == '\0')
++    {
++        fprintf(stderr, "Empty file name\n");
++        return NULL;
++    }
++
+     WCHAR* fileName;
+     size_t cchFileName;
+     // convert to utf16
+@@ -211,6 +223,48 @@ cleanup:
+     return retval;
+ }
+ 
++// "open" runs programs and scripts. Refuse an explicit blocklist of executable,
++// script, shortcut and shell-package extensions, non-alphanumeric extension
++// suffixes (such as .{CLSID}), and anything AssocIsDangerous() reports.
++static BOOL IsDangerousFileExtension(IN const WCHAR *filePath)
++{
++    static const WCHAR *const blocked[] = {
++        L".exe", L".com", L".scr", L".pif", L".cpl", L".msc",
++        L".bat", L".cmd", L".lnk", L".url", L".scf", L".reg", L".chm", L".hta",
++        L".js", L".jse", L".vbs", L".vbe", L".wsf", L".wsh", L".wsc", L".sct",
++        L".ps1", L".psm1", L".psd1", L".ps1xml", L".psc1", L".psc2", L".msh",
++        L".msi", L".msp", L".mst", L".msu",
++        L".appref-ms", L".application", L".gadget", L".settingcontent-ms", L".diagcab",
++        L".msix", L".msixbundle", L".appx", L".appxbundle", L".appinstaller",
++        L".library-ms", L".search-ms", L".searchconnector-ms",
++        L".theme", L".themepack", L".deskthemepack", L".wsb", L".inf", L".shb",
++        L".jnlp", L".vsto", L".iqy", L".slk",
++        L".rdp", L".website", L".xll", L".wll", L".xbap",
++        L".iso", L".img", L".vhd", L".vhdx", L".py", L".pyw", L".jar"
++    };
++    const WCHAR *ext = PathFindExtension(filePath);
++
++    if (!ext || *ext == L'\0')
++        return FALSE;
++
++    for (const WCHAR *p = ext + 1; *p; p++)
++    {
++        if (!((*p >= L'a' && *p <= L'z') ||
++              (*p >= L'A' && *p <= L'Z') ||
++              (*p >= L'0' && *p <= L'9') ||
++              *p == L'-' || *p == L'_'))
++            return TRUE;
++    }
++
++    for (size_t i = 0; i < ARRAYSIZE(blocked); i++)
++    {
++        if (_wcsicmp(ext, blocked[i]) == 0)
++            return TRUE;
++    }
++
++    return AssocIsDangerous(ext);
++}
++
+ int wmain(int argc, WCHAR *argv[])
+ {
+     UNREFERENCED_PARAMETER(argc);
+@@ -239,6 +293,15 @@ int wmain(int argc, WCHAR *argv[])
+     filePath = GetTempFilePath(&tempDir);
+     if (!filePath)
+         goto cleanup;
++
++    // don't let the calling qube start programs here
++    if (IsDangerousFileExtension(filePath))
++    {
++        fprintf(stderr, "Refusing to open a file of a potentially dangerous type\n");
++        exitCode = ERROR_ACCESS_DENIED;
++        goto cleanup;
++    }
++
+     if (!ReceiveFile(filePath))
+         goto cleanup;
+ 
+diff --git a/vs2022/qubes-rpc-services/vm-file-editor/vm-file-editor.vcxproj b/vs2022/qubes-rpc-services/vm-file-editor/vm-file-editor.vcxproj
+index 9ab12ff..4c97574 100644
+--- a/vs2022/qubes-rpc-services/vm-file-editor/vm-file-editor.vcxproj
++++ b/vs2022/qubes-rpc-services/vm-file-editor/vm-file-editor.vcxproj
+@@ -77,7 +77,7 @@
+     <Link>
+       <SubSystem>Console</SubSystem>
+       <GenerateDebugInformation>true</GenerateDebugInformation>
+-      <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);windows-utils.lib;rpcrt4.lib</AdditionalDependencies>
++      <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);windows-utils.lib;rpcrt4.lib;shlwapi.lib</AdditionalDependencies>
+     </Link>
+   </ItemDefinitionGroup>
+   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+@@ -96,7 +96,7 @@
+       <EnableCOMDATFolding>true</EnableCOMDATFolding>
+       <OptimizeReferences>true</OptimizeReferences>
+       <GenerateDebugInformation>true</GenerateDebugInformation>
+-      <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);windows-utils.lib;rpcrt4.lib</AdditionalDependencies>
++      <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);windows-utils.lib;rpcrt4.lib;shlwapi.lib</AdditionalDependencies>
+     </Link>
+   </ItemDefinitionGroup>
+   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+-- 
+2.43.0
+

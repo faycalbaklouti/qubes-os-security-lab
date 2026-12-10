@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 ISSUE_URL = re.compile(r"https://github\.com/QubesOS/qubes-issues/issues/(\d+)")
 MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)]+)\)")
 HISTORICAL_20261202 = {9084, *range(11315, 11332)}
-EXPECTED = {9084, *range(11315, 11332), 11348, 11350, 11351}
+EXPECTED = {9084, *range(11315, 11332), 11348, 11350, 11351, *range(11354, 11365)}
 CRITICAL_DOCS = (
     "README.md",
     "advisories/README.md",

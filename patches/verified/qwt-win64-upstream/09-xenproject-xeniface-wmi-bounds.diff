@@ -1,0 +1,176 @@
+Base: pvdrivers/win/xeniface.git master 858d09157c70
+SPDX-License-Identifier: CC0-1.0 (for the changes in this reference diff)
+
+diff --git a/src/xeniface/wmi.c b/src/xeniface/wmi.c
+index 5ba7645..7dd128e 100644
+--- a/src/xeniface/wmi.c
++++ b/src/xeniface/wmi.c
+@@ -355,22 +355,31 @@ GetUTF8String(
+     )
+ {
+     ULONG               utf32;
+-    USHORT              bytecount = 0;
++    ULONG               bytecount = 0;
+     USHORT              i = 0;
+ 
++    utf8->Length = 0;
++    utf8->MaximumLength = 0;
++    utf8->Buffer = NULL;
++
+     while (i < bufsize / sizeof(WCHAR)) {
++        if ((ustring[i] & 0xFC00) == 0xD800 &&
++            (ULONG)i + 1 >= bufsize / sizeof(WCHAR))
++            return STATUS_INVALID_PARAMETER;
++
+         i += Utf32FromUtf16(&utf32, &ustring[i]);
+         bytecount += CountUtf8FromUtf32(utf32);
+     }
+ 
+-    utf8->Length = 0;
+-    utf8->MaximumLength = 0;
++    if (bytecount + sizeof(WCHAR) > MAXUSHORT)
++        return STATUS_INVALID_PARAMETER;
++
+     utf8->Buffer = WmiAllocate(bytecount + sizeof(WCHAR));
+     if (utf8->Buffer == NULL)
+         return STATUS_INSUFFICIENT_RESOURCES;
+ 
+-    utf8->Length = bytecount;
+-    utf8->MaximumLength = bytecount + sizeof(WCHAR);
++    utf8->Length = (USHORT)bytecount;
++    utf8->MaximumLength = (USHORT)(bytecount + sizeof(WCHAR));
+ 
+     bytecount = 0;
+     i = 0;
+@@ -706,10 +715,12 @@ AccessWmiBuffer(
+ 
+         case WMI_STRING: {
+             UCHAR** countstr;
+-            USHORT  strsize;
++            ULONG   strsize;
+             offset = (2 - ((ULONG_PTR)position % 2)) % 2;
++            if (position > endbuffer || (size_t)(endbuffer - position) < offset)
++                overflow = TRUE;
+             position += offset;
+-            if (position + sizeof(USHORT) > endbuffer)
++            if (position > endbuffer || (size_t)(endbuffer - position) < sizeof(USHORT))
+                 overflow = TRUE;
+             if (readbuffer) {
+                 if (!overflow)
+@@ -720,7 +731,7 @@ AccessWmiBuffer(
+             } else {
+                 strsize = va_arg(vl, USHORT);
+             }
+-            if (position + strsize > endbuffer)
++            if (position > endbuffer || (size_t)(endbuffer - position) < strsize)
+                 overflow = TRUE;
+             countstr = va_arg(vl, UCHAR**);
+             *countstr = NULL;
+@@ -732,7 +743,7 @@ AccessWmiBuffer(
+         case WMI_BUFFER: {
+             ULONG   size = va_arg(vl, ULONG);
+             UCHAR** buffer;
+-            if (position + size > endbuffer)
++            if (position > endbuffer || (size_t)(endbuffer - position) < size)
+                 overflow = TRUE;
+             buffer = va_arg(vl, UCHAR**);
+             *buffer = NULL;
+@@ -743,44 +754,44 @@ AccessWmiBuffer(
+ 
+         case WMI_OFFSET: {
+             ULONG   inpos = va_arg(vl, ULONG);
+-            UCHAR*  bufferpos = Buffer + inpos;
+             ULONG   insize = va_arg(vl, ULONG);
+             UCHAR** writebuf = va_arg(vl, UCHAR**);
+             *writebuf = NULL;
+-            if (bufferpos + insize > endbuffer)
++            if (inpos > BufferSize || insize > BufferSize - inpos) {
+                 overflow = TRUE;
+-            else
++            } else {
++                UCHAR* bufferpos = Buffer + inpos;
+                 *writebuf = bufferpos;
+-            // Only update position if it extends
+-            // the required size of the buffer
+-            if (bufferpos + insize > position)
+-                position = bufferpos + insize;
++                if (bufferpos + insize > position)
++                    position = bufferpos + insize;
++            }
+         } break;
+ 
+         case WMI_STRINGOFFSET: {
+             UCHAR** countstr;
+-            USHORT  strsize;
++            ULONG   strsize = 0;
+             ULONG   inpos = va_arg(vl, ULONG);
+-            UCHAR*  bufferpos = Buffer + inpos;
+-            if (bufferpos + sizeof(USHORT) > endbuffer)
++            UCHAR*  bufferpos = NULL;
++            if (inpos > BufferSize || sizeof(USHORT) > BufferSize - inpos)
+                 overflow = TRUE;
++            else
++                bufferpos = Buffer + inpos;
+             if (readbuffer) {
+                 if (!overflow)
+                     strsize = *(USHORT*)bufferpos;
+-                else
+-                    strsize = 0;
+                 strsize += sizeof(USHORT);
+             } else {
+                 strsize = va_arg(vl, USHORT);
+             }
+-            if (bufferpos + strsize > endbuffer)
++            if (overflow || strsize > BufferSize - inpos)
+                 overflow = TRUE;
+             countstr = va_arg(vl, UCHAR**);
+             *countstr = NULL;
+-            if (!overflow)
++            if (!overflow) {
+                 *countstr = bufferpos;
+-            if (bufferpos + strsize > position)
+-                position = bufferpos + strsize;
++                if (bufferpos + strsize > position)
++                    position = bufferpos + strsize;
++            }
+         } break;
+ 
+         case WMI_DATETIME: {
+@@ -2466,6 +2477,11 @@ SessionExecuteMethod(
+                          WMI_DONE))
+         return STATUS_INVALID_DEVICE_REQUEST;
+ 
++    if (Method->DataBlockOffset < sizeof(WNODE_METHOD_ITEM) ||
++        Method->DataBlockOffset > BufferSize ||
++        Method->SizeDataBlock > BufferSize - Method->DataBlockOffset)
++        return STATUS_INVALID_DEVICE_REQUEST;
++
+     InBuffer = Buffer + Method->DataBlockOffset;
+ 
+     GetCountedUnicodeString(&instance, InstStr);
+@@ -2619,6 +2635,11 @@ BaseExecuteMethod(
+                          WMI_DONE))
+         return STATUS_INVALID_DEVICE_REQUEST;
+ 
++    if (Method->DataBlockOffset < sizeof(WNODE_METHOD_ITEM) ||
++        Method->DataBlockOffset > BufferSize ||
++        Method->SizeDataBlock > BufferSize - Method->DataBlockOffset)
++        return STATUS_INVALID_DEVICE_REQUEST;
++
+     InBuffer = Buffer + Method->DataBlockOffset;
+ 
+     switch (Method->MethodId) {
+@@ -3026,7 +3047,12 @@ WmiRegInfo(
+                          WMI_STRING, mofnamesz, &mofnameptr,
+                          WMI_STRING, RegistryPath->Length + sizeof(USHORT), &regpath,
+                          WMI_DONE)) {
+-        reginfo->BufferSize = RequiredSize;
++        if (Stack->Parameters.WMI.Buffer == NULL ||
++            Stack->Parameters.WMI.BufferSize < sizeof(ULONG)) {
++            *BytesWritten = 0;
++            return STATUS_BUFFER_TOO_SMALL;
++        }
++        *(ULONG *)Stack->Parameters.WMI.Buffer = RequiredSize;
+         *BytesWritten = sizeof(ULONG);
+         return STATUS_BUFFER_TOO_SMALL;
+     }

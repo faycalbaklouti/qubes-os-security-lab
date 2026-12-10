@@ -1,0 +1,104 @@
+From 0b1f8f7eb37216208fe2e5248a35ea0c0eb68ade Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 07:32:05 +0000
+Subject: [PATCH] gui-agent: sync screen size from capture before grants
+
+When the Windows desktop changes size outside SetVideoMode(),
+CaptureInitialize() allocates (*capture)->grant_refs for the current
+DXGI output dimensions while g_ScreenWidth and g_ScreenHeight keep
+their previous values. StartFrameProcessing() then passed
+FRAMEBUFFER_PAGE_COUNT(g_ScreenWidth, g_ScreenHeight) to
+SendScreenGrants(), reading past grant_refs when the desktop shrank
+and sending stale dimensions in MSG_WINDOW_DUMP.
+
+Read (*capture)->width and (*capture)->height once in
+StartFrameProcessing(), update g_ScreenWidth and g_ScreenHeight
+before SendWindowCreate(NULL), pass explicit dimensions to
+SendScreenGrants(), and widen FRAMEBUFFER_PAGE_COUNT to size_t.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-agent/capture.h | 2 +-
+ gui-agent/main.c    | 7 ++++++-
+ gui-agent/send.c    | 6 +++---
+ gui-agent/send.h    | 2 +-
+ 4 files changed, 11 insertions(+), 6 deletions(-)
+
+diff --git a/gui-agent/capture.h b/gui-agent/capture.h
+index 53cc614..46973a2 100644
+--- a/gui-agent/capture.h
++++ b/gui-agent/capture.h
+@@ -29,7 +29,7 @@
+ #include <xencontrol.h>
+ 
+ #define ALIGN(x, a)	(((x) + (a) - 1) & ~((a) - 1))
+-#define	FRAMEBUFFER_PAGE_COUNT(width, height)	(ALIGN(((width)*(height)*4), PAGE_SIZE) / PAGE_SIZE)
++#define	FRAMEBUFFER_PAGE_COUNT(width, height)	(ALIGN(((size_t)(width)*(size_t)(height)*4), PAGE_SIZE) / PAGE_SIZE)
+ 
+ 
+ // TODO: these structs should be opaque with functions to access public parts
+diff --git a/gui-agent/main.c b/gui-agent/main.c
+index 964fee7..f18260f 100755
+--- a/gui-agent/main.c
++++ b/gui-agent/main.c
+@@ -1141,6 +1141,11 @@ ULONG StartFrameProcessing(IN HANDLE newFrameEvent, IN HANDLE captureErrorEvent,
+     if (!(*capture))
+         return win_perror("CaptureInitialize");
+ 
++    UINT width = (*capture)->width;
++    UINT height = (*capture)->height;
++    g_ScreenWidth = width;
++    g_ScreenHeight = height;
++
+     ULONG status;
+     // send whole screen window, needed even in seamless mode
+     status = SendWindowCreate(NULL);
+@@ -1150,7 +1155,7 @@ ULONG StartFrameProcessing(IN HANDLE newFrameEvent, IN HANDLE captureErrorEvent,
+     g_LocalScreenDestroyed = FALSE;
+ 
+     // send the whole screen framebuffer map
+-    status = SendScreenGrants(FRAMEBUFFER_PAGE_COUNT(g_ScreenWidth, g_ScreenHeight), (*capture)->grant_refs);
++    status = SendScreenGrants(width, height, FRAMEBUFFER_PAGE_COUNT(width, height), (*capture)->grant_refs);
+     if (ERROR_SUCCESS != status)
+         return win_perror2(status, "SendScreenGrants");
+ 
+diff --git a/gui-agent/send.c b/gui-agent/send.c
+index 42df615..e890b17 100644
+--- a/gui-agent/send.c
++++ b/gui-agent/send.c
+@@ -37,7 +37,7 @@
+ 
+ static_assert(sizeof(ULONG) == sizeof(uint32_t), "ULONG has a different size than uint32_t");
+ 
+-ULONG SendScreenGrants(IN size_t numGrants, IN const ULONG* refs)
++ULONG SendScreenGrants(IN UINT width, IN UINT height, IN size_t numGrants, IN const ULONG* refs)
+ {
+     ULONG status = ERROR_INVALID_PARAMETER;
+     struct msg_hdr header;
+@@ -73,8 +73,8 @@ ULONG SendScreenGrants(IN size_t numGrants, IN const ULONG* refs)
+ 
+     dumpHdr.type = WINDOW_DUMP_TYPE_GRANT_REFS;
+     dumpHdr.bpp = 32;
+-    dumpHdr.width = g_ScreenWidth;
+-    dumpHdr.height = g_ScreenHeight;
++    dumpHdr.width = width;
++    dumpHdr.height = height;
+ 
+     if (!VCHAN_SEND(dumpHdr, L"dumpHdr"))
+     {
+diff --git a/gui-agent/send.h b/gui-agent/send.h
+index f2b0177..2a65c55 100644
+--- a/gui-agent/send.h
++++ b/gui-agent/send.h
+@@ -48,7 +48,7 @@
+ #define MessageHint      128  // (this bit is obsolete)
+ #define UrgencyHint      256  // urgency
+ 
+-ULONG SendScreenGrants(IN size_t numGrants, IN const ULONG* refs);
++ULONG SendScreenGrants(IN UINT width, IN UINT height, IN size_t numGrants, IN const ULONG* refs);
+ ULONG SendWindowCreate(IN const WINDOW_DATA *windowData);
+ ULONG SendWindowDestroy(IN HWND window);
+ ULONG SendWindowFlags(IN HWND window, IN uint32_t flagsToSet, IN uint32_t flagsToUnset);
+-- 
+2.43.0
+

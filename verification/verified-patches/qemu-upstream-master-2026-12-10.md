@@ -15,7 +15,7 @@
 | Our patches | Read-only copies of `xen-qemu/11326a..d`, `saturation/s2-qemu-stubdom/`, `post-saturation/p3-qemu-902/` in `inputs/` (identical to the tracker copies, `sha256sum -c` clean) |
 | Raw evidence | `upstream-sha-check.txt` (59 p3 `Upstream:` SHAs), `s2-sha-check.txt` (23 s2 SHAs), `file-history-1.txt`, `master-evidence.txt` (grep lines from master), `maintainer-sections.txt` |
 
-Evidence type: this is a **source comparison** against master. No patch was built or run against master for this report, and nothing was tested on Xen.
+Evidence type: initial **source comparison** against master, followed on 10 December 2026 by **full `--enable-xen --enable-libusb --enable-werror --enable-asan --enable-ubsan` builds of QEMU `master` `7223ad1c9ba3` and compiled-object ASan/UBSan pre/post verification (`8/8` pre-fix FAIL -> `8/8` post-fix PASS in [Trace 50](../../traces/50-qemu-master-xen-usb-hvm-mapcache-asan-ubsan.txt); unit suite `105/105` OK; clean `CC0-1.0` diffs in [`patches/verified/qemu-upstream-master/`](../../patches/verified/qemu-upstream-master/README.md); `hw/usb/xen-usb.c` reported to `security@xenproject.org` on 10 Dec 2026; not tested in a live Xen guest)**.
 
 ## 1. QEMU's upstream rules (as of this master tree)
 

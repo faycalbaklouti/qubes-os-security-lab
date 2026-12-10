@@ -2,14 +2,14 @@
 """
 Standalone & Lab-Integrated Runner for Lane 27
 (lane-27-chain-graph-reachability-solver: All-Pairs Multi-Hop Qubes OS 4.3.2
-73-Advisory Trust-Boundary & Primitive Composition Reachability Solver).
+74-Advisory Trust-Boundary & Primitive Composition Reachability Solver).
 
 Execution modes:
   1. Full Lab Cross-Check Mode (--require-lab, or when /srv/qubes-lab advisory
      tree is mounted):
      - Fails closed (exit 2) if --require-lab is passed and /srv/qubes-lab
        advisory/patch paths are absent or masked by tmpfs.
-     - Cross-checks all 73 advisory Markdown files (14 in 01/, 56 in 02/, 3 in
+     - Cross-checks all 74 advisory Markdown files (14 in 01/, 57 in 02/, 3 in
        03/) and 21 key verified patch files on disk.
      - Compiles & runs test_chain_primitive_algebra.c across GCC and Clang under
        both native (-O2 -g -Wall -Wextra -Werror) and AddressSanitizer/UBSan
@@ -131,7 +131,7 @@ def assert_tests_dir_clean() -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="Lane 27 73-Advisory Multi-Hop Trust-Boundary & Primitive Reachability Proof Runner"
+        description="Lane 27 74-Advisory Multi-Hop Trust-Boundary & Primitive Reachability Proof Runner"
     )
     ap.add_argument(
         "--require-lab",
@@ -263,7 +263,7 @@ def main() -> int:
         if args.require_lab:
             cli_cmd.append("--require-lab")
         cli_out = run_step(
-            f"Run standalone CLI 73-advisory graph solver report [mode={mode_label}]",
+            f"Run standalone CLI 74-advisory graph solver report [mode={mode_label}]",
             cli_cmd,
             env=san_env,
             cwd=scratch,
@@ -295,7 +295,7 @@ def main() -> int:
         assert_tests_dir_clean()
         print(
             f"\nLANE_27_ALL_PROOFS_PASSED [mode={mode_label}]: "
-            "73/73 advisories modeled, 5 pre-fix Class D multi-hop chains -> "
+            "74/74 advisories modeled, 5 pre-fix Class D multi-hop chains -> "
             "0 post-fix TARGET_PC_CONTROL paths across 1..8 hops, 3 chains with >=2 "
             "independent patch cut-sets, 8 C builds PC_CONTROLLED=0.",
             flush=True,

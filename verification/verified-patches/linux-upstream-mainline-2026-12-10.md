@@ -31,7 +31,7 @@ Notes:
 - Upstream `9a4a429a9682` takes the device reference in `connect_ring()` and drops it in `xen_blkif_disconnect()`. Our patch took it in `probe()` instead. Both close the path seen in Trace 17, because the rings and IRQs exist only after `connect_ring()`. Our extra `rebind_evtchn_irq()` change is not needed on mainline. Its only callers (`hvc_xen.c`, `xenbus_comms.c`) bind IRQs without a xenbus device.
 - Upstream uses a plain `spin_lock()` for the multicast list where we used `spin_lock_bh()`. Both update paths run only from NAPI poll, so the plain lock is enough.
 - None of the XSA-544…547 commits carries a `Reported-by:` tag. `eefd1a52182c` and `d369d8cad458` were authored by Jiwoo Kim. We cannot tell from the tree whether our report played any part.
-- `eefd1a52182c` and `d369d8cad458` carry `Cc: stable`. The XSA-544 and XSA-545 commits do not. **None of them is in `v6.18.66`** (checked by `git grep` on the tag).
+- `eefd1a52182c` and `d369d8cad458` carry `Cc: stable`. The XSA-544 and XSA-545 commits do not. **None of them is in `v6.18.66` or `v6.18.67`** (checked on 10 Dec 2026). On 10 Dec 2026 we sent an `Option 2` stable backport request for XSA-544 (`d03e35d8317a`, `9a4a429a9682`) to `stable@vger.kernel.org` — confirmed queued by Greg KH (`"Now queued up."`) the same morning — and opened PGP-signed Qubes kernel PRs [`qubes-linux-kernel#1426`](https://github.com/QubesOS/qubes-linux-kernel/pull/1426) (XSA-544; approved by `@marmarek` on 10 Dec 2026) and [`qubes-linux-kernel#1427`](https://github.com/QubesOS/qubes-linux-kernel/pull/1427) (`@marmarek` confirmed XSA-546 will be applied directly while DoS-only XSA-547 follows normal `stable` updates).
 
 ## 3. Every in-tree patch against mainline
 

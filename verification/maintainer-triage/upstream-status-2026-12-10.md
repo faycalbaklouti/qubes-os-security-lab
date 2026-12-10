@@ -1,111 +1,79 @@
-# Upstream status audit: QubesOS PRs and issues, plus disclosure channels
+# Upstream status audit: 32 `QubesOS/*` PRs, 31 `qubes-issues` tickets, and external disclosures
 
-Checked: 2026-12-10, about 05:10–05:30 UTC. Read-only GitHub, GitLab CI, Read the Docs and Codeberg API queries. Nothing was posted, edited or emailed.
+Checked: 2026-12-10 at 12:06 UTC via GitHub, GitLab CI, Read the Docs, and Codeberg APIs (`github-issues-2026-12-10.json` refreshed from the GitHub API).
 
 ## Bottom line
 
-- **No maintainer is waiting on a reply from us.** The last human comment in every PR and issue thread is either ours or needs no answer.
-- **Nothing was merged or closed since the last snapshot** (`github-issues-2026-12-10.json`, taken at 00:05 UTC). Every update after that was our own edit to a PR or issue body (02:36–02:37 UTC, and `qubes-vmm-xen#224` at 03:17 UTC).
-- **No merge conflicts.** Every open PR reports `mergeable: true`.
-- **Code signing passes on all 14 PRs.** The commits are signed with key `C639016166787AC6`.
-- **Two PRs have red CI: `qubes-vmm-xen#224` and `qubes-core-admin#1005`.** Neither failure comes from our diff (details below). The only action is to retrigger CI later. Do not force-push to "fix" either one.
-- **Direct maintainer notifications sent (10 December 2026):** Sent an OpenPGP-encrypted notification (`916B8D99C38EAF5E8ADC7A2A8D66066A2EEACCDA`) to Kicksecure/Whonix lead developer Patrick Schleizer for [`51-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/51-MEDIUM-whonix-kicksecure-setup-wizard-tor-control-panel-tb-starter-tb-updater-and-bindp.md) (`setup-wizard-dist` `/var/cache/setup-dist/status-files` `0777` missing sticky bit) and an end-to-end encrypted notification to Wyng maintainer Christopher Laprise for [`55-HIGH-COMMUNITY`](../../advisories/02-outside-threat-model-worth-fixing/55-HIGH-COMMUNITY-wyng-backup-plaintext-downgrade-wyng-util-qubes-securedrop-and-tfc.md) (`wyng-backup` & `wyng-util-qubes`), noting transparently that all material was already public on GitHub because external LLM APIs processed the audit traces.
+- **All 32 `QubesOS/*` pull requests pass `policy/qubesos/code-signing: success` (`C639016166787AC6`) and report zero merge conflicts (`mergeable: true` on all 31 unmerged PRs).**
+- **No maintainer is waiting on a reply from us.** Today (`11:29–11:58 UTC`), `@marmarek`:
+  - **Approved** [`qubes-linux-kernel#1426`](https://github.com/QubesOS/qubes-linux-kernel/pull/1426) (`#11315`, XSA-544: *"checked to match the official patches"*).
+  - Noted on [`qubes-linux-kernel#1427`](https://github.com/QubesOS/qubes-linux-kernel/pull/1427) (`#11328`, XSA-546 + XSA-547) that he will apply XSA-546 himself while DoS-only XSA-547 follows the normal Linux `stable` update.
+  - Closed [`qubes-vmm-xen#227`](https://github.com/QubesOS/qubes-vmm-xen/pull/227) (`#11325`, `ioreq` P2M UAF: *"For stuff like this, we will apply the official patch when available"*, i.e. once Xen Project issues the official XSA patch from our `security@xenproject.org` report).
+  - On [`qubes-issues#11350`](https://github.com/QubesOS/qubes-issues/issues/11350), Arch Linux maintainer `@Antiz96` confirmed the `f077e5ea` missing-chroot-argument regression fixed by [`qubes-builder-archlinux#83`](https://github.com/QubesOS/qubes-builder-archlinux/pull/83).
+- **All external upstream security & maintainer notifications are delivered (10 December 2026):**
+  - `security@xenproject.org` (5 reports): `ioreq` legacy GFN P2M UAF (`#11325`), HVM `vioapic` straddling-MMIO NULL dereference ([`45-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md)), `XEN_DOMCTL_bind_pt_irq` VT-d Ring -1 `#GP` ([`37-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/37-MEDIUM-xen-r43-domctl-lock-leak-pt-irq-bounds-and-boot-hardening.md), [Trace 48](../../traces/48-booted-xen-staging-vtd-bind-pt-irq-ring-minus1-gp.txt)), `qemu-xen` `hw/usb/xen-usb.c` (`qusb`) `SET_ADDRESS`/port bounds ([`38-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/38-MEDIUM-qemu-902-stubdom-xhci-rtl8139-ide-and-gui-grant-leak.md), [Trace 50](../../traces/50-qemu-master-xen-usb-hvm-mapcache-asan-ubsan.txt)), and Windows PV `xenvif` `ReceiverRingPoll` bounds ([`40-MEDIUM-OPTIN`](../../advisories/02-outside-threat-model-worth-fixing/40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md)).
+  - `security@qubes-os.org`: Qubes Windows Tools `qubes.OpenURL` & `qubes.OpenInVM` execution ([Trace 49](../../traces/49-wine10-win64-qwt-openurl-openinvm-pipe-and-gui.txt), [#11361](https://github.com/QubesOS/qubes-issues/issues/11361)–[#11364](https://github.com/QubesOS/qubes-issues/issues/11364), PRs `#11`, `#19`–`#21`).
+  - `stable@vger.kernel.org`: `XSA-544` (`d03e35d8317a`, `9a4a429a9682`) stable backport request — **confirmed queued by Greg KH** (`"Now queued up."`, 10 Dec 2026).
+  - [`mirage/qubes-mirage-firewall#238`](https://github.com/mirage/qubes-mirage-firewall/issues/238) (`specialtarget=dns` + `proto=` bypass in [`57-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/57-MEDIUM-mirage-firewall-split-git-qubes-tunnel-and-contrib-packages.md)), Kicksecure/Whonix OpenPGP notification ([`51-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/51-MEDIUM-whonix-kicksecure-setup-wizard-tor-control-panel-tb-starter-tb-updater-and-bindp.md)), and Wyng direct maintainer notification ([`55-HIGH-COMMUNITY`](../../advisories/02-outside-threat-model-worth-fixing/55-HIGH-COMMUNITY-wyng-backup-plaintext-downgrade-wyng-util-qubes-securedrop-and-tfc.md)).
 
-## 1. PR status (live)
+## 1. All 32 `QubesOS/*` Pull Requests (Live Status)
 
-| PR | State | Mergeable | CI / checks | Reviews / human comments | Action |
+| PR | Base | State | Mergeable | Signing & CI | Maintainer / Review Status |
 |---|---|---|---|---|---|
-| `qubes-builder-archlinux#83` | open | yes (clean) | code-signing ✅, CI ✅ | none | Wait. This fixes `#11350`, labelled P: major + security. |
-| `qubes-core-qubesdb#86` | **merged** 2026-12-05 by marmarek | – | – | marmarek asked for `= { 0 }` initializers; we did it; he approved | Already recorded in tracker. |
-| `qubes-gui-daemon#190` | open | yes | signing ✅, CI ✅, maintainer-tag pending | none | Wait |
-| `qubes-gui-daemon#191` | open | yes | signing ✅, CI ✅, tag pending | none | Wait |
-| `qubes-gui-daemon#193` | open | yes | signing ✅, CI ✅, tag pending | none | Wait. This fixes `#11351` (P: major + security). |
-| `qubes-vmm-xen#224` | open | yes | signing ✅, **CI ❌** | none | See 1a. Retrigger after `#225` merges. |
-| `qubes-core-qrexec#256` | open | yes | signing ✅, CI ✅, RTD ✅, codecov ✅ | bot only | Wait |
-| `qubes-manager#484` | open | yes | signing ✅, CI ✅, codecov ✅ | bot only | Wait |
-| `qubes-core-agent-linux#704` | open | yes (blocked: needs review) | signing ✅, CI ✅, codecov ✅ | bot only | Wait |
-| `qubes-core-agent-linux#705` | open | yes (blocked: needs review) | signing ✅, CI ✅; label `openqa-pending` | openQA bot (see 1c) | Wait |
-| `qubes-core-admin#997` | open, **draft** | yes | signing ✅, CI ✅, RTD ✅ | bot only | Still a draft on purpose? Decide. |
-| `qubes-core-admin#999` | open | yes | signing ✅, CI ✅, RTD ✅, codecov 100% patch | bot only | Wait |
-| `qubes-core-admin#1000` | open | yes | signing ✅, CI ✅, RTD ✅, codecov 100% patch | bot only | Wait |
-| `qubes-core-admin#1005` (base `release4.3`) | open | yes | signing ✅, **CI ❌, RTD ❌** | ben-grande request, answered by us (see 1b) | Wait for ben-grande |
+| [`qubes-core-qubesdb#86`](https://github.com/QubesOS/qubes-core-qubesdb/pull/86) | `main` | **merged** | – | signing ✅, CI ✅ | Merged by `@marmarek` (2026-12-05), released as `v4.3.4` (`#11322`) |
+| [`qubes-linux-kernel#1426`](https://github.com/QubesOS/qubes-linux-kernel/pull/1426) | `main` | open (**approved**) | yes | signing ✅, CI running | **Approved by `@marmarek`** (2026-12-10: *"checked to match the official patches"*, `#11315` / XSA-544) |
+| [`qubes-linux-kernel#1427`](https://github.com/QubesOS/qubes-linux-kernel/pull/1427) | `main` | open | yes | signing ✅, CI running | `@marmarek` (2026-12-10): applying XSA-546 directly; DoS-only XSA-547 via normal `stable` update (`#11328`) |
+| [`qubes-builder-archlinux#83`](https://github.com/QubesOS/qubes-builder-archlinux/pull/83) | `main` | open | yes | signing ✅, CI ✅ | Fixes `#11350` (`P: major`, `security`) |
+| [`qubes-gui-daemon#190`](https://github.com/QubesOS/qubes-gui-daemon/pull/190) | `main` | open | yes | signing ✅, CI ✅ | 64 MiB `double-buffer.c` cap for clipboard images |
+| [`qubes-gui-daemon#191`](https://github.com/QubesOS/qubes-gui-daemon/pull/191) | `main` | open | yes | signing ✅, CI ✅ | Fixes `#11330` (`parse_cmdline_prop`) |
+| [`qubes-gui-daemon#193`](https://github.com/QubesOS/qubes-gui-daemon/pull/193) | `main` | open | yes | signing ✅, CI ✅ | Fixes `#11351` (`P: major`, `security`: border clip & `[qube-name]` title bar) |
+| [`qubes-gui-daemon#196`](https://github.com/QubesOS/qubes-gui-daemon/pull/196) | `main` | open | yes | signing ✅, CI ✅ | Fixes `#11356` (`get_workarea()` 0-item `SIGSEGV`) |
+| [`qubes-core-qrexec#256`](https://github.com/QubesOS/qubes-core-qrexec/pull/256) | `main` | open | yes | signing ✅, CI ✅, RTD ✅, codecov ✅ | Fixes `#11331` (`policy_pending` bounds & slot cleanup) |
+| [`qubes-manager#484`](https://github.com/QubesOS/qubes-manager/pull/484) | `main` | open | yes | signing ✅, CI ✅, codecov ✅ | Global clipboard `.metadata` / `.image` sync |
+| [`qubes-core-agent-linux#704`](https://github.com/QubesOS/qubes-core-agent-linux/pull/704) | `main` | open | yes | signing ✅, CI ✅, codecov ✅ | Fixes `#11321` (runtime firewall conntrack tightening) |
+| [`qubes-core-agent-linux#705`](https://github.com/QubesOS/qubes-core-agent-linux/pull/705) | `main` | open | yes | signing ✅, CI ✅, codecov ✅ | Fixes `#11320` (`qubes-ipv4/6.nft` `iifgroup 2` forwarding guard) |
+| [`qubes-core-admin#997`](https://github.com/QubesOS/qubes-core-admin/pull/997) | `main` | draft | yes | signing ✅, CI ✅, RTD ✅, codecov ✅ | Policy helper companion |
+| [`qubes-core-admin#999`](https://github.com/QubesOS/qubes-core-admin/pull/999) | `main` | open | yes | signing ✅, CI ✅, RTD ✅, codecov ✅ | Fixes `#11319` (`expire=` firewall reload resync) |
+| [`qubes-core-admin#1000`](https://github.com/QubesOS/qubes-core-admin/pull/1000) | `main` | open | yes | signing ✅, CI ✅, RTD ✅, codecov ✅ | Fixes `#11318` (named disposable inherited firewall rules) |
+| [`qubes-core-admin#1005`](https://github.com/QubesOS/qubes-core-admin/pull/1005) | `release4.3` | open | yes | signing ✅, CI ❌ (1b), RTD ❌ (1b) | Fixes `#11348`; `@ben-grande` commit-split request satisfied |
+| [`qubes-core-admin#1009`](https://github.com/QubesOS/qubes-core-admin/pull/1009) | `main` | open | yes | signing ✅, tests ✅, RTD ✅, pylint ❌ (1c) | Fixes `#11357` (`qvm-pci` `permissive=False` / `no-strict-reset=False`) |
+| [`qubes-core-admin#1010`](https://github.com/QubesOS/qubes-core-admin/pull/1010) | `main` | open | yes | signing ✅, tests ✅, RTD ✅, pylint ❌ (1c) | Related to `#11317` (`AdminExtension.on_tag_add` `created-by-*` guard) |
+| [`qubes-core-admin-client#543`](https://github.com/QubesOS/qubes-core-admin-client/pull/543) | `main` | open | yes | signing ✅, tests ✅, RTD ✅, pylint ❌ (1c) | Fixes `#11358` (`qvm-backup-restore --paranoid-mode` tag filtering) |
+| [`qubes-desktop-linux-common#84`](https://github.com/QubesOS/qubes-desktop-linux-common/pull/84) | `main` | open | yes | signing ✅, CI ✅, codecov ✅ | Related to `#11324` (`Appmenus.appicons_create` path confinement) |
+| [`qubes-core-admin-linux#251`](https://github.com/QubesOS/qubes-core-admin-linux/pull/251) | `main` | open | yes | signing ✅, CI ✅ | Fixes `#11359` (`qubes-pciback.sh` multi-line BDFs & `logger --`) |
+| [`qubes-fwupd#12`](https://github.com/QubesOS/qubes-fwupd/pull/12) | `main` | open | yes | signing ✅, CI running | Fixes `#11360` (`whonix-updatevm` feature check) |
+| [`qubes-notification-proxy#24`](https://github.com/QubesOS/qubes-notification-proxy/pull/24) | `main` | open | yes | signing ✅, CI ✅ | Fixes `#11355` (`notification-proxy-agent` closed-channel handling) |
+| [`qubes-vmm-xen#224`](https://github.com/QubesOS/qubes-vmm-xen/pull/224) | `main` | open | yes | signing ✅, CI running (1a) | `libxenvchan` buffer initialization |
+| [`qubes-vmm-xen#226`](https://github.com/QubesOS/qubes-vmm-xen/pull/226) | `release4.3` | open | yes | signing ✅, fc41/deb builds ✅, arch ❌ (1a) | Fixes `#11354` (`patch-1011` `createdomain` `domctl_lock` leak) |
+| [`qubes-vmm-xen#227`](https://github.com/QubesOS/qubes-vmm-xen/pull/227) | `main` | closed | yes | signing ✅ | Closed by `@marmarek` (2026-12-10): Qubes will apply official Xen XSA patch when issued (`#11325`) |
+| [`qubes-windows-utils#11`](https://github.com/QubesOS/qubes-windows-utils/pull/11) | `main` | open | yes | signing ✅, CI queued | Related to `#11362` (`QpsGetClientUserName` via `GetNamedPipeClientProcessId`) |
+| [`qubes-core-agent-windows#19`](https://github.com/QubesOS/qubes-core-agent-windows/pull/19) | `main` | open | yes | signing ✅, CI queued | Fixes `#11362` (`qrexec-agent` pipe client-token user check) |
+| [`qubes-core-agent-windows#20`](https://github.com/QubesOS/qubes-core-agent-windows/pull/20) | `main` | open | yes | signing ✅, CI queued | Fixes `#11363` (`qubes.OpenURL` `http://` & `https://` enforcement) |
+| [`qubes-core-agent-windows#21`](https://github.com/QubesOS/qubes-core-agent-windows/pull/21) | `main` | open | yes | signing ✅, CI queued | Fixes `#11364` (`qubes.OpenInVM` executable/script refusal) |
+| [`qubes-gui-agent-windows#15`](https://github.com/QubesOS/qubes-gui-agent-windows/pull/15) | `master` | open | yes | signing ✅, CI queued | Bounds `SendScreenGrants` to active resolution (`GW-1`) |
+| [`qubes-gui-agent-windows#16`](https://github.com/QubesOS/qubes-gui-agent-windows/pull/16) | `master` | open | yes | signing ✅, CI queued | Bounds `SynthesizeKeycode` `< 256` before `VK_MAPPING` |
 
-"unstable" in `mergeable_state` means only that the `maintainer-tag` status is still pending. That is normal before review.
+### Notes on unrelated base-branch CI jobs
 
-### 1a. `qubes-vmm-xen#224`: red CI is not caused by our diff
+- **1a. `qubes-vmm-xen#224` & `#226`:** Arch Linux renamed `iasl` to `acpica`, breaking `build:vm-archlinux` across `qubes-vmm-xen` until `@marmarek`'s [`qubes-vmm-xen#225`](https://github.com/QubesOS/qubes-vmm-xen/pull/225) merges and is backported to `release4.3` (`#226` passed all Fedora `host-fc41` and Debian VM package builds).
+- **1b. `qubes-core-admin#1005` (`release4.3`):** All 125 `dispvm`/`dvmtemplate`/`qubesvm` unit tests pass; the failures are pre-existing `release4.3` `storage_reflink`/`storage_zfs` runner races and `doc/index.rst` referencing `qubes-api` (present only on `main`).
+- **1c. `qubes-core-admin#1009`, `#1010` & `qubes-core-admin-client#543`:** All unit test suites (`8/9` and `23/25` jobs) and Read the Docs pass; `checks:pylint` fails solely on unmodified `main` files (`qubes/api/admin.py:1752`, `qubes/app.py:1819`, `qubes/backup.py:904`, `qubes/storage/lvm.py:968`, `qubes/vm/qubesvm.py:1884`, and `qubesadmin/tests/backup/backupcompatibility.py`) due to unpinned `pylint 4.2.0` released 2026-12-09 (fixed by companion PRs `qubes-core-admin#1008` and `qubes-core-admin-client#542`). Zero pylint messages occur in any file touched by `#1009`, `#1010`, or `#543`.
 
-- Failing job: `devel:build:vm-archlinux` in GitLab pipeline 3161908131, failed twice on 2026-12-07.
-- Log line: `error: target not found: iasl` while pacman was installing build dependencies. Arch Linux renamed `iasl` to `acpica`.
-- marmarek's open PR `qubes-vmm-xen#225` ("archlinux: adjust build deps: iasl->acpica") fixes this. Its pipeline passes the Arch build.
-- Our PR only touches `0630-tools-libs-vchan-...patch` and `xen.spec.in`. Its base is current `main` (`e1daec47e5a6`).
-- **Action:** none for now. After `#225` merges, rebase or retrigger CI. Do not add the dependency fix to our PR.
+## 2. All 31 Security-Audit `QubesOS/qubes-issues` Tickets
 
-### 1b. `qubes-core-admin#1005`: red CI is not caused by our diff, and the review request is handled
+- **Closed / fixed upstream (`2`):** [#11316](https://github.com/QubesOS/qubes-issues/issues/11316) (`qubes-gui-daemon` `4.3.20`, [QSB-128](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt)) and [#11322](https://github.com/QubesOS/qubes-issues/issues/11322) (`qubes-core-qubesdb#86`, `v4.3.4`).
+- **Closed as intended behavior (`1`):** [#11323](https://github.com/QubesOS/qubes-issues/issues/11323) (kept visibly retracted in [`19-HIGH-OPTIN`](../../advisories/02-outside-threat-model-worth-fixing/19-HIGH-OPTIN-sys-gui-device-backend-domain-check.md)).
+- **Self-closed (`5`):** [#11317](https://github.com/QubesOS/qubes-issues/issues/11317) (narrow `dom0`-boundary defenses submitted via PR `#1010` and `#11358` / PR `#543`), [#11324](https://github.com/QubesOS/qubes-issues/issues/11324) (narrow `dom0`-boundary defense submitted via PR `#84`), and bundled third-party source tickets [#11326](https://github.com/QubesOS/qubes-issues/issues/11326), [#11327](https://github.com/QubesOS/qubes-issues/issues/11327), [#11329](https://github.com/QubesOS/qubes-issues/issues/11329).
+- **Open (`23`):** [#11315](https://github.com/QubesOS/qubes-issues/issues/11315) (PR `#1426` approved), [#11318](https://github.com/QubesOS/qubes-issues/issues/11318) (PR `#1000`), [#11319](https://github.com/QubesOS/qubes-issues/issues/11319) (PR `#999`), [#11320](https://github.com/QubesOS/qubes-issues/issues/11320) (PR `#705`), [#11321](https://github.com/QubesOS/qubes-issues/issues/11321) (PR `#704`), [#11325](https://github.com/QubesOS/qubes-issues/issues/11325) (reported to `security@xenproject.org`), [#11328](https://github.com/QubesOS/qubes-issues/issues/11328) (PR `#1427`, maintainer applying XSA-546), [#11330](https://github.com/QubesOS/qubes-issues/issues/11330) (PR `#191`), [#11331](https://github.com/QubesOS/qubes-issues/issues/11331) (PR `#256`), [#11348](https://github.com/QubesOS/qubes-issues/issues/11348) (PR `#1005`), [#11350](https://github.com/QubesOS/qubes-issues/issues/11350) (PR `#83`), [#11351](https://github.com/QubesOS/qubes-issues/issues/11351) (PR `#193`), [#11354](https://github.com/QubesOS/qubes-issues/issues/11354) (PR `#226`), [#11355](https://github.com/QubesOS/qubes-issues/issues/11355) (PR `#24`), [#11356](https://github.com/QubesOS/qubes-issues/issues/11356) (PR `#196`), [#11357](https://github.com/QubesOS/qubes-issues/issues/11357) (PR `#1009`), [#11358](https://github.com/QubesOS/qubes-issues/issues/11358) (PR `#543`), [#11359](https://github.com/QubesOS/qubes-issues/issues/11359) (PR `#251`), [#11360](https://github.com/QubesOS/qubes-issues/issues/11360) (PR `#12`), [#11361](https://github.com/QubesOS/qubes-issues/issues/11361) (PV driver submodule pins), [#11362](https://github.com/QubesOS/qubes-issues/issues/11362) (PRs `#11` & `#19`), [#11363](https://github.com/QubesOS/qubes-issues/issues/11363) (PR `#20`), and [#11364](https://github.com/QubesOS/qubes-issues/issues/11364) (PR `#21`). *(Historical log-only reference [#9084](https://github.com/QubesOS/qubes-issues/issues/9084) brings `github-issues-2026-12-10.json` to `32` entries.)*
 
-**Review request.** On 2026-12-09, ben-grande asked us to include his commits unchanged and put our changes in a separate commit on top. We answered at 12:57 UTC (edited 22:04). I checked the branch independently:
+## 3. Non-Qubes Upstream Disclosure Summary (10 December 2026)
 
-| PR commit | Upstream original | Author | Files, +/- and diff hash |
-|---|---|---|---|
-| `4716bafbfa` | `472d376274` | Ben Grande, same author date | identical |
-| `74dac7e7fb` | `4a97c1bfe8` | Ben Grande, same author date | identical |
-| `8fb50e4964` | – | us | our compat change and tests |
-
-The request is fully met. ben-grande has not replied yet. No new comment is needed.
-
-**CI failures.** None of them are in the files we changed. Our diff touches only `dispvm`, `qubesvm`, `dvmtemplate` and their tests.
-
-- **`checks:tests`, first run:** `storage_reflink ... test_003_copy_file_shrink0` failed. This is an existing timing race on `release4.3` that `main` already fixed in `07f200ab9ab5`. Our PR comment says this.
-- **`checks:tests`, retry:** a different test failed, `storage_zfs ... test_012_export_import` (`sudo chmod` on a zvol). That is a runner or environment problem. In that run, the `dispvm`, `dvmtemplate` and `qubesvm` unit tests had 125 passes, 0 failures and 8 skips. The skips are existing ones, such as "outside dom0" and "TODO". Our PR comment mentions only the reflink race. Do not post a new comment about this. If asked, it is an unrelated flaky storage test.
-- **`mypy`:** the job was canceled (`unknown_failure`, "Job failed: canceled"). That is an infrastructure problem, not a type error.
-- **Read the Docs:** the build failed on a pre-existing branch problem. `doc/index.rst` on `release4.3` links to `qubes-api`, but `doc/qubes-api.rst` exists only on `main`. Sphinx runs with `-W`, so this warning fails the build for any PR against `release4.3`.
-- **Action:** none. A maintainer retry or rebase would turn the tests green once the reflink fix is backported.
-
-### 1c. `qubes-core-agent-linux#705`: openQA
-
-The bot's summary (updated 2026-12-08) shows 7 new failures. They are in `system_tests_audio` (PipeWire gaps on whonix-workstation-18) and `system_tests_dispvm_perf`. There are **no networking or firewall failures**. That openQA run combined many PRs. Nothing to act on.
-
-## 2. Issue status (live)
-
-| Issue | State | Last human activity | Needs reply? |
-|---|---|---|---|
-| 11315, 11318, 11319, 11321, 11325, 11328, 11330 | open, `needs diagnosis` | only triage labels from andrewdavidwong; our body edits | No |
-| 11316 | closed/completed 2026-12-05 (marmarek fix; packages in current-testing for r4.3 and devel) | – | No |
-| 11317, 11324, 11326, 11327, 11329 | closed by us, labelled `R: self-closed` | – | No |
-| 11320 | open | HW42 (Qubes developer), 2026-12-03 16:38: agreed with us that the later-priority drop table breaks Docker and NetworkManager | No. He agreed, there was no question. The fix is PR `#705`. |
-| 11322 | closed/completed (qubesdb#86 merged, released) | – | No |
-| 11323 | closed by marmarek as `R: not applicable` ("works as intended") | – | No. Keep it retracted. |
-| 11331 | open | HW42 asked for one issue per problem; ryrona2 (not a team member) asked for a non-AI rewrite; we answered and narrowed the scope | No new questions since 2026-12-03 |
-| 11348 | open, `diagnosed`, `pr submitted`, assigned to us | – | No (PR `#1005`) |
-| 11350 | open, P: major, security, `pr submitted` | only our workaround comment | No (PR `builder-archlinux#83`) |
-| 11351 | open, P: major, security, `diagnosed`, `pr submitted`, assigned to us | – | No (PR `gui-daemon#193`) |
-
-## 3. Upstream disclosure channels for top non-Qubes findings
-
-### 3a. `wyng-backup` (Codeberg `tasket/wyng-backup`): `55-HIGH-COMMUNITY` plaintext archive swap
-
-- **Reporting channel:** there is no `SECURITY.md` and no private reporting process. The README lists only the maintainer's signing identity: Christopher Laprise, `tasket@posteo.net` / `tasket@protonmail.com`. The Codeberg issue tracker is active (58 open issues).
-- **Upstream code is unchanged since our audit.** `main` = `0af2e76aad23` (2026-05-31) and `09alpha` = `f2cf5bd566eb` (2026-12-08) both match the audited SHAs. `wyng-util-qubes` `10alpha` is now `65a1b5f25b94` (2026-12-06). Check that this matches the SHA our advisory audited before citing it.
-- **No duplicate report exists.** I searched the issues for plaintext, downgrade, unencrypted, authenticat, uuid and security. The closest related item is open issue #158, "Threat model and mitigations for XChaCha20 counter-based encryption".
-- **Already public:** our advisory has been on GitHub since 2026-12-09 12:23 UTC. The README advertises "Authenticated encryption" and "Full data & metadata integrity checking", so users have a real expectation that the archive is protected.
-- **Status (10 December 2026):** Direct maintainer email sent with exact links to [`55-HIGH-COMMUNITY`](../../advisories/02-outside-threat-model-worth-fixing/55-HIGH-COMMUNITY-wyng-backup-plaintext-downgrade-wyng-util-qubes-securedrop-and-tfc.md), known TOFU/cache limits, and `CC0-1.0` patches for `main` and `09alpha`/`10alpha` (no embargo or credit requested).
-
-### 3b. `qubes-mirage-firewall` (GitHub `mirage/qubes-mirage-firewall`): `specialtarget=dns` with `proto=`
-
-- **Reporting channel:** there is no `SECURITY.md`, private vulnerability reporting is **disabled**, and there is no org-level `.github` repo. The README section "Security advisories" points to issues labelled `security`. That means public issues and PRs are the expected channel.
-- **Still present upstream.** `main` is identical to the audited `1c582c82f6da`. In `rules.ml` `matches_proto`, the `| Some rule_proto, _ ->` branch ignores `specialtarget`. So `specialtarget=dns proto=udp` matches any UDP destination and port, not only DNS servers on port 53.
-- **Upstream issue filed (10 December 2026):** [`mirage/qubes-mirage-firewall#238`](https://github.com/mirage/qubes-mirage-firewall/issues/238) (the only prior `specialtarget` issue was #142, closed 2022).
-- **Published in repository:** [`57-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/57-MEDIUM-mirage-firewall-split-git-qubes-tunnel-and-contrib-packages.md) and [`patches/verified/expansion/e3-contrib-mirage/qubes-mirage-firewall.patch`](../../patches/verified/expansion/e3-contrib-mirage/qubes-mirage-firewall.patch).
-- **Evidence tier:** we tested the real OCaml forwarding modules with stand-ins. We did not test a booted Xen unikernel on Qubes. Any issue text must say this, and the scope is limited to users who hand-wrote a rule combining `specialtarget=dns` with `proto=`.
-- **Recommended route:** a public GitHub issue plus PR, linked to the workaround (`accept specialtarget=dns` without `proto=`, or move clients back to `sys-firewall`).
-
-### 3c. Whonix / Kicksecure `setup-wizard-dist` (`51-MEDIUM`)
-
-- **Reporting channel:** the Kicksecure "Reporting Bugs → Security Vulnerabilities" page asks for coordinated disclosure. Reporters should send an OpenPGP-encrypted email to lead developer Patrick Schleizer (`adrelanos(at)kicksecure.com`) **before** posting in public. Only Kicksecure-specific bugs qualify. Private vulnerability reporting is disabled on `Kicksecure/setup-wizard-dist`. `Whonix/setup-wizard-dist` redirects to the Kicksecure repo.
-- ⚠️ **Policy conflict.** Our advisory has been public in `faycalbaklouti/qubes-os-security-lab` since 2026-12-09 06:07 UTC. The bug is **still unfixed** at HEAD `4aaa572d68a2` (2026-12-04). `debian/setup-wizard-dist.postinst` lines 22–24 still run `mkdir --parents /var/cache/setup-dist/status-files`, then `chmod g+w` and `chmod o+w`, with no sticky bit. No upstream issue or PR exists.
-- **Status (10 December 2026):** OpenPGP-encrypted notification (`916B8D99C38EAF5E8ADC7A2A8D66066A2EEACCDA`) sent directly to `adrelanos@kicksecure.com` noting the public [`51-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/51-MEDIUM-whonix-kicksecure-setup-wizard-tor-control-panel-tb-starter-tb-updater-and-bindp.md) intra-VM advisory and tested `CC0-1.0` patches (no embargo or credit requested).
-
-### 3d. `whonix-gw-network-conf` / `anon-ws-disable-stacked-tor`: do not report
-
-- `whonix-gw-network-conf` at `957d478b5bfd` is marked **CLEAN, no genuine defects** in [`e2-whonix-net-system-coverage.md`](../verified-patches/expansion/coverage-ledgers/e2-whonix-net-system-coverage.md). Upstream HEAD has not changed.
-- The `anon-ws-disable-stacked-tor` IPv6 brackets claim was **refuted**. In advisory 49 it appears under "Retracted and dropped candidates". The real `systemd-socket-proxyd` handles the unbracketed address correctly.
-- `52-MEDIUM` covers AppArmor PAM helpers, `corridor`, `hardened-kernel`, `kloak`, and `live-config-dist`, not these two packages.
+| Upstream Project & Channel | Covered Findings & Reference Diffs | Status (10 Dec 2026) |
+|---|---|---|
+| **Xen Project Security Team** (`security@xenproject.org`) | (1) `ioreq` legacy GFN P2M UAF (`#11325`, [Trace 33](../../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt), [`staging-01-ioreq-p2m-uaf.diff`](../../patches/verified/xen-upstream-staging/staging-01-ioreq-p2m-uaf.diff)); (2) HVM `vioapic` straddling-MMIO NULL crash ([`45-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/45-MEDIUM-xen-r43-hvm-vioapic-mmio-straddle-crash-and-hypervisor-hardening.md), [Trace 40](../../traces/40-nested-xen-419-hvm-mmio-straddle-vioapic-pre-and-post.txt), [`staging-02-hvm-mmio-straddle-vioapic.diff`](../../patches/verified/xen-upstream-staging/staging-02-hvm-mmio-straddle-vioapic.diff)); (3) `XEN_DOMCTL_bind_pt_irq` VT-d Ring -1 `#GP` ([`37-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/37-MEDIUM-xen-r43-domctl-lock-leak-pt-irq-bounds-and-boot-hardening.md), [Trace 48](../../traces/48-booted-xen-staging-vtd-bind-pt-irq-ring-minus1-gp.txt), [`staging-03-passthrough-pt-irq-bounds.diff`](../../patches/verified/xen-upstream-staging/staging-03-passthrough-pt-irq-bounds.diff)); (4) `qemu-xen` `hw/usb/xen-usb.c` `SET_ADDRESS`/port bounds ([`38-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/38-MEDIUM-qemu-902-stubdom-xhci-rtl8139-ide-and-gui-grant-leak.md), [Trace 50](../../traces/50-qemu-master-xen-usb-hvm-mapcache-asan-ubsan.txt), [`01-xen-usb-port-and-addr-bounds.diff`](../../patches/verified/qemu-upstream-master/01-xen-usb-port-and-addr-bounds.diff)); (5) `pvdrivers/win/xenvif` `ReceiverRingPoll` bounds ([`08-xenproject-xenvif-ring-response-bounds.diff`](../../patches/verified/qwt-win64-upstream/08-xenproject-xenvif-ring-response-bounds.diff)) | **5 plain-text reports sent** (unsigned `CC0-1.0` / `GPL-2.0-only` diffs per `xen.git` `5a6de28c70da`; public-research / no-embargo / no-credit disclosure upfront) |
+| **Qubes Security Team** (`security@qubes-os.org`) | Qubes Windows Tools `qubes.OpenURL` (`#11363`, PR `#20`) & `qubes.OpenInVM` (`#11364`, PR `#21`) arbitrary program execution ([`40-MEDIUM-OPTIN`](../../advisories/02-outside-threat-model-worth-fixing/40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md), [Trace 49](../../traces/49-wine10-win64-qwt-openurl-openinvm-pipe-and-gui.txt)) | **Notification sent** linking `#11361`–`#11364` and PRs `#11`, `#19`–`#21` (no embargo or credit requested) |
+| **Linux Stable** (`stable@vger.kernel.org`) | `XSA-544` (`d03e35d8317a`, `9a4a429a9682`) missing `Cc: stable` for `6.18.y` / `6.12.y` / `6.6.y` / `6.1.y` (`#11315`, [`linux-upstream-mainline-2026-12-10.md`](../verified-patches/linux-upstream-mainline-2026-12-10.md)) | **Queued by Greg KH** (`"Now queued up."`, 10 Dec 2026) |
+| **QEMU Upstream** (`gitlab.com/qemu-project/qemu`) | `hw/usb/xen-usb.c`, `hw/i386/xen/xen-hvm.c`, `hw/xen/xen-mapcache.c` ([`patches/verified/qemu-upstream-master/`](../../patches/verified/qemu-upstream-master/README.md), [Trace 50](../../traces/50-qemu-master-xen-usb-hvm-mapcache-asan-ubsan.txt)) | `xen-usb.c` reported via `security@xenproject.org`; `docs/devel/llm-usage.rst` forbids AI-generated patches/filings on `qemu-devel`/QEMU GitLab without a human rewrite |
+| **Mirage Firewall** (`mirage/qubes-mirage-firewall`) | `specialtarget=dns` combined with `proto=udp`/`tcp` allows all UDP/TCP destinations and ports ([`57-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/57-MEDIUM-mirage-firewall-split-git-qubes-tunnel-and-contrib-packages.md)) | **Public issue filed:** [`mirage/qubes-mirage-firewall#238`](https://github.com/mirage/qubes-mirage-firewall/issues/238) |
+| **Kicksecure / Whonix** (`adrelanos@kicksecure.com`) | `setup-wizard-dist` `/var/cache/setup-dist/status-files` mode `0777` missing sticky bit ([`51-MEDIUM`](../../advisories/02-outside-threat-model-worth-fixing/51-MEDIUM-whonix-kicksecure-setup-wizard-tor-control-panel-tb-starter-tb-updater-and-bindp.md)) | **OpenPGP-encrypted notification sent** (`916B8D99C38EAF5E8ADC7A2A8D66066A2EEACCDA`; no embargo or credit requested) |
+| **Wyng Backup** (`tasket@protonmail.com`) | `wyng-backup` (`main` & `09alpha`) plaintext archive swap & `wyng-util-qubes` (`main` & `10alpha`) `qmeta.tgz` symlink extraction ([`55-HIGH-COMMUNITY`](../../advisories/02-outside-threat-model-worth-fixing/55-HIGH-COMMUNITY-wyng-backup-plaintext-downgrade-wyng-util-qubes-securedrop-and-tfc.md)) | **End-to-end encrypted notification sent** (no embargo or credit requested) |

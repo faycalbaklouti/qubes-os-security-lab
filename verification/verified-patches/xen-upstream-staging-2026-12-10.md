@@ -1,6 +1,6 @@
 # Upstream Xen (`xen.git`) Security Reporting Review and Reference Diffs
 
-Only two Xen findings in the repository meet all four bars for reporting to `security@xenproject.org` today. They are the `ioreq` legacy GFN freed-page P2M mapping bug (`11325-xen-419-ioreq-p2m-uaf.patch`) and the HVM straddling MMIO `vioapic` NULL-dereference host crash (`0012-x86-hvm-reject-straddling-MMIO-accesses-after-domain.patch`).
+**Update (10 December 2026, post-VT-d boot proof):** Three Xen findings in the repository now meet all four bars and have been reported to `security@xenproject.org` with booted hypervisor traces and `-Wall -Werror` `staging` reference diffs: (1) the `ioreq` legacy GFN freed-page P2M mapping bug (`11325`, [Trace 33](../../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt)), (2) the HVM straddling MMIO `vioapic` NULL-dereference host crash (`p1-xen-419/0012`, [Trace 40](../../traces/40-nested-xen-419-hvm-mmio-straddle-vioapic-pre-and-post.txt)), and (3) `XEN_DOMCTL_bind_pt_irq` out-of-bounds PCI `device`/`intx` Ring -1 `#GP` hypervisor crash (`s1-xen-boot/0012`, newly demonstrated on booted `xen.git` `staging` `12bd238473c9` `CONFIG_DEBUG=n` with Intel VT-d in [Trace 48](../../traces/48-booted-xen-staging-vtd-bind-pt-irq-ring-minus1-gp.txt), [`staging-03-passthrough-pt-irq-bounds.diff`](../../patches/verified/xen-upstream-staging/staging-03-passthrough-pt-irq-bounds.diff)).
 
 ---
 
@@ -46,7 +46,7 @@ We traced `XEN_DOMCTL_bind_pt_irq` and `XEN_DOMCTL_unbind_pt_irq` on `staging` (
 4. In upstream `xen.git`, the stubdomain also passes `irq_access_permitted(currd, irq)` for passed-through PCI devices. Upstream `pci_add_dm_done()` (`tools/libs/light/libxl_pci.c:1395-1413`) grants legacy INTx permission, and MSI creation (`create_irq(NUMA_NO_NODE, true)` in `xen/arch/x86/irq.c:3036`) grants access to `current->domain`.
 5. Upstream `XSA-509` (`2026-09-08`, `CVE-2026-62437`, commit `328a146143`) fixed a dying-domain leak in `pt_irq_create_bind()` on this exact `XEN_DOMCTL_bind_pt_irq` device-model path.
 
-**Verdict on `s1-xen-boot/0012`:** Passes **Bar 1** and **Bar 2**, and compiles cleanly with `-Werror` once rebased onto `staging` context, **but fails Bar 3**. No booted-hypervisor test has demonstrated the out-of-bounds bit write on a running system.
+**Verdict on `s1-xen-boot/0012` (updated 10 Dec 2026):** **PASSES ALL FOUR BARS — REPORTED TO `security@xenproject.org`.** Booting `xen.git` `staging` `12bd238473c9` (`CONFIG_DEBUG=n`) under QEMU `q35` + `-device intel-iommu,intremap=on,caching-mode=on` ([Trace 48](../../traces/48-booted-xen-staging-vtd-bind-pt-irq-ring-minus1-gp.txt)) confirmed that unprivileged `d2` (`XSM_DM_PRIV` target `d1`, GSI 11 granted) calling `XEN_DOMCTL_bind_pt_irq(d1, machine_irq=11, PT_IRQ_TYPE_PCI, dev=127, intx=3)` followed by two guest slave-PIC EOIs (`outb 0x63, 0xa0`) clears bit 63 of `hvm_irq->dpci` (`0xffff8300... -> 0x7fff8300...`) and crashes Xen in Ring -1 (`FATAL TRAP: vec 13, #GP[0000]` at `hvm_dpci_eoi+0x263`), while [`staging-03-passthrough-pt-irq-bounds.diff`](../../patches/verified/xen-upstream-staging/staging-03-passthrough-pt-irq-bounds.diff) returns `-22` (`-EINVAL`) and survives.
 
 ### 2.2 2-vCPU HVM vPIC `BUG_ON` (`p1-xen-419/0001`) on `staging` (`0bb2cc5cde1d`)
 

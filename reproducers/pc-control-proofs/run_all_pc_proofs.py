@@ -13,7 +13,7 @@ Executes:
          canary+int3, canary+_exit(1), cs-prefixed non-canonical call, and non-exec r--p ELF header jump (PC_CONTROLLED=1)
   2. All 17 per-issue/expansion PC-control proof suites (lane-01..lane-16, lane-18)
      covering the analyzed findings across all 16 active linked qubes-issues
-     (#11315-#11322, #11324-#11331; closed #11323 documented) and all 73
+     (#11315-#11322, #11324-#11331; closed #11323 documented) and all 74
      advisories in folders 01, 02, and 03.
   3. All 9 multi-step & cross-component chain suites (lane-19..lane-27),
      testing 2- to 8-hop combinations across stubdomains, Xen P2M/grants,

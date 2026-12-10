@@ -51,7 +51,7 @@ The scripts use fixed paths under `/srv/qubes-lab` and are published to show how
 
 ## What the lab can and cannot show
 
-**It can show** how Qubes software, policies, hypervisor page lifetimes, kernel backends, GUI borders, and firewall rules behave on real Qubes OS 4.3.2 packages — including isolated copy-on-write boots of patched `xen.gz`, `/usr/sbin/xenstored`, and `dom0`/VM `6.18.65` kernels ([Traces 26–46](../traces/README.md); Trace 40 ran in a separate, isolated nested-Xen 4.19.6 VM, not in Qubes).
+**It can show** how Qubes software, policies, hypervisor page lifetimes, kernel backends, GUI borders, and firewall rules behave on real Qubes OS 4.3.2 packages — including isolated copy-on-write boots of patched `xen.gz`, `/usr/sbin/xenstored`, and `dom0`/VM `6.18.65` kernels ([Traces 26–50](../traces/README.md); Traces 40 and 48 ran in separate, isolated nested-Xen VMs, and Traces 49–50 ran compiled Win64/QEMU-master binaries).
 
 **It cannot show:**
 
