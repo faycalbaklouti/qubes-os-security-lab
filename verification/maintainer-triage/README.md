@@ -10,6 +10,8 @@
 
 ## Current Upstream `QubesOS/*` Issue & Pull-Request Status (10 December 2026)
 
+*(Live CI, `code-signing`, `mergeable`, and non-Qubes upstream notification audit: [`upstream-status-2026-12-10.md`](upstream-status-2026-12-10.md).)*
+
 | `qubes-issues` Ticket | State | Component & Plain-English Defect | Upstream PR / Official QSB / Lab Patch |
 |---|---|---|---|
 | [#11315](https://github.com/QubesOS/qubes-issues/issues/11315) | `open` | `kernel` (`xen-blkback` / `events_base.c`): `dom0` `xenbus_device` freed before delayed IRQ unbind ([`01-HIGH`](../../advisories/01-in-qubes-threat-model-qsb/01-HIGH-dom0-kernel-xen-blkback-uaf.md), [Trace 34](../../traces/34-live-kernel-11315-blkback-uaf-post-fix.txt)) | Verified kernel patch [`11315-linux-xen-blkback-events-uaf.patch`](../../patches/verified/linux-kernel/11315-linux-xen-blkback-events-uaf.patch) (queued for upstream Linux `xen-devel` first) |
