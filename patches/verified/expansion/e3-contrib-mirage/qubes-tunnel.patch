@@ -1,0 +1,942 @@
+From 2751865f8c3cbae99a9ff5532f0c698d5af1e2c2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:13:48 +0000
+Subject: [PATCH] Port VPN firewall/DNS scripts to R4.2/R4.3 nftables and
+ harden hooks and /run
+
+- Port tunnel-restrict-firewall, qtunnel-connect, and qtunnel-setup to Qubes
+  R4.2/R4.3 nftables (where the legacy iptables scripts previously failed
+  closed) while retaining legacy iptables fallback; use positive 'meta skgid
+  qtunnel' and 'meta mark 51820' allow rules before 'oifname "eth0" drop' (and
+  matching '--mark 51820' rules in legacy iptables/ip6tables) so unmarked
+  kernel sockets cannot bypass the output kill-switch while WireGuard FwMark
+  51820 outer packets are permitted.
+- Reject leading-zero IPv4 octets (avoiding octal DNS DNAT misparsing) and
+  strictly validate pushed DHCP foreign_option_* and tunnel_dns IPv4 addresses.
+- Move runtime credentials, filtered VPN configs, and tempfiles from /tmp into
+  0750 root:qtunnel /run/qubes-tunnel with RuntimeDirectoryPreserve=restart,
+  077 umask, symlink checks, and non-fatal systemd-run askpass invocation.
+- Replace shell eval in qtunnel-setup --start-exec with shlex + os.execvp, and
+  run qtunnel-connect under 'bash -p' with a fixed PATH to ignore OpenVPN
+  setenv overrides (such as BASH_ENV/PATH).
+- Filter the provider profile more strictly before OpenVPN reads it:
+  - remove NUL bytes first ('tr -d \000' before awk), because OpenVPN reads
+    lines in 256-byte pieces and would parse text after a NUL as a new line;
+  - compare the unquoted directive name, ignoring a UTF-8 BOM, quotes,
+    backslashes, a '--' prefix and any 'setenv opt' prefix, which OpenVPN
+    treats as the bare directive;
+  - keep 'setenv' lines only for names that OpenVPN or qtunnel-connect read
+    themselves (tunnel_dns, CLIENT_CERT, FORWARD_COMPATIBLE, GENERIC_CONFIG,
+    PUSH_PEER_INFO, REMOTE_RANDOM_HOSTNAME, SERVER_POLL_TIMEOUT, IV_*, UV_*),
+    so values such as LD_PRELOAD never reach the --up/--down scripts; other
+    names, including GUI-only ones such as 'setenv FRIENDLY_NAME', are now
+    stripped;
+  - drop 'providers' lines that contain a path (provider names such as
+    'legacy default' are kept);
+  - add the OpenVPN 2.6 hooks tls-crypt-v2-verify and dns-updown, plus
+    pkcs11-providers and engine, to filter_opts (users who need the last two
+    must override filter_opts).
+
+This is a best-effort filter of known script-hook, include, and
+library-loading directives. It cannot be shown to be complete, and a
+profile from an untrusted VPN provider still requires review before use.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ 00_generic.example       |   5 +-
+ 10_wg.example            |  19 +--
+ qtunnel-connect          | 177 +++++++++++++++++++++-------
+ qtunnel-setup            | 243 +++++++++++++++++++++++++++------------
+ qubes-tunnel.service     |  12 +-
+ tunnel-restrict-firewall | 209 ++++++++++++++++++++++++++++-----
+ 6 files changed, 500 insertions(+), 165 deletions(-)
+
+diff --git a/00_generic.example b/00_generic.example
+index e1efba1..a0df355 100644
+--- a/00_generic.example
++++ b/00_generic.example
+@@ -8,12 +8,11 @@
+ #Environment="client_cmd=/usr/sbin/openvpn"
+ 
+ #Environment="client_opt1="
+-#Environment="client_opt1=--cd /rw/config/qtunnel/ --config /tmp/qtunnel.conf"
++#Environment="client_opt1=--cd /rw/config/qtunnel/ --config /run/qubes-tunnel/qtunnel.conf"
+ #Environment="client_opt2="
+ #Environment="client_opt3="
+ #Environment="client_opt4="
+ #Environment="client_opt5="
+ 
+ #Environment="userpassword_opt="
+-#Environment="userpassword_opt=--auth-user-pass /tmp/tunneluserpwd.txt"
+-
++#Environment="userpassword_opt=--auth-user-pass /run/qubes-tunnel/tunneluserpwd.txt"
+diff --git a/10_wg.example b/10_wg.example
+index 2ae0030..c2071dc 100644
+--- a/10_wg.example
++++ b/10_wg.example
+@@ -8,10 +8,10 @@ RemainAfterExit=true
+ Environment="filter_opts="
+ 
+ Environment="client_cmd="
+-Environment="client_cmd=/tmp/wg-quick"
++Environment="client_cmd=/run/qubes-tunnel/wg-quick"
+ 
+ Environment="client_opt1="
+-Environment="client_opt1=up /tmp/qtunnel.conf"
++Environment="client_opt1=up /run/qubes-tunnel/qtunnel.conf"
+ Environment="client_opt2="
+ Environment="client_opt3="
+ Environment="client_opt4="
+@@ -19,12 +19,13 @@ Environment="client_opt5="
+ 
+ Environment="userpassword_opt="
+ 
+-# Override wg-quick DNS functions:
+-ExecStartPre=/bin/cp -a -L /usr/bin/wg-quick /tmp
+-ExecStartPre=/bin/sed -i "/~~ function override insertion point/a set_dns() { export tunnel_dns=\$DNS; /usr/lib/qubes/qtunnel-connect up; HAVE_SET_DNS=1; }" /tmp/wg-quick
+-ExecStartPre=/bin/sed -i "/~~ function override insertion point/a unset_dns() { /usr/lib/qubes/qtunnel-connect down; }" /tmp/wg-quick
++# Override wg-quick DNS functions in root-owned /run/qubes-tunnel:
++ExecStartPre=/bin/cp -a -L /usr/bin/wg-quick /run/qubes-tunnel/wg-quick
++ExecStartPre=/bin/sed -i "/~~ function override insertion point/a set_dns() { export tunnel_dns=\$DNS; /usr/lib/qubes/qtunnel-connect up; HAVE_SET_DNS=1; }" /run/qubes-tunnel/wg-quick
++ExecStartPre=/bin/sed -i "/~~ function override insertion point/a unset_dns() { /usr/lib/qubes/qtunnel-connect down; }" /run/qubes-tunnel/wg-quick
+ 
+-# Workaround: Allow wg access to net
+-ExecStartPre=/sbin/iptables -P OUTPUT ACCEPT
++# Note: Configure 'FwMark = 51820' in qtunnel.conf so tunnel-restrict-firewall
++# permits marked WireGuard outer UDP packets on eth0 while keeping the OUTPUT
++# kill-switch fail-closed for unmarked traffic on both nftables and iptables.
+ 
+-ExecStop=/tmp/wg-quick down /tmp/qtunnel.conf
++ExecStop=/run/qubes-tunnel/wg-quick down /run/qubes-tunnel/qtunnel.conf
+diff --git a/qtunnel-connect b/qtunnel-connect
+index 64a114d..9a831ca 100755
+--- a/qtunnel-connect
++++ b/qtunnel-connect
+@@ -1,4 +1,4 @@
+-#!/usr/bin/bash
++#!/usr/bin/bash -p
+ 
+ ###########################################################################
+ ##  qtunnel-connect
+@@ -11,65 +11,154 @@
+ ##
+ ## Christopher Laprise, 2018  -  https://github.com/tasket
+ 
+-set -e
+-export PATH="$PATH:/usr/sbin:/sbin:/bin"
++# -p and the fixed PATH: OpenVPN hands "setenv" values of the VPN profile
++# (BASH_ENV, PATH, ...) to this script, which runs as root.
++set -euo pipefail
++export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ nspath=/var/run/qubes/qubes-tunnel-ns
+-rm -f $nspath
+ 
+-case "$1" in
++is_valid_ipv4() {
++    local ip=$1
++    # no leading zeros: nft and iptables would read such an octet as octal
++    local octet='(0|[1-9][0-9]{0,2})'
++    [[ $ip =~ ^$octet\.$octet\.$octet\.$octet$ ]] || return 1
++    local o
++    for o in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"; do
++        (( 10#$o >= 0 && 10#$o <= 255 )) || return 1
++    done
++    [[ $ip != "0.0.0.0" && $ip != "255.255.255.255" ]]
++}
++
++read_qubes_ns() {
++    NS1=""
++    NS2=""
++    if [[ -f /var/run/qubes/qubes-ns ]]; then
++        # shellcheck disable=SC1091
++        . /var/run/qubes/qubes-ns
++    fi
++    if [[ -z "${NS1:-}" ]] && command -v qubesdb-read >/dev/null 2>&1; then
++        NS1=$(qubesdb-read /qubes-netvm-primary-dns 2>/dev/null || true)
++        NS2=$(qubesdb-read /qubes-netvm-secondary-dns 2>/dev/null || true)
++    fi
++    is_valid_ipv4 "${NS1:-}" || NS1="10.139.1.1"
++    is_valid_ipv4 "${NS2:-}" || NS2="10.139.1.2"
++}
++
++apply_nft_dns_drop() {
++    read_qubes_ns
++    nft -f - <<NFT
++add table ip qubes
++add chain ip qubes dnat-dns
++delete chain ip qubes dnat-dns
++table ip qubes {
++    chain dnat-dns {
++        type nat hook prerouting priority dstnat; policy accept;
++        ip daddr $NS1 udp dport 53 drop
++        ip daddr $NS1 tcp dport 53 drop
++        ip daddr $NS2 udp dport 53 drop
++        ip daddr $NS2 tcp dport 53 drop
++    }
++}
++NFT
++}
++
++apply_nft_dns_dnat() {
++    local -a dns_list=("$@")
++    read_qubes_ns
++    local dns1="${dns_list[0]}"
++    local dns2="${dns_list[1]:-${dns_list[0]}}"
++    nft -f - <<NFT
++add table ip qubes
++add chain ip qubes dnat-dns
++delete chain ip qubes dnat-dns
++table ip qubes {
++    chain dnat-dns {
++        type nat hook prerouting priority dstnat; policy accept;
++        iifname "vif*" ip daddr $NS1 udp dport 53 dnat to $dns1
++        iifname "vif*" ip daddr $NS1 tcp dport 53 dnat to $dns1
++        iifname "vif*" ip daddr $NS2 udp dport 53 dnat to $dns2
++        iifname "vif*" ip daddr $NS2 tcp dport 53 dnat to $dns2
++    }
++}
++NFT
++}
++
++rm -f -- "$nspath"
++
++raw_dns="${tunnel_dns-}"
++declare -a valid_dns=()
++
++case "${1-}" in
+ up|test-up)
+-    rm -f $nspath
+-    if [[ -z "$tunnel_dns" ]] ; then
+-        # Parses DHCP option variables to set DNS address translation:
+-        for optionname in ${!foreign_option_*} ; do
++    if [[ -z "$raw_dns" ]]; then
++        for optionname in "${!foreign_option_@}"; do
+             option="${!optionname}"
+-            unset fops; fops=($option)
+-            if [ ${fops[1]} == "DNS" ] ; then tunnel_dns="${fops[2]} $tunnel_dns" ; fi
++            f0=""; f1=""; f2=""
++            IFS=' ' read -r f0 f1 f2 _ <<<"$option"
++            if [[ "$f0" == "dhcp-option" && "$f1" == "DNS" ]] && is_valid_ipv4 "$f2"; then
++                valid_dns+=("$f2")
++            elif [[ "$f0" == "dhcp-option" && "$f1" == "DNS" ]]; then
++                echo "Warning: ignoring invalid pushed DNS address: $f2" >&2
++            fi
++        done
++    else
++        for candidate in $raw_dns; do
++            if is_valid_ipv4 "$candidate"; then
++                valid_dns+=("$candidate")
++            else
++                echo "Warning: ignoring invalid tunnel_dns entry: $candidate" >&2
++            fi
+         done
+     fi
+-
+ ;;&
+ up)
+-    if [[ -n "$tunnel_dns" ]] ; then
+-        # Set DNS address translation in firewall:
+-        echo "$tunnel_dns " >$nspath
+-        echo "Using DNS servers $tunnel_dns"
+-        iptables -t nat -F PR-QBS
+-        # Securely restart firewall (Qubes ver <4 only)
+-        if ! iptables -L QBS-FORWARD; then
+-            systemctl restart qubes-firewall
+-        else
+-            . /var/run/qubes/qubes-ns
+-            q_addr=""
+-            for DNS in $tunnel_dns; do
+-                iptables -t nat -I PR-QBS $q_addr -i vif+ -p tcp --dport 53 -j DNAT --to $DNS
+-                iptables -t nat -I PR-QBS $q_addr -i vif+ -p udp --dport 53 -j DNAT --to $DNS
+-                q_addr="-d $NS1"
+-            done
++    if [[ ${#valid_dns[@]} -gt 0 ]]; then
++        printf '%s\n' "${valid_dns[*]}" > "$nspath"
++        echo "Using DNS servers ${valid_dns[*]}"
++        if command -v nft >/dev/null 2>&1 && nft list table ip qubes >/dev/null 2>&1; then
++            apply_nft_dns_dnat "${valid_dns[@]}"
++        elif iptables -t nat -L PR-QBS >/dev/null 2>&1; then
++            iptables -t nat -F PR-QBS
++            if ! iptables -L QBS-FORWARD >/dev/null 2>&1; then
++                systemctl restart qubes-firewall
++            else
++                read_qubes_ns
++                q_addr=()
++                for DNS in "${valid_dns[@]}"; do
++                    iptables -t nat -I PR-QBS "${q_addr[@]}" -i vif+ -p tcp --dport 53 -j DNAT --to-destination "$DNS"
++                    iptables -t nat -I PR-QBS "${q_addr[@]}" -i vif+ -p udp --dport 53 -j DNAT --to-destination "$DNS"
++                    q_addr=(-d "$NS1")
++                done
++            fi
+         fi
+-        su - -c 'notify-send "$(hostname): LINK IS UP." --icon=network-idle' user
++        su - -c 'notify-send "$(hostname): LINK IS UP." --icon=network-idle' user || true
+     else
+-        su - -c 'notify-send "$(hostname): LINK UP, NO DNS!" --icon=dialog-error' user
++        if command -v nft >/dev/null 2>&1 && nft list table ip qubes >/dev/null 2>&1; then
++            apply_nft_dns_drop
++        fi
++        su - -c 'notify-send "$(hostname): LINK UP, NO DNS!" --icon=dialog-error' user || true
+     fi
+-
+ ;;
+ test-up)
+-
+-##  Use test-up parameter to test your basic VPN link before enabling firewall script.
+-##  Do NOT use beyond testing period.
+-    if [[ -z "$tunnel_dns" ]]; then echo "NO DNS ADDRESS FOUND."; exit 0; fi
+-    [ -e /etc/resolv.vpnbak ] || cp -a /etc/resolv.conf /etc/resolv.vpnbak
+-    rm /etc/resolv.conf
+-    for DNS in $tunnel_dns; do
+-        echo "nameserver $DNS" >>/etc/resolv.conf
++    if [[ ${#valid_dns[@]} -eq 0 ]]; then
++        echo "NO DNS ADDRESS FOUND."
++        exit 0
++    fi
++    [[ -e /etc/resolv.vpnbak ]] || cp -a /etc/resolv.conf /etc/resolv.vpnbak
++    rm -f /etc/resolv.conf
++    for DNS in "${valid_dns[@]}"; do
++        printf 'nameserver %s\n' "$DNS" >> /etc/resolv.conf
+     done
+     /usr/lib/qubes/qubes-setup-dnat-to-ns
+-    su - -c 'notify-send "$(hostname): TEST LINK IS UP." --icon=network-idle' user
+-
++    su - -c 'notify-send "$(hostname): TEST LINK IS UP." --icon=network-idle' user || true
+ ;;
+ down)
+-    iptables -t nat -F PR-QBS
+-    su - -c 'notify-send "$(hostname): LINK IS DOWN !" --icon=dialog-error' user
+-
++    if command -v nft >/dev/null 2>&1 && nft list table ip qubes >/dev/null 2>&1; then
++        apply_nft_dns_drop
++    fi
++    if iptables -t nat -L PR-QBS >/dev/null 2>&1; then
++        iptables -t nat -F PR-QBS
++    fi
++    su - -c 'notify-send "$(hostname): LINK IS DOWN !" --icon=dialog-error' user || true
+ ;;
+ esac
+diff --git a/qtunnel-setup b/qtunnel-setup
+index eec702d..3b57958 100755
+--- a/qtunnel-setup
++++ b/qtunnel-setup
+@@ -1,105 +1,200 @@
+ #!/usr/bin/sh
++set -eu
+ export PATH="$PATH:/usr/sbin:/sbin:/bin"
+-[ `id -u` -eq 0 ] || exit 1
++[ "$(id -u)" -eq 0 ] || exit 1
+ 
+ qtunpath=/rw/config/qtunnel
++rundir=/run/qubes-tunnel
+ upfile=tunneluserpwd.txt
+-tmppath=/tmp/$upfile
++tmppath="$rundir/$upfile"
++runtime_conf="$rundir/qtunnel.conf"
++askpass_flag="$rundir/qtunnel-askpass"
+ 
+-do_userpass () {
+-    bash /usr/lib/qubes/qtunnel-setup --userpass-bash
++ensure_rundir() {
++    if [ -L "$rundir" ]; then
++        echo "Error: $rundir must not be a symlink" >&2
++        exit 1
++    fi
++    if getent group qtunnel >/dev/null 2>&1; then
++        install -d -m 0750 -o root -g qtunnel "$rundir"
++    else
++        install -d -m 0700 -o root -g root "$rundir"
++    fi
+ }
+ 
+-# Need bash for password prompt
+-do_userpass_bash () {
+-   echo
+-    echo "Enter VPN/tunnel login credentials."
+-    echo "Leave blank if not required..."
+-    echo
+-    read -p  "Username: " username
+-    read -s -p "Password: " upassword
+-    echo
+-    if [[ -z $username && -z $upassword ]]; then
+-      touch $qtunpath/no-$upfile
+-      rm -f $qtunpath/$upfile
+-      echo "Password login deactivated."
++write_secret_file() {
++    src_or_mode=$1
++    dst=$2
++    if [ -L "$dst" ] || [ -L "$dst.tmp" ]; then
++        echo "Error: refusing symlink at $dst" >&2
++        exit 1
++    fi
++    if getent group qtunnel >/dev/null 2>&1; then
++        chown root:qtunnel "$dst.tmp"
++        chmod "$src_or_mode" "$dst.tmp"
+     else
+-      rm -f $qtunpath/no-$upfile
+-      echo "$username" >$tmppath.tmp
+-      echo "$upassword" >>$tmppath.tmp
+-      chmod 600 $tmppath.tmp
+-      mv $tmppath.tmp $tmppath
+-      cp -a $tmppath $qtunpath/$upfile
+-      echo -e "\nLogin info saved to $qtunpath/$upfile"
++        chmod 0600 "$dst.tmp"
+     fi
+-    sleep 1s
+-    echo
++    mv -f "$dst.tmp" "$dst"
++}
++
++do_userpass() {
++    bash /usr/lib/qubes/qtunnel-setup --userpass-bash
++}
++
++# Need bash for password prompt
++do_userpass_bash() {
++    bash -c '
++        set -eu
++        qtunpath="$1"
++        upfile="$2"
++        tmppath="$3"
++        echo
++        echo "Enter VPN/tunnel login credentials."
++        echo "Leave blank if not required..."
++        echo
++        IFS= read -r -p "Username: " username
++        IFS= read -r -s -p "Password: " upassword
++        echo
++        if [ -z "$username" ] && [ -z "$upassword" ]; then
++            : > "$qtunpath/no-$upfile"
++            rm -f "$qtunpath/$upfile" "$tmppath"
++            echo "Password login deactivated."
++        else
++            rm -f "$qtunpath/no-$upfile"
++            (
++                umask 077
++                printf "%s\n%s\n" "$username" "$upassword" > "$tmppath.tmp"
++            )
++            if getent group qtunnel >/dev/null 2>&1; then
++                chown root:qtunnel "$tmppath.tmp"
++                chmod 0640 "$tmppath.tmp"
++            else
++                chmod 0600 "$tmppath.tmp"
++            fi
++            mv -f "$tmppath.tmp" "$tmppath"
++            (
++                umask 077
++                cp -f "$tmppath" "$qtunpath/$upfile.tmp"
++                chmod 0600 "$qtunpath/$upfile.tmp"
++                mv -f "$qtunpath/$upfile.tmp" "$qtunpath/$upfile"
++            )
++            printf "\nLogin info saved to %s/%s\n" "$qtunpath" "$upfile"
++        fi
++        sleep 1s
++        echo
++    ' _ "$qtunpath" "$upfile" "$tmppath"
+ }
+ 
+ # needs source dir passed as first arg
+-firewall_link () {
+-    if iptables -L QBS-FORWARD >/dev/null; then
+-    # firewall for Qubes 4
++firewall_link() {
++    if command -v nft >/dev/null 2>&1 && nft list table ip qubes >/dev/null 2>&1; then
+         mkdir -p /rw/config/qubes-firewall.d
+-        ln -s -f $1/tunnel-restrict-firewall \
+-    /rw/config/qubes-firewall.d/90_tunnel-restrict
++        ln -s -f "$1/tunnel-restrict-firewall" /rw/config/qubes-firewall.d/90_tunnel-restrict
++    elif [ -d /etc/qubes/qubes-firewall.d ] || iptables -L QBS-FORWARD >/dev/null 2>&1; then
++        mkdir -p /rw/config/qubes-firewall.d
++        ln -s -f "$1/tunnel-restrict-firewall" /rw/config/qubes-firewall.d/90_tunnel-restrict
+     else
+-        ln -s -f -b $1/tunnel-restrict-firewall \
+-    /rw/config/qubes-firewall-user-script
++        ln -s -f -b "$1/tunnel-restrict-firewall" /rw/config/qubes-firewall-user-script
+     fi
+ }
+ 
+-
+-case "$1" in
++case "${1-}" in
+ 
+ --pre-start)
+-# Check for login file and prompt if necessary.
+-    if [ ! -f $qtunpath/$upfile ] && [ ! -f $qtunpath/no-$upfile ]; then
+-        if [ ! -f /tmp/qtunnel-askpass ]; then
++    ensure_rundir
++    if [ ! -f "$qtunpath/qtunnel.conf" ]; then
++        echo "Error: missing $qtunpath/qtunnel.conf" >&2
++        exit 1
++    fi
++    if [ ! -f "$qtunpath/$upfile" ] && [ ! -f "$qtunpath/no-$upfile" ]; then
++        if [ ! -f "$askpass_flag" ]; then
+             systemd-run --unit=qtunnel-askpass -E DISPLAY=:0 sh -c \
+-            'sleep 2s; /usr/bin/xterm \
+-            -T "Tunnel Login" -e /usr/lib/qubes/qtunnel-setup --xterm'
++                'sleep 2s; /usr/bin/xterm -T "Tunnel Login" -e /usr/lib/qubes/qtunnel-setup --xterm' \
++                || true
+         fi
+-    elif [ ! -f $tmppath ] && [ ! -f $qtunpath/no-$upfile ]; then
+-        cp -aL $qtunpath/$upfile $tmppath.tmp
+-        mv $tmppath.tmp $tmppath
+-    fi
+-    if [ -n "$filter_opts" ]; then
+-        # workaround for option parser bugs and overrides:
+-        # process config to remove options.
+-        grep -Ev '^[[:space:]]*('"$filter_opts"')[[:space:]]*' \
+-          $qtunpath/qtunnel.conf  >/tmp/qtunnel.conf
+-    else
+-        cp -aL $qtunpath/qtunnel.conf /tmp
++    elif [ ! -f "$tmppath" ] && [ ! -f "$qtunpath/no-$upfile" ]; then
++        (
++            umask 077
++            cp -L "$qtunpath/$upfile" "$tmppath.tmp"
++        )
++        write_secret_file 0640 "$tmppath"
+     fi
++    (
++        umask 077
++        if [ -n "${filter_opts-}" ]; then
++            # OpenVPN also accepts "--option", quoted option names, a UTF-8 BOM
++            # and a "setenv opt" prefix in config files: compare the unquoted
++            # directive name of each line. NUL bytes are removed first: they
++            # hide the rest of a line from awk, but OpenVPN reads lines in
++            # 256-byte pieces and would parse what follows as a new line.
++            LC_ALL=C tr -d '\000' < "$qtunpath/qtunnel.conf" | LC_ALL=C awk -v opts="$filter_opts" '
++                function norm(w) { gsub(/["\047\\]/, "", w); sub(/^--/, "", w); return w }
++                {
++                    line = $0
++                    if (NR == 1) sub(/^\357\273\277/, "", line)
++                    sub(/^[ \t\r\v\f]+/, "", line)
++                    n = split(line, word, /[ \t\r\v\f]+/)
++                    i = 1
++                    name = tolower(norm(word[1]))
++                    # OpenVPN processes "setenv opt <directive> ..." as <directive>
++                    while (name == "setenv" && i + 2 <= n && norm(word[i + 1]) == "opt") {
++                        i += 2
++                        name = tolower(norm(word[i]))
++                    }
++                    if (name ~ ("^(" opts ")$")) next
++                    # setenv values become the environment of the --up/--down
++                    # scripts (LD_PRELOAD, ...): keep only the names that OpenVPN
++                    # or qtunnel-connect interpret themselves
++                    if (name == "setenv" && norm(word[i + 1]) !~ /^(opt|tunnel_dns|CLIENT_CERT|FORWARD_COMPATIBLE|GENERIC_CONFIG|PUSH_PEER_INFO|REMOTE_RANDOM_HOSTNAME|SERVER_POLL_TIMEOUT|[IU]V_[A-Za-z0-9_]*)$/) next
++                    # OpenSSL providers are shared objects: names only, no paths
++                    if (name == "providers" && line ~ /\//) next
++                    print
++                }
++            ' > "$runtime_conf.tmp"
++        else
++            cp -L "$qtunpath/qtunnel.conf" "$runtime_conf.tmp"
++        fi
++    )
++    write_secret_file 0640 "$runtime_conf"
+     sync
+-    su - -c 'notify-send "$(hostname): Ready to start link."' user
++    su - -c 'notify-send "$(hostname): Ready to start link."' user || true
+ ;;
+ 
+ --start-exec)
+-    if [ -f $qtunpath/no-$upfile ]; then
+-        userpassword_opt=""
++    up_opt="${userpassword_opt-}"
++    if [ -f "$qtunpath/no-$upfile" ]; then
++        up_opt=""
+     fi
+-    echo EXEC  $client_cmd $client_opt1 $client_opt2 $client_opt3 $client_opt4 \
+-      $client_opt5 $userpassword_opt
+-    eval $client_cmd $client_opt1 $client_opt2 $client_opt3 $client_opt4 \
+-      $client_opt5 $userpassword_opt
++    echo "EXEC ${client_cmd-} ${client_opt1-} ${client_opt2-} ${client_opt3-} ${client_opt4-} ${client_opt5-} $up_opt"
++    exec python3 -Sc '
++import os, shlex, sys
++args = []
++for raw in sys.argv[1:]:
++    if raw:
++        args.extend(shlex.split(raw))
++if not args:
++    sys.exit(1)
++os.execvp(args[0], args)
++' "${client_cmd-}" "${client_opt1-}" "${client_opt2-}" "${client_opt3-}" "${client_opt4-}" "${client_opt5-}" "$up_opt"
+ ;;
+ 
+ --post-start)
+     echo "START-ing network forwarding!"
+     echo '1' > /proc/sys/net/ipv4/ip_forward
+-# '0' appears to be default setting for ipv6
+-#    echo '1' > /proc/sys/net/ipv6/conf/all/forwarding
+ ;;
+ 
+ --check-firewall)
+     for i in 1 2 3; do
+-        if iptables -C FORWARD -o eth0 -j DROP \
+-        && iptables -C FORWARD -i eth0 -j DROP ; then
++        if command -v nft >/dev/null 2>&1 \
++            && nft list chain ip qubes-tunnel forward >/dev/null 2>&1 \
++            && nft list chain ip6 qubes-tunnel forward >/dev/null 2>&1; then
++            exit 0
++        elif iptables -C FORWARD -o eth0 -j DROP >/dev/null 2>&1 \
++            && iptables -C FORWARD -i eth0 -j DROP >/dev/null 2>&1; then
+             exit 0
+-        elif [ $i = 3 ]; then
+-            echo "Error: Firewall rule(s) not enabled!"
++        elif [ "$i" = 3 ]; then
++            echo "Error: Firewall rule(s) not enabled!" >&2
+             exit 1
+         fi
+         sleep 2s
+@@ -114,43 +209,45 @@ case "$1" in
+ 
+ --config)
+     . /usr/lib/qubes/init/functions
+-    if is_proxyvm ; then
+-        mkdir -p $qtunpath
++    if is_proxyvm; then
++        ensure_rundir
++        install -d -m 0700 "$qtunpath"
+         firewall_link /usr/lib/qubes
+         do_userpass
+         echo "Done!"
+-        if [ ! -e $qtunpath/qtunnel.conf ]; then
++        if [ ! -e "$qtunpath/qtunnel.conf" ]; then
+             echo "Next, copy or link your config file to $qtunpath/qtunnel.conf"
+         fi
+     else
+-        echo "Error: Not a proxyVM. Please check instructions."
++        echo "Error: Not a proxyVM. Please check instructions." >&2
+         exit 1
+     fi
+ ;;
+ 
+ --config-nm)
+     . /usr/lib/qubes/init/functions
+-    if is_proxyvm ; then
++    if is_proxyvm; then
+         firewall_link /usr/lib/qubes
+         echo "Done!"
+     else
+-        echo "Error: Not a proxyVM. Please check instructions."
++        echo "Error: Not a proxyVM. Please check instructions." >&2
+         exit 1
+     fi
+ ;;
+ 
+ --xterm)
+-    touch /tmp/qtunnel-askpass
++    ensure_rundir
++    : > "$askpass_flag"
+     do_userpass
+ ;;
+ 
+ --userpass-bash)
++    ensure_rundir
+     do_userpass_bash
+ ;;
+ 
+ --version)
+-    echo "1.4.0"
++    echo "1.4.6"
+ ;;
+ 
+ esac
+-
+diff --git a/qubes-tunnel.service b/qubes-tunnel.service
+index 749c721..b1a5306 100644
+--- a/qubes-tunnel.service
++++ b/qubes-tunnel.service
+@@ -1,7 +1,7 @@
+ ##########################################################
+ ##  Qubes tunnel service
+ ##
+-##  See qubes-tunnel.service.d/00_example.conf
++##  See qubes-tunnel.service.d/00_generic.example
+ ##  for example customization.
+ 
+ [Unit]
+@@ -14,17 +14,20 @@ Conflicts=shutdown.target
+ 
+ [Service]
+ Group=qtunnel
++RuntimeDirectory=qubes-tunnel
++RuntimeDirectoryMode=0750
++RuntimeDirectoryPreserve=restart
+ Restart=always
+ RestartSec=10
+ TimeoutStopSec=2
+-Environment="filter_opts=up|down|script-security|keepalive|persist-tun|resolv-retry|auth-user-pass"
++Environment="filter_opts=up|down|script-security|keepalive|persist-tun|resolv-retry|auth-user-pass|tls-verify|tls-crypt-v2-verify|dns-updown|ipchange|client-connect|client-disconnect|route-up|route-pre-down|learn-address|auth-user-pass-verify|plugin|config|iproute|pkcs11-providers|engine"
+ Environment="client_cmd=/usr/sbin/openvpn"
+-Environment="client_opt1=--cd /rw/config/qtunnel/ --config /tmp/qtunnel.conf --verb 3"
++Environment="client_opt1=--cd /rw/config/qtunnel/ --config /run/qubes-tunnel/qtunnel.conf --verb 3"
+ Environment="client_opt2=--mlock --ping 10 --ping-restart 42 --connect-retry 5 30"
+ Environment="client_opt3=--connect-retry-max 7 --resolv-retry 15 --group qtunnel"
+ Environment='client_opt4=--script-security 2 --up "/usr/lib/qubes/qtunnel-connect up" --down "/usr/lib/qubes/qtunnel-connect down"'
+ Environment="client_opt5="
+-Environment="userpassword_opt=--auth-user-pass /tmp/tunneluserpwd.txt"
++Environment="userpassword_opt=--auth-user-pass /run/qubes-tunnel/tunneluserpwd.txt"
+ 
+ ExecStartPre=/usr/lib/qubes/qtunnel-setup --check-firewall
+ ExecStartPre=/usr/lib/qubes/qtunnel-setup --pre-start
+@@ -36,4 +39,3 @@ ExecStopPost=/usr/lib/qubes/qtunnel-setup --post-stop
+ 
+ [Install]
+ WantedBy=multi-user.target
+-
+diff --git a/tunnel-restrict-firewall b/tunnel-restrict-firewall
+index 2fefdef..7d66a92 100755
+--- a/tunnel-restrict-firewall
++++ b/tunnel-restrict-firewall
+@@ -8,31 +8,193 @@
+ ##  Note: For customization, add rules to a filename in firewall.d
+ ##  other than '90_tunnel-restrict'.
+ 
++set -eu
++export PATH="$PATH:/usr/sbin:/sbin:/bin"
++
++is_valid_ipv4() {
++    case "$1" in
++        ""|0.0.0.0|255.255.255.255|*[!0-9.]*) return 1 ;;
++    esac
++    old_ifs=$IFS
++    IFS=.
++    # shellcheck disable=SC2086
++    set -- $1
++    IFS=$old_ifs
++    [ "$#" -eq 4 ] || return 1
++    for oct in "$1" "$2" "$3" "$4"; do
++        # no leading zeros: nft and iptables would read such an octet as octal
++        case "$oct" in ""|0?*) return 1 ;; esac
++        [ "$oct" -ge 0 ] 2>/dev/null && [ "$oct" -le 255 ] 2>/dev/null || return 1
++    done
++    return 0
++}
++
++read_qubes_ns() {
++    NS1=""
++    NS2=""
++    if [ -f /var/run/qubes/qubes-ns ]; then
++        # shellcheck disable=SC1091
++        . /var/run/qubes/qubes-ns
++    fi
++    if [ -z "${NS1:-}" ] && command -v qubesdb-read >/dev/null 2>&1; then
++        NS1=$(qubesdb-read /qubes-netvm-primary-dns 2>/dev/null || true)
++        NS2=$(qubesdb-read /qubes-netvm-secondary-dns 2>/dev/null || true)
++    fi
++    is_valid_ipv4 "${NS1:-}" || NS1="10.139.1.1"
++    is_valid_ipv4 "${NS2:-}" || NS2="10.139.1.2"
++}
++
++tunnel_service_active() {
++    for f in /var/run/qubes-service/qubes-tunnel*; do
++        [ -e "$f" ] && return 0
++    done
++    return 1
++}
++
++configure_nftables() {
++    read_qubes_ns
++    nspath=/var/run/qubes/qubes-tunnel-ns
++    dns1=""
++    dns2=""
++    if [ -f "$nspath" ]; then
++        IFS= read -r vpn_dns < "$nspath" || vpn_dns=""
++        for candidate in $vpn_dns; do
++            if is_valid_ipv4 "$candidate"; then
++                if [ -z "$dns1" ]; then
++                    dns1=$candidate
++                elif [ -z "$dns2" ]; then
++                    dns2=$candidate
++                fi
++            fi
++        done
++    fi
++
++    nft -f - <<NFT
++add table ip qubes-tunnel
++delete table ip qubes-tunnel
++table ip qubes-tunnel {
++    chain forward {
++        type filter hook forward priority filter - 10; policy accept;
++        oifname "eth0" drop
++        iifname "eth0" drop
++    }
++    chain input {
++        type filter hook input priority filter - 10; policy accept;
++        iifname "tun*" drop
++    }
++}
++add table ip6 qubes-tunnel
++delete table ip6 qubes-tunnel
++table ip6 qubes-tunnel {
++    chain forward {
++        type filter hook forward priority filter - 10; policy drop;
++        oifname "eth0" drop
++        iifname "eth0" drop
++    }
++    chain input {
++        type filter hook input priority filter - 10; policy accept;
++        iifname "tun*" drop
++        iifname "vif*" udp dport 53 drop
++        iifname "vif*" tcp dport 53 drop
++    }
++}
++NFT
++
++    if [ -n "$dns1" ]; then
++        [ -n "$dns2" ] || dns2=$dns1
++        nft -f - <<NFT
++add table ip qubes
++add chain ip qubes dnat-dns
++delete chain ip qubes dnat-dns
++table ip qubes {
++    chain dnat-dns {
++        type nat hook prerouting priority dstnat; policy accept;
++        iifname "vif*" ip daddr $NS1 udp dport 53 dnat to $dns1
++        iifname "vif*" ip daddr $NS1 tcp dport 53 dnat to $dns1
++        iifname "vif*" ip daddr $NS2 udp dport 53 dnat to $dns2
++        iifname "vif*" ip daddr $NS2 tcp dport 53 dnat to $dns2
++    }
++}
++NFT
++    else
++        nft -f - <<NFT
++add table ip qubes
++add chain ip qubes dnat-dns
++delete chain ip qubes dnat-dns
++table ip qubes {
++    chain dnat-dns {
++        type nat hook prerouting priority dstnat; policy accept;
++        ip daddr $NS1 udp dport 53 drop
++        ip daddr $NS1 tcp dport 53 drop
++        ip daddr $NS2 udp dport 53 drop
++        ip daddr $NS2 tcp dport 53 drop
++    }
++}
++NFT
++    fi
++
++    if tunnel_service_active; then
++        nft -f - <<'NFT'
++table ip qubes-tunnel {
++    chain output {
++        type filter hook output priority filter - 10; policy accept;
++        oifname "lo" accept
++        oifname "eth0" meta skgid qtunnel accept
++        oifname "eth0" meta mark 51820 accept
++        oifname "eth0" drop
++    }
++}
++table ip6 qubes-tunnel {
++    chain output {
++        type filter hook output priority filter - 10; policy accept;
++        oifname "lo" accept
++        oifname "eth0" meta skgid qtunnel accept
++        oifname "eth0" meta mark 51820 accept
++        oifname "eth0" drop
++    }
++}
++NFT
++    fi
++}
+ 
+ correct_ips() {
+     # Correct the 10.137.x.x nameserver IPs in FORWARD chain (Qubes 3.x)
+-    . /var/run/qubes/qubes-ns
++    read_qubes_ns
+     nspath=/var/run/qubes/qubes-tunnel-ns
+-    if [ -f $nspath ]; then
+-        iptables-save -t filter >/tmp/qtunnel-fw-filter
+-        read vpn_dns <$nspath ; nsend=1
++    if [ -f "$nspath" ]; then
++        install -d -m 0700 /run/qubes-tunnel
++        fwtmp=$(mktemp /run/qubes-tunnel/fw-filter.XXXXXX)
++        trap 'rm -f "$fwtmp"' EXIT
++        iptables-save -t filter > "$fwtmp"
++        IFS= read -r vpn_dns < "$nspath" || vpn_dns=""
++        nsend=1
+         q_addr=""
+         for DNS in $vpn_dns; do
+-            sed -i -r 's/(-A FORWARD.+-d )10\.137\.[0-9]+\.'$nsend'(.+dport 53 -j ACCEPT)$/\1'$DNS'\2/' \
+-                /tmp/qtunnel-fw-filter
++            is_valid_ipv4 "$DNS" || continue
++            sed -i -r 's/(-A FORWARD.+-d )10\.137\.[0-9]+\.'"$nsend"'(.+dport 53 -j ACCEPT)$/\1'"$DNS"'\2/' \
++                "$fwtmp"
+             nsend=254
+-            # workaround for Qubes 3.x:
+-            iptables -t nat -I PR-QBS $q_addr -i vif+ -p tcp --dport 53 -j DNAT --to $DNS
+-            iptables -t nat -I PR-QBS $q_addr -i vif+ -p udp --dport 53 -j DNAT --to $DNS
++            if [ -n "$q_addr" ]; then
++                iptables -t nat -I PR-QBS -d "$NS1" -i vif+ -p tcp --dport 53 -j DNAT --to-destination "$DNS"
++                iptables -t nat -I PR-QBS -d "$NS1" -i vif+ -p udp --dport 53 -j DNAT --to-destination "$DNS"
++            else
++                iptables -t nat -I PR-QBS -i vif+ -p tcp --dport 53 -j DNAT --to-destination "$DNS"
++                iptables -t nat -I PR-QBS -i vif+ -p udp --dport 53 -j DNAT --to-destination "$DNS"
++            fi
+             q_addr="-d $NS1"
+         done
+-        iptables-restore -T filter </tmp/qtunnel-fw-filter
++        iptables-restore -T filter < "$fwtmp"
++        rm -f "$fwtmp"
++        trap - EXIT
+     fi
+ }
+ 
+-# Set firewall restriction policy
++if command -v nft >/dev/null 2>&1 && nft list table ip qubes >/dev/null 2>&1; then
++    configure_nftables
++    exit 0
++fi
+ 
+-# Stop all leaks between downstream (vif+) and upstream (Internet eth0):
++# Legacy iptables / ip6tables fallback (Qubes 4.0 / 4.1)
+ iptables -P FORWARD DROP
+ iptables -I FORWARD -o eth0 -j DROP
+ iptables -I FORWARD -i eth0 -j DROP
+@@ -41,40 +203,25 @@ ip6tables -P FORWARD DROP
+ ip6tables -I FORWARD -o eth0 -j DROP
+ ip6tables -I FORWARD -i eth0 -j DROP
+ 
+-# Block INPUT from tunnel(s):
+ iptables -P INPUT DROP
+ iptables -I INPUT -i tun+ -j DROP
+ 
+ ip6tables -P INPUT DROP
+ ip6tables -I INPUT -i tun+ -j DROP
+-
+-# Allow established v6 traffic (v4 rule already present):
+-#iptables -A INPUT -m conntrack --ctstate ESTABLISHED -j ACCEPT
+ ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED -j ACCEPT
+ 
+-# Fix DNS IPs if QBS-FORWARD not present (Qubes ver < 4)
+-iptables -L QBS-FORWARD || correct_ips
++iptables -L QBS-FORWARD >/dev/null 2>&1 || correct_ips
+ 
+-# Disable icmp packets
+-#if iptables -C INPUT -p icmp -j ACCEPT
+-#then iptables -D INPUT -p icmp -j ACCEPT
+-#fi
+-
+-
+-###-------------------------------------------------------------------###
+-# This section executed only if a qubes-tunnel* service is active:
+-if ! ls /var/run/qubes-service/qubes-tunnel* 1> /dev/null 2>&1; then
++if ! tunnel_service_active; then
+     exit 0
+ fi
+ 
+-# Prevent accidental communications from within VPN VM to net;
+-# The gid-owner rule requires net programs be run with group ID 'qtunnel'
+-# to allow outbound traffic.
+ iptables -P OUTPUT DROP
+ iptables -I OUTPUT -o lo -j ACCEPT
++iptables -I OUTPUT -p udp -o eth0 -m mark --mark 51820 -j ACCEPT
+ iptables -I OUTPUT -p all -o eth0 -m owner --gid-owner qtunnel -j ACCEPT
+ 
+ ip6tables -P OUTPUT DROP
+ ip6tables -I OUTPUT -o lo -j ACCEPT
++ip6tables -I OUTPUT -p udp -o eth0 -m mark --mark 51820 -j ACCEPT
+ ip6tables -I OUTPUT -p all -o eth0 -m owner --gid-owner qtunnel -j ACCEPT
+-
+-- 
+2.43.0
+

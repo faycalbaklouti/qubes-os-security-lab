@@ -1,0 +1,233 @@
+From 8cc5664d0699d85642d8e3088e65a3fb60bbf396 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:18:40 +0000
+Subject: [PATCH] Fix --lastdialog config parsing, allow R4.3 dotted VM names,
+ and fix XDG/exit bugs
+
+- Store only the validated plain VM name in qvm-screenshot-lastaction.cfg and
+  read it with 'read -r' instead of 'source', fixing the escaped-quote bug that
+  broke --lastdialog and avoiding shell evaluation of the state file.
+- Validate AppVM names using qubes-core-admin's R4.3 naming rule
+  (^[A-Za-z][A-Za-z0-9_.-]{0,30}$, allowing dotted names such as debian-12.1
+  while rejecting dom0/Domain-0/none/default and options) and pass '--' to
+  qvm-run so '--vm --all' cannot execute across every qube.
+- Require ImageMagick 'display' only when edit mode is selected, detect XDG
+  Pictures under $HOME/* for non-'user' dom0 accounts, quote remote uploader
+  paths, and exit 0 after successful AppVM uploads.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qvm-screenshot-tool.sh | 106 +++++++++++++++++++++++++----------------
+ 1 file changed, 66 insertions(+), 40 deletions(-)
+
+diff --git a/qvm-screenshot-tool.sh b/qvm-screenshot-tool.sh
+index 7b646c5..77a0cbe 100644
+--- a/qvm-screenshot-tool.sh
++++ b/qvm-screenshot-tool.sh
+@@ -13,8 +13,8 @@ APPVM_SHOTS_DIR="\$(xdg-user-dir PICTURES)"
+ IMGURL_LOG="\$HOME/imgurl.log"
+ LAST_ACTION_LOG_CONFIG="$HOME/.config/qvm-screenshot-lastaction.cfg"
+ 
+-rightdom0dir=$(xdg-user-dir PICTURES)
+-if [[ "$rightdom0dir" =~ ^/home/user* ]]; then
++rightdom0dir=$(xdg-user-dir PICTURES 2>/dev/null || true)
++if [[ -n "$rightdom0dir" && "$rightdom0dir" == "$HOME"/* ]]; then
+     DOM0_SHOTS_DIR=$rightdom0dir
+ fi
+ 
+@@ -48,18 +48,17 @@ if egrep -q '"success":\s*true' <<<"${response}"; then
+     del_id="$(egrep -o '"deletehash":\s*"[^"]+"' <<<"${response}" | cut -d "\"" -f 4)"
+     imgurl="https://i.imgur.com/${img_id}.${img_ext}"
+     imgdeleteurl="https://imgur.com/delete/${del_id}"
+-    echo -e "Image url:\n$imgurl\n\nDelete image url: \n$imgdeleteurl\n\n \nQubes Screenshot Tool - EvaDogStar 2016" > $logfile
++    echo -e "Image url:\n$imgurl\n\nDelete image url: \n$imgdeleteurl\n\n \nQubes Screenshot Tool - EvaDogStar 2016" > "$logfile"
+     echo "[success] imgurl: $imgurl" >&2
+     echo "[success] delete url: $imgdeleteurl" >&2
++    (command -v xclip &>/dev/null && printf '%s' "$imgurl" | xclip -selection clipboard) || echo "[NOTE] no xclip at AppVM"
+ else # upload failed
+     err_msg="$(egrep -o '"error":\s*"[^"]+"' <<<"${response}" | cut -d "\"" -f 4)"
+     test -z "${err_msg}" && err_msg="${response}"
+     echo "[ERROR] $err_msg"
+     echo "[RESPONSE] $response"
+-    echo -e "Error: \n\n$err_msg \n\nImgurl Server response: \n\n$response\n\n\n \nQubes Screenshot Tool - EvaDogStar 2016" > $logfile
+-    #echo ${err_msg}
++    echo -e "Error: \n\n$err_msg \n\nImgurl Server response: \n\n$response\n\n\n \nQubes Screenshot Tool - EvaDogStar 2016" > "$logfile"
+ fi
+-(which xclip &>/dev/null && echo -n "$imgurl" | xclip -selection clipboard ) || echo "[NOTE] no xclip at AppVM"
+ 
+ EOFFILE
+ )
+@@ -84,21 +83,34 @@ print_help()
+ }
+ 
+ 
++validate_vmname()
++{
++    local candidate="${1-}"
++    # Match qubes-core-admin validate_name (R4.3 permits dots in qube names).
++    [[ "$candidate" =~ ^[A-Za-z][A-Za-z0-9_.-]{0,30}$ \
++        && "$candidate" != "dom0" \
++        && "$candidate" != "Dom0" \
++        && "$candidate" != "Domain-0" \
++        && "$candidate" != "none" \
++        && "$candidate" != "default" ]]
++}
++
+ write_last_action_config()
+ {
+-    touch "$LAST_ACTION_LOG_CONFIG"
+-    cat <<EOF > "$LAST_ACTION_LOG_CONFIG"
+-# last app vm used to upload image
+-appvm=\"$appvm\"
+-EOF
++    validate_vmname "$appvm" || exit 1
++    mkdir -p "$(dirname "$LAST_ACTION_LOG_CONFIG")"
++    (
++        umask 077
++        printf '%s\n' "$appvm" > "$LAST_ACTION_LOG_CONFIG"
++    )
+ }
+ 
+ read_last_action_config()
+ {
+-
+-# shellcheck disable=SC1090
+-    [ -e "$LAST_ACTION_LOG_CONFIG" ] && source "$LAST_ACTION_LOG_CONFIG"
+-
++    appvm=""
++    if [ -f "$LAST_ACTION_LOG_CONFIG" ] && [ ! -L "$LAST_ACTION_LOG_CONFIG" ]; then
++        IFS= read -r appvm < "$LAST_ACTION_LOG_CONFIG" || appvm=""
++    fi
+ 
+     if [ "$appvm" == "" ]; then
+         printf "Last action not available \n"
+@@ -106,6 +118,11 @@ read_last_action_config()
+         exit 1
+     fi
+ 
++    if ! validate_vmname "$appvm"; then
++        printf "[ERROR] Invalid VM name in %s\n" "$LAST_ACTION_LOG_CONFIG" >&2
++        exit 1
++    fi
++
+     open_imgulr_upload_dialog_at_destination_appvm
+ 
+     exit 0
+@@ -113,20 +130,8 @@ read_last_action_config()
+ 
+ open_imgulr_upload_dialog_at_destination_appvm()
+ {
+-    qvm-run "$appvm" "zenity --text-info --width=500 --height=180 --modal --filename=\"$IMGURL_LOG\" --text Ready"
+-}
+-
+-# check dependencies
+-command -v zenity >/dev/null || {
+-    warn="[FATAL] \"zenity\" tool not found."
+-    printf "%s\n" "$warn"
+-    exit 1
+-}
+-
+-command -v display >/dev/null || {
+-    warn="[EXIT] \"ImageMagic\" (display) not found."
+-    zenity --info --modal --text "$warn" &>/dev/null
+-    exit 1
++    validate_vmname "$appvm" || exit 1
++    qvm-run -- "$appvm" "zenity --text-info --width=500 --height=180 --modal --filename=\"$IMGURL_LOG\" --text Ready"
+ }
+ 
+ start_ksnapshoot()
+@@ -189,8 +194,16 @@ while [[ $# -gt 0 ]]; do
+             ans="Open last dialog"
+         ;;
+         -vm|--vm|--virtualmachine)
++            if [[ $# -lt 2 ]]; then
++                echo "[ERROR] Missing VM name after '$key'" >&2
++                exit 1
++            fi
+             shift
+             appvm="$1"
++            if ! validate_vmname "$appvm"; then
++                echo "[ERROR] Invalid AppVM name '$appvm'" >&2
++                exit 1
++            fi
+         ;;
+         --upload-to-appvm-only)
+             TEMPARR=("${TEMPARR[@]}" "Upload to AppVM only")  # Add an element
+@@ -230,6 +243,12 @@ anssecond="${anssecond%)|(}"
+ unset TEMPARR
+ ## GETTING OPTIONS END
+ 
++command -v zenity >/dev/null || {
++    warn="[FATAL] \"zenity\" tool not found."
++    printf "%s\n" "$warn" >&2
++    exit 1
++}
++
+ # if [ "$1" = "--region-only" ] ; then
+ #   ans="Region or Window"
+ #   shift
+@@ -353,6 +372,11 @@ fi
+ 
+ # editing screenshot with IM
+ if [ "$mode_edit" -eq 1 ]; then
++    command -v display >/dev/null || {
++        warn="[EXIT] \"ImageMagick\" (display) not found."
++        zenity --info --modal --text "$warn" &>/dev/null
++        exit 1
++    }
+     echo "[-] editing screenshot started. Click on the image to get the edit menu. Use the tool. When you will be ready save the screenshot to predefined place. Then Exit from IM to continue"
+ 
+     echo "" > "$TEMPEDITORFILE"
+@@ -391,36 +415,38 @@ fi
+ #echo $appvm
+ 
+ if [ X"$appvm" != X"" ]; then
++validate_vmname "$appvm" || {
++    echo "[ERROR] Invalid AppVM name '$appvm'" >&2
++    exit 1
++}
+ 
+ echo "[-] start AppVM: $appvm"
+ 
+-qvm-run "$appvm" "mkdir -p \"$APPVM_SHOTS_DIR\""
++qvm-run -- "$appvm" "mkdir -p \"$APPVM_SHOTS_DIR\""
+ 
+ shot=$shotslist
+ 
+ echo "[-] copying screenshot to \"$APPVM_SHOTS_DIR\"/$shot"
+-qvm-run --pass-io "$appvm" "cat > \"$APPVM_SHOTS_DIR/$shot\"" < "$DOM0_SHOTS_DIR/$shot"
++qvm-run --pass-io -- "$appvm" "cat > \"$APPVM_SHOTS_DIR/$shot\"" < "$DOM0_SHOTS_DIR/$shot"
+ 
+ [[ $mode_not_delete_screen_at_dom -eq 0 ]] && rm -f "$DOM0_SHOTS_DIR/$shot" && echo "[+] Screen at dom0 deleted $DOM0_SHOTS_DIR/$shot"
+ 
+ if [ $mode_nautilus -eq 1 ]; then
+     echo "[-] running nautilus in AppVM"
+-    qvm-run "$appvm" "nautilus \"$APPVM_SHOTS_DIR\""
++    qvm-run -- "$appvm" "nautilus \"$APPVM_SHOTS_DIR\""
+ fi
+ 
+-[[ $mode_onlyupload -eq 1 ]] && exit 1
++[[ $mode_onlyupload -eq 1 ]] && exit 0
+ 
+ 
+-[[ $mode_imgurl -eq 0 ]] && exit 1
++[[ $mode_imgurl -eq 0 ]] && exit 0
+ 
+ echo "[-] copying imgurl uploader to AppVM $appvm"
+-#      echo $UPLOADHELPER \
+-#          | qvm-run --pass-io $appvm "echo $UPLOADHELPER > $APPVM_SHOTS_DIR/autouplodertemp.sh"
+ uploadername='evauploadermgur.sh'
+-echo "$UPLOADHELPER" | qvm-run --pass-io "$appvm" "cat > \"$APPVM_SHOTS_DIR/$uploadername\""
+-qvm-run "$appvm" "chmod +x \"$APPVM_SHOTS_DIR/$uploadername\""
+-qvm-run --pass-io "$appvm" "$APPVM_SHOTS_DIR/$uploadername \"$APPVM_SHOTS_DIR/$shot\" \"$IMGURL_LOG\""
+-qvm-run "$appvm" "rm \"$APPVM_SHOTS_DIR/$uploadername\""
++echo "$UPLOADHELPER" | qvm-run --pass-io -- "$appvm" "cat > \"$APPVM_SHOTS_DIR/$uploadername\""
++qvm-run -- "$appvm" "chmod +x \"$APPVM_SHOTS_DIR/$uploadername\""
++qvm-run --pass-io -- "$appvm" "\"$APPVM_SHOTS_DIR/$uploadername\" \"$APPVM_SHOTS_DIR/$shot\" \"$IMGURL_LOG\""
++qvm-run -- "$appvm" "rm -f \"$APPVM_SHOTS_DIR/$uploadername\""
+ #qvm-run $appvm "gedit \"$IMGURL_LOG\""
+ 
+ open_imgulr_upload_dialog_at_destination_appvm
+-- 
+2.43.0
+

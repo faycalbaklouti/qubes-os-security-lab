@@ -1,0 +1,393 @@
+From 24931a2ccd92fefd5e6dbe049a2301184400484e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:21:23 +0000
+Subject: [PATCH] Fix device attachment checks, cancellation bugs, keyboard
+ layout, and quoting
+
+- Use subshells '(cmd1 && cmd2)&' instead of command substitutions
+  '$(cmd1 && cmd2)&' for background restart/attach actions in qmenu-vm.
+- Parse [Desktop Entry] Name and Exec fields with awk in qmenu-al instead of
+  regex grep pipelines so prefix desktop names (such as Firefox vs Firefox ESR)
+  select a single command cleanly.
+- Match device IDs on column 1 and verify attachment via 'qvm-$device_type list'
+  in qmenu-dm and qmenu-vm so prefix device IDs (2-1 vs 2-1.2) and device
+  descriptions containing a qube name are handled accurately.
+- Filter whitelisted-appmenus.list by exact line match with awk instead of
+  unquoted sed regex deletion, fix 'unset value_selected' when the user answers
+  No to preference changes, fix typo 'test_qvm-pci' -> 'qvm-pci', preserve
+  RULEARGS when adding firewall rules with expire, and check '$class' in
+  fqvm_clone.
+- Validate keyboard layout names in fqvm_keyboard (forbidding leading '-') and
+  invoke "setxkbmap '$LAYOUT'" without '--' (which X.Org setxkbmap rejects).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qmenu-al | 77 ++++++++++++++++++++++++++++++++++++++++++----------
+ qmenu-dm | 24 ++++++++++++++--
+ qmenu-vm | 83 +++++++++++++++++++++++++++++++++++---------------------
+ 3 files changed, 135 insertions(+), 49 deletions(-)
+
+diff --git a/qmenu-al b/qmenu-al
+index 7b16af0..c5e09eb 100755
+--- a/qmenu-al
++++ b/qmenu-al
+@@ -5,7 +5,52 @@ help() {
+   printf "qmenu-al [OPTION] (--light-theme)\nLaunch domU applications.\n\n --all\n --focused\n"
+ }
+ 
+-if [ "$2" = "--light-theme" ]; then
++extract_desktop_entries() {
++  awk '
++    FNR == 1 {
++      if (in_entry && name != "" && exec_cmd != "" &&
++          name !~ /(^|[^A-Za-z0-9_])Qube Settings([^A-Za-z0-9_]|$)/ &&
++          exec_cmd !~ /(^|[^A-Za-z0-9_-])qubes-vm-settings([^A-Za-z0-9_-]|$)/) {
++        print name "\t" exec_cmd
++      }
++      in_entry = 0
++      name = ""
++      exec_cmd = ""
++    }
++    /^\[Desktop Entry\]/ { in_entry = 1; next }
++    /^\[/ {
++      if (in_entry && name != "" && exec_cmd != "" &&
++          name !~ /(^|[^A-Za-z0-9_])Qube Settings([^A-Za-z0-9_]|$)/ &&
++          exec_cmd !~ /(^|[^A-Za-z0-9_-])qubes-vm-settings([^A-Za-z0-9_-]|$)/) {
++        print name "\t" exec_cmd
++      }
++      in_entry = 0
++      next
++    }
++    in_entry && /^Name=/ && name == "" {
++      name = substr($0, 6)
++    }
++    in_entry && /^Exec=/ && exec_cmd == "" {
++      exec_cmd = substr($0, 6)
++    }
++    END {
++      if (in_entry && name != "" && exec_cmd != "" &&
++          name !~ /(^|[^A-Za-z0-9_])Qube Settings([^A-Za-z0-9_]|$)/ &&
++          exec_cmd !~ /(^|[^A-Za-z0-9_-])qubes-vm-settings([^A-Za-z0-9_-]|$)/) {
++        print name "\t" exec_cmd
++      }
++    }
++  ' "$@"
++}
++
++lookup_exec_for_name() {
++  awk -F '\t' -v target="$1" '
++    $1 == target { print $2; found = 1; exit }
++    END { exit !found }
++  '
++}
++
++if [ "${2-}" = "--light-theme" ]; then
+     theme_0='#ffffff'
+     theme_1='#000000'
+ else
+@@ -13,16 +58,17 @@ else
+     theme_1='#ffffff'
+ fi
+ 
+-case $1 in
++case "${1-}" in
+     --all)
+-        app_list=$(cat "$HOME"/.local/share/applications/*.desktop |
+-            grep '^Name=.*\|^Exec=.*' | grep -vw 'Qube Settings\|qubes-vm-settings')
++        set -- "$HOME"/.local/share/applications/*.desktop
++        [ -e "$1" ] || exit 2
++        app_list=$(extract_desktop_entries "$@")
+ 
+-        chosen=$(echo "$app_list" | grep '^Name=.*' | cut -c 6- |
+-            dmenu -f -m 0 -nb $theme_0 -nf $theme_1 -sb $theme_1 -sf $theme_0)
++        chosen=$(printf '%s\n' "$app_list" | cut -f1 |
++            dmenu -f -m 0 -nb "$theme_0" -nf "$theme_1" -sb "$theme_1" -sf "$theme_0")
+ 
+         if [ -n "$chosen" ]; then
+-            if ! echo "$app_list" | grep -A1 "$chosen" | grep '^Exec=.*' | cut -c 6-; then exit 2; fi
++            if ! printf '%s\n' "$app_list" | lookup_exec_for_name "$chosen"; then exit 2; fi
+             exit 0
+         fi
+ 
+@@ -36,6 +82,7 @@ case $1 in
+ 
+         if [ -n "$qube" ]; then
+             qube_label=$(qvm-ls --raw-data "$qube" -O LABEL)
++            qmenu_conf=""
+ 
+             # Change label colors according configuration file
+             # User wide: ~/.config/qmenu.conf
+@@ -49,16 +96,16 @@ case $1 in
+             if [ -n "$qmenu_conf" ]; then
+                 qube_label=$(grep "^$qube_label=" "$qmenu_conf" | cut -d= -f2)
+             fi
+-            
+-            app_list=$(cat "$HOME"/.local/share/qubes-appmenus/"$qube"/apps/*.desktop |
+-                grep '^Name=.*\|^Exec=.*' |
+-                grep -vw 'Qube Settings\|qubes-vm-settings')
+ 
+-            chosen=$(echo "$app_list" | grep '^Name=.*' | cut -f2- -d: |
+-                dmenu -p "$qube:" -f -m 0 -nb $theme_0 -nf $theme_1 -sb "$qube_label" -sf $theme_1)
++            set -- "$HOME"/.local/share/qubes-appmenus/"$qube"/apps/*.desktop
++            [ -e "$1" ] || exit 2
++            app_list=$(extract_desktop_entries "$@")
++
++            chosen=$(printf '%s\n' "$app_list" | cut -f1 |
++                dmenu -p "$qube:" -f -m 0 -nb "$theme_0" -nf "$theme_1" -sb "$qube_label" -sf "$theme_1")
+ 
+             if [ -n "$chosen" ]; then
+-                if ! echo "$app_list" | grep -A1 "$chosen" | grep '^Exec=.*' | cut -c 6-; then exit 2; fi
++                if ! printf '%s\n' "$app_list" | lookup_exec_for_name "$chosen"; then exit 2; fi
+                 exit 0
+             fi
+             exit 1
+@@ -68,7 +115,7 @@ case $1 in
+     *)
+         help
+ 
+-        if [ "$1" = "--help" ]; then exit 0; else exit 2; fi
++        if [ "${1-}" = "--help" ]; then exit 0; else exit 2; fi
+         ;;
+ esac
+ 
+diff --git a/qmenu-dm b/qmenu-dm
+index 1c5a87c..403282a 100755
+--- a/qmenu-dm
++++ b/qmenu-dm
+@@ -1,8 +1,27 @@
+ #!/bin/sh
+ 
++find_attached_qube() {
++  dev_id=$1
++  dev_backend=${dev_id%%:*}
++  row=$(printf '%s\n' "$devices_list" | awk -v id="$dev_id" '$1 == id { print; exit }')
++  [ -n "$row" ] || return 0
++  running_names=$(printf '%s\n' "$qube_list" | awk 'NR > 1 { print $1 }')
++  for tok in $(printf '%s\n' "$row" | awk '{ for (i = 3; i <= NF; i++) print $i }'); do
++    cand=${tok%,}
++    [ "$cand" != "$dev_backend" ] || continue
++    if printf '%s\n' "$running_names" | grep -Fxq -- "$cand"; then
++      # shellcheck disable=SC2086
++      if qvm-$device_type list "$cand" 2>/dev/null | awk -v id="$dev_id" '$1 == id { found = 1 } END { exit !found }'; then
++        printf '%s\n' "$cand"
++        return 0
++      fi
++    fi
++  done
++}
++
+ get_qube_label() {
+ 
+- qube_label=$(echo "$qube_list" | grep -w "$target_qube" | awk '{print $2}')
++ qube_label=$(printf '%s\n' "$qube_list" | awk -v q="$target_qube" '$1 == q {print $2; exit}')
+ 
+ # Change label colors according to ~/.config/qmenu.conf if that file exists.
+ if [ -f "$HOME/.config/qmenu.conf" ]; then
+@@ -117,8 +136,7 @@ while [ -n "$device" ]; do
+ 
+   if [ -n "$device" ]; then
+ 
+-    target_qube=$(echo "$devices_list" | grep "$device_id" |\
+-       awk '{print $'$awk_targetqube'}')
++    target_qube=$(find_attached_qube "$device_id")
+ 
+     if [ -z "$target_qube" ]; then
+ 
+diff --git a/qmenu-vm b/qmenu-vm
+index e7506bb..bc8a863 100755
+--- a/qmenu-vm
++++ b/qmenu-vm
+@@ -121,7 +121,7 @@ fmenu_fqvm() (
+ 
+          if qvm-check --running "$target_qube" > /dev/null 2>&1; then
+ 
+-           $(qvm-shutdown --wait "$target_qube" && qvm-start "$target_qube")&
++           (qvm-shutdown --wait "$target_qube" && qvm-start "$target_qube")&
+          fi
+        fi;;
+ 
+@@ -222,7 +222,7 @@ fqubes_preferences() (
+ 
+          if [ "$answer_selected" != "Yes" ]; then
+ 
+-           unset $value_selected
++           unset value_selected
+          fi
+        fi;;
+ 
+@@ -341,6 +341,7 @@ fqubes_preferences() (
+          dmenu -p "Error: Could not set $property to '$value_selected'!"\
+          $dmenu_fmc > /dev/null 2>&1
+      fi
++     unset value_selected
+    fi
+  done
+ )
+@@ -360,18 +361,19 @@ fqvm_applications() (
+ 
+      while [ -n "$applications" ]; do
+ 
+-       # Only show applications that arent already selected for $target_qube via 'grep -v'.
++       wl_file="$HOME/.local/share/qubes-appmenus/$target_qube/whitelisted-appmenus.list"
++       whitelist_cur=$(qvm-appmenus --get-whitelist --i-understand-format-is-unstable "$target_qube")
+        applications=$(qvm-appmenus --get-available --i-understand-format-is-unstable "$target_qube" |\
+-         grep -vw "$(qvm-appmenus --get-whitelist --i-understand-format-is-unstable "$target_qube")" |\
++         awk -v wl="$whitelist_cur" 'BEGIN { n = split(wl, a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") seen[a[i]] = 1 } !($1 in seen)' |\
+          dmenu -l 50 -p "$target_qube:" $dmenu_fmc | awk '{print $1}')
+ 
+        if [ -n "$applications" ]; then
+ 
+-         # Check validity of input.
++         # Check validity of input by exact field match (no regex evaluation).
+          if qvm-appmenus --get-available --i-understand-format-is-unstable "$target_qube" |\
+-           awk '{print $1}' | grep -w "$applications" > /dev/null 2>&1; then
++           awk '{print $1}' | grep -Fxq -- "$applications"; then
+ 
+-           printf "\n$applications" >> "$HOME"/.local/share/qubes-appmenus/"$target_qube"/whitelisted-appmenus.list
++           printf "%s\n" "$applications" >> "$wl_file"
+ 
+            applications_modified=1
+          fi
+@@ -384,25 +386,20 @@ fqvm_applications() (
+ 
+      while [ -n "$applications" ]; do
+ 
+-       # Show complete application and .desktop names via 'grep'.
++       wl_file="$HOME/.local/share/qubes-appmenus/$target_qube/whitelisted-appmenus.list"
++       whitelist_cur=$(qvm-appmenus --get-whitelist --i-understand-format-is-unstable "$target_qube")
+        applications=$(qvm-appmenus --get-available --i-understand-format-is-unstable "$target_qube" |\
+-         grep -w "$(qvm-appmenus --get-whitelist --i-understand-format-is-unstable "$target_qube")" |\
++         awk -v wl="$whitelist_cur" 'BEGIN { n = split(wl, a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") seen[a[i]] = 1 } ($1 in seen)' |\
+          dmenu -l 50 -p "$target_qube:" $dmenu_fmc | awk '{print $1}')
+ 
+        if [ -n "$applications" ]; then
+ 
+          for application in $applications; do
+-
+-           # Look up linenumber above $application in
+-           # /whitelisted-appmenus.list and delete whitespace.
+-           whitespace=$(grep -B1 -wn "$application" <\
+-             "$HOME"/.local/share/qubes-appmenus/"$target_qube"/whitelisted-appmenus.list |\
+-             cut -c 1 | sed 2d)
+-
+-           sed -i "${whitespace}{/^$/d;}" "$HOME"/.local/share/qubes-appmenus/"$target_qube"/whitelisted-appmenus.list
+-           sed -i "/$application/d" "$HOME"/.local/share/qubes-appmenus/"$target_qube"/whitelisted-appmenus.list
+-
+-           applications_modified=1
++           if [ -f "$wl_file" ]; then
++             awk -v app="$application" '$0 != "" && $0 != app' "$wl_file" > "$wl_file.tmp" &&\
++               mv -f "$wl_file.tmp" "$wl_file"
++             applications_modified=1
++           fi
+          done
+        fi
+      done
+@@ -447,7 +444,7 @@ fqvm_clone() (
+            class=$(printf "AppVM\nDispVM\nStandaloneVM\nTemplateVM" |\
+              dmenu -i -l 4 -p "Choose a class for $clone_name" $dmenu_fmc)
+ 
+-           if [ -n "$pool" ]; then class="-C $class"; fi
++           if [ -n "$class" ]; then class="-C $class"; fi
+ 
+          elif [ "$option_adv" = "Pool" ]; then
+ 
+@@ -603,8 +600,23 @@ fqvm_devices() (
+ 
+      if [ -n "$device" ]; then
+ 
+-       holds_qube=$(echo "$devices_list" | grep "$device_id" |\
+-         awk '{print $'$awk_targetqube'}')
++       holds_qube=$(
++         dev_backend=${device_id%%:*}
++         row=$(printf '%s\n' "$devices_list" | awk -v id="$device_id" '$1 == id { print; exit }')
++         if [ -n "$row" ]; then
++           running_names=$(qvm-ls --no-spinner --running --raw-list)
++           for tok in $(printf '%s\n' "$row" | awk '{ for (i = 3; i <= NF; i++) print $i }'); do
++             cand=${tok%,}
++             [ "$cand" != "$dev_backend" ] || continue
++             if printf '%s\n' "$running_names" | grep -Fxq -- "$cand"; then
++               if qvm-$device_type list "$cand" 2>/dev/null | awk -v id="$device_id" '$1 == id { found = 1 } END { exit !found }'; then
++                 printf '%s\n' "$cand"
++                 break
++               fi
++             fi
++           done
++         fi
++       )
+ 
+        if [ -z "$holds_qube" ]; then
+ 
+@@ -641,7 +653,7 @@ fqvm_devices() (
+ 
+            unset device
+ 
+-           $(qvm-$device_type detach "$holds_qube" "$device_id" &&
++           (qvm-$device_type detach "$holds_qube" "$device_id" &&
+              qvm-$device_type attach "$target_qube" "$device_id")&
+          fi
+        fi
+@@ -793,7 +805,7 @@ fqvm_firewall() (
+ 
+          if [ -n "$expire" ]; then
+ 
+-           RULEARGS="EXPIRE=$expire"
++           RULEARGS="$RULEARGS EXPIRE=$expire"
+          fi
+ 
+          comment=$(true |\
+@@ -843,13 +855,22 @@ fqvm_keyboard() (
+ 
+  if [ -n "$LAYOUT" ]; then
+ 
+-   if test -d /usr/share/X11/xkb/symbols/$LAYOUT; then
++   if [ -d "/usr/share/X11/xkb/symbols/$LAYOUT" ]; then
+ 
+-     LAYOUT="$LAYOUT/"$(ls /usr/share/X11/xkb/symbols/"$LAYOUT" |\
++     LAYOUT="$LAYOUT/"$(ls "/usr/share/X11/xkb/symbols/$LAYOUT" |\
+        dmenu -l 50 -p "$target_qube:" $dmenu_fmc)
+    fi
+ 
+-   if ! qvm-run "$target_qube" "setxkbmap $LAYOUT"; then
++   case "$LAYOUT" in
++     ""|-*|.|..|*/../*|../*|*/..|*[!A-Za-z0-9_/-]*)
++       echo "Go back..." |\
++         dmenu -p "Error: Invalid keyboard layout '$LAYOUT'!"\
++         $dmenu_fmc > /dev/null 2>&1
++       exit 2
++       ;;
++   esac
++
++   if ! qvm-run "$target_qube" "setxkbmap '$LAYOUT'"; then
+ 
+      echo "Go back..." |\
+        dmenu -p "Error: Could not set keyboard layout to '$LAYOUT' in $target_qube! Please check the installed layouts inside the qube itself."\
+@@ -881,7 +902,7 @@ fqvm_logs() (
+ 
+      if [ -n "$log" ]; then
+ 
+-       echo "$log" > /var/run/qubes/qubes-clipboard.bin
++       printf "%s\n" "$log" > /var/run/qubes/qubes-clipboard.bin
+ 
+        printf "dom0" > /var/run/qubes/qubes-clipboard.bin.source
+      fi
+@@ -950,7 +971,7 @@ fqvm_pci() (
+ 
+          if [ "$answer" = "Yes" ]; then
+ 
+-           if ! test_qvm-pci detach "$target_qube" "$device_src":"$device_bdf"; then
++           if ! qvm-pci detach "$target_qube" "$device_src":"$device_bdf"; then
+ 
+              echo "Go back..." |\
+                dmenu -p "Error: Failed to detach \"$device_bdf\" from $target_qube!"\
+@@ -1158,7 +1179,7 @@ fqvm_preferences() (
+ 
+            if [ "$answer_selected" != "Yes" ]; then
+ 
+-             unset answer_selected
++             unset value_selected
+            fi
+          fi;;
+ 
+-- 
+2.43.0
+

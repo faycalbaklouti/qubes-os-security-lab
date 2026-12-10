@@ -1,0 +1,604 @@
+From 59539f335c3098d55534a7ad9489b8edd6c2c7bc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:46:38 +0000
+Subject: [PATCH] Verify advertised tags on list, reject revoked/expired keys,
+ and harden RPCs
+
+- Fetch and verify advertised tag objects in Remote.list() before reporting
+  refs to git so an untrusted source qube cannot bypass signature checks by
+  pointing a forged tag name at an already-present tag or unsigned commit;
+  in multi-tag list mode (list_head_only=0), skip tags whose signatures are
+  not accepted without rendering valid signed tags in the repository unusable.
+- Pass --status-fd=1 to gpgv in both TagVerifier and LegacyTagVerifier
+  (draining status output concurrently to prevent pipe deadlocks) and require
+  GOODSIG+VALIDSIG while rejecting BADSIG, ERRSIG, NO_PUBKEY, EXPSIG,
+  EXPKEYSIG, REVKEYSIG, and KEYREVOKED.
+- Append a trailing newline in Remote._qrexec_fetch() and accept EOF without
+  a trailing newline in qubes-rpc/git.Fetch so ordinary fetches succeed under
+  set -eu on both dash and bash; resolve physical repo paths via 'cd -P'
+  before setting GIT_CEILING_DIRECTORIES, validate qrexec arguments (including
+  '+' in repository names) and 40-hex object IDs, and quote 'refs/tags/*'.
+- Use a private 0700 temporary directory for LegacyTagVerifier FIFOs, allow
+  valid R4.3 dotted/colon VM targets in remote URIs while blocking leading '-'
+  options and path traversal, migrate to asyncio.run() / get_running_loop()
+  for Python 3.14, preserve all merge commit parents, handle empty trees, and
+  traverse object graphs iteratively to avoid RecursionError.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ git-remote-qrexec   | 332 ++++++++++++++++++++++++++++++--------------
+ qubes-rpc/git.Fetch |  29 +++-
+ qubes-rpc/git.List  |  20 ++-
+ 3 files changed, 267 insertions(+), 114 deletions(-)
+
+diff --git a/git-remote-qrexec b/git-remote-qrexec
+index 8bdba70..eae42ba 100755
+--- a/git-remote-qrexec
++++ b/git-remote-qrexec
+@@ -43,9 +43,11 @@ import hashlib
+ import logging
+ import os
+ import pathlib
++import re
+ import string
+ import subprocess
+ import sys
++import tempfile
+ import urllib.parse
+ import zlib
+ 
+@@ -54,6 +56,10 @@ ALLOWED_IN_OBJECT_ID = set(string.hexdigits.encode('ascii'))
+ ALLOWED_IN_TAG_NAME = set(
+     (string.ascii_letters + string.digits + '.-_').encode('ascii'))
+ 
++VALID_VMNAME_RE = re.compile(
++    r'(?:@[A-Za-z0-9_.:-]+|[A-Za-z0-9][A-Za-z0-9_.:-]*)\Z')
++VALID_REPO_PATH_RE = re.compile(r'[A-Za-z0-9._+-]+\Z')
++
+ TIMEOUT = 5  # in seconds, for single qrexec call
+ 
+ CAPABILITIES = [
+@@ -62,6 +68,15 @@ CAPABILITIES = [
+ ]
+ 
+ BEGIN_PGP_SIGNATURE = b'-----BEGIN PGP SIGNATURE-----'
++BAD_GPGV_STATUSES = {
++    b'BADSIG',
++    b'ERRSIG',
++    b'NO_PUBKEY',
++    b'EXPSIG',
++    b'EXPKEYSIG',
++    b'REVKEYSIG',
++    b'KEYREVOKED',
++}
+ 
+ parser = argparse.ArgumentParser()
+ parser.add_argument('repository')
+@@ -99,14 +114,28 @@ class GitObject:
+         self.content = untrusted_content
+         del untrusted_content
+ 
++        self.parents = []
++        self._bag = {}
+         if self.type in ('tag', 'commit'):
+-            header, _ = self.content.rstrip(b'\n').split(b'\n\n', 1)
++            if b'\n\n' in self.content:
++                header, _ = self.content.split(b'\n\n', 1)
++            else:
++                header = self.content.rstrip(b'\n')
+             header = header.decode()
+-            self._bag = dict(line.split(' ', 1) for line in header.split('\n'))
++            for line in header.split('\n'):
++                if not line or line.startswith(' '):
++                    continue
++                key, val = line.split(' ', 1)
++                self._bag[key] = val
++                if key == 'parent':
++                    self.parents.append(val)
+ 
+     def __getitem__(self, *args, **kwds):
+         return self._bag.__getitem__(*args, **kwds)
+ 
++    def get(self, key, default=None):
++        return self._bag.get(key, default)
++
+     def write_to(self, remote):
+         dirpath = remote.git_dir / 'objects' / self.objectid[:2]
+         os.makedirs(str(dirpath), exist_ok=True)
+@@ -116,7 +145,7 @@ class GitObject:
+ async def stdio(*, loop=None):
+     # loosely based on https://gist.github.com/nathan-hoad/8966377
+     if loop is None:
+-        loop = asyncio.get_event_loop()
++        loop = asyncio.get_running_loop()
+ 
+     reader = asyncio.StreamReader()
+     await loop.connect_read_pipe(
+@@ -145,21 +174,41 @@ class AbstractTagVerifier:
+ 
+         proc, sigfile, tagfile = await self.gpgv()
+ 
+-        # NOTE: open()ing and write()ing has to be done concurrently for both
+-        # pipes, because we don't know how remote end is coordinated. For
+-        # os.pipe() this is not relevant, but os.mkfifo() case is tricky:
+-        # open(2) for writing end returns only after reading end has been
+-        # opened.
+-        sigwriter, tagwriter = await asyncio.gather(
+-            self.open_and_write_to_fd(sigfile, untrusted_signature),
+-            self.open_and_write_to_fd(tagfile, untrusted_tag))
+-        del untrusted_signature
+-
+-        self.cleanup()
+-        await proc.wait()
++        # NOTE: open()ing, write()ing, and reading gpgv status stdout must run
++        # concurrently, both for mkfifo() coordination and to avoid pipe buffer
++        # deadlock on large signature blocks.
++        try:
++            _, _, (untrusted_status, _) = await asyncio.gather(
++                self.open_and_write_to_fd(sigfile, untrusted_signature),
++                self.open_and_write_to_fd(tagfile, untrusted_tag),
++                proc.communicate())
++            del untrusted_signature
++        finally:
++            self.cleanup()
+         if proc.returncode != 0:
+             raise VerificationError()
+ 
++        # gpgv exits 0 for signatures made by expired or revoked primary keys
++        # or subkeys; require explicit GOODSIG+VALIDSIG and reject any expired,
++        # revoked, bad, or unknown-key status token.
++        goodsig_count = 0
++        validsig_count = 0
++        for line in untrusted_status.splitlines():
++            if not line.startswith(b'[GNUPG:] '):
++                continue
++            parts = line.split()
++            if len(parts) < 2:
++                continue
++            keyword = parts[1]
++            if keyword in BAD_GPGV_STATUSES:
++                raise VerificationError()
++            if keyword == b'GOODSIG':
++                goodsig_count += 1
++            elif keyword == b'VALIDSIG':
++                validsig_count += 1
++        if goodsig_count < 1 or validsig_count != goodsig_count:
++            raise VerificationError()
++
+         tag = untrusted_tag
+         del untrusted_tag
+         return tag
+@@ -168,11 +217,12 @@ class AbstractTagVerifier:
+ #       yield '--quiet',
+         for keyring in self.keyrings:
+             yield '--keyring={}'.format(keyring)
++        yield '--status-fd=1'
+ 
+     async def open_and_write_to_fd(self, file, input, *, loop=None):
+         # pylint: disable=redefined-builtin
+         if loop is None:
+-            loop = asyncio.get_event_loop()
++            loop = asyncio.get_running_loop()
+         fd = await loop.run_in_executor(None, open, file, 'wb')
+         writer = asyncio.StreamWriter(*(await loop.connect_write_pipe(
+                 asyncio.streams.FlowControlMixin, fd)), None, loop)
+@@ -205,6 +255,7 @@ class TagVerifier(AbstractTagVerifier):
+             '--enable-special-filenames',
+             '--', '-&{}'.format(sig_read), '-&{}'.format(tag_read),
+             pass_fds=(sig_read, tag_read),
++            stdout=subprocess.PIPE,
+ #           stderr=subprocess.DEVNULL,
+         )
+         os.close(sig_read)
+@@ -214,19 +265,23 @@ class TagVerifier(AbstractTagVerifier):
+ 
+ class LegacyTagVerifier(AbstractTagVerifier):
+     # fc25, old gpgv without --enable-special-filenames
++    tmpdir = None
++    sigfifo = None
++    tagfifo = None
++
+     async def gpgv(self):
+-        prefix = '/tmp/splitgit-{}-'.format(os.getpid())
+-        self.sigfifo = prefix + 'sig'
+-        self.tagfifo = prefix + 'tag'
++        self.tmpdir = tempfile.mkdtemp(prefix='splitgit-')
++        self.sigfifo = os.path.join(self.tmpdir, 'sig')
++        self.tagfifo = os.path.join(self.tmpdir, 'tag')
+ 
+-        os.mkfifo(self.sigfifo)
+-        os.mkfifo(self.tagfifo)
++        os.mkfifo(self.sigfifo, 0o600)
++        os.mkfifo(self.tagfifo, 0o600)
+ 
+         proc = await asyncio.create_subprocess_exec('gpgv',
+                 *self.get_common_gpgv_args(),
+                 '--', self.sigfifo, self.tagfifo,
+                 stdin=None,
+-                stdout=None,
++                stdout=subprocess.PIPE,
+                 stderr=None,
+             )
+ 
+@@ -234,8 +289,11 @@ class LegacyTagVerifier(AbstractTagVerifier):
+ 
+     def cleanup(self):
+         super().cleanup()
+-        os.unlink(self.sigfifo)
+-        os.unlink(self.tagfifo)
++        for fifo in (self.sigfifo, self.tagfifo):
++            if fifo and os.path.exists(fifo):
++                os.unlink(fifo)
++        if self.tmpdir and os.path.isdir(self.tmpdir):
++            os.rmdir(self.tmpdir)
+ 
+ 
+ class Remote:
+@@ -264,36 +322,80 @@ class Remote:
+ 
+         self.vmname = url.netloc
+         self.path = url.path.lstrip('/')
+-        if '/' in self.path:
++        if (not VALID_VMNAME_RE.match(self.vmname)
++                or self.path in ('', '.', '..')
++                or not VALID_REPO_PATH_RE.match(self.path)):
+             raise ValueError('invalid remote URI')
+ 
+         self.git_dir = pathlib.Path(os.environ['GIT_DIR'])
+         self._objects_seen = set()
++        self._verified_tags = {}
+ 
+     async def list(self):
+-        ret = []
++        candidates = []
+         untrusted_data = await self._qrexec(
+             'git.ListHeadOnly' if self._list_head_only else 'git.List')
+ 
+-        if not untrusted_data and self._list_head_only:
+-            logging.warning(
+-                'warning: list_head_only is on and HEAD has no signed tag')
++        if not untrusted_data.strip():
++            if self._list_head_only:
++                logging.warning(
++                    'warning: list_head_only is on and HEAD has no signed tag')
+             return []
+ 
+         for untrusted_line in untrusted_data.rstrip(b'\n').split(b'\n'):
+-            untrusted_commitid, untrusted_tagid, untrusted_tag = (
+-                untrusted_line.split(b' '))
+-
+-            commitid = self._verify_objid(untrusted_objid=untrusted_commitid)
+-            tagid = self._verify_objid(untrusted_objid=untrusted_tagid)
++            parts = untrusted_line.split(b' ')
++            if len(parts) != 3:
++                raise VerificationError()
++            untrusted_commitid, untrusted_tagid, untrusted_tag = parts
+ 
+-            if set(untrusted_tag) - ALLOWED_IN_TAG_NAME:
++            tagid = self._verify_objid(
++                untrusted_objid=untrusted_tagid).decode('ascii').lower()
++            if set(untrusted_tag) - ALLOWED_IN_TAG_NAME or not untrusted_tag:
+                 raise VerificationError()
+-            tag = untrusted_tag
++            tag = untrusted_tag.decode('ascii')
+             del untrusted_tag
+ 
+-            # refuse temptation to yield: first check all lines, then return
+-            ret.append([commitid.decode(), tagid.decode(), tag.decode()])
++            if not untrusted_commitid:
++                # Lightweight tags have no tag object and cannot carry a tag
++                # signature; skip when listing all tags, reject in HEAD-only mode.
++                if self._list_head_only:
++                    raise VerificationError()
++                logging.warning('ignoring lightweight tag %s', tag)
++                continue
++
++            commitid = self._verify_objid(
++                untrusted_objid=untrusted_commitid).decode('ascii').lower()
++
++            # refuse temptation to yield: first check all lines, then verify
++            candidates.append([commitid, tagid, tag])
++
++        # Git does not send 'fetch' for objects already present in GIT_DIR, so
++        # every advertised tag must be fetched and signature-verified here
++        # before advertising it to git.
++        ret = []
++        for commitid, tagid, tag in candidates:
++            untrusted_tag = await self._qrexec_fetch(tagid)
++            if untrusted_tag.type != 'tag':
++                raise VerificationError()
++            if (untrusted_tag.get('tag') != tag
++                    or untrusted_tag.get('type') != 'commit'
++                    or untrusted_tag.get('object') != commitid):
++                raise VerificationError()
++            if (not self._list_head_only
++                    and BEGIN_PGP_SIGNATURE not in untrusted_tag.content):
++                logging.warning('ignoring unsigned annotated tag %s', tag)
++                continue
++            try:
++                await self.verify_tag(untrusted_tag=untrusted_tag)
++            except VerificationError:
++                if self._list_head_only:
++                    raise
++                # One tag made with a key that is unknown, expired or revoked
++                # must not make every other tag of the repository unusable.
++                logging.warning('ignoring tag %s: signature not accepted', tag)
++                continue
++            self._verified_tags[(tagid, tag)] = untrusted_tag
++            ret.append([commitid, tagid, tag])
+ 
+         return ret
+ 
+@@ -301,15 +403,21 @@ class Remote:
+         if not refname.startswith('refs/tags/'):
+             raise VerificationError()
+         tagname = refname[10:]
++        objid = self._verify_objid(objid.encode('ascii')).decode('ascii').lower()
+ 
+-        untrusted_tag = await self._qrexec_fetch(objid)
+-        await self.verify_tag(untrusted_tag=untrusted_tag)
+-
+-        if untrusted_tag['tag'] != tagname or untrusted_tag['type'] != 'commit':
+-            raise VerificationError()
+-
+-        tag = untrusted_tag
+-        del untrusted_tag
++        cached = self._verified_tags.get((objid, tagname))
++        if cached is not None:
++            tag = cached
++        else:
++            untrusted_tag = await self._qrexec_fetch(objid)
++            if untrusted_tag.type != 'tag':
++                raise VerificationError()
++            await self.verify_tag(untrusted_tag=untrusted_tag)
++            if (untrusted_tag.get('tag') != tagname
++                    or untrusted_tag.get('type') != 'commit'):
++                raise VerificationError()
++            tag = untrusted_tag
++            del untrusted_tag
+ 
+         tag.write_to(self)
+         await self._fetch_recursive(tag['object'], type=tag['type'])
+@@ -359,8 +467,11 @@ class Remote:
+         return stdout
+ 
+     async def _qrexec_fetch(self, objectid):
++        objectid = self._verify_objid(
++            objectid.encode('ascii')).decode('ascii').lower()
+         return GitObject(objectid, untrusted_data=(
+-            await self._qrexec('git.Fetch', input=objectid.encode('ascii'))))
++            await self._qrexec(
++                'git.Fetch', input=objectid.encode('ascii') + b'\n')))
+ 
+     @staticmethod
+     async def _subprocess_check_output(*args, input=None,
+@@ -371,71 +482,77 @@ class Remote:
+         if proc.returncode != 0:
+             raise subprocess.CalledProcessError(proc.returncode, args,
+                     output=stdout, stderr=stderr)
+-#       logging.debug('_subprocess_check_output(%s) → %d (%r, %r)',
+-#           ', '.join(repr(arg) for arg in args),
+-#           proc.returncode, stdout, stderr)
+         return stdout
+ 
+     async def _fetch_recursive(self, objectid, *, type=None):
+         # pylint: disable=redefined-builtin
+-        logging.debug('_fetch_recursive(%r)', objectid)
+-
+-        if objectid in self._objects_seen:
+-            logging.debug('  object %s already seen, skipping', objectid)
+-            return
++        # Iterative traversal avoids Python RecursionError on deep commit
++        # histories (>1000 commits).
++        stack = [(objectid, type)]
++        while stack:
++            cur_id, expected_type = stack.pop()
++            logging.debug('_fetch_recursive(%r)', cur_id)
++            cur_id = self._verify_objid(
++                cur_id.encode('ascii')).decode('ascii').lower()
++            if cur_id in self._objects_seen:
++                logging.debug('  object %s already seen, skipping', cur_id)
++                continue
+ 
+-        # check if we already have this object
+-        try:
+-            if type is None:
+-                type = (await self._subprocess_check_output(
+-                    'git', 'cat-file', '-t', objectid)).decode().strip()
+-            content = await self._subprocess_check_output(
+-                'git', 'cat-file', type, objectid)
+-
+-            logging.debug('  loaded existing object %s', objectid)
+-            untrusted_data = (
+-                '{} {}'.format(type, len(content)).encode() + b'\0' + content)
+-            obj = GitObject(objectid, untrusted_data=untrusted_data)
+-
+-        # nope, let's fetch it
+-        except subprocess.CalledProcessError:
+-            obj = await self._qrexec_fetch(objectid)
+-            if type is not None:
+-                assert obj.type == type
+-            obj.write_to(self)
+-
+-        self._objects_seen.add(objectid)
+-
+-        if obj.type == 'commit':
+-            await self._fetch_recursive(obj['tree'])
++            # check if we already have this object
+             try:
+-                parent = obj['parent']
+-            except KeyError:
+-                pass
+-            else:
+-                await self._fetch_recursive(parent, type='commit')
+-            return
+-
+-        if obj.type == 'tree':
+-            for line in (await self._subprocess_check_output(
+-                        'git', 'ls-tree', objectid)
+-                    ).decode().rstrip('\n').split('\n'):
+-                _, objtype, objid, *args = line.split()
+-
+-                logging.debug('objtype %s objid %s', objtype, objid)
+-                assert objtype in ('blob', 'tree', 'commit'), \
+-                    'unsupported object type in tree:' + objtype
+-
+-                if objtype == 'commit':
+-                    # TODO submodules
+-                    logging.warning('submodules are unsupported!'
+-                        ' found submodule %s with commit %s', args[0], objid)
+-                    continue
+-
+-                await self._fetch_recursive(objid, type=objtype)
+-
+-            return
++                actual_type = expected_type
++                if actual_type is None:
++                    actual_type = (await self._subprocess_check_output(
++                        'git', 'cat-file', '-t', cur_id)).decode().strip()
++                content = await self._subprocess_check_output(
++                    'git', 'cat-file', actual_type, cur_id)
++
++                logging.debug('  loaded existing object %s', cur_id)
++                untrusted_data = (
++                    '{} {}'.format(actual_type, len(content)).encode()
++                    + b'\0' + content)
++                obj = GitObject(cur_id, untrusted_data=untrusted_data)
++                if len(content) == 0 and not (
++                        self.git_dir / 'objects' / cur_id[:2] / cur_id[2:]
++                ).exists():
++                    obj.write_to(self)
++
++            # nope, let's fetch it
++            except subprocess.CalledProcessError:
++                obj = await self._qrexec_fetch(cur_id)
++                if expected_type is not None and obj.type != expected_type:
++                    raise VerificationError()
++                obj.write_to(self)
++
++            self._objects_seen.add(cur_id)
++
++            if obj.type == 'commit':
++                for parent in reversed(obj.parents):
++                    stack.append((parent, 'commit'))
++                stack.append((obj['tree'], 'tree'))
++                continue
+ 
++            if obj.type == 'tree':
++                ls_tree_out = (await self._subprocess_check_output(
++                    'git', 'ls-tree', cur_id)).decode().rstrip('\n')
++                if not ls_tree_out:
++                    continue
++                entries = []
++                for line in ls_tree_out.split('\n'):
++                    _, objtype, objid, *args = line.split()
++                    logging.debug('objtype %s objid %s', objtype, objid)
++                    if objtype not in ('blob', 'tree', 'commit'):
++                        raise VerificationError(
++                            'unsupported object type in tree: ' + objtype)
++                    if objtype == 'commit':
++                        # TODO submodules
++                        logging.warning('submodules are unsupported!'
++                            ' found submodule %s with commit %s',
++                            args[0], objid)
++                        continue
++                    entries.append((objid, objtype))
++                for entry in reversed(entries):
++                    stack.append(entry)
+ 
+     async def verify_tag(self, untrusted_tag):
+         tag_verifier = TagVerifier.select_tag_verifier(keyrings=self._keyrings)
+@@ -520,11 +637,10 @@ async def main(args=None):
+             await out('unsupported')
+             continue
+ 
++    stdout.close()
+     logging.debug('loop ended; sys.stdin.readable')
+ 
+ if __name__ == '__main__':
+-    loop = asyncio.get_event_loop()
+-    loop.run_until_complete(main())
+-    loop.close()
++    asyncio.run(main())
+ 
+ # vim: ts=4 sts=4 sw=4 et
+diff --git a/qubes-rpc/git.Fetch b/qubes-rpc/git.Fetch
+index cf28343..8b9bbec 100755
+--- a/qubes-rpc/git.Fetch
++++ b/qubes-rpc/git.Fetch
+@@ -19,10 +19,33 @@
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ #
+ 
+-set -e
++set -eu
++
++arg=${QREXEC_SERVICE_ARGUMENT-}
++case "$arg" in
++    ""|.|..|*[!A-Za-z0-9._+-]*)
++        exit 1
++        ;;
++esac
++
++IFS= read -r objid || [ -n "${objid-}" ]
++objid=${objid%"$(printf '\r')"}
++case "$objid" in
++    ""|*[!0-9a-fA-F]*)
++        exit 1
++        ;;
++esac
++[ "${#objid}" -eq 40 ] || exit 1
++
++base_dir="$HOME/QubesGit"
++repo_dir="$base_dir/$arg"
++[ -d "$repo_dir" ] || exit 1
++cd -P -- "$repo_dir" || exit 1
++phys_repo=$(pwd -P)
++ceiling_dir=${phys_repo%/*}
++export GIT_CEILING_DIRECTORIES="${ceiling_dir:-/}"
++git rev-parse --git-dir >/dev/null 2>&1 || exit 1
+ 
+-read objid
+-cd "$HOME"/QubesGit/"${QREXEC_SERVICE_ARGUMENT}"
+ type="$(git cat-file -t "$objid")"
+ printf '%s %s\0' "$type" "$(git cat-file -s "$objid")"
+ exec git cat-file "$type" "$objid"
+diff --git a/qubes-rpc/git.List b/qubes-rpc/git.List
+index 6845911..e347bd9 100755
+--- a/qubes-rpc/git.List
++++ b/qubes-rpc/git.List
+@@ -19,14 +19,28 @@
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ #
+ 
+-set -e
++set -eu
++
++arg=${QREXEC_SERVICE_ARGUMENT-}
++case "$arg" in
++    ""|.|..|*[!A-Za-z0-9._+-]*)
++        exit 1
++        ;;
++esac
+ 
+ FORMATOPT=--format='%(object) %(objectname) %(refname:strip=2)'
+-cd "$HOME"/QubesGit/"${QREXEC_SERVICE_ARGUMENT}"
++base_dir="$HOME/QubesGit"
++repo_dir="$base_dir/$arg"
++[ -d "$repo_dir" ] || exit 1
++cd -P -- "$repo_dir" || exit 1
++phys_repo=$(pwd -P)
++ceiling_dir=${phys_repo%/*}
++export GIT_CEILING_DIRECTORIES="${ceiling_dir:-/}"
++git rev-parse --git-dir >/dev/null 2>&1 || exit 1
+ 
+ if test "$(basename "$0")" = git.ListHeadOnly
+ then
+     exec git tag --points-at HEAD "$FORMATOPT"
+ else
+-    exec git for-each-ref "$FORMATOPT" refs/tags/*
++    exec git for-each-ref "$FORMATOPT" 'refs/tags/*'
+ fi
+-- 
+2.43.0
+

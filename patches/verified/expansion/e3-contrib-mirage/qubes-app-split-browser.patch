@@ -1,0 +1,62 @@
+From 017875c3962d993912edefd092c6a9d1fb166529 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:09:08 +0000
+Subject: [PATCH] Fix mawk syntax error, Debian UTF-8 gawk dependency, and x11
+ helper crash
+
+- Escape multi-line ternary operator newlines in split-browser-bookmark-pretty
+  so POSIX mawk parses the script without syntax errors.
+- Add gawk to qubes-split-browser Debian Depends so UTF-8 bookmark titles are
+  padded and truncated by character rather than split mid-codepoint by mawk.
+- Initialize cookies list in x11-unoverride-redirect to avoid UnboundLocalError
+  when the wrapped command exits before creating an override_redirect window.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ debian/control                                               | 1 +
+ vm/qubes-split-browser/usr/bin/split-browser-bookmark-pretty | 4 ++--
+ vm/qubes-split-browser/usr/bin/x11-unoverride-redirect       | 1 +
+ 3 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/debian/control b/debian/control
+index 3db8ffb..4df085e 100644
+--- a/debian/control
++++ b/debian/control
+@@ -11,6 +11,7 @@ Vcs-Git:  https://github.com/rustybird/qubes-app-split-browser.git
+ Package: qubes-split-browser
+ Architecture: all
+ Depends:
++    gawk,
+     libnotify-bin,
+     python3,
+     rofi,
+diff --git a/vm/qubes-split-browser/usr/bin/split-browser-bookmark-pretty b/vm/qubes-split-browser/usr/bin/split-browser-bookmark-pretty
+index a52a896..54df288 100755
+--- a/vm/qubes-split-browser/usr/bin/split-browser-bookmark-pretty
++++ b/vm/qubes-split-browser/usr/bin/split-browser-bookmark-pretty
+@@ -19,8 +19,8 @@ BEGIN {
+     title_padding_needed = title_len - length($3)
+ 
+     print substr($1, 1, date_len),
+-          (title_padding_needed >= 0 ?
+-           $3 substr(padding_for_titles, 1, title_padding_needed) :
++          (title_padding_needed >= 0 ? \
++           $3 substr(padding_for_titles, 1, title_padding_needed) : \
+            substr($3, 1, truncated_title_len) ellipsis),
+           $2
+ }
+diff --git a/vm/qubes-split-browser/usr/bin/x11-unoverride-redirect b/vm/qubes-split-browser/usr/bin/x11-unoverride-redirect
+index 9710f2c..47484ba 100755
+--- a/vm/qubes-split-browser/usr/bin/x11-unoverride-redirect
++++ b/vm/qubes-split-browser/usr/bin/x11-unoverride-redirect
+@@ -42,6 +42,7 @@ def main():
+     ).check()
+ 
+     window = None
++    cookies = []
+ 
+     with subprocess.Popen(sys.argv[1:]) as command:
+         for ev in iter(connection.wait_for_event, None):
+-- 
+2.43.0
+

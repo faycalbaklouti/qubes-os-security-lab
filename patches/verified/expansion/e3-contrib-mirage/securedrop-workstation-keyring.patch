@@ -1,0 +1,125 @@
+From 9a7a5b87e2956f8b47edf54752b60c5448f5640d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:24:04 +0000
+Subject: [PATCH] Fix vacuous CI repo check, Makefile prereqs/mktemp bugs, and
+ branch replacement
+
+- Replace undefined matrix.qubes_version with matrix.qubes_release in ci.yml
+  and verify both the target Fedora RPM filename and the r$releasever repo
+  baseurl across production (yum.securedrop.org) and staging/dev
+  (yum-test.securedrop.org) branches.
+- Add missing '[' test brackets in 'make prereqs', normalize quoted/unquoted
+  QUBES_RELEASE values consistently, and use mktemp with an EXIT trap instead
+  of /tmp/rpmlint-target.spec in 'make rpmlint'.
+- Validate BRANCH against ^[A-Za-z0-9._/+-]+$ in scripts/build-rpm.sh, quote
+  QUBES_RELEASE arguments, and perform literal string replacement so branch
+  names containing '/' or '+' build cleanly without sed errors or YAML edits.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .github/workflows/ci.yml |  6 ++++--
+ Makefile                 | 21 ++++++++++-----------
+ scripts/build-rpm.sh     | 15 ++++++++++++---
+ 3 files changed, 26 insertions(+), 16 deletions(-)
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 7c62316..acea498 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -76,8 +76,10 @@ jobs:
+         run: |
+           sudo apt install -y rpm2cpio
+           cd ${{ github.workspace }}/securedrop-workstation-keyring/build/
+-          expected_dom0_fedora=${{ fromJson('{"4.2": "fc37", "4.3": "fc41"}')[matrix.qubes_version] }}
+-          rpm2cpio *.rpm | grep --text "baseurl=.*$expected_dom0_fedora"
++          expected_dom0_fedora=${{ fromJson('{"4.2": "fc37", "4.3": "fc41"}')[matrix.qubes_release] }}
++          test -n "$expected_dom0_fedora"
++          ls *."$expected_dom0_fedora".noarch.rpm
++          rpm2cpio *.rpm | grep --text 'baseurl=https://yum\(-test\)\?\.securedrop\.org/workstation/dom0/r\$releasever'
+       - name: Upload RPM
+         uses: actions/upload-artifact@v4
+         id: rpm-upload-step
+diff --git a/Makefile b/Makefile
+index c95698e..eae18c1 100644
+--- a/Makefile
++++ b/Makefile
+@@ -9,9 +9,9 @@ CI_SKIP_PREREQS ?= 0
+ 
+ # Which Qubes version to target.
+ # FEDORA_DIST is as specified in `distributions` section of builderv2 .yml
+-QUBES_RELEASE ?= "4.2"
++QUBES_RELEASE ?= 4.2
+ FEDORA_DIST = "host-fc37"
+-ifeq ($(QUBES_RELEASE),4.3)
++ifeq ($(patsubst "%",%,$(QUBES_RELEASE)),4.3)
+ 	FEDORA_DIST = "host-fc41"
+ endif
+ 
+@@ -45,7 +45,7 @@ endif
+ 
+ .PHONY: prereqs
+ prereqs: ## Docker/podman installed or BUILD_OS=qubes
+-	@if ! command -v docker > /dev/null && ! command -v podman > /dev/null && "${BUILD_OS}" != "qubes"; then \
++	@if ! command -v docker > /dev/null && ! command -v podman > /dev/null && [ "${BUILD_OS}" != "qubes" ]; then \
+ 		echo "Install Docker or Podman, or set BUILD_OS=qubes to use Qubes-Fedora executor."; \
+ 		exit 1; \
+ 	fi
+@@ -121,14 +121,13 @@ rpmlint: ## Runs rpmlint on the spec file
+ 		echo multiple .spec.in detected && exit 1; \
+ 	fi
+ 
+-	cp rpm_spec/*.spec.in /tmp/rpmlint-target.spec
+-
+-	# Workaround for qubes-builder variables
+-	sed -i "s/@VERSION@/$(VERSION)/g" /tmp/rpmlint-target.spec
+-	sed -i "s/@REL@/$(RELEASE)/g" /tmp/rpmlint-target.spec
+-	sed -i '/%changelog/d; /@CHANGELOG@/d' /tmp/rpmlint-target.spec
+-
+-	rpmlint /tmp/rpmlint-target.spec
++	@tmpspec="$$(mktemp --suffix=.spec)" && \
++	trap 'rm -f "$$tmpspec"' EXIT && \
++	cp rpm_spec/*.spec.in "$$tmpspec" && \
++	sed -i "s/@VERSION@/$(VERSION)/g" "$$tmpspec" && \
++	sed -i "s/@REL@/$(RELEASE)/g" "$$tmpspec" && \
++	sed -i '/%changelog/d; /@CHANGELOG@/d' "$$tmpspec" && \
++	rpmlint "$$tmpspec"
+ 
+ # Explanation of the below shell command should it ever break.
+ # 1. Set the field separator to ": ##" to parse lines for make targets.
+diff --git a/scripts/build-rpm.sh b/scripts/build-rpm.sh
+index 87d7997..fcc26e5 100755
+--- a/scripts/build-rpm.sh
++++ b/scripts/build-rpm.sh
+@@ -21,8 +21,17 @@ git -C ../qubes-builderv2/ config --local gpg.ssh.allowedSignersFile \
+ echo "Copy sd-builder.yml into qubes-builderv2 repo"
+ cp sd-qubes-builder/sd-builder.yml.conf ../qubes-builderv2/sd-builder.yml
+ 
++if [[ ! "${BRANCH}" =~ ^[A-Za-z0-9._/+-]+$ ]]; then
++  echo "Invalid BRANCH name: ${BRANCH}" >&2
++  exit 1
++fi
++
+ echo "Build from ${BRANCH}"
+-sed -i "s/{{branch}}/${BRANCH}/g" "../qubes-builderv2/sd-builder.yml"
++python3 -c '
++import pathlib, sys
++p = pathlib.Path(sys.argv[1])
++p.write_text(p.read_text(encoding="utf-8").replace("{{branch}}", sys.argv[2]), encoding="utf-8")
++' "../qubes-builderv2/sd-builder.yml" "${BRANCH}"
+ 
+ echo "Remove old build artifacts if present"
+ rm -rf build || true
+@@ -40,8 +49,8 @@ echo "Begin build for Qubes Version ${QUBES_RELEASE} (${FEDORA_DIST})"
+ (
+   cd ../qubes-builderv2
+   ./qb --builder-conf sd-builder.yml \
+-      --option use-qubes-repo:version=${QUBES_RELEASE} \
+-      --option qubes-release=r${QUBES_RELEASE} \
++      --option use-qubes-repo:version="${QUBES_RELEASE}" \
++      --option qubes-release="r${QUBES_RELEASE}" \
+       --option executor:type="${EXECUTOR}" \
+       --option executor:options:"${EXECUTOROPTS}" \
+       --option +distributions+"${FEDORA_DIST}" \
+-- 
+2.43.0
+

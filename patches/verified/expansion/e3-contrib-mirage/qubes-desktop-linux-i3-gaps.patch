@@ -1,0 +1,123 @@
+From cebff873bf6056e3df99bee20d89c67305dd1e45 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:55:08 +0000
+Subject: [PATCH] Read _QUBES_LABEL in its real format; no dom0 colors for
+ unknown labels
+
+Add Patch2 (0003):
+- qubes-guid sets _QUBES_LABEL as one 8-bit CARDINAL. Read one item of the
+  size the property really has instead of always reading four bytes.
+- Draw a window that has a _QUBES_VMNAME other than "dom0" whose _QUBES_LABEL
+  is missing, zero, or outside 1..8 (for example a custom label index above 8)
+  in the red label colors instead of the dom0 colors.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...L-in-its-real-format-no-dom0-colors-.patch | 82 +++++++++++++++++++
+ i3-gaps.spec.in                               |  1 +
+ 2 files changed, 83 insertions(+)
+ create mode 100644 0003-Read-_QUBES_LABEL-in-its-real-format-no-dom0-colors-.patch
+
+diff --git a/0003-Read-_QUBES_LABEL-in-its-real-format-no-dom0-colors-.patch b/0003-Read-_QUBES_LABEL-in-its-real-format-no-dom0-colors-.patch
+new file mode 100644
+index 0000000..4e8a6ca
+--- /dev/null
++++ b/0003-Read-_QUBES_LABEL-in-its-real-format-no-dom0-colors-.patch
+@@ -0,0 +1,82 @@
++Subject: [PATCH] Read _QUBES_LABEL in its real format, no dom0 colors for
++ unknown labels
++
++- qubes-guid sets _QUBES_LABEL as a single 8-bit CARDINAL. Read one item of
++  the size the property really has instead of always reading four bytes and
++  relying on the padding of the X11 reply.
++- A window that carries a _QUBES_VMNAME other than "dom0" whose _QUBES_LABEL
++  is missing, zero, or outside 1..8 (for example a custom label index above 8)
++  is drawn in the red label colors instead of the dom0 colors.
++---
++ src/window.c | 37 +-
++ src/x.c      | 15 +-
++ 2 files changed, 41 insertions(+), 11 deletions(-)
++
++diff --git a/src/window.c b/src/window.c
++--- a/src/window.c
+++++ b/src/window.c
++@@ -168,14 +168,35 @@
++  *
++  */
++ void window_update_qubes_label(i3Window *win, xcb_get_property_reply_t *prop, bool before_mgmt) {
++-    if (prop == NULL || xcb_get_property_value_length(prop) == 0) {
++-        win->qubes_label = 0;
++-        FREE(prop);
++-        return;
++-    }
++-
++-    win->qubes_label = *(int*) xcb_get_property_value(prop);
++-
+++    /* -1: no usable label, see x_draw_decoration() */
+++    win->qubes_label = -1;
+++    const int len = (prop != NULL) ? xcb_get_property_value_length(prop) : 0;
+++    if (prop == NULL || len == 0) {
+++        FREE(prop);
+++        return;
+++    }
+++
+++    /* qubes-guid stores the label as one 8-bit CARDINAL: read one item of
+++     * the size the property really has */
+++    switch (prop->format) {
+++        case 8:
+++            win->qubes_label = *(uint8_t *)xcb_get_property_value(prop);
+++            break;
+++        case 16:
+++            if (len >= (int)sizeof(uint16_t)) {
+++                win->qubes_label = *(uint16_t *)xcb_get_property_value(prop);
+++            }
+++            break;
+++        case 32:
+++            if (len >= (int)sizeof(uint32_t)) {
+++                uint32_t raw = *(uint32_t *)xcb_get_property_value(prop);
+++                if (raw < QUBE_NUM_LABELS) {
+++                    win->qubes_label = (int)raw;
+++                }
+++            }
+++            break;
+++    }
+++
++     if (before_mgmt) {
++         free(prop);
++         return;
++diff --git a/src/x.c b/src/x.c
++--- a/src/x.c
+++++ b/src/x.c
++@@ -500,5 +500,14 @@
++         DLOG("con->qubes_label is %d\n", win->qubes_label);
++-        if (win->qubes_label >= 0 && win->qubes_label < QUBE_NUM_LABELS) {
++-            label = win->qubes_label;
++-        }
+++        if (win->qubes_vmname != NULL &&
+++            strcmp(i3string_as_utf8(win->qubes_vmname), "dom0") != 0) {
+++            if (win->qubes_label > QUBE_DOM0 && win->qubes_label < QUBE_NUM_LABELS) {
+++                label = win->qubes_label;
+++            } else {
+++                /* a window of a qube without a label this build knows (for
+++                 * example a custom label) must not be drawn in dom0 colors */
+++                label = QUBE_RED;
+++            }
+++        } else if (win->qubes_label >= 0 && win->qubes_label < QUBE_NUM_LABELS) {
+++            label = win->qubes_label;
+++        }
++     }
+diff --git a/i3-gaps.spec.in b/i3-gaps.spec.in
+index 845b1f6..f32e0e1 100644
+--- a/i3-gaps.spec.in
++++ b/i3-gaps.spec.in
+@@ -11,6 +11,7 @@ Source0:        %{base_name}-%{version}.tar.bz2
+ Source1:        %{base_name}-logo.svg
+ Patch0:         0001-Show-qubes-domain-in-configurable-colored-borders.patch
+ Patch1:         0002-Fix-ifndef-statements-HAVE_-variables-are-all-upper-.patch
++Patch2:         0003-Read-_QUBES_LABEL-in-its-real-format-no-dom0-colors-.patch
+ 
+ BuildRequires:  gcc
+ BuildRequires:  autoconf
+-- 
+2.43.0
+

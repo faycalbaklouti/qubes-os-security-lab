@@ -1,0 +1,394 @@
+From c85b41e1a6bb0d00918b70b4b79d0e46b5a95fd2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:16:01 +0000
+Subject: [PATCH] Fix qubesd domain-pre-start freeze, R4.3 device API support,
+ and option checks
+
+- In on_domain_pre_start, leave the wait loop with 'break' instead of
+  'continue' after the 6 s backend publish timeout so qubesd does not spin
+  without sleeping and freeze the event loop; migrate from removed
+  @asyncio.coroutine to async/await for Python 3.11+ and skip missing backend
+  domains cleanly.
+- Support both the legacy DeviceCollection/DeviceInfo API (R4.1/R4.2) and the
+  Qubes R4.3 qubes.device_protocol API (Port, get_assigned_devices(), port_id=
+  on device-get, and port= on device-[pre-]detach) so VM startups and bridge
+  device operations do not fail with AttributeError/TypeError on R4.3.
+- Apply name_re consistently to explicit bridge lookups, accept only IPv4 for
+  ip/gateway and dotted-quad netmasks, and require ip and netmask together
+  (consistency checks; Admin API character limits and Jinja2 autoescaping
+  already prevent libvirt XML injection).
+- Read 'address' (not non-existent 'dev') on <mac> nodes in
+  generate_unused_mac and pass vm (not self) to QubesVMError.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesbridgedevice/__init__.py | 170 ++++++++++++++++++++++++++--------
+ 1 file changed, 133 insertions(+), 37 deletions(-)
+
+diff --git a/qubesbridgedevice/__init__.py b/qubesbridgedevice/__init__.py
+index 4c5c382..066d52a 100644
+--- a/qubesbridgedevice/__init__.py
++++ b/qubesbridgedevice/__init__.py
+@@ -22,11 +22,12 @@
+ import qubes.ext
+ import qubesdb
+ import re
+-import lxml
++import lxml.etree
+ import string
+ import random
+ import ipaddress
+ import asyncio
++import inspect
+ 
+ name_re = re.compile(r"^[a-z0-9-]{1,12}$")
+ 
+@@ -43,49 +44,97 @@ def check_mac(mac):
+ 
+ 
+ def check_ip(ip):
+-    """Check ip format."""
++    """Check IPv4 address format."""
+     try:
+-        ipaddress.ip_address(ip)
++        ipaddress.IPv4Address(ip)
+         return True
+     except ValueError:
+         return False
+ 
+ 
++def check_netmask(netmask):
++    """Check IPv4 dotted-quad netmask format."""
++    if not check_ip(netmask):
++        return False
++    try:
++        network_conf = ipaddress.IPv4Network('0.0.0.0/' + netmask)
++        return str(network_conf.netmask) == netmask
++    except ValueError:
++        return False
++
++
+ def get_netmask_from_prefix(prefix):
+     try:
+         network_conf = ipaddress.IPv4Interface('0.0.0.0' + '/' + prefix)
+-    except ipaddress.NetmaskValueError:
++    except ValueError:
+         raise qubes.exc.QubesValueError('Invalid prefix: ' + prefix)
+ 
+     return str(network_conf.network.netmask)
+ 
+ 
+ def get_prefix_from_netmask(netmask):
++    if not check_netmask(netmask):
++        raise qubes.exc.QubesValueError('Invalid netmask: ' + netmask)
+     try:
+         network_conf = ipaddress.IPv4Interface('0.0.0.0' + '/' + netmask)
+-    except ipaddress.NetmaskValueError:
++    except ValueError:
+         raise qubes.exc.QubesValueError('Invalid netmask: ' + netmask)
+ 
+     return str(network_conf.network.prefixlen)
+ 
+ 
+ def get_subnet(ip, netmask):
++    if not check_ip(ip) or not check_netmask(netmask):
++        raise qubes.exc.QubesValueError(
++            'Invalid ip/netmask: ' + ip + '/' + netmask)
+     try:
+         network_conf = ipaddress.IPv4Interface(ip + '/' + netmask)
+-    except (ipaddress.AddressValueError, ipaddress.NetmaskValueError):
++    except ValueError:
+         raise qubes.exc.QubesValueError(
+             'Invalid ip/netmask: ' + ip + '/' + netmask)
+ 
+     return str(network_conf.network.network_address)
+ 
+ 
++_QUBES_R43_DEVICES = (
++    hasattr(qubes, 'device_protocol')
++    and 'port' in inspect.signature(qubes.devices.DeviceInfo.__init__).parameters
++)
++
++
++def _device_ident(obj):
++    return getattr(obj, 'ident', None) or getattr(obj, 'port_id', None)
++
++
++def _iter_bridge_assignments(vm):
++    collection = vm.devices['bridge']
++    if hasattr(collection, 'get_assigned_devices'):
++        return collection.get_assigned_devices()
++    if hasattr(collection, 'assignments'):
++        return collection.assignments()
++    return ()
++
++
+ class BridgeDevice(qubes.devices.DeviceInfo):
+     # pylint: disable=too-few-public-methods
+     def __init__(self, backend_domain, ident):
+-        super(BridgeDevice, self).__init__(backend_domain=backend_domain,
+-                                           ident=ident)
++        if _QUBES_R43_DEVICES:
++            super().__init__(
++                qubes.device_protocol.Port(
++                    backend_domain, ident, devclass='bridge'
++                )
++            )
++        else:
++            super(BridgeDevice, self).__init__(
++                backend_domain=backend_domain, ident=ident
++            )
+         self._description = None
+ 
++    if _QUBES_R43_DEVICES:
++        @property
++        def ident(self):
++            return self.port_id
++
+     @property
+     def description(self):
+         """Human readable device description"""
+@@ -141,17 +190,18 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+                 yield device_info
+ 
+     @qubes.ext.handler('device-get:bridge')
+-    def on_device_get_bridge(self, vm, event, ident):
++    def on_device_get_bridge(self, vm, event, ident=None, port_id=None, **kwargs):
+         if not vm.is_running():
+             return
++        target_ident = ident if ident is not None else port_id
+         if not vm.app.vmm.offline_mode:
+-            device_info = self.device_get(vm, ident)
++            device_info = self.device_get(vm, target_ident)
+             if device_info:
+                 yield device_info
+ 
+     @qubes.ext.handler('device-list-attached:bridge')
+     def on_device_list_attached(self, vm, event, **kwargs):
+-        if not vm.is_running():
++        if not vm.is_running() or getattr(vm, 'libvirt_domain', None) is None:
+             return
+ 
+         xml_desc = lxml.etree.fromstring(vm.libvirt_domain.XMLDesc())
+@@ -173,6 +223,8 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+             if bridge_name_node is None:
+                 continue
+             ident = bridge_name_node.get('bridge')
++            if not ident or not name_re.match(ident):
++                continue
+ 
+             options = {}
+ 
+@@ -204,20 +256,36 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+ 
+     @qubes.ext.handler('device-pre-attach:bridge')
+     def on_device_pre_attach_bridge(self, vm, event, device, options):
++        ident = _device_ident(device)
++        if not ident or not name_re.match(ident):
++            raise qubes.exc.QubesValueError(
++                'Invalid bridge identifier: {!r}'.format(ident))
++
+         # validate options
+         for option, value in options.items():
+             if option == 'mac':
+                 if not check_mac(value):
+                     raise qubes.exc.QubesValueError(
+                         'Invalid MAC address: ' + value)
+-            elif option in ('ip', 'netmask', 'gateway'):
++            elif option in ('ip', 'gateway'):
+                 if not check_ip(value):
+                     raise qubes.exc.QubesValueError(
+                         'Invalid ' + option + ' address: ' + value)
++            elif option == 'netmask':
++                if not check_netmask(value):
++                    raise qubes.exc.QubesValueError(
++                        'Invalid netmask address: ' + value)
+             else:
+                 raise qubes.exc.QubesValueError(
+                     'Unsupported option {}'.format(option))
+ 
++        if ('ip' in options) != ('netmask' in options):
++            raise qubes.exc.QubesValueError(
++                "Options 'ip' and 'netmask' must be specified together")
++        if 'gateway' in options and 'ip' not in options:
++            raise qubes.exc.QubesValueError(
++                "Option 'gateway' requires 'ip' and 'netmask'")
++
+         if not device.backend_domain.is_running():
+             raise qubes.exc.QubesVMNotRunningError(
+                 device.backend_domain,
+@@ -240,58 +308,70 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+         vm.libvirt_domain.attachDevice(
+             self.generate_bridge_xml(vm, device, options))
+ 
++    @staticmethod
++    def _matches_detach_target(attached_device, device=None, port=None):
++        if device is not None:
++            return attached_device == device
++        if port is not None:
++            return (
++                _device_ident(attached_device) == port.port_id
++                and attached_device.backend_domain == port.backend_domain
++            )
++        return False
++
+     @qubes.ext.handler('device-pre-detach:bridge')
+-    def on_device_pre_detach_bridge(self, vm, event, device):
++    def on_device_pre_detach_bridge(self, vm, event, device=None, port=None, **kwargs):
+         if not vm.is_running():
+             return
+ 
+         for attached_device, options in self.on_device_list_attached(vm, event):
+-            if attached_device == device:
++            if self._matches_detach_target(attached_device, device=device, port=port):
+                 self.remove_qdb_entries(vm, options)
+                 break
+ 
+     @qubes.ext.handler('device-detach:bridge')
+-    def on_device_detach_bridge(self, vm, event, device):
++    def on_device_detach_bridge(self, vm, event, device=None, port=None, **kwargs):
+         if not vm.is_running():
+             return
+ 
+         for attached_device, options in self.on_device_list_attached(vm, event):
+-            if attached_device == device:
++            if self._matches_detach_target(attached_device, device=device, port=port):
+                 vm.libvirt_domain.detachDevice(
+-                    self.generate_bridge_xml(vm, device, options))
++                    self.generate_bridge_xml(vm, attached_device, options))
+                 break
+ 
+     @qubes.ext.handler('domain-pre-start')
+-    @asyncio.coroutine
+-    def on_domain_pre_start(self, vm, event, start_guid, **kwargs):
+-        for bridge in vm.devices['bridge'].assignments():
++    async def on_domain_pre_start(self, vm, event, start_guid, **kwargs):
++        for bridge in _iter_bridge_assignments(vm):
++            ident = _device_ident(bridge)
+             try:
+                 backenddomain = vm.app.domains[bridge.backend_domain.name]
+             except KeyError:
+                 msg = "Cannot find backend domain '%s'" \
+                       % bridge.backend_domain.name
+                 vm.log.error(msg)
++                continue
+ 
+             if backenddomain.qid != 0:
+                 if not backenddomain.is_running():
+-                    yield from backenddomain.start(start_guid=start_guid,
+-                                                   notify_function=None)
++                    await backenddomain.start(start_guid=start_guid,
++                                              notify_function=None)
+ 
+                 wait_count = 0
+                 vm.log.info("Waiting for {}:{} being available".format(
+-                    bridge.backend_domain.name, bridge.ident))
+-                while not self.device_get(backenddomain, bridge.ident):
++                    bridge.backend_domain.name, ident))
++                while not self.device_get(backenddomain, ident):
+                     wait_count += 1
+                     if wait_count > 60:
+                         vm.log.error(
+                             "Timeout while waiting for {}"
+-                            " to be available".format(bridge.ident))
+-                        continue
+-                    yield from asyncio.sleep(0.1)
++                            " to be available".format(ident))
++                        break
++                    await asyncio.sleep(0.1)
+ 
+     @qubes.ext.handler('domain-spawn')
+     def on_domain_spawn(self, vm, event, start_guid, **kwargs):
+-        for bridge in vm.devices['bridge'].assignments():
++        for bridge in _iter_bridge_assignments(vm):
+             self.on_device_pre_attach_bridge(vm, event, bridge.device,
+                                              bridge.options)
+ 
+@@ -300,17 +380,19 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+ 
+     @qubes.ext.handler('domain-qdb-create')
+     def on_qdb_create(self, vm, event, **kwargs):
+-        for bridge in vm.devices['bridge'].assignments():
++        for bridge in _iter_bridge_assignments(vm):
+             self.create_qdb_entries(vm, bridge.options)
+ 
+     @qubes.ext.handler('domain-pre-shutdown')
+     def on_domain_pre_shutdown(self, vm, event, **kwargs):
++        if not vm.is_running():
++            return
+         attached_vms = [domain for domain in self.attached_vms(vm)
+-                        if vm.is_running()]
++                        if domain.is_running()]
+         if attached_vms and not kwargs.get('force', False):
+             raise qubes.exc.QubesVMError(
+-                self, 'There are bridges attached to this VM: {}'.format(
+-                    ', '.join(vm.name for vm in
++                vm, 'There are bridges attached to this VM: {}'.format(
++                    ', '.join(domain.name for domain in
+                               attached_vms)))
+ 
+     @staticmethod
+@@ -321,6 +403,8 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+         :param ident: device identifier
+         :returns BridgeDevice"""
+ 
++        if not ident or not name_re.match(ident):
++            return None
+         untrusted_qubes_device_attrs = vm.untrusted_qdb.list(
+             '/qubes-bridge-devices/{}/'.format(ident))
+         if not untrusted_qubes_device_attrs:
+@@ -332,19 +416,30 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+         """Generate unused MAC address for <mac address=.../> parameter"""
+         xml = vm.libvirt_domain.XMLDesc()
+         parsed_xml = lxml.etree.fromstring(xml)
+-        used = [target.get('dev', None) for target in
+-                parsed_xml.xpath("//domain/devices/interface/mac")]
++        used = {
++            addr.lower()
++            for addr in (
++                target.get('address')
++                for target in parsed_xml.xpath("//domain/devices/interface/mac")
++            )
++            if addr
++        }
+ 
+         # We generate arbitrarily at most 32 MAC address in case of collisions
+         available_macs = (rand_mac() for _ in range(32))
+ 
+         for mac in available_macs:
+-            if mac not in used:
++            if mac.lower() not in used:
+                 return mac
+-        return None
++        raise qubes.exc.QubesVMError(
++            vm, 'Failed to generate unused MAC address')
+ 
+     @staticmethod
+     def generate_bridge_xml(vm, device, options):
++        ident = _device_ident(device)
++        if not ident or not name_re.match(ident):
++            raise qubes.exc.QubesValueError(
++                'Invalid bridge identifier: {!r}'.format(ident))
+         options_ext = dict(options)
+         if options.get('netmask', False):
+             options_ext['prefix'] = get_prefix_from_netmask(options['netmask'])
+@@ -353,7 +448,7 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+ 
+         bridge_xml = '''
+             <interface type="bridge">
+-                <source bridge="{{device.ident}}" />
++                <source bridge="{{ident}}" />
+                 <mac address="{{options.get('mac')}}" />
+                 {%- if device.backend_domain.name != 'dom0' %}
+                 <backenddomain name="{{device.backend_domain.name}}" />
+@@ -369,6 +464,7 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+         '''
+ 
+         return vm.app.env.from_string(bridge_xml).render(device=device,
++                                                         ident=ident,
+                                                          options=options_ext)
+ 
+     def attached_vms(self, vm):
+-- 
+2.43.0
+

@@ -1,0 +1,61 @@
+From e3f7e3a29c5499afedd634db6f3043e7f9c9d615 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 02:18:39 +0000
+Subject: [PATCH] Bind VNC services strictly to localhost and add x0vncserver
+ Debian dependency
+
+- Pass -localhost to both vncserver (-SecurityTypes=None) and x0vncserver so
+  the VNC listeners on Fedora qubes bind to localhost only (Debian's wrapper
+  already defaults to localhost; default Qubes in-qube firewall rules block
+  external access unless opened), matching the documented localhost-only
+  qubes.ConnectTCP access model.
+- Add tigervnc-scraping-server to debian/control Depends so /usr/bin/x0vncserver
+  is installed on Debian templates.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ debian/control             | 2 +-
+ qubes-vncserver@.service   | 2 +-
+ qubes-x0vncserver@.service | 2 +-
+ 3 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/debian/control b/debian/control
+index 64244f5..5cc5bf2 100644
+--- a/debian/control
++++ b/debian/control
+@@ -7,5 +7,5 @@ Build-Depends: debhelper (>= 9~), quilt
+ 
+ Package: qubes-remote-desktop
+ Architecture: any
+-Depends: tigervnc-standalone-server
++Depends: tigervnc-standalone-server, tigervnc-scraping-server
+ Description: QubesOS configuration files for VNC.
+diff --git a/qubes-vncserver@.service b/qubes-vncserver@.service
+index 33be836..b868472 100644
+--- a/qubes-vncserver@.service
++++ b/qubes-vncserver@.service
+@@ -11,7 +11,7 @@ WorkingDirectory=/home/%i
+ PIDFile=/home/%i/.vnc/%H:1.pid
+ ExecStartPre=-/usr/bin/vncserver -kill :1 > /dev/null 2>&1
+ ExecStartPre=/usr/bin/install -Dm 750 -o %i -g %i /usr/lib/qubes/qubes-vnc-xstartup /home/%i/.vnc/xstartup
+-ExecStart=/usr/bin/vncserver :1 -depth 24 -geometry 1280x800 -SecurityTypes=None
++ExecStart=/usr/bin/vncserver :1 -depth 24 -geometry 1280x800 -SecurityTypes=None -localhost
+ ExecStop=/usr/bin/vncserver -kill :1
+ 
+ [Install]
+diff --git a/qubes-x0vncserver@.service b/qubes-x0vncserver@.service
+index 1255f2b..a1a2408 100644
+--- a/qubes-x0vncserver@.service
++++ b/qubes-x0vncserver@.service
+@@ -8,7 +8,7 @@ Group=%i
+ WorkingDirectory=/home/%i
+ 
+ PIDFile=/home/%i/.vnc/%H:0.pid
+-ExecStart=/usr/bin/x0vncserver -passwordfile=/home/%i/.vnc/passwd -display :0
++ExecStart=/usr/bin/x0vncserver -localhost -passwordfile=/home/%i/.vnc/passwd -display :0
+ 
+ [Install]
+ WantedBy=multi-user.target
+-- 
+2.43.0
+
