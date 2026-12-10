@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 ISSUE_URL = re.compile(r"https://github\.com/QubesOS/qubes-issues/issues/(\d+)")
 MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)]+)\)")
-EXPECTED = {9084, *range(11315, 11332)}
+HISTORICAL_20261202 = {9084, *range(11315, 11332)}
+EXPECTED = {9084, *range(11315, 11332), 11348, 11350, 11351}
 CRITICAL_DOCS = (
     "README.md",
     "advisories/README.md",
@@ -77,8 +78,12 @@ def check():
     errors = []
     snapshot = json.loads((HERE / "github-issues-2026-12-02.json").read_text())
     snap_numbers = {int(item["number"]) for item in snapshot["issues"]}
+    if snap_numbers != HISTORICAL_20261202:
+        errors.append(f"2026-12-02 snapshot: missing={sorted(HISTORICAL_20261202 - snap_numbers)}, unexpected={sorted(snap_numbers - HISTORICAL_20261202)}")
+    current_snap = json.loads((HERE / "github-issues-2026-12-10.json").read_text())
+    cur_numbers = {int(item["number"]) for item in current_snap["issues"]}
     actual = linked_issue_numbers()
-    for label, numbers in (("index snapshot", snap_numbers), ("linked issues", actual)):
+    for label, numbers in (("current index snapshot", cur_numbers), ("linked issues", actual)):
         if numbers != EXPECTED:
             errors.append(f"{label}: missing={sorted(EXPECTED - numbers)}, unexpected={sorted(numbers - EXPECTED)}")
     if next(item for item in snapshot["issues"] if item["number"] == 11323)["state"] != "closed":
