@@ -181,7 +181,7 @@ Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream
 | [`QubesOS/qubes-issues#11390`](https://github.com/QubesOS/qubes-issues/issues/11390) | qubes-builderv2: update-rpmbuildinfo hashes arbitrary paths outside the build directory |
 | [`QubesOS/qubes-issues#11361` comment](https://github.com/QubesOS/qubes-issues/issues/11361#issuecomment-7633877232) | Added `xencrsh.sys` v2 hardening diff link |
 
-### PGP-signed `QubesOS/*` pull requests (27)
+### PGP-signed `QubesOS/*` pull requests (30)
 
 | Pull request | Title |
 |---|---|
@@ -212,6 +212,9 @@ Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream
 | [`QubesOS/qubes-gui-agent-wayland#1`](https://github.com/QubesOS/qubes-gui-agent-wayland/pull/1) | clipboard: advance wl_array size only after read succeeds |
 | [`QubesOS/qubes-mgmt-salt-dom0-virtual-machines#101`](https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/pull/101) | sys-gui: quote password hash in YAML and lock if unset |
 | [`QubesOS/qubes-builderv2#272`](https://github.com/QubesOS/qubes-builderv2/pull/272) | sign_rpm: validate filenames in update-rpmbuildinfo |
+| [`QubesOS/qubes-vmm-xen#228`](https://github.com/QubesOS/qubes-vmm-xen/pull/228) | x86/ioreq: prevent mapping freed page into guest P2M (`Fixes #11325`) |
+| [`QubesOS/qubes-vmm-xen#229`](https://github.com/QubesOS/qubes-vmm-xen/pull/229) | xenstored: fix watch-event CPU stall and XSA-514 LU pad |
+| [`QubesOS/qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230) | xenconsoled: bound per-file console log growth (64 MiB) |
 
 ### Public GitHub issues on sibling and third-party repositories (18)
 
@@ -236,7 +239,7 @@ Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream
 | [`Rudd-O/ansible-qubes#22`](https://github.com/Rudd-O/ansible-qubes/issues/22) | connection_plugins/qubes.py checks stdout_len twice instead of stderr_len (unbounded read) and bombshell-client allows 4 GiB frames |
 | [`freedomofpress/securedrop-workstation#2070`](https://github.com/freedomofpress/securedrop-workstation/issues/2070) | copy_pub_key_to_usb rejects USB drive labels containing spaces and logs unmount error on success |
 
-### Anonymous `[RFC PATCH]` upstream mailing-list threads (12 threads, 20 emails, no `Signed-off-by:`)
+### Anonymous `[RFC PATCH]` upstream mailing-list threads (13 threads, 22 emails, no `Signed-off-by:`)
 
 | Thread | Recipients (`To:`) | Sent Message-IDs |
 |---|---|---|
@@ -252,5 +255,6 @@ Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream
 | `kit-06-xenstored-05-domid-any` | `xen-devel@lists.xenproject.org` | `<179702203767.2146074.10639093054612052308@proton.me>` |
 | `kit-06-xenstored-06-xsa514-pad` | `xen-devel@lists.xenproject.org` | `<179702205200.2146249.12105238401246341791@proton.me>` |
 | `kit-07-xenconsoled-log-cap` | `xen-devel@lists.xenproject.org` | `<179702206591.2146451.14048442832911466255@proton.me>` |
+| `kit-08-linux-xen-netback-hardening` | `Wei Liu <wei.liu@kernel.org>`, `Paul Durrant <paul@xen.org>`, `Juergen Gross <jgross@suse.com>` (Cc `xen-devel`, `netdev`) | `<179702565712.2219494.5777281738138446436@proton.me>`, `<179702565712.2219494.13828434294026473802@proton.me>` |
 
-Notes: Non-GitHub forges (`ayakael.net/forge`, Codeberg) have no local credentials configured and remain published here for manual submission. QEMU `kit-05` was not mailed to `qemu-devel` to respect QEMU's `docs/devel/llm-usage.rst` policy requiring human-authored emails and non-anonymous DCO.
+Notes: `QubesOS/qubes-issues#11328` (`11328a`, XSA-546) was already applied upstream in `QubesOS/qubes-linux-kernel` as `xsa546-linux.patch` across `main`, `stable-6.18`, and `stable-6.12`, so no PR was opened there. Non-GitHub forges (`ayakael.net/forge`, Codeberg) have no local credentials configured and remain published here for manual submission. QEMU `kit-05` was not mailed to `qemu-devel` to respect QEMU's `docs/devel/llm-usage.rst` policy requiring human-authored emails and non-anonymous DCO.
