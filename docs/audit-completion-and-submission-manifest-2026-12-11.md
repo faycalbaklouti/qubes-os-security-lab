@@ -181,7 +181,7 @@ Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream
 | [`QubesOS/qubes-issues#11390`](https://github.com/QubesOS/qubes-issues/issues/11390) | qubes-builderv2: update-rpmbuildinfo hashes arbitrary paths outside the build directory |
 | [`QubesOS/qubes-issues#11361` comment](https://github.com/QubesOS/qubes-issues/issues/11361#issuecomment-7633877232) | Added `xencrsh.sys` v2 hardening diff link |
 
-### PGP-signed `QubesOS/*` pull requests (30)
+### PGP-signed `QubesOS/*` pull requests (32)
 
 | Pull request | Title |
 |---|---|
@@ -215,6 +215,8 @@ Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream
 | [`QubesOS/qubes-vmm-xen#228`](https://github.com/QubesOS/qubes-vmm-xen/pull/228) | x86/ioreq: prevent mapping freed page into guest P2M (`Fixes #11325`) |
 | [`QubesOS/qubes-vmm-xen#229`](https://github.com/QubesOS/qubes-vmm-xen/pull/229) | xenstored: fix watch-event CPU stall and XSA-514 LU pad |
 | [`QubesOS/qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230) | xenconsoled: bound per-file console log growth (64 MiB) |
+| [`QubesOS/qubes-vmm-xen-windows-pvdrivers#9`](https://github.com/QubesOS/qubes-vmm-xen-windows-pvdrivers/pull/9) | Apply xenbus grant-revoke loop and xencrsh hardening patches (`Related to #11361`) |
+| [`QubesOS/rust-vmm#1`](https://github.com/QubesOS/rust-vmm/pull/1) | vm-memory: fix lazy Xen grant pointer, slice, and array UB (`Related to rust-vmm/rust-vmm#221`) |
 
 ### Public GitHub issues on sibling and third-party repositories (18)
 
@@ -238,6 +240,32 @@ Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream
 | [`ben-grande/qusal#147`](https://github.com/ben-grande/qusal/issues/147) | qvm-wireguard feeds unvalidated Endpoint to dom0 qvm-firewall, raw socat SshAgent exposes PKCS#11 opcodes, and missing audiovm events |
 | [`Rudd-O/ansible-qubes#22`](https://github.com/Rudd-O/ansible-qubes/issues/22) | connection_plugins/qubes.py checks stdout_len twice instead of stderr_len (unbounded read) and bombshell-client allows 4 GiB frames |
 | [`freedomofpress/securedrop-workstation#2070`](https://github.com/freedomofpress/securedrop-workstation/issues/2070) | copy_pub_key_to_usb rejects USB drive labels containing spaces and logs unmount error on success |
+
+### Signed pull requests on sibling and third-party repositories (19)
+
+| Pull request | Linked issue |
+|---|---|
+| [`James333666999/qubes-core-wg#2`](https://github.com/James333666999/qubes-core-wg/pull/2) | `James333666999/qubes-core-wg#1` |
+| [`mirage/qubes-mirage-firewall#242`](https://github.com/mirage/qubes-mirage-firewall/pull/242) | `mirage/qubes-mirage-firewall#238`, `#239` |
+| [`mirage/qubes-mirage-firewall#241`](https://github.com/mirage/qubes-mirage-firewall/pull/241) | `mirage/qubes-mirage-firewall#240` (`[low priority]`) |
+| [`mirage/shared-memory-ring#46`](https://github.com/mirage/shared-memory-ring/pull/46) | `mirage/shared-memory-ring#45` |
+| [`mirage/mirage-qubes#84`](https://github.com/mirage/mirage-qubes/pull/84) | `mirage/mirage-qubes#83` (`[low priority]`) |
+| [`palainp/qubes-mirage-dnshole#13`](https://github.com/palainp/qubes-mirage-dnshole/pull/13) | `palainp/qubes-mirage-dnshole#12` |
+| [`robur-coop/qubes-miragevpn#25`](https://github.com/robur-coop/qubes-miragevpn/pull/25) | `robur-coop/qubes-miragevpn#24` |
+| [`reynir/qubes-mirage-ssh-agent#20`](https://github.com/reynir/qubes-mirage-ssh-agent/pull/20) | `reynir/qubes-mirage-ssh-agent#19` |
+| [`BawdyAnarchist/quBSD#14`](https://github.com/BawdyAnarchist/quBSD/pull/14) | `BawdyAnarchist/quBSD#13` (rebased onto `f433e66`) |
+| [`ben-grande/qusal#148`](https://github.com/ben-grande/qusal/pull/148) | `ben-grande/qusal#147` |
+| [`Rudd-O/ansible-qubes#23`](https://github.com/Rudd-O/ansible-qubes/pull/23) | `Rudd-O/ansible-qubes#22` |
+| [`Whonix/onion-grater#16`](https://github.com/Whonix/onion-grater/pull/16) | `Whonix/onion-grater#15` |
+| [`Whonix/anon-gw-anonymizer-config#11`](https://github.com/Whonix/anon-gw-anonymizer-config/pull/11) | `Whonix/anon-gw-anonymizer-config#10` (`[low priority]`) |
+| [`Whonix/whonix-firewall#22`](https://github.com/Whonix/whonix-firewall/pull/22) | `Whonix/whonix-firewall#21` (`[low priority]`) |
+| [`Whonix/qubes-whonix#11`](https://github.com/Whonix/qubes-whonix/pull/11) | `Whonix/qubes-whonix#10` (`[low priority]`) |
+| [`Whonix/kloak#60`](https://github.com/Whonix/kloak/pull/60) | `Whonix/kloak#59` (`[low priority]`) |
+| [`Kicksecure/privleap#12`](https://github.com/Kicksecure/privleap/pull/12) | `Kicksecure/privleap#11` (`[low priority]`) |
+| [`Kicksecure/open-link-confirmation#6`](https://github.com/Kicksecure/open-link-confirmation/pull/6) | `Kicksecure/open-link-confirmation#5` (`[low priority]`) |
+| [`freedomofpress/securedrop-workstation#2071`](https://github.com/freedomofpress/securedrop-workstation/pull/2071) | `freedomofpress/securedrop-workstation#2070` (`[low priority]`) |
+
+(`linuxboot/heads#2280` and `rust-vmm/rust-vmm#221` remain public issues with linked verified patches rather than PRs because both enforce real-name DCO `Signed-off-by:` checks.)
 
 ### Anonymous `[RFC PATCH]` upstream mailing-list threads (13 threads, 22 emails, no `Signed-off-by:`)
 
