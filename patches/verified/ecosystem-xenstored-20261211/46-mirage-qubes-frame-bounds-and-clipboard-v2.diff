@@ -1,3 +1,15 @@
+commit 96213ff1b063ff7fd4ea479f401a58d60a31294c
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date:   Fri Dec 11 22:16:30 2026 +0100
+
+    Bound qrexec/DB/GUI frames and decode raw clipboard bytes
+    
+    Fixes the seven framing/parsing bugs reported in #83 (negative `int32` crash, `65536 + 1024` qrexec cap, `Lwt.async` `MSG_HELLO` handling, 0-byte `DATA_EXIT_CODE`, `Flow.read_line` infinite loop + 60 KB split-line preservation, 64-byte non-NUL `DB.recv`, and raw `MSG_CLIPBOARD_DATA` decoding).
+    
+    Tested in OCaml 4.14 shim harness (`7/7` pass; not built with full Mirage opam toolchain).
+    
+    Fixes #83
+
 diff --git a/lib/dB.ml b/lib/dB.ml
 index 49f636e..3f4e427 100644
 --- a/lib/dB.ml
@@ -117,7 +129,7 @@ index 5f5032e..f6dd7bb 100644
      if avail >= size then (
        let retval = String.sub t.buffer 0 size in
 diff --git a/lib/rExec.ml b/lib/rExec.ml
-index b201f28..6334920 100644
+index b201f28..2ce38f1 100644
 --- a/lib/rExec.ml
 +++ b/lib/rExec.ml
 @@ -116,12 +116,16 @@ module Flow = struct
@@ -164,7 +176,18 @@ index b201f28..6334920 100644
      let peer_version = get_peer_info_version resp in
      Lwt.return (version_of_int peer_version)
    | `Ok (ty, _) -> Fmt.failwith "Expected msg_hello, got %ld" (int_of_type ty)
-@@ -287,9 +298,19 @@ let parse_cmdline cmd =
+@@ -270,10 +281,6 @@ let with_flow ~ty ~domid ~port fn =
+       Lwt.return_unit
+     )
+ 
+-let port_of_int i =
+-  match Int32.to_string i |> Vchan.Port.of_string with
+-  | Ok p -> p
+-  | Error (`Msg msg) -> failwith msg
+ 
+ let parse_cmdline cmd =
+   if cmd.[String.length cmd - 1] <> '\x00' then
+@@ -287,9 +294,19 @@ let parse_cmdline cmd =
  
  let exec t ~ty ~handler msg =
    Lwt.async (fun () ->
@@ -186,7 +209,7 @@ index b201f28..6334920 100644
      let cmdline = String.sub msg sizeof_exec_params (len - sizeof_exec_params) in
      Log.debug (fun f -> f "Execute %S" cmdline);
      Lwt.finalize
-@@ -309,35 +330,51 @@ let exec t ~ty ~handler msg =
+@@ -309,35 +326,51 @@ let exec t ~ty ~handler msg =
    )
  
  let start_connection params clients =
