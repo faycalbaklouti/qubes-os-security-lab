@@ -1,7 +1,7 @@
 # Below-QSB, opt-in, and defense-in-depth advisories
 
 
-This folder contains **57 specialist reports** that are either outside the default Qubes OS threat model (opt-in `sys-gui*`, `split-ssh`, `qubes-video-companion`, optional Whonix `onion-grater` profiles, RemoteVM, or local intra-domain hardening) or inside a Qubes boundary with standalone impact below this repository's strict QSB bar. **None of these pages is an official Qubes Security Bulletin.** Start with the [plain-English root overview](../../README.md) or [tested workarounds](../WORKAROUNDS.md).
+This folder contains **58 specialist reports** that are either outside the default Qubes OS threat model (opt-in `sys-gui*`, `split-ssh`, `qubes-video-companion`, optional Whonix `onion-grater` profiles, RemoteVM, or local intra-domain hardening) or inside a Qubes boundary with standalone impact below this repository's strict QSB bar. **None of these pages is an official Qubes Security Bulletin.** Start with the [plain-English root overview](../../README.md) or [tested workarounds](../WORKAROUNDS.md).
 
 > **Confidentiality:** This audit used third-party AI services. Material shared with them and published here cannot be treated as confidential; see [security and disclosure guidance](../../SECURITY.md).
 
@@ -90,7 +90,7 @@ Where a newer strict-`git am`-verified successor of an older root `patches/*.pat
 - [`15-LOW` — Whonix wrong-NetVM safety rails](15-LOW-whonix-wrong-netvm-safety-rails.md) — newer: [`pass2-unified/qubes-core-admin-addon-whonix`](../../patches/verified/post-saturation/pass2-unified/README.md)
 - [`16-LOW` — `qrexec` policy & daemon robustness](16-LOW-qrexec-policy-and-daemon-robustness.md)
 - [`17-INFO` — QubesDB daemon cleanup](17-INFO-qubesdb-daemon-cleanup.md) — newer: commits 1/8–4/8 in [`pass2-unified/qubes-core-qubesdb-pass2`](../../patches/verified/post-saturation/pass2-unified/README.md)
-- [`20-MEDIUM-OPTIN` — `qrexec` policy RemoteVM / multi-GuiVM / `@dispvm`](20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md)
+- [`20-MEDIUM-OPTIN` — `qrexec` policy RemoteVM / multi-GuiVM / `@dispvm`](20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md) ([#11367](https://github.com/QubesOS/qubes-issues/issues/11367), PGP-signed PR [`qubes-core-qrexec#260`](https://github.com/QubesOS/qubes-core-qrexec/pull/260), [`03-qubes-core-qrexec-guivm-ask-scope.diff`](../../patches/verified/baremetal-and-community-20261211/03-qubes-core-qrexec-guivm-ask-scope.diff), bare-metal `sys-gui*` [Trace 59](../../traces/59-baremetal-track04-gui-mfndump-and-sysgui-h02.txt))
 - [`22-MEDIUM` — Xen 4.19.6 `guest_physmap_add_page()` PV M2P race](22-MEDIUM-xen-419-guest-physmap-add-page-m2p-race.md)
 - [`23-MEDIUM` — GUI daemon `_NET_FRAME_EXTENTS`, `MapNotify`, & `mic.py`](23-MEDIUM-gui-daemon-frame-extents-mapnotify-mic.md)
 - [`24-MEDIUM-OPTIN` — IPv6 `ip6 nexthdr` extension-header bypass](24-MEDIUM-OPTIN-ipv6-nexthdr-padn-firewall-bypass.md)

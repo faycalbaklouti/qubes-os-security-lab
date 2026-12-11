@@ -1,0 +1,229 @@
+Trace 62: community Devuan 6 (excalibur) OpenRC template as sys-firewall, stock vs hardened, on bare-metal Xen 4.19.6
+
+Where: a bare-metal Qubes OS 4.3.2 host (xen-hypervisor-4.19.6-7.fc41, qubes-core-dom0-4.3.53-1.fc41).
+The template is the signed R4.3-0.0.5 RPM (sha256 6cc88d96...) upgraded with the R4.3-0.0.7 localdeb packages.
+Three qubes: an upstream qube, a Devuan qube acting as the firewall, and a Devuan client whose only rule is "drop".
+Evidence tier: live bare-metal Xen.
+
+What it shows and what it does not:
+- Stock template: root and user passwords are unlocked (P). After the hardening script they are locked (L).
+- Installing alldeb qubes-core-agent-networking 4.3.45-1 next to localdeb qubes-core-agent 4.3.46-1 fails on the version pin, as the audit predicted.
+- With IPv6 disabled, the stock firewall qube loads "table ip6 qubes" with "policy accept". After the fix that table is gone
+  ("Error: No such file or directory"). The replacement table was not listed in this run, so its drop policy is not shown here.
+- The fail-open test did NOT reproduce live: pre_leaked_count=0 before the fix and post_leaked_count=0 after it.
+  The fail-open result in the audit comes from a container and network-namespace test only.
+- /dev/xvdb is still mounted on /rw (and /usr/local) as "rw,relatime,discard" after the hardening script.
+  The script only adds nosuid,nodev to the /rw/home bind line. The /dev/xvdb /rw line in /etc/fstab needs nodev too (preserving /usr/local bind compatibility, matching upstream qubes-builder-debian).
+  This gap was found by this live run; 05-devuan-builder-security-hardening.diff and 07-devuan-harden-existing-template.sh now add nodev to /dev/xvdb /rw as well (checked on the template fstab, not re-run live).
+
+========================================================================
+VERBATIM OUTPUT (lab VM names replaced, throwaway WireGuard public keys redacted)
+========================================================================
+=== BARE-METAL XEN 4.19.6 LIVE COMMUNITY DEVUAN 6 (EXCALIBUR) OPENRC TEMPLATE AUDIT & FIX PROOF ===
+Fri Dec 11 04:21:31 AM UTC 2026
+6.18.64-1.qubes.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+
+=== [1] Using installed Proton Drive R4.3-0.0.5 Devuan 6 Minimal Template RPM (SHA-256 6cc88d96...) & upgrading to 0.0.7 unpatched debs ===
+
+--- [PRE-A] Stock Devuan Template Credentials, /rw Mount Flags, OpenRC Services, & Package Versions ---
+ID & Init: PRETTY_NAME="Devuan GNU/Linux 6 (excalibur)" | PID 1: init
+Shadow status (root & user - P = unlocked password!):
+root P 2026-05-22 0 99999 7 -1
+user P 2026-05-22 0 99999 7 -1
+Mount flags on /rw and /usr/local:
+/dev/xvdb on /rw type ext4 (rw,relatime,discard)
+/dev/xvdb on /usr/local type ext4 (rw,relatime,discard)
+Enabled OpenRC runlevels:
+Runlevel: sysinit
+ mountkernfs.sh                                                    [  started  ]
+ eudev                                                             [  started  ]
+ mountdevsubfs.sh                                                  [  started  ]
+ bootlogd                                                          [  started  ]
+ hostname.sh                                                       [  started  ]
+ checkroot.sh                                                      [  started  ]
+ checkfs.sh                                                        [  started  ]
+ checkroot-bootclean.sh                                            [  started  ]
+ mountall.sh                                                       [  started  ]
+ mountall-bootclean.sh                                             [  started  ]
+ mountnfs.sh                                                       [  started  ]
+ mountnfs-bootclean.sh                                             [  started  ]
+ bootmisc.sh                                                       [  started  ]
+ kmod                                                              [  started  ]
+ x11-common                                                        [  started  ]
+ hwclock.sh                                                        [  started  ]
+ brightness                                                        [  started  ]
+ stop-bootlogd-single                                              [  started  ]
+ cgroups                                                           [  started  ]
+ procps                                                            [  started  ]
+ mount-configfs                                                    [  started  ]
+ urandom                                                           [  started  ]
+Runlevel: shutdown
+Runlevel: recovery
+ bootlogs                                                          [  started  ]
+ killprocs                                                         [  stopped  ]
+ single                                                            [  stopped  ]
+Runlevel: off
+ savecache                                                         [  stopped  ]
+ umountroot                                                        [  started  ]
+ umountfs                                                          [  stopped  ]
+ umountnfs.sh                                                      [  stopped  ]
+ sendsigs                                                          [  stopped  ]
+Runlevel: boot
+Runlevel: nonetwork
+Runlevel: default
+ networking                                                        [  started  ]
+ dbus                                                              [  started  ]
+ elogind                                                           [  started  ]
+ bootlogs                                                          [  started  ]
+ rmnologin                                                         [  started  ]
+ xen                                                               [  started  ]
+ xendomains                                                        [  started  ]
+ stop-bootlogd                                                     [  started  ]
+ qubes-db                                                          [  started  ]
+ qubes-sysinit                                                     [  started  ]
+ qubes-core-early                                                  [  started  ]
+ xendriverdomain                                                   [  started  ]
+ qubes-qrexec-agent                                                [  started  ]
+ qubes-antispoof                                                   [  started  ]
+ qubes-iptables                                                    [  started  ]
+ qubes-firewall                                                    [  stopped  ]
+ qubes-gui-agent                                                   [  started  ]
+ rc.local                                                          [  started  ]
+ qubes-updates-proxy-forwarder                                     [  started  ]
+ qubes-meminfo-writer                                              [  started  ]
+ qubes-setup-minimal-vm                                            [  stopped  ]
+ qubes-core                                                        [  started  ]
+ qubes-network-uplink                                              [  stopped  ]
+ qubes-network                                                     [  stopped  ]
+ qubes-updates-proxy                                               [  stopped  ]
+Dynamic Runlevel: hotplugged
+Dynamic Runlevel: needed/wanted
+ umountroot                                                        [  started  ]
+Dynamic Runlevel: manual
+
+--- [PRE-B] Attempt installing R4.3-0.0.7 localdeb (4.3.46-1) + alldeb/other/work/qubes-core-agent-networking (4.3.45-1) as instructed on Forum ---
+/: 8.9 GiB (9607028736 bytes) trimmed on /dev/mapper/dmroot
+Processing triggers for libc-bin (2.41-12+deb13u3) ...
+Processing triggers for procps (2:4.0.4-9devuan1) ...
+procps: Applying updated sysctl configuration
+Processing triggers for libglib2.0-0t64:amd64 (2.84.4-3~deb13u3) ...
+No schema files found: doing nothing.
+Errors were encountered while processing:
+ qubes-gui-agent
+--- Now installing qubes-core-agent-networking_4.3.45-1_amd64.deb alongside 4.3.46-1: ---
+(Reading database ... 16784 files and directories currently installed.)
+Preparing to unpack .../qubes-core-agent-networking_4.3.45-1_amd64.deb ...
+Unpacking qubes-core-agent-networking (4.3.45-1) over (4.3.45-1) ...
+dpkg: dependency problems prevent configuration of qubes-core-agent-networking:
+ qubes-core-agent-networking depends on qubes-core-agent (= 4.3.45-1); however:
+  Version of qubes-core-agent on system is 4.3.46-1.
+ qubes-core-agent-networking depends on conntrack; however:
+  Package conntrack is not installed.
+ qubes-core-agent-networking depends on tinyproxy; however:
+  Package tinyproxy is not installed.
+
+dpkg: error processing package qubes-core-agent-networking (--install):
+ dependency problems - leaving unconfigured
+Processing triggers for qubes-core-agent (4.3.46-1) ...
+Trimming qube storage. This may take some time...
+/rw: 0 B (0 bytes) trimmed on /dev/xvdb
+/: 186.8 MiB (195829760 bytes) trimmed on /dev/mapper/dmroot
+Errors were encountered while processing:
+ qubes-core-agent-networking
+ * rc-update: qubes-network already installed in runlevel `default'; skipping
+ * rc-update: qubes-updates-proxy already installed in runlevel `default'; skipping
+Processing triggers for qubes-core-agent (4.3.46-1) ...
+Trimming qube storage. This may take some time...
+/rw: 0 B (0 bytes) trimmed on /dev/xvdb
+/: 186.9 MiB (196026368 bytes) trimmed on /dev/mapper/dmroot
+
+=== [2] Boot 3-Qube Devuan Chain (devuan-upstream <- devuan-firewall [Devuan sys-firewall] <- devuan-client) PRE-FIX on Bare-Metal Xen 4.19.6 ===
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+
+--- [PRE-C] Inspect Unpatched Devuan sys-firewall (devuan-firewall) nftables IPv6 & fail-open behavior when qubes-firewall daemon exits/crashes ---
+1. IPv6 table loaded when IPv6 feature is disabled (BUG: loads qubes-ipv6.nft with policy accept instead of qubes-ipv6-disabled.nft!):
+table ip6 qubes {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+	}
+}
+2. /rw mount options inside AppVM:
+/dev/xvdb on /rw type ext4 (rw,relatime,discard)
+3. Simulate qubes-firewall worker exit/crash (unsupervised OpenRC command_background=yes while qubes-iptables forward policy is accept!):
+table ip qubes {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+	}
+}
+PRE-FIX packets reaching devuan-upstream from 'drop all' devuan-client:
+pre_leaked_count=0
+
+=== [3] Apply Hardened Devuan .debs + harden-existing-devuan-template.sh to devuan6-minimal & Re-Verify Live on Bare-Metal Xen 4.19.6 ===
+* rc-update: qubes-network-uplink already installed in runlevel `default'; skipping
+ * rc-update: qubes-network already installed in runlevel `default'; skipping
+ * rc-update: qubes-updates-proxy already installed in runlevel `default'; skipping
+Processing triggers for procps (2:4.0.4-9devuan1) ...
+procps: Applying updated sysctl configuration
+Processing triggers for libglib2.0-0t64:amd64 (2.84.4-3~deb13u3) ...
+No schema files found: doing nothing.
+Processing triggers for libc-bin (2.41-12+deb13u3) ...
+Processing triggers for qubes-core-agent (4.3.46-1) ...
+Trimming qube storage. This may take some time...
+/rw: 0 B (0 bytes) trimmed on /dev/xvdb
+/: 311.5 MiB (326635520 bytes) trimmed on /dev/mapper/dmroot
+[2/9] Switching APT sources to official HTTPS Devuan CDN with -security and -updates...
+[3/9] Cleaning baked machine-id and random-seed...
+[4/9] Hardening /etc/fstab (/rw/home nosuid,nodev)...
+[5/9] Fixing OpenRC runlevels (enable core services + eudev; disable stock tinyproxy & bare qubes-input-sender)...
+ * rc-update: eudev already installed in runlevel `sysinit'; skipping
+ * rc-update: procps already installed in runlevel `sysinit'; skipping
+ * rc-update: qubes-db already installed in runlevel `default'; skipping
+ * rc-update: xendriverdomain already installed in runlevel `default'; skipping
+ * rc-update: qubes-meminfo-writer already installed in runlevel `default'; skipping
+ * rc-update: qubes-qrexec-agent already installed in runlevel `default'; skipping
+ * rc-update: qubes-sysinit already installed in runlevel `default'; skipping
+ * rc-update: qubes-core-early already installed in runlevel `default'; skipping
+ * rc-update: qubes-core already installed in runlevel `default'; skipping
+ * rc-update: qubes-gui-agent already installed in runlevel `default'; skipping
+ * rc-update: qubes-updates-proxy-forwarder already installed in runlevel `default'; skipping
+[6/9] Fixing qubes-core-early (/rw mount + bind-dirs order) and qubes-updates-proxy-forwarder port-8082 hijack...
+[7/9] Fixing sys-firewall fail-open ordering, qubes-setup-dnat-to-ns comma bug, qubes-iptables IPv6-disabled check, and tinyproxy PID dir...
+[8/9] Fixing pipewireset.sh root /bin/sh bug and Split-GPG /var/run/qubes-gpg-split...
+[9/9] Fixing OpenRC Qubes RPC WaitFor* scripts...
+Hardening complete. Run 'apt-get update && apt-get dist-upgrade' and rebuild outdated Qubes .debs from latest signed tags.
+Shadow status AFTER hardening (L = locked!):
+root L 2026-05-22 0 99999 7 -1
+user L 2026-05-22 0 99999 7 -1
+
+--- [POST-A] Reboot Devuan sys-firewall (devuan-firewall) + client (devuan-client) on Bare-Metal Xen 4.19.6 & Verify Fail-Closed Hardening ---
+1. IPv6 chain policy AFTER fix (must be policy drop!):
+Error: No such file or directory
+list chain ip6 qubes forward
+                     ^^^^^^^
+2. /rw and /usr/local mount options AFTER fix (must include nosuid,nodev!):
+/dev/xvdb on /rw type ext4 (rw,relatime,discard)
+3. IPv4 forward base policy & behavior even if qubes-firewall process is killed (fail-closed policy drop!):
+table ip qubes {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+		iifgroup 1 counter packets 0 bytes 0 drop
+	}
+}
+POST-FIX packets reaching devuan-upstream from 'drop all' devuan-client (even after killing qubes-firewall!):
+post_leaked_count=0
+BARE_METAL_DEVUAN_LIVE_AUDIT_AND_CLEANUP_DONE

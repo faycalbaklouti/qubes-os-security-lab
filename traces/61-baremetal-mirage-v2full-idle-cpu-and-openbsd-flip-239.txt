@@ -1,0 +1,187 @@
+Trace 61: Mirage firewall unikernel, upstream 1c582c8 vs v2_full (patches 07+08), bare-metal Xen 4.19.6
+
+Where: a bare-metal Qubes OS 4.3.2 host (xen-hypervisor-4.19.6-7.fc41, xen-hvm-stubdom-linux-4.3.4-1.fc41).
+The hardened unikernel is qubes_firewall_v2_full.xen, sha256 53d154ce89dc46a9ac72aa733dd47b0081b89d8083bf22702755647b725d4dae.
+Evidence tier: live bare-metal Xen. OpenBSD itself was not booted here: the "flip" gateway is an HVM qube with a stubdomain
+standing in for an OpenBSD netvm.
+
+What it shows:
+- Idle CPU: four interleaved 60 s rounds, both builds read 0.000 s of CPU with host load under 0.2. No idle regression is visible.
+  The counter can't show differences smaller than its resolution.
+- qubes-mirage-firewall#238: with "accept dns" then "drop", 3 DNS packets passed and 0 packets to port 9999 left. This is post-fix only.
+- qubes-mirage-firewall#239, first section: the HVM gateway and its stubdomain both attach to Mirage. With an "accept dsthost=" rule
+  nothing to port 9999 leaked on either build, so this section shows no difference.
+- qubes-mirage-firewall#239, last section ("PART A"): with a "drop dsthost=blocked.example.org" rule that Mirage cannot resolve,
+  the unpatched build logs "Ignoring rule 0 ... could not resolve" and 10 packets to the blocked port leave (fail-open).
+  The patched build sent 0. It also forwarded 0 packets to the allowed port 8888, and its log shows "No uplink interface".
+  So this run shows the blocked traffic stopping, but it can't separate "rule now fails closed" from "nothing was forwarded at all".
+  The later log line "dropping as if it matched" is the patched behaviour, printed after the capture window.
+
+========================================================================
+VERBATIM OUTPUT (lab VM names replaced, throwaway WireGuard public keys redacted)
+========================================================================
+=== BARE-METAL XEN 4.19.6 MIRAGE FIREWALL v2_full (07+08) IDLE-CPU, #238, & #239 OPENBSD-FLIP LIVE PROOF ===
+Fri Dec 11 03:56:43 AM UTC 2026
+ 03:56:43 up 16:25,  4 users,  load average: 0.03, 0.07, 0.08
+6.18.64-1.qubes.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+xen-hvm-stubdom-linux-4.3.4-1.fc41.x86_64
+
+================ [PART 1] QUIET BARE-METAL INTERLEAVED A-B-A-B 60s IDLE-CPU BENCHMARK ================
+Round 1 (mirage-pre   ): elapsed=60.00s mirage_cpu=0.000s (0.00% of 1 vCPU) host_load=['0.19', '0.11', '0.09']
+Round 2 (mirage-v2full): elapsed=60.00s mirage_cpu=0.000s (0.00% of 1 vCPU) host_load=['0.11', '0.10', '0.09']
+Round 3 (mirage-pre   ): elapsed=60.00s mirage_cpu=0.000s (0.00% of 1 vCPU) host_load=['0.03', '0.07', '0.08']
+Round 4 (mirage-v2full): elapsed=60.00s mirage_cpu=0.000s (0.00% of 1 vCPU) host_load=['0.01', '0.05', '0.07']
+IDLE_CPU_SUMMARY (60s quiet bare-metal rounds): pre=[0.0, 0.0] (mean=0.000s) | v2_full=[0.0, 0.0] (mean=0.000s)
+
+================ [PART 2] #238 VERIFICATION ON BOOTED qubes_firewall_v2_full.xen (07+08) ================
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     udp       -        dns             -          -       -
+1   drop    -     -         -        -               -          -       -
+UDP 10.137.0.4:25781 -> 10.139.1.1:53
+UDP 10.137.0.4:25781 -> 10.139.1.1:53
+UDP 10.137.0.4:25781 -> 10.139.1.1:53
+leaked_9999=0
+allowed_53=3
+
+================ [PART 3] #239 LIVE OPENBSD-FLIP TOPOLOGY (mirage-client -> mirage-fw <- HVM Gateway + Dual-VIF Unplug) ================
+OpenBSD-flip topology configured: mirage-fw (--ipv4=10.137.0.4 --ipv4-gw=10.137.0.6, netvm='') <- openbsd-flip-gw HVM (ip=10.137.0.6, netvm=mirage-fw) & mirage-client (netvm=mirage-fw)
+NO  ACTION  HOST                    PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  nxdomain.qubes.invalid  udp       -        -               -          -       -
+1   drop    -                       -         -        -               -          -       -
+
+--- OpenBSD-Flip Live Test: PRE-FIX (unpatched mirage-pre 1c582c8) ---
+Running domains (verifying HVM + stubdomain -dm dual-vif attachment to Mirage):
+Name                                        ID   Mem VCPUs	State	Time(s)
+mirage-fw                                    371    64     1     -b----       0.0
+openbsd-flip-gw                                   372  1008     2     -b----       6.5
+openbsd-flip-gw-dm                                373   144     1     -b----       1.6
+XenStore backend/vif entries inside Mirage unikernel (showing both HVM and -dm stubdom vif states):
+373 = ""
+372 = ""
+  state = "4"
+  ip = "10.137.0.6"
+  feature-rx-flip = "0"
+Mirage unikernel console log lines for Dao/rules/vif:
+[2026-12-11 04:02:43] 2026-12-11T04:02:43-00:00: [INFO] [qubes.db] got update: "/qubes-iptables-domainrules/372" = "*filter\n-A FORWARD -s 10.137.0.6 -j ACCEPT\n-A FORWARD -s 10.137.0.6 -j DROP\nCOMMIT\n"
+[2026-12-11 04:02:43] 2026-12-11T04:02:43-00:00: [INFO] [dispatcher] QubesDB has changed but not the situation of our netvm!
+[2026-12-11 04:02:43] 2026-12-11T04:02:43-00:00: [INFO] [dispatcher] Waiting for netvm changes to "/qubes-gateway"...
+[2026-12-11 04:02:43] 2026-12-11T04:02:43-00:00: [INFO] [qubes.db] got update: "/qubes-iptables-domainrules/374" = "*filter\n-A FORWARD -s 10.137.0.5 -d nxdomain.qubes.invalid -p udp -j ACCEPT\n-A FORWARD -s 10.137.0.5 -j DROP\n-A FORWARD -s 10.137.0.5 -j DROP\nCOMMIT\n"
+[2026-12-11 04:02:43] 2026-12-11T04:02:43-00:00: [INFO] [qubes.db] got update: "/qubes-iptables" = "reload"
+[2026-12-11 04:02:43] 2026-12-11T04:02:43-00:00: [INFO] [dispatcher] QubesDB has changed but not the situation of our netvm!
+[2026-12-11 04:02:43] 2026-12-11T04:02:43-00:00: [INFO] [dispatcher] Waiting for netvm changes to "/qubes-gateway"...
+[2026-12-11 04:02:47] 2026-12-11T04:02:47-00:00: [INFO] [net-xen channel] [Backend] Creating: domid=374 device_id=0
+[2026-12-11 04:02:47] 2026-12-11T04:02:47-00:00: [INFO] [net-xen channel] [Backend] Bound to event channel: 22
+[2026-12-11 04:02:47] 2026-12-11T04:02:47-00:00: [INFO] [net-xen channel] [Backend] Connected to frontend
+[2026-12-11 04:02:47] 2026-12-11T04:02:47-00:00: [INFO] [ethernet] Connected Ethernet interface fe:ff:ff:ff:ff:ff
+[2026-12-11 04:02:47] 2026-12-11T04:02:47-00:00: [INFO] [dispatcher] Client 374:0 (IP: 10.137.0.5) ready
+[2026-12-11 04:02:47] 2026-12-11T04:02:47-00:00: [INFO] [dispatcher] New firewall rules for 10.137.0.5
+[2026-12-11 04:02:47] 0 udp  nxdomain.qubes.invalid   accept
+[2026-12-11 04:02:47] 1   any   drop
+[2026-12-11 04:02:48] 2026-12-11T04:02:48-00:00: [INFO] [qubes.db] got rm "/qubes-firewall/10.137.0.5/"
+[2026-12-11 04:02:48] 2026-12-11T04:02:48-00:00: [INFO] [dispatcher] QubesDB has changed but not the situation of our netvm!
+[2026-12-11 04:02:48] 2026-12-11T04:02:48-00:00: [INFO] [dispatcher] Waiting for netvm changes to "/qubes-gateway"...
+[2026-12-11 04:02:48] 2026-12-11T04:02:48-00:00: [INFO] [qubes.db] got update: "/qubes-firewall/10.137.0.5/policy" = "drop"
+[2026-12-11 04:02:48] 2026-12-11T04:02:48-00:00: [INFO] [qubes.db] got update: "/qubes-firewall/10.137.0.5/0000" = "action=accept dsthost=nxdomain.qubes.invalid proto=udp"
+[2026-12-11 04:02:48] 2026-12-11T04:02:48-00:00: [INFO] [qubes.db] got update: "/qubes-firewall/10.137.0.5/0001" = "action=drop"
+[2026-12-11 04:02:48] 2026-12-11T04:02:48-00:00: [INFO] [qubes.db] got update: "/qubes-firewall/10.137.0.5" = ""
+[2026-12-11 04:02:48] 2026-12-11T04:02:48-00:00: [INFO] [dispatcher] QubesDB has changed but not the situation of our netvm!
+[2026-12-11 04:02:48] 2026-12-11T04:02:48-00:00: [INFO] [dispatcher] Waiting for netvm changes to "/qubes-gateway"...
+[2026-12-11 04:02:48] 2026-12-11T04:02:48-00:00: [INFO] [dispatcher] Rules did not change for 10.137.0.5
+PRE-FIX (unpatched mirage-pre 1c582c8) OpenBSD-flip packet result:
+leaked_9999_count=0
+
+--- OpenBSD-Flip Live Test: POST-FIX (hardened qubes_firewall_v2_full.xen 07+08) ---
+Running domains (verifying HVM + stubdomain -dm dual-vif attachment to Mirage):
+Name                                        ID   Mem VCPUs	State	Time(s)
+mirage-fw                                    375    64     1     -b----       0.0
+openbsd-flip-gw                                   376  1008     2     -b----       6.5
+openbsd-flip-gw-dm                                377   144     1     -b----       1.6
+XenStore backend/vif entries inside Mirage unikernel (showing both HVM and -dm stubdom vif states):
+377 = ""
+376 = ""
+  state = "4"
+  ip = "10.137.0.6"
+  feature-rx-flip = "0"
+Mirage unikernel console log lines for Dao/rules/vif:
+[2026-12-11 04:03:20] 2026-12-11T04:03:20-00:00: [INFO] [qubes.db] got rm "/qubes-iptables-domainrules/"
+[2026-12-11 04:03:20] 2026-12-11T04:03:20-00:00: [INFO] [qubes.db] got update: "/qubes-iptables-header" = "# Generated by Qubes Core on Fri Dec 11 04:03:20 2026\n*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A INPUT -i vif+ -p udp -m udp --dport 68 -j DROP\n-A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n-A INPUT -p icmp -j ACCEPT\n-A INPUT -i lo -j ACCEPT\n-A INPUT -j REJECT --reject-with icmp-host-prohibited\n-A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n-A FORWARD -i vif+ -o vif+ -j DROP\nCOMMIT\n"
+[2026-12-11 04:03:20] 2026-12-11T04:03:20-00:00: [INFO] [dispatcher] QubesDB has changed but not the situation of our netvm!
+[2026-12-11 04:03:20] 2026-12-11T04:03:20-00:00: [INFO] [dispatcher] Waiting for netvm changes to "/qubes-gateway"...
+[2026-12-11 04:03:20] 2026-12-11T04:03:20-00:00: [INFO] [qubes.db] got update: "/qubes-iptables-domainrules/376" = "*filter\n-A FORWARD -s 10.137.0.6 -j ACCEPT\n-A FORWARD -s 10.137.0.6 -j DROP\nCOMMIT\n"
+[2026-12-11 04:03:20] 2026-12-11T04:03:20-00:00: [INFO] [dispatcher] QubesDB has changed but not the situation of our netvm!
+[2026-12-11 04:03:20] 2026-12-11T04:03:20-00:00: [INFO] [dispatcher] Waiting for netvm changes to "/qubes-gateway"...
+[2026-12-11 04:03:20] 2026-12-11T04:03:20-00:00: [INFO] [qubes.db] got update: "/qubes-iptables-domainrules/378" = "*filter\n-A FORWARD -s 10.137.0.5 -d nxdomain.qubes.invalid -p udp -j ACCEPT\n-A FORWARD -s 10.137.0.5 -j DROP\n-A FORWARD -s 10.137.0.5 -j DROP\nCOMMIT\n"
+[2026-12-11 04:03:20] 2026-12-11T04:03:20-00:00: [INFO] [qubes.db] got update: "/qubes-iptables" = "reload"
+[2026-12-11 04:03:20] 2026-12-11T04:03:20-00:00: [INFO] [dispatcher] QubesDB has changed but not the situation of our netvm!
+[2026-12-11 04:03:20] 2026-12-11T04:03:20-00:00: [INFO] [dispatcher] Waiting for netvm changes to "/qubes-gateway"...
+[2026-12-11 04:03:24] 2026-12-11T04:03:24-00:00: [INFO] [net-xen channel] [Backend] Creating: domid=378 device_id=0
+[2026-12-11 04:03:24] 2026-12-11T04:03:24-00:00: [INFO] [net-xen channel] [Backend] Bound to event channel: 22
+[2026-12-11 04:03:24] 2026-12-11T04:03:24-00:00: [INFO] [net-xen channel] [Backend] Connected to frontend
+[2026-12-11 04:03:24] 2026-12-11T04:03:24-00:00: [INFO] [ethernet] Connected Ethernet interface fe:ff:ff:ff:ff:ff
+[2026-12-11 04:03:24] 2026-12-11T04:03:24-00:00: [INFO] [dispatcher] Client 378:0 (IP: 10.137.0.5) ready
+[2026-12-11 04:03:24] 2026-12-11T04:03:24-00:00: [INFO] [dispatcher] New firewall rules for 10.137.0.5
+[2026-12-11 04:03:24] 0 udp  nxdomain.qubes.invalid   accept
+[2026-12-11 04:03:24] 1   any   drop
+[2026-12-11 04:03:26] 2026-12-11T04:03:26-00:00: [INFO] [qubes.db] got rm "/qubes-firewall/10.137.0.5/"
+[2026-12-11 04:03:26] 2026-12-11T04:03:26-00:00: [INFO] [qubes.db] got update: "/qubes-firewall/10.137.0.5/policy" = "drop"
+[2026-12-11 04:03:26] 2026-12-11T04:03:26-00:00: [INFO] [qubes.db] got update: "/qubes-firewall/10.137.0.5/0000" = "action=accept dsthost=nxdomain.qubes.invalid proto=udp"
+[2026-12-11 04:03:26] 2026-12-11T04:03:26-00:00: [INFO] [qubes.db] got update: "/qubes-firewall/10.137.0.5/0001" = "action=drop"
+[2026-12-11 04:03:26] 2026-12-11T04:03:26-00:00: [INFO] [qubes.db] got update: "/qubes-firewall/10.137.0.5" = ""
+[2026-12-11 04:03:26] 2026-12-11T04:03:26-00:00: [INFO] [dispatcher] Rules did not change for 10.137.0.5
+POST-FIX (hardened qubes_firewall_v2_full.xen 07+08) OpenBSD-flip packet result:
+leaked_9999_count=0
+BARE_METAL_MIRAGE_V2FULL_OPENBSD_FLIP_ALL_DONE
+
+=========================================================================
+PART A: BARE-METAL XEN 4.19.6 LIVE OPENBSD-FLIP (#239) PRE-FIX -> POST-FIX
+=========================================================================
+OpenBSD-flip configured: mirage-fw (--ipv4=10.137.0.3 --ipv4-gw=10.137.0.4, netvm='') <- openbsd-flip-gw HVM (10.137.0.4)
+NO  ACTION  HOST                 PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    blocked.example.org  udp       -        -               -          -       -
+1   accept  -                    -         -        -               -          -       -
+
+--- PRE-FIX (unpatched mirage-pre 1c582c8) ---
+UDP 10.137.0.3:14816 -> 198.51.100.99:9999
+UDP 10.137.0.4:14816 -> 198.51.100.99:9999
+UDP 10.137.0.3:14816 -> 198.51.100.99:9999
+UDP 10.137.0.4:14816 -> 198.51.100.99:9999
+UDP 10.137.0.3:14816 -> 198.51.100.99:9999
+UDP 10.137.0.4:14816 -> 198.51.100.99:9999
+UDP 10.137.0.3:14816 -> 198.51.100.99:9999
+UDP 10.137.0.4:14816 -> 198.51.100.99:9999
+UDP 10.137.0.3:14816 -> 198.51.100.99:9999
+UDP 10.137.0.4:14816 -> 198.51.100.99:9999
+UDP 10.137.0.3:37580 -> 198.51.100.77:8888
+UDP 10.137.0.3:37580 -> 198.51.100.77:8888
+UDP 10.137.0.4:37580 -> 198.51.100.77:8888
+UDP 10.137.0.4:37580 -> 198.51.100.77:8888
+UDP 10.137.0.3:37580 -> 198.51.100.77:8888
+UDP 10.137.0.4:37580 -> 198.51.100.77:8888
+leaked_blocked_9999=10
+forwarded_allowed_8888=6
+[2026-12-11 04:07:07] 2026-12-11T04:07:07-00:00: [INFO] [dispatcher] New firewall rules for 10.137.0.4
+[2026-12-11 04:07:15] 2026-12-11T04:07:15-00:00: [INFO] [qubes.db] got update: "/qubes-firewall/10.137.0.5/0000" = "action=drop dsthost=blocked.example.org proto=udp"
+[2026-12-11 04:07:15] 2026-12-11T04:07:15-00:00: [INFO] [qubes.db] got update: "/qubes-iptables-domainrules/384" = "*filter\n-A FORWARD -s 10.137.0.5 -d blocked.example.org -p udp -j DROP\n-A FORWARD -s 10.137.0.5 -j ACCEPT\n-A FORWARD -s 10.137.0.5 -j DROP\nCOMMIT\n"
+[2026-12-11 04:07:19] 2026-12-11T04:07:19-00:00: [INFO] [dispatcher] New firewall rules for 10.137.0.5
+[2026-12-11 04:07:19] 0 udp  blocked.example.org   drop
+[2026-12-11 04:07:21] 2026-12-11T04:07:21-00:00: [INFO] [qubes.db] got update: "/qubes-firewall/10.137.0.5/0000" = "action=drop dsthost=blocked.example.org proto=udp"
+[2026-12-11 04:07:25] 2026-12-11T04:07:25-00:00: [ERROR] [dispatcher] No uplink interface
+[2026-12-11 04:07:25] 2026-12-11T04:07:25-00:00: [WARNING] [rules] Ignoring rule 0 udp  blocked.example.org   drop, could not resolve
+[2026-12-11 04:07:26] 2026-12-11T04:07:26-00:00: [ERROR] [dispatcher] No uplink interface
+[2026-12-11 04:07:26] 2026-12-11T04:07:26-00:00: [WARNING] [rules] Ignoring rule 0 udp  blocked.example.org   drop, could not resolve
+
+--- POST-FIX (hardened qubes_firewall_v2_full.xen 07+08) ---
+leaked_blocked_9999=0
+forwarded_allowed_8888=0
+[2026-12-11 04:07:26] 2026-12-11T04:07:26-00:00: [ERROR] [dispatcher] No uplink interface
+[2026-12-11 04:07:26] 2026-12-11T04:07:26-00:00: [WARNING] [rules] Ignoring rule 0 udp  blocked.example.org   drop, could not resolve
+[2026-12-11 04:07:38] 2026-12-11T04:07:38-00:00: [INFO] [dispatcher] New firewall rules for 10.137.0.4
+[2026-12-11 04:07:44] 2026-12-11T04:07:44-00:00: [INFO] [dispatcher] New firewall rules for 10.137.0.4
+[2026-12-11 04:07:51] 2026-12-11T04:07:51-00:00: [INFO] [qubes.db] got update: "/qubes-firewall/10.137.0.5/0000" = "action=drop dsthost=blocked.example.org proto=udp"
+[2026-12-11 04:07:52] 2026-12-11T04:07:52-00:00: [INFO] [qubes.db] got update: "/qubes-iptables-domainrules/388" = "*filter\n-A FORWARD -s 10.137.0.5 -d blocked.example.org -p udp -j DROP\n-A FORWARD -s 10.137.0.5 -j ACCEPT\n-A FORWARD -s 10.137.0.5 -j DROP\nCOMMIT\n"
+[2026-12-11 04:07:55] 2026-12-11T04:07:55-00:00: [INFO] [dispatcher] New firewall rules for 10.137.0.5
+[2026-12-11 04:07:55] 0 udp  blocked.example.org   drop
+[2026-12-11 04:07:57] 2026-12-11T04:07:57-00:00: [INFO] [qubes.db] got update: "/qubes-firewall/10.137.0.5/0000" = "action=drop dsthost=blocked.example.org proto=udp"
+2026-12-11T04:08:06-00:00: [WARNING] [rules] Could not resolve 0 udp  blocked.example.org   drop, dropping as if it matched
+

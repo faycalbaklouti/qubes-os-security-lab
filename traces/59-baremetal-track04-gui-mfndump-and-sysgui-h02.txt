@@ -1,0 +1,158 @@
+Trace 59: qubes-guid on a real Xfce :0 session, bare-metal Xen 4.19.6
+
+Where: a bare-metal Qubes OS 4.3.2 host (qubes-gui-daemon-4.3.20-1.fc41, Xorg 21.1.23-3.fc41).
+Evidence tier: live bare-metal Xen, real dom0 Xorg :0.
+
+What it shows:
+- With gui-allow-utf8-titles=1 and gui-allow-fullscreen=1 the generated guid config carries both options. A UTF-8 title and
+  _NET_WM_STATE_FULLSCREEN reach the dom0 window as expected.
+- A guest sent raw MSG_MFNDUMP over the real vchan. A forged MFN (0x7fffff) makes the X server refuse the shared-memory attach
+  with BadAccess. A page the guest owns is accepted. A qube can only expose its own pages, which matches the source review.
+- qui-clipboard records the real X server event time (55449183) as the xevent timestamp for a dom0 copy.
+- rpm -V of the GUI packages was clean afterwards.
+No vulnerability is claimed by this trace. It removes earlier "not tested on a real Xorg" caveats.
+
+========================================================================
+VERBATIM OUTPUT (lab VM names replaced, throwaway WireGuard public keys redacted)
+========================================================================
+=== BARE-METAL QUBES OS 4.3.2 LIVE GUI & XEN GRANT/MFNDUMP VERIFICATION ===
+Fri Dec 11 02:55:09 AM UTC 2026
+6.18.64-1.qubes.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+qubes-gui-daemon-4.3.20-1.fc41.x86_64
+qubes-gui-dom0-4.3.20-1.fc41.x86_64
+qubes-desktop-linux-manager-4.3.26-1.fc41.noarch
+xorg-x11-server-Xorg-21.1.23-3.fc41.x86_64
+
+=== [1] Create & start AppVM with gui-allow-utf8-titles=1, gui-allow-fullscreen=1, events_max_delay=30 ===
+Started test-appvm: domid=305 qubes-guid_pid=213967
+cmdline: /usr/bin/qubes-guid -N test-appvm -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -l 1 -q -C /var/run/qubes/guid-conf.305 -d 305 
+--- /var/run/qubes/guid-conf.305 ---
+# Auto-generated file, do not edit!
+
+global: {
+  allow_fullscreen = true;
+  allow_utf8_titles = true;
+}
+lrwx------ 1 root root 64 Dec 11 02:55 10 -> /dev/xen/privcmd
+lrwx------ 1 root root 64 Dec 11 02:55 11 -> /dev/xen/hypercall
+lrwx------ 1 root root 64 Dec 11 02:55 12 -> /dev/xen/privcmd
+lrwx------ 1 root root 64 Dec 11 02:55 13 -> /dev/xen/privcmd
+lrwx------ 1 root root 64 Dec 11 02:55 14 -> /dev/xen/hypercall
+lrwx------ 1 root root 64 Dec 11 02:55 15 -> /dev/xen/privcmd
+lrwx------ 1 root root 64 Dec 11 02:55 17 -> /dev/xen/gntdev
+lrwx------ 1 root root 64 Dec 11 02:55 18 -> /dev/xen/evtchn
+lrwx------ 1 root root 64 Dec 11 02:55 4 -> /run/qubes/shm.id.0
+lr-x------ 1 root root 64 Dec 11 02:55 7 -> /dev/xen
+l--------- 1 root root 64 Dec 11 02:55 8 -> /dev/xen/gntdev
+
+=== [2] Spawn UTF-8 titled + fullscreen GTK3 window inside guest & verify on dom0 :0 ===
+--- dom0 DISPLAY=:0 Window 0x400018c ---
+_QUBES_VMNAME(STRING) = "test-appvm"
+_QUBES_LABEL(CARDINAL) = 1
+WM_NAME(UTF8_STRING) = "Café Ω UTF8 Title"
+_NET_WM_NAME(UTF8_STRING) = "Café Ω UTF8 Title"
+_NET_WM_STATE(ATOM) = _NET_WM_STATE_FULLSCREEN, _NET_WM_STATE_FOCUSED
+
+=== [3] Live MSG_MFNDUMP over real Xen vchan + dom0 Xorg shmoverride.so (forged MFN vs guest-owned GFN) ===
+Extracted real qubes-guid XAUTHORITY: /run/lightdm/user/xauthority
+--- Guest mfn_test.py log ---
+Guest allocated page VA=0x79cd5689e000 GFN=0x1a6eb2
+GUI handshake 1.7 complete (xconf=16B)
+Case A (forged MFN 0x7fffff) ACK: type=3073 win=0x95 len=4097
+Case B (guest-owned GFN 0x1a6eb2) ACK: type=0 win=0x95 len=4097
+Raw MSG_MFNDUMP guest run completed cleanly
+--- dom0 qubes-guid -l 2 -f MSG_MFNDUMP output ---
+work area 0 31 1024 737
+Created 0x3e00188(0x1001) ovr=0 x/y 50/50 w/h 16/16
+xcb_shm_attach_fd failed for window 0x3e00188(remote 0x1001)
+ErrorHandler: BadAccess (attempt to access private resource denied)
+                 Major opcode: 130 ()
+                 Minor opcode: 6
+                 ResourceID:   0x3e00188
+                 Failed serial number:  879
+                 Current serial number: 877
+work area 0 31 1024 737
+work area 0 31 1024 737
+work area 0 31 1024 737
+libvchan_is_eof
+work area 0 31 1024 737
+
+
+=== [4] Live qui-clipboard real X11 server event-time copy_dom0_clipboard on :0 ===
+Inside GTK event handler: X11 srv_time= 55449183 Gtk.get_current_event_time()= 55449183
+updated: ('dom0', '34 bytes')
+XEVENT file: '55449183'
+FROM file: 'dom0'
+METADATA file: {
+"vmname":"dom0",
+"xevent_timestamp":55449183,
+"successful":1,
+"copy_action":1,
+"paste_action":0,
+"malformed_request":0,
+"cleared":0,
+"qrexec_clipboard":0,
+"sent_size":34,
+"buffer_size":256000,
+"protocol_version_xside":65544,
+"protocol_version_vmside":65544,
+}
+DATA bytes: 34
+
+=== [5] Verify dom0 Xorg :0 health & rpm -V ===
+_NET_SUPPORTING_WM_CHECK(WINDOW): window id # 0x800032
+RPM_VERIFY_CLEAN
+BARE_METAL_TRACK04_ALL_CHECKS_DONE
+
+
+========================================================================
+
+Trace 59 (Part B): sys-gui answering qrexec "ask" prompts for qubes it does not manage (QubesOS/qubes-issues#11367, PR qubes-core-qrexec#260), stock vs patched policy daemon, bare-metal Xen 4.19.6
+
+Where: a bare-metal Qubes OS 4.3.2 host (qubes-core-qrexec-dom0-4.3.15-1.fc41, qubes-audio-daemon-4.3.20-1.fc41).
+Three qubes: a test GUI qube, a client whose guivm is that GUI qube, and a "vault" qube whose guivm is dom0.
+Evidence tier: live bare-metal Xen. The post-fix run bind-mounts the patched Python policy files over the installed ones
+(rpm -V shows the two changed .pyc files). The package itself was not rebuilt.
+
+What it shows:
+- Stock: a call from the client to a service on the vault with an "ask" rule succeeds without any dom0 prompt. The GUI qube
+  receives the ask request, sees the vault and dom0 among the targets, and can answer it alone.
+- Patched: the same call is refused in both the sys-gui-gpu (guivm='') and sys-gui (guivm=dom0) layouts. The GUI qube only sees itself as a target.
+- Split audio: the client's /qubes-audio-domain-xid points at the GUI qube's xid. The live audio vchan step did NOT run,
+  because pacat-simple-vchan is not installed in that qube. Only the QubesDB part is verified here.
+
+========================================================================
+VERBATIM OUTPUT (lab VM names replaced, throwaway WireGuard public keys redacted)
+========================================================================
+=== BARE-METAL QUBES OS 4.3.2 LIVE sys-gui* PRE/POST-FIX & SPLIT-AUDIO (audiovm) PROOF ===
+Fri Dec 11 03:00:03 AM UTC 2026
+6.18.64-1.qubes.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-audio-daemon-4.3.20-1.fc41.x86_64
+Configured topology:
+  test-sys-gui: xid=308 guivm='dom0' audiovm='dom0'
+  clientent: xid=310 guivm='test-sys-gui' audiovm='test-sys-gui'
+  test-vault: xid=309 guivm='dom0' audiovm='dom0'
+
+=== [1] LIVE PRE-FIX (stock qubes-core-qrexec-dom0-4.3.15-1): clientent (guivm=test-sys-gui) calls test.VaultSecret -> test-vault (guivm=dom0) ===
+PRE-FIX qrexec-client-vm rc=0 stdout='VAULT_COMPROMISED_BY_SYSGUI_AUTO_ALLOW' stderr=''
+PRE-FIX policy.Ask JSON delivered to test-sys-gui:
+  targets: ['@dispvm:default-dvm', 'test-sys-gui', 'test-vault', 'default-dvm', 'fedora-44-xfce']
+  test-vault leaked in icons?: True | dom0 in icons?: True
+
+=== [2] LIVE POST-FIX (bind-mount <sys-gui ask-scope qrexec policy patch for R4.3>): test BOTH sys-gui-gpu (test-sys-gui guivm='') and sys-gui (test-sys-gui guivm=dom0) ===
+POST-FIX Case 2A (sys-gui-gpu: test-sys-gui guivm=''): rc=126 stdout='' stderr='Request refused' test-sys-gui_policy_ask=NOT_CALLED
+POST-FIX Case 2B (@default ask, test-sys-gui replies allow:test-vault): rc=126 stdout='' stderr='Request refused'
+POST-FIX policy.Ask JSON delivered to test-sys-gui:
+  scoped targets: ['test-sys-gui']
+  test-vault in icons?: False | test-sys-gui in icons?: True
+
+=== [3] LIVE SPLIT-AUDIO (audiovm=test-sys-gui) CROSS-VM VCHAN & QUBESDB VERIFICATION ===
+clientent (xid=310) /qubes-audio-domain-xid = 308 (matches test-sys-gui xid=308: True)
+--- test-sys-gui pacat-simple-vchan live inter-VM audio vchan output ---
+timeout: failed to run command ‘pacat-simple-vchan’: No such file or directory
+..5....T.    /usr/lib/python3.13/site-packages/qrexec/policy/__pycache__/parser.cpython-313.pyc
+..5....T.    /usr/lib/python3.13/site-packages/qrexec/tools/__pycache__/qrexec_policy_exec.cpython-313.pyc

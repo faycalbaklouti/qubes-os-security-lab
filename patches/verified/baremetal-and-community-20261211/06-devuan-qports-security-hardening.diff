@@ -1,0 +1,1539 @@
+diff -ruN devuan-qports.orig/qubes-db-vm/debian/qubesdb-vm.postinst devuan-qports/qubes-db-vm/debian/qubesdb-vm.postinst
+--- a/qubes-db-vm/debian/qubesdb-vm.postinst	1970-01-01 00:00:00.000000000 +0000
++++ b/qubes-db-vm/debian/qubesdb-vm.postinst	2026-12-11 03:46:52.439319048 +0000
+@@ -0,0 +1,7 @@
++#!/bin/sh
++set -e
++if [ "$1" = "configure" ]; then
++    rc-update add qubes-db default 2>/dev/null || true
++fi
++#DEBHELPER#
++exit 0
+diff -ruN devuan-qports.orig/qubes-gpg-split/debian/patches/devuan-run-dir-and-oob-fix.patch devuan-qports/qubes-gpg-split/debian/patches/devuan-run-dir-and-oob-fix.patch
+--- a/qubes-gpg-split/debian/patches/devuan-run-dir-and-oob-fix.patch	1970-01-01 00:00:00.000000000 +0000
++++ b/qubes-gpg-split/debian/patches/devuan-run-dir-and-oob-fix.patch	2026-12-11 03:46:52.489239025 +0000
+@@ -0,0 +1,23 @@
++diff -ruN gpg.orig/qubes.Gpg.service gpg.mod/qubes.Gpg.service
++--- a/qubes.Gpg.service	2026-05-02 15:08:08.000000000 +0000
+++++ b/qubes.Gpg.service	2026-12-11 03:46:52.486354785 +0000
++@@ -26,6 +26,7 @@
++ minutes="$(( ( $QUBES_GPG_AUTOACCEPT % 3600 ) / 60 ))m";
++ seconds="$(( $QUBES_GPG_AUTOACCEPT % 60 ))s";
++ 
+++mkdir -p -m 0775 /var/run/qubes-gpg-split 2>/dev/null || true
++ stat_file="/var/run/qubes-gpg-split/stat.$QREXEC_REMOTE_DOMAIN"
++ stat_time=$(stat -c %Y "$stat_file" 2>/dev/null || echo 0)
++ now=$(date +%s)
++diff -ruN gpg.orig/src/multiplex.c gpg.mod/src/multiplex.c
++--- a/src/multiplex.c	2026-05-02 15:08:08.000000000 +0000
+++++ b/src/multiplex.c	2026-12-11 03:46:52.487337783 +0000
++@@ -88,7 +88,7 @@
++     while (1) {
++         total_read_len=0;
++         while (total_read_len < sizeof(untrusted_hdr)) {
++-            read_len = read(fd_input, (&untrusted_hdr)+total_read_len,
+++            read_len = read(fd_input, ((void *)&untrusted_hdr)+total_read_len,
++                     sizeof(struct header)-total_read_len);
++             switch (read_len) {
++                 case 0:
+diff -ruN devuan-qports.orig/qubes-gpg-split/debian/patches/series devuan-qports/qubes-gpg-split/debian/patches/series
+--- a/qubes-gpg-split/debian/patches/series	1970-01-01 00:00:00.000000000 +0000
++++ b/qubes-gpg-split/debian/patches/series	2026-12-11 03:46:52.489278611 +0000
+@@ -0,0 +1 @@
++devuan-run-dir-and-oob-fix.patch
+diff -ruN devuan-qports.orig/qubes-input-proxy/debian/patches/qubes-input-trigger_use-openrc.patch devuan-qports/qubes-input-proxy/debian/patches/qubes-input-trigger_use-openrc.patch
+--- a/qubes-input-proxy/debian/patches/qubes-input-trigger_use-openrc.patch	2026-04-21 09:57:18.000000000 +0000
++++ b/qubes-input-proxy/debian/patches/qubes-input-trigger_use-openrc.patch	2026-12-11 03:46:52.443806884 +0000
+@@ -1,8 +1,7 @@
+-Index: b/qubes-rpc/qubes-input-trigger
+-===================================================================
+---- a/qubes-rpc/qubes-input-trigger
+-+++ b/qubes-rpc/qubes-input-trigger
+-@@ -115,47 +115,71 @@ def get_service_name(udevreturn, input_d
++diff -ruN t_a/qubes-rpc/qubes-input-trigger t_b/qubes-rpc/qubes-input-trigger
++--- a/qubes-rpc/qubes-input-trigger	2026-12-11 03:46:52.440923399 +0000
+++++ b/qubes-rpc/qubes-input-trigger	2026-12-11 03:46:52.440957170 +0000
++@@ -115,48 +115,45 @@
+              ('ID_INPUT_TOUCHPAD' in udevreturn) or
+              ('QEMU_USB_Tablet' in udevreturn.get("ID_MODEL", ""))
+      ) and 'ID_INPUT_KEY' not in udevreturn:
+@@ -21,7 +20,7 @@
+ +        service = 'qubes-input-sender.keyboard'
+      elif 'ID_INPUT_MOUSE' in udevreturn and 'ID_INPUT_KEY' in udevreturn:
+ -        service = 'qubes-input-sender-keyboard-mouse'
+-+        service = 'qubes-input-sender.mouse'
+++        service = 'qubes-input-sender.keyboard-mouse'
+  
+      if service:
+ -        service = '{}@{}.service'.format(service, input_dev)
+@@ -33,51 +32,28 @@
+  def handle_service(service, action):
+ -    retcode = subprocess.call(
+ -        ["/bin/systemctl", "is-active", "--quiet", "service", service])
+-+    serviceFile = os.path.join("/etc/init.d", service)
+-+
+-+    sudo = []
+ +    if os.getuid() != 0:
+-+        sudo = ["sudo"]
+-+
+++        return
+++    serviceFile = os.path.join("/etc/init.d", service)
+      if action == "add":
+ -        systemctl_action = "start"
+-+        # create service link is not created
+-+        serviceFile = os.path.join("/etc/init.d", service)
++-        # Ignore if service is already started
++-        if retcode == 0:
+ +        if not os.path.exists(serviceFile):
+-+            subprocess.call(
+-+                ["/bin/ln", "-s", "/etc/init.d/qubes-input-sender", serviceFile])
+-+
+-         # Ignore if service is already started
+-+        retcode = subprocess.call(
+-+            ["/sbin/rc-service","--quiet", service, "status"])
+-+
+-         if retcode == 0:
+++            subprocess.call(["/bin/ln", "-s", "/etc/init.d/qubes-input-sender", serviceFile])
+++        if subprocess.call(["/sbin/rc-service", "--quiet", service, "status"]) == 0:
+              return
+-+
+-+        subprocess.call(
+-+            sudo + ["/sbin/service", service, "start"])
+-+
+++        subprocess.call(["/sbin/rc-service", service, "start"])
+      elif action == "remove":
+ -        systemctl_action = "stop"
+-+        # Ignore if service does not exist
+-+        if not os.path.exists(serviceFile):
+-+            return
+-         # Ignore if service is not active
++-        # Ignore if service is not active
+ -        if retcode != 0:
+-+        retcode = subprocess.call(
+-+            ["/sbin/rc-service", "--quiet", service, "status"])
+-+        if retcode == 3:
+++        if not os.path.exists(serviceFile):
+              return
+-+
+-+        subprocess.call(
+-+            sudo + ["/sbin/service", service, "stop"])
+-+
+-+        # remove ln once stopped
+-+        if os.path.exists(serviceFile):
+-+            subprocess.call(
+-+                sudo + ["/bin/rm", serviceFile])
+-+
+-+
+++        if subprocess.call(["/sbin/rc-service", "--quiet", service, "status"]) == 0:
+++            subprocess.call(["/sbin/rc-service", service, "stop"])
+++        if os.path.islink(serviceFile):
+++            os.unlink(serviceFile)
+      else:
+          print("Unknown action: %s" % action)
+          sys.exit(1)
+@@ -88,6 +64,16 @@
+ -
+ -    subprocess.call(
+ -        sudo + ["/bin/systemctl", "--no-block", systemctl_action, service])
+- 
++-
+  
+  def handle_event(input_dev, action, dom0):
++     udevreturn = None
++@@ -222,6 +219,8 @@
++ 
++ 
++ def main():
+++    if os.getuid() != 0 and sys.argv[1:] == ['--all', '--wait-for-gui']:
+++        os.execvp('sudo', ['sudo', '-n', '/usr/bin/qubes-input-trigger', '--all', '--wait-for-gui'])
++     args = get_args()
++ 
++     if not args.all and not args.event:
+diff -ruN devuan-qports.orig/qubes-input-proxy/debian/qubes-input-proxy-sender.install devuan-qports/qubes-input-proxy/debian/qubes-input-proxy-sender.install
+--- a/qubes-input-proxy/debian/qubes-input-proxy-sender.install	2026-04-15 06:05:54.000000000 +0000
++++ b/qubes-input-proxy/debian/qubes-input-proxy-sender.install	2026-12-11 03:46:52.439769378 +0000
+@@ -5,3 +5,4 @@
+ /usr/lib/udev/rules.d/90-qubes-input-proxy.rules
+ /usr/lib/qubes/input-proxy-arg
+ /etc/init.d/qubes-input-sender
++/etc/sudoers.d/qubes-input-trigger
+diff -ruN devuan-qports.orig/qubes-input-proxy/debian/qubes-input-proxy-sender.postinst devuan-qports/qubes-input-proxy/debian/qubes-input-proxy-sender.postinst
+--- a/qubes-input-proxy/debian/qubes-input-proxy-sender.postinst	2026-05-08 14:13:11.000000000 +0000
++++ b/qubes-input-proxy/debian/qubes-input-proxy-sender.postinst	2026-12-11 03:46:52.439543977 +0000
+@@ -1,53 +1,8 @@
+-#!/bin/bash --
+-# postinst script for qubes-input-proxy-sender
+-#
+-# see: dh_installdeb(1)
+-
++#!/bin/sh
+ set -e
+-
+-# The postinst script may be called in the following ways:
+-#   * <postinst> 'configure' <most-recently-configured-version>
+-#   * <old-postinst> 'abort-upgrade' <new version>
+-#   * <conflictor's-postinst> 'abort-remove' 'in-favour' <package>
+-#     <new-version>
+-#   * <postinst> 'abort-remove'
+-#   * <deconfigured's-postinst> 'abort-deconfigure' 'in-favour'
+-#     <failed-install-package> <version> 'removing'
+-#     <conflicting-package> <version>
+-#
+-#    For details, see http://www.debian.org/doc/debian-policy/ or
+-# https://www.debian.org/doc/debian-policy/ch-maintainerscripts.html or
+-# the debian-policy package
+-
+-
+-debug () {
+-    if [ "${DEBDEBUG}" == "1" ]; then
+-        echo -e "$@"
+-    fi
+-}
+-
+-
+-case "${1}" in
+-    configure)
+-		rc-update add qubes-input-sender 	default 2>/dev/null || true
+-		exit 0
+-        ;;
+-
+-    abort-upgrade|abort-remove|abort-deconfigure)
+-        exit 0
+-        ;;
+-
+-    *)
+-        echo "postinst called with unknown argument \`${1}'" >&2
+-        exit 1
+-        ;;
+-esac
+-
+-# dh_installdeb will replace this with shell code automatically
+-# generated by other debhelper scripts.
+-
++if [ "$1" = "configure" ]; then
++    # Remove broken bare template service from default runlevel if previously added
++    rc-update -a del qubes-input-sender 2>/dev/null || true
++fi
+ #DEBHELPER#
+-
+ exit 0
+-
+-# vim: set ts=4 sw=4 sts=4 et :
+diff -ruN devuan-qports.orig/qubes-input-proxy/debian/qubes-input-sender.openrc devuan-qports/qubes-input-proxy/debian/qubes-input-sender.openrc
+--- a/qubes-input-proxy/debian/qubes-input-sender.openrc	2026-05-04 12:24:39.000000000 +0000
++++ b/qubes-input-proxy/debian/qubes-input-sender.openrc	2026-12-11 03:46:52.439581869 +0000
+@@ -3,31 +3,75 @@
+ name=$RC_SVCNAME
+ cfgfile="/etc/qubes/$RC_SVCNAME.conf"
+ 
+-# POSIX
+-# RC_SVCNAME="qubes-input-sender.mouse.event5"
+-# input="event5", type="Mouse"
+-
+-
+-input=$(printf '%s\n' "$RC_SVCNAME" | sed 's/.*\.//')
+-
++depend() {
++    need qubes-qrexec-agent
++}
+ 
+-type=$(printf '%s\n' "$RC_SVCNAME" | sed 's/^[^.]*\.//' | sed 's/\.[^.]*$//')
+-type=$(printf '%s\n' "$type" | sed 's/^./\U&/')
++# Expect RC_SVCNAME="qubes-input-sender.<type>.<eventN>"
++case "$RC_SVCNAME" in
++    qubes-input-sender.*.*)
++        input="${RC_SVCNAME##*.}"
++        raw_type="${RC_SVCNAME#qubes-input-sender.}"
++        raw_type="${raw_type%.*}"
++        ;;
++    *)
++        input=""
++        raw_type=""
++        ;;
++esac
+ 
+-command="/usr/bin/qubes-input-sender"
+-command_args="qubes.Input$type /dev/input/$input dom0"
+-command_user="root"
+ pidfile="/run/qubes/$RC_SVCNAME.pid"
+-start_stop_daemon_args=""
+-command_background="true"
+ output_log="/var/log/qubes/$RC_SVCNAME.log"
+ error_log="/var/log/qubes/$RC_SVCNAME.err"
+ 
+-start_pre() {
+-	checkpath --directory --owner $command_user:qubes --mode 0775 /run/qubes /var/run/qubes
+-	checkpath --directory --owner $command_user:root --mode 0775 /var/log/qubes
++start() {
++    if [ -z "$input" ] || [ -z "$raw_type" ]; then
++        eerror "qubes-input-sender must be invoked via qubes-input-sender.<type>.<eventN> symlink"
++        return 1
++    fi
++    checkpath --directory --owner root:qubes --mode 0775 /run/qubes /var/run/qubes
++    checkpath --directory --owner root:root --mode 0775 /var/log/qubes /run/qubes-input-proxy-env
++
++    TARGET_DOMAIN="dom0"
++    if [ -r /etc/qubes/input-proxy-target ]; then
++        . /etc/qubes/input-proxy-target
++    fi
++    QREXEC_ARG=""
++    if [ -x /usr/lib/qubes/input-proxy-arg ]; then
++        /usr/lib/qubes/input-proxy-arg "/dev/input/$input" "/run/qubes-input-proxy-env/$input" || true
++        if [ -r "/run/qubes-input-proxy-env/$input" ]; then
++            . "/run/qubes-input-proxy-env/$input"
++        fi
++    fi
++
++    case "$raw_type" in
++        keyboard-mouse) rpc_svc="qubes.InputKeyboard${QREXEC_ARG}"; fallback_svc="qubes.InputMouse${QREXEC_ARG}" ;;
++        keyboard)       rpc_svc="qubes.InputKeyboard${QREXEC_ARG}"; fallback_svc="" ;;
++        mouse)          rpc_svc="qubes.InputMouse${QREXEC_ARG}";    fallback_svc="" ;;
++        tablet)         rpc_svc="qubes.InputTablet${QREXEC_ARG}";   fallback_svc="" ;;
++        *)              eerror "Unsupported input type: $raw_type"; return 1 ;;
++    esac
++
++    ebegin "Starting $RC_SVCNAME ($rpc_svc)"
++    if [ -n "$fallback_svc" ]; then
++        start-stop-daemon --start --background --make-pidfile --pidfile "$pidfile" \
++            --stdout "$output_log" --stderr "$error_log" \
++            --exec /bin/sh -- -c "/usr/bin/qubes-input-sender '$rpc_svc' '/dev/input/$input' '$TARGET_DOMAIN' || exec /usr/bin/qubes-input-sender '$fallback_svc' '/dev/input/$input' '$TARGET_DOMAIN'"
++    else
++        start-stop-daemon --start --background --make-pidfile --pidfile "$pidfile" \
++            --stdout "$output_log" --stderr "$error_log" \
++            --exec /usr/bin/qubes-input-sender -- "$rpc_svc" "/dev/input/$input" "$TARGET_DOMAIN"
++    fi
++    eend $?
+ }
+ 
+-stop_post() {
+-	pkill -f "input-proxy-sender /dev/input/$input" || true
++stop() {
++    if [ -f "$pidfile" ]; then
++        start-stop-daemon --stop --pidfile "$pidfile" 2>/dev/null || true
++    fi
++    if [ -n "$input" ]; then
++        pkill -f "input-proxy-sender /dev/input/$input" 2>/dev/null || true
++        rm -f "/run/qubes-input-proxy-env/$input"
++    fi
++    return 0
+ }
+diff -ruN devuan-qports.orig/qubes-input-proxy/debian/qubes-input-trigger.sudoers devuan-qports/qubes-input-proxy/debian/qubes-input-trigger.sudoers
+--- a/qubes-input-proxy/debian/qubes-input-trigger.sudoers	1970-01-01 00:00:00.000000000 +0000
++++ b/qubes-input-proxy/debian/qubes-input-trigger.sudoers	2026-12-11 03:46:52.439620462 +0000
+@@ -0,0 +1,2 @@
++# Allow user XDG autostart to retry input-proxy startup after GUI session is established.
++%qubes ALL=(root) NOPASSWD: /usr/bin/qubes-input-trigger --all --wait-for-gui
+diff -ruN devuan-qports.orig/qubes-input-proxy/debian/rules devuan-qports/qubes-input-proxy/debian/rules
+--- a/qubes-input-proxy/debian/rules	2026-04-15 06:05:10.000000000 +0000
++++ b/qubes-input-proxy/debian/rules	2026-12-11 03:46:52.439703359 +0000
+@@ -32,6 +32,7 @@
+ 	rm -rf debian/tmp/usr/lib/systemd
+ 	rm -rf debian/tmp/lib/systemd
+ 	rm -rf debian/tmp/etc/sudoers.d
++	install -Dm440 debian/qubes-input-trigger.sudoers debian/tmp/etc/sudoers.d/qubes-input-trigger
+ 	install -Dm755 debian/qubes-input-sender.openrc debian/tmp/etc/init.d/qubes-input-sender
+ override_dh_missing:
+ 	dh_missing --fail-missing
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/patches/devuan-openrc-and-security-fixes.patch devuan-qports/qubes-vm-core/debian/patches/devuan-openrc-and-security-fixes.patch
+--- a/qubes-vm-core/debian/patches/devuan-openrc-and-security-fixes.patch	1970-01-01 00:00:00.000000000 +0000
++++ b/qubes-vm-core/debian/patches/devuan-openrc-and-security-fixes.patch	2026-12-11 03:46:52.379380107 +0000
+@@ -0,0 +1,271 @@
++diff -ruN ca.orig/network/qubes-iptables ca.mod/network/qubes-iptables
++--- a/network/qubes-iptables	2026-06-27 19:22:01.000000000 +0000
+++++ b/network/qubes-iptables	2026-12-11 03:46:52.355114359 +0000
++@@ -21,8 +21,8 @@
++ IPTABLES=nft
++ IPTABLES_DATA_DIR=/etc/qubes
++ 
++-if [ ! -x "/sbin/$IPTABLES" ]; then
++-    echo $"${IPTABLES}: /sbin/$IPTABLES does not exist."
+++if ! command -v "$IPTABLES" >/dev/null 2>&1; then
+++    echo "${IPTABLES}: command does not exist."
++     exit 5
++ fi
++ 
++@@ -35,7 +35,7 @@
++         ipv6_enabled=true
++     fi
++     # if IPv6 is disabled, load alternative rules file
++-    if [ "$ipt" = "ip6tables" ] && [ -z "$ipv6_enabled" ]; then
+++    if [ "$ipt" = "ipv6" ] && [ -z "$ipv6_enabled" ]; then
++         IPTABLES_DATA=$IPTABLES_DATA_DIR/qubes-${ipt}-disabled.nft
++     fi
++     # Do not start if there is no config file.
++diff -ruN ca.orig/network/qubes-ipv4.nft ca.mod/network/qubes-ipv4.nft
++--- a/network/qubes-ipv4.nft	2026-06-27 19:22:01.000000000 +0000
+++++ b/network/qubes-ipv4.nft	2026-12-11 03:46:52.355160021 +0000
++@@ -25,6 +25,7 @@
++       ct state invalid counter drop
++       ct state related,established accept
++       oifgroup 2 counter drop
+++      iifgroup 1 counter drop
++    }
++ 
++    # These chains are reserved for end-users.  Qubes OS itself will
++diff -ruN ca.orig/network/qubes-ipv6.nft ca.mod/network/qubes-ipv6.nft
++--- a/network/qubes-ipv6.nft	2026-06-27 19:22:01.000000000 +0000
+++++ b/network/qubes-ipv6.nft	2026-12-11 03:46:52.355202692 +0000
++@@ -31,6 +31,7 @@
++       ct state invalid counter drop
++       ct state related,established accept
++       oifgroup 2 counter drop
+++      iifgroup 1 counter drop
++    }
++ 
++    # These chains are reserved for end-users.  Qubes OS itself will
++diff -ruN ca.orig/qubes-rpc/post-install.d/10-qubes-core-agent-features.sh ca.mod/qubes-rpc/post-install.d/10-qubes-core-agent-features.sh
++--- a/qubes-rpc/post-install.d/10-qubes-core-agent-features.sh	2026-06-27 19:22:01.000000000 +0000
+++++ b/qubes-rpc/post-install.d/10-qubes-core-agent-features.sh	2026-12-11 03:46:52.359324746 +0000
++@@ -91,7 +91,8 @@
++     qvm-features-request gui=1
++ fi
++ 
++-if systemctl -q is-enabled qubes-firewall.service 2>/dev/null; then
+++if systemctl -q is-enabled qubes-firewall.service 2>/dev/null || \
+++   { [ -x /etc/init.d/qubes-firewall ] && rc-update show default 2>/dev/null | grep -qw qubes-firewall; }; then
++     qvm-features-request qubes-firewall=1
++ else
++     qvm-features-request qubes-firewall=0
++@@ -113,7 +114,9 @@
++     qsrv=$1
++     shift
++     for unit in "$@"; do
++-        if systemctl -q is-enabled "$unit" 2>/dev/null; then
+++        openrc_unit="${unit%.service}"
+++        openrc_unit="${openrc_unit%.socket}"
+++        if systemctl -q is-enabled "$unit" 2>/dev/null || [ -x "/etc/init.d/$openrc_unit" ]; then
++             qvm-features-request supported-service."$qsrv"=1
++         fi
++     done
++diff -ruN ca.orig/qubes-rpc/prepare-suspend ca.mod/qubes-rpc/prepare-suspend
++--- a/qubes-rpc/prepare-suspend	2026-06-27 19:22:01.000000000 +0000
+++++ b/qubes-rpc/prepare-suspend	2026-12-11 03:46:52.359528001 +0000
++@@ -109,6 +109,6 @@
++             --dest=org.freedesktop.NetworkManager \
++             /org/freedesktop/NetworkManager       \
++             org.freedesktop.NetworkManager.Sleep boolean:false ||  \
++-            { under_systemd && systemctl start NetworkManager.service; } || service qubes-core-netvm start
+++            { under_systemd && systemctl start NetworkManager.service; } || rc-service --ifexists NetworkManager start 2>/dev/null || true
++     fi
++ fi
++diff -ruN ca.orig/qubes-rpc/qopen-in-vm.c ca.mod/qubes-rpc/qopen-in-vm.c
++--- a/qubes-rpc/qopen-in-vm.c	2026-06-27 19:22:01.000000000 +0000
+++++ b/qubes-rpc/qopen-in-vm.c	2026-12-11 03:46:52.354893021 +0000
++@@ -20,7 +20,7 @@
++     size_t sendbuf_size = DVM_FILENAME_SIZE;
++     int fd = open(fname, O_RDONLY);
++     if (fd < 0)
++-        gui_fatal("open %s", fname);
+++        gui_fatal("open");
++ 
++     _Static_assert(DVM_FILENAME_SIZE > sizeof(DVM_VIEW_ONLY_PREFIX),
++             "DVM_FILENAME_SIZE > sizeof(DVM_VIEW_ONLY_PREFIX)");
++@@ -58,10 +58,9 @@
++     return st.st_size > 0;
++ }
++ 
++-void recv_file_nowrite(const char *fname)
+++void recv_file_nowrite(void)
++ {
++     char *tempfile;
++-    char *errmsg;
++     int tmpfd = -1;
++ 
++     if (asprintf(&tempfile, "/tmp/file_edited_in_dvm.XXXXXX") != -1)
++@@ -72,11 +71,10 @@
++         unlink(tempfile);
++         return;
++     }
++-    if (asprintf(&errmsg,
++-         "The file %s has been edited in a disposable qube and the modified content has been received, "
++-         "but this file is in read-only directory and thus cannot be modified safely. The edited file has been "
++-         "saved to %s", fname, tempfile) != -1)
++-        gui_nonfatal(errmsg);
+++    gui_nonfatal(
+++        "The file has been edited in a disposable qube and the modified content has been received, "
+++        "but this file is in read-only directory and thus cannot be modified safely. The edited file has been "
+++        "saved to %s", tempfile);
++ }
++ 
++ void actually_recv_file(const char *fname, const char *tempfile, int tmpfd)
++@@ -93,11 +91,11 @@
++ {
++     int tmpfd = -1;
++     char *tempfile;
++-    if (asprintf(&tempfile, "%s.XXXXXX", fname) != -1) {
+++    if (asprintf(&tempfile, "%.248s.XXXXXX", fname) != -1) {
++         tmpfd = mkstemp(tempfile);
++     }
++     if (tmpfd < 0)
++-        recv_file_nowrite(fname);
+++        recv_file_nowrite();
++     else
++         actually_recv_file(fname, tempfile, tmpfd);
++ }
++diff -ruN ca.orig/qubes-rpc/qubes.InstallUpdatesGUI ca.mod/qubes-rpc/qubes.InstallUpdatesGUI
++--- a/qubes-rpc/qubes.InstallUpdatesGUI	2026-06-27 19:22:01.000000000 +0000
+++++ b/qubes-rpc/qubes.InstallUpdatesGUI	2026-12-11 03:46:52.359479911 +0000
++@@ -17,11 +17,15 @@
++ else
++     update_cmd='echo Unsupported distribution, install updates manually; bash -i'
++ fi
++-xterm -title update -e su -s /bin/sh -l -c "$update_cmd; echo Done.; test -f /var/run/qubes/this-is-templatevm && { echo Press Enter to shutdown the template, or Ctrl-C to just close this window; read x && poweroff; } ;"
+++TERM_CMD="xterm -title update -e"
+++if ! command -v xterm >/dev/null 2>&1 && command -v alacritty >/dev/null 2>&1; then
+++    TERM_CMD="alacritty --title update -e"
+++fi
+++$TERM_CMD su -s /bin/sh -l -c "$update_cmd; echo Done.; test -f /var/run/qubes/this-is-templatevm && { echo Press Enter to shutdown the template, or Ctrl-C to just close this window; read x && poweroff; } ;"
++ 
++ # Notify dom0 about installed updates
++-if [ -e /etc/arch-release ]; then
+++if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
++     su -s /bin/sh -c 'systemctl start qubes-update-check'
++-else
++-    su -s /bin/sh -c 'service qubes-update-check start'
+++elif [ -x /usr/lib/qubes/upgrades-status-notify ]; then
+++    /usr/lib/qubes/upgrades-status-notify || true
++ fi
++diff -ruN ca.orig/qubes-rpc/qubes.WaitForNetworkUplink ca.mod/qubes-rpc/qubes.WaitForNetworkUplink
++--- a/qubes-rpc/qubes.WaitForNetworkUplink	2026-06-27 19:22:01.000000000 +0000
+++++ b/qubes-rpc/qubes.WaitForNetworkUplink	2026-12-11 03:46:52.359402839 +0000
++@@ -11,9 +11,17 @@
++ 
++ i=0
++ while test $i -le 10; do
++-  if systemctl is-active --quiet "qubes-network-uplink@$iface.service"; then
++-    ip link show "$iface" | grep "state UP" || exit 4
++-    exit 0
+++  if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+++    if systemctl is-active --quiet "qubes-network-uplink@$iface.service"; then
+++      ip link show "$iface" | grep "state UP" || exit 4
+++      exit 0
+++    fi
+++  elif command -v rc-service >/dev/null 2>&1; then
+++    if rc-service --quiet qubes-network-uplink status 2>/dev/null || \
+++       ip -4 addr show dev "$iface" 2>/dev/null | grep -q "inet "; then
+++      ip link show "$iface" | grep -q "UP" || exit 4
+++      exit 0
+++    fi
++   fi
++   sleep 0.3
++   i=$((i+1))
++diff -ruN ca.orig/qubes-rpc/qubes.WaitForRunningSystem ca.mod/qubes-rpc/qubes.WaitForRunningSystem
++--- a/qubes-rpc/qubes.WaitForRunningSystem	2026-06-27 19:22:01.000000000 +0000
+++++ b/qubes-rpc/qubes.WaitForRunningSystem	2026-12-11 03:46:52.359372730 +0000
++@@ -1,8 +1,12 @@
++ #!/bin/sh
++ set -eu
++ rc=0
++-systemctl --wait is-system-running >&2 || rc=$?
++-if test "$rc" -gt 0; then
++-  LC_ALL=C TERM=dumb systemctl --failed --legend=no >&2
+++if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+++  systemctl --wait is-system-running >&2 || rc=$?
+++  if test "$rc" -gt 0; then
+++    LC_ALL=C TERM=dumb systemctl --failed --legend=no >&2
+++  fi
+++elif command -v rc-status >/dev/null 2>&1; then
+++  rc-status --crashed >&2 || true
++ fi
++ exit "$rc"
++diff -ruN ca.orig/qubes-rpc/qubes.WaitForSession ca.mod/qubes-rpc/qubes.WaitForSession
++--- a/qubes-rpc/qubes.WaitForSession	2026-06-27 19:22:01.000000000 +0000
+++++ b/qubes-rpc/qubes.WaitForSession	2026-12-11 03:46:52.359431643 +0000
++@@ -8,6 +8,8 @@
++     done
++ fi
++ 
++-systemctl --user --wait --quiet is-system-running
+++if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+++    systemctl --user --wait --quiet is-system-running
+++fi
++ 
++ exit 0
++diff -ruN ca.orig/qubesagent/firewall.py ca.mod/qubesagent/firewall.py
++--- a/qubesagent/firewall.py	2026-06-27 19:22:01.000000000 +0000
+++++ b/qubesagent/firewall.py	2026-12-11 03:46:52.355046146 +0000
++@@ -247,9 +247,12 @@
++ 
++             if rule.get('dstports'):
++                 if '-' in rule['dstports']:
++-                    rule_port_range = rule['dstports'].split('-')
++-                    if not (rule_port_range[0] <= con_dport and \
++-                            con_dport <= rule_port_range[1]):
+++                    low, high = (int(p) for p in rule['dstports'].split('-', 1))
+++                    try:
+++                        port_num = int(con_dport)
+++                    except ValueError:
+++                        continue
+++                    if not (low <= port_num <= high):
++                         continue
++                 else:
++                     if con_dport != rule['dstports']:
++@@ -546,7 +549,7 @@
++                 elif family == 6:
++                     proto = 'icmpv6' if rule['proto'] == 'icmp' \
++                         else rule['proto']
++-                    nft_rule += ' ip6 nexthdr {}'.format(proto)
+++                    nft_rule += ' meta l4proto {}'.format(proto)
++ 
++             if 'dst4' in rule:
++                 nft_rule += ' ip daddr {}'.format(rule['dst4'])
++diff -ruN ca.orig/vm-systemd/qubes-early-vm-config.sh ca.mod/vm-systemd/qubes-early-vm-config.sh
++--- a/vm-systemd/qubes-early-vm-config.sh	2026-06-27 19:22:01.000000000 +0000
+++++ b/vm-systemd/qubes-early-vm-config.sh	2026-12-11 03:46:52.359229687 +0000
++@@ -4,17 +4,19 @@
++ # It happens after local-fs.target is reached
++ # but before sysinit.target is reached.
++ 
++-for rc in /rw/config/rc.local-early.d/*.rc /rw/config/rc.local-early; do
++-    [ -f "$rc" ] || continue
++-    [ -x "$rc" ] || continue
++-    "$rc"
++-done
++-unset rc
++-
++ # Source Qubes library.
++ # shellcheck source=init/functions
++ . /usr/lib/qubes/init/functions
++ 
+++if ! is_custom_persist_enabled; then
+++    for rc in /rw/config/rc.local-early.d/*.rc /rw/config/rc.local-early; do
+++        [ -f "$rc" ] || continue
+++        [ -x "$rc" ] || continue
+++        "$rc"
+++    done
+++    unset rc
+++fi
+++
++ # Set the hostname
++ if ! is_protected_file /etc/hostname ; then
++     name=$(qubesdb-read /name)
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/patches/qubes-setup-dnat-to-ns-use-openrc.patch devuan-qports/qubes-vm-core/debian/patches/qubes-setup-dnat-to-ns-use-openrc.patch
+--- a/qubes-vm-core/debian/patches/qubes-setup-dnat-to-ns-use-openrc.patch	2026-05-09 04:44:41.000000000 +0000
++++ b/qubes-vm-core/debian/patches/qubes-setup-dnat-to-ns-use-openrc.patch	2026-12-11 03:46:52.325863564 +0000
+@@ -1,8 +1,7 @@
+-Index: qubes-core-agent-linux-4.3.40/network/qubes-setup-dnat-to-ns
+-===================================================================
+---- qubes-core-agent-linux-4.3.40.orig/network/qubes-setup-dnat-to-ns
+-+++ qubes-core-agent-linux-4.3.40/network/qubes-setup-dnat-to-ns
+-@@ -142,10 +142,9 @@ def install_firewall_rules(dns):
++diff -ruN t_a/network/qubes-setup-dnat-to-ns t_b/network/qubes-setup-dnat-to-ns
++--- a/network/qubes-setup-dnat-to-ns	2026-12-11 03:46:52.320554653 +0000
+++++ b/network/qubes-setup-dnat-to-ns	2026-12-11 03:46:52.320576798 +0000
++@@ -142,10 +142,10 @@
+          sys.exit(100)
+  
+      if os.path.exists('/run/qubes-service/qubes-firewall'):
+@@ -11,8 +10,9 @@
+ -                         "try-reload-or-restart",
+ -                         "qubes-firewall.service"
+ +        subprocess.call(["rc-service",
+-+                         "qubes-firewall"
+-+                         "restart"
+++                         "--ifstarted",
+++                         "qubes-firewall",
+++                         "restart",
+          ])
+  
+      os.execvp("nft", ("nft", "--", "\n".join(preamble + rules)))
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/patches/series devuan-qports/qubes-vm-core/debian/patches/series
+--- a/qubes-vm-core/debian/patches/series	2026-05-16 02:18:19.000000000 +0000
++++ b/qubes-vm-core/debian/patches/series	2026-12-11 03:46:52.379449532 +0000
+@@ -2,3 +2,4 @@
+ qvm-features-request.patch
+ qubes-setup-dnat-to-ns-use-openrc.patch
+ setupip-do-not-use-systemctl.patch
++devuan-openrc-and-security-fixes.patch
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/patches/setupip-do-not-use-systemctl.patch devuan-qports/qubes-vm-core/debian/patches/setupip-do-not-use-systemctl.patch
+--- a/qubes-vm-core/debian/patches/setupip-do-not-use-systemctl.patch	2026-01-12 02:20:31.000000000 +0000
++++ b/qubes-vm-core/debian/patches/setupip-do-not-use-systemctl.patch	2026-12-11 03:46:52.334959001 +0000
+@@ -1,8 +1,7 @@
+-Index: qubes-core-agent-linux-4.3.40/network/setup-ip
+-===================================================================
+---- qubes-core-agent-linux-4.3.40.orig/network/setup-ip
+-+++ qubes-core-agent-linux-4.3.40/network/setup-ip
+-@@ -240,15 +240,7 @@ if [ "$ACTION" == "add" ]; then
++diff -ruN t_a/network/setup-ip t_b/network/setup-ip
++--- a/network/setup-ip	2026-12-11 03:46:52.326521598 +0000
+++++ b/network/setup-ip	2026-12-11 03:46:52.327911163 +0000
++@@ -240,15 +240,11 @@
+  
+          primary_dns=$(/usr/bin/qubesdb-read /qubes-primary-dns 2>/dev/null) || primary_dns=
+          secondary_dns=$(/usr/bin/qubesdb-read /qubes-secondary-dns 2>/dev/null) || secondary_dns=
+@@ -15,7 +14,58 @@
+ -            "--prefix=/net/ipv4/neigh/$INTERFACE" \
+ -            "--prefix=/net/ipv6/conf/$INTERFACE" \
+ -            "--prefix=/net/ipv6/neigh/$INTERFACE"
+-+
+++        for target_if in all default "$INTERFACE"; do
+++            if [ -w "/proc/sys/net/ipv6/conf/$target_if/drop_unsolicited_na" ]; then
+++                echo 1 > "/proc/sys/net/ipv6/conf/$target_if/drop_unsolicited_na" || :
+++            fi
+++        done
+  
+          if [ -n "$ip4" ]; then
+              # If NetworkManager is enabled, let it configure the network
++diff -ruN t_a/network/vif-route-qubes t_b/network/vif-route-qubes
++--- a/network/vif-route-qubes	2026-12-11 03:46:52.331026729 +0000
+++++ b/network/vif-route-qubes	2026-12-11 03:46:52.331066082 +0000
++@@ -182,17 +182,32 @@
++ # Harden against various attacks if requested
++ if [[ "$command" = 'online' ]] &&
++     qubesdb_read_bool /qubes-service/harden-network-interfaces 1; then
++-    /usr/lib/systemd/systemd-sysctl \
++-        "--prefix=/net/ipv4/conf/all" \
++-        "--prefix=/net/ipv4/neigh/all" \
++-        "--prefix=/net/ipv6/conf/all" \
++-        "--prefix=/net/ipv6/neigh/all" \
++-        "--prefix=/net/ipv4/conf/$vif" \
++-        "--prefix=/net/ipv4/neigh/$vif" \
++-        "--prefix=/net/ipv6/conf/$vif" \
++-        "--prefix=/net/ipv6/neigh/$vif" \
++-        -- \
++-        /etc/sysctl.d/81-qubes.conf.optional
+++    if [ -x /usr/lib/systemd/systemd-sysctl ]; then
+++        /usr/lib/systemd/systemd-sysctl \
+++            "--prefix=/net/ipv4/conf/all" \
+++            "--prefix=/net/ipv4/neigh/all" \
+++            "--prefix=/net/ipv6/conf/all" \
+++            "--prefix=/net/ipv6/neigh/all" \
+++            "--prefix=/net/ipv4/conf/$vif" \
+++            "--prefix=/net/ipv4/neigh/$vif" \
+++            "--prefix=/net/ipv6/conf/$vif" \
+++            "--prefix=/net/ipv6/neigh/$vif" \
+++            -- \
+++            /etc/sysctl.d/81-qubes.conf.optional
+++    elif [ -r /etc/sysctl.d/81-qubes.conf.optional ]; then
+++        while IFS='=' read -r raw_k raw_v; do
+++            k=$(printf '%s' "$raw_k" | tr -d ' \t')
+++            v=$(printf '%s' "$raw_v" | tr -d ' \t')
+++            { [ -z "$k" ] || [ "${k#\#}" != "$k" ]; } && continue
+++            case "$k" in
+++                *."*"*)
+++                    for target_if in all "$vif"; do
+++                        sysctl -w "${k/\*/$target_if}=$v" >/dev/null 2>&1 || :
+++                    done ;;
+++                *) sysctl -w "$k=$v" >/dev/null 2>&1 || : ;;
+++            esac
+++        done < /etc/sysctl.d/81-qubes.conf.optional
+++    fi
++ fi
++ 
++ # add anti-spoofing rules before enabling the interface
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/qubes-antispoof.openrc devuan-qports/qubes-vm-core/debian/qubes-antispoof.openrc
+--- a/qubes-vm-core/debian/qubes-antispoof.openrc	2026-05-04 00:12:57.000000000 +0000
++++ b/qubes-vm-core/debian/qubes-antispoof.openrc	2026-12-11 03:46:52.379577670 +0000
+@@ -3,9 +3,8 @@
+ description="Qubes anti-spoofing firewall rules"
+ 
+ depend() {
+-	need qubes-db
+-    #~ before networking
+-    #~ keyword -jail -lxc -openvz -prefix -uml -vserver
++    need qubes-db qubes-sysinit
++    before qubes-iptables qubes-network-uplink qubes-firewall qubes-network xendriverdomain networking
+ }
+ 
+ start() {
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/qubes-core-agent-networking.postinst devuan-qports/qubes-vm-core/debian/qubes-core-agent-networking.postinst
+--- a/qubes-vm-core/debian/qubes-core-agent-networking.postinst	2026-06-15 12:35:17.000000000 +0000
++++ b/qubes-vm-core/debian/qubes-core-agent-networking.postinst	2026-12-11 03:46:52.439259343 +0000
+@@ -21,6 +21,8 @@
+ 
+ case "${1}" in
+     configure)
++		rc-service tinyproxy stop 2>/dev/null || true
++		rc-update -a del tinyproxy 2>/dev/null || true
+ 		rc-update add qubes-antispoof 		default 2>/dev/null || true
+ 		rc-update add qubes-iptables 		default 2>/dev/null || true
+ 		rc-update add qubes-firewall 		default 2>/dev/null || true
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/qubes-core-agent.postinst devuan-qports/qubes-vm-core/debian/qubes-core-agent.postinst
+--- a/qubes-vm-core/debian/qubes-core-agent.postinst	2026-05-26 11:56:55.000000000 +0000
++++ b/qubes-vm-core/debian/qubes-core-agent.postinst	2026-12-11 03:46:52.439179461 +0000
+@@ -79,6 +79,7 @@
+ 			rc-update -a del cups-browsed 2>/dev/null || true
+ 			rc-update -a del exim4 2>/dev/null || true
+ 			rc-update -a del saned 2>/dev/null || true
++			rc-update -a del tinyproxy 2>/dev/null || true
+ 
+ 			rc-update add haveged	default 2>/dev/null || true
+ 
+@@ -104,7 +105,6 @@
+ 			rc-update add qubes-updates-proxy 	default 2>/dev/null || true
+ 			rc-update add qubes-setup-minimal-vm 		default 2>/dev/null || true
+ 
+-			rc-update add qubes-input-sender 	default 2>/dev/null || true
+ 
+ 			rc-update -a del networking 2>/dev/null || true
+ 			rc-update add networking default 2>/dev/null || true
+@@ -122,6 +122,7 @@
+ 			rc-update -a del cups-browsed 2>/dev/null || true
+ 			rc-update -a del exim4 2>/dev/null || true
+ 			rc-update -a del saned 2>/dev/null || true
++			rc-update -a del tinyproxy 2>/dev/null || true
+ 
+ 			rc-update add haveged	default 2>/dev/null || true
+ 
+@@ -147,7 +148,6 @@
+ 			rc-update add qubes-updates-proxy 	default 2>/dev/null || true
+ 			rc-update add qubes-setup-minimal-vm 		default 2>/dev/null || true
+ 
+-			rc-update add qubes-input-sender 	default 2>/dev/null || true
+ 
+ 			rc-update -a del networking 2>/dev/null || true
+ 			rc-update add networking default 2>/dev/null || true
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/qubes-core-early.openrc devuan-qports/qubes-vm-core/debian/qubes-core-early.openrc
+--- a/qubes-vm-core/debian/qubes-core-early.openrc	2026-05-04 12:23:22.000000000 +0000
++++ b/qubes-vm-core/debian/qubes-core-early.openrc	2026-12-11 03:46:52.379862886 +0000
+@@ -4,35 +4,37 @@
+ error_log=/var/log/qubes/$RC_SVCNAME.log
+ 
+ depend() {
+-	need qubes-sysinit
+-        need qubes-db
++    need qubes-sysinit qubes-db
++    before qubes-core qubes-gui-agent
+ }
+ 
+ start_pre() {
+-	checkpath --directory --owner $command_user:root --mode 0775 /var/lib/qubes
++    checkpath --directory --owner root:root --mode 0775 /var/lib/qubes /var/log/qubes
++    checkpath --directory --owner root:root --mode 0700 /run/xen
+ }
+ 
++start() {
++    if [ -w /sys/kernel/mm/transparent_hugepage/enabled ]; then
++        echo "madvise" > /sys/kernel/mm/transparent_hugepage/enabled || true
++    fi
+ 
+-start()
+-{
+-	echo "Enabling transparent hugepages" | tee -a "$error_log"
+-	echo "madvise" > /sys/kernel/mm/transparent_hugepage/enabled
+-
+-	echo "Setting up early config" | tee -a "$error_log"
+-	/usr/lib/qubes/init/qubes-early-vm-config.sh 2>&1 | tee -a "$error_log"
++    echo "Adjusting root filesystem size:" | tee -a "$error_log"
++    /usr/lib/qubes/init/resize-rootfs-if-needed.sh 2>&1 | tee -a "$error_log"
+ 
+-	echo "Adjusting root filesystem size:" | tee -a "$error_log"
+-	/usr/lib/qubes/init/resize-rootfs-if-needed.sh 2>&1 | tee -a "$error_log"
++    echo "Setting up Qubes persistent file systems:" | tee -a "$error_log"
++    /usr/lib/qubes/init/mount-dirs.sh 2>&1 | tee -a "$error_log"
+ 
+-	echo "Setting up Qubes persistent file systems:" 2>&1 | tee -a "$error_log"
+-	/usr/lib/qubes/init/mount-dirs.sh 2>&1 | tee -a "$error_log"
++    echo "Mounting Qubes bind-dirs:" | tee -a "$error_log"
++    /usr/lib/qubes/init/bind-dirs.sh 2>&1 | tee -a "$error_log"
+ 
+-	echo "Executing Qubes random seed scripts:" | tee -a "$error_log"
+-	/usr/lib/qubes/init/qubes-random-seed.sh 2>&1 | tee -a "$error_log"
++    echo "Setting up early config:" | tee -a "$error_log"
++    /usr/lib/qubes/init/qubes-early-vm-config.sh 2>&1 | tee -a "$error_log"
+ 
++    echo "Executing Qubes random seed scripts:" | tee -a "$error_log"
++    /usr/lib/qubes/init/qubes-random-seed.sh 2>&1 | tee -a "$error_log"
+ }
+ 
+-stop()
+-{
+-	return 0
++stop() {
++    /usr/lib/qubes/init/bind-dirs.sh umount >/dev/null 2>&1 || true
++    return 0
+ }
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/qubes-core.openrc devuan-qports/qubes-vm-core/debian/qubes-core.openrc
+--- a/qubes-vm-core/debian/qubes-core.openrc	2026-05-03 10:53:09.000000000 +0000
++++ b/qubes-vm-core/debian/qubes-core.openrc	2026-12-11 03:46:52.439018919 +0000
+@@ -4,27 +4,27 @@
+ error_log=/var/log/qubes/$RC_SVCNAME.log
+ 
+ depend() {
+-        need qubes-db
+-	need qubes-meminfo-writer
+-	need qubes-core-early
++    need qubes-db qubes-meminfo-writer qubes-core-early qubes-qrexec-agent
+ }
+ 
+-start()
+-{
+-	echo "Finagling printer icon:" | tee -a "$error_log"
+-	/usr/lib/qubes/init/control-printer-icon.sh 2>&1 | tee -a "$error_log"
+-
+-	echo "Executing Qubes misc post scripts:" | tee -a "$error_log"
+-	/usr/lib/qubes/init/misc-post.sh 2>&1 | tee -a "$error_log"
+-
+-	#~ echo "Setting up IP:" | tee -a "$error_log"
+-	#~ /usr/lib/qubes/setup-ip add eth0 2>&1 | tee -a "$error_log"
+-
+-	echo "Syncing clock" | tee -a "$error_log"
+-	/usr/bin/qvm-sync-clock | tee -a "$error_log"
++start() {
++    echo "Finagling printer icon:" | tee -a "$error_log"
++    /usr/lib/qubes/init/control-printer-icon.sh 2>&1 | tee -a "$error_log"
++
++    # Re-trigger udev usb/block/xen/input subsystems once qubes-db and qrexec-agent are active
++    if command -v udevadm >/dev/null 2>&1; then
++        udevadm trigger --action=add --subsystem-match=usb --subsystem-match=block --subsystem-match=input --subsystem-match=xen 2>/dev/null || true
++    fi
++
++    echo "Executing Qubes misc post scripts:" | tee -a "$error_log"
++    /usr/lib/qubes/init/misc-post.sh 2>&1 | tee -a "$error_log"
++
++    if [ ! -f /var/run/qubes-service/clocksync ]; then
++        echo "Syncing clock:" | tee -a "$error_log"
++        /usr/bin/qvm-sync-clock 2>&1 | tee -a "$error_log" || true
++    fi
+ }
+ 
+-stop()
+-{
+-	/usr/lib/qubes/init/misc-post-stop.sh
++stop() {
++    /usr/lib/qubes/init/misc-post-stop.sh
+ }
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/qubes-firewall.openrc devuan-qports/qubes-vm-core/debian/qubes-firewall.openrc
+--- a/qubes-vm-core/debian/qubes-firewall.openrc	2026-05-04 12:21:46.000000000 +0000
++++ b/qubes-vm-core/debian/qubes-firewall.openrc	2026-12-11 03:46:52.379724483 +0000
+@@ -1,7 +1,4 @@
+ #!/sbin/openrc-run
+-#
+-# qubes-firewall - Qubes firewall updater
+-#
+ 
+ name=$RC_SVCNAME
+ description="Qubes firewall updater"
+@@ -14,36 +11,66 @@
+ output_log="/var/log/qubes/$RC_SVCNAME.log"
+ error_log="/var/log/qubes/$RC_SVCNAME.err"
+ 
+-#
+ depend() {
+-	need qubes-iptables
++    need qubes-sysinit qubes-iptables
++    after qubes-network-uplink
+     before qubes-network
+ }
+ 
+-#
+ start_pre() {
+-    #
+     if [ ! -e /var/run/qubes-service/qubes-firewall ]; then
+-        eerror "Qubes firewall service marker not found"
+-        return 1
++        return 0
+     fi
+-
+-    #
+     if ! [ -f /usr/lib/qubes/init/functions ]; then
+         eerror "Cannot load /usr/lib/qubes/init/functions"
+         return 1
+     fi
+-
+     . /usr/lib/qubes/init/functions
+-
+-    #
+-    local iface=$(get_qubes_managed_iface)
++    local iface
++    iface=$(get_qubes_managed_iface)
+     if [ -n "$iface" ]; then
+         einfo "Configuring network interface: $iface"
+-        /usr/sbin/ethtool -K "$iface" sg off || ewarn "Failed to configure ethtool"
++        /usr/sbin/ethtool -K "$iface" sg off 2>/dev/null || ewarn "Failed to configure ethtool"
+     fi
++    checkpath --directory --owner root:qubes --mode 0775 /run/qubes /var/run/qubes
++    checkpath --directory --owner root:root --mode 0775 /var/log/qubes
++}
+ 
+-    #
+-		checkpath --directory --owner $command_user:qubes --mode 0775 /run/qubes /var/run/qubes
+-		checkpath --directory --owner $command_user:root --mode 0775 /var/log/qubes
++start() {
++    if [ ! -e /var/run/qubes-service/qubes-firewall ]; then
++        einfo "Qubes firewall service not enabled on this qube; skipping"
++        return 0
++    fi
++    ebegin "Starting $description"
++    start-stop-daemon --start --background --make-pidfile --pidfile "$pidfile" \
++        --stdout "$output_log" --stderr "$error_log" \
++        --exec "$command" -- $command_args
++    local rc=$?
++    if [ $rc -ne 0 ]; then
++        eend $rc
++        return $rc
++    fi
++    # Wait synchronously for NftablesWorker.init() to create table ip qubes-firewall
++    # so qubes-network NEVER enables ip_forward before the fail-closed drop table exists.
++    local i=0
++    while [ $i -lt 50 ]; do
++        if /usr/sbin/nft list table ip qubes-firewall >/dev/null 2>&1; then
++            eend 0
++            return 0
++        fi
++        sleep 0.1
++        i=$((i + 1))
++    done
++    eerror "Timed out waiting for table ip qubes-firewall; failing closed"
++    eend 1
++    return 1
++}
++
++stop() {
++    if [ ! -f "$pidfile" ]; then
++        return 0
++    fi
++    ebegin "Stopping $description"
++    start-stop-daemon --stop --pidfile "$pidfile"
++    eend $?
+ }
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/qubes-iptables.openrc devuan-qports/qubes-vm-core/debian/qubes-iptables.openrc
+--- a/qubes-vm-core/debian/qubes-iptables.openrc	2026-05-04 06:47:21.000000000 +0000
++++ b/qubes-vm-core/debian/qubes-iptables.openrc	2026-12-11 03:46:52.379614526 +0000
+@@ -4,7 +4,7 @@
+ 
+ depend() {
+     need qubes-antispoof
+-    #~ before networking
++    before qubes-network-uplink qubes-firewall qubes-network qubes-updates-proxy xendriverdomain networking
+ }
+ 
+ start() {
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/qubes-network-uplink.openrc devuan-qports/qubes-vm-core/debian/qubes-network-uplink.openrc
+--- a/qubes-vm-core/debian/qubes-network-uplink.openrc	2026-05-04 13:37:46.000000000 +0000
++++ b/qubes-vm-core/debian/qubes-network-uplink.openrc	2026-12-11 03:46:52.379685965 +0000
+@@ -5,53 +5,44 @@
+ error_log=/var/log/qubes/$RC_SVCNAME.log
+ 
+ depend() {
+-	need qubes-db
+-    #~ before networking
+-    #~ keyword -jail -lxc -openvz -prefix -uml -vserver
++    need qubes-db qubes-sysinit qubes-iptables
++    before qubes-firewall qubes-network
+ }
+ 
+ start_pre() {
+-    local interfaces
+-
+-    #
+     if ! [ -f /usr/lib/qubes/init/functions ]; then
+         eerror "Cannot load /usr/lib/qubes/init/functions"
+         return 1
+     fi
+-
+     . /usr/lib/qubes/init/functions
+-
+-    #
++    local interfaces
+     interfaces="$(get_qubes_managed_iface 2>/dev/null)"
+-
+     if [ -z "$interfaces" ]; then
+-        eerror "No Qubes managed interfaces found"
+-        return 1
++        einfo "No Qubes managed uplink interface; skipping"
++        return 0
+     fi
+ }
+ 
+-
+ start() {
+-    local interfaces
+-
+     . /usr/lib/qubes/init/functions
+-
++    local interfaces
+     interfaces="$(get_qubes_managed_iface 2>/dev/null)"
+-
+-	ebegin "Setting up Qubes network uplink for $interfaces"
+-	/usr/lib/qubes/setup-ip add "$interfaces" 2>/dev/null
+-	eend $?
++    if [ -z "$interfaces" ]; then
++        return 0
++    fi
++    ebegin "Setting up Qubes network uplink for $interfaces"
++    /usr/lib/qubes/setup-ip add "$interfaces" 2>/dev/null
++    eend $?
+ }
+ 
+ stop() {
+-    local interfaces
+-
+     . /usr/lib/qubes/init/functions
+-
++    local interfaces
+     interfaces="$(get_qubes_managed_iface 2>/dev/null)"
+-
+-	ebegin "Setting up Qubes network uplink for $interfaces"
+-	/usr/lib/qubes/setup-ip remove "$interfaces" 2>/dev/null
+-	eend $?
+-
++    if [ -z "$interfaces" ]; then
++        return 0
++    fi
++    ebegin "Stopping Qubes network uplink for $interfaces"
++    /usr/lib/qubes/setup-ip remove "$interfaces" 2>/dev/null
++    eend $?
+ }
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/qubes-network.openrc devuan-qports/qubes-vm-core/debian/qubes-network.openrc
+--- a/qubes-vm-core/debian/qubes-network.openrc	2026-05-04 08:27:05.000000000 +0000
++++ b/qubes-vm-core/debian/qubes-network.openrc	2026-12-11 03:57:44.807520866 +0000
+@@ -4,31 +4,33 @@
+ description="Qubes network forwarding setup"
+ error_log=/var/log/qubes/$RC_SVCNAME.log
+ 
+-#~ command="/usr/lib/qubes/init/network-proxy-setup.sh"
+-#~ stop_cmd="/usr/lib/qubes/init/network-proxy-stop.sh"
+-
+ depend() {
+-	need qubes-iptables
+-	#~ before networking
+-    #~ keyword -jail -lxc -openvz -prefix -uml -vserver
++    need qubes-sysinit qubes-iptables
++    after qubes-network-uplink qubes-firewall
+ }
+ 
+-start_pre() {
+-    #
++start() {
+     if [ ! -e /var/run/qubes-service/qubes-network ]; then
+-        eerror "Qubes network service not enabled, skipping"
++        einfo "Qubes network forwarding not enabled on this qube; skipping"
++        return 0
++    fi
++    # Fail closed if qubes-firewall is enabled on this qube but table ip qubes-firewall is absent
++    if [ -e /var/run/qubes-service/qubes-firewall ] && \
++       ! /usr/sbin/nft list table ip qubes-firewall >/dev/null 2>&1; then
++        eerror "Refusing to enable ip_forward: qubes-firewall table is missing (fail-closed)!"
++        echo 0 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || true
+         return 1
+     fi
+-}
+-
+-start() {
+     ebegin "Setting up Qubes network forwarding"
+-    /usr/lib/qubes/init/network-proxy-setup.sh  2>&1 | tee -a "$error_log"
++    /usr/lib/qubes/init/network-proxy-setup.sh 2>&1 | tee -a "$error_log"
+     eend $?
+ }
+ 
+ stop() {
++    if [ ! -e /var/run/qubes-service/qubes-network ]; then
++        return 0
++    fi
+     ebegin "Stopping Qubes network forwarding"
+-    /usr/lib/qubes/init/network-proxy-stop.sh  2>&1 | tee -a "$error_log"
++    /usr/lib/qubes/init/network-proxy-stop.sh 2>&1 | tee -a "$error_log"
+     eend $?
+ }
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/qubes-setup-minimal-vm.openrc devuan-qports/qubes-vm-core/debian/qubes-setup-minimal-vm.openrc
+--- a/qubes-vm-core/debian/qubes-setup-minimal-vm.openrc	2026-06-18 12:18:55.000000000 +0000
++++ b/qubes-vm-core/debian/qubes-setup-minimal-vm.openrc	2026-12-11 03:46:52.439076244 +0000
+@@ -5,48 +5,37 @@
+ error_log=/var/log/qubes/$RC_SVCNAME.log
+ 
+ depend() {
+-	need qubes-sysinit
+-}
+-
+-start_pre() {
+-    if [ ! -e /var/run/qubes-service/minimal-netvm ] &&
+-    [ ! -e /var/run/qubes-service/minimal-usbvm ] ; then
+-		eerror "Qubes minimal vm service marker not found"
+-        return 1
+-    fi
+-	return 0
++    need qubes-sysinit
+ }
+ 
+ disable_zram() {
+-    if command -v zramctl >/dev/null; then
++    if command -v zramctl >/dev/null && [ -e /dev/zram0 ]; then
+         zramctl -r zram0
+     fi
+ }
+ 
+ limit_udev() {
+-    udevadm control --children-max=2
++    udevadm control --children-max=2 2>/dev/null || true
+ }
+ 
+-
+ start() {
+-
++    if [ ! -f /var/run/qubes-service/minimal-netvm ] && \
++       [ ! -f /var/run/qubes-service/minimal-usbvm ]; then
++        return 0
++    fi
+     if [ -f /var/run/qubes-service/minimal-netvm ]; then
+-		if [ "$(id -u)" = "0" ]; then
+-			sysctl -p /etc/sysctl.d/82-qubes-minimal-sys-net.conf.optional 2>&1 | tee -a "$error_log"
+-		fi
+-		limit_udev
+-		disable_zram
++        if [ "$(id -u)" = "0" ] && [ -r /etc/sysctl.d/82-qubes-minimal-sys-net.conf.optional ]; then
++            sysctl -p /etc/sysctl.d/82-qubes-minimal-sys-net.conf.optional 2>&1 | tee -a "$error_log"
++        fi
++        limit_udev
++        disable_zram
+     fi
+-
+-
+     if [ -f /var/run/qubes-service/minimal-usbvm ]; then
+-		limit_udev
+-		disable_zram
++        limit_udev
++        disable_zram
+     fi
+-
+ }
+ 
+ stop() {
+-    ebegin "Stop Apply minimal vm runtime configuration"
+-    eend 0
++    return 0
+ }
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/qubes-updates-proxy-forwarder.openrc devuan-qports/qubes-vm-core/debian/qubes-updates-proxy-forwarder.openrc
+--- a/qubes-vm-core/debian/qubes-updates-proxy-forwarder.openrc	2026-05-04 12:22:45.000000000 +0000
++++ b/qubes-vm-core/debian/qubes-updates-proxy-forwarder.openrc	2026-12-11 03:46:52.379835730 +0000
+@@ -1,55 +1,38 @@
+ #!/sbin/openrc-run
+-# Updates proxy forwarder     Startup script for the updates proxy forwarder
+-# description: forwards connection to updates proxy over Qubes RPC
+-# The clients should use the below shell variable exports:
+-#   http_proxy="http://127.0.0.1:8082/"
+-#   https_proxy="http://127.0.0.1:8082/"
+-# For apk, see the /etc/profile.d/apk-proxy.sh alias
+-
+-#~ name=$RC_SVCNAME
+-#~ cfgfile="/etc/qubes/$RC_SVCNAME.conf"
+-#~ command="/bin/busybox"
+-#~ command_args="nc -lk -s 127.0.0.1 -p 8082 -e /usr/bin/qrexec-client-vm @default qubes.UpdatesProxy"
+-#~ command_user="root"
+-#~ pidfile="/run/qubes/$RC_SVCNAME.pid"
+-#~ command_background="yes"
+-#~ output_log="/var/log/qubes/$RC_SVCNAME.log"
+-#~ error_log="/var/log/qubes/$RC_SVCNAME.err"
+-
+ 
+ name=$RC_SVCNAME
+-cfgfile="/etc/qubes/$RC_SVCNAME.conf"
+-
+-# use socat in devuan not busybox nc
++description="Qubes updates proxy forwarder"
+ command="/usr/bin/socat"
+-
+-
+-
+-
+-
+-
+-# EXEC:/usr/bin/qrexec-client-vm @default qubes.UpdatesProxy :
+ command_args="TCP-LISTEN:8082,reuseaddr,fork,bind=127.0.0.1 EXEC:'/usr/bin/qrexec-client-vm @default qubes.UpdatesProxy'"
+-
+-command_user="root"
+ pidfile="/run/qubes/$RC_SVCNAME.pid"
+-command_background="yes"
+ output_log="/var/log/qubes/$RC_SVCNAME.log"
+ error_log="/var/log/qubes/$RC_SVCNAME.err"
+ 
+-
+ depend() {
+-    need qubes-qrexec-agent
+-    need networking
++    need qubes-sysinit qubes-qrexec-agent
++    after qubes-updates-proxy
+ }
+ 
+-start_pre() {
+-	checkpath --directory --owner $command_user:qubes --mode 0775 /run/qubes /var/run/qubes
+-	checkpath --directory --owner $command_user:root --mode 0775 /var/log/qubes
++start() {
++    if [ ! -e /var/run/qubes-service/updates-proxy-setup ] || \
++       [ -e /var/run/qubes-service/qubes-updates-proxy ]; then
++        einfo "Updates proxy forwarder not needed on this qube; skipping"
++        return 0
++    fi
++    checkpath --directory --owner root:qubes --mode 0775 /run/qubes /var/run/qubes
++    checkpath --directory --owner root:root --mode 0775 /var/log/qubes
++    ebegin "Starting $description"
++    eval start-stop-daemon --start --background --make-pidfile --pidfile '"$pidfile"' \
++        --stdout '"$output_log"' --stderr '"$error_log"' \
++        --exec '"$command"' -- $command_args
++    eend $?
++}
+ 
+-    # TODO should fail if qubes-update-proxy is running
+-    # if qsvc qubes-updates-proxy ; then
+-    #     # updates proxy running here too, avoid looping traffic back to itself
+-    #     exit 0
+-    # fi
++stop() {
++    if [ ! -f "$pidfile" ]; then
++        return 0
++    fi
++    ebegin "Stopping $description"
++    start-stop-daemon --stop --pidfile "$pidfile"
++    eend $?
+ }
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/qubes-updates-proxy.openrc devuan-qports/qubes-vm-core/debian/qubes-updates-proxy.openrc
+--- a/qubes-vm-core/debian/qubes-updates-proxy.openrc	2026-05-04 05:01:53.000000000 +0000
++++ b/qubes-vm-core/debian/qubes-updates-proxy.openrc	2026-12-11 03:46:52.379796769 +0000
+@@ -1,18 +1,5 @@
+ #!/sbin/openrc-run
+ 
+-# tinyproxy     Startup script for the tinyproxy server as Qubes updates proxy
+-#
+-# chkconfig: 345 85 15
+-# description: small, efficient HTTP/SSL proxy daemon
+-#
+-# processname: tinyproxy
+-# config:      /etc/tinyproxy/tinyproxy-updates.conf
+-# config:      /etc/sysconfig/tinyproxy-updates
+-# pidfile:     /var/run/tinyproxy/tinyproxy-updates.pid
+-#
+-# Note: pidfile is created by tinyproxy in its config
+-# see PidFile in the configuration file.
+-
+ name=$RC_SVCNAME
+ description="Qubes updates proxy"
+ cfgfile="/etc/tinyproxy/tinyproxy-updates.conf"
+@@ -20,19 +7,38 @@
+ command_args="-d -c /etc/tinyproxy/tinyproxy-updates.conf"
+ command_user="root"
+ pidfile="/var/run/tinyproxy-updates/tinyproxy.pid"
+-command_background="yes"
+-output_log="/var/log/qubes/$RC_SVCNAME.log"
+-error_log="/var/log/qubes/$RC_SVCNAME.err"
+ 
+ depend() {
+-	need qubes-iptables
+-	#~ before networking
+-    #~ keyword -jail -lxc -openvz -prefix -uml -vserver
++    need qubes-sysinit qubes-iptables
++    before qubes-updates-proxy-forwarder
+ }
+ 
+-start_pre() {
++start() {
+     if [ ! -e /var/run/qubes-service/qubes-updates-proxy ]; then
+-		eerror "Qubes updates-proxy service marker not found"
+-        return 1
++        einfo "Qubes updates-proxy not enabled on this qube; skipping"
++        return 0
++    fi
++    checkpath --directory --owner tinyproxy:tinyproxy --mode 0755 /run/tinyproxy-updates
++    checkpath --directory --owner root:root --mode 0775 /var/log/qubes
++    ebegin "Starting $description"
++    start-stop-daemon --start --background \
++        --stdout "/var/log/qubes/$RC_SVCNAME.log" \
++        --stderr "/var/log/qubes/$RC_SVCNAME.err" \
++        --exec "$command" -- $command_args
++    local i=0
++    while [ $i -lt 30 ] && [ ! -s "$pidfile" ]; do
++        sleep 0.1
++        i=$((i + 1))
++    done
++    [ -s "$pidfile" ]
++    eend $?
++}
++
++stop() {
++    if [ ! -f "$pidfile" ]; then
++        return 0
+     fi
++    ebegin "Stopping $description"
++    start-stop-daemon --stop --pidfile "$pidfile"
++    eend $?
+ }
+diff -ruN devuan-qports.orig/qubes-vm-core/debian/rules devuan-qports/qubes-vm-core/debian/rules
+--- a/qubes-vm-core/debian/rules	2026-05-22 04:59:12.000000000 +0000
++++ b/qubes-vm-core/debian/rules	2026-12-11 03:46:52.379537762 +0000
+@@ -24,7 +24,7 @@
+ 	make -C network install
+ 	make -C package-managers install
+ 	make -C package-managers install-apt
+-	make -C passwordless-root install install-debian
++	make -C passwordless-root install install-debian ENABLE_SELINUX=0
+ 	make -C qubes-rpc install
+ 	make -C qubes-rpc/caja install
+ 	make -C qubes-rpc/kde install
+diff -ruN devuan-qports.orig/qubes-vm-gui/debian/pipewire-launcher.sh devuan-qports/qubes-vm-gui/debian/pipewire-launcher.sh
+--- a/qubes-vm-gui/debian/pipewire-launcher.sh	2026-06-16 13:51:02.000000000 +0000
++++ b/qubes-vm-gui/debian/pipewire-launcher.sh	2026-12-11 03:46:52.489357674 +0000
+@@ -1,46 +1,53 @@
+ #!/bin/sh
++set -eu
+ 
+-cat >&2 <<EOF
+-*
+-* This script will be removed in the future to replace it with OpenRC user-services.
+-*
+-EOF
+-if [ "$(id -u)" = "0" ] || [ "$EUID" = "0" ]; then
+-	echo "don't run in root" >&2
+-	exit 1
++if [ "$(id -u)" = "0" ]; then
++    echo "pipewire-launcher.sh must not run as root" >&2
++    exit 1
+ fi
+ 
+-
+-if test -z "${XDG_RUNTIME_DIR}"; then
+-  export XDG_RUNTIME_DIR=/tmp/xdg/$(id -u)-xdg-runtime-dir
++if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
++    if [ -d "/run/user/$(id -u)" ] && [ -O "/run/user/$(id -u)" ]; then
++        export XDG_RUNTIME_DIR="/run/user/$(id -u)"
++    else
++        XDG_RUNTIME_DIR="/tmp/xdg-$(id -u)"
++        if [ ! -e "${XDG_RUNTIME_DIR}" ]; then
++            mkdir -m 0700 "${XDG_RUNTIME_DIR}"
++        fi
++        export XDG_RUNTIME_DIR
++    fi
+ fi
+ 
+-if ! test -d "${XDG_RUNTIME_DIR}"; then
+-  mkdir -p "${XDG_RUNTIME_DIR}"
+-  chmod 0700 "${XDG_RUNTIME_DIR}"
++if [ -L "${XDG_RUNTIME_DIR}" ] || [ ! -d "${XDG_RUNTIME_DIR}" ] || [ ! -O "${XDG_RUNTIME_DIR}" ]; then
++    echo "Refusing unsafe XDG_RUNTIME_DIR: ${XDG_RUNTIME_DIR}" >&2
++    exit 1
+ fi
++chmod 0700 "${XDG_RUNTIME_DIR}"
+ 
++rc-service --user pipewire status >/dev/null 2>&1 && exit 0
+ 
+-# Exit if the service is already running through user services
+-rc-service --user pipewire status 1>/dev/null 2>&1 && exit 0
+-
+-# We need to kill any existing pipewire instance to restore sound
+-pkill -u "${USER}" -fx /usr/bin/pipewire-pulse 1>/dev/null 2>&1
+-pkill -u "${USER}" -fx /usr/bin/pipewire-media-session 1>/dev/null 2>&1
+-pkill -u "${USER}" -fx /usr/bin/wireplumber 1>/dev/null 2>&1
+-pkill -u "${USER}" -fx /usr/bin/pipewire 1>/dev/null 2>&1
+-
+-exec /usr/bin/pipewire &
+-
+-# wait for pipewire to start before attempting to start related daemons
+-while [ "$(pgrep -f /usr/bin/pipewire)" = "" ]; do
+-	sleep 1
++pkill -u "$(id -u)" -fx /usr/bin/pipewire-pulse >/dev/null 2>&1 || true
++pkill -u "$(id -u)" -fx /usr/bin/pipewire-media-session >/dev/null 2>&1 || true
++pkill -u "$(id -u)" -fx /usr/bin/wireplumber >/dev/null 2>&1 || true
++pkill -u "$(id -u)" -fx /usr/bin/pipewire >/dev/null 2>&1 || true
++
++/usr/bin/pipewire &
++
++tries=0
++while ! pgrep -u "$(id -u)" -fx /usr/bin/pipewire >/dev/null 2>&1; do
++    tries=$((tries + 1))
++    if [ "$tries" -ge 30 ]; then
++        echo "Timed out waiting for /usr/bin/pipewire" >&2
++        exit 1
++    fi
++    sleep 0.2
+ done
+ 
+ if [ -x /usr/bin/wireplumber ]; then
+-	exec /usr/bin/wireplumber &
++    /usr/bin/wireplumber &
+ elif [ -x /usr/bin/pipewire-media-session ]; then
+-	exec /usr/bin/pipewire-media-session &
++    /usr/bin/pipewire-media-session &
+ fi
+ 
+-[ -f "/usr/share/pipewire/pipewire-pulse.conf" ] && exec /usr/bin/pipewire-pulse &
++[ -f "/usr/share/pipewire/pipewire-pulse.conf" ] && /usr/bin/pipewire-pulse &
++exit 0
+diff -ruN devuan-qports.orig/qubes-vm-gui/debian/pipewireset.sh devuan-qports/qubes-vm-gui/debian/pipewireset.sh
+--- a/qubes-vm-gui/debian/pipewireset.sh	2026-06-16 13:50:39.000000000 +0000
++++ b/qubes-vm-gui/debian/pipewireset.sh	2026-12-11 03:46:52.489316439 +0000
+@@ -1,9 +1,16 @@
+-#
+-#set XDG_RUNTIME_DIR for if XDG_RUNTIME_DIR not exist
+-#
+-if [ "$(id -u)" != "0" ] || [ "$EUID" != "0" ]; then
+-	if test -z "${XDG_RUNTIME_DIR}"; then
+-	  export XDG_RUNTIME_DIR=/tmp/xdg/$(id -u)-xdg-runtime-dir
+-	fi
++# Set XDG_RUNTIME_DIR safely for non-root users only when elogind has not set it.
++if [ "$(id -u)" != "0" ] && [ -z "${XDG_RUNTIME_DIR:-}" ]; then
++    if [ -d "/run/user/$(id -u)" ] && [ -O "/run/user/$(id -u)" ]; then
++        export XDG_RUNTIME_DIR="/run/user/$(id -u)"
++    else
++        _q_xdg="/tmp/xdg-$(id -u)"
++        if [ ! -e "$_q_xdg" ]; then
++            mkdir -m 0700 "$_q_xdg" 2>/dev/null || true
++        fi
++        if [ -d "$_q_xdg" ] && [ ! -L "$_q_xdg" ] && [ -O "$_q_xdg" ]; then
++            chmod 0700 "$_q_xdg" 2>/dev/null || true
++            export XDG_RUNTIME_DIR="$_q_xdg"
++        fi
++        unset _q_xdg
++    fi
+ fi
+-
+diff -ruN devuan-qports.orig/qubes-vm-qrexec/debian/qubes-core-qrexec.postinst devuan-qports/qubes-vm-qrexec/debian/qubes-core-qrexec.postinst
+--- a/qubes-vm-qrexec/debian/qubes-core-qrexec.postinst	1970-01-01 00:00:00.000000000 +0000
++++ b/qubes-vm-qrexec/debian/qubes-core-qrexec.postinst	2026-12-11 03:46:52.439398519 +0000
+@@ -0,0 +1,8 @@
++#!/bin/sh
++set -e
++if [ "$1" = "configure" ]; then
++    rc-update add xendriverdomain default 2>/dev/null || true
++    rc-update add qubes-qrexec-agent default 2>/dev/null || true
++fi
++#DEBHELPER#
++exit 0
+diff -ruN devuan-qports.orig/qubes-vm-qrexec/debian/qubes-qrexec-agent.openrc devuan-qports/qubes-vm-qrexec/debian/qubes-qrexec-agent.openrc
+--- a/qubes-vm-qrexec/debian/qubes-qrexec-agent.openrc	2026-05-04 12:24:14.000000000 +0000
++++ b/qubes-vm-qrexec/debian/qubes-qrexec-agent.openrc	2026-12-11 03:46:52.439433549 +0000
+@@ -12,11 +12,18 @@
+ error_log="/var/log/qubes/$RC_SVCNAME.err"
+ 
+ depend() {
+-	need xendriverdomain
++    need xendriverdomain
+ }
+ 
+ start_pre() {
+-	/bin/sh -c '[ -e /dev/xen/evtchn ] || modprobe xen_evtchn'
+-	checkpath --directory --owner $command_user:qubes --mode 0775 /run/qubes /var/run/qubes
+-	checkpath --directory --owner $command_user:root --mode 0775 /var/log/qubes
++    /bin/sh -c '[ -e /dev/xen/evtchn ] || modprobe xen_evtchn 2>/dev/null || true'
++    for dev in evtchn gntdev gntalloc privcmd xenbus hypercall; do
++        if [ -e "/dev/xen/$dev" ]; then
++            chgrp qubes "/dev/xen/$dev" 2>/dev/null || true
++            chmod 0660 "/dev/xen/$dev" 2>/dev/null || true
++        fi
++    done
++    checkpath --directory --owner root:qubes --mode 0775 /run/qubes /var/run/qubes
++    checkpath --directory --owner root:qubes --mode 0755 /run/qubes/rpc-config /run/qubes-rpc
++    checkpath --directory --owner root:root --mode 0775 /var/log/qubes
+ }
+diff -ruN devuan-qports.orig/qubes-vm-qrexec/debian/xendriverdomain.openrc devuan-qports/qubes-vm-qrexec/debian/xendriverdomain.openrc
+--- a/qubes-vm-qrexec/debian/xendriverdomain.openrc	2026-04-24 12:42:25.000000000 +0000
++++ b/qubes-vm-qrexec/debian/xendriverdomain.openrc	2026-12-11 03:46:52.439503440 +0000
+@@ -12,6 +12,10 @@
+ error_log="/var/log/xen/xldevd.err"
+ 
+ 
++depend() {
++    after qubes-antispoof qubes-iptables
++}
++
+ _is_xen() {
+     if [ -d /proc/xen ] && [ -f /proc/xen/capabilities ]; then
+         return 0
+diff -ruN devuan-qports.orig/qubes-vm-utils/debian/qubes-utils.postinst devuan-qports/qubes-vm-utils/debian/qubes-utils.postinst
+--- a/qubes-vm-utils/debian/qubes-utils.postinst	1970-01-01 00:00:00.000000000 +0000
++++ b/qubes-vm-utils/debian/qubes-utils.postinst	2026-12-11 03:46:52.439360916 +0000
+@@ -0,0 +1,7 @@
++#!/bin/sh
++set -e
++if [ "$1" = "configure" ]; then
++    rc-update add qubes-meminfo-writer default 2>/dev/null || true
++fi
++#DEBHELPER#
++exit 0

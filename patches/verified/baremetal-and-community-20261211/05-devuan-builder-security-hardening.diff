@@ -1,0 +1,160 @@
+diff -ruN a/prepare-chroot-devuan b/prepare-chroot-devuan
+--- a/prepare-chroot-devuan	2026-05-18 12:38:08.000000000 +0000
++++ b/prepare-chroot-devuan	2026-12-11 05:53:12.780780967 +0000
+@@ -20,6 +20,10 @@
+ 
+ set -e
+ 
++if [ ! -r /usr/share/keyrings/devuan-archive-keyring.gpg ]; then
++    echo "Missing /usr/share/keyrings/devuan-archive-keyring.gpg! Install devuan-keyring first." >&2
++    exit 1
++fi
+ required_tools_list="debootstrap mount"
+ for required_tool in $required_tools_list; do
+    if ! command -v "$required_tool" >/dev/null 2>&1 ; then
+@@ -54,7 +58,7 @@
+     while ! COMPONENTS="" $DEBOOTSTRAP_PREFIX debootstrap --arch=amd64 \
+                 --include=ncurses-term,devuan-keyring,$apt_https_pkgs,$eatmydata_maybe \
+                 --keyring="/usr/share/keyrings/devuan-archive-keyring.gpg" \
+-                $DIST $DIR https://mirrors.dotsrc.org/devuan/merged
++                $DIST $DIR https://deb.devuan.org/merged
+     do
+         if [ $retry -le 3 ]; then
+             cat "$DIR/debootstrap/debootstrap.log"
+diff -ruN a/template_devuan/04_install_qubes.sh b/template_devuan/04_install_qubes.sh
+--- a/template_devuan/04_install_qubes.sh	2026-05-22 04:48:49.000000000 +0000
++++ b/template_devuan/04_install_qubes.sh	2026-12-11 05:53:12.782530578 +0000
+@@ -83,11 +83,11 @@
+ 
+ # Templates Directories
+ /dev/mapper/dmroot /                       ext4 defaults,discard,noatime        1 1
+-/dev/xvdb		/rw			auto	noauto,defaults,discard	1 2
++/dev/xvdb		/rw			auto	noauto,defaults,discard,nodev	1 2
+ /dev/xvdc1      swap                    swap    defaults        0 0
+ 
+ # Template Binds
+-/rw/home        /home       none    noauto,bind,defaults 0 0
++/rw/home        /home       none    noauto,bind,defaults,nosuid,nodev 0 0
+ /rw/usrlocal    /usr/local  none    noauto,bind,defaults 0 0
+ 
+ # Template Customizations
+@@ -127,12 +127,9 @@
+ 
+ #~ echo "  --> Set template default passwd..."
+ 
+-echo "devuan" | chroot_cmd passwd --stdin root 2>/dev/null || \
+-printf 'devuan\ndevuan\n' | chroot_cmd passwd root
+-
+-
+-echo "devuan" | chroot_cmd passwd --stdin user 2>/dev/null || \
+-printf 'devuan\ndevuan\n' | chroot_cmd passwd user
++# Lock root and user passwords by default (matching official Qubes templates).
++chroot_cmd passwd -l root
++chroot_cmd passwd -l user
+ 
+ 
+ # create /lib/modules for qubes-kernel module mount
+@@ -154,9 +151,9 @@
+     chroot_cmd rc-update add $i default ||  true
+ done
+ 
+-#~ for i in eudev bootmisc.sh hostname.sh keyboard-setup.sh; do
+-    #~ chroot_cmd rc-update add $i sysinit || true
+-#~ done
++for i in eudev procps; do
++    chroot_cmd rc-update add "$i" sysinit || true
++done
+ 
+ 
+ 
+diff -ruN a/template_devuan/09_cleanup.sh b/template_devuan/09_cleanup.sh
+--- a/template_devuan/09_cleanup.sh	2025-10-26 20:18:14.000000000 +0000
++++ b/template_devuan/09_cleanup.sh	2026-12-11 05:53:12.780976429 +0000
+@@ -28,7 +28,12 @@
+ rm -rf "${INSTALL_DIR}/var/cache/apt/srcpkgcache.bin"
+ rm -f "${INSTALL_DIR}/etc/apt/sources.list.d/qubes-builder.list"
+ rm -rf "${INSTALL_DIR}/${TMPDIR:?}"
+-rm -f "${INSTALL_DIR}/var/lib/systemd/random-seed"
++rm -f "${INSTALL_DIR}/var/lib/systemd/random-seed" \
++      "${INSTALL_DIR}/var/lib/urandom/random-seed" \
++      "${INSTALL_DIR}/var/lib/dbus/machine-id"
++if [ -f "${INSTALL_DIR}/etc/machine-id" ] && [ ! -L "${INSTALL_DIR}/etc/machine-id" ]; then
++    : > "${INSTALL_DIR}/etc/machine-id"
++fi
+ sed -i "s/$(hostname)/${DIST_NAME}/"  "${INSTALL_DIR}/etc/hosts" || true
+ rm -f "${INSTALL_DIR}/etc/initramfs-tools/conf.d/99-template-build.conf" \
+     "${INSTALL_DIR}/usr/share/initramfs-tools/modules.d/qubes-template-build"
+diff -ruN a/template_devuan/distribution.sh b/template_devuan/distribution.sh
+--- a/template_devuan/distribution.sh	2026-04-23 05:47:03.000000000 +0000
++++ b/template_devuan/distribution.sh	2026-12-11 05:53:12.781040486 +0000
+@@ -95,9 +95,12 @@
+ # Remove DBUS uuid
+ # ==============================================================================
+ function removeDbusUuid() {
+-    if [ -e "${INSTALL_DIR}"/var/lib/dbus/machine-id ]; then
+-        output "Removing generated machine uuid..."
+-        rm "${INSTALL_DIR}/var/lib/dbus/machine-id"
++    if [ -e "${INSTALL_DIR}/var/lib/dbus/machine-id" ]; then
++        output "Removing generated D-Bus machine uuid..."
++        rm -f "${INSTALL_DIR}/var/lib/dbus/machine-id"
++    fi
++    if [ -e "${INSTALL_DIR}/etc/machine-id" ] && [ ! -L "${INSTALL_DIR}/etc/machine-id" ]; then
++        : > "${INSTALL_DIR}/etc/machine-id"
+     fi
+ }
+ 
+@@ -294,16 +297,16 @@
+     fi
+ 
+ 
+-    security_suffix="-security"
+-
+-    source="deb https://mirrors.dotsrc.org/devuan/merged ${DEBIANVERSION}${security_suffix} main $nonfree"
+-    if ! grep -r -q "$source" "${list}"*; then
+-        echo -e "$source" >> "${list}"
+-    fi
+-    source="#deb-src https://mirrors.dotsrc.org/devuan/merged ${DEBIANVERSION}${security_suffix} main $nonfree"
+-    if ! grep -r -q "$source" "${list}"*; then
+-        echo -e "$source\n" >> "${list}"
+-    fi
++    for suffix in "-security" "-updates"; do
++        source="deb ${mirror} ${DEBIANVERSION}${suffix} main $nonfree"
++        if ! grep -r -q "$source" "${list}"*; then
++            echo -e "$source" >> "${list}"
++        fi
++        source="#deb-src ${mirror} ${DEBIANVERSION}${suffix} main $nonfree"
++        if ! grep -r -q "$source" "${list}"*; then
++            echo -e "$source\n" >> "${list}"
++        fi
++    done
+ 
+ }
+ 
+diff -ruN a/template_devuan/packages.list b/template_devuan/packages.list
+--- a/template_devuan/packages.list	2026-05-19 13:50:14.000000000 +0000
++++ b/template_devuan/packages.list	2026-12-11 05:53:12.781100950 +0000
+@@ -1,10 +1,8 @@
+-#xterm
+ alacritty
+ elogind
+ openrc
++initscripts
+ eudev
+ socat
+-
+-#haveged
+-#console-setup-linux
+-#sudo
++sudo
++cron
+diff -ruN a/template_devuan/vars.sh b/template_devuan/vars.sh
+--- a/template_devuan/vars.sh	2026-04-23 05:43:04.000000000 +0000
++++ b/template_devuan/vars.sh	2026-12-11 05:53:12.781146800 +0000
+@@ -41,6 +41,7 @@
+ # Location to grab Debian packages
+ # ------------------------------------------------------------------------------
+ DEFAULT_DEBIAN_MIRRORS=(
++    'https://deb.devuan.org/merged'
+     'https://mirrors.dotsrc.org/devuan/merged'
+     'https://mirrors.tuna.tsinghua.edu.cn/devuan/merged'
+     'https://devuan.keff.org/merged'

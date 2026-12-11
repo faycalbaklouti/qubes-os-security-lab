@@ -1,0 +1,213 @@
+Trace 60: community qubes-core-wg VPN gateway, unpatched bbcbd6f vs hardened, on bare-metal Xen 4.19.6
+
+Where: a bare-metal Qubes OS 4.3.2 host (xen-hypervisor-4.19.6-7.fc41, qubes-core-dom0-4.3.53-1.fc41).
+The gateway is a PVH StandaloneVM booting the project's Tiny Core initramfs with the Qubes 6.18.64-1 kernel.
+A client qube sits behind it. An upstream qube runs two real WireGuard servers, UDP DNS responders and an AF_PACKET capture.
+Evidence tier: live bare-metal Xen. All addresses are standard Qubes 10.137.x, lab 10.99.x, or 198.51.100.x documentation addresses.
+
+How to read it:
+- PRE-3 / POST-3 is the one demonstrated security effect. The unpatched gateway accepts a DNS= line with tab-separated nft syntax and loads it. The hardened gateway rejects it and keeps the old tunnel.
+- "LEAKED_TO_EXTERNAL_8888" in PRE-1 is the responder's label, not a leak outside the tunnel. The hit log shows its source is 10.99.0.2, the gateway's wg0 address, so the query went through the tunnel.
+- PRE-2 / POST-2 is a reliability bug: a fixed-port DNS socket keeps hitting the old server after "qvpn use srv2" until conntrack is flushed.
+- PRE-4 / POST-4: the client's xen-netfront reload recovered in both runs on this host.
+- The IPv6 line "fe80::fcff:ffff:feff:ffff -> ff02::2" in the PRE capture is a router solicitation from MAC fe:ff:ff:ff:ff:ff.
+  That MAC is the one Xen netback gives the backend vifN.0 interface in the upstream qube, so the frame is the upstream qube's own, not the gateway's.
+  The POST capture counts 0 non-WireGuard frames from the gateway. The "1 IPV6_LEAK" counter at the end of the v2 boot check counts the same kind of frame.
+  The raw line behind that last counter was not printed, so that attribution rests on the same setup and the address seen in the PRE capture.
+- The v2 boot check (last section) uses an archive with a symlink entry. The v2 image refuses it and stays closed.
+- POST-1 shows the v1 DNS redirect (8.8.8.8:53 answered by the VPN DNS, DoT blocked). v2 reverts that part on purpose, see the audit doc.
+
+========================================================================
+VERBATIM OUTPUT (lab VM names replaced, throwaway WireGuard public keys redacted)
+========================================================================
+=== BARE-METAL XEN 4.19.6 3-QUBE PVH LIVE AUDIT & FIX VERIFICATION: James333666999/qubes-core-wg ===
+Fri Dec 11 03:47:24 AM UTC 2026
+6.18.64-1.qubes.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+kernel-qubes-vm-6.18.51-1.qubes.fc41.x86_64
+kernel-qubes-vm-6.18.64-1.qubes.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+
+=== [1] Create upstream-netvm (upstream router + 2 real WireGuard servers + UDP DNS/leak responders + tcpdump) ===
+Generated real WireGuard keypairs: client_pub=<redacted> srv1_pub=<redacted> srv2_pub=<redacted>
+
+=== [2] Create PVH gateway vpn-gw (StandaloneVM, virt_mode=pvh, 256 MiB, TinyCore + Qubes 6.18.64-1 kernel) & downstream client ===
+vpn-gw networking: qip=10.137.0.4 qgw=10.137.0.3
+
+================ PHASE A: LIVE BARE-METAL PRE-FIX (UNPATCHED qubes-core-wg bbcbd6f) ================
+Booted unpatched vpn-gw (domid=356); hvc0 qvpn status:
+
+After starting client, hvc0 qvpn status:
+[2026-12-11 03:47:58] 
+[2026-12-11 03:47:58] root@(none):~# qvpn status; echo __END_78683__:$?
+[2026-12-11 03:47:58] config : srv1   available: inj srv1 srv2 
+[2026-12-11 03:47:58] tunnel : handshake 18s ago
+[2026-12-11 03:47:58] xfer   : rx 220 tx 340 bytes
+[2026-12-11 03:47:58] vifs   : vif357.0=10.137.0.5 
+[2026-12-11 03:47:58] killsw : loaded
+[2026-12-11 03:47:58] __END_78683__:0
+[2026-12-11 03:47:58] root@(none):~#
+
+--- [PRE-1] DNS test from client: 10.139.1.1:53 vs direct 8.8.8.8:53 ---
+PRE-FIX query to 10.139.1.1:53 -> FROM_VPN_DNS_1
+PRE-FIX query to 8.8.8.8:53 -> LEAKED_TO_EXTERNAL_8888
+
+--- [PRE-2] Persistent UDP DNS socket across live 'qvpn use srv2' config switch (conntrack stale DNAT check) ---
+Switching vpn-gw to srv2 via hvc0:
+[2026-12-11 03:48:00] root@(none):~# qvpn use srv2; echo __END_80821__:$?
+qvpn: kill switch loaded for srv2 (endpoint 198.51.100.20:51821)
+qvpn: tunnel up: srv2 (wg0 10.99.0.2 -> 198.51.100.20:51821), handshake ok
+[2026-12-11 03:48:07] __END_80821__:0
+[2026-12-11 03:48:07] root@(none):~#
+PRE-FIX persistent UDP socket output:
+before_switch: FROM_VPN_DNS_1
+after_switch: FROM_VPN_DNS_1
+upstream-netvm /tmp/dns_hits.log last lines:
+FROM_VPN_DNS_1 from 10.99.0.2:45587 payload=b'query-10.139.1.1'
+LEAKED_TO_EXTERNAL_8888 from 10.99.0.2:55896 payload=b'query-8.8.8.8'
+FROM_VPN_DNS_1 from 10.99.0.2:54998 payload=b'pkt1-before-switch'
+FROM_VPN_DNS_1 from 10.99.0.2:54998 payload=b'pkt2-after-switch'
+
+--- [PRE-3] Tab-delimited .conf nftables rule injection check ('qvpn ruleset inj' / 'qvpn use inj') ---
+[2026-12-11 03:48:07] root@(none):~# qvpn parse inj; qvpn use inj; nft list chain inet qvpn dns; echo 
+
+[2026-12-11 03:48:07] __END_87363__:$?
+[2026-12-11 03:48:07] address=10.99.0.2/32 dns=10.99.1.1;	iifname	"vif*"	counter	accept;	# mtu=default endpoint=198.51.100.10 port=51820
+[2026-12-11 03:48:07] qvpn: kill switch loaded for inj (endpoint 198.51.100.10:51820)
+
+--- [PRE-4] Downstream client xen_netfront reload (rmmod xen_netfront && modprobe xen_netfront) qvif state-2 brick check ---
+PING 10.99.2.1 (10.99.2.1) 56(84) bytes of data.
+64 bytes from 10.99.2.1: icmp_seq=1 ttl=63 time=1.08 ms
+64 bytes from 10.99.2.1: icmp_seq=2 ttl=63 time=0.900 ms
+
+--- 10.99.2.1 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1001ms
+rtt min/avg/max/mdev = 0.900/0.992/1.084/0.092 ms
+vpn-gw qvpn status after guest netfront reload (PRE-FIX):
+[2026-12-11 03:48:24] root@(none):~# qvpn status; echo __END_4165__:$?
+[2026-12-11 03:48:24] config : srv2   available: inj srv1 srv2 
+[2026-12-11 03:48:24] tunnel : handshake 6s ago
+[2026-12-11 03:48:24] xfer   : rx 732 tx 1304 bytes
+[2026-12-11 03:48:24] vifs   : vif357.0=10.137.0.5 
+[2026-12-11 03:48:24] killsw : loaded
+[2026-12-11 03:48:24] __END_4165__:0
+[2026-12-11 03:48:24] root@(none):~#
+upstream-netvm uplink AF_PACKET capture summary (PRE-FIX):
+63 /tmp/wan_pre.txt
+IPv4 proto=17 10.137.0.4->198.51.100.10:33505->51820 len=74
+IPv6 nh=58 fe80::fcff:ffff:feff:ffff->ff02::2 len=70
+IPv4 proto=17 10.137.0.4->198.51.100.10:33505->51820 len=122
+IPv4 proto=17 198.51.100.10->10.137.0.4:51820->33505 len=122
+IPv4 proto=17 10.137.0.4->198.51.100.10:33505->51820 len=122
+IPv4 proto=17 198.51.100.10->10.137.0.4:51820->33505 len=138
+IPv4 proto=17 10.137.0.4->198.51.100.10:33505->51820 len=122
+IPv4 proto=17 198.51.100.10->10.137.0.4:51820->33505 len=122
+ARP
+ARP
+IPv4 proto=17 10.137.0.4->198.51.100.20:33088->51821 len=190
+IPv4 proto=17 198.51.100.20->10.137.0.4:51821->33088 len=134
+IPv4 proto=17 10.137.0.4->198.51.100.20:33088->51821 len=74
+IPv4 proto=17 10.137.0.4->198.51.100.20:33088->51821 len=170
+IPv4 proto=17 10.137.0.4->198.51.100.20:33088->51821 len=250
+
+================ PHASE B: LIVE BARE-METAL POST-FIX (HARDENED qubes-core-wg) ================
+Booted hardened vpn-gw (domid=358); hvc0 qvpn status:
+
+
+--- [POST-1] DNS & DoT & IPv6 leak test from client (10.139.1.1:53, direct 8.8.8.8:53, DoT 8.8.8.8:853, IPv6 UDP) ---
+POST-FIX UDP 10.139.1.1:53 -> FROM_VPN_DNS_1
+POST-FIX UDP 8.8.8.8:53 -> FROM_VPN_DNS_1
+POST-FIX DoT 8.8.8.8:853 -> BLOCKED (TimeoutError)
+
+--- [POST-2] Persistent UDP DNS socket across live 'qvpn use srv2' config switch (conntrack flushed!) ---
+Switching hardened vpn-gw to srv2 via hvc0:
+[2026-12-11 03:49:02] root@(none):~# qvpn use srv2; echo __END_41909__:$?
+[2026-12-11 03:49:02] qvpn: kill switch loaded for srv2 (endpoint 198.51.100.20:51821)
+qvpn: tunnel up: srv2 (wg0 10.99.0.2 -> 198.51.100.20:51821), handshake ok
+[2026-12-11 03:49:02] __END_41909__:0
+[2026-12-11 03:49:02] root@(none):~#
+POST-FIX persistent UDP socket output:
+before_switch: FROM_VPN_DNS_1
+after_switch: FROM_VPN_DNS_2
+
+--- [POST-3] Tab-delimited .conf nftables injection check on hardened qvpn ---
+[2026-12-11 03:49:07] root@(none):~# qvpn parse inj; qvpn use inj; qvpn status; echo __END_47376__:$?
+[2026-12-11 03:49:07] qvpn: /run/vpn/wg/inj.conf: invalid IPv4 DNS '10.99.1.1;iifname"vif*"counteraccept;'
+[2026-12-11 03:49:07] qvpn: /run/vpn/wg/inj.conf: invalid IPv4 DNS '10.99.1.1;iifname"vif*"counteraccept;'
+[2026-12-11 03:49:07] config : srv2   available: inj srv1 srv2 
+[2026-12-11 03:49:07] tunnel : handshake 5s ago
+[2026-12-11 03:49:07] xfer   : rx 540 tx 676 bytes
+[2026-12-11 03:49:07] vifs   : vif359.0=10.137.0.5 
+[2026-12-11 03:49:07] killsw : loaded
+[2026-12-11 03:49:07] __END_47376__:0
+[2026-12-11 03:49:07] root@(none):~#
+
+--- [POST-4] Downstream client xen_netfront reload recovery check on hardened qvif ---
+PING 10.99.2.1 (10.99.2.1) 56(84) bytes of data.
+64 bytes from 10.99.2.1: icmp_seq=1 ttl=63 time=0.944 ms
+64 bytes from 10.99.2.1: icmp_seq=2 ttl=63 time=0.878 ms
+
+--- 10.99.2.1 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1001ms
+rtt min/avg/max/mdev = 0.878/0.911/0.944/0.033 ms
+Hardened vpn-gw qvpn status after guest netfront reload:
+[2026-12-11 03:49:12] root@(none):~# qvpn status; echo __END_52037__:$?
+[2026-12-11 03:49:12] config : srv2   available: inj srv1 srv2 
+[2026-12-11 03:49:12] tunnel : handshake 10s ago
+[2026-12-11 03:49:12] xfer   : rx 1516 tx 1796 bytes
+[2026-12-11 03:49:12] vifs   : vif359.0=10.137.0.5 
+[2026-12-11 03:49:12] killsw : loaded
+[2026-12-11 03:49:12] __END_52037__:0
+[2026-12-11 03:49:12] root@(none):~#
+
+--- [POST-5] Kill-switch hardware test: endpoint goes away + ifconfig wg0 down while client blasts UDP/ICMP/IPv6 ---
+upstream-netvm uplink vif AF_PACKET verification (ALL frames seen on hardened vpn-gw uplink vif):
+Total frames captured on uplink vif: 49
+Sample WireGuard frames on uplink vif:
+IPv4 proto=17 10.137.0.4->198.51.100.10:50248->51820 len=74
+IPv4 proto=17 10.137.0.4->198.51.100.10:50248->51820 len=138
+IPv4 proto=17 198.51.100.10->10.137.0.4:51820->50248 len=122
+IPv4 proto=17 10.137.0.4->198.51.100.10:50248->51820 len=122
+IPv4 proto=17 198.51.100.10->10.137.0.4:51820->50248 len=122
+IPv4 proto=17 10.137.0.4->198.51.100.10:50248->51820 len=122
+Non-ARP, non-WireGuard(51820/51821), non-kernel-RS leaked frames from vpn-gw:
+0
+All DNS responder hits during entire POST-FIX run:
+FROM_VPN_DNS_1 from 10.99.0.2:49982 payload=b'post-query-10.139.1.1'
+FROM_VPN_DNS_1 from 10.99.0.2:45538 payload=b'post-query-8.8.8.8'
+FROM_VPN_DNS_1 from 10.99.0.2:38488 payload=b'post-pkt1-before'
+FROM_VPN_DNS_2 from 10.99.0.2:46060 payload=b'\xa9\xa3\x00\x10\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x02\x00\x01\x00\x00)\x04\xd0\x00\x00'
+FROM_VPN_DNS_2 from 10.99.0.2:39074 payload=b'T\xb6\x00\x10\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x02\x00\x01\x00\x00)\x04\xd0\x00\x00'
+FROM_VPN_DNS_2 from 10.99.0.2:38488 payload=b'post-pkt2-after'
+FROM_VPN_DNS_2 from 10.99.0.2:38791 payload=b'P \x00\x10\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x02\x00\x01\x00\x00)\x04\xd0\x00\x00'
+FROM_VPN_DNS_2 from 10.99.0.2:42422 payload=b'\x94;\x00\x10\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x02\x00\x01\x00\x00)\x04\xd0\x00\x00'
+FROM_VPN_DNS_2 from 10.99.0.2:56494 payload=b'\xe7>\x00\x10\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x02\x00\x01\x00\x00)\x04\xd0\x00\x00'
+FROM_VPN_DNS_2 from 10.99.0.2:51593 payload=b'Sj\x00\x10\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x02\x00\x01\x00\x00)\x04\xd0\x00\x00'
+FROM_VPN_DNS_2 from 10.99.0.2:58535 payload=b'V\xfc\x00\x10\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x02\x00\x01\x00\x00)\x04\xd0\x00\x00'
+FROM_VPN_DNS_2 from 10.99.0.2:34539 payload=b'~\x12\x00\x10\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x02\x00\x01\x00\x00)\x04\xd0\x00\x00'
+FROM_VPN_DNS_2 from 10.99.0.2:37223 payload=b'\xc7\xfa\x00\x10\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x02\x00\x01\x00\x00)\x04\xd0\x00\x00'
+FROM_VPN_DNS_2 from 10.99.0.2:33432 payload=b'8\xfc\x00\x10\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x02\x00\x01\x00\x00)\x04\xd0\x00\x00'
+FROM_VPN_DNS_2 from 10.99.0.2:46777 payload=b'\x19\xe5\x00\x10\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x02\x00\x01\x00\x00)\x04\xd0\x00\x00'
+FROM_VPN_DNS_2 from 10.99.0.2:50234 payload=b'}\x93\x00\x10\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x02\x00\x01\x00\x00)\x04\xd0\x00\x00'
+FROM_VPN_DNS_2 from 10.99.0.2:52416 payload=b'D\xaf\x00\x10\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x02\x00\x01\x00\x00)\x04\xd0\x00\x00'
+Hits recorded on 8.8.8.8:53 during entire POST-FIX run:
+0
+BARE_METAL_QCWG_ALL_CHECKS_CLEANED_UP
+
+=========================================================================
+PART B: BARE-METAL XEN 4.19.6 BOOT VERIFICATION OF qubes-core-wg v2 (6b435465...)
+=========================================================================
+v2 boot log with symlink-poisoned tar (must refuse extraction and stay fail-closed!):
+[2026-12-11 04:08:30] qinit: modules.img mounted (6.18.64-1.qubes.fc41.x86_64)
+[2026-12-11 04:08:30] qvpn: kill switch loaded (nothing forwarded until a tunnel is up)
+[2026-12-11 04:08:30] qinit: downstream vifs will use address 10.137.0.4
+[2026-12-11 04:08:30] qinit: uplink eth0 10.137.0.4 via 10.137.0.3
+[2026-12-11 04:08:30] qinit: ready - type 'qvpn' for status
+[2026-12-11 04:08:30] root@(none):~# qvpn: refusing invalid or empty config archive on /dev/xvdb (32768 sectors)
+[2026-12-11 04:08:30] qvpn: no VPN configs found (import them with mkvpn.sh). Staying closed.
+v2 query 10.139.1.1:53 -> VPN_DNS_OK
+v2 query 8.8.8.8:53 -> CUSTOM_DNS_VIA_WG_TUNNEL_OK
+v2 uplink capture check on upstream-netvm-2:
+1 IPV6_LEAK
+      1 WG_ENCRYPTED
+ALL_BARE_METAL_MIRAGE239_AND_QCWGV2_CHECKS_DONE

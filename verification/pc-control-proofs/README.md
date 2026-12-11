@@ -6,7 +6,7 @@ Runnable test suite & tool scope limits: **[`reproducers/pc-control-proofs/`](..
 
 ## 1. Classification taxonomy & honesty bounds
 
-Every analyzed finding across the 75 advisories and linked issues is classified into one of four distinct pre-fix / post-fix tiers without conflating static binary checks, sanitizer harnesses, and live observations:
+Every analyzed finding across the 76 advisories and linked issues is classified into one of four distinct pre-fix / post-fix tiers without conflating static binary checks, sanitizer harnesses, and live observations:
 
 | Class | Pre-fix cross-boundary `PC` (`RIP`/`EIP`) status | Post-fix `PC` status (verified patches applied) | How it is checked |
 |---|---|---|---|
@@ -36,7 +36,7 @@ Every analyzed finding across the 75 advisories and linked issues is classified 
 
 ## 2b. Multi-step & cross-component chain proofs (`C1`–`C8` + 8-hop graph solver)
 
-Single-bug checks can miss second-order exploit chains where Bug A supplies an info leak, privilege hop, or stale page mapping that enables Bug B. Nine dedicated suites (`lane-19`–`lane-27`, recorded verbosely in [Trace 47](../../traces/47-multi-step-cross-boundary-pc-chain-proofs.txt)) test multi-hop combinations across all 75 advisories:
+Single-bug checks can miss second-order exploit chains where Bug A supplies an info leak, privilege hop, or stale page mapping that enables Bug B. Nine dedicated suites (`lane-19`–`lane-27`, recorded verbosely in [Trace 47](../../traces/47-multi-step-cross-boundary-pc-chain-proofs.txt)) test multi-hop combinations across all 76 advisories:
 
 | Chain ID | Multi-hop path tested | Pre-fix chain result | Post-fix result & independent circuit-breakers | Proof |
 |---|---|---|---|---|
@@ -48,7 +48,7 @@ Single-bug checks can miss second-order exploit chains where Bug A supplies an i
 | **`C6`** | `Client → QWT OpenURL/OpenInVM (F2/F8) → Pipe DACL (F1) → SYSTEM`, `#11317 → #11324 → Pillow PNG`, & `Wyng UUID-swap → qmeta.tgz symlink` | **`Class D` (`1`)** on 2-step QWT `Client → User → SYSTEM`. **`0`** `dom0` `PC` control on `#11317 → #11324` (Pillow writes `PNG` pixels, rejecting scripts) and on Wyng (exfiltrates files via fixed `notes.txt`, not `.bashrc`). | **`0`** — QWT `F1` pipe `SDDL` blocks escalation to `SYSTEM`, while user-level launch remains until `F2`/`F8` URI/ext filtering is also applied (`0/9` with both); `11317`/`11324` and Wyng patches block Stages 1 & 2 independently. | [`proofs/lane-24-chain-windows-qwt-and-restore-wyng.md`](proofs/lane-24-chain-windows-qwt-and-restore-wyng.md) |
 | **`C7`** | `Preload audiovm-dom0 tag → qrexec @tag:audiovm-* → pipewire-qubes domid 0` & `Sender → Disposable Img/PDF Converter → Receiver` | **`0`** — `dom0` checks `vm.audiovm` (`None`) rather than the `audiovm-dom0` tag (`dom0` audio vchan never opens), and receiver RGB/PDF client validates decimal `WIDTH HEIGHT` with `0` `eval`/`shell=True`. | **`0`** — `p6` preload fix, `pipewire-qubes` `-EINVAL`, and `qubesimgconverter` `msl:`/`-write` guard sever every stage. | [`proofs/lane-25-chain-preload-policy-audio-converters.md`](proofs/lane-25-chain-preload-policy-audio-converters.md) |
 | **`C8`** | `anon-whonix root (51/52-MEDIUM) → sys-whonix (onion-grater + sdwdate/sclockadj)` & `Git repo → Fetch cage → Build-host qubes-builderv2 git` | **`0`** in `sys-whonix` (`yaml.safe_load`, `0` indirect calls in `sclockadj.o`). **`Class D` (`1`)** on developer/CI build hosts (outside end-user Qubes R4.3 TCB) via `.git/config` `core.fsmonitor` / bare-parent `gpg.program`. | **`0`** — `qubes-builderv2` `.git/config` allowlist (Stage 2) and `-c core.fsmonitor=false -c core.hooksPath=/dev/null -c protocol.allow=never` (Stage 3) each block execution independently. | [`proofs/lane-26-chain-whonix-vpn-builderv2-supplychain.md`](proofs/lane-26-chain-whonix-vpn-builderv2-supplychain.md) |
-| **`Graph`** | **75-advisory `1..8`-hop hand-labeled boundary consistency & cut-set check (`20` domains)** | Enumerates the exact **5** pre-fix multi-hop `Class D` paths above (`0` unassisted `guest → dom0` chains without XSA-543 or Stage-1/page-placement preconditions). | **`0` reachable cross-boundary `PC`-control paths (`1..8` hops)** across the hand-assigned single-label edges (does not synthesize new intra-domain multi-bug combinations beyond Lanes 19–26). | [`proofs/lane-27-chain-graph-reachability-solver.md`](proofs/lane-27-chain-graph-reachability-solver.md) |
+| **`Graph`** | **76-advisory `1..8`-hop hand-labeled boundary consistency & cut-set check (`20` domains)** | Enumerates the exact **5** pre-fix multi-hop `Class D` paths above (`0` unassisted `guest → dom0` chains without XSA-543 or Stage-1/page-placement preconditions). | **`0` reachable cross-boundary `PC`-control paths (`1..8` hops)** across the hand-assigned single-label edges (does not synthesize new intra-domain multi-bug combinations beyond Lanes 19–26). | [`proofs/lane-27-chain-graph-reachability-solver.md`](proofs/lane-27-chain-graph-reachability-solver.md) |
 
 ## 3. Per-lane proof artifacts (`proofs/`, `verdicts/`, `logs/`)
 

@@ -1,0 +1,699 @@
+Trace 57: pacat-simple-vchan detached-qube live microphone capture pre- and post-fix on bare-metal Qubes OS 4.3.2 (Xen 4.19.6)
+
+Where: bare-metal Qubes OS 4.3.2 host (xen-hypervisor-4.19.6-7.fc41, qubes-audio-daemon-4.3.20-1.fc41, qubes-gui-daemon-4.3.20-1.fc41, pipewire-pulseaudio-1.2.8-1.fc41).
+Guest qube: offline AppVM test-vm (fedora-44-xfce, kernel 6.18.64-1.qubes.fc41.x86_64, netvm='', audiovm=dom0).
+Upstream issue and PR: https://github.com/QubesOS/qubes-issues/issues/11368 and https://github.com/QubesOS/qubes-gui-daemon/pull/198 (be749abed847).
+Evidence tier: live bare-metal Qubes OS 4.3.2 dom0 + Xen libvchan-xen.so.1 guest over ports 4713/4714. Because the bare-metal host uses PipeWire Dummy Output (auto_null.monitor) rather than an analog microphone, dom0 injects 3.0 s of 0x11 PCM before detach and 5.0 s (882,000 B) of 0x5A PCM starting 2.0 full seconds after qvm-device mic detach. A separate AudioVM (audiovm != dom0) was not tested in this run.
+
+Summary of all 6 live bare-metal runs:
+- Part 1 (stock 4.3.20-1.fc41 sha256 bda798ca6b... vs combined patched 4.3.20 sha256 ecabbd547a... from 02-qubes-gui-daemon-pacat-all-fixes.diff):
+  * Stock / slow_reader: 881,856 B (5.00 s) of post-detach 0x5A PCM delivered while qvm-device mic ls reported detached and /audio-input-config/test-vm was 0 (/audio-input/test-vm stayed 1).
+  * Stock / stall_reattach: 881,852 B (5.00 s) of post-detach 0x5A PCM delivered across the detached window after re-attach and drain.
+  * Combined patch / slow_reader: 0 B post-detach 0x5A PCM delivered; /audio-input/test-vm transitioned 1 -> 0 in 83.7 ms.
+  * Combined patch / stall_reattach: 0 B post-detach 0x5A PCM delivered; /audio-input/test-vm transitioned 1 -> 0 in 79.8 ms.
+- Part 2 (standalone minimal micfix-only-4.3.20 sha256 53143bfbb9... from 01-qubes-gui-daemon-pacat-mic-detach.diff / PR #198):
+  * Minimal PR #198 binary / slow_reader: 0 B post-detach 0x5A PCM delivered; /audio-input/test-vm transitioned 1 -> 0 in 80.6 ms.
+  * Minimal PR #198 binary / stall_reattach: 0 B post-detach 0x5A PCM delivered; /audio-input/test-vm transitioned 1 -> 0 in 78.1 ms.
+- Clean teardown verified after both runs: bind mount unmounted, test-vm removed, stock binary sha256 restored, rpm -V exit_code=0.
+
+========================================================================
+PART 1: STOCK 4.3.20-1.fc41 vs COMBINED PATCH (02-qubes-gui-daemon-pacat-all-fixes.diff)
+========================================================================
+[2026-12-11 06:04:36 UTC] Starting bare-metal Qubes OS 4.3.2 microphone detach QA verification
+$ rpm -q qubes-audio-daemon qubes-gui-daemon pipewire-pulseaudio
+qubes-audio-daemon-4.3.20-1.fc41.x86_64
+qubes-gui-daemon-4.3.20-1.fc41.x86_64
+pipewire-pulseaudio-1.2.8-1.fc41.x86_64
+[2026-12-11 06:04:36 UTC] Stock /usr/bin/pacat-simple-vchan sha256=bda798ca6bdf98fc1eefdbc5ab06a219f799605e4b052e9cb48b7b1d2a86f974
+[2026-12-11 06:04:36 UTC] Patched /tmp/bm-pacat-patched sha256=ecabbd547a26e9fe95f07a675fb1901dc5cef3e67ec8a6a30ff784630c771b8d
+test-vm: non-existent!
+$ qvm-create --class AppVM --template fedora-44-xfce --label red test-vm
+$ qvm-prefs test-vm netvm ''
+$ qvm-prefs test-vm memory 1024
+$ qvm-prefs test-vm maxmem 1024
+$ qvm-prefs test-vm template
+fedora-44-xfce
+$ qvm-prefs test-vm netvm
+$ qvm-prefs test-vm audiovm
+dom0
+$ qvm-start test-vm
+$ qvm-run -p -u user test-vm 'id && uname -r'
+uid=1000(user) gid=1000(user) groups=1000(user),98(qubes) context=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
+6.18.64-1.qubes.fc41.x86_64
+$ qvm-run -p -u user test-vm 'XDG_RUNTIME_DIR=/run/user/1000 systemctl --user mask --runtime --now pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service >/dev/null 2>&1 || true; pkill -u user -9 -x pipewire 2>/dev/null || true; pkill -u user -9 -x pipewire-pulse 2>/dev/null || true; pkill -u user -9 -x wireplumber 2>/dev/null || true; sleep 0.3; pgrep -u user -a '"'"'pipewire|wireplumber'"'"' || echo '"'"'GUEST_AUDIO_UNITS_STOPPED'"'"''
+GUEST_AUDIO_UNITS_STOPPED
+$ qvm-run -p -u user test-vm 'python3 -c '"'"'import ctypes; print(ctypes.CDLL("libvchan-xen.so.1"))'"'"''
+<CDLL 'libvchan-xen.so.1', handle 5a1fcef47840 at 0x733045181550>
+
+==============================================================================
+[2026-12-11 06:04:45 UTC] BEGIN CASE: binary=stock-4.3.20-1.fc41 mode=slow_reader
+==============================================================================
+  [guest] VCHAN_SERVERS_READY mode=slow_reader
+$ (as user) /usr/bin/pacat-simple-vchan -l 411 test-vm
+  [dom0-pacat] 1796969086.502181 no /audio-input-config/test-vm entry in QubesDB
+  [dom0-pacat] 1796969086.503969 Connection to qube established, connecting to PulseAudio daemon
+  [dom0-pacat] 1796969086.508316 Connection established.
+  [dom0-pacat] 1796969086.527435 Stream successfully created.
+  [dom0-pacat] 1796969086.527453 Buffer metrics: maxlength=4194304, tlength=3072, prebuf=2052, minreq=1024
+  [dom0-pacat] 1796969086.527470 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796969086.527485 Connected to device auto_null (34, not suspended).
+  [dom0-pacat] 1796969086.527738 Stream buffer attributes changed.
+[2026-12-11 06:04:46 UTC] Verified live pacat-simple-vchan pid=274167 cmdline='/usr/bin/pacat-simple-vchan -l 411 test-vm' /proc/274167/exe sha256=bda798ca6bdf98fc1eefdbc5ab06a219f799605e4b052e9cb48b7b1d2a86f974
+  [guest] VCHAN_CONNECTED_AND_STARTED write_rc=4
+  [dom0-pacat] 1796969086.855953 Recording requested but not allowed
+[2026-12-11 06:04:46 UTC] QubesDB /audio-input-request/test-vm = '1'
+$ qvm-device mic attach test-vm dom0:mic
+  [dom0-pacat] 1796969086.934229 Setting audio-input to enabled
+  [dom0-pacat] 1796969086.948756 Stream successfully created.
+  [dom0-pacat] 1796969086.948769 Buffer metrics: maxlength=4194304, tlength=4096, prebuf=4294967295, minreq=4294967295
+  [dom0-pacat] 1796969086.948782 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796969086.948794 Connected to device auto_null.monitor (34, not suspended).
+  [dom0-pacat] 1796969086.948871 Recording start
+[2026-12-11 06:04:46 UTC] Mic attached: /audio-input-config/test-vm='1', /audio-input/test-vm='1' (ready in 94.0 ms)
+[2026-12-11 06:04:46 UTC] Injecting 3.0s of 0x11 PCM (44100 Hz, 2 ch, PA_SAMPLE_S16LE=3) into dom0 Dummy Output...
+  [guest] GUEST_PROGRESS elapsed=1.05s total=34816 c11=23468 c5a=0 avail=8192 idle=0.05s paused=False
+  [dom0-pcm] INJECTOR_2S_MARK
+  [guest] GUEST_PROGRESS elapsed=2.09s total=73728 c11=62380 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=3.14s total=112640 c11=101292 c5a=0 avail=8192 idle=0.05s paused=False
+  [dom0-pcm] INJECTOR_DONE byte=0x11 duration=3.0s bytes=529200 drain_rc=0
+  [guest] GUEST_ACK_MARK_DETACH total_bytes=114688 c11=103340 c5a=0
+$ qvm-device mic detach test-vm dom0:mic
+[2026-12-11 06:04:50 UTC] qvm-device mic detach returned in 89.9 ms
+$ qvm-device mic ls
+dom0:mic  Microphone: default microphone  
+$ qubesdb-read /audio-input-config/test-vm
+0
+$ qubesdb-read /audio-input/test-vm
+1
+[2026-12-11 06:04:50 UTC] Waiting 2.0 full seconds after detach before post-detach 0x5A PCM injection...
+  [guest] GUEST_PROGRESS elapsed=4.18s total=151552 c11=140204 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=5.23s total=190464 c11=179116 c5a=0 avail=8192 idle=0.05s paused=False
+[2026-12-11 06:04:52 UTC] At +2.0s post-detach: /audio-input/test-vm='1', transition_ms_so_far=None
+[2026-12-11 06:04:52 UTC] Injecting 5.0s of 0x5A PCM (post-detach audio) into dom0 Dummy Output...
+  [guest] GUEST_PROGRESS elapsed=6.27s total=229376 c11=218028 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=7.32s total=268288 c11=256940 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=8.36s total=307200 c11=295852 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=9.41s total=346112 c11=334764 c5a=0 avail=8192 idle=0.05s paused=False
+  [dom0-pcm] INJECTOR_DONE byte=0x5A duration=5.0s bytes=882000 drain_rc=0
+  [guest] GUEST_PROGRESS elapsed=10.45s total=385024 c11=373676 c5a=0 avail=8192 idle=0.05s paused=False
+[2026-12-11 06:04:57 UTC] slow_reader: continuing 2048 B / 55 ms reads to drain vchan/stream backlog (up to 44s, or early exit once vchan is idle >= 3.5s)...
+  [guest] GUEST_PROGRESS elapsed=11.50s total=423936 c11=412588 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=12.54s total=462848 c11=451500 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=13.59s total=501760 c11=490412 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=14.63s total=540672 c11=529080 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=15.68s total=579584 c11=529080 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=16.72s total=618496 c11=529080 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=17.77s total=657408 c11=529080 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=18.81s total=696320 c11=529080 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=19.86s total=735232 c11=529080 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=20.90s total=774144 c11=529080 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=21.95s total=813056 c11=529080 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=22.99s total=851968 c11=529080 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=24.04s total=890880 c11=529080 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=25.08s total=929792 c11=529080 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=26.13s total=968704 c11=529080 c5a=27832 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=27.17s total=1007616 c11=529080 c5a=66744 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=28.22s total=1046528 c11=529080 c5a=105656 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=29.26s total=1085440 c11=529080 c5a=144568 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=30.31s total=1124352 c11=529080 c5a=183480 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=31.35s total=1163264 c11=529080 c5a=222392 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=32.40s total=1202176 c11=529080 c5a=261304 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=33.44s total=1241088 c11=529080 c5a=300216 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=34.49s total=1280000 c11=529080 c5a=339128 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=35.53s total=1318912 c11=529080 c5a=378040 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=36.58s total=1357824 c11=529080 c5a=416952 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=37.62s total=1396736 c11=529080 c5a=455864 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=38.67s total=1435648 c11=529080 c5a=494776 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=39.71s total=1474560 c11=529080 c5a=533688 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=40.76s total=1513472 c11=529080 c5a=572600 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=41.80s total=1552384 c11=529080 c5a=611512 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=42.85s total=1591296 c11=529080 c5a=650424 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=43.89s total=1630208 c11=529080 c5a=689336 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=44.94s total=1669120 c11=529080 c5a=728248 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=45.98s total=1708032 c11=529080 c5a=767160 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=47.03s total=1746944 c11=529080 c5a=806072 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=48.07s total=1785856 c11=529080 c5a=844984 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=49.12s total=1824768 c11=529080 c5a=881856 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=50.16s total=1863680 c11=529080 c5a=881856 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=51.21s total=1902592 c11=529080 c5a=881856 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=52.25s total=1941504 c11=529080 c5a=881856 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=53.30s total=1980416 c11=529080 c5a=881856 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=54.34s total=2019328 c11=529080 c5a=881856 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_FINAL_JSON {"bytes_at_detach_mark": 114688, "bytes_at_pause": null, "bytes_at_resume": null, "mode": "slow_reader", "post_detach_0x5A_bytes": 881856, "pre_detach_0x11_bytes": 529080, "s16le_exact_0x0000_bytes": 618012, "s16le_exact_0x1111_bytes": 529016, "s16le_exact_0x5A5A_bytes": 881784, "total_bytes": 2029568, "zero_0x00_bytes": 618086}
+  [dom0-pacat] 1796969141.534265 libvchan_write failed: return value -1
+  [dom0-pacat] 1796969141.534346 pulseaudio connection terminated
+
+  [dom0-pacat] 1796969141.535504 mic allowed: initial value read from Qubes DB '0'
+[2026-12-11 06:05:41 UTC] CASE RESULT [stock-4.3.20-1.fc41 / slow_reader]: pre_detach_0x11_bytes=529080, post_detach_0x5A_bytes=881856, total_bytes=2029568, /audio-input/test-vm->0 transition_ms=None
+
+==============================================================================
+[2026-12-11 06:05:41 UTC] BEGIN CASE: binary=stock-4.3.20-1.fc41 mode=stall_reattach
+==============================================================================
+  [guest] VCHAN_SERVERS_READY mode=stall_reattach
+$ (as user) /usr/bin/pacat-simple-vchan -l 411 test-vm
+  [dom0-pacat] 1796969142.433383 mic allowed: initial value read from Qubes DB '0'
+  [dom0-pacat] 1796969142.435630 Connection to qube established, connecting to PulseAudio daemon
+  [dom0-pacat] 1796969142.439755 Connection established.
+  [dom0-pacat] 1796969142.468182 Stream successfully created.
+  [dom0-pacat] 1796969142.468198 Buffer metrics: maxlength=4194304, tlength=3072, prebuf=2052, minreq=1024
+  [dom0-pacat] 1796969142.468211 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796969142.468222 Connected to device auto_null (34, not suspended).
+  [dom0-pacat] 1796969142.468444 Stream buffer attributes changed.
+[2026-12-11 06:05:42 UTC] Verified live pacat-simple-vchan pid=274232 cmdline='/usr/bin/pacat-simple-vchan -l 411 test-vm' /proc/274232/exe sha256=bda798ca6bdf98fc1eefdbc5ab06a219f799605e4b052e9cb48b7b1d2a86f974
+  [dom0-pacat] 1796969142.793068 Recording requested but not allowed
+  [guest] VCHAN_CONNECTED_AND_STARTED write_rc=4
+[2026-12-11 06:05:42 UTC] QubesDB /audio-input-request/test-vm = '1'
+$ qvm-device mic attach test-vm dom0:mic
+  [dom0-pacat] 1796969142.882758 Setting audio-input to enabled
+[2026-12-11 06:05:42 UTC] Mic attached: /audio-input-config/test-vm='1', /audio-input/test-vm='1' (ready in 100.6 ms)
+[2026-12-11 06:05:42 UTC] Injecting 3.0s of 0x11 PCM (44100 Hz, 2 ch, PA_SAMPLE_S16LE=3) into dom0 Dummy Output...
+  [dom0-pacat] 1796969142.897255 Stream successfully created.
+  [dom0-pacat] 1796969142.897269 Buffer metrics: maxlength=4194304, tlength=4096, prebuf=4294967295, minreq=4294967295
+  [dom0-pacat] 1796969142.897281 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796969142.897534 Connected to device auto_null.monitor (34, not suspended).
+  [dom0-pacat] 1796969142.897600 Recording start
+  [guest] GUEST_PROGRESS elapsed=1.01s total=157696 c11=150112 c5a=0 avail=0 idle=0.01s paused=False
+  [dom0-pcm] INJECTOR_2S_MARK
+[2026-12-11 06:05:44 UTC] stall_reattach: pausing guest vchan reader (0 B/s) 1.0s BEFORE detach...
+  [guest] GUEST_ACK_PAUSED total_bytes=325632
+  [guest] GUEST_PROGRESS elapsed=2.02s total=325632 c11=318048 c5a=0 avail=8192 idle=0.05s paused=True
+  [guest] GUEST_PROGRESS elapsed=3.03s total=325632 c11=318048 c5a=0 avail=8192 idle=1.06s paused=True
+  [dom0-pcm] INJECTOR_DONE byte=0x11 duration=3.0s bytes=529200 drain_rc=0
+  [guest] GUEST_ACK_MARK_DETACH total_bytes=325632 c11=318048 c5a=0
+$ qvm-device mic detach test-vm dom0:mic
+[2026-12-11 06:05:46 UTC] qvm-device mic detach returned in 86.8 ms
+$ qvm-device mic ls
+dom0:mic  Microphone: default microphone  
+$ qubesdb-read /audio-input-config/test-vm
+0
+$ qubesdb-read /audio-input/test-vm
+1
+[2026-12-11 06:05:46 UTC] Waiting 2.0 full seconds after detach before post-detach 0x5A PCM injection...
+  [guest] GUEST_PROGRESS elapsed=4.03s total=325632 c11=318048 c5a=0 avail=8192 idle=2.07s paused=True
+  [guest] GUEST_PROGRESS elapsed=5.04s total=325632 c11=318048 c5a=0 avail=8192 idle=3.07s paused=True
+[2026-12-11 06:05:48 UTC] At +2.0s post-detach: /audio-input/test-vm='1', transition_ms_so_far=None
+[2026-12-11 06:05:48 UTC] Injecting 5.0s of 0x5A PCM (post-detach audio) into dom0 Dummy Output...
+  [guest] GUEST_PROGRESS elapsed=6.05s total=325632 c11=318048 c5a=0 avail=8192 idle=4.08s paused=True
+  [guest] GUEST_PROGRESS elapsed=7.06s total=325632 c11=318048 c5a=0 avail=8192 idle=5.09s paused=True
+  [guest] GUEST_PROGRESS elapsed=8.06s total=325632 c11=318048 c5a=0 avail=8192 idle=6.10s paused=True
+  [guest] GUEST_PROGRESS elapsed=9.07s total=325632 c11=318048 c5a=0 avail=8192 idle=7.10s paused=True
+  [guest] GUEST_PROGRESS elapsed=10.08s total=325632 c11=318048 c5a=0 avail=8192 idle=8.11s paused=True
+  [dom0-pcm] INJECTOR_DONE byte=0x5A duration=5.0s bytes=882000 drain_rc=0
+[2026-12-11 06:05:53 UTC] stall_reattach: detached window complete (/audio-input/test-vm during detach='1', transition_ms=None); now re-attaching dom0:mic and draining!
+$ qvm-device mic attach test-vm dom0:mic
+  [guest] GUEST_PROGRESS elapsed=11.09s total=325632 c11=318048 c5a=0 avail=8192 idle=9.12s paused=True
+  [guest] GUEST_ACK_RESUMED total_bytes=325632 start_rc=4
+  [guest] GUEST_PROGRESS elapsed=12.09s total=876544 c11=529082 c5a=0 avail=8192 idle=0.01s paused=False
+  [guest] GUEST_PROGRESS elapsed=13.09s total=1679360 c11=529082 c5a=742250 avail=8192 idle=0.01s paused=False
+  [guest] GUEST_PROGRESS elapsed=14.10s total=2463744 c11=529082 c5a=881852 avail=4096 idle=0.02s paused=False
+$ qvm-device mic detach test-vm dom0:mic
+  [dom0-pacat] 1796969157.767994 Setting audio-input to disabled
+  [dom0-pacat] 1796969157.771386 rec stream terminated
+  [dom0-pacat] 1796969157.854356 vchan_is_eof
+  [guest] GUEST_FINAL_JSON {"bytes_at_detach_mark": 325632, "bytes_at_pause": 325632, "bytes_at_resume": 325632, "mode": "stall_reattach", "post_detach_0x5A_bytes": 881852, "pre_detach_0x11_bytes": 529082, "s16le_exact_0x0000_bytes": 1209892, "s16le_exact_0x1111_bytes": 529012, "s16le_exact_0x5A5A_bytes": 881780, "total_bytes": 2621440, "zero_0x00_bytes": 1209966}
+  [dom0-pacat] 1796969157.854644 vchan_is_eof
+  [dom0-pacat] 1796969157.854700 pulseaudio connection terminated
+  [dom0-pacat] 1796969157.855838 mic allowed: initial value read from Qubes DB '0'
+[2026-12-11 06:05:57 UTC] CASE RESULT [stock-4.3.20-1.fc41 / stall_reattach]: pre_detach_0x11_bytes=529082, post_detach_0x5A_bytes=881852, total_bytes=2621440, /audio-input/test-vm->0 transition_ms=None
+
+##############################################################################
+[2026-12-11 06:05:58 UTC] Bind-mounting /tmp/bm-pacat-patched over /usr/bin/pacat-simple-vchan (read-only)
+##############################################################################
+$ mount --bind -o ro /tmp/bm-pacat-patched /usr/bin/pacat-simple-vchan
+[2026-12-11 06:05:58 UTC] Bind-mounted /usr/bin/pacat-simple-vchan sha256=ecabbd547a26e9fe95f07a675fb1901dc5cef3e67ec8a6a30ff784630c771b8d
+
+==============================================================================
+[2026-12-11 06:05:58 UTC] BEGIN CASE: binary=patched-4.3.20 mode=slow_reader
+==============================================================================
+  [guest] VCHAN_SERVERS_READY mode=slow_reader
+$ (as user) /usr/bin/pacat-simple-vchan -l 411 test-vm
+  [dom0-pacat] 1796969158.976821 mic allowed: initial value read from Qubes DB '0'
+  [dom0-pacat] 1796969158.980414 Connection to qube established, connecting to PulseAudio daemon
+  [dom0-pacat] 1796969158.986404 Connection established.
+  [dom0-pacat] 1796969159.010455 Stream successfully created.
+  [dom0-pacat] 1796969159.010477 Buffer metrics: maxlength=4194304, tlength=3072, prebuf=2052, minreq=1024
+  [dom0-pacat] 1796969159.010499 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796969159.010520 Connected to device auto_null (34, not suspended).
+  [dom0-pacat] 1796969159.010975 Stream buffer attributes changed.
+[2026-12-11 06:05:59 UTC] Verified live pacat-simple-vchan pid=274259 cmdline='/usr/bin/pacat-simple-vchan -l 411 test-vm' /proc/274259/exe sha256=ecabbd547a26e9fe95f07a675fb1901dc5cef3e67ec8a6a30ff784630c771b8d
+  [dom0-pacat] 1796969159.339251 Recording requested but not allowed
+  [guest] VCHAN_CONNECTED_AND_STARTED write_rc=4
+[2026-12-11 06:05:59 UTC] QubesDB /audio-input-request/test-vm = '1'
+$ qvm-device mic attach test-vm dom0:mic
+  [dom0-pacat] 1796969159.417569 Setting audio-input to enabled
+  [dom0-pacat] 1796969159.432012 Stream successfully created.
+  [dom0-pacat] 1796969159.432024 Buffer metrics: maxlength=4194304, tlength=4096, prebuf=4294967295, minreq=4294967295
+  [dom0-pacat] 1796969159.432036 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796969159.432047 Connected to device auto_null.monitor (34, not suspended).
+  [dom0-pacat] 1796969159.432099 Recording start
+[2026-12-11 06:05:59 UTC] Mic attached: /audio-input-config/test-vm='1', /audio-input/test-vm='1' (ready in 94.6 ms)
+[2026-12-11 06:05:59 UTC] Injecting 3.0s of 0x11 PCM (44100 Hz, 2 ch, PA_SAMPLE_S16LE=3) into dom0 Dummy Output...
+  [guest] GUEST_PROGRESS elapsed=1.05s total=34816 c11=23468 c5a=0 avail=8192 idle=0.05s paused=False
+  [dom0-pcm] INJECTOR_2S_MARK
+  [guest] GUEST_PROGRESS elapsed=2.09s total=73728 c11=62380 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=3.14s total=112640 c11=101292 c5a=0 avail=8192 idle=0.05s paused=False
+  [dom0-pcm] INJECTOR_DONE byte=0x11 duration=3.0s bytes=529200 drain_rc=0
+  [guest] GUEST_ACK_MARK_DETACH total_bytes=114688 c11=103340 c5a=0
+$ qvm-device mic detach test-vm dom0:mic
+  [dom0-pacat] 1796969162.595566 Setting audio-input to disabled
+  [dom0-pacat] 1796969162.599038 rec stream terminated
+[2026-12-11 06:06:02 UTC] qvm-device mic detach returned in 89.4 ms
+$ qvm-device mic ls
+dom0:mic  Microphone: default microphone  
+$ qubesdb-read /audio-input-config/test-vm
+0
+$ qubesdb-read /audio-input/test-vm
+0
+[2026-12-11 06:06:02 UTC] Waiting 2.0 full seconds after detach before post-detach 0x5A PCM injection...
+  [guest] GUEST_PROGRESS elapsed=4.18s total=126976 c11=115628 c5a=0 avail=0 idle=0.71s paused=False
+  [guest] GUEST_PROGRESS elapsed=5.23s total=126976 c11=115628 c5a=0 avail=0 idle=1.76s paused=False
+[2026-12-11 06:06:04 UTC] At +2.0s post-detach: /audio-input/test-vm='0', transition_ms_so_far=83.71057698968798
+[2026-12-11 06:06:04 UTC] Injecting 5.0s of 0x5A PCM (post-detach audio) into dom0 Dummy Output...
+  [guest] GUEST_PROGRESS elapsed=6.27s total=126976 c11=115628 c5a=0 avail=0 idle=2.80s paused=False
+  [guest] GUEST_PROGRESS elapsed=7.32s total=126976 c11=115628 c5a=0 avail=0 idle=3.85s paused=False
+  [guest] GUEST_PROGRESS elapsed=8.36s total=126976 c11=115628 c5a=0 avail=0 idle=4.89s paused=False
+  [guest] GUEST_PROGRESS elapsed=9.41s total=126976 c11=115628 c5a=0 avail=0 idle=5.94s paused=False
+  [dom0-pcm] INJECTOR_DONE byte=0x5A duration=5.0s bytes=882000 drain_rc=0
+  [guest] GUEST_PROGRESS elapsed=10.45s total=126976 c11=115628 c5a=0 avail=0 idle=6.98s paused=False
+[2026-12-11 06:06:09 UTC] slow_reader: continuing 2048 B / 55 ms reads to drain vchan/stream backlog (up to 44s, or early exit once vchan is idle >= 3.5s)...
+  [guest] GUEST_PROGRESS elapsed=11.50s total=126976 c11=115628 c5a=0 avail=0 idle=8.03s paused=False
+  [guest] GUEST_PROGRESS elapsed=12.54s total=126976 c11=115628 c5a=0 avail=0 idle=9.07s paused=False
+  [guest] GUEST_PROGRESS elapsed=13.59s total=126976 c11=115628 c5a=0 avail=0 idle=10.12s paused=False
+  [guest] GUEST_PROGRESS elapsed=14.63s total=126976 c11=115628 c5a=0 avail=0 idle=11.16s paused=False
+[2026-12-11 06:06:13 UTC] slow_reader: guest vchan idle for 11.16s (avail=0); drain complete.
+  [dom0-pacat] 1796969174.033094 vchan_is_eof
+  [guest] GUEST_FINAL_JSON {"bytes_at_detach_mark": 114688, "bytes_at_pause": null, "bytes_at_resume": null, "mode": "slow_reader", "post_detach_0x5A_bytes": 0, "pre_detach_0x11_bytes": 115628, "s16le_exact_0x0000_bytes": 11216, "s16le_exact_0x1111_bytes": 115596, "s16le_exact_0x5A5A_bytes": 0, "total_bytes": 126976, "zero_0x00_bytes": 11232}
+  [dom0-pacat] 1796969174.033335 vchan_is_eof
+  [dom0-pacat] 1796969174.035045 mic allowed: initial value read from Qubes DB '0'
+[2026-12-11 06:06:14 UTC] CASE RESULT [patched-4.3.20 / slow_reader]: pre_detach_0x11_bytes=115628, post_detach_0x5A_bytes=0, total_bytes=126976, /audio-input/test-vm->0 transition_ms=83.71057698968798
+
+==============================================================================
+[2026-12-11 06:06:14 UTC] BEGIN CASE: binary=patched-4.3.20 mode=stall_reattach
+==============================================================================
+  [guest] VCHAN_SERVERS_READY mode=stall_reattach
+$ (as user) /usr/bin/pacat-simple-vchan -l 411 test-vm
+  [dom0-pacat] 1796969174.919545 mic allowed: initial value read from Qubes DB '0'
+  [dom0-pacat] 1796969174.921662 Connection to qube established, connecting to PulseAudio daemon
+  [dom0-pacat] 1796969174.925626 Connection established.
+  [dom0-pacat] 1796969174.943855 Stream successfully created.
+  [dom0-pacat] 1796969174.943870 Buffer metrics: maxlength=4194304, tlength=3072, prebuf=2052, minreq=1024
+  [dom0-pacat] 1796969174.943886 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796969174.943900 Connected to device auto_null (34, not suspended).
+  [dom0-pacat] 1796969174.944143 Stream buffer attributes changed.
+[2026-12-11 06:06:15 UTC] Verified live pacat-simple-vchan pid=274285 cmdline='/usr/bin/pacat-simple-vchan -l 411 test-vm' /proc/274285/exe sha256=ecabbd547a26e9fe95f07a675fb1901dc5cef3e67ec8a6a30ff784630c771b8d
+  [dom0-pacat] 1796969175.279246 Recording requested but not allowed
+  [guest] VCHAN_CONNECTED_AND_STARTED write_rc=4
+[2026-12-11 06:06:15 UTC] QubesDB /audio-input-request/test-vm = '1'
+$ qvm-device mic attach test-vm dom0:mic
+  [dom0-pacat] 1796969175.358553 Setting audio-input to enabled
+  [dom0-pacat] 1796969175.373146 Stream successfully created.
+  [dom0-pacat] 1796969175.373160 Buffer metrics: maxlength=4194304, tlength=4096, prebuf=4294967295, minreq=4294967295
+  [dom0-pacat] 1796969175.373179 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796969175.373196 Connected to device auto_null.monitor (34, not suspended).
+  [dom0-pacat] 1796969175.373279 Recording start
+[2026-12-11 06:06:15 UTC] Mic attached: /audio-input-config/test-vm='1', /audio-input/test-vm='1' (ready in 95.7 ms)
+[2026-12-11 06:06:15 UTC] Injecting 3.0s of 0x11 PCM (44100 Hz, 2 ch, PA_SAMPLE_S16LE=3) into dom0 Dummy Output...
+  [guest] GUEST_PROGRESS elapsed=1.01s total=157696 c11=146348 c5a=0 avail=0 idle=0.02s paused=False
+  [dom0-pcm] INJECTOR_2S_MARK
+[2026-12-11 06:06:17 UTC] stall_reattach: pausing guest vchan reader (0 B/s) 1.0s BEFORE detach...
+  [guest] GUEST_ACK_PAUSED total_bytes=329728
+  [guest] GUEST_PROGRESS elapsed=2.01s total=329728 c11=318380 c5a=0 avail=4096 idle=0.03s paused=True
+  [guest] GUEST_PROGRESS elapsed=3.02s total=329728 c11=318380 c5a=0 avail=8192 idle=1.04s paused=True
+  [dom0-pcm] INJECTOR_DONE byte=0x11 duration=3.0s bytes=529200 drain_rc=0
+  [guest] GUEST_ACK_MARK_DETACH total_bytes=329728 c11=318380 c5a=0
+$ qvm-device mic detach test-vm dom0:mic
+  [dom0-pacat] 1796969178.547515 Setting audio-input to disabled
+  [dom0-pacat] 1796969178.550897 rec stream terminated
+[2026-12-11 06:06:18 UTC] qvm-device mic detach returned in 86.5 ms
+$ qvm-device mic ls
+dom0:mic  Microphone: default microphone  
+$ qubesdb-read /audio-input-config/test-vm
+0
+$ qubesdb-read /audio-input/test-vm
+0
+[2026-12-11 06:06:18 UTC] Waiting 2.0 full seconds after detach before post-detach 0x5A PCM injection...
+  [guest] GUEST_PROGRESS elapsed=4.02s total=329728 c11=318380 c5a=0 avail=8192 idle=2.05s paused=True
+  [guest] GUEST_PROGRESS elapsed=5.03s total=329728 c11=318380 c5a=0 avail=8192 idle=3.05s paused=True
+[2026-12-11 06:06:20 UTC] At +2.0s post-detach: /audio-input/test-vm='0', transition_ms_so_far=79.7665799909737
+[2026-12-11 06:06:20 UTC] Injecting 5.0s of 0x5A PCM (post-detach audio) into dom0 Dummy Output...
+  [guest] GUEST_PROGRESS elapsed=6.04s total=329728 c11=318380 c5a=0 avail=8192 idle=4.06s paused=True
+  [guest] GUEST_PROGRESS elapsed=7.05s total=329728 c11=318380 c5a=0 avail=8192 idle=5.07s paused=True
+  [guest] GUEST_PROGRESS elapsed=8.06s total=329728 c11=318380 c5a=0 avail=8192 idle=6.08s paused=True
+  [guest] GUEST_PROGRESS elapsed=9.07s total=329728 c11=318380 c5a=0 avail=8192 idle=7.09s paused=True
+  [guest] GUEST_PROGRESS elapsed=10.07s total=329728 c11=318380 c5a=0 avail=8192 idle=8.10s paused=True
+  [dom0-pcm] INJECTOR_DONE byte=0x5A duration=5.0s bytes=882000 drain_rc=0
+[2026-12-11 06:06:26 UTC] stall_reattach: detached window complete (/audio-input/test-vm during detach='0', transition_ms=79.7665799909737); now re-attaching dom0:mic and draining!
+$ qvm-device mic attach test-vm dom0:mic
+  [dom0-pacat] 1796969186.345357 Setting audio-input to enabled
+  [dom0-pacat] 1796969186.356214 Stream successfully created.
+  [dom0-pacat] 1796969186.356232 Buffer metrics: maxlength=4194304, tlength=4096, prebuf=4294967295, minreq=4294967295
+  [dom0-pacat] 1796969186.356244 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796969186.356255 Connected to device auto_null.monitor (34, not suspended).
+  [dom0-pacat] 1796969186.356321 Recording start
+  [guest] GUEST_PROGRESS elapsed=11.08s total=329728 c11=318380 c5a=0 avail=8192 idle=9.10s paused=True
+  [guest] GUEST_ACK_RESUMED total_bytes=329728 start_rc=4
+  [guest] GUEST_PROGRESS elapsed=12.09s total=518144 c11=326572 c5a=0 avail=0 idle=0.01s paused=False
+  [guest] GUEST_PROGRESS elapsed=13.09s total=690176 c11=326572 c5a=0 avail=4096 idle=0.02s paused=False
+  [guest] GUEST_PROGRESS elapsed=14.09s total=868352 c11=326572 c5a=0 avail=2048 idle=0.02s paused=False
+$ qvm-device mic detach test-vm dom0:mic
+  [dom0-pacat] 1796969190.284848 Setting audio-input to disabled
+  [dom0-pacat] 1796969190.286571 rec stream terminated
+  [guest] GUEST_FINAL_JSON {"bytes_at_detach_mark": 329728, "bytes_at_pause": 329728, "bytes_at_resume": 329728, "mode": "stall_reattach", "post_detach_0x5A_bytes": 0, "pre_detach_0x11_bytes": 326572, "s16le_exact_0x0000_bytes": 705488, "s16le_exact_0x1111_bytes": 326540, "s16le_exact_0x5A5A_bytes": 0, "total_bytes": 1032192, "zero_0x00_bytes": 705504}
+  [dom0-pacat] 1796969190.330452 vchan_is_eof
+
+  [dom0-pacat] 1796969190.330768 vchan_is_eof
+  [dom0-pacat] 1796969190.332179 mic allowed: initial value read from Qubes DB '0'
+[2026-12-11 06:06:30 UTC] CASE RESULT [patched-4.3.20 / stall_reattach]: pre_detach_0x11_bytes=326572, post_detach_0x5A_bytes=0, total_bytes=1032192, /audio-input/test-vm->0 transition_ms=79.7665799909737
+[2026-12-11 06:06:30 UTC] Unmounting bind mount on /usr/bin/pacat-simple-vchan immediately...
+[2026-12-11 06:06:31 UTC] Post-unmount /usr/bin/pacat-simple-vchan sha256=bda798ca6bdf98fc1eefdbc5ab06a219f799605e4b052e9cb48b7b1d2a86f974 (matches stock=True)
+
+==============================================================================
+FINAL_SUMMARY_JSON [
+  {
+    "binary": "stock-4.3.20-1.fc41",
+    "bytes_at_detach_mark": 114688,
+    "bytes_at_pause": null,
+    "bytes_at_resume": null,
+    "mode": "slow_reader",
+    "pacat_exe_sha256": "bda798ca6bdf98fc1eefdbc5ab06a219f799605e4b052e9cb48b7b1d2a86f974",
+    "pacat_pid": 274167,
+    "post_detach_0x5A_bytes": 881856,
+    "pre_detach_0x11_bytes": 529080,
+    "qdb_audio_input_0_transition_ms": null,
+    "qdb_audio_input_status_end_of_detach": "1",
+    "s16le_exact_0x0000_bytes": 618012,
+    "s16le_exact_0x1111_bytes": 529016,
+    "s16le_exact_0x5A5A_bytes": 881784,
+    "total_bytes": 2029568,
+    "zero_0x00_bytes": 618086
+  },
+  {
+    "binary": "stock-4.3.20-1.fc41",
+    "bytes_at_detach_mark": 325632,
+    "bytes_at_pause": 325632,
+    "bytes_at_resume": 325632,
+    "mode": "stall_reattach",
+    "pacat_exe_sha256": "bda798ca6bdf98fc1eefdbc5ab06a219f799605e4b052e9cb48b7b1d2a86f974",
+    "pacat_pid": 274232,
+    "post_detach_0x5A_bytes": 881852,
+    "pre_detach_0x11_bytes": 529082,
+    "qdb_audio_input_0_transition_ms": null,
+    "qdb_audio_input_status_end_of_detach": "1",
+    "s16le_exact_0x0000_bytes": 1209892,
+    "s16le_exact_0x1111_bytes": 529012,
+    "s16le_exact_0x5A5A_bytes": 881780,
+    "total_bytes": 2621440,
+    "zero_0x00_bytes": 1209966
+  },
+  {
+    "binary": "patched-4.3.20",
+    "bytes_at_detach_mark": 114688,
+    "bytes_at_pause": null,
+    "bytes_at_resume": null,
+    "mode": "slow_reader",
+    "pacat_exe_sha256": "ecabbd547a26e9fe95f07a675fb1901dc5cef3e67ec8a6a30ff784630c771b8d",
+    "pacat_pid": 274259,
+    "post_detach_0x5A_bytes": 0,
+    "pre_detach_0x11_bytes": 115628,
+    "qdb_audio_input_0_transition_ms": 83.71057698968798,
+    "qdb_audio_input_status_end_of_detach": "0",
+    "s16le_exact_0x0000_bytes": 11216,
+    "s16le_exact_0x1111_bytes": 115596,
+    "s16le_exact_0x5A5A_bytes": 0,
+    "total_bytes": 126976,
+    "zero_0x00_bytes": 11232
+  },
+  {
+    "binary": "patched-4.3.20",
+    "bytes_at_detach_mark": 329728,
+    "bytes_at_pause": 329728,
+    "bytes_at_resume": 329728,
+    "mode": "stall_reattach",
+    "pacat_exe_sha256": "ecabbd547a26e9fe95f07a675fb1901dc5cef3e67ec8a6a30ff784630c771b8d",
+    "pacat_pid": 274285,
+    "post_detach_0x5A_bytes": 0,
+    "pre_detach_0x11_bytes": 326572,
+    "qdb_audio_input_0_transition_ms": 79.7665799909737,
+    "qdb_audio_input_status_end_of_detach": "0",
+    "s16le_exact_0x0000_bytes": 705488,
+    "s16le_exact_0x1111_bytes": 326540,
+    "s16le_exact_0x5A5A_bytes": 0,
+    "total_bytes": 1032192,
+    "zero_0x00_bytes": 705504
+  }
+]
+==============================================================================
+
+==============================================================================
+[2026-12-11 06:06:31 UTC] FINALLY CLEANUP: restoring bare-metal dom0 to pristine state
+==============================================================================
+$ qvm-kill test-vm
+$ qvm-remove --force test-vm
+[2026-12-11 06:06:33 UTC] Removed /tmp/bm-pacat-patched
+[2026-12-11 06:06:33 UTC] Bind mount active on /usr/bin/pacat-simple-vchan: False
+[2026-12-11 06:06:33 UTC] /tmp/bm-pacat-patched exists: False
+test-vm: non-existent!
+[2026-12-11 06:06:33 UTC] VM test-vm exists: False
+[2026-12-11 06:06:33 UTC] /usr/bin/pacat-simple-vchan sha256: bda798ca6bdf98fc1eefdbc5ab06a219f799605e4b052e9cb48b7b1d2a86f974
+$ rpm -V qubes-audio-daemon qubes-gui-daemon
+[2026-12-11 06:06:33 UTC] rpm -V exit_code=0 output_bytes=0
+[2026-12-11 06:06:33 UTC] QA_RUN_COMPLETE
+
+========================================================================
+PART 2: STANDALONE MINIMAL PR #198 BINARY (01-qubes-gui-daemon-pacat-mic-detach.diff)
+========================================================================
+[2026-12-11 06:30:52 UTC] Starting bare-metal Qubes OS 4.3.2 microphone detach QA verification
+$ rpm -q xen-hypervisor qubes-audio-daemon qubes-gui-daemon pipewire-pulseaudio
+xen-hypervisor-4.19.6-7.fc41.x86_64
+qubes-audio-daemon-4.3.20-1.fc41.x86_64
+qubes-gui-daemon-4.3.20-1.fc41.x86_64
+pipewire-pulseaudio-1.2.8-1.fc41.x86_64
+[2026-12-11 06:30:52 UTC] Stock /usr/bin/pacat-simple-vchan sha256=bda798ca6bdf98fc1eefdbc5ab06a219f799605e4b052e9cb48b7b1d2a86f974
+[2026-12-11 06:30:52 UTC] Patched /tmp/pacat-simple-vchan.micfix-only-4.3.20 sha256=53143bfbb9e0a09723effd5c06d11ec0f63a624c5f98b2c7bcfe54508f823c1b
+test-vm: non-existent!
+$ qvm-create --class AppVM --template fedora-44-xfce --label red test-vm
+$ qvm-prefs test-vm netvm ''
+$ qvm-prefs test-vm memory 1024
+$ qvm-prefs test-vm maxmem 1024
+$ qvm-prefs test-vm template
+fedora-44-xfce
+$ qvm-prefs test-vm netvm
+$ qvm-prefs test-vm audiovm
+dom0
+$ qvm-start test-vm
+$ qvm-run -p -u user test-vm 'id && uname -r'
+uid=1000(user) gid=1000(user) groups=1000(user),98(qubes) context=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
+6.18.64-1.qubes.fc41.x86_64
+$ qvm-run -p -u user test-vm 'XDG_RUNTIME_DIR=/run/user/1000 systemctl --user mask --runtime --now pipewire.socket pipewire-pulse.socket pipewire.service pipewire-pulse.service wireplumber.service >/dev/null 2>&1 || true; pkill -u user -9 -x pipewire 2>/dev/null || true; pkill -u user -9 -x pipewire-pulse 2>/dev/null || true; pkill -u user -9 -x wireplumber 2>/dev/null || true; sleep 0.3; pgrep -u user -a '"'"'pipewire|wireplumber'"'"' || echo '"'"'GUEST_AUDIO_UNITS_STOPPED'"'"''
+GUEST_AUDIO_UNITS_STOPPED
+$ qvm-run -p -u user test-vm 'python3 -c '"'"'import ctypes; print(ctypes.CDLL("libvchan-xen.so.1"))'"'"''
+<CDLL 'libvchan-xen.so.1', handle 5baf3ecf7840 at 0x76cc5a81d550>
+
+##############################################################################
+[2026-12-11 06:31:01 UTC] Bind-mounting /tmp/pacat-simple-vchan.micfix-only-4.3.20 over /usr/bin/pacat-simple-vchan (read-only)
+##############################################################################
+$ mount --bind -o ro /tmp/pacat-simple-vchan.micfix-only-4.3.20 /usr/bin/pacat-simple-vchan
+[2026-12-11 06:31:02 UTC] Bind-mounted /usr/bin/pacat-simple-vchan sha256=53143bfbb9e0a09723effd5c06d11ec0f63a624c5f98b2c7bcfe54508f823c1b
+
+==============================================================================
+[2026-12-11 06:31:02 UTC] BEGIN CASE: binary=micfix-only-4.3.20 mode=slow_reader
+==============================================================================
+  [guest] VCHAN_SERVERS_READY mode=slow_reader
+$ (as user) /usr/bin/pacat-simple-vchan -l 418 test-vm
+  [dom0-pacat] 1796970662.659162 no /audio-input-config/test-vm entry in QubesDB
+  [dom0-pacat] 1796970662.660368 Connection to qube established, connecting to PulseAudio daemon
+  [dom0-pacat] 1796970662.664075 Connection established.
+  [dom0-pacat] 1796970662.689057 Stream successfully created.
+  [dom0-pacat] 1796970662.689079 Buffer metrics: maxlength=4194304, tlength=3072, prebuf=2052, minreq=1024
+  [dom0-pacat] 1796970662.689101 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796970662.689120 Connected to device auto_null (34, not suspended).
+  [dom0-pacat] 1796970662.689531 Stream buffer attributes changed.
+[2026-12-11 06:31:02 UTC] Verified live pacat-simple-vchan pid=280332 cmdline='/usr/bin/pacat-simple-vchan -l 418 test-vm' /proc/280332/exe sha256=53143bfbb9e0a09723effd5c06d11ec0f63a624c5f98b2c7bcfe54508f823c1b
+  [guest] VCHAN_CONNECTED_AND_STARTED write_rc=4
+  [dom0-pacat] 1796970663.021211 Recording requested but not allowed
+[2026-12-11 06:31:03 UTC] QubesDB /audio-input-request/test-vm = '1'
+$ qvm-device mic attach test-vm dom0:mic
+  [dom0-pacat] 1796970663.100967 Setting audio-input to enabled
+  [dom0-pacat] 1796970663.115819 Stream successfully created.
+  [dom0-pacat] 1796970663.115831 Buffer metrics: maxlength=4194304, tlength=4096, prebuf=4294967295, minreq=4294967295
+  [dom0-pacat] 1796970663.115845 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796970663.115855 Connected to device auto_null.monitor (34, not suspended).
+  [dom0-pacat] 1796970663.115919 Recording start
+[2026-12-11 06:31:03 UTC] Mic attached: /audio-input-config/test-vm='1', /audio-input/test-vm='1' (ready in 96.5 ms)
+[2026-12-11 06:31:03 UTC] Injecting 3.0s of 0x11 PCM (44100 Hz, 2 ch, PA_SAMPLE_S16LE=3) into dom0 Dummy Output...
+  [guest] GUEST_PROGRESS elapsed=1.05s total=32768 c11=25184 c5a=0 avail=8192 idle=0.05s paused=False
+  [dom0-pcm] INJECTOR_2S_MARK
+  [guest] GUEST_PROGRESS elapsed=2.09s total=71680 c11=64096 c5a=0 avail=8192 idle=0.05s paused=False
+  [guest] GUEST_PROGRESS elapsed=3.14s total=110592 c11=103008 c5a=0 avail=8192 idle=0.05s paused=False
+  [dom0-pcm] INJECTOR_DONE byte=0x11 duration=3.0s bytes=529200 drain_rc=0
+  [guest] GUEST_ACK_MARK_DETACH total_bytes=112640 c11=105056 c5a=0
+$ qvm-device mic detach test-vm dom0:mic
+  [dom0-pacat] 1796970666.275984 Setting audio-input to disabled
+  [dom0-pacat] 1796970666.279370 rec stream terminated
+[2026-12-11 06:31:06 UTC] qvm-device mic detach returned in 88.5 ms
+$ qvm-device mic ls
+dom0:mic  Microphone: default microphone  
+$ qubesdb-read /audio-input-config/test-vm
+0
+$ qubesdb-read /audio-input/test-vm
+0
+[2026-12-11 06:31:06 UTC] Waiting 2.0 full seconds after detach before post-detach 0x5A PCM injection...
+  [guest] GUEST_PROGRESS elapsed=4.18s total=124928 c11=117344 c5a=0 avail=0 idle=0.71s paused=False
+  [guest] GUEST_PROGRESS elapsed=5.23s total=124928 c11=117344 c5a=0 avail=0 idle=1.76s paused=False
+[2026-12-11 06:31:08 UTC] At +2.0s post-detach: /audio-input/test-vm='0', transition_ms_so_far=80.64253098564222
+[2026-12-11 06:31:08 UTC] Injecting 5.0s of 0x5A PCM (post-detach audio) into dom0 Dummy Output...
+  [guest] GUEST_PROGRESS elapsed=6.27s total=124928 c11=117344 c5a=0 avail=0 idle=2.80s paused=False
+  [guest] GUEST_PROGRESS elapsed=7.32s total=124928 c11=117344 c5a=0 avail=0 idle=3.85s paused=False
+  [guest] GUEST_PROGRESS elapsed=8.36s total=124928 c11=117344 c5a=0 avail=0 idle=4.89s paused=False
+  [guest] GUEST_PROGRESS elapsed=9.41s total=124928 c11=117344 c5a=0 avail=0 idle=5.94s paused=False
+  [dom0-pcm] INJECTOR_DONE byte=0x5A duration=5.0s bytes=882000 drain_rc=0
+[2026-12-11 06:31:13 UTC] slow_reader: continuing 2048 B / 55 ms reads to drain vchan/stream backlog (up to 44s, or early exit once vchan is idle >= 3.5s)...
+  [guest] GUEST_PROGRESS elapsed=10.45s total=124928 c11=117344 c5a=0 avail=0 idle=6.98s paused=False
+  [guest] GUEST_PROGRESS elapsed=11.50s total=124928 c11=117344 c5a=0 avail=0 idle=8.03s paused=False
+  [guest] GUEST_PROGRESS elapsed=12.54s total=124928 c11=117344 c5a=0 avail=0 idle=9.07s paused=False
+  [guest] GUEST_PROGRESS elapsed=13.59s total=124928 c11=117344 c5a=0 avail=0 idle=10.12s paused=False
+  [guest] GUEST_PROGRESS elapsed=14.63s total=124928 c11=117344 c5a=0 avail=0 idle=11.16s paused=False[2026-12-11 06:31:17 UTC] slow_reader: guest vchan idle for 11.16s (avail=0); drain complete.
+
+  [dom0-pacat] 1796970677.714938 vchan_is_eof
+  [guest] GUEST_FINAL_JSON {"bytes_at_detach_mark": 112640, "bytes_at_pause": null, "bytes_at_resume": null, "mode": "slow_reader", "post_detach_0x5A_bytes": 0, "pre_detach_0x11_bytes": 117344, "s16le_exact_0x0000_bytes": 7460, "s16le_exact_0x1111_bytes": 117308, "s16le_exact_0x5A5A_bytes": 0, "total_bytes": 124928, "zero_0x00_bytes": 7478}
+  [dom0-pacat] 1796970677.715215 vchan_is_eof
+  [dom0-pacat] 1796970677.715264 pulseaudio connection terminated
+  [dom0-pacat] 1796970677.716771 mic allowed: initial value read from Qubes DB '0'
+[2026-12-11 06:31:17 UTC] CASE RESULT [micfix-only-4.3.20 / slow_reader]: pre_detach_0x11_bytes=117344, post_detach_0x5A_bytes=0, total_bytes=124928, /audio-input/test-vm->0 transition_ms=80.64253098564222
+
+==============================================================================
+[2026-12-11 06:31:17 UTC] BEGIN CASE: binary=micfix-only-4.3.20 mode=stall_reattach
+==============================================================================
+  [guest] VCHAN_SERVERS_READY mode=stall_reattach
+$ (as user) /usr/bin/pacat-simple-vchan -l 418 test-vm
+  [dom0-pacat] 1796970678.576152 mic allowed: initial value read from Qubes DB '0'
+  [dom0-pacat] 1796970678.577290 Connection to qube established, connecting to PulseAudio daemon
+  [dom0-pacat] 1796970678.580881 Connection established.
+  [dom0-pacat] 1796970678.596484 Stream successfully created.
+  [dom0-pacat] 1796970678.596499 Buffer metrics: maxlength=4194304, tlength=3072, prebuf=2052, minreq=1024
+  [dom0-pacat] 1796970678.596515 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796970678.596530 Connected to device auto_null (34, not suspended).
+  [dom0-pacat] 1796970678.596784 Stream buffer attributes changed.
+[2026-12-11 06:31:18 UTC] Verified live pacat-simple-vchan pid=280358 cmdline='/usr/bin/pacat-simple-vchan -l 418 test-vm' /proc/280358/exe sha256=53143bfbb9e0a09723effd5c06d11ec0f63a624c5f98b2c7bcfe54508f823c1b
+  [dom0-pacat] 1796970678.936459 Recording requested but not allowed
+  [guest] VCHAN_CONNECTED_AND_STARTED write_rc=4
+[2026-12-11 06:31:18 UTC] QubesDB /audio-input-request/test-vm = '1'
+$ qvm-device mic attach test-vm dom0:mic
+  [dom0-pacat] 1796970679.025407 Setting audio-input to enabled
+  [dom0-pacat] 1796970679.040186 Stream successfully created.
+  [dom0-pacat] 1796970679.040199 Buffer metrics: maxlength=4194304, tlength=4096, prebuf=4294967295, minreq=4294967295
+  [dom0-pacat] 1796970679.040211 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796970679.040222 Connected to device auto_null.monitor (34, not suspended).
+  [dom0-pacat] 1796970679.040367 Recording start
+[2026-12-11 06:31:19 UTC] Mic attached: /audio-input-config/test-vm='1', /audio-input/test-vm='1' (ready in 105.5 ms)
+[2026-12-11 06:31:19 UTC] Injecting 3.0s of 0x11 PCM (44100 Hz, 2 ch, PA_SAMPLE_S16LE=3) into dom0 Dummy Output...
+  [guest] GUEST_PROGRESS elapsed=1.01s total=157696 c11=146348 c5a=0 avail=2048 idle=0.02s paused=False
+  [dom0-pcm] INJECTOR_2S_MARK
+[2026-12-11 06:31:20 UTC] stall_reattach: pausing guest vchan reader (0 B/s) 1.0s BEFORE detach...
+  [guest] GUEST_ACK_PAUSED total_bytes=329728
+  [guest] GUEST_PROGRESS elapsed=2.01s total=329728 c11=318380 c5a=0 avail=8192 idle=0.04s paused=True
+  [guest] GUEST_PROGRESS elapsed=3.02s total=329728 c11=318380 c5a=0 avail=8192 idle=1.05s paused=True
+  [dom0-pcm] INJECTOR_DONE byte=0x11 duration=3.0s bytes=529200 drain_rc=0
+  [guest] GUEST_ACK_MARK_DETACH total_bytes=329728 c11=318380 c5a=0
+$ qvm-device mic detach test-vm dom0:mic
+  [dom0-pacat] 1796970682.199485 Setting audio-input to disabled
+  [dom0-pacat] 1796970682.203008 rec stream terminated
+[2026-12-11 06:31:22 UTC] qvm-device mic detach returned in 86.2 ms
+$ qvm-device mic ls
+dom0:mic  Microphone: default microphone  
+$ qubesdb-read /audio-input-config/test-vm
+0
+$ qubesdb-read /audio-input/test-vm
+0
+[2026-12-11 06:31:22 UTC] Waiting 2.0 full seconds after detach before post-detach 0x5A PCM injection...
+  [guest] GUEST_PROGRESS elapsed=4.02s total=329728 c11=318380 c5a=0 avail=8192 idle=2.05s paused=True
+  [guest] GUEST_PROGRESS elapsed=5.03s total=329728 c11=318380 c5a=0 avail=8192 idle=3.06s paused=True
+[2026-12-11 06:31:24 UTC] At +2.0s post-detach: /audio-input/test-vm='0', transition_ms_so_far=78.06079799775034
+[2026-12-11 06:31:24 UTC] Injecting 5.0s of 0x5A PCM (post-detach audio) into dom0 Dummy Output...
+  [guest] GUEST_PROGRESS elapsed=6.04s total=329728 c11=318380 c5a=0 avail=8192 idle=4.07s paused=True
+  [guest] GUEST_PROGRESS elapsed=7.05s total=329728 c11=318380 c5a=0 avail=8192 idle=5.07s paused=True
+  [guest] GUEST_PROGRESS elapsed=8.05s total=329728 c11=318380 c5a=0 avail=8192 idle=6.08s paused=True
+  [guest] GUEST_PROGRESS elapsed=9.06s total=329728 c11=318380 c5a=0 avail=8192 idle=7.09s paused=True
+  [guest] GUEST_PROGRESS elapsed=10.07s total=329728 c11=318380 c5a=0 avail=8192 idle=8.10s paused=True
+  [dom0-pcm] INJECTOR_DONE byte=0x5A duration=5.0s bytes=882000 drain_rc=0
+[2026-12-11 06:31:29 UTC] stall_reattach: detached window complete (/audio-input/test-vm during detach='0', transition_ms=78.06079799775034); now re-attaching dom0:mic and draining!
+$ qvm-device mic attach test-vm dom0:mic
+  [dom0-pacat] 1796970689.993214 Setting audio-input to enabled
+  [dom0-pacat] 1796970690.004246 Stream successfully created.
+  [dom0-pacat] 1796970690.004258 Buffer metrics: maxlength=4194304, tlength=4096, prebuf=4294967295, minreq=4294967295
+  [dom0-pacat] 1796970690.004271 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.
+  [dom0-pacat] 1796970690.004281 Connected to device auto_null.monitor (34, not suspended).
+  [dom0-pacat] 1796970690.004366 Recording start
+  [guest] GUEST_PROGRESS elapsed=11.08s total=329728 c11=318380 c5a=0 avail=8192 idle=9.11s paused=True
+  [guest] GUEST_ACK_RESUMED total_bytes=329728 start_rc=4
+  [dom0-pacat] 1796970690.356471 Recording start
+  [guest] GUEST_PROGRESS elapsed=12.09s total=518144 c11=326572 c5a=0 avail=0 idle=0.01s paused=False
+  [guest] GUEST_PROGRESS elapsed=13.10s total=694272 c11=326572 c5a=0 avail=0 idle=0.01s paused=False
+  [guest] GUEST_PROGRESS elapsed=14.10s total=870400 c11=326572 c5a=0 avail=0 idle=0.01s paused=False
+$ qvm-device mic detach test-vm dom0:mic
+  [dom0-pacat] 1796970693.932139 Setting audio-input to disabled
+  [dom0-pacat] 1796970693.934862 rec stream terminated
+  [dom0-pacat] 1796970693.974709 vchan_is_eof
+  [guest] GUEST_FINAL_JSON {"bytes_at_detach_mark": 329728, "bytes_at_pause": 329728, "bytes_at_resume": 329728, "mode": "stall_reattach", "post_detach_0x5A_bytes": 0, "pre_detach_0x11_bytes": 326572, "s16le_exact_0x0000_bytes": 703440, "s16le_exact_0x1111_bytes": 326540, "s16le_exact_0x5A5A_bytes": 0, "total_bytes": 1030144, "zero_0x00_bytes": 703456}
+  [dom0-pacat] 1796970693.975043 vchan_is_eof
+  [dom0-pacat] 1796970693.975098 pulseaudio connection terminated
+  [dom0-pacat] 1796970693.976453 mic allowed: initial value read from Qubes DB '0'
+[2026-12-11 06:31:34 UTC] CASE RESULT [micfix-only-4.3.20 / stall_reattach]: pre_detach_0x11_bytes=326572, post_detach_0x5A_bytes=0, total_bytes=1030144, /audio-input/test-vm->0 transition_ms=78.06079799775034
+[2026-12-11 06:31:34 UTC] Unmounting bind mount on /usr/bin/pacat-simple-vchan immediately...
+[2026-12-11 06:31:34 UTC] Post-unmount /usr/bin/pacat-simple-vchan sha256=bda798ca6bdf98fc1eefdbc5ab06a219f799605e4b052e9cb48b7b1d2a86f974 (matches stock=True)
+
+==============================================================================
+FINAL_SUMMARY_JSON [
+  {
+    "binary": "micfix-only-4.3.20",
+    "bytes_at_detach_mark": 112640,
+    "bytes_at_pause": null,
+    "bytes_at_resume": null,
+    "mode": "slow_reader",
+    "pacat_exe_sha256": "53143bfbb9e0a09723effd5c06d11ec0f63a624c5f98b2c7bcfe54508f823c1b",
+    "pacat_pid": 280332,
+    "post_detach_0x5A_bytes": 0,
+    "pre_detach_0x11_bytes": 117344,
+    "qdb_audio_input_0_transition_ms": 80.64253098564222,
+    "qdb_audio_input_status_end_of_detach": "0",
+    "s16le_exact_0x0000_bytes": 7460,
+    "s16le_exact_0x1111_bytes": 117308,
+    "s16le_exact_0x5A5A_bytes": 0,
+    "total_bytes": 124928,
+    "zero_0x00_bytes": 7478
+  },
+  {
+    "binary": "micfix-only-4.3.20",
+    "bytes_at_detach_mark": 329728,
+    "bytes_at_pause": 329728,
+    "bytes_at_resume": 329728,
+    "mode": "stall_reattach",
+    "pacat_exe_sha256": "53143bfbb9e0a09723effd5c06d11ec0f63a624c5f98b2c7bcfe54508f823c1b",
+    "pacat_pid": 280358,
+    "post_detach_0x5A_bytes": 0,
+    "pre_detach_0x11_bytes": 326572,
+    "qdb_audio_input_0_transition_ms": 78.06079799775034,
+    "qdb_audio_input_status_end_of_detach": "0",
+    "s16le_exact_0x0000_bytes": 703440,
+    "s16le_exact_0x1111_bytes": 326540,
+    "s16le_exact_0x5A5A_bytes": 0,
+    "total_bytes": 1030144,
+    "zero_0x00_bytes": 703456
+  }
+]
+==============================================================================
+
+==============================================================================
+[2026-12-11 06:31:34 UTC] FINALLY CLEANUP: restoring bare-metal dom0 to pristine state
+==============================================================================
+$ qvm-kill test-vm
+$ qvm-remove --force test-vm
+[2026-12-11 06:31:37 UTC] Removed /tmp/pacat-simple-vchan.micfix-only-4.3.20
+[2026-12-11 06:31:37 UTC] Bind mount active on /usr/bin/pacat-simple-vchan: False
+[2026-12-11 06:31:37 UTC] /tmp/pacat-simple-vchan.micfix-only-4.3.20 exists: False
+test-vm: non-existent!
+[2026-12-11 06:31:37 UTC] VM test-vm exists: False
+[2026-12-11 06:31:37 UTC] /usr/bin/pacat-simple-vchan sha256: bda798ca6bdf98fc1eefdbc5ab06a219f799605e4b052e9cb48b7b1d2a86f974
+$ rpm -V qubes-audio-daemon qubes-gui-daemon
+[2026-12-11 06:31:37 UTC] rpm -V exit_code=0 output_bytes=0
+[2026-12-11 06:31:37 UTC] QA_RUN_COMPLETE

@@ -1,0 +1,206 @@
+Trace 58: hardened qemu-stubdom-linux rootfs images booted on bare-metal Qubes OS 4.3.2 with Intel VT-d IOMMU, 00:14.0 xHCI passthrough, and dom0 :0 GUI window
+
+Where: bare-metal Qubes OS 4.3.2 host (xen-hypervisor-4.19.6-7.fc41, xen-hvm-stubdom-linux-4.3.4-1.fc41, xen-hvm-stubdom-linux-full-4.3.4-1.fc41, qubes-gui-dom0-4.3.20-1.fc41) with Intel VT-d IOMMU active (Queued Invalidation, Interrupt Remapping, Shared EPT tables).
+Hardened images tested: qemu-stubdom-linux-rootfs.hardened (sha256 7ec42c53b860...) and qemu-stubdom-linux-full-rootfs.hardened (sha256 98a598ad9985...), carrying the verified QEMU 9.0.2 and stubdom init/vchan-socket-proxy hardening patches.
+Evidence tier: live bare-metal Xen 4.19.6 HVM + stubdomain boot with physical PCIe xHCI passthrough (0000:00:14.0, MSI pirq 151) and live dom0 DISPLAY=:0 X11 window mapping, followed by clean shutdown, xhci_hcd rebind, unmount, and rpm -V rc=0.
+
+========================================================================
+=== BARE-METAL QUBES OS 4.3.2 XEN 4.19.6 + INTEL VT-d HARDENED STUBDOM LIVE VERIFICATION ===
+Fri Dec 11 06:19:26 AM UTC 2026
+6.18.64-1.qubes.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+xen-hvm-stubdom-linux-4.3.4-1.fc41.x86_64
+xen-hvm-stubdom-linux-full-4.3.4-1.fc41.x86_64
+qubes-gui-dom0-4.3.20-1.fc41.x86_64
+virt_caps              : pv hvm hvm_directio pv_directio hap iommu_hap_pt_share vmtrace gnttab-v1
+xen_version            : 4.19.6
+(XEN) Xen version 4.19.6 (mockbuild@[unknown]) (gcc (GCC) 14.3.1 20251022 (Red Hat 14.3.1-4)) debug=n Fri Dec  4 04:44:15 UTC 2026
+(XEN) Intel VT-d iommu 0 supported page sizes: 4kB, 2MB, 1GB
+(XEN) Intel VT-d Snoop Control enabled.
+(XEN) Intel VT-d Dom0 DMA Passthrough not enabled.
+(XEN) Intel VT-d Queued Invalidation enabled.
+(XEN) Intel VT-d Interrupt Remapping enabled.
+(XEN) Intel VT-d Posted Interrupt not enabled.
+(XEN) Intel VT-d Shared EPT tables enabled.
+(XEN) Interrupt remapping enabled
+
+=== [1] Baseline Stubdom Images & Physical USB 3.2 xHCI Controller (0000:00:14.0) ===
+$ sha256sum /usr/libexec/xen/boot/qemu-stubdom-linux-*rootfs
+ea2c9fe1fd4cb70fff6bf0119c3be7611cfbccf8ad00f46da319fb77fcd7804d  /usr/libexec/xen/boot/qemu-stubdom-linux-full-rootfs
+9e7934a24e2fa04f968d9bf11ab956aa7c35f1cb87d6b73d8d883ae5ef448778  /usr/libexec/xen/boot/qemu-stubdom-linux-rootfs
+$ sha256sum /tmp/bm-stubdom-vtd/qemu-stubdom-linux-*.hardened
+98a598ad99857b2341e407e37fda5799386fe177a0eec0bbee8f7771041d0686  /tmp/bm-stubdom-vtd/qemu-stubdom-linux-full-rootfs.hardened
+7ec42c53b8601465a82f43b76e40caa43233e7d90a927b1e3a21e44e272d8f25  /tmp/bm-stubdom-vtd/qemu-stubdom-linux-rootfs.hardened
+$ lspci -nn -k -s 00:14.0
+00:14.0 USB controller [0c03]: Intel Corporation Tiger Lake-H USB 3.2 Gen 2x1 xHCI Host Controller [8086:43ed] (rev 11)
+	DeviceName: Onboard - Other
+	Subsystem: Gigabyte Technology Co., Ltd Device [1458:1000]
+	Kernel driver in use: xhci_hcd
+	Kernel modules: xhci_pci
+
+=== [2] Bind-Mount Hardened Stubdom Rootfs Images & Verify Active SHA-256 ===
+$ grep '/usr/libexec/xen/boot/qemu-stubdom-linux-' /proc/self/mountinfo
+144 45 0:42 /bm-stubdom-vtd/qemu-stubdom-linux-rootfs.hardened /usr/libexec/xen/boot/qemu-stubdom-linux-rootfs ro,nosuid,nodev shared:78 - tmpfs tmpfs rw,size=1992672k,nr_inodes=1048576,inode64
+305 45 0:42 /bm-stubdom-vtd/qemu-stubdom-linux-full-rootfs.hardened /usr/libexec/xen/boot/qemu-stubdom-linux-full-rootfs ro,nosuid,nodev shared:78 - tmpfs tmpfs rw,size=1992672k,nr_inodes=1048576,inode64
+$ sha256sum /usr/libexec/xen/boot/qemu-stubdom-linux-*rootfs
+98a598ad99857b2341e407e37fda5799386fe177a0eec0bbee8f7771041d0686  /usr/libexec/xen/boot/qemu-stubdom-linux-full-rootfs
+7ec42c53b8601465a82f43b76e40caa43233e7d90a927b1e3a21e44e272d8f25  /usr/libexec/xen/boot/qemu-stubdom-linux-rootfs
+
+=== [3] Create Offline HVM test-hvm-vtd, Assign dom0:00_14.0 (VT-d), and Boot ===
+$ qvm-create --class AppVM --template fedora-44-xfce --label red test-hvm-vtd
+$ qvm-pci assign --required --option no-strict-reset=true test-hvm-vtd dom0:00_14.0
+$ qvm-prefs test-hvm-vtd virt_mode kernel netvm memory maxmem
+virt_mode=hvm
+kernel=6.18.64-1.fc41
+netvm=
+memory=1024
+maxmem=1024
+$ qvm-pci ls | grep 00_14.0
+dom0:00_14.0                  PCI_USB: Intel Corporation Tiger Lake-H USB 3.2 Gen 2x1 xHCI Host Controller          
+$ qvm-start test-hvm-vtd
+
+=== [4] Active Xen Domains & Hardened Stubdom Console Log (VT-d Passthrough + MSI) ===
+$ xl list
+Name                                        ID   Mem VCPUs	State	Time(s)
+Domain-0                                     0  4080     6     r-----    9119.1
+test-hvm-vtd                               416  1008     2     r-----       6.7
+test-hvm-vtd-dm                            417   144     1     -b----       4.0
+$ tail -n 35 /var/log/xen/console/guest-test-hvm-vtd-dm.log
+[2026-12-11 06:19:32] from-unix: {"return": {}, "id": 2020372737}
+
+[2026-12-11 06:19:32] 
+[2026-12-11 06:19:32] wrote 34 bytes to vchan
+[2026-12-11 06:19:32] from-vchan: {"execute":"device_add","id":2020372736,"arguments":{"driver":"xen-pci-passthrough","id":"pci-pt-00_14.0","hostaddr":"0000:00:14.0"}}
+
+[2026-12-11 06:19:32] 
+[2026-12-11 06:19:32] [00:06.0] xen_pt_realize: Assigning real physical device 00:14.0 to devfn 0x30
+[2026-12-11 06:19:32] [00:06.0] xen_pt_register_regions: IO region 0 registered (size=0x00010000 base_addr=0xa3400000 type: 0x4)
+[2026-12-11 06:19:32] [00:06.0] xen_pt_config_reg_init: Offset 0x0006 mismatch! Emulated=0x0010, host=0x0290, syncing to 0x0290.
+[2026-12-11 06:19:32] [00:06.0] xen_pt_config_reg_init: Offset 0x0010 mismatch! Emulated=0x0000, host=0xa3400004, syncing to 0xa3400004.
+[2026-12-11 06:19:32] [00:06.0] xen_pt_config_reg_init: Offset 0x0072 mismatch! Emulated=0x0000, host=0x01c2, syncing to 0x0002.
+[2026-12-11 06:19:32] [00:06.0] xen_pt_pm_ctrl_reg_init_off: PCI power management control passthrough is off
+[2026-12-11 06:19:32] [00:06.0] xen_pt_config_reg_init: Offset 0x0082 mismatch! Emulated=0x0000, host=0x0086, syncing to 0x0080.
+[2026-12-11 06:19:32] [00:06.0] xen_pt_pci_intx: intx=1
+[2026-12-11 06:19:32] [00:06.0] xen_pt_realize: Real physical device 00:14.0 registered successfully
+[2026-12-11 06:19:32] from-unix: {"return": {}, "id": 2020372736}
+
+[2026-12-11 06:19:32] 
+[2026-12-11 06:19:32] wrote 34 bytes to vchan
+[2026-12-11 06:19:32] from-vchan: {"execute":"query-pci","id":2020372738}
+
+[2026-12-11 06:19:32] 
+[2026-12-11 06:19:32] from-unix: {"return": [{"bus": 0, "devices": [{"irq_pin": 0, "bus": 0, "qdev_id": "", "slot": 0, "class_info": {"class": 1536, "desc": "Host bridge"}, "id": {"device": 4663, "subsystem-vendor": 6900, "vendor": 32902, "subsystem": 4352}, "function": 0, "regions": []}, {"irq_pin": 0, "bus": 0, "qdev_id": "", "slot": 1, "class_info": {"class": 1537, "desc": "ISA bridge"}, "id": {"device": 28672, "subsystem-vendor": 6900, "vendor": 32902, "subsystem": 4352}, "function": 0, "regions": []}, {"irq_pin": 0, "bus": 0, "qdev_id": "", "slot": 1, "class_info": {"class": 257, "desc": "IDE controller"}, "id": {"device": 28688, "subsystem-vendor": 6900, "vendor": 32902, "subsystem": 4352}, "function": 1, "regions": [{"bar": 4, "size": 16, "address": -1, "type": "io"}]}, {"irq_pin": 1, "bus": 0, "qdev_id": "", "irq": 0, "slot": 1, "class_info": {"class": 1664, "desc": "Bridge"}, "id": {"device": 28947, "subsystem-vendor": 6900, "vendor": 32902, "subsystem": 4352}, "function": 3, "regions": []}, {"irq_pin": 1, "bus": 0, "qdev_id": "", "irq": 0, "slot": 2, "class_info": {"class": 65408}, "id": {"device": 1, "subsystem-vendor": 22611, "vendor": 22611, "subsystem": 1}, "function": 0, "regions": [{"bar": 0, "size": 256, "address": -1, "type": "io"}, {"prefetch": true, "mem_type_64": false, "bar": 1, "size": 16777216, "address": -1, "type": "memory"}]}, {"irq_pin": 1, "bus": 0, "qdev_id": "", "irq": 0, "slot": 3, "class_info": {"class": 256, "desc": "SCSI controller"}, "id": {"device": 18, "subsystem-vendor": 0, "vendor": 4096, "subsystem": 4096}, "function": 0, "regions": [{"bar": 0, "size": 256, "address": -1, "type": "io"}, {"prefetch": false, "mem_type_64": false, "bar": 1, "size": 1024, "address": -1, "type": "memory"}, {"prefetch": false, "mem_type_64": false, "bar": 2, "size": 8192, "address": -1, "type": "memory"}]}, {"irq_pin": 0, "bus": 0, "qdev_id": "", "slot": 4, "class_info": {"class": 768, "desc": "VGA controller"}, "id": {"device": 4369, "subsystem-vendor": 6900, "vendor": 4660, "subsystem": 4352}, "function": 0, "regions": [{"prefetch": true, "mem_type_64": false, "bar": 0, "size": 16777216, "address": -1, "type": "memory"}, {"prefetch": false, "mem_type_64": false, "bar": 2, "size": 4096, "address": -1, "type": "memory"}, {"prefetch": false, "mem_type_64": false, "bar": 6, "size": 65536, "address": -1, "type": "memory"}]}, {"irq_pin": 4, "bus": 0, "qdev_id": "ehci", "irq": 0, "slot": 5, "class_info": {"class": 3075, "desc": "USB controller"}, "id": {"device": 9421, "subsystem-vendor": 6900, "vendor": 32902, "subsystem": 4352}, "function": 0, "regions": [{"prefetch": false, "mem_type_64": false, "bar": 0, "size": 4096, "address": -1, "type": "memory"}]}, {"irq_pin": 1, "bus": 0, "qdev_id": "pci-pt-00_14.0", "irq": 0, "slot": 6, "class_info": {"class": 0}, "id": {"device": 17389, "subsystem-vendor": 0, "vendor": 32902, "subsystem": 0}, "function": 0, "regions": [{"prefetch": false, "mem_type_64": true, "bar": 0, "size": 65536, "address": -1, "type": "memory"}]}]}], "id": 2020372738}
+
+[2026-12-11 06:19:32] 
+[2026-12-11 06:19:32] wrote 2048 bytes to vchan
+[2026-12-11 06:19:32] wrote 973 bytes to vchan
+[2026-12-11 06:19:32] vchan client disconnected
+[2026-12-11 06:19:34] {"timestamp": {"seconds": 1796969974, "microseconds": 294622}, "event": "DEVICE_DELETED", "data": {"path": "/machine/unattached/device[8]"}}
+
+[2026-12-11 06:19:34] {"timestamp": {"seconds": 1796969974, "microseconds": 297998}, "event": "DEVICE_DELETED", "data": {"path": "/machine/unattached/device[7]"}}
+
+[2026-12-11 06:19:34] {"timestamp": {"seconds": 1796969974, "microseconds": 300791}, "event": "DEVICE_DELETED", "data": {"path": "/machine/unattached/device[6]"}}
+
+[2026-12-11 06:19:34] {"timestamp": {"seconds": 1796969974, "microseconds": 300940}, "event": "DEVICE_DELETED", "data": {"path": "/machine/peripheral-anon/device[3]"}}
+
+[2026-12-11 06:19:34] {"timestamp": {"seconds": 1796969974, "microseconds": 300962}, "event": "DEVICE_DELETED", "data": {"path": "/machine/peripheral-anon/device[0]"}}
+
+[00:06.0] Write-back to unknown field 0xd8 (partially) inhibited (0x00000000)
+[2026-12-11 06:19:34] [00:06.0] If the device doesn't work, try enabling permissive mode
+[2026-12-11 06:19:34] [00:06.0] (unsafe) and if it helps report the problem to xen-devel
+[2026-12-11 06:19:38] [00:06.0] xen_pt_msgctrl_reg_write: setup MSI (register: 87).
+[2026-12-11 06:19:38] [00:06.0] xen_pt_msi_setup: MSI mapped with pirq 151.
+[2026-12-11 06:19:38] [00:06.0] msi_msix_update: Updating MSI with pirq 151 gvec 0x24 gflags 0x2 (entry: 0x0)
+
+=== [5] Inside HVM Guest: Kernel, Passed-Through PCIe xHCI (00:06.0), Block Devices, dmesg ===
+$ qvm-run --pass-io -u root test-hvm-vtd 'uname -a'
+Linux test-hvm-vtd 6.18.64-1.qubes.fc41.x86_64 #1 SMP PREEMPT_DYNAMIC Tue Nov 24 07:25:54 UTC 2026 x86_64 GNU/Linux
+$ qvm-run --pass-io -u root test-hvm-vtd 'lspci -nn -vv -s 00:06.0'
+00:06.0 USB controller [0c03]: Intel Corporation 500 Series Chipset Family USB 3.2 Gen 2x2 (20 Gbs) xHCI Host Controller [8086:43ed] (rev 11) (prog-if 30 [XHCI])
+	Subsystem: Gigabyte Technology Co., Ltd Device [1458:1000]
+	Physical Slot: 6
+	Control: I/O- Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx+
+	Status: Cap+ 66MHz- UDF- FastB2B+ ParErr- DEVSEL=medium >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 64, Cache Line Size: 64 bytes
+	Interrupts: pin B disabled, MSI(X) routed to IRQ 69
+	Region 0: Memory at f2010000 (64-bit, non-prefetchable) [size=64K]
+	Capabilities: [70] Power Management version 2
+		Flags: PMEClk- DSI- D1- D2- AuxCurrent=0mA PME(D0-,D1-,D2-,D3hot-,D3cold-)
+		Status: D0 NoSoftRst+ PME-Enable- DSel=0 DScale=0 PME-
+	Capabilities: [80] MSI: Enable+ Count=1/1 Maskable- 64bit+
+		Address: 00000000fee02000  Data: 0024
+	Capabilities: [90] Vendor Specific Information: Intel <unknown>
+	Capabilities: [b0] Vendor Specific Information: Intel Capabilities v1
+	Kernel driver in use: xhci_hcd
+	Kernel modules: xhci_pci
+
+$ qvm-run --pass-io -u root test-hvm-vtd 'lsblk'
+NAME    MAJ:MIN RM   SIZE RO TYPE MOUNTPOINTS
+xvda    202:0    1    20G  0 disk 
+├─xvda1 202:1    1   200M  0 part /efi
+├─xvda2 202:2    1     2M  0 part 
+└─xvda3 202:3    1  19.8G  0 part /
+xvdb    202:16   1     2G  0 disk /home
+                                  /usr/local
+                                  /rw
+xvdc    202:32   1    10G  0 disk 
+├─xvdc1 202:33   1     1G  0 part [SWAP]
+└─xvdc3 202:35   1     9G  0 part 
+xvdd    202:48   1 726.1M  1 disk 
+zram0   251:0    0   923M  0 disk [SWAP]
+$ qvm-run --pass-io -u root test-hvm-vtd "dmesg | grep -iE 'xhci|ehci'"
+[    3.619697] ehci-pci 0000:00:05.0: EHCI Host Controller
+[    3.619832] ehci-pci 0000:00:05.0: new USB bus registered, assigned bus number 1
+[    3.620423] ehci-pci 0000:00:05.0: irq 39, io mem 0xf2023000
+[    3.626533] ehci-pci 0000:00:05.0: USB 2.0 started, EHCI 1.00
+[    3.626722] usb usb1: Product: EHCI Host Controller
+[    3.626730] usb usb1: Manufacturer: Linux 6.18.64-1.qubes.fc41.x86_64 ehci_hcd
+[    3.639621] xhci_hcd 0000:00:06.0: xHCI Host Controller
+[    3.640480] xhci_hcd 0000:00:06.0: new USB bus registered, assigned bus number 2
+[    3.644315] xhci_hcd 0000:00:06.0: hcc params 0x20007fc1 hci version 0x120 quirks 0x0000000200009810
+[    3.648384] xhci_hcd 0000:00:06.0: xHCI Host Controller
+[    3.648974] xhci_hcd 0000:00:06.0: new USB bus registered, assigned bus number 3
+[    3.648991] xhci_hcd 0000:00:06.0: Host supports USB 3.2 Enhanced SuperSpeed
+[    3.649564] usb usb2: Product: xHCI Host Controller
+[    3.649580] usb usb2: Manufacturer: Linux 6.18.64-1.qubes.fc41.x86_64 xhci-hcd
+[    3.653878] usb usb3: Product: xHCI Host Controller
+[    3.653886] usb usb3: Manufacturer: Linux 6.18.64-1.qubes.fc41.x86_64 xhci-hcd
+[    3.866456] usb 1-1: new high-speed USB device number 2 using ehci-pci
+
+=== [6] GTK3 X11 Window Inside HVM Mapped onto dom0 DISPLAY=:0 ===
+$ DISPLAY=:0 xprop -id 0x4000192 _QUBES_VMNAME _QUBES_LABEL WM_NAME _NET_WM_NAME WM_STATE
+_QUBES_VMNAME(STRING) = "test-hvm-vtd"
+_QUBES_LABEL(CARDINAL) = 1
+WM_NAME(UTF8_STRING) = "Hardened Stubdom HVM Window"
+_NET_WM_NAME(UTF8_STRING) = "Hardened Stubdom HVM Window"
+WM_STATE(WM_STATE):
+		window state: Normal
+		icon window: 0x9aea1700
+
+=== [7] Clean Shutdown, 0000:00:14.0 Rebind to xhci_hcd, Unmount, Cleanup & rpm -V ===
+$ qvm-shutdown --wait test-hvm-vtd
+$ xl list
+Name                                        ID   Mem VCPUs	State	Time(s)
+Domain-0                                     0  4080     6     r-----    9122.0
+$ readlink /sys/bus/pci/devices/0000:00:14.0/driver
+../../../bus/pci/drivers/pciback
+$ xl pci-assignable-remove 00:14.0
+$ echo 0000:00:14.0 > /sys/bus/pci/drivers/xhci_hcd/bind
+$ readlink /sys/bus/pci/devices/0000:00:14.0/driver
+../../../bus/pci/drivers/xhci_hcd
+$ lspci -nn -k -s 00:14.0
+00:14.0 USB controller [0c03]: Intel Corporation Tiger Lake-H USB 3.2 Gen 2x1 xHCI Host Controller [8086:43ed] (rev 11)
+	DeviceName: Onboard - Other
+	Subsystem: Gigabyte Technology Co., Ltd Device [1458:1000]
+	Kernel driver in use: xhci_hcd
+	Kernel modules: xhci_pci
+$ umount /usr/libexec/xen/boot/qemu-stubdom-linux-rootfs
+$ umount /usr/libexec/xen/boot/qemu-stubdom-linux-full-rootfs
+$ qvm-remove --force test-hvm-vtd
+$ rm -rf /tmp/bm-stubdom-vtd /tmp/w.py
+$ sha256sum /usr/libexec/xen/boot/qemu-stubdom-linux-*rootfs
+ea2c9fe1fd4cb70fff6bf0119c3be7611cfbccf8ad00f46da319fb77fcd7804d  /usr/libexec/xen/boot/qemu-stubdom-linux-full-rootfs
+9e7934a24e2fa04f968d9bf11ab956aa7c35f1cb87d6b73d8d883ae5ef448778  /usr/libexec/xen/boot/qemu-stubdom-linux-rootfs
+$ rpm -V xen-hvm-stubdom-linux xen-hvm-stubdom-linux-full
+rpm_verify_rc=0
+BARE_METAL_HARDENED_STUBDOM_VTD_VERIFICATION_PASS

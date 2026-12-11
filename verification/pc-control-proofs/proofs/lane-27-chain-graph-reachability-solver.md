@@ -1,12 +1,12 @@
-# Lane 27 — Hand-Labeled 75-Advisory Multi-Hop Boundary Consistency & Cut-Set Check
+# Lane 27 — Hand-Labeled 76-Advisory Multi-Hop Boundary Consistency & Cut-Set Check
 
-With all verified patches applied across the 75 advisories in this repository, a systematic 1-to-8-hop graph search finds zero multi-hop cross-boundary Program Counter (`PC` / `RIP` / `EIP`) control paths between any pair of Qubes OS 4.3.2 domains. Before patching, the modeled graph contains five multi-hop cross-boundary `Class D` chains, and zero unassisted guest-to-`dom0` `PC`-control chains without either XSA-543 or a Stage-1 stubdomain and lab page-placement precondition.
+With all verified patches applied across the 76 advisories in this repository, a systematic 1-to-8-hop graph search finds zero multi-hop cross-boundary Program Counter (`PC` / `RIP` / `EIP`) control paths between any pair of Qubes OS 4.3.2 domains. Before patching, the modeled graph contains five multi-hop cross-boundary `Class D` chains, and zero unassisted guest-to-`dom0` `PC`-control chains without either XSA-543 or a Stage-1 stubdomain and lab page-placement precondition.
 
 ---
 
 ## Scope & Evidence Tier
 
-- **What this proves:** Multi-hop primitive composition and reachability (`1..8` hops) **strictly within the modeled 75-advisory primitive graph** (`14` in folder `01`, `58` in folder `02`, and `3` in folder `03`), cross-checked by a zero-indirect-call C state-machine verifier (`pc_guard.h` + `elf_cfg_check.py`).
+- **What this proves:** Multi-hop primitive composition and reachability (`1..8` hops) **strictly within the modeled 76-advisory primitive graph** (`15` in folder `01`, `58` in folder `02`, and `3` in folder `03`), cross-checked by a zero-indirect-call C state-machine verifier (`pc_guard.h` + `elf_cfg_check.py`).
 - **What this does not claim:** This solver is **not** a formal verification of all 30M+ lines of unmodeled Linux, Xen, QEMU, or Windows source code outside the 75 audited advisories.
 - **Evidence tier & traces:** Standalone Python BFS / transitive-closure solver (`test_chain_graph_solver.py`) and native/ASan+UBSan C bitmatrix verifier (`test_chain_primitive_algebra.c`) run on the build host; no new live Qubes OS VM test was executed in this lane. Companion single-hop and obscure-mechanism baseline: **`Trace 46`** (`traces/46-pc-register-control-absence-and-boundary-proofs.txt`); multi-hop chain composition verification run: **`Trace 47`**.
 
@@ -14,13 +14,13 @@ With all verified patches applied across the 75 advisories in this repository, a
 
 > **Model scope & single-label limit:** Each advisory edge in `test_chain_graph_solver.py` carries a hand-assigned primitive label, and the `1..8`-hop BFS tracks one active label at a time. It serves as a consistency and cut-set check over the 75 advisory classifications — it cannot automatically combine two sub-execution primitives inside one domain (such as an info leak plus a bounded counter write), which are instead analyzed directly in Lanes 19–26.
 
-## 1. Graph Model Coverage (75 Advisories, 20 States, 13 Required Primitives)
+## 1. Graph Model Coverage (76 Advisories, 20 States, 13 Required Primitives)
 
-Every advisory Markdown file across folders `01`, `02`, and `03` is encoded as one or more typed transition edges (`83` edges total across `75` advisories):
+Every advisory Markdown file across folders `01`, `02`, and `03` is encoded as one or more typed transition edges (`84` edges total across `76` advisories):
 
 - **Qubes runtime, storage, and build privilege states (`18` required states + `2` build-staging states):** `pvh_appvm`, `hvm_guest`, `qemu_stubdom`, `sys_net`, `sys_firewall`, `sys_usb`, `sys_whonix`, `whonix_ws_user`, `whonix_ws_root`, `win_qwt_user`, `win_qwt_system`, `split_gpg_vault`, `disp_converter`, `xen_ring_minus1`, `dom0_kernel`, `dom0_userspace`, `build_host`, and `remote_backup_storage`, plus `untrusted_repo` and `fetch_cage` for package-builder `fetch`-cage staging.
 - **Typed security primitives (`13` required primitives + explicit control-plane and retracted markers):** `INFO_LEAK_ONE_SHOT_STACK`, `FIREWALL_PACKET_BYPASS`, `UI_FRAME_SPOOF`, `CLIPBOARD_INJECT`, `HOST_OR_NETVM_DOS_TRAP`, `BOUNDED_COUNTER_UAF_NO_FPTR`, `INTRA_DOMAIN_EXEC`, `STALE_FOREIGN_PAGE_RW`, `CROSS_DOMAIN_PROCESS_LAUNCH`, `BUILD_HOST_GIT_CONFIG_EXEC`, `ARCHIVE_PLAINTEXT_SWAP`, `SYMLINK_FIXED_FILE_READ`, and `TARGET_PC_CONTROL` (plus `CONTROL_PLANE_POLICY_OR_RESOURCE_DRIFT` and `RETRACTED_INTENDED_BEHAVIOR` for closed `#11323`).
-- **Disk bijection check (`--require-lab`):** Verifies that all `75` modeled advisory files (`14 + 58 + 3`) and `21` key verified patch files exist on disk under `/srv/qubes-lab`, failing closed (`rc = 2`) when `/srv/qubes-lab` is absent or masked.
+- **Disk bijection check (`--require-lab`):** Verifies that all `76` modeled advisory files (`15 + 58 + 3`) and `21` key verified patch files exist on disk under `/srv/qubes-lab`, failing closed (`rc = 2`) when `/srv/qubes-lab` is absent or masked.
 
 ---
 
@@ -42,9 +42,9 @@ Every advisory Markdown file across folders `01`, `02`, and `03` is encoded as o
 
 ### Proof 2 — Post-Fix All-Lengths (`1..8` Hops) Closure
 
-With all `74` modeled patch groups from `patches/verified/` active:
+With all `77` modeled patch groups from `patches/verified/` active:
 
-- **Cross-boundary `TARGET_PC_CONTROL` paths (`1..8` hops):** **`0`** across all `20 x 20` domain pairs and all `75` advisories.
+- **Cross-boundary `TARGET_PC_CONTROL` paths (`1..8` hops):** **`0`** across all `20 x 20` domain pairs and all `76` advisories.
 - **Intra-domain `TARGET_PC_CONTROL` paths (`1..8` hops):** **`0`** (`F1` named-pipe impersonation and DACL check also closes intra-Windows `win_qwt_user` -> `win_qwt_system`).
 
 ### Proof 3 — Single-Patch Failure & Cut-Set Defense-in-Depth Analysis
@@ -92,7 +92,7 @@ LANE27_ALGEBRA_C_SUMMARY [POST-FIX]: total=8 observed_PC_CONTROLLED_0=8 PC_CONTR
 ## 5. Reproduction Commands
 
 ```bash
-# 1. Full lab cross-check mode (verifies 73/75 advisories & 21 patch files on disk + 8 C builds + AST + pytest):
+# 1. Full lab cross-check mode (verifies 73/76 advisories & 21 patch files on disk + 8 C builds + AST + pytest):
 PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-27-chain-graph-reachability-solver/tests/run_test.py --require-lab
 
 # 2. Clean-clone standalone mode (zero /srv/qubes-lab dependency):
