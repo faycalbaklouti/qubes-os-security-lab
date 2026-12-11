@@ -208,7 +208,27 @@ On 11 December 2026 ([`baremetal-xen-419-verification-2026-12-11.md`](baremetal-
    - `mirage/qubes-mirage-firewall#238` (`accept dns` + `drop`): `3` DNS packets passed, `0` UDP `:9999` packets leaked.
    - `mirage/qubes-mirage-firewall#239` OpenBSD-flip topology (using an HVM gateway + stubdomain behind Mirage): on an unresolvable `drop dsthost=blocked.example.org` rule, stock `1c582c8` logged `Ignoring rule 0 ... could not resolve` and forwarded `10` UDP packets to the blocked port (`6` to the allowed port). `v2_full` forwarded `0` to the blocked port and `0` to the allowed port during the capture window (`No uplink interface` logged before `dropping as if it matched`), so the bare-metal run confirms blocked traffic stopped while the OCaml `check_flip.sh` suite (`23/23` pass) isolates the rule-level fail-closed drop from full forwarding suppression.
 3. Real OpenBSD 7.6 `pfctl` and live `pf` verification under QEMU/KVM (`cd76.iso` `368018b06d18b79b07865a26f541eca21bbc9ee6934c5bf32c9960bce0928faf`, verified against `SHA256.sig` with `openbsd-76-base.pub`): `pfctl -nvf` and `pfctl -f` loaded the exact published `pf.conf` above with zero errors or warnings. Live packet tests across `pair(4)` rdomains confirmed `sshd` on both internal (`10.137.0.1:22`) and external (`10.0.2.15:22`) IPs is blocked, spoofed client IPs and IPv6 are dropped, forwarded TCP/HTTP works, and UDP/TCP DNS `rdr-to 127.0.0.1` works as soon as `access-control: 10.137.0.6/32 allow` (Mirage's `--ipv4` address) is added to `/var/unbound/etc/unbound.conf` (stock OpenBSD `unbound.conf` only permits `127.0.0.0/8` and otherwise returns `REFUSED`, failing closed).
-4. Still not tested: booting the OpenBSD 7.6 disk image itself as a Xen HVM (`xnf0`) on bare-metal Qubes OS (a Linux HVM + stubdomain stood in for the HVM gateway in [`Trace 61`](../traces/61-baremetal-mirage-v2full-idle-cpu-and-openbsd-flip-239.txt)), and running a second independent build of `qubes_firewall_v2_full.xen` to cross-check hash reproducibility.
+4. Booting the OpenBSD 7.6 disk image itself as a Xen HVM was done later the same day; see the next section. Still not tested: a second independent build of `qubes_firewall_v2_full.xen` to cross-check hash reproducibility.
+
+## Real OpenBSD 7.6 HVM behind Mirage `v2_full` on bare-metal Xen ([`Trace 65`](../traces/65-baremetal-openbsd76-hvm-mirage-v2full-flip.txt))
+
+Real OpenBSD 7.6 now runs in the flip layout on bare-metal Xen 4.19.6, with Mirage `v2_full` in front of the client. Blocked traffic stopped and allowed traffic went through.
+
+The OpenBSD 7.6 install (`GENERIC.MP #338`, image `ce1cc73f...`) was imported into an HVM whose `netvm` is the Mirage qube. It used the `pf.conf` published above and `unbound.conf` with `access-control: 10.137.0.50/32 allow` (Mirage's address in this run). Mirage ran `qubes_firewall_v2_full.xen` (`53d154ce...`, patches `07` + `08`) in PVH with `netvm=""`.
+
+What the trace shows:
+
+- OpenBSD found Xen (`pvbus0 at mainbus0: Xen 4.19`) and attached `xbf0` and `xnf0` to the Mirage backend. Its `xen0` driver unplugged the emulated `nic0` in the stubdomain.
+- Mirage logged the dual-VIF handoff: it waited for the stubdomain's VIF to close, then accepted the HVM's own `xnf0`.
+- The client's rules were `0 drop dsthost=blocked.example.org proto=udp` and `1 accept`. The client resolved `blocked.example.org` to `198.51.100.99` and `allowed.example.org` to `198.51.100.77` through Mirage, `pf rdr-to 127.0.0.1` and `unbound`.
+
+| Client traffic | Result on OpenBSD |
+|---|---|
+| 5 UDP packets to `198.51.100.99:9999` (blocked name) | 0 packets and 0 `pf` states on `xnf0` |
+| 3 UDP packets to `198.51.100.77:8888` (allowed) | 3 packets, 135 bytes, passed in on `xnf0` and NATed out of `vether0` |
+| DNS from Mirage | 6 packets, 3 `rdr-to` states |
+
+This removes the caveat on Trace 61 that the allowed port also saw 0 packets: here forwarding works while the drop rule holds. The name in this run resolves, so the trace covers the normal `dsthost=` path. The unresolvable-name `#239` case is still covered by Trace 61 and the OCaml `check_flip.sh` suite only. There is no stock-firewall run in Trace 65.
 
 
 ---

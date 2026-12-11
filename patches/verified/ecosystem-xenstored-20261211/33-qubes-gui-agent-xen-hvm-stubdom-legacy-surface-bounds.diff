@@ -1,0 +1,82 @@
+diff --git a/gui-agent-qemu/qubes-gui.c b/gui-agent-qemu/qubes-gui.c
+index 0c1ab1b..874b5ff 100644
+--- a/gui-agent-qemu/qubes-gui.c
++++ b/gui-agent-qemu/qubes-gui.c
+@@ -33,6 +33,16 @@ static DisplayChangeListener *dcl;
+ 
+ extern uint32_t vga_ram_size;
+ 
++static int qubes_fb_dimensions_valid(int width, int height)
++{
++	if (width <= 0 || height <= 0 ||
++	    width > MAX_WINDOW_WIDTH || height > MAX_WINDOW_HEIGHT)
++		return 0;
++	if (4ULL * (uint64_t)width * (uint64_t)height > (uint64_t)vga_ram_size)
++		return 0;
++	return 1;
++}
++
+ static void update_24bpp_from_16bpp(uint16_t *src, uint32_t *dst, int
+ 		src_linesize, int dst_linesize, int x, int y, int width, int height) {
+ 	int i, j;
+@@ -72,6 +82,13 @@ void process_pv_update(QubesGuiState * qs,
+ {
+ 	struct msg_shmimage mx;
+ 	struct msg_hdr hdr;
++	int ds_w = ds_get_width(qs->ds);
++	int ds_h = ds_get_height(qs->ds);
++
++	if (!qubes_fb_dimensions_valid(ds_w, ds_h) ||
++	    x < 0 || y < 0 || width <= 0 || height <= 0 ||
++	    x > ds_w - width || y > ds_h - height)
++		return;
+ 
+ 	/* convert to 24bpp if needed */
+ 	if (is_buffer_shared(qs->ds->surface)) {
+@@ -126,6 +143,11 @@ void send_pixmap_mfns(QubesGuiState * qs)
+ 	void *data;
+ 	int offset, copy_offset;
+ 
++	if (!qubes_fb_dimensions_valid(ds_get_width(qs->ds), ds_get_height(qs->ds))) {
++		fprintf(stderr, "Refusing oversized display buffer %dx%d (vga_ram_size=%u)\n",
++		        ds_get_width(qs->ds), ds_get_height(qs->ds), vga_ram_size);
++		return;
++	}
+ 	bpp = ds_get_bits_per_pixel(qs->ds);
+ 	if (is_buffer_shared(qs->ds->surface)) {
+ 		data = ((void *) ds_get_data(qs->ds));
+@@ -270,7 +292,10 @@ void setbit(unsigned char *keys, int num, int value)
+ 
+ void send_keycode(QubesGuiState * qs, int keycode, int release)
+ {
+-	uint32_t scancode = qubes_keycode2scancode[keycode];
++	uint32_t scancode;
++	if (keycode < 0 || keycode >= 256)
++		return;
++	scancode = qubes_keycode2scancode[keycode];
+ 
+ 	setbit(qs->local_keys, keycode, !release);
+ 
+@@ -351,7 +376,8 @@ void handle_button(QubesGuiState * qs)
+ 			qs->buttons |= button;
+ 		else
+ 			qs->buttons &= ~button;
+-		if (kbd_mouse_is_absolute())
++		if (kbd_mouse_is_absolute() &&
++		    ds_get_width(qs->ds) > 1 && ds_get_height(qs->ds) > 1)
+ 			kbd_mouse_event(qs->x * 0x7FFF /
+ 					(ds_get_width(qs->ds) - 1),
+ 					qs->y * 0x7FFF /
+@@ -374,6 +400,12 @@ void handle_motion(QubesGuiState * qs)
+ 	new_x = key.x;
+ 	new_y = key.y;
+ 
++	if (ds_get_width(qs->ds) <= 1 || ds_get_height(qs->ds) <= 1)
++		return;
++	if (new_x < 0)
++		new_x = 0;
++	if (new_y < 0)
++		new_y = 0;
+ 	if (new_x >= ds_get_width(qs->ds))
+ 		new_x = ds_get_width(qs->ds) - 1;
+ 	if (new_y >= ds_get_height(qs->ds))

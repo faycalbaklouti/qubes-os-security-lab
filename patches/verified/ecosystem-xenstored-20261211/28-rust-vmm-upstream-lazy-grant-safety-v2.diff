@@ -1,0 +1,636 @@
+From 4543bf644f13ed0e62678a77e82266f03c7a9005 Mon Sep 17 00:00:00 2001
+From: Qubes Security Audit <security-audit@localhost>
+Date: Fri, 11 Dec 2026 10:21:21 +0000
+Subject: [PATCH] vm-memory: keep lazy Xen grant accesses behind sound
+ exact-length guards
+
+Lazy grant regions (MmapXenFlags::GRANT | NO_ADVANCE_MAP) use placeholder offsets starting from null until PtrGuard maps the underlying grant pages. Use wrapping pointer arithmetic for placeholder offsets, map array byte lengths rather than element counts, keep read/write guards alive across slice/array copies and atomic loads/stores, and reject direct references whose lifetime cannot retain a temporary grant mapping.
+
+In addition, avoid EINVAL panics and null pointers on zero-length lazy guards, map writable guards with PROT_READ | PROT_WRITE (matching gntdev_mmap VM_WRITE semantics and satisfying Atomic*::store RMW/dereferenceable invariants), restrict copy/read/write guards to the exact accessed byte count so ungranted trailing pages in NO_ADVANCE_MAP regions are not mapped, preserve memmove semantics when source and destination lazy grant slices overlap in guest grant space, and return HostAddressNotAvailable from GuestRegionMmap::get_host_address when no advance host mapping exists.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ vm-memory/src/guest_memory.rs    |   1 +
+ vm-memory/src/mmap/mod.rs        |  15 +--
+ vm-memory/src/mmap/xen.rs        | 206 ++++++++++++++++++++++++++++++-
+ vm-memory/src/volatile_memory.rs | 161 ++++++++++++++++++------
+ 4 files changed, 337 insertions(+), 46 deletions(-)
+
+diff --git a/vm-memory/src/guest_memory.rs b/vm-memory/src/guest_memory.rs
+index e731635..7158c36 100644
+--- a/vm-memory/src/guest_memory.rs
++++ b/vm-memory/src/guest_memory.rs
+@@ -100,6 +100,7 @@ impl From<volatile_memory::Error> for Error {
+             volatile_memory::Error::Overflow { .. } => Error::InvalidBackendAddress,
+             volatile_memory::Error::TooBig { .. } => Error::InvalidBackendAddress,
+             volatile_memory::Error::Misaligned { .. } => Error::InvalidBackendAddress,
++            volatile_memory::Error::UnsupportedLazyMapping => Error::InvalidBackendAddress,
+             volatile_memory::Error::IOError(e) => Error::IOError(e),
+             volatile_memory::Error::PartialBuffer {
+                 expected,
+diff --git a/vm-memory/src/mmap/mod.rs b/vm-memory/src/mmap/mod.rs
+index d125a41..10a614a 100644
+--- a/vm-memory/src/mmap/mod.rs
++++ b/vm-memory/src/mmap/mod.rs
+@@ -147,15 +147,16 @@ impl<B: Bitmap> GuestMemoryRegion for GuestRegionMmap<B> {
+     }
+ 
+     fn get_host_address(&self, addr: MemoryRegionAddress) -> guest_memory::Result<*mut u8> {
++        let addr = self
++            .check_address(addr)
++            .ok_or(guest_memory::Error::InvalidBackendAddress)?;
++        let base = self.mapping.as_ptr();
++        if base.is_null() {
++            return Err(guest_memory::Error::HostAddressNotAvailable);
++        }
+         // Not sure why wrapping_offset is not unsafe.  Anyway this
+         // is safe because we've just range-checked addr using check_address.
+-        self.check_address(addr)
+-            .ok_or(guest_memory::Error::InvalidBackendAddress)
+-            .map(|addr| {
+-                self.mapping
+-                    .as_ptr()
+-                    .wrapping_offset(addr.raw_value() as isize)
+-            })
++        Ok(base.wrapping_offset(addr.raw_value() as isize))
+     }
+ 
+     fn file_offset(&self) -> Option<&FileOffset> {
+diff --git a/vm-memory/src/mmap/xen.rs b/vm-memory/src/mmap/xen.rs
+index d7916ac..20e3070 100644
+--- a/vm-memory/src/mmap/xen.rs
++++ b/vm-memory/src/mmap/xen.rs
+@@ -373,7 +373,7 @@ impl<B: Bitmap> VolatileMemory for MmapRegion<B> {
+             // ever hand out volatile accessors.
+             unsafe {
+                 VolatileSlice::with_bitmap(
+-                    self.as_ptr().add(offset),
++                    self.as_ptr().wrapping_add(offset),
+                     count,
+                     self.bitmap.slice_at(offset),
+                     mmap_info,
+@@ -507,6 +507,9 @@ fn validate_file(file_offset: &Option<FileOffset>) -> Result<(i32, u64)> {
+ // Xen Foreign memory mapping interface.
+ trait MmapXenTrait: std::fmt::Debug {
+     fn mmap_slice(&self, addr: *const u8, prot: i32, len: usize) -> Result<MmapXenSlice>;
++    fn lazy_grant_range(&self, _addr: *const u8, _len: usize) -> Option<(u32, u64, u64)> {
++        None
++    }
+     fn addr(&self) -> *mut u8;
+ }
+ 
+@@ -879,6 +882,15 @@ impl MmapXenTrait for MmapXenGrant {
+         MmapXenSlice::new_with(self.clone(), addr as usize, prot, len)
+     }
+ 
++    fn lazy_grant_range(&self, addr: *const u8, len: usize) -> Option<(u32, u64, u64)> {
++        if self.unix_mmap.is_some() {
++            return None;
++        }
++        let start = (self.guest_base.0 & !XEN_GRANT_ADDR_OFF).checked_add(addr as usize as u64)?;
++        let end = start.checked_add(len as u64)?;
++        Some((self.domid, start, end))
++    }
++
+     fn addr(&self) -> *mut u8 {
+         if let Some(ref unix_mmap) = self.unix_mmap {
+             unix_mmap.addr()
+@@ -1002,6 +1014,10 @@ impl MmapXen {
+         self.xen_flags.mmap_in_advance()
+     }
+ 
++    pub(crate) fn lazy_grant_range(&self, addr: *const u8, len: usize) -> Option<(u32, u64, u64)> {
++        self.mmap.lazy_grant_range(addr, len)
++    }
++
+     pub(crate) fn mmap(
+         mmap_xen: Option<&Self>,
+         addr: *mut u8,
+@@ -1009,6 +1025,7 @@ impl MmapXen {
+         len: usize,
+     ) -> MmapXenSlice {
+         match mmap_xen {
++            Some(_) if len == 0 => MmapXenSlice::raw(std::ptr::NonNull::dangling().as_ptr()),
+             Some(mmap_xen) => mmap_xen.mmap.mmap_slice(addr, prot, len).unwrap(),
+             None => MmapXenSlice::raw(addr),
+         }
+@@ -1034,8 +1051,14 @@ mod tests {
+         }
+     }
+ 
++    thread_local! { static LAST_GNT_MAP_COUNT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
++
+     #[allow(unused_variables)]
+     pub unsafe fn ioctl_with_ref<F: AsRawFd, T>(fd: &F, req: c_ulong, arg: &T) -> c_int {
++        if req == ioctl_gntdev_map_grant_ref() {
++            let hdr = &*(arg as *const T as *const GntDevMapGrantRef);
++            LAST_GNT_MAP_COUNT.with(|c| c.set(hdr.count));
++        }
+         0
+     }
+ 
+@@ -1196,4 +1219,185 @@ mod tests {
+         assert_eq!(r.pad, 0);
+         assert_eq!(r.index, 0);
+     }
++
++    fn lazy_grant_region(size: usize) -> MmapRegion {
++        let file = TempFile::new().unwrap().into_file();
++        file.set_len(size as u64).unwrap();
++        let range = MmapRange::new(
++            size,
++            Some(FileOffset::new(file, 0)),
++            GuestAddress(0x1000),
++            MmapXenFlags::GRANT.bits() | MmapXenFlags::NO_ADVANCE_MAP.bits(),
++            1,
++        );
++        MmapRegion::from_range(range).unwrap()
++    }
++
++    #[test]
++    fn test_lazy_grant_slice_copy() {
++        let region = lazy_grant_region(0x4000);
++        let slice = region.get_slice(0x100, 0x2000).unwrap();
++        let mut source_bytes = vec![0x5a; 0x2000];
++        let source = VolatileSlice::from(&mut source_bytes[..]);
++        let mut destination_bytes = vec![0u8; 0x2000];
++        let destination = VolatileSlice::from(&mut destination_bytes[..]);
++
++        source.copy_to_volatile_slice(slice);
++        slice.copy_to_volatile_slice(destination);
++        #[cfg(not(miri))]
++        assert_eq!(destination_bytes, source_bytes);
++    }
++
++    #[test]
++    fn test_lazy_grant_array_guard_uses_byte_length() {
++        let region = lazy_grant_region(0x4000);
++        let slice = region.get_slice(0x100, 0x2000).unwrap();
++        let array = slice.get_array_ref::<u64>(0, 0x400).unwrap();
++
++        assert_eq!(array.ptr_guard().len(), 0x2000);
++        assert_eq!(array.ptr_guard_mut().len(), 0x2000);
++        let mut output = vec![0u64; 0x400];
++        array.copy_to(&mut output);
++    }
++
++    #[test]
++    fn test_lazy_grant_atomic_access() {
++        use crate::Bytes;
++
++        let region = lazy_grant_region(0x4000);
++        let slice = region.get_slice(0x100, 0x2000).unwrap();
++
++        slice
++            .store(0x1234u16, 0, std::sync::atomic::Ordering::SeqCst)
++            .unwrap();
++        #[cfg(not(miri))]
++        assert_eq!(
++            slice
++                .load::<u16>(0, std::sync::atomic::Ordering::SeqCst)
++                .unwrap(),
++            0x1234
++        );
++        let array = slice.get_array_ref::<u16>(0, 2).unwrap();
++        array.store(1, 0x5678);
++        #[cfg(not(miri))]
++        assert_eq!(array.load(1), 0x5678);
++    }
++
++    #[test]
++    fn test_lazy_grant_rejects_unguarded_references() {
++        let region = lazy_grant_region(0x4000);
++        let slice = region.get_slice(0x100, 0x2000).unwrap();
++
++        assert_matches!(
++            slice.get_atomic_ref::<std::sync::atomic::AtomicUsize>(0),
++            Err(volatile_memory::Error::UnsupportedLazyMapping)
++        );
++        // SAFETY: No other users of this range exist; the call must reject the
++        // temporary lazy mapping instead of returning an unguarded reference.
++        assert_matches!(
++            unsafe { slice.aligned_as_ref::<u64>(0) },
++            Err(volatile_memory::Error::UnsupportedLazyMapping)
++        );
++        // SAFETY: Same as above, for a mutable reference.
++        assert_matches!(
++            unsafe { slice.aligned_as_mut::<u64>(0) },
++            Err(volatile_memory::Error::UnsupportedLazyMapping)
++        );
++    }
++
++    #[test]
++    #[cfg(not(miri))] // Requires real shared file-backed mmap aliasing
++    fn test_lazy_grant_overlapping_slice_copy() {
++        use crate::Bytes;
++
++        let region = lazy_grant_region(0x20000);
++        for &(src_off, dst_off) in &[(0usize, 16usize), (16usize, 0usize)] {
++            let len = 0x10000;
++            let init: Vec<u8> = (0..(len + 64))
++                .map(|i| ((i * 7 + 3) & 0xff) as u8)
++                .collect();
++            region.as_volatile_slice().write_slice(&init, 0).unwrap();
++
++            let expected = init[src_off..src_off + len].to_vec();
++            let src = region.get_slice(src_off, len).unwrap();
++            let dst = region.get_slice(dst_off, len).unwrap();
++            src.copy_to_volatile_slice(dst);
++
++            let mut actual = vec![0u8; len];
++            region
++                .as_volatile_slice()
++                .read_slice(&mut actual, dst_off)
++                .unwrap();
++            assert_eq!(actual, expected);
++        }
++    }
++
++    #[test]
++    fn test_lazy_grant_zero_length_operations() {
++        let region = lazy_grant_region(0x4000);
++        LAST_GNT_MAP_COUNT.with(|c| c.set(0));
++
++        for &off in &[0usize, 0x100, 0x1000] {
++            let empty = region.get_slice(off, 0).unwrap();
++            assert_eq!(empty.ptr_guard().len(), 0);
++            assert_eq!(empty.ptr_guard_mut().len(), 0);
++            let mut dst_bytes = [0xa5u8; 16];
++            let dst = VolatileSlice::from(&mut dst_bytes[..]);
++            empty.copy_to_volatile_slice(dst);
++            dst.copy_to_volatile_slice(empty);
++            assert_eq!(dst_bytes, [0xa5u8; 16]);
++
++            let empty_arr = region.get_array_ref::<u64>(off, 0).unwrap();
++            let mut out = [0u64; 4];
++            assert_eq!(empty_arr.copy_to(&mut out), 0);
++            empty_arr.copy_from(&[]);
++        }
++
++        assert_eq!(LAST_GNT_MAP_COUNT.with(|c| c.get()), 0);
++    }
++
++    #[test]
++    fn test_lazy_grant_exact_page_mapping_no_overmap() {
++        use crate::{Bytes, GuestRegionMmap, MemoryRegionAddress};
++
++        let region = lazy_grant_region(0x10_0000);
++        let big_slice = region.get_slice(0, 0x10_0000).unwrap();
++        let mut dst_bytes = [0u8; 16];
++        let dst = VolatileSlice::from(&mut dst_bytes[..]);
++
++        LAST_GNT_MAP_COUNT.with(|c| c.set(0));
++        big_slice.copy_to_volatile_slice(dst);
++        assert_eq!(LAST_GNT_MAP_COUNT.with(|c| c.get()), 1);
++
++        let big_arr = region.get_array_ref::<u64>(0, 0x2000).unwrap();
++        let mut u64_out = [0u64; 2];
++        LAST_GNT_MAP_COUNT.with(|c| c.set(0));
++        assert_eq!(big_arr.copy_to(&mut u64_out), 2);
++        assert_eq!(LAST_GNT_MAP_COUNT.with(|c| c.get()), 1);
++
++        let guest_region =
++            GuestRegionMmap::new(region, GuestAddress(0x8000_0000_0000_0000)).unwrap();
++        LAST_GNT_MAP_COUNT.with(|c| c.set(0));
++        guest_region
++            .read(&mut dst_bytes, MemoryRegionAddress(0x1000))
++            .unwrap();
++        assert_eq!(LAST_GNT_MAP_COUNT.with(|c| c.get()), 1);
++    }
++
++    #[test]
++    fn test_lazy_grant_get_host_address_unavailable() {
++        use crate::{GuestMemoryError, GuestMemoryRegion, GuestRegionMmap, MemoryRegionAddress};
++
++        let region = lazy_grant_region(0x4000);
++        let guest_region =
++            GuestRegionMmap::new(region, GuestAddress(0x8000_0000_0000_0000)).unwrap();
++        assert_matches!(
++            guest_region.get_host_address(MemoryRegionAddress(0x100)),
++            Err(GuestMemoryError::HostAddressNotAvailable)
++        );
++        assert_matches!(
++            guest_region.get_host_address(MemoryRegionAddress(0x5000)),
++            Err(GuestMemoryError::InvalidBackendAddress)
++        );
++    }
+ }
+diff --git a/vm-memory/src/volatile_memory.rs b/vm-memory/src/volatile_memory.rs
+index 76ece0e..21f2e21 100644
+--- a/vm-memory/src/volatile_memory.rs
++++ b/vm-memory/src/volatile_memory.rs
+@@ -30,7 +30,7 @@ use std::cmp::min;
+ use std::io;
+ use std::marker::PhantomData;
+ use std::mem::{align_of, size_of};
+-use std::ptr::copy;
++use std::ptr::{copy, copy_nonoverlapping};
+ use std::ptr::{read_volatile, write_volatile};
+ use std::result;
+ use std::sync::atomic::Ordering;
+@@ -45,6 +45,24 @@ use crate::mmap::xen::{MmapXen as MmapInfo, MmapXenSlice};
+ #[cfg(not(feature = "xen"))]
+ type MmapInfo = std::marker::PhantomData<()>;
+ 
++#[cfg(all(feature = "backend-mmap", feature = "xen", target_family = "unix"))]
++fn lazy_grant_range(
++    mmap: Option<&MmapInfo>,
++    addr: *const u8,
++    len: usize,
++) -> Option<(u32, u64, u64)> {
++    mmap.and_then(|m| m.lazy_grant_range(addr, len))
++}
++
++#[cfg(not(all(feature = "backend-mmap", feature = "xen", target_family = "unix")))]
++fn lazy_grant_range(
++    _mmap: Option<&MmapInfo>,
++    _addr: *const u8,
++    _len: usize,
++) -> Option<(u32, u64, u64)> {
++    None
++}
++
+ use crate::io::{retry_eintr, ReadVolatile, WriteVolatile};
+ use copy_slice_impl::{copy_from_volatile_slice, copy_to_volatile_slice};
+ 
+@@ -64,6 +82,9 @@ pub enum Error {
+     /// Trying to obtain a misaligned reference.
+     #[error("address 0x{addr:x} is not aligned to {alignment:?}")]
+     Misaligned { addr: usize, alignment: usize },
++    /// Direct references cannot outlive a temporary lazy Xen grant mapping.
++    #[error("direct references are not available for lazily mapped memory")]
++    UnsupportedLazyMapping,
+     /// Writing to memory failed
+     #[error("{0}")]
+     IOError(io::Error),
+@@ -204,6 +225,9 @@ pub trait VolatileMemory {
+     /// [`Error`](enum.Error.html).
+     unsafe fn aligned_as_ref<T: ByteValued>(&self, offset: usize) -> Result<&T> {
+         let slice = self.get_slice(offset, size_of::<T>())?;
++        if slice.mmap.is_some() {
++            return Err(Error::UnsupportedLazyMapping);
++        }
+         slice.check_alignment(align_of::<T>())?;
+ 
+         assert_eq!(
+@@ -240,6 +264,9 @@ pub trait VolatileMemory {
+     #[allow(clippy::mut_from_ref)]
+     unsafe fn aligned_as_mut<T: ByteValued>(&self, offset: usize) -> Result<&mut T> {
+         let slice = self.get_slice(offset, size_of::<T>())?;
++        if slice.mmap.is_some() {
++            return Err(Error::UnsupportedLazyMapping);
++        }
+         slice.check_alignment(align_of::<T>())?;
+ 
+         assert_eq!(
+@@ -269,6 +296,9 @@ pub trait VolatileMemory {
+     /// [`Error`](enum.Error.html).
+     fn get_atomic_ref<T: AtomicInteger>(&self, offset: usize) -> Result<&T> {
+         let slice = self.get_slice(offset, size_of::<T>())?;
++        if slice.mmap.is_some() {
++            return Err(Error::UnsupportedLazyMapping);
++        }
+         slice.check_alignment(align_of::<T>())?;
+ 
+         assert_eq!(
+@@ -343,7 +373,7 @@ impl PtrGuard {
+         #[cfg(all(feature = "xen", target_family = "unix"))]
+         let (addr, _slice) = {
+             let prot = if write {
+-                libc::PROT_WRITE
++                libc::PROT_READ | libc::PROT_WRITE
+             } else {
+                 libc::PROT_READ
+             };
+@@ -519,7 +549,7 @@ impl<'a, B: BitmapSlice> VolatileSlice<'a, B> {
+         // the lifetime is the same as the original slice.
+         unsafe {
+             Ok(VolatileSlice::with_bitmap(
+-                self.addr.add(offset),
++                self.addr.wrapping_add(offset),
+                 count,
+                 self.bitmap.slice_at(offset),
+                 self.mmap,
+@@ -547,7 +577,7 @@ impl<'a, B: BitmapSlice> VolatileSlice<'a, B> {
+         // memory of the original slice.
+         unsafe {
+             Ok(VolatileSlice::with_bitmap(
+-                self.addr.add(count),
++                self.addr.wrapping_add(count),
+                 new_size,
+                 self.bitmap.slice_at(count),
+                 self.mmap,
+@@ -625,11 +655,59 @@ impl<'a, B: BitmapSlice> VolatileSlice<'a, B> {
+         // are created, and they never escape the VolatileSlices.
+         // FIXME: ... however, is it really okay to mix non-volatile
+         // operations such as copy with read_volatile and write_volatile?
+-        unsafe {
+-            let count = min(self.size, slice.size);
+-            copy(self.addr, slice.addr, count);
+-            slice.bitmap.mark_dirty(0, count);
++        let count = min(self.size, slice.size);
++        if count == 0 {
++            return;
+         }
++        let src_guard = PtrGuard::read(self.mmap, self.addr, count);
++        let dst_guard = PtrGuardMut::write(slice.mmap, slice.addr, count);
++        if let (Some((s_dom, s_start, s_end)), Some((d_dom, d_start, d_end))) = (
++            lazy_grant_range(self.mmap, self.addr, count),
++            lazy_grant_range(slice.mmap, slice.addr, count),
++        ) {
++            if s_dom == d_dom && s_start < d_end && d_start < s_end {
++                if s_start < d_start {
++                    let step = (d_start - s_start) as usize;
++                    let mut rem = count;
++                    while rem > 0 {
++                        let chunk = min(rem, step);
++                        rem -= chunk;
++                        // SAFETY: Each backward chunk is <= step bytes, so source and
++                        // destination physical grant ranges are strictly disjoint.
++                        unsafe {
++                            copy_nonoverlapping(
++                                src_guard.as_ptr().add(rem),
++                                dst_guard.as_ptr().add(rem),
++                                chunk,
++                            );
++                        }
++                    }
++                } else if d_start < s_start {
++                    let step = (s_start - d_start) as usize;
++                    let mut off = 0;
++                    while off < count {
++                        let chunk = min(count - off, step);
++                        // SAFETY: Each forward chunk is <= step bytes, so source and
++                        // destination physical grant ranges are strictly disjoint.
++                        unsafe {
++                            copy_nonoverlapping(
++                                src_guard.as_ptr().add(off),
++                                dst_guard.as_ptr().add(off),
++                                chunk,
++                            );
++                        }
++                        off += chunk;
++                    }
++                }
++            } else {
++                // SAFETY: Both guards are valid for `count` bytes and map disjoint physical pages.
++                unsafe { copy_nonoverlapping(src_guard.as_ptr(), dst_guard.as_ptr(), count) };
++            }
++        } else {
++            // SAFETY: Both guards keep mappings alive and expose pointers valid for `count` bytes.
++            unsafe { copy(src_guard.as_ptr(), dst_guard.as_ptr(), count) };
++        }
++        slice.bitmap.mark_dirty(0, count);
+     }
+ 
+     /// Copies as many elements of type `T` as possible from `buf` to this slice.
+@@ -849,15 +927,23 @@ impl<B: BitmapSlice> Bytes<usize> for VolatileSlice<'_, B> {
+     }
+ 
+     fn store<T: AtomicAccess>(&self, val: T, addr: usize, order: Ordering) -> Result<()> {
+-        self.get_atomic_ref::<T::A>(addr).map(|r| {
+-            r.store(val.into(), order);
+-            self.bitmap.mark_dirty(addr, size_of::<T>())
+-        })
++        let slice = self.get_slice(addr, size_of::<T>())?;
++        slice.check_alignment(align_of::<T::A>())?;
++        let guard = slice.ptr_guard_mut();
++        // SAFETY: The guard keeps the read-write mapping alive and the slice checks size and alignment.
++        unsafe { &*(guard.as_ptr() as *const T::A) }.store(val.into(), order);
++        self.bitmap.mark_dirty(addr, size_of::<T>());
++        Ok(())
+     }
+ 
+     fn load<T: AtomicAccess>(&self, addr: usize, order: Ordering) -> Result<T> {
+-        self.get_atomic_ref::<T::A>(addr)
+-            .map(|r| r.load(order).into())
++        let slice = self.get_slice(addr, size_of::<T>())?;
++        slice.check_alignment(align_of::<T::A>())?;
++        let guard = slice.ptr_guard();
++        // SAFETY: The guard keeps the mapping alive and the slice checks size and alignment.
++        Ok(unsafe { &*(guard.as_ptr() as *const T::A) }
++            .load(order)
++            .into())
+     }
+ }
+ 
+@@ -1118,12 +1204,12 @@ where
+ 
+     /// Returns a guard for the pointer to the underlying memory.
+     pub fn ptr_guard(&self) -> PtrGuard {
+-        PtrGuard::read(self.mmap, self.addr, self.len())
++        PtrGuard::read(self.mmap, self.addr, self.len() * self.element_size())
+     }
+ 
+     /// Returns a mutable guard for the pointer to the underlying memory.
+     pub fn ptr_guard_mut(&self) -> PtrGuardMut {
+-        PtrGuardMut::write(self.mmap, self.addr, self.len())
++        PtrGuardMut::write(self.mmap, self.addr, self.len() * self.element_size())
+     }
+ 
+     /// Borrows the inner `BitmapSlice`.
+@@ -1156,7 +1242,7 @@ where
+         unsafe {
+             // byteofs must fit in an isize as it was checked in get_array_ref.
+             let byteofs = (self.element_size() * index) as isize;
+-            let ptr = self.addr.offset(byteofs);
++            let ptr = self.addr.wrapping_add(byteofs as usize);
+             VolatileRef::with_bitmap(ptr, self.bitmap.slice_at(byteofs as usize), self.mmap)
+         }
+     }
+@@ -1211,11 +1297,15 @@ where
+             };
+         }
+ 
+-        let guard = self.ptr_guard();
++        let count = min(self.len(), buf.len());
++        if count == 0 {
++            return 0;
++        }
++
++        let guard = PtrGuard::read(self.mmap, self.addr, count * self.element_size());
+         let mut ptr = guard.as_ptr() as *const Packed<T>;
+-        let start = ptr;
+ 
+-        for v in buf.iter_mut().take(self.len()) {
++        for v in buf.iter_mut().take(count) {
+             // SAFETY: read_volatile is safe because the pointers are range-checked when
+             // the slices are created, and they never escape the VolatileSlices.
+             // ptr::add is safe because get_array_ref() validated that
+@@ -1226,8 +1316,7 @@ where
+             }
+         }
+ 
+-        // SAFETY: It is guaranteed that start and ptr point to the regions of the same slice.
+-        unsafe { ptr.offset_from(start) as usize }
++        count
+     }
+ 
+     /// Copies as many bytes as possible from this slice to the provided `slice`.
+@@ -1250,15 +1339,7 @@ where
+     /// }
+     /// ```
+     pub fn copy_to_volatile_slice<S: BitmapSlice>(&self, slice: VolatileSlice<S>) {
+-        // SAFETY: Safe because the pointers are range-checked when the slices
+-        // are created, and they never escape the VolatileSlices.
+-        // FIXME: ... however, is it really okay to mix non-volatile
+-        // operations such as copy with read_volatile and write_volatile?
+-        unsafe {
+-            let count = min(self.len() * self.element_size(), slice.size);
+-            copy(self.addr, slice.addr, count);
+-            slice.bitmap.mark_dirty(0, count);
+-        }
++        self.to_slice().copy_to_volatile_slice(slice);
+     }
+ 
+     /// Copies as many elements of type `T` as possible from `buf` to this slice.
+@@ -1297,11 +1378,15 @@ where
+             // - size is always a multiple of alignment, so treating *const T as *const u8 is fine
+             unsafe { copy_to_volatile_slice(&destination, buf.as_ptr() as *const u8, total) };
+         } else {
+-            let guard = self.ptr_guard_mut();
+-            let start = guard.as_ptr();
+-            let mut ptr = start as *mut Packed<T>;
++            let count = min(self.len(), buf.len());
++            if count == 0 {
++                return;
++            }
++            let byte_len = count * self.element_size();
++            let guard = PtrGuardMut::write(self.mmap, self.addr, byte_len);
++            let mut ptr = guard.as_ptr() as *mut Packed<T>;
+ 
+-            for &v in buf.iter().take(self.len()) {
++            for &v in buf.iter().take(count) {
+                 // SAFETY: write_volatile is safe because the pointers are range-checked when
+                 // the slices are created, and they never escape the VolatileSlices.
+                 // ptr::add is safe because get_array_ref() validated that
+@@ -1312,7 +1397,7 @@ where
+                 }
+             }
+ 
+-            self.bitmap.mark_dirty(0, ptr as usize - start as usize);
++            self.bitmap.mark_dirty(0, byte_len);
+         }
+     }
+ }
+@@ -1435,7 +1520,7 @@ pub(crate) mod copy_slice_impl {
+         slice: &VolatileSlice<'_, B>,
+         total: usize,
+     ) -> usize {
+-        let guard = slice.ptr_guard();
++        let guard = PtrGuard::read(slice.mmap, slice.addr, total);
+ 
+         // SAFETY: guaranteed by function invariants.
+         copy_slice(dst, guard.as_ptr(), total)
+@@ -1450,7 +1535,7 @@ pub(crate) mod copy_slice_impl {
+         src: *const u8,
+         total: usize,
+     ) -> usize {
+-        let guard = slice.ptr_guard_mut();
++        let guard = PtrGuardMut::write(slice.mmap, slice.addr, total);
+ 
+         // SAFETY: guaranteed by function invariants.
+         let count = copy_slice(guard.as_ptr(), src, total);
+-- 
+2.43.0
+

@@ -1,0 +1,158 @@
+diff --git a/c_code/xephyr-xclip.c b/c_code/xephyr-xclip.c
+index 076d9a3..b9da3c1 100644
+--- a/c_code/xephyr-xclip.c
++++ b/c_code/xephyr-xclip.c
+@@ -768,9 +768,9 @@ static void process_x_events(Nest *n, XEvent *event)
+ 
+             } else if (c->evtype == XI_RawKeyRelease) {   // Reset after release
+                 if (re->detail == g_keys.ctrl_l || re->detail == g_keys.ctrl_r)
+-                    g_clip.ctrl_dn = 1;
++                    g_clip.ctrl_dn = 0;
+                 else if (re->detail == g_keys.shift_l || re->detail == g_keys.shift_r)
+-                    g_clip.shift_dn = 1;
++                    g_clip.shift_dn = 0;
+             } else if (c->evtype == XI_RawButtonPress) {  // Middle-click paste
+                 if ((int)re->detail == Button2 && g_clip.t_copy > 0)
+                     g_clip.t_paste = TIMESPEC_MS(ts);
+diff --git a/usr/local/lib/qubsd/ops.sh b/usr/local/lib/qubsd/ops.sh
+index 2636b47..2773002 100755
+--- a/usr/local/lib/qubsd/ops.sh
++++ b/usr/local/lib/qubsd/ops.sh
+@@ -46,9 +46,9 @@ op_mount_vm_persist() {
+ 
+     # Only filesystems that host is able to mount. Anything else is left alone, for the VM
+     case $(hush fstyp $_dev) in
+-        ufs)  hush mount -o rw $_dev $_mnt && return 0 ;;
++        ufs)  hush mount -o rw,nosuid,noexec $_dev $_mnt && return 0 ;;
+         ext*) kldstat -qn ext2fs || kldload -n ext2fs
+-              hush mount -t ext2fs -o rw $_dev $_mnt && return 0 ;;
++              hush mount -t ext2fs -o rw,nosuid,noexec $_dev $_mnt && return 0 ;;
+     esac
+ 
+     # Not mounted. That's normal for a filesystem that `bhyvectl --destroy` left dirty (the VM
+diff --git a/usr/local/lib/qubsd/query.sh b/usr/local/lib/qubsd/query.sh
+index 47fdc4a..3722452 100755
+--- a/usr/local/lib/qubsd/query.sh
++++ b/usr/local/lib/qubsd/query.sh
+@@ -280,6 +280,7 @@ query_cell_shell() {
+ 
+     # Fallback to the 0env default, or if not found, use hardcoded
+     [ -z "$_val" ] && _val=$(hush awk -F':' '{print $10}' ${P_MNT%/*}/0env/$OV_PW_L)
++    echo "$_val" | grep -Eqs '^/[a-zA-Z0-9_./-]+$' || _val=""
+     [ -z "$_val" ] && _val="/bin/csh"
+     echo "$_val" && return 0
+ }
+diff --git a/usr/local/libexec/qubsd/exec.created b/usr/local/libexec/qubsd/exec.created
+index c971d40..c85468f 100755
+--- a/usr/local/libexec/qubsd/exec.created
++++ b/usr/local/libexec/qubsd/exec.created
+@@ -11,8 +11,7 @@ trap_push "$QLEXEC/exec.release $CELL"   # Cleanup mounts and runtime
+ compose_resolvconf_cmds() {
+     local _r_mnt=$(ctx_get R_MNT)
+     _resolv="/var/run/resolvconf/resolv.conf"
+-    append _CMDS "chroot $_r_mnt /bin/sh -c 'ln -sf $_resolv /etc/resolv.conf'"
+-    append _CMDS "echo 'resolv_conf=$_resolv' > $_r_mnt/etc/resolvconf.conf"
++    append _CMDS "chroot '$_r_mnt' /bin/sh -c 'ln -sf $_resolv /etc/resolv.conf && rm -f /etc/resolvconf.conf && printf "%s\n" "resolv_conf=$_resolv" > /etc/resolvconf.conf'"
+ }
+ 
+ main() {
+diff --git a/usr/local/libexec/qubsd/exec.poststart b/usr/local/libexec/qubsd/exec.poststart
+index 092efd2..b34d265 100755
+--- a/usr/local/libexec/qubsd/exec.poststart
++++ b/usr/local/libexec/qubsd/exec.poststart
+@@ -29,20 +29,26 @@ compose_flags_commands() {
+         ;;
+     esac
+ 
+-    # Both native jail directory and /compat/<distro> should receive flags protections
++    # Both native jail directory and /compat/<distro> should receive flags protections.
++    # Validate /compat entries and use -h so symlinks inside the jail cannot escape to host files.
+     for _dir in $_dirs ; do
+-        _d=$R_MNT/$_dir
+-        [ -e "$_d" ] || continue ;
+-        append _cmds_chflags "chflags -fR schg $_d"
++        _d="$R_MNT/$_dir"
++        [ -e "$_d" ] && [ ! -L "$_d" ] || continue
++        append _cmds_chflags "chflags -fRh schg -- '$_d'"
+     done
+ 
+-    for _c in $(hush ls -1 $R_MNT/compat) ; do
+-        for _dir in $_dirs ; do
+-            _d=$R_MNT/compat/$_c/$_dir
+-            [ -e "$_d" ] || continue
+-            append _cmds_chflags "chflags -fR schg $_d"
++    if [ -d "$R_MNT/compat" ] && [ ! -L "$R_MNT/compat" ] ; then
++        for _c_path in "$R_MNT/compat"/* ; do
++            [ -d "$_c_path" ] && [ ! -L "$_c_path" ] || continue
++            _c="${_c_path##*/}"
++            case $_c in ''|*[!A-Za-z0-9._-]*) continue ;; esac
++            for _dir in $_dirs ; do
++                _d="$R_MNT/compat/$_c/$_dir"
++                [ -e "$_d" ] && [ ! -L "$_d" ] || continue
++                append _cmds_chflags "chflags -fRh schg -- '$_d'"
++            done
+         done
+-    done
++    fi
+ 
+     append _CMDS "$(echo "$_cmds_chflags" | sed -E 's|//|/|g')"  # Removes double // directory paths
+ 
+diff --git a/usr/local/libexec/qubsd/qb-cmd b/usr/local/libexec/qubsd/qb-cmd
+index fe203dc..119e0a4 100755
+--- a/usr/local/libexec/qubsd/qb-cmd
++++ b/usr/local/libexec/qubsd/qb-cmd
+@@ -128,9 +128,11 @@ _resolve_xresources() {
+         *) _xresources="$R_MNT/home/$_USER/.Xresources" ;;
+     esac
+ 
+-    # If not found in jail, fall back to host's file, or unset entirely if not found
+-	[ -f "$_xresources" ] || _xresources="$HOME/.Xresources"
+-	[ -f "$_xresources" ] || unset _xresources
++    # Reject symlinks inside the jail to prevent host arbitrary file reads; fall back to host's file
++	if [ -L "$_xresources" ] || [ ! -f "$_xresources" ] ; then
++	    _xresources="$HOME/.Xresources"
++	fi
++	[ -f "$_xresources" ] && [ ! -L "$_xresources" ] || unset _xresources
+     [ "$_xresources" ] && echo $_xresources
+     return 0
+ }
+@@ -152,8 +154,8 @@ prepare_and_launch_xephyr() {
+         sleep .05 ; _count=$(( _count + 1 ))
+     done
+ 
+-    # Xresources and DPI go in only now. bspwm holds the display open, so xrdb cant close it
+-    [ "$_xresources" ] && quiet env DISPLAY=:$_socket xrdb -merge $_xresources
++    # Xresources and DPI go in only now. Always pass -nocpp so jail .Xresources cannot #include host files
++    [ "$_xresources" ] && quiet env DISPLAY=:$_socket xrdb -nocpp -merge "$_xresources"
+     [ "$_DPI" ] && echo "Xft.dpi: $_DPI" | quiet env DISPLAY=:$_socket xrdb -merge
+     return 0
+ }
+@@ -198,15 +200,20 @@ run_jail_command() {
+         esac
+     fi
+ 
+-	# Run the jexec command
+-    _display="env DISPLAY=:$_socket"
++	# Validate user/shell/compat and run jexec without host-side eval to prevent host command injection
++	echo "$_USER" | grep -Eqs '^[a-zA-Z0-9_.-]+$' || return $(THROW 4 _generic "Invalid jail user: $_USER")
++	echo "$_SHELL" | grep -Eqs '^/[a-zA-Z0-9_./-]+$' || return $(THROW 4 _generic "Invalid jail shell: $_SHELL")
++	if [ -n "$_COMPAT" ] ; then
++		echo "$_COMPAT" | grep -Eqs '^/[a-zA-Z0-9_./-]+$' || return $(THROW 4 _generic "Invalid compat path: $_COMPAT")
++	fi
+ 	clear_err ; trap - HUP INT TERM QUIT EXIT
+-	case "$_COMPAT:$_x11" in
+-		:)      eval "jexec -l -U $_USER $CELL /bin/sh -c '$_CMD'" $_REDIRECT ;;
+-		:true)  eval "jexec -l -U $_USER $CELL $_display /bin/sh -c '$_CMD'" > /dev/null 2>&1 & ;;
+-		*:)     eval "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL $_CMDMOD" $_REDIRECT ;;
+-		*:true) eval "jexec -l -U root   $CELL chroot $_COMPAT $_SHELL -c \
+-										'su -c \"$_display $_CMD\" $CELL'" > /dev/null 2>&1 & ;;
++	case "$_COMPAT:$_x11:$_REDIRECT" in
++		::)      jexec -l -U "$_USER" "$CELL" /bin/sh -c "$_CMD" ;;
++		::*)     jexec -l -U "$_USER" "$CELL" /bin/sh -c "$_CMD" > /dev/null 2>&1 & ;;
++		:true:*) jexec -l -U "$_USER" "$CELL" env "DISPLAY=:$_socket" /bin/sh -c "$_CMD" > /dev/null 2>&1 & ;;
++		*::)     jexec -l -U root "$CELL" chroot "$_COMPAT" "$_SHELL" -c 'exec su - "$1" -c "$2"' _ "$_USER" "$_CMD" ;;
++		*::*)    jexec -l -U root "$CELL" chroot "$_COMPAT" "$_SHELL" -c 'exec su - "$1" -c "$2"' _ "$_USER" "$_CMD" > /dev/null 2>&1 & ;;
++		*:true:*) jexec -l -U root "$CELL" chroot "$_COMPAT" "$_SHELL" -c 'exec su - "$1" -c "DISPLAY=:$2 $3"' _ "$CELL" "$_socket" "$_CMD" > /dev/null 2>&1 & ;;
+ 	esac
+ }
+ 

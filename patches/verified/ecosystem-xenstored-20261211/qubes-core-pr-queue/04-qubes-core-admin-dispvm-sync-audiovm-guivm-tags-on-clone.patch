@@ -1,0 +1,134 @@
+From 3f2cb05601f7c1a37d1062ebc2a3f8f70084a435 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 08:12:54 +0000
+Subject: [PATCH] ext: sync guivm/audiovm tags when cloning properties
+
+QubesVM.__init__() fires domain-init before DispVM.__init__() copies
+the disposable template's properties with clone_properties(). The GUI
+and audio extensions tag the new qube on domain-init with its guivm and
+audiovm at that moment, which is still the system default.
+clone_properties() then sets guivm and audiovm without firing
+property-set, so the tags are never updated.
+
+A disposable of a template with a non-default guivm or audiovm
+therefore keeps the tag of the system default, e.g. guivm-sys-gui on a
+disposable whose guivm is dom0 or None, and qrexec and Admin API
+policies that use @tag:guivm-* or @tag:audiovm-* match it.
+
+Handle clone-properties in both extensions and set the tags from the
+cloned values.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/ext/audio.py | 11 ++++++++++-
+ qubes/ext/gui.py   |  7 +++++++
+ qubes/tests/app.py | 46 ++++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 63 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/ext/audio.py b/qubes/ext/audio.py
+index f181e86b..98714696 100644
+--- a/qubes/ext/audio.py
++++ b/qubes/ext/audio.py
+@@ -67,7 +67,7 @@ class AUDIO(qubes.ext.Extension):
+ 
+         # It is needed to filter these events because
+         # vm.is_running() is not yet available.
+-        if event not in ("domain-init", "domain-load"):
++        if event not in ("domain-init", "domain-load", "clone-properties"):
+             self.set_qubesdb_audiovm(subject)
+ 
+     @qubes.ext.handler("domain-pre-shutdown")
+@@ -92,6 +92,15 @@ class AUDIO(qubes.ext.Extension):
+                     vm, event, name="audiovm", newvalue=vm.audiovm
+                 )
+ 
++    @qubes.ext.handler("clone-properties")
++    def on_clone_properties(self, vm, event, src, proplist):
++        # clone_properties() does not fire property-set:audiovm, so the tag
++        # added on domain-init for the default audiovm would stay
++        if hasattr(vm, "audiovm"):
++            self.set_tag_and_qubesdb_entry(
++                subject=vm, event=event, newvalue=vm.audiovm
++            )
++
+     @qubes.ext.handler("property-reset:audiovm")
+     def on_property_reset(self, subject, event, name, oldvalue=None):
+         newvalue = getattr(subject, "audiovm", None)
+diff --git a/qubes/ext/gui.py b/qubes/ext/gui.py
+index 0b124a76..87dde6aa 100644
+--- a/qubes/ext/gui.py
++++ b/qubes/ext/gui.py
+@@ -106,6 +106,13 @@ class GUI(qubes.ext.Extension):
+             )
+             vm.guivm = None
+ 
++    @qubes.ext.handler("clone-properties")
++    def on_clone_properties(self, vm, event, src, proplist):
++        # clone_properties() does not fire property-set:guivm, so the tag
++        # added on domain-init for the default guivm would stay
++        if hasattr(vm, "guivm"):
++            self.on_property_set(vm, event, name="guivm", newvalue=vm.guivm)
++
+     @qubes.ext.handler("property-reset:guivm")
+     def on_property_reset(self, subject, event, name, oldvalue=None):
+         newvalue = getattr(subject, "guivm", None)
+diff --git a/qubes/tests/app.py b/qubes/tests/app.py
+index 29e2eb5d..fee27d54 100644
+--- a/qubes/tests/app.py
++++ b/qubes/tests/app.py
+@@ -1290,6 +1290,52 @@ class TC_90_Qubes(qubes.tests.QubesTestCase):
+ 
+         self.assertNotIn("test-pool", self.app.pools)
+ 
++    def test_120_dispvm_guivm_tags(self):
++        sys_gui = self.app.add_new_vm(
++            "AppVM",
++            name="sys-gui",
++            guivm="dom0",
++            template=self.template,
++            label="red",
++        )
++        self.app.default_guivm = sys_gui
++        for guivm, expected in (
++            ("dom0", {"guivm-dom0"}),
++            (None, set()),
++        ):
++            with self.subTest(guivm=guivm):
++                self.appvm.guivm = guivm
++                dispvm = self.app.add_new_vm("DispVM", template=self.appvm)
++                self.assertEqual(dispvm.guivm, self.appvm.guivm)
++                self.assertEqual(
++                    {t for t in dispvm.tags if t.startswith("guivm-")},
++                    expected,
++                )
++                del self.app.domains[dispvm]
++
++    def test_121_dispvm_audiovm_tags(self):
++        sys_audio = self.app.add_new_vm(
++            "AppVM",
++            name="sys-audio",
++            audiovm="dom0",
++            template=self.template,
++            label="red",
++        )
++        self.app.default_audiovm = sys_audio
++        for audiovm, expected in (
++            ("dom0", {"audiovm-dom0"}),
++            (None, set()),
++        ):
++            with self.subTest(audiovm=audiovm):
++                self.appvm.audiovm = audiovm
++                dispvm = self.app.add_new_vm("DispVM", template=self.appvm)
++                self.assertEqual(dispvm.audiovm, self.appvm.audiovm)
++                self.assertEqual(
++                    {t for t in dispvm.tags if t.startswith("audiovm-")},
++                    expected,
++                )
++                del self.app.domains[dispvm]
++
+     def test_200_remove_template(self):
+         self.app.add_new_vm(
+             "AppVM", name="test-vm", template=self.template, label="red"
+-- 
+2.43.0
+

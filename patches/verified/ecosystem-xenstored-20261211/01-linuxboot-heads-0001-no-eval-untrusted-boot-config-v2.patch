@@ -1,0 +1,568 @@
+From 8b7cfc407310cac7bfe2ceb7b540afbd5725df87 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 09:22:21 +0000
+Subject: [PATCH] initrd: do not eval or sed-inject untrusted boot config text
+
+kexec-parse-boot.sh and kexec-parse-bls.sh pass every parsed boot entry
+through eval "echo \"$entry\"" to blank out unresolved GRUB variables.
+On a bootable USB stick or an ISO those configs are untrusted, so
+"$(...)" or backticks in a menu title, path, or kernel line run as
+root in Heads while the boot menu is built.
+
+kexec-boot.sh builds the kexec invocation as a string and runs it with
+eval, and _build_final_cmdline() substitutes the ISO path into an
+unescaped sed s|...|...|g replacement while piping command lines through
+xargs.  A validly signed ISO renamed to "x$(cmd).iso" passes detached
+signature verification (which covers file content only) and reaches
+kexec-boot.sh via iso-scan/filename= and findiso=; an ISO name carrying
+"|e;..." injects GNU sed's /e shell-execution flag or aborts BusyBox
+sed; an apostrophe in an ISO name aborts xargs under set -e; and xargs
+strips intentional quotes from kernel arguments such as
+acpi_osi="!Windows 2020".  kexec-parse-bls.sh likewise passes
+default_kernelopts from grub.cfg unescaped into sed s@@@, and
+kexec-iso-init.sh uses eval to expand $ISO_PATH and $DEV_UUID in
+kexec_iso_add.txt and kexec_iso_remove.txt.
+
+Code running at these points executes inside Heads before lock_chip.sh
+and tpmr.sh kexec_finalize, and has access to /tmp/secret/gpg_pin and
+the inserted smartcard when CONFIG_HAVE_GPG_KEY_BACKUP=y.
+
+Replace the parser eval calls with strip_boot_entry_vars(), substitute
+BLS kernelopts and kexec_iso_add/remove variables literally without eval
+or sed, deduplicate ISO-finding keys in _build_final_cmdline() without
+interpolating untrusted values into sed or piping through xargs, quote
+line splitting to prevent pathname globbing, and build the kexec argv in
+kexec-boot.sh with POSIX positional parameters (set --) so the boot
+scripts work under both bash and BusyBox ash without eval.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ initrd/bin/kexec-boot.sh       | 65 ++++++++++++++++++-------------
+ initrd/bin/kexec-iso-init.sh   | 15 +++++++-
+ initrd/bin/kexec-parse-bls.sh  | 32 ++++++++--------
+ initrd/bin/kexec-parse-boot.sh | 46 +++++++++++-----------
+ initrd/etc/functions.sh        | 70 +++++++++++++++++++++++++---------
+ 5 files changed, 144 insertions(+), 84 deletions(-)
+
+diff --git a/initrd/bin/kexec-boot.sh b/initrd/bin/kexec-boot.sh
+index f5f84795..28528f3d 100755
+--- a/initrd/bin/kexec-boot.sh
++++ b/initrd/bin/kexec-boot.sh
+@@ -42,9 +42,9 @@ printinitrd="n"
+ 
+ 	bootdir="${bootdir%%/}"
+ 
+-	kexectype=$(echo $entry | cut -d\| -f2)
+-	kexecparams=$(echo $entry | cut -d\| -f3- | tr '|' '\n')
+-	kexeccmd="kexec"
++	kexectype=$(printf '%s\n' "$entry" | cut -d\| -f2)
++	kexecparams=$(printf '%s\n' "$entry" | cut -d\| -f3- | tr '|' '\n')
++	set -- kexec
+ 
+ 	DEBUG "kexec-boot: entry='$entry'"
+ 	DEBUG "kexec-boot: kexectype='$kexectype'"
+@@ -60,12 +60,12 @@ fi
+ fix_file_path() {
+ 	if [ "$printfiles" = "y" ]; then
+ 		# output file relative to local boot directory
+-		echo ".$firstval"
++		printf '.%s\n' "$firstval"
+ 	fi
+ 
+ 	filepath="$bootdir$firstval"
+ 
+-	if ! [ -r $filepath ]; then
++	if ! [ -r "$filepath" ]; then
+ 		DIE "Failed to find file $firstval"
+ 	fi
+ }
+@@ -76,7 +76,7 @@ adjust_cmd_line() {
+ 	DEBUG "adjust_cmd_line: original cmdline='$cmdline'"
+ 	# Strip the GRUB '---' separator (not a kernel param) but keep
+ 	# everything after it  --  those are initramfs params for the target OS.
+-	cmdline=$(echo "$cmdline" | sed 's/ --- / /g;s/^--- //g;s/ ---$//g' | xargs)
++	cmdline=$(_squeeze_spaces "$(printf '%s\n' "$cmdline" | sed 's/ --- / /g;s/^--- //g;s/ ---$//g')")
+ 	DEBUG "adjust_cmd_line: after removing --- separator='$cmdline'"
+ 	cmdline=$(_build_final_cmdline "$cmdline" "${cmdadd:-}" "${cmdremove:-}" "$CONFIG_BOOT_KERNEL_ADD")
+ 	DEBUG "adjust_cmd_line: after _build_final_cmdline='$cmdline'"
+@@ -85,7 +85,7 @@ adjust_cmd_line() {
+ 
+ if [ "$CONFIG_DEBUG_OUTPUT" = "y" ];then
+ 	#If expecting debug output, have kexec load (-l) output debug info
+-	kexeccmd="$kexeccmd -d"
++	set -- "$@" -d
+ fi
+ 
+ module_number="1"
+@@ -94,29 +94,40 @@ module_number="1"
+ # as memtest86+).  Used below to avoid forcing --append=$cmdadd on ELF
+ # binaries that take no kernel arguments.
+ kernel_had_args=""
+-while read line; do
+-	key=$(echo $line | cut -d\  -f1)
+-	firstval=$(echo $line | cut -d\  -f2)
+-	restval=$(echo $line | cut -d\  -f3-)
++while read -r line; do
++	[ -z "$line" ] && continue
++	key=${line%%[[:space:]]*}
++	if [ "$key" = "$line" ]; then
++		firstval=""
++		restval=""
++	else
++		rest_line=${line#"$key"}
++		rest_line=${rest_line#"${rest_line%%[![:space:]]*}"}
++		firstval=${rest_line%%[[:space:]]*}
++		if [ "$firstval" = "$rest_line" ]; then
++			restval=""
++		else
++			restval=${rest_line#"$firstval"}
++			restval=${restval#"${restval%%[![:space:]]*}"}
++		fi
++	fi
+ 	if [ "$key" = "kernel" ]; then
+ 		kernel_had_args="$restval"
+ 		fix_file_path
+ 		if [ "$kexectype" = "xen" ]; then
+ 			# always use xen with custom arguments
+-			kexeccmd="$kexeccmd -l $filepath"
+-			kexeccmd="$kexeccmd --command-line \"$restval no-real-mode reboot=no vga=current\""
++			set -- "$@" -l "$filepath" --command-line "$restval no-real-mode reboot=no vga=current"
+ 		elif [ "$kexectype" = "multiboot" ]; then
+-			kexeccmd="$kexeccmd -l $filepath"
+-			kexeccmd="$kexeccmd --command-line \"$restval\""
++			set -- "$@" -l "$filepath" --command-line "$restval"
+ 		elif [ "$kexectype" = "elf" ]; then
+ 			DEBUG "kexectype= $kexectype"
+ 			DEBUG "restval= $restval"
+ 			DEBUG "filepath= $filepath"
+-			kexeccmd="$kexeccmd -l $filepath"
+-			DEBUG "kexeccmd= $kexeccmd"
++			set -- "$@" -l "$filepath"
++			DEBUG "kexeccmd= $*"
+ 		else
+ 			DEBUG "unknown kexectype"
+-			kexeccmd="$kexeccmd -l $filepath"
++			set -- "$@" -l "$filepath"
+ 		fi
+ 	fi
+ 	if [ "$key" = "module" ]; then
+@@ -128,7 +139,7 @@ while read line; do
+ 			elif [ "$module_number" -eq 2 ]; then
+ 				if [ "$printinitrd" = "y" ]; then
+ 					# output the current path to initrd
+-					echo $filepath
++					printf '%s\n' "$filepath"
+ 				fi
+ 				if [ -n "$override_initrd" ]; then
+ 					filepath="$override_initrd"
+@@ -136,13 +147,13 @@ while read line; do
+ 			fi
+ 		fi
+ 		module_number=$((module_number + 1))
+-		kexeccmd="$kexeccmd --module \"$filepath $cmdline\""
++		set -- "$@" --module "$filepath $cmdline"
+ 	fi
+ 	if [ "$key" = "initrd" ]; then
+ 		fix_file_path
+ 		if [ "$printinitrd" = "y" ]; then
+ 			# output the current path to initrd
+-			echo $filepath
++			printf '%s\n' "$filepath"
+ 		fi
+ 		if [ -n "$override_initrd" ]; then
+ 			filepath="$override_initrd"
+@@ -151,12 +162,12 @@ while read line; do
+ 		if [ -n "$firmware_initrd" ]; then
+ 			filepath="$firmware_initrd"
+ 		fi
+-		kexeccmd="$kexeccmd --initrd=$filepath"
++		set -- "$@" --initrd="$filepath"
+ 	fi
+ 	if [ "$key" = "append" ]; then
+ 		cmdline="$firstval $restval"
+ 		adjust_cmd_line
+-		kexeccmd="$kexeccmd --append=\"$cmdline\""
++		set -- "$@" --append="$cmdline"
+ 	fi
+ done << EOF
+ $kexecparams
+@@ -168,7 +179,7 @@ if [ "$adjusted_cmd_line" = "n" ]; then
+ 		# standalone ELF binaries (e.g. memtest86+) take no kernel
+ 		# command line and adding --append with ISO params breaks kexec.
+ 		if [ -n "$kernel_had_args" ]; then
+-			kexeccmd="$kexeccmd --append=\"$cmdadd\""
++			set -- "$@" --append="$cmdadd"
+ 		fi
+ 	else
+ 		DIE "Failed to add required kernel commands: $cmdadd"
+@@ -191,14 +202,14 @@ if [ "$cmdline_len" -gt 2047 ]; then
+ fi
+ 
+ STATUS "Loading the new kernel"
+-DEBUG "kexec command: $kexeccmd"
+-DO_WITH_DEBUG eval "$kexeccmd" \
++DEBUG "kexec command: $*"
++DO_WITH_DEBUG "$@" \
+ || DIE "Failed to load the new kernel${cmdline_len:+ (cmdline length: $cmdline_len bytes, kernel limit typically 2047)}"
+ 
+ if [ "$CONFIG_DEBUG_OUTPUT" = "y" ];then
+ 	#Ask user if they want to continue booting without echoing back the input (-s)
+ 	INPUT "[DEBUG] Continue booting? [Y/n]:" -s -n 1 debug_boot_confirm
+-	if [ "${debug_boot_confirm^^}" = N ]; then
++	if [ "$debug_boot_confirm" = "n" ] || [ "$debug_boot_confirm" = "N" ]; then
+ 		# abort
+ 		DIE "Boot aborted"
+ 	fi
+diff --git a/initrd/bin/kexec-iso-init.sh b/initrd/bin/kexec-iso-init.sh
+index e7635ae3..5135908a 100755
+--- a/initrd/bin/kexec-iso-init.sh
++++ b/initrd/bin/kexec-iso-init.sh
+@@ -1015,10 +1015,21 @@ STATUS_LINE="$(_choose_status_line "$FAST_PATH" "$ADD_SOURCE")"
+ paramsdir="/media/kexec_iso/$ISO_PATH"
+ check_config "$paramsdir"
+ 
++_expand_iso_param_vars() {
++	local _val="$1" _dlr='$'
++	_val=$(replace_literal "$_val" "${_dlr}{ISO_PATH}" "$ISO_PATH")
++	_val=$(replace_literal "$_val" "${_dlr}ISO_PATH" "$ISO_PATH")
++	_val=$(replace_literal "$_val" "${_dlr}{DEV_UUID}" "$DEV_UUID")
++	_val=$(replace_literal "$_val" "${_dlr}DEV_UUID" "$DEV_UUID")
++	_val=$(replace_literal "$_val" "${_dlr}{DEV}" "$DEV")
++	_val=$(replace_literal "$_val" "${_dlr}DEV" "$DEV")
++	printf '%s\n' "$_val"
++}
++
+ ADD_FILE=/tmp/kexec/kexec_iso_add.txt
+ if [ -r "$ADD_FILE" ]; then
+ 	NEW_ADD=$(cat "$ADD_FILE")
+-	ADD=$(eval "echo \"$NEW_ADD\"")
++	ADD=$(_expand_iso_param_vars "$NEW_ADD")
+ 	DEBUG "Step 6: user config overrides ADD: $ADD"
+ fi
+ STATUS "Setting boot parameters"
+@@ -1027,7 +1038,7 @@ DEBUG "Step 6: ISO kernel argument additions: $ADD"
+ REMOVE_FILE=/tmp/kexec/kexec_iso_remove.txt
+ if [ -r "$REMOVE_FILE" ]; then
+ 	NEW_REMOVE=$(cat "$REMOVE_FILE")
+-	REMOVE=$(eval "echo \"$NEW_REMOVE\"")
++	REMOVE=$(_expand_iso_param_vars "$NEW_REMOVE")
+ fi
+ DEBUG "Step 6: ISO kernel argument suppressions: $REMOVE"
+ STATUS_OK "Boot parameters set"
+diff --git a/initrd/bin/kexec-parse-bls.sh b/initrd/bin/kexec-parse-bls.sh
+index 98b1a302..529882a2 100755
+--- a/initrd/bin/kexec-parse-bls.sh
++++ b/initrd/bin/kexec-parse-bls.sh
+@@ -40,31 +40,31 @@ echo_entry() {
+ 	if [ "$kexectype" = "elf" ]; then
+ 		if [ -z "$kernel" ]; then return; fi
+ 
+-		fix_path $kernel
++		fix_path "$kernel"
+ 		entry="$name|$kexectype|kernel $path"
+ 		if [ -n "$initrd" ]; then
+-			fix_path $initrd
++			fix_path "$initrd"
+ 			entry="$entry|initrd $path"
+ 		fi
+ 		if [ -n "$append" ]; then
+ 			entry="$entry|append $append"
+ 		fi
+ 
+-		echo $(eval "echo \"$entry\"")
++		strip_boot_entry_vars "$entry"
+ 	fi
+ 	if [ "$kexectype" = "multiboot" -o "$kexectype" = "xen" ]; then
+ 		if [ -z "$kernel" ]; then return; fi
+ 
+-		fix_path $kernel
+-		echo $(eval "echo \"$name|$kexectype|kernel $path$modules\"")
++		fix_path "$kernel"
++		strip_boot_entry_vars "$name|$kexectype|kernel $path$modules"
+ 	fi
+ }
+ 
+ bls_entry() {
+ 	# add info to menuentry
+-	trimcmd=`echo $line | tr '\t ' ' ' | tr -s ' '`
+-	cmd=`echo $trimcmd | cut -d\  -f1`
+-	val=`echo $trimcmd | cut -d\  -f2-`
++	trimcmd=$(_squeeze_spaces "$line")
++	cmd=$(printf '%s\n' "$trimcmd" | cut -d\  -f1)
++	val=$(printf '%s\n' "$trimcmd" | cut -d\  -f2-)
+ 	case $cmd in
+ 		title)
+ 			name=$val
+@@ -77,20 +77,22 @@ bls_entry() {
+ 			;;
+ 		options)
+ 			# default is "options $kernelopts"
+-			# need to substitute that variable if set in .cfg/grubenv
+-			append=`echo "$val" | sed "s@\\$kernelopts@$kernelopts@"`
++			# substitute literally so untrusted default_kernelopts cannot inject sed flags
++			_dlr='$'
++			append=$(replace_literal "$val" "${_dlr}{kernelopts}" "$kernelopts")
++			append=$(replace_literal "$append" "${_dlr}kernelopts" "$kernelopts")
+ 			;;
+ 	esac
+ }
+ 
+ # This is the default append value if no options field in bls entry
+-grep -q "set default_kernelopts" "$file" && 
+-	kernelopts=`grep "set default_kernelopts" "$file" |
+-		tr "'" "\"" | cut -d\" -f 2`
++grep -q "set default_kernelopts" "$file" &&
++	kernelopts=$(grep "set default_kernelopts" "$file" |
++		tr "'" "\"" | cut -d\" -f 2)
+ [ -f "$grubenv" ] && grep -q "^kernelopts" "$grubenv" &&
+-	kernelopts=`grep "^kernelopts" "$grubenv" | tr '@' '_' | cut -d= -f 2-`
++	kernelopts=$(grep "^kernelopts" "$grubenv" | cut -d= -f 2-)
+ reset_entry
+-find $blsdir -type f -name \*.conf |
++find "$blsdir" -type f -name '*.conf' |
+ while read f
+ do
+ 	while read line
+diff --git a/initrd/bin/kexec-parse-boot.sh b/initrd/bin/kexec-parse-boot.sh
+index bc02dabb..6f547467 100755
+--- a/initrd/bin/kexec-parse-boot.sh
++++ b/initrd/bin/kexec-parse-boot.sh
+@@ -81,7 +81,7 @@ check_path() {
+ echo_entry() {
+ 	if [ -z "$kernel" ]; then return 0; fi
+ 
+-	fix_path $kernel
++	fix_path "$kernel"
+ 	if ! check_path "$path" 2>/dev/null; then
+ 		# Keep entries with unresolved GRUB variables (e.g. ${iso_path})
+ 		# since they may resolve at kexec time. Skip genuinely missing files.
+@@ -96,7 +96,7 @@ echo_entry() {
+ 		elf)
+ 			if [ -n "$initrd" ]; then
+ 				for init in $(echo $initrd | tr ',' ' '); do
+-					fix_path $init
++					fix_path "$init"
+ 					check_path "$path" 2>/dev/null || {
+ 						echo "$path" | grep -qE '\$\{?[a-zA-Z_][a-zA-Z0-9_]*\}?' || return
+ 					}
+@@ -116,25 +116,27 @@ echo_entry() {
+ 	esac
+ 
+ 	# entry is logged at LOG level via DO_WITH_DEBUG's stdout capture.
+-	# eval expands any remaining GRUB ${} references into empty strings
+-	# before writing the entry  --  Heads does not resolve GRUB variables;
++	# Remaining GRUB ${} references become empty strings before writing
++	# the entry  --  Heads does not resolve GRUB variables;
+ 	# layer 2 loopback.cfg falls through to universal ADD params when
+ 	# var references are present.
+-	echo $(eval "echo \"$entry\"")
++	strip_boot_entry_vars "$entry"
+ }
+ 
+ search_entry() {
+-	case $line in
++	local trimline
++	trimline=$(_squeeze_spaces "$line")
++	case $trimline in
+ 		menuentry* | MENUENTRY*)
+ 			state="grub"
+ 			reset_entry
+-			name=$(echo $line | tr "'" "\"" | cut -d\" -f 2)
++			name=$(printf '%s\n' "$trimline" | tr "'" "\"" | cut -d\" -f 2)
+ 			;;
+ 
+ 		label* | LABEL*)
+ 			state="syslinux"
+ 			reset_entry
+-			name=$(echo $line | cut -c6-)
++			name=$(printf '%s\n' "$trimline" | cut -c6-)
+ 			;;
+ 	esac
+ }
+@@ -146,9 +148,9 @@ grub_entry() {
+ 		return
+ 	fi
+ 
+-	trimcmd=$(echo $line | tr '\t ' ' ' | tr -s ' ')
+-	cmd=$(echo "$trimcmd" | sed 's/^[[:space:]]*//' | cut -d\  -f1)
+-	val=$(echo "$trimcmd" | sed 's/^[[:space:]]*//' | cut -d\  -f2-)
++	trimcmd=$(_squeeze_spaces "$line")
++	cmd=$(printf '%s\n' "$trimcmd" | cut -d\  -f1)
++	val=$(printf '%s\n' "$trimcmd" | cut -d\  -f2-)
+ 	case $cmd in
+ 		multiboot*)
+ 			kexectype="xen"
+@@ -157,17 +159,17 @@ grub_entry() {
+ 			;;
+ 		module*)
+ 			case $val in
+-				--nounzip*) val=$(echo $val | cut -d\  -f2-) ;;
++				--nounzip*) val=$(printf '%s\n' "$val" | cut -d\  -f2-) ;;
+ 			esac
+-			fix_path $val
++			fix_path "$val"
+ 			modules="$modules|module $path"
+ 			;;
+ 		linux*)
+ 			DEBUG "parse-boot: linux line: $trimcmd"
+-			kernel=$(echo $trimcmd | sed "s/([^)]*)//g" | cut -d\  -f2)
+-			append=$(echo $trimcmd | cut -d\  -f3-)
++			kernel=$(printf '%s\n' "$trimcmd" | sed "s/([^)]*)//g" | cut -d\  -f2)
++			append=$(printf '%s\n' "$trimcmd" | cut -d\  -f3-)
+ 			# Strip GRUB bootloader marker "---" used as append/initrd separator
+-			append=$(echo "$append" | sed 's|[[:space:]]*---[[:space:]]*| |g' | sed 's|^ ||;s| $||')
++			append=$(printf '%s\n' "$append" | sed 's|[[:space:]]*---[[:space:]]*| |g' | sed 's|^ ||;s| $||')
+ 			;;
+ 		initrd*)
+ 			initrd="$(echo "$val" | sed "s/([^)]*)//g")"
+@@ -210,7 +212,7 @@ syslinux_multiboot_append() {
+ 		if [ -z "$kernel" ]; then
+ 			kernel="$line"
+ 		else
+-			fix_path $line
++			fix_path "$line"
+ 			modules="$modules|module $path"
+ 		fi
+ 	done << EOF
+@@ -231,14 +233,14 @@ syslinux_entry() {
+ 			;;
+ 	esac
+ 
+-	trimcmd=$(echo $line | tr '\t ' ' ' | tr -s ' ')
+-	cmd=$(echo "$trimcmd" | sed 's/^[[:space:]]*//' | cut -d\  -f1)
+-	val=$(echo "$trimcmd" | sed 's/^[[:space:]]*//' | cut -d\  -f2-)
++	trimcmd=$(_squeeze_spaces "$line")
++	cmd=$(printf '%s\n' "$trimcmd" | cut -d\  -f1)
++	val=$(printf '%s\n' "$trimcmd" | cut -d\  -f2-)
+ 	case $trimcmd in
+ 		menu* | MENU* )
+-			cmd2=$(echo $trimcmd | cut -d \  -f2)
++			cmd2=$(printf '%s\n' "$trimcmd" | cut -d \  -f2)
+ 			if [ "$cmd2" = "label" -o "$cmd2" = "LABEL" ]; then
+-				name=$(echo $trimcmd | cut -c11- | tr -d '^')
++				name=$(printf '%s\n' "$trimcmd" | cut -c11- | tr -d '^')
+ 			fi
+ 			;;
+ 		linux* | LINUX* | kernel* | KERNEL* )
+diff --git a/initrd/etc/functions.sh b/initrd/etc/functions.sh
+index ad64cdf2..895db7f3 100644
+--- a/initrd/etc/functions.sh
++++ b/initrd/etc/functions.sh
+@@ -2769,6 +2769,42 @@ detect_boot_device() {
+ 	return 1
+ }
+ 
++# Collapse runs of whitespace to a single space and trim leading/trailing
++# spaces without interpreting quotes or backslashes (unlike xargs, which
++# strips quotes and fails on unmatched apostrophes).
++_squeeze_spaces() {
++	printf '%s' "$1" | tr '\t\n' '  ' | tr -s ' ' | sed -e 's/^ //' -e 's/ $//'
++	printf '\n'
++}
++
++# Replace all literal occurrences of $2 with $3 in $1 without regex or eval.
++replace_literal() {
++	local _rl_str="$1" _rl_needle="$2" _rl_repl="$3" _rl_out="" _rl_prefix
++	[ -z "$_rl_needle" ] && { printf '%s\n' "$_rl_str"; return 0; }
++	while :; do
++		case "$_rl_str" in
++			*"$_rl_needle"*)
++				_rl_prefix=${_rl_str%%"$_rl_needle"*}
++				_rl_out="${_rl_out}${_rl_prefix}${_rl_repl}"
++				_rl_str=${_rl_str#*"$_rl_needle"}
++				;;
++			*)
++				printf '%s\n' "${_rl_out}${_rl_str}"
++				return 0
++				;;
++		esac
++	done
++}
++
++# Print a parsed boot entry with unresolved GRUB variable references
++# (${name} or $name) removed and whitespace squeezed.  Boot configs on USB
++# media and ISOs are untrusted, so the entry must never be passed to eval:
++# "$(...)" or backticks in a menu title or kernel line would run as root.
++strip_boot_entry_vars() {
++	_squeeze_spaces "$(printf '%s\n' "$1" |
++		sed -e 's/\$[{][A-Za-z_][A-Za-z0-9_]*[}]//g' -e 's/\$[A-Za-z_][A-Za-z0-9_]*//g')"
++}
++
+ scan_boot_options() {
+ 	TRACE_FUNC
+ 	local bootdir config option_file
+@@ -3689,45 +3725,43 @@ _build_final_cmdline() {
+ 	DEBUG "_build_final_cmdline: iso_params='$_iso_params'"
+ 
+ 	# Clean ADD: strip GRUB --- separator
+-	_clean_add=$(echo "$_param_add" | sed 's/ --- / /g;s/^--- //g;s/ ---$//g' | xargs)
++	_clean_add=$(_squeeze_spaces "$(printf '%s\n' "$_param_add" | sed 's/ --- / /g;s/^--- //g;s/ ---$//g')")
+ 
+ 	# Apply REMOVE to ADD, ISO params, and Board ADD
+ 	for _remove_word in $_param_remove; do
+ 		_clean_add=" $_clean_add "
+-		_clean_add="${_clean_add// $_remove_word / }"
++		_clean_add=$(replace_literal "$_clean_add" " $_remove_word " " ")
+ 		_iso_params=" $_iso_params "
+-		_iso_params="${_iso_params// $_remove_word / }"
++		_iso_params=$(replace_literal "$_iso_params" " $_remove_word " " ")
+ 		_board_add=" $_board_add "
+-		_board_add="${_board_add// $_remove_word / }"
++		_board_add=$(replace_literal "$_board_add" " $_remove_word " " ")
+ 	done
+-	_clean_add=$(echo "${_clean_add# }" | xargs)
+-	_iso_params=$(echo "${_iso_params# }" | xargs)
+-	_board_add=$(echo "${_board_add# }" | xargs)
++	_clean_add=$(_squeeze_spaces "$_clean_add")
++	_iso_params=$(_squeeze_spaces "$_iso_params")
++	_board_add=$(_squeeze_spaces "$_board_add")
+ 	DEBUG "_build_final_cmdline: after remove on ADD='$_clean_add'"
+ 	DEBUG "_build_final_cmdline: after remove on iso='$_iso_params'"
+ 
+ 	# Combine: Heads ADD (prepended) + ISO originals
+ 	_combined="$_clean_add $_iso_params"
+-	_combined=$(echo "$_combined" | xargs)
++	_combined=$(_squeeze_spaces "$_combined")
+ 	DEBUG "_build_final_cmdline: combined='$_combined'"
+ 
+ 	# Enforce ISO-finding keys: for each known key that Heads injects,
+-	# replace all occurrences in _combined with the Heads value, then
+-	# deduplicate (remove every occurrence, re-append once).
++	# deduplicate (remove every occurrence, then re-append the Heads value
++	# literally once without passing untrusted ISO paths into sed).
+ 	# Keys not in the injected list are left untouched.
+ 	for _iso_key in iso-scan/filename findiso img_dev img_loop iso live-media; do
+-		_heads_value=$(echo "$_clean_add" | grep -oE "(^| )$_iso_key=[^ ]*" | head -1 | sed 's/^ //')
++		_heads_value=$(printf '%s\n' "$_clean_add" | grep -oE "(^| )$_iso_key=[^ ]*" | head -1 | sed 's/^ //') || true
+ 		if [ -n "$_heads_value" ]; then
+ 			DEBUG "_build_final_cmdline: enforcing $_iso_key -> '$_heads_value'"
+-			_combined=$(echo "$_combined" | sed "s| $_iso_key=[^ ]*| $_heads_value|g")
+-			_combined=$(echo "$_combined" | sed "s|^$_iso_key=[^ ]*|$_heads_value|")
+ 			_dedup_guard=0
+-			while echo "$_combined" | grep -q " $_iso_key="; do
+-				_combined=$(echo "$_combined" | sed "s| $_iso_key=[^ ]*||")
++			while printf '%s\n' "$_combined" | grep -q " $_iso_key="; do
++				_combined=$(printf '%s\n' "$_combined" | sed "s| $_iso_key=[^ ]*||")
+ 				_dedup_guard=$((_dedup_guard + 1))
+ 				[ "$_dedup_guard" -gt 100 ] && break
+ 			done
+-			_combined=$(echo "$_combined" | sed "s|^$_iso_key=[^ ]*||")
++			_combined=$(printf '%s\n' "$_combined" | sed "s|^$_iso_key=[^ ]*||")
+ 			_combined="$_combined $_heads_value"
+ 			DEBUG "_build_final_cmdline: after enforce $_iso_key='$_combined'"
+ 		fi
+@@ -3741,9 +3775,9 @@ _build_final_cmdline() {
+ 			*) _combined="$_combined $_add_word" ;;
+ 		esac
+ 	done
+-	_combined=$(echo "$_combined" | xargs)
++	_combined=$(_squeeze_spaces "$_combined")
+ 	DEBUG "_build_final_cmdline: final='$_combined'"
+-	echo "$_combined"
++	printf '%s\n' "$_combined"
+ }
+ 
+ # Show current MAC address
+-- 
+2.43.0
+

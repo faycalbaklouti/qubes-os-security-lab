@@ -1,5 +1,7 @@
 # Lane 27 — Hand-Labeled 76-Advisory Multi-Hop Boundary Consistency & Cut-Set Check
 
+> **11 December 2026:** the solver now models 80 advisories (15 + 62 + 3). Advisories 59 to 62 were added with edges that cannot extend a chain toward PC control (the Heads edge ends in a pre-OS state with no outgoing edges), plus two pre-OS states (`untrusted_boot_media`, `heads_firmware`) for the Heads report. The re-run still finds 5 pre-fix Class D chains and 0 post-fix paths. The numbers below are from the earlier 76-advisory run.
+
 With all verified patches applied across the 76 advisories in this repository, a systematic 1-to-8-hop graph search finds zero multi-hop cross-boundary Program Counter (`PC` / `RIP` / `EIP`) control paths between any pair of Qubes OS 4.3.2 domains. Before patching, the modeled graph contains five multi-hop cross-boundary `Class D` chains, and zero unassisted guest-to-`dom0` `PC`-control chains without either XSA-543 or a Stage-1 stubdomain and lab page-placement precondition.
 
 ---

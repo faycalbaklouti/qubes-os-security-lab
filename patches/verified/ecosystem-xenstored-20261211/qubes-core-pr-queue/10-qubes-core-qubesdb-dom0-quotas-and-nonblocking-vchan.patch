@@ -1,0 +1,267 @@
+From fb3ec22ed09dc28af81a95a721d48aabc6ba2fbe Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 08:24:33 +0000
+Subject: [PATCH] daemon: add per-VM dom0 quotas and non-blocking Xen vchan
+
+Cap VM-written entries and value bytes in the dom0-side daemon at 16384
+entries and 16 MiB (leaving dom0 local writes uncounted and
+unthrottled), and pause reading new vchan requests once 1 MiB of unread
+replies is queued in vchan_buffer.
+
+Enable non-blocking mode on Xen vchans in init_vchan() and require
+libvchan_recv() to return the exact expected byte count so shared-ring
+index races cannot block qubesdb-daemon or leave stack buffers partially
+populated. Also reject non-NUL-terminated 64-byte header paths instead
+of truncating them, and disconnect local clients sending
+data_len >= QDB_MAX_DATA immediately.
+
+Related to QubesOS/qubes-issues#7269
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ daemon/db-cmds.c          | 36 ++++++++++++++++++++++++++++--------
+ daemon/db-core.c          | 37 +++++++++++++++++++++++++++++++++++--
+ daemon/db-daemon.c        |  3 +++
+ daemon/qubesdb_internal.h | 15 ++++++++++++++-
+ 4 files changed, 80 insertions(+), 11 deletions(-)
+
+diff --git a/daemon/db-cmds.c b/daemon/db-cmds.c
+index 6ee97c4..eeeb8e7 100644
+--- a/daemon/db-cmds.c
++++ b/daemon/db-cmds.c
+@@ -120,8 +120,9 @@ static int verify_hdr(struct qdb_hdr *untrusted_hdr, int vchan) {
+             /* invalid command */
+             return 0;
+     }
+-    /* ensure path is null terminated */
+-    untrusted_hdr->path[sizeof(untrusted_hdr->path)-1] = '\0';
++    /* reject (do not truncate) a path that is not null terminated */
++    if (!memchr(untrusted_hdr->path, '\0', sizeof(untrusted_hdr->path)))
++        return 0;
+     if (!verify_path(untrusted_hdr->path))
+         return 0;
+     if (untrusted_hdr->data_len >= QDB_MAX_DATA)
+@@ -245,7 +246,7 @@ static int read_vchan_or_client(struct db_daemon_data *d, struct client *c,
+         if (!d->vchan)
+             /* if vchan not connected, return error */
+             return 0;
+-        if (libvchan_recv(d->vchan, data, data_len) < 0) {
++        if (libvchan_recv(d->vchan, data, data_len) != data_len) {
+             perror("closing vchan. vchan read");
+             libvchan_close(d->vchan);
+             d->vchan = NULL;
+@@ -406,6 +407,8 @@ static int handle_write(struct db_daemon_data *d, struct client *client,
+         struct qdb_hdr *hdr) {
+     char untrusted_data[QDB_MAX_DATA];
+     char *data;
++    int from_vm = client == NULL && d->remote_name != NULL;
++    static int quota_logged;
+ 
+ #ifndef _WIN32
+     if (client != NULL && !client->can_write) {
+@@ -426,7 +429,17 @@ static int handle_write(struct db_daemon_data *d, struct client *client,
+     }
+     data = untrusted_data;
+ 
+-    if (!qubesdb_write(d->db, hdr->path, data, hdr->data_len)) {
++    if (from_vm && !qubesdb_vm_quota_allows(d->db, hdr->path, (int)hdr->data_len)) {
++        if (!quota_logged) {
++            fprintf(stderr, "VM quota exceeded, refusing writes that need more room\n");
++            quota_logged = 1;
++        }
++        hdr->type = QDB_RESP_ERROR;
++        hdr->data_len = 0;
++        return write_vchan_or_client(d, client, (char*)hdr, sizeof(*hdr));
++    }
++
++    if (!qubesdb_write(d->db, hdr->path, data, hdr->data_len, from_vm)) {
+         fprintf(stderr, "failed to write path %s\n", hdr->path);
+         hdr->type = QDB_RESP_ERROR;
+         hdr->data_len = 0;
+@@ -670,7 +683,8 @@ static int handle_list(struct db_daemon_data *d, struct client *client,
+ static int handle_vchan_multiread_resp(struct db_daemon_data *d, struct qdb_hdr *hdr) {
+     char data[QDB_MAX_DATA];
+ 
+-    if (hdr->data_len && libvchan_recv(d->vchan, data, hdr->data_len) < 0) {
++    if (hdr->data_len &&
++            libvchan_recv(d->vchan, data, hdr->data_len) != (int)hdr->data_len) {
+         perror("vchan read");
+         return 0;
+     }
+@@ -686,7 +700,7 @@ static int handle_vchan_multiread_resp(struct db_daemon_data *d, struct qdb_hdr
+         return 0;
+     }
+ 
+-    if (!qubesdb_write(d->db, hdr->path, data, hdr->data_len)) {
++    if (!qubesdb_write(d->db, hdr->path, data, hdr->data_len, 0)) {
+         fprintf(stderr, "failed to insert entry\n");
+         return 0;
+     }
+@@ -710,11 +724,15 @@ int handle_vchan_data(struct db_daemon_data *d) {
+ 
+     if (d->vchan_pending_hdr.type == QDB_INVALID_CMD) {
+         /* no previous header, retrieve it */
+-        if (libvchan_data_ready(d->vchan) < sizeof(untrusted_hdr)) {
++        if (d->remote_name &&
++                buffer_datacount(d->vchan_buffer) >= QDB_VM_MAX_QUEUED)
++            return 2;
++        if (libvchan_data_ready(d->vchan) < (int)sizeof(untrusted_hdr)) {
+             /* not enough data in vchan, wait for more */
+             return 2;
+         }
+-        if (libvchan_recv(d->vchan, &untrusted_hdr, sizeof(untrusted_hdr)) < 0) {
++        if (libvchan_recv(d->vchan, &untrusted_hdr, sizeof(untrusted_hdr)) !=
++                (int)sizeof(untrusted_hdr)) {
+             perror("vchan read");
+             return 0;
+         }
+@@ -820,6 +838,8 @@ int handle_client_data(struct db_daemon_data *d, struct client *client,
+ #else
+                 CLIENT_SOCKET_FORMAT "\n", client->id);
+ #endif
++        if (hdr.data_len >= QDB_MAX_DATA)
++            return 0;
+         /* recovery path */
+         return discard_data_and_send_error(d, client, &hdr);
+     }
+diff --git a/daemon/db-core.c b/daemon/db-core.c
+index 73b0102..2481e77 100644
+--- a/daemon/db-core.c
++++ b/daemon/db-core.c
+@@ -33,10 +33,13 @@ struct qubesdb *qubesdb_init(send_watch_notify_t send_notify_func) {
+     db->entries->path[1] = '\0';
+     db->entries->value = strdup("");
+     db->entries->value_len = 0;
++    db->entries->from_vm = 0;
+ 
+     db->watches = NULL;
+ 
+     db->send_watch_notify = send_notify_func;
++    db->vm_entries = 0;
++    db->vm_value_bytes = 0;
+ 
+     return db;
+ }
+@@ -129,7 +132,23 @@ struct qubesdb_entry *qubesdb_insert(struct qubesdb *db, char *path) {
+     }
+ }
+ 
+-int qubesdb_write(struct qubesdb *db, char *path, char *data, int data_len) {
++int qubesdb_vm_quota_allows(struct qubesdb *db, char *path, int data_len) {
++    struct qubesdb_entry *entry = qubesdb_search(db, path, 1);
++    size_t entries = db->vm_entries;
++    size_t bytes = db->vm_value_bytes;
++
++    if (data_len < 0)
++        return 0;
++    if (entry && entry->from_vm) {
++        entries--;
++        bytes -= (size_t)entry->value_len;
++    }
++    return entries < QDB_VM_MAX_ENTRIES &&
++        bytes + (size_t)data_len <= QDB_VM_MAX_VALUE_BYTES;
++}
++
++int qubesdb_write(struct qubesdb *db, char *path, char *data, int data_len,
++        int from_vm) {
+     struct qubesdb_entry *db_entry;
+ 
+     db_entry = qubesdb_insert(db, path);
+@@ -142,7 +161,8 @@ int qubesdb_write(struct qubesdb *db, char *path, char *data, int data_len) {
+     }
+     if (data_len) {
+         db_entry->value = malloc(data_len);
+-        memcpy(db_entry->value, data, data_len);
++        if (db_entry->value)
++            memcpy(db_entry->value, data, data_len);
+     } else {
+         db_entry->value = strdup("");
+     }
+@@ -150,7 +170,16 @@ int qubesdb_write(struct qubesdb *db, char *path, char *data, int data_len) {
+         fputs("malloc(3) failed\n", stderr);
+         _exit(1);
+     }
++    if (db_entry->from_vm) {
++        db->vm_entries--;
++        db->vm_value_bytes -= (size_t)db_entry->value_len;
++    }
+     db_entry->value_len = data_len;
++    db_entry->from_vm = from_vm;
++    if (from_vm) {
++        db->vm_entries++;
++        db->vm_value_bytes += (size_t)data_len;
++    }
+     return 1;
+ }
+ 
+@@ -179,6 +208,10 @@ int qubesdb_remove(struct qubesdb *db, char *path) {
+ 
+         tmp_entry->prev->next = tmp_entry->next;
+         tmp_entry->next->prev = tmp_entry->prev;
++        if (tmp_entry->from_vm) {
++            db->vm_entries--;
++            db->vm_value_bytes -= (size_t)tmp_entry->value_len;
++        }
+         buffer_secure_zero(tmp_entry->value, tmp_entry->value_len);
+         free(tmp_entry->value);
+         free(tmp_entry);
+diff --git a/daemon/db-daemon.c b/daemon/db-daemon.c
+index 883c36f..7442c0f 100644
+--- a/daemon/db-daemon.c
++++ b/daemon/db-daemon.c
+@@ -748,6 +748,9 @@ int init_vchan(struct db_daemon_data *d) {
+             return 0;
+         d->remote_connected = 1;
+     }
++#if defined(BACKEND_VMM_xen) && !defined(_WIN32)
++    libvchan_set_blocking(d->vchan, false);
++#endif
+     return 1;
+ }
+ 
+diff --git a/daemon/qubesdb_internal.h b/daemon/qubesdb_internal.h
+index a64a45e..cc4bee5 100644
+--- a/daemon/qubesdb_internal.h
++++ b/daemon/qubesdb_internal.h
+@@ -41,6 +41,7 @@ struct qubesdb_entry {
+     char path[QDB_MAX_PATH];
+     char *value;
+     int value_len;
++    int from_vm;    /* value was written by the VM: counted in its quota */
+ };
+ 
+ struct qubesdb_watch {
+@@ -50,10 +51,20 @@ struct qubesdb_watch {
+     struct client *client;
+ };
+ 
++/* What a VM may keep stored in its dom0-side daemon. Writes by dom0's own
++ * clients are not counted, so a VM cannot use up room that dom0 needs. */
++#define QDB_VM_MAX_ENTRIES 16384
++#define QDB_VM_MAX_VALUE_BYTES (16 * 1024 * 1024)
++/* Once this many bytes are queued for a VM that does not read them, the
++ * dom0-side daemon takes no new message from that VM until they are sent. */
++#define QDB_VM_MAX_QUEUED (1024 * 1024)
++
+ struct qubesdb {
+     struct qubesdb_entry *entries;
+     struct qubesdb_watch *watches;
+     send_watch_notify_t send_watch_notify;
++    size_t vm_entries;          /* entries with from_vm set */
++    size_t vm_value_bytes;      /* sum of their value_len */
+ #ifdef _WIN32
+     PIPE_SERVER pipe_server; // needed to communicate with clients
+ #endif
+@@ -106,7 +117,9 @@ struct qubesdb_entry *qubesdb_search(struct qubesdb *db, char *path, int exact);
+ /* if entry already exists, return that entry - do not duplicate */
+ struct qubesdb_entry *qubesdb_insert(struct qubesdb *db, char *path);
+ 
+-int qubesdb_write(struct qubesdb *db, char *path, char *data, int data_len);
++int qubesdb_write(struct qubesdb *db, char *path, char *data, int data_len,
++        int from_vm);
++int qubesdb_vm_quota_allows(struct qubesdb *db, char *path, int data_len);
+ 
+ /* if key ends with '/', remove whole directory */
+ /* return 1 if anything removed (and should fire watches), 0 otherwise */
+-- 
+2.43.0
+

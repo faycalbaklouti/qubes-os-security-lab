@@ -1,0 +1,145 @@
+diff --git a/app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0 b/app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0
+index 9d1af6e..208ced7 100644
+--- a/app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0
++++ b/app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0
+@@ -40,11 +40,11 @@ DEPEND="app-emulation/qubes-libvchan-xen
+             sys-apps/ethtool
+             sys-apps/net-tools
+             net-firewall/iptables
++            net-firewall/nftables
+             net-proxy/tinyproxy
+ 
+             network-manager? (
+                 net-misc/networkmanager
+-                net-firewall/nftables
+             )
+         )
+         nautilus? (
+@@ -73,6 +73,9 @@ src_compile() {
+     sed -i 's:/sbin/route:/bin/route:g' network/*
+     sed -i 's:/sbin/ethtool:/usr/sbin/ethtool:g' network/*
+     sed -i 's:/sbin/ip:/bin/ip:g' network/*
++    # Support both split-usr (/sbin/nft on Gentoo 17.1) and merged-usr (/usr/sbin/nft)
++    sed -i 's|^ExecStart=/usr/sbin/nft |ExecStart=/usr/bin/env PATH=/usr/sbin:/sbin:/usr/bin:/bin nft |' vm-systemd/qubes-antispoof.service
++    sed -i 's|\[ ! -x "/sbin/\$IPTABLES" \]|! command -v "\$IPTABLES" >/dev/null 2>\&1|' network/qubes-iptables
+ 
+     myopt="${myopt} DESTDIR="${D}" SYSTEMD=1 BACKEND_VMM=xen"
+     for dir in qubes-rpc misc; do
+@@ -95,8 +98,14 @@ src_install() {
+     fi
+ 
+     if use networking; then
+-        if use network-manager; then
+-            emake ${myopt} install-netvm
++        emake ${myopt} install-netvm
++        if ! use network-manager; then
++            rm -rf "${D}/etc/NetworkManager" \
++                "${D}/usr/lib/NetworkManager" \
++                "${D}/etc/xdg/autostart/00-qubes-show-hide-nm-applet.desktop" \
++                "${D}/usr/lib/qubes/qubes-fix-nm-conf.sh" \
++                "${D}/usr/lib/qubes/network-manager-prepare-conf-dir" \
++                "${D}/usr/lib/qubes/show-hide-nm-applet.sh"
+         fi
+         emake ${myopt} -C network install
+         emake ${myopt} install-networking
+@@ -107,9 +116,9 @@ src_install() {
+     doins "${FILESDIR}"/qubes-ensure-lib-modules.service
+ 
+     # Remove things unwanted in Gentoo
+-    ${myopt} rm -r "$DESTDIR/etc/yum"*
+-    ${myopt} rm -r "$DESTDIR/etc/dnf"*
+-    ${myopt} rm -r "$DESTDIR/etc/init.d"
++    rm -rf "${D}/etc/yum"*
++    rm -rf "${D}/etc/dnf"*
++    rm -rf "${D}/etc/init.d"
+ }
+ 
+ pkg_preinst() {
+@@ -169,12 +178,13 @@ pkg_postinst() {
+     configure_systemd 1
+ 
+     if use networking; then
+-        if use network-manager; then
+-            systemctl enable qubes-network.service
+-            systemctl enable qubes-firewall.service
+-            systemctl enable qubes-iptables.service
+-            systemctl enable qubes-updates-proxy.service
++        systemctl enable qubes-network.service
++        systemctl enable qubes-firewall.service
++        systemctl enable qubes-antispoof.service
++        systemctl enable qubes-iptables.service
++        systemctl enable qubes-updates-proxy.service
+ 
++        if use network-manager; then
+             # Create NetworkManager configuration if we do not have it
+             if ! [ -e /etc/NetworkManager/NetworkManager.conf ]; then
+                 echo '[main]' > /etc/NetworkManager/NetworkManager.conf
+@@ -214,12 +224,11 @@ pkg_prerm() {
+     cp -f /lib/systemd/system-preset/75-qubes-vm.preset /run/qubes-uninstall/
+ 
+     if use networking; then
+-        if use network-manager; then
+-            systemctl disable qubes-network.service
+-            systemctl disable qubes-firewall.service
+-            systemctl disable qubes-iptables.service
+-            systemctl disable qubes-updates-proxy.service
+-        fi
++        systemctl disable qubes-network.service
++        systemctl disable qubes-firewall.service
++        systemctl disable qubes-antispoof.service
++        systemctl disable qubes-iptables.service
++        systemctl disable qubes-updates-proxy.service
+     fi
+ }
+ 
+diff --git a/eclass/qubes.eclass b/eclass/qubes.eclass
+index 51e76ed..48b3455 100644
+--- a/eclass/qubes.eclass
++++ b/eclass/qubes.eclass
+@@ -3,21 +3,34 @@
+ # Workaround for verifying git tags
+ # Feature request: https://bugs.gentoo.org/733430
+ qubes_verify_sources_git() {
++    local target_tag="$1"
++    if [ -z "${target_tag}" ]; then
++        die 'qubes_verify_sources_git: missing tag name!'
++    fi
++
++    # Verify the requested tag ref itself exists (prevent tag rollback to an older signed tag)
++    if ! git rev-parse -q --verify "refs/tags/${target_tag}" >/dev/null; then
++        die "Tag ${target_tag} not found!"
++    fi
++
+     # To override the default Qubes repository path, set QUBES_OVERLAY_DIR in your make.conf
+-    LOCAL_QUBES_OVERLAY_DIR="${QUBES_OVERLAY_DIR:-/var/db/repos/qubes}"
+-    # Import Qubes developers keys
+-    gpg --import "${LOCAL_QUBES_OVERLAY_DIR}/keys/qubes-developers-keys.asc" 2>/dev/null
++    local local_qubes_overlay_dir="${QUBES_OVERLAY_DIR:-/var/db/repos/qubes}"
++    local tmp_gnupghome
++    tmp_gnupghome="$(mktemp -d)" || die 'mktemp failed'
++
++    # Import Qubes developers keys into an isolated keyring
++    GNUPGHOME="${tmp_gnupghome}" gpg --batch --quiet --import \
++        "${local_qubes_overlay_dir}/keys/qubes-developers-keys.asc" 2>/dev/null
+     # Trust Qubes Master Signing Key
+-    echo '427F11FD0FAA4B080123F01CDDFA1A3E36879494:6:' | gpg --import-ownertrust
++    echo '427F11FD0FAA4B080123F01CDDFA1A3E36879494:6:' | \
++        GNUPGHOME="${tmp_gnupghome}" gpg --batch --quiet --import-ownertrust 2>/dev/null
+ 
+-    VALID_TAG_FOUND=0
+-    for tag in $(git tag --points-at="$1"); do
+-        if git verify-tag --raw "$tag" 2>&1 | grep -q '^\[GNUPG:\] TRUST_\(FULLY\|ULTIMATE\)'; then
+-            VALID_TAG_FOUND=1
+-        fi
+-    done
++    local verify_output verify_rc=0
++    verify_output="$(GNUPGHOME="${tmp_gnupghome}" git verify-tag --raw "${target_tag}" 2>&1)" || verify_rc=$?
++    rm -rf "${tmp_gnupghome}"
+ 
+-    if [ "$VALID_TAG_FOUND" -eq 0 ]; then
+-        die 'Signature verification failed!'
++    if [ "${verify_rc}" -ne 0 ] || \
++       ! printf '%s\n' "${verify_output}" | grep -q '^\[GNUPG:\] TRUST_\(FULLY\|ULTIMATE\)'; then
++        die "Signature verification failed for tag ${target_tag}!"
+     fi
+ }

@@ -1,0 +1,215 @@
+diff -ru a/tools/xenstored/core.c b/tools/xenstored/core.c
+--- a/tools/xenstored/core.c	2026-12-11 09:21:30.000000000 +0000
++++ b/tools/xenstored/core.c	2026-12-11 10:36:08.825248566 +0000
+@@ -181,6 +181,29 @@
+ }
+ 
+ /*
++ * Memory charged to ACC_MEM for a queued struct buffered_data.
++ * Watch events are not counted as outstanding requests, so ACC_MEM is the
++ * only limit for them. Charge the structure and the allocator overhead, too,
++ * as they are much larger than a typical event payload. This also bounds the
++ * cost of the duplicate check in send_event().
++ */
++#define WATCH_EVENT_OVERHEAD	256
++
++static unsigned int watch_event_acc(unsigned int len)
++{
++	return sizeof(struct buffered_data) + WATCH_EVENT_OVERHEAD +
++	       ((len > DEFAULT_BUFFER_SIZE) ? len : 0);
++}
++
++static int buffered_data_acc(const struct buffered_data *bd)
++{
++	if (bd->hdr.msg.type == XS_WATCH_EVENT)
++		return watch_event_acc(bd->hdr.msg.len);
++
++	return bd->hdr.msg.len + sizeof(bd->hdr);
++}
++
++/*
+  * Remove a struct buffered_data from the list of outgoing data.
+  * A struct buffered_data related to a request having caused watch events to be
+  * sent is kept until all those events have been written out.
+@@ -213,8 +236,7 @@
+ 		}
+ 	}
+ 
+-	domain_memory_add_nochk(conn, conn->id,
+-				-out->hdr.msg.len - sizeof(out->hdr));
++	domain_memory_add_nochk(conn, conn->id, -buffered_data_acc(out));
+ 
+ 	if (out->hdr.msg.type == XS_WATCH_EVENT) {
+ 		req = out->pend.req;
+@@ -1125,22 +1147,28 @@
+ 		const char *path, const char *token)
+ {
+ 	struct buffered_data *bdata, *bd;
+-	unsigned int len;
++	unsigned int len, acc;
+ 
+ 	len = strlen(path) + 1 + strlen(token) + 1;
+ 	/* Don't try to send over-long events. */
+ 	if (len > XENSTORE_PAYLOAD_MAX)
+ 		return;
+ 
++	/* Check quota first, it limits the length of the scan below. */
++	acc = watch_event_acc(len);
++	if (domain_memory_add_chk(conn, conn->id, acc))
++		return;
++
+ 	bdata = new_buffer(conn);
+ 	if (!bdata)
+-		return;
++		goto drop;
+ 
+-	bdata->buffer = talloc_array(bdata, char, len);
+-	if (!bdata->buffer) {
+-		talloc_free(bdata);
+-		return;
+-	}
++	if (len <= DEFAULT_BUFFER_SIZE)
++		bdata->buffer = bdata->default_buffer;
++	else
++		bdata->buffer = talloc_array(bdata, char, len);
++	if (!bdata->buffer)
++		goto drop;
+ 	strcpy(bdata->buffer, path);
+ 	strcpy(bdata->buffer + strlen(path) + 1, token);
+ 	bdata->hdr.msg.type = XS_WATCH_EVENT;
+@@ -1156,17 +1184,11 @@
+ 			    !memcmp(bdata->buffer, bd->buffer, len)) {
+ 				trace("dropping duplicate watch %s %s for domain %u\n",
+ 				      path, token, conn->id);
+-				talloc_free(bdata);
+-				return;
++				goto drop;
+ 			}
+ 		}
+ 	}
+ 
+-	if (domain_memory_add_chk(conn, conn->id, len + sizeof(bdata->hdr))) {
+-		talloc_free(bdata);
+-		return;
+-	}
+-
+ 	if (timeout_watch_event_msec && domain_is_unprivileged(conn)) {
+ 		bdata->timeout_msec = get_now_msec() + timeout_watch_event_msec;
+ 		if (!conn->timeout_msec)
+@@ -1181,6 +1203,11 @@
+ 	/* Queue for later transmission. */
+ 	list_add_tail(&bdata->list, &conn->out_list);
+ 	bdata->on_out_list = true;
++	return;
++
++ drop:
++	domain_memory_add_nochk(conn, conn->id, -(int)acc);
++	talloc_free(bdata);
+ }
+ 
+ /* Some routines (write, mkdir, etc) just need a non-error return */
+@@ -3120,7 +3147,8 @@
+ 		barf("error restoring buffered data");
+ 
+ 	memcpy(bdata->buffer, data, len);
+-	if (bdata->hdr.msg.type == XS_WATCH_EVENT && timeout_watch_event_msec &&
++	bdata->watch_event = (bdata->hdr.msg.type == XS_WATCH_EVENT);
++	if (bdata->watch_event && timeout_watch_event_msec &&
+ 	    domain_is_unprivileged(conn)) {
+ 		bdata->timeout_msec = get_now_msec() + timeout_watch_event_msec;
+ 		if (!conn->timeout_msec)
+@@ -3142,7 +3170,7 @@
+ 	 * be smaller. So ignore it. The limit will be applied for any resource
+ 	 * after the state has been fully restored.
+ 	 */
+-	domain_memory_add_nochk(conn, conn->id, len + sizeof(bdata->hdr));
++	domain_memory_add_nochk(conn, conn->id, buffered_data_acc(bdata));
+ }
+ 
+ void read_state_buffered_data(const void *ctx, struct connection *conn,
+diff -ru a/tools/xenstored/transaction.c b/tools/xenstored/transaction.c
+--- a/tools/xenstored/transaction.c	2026-12-11 09:21:30.000000000 +0000
++++ b/tools/xenstored/transaction.c	2026-12-11 10:36:08.822148703 +0000
+@@ -132,6 +132,9 @@
+ 	/* Transaction node in data base? */
+ 	bool ta_node;
+ 
++	/* Accounted memory for this accessed_node. */
++	unsigned int acc_mem;
++
+ 	/* Watch event flags. */
+ 	bool fire_watch;
+ 	bool watch_exact;
+@@ -174,6 +177,15 @@
+ 	trans->node_created = true;
+ }
+ 
++static void free_accessed_node(struct connection *conn,
++			       struct accessed_node *i)
++{
++	list_del(&i->list);
++	if (i->acc_mem && conn)
++		domain_memory_add_nochk(conn, conn->id, -(int)i->acc_mem);
++	talloc_free(i);
++}
++
+ static struct accessed_node *find_accessed_node(struct transaction *trans,
+ 						const char *name)
+ {
+@@ -270,6 +282,17 @@
+ 			       i->perms.num * sizeof(*i->perms.p));
+ 		}
+ 
++		{
++			unsigned int mem = sizeof(*i) + 192 +
++				strlen(i->trans_name) + 1 +
++				(i->perms.num
++				 ? 96 + i->perms.num * sizeof(*i->perms.p) : 0);
++
++			if (domain_memory_add_chk(conn, conn->id, mem))
++				goto nomem;
++			i->acc_mem = mem;
++		}
++
+ 		introduce = true;
+ 		i->ta_node = false;
+ 		/* acc.memory < 0 means "unknown, get size from TDB". */
+@@ -317,6 +340,8 @@
+ nomem:
+ 	ret = ENOMEM;
+ err:
++	if (i && i->acc_mem)
++		domain_memory_add_nochk(conn, conn->id, -(int)i->acc_mem);
+ 	talloc_free(i);
+ 	trans->fail = true;
+ 	errno = ret;
+@@ -377,8 +402,7 @@
+ 		if (!i->modified) {
+ 			if (i->ta_node)
+ 				db_delete(conn, i->trans_name, NULL);
+-			list_del(&i->list);
+-			talloc_free(i);
++			free_accessed_node(conn, i);
+ 		}
+ 	}
+ 
+@@ -422,8 +446,7 @@
+ 			fire_watches(conn, trans, i->node, NULL, i->watch_exact,
+ 				     i->perms.p ? &i->perms : NULL);
+ 
+-		list_del(&i->list);
+-		talloc_free(i);
++		free_accessed_node(conn, i);
+ 	}
+ 
+ 	return 0;
+@@ -440,8 +463,7 @@
+ 	while ((i = list_top(&trans->accessed, struct accessed_node, list))) {
+ 		if (i->ta_node)
+ 			db_delete(conn, i->trans_name, NULL);
+-		list_del(&i->list);
+-		talloc_free(i);
++		free_accessed_node(conn, i);
+ 	}
+ 
+ 	list_del(&trans->list);

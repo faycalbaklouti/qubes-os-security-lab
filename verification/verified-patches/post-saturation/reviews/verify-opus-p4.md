@@ -131,7 +131,7 @@ bash $V/work/vop4-run.sh t2-repro-v2 v2-main-asan xfwm4 forced-toctou 10 toctou
 
 ## 8. Cleanup
 
-Every test ran in a `podman run --rm` container with its own `Xvfb :98` (memory ≤ 4–6 GiB, ≤ 4 CPUs). After the last run: no `verify-opus-s4-fc41c` container running, no `Xvfb :98` on the host. Nothing was written to `/srv/qubes-lab/tracker`, `/srv/qubes-lab/repos`, other run directories or dom0. Local `/tmp/opencode` on `disp4869` only held small upload files, each removed after copying.
+Every test ran in a `podman run --rm` container with its own `Xvfb :98` (memory ≤ 4–6 GiB, ≤ 4 CPUs). After the last run: no `verify-opus-s4-fc41c` container running, no `Xvfb :98` on the host. Nothing was written to `/srv/qubes-lab/tracker`, `/srv/qubes-lab/repos`, other run directories or dom0. Local `/tmp/opencode` on `local-dispvm` only held small upload files, each removed after copying.
 
 ---
 

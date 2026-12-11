@@ -1,0 +1,203 @@
+diff --git a/salt/sys-audio/files/admin/policy/default.policy b/salt/sys-audio/files/admin/policy/default.policy
+index 292c55e..b7998e2 100644
+--- a/salt/sys-audio/files/admin/policy/default.policy
++++ b/salt/sys-audio/files/admin/policy/default.policy
+@@ -20,6 +20,10 @@ admin.Events +domain-start    {{ audiovm }} @tag:audiovm-{{ audiovm }} allow tar
+ admin.Events +domain-stopped  {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+ admin.Events +domain-shutdown {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+ admin.Events +connection-established {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-pre-set:audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-set:audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-pre-reset:audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-reset:audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+ admin.Events * @tag:audiovm   @anyvm deny
+ 
+ admin.vm.CurrentState * {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+diff --git a/salt/sys-bitcoin/files/admin/policy/default.policy b/salt/sys-bitcoin/files/admin/policy/default.policy
+index 6206bd9..b24637d 100644
+--- a/salt/sys-bitcoin/files/admin/policy/default.policy
++++ b/salt/sys-bitcoin/files/admin/policy/default.policy
+@@ -13,7 +13,7 @@ qusal.BitcoinAuthGet * @anyvm              @anyvm   deny
+ qubes.ConnectTCP +8332 @tag:bitcoin-client @default allow target=sys-bitcoin
+ qubes.ConnectTCP +8333 @tag:bitcoin-client @default allow target=sys-bitcoin
+ qubes.ConnectTCP +8433 @tag:bitcoin-client @default allow target=sys-bitcoin
+-qubes.ConnectTCP *     @tag:bitcoin-clinet @anyvm   deny
++qubes.ConnectTCP *     @tag:bitcoin-client @anyvm   deny
+ 
+ qubes.UpdatesProxy * @tag:updatevm-sys-bitcoin-gateway @default allow target=sys-bitcoin-gateway
+ qubes.UpdatesProxy * @tag:updatevm-sys-bitcoin-gateway @anyvm   deny
+diff --git a/salt/sys-ssh-agent/README.md b/salt/sys-ssh-agent/README.md
+index e32e57b..a59094b 100644
+--- a/salt/sys-ssh-agent/README.md
++++ b/salt/sys-ssh-agent/README.md
+@@ -39,16 +39,13 @@ only hold the SSH configuration, which can be reconstructed.
+ 
+ ## Security
+ 
+-The private keys are never stored in the client qube, not even in memory, but
+-certain attack scenarios are still possible because there is no filtering
+-proxy, in fact the client controls the agent in the server it is connecting
+-to.
++The private keys are never stored in the client qube, not even in memory. The
++RPC filtering proxy only permits listing identities and signing requests. A
++rogue client can still use the allowed keys for as long as it has RPC access,
++but it cannot add, remove, lock, or load smartcard providers through that RPC.
+ 
+-A rogue client has full control of the allowed agent, therefore it can:
+-
+-1.  Use the keys for as long as the client runs;
+-2.  Lock the agent with `ssh-add -X`; and
+-3.  Delete keys from memory by issuing `ssh-add -D`
++Smartcard providers can still be loaded locally in `sys-ssh-agent` with
++`ssh-add -s`. Client qubes cannot administer those providers through the RPC.
+ 
+ ## Installation
+ 
+diff --git a/salt/sys-ssh-agent/files/server/rpc/qusal.SshAgent b/salt/sys-ssh-agent/files/server/rpc/qusal.SshAgent
+index 8e1eac4..87f4fb6 100644
+--- a/salt/sys-ssh-agent/files/server/rpc/qusal.SshAgent
++++ b/salt/sys-ssh-agent/files/server/rpc/qusal.SshAgent
+@@ -36,4 +36,52 @@ agent="${untrusted_agent}"
+ socket="/tmp/qusal-ssh-agent/${agent}.sock"
+ 
+ qvm-ssh-agent add "${agent}" >/dev/null
+-exec socat STDIO UNIX-CLIENT:"${socket}"
++exec python3 -c '
++import socket, struct, sys
++
++MAX_AGENT_MSG_LEN = 256 * 1024
++ALLOWED_OPCODES = (11, 13)  # SSH_AGENTC_REQUEST_IDENTITIES, SSH_AGENTC_SIGN_REQUEST
++SSH_AGENT_FAILURE = b"\x00\x00\x00\x01\x05"
++
++def read_exact(read_fn, n):
++    buf = bytearray()
++    while len(buf) < n:
++        chunk = read_fn(n - len(buf))
++        if not chunk:
++            return None
++        buf.extend(chunk)
++    return bytes(buf)
++
++sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
++sock.connect(sys.argv[1])
++stdin_read = sys.stdin.buffer.read
++stdout_write = sys.stdout.buffer.write
++stdout_flush = sys.stdout.buffer.flush
++
++while True:
++    hdr = read_exact(stdin_read, 4)
++    if hdr is None:
++        break
++    msg_len = struct.unpack("!I", hdr)[0]
++    if msg_len < 1 or msg_len > MAX_AGENT_MSG_LEN:
++        sys.exit(1)
++    body = read_exact(stdin_read, msg_len)
++    if body is None:
++        sys.exit(1)
++    if body[0] not in ALLOWED_OPCODES:
++        stdout_write(SSH_AGENT_FAILURE)
++        stdout_flush()
++        continue
++    sock.sendall(hdr + body)
++    resp_hdr = read_exact(sock.recv, 4)
++    if resp_hdr is None:
++        sys.exit(1)
++    resp_len = struct.unpack("!I", resp_hdr)[0]
++    if resp_len < 1 or resp_len > MAX_AGENT_MSG_LEN:
++        sys.exit(1)
++    resp_body = read_exact(sock.recv, resp_len)
++    if resp_body is None:
++        sys.exit(1)
++    stdout_write(resp_hdr + resp_body)
++    stdout_flush()
++' "${socket}"
+diff --git a/salt/sys-usb/files/admin/policy/default.policy b/salt/sys-usb/files/admin/policy/default.policy
+index d1b299b..6c57d03 100644
+--- a/salt/sys-usb/files/admin/policy/default.policy
++++ b/salt/sys-usb/files/admin/policy/default.policy
+@@ -75,6 +75,10 @@ admin.Events +domain-start    {{ audiovm }} @tag:audiovm-{{ audiovm }} allow tar
+ admin.Events +domain-stopped  {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+ admin.Events +domain-shutdown {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+ admin.Events +connection-established {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-pre-set:audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-set:audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-pre-reset:audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
++admin.Events +property-reset:audiovm {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+ admin.Events * @tag:audiovm   @anyvm deny
+ 
+ admin.vm.CurrentState * {{ audiovm }} @tag:audiovm-{{ audiovm }} allow target=dom0
+diff --git a/salt/sys-wireguard/files/admin/bin/qvm-wireguard b/salt/sys-wireguard/files/admin/bin/qvm-wireguard
+index 77310a5..eee07c6 100755
+--- a/salt/sys-wireguard/files/admin/bin/qvm-wireguard
++++ b/salt/sys-wireguard/files/admin/bin/qvm-wireguard
+@@ -47,23 +47,42 @@ qvm-run --no-gui -- "${qube}" test -f "${user_conf}" || {
+ 
+ qvm-run --no-gui -u root -- "${qube}" cp -- "${user_conf}" "${system_conf}"
+ 
+-## TOFU
++## Parse only the first uncommented Endpoint= entry and strictly validate host/IP and port
+ # shellcheck disable=SC2016
+ endpoint="$(qvm-run --no-gui -p -u root -- "${qube}" \
+-  awk -- '/Endpoint/{print $3}' "${system_conf}")"
+-if printf '%s\n' "${endpoint}" | grep -qF -e "["; then
+-  ip="${ip##[\[]}"
+-  ip="${ip%%\]*}"
+-  port="${endpoint##*:}"
+-else
+-  ip="${endpoint%%:*}"
+-  port="${endpoint##*:}"
+-fi
++  awk -- 'BEGIN{IGNORECASE=1} /^[[:space:]]*Endpoint[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]#].*$/, ""); print; exit}' "${system_conf}")"
++case "${endpoint}" in
++  "["*"]:"*)
++    ip="${endpoint#\[}"
++    ip="${ip%%\]*}"
++    port="${endpoint##*\]:}"
++    if ! printf '%s\n' "${ip}" | grep -Eq '^[0-9A-Fa-f:]+$' || printf '%s\n' "${ip}" | grep -qF '/'; then
++      printf '%s\n' "Invalid IPv6 Endpoint address: ${ip}" >&2
++      exit 1
++    fi
++    ;;
++  *:*)
++    ip="${endpoint%:*}"
++    port="${endpoint##*:}"
++    if ! printf '%s\n' "${ip}" | grep -Eq '^[A-Za-z0-9.-]+$' || printf '%s\n' "${ip}" | grep -Eq '(^0\.0\.0\.0$|/)'; then
++      printf '%s\n' "Invalid Endpoint host/IPv4 address: ${ip}" >&2
++      exit 1
++    fi
++    ;;
++  *)
++    ip=""
++    port=""
++    ;;
++esac
+ 
+-if test -z "${ip}" || test -z "${port}";then
++if test -z "${ip}" || test -z "${port}"; then
+   printf '%s\n' "Endpoint (IP:Port) not found: ${system_conf}" >&2
+   exit 1
+ fi
++if ! printf '%s\n' "${port}" | grep -Eq '^[0-9]+$' || test "${port}" -lt 1 || test "${port}" -gt 65535; then
++  printf '%s\n' "Invalid Endpoint port: ${port}" >&2
++  exit 1
++fi
+ 
+ if qvm-check -q --running -- "${qube}" >/dev/null 2>&1; then
+   qvm-pause --verbose -- "${qube}"
+diff --git a/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var b/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var
+index 4a75649..0703e9b 100755
+--- a/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var
++++ b/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var
+@@ -30,8 +30,10 @@ dns="$(grep -s -e "^\s*DNS\s*=\s*\S\+" -- "${wg_conf}" |
+   sed -e "s/.*=//;s/ //g")"
+ 
+ if test -z "${dns}"; then
+-  set_nft "insert rule ip  qubes custom-dnat drop"
+-  set_nft "insert rule ip6 qubes custom-dnat drop"
++  set_nft "insert rule ip  qubes custom-forward iifgroup 2 udp dport 53 drop"
++  set_nft "insert rule ip  qubes custom-forward iifgroup 2 tcp dport 53 drop"
++  set_nft "insert rule ip6 qubes custom-forward iifgroup 2 udp dport 53 drop"
++  set_nft "insert rule ip6 qubes custom-forward iifgroup 2 tcp dport 53 drop"
+   exit
+ fi
+ 

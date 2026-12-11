@@ -1,0 +1,111 @@
+From 9b08caaa235bc6fa77e592884964b5820f6f9216 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 10:27:18 +0000
+Subject: [RFC PATCH v2 2/6] tools/xenstored: account transaction accessed_node
+ records to ACC_MEM
+
+Reading a path inside a transaction allocates a struct accessed_node and
+the transaction specific node name. For a path that does not exist no
+transaction node is written, so nothing is charged to the memory quota.
+Ten transactions with 1024 such reads of long paths pin about 20 MiB of
+xenstored heap while ACC_MEM stays at a few hundred bytes.
+
+Charge each accessed_node allocation to the memory quota of the
+connection and release it again when the record is freed.
+---
+Note: anonymous RFC without a Signed-off-by: line, so it cannot be
+applied as is. A maintainer is welcome to take it over under their own
+sign-off.
+ tools/xenstored/transaction.c | 34 ++++++++++++++++++++++++++++------
+ 1 file changed, 28 insertions(+), 6 deletions(-)
+
+diff --git a/tools/xenstored/transaction.c b/tools/xenstored/transaction.c
+index c651916..dfce91b 100644
+--- a/tools/xenstored/transaction.c
++++ b/tools/xenstored/transaction.c
+@@ -132,6 +132,9 @@ struct accessed_node
+ 	/* Transaction node in data base? */
+ 	bool ta_node;
+ 
++	/* Accounted memory for this accessed_node. */
++	unsigned int acc_mem;
++
+ 	/* Watch event flags. */
+ 	bool fire_watch;
+ 	enum watch_match watch_match;
+@@ -174,6 +177,15 @@ void ta_node_created(struct transaction *trans)
+ 	trans->node_created = true;
+ }
+ 
++static void free_accessed_node(struct connection *conn,
++			       struct accessed_node *i)
++{
++	list_del(&i->list);
++	if (i->acc_mem && conn)
++		domain_memory_add_nochk(conn, conn->id, -(int)i->acc_mem);
++	talloc_free(i);
++}
++
+ static struct accessed_node *find_accessed_node(struct transaction *trans,
+ 						const char *name)
+ {
+@@ -270,6 +282,17 @@ int access_node(struct connection *conn, struct node *node,
+ 			       i->perms.num * sizeof(*i->perms.p));
+ 		}
+ 
++		{
++			unsigned int mem = sizeof(*i) + 192 +
++				strlen(i->trans_name) + 1 +
++				(i->perms.num
++				 ? 96 + i->perms.num * sizeof(*i->perms.p) : 0);
++
++			if (domain_memory_add_chk(conn, conn->id, mem))
++				goto nomem;
++			i->acc_mem = mem;
++		}
++
+ 		introduce = true;
+ 		i->ta_node = false;
+ 		/* acc.memory < 0 means "unknown, get size from TDB". */
+@@ -317,6 +340,8 @@ int access_node(struct connection *conn, struct node *node,
+ nomem:
+ 	ret = ENOMEM;
+ err:
++	if (i && i->acc_mem)
++		domain_memory_add_nochk(conn, conn->id, -(int)i->acc_mem);
+ 	talloc_free(i);
+ 	trans->fail = true;
+ 	errno = ret;
+@@ -379,8 +404,7 @@ static int finalize_transaction(struct connection *conn,
+ 		if (!i->modified) {
+ 			if (i->ta_node)
+ 				db_delete(conn, i->trans_name, NULL);
+-			list_del(&i->list);
+-			talloc_free(i);
++			free_accessed_node(conn, i);
+ 		}
+ 	}
+ 
+@@ -424,8 +448,7 @@ static int finalize_transaction(struct connection *conn,
+ 			fire_watches(conn, trans, i->node, NULL, i->watch_match,
+ 				     i->perms.p ? &i->perms : NULL);
+ 
+-		list_del(&i->list);
+-		talloc_free(i);
++		free_accessed_node(conn, i);
+ 	}
+ 
+ 	return 0;
+@@ -442,8 +465,7 @@ static int destroy_transaction(void *_transaction)
+ 	while ((i = list_top(&trans->accessed, struct accessed_node, list))) {
+ 		if (i->ta_node)
+ 			db_delete(conn, i->trans_name, NULL);
+-		list_del(&i->list);
+-		talloc_free(i);
++		free_accessed_node(conn, i);
+ 	}
+ 
+ 	list_del(&trans->list);
+-- 
+2.43.0
+

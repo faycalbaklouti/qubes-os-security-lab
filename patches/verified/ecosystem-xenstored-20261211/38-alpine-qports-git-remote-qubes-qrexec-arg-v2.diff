@@ -1,0 +1,156 @@
+diff --git a/git-remote-qubes/APKBUILD b/git-remote-qubes/APKBUILD
+index 7b2d24f..f9bff04 100644
+--- a/git-remote-qubes/APKBUILD
++++ b/git-remote-qubes/APKBUILD
+@@ -24,6 +24,6 @@ package() {
+ }
+ sha512sums="
+ 69aeead4eaa3202964af9845c00115680277cbf12dbba8bd4b9669418aa17c6220708a5372db7ef76c3d7682f6a0b03b4b8a79dd438ee984db78c024fb9003ac  git-remote-qubes-0.1.1.tar.gz
+-64475923bc4030ce96f6029732d3907a3164ac9baa0854b24ad8d206afd77120e63fa0d0bf9f7c07b07c7dea002bf3914a24cced39ed0f46893f15b891334f56  do-not-use-systemd.patch
++7f8597ed12007cc56c7cd0cded70296e51febf0e60d64ea0e643dc349d3e173c9b1437dccf24313f40b0f97f592e398cd03cf9f6239881c7716b4b9629c1de3c  do-not-use-systemd.patch
+ 7cbb9391aa8da81564c321b20db512968bd6a080fd90f0814fa684d85f3bdadd03236f7d88b2569f345623a1e4abd1f163fb571b63179e7633a8b28aac95b592  qubes-rpc-ruddo-use-sh.patch
+ "
+diff --git a/git-remote-qubes/do-not-use-systemd.patch b/git-remote-qubes/do-not-use-systemd.patch
+index 3725745..da36a07 100644
+--- a/git-remote-qubes/do-not-use-systemd.patch
++++ b/git-remote-qubes/do-not-use-systemd.patch
+@@ -3,69 +3,104 @@ index ec745d0..80fddfb 100644
+ --- a/git-remote-qubes.spec.orig
+ +++ b/git-remote-qubes.spec
+ @@ -21,14 +21,12 @@ BuildRequires:  git
+- 
++
+  Requires:       python3
+  Requires:       git-core
+ -# systemd is required because of systemd-escape.
+ -Requires:       systemd
+- 
++
+  %package dom0
+  Summary:        Policy package for Qubes OS dom0s that arbitrates %{name}
+  Requires:       qubes-core-dom0 >= 4.1
+- 
++
+ -Requires: systemd qubes-core-dom0-linux
+ +Requires: qubes-core-dom0-linux
+- 
++
+  %description
+  This package lets you setup Git servers on your Qubes OS VMs.
+ diff --git a/src/gitremotequbes/server.py.orig b/src/gitremotequbes/server.py
+-index ca6e9c7..c7d06d5 100644
++index ca6e9c7..f9302b1 100644
+ --- a/src/gitremotequbes/server.py.orig
+ +++ b/src/gitremotequbes/server.py
+-@@ -2,7 +2,6 @@ import logging
++@@ -2,12 +2,31 @@ import logging
+  import os
+  import shlex
+  import signal
+ -import subprocess
+  import sys
+- 
++
+  import gitremotequbes.copier
+-@@ -35,15 +34,6 @@ def main():
+-     logging.basicConfig(format="remote:" + logging.BASIC_FORMAT, level=level)
+-     l = logging.getLogger()
+- 
+--    trustedarg = os.getenv("QREXEC_SERVICE_ARGUMENT")
+--    if trustedarg:
+--        # Qubes OS subsystem has sent us an argument, and that argument
+--        # is trusted, so trust that over whatever the remote process said.
+--        l.debug("trustworthy argument %r sent by Qubes OS", trustedarg)
++
++
+++def systemd_unescape(escaped):
+++    out = bytearray()
+++    i = 0
+++    n = len(escaped)
+++    while i < n:
+++        ch = escaped[i]
+++        if ch == "-":
+++            out.append(ord("/"))
+++            i += 1
+++        elif ch == "\\" and i + 3 < n and escaped[i + 1] == "x":
+++            out.append(int(escaped[i + 2 : i + 4], 16))
+++            i += 4
+++        elif ch == "\\":
+++            raise ValueError("invalid systemd-escape sequence in %r" % (escaped,))
+++        else:
+++            out.extend(ch.encode("utf-8"))
+++            i += 1
+++    return out.decode("utf-8")
+++
+++
++ def main():
++     quotedlen = sys.stdin.readline()
++     if not quotedlen:
++@@ -40,9 +59,7 @@ def main():
++         # Qubes OS subsystem has sent us an argument, and that argument
++         # is trusted, so trust that over whatever the remote process said.
++         l.debug("trustworthy argument %r sent by Qubes OS", trustedarg)
+ -        git_dir = subprocess.check_output([
+ -            "systemd-escape", "--unescape", "--", trustedarg
+ -        ], universal_newlines=True)[:-1]
+--
+++        git_dir = systemd_unescape(trustedarg)
++
+      sys.stdout.write("confirmed\n")
+- 
+-     while True:
++
+ diff --git a/src/gitremotequbes/client.py.orig b/src/gitremotequbes/client.py
+-index 1adf379..826c17c 100644
++index 1adf379..58277a0 100644
+ --- a/src/gitremotequbes/client.py.orig
+ +++ b/src/gitremotequbes/client.py
+-@@ -29,17 +29,10 @@ def main():
+- 
++@@ -9,6 +9,22 @@ import urllib.parse
++ import gitremotequbes.copier
++
++
+++_SAFE_CHARS = frozenset(b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:_.")
+++
+++
+++def systemd_escape(raw):
+++    raw_bytes = raw.encode("utf-8")
+++    out = []
+++    for idx, b in enumerate(raw_bytes):
+++        if b == ord("/"):
+++            out.append("-")
+++        elif (idx == 0 and b == ord(".")) or b not in _SAFE_CHARS:
+++            out.append("\\x%02x" % b)
+++        else:
+++            out.append(chr(b))
+++    return "".join(out)
+++
+++
++ def get_main_parser():
++     p = argparse.ArgumentParser()
++     p.add_argument("name", metavar="NAME")
++@@ -29,9 +45,7 @@ def main():
++
+      l = logging.getLogger()
+- 
++
+ -    rpcarg = subprocess.check_output([
+ -        "systemd-escape", "--", url.path
+ -    ], universal_newlines=True)[:-1]
+--    if len(rpcarg) > 64 or "\\" in rpcarg:
+--        # Path is too long!  We must do without rpcarg.
+--        rpcarg = None
+--
+-     vm = subprocess.Popen(
+-         ["/usr/lib/qubes/qrexec-client-vm",
+-          url.netloc,
+--         "ruddo.Git" + ("+%s" % rpcarg if rpcarg else "")],
+-+         "ruddo.Git"],
+-         stdin=subprocess.PIPE,
+-         stdout=subprocess.PIPE,
+-         bufsize=0,
+++    rpcarg = systemd_escape(url.path)
++     if len(rpcarg) > 64 or "\\" in rpcarg:
++         # Path is too long!  We must do without rpcarg.
++         rpcarg = None

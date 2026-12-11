@@ -1,0 +1,62 @@
+--- a/gui-agent-qemu/qubes-gui.c
++++ b/gui-agent-qemu/qubes-gui.c
+@@ -750,6 +750,19 @@
+ 
+ static xengntshr_handle *xgs = NULL;
+ 
++static int last_failed_surface_width = -1;
++static int last_failed_surface_height = -1;
++
++static bool qubesgui_surface_failure_changed(int width, int height)
++{
++    bool changed = width != last_failed_surface_width ||
++                   height != last_failed_surface_height;
++
++    last_failed_surface_width = width;
++    last_failed_surface_height = height;
++    return changed;
++}
++
+ uint8_t *qubesgui_alloc_surface_data(int width, int height, uint32_t **refs) {
+     size_t pages;
+     uint8_t *data;
+@@ -765,7 +778,9 @@
+     }
+ 
+     if (!qubesgui_surface_pages(width, height, &pages)) {
+-        fprintf(stderr, "Invalid surface allocation dimensions %dx%d!\n", width, height);
++        if (qubesgui_surface_failure_changed(width, height)) {
++            fprintf(stderr, "Invalid surface allocation dimensions %dx%d!\n", width, height);
++        }
+         return NULL;
+     }
+ 
+@@ -776,7 +791,9 @@
+     if (xgs == NULL) {
+         xgs = xengntshr_open(NULL, 0);
+         if (xgs == NULL) {
+-            fprintf(stderr, "Failed to open xengntshr!\n");
++            if (qubesgui_surface_failure_changed(width, height)) {
++                fprintf(stderr, "Failed to open xengntshr!\n");
++            }
+             free(*refs);
+             *refs = NULL;
+             return NULL;
+@@ -785,12 +802,16 @@
+ 
+     data = xengntshr_share_pages(xgs, qubesgui_domid, pages, *refs, 0);
+     if (data == NULL) {
+-        fprintf(stderr, "Failes to allocate %zu grant pages!\n", pages);
++        if (qubesgui_surface_failure_changed(width, height)) {
++            fprintf(stderr, "Failed to allocate %zu grant pages!\n", pages);
++        }
+         free(*refs);
+         *refs = NULL;
+         return NULL;
+     }
+ 
++    last_failed_surface_width = -1;
++    last_failed_surface_height = -1;
+     return data;
+ }
+ 

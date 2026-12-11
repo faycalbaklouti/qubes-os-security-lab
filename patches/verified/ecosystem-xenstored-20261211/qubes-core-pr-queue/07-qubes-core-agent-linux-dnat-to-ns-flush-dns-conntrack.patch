@@ -1,0 +1,335 @@
+From 6a28c6f72b6b9eb282416c0ce4927f778712d3ad Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 08:20:29 +0000
+Subject: [PATCH] network: flush port-53 conntrack flows on DNS DNAT change
+
+qubes-setup-dnat-to-ns replaces table ip qubes chain dnat-dns (a type
+nat prerouting hook), which netfilter evaluates only for new connections.
+Existing UDP or TCP port-53 conntrack entries targeting
+/qubes-netvm-primary-dns and /qubes-netvm-secondary-dns (including flows
+offloaded by flowtable qubes-accel) kept their previous DNAT destination
+across resolver changes or switches to drop.
+
+Apply the nftables ruleset via nft -f - (preserving nft's exit status on
+error), then delete matching IPv4 UDP and TCP port-53 conntrack entries
+with conntrack -D. Also reuse the dns list already passed to
+install_firewall_rules() instead of querying resolved a second time.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ network/qubes-setup-dnat-to-ns      |  39 ++++-
+ qubesagent/test_setup_dnat_to_ns.py | 225 ++++++++++++++++++++++++++++
+ rpm_spec/core-agent.spec.in         |   1 +
+ 3 files changed, 263 insertions(+), 2 deletions(-)
+ create mode 100644 qubesagent/test_setup_dnat_to_ns.py
+
+diff --git a/network/qubes-setup-dnat-to-ns b/network/qubes-setup-dnat-to-ns
+index caf95e42..7eeb3ef2 100755
+--- a/network/qubes-setup-dnat-to-ns
++++ b/network/qubes-setup-dnat-to-ns
+@@ -81,6 +81,32 @@ def get_dns_resolved():
+         dns = [entry for entry in dns if entry[0] == 0]
+     return [IPv4Address(bytes(addr)) for ifindex, family, addr in dns]
+ 
++def _flush_dns_conntrack(qubesdb_dns):
++    """Delete IPv4 UDP/TCP port-53 conntrack entries for Qubes DNS addresses."""
++    for vm_nameserver in qubesdb_dns:
++        vm_ns_ = str(vm_nameserver)
++        for proto in ("udp", "tcp"):
++            try:
++                subprocess.run(
++                    [
++                        "conntrack",
++                        "-D",
++                        "--family",
++                        "ipv4",
++                        "--proto",
++                        proto,
++                        "--dport",
++                        "53",
++                        "--dst",
++                        vm_ns_,
++                    ],
++                    stdout=subprocess.DEVNULL,
++                    stderr=subprocess.DEVNULL,
++                    check=False,
++                )
++            except FileNotFoundError:
++                return
++
+ def install_firewall_rules(dns):
+     qdb = qubesdb.QubesDB()
+     qubesdb_dns = []
+@@ -108,7 +134,7 @@ def install_firewall_rules(dns):
+         'chain dnat-dns {',
+         'type nat hook prerouting priority dstnat; policy accept;',
+     ]
+-    dns_resolved = get_dns_resolved()
++    dns_resolved = dns
+     if not dns_resolved:
+         # User has no IPv4 DNS set in sys-net. Maybe IPv6 only environment.
+         # Or maybe user wants to enforce DNS-Over-HTTPS.
+@@ -148,7 +174,16 @@ def install_firewall_rules(dns):
+                          "qubes-firewall.service"
+         ])
+ 
+-    os.execvp("nft", ("nft", "--", "\n".join(preamble + rules)))
++    nft = subprocess.run(
++        ["nft", "-f", "-"],
++        input="\n".join(preamble + rules) + "\n",
++        text=True,
++        check=False,
++    )
++    if nft.returncode != 0:
++        # nft already printed the reason; preserve its exit status as execvp did
++        sys.exit(nft.returncode)
++    _flush_dns_conntrack(qubesdb_dns)
+ 
+ if __name__ == '__main__':
+     install_firewall_rules(get_dns_resolved())
+diff --git a/qubesagent/test_setup_dnat_to_ns.py b/qubesagent/test_setup_dnat_to_ns.py
+new file mode 100644
+index 00000000..9bbc0441
+--- /dev/null
++++ b/qubesagent/test_setup_dnat_to_ns.py
+@@ -0,0 +1,225 @@
++"""Tests for network/qubes-setup-dnat-to-ns DNAT update and conntrack flush."""
++
++import importlib.machinery
++import importlib.util
++from ipaddress import IPv4Address
++import os
++import subprocess
++import sys
++import types
++import unittest
++from unittest import mock
++
++SCRIPT_PATH = os.path.join(
++    os.path.dirname(os.path.abspath(__file__)),
++    "..",
++    "network",
++    "qubes-setup-dnat-to-ns",
++)
++
++
++def load_dnat_module(qdb_entries):
++    """Load network/qubes-setup-dnat-to-ns with stubbed qubesdb and dbus."""
++    fake_qdb_mod = types.ModuleType("qubesdb")
++    fake_qdb_mod.QubesDB = lambda: types.SimpleNamespace(read=qdb_entries.get)
++    fake_dbus_mod = types.ModuleType("dbus")
++    fake_dbus_mod.exceptions = types.SimpleNamespace(DBusException=Exception)
++
++    loader = importlib.machinery.SourceFileLoader(
++        "qubes_setup_dnat_to_ns", SCRIPT_PATH
++    )
++    spec = importlib.util.spec_from_loader(loader.name, loader)
++    module = importlib.util.module_from_spec(spec)
++    with mock.patch.dict(
++        sys.modules,
++        {"qubesdb": fake_qdb_mod, "dbus": fake_dbus_mod},
++    ):
++        loader.exec_module(module)
++    module.qubesdb = fake_qdb_mod
++    return module
++
++
++class TestSetupDnatToNs(unittest.TestCase):
++    """Verify nft rule updates and port-53 conntrack flushes."""
++
++    DEFAULT_QDB = {
++        "/qubes-netvm-primary-dns": b"10.139.1.1",
++        "/qubes-netvm-secondary-dns": b"10.139.1.2",
++    }
++
++    def test_000_dnat_change_flushes_port53_conntrack(self):
++        """Flush UDP and TCP port-53 conntrack entries after updating DNAT."""
++        mod = load_dnat_module(self.DEFAULT_QDB)
++        run_calls = []
++
++        def fake_run(cmd, **kwargs):
++            run_calls.append((cmd, kwargs.get("input")))
++            return subprocess.CompletedProcess(cmd, 0)
++
++        with (
++            mock.patch.object(
++                mod,
++                "get_dns_resolved",
++                side_effect=AssertionError("should use passed dns argument"),
++            ),
++            mock.patch.object(
++                mod.subprocess,
++                "check_output",
++                side_effect=subprocess.CalledProcessError(1, ["nft"]),
++            ),
++            mock.patch.object(mod.os.path, "exists", return_value=False),
++            mock.patch.object(mod.os, "execvp"),
++            mock.patch.object(mod.subprocess, "run", side_effect=fake_run),
++        ):
++            mod.install_firewall_rules([IPv4Address("203.0.113.2")])
++
++        self.assertEqual(run_calls[0][0], ["nft", "-f", "-"])
++        self.assertIn(
++            "ip daddr 10.139.1.1 udp dport 53 dnat to 203.0.113.2",
++            run_calls[0][1],
++        )
++        self.assertIn(
++            "ip daddr 10.139.1.2 tcp dport 53 dnat to 203.0.113.2",
++            run_calls[0][1],
++        )
++        self.assertEqual(
++            [cmd for cmd, _ in run_calls[1:]],
++            [
++                [
++                    "conntrack", "-D", "--family", "ipv4",
++                    "--proto", "udp", "--dport", "53", "--dst", "10.139.1.1",
++                ],
++                [
++                    "conntrack", "-D", "--family", "ipv4",
++                    "--proto", "tcp", "--dport", "53", "--dst", "10.139.1.1",
++                ],
++                [
++                    "conntrack", "-D", "--family", "ipv4",
++                    "--proto", "udp", "--dport", "53", "--dst", "10.139.1.2",
++                ],
++                [
++                    "conntrack", "-D", "--family", "ipv4",
++                    "--proto", "tcp", "--dport", "53", "--dst", "10.139.1.2",
++                ],
++            ],
++        )
++
++    def test_010_empty_dns_drops_and_flushes_conntrack(self):
++        """Emit drop rules and flush port-53 conntrack when no IPv4 DNS exists."""
++        mod = load_dnat_module({"/qubes-netvm-primary-dns": b"10.139.1.1"})
++        run_calls = []
++
++        def fake_run(cmd, **kwargs):
++            run_calls.append((cmd, kwargs.get("input")))
++            return subprocess.CompletedProcess(cmd, 0)
++
++        with (
++            mock.patch.object(mod, "get_dns_resolved", return_value=[]),
++            mock.patch.object(
++                mod.subprocess,
++                "check_output",
++                side_effect=subprocess.CalledProcessError(1, ["nft"]),
++            ),
++            mock.patch.object(mod.os.path, "exists", return_value=False),
++            mock.patch.object(mod.os, "execvp"),
++            mock.patch.object(mod.subprocess, "run", side_effect=fake_run),
++        ):
++            mod.install_firewall_rules([])
++
++        self.assertEqual(len(run_calls), 3)
++        self.assertEqual(run_calls[0][0], ["nft", "-f", "-"])
++        self.assertIn("ip daddr 10.139.1.1 udp dport 53 drop", run_calls[0][1])
++        self.assertIn("ip daddr 10.139.1.1 tcp dport 53 drop", run_calls[0][1])
++
++    def test_020_unchanged_rules_exit_100_without_flush(self):
++        """Exit 100 without touching nft or conntrack if rules did not change."""
++        mod = load_dnat_module({"/qubes-netvm-primary-dns": b"10.139.1.1"})
++        existing = (
++            "table ip qubes {\n"
++            "  chain dnat-dns {\n"
++            "    type nat hook prerouting priority dstnat; policy accept;\n"
++            "    ip daddr 10.139.1.1 udp dport 53 dnat to 198.51.100.1\n"
++            "    ip daddr 10.139.1.1 tcp dport 53 dnat to 198.51.100.1\n"
++            "  }\n"
++            "}\n"
++        ).encode("ascii")
++
++        with (
++            mock.patch.object(
++                mod,
++                "get_dns_resolved",
++                return_value=[IPv4Address("198.51.100.1")],
++            ),
++            mock.patch.object(
++                mod.subprocess, "check_output", return_value=existing
++            ),
++            mock.patch.object(mod.os, "execvp") as mock_execvp,
++            mock.patch.object(mod.subprocess, "run") as mock_run,
++        ):
++            with self.assertRaises(SystemExit) as exc:
++                mod.install_firewall_rules([IPv4Address("198.51.100.1")])
++        self.assertEqual(exc.exception.code, 100)
++        mock_execvp.assert_not_called()
++        mock_run.assert_not_called()
++
++    def test_030_nft_failure_propagates_exit_code_without_flush(self):
++        """Propagate nft's non-zero exit status without flushing conntrack."""
++        mod = load_dnat_module(self.DEFAULT_QDB)
++        run_calls = []
++
++        def fake_run(cmd, **_kwargs):
++            run_calls.append(cmd)
++            return subprocess.CompletedProcess(cmd, 2)
++
++        with (
++            mock.patch.object(
++                mod,
++                "get_dns_resolved",
++                return_value=[IPv4Address("203.0.113.2")],
++            ),
++            mock.patch.object(
++                mod.subprocess,
++                "check_output",
++                side_effect=subprocess.CalledProcessError(1, ["nft"]),
++            ),
++            mock.patch.object(mod.os.path, "exists", return_value=False),
++            mock.patch.object(mod.os, "execvp"),
++            mock.patch.object(mod.subprocess, "run", side_effect=fake_run),
++        ):
++            with self.assertRaises(SystemExit) as exc:
++                mod.install_firewall_rules([IPv4Address("203.0.113.2")])
++        self.assertEqual(exc.exception.code, 2)
++        self.assertEqual(run_calls, [["nft", "-f", "-"]])
++
++    def test_040_missing_conntrack_binary_ignored(self):
++        """Do not fail rule installation if conntrack is absent from PATH."""
++        mod = load_dnat_module(self.DEFAULT_QDB)
++        conntrack_attempts = []
++
++        def fake_run(cmd, **_kwargs):
++            if cmd[0] == "conntrack":
++                conntrack_attempts.append(cmd)
++                raise FileNotFoundError("conntrack")
++            return subprocess.CompletedProcess(cmd, 0)
++
++        with (
++            mock.patch.object(
++                mod,
++                "get_dns_resolved",
++                return_value=[IPv4Address("203.0.113.2")],
++            ),
++            mock.patch.object(
++                mod.subprocess,
++                "check_output",
++                side_effect=subprocess.CalledProcessError(1, ["nft"]),
++            ),
++            mock.patch.object(mod.os.path, "exists", return_value=False),
++            mock.patch.object(mod.os, "execvp"),
++            mock.patch.object(mod.subprocess, "run", side_effect=fake_run),
++        ):
++            mod.install_firewall_rules([IPv4Address("203.0.113.2")])
++        self.assertEqual(len(conntrack_attempts), 1)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index faa5cb55..4f52d65c 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1104,6 +1104,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qubesagent/vmexec.py*
+ %{python3_sitelib}/qubesagent/test_vmexec.py*
+ %{python3_sitelib}/qubesagent/xdg.py*
++%{python3_sitelib}/qubesagent/test_setup_dnat_to_ns.py*
+ %{python3_sitelib}/qubesagent/test_xdg.py*
+ %{python3_sitelib}/qubesagent/test_tools.py*
+ %{python3_sitelib}/qubesagent/test_getimgrgba.py*
+-- 
+2.43.0
+

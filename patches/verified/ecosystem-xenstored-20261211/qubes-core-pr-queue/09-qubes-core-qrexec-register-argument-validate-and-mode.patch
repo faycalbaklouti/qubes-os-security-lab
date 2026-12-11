@@ -1,0 +1,427 @@
+From 27ba617ab0cd76de923ba1b7b8a42e7d7a18ff23 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 08:23:45 +0000
+Subject: [PATCH] policy.RegisterArgument: validate tokens and set mode 0664
+
+Validate QREXEC_SERVICE_ARGUMENT as a non-empty, non-wildcard service
+name without '+' (up to 255 bytes), require QREXEC_REMOTE_DOMAIN to be
+an explicit qube name, and require QREXEC_REQUESTED_TARGET to be an
+explicit qube name or the uuid:<uuid> form qrexec passes for a qube
+addressed by UUID. Parse-check the formatted rule with Rule.from_line()
+before appending so a call allowed by a wildcard rule cannot write a
+line that breaks subsequent policy loads with PolicySyntaxError.
+
+Also open 60-registered-arguments.policy with O_NOFOLLOW and set 0664
+permissions and qubes group ownership via fchmod/fchown, so
+qrexec-daemon's 0077 umask does not leave a 0600 root-only file that
+non-root dom0 policy tools cannot read.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qrexec/tests/policy/admin.py           | 143 +++++++++++++++++++
+ qubes-rpc-dom0/policy.RegisterArgument | 187 ++++++++++++++++++++-----
+ 2 files changed, 292 insertions(+), 38 deletions(-)
+
+diff --git a/qrexec/tests/policy/admin.py b/qrexec/tests/policy/admin.py
+index aeacac6..c033017 100644
+--- a/qrexec/tests/policy/admin.py
++++ b/qrexec/tests/policy/admin.py
+@@ -278,3 +278,146 @@ def test_api_get_files(policy_dir, api):
+         PolicyAdminProtocolException, match="contains invalid characters"
+     ):
+         api.handle_request("policy.GetFiles", "service+param", b"")
++
++
++def _run_register_argument(policy_dir, env_vars, stdin_bytes):
++    import importlib.machinery
++    import importlib.util
++    import io
++    import os
++    from unittest import mock
++
++    script_path = (
++        Path(__file__).resolve().parents[3]
++        / "qubes-rpc-dom0"
++        / "policy.RegisterArgument"
++    )
++    loader = importlib.machinery.SourceFileLoader(
++        "policy_register_argument", str(script_path)
++    )
++    spec = importlib.util.spec_from_loader(loader.name, loader)
++    assert spec is not None and spec.loader is not None
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++
++    fake_stdin = io.TextIOWrapper(io.BytesIO(stdin_bytes), encoding="utf-8")
++    clean_env = {
++        k: v for k, v in os.environ.items() if not k.startswith("QREXEC_")
++    }
++    clean_env.update(env_vars)
++
++    old_umask = os.umask(0o077)
++    try:
++        with (
++            mock.patch.object(mod, "POLICYPATH", policy_dir),
++            mock.patch.object(
++                mod,
++                "POLICY_FILE",
++                policy_dir / "60-registered-arguments.policy",
++                create=True,
++            ),
++            mock.patch("qrexec.policy.parser.POLICYPATH", policy_dir),
++            mock.patch("logging.basicConfig"),
++            mock.patch.dict(os.environ, clean_env, clear=True),
++            mock.patch("sys.stdin", fake_stdin),
++        ):
++            mod.main()
++    finally:
++        os.umask(old_umask)
++
++
++def test_register_argument_validation_and_mode(policy_dir):
++    import stat
++    from qrexec.policy import parser
++
++    (policy_dir / "90-default.policy").write_text(
++        "* * @anyvm @anyvm deny\n", encoding="utf-8"
++    )
++    reg_file = policy_dir / "60-registered-arguments.policy"
++
++    for bad_env in [
++        {
++            "QREXEC_REMOTE_DOMAIN": "sys-usb",
++            "QREXEC_REQUESTED_TARGET": "work",
++            "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate+injected",
++        },
++        {
++            "QREXEC_REMOTE_DOMAIN": "sys-usb",
++            "QREXEC_REQUESTED_TARGET": "work",
++            "QREXEC_SERVICE_ARGUMENT": "",
++        },
++        {
++            "QREXEC_REMOTE_DOMAIN": "sys-usb",
++            "QREXEC_REQUESTED_TARGET": "work",
++            "QREXEC_SERVICE_ARGUMENT": "*",
++        },
++        {
++            "QREXEC_REMOTE_DOMAIN": "sys-usb",
++            "QREXEC_REQUESTED_TARGET": (
++                "uuid:00000000-0000-0000-0000-000000000000"
++            ),
++            "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate",
++        },
++        {
++            "QREXEC_REMOTE_DOMAIN": "sys-usb",
++            "QREXEC_REQUESTED_TARGET": "uuid:not-a-uuid",
++            "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate",
++        },
++        {
++            "QREXEC_REMOTE_DOMAIN": "sys-usb",
++            "QREXEC_REQUESTED_TARGET": "@anyvm",
++            "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate",
++        },
++        {
++            "QREXEC_REMOTE_DOMAIN": "sys-usb",
++            "QREXEC_REQUESTED_TARGET": "dom0",
++            "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate",
++        },
++        {
++            "QREXEC_REMOTE_DOMAIN": "sys-usb",
++            "QREXEC_REQUESTED_TARGET": "stub-dm",
++            "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate",
++        },
++        {
++            "QREXEC_REMOTE_DOMAIN": "dom0",
++            "QREXEC_REQUESTED_TARGET": "work",
++            "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate",
++        },
++    ]:
++        with pytest.raises(SystemExit) as exc:
++            _run_register_argument(policy_dir, bad_env, b"KEYHANDLE1")
++        assert exc.value.code == 1
++        assert not reg_file.exists()
++
++    ok_env = {
++        "QREXEC_REMOTE_DOMAIN": "sys-usb",
++        "QREXEC_REQUESTED_TARGET": "work",
++        "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate",
++    }
++    _run_register_argument(policy_dir, ok_env, b"KH_01+plus.ok")
++    assert reg_file.exists()
++    assert stat.S_IMODE(reg_file.stat().st_mode) == 0o664
++
++    uuid_target = "uuid:42d488d0-1168-44eb-9829-81bde8f43065"
++    _run_register_argument(
++        policy_dir,
++        {**ok_env, "QREXEC_REQUESTED_TARGET": uuid_target},
++        b"KH_UUID",
++    )
++    pol = parser.FilePolicy(policy_path=policy_dir)
++    assert any(
++        r.service == "u2f.Authenticate" and r.argument == "+KH_01+plus.ok"
++        for r in pol.rules
++    )
++    assert any(
++        r.service == "u2f.Authenticate" and r.argument == "+KH_UUID"
++        for r in pol.rules
++    )
++
++    with pytest.raises(SystemExit) as exc:
++        _run_register_argument(
++            policy_dir,
++            {**ok_env, "QREXEC_REQUESTED_TARGET": "personal"},
++            b"KH_01+plus.ok",
++        )
++    assert exc.value.code == 1
+diff --git a/qubes-rpc-dom0/policy.RegisterArgument b/qubes-rpc-dom0/policy.RegisterArgument
+index a0e909f..94b7e49 100755
+--- a/qubes-rpc-dom0/policy.RegisterArgument
++++ b/qubes-rpc-dom0/policy.RegisterArgument
+@@ -49,30 +49,53 @@ It will generate, for argument ``EXAMPLE``:
+ 
+     example.Perform +EXAMPLE frontendvm backendvm allow
+ """
++
+ import contextlib
+ import fcntl
++import grp
+ import logging
+ import os
++import re
+ import string
+ import sys
+-import pathlib
+ 
+-from qrexec.policy.parser import FilePolicy
+ from qrexec import POLICYPATH
++from qrexec.exc import PolicySyntaxError
++from qrexec.policy.parser import FilePolicy, Rule, get_invalid_characters
+ 
+-POLICY_FILE = POLICYPATH / '60-registered-arguments.policy'
+-POLICY_RULE = '{service} +{argument} {frontend} {backend} allow\n'
++POLICY_FILENAME = "60-registered-arguments.policy"
++POLICY_RULE = "{service} +{argument} {frontend} {backend} allow\n"
+ 
+ # core-qrexec/qrexec-lib/qrexec.h
+ MAX_ARGUMENT_LEN = 65000
+ 
+ # core-qrexec/daemon/qrexec-daemon.c
+-VALID_CHARS = set(map(ord, string.ascii_letters + string.digits + '-._+'))
++VALID_CHARS = set(map(ord, string.ascii_letters + string.digits + "-._+"))
++
++QUBE_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,30}$")
++QUBE_UUID_RE = re.compile(
++    r"^uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
++)
++DOM0_UUID = "uuid:00000000-0000-0000-0000-000000000000"
++RESERVED_QUBE_NAMES = frozenset({"dom0", "Domain-0", "none", "default"})
++MAX_RPCNAME_LEN = 255
++
++
++def is_valid_qube_name(name):
++    """Return True if *name* is an explicit, non-reserved qube name."""
++    return (
++        bool(QUBE_NAME_RE.fullmatch(name))
++        and name not in RESERVED_QUBE_NAMES
++        and not name.endswith("-dm")
++    )
++
+ 
+ def die(*args, **kwargs):
++    """Log an error message and exit with status 1."""
+     logging.error(*args, **kwargs)
+     sys.exit(1)
+ 
++
+ @contextlib.contextmanager
+ def _lock():
+     """
+@@ -88,64 +111,152 @@ def _lock():
+ 
+ 
+ def main():
+-    # pylint: disable=missing-docstring
++    # pylint: disable=missing-docstring,too-many-branches
+     logging.basicConfig(
+         level=logging.WARNING,
+-        filename='/var/log/qubes/policy-register.log',
+-        format='%(asctime)s %(message)s')
++        filename="/var/log/qubes/policy-register.log",
++        format="%(asctime)s %(message)s",
++    )
+ 
+-    backend = os.environ['QREXEC_REMOTE_DOMAIN']
+-    frontend = os.environ['QREXEC_REQUESTED_TARGET']
+-    rpcname = os.environ['QREXEC_SERVICE_ARGUMENT']
++    backend = os.environ.get("QREXEC_REMOTE_DOMAIN", "")
++    frontend = os.environ.get("QREXEC_REQUESTED_TARGET", "")
++    rpcname = os.environ.get("QREXEC_SERVICE_ARGUMENT", "")
+ 
+-    logging.debug('%s %s → %s request, reading argument',
+-            rpcname, frontend, backend)
++    if not is_valid_qube_name(backend):
++        die("request refused: invalid backend domain %r", backend)
++    if not (
++        is_valid_qube_name(frontend)
++        or (QUBE_UUID_RE.fullmatch(frontend) and frontend != DOM0_UUID)
++    ):
++        die(
++            "%s: %r → %s request refused: invalid frontend domain",
++            rpcname,
++            frontend,
++            backend,
++        )
++    if (
++        not rpcname
++        or rpcname == "*"
++        or len(rpcname) > MAX_RPCNAME_LEN
++        or get_invalid_characters(rpcname, disallowed="+")
++    ):
++        die(
++            "%r: %s → %s request refused: invalid service name",
++            rpcname,
++            frontend,
++            backend,
++        )
++
++    logging.debug(
++        "%s %s → %s request, reading argument", rpcname, frontend, backend
++    )
+ 
+     untrusted_argument = sys.stdin.buffer.read(MAX_ARGUMENT_LEN)
+     untrusted_overflow = sys.stdin.buffer.read(1)
+     sys.stdin.buffer.close()
+ 
+     if untrusted_overflow:
+-        die('%s: %s → %s request refused: argument too long',
+-            rpcname, frontend, backend)
++        die(
++            "%s: %s → %s request refused: argument too long",
++            rpcname,
++            frontend,
++            backend,
++        )
+ 
+     if not untrusted_argument:
+-        die('%s: %s → %s request refused: empty argument',
+-            rpcname, frontend, backend)
++        die(
++            "%s: %s → %s request refused: empty argument",
++            rpcname,
++            frontend,
++            backend,
++        )
+ 
+     if any(c not in VALID_CHARS for c in untrusted_argument):
+-        die('%s: %s → %s request refused: invalid argument',
+-            rpcname, frontend, backend)
++        die(
++            "%s: %s → %s request refused: invalid argument",
++            rpcname,
++            frontend,
++            backend,
++        )
+ 
+     # argument may also be too long, so that length of rpcname, separator and
+     # argument exceed 64 bytes, but that's fine, the call just wont work
+ 
+     argument = untrusted_argument
+     del untrusted_argument
+-    argument = argument.decode('ascii', errors='strict')
++    argument = argument.decode("ascii", errors="strict")
+ 
+-    logging.debug('%s %s → %s argument %s',
+-            rpcname, frontend, backend, argument)
++    logging.debug(
++        "%s %s → %s argument %s", rpcname, frontend, backend, argument
++    )
+ 
++    policy_file = POLICYPATH / POLICY_FILENAME
+     with _lock():
+         # check if the argument isn't registered already
+-        policy = FilePolicy()
+-        for rule in policy.rules:
+-            if rule.service == rpcname and rule.argument == "+" + argument:
+-                die('%s: %s → %s %s argument failed: argument already registered',
+-                    rpcname, frontend, backend, argument)
+-        with open(str(POLICY_FILE), 'a') as file:
+-            rule = POLICY_RULE.format(
+-                service=rpcname,
+-                argument=argument,
+-                frontend=frontend,
+-                backend=backend)
+-            logging.warning('%s: %s → %s %s argument allowed',
+-                rpcname, frontend, backend, argument)
+-            logging.debug('%s: %s → %s %s adding rule %r',
+-                rpcname, frontend, backend, rule)
++        policy = FilePolicy(policy_path=POLICYPATH)
++        for existing_rule in policy.rules:
++            if (
++                existing_rule.service == rpcname
++                and existing_rule.argument == "+" + argument
++            ):
++                die(
++                    "%s: %s → %s %s argument failed: "
++                    "argument already registered",
++                    rpcname,
++                    frontend,
++                    backend,
++                    argument,
++                )
++        rule = POLICY_RULE.format(
++            service=rpcname,
++            argument=argument,
++            frontend=frontend,
++            backend=backend,
++        )
++        try:
++            Rule.from_line(
++                policy,
++                rule,
++                filepath=policy_file,
++                lineno=len(policy.rules) + 1,
++            )
++        except PolicySyntaxError as exc:
++            die(
++                "%s: %s → %s request refused: invalid generated rule: %s",
++                rpcname,
++                frontend,
++                backend,
++                exc,
++            )
++
++        policy_fd = os.open(
++            str(policy_file),
++            os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW,
++            0o664,
++        )
++        with os.fdopen(policy_fd, "a", encoding="utf-8") as file:
++            os.fchmod(file.fileno(), 0o664)
++            try:
++                os.fchown(file.fileno(), -1, grp.getgrnam("qubes").gr_gid)
++            except (PermissionError, KeyError):
++                pass
++            logging.warning(
++                "%s: %s → %s %s argument allowed",
++                rpcname,
++                frontend,
++                backend,
++                argument,
++            )
++            logging.debug(
++                "%s: %s → %s %s adding rule %r",
++                rpcname,
++                frontend,
++                backend,
++                argument,
++                rule,
++            )
+             file.write(rule)
+ 
+ 
+-if __name__ == '__main__':
++if __name__ == "__main__":
+     main()
+-- 
+2.43.0
+

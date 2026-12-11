@@ -1,0 +1,38 @@
+From 03b4239a6f53be87723938590529c50cc6148b16 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 10:29:02 +0000
+Subject: [RFC PATCH v2 5/6] tools/xenstored: fix NULL dereference for
+ DOMID_ANY from socket clients
+
+domain_alloc_permrefs() checks the DOMID_ANY feature via
+conn->domain->features. Socket connections have no struct domain, so
+any XS_SET_PERMS with a DOMID_ANY entry sent over the Unix socket
+crashes xenstored. Use feature_available(), which handles socket
+connections already.
+
+Fixes: 42aeed3b533b ("tools/xenstored: add support for "all domains" node permission")
+---
+Note: anonymous RFC without a Signed-off-by: line, so it cannot be
+applied as is. A maintainer is welcome to take it over under their own
+sign-off.
+ tools/xenstored/domain.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/tools/xenstored/domain.c b/tools/xenstored/domain.c
+index 372523a..421b7ab 100644
+--- a/tools/xenstored/domain.c
++++ b/tools/xenstored/domain.c
+@@ -1811,8 +1811,8 @@ int domain_alloc_permrefs(const struct connection *conn,
+ 	for (i = 0; i < perms->num; i++) {
+ 		domid = perms->p[i].id;
+ 		if (domid == DOMID_ANY) {
+-			if (!(conn->domain->features &
+-			      XENSTORE_SERVER_FEATURE_DOMID_ANY))
++			if (!feature_available(conn,
++					       XENSTORE_SERVER_FEATURE_DOMID_ANY))
+ 				perms->p[i].perms |= XS_PERM_IGNORE;
+ 			continue;
+ 		}
+-- 
+2.43.0
+

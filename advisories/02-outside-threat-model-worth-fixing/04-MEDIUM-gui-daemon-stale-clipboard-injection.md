@@ -4,7 +4,23 @@
 
 > **Official status (checked 8 December 2026):** the Qubes Security Team published [QSB-127](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-127-2026.txt) ("Global clipboard injection", dated 5 December 2026; revised and re-signed on 7 December) for the clipboard injection reported from this audit. It names `qubes-gui-daemon` 4.3.20 as the fix and credits: "The issue was first reported by hippalecryon, followed soon after by faycalbaklouti." The bulletin describes two cases (content injected after a paste emptied the global clipboard, and the clipboard cleared by an invalid copy reply) plus the X11 time wrap that made the old QSB-13 check ineffective after about 50 days of uptime; whether every case on this page is one of the bulletin's cases was not checked one by one. **This page keeps its path in folder `02` for link stability and because this repository showed the issue only in a test harness, not live; that is this repository's own bar, not Qubes' assessment.** Am I affected? In `dom0`: `rpm -q qubes-gui-dom0 qubes-gui-daemon` — versions older than `4.3.20` do not have the fix. After updating, the same command shows `4.3.20` or later; restart running qubes as the bulletin says.
 
-> **Upstream status (5 December 2026) — source reading only, not re-tested:** `QubesOS/qubes-gui-daemon` merged 9 clipboard fixes into `main` (`4d8c2519ec`) and `release4.3` `v4.3.20` (`0542143e1b`), among them `432a384` / `ac7598d` "fix error handling on oversize/empty clipboard responses", `685c652` / `fdfded3` "fix memory leak in clipboar handling", `4209719` / `3222ec7` "do not allocate buffer for oversized clipboard data" and `115400b` / `cd97afd` "use paste event time when saving metadata on paste". In `v4.3.20`, `handle_clipboard_data()` clears the pending request on every reply (`xside.c:1311` on `release4.3`) and handles empty or oversized replies only after taking the clipboard lock and passing the wrap-safe timestamp check (`xside.c:1316–1328`). This reads like the late-reply path described below is closed, but the 15-case `test-xside` harness has **not** been re-run against `v4.3.20`, so that is not demonstrated. `qubes-gui-daemon-4.3.20-1.fc41` is in `current-testing`/`security-testing` since 5 December 2026. `patches/qubes-gui-daemon.patch` and the verified [`w2-5-05`](../../patches/verified/userspace-c/README.md) patch target `<= v4.3.18`; `w2-5-05` no longer applies to `v4.3.20`.
+> **Upstream status (5 December 2026; harness re-test 11 December 2026):** `QubesOS/qubes-gui-daemon` merged 9 clipboard fixes into `main` (`4d8c2519ec`) and `release4.3` `v4.3.20` (`0542143e1b`), among them `432a384` / `ac7598d` "fix error handling on oversize/empty clipboard responses", `685c652` / `fdfded3` "fix memory leak in clipboar handling", `4209719` / `3222ec7` "do not allocate buffer for oversized clipboard data" and `115400b` / `cd97afd` "use paste event time when saving metadata on paste". In `v4.3.20`, `handle_clipboard_data()` clears the pending request on every reply (`xside.c:1311` on `release4.3`) and handles empty or oversized replies only after taking the clipboard lock and passing the wrap-safe timestamp check (`xside.c:1316–1328`). **Re-tested 11 December 2026 with the original 15-case `test-xside` harness** (real `xside.c` built in Fedora 41 with `-Wall -Wextra -Werror`, ASan and UBSan): `main` (`4d8c2519ec`) passes 10 of 15 cases, and `v4.3.20` (`0542143e1b`) passes 8 of the 13 cases that apply to it. The two image-clipboard cases are N/A on `v4.3.20` because that release has no image clipboard code; they are not counted as passes. Upstream's changes fix the tested stale replies across copy and paste operations and the discarded-reply memory leak. A reply arriving one hour after the copy request is still accepted on both revisions, because upstream did not add the harness's 30-second request expiry. The other failures are older hardening cases (a cardinal property allocation size and three window-management cases), not clipboard regressions. This is a harness result, not a live dom0 test.
+>
+> | Case group | `main` `4d8c2519ec` | `v4.3.20` `0542143e1b` |
+> |---|---|---|
+> | Discarded-reply leak | pass | pass |
+> | Empty or oversized stale text reply | pass | pass |
+> | Reply after paste | pass | pass |
+> | Reply across X timer wrap | pass | pass |
+> | Reply one hour after request | **fail, reply accepted** | **fail, reply accepted** |
+> | Prompt reply control | pass | pass |
+> | Two stale image cases | pass, pass | N/A |
+> | Two metadata cases | pass, pass | pass, pass |
+> | Cardinal property allocation | fail (UBSan size error) | fail (UBSan size error) |
+> | Three window-management cases | fail, fail, fail | fail, fail, fail |
+> | Total | 10 of 15 | 8 of 13 applicable |
+>
+> `qubes-gui-daemon-4.3.20-1.fc41` is in `current-testing`/`security-testing` since 5 December 2026. `patches/qubes-gui-daemon.patch` and the verified [`w2-5-05`](../../patches/verified/userspace-c/README.md) patch target `<= v4.3.18`; `w2-5-05` no longer applies to `v4.3.20`.
 
 | | |
 |---|---|
@@ -28,7 +44,7 @@ The attacker cannot read another qube's clipboard this way. They can only replac
 
 | Where | Package | What we know |
 |---|---|---|
-| dom0 | `qubes-gui-dom0` | `4.3.18-1.fc41.x86_64` is installed on the lab (`4.3.20-1.fc41`, with upstream's clipboard fixes, has been in `current-testing`/`security-testing` since 5 December 2026 and was not tested here). The review confirmed the logic in upstream `main` and in source tag `v4.3.19`. In tag `v4.3.18` the pending request is likewise cleared in only one place after start-up (`gui-daemon/xside.c:1324`). |
+| dom0 | `qubes-gui-dom0` | `4.3.18-1.fc41.x86_64` is installed on the lab (`4.3.20-1.fc41`, with upstream's clipboard fixes, has been in `current-testing`/`security-testing` since 5 December 2026; it was tested only in the source harness above, not live). The review confirmed the logic in upstream `main` and in source tag `v4.3.19`. In tag `v4.3.18` the pending request is likewise cleared in only one place after start-up (`gui-daemon/xside.c:1324`). |
 
 The tests ran against a build of the upstream source (base commit `9d1dc96`), not against the installed dom0 binary.
 
@@ -86,7 +102,7 @@ Things a maintainer should know before applying it:
 
 ## Immediate workaround
 
-There is no setting that turns this off. Until `qubes-gui-daemon` `4.3.20` or later (upstream's clipboard fixes, not re-tested here) is installed, three habits remove the conditions the attack needs:
+There is no setting that turns this off. Until `qubes-gui-daemon` `4.3.20` or later (upstream's clipboard fixes; the harness re-test above still accepts a reply one hour late) is installed, three habits remove the conditions the attack needs:
 
 1. Copy again immediately before every paste. Do not press `Ctrl+Shift+V` a second time for the same copy.
 2. Avoid `Ctrl+Shift+C` inside qubes you do not trust.

@@ -1,0 +1,186 @@
+=========================================================================
+PROOF 7A: BARE-METAL XEN 4.19.6 qubes-core-wg v2 RAW-FRAME IPv6 ATTRIBUTION
+=========================================================================
+Date (UTC): 2026-12-11 08:38:03 UTC
+virt_caps              : pv hvm hvm_directio pv_directio hap iommu_hap_pt_share vmtrace gnttab-v1
+xen_major              : 4
+xen_minor              : 19
+xen_extra              : .6
+xen_version            : 4.19.6
+xen-hypervisor-4.19.6-7.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+kernel-qubes-vm-6.18.51-1.qubes.fc41.x86_64
+kernel-qubes-vm-6.18.64-1.qubes.fc41.x86_64
+initramfs-hardened-v2.gz SHA-256: 6b4354659ef97c0f9a917e1429032bdd777ab132cc59e317b531384ae8fc4d29
+
+=== [1] Create 3-Qube PVH Topology: bmwan -> bmqcwg (PVH, 256 MiB, qcwg-v2) -> bmcli ===
+bmwan IP=10.137.0.40 | bmqcwg IP=10.137.0.41 MAC=00:16:3e:5e:6c:00 | bmcli IP=10.137.0.42
+
+=== [2] Start bmwan & Configure 2 Real WireGuard Servers + DNS Responders + Raw AF_PACKET Sniffer ===
+Generated WG keys: client_pub=8cZuKte/qGMBJx5I... srv1_pub=qHpsJCgk4TaLUZvn... srv2_pub=FwpF3bTkJG7YgIqr...
+
+=== [3] Check A: Boot bmqcwg v2 with Symlink-Poisoned Tar (valid wg/srv1.conf + symlink wg/evil.conf -> /etc/shadow) ===
+[2026-12-11 08:38:21] qinit: modules.img mounted (6.18.64-1.qubes.fc41.x86_64)
+[2026-12-11 08:38:21] qvpn: kill switch loaded (nothing forwarded until a tunnel is up)
+[2026-12-11 08:38:21] qinit: downstream vifs will use address 10.137.0.41
+[2026-12-11 08:38:21] qinit: uplink eth0 10.137.0.41 via 10.137.0.40
+[2026-12-11 08:38:21] qinit: ready - type 'qvpn' for status
+[2026-12-11 08:38:21] root@(none):~# qvpn: refusing invalid or empty config archive on /dev/xvdb (32768 sectors)
+[2026-12-11 08:38:21] qvpn: no VPN configs found (import them with mkvpn.sh). Staying closed.
+hvc0 check after symlink-tar refusal:
+ls -la /run/vpn /run/vpn/wg 2>&1; qvpn status; echo __P7A_99550__
+:$?
+ls: /run/vpn/wg: No such file or directory
+/run/vpn:
+total 0
+drwx------    2 root     root            40 Dec 11 08:38 .[1;34m..[m
+drwxr-xr-x    3 root     root           140 Dec 11 08:38 .[1;34m...[m
+qvpn: refusing invalid or empty config archive on /dev/xvdb (32768 sectors)
+config : none   available: 
+tunnel : wg0 not created
+vifs   : 
+killsw : loaded
+__P7A_99550__:0
+root@(none):~#
+
+=== [4] Check B: Import Valid Config Tar & Launch Unbound AF_PACKET ETH_P_ALL Sniffer on bmwan (Zero-Race Capture on vif*.0) ===
+Booting bmqcwg (initramfs-hardened-v2.gz)...
+bmqcwg running as domid=438
+[2026-12-11 08:38:33] qinit: modules.img mounted (6.18.64-1.qubes.fc41.x86_64)
+[2026-12-11 08:38:33] qvpn: kill switch loaded (nothing forwarded until a tunnel is up)
+[2026-12-11 08:38:33] qinit: downstream vifs will use address 10.137.0.41
+[2026-12-11 08:38:33] qinit: uplink eth0 10.137.0.41 via 10.137.0.40
+[2026-12-11 08:38:33] qinit: ready - type 'qvpn' for status
+[2026-12-11 08:38:33] root@(none):~# qvpn: configs: inj srv1 srv2  - using 'srv1'
+[2026-12-11 08:38:33] qvpn: kill switch loaded for srv1 (endpoint 198.51.100.10:51820)
+[2026-12-11 08:38:33] qvpn: tunnel up: srv1 (wg0 10.99.0.2 -> 198.51.100.10:51820), handshake ok
+
+--- MAC & IPv6 State Inside bmqcwg (hvc0) vs bmwan (vif<qcwg>.0) ---
+bmqcwg hvc0 (ifconfig eth0 & disable_ipv6 sysctls):
+ifconfig eth0; head -n 1 /proc/sys/net/ipv6/conf/all/disable_ipv6
+ /proc/sys/net/ipv6/conf/default/disable_ipv6 /proc/sys/net/ipv6/conf/eth0/disab
+le_ipv6; qvpn status; echo __P7A_61062__:$?
+eth0      Link encap:Ethernet  HWaddr 00:16:3E:5E:6C:00  
+          inet addr:10.137.0.41  Bcast:10.255.255.255  Mask:255.255.255.255
+          UP BROADCAST RUNNING MULTICAST  MTU:1500  Metric:1
+          RX packets:9 errors:0 dropped:0 overruns:0 frame:0
+          TX packets:4 errors:0 dropped:0 overruns:0 carrier:0
+          collisions:0 txqueuelen:1000 
+          RX bytes:736 (736.0 B)  TX bytes:476 (476.0 B)
+
+==> /proc/sys/net/ipv6/conf/all/disable_ipv6 <==
+1
+
+==> /proc/sys/net/ipv6/conf/default/disable_ipv6 <==
+1
+
+==> /proc/sys/net/ipv6/conf/eth0/disable_ipv6 <==
+1
+config : srv1   available: inj srv1 srv2 
+tunnel : handshake 6s ago
+xfer   : rx 220 tx 308 bytes
+vifs   : 
+killsw : loaded
+__P7A_61062__:0
+root@(none):~#
+bmwan ip addr show vif438.0:
+5: vif438.0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP group 2 qlen 1000
+    link/ether fe:ff:ff:ff:ff:ff brd ff:ff:ff:ff:ff:ff
+    inet 10.137.0.40/32 scope global vif438.0
+       valid_lft forever preferred_lft forever
+    inet6 fe80::fcff:ffff:feff:ffff/64 scope link proto kernel_ll 
+       valid_lft forever preferred_lft forever
+
+=== [5] Boot Downstream bmcli & Verify v2 DNS, Custom 8.8.8.8:53 via WG, Conntrack Switch, Injection Refusal, & Kill-Switch ===
+QUBES_DNS_10.139.1.1 -> FROM_VPN_DNS_1:WG_TUNNEL
+CUSTOM_DNS_8.8.8.8 -> CUSTOM_DNS_8888:WG_TUNNEL
+
+--- Persistent Bound UDP DNS Socket Across Live 'qvpn use srv2' Switch ---
+bmqcwg hvc0 switch output:
+  qvpn use srv2; echo __P7A_11558__:$?
+  qvpn: kill switch loaded for srv2 (endpoint 198.51.100.20:51821)
+  qvpn: tunnel up: srv2 (wg0 10.99.2.2 -> 198.51.100.20:51821), handshake ok
+before_switch: FROM_VPN_DNS_1:WG_TUNNEL
+after_switch: FROM_VPN_DNS_2:WG_TUNNEL
+
+--- Tab-Delimited .conf nftables Injection Refusal Check (v2) ---
+  qvpn: /run/vpn/wg/inj.conf: invalid IPv4 DNS '10.99.1.1;iifname"vif*"counteraccept;'
+  qvpn: /run/vpn/wg/inj.conf: invalid IPv4 DNS '10.99.1.1;iifname"vif*"counteraccept;'
+  config : srv2   available: inj srv1 srv2 
+  tunnel : handshake 3s ago
+  vifs   : vif439.0=10.137.0.42 
+  killsw : loaded
+
+--- Kill-Switch & IPv6 Probe Test (wg0 down while bmcli sends IPv4 UDP :9999/:53 & IPv6 probes) ---
+IPv4 198.51.100.10:9999 blocked as expected (TimeoutError)
+IPv4 8.8.8.8:53 blocked as expected (TimeoutError)
+IPv4 10.139.1.1:53 blocked as expected (TimeoutError)
+IPv6 send blocked as expected (OSError: [Errno 101] Network is unreachable)
+killswitch_replies=0
+
+=========================================================================
+RAW ETHERNET FRAME ATTRIBUTION SUMMARY ON bmwan vif438.0
+=========================================================================
+bmqcwg eth0 frontend MAC                       : 00:16:3e:5e:6c:00
+bmwan vif438.0 backend MAC                     : fe:ff:ff:ff:ff:ff
+Total Ethernet frames captured on vif438.0         : 29
+Total frames originated by bmqcwg (00:16:3e:5e:6c:00) : 12
+Total IPv6 (0x86dd) frames captured            : 8
+  -> IPv6 frames with eth_src == bmqcwg (00:16:3e:5e:6c:00) : 0
+  -> IPv6 frames with eth_src == bmwan  (fe:ff:ff:ff:ff:ff) : 8
+Cleartext non-ARP / non-WireGuard frames from bmqcwg (00:16:3e:5e:6c:00) : 0
+
+--- All Captured IPv6 (0x86dd) Frames Verbatim ---
+  #001 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:16 ethertype=0x86dd len=90 IPv6 nh=0 :: -> ff02::16
+  #009 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:ff:ff:ff:ff ethertype=0x86dd len=86 IPv6 nh=58 :: -> ff02::1:ffff:ffff icmpv6_type=135(133=RS,135=NS,143=MLDv2) code=0
+  #010 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:16 ethertype=0x86dd len=90 IPv6 nh=0 :: -> ff02::16
+  #011 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:16 ethertype=0x86dd len=90 IPv6 nh=0 fe80::fcff:ffff:feff:ffff -> ff02::16
+  #012 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:02 ethertype=0x86dd len=70 IPv6 nh=58 fe80::fcff:ffff:feff:ffff -> ff02::2 icmpv6_type=133(133=RS,135=NS,143=MLDv2) code=0
+  #013 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:16 ethertype=0x86dd len=90 IPv6 nh=0 fe80::fcff:ffff:feff:ffff -> ff02::16
+  #014 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:02 ethertype=0x86dd len=70 IPv6 nh=58 fe80::fcff:ffff:feff:ffff -> ff02::2 icmpv6_type=133(133=RS,135=NS,143=MLDv2) code=0
+  #022 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:02 ethertype=0x86dd len=70 IPv6 nh=58 fe80::fcff:ffff:feff:ffff -> ff02::2 icmpv6_type=133(133=RS,135=NS,143=MLDv2) code=0
+
+--- Complete Raw Ethernet Frame Capture on vif438.0 (Every Frame) ---
+SNIFFER_READY
+SNIFFER_FIRST_VIF iface=vif438.0 bmwan_vif_mac=fe:ff:ff:ff:ff:ff
+#001 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:16 ethertype=0x86dd len=90 IPv6 nh=0 :: -> ff02::16
+#002 iface=vif438.0 dir=BROADCAST eth_src=00:16:3e:5e:6c:00 eth_dst=ff:ff:ff:ff:ff:ff ethertype=0x0806 len=42 ARP op=1 10.137.0.41 -> 10.137.0.40
+#003 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=00:16:3e:5e:6c:00 ethertype=0x0806 len=42 ARP op=2 10.137.0.40 -> 10.137.0.41
+#004 iface=vif438.0 dir=HOST(to-bmwan) eth_src=00:16:3e:5e:6c:00 eth_dst=fe:ff:ff:ff:ff:ff ethertype=0x0800 len=190 IPv4 UDP 10.137.0.41:54211 -> 198.51.100.10:51820
+#005 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=00:16:3e:5e:6c:00 ethertype=0x0800 len=134 IPv4 UDP 198.51.100.10:51820 -> 10.137.0.41:54211
+#006 iface=vif438.0 dir=HOST(to-bmwan) eth_src=00:16:3e:5e:6c:00 eth_dst=fe:ff:ff:ff:ff:ff ethertype=0x0800 len=74 IPv4 UDP 10.137.0.41:54211 -> 198.51.100.10:51820
+#007 iface=vif438.0 dir=HOST(to-bmwan) eth_src=00:16:3e:5e:6c:00 eth_dst=fe:ff:ff:ff:ff:ff ethertype=0x0800 len=170 IPv4 UDP 10.137.0.41:54211 -> 198.51.100.10:51820
+#008 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=00:16:3e:5e:6c:00 ethertype=0x0800 len=170 IPv4 UDP 198.51.100.10:51820 -> 10.137.0.41:54211
+#009 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:ff:ff:ff:ff ethertype=0x86dd len=86 IPv6 nh=58 :: -> ff02::1:ffff:ffff icmpv6_type=135(133=RS,135=NS,143=MLDv2) code=0
+#010 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:16 ethertype=0x86dd len=90 IPv6 nh=0 :: -> ff02::16
+#011 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:16 ethertype=0x86dd len=90 IPv6 nh=0 fe80::fcff:ffff:feff:ffff -> ff02::16
+#012 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:02 ethertype=0x86dd len=70 IPv6 nh=58 fe80::fcff:ffff:feff:ffff -> ff02::2 icmpv6_type=133(133=RS,135=NS,143=MLDv2) code=0
+#013 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:16 ethertype=0x86dd len=90 IPv6 nh=0 fe80::fcff:ffff:feff:ffff -> ff02::16
+#014 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:02 ethertype=0x86dd len=70 IPv6 nh=58 fe80::fcff:ffff:feff:ffff -> ff02::2 icmpv6_type=133(133=RS,135=NS,143=MLDv2) code=0
+#015 iface=vif438.0 dir=HOST(to-bmwan) eth_src=00:16:3e:5e:6c:00 eth_dst=fe:ff:ff:ff:ff:ff ethertype=0x0800 len=74 IPv4 UDP 10.137.0.41:54211 -> 198.51.100.10:51820
+#016 iface=vif438.0 dir=HOST(to-bmwan) eth_src=00:16:3e:5e:6c:00 eth_dst=fe:ff:ff:ff:ff:ff ethertype=0x0800 len=122 IPv4 UDP 10.137.0.41:54211 -> 198.51.100.10:51820
+#017 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=00:16:3e:5e:6c:00 ethertype=0x0800 len=138 IPv4 UDP 198.51.100.10:51820 -> 10.137.0.41:54211
+#018 iface=vif438.0 dir=HOST(to-bmwan) eth_src=00:16:3e:5e:6c:00 eth_dst=fe:ff:ff:ff:ff:ff ethertype=0x0800 len=122 IPv4 UDP 10.137.0.41:54211 -> 198.51.100.10:51820
+#019 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=00:16:3e:5e:6c:00 ethertype=0x0800 len=138 IPv4 UDP 198.51.100.10:51820 -> 10.137.0.41:54211
+#020 iface=vif438.0 dir=HOST(to-bmwan) eth_src=00:16:3e:5e:6c:00 eth_dst=fe:ff:ff:ff:ff:ff ethertype=0x0800 len=122 IPv4 UDP 10.137.0.41:54211 -> 198.51.100.10:51820
+#021 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=00:16:3e:5e:6c:00 ethertype=0x0800 len=138 IPv4 UDP 198.51.100.10:51820 -> 10.137.0.41:54211
+#022 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=33:33:00:00:00:02 ethertype=0x86dd len=70 IPv6 nh=58 fe80::fcff:ffff:feff:ffff -> ff02::2 icmpv6_type=133(133=RS,135=NS,143=MLDv2) code=0
+#023 iface=vif438.0 dir=HOST(to-bmwan) eth_src=00:16:3e:5e:6c:00 eth_dst=fe:ff:ff:ff:ff:ff ethertype=0x0800 len=190 IPv4 UDP 10.137.0.41:39082 -> 198.51.100.20:51821
+#024 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=00:16:3e:5e:6c:00 ethertype=0x0800 len=134 IPv4 UDP 198.51.100.20:51821 -> 10.137.0.41:39082
+#025 iface=vif438.0 dir=HOST(to-bmwan) eth_src=00:16:3e:5e:6c:00 eth_dst=fe:ff:ff:ff:ff:ff ethertype=0x0800 len=74 IPv4 UDP 10.137.0.41:39082 -> 198.51.100.20:51821
+#026 iface=vif438.0 dir=HOST(to-bmwan) eth_src=00:16:3e:5e:6c:00 eth_dst=fe:ff:ff:ff:ff:ff ethertype=0x0800 len=170 IPv4 UDP 10.137.0.41:39082 -> 198.51.100.20:51821
+#027 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=00:16:3e:5e:6c:00 ethertype=0x0800 len=170 IPv4 UDP 198.51.100.20:51821 -> 10.137.0.41:39082
+#028 iface=vif438.0 dir=HOST(to-bmwan) eth_src=00:16:3e:5e:6c:00 eth_dst=fe:ff:ff:ff:ff:ff ethertype=0x0800 len=122 IPv4 UDP 10.137.0.41:39082 -> 198.51.100.20:51821
+#029 iface=vif438.0 dir=OUTGOING(from-bmwan) eth_src=fe:ff:ff:ff:ff:ff eth_dst=00:16:3e:5e:6c:00 ethertype=0x0800 len=138 IPv4 UDP 198.51.100.20:51821 -> 10.137.0.41:39082
+SNIFFER_STOPPED
+
+--- All bmwan Responder Hits (Verifying Every Hit Entered via WG_TUNNEL 10.99.0.2, Zero CLEARTEXT_UPLINK) ---
+dst=10.99.1.1:53 src=10.99.0.2:53172 via=WG_TUNNEL payload=b'probe-10.139.1.1'
+dst=8.8.8.8:53 src=10.99.0.2:39817 via=WG_TUNNEL payload=b'probe-8.8.8.8'
+dst=10.99.1.1:53 src=10.99.0.2:44553 via=WG_TUNNEL payload=b'pkt1-before-switch'
+dst=10.99.2.1:53 src=10.99.2.2:44553 via=WG_TUNNEL payload=b'pkt2-after-switch'
+
+PROOF_7A_VERDICT: PASS (0 IPv6 frames from bmqcwg eth0 MAC; all IPv6 frames originated from bmwan vif backend MAC fe:ff:ff:ff:ff:ff; 0 cleartext leaks; all v2 fixes verified on bare-metal Xen 4.19.6)
+
+=== [Cleanup] Removing throwaway VMs and kernel dir on bare-metal dom0 ===
+PROOF_7A_CLEANUP_COMPLETE

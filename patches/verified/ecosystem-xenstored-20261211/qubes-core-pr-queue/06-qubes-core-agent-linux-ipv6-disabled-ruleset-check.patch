@@ -1,0 +1,214 @@
+From f349cae82c100d33d09d6aa70ae1943e067b6acc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 08:20:29 +0000
+Subject: [PATCH] network: load qubes-ipv6-disabled.nft when IPv6 is off
+
+Commit 28b95535 ("Replace iptables with nftables") changed start() in
+network/qubes-iptables to run with "ipv4" and "ipv6", but left the
+IPv6-disabled check comparing "$ipt" against "ip6tables". Qubes without
+IPv6 therefore loaded qubes-ipv6.nft instead of qubes-ipv6-disabled.nft.
+
+Match "$ipt" against "ipv6" so qubes with IPv6 off load
+qubes-ipv6-disabled.nft. In qubes-ipv6-disabled.nft, accept
+established,related input so replies to IPv6 connections opened by the
+qube itself (for example inside a VPN tunnel) still work while
+unsolicited IPv6, Router Advertisements, and Neighbor Discovery stay
+dropped, and keep empty custom-input and custom-forward chains in table
+ip6 qubes so user firewall scripts adding rules to those chains do not
+fail. When qubes-ipv6.nft is loaded later, delete table ip6 qbs-filter.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ network/qubes-iptables            |   2 +-
+ network/qubes-ipv6-disabled.nft   |  10 +++
+ network/qubes-ipv6.nft            |   3 +
+ qubesagent/test_qubes_iptables.py | 114 ++++++++++++++++++++++++++++++
+ rpm_spec/core-agent.spec.in       |   1 +
+ 5 files changed, 129 insertions(+), 1 deletion(-)
+ create mode 100644 qubesagent/test_qubes_iptables.py
+
+diff --git a/network/qubes-iptables b/network/qubes-iptables
+index 402d2f4f..762b0e43 100755
+--- a/network/qubes-iptables
++++ b/network/qubes-iptables
+@@ -35,7 +35,7 @@ start () {
+         ipv6_enabled=true
+     fi
+     # if IPv6 is disabled, load alternative rules file
+-    if [ "$ipt" = "ip6tables" ] && [ -z "$ipv6_enabled" ]; then
++    if [ "$ipt" = "ipv6" ] && [ -z "$ipv6_enabled" ]; then
+         IPTABLES_DATA=$IPTABLES_DATA_DIR/qubes-${ipt}-disabled.nft
+     fi
+     # Do not start if there is no config file.
+diff --git a/network/qubes-ipv6-disabled.nft b/network/qubes-ipv6-disabled.nft
+index 83d5d379..87bc9466 100644
+--- a/network/qubes-ipv6-disabled.nft
++++ b/network/qubes-ipv6-disabled.nft
+@@ -3,6 +3,9 @@ table ip6 qbs-filter {
+    chain input {
+       type filter hook input priority filter; policy drop;
+       iif lo accept
++      # Accept replies to connections this qube opened itself (e.g. IPv6
++      # inside a VPN tunnel); unsolicited packets and RA/ND stay dropped
++      ct state established,related accept
+       counter
+    }
+ 
+@@ -11,3 +14,10 @@ table ip6 qbs-filter {
+       counter
+    }
+ }
++
++# Keep the chains reserved for end-users (see qubes-ipv6.nft), so that
++# scripts adding rules to them still work when IPv6 is disabled.
++table ip6 qubes {
++   chain custom-input {}
++   chain custom-forward {}
++}
+diff --git a/network/qubes-ipv6.nft b/network/qubes-ipv6.nft
+index f2b289c0..1d0f1470 100644
+--- a/network/qubes-ipv6.nft
++++ b/network/qubes-ipv6.nft
+@@ -1,4 +1,7 @@
+ #!/usr/sbin/nft -f
++# Remove the rules loaded while IPv6 was disabled (qubes-ipv6-disabled.nft)
++table ip6 qbs-filter {}
++delete table ip6 qbs-filter
+ table ip6 qubes {
+    chain postrouting {
+       type nat hook postrouting priority srcnat; policy accept;
+diff --git a/qubesagent/test_qubes_iptables.py b/qubesagent/test_qubes_iptables.py
+new file mode 100644
+index 00000000..96b38d9b
+--- /dev/null
++++ b/qubesagent/test_qubes_iptables.py
+@@ -0,0 +1,114 @@
++"""Tests that qubes-iptables loads the IPv6 rules matching the IPv6 setting."""
++
++import os
++import subprocess
++import tempfile
++import unittest
++
++NETWORK_DIR = os.path.join(
++    os.path.dirname(os.path.abspath(__file__)), "..", "network"
++)
++
++
++def _write_stub(bindir, name, body):
++    path = os.path.join(bindir, name)
++    with open(path, "w", encoding="ascii") as stub:
++        stub.write("#!/bin/sh\n" + body)
++    os.chmod(path, 0o755)
++
++
++def _setup_sandbox(tmp, ip6_status, gw6_status):
++    bindir = os.path.join(tmp, "bin")
++    etcdir = os.path.join(tmp, "etc")
++    os.mkdir(bindir)
++    os.mkdir(etcdir)
++    for name in (
++        "qubes-ipv4.nft",
++        "qubes-ipv6.nft",
++        "qubes-ipv6-disabled.nft",
++    ):
++        with open(os.path.join(etcdir, name), "w", encoding="ascii") as rules:
++            rules.write("# dummy\n")
++    log = os.path.join(tmp, "nft.log")
++    _write_stub(bindir, "nft", f'echo "$2" >> "{log}"\n')
++    _write_stub(
++        bindir,
++        "qubesdb-read",
++        (
++            'case "$1" in\n'
++            f"    /qubes-ip6) exit {ip6_status} ;;\n"
++            f"    /qubes-netvm-gateway6) exit {gw6_status} ;;\n"
++            "    *) exit 2 ;;\n"
++            "esac\n"
++        ),
++    )
++    with open(
++        os.path.join(NETWORK_DIR, "qubes-iptables"), encoding="utf-8"
++    ) as script:
++        source = script.read()
++    test_script = os.path.join(tmp, "qubes-iptables")
++    with open(test_script, "w", encoding="utf-8") as script:
++        script.write(
++            source.replace(
++                "IPTABLES_DATA_DIR=/etc/qubes",
++                "IPTABLES_DATA_DIR=" + etcdir,
++            ).replace("/sbin/$IPTABLES", os.path.join(bindir, "nft"))
++        )
++    return bindir, test_script, log
++
++
++class TestQubesIptables(unittest.TestCase):
++    """Verify qubes-iptables rule selection when IPv6 is off or on."""
++
++    def run_qubes_iptables(self, ip6_status, gw6_status=None):
++        """Run network/qubes-iptables start with stubbed nft and qubesdb-read."""
++        if gw6_status is None:
++            gw6_status = ip6_status
++        with tempfile.TemporaryDirectory() as tmp:
++            bindir, test_script, log = _setup_sandbox(
++                tmp, ip6_status, gw6_status
++            )
++            env = dict(
++                os.environ, PATH=bindir + ":" + os.environ.get("PATH", "")
++            )
++            result = subprocess.run(
++                ["bash", test_script, "start"],
++                env=env,
++                capture_output=True,
++                text=True,
++                timeout=60,
++                check=False,
++            )
++            self.assertEqual(
++                result.returncode, 0, result.stdout + result.stderr
++            )
++            with open(log, encoding="utf-8") as loaded:
++                return [
++                    os.path.basename(path)
++                    for path in loaded.read().splitlines()
++                ]
++
++    def test_000_ipv6_disabled_loads_disabled_rules(self):
++        """Load qubes-ipv6-disabled.nft when no IPv6 QubesDB keys exist."""
++        self.assertEqual(
++            self.run_qubes_iptables(ip6_status=2, gw6_status=2),
++            ["qubes-ipv4.nft", "qubes-ipv6-disabled.nft"],
++        )
++
++    def test_010_ipv6_enabled_loads_ipv6_rules(self):
++        """Load qubes-ipv6.nft when /qubes-ip6 exists."""
++        self.assertEqual(
++            self.run_qubes_iptables(ip6_status=0, gw6_status=2),
++            ["qubes-ipv4.nft", "qubes-ipv6.nft"],
++        )
++
++    def test_020_gateway6_only_loads_ipv6_rules(self):
++        """Load qubes-ipv6.nft when only /qubes-netvm-gateway6 exists."""
++        self.assertEqual(
++            self.run_qubes_iptables(ip6_status=2, gw6_status=0),
++            ["qubes-ipv4.nft", "qubes-ipv6.nft"],
++        )
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index faa5cb55..652157e6 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1102,6 +1102,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qubesagent/firewall.py*
+ %{python3_sitelib}/qubesagent/test_firewall.py*
+ %{python3_sitelib}/qubesagent/vmexec.py*
++%{python3_sitelib}/qubesagent/test_qubes_iptables.py*
+ %{python3_sitelib}/qubesagent/test_vmexec.py*
+ %{python3_sitelib}/qubesagent/xdg.py*
+ %{python3_sitelib}/qubesagent/test_xdg.py*
+-- 
+2.43.0
+

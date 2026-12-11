@@ -1,0 +1,382 @@
+diff --git a/qubes-vm-core/APKBUILD b/qubes-vm-core/APKBUILD
+index 9ecf800..a0c8d0b 100644
+--- a/qubes-vm-core/APKBUILD
++++ b/qubes-vm-core/APKBUILD
+@@ -78,6 +78,7 @@ source="
+ 	apk-proxy.sh
+ 	qvm-sync-clock.sh
+ 	setupip-do-not-use-systemctl.patch
++	dnat-to-ns-use-openrc.patch
+ 	silence-stringop-overread-error.patch
+ 	"
+ builddir="$srcdir"/qubes-core-agent-linux-${_gittag/v}
+@@ -88,6 +89,7 @@ build() {
+ 	sed 's:/sbin/ethtool:ethtool:g' -i network/*
+ 	sed 's:/sbin/ip:ip:g' -i network/*
+ 	sed 's:/bin/grep:grep:g' -i network/*
++	sed 's:/sbin/nft:/usr/sbin/nft:g' -i network/*
+ 
+ 	for dir in qubes-rpc misc; do
+ 		make -C "$dir"
+@@ -171,13 +173,14 @@ sha512sums="
+ 95c080a593ca1cd457ffafc0cdd6ee28999c72f67191a3955b6081a4a7d287cae4cd0c626139562e5e1eb55516c25402a174e3599daf7d4cb259d6b4bbdff155  qubes-core-early.openrc
+ 61529413a16b7fa0df691c24adc41b90477c01ea70d572921ecec89df23932e5a2e60c4e73b9a84181dc30424e2e6af4ad1c7dcf6c42689c3cc346a9923d6e07  qubes-core-netvm.openrc
+ da8e293520f5fce29ce76d7586e8ce1a4164798a1214079fb554c690264da1d774fdad3f45825aac52c2c3a0b0cfd39df73eb33394dedd7c043fe0f2344b90ca  qubes-core.openrc
+-164159a80d00c160e74a0ebf4695c047ca7720821e4a9c395405cd96f680b6765e9c4cf426aea94fcb26e08274ec2b42adf45ecc12d26cf683ab3bd0c01afed9  qubes-firewall.openrc
+-437a3dc443c5b0311c5dc8f792739eef89e38b2e854b9a5bb248211dd0eb0f26c1d79588ca2b4b63236b8bed0d735be6b2265d8328885730a8aa5f854301d61f  qubes-iptables.openrc
++625cbf9ee9cd8c80a2af709c3b6f16ecd0e228e0190818bc2c1e83d2c1f59944ffb8eabee49830d544186c5d27e448cd238cb86086f6ab3d92d7037be424a8d2  qubes-firewall.openrc
++1229ffa987e2b9dc85a7d241afd3ef278faa39d9b04c8456c130591fa75a159969cb06b2374e32c4ac3ee9bfceb497d114c080433f7bb2f2dc16555fe7948351  qubes-iptables.openrc
+ e9096560e4ee4cad836b686e18eb6dbac729227683eda2f0c8b3541c909f64de3489dbb66e3752014deab69cbfae7885bc15b9bb7e3942c02e40328337b9ef30  qubes-sysinit.openrc
+-99ec0afc167866727072606aa183f0c7a539e68e0d8b9a57f6b9c129d3722c9135e1487eef438807d7138af0e669fb14608cbc1f1d5620ee9e995f294a8929f8  qubes-updates-proxy-forwarder.openrc
+-29d316b9f48cad15f6e22aaa67b228a5e4893ded86463dbe25b3cc68301b961473e79c01f003b1665e217ad4af2e618625442250d5607c1c16462e3f5eed069c  qubes-updates-proxy.openrc
++38b7a5392508bd115c5afc389409bbfd6983a789a4fc7d15d8611ef4c14720bba154deeaf33594d690f44d2cba41ace4bd37568872439c17c85664c484a0c718  qubes-updates-proxy-forwarder.openrc
++7cda9de6d031a94a64c036e861e6cf03a58d17bcb09a07ce5964c16eadfb6dd1d0d616c6a23a4f5f37dd7cad04c89d69ff33b0926ff5d2315b539c3b6177da1a  qubes-updates-proxy.openrc
+ 517d59e4699c24f23ccd59f5d4be3a519a426eee99d742c637fe1a9e69caa073621f4e9362c30182ba5a1a3eb0a769070c96e2c6b24cd8366a1f8f450a0b1c01  apk-proxy.sh
+ cca9f49422fa25cd5f3942dce8edd3ecff080bf5c407a7a790b438bedea054f39a4a3d8c179b44c4c08fc490b597e14d00dad9b0240861e83957e0af7aa6475d  qvm-sync-clock.sh
++4f93ee6e0620276fd810218b000f233f79978704fa12d63eb73541f1c5dcc746d57404cc01c11cf28a07954df7245b780685a6409f2eccf12bc1db26eaef6425  dnat-to-ns-use-openrc.patch
+ eb59321c800e65ce873085a1105b1b697d2a8ecaefcdaa8280a81d0082c0022653ecd746c7ec37e2c544265892afb77531effa17b0fa6c45a6a86925b513bdea  setupip-do-not-use-systemctl.patch
+ 6b96edf070706da596e7abcb9fe6419fbf17eecb46cbd65aeceea83d078458efaedfadec33021253c2bd1b356a85fa721316fa18d5a535491004046ba2c812d3  silence-stringop-overread-error.patch
+ "
+diff --git a/qubes-vm-core/qubes-firewall.openrc b/qubes-vm-core/qubes-firewall.openrc
+index 93828a1..8ee876b 100755
+--- a/qubes-vm-core/qubes-firewall.openrc
++++ b/qubes-vm-core/qubes-firewall.openrc
+@@ -1,5 +1,5 @@
+ #!/sbin/openrc-run
+-  
++
+ name=$RC_SVCNAME
+ cfgfile="/etc/qubes/$RC_SVCNAME.conf"
+ command="/usr/bin/qubes-firewall"
+@@ -11,12 +11,25 @@ command_background="yes"
+ output_log="/var/log/qubes/$RC_SVCNAME.log"
+ error_log="/var/log/qubes/$RC_SVCNAME.err"
+ 
++. /usr/lib/qubes/init/functions
++
+ depend() {
+-        need qubes-db
++    need qubes-db
++    need qubes-sysinit
++    need qubes-iptables
++    before qubes-core-netvm
+ }
+ 
+ start_pre() {
+-        /usr/sbin/ethtool -K "$(get_qubes_managed_iface)" sg off
+-        checkpath --directory --owner $command_user:qubes --mode 0775 \
+-                /run/$RC_SVCNAME /var/log/qubes
++    checkpath --directory --owner $command_user:qubes --mode 0775 \
++        /run/qubes /run/$RC_SVCNAME /var/log/qubes
++    if ! qsvc qubes-firewall; then
++        einfo "qubes-firewall service not enabled for this qube"
++        return 1
++    fi
++    local iface
++    iface="$(get_qubes_managed_iface 2>/dev/null || true)"
++    if [ -n "$iface" ]; then
++        ethtool -K "$iface" sg off 2>/dev/null || true
++    fi
+ }
+diff --git a/qubes-vm-core/qubes-iptables.openrc b/qubes-vm-core/qubes-iptables.openrc
+index 6daa9ac..9c2d73b 100755
+--- a/qubes-vm-core/qubes-iptables.openrc
++++ b/qubes-vm-core/qubes-iptables.openrc
+@@ -1,75 +1,31 @@
+-#!/bin/bash
+-#
+-# qubes-iptables	Start Qubes base iptables firewall
+-#
+-# chkconfig: 2345 08 92
+-# description:	Loads iptables firewall
+-#
+-# config: /etc/qubes/iptables.rules
+-# config: /etc/qubes/ip6tables.rules
+-#
+-### BEGIN INIT INFO
+-# Provides: iptables
+-# Required-Start:
+-# Required-Stop:
+-# Default-Start: 2 3 4 5
+-# Default-Stop: 0 1 6
+-# Short-Description: Loads Qubes base iptables firewall
+-# Description: Loads Qubes base iptables firewall
+-### END INIT INFO
++#!/sbin/openrc-run
+ 
+-IPTABLES=iptables
+-IPTABLES_DATA_DIR=/etc/qubes
++name=$RC_SVCNAME
++error_log="/var/log/qubes/$RC_SVCNAME.log"
+ 
+-if [ ! -x /sbin/$IPTABLES ]; then
+-    echo $"${IPTABLES}: /sbin/$IPTABLES does not exist."
+-    exit 5
+-fi
++depend() {
++    need qubes-db
++    before net qubes-firewall qubes-core-netvm qubes-updates-proxy
++}
+ 
+-start() {
+-    ipt=$1
+-    IPTABLES_DATA=$IPTABLES_DATA_DIR/${ipt}.rules
+-    ipv6_enabled=
+-    if qubesdb-read /qubes-ip6 >/dev/null 2>&1 || \
+-        qubesdb-read /qubes-netvm-gateway6 >/dev/null 2>&1; then
+-        ipv6_enabled=true
+-    fi
+-    # if IPv6 is enabled, load alternative rules file
+-    if [ "$ipt" = "ip6tables" ] && [ -n "$ipv6_enabled" ]; then
+-        IPTABLES_DATA=$IPTABLES_DATA_DIR/${ipt}-enabled.rules
+-    fi
+-    CMD=$ipt
+-    # Do not start if there is no config file.
+-    [ ! -f "$IPTABLES_DATA" ] && return 6
++start_pre() {
++    checkpath --directory --owner root:qubes --mode 0775 /var/log/qubes
++}
+ 
+-    CMD_ARGS=
+-    if "$CMD-restore" --help 2>&1 | grep -q wait=; then
+-        # 'wait' must be last on command line if secs not specified
+-        CMD_ARGS=--wait
++start() {
++    ebegin "Applying Qubes base nftables firewall rules"
++    if [ -f /etc/qubes/qubes-antispoof.nft ]; then
++        nft -f /etc/qubes/qubes-antispoof.nft >>"$error_log" 2>&1 || {
++            eend 1
++            return 1
++        }
+     fi
+-
+-    echo -n $"${CMD}: Applying firewall rules: "
+-
+-    "$CMD-restore" "$IPTABLES_DATA" $CMD_ARGS
+-    ret="$?"
+-    if [ "$ret" -eq 0 ]; then
+-        echo OK
++    if [ -x /usr/lib/qubes/init/qubes-iptables ]; then
++        /usr/lib/qubes/init/qubes-iptables start >>"$error_log" 2>&1
++        eend $?
+     else
+-        echo FAIL; return 1
++        nft -f /etc/qubes/qubes-ipv4.nft >>"$error_log" 2>&1 &&
++        nft -f /etc/qubes/qubes-ipv6-disabled.nft >>"$error_log" 2>&1
++        eend $?
+     fi
+-
+-    return $ret
+ }
+-
+-case "$1" in
+-    start)
+-	start iptables && start ip6tables
+-	RETVAL=$?
+-	;;
+-    *)
+-	echo $"Usage: ${IPTABLES} start"
+-	RETVAL=2
+-	;;
+-esac
+-
+-exit $RETVAL
+diff --git a/qubes-vm-core/qubes-updates-proxy-forwarder.openrc b/qubes-vm-core/qubes-updates-proxy-forwarder.openrc
+index fe84480..529287d 100755
+--- a/qubes-vm-core/qubes-updates-proxy-forwarder.openrc
++++ b/qubes-vm-core/qubes-updates-proxy-forwarder.openrc
+@@ -1,10 +1,5 @@
+ #!/sbin/openrc-run
+-# Updates proxy forwarder     Startup script for the updates proxy forwarder
+-# description: forwards connection to updates proxy over Qubes RPC
+-# The clients should use the below shell variable exports:
+-#   http_proxy="http://127.0.0.1:8082/"
+-#   https_proxy="http://127.0.0.1:8082/"
+-# For apk, see the /etc/profile.d/apk-proxy.sh alias
++# Updates proxy forwarder - forwards connection to updates proxy over Qubes RPC
+ 
+ name=$RC_SVCNAME
+ cfgfile="/etc/qubes/$RC_SVCNAME.conf"
+@@ -16,19 +11,24 @@ command_background="yes"
+ output_log="/var/log/qubes/$RC_SVCNAME.log"
+ error_log="/var/log/qubes/$RC_SVCNAME.err"
+ 
++. /usr/lib/qubes/init/functions
++
+ depend() {
++    need qubes-db
++    need qubes-sysinit
+     need qubes-qrexec-agent
+-    need net
++    before qubes-updates-proxy
+ }
+ 
+ start_pre() {
+     checkpath --directory --owner $command_user:qubes --mode 0775 \
+-              /run/qubes \
+-	      /var/log/qubes \
+-	      /var/run/qubes
+-    # TODO should fail if qubes-update-proxy is running
+-    # if qsvc qubes-updates-proxy ; then
+-    #     # updates proxy running here too, avoid looping traffic back to itself
+-    #     exit 0
+-    # fi
++        /run/qubes /var/log/qubes /var/run/qubes
++    if qsvc qubes-updates-proxy; then
++        einfo "qubes-updates-proxy runs locally; refusing to hijack 127.0.0.1:8082"
++        return 1
++    fi
++    if ! qsvc updates-proxy-setup; then
++        einfo "updates-proxy-setup is not enabled on this qube"
++        return 1
++    fi
+ }
+diff --git a/qubes-vm-core/qubes-updates-proxy.openrc b/qubes-vm-core/qubes-updates-proxy.openrc
+index 884aeb3..92b0053 100755
+--- a/qubes-vm-core/qubes-updates-proxy.openrc
++++ b/qubes-vm-core/qubes-updates-proxy.openrc
+@@ -1,124 +1,27 @@
+-#!/bin/bash
+-#
+-# tinyproxy     Startup script for the tinyproxy server as Qubes updates proxy
+-#
+-# chkconfig: 345 85 15
+-# description: small, efficient HTTP/SSL proxy daemon
+-#
+-# processname: tinyproxy
+-# config:      /etc/tinyproxy/tinyproxy-updates.conf
+-# config:      /etc/sysconfig/tinyproxy-updates
+-# pidfile:     /var/run/tinyproxy/tinyproxy-updates.pid
+-#
+-# Note: pidfile is created by tinyproxy in its config
+-# see PidFile in the configuration file.
++#!/sbin/openrc-run
+ 
+-# Source function library.
+-# shellcheck disable=SC1091
+-. /etc/init.d/functions.sh
++name=$RC_SVCNAME
++command="/usr/bin/tinyproxy"
++command_args="-d -c /etc/tinyproxy/tinyproxy-updates.conf"
++command_user="root"
++pidfile="/run/qubes/$RC_SVCNAME.pid"
++command_background="yes"
++output_log="/var/log/qubes/$RC_SVCNAME.log"
++error_log="/var/log/qubes/$RC_SVCNAME.err"
+ 
+-# Source Qubes library.
+-# shellcheck source=init/functions
+ . /usr/lib/qubes/init/functions
+ 
+-# Check that networking is up.
+-[ "$NETWORKING" = "no" ] && exit 0
+-
+-exec="$(command -v tinyproxy)"
+-prog=$(basename "$exec")
+-config="/etc/tinyproxy/tinyproxy-updates.conf"
+-pidfile="/var/run/tinyproxy-updates/tinyproxy.pid"
+-
+-# shellcheck disable=SC1091
+-[ -e /etc/sysconfig/tinyproxy-updates ] && . /etc/sysconfig/tinyproxy-updates
+-
+-lockfile=/var/lock/subsys/tinyproxy-updates
+-
+-start() {
+-    have_qubesdb || return
+-
+-    if qsvc qubes-updates-proxy ; then
+-        # Yum proxy disabled
+-        exit 0
+-    fi
+-
+-    [ -x "$exec" ] || exit 5
+-    [ -f $config ] || exit 6
+-    # setup network redirection
+-    /sbin/iptables -I INPUT -i vif+ -p tcp --dport 8082 -j ACCEPT
+-    /sbin/iptables -t nat -A PR-QBS-SERVICES -i vif+ -d 10.137.255.254 -p tcp --dport 8082 -j REDIRECT
+-
+-    echo -n $"Starting $prog (as Qubes updates proxy): "
+-    daemon "$exec" -c $config
+-    retval=$?
+-    echo
+-    [ $retval -eq 0 ] && touch $lockfile
+-    return $retval
++depend() {
++    need qubes-db
++    need qubes-sysinit
++    need qubes-iptables
+ }
+ 
+-stop() {
+-    echo -n $"Stopping $prog: "
+-    killproc -p $pidfile "$prog"
+-    retval=$?
+-    echo
+-    /sbin/iptables -t nat -D PR-QBS-SERVICES -i vif+ -d 10.137.255.254 -p tcp --dport 8082 -j REDIRECT
+-    /sbin/iptables -D INPUT -i vif+ -p tcp --dport 8082 -j ACCEPT
+-    [ $retval -eq 0 ] && rm -f "$lockfile"
+-    return $retval
+-}
+-
+-restart() {
+-    stop
+-    start
+-}
+-
+-reload() {
+-    echo -n $"Reloading $prog: "
+-    killproc -p $pidfile "$prog" -HUP
+-    echo
+-}
+-
+-force_reload() {
+-    restart
+-}
+-
+-rh_status() {
+-    status "$prog"
+-}
+-
+-rh_status_q() {
+-    rh_status >/dev/null 2>&1
++start_pre() {
++    checkpath --directory --owner $command_user:qubes --mode 0775 \
++        /run/qubes /var/log/qubes
++    if ! qsvc qubes-updates-proxy; then
++        einfo "qubes-updates-proxy is not enabled on this qube"
++        return 1
++    fi
+ }
+-
+-case "$1" in
+-    start)
+-        rh_status_q && exit 0
+-        $1
+-        ;;
+-    stop)
+-        rh_status_q || exit 0
+-        $1
+-        ;;
+-    restart)
+-        $1
+-        ;;
+-    reload)
+-        rh_status_q || exit 7
+-        $1
+-        ;;
+-    force-reload)
+-        force_reload
+-        ;;
+-    status)
+-        rh_status
+-        ;;
+-    condrestart|try-restart)
+-        rh_status_q || exit 0
+-        restart
+-        ;;
+-    *)
+-        echo $"Usage: $0 {start|stop|status|restart|condrestart|try-restart|reload|force-reload}"
+-        exit 2
+-esac
+-exit $?
+-

@@ -1,0 +1,307 @@
+From 9df387aa26ea0399012939643983b2875e158c92 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 10:09:28 +0000
+Subject: [RFC PATCH v2 1/6] tools/xenstored: fix connection reset, target
+ release, and delayed request UAFs
+
+domain_conn_reset() frees conn->in without setting conn->in = NULL, leaving a
+dangling pointer that handle_input() writes through when subsequent bytes arrive
+on the ring after XS_INTRODUCE.
+
+do_release() calls talloc_free(domain->conn) directly instead of unlinking conn
+from talloc_autofree_context(). When another connection holds a talloc_reference
+via XS_SET_TARGET, talloc_free() strips that secondary reference without freeing
+the target connection or struct domain, leaving conn->target dangling once the
+domain later exits. Conversely, do_check_domain() unlinks conn without detaching
+and freeing struct domain, and ignore_connection() leaves queued delayed
+requests on conn->delayed so a delayed XS_TRANSACTION_START still runs on an
+ignored connection after live-update abort.
+
+Introduce disconnect_domain() for both do_release() and do_check_domain() to
+detach domain and connection pointers, purge delayed requests, watches,
+transactions, ref_list entries, and live-update state, free struct domain while
+valid, and unlink conn from talloc_autofree_context(). Add conn_free_target()
+and cycle checks in do_set_target(), and guard zero-length NULL memcpy() calls
+in write_node_raw() and add_child().
+---
+Note: anonymous RFC without a Signed-off-by: line, so it cannot be
+applied as is. A maintainer is welcome to take it over under their own
+sign-off.
+ tools/xenstored/core.c   | 47 +++++++++++++++++++++++++++------
+ tools/xenstored/core.h   |  2 ++
+ tools/xenstored/domain.c | 56 +++++++++++++++++++++++++++++++---------
+ tools/xenstored/lu.c     |  6 +++++
+ tools/xenstored/lu.h     |  6 +++++
+ 5 files changed, 97 insertions(+), 20 deletions(-)
+
+diff --git a/tools/xenstored/core.c b/tools/xenstored/core.c
+index 769e2c1..49a94b5 100644
+--- a/tools/xenstored/core.c
++++ b/tools/xenstored/core.c
+@@ -402,13 +402,38 @@ int delay_request(struct connection *conn, struct buffered_data *in,
+ 	return 0;
+ }
+ 
++void conn_free_delayed(struct connection *conn)
++{
++	struct delayed_request *req;
++
++	while ((req = list_top(&conn->delayed, struct delayed_request, list))) {
++		if (talloc_parent(req) == req->in)
++			talloc_free(req->in);
++		else
++			talloc_free(req);
++	}
++}
++
++void conn_free_target(struct connection *conn)
++{
++	struct connection *target = conn->target;
++
++	if (!target)
++		return;
++
++	conn->target = NULL;
++	if (talloc_unlink(conn, target) == -1 &&
++	    talloc_parent(target) == conn)
++		talloc_steal(talloc_autofree_context(), target);
++}
++
+ static int destroy_conn(void *_conn)
+ {
+ 	struct connection *conn = _conn;
+ 	struct buffered_data *req;
+ 
+ 	/* Flush outgoing if possible, but don't block. */
+-	if (!conn->domain) {
++	if (!conn->domain && conn->fd >= 0) {
+ 		struct pollfd pfd;
+ 		pfd.fd = conn->fd;
+ 		pfd.events = POLLOUT;
+@@ -420,13 +445,15 @@ static int destroy_conn(void *_conn)
+ 		close(conn->fd);
+ 	}
+ 
++	lu_abort_for_conn(conn);
++	conn_free_delayed(conn);
++	conn_delete_all_transactions(conn);
+ 	conn_free_buffered_data(conn);
+ 	conn_delete_all_watches(conn);
+ 	list_for_each_entry(req, &conn->ref_list, list)
+ 		req->on_ref_list = false;
+ 
+-        if (conn->target)
+-                talloc_unlink(conn, conn->target);
++	conn_free_target(conn);
+ 	list_del(&conn->list);
+ 	trace_destroy(conn, "connection");
+ 	return 0;
+@@ -518,7 +545,7 @@ static void initialize_fds(int *ptimeout)
+ 			    (conn_can_write(conn) &&
+ 			     !list_empty(&conn->out_list)))
+ 				*ptimeout = 0;
+-		} else {
++		} else if (conn->fd >= 0) {
+ 			short events = POLLIN|POLLPRI;
+ 			if (!list_empty(&conn->out_list))
+ 				events |= POLLOUT;
+@@ -847,9 +874,12 @@ int write_node_raw(struct connection *conn, const char *db_name,
+ 	p = hdr + 1;
+ 	memcpy(p, node->perms, node->hdr.num_perms * sizeof(*node->perms));
+ 	p += node->hdr.num_perms * sizeof(*node->perms);
+-	memcpy(p, node->data, node->hdr.datalen);
+-	p += node->hdr.datalen;
+-	memcpy(p, node->children, node->hdr.childlen);
++	if (node->hdr.datalen) {
++		memcpy(p, node->data, node->hdr.datalen);
++		p += node->hdr.datalen;
++	}
++	if (node->hdr.childlen)
++		memcpy(p, node->children, node->hdr.childlen);
+ 
+ 	if (db_write(conn, db_name, data, size, &node->acc, mode,
+ 		     no_quota_check))
+@@ -1418,7 +1448,8 @@ static int add_child(const void *ctx, struct node *parent, const char *name)
+ 	children = talloc_array(ctx, char, parent->hdr.childlen + baselen);
+ 	if (!children)
+ 		return ENOMEM;
+-	memcpy(children, parent->children, parent->hdr.childlen);
++	if (parent->hdr.childlen)
++		memcpy(children, parent->children, parent->hdr.childlen);
+ 	memcpy(children + parent->hdr.childlen, base, baselen);
+ 	parent->children = children;
+ 	parent->hdr.childlen += baselen;
+diff --git a/tools/xenstored/core.h b/tools/xenstored/core.h
+index e0b48e4..217fdc3 100644
+--- a/tools/xenstored/core.h
++++ b/tools/xenstored/core.h
+@@ -432,6 +432,8 @@ void db_delete(struct connection *conn, const char *name,
+ 	       struct node_account_data *acc);
+ 
+ void conn_free_buffered_data(struct connection *conn);
++void conn_free_delayed(struct connection *conn);
++void conn_free_target(struct connection *conn);
+ 
+ const char *dump_state_global(FILE *fp);
+ const char *dump_state_buffered_data(FILE *fp, const struct connection *c,
+diff --git a/tools/xenstored/domain.c b/tools/xenstored/domain.c
+index 4298689..0423b1d 100644
+--- a/tools/xenstored/domain.c
++++ b/tools/xenstored/domain.c
+@@ -689,10 +689,29 @@ static int destroy_domain(void *_domain)
+ 	return 0;
+ }
+ 
++static void disconnect_domain(struct domain *domain)
++{
++	struct connection *conn = domain->conn;
++	struct buffered_data *req, *tmp;
++
++	domain->conn = NULL;
++	conn->domain = NULL;
++	ignore_connection(conn, 0);
++	conn_free_target(conn);
++
++	list_for_each_entry_safe(req, tmp, &conn->ref_list, list) {
++		domain_outstanding_dec(NULL, req->pend.ref.domid);
++		list_del(&req->list);
++		req->on_ref_list = false;
++	}
++
++	talloc_free(domain);
++	talloc_unlink(talloc_autofree_context(), conn);
++}
++
+ static int do_check_domain(struct domain *domain, bool *notify,
+ 			   unsigned int state, uint64_t unique_id)
+ {
+-	struct connection *conn;
+ 
+ 	if (unique_id) {
+ 		if (!domain->unique_id)
+@@ -718,10 +737,7 @@ static int do_check_domain(struct domain *domain, bool *notify,
+ 			return 0;
+ 	}
+ 	if (domain->conn) {
+-		/* domain is a talloc child of domain->conn. */
+-		conn = domain->conn;
+-		domain->conn = NULL;
+-		talloc_unlink(talloc_autofree_context(), conn);
++		disconnect_domain(domain);
+ 		*notify = false; /* destroy_domain() fires the watch */
+ 
+ 		/* Above unlink might result in 2 domains being freed! */
+@@ -1066,11 +1082,14 @@ static void domain_conn_reset(struct domain *domain)
+ {
+ 	struct connection *conn = domain->conn;
+ 
++	lu_abort_for_conn(conn);
++	conn_free_delayed(conn);
+ 	conn_delete_all_watches(conn);
+ 	conn_delete_all_transactions(conn);
+ 	conn_free_buffered_data(conn);
+ 
+ 	talloc_free(conn->in);
++	conn->in = NULL;
+ 
+ 	domain->interface->req_cons = domain->interface->req_prod = 0;
+ 	domain->interface->rsp_cons = domain->interface->rsp_prod = 0;
+@@ -1093,6 +1112,8 @@ void ignore_connection(struct connection *conn, unsigned int err)
+ 		conn->domain->interface->error = err;
+ 
+ 	conn->is_ignored = true;
++	lu_abort_for_conn(conn);
++	conn_free_delayed(conn);
+ 	conn_delete_all_watches(conn);
+ 	conn_delete_all_transactions(conn);
+ 	conn_free_buffered_data(conn);
+@@ -1233,8 +1254,20 @@ int do_set_target(const void *ctx, struct connection *conn,
+ 	if (IS_ERR(tdomain))
+ 		return -PTR_ERR(tdomain);
+ 
+-        talloc_reference(domain->conn, tdomain->conn);
+-        domain->conn->target = tdomain->conn;
++	{
++		struct connection *c;
++
++		for (c = tdomain->conn; c; c = c->target) {
++			if (c == domain->conn)
++				return EINVAL;
++		}
++	}
++	if (domain->conn->target != tdomain->conn) {
++		conn_free_target(domain->conn);
++		if (!talloc_reference(domain->conn, tdomain->conn))
++			return ENOMEM;
++		domain->conn->target = tdomain->conn;
++	}
+ 
+ 	send_ack(conn, XS_SET_TARGET);
+ 
+@@ -1269,10 +1302,7 @@ int do_release(const void *ctx, struct connection *conn,
+ 	if (IS_ERR(domain))
+ 		return -PTR_ERR(domain);
+ 
+-	/* Avoid triggering watch events when the domain's nodes are deleted. */
+-	conn_delete_all_watches(domain->conn);
+-
+-	talloc_free(domain->conn);
++	disconnect_domain(domain);
+ 
+ 	send_ack(conn, XS_RELEASE);
+ 
+@@ -2150,9 +2180,11 @@ const char *dump_state_connections(FILE *fp)
+ 			sc.spec.ring.tdomid = c->target ? c->target->id
+ 						: DOMID_INVALID;
+ 			sc.spec.ring.evtchn = c->domain->port;
+-		} else {
++		} else if (c->fd >= 0) {
+ 			sc.conn_type = XS_STATE_CONN_TYPE_SOCKET;
+ 			sc.spec.socket_fd = c->fd;
++		} else {
++			continue;
+ 		}
+ 
+ 		ret = dump_state_buffered_data(NULL, c, &sc);
+diff --git a/tools/xenstored/lu.c b/tools/xenstored/lu.c
+index 7d9f086..e229443 100644
+--- a/tools/xenstored/lu.c
++++ b/tools/xenstored/lu.c
+@@ -82,6 +82,12 @@ bool lu_is_pending(void)
+ 	return lu_status != NULL;
+ }
+ 
++void lu_abort_for_conn(const struct connection *conn)
++{
++	if (lu_status && lu_status->conn == conn)
++		talloc_free(lu_status);
++}
++
+ static void lu_get_dump_state(void *ctx, struct lu_dump_state *state)
+ {
+ 	struct stat statbuf;
+diff --git a/tools/xenstored/lu.h b/tools/xenstored/lu.h
+index aff7ab9..b129ceb 100644
+--- a/tools/xenstored/lu.h
++++ b/tools/xenstored/lu.h
+@@ -34,6 +34,7 @@ extern struct live_update *lu_status;
+ #ifndef NO_LIVE_UPDATE
+ struct connection *lu_get_connection(void);
+ bool lu_is_pending(void);
++void lu_abort_for_conn(const struct connection *conn);
+ void lu_read_state(void);
+ 
+ /* Write the "OK" response for the live-update command */
+@@ -62,4 +63,9 @@ static inline bool lu_is_pending(void)
+ {
+ 	return false;
+ }
++
++static inline void lu_abort_for_conn(const struct connection *conn)
++{
++	(void)conn;
++}
+ #endif
+-- 
+2.43.0
+

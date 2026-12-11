@@ -1,0 +1,78 @@
+From 45ac7b4ec9e868481bcf064d22db66ae46e71b86 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 10:09:29 +0000
+Subject: [RFC PATCH v2 4/6] tools/xenstored: prune stale domain permissions
+ before bumping generation on commit
+
+When a domain dies, domain_tree_remove_sub() strips its permission entries from
+live nodes without incrementing hdr->generation and does not visit in-flight
+transaction copies. If a new domain reuses the dead domid before an open
+transaction commits a modified copy of such a node, finalize_transaction()
+overwrites own->generation = ++generation before writing the node to the store.
+Because the new node generation is now higher than the recycled domain's
+creation generation, chk_domain_generation() treats the stale ACL entry as
+belonging to the new domain.
+
+Mark stale non-owner permission entries with XS_PERM_IGNORE against the
+transaction node's pre-commit generation before updating own->generation.
+---
+Note: anonymous RFC without a Signed-off-by: line, so it cannot be
+applied as is. A maintainer is welcome to take it over under their own
+sign-off.
+ tools/xenstored/domain.c      | 14 ++++++++++++++
+ tools/xenstored/domain.h      |  1 +
+ tools/xenstored/transaction.c |  1 +
+ 3 files changed, 16 insertions(+)
+
+diff --git a/tools/xenstored/domain.c b/tools/xenstored/domain.c
+index 0423b1d..372523a 100644
+--- a/tools/xenstored/domain.c
++++ b/tools/xenstored/domain.c
+@@ -1833,6 +1833,20 @@ int domain_alloc_permrefs(const struct connection *conn,
+  * Remove permissions for no longer existing domains in order to avoid a new
+  * domain with the same domid inheriting the permissions.
+  */
++void domain_sanitize_node_hdr_perms(struct node_hdr *hdr)
++{
++	struct xs_permissions *perms = (struct xs_permissions *)(hdr + 1);
++	unsigned int i;
++
++	for (i = 1; i < hdr->num_perms; i++) {
++		if ((perms[i].perms & XS_PERM_IGNORE) ||
++		    perms[i].id == DOMID_ANY ||
++		    chk_domain_generation(perms[i].id, hdr->generation))
++			continue;
++		perms[i].perms |= XS_PERM_IGNORE;
++	}
++}
++
+ int domain_adjust_node_perms(struct node *node)
+ {
+ 	unsigned int i;
+diff --git a/tools/xenstored/domain.h b/tools/xenstored/domain.h
+index 7dad484..75c322c 100644
+--- a/tools/xenstored/domain.h
++++ b/tools/xenstored/domain.h
+@@ -115,6 +115,7 @@ const char *get_implicit_path(const struct connection *conn);
+  * referencing the data base contents.
+  */
+ int domain_adjust_node_perms(struct node *node);
++void domain_sanitize_node_hdr_perms(struct node_hdr *hdr);
+ 
+ int domain_alloc_permrefs(const struct connection *conn,
+ 			  struct node_perms *perms);
+diff --git a/tools/xenstored/transaction.c b/tools/xenstored/transaction.c
+index dfce91b..7d410a7 100644
+--- a/tools/xenstored/transaction.c
++++ b/tools/xenstored/transaction.c
+@@ -427,6 +427,7 @@ static int finalize_transaction(struct connection *conn,
+ 				db_delete(conn, i->trans_name, NULL);
+ 
+ 				own = (struct node_hdr *)hdr;
++				domain_sanitize_node_hdr_perms(own);
+ 				own->generation = ++generation;
+ 				mode = (i->generation == NO_GENERATION)
+ 				       ? NODE_CREATE : NODE_MODIFY;
+-- 
+2.43.0
+
