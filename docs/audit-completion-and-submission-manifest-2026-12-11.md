@@ -152,3 +152,105 @@ Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream
 - Cross-qube `HS_DESC` observation in `onion-grater` has no fix.
 - No item in this page was run in a live Qubes qube except the three bare-metal traces and the read-only dom0 checks.
 - Package freshness of the lab's `latest` and `security-testing` repositories was not re-queried for these runs; the traces print installed versions only.
+
+## Submitted upstream (11 December 2026)
+
+### QubesOS/qubes-issues tickets (all filed with the official Bug report template)
+
+| Ticket | Summary |
+|---|---|
+| [`QubesOS/qubes-issues#11371`](https://github.com/QubesOS/qubes-issues/issues/11371) | DispVM created from template with non-default guivm/audiovm keeps system-default protected tags |
+| [`QubesOS/qubes-issues#11372`](https://github.com/QubesOS/qubes-issues/issues/11372) | Preloaded disposables keep stale firewall rules and tags after template changes |
+| [`QubesOS/qubes-issues#11373`](https://github.com/QubesOS/qubes-issues/issues/11373) | qubes.GetDate has no lock or timeout and can exhaust dom0's 1024-page xen_gntalloc limit |
+| [`QubesOS/qubes-issues#11374`](https://github.com/QubesOS/qubes-issues/issues/11374) | admin.vm.feature.CheckWithTemplate silently ignores unknown +options suffixes |
+| [`QubesOS/qubes-issues#11375`](https://github.com/QubesOS/qubes-issues/issues/11375) | qubes-iptables compares against "ip6tables" instead of "ipv6", skipping qubes-ipv6-disabled.nft |
+| [`QubesOS/qubes-issues#11376`](https://github.com/QubesOS/qubes-issues/issues/11376) | qubes-setup-dnat-to-ns does not flush active port-53 conntrack flows on DNS change or drop |
+| [`QubesOS/qubes-issues#11377`](https://github.com/QubesOS/qubes-issues/issues/11377) | qrexec-daemon and qrexec-agent fail on control-vchan payloads over 4 KiB |
+| [`QubesOS/qubes-issues#11378`](https://github.com/QubesOS/qubes-issues/issues/11378) | policy.RegisterArgument skips token validation and creates files under default umask |
+| [`QubesOS/qubes-issues#11379`](https://github.com/QubesOS/qubes-issues/issues/11379) | usb-proxy: on_device_list_attached passes frontend VM instead of backend VM to Port, breaking detach |
+| [`QubesOS/qubes-issues#11380`](https://github.com/QubesOS/qubes-issues/issues/11380) | qubes-video-companion: webcam.py streams /dev/video0 on unsupported port IDs instead of exiting |
+| [`QubesOS/qubes-issues#11381`](https://github.com/QubesOS/qubes-issues/issues/11381) | qubes-video-companion: dom0 extension raises unhandled exceptions on malformed QubesDB parent or format entries |
+| [`QubesOS/qubes-issues#11382`](https://github.com/QubesOS/qubes-issues/issues/11382) | qubes-antievilmaid: ext4 label prefix check allows path traversal (aem/../../../...) during seal and unseal |
+| [`QubesOS/qubes-issues#11383`](https://github.com/QubesOS/qubes-issues/issues/11383) | qvm-backup-restore: unbounded pre-auth scrypt work, unchunked qubes.xml read, and swallowed inner tar errors |
+| [`QubesOS/qubes-issues#11384`](https://github.com/QubesOS/qubes-issues/issues/11384) | qui-devices: USB device names are rendered as Pango markup without escaping |
+| [`QubesOS/qubes-issues#11385`](https://github.com/QubesOS/qubes-issues/issues/11385) | qubes-builder-rpm: Fedora templates ship google-chrome.repo over HTTP with repo_gpgcheck=0 and retired signing key |
+| [`QubesOS/qubes-issues#11386`](https://github.com/QubesOS/qubes-issues/issues/11386) | qubes-builder-gentoo: raw awk on .DIGESTS after gpg --verify accepts unsigned appended hashes |
+| [`QubesOS/qubes-issues#11387`](https://github.com/QubesOS/qubes-issues/issues/11387) | qubes-gentoo: qubes.eclass verifies any tag on the target commit instead of the requested tag |
+| [`QubesOS/qubes-issues#11388`](https://github.com/QubesOS/qubes-issues/issues/11388) | qubes-gui-agent-wayland: wl_array_add before non-blocking read leaks uninitialized heap bytes on EAGAIN |
+| [`QubesOS/qubes-issues#11389`](https://github.com/QubesOS/qubes-issues/issues/11389) | sys-gui Salt formula breaks YAML pillar on locked dom0 user (!!) and falls back to password 123456 |
+| [`QubesOS/qubes-issues#11390`](https://github.com/QubesOS/qubes-issues/issues/11390) | qubes-builderv2: update-rpmbuildinfo hashes arbitrary paths outside the build directory |
+| [`QubesOS/qubes-issues#11361` comment](https://github.com/QubesOS/qubes-issues/issues/11361#issuecomment-7633877232) | Added `xencrsh.sys` v2 hardening diff link |
+
+### PGP-signed `QubesOS/*` pull requests (27)
+
+| Pull request | Title |
+|---|---|
+| [`QubesOS/qubes-core-admin-client#544`](https://github.com/QubesOS/qubes-core-admin-client/pull/544) | qvm-start-daemon: skip stubdom GUI on audio-only spawn |
+| [`QubesOS/qubes-gui-daemon#199`](https://github.com/QubesOS/qubes-gui-daemon/pull/199) | shmoverride: keep grant-ref mode active without privcmd |
+| [`QubesOS/qubes-gui-daemon#200`](https://github.com/QubesOS/qubes-gui-daemon/pull/200) | pulse: guard post-drain cork and coalesce command floods |
+| [`QubesOS/qubes-core-admin#1014`](https://github.com/QubesOS/qubes-core-admin/pull/1014) | ext: sync guivm/audiovm tags when cloning properties |
+| [`QubesOS/qubes-core-admin#1015`](https://github.com/QubesOS/qubes-core-admin/pull/1015) | dispvm: refresh preloads on template firewall or tag change |
+| [`QubesOS/qubes-core-admin#1016`](https://github.com/QubesOS/qubes-core-admin/pull/1016) | rpc/GetDate, qvm-sync-clock: add lock and timeout |
+| [`QubesOS/qubes-core-admin-linux#253`](https://github.com/QubesOS/qubes-core-admin-linux/pull/253) | dom0: raise default xen_gntalloc limit to 65536 pages |
+| [`QubesOS/qubes-core-admin#1017`](https://github.com/QubesOS/qubes-core-admin/pull/1017) | api/admin: reject unknown +options on CheckWithTemplate |
+| [`QubesOS/qubes-core-agent-linux#710`](https://github.com/QubesOS/qubes-core-agent-linux/pull/710) | network: load qubes-ipv6-disabled.nft when IPv6 is off |
+| [`QubesOS/qubes-core-agent-linux#711`](https://github.com/QubesOS/qubes-core-agent-linux/pull/711) | network: flush port-53 conntrack flows on DNS DNAT change |
+| [`QubesOS/qubes-core-qrexec#261`](https://github.com/QubesOS/qubes-core-qrexec/pull/261) | daemon, agent: chunk control-vchan payloads over 4 KiB |
+| [`QubesOS/qubes-core-qrexec#262`](https://github.com/QubesOS/qubes-core-qrexec/pull/262) | policy.RegisterArgument: validate tokens and set mode 0664 |
+| [`QubesOS/qubes-core-qubesdb#88`](https://github.com/QubesOS/qubes-core-qubesdb/pull/88) | daemon: add per-VM dom0 quotas and non-blocking Xen vchan |
+| [`QubesOS/qubes-core-qubesdb#89`](https://github.com/QubesOS/qubes-core-qubesdb/pull/89) | daemon: zero freed structs/buffers and clean up init_vchan |
+| [`QubesOS/qubes-core-vchan-xen#49`](https://github.com/QubesOS/qubes-core-vchan-xen/pull/49) | vchan: use IOCTL_EVTCHN_STATUS for peer checks in VMs |
+| [`QubesOS/qubes-app-linux-usb-proxy#65`](https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65) | fix/attached-device-backend-port |
+| [`QubesOS/qubes-video-companion#48`](https://github.com/QubesOS/qubes-video-companion/pull/48) | fix/webcam-reject-unsupported-port |
+| [`QubesOS/qubes-video-companion#49`](https://github.com/QubesOS/qubes-video-companion/pull/49) | fix/core3ext-qdb-hardening |
+| [`QubesOS/qubes-antievilmaid#49`](https://github.com/QubesOS/qubes-antievilmaid/pull/49) | aem: validate label, refuse symlinks, harden mounts |
+| [`QubesOS/qubes-core-admin-client#545`](https://github.com/QubesOS/qubes-core-admin-client/pull/545) | backup/restore: bound scrypt and xml, track tar errors |
+| [`QubesOS/qubes-desktop-linux-manager#366`](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366) | qui-devices: escape device names before Pango markup |
+| [`QubesOS/qubes-builder-rpm#161`](https://github.com/QubesOS/qubes-builder-rpm/pull/161) | template_rpm: use HTTPS, repo_gpgcheck=1, new Chrome key |
+| [`QubesOS/qubes-builder-gentoo#15`](https://github.com/QubesOS/qubes-builder-gentoo/pull/15) | prepare-chroot-base: use HTTPS and parse gpg --decrypt |
+| [`QubesOS/qubes-gentoo#41`](https://github.com/QubesOS/qubes-gentoo/pull/41) | qubes.eclass: verify requested tag directly and fix netvm |
+| [`QubesOS/qubes-gui-agent-wayland#1`](https://github.com/QubesOS/qubes-gui-agent-wayland/pull/1) | clipboard: advance wl_array size only after read succeeds |
+| [`QubesOS/qubes-mgmt-salt-dom0-virtual-machines#101`](https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/pull/101) | sys-gui: quote password hash in YAML and lock if unset |
+| [`QubesOS/qubes-builderv2#272`](https://github.com/QubesOS/qubes-builderv2/pull/272) | sign_rpm: validate filenames in update-rpmbuildinfo |
+
+### Public GitHub issues on sibling and third-party repositories (18)
+
+| Issue | Summary |
+|---|---|
+| [`linuxboot/heads#2280`](https://github.com/linuxboot/heads/issues/2280) | Untrusted boot media reaches eval/sed and BusyBox cpio traversal in initrd, and Restricted Boot allows unsigned ISOs |
+| [`rust-vmm/rust-vmm#221`](https://github.com/rust-vmm/rust-vmm/issues/221) | vm-memory: lazy Xen grant mappings hit null-pointer arithmetic, OOB array mapping length, and unguarded slice/atomic accesses |
+| [`Whonix/onion-grater#15`](https://github.com/Whonix/onion-grater/issues/15) | Top-level | regex rules bypass $ anchor, opt-in profiles allow cross-VM onion control/DisableNetwork, and merger crashes on empty events |
+| [`Whonix/anon-gw-anonymizer-config#10`](https://github.com/Whonix/anon-gw-anonymizer-config/issues/10) | Companion onion-grater default/profile hardening for cross-VM isolation |
+| [`Whonix/whonix-firewall#21`](https://github.com/Whonix/whonix-firewall/issues/21) | whonix-workstation-firewall: ip protocol != tcp in table inet matches only IPv4, missing IPv6 non-TCP |
+| [`Whonix/qubes-whonix#10`](https://github.com/Whonix/qubes-whonix/issues/10) | replace-ips follows user-controlled symlinks under /home as root |
+| [`Whonix/kloak#59`](https://github.com/Whonix/kloak/issues/59) | find_wl_compositor writes unvalidated XDG_RUNTIME_DIR and WAYLAND_DISPLAY into root systemd EnvironmentFile |
+| [`Kicksecure/privleap#11`](https://github.com/Kicksecure/privleap/issues/11) | PrivleapCommon.parse_config_file does not reset current_stream_stdin between [action:] sections |
+| [`Kicksecure/open-link-confirmation#5`](https://github.com/Kicksecure/open-link-confirmation/issues/5) | Arguments starting with '-' are passed as browser command-line options |
+| [`mirage/mirage-qubes#83`](https://github.com/mirage/mirage-qubes/issues/83) | Msg_chan, RExec, DB, Flow.read_line, and GUI.decode_CLIPBOARD_DATA framing and bounds bugs |
+| [`mirage/qubes-mirage-firewall#240`](https://github.com/mirage/qubes-mirage-firewall/issues/240) | my_nat.ml uses unseeded Stdlib.Random.int for NAT and internal DNS source ports |
+| [`palainp/qubes-mirage-dnshole#12`](https://github.com/palainp/qubes-mirage-dnshole/issues/12) | Client ingress lacks source-IP anti-spoofing and NAT-cache hits skip DNS filtering |
+| [`robur-coop/qubes-miragevpn#24`](https://github.com/robur-coop/qubes-miragevpn/issues/24) | ingest_public discards Fragments.process reassembled packet and passes raw fragments to Nat.of_ipv4 |
+| [`reynir/qubes-mirage-ssh-agent#19`](https://github.com/reynir/qubes-mirage-ssh-agent/issues/19) | Hardcoded "qubes.SshAgent " match rejects Qubes 4.1+ calls, plus unbounded frame length and short-command crash |
+| [`BawdyAnarchist/quBSD#13`](https://github.com/BawdyAnarchist/quBSD/issues/13) | Jail-controlled /compat names and master.passwd shell reach host-root eval, plus stuck modifier paste gate in xephyr-xclip |
+| [`ben-grande/qusal#147`](https://github.com/ben-grande/qusal/issues/147) | qvm-wireguard feeds unvalidated Endpoint to dom0 qvm-firewall, raw socat SshAgent exposes PKCS#11 opcodes, and missing audiovm events |
+| [`Rudd-O/ansible-qubes#22`](https://github.com/Rudd-O/ansible-qubes/issues/22) | connection_plugins/qubes.py checks stdout_len twice instead of stderr_len (unbounded read) and bombshell-client allows 4 GiB frames |
+| [`freedomofpress/securedrop-workstation#2070`](https://github.com/freedomofpress/securedrop-workstation/issues/2070) | copy_pub_key_to_usb rejects USB drive labels containing spaces and logs unmount error on success |
+
+### Anonymous `[RFC PATCH]` upstream mailing-list threads (12 threads, 20 emails, no `Signed-off-by:`)
+
+| Thread | Recipients (`To:`) | Sent Message-IDs |
+|---|---|---|
+| `kit-01-linux-usbip` | `Valentina Manea <valentina.manea.m@gmail.com>`, `Shuah Khan <shuah@kernel.org>`, `Greg Kroah-Hartman <gregkh@linuxfoundation.org>` | `<179702178325.2144882.12541772547559263173@proton.me>`, `<179702178326.2144882.7624358141648509609@proton.me>`, `<179702178326.2144882.7518484581531716783@proton.me>`, `<179702178326.2144882.2991073342265574680@proton.me>`, `<179702178326.2144882.5048274601340289637@proton.me>` |
+| `kit-02-linux-xen-evtchn` | `Juergen Gross <jgross@suse.com>`, `Stefano Stabellini <sstabellini@kernel.org>` | `<179702185684.2145175.6463388890604751600@proton.me>`, `<179702185684.2145175.8736203703555524123@proton.me>`, `<179702185684.2145175.13195335692769596181@proton.me>` |
+| `kit-03-xen-win-pv-xencrsh` | `win-pv-devel@lists.xenproject.org` | `<179702190446.2145440.3171886955490879524@proton.me>`, `<179702190446.2145440.14762913767433331982@proton.me>`, `<179702190446.2145440.6541261359790469088@proton.me>` |
+| `kit-04-xen-01-ioreq` | `xen-devel@lists.xenproject.org` | `<179702194587.2145632.16535361742872397876@proton.me>` |
+| `kit-04-xen-02-hvm-mmio` | `xen-devel@lists.xenproject.org` | `<179702196653.2145731.1021571642061709653@proton.me>` |
+| `kit-04-xen-03-pt-irq` | `xen-devel@lists.xenproject.org` | `<179702198104.2145776.11015581065963018861@proton.me>` |
+| `kit-06-xenstored-02-ta-mem` | `xen-devel@lists.xenproject.org` | `<179702199546.2145845.9867698282935870140@proton.me>` |
+| `kit-06-xenstored-03-watch-stall` | `xen-devel@lists.xenproject.org` | `<179702201014.2145917.10148309666026579964@proton.me>` |
+| `kit-06-xenstored-04-stale-perms` | `xen-devel@lists.xenproject.org` | `<179702202398.2145993.3535202037793104587@proton.me>` |
+| `kit-06-xenstored-05-domid-any` | `xen-devel@lists.xenproject.org` | `<179702203767.2146074.10639093054612052308@proton.me>` |
+| `kit-06-xenstored-06-xsa514-pad` | `xen-devel@lists.xenproject.org` | `<179702205200.2146249.12105238401246341791@proton.me>` |
+| `kit-07-xenconsoled-log-cap` | `xen-devel@lists.xenproject.org` | `<179702206591.2146451.14048442832911466255@proton.me>` |
+
+Notes: Non-GitHub forges (`ayakael.net/forge`, Codeberg) have no local credentials configured and remain published here for manual submission. QEMU `kit-05` was not mailed to `qemu-devel` to respect QEMU's `docs/devel/llm-usage.rst` policy requiring human-authored emails and non-anonymous DCO.
