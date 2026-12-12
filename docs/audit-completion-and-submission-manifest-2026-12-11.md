@@ -81,7 +81,7 @@ Nothing in this pass met the Qubes security bulletin bar beyond what folder `01`
 | `open-link-confirmation` option injection | Downgraded; Qubes `qvm-open-in-dvm` claim **refuted** | Container with real browsers |
 | `rust-vmm` lazy grant memory safety | Confirmed MEDIUM | Native tests, Miri |
 | `vhost`, `rust-vmm-xen` | Clean, hardening | Source |
-| `xen-vhost-frontend` "no cross-guest impact" | **Refuted as stated** (shared mutex); stays a non-shipped proof of concept | Source |
+| `qubes-vhost-frontend` (formerly `xen-vhost-frontend`) "no cross-guest impact" | **Refuted as stated**: re-checked on 12 December 2026, three availability-only bugs (guest MMIO writes panic the guest's own I/O thread; one guest can stop device add and remove for all guests; device event channel unbound after setup). Unreleased preview code; no Qubes OS 4.3 user affected; not sent until the preview is public ([advisory 62](../advisories/02-outside-threat-model-worth-fixing/62-HIGH-SIBLING-alpine-qports-gentoo-whonix-kicksecure-rust-vmm-mirage-qubsd-qusal-ansible.md#refuted-and-downgraded-claims)) | Harness |
 | `mirage-qubes` frame and clipboard | Downgraded | Shim harness |
 | `qubes-mirage-firewall` unseeded RNG | Downgraded to hardening | Source |
 | `qubes-miragevpn` fragments | Downgraded, functional | Shim harness |
