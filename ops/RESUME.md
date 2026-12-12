@@ -77,6 +77,8 @@ Shared-host rules (locks, memory, cleanup) are in `BRIEF.md`.
 | Full opencode/OmO transcripts and agent state (encrypted) | GitHub releases of this repository tagged `ops-backup-<date>` (newest three kept), the lab host's `/srv/qubes-lab/backups/workstation/`, and the Radicle backup repository |
 | This repository, mirrored peer to peer | Radicle (IDs and seed URLs in `ops/radicle.md`) |
 
-All encrypted files use the same passphrase, which is not stored anywhere public. Decrypt a transcripts
+The credentials bundle and the transcripts backups use the same passphrase (`RESUME-PASSPHRASE.txt`), which is
+not stored anywhere public. The Radicle key has its own passphrase (`RAD-PASSPHRASE.txt`, kept inside the
+credentials bundle; see `ops/radicle.md`). Decrypt a transcripts
 backup with `gpg --decrypt <file>.tar.zst.gpg | zstd -d | tar -x`. `ops/tools/backup_transcripts.py` makes a new
 one; `ops/tools/ops_sync.py` refreshes this folder and the credentials bundle.

@@ -204,3 +204,14 @@
 - 2026-12-12 11:56 UTC CL-qi: edited QubesOS/qubes-issues#11392 body in place (clarity pass): added the decisive unsigned-head before/after lines and the signed-head regression result visibly; folds unchanged
 - 2026-12-12 11:56 UTC CL-qi: edited QubesOS/qubes-issues#11393 body in place (clarity pass): trimmed the main-RPM fold to this issue's cases (P1/R6-R8 belong to #11394 and --password), with a note
 - 2026-12-12 11:57 UTC CL-qi: edited QubesOS/qubes-issues#11394 body in place (clarity pass): trimmed the main-RPM fold to this issue's cases and marked which tests in the shipped-package fold belong to #11393
+- 2026-12-12 12:02 UTC perf2bm: restarted the user session's qvm-start-daemon --all --watch (pid 970918, started 11:59 from /root/e2e/L1 holding /root/e2e/LOCK via an inherited fd, which blocked every lane); new watcher has no lock fd (L2)
+- 2026-12-12 12:02 UTC CL-qi: edited QubesOS/qubes-issues#11395 body in place (clarity pass): media per the new rule: MP4/GIF links replaced by one inline WebM (VP9) attachment of the overlaid sequence (tracker fd09597), dropped the redundant 75-s screenshot, stale '56 s' text and old README link gone; key qvm-firewall listings shown visibly; 4 folds -> 1
+- 2026-12-12 12:03 UTC CL-qi: published WebM (VP9) of the qubes-manager OK-after-Apply sequence to tracker proofs/QubesOS__qubes-manager__fw-apply-ok (commit fd09597, MP4 and GIF removed from the folder, history keeps them) and uploaded it as a GitHub attachment (user-attachments e475a0ac...) for qubes-issues#11395
+- 2026-12-12 12:05 UTC edited Gizooyx/qubes-os-helper#2 body: applied Opus 5.5 clarity judgement + E2E traces (L8)
+- 2026-12-12 12:05 UTC edited Rudd-O/ansible-qubes#23 body: applied Opus 5.5 clarity judgement + E2E traces (L8)
+- 2026-12-12 12:05 UTC edited QubesOS/qubes-builderv2#272 body: applied Opus 5.5 clarity judgement + E2E traces (L8)
+- 2026-12-12 12:05 UTC edited BawdyAnarchist/quBSD#14 body: applied Opus 5.5 clarity judgement + E2E traces (L8)
+- 2026-12-12 12:05 UTC edited QubesOS/rust-vmm#1 body: applied Opus 5.5 clarity judgement + E2E traces (L8)
+- 2026-12-12 12:05 UTC edited QubesOS/qubes-builderv2#273 body: applied Opus 5.5 clarity judgement + E2E traces (L8)
+- 2026-12-12 12:05 UTC edited QubesOS/qubes-core-admin-linux#253 body: applied Opus 5.5 clarity judgement + E2E traces (L8)
+- 2026-12-12 12:05 UTC edited QubesOS/qubes-builder-archlinux#83 body: applied Opus 5.5 clarity judgement + E2E traces (L8)

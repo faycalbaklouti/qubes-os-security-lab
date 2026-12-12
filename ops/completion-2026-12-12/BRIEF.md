@@ -133,3 +133,19 @@ exact file paths of outputs, anything blocked). No padding.
 - No lock: creating, starting, stopping or removing your own `e2e-<lane>-*` qubes; adding your own uniquely named `/var/lib/qubes/vm-kernels/<name>` dir; your own policy file `/etc/qubes/policy.d/29-e2e-<lane>.policy` that names only your qubes.
 - Hold a lock only around the steps that need it, never while sleeping, building or waiting for something else.
 - Nested labs are valid end-to-end environments for anything that doesn't need real hardware, a real screen or timing: prefer them for dom0 package tests so perf2bm stays free (labs on e2e1: see `INFRA-e2e1/SUMMARY.md`).
+
+## dom0 access (LABMUX, 12 Dec 12:05 UTC)
+- Lab dom0s now take any number of concurrent SSH sessions. One persistent SSH master per lab owns the
+  single-client virtio-serial port; each session is its own SSH login to dom0 sshd on 127.0.0.1:22,
+  tunnelled through that master. Use the same aliases as before: `ssh dom0-raw` / `ssh dom0` (main lab),
+  `ssh e2e1-dom0` / `ssh e2e1-lab3-dom0` (e2e1). scp and stdin piping work. No flock or queueing needed.
+- Don't connect to `/srv/qubes-lab/vm/dom0-ssh.sock` (or the e2e1 `dom0-ssh.sock`) directly any more:
+  the master holds it, so a direct client just hangs.
+- Master status/restart: on AWS `systemctl --user status|restart dom0-mux` (log
+  `/srv/qubes-lab/vm/mux/master.log`); on e2e1 `systemctl --user status|restart dom0-mux@lab2` / `@lab3`.
+- Emergency fallback: stop the master (`systemctl --user stop dom0-mux`), then `ssh dom0-raw-direct`
+  (one client at a time). The hvc1 serial path (`dom0-exec-locked.sh`) is unchanged.
+- Main lab status at 12:05 UTC: dom0 was reset at about 11:51:50 UTC (not by LABMUX) and the new boot is
+  frozen in the initrd since 11:58 (`systemd[1]: Freezing execution.` in `com1-boot.log`). It needs a
+  reset by the lab owner; the mux comes up by itself once dom0 boots. e2e1 lab2/lab3 are verified.
+- Details: `/srv/qubes-lab/runs/completion-20261212/LABMUX/SUMMARY.md`.
