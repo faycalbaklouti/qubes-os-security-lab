@@ -1,0 +1,66 @@
+#!/usr/bin/python3
+# Lane D4-qw (throwaway, perf3bm dom0): minimal SOCKS5 CONNECT server on stdin/stdout.
+# Gives the throwaway Whonix gateway e2e-d4qw-gw a TCP uplink for Tor (Socks5Proxy),
+# because this host has no sys-net. Only that qube may call it (29-e2e-d4qw.policy).
+import os
+import select
+import socket
+import struct
+import sys
+
+IN, OUT = 0, 1
+
+
+def rd(n):
+    b = b""
+    while len(b) < n:
+        c = os.read(IN, n - len(b))
+        if not c:
+            sys.exit(0)
+        b += c
+    return b
+
+
+def wr(b):
+    while b:
+        b = b[os.write(OUT, b):]
+
+
+ver, nm = rd(2)
+rd(nm)
+wr(b"\x05\x00")
+ver, cmd, _, atyp = rd(4)
+if atyp == 1:
+    host = socket.inet_ntoa(rd(4))
+elif atyp == 3:
+    host = rd(rd(1)[0]).decode()
+elif atyp == 4:
+    host = socket.inet_ntop(socket.AF_INET6, rd(16))
+else:
+    sys.exit(0)
+port = struct.unpack(">H", rd(2))[0]
+if cmd != 1:
+    wr(b"\x05\x07\x00\x01" + b"\0" * 6)
+    sys.exit(0)
+try:
+    s = socket.create_connection((host, port), timeout=30)
+    s.settimeout(None)
+except OSError:
+    wr(b"\x05\x05\x00\x01" + b"\0" * 6)
+    sys.exit(0)
+wr(b"\x05\x00\x00\x01" + b"\0" * 6)
+fds = [IN, s.fileno()]
+while True:
+    r, _, _ = select.select(fds, [], [])
+    if IN in r:
+        d = os.read(IN, 65536)
+        if not d:
+            s.shutdown(socket.SHUT_WR)
+            fds.remove(IN)
+        else:
+            s.sendall(d)
+    if s.fileno() in r:
+        d = s.recv(65536)
+        if not d:
+            break
+        wr(d)

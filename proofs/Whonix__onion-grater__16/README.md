@@ -24,9 +24,17 @@ limit (an address the watcher looked up itself, plus `SIGNAL NEWNYM`) was reprod
 The gateway's onion-grater as shipped in the image (3:14.4-1) behaves like the PR #16 head here
 (`run2/traces/shipped-bisq.txt`: A got the same 39 events).
 
+## Qubes-Whonix
+
+The same cases were repeated on Qubes-Whonix: a Whonix-Gateway 18 qube and two Whonix-Workstation 18 qubes
+on Qubes OS 4.3.2 on bare metal, run twice. The results match the table above: with the fix, workstation A got
+0 `HS_DESC` events about B in every normal case, B kept all its own events, and the `NEWNYM` limit reproduced.
+Details, versions and traces: [`qubes-whonix/README.md`](qubes-whonix/README.md).
+
 ## Environment
 
-Evidence tier: live, real Whonix gateway and workstations, real Tor network. Not Qubes-Whonix.
+Evidence tier: live, real Whonix gateway and workstations, real Tor network. This KVM run is not
+Qubes-Whonix; the Qubes-Whonix run is in the section above.
 
 - Whonix 18.2.4.3 KVM images, CLI flavour (`Whonix-CLI-18.2.4.3.Intel_AMD64.qcow2.libvirt.xz`, sha512
   `eb54dd440a32861c...a06b105b0b`, signature checked against Patrick Schleizer's key `916B 8D99 C38E AF5E 8ADC 7A2A 8D66 066A 2EEA CCDA`).
@@ -86,11 +94,9 @@ The non-existent onion `am55b27i...` is a valid v3 address from a freshly genera
 
 ## Not covered
 
-- Qubes-Whonix (a Whonix 18 gateway qube with two workstation qubes): the nested Qubes OS 4.3.2 labs could not
-  start a networked qube that day. The main lab's dom0 was reset and afterwards `sys-net`/`sys-firewall` failed to
-  start, so the throwaway gateway qube never booted (`qubes-whonix-attempt.log`); the second lab's `sys-net` hung in
-  early boot. Client identity in onion-grater is the source address in both setups, and the onion-grater code
-  path is the same.
+- A normal `sys-net` uplink for the Qubes-Whonix gateway: that host has no `sys-net`, so Tor reached its relays
+  through a SOCKS5 relay over qrexec (see `qubes-whonix/README.md`). An earlier try on the nested labs failed
+  (`qubes-whonix-attempt.log`, `qubes-whonix/main-lab-attempt/`).
 - Real Bisq 2, Haveno, Cwtch or OnionShare applications. The clients send the same control commands
   (stem's OnionShare call; Bisq's raw `ADD_ONION`/`HSFETCH`).
 - The 1-second hold under a slow Tor; Tor answered every command here well within it.
