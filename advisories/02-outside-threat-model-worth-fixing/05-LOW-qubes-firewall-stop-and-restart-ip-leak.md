@@ -1,6 +1,6 @@
 # Firewall: stopping or restarting `qubes-firewall` lets blocked qubes reach the network
 
-> **Upstream (checked 12 December 2026):** `QubesOS/qubes-issues#11352` (open, filed by emanruse, same symptom; our patch has not been offered there).
+> **Upstream (checked 12 December 2026):** `QubesOS/qubes-issues#11352` (open, filed by emanruse, same symptom). **Corrected 12 Dec 2026:** the live-tested stop/start patch was offered there in a comment on 12 December (`issuecomment-7654293522`).
 
 > **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** Shown live (first pass, [trace 01](../../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt)), but stopping or restarting the service needs root, or an administrator, in the firewall qube, and no outside trigger was found. **The firewall patches were repaired:** the change that could leak DNS when a tunnel goes down, and the change that broke existing user firewall scripts, were removed. The repaired [`qubes-core-agent-linux-firewall-leaks.patch`](../../patches/qubes-core-agent-linux-firewall-leaks.patch) passes the full upstream `qubesagent/test_firewall.py`, including `test_006_init`. Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
@@ -69,7 +69,7 @@ How it was tested:
 
 - 7 new regression tests in `qubesagent/test_firewall_leaks.py`. On the unpatched code 6 of them fail; with the patch all 7 pass. This was run again against commit `6de1b6a` while this page was written.
 - The first review replayed the generated rules with real `nft` in a throwaway network namespace: after stop, forwarding stays `policy drop`, and start runs cleanly again. The third review replayed the reworked patch the same way for qubes with IPv6 turned off.
-- The patch has not been installed in the live lab. The live capture above demonstrates the workaround, not the patch.
+- **Corrected 12 Dec 2026:** the stop/start commit alone (`firewall.py` + `test_firewall.py`; the separate `test_firewall_leaks.py` was left out, so no spec change is needed) was built as an RPM and tested live on bare-metal Qubes OS 4.3.2 ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b9d14f2fe64898bf1a9b111bdbe41c1c6d9f6d58/proofs/QubesOS__qubes-issues__11352/README.md)). With the released 4.3.48, 6 of 6 packets passed after `systemctl stop` and 8 during 5 restarts (packets every 20 ms; the 9 packets in the table above come from the first-pass nested-lab run). With the commit: 0 and 0, and `accept`/`drop` changes still apply while the service runs. Side finding, no security impact: on the released package a crash followed by `Restart=on-failure` duplicates the base forward rules; the commit's atomic `init()` avoids this. (Earlier text said the patch had not been installed in the live lab.)
 
 **Known problems. Read these before applying the patch:**
 
