@@ -6,6 +6,8 @@
 
 **This is not an official Qubes Security Bulletin.** It meets this repository's bar for folder `01` (a live before/after trace on Qubes OS 4.3.2 and a placement review by two models); only the Qubes Security Team can issue a bulletin.
 
+**Corrected 12 Dec (priority):** the Qubes maintainers labelled [`#11351`](https://github.com/QubesOS/qubes-issues/issues/11351) `P: major` on 9 December, so the upstream issue and PR titles end in `[sec:high]`, the tag that matches that label. MEDIUM in this file is our own severity rating against earlier GUI bulletins (QSB-073, QSB-072, QSB-128), not the upstream priority. The test was lab-assisted, as described below.
+
 | | |
 |---|---|
 | **Classification** | Inside the Qubes GUI threat model. Same kind of effect as QSB-073 ("hiding some sides is possible", on XFCE); less than QSB-072 and QSB-128, where a window had no coloured frame at all. MEDIUM. No official Qubes bulletin exists for this issue. |
