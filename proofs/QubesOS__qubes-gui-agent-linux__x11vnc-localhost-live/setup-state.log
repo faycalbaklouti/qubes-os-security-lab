@@ -1,0 +1,101 @@
+### setup state on dom0 dom0, boot_id 67a87fa9-1d40-4abe-a6a0-7488be1aa60a (2026-12-12T23:46:39Z)
+e2e-vnc-cli|AppVM|Running|e2e-vnc-tpl|-|-|red
+e2e-vnc-gui|AppVM|Running|e2e-vnc-tpl|e2e-vnc-net|10.137.0.24|black
+e2e-vnc-net|AppVM|Running|e2e-vnc-tpl|-|10.137.0.26|orange
+e2e-vnc-tpl|TemplateVM|Halted|-|-|-|black
+--- e2e-vnc-gui prefs (non-default and relevant)
+audiovm               -  None
+guivm                 -  dom0
+kernel                D  6.18.66-2.fc41
+label                 -  black
+maxmem                -  4000
+memory                D  400
+netvm                 -  e2e-vnc-net
+provides_network      D  False
+template              -  e2e-vnc-tpl
+virt_mode             D  pvh
+--- e2e-vnc-gui services
+lightdm    on
+guivm      on
+guivm-vnc  on
+--- e2e-vnc-net prefs (non-default and relevant)
+audiovm               D  dom0
+guivm                 D  dom0
+kernel                D  6.18.66-2.fc41
+label                 -  orange
+maxmem                D  4000
+memory                D  400
+netvm                 -  None
+provides_network      -  True
+template              -  e2e-vnc-tpl
+virt_mode             D  pvh
+--- e2e-vnc-net services
+--- e2e-vnc-cli prefs (non-default and relevant)
+audiovm               D  dom0
+guivm                 D  dom0
+kernel                D  6.18.66-2.fc41
+label                 -  red
+maxmem                D  4000
+memory                D  400
+netvm                 -  None
+provides_network      D  False
+template              -  e2e-vnc-tpl
+virt_mode             D  pvh
+--- e2e-vnc-cli services
+--- e2e-vnc-tpl prefs (non-default and relevant)
+audiovm                 D  dom0
+guivm                   D  dom0
+kernel                  D  6.18.66-2.fc41
+label                   -  black
+maxmem                  D  4000
+memory                  D  400
+netvm                   D  None
+provides_network        D  False
+virt_mode               D  pvh
+--- e2e-vnc-tpl services
+--- e2e-vnc-tpl template features (excerpt)
+selinux                                     1
+os                                          Linux
+os-distribution                             fedora
+os-version                                  44
+os-eol                                      2027-05-19
+template-name                               fedora-44-xfce
+--- dom0 /etc/qubes/policy.d/30-e2e-vnc.policy
+qubes.ConnectTCP +5900 e2e-vnc-cli e2e-vnc-gui allow
+--- upstream salt formula used as the reference (qvm.sys-gui-vnc)
+qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch
+{% load_yaml as defaults -%}
+name:          sys-gui-vnc
+present:
+  - label:     black
+  - maxmem:    4000
+  - template:  {{ salt['pillar.get']('qvm:sys-gui-vnc:template', 'fedora-44-xfce') }}
+prefs:
+  - netvm:     ""
+  - guivm:     dom0
+  - audiovm:   ""
+  - autostart: true
+service:
+  - enable:
+    - lightdm
+    - guivm
+    - guivm-vnc
+{% if 'psu' in salt['pillar.get']('qvm:sys-gui-vnc:dummy-modules', []) %}
+    - dummy-psu
+{% endif %}
+{% if 'backlight' in salt['pillar.get']('qvm:sys-gui-vnc:dummy-modules', []) %}
+    - dummy-backlight
+{% endif %}
+{%- endload %}
+--- inside e2e-vnc-gui: how qubes.ConnectTCP reaches the port (qrexec socket service)
+lrwxrwxrwx. 1 root root 18 Sep 15 00:00 /etc/qubes-rpc/qubes.ConnectTCP -> /dev/tcp/127.0.0.1
+skip-service-descriptor=true
+exit-on-service-eof=true
+qubes-core-agent-4.3.48-1.fc44.x86_64
+--- inside e2e-vnc-gui: qvm.sys-gui-template packages (Fedora list) and the lightdm drop-in
+33
+[Unit]
+ConditionPathExists=/var/run/qubes-service/lightdm
+[Install]
+WantedBy=multi-user.target
+enabled

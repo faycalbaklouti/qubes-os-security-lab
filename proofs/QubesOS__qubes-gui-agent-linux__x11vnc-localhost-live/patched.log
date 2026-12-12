@@ -1,0 +1,113 @@
+
+### [patched] dom0 dom0: boot_id 67a87fa9-1d40-4abe-a6a0-7488be1aa60a, kernel 6.18.66-2.qubes.fc41.x86_64, Xen 4.19.6 (2026-12-12T23:43:45Z)
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-gui-dom0-4.3.20-1.fc41.x86_64
+
+### [patched] dom0: fresh boot of e2e-vnc-gui (2026-12-12T23:43:45Z)
+e2e-vnc-cli|AppVM|Running|e2e-vnc-tpl|-|-
+e2e-vnc-gui|AppVM|Running|e2e-vnc-tpl|e2e-vnc-net|10.137.0.24
+e2e-vnc-net|AppVM|Running|e2e-vnc-tpl|-|10.137.0.26
+e2e-vnc-tpl|TemplateVM|Halted|-|-|-
+e2e-vnc-gui netvm=e2e-vnc-net
+e2e-vnc-gui guivm=dom0
+e2e-vnc-gui audiovm=
+e2e-vnc-gui maxmem=4000
+e2e-vnc-gui label=black
+lightdm    on
+guivm      on
+guivm-vnc  on
+dom0 /etc/qubes/policy.d/30-e2e-vnc.policy: qubes.ConnectTCP +5900 e2e-vnc-cli e2e-vnc-gui allow
+x11vnc listening on port 5900 (3 s after qvm-start returned)
+
+### [patched] e2e-vnc-gui: packages, SELinux, script, x11vnc process (2026-12-12T23:45:18Z)
+qubes-gui-vnc-4.3.21-1.fc44.x86_64
+qubes-gui-agent-4.3.21-1.fc44.x86_64
+x11vnc-0.9.17-3.fc44.x86_64
+lightdm-1.33.1-2.fc44.x86_64
+lightdm-gtk-2.0.8-16.fc44.x86_64
+qubes-vm-guivm-4.3.9-1.fc44.noarch
+qubes-core-agent-4.3.48-1.fc44.x86_64
+selinux-policy-targeted-44.13-1.fc44.noarch
+getenforce: Enforcing
+lightdm.service: active
+system_u:object_r:bin_t:s0 /usr/bin/qubes-run-x11vnc
+71441749d8580df254f1a034a9d6d61f2de5d03013ad3679b3dcc7f9f38e55c9  /usr/bin/qubes-run-x11vnc
+S.5....T.    /usr/bin/qubes-run-x11vnc
+rpm -V qubes-gui-vnc exit code: 1
+129:    OPTIONS_VNC="-display :0 -auth /var/run/lightdm/root/:0 -localhost -forever"
+    677 system_u:system_r:xserver_t:s0  /usr/bin/x11vnc -display :0 -auth /var/run/lightdm/root/:0 -localhost -forever
+    792 system_u:system_r:xdm_t:s0-s0:c0.c1023 /usr/bin/lightdm-gtk-greeter
+
+### [patched] e2e-vnc-gui: ss -ltnp 'sport = :5900' (2026-12-12T23:45:25Z)
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                         
+LISTEN 0      32         127.0.0.1:5900      0.0.0.0:*    users:(("x11vnc",pid=677,fd=8))
+LISTEN 0      32             [::1]:5900         [::]:*    users:(("x11vnc",pid=677,fd=9))
+
+### [patched] peer: e2e-vnc-net (the NetVM of e2e-vnc-gui) -> 10.137.0.24:5900, input firewall of e2e-vnc-gui as shipped (2026-12-12T23:45:30Z)
+		type filter hook input priority filter; policy drop;
+		counter packets 0 bytes 0
+[rfb  8.032s] connect 10.137.0.24:5900 FAILED: timed out
+		type filter hook input priority filter; policy drop;
+		counter packets 7 bytes 364
+
+### [patched] e2e-vnc-gui: open tcp/5900 in its own firewall (firewall doc, port forwarding, rule for the destination qube) (2026-12-12T23:45:39Z)
+table ip qubes {
+	chain custom-input {
+		tcp dport 5900 ip daddr 10.137.0.24 ct state established,related,new counter packets 0 bytes 0 accept
+	}
+}
+
+### [patched] peer: e2e-vnc-net -> 10.137.0.24:5900, tcp/5900 open in e2e-vnc-gui (2026-12-12T23:45:40Z)
+[rfb  0.016s] connect 10.137.0.24:5900 FAILED: [Errno 111] Connection refused
+table ip qubes {
+	chain custom-input {
+		tcp dport 5900 ip daddr 10.137.0.24 ct state established,related,new counter packets 1 bytes 52 accept
+	}
+}
+custom-input flushed
+
+### [patched] client: e2e-vnc-cli runs qvm-connect-tcp 5900:e2e-vnc-gui:5900, then an RFB client on 127.0.0.1:5900 saves the full screen (2026-12-12T23:45:41Z)
+$ qvm-connect-tcp 5900:e2e-vnc-gui:5900
+Binding TCP 'e2e-vnc-gui:5900' to 'localhost:5900'...
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                         
+LISTEN 0      5            0.0.0.0:5900      0.0.0.0:*    users:(("socat",pid=1526,fd=5))
+[rfb  0.033s] TCP connected 127.0.0.1:5900 (local 127.0.0.1:43858)
+[rfb  0.215s] server ProtocolVersion b'RFB 003.008\n'
+[rfb  0.220s] security types offered [1] (1=None, 2=VNCAuth)
+[rfb  0.224s] SecurityResult 0 (OK)
+[rfb  0.229s] ServerInit 2048x1536 bpp=32 depth=24 name='e2e-vnc-gui:0'
+[rfb  2.239s] FramebufferUpdate received: 3145728 of 3145728 pixels
+[rfb  2.820s] saved /tmp/vnc-patched.png (2048x1536 PNG, 19714 bytes)
+rfb_probe.py exit code: 0
+stopped the qvm-connect-tcp socat
+ddbf3fabe4fdf98c72cb4b04ec3fc7804887694e07ac95b0de9492f74ead6e0f  /root/e2e/unblock-vnc/vnc-patched.png
+/root/e2e/unblock-vnc/vnc-patched.png: PNG image data, 2048 x 1536, 8-bit/color RGB, non-interlaced
+
+### [patched] e2e-vnc-gui: x11vnc connection log and SELinux denials this boot (2026-12-12T23:45:47Z)
+2026-12-12T23:45:01+00:00 e2e-vnc-gui qubes-run-x11vnc[677]: #@  You are using the -localhost option and that is a good   @#
+2026-12-12T23:45:17+00:00 e2e-vnc-gui qubes-run-x11vnc[677]: 12/12/2026 23:45:17 listen6: bind: Address already in use
+2026-12-12T23:45:17+00:00 e2e-vnc-gui qubes-run-x11vnc[677]: 12/12/2026 23:45:17 Not listening on IPv6 interface.
+2026-12-12T23:45:17+00:00 e2e-vnc-gui qubes-run-x11vnc[677]: The VNC desktop is:      localhost:0
+2026-12-12T23:45:42+00:00 e2e-vnc-gui qubes-run-x11vnc[677]: 12/12/2026 23:45:42 Got connection from client 127.0.0.1
+2026-12-12T23:45:43+00:00 e2e-vnc-gui qubes-run-x11vnc[677]: 12/12/2026 23:45:43 rfbProcessClientSecurityType: executing handler for type 1
+2026-12-12T23:45:43+00:00 e2e-vnc-gui qubes-run-x11vnc[677]: 12/12/2026 23:45:43 rfbProcessClientSecurityType: returning securityResult for client rfb version >= 3.8
+2026-12-12T23:45:45+00:00 e2e-vnc-gui qubes-run-x11vnc[677]: 12/12/2026 23:45:45 client_count: 0
+SELinux AVC denials this boot: 1
+Dec 12 23:44:23 fedora audit[352]: AVC avc:  denied  { sendto } for  pid=352 comm="systemd-oomd" path="/run/systemd/journal/socket" scontext=system_u:system_r:systemd_oomd_t:s0 tcontext=system_u:system_r:syslogd_t:s0 tclass=unix_dgram_socket permissive=1
+
+### [patched] end of run (2026-12-12T23:45:47Z)
+
+### [patched] local clients inside e2e-vnc-gui: 127.0.0.1:5900 and [::1]:5900 (2026-12-12T23:45:47Z)
+[rfb  0.032s] TCP connected 127.0.0.1:5900 (local 127.0.0.1:37186)
+[rfb  0.185s] server ProtocolVersion b'RFB 003.008\n'
+[rfb  0.189s] security types offered [1] (1=None, 2=VNCAuth)
+[rfb  0.189s] SecurityResult 0 (OK)
+[rfb  0.189s] ServerInit 2048x1536 bpp=32 depth=24 name='e2e-vnc-gui:0'
+[rfb  0.190s] handshake complete
+[rfb  0.011s] TCP connected ::1:5900 (local ::1:45606)
+[rfb  0.267s] server ProtocolVersion b'RFB 003.008\n'
+[rfb  0.267s] security types offered [1] (1=None, 2=VNCAuth)
+[rfb  0.267s] SecurityResult 0 (OK)
+[rfb  0.267s] ServerInit 2048x1536 bpp=32 depth=24 name='e2e-vnc-gui:0'
+[rfb  0.267s] handshake complete
