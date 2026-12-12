@@ -75,18 +75,91 @@ def scrub(text):
     return text
 
 
+REPO_ALIASES = {
+    'qubes-issues': 'QubesOS/qubes-issues', 'core-admin': 'QubesOS/qubes-core-admin',
+    'admin-client': 'QubesOS/qubes-core-admin-client', 'core-admin-client': 'QubesOS/qubes-core-admin-client',
+    'core-qrexec': 'QubesOS/qubes-core-qrexec', 'core-agent-linux': 'QubesOS/qubes-core-agent-linux',
+    'core-admin-linux': 'QubesOS/qubes-core-admin-linux', 'desktop-linux-common': 'QubesOS/qubes-desktop-linux-common',
+    'desktop-linux-manager': 'QubesOS/qubes-desktop-linux-manager', 'gui-daemon': 'QubesOS/qubes-gui-daemon',
+    'gui-agent-linux': 'QubesOS/qubes-gui-agent-linux', 'linux-utils': 'QubesOS/qubes-linux-utils',
+    'core-qubesdb': 'QubesOS/qubes-core-qubesdb', 'core-vchan-xen': 'QubesOS/qubes-core-vchan-xen',
+    'vmm-xen': 'QubesOS/qubes-vmm-xen', 'builderv2': 'QubesOS/qubes-builderv2', 'antievilmaid': 'QubesOS/qubes-antievilmaid',
+    'yubikey': 'QubesOS/qubes-app-yubikey', 'split-gpg': 'QubesOS/qubes-app-linux-split-gpg',
+    'split-gpg2': 'QubesOS/qubes-app-linux-split-gpg2', 'split-ssh': 'QubesOS/qubes-app-linux-split-ssh',
+    'pdf-converter': 'QubesOS/qubes-app-linux-pdf-converter', 'core-agent-windows': 'QubesOS/qubes-core-agent-windows',
+    'gui-agent-windows': 'QubesOS/qubes-gui-agent-windows', 'windows-utils': 'QubesOS/qubes-windows-utils',
+    'shaker': 'unman/shaker', 'v4l2loopback': 'v4l2loopback/v4l2loopback', 'shared-folders': 'Rudd-O/qubes-shared-folders',
+    'qubes-pass': 'Rudd-O/qubes-pass', 'qubes-mirage-firewall': 'mirage/qubes-mirage-firewall',
+    'screenshooter': 'nil0x42/qubes-screenshooter', 'keepass': 'codewhitesec/qubes-keepass',
+    'onion-grater': 'Whonix/onion-grater', 'kloak': 'Whonix/kloak', 'qusal': 'ben-grande/qusal',
+    'mirage-firewall': 'mirage/qubes-mirage-firewall', 'shared-memory-ring': 'mirage/shared-memory-ring',
+    'dnshole': 'palainp/qubes-mirage-dnshole', 'miragevpn': 'robur-coop/qubes-miragevpn',
+}
+TRACKER = 'https://github.com/faycalbaklouti/qubes-os-security-lab'
+_TOKEN = re.compile(
+    r'(?P<url>https?://[^\s<>]+?)(?=[.,:;!?)]*(?:\s|$))'
+    r'|(?P<alias>(?<![\w/])#[a-z0-9._=-]+:[a-z0-9.-]+[a-z0-9])'
+    r'|(?P<full>(?<![\w/])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#\d+)'
+    r'|(?P<short>(?<![\w/#])[a-z0-9][a-z0-9_.-]*#\d+)'
+    r'|(?P<bare>(?<![\w/#])#\d{3,6}\b)'
+    r'|(?P<user>(?<![\w])@[a-z0-9._=-]+:[a-z0-9.-]+[a-z0-9])')
+UNRESOLVED = []
+
+
+def ref_url(repo, num):
+    return f'https://github.com/{repo}/issues/{num}'
+
+
+def linkify(text):
+    """Escape one line of text and turn every reference into a direct link."""
+    out, pos = [], 0
+    for m in _TOKEN.finditer(text):
+        out.append(html.escape(text[pos:m.start()]))
+        tok, kind = m.group(0), m.lastgroup
+        href = None
+        if kind == 'url':
+            href = tok
+        elif kind == 'alias':
+            href = f'https://matrix.to/#/{tok}'
+        elif kind == 'full':
+            repo, num = tok.split('#')
+            href = ref_url(repo, num)
+        elif kind == 'short':
+            name, num = tok.split('#')
+            repo = (REPO_ALIASES.get(name) or REPO_ALIASES.get(name.removeprefix('qubes-'))
+                    or (f'QubesOS/{name}' if name.startswith('qubes-') else None))
+            if repo:
+                href = ref_url(repo, num)
+            else:
+                UNRESOLVED.append(tok)
+        elif kind == 'bare':
+            num = int(tok[1:])
+            if 9000 <= num < 20000:
+                href = ref_url('QubesOS/qubes-issues', num)
+                tok = f'qubes-issues#{num}'
+            else:
+                UNRESOLVED.append(tok)
+        elif kind == 'user':
+            href = f'https://matrix.to/#/{tok}'
+            out.append(f'<a href="{html.escape(href)}">{html.escape(tok[1:].split(":")[0])}</a>')
+            pos = m.end()
+            continue
+        out.append(f'<a href="{html.escape(href)}">{html.escape(tok)}</a>' if href else html.escape(tok))
+        pos = m.end()
+    out.append(html.escape(text[pos:]))
+    res = ''.join(out)
+    return re.sub(r'`([^`]+)`', r'<code>\1</code>', res)
+
+
 def to_html(text):
     out, in_list = [], False
     for line in text.split('\n'):
-        esc = html.escape(line)
-        esc = re.sub(r'`([^`]+)`', r'<code>\1</code>', esc)
-        esc = re.sub(r'(https://[^\s<]+?)([.,:;!?)]*)(?=\s|$)', r'<a href="\1">\1</a>\2', esc)
-        esc = re.sub(r'(?<![\w/])(#[a-z0-9._=-]+:[a-z0-9.-]+[a-z0-9])', r'<a href="https://matrix.to/#/\1">\1</a>', esc)
+        esc = linkify(line)
         if line.startswith('- '):
             if not in_list:
                 out.append('<ul>')
                 in_list = True
-            out.append(f'<li>{esc[2:]}</li>')
+            out.append(f'<li>{linkify(line[2:])}</li>')
             continue
         if in_list:
             out.append('</ul>')
@@ -94,6 +167,8 @@ def to_html(text):
         out.append(f'<p>{esc}</p>' if esc.strip() else '')
     if in_list:
         out.append('</ul>')
+    if UNRESOLVED:
+        print('warning: unlinked references: ' + ', '.join(sorted(set(UNRESOLVED))), file=sys.stderr)
     return ''.join(out)
 
 
@@ -135,14 +210,7 @@ def cmd_post(args):
     text = scrub(text)
     mentions = re.findall(r'@[a-z0-9._=-]+:[a-z0-9.-]+', text)
     room = PUBLIC_ROOM if public else load()['room']
-    if public and mentions:
-        h = to_html(text)
-        for m in mentions:
-            name = m[1:].split(':')[0]
-            h = h.replace(html.escape(m), f'<a href="https://matrix.to/#/{m}">{name}</a>')
-        print(send(room, text, mentions, h))
-    else:
-        print(send(room, text, mentions))
+    print(send(room, text, mentions))
 
 
 def section_changed(s, key, path):
@@ -194,8 +262,6 @@ def cmd_edit(args):
         text = f'{MARK} {text}'
     mentions = re.findall(r'@[a-z0-9._=-]+:[a-z0-9.-]+', text)
     h = to_html(text)
-    for m in mentions:
-        h = h.replace(html.escape(m), f'<a href="https://matrix.to/#/{m}">{m[1:].split(":")[0]}</a>')
     room = PUBLIC_ROOM if public else load()['room']
     new = {'msgtype': 'm.text', 'body': text, 'format': 'org.matrix.custom.html', 'formatted_body': h,
            'm.mentions': {'user_ids': mentions}}
