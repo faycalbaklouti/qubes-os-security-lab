@@ -1,0 +1,113 @@
+## run1 Sat Dec 12 10:13:35 AM UTC 2026  dom0: Qubes release 4.3.2 (R4.3), qubes-core-dom0-4.3.53-1.fc41.noarch, Xen 4.19.6
+### vault: versions
+qubes-split-ssh-1.1.0-1.fc44.noarch
+selinux-policy-targeted-44.13-1.fc44.noarch
+qubes-core-agent-selinux-4.3.48-1.fc44.noarch
+openssh-clients-10.2p1-16.fc44.x86_64
+Enforcing
+system_u:object_r:lib_t:s0 /usr/lib/split-ssh/start-agent
+### vault: create keys and option files (documented layout), boot hook as written by the Ansible role
+total 36
+-rw-------. 1 user user unconfined_u:object_r:ssh_home_t:s0 411 Dec 12 10:13 id_confirm
+-rw-r--r--. 1 user user unconfined_u:object_r:ssh_home_t:s0  98 Dec 12 10:13 id_confirm.pub
+-rw-r--r--. 1 user user unconfined_u:object_r:ssh_home_t:s0   3 Dec 12 10:13 id_confirm.ssh-add-option
+-rw-------. 1 user user unconfined_u:object_r:ssh_home_t:s0 399 Dec 12 10:13 id_dest
+-rw-r--r--. 1 user user unconfined_u:object_r:ssh_home_t:s0  93 Dec 12 10:13 id_dest.pub
+-rw-r--r--. 1 user user unconfined_u:object_r:ssh_home_t:s0  14 Dec 12 10:13 id_dest.ssh-add-option
+-rw-------. 1 user user unconfined_u:object_r:ssh_home_t:s0 399 Dec 12 10:13 id_life
+-rw-r--r--. 1 user user unconfined_u:object_r:ssh_home_t:s0  94 Dec 12 10:13 id_life.pub
+-rw-r--r--. 1 user user unconfined_u:object_r:ssh_home_t:s0   6 Dec 12 10:13 id_life.ssh-add-option
+#!/bin/sh
+systemctl --no-block restart split-ssh-agent@work.service
+### reboot the vault so the service loads the keys at boot
+### A. after boot (keys loaded by split-ssh-agent@work.service), 45 s later
+getenforce: Enforcing; service: active since Sat 2026-12-12 10:13:58 UTC; now 10:14:43
+system_u:system_r:init_t:s0     root     /usr/bin/sh /usr/lib/split-ssh/start-agent work
+system_u:system_r:unconfined_service_t:s0 root runuser -u user -- ssh-agent -D -a /run/split-ssh/work.sock
+system_u:system_r:unconfined_service_t:s0 user ssh-agent -D -a /run/split-ssh/work.sock
+unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023 user /usr/bin/ssh-agent /etc/X11/xinit/Xclients
+$ split-ssh list work
+256 SHA256:d2LqU2fVI0VgnikLQBtCkDBAmDuJtnHvbza4jALM7wI confirm-each-use (ED25519)
+256 SHA256:mQuKn0vNx1KYmbu3x9SKMgP48QTl/tZ9nX3LeyVT3AU only-github (ED25519)
+256 SHA256:XQUFXt76tzQ9wtBvQO6c34/cHPgFqk1RKHbhT6Wkz54 lifetime-30s (ED25519)
+$ ssh-keygen -Y sign -f pub/id_confirm.pub -n j4 m   # option file: -c
+Signing file m
+Write signature to m.sig
+  => SIGNED (m.sig written)
+$ ssh-keygen -Y sign -f pub/id_life.pub -n j4 m   # option file: -t 30
+Signing file m
+Write signature to m.sig
+  => SIGNED (m.sig written)
+$ ssh-keygen -Y sign -f pub/id_dest.pub -n j4 m   # option file: -h github.com
+Signing file m
+Write signature to m.sig
+  => SIGNED (m.sig written)
+$ journalctl -b | grep AVC | grep start-agent
+      1 AVC avc:  denied  { read } for  pid=604 comm="start-agent" name="id_confirm.ssh-add-option" dev="xvdb" ino=80 scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
+      1 AVC avc:  denied  { read } for  pid=604 comm="start-agent" name="id_dest.ssh-add-option" dev="xvdb" ino=82 scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
+      1 AVC avc:  denied  { read } for  pid=604 comm="start-agent" name="id_life.ssh-add-option" dev="xvdb" ino=81 scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
+$ ausearch -m avc -ts boot -c start-agent
+      1 avc:  denied  { read } for  pid=604 comm="start-agent" name="id_confirm.ssh-add-option" dev="xvdb" ino=80 scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
+      1 avc:  denied  { read } for  pid=604 comm="start-agent" name="id_dest.ssh-add-option" dev="xvdb" ino=82 scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
+      1 avc:  denied  { read } for  pid=604 comm="start-agent" name="id_life.ssh-add-option" dev="xvdb" ino=81 scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
+### B. after the user runs: split-ssh reload work (and waits 35 s)
+Identity added: /home/user/.ssh/identities.d/work/id_confirm (confirm-each-use)
+The user must confirm each use of the key
+No host keys found for destination "github.com"
+getenforce: Enforcing; service: active since Sat 2026-12-12 10:13:58 UTC; now 10:15:20
+system_u:system_r:init_t:s0     root     /usr/bin/sh /usr/lib/split-ssh/start-agent work
+system_u:system_r:unconfined_service_t:s0 root runuser -u user -- ssh-agent -D -a /run/split-ssh/work.sock
+system_u:system_r:unconfined_service_t:s0 user ssh-agent -D -a /run/split-ssh/work.sock
+unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023 user /usr/bin/ssh-agent /etc/X11/xinit/Xclients
+$ split-ssh list work
+256 SHA256:d2LqU2fVI0VgnikLQBtCkDBAmDuJtnHvbza4jALM7wI confirm-each-use (ED25519)
+$ ssh-keygen -Y sign -f pub/id_confirm.pub -n j4 m   # option file: -c
+Signing file m
+Couldn't sign message (signer): agent refused operation
+Signing m failed: agent refused operation
+  => refused (no m.sig)
+$ ssh-keygen -Y sign -f pub/id_life.pub -n j4 m   # option file: -t 30
+  => refused (no m.sig)
+$ ssh-keygen -Y sign -f pub/id_dest.pub -n j4 m   # option file: -h github.com
+  => refused (no m.sig)
+### C. after: sudo systemctl restart split-ssh-agent@work.service (and 35 s)
+getenforce: Enforcing; service: active since Sat 2026-12-12 10:15:22 UTC; now 10:15:57
+unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023 user /usr/bin/ssh-agent /etc/X11/xinit/Xclients
+system_u:system_r:init_t:s0     root     /usr/bin/sh /usr/lib/split-ssh/start-agent work
+system_u:system_r:unconfined_service_t:s0 root runuser -u user -- ssh-agent -D -a /run/split-ssh/work.sock
+system_u:system_r:unconfined_service_t:s0 user ssh-agent -D -a /run/split-ssh/work.sock
+$ split-ssh list work
+256 SHA256:d2LqU2fVI0VgnikLQBtCkDBAmDuJtnHvbza4jALM7wI confirm-each-use (ED25519)
+256 SHA256:mQuKn0vNx1KYmbu3x9SKMgP48QTl/tZ9nX3LeyVT3AU only-github (ED25519)
+256 SHA256:XQUFXt76tzQ9wtBvQO6c34/cHPgFqk1RKHbhT6Wkz54 lifetime-30s (ED25519)
+$ ssh-keygen -Y sign -f pub/id_confirm.pub -n j4 m   # option file: -c
+Signing file m
+Write signature to m.sig
+  => SIGNED (m.sig written)
+$ ssh-keygen -Y sign -f pub/id_life.pub -n j4 m   # option file: -t 30
+Signing file m
+Write signature to m.sig
+  => SIGNED (m.sig written)
+$ ssh-keygen -Y sign -f pub/id_dest.pub -n j4 m   # option file: -h github.com
+Signing file m
+Write signature to m.sig
+  => SIGNED (m.sig written)
+### D. control: setenforce 0, restart the service (and 35 s), then setenforce 1
+getenforce: Permissive; service: active since Sat 2026-12-12 10:15:58 UTC; now 10:16:33
+unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023 user /usr/bin/ssh-agent /etc/X11/xinit/Xclients
+system_u:system_r:init_t:s0     root     /usr/bin/sh /usr/lib/split-ssh/start-agent work
+system_u:system_r:unconfined_service_t:s0 root runuser -u user -- ssh-agent -D -a /run/split-ssh/work.sock
+system_u:system_r:unconfined_service_t:s0 user ssh-agent -D -a /run/split-ssh/work.sock
+$ split-ssh list work
+256 SHA256:d2LqU2fVI0VgnikLQBtCkDBAmDuJtnHvbza4jALM7wI confirm-each-use (ED25519)
+$ ssh-keygen -Y sign -f pub/id_confirm.pub -n j4 m   # option file: -c
+Signing file m
+Couldn't sign message (signer): agent refused operation
+Signing m failed: agent refused operation
+  => refused (no m.sig)
+$ ssh-keygen -Y sign -f pub/id_life.pub -n j4 m   # option file: -t 30
+  => refused (no m.sig)
+$ ssh-keygen -Y sign -f pub/id_dest.pub -n j4 m   # option file: -h github.com
+  => refused (no m.sig)
+Enforcing
+## run1 done Sat Dec 12 10:16:33 AM UTC 2026
