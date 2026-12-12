@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-12 13:33 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-12 13:37 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -53,7 +53,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `J4-judge` | 2026-12-12 10:46 | yes | verdicts.json | J4: judge pass on K2's two side findings (nothing posted) |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
-| `K1a-sub` | 2026-12-12 13:33 | no |  |  |
+| `K1a-sub` | 2026-12-12 13:36 | no |  |  |
 | `K1b-e2e-community-kits` | 2026-12-12 11:38 | yes |  | K1b: end-to-end tests for five community submission kits (12 Dec 2026) |
 | `K1b-sub` | 2026-12-12 12:23 | yes |  | K1b-sub: five community PRs opened (12 Dec 2026) |
 | `K2-e2e-apps` | 2026-12-12 10:02 | yes | status.json | K2: end-to-end runs for three L1c kits (nothing posted) |
@@ -73,9 +73,10 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `L5-e2e-whonix` | 2026-12-12 11:44 | no |  |  |
 | `L6-e2e-mirage` | 2026-12-12 13:27 | yes | status.json | L6b: end-to-end proof for 5 MirageOS PRs |
 | `L7-e2e-windows` | 2026-12-12 13:10 | yes | status.json | L7: Windows / QWT PRs, end-to-end proof (status 2026-12-12 ~11:40 UTC) |
-| `L7b` | 2026-12-12 13:33 | no |  |  |
+| `L7b` | 2026-12-12 13:37 | no |  |  |
 | `L8-e2e-build-boot` | 2026-12-12 13:20 | no |  |  |
 | `LABMUX` | 2026-12-12 13:28 | yes |  | LABMUX: concurrent SSH access to the nested lab dom0s (12 Dec 2026) |
+| `LBL` | 2026-12-12 13:33 | no |  |  |
 | `M-mail-forges` | 2026-12-12 12:11 | yes |  | Lane M: mail kits for projects on forges without an account (2026-12-12) |
 | `M2` | 2026-12-12 12:14 | yes |  | Lane M2: correction mails for the Devuan and Alpine series (12 Dec 2026, ~12:13 UTC) |
 | `MF241` | 2026-12-12 12:28 | yes | status.json | Lane MF241: mirage/qubes-mirage-firewall#241, Randomconv change requested by palainp |
@@ -94,18 +95,19 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `QI-fix` | 2026-12-12 12:49 | no |  |  |
 | `R-pr-descriptions` | 2026-12-12 08:22 | yes | results.json | Lane R: PR description corrections (12 Dec 2026) |
 | `S-qubsd` | 2026-12-12 08:11 | yes | results.json | Lane S: quBSD PR #14 `.Xresources` race closed |
+| `SFX` | 2026-12-12 13:36 | no |  |  |
 | `SG` | 2026-12-12 13:25 | yes | status.json | Lane SG: unman/shaker git-qrexec stdin bug (12 Dec 2026) |
-| `T1-tracker` | 2026-12-12 13:17 | no |  |  |
+| `T1-tracker` | 2026-12-12 13:34 | no |  |  |
 | `T2` | 2026-12-12 12:16 | yes |  | Lane T2: tracker corrections from qusal#148 review and lane M end-to-end runs (12 Dec) |
-| `T3` | 2026-12-12 13:31 | no |  |  |
+| `T3` | 2026-12-12 13:34 | no |  |  |
 | `T4` | 2026-12-12 12:38 | no |  |  |
 | `T5` | 2026-12-12 13:31 | no |  |  |
-| `TR-issues` | 2026-12-12 13:17 | no |  |  |
+| `TR-issues` | 2026-12-12 13:34 | no |  |  |
 | `TR2a` | 2026-12-12 13:19 | yes |  | TR2a summary (12 Dec 2026) |
 | `TR2b` | 2026-12-12 12:23 | no |  |  |
 | `TR2c` | 2026-12-12 12:11 | no |  |  |
 | `TR2d` | 2026-12-12 12:22 | no |  |  |
-| `XK-e2e` | 2026-12-12 13:33 | no |  |  |
+| `XK-e2e` | 2026-12-12 13:37 | no |  |  |
 | `XK-review-carbon` | 2026-12-12 08:49 | yes | verdicts.json | Lane XK-review-carbon: Hostile Review of Nine Anonymous Xen RFC Patch Kits |
 | `orch-grub` | 2026-12-12 08:26 | no |  |  |
 | `orch-wt` | 2026-12-12 08:00 | no |  |  |
