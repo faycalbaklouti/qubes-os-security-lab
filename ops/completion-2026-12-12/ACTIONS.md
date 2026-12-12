@@ -116,3 +116,24 @@
 - 2026-12-12 11:19 UTC TR-issues: appended full traces (<details>) to freedomofpress/securedrop-workstation#2070 body in place (spec sdw2070, tracker d99ad3f)
 - 2026-12-12 11:19 UTC TR-issues: appended full traces (<details>) to Whonix/Whonix-Installer#4 body in place (spec wi4, tracker d99ad3f)
 - 2026-12-12 11:19 UTC TR-issues: appended full traces (<details>) to Kicksecure/tor-control-panel#6 body in place (spec tcp6, tracker d99ad3f)
+- 2026-12-12 11:19 UTC edited QubesOS/qubes-core-admin#1010 body: Tested paragraph + traces at d07a6ff
+- 2026-12-12 11:19 UTC edited QubesOS/qubes-core-admin#1014 body: Tested paragraph + traces at 993fe4e (dropped 'Not run live for this exact commit')
+- 2026-12-12 11:20 UTC edited QubesOS/qubes-core-admin-client#544 body: Tested paragraph + screenshots/GIF + traces at e392257 (L2)
+- 2026-12-12 11:21 UTC edited QubesOS/qubes-desktop-linux-common#84 body: Tested paragraph + full-screen screenshots + traces at 0dc2a69
+- 2026-12-12 11:23 UTC opened QubesOS/qubes-issues#11395 "[low priority] Qube Settings: OK after Apply starts a new Allow full access for N min period" (issue only; full-screen screenshots, MP4 + GIF of the real screen, traces; proof tracker f118f90)
+- 2026-12-12 11:23 UTC opened QubesOS/qubes-issues#11396 "split-ssh on a Fedora vault loads keys without their .ssh-add-option restrictions" and PR QubesOS/qubes-app-linux-split-ssh#3 "start-agent: read .ssh-add-option without a -r test" (signed b17a6d9a, Fixes #11396); issue edited to link the PR; proof tracker 9b40a2f
+- 2026-12-12 11:23 UTC opened QubesOS/qubes-issues issue "[low priority] qvm-convert-pdf --password fails because qubes-pdf-converter doesn't depend on qpdf" (issue only; proof tracker 7ce19f5)
+- 2026-12-12 11:23 UTC (the pdf-converter qpdf issue above is QubesOS/qubes-issues#11397)
+- 2026-12-12 11:23 UTC edited QubesOS/qubes-core-admin-client#542 body: CI test paragraph + CI traces at ae0668f
+- 2026-12-12 11:25 UTC edited QubesOS/qubes-core-qubesdb#88 body: Tested paragraph + traces at 8e1d88f9 (L3)
+- 2026-12-12 11:25 UTC edited Gizooyx/qubes-os-helper#2 body: Tested paragraph + traces at 41efbb3e (L8)
+- 2026-12-12 11:25 UTC edited QubesOS/qubes-core-qubesdb#89 body: Tested paragraph + traces at face0ce4 (L3)
+- 2026-12-12 11:26 UTC edited Rudd-O/ansible-qubes#23 body: Tested paragraph + traces at 67b2aea3 (L8)
+- 2026-12-12 11:26 UTC edited arkenoi/qubes-dispvm-fetch#2 body: Tested paragraph + traces at 4393a11d (L8)
+- 2026-12-12 11:29 UTC edited QubesOS/qubes-builderv2#272 body: Tested paragraph + traces at 1f686374 (L8)
+- 2026-12-12 11:30 UTC edited BawdyAnarchist/quBSD#14 body: Tested paragraph + traces at 87acd18f (L8)
+- 2026-12-12 11:30 UTC edited QubesOS/rust-vmm#1 body: Tested paragraph + traces at d2197b9d (L8)
+- 2026-12-12 11:31 UTC converted QubesOS/rust-vmm#1 to draft (L8: live Xen 4.19.6 grant proof complete; QEMU vhost-user grant frontend not shipped in Qubes 4.3.2)
+- 2026-12-12 11:32 UTC force-pushed QubesOS/qubes-builder-gentoo#15 bc829d15 -> 5c2610a7 (L8: signed commit fixing greedy portage-*.tar.bz2 HTML href match caught by live distfiles.gentoo.org test)
+- 2026-12-12 11:34 UTC edited QubesOS/qubes-core-admin-client#544 body: removed the screen-recording GIF (no cursor/input overlay; screenshots suffice) (L2)
+- 2026-12-12 11:35 UTC edited QubesOS/qubes-gui-agent-linux#280 body: Tested paragraph (RPM rerun) + screenshots + traces at 52d6bc4 (L2)
