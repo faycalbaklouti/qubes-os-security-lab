@@ -1,0 +1,119 @@
+From 2b790c4dee7535449da2b2824d3b6c143ab591b9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 19:58:31 +0000
+Subject: [PATCH 1/2] ext: tolerate created-by-* tags for removed qubes
+
+The "created-by-<vm>" tag handlers in the admin and gui extensions look
+up the creator in app.domains. If that qube no longer exists, the
+lookup raises KeyError and the tag change fails. This happens when:
+
+ - a tag is added by hand, for example by qvm-backup-restore on a qube
+   created by the restore disposable (disp-backup-restore);
+ - a disposable is created from a disposable template whose creator
+   was removed, because DispVM copies the template's tags, including
+   "created-by-*".
+
+Skip the extra tagging and GuiVM setting when the creator is gone,
+like it would be done for a creator without those features.
+
+Related to QubesOS/qubes-issues#9256
+Related to QubesOS/qubes-issues#8618
+Related to QubesOS/qubes-issues#9963
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/ext/admin.py       |  6 +++++-
+ qubes/ext/gui.py         |  6 +++++-
+ qubes/tests/ext_admin.py |  9 +++++++++
+ qubes/tests/ext_gui.py   | 25 +++++++++++++++++++++++++
+ 4 files changed, 44 insertions(+), 2 deletions(-)
+
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index f20cebc9..242f8326 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -213,7 +213,11 @@ class AdminExtension(qubes.ext.Extension):
+     def on_tag_add(self, vm, event, tag, **kwargs):
+         """Add extra tags based on creators 'tag-created-vm-with' feature"""
+         # pylint: disable=unused-argument
+-        created_by = vm.app.domains[tag.partition("created-by-")[2]]
++        try:
++            created_by = vm.app.domains[tag.partition("created-by-")[2]]
++        except KeyError:
++            # the creator does not exist (anymore)
++            return
+         tag_with = created_by.features.get("tag-created-vm-with", "")
+         for tag_with_single in tag_with.split():
+             vm.tags.add(tag_with_single)
+diff --git a/qubes/ext/gui.py b/qubes/ext/gui.py
+index 0b124a76..44074c93 100644
+--- a/qubes/ext/gui.py
++++ b/qubes/ext/gui.py
+@@ -213,7 +213,11 @@ class GUI(qubes.ext.Extension):
+         features
+         """
+         # pylint: disable=unused-argument
+-        created_by = vm.app.domains[tag.partition("created-by-")[2]]
++        try:
++            created_by = vm.app.domains[tag.partition("created-by-")[2]]
++        except KeyError:
++            # the creator does not exist (anymore)
++            return
+         if created_guivm := created_by.features.get("set-created-guivm", None):
+             vm.guivm = vm.app.domains[created_guivm]
+ 
+diff --git a/qubes/tests/ext_admin.py b/qubes/tests/ext_admin.py
+index 9f80610c..e2868820 100644
+--- a/qubes/tests/ext_admin.py
++++ b/qubes/tests/ext_admin.py
+@@ -68,6 +68,15 @@ class TC_50_Admin(qubes.tests.QubesTestCase):
+                         tag,
+                     )
+ 
++    def test_000_tag_add_missing_creator(self):
++        vm = mock.MagicMock()
++        vm.app.domains = {}
++        vm.tags = {"created-by-removed"}
++        self.ext.on_tag_add(
++            vm, "domain-tag-add:created-by-removed", "created-by-removed"
++        )
++        self.assertEqual(vm.tags, {"created-by-removed"})
++
+     def test_001_derived_tags_permission(self):
+         dom0 = mock.MagicMock(spec=qubes.vm.adminvm.AdminVM)
+         for tag in ("guivm-sys-gui", "audiovm-sys-audio", "relayvm-sys-relay"):
+diff --git a/qubes/tests/ext_gui.py b/qubes/tests/ext_gui.py
+index 79347f0c..a339e65d 100644
+--- a/qubes/tests/ext_gui.py
++++ b/qubes/tests/ext_gui.py
+@@ -180,3 +180,28 @@ class TC_71_GUIVM(qubes.tests.QubesTestCase):
+         self._load(work)
+         self.assertIsNone(work.guivm)
+         work.log.error.assert_called_once_with(mock.ANY, "work", gui_x)
++
++
++class TC_72_CreatedBy(qubes.tests.QubesTestCase):
++    def setUp(self):
++        super().setUp()
++        self.ext = qubes.ext.gui.GUI()
++        self.vm = mock.MagicMock()
++        self.vm.guivm = None
++
++    def test_000_set_created_guivm(self):
++        guivm = mock.MagicMock()
++        creator = mock.MagicMock()
++        creator.features = {"set-created-guivm": "sys-gui"}
++        self.vm.app.domains = {"creator": creator, "sys-gui": guivm}
++        self.ext.set_guivm_on_created_by(
++            self.vm, "domain-tag-add:created-by-creator", "created-by-creator"
++        )
++        self.assertIs(self.vm.guivm, guivm)
++
++    def test_010_missing_creator(self):
++        self.vm.app.domains = {}
++        self.ext.set_guivm_on_created_by(
++            self.vm, "domain-tag-add:created-by-removed", "created-by-removed"
++        )
++        self.assertIsNone(self.vm.guivm)
+-- 
+2.43.0
+
