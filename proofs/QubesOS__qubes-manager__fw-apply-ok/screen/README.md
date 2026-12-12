@@ -17,9 +17,9 @@ Each was taken with `timeout 15 gm import -window root png:-`, run as the deskto
 
 ## Video
 
-`qube-settings-ok-after-apply.mp4` (H.264, 1024x768, 58.5 s) shows the whole sequence from 11:07:21 to 11:09:19. It is made from 164 root-window frames grabbed by `../raw/rec.sh` (the same `gm import -window root`, one frame about every 0.7 s; the loop could not reach 2 per second). Each frame is shown for the real time until the next one, except the 75 s wait (11:07:50 to 11:09:01), which plays 10x faster. A 2 s title card, "75 s wait, 10x speed", comes before the wait, and a small "75 s wait, 10x speed" label stays in the bottom-left corner while it plays. `qube-settings-ok-after-apply.srt` is the caption file with the step and the matching log time for each part.
+`qube-settings-ok-after-apply-restarts-full-access.webm` (VP9, 1024x768, 57.5 s) shows the whole sequence from 11:07:21 to 11:09:19. It is made from 164 root-window frames grabbed by `../raw/rec.sh` (the same `gm import -window root`, one frame about every 0.7 s; the loop could not reach 2 per second). Each frame is shown for the real time until the next one, except the 75 s wait (11:07:50 to 11:09:01), which plays 10x faster. A 2 s title card, "75 s wait, 10x speed", comes before the wait, and a small "75 s wait, 10x speed" label stays in the bottom-left corner while it plays. It plays inline on GitHub from the issue. `qube-settings-ok-after-apply.srt` has the step and the matching log time for each part; it was timed for the earlier MP4 of the same frames, which ran about 1 s longer at the end.
 
-`qube-settings-ok-after-apply-key-moments.gif` (768x576, 34 s) has three parts in real time. The first is ticking the box, setting 1 min and clicking Apply (11:07:35 to 11:07:50). The second is the window just before and right after OK (11:09:01 to 11:09:09). The third is the reopened window and the Cancel click (11:09:13 to 11:09:20).
+An earlier H.264 MP4 and a GIF of the key moments were replaced by this WebM; they remain in the tracker history (commit 59a0e09). For the WebM the overlay was drawn again with the same `../raw/overlay.py` from the same frames, with DejaVu Sans instead of Noto Sans as the caption font.
 
 ### Cursor, click and key overlay
 
