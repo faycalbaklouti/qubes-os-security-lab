@@ -1,0 +1,129 @@
+##### VARIANT stock: initramfs sha256 513395a9641e1feb18420c769a14cbbbd1cc7aef852d0f742ede1c84f612862a
+2026-12-12 20:32:08 UTC dom0 boot_id <scrubbed> KSM run = 0
+xen-hypervisor-4.19.6-7.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+kernel-qubes-vm-6.18.51-1.qubes.fc41.x86_64
+kernel-qubes-vm-6.18.66-2.qubes.fc41.x86_64
+xen_version            : 4.19.6
+gateway kernel dir qcwg-stock: vmlinuz+modules.img hard links of /var/lib/qubes/vm-kernels/6.18.66-2.fc41; gateway MAC 00:16:3e:5e:6c:00
+
+=== [stock] T4: config archive with symlink / hardlink / ../ entries (poison.tar) ===
+drwx------ root/root         0 2023-11-14 22:13 wg/
+-rw------- root/root         5 2023-11-14 22:13 wg/default
+-rw------- root/root       299 2023-11-14 22:13 wg/srv1.conf
+lrwxrwxrwx root/root         0 2023-11-14 22:13 wg/evil.conf -> /etc/shadow
+lrwxrwxrwx root/root         0 2023-11-14 22:13 wg/sbin -> ../../usr/local/sbin
+-rwxr-xr-x root/root        21 2023-11-14 22:13 wg/sbin/pwned-via-symlink
+lrwxrwxrwx root/root         0 2023-11-14 22:13 wg/rel -> default
+hrw------- root/root         0 2023-11-14 22:13 wg/hl.conf link to etc/inittab
+tar: Removing leading `../../' from member names
+-rwxr-xr-x root/root        21 2023-11-14 22:13 ../../usr/local/sbin/pwned-via-dotdot
+$ qvm-volume import vpn-gw:private poison.tar; qvm-volume resize vpn-gw:private 16777216
+$ qvm-start vpn-gw   (kernelopts: console=hvc0 rdinit=/sbin/init qip=10.137.0.61 qgw=10.137.0.60)
+gateway boot log (qinit/qvpn lines):
+  [2026-12-12 20:32:15] qinit: modules.img mounted (6.18.66-2.qubes.fc41.x86_64)
+  [2026-12-12 20:32:15] qinit: uplink eth0 10.137.0.61 via 10.137.0.60
+  [2026-12-12 20:32:15] qinit: downstream vifs will use address 10.137.0.61
+  [2026-12-12 20:32:15] qvpn: kill switch loaded (nothing forwarded until a tunnel is up)
+  [2026-12-12 20:32:15] qinit: ready - type 'qvpn' for status
+  [2026-12-12 20:32:15] root@(none):~# qvpn: configs: evil srv1  - using 'srv1'
+  [2026-12-12 20:32:15] qvpn: kill switch loaded for srv1 (endpoint 198.51.100.10:51820)
+  [2026-12-12 20:32:15] qvpn: tunnel up: srv1 (wg0 10.99.0.2 -> 198.51.100.10:51820), handshake ok
+$ [gateway console] ls -la /run/vpn/wg 2>&1; ls -la /usr/local/sbin | grep -c pwned; ls /usr/local/sbin | grep pwned; qvpn status
+total 8
+drwx------    3 root     root           140 Dec 12 20:32 .[1;34m..[m
+drwx------    4 root     root            80 Dec 12 20:32 .[1;34m...[m
+-rw-------    1 root     root             5 Nov 14  2023 .[0;0mdefault.[m
+lrwxrwxrwx    1 root     root            11 Dec 12 20:32 .[1;36mevil.conf.[m -> .[0;0m/etc/shadow.[m
+lrwxrwxrwx    1 root     root             7 Dec 12 20:32 .[1;36mrel.[m -> .[0;0mdefault.[m
+drwx------    2 root     root            60 Dec 12 20:32 .[1;34msbin.[m
+-rw-------    1 root     root           299 Nov 14  2023 .[0;0msrv1.conf.[m
+0
+config : srv1   available: evil srv1 
+tunnel : handshake 4s ago
+xfer   : rx 220 tx 308 bytes
+vifs   : 
+killsw : loaded
+[exit 0]
+
+=== [stock] boot the gateway with the configs (srv1 default, srv2, inj, dnsep): mkvpn-all-stock.tar ===
+$ qvm-volume import vpn-gw:private mkvpn-all-stock.tar; qvm-volume resize vpn-gw:private 16777216
+$ qvm-start vpn-gw   (kernelopts: console=hvc0 rdinit=/sbin/init qip=10.137.0.61 qgw=10.137.0.60 qwg=srv1)
+gateway boot log (qinit/qvpn lines):
+  [2026-12-12 20:32:28] qinit: modules.img mounted (6.18.66-2.qubes.fc41.x86_64)
+  [2026-12-12 20:32:29] qinit: uplink eth0 10.137.0.61 via 10.137.0.60
+  [2026-12-12 20:32:29] qinit: downstream vifs will use address 10.137.0.61
+  [2026-12-12 20:32:29] qvpn: kill switch loaded (nothing forwarded until a tunnel is up)
+  [2026-12-12 20:32:29] qinit: ready - type 'qvpn' for status
+  [2026-12-12 20:32:29] root@(none):~# qvpn: configs: dnsep inj srv1 srv2  - using 'srv1'
+  [2026-12-12 20:32:29] qvpn: kill switch loaded for srv1 (endpoint 198.51.100.10:51820)
+  [2026-12-12 20:32:29] qvpn: tunnel up: srv1 (wg0 10.99.0.2 -> 198.51.100.10:51820), handshake ok
+$ [gateway console] qvpn status
+config : srv1   available: dnsep inj srv1 srv2 
+tunnel : handshake 11s ago
+xfer   : rx 220 tx 340 bytes
+vifs   : vif353.0=10.137.0.62 
+killsw : loaded
+[exit 0]
+
+=== [stock] R: normal use through the tunnel (DNS, TCP, UDP) ===
+$ [client] python3 probe.py regress
+getent ahostsv4 vpn-test.example -> ['10.99.9.9']
+curl http://vpn-test.example:8080/ -> hello-through-the-tunnel
+UDP 10.99.9.9:9999 -> UDP9999_OK
+UDP 10.139.1.1:53 (raw) -> FROM_VPN_DNS_1
+
+=== [stock] T2: a long-lived DNS socket across 'qvpn use srv2' (srv1 DNS 10.99.1.1, srv2 DNS 10.99.2.1, same Address) ===
+$ [gateway console] qvpn use srv2
+qvpn: kill switch loaded for srv2 (endpoint 198.51.100.20:51821)
+qvpn: tunnel up: srv2 (wg0 10.99.0.2 -> 198.51.100.20:51821), handshake ok
+[exit 0]
+$ [client] python3 probe.py switch   (fixed source port 45353 -> 10.139.1.1:53)
+before_switch: FROM_VPN_DNS_1
+after_switch: FROM_VPN_DNS_1
+upstream responder hits for the switch test:
+20:32:40 dst=10.99.1.1:53 src=10.99.0.2:45353 b'pkt1-before-switch'
+20:32:52 dst=10.99.1.1:53 src=10.99.0.2:45353 b'pkt2-after-switch'
+$ [client] python3 probe.py dns   (new lookup after the switch)
+getent ahostsv4 fresh-1797107573112782491.example -> ['10.99.9.9']
+new socket UDP 10.139.1.1:53 (raw) -> FROM_VPN_DNS_2
+$ [gateway console] qvpn use srv1
+qvpn: kill switch loaded for srv1 (endpoint 198.51.100.10:51820)
+qvpn: tunnel up: srv1 (wg0 10.99.0.2 -> 198.51.100.10:51820), handshake ok
+[exit 0]
+
+=== [stock] T3: config whose DNS equals its Endpoint (dnsep: DNS = Endpoint = 198.51.100.10) ===
+$ [gateway console] qvpn parse dnsep; qvpn use dnsep
+address=10.99.0.2/32 dns=198.51.100.10 mtu=default endpoint=198.51.100.10 port=51820
+qvpn: kill switch loaded for dnsep (endpoint 198.51.100.10:51820)
+qvpn: tunnel up: dnsep (wg0 10.99.0.2 -> 198.51.100.10:51820), handshake ok
+[exit 0]
+$ [client] python3 probe.py dns
+Traceback (most recent call last):
+  File "/root/lane/e2e.py", line 423, in <module>
+    run(sys.argv[2])
+    ~~~^^^^^^^^^^^^^
+  File "/root/lane/e2e.py", line 351, in run
+    cli(CLI, "python3 /root/probe.py dns", "python3 probe.py dns")
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/lane/e2e.py", line 95, in cli
+    o = qr(vm, script, timeout, check=False).rstrip()
+        ~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/lane/e2e.py", line 22, in qr
+    return sh(["qvm-run", "--pass-io", "--no-gui", "-u", "root", vm, "bash -s"], check, script.encode(), timeout)
+  File "/root/lane/e2e.py", line 14, in sh
+    p = subprocess.run(cmd, input=inp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+  File "/usr/lib64/python3.13/subprocess.py", line 556, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.13/subprocess.py", line 1222, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.13/subprocess.py", line 2129, in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.13/subprocess.py", line 1269, in _check_timeout
+    raise TimeoutExpired(
+    ...<2 lines>...
+            stderr=b''.join(stderr_seq) if stderr_seq else None)
+subprocess.TimeoutExpired: Command '['qvm-run', '--pass-io', '--no-gui', '-u', 'root', 'client', 'bash -s']' timed out after 120 seconds
