@@ -6,7 +6,7 @@ This page summarises [`xen-4.19-hypervisor-and-qubes-patches.md`](xen-4.19-hyper
 
 ## The short version
 
-- This limited source review did not demonstrate an ordinary-qube takeover. It predates the [later bounded Xen result](../../advisories/01-in-qubes-threat-model-qsb/00a-CRITICAL-xen-ioreq-p2m-host-page-uaf.md), which starts from a compromised device-model qube and does not prove an unassisted guest-to-dom0 chain.
+- This limited source review did not demonstrate an ordinary-qube takeover. It predates the [later bounded Xen result](../../advisories/01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md), which starts from a compromised device-model qube and does not prove an unassisted guest-to-dom0 chain.
 - **5 coding bugs** were found: 4 in patches that Qubes adds to Xen, 1 in Xen's own dom0 library. All need a non-default feature, dom0 access, or an already compromised helper domain.
 - **6 gaps in the protection against CPU side-channel attacks** were found. They depend on the processor: some Intel 12th generation and newer laptops, a few older Intel models, and AMD Zen 1 to Zen 4.
 - **8 parts of Xen were checked and found sound**, and 9 known CPU attack classes were confirmed as mitigated.

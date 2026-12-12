@@ -288,7 +288,7 @@ def check():
     closed_advisory = (ROOT / "advisories/retracted/RETRACTED-19-HIGH-OPTIN-sys-gui-device-backend-domain-check.md").read_text()
     if "RETRACTED" not in closed_advisory or "No security impact was demonstrated" not in closed_advisory:
         errors.append("closed issue #11323 must remain visibly retracted")
-    netback_index = (ROOT / "advisories/01-in-qubes-threat-model-qsb/00d-CRITICAL-xen-netback-multiqueue-mcast-double-free-and-panics.md").read_text()
+    netback_index = (ROOT / "advisories/01-in-qubes-threat-model-qsb/06-MEDIUM-xen-netback-multiqueue-mcast-double-free-and-panics.md").read_text()
     if "10,000 clean post-fix rounds” statement is withdrawn" not in netback_index:
         errors.append("M4-01 unverified post-fix run must stay explicitly retracted")
     pre_panic = ROOT / "traces/25-live-netback-m4-01-pre-fix-kernel-panic.txt"

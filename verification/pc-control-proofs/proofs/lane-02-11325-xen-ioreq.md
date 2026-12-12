@@ -5,7 +5,7 @@
 | Field | Verified Result |
 |---|---|
 | **Upstream Issue / Finding** | `#11325` (`XEN-419-M5-01`) — Ring -1 Xen 4.19 host physical page use-after-free via legacy `ioreq` GFN P2M re-insertion |
-| **Advisory** | `/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/00a-CRITICAL-xen-ioreq-p2m-host-page-uaf.md` |
+| **Advisory** | `/srv/qubes-lab/tracker/advisories/01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md` |
 | **Verified Patch** | `/srv/qubes-lab/tracker/patches/verified/xen-qemu/11325-xen-419-ioreq-p2m-uaf.patch` (`SHA-256: 67c0bcee8e405362d16c3964668b579c415362d704eb788d27b7444cfd961b99`) |
 | **Live Evidence Traces** | Pre-fix: `Trace 23` (`23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt`); Post-fix booted `xen.gz`: `Trace 33` (`33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt`, `PROBE_MAPPED=0`) |
 | **Cross-Boundary Trigger** | Compromised PV device-model stubdomain (`sys-usb-dm` / `sys-net-dm`) executes 5-hypercall lifecycle (`create -> enable(1) -> get_info(0xfeff0) -> decrease_reservation(0xfeff0) -> destroy`) against its paired HVM qube |
