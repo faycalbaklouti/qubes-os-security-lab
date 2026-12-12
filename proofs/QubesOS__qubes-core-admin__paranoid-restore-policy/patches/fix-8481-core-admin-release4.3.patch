@@ -1,0 +1,121 @@
+From 29618d1eada7986407622f865dcad9614a8e64be Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 20:39:15 +0000
+Subject: [PATCH] Allow the remaining paranoid mode restore calls
+
+A paranoid mode restore (qvm-backup-restore --paranoid-mode) still
+makes some Admin API calls that 85-admin-backup-restore.policy refuses:
+
+- admin.vm.Create.DispVM (and CreateInPool.DispVM with --pool), so
+  named disposables in the backup are not restored,
+- admin.property.Get +default_template and +default_dispvm, used by
+  --ignore-missing and --skip-broken when a qube's template isn't
+  available; the refusal aborts the whole restore,
+- admin.vm.notes.Set, so qube notes are not restored,
+- admin.vm.tag.Get, used by older clients to check whether a tag that
+  failed to be set is already there.
+
+Allow them, limited to qubes being restored where the call targets a
+qube. Add an integration test restoring a named DispVM and qube notes
+through a restore DisposableVM.
+
+Fixes QubesOS/qubes-issues#8481
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../85-admin-backup-restore.policy            |  6 +++
+ qubes/tests/integ/backupdispvm.py             | 42 +++++++++++++++++++
+ 2 files changed, 48 insertions(+)
+
+diff --git a/qubes-rpc-policy/85-admin-backup-restore.policy b/qubes-rpc-policy/85-admin-backup-restore.policy
+index c920e03a..b3b52479 100644
+--- a/qubes-rpc-policy/85-admin-backup-restore.policy
++++ b/qubes-rpc-policy/85-admin-backup-restore.policy
+@@ -3,6 +3,7 @@
+ 
+ ## Allow selected DisposableVM perform "paranoid backup restore"
+ admin.vm.Create.AppVM                      *   @tag:backup-restore-mgmt dom0                 allow target=dom0
++admin.vm.Create.DispVM                     *   @tag:backup-restore-mgmt dom0                 allow target=dom0
+ admin.vm.Create.StandaloneVM               *   @tag:backup-restore-mgmt dom0                 allow target=dom0
+ admin.vm.Create.TemplateVM                 *   @tag:backup-restore-mgmt dom0                 allow target=dom0
+ admin.vm.List                              *   @tag:backup-restore-mgmt dom0                 allow target=dom0
+@@ -10,11 +11,16 @@ admin.vm.List                              *   @tag:backup-restore-mgmt dom0
+ admin.vm.List                              *   @tag:backup-restore-mgmt @anyvm               allow target=dom0
+ admin.vm.property.Get  +provides_network       @tag:backup-restore-mgmt @anyvm               allow target=dom0
+ admin.vm.property.Get  +template_for_dispvms   @tag:backup-restore-mgmt @anyvm               allow target=dom0
++## Allow using the default template with --ignore-missing
++admin.property.Get     +default_template       @tag:backup-restore-mgmt dom0                 allow target=dom0
++admin.property.Get     +default_dispvm         @tag:backup-restore-mgmt dom0                 allow target=dom0
+ 
+ ## Allow it to configure just created qubes
+ admin.vm.feature.Set            *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+ admin.vm.firewall.Set           *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
++admin.vm.notes.Set              *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+ admin.vm.property.Set           *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
++admin.vm.tag.Get                *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+ admin.vm.tag.Set                *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+ admin.vm.volume.Import          *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+ admin.vm.volume.ImportWithSize  *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+diff --git a/qubes/tests/integ/backupdispvm.py b/qubes/tests/integ/backupdispvm.py
+index 93f5bfd8..ef7f6678 100644
+--- a/qubes/tests/integ/backupdispvm.py
++++ b/qubes/tests/integ/backupdispvm.py
+@@ -40,6 +40,7 @@ import qubes.tests.integ.backup
+ import qubes.tests.storage_lvm
+ import qubes.vm
+ import qubes.vm.appvm
++import qubes.vm.dispvm
+ import qubes.vm.templatevm
+ import qubes.vm.qubesvm
+ 
+@@ -128,6 +129,47 @@ class TC_00_RestoreInDispVM(qubes.tests.integ.backup.BackupTestsMixin):
+         self.restore_backup(source=backup_path, appvm=self.backupvm.name)
+         self.assertCorrectlyRestored(vms_info, orig_hashes)
+ 
++    def test_020_restore_named_dispvm_and_notes(self):
++        self.loop.run_until_complete(self.backupvm.start())
++        self.loop.run_until_complete(
++            self.backupvm.run_for_stdio("mkdir '/var/tmp/backup directory'")
++        )
++        vms = self.create_backup_vms()
++        try:
++            vms.append(
++                self.app.add_new_vm(
++                    qubes.vm.dispvm.DispVM,
++                    name=self.make_vm_name("named-disp"),
++                    template=next(v for v in vms if v.template_for_dispvms),
++                    label="red",
++                    auto_cleanup=False,
++                )
++            )
++            self.loop.run_until_complete(vms[-1].create_on_disk())
++            notes = {vm.name: "notes of " + vm.name for vm in vms}
++            for vm_name, vm_notes in notes.items():
++                self.app.domains[vm_name].set_notes(vm_notes)
++            self.app.save()
++            orig_hashes = self.vm_checksum(vms)
++            vms_info = self.get_vms_info(vms)
++            self.make_backup(
++                vms, target="/var/tmp/backup directory", target_vm=self.backupvm
++            )
++            self.remove_vms(reversed(vms))
++        finally:
++            del vms
++        backup_path, _ = self.loop.run_until_complete(
++            self.backupvm.run_for_stdio("ls /var/tmp/backup*/qubes-backup*")
++        )
++        backup_path = backup_path.decode().strip()
++        self.restore_backup(source=backup_path, appvm=self.backupvm.name)
++        self.assertCorrectlyRestored(vms_info, orig_hashes)
++        self.assertEqual(
++            self.app.domains[self.make_vm_name("named-disp")].klass, "DispVM"
++        )
++        for vm_name, vm_notes in notes.items():
++            self.assertEqual(self.app.domains[vm_name].get_notes(), vm_notes)
++
+ 
+ def create_testcases_for_templates():
+     return qubes.tests.create_testcases_for_templates(
+-- 
+2.43.0
+

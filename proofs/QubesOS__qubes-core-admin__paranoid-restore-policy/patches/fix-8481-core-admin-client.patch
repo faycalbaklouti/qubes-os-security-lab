@@ -1,0 +1,146 @@
+From b48b02edc57e57d087eaea4e0c0daed827b0f0ae Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 20:39:15 +0000
+Subject: [PATCH] backup/restore: don't abort paranoid restore on refused
+ queries
+
+In paranoid mode the restore runs in a DisposableVM that may call only
+the Admin API methods in 85-admin-backup-restore.policy. Two calls
+outside that list aborted the whole restore:
+
+- restore_info_verify() read app.default_template (or default_dispvm)
+  for every qube whose template is missing, even without
+  --ignore-missing. A refused read raised QubesPropertyAccessError and
+  the restore stopped before restoring anything. Read the default only
+  when it will be used.
+
+- When adding a tag failed, _restore_vms_metadata() checked
+  "tag not in new_vm.tags", which calls admin.vm.tag.Get. A refused
+  check escaped the except block and stopped the restore after the
+  qubes were created but before any data was imported. Use
+  tags.contains_if_allowed(), so the failure is only logged.
+
+QubesOS/qubes-issues#8481
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/backup/restore.py       | 15 ++++---
+ qubesadmin/tests/backup/restore.py | 71 ++++++++++++++++++++++++++++++
+ 2 files changed, 79 insertions(+), 7 deletions(-)
+
+diff --git a/qubesadmin/backup/restore.py b/qubesadmin/backup/restore.py
+index e90231b..400a553 100644
+--- a/qubesadmin/backup/restore.py
++++ b/qubesadmin/backup/restore.py
+@@ -1714,13 +1714,14 @@ class BackupRestore:
+                     present_on_host, present_in_backup)
+ 
+                 if not present_on_host and not present_in_backup:
+-                    if vm_info.vm.klass == 'DispVM':
+-                        default_template = self.app.default_dispvm
+-                    else:
+-                        default_template = self.app.default_template
++                    default_template = None
++                    if self.options.use_default_template:
++                        if vm_info.vm.klass == 'DispVM':
++                            default_template = self.app.default_dispvm
++                        else:
++                            default_template = self.app.default_template
+ 
+-                    if (self.options.use_default_template
+-                            and default_template is not None):
++                    if default_template is not None:
+                         if vm_info.orig_template is None:
+                             vm_info.orig_template = vm_info.template
+                         vm_info.template = default_template.name
+@@ -2195,7 +2196,7 @@ class BackupRestore:
+                 try:
+                     new_vm.tags.add(tag)
+                 except Exception as err:  # pylint: disable=broad-except
+-                    if tag not in new_vm.tags:
++                    if not new_vm.tags.contains_if_allowed(tag):
+                         self.log.error('Error adding tag %s to %s: %s',
+                             tag, vm.name, err)
+ 
+diff --git a/qubesadmin/tests/backup/restore.py b/qubesadmin/tests/backup/restore.py
+index eeeb01c..e96f6f8 100644
+--- a/qubesadmin/tests/backup/restore.py
++++ b/qubesadmin/tests/backup/restore.py
+@@ -109,3 +109,74 @@ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
+ 
+     def test_023_restore_do_success(self):
+         self.restore_do_with_error(None)
++
++    def vm_to_restore(self, name, klass='AppVM', template='missing-tpl'):
++        vm = BackupVM()
++        vm.name = name
++        vm.klass = klass
++        vm.template = template
++        vm.label = 'red'
++        return BackupRestore.VMToRestore(vm)
++
++    def verify_missing_template(self, vm_info):
++        # the template exists neither on the host nor in the backup; the
++        # global default must not be read when it won't be used, since a
++        # paranoid mode restore DisposableVM may not be allowed to read it
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
++            b'0\x00dom0 class=AdminVM state=Running\n'
++        self.restore.restore_info_verify({vm_info.vm.name: vm_info})
++        self.assertNotIn('admin.property.Get',
++                         [call[1] for call in self.app.actual_calls])
++
++    def test_030_verify_no_default_template(self):
++        self.restore.options.use_default_template = False
++        vm_info = self.vm_to_restore('test-vm')
++        self.verify_missing_template(vm_info)
++        self.assertIn(BackupRestore.VMToRestore.MISSING_TEMPLATE,
++                      vm_info.problems)
++        self.assertEqual(vm_info.template, 'missing-tpl')
++
++    def test_031_verify_no_default_dispvm(self):
++        self.restore.options.use_default_template = False
++        vm_info = self.vm_to_restore('test-disp', klass='DispVM')
++        self.verify_missing_template(vm_info)
++        self.assertIn(BackupRestore.VMToRestore.MISSING_TEMPLATE,
++                      vm_info.problems)
++
++    def test_033_verify_default_template(self):
++        self.restore.options.use_default_template = True
++        vm_info = self.vm_to_restore('test-vm')
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
++            b'0\x00dom0 class=AdminVM state=Running\n' \
++            b'fedora class=TemplateVM state=Halted\n'
++        self.app.expected_calls[
++            ('dom0', 'admin.property.Get', 'default_template', None)] = \
++            b'0\x00default=False type=vm fedora'
++        self.restore.restore_info_verify({'test-vm': vm_info})
++        self.assertEqual(vm_info.problems, set())
++        self.assertEqual(vm_info.template, 'fedora')
++        self.assertEqual(vm_info.orig_template, 'missing-tpl')
++
++    def restore_vm_with_tag(self, tag):
++        vm_info = self.vm_to_restore('test-vm', template='fedora')
++        vm_info.vm.tags.add(tag)
++        self.app.expected_calls[('dom0', 'admin.vm.Create.AppVM', 'fedora',
++                                 b'name=test-vm label=red')] = b'0\x00'
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
++            b'0\x00dom0 class=AdminVM state=Running\n' \
++            b'fedora class=TemplateVM state=Halted\n' \
++            b'test-vm class=AppVM state=Halted\n'
++        self.restore._restore_vms_metadata({'test-vm': vm_info})
++        return vm_info
++
++    def test_040_restore_tag_refused(self):
++        # both admin.vm.tag.Set and admin.vm.tag.Get refused by the policy
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.tag.Set', 'some-tag', None)] = b''
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.tag.Get', 'some-tag', None)] = b''
++        with self.assertLogs('qubesadmin.backup', 'ERROR') as log:
++            vm_info = self.restore_vm_with_tag('some-tag')
++        self.assertEqual(vm_info.restored_vm.name, 'test-vm')
++        self.assertIn('Error adding tag some-tag to test-vm',
++                      log.output[0])
+-- 
+2.43.0
+
