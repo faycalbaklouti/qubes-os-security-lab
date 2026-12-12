@@ -8,7 +8,7 @@ Short answer: running `AppVMs -> mirage-firewall <- OpenBSD` (kernelopts `--ipv4
 2. Shutting down the OpenBSD HVM can crash the firewall. Its two vifs (OpenBSD itself and its stubdomain) share Y, and removing both in one XenStore event hits `assert` in `Client_eth.remove_client`.
 3. Stock Mirage forwards AppVM-to-AppVM traffic. Linux `sys-firewall` drops it. This is not flip-specific.
 
-The updated patch fixes all three. We also found that mirage-net-xen's backend (used for every client vif, so also for the OpenBSD vif) spins forever if a frontend writes a bogus ring index. It also spins after 2^32 requests from a well-behaved frontend. The bug is in `shared-memory-ring`, and a separate patch fixes it.
+The updated patch fixes all three. We also found that mirage-net-xen's backend (used for every client vif, so also for the OpenBSD vif) loops without bound if a frontend writes a bogus ring index. **Corrected 12 Dec:** in a live run the firewall does not freeze; it runs out of memory and crashes, and its other clients lose network ([end-to-end record](../proofs/mirage__shared-memory-ring__46/README.md)). It also spins after 2^32 requests from a well-behaved frontend. The bug is in `shared-memory-ring`, and a separate patch fixes it.
 
 None of this meets the QSB bar. Mirage is opt-in, and the issues are a policy bypass for a name-based deny rule and availability bugs. Everything belongs in `02-outside-threat-model-worth-fixing`.
 
@@ -39,7 +39,7 @@ What the backend does with peer-controlled data (mirage-net-xen 2.1.9):
 - GSO toward Mirage is not offered (`gso_tcpv4 = false` in `create_backend_device`).
 - Each client vif gets its own 256 KiB `Fragments.Cache` (`dispatcher.ml` `conf_vif`). The uplink has the same cache, so OpenBSD gets no more reassembly memory than `sys-net` had.
 
-The real problem is in `shared-memory-ring` 3.2.1 (current upstream `8278e6e`), which mirage-net-xen uses for both rings. `Ring.Rpc.Back.ack_requests` loops `while req_cons != req_prod`. `req_cons` is an OCaml int that never wraps. `req_prod` is the 32-bit value the frontend writes. The loop is synchronous and never yields, so the whole unikernel freezes. That is every AppVM's network, not only the vif in question. We ran the real library over a 4 KiB buffer laid out like a netif TX ring:
+The real problem is in `shared-memory-ring` 3.2.1 (current upstream `8278e6e`), which mirage-net-xen uses for both rings. `Ring.Rpc.Back.ack_requests` loops `while req_cons != req_prod`. `req_cons` is an OCaml int that never wraps. `req_prod` is the 32-bit value the frontend writes. The loop is synchronous and never yields. **Corrected 12 Dec** (this said the whole unikernel freezes): on bare-metal Qubes OS 4.3.2 the stock `qubes-mirage-firewall` allocates until Solo5 aborts (`Fatal error: allocation failure during minor GC`), the firewall domain disappears, and every AppVM behind it loses network, not only the vif in question. This was shown for both the backend and the frontend ring; with PR #46 the bad index is refused and the firewall keeps running ([end-to-end record](../proofs/mirage__shared-memory-ring__46/README.md)). We ran the real library over a 4 KiB buffer laid out like a netif TX ring:
 
 | Test (`tests/ring/ring_test.ml`) | Stock `shared-memory-ring` | With `shared-memory-ring-v2.patch` |
 |---|---|---|

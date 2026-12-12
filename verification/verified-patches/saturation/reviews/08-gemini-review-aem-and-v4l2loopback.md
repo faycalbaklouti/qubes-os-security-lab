@@ -1,5 +1,7 @@
 # Hostile Opposite-Family Review (`qubes-antievilmaid`) & Out-of-Tree Kernel Module Audit (`v4l2loopback`)
 
+> **Note (12 December 2026):** upstream `v4l2loopback` moved on GitHub from `umlaeute/v4l2loopback` to [`v4l2loopback/v4l2loopback`](https://github.com/v4l2loopback/v4l2loopback); the old name redirects. The review text below keeps the name it used on 4 December.
+
 - **Reviewer:** `gemini/gemini-4-carbon`
 - **Date:** 2026-12-04
 - **Workspace:** `/srv/qubes-lab/runs/saturation-20261204/verify-gemini-aem-v4l2/` (`/srv/qubes-lab/tracker/` and `/srv/qubes-lab/repos/` untouched)
