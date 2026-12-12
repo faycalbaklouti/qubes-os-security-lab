@@ -2,13 +2,14 @@
 
 Any qube can freeze xenstore for every other qube for about 30 seconds per transaction, and any qube can fill dom0's root file system with console output in about half an hour. Both are availability problems only: no data is read or changed in another domain.
 
-Qubes treats denial of service as outside its security bulletin bar, so this report sits in folder `02`. A third bug, in the live-update stream of upstream Xen 4.22 and `staging`, does not affect Qubes 4.3 (Xen 4.19).
+Qubes treats denial of service as outside its security bulletin bar, so this report sits in folder `02`. The Qubes maintainer declined both Qubes pull requests for these fixes; see [Upstream response](#upstream-response). A third bug, in the live-update stream of upstream Xen 4.22 and `staging`, does not affect Qubes 4.3 (Xen 4.19).
 
 | | |
 |---|---|
 | **Classification** | Folder `02`, availability only. MEDIUM for the `xenstored` stall and the `xenconsoled` disk fill. |
 | **Affected versions** | C `xenstored` and `xenconsoled` in Qubes `xen` `4.19.6-7` and `xen.git` `staging` `f0afc445e945`. The `pad` bug: Xen 4.22.0 and later, `staging`. |
 | **How it was proven** | Unit harness that links the real `tools/xenstored/*.c` objects with mocked Xen libraries, timed at `-O2` and under ASan/UBSan. `xenconsoled`: real `main.c` and `io.c` built with `-Wall -Wextra -Werror -fsanitize=address,undefined`, plus a read-only check of the Qubes 4.3.2 dom0 unit and `logrotate` files. Nothing was run against a live dom0 `xenstored` or `xenconsoled`. |
+| **Upstream** | Qubes PRs [`qubes-vmm-xen#229`](https://github.com/QubesOS/qubes-vmm-xen/pull/229) (`xenstored`) and [`#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230) (`xenconsoled` cap) were both closed by marmarek on 11 December 2026; see [Upstream response](#upstream-response). RFC patches posted to xen-devel on 11 December 2026: watch-event stall [`<179702201014.2145917.10148309666026579964@proton.me>`](https://lore.kernel.org/all/179702201014.2145917.10148309666026579964@proton.me/), XSA-514 `pad` [`<179702205200.2146249.12105238401246341791@proton.me>`](https://lore.kernel.org/all/179702205200.2146249.12105238401246341791@proton.me/), transaction accounting [`<179702199546.2145845.9867698282935870140@proton.me>`](https://lore.kernel.org/all/179702199546.2145845.9867698282935870140@proton.me/), stale permissions [`<179702202398.2145993.3535202037793104587@proton.me>`](https://lore.kernel.org/all/179702202398.2145993.3535202037793104587@proton.me/), `DOMID_ANY` [`<179702203767.2146074.10639093054612052308@proton.me>`](https://lore.kernel.org/all/179702203767.2146074.10639093054612052308@proton.me/), `xenconsoled` log cap [`<179702206591.2146451.14048442832911466255@proton.me>`](https://lore.kernel.org/all/179702206591.2146451.14048442832911466255@proton.me/). No replies yet. |
 | **Verified fix** | `xenstored`: [`03`](../../patches/verified/ecosystem-xenstored-20261211/03-xen-staging-xenstored-0001-connection-reset-target-release.patch) to [`08`](../../patches/verified/ecosystem-xenstored-20261211/08-xen-staging-xenstored-0006-xs-state-watch-ext-pad-v2.patch) (RFC series for `staging`) and [`09`](../../patches/verified/ecosystem-xenstored-20261211/09-qubes-vmm-xen-4.19.6-7-xenstored-watch-event-and-ta-accounting-v2.diff) (the guest-reachable part for Qubes 4.19.6-7). `xenconsoled`: [`10`](../../patches/verified/ecosystem-xenstored-20261211/10-qubes-vmm-xen-4.19.6-7-xenconsoled-log-cap-v2.diff) and [`11`](../../patches/verified/ecosystem-xenstored-20261211/11-xen-staging-xenconsoled-log-cap-v2.diff). |
 
 ## 1. `send_event()` stall in C `xenstored`
@@ -32,7 +33,7 @@ Trade-off: a guest whose own nodes already use most of its memory quota now has 
 
 The struct is `uint32_t`, three `uint16_t`, then `uint8_t data[]`. So `sizeof` is 12 but `offsetof(data)` is 10. The writer puts the path at offset 12 after two uninitialized stack bytes, and the reader takes it from offset 10. On the next live update `xenstored` either aborts or restores watches with the wrong path and token. Any guest can register depth watches, because `XENSTORE_SERVER_FEATURE_WATCHDEPTH` is in the default features. The administrator's next live update then trips it. The harness shows `FATAL: allocation error for read watch` on unpatched `staging`.
 
-Watch depth shipped in Xen 4.22.0. Qubes 4.3 uses Xen 4.19 and is not affected. The fix adds the `pad` field the migration spec already documents (`docs/designs/xenstore-migration.md`) and still reads streams written by an unfixed 4.22 `xenstored`.
+Watch depth shipped in Xen 4.22.0. Qubes 4.3 uses Xen 4.19 and is not affected. Qubes also does not support xenstore live update at all (marmarek on `qubes-vmm-xen#229`), so this part has no Qubes impact. The fix adds the `pad` field the migration spec already documents (`docs/designs/xenstore-migration.md`) and still reads streams written by an unfixed 4.22 `xenstored`.
 
 ## 3. Unbounded guest console logs in `xenconsoled`
 
@@ -40,7 +41,7 @@ Qubes 4.3.2 dom0 runs `xenconsoled --log=all --timestamp=all` on the 20 GiB root
 
 The fix caps each log file at 64 MiB by default (`-m`/`--log-max-size=BYTES`, `0` disables). It checks the size with `fstat()` on the open file, so both `logrotate copytruncate` and a `SIGHUP` reopen resume logging. Output to `xl console` is not affected. The first version accepted `--log-max-size=-1` (it wrapped to 18 EiB) and made 4,096 `fstat()` calls per 2 KiB batch once capped. v2 rejects negative values and makes one call per batch.
 
-Trade-off: once a file reaches the cap, new console output for that qube is not logged until the file is rotated.
+Trade-off: once a file reaches the cap, new console output for that qube is not logged until the file is rotated. The Qubes maintainer declined this cap for Qubes because it may lose important logs (`qubes-vmm-xen#230`).
 
 ## Am I affected?
 
@@ -57,7 +58,7 @@ du -sh /var/log/xen/console; df -h /
 
 There is no workaround for the `xenstored` stall short of shutting down the qube that causes it.
 
-For the console logs, if you don't need guest console logs in dom0, an override that logs only the hypervisor stops the disk fill. This was not tested in the lab; check that the `ExecStart` line matches yours first.
+For the console logs, an override that logs only the hypervisor stops the disk fill. **Caveat:** `--log=hv` stops logging guest console output completely, That loses more than the size cap, which the Qubes maintainer declined because it may lose important logs. Use it only if you accept losing those logs. This was not tested in the lab; check that the `ExecStart` line matches yours first.
 
 ```sh
 sudo systemctl edit xenconsoled
@@ -72,6 +73,14 @@ Adding `maxsize` to `/etc/logrotate.d/xen` only helps when `logrotate` runs, whi
 ## Verify after patching
 
 `xenconsoled --help` lists `-m, --log-max-size=BYTES`, and `xenconsoled --log-max-size=-1` exits with an error instead of starting. For `xenstored` there is no simple user-side check; the harness numbers above are the evidence.
+
+## Upstream response
+
+marmarek closed [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230) (`xenconsoled` log cap) on 11 December 2026: "This is not wanted, may cause loosing important logs. And also, please do not open minor pull request, as you are basically doing denial of service on our review." We acknowledged that and apologised on the PR.
+
+He closed [`qubes-vmm-xen#229`](https://github.com/QubesOS/qubes-vmm-xen/pull/229) (`xenstored` stall and XSA-514 `pad`) the same day: "We don't support xenstore live update, and relevant XSA (and other) patches are pulled via point releases (on devel version, which doesn't have full security support)."
+
+So neither fix will be carried in Qubes. Any fix would come from upstream Xen through a point release. The RFC patches on xen-devel are listed in the table at the top.
 
 ## Review verdicts and refuted claims
 
