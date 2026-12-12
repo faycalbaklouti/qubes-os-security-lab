@@ -319,7 +319,7 @@ This section covers the patch targets from before 11 December 2026 that never ha
 | `fwupd-contrib-qubes-2.0.16-3.patch` | Already contacted: [`fwupd/fwupd#11575`](https://github.com/fwupd/fwupd/pull/11575) (merged 11 Dec 2026). |
 | `05-devuan-builder-security-hardening.diff` | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Devuan 6 community template (`waterfish/allinone`); a stopped `qubes-firewall` fails open (Trace 64). |
 | `06-devuan-qports-security-hardening.diff` | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Same Devuan template. |
-| `39-alpine-qports-qubes-vm-core-openrc-firewall-proxy-v2.diff` | Not sent: non-GitHub forge (`ayakael.net` Forgejo) and no credentials here. |
+| `39-alpine-qports-qubes-vm-core-openrc-firewall-proxy-v3.diff` | Not sent: non-GitHub forge (`ayakael.net` Forgejo) and no credentials here. |
 | `40-alpine-qports-qubes-input-proxy-v2.diff` | Not sent: non-GitHub forge (`ayakael.net` Forgejo) and no credentials here. |
 | `41-alpine-qports-ci-https-mirror.diff` | Not sent: non-GitHub forge (`ayakael.net` Forgejo) and no credentials here. |
 | `42-alpine-qubes-builder-alpine-hardening-v2.diff` | Not sent: non-GitHub forge (`ayakael.net` Forgejo) and no credentials here. |

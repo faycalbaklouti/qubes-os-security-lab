@@ -59,7 +59,7 @@ None of these patches was installed and run in a live Qubes qube, and none of th
 | [`36`](36-whonix-firewall-workstation-ipv6-nontcp.diff) | `Whonix/whonix-firewall` `919cbd69` | `meta l4proto != tcp` on the Workstation | Network namespaces; 95 dry-run checks | Same rule as the earlier `44-LOW` proposal |
 | [`37`](37-kicksecure-privleap-reset-stream-stdin.diff) | `Kicksecure/privleap` `f78dcfdd` | Reset `StreamStdin` between actions | Parse test; `autopkgtest` (same 2 timing failures before and after) | Hardening |
 | [`38`](38-alpine-qports-git-remote-qubes-qrexec-arg-v2.diff) | `ayakael.net/forge/qports` `b4549947` | Restore the trusted qrexec argument | `abuild` verify; server and client test | v2 |
-| [`39`](39-alpine-qports-qubes-vm-core-openrc-firewall-proxy-v2.diff) | `qports` `b4549947` | OpenRC nftables firewall, DNAT, updates proxy | `abuild`, `nft -c`, DNAT test | v2 |
+| [`39`](39-alpine-qports-qubes-vm-core-openrc-firewall-proxy-v3.diff) | `qports` `b4549947` | OpenRC nftables firewall, DNAT, updates proxy | `abuild`, `nft -c`, DNAT test | v3: v2 listed `dnat-to-ns-use-openrc.patch` in `source=` and the checksums but did not include the file, so `abuild fetch` failed; v3 adds it (12 Dec 2026) |
 | [`40`](40-alpine-qports-qubes-input-proxy-v2.diff) | `qports` `b4549947` | Input proxy RPC name and arguments | `abuild`, Alpine shell test | v2 |
 | [`41`](41-alpine-qports-ci-https-mirror.diff) | `qports` `b4549947` | CI mirror over HTTPS | Source | |
 | [`42`](42-alpine-qubes-builder-alpine-hardening-v2.diff) | `ayakael.net/forge/qubes-builder-alpine` `e96243bf` | HTTPS bootstrap with vendored Alpine keys, no `--allow-untrusted` | Real 3.21 and 3.25 bootstraps | v2 |
