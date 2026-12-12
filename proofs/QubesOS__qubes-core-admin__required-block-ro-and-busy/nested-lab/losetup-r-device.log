@@ -1,0 +1,115 @@
+host=dom0 boot_id=67a87fa9-1d40-4abe-a6a0-7488be1aa60a 2026-12-12T15:39:18Z
+qubes-core-dom0-4.3.53-1.fc41.noarch
++ qvm-shutdown --wait e2e-u2v-fe
+++ qvm-usb list --assignments
+++ grep -c .
++ for a in $(qvm-usb list --assignments 2> /dev/null | grep -c .)
++ :
++ qvm-usb unassign e2e-u2v-fe
++ tail -1
+Error: Got empty response from qubesd. See journalctl in dom0 for details.
++ qvm-run -p -u root e2e-u2v-usb 'qubesdb-rm /qubes-usb-devices/1-1/; qubesdb-rm /qubes-usb-devices/; qubesdb-write /qubes-usb-devices '\'''\'''
++ qvm-start --skip-if-running e2e-u2v-usb e2e-u2v-b2
++ qvm-run -p -u root e2e-u2v-usb 'losetup -D; truncate -s 64M /root/ro.img /root/rw.img; echo RO-ORIGINAL | dd of=/root/ro.img conv=notrunc status=none; echo RW-ORIGINAL | dd of=/root/rw.img conv=notrunc status=none; losetup -r /dev/loop0 /root/ro.img; losetup /dev/loop1 /root/rw.img; sleep 2; cat /sys/block/loop0/ro /sys/block/loop1/ro; qubesdb-read /qubes-block-devices/loop0/mode; qubesdb-read /qubes-block-devices/loop1/mode'
+1
+0
+r
+w
++ qvm-block list e2e-u2v-usb
+e2e-u2v-usb:loop0  Block_Storage: hosted by e2e-u2v-usb /root/ro.img  
+e2e-u2v-usb:loop1  Block_Storage: hosted by e2e-u2v-usb /root/rw.img  
++ : '=== 1. manual attach of the read-only device, asking for read-write: refused ==='
++ qvm-start e2e-u2v-fe
++ qvm-block attach e2e-u2v-fe e2e-u2v-usb:loop0 -o read-only=no
+Error: This device can be attached only read-only
++ echo rc=1
+rc=1
++ : '=== 2. manual attach without options: attached read-only ==='
++ qvm-block attach e2e-u2v-fe e2e-u2v-usb:loop0
++ echo rc=0
+rc=0
++ qvm-block list e2e-u2v-usb
+e2e-u2v-usb:loop0  Block_Storage: hosted by e2e-u2v-usb /root/ro.img  e2e-u2v-fe (attached: read-only=yes, frontend-dev=xvdi)
+e2e-u2v-usb:loop1  Block_Storage: hosted by e2e-u2v-usb /root/rw.img  
++ virsh -c xen dumpxml e2e-u2v-fe
++ grep -B3 -A8 loop0
+    </disk>
+    <disk type='block' device='disk'>
+      <driver name='phy' type='raw'/>
+      <source dev='/dev/loop0'/>
+      <backenddomain name='e2e-u2v-usb'/>
+      <script path='/etc/xen/scripts/qubes-block'/>
+      <target dev='xvdi' bus='xen'/>
+      <readonly/>
+    </disk>
+    <controller type='xenbus' index='0'/>
+    <console type='pty' tty='/dev/pts/7'>
+      <source path='/dev/pts/7'/>
++ qvm-run -p -u root e2e-u2v-fe 'cat /sys/block/xvdi/ro'
+1
++ qvm-block detach e2e-u2v-fe e2e-u2v-usb:loop0
++ qvm-shutdown --wait e2e-u2v-fe
++ : '=== 3. --required assignment of the same read-only device, no options ==='
++ qvm-block assign --required e2e-u2v-fe e2e-u2v-usb:loop0
++ echo 'assign rc=0'
+assign rc=0
++ qvm-block list --assignments e2e-u2v-usb
++ head
+e2e-u2v-usb:loop0  :0                                                 *e2e-u2v-fe (required)
+e2e-u2v-usb:loop0  Block_Storage: hosted by e2e-u2v-usb /root/ro.img  
+e2e-u2v-usb:loop1  Block_Storage: hosted by e2e-u2v-usb /root/rw.img  
++ qvm-start e2e-u2v-fe
++ echo 'qvm-start rc=0'
+qvm-start rc=0
++ virsh -c xen dumpxml e2e-u2v-fe
++ grep -B3 -A8 loop0
+    </disk>
+    <disk type='block' device='disk'>
+      <driver name='phy' type='raw'/>
+      <source dev='/dev/loop0'/>
+      <backenddomain name='e2e-u2v-usb'/>
+      <script path='/etc/xen/scripts/qubes-block'/>
+      <target dev='xvdi' bus='xen'/>
+    </disk>
+    <controller type='xenbus' index='0'/>
+    <console type='pty' tty='/dev/pts/7'>
+      <source path='/dev/pts/7'/>
+      <target type='xen' port='0'/>
++ qvm-run -p -u root e2e-u2v-fe 'cat /sys/block/xvdi/ro; head -c 12 /dev/xvdi; echo; echo GUEST-WROTE | dd of=/dev/xvdi conv=notrunc oflag=direct 2>&1; sync; head -c 12 /dev/xvdi; echo'
+0
+RO-ORIGINAL
+
+dd: fsync failed for '/dev/xvdi': Input/output error
+0+1 records in
+0+1 records out
+12 bytes copied, 0.0128375 s, 0.9 kB/s
+RO-ORIGINAL
+
++ qvm-run -p -u root e2e-u2v-usb 'head -c 12 /root/ro.img; echo; cat /sys/block/loop0/ro; dmesg | tail -5'
+RO-ORIGINAL
+
+1
+[  335.562065] loop1: detected capacity change from 0 to 131072
+[  374.977919] xen-blkback: backend/vbd/10/51840: using 1 queues, protocol 1 (x86_64-abi) persistent grants
+[  401.363026] xen-blkback: backend/vbd/11/51840: using 1 queues, protocol 1 (x86_64-abi) persistent grants
+[  413.687575] Trying to write to read-only block-device loop0
+[  413.688387] I/O error, dev loop0, sector 0 op 0x1:(WRITE) flags 0x8800 phys_seg 1 prio class 2
++ xl block-list e2e-u2v-fe
+Vdev  BE  handle state evt-ch ring-ref BE-path                       
+51712 0   11     4     7      8        /local/domain/0/backend/vbd/11/51712
+51728 0   11     4     8      9        /local/domain/0/backend/vbd/11/51728
+51744 0   11     4     9      10       /local/domain/0/backend/vbd/11/51744
+51760 0   11     4     10     11       /local/domain/0/backend/vbd/11/51760
+51840 7   11     4     11     13       /local/domain/7/backend/vbd/11/51840
++ set +x
+### journal
+Dec 12 15:39:19 dom0 qubesd[2384]: WARNING: protocol error for call b'admin.vm.device.usb.Available'+b'' (b'dom0' → b'e2e-u2v-usb') with payload of 0 bytes
+Dec 12 15:39:19 dom0 qubesd[2384]: WARNING: protocol error for call b'admin.vm.device.usb.Available'+b'' (b'dom0' → b'e2e-u2v-usb') with payload of 0 bytes
+Dec 12 15:39:23 dom0 qubesd[2384]: INFO: vm.e2e-u2v-fe: Starting qube e2e-u2v-fe
+Dec 12 15:39:26 dom0 qubesd[2384]: INFO: vm.e2e-u2v-fe: Setting Qubes DB info for the qube
+Dec 12 15:39:26 dom0 qubesd[2384]: INFO: vm.e2e-u2v-fe: Starting Qubes DB
+Dec 12 15:39:26 dom0 qubesd[2384]: INFO: vm.e2e-u2v-fe: Activating qube
+Dec 12 15:40:06 dom0 qubesd[2384]: INFO: vm.e2e-u2v-fe: Starting qube e2e-u2v-fe
+Dec 12 15:40:08 dom0 qubesd[2384]: INFO: vm.e2e-u2v-fe: Setting Qubes DB info for the qube
+Dec 12 15:40:08 dom0 qubesd[2384]: INFO: vm.e2e-u2v-fe: Starting Qubes DB
+Dec 12 15:40:08 dom0 qubesd[2384]: INFO: vm.e2e-u2v-fe: Activating qube
