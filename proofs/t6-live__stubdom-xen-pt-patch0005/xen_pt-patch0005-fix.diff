@@ -1,0 +1,44 @@
+diff --git a/hw/xen/xen_pt.c b/hw/xen/xen_pt.c
+index 29744d4..fc84f71 100644
+--- a/hw/xen/xen_pt.c
++++ b/hw/xen/xen_pt.c
+@@ -371,7 +371,7 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+                 return;
+             }
+ 
+-            emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
++            emul_mask |= (uint32_t)(((1ULL << (reg->size * 8)) - 1ULL) << ((find_addr & 3) * 8));
+ 
+             /* calculate next address to find */
+             emul_len -= reg->size;
+@@ -400,21 +400,25 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+     val >>= (addr & 3) << 3;
+ 
+     /* store emulated registers after calling their handlers */
+-    write_val = val;
++    emul_mask >>= (addr & 3) << 3;
+     for (index = 0; index < len; index += emul_len) {
+         emul_len = 0;
+-        while (emul_mask & 0xff) {
++        while (index + emul_len < len && (emul_mask & 0xff)) {
+             emul_len++;
+             emul_mask >>= 8;
+         }
+         if (emul_len) {
+-            uint32_t mask = ((1L << (emul_len * 8)) - 1);
+-            pci_default_write_config(d, addr + index, write_val & mask, emul_len);
++            uint32_t saved_w1c = 0;
++            write_val = 0;
++            memcpy(&write_val, d->config + addr + index, emul_len);
++            memcpy(&saved_w1c, d->w1cmask + addr + index, emul_len);
++            memset(d->w1cmask + addr + index, 0, emul_len);
++            pci_default_write_config(d, addr + index, write_val, emul_len);
++            memcpy(d->w1cmask + addr + index, &saved_w1c, emul_len);
+         } else {
+             emul_mask >>= 8;
+             emul_len = 1;
+         }
+-        write_val >>= emul_len * 8;
+     }
+ 
+     memory_region_transaction_commit();
