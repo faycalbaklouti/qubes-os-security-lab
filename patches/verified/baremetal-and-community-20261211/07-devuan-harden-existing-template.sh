@@ -14,11 +14,11 @@ echo "[1/9] Locking default 'devuan' passwords on root and user..."
 passwd -l root
 passwd -l user
 
-echo "[2/9] Switching APT sources to official HTTPS Devuan CDN with -security and -updates..."
+echo "[2/9] Switching APT sources to HTTPS Devuan mirror (same mirror the template ships with) with -security and -updates..."
 cat > /etc/apt/sources.list << 'APT_EOF'
-deb https://deb.devuan.org/merged excalibur main non-free-firmware
-deb https://deb.devuan.org/merged excalibur-security main non-free-firmware
-deb https://deb.devuan.org/merged excalibur-updates main non-free-firmware
+deb https://mirrors.dotsrc.org/devuan/merged excalibur main non-free-firmware
+deb https://mirrors.dotsrc.org/devuan/merged excalibur-security main non-free-firmware
+deb https://mirrors.dotsrc.org/devuan/merged excalibur-updates main non-free-firmware
 APT_EOF
 
 echo "[3/9] Cleaning baked machine-id and random-seed..."

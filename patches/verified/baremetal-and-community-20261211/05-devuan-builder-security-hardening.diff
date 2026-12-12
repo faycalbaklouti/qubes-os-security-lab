@@ -1,7 +1,44 @@
-diff -ruN a/prepare-chroot-devuan b/prepare-chroot-devuan
---- a/prepare-chroot-devuan	2026-05-18 12:38:08.000000000 +0000
-+++ b/prepare-chroot-devuan	2026-12-11 05:53:12.780780967 +0000
-@@ -20,6 +20,10 @@
+From a683459d35e8898a7dee844def0465fb32141e34 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [PATCH allinone R4.3-0.0.7 v2] builder-devuan: lock default
+ passwords, add /rw mount flags, enable updates
+
+Templates built with this builder ship root and user with the password
+"devuan" and a getty on hvc0, so any PAM service added later (sshd, VNC,
+a screen locker) accepts it. Lock both accounts, as the official Qubes
+templates do.
+
+/dev/xvdb is mounted on /rw without nodev and /rw/home is bound to /home
+without nosuid,nodev. Add the flags that upstream qubes-builder-debian
+uses.
+
+The template only gets the excalibur and excalibur-security suites.
+Add excalibur-updates on the same mirror, and fail early if the Devuan
+keyring is missing on the build host.
+
+Clear /etc/machine-id, the D-Bus machine-id and the urandom seed at the
+end of the build so qubes don't share them. Install sudo, cron and
+initscripts, and add eudev and procps to the sysinit runlevel.
+
+Tested end to end: built devuan6-minimal with this builder (01README
+fast build) in a devuan:excalibur container, installed it on bare-metal
+Qubes OS 4.3.2 and booted AppVMs from it: root and user show "L" in
+passwd -S, /rw is mounted rw,nodev, apt-get update through
+qubes.UpdatesProxy reaches excalibur, -security and -updates.
+---
+ builder-devuan/prepare-chroot-devuan          |  4 +++
+ .../template_devuan/04_install_qubes.sh       | 19 +++++-------
+ builder-devuan/template_devuan/09_cleanup.sh  |  7 ++++-
+ .../template_devuan/distribution.sh           | 29 ++++++++++---------
+ builder-devuan/template_devuan/packages.list  |  8 ++---
+ 5 files changed, 37 insertions(+), 30 deletions(-)
+
+diff --git a/builder-devuan/prepare-chroot-devuan b/builder-devuan/prepare-chroot-devuan
+index abb8c08..021d91f 100755
+--- a/builder-devuan/prepare-chroot-devuan
++++ b/builder-devuan/prepare-chroot-devuan
+@@ -20,6 +20,10 @@ DIST=$2
  
  set -e
  
@@ -12,19 +49,11 @@ diff -ruN a/prepare-chroot-devuan b/prepare-chroot-devuan
  required_tools_list="debootstrap mount"
  for required_tool in $required_tools_list; do
     if ! command -v "$required_tool" >/dev/null 2>&1 ; then
-@@ -54,7 +58,7 @@
-     while ! COMPONENTS="" $DEBOOTSTRAP_PREFIX debootstrap --arch=amd64 \
-                 --include=ncurses-term,devuan-keyring,$apt_https_pkgs,$eatmydata_maybe \
-                 --keyring="/usr/share/keyrings/devuan-archive-keyring.gpg" \
--                $DIST $DIR https://mirrors.dotsrc.org/devuan/merged
-+                $DIST $DIR https://deb.devuan.org/merged
-     do
-         if [ $retry -le 3 ]; then
-             cat "$DIR/debootstrap/debootstrap.log"
-diff -ruN a/template_devuan/04_install_qubes.sh b/template_devuan/04_install_qubes.sh
---- a/template_devuan/04_install_qubes.sh	2026-05-22 04:48:49.000000000 +0000
-+++ b/template_devuan/04_install_qubes.sh	2026-12-11 05:53:12.782530578 +0000
-@@ -83,11 +83,11 @@
+diff --git a/builder-devuan/template_devuan/04_install_qubes.sh b/builder-devuan/template_devuan/04_install_qubes.sh
+index 3b284e5..974c487 100755
+--- a/builder-devuan/template_devuan/04_install_qubes.sh
++++ b/builder-devuan/template_devuan/04_install_qubes.sh
+@@ -83,11 +83,11 @@ cat > "${INSTALLDIR}/etc/fstab" <<EOF
  
  # Templates Directories
  /dev/mapper/dmroot /                       ext4 defaults,discard,noatime        1 1
@@ -38,7 +67,7 @@ diff -ruN a/template_devuan/04_install_qubes.sh b/template_devuan/04_install_qub
  /rw/usrlocal    /usr/local  none    noauto,bind,defaults 0 0
  
  # Template Customizations
-@@ -127,12 +127,9 @@
+@@ -127,12 +127,9 @@ usermod -a -G audio user || true
  
  #~ echo "  --> Set template default passwd..."
  
@@ -54,7 +83,7 @@ diff -ruN a/template_devuan/04_install_qubes.sh b/template_devuan/04_install_qub
  
  
  # create /lib/modules for qubes-kernel module mount
-@@ -154,9 +151,9 @@
+@@ -154,9 +151,9 @@ for i in networking xendriverdomain qubes-qrexec-agent qubes-db qubes-meminfo-wr
      chroot_cmd rc-update add $i default ||  true
  done
  
@@ -67,10 +96,11 @@ diff -ruN a/template_devuan/04_install_qubes.sh b/template_devuan/04_install_qub
  
  
  
-diff -ruN a/template_devuan/09_cleanup.sh b/template_devuan/09_cleanup.sh
---- a/template_devuan/09_cleanup.sh	2025-10-26 20:18:14.000000000 +0000
-+++ b/template_devuan/09_cleanup.sh	2026-12-11 05:53:12.780976429 +0000
-@@ -28,7 +28,12 @@
+diff --git a/builder-devuan/template_devuan/09_cleanup.sh b/builder-devuan/template_devuan/09_cleanup.sh
+index 2e6e9cd..8210ea5 100755
+--- a/builder-devuan/template_devuan/09_cleanup.sh
++++ b/builder-devuan/template_devuan/09_cleanup.sh
+@@ -28,7 +28,12 @@ rm -rf "${INSTALL_DIR}/var/cache/apt/pkgcache.bin"
  rm -rf "${INSTALL_DIR}/var/cache/apt/srcpkgcache.bin"
  rm -f "${INSTALL_DIR}/etc/apt/sources.list.d/qubes-builder.list"
  rm -rf "${INSTALL_DIR}/${TMPDIR:?}"
@@ -84,10 +114,11 @@ diff -ruN a/template_devuan/09_cleanup.sh b/template_devuan/09_cleanup.sh
  sed -i "s/$(hostname)/${DIST_NAME}/"  "${INSTALL_DIR}/etc/hosts" || true
  rm -f "${INSTALL_DIR}/etc/initramfs-tools/conf.d/99-template-build.conf" \
      "${INSTALL_DIR}/usr/share/initramfs-tools/modules.d/qubes-template-build"
-diff -ruN a/template_devuan/distribution.sh b/template_devuan/distribution.sh
---- a/template_devuan/distribution.sh	2026-04-23 05:47:03.000000000 +0000
-+++ b/template_devuan/distribution.sh	2026-12-11 05:53:12.781040486 +0000
-@@ -95,9 +95,12 @@
+diff --git a/builder-devuan/template_devuan/distribution.sh b/builder-devuan/template_devuan/distribution.sh
+index 8117cbd..636b267 100644
+--- a/builder-devuan/template_devuan/distribution.sh
++++ b/builder-devuan/template_devuan/distribution.sh
+@@ -95,9 +95,12 @@ function createDbusUuid() {
  # Remove DBUS uuid
  # ==============================================================================
  function removeDbusUuid() {
@@ -103,7 +134,7 @@ diff -ruN a/template_devuan/distribution.sh b/template_devuan/distribution.sh
      fi
  }
  
-@@ -294,16 +297,16 @@
+@@ -294,16 +297,16 @@ function updateDebianSourceList() {
      fi
  
  
@@ -130,9 +161,10 @@ diff -ruN a/template_devuan/distribution.sh b/template_devuan/distribution.sh
  
  }
  
-diff -ruN a/template_devuan/packages.list b/template_devuan/packages.list
---- a/template_devuan/packages.list	2026-05-19 13:50:14.000000000 +0000
-+++ b/template_devuan/packages.list	2026-12-11 05:53:12.781100950 +0000
+diff --git a/builder-devuan/template_devuan/packages.list b/builder-devuan/template_devuan/packages.list
+index 0c1c462..4e4380d 100644
+--- a/builder-devuan/template_devuan/packages.list
++++ b/builder-devuan/template_devuan/packages.list
 @@ -1,10 +1,8 @@
 -#xterm
  alacritty
@@ -147,14 +179,6 @@ diff -ruN a/template_devuan/packages.list b/template_devuan/packages.list
 -#sudo
 +sudo
 +cron
-diff -ruN a/template_devuan/vars.sh b/template_devuan/vars.sh
---- a/template_devuan/vars.sh	2026-04-23 05:43:04.000000000 +0000
-+++ b/template_devuan/vars.sh	2026-12-11 05:53:12.781146800 +0000
-@@ -41,6 +41,7 @@
- # Location to grab Debian packages
- # ------------------------------------------------------------------------------
- DEFAULT_DEBIAN_MIRRORS=(
-+    'https://deb.devuan.org/merged'
-     'https://mirrors.dotsrc.org/devuan/merged'
-     'https://mirrors.tuna.tsinghua.edu.cn/devuan/merged'
-     'https://devuan.keff.org/merged'
+-- 
+2.43.0
+
