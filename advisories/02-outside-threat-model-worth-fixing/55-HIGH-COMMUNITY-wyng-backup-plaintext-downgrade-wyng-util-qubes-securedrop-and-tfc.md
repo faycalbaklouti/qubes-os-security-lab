@@ -1,6 +1,6 @@
 # Third-party Qubes community projects: Wyng encrypted-backup plaintext archive swap (`wyng-backup` `v0.8.1` & Codeberg `09alpha`, `wyng-util-qubes` `09beta` & `10alpha`), `Qubes-Community/Contents`, `SecureDrop Workstation`, and `TFC` (`8` patches across `9` repositories + `2` Codeberg dev branches)
 
-> **Upstream (checked 12 December 2026):** direct mail to the Wyng maintainer (10 Dec 2026); Codeberg has no account for this project, so no issue or PR.
+> **Upstream (checked 12 December 2026):** direct mail to the Wyng maintainer (10 Dec 2026); Codeberg has no account for this project, so no issue or PR. Corrected 12 Dec: the maintainer answered on 11 Dec 2026 and opened [`tasket/wyng-backup#311`](https://codeberg.org/tasket/wyng-backup/issues/311) on Codeberg with a mitigation; related issues are to be linked there.
 
 | | |
 |---|---|

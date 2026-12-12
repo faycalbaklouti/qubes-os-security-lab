@@ -1,6 +1,6 @@
 # Local Linux `6.18.64` `/dev/xen/*` core driver memory-corruption bugs (`gntalloc`, `gntdev`, `evtchn`, `events_base`, `privcmd`)
 
-> **Upstream (checked 12 December 2026):** [`#11331`](https://github.com/QubesOS/qubes-issues/issues/11331) (open, HW42 asked for separate issues).
+> **Upstream (checked 12 December 2026):** [`#11331`](https://github.com/QubesOS/qubes-issues/issues/11331) (open, HW42 asked for separate issues). Corrected 12 Dec: split on 12 Dec 2026; the policy-handler hang is now [`#11399`](https://github.com/QubesOS/qubes-issues/issues/11399) (open), and [`QubesOS/qubes-core-qrexec#256`](https://github.com/QubesOS/qubes-core-qrexec/pull/256) (open) fixes both.
 
 > **Verification summary:** Replaced [withdrawn bundle 22](../../patches/WITHDRAWN.md) with four per-driver Kbuild + ASan/UBSan-verified patches (`11331b`–`11331e` in [`patches/verified/linux-kernel/`](../../patches/verified/linux-kernel/README.md)), booted on PV `dom0` `6.18.65-patched` with `/dev/xen/gntdev` `mremap` verified live ([Trace 35](../../traces/35-live-kernel-11329-11331-netfront-blkfront-gntdev.txt); no default-install privilege escalation claimed because `%qubes` already has `NOPASSWD: ALL`).
 
