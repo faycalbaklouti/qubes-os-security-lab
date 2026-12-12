@@ -1,0 +1,32 @@
+# Packages built the way they ship: rpmbuild of rpm_spec/core-dom0.spec.in in a Fedora 41
+# container (the dom0 release) that has the qubes-core-dom0 build dependencies.
+# Check of the method: rebuilding tag v4.3.53 this way gives the same file digests as the signed
+# qubes-core-dom0-4.3.53-1.fc41.noarch.rpm from yum.qubes-os.org (all files except .pyc and docs).
+# main-branch package on a 4.3.2 dom0: qubes.xml round trip main -> 4.3.53 checked offline first (identical saves).
+before: main e27c86b604addabc59b89ebac42cfe50f3fe2908 (PR merge base)
+  qubes-core-dom0-4.4.1-1.l1e27c86b6.fc41.noarch.rpm  sha256 8623ed01b110203539b56da20956fabe7846731a2933a2593d9c71294c7c23b3
+after:  PR head 5ba01b24ab92f134361ab7dab3862e8048f7c83d
+  qubes-core-dom0-4.4.1-1.l1pr1007.fc41.noarch.rpm  sha256 c1045dcf0bb47c17bd8e9b1bcb84a6a89278afa049ee1b711304e1e154d9e022
+restore: qubes-core-dom0-4.3.53-1.fc41.noarch.rpm (signed, yum.qubes-os.org r4.3 current)  sha256 a76c08f55a98059aa13224a491a986562439e34df736c0f7a021eb7d692b3db6
+
+# install step used in dom0 for each arm (inside the test host's lock):
+rpm -Uvh --oldpackage --replacepkgs <rpm>; systemctl restart qubesd
+# restore step: the same with the signed stock RPM, then rpm -V qubes-core-dom0
+
+$ cat build-core-dom0.sh
+#!/bin/bash
+# usage: build-core-dom0.sh <git-ref> <tag>   -> rpms/<tag>/qubes-core-dom0-*.rpm
+set -euo pipefail
+L=/srv/qubes-lab/runs/completion-20261212/L1-e2e-dom0/build
+REF=$1; TAG=$2
+cd $L/qubes-core-admin
+VER=$(git show $REF:version)
+W=$L/work/$TAG; rm -rf $W; mkdir -p $W/SOURCES $W/SPECS $L/rpms/$TAG
+git archive --prefix=qubes-core-dom0-$VER/ -o $W/SOURCES/qubes-core-dom0-$VER.tar.gz $REF
+git show $REF:rpm_spec/core-dom0.spec.in | sed -e "s/@VERSION@/$VER/" -e "s/@BACKEND_VMM@/xen/" -e "s/^Release:.*/Release:\t1.$TAG%{dist}/" -e "s/@CHANGELOG@//" > $W/SPECS/core-dom0.spec
+echo "$REF $(git rev-parse $REF)" > $L/rpms/$TAG/SOURCE_COMMIT
+podman run --rm -v $W:/root/rpmbuild:Z localhost/lending-r9-offhost-build-builddeps-core-dom0 \
+  rpmbuild -bb -D "dist .fc41" /root/rpmbuild/SPECS/core-dom0.spec > $L/rpms/$TAG/build.log 2>&1 || { tail -30 $L/rpms/$TAG/build.log; exit 1; }
+cp $W/RPMS/noarch/*.rpm $L/rpms/$TAG/
+rm -rf $W
+ls $L/rpms/$TAG
