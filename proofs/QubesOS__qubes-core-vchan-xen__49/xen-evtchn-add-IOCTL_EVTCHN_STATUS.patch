@@ -1,0 +1,65 @@
+diff -ruN a/drivers/xen/evtchn.c b/drivers/xen/evtchn.c
+--- a/drivers/xen/evtchn.c	2026-12-12 09:21:41.557669008 +0000
++++ b/drivers/xen/evtchn.c	2026-12-12 09:21:41.563963785 +0000
+@@ -610,6 +610,38 @@
+ 		break;
+ 	}
+ 
++	case IOCTL_EVTCHN_STATUS: {
++		struct ioctl_evtchn_status ist;
++		struct evtchn_status status = {};
++
++		rc = -EFAULT;
++		if (copy_from_user(&ist, uarg, sizeof(ist)))
++			break;
++
++		rc = -EINVAL;
++		if (ist.dom != DOMID_SELF && ist.dom >= DOMID_FIRST_RESERVED)
++			break;
++
++		rc = -EACCES;
++		if (u->restrict_domid != UNRESTRICTED_DOMID &&
++		    ist.dom != DOMID_SELF && ist.dom != u->restrict_domid)
++			break;
++
++		status.dom = ist.dom;
++		status.port = ist.port;
++		rc = HYPERVISOR_event_channel_op(EVTCHNOP_status, &status);
++		if (rc)
++			break;
++
++		ist.status = status.status;
++		rc = -EFAULT;
++		if (copy_to_user(uarg, &ist, sizeof(ist)))
++			break;
++
++		rc = 0;
++		break;
++	}
++
+ 	default:
+ 		rc = -ENOSYS;
+ 		break;
+diff -ruN a/include/uapi/xen/evtchn.h b/include/uapi/xen/evtchn.h
+--- a/include/uapi/xen/evtchn.h	2026-12-12 09:21:41.565784387 +0000
++++ b/include/uapi/xen/evtchn.h	2026-12-12 09:21:41.570745108 +0000
+@@ -110,4 +110,19 @@
+ 	unsigned int port;
+ };
+ 
++/*
++ * Query the status of event channel @port in domain @dom (or DOMID_SELF)
++ * with EVTCHNOP_status. On success, @status is one of the EVTCHNSTAT_*
++ * values from xen/interface/event_channel.h. Xen returns -ESRCH if the
++ * domain does not exist. A restricted file descriptor may only query
++ * DOMID_SELF and the domain it is restricted to.
++ */
++#define IOCTL_EVTCHN_STATUS				\
++	_IOC(_IOC_READ|_IOC_WRITE, 'E', 8, sizeof(struct ioctl_evtchn_status))
++struct ioctl_evtchn_status {
++	unsigned int dom;
++	unsigned int port;
++	unsigned int status;
++};
++
+ #endif /* __LINUX_PUBLIC_EVTCHN_H__ */
