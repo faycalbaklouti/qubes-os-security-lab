@@ -65,7 +65,7 @@ The hunter report originally proposed `H02-05` (`HIGH`, default install), claimi
    ```
 3. **Why containment held mid-restore:** `DispVM.__init__` (`qubes/vm/dispvm.py:390-421`) copies template tags (`self.tags.update(template.tags)`), so the preloaded `dispXXXX` inherits `backup-restore-in-progress`, and `BackupRestoreExtension.on_domain_pre_start()` (`qubes/ext/backup_restore.py:27-38`) blocks starting any domain with that tag.
 
-`H02-05` is therefore **RETRACTED** as a mid-restore paranoid-mode airgap escape. *(What DOES remain real — and was separately verified by `v05b-backup-restore` — is that `preload-dispvm-max` and `autostart` are NOT stripped when `finalize_tags()` removes `backup-restore-in-progress`, causing hidden preloaded DispVMs to boot automatically **immediately during non-paranoid restore** or **after paranoid restore** on suspend/resume, `qubesd` restart, or property changes; see [`03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md`](../01-in-qubes-threat-model-qsb/03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md).)*
+`H02-05` is therefore **RETRACTED** as a mid-restore paranoid-mode airgap escape. *(What DOES remain real — and was separately verified by `v05b-backup-restore` — is that `preload-dispvm-max` and `autostart` are NOT stripped when `finalize_tags()` removes `backup-restore-in-progress`, causing hidden preloaded DispVMs to boot automatically **immediately during non-paranoid restore** or **after paranoid restore** on suspend/resume, `qubesd` restart, or property changes; see [`RETRACTED-03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md`](../retracted/RETRACTED-03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md).)*
 
 ## Am I affected? (Safe `dom0` self-check)
 

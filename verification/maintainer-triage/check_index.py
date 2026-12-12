@@ -199,11 +199,11 @@ def check():
     if "-DFIXED=0" not in correction or "#ifdef FIXED" not in correction or "no pre-fix model was executed" not in correction:
         errors.append("Trace 20 false pre/post evidence has no visible correction")
     for old_url in (
-        "advisories/01-in-qubes-threat-model-qsb/03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md",
-        "advisories/01-in-qubes-threat-model-qsb/00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md",
-        "advisories/01-in-qubes-threat-model-qsb/00f-HIGH-xen-ring-minus-1-guest-host-panics.md",
-        "advisories/01-in-qubes-threat-model-qsb/00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md",
-        "advisories/01-in-qubes-threat-model-qsb/00e-CRITICAL-reverse-boundary-xen-netfront-blkfront-usbip-ring0.md",
+        "advisories/retracted/RETRACTED-03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md",
+        "advisories/retracted/RETRACTED-00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md",
+        "advisories/retracted/RETRACTED-00f-HIGH-xen-ring-minus-1-guest-host-panics.md",
+        "advisories/retracted/RETRACTED-00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md",
+        "advisories/retracted/RETRACTED-00e-CRITICAL-reverse-boundary-xen-netfront-blkfront-usbip-ring0.md",
     ):
         if "RETRACTED" not in (ROOT / old_url).read_text()[:250]:
             errors.append(f"historical QSB label not retracted: {old_url}")
@@ -285,7 +285,7 @@ def check():
         errors.append("M2-01 advisory still links an unrelated pacat patch as a fix")
     if "no live setuid" not in gui_advisory.lower():
         errors.append("M2-01 advisory must disclose the missing live setuid verification")
-    closed_advisory = (ROOT / "advisories/02-outside-threat-model-worth-fixing/19-HIGH-OPTIN-sys-gui-device-backend-domain-check.md").read_text()
+    closed_advisory = (ROOT / "advisories/retracted/RETRACTED-19-HIGH-OPTIN-sys-gui-device-backend-domain-check.md").read_text()
     if "RETRACTED" not in closed_advisory or "No security impact was demonstrated" not in closed_advisory:
         errors.append("closed issue #11323 must remain visibly retracted")
     netback_index = (ROOT / "advisories/01-in-qubes-threat-model-qsb/00d-CRITICAL-xen-netback-multiqueue-mcast-double-free-and-panics.md").read_text()

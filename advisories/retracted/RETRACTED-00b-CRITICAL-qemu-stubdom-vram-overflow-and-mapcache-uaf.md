@@ -1,5 +1,7 @@
 # RETRACTED: historical QEMU stubdomain QSB claim (2 December 2026)
 
+> **Moved on 12 December 2026** from `advisories/01-in-qubes-threat-model-qsb/00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md` to this `retracted/` folder, so that the ranked advisory folders list only active reports. The text below is unchanged. See the [retracted pages index](README.md).
+
 **No end-to-end security impact demonstrated.** This URL previously called candidate QEMU VRAM and mapcache defects a confirmed default-Qubes critical exploit chain. That classification and all “verified fix” labels are **RETRACTED**. A source inspection and standalone models are not a recorded guest-triggered crash in the installed QEMU 9.0.2 device model. No stubdomain-to-Xen chain has been demonstrated by this report.
 
 The proposed [patch 11](../../patches/fourth-pass/11-qemu-xen-hvm-dirty-bitmap-bounds.patch) and [patch 12](../../patches/fourth-pass/12-qemu-xen-mapcache-vaddr-and-chain-invalidation.patch) are **WITHDRAWN — DO NOT APPLY**: 11 leaves split-range correctness gaps, while 12 fails on QEMU 9.0.2 and has grant-unmap concerns on newer QEMU. Patches 13 and 15 mentioned in [#11326](https://github.com/QubesOS/qubes-issues/issues/11326) are also withdrawn. **Do not install or build these as security fixes.** Original patch bytes are preserved under [WITHDRAWN.md](../../patches/WITHDRAWN.md).

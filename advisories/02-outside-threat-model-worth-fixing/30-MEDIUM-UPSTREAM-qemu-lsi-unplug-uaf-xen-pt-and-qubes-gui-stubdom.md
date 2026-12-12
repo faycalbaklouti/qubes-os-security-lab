@@ -1,6 +1,6 @@
 # Upstream QEMU `lsi53c895a` reentrant unplug UAF, `xen_pt` realize-time UAF/double-free, and Qubes stubdom `double-buffer.c` / `host-libusb` fixes
 
-**Source-level candidates; no complete live impact demonstrated.** Some QEMU paths require non-default HVMs or dom0-initiated passthrough. `QSTUB-05` was not validated by its published test: [Trace 22](../../traces/22-asan-xenstored-qubes-guid-pacat-vchan-qstub.txt) fails to link `double_buffer_init`. The original QSB labels for `QSTUB-01`/`03` in [00b](../01-in-qubes-threat-model-qsb/00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md) were **RETRACTED**. [Reporter correction](../../verification/maintainer-triage/2026-12-02-qemu-and-frontends-correction.md).
+**Source-level candidates; no complete live impact demonstrated.** Some QEMU paths require non-default HVMs or dom0-initiated passthrough. `QSTUB-05` was not validated by its published test: [Trace 22](../../traces/22-asan-xenstored-qubes-guid-pacat-vchan-qstub.txt) fails to link `double_buffer_init`. The original QSB labels for `QSTUB-01`/`03` in [00b](../retracted/RETRACTED-00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md) were **RETRACTED**. [Reporter correction](../../verification/maintainer-triage/2026-12-02-qemu-and-frontends-correction.md).
 
 | | |
 |---|---|
