@@ -46,3 +46,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | linuxboot/heads | Heads boot-config parser, BusyBox cpio and ISO boot tests behind linuxboot/heads#2280 | see README | [README.md](linuxboot__heads__issue-2280/README.md) |
 | mirage-ocaml-harness/mirage-qubes-83 | OCaml shim-harness runs behind mirage/mirage-qubes#83 and reynir/qubes-mirage-ssh-agent#19 | see README | [README.md](mirage-ocaml-harness__mirage-qubes-83__qubes-mirage-ssh-agent-19/README.md) |
 | rust-vmm/rust-vmm | vm-memory lazy-grant tests behind rust-vmm/rust-vmm#221 | see README | [README.md](rust-vmm__rust-vmm__issue-221/README.md) |
+| arkenoi/qubes-win-idd-driver#11 | bare-metal Qubes 4.3.2 dom0: real qrexec tag.Set / VMShell / WinWindowShot calls, main vs PR | main: unrelated qube tagged + shell, dom0 window captured; PR: refused / nothing captured; regression OK | [README.md](arkenoi__qubes-win-idd-driver__11/README.md) |
