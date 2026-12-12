@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-12 21:23 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-12 22:01 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -45,6 +45,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U12-ver` | 2026-12-12 18:05 | yes |  | EXP-U12-ver: verification of EXP-U12's 4 findings (12 Dec 2026) |
 | `EXP-U13` | 2026-12-12 18:22 | yes |  | EXP-U13 Security & Reliability Audit Summary |
 | `EXP-U13-ver` | 2026-12-12 19:59 | yes |  | EXP-U13-ver Independent Skeptical Review & End-to-End Verification Summary |
+| `EXP-U14` | 2026-12-12 21:53 | no |  |  |
+| `EXP-U18` | 2026-12-12 21:52 | no |  |  |
 | `EXP-U1b` | 2026-12-12 16:16 | yes |  | EXP-U1b: Pre-Signature Parsers, `qvm-template-postprocess`, `qubes-vm-update`, and UpdateVM Scripts (Qubes OS 4.3.2) |
 | `EXP-U1b-ver` | 2026-12-12 17:15 | yes | verdicts.json | EXP-U1b-ver: verification of EXP-U1b findings |
 | `EXP-U2` | 2026-12-12 15:29 | yes |  | EXP-U2 Summary: Dom0 Block/Storage Auto-Probing & R4.3 Device API v2 Audit |
@@ -62,6 +64,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U7` | 2026-12-12 16:27 | yes |  | EXP-U7: cross-component chains, the shipped policy and RPC matrix, and R4.3 features |
 | `EXP-U7-ver` | 2026-12-12 19:21 | yes | verdicts.json | EXP-U7-ver: Cross-Provider Sceptical Verification & Built-RPM E2E Summary |
 | `EXP-U8` | 2026-12-12 15:59 | yes |  | Lane EXP-U8 — Deep Security Audit Summary (12 Dec 2026) |
+| `EXP-U8-05-e2e` | 2026-12-12 21:27 | no |  |  |
 | `EXP-U8-sub` | 2026-12-12 17:17 | yes |  | EXP-U8-sub: submission judge for EXP-U8 / EXP-U8-ver (12 Dec) |
 | `EXP-U8-ver` | 2026-12-12 16:23 | yes | verdicts.json | Lane EXP-U8-ver — Independent Skeptical Verification Summary (12 Dec 2026) |
 | `EXP-U9` | 2026-12-12 16:33 | yes |  | EXP-U9 summary: installer, first boot, LUKS, dracut and repository trust (Qubes OS 4.3.2) |
@@ -191,6 +194,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `TR2b` | 2026-12-12 12:23 | no |  |  |
 | `TR2c` | 2026-12-12 12:11 | no |  |  |
 | `TR2d` | 2026-12-12 12:22 | no |  |  |
+| `UNBLOCK-TRAY` | 2026-12-12 22:00 | no |  |  |
 | `VS` | 2026-12-12 14:35 | no |  |  |
 | `XK-e2e` | 2026-12-12 17:17 | no |  |  |
 | `XK-e2e2` | 2026-12-12 17:11 | no |  |  |
