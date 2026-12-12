@@ -234,10 +234,29 @@ The `aws` host (16 vCPU, load ~30-50) and e2e1 are CPU-bound. Heavy work moves o
 - Work area `/srv/qubes-lab/runs/<lane>/` as on `aws`. The package set matches `aws` (qemu/libvirt, kernel and
   Xen build deps, iasl, meson/ninja, podman, ffmpeg, git-lfs, rsync, ccache). KSM is on at L0 on all three, so
   timing, memory-accounting and side-channel tests stay on perf2bm/perf3bm.
-- These hosts have no Qubes lab yet: a lane that needs one builds its own nested lab in its lane dir.
-  Copy images over with rsync from `aws` (about 65-70 ms TCP connect time from `aws` to aws3, us-west-2 to us-east-1).
+- aws3 and aws4 each run one shared nested Qubes OS 4.3.2 lab (`lab1`); see "Nested labs on aws3 and aws4" below.
+  The base image is in `/srv/e2e/base/` on both hosts, so a lane that needs its own lab makes an overlay
+  (`/srv/e2e/README.md` on the host) instead of copying an image.
 - Cost about USD 1.79/h each for aws3/aws4 and EUR 0.18/h for aws2. Shut down your VMs when done.
   Details, IDs and how to stop them: `INFRA3/SUMMARY.md`.
 
+## Nested labs on aws3 and aws4 (INFRA4, up since 12 Dec 15:30 UTC)
+- One nested Qubes OS 4.3.2 lab per host (`lab1`, 8 vCPU, 16 GiB), from the same base as e2e1 lab2/lab3. dom0 as
+  root from the workstation: `timeout 600 ssh -o BatchMode=yes aws3-lab-dom0 '<cmd>'` or `aws4-lab-dom0`.
+  Any number of concurrent sessions (LABMUX master `dom0-mux@lab1` on each host).
+- Use them for tests that need neither a real screen nor timing. KSM is on at L0, so timing, performance,
+  memory-accounting and side-channel tests go to perf2bm/perf3bm, and every proof from these labs says
+  "nested lab, KSM on at L0". They take CPU-heavy lab work off e2e1 and the bare-metal lock queues.
+- State: dom0 and VM kernel 6.18.66-2, Xen 4.19.6-7, qubes-core-dom0 4.3.53; current + security-testing with no
+  pending dom0 updates (15:30). sys-net is PVH with SG off on eth0, system qubes have `qrexec_timeout` 600, and an
+  AppVM gets HTTPS `200` through sys-firewall. Each alias was checked by boot_id against its own host.
+- Throwaway qubes only (`e2e-<lane>-*`, 400-1500 MiB, removed afterwards); no changes to system qubes or global
+  prefs. dom0 package swaps take `flock /root/e2e/LOCK` in that dom0 and log to `/root/e2e/SWAP.log`, as on the
+  bare-metal hosts. aws3 also carries build lanes (load reached ~90 there on 12 Dec): check its load first and
+  prefer aws4 for long qube-heavy runs.
+- Host guide (boot, reboot with `unlock-lab.sh`, reset): `/srv/e2e/README.md` on each host. Details and checks:
+  `/srv/qubes-lab/runs/completion-20261212/INFRA4/SUMMARY.md`.
+
 ## Judge queue (12 Dec, removes the orchestrator bottleneck)
 - When a planned public text is ready (PR body, issue edit, new issue or PR, comment, reply, mail), don't post it and don't wait for the orchestrator: add a manifest to `/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/items/` on AWS as described in `JUDGE-QUEUE/README.md`, then stop. Standing judge workers review and post it.
+- Note on `perf3bm` GUI runs (learned 12 Dec): because its dom0 hostname is `perf3bm` (not `dom0`), `qvm-start-daemon` skips qubes unless invoked/configured appropriately (see `L1b` `start_gui.py`); prefer `perf2bm` (`LOCK=0` often) for GUI daemon runs that rely on stock `qvm-start-daemon`.

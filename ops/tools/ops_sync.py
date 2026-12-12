@@ -297,6 +297,9 @@ def main():
                             'ops: sync rules, skills, orchestration notes and tools for resuming'],
                            env=env, capture_output=True, text=True, timeout=1200)
         print((g.stdout + g.stderr)[-1200:])
+        if g.returncode != 0:
+            subprocess.run(AWS + [f'cd {TRK} && git reset --hard HEAD && git clean -fd ops/ skills/'], timeout=120)
+            raise SystemExit(f'gate_push failed (rc={g.returncode}); reset tracker clean')
     finally:
         fcntl.flock(lockf, fcntl.LOCK_UN)
 

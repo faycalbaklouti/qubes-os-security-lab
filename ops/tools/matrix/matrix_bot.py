@@ -345,7 +345,7 @@ def cmd_digest():
             continue
         seen.add(k)
         if kind == 'posted':
-            text = re.sub(r'([\w.-]+/[\w.-]+)__(\d+)', r'\1#\2', re.sub(r'^\d{4}-\d{2}-\d{2} ', '', text))[:300]
+            text = re.sub(r'([\w.-]+/[\w.-]+)__(\d+)', r'\1#\2', re.sub(r'^\d{4}-\d{2}-\d{2} ', '', text))
         groups[kind].append(text)
     now = time.time()
     recent = {r: t for r, t in s.get('posted_refs', {}).items() if now - t < 6 * 3600}
@@ -366,7 +366,7 @@ def cmd_digest():
         items = [f'- {t}' for t in groups['posted']]
         parts += (['', '<details>', '', f'<summary>{len(items)} items</summary>', ''] + items + ['', '</details>']) if len(items) > 8 else items
     if parts:
-        text = scrub(f'{MARK} **Just posted**\n\n' + '\n'.join(parts).strip())[:15000]
+        text = scrub(f'{MARK} **Just posted**\n\n' + '\n'.join(parts).strip())
         print(send(s['room'], text))
     else:
         print('nothing new')
@@ -477,7 +477,7 @@ def extract_notes(d, status_room):
             if ev.get('type') != 'm.room.message':
                 continue
             c = ev.get('content', {})
-            body = str(c.get('body') or '')[:800]
+            body = str(c.get('body') or '')[:4000]
             sender = ev['sender']
             rel = (c.get('m.relates_to') or {}).get('rel_type')
             if sender == ME and (body.startswith(MARK) or body.startswith('* ' + MARK) or rel == 'm.replace'):
