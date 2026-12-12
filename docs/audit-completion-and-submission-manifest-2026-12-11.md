@@ -267,7 +267,9 @@ Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream
 
 (`linuxboot/heads#2280` and `rust-vmm/rust-vmm#221` remain public issues with linked verified patches rather than PRs because both enforce real-name DCO `Signed-off-by:` checks.)
 
-### Anonymous `[RFC PATCH]` upstream mailing-list threads (13 threads, 22 emails, no `Signed-off-by:`)
+### Anonymous `[RFC PATCH]` upstream mailing-list threads (17 threads, 31 emails, no `Signed-off-by:`)
+
+Counts corrected on 12 December 2026. The table listed 14 threads and 23 emails under a heading that said 13 and 22. Four rows were added: the GRUB Multiboot RFC, the usbip v2 series, our reply to the netdev bot in the `kit-08` thread, and the `libxenvchan` RFC that was sent from the performance session. Archive state is from the mail ledger of 12 December 2026.
 
 | Thread | Recipients (`To:`) | Sent Message-IDs |
 |---|---|---|
@@ -285,8 +287,155 @@ Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream
 | `kit-07-xenconsoled-log-cap` | `xen-devel@lists.xenproject.org` | `<179702206591.2146451.14048442832911466255@proton.me>` |
 | `kit-08-linux-xen-netback-hardening` | `Wei Liu <wei.liu@kernel.org>`, `Paul Durrant <paul@xen.org>`, `Juergen Gross <jgross@suse.com>` (Cc `xen-devel`, `netdev`) | `<179702565712.2219494.5777281738138446436@proton.me>`, `<179702565712.2219494.13828434294026473802@proton.me>` |
 | `kit-03-xen-win-pv-xencrsh-v2` | `win-pv-devel@lists.xenproject.org` | `<179704140820.2454559.17502035548623105154@proton.me>` (`XENVBD_RING_SLOTS 32` MSVC WDK fix) |
+| `kit-08` reply (not a new thread) | same as `kit-08` | `<179705559329.2698305.13793904024539925263@proton.me>` (12 Dec 2026 06:06 UTC, answer to the netdev bot's automated question on patch 1/2) |
+| GRUB Multiboot ELF (`grub-multiboot-elf`) | `grub-devel@gnu.org`, Cc `Daniel Kiper` | `<179704986062.2642324.8451939378434902331@proton.me>` (12 Dec 2026 04:31 UTC; not in the grub-devel archive yet, probably held for moderation) |
+| `linux-usbip` v2 (supersedes `kit-01`) | `Valentina Manea`, `Shuah Khan`, `Greg Kroah-Hartman`; Cc `linux-usb` and earlier usbip contributors | `<179705376184.2692759.3157093445238577862@proton.me>`, `<179705376184.2692759.13853311659728962796@proton.me>`, `<179705376184.2692759.18314132770948104007@proton.me>`, `<179705376184.2692759.1152091524370514308@proton.me>`, `<179705376185.2692759.6061876429070642471@proton.me>` (12 Dec 2026 05:36 UTC; not on lore yet) |
+| `libxenvchan` (performance session) | `xen-devel@lists.xenproject.org`, Cc `Anthony PERARD`, `Juergen Gross` | `<179697601127.1478221.11641778781224378619@proton.me>` (11 Dec 2026 08:00 UTC; security-audit counterpart `userspace-c/11327b-xen-419-libxenvchan-init-cleanup.patch`) |
 
 Notes: `QubesOS/qubes-issues#11328` (`11328a`, XSA-546) was already applied upstream in `QubesOS/qubes-linux-kernel` as `xsa546-linux.patch` across `main`, `stable-6.18`, and `stable-6.12`, so no PR was opened there. Non-GitHub forges (`ayakael.net/forge`, Codeberg) have no local credentials configured and remain published here for manual submission. QEMU `kit-05` was not mailed to `qemu-devel` to respect QEMU's `docs/devel/llm-usage.rst` policy requiring human-authored emails and non-anonymous DCO.
+
+## Not sent upstream, and why
+
+This section covers the patch targets from before 11 December 2026 that never had public upstream contact. The list comes from the lane B submission ledger (`repos_with_verified_patches_never_contacted_publicly`, 106 targets, checked 12 December 2026). One row per repository, or per file for the 31 files the ledger could not match to a repository; the number after a repository name is its patch-file count. Items marked "pending decision (completion pass 12 Dec)" are being decided in other lanes. "No reason recorded yet" marks targets where none of the accepted reasons fits and a decision is still needed.
+
+| Target | Status and reason |
+|---|---|
+| `04-qubes-core-wg-hardening-v2.diff` | Already contacted: [`James333666999/qubes-core-wg#1`](https://github.com/James333666999/qubes-core-wg/issues/1). |
+| `08-xenvbd-xencrsh-qubes-pin-db1af4de-v2.diff` | Already contacted: win-pv-devel RFC `<179702190446.2145440.3171886955490879524@proton.me>` and v2. |
+| `09-xenvbd-xencrsh-upstream-df4cd2c5-v2.diff` | Already contacted: same win-pv-devel RFC. |
+| `27-qubes-rust-vmm-lazy-grant-safety-v2.diff` | Already contacted: [`QubesOS/rust-vmm#1`](https://github.com/QubesOS/rust-vmm/pull/1). |
+| `28-rust-vmm-upstream-lazy-grant-safety-v2.diff` | Already contacted: [`rust-vmm/rust-vmm#221`](https://github.com/rust-vmm/rust-vmm/issues/221) (issue only: real-name DCO). |
+| `29-qubes-gentoo-release4.2-tag-verify-and-netvm-packaging.diff` | Already contacted: [`QubesOS/qubes-gentoo#41`](https://github.com/QubesOS/qubes-gentoo/pull/41). |
+| `30-qubes-builder-gentoo-clearsigned-digests.diff` | Already contacted: [`QubesOS/qubes-builder-gentoo#15`](https://github.com/QubesOS/qubes-builder-gentoo/pull/15). |
+| `31-qubes-gui-agent-wayland-clipboard-size.diff` | Already contacted: [`QubesOS/qubes-gui-agent-wayland#1`](https://github.com/QubesOS/qubes-gui-agent-wayland/pull/1). |
+| `50-qubes-mirage-dnshole-anti-spoofing.diff` | Already contacted: [`palainp/qubes-mirage-dnshole#13`](https://github.com/palainp/qubes-mirage-dnshole/pull/13). |
+| `51-qubes-miragevpn-fragment-reassembly.diff` | Already contacted: [`robur-coop/qubes-miragevpn#25`](https://github.com/robur-coop/qubes-miragevpn/pull/25). |
+| `52-quBSD-host-command-and-clipboard-v2.diff` | Already contacted: [`BawdyAnarchist/quBSD#14`](https://github.com/BawdyAnarchist/quBSD/pull/14). |
+| `05-gizooyx-qubes-os-helper-tar-and-formula-hardening-v2.diff` | Already contacted: [`Gizooyx/qubes-os-helper#2`](https://github.com/Gizooyx/qubes-os-helper/pull/2). |
+| `07-arkenoi-qubes-win-idd-driver-tag-policy-v2.diff` | Already contacted: [`arkenoi/qubes-win-idd-driver#11`](https://github.com/arkenoi/qubes-win-idd-driver/pull/11). |
+| `08-arkenoi-qubes-win-idd-driver-windowshot-v2.diff` | Already contacted: same PR. |
+| `12-arkenoi-qubes-dispvm-fetch-single-file-mode.diff` | Already contacted: [`arkenoi/qubes-dispvm-fetch#2`](https://github.com/arkenoi/qubes-dispvm-fetch/pull/2). |
+| `13-whonix-installer-exe-path-and-quoting-v2.diff` | Already contacted: [`Whonix/Whonix-Installer#5`](https://github.com/Whonix/Whonix-Installer/pull/5). |
+| `fwupd-contrib-qubes-2.0.16-3.patch` | Already contacted: [`fwupd/fwupd#11575`](https://github.com/fwupd/fwupd/pull/11575) (merged 11 Dec 2026). |
+| `05-devuan-builder-security-hardening.diff` | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Devuan 6 community template (`waterfish/allinone`); a stopped `qubes-firewall` fails open (Trace 64). |
+| `06-devuan-qports-security-hardening.diff` | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Same Devuan template. |
+| `39-alpine-qports-qubes-vm-core-openrc-firewall-proxy-v2.diff` | Not sent: non-GitHub forge (`ayakael.net` Forgejo) and no credentials here. |
+| `40-alpine-qports-qubes-input-proxy-v2.diff` | Not sent: non-GitHub forge (`ayakael.net` Forgejo) and no credentials here. |
+| `41-alpine-qports-ci-https-mirror.diff` | Not sent: non-GitHub forge (`ayakael.net` Forgejo) and no credentials here. |
+| `42-alpine-qubes-builder-alpine-hardening-v2.diff` | Not sent: non-GitHub forge (`ayakael.net` Forgejo) and no credentials here. |
+| `03-openqa-tests-qubesos-comment-validation.diff` | Not sent: no user or security impact (recorded 12 Dec 2026). |
+| `06-gizooyx-qubes-formulas-mullvad-ipv6-futureproof.diff` | Not sent: the claim was refuted live; future-proofing only (recorded 12 Dec 2026). |
+| `09-arkenoi-qubes-win-idd-driver-stage-openurl-v2.diff` | Not sent: copy of the upstream QWT PRs `qubes-core-agent-windows#20` and `#21`, which are already open. |
+| `18-trenchboot-landing-zone-pcr18-tag-v2.diff` | Pending decision (completion pass 12 Dec). (lane B i-13; issue [`TrenchBoot/landing-zone#78`](https://github.com/TrenchBoot/landing-zone/issues/78) exists, no PR) |
+| `08-mirage-shared-memory-ring-v2-prod-bounds.diff` | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. `mirage/shared-memory-ring` peer index bounds. |
+| `08-xenproject-xenvif-ring-response-bounds.diff` | Sent privately to `security@xenproject.org` on 10 Dec 2026; public win-pv-devel RFC Pending decision (completion pass 12 Dec). (lane B v-6) |
+| `09-xenproject-xeniface-wmi-bounds.diff` | Pending decision (completion pass 12 Dec). (lane B v-6) |
+| `fwupd-contrib-qubes-2.0.16-s5b.patch` | Same files as the merged [`fwupd/fwupd#11575`](https://github.com/fwupd/fwupd/pull/11575); any remaining hunks: Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `apparmor-profile-dist` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `bindp` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `Contents` (1) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Third-party community repository (advisories 54 to 57). |
+| `corridor` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `damngpl` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `git-remote-qubes` (2) | Not sent: hardening only (Alpine copy is on a Forgejo instance without credentials). No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. |
+| `hardened-kernel` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `initializer-dist` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `kicksecure-meta-packages` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `legacy-dist` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `liteqube` (1) | Not sent: the maintainer's own open PR #20 already fixes the `core-tor` leak (recorded 12 Dec 2026). |
+| `live-config-dist` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `msgcollector` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `nixos-qubes` (1) | Pending decision (completion pass 12 Dec). (lane B i-10) |
+| `panic_report` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `qcrypt` (1) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Third-party community repository (advisories 54 to 57). |
+| `qubes-anaconda-addon` (1) | Pending decision (completion pass 12 Dec). (lane B i-3) |
+| `qubes-ansible` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-ansible-collections` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-app-linux-gpg-sign` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-app-linux-img-converter` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-app-linux-input-proxy` (4) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. (advisory 32) |
+| `qubes-app-linux-pdf-converter` (2) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. (advisory 33) |
+| `qubes-app-linux-snapd-helper` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-app-linux-split-gpg` (1) | Pending decision (completion pass 12 Dec). (lane B i-4) |
+| `qubes-app-linux-split-ssh` (2) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. (advisory 33: one client qube can wipe or lock the shared vault agent's keys) |
+| `qubes-app-shutdown-idle` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-app-split-browser` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-app-split-git` (1) | Pending decision (completion pass 12 Dec). (lane B i-11) |
+| `qubes-app-u2f` (4) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. (advisory 41: `CTAPHID.CBOR` replies break FIDO2 clients) |
+| `qubes-app-yubikey` (1) | Pending decision (completion pass 12 Dec). (lane B i-1) |
+| `qubes-builder-debian` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-builderv2-github` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-core-admin-addon-bridge-device` (1) | Pending decision (completion pass 12 Dec). (lane B i-11) |
+| `qubes-core-admin-addon-kicksecure` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `qubes-core-libvirt` (2) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-core-vchan-socket` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-desktop-linux-awesome` (2) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-desktop-linux-i3` (2) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-desktop-linux-i3-gaps` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-desktop-linux-i3-settings-qubes` (2) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-desktop-linux-menu` (2) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-desktop-linux-xfce4-xfwm4` (3) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-dist-upgrade` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-grub2` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-gui-agent-xen-hvm-stubdom` (4) | Pending decision (completion pass 12 Dec). (lane B i-14) |
+| `qubes-gui-rust` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-infrastructure` (2) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-keepass` (1) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Third-party community repository (advisories 54 to 57). |
+| `qubes-linux-pvgrub2` (1) | GRUB cmdline allocation fix belongs upstream in GNU GRUB: Pending decision (completion pass 12 Dec). (lane B v-4) |
+| `qubes-linux-template-builder` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-mgmt-salt` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-mgmt-salt-base` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-mgmt-salt-base-overrides` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-mgmt-salt-base-topd` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-mgmt-salt-dom0-qvm` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-mgmt-salt-dom0-update` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-network-server` (1) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Third-party community repository (advisories 54 to 57). |
+| `qubes-nixos-template` (1) | Pending decision (completion pass 12 Dec). (lane B i-10) |
+| `qubes-pass` (1) | Pending decision (completion pass 12 Dec). (lane B i-11) |
+| `qubes-pecheck` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-python-hid` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-qmenu` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-qvm-screenshot-tool` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-remote-desktop` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-remote-support` (1) | Not sent: package not shipped for R4.2/R4.3 (`QubesOS/qubes-issues#8140`, magic-wormhole missing in Fedora); the remote helper already gets a full `dom0` shell (lane B i-7, decided 12 Dec 2026). |
+| `qubes-repo-templates` (2) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-rpm-oxide` (4) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-salt` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-screenshooter` (1) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Third-party community repository (advisories 54 to 57). |
+| `qubes-shared-folders` (1) | Pending decision (completion pass 12 Dec). (lane B i-11) |
+| `qubes-sync` (1) | Pending decision (completion pass 12 Dec). (lane B i-11) |
+| `qubes-template-kicksecure` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `qubes-template-whonix` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `qubes-tpm-extra` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `qubes-tunnel` (1) | Pending decision (completion pass 12 Dec). (lane B i-11) |
+| `qubes-url-redirector` (1) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Third-party community repository (advisories 54 to 57). |
+| `qubes-virtgpu-host` (1) | Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
+| `Qubes-VM-hardening` (1) | Pending decision (completion pass 12 Dec). (lane B i-10) |
+| `qubes-vmm-xen-stubdom-linux` (4) | Pending decision (completion pass 12 Dec). (lane B i-14) |
+| `qubes-vpn` (1) | Pending decision (completion pass 12 Dec). (lane B i-10) |
+| `Qubes-vpn-support` (1) | Pending decision (completion pass 12 Dec). (lane B i-10) |
+| `qubes-wireguard` (1) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Third-party community repository (advisories 54 to 57). |
+| `qubes_ansible` (1) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Third-party community repository (advisories 54 to 57). |
+| `QubesOS-Scripts` (1) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Third-party community repository (advisories 54 to 57). |
+| `ro-mode-init` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `sdwdate` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `sdwdate-gui` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `securedrop-client` (1) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Third-party community repository (advisories 54 to 57). |
+| `securedrop-workstation-keyring` (1) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Third-party community repository (advisories 54 to 57). |
+| `setup-wizard-dist` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `shaker` (1) | Pending decision (completion pass 12 Dec). (lane B i-11) |
+| `swap-file-creator` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `tb-starter` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `tb-updater` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `tfc` (1) | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. Third-party community repository (advisories 54 to 57). |
+| `tirdad` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `tor-ctrl` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `trousers` (1) | Pending decision (completion pass 12 Dec). (lane B i-12) |
+| `usability-misc` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `vm-config-dist` (1) | Intra-qube hardening with no cross-qube impact shown. Covered by the OpenPGP mail to the Whonix/Kicksecure lead developer on 10 Dec 2026; public issues and PRs were opened only for the items with user impact (advisories 51, 52, 62). |
+| `wyng-backup` (2) | Not sent as an issue or PR: Codeberg, no credentials here. The maintainer was e-mailed directly on 10 Dec 2026. |
+| `wyng-util-qubes` (2) | Not sent as an issue or PR: Codeberg, no credentials here. The maintainer was e-mailed directly on 10 Dec 2026. |
+| `xen.git` (12) | Six `staging` patches went to xen-devel as RFCs on 11 Dec 2026 (see the mail table). The rest: Pending decision (completion pass 12 Dec). (lane B v-1 to v-3) |
+| `xen.git/qubes-vmm-xen` (38) | Not sent as `QubesOS/qubes-vmm-xen` PRs: Qubes takes Xen fixes through upstream point releases (marmarek on [`#229`](https://github.com/QubesOS/qubes-vmm-xen/pull/229) and [`#227`](https://github.com/QubesOS/qubes-vmm-xen/pull/227)). Upstream routing (security@ or xen-devel): Pending decision (completion pass 12 Dec). (lane B v-2, v-3) |
 
 ## Final completion wave (12 December 2026)
 
