@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-12 14:33 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-12 14:40 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -26,7 +26,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `D3-review-carbon` | 2026-12-12 12:52 | yes | results.json | Lane D3: final hostile review of `2d7decca156d` for `Whonix/onion-grater#16` |
 | `D4-og-whonix-e2e` | 2026-12-12 13:16 | yes | results.json | Lane D4: onion-grater HS_DESC fix, end-to-end on a real Whonix gateway |
 | `D4-post` | 2026-12-12 13:19 | yes |  | D4-post: Whonix/onion-grater#16 |
-| `D4-qw` | 2026-12-12 14:17 | no |  |  |
+| `D4-qw` | 2026-12-12 14:39 | no |  |  |
 | `D5-review-fable` | 2026-12-12 10:31 | yes | results.json | Lane D5: hostile review of the third onion-grater HS_DESC fix (`corrected-d3.diff`) |
 | `E-lab-freshness` | 2026-12-12 12:48 | yes |  | Lane E: lab freshness and new advisories (2026-12-12) |
 | `F-mail-ledger` | 2026-12-12 07:02 | yes |  | Lane F: mailing-list ledger (12 Dec 2026, ~07:00 UTC) |
@@ -37,10 +37,10 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `GR-e2e` | 2026-12-12 12:16 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
 | `GR-send` | 2026-12-12 12:24 | no |  |  |
 | `GX-blk` | 2026-12-12 12:58 | no |  |  |
-| `GX-kernels` | 2026-12-12 14:24 | no |  |  |
-| `GX-misc` | 2026-12-12 14:32 | no |  |  |
+| `GX-kernels` | 2026-12-12 14:34 | no |  |  |
+| `GX-misc` | 2026-12-12 14:33 | no |  |  |
 | `GX-net` | 2026-12-12 14:29 | no |  |  |
-| `GX-privcmd` | 2026-12-12 14:29 | no |  |  |
+| `GX-privcmd` | 2026-12-12 14:39 | no |  |  |
 | `H-xen-grub-winpv-rfc` | 2026-12-12 07:30 | no |  |  |
 | `H1-e2e` | 2026-12-12 10:56 | yes | results.json | Lane H1-e2e: end-to-end test of the two mailed xenstored fixes |
 | `H1-review-carbon` | 2026-12-12 08:14 | yes | verdict.json | Hostile Review of H1 C `xenstored` RFC Kit (`H1-review-carbon`) |
@@ -64,11 +64,11 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `K2-e2e-apps` | 2026-12-12 10:02 | yes | status.json | K2: end-to-end runs for three L1c kits (nothing posted) |
 | `K3-e2e-qmanager` | 2026-12-12 11:40 | yes | status.json | K3: qubes-manager "OK after Apply restarts full access", live proof for an issue |
 | `K4-final` | 2026-12-12 11:14 | yes | status.json | K4: final kits for split-ssh (issue + PR) and pdf-converter (issue only). Nothing posted. |
-| `L1-e2e-dom0` | 2026-12-12 13:52 | no |  |  |
+| `L1-e2e-dom0` | 2026-12-12 14:26 | no |  |  |
 | `L1a-yubikey-remote-splitgpg` | 2026-12-12 08:27 | yes |  | Lane L1a: submission kits for yubikey (i-1), Split GPG trustdb (i-4), remote support sshd (i-7) |
 | `L1b-firewall-gui-builder` | 2026-12-12 10:16 | no |  |  |
 | `L1c-qubes-apps` | 2026-12-12 08:21 | yes |  | Lane L1c: QubesOS app repositories (input-proxy, pdf-converter, split-ssh, u2f) |
-| `L2-e2e-gui` | 2026-12-12 14:01 | no |  |  |
+| `L2-e2e-gui` | 2026-12-12 14:33 | no |  |  |
 | `L2-gui-installer` | 2026-12-12 09:48 | yes |  | Lane L2 (GUI and installer): submission kits, nothing posted |
 | `L3-e2e-ipc` | 2026-12-12 13:17 | yes | status.json | L3 (qrexec / vchan / QubesDB / file copy / split-gpg2): end-to-end proofs, 12 Dec 2026 |
 | `L3a-community-vpn` | 2026-12-12 07:39 | yes |  | L3a: community VPN / hardening / NixOS submission kits (12 Dec 2026) |
@@ -78,7 +78,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `L5-e2e-whonix` | 2026-12-12 11:44 | no |  |  |
 | `L6-e2e-mirage` | 2026-12-12 13:27 | yes | status.json | L6b: end-to-end proof for 5 MirageOS PRs |
 | `L7-e2e-windows` | 2026-12-12 13:10 | yes | status.json | L7: Windows / QWT PRs, end-to-end proof (status 2026-12-12 ~11:40 UTC) |
-| `L7b` | 2026-12-12 14:28 | no |  |  |
+| `L7b` | 2026-12-12 14:39 | no |  |  |
 | `L8-e2e-build-boot` | 2026-12-12 13:20 | no |  |  |
 | `LABMUX` | 2026-12-12 13:28 | yes |  | LABMUX: concurrent SSH access to the nested lab dom0s (12 Dec 2026) |
 | `LBL` | 2026-12-12 13:33 | no |  |  |
@@ -99,10 +99,10 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `PX1` | 2026-12-12 12:14 | yes | status.json | PX1: raw logs of the live lab runs behind four perf PRs |
 | `PX2` | 2026-12-12 12:28 | no |  |  |
 | `Q-mirage` | 2026-12-12 09:02 | yes |  | Lane Q: mirage/qubes-mirage-firewall #241 and #242 |
-| `QI-fix` | 2026-12-12 14:32 | no |  |  |
+| `QI-fix` | 2026-12-12 14:40 | no |  |  |
 | `R-pr-descriptions` | 2026-12-12 08:22 | yes | results.json | Lane R: PR description corrections (12 Dec 2026) |
 | `S-qubsd` | 2026-12-12 08:11 | yes | results.json | Lane S: quBSD PR #14 `.Xresources` race closed |
-| `SFX` | 2026-12-12 14:31 | no |  |  |
+| `SFX` | 2026-12-12 14:39 | no |  |  |
 | `SG` | 2026-12-12 13:25 | yes | status.json | Lane SG: unman/shaker git-qrexec stdin bug (12 Dec 2026) |
 | `SPLIT` | 2026-12-12 13:41 | no |  |  |
 | `SPLIT2` | 2026-12-12 14:20 | yes |  | SPLIT2 summary (12 Dec) |
@@ -116,7 +116,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `TR2b` | 2026-12-12 12:23 | no |  |  |
 | `TR2c` | 2026-12-12 12:11 | no |  |  |
 | `TR2d` | 2026-12-12 12:22 | no |  |  |
-| `VS` | 2026-12-12 14:32 | no |  |  |
+| `VS` | 2026-12-12 14:35 | no |  |  |
 | `XK-e2e` | 2026-12-12 14:29 | no |  |  |
 | `XK-review-carbon` | 2026-12-12 08:49 | yes | verdicts.json | Lane XK-review-carbon: Hostile Review of Nine Anonymous Xen RFC Patch Kits |
 | `orch-grub` | 2026-12-12 08:26 | no |  |  |

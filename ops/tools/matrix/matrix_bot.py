@@ -45,6 +45,7 @@ HOSTS = {'perf2bm': 'bare-metal host 1', 'perf3bm': 'bare-metal host 2', 'e2e1':
          'aws2': 'build host', 'aws3': 'KVM host 1', 'aws4': 'KVM host 2'}
 # The digest lists public actions only: lines that name a public artifact, and none about infrastructure or money.
 PUBLIC_ACTION = re.compile(r'github\.com/|[\w.-]+/[\w.-]+(?:#|__)\d+|\b[\w.-]+#\d+|Message-ID|@proton\.me>|\bmailed\b|\bsent\b|\btracker\b')
+NEW_ARTIFACT = re.compile(r'\b(created|opened|commented|replied|posted|sent|mailed|filed|submitted)\b', re.I)
 INTERNAL = re.compile(r'\b(launched|ordered|order \d|instance|quota|USD|EUR|Hetzner|OVH|on-demand|podman image|lock)\b', re.I)
 
 
@@ -206,13 +207,59 @@ def with_mark(text):
     return f'{MARK} {first}' + ('\n' + rest if rest else '')
 
 
-def send(room, text, mentions=None, html_body=None):
+def send(room, text, mentions=None, html_body=None, reply_to=None):
     body = {'msgtype': 'm.text', 'body': text, 'format': 'org.matrix.custom.html',
             'formatted_body': html_body or to_html(text), 'm.mentions': {'user_ids': mentions or []},
             'com.beeper.linkpreviews': []}
+    if reply_to:
+        body['m.relates_to'] = {'m.in_reply_to': {'event_id': reply_to}}
     txn = hashlib.sha256(f'{time.time()}{text}'.encode()).hexdigest()[:24]
     r = api('PUT', f'/_matrix/client/v3/rooms/{urllib.parse.quote(room)}/send/m.room.message/{txn}', body)
     return r['event_id']
+
+
+QUEUE = os.path.join(HERE, 'queue.jsonl')
+INTRO = os.path.join(HERE, 'intro.md')
+DEFAULT_BOARD = '$LGmxiw9J5qTL24N7_Rk1Kn-CR13Q1BS_005gE-4f4kU'
+
+
+def require_orchestrator():
+    if os.environ.get('MATRIX_ORCHESTRATOR') != '1':
+        sys.exit('matrix_bot: only the orchestrator posts to Matrix; lanes write their status to their lane dir')
+
+
+def norm_key(text):
+    return hashlib.sha256(re.sub(r'\s+', ' ', re.sub(r'^\S+ UTC ', '', text.strip().lower())).encode()).hexdigest()[:16]
+
+
+def edit_event(room, event_id, text, mentions=()):
+    h = to_html(text)
+    new = {'msgtype': 'm.text', 'body': text, 'format': 'org.matrix.custom.html', 'formatted_body': h,
+           'm.mentions': {'user_ids': list(mentions)}, 'com.beeper.linkpreviews': []}
+    body = {'msgtype': 'm.text', 'body': '* ' + text, 'format': 'org.matrix.custom.html', 'formatted_body': '* ' + h,
+            'm.new_content': new, 'm.relates_to': {'rel_type': 'm.replace', 'event_id': event_id}, 'm.mentions': {},
+            'com.beeper.linkpreviews': []}
+    txn = hashlib.sha256(f'{time.time()}edit{text}'.encode()).hexdigest()[:24]
+    return api('PUT', f'/_matrix/client/v3/rooms/{urllib.parse.quote(room)}/send/m.room.message/{txn}', body)['event_id']
+
+
+def board_text():
+    parts = [open(INTRO).read().strip()]
+    for f in (LANES, LEADS):
+        if os.path.exists(f):
+            parts.append(open(f).read().strip())
+    return scrub(with_mark('\n\n'.join(parts)))
+
+
+def update_board(s, force=False):
+    """Keep running lanes and leads on the pinned board, edited in place, instead of re-posting them."""
+    text = board_text()
+    h = hashlib.sha256(text.encode()).hexdigest()
+    if not force and s.get('board_hash') == h:
+        return None
+    eid = edit_event(s['room'], s.get('board', DEFAULT_BOARD), text)
+    s['board_hash'] = h
+    return eid
 
 
 def cmd_create():
@@ -236,14 +283,21 @@ def cmd_create():
 
 
 def cmd_post(args):
-    """post [--public] [--ping] FILE|-: Markdown text; user IDs ping only with --ping."""
+    """post [--public] [--ping] FILE|-: post now (steer replies, urgent corrections). Routine status goes through note."""
+    require_orchestrator()
     public, ping = '--public' in args, '--ping' in args
     args = [a for a in args if a not in ('--public', '--ping')]
     text = sys.stdin.read() if args[0] == '-' else open(args[0]).read()
     text = scrub(with_mark(text))
+    s = load()
+    k = norm_key(text)
+    if k in s.get('posted_keys', []):
+        sys.exit('matrix_bot: the same text was already posted; not posting a duplicate')
     mentions = re.findall(MXID, text) if ping else []
-    room = PUBLIC_ROOM if public else load()['room']
+    room = PUBLIC_ROOM if public else s['room']
     print(send(room, text, mentions))
+    s['posted_keys'] = (s.get('posted_keys', []) + [k])[-500:]
+    save(s)
 
 
 def section_changed(s, key, path):
@@ -257,69 +311,137 @@ def section_changed(s, key, path):
     return text
 
 
+def canon_refs(text):
+    """Canonical owner/repo#N for every issue or PR reference in a line."""
+    refs = set()
+    for m in _TOKEN.finditer(re.sub(r'([\w.-]+/[\w.-]+)__(\d+)', r'\1#\2', text)):
+        kind, tok = m.lastgroup, m.group(0)
+        if kind == 'full':
+            refs.add(tok.lower())
+        elif kind == 'short':
+            name, num = tok.split('#')
+            repo = (REPO_ALIASES.get(name) or REPO_ALIASES.get(name.removeprefix('qubes-'))
+                    or (f'QubesOS/{name}' if name.startswith('qubes-') else name))
+            refs.add(f'{repo}#{num}'.lower())
+        elif kind == 'bare' and 9000 <= int(tok[1:]) < 20000:
+            refs.add(f'qubesos/qubes-issues{tok}')
+    return refs
+
+
 def cmd_digest():
+    require_orchestrator()
     s = load()
     lines = open(ACTIONS).read().splitlines()
     start = s.get('actions_seen', len(lines))
-    new = [l[2:] for l in lines[start:] if l.startswith('- ')]
-    new = [l for l in new if PUBLIC_ACTION.search(l) and not INTERNAL.search(l)]
-    s['actions_seen'] = len(lines)
-    lanes = section_changed(s, 'lanes_hash', LANES)
-    leads = section_changed(s, 'leads_hash', LEADS)
-    if not (new or lanes or leads):
-        save(s)
+    acts = [l[2:] for l in lines[start:] if l.startswith('- ')]
+    acts = [l for l in acts if PUBLIC_ACTION.search(l) and NEW_ARTIFACT.search(l) and not INTERNAL.search(l)
+            and not re.search(r'\b(edited|retitled|published)\b', l, re.I)]
+    queued = [json.loads(l) for l in open(QUEUE)] if os.path.exists(QUEUE) else []
+    seen = set(s.get('posted_keys', []))
+    groups = {'finished': [], 'started': [], 'note': [], 'posted': []}
+    for kind, text in [(q['kind'], q['text']) for q in queued] + [('posted', a) for a in acts]:
+        k = norm_key(text)
+        if k in seen:
+            continue
+        seen.add(k)
+        if kind == 'posted':
+            text = re.sub(r'([\w.-]+/[\w.-]+)__(\d+)', r'\1#\2', re.sub(r'^\d{4}-\d{2}-\d{2} ', '', text))[:300]
+        groups[kind].append(text)
+    now = time.time()
+    recent = {r: t for r, t in s.get('posted_refs', {}).items() if now - t < 6 * 3600}
+    note_refs = set().union(*[canon_refs(t) for k in ('finished', 'started', 'note') for t in groups[k]]) if any(
+        groups[k] for k in ('finished', 'started', 'note')) else set()
+    fresh, batch_refs = [], set()
+    for t in groups['posted']:
+        r = canon_refs(t)
+        if r and r <= (note_refs | set(recent) | batch_refs):
+            continue  # already announced in this update or in the last 6 hours
+        batch_refs |= r
+        fresh.append(t)
+    groups['posted'] = fresh
+    parts = []
+    for kind in ('finished', 'started', 'note'):
+        parts += [f'- {t}' for t in groups[kind]]
+    if groups['posted']:
+        items = [f'- {t}' for t in groups['posted']]
+        parts += (['', '<details>', '', f'<summary>{len(items)} items</summary>', ''] + items + ['', '</details>']) if len(items) > 8 else items
+    if parts:
+        text = scrub(f'{MARK} **Just posted**\n\n' + '\n'.join(parts).strip())[:15000]
+        print(send(s['room'], text))
+    else:
         print('nothing new')
-        return
-    parts = [f'{MARK} **Status at {time.strftime("%H:%M UTC", time.gmtime())}**']
-    if new:
-        shown = new[-20:]
-        stripped = [re.sub(r'([\w.-]+/[\w.-]+)__(\d+)', r'\1#\2', re.sub(r'^\d{4}-\d{2}-\d{2} ', '', l))[:300]
-                    for l in shown]
-        items = ['- ' + l for l in stripped]
-        if len(new) > len(shown):
-            items.append(f'- and {len(new) - len(shown)} earlier ones (full log: ops/completion-2026-12-12/ACTIONS.md in the tracker)')
-        parts += ['', f'### Posted since the last update ({len(new)})', '']
-        if len(items) > 6:
-            parts += ['<details>', '', f'<summary>Show all {len(new)}</summary>', ''] + items + ['', '</details>']
-        else:
-            parts += items
-    if lanes:
-        parts += ['', lanes]
-    if leads:
-        parts += ['', leads]
-    text = scrub('\n'.join(parts))[:15000]
-    print(send(s['room'], text))
+    if parts:
+        for r in note_refs | batch_refs:
+            recent[r] = now
+    s['posted_refs'] = recent
+    s['posted_keys'] = list(seen)[-500:]
+    s['actions_seen'] = len(lines)
+    open(QUEUE, 'w').close()
+    save(s)
+
+
+def cmd_board(args):
+    """board [--force]: edit the pinned board (intro + running lanes + leads) in place."""
+    require_orchestrator()
+    s = load()
+    print(update_board(s, force='--force' in args) or 'board unchanged')
     save(s)
 
 
 def cmd_edit(args):
-    """edit [--public] [--ping] EVENT_ID FILE: replace the text of one of our earlier posts (never re-pings)."""
-    public, ping = '--public' in args, '--ping' in args
-    args = [a for a in args if a not in ('--public', '--ping')]
-    event_id, path = args[0], args[1]
-    text = scrub(with_mark(open(path).read()))
-    mentions = re.findall(MXID, text) if ping else []
-    h = to_html(text)
-    room = PUBLIC_ROOM if public else load()['room']
-    new = {'msgtype': 'm.text', 'body': text, 'format': 'org.matrix.custom.html', 'formatted_body': h,
-           'm.mentions': {'user_ids': mentions}, 'com.beeper.linkpreviews': []}
-    body = {'msgtype': 'm.text', 'body': '* ' + text, 'format': 'org.matrix.custom.html', 'formatted_body': '* ' + h,
-            'm.new_content': new, 'm.relates_to': {'rel_type': 'm.replace', 'event_id': event_id}, 'm.mentions': {},
-            'com.beeper.linkpreviews': []}
-    txn = hashlib.sha256(f'{time.time()}edit{text}'.encode()).hexdigest()[:24]
-    r = api('PUT', f'/_matrix/client/v3/rooms/{urllib.parse.quote(room)}/send/m.room.message/{txn}', body)
-    print(r['event_id'])
+    """edit [--ping] EVENT_ID FILE: replace one of our posts in the status room. Never edit in other people's rooms:
+    each edit reaches bridged and older clients there as a new message."""
+    require_orchestrator()
+    if '--public' in args:
+        sys.exit('matrix_bot: no edits in other people\'s rooms (each edit shows up as a new message there)')
+    ping = '--ping' in args
+    args = [a for a in args if a != '--ping']
+    text = scrub(with_mark(open(args[1]).read()))
+    print(edit_event(load()['room'], args[0], text, re.findall(MXID, text) if ping else []))
 
 
 def cmd_note(args):
-    """note [--ping] TEXT...|-: post a short [agent] note (Markdown) when a lane or task starts or finishes."""
-    ping = '--ping' in args
-    args = [a for a in args if a != '--ping']
+    """note [--started|--finished|--lead|--resolved] [--reply-to EVENT] TEXT...|-: post one short live note now.
+    Only new information: an exact repeat is refused, and lists or tables already posted are never re-posted."""
+    require_orchestrator()
+    labels = {'--started': 'Started', '--finished': 'Finished', '--lead': 'Unconfirmed lead', '--resolved': 'Lead resolved'}
+    label = next((v for k, v in labels.items() if k in args), None)
+    reply = None
+    if '--reply-to' in args:
+        i = args.index('--reply-to')
+        reply = args[i + 1]
+        del args[i:i + 2]
+    args = [a for a in args if a not in labels and a != '--now']
     text = (sys.stdin.read() if args == ['-'] else ' '.join(args)).strip()
     if not text:
         sys.exit('note: empty')
+    if label:
+        text = f'**{label}:** {text}'
     text = scrub(with_mark(text))
-    print(send(load()['room'], text, re.findall(MXID, text) if ping else []))
+    s = load()
+    k = norm_key(text)
+    if k in s.get('posted_keys', []):
+        sys.exit('matrix_bot: already posted; not repeating it')
+    print(send(s['room'], text, [], reply_to=reply))
+    s['posted_keys'] = (s.get('posted_keys', []) + [k])[-500:]
+    refs = s.setdefault('posted_refs', {})
+    for r in canon_refs(text):
+        refs[r] = time.time()
+    save(s)
+
+
+def cmd_redact(args):
+    """redact EVENT_ID [REASON...]: remove one of our own posts from the status room (duplicates, recaps, mistakes).
+    Refuses other people's messages and other rooms."""
+    require_orchestrator()
+    s = load()
+    eid, reason = args[0], ' '.join(args[1:]) or 'duplicate'
+    room = urllib.parse.quote(s['room'])
+    ev = api('GET', f'/_matrix/client/v3/rooms/{room}/event/{urllib.parse.quote(eid)}')
+    if ev.get('sender') != ME:
+        sys.exit('matrix_bot: not our post; refusing to redact')
+    txn = hashlib.sha256(f'{time.time()}redact{eid}'.encode()).hexdigest()[:24]
+    print(api('PUT', f'/_matrix/client/v3/rooms/{room}/redact/{urllib.parse.quote(eid)}/{txn}', {'reason': reason}).get('event_id'))
 
 
 def cmd_read(args):
@@ -459,7 +581,7 @@ def main():
         sys.exit(__doc__)
     c, args = sys.argv[1], sys.argv[2:]
     {'create': lambda: cmd_create(), 'post': lambda: cmd_post(args), 'digest': lambda: cmd_digest(),
-     'read': lambda: cmd_read(args), 'watch': lambda: cmd_watch(), 'wait': lambda: cmd_wait(args), 'edit': lambda: cmd_edit(args), 'note': lambda: cmd_note(args)}[c]()
+     'read': lambda: cmd_read(args), 'watch': lambda: cmd_watch(), 'wait': lambda: cmd_wait(args), 'edit': lambda: cmd_edit(args), 'note': lambda: cmd_note(args), 'board': lambda: cmd_board(args), 'redact': lambda: cmd_redact(args)}[c]()
 
 
 if __name__ == '__main__':
