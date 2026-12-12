@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-12 13:23 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-12 13:33 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -9,8 +9,11 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `C2-review-carbon` | 2026-12-12 07:51 | yes | verdicts.json | Lane C2 Independent Second Review Summary (Gemini 4 Carbon) |
 | `CJ-148` | 2026-12-12 12:20 | no |  |  |
 | `CJ-241` | 2026-12-12 12:37 | no |  |  |
+| `CJ-DH13` | 2026-12-12 13:29 | yes |  | CJ-DH13: palainp/qubes-mirage-dnshole#13 review reply |
 | `CJ-K1b` | 2026-12-12 11:46 | no |  |  |
 | `CJ-PX1` | 2026-12-12 12:19 | yes |  | CJ-PX1: clarity pass on four perf PR bodies (2026-12-12 12:19 UTC) |
+| `CJ-SG` | 2026-12-12 13:28 | no |  |  |
+| `CJ-TR2a` | 2026-12-12 13:24 | no |  |  |
 | `CJ-TR2b` | 2026-12-12 12:24 | no |  |  |
 | `CJ-TR2d` | 2026-12-12 12:26 | no |  |  |
 | `CL-other` | 2026-12-12 11:57 | no |  |  |
@@ -33,7 +36,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `GX-blk` | 2026-12-12 12:58 | no |  |  |
 | `GX-kernels` | 2026-12-12 13:02 | no |  |  |
 | `GX-misc` | 2026-12-12 11:36 | no |  |  |
-| `GX-net` | 2026-12-12 13:07 | no |  |  |
+| `GX-net` | 2026-12-12 13:30 | no |  |  |
 | `H-xen-grub-winpv-rfc` | 2026-12-12 07:30 | no |  |  |
 | `H1-e2e` | 2026-12-12 10:56 | yes | results.json | Lane H1-e2e: end-to-end test of the two mailed xenstored fixes |
 | `H1-review-carbon` | 2026-12-12 08:14 | yes | verdict.json | Hostile Review of H1 C `xenstored` RFC Kit (`H1-review-carbon`) |
@@ -42,14 +45,15 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `H3-xen-boundary` | 2026-12-12 07:56 | yes | verdicts.json | Lane H3: eight published Xen fixes checked against current Xen |
 | `I-qusal148` | 2026-12-12 12:17 | yes |  | Lane I: ben-grande/qusal#148 review answers (2026-12-12) |
 | `INFRA-e2e1` | 2026-12-12 12:52 | yes |  | INFRA-e2e1: second nested Qubes OS 4.3.2 lab host |
-| `INFRA2` | 2026-12-12 12:54 | no |  |  |
+| `INFRA2` | 2026-12-12 13:27 | yes |  | perf3bm: second bare-metal Qubes OS 4.3.2 host (INFRA2, 12 Dec 2026) |
 | `J-ci` | 2026-12-12 08:01 | yes |  | Lane J: red CI on our open upstream PRs (12 Dec 2026) |
 | `J1-judge` | 2026-12-12 08:42 | yes | verdicts.json | J1 judge: which of the 12 prepared submissions should go out (12 Dec 2026) |
 | `J2-judge` | 2026-12-12 08:50 | yes | verdicts.json | J2 judge: L1c kits (u2f, pdf-converter x2, split-ssh) |
 | `J3-judge` | 2026-12-12 09:53 | yes | verdict.json | J3 judge: kits i-8 (qubes-manager) and i-3 (qubes-anaconda-addon), 12 Dec 2026 |
 | `J4-judge` | 2026-12-12 10:46 | yes | verdicts.json | J4: judge pass on K2's two side findings (nothing posted) |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
-| `K1a-e2e-qubes-kits` | 2026-12-12 13:21 | no |  |  |
+| `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
+| `K1a-sub` | 2026-12-12 13:33 | no |  |  |
 | `K1b-e2e-community-kits` | 2026-12-12 11:38 | yes |  | K1b: end-to-end tests for five community submission kits (12 Dec 2026) |
 | `K1b-sub` | 2026-12-12 12:23 | yes |  | K1b-sub: five community PRs opened (12 Dec 2026) |
 | `K2-e2e-apps` | 2026-12-12 10:02 | yes | status.json | K2: end-to-end runs for three L1c kits (nothing posted) |
@@ -59,7 +63,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `L1a-yubikey-remote-splitgpg` | 2026-12-12 08:27 | yes |  | Lane L1a: submission kits for yubikey (i-1), Split GPG trustdb (i-4), remote support sshd (i-7) |
 | `L1b-firewall-gui-builder` | 2026-12-12 10:16 | no |  |  |
 | `L1c-qubes-apps` | 2026-12-12 08:21 | yes |  | Lane L1c: QubesOS app repositories (input-proxy, pdf-converter, split-ssh, u2f) |
-| `L2-e2e-gui` | 2026-12-12 13:22 | no |  |  |
+| `L2-e2e-gui` | 2026-12-12 13:31 | no |  |  |
 | `L2-gui-installer` | 2026-12-12 09:48 | yes |  | Lane L2 (GUI and installer): submission kits, nothing posted |
 | `L3-e2e-ipc` | 2026-12-12 13:17 | yes | status.json | L3 (qrexec / vchan / QubesDB / file copy / split-gpg2): end-to-end proofs, 12 Dec 2026 |
 | `L3a-community-vpn` | 2026-12-12 07:39 | yes |  | L3a: community VPN / hardening / NixOS submission kits (12 Dec 2026) |
@@ -67,10 +71,11 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `L3c-community-13` | 2026-12-12 08:09 | yes |  | Lane L3c: 13 community projects never contacted upstream |
 | `L4-e2e-net` | 2026-12-12 12:42 | no |  |  |
 | `L5-e2e-whonix` | 2026-12-12 11:44 | no |  |  |
-| `L6-e2e-mirage` | 2026-12-12 13:17 | no |  |  |
+| `L6-e2e-mirage` | 2026-12-12 13:27 | yes | status.json | L6b: end-to-end proof for 5 MirageOS PRs |
 | `L7-e2e-windows` | 2026-12-12 13:10 | yes | status.json | L7: Windows / QWT PRs, end-to-end proof (status 2026-12-12 ~11:40 UTC) |
+| `L7b` | 2026-12-12 13:33 | no |  |  |
 | `L8-e2e-build-boot` | 2026-12-12 13:20 | no |  |  |
-| `LABMUX` | 2026-12-12 12:53 | yes |  | LABMUX: concurrent SSH access to the nested lab dom0s (12 Dec 2026) |
+| `LABMUX` | 2026-12-12 13:28 | yes |  | LABMUX: concurrent SSH access to the nested lab dom0s (12 Dec 2026) |
 | `M-mail-forges` | 2026-12-12 12:11 | yes |  | Lane M: mail kits for projects on forges without an account (2026-12-12) |
 | `M2` | 2026-12-12 12:14 | yes |  | Lane M2: correction mails for the Devuan and Alpine series (12 Dec 2026, ~12:13 UTC) |
 | `MF241` | 2026-12-12 12:28 | yes | status.json | Lane MF241: mirage/qubes-mirage-firewall#241, Randomconv change requested by palainp |
@@ -89,17 +94,18 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `QI-fix` | 2026-12-12 12:49 | no |  |  |
 | `R-pr-descriptions` | 2026-12-12 08:22 | yes | results.json | Lane R: PR description corrections (12 Dec 2026) |
 | `S-qubsd` | 2026-12-12 08:11 | yes | results.json | Lane S: quBSD PR #14 `.Xresources` race closed |
-| `SG` | 2026-12-12 13:22 | no |  |  |
+| `SG` | 2026-12-12 13:25 | yes | status.json | Lane SG: unman/shaker git-qrexec stdin bug (12 Dec 2026) |
 | `T1-tracker` | 2026-12-12 13:17 | no |  |  |
 | `T2` | 2026-12-12 12:16 | yes |  | Lane T2: tracker corrections from qusal#148 review and lane M end-to-end runs (12 Dec) |
-| `T3` | 2026-12-12 13:18 | no |  |  |
+| `T3` | 2026-12-12 13:31 | no |  |  |
 | `T4` | 2026-12-12 12:38 | no |  |  |
+| `T5` | 2026-12-12 13:31 | no |  |  |
 | `TR-issues` | 2026-12-12 13:17 | no |  |  |
 | `TR2a` | 2026-12-12 13:19 | yes |  | TR2a summary (12 Dec 2026) |
 | `TR2b` | 2026-12-12 12:23 | no |  |  |
 | `TR2c` | 2026-12-12 12:11 | no |  |  |
 | `TR2d` | 2026-12-12 12:22 | no |  |  |
-| `XK-e2e` | 2026-12-12 13:22 | no |  |  |
+| `XK-e2e` | 2026-12-12 13:33 | no |  |  |
 | `XK-review-carbon` | 2026-12-12 08:49 | yes | verdicts.json | Lane XK-review-carbon: Hostile Review of Nine Anonymous Xen RFC Patch Kits |
 | `orch-grub` | 2026-12-12 08:26 | no |  |  |
 | `orch-wt` | 2026-12-12 08:00 | no |  |  |
@@ -176,3 +182,12 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 - D4 done: onion-grater fix E2E on KVM Whonix 18.2.4.3 (gateway + 2 workstations) passes; Qubes-Whonix not tested.
   D4-post (publish + judge + sign 2e04319 + push + body) ses_d959b3687ffeqTRaIwl2WYpmrL; D4-qw (Qubes-Whonix run) ses_d959b1621ffefARt5mSGQEf643.
 - L7 session ended without finishing (long inline commands cut off); L7b takes over from status.json: ses_d9598d71effe2O4CbTZxGCfBWO.
+- LABMUX done: main lab dom0 up since 12:53 on 6.18.64-1 (dom0_max_vcpus=4 this boot only); 6.18.66-2 installed and default,
+  REBOOT PENDING until L4 finishes (steps in LABMUX/SUMMARY.md); sys-net kernel pinned to 6.18.64 as stopgap (HVM 6.18.66 hang
+  at "APIC: Switch to symmetric I/O mode" under nested load; undo with `qvm-prefs sys-net kernel --default` after the reboot test).
+  11:51:50 reset cause unknown (host starvation; no sysrq/reboot found). Alias mix-up: nothing landed in the main dom0.
+- INFRA2 done: perf3bm up (ns3206115, 198.244.200.57, London, auto-renew monthly; user decision pending). ovh4 still pending;
+  S3 bucket perf3bm-byoi-20261212-q7k2 to delete if ovh4 server is never set up.
+- L6b done: 5 Mirage PRs FULL. CJ-DH13 (reply to palainp review on dnshole#13) ses_d958f20f0ffeOPJcfh3Ly0Drcu.
+- CJ-SG done: unman/shaker#38 opened (signed abb38d4). LBL lane (titles/types) ses_d958efa0affeu4LMi5lOZapbmB.
+- K1a done (4 kits READY) -> K1a-sub ses_d95900172ffeSdqiebyM0cr8uA; T5 (split-gpg self-check + QSB-129 notes) ses_d958fe32dffeeShWFCVMmn9dMq.

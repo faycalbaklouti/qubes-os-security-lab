@@ -77,13 +77,15 @@ def check_body(body):
 
 
 def create_issue(title, body):
-    q = '''mutation($repo: ID!, $title: String!, $body: String!, $type: ID!) {
+    q = '''mutation($repo: ID!, $title: String!, $body: String!, $type: ID!, $tpl: String!) {
       createIssue(input: {repositoryId: $repo, title: $title, body: $body,
-                          issueTemplate: "Bug report (Markdown template)", issueTypeId: $type}) {
+                          issueTemplate: $tpl, issueTypeId: $type}) {
         issue { number url labels(first: 5) { nodes { name } } issueType { name } }
       }
     }'''
-    return gql(q, {'repo': QI_REPO_ID, 'title': title, 'body': body, 'type': BUG_TYPE})['createIssue']['issue']
+    return gql(q, {'repo': QI_REPO_ID, 'title': title, 'body': body, 'type': BUG_TYPE,
+                 'tpl': ('Minor bug report (Markdown template)' if os.environ.get('QI_TEMPLATE') == 'minor'
+                         else 'Bug report (Markdown template)')})['createIssue']['issue']
 
 
 def git(*args, cwd=None, env=None):

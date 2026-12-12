@@ -128,6 +128,9 @@ exact file paths of outputs, anything blocked). No padding.
 - A post or push refused with HTTP 403/404 "blocked" or a GraphQL `viewerCannotUpdateReasons` entry: stop that submission,
   report it to the orchestrator, and publish the material in the tracker instead.
 
+## qubes-issues minor bug template (marmarek, 12 Dec 13:28 UTC)
+- For bugs the priority judge rates minor, use `issueTemplate: "Minor bug report (Markdown template)"` instead (same six headings; applies `P: minor` and type Bug). marmarek added it on 12 Dec, "Especially useful for minor issues found by AI agents" (qubes-issues `0392f60383`). An issue filed with it carries no `[low priority]` title tag, because the label says it; the title tag stays only for PRs and for repos without a priority label. Judge priority skeptically: most reliability, hardening and edge-case bugs found by the audit are minor for maintainers. Tools: `K2sub/submit_k2.py` / `K4sub/submit_k4.py` take `QI_TEMPLATE=minor` in the environment.
+
 ## Git LFS (user, 12 Dec)
 - **Git LFS for binary files in every repository we own (user rule, 2026-12-12):** in the audit tracker and any other repository we create (mirrors, backup or tooling repos), binary files (screenshots, videos, packet captures, encrypted bundles, archives, compiled binaries, PDFs) are stored with Git LFS: run `git lfs install --local` and keep the patterns in `.gitattributes` (`git lfs track '*.png'` and so on) before adding them; text logs, traces and `.cast` recordings stay in normal git. Never rewrite published history to move old files into LFS (it would break the commit permalinks used in upstream posts). Do not add LFS or binaries to upstream projects' PRs; host evidence in the tracker and link it. Radicle has no LFS, so the Radicle backup repository also carries a snapshot of the tracker's LFS objects.
 - The tracker checkout on AWS has `git lfs install --local` and the patterns in `.gitattributes` (commit 6e10f53); `publish_and_push.py` and `gate_push.py` push LFS objects automatically.
@@ -176,3 +179,21 @@ exact file paths of outputs, anything blocked). No padding.
   frozen in the initrd since 11:58 (`systemd[1]: Freezing execution.` in `com1-boot.log`). It needs a
   reset by the lab owner; the mux comes up by itself once dom0 boots. e2e1 lab2/lab3 are verified.
 - Details: `/srv/qubes-lab/runs/completion-20261212/LABMUX/SUMMARY.md`.
+
+## perf3bm: second bare-metal Qubes OS 4.3.2 host (INFRA2, up since 12 Dec 13:20 UTC)
+- Same model and image as perf2bm (OVH RISE-1, Xeon E-2386G, 32 GiB ECC, real Xen, no nesting), in London (eri1),
+  IP 198.244.200.57. Versions at bring-up: Xen 4.19.6-7, dom0 kernel 6.18.66-2.qubes.fc41, qubes-core-dom0 4.3.53,
+  qubes-gui-daemon 4.3.20; fedora-44-xfce current + security-testing. Qubes: dom0, fedora-44-xfce, default-dvm;
+  no network for qubes. dom0 hostname is `perf3bm`. KSM off in dom0 (keep it off).
+- From the LOCAL machine: `timeout <s> ssh -o BatchMode=yes perf3bm '<command>'` (root in dom0). From AWS:
+  `ssh -i /srv/qubes-lab/runs/completion-20261212/INFRA2/secrets/perf3bm-push -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/qubes-lab/runs/completion-20261212/INFRA2/secrets/known_hosts.dom0 root@198.244.200.57`.
+- Same rules as perf2bm: throwaway qubes only (`e2e-<lane>-*`), check `xl list` and `/root/e2e/LOCK` first, take
+  `flock /root/e2e/LOCK` for exclusive tests, logs under `/root/e2e/<lane>/`; patched dom0 packages/service restarts
+  only inside the lock with backup, restore and verified restore; never reboot it, change system qubes/global
+  prefs, touch the `user` login, lightdm or dom0 networking without the orchestrator's approval. Build on AWS and
+  copy artifacts in. GUI lanes handle the screensaver as in perf2bm's HOST.md. Details: `INFRA2/SUMMARY.md`.
+- Update 13:28 UTC: main lab dom0 is back up (booted 12:53, Linux 6.18.64-1, 4 dom0 vCPUs for this
+  boot only), and `ssh dom0-raw` / `ssh dom0` take concurrent sessions. 6.18.66-2 is installed and is
+  the GRUB default, but dom0 hasn't been rebooted into it yet because L4's pipeline is running there.
+  sys-net is pinned to VM kernel 6.18.64-1.fc41 for now: it didn't start on 6.18.66-2 (HVM). See
+  LABMUX/SUMMARY.md.
