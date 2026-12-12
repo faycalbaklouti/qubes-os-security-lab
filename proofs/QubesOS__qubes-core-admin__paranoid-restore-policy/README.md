@@ -20,11 +20,16 @@ calls on a qube, to the qubes being restored (`@tag:backup-restore-in-progress`)
 
 | File | Applies to |
 |---|---|
-| [patches/fix-8481-core-admin.patch](patches/fix-8481-core-admin.patch) | `qubes-core-admin` `main` at `d6f47cb4`: policy (7 lines) + integration test `test_020_restore_named_dispvm_and_notes` in `qubes/tests/integ/backupdispvm.py` |
-| [patches/fix-8481-core-admin-release4.3.patch](patches/fix-8481-core-admin-release4.3.patch) | `release4.3` at `d092db8b`: same, without the `CreateInPool.DispVM` line, because `release4.3` doesn't have `1b1e456b` (#959). With `1b1e456b` cherry-picked first, the `main` patch cherry-picks cleanly. |
+| [patches/fix-8481-core-admin.patch](patches/fix-8481-core-admin.patch) | `qubes-core-admin` `main` at `d6f47cb4`: 7 lines added to `qubes-rpc-policy/85-admin-backup-restore.policy`, no other file changed |
+| [patches/fix-8481-core-admin-release4.3.patch](patches/fix-8481-core-admin-release4.3.patch) | `release4.3` at `d092db8b`: the same 6 lines that were tested live below, without the `CreateInPool.DispVM` line, because `release4.3` doesn't have `1b1e456b` (#959). With `1b1e456b` cherry-picked first, the `main` patch cherry-picks cleanly. |
 | [patches/fix-8481-core-admin-client.patch](patches/fix-8481-core-admin-client.patch) | Optional client-side follow-up for `qubes-core-admin-client` `main` (`9bd168a`), **not submitted**: read `default_template`/`default_dispvm` only when `--ignore-missing` will use it, and use `tags.contains_if_allowed()` after a failed `tag.Set`. Held until QubesOS/qubes-core-admin-client#543 and #545 are reviewed. |
 
-The `main` patch gives tree `9d87225c` (the tree the lint logs below ran on).
+The `main` patch is commit `628025f9` (tree `f3866b57`), the `release4.3` patch
+commit `6b5d8cbc` (tree `f649f2a2`). The policy file each one produces is byte-identical to
+[unit/policy-main-after.policy](unit/policy-main-after.policy) and
+[unit/policy-r43-after.policy](unit/policy-r43-after.policy); the `release4.3`
+one is also byte-identical to the policy in the patched package tested live
+([unit/policy-v4353-after.policy](unit/policy-v4353-after.policy)).
 
 New policy lines (release4.3 / v4.3.53 version):
 
@@ -118,23 +123,12 @@ is allowed; `admin.vm.device.pci.Assign` on a restored qube, `tag.Get` and
 +default_netvm` and `admin.vm.Create.AdminVM` stay denied. On `release4.3`
 `CreateInPool.*` stays denied (that's #959, not on `release4.3`).
 
-## Lint (Fedora 41 container)
+[unit/policy-eval-patches.txt](unit/policy-eval-patches.txt) repeats the check on
+the policy file taken straight from each patch's commit (`main` and
+`release4.3`): same verdicts, and `StringPolicy` parses both files without error.
 
-| Check on `qubes-core-admin` | `main` `d6f47cb4` | with the patch |
-|---|---|---|
-| `python3 -m pylint qubes` (CI command, pylint 4.2.0) | 10.00/10 | 10.00/10 |
-| `mypy --install-types --non-interactive --ignore-missing-imports --exclude tests/ qubes` (mypy 2.4.1) | 2 errors (`qubes/ext/pci.py:46`, `qubes/tools/qubesd.py:33`) | same 2 errors |
-| `black -l80 --check .` (black 26.5.1) | 144 files unchanged | 144 files unchanged |
-
-Logs: [unit/v2-lint-core-admin-base-main.txt](unit/v2-lint-core-admin-base-main.txt),
-[unit/v2-lint-core-admin-fix-8481-final.txt](unit/v2-lint-core-admin-fix-8481-final.txt).
-The repo's `.pylintrc` excludes `qubes/tests/integ/backupdispvm.py`; run on that
-file alone, the new test only adds the same `no-member` messages (`self.loop`,
-`self.app` from the mixin) as the existing tests in it.
-
-The integration test `test_020_restore_named_dispvm_and_notes` was not run: it
-needs a dom0 where the test suite can take over `qubesd`, which a shared test
-host can't give. The live run above covers the same path with the real tools.
+The patches change no Python files, so `qubes-core-admin`'s Python lint is
+unaffected.
 
 ## Optional client patch (held)
 

@@ -1,6 +1,6 @@
-From 4706e0fb316060fce8e8d6eba9e6f5837a295e0f Mon Sep 17 00:00:00 2001
+From 628025f9c25636ce37096f4e44ab9703f8fd2ea9 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
-Date: Sat, 12 Dec 2026 20:39:15 +0000
+Date: Sat, 12 Dec 2026 20:49:28 +0000
 Subject: [PATCH] Allow the remaining paranoid mode restore calls
 
 A paranoid mode restore (qvm-backup-restore --paranoid-mode) still
@@ -16,16 +16,14 @@ makes some Admin API calls that 85-admin-backup-restore.policy refuses:
   failed to be set is already there.
 
 Allow them, limited to qubes being restored where the call targets a
-qube. Add an integration test restoring a named DispVM and qube notes
-through a restore DisposableVM.
+qube.
 
 Fixes QubesOS/qubes-issues#8481
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- .../85-admin-backup-restore.policy            |  7 ++++
- qubes/tests/integ/backupdispvm.py             | 42 +++++++++++++++++++
- 2 files changed, 49 insertions(+)
+ qubes-rpc-policy/85-admin-backup-restore.policy | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
 diff --git a/qubes-rpc-policy/85-admin-backup-restore.policy b/qubes-rpc-policy/85-admin-backup-restore.policy
 index 42b8c333..5ce6c9bf 100644
@@ -60,66 +58,6 @@ index 42b8c333..5ce6c9bf 100644
  admin.vm.tag.Set                *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
  admin.vm.volume.Import          *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
  admin.vm.volume.ImportWithSize  *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
-diff --git a/qubes/tests/integ/backupdispvm.py b/qubes/tests/integ/backupdispvm.py
-index 953c0ded..e26b6b16 100644
---- a/qubes/tests/integ/backupdispvm.py
-+++ b/qubes/tests/integ/backupdispvm.py
-@@ -40,6 +40,7 @@ import qubes.tests.integ.backup
- import qubes.tests.storage_lvm
- import qubes.vm
- import qubes.vm.appvm
-+import qubes.vm.dispvm
- import qubes.vm.templatevm
- import qubes.vm.qubesvm
- 
-@@ -164,6 +165,47 @@ class TC_00_RestoreInDispVM(qubes.tests.integ.backup.BackupTestsMixin):
-                 if volume.save_on_stop:
-                     self.assertEqual(volume.pool, self.pool.name)
- 
-+    def test_020_restore_named_dispvm_and_notes(self):
-+        self.loop.run_until_complete(self.backupvm.start())
-+        self.loop.run_until_complete(
-+            self.backupvm.run_for_stdio("mkdir '/var/tmp/backup directory'")
-+        )
-+        vms = self.create_backup_vms()
-+        try:
-+            vms.append(
-+                self.app.add_new_vm(
-+                    qubes.vm.dispvm.DispVM,
-+                    name=self.make_vm_name("named-disp"),
-+                    template=next(v for v in vms if v.template_for_dispvms),
-+                    label="red",
-+                    auto_cleanup=False,
-+                )
-+            )
-+            self.loop.run_until_complete(vms[-1].create_on_disk())
-+            notes = {vm.name: "notes of " + vm.name for vm in vms}
-+            for vm_name, vm_notes in notes.items():
-+                self.app.domains[vm_name].set_notes(vm_notes)
-+            self.app.save()
-+            orig_hashes = self.vm_checksum(vms)
-+            vms_info = self.get_vms_info(vms)
-+            self.make_backup(
-+                vms, target="/var/tmp/backup directory", target_vm=self.backupvm
-+            )
-+            self.remove_vms(reversed(vms))
-+        finally:
-+            del vms
-+        backup_path, _ = self.loop.run_until_complete(
-+            self.backupvm.run_for_stdio("ls /var/tmp/backup*/qubes-backup*")
-+        )
-+        backup_path = backup_path.decode().strip()
-+        self.restore_backup(source=backup_path, appvm=self.backupvm.name)
-+        self.assertCorrectlyRestored(vms_info, orig_hashes)
-+        self.assertEqual(
-+            self.app.domains[self.make_vm_name("named-disp")].klass, "DispVM"
-+        )
-+        for vm_name, vm_notes in notes.items():
-+            self.assertEqual(self.app.domains[vm_name].get_notes(), vm_notes)
-+
- 
- def create_testcases_for_templates():
-     return qubes.tests.create_testcases_for_templates(
 -- 
 2.43.0
 
