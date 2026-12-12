@@ -287,3 +287,52 @@ Five anonymous `[RFC PATCH]` mail threads were prepared against current upstream
 | `kit-03-xen-win-pv-xencrsh-v2` | `win-pv-devel@lists.xenproject.org` | `<179704140820.2454559.17502035548623105154@proton.me>` (`XENVBD_RING_SLOTS 32` MSVC WDK fix) |
 
 Notes: `QubesOS/qubes-issues#11328` (`11328a`, XSA-546) was already applied upstream in `QubesOS/qubes-linux-kernel` as `xsa546-linux.patch` across `main`, `stable-6.18`, and `stable-6.12`, so no PR was opened there. Non-GitHub forges (`ayakael.net/forge`, Codeberg) have no local credentials configured and remain published here for manual submission. QEMU `kit-05` was not mailed to `qemu-devel` to respect QEMU's `docs/devel/llm-usage.rst` policy requiring human-authored emails and non-anonymous DCO.
+
+## Final completion wave (12 December 2026)
+
+This last wave re-reviewed every open finding from the 11 December pass that still had a first-version patch, and ran six open upstream Qubes PRs live on bare metal. Nothing in it meets the Qubes security bulletin bar. The new reports are [`63`](../advisories/02-outside-threat-model-worth-fixing/63-MEDIUM-qubes-builderv2-iso-template-sigcheck-and-qvm-create-windows-qube.md), [`64`](../advisories/02-outside-threat-model-worth-fixing/64-HIGH-COMMUNITY-qwt-ng-arkenoi-qubes-os-helper-and-liteqube.md) and [`65`](../advisories/02-outside-threat-model-worth-fixing/65-MEDIUM-whonix-installer-kicksecure-remaining-trenchboot-grub-trousers-and-c-qa.md), all in folder `02`. The 24 patches are in [`patches/verified/final-completion-20261212/`](../patches/verified/final-completion-20261212/README.md), checked by its `SHA256SUMS.txt`.
+
+### Final verdicts
+
+| Finding | Verdict | Evidence tier | Patch |
+|---|---|---|---|
+| `qubes-builderv2` ISO template cache skips RPM signature checks | MEDIUM, first patch revised (Fedora repo keys were trusted) | Container | `01` (v2) |
+| `qvm-create-windows-qube` verifies the root commit, installs the tip | MEDIUM hardening; NetVM and `Filecopy` cleanup LOW; first patch revised (trap skipped after Ctrl-C, touched an existing qube) | Harness | `02` (v2) |
+| `openqa-tests-qubesos` comment parsing, `qubes-infrastructure-mirrors` redirect crash | No security impact, tracker only | Code review | `03`, `04` |
+| `Gizooyx/qubes-os-helper` extracts a qube's whole tar stream into dom0 | HIGH, first patch bypassed 10 of 18 ways | Harness | `05` (v2) |
+| `Gizooyx/qubes-formulas` Mullvad DNS rules fail with IPv6 off | Refuted on Qubes OS 4.3.2 (live qube); future-proofing only | Live qube, netns | `06` |
+| `arkenoi/liteqube` core-tor leaks non-DNS UDP | HIGH, already fixed by the maintainer's open PR #20 | netns model | none |
+| `arkenoi/qubes-win-idd-driver` testbed tag policy and window screenshot | MEDIUM, testbed only, first patches revised | Real `qrexec` parser, Xvfb | `07`, `08` (v2) |
+| `arkenoi/qubes-core-agent-windows` `open-url`, `vm-file-editor` | Same as upstream #11363 and #11364; carry upstream PRs #20 and #21 | Harness, mingw build | `09`, `10`, `11` |
+| `arkenoi/qubes-dispvm-fetch` extra files in `--file` mode | LOW | Harness | `12` |
+| `arkenoi/qubes-gui-agent-windows` keycode >= 256 | No security impact (same as upstream PR #16) | Harness | none |
+| `Whonix/Whonix-Installer` elevated `VBoxManage.exe` search | MEDIUM, Windows hosts only; first patch broke the Linux build | Build, unit test | `13` (v2) |
+| `Kicksecure/tor-control-panel` validator result ignored | LOW | Harness | `14` (v2) |
+| `Kicksecure/systemcheck` stale sudo rules | LOW; first patch broke helper-scripts fallbacks | Container | `15` (v2) |
+| `Whonix/derivative-maker` tag/branch ambiguity | Refuted as a security issue | Model | none |
+| GRUB Multiboot ELF overflow (TrenchBoot and GNU GRUB) | LOW; first patch missed a 32-bit wrap | Harness, real `xen.gz` | `16`, `16b` (v2) |
+| TrouSerS `system.data` SRK overflow | LOW; second sink not reachable from AEM | Harness, Fedora-flags build | `17` (v2) |
+| `TrenchBoot/landing-zone` PCR18, `grub-sl-2.12-v16` SLRT log format | LOW | Build, code reading | `18`, `19` (v2) |
+| `xenstored` `fdopen`, three `qubes-gui-daemon` error paths | Hygiene, tracker only | Harness | `20` to `23` |
+
+### Bare-metal live check of open PRs
+
+[Trace 66](../traces/66-baremetal-open-prs-live-verify-2026-12-12.txt) and its [screenshots](../traces/screenshots/qui-devices-366/README.md) cover `qubes-desktop-linux-manager#366`, `qubes-core-agent-linux#710` and `#711`, `qubes-core-admin#1016`, `qubes-core-admin-linux#253` and `qubes-core-admin-client#545`. Each stock build showed the problem and each PR fixed it in the paths exercised. #545 was hand-ported to `python3-qubesadmin` 4.3.36, so that run tests the port, not the exact PR head.
+
+### Submitted upstream (12 December 2026)
+
+| Repository | Issue | Pull request |
+|---|---|---|
+| `QubesOS/qubes-builderv2` | [qubes-issues#11391](https://github.com/QubesOS/qubes-issues/issues/11391) | [#273](https://github.com/QubesOS/qubes-builderv2/pull/273) |
+| `QubesOS/qvm-create-windows-qube` | [qubes-issues#11392](https://github.com/QubesOS/qubes-issues/issues/11392) | [#102](https://github.com/QubesOS/qvm-create-windows-qube/pull/102) |
+| `Gizooyx/qubes-os-helper` | [#1](https://github.com/Gizooyx/qubes-os-helper/issues/1) | [#2](https://github.com/Gizooyx/qubes-os-helper/pull/2) |
+| `arkenoi/qubes-win-idd-driver` | [#10](https://github.com/arkenoi/qubes-win-idd-driver/issues/10) | [#11](https://github.com/arkenoi/qubes-win-idd-driver/pull/11) |
+| `arkenoi/qubes-dispvm-fetch` | [#1](https://github.com/arkenoi/qubes-dispvm-fetch/issues/1) | [#2](https://github.com/arkenoi/qubes-dispvm-fetch/pull/2) |
+| `Whonix/Whonix-Installer` | [#4](https://github.com/Whonix/Whonix-Installer/issues/4) | [#5](https://github.com/Whonix/Whonix-Installer/pull/5) |
+| `Kicksecure/tor-control-panel` | [#6](https://github.com/Kicksecure/tor-control-panel/issues/6) | [#7](https://github.com/Kicksecure/tor-control-panel/pull/7) |
+| `Kicksecure/systemcheck` | [#7](https://github.com/Kicksecure/systemcheck/issues/7) | [#8](https://github.com/Kicksecure/systemcheck/pull/8) |
+| `TrenchBoot/grub` | [#49](https://github.com/TrenchBoot/grub/issues/49) | none |
+| `TrenchBoot/landing-zone` | [#78](https://github.com/TrenchBoot/landing-zone/issues/78) | none |
+| GNU GRUB | none | anonymous `[RFC PATCH]` to `grub-devel@gnu.org` without `Signed-off-by:` |
+
+Deliberately not sent: `03`, `04`, `06` and `20` to `23` (no user-visible or security impact, so no minor `QubesOS/*` PRs), the `arkenoi` copies of upstream QWT PRs #20 and #21, a duplicate `liteqube` report, and the optional `derivative-maker` hygiene fix.

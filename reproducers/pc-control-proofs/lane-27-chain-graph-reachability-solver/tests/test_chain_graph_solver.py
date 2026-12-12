@@ -3,7 +3,7 @@
 Lane 27 (lane-27-chain-graph-reachability-solver)
 All-Pairs Multi-Hop Qubes OS 4.3.2 Trust-Boundary & Primitive Composition Solver.
 
-Encodes all 80 advisories across folders 01 (15), 02 (62), and 03 (3) as typed
+Encodes all 83 advisories across folders 01 (15), 02 (65), and 03 (3) as typed
 transition edges over Qubes OS 4.3.2 domains/privilege states and typed security
 primitives, then runs three automated 1..8-hop graph proofs:
   1. Pre-fix reachability census (confirming the exact 5 modeled Class D
@@ -13,14 +13,14 @@ primitives, then runs three automated 1..8-hop graph proofs:
      8 candidate broken chains).
   2. Post-fix (patches/verified/ applied) all-lengths (1..8 hops) closure
      confirming 0 reachable cross-boundary TARGET_PC_CONTROL paths of any hop
-     count across all 80 advisories.
+     count across all 83 advisories.
   3. Single-patch failure / defense-in-depth cut-set analysis identifying
      chains severed independently by >= 2 distinct patch cut-sets vs single
      or coupled AND patch cut-sets.
 
 Scope & honesty boundary:
   This solver proves multi-hop reachability strictly within the modeled
-  80-advisory primitive graph. It is not a formal verification of all 30M+ LoC
+  83-advisory primitive graph. It is not a formal verification of all 30M+ LoC
   of unmodeled Linux, Xen, QEMU, or Windows source outside the audited catalog.
 """
 
@@ -64,11 +64,12 @@ BUILD_PIPELINE_STAGING_STATES: tuple[str, ...] = (
     "fetch_cage",
 )
 
-# Pre-OS states for sibling boot firmware (Heads). They have no outgoing edges into
+# Pre-OS states for sibling boot firmware (Heads) and boot loaders. They have no outgoing edges into
 # Qubes domains, so they can never extend a chain toward TARGET_PC_CONTROL.
 PRE_OS_FIRMWARE_STATES: tuple[str, ...] = (
     "untrusted_boot_media",
     "heads_firmware",
+    "pre_os_bootloader",
 )
 
 ALL_DOMAIN_STATES: tuple[str, ...] = (
@@ -100,6 +101,7 @@ QUBE_TRUST_ZONE: dict[str, str] = {
     "fetch_cage": "zone_fetch_cage",
     "untrusted_boot_media": "zone_untrusted_boot_media",
     "heads_firmware": "zone_heads_firmware",
+    "pre_os_bootloader": "zone_pre_os_bootloader",
 }
 
 REQUIRED_13_PRIMITIVES: tuple[str, ...] = (
@@ -244,13 +246,13 @@ def _e(
 
 
 def build_advisory_catalog() -> tuple[AdvisoryRecord, ...]:
-    """Build the complete 80-advisory typed transition graph (15 + 62 + 3)."""
+    """Build the complete 83-advisory typed transition graph (15 + 65 + 3)."""
     p01 = "advisories/01-in-qubes-threat-model-qsb/"
     p02 = "advisories/02-outside-threat-model-worth-fixing/"
     p03 = "advisories/03-community-vpn-guides-leaks/"
 
     records: list[AdvisoryRecord] = [
-        # === Folder 01: 14 advisories ===
+        # === Folder 01: 15 advisories ===
         AdvisoryRecord(
             "01-00a", "01", p01 + "00a-CRITICAL-xen-ioreq-p2m-host-page-uaf.md", "Class D",
             "Xen 4.19 #11325 ioreq P2M[0xfeff0] stale host MFN UAF + lab-assisted page reuse",
@@ -414,7 +416,7 @@ def build_advisory_catalog() -> tuple[AdvisoryRecord, ...]:
             ),
         ),
 
-        # === Folder 02: 56 advisories ===
+        # === Folder 02: 65 advisories ===
         AdvisoryRecord(
             "02-01", "02", p02 + "01-MEDIUM-startapp-app-dispvm-check-and-preload-firewall.md", "Class A2",
             "Preloaded DispVM firewall refresh lag & qubes.StartApp >37-char Flatpak bytes-vs-str check",
@@ -871,6 +873,62 @@ def build_advisory_catalog() -> tuple[AdvisoryRecord, ...]:
                    note="Malicious WireGuard Endpoint makes dom0 add a broad qvm-firewall accept for the VPN qube"),
             ),
         ),
+        AdvisoryRecord(
+            "02-63", "02", p02 + "63-MEDIUM-qubes-builderv2-iso-template-sigcheck-and-qvm-create-windows-qube.md", "Class A2",
+            "qubes-builderv2 ISO template cache skips RPM signature checks; qvm-create-windows-qube verifies the root commit and installs the unverified tip into dom0",
+            (
+                _e("E-02-63-1", p02 + "63-MEDIUM-qubes-builderv2-iso-template-sigcheck-and-qvm-create-windows-qube.md",
+                   "untrusted_repo", "build_host", "CONTROL_PLANE_POLICY_OR_RESOURCE_DRIFT",
+                   ("PATCH_BUILDERV2_ISO_TEMPLATE_SIGCHECK_63",),
+                   opt_in_scope=True, non_tcb_build_host=True,
+                   note="Unsigned template RPM from a MITM or mirror lands in a signed ISO; supply chain, no memory corruption"),
+                _e("E-02-63-2", p02 + "63-MEDIUM-qubes-builderv2-iso-template-sigcheck-and-qvm-create-windows-qube.md",
+                   "untrusted_repo", "dom0_userspace", "CONTROL_PLANE_POLICY_OR_RESOURCE_DRIFT",
+                   ("PATCH_QVM_CREATE_WINDOWS_QUBE_VERIFY_HEAD_63",),
+                   opt_in_scope=True,
+                   note="Unverified script tip copied to dom0 /usr/bin; needs repository write access and an admin run; not PC control"),
+            ),
+        ),
+        AdvisoryRecord(
+            "02-64", "02", p02 + "64-HIGH-COMMUNITY-qwt-ng-arkenoi-qubes-os-helper-and-liteqube.md", "Class A2",
+            "Community qubes-os-helper extracts a qube's whole tar stream into dom0; liteqube core-tor non-DNS UDP leak (fixed by PR #20); arkenoi QWT-NG testbed tag policy",
+            (
+                _e("E-02-64-1", p02 + "64-HIGH-COMMUNITY-qwt-ng-arkenoi-qubes-os-helper-and-liteqube.md",
+                   "pvh_appvm", "dom0_userspace", "CROSS_DOMAIN_PROCESS_LAUNCH",
+                   ("PATCH_QUBES_OS_HELPER_TAR_ALLOWLIST_64",),
+                   opt_in_scope=True,
+                   note="User-started copy writes ~/.bashrc or /srv/salt/_grains in dom0; shell execution later, not memory-corruption PC control"),
+                _e("E-02-64-2", p02 + "64-HIGH-COMMUNITY-qwt-ng-arkenoi-qubes-os-helper-and-liteqube.md",
+                   "pvh_appvm", "sys_whonix", "FIREWALL_PACKET_BYPASS",
+                   ("PATCH_LITEQUBE_CORE_TOR_PR20_64",),
+                   opt_in_scope=True,
+                   note="Community liteqube core-tor forwards non-DNS UDP outside Tor"),
+                _e("E-02-64-3", p02 + "64-HIGH-COMMUNITY-qwt-ng-arkenoi-qubes-os-helper-and-liteqube.md",
+                   "pvh_appvm", "split_gpg_vault", "CONTROL_PLANE_POLICY_OR_RESOURCE_DRIFT",
+                   ("PATCH_QWT_NG_TESTBED_TAG_POLICY_64",),
+                   opt_in_scope=True,
+                   note="Developer testbed policy lets the dev qube tag any qube and then reach it; not in the user RPM"),
+            ),
+        ),
+        AdvisoryRecord(
+            "02-65", "02", p02 + "65-MEDIUM-whonix-installer-kicksecure-remaining-trenchboot-grub-trousers-and-c-qa.md", "Class A1",
+            "Whonix Windows installer search path (Windows host, unmodeled); Kicksecure tor-control-panel and systemcheck intra-VM fixes; GRUB, TrouSerS and TrenchBoot LOW bounds bugs; C QA hygiene",
+            (
+                _e("E-02-65-1", p02 + "65-MEDIUM-whonix-installer-kicksecure-remaining-trenchboot-grub-trousers-and-c-qa.md",
+                   "whonix_ws_user", "whonix_ws_root", "CONTROL_PLANE_POLICY_OR_RESOURCE_DRIFT",
+                   ("PATCH_KICKSECURE_TCP_VALIDATION_65", "PATCH_KICKSECURE_SYSTEMCHECK_SUDOERS_65"),
+                   note="Intra-VM only: torrc written despite failed validation, stale sudo log-read rules"),
+                _e("E-02-65-2", p02 + "65-MEDIUM-whonix-installer-kicksecure-remaining-trenchboot-grub-trousers-and-c-qa.md",
+                   "untrusted_boot_media", "pre_os_bootloader", "HOST_OR_NETVM_DOS_TRAP",
+                   ("PATCH_GRUB_MULTIBOOT_ELF_BOUND_65", "PATCH_TROUSERS_SYSTEM_DATA_BOUND_65"),
+                   opt_in_scope=True,
+                   note="Attacker already controls /boot or the AEM media; stack protector stops TrouSerS; no edge into Xen or dom0"),
+                _e("E-02-65-3", p02 + "65-MEDIUM-whonix-installer-kicksecure-remaining-trenchboot-grub-trousers-and-c-qa.md",
+                   "dom0_userspace", "dom0_userspace", "HOST_OR_NETVM_DOS_TRAP",
+                   ("PATCH_C_QA_XENSTORED_GUI_DAEMON_65",),
+                   note="Error-path hygiene (fdopen, NULL memcpy, fd and allocation leaks); no security impact shown"),
+            ),
+        ),
 
         # === Folder 03: 3 advisories ===
         AdvisoryRecord(
@@ -1322,7 +1380,7 @@ def resolve_lab_root() -> Path | None:
 
 
 def verify_lab_disk_crosscheck() -> dict[str, object]:
-    """Fail-closed disk cross-check of all 80 advisory files and 21 key patch files."""
+    """Fail-closed disk cross-check of all 83 advisory files and 21 key patch files."""
     lab_root = resolve_lab_root()
     if lab_root is None:
         raise FileNotFoundError(
@@ -1405,7 +1463,7 @@ def build_full_solver_report(require_lab: bool = False) -> dict[str, object]:
         "solver": "lane-27-chain-graph-reachability-solver",
         "scope_statement": (
             "Proves multi-hop primitive reachability strictly within the modeled "
-            "80-advisory Qubes OS 4.3.2 boundary graph (1..8 hops); not a formal "
+            "83-advisory Qubes OS 4.3.2 boundary graph (1..8 hops); not a formal "
             "verification of all 30M+ LoC of unmodeled Linux/Xen/QEMU source."
         ),
         "advisory_counts": {
@@ -1468,17 +1526,17 @@ def build_full_solver_report(require_lab: bool = False) -> dict[str, object]:
 # Pytest Automated Verification Suite
 # ==============================================================================
 
-def test_01_complete_80_advisory_domain_and_primitive_coverage() -> None:
-    assert len(ADVISORY_CATALOG) == 80
+def test_01_complete_83_advisory_domain_and_primitive_coverage() -> None:
+    assert len(ADVISORY_CATALOG) == 83
     c01 = [r for r in ADVISORY_CATALOG if r.folder == "01"]
     c02 = [r for r in ADVISORY_CATALOG if r.folder == "02"]
     c03 = [r for r in ADVISORY_CATALOG if r.folder == "03"]
     assert len(c01) == 15
-    assert len(c02) == 62
+    assert len(c02) == 65
     assert len(c03) == 3
 
     relpaths = [r.relpath for r in ADVISORY_CATALOG]
-    assert len(set(relpaths)) == 80
+    assert len(set(relpaths)) == 83
 
     used_domains = {e.src for e in ALL_EDGES} | {e.dst for e in ALL_EDGES}
     for req_dom in REQUIRED_18_QUBES_DOMAINS:
@@ -1585,14 +1643,14 @@ def test_05_broken_chains_termination_and_optional_lab_bijection() -> None:
     require_lab = os.environ.get("PC_LANE27_REQUIRE_LAB") == "1"
     if require_lab or resolve_lab_root() is not None:
         info = verify_lab_disk_crosscheck()
-        assert info["disk_advisories_verified"] == 80
-        assert info["folder_counts"] == {"01": 15, "02": 62, "03": 3}
+        assert info["disk_advisories_verified"] == 83
+        assert info["folder_counts"] == {"01": 15, "02": 65, "03": 3}
         assert info["key_verified_patches_checked"] == len(KEY_VERIFIED_PATCH_PATHS)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="Lane 27 80-Advisory Multi-Hop Trust-Boundary & Primitive Reachability Solver"
+        description="Lane 27 83-Advisory Multi-Hop Trust-Boundary & Primitive Reachability Solver"
     )
     ap.add_argument(
         "--require-lab",
@@ -1626,7 +1684,7 @@ def main() -> int:
     lab = report["lab_disk_crosscheck"]
 
     print("================================================================================")
-    print("Lane 27: 80-Advisory Multi-Hop Trust-Boundary & Primitive Reachability Solver")
+    print("Lane 27: 83-Advisory Multi-Hop Trust-Boundary & Primitive Reachability Solver")
     print("================================================================================")
     print(f"Scope: {report['scope_statement']}")
     print(
@@ -1636,7 +1694,7 @@ def main() -> int:
     )
     if lab is not None:
         print(
-            f"Lab Cross-Check: VERIFIED {lab['disk_advisories_verified']}/80 advisories & "
+            f"Lab Cross-Check: VERIFIED {lab['disk_advisories_verified']}/83 advisories & "
             f"{lab['key_verified_patches_checked']} patch files under {lab['lab_root']}"
         )
     else:
@@ -1673,7 +1731,7 @@ def main() -> int:
     for b in report["broken_chains_termination_ledger"]:
         print(f"    - {b['broken_chain_id']}: reaches_PC={b['reaches_target_pc_control_pre_fix']}")
 
-    print("\nLANE27_SOLVER_CLI_PASS: 80/80 advisories modeled, pre_fix_classD=5, post_fix_1_to_8_hops=0.")
+    print("\nLANE27_SOLVER_CLI_PASS: 83/83 advisories modeled, pre_fix_classD=5, post_fix_1_to_8_hops=0.")
     return 0
 
 

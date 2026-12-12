@@ -1,0 +1,1123 @@
+=========================================================================
+TRACE 66: BARE-METAL QUBES OS 4.3.2 LIVE CHECK OF SIX OPEN UPSTREAM PRs
+          (qui-devices markup, NetVM IPv6-off ruleset, DNS conntrack flush,
+           qubes.GetDate timeout, dom0 gntalloc limit, backup verify-only)
+=========================================================================
+Date (UTC): 2026-12-12 02:55 to 03:24
+Host: bare-metal Qubes OS 4.3.2, Xen 4.19.6, dom0 kernel 6.18.64-1.qubes.fc41
+Evidence tier: live runs in real dom0 with throwaway qubes (names start with
+"bmf5"). Package freshness against current + security-testing was NOT checked
+in this run. Nothing on disk owned by an RPM was modified.
+
+PRs under test (head commit fetched 2026-12-12):
+  QubesOS/qubes-desktop-linux-manager#366  cc17bfb8  https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366
+  QubesOS/qubes-core-agent-linux#710       a70960a7  https://github.com/QubesOS/qubes-core-agent-linux/pull/710
+  QubesOS/qubes-core-agent-linux#711       672cdac4  https://github.com/QubesOS/qubes-core-agent-linux/pull/711
+  QubesOS/qubes-core-admin#1016            09163b4f  https://github.com/QubesOS/qubes-core-admin/pull/1016
+  QubesOS/qubes-core-admin-linux#253       6b501059  https://github.com/QubesOS/qubes-core-admin-linux/pull/253
+  QubesOS/qubes-core-admin-client#545      c2630eef  https://github.com/QubesOS/qubes-core-admin-client/pull/545
+
+Part 1 is the run report. Part 2 (appendices A to H) is the verbatim console
+output and the helper scripts, unchanged except where noted.
+
+-------------------------------------------------------------------------
+PART 1: RUN REPORT
+-------------------------------------------------------------------------
+
+All six PRs behaved as described on a real Qubes OS 4.3.2 machine (bare metal, Xen 4.19.6). Each stock build showed the problem live, and the PR code fixed it with no regression in the paths we exercised. Three side findings came out of the runs (see the end). One of them affects #1016 directly: with `clockvm=dom0`, `qubes.GetDate` and `qvm-sync-clock` crash both before and after the PR.
+
+| PR | Stock behaviour seen live | With the PR applied | How the PR code was loaded |
+|---|---|---|---|
+| qubes-desktop-linux-manager#366 | A USB name sent by a backend qube renders as big red bold Pango markup in the dom0 devices menu | The same name shows as literal text; block attach/detach from the menu still works | `mount --bind` of `qui/devices/actionable_widgets.py`, widget restarted |
+| qubes-core-agent-linux#710 | A NetVM with IPv6 off has no `ip6 qbs-filter` table, so it loads `qubes-ipv6.nft` (forward `policy accept`) and accepts an upstream Router Advertisement, which gives it a global IPv6 address and a default route | `ip6 qbs-filter` loads with input/forward `policy drop`; the same RA is dropped (3 packets counted); IPv4 and DNS forwarding still work | Files bind-mounted at boot in a throwaway NetVM (`qubes-bind-dirs`) |
+| qubes-core-agent-linux#711 | After a DNS change, a client's open UDP/53 socket keeps reaching the old resolver (19/19 queries), and in `drop` mode it still gets 18 queries through and 52/52 replies | 19/19 queries reach the new resolver; in `drop` mode 0 queries get through | Patched script copied into the throwaway NetVM (non-persistent root) |
+| qubes-core-admin#1016 | 6 concurrent `qubes.GetDate` calls to a stalled clockvm keep 6 dom0 `qrexec-client` processes alive for 30 s; two `qvm-sync-clock` runs both hang 30 s | At most 1 `qrexec-client` at a time; every caller fails after about 10.1 s; a second `qvm-sync-clock` exits at once and the first times out at 10.07 s | `mount --bind` over `/etc/qubes-rpc/qubes.GetDate` and `/usr/bin/qvm-sync-clock` |
+| qubes-core-admin-linux#253 | dom0 runs with `xen_gntalloc` `limit=1024` and no option set | `modprobe` sees `limit=65536`, the udev rule raises the live limit on an `add` event, and the `%post` snippet raises it from 1024 | Temporary files in `/usr/lib/modprobe.d` and `/etc/udev/rules.d`, removed afterwards; limit put back to 1024 |
+| qubes-core-admin-client#545 | `qvm-backup-restore --verify-only` prints `Done.` and exits 0 on a backup whose VM private volume is missing | The same backup fails with `Backup is missing expected files: vm8/private.img`, exit 1; the honest backup still verifies, and a full restore round trip gives a byte-identical marker file | `mount --bind` of 5 `qubesadmin` files (hand-ported, see below) |
+
+## Environment and scope
+
+- Bare-metal Qubes OS 4.3.2. Xen `4.19.6` (`xl info`), dom0 kernel `6.18.64-1.qubes.fc41`, `qubes-core-dom0-4.3.53`, `qubes-core-dom0-linux-4.3.26`, `python3-qubesadmin-4.3.36`, `qubes-desktop-linux-manager-4.3.26`, `qubes-usb-proxy-dom0-4.3.6`. Template `fedora-44-xfce` with `qubes-core-agent-networking-4.3.48`, `conntrack-tools-1.4.9`, `nftables-1.1.6`.
+- We did not check package freshness against `current` + `security-testing` in this run, so treat it as unverified.
+- PR diffs were fetched from GitHub on 2026-12-12 (head commits below): #366 `cc17bfb8`, #710 `a70960a7`, #711 `672cdac4`, #1016 `09163b4f`, #253 `6b501059`, #545 `c2630eef`.
+- All test qubes were throwaway (`bmf5usb`, `bmf5wan`, `bmf5net`, `bmf5cli`, `bmf5clk`, `bmf5bak`) and have been removed. No RPM-owned file was modified on disk.
+- Evidence tier: these are live runs on real dom0 with throwaway qubes. For #366, the USB device was not real hardware. Root in a throwaway backend qube wrote the device description into its own QubesDB, which is what a compromised USB qube can do. The descriptor path through `qubesd`, the Admin API and `qui-devices` is the real one.
+
+## 1. qui-devices markup escaping (desktop-linux-manager#366)
+
+The PR applied to the installed 4.3.26 file with line offsets only (`Hunk #1 succeeded at 267 (offset -16 lines)` and so on).
+
+The backend qube published this descriptor. The `\x20` escapes are decoded by dom0's USB extension, and `<>"&=;/` are allowed there:
+
+```
+1-9/desc = dead:beef <span\x20foreground="red"\x20size="xx-large"><b>FAKE\x20DOM0</b></span>\x20&amp;\x20"USB" Disk SER123
+$ qvm-device usb list
+bmf5usb:1-9  USB_Storage: <span foreground="red" size="xx-large"><b>FAKE DOM0</b></span> &amp; "USB" SER123
+```
+
+The payload sits in the manufacturer field because of the first side finding below: the `name` field is overwritten by `serial`, and any space in `serial` breaks the Admin API listing.
+
+Screenshots were taken from the dom0 X display with `xfce4-screenshooter -f`, after stopping `xfce4-screensaver` and forcing DPMS on. Every PNG was opened and checked by eye. Pixel stats are in appendix A below.
+
+| Screenshot | What it shows | Pure-red px |
+|---|---|---|
+| `screenshots/qui-devices-366/qui-devices-prefix-markup.png` (+ `-crop`) | Stock: the device row shows a large red bold "FAKE DOM0" | 1055 (crop 873) |
+| `screenshots/qui-devices-366/qui-devices-prefix-submenu.png` (+ `-crop`) | Stock: the device header in the submenu is rendered the same way | 1933 (crop 1751) |
+| `screenshots/qui-devices-366/qui-devices-postfix-escaped.png` (+ `-crop`) | PR: the row shows the literal `<span foreground="red" ...>` text | 186 (crop 4) |
+| `screenshots/qui-devices-366/qui-devices-postfix-submenu.png` (+ `-crop`) | PR: the submenu header shows literal text | 189 (crop 7) |
+| `screenshots/qui-devices-366/qui-devices-postfix-block-listed.png` | PR: a real loop block device from the backend is listed, and the blue `NEW` markup label still renders | 190 |
+| `screenshots/qui-devices-366/qui-devices-postfix-attach-menu.png` | PR: the attach submenu for that block device | 193 |
+| `screenshots/qui-devices-366/qui-devices-postfix-attached.png` | PR: after clicking "bmf5cli", the row is bold and shows `bmf5usb:loop0 -> bmf5cli` | 194 |
+| `screenshots/qui-devices-366/qui-devices-postfix-detach-menu.png` | PR: the "Detach from bmf5cli" menu | 192 |
+
+About 190 red pixels are always present from the red network tray icon and the red qube icons. All files are 1024x768 (crops smaller), with 563 to 3093 distinct colours and at most 0.7% near-black pixels, so none is blank.
+
+Attach and detach were done by clicking in the patched menu:
+
+```
+bmf5usb:loop0  Block_Storage: hosted by bmf5usb /root/bmf5disk.img  bmf5cli (attached: read-only=no, frontend-dev=xvdi)
+[bmf5cli] xvdi 64M
+... after "Detach from bmf5cli":
+bmf5usb:loop0  Block_Storage: hosted by bmf5usb /root/bmf5disk.img
+[bmf5cli] lsblk | grep -c xvdi -> 0
+```
+
+The widget journal (appendix A) has no traceback. The `admin.vm.device.webcam.Attached` protocol warnings in the qubesd journal show up on every widget start, stock or patched.
+
+## 2. IPv6-disabled ruleset (core-agent-linux#710)
+
+Setup: a throwaway chain `bmf5wan` (provides network) -> `bmf5net` (provides network, IPv6 off) -> `bmf5cli`. The installed `qubes-iptables` differs from the PR base blob only outside the hunk. The three nft files match the PR base exactly.
+
+Stock (appendix C):
+
+```
+[qubesdb] /qubes-ip6: Failed to read /qubes-ip6
+[nft list tables]
+table ip qubes / table ip6 qubes / table ip qubes-firewall / table ip6 qubes-firewall / table inet qubes-nat-accel
+table ip6 qubes {
+		type filter hook input priority filter; policy drop;
+		type filter hook forward priority filter; policy accept;
+[bmf5wan sends RA prefix 2001:db8:f5::/64 to bmf5net]
+[ip6 addresses on eth0 after RA]
+    inet6 2001:db8:f5:0:216:3eff:fe5e:6c00/64 scope global dynamic mngtmpaddr proto kernel_ra
+default via fe80::fcff:ffff:feff:ffff dev eth0 proto ra metric 1024 expires 1795sec
+```
+
+With the PR files active from boot (appendix C; `qubes-bind-dirs` finished at 3.47 s and `qubes-iptables` started at 4.55 s):
+
+```
+table ip6 qbs-filter {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept
+		ct state established,related accept
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+[ip6 addresses on eth0 after RA]
+    inet6 fe80::216:3eff:fe5e:6c00/64 scope link proto kernel_ll
+[ip6 default route after RA]
+(end)
+[qbs-filter input counter]  counter packets 3 bytes 264
+[nft -c of PR qubes-ipv6.nft for the IPv6-enabled path]  nft-check-ok
+[regression] client: sent=6 replies=6 ; ping bmf5wan 0% loss ; qubes-iptables/qubes-firewall/qubes-network active
+```
+
+Impact as observed: stock forwarding to downstream qubes stays blocked by `ip6 qubes-firewall` (forward `policy drop`) and `net.ipv6.conf.all.forwarding = 0`. No downstream IPv6 leak was shown. The live difference is that the upstream qube can give an IPv6-disabled NetVM its own global address and default route. The IPv6-enabled path was only checked with `nft -c`. Enabling IPv6 on a running qube was not tested.
+
+## 3. DNS conntrack flush (core-agent-linux#711)
+
+`bmf5wan` runs two UDP/53 responders, OLD `192.0.2.53` and NEW `198.51.100.53`, which log every query. `bmf5cli` keeps a single UDP socket (sport 40053) open and queries `10.139.1.1` every 0.5 s. In `bmf5net`, the DNS change is made the way NetworkManager would make it: `resolvectl dns eth0 <ip>` followed by `/usr/lib/qubes/qubes-setup-dnat-to-ns`. Counts below are client-socket queries seen by each resolver per phase (appendix D).
+
+| Phase (about 8 s each) | Stock 4.3.48 | With #711 |
+|---|---|---|
+| A: DNS = OLD | OLD 15 | OLD 15 |
+| B: DNS switched to NEW | OLD 19, NEW 0 | OLD 0, NEW 19 |
+| C: no IPv4 DNS (`dnat-dns` = drop) | OLD 18 | 0 |
+| Client replies | 52/52 | 34/44 |
+
+Stock conntrack in phase C still holds the old mapping, offloaded by `qubes-accel`:
+
+```
+ip daddr 10.139.1.1 udp dport 53 drop
+...
+udp 17 src=10.137.0.6 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.5 sport=53 dport=40053 [OFFLOAD]
+```
+
+With the PR, phase B shows `src=198.51.100.53 ... [OFFLOAD]` and phase C shows `(none)`. This was not planned, but the stock bug also showed up in the #710 regression check: a retry within 30 s kept hitting a stale `10.139.1.1` mapping after the DNS change, and worked once the entry expired. Only UDP was tested live. TCP/53 was not.
+
+A first stock attempt is not counted and not published. systemd-resolved did not re-read the edited `/etc/resolv.conf`, so the DNAT rules never changed in that run.
+
+## 4. qubes.GetDate lock and timeout (core-admin#1016)
+
+Callers run `qrexec-client-vm @default qubes.GetDate` from `bmf5usb`. The throwaway clockvm `bmf5clk` was stalled with a `/usr/local/etc/qubes-rpc/qubes.GetDate` that runs `sleep 30`. Logs are in appendix E.
+
+| Case | Stock 4.3.53 | With #1016 |
+|---|---|---|
+| clockvm unset | callers rc=0 with empty output; `qvm-sync-clock` rc=0 | same |
+| clockvm = dom0 | callers rc=1; `qvm-sync-clock` rc=1 (AssertionError, see side findings) | same crash |
+| clockvm answers normally | 6 callers get the date in 79 to 113 ms; `qvm-sync-clock` rc=0 | 6 callers get the date in 94 to 299 ms; `qvm-sync-clock` rc=0 |
+| clockvm stalls, 6 concurrent callers | 6 dom0 `qrexec-client -d bmf5clk` for about 30 s; every caller rc=0 after 30.1 s | 1 `qrexec-client -d bmf5clk -w 10`; the other 5 handlers wait on the lock; every caller rc=1 after 10.08 to 10.10 s; 0 `qrexec-client` left at +9 s |
+| stalled, 2 concurrent `qvm-sync-clock` | A rc=0 after 29.9 s, B rc=0 after 30.9 s (both applied the late date) | B: `qvm-sync-clock already running, aborting!` after 1.06 s; A: `Timed out reading date from ClockVM, aborting!` after 10.07 s |
+
+Two counting notes on the post-fix log. The sampler's `pgrep -f` also matched the launching shell, whose command line contained both paths, so subtract 1 from "handlers" and "qvm-sync-clock" there. The `(no bind mounts: stock files)` line in that log is wrong: `findmnt` was given two targets and printed nothing. The `sha256sum` lines (`1217...0a` and `c8ed...59`) prove the patched files were the ones running.
+
+`qvm-sync-clock` with a working clockvm set the dom0 clock and RTC as designed. dom0 time and RTC stayed within about 1 ms of each other throughout. `clockvm` was reset to its default (`D None`), and the two lock files the PR creates in `/run/qubes` were deleted.
+
+## 5. dom0 gntalloc limit (core-admin-linux#253)
+
+From appendix F:
+
+```
+/proc/xen/capabilities: control_d
+[before] sysfs limit=1024 ; modprobe -c: (no gntalloc options)
+[with PR conf] modprobe -c | grep gntalloc:  options xen_gntalloc limit=65536
+[with PR conf] modprobe --show-depends: insmod .../xen-gntalloc.ko limit=65536
+[admin override in /etc/modprobe.d] insmod .../xen-gntalloc.ko limit=65536 limit=2048
+udevadm verify: Success: 1  Fail: 0
+udevadm test: Running in test mode, skipping writing ATTR{/sys/module/xen_gntalloc/parameters/limit}="65536".
+udevadm trigger --action=add: sysfs limit after trigger: 65536
+%post scriptlet (verbatim) from 1024: sysfs limit after %post: 65536
+qvm-run dom0 -> VM with raised limit: qrexec-ok
+[cleanup] conf/rule removed: yes; limit restored to 1024
+```
+
+Not tested: reloading the module, or a reboot with the config in place. We didn't unload `xen_gntalloc` on a live dom0. The admin-override line shows both values passed to `insmod`. The claim that the last value wins comes from kernel parameter parsing and was not observed live.
+
+## 6. Backup verify-only (core-admin-client#545)
+
+The PR targets `main`, which has moved past the installed 4.3.36 client. Five hunks failed against the installed files. The two missing pieces are the `max_size` accounting and the `extract_error` block, which exist only on `main`. We hand-ported the PR's own changed lines and left out that `main`-only context (appendix H). A sorted diff of changed lines against the real PR matches except for the `max_size`/`vms_max_size` context lines. So this run tests that port, not the exact PR head.
+
+The tampered archive keeps `backup-header`, `backup-header.hmac`, `qubes.xml.000.enc` and `vm8/firewall.xml.000.enc`, and drops `vm8/private.img.000.enc`. The VM got a firewall rule so its directory still exists in the archive. If the whole `vm8/` directory is missing, stock already fails with `tar: vm8: Not found in archive`. The two test archives are not published.
+
+```
+stock, honest backup:              qubesadmin.backup: -> Done.   exit code: 0
+stock, missing private volume:     qubesadmin.backup: -> Done.   exit code: 0
+PR,    honest backup:              qubesadmin.backup: -> Done.   exit code: 0
+PR,    missing private volume:     qvm-backup-restore: error: Backup is missing expected files: vm8/private.img   exit code: 1
+PR,    real restore (--rename-conflicting): restored as bmf5bak-1, exit code 0, firewall rule restored,
+       marker sha256 aefb4d80...7c66c4 identical to the original
+```
+
+Everything ran with `PYTHONDONTWRITEBYTECODE=1`, so no `.pyc` was written under the bind mounts. Not exercised live: the scrypt parameter bound, chunked `qubes.xml` reading, and inner `tar` error tracking.
+
+## Side findings (not part of these PRs)
+
+1. In `qubesusbproxy/core3ext.py` (`qubes-usb-proxy-dom0-4.3.6`), line 302 is `self._name = result["serial"] = ...`. It overwrites the device name with the serial, so the product name a device reports is never shown. Live: a descriptor with name `Disk` and serial `SER123` is listed as `... SER123`. This is a functional bug with no security impact.
+2. The USB `device_id` embeds the untrusted serial verbatim. A serial with a space or `"` makes the client-side parser fail (`Invalid chars in property name: {'"', ' '}`). The device then shows as `?******: unknown vendor unknown usb device`. The backend can only break the listing of its own device. No security impact demonstrated.
+3. With `qubes-prefs clockvm dom0`, both stock and #1016 `qubes.GetDate` and `qvm-sync-clock` crash in `qubesadmin/vm/__init__.py` line 485 (`assert vm_list_data.count(b"\n") == 1` in `klass`). The PR says it preserves `clockvm == dom0`. Behaviour is unchanged, but that path doesn't work on 4.3.36 either way. Comparing `clockvm.name == "dom0"` would avoid the Admin API call.
+
+## Cleanup state at the end
+
+```
+rpm -V qubes-desktop-linux-manager qubes-core-dom0-linux python3-qubesadmin qubes-core-admin-client qubes-usb-proxy-dom0 qubes-core-qrexec-dom0: clean
+rpm -V qubes-core-dom0: ".M....... /var/run/qubes"   (same as before the run)
+rpm -V kernel: ".M....... g /boot/initramfs-6.18.{51,64}-...img"   (same as before the run)
+findmnt | grep test-dir/qubesadmin/qui/devices/GetDate/sync-clock: 0
+qvm-ls: default-dvm, dom0, fedora-44-xfce   (0 bmf5* qubes, 0 bmf5 LVs, 0 bmf5 appvm dirs)
+/usr/lib/modprobe.d, /etc/modprobe.d, /etc/udev/rules.d: no test files; xen_gntalloc limit = 1024
+clockvm = D None ; /run/qubes lock files removed ; test directory in /var/tmp removed
+qubes-widget@qui-devices.service active on stock code ; xfce4-screensaver restarted
+```
+
+A pre-existing dom0 loop device (`loop1`, visible in the screenshots) is not from this run and was left alone. Nothing was posted to GitHub.
+
+-------------------------------------------------------------------------
+PART 2: VERBATIM OUTPUT
+-------------------------------------------------------------------------
+(Appendix B is the screenshot set: traces/screenshots/qui-devices-366/.)
+
+=== APPENDIX A: qui-devices (#366): helper scripts, widget journal, screenshot pixel stats ===
+
+--- usbinject.sh ---
+#!/bin/sh
+# throwaway lab: publish a fake USB device whose name carries Pango markup
+K=/qubes-usb-devices/1-9
+qubesdb-write \
+  "$K/desc" 'dead:beef Evil\x20Corp <span\x20foreground="red"\x20size="xx-large"><b>FAKE\x20DOM0</b></span>\x20&amp;\x20"USB" SER123' \
+  "$K/usb-ver" "2" \
+  "$K/interfaces" ":080650:" \
+  /qubes-usb-devices ''
+qubesdb-multiread /qubes-usb-devices/
+
+--- qui.sh ---
+#!/bin/bash
+# restart the systemd-managed qui-devices widget of the desktop user
+U="sudo -u user XDG_RUNTIME_DIR=/run/user/1000"
+$U systemctl --user restart qubes-widget@qui-devices.service
+sleep 8
+$U systemctl --user is-active qubes-widget@qui-devices.service
+pgrep -au user -f qui-devices
+
+--- click.sh ---
+#!/bin/sh
+# left-click the qui-devices tray icon on :0 (x y given), wait for the menu
+X="sudo -u user env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000"
+$X timeout 5 xdotool mousemove "$1" "$2" sleep 0.3 click 1
+sleep 3
+
+--- shot.sh ---
+#!/bin/sh
+# usage: shot.sh <out.png>  (runs xfce4-screenshooter as the desktop user on :0)
+out=$1
+pkill -u user -f "^xfce4-screensaver" 2>/dev/null
+sudo -u user env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 timeout 5 xset s reset
+sudo -u user env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 timeout 5 xset dpms force on
+rm -f "$out"
+sudo -u user env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 timeout 20 xfce4-screenshooter -f -s /tmp/bmf5-shot.png
+mv /tmp/bmf5-shot.png "$out" && ls -la "$out"
+
+--- qui-devices-journal.txt ---
+2026-12-12T02:59:07+00:00 dom0 widget-wrapper[2224]: Terminated
+2026-12-12T02:59:08+00:00 dom0 widget-wrapper[2224]: exiting with 1
+2026-12-12T02:59:08+00:00 dom0 systemd[2022]: qubes-widget@qui-devices.service: Main process exited, code=exited, status=143/n/a
+2026-12-12T02:59:08+00:00 dom0 systemd[2022]: qubes-widget@qui-devices.service: Failed with result 'exit-code'.
+2026-12-12T02:59:08+00:00 dom0 systemd[2022]: qubes-widget@qui-devices.service: Consumed 6.284s CPU time, 28.8M memory peak, 12.3M memory swap peak.
+2026-12-12T02:59:09+00:00 dom0 systemd[2022]: qubes-widget@qui-devices.service: Scheduled restart job, restart counter is at 1.
+2026-12-12T02:59:09+00:00 dom0 systemd[2022]: Started qubes-widget@qui-devices.service - Qubes Widget service.
+2026-12-12T02:59:41+00:00 dom0 systemd[2022]: Stopping qubes-widget@qui-devices.service - Qubes Widget service...
+2026-12-12T02:59:41+00:00 dom0 systemd[2022]: qubes-widget@qui-devices.service: Killing process 335031 (qui-devices) with signal SIGKILL.
+2026-12-12T02:59:41+00:00 dom0 systemd[2022]: Stopped qubes-widget@qui-devices.service - Qubes Widget service.
+2026-12-12T02:59:41+00:00 dom0 systemd[2022]: Started qubes-widget@qui-devices.service - Qubes Widget service.
+2026-12-12T03:00:35+00:00 dom0 systemd[2022]: Stopping qubes-widget@qui-devices.service - Qubes Widget service...
+2026-12-12T03:00:35+00:00 dom0 systemd[2022]: Stopped qubes-widget@qui-devices.service - Qubes Widget service.
+2026-12-12T03:00:35+00:00 dom0 systemd[2022]: Started qubes-widget@qui-devices.service - Qubes Widget service.
+
+--- screenshot-stats.md ---
+| file | size | distinct colors | near-black px | pure-red px (R>200,G<60,B<60) | sha256[:16] |
+|---|---|---|---|---|---|
+| qui-devices-postfix-attach-menu.png | 1024x768 | 2855 | 0.3% | 193 | 0ea818e5a2f424ff |
+| qui-devices-postfix-attached.png | 1024x768 | 2373 | 0.1% | 194 | e08c16e3395946c7 |
+| qui-devices-postfix-block-listed.png | 1024x768 | 2507 | 0.1% | 190 | 2148388b5b22d181 |
+| qui-devices-postfix-detach-menu.png | 1024x768 | 2883 | 0.3% | 192 | 4447176158bbebf6 |
+| qui-devices-postfix-escaped-crop.png | 720x345 | 563 | 0.3% | 4 | 06aede32b5165410 |
+| qui-devices-postfix-escaped.png | 1024x768 | 2283 | 0.1% | 186 | 70879e9f3cc9e9e8 |
+| qui-devices-postfix-submenu-crop.png | 804x380 | 1081 | 0.7% | 7 | e594cf81c439c83f |
+| qui-devices-postfix-submenu.png | 1024x768 | 2797 | 0.3% | 189 | 21667ad465e0b439 |
+| qui-devices-prefix-markup-crop.png | 410x355 | 769 | 0.4% | 873 | 29eb0930049178df |
+| qui-devices-prefix-markup.png | 1024x768 | 2465 | 0.1% | 1055 | 853cbe904475ffaa |
+| qui-devices-prefix-submenu-crop.png | 745x377 | 1526 | 0.4% | 1751 | 65a79debf35b5e4f |
+| qui-devices-prefix-submenu.png | 1024x768 | 3093 | 0.2% | 1933 | 023f8ed53090bfec |
+
+=== APPENDIX C: IPv6-disabled ruleset (#710): stock and patched ===
+
+--- pr710-prefix.log ---
+=== #710 pre-fix (stock qubes-core-agent-networking 4.3.48, IPv6 disabled for bmf5net) 2026-12-12T03:08:51Z
+[qubesdb] /qubes-ip6: Failed to read /qubes-ip6
+[qubesdb] /qubes-netvm-gateway6: Failed to read /qubes-netvm-gateway6
+[nft list tables]
+table ip qubes
+table ip6 qubes
+table ip qubes-firewall
+table ip6 qubes-firewall
+table inet qubes-nat-accel
+[ip6 base chains and policies]
+table ip6 qubes {
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook input priority filter; policy drop;
+		type filter hook forward priority filter; policy accept;
+table ip6 qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+[ip6 addresses on eth0 before RA]
+    inet6 fe80::216:3eff:fe5e:6c00/64 scope link proto kernel_ll 
+[bmf5wan sends RA prefix 2001:db8:f5::/64 to bmf5net]
+sent 3 RA on vif484.0
+[ip6 addresses on eth0 after RA]
+    inet6 2001:db8:f5:0:216:3eff:fe5e:6c00/64 scope global dynamic mngtmpaddr proto kernel_ra 
+    inet6 fe80::216:3eff:fe5e:6c00/64 scope link proto kernel_ll 
+default via fe80::fcff:ffff:feff:ffff dev eth0 proto ra metric 1024 expires 1795sec hoplimit 64 pref medium
+[ping6 via RA-learned route to bmf5wan link-local]
+1 packets transmitted, 0 received, 100% packet loss, time 0ms
+
+--- pr710-postfix.log ---
+=== #710 post-fix (PR #710 files bind-mounted at boot via qubes-bind-dirs in throwaway bmf5net) 2026-12-12T03:09:40Z
+[bind mounts active]
+232060c0b63a960a810399ae17d2dda0e00e23f6a6b6fc2727e49cd5cdf38241  /usr/lib/qubes/init/qubes-iptables
+5d84a9fad42039512ad74ffae6940f1fc614fe4a9031827d1615e562c7f2f2cc  /etc/qubes/qubes-ipv6-disabled.nft
+a925bc9c1ef7902f8ab495f0fd85f71e3c9b858df8151b7b367dbc096bd6784d  /etc/qubes/qubes-ipv6.nft
+[boot order]
+[    3.443395] fedora systemd[1]: Starting qubes-bind-dirs.service - Mount configured bind files and directories...
+[    3.469684] bmf5net systemd[1]: Finished qubes-bind-dirs.service - Mount configured bind files and directories.
+[    4.551951] bmf5net systemd[1]: Starting qubes-iptables.service - Qubes base firewall settings...
+[    4.649350] bmf5net qubes-iptables[535]: nft: Applying firewall rules: OK
+[    4.653257] bmf5net qubes-iptables[535]: nft: Applying firewall rules: OK
+[    4.653597] bmf5net systemd[1]: Finished qubes-iptables.service - Qubes base firewall settings.
+[qubesdb] /qubes-ip6: Failed to read /qubes-ip6
+[nft list tables]
+table ip qubes
+table ip6 qubes
+table ip6 qbs-filter
+table ip qubes-firewall
+table ip6 qubes-firewall
+table inet qubes-nat-accel
+[ip6 base chains and policies]
+table ip6 qubes {
+		type filter hook prerouting priority raw; policy accept;
+	chain custom-input {
+	chain custom-forward {
+table ip6 qbs-filter {
+		type filter hook input priority filter; policy drop;
+		type filter hook forward priority filter; policy drop;
+table ip6 qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+[table ip6 qbs-filter]
+table ip6 qbs-filter {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept
+		ct state established,related accept
+		counter packets 0 bytes 0
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		counter packets 0 bytes 0
+	}
+}
+[ip6 addresses on eth0 before RA]
+    inet6 fe80::216:3eff:fe5e:6c00/64 scope link proto kernel_ll 
+[bmf5wan sends RA prefix 2001:db8:f5::/64 to bmf5net]
+sent 3 RA on vif486.0
+[ip6 addresses on eth0 after RA]
+    inet6 fe80::216:3eff:fe5e:6c00/64 scope link proto kernel_ll 
+[ip6 default route after RA]
+(end)
+[qbs-filter input counter]
+		counter packets 3 bytes 264
+[nft -c of PR qubes-ipv6.nft for the IPv6-enabled path]
+nft-check-ok
+[regression: IPv4 + DNS through bmf5net still work for bmf5cli]
+dnat-rc=100
+python3: can't open file '/root/cli_dns.py': [Errno 2] No such file or directory
+2 packets transmitted, 2 received, 0% packet loss, time 1006ms
+0
+[regression retry: IPv4 DNS through bmf5net DNAT for bmf5cli]
+Global: 10.139.1.1 10.139.1.2
+Link 2 (eth0): 192.0.2.53
+dnat-rc=100
+client: sent=4 replies=0 src_port=40053
+[bmf5wan queries received]
+0
+[qubes-iptables / qubes-firewall / qubes-network status]
+active
+active
+active
+Global: 10.139.1.1 10.139.1.2
+Link 2 (eth0): 192.0.2.53
+dnat-rc=100
+	chain dnat-dns {
+client: sent=4 replies=0 src_port=40053
+[bmf5wan queries received at OLD from client]
+0
+Global: 192.0.2.53
+Link 2 (eth0):
+dnat-rc=0
+		ip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53
+client: sent=4 replies=0 src_port=40053
+2 packets transmitted, 2 received, 0% packet loss, time 1061ms
+[bmf5wan queries received at OLD from client]
+0
+(the two retries above reused client sport 40053 within the 30 s UDP conntrack timeout, so the stale 10.139.1.1 mapping made before the DNS change kept being used: the stock #711 bug again. Retry after the entry expires.)
+udp      17 src=10.137.0.6 dst=10.139.1.1 sport=40053 dport=53 [UNREPLIED] src=10.139.1.1 dst=10.137.0.5 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+client: sent=6 replies=6 src_port=40053
+[bmf5wan queries received at OLD from client]
+6
+
+=== APPENDIX D: DNS conntrack flush (#711): stock and patched ===
+
+--- run711-prefix.log ---
+=== run711 prefix 2026-12-12T03:06:12Z
+446823d3f5c3b3689bad2da5e0eb9c04d0db6e406a72fbfc37a362be6d790c33  /usr/lib/qubes/qubes-setup-dnat-to-ns
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+dnat-rc=100
+--- bmf5net: phase A: DNS = OLD 192.0.2.53
+Global:
+Link 2 (eth0): 192.0.2.53
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 192.0.2.53
+[conntrack udp/53, client socket sport=40053]
+(none)
+--- bmf5net: phase A after 6s of client traffic
+Global:
+Link 2 (eth0): 192.0.2.53
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 192.0.2.53
+[conntrack udp/53, client socket sport=40053]
+udp      17 src=10.137.0.6 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.5 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+dnat-rc=0
+--- bmf5net: phase B: 8s after switch to NEW 198.51.100.53
+Global:
+Link 2 (eth0): 198.51.100.53
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 198.51.100.53
+[conntrack udp/53, client socket sport=40053]
+udp      17 src=10.137.0.6 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.5 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+dnat-rc=0
+--- bmf5net: phase C: end (dnat-dns in drop mode)
+Global:
+Link 2 (eth0):
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 drop
+		ip daddr 10.139.1.1 tcp dport 53 drop
+		ip daddr 10.139.1.2 udp dport 53 drop
+		ip daddr 10.139.1.2 tcp dport 53 drop
+[conntrack udp/53, client socket sport=40053]
+udp      17 src=10.137.0.6 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.5 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+client: sent=52 replies=52 src_port=40053
+--- bmf5wan: queries received per upstream server per phase
+1797044774.445 MARK A-start OLD
+1797044782.065 MARK B-start switched to NEW
+1797044791.617 MARK C-start switched to drop
+1797044801.006 MARK end
+count A-start OLD 15
+count B-start OLD 19
+count C-start OLD 18
+		udp dport 53 ip daddr 192.0.2.53 counter packets 116 bytes 6824 accept comment "OLD"
+		udp dport 53 ip daddr 198.51.100.53 counter packets 0 bytes 0 accept comment "NEW"
+
+--- run711-postfix.log ---
+=== run711 postfix 2026-12-12T03:07:22Z
+f2834c056212c9452acf457d392d1d8bbebb5eed03698b69e43ff1c2cecc5afd  /usr/lib/qubes/qubes-setup-dnat-to-ns
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+dnat-rc=0
+--- bmf5net: phase A: DNS = OLD 192.0.2.53
+Global:
+Link 2 (eth0): 192.0.2.53
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 192.0.2.53
+[conntrack udp/53, client socket sport=40053]
+(none)
+--- bmf5net: phase A after 6s of client traffic
+Global:
+Link 2 (eth0): 192.0.2.53
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 192.0.2.53
+[conntrack udp/53, client socket sport=40053]
+udp      17 src=10.137.0.6 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.5 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+dnat-rc=0
+--- bmf5net: phase B: 8s after switch to NEW 198.51.100.53
+Global:
+Link 2 (eth0): 198.51.100.53
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 198.51.100.53
+[conntrack udp/53, client socket sport=40053]
+udp      17 src=10.137.0.6 dst=10.139.1.1 sport=40053 dport=53 src=198.51.100.53 dst=10.137.0.5 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+dnat-rc=0
+--- bmf5net: phase C: end (dnat-dns in drop mode)
+Global:
+Link 2 (eth0):
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 drop
+		ip daddr 10.139.1.1 tcp dport 53 drop
+		ip daddr 10.139.1.2 udp dport 53 drop
+		ip daddr 10.139.1.2 tcp dport 53 drop
+[conntrack udp/53, client socket sport=40053]
+(none)
+client: sent=44 replies=34 src_port=40053
+--- bmf5wan: queries received per upstream server per phase
+1797044843.964 MARK A-start OLD
+1797044851.547 MARK B-start switched to NEW
+1797044861.155 MARK C-start switched to drop
+1797044870.576 MARK end
+count A-start OLD 15
+count B-start NEW 19
+		udp dport 53 ip daddr 192.0.2.53 counter packets 131 bytes 7679 accept comment "OLD"
+		udp dport 53 ip daddr 198.51.100.53 counter packets 19 bytes 1083 accept comment "NEW"
+
+=== APPENDIX E: qubes.GetDate lock and timeout (#1016): stock and patched ===
+
+--- run1016-prefix.log ---
+=== run1016 prefix 2026-12-12T03:15:45Z
+f5d19dec3b2d13ca6f468cfd6ffe497ba271b9d5a49f512c4b73a4c602b40a79  /etc/qubes-rpc/qubes.GetDate
+2d5d7bd783e32f061d61b4d0599fab080ba36f4789956aac32e0db2e68dcff74  /usr/bin/qvm-sync-clock
+(no bind mounts: stock files)
+dom0 date before: 2026-12-12T03:15:45,773293662+00:00  RTC: 2026-12-12 03:15:45.775306+00:00
+--- 1. clockvm unset (default None)
+clockvm=[]
+caller 1 rc=0 elapsed_ms=68 out=
+caller 2 rc=0 elapsed_ms=72 out=
+qvm-sync-clock rc=0 elapsed_ms=48
+--- 2. clockvm=dom0
+clockvm=[dom0]
+caller 1 rc=1 elapsed_ms=69 out=
+caller 2 rc=1 elapsed_ms=79 out=
+Invalid date length (expected 26 or 36 bytes, got 0), aborting!
+qvm-sync-clock rc=1 elapsed_ms=133
+--- 3. clockvm=bmf5clk answering normally
+2026-12-12T03:15:47+00:00
+clockvm=[bmf5clk]
+caller 1 rc=0 elapsed_ms=110 out=2026-12-12T03:15:48+00:00
+caller 2 rc=0 elapsed_ms=98 out=2026-12-12T03:15:48+00:00
+caller 3 rc=0 elapsed_ms=112 out=2026-12-12T03:15:48+00:00
+caller 1 rc=0 elapsed_ms=113 out=2026-12-12T03:15:48,676429726+00:00
+caller 2 rc=0 elapsed_ms=79 out=2026-12-12T03:15:48,649191603+00:00
+caller 3 rc=0 elapsed_ms=113 out=2026-12-12T03:15:48,677039592+00:00
+qvm-sync-clock rc=0 elapsed_ms=1501
+dom0 date after sync: 2026-12-12T03:15:49,512976736+00:00  RTC: 2026-12-12 03:15:49.511848+00:00
+--- 4. clockvm=bmf5clk stalls 30 s in qubes.GetDate (6 concurrent callers from bmf5usb)
+#!/bin/sh
+sleep 30
+exec date -u -Iseconds
+    339515 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339516 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339517 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339518 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339519 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339520 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+  [03:15:53.227] dom0 qrexec-client -> bmf5clk: 6 ; qubes.GetDate handlers: 6 ; qvm-sync-clock: 0
+    339515 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339516 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339517 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339518 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339519 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339520 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+  [03:16:02.333] dom0 qrexec-client -> bmf5clk: 6 ; qubes.GetDate handlers: 6 ; qvm-sync-clock: 0
+    339515 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339516 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339517 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339518 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339519 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+    339520 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+ dom0
+  [03:16:08.441] dom0 qrexec-client -> bmf5clk: 6 ; qubes.GetDate handlers: 6 ; qvm-sync-clock: 0
+  [03:16:23.547] dom0 qrexec-client -> bmf5clk: 0 ; qubes.GetDate handlers: 0 ; qvm-sync-clock: 0
+  all callers finished after 33427 ms
+caller 1 rc=0 elapsed_ms=30109 out=2026-12-12T03:16:20+00:00
+caller 2 rc=0 elapsed_ms=30103 out=2026-12-12T03:16:20+00:00
+caller 3 rc=0 elapsed_ms=30112 out=2026-12-12T03:16:20+00:00
+caller 4 rc=0 elapsed_ms=30098 out=2026-12-12T03:16:20+00:00
+caller 5 rc=0 elapsed_ms=30086 out=2026-12-12T03:16:20+00:00
+caller 6 rc=0 elapsed_ms=30107 out=2026-12-12T03:16:20+00:00
+--- 5. qvm-sync-clock with the stalled clockvm: two concurrent runs
+    339557 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+nanoseconds dom0
+    339561 /usr/lib/qubes/qrexec-client -d bmf5clk DEFAULT:QUBESRPC qubes.GetDate+nanoseconds dom0
+  [03:16:28.664] dom0 qrexec-client -> bmf5clk: 2 ; qubes.GetDate handlers: 0 ; qvm-sync-clock: 2
+  run A rc=0 elapsed_ms=29889
+  run B rc=0 elapsed_ms=30888
+  [03:16:56.543] dom0 qrexec-client -> bmf5clk: 0 ; qubes.GetDate handlers: 0 ; qvm-sync-clock: 0
+dom0 date end: 2026-12-12T03:16:56,614034453+00:00  RTC: 2026-12-12 03:16:56.612922+00:00
+clockvm restored=[] clockvm                   D  None
+
+--- run1016-postfix.log ---
+=== run1016 postfix 2026-12-12T03:17:08Z
+121782a03c94294a1a713b4e9869b2e421aefe57dce993500013e7a1454d450e  /etc/qubes-rpc/qubes.GetDate
+c8ed25a2bc9dda92f708dab6dc7453cba93959d943702583af436e7ce3452859  /usr/bin/qvm-sync-clock
+(no bind mounts: stock files)
+dom0 date before: 2026-12-12T03:17:08,447581063+00:00  RTC: 2026-12-12 03:17:08.447634+00:00
+--- 1. clockvm unset (default None)
+clockvm=[]
+caller 1 rc=0 elapsed_ms=75 out=
+caller 2 rc=0 elapsed_ms=73 out=
+qvm-sync-clock rc=0 elapsed_ms=48
+--- 2. clockvm=dom0
+clockvm=[dom0]
+caller 1 rc=1 elapsed_ms=68 out=
+caller 2 rc=1 elapsed_ms=93 out=
+Traceback (most recent call last):
+  File "/usr/bin/qvm-sync-clock", line 201, in <module>
+    main()
+    ~~~~^^
+  File "/usr/bin/qvm-sync-clock", line 194, in main
+    _sync_clock()
+    ~~~~~~~~~~~^^
+  File "/usr/bin/qvm-sync-clock", line 130, in _sync_clock
+    untrusted_date_out = _read_clockvm_date(clockvm, CLOCKVM_TIMEOUT)
+  File "/usr/bin/qvm-sync-clock", line 61, in _read_clockvm_date
+    if clockvm.klass != "AdminVM":
+       ^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/vm/__init__.py", line 485, in klass
+    assert vm_list_data.count(b"\n") == 1
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+qvm-sync-clock rc=1 elapsed_ms=57
+--- 3. clockvm=bmf5clk answering normally
+2026-12-12T03:17:10+00:00
+clockvm=[bmf5clk]
+caller 1 rc=0 elapsed_ms=108 out=2026-12-12T03:17:11+00:00
+caller 2 rc=0 elapsed_ms=299 out=2026-12-12T03:17:11+00:00
+caller 3 rc=0 elapsed_ms=162 out=2026-12-12T03:17:11+00:00
+caller 1 rc=0 elapsed_ms=94 out=2026-12-12T03:17:11,804548097+00:00
+caller 2 rc=0 elapsed_ms=163 out=2026-12-12T03:17:11,859187585+00:00
+caller 3 rc=0 elapsed_ms=261 out=2026-12-12T03:17:11,970134258+00:00
+qvm-sync-clock rc=0 elapsed_ms=1084
+dom0 date after sync: 2026-12-12T03:17:12,513744349+00:00  RTC: 2026-12-12 03:17:12.512830+00:00
+--- 4. clockvm=bmf5clk stalls 30 s in qubes.GetDate (6 concurrent callers from bmf5usb)
+#!/bin/sh
+sleep 30
+exec date -u -Iseconds
+    339792 /usr/lib/qubes/qrexec-client -d bmf5clk -w 10 DEFAULT:QUBESRPC qubes.GetDate+ dom0
+  [03:17:16.209] dom0 qrexec-client -> bmf5clk: 1 ; qubes.GetDate handlers: 7 ; qvm-sync-clock: 1
+  [03:17:25.313] dom0 qrexec-client -> bmf5clk: 0 ; qubes.GetDate handlers: 1 ; qvm-sync-clock: 1
+  [03:17:31.413] dom0 qrexec-client -> bmf5clk: 0 ; qubes.GetDate handlers: 1 ; qvm-sync-clock: 1
+  [03:17:46.514] dom0 qrexec-client -> bmf5clk: 0 ; qubes.GetDate handlers: 1 ; qvm-sync-clock: 1
+  all callers finished after 33410 ms
+caller 1 rc=1 elapsed_ms=10094 out=
+caller 2 rc=1 elapsed_ms=10076 out=
+caller 3 rc=1 elapsed_ms=10096 out=
+caller 4 rc=1 elapsed_ms=10080 out=
+caller 5 rc=1 elapsed_ms=10085 out=
+caller 6 rc=1 elapsed_ms=10087 out=
+--- 5. qvm-sync-clock with the stalled clockvm: two concurrent runs
+qvm-sync-clock already running, aborting!
+  run B rc=1 elapsed_ms=1057
+    339830 /usr/lib/qubes/qrexec-client -d bmf5clk -w 10 DEFAULT:QUBESRPC qubes.GetDate+nanoseconds dom0
+  [03:17:51.631] dom0 qrexec-client -> bmf5clk: 1 ; qubes.GetDate handlers: 1 ; qvm-sync-clock: 2
+Timed out reading date from ClockVM, aborting!
+  run A rc=1 elapsed_ms=10069
+  [03:17:58.692] dom0 qrexec-client -> bmf5clk: 0 ; qubes.GetDate handlers: 1 ; qvm-sync-clock: 1
+dom0 date end: 2026-12-12T03:17:58,762534079+00:00  RTC: 2026-12-12 03:17:58.762226+00:00
+clockvm restored=[] clockvm                   D  None
+
+=== APPENDIX F: dom0 gntalloc limit (#253) ===
+
+--- run253.log ---
+=== run253 2026-12-12T03:19:02Z kernel 6.18.64-1.qubes.fc41.x86_64 systemd systemd-256.17-1.fc41.x86_64 kmod kmod-33-1.fc41.x86_64
+/proc/xen/capabilities: control_d
+[before] sysfs limit=1024 ; lsmod: xen_gntalloc           20480  2
+[before] modprobe -c | grep gntalloc:
+  (no gntalloc options)
+[before] modprobe --show-depends xen_gntalloc:
+insmod /lib/modules/6.18.64-1.qubes.fc41.x86_64/kernel/drivers/xen/xen-gntalloc.ko 
+[with PR conf] modprobe -c | grep gntalloc:
+options xen_gntalloc limit=65536
+[with PR conf] modprobe --show-depends xen_gntalloc (what a fresh load would run):
+insmod /lib/modules/6.18.64-1.qubes.fc41.x86_64/kernel/drivers/xen/xen-gntalloc.ko limit=65536 
+[admin override still wins] /etc/modprobe.d test override limit=2048:
+insmod /lib/modules/6.18.64-1.qubes.fc41.x86_64/kernel/drivers/xen/xen-gntalloc.ko limit=65536 limit=2048 
+[udev rule] udevadm verify:
+
+1 udev rules files have been checked.
+  Success: 1
+  Fail:    0
+verify rc=0
+[udev rule] udevadm test --action=add /sys/module/xen_gntalloc (dry run):
+Reading rules file: /etc/udev/rules.d/50-qubes-xen-gntalloc.rules
+xen_gntalloc: /etc/udev/rules.d/50-qubes-xen-gntalloc.rules:4 Running in test mode, skipping writing ATTR{/sys/module/xen_gntalloc/parameters/limit}="65536".
+  sysfs limit after udevadm test: 1024
+[udev rule] real add event: udevadm trigger --action=add --settle /sys/module/xen_gntalloc
+  sysfs limit after trigger: 65536
+  reset limit to 1024 for the %post test
+[%post scriptlet from the PR, run verbatim]
+  sysfs limit after %post: 65536
+[sanity] qrexec dom0 -> VM still works with the raised limit:
+qrexec-ok
+[cleanup] conf/rule removed: yes; limit restored to 1024
+
+=== APPENDIX G: backup verify-only (#545): stock and hand-ported PR ===
+
+--- run545-prefix.log ---
+=== run545 prefix 2026-12-12T03:20:43Z python3-qubesadmin-4.3.36-1.fc41.noarch
+269a376779a1ea5544102968a21cd6a1b6b15bef0fd78976d1b927dbb402b40b  /usr/lib/python3.13/site-packages/qubesadmin/backup/__init__.py
+f5ad6d0f8a0b9bd84a57aa9c809d121778f186b9d6f0d27b7ab5ca4a67e101e8  /usr/lib/python3.13/site-packages/qubesadmin/backup/core3.py
+3c98aeab746d9eb1771c1b2129b225e650d95f832e88d4c6750d2b0f165d42e8  /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py
+def0772a5f20b98eab6703fd5feb4bfd53195d22be404edeed21490ada3f2956  /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
+ed9e8388e9304507afed9d878afc30b1d5d451a4da2fc968bbfa4a152ec5e127  /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_backup_restore.py
+stock: /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
+stock: /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_backup_restore.py
+--- qvm-backup-restore --verify-only on honest backup
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying bmf5bak...
+qubesadmin.backup: Extracting data: 72.5 MiB to restore
+The following VMs are included in the backup:
+---------+-------+----------------+-------+-------+
+    name |  type |       template | netvm | label |
+---------+-------+----------------+-------+-------+
+ bmf5bak | AppVM | fedora-44-xfce |     - |   red |
+qubesadmin.backup: -> Done.
+exit code: 0  elapsed_ms=9307
+--- qvm-backup-restore --verify-only on missing-private-volume backup
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying bmf5bak...
+qubesadmin.backup: Extracting data: 72.5 MiB to restore
+The following VMs are included in the backup:
+---------+-------+----------------+-------+-------+
+    name |  type |       template | netvm | label |
+---------+-------+----------------+-------+-------+
+ bmf5bak | AppVM | fedora-44-xfce |     - |   red |
+qubesadmin.backup: -> Done.
+exit code: 0  elapsed_ms=7220
+
+--- run545-postfix.log ---
+=== run545 postfix 2026-12-12T03:21:09Z python3-qubesadmin-4.3.36-1.fc41.noarch
+22c61231826787c084e594acc08efe6df0ae47d32edd9eb2d83b9d55ff9b419d  /usr/lib/python3.13/site-packages/qubesadmin/backup/__init__.py
+1a9ac88dfe6b2a422e7875a0dd9b932a5e0c362b166f18604c5a336a13538041  /usr/lib/python3.13/site-packages/qubesadmin/backup/core3.py
+7bc7a9e8dfa9ff38da4fa0f5f91801bdc8f87d86b4125bf9c956e17f3e9670b4  /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py
+3ecaf217606f3e298d133f91aea4a4502443ba80cba0917c295a1eddfbadfa2b  /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
+9b96337079eb6c0d4c76a716bf1352801929bddbe742803fe326ef87d0f9ab8b  /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_backup_restore.py
+bind-mounted: /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
+bind-mounted: /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_backup_restore.py
+--- qvm-backup-restore --verify-only on honest backup
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying bmf5bak...
+qubesadmin.backup: Extracting data: 72.5 MiB to restore
+The following VMs are included in the backup:
+---------+-------+----------------+-------+-------+
+    name |  type |       template | netvm | label |
+---------+-------+----------------+-------+-------+
+ bmf5bak | AppVM | fedora-44-xfce |     - |   red |
+qubesadmin.backup: -> Done.
+exit code: 0  elapsed_ms=9298
+--- qvm-backup-restore --verify-only on missing-private-volume backup
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying bmf5bak...
+qubesadmin.backup: Extracting data: 72.5 MiB to restore
+The following VMs are included in the backup:
+---------+-------+----------------+-------+-------+
+    name |  type |       template | netvm | label |
+---------+-------+----------------+-------+-------+
+ bmf5bak | AppVM | fedora-44-xfce |     - |   red |
+qvm-backup-restore: error: Backup is missing expected files: vm8/private.img
+exit code: 1  elapsed_ms=7242
+--- post-fix real restore round trip of the honest backup (--rename-conflicting)
+app: Checking backup content...
+app: The above VMs will be copied and added to your system.
+app: Existing VMs will NOT be removed.
+qubesadmin.backup: -> Restoring bmf5bak...
+qubesadmin.backup: Extracting data: 72.5 MiB to restore
+The following VMs are included in the backup:
+---------+-------+----------------+-------+-------+
+    name |  type |       template | netvm | label |
+---------+-------+----------------+-------+-------+
+ bmf5bak | AppVM | fedora-44-xfce |     - |   red | <-- Will be renamed to 'bmf5bak-1'
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+exit code: 0 elapsed_ms=18371
+bmf5bak|AppVM|fedora-44-xfce
+bmf5bak-1|AppVM|fedora-44-xfce
+restored as: bmf5bak-1
+1   accept  192.0.2.1/32  tcp       443      -               -          -       -
+aefb4d80d28646b538c9b9fd4356ddb48a7a5ab4cc44f29784a48d2a827c66c4  /home/user/marker.bin
+(original marker sha256 aefb4d80d28646b538c9b9fd4356ddb48a7a5ab4cc44f29784a48d2a827c66c4)
+removed bmf5bak-1
+
+=== APPENDIX H: hand-port of #545 to python3-qubesadmin 4.3.36 (what was actually loaded) ===
+
+--- port-545-to-4.3.36.diff ---
+diff -ru orig/cac/qubesadmin/backup/__init__.py patched/cac/qubesadmin/backup/__init__.py
+--- orig/cac/qubesadmin/backup/__init__.py	2026-11-16 00:00:00.000000000 +0000
++++ patched/cac/qubesadmin/backup/__init__.py	2026-12-12 02:54:50.336469255 +0000
+@@ -63,6 +63,8 @@
+         self.backup_path = None
+         #: size of the VM
+         self.size = 0
++        #: names of volumes expected in the backup (available in format 4)
++        self.backup_volumes = []
+ 
+     @property
+     def included_in_backup(self) -> bool:
+Only in patched/cac/qubesadmin/backup: __pycache__
+diff -ru orig/cac/qubesadmin/backup/core3.py patched/cac/qubesadmin/backup/core3.py
+--- orig/cac/qubesadmin/backup/core3.py	2026-11-16 00:00:00.000000000 +0000
++++ patched/cac/qubesadmin/backup/core3.py	2026-12-12 02:54:50.337251461 +0000
+@@ -156,6 +156,10 @@
+         if vm.features.pop('backup-content', False):
+             vm.backup_path = vm.features.pop('backup-path', None)
+             vm.size = vm.features.pop('backup-size', 0)
++            volume_nodes = element.findall('./volume-config/volume')
++            vm.backup_volumes = [
++                node.get('name') for node in volume_nodes
++                if node.get('save_on_stop') == 'True']
+ 
+         self.domains[vm.name] = vm
+ 
+diff -ru orig/cac/qubesadmin/backup/dispvm.py patched/cac/qubesadmin/backup/dispvm.py
+--- orig/cac/qubesadmin/backup/dispvm.py	2026-11-16 00:00:00.000000000 +0000
++++ patched/cac/qubesadmin/backup/dispvm.py	2026-12-12 02:53:47.980555239 +0000
+@@ -103,6 +103,8 @@
+             handle_store_true),
+         'ignore_size_limit': Option(('--ignore-size-limit',),
+             handle_store_true),
++        'ignore_scrypt_limits': Option(('--ignore-scrypt-limits',),
++            handle_store_true),
+         'compression': Option(('--compression-filter', '-Z'), handle_store),
+         'appvm': Option(('--dest-vm', '-d'), handle_store),
+         'pass_file': Option(('--passphrase-file', '-p'), handle_store),
+diff -ru orig/cac/qubesadmin/backup/restore.py patched/cac/qubesadmin/backup/restore.py
+--- orig/cac/qubesadmin/backup/restore.py	2026-11-16 00:00:00.000000000 +0000
++++ patched/cac/qubesadmin/backup/restore.py	2026-12-12 02:54:50.342564981 +0000
+@@ -89,8 +89,17 @@
+ MAX_STDERR_BYTES = 1024
+ # header + qubes.xml max size
+ HEADER_QUBES_XML_MAX_SIZE = 1024 * 1024
++# decompressed qubes.xml max size
++QUBES_XML_MAX_SIZE = 32 * 1024 * 1024
+ # hmac file max size - regardless of backup format version!
+ HMAC_MAX_SIZE = 4096
++# Upper bounds for scrypt parameters read from a file before its integrity
++# is verified. `scrypt enc`, as used by qvm-backup, uses r=8, at most 1/8 of
++# the RAM for 128*N*r and about 5 seconds of CPU time for 4*N*r*p
++# (roughly 2**26 on a fast 2026 CPU). The limits leave a wide margin above
++# that.
++SCRYPT_MAX_MEMORY = 4 * 1024 * 1024 * 1024
++SCRYPT_MAX_WORK = 2 ** 32
+ 
+ BLKSIZE = 512
+ 
+@@ -301,6 +310,29 @@
+     os.close(pty_slave)
+     return p, open(pty_master, 'wb+', buffering=0)
+ 
++def check_scrypt_params(path: str) -> None:
++    '''Reject a scrypt file whose (not yet authenticated) parameters would
++    need far more memory or CPU time than any backup created by qvm-backup.
++
++    :param path: path to the scrypt-encrypted file
++    '''
++    with open(path, 'rb') as f_enc:
++        header = f_enc.read(16)
++    if len(header) < 16 or header[:7] != b'scrypt\x00':
++        # let scrypt report the error
++        return
++    log_n = header[7]
++    block_size = int.from_bytes(header[8:12], 'big')
++    parallel = int.from_bytes(header[12:16], 'big')
++    memory = 128 * block_size << log_n
++    if memory > SCRYPT_MAX_MEMORY or \
++            memory // 32 * parallel > SCRYPT_MAX_WORK:
++        raise QubesException(
++            'scrypt parameters of {} are out of range (N=2**{}, r={}, p={}), '
++            'use --ignore-scrypt-limits if you trust this backup'.format(
++                os.path.basename(path), log_n, block_size, parallel))
++
++
+ def launch_scrypt(action: str, input_name: str, output_name: str,
+                   passphrase: str) -> Popen:
+     '''
+@@ -437,6 +469,8 @@
+         self.stderr_encoding = sys.stderr.encoding or 'utf-8'
+         self.tar2_stderr = []
+         self.compression_filter = compression_filter
++        #: archives that failed to extract
++        self.failed_files: list[str | None] = []
+ 
+     def collect_tar_output(self) -> None:
+         '''Retrieve tar stderr and handle it appropriately
+@@ -469,6 +503,9 @@
+         try:
+             _fix_threading_after_fork()
+             self.__run__()
++            if self.failed_files:
++                raise QubesException('Failed to extract: {}'.format(', '.join(
++                    str(f) for f in dict.fromkeys(self.failed_files))))
+         except Exception:
+             # Cleanup children
+             for process in [self.decompressor_process,
+@@ -532,6 +569,7 @@
+                 "output:\n  %s",
+                     self.tar2_current_file,
+                     "\n  ".join(self.tar2_stderr))
++            self.failed_files.append(self.tar2_current_file)
+         else:
+             # Finished extracting the tar file
+             # if that was whole-directory archive, handle
+@@ -637,6 +675,7 @@
+                 self.decryptor_process = None
+             self.log.error('Error while processing \'%s\': %s',
+                 self.tar2_current_file, details)
++            self.failed_files.append(self.tar2_current_file)
+             self.cleanup_tar2(wait=True, terminate=True)
+ 
+     def __run__(self) -> None:
+@@ -884,6 +923,8 @@
+         self.override_pool = None
+         #: ignore size limit calculated from backup metadata
+         self.ignore_size_limit = False
++        #: skip the scrypt parameter range check (only for trusted backups)
++        self.ignore_scrypt_limits = False
+ 
+ class BackupRestore:
+     """Usage:
+@@ -1218,6 +1259,8 @@
+                 backup_id=self.header_data.backup_id,
+                 filename=origname,
+                 passphrase=self.passphrase)
++        if not self.options.ignore_scrypt_limits:
++            check_scrypt_params(fullname)
+         try:
+             p = launch_scrypt('dec', fullname, fulloutput, passphrase)
+         except OSError as err:
+@@ -1396,8 +1439,13 @@
+     @staticmethod
+     def _save_qubes_xml(path: str, stream: BytesIO) -> None:
+         '''Handler for qubes.xml.000 content - just save the data to a file'''
++        size = 0
+         with open(path, 'wb') as f_qubesxml:
+-            f_qubesxml.write(stream.read())
++            while data := stream.read(1024 * 1024):
++                size += len(data)
++                if size > QUBES_XML_MAX_SIZE:
++                    raise QubesException('qubes.xml is too large')
++                f_qubesxml.write(data)
+ 
+     def _process_qubes_xml(self) -> Core2Qubes | Core3Qubes:
+         """Verify, unpack and load qubes.xml. Possibly convert its format if
+@@ -1442,7 +1490,8 @@
+         return backup_app
+ 
+     def _restore_vm_data(self, vms_dirs: list[str], vms_size: int,
+-                         handlers: dict[str, Callable]) -> None:
++                         handlers: dict[str, Callable],
++                         required_archives: set[str] | None=None) -> None:
+         '''Restore data of VMs
+ 
+         :param vms_dirs: list of directories to extract (skip others)
+@@ -1450,6 +1499,8 @@
+         value)
+         :param handlers: handlers for restored files - see
+         :py:class:`ExtractWorker3` for details
++        :param required_archives: archives (without chunk number) that must
++        be present in the backup
+         '''
+         self.log.debug("Working in temporary dir: %s", self.tmpdir)
+         self.log.info("Extracting data: %s to restore", size_to_human(vms_size))
+@@ -1472,6 +1523,7 @@
+                 vms_dirs, limit_count, vms_size)
+ 
+         to_extract = Queue()
++        seen_archives = set()
+ 
+         # extract data retrieved by retrieve_proc
+         extract_proc = self._start_inner_extraction_worker(
+@@ -1557,10 +1609,8 @@
+                     # + decrypted, we will surely access the right file
+                     filename = self._verify_and_decrypt(filename)
+ 
+-                if not self.options.verify_only:
+-                    to_extract.put(os.path.join(self.tmpdir, filename))
+-                else:
+-                    os.unlink(os.path.join(self.tmpdir, filename))
++                seen_archives.add(filename.rsplit('.', 1)[0])
++                to_extract.put(os.path.join(self.tmpdir, filename))
+ 
+             if self.canceled:
+                 raise BackupCanceledError("Restore canceled",
+@@ -1609,6 +1659,11 @@
+             raise QubesException(
+                 "unable to extract the qubes backup. "
+                 "Check extracting process errors.")
++        missing_archives = set(required_archives or ()) - seen_archives
++        if missing_archives:
++            raise QubesException(
++                'Backup is missing expected files: {}'.format(
++                    ', '.join(sorted(missing_archives))))
+ 
+     def new_name_for_conflicting_vm(self, orig_name: str,
+                                     restore_info: dict) -> str | None:
+@@ -1891,6 +1946,12 @@
+             return 9
+         return sorted(vms, key=key_function)
+ 
++    @staticmethod
++    def _discard_data(stream: BytesIO) -> None:
++        '''Consume an archive member without importing it during verification'''
++        while stream.read(1024 * 1024):
++            pass
++
+     def _handle_dom0(self, stream: BytesIO) -> None:
+         '''Extract dom0 home'''
+         try:
+@@ -1980,6 +2041,9 @@
+         # Perform VM restoration in backup order
+         vms_dirs = []
+         handlers = {}
++        # only format 4 metadata lists the volumes saved in the backup
++        required_archives = set()
++        check_archives = self.header_data.version == 4
+         vms_size = 0
+         for vm_info in self._templates_first(restore_info.values()):
+             vm: QubesVM = vm_info.restored_vm
+@@ -1988,15 +2052,29 @@
+                         vm_info.good_to_go:
+                     vms_dirs.append(os.path.dirname(vm_info.subdir))
+                     vms_size += int(vm_info.size)
++                    if check_archives:
++                        required_archives.add(vm_info.subdir)
+                     if self.options.verify_only:
+-                        continue
+-
+-                    handlers[vm_info.subdir] = self._handle_dom0
++                        handlers[vm_info.subdir] = self._discard_data
++                    else:
++                        handlers[vm_info.subdir] = self._handle_dom0
+                 else:
+                     vms_size += int(vm_info.size)
+                     vms_dirs.append(vm_info.subdir)
++                    if check_archives:
++                        required_archives.update(
++                            os.path.join(vm_info.subdir, name + '.img')
++                            for name in vm_info.vm.backup_volumes)
+ 
+                     if self.options.verify_only:
++                        for name in vm_info.vm.backup_volumes:
++                            img_path = os.path.join(
++                                vm_info.subdir, name + '.img')
++                            handlers[img_path] = self._discard_data
++                        for name in ('firewall.xml', 'notes.txt',
++                                'whitelisted-appmenus.list'):
++                            handlers[os.path.join(vm_info.subdir, name)] = (
++                                self._discard_data)
+                         continue
+ 
+                     for name, volume in vm.volumes.items():
+@@ -2015,7 +2093,8 @@
+                         functools.partial(self._handle_appmenus_list, vm)
+         try:
+             self._restore_vm_data(vms_dirs=vms_dirs, vms_size=vms_size,
+-                handlers=handlers)
++                handlers=handlers,
++                required_archives=required_archives)
+         except QubesException as err:
+             if self.options.verify_only:
+                 raise
+Only in patched/cac/qubesadmin/tools: __pycache__
+diff -ru orig/cac/qubesadmin/tools/qvm_backup_restore.py patched/cac/qubesadmin/tools/qvm_backup_restore.py
+--- orig/cac/qubesadmin/tools/qvm_backup_restore.py	2026-11-16 00:00:00.000000000 +0000
++++ patched/cac/qubesadmin/tools/qvm_backup_restore.py	2026-12-12 02:54:50.343510272 +0000
+@@ -78,6 +78,11 @@
+     dest="ignore_size_limit", default=False,
+     help="Ignore size limit calculated from backup metadata")
+ 
++parser.add_argument("--ignore-scrypt-limits", action="store_true",
++    dest="ignore_scrypt_limits", default=False,
++    help="Do not reject backup files with out of range scrypt parameters; "
++         "use only for a backup you trust")
++
+ parser.add_argument("--compression-filter", "-Z", action="store",
+     dest="compression",
+     help="Force specific compression filter program, "
+@@ -282,6 +287,7 @@
+     backup.options.dom0_home = args.dom0_home
+     backup.options.ignore_username_mismatch = args.ignore_username_mismatch
+     backup.options.ignore_size_limit = args.ignore_size_limit
++    backup.options.ignore_scrypt_limits = args.ignore_scrypt_limits
+     backup.options.exclude = args.exclude
+     backup.options.verify_only = args.verify_only
+

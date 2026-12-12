@@ -1,0 +1,138 @@
+diff --git a/src/whonixinstaller_main.pas b/src/whonixinstaller_main.pas
+index 75760fe..afe8183 100644
+--- a/src/whonixinstaller_main.pas
++++ b/src/whonixinstaller_main.pas
+@@ -381,7 +381,7 @@ begin
+ 
+       SetNextStatus(3, 'Installing VC++ Redistributable...');
+       try
+-        ExecuteSuccess := Execute('cmd.exe /c ""' + UnpackPath
++        ExecuteSuccess := Execute(System32Exe('cmd.exe') + ' /c ""' + UnpackPath
+           + 'vcredist.exe"" /install /quiet /norestart',
+           InstallerForm.MemoOutput.Lines);
+         if ExecuteSuccess = False then
+@@ -418,7 +418,7 @@ begin
+ 
+       SetNextStatus(5, 'Installing VirtualBox...');
+       try
+-        ExecuteSuccess := Execute('cmd.exe /c ""' + UnpackPath
++        ExecuteSuccess := Execute(System32Exe('cmd.exe') + ' /c ""' + UnpackPath
+           + 'vbox.exe"" --silent --ignore-reboot',
+           InstallerForm.MemoOutput.Lines);
+         if ExecuteSuccess = False then
+@@ -450,7 +450,7 @@ begin
+     SetNextStatus(6, 'Detecting already existing Whonix VMs.');
+     Output := TStringList.Create;
+     try
+-      Execute(CurrentVBoxManagePath + ' list vms', Output);
++      Execute('"' + CurrentVBoxManagePath + '" list vms', Output);
+     except
+       on E : Exception do
+       begin
+@@ -493,7 +493,7 @@ begin
+ 
+       SetNextStatus(8, 'Installing Whonix-Gateway and Whonix-Workstation.');
+       try
+-        ExecuteSuccess := Execute(CurrentVBoxManagePath + ' import "'
++        ExecuteSuccess := Execute('"' + CurrentVBoxManagePath + '" import "'
+           + UnpackPath + 'whonix.ova'
+           + '" --vsys 0 --eula accept --vsys 1 --eula accept',
+           InstallerForm.MemoOutput.Lines);
+@@ -565,7 +565,7 @@ begin
+ 
+       SetNextStatus(11, 'Installing Whonix-Starter...');
+       try
+-        ExecuteSuccess := Execute('msiexec /i "' + UnpackPath + 'WhonixStarter.msi"',
++        ExecuteSuccess := Execute(System32Exe('msiexec.exe') + ' /i "' + UnpackPath + 'WhonixStarter.msi"',
+           InstallerForm.MemoOutput.Lines);
+         if ExecuteSuccess = False then
+         begin
+@@ -642,7 +642,7 @@ begin
+ 
+     SetNextStatus(13, 'Running ' + ScriptType + ' script.');
+     try
+-      ExecuteSuccess := Execute('cmd.exe /c ""' + UnpackPath + ScriptFile
++      ExecuteSuccess := Execute(System32Exe('cmd.exe') + ' /c ""' + UnpackPath + ScriptFile
+         + '"" /q', InstallerForm.MemoOutput.Lines);
+       if ExecuteSuccess = False then
+       begin
+diff --git a/src/whonixutils.pas b/src/whonixutils.pas
+index 8610b9b..6cb264e 100644
+--- a/src/whonixutils.pas
++++ b/src/whonixutils.pas
+@@ -18,6 +18,7 @@ uses
+ function AppDiskGetFreeSpace(const fn: string): int64;
+ function EnsureExePath(var TargetPath: string; DefaultPath: string): boolean;
+ function Execute(CommandLine: string; Output: TStrings): boolean;
++function System32Exe(const ExeName: string): string;
+ procedure StreamSaveToFile(Stream: TStream; FileName: string; Output: TStrings);
+ //procedure CopyUnblocked(FromStream, ToStream: TStream);
+ 
+@@ -39,9 +40,6 @@ begin
+ end;
+ 
+ function EnsureExePath(var TargetPath: string; DefaultPath: string): boolean;
+-var
+-  Filename: string;
+-  sl: TStringList;
+ begin
+   if FileExists(TargetPath) then
+   begin
+@@ -54,32 +52,25 @@ begin
+     Exit(True);
+   end;
+ 
+-  Filename := ExtractFileName(DefaultPath);
+-  TargetPath := FindDefaultExecutablePath(Filename);
+-  if FileExists(TargetPath) then
+-  begin
+-    Exit(True);
+-  end;
+-
+-  sl := TStringList.Create;
+-  try
+-    {$IFDEF WINDOWS}
+-    Execute('where /r C:\ ' + Filename, sl);
+-    {$ELSE}
+-    Execute('which ' + Filename, sl);
+-    {$ENDIF}
+-
+-    if (sl.Count > 0) and FileExists(sl.Strings[0]) then
+-    begin
+-      TargetPath := sl.Strings[0];
+-      Exit(True);
+-    end;
++  // Do not search the current directory, PATH or the disk. The installer runs
++  // as Administrator, so a search could run a planted binary elevated.
++  // Whonix-Starter also only accepts the default VirtualBox path.
++  TargetPath := '';
++  Exit(False);
++end;
+ 
+-    TargetPath := '';
+-    Exit(False);
+-  finally
+-    sl.Free;
++function System32Exe(const ExeName: string): string;
++var
++  WinDir: string;
++begin
++  // Full path, so CreateProcess does not look in the installer's own
++  // directory (often Downloads) or the current directory first.
++  WinDir := GetEnvironmentVariable('SystemRoot');
++  if WinDir = '' then
++  begin
++    WinDir := 'C:\Windows';
+   end;
++  Exit('"' + IncludeTrailingPathDelimiter(WinDir) + 'System32\' + ExeName + '"');
+ end;
+ 
+ function Execute(CommandLine: string; Output: TStrings): boolean;
+@@ -185,6 +176,7 @@ begin
+     Output.Append('Info: stream saved to ' + FileName);
+   except
+     Output.Append('Error: could not save stream to ' + FileName);
++    raise;
+   end;
+ end;
+ 

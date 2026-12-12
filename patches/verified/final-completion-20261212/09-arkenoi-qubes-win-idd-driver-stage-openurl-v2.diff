@@ -1,0 +1,62 @@
+From 79ee3499a2c7f0313863fd2a77d5b292d116dedb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 04:21:01 +0000
+Subject: [PATCH] packaging: ship open-url.exe and vm-file-editor.exe from the
+ fork
+
+Stage both from the core-agent build and register them in ours-wins.psd1
+(Binaries + CompiledSources.DirBinaries), so fixes in those handlers reach
+the guest and check-ours-wins.ps1 does not fail with
+"COMPILED FIX SHIPS NOWHERE".
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ packaging/ours-wins.psd1     | 6 ++++++
+ packaging/stage-qwt-repo.ps1 | 5 +++--
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/packaging/ours-wins.psd1 b/packaging/ours-wins.psd1
+index 4e96c979..8a95806a 100644
+--- a/packaging/ours-wins.psd1
++++ b/packaging/ours-wins.psd1
+@@ -191,6 +191,10 @@
+         @{ Package = 'msi-image/PFiles64/Qubes Tools/bin/advertise-tools.exe'; Stock = 'advertise-tools.exe'; Required = $true }
+         # qubes.WaitForSession's handler; ships from the fork since 2026-11-17 (GWeck row 54).
+         @{ Package = 'msi-image/PFiles64/Qubes Tools/qubes-rpc-services/wait-for-logon.exe'; Stock = 'wait-for-logon.exe'; Required = $true }
++        # qubes.OpenURL / qubes.OpenInVM handlers; ship from the fork so the URL-scheme check and the
++        # explicit-editor change reach the guest instead of the stock 4.2.2 binaries.
++        @{ Package = 'msi-image/PFiles64/Qubes Tools/qubes-rpc-services/open-url.exe'; Stock = 'open-url.exe'; Required = $true }
++        @{ Package = 'msi-image/PFiles64/Qubes Tools/qubes-rpc-services/vm-file-editor.exe'; Stock = 'vm-file-editor.exe'; Required = $true }
+         @{ Package = 'msi-image/System64/windows-utils.dll';   Stock = 'windows-utils.dll';   Required = $true }
+         @{ Package = 'msi-image/System64/libvchan.dll';        Stock = 'libvchan.dll';        Required = $true }
+         @{ Package = 'msi-image/System64/libxenvchan.dll';     Stock = 'libxenvchan.dll';     Required = $true }
+@@ -296,6 +300,8 @@
+             # qubes.WaitForSession holds the bare command 'wait-for-logon.exe'; the MSI substitution
+             # (stage-qwt-repo.ps1) replaces every wxs ref of that leaf, so no stock copy remains.
+             'src/qubes-rpc-services/wait-for-logon' = 'msi-image/PFiles64/Qubes Tools/qubes-rpc-services/wait-for-logon.exe'
++            'src/qubes-rpc-services/open-url' = 'msi-image/PFiles64/Qubes Tools/qubes-rpc-services/open-url.exe'
++            'src/qubes-rpc-services/vm-file-editor' = 'msi-image/PFiles64/Qubes Tools/qubes-rpc-services/vm-file-editor.exe'
+             # The default-user mismatch notice: compiled into qrexec-wrapper.exe and wait-for-logon.exe (both
+             # vcxproj name it), both staged from our build. DirBinaries is 1:1, so it maps to qrexec-wrapper.exe as
+             # the representative, the io.c reasoning above; wait-for-logon.exe is covered by its own row.
+diff --git a/packaging/stage-qwt-repo.ps1 b/packaging/stage-qwt-repo.ps1
+index 38f3f455..361b0a11 100644
+--- a/packaging/stage-qwt-repo.ps1
++++ b/packaging/stage-qwt-repo.ps1
+@@ -102,10 +102,11 @@ $subst = @(
+                                        ($leaf -eq 'qrexec-wrapper.exe' -or $leaf -eq 'qrexec-agent.exe' -or
+                                         $leaf -eq 'qrexec-client-vm.exe' -or
+                                         $leaf -eq 'relocate-dir.exe'   -or $leaf -eq 'advertise-tools.exe' -or
+-                                        $leaf -eq 'wait-for-logon.exe') }
++                                        $leaf -eq 'wait-for-logon.exe' -or $leaf -eq 'open-url.exe' -or
++                                        $leaf -eq 'vm-file-editor.exe') }
+         Source = { param($leaf) Join-Path $CoreAgentBins $leaf }
+         Binary = $true
+-        Min    = 6
++        Min    = 8
+     }
+     @{  Name   = 'VMExec.ps1 (maintained, guest/)'
+         # MUST precede the rpc rule below. guest/VMExec.ps1 is the maintained handler
+-- 
+2.43.0
+

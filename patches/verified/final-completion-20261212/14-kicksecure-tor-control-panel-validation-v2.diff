@@ -1,0 +1,42 @@
+diff --git a/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py b/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py
+index 9ab9728..df754fe 100755
+--- a/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py
++++ b/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py
+@@ -513,8 +513,16 @@ def tcpl_parse_torrc(
+                             + f"'{torrc_bit_list[1]}'!"
+                         )
+             case "ClientTransportPlugin":
+-                if not len(torrc_bit_list) > 1:
++                if not len(torrc_bit_list) > 2:
+                     return "Insufficient arguments for ClientTransportPlugin!"
++                ## Only accept the exact plugin lines tcpl_write_torrc writes.
++                if tcpl_bridge_transport_dict.get(
++                    torrc_bit_list[1]
++                ) != " ".join(torrc_bit_list[2:]):
++                    return (
++                        "Unexpected ClientTransportPlugin line for "
++                        + f"'{torrc_bit_list[1]}'!"
++                    )
+                 tor_conf_info.bridge_type_set.add(torrc_bit_list[1])
+             case "Bridge":
+                 if not len(torrc_bit_list) > 1:
+diff --git a/usr/libexec/tor-control-panel/tcp-write-torrc b/usr/libexec/tor-control-panel/tcp-write-torrc
+index e0f87c3..e54223d 100755
+--- a/usr/libexec/tor-control-panel/tcp-write-torrc
++++ b/usr/libexec/tor-control-panel/tcp-write-torrc
+@@ -46,11 +46,13 @@ if ! [ -s "${torrc_temp_file_path}" ]; then
+   printf '%s\n' "$0: ERROR: No Tor configuration provided by client!" >&2
+   exit 1
+ fi
+-if ! unicode-show -- "${torrc_temp_file_path}" >/dev/null 2>&1 ; then
++if ! unicode-show "${torrc_temp_file_path}" >/dev/null 2>&1 ; then
+   printf '%s\n' "$0: ERROR: Tor configuration contains potentially malicious Unicode!" >&2
++  exit 1
+ fi
+ if ! validate_output="$(/usr/libexec/tor-control-panel/tcp-validate-torrc "${torrc_temp_file_path}" 2>&1)" ; then
+-  printf '%s\n' "$0: ERROR: ${validate_output}"
++  printf '%s\n' "$0: ERROR: ${validate_output}" >&2
++  exit 1
+ fi
+ 
+ mv -- "${torrc_temp_file_path}" "${torrc_file_path}"

@@ -1,0 +1,27 @@
+diff --git a/api/gitlab_api.py b/api/gitlab_api.py
+index 4006eb3..e391c90 100755
+--- a/api/gitlab_api.py
++++ b/api/gitlab_api.py
+@@ -225,7 +225,8 @@ def verify_webhook_obj():
+     hmac_value = 'sha256=' + hmac.new(config['github_webhook_key'].encode(),
+                                       untrusted_data,
+                                       hashlib.sha256).hexdigest()
+-    if hmac_value != request.headers.get('X-Hub-Signature-256'):
++    if not hmac.compare_digest(hmac_value,
++                               request.headers.get('X-Hub-Signature-256', '')):
+         return respond(400, 'invalid hmac')
+ 
+     webhook_obj = json.loads(untrusted_data)
+@@ -487,9 +488,10 @@ def schedule_pr_build(params, pr_details=None):
+ 
+ 
+ def run_test_pr(comment_details):
+-    comment_body = comment_details['body'].strip()
++    # parameters are on the first line, anything below it is free text
++    comment_body = comment_details['body'].strip().splitlines()[0]
+     # basic validation, to avoid command injection
+-    if not re.match(r"[a-zA-Z0-9_,= -]*", comment_body):
++    if not re.fullmatch(r"[a-zA-Z0-9_.,= -]*", comment_body):
+         return respond(400, "invalid parameters format")
+ 
+     comment_params = dict([
