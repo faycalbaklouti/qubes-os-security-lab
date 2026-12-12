@@ -1,0 +1,174 @@
+=== FIXES TAG VERIFICATION (git show) ===
+commit 3ad0876554cafa368f574d4d408468510543e9ff
+Author: Paul Durrant <paul.durrant@citrix.com>
+Date:   Wed May 9 14:16:12 2018 +0100
+
+    xen/privcmd: add IOCTL_PRIVCMD_MMAP_RESOURCE
+    
+    My recent Xen patch series introduces a new HYPERVISOR_memory_op to
+    support direct priv-mapping of certain guest resources (such as ioreq
+    pages, used by emulators) by a tools domain, rather than having to access
+    such resources via the guest P2M.
+    
+    This patch adds the necessary infrastructure to the privcmd driver and
+    Xen MMU code to support direct resource mapping.
+    
+    NOTE: The adjustment in the MMU code is partially cosmetic. Xen will now
+          allow a PV tools domain to map guest pages either by GFN or MFN, thus
+          the term 'mfn' has been swapped for 'pfn' in the lower layers of the
+          remap code.
+    
+    Signed-off-by: Paul Durrant <paul.durrant@citrix.com>
+    Reviewed-by: Boris Ostrovsky <boris.ostrovsky@oracle.com>
+    Signed-off-by: Juergen Gross <jgross@suse.com>
+
+ arch/arm/xen/enlighten.c       |  11 ++++
+ arch/x86/xen/mmu.c             |  60 +++++++++++++------
+ drivers/xen/privcmd.c          | 133 +++++++++++++++++++++++++++++++++++++++++
+ include/uapi/xen/privcmd.h     |  11 ++++
+ include/xen/interface/memory.h |  66 ++++++++++++++++++++
+ include/xen/interface/xen.h    |   7 ++-
+ include/xen/xen-ops.h          |  24 +++++++-
+ 7 files changed, 291 insertions(+), 21 deletions(-)
+
+commit d71f513985c22f1050295d1a7e4327cf9fb060da
+Author: Mukesh Rathor <mukesh.rathor@oracle.com>
+Date:   Wed Oct 17 17:11:21 2012 -0700
+
+    xen: privcmd: support autotranslated physmap guests.
+    
+    PVH and ARM only support the batch interface. To map a foreign page to
+    a process, the PFN must be allocated and the autotranslated path uses
+    ballooning for that purpose.
+    
+    The returned PFN is then mapped to the foreign page.
+    xen_unmap_domain_mfn_range() is introduced to unmap these pages via the
+    privcmd close call.
+    
+    Acked-by: Stefano Stabellini <stefano.stabellini@eu.citrix.com>
+    Signed-off-by: Mukesh Rathor <mukesh.rathor@oracle.com>
+    [v1: Fix up privcmd_close]
+    Signed-off-by: Konrad Rzeszutek Wilk <konrad.wilk@oracle.com>
+    Signed-off-by: Ian Campbell <ian.campbell@citrix.com>
+    [v2: used for ARM too]
+
+ drivers/xen/privcmd.c | 69 +++++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 67 insertions(+), 2 deletions(-)
+
+commit 24daca4fc07f3ff8cd0e3f629cd982187f48436a
+Author: Juergen Gross <jgross@suse.com>
+Date:   Fri Apr 10 09:20:04 2026 +0200
+
+    xen/privcmd: fix double free via VMA splitting
+    
+    privcmd_vm_ops defines .close (privcmd_close), but neither .may_split
+    nor .open. When userspace does a partial munmap() on a privcmd mapping,
+    the kernel splits the VMA via __split_vma(). Since may_split is NULL,
+    the split is allowed. vm_area_dup() copies vm_private_data (a pages
+    array allocated in alloc_empty_pages()) into the new VMA without any
+    fixup, because there is no .open callback.
+    
+    Both VMAs now point to the same pages array. When the unmapped portion
+    is closed, privcmd_close() calls:
+        - xen_unmap_domain_gfn_range()
+        - xen_free_unpopulated_pages()
+        - kvfree(pages)
+    
+    The surviving VMA still holds the dangling pointer. When it is later
+    destroyed, the same sequence runs again, which leads to a double free.
+    
+    Fix this issue by adding a .may_split callback denying the VMA split.
+    
+    This is XSA-487 / CVE-2026-31787
+    
+    Fixes: d71f513985c2 ("xen: privcmd: support autotranslated physmap guests.")
+    Reported-by: Atharva Vartak <atharva.a.vartak@gmail.com>
+    Suggested-by: Atharva Vartak <atharva.a.vartak@gmail.com>
+    Signed-off-by: Juergen Gross <jgross@suse.com>
+    Reviewed-by: Jan Beulich <jbeulich@suse.com>
+
+ drivers/xen/privcmd.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+=== XSA-544 AND XSA-546 OVERLAP VERIFICATION (git show --stat) ===
+commit d03e35d8317a1bf2d8c0878472c37fb0aa181307
+Author: Juergen Gross <jgross@suse.com>
+Date:   Thu Dec 3 09:44:47 2026 +0100
+
+    xen/events: take xenbus device reference for events
+    
+    A concurrent spurious event for a device which is just being torn down
+    might access the already freed per-device data when incrementing the
+    spurious event counter.
+    
+    In order to avoid UAF, take a device reference when allocating a xenbus
+    event and put the reference only when freeing the event.
+    
+    This is part of XSA-544.
+    
+    Fixes: 06f45fe96fcd ("xen/events: add per-xenbus device event statistics and settings")
+    Signed-off-by: Juergen Gross <jgross@suse.com>
+    Reviewed-by: Andrew Cooper <andrew.cooper3@citrix.com>
+
+ drivers/xen/events/events_base.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+commit 9a4a429a9682a019397fe138615ea4aa99c6203b
+Author: Juergen Gross <jgross@suse.com>
+Date:   Thu Dec 3 12:36:34 2026 +0100
+
+    xen/blkback: avoid freeing xenbus-device before end of use
+    
+    The struct xen_blkif memory is freed by xen_blkif_free() via a worker
+    thread. xen_blkif_free() calls xen_blkif_disconnect(), which might
+    use the xenbus-device.
+    
+    Avoid to free the xenbus-device before xen_blkif_free() is being
+    called by letting connect_ring() take a reference to the device and
+    drop that reference in xen_blkif_disconnect().
+    
+    This is part of XSA-544.
+    
+    Fixes: 814d04e7dfc4 ("xen-blkback: defer freeing blkif to avoid blocking xenwatch")
+    Signed-off-by: Juergen Gross <jgross@suse.com>
+    Acked-by: Roger Pau Monné <roger@xenproject.org>
+
+ drivers/block/xen-blkback/xenbus.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+commit eefd1a52182c4b44dfff3eaaf2b987bbf25ca23d
+Author: Jiwoo Kim <arpe1618@gmail.com>
+Date:   Fri Dec 4 16:08:22 2026 +0100
+
+    xen-netback: serialise multicast filter list updates across queues
+    
+    The frontend adds and removes multicast filter addresses with
+    XEN_NETIF_EXTRA_TYPE_MCAST_ADD/DEL extra info segments, which it can
+    send on any of its transmit queues. xenvif_tx_build_gops() handles them
+    by calling xenvif_mcast_add() and xenvif_mcast_del(). These update the
+    per-vif fe_mcast_addr list and fe_mcast_count without a lock, based on
+    the assumption that they "are only ever invoked from NAPI poll".
+    
+    With a multi-queue frontend, each queue has its own NAPI instance, and
+    the polls of different queues can run at the same time on different
+    CPUs. Two queues can then update the shared list concurrently: two
+    deletions of the same address can both unlink the entry and queue it
+    for kfree_rcu(), concurrent additions and deletions can corrupt the
+    list, and several concurrent additions can all pass the
+    XEN_NETBK_MCAST_MAX check.
+    
+    Serialise the updates with a per-vif spinlock. xenvif_mcast_match()
+    still walks the list under RCU. Both update functions only run from
+    NAPI poll, so a plain spin_lock() is sufficient.
+    
+    This is XSA-546.
+    
+    Fixes: 210c34dcd8d9 ("xen-netback: add support for multicast control")
+    Cc: stable@vger.kernel.org
+    Signed-off-by: Jiwoo Kim <arpe1618@gmail.com>
+    Reviewed-by: Juergen Gross <jgross@suse.com>
+
+ drivers/net/xen-netback/common.h    |  1 +
+ drivers/net/xen-netback/interface.c |  1 +
+ drivers/net/xen-netback/netback.c   | 15 +++++++++++----
+ 3 files changed, 13 insertions(+), 4 deletions(-)
