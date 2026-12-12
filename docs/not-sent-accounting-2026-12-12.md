@@ -66,7 +66,7 @@ The 11 Dec review found the stubdomain GUI items "contained to the qube's own st
 
 The change: [`patches/qubes-anaconda-addon.patch`](../patches/qubes-anaconda-addon.patch) (advisory 03, DOM0-REM-01). `QubesOsSpoke.apply()` saves every option of the Qubes OS screen of initial setup except "Automatically accept USB keyboard". When a USB keyboard was detected, unticking the box has no effect, and the `usb-keyboard` setting stays on, so `sys-usb` may still send keystrokes to dom0. Still present on upstream `main` (`d19b7de`, v4.3.4).
 
-Status: **not sent yet; would justify a submission.** It is a user-visible security setting that is silently ignored. Only unit tests with fake GTK widgets exist; it was never run in the real installer. No upstream issue covers it: `QubesOS/qubes-issues#10337` (closed, unsupported hardware without VT-d) is about the opposite case, and the open [`qubes-anaconda-addon#27`](https://github.com/QubesOS/qubes-anaconda-addon/pull/27) changes how dependent boxes are unticked but does not touch `apply()`. The second hunk of our patch (save the widget state rather than `get_selected()`) overlaps #27 and should be dropped or rebased on it.
+Status: **sent (corrected 12 Dec)** as [`qubes-issues#11408`](https://github.com/QubesOS/qubes-issues/issues/11408) and [`qubes-anaconda-addon#30`](https://github.com/QubesOS/qubes-anaconda-addon/pull/30), after the live install described below ([proof](../proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/README.md)). The rest of this section is the plan as written before that run. It is a user-visible security setting that is silently ignored. Only unit tests with fake GTK widgets exist; it was never run in the real installer. No upstream issue covers it: `QubesOS/qubes-issues#10337` (closed, unsupported hardware without VT-d) is about the opposite case, and the open [`qubes-anaconda-addon#27`](https://github.com/QubesOS/qubes-anaconda-addon/pull/27) changes how dependent boxes are unticked but does not touch `apply()`. The second hunk of our patch (save the widget state rather than `get_selected()`) overlaps #27 and should be dropped or rebased on it.
 
 What a live run must show: install Qubes OS 4.3.2 in a nested KVM VM with an emulated IOMMU (`-device intel-iommu`) so `sys-usb` starts, and an emulated USB keyboard (`-device qemu-xhci -device usb-kbd`). At first boot, untick "Automatically accept USB keyboard". Stock: `qubes.InputKeyboard` from `sys-usb` to dom0 is allowed in `/etc/qubes/policy.d`. Patched `apply()`: it is not. Regression: ticking the box still enables it.
 
@@ -74,7 +74,7 @@ What a live run must show: install Qubes OS 4.3.2 in a nested KVM VM with an emu
 
 | Advisory | Patch or item | Status |
 |---|---|---|
-| 03 | `qubes-anaconda-addon` (USB keyboard choice) | Not sent yet; see 3-E. |
+| 03 | `qubes-anaconda-addon` (USB keyboard choice) | Sent (corrected 12 Dec); see 3-E. |
 | 03 | `qubes-core-admin-addon-whonix` (Whonix/Kicksecure tag bail-out, template switch) | Not sent: every case needs a dom0 user action (both features on one qube, or a template switch). No attacker path. Our PR [`qubes-core-admin-addon-whonix#32`](https://github.com/QubesOS/qubes-core-admin-addon-whonix/pull/32) is a different change. |
 | 03 | `qubes-desktop-linux-manager` (device names as Pango markup) | Sent: [`qubes-issues#11384`](https://github.com/QubesOS/qubes-issues/issues/11384) and [`qubes-desktop-linux-manager#366`](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366) (`qui/devices/actionable_widgets.py`). The `global_config/device_attachments.py` part was not sent: no impact shown. The U2F policy part is retracted. |
 | 03 | `qubes-mgmt-salt` (`disp-mgmt-*` name truncated to 31 characters) | Not sent: both reviewers rated it LOW because default updates do not use `disp-mgmt-*`. Open question: the default Whonix names do collide (`whonix-workstation-18` and `whonix-workstation-18-dvm` both give `disp-mgmt-whonix-workstation-18`). A `qubesctl` run that targets both at once would show whether that is more than a mixed-up Salt run. **Corrected 12 Dec:** closed as low impact, not sent. `qubesctl` applies TemplateVMs first and other targets in a second pool, so `whonix-workstation-18` and `whonix-workstation-18-dvm` never share a disposable (3/3 runs correct). Two targets of the same class with a common prefix make the second fail cleanly with `already exists` and leave the first correct, with no mixed state (3/3) ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c4e22c89503f85c1f35340549aa53654f429cf3b/proofs/t6-live__mgmt-salt-disp-mgmt-name-collision/README.md)). |
@@ -104,3 +104,29 @@ What a live run must show: install Qubes OS 4.3.2 in a nested KVM VM with an emu
 | 25 | `h04`, `h06`, `h09`, `h11` rows | Not sent: informational, same-qube, dom0-local or functional only, as the table in the advisory says. The `h09` stubdomain item is covered by 3-C. |
 | 36 | `qubes-manager`: Apply then OK re-grants temporary full access | Sent as an issue: [`qubes-issues#11395`](https://github.com/QubesOS/qubes-issues/issues/11395). No PR yet: the `qubes-manager` patch (`main` and `release4.3` files) also carries the other fixes below and would need splitting first. |
 | 36 | `qubes-manager`: empty address, `/0` and `drop expire=` rewritten, rich-text escaping | Not sent: these need the dom0 user to edit rules in Qube Settings, or show VM-supplied text with formatting but no demonstrated harm. The `/0` widening comes from `qubesadmin.firewall.DstHost`, which the CLI shares. |
+
+## 3-G Addendum: the 12 December uncovered-territory audits
+
+The thirteen audits of previously uncovered areas and the installer USB keyboard run are written up in [uncovered-territories-coverage-2026-12-12.md](uncovered-territories-coverage-2026-12-12.md). Its table 1 lists the 20 submissions and its table 3 gives the reason for every item not sent. This section repeats the not-sent items so this page stays complete.
+
+| Item | Status | Reason |
+|---|---|---|
+| fwupd `contrib/qubes` jcat check | Not sent (project rule) | fwupd's issue form requires confirming a human filed it, without AI tools. Not shipped in R4.3.2. |
+| libvirt libxl detach use-after-free, VPD parsing, VBD sector size | Not sent (project rule) | libvirt declines contributions derived from AI-generated content and wants a non-anonymous `Signed-off-by:`. The detach bug is not reachable through Qubes tools. |
+| Xen viridian timer, HPET race, PoD order RFCs | Queued | Run before and after on nested Xen `staging`; anonymous RFC mails not sent yet. |
+| Eight Xen `staging` RFC kits; xen-netfront and xen-netback RFCs | Queued | Tested; waiting in the mail queue. |
+| `xenvif.sys` GSO receive check RFC | Not sent, retry queued | The one attempt hit the mail provider's sending limit. |
+| `90-xen-efi.install` with efibootmgr 18 | Not sent (pacing) | Four of our PRs in that repository have no review yet; affects only direct `xen.efi` boot. |
+| `qubes-gui-daemon` window dump grant cap and tray icon pixmap | Not sent (pacing) | Nine of our PRs there have no review yet; the grant cap's headline impact was not shown. |
+| Wayland agent fixes | Not sent | Dormant, unshipped repository with our earlier PR unanswered; harness only. |
+| `sys-gui-vnc` x11vnc on localhost | Not sent (proof) | Container only; needs a booted `sys-gui-vnc`. |
+| PDF converter output symlink | Not sent (pacing) | Waiting for a reaction on our `qubes-app-linux-pdf-converter#67`. |
+| `qubes-vm-update` `/tmp` archive; `qubes-builderv2` publish fixes | Paced to 14 Dec | Low value; same-repository queue. |
+| `qvm-template` download overrun, `qopen-in-vm` long path, `Pool.ephemeral_volatile`, storage XPath, udev label glob, `qubes-dist-upgrade` swap, `rd.qubes.dom0_usb` warning, builderv2 fetch/ISO helper | Not sent (tracker only) | Already fixed on `main`, no caller, no boundary by default, or too minor (details in the coverage page). |
+| `harden-network-interfaces` IPv6 sysctls | Not sent | Opt-in feature, no security impact demonstrated. |
+| Preloaded disposable keeps old features | Not sent | Patch rejected after the live run; overlaps our open qubes-core-admin#1015. |
+| `--verify-only` restore symlink and FIFO hang | Not sent | Documented design (`--paranoid-mode` for untrusted backups); FIFO hang is the class of qubes-issues#11401. |
+| split-browser bookmarks | Not sent | Needs a live Firefox check first. |
+| `chown -h` and Nautilus Recent | Not sent, not published | No boundary by default; unrelated parts bundled. |
+
+Withdrawn or corrected: [`qubes-core-agent-linux#706`](https://github.com/QubesOS/qubes-core-agent-linux/pull/706) was closed by us after the bare-metal run showed about 1% (send) and 17% (receive) instead of 2.0 to 2.6 times ([proof](../proofs/QubesOS__qubes-core-agent-linux__706/README.md)). [`Whonix/Whonix-Installer#4`](https://github.com/Whonix/Whonix-Installer/issues/4) was corrected in place: the `where /r C:\` claim was wrong, the issue now covers only planting in the start folder, retagged `[bug:low]`, and PR `#5` was corrected to match. Refuted or retracted findings (the lvm devices file lab artifact, `arp` 4.0.0 out-of-memory, the video companion patch, the Windows qrexec hang, the already-fixed microphone state) are in table 3 of the coverage page.
