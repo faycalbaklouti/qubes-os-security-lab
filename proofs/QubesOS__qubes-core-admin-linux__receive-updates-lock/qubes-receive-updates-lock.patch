@@ -1,0 +1,26 @@
+--- a/dom0-updates/qubes-receive-updates
++++ b/dom0-updates/qubes-receive-updates
+@@ -20,6 +20,7 @@
+ #
+ import os
+ import os.path
++import fcntl
+ import stat
+ import re
+ import sys
+@@ -65,6 +66,15 @@
+         print('Domain ' + str(source) + ' not allowed to send dom0 updates',
+             file=sys.stderr)
+         exit(1)
++    # One transfer at a time, until this process exits: parallel calls
++    # would each get their own free space limit in qfile-dom0-unpacker
++    # and race on updates_dir.
++    lock_fd = os.open(updates_dir, os.O_RDONLY)
++    try:
++        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++    except BlockingIOError:
++        print('Another update transfer is in progress', file=sys.stderr)
++        exit(1)
+     # Clean old packages
+     if os.path.exists(updates_rpm_dir):
+         shutil.rmtree(updates_rpm_dir)
