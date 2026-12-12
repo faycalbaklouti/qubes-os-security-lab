@@ -1,0 +1,82 @@
+From aa1fa2b4cb5bd9a4ba69f60646b2da936f495fc1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 07:47:25 +0000
+Subject: [RFC PATCH 1/2] tools/xenstored: drop device model references in
+ do_release()
+To: xen-devel@lists.xenproject.org
+Cc: Juergen Gross <jgross@suse.com>,
+    Julien Grall <julien@xen.org>,
+    Anthony PERARD <anthony.perard@vates.tech>,
+    security@xenproject.org
+
+When a device model stubdomain is attached to a guest, do_set_target()
+gives the stubdomain's connection a talloc reference to the guest's
+connection. do_release() then calls talloc_free() on the guest's
+connection. With a reference present, talloc_free() only removes that
+reference and returns -1, so the guest's connection and its struct
+domain stay alive, and the stubdomain's conn->target is left pointing at
+a connection it no longer holds a reference on.
+
+Commit 562a1c0f7ef3 ("tools/xenstore: dont unlink connection object
+twice") (XSA-233) fixed the same pattern in the domain cleanup path,
+which uses talloc_unlink() for this reason. do_release() was not changed.
+
+libxl sends XS_RELEASE when it soft-resets an HVM guest, which the guest
+can request with SCHEDOP_shutdown(SHUTDOWN_soft_reset). With a stubdomain
+attached, the guest stays introduced across the soft reset. The
+following XS_INTRODUCE for the guest then goes through
+domain_conn_reset(), which frees a partially read request without
+clearing conn->in (fixed in the next patch), and the guest's next write
+to its ring is copied into the freed buffer. If instead the guest dies
+while the stubdomain is still running, the stubdomain's next request
+reads the freed connection through conn->target in perm_allows_conn().
+
+Drop the reference of every connection targeting the released domain
+before freeing the connection, so XS_RELEASE behaves the same with and
+without a stubdomain.
+
+Fixes: f9f932931386 ("New XS_SET_TARGET Stubdomains (and probably other domain disagregation elements too) need to be able to tinker with another domain.  This adds XS_SET_TARGET so that XenStore allows domains to have permissions on files on which the "target" has permissions.  This also adds xs_set_target, called by the domain builder when the 'target' option is used in the configuration.")
+---
+This is an RFC without a Signed-off-by: line. It comes from a
+pseudonymous contributor who can't certify the DCO, so it can't be
+applied as is. If the fix looks right, could a maintainer please take it
+over under their own name? An AI coding assistant prepared the patch and
+the harness. The details are in the cover letter.
+
+ tools/xenstored/domain.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/tools/xenstored/domain.c b/tools/xenstored/domain.c
+index 429868928e..055d82140b 100644
+--- a/tools/xenstored/domain.c
++++ b/tools/xenstored/domain.c
+@@ -1264,6 +1264,7 @@ int do_release(const void *ctx, struct connection *conn,
+ 	       struct buffered_data *in)
+ {
+ 	struct domain *domain;
++	struct connection *c;
+ 
+ 	domain = onearg_domain(conn, in);
+ 	if (IS_ERR(domain))
+@@ -1272,6 +1273,18 @@ int do_release(const void *ctx, struct connection *conn,
+ 	/* Avoid triggering watch events when the domain's nodes are deleted. */
+ 	conn_delete_all_watches(domain->conn);
+ 
++	/*
++	 * A device model connection targeting this domain holds a talloc
++	 * reference to its connection. Drop it, as talloc_free() would only
++	 * remove that reference and leave the connection alive.
++	 */
++	list_for_each_entry(c, &connections, list) {
++		if (c->target == domain->conn) {
++			talloc_unlink(c, c->target);
++			c->target = NULL;
++		}
++	}
++
+ 	talloc_free(domain->conn);
+ 
+ 	send_ack(conn, XS_RELEASE);
+-- 
+2.43.0
+
