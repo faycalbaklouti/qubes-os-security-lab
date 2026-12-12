@@ -1,5 +1,7 @@
 # Third-party Qubes community Salt/Ansible formulas & split-`qrexec` tools (`qubes-shared-folders`, `unman/shaker`, `ben-grande/qusal`, `ansible-qubes`, `qubes-pass`, `qcrypt`, `qubes_ansible`, `qubes-url-redirector`, `git-remote-qubes`, `qubes-screenshooter`, `qubes-keepass`, `qubes-sync` — `12` patches across `14` repositories)
 
+> **Upstream (checked 12 December 2026):** [`ben-grande/qusal#147`](https://github.com/ben-grande/qusal/issues/147) (open) / [`ben-grande/qusal#148`](https://github.com/ben-grande/qusal/pull/148) (open) (4 review comments from ben-grande, 11 Dec 2026, not yet answered); [`Rudd-O/ansible-qubes#22`](https://github.com/Rudd-O/ansible-qubes/issues/22) (open) / [`Rudd-O/ansible-qubes#23`](https://github.com/Rudd-O/ansible-qubes/pull/23) (open).
+
 | | |
 |---|---|
 | **Classification** | Outside the Qubes security-bulletin bar (`02-outside-threat-model-worth-fixing`; third-party community repositories, `0` QSBs; 9 refuted Round-1 sub-claims withdrawn). Namespace-model `dnat-dns` load failures in `unman/shaker` (`mullvad`, `pihole`, `dnscrypt`) and `ben-grande/qusal` (`50-sys-pihole`; **not** `qusal` WireGuard, which leaked `0` packets) are cross-referenced in [`advisories/03-community-vpn-guides-leaks/`](../03-community-vpn-guides-leaks/README.md) as **model traces**. |

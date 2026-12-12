@@ -1,5 +1,7 @@
 # `qubes-guid` local cardinal parsing overflow (privilege escalation not demonstrated)
 
+> **Upstream (checked 12 December 2026):** [`#11330`](https://github.com/QubesOS/qubes-issues/issues/11330) (open); [`QubesOS/qubes-gui-daemon#191`](https://github.com/QubesOS/qubes-gui-daemon/pull/191) (open).
+
 > **Scope correction, 2 December 2026:** On 12 December 2026 the filename changed from `27-HIGH-LOCAL` to `27-LOW-LOCAL` to match the evidence below. The demonstrated result is a local heap-buffer overflow in the real upstream parser. Source and packaging show that this function is reachable before privilege drop in a setuid-root binary, but **no live setuid trigger, privilege escalation, or cross-qube impact was demonstrated**. Treat this as a memory-safety fix, not a proved local-root exploit.
 
 | | |

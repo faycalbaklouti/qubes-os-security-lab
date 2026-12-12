@@ -1,5 +1,7 @@
 # Local Linux `6.18.64` `/dev/xen/*` core driver memory-corruption bugs (`gntalloc`, `gntdev`, `evtchn`, `events_base`, `privcmd`)
 
+> **Upstream (checked 12 December 2026):** [`#11331`](https://github.com/QubesOS/qubes-issues/issues/11331) (open, HW42 asked for separate issues).
+
 > **Verification summary:** Replaced [withdrawn bundle 22](../../patches/WITHDRAWN.md) with four per-driver Kbuild + ASan/UBSan-verified patches (`11331b`–`11331e` in [`patches/verified/linux-kernel/`](../../patches/verified/linux-kernel/README.md)), booted on PV `dom0` `6.18.65-patched` with `/dev/xen/gntdev` `mremap` verified live ([Trace 35](../../traces/35-live-kernel-11329-11331-netfront-blkfront-gntdev.txt); no default-install privilege escalation claimed because `%qubes` already has `NOPASSWD: ALL`).
 
 Eight unpatched Ring-0 memory-corruption defects in Linux `6.18.63`/`6.18.64` core Xen drivers (seven confirmed live via `objdump` on Qubes OS 4.3.2 `kernel-6.18.64-1.qubes.fc41.x86_64`, where `/dev/xen/{gntalloc,gntdev,evtchn,privcmd}` are `0660 root:qubes`, plus one upstream `CONFIG_XEN_PRIVCMD_EVENTFD` bug).

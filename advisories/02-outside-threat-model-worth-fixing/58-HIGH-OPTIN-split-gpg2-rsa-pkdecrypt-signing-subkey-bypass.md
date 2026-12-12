@@ -1,5 +1,7 @@
 # Opt-in `qubes-app-linux-split-gpg2`: missing OpenPGP key-usage check lets a client qube obtain valid RSA signatures from a signing-only `[S]` subkey via `PKDECRYPT` without a `PKSIGN` prompt
 
+> **Upstream (checked 12 December 2026):** `security@qubes-os.org` (10 Dec 2026).
+
 If you use `qubes-app-linux-split-gpg2` with an RSA signing subkey (`[S]`) and enabled `pkdecrypt_autoaccept` while keeping `pksign_autoaccept = no`, a compromised client qube can obtain valid OpenPGP RSA signatures (`gpg --verify` passes) silently without any signing confirmation prompt by sending `SETKEY` + `PKDECRYPT` on the signing subkey (and even when `pkdecrypt_autoaccept` is disabled, the confirmation prompt asks to decrypt rather than sign).
 
 | | |

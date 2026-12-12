@@ -1,5 +1,7 @@
 # Your network settings can take effect later than you expect: preloaded disposables, IPv6-off rules, DNS redirects after a VPN switch, and Whonix hardening — not a Qubes security bulletin
 
+> **Upstream (checked 12 December 2026):** [`#11372`](https://github.com/QubesOS/qubes-issues/issues/11372) (open); [`QubesOS/qubes-core-admin#1015`](https://github.com/QubesOS/qubes-core-admin/pull/1015) (open); [`#11375`](https://github.com/QubesOS/qubes-issues/issues/11375) (open); [`QubesOS/qubes-core-agent-linux#710`](https://github.com/QubesOS/qubes-core-agent-linux/pull/710) (open); [`#11376`](https://github.com/QubesOS/qubes-issues/issues/11376) (open); [`QubesOS/qubes-core-agent-linux#711`](https://github.com/QubesOS/qubes-core-agent-linux/pull/711) (open).
+
 On a fresh Qubes OS 4.3.2 install with enough memory, one disposable is started in the background ahead of time ("preloaded"), and if you then tighten the firewall rules or tags of its disposable template, that already-running disposable keeps the old, more permissive rules until it has been used; preloaded-disposable staleness and `qubesd` lifecycle bugs need a dom0 settings change, whereas the opt-in Whonix (`onion-grater`/`whonix-firewall`) gaps and persistent port-53 DNS `conntrack` entries can be triggered directly by a compromised workstation, local user, or downstream qube once those modes or profiles are in use.
 
 | | |

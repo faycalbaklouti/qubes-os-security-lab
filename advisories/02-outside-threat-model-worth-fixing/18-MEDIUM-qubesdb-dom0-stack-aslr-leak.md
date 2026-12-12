@@ -1,5 +1,7 @@
 # QubesDB leaks uninitialized dom0 stack memory (including ASLR pointers) to untrusted qubes
 
+> **Upstream (checked 12 December 2026):** [`#11322`](https://github.com/QubesOS/qubes-issues/issues/11322) (closed); [`QubesOS/qubes-core-qubesdb#86`](https://github.com/QubesOS/qubes-core-qubesdb/pull/86) (merged, released in `v4.3.4`).
+
 | | |
 |---|---|
 | **Finding ID** | `H09-01` |

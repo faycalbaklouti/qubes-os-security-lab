@@ -1,5 +1,7 @@
 # A compromised HVM qube can crash the whole computer through Xen's emulated IO-APIC (plus 18 more Xen 4.19 hardening fixes) — outside the Qubes security-bulletin bar
 
+> **Upstream (checked 12 December 2026):** `security@xenproject.org` (10 Dec 2026); straddling MMIO RFC, xen-devel, 11 Dec 2026 [`<179702196653.2145731.1021571642061709653@proton.me>`](https://lore.kernel.org/all/179702196653.2145731.1021571642061709653@proton.me/).
+
 If the kernel inside one of your HVM qubes is compromised — by default that means `sys-net` and `sys-usb`, plus any Windows or other HVM qube — it can make the Xen 4.19 hypervisor follow a NULL pointer and stop the whole computer with every qube on it; this was shown in an isolated nested Xen 4.19.6 test machine, not on a real Qubes desktop, and it is a crash only: no data was read or changed.
 
 > **Confidentiality & scope:** This independent audit used third-party AI services; material shared with them and published here cannot be treated as confidential ([security and disclosure guidance](../../SECURITY.md)). Per Qubes OS's official XSA policy ([qubes-os.org/security/xsa](https://www.qubes-os.org/security/xsa/)), host-crash denial-of-service bugs are outside the Qubes Security Bulletin bar (`02-outside-threat-model-worth-fixing`). The MSI-X list race `0013` is the exception: it is here only because it has not been triggered on a running hypervisor ([see below](#why-this-is-not-a-qubes-security-bulletin)).

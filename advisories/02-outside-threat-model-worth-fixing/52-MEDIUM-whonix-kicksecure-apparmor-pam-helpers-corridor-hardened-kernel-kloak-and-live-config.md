@@ -1,5 +1,7 @@
 # Whonix 18 & Kicksecure AppArmor PAM-helper confinement, `corridor` IPv6 lock, `hardened-kernel` OpenPGP verification, `scurl-download`, `kloak`, and `live-config-dist` (`15` patches across `38` repositories)
 
+> **Upstream (checked 12 December 2026):** [`Whonix/kloak#59`](https://github.com/Whonix/kloak/issues/59) (open) / [`Whonix/kloak#60`](https://github.com/Whonix/kloak/pull/60) (open); OpenPGP mail to the Whonix/Kicksecure lead developer (10 Dec 2026).
+
 | | |
 |---|---|
 | **Classification** | Outside the Qubes security-bulletin bar (`02-outside-threat-model-worth-fixing`). Covers intra-VM AppArmor confinement (`apparmor-profile-dist`), optional / non-default / Host-Live-ISO / non-Qubes utilities (`corridor`, `hardened-kernel`, `usability-misc`, `kloak`, `live-config-dist`, `swap-file-creator`, `damngpl`), plus 7 template-build, upgrade, and packaging reliability fixes explicitly marked `no security impact demonstrated`; none crosses a Xen or Qubes VM boundary. |

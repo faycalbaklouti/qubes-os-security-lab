@@ -1,5 +1,7 @@
 # Temporary expiring firewall rules stay active permanently in `sys-firewall` after `qubesd` restart while `qvm-firewall` hides them
 
+> **Upstream (checked 12 December 2026):** [`#11319`](https://github.com/QubesOS/qubes-issues/issues/11319) (open); [`QubesOS/qubes-core-admin#999`](https://github.com/QubesOS/qubes-core-admin/pull/999) (open, marmarek requested changes on 11 Dec, revised the same day, waiting for re-review).
+
 > **Verification summary:** Live-reproduced pre-fix ([Trace 11](../../traces/11-live-expiring-firewall-rule-survives-qubesd-restart.txt)) and live-verified post-fix on Qubes OS 4.3.2 ([Trace 28](../../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt)) using [`11319-qubes-core-admin-firewall-expire-reload-{main,r43}.patch`](../../patches/verified/core-python/README.md) (on `release4.3` `16d5a73334` apply `11318-qubes-core-admin-dispvm-firewall-r43.patch` first since the 9 December 2026 lint clean-up; stacked on `11317c` + `11318` on `main` since the 7 December 2026 lint clean-up; [Trace 28](../../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt) ran on 3 December 2026 with the earlier standalone `release4.3` revision, whereas the 9 December lint-reformatted revision is container unit-tested; replacing [withdrawn combined patch 03](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch)).
 
 

@@ -1,5 +1,7 @@
 # Whonix Windows installer search-path bug, Kicksecure `tor-control-panel` and `systemcheck` fixes, GRUB, TrenchBoot and TrouSerS bounds bugs, and C QA fixes
 
+> **Upstream (checked 12 December 2026):** GRUB Multiboot ELF RFC, grub-devel (Cc Daniel Kiper), 12 Dec 2026; not yet in the list archive [`<179704986062.2642324.8451939378434902331@proton.me>`](https://lore.kernel.org/all/179704986062.2642324.8451939378434902331@proton.me/).
+
 The Whonix installer for Windows runs elevated and searches the whole `C:\` drive for `VBoxManage.exe`, then runs the first one it finds as Administrator. On a shared Windows PC, another local user can plant that file and get Administrator when an admin runs the installer. That is the most important item here, and it only affects Whonix on Windows hosts, not Qubes.
 
 Everything else is low priority: two Kicksecure intra-VM fixes, four boot-chain bounds bugs that review downgraded to LOW, and four small C error-path fixes found by sanitizer QA. One `derivative-maker` security claim was refuted.

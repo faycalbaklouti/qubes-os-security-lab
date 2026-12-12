@@ -1,5 +1,7 @@
 # Opt-in Qubes ArchLinux TemplateVM shipped `pacman` master secret key (`qubes-builder-archlinux`), `qubes-builderv2` host-`git` isolation & 100 MiB signing boundary, and 10 extra `QubesOS` repositories (`12` patches across `15` repositories)
 
+> **Upstream (checked 12 December 2026):** [`QubesOS/qubes-core-agent-linux#712`](https://github.com/QubesOS/qubes-core-agent-linux/pull/712) (open).
+
 | | |
 |---|---|
 | **Classification** | Outside the Qubes security-bulletin bar (`02-outside-threat-model-worth-fixing`), **HIGH for opt-in Qubes ArchLinux TemplateVM users** (`qubes-template-archlinux-4.3.0-202608190001` in R4.3 `templates-community-testing` and `4.2.0-202309141139` in R4.2 `templates-community` ship an unprotected `pacman` master GPG secret key on disk; opt-in community template, not installed by default, no remote compromise demonstrated) + **MEDIUM / LOW** across build infrastructure, WIP Rust/C prototypes, and legacy repositories. |

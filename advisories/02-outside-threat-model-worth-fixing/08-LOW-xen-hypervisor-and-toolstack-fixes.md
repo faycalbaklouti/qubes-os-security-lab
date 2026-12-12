@@ -1,5 +1,7 @@
 # Xen 4.19.6-6: Xen patches (`0301`, `0602`, `0606`, `1009`, `1017`, `1200`, `1202`, `1203`) in the hypervisor and its dom0 tools, fixed in one patch series
 
+> **Upstream (checked 12 December 2026):** [`QubesOS/qubes-vmm-xen#226`](https://github.com/QubesOS/qubes-vmm-xen/pull/226) (open; patch 1011 `domctl` lock leak).
+
 > **Second review pass (30 November 2026).** The first Xen patch described here had defects: two of its four commits did not apply on their own, the console filter could be bypassed across reads, and it changed defaults without saying so (eager FPU switching on every CPU, a CPU feature exposed to guests, extra CPU model lists). It was rebuilt as 13 commits with one change each and without those parts: [`qubes-vmm-xen-r4.3.patch`](../../patches/qubes-vmm-xen-r4.3.patch). Every spec patch applies with `--fuzz=0`, and each kept change has a test that fails before and passes after (build and test harness only, not booted). The test counts and commit list below describe the first version. Item C-05 (libxl NULL backend path) does not happen as described: a missing backend node falls back to the built path. Of the CPU items, MA-03 and MA-05 are retracted and the others have no demonstrated security impact. Ledger: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
 | | |

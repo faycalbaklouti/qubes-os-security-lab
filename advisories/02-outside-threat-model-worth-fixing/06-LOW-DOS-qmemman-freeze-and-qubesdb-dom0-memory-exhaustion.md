@@ -1,5 +1,7 @@
 # dom0 denial of service: one qube can stall memory balancing, or grow a dom0 process without limit
 
+> **Upstream (checked 12 December 2026):** [`QubesOS/qubes-core-qubesdb#88`](https://github.com/QubesOS/qubes-core-qubesdb/pull/88) (open).
+
 > **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** Availability only. The qmemman parser bug was shown on the installed dom0 code but was not triggered from a running qube. **The first QubesDB patch was withdrawn:** its limits were shared with dom0's own writes, so a qube could block them. The rebuilt [`qubes-core-qubesdb.patch`](../../patches/qubes-core-qubesdb.patch) counts only what the qube itself wrote, never refuses dom0's writes, and answers a qube over its limit with an error instead of exiting. The qmemman fix stays in [`qubes-core-admin.patch`](../../patches/qubes-core-admin.patch). Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
 | | |

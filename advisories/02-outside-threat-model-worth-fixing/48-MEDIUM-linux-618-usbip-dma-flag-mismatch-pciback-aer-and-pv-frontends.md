@@ -1,5 +1,7 @@
 # Thirteen Linux 6.18 kernel fixes for USB pass-through, PCI error handling and the Xen disk and network drivers inside qubes (shown with source-level tests only) — not a Qubes security bulletin
 
+> **Upstream (checked 12 December 2026):** usbip RFC v1 (covers part of `p2/0001` and `0003`), linux-usb, 11 Dec 2026 [`<179702178325.2144882.12541772547559263173@proton.me>`](https://lore.kernel.org/all/179702178325.2144882.12541772547559263173@proton.me/); usbip RFC v2, 12 Dec 2026 [`<179705376184.2692759.3157093445238577862@proton.me>`](https://lore.kernel.org/all/179705376184.2692759.3157093445238577862@proton.me/).
+
 If you pass USB devices or disks between qubes, a misbehaving qube on the other end can, through the bugs fixed here, make the receiving qube's kernel stop at a fixed `BUG()` check (disk drivers) or hand `sys-usb`'s USB/IP code a request that claims its buffer is already prepared for DMA when it is not; all 13 bugs were shown by running the unmodified kernel functions in user-space sanitizer tests, not on a running Qubes system or physical USB hardware. For two `qvm-usb` client → `sys-usb` items (`0001`, `0003`) what was shown is: the `sys-usb` stub accepts the flag; in a source-bound sanitizer model the USB controller is given bus address `0`; no security impact demonstrated on hardware. `0002` is a use-after-free read of one integer field with no memory corruption shown. The remaining items are backend → client `BUG_ON` crashes, hangs, or local/out-of-memory robustness fixes.
 
 | | |

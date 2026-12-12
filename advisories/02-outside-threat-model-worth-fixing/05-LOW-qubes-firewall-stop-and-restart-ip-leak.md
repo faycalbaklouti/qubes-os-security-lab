@@ -1,5 +1,7 @@
 # Firewall: stopping or restarting `qubes-firewall` lets blocked qubes reach the network
 
+> **Upstream (checked 12 December 2026):** `QubesOS/qubes-issues#11352` (open, filed by emanruse, same symptom; our patch has not been offered there).
+
 > **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** Shown live (first pass, [trace 01](../../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt)), but stopping or restarting the service needs root, or an administrator, in the firewall qube, and no outside trigger was found. **The firewall patches were repaired:** the change that could leak DNS when a tunnel goes down, and the change that broke existing user firewall scripts, were removed. The repaired [`qubes-core-agent-linux-firewall-leaks.patch`](../../patches/qubes-core-agent-linux-firewall-leaks.patch) passes the full upstream `qubesagent/test_firewall.py`, including `test_006_init`. Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
 | | |

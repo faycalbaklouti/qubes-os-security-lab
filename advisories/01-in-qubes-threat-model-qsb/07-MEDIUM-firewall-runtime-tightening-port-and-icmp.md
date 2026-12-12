@@ -1,5 +1,7 @@
 # Live `qvm-firewall` lockdowns fail to terminate established TCP/UDP port-range flows, portless protocols (ICMP/GRE/6in4), and pre-DNAT DNS flows
 
+> **Upstream (checked 12 December 2026):** [`#11321`](https://github.com/QubesOS/qubes-issues/issues/11321) (open); [`QubesOS/qubes-core-agent-linux#704`](https://github.com/QubesOS/qubes-core-agent-linux/pull/704) (open).
+
 > **Verification summary:** Live-reproduced pre-fix ([Trace 12](../../traces/12-live-firewall-runtime-tightening-port-string-and-icmp.txt)) and live-verified post-fix on Qubes OS 4.3.2 ([Trace 28](../../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt), evicting active `dport=18080` and ICMP `conntrack` entries with `delta=0` ping replies) using standalone [`11321-qubes-core-agent-linux-conntrack-tightening-{main,r43}.patch`](../../patches/verified/core-python/README.md) (replacing [withdrawn combined patch 05](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch), [WITHDRAWN.md](../../patches/WITHDRAWN.md)).
 
 When you tighten `qvm-firewall` rules on a running qube — or when a temporary **"Allow full access for X min"** (`expire=`) rule ends — `sys-firewall`'s connection-revocation code compares port ranges as ASCII strings instead of integers (`H12-01`) and skips every protocol without a destination port (ICMP, ICMPv6, GRE, IPIP, 6in4) as well as pre-DNAT virtual DNS entries (`H12-02`), letting already-established connections continue sending and receiving data indefinitely past the firewall lockdown.

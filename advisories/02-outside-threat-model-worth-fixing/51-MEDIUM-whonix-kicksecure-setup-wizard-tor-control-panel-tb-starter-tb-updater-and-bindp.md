@@ -1,5 +1,7 @@
 # Whonix 18 & Kicksecure intra-qube privilege-helper, link-confirmation, and `bindp` hardening (`setup-wizard-dist`, `tb-starter`, `tb-updater`, `tor-control-panel`, `open-link-confirmation`, `bindp`, `msgcollector`)
 
+> **Upstream (checked 12 December 2026):** [`Kicksecure/tor-control-panel#6`](https://github.com/Kicksecure/tor-control-panel/issues/6) (open) / [`Kicksecure/tor-control-panel#7`](https://github.com/Kicksecure/tor-control-panel/pull/7) (open); [`Kicksecure/systemcheck#7`](https://github.com/Kicksecure/systemcheck/issues/7) (open) / [`Kicksecure/systemcheck#8`](https://github.com/Kicksecure/systemcheck/pull/8) (open); OpenPGP mail to the Whonix/Kicksecure lead developer (10 Dec 2026).
+
 | | |
 |---|---|
 | **Classification** | Outside the Qubes security-bulletin bar (`02-outside-threat-model-worth-fixing`). All seven items sit **inside** a single Whonix or Kicksecure qube (`user` / `tb-updater` sandbox -> root via `privleap`, UI confirmation preview, or C `LD_PRELOAD` / CLI helper bounds); none crosses a Xen or Qubes VM boundary. |

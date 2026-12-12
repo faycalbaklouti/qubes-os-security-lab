@@ -1,5 +1,7 @@
 # Third-party Qubes community projects: Wyng encrypted-backup plaintext archive swap (`wyng-backup` `v0.8.1` & Codeberg `09alpha`, `wyng-util-qubes` `09beta` & `10alpha`), `Qubes-Community/Contents`, `SecureDrop Workstation`, and `TFC` (`8` patches across `9` repositories + `2` Codeberg dev branches)
 
+> **Upstream (checked 12 December 2026):** direct mail to the Wyng maintainer (10 Dec 2026); Codeberg has no account for this project, so no issue or PR.
+
 | | |
 |---|---|
 | **Classification** | Outside the Qubes security-bulletin bar (`02-outside-threat-model-worth-fixing`; third-party opt-in community projects, `0` QSBs), **HIGH for Wyng encrypted-backup users** (anyone controlling remote backup storage can swap an encrypted Wyng archive for an unencrypted archive with a new UUID and make stock Wyng `v0.8.1` and Codeberg `09alpha` exit `rc=0` on `list`/`verify`/`receive`/`arch-check`/`send` — restoring attacker-chosen data and writing the next backup in cleartext, chaining with `wyng-util-qubes` `qmeta.tgz` symlink extraction in `dom0`) + **MEDIUM / LOW** hardening across `Qubes-Community/Contents` (cross-referenced in [`03-community-vpn-guides-leaks/`](../03-community-vpn-guides-leaks/README.md)), `securedrop-client`, `maqp/tfc`, and `securedrop-workstation`. |
