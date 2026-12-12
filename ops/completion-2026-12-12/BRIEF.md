@@ -238,3 +238,6 @@ The `aws` host (16 vCPU, load ~30-50) and e2e1 are CPU-bound. Heavy work moves o
   Copy images over with rsync from `aws` (about 65-70 ms TCP connect time from `aws` to aws3, us-west-2 to us-east-1).
 - Cost about USD 1.79/h each for aws3/aws4 and EUR 0.18/h for aws2. Shut down your VMs when done.
   Details, IDs and how to stop them: `INFRA3/SUMMARY.md`.
+
+## Judge queue (12 Dec, removes the orchestrator bottleneck)
+- When a planned public text is ready (PR body, issue edit, new issue or PR, comment, reply, mail), don't post it and don't wait for the orchestrator: add a manifest to `/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/items/` on AWS as described in `JUDGE-QUEUE/README.md`, then stop. Standing judge workers review and post it.

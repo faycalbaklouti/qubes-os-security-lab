@@ -112,3 +112,31 @@
   GX-privcmd: Opus refused twice (no lane dir) -> relaunched on Gemini Carbon ses_d9557fb1dffeHwMx2psW5fLdFr.
 - Matrix formatting: matrix_md.py (markdown-it-py, fallback simple renderer), intro post pinned and reformatted, digest
   filtered to public actions; rule in all AGENTS/skills/BRIEF + tracker 431168f.
+- ~14:45 UTC Matrix cleanup (user: duplicates bad, live updates good, redact bad stuff): redacted 4 duplicate posts + 1 orphan
+  edit; tool now: live `note` (labels, --reply-to), no board/digest recaps, 5-min poster only for new artifacts not yet
+  announced (6 h ref dedupe), `redact` (own posts), orchestrator-only (MATRIX_ORCHESTRATOR=1). Rules everywhere + tracker 89578e7.
+- VS done (281 rows; tracker d5e1476/63f322f/ea23f98). Fan-out: B2B ses_d954d3328ffeBrSXG0PKheYvY8 (bare-metal 2-B),
+  B2D ses_d954d1a03ffeVaotlk85XZHh9G (heads#2280 + TrenchBoot/grub#49 QEMU), PJ ses_d954d0391fferXDotZnE5svFzw (priority
+  mismatches), T6 ses_d954cd62affeP3jsO4SFXlDZr2 (§3 bookkeeping), R11391 ses_d954cc413ffeV7lyo7c0JcIFDB (draft reply; needs a
+  judge to post), B2F ses_d954cab18ffeGUvFCI0xYaA3lx (quBSD FreeBSD). 2-C covered by L5b; 2-E waits for GX-misc gxnk kernels.
+  L7b told: rework core-agent-windows#21 per omeg first, skip gui-agent-windows#16.
+- GX: KASAN kernels don't boot as Xen guests; READY updated -> use gxnk kernels from GX-misc (building on aws3).
+- ~15:05 UTC:
+  - Done: PJ (0173174 + cbe3f51), T6 (0e96192, zero Pending rows), D4-qw (proof d6b9a46 -> JQ1 edited Whonix/onion-grater#16),
+    MV2 (4 smaller Mirage revisions E2E on perf3bm, proofs 1c0ed8d/0017c2b/c3e82c0/0dbef86, queued in JUDGE-QUEUE with
+    not_before 2026-12-13T15:00:00Z).
+  - Fixed publish_proof.py to scrub perf3bm/aws2/aws3/aws4/e2e1 + AWS-only .extra-scrub-ips (10 IPs).
+  - JUDGE-QUEUE standing worker JQ1 ses_d953f1876ffenkx3OgK6inGRQ5 (processed D4qw + 58-HIGH-OPTIN note).
+  - Parallel completion lanes: XK-msix (aws4) ses_d953f1872ffeb9G7jyMQWiSLIv; B2D (heads#2280 + TrenchBoot/grub#49, Gemini)
+    ses_d953f186fffeU0Eh8uZ1YtIXBq; B2F (quBSD FreeBSD defensive QA, Opus) ses_d95357557ffeiqzogIq2XypMH0; L1b unblocked on
+    perf3bm ses_d96e812efffeXM6df9tNhVibu2.
+  - Extensive uncovered-territory audit wave (EXP-RULES.md, 8 lanes):
+    EXP-U1 (dom0 update/createrepo_c/rpm/qvm-template, Fable) ses_d953e2436ffeKwQErM2v7b13KK;
+    EXP-U2 (dom0 storage/udev/lvm2/Device API v2, Gemini) ses_d953e2431ffez50oHtWRFjtI8C;
+    EXP-U3 (fwupd/libxmlb/libjcat/OVMF/SeaBIOS/dracut, Gemini after Fable refusal) ses_d95357559ffeSfH9MjvPu9j5ue;
+    EXP-U4 (dom0 libvirt + unaudited Xen 4.19 subsystems, Gemini) ses_d953e2424ffehhXOZJrosnuwW4;
+    EXP-U5 (dom0 desktop/lockscreen/icons/PipeWire audio, Fable) ses_d953ce9a2ffejJSlRpYmVm76DO;
+    EXP-U6 (sys-net/sys-firewall/sys-usb + Linux 6.18 + tinyproxy, Gemini) ses_d953ce99effecyFxnXG6SCPT9U;
+    EXP-U7 (shipped RPC/policy matrix + R4.3 preloaded disp/sys-gui/Salt, Fable) ses_d953ce99bffeQcW82sI32JaGgr;
+    EXP-U8 (crypto/backup/split-browser/split-dm-crypt/Mirage deps/sdwdate, Gemini) ses_d953ce995ffe2AQMNhzVlV2s9d.
+  - Matrix + forum fast waiters both restarted after server restart (sh_26abe6ecf001SyCqaEfok34U6e, sh_26abe71f5001U7GfG4ISkAjy3y).

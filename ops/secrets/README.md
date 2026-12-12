@@ -45,7 +45,9 @@ Contents of the current bundle:
 - `home/user/.ssh/known_hosts.amd2-sol`
 - `home/user/.ssh/known_hosts.aws2`
 - `home/user/.ssh/known_hosts.aws3`
+- `home/user/.ssh/known_hosts.aws3-lab-dom0`
 - `home/user/.ssh/known_hosts.aws4`
+- `home/user/.ssh/known_hosts.aws4-lab-dom0`
 - `home/user/.ssh/known_hosts.e2e1`
 - `home/user/.ssh/known_hosts.e2e1-dom0`
 - `home/user/.ssh/known_hosts.e2e1-lab3-dom0`

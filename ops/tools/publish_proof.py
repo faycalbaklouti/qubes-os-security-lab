@@ -16,6 +16,11 @@ import sys
 TRK = "/srv/qubes-lab/tracker"
 SUBS = [
     (re.compile(r"\bperf2bm\b"), "bare-metal host"),
+    (re.compile(r"\bperf3bm\b"), "bare-metal host 2"),
+    (re.compile(r"\b(?:e2e1-lab[23]-dom0|aws[34]-lab-dom0)\b"), "nested-lab dom0"),
+    (re.compile(r"\b(?:e2e1|aws[234]|qubes-lab-aws\d+)\b"), "lab host"),
+    (re.compile(r"\bns\d+\.ip-[\d-]+\.eu\b"), "<bm-host>"),
+    (re.compile(r"\bns3206115\b|\bns3038728\b|\bns3102730\b"), "<bm-host>"),
     (re.compile(r"\be2e1-dom0\b"), "second nested-lab dom0"),
     (re.compile(r"\bdom0-raw\b"), "nested-lab dom0"),
     (re.compile(r"\bdisp4869\b"), "local qube"),
@@ -24,6 +29,11 @@ SUBS = [
     (re.compile(r"\bip-172-(?:1[6-9]|2\d|3[01])-\d+-\d+\b"), "<lab-host>"),
     (re.compile(r"\bi-0[0-9a-f]{8,17}\b"), "<instance>"),
 ]
+_EXTRA = "/srv/qubes-lab/runs/completion-20261212/.extra-scrub-ips"
+if os.path.isfile(_EXTRA):
+    _ips = [l.strip() for l in open(_EXTRA) if l.strip()]
+    if _ips:
+        SUBS.append((re.compile(r"\b(?:" + "|".join(re.escape(i) for i in _ips) + r")\b"), "<lab-host-ip>"))
 SKIP_EXT = (".qcow2", ".img", ".iso", ".raw", ".vmdk", ".vhd", ".xz", ".zst", ".rpm", ".deb",
             ".o", ".ko", ".a", ".so")
 MAX_FILE = 8 * 1024 * 1024

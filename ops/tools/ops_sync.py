@@ -37,6 +37,8 @@ FILES = {  # local path -> repo path
     f'{ORCH}/PROOF-RULES.md': 'ops/completion-2026-12-12/PROOF-RULES.md',
     f'{ORCH}/GX-SHARED.md': 'ops/completion-2026-12-12/GX-SHARED.md',
     f'{ORCH}/CLARITY-RULES.md': 'ops/completion-2026-12-12/CLARITY-RULES.md',
+    f'{ORCH}/EXP-RULES.md': 'ops/completion-2026-12-12/EXP-RULES.md',
+    f'{ORCH}/JQ/README.md': 'ops/completion-2026-12-12/JUDGE-QUEUE-README.md',
     f'{ORCH}/ACTIONS.md': 'ops/completion-2026-12-12/ACTIONS.md',
     f'{ORCH}/TRACKER-CORRECTIONS-PENDING.md': 'ops/completion-2026-12-12/TRACKER-CORRECTIONS-PENDING.md',
     f'{ORCH}/ORCH-NOTES.md': 'ops/completion-2026-12-12/ORCH-NOTES.md',
