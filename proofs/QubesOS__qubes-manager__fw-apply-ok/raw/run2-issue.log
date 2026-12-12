@@ -1,0 +1,209 @@
+11:06:43 == versions
+$ rpm -q qubes-manager python3-qubesadmin qubes-core-dom0 qubes-core-admin-client
+qubes-manager-4.3.25-1.fc41.noarch
+python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+$ rpm -V qubes-manager
+11:06:43 rpm -V rc=0 (empty output = files match the package)
+11:06:43 == setup: throwaway netvm test-netvm and qube work-test
+$ qvm-start test-netvm
+$ qvm-start work-test
+$ qvm-prefs work-test netvm
+test-netvm
+$ qvm-prefs work-test ip
+10.137.0.11
+11:07:24 == step 1: firewall limited
+$ qvm-firewall work-test list
+NO  ACTION  HOST           PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  192.0.2.10/32  -         -        -               -          -       -
+1   accept  -              -         -        dns             -          -       -
+2   accept  -              icmp      -        -               -          -       -
+3   drop    -              -         -        -               -          -       -
+11:07:24 in test-netvm (as root): nft list table ip qubes-firewall   # before
+table ip qubes-firewall {
+	set dns-addr {
+		type ipv4_addr
+	}
+
+	chain qubes-forward {
+		ip saddr 10.137.0.11 jump qbs-10-137-0-11
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname != "vif*" ip saddr 10.137.0.11 drop
+	}
+
+	chain postrouting {
+		type filter hook postrouting priority raw; policy accept;
+		oifname != "vif*" ip daddr 10.137.0.11 drop
+	}
+
+	chain qbs-10-137-0-11 {
+		ip daddr 192.0.2.10 accept
+		ip daddr @dns-addr tcp dport 53 accept
+		ip daddr @dns-addr udp dport 53 accept
+		ip protocol icmp accept
+		reject with icmp admin-prohibited
+		reject with icmp admin-prohibited
+	}
+}
+11:07:25 == step 2: open Qube Settings, tick 'Allow full access for', 1 min, Apply
+$ date -u +%T
+11:07:47
+$ qvm-firewall work-test list
+NO  ACTION  HOST           PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  192.0.2.10/32  -         -        -               -          -       -
+1   accept  -              -         -        -               -          +55s    -
+2   accept  -              -         -        dns             -          -       -
+3   accept  -              icmp      -        -               -          -       -
+4   drop    -              -         -        -               -          -       -
+11:07:48 in test-netvm (as root): nft list table ip qubes-firewall   # after Apply
+table ip qubes-firewall {
+	set dns-addr {
+		type ipv4_addr
+	}
+
+	chain qubes-forward {
+		ip saddr 10.137.0.11 jump qbs-10-137-0-11
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname != "vif*" ip saddr 10.137.0.11 drop
+	}
+
+	chain postrouting {
+		type filter hook postrouting priority raw; policy accept;
+		oifname != "vif*" ip daddr 10.137.0.11 drop
+	}
+
+	chain qbs-10-137-0-11 {
+		ip daddr 192.0.2.10 accept
+		accept
+		ip daddr @dns-addr tcp dport 53 accept
+		ip daddr @dns-addr udp dport 53 accept
+		ip protocol icmp accept
+		reject with icmp admin-prohibited
+		reject with icmp admin-prohibited
+	}
+}
+11:07:49 == step 3: wait 75 s with the window open
+$ date -u +%T
+11:09:01
+$ qvm-firewall work-test list
+NO  ACTION  HOST           PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  192.0.2.10/32  -         -        -               -          -       -
+1   accept  -              -         -        dns             -          -       -
+2   accept  -              icmp      -        -               -          -       -
+3   drop    -              -         -        -               -          -       -
+11:09:01 in test-netvm (as root): nft list table ip qubes-firewall   # 75 s after Apply
+table ip qubes-firewall {
+	set dns-addr {
+		type ipv4_addr
+	}
+
+	chain qubes-forward {
+		ip saddr 10.137.0.11 jump qbs-10-137-0-11
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname != "vif*" ip saddr 10.137.0.11 drop
+	}
+
+	chain postrouting {
+		type filter hook postrouting priority raw; policy accept;
+		oifname != "vif*" ip daddr 10.137.0.11 drop
+	}
+
+	chain qbs-10-137-0-11 {
+		ip daddr 192.0.2.10 accept
+		ip daddr @dns-addr tcp dport 53 accept
+		ip daddr @dns-addr udp dport 53 accept
+		ip protocol icmp accept
+		reject with icmp admin-prohibited
+		reject with icmp admin-prohibited
+	}
+}
+11:09:02 == step 4: click OK
+$ date -u +%T
+11:09:08
+$ qvm-firewall work-test list
+NO  ACTION  HOST           PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  192.0.2.10/32  -         -        -               -          -       -
+1   accept  -              -         -        -               -          +53s    -
+2   accept  -              -         -        dns             -          -       -
+3   accept  -              icmp      -        -               -          -       -
+4   drop    -              -         -        -               -          -       -
+$ qvm-firewall --raw work-test list
+action=accept dst4=192.0.2.10/32
+action=accept expire=1797073802
+action=accept specialtarget=dns
+action=accept proto=icmp
+action=drop
+11:09:08 in test-netvm (as root): nft list table ip qubes-firewall   # after OK
+table ip qubes-firewall {
+	set dns-addr {
+		type ipv4_addr
+	}
+
+	chain qubes-forward {
+		ip saddr 10.137.0.11 jump qbs-10-137-0-11
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname != "vif*" ip saddr 10.137.0.11 drop
+	}
+
+	chain postrouting {
+		type filter hook postrouting priority raw; policy accept;
+		oifname != "vif*" ip daddr 10.137.0.11 drop
+	}
+
+	chain qbs-10-137-0-11 {
+		ip daddr 192.0.2.10 accept
+		accept
+		ip daddr @dns-addr tcp dport 53 accept
+		ip daddr @dns-addr udp dport 53 accept
+		ip protocol icmp accept
+		reject with icmp admin-prohibited
+		reject with icmp admin-prohibited
+	}
+}
+11:09:09 == reopen Qube Settings
+11:09:22 == done
+work-test removed
+test-netvm removed
+qubes-manager-4.3.25-1.fc41.noarch
+rpm -V rc=0

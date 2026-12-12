@@ -38,6 +38,8 @@ open)
     [ -z "${w:-}" ] && { log "window did not appear"; exit 1; }
     sleep 2
     x xdotool windowmove $w 80 60
+    # keep our own window on top so other tests windows cannot cover it
+    x wmctrl -i -r $w -b add,above
     x xdotool windowactivate --sync $w
     sleep 1
     log "window $w open: $(x xdotool getwindowname $w); geometry $(x xdotool getwindowgeometry $w | tr '\n' ' ')"
@@ -68,6 +70,21 @@ shot)   # shot NAME: full root capture, then crop around the settings window
         cp $f $S/$1.png
     fi
     log "screenshot $S/$1.png ($(gm identify -format '%wx%h' $S/$1.png)) sha256 $(sha256sum < $S/$1.png | cut -c1-16)"
+    ;;
+fullshot)   # fullshot NAME: the whole root window of :0, no crop
+    mkdir -p $D/screen
+    x /usr/bin/gm import -window root png:- > $D/screen/$1.png
+    log "full-screen screenshot screen/$1.png ($(gm identify -format %wx%h $D/screen/$1.png)) sha256 $(sha256sum < $D/screen/$1.png | cut -c1-16)"
+    ;;
+rec-start)  # root-window frames, about 2 per second, as the desktop user
+    rm -rf /tmp/k3frames; mkdir -p /tmp/k3frames; touch /tmp/k3frames/.rec; cp $D/rec.sh /tmp/k3frames/; chown -R user: /tmp/k3frames
+    systemd-run -q --collect --unit=k3-rec --uid=1000 --gid=1000 --working-directory=/tmp \
+        -E DISPLAY=:0 -E XAUTHORITY=$D/xauth /bin/bash /tmp/k3frames/rec.sh
+    log "recording started (root-window frames to /tmp/k3frames)"
+    ;;
+rec-stop)
+    rm -f /tmp/k3frames/.rec; sleep 2
+    log "recording stopped: $(ls /tmp/k3frames/*.png | wc -l) frames"
     ;;
 *) echo "unknown $cmd"; exit 2 ;;
 esac

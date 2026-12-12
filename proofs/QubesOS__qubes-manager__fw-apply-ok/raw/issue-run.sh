@@ -4,7 +4,7 @@ set -u
 export V=work-test FW_HOST=192.0.2.10
 N=test-netvm
 D=/root/e2e/K3; K=$D/k3.sh
-L=$D/issue.log
+L=$D/issue2.log
 say() { echo "$(date -u +%T) $*" | tee -a $L; }
 run() { echo "\$ $*" | tee -a $L; "$@" 2>&1 | tee -a $L; }
 netfw() {
@@ -24,6 +24,9 @@ run qvm-start $V
 run qvm-prefs $V netvm
 run qvm-prefs $V ip
 sleep 5
+$K rec-start
+sleep 2
+$K fullshot s0-desktop-before
 say "== step 1: firewall limited"
 run qvm-firewall $V list
 netfw "before"
@@ -33,22 +36,24 @@ $K click 29 558 "tick 'Allow full access for'"
 $K click 189 559 "click into the minutes box"
 $K key ctrl+a
 $K key 1
-$K shot issue-1-ticked-1-minute
+$K fullshot s1-ticked-1-minute-before-apply
 $K click 780 641 "Apply"
 sleep 3
 run date -u +%T
 run qvm-firewall $V list
 netfw "after Apply"
-$K shot issue-2-after-apply
+$K fullshot s2-after-apply
 say "== step 3: wait 75 s with the window open"
 sleep 72
 run date -u +%T
 run qvm-firewall $V list
 netfw "75 s after Apply"
-$K shot issue-3-before-ok
+$K fullshot s3-window-open-75s-after-apply
 say "== step 4: click OK"
 $K click 613 641 "OK"
-sleep 4
+sleep 2
+$K fullshot s4-right-after-ok
+sleep 2
 $K state
 run date -u +%T
 run qvm-firewall $V list
@@ -56,6 +61,9 @@ run qvm-firewall --raw $V list
 netfw "after OK"
 say "== reopen Qube Settings"
 $K open
-$K shot issue-4-reopened
+sleep 1
+$K fullshot s5-reopened
 $K click 699 641 "Cancel"
+sleep 2
+$K rec-stop
 say "== done"
