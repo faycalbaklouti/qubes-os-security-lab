@@ -1,0 +1,108 @@
+== Fedora release 44 (Forty Four); Python 3.14.10; pytest 8.4.2
+== main af105736920a03d5ad1baa4c0406c67578404d20 (+ PR's qrexec/tests/policy/admin.py)
+== PR   b63afa9a2d76de296d94ea4f9cca67c1c0a33b1f
+
+### A. main, /run/qubes/policy.d ABSENT (old setup)
+ls: cannot access '/run/qubes/policy.d': No such file or directory
+            raise TypeError(
+E       FileNotFoundError: [Errno 2] No such file or directory: '/run/qubes/policy.d'
+/usr/lib64/python3.14/pathlib/__init__.py:836: FileNotFoundError
+            raise TypeError(
+        except OSError as err:
+                "failed to load {} file: {!s}".format(err.filename, err)
+E           qrexec.exc.AccessDenied: failed to load /run/qubes/policy.d file: [Errno 2] No such file or directory: '/run/qubes/policy.d'
+1 failed in 0.71s
+
+### B. main, /run/qubes/policy.d PRESENT
+drwxr-xr-x 2 root root 4096 Dec 12 12:49 /run/qubes/policy.d
+                    "uuid:00000000-0000-0000-0000-000000000000"
+                ),
+                "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate",
+            },
+            {
+                "QREXEC_REMOTE_DOMAIN": "sys-usb",
+                "QREXEC_REQUESTED_TARGET": "uuid:not-a-uuid",
+                "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate",
+            },
+            {
+                "QREXEC_REMOTE_DOMAIN": "sys-usb",
+                "QREXEC_REQUESTED_TARGET": "@anyvm",
+                "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate",
+            },
+            {
+                "QREXEC_REMOTE_DOMAIN": "sys-usb",
+                "QREXEC_REQUESTED_TARGET": "dom0",
+                "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate",
+            },
+            {
+                "QREXEC_REMOTE_DOMAIN": "sys-usb",
+                "QREXEC_REQUESTED_TARGET": "stub-dm",
+                "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate",
+            },
+            {
+                "QREXEC_REMOTE_DOMAIN": "dom0",
+                "QREXEC_REQUESTED_TARGET": "work",
+                "QREXEC_SERVICE_ARGUMENT": "u2f.Authenticate",
+            },
+        ]:
+>           with pytest.raises(SystemExit) as exc:
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           Failed: DID NOT RAISE <class 'SystemExit'>
+
+qrexec/tests/policy/admin.py:387: Failed
+------------------------------ Captured log call -------------------------------
+WARNING  root:policy.RegisterArgument:143 u2f.Authenticate+injected: work → sys-usb KEYHANDLE1 argument allowed
+=========================== short test summary info ============================
+FAILED qrexec/tests/policy/admin.py::test_register_argument_validation_and_mode
+1 failed in 0.27s
+
+### C. PR head, /run/qubes/policy.d PRESENT
+...........                                                              [100%]
+11 passed in 0.27s
+
+### D. real script, main: direct calls
+--- valid call, umask 0077: backend='sys-usb' target='work' service='u2f.Authenticate' umask=0077
+exit=0
+file mode=0o600 content='u2f.Authenticate +KH1 work sys-usb allow\n'
+policy parses: OK
+--- service with '+': backend='sys-usb' target='work' service='u2f.Authenticate+injected' umask=0022
+exit=0
+file mode=0o644 content='u2f.Authenticate+injected +KH2 work sys-usb allow\n'
+policy parse: PolicySyntaxError: /etc/qubes/policy.d/60-registered-arguments.policy:1: service 'u2f.Authenticate+injected' contains invalid characters: ('+',)
+--- service '*': backend='sys-usb' target='work' service='*' umask=0022
+exit=0
+file mode=0o644 content='* +KH3 work sys-usb allow\n'
+policy parse: PolicySyntaxError: /etc/qubes/policy.d/60-registered-arguments.policy:1: only * argument allowed for * service
+--- target @anyvm: backend='sys-usb' target='@anyvm' service='u2f.Authenticate' umask=0022
+exit=0
+file mode=0o644 content='u2f.Authenticate +KH4 @anyvm sys-usb allow\n'
+policy parses: OK
+--- target dom0: backend='sys-usb' target='dom0' service='u2f.Authenticate' umask=0022
+exit=0
+file mode=0o644 content='u2f.Authenticate +KH5 dom0 sys-usb allow\n'
+policy parses: OK
+--- empty service: backend='sys-usb' target='work' service='' umask=0022
+exit=0
+file mode=0o644 content=' +KH6 work sys-usb allow\n'
+policy parse: PolicySyntaxError: /etc/qubes/policy.d/60-registered-arguments.policy:1: wrong number of fields
+
+### E. real script, PR head: direct calls
+--- valid call, umask 0077: backend='sys-usb' target='work' service='u2f.Authenticate' umask=0077
+exit=0
+file mode=0o664 content='u2f.Authenticate +KH1 work sys-usb allow\n'
+policy parses: OK
+--- service with '+': backend='sys-usb' target='work' service='u2f.Authenticate+injected' umask=0022
+exit=1
+file not created
+--- service '*': backend='sys-usb' target='work' service='*' umask=0022
+exit=1
+file not created
+--- target @anyvm: backend='sys-usb' target='@anyvm' service='u2f.Authenticate' umask=0022
+exit=1
+file not created
+--- target dom0: backend='sys-usb' target='dom0' service='u2f.Authenticate' umask=0022
+exit=1
+file not created
+--- empty service: backend='sys-usb' target='work' service='' umask=0022
+exit=1
+file not created
