@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-12 21:16 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-12 21:23 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -115,7 +115,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ22-L4` | 2026-12-12 20:18 | yes |  | JQ22-L4: clarity edits for the L4 NetVM/firewall PRs (12 Dec) |
 | `JQ23-I3` | 2026-12-12 20:50 | yes |  | JQ23-I3: qubes-anaconda-addon USB keyboard checkbox |
 | `JQ24-wg2` | 2026-12-12 20:48 | no |  |  |
-| `JQ25-MAIL` | 2026-12-12 21:15 | no |  |  |
+| `JQ25-MAIL` | 2026-12-12 21:18 | no |  |  |
 | `JQ3-L2a` | 2026-12-12 15:24 | no |  |  |
 | `JQ4-L2b` | 2026-12-12 15:22 | yes |  | JQ4-L2b: clarity judge for 8 L2 bare-metal PRs (12 Dec) |
 | `JQ5-B2B` | 2026-12-12 15:30 | no |  |  |
@@ -123,7 +123,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-12 15:42 | no |  |  |
 | `JQ8-1006` | 2026-12-12 15:47 | no |  |  |
 | `JQ9-T6live` | 2026-12-12 16:16 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-12 21:15 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-12 21:18 | no |  |  |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-12 13:38 | no |  |  |
