@@ -1,0 +1,44 @@
+From 461124f3bd31d7118b2967b71ac690353f43c20c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 15:58:13 +0000
+Subject: [PATCH] file-sender: don't follow symlinks and junctions inside a
+ copied directory
+
+ProcessDirectory() treats a directory symlink or junction like a normal
+directory and descends into it, so copying a directory to another qube
+also sends whatever the link points to, as regular files and from
+outside the directory the user selected. A link to a parent directory
+makes the copy fail once the path gets too long. file-receiver creates
+such links when a sender asks for them, so a received directory can
+contain one.
+
+Links can't be sent as links yet (see the TODO in ProcessSingleFile), so
+skip symlinks and junctions found while walking a directory. Other
+reparse points (for example cloud file placeholders) are still read as
+before, and a link given directly as an argument is still followed.
+---
+ src/qubes-rpc-services/file-sender/file-sender.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/src/qubes-rpc-services/file-sender/file-sender.c b/src/qubes-rpc-services/file-sender/file-sender.c
+index 152c310..931fca4 100644
+--- a/src/qubes-rpc-services/file-sender/file-sender.c
++++ b/src/qubes-rpc-services/file-sender/file-sender.c
+@@ -308,6 +308,14 @@ static INT64 ProcessDirectory(IN const WCHAR *directoryPath, IN BOOL calculateSi
+         if (!wcscmp(findData.cFileName, L".") || !wcscmp(findData.cFileName, L".."))
+             continue;
+ 
++        // symlinks and junctions are not sent as links (see the TODO in ProcessSingleFile),
++        // and following them would send files from outside the selected directory
++        if ((findData.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && IsReparseTagNameSurrogate(findData.dwReserved0))
++        {
++            LogWarning("skipping link '%s' in '%s'", findData.cFileName, directoryPath);
++            continue;
++        }
++
+         cchCurrentPath = wcslen(directoryPath) + wcslen(findData.cFileName) + 2;
+         currentPath = malloc(sizeof(WCHAR)*cchCurrentPath);
+ 
+-- 
+2.43.0
+
