@@ -54,6 +54,7 @@ Contents of the current bundle:
 - `home/user/.ssh/known_hosts.perf2bm-rescue`
 - `home/user/.ssh/known_hosts.perf2bm-sol`
 - `home/user/.ssh/known_hosts.perf2bm-vm`
+- `home/user/.ssh/known_hosts.perf3bm`
 - `home/user/.ssh/perf2-bm-ed25519`
 - `home/user/.ssh/perf2-bm-ed25519.pub`
 - `home/user/.ssh/perf3bm-push`

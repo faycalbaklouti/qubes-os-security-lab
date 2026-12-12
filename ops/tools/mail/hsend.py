@@ -24,9 +24,10 @@ def load(path):
     return email.message_from_bytes(raw, policy=email.policy.default)
 
 
-def build(paths, to, cc, subject_replace, from_name):
+def build(paths, to, cc, subject_replace, from_name, in_reply_to=None, references=None):
     msgs = []
     first_id = None
+    refs = list(references or ([in_reply_to] if in_reply_to else []))
     for path in paths:
         src = load(path)
         subject = str(src["Subject"])
@@ -43,9 +44,12 @@ def build(paths, to, cc, subject_replace, from_name):
         m["Message-ID"] = mid
         if first_id:
             m["In-Reply-To"] = first_id
-            m["References"] = first_id
+            m["References"] = " ".join(refs + [first_id])
         else:
             first_id = mid
+            if in_reply_to:
+                m["In-Reply-To"] = in_reply_to
+                m["References"] = " ".join(refs)
         m.set_content(src.get_content(), subtype="plain", charset="utf-8", cte="8bit")
         msgs.append(m)
     return msgs
@@ -57,11 +61,16 @@ def main():
     ap.add_argument("--cc", action="append", default=[])
     ap.add_argument("--subject-replace", nargs=2, metavar=("OLD", "NEW"))
     ap.add_argument("--from-name", default="faycalbaklouti")
+    ap.add_argument("--in-reply-to", help="Message-ID the first file replies to (threads the whole set under it)")
+    ap.add_argument("--references", nargs="+", help="References of the first file (default: --in-reply-to)")
     ap.add_argument("--out-dir")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("files", nargs="+")
     args = ap.parse_args()
-    msgs = build(args.files, args.to, args.cc, args.subject_replace, args.from_name)
+    if args.references and not args.in_reply_to:
+        ap.error("--references needs --in-reply-to")
+    msgs = build(args.files, args.to, args.cc, args.subject_replace, args.from_name,
+                 args.in_reply_to, args.references)
     if args.out_dir:
         os.makedirs(args.out_dir, exist_ok=True)
         for i, m in enumerate(msgs):

@@ -7,10 +7,13 @@ This pass looks for real remaining gaps and closes them. Do not redo work that i
 
 ## Machines and hygiene (hard rules)
 - Local machine = small Qubes dispVM: about 1.7 GiB free RAM, `/tmp` is a 1 GiB tmpfs. Never clone, build,
-  or write big files locally. Small local scratch only under `/tmp/opencode/completion-20261212/<lane>/`.
+  or write big files locally. Small local scratch only under `/tmp/opencode/completion-20261212/<lane>/`
+  (under 20 MB per lane). If a signed commit must be made locally, use a shallow clone
+  (`git clone --depth 1 --single-branch`) and delete it as soon as the push is done.
 - Heavy work goes to AWS: `ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws '<cmd>'`
   (host `<host-ip>`, m8i.4xlarge, 16 vCPU, 61 GiB RAM, shared with other sessions, load is high).
-- AWS disk is 97% full (about 20 GB free). Run `df -h /srv` before any clone/build. Stay under 3 GB per lane.
+- AWS disk: 251 GB free at 12:10 UTC 12 Dec (75% used). Run `df -h /srv` before any big clone/build; clean up
+  intermediates when done. CPU is the bottleneck (load ~50 on 16 vCPUs): run builds with `nice -n 19`.
   Delete only files you created. Never `rm -rf` anything outside your own lane directory.
 - Lane directories: `/srv/qubes-lab/runs/completion-20261212/<lane>/` on AWS.
 - Read-only inputs on AWS: `/srv/qubes-lab/repos/` (204 audited repos), `/srv/qubes-lab/community-repos/` (34),
@@ -119,6 +122,12 @@ exact file paths of outputs, anything blocked). No padding.
 ## Media formats (user, 12 Dec: inline, open formats, real video)
 - **Media that plays inline in the browser, in open formats (user rules, 2026-12-12; GitHub behaviour checked 12 Dec):** whatever helps review must open where the reviewer already is, with no download, in every current browser, preferring open, royalty-free formats. Show a sequence as a real video, never as an animated image (GIF, animated WebP or APNG): a player lets the reviewer pause, seek and go full screen, which is better for review. Encode WebM with the VP9 codec, which plays in Chrome, Edge, Firefox, Safari 16+ and iOS 17.4+ (`ffmpeg -framerate <fps> -i frames/%05d.png -c:v libvpx-vp9 -crf 32 -b:v 0 -row-mt 1 -pix_fmt yuv420p -an -cues_to_front 1 <descriptive-name>.webm`, even dimensions, text legible, at most 10 MB). Not AV1 (Apple devices play it only with a hardware decoder); H.264 MP4 only as a fallback if a reviewer reports that the WebM doesn't play. Upload it as a GitHub attachment with `gh_attach.py` (`/tmp/opencode/completion-20261212/gh_attach.py`, tracker copy `ops/tools/gh_attach.py`): it uploads to our tracker, and the URL plays in upstream issues, PRs and comments and in Markdown files such as READMEs. GitHub shows the player only when the bare `https://github.com/user-attachments/assets/<uuid>` URL stands alone in its own paragraph: image syntax around a video gives a broken image, a URL inside a sentence is only a link, `<video>` tags are stripped, and a video linked from a repository (raw or LFS) never plays inline and downloads as a file. The player shows the file name as its title, so name the file descriptively, and keep the original in the tracker proof folder. An upload that no public page uses yet answers 404 to logged-out readers, so mails link the issue, PR or proof page that shows the video. Stills: PNG (lossless WebP when a PNG is large), embedded with `![alt](url)`; no JPEG for UI. Terminal sessions are verbatim text in code blocks, not video; an asciinema `.cast` is supporting material at most. Details: `ops/completion-2026-12-12/MEDIA-STUDY.md`.
 
+## Maintainers and blocks (user, 12 Dec)
+- **Maintainers decide what they want; everything is done with AI (user rules, 2026-12-12):** do what a maintainer asks (code changes, tests, format, channel, scope, splitting, closing or withdrawing), promptly and without arguing. There is no human to hand tasks to, so all work, replies included, stays AI-done and disclosed, even when a maintainer asks for a human. When they ask for something a person would normally do by hand (manual testing, clicking through a GUI or an installer, a screencast, trying it on their kind of setup, answering review questions), do it the way a person would, as closely as automation allows: real keyboard and mouse input on a real screen, interactive sessions, the real hardware paths we have. Never pretend to be a human, and never get around human-verification steps (captchas, phone or ID checks) or real-name requirements; those, physical hardware we don't have, and calls are the only limit. When a request hits that limit, say so once in plain words, offer what can be done instead, and accept their decision (closing or declining is fine; the material stays in our tracker).
+- **If a project blocks us, that's okay (user rule, 2026-12-12):** if the QubesOS organisation (or any project) blocks this account or refuses our posts, don't argue and don't work around the block (no other accounts, no other channel for the same submissions). Keep working in our own tracker repo: publish the finding, proof, patch and the text that would have been posted, record which items could not be submitted and why, and carry on with everything else.
+- A post or push refused with HTTP 403/404 "blocked" or a GraphQL `viewerCannotUpdateReasons` entry: stop that submission,
+  report it to the orchestrator, and publish the material in the tracker instead.
+
 ## Git LFS (user, 12 Dec)
 - **Git LFS for binary files in every repository we own (user rule, 2026-12-12):** in the audit tracker and any other repository we create (mirrors, backup or tooling repos), binary files (screenshots, videos, packet captures, encrypted bundles, archives, compiled binaries, PDFs) are stored with Git LFS: run `git lfs install --local` and keep the patterns in `.gitattributes` (`git lfs track '*.png'` and so on) before adding them; text logs, traces and `.cast` recordings stay in normal git. Never rewrite published history to move old files into LFS (it would break the commit permalinks used in upstream posts). Do not add LFS or binaries to upstream projects' PRs; host evidence in the tracker and link it. Radicle has no LFS, so the Radicle backup repository also carries a snapshot of the tracker's LFS objects.
 - The tracker checkout on AWS has `git lfs install --local` and the patterns in `.gitattributes` (commit 6e10f53); `publish_and_push.py` and `gate_push.py` push LFS objects automatically.
@@ -133,6 +142,24 @@ exact file paths of outputs, anything blocked). No padding.
 - No lock: creating, starting, stopping or removing your own `e2e-<lane>-*` qubes; adding your own uniquely named `/var/lib/qubes/vm-kernels/<name>` dir; your own policy file `/etc/qubes/policy.d/29-e2e-<lane>.policy` that names only your qubes.
 - Hold a lock only around the steps that need it, never while sleeping, building or waiting for something else.
 - Nested labs are valid end-to-end environments for anything that doesn't need real hardware, a real screen or timing: prefer them for dom0 package tests so perf2bm stays free (labs on e2e1: see `INFRA-e2e1/SUMMARY.md`).
+- Policy file names must be lowercase (`29-e2e-<lane>.policy` with a lowercase lane name). qrexec rejects a file
+  name with uppercase letters, and while such a file exists every policy check on the host fails, which breaks
+  every other lane's qrexec calls (seen 12 Dec 12:05 and 12:09 UTC).
+- dom0 package swaps (installing a PR build of qubesd, gui-daemon and so on) change the host for every lane:
+  hold `LOCK`, append a start and an end line to `/root/e2e/SWAP.log` (`date -u`, lane, package, version), keep
+  the swap as short as the test, and restore the stock package (`rpm -V` clean) before releasing the lock. If
+  your run misbehaves, read `SWAP.log` first. Never restart qubesd while another lane's qube is being
+  created, cloned or started; prefer a nested lab for swaps that need neither a real screen nor timing.
+- perf3bm (London, being deployed by INFRA2) becomes the host for dom0 package swaps once it is up;
+  perf2bm then stays on stock dom0 packages except for short swaps under `LOCK`.
+
+## Alias incident (INFRA, 12 Dec 12:40 UTC)
+- Until about 12:35 UTC the `e2e1-dom0` alias used `HostName dom0` and shared the MAIN lab's dom0 connection, so
+  commands meant for e2e1 lab2 between about 11:42 and 12:35 UTC may have run in the main lab's dom0. Fixed now:
+  each alias has its own HostName and `ControlPath none`. Before trusting any result from that window, check
+  where it ran (`cat /proc/sys/kernel/random/boot_id`, `hostname`, your own qube names) and re-run it on the right lab.
+- Labs on e2e1: lab2 (`e2e1-dom0` / `e2e1-lab2-dom0`, sys-net PVH, HTTPS from sys-firewall OK) and lab3
+  (`e2e1-lab3-dom0`; its sys-net needs `qvm-prefs sys-net virt_mode pvh` and `ethtool -K eth0 sg off` in sys-net).
 
 ## dom0 access (LABMUX, 12 Dec 12:05 UTC)
 - Lab dom0s now take any number of concurrent SSH sessions. One persistent SSH master per lab owns the

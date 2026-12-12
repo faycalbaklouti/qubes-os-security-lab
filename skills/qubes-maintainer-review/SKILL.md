@@ -81,6 +81,9 @@ Use this playbook before posting **any** pull request review, inline code commen
      - `MSG_CLIPBOARD_DATA`: VM-to-VM copies never deliver `256,001` (`qubes-guid` rejects the sentinel); `> 256,000` bytes on paste comes from `dom0`'s unbounded `get_qubes_clipboard()` (`LogDialog` up to `1 MiB`, `qui-updates`).
      - `@releaseDomain/<domid>`: valid in Xen >= 4.22 C `xenstored`, **not** hallucinated — the real bug is Xen 4.22 OCaml `oxenstored` lacking `XENSTORE_SERVER_FEATURE_WATCHDEPTH`, accepting `xs_watch("@releaseDomain/<domid>")` with `OK`, and never firing it.
      - `libxenstore` `xs_open(0)`: both `get_socket()` (`SOCK_CLOEXEC`) and `get_dev()` (`O_CLOEXEC`) already set close-on-exec.
+4. **Every live claim points to its own published log, and the body keeps what first looked bad (2026-12-12):**
+   - Before a PR body cites a live run, open the published raw log and check that it is that run and covers each distribution, version and count the sentence names. On 2026-12-12 four perf PR bodies (`core-admin#1007`, `core-admin-client#540`, `core-qrexec#259`, `desktop-linux-common#83`) cited nested-lab runs whose logs had never been published, and `core-agent-linux#709` claimed Debian 13 boots while only its Fedora 44 boots were logged. Publish the log, rerun, or cut the claim.
+   - When a first run looked worse with the change and a controlled rerun cleared it, the body says both (a sentence each), not only the conclusion: the reviewer finds the first run in the linked log anyway (`core-qrexec#259`: 8 of 200 allowed calls hung with the patch and 1 with stock, before alternating rounds from a clean start showed 2 of 400 each).
 
 ---
 
@@ -190,6 +193,8 @@ Always apply the **`clear-human-communication`** skill alongside this playbook, 
    - If complex state-machine explanations draw readability criticism, apologize simply and candidly (*"Sorry for the wall of text, these interactions are tricky to condense, trying to keep comments more readable"*) and tighten the comment in place.
 
 ---
+- **Maintainers decide what they want; everything is done with AI (user rules, 2026-12-12):** do what a maintainer asks (code changes, tests, format, channel, scope, splitting, closing or withdrawing), promptly and without arguing. There is no human to hand tasks to, so all work, replies included, stays AI-done and disclosed, even when a maintainer asks for a human. When they ask for something a person would normally do by hand (manual testing, clicking through a GUI or an installer, a screencast, trying it on their kind of setup, answering review questions), do it the way a person would, as closely as automation allows: real keyboard and mouse input on a real screen, interactive sessions, the real hardware paths we have. Never pretend to be a human, and never get around human-verification steps (captchas, phone or ID checks) or real-name requirements; those, physical hardware we don't have, and calls are the only limit. When a request hits that limit, say so once in plain words, offer what can be done instead, and accept their decision (closing or declining is fine; the material stays in our tracker).
+- **If a project blocks us, that's okay (user rule, 2026-12-12):** if the QubesOS organisation (or any project) blocks this account or refuses our posts, don't argue and don't work around the block (no other accounts, no other channel for the same submissions). Keep working in our own tracker repo: publish the finding, proof, patch and the text that would have been posted, record which items could not be submitted and why, and carry on with everything else.
 
 ## 5. Easing Maintainer Load with Surgical Companion PRs
 

@@ -19,3 +19,51 @@
 - Lane P done: core-admin#1016 head d70e16bf, AEM#49 head bb057f93, both E2E; P2 publishes + judges.
 - Lane M done: Devuan/Alpine E2E contradict the sent mails; M2 sends corrections; T2 applies tracker corrections.
 - Main lab dom0: reset by unknown party 11:51:50, frozen in initrd 11:58; LABMUX authorized to reset + boot known-good kernel.
+- P2 done: proofs ba8b437 (#1016) and 1889221 (AEM#49) published; both bodies judged and edited; podman images removed.
+- TR2 lanes (triage + real runs + planned edits, judge later): TR2a qubes-issues #11348/#11350/#11354/#11356 ses_d95d79927ffeu5FdGLHysGvNtJ;
+  TR2b mirage #240, shared-memory-ring#45, dnshole#12, miragevpn#24 ses_d95d77b13ffe3qKL7bSVmt8uVP;
+  TR2c whonix-firewall#21, onion-grater#15, anon-gw#10, privleap#11 ses_d95d75f90ffeIETu20nd6vpxpn;
+  TR2d qubes-os-helper#1, qusal#147, win-idd#10 ses_d95d742e5ffeNsfvvf6vVf6OQP.
+- QI-fix (#11378, #11387 real runs, planned edits) ses_d95db069affe2Di2aDu5PDmyEu.
+- OVH (user, 12 Dec): use the other working creds. ovh3 (pa238287-ovh) works and has a card; ovh/ovh2 keys rejected; ovh4 order
+  266092912 still "checking" (kept; becomes a second server if validated). ovh3 servers: ns3038728 = perf2bm; ns3102730
+  (<host-ip>, alias amd2) belongs to another session, never touch. INFRA2 told to order RISE-1 via ovh3 and deploy perf3bm.
+- After T2 finishes: launch T3 final integration pass over TRACKER-CORRECTIONS-PENDING.md (verify each item in the tracker,
+  apply what's missing, incl. TrenchBoot/grub#49 tb-dev fix note, XK-rev wrong Fixes hashes in tracker copies).
+- M2 done: Devuan + Alpine corrections and v2 patches sent (Message-IDs in ACTIONS.md); proofs e64f3f0 (Devuan), 6cc675d (Alpine).
+  hsend.py now has --in-reply-to/--references.
+- PX1 done: raw logs for #1007/#540/#259/#83 in perf-review 6b3d17a; CJ-PX1 (judge+apply) ses_d95d22ce4ffeEsanNW4YRsdB3l;
+  PX2 (RPM builds + KSM-free bare-metal reruns for #1007/#540/#83) ses_d95d209adffeD4sAuMLsLhpRvf.
+- OPS-RAD done: docs updated (2de4a0c), tracker mirror at 6cc675d; added --replicas 20 to sync-perf-review.sh (backup in radicle/logs/).
+- T2 done (c42ade6). T3 final integration pass ses_d95d082f4ffeT8DYDvz844Vdm9. GR-e2e2 done (both GRUB patches VERIFIED_E2E);
+  GR-send (publish+judge+send follow-up) ses_d95d01021ffeLQJS9WmDhBoOye.
+- Lane I done: qusal#148 E2E on perf2bm, proof 51103dc; CJ-148 (judge+apply body) ses_d95ce961bffekalpf1zzZ4gMFT.
+  Found: uppercase policy file name breaks all qrexec policy on the host (BRIEF rule added); possible 4.4 regression
+  (core-admin main 0843cf91: qvm-firewall del of last rule -> ProtocolError) -> FW44 ses_d95ce7197ffeQRZu5GfOK10IH6.
+- L7: only arkenoi/win-idd#11 FULL (9241de6); continuing QWT #19/#20/#21, utils#11, gui #15/#16, qvm-create#102,
+  Whonix-Installer#5 (Windows+VirtualBox under KVM nested). Planned bodies -> judge later.
+- BRIEF: dom0 package swaps logged in /root/e2e/SWAP.log under LOCK; perf3bm to host swaps once up.
+- INFRA2: ovh3 order 266095306 (RISE-1, London, 136.78 EUR) awaiting delivery; perf3bm image ready.
+- CJ-PX1 done: #1007, #540, #259, #83 bodies edited once with proof links and honest caveats. When PX2 reports KSM-free
+  numbers: judge pass to update the timing tables and drop the "re-run in progress" sentence in #1007 and #540.
+- K1b-sub done: opened Rudd-O/qubes-shared-folders#29, unman/shaker#36, unman/shaker#37, v4l2loopback/v4l2loopback#685,
+  Rudd-O/qubes-pass#16 ([low priority]). Side bug real and broader (bash /bin/sh steals git stdin in git-qrexec) -> SG lane
+  ses_d95ca0105ffeaQQombDVGOzjwd (E2E + issue/PR drafts for a judge).
+- CJ-148 done (qusal#148 body). CJ-PX1 done. TR2d done -> CJ-TR2d ses_d95cb4680ffe7jwc8obQHcUCnC. TR2b done (2 contradictions:
+  shared-memory-ring#45 "freezes" -> crashes; miragevpn#24 standalone-fragment clause unsupported) -> CJ-TR2b ses_d95ca55edffeGjTmaOyezYRD4U;
+  T3 told to fix the tracker text too.
+- GR-send done: GRUB follow-up sent <179707812793.3310668.7475098066016758014@proton.me> (reply to the 08:27 series; list
+  likely holding both for moderation). Proof 8e2ac97. hydroxide-serve/restore.sh made executable.
+- E done (lab NOT at latest+security-testing): dom0 stuck at LUKS prompt since 12:13 after two resets; kernel 6.18.66-2
+  (QSB-129, XSA-544/546) half-installed (no initramfs); whonix templates not updated (Tor never connects in lab). LABMUX
+  told to unlock, finish kernel-install, reboot into 6.18.66-2. qubes-issues #11315 and #11328 are CLOSED completed (fixed by
+  XSA-544/546, QSB-129; XSA-546 says "also reported in public"). GX kits (blkback "Connected without ring details", netback
+  "control ring req_prod") are different bugs; GX lanes must check they apply on top of the XSA-544/546 patches
+  (E-lab-freshness/xsa/). Tracker: note #11315/#11328 fixed by QSB-129 in a later pass.
+- CJ-241 done: #241 body + reply to palainp (issuecomment-7651694789), CI green. T3 done (8fe384a, b4c723b). T4 done (4543dfe).
+- L8: 10/16 PRs proven and updated; 6 running.
+- INFRA done: e2e1 lab2 usable, lab3 sys-net needs PVH + sg off; ALIAS INCIDENT: e2e1-dom0 hit the main lab dom0 11:42-12:35
+  (fixed). LABMUX told to undo lab2-meant changes on main dom0 + find the 11:51:50 reset cause; L4/L5b told to verify results.
+- D4 done: onion-grater fix E2E on KVM Whonix 18.2.4.3 (gateway + 2 workstations) passes; Qubes-Whonix not tested.
+  D4-post (publish + judge + sign 2e04319 + push + body) ses_d959b3687ffeqTRaIwl2WYpmrL; D4-qw (Qubes-Whonix run) ses_d959b1621ffefARt5mSGQEf643.
+- L7 session ended without finishing (long inline commands cut off); L7b takes over from status.json: ses_d9598d71effe2O4CbTZxGCfBWO.
