@@ -1,0 +1,85 @@
+From 2f75e346b793e57ff371fcfafd2e59fc5d503da2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 17:36:20 +0000
+Subject: [PATCH] client: don't write the output through a symlink
+
+The sanitized file is written in /tmp and then moved next to the input
+file with shutil.move(). /tmp is usually a different filesystem, so
+shutil.move() copies the file, and the copy follows a symlink that
+already exists at <name>.trusted.pdf. When the input comes from an
+extracted archive, that symlink can point anywhere in the qube, and the
+file it points to is overwritten with the sanitized PDF.
+
+Remove such a symlink first, so the output is always a regular file
+next to the input.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubespdfconverter/client.py            |  8 +++++++-
+ qubespdfconverter/tests/test_client.py | 28 ++++++++++++++++++++++++++
+ 2 files changed, 35 insertions(+), 1 deletion(-)
+
+diff --git a/qubespdfconverter/client.py b/qubespdfconverter/client.py
+index 5074371..7fb3f3b 100644
+--- a/qubespdfconverter/client.py
++++ b/qubespdfconverter/client.py
+@@ -727,11 +727,17 @@ class Job:
+         if self.password and not isinstance(self.base, VideoOutput):
+             await self._reencrypt()
+ 
++        dest = Path(self.path.parent, self.output.name)
++        # Replace a symlink left next to the input file (e.g. by an extracted
++        # archive) instead of writing the output through it.
++        if dest.is_symlink():
++            dest.unlink()
++
+         await asyncio.get_running_loop().run_in_executor(
+             None,
+             shutil.move,
+             self.output,
+-            Path(self.path.parent, self.output.name)
++            dest
+         )
+ 
+         if in_place:
+diff --git a/qubespdfconverter/tests/test_client.py b/qubespdfconverter/tests/test_client.py
+index c889fbf..0813d82 100644
+--- a/qubespdfconverter/tests/test_client.py
++++ b/qubespdfconverter/tests/test_client.py
+@@ -528,5 +528,33 @@ class TC_OcrConfig(unittest.TestCase):
+             self.assertIsNone(ocr_config.get_default_ocr_lang(path))
+ 
+ 
++class TC_Start(unittest.IsolatedAsyncioTestCase):
++    async def test_000_output_replaces_symlink(self):
++        import errno
++        with tempfile.TemporaryDirectory() as tmpdir:
++            canary = Path(tmpdir, "canary")
++            canary.write_bytes(b"canary")
++            source = Path(tmpdir, "test.pdf")
++            source.write_bytes(b"untrusted")
++            dest = Path(tmpdir, "test.trusted.pdf")
++            dest.symlink_to(canary)
++            Path(tmpdir, "out").mkdir()
++
++            job = Job(source, 0)
++            job.base = mock.Mock(sanitize=mock.AsyncMock())
++            job.output = Path(tmpdir, "out", dest.name)
++            job.output.write_bytes(b"sanitized")
++            # /tmp and the destination are usually on different filesystems
++            exdev = OSError(errno.EXDEV, os.strerror(errno.EXDEV))
++            with mock.patch("qubespdfconverter.client.wait_proc",
++                            new=mock.AsyncMock()), \
++                    mock.patch("os.rename", side_effect=exdev):
++                await job._start(Path(tmpdir, "archive"), 1, True)
++
++            self.assertEqual(canary.read_bytes(), b"canary")
++            self.assertFalse(dest.is_symlink())
++            self.assertEqual(dest.read_bytes(), b"sanitized")
++
++
+ if __name__ == "__main__":
+     unittest.main()
+-- 
+2.43.0
+
