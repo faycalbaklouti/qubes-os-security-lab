@@ -1,0 +1,186 @@
+== 2026-12-12T12:32:34Z host: Qubes release 4.3.2 (R4.3) kernel 6.18.64-1.qubes.fc41.x86_64 xen 4.19.6 ksm_run=0
+$ rpm -K /var/tmp/e2e-tr2a/qubes-template-archlinux-4.3.0-202608190001.noarch.rpm
+/var/tmp/e2e-tr2a/qubes-template-archlinux-4.3.0-202608190001.noarch.rpm: digests signatures OK
+$ sha256sum (same file)
+f3445c1c2dcca6f020e477fe6ce43c74c024368696be1b21109904f0d04ef6aa  /var/tmp/e2e-tr2a/qubes-template-archlinux-4.3.0-202608190001.noarch.rpm
+$ qvm-template install --keyring=/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-4.3-templates-community <that rpm>  (exit 0, log: install.log)
+$ qvm-template list --installed | grep arch
+archlinux       0:4.3.0-202608190001  @commandline
+$ qvm-prefs archlinux netvm -> '' (no network)
+6.18.64-1.qubes.fc41.x86_64
+pacman 7.1.0.r9.g54d9411-2
+gnupg 2.4.9-3
+archlinux-keyring 20260727-1
+qubes-vm-core 4.3.47-1
+
+======== BEFORE: template as published
+
+# [before] the issue's check (disk beneath the ramfs mount)
+$ mkdir /mnt/r && mount --bind / /mnt/r
+$ find /mnt/r/etc/pacman.d/gnupg/private-keys-v1.d -type f ! -name README -ls
+   130826      4 -rw-------   1 root     root         3789 Aug 19 00:07 /mnt/r/etc/pacman.d/gnupg/private-keys-v1.d/88F86644797BFA44B3B740C4E0B2C31590A66331.key
+$ lsattr -d /mnt/r/etc/pacman.d/gnupg/private-keys-v1.d; stat -c "%a %U" ...
+--------------e------- /mnt/r/etc/pacman.d/gnupg/private-keys-v1.d
+700 root
+
+# [before] runtime view
+$ findmnt /etc/pacman.d/gnupg/private-keys-v1.d
+TARGET                                SOURCE FSTYPE OPTIONS
+/etc/pacman.d/gnupg/private-keys-v1.d tmpfs  ramfs  rw,nosuid,nodev,noexec,relatime,mode=600
+$ pacman-key --finger pacman@localhost
+pub   rsa4096 2026-08-19 [SC]
+      3FF9 24EE A035 1AFC 5418  560C 1EFE B636 D533 71BA
+uid           [ultimate] Pacman Keyring Master Key <pacman@localhost>
+
+
+# [before] install from a local repo with SigLevel = Required
+[options]
+SigLevel    = Required DatabaseOptional
+[tr2a]
+SigLevel = Required
+Server = file:///var/tmp/tr2a/repo
+$ pacman --config /etc/pacman-tr2a.conf -Sy
+:: Synchronizing package databases...
+ qubes-r4.3-current downloading...
+ tr2a downloading...
+error: failed retrieving file 'qubes-r4.3-current.db' from archlinux.qubes-os.org : Recv failure: Connection reset by peer
+error: failed to synchronize all databases (failed to retrieve some files)
+rc=1
+$ pacman --config /etc/pacman-tr2a.conf -S --noconfirm tr2a-leaked-key-test
+resolving dependencies...
+looking for conflicting packages...
+Packages (1) tr2a-leaked-key-test-1-1
+Total Download Size:   0.00 MiB
+:: Retrieving packages...
+ tr2a-leaked-key-test-1-1-any downloading...
+checking keyring...
+checking package integrity...
+loading package files...
+checking for file conflicts...
+checking available disk space...
+:: Processing package changes...
+installing tr2a-leaked-key-test...
+:: Running post-transaction hooks...
+(1/2) Arming ConditionNeedsUpdate...
+(2/2) Refreshing PackageKit...
+rc=0
+$ cat /usr/share/tr2a/leaked
+installed tr2a-leaked-key-test
+$ pacman --config /etc/pacman-tr2a.conf -S --noconfirm tr2a-unrelated-key-test
+resolving dependencies...
+looking for conflicting packages...
+Packages (1) tr2a-unrelated-key-test-1-1
+Total Download Size:   0.00 MiB
+:: Retrieving packages...
+ tr2a-unrelated-key-test-1-1-any downloading...
+checking keyring...
+downloading required keys...
+:: Import PGP key 6393E535859086ED, "Unknown Packager"? [Y/n] error: key "6393E535859086ED" could not be looked up remotely
+error: required key missing from keyring
+error: failed to commit transaction (unexpected error)
+Errors occurred, no packages were upgraded.
+rc=1
+
+# [before] regression: an official Arch package signature still verifies
+$ pacman-key --verify /var/tmp/tr2a/official/which-2.25-1-x86_64.pkg.tar.zst.sig
+==> Checking /var/tmp/tr2a/official/which-2.25-1-x86_64.pkg.tar.zst.sig... (detached)
+gpg: Good signature from "Tobias Powalowski <tobias.powalowski@googlemail.com>" [unknown]
+rc=0
+$ pacman-key --list-keys | grep -c "^pub"
+183
+$ pacman-key --list-keys qubes
+      F3DFBD70558A3F45F01A7BA3AB187C9F85BDFCC0
+uid           [  full  ] Qubes OS 4.3 Archlinux Packages Signing Key
+
+
+======== RE-KEY: commands from the first comment (without pacman -Syu)
+gpg: marginals needed: 3  completes needed: 1  trust model: pgp
+gpg: depth: 0  valid:   1  signed:   0  trust: 0-, 0q, 0n, 0m, 0f, 1u
++ pacman-key --add /usr/share/pacman/keyrings/qubesos-vm.gpg
+==> Updating trust database...
+gpg: no need for a trustdb check
++ pacman-key --populate archlinux qubesos-vm
+==> Appending keys from archlinux.gpg...
+==> Appending keys from qubesos-vm.gpg...
+gpg: error reading key: No public key
+gpg: error reading key: No public key
+==> Locally signing trusted keys in keyring...
+  -> Locally signed 6 keys.
+==> Importing owner trust values...
+gpg: setting ownertrust to 4
+gpg: setting ownertrust to 4
+gpg: setting ownertrust to 4
+gpg: inserting ownertrust of 4
+gpg: setting ownertrust to 4
+gpg: setting ownertrust to 4
+==> Disabling revoked keys in keyring...
+  -> Disabled 40 keys.
+==> Updating trust database...
+gpg: Note: third-party key signatures using the SHA1 algorithm are rejected
+gpg: (use option "--allow-weak-key-signatures" to override)
+gpg: marginals needed: 3  completes needed: 1  trust model: pgp
+gpg: depth: 0  valid:   1  signed:   6  trust: 0-, 0q, 0n, 0m, 0f, 1u
+gpg: depth: 1  valid:   6  signed:  86  trust: 0-, 0q, 0n, 6m, 0f, 0u
+gpg: depth: 2  valid:  76  signed:  18  trust: 76-, 0q, 0n, 0m, 0f, 0u
+gpg: next trustdb check due at 2026-12-31
++ gpgconf --homedir /etc/pacman.d/gnupg --kill all
+$ qvm-shutdown --wait archlinux; qvm-start archlinux
+
+======== AFTER: re-keyed template, after a restart
+
+# [after] the issue's check (disk beneath the ramfs mount)
+$ mkdir /mnt/r && mount --bind / /mnt/r
+$ find /mnt/r/etc/pacman.d/gnupg/private-keys-v1.d -type f ! -name README -ls
+$ lsattr -d /mnt/r/etc/pacman.d/gnupg/private-keys-v1.d; stat -c "%a %U" ...
+----i---------e------- /mnt/r/etc/pacman.d/gnupg/private-keys-v1.d
+0 root
+
+# [after] runtime view
+$ findmnt /etc/pacman.d/gnupg/private-keys-v1.d
+TARGET                                SOURCE FSTYPE OPTIONS
+/etc/pacman.d/gnupg/private-keys-v1.d tmpfs  ramfs  rw,nosuid,nodev,noexec,relatime,mode=600
+$ pacman-key --finger pacman@localhost
+pub   rsa4096 2026-12-12 [SC]
+      3EC7 822B C407 D56D 9DCE  3697 0D01 4FEE 283A 6BF2
+uid           [ultimate] Pacman Keyring Master Key <pacman@localhost>
+
+
+# [after] install from a local repo with SigLevel = Required
+[options]
+SigLevel    = Required DatabaseOptional
+[tr2a]
+SigLevel = Required
+Server = file:///var/tmp/tr2a/repo
+$ pacman --config /etc/pacman-tr2a.conf -Sy
+error: tr2a: key "3FF924EEA0351AFC5418560C1EFEB636D53371BA" is unknown
+:: Import PGP key 3FF924EEA0351AFC5418560C1EFEB636D53371BA? [Y/n] :: Synchronizing package databases...
+ qubes-r4.3-current downloading...
+ tr2a downloading...
+error: failed retrieving file 'qubes-r4.3-current.db' from archlinux.qubes-os.org : Recv failure: Connection reset by peer
+error: failed to synchronize all databases (failed to retrieve some files)
+rc=1
+$ pacman --config /etc/pacman-tr2a.conf -S --noconfirm tr2a-leaked-key-test
+error: tr2a: key "3FF924EEA0351AFC5418560C1EFEB636D53371BA" is unknown
+:: Import PGP key 3FF924EEA0351AFC5418560C1EFEB636D53371BA? [Y/n] error: key "3FF924EEA0351AFC5418560C1EFEB636D53371BA" could not be looked up remotely
+error: database 'tr2a' is not valid (invalid or corrupted database (PGP signature))
+rc=1
+$ cat /usr/share/tr2a/leaked
+cat: /usr/share/tr2a/leaked: No such file or directory
+$ pacman --config /etc/pacman-tr2a.conf -S --noconfirm tr2a-unrelated-key-test
+error: tr2a: key "3FF924EEA0351AFC5418560C1EFEB636D53371BA" is unknown
+:: Import PGP key 3FF924EEA0351AFC5418560C1EFEB636D53371BA? [Y/n] error: key "3FF924EEA0351AFC5418560C1EFEB636D53371BA" could not be looked up remotely
+error: database 'tr2a' is not valid (invalid or corrupted database (PGP signature))
+rc=1
+
+# [after] regression: an official Arch package signature still verifies
+$ pacman-key --verify /var/tmp/tr2a/official/which-2.25-1-x86_64.pkg.tar.zst.sig
+==> Checking /var/tmp/tr2a/official/which-2.25-1-x86_64.pkg.tar.zst.sig... (detached)
+gpg: Good signature from "Tobias Powalowski <tobias.powalowski@googlemail.com>" [unknown]
+rc=0
+$ pacman-key --list-keys | grep -c "^pub"
+183
+$ pacman-key --list-keys qubes
+      F3DFBD70558A3F45F01A7BA3AB187C9F85BDFCC0
+uid           [  full  ] Qubes OS 4.3 Archlinux Packages Signing Key
+
+== 2026-12-12T12:33:17Z done
