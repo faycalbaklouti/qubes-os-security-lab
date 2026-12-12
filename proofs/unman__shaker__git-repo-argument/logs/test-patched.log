@@ -1,0 +1,43 @@
+# Sat Dec 12 09:37:10 AM UTC 2026
++ [e2e-k1b-gitc] cat > ~/bin/evil-qrexec <<"X"
+#!/bin/sh
+# same as git-qrexec, but names repository "public" in the qrexec call and "secret" on stdin
+(echo $GIT_EXT_SERVICE 3 secret; exec cat) | qrexec-client-vm e2e-k1b-git qubes.Git+public
+X
+chmod +x ~/bin/evil-qrexec; rm -rf ~/t; mkdir ~/t
+  (rc=0)
+=== [patched] normal use: clone, commit, push public with the shipped git-qrexec (remote as add-remote sets it, VM name e2e-k1b-git)
++ [e2e-k1b-gitc] export PATH=~/bin:$PATH; cd ~/t && git clone -q 'ext::git-qrexec e2e-k1b-git 3 public' public && cd public && cat README && echo patched >> README && git -c user.name=cli -c user.email=cli@e2e commit -qam 'client patched' && git push -q origin master && git log --oneline -1
+public contents
+f2ba5e3 client patched
+  (rc=0)
++ [e2e-k1b-git] git -C ~/repos/public log --oneline -2
+f2ba5e3 client patched
+8ed2cb3 public initial
+  (rc=0)
+=== [patched] normal use: fetch public in a second repo set up like the README (git init + remote + pull)
++ [e2e-k1b-gitc] export PATH=~/bin:$PATH; mkdir ~/t/p2 && cd ~/t/p2 && git init -q && git remote add sg 'ext::git-qrexec e2e-k1b-git 3 public' && git pull -q sg master && git log --oneline -1
+f2ba5e3 client patched
+  (rc=0)
+=== [patched] policy: clone secret with the shipped git-qrexec (qubes.Git+secret is denied)
++ [e2e-k1b-gitc] export PATH=~/bin:$PATH; cd ~/t && timeout 30 git clone -q 'ext::git-qrexec e2e-k1b-git 3 secret' secret-direct 2>&1 | tail -2; ls secret-direct 2>&1
+Request refused
+ls: cannot access 'secret-direct': No such file or directory
+  (rc=2)
+=== [patched] one-line reproducer: ask for qubes.Git+public, name secret on stdin
++ [e2e-k1b-gitc] printf 'git-upload-pack 3 secret\n0000' | timeout 30 qrexec-client-vm e2e-k1b-git qubes.Git+public | head -c 200; echo; echo "pipe rc=${PIPESTATUS[1]}"
+
+pipe rc=
+  (rc=0)
+=== [patched] attack: clone secret through the public grant
++ [e2e-k1b-gitc] export PATH=~/bin:$PATH; cd ~/t && timeout 30 git clone -q ext::evil-qrexec stolen 2>&1 | tail -2; cat stolen/key.txt 2>&1
+cat: stolen/key.txt: No such file or directory
+  (rc=1)
+=== [patched] attack: force-push into secret through the public grant
++ [e2e-k1b-gitc] export PATH=~/bin:$PATH; cd ~/t && rm -rf x && git init -q -b master x && cd x && echo overwritten > README && git add README && git -c user.name=evil -c user.email=evil@e2e commit -qm 'overwritten by client' && timeout 30 git push -q --force ext::evil-qrexec master:master 2>&1 | tail -2; echo push-done
+push-done
+  (rc=0)
++ [e2e-k1b-git] git -C ~/repos/secret log --oneline master; tail -4 /tmp/log2
+6647d8c secret initial
+Params: git-receive-pack 3 secret
+  (rc=0)
