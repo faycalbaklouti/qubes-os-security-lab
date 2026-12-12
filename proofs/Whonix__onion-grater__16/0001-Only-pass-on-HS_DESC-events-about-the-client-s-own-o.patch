@@ -1,0 +1,208 @@
+From 2e04319e0c984cf861bd526d373d8679aa7c511d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 12:52:12 +0000
+Subject: [PATCH] Only pass on HS_DESC events about the client's own onions
+
+Tor sends every HS_DESC event to every control connection that
+subscribed to HS_DESC. With the opt-in Bisq, Cwtch, Haveno or
+OnionShare profile, a workstation that subscribes sees the onion
+addresses that other workstations on the same gateway host (UPLOAD,
+UPLOADED, and CREATED with the OnionShare profile) or look up
+(RECEIVED, and FAILED with the Bisq profile).
+
+For remote clients, an HS_DESC or HS_DESC_CONTENT event is now passed
+on only if the same source address added that onion service with
+ADD_ONION, or if it is a lookup event (REQUESTED, RECEIVED, FAILED,
+HS_DESC_CONTENT) for an address the same source address asked for with
+HSFETCH. HSFETCH doesn't unlock CREATED, UPLOAD or UPLOADED: only the
+Tor that hosts a service emits them, so they would tell the client
+that another workstation hosts that address.
+
+An HSFETCH target is recorded only after Tor replies 250, so a refused
+HSFETCH can't be used to watch an address. Tor can emit the first
+event of a lookup or of a new service before onion-grater has read the
+reply. So while a client has an ADD_ONION or HSFETCH in flight, an
+HS_DESC event that isn't yet known to be that client's is held until
+Tor's reply arrives, for at most 1 second, and then checked again.
+Only the client whose command is in flight waits. If Tor takes longer
+than 1 second to reply, such an early event is dropped. Only the last
+1000 lookups per client are kept.
+
+This covers what the apps wait for: Bisq 2, Haveno and OnionShare wait
+for UPLOAD/UPLOADED of their own service, and Bisq 2 waits for RECEIVED
+or FAILED after its own HSFETCH. Local clients and --complain behave
+as before.
+
+Remaining limit: a client that looked up an address still sees later
+lookup events for it, including those caused by other workstations.
+Tor's descriptor cache doesn't prevent this. With the default Whonix
+profile merged with an opt-in profile such as Bisq, a workstation can
+send one accepted HSFETCH X, then SIGNAL NEWNYM (allowed to every
+workstation; it empties Tor's descriptor cache), and later see
+"HS_DESC RECEIVED X" when another workstation visits X. So a
+compromised workstation can still check whether other workstations on
+the gateway visit up to 1000 addresses it chose. Filtering on the
+address can't close this, because Tor doesn't say which client caused
+a lookup. Tor also reports a rejected descriptor upload in the same
+FAILED format as a failed lookup, so such a client would see that too.
+---
+ usr/lib/onion-grater | 108 +++++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 100 insertions(+), 8 deletions(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 4ae95c0..02a9f3d 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -184,10 +184,12 @@
+ #    circuit n
+ 
+ import argparse
++import collections
+ import contextlib
+ import fcntl
+ import glob
+ import ipaddress
++import itertools
+ import os.path
+ import re
+ import socket
+@@ -212,7 +214,13 @@ DEFAULT_COOKIE_PATH = "/run/tor/control.authcookie"
+ TOR_CONTROLLER_PING_INTERVAL = 1.0
+ LOCAL_VETH_NETWORK = "10.200.1.0/24"
+ OWNED_ONIONS_LOCK = threading.Lock()
++OWNED_ONIONS_COND = threading.Condition(OWNED_ONIONS_LOCK)
+ CLIENT_OWNED_ONIONS: dict[str, set[str]] = {}
++# The onion services each client last asked for with HSFETCH.
++MAX_FETCHED_ONIONS = 1000
++CLIENT_FETCHED_ONIONS: dict[str, collections.deque[str]] = {}
++INFLIGHT_HS_SEQ = itertools.count(1)
++CLIENT_INFLIGHT_HS: dict[str, set[int]] = {}
+ 
+ 
+ class NoRewriteMatch(RuntimeError):
+@@ -354,22 +362,53 @@ class FilteredControlPortProxySession:
+             new_line = args_rewriter(line)
+             self.debug_log_rewrite("command", line, new_line)
+             line = new_line
++        upper_line = line.lstrip().upper()
++        hsfetch = self.owner_key is not None and re.match(
++            r"\s*HSFETCH\s+(\S+)", line, re.IGNORECASE
++        )
++        add_onion = self.owner_key is not None and upper_line.startswith("ADD_ONION ")
++        inflight_id = None
++        if hsfetch or add_onion:
++            # Hold HS_DESC events for this client while its command is in
++            # flight, and record the onion address only once Tor accepts it.
++            with OWNED_ONIONS_COND:
++                inflight_id = next(INFLIGHT_HS_SEQ)
++                CLIENT_INFLIGHT_HS.setdefault(self.owner_key, set()).add(inflight_id)
++        need_retry = False
++        response = ""
+         try:
+             response = self.controller.msg(line.strip()).raw_content()
+         except (stem.SocketClosed, stem.SocketError):
+             if retry:
+                 raise
++            need_retry = True
++        finally:
++            if inflight_id is not None:
++                svc_match = add_onion and re.search(
++                    r"(?m)^250-ServiceID=(\S+)\r?$", response
++                )
++                with OWNED_ONIONS_COND:
++                    if svc_match:
++                        onion_id = svc_match.group(1).lower().removesuffix(".onion")
++                        CLIENT_OWNED_ONIONS.setdefault(self.owner_key, set()).add(
++                            onion_id
++                        )
++                    elif hsfetch and response.startswith("250"):
++                        CLIENT_FETCHED_ONIONS.setdefault(
++                            self.owner_key,
++                            collections.deque(maxlen=MAX_FETCHED_ONIONS),
++                        ).append(hsfetch.group(1).lower())
++                    inflight = CLIENT_INFLIGHT_HS.get(self.owner_key)
++                    if inflight is not None:
++                        inflight.discard(inflight_id)
++                        if not inflight:
++                            del CLIENT_INFLIGHT_HS[self.owner_key]
++                    OWNED_ONIONS_COND.notify_all()
++        if need_retry:
+             self.recover_controller()
+             self.proxy_line(line, args_rewriter, response_rewriter, retry=True)
+             return
+-        upper_line = line.lstrip().upper()
+-        if self.owner_key is not None and upper_line.startswith("ADD_ONION "):
+-            svc_match = re.search(r"(?m)^250-ServiceID=(\S+)\r?$", response)
+-            if svc_match:
+-                onion_id = svc_match.group(1).lower().removesuffix(".onion")
+-                with OWNED_ONIONS_LOCK:
+-                    CLIENT_OWNED_ONIONS.setdefault(self.owner_key, set()).add(onion_id)
+-        elif (
++        if (
+             self.owner_key is not None
+             and upper_line.startswith("DEL_ONION ")
+             and response.startswith("250")
+@@ -462,7 +501,60 @@ class FilteredControlPortProxySession:
+                 pass
+         return my_circuits
+ 
++    def is_my_hs_desc_event(self, event) -> bool:
++        # HSFETCH only entitles a qube to the events of a lookup. CREATED,
++        # UPLOAD and UPLOADED would tell it that another qube on this
++        # gateway hosts the onion service.
++        is_lookup = isinstance(
++            event, stem.response.events.HSDescContentEvent
++        ) or event.action in [
++            stem.HSDescAction.REQUESTED,
++            stem.HSDescAction.RECEIVED,
++            stem.HSDescAction.FAILED,
++        ]
++        with OWNED_ONIONS_COND:
++            if event.address in CLIENT_OWNED_ONIONS.get(self.owner_key, ()):
++                return True
++            if is_lookup and event.address in CLIENT_FETCHED_ONIONS.get(
++                self.owner_key, ()
++            ):
++                return True
++            wait_ids = set(CLIENT_INFLIGHT_HS.get(self.owner_key, ()))
++            if not wait_ids:
++                return False
++            OWNED_ONIONS_COND.wait_for(
++                lambda: wait_ids.isdisjoint(
++                    CLIENT_INFLIGHT_HS.get(self.owner_key, ())
++                ),
++                timeout=1.0,
++            )
++            if event.address in CLIENT_OWNED_ONIONS.get(self.owner_key, ()):
++                return True
++            return is_lookup and event.address in CLIENT_FETCHED_ONIONS.get(
++                self.owner_key, ()
++            )
++
+     def event_cb(self, event, event_rewriter=None):
++        # Tor sends HS_DESC events about every onion service it publishes
++        # or looks up to every subscriber, so only pass on events about
++        # onion services this qube added and about its own HSFETCH lookups.
++        if (
++            not GLOBAL_ARGS.disable_filtering
++            and self.owner_key is not None
++            and isinstance(
++                event,
++                (
++                    stem.response.events.HSDescEvent,
++                    stem.response.events.HSDescContentEvent,
++                ),
++            )
++            and not self.is_my_hs_desc_event(event)
++        ):
++            if GLOBAL_ARGS.debug:
++                self.debug_log(
++                    "dropped restricted HS_DESC event: " + event.raw_content()
++                )
++            return
+         if self.tor_browser_mode and not GLOBAL_ARGS.disable_filtering:
+             if isinstance(event, stem.response.events.StreamEvent):
+                 if event.id not in self.client_streams:
+-- 
+2.43.0
+
