@@ -1,0 +1,42 @@
+# boot A-stock, Sat Dec 12 09:11:25 UTC 2026, host qemu QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)
+Linux e2e-k1b-v4l 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+BOOT_IMAGE=/vmlinuz-6.8.0-147-generic root=UUID=59134bd0-a76f-4ea0-8e4a-770b2e1eafc2 ro console=tty1 console=ttyS0
+CONFIG_HARDENED_USERCOPY=y
+
+################ stock/regress
+### variant=stock test=regress kernel=6.8.0-147-generic cmdline=BOOT_IMAGE=/vmlinuz-6.8.0-147-generic root=UUID=59134bd0-a76f-4ea0-8e4a-770b2e1eafc2 ro console=tty1 console=ttyS0
+module sha256: 27c1e2a385035a785c05e1f7c09b90fce00f3b042a6a9f780463207a4398de8c  built: 27c1e2a385035a785c05e1f7c09b90fce00f3b042a6a9f780463207a4398de8c
+   source: 60 JPEG frames, sizes 19876 20675 bytes
+### 1. YUYV 640x480 (fixed sizeimage, unchanged path): MMAP QBUF writer (writer.c), v4l2-ctl --stream-mmap reader, 60 frames
+   v4l2-ctl rc=0 bytes=36864000 expected=36864000
+   ffmpeg reader rc=0 frames=30 frame sizes=614400 
+   read() reader (dd): bytes=18432000 expected=18432000
+   writer: YUYV, 2 buffers of 614400 bytes, sizeimage 614400, 0 source frames writer: queued 724 frames 
+### 2. MJPEG 640x480 (no fixed sizeimage, the changed path): MMAP QBUF writer (writer.c) playing 60 real JPEG frames, bytesused = JPEG size
+   ffmpeg reader rc=0 frames=120
+   received frames byte-identical to a source JPEG: 120 of 120; distinct source frames seen: 60
+   v4l2-ctl --stream-mmap reader rc=0
+   v4l2-ctl captured 60 frames, bytesused 19876..20675, byte-identical to a source JPEG: 60 of 60
+   read() reader: 30 reads, sizes 20263..20614, byte-identical to a source JPEG: 30 of 30
+   writer: MJPG, 2 buffers of 1228800 bytes, sizeimage 1228800, 60 source frames writer: queued 748 frames 
+### kernel messages since test start:
+   (none matching usercopy|BUG|Oops|WARNING|v4l2loopback)
+DONE variant=stock test=regress
+(ssh rc=0)
+
+################ stock/poc-mjpeg
+### variant=stock test=poc-mjpeg kernel=6.8.0-147-generic cmdline=BOOT_IMAGE=/vmlinuz-6.8.0-147-generic root=UUID=59134bd0-a76f-4ea0-8e4a-770b2e1eafc2 ro console=tty1 console=ttyS0
+module sha256: 27c1e2a385035a785c05e1f7c09b90fce00f3b042a6a9f780463207a4398de8c  built: 27c1e2a385035a785c05e1f7c09b90fce00f3b042a6a9f780463207a4398de8c
+  writer: MJPEG REQBUFS=2 buffer.length=1228800 QBUF(bytesused=67108864) -> 0
+poc rc=139
+### kernel messages since test start:
+./v4l-guest.sh: line 11:  1391 Segmentation fault      ./poc /dev/video0 bytes-mjpeg
+[  127.739243] usercopy: Kernel memory exposure attempt detected from vmalloc (offset 0, size 67108864)!
+[  127.765045] kernel BUG at mm/usercopy.c:102!
+[  127.825185] RIP: 0010:usercopy_abort+0x6c/0x80
+[  127.939322] Call Trace:
+[  127.974477]  v4l2_loopback_read+0x139/0x290 [v4l2loopback]
+[  128.176275] Modules linked in: v4l2loopback(OE) videodev mc qrtr cfg80211 isofs skx_edac_common nfit binfmt_misc kvm_intel nls_iso8859_1 kvm irqbypass joydev i2c_i801 input_leds lpc_ich i2c_smbus mac_hid serio_raw sch_fq_codel dm_multipath msr efi_pstore nfnetlink dmi_sysfs qemu_fw_cfg ip_tables x_tables autofs4 btrfs blake2b_generic raid10 raid456 async_raid6_recov async_memcpy async_pq async_xor async_tx xor raid6_pq libcrc32c raid1 raid0 crct10dif_pclmul crc32_pclmul polyval_clmulni polyval_generic ghash_clmulni_intel ahci vga16fb sha256_ssse3 sha1_ssse3 psmouse vgastate libahci aesni_intel crypto_simd cryptd [last unloaded: videodev]
+[  128.263171] RIP: 0010:usercopy_abort+0x6c/0x80
+DONE variant=stock test=poc-mjpeg
+(ssh rc=0)

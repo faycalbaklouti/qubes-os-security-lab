@@ -1,0 +1,71 @@
+# boot F-patched-ffmpeg-stream, Sat Dec 12 09:48:02 UTC 2026
+Linux e2e-k1b-v4l 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+BOOT_IMAGE=/vmlinuz-6.8.0-147-generic root=UUID=59134bd0-a76f-4ea0-8e4a-770b2e1eafc2 ro console=tty1 console=ttyS0
+CONFIG_HARDENED_USERCOPY=y
+ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers
+v4l2-ctl 1.26.1
+patched module sha256: 4985e868f33db94bd668645c0fd679a48814366b4e79832a03985e8f65cf364b
+built tree sha256:     4985e868f33db94bd668645c0fd679a48814366b4e79832a03985e8f65cf364b
+
+=== 1. ffmpeg raw writer (YUYV 640x480 -> /dev/video0) + v4l2-ctl --stream-mmap & ffmpeg readers ===
+v4l2-ctl --stream-mmap rc=0 bytes=27648000 expected=27648000
+ffmpeg reader rc=0 frames=45 unique_sizes=614400 
+
+=== 2. ffmpeg MJPEG writer (mjpeg 640x480 -> /dev/video0) + v4l2-ctl --stream-mmap & ffmpeg readers ===
+v4l2-ctl --stream-mmap rc=0
+v4l2-ctl captured 45 MJPEG frames, bytesused min..max=15602..16121, valid SOI..EOI JPEG frames=45/45
+ffmpeg MJPEG reader rc=0 frames=45
+
+=== 3. Upstream tests/ programs (checkformat.sh, producer + consumer) ===
+producer.c: In function ‘start_capturing’:
+producer.c:268:63: warning: format ‘%d’ expects argument of type ‘int’, but argument 4 has type ‘size_t’ {aka ‘long unsigned int’} [-Wformat=]
+  268 |                         printf("MMAP init qbuf %d/%d (length=%d): %s\n", i,
+      |                                                              ~^
+      |                                                               |
+      |                                                               int
+      |                                                              %ld
+  269 |                                n_buffers, buffers[i].length,
+      |                                           ~~~~~~~~~~~~~~~~~    
+      |                                                     |
+      |                                                     size_t {aka long unsigned int}
+producer.c: In function ‘init_mmap’:
+producer.c:405:43: warning: format ‘%d’ expects argument of type ‘int’, but argument 4 has type ‘size_t’ {aka ‘long unsigned int’} [-Wformat=]
+  405 |                 printf("buffer#%d @%p of %d bytes\n", n_buffers,
+      |                                          ~^
+      |                                           |
+      |                                           int
+      |                                          %ld
+  406 |                        buffers[n_buffers].start, buffers[n_buffers].length);
+      |                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~
+      |                                                                    |
+      |                                                                    size_t {aka long unsigned int}
+|  ioctl  |  capture   |  output    |
+|  -----  |  -------   |  ------    |
+|  GET    |  640/480   |  640/480   |
+|  TRY0   |  640/480   |  640/480   |
+|  TRY1   |  640/4800  |  640/4800  |
+|  SET0   |  640/480   |  640/480   |
+|  SET1   |  640/4800  |  640/4800  |
+
+OUTPUT formats
+- BGR4:2x1-8192x8192
+- RGB4:2x1-8192x8192
+- BGR3:2x1-8192x8192
+- RGB3:2x1-8192x8192
+- AR24:2x1-8192x8192
+- XR24:2x1-8192x8192
+- AB24:2x1-8192x8192
+- RGB1:2x1-8192x8192
+- R444:2x1-8192x8192
+- RGBO:2x1-8192x8192
+- RGBP:2x1-8192x8192
+- RGBQ:2x1-8192x8192
+- RGBR:2x1-8192x8192
+- BGRH:2x1-8192x8192
+- YUYV:2x1-8192x8192
+- UYVY:2x1-8192x8192
+consumer rc=0 out=got format: CAPTURE:640x480:YUYV bytes/line=1280 sizeimage=614400 field=none set format: CAPTURE:640x480:YUYV bytes/line
+
+=== 4. Kernel messages during streaming & upstream tests ===
+(none matching usercopy|BUG|Oops|WARNING|v4l2loopback)
+ALL_STREAM_TESTS_DONE
