@@ -1,0 +1,80 @@
+diff --git a/xen/arch/x86/hvm/viridian/time.c b/xen/arch/x86/hvm/viridian/time.c
+index 65654cf..99d54fe 100644
+--- a/xen/arch/x86/hvm/viridian/time.c
++++ b/xen/arch/x86/hvm/viridian/time.c
+@@ -150,6 +150,9 @@ static void start_stimer(struct viridian_stimer *vs)
+     int64_t now = time_ref_count(v->domain);
+     int64_t expiration;
+     s_time_t timeout;
++    /* Cap to 1 year (in 100ns ticks) so * 100ULL and stime2tsc() cannot overflow. */
++    const uint64_t max_ticks = DAYS(365) / 100;
++    uint64_t unow = max_t(int64_t, now, 0);
+ 
+     if ( !test_and_set_bit(stimerx, &vv->stimer_enabled) )
+         printk(XENLOG_G_INFO "%pv: VIRIDIAN STIMER%u: enabled\n", v,
+@@ -165,27 +168,28 @@ static void start_stimer(struct viridian_stimer *vs)
+ 
+     if ( vs->config.periodic )
+     {
++        uint64_t count = min(vs->count, max_ticks);
++
+         /*
+          * The specification says that if the timer is lazy then we
+          * skip over any missed expirations so we can treat this case
+          * as the same as if the timer is currently stopped, i.e. we
+          * just schedule expiration to be 'count' ticks from now.
+          */
+-        if ( !vs->started || vs->config.lazy )
+-            expiration = now + vs->count;
++        if ( !vs->started || vs->config.lazy || vs->expiration > unow )
++            expiration = now + count;
+         else
+         {
+-            unsigned int missed = 0;
++            uint64_t behind = unow - vs->expiration;
++            uint64_t missed = 0;
+ 
+             /*
+              * The timer is already started, so we're re-scheduling.
+              * Hence advance the timer expiration by one tick.
+              */
+-            expiration = vs->expiration + vs->count;
+-
+-            /* Now check to see if any expirations have been missed */
+-            if ( expiration - now <= 0 )
+-                missed = ((now - expiration) / vs->count) + 1;
++            if ( behind >= count )
++                missed = behind / count;
++            expiration = vs->expiration + count;
+ 
+             /*
+              * The specification says that if the timer is not lazy then
+@@ -197,20 +201,23 @@ static void start_stimer(struct viridian_stimer *vs)
+              * here is a pure guess.
+              */
+             if ( missed > 3 )
+-                expiration = now + vs->count;
++                expiration = now + count;
+             else if ( missed )
+-                expiration = now + (vs->count / missed);
++                expiration = now + max_t(uint64_t, count / missed, 1);
+         }
+     }
+     else
+     {
+-        expiration = vs->count;
+-        if ( expiration - now <= 0 )
++        uint64_t delta;
++
++        if ( vs->count <= unow )
+         {
+-            vs->expiration = expiration;
++            vs->expiration = vs->count;
+             stimer_expire(vs);
+             return;
+         }
++        delta = min(vs->count - unow, max_ticks);
++        expiration = now + delta;
+     }
+     ASSERT(expiration - now > 0);
+ 
