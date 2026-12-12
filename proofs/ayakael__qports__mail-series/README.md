@@ -61,7 +61,7 @@ Same three-qube chain as the Devuan test: Fedora upstream qube with a UDP respon
 | services as installed | `qubes-firewall` stopped, no `table ip qubes`, `ip_forward=0`, 0/3 allowed packets | same |
 | `rc-service qubes-iptables start` | `iptables: /sbin/iptables does not exist.` | `nft: /sbin/nft does not exist.` |
 | after `ln -s /usr/sbin/nft /sbin/nft` (by hand) | | `qubes-iptables` and `qubes-firewall` start; `qubes-core-netvm`: `/usr/lib/qubes/init/network-proxy-setup does not exist`; `ip_forward=0` |
-| `abuild verify` of qubes-vm-core on Alpine 3.25 | | `setupip-do-not-use-systemctl.patch: FAILED` (checksum order) |
+| `abuild verify` of qubes-vm-core on Alpine 3.25 | | `setupip-do-not-use-systemctl.patch: FAILED` (checksum order); rerun on qports `main` + 2/4: `raw/abuild-verify-2of4-main.log` |
 
 ### Normal use
 
