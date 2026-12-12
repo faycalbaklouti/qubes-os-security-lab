@@ -1,0 +1,240 @@
+From 5b5d13d2dc936e185d20eb16dc9a5ba351489492 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 09:26:04 +0000
+Subject: [PATCH] initrd,busybox: block cpio ../ traversal and unsigned ISOs in
+ Restricted Boot
+
+BusyBox 1.36.1 get_header_cpio.c strips leading slashes from cpio entry
+names and blocks unsafe symlink targets, but unlike get_header_tar.c it
+does not call strip_unsafe_prefix().  Because cpio enables
+ARCHIVE_EXTRACT_NEWER by default and Heads initramfs files carry
+SOURCE_DATE_EPOCH=0 timestamps, an untrusted ISO initramfs unpacked by
+kexec-iso-init.sh during Step 5 compatibility probing can use "../../"
+entries (including nlink>1 size=0 hardlink entries omitted by cpio -t)
+to unlink and overwrite executables in the live Heads rootfs.
+
+In addition, kexec-iso-init.sh prompts to boot unsigned ISO files even
+when CONFIG_RESTRICTED_BOOT=y, whereas media-scan.sh and
+doc/architecture.md specify that unsigned USB media is blocked under
+Restricted Boot.
+
+Patch BusyBox get_header_cpio.c to strip unsafe prefixes and ".." tail
+components before extracting or creating deferred hardlinks, harden
+unpack_initramfs.sh to pass --no-absolute-filenames to GNU cpio or reject
+raw newc/crc headers containing ".." components under unpatched BusyBox
+cpio (while removing its bash array for ash compatibility), and refuse
+unsigned ISO files when CONFIG_RESTRICTED_BOOT=y.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ initrd/bin/kexec-iso-init.sh                  |  3 +
+ initrd/bin/unpack_initramfs.sh                | 66 +++++++++++++++----
+ ...005-cpio-prevent-directory-traversal.patch | 58 ++++++++++++++++
+ 3 files changed, 116 insertions(+), 11 deletions(-)
+ create mode 100644 patches/busybox-1.36.1/0005-cpio-prevent-directory-traversal.patch
+
+diff --git a/initrd/bin/kexec-iso-init.sh b/initrd/bin/kexec-iso-init.sh
+index 5135908a..f4d02eaf 100755
+--- a/initrd/bin/kexec-iso-init.sh
++++ b/initrd/bin/kexec-iso-init.sh
+@@ -113,6 +113,9 @@ if [ -r "$ISOSIG" ]; then
+ fi
+ 
+ if [ "$skip_unsigned_warning" != "y" ]; then
++	if [ "$CONFIG_RESTRICTED_BOOT" = "y" ]; then
++		DIE "Unsigned ISO boot not allowed with Restricted Boot."
++	fi
+ 	# No valid signature  --  prompt user with warning
+ 	WARN "No signature found for ISO"
+ 	if [ -x /bin/whiptail ]; then
+diff --git a/initrd/bin/unpack_initramfs.sh b/initrd/bin/unpack_initramfs.sh
+index 01d15208..0a2a6e2a 100755
+--- a/initrd/bin/unpack_initramfs.sh
++++ b/initrd/bin/unpack_initramfs.sh
+@@ -26,8 +26,21 @@ INITRAMFS_ARCHIVE="$1"
+ DEST_DIR="$2"
+ shift
+ shift
+-# rest of args go to cpio, can specify filename patterns
+-CPIO_ARGS=("$@")
++# Remaining positional parameters "$@" go to cpio as optional filename patterns.
++
++CPIO_SAFE_FLAG=""
++if cpio --help 2>&1 | grep -q -- '--no-absolute-filenames'; then
++	CPIO_SAFE_FLAG="--no-absolute-filenames"
++fi
++
++# Detect '..' path components in raw newc/crc (070701/070702) cpio headers,
++# including nlink>1 size=0 hardlink entries that BusyBox 'cpio -t' omits and
++# filenames containing control characters.
++cpio_stream_has_dotdot() {
++	tr '\001-\037\177-\377' '[X*]' |
++		strings -n 112 |
++		grep -qE '07070[12][0-9a-fA-F]{104}(/*\.\.(/|$)|.*/\.\.(/|$))'
++}
+ 
+ # Consume zero bytes, the first nonzero byte read (if any) is repeated on stdout
+ consume_zeros() {
+@@ -49,7 +62,11 @@ unpack_cpio() {
+ 		# GNU cpio exits non-zero when trailing data follows the TRAILER entry
+ 		# in a concatenated multi-segment archive.  BusyBox cpio ignores it.
+ 		# Accept either exit code  --  extraction was successful either way.
+-		cpio -i -d "${CPIO_ARGS[@]}" 2>/dev/null || true
++		if [ -n "$CPIO_SAFE_FLAG" ]; then
++			cpio -i -d "$CPIO_SAFE_FLAG" "$@" 2>/dev/null || true
++		else
++			cpio -i -d "$@" 2>/dev/null || true
++		fi
+ 	)
+ }
+ 
+@@ -59,12 +76,41 @@ unpack_first_segment() {
+ 	unpack_archive="$1"
+ 	dest_dir="$2"
+ 	rest_archive="$3"
++	shift 3
+ 
+ 	mkdir -p "$dest_dir"
+ 
+ 	# peek the beginning of the file to determine what type of content is next
+ 	magic="$(dd if="$unpack_archive" bs=6 count=1 status=none 2>/dev/null | tohex_plain)"
+ 
++	# When using BusyBox cpio (no --no-absolute-filenames flag), scan raw cpio
++	# headers before extracting so untrusted ISO initramfs archives with '..'
++	# entries cannot traverse out of $dest_dir into the Heads rootfs.
++	if [ -z "$CPIO_SAFE_FLAG" ]; then
++		case "$magic" in
++		303730373031* | 303730373032*)
++			if cpio_stream_has_dotdot <"$unpack_archive"; then
++				DIE "Refusing initramfs archive with '..' path traversal"
++			fi
++			;;
++		1f8b* | 1f9e*)
++			if (gunzip <"$unpack_archive" 2>/dev/null || true) | cpio_stream_has_dotdot; then
++				DIE "Refusing initramfs archive with '..' path traversal"
++			fi
++			;;
++		fd37*)
++			if (unxz <"$unpack_archive" 2>/dev/null || true) | cpio_stream_has_dotdot; then
++				DIE "Refusing initramfs archive with '..' path traversal"
++			fi
++			;;
++		28b5*)
++			if (zstd-decompress -d <"$unpack_archive" 2>/dev/null || zstd -d <"$unpack_archive" 2>/dev/null || true) | cpio_stream_has_dotdot; then
++				DIE "Refusing initramfs archive with '..' path traversal"
++			fi
++			;;
++		esac
++	fi
++
+ 	# read this segment of the archive, then write the rest to the next file
+ 	(
+ 		case "$magic" in
+@@ -88,26 +134,24 @@ unpack_first_segment() {
+ 				# TRAILER namesize is always 11 ("TRAILER!!!\0") and filesize
+ 				# is 0.  Entry size = ROUNDUP(110 + 11, 4) = 124 bytes.
+ 				_seg_end=$((_trailer_off + 124))
+-				dd bs="$_seg_end" count=1 status=none 2>/dev/null | (
+-					cd "$dest_dir" && cpio -i -d "${CPIO_ARGS[@]}" 2>/dev/null
+-				) || true
++				dd bs="$_seg_end" count=1 status=none 2>/dev/null | unpack_cpio "$@" || true
+ 				cat || true
+ 			else
+-				unpack_cpio
++				unpack_cpio "$@"
+ 				cat || true
+ 			fi
+ 			;;
+ 		1f8b* | 1f9e*) # gzip
+ 			DEBUG "archive segment $magic: gzip"
+-			gunzip | unpack_cpio
++			gunzip | unpack_cpio "$@"
+ 			;;
+ 		fd37*) # xz
+ 			DEBUG "archive segment $magic: xz"
+-			unxz | unpack_cpio
++			unxz | unpack_cpio "$@"
+ 			;;
+ 		28b5*) # zstd
+ 			DEBUG "archive segment $magic: zstd"
+-			(zstd-decompress -d 2>/dev/null || zstd -d 2>/dev/null || true) | unpack_cpio
++			(zstd-decompress -d 2>/dev/null || zstd -d 2>/dev/null || true) | unpack_cpio "$@"
+ 			;;
+ 		*) # unknown
+ 			DIE "Can't decompress initramfs archive, unknown type: $magic"
+@@ -152,7 +196,7 @@ trap 'rm -f "$rest_archive" "$next_segment"' EXIT
+ 
+ # Break when there is no remaining data
+ while [ -s "$next_archive" ]; do
+-	unpack_first_segment "$next_archive" "$DEST_DIR" "$rest_archive"
++	unpack_first_segment "$next_archive" "$DEST_DIR" "$rest_archive" "$@"
+ 	mv "$rest_archive" "$next_segment"
+ 	# next_archive and next_segment point to the same file after the mv;
+ 	# keep them in sync so both reference the correct current segment.
+diff --git a/patches/busybox-1.36.1/0005-cpio-prevent-directory-traversal.patch b/patches/busybox-1.36.1/0005-cpio-prevent-directory-traversal.patch
+new file mode 100644
+index 00000000..6aaba69a
+--- /dev/null
++++ b/patches/busybox-1.36.1/0005-cpio-prevent-directory-traversal.patch
+@@ -0,0 +1,58 @@
++--- a/archival/libarchive/Kbuild.src	2021-01-01 10:52:27.000000000 +0000
+++++ b/archival/libarchive/Kbuild.src	2026-12-11 09:24:05.153420934 +0000
++@@ -46,7 +46,7 @@
++ lib-$(CONFIG_DPKG_DEB)                  += $(DPKG_FILES)
++ 
++ lib-$(CONFIG_AR)                        += get_header_ar.o unpack_ar_archive.o
++-lib-$(CONFIG_CPIO)                      += get_header_cpio.o
+++lib-$(CONFIG_CPIO)                      += get_header_cpio.o unsafe_prefix.o
++ lib-$(CONFIG_TAR)                       += get_header_tar.o unsafe_prefix.o
++ lib-$(CONFIG_FEATURE_TAR_TO_COMMAND)    += data_extract_to_command.o
++ lib-$(CONFIG_LZOP)                      += lzo1x_1.o lzo1x_1o.o lzo1x_d.o
++--- a/archival/libarchive/get_header_cpio.c	2021-09-29 22:04:47.000000000 +0000
+++++ b/archival/libarchive/get_header_cpio.c	2026-12-11 09:24:05.153595009 +0000
++@@ -67,14 +67,15 @@
++ 	file_header->name = xzalloc(namesize + 1);
++ 	/* Read in filename */
++ 	xread(archive_handle->src_fd, file_header->name, namesize);
++-	if (file_header->name[0] == '/') {
++-		/* Testcase: echo /etc/hosts | cpio -pvd /tmp
++-		 * Without this code, it tries to unpack /etc/hosts
++-		 * into "/etc/hosts", not "etc/hosts".
++-		 */
++-		char *p = file_header->name;
++-		do p++; while (*p == '/');
++-		overlapping_strcpy(file_header->name, p);
+++	overlapping_strcpy(file_header->name, strip_unsafe_prefix(file_header->name));
+++	while (strcmp(file_header->name, "..") == 0
+++	 || is_suffixed_with(file_header->name, "/..")
+++	) {
+++		char *slash = strrchr(file_header->name, '/');
+++		if (slash)
+++			*slash = '\0';
+++		else
+++			file_header->name[0] = '\0';
++ 	}
++ 	archive_handle->offset += namesize;
++ 
++@@ -119,7 +120,8 @@
++ 	}
++ 	file_header->device = makedev(major, minor);
++ 
++-	if (archive_handle->filter(archive_handle) == EXIT_SUCCESS) {
+++	if (file_header->name[0] != '\0'
+++	 && archive_handle->filter(archive_handle) == EXIT_SUCCESS) {
++ 		archive_handle->action_data(archive_handle);
++ //TODO: run "echo /etc/hosts | cpio -pv /tmp" twice. On 2nd run:
++ //cpio: etc/hosts not created: newer or same age file exists
++@@ -148,6 +150,10 @@
++ 		hardlinks_t *make_me = archive_handle->cpio__hardlinks_to_create;
++ 
++ 		archive_handle->cpio__hardlinks_to_create = make_me->next;
+++		if (make_me->name[0] == '\0') {
+++			free(make_me);
+++			continue;
+++		}
++ 
++ 		memset(file_header, 0, sizeof(*file_header));
++ 		file_header->mtime = make_me->mtime;
+-- 
+2.43.0
+
