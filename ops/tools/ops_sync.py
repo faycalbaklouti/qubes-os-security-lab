@@ -45,6 +45,8 @@ FILES = {  # local path -> repo path
     f'{ORCH}/publish_proof.py': 'ops/tools/publish_proof.py',
     f'{ORCH}/publish_and_push.py': 'ops/tools/publish_and_push.py',
     f'{ORCH}/add_traces.py': 'ops/tools/add_traces.py',
+    f'{ORCH}/gh_attach.py': 'ops/tools/gh_attach.py',
+    f'{ORCH}/MEDIA-STUDY.md': 'ops/completion-2026-12-12/MEDIA-STUDY.md',
     f'{ORCH}/log_action.sh': 'ops/tools/log_action.sh',
     f'{ORCH}/ops_sync.py': 'ops/tools/ops_sync.py',
     f'{ORCH}/backup_transcripts.py': 'ops/tools/backup_transcripts.py',

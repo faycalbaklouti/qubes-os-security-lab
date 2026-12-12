@@ -25,7 +25,7 @@ For each PR in your lane:
    PNG screenshots for anything a user sees (visually inspect each one; non-blank; no secrets on screen). Screenshots
    are full-screen captures of the real display (dom0 root window on `:0`, or the VM's whole framebuffer over
    VNC/QMP), never cropped window grabs or simulated/stub GUI renderings; when the behavior is a sequence, also
-   record a short video of the real screen (root-window frames at ~2 fps or x11grab; an inline animated WebP), only if it
+   record a short video of the real screen (root-window frames at ~2 fps or x11grab; a WebM/VP9 video uploaded with gh_attach.py and shown in GitHub's inline player), only if it
    helps review, always with the cursor, click markers and pressed keys visible (overlay, or drawn afterwards from the
    run's timestamped event log of pointer moves, clicks and keys). Add
    anything else that spares reviewers a reproduction (pcaps, configs, generated files). (user rules, 12 Dec)
@@ -46,7 +46,8 @@ For each PR in your lane:
    `python3 /tmp/opencode/completion-20261212/add_traces.py <spec.json>` (dry run) and `--post`: `insert_text` = the Tested
    paragraph with the README permalink, `insert_marker` = its first words, `blocks` = your traces (files in the
    tracker at TRACKER_SHA), `replace` = exact fixes of stale sentences (e.g. an old "not tested live" line); embed
-   full-screen screenshots or the GIF with `https://github.com/faycalbaklouti/qubes-os-security-lab/raw/<sha>/<path>`.
+   full-screen screenshots with `https://github.com/faycalbaklouti/qubes-os-security-lab/raw/<sha>/<path>`, and a video as the
+   bare URL printed by `gh_attach.py`, alone in its own paragraph.
    Re-read the PR's comments and reviews first, never change text a maintainer quoted, one edit per PR, and log it:
    `/tmp/opencode/completion-20261212/log_action.sh "edited <owner>/<repo>#<n> body: Tested paragraph + traces at <sha>"`.
 5a. Also write `proof/<...>/traces.md` (user rule, 12 Dec): the full test traces ready to paste below the PR
