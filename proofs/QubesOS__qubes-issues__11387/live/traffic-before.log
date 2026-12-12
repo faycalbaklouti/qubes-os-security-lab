@@ -1,0 +1,139 @@
+######## before: NetVM template gentoo-minimal  (Sat Dec 12 03:30:37 PM UTC 2026) boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da
++ qvm-firewall e2e-qig-cl list
+NO  ACTION  HOST            PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  203.0.113.9/32  -         -        -               -          -       -
+1   drop    -               -         -        -               -          -       -
++ qvm-start e2e-qig-gw
+exit=0
++ [gw] systemctl is-active qubes-network qubes-iptables qubes-antispoof qubes-firewall
+active inactive inactive inactive
++ [gw] sysctl net.ipv4.ip_forward; command -v nft
+net.ipv4.ip_forward = 1
+nft: not found
++ [gw] ls /etc/xen/scripts/vif-route-qubes
+ls: cannot access '/etc/xen/scripts/vif-route-qubes': No such file or directory
++ [gw] nft list ruleset (tables/chains)
+Running as unit: e2e-sniff.service; invocation ID: 9e790fbdbe454c63b80c52e803f68ad4
+active
++ qvm-start e2e-qig-cl
+exit=0
++ [client] ip -4 addr show eth0; ip route
+lo               UNKNOWN        127.0.0.1/8 
+eth0             UP             10.137.0.11/32 
+default via 10.137.0.10 dev eth0 onlink 
+10.137.0.10 dev eth0 scope link 
++ [client] ping -c3 -W2 198.51.100.7   (blocked by the qube's firewall rules)
+3 packets transmitted, 0 received, 100% packet loss, time 2028ms
+
++ [client] curl -m4 http://198.51.100.7/   (blocked)
+curl-exit=28
++ [client] ping -c3 -W2 203.0.113.9   (allowed)
+3 packets transmitted, 0 received, 100% packet loss, time 2058ms
+
++ [gw] ip -s link (interfaces and counters)
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> 
+eth0             UP             00:16:3e:5e:6c:00 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+vif1770.0        DOWN           fe:ff:ff:ff:ff:ff <BROADCAST,MULTICAST> 
+  eth0:     600       9    0    0    0     0          0         0      656       8    0    0    0     0       0          0
+vif1770.0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
++ [up] packets seen on the uplink qube's interfaces (what left the NetVM): python3 sniff.py (AF_PACKET)
+vif1768.0        UP             fe:ff:ff:ff:ff:ff <BROADCAST,MULTICAST,UP,LOWER_UP> 
+--- captured IPv4 packets:
+--- end (0 lines)
++ [dom0] libxl log for the client's vif
++ [gw] tail /var/log/xen/xldevd.log (backend hotplug of the client's vif)
+libxl: cannot execute /etc/xen/scripts/vif-route-qubes: No such file or directory
+libxl: error: libxl_exec.c:117:libxl_report_child_exitstatus: /etc/xen/scripts/vif-route-qubes online [734] exited with error status 255
++ [gw] nft list chain ip qubes forward; nft list chain ip qubes-firewall (if present)
+/bin/bash: line 1: nft: command not found
+/bin/bash: line 1: nft: command not found
++ [gw] journalctl -u qubes-network-uplink@eth0 -u qubes-firewall
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: Starting qubes-network-uplink@eth0.service...
+Dec 12 15:30:58 e2e-qig-gw setup-ip[511]: /usr/lib/qubes/setup-ip: line 188: /usr/lib/qubes/qubes-setup-dnat-to-ns: No such file or directory
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: qubes-network-uplink@eth0.service: Main process exited, code=exited, status=127/n/a
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: qubes-network-uplink@eth0.service: Failed with result 'exit-code'.
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: Failed to start qubes-network-uplink@eth0.service.
++ [gw] journal: vif/hotplug/network errors
+Dec 12 15:30:58 localhost (udev-worker)[300]: eth0: Process '/usr/bin/systemctl restart --job-mode=replace qubes-network-uplink@eth0.service' failed with exit code 1.
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: Starting qubes-network-uplink.service...
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: Starting qubes-network.service...
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: Starting qubes-network-uplink@eth0.service...
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: Finished qubes-network.service.
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: qubes-network-uplink@eth0.service: Main process exited, code=exited, status=127/n/a
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: qubes-network-uplink@eth0.service: Failed with result 'exit-code'.
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: Failed to start qubes-network-uplink@eth0.service.
+Dec 12 15:30:58 e2e-qig-gw systemctl[456]: Job for qubes-network-uplink@eth0.service failed because the control process exited with error code.
+Dec 12 15:30:58 e2e-qig-gw systemctl[456]: See "systemctl status qubes-network-uplink@eth0.service" and "journalctl -xeu qubes-network-uplink@eth0.service" for details.
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: qubes-network-uplink.service: Main process exited, code=exited, status=1/FAILURE
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: qubes-network-uplink.service: Failed with result 'exit-code'.
+Dec 12 15:30:58 e2e-qig-gw systemd[1]: Failed to start qubes-network-uplink.service.
+Dec 12 15:30:59 e2e-qig-gw qubes.VMShell+-dom0[710]: ls: cannot access '/etc/xen/scripts/vif-route-qubes': No such file or directory
+Dec 12 15:31:11 e2e-qig-gw kernel: vif vif-1770-0 vif1770.0: Guest Rx ready
+qvm-remove: error: Got empty response from qubesd. See journalctl in dom0 for details.
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-remove", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_remove.py", line 42, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 195, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-remove", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_remove.py", line 42, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 195, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+######## before done

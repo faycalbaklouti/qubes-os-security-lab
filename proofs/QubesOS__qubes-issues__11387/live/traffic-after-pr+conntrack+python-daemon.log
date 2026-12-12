@@ -1,0 +1,136 @@
+######## after-pr+conntrack+python-daemon: NetVM template e2e-qig-tpl-full  (Sat Dec 12 03:27:59 PM UTC 2026) boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da
++ qvm-firewall e2e-qig-cl list
+NO  ACTION  HOST            PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  203.0.113.9/32  -         -        -               -          -       -
+1   drop    -               -         -        -               -          -       -
++ qvm-start e2e-qig-gw
+exit=0
++ [gw] systemctl is-active qubes-network qubes-iptables qubes-antispoof qubes-firewall
+active active active active
++ [gw] sysctl net.ipv4.ip_forward; command -v nft
+net.ipv4.ip_forward = 1
+/sbin/nft
++ [gw] ls /etc/xen/scripts/vif-route-qubes
+-rwxr-xr-x 1 root root 8511 Dec 12 14:33 /etc/xen/scripts/vif-route-qubes
++ [gw] nft list ruleset (tables/chains)
+table ip qubes {
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+	chain antispoof {
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+	chain input {
+		type filter hook input priority filter; policy drop;
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+	chain custom-input {
+	chain custom-forward {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+table ip6 qubes {
+	chain antispoof {
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+	chain _icmpv6 {
+	chain input {
+		type filter hook input priority filter; policy drop;
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+	chain custom-input {
+	chain custom-forward {
+table ip qubes-firewall {
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+Running as unit: e2e-sniff.service; invocation ID: fe0a41cbb17943d1ac803bf6745eb284
+active
++ qvm-start e2e-qig-cl
+exit=0
++ [client] ip -4 addr show eth0; ip route
+lo               UNKNOWN        127.0.0.1/8 
+eth0             UP             10.137.0.11/32 
+default via 10.137.0.10 dev eth0 onlink 
+10.137.0.10 dev eth0 scope link 
++ [client] ping -c3 -W2 198.51.100.7   (blocked by the qube's firewall rules)
+3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2055ms
+
++ [client] curl -m4 http://198.51.100.7/   (blocked)
+curl-exit=7
++ [client] ping -c3 -W2 203.0.113.9   (allowed)
+3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2055ms
+
++ [gw] ip -s link (interfaces and counters)
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> 
+eth0             UP             00:16:3e:5e:6c:00 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+vif1746.0        UP             fe:ff:ff:ff:ff:ff <BROADCAST,MULTICAST,UP,LOWER_UP> 
+  eth0:     880      11    0    0    0     0          0         0      950      11    0    0    0     0       0          0
+vif1746.0:    1044      14    0    0    0     0          0         0     1436      14    0    0    0     0       0          0
++ [up] packets seen on the uplink qube's interfaces (what left the NetVM): python3 sniff.py (AF_PACKET)
+vif1744.0        UP             fe:ff:ff:ff:ff:ff <BROADCAST,MULTICAST,UP,LOWER_UP> 
+--- captured IPv4 packets:
+15:28:33 vif1744.0 in 10.137.0.10 > 203.0.113.9 ICMP type 8
+15:28:33 vif1744.0 out 10.137.0.6 > 10.137.0.10 ICMP type 3
+15:28:34 vif1744.0 in 10.137.0.10 > 203.0.113.9 ICMP type 8
+15:28:34 vif1744.0 out 10.137.0.6 > 10.137.0.10 ICMP type 3
+15:28:35 vif1744.0 in 10.137.0.10 > 203.0.113.9 ICMP type 8
+15:28:35 vif1744.0 out 10.137.0.6 > 10.137.0.10 ICMP type 3
+--- end (6 lines)
++ [dom0] libxl log for the client's vif
++ [gw] tail /var/log/xen/xldevd.log (backend hotplug of the client's vif)
++ [gw] nft list chain ip qubes forward; nft list chain ip qubes-firewall (if present)
+table ip qubes {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+	}
+}
+table ip qubes-firewall {
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		ip saddr 10.137.0.11 jump qbs-10-137-0-11
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname != "vif*" ip saddr 10.137.0.11 drop
+	}
+
+	chain postrouting {
+		type filter hook postrouting priority raw; policy accept;
+		oifname != "vif*" ip daddr 10.137.0.11 drop
+	}
+
+	chain qbs-10-137-0-11 {
+		ip daddr 203.0.113.9 accept
+		reject with icmp admin-prohibited
+		reject with icmp admin-prohibited
+	}
+}
++ [gw] journalctl -u qubes-network-uplink@eth0 -u qubes-firewall
+Dec 12 15:28:17 e2e-qig-gw systemd[1]: Starting qubes-firewall.service...
+Dec 12 15:28:17 e2e-qig-gw systemd[1]: Starting qubes-network-uplink@eth0.service...
+Dec 12 15:28:17 e2e-qig-gw systemd[1]: Started qubes-firewall.service.
+Dec 12 15:28:17 e2e-qig-gw systemd[1]: Finished qubes-network-uplink@eth0.service.
++ [gw] journal: vif/hotplug/network errors
+Dec 12 15:28:17 e2e-qig-gw systemd[1]: Finished qubes-iptables.service.
+Dec 12 15:28:17 e2e-qig-gw systemd[1]: Starting qubes-firewall.service...
+Dec 12 15:28:17 e2e-qig-gw systemd[1]: Starting qubes-network-uplink@eth0.service...
+Dec 12 15:28:17 e2e-qig-gw systemd[1]: Started qubes-firewall.service.
+Dec 12 15:28:17 e2e-qig-gw systemd[1]: Starting qubes-network.service...
+Dec 12 15:28:17 e2e-qig-gw systemd[1]: Finished qubes-network-uplink@eth0.service.
+Dec 12 15:28:17 e2e-qig-gw systemd[1]: Finished qubes-network-uplink.service.
+Dec 12 15:28:17 e2e-qig-gw systemd[1]: Finished qubes-network.service.
+Dec 12 15:28:25 e2e-qig-gw root[798]: /etc/xen/scripts/vif-route-qubes: online type_if=vif XENBUS_PATH=backend/vif/1746/0
+Dec 12 15:28:25 e2e-qig-gw systemd-networkd[482]: vif1746.0: Link UP
+Dec 12 15:28:25 e2e-qig-gw root[835]: /etc/xen/scripts/vif-route-qubes: Successful vif-route-qubes online for vif1746.0.
+Dec 12 15:28:25 e2e-qig-gw root[837]: /etc/xen/scripts/vif-route-qubes: Writing backend/vif/1746/0/hotplug-status connected to xenstore.
+Dec 12 15:28:28 e2e-qig-gw kernel: vif vif-1746-0 vif1746.0: Guest Rx ready
+Dec 12 15:28:28 e2e-qig-gw systemd-networkd[482]: vif1746.0: Gained carrier
+Dec 12 15:28:30 e2e-qig-gw systemd-networkd[482]: vif1746.0: Gained IPv6LL
+######## after-pr+conntrack+python-daemon done
