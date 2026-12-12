@@ -848,7 +848,7 @@ comm -23 \
   <(gpg --batch --export-ownertrust 2>/dev/null | awk -F: '$2==6{print $1}' | sort)
 ```
 
-It prints the fingerprint of every key that GnuPG treats as ultimately trusted although that trust was never set with GnuPG's trust commands. Keys you trusted yourself are listed in `gpg --export-ownertrust` with the value `6`, so they are left out. A planted key is not listed there. No output is the good result.
+It prints the fingerprint of every key that GnuPG treats as ultimately trusted although that trust was never set with GnuPG's trust commands. Keys you trusted yourself are listed in `gpg --export-ownertrust` with the value `6`, so they are left out. A planted key is not listed there. No output is the good result. A key you trust on purpose with a `trusted-key` line in `gpg.conf` is printed too; ignore that one.
 
 ### Clean up, if the check printed a key
 
@@ -860,7 +860,7 @@ echo 'FINGERPRINT:2:' | gpg --batch --import-ownertrust
 
 GnuPG answers `gpg: changing ownertrust from 6 to 2`. Then run the check again. It must print nothing, and signatures made with that key are reported as `TRUST_UNDEFINED` again.
 
-Tested on 12 December 2026. The clean-up was run against GnuPG 2.4.5 and 2.4.7 in containers. The check and the clean-up were run end to end with GnuPG 2.4.9 and `qubes-gpg-split` 2.0.87 in throwaway qubes on a bare-metal Qubes OS 4.3 system: the check printed the planted key and nothing after the reset. On all three versions `gpg --batch --update-trustdb` left the planted trust in place, and on 2.4.9 `gpg --batch --check-trustdb` did too.
+Tested on 12 December 2026. The clean-up was run against GnuPG 2.4.5 and 2.4.7 in containers. The check and the clean-up were run end to end with GnuPG 2.4.9 and `qubes-gpg-split` 2.0.87 in throwaway qubes on a bare-metal Qubes OS 4.3 system: the check printed the planted key and nothing after the reset. On all three versions `gpg --batch --update-trustdb` left the planted trust in place, and on 2.4.9 `gpg --batch --check-trustdb` did too. Commands, versions and logs of the bare-metal run: [proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key](../proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/README.md).
 
 The key can be planted again for as long as a compromised client keeps its access, so also do the next step.
 
