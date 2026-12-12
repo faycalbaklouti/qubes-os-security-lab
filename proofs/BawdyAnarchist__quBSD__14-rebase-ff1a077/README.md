@@ -1,0 +1,57 @@
+# quBSD #14 checked against upstream `main` (`ff1a077`)
+
+Upstream fixed most of what `BawdyAnarchist/quBSD#13` and `#14` reported in its own commits on 12 Dec 2026 (`ac75170` to `ff1a077`). One bug from #14 is still on `main`: `xephyr-xclip` never clears its Ctrl/Shift state, so after one Ctrl press a plain `v` typed into a Xephyr nest releases the clipboard to that nest. The rebased #14 is that two-line fix, tested below on FreeBSD 14.5.
+
+This run also found two more things:
+
+- Head `86d7cc8` of #14 is broken in `exec.poststart`. FreeBSD's `chflags` refuses `-R` together with `-h`, so with that head no appjail gets its `schg` flags or its securelevel (log below). This is one more reason to drop those hunks.
+- Upstream's new compat-name check in `exec.poststart` (`ff1a077`) still lets a rootjail make the host set `schg` on host directories. Root in the rootjail replaces `/compat` or `/usr/local` with an absolute symlink. When an appjail cloned from it starts, host-side `chflags -fR schg $R_MNT/compat/<name>/bin` (or `$R_MNT/usr/local/lib`) follows the symlink on the host. The only effect shown is that host files become immutable until host root clears the flag (the host was at securelevel -1). No code execution and no file read. The fix depends on a design choice, so it is left as a question for the maintainer and is not in the PR.
+
+## Environment
+
+FreeBSD 14.5-RELEASE-p5 amd64 (official BASIC-CLOUDINIT-zfs qcow2, SHA-256 checked) under KVM, KSM on the KVM host (no timing claims), host UUID `7805d91b-ecba-4780-97bd-f6fa48e7e52a`. FreeBSD clang 21.1.8, `xorg-vfbserver`/`xephyr` 21.1.26, `xclip` 0.13.99, `xdotool` 4.20260303.1, `bspwm` 0.9.12 (`clip-env.log`). quBSD trees: `main` = `ff1a077`, `fix` = `main` + `e818bf6`, `pr14` = `86d7cc8`. Cells were set up by hand as in the earlier B2F run (`setup-qubsd.sh`, plus `DEVFS_RULE="4"`, `/etc/devfs.rules` and `kern.racct.enable=1`).
+
+## 1. xephyr-xclip paste gate (still on `main`; fixed by the rebased #14)
+
+`clip-test.sh`: host display Xvfb `:0` with bspwm, two Xephyr nests `:11` and `:12`, and a fresh `xephyr-xclip` (both builds use `cc -DDEBUG -Wall -Wextra -Werror -std=c11`, no warnings). Each try copies `SECRET-from-nest-11` in `:11`, focuses the `:12` window, sends the listed host key events with `xdotool`, and then asks for CLIPBOARD from `:12` with `xclip -o`. Each case ran 3 times. All 3 runs gave the same result:
+
+| Keys before the paste request | `main` `ff1a077` | with the fix |
+|---|---|---|
+| none | denied | denied |
+| Ctrl+V | served | served |
+| Shift+Insert | served | served |
+| plain `v`, Ctrl never pressed | denied | denied |
+| Ctrl pressed and released, then plain `v` | **served** | denied |
+| Shift pressed and released, then plain `Insert` | **served** | denied |
+
+Full output: `clip-main.log`, `clip-fix.log`. Patch: `0001-xephyr-xclip.patch`.
+
+## 2. `chflags -R -h` in head `86d7cc8` of #14
+
+`chflags-Rh.log`: `chflags: the -R and -h options may not be specified together.`, exit 1. With the `pr14` tree, the appjail started with no `schg` on `/bin` or `/etc` and with securelevel `-1` instead of `1` (`poststart-pr14.log`). With `main` the appjail has `schg` and securelevel `1` (`poststart-main.log`).
+
+## 3. Host-side `chflags` follows rootjail symlinks (`main`, open question)
+
+`poststart-test.sh main` (`poststart-main.log`):
+
+```text
+$ qb cmd -y -r 0base "rm -rf /compat /usr/local; ln -s /var/q14host/compatroot /compat; ln -s /var/q14host/native /usr/local; ls -l /compat /usr/local"
+0base: created
+lrwxr-xr-x  1 root wheel 23 Dec 12 16:10 /compat -> /var/q14host/compatroot
+lrwxr-xr-x  1 root wheel 19 Dec 12 16:10 /usr/local -> /var/q14host/native
+0base: removed
+$ qb cmd -y -r work "sysctl -n security.jail.jailed"
+work: created
+1
+== host dirs after:
+drwxr-xr-x  2 root wheel schg,uarch 3 Dec 12 16:10 /var/q14host/compatroot/x/bin
+drwxr-xr-x  2 root wheel schg,uarch 2 Dec 12 16:10 /var/q14host/compatroot/x/etc
+drwxr-xr-x  2 root wheel schg,uarch 3 Dec 12 16:10 /var/q14host/native/lib
+drwxr-xr-x  2 root wheel schg,uarch 2 Dec 12 16:10 /var/q14host/native/sbin
+$ echo change >> /var/q14host/native/lib/hostfile   (as host root)
+poststart-test.sh: cannot create /var/q14host/native/lib/hostfile: Operation not permitted
+```
+
+`/var/q14host` is a host directory that is not part of any jail. Before the appjail started, none of these entries had `schg`. The lab used a harmless host path. With `/compat -> /usr`, the same code would reach host `/usr/local/bin` and `/usr/local/etc` (that case was not run).
+
+What was not tested: no real Xorg session or real jailed GUI app for test 1 (Xvfb and `xdotool` drive the same XI2 raw events). quBSD was set up by hand, not with the installer.
