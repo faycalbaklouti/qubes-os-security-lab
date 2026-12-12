@@ -1,0 +1,114 @@
+diff --git a/drivers/xen/evtchn.c b/drivers/xen/evtchn.c
+index 7e4a13e63..4225576b6 100644
+--- a/drivers/xen/evtchn.c
++++ b/drivers/xen/evtchn.c
+@@ -48,6 +48,7 @@
+ #include <linux/irq.h>
+ #include <linux/init.h>
+ #include <linux/mutex.h>
++#include <linux/capability.h>
+ #include <linux/cpu.h>
+ #include <linux/mm.h>
+ #include <linux/vmalloc.h>
+@@ -57,6 +58,8 @@
+ #include <xen/evtchn.h>
+ #include <xen/xen-ops.h>
+ #include <asm/xen/hypervisor.h>
++#include <asm/xen/hypercall.h>
++#include <xen/interface/event_channel.h>
+ 
+ struct per_user_data {
+ 	struct mutex bind_mutex; /* serialize bind/unbind operations */
+@@ -546,6 +549,14 @@ static long evtchn_ioctl(struct file *file,
+ 		struct ioctl_evtchn_bind bind;
+ 		struct user_evtchn *evtchn;
+ 
++		rc = -EPERM;
++		if (!capable(CAP_SYS_ADMIN))
++			break;
++
++		rc = -EACCES;
++		if (u->restrict_domid != UNRESTRICTED_DOMID)
++			break;
++
+ 		rc = -EFAULT;
+ 		if (copy_from_user(&bind, uarg, sizeof(bind)))
+ 			break;
+@@ -559,6 +570,52 @@ static long evtchn_ioctl(struct file *file,
+ 		break;
+ 	}
+ 
++	case IOCTL_EVTCHN_STATUS: {
++		struct ioctl_evtchn_status st;
++		struct evtchn_status evst = { 0 };
++
++		rc = -EFAULT;
++		if (copy_from_user(&st, uarg, sizeof(st)))
++			break;
++
++		if (st.dom == DOMID_SELF) {
++			rc = -ENOTCONN;
++			if (!find_evtchn(u, st.port))
++				break;
++			evst.dom = DOMID_SELF;
++			evst.port = st.port;
++			rc = HYPERVISOR_event_channel_op(EVTCHNOP_status,
++							 &evst);
++			if (rc != 0)
++				break;
++			st.status = evst.status;
++		} else {
++			rc = -EINVAL;
++			if (st.dom >= DOMID_FIRST_RESERVED || st.port != ~0U)
++				break;
++			rc = -EACCES;
++			if (u->restrict_domid != UNRESTRICTED_DOMID &&
++			    u->restrict_domid != st.dom)
++				break;
++			evst.dom = st.dom;
++			evst.port = ~0U;
++			rc = HYPERVISOR_event_channel_op(EVTCHNOP_status,
++							 &evst);
++			if (rc == -EINVAL) {
++				st.status = EVTCHNSTAT_closed;
++				rc = 0;
++			} else if (rc != 0) {
++				break;
++			} else {
++				st.status = evst.status;
++			}
++		}
++
++		if (copy_to_user(uarg, &st, sizeof(st)))
++			rc = -EFAULT;
++		break;
++	}
++
+ 	case IOCTL_EVTCHN_NOTIFY: {
+ 		struct ioctl_evtchn_notify notify;
+ 		struct user_evtchn *evtchn;
+diff --git a/include/uapi/xen/evtchn.h b/include/uapi/xen/evtchn.h
+index aef2b75f3..bd6632f53 100644
+--- a/include/uapi/xen/evtchn.h
++++ b/include/uapi/xen/evtchn.h
+@@ -110,4 +110,17 @@ struct ioctl_evtchn_bind {
+ 	unsigned int port;
+ };
+ 
++/*
++ * Query Xen event-channel status for @port bound to this file descriptor
++ * when @dom == DOMID_SELF, or check whether @dom exists when
++ * @dom != DOMID_SELF and @port == ~0U.
++ */
++#define IOCTL_EVTCHN_STATUS				\
++	_IOC(_IOC_READ | _IOC_WRITE, 'E', 8, sizeof(struct ioctl_evtchn_status))
++struct ioctl_evtchn_status {
++	unsigned int dom;
++	unsigned int port;
++	unsigned int status;
++};
++
+ #endif /* __LINUX_PUBLIC_EVTCHN_H__ */
+-- 
+2.43.0
+

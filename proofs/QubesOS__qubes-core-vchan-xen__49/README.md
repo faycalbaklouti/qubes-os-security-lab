@@ -1,10 +1,8 @@
 # QubesOS/qubes-core-vchan-xen#49: peer checks through IOCTL_EVTCHN_STATUS instead of privcmd
 
-PR head tested: `50573168`, built as `qubes-libvchan-xen-4.2.8-1.fc44.l3pr49` and installed in a template clone. Stock: the official `qubes-libvchan-xen-4.2.8-1.fc44` (see `BUILD.md`).
+PR head tested: `50573168`, built as `qubes-libvchan-xen-4.2.8-1.fc44.l3pr49` and installed in a template clone. Stock: the official `qubes-libvchan-xen-4.2.8-1.fc44` (see `../BUILD.md`).
 
-Environment: bare-metal Qubes OS 4.3.2, Xen 4.19.6, qube kernel 6.18.64-1.qubes.fc41, template `fedora-44-xfce`. Date: 2026-12-12.
-
-KSM: off (dom0 `/sys/kernel/mm/ksm/run` = 0 during the runs; Xen does not merge guest pages).
+Environment: bare-metal Qubes OS 4.3.2 (bare-metal host), Xen 4.19.6, qube kernel 6.18.64-1.qubes.fc41, template `fedora-44-xfce`. Date: 2026-12-12.
 
 ## The kernel side
 
@@ -32,5 +30,18 @@ Script `t49.sh`, raw output `run.log`, console excerpts `v49-*-console-excerpt.t
 In every qube that booted, the normal call after the peer restart, the 3 MB call from the peer into the qube, and 5 dom0 -> qube calls worked.
 
 So: with the PR and a kernel that has the ioctl, qubes run with restricted privcmd, hold no privcmd descriptor, and still notice a dead peer as quickly as today. On today's kernels (v49-5) nothing changes. With restricted privcmd but no ioctl (v49-4) qubes boot, but a peer that is destroyed without closing the vchan is not noticed; that combination should not be shipped.
+
+## Second kernel variant
+
+The audit already had a kernel patch for this ioctl, written for QubesOS/qubes-issues#9717 (`xen-evtchn-add-IOCTL_EVTCHN_STATUS-variant2.patch` here). It is stricter than the one above: `DOMID_SELF` queries only work for ports bound to the same file descriptor, a query about another domain must use port `~0U`, and Xen's `EINVAL` for that probe is returned as success (status closed). It also requires `CAP_SYS_ADMIN` for `IOCTL_EVTCHN_BIND_STATIC` and hardens `bind_evtchn_to_irq_chip()` in `events_base.c`, which is built into the kernel; only its `drivers/xen/evtchn.c` and uapi header parts could go into the module, so the `events_base.c` hunk was not tested. The module was built the same way (`xen-evtchn.ko` SHA-256 `1ab81efb...`). The cases that depend on the kernel were rerun with it (`run-kernel-variant2.log`, script `t49b.sh`):
+
+| Qube | libvchan | Kernel | privcmd | Boots | privcmd held by agents | Caller after peer is killed |
+|---|---|---|---|---|---|---|
+| v49-1 | stock | stock | unrestricted | yes | yes | exits after 10 s |
+| v49-2 | stock | variant-2 ioctl | restricted | **no** (`qvm-start` fails after 62 s, `qubes-sysinit` hangs) | n/a | n/a |
+| v49-3 | **PR** | variant-2 ioctl | restricted | yes | **none** | exits after 10 s |
+| v49-6 | PR | variant-2 ioctl | unrestricted | yes | none | exits after 10 s |
+
+Same results as with the first variant: the PR works with both implementations of the ABI.
 
 Not covered: the dom0 side (dom0 keeps libxenctrl by design) and stubdomains (`CONFIG_STUBDOM` build) were not run. The kernel ioctl is a lab patch and not in any upstream kernel yet; the PR is only useful once a kernel with this (or an equivalent) ioctl ships.
