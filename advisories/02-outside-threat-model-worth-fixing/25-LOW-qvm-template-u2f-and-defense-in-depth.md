@@ -9,6 +9,8 @@
 | **Reproducers** | [`reproducers/H07-H08-u2f-splitgpg2-qvm-template/`](../../reproducers/H07-H08-u2f-splitgpg2-qvm-template/), [`reproducers/H05B-01-to-03-paranoid-restore-and-appicons/`](../../reproducers/H05B-01-to-03-paranoid-restore-and-appicons/), [`reproducers/H12-01-to-04-firewall-nftables/`](../../reproducers/H12-01-to-04-firewall-nftables/) |
 | **Verified split fixes (`main` & `release4.3`)** | [`h08-01-qubes-core-admin-client-qvm-template-main.patch`](../../patches/verified/core-python/h08-01-qubes-core-admin-client-qvm-template-main.patch) ([`r43`](../../patches/verified/core-python/h08-01-qubes-core-admin-client-qvm-template-r43.patch)) & [`h07-qubes-app-u2f-ctap-main.patch`](../../patches/verified/core-python/h07-qubes-app-u2f-ctap-main.patch) (deep CBOR sanitization + CTAP 2.1 `permissions` checks: [index & logs](../../patches/verified/core-python/README.md); replaces [withdrawn combined patch 04](../../patches/third-pass/04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch) & earlier [`10-qubes-app-u2f`](../../patches/third-pass/10-qubes-app-u2f-ctap-validation.patch)) |
 
+> **Corrected 12 Dec: upstream status per patch.** Which fixes on this page went upstream, which are in end-to-end tests, and why the others were not sent: [unsent patches, 12 Dec](../../docs/not-sent-accounting-2026-12-12.md#3-f-per-patch-status-for-advisories-that-share-a-repository-with-a-submission).
+
 ## Plain-English summary
 
 This page collects the remaining verified low-severity, opt-in, and defense-in-depth defects uncovered during the third-pass deep hunt across 12 hunter lanes. None qualify as Qubes Security Bulletins, but each is a real code bug worth fixing upstream.

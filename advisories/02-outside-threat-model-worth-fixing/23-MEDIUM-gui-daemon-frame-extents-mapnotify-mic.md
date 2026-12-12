@@ -11,6 +11,8 @@
 | **Reproducers & trace** | [`reproducers/H03-01-to-04-gui-daemon-invariants/`](../../reproducers/H03-01-to-04-gui-daemon-invariants/) (`test_frame_extents_invariant.c`, `test_mapnotify_uninit.c`, `test_mic_untrusted_qdb.py`), [Trace 16](../../traces/16-gui-daemon-override-redirect-border-bypass-and-invariants.txt) |
 | **Split build+sanitizer-verified fix (`main` & `release4.3`)** | [`h03-qubes-gui-daemon-frame-extents-mapnotify-mic-main.patch`](../../patches/verified/userspace-c/h03-qubes-gui-daemon-frame-extents-mapnotify-mic-main.patch) / [`r43`](../../patches/verified/userspace-c/h03-qubes-gui-daemon-frame-extents-mapnotify-mic-r43.patch) (ported to `release4.3` with `sys-audio` restart `attached_vms` resync; [FC41/FC44 build, Xvfb, MSan & pytest log](../../verification/verified-patches/userspace-c/h03-gui-daemon-invariants-build-and-test.log); historical combined [`02-qubes-gui-daemon`](../../patches/third-pass/02-qubes-gui-daemon-override-redirect-border-and-invariants.patch)) |
 
+> **Corrected 12 Dec: upstream status per patch.** Which fixes on this page went upstream, which are in end-to-end tests, and why the others were not sent: [unsent patches, 12 Dec](../../docs/not-sent-accounting-2026-12-12.md#3-f-per-patch-status-for-advisories-that-share-a-repository-with-a-submission).
+
 ## Plain-English summary
 
 Three non-QSB bugs in `qubes-gui-daemon` weaken `dom0` window-placement enforcement, leak 4 bytes of `dom0` stack memory per tray map event, and misplace trust in an AudioVM's QubesDB:

@@ -8,6 +8,8 @@
 | **Hostile review** | Covered by the third review ([`verification/03`](../../verification/03-fable-5-2-adversarial-did-and-vpn-review.md), section 1 and section 4 item 5). |
 | **Fix** | [`patches/qubes-gui-agent-linux.patch`](../../patches/qubes-gui-agent-linux.patch). Review points are still open. |
 
+> **Corrected 12 Dec: upstream status per patch.** Which fixes on this page went upstream, which are in end-to-end tests, and why the others were not sent: [unsent patches, 12 Dec](../../docs/not-sent-accounting-2026-12-12.md#3-f-per-patch-status-for-advisories-that-share-a-repository-with-a-submission).
+
 ## Plain-English summary
 
 Inside every Linux qube, a helper called `qubes-gui` runs as root and forwards windows to dom0. It reads window properties that any app in the same qube can set, and it trusts their size and format too much. An ordinary app in the qube can make this root helper read or write outside its buffers.

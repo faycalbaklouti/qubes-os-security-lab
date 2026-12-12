@@ -8,6 +8,8 @@
 | **Hostile review** | Covered by the first review ([`verification/01`](../../verification/01-fable-5-2-adversarial-qsb-review.md)), which downgraded every item. |
 | **Fix** | [`patches/qubes-core-admin-addon-whonix.patch`](../../patches/qubes-core-admin-addon-whonix.patch); the same 4 commits (identical `git patch-id`) are strict-`git am`-verified on `main` and `release4.3` as [`pass2-unified/qubes-core-admin-addon-whonix-main.patch`](../../patches/verified/post-saturation/pass2-unified/qubes-core-admin-addon-whonix-main.patch) / [`-r43`](../../patches/verified/post-saturation/pass2-unified/qubes-core-admin-addon-whonix-r43.patch) (`pylint` 0 warnings, `pytest` 10/10 and 9/9). |
 
+> **Corrected 12 Dec: upstream status per patch.** Which fixes on this page went upstream, which are in end-to-end tests, and why the others were not sent: [unsent patches, 12 Dec](../../docs/not-sent-accounting-2026-12-12.md#3-f-per-patch-status-for-advisories-that-share-a-repository-with-a-submission).
+
 ## Plain-English summary
 
 A Whonix workstation qube is only anonymous while its network goes through a Whonix gateway. Qubes does not stop you from pointing it at `sys-firewall` instead. If you do, its traffic leaves with your real address. That is a user mistake, not a vulnerability, but it is an easy and costly one, so guard rails are worth having.

@@ -12,6 +12,8 @@ In plain English: in Qubes Manager (`dom0`), error messages from a backup/restor
 | **Hostile reviews** | [`03-gemini-hostile-review-qubes-manager.md`](../../verification/verified-patches/frontiers/03-gemini-hostile-review-qubes-manager.md) & [`11-opus-hostile-review-qmgr-and-advisories-32-36.md`](../../verification/verified-patches/frontiers/11-opus-hostile-review-qmgr-and-advisories-32-36.md) (all round-1 and round-2 `Apply`+`OK` edge cases resolved). |
 | **Verified patches** | [`qubes-manager-main.patch`](../../patches/verified/frontiers/qubes-manager-main.patch), [`qubes-manager-r43.patch`](../../patches/verified/frontiers/qubes-manager-r43.patch) |
 
+> **Corrected 12 Dec: upstream status per patch.** Which fixes on this page went upstream, which are in end-to-end tests, and why the others were not sent: [unsent patches, 12 Dec](../../docs/not-sent-accounting-2026-12-12.md#3-f-per-patch-status-for-advisories-that-share-a-repository-with-a-submission).
+
 ## Summary of verified defects & fixes
 
 1. **Unescaped Qt rich-text rendering of VM-supplied strings (`backup.py`, `restore.py`, `qvm_template_gui.py`, `utils.py`):**

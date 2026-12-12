@@ -2,6 +2,8 @@
 
 > **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** The firstboot USB-keyboard choice is really ignored (DOM0-REM-01, MEDIUM), but this was not shown on a live first boot. The other items need dom0 administrator actions or non-default setups, or have no security impact (XSW-04, XSW-08, DOM0-REM-02, DOM0-REM-03, DOM0-BOM-01, DOM0-BOM-03). **The U2F policy claim (XSW-07) is retracted:** it is upstream's intended design, and its patch hunk was removed. The "100%" coverage statements in this file are retracted too. Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
+> **Corrected 12 Dec: upstream status per patch.** Which fixes on this page went upstream, which are in end-to-end tests, and why the others were not sent: [unsent patches, 12 Dec](../../docs/not-sent-accounting-2026-12-12.md#3-e-qubes-anaconda-addon).
+
 ## Status after the second review pass
 
 | | |

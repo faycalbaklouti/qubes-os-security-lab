@@ -8,6 +8,8 @@
 | **Hostile review** | Covered by the first and second reviews ([`verification/01`](../../verification/01-fable-5-2-adversarial-qsb-review.md), [`verification/02`](../../verification/02-gemini-4-carbon-c-boundary-review.md)). |
 | **Fix** | [`patches/qubes-core-qrexec.patch`](../../patches/qubes-core-qrexec.patch). Review points are still open. |
 
+> **Corrected 12 Dec: upstream status per patch.** Which fixes on this page went upstream, which are in end-to-end tests, and why the others were not sent: [unsent patches, 12 Dec](../../docs/not-sent-accounting-2026-12-12.md#3-f-per-patch-status-for-advisories-that-share-a-repository-with-a-submission).
+
 ## Plain-English summary
 
 qrexec is how qubes talk to each other and to dom0, under rules kept in policy files. The tool that saves a policy file writes a temporary file into the live policy folder first. If that save is interrupted, for example by a full disk, the temporary file stays behind. Its name is not a valid policy file name, so the loader refuses the whole folder and every qube-initiated call is denied until someone removes the file in dom0.
