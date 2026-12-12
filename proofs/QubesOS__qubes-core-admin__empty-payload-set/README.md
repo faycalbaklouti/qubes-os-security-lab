@@ -45,4 +45,5 @@ Client `main`: new `test_022_del_last_rule` (expects payload `b''`) passes.
   (the last two are earlier attempts kept for completeness).
 - `trace-before.txt`, `trace-after.txt`: the main and main + fix runs as pasted in the PR (steps 1-6, journal, restore).
 - `unit-core-admin.txt`, `unit-core-admin-full.txt`, `unit-client.txt`: unit test output.
+- `unit-core-admin-main.log`, `unit-core-admin-fix.log`, `failed-core-admin-*.txt`: full `api_admin.py` + `api.py` runs on main and main + fix (36 vs 34 failures; the two extra on main are the new tests).
 - `0001-api-admin-allow-empty-payload-firewall-notes-Set.patch`: the fix as tested.
