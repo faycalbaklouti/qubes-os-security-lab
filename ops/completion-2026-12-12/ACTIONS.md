@@ -369,3 +369,23 @@
 - 2026-12-12 17:24 UTC edited QubesOS/qubes-vmm-xen#226 body: applied Opus 5.5 clarity judgement + Qubes 4.3.2 dom0 Xen hypervisor reboot & exhaustion traces at f6a22c2f / dea665bf (L8)
 - 2026-12-12 17:27 UTC edited QubesOS/qubes-core-admin-linux#251 body: applied Opus 5.5 clarity judgement + live Qubes 4.3.2 dom0 dracut reboot traces at c6549710 (L8)
 - 2026-12-12 17:30 UTC JQ14-B2D: edited linuxboot/heads#2280 body in place (QEMU qemu-coreboot-fbwhiptail-tpm2 + swtpm stock vs patched results, proof 60b85d4f; title [sec:high] unchanged) https://github.com/linuxboot/heads/issues/2280
+- 2026-12-12 18:15 UTC JQ15-U9: opened QubesOS/qubes-issues#11406 (installer OEMDRV autoload [sec:mid]) https://github.com/QubesOS/qubes-issues/issues/11406
+- 2026-12-12 18:17 UTC JQ15-U9: opened QubesOS/qubes-anaconda#43 (dracut: no OEMDRV autoload [sec:mid], signed f5dbb1b) https://github.com/QubesOS/qubes-anaconda/pull/43
+- 2026-12-12 18:17 UTC JQ15-U9: edited QubesOS/qubes-issues#11406 body in place to link qubes-anaconda#43
+- 2026-12-12 18:17 UTC JQ15-U9: opened QubesOS/qubes-issues#11407 (dom0 initramfs ignores LVM devices file [sec:mid]) https://github.com/QubesOS/qubes-issues/issues/11407
+- 2026-12-12 18:17 UTC JQ15-U9: opened QubesOS/qubes-core-admin-linux#255 (dracut: LVM devices file in hostonly initramfs [sec:mid], signed 696df56) https://github.com/QubesOS/qubes-core-admin-linux/pull/255
+- 2026-12-12 18:17 UTC JQ15-U9: edited QubesOS/qubes-issues#11407 body in place to link qubes-core-admin-linux#255
+- 2026-12-12 18:19 UTC JQ16-U12: opened QubesOS/qubes-core-agent-linux#715 'qubes-open: refuse to open desktop entries [bug:mid]' (signed eb8df404, proof cd09e801) https://github.com/QubesOS/qubes-core-agent-linux/pull/715
+- 2026-12-12 18:21 UTC JQ16-U12: edited QubesOS/qubes-issues#11364 body in place: one-sentence correction (Linux Xfce qubes affected via exo-open .desktop) linking QubesOS/qubes-core-agent-linux#715 https://github.com/QubesOS/qubes-issues/issues/11364
+- 2026-12-12 19:21 UTC JQ17-U5: opened QubesOS/qubes-core-admin#1022 (api/admin: don't send features-request on admin.Events [bug:mid], signed c15d3ca2) https://github.com/QubesOS/qubes-core-admin/pull/1022
+- 2026-12-12 19:21 UTC JQ17-U5: commented on QubesOS/qubes-issues#11202 (7ca6dd713b5a connection limit not backported to release4.3) https://github.com/QubesOS/qubes-issues/issues/11202#issuecomment-7658203582
+- 2026-12-12 19:32 UTC JQ18-U7 opened PR https://github.com/QubesOS/qubes-core-admin/pull/1023 (api: limit the number of entries in qubes.FeaturesRequest [bug:low]), signed 84dc557e (C639016166787AC6), code-signing success
+- 2026-12-12 19:40 UTC JQ20-L7b: QubesOS/qubes-core-agent-windows#20 body rewritten in place (live Win11 E2E proof 65c5360, 2 folds)
+- 2026-12-12 19:40 UTC JQ20-L7b: QubesOS/qubes-core-agent-windows#19 body rewritten in place (live E2E proof 7a5375e, 3 folds)
+- 2026-12-12 19:40 UTC JQ20-L7b: QubesOS/qubes-windows-utils#11 body rewritten in place (live E2E proof f5c12f3, outgoing Filecopy not claimed)
+- 2026-12-12 19:40 UTC JQ20-L7b: QubesOS/qubes-core-agent-windows#21 body rewritten in place (live E2E proof 0d5031a, head c37142d per omeg, Calculator/Notepad screenshots)
+- 2026-12-12 19:40 UTC JQ20-L7b: QubesOS/qubes-gui-agent-windows#15 body rewritten in place (live E2E proof 579e315, before/after screenshots)
+- 2026-12-12 19:40 UTC JQ20-L7b: QubesOS/qvm-create-windows-qube#102 body rewritten in place (live E2E proof 88e9672, traces trimmed 32KB->3 folds, local mirrors stated)
+- 2026-12-12 19:40 UTC JQ20-L7b: Whonix/Whonix-Installer#5 body+title edited: refuted where /r C:\ claim corrected, title -> [bug:low] (proof 9ba29f7)
+- 2026-12-12 19:40 UTC JQ20-L7b: Whonix/Whonix-Installer#4 body+title corrected in place: cross-user where /r C:\ claim retracted, narrowed to Downloads planting, [bug:mid]->[bug:low]
+- 2026-12-12 19:43 UTC Opened https://github.com/QubesOS/qubes-core-admin/pull/1024 (`backup: don't hang on errors when writing to a qube [bug:mid]`) fixing QubesOS/qubes-issues#9739 with live Qubes 4.3.2 bare-metal before/after proof
