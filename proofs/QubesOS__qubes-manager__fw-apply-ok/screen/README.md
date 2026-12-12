@@ -17,9 +17,29 @@ Each was taken with `timeout 15 gm import -window root png:-`, run as the deskto
 
 ## Video
 
-`qube-settings-ok-after-apply.mp4` (H.264, 1024x768, 56 s) shows the whole sequence from 11:07:21 to 11:09:19. It is made from 164 root-window frames grabbed by `../raw/rec.sh` (the same `gm import -window root`, one frame about every 0.7 s; the loop could not reach 2 per second). The frames were joined with ffmpeg's concat demuxer, each frame shown for the real time until the next one. Only the 75 s wait (11:07:50 to 11:09:01) plays 10x faster; nothing was drawn on the frames. `qube-settings-ok-after-apply.srt` is the caption file with the step and the matching log time for each part.
+`qube-settings-ok-after-apply.mp4` (H.264, 1024x768, 58.5 s) shows the whole sequence from 11:07:21 to 11:09:19. It is made from 164 root-window frames grabbed by `../raw/rec.sh` (the same `gm import -window root`, one frame about every 0.7 s; the loop could not reach 2 per second). Each frame is shown for the real time until the next one, except the 75 s wait (11:07:50 to 11:09:01), which plays 10x faster. A 2 s title card, "75 s wait, 10x speed", comes before the wait, and a small "75 s wait, 10x speed" label stays in the bottom-left corner while it plays. `qube-settings-ok-after-apply.srt` is the caption file with the step and the matching log time for each part.
 
-`qube-settings-ok-after-apply-key-moments.gif` (768x576, 27 s) has three parts in real time: setting 1 min and clicking Apply (11:07:41 to 11:07:50), the window before and right after OK (11:09:01 to 11:09:09), and the reopened window (11:09:13 to 11:09:19).
+`qube-settings-ok-after-apply-key-moments.gif` (768x576, 34 s) has three parts in real time. The first is ticking the box, setting 1 min and clicking Apply (11:07:35 to 11:07:50). The second is the window just before and right after OK (11:09:01 to 11:09:09). The third is the reopened window and the Cancel click (11:09:13 to 11:09:20).
+
+### Cursor, click and key overlay
+
+`gm import` does not capture the mouse pointer. So the pointer, the clicks and the keys were drawn onto the real frames afterwards by `../raw/overlay.py`, using only the run's own log, `../raw/run2-full-run.log`. The frames themselves are unchanged apart from these marks.
+
+| Log line (UTC) | Drawn as |
+|---|---|
+| `11:07:36 click at window+(29,558) tick 'Allow full access for'` | ring at (109,618), "left click: Allow full access for" |
+| `11:07:38 click at window+(189,559) click into the minutes box` | ring at (269,619), "left click: minutes box" |
+| `11:07:40 key ctrl+a` | "key: Ctrl+A" |
+| `11:07:41 key 1` | "typed: 1" |
+| `11:07:43 click at window+(780,641) Apply` | ring at (860,701), "left click: Apply" |
+| `11:09:03 click at window+(613,641) OK` | ring at (693,701), "left click: OK" |
+| `11:09:17 click at window+(699,641) Cancel` | ring at (779,701), "left click: Cancel" |
+
+Each click line is the logged `xdotool mousemove --window <id> X Y click 1` command. The screen position is the window position from the log's "window ... open" line, (80,60), plus the logged X,Y. These positions match the buttons in the captured frames.
+
+In each frame the arrow cursor is drawn at the position of the last logged pointer move before that frame. The test moves the pointer only together with a click. Before its first click (11:07:36) the pointer position isn't logged, so no cursor is drawn and a corner note says so. A red ring marked "L" (left button) stays at the click point for 1.2 s. A caption at the bottom names the click or key for 1.6 s.
+
+The log times have one-second resolution and are written right after each action. So a ring or caption can start up to about a second before the matching change shows on screen.
 
 ## What else is on screen
 

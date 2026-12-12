@@ -51,7 +51,7 @@ Full verbatim output is in `raw/run2-issue.log`, which has the commands and thei
 
 ## Screen captures
 
-See `screen/README.md`. It covers six whole-screen PNGs (`screen/s0` to `s5`) and an MP4 of the whole sequence with its caption file. The 75 s wait plays 10x faster in the MP4. There is also a GIF of the key moments (Apply, OK, reopened). All PNGs and several video frames were checked by eye. A locked KeePassXC test window from another test on the same machine is visible behind Qube Settings. It is unrelated to this report.
+See `screen/README.md`. It covers six whole-screen PNGs (`screen/s0` to `s5`) and an MP4 of the whole sequence with its caption file. The 75 s wait plays 10x faster in the MP4. There is also a GIF of the key moments (Apply, OK, reopened). Both show the mouse cursor, a ring and caption at each click, and captions for keys. These were drawn afterwards from the run log by `raw/overlay.py`, because the capture tool leaves out the pointer. All PNGs and several video frames were checked by eye. A locked KeePassXC test window from another test on the same machine is visible behind Qube Settings. It is unrelated to this report.
 
 The cropped window screenshots from run 1 are not used. The full-screen captures show the same states.
 
