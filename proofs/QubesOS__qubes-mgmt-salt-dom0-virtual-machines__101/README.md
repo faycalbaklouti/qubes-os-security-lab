@@ -14,7 +14,7 @@ With `qvm.sys-gui-vnc` enabled as a pillar top, the stock 4.3.19 pillar file bre
 
 ## Observation outside the PR's diff
 
-The same pillar computed for the GUI qube the way `qubesctl --targets` does it (`salt-call --local --id=sys-gui-vnc pillar.get ...`, as in `qubessalt/__init__.py`, excerpt in `qubessalt-pillar.txt`) is empty in every case, with both files: the pillar top assigns `qvm.sys-gui-vnc` to the `dom0` nodegroup only. So in this test the `qvm.sys-gui-vnc-vm` state, which writes `usermod -p '<hash>' user` into the GUI qube's `rc.local`, would fall back to its own default `!` whatever dom0's hash is. The PR's effect visible here is therefore the dom0 render (the failures and the `123456` value in dom0's pillar); whether any real `sys-gui-vnc` setup receives the hash was not tested (no `sys-gui-vnc` qube or management disposable was created on this shared host).
+`qubesctl --targets` builds a qube's pillar with `qubesctl --dom0-only --id=<qube> pillar.items` (`qubessalt/__init__.py`, excerpt in `qubessalt-pillar.txt`). Run that way for `--id=sys-gui-vnc`, the output has no `qvm:sys-gui-vnc-vm` key at all, with the stock file and with the PR file, while `--id=dom0` has it (`t101b.log`). The pillar top assigns `qvm.sys-gui-vnc` to the `dom0` nodegroup only. So in this test the `qvm.sys-gui-vnc-vm` state, which writes `usermod -p '<hash>' user` into the GUI qube's `rc.local`, would use its own default `!` whatever dom0's hash is. The PR's visible effect here is the dom0 render (the failures and the `123456` value in dom0's pillar). Whether a real `sys-gui-vnc` setup receives the hash some other way was not tested (no `sys-gui-vnc` qube or management disposable was created on this shared host). An earlier check with `salt-call --local --id=sys-gui-vnc pillar.get` (in `t101.log`) gave the same empty result.
 
 ## How the test was run
 
@@ -29,4 +29,4 @@ Bare-metal Qubes OS 4.3.2, dom0 kernel `6.18.64-1.qubes.fc41`, Xen 4.19.6. KSM i
 
 ## Files
 
-`t101.log` (colour codes removed), `trace-*.txt`, `traces.md`, `sys-gui-vnc.sls.pr101`, `qubessalt-pillar.txt`, `t101.sh`.
+`t101.log` (colour codes removed), `t101b.log` (the `qubesctl --dom0-only --id` check), `trace-*.txt`, `traces.md`, `sys-gui-vnc.sls.pr101`, `qubessalt-pillar.txt`, `t101.sh`, `t101b.sh`.
