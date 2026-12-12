@@ -1,0 +1,72 @@
+[client] $ ping -c 1 -W 2 10.0.2.1
+PING 10.0.2.1 (10.0.2.1): 56 data bytes
+64 bytes from 10.0.2.1: seq=0 ttl=64 time=5.019 ms
+
+--- 10.0.2.1 ping statistics ---
+1 packets transmitted, 1 packets received, 0% packet loss
+round-trip min/avg/max = 5.019/5.019/5.019 ms
+[rc=0, 0.03s]
+
+[server] $ uname -a
+Linux usbip-server 7.4.0-rc6-00548-gfa7760d03e5f #2 SMP PREEMPT_DYNAMIC Sat Dec 12 09:42:37 UTC 2026 x86_64 GNU/Linux
+[rc=0, 0.01s]
+
+[client] $ uname -a
+Linux usbip-client 7.4.0-rc6-00548-gfa7760d03e5f #2 SMP PREEMPT_DYNAMIC Sat Dec 12 09:42:37 UTC 2026 x86_64 GNU/Linux
+[rc=0, 0.01s]
+
+[server] $ modprobe dummy_hcd && modprobe usbip-host && usbipd -D && sleep 0.3
+usbip: info: Please load appropriate modules or export devices.
+libusbip: info: please load usbip-core.ko and usbip-host.ko
+[rc=0, 0.46s]
+
+[server] $ modprobe g_zero loopdefault=1 && for i in $(seq 1 30); do   BUSID=$(usbip list -l | awk '/busid / {print $3; exit}');   [ -n "$BUSID" ] && break;   sleep 0.1; done; echo BUSID=$BUSID; usbip bind -b "$BUSID"
+BUSID=1-1
+usbip: info: bind device on busid 1-1: complete
+[rc=0, 0.78s]
+
+[client] $ modprobe vhci-hcd
+
+[rc=0, 0.07s]
+
+[client] $ usbip attach -r 10.0.2.1 -b 1-1 && sleep 0.5 && usbip port
+Imported USB devices
+====================
+Port 00: <Port in Use> at High Speed(480Mbps)
+       Netchip Technology, Inc. : Linux-USB "Gadget Zero" (0525:a4a0)
+       1-1 -> usbip://10.0.2.1:3240/1-1
+           -> remote bus/dev 001/002
+[rc=0, 0.86s]
+
+[server] $ START=$(awk '$3 == "stub_recv_cmd_submit" {print "0x"$1; exit}' /proc/kallsyms); END=$(awk '$4 == "[usbip_host]" && $2 ~ /[tT]/ {print $1, $3}' /proc/kallsyms | sort | awk '$2 == "stub_recv_cmd_submit" {getline; print "0x"$1; exit}'); NTH=2; RX=$(for p in /proc/[0-9]*/comm; do   if grep -q 'stub_rx' "$p" 2>/dev/null; then     basename $(dirname "$p"); break;   fi; done); echo SYM_RANGE=$START..$END RX=$RX NTH=$NTH; echo 0 > /sys/kernel/debug/failslab/ignore-gfp-wait; echo 32 > /sys/kernel/debug/failslab/stacktrace-depth; echo $START > /sys/kernel/debug/failslab/require-start; echo $END > /sys/kernel/debug/failslab/require-end; echo $NTH > /proc/$RX/task/$RX/fail-nth
+SYM_RANGE=.. RX=119 NTH=2
+sh: write error: Invalid argument
+sh: write error: Invalid argument
+[rc=0, 0.60s]
+
+[client] $ e2e_usbip_tests patch3_zero_ctrl
+Found g_zero at /dev/bus/usb/001/002 (iface=0 ep_in=0x81 ep_out=0x02)
+patch3_zero_ctrl: reap_rc=0 status=-108 errno=0
+[rc=0, 0.05s]
+
+[server] $ dmesg | grep -E 'BUG: KASAN:|BUG: kernel NULL|Oops:' || true
+
+[rc=0, 0.02s]
+
+[server] $ echo 0 > /sys/kernel/debug/failslab/require-start; echo 0xffffffffffffffff > /sys/kernel/debug/failslab/require-end; echo 1 > /sys/kernel/debug/failslab/ignore-gfp-wait; usbip unbind -b 1-1 || true; usbip bind -b 1-1
+usbip: info: unbind device on busid 1-1: complete
+usbip: info: bind device on busid 1-1: complete
+[rc=0, 0.04s]
+
+[client] $ usbip detach -p 0 || true; sleep 0.3; usbip attach -r 10.0.2.1 -b 1-1 && sleep 0.5
+usbip: info: Port 0 is already detached!
+[rc=0, 0.92s]
+
+[client] $ e2e_usbip_tests loopback_verify 16
+Found g_zero at /dev/bus/usb/001/003 (iface=0 ep_in=0x81 ep_out=0x02)
+loopback_verify PASS: 16 x 4096-byte blocks (65536 bytes) matched byte-for-byte
+[rc=0, 1.71s]
+
+[client] $ usbip detach -p 0 || true
+usbip: info: Port 0 is now detached!
+[rc=0, 0.02s]

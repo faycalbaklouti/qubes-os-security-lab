@@ -1,0 +1,68 @@
+From b9ca878fd3c4e5a767f00194432578db6ae6a8e8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH 2/4] usbip: stub_rx: do not read priv->num_urbs after the
+ last submit
+
+The submit loop in stub_recv_cmd_submit() checks i < priv->num_urbs
+after each usb_submit_urb() or, for the requests handled by
+tweak_special_requests(), after calling stub_complete() directly. When
+the last URB of the request completes, stub_complete() moves priv to
+priv_tx and wakes the tx thread, which sends RET_SUBMIT and frees priv.
+The loop condition is then evaluated once more on the freed priv. For
+tweaked requests the completion runs synchronously in the rx thread, so
+only the tx thread has to run first. If the stale value is larger than
+the index, the loop goes on with priv->urbs[] of the freed object.
+
+The usbip client controls when this happens, since it chooses the
+requests.
+
+num_urbs is already a local variable with the same value, so use it.
+
+Fixes: ea44d190764b ("usbip: Implement SG support to vhci-hcd and stub driver")
+---
+Testing: live KASAN/UBSAN kernel at c7e6e95444f8, usbip between two
+KVM guests. The test sends 500 CLEAR_FEATURE(ENDPOINT_HALT) requests
+with stub_tx at SCHED_FIFO on the same vCPU as stub_rx, then 2,000
+more across vCPUs under SCHED_OTHER; plain testusb control and queued
+unlink runs also exercise the same path without scheduler tuning.
+
+Unpatched (7.4.0-rc6-00544-gc7e6e95444f8) server dmesg:
+  BUG: KASAN: slab-use-after-free in stub_rx_loop+0x2539/0x2fe0 [usbip_host]
+  Read of size 4 at addr ffff88800a256830 by task stub_rx/113
+  Allocated by task 113: ... stub_rx_loop+0x6d2/0x2fe0 [usbip_host]
+  Freed by task 114: ... (stub_tx)
+  (also hit unassisted during testusb: BUG: KASAN: slab-use-after-free in stub_rx_loop+0x2539/0x2fe0 [usbip_host])
+
+Patched (7.4.0-rc6-00548-gfa7760d03e5f):
+  patch2_clear_halt summary: target=500 completed=500
+  patch2_clear_halt summary: target=2000 completed=2000
+  (18/18 testusb runs rc=0; 0 KASAN/UBSAN reports in dmesg)
+
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
+identity. If the change looks right, could a maintainer take it over and
+sign it off under their own name? The change was prepared with an AI
+coding assistant.
+
+ drivers/usb/usbip/stub_rx.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/usbip/stub_rx.c b/drivers/usb/usbip/stub_rx.c
+index 377c2f83677c..d2981f17d838 100644
+--- a/drivers/usb/usbip/stub_rx.c
++++ b/drivers/usb/usbip/stub_rx.c
+@@ -624,8 +624,12 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	if (usbip_recv_iso(ud, priv->urbs[0]) < 0)
+ 		return;
+ 
+-	/* urb is now ready to submit */
+-	for (i = 0; i < priv->num_urbs; i++) {
++	/*
++	 * urb is now ready to submit. Once the last URB has completed,
++	 * stub_complete() and the tx thread may free priv, so do not read
++	 * priv->num_urbs here.
++	 */
++	for (i = 0; i < num_urbs; i++) {
+ 		if (!is_tweaked) {
+ 			ret = usb_submit_urb(priv->urbs[i], GFP_KERNEL);
+ 

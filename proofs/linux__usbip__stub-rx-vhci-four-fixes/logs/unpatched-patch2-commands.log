@@ -1,0 +1,56 @@
+[client] $ ping -c 1 -W 2 10.0.2.1
+PING 10.0.2.1 (10.0.2.1): 56 data bytes
+64 bytes from 10.0.2.1: seq=0 ttl=64 time=6.131 ms
+
+--- 10.0.2.1 ping statistics ---
+1 packets transmitted, 1 packets received, 0% packet loss
+round-trip min/avg/max = 6.131/6.131/6.131 ms
+[rc=0, 0.02s]
+
+[server] $ uname -a
+Linux usbip-server 7.4.0-rc6-00544-gc7e6e95444f8 #1 SMP PREEMPT_DYNAMIC Sat Dec 12 09:41:27 UTC 2026 x86_64 GNU/Linux
+[rc=0, 0.01s]
+
+[client] $ uname -a
+Linux usbip-client 7.4.0-rc6-00544-gc7e6e95444f8 #1 SMP PREEMPT_DYNAMIC Sat Dec 12 09:41:27 UTC 2026 x86_64 GNU/Linux
+[rc=0, 0.01s]
+
+[server] $ modprobe dummy_hcd && modprobe usbip-host && usbipd -D && sleep 0.3
+usbip: info: Please load appropriate modules or export devices.
+libusbip: info: please load usbip-core.ko and usbip-host.ko
+[rc=0, 0.45s]
+
+[server] $ modprobe g_zero loopdefault=1 && for i in $(seq 1 30); do   BUSID=$(usbip list -l | awk '/busid / {print $3; exit}');   [ -n "$BUSID" ] && break;   sleep 0.1; done; echo BUSID=$BUSID; usbip bind -b "$BUSID"
+BUSID=1-1
+usbip: info: bind device on busid 1-1: complete
+[rc=0, 0.67s]
+
+[client] $ modprobe vhci-hcd
+
+[rc=0, 0.04s]
+
+[client] $ usbip attach -r 10.0.2.1 -b 1-1 && sleep 0.5 && usbip port
+Imported USB devices
+====================
+Port 00: <Port in Use> at High Speed(480Mbps)
+       Netchip Technology, Inc. : Linux-USB "Gadget Zero" (0525:a4a0)
+       1-1 -> usbip://10.0.2.1:3240/1-1
+           -> remote bus/dev 001/002
+[rc=0, 0.79s]
+
+[server] $ RX=$(for p in /proc/[0-9]*/comm; do   if grep -q 'stub_rx' "$p" 2>/dev/null; then     basename $(dirname "$p"); break;   fi; done); TX=$(for p in /proc/[0-9]*/comm; do   if grep -q 'stub_tx' "$p" 2>/dev/null; then     basename $(dirname "$p"); break;   fi; done); echo RX=$RX TX=$TX; taskset -pc 0 $RX && taskset -pc 0 $TX && chrt -f -p 10 $TX
+RX=115 TX=116
+pid 115's current affinity list: 0-1
+pid 115's new affinity list: 0
+pid 116's current affinity list: 0-1
+pid 116's new affinity list: 0
+[rc=0, 0.15s]
+
+[client] $ e2e_usbip_tests patch2_clear_halt 500
+Found g_zero at /dev/bus/usb/001/002 (iface=0 ep_in=0x81 ep_out=0x02)
+patch2_clear_halt summary: target=500 completed=500
+[rc=0, 2.90s]
+
+[server] $ dmesg | grep -E 'BUG: KASAN:|Oops:' || true
+[    9.831210] BUG: KASAN: slab-use-after-free in stub_rx_loop+0x2539/0x2fe0 [usbip_host]
+[rc=0, 0.04s]

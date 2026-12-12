@@ -1,0 +1,57 @@
+[client] $ ping -c 1 -W 2 10.0.2.1
+PING 10.0.2.1 (10.0.2.1): 56 data bytes
+64 bytes from 10.0.2.1: seq=0 ttl=64 time=6.097 ms
+
+--- 10.0.2.1 ping statistics ---
+1 packets transmitted, 1 packets received, 0% packet loss
+round-trip min/avg/max = 6.097/6.097/6.097 ms
+[rc=0, 0.02s]
+
+[server] $ uname -a
+Linux usbip-server 7.4.0-rc6-00544-gc7e6e95444f8 #1 SMP PREEMPT_DYNAMIC Sat Dec 12 09:41:27 UTC 2026 x86_64 GNU/Linux
+[rc=0, 0.00s]
+
+[client] $ uname -a
+Linux usbip-client 7.4.0-rc6-00544-gc7e6e95444f8 #1 SMP PREEMPT_DYNAMIC Sat Dec 12 09:41:27 UTC 2026 x86_64 GNU/Linux
+[rc=0, 0.01s]
+
+[server] $ modprobe dummy_hcd && modprobe usbip-host && usbipd -D && sleep 0.3
+usbip: info: Please load appropriate modules or export devices.
+libusbip: info: please load usbip-core.ko and usbip-host.ko
+[rc=0, 0.38s]
+
+[server] $ modprobe g_zero loopdefault=1 && for i in $(seq 1 30); do   BUSID=$(usbip list -l | awk '/busid / {print $3; exit}');   [ -n "$BUSID" ] && break;   sleep 0.1; done; echo BUSID=$BUSID; usbip bind -b "$BUSID"
+BUSID=1-1
+usbip: info: bind device on busid 1-1: complete
+[rc=0, 0.55s]
+
+[client] $ modprobe vhci-hcd
+
+[rc=0, 0.06s]
+
+[client] $ usbip attach -r 10.0.2.1 -b 1-1 && sleep 0.5 && usbip port
+Imported USB devices
+====================
+Port 00: <Port in Use> at High Speed(480Mbps)
+       Netchip Technology, Inc. : Linux-USB "Gadget Zero" (0525:a4a0)
+       1-1 -> usbip://10.0.2.1:3240/1-1
+           -> remote bus/dev 001/002
+[rc=0, 0.78s]
+
+[client] $ echo 5 > /proc/sys/kernel/hung_task_timeout_secs
+
+[rc=0, 0.01s]
+
+[client] $ for p in /proc/[0-9]*/comm; do   if grep -q 'vhci_tx' "$p" 2>/dev/null; then     basename $(dirname "$p"); break;   fi; done
+105
+[rc=0, 0.04s]
+
+[server] $ ip link set eth0 down
+
+[rc=0, 0.02s]
+
+[client] $ e2e_usbip_tests patch4_unsent_unlink 105
+Found g_zero at /dev/bus/usb/001/002 (iface=0 ep_in=0x81 ep_out=0x02)
+Filler URBs submitted=8, vhci_tx(pid=105) blocked_in_sendmsg=1
+vhci sysfs detach port 0 returned rc=0 in 0 ms; waiting for DISCARDURB child & URB givebacks...
+[rc=-1, 25.32s]
