@@ -1,0 +1,1 @@
+Tested on bare-metal Qubes OS 4.3.2 with RPMs built from `main` (4d8c251) and from this branch, installed in dom0. With `main`, the qube's `qubes-guid` took 2997-3100 event-channel interrupts per 3000 pointer moves and 1060 per 500 key presses; with this change it took 0 and 113. All 500 key presses reached the qube's xterm with both builds. Full log and screenshots: <PROOF_URL>
