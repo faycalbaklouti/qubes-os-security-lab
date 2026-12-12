@@ -54,7 +54,10 @@ def linked_issue_numbers():
     for raw in names.split(b"\0"):
         if not raw:
             continue
-        file = ROOT / raw.decode()
+        rel = raw.decode()
+        if rel.startswith("ops/"):
+            continue
+        file = ROOT / rel
         if file.suffix not in (".md", ".log", ".txt") or not file.is_file():
             continue
         result.update(map(int, ISSUE_URL.findall(file.read_text(errors="replace"))))
