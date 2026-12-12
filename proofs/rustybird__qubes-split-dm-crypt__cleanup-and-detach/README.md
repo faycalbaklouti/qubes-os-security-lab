@@ -1,15 +1,20 @@
-# Verification record: `rustybird/qubes-split-dm-crypt` (`dom0/bin/qvm-block-split`)
+# Live record: `rustybird/qubes-split-dm-crypt`: an aborted unlock leaves both disposables running
 
-- **Upstream base:** `rustybird/qubes-split-dm-crypt` `main` `cd18d4232742de016c8f4bd89a6171192b247479`
-- **Environment:** Live Qubes OS 4.3.2 nested KVM lab (`qubes-core-dom0-4.3.53-1.fc41.noarch`, `qubes-core-admin-client-4.3.36-1.fc41.noarch`) + deterministic bash harness
-- **Raw trace:** [`live-qvm-block-4.3.2.log`](live-qvm-block-4.3.2.log)
+- **Upstream base:** `rustybird/qubes-split-dm-crypt` `main` `cd18d4232742de016c8f4bd89a6171192b247479` (`dom0/bin/qvm-block-split` unmodified, sha256 `5e31e7b94dd13f3c...`)
+- **Environment:** Qubes OS 4.3.2 nested lab, KSM on at L0 (`qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-admin-client-4.3.36-1.fc41`, dom0 boot_id `67a87fa9-1d40-4abe-a6a0-7488be1aa60a`). The `vm/` part was installed with `make install PREFIX=/usr/local` in a throwaway disposable template based on `fedora-44-xfce`, plus `cryptsetup` 2.8.9 copied to `/usr/local/sbin` (the template doesn't ship it) and the udev rule copied to `/etc/udev/rules.d` from `rc.local`. The source qube exposes a 64 MiB LUKS2 loop device. Throwaway qubes only, removed afterwards.
+- **Driver script:** [`run.sh`](run.sh) (dom0); the key files lived in a lab directory, the `echo` lines show them shortened as `/root/*.key`.
+- **Raw log:** [`live-abort-and-detach-4.3.2.log`](live-abort-and-detach-4.3.2.log)
 
-## Confirmed vs. Refuted Claims
+## Result
 
-1. **Confirmed (`dom0/bin/qvm-block-split:94-118`):** `header_disp()` only calls `qvm-kill "$HEADER_DISP"` after `"$@"` succeeds. Under `set -e`, a wrong passphrase, `Ctrl-C`, or failed `CheckDeviceUnparsed` exits after `transfer_keyfile` has copied `--key-file` into `HEADER_DISP:/run/split-dm-crypt/keyfile`, leaving both `HEADER_DISP` (with the keyfile in RAM) and `DEV_DISP` (with `$BLOCK_DEV` still attached) running.
-2. **Confirmed (`dom0/bin/qvm-block-split:210-238`):** `double_detach()` exits with `error: could not find dm device in ...` when `DEV_DISP` has no mapped `dm-*` device (so `qvm-block-split detach` cannot clean up a stranded `dm-device-disp*`), and does not verify that `dev_disp` is a `dm-device-disp*` `DispVM` before calling `split-dm-crypt.Unmap` and `qvm-kill`.
-3. **Refuted on live Qubes 4.3.2:** Multi-VM `--ro` block attachment is rejected by Qubes 4.3.2 (`Device ... already attached to ...`), and unattached rows in `qvm-block list` carry trailing spaces so descriptions ending in `)` do not match `sed "/^$1 .*)$/!d"`.
+| Step | Result |
+|---|---|
+| Sanity: `attach --key-file=<right key>`, then `detach` | works; `dm-header-disp*` stopped after unlock, all `dm-*` disposables gone after detach |
+| `attach --key-file=<wrong key>` | `No key available with this passphrase.`, exit 1; `dm-device-disp7245` (device still attached read-write) and `dm-header-disp3614` (holding `/run/split-dm-crypt/header+` and the 13-byte `keyfile`) keep running |
+| `detach` of the same device | `error: could not find dm device in dm-device-disp7245`, exit 1; both disposables still running |
 
-## Scope not covered
+Cause, from the source: `header_disp()` runs `qvm-kill "$HEADER_DISP"` only after `"$@"` returns, and `set -e` exits the script on the first failing step after `dev_disp()` has attached the device; `double_detach()` exits at `find_dm_dev` before it reaches `qvm-block detach` and `qvm-kill`.
 
-- Full `qvm-block-split` LUKS attach/detach with installed `split-dm-crypt` RPC services was not executed on a live host; the live test verified Qubes 4.3.2 `qvm-block` semantics and `qubesadmin` block device APIs, while the abort-cleanup and unmapped-detach paths were verified by source inspection and bash harness.
+## Not reported upstream
+
+An earlier automated pass also suggested a multi-VM `--ro` detach problem and a `qvm-block list` description-parsing problem. Both were refuted on this lab (Qubes OS 4.3.2 refuses to attach one block device to two qubes, and unattached rows end in spaces so the `)$` pattern doesn't match); see [`live-qvm-block-4.3.2.log`](live-qvm-block-4.3.2.log). A missing "is this a `dm-device-disp*` DispVM" check in `double_detach()` was dropped as well: it needs the dom0 user to point `detach` at a device that was never split-attached.
