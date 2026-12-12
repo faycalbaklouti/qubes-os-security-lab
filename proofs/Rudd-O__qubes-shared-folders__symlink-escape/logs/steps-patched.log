@@ -1,0 +1,74 @@
+##### [patched] 11:30:59 server package:
++ [e2e-k1b-sfsrv] rpm -q qubes-shared-folders; sha256sum /etc/qubes-rpc/ruddo.ConnectToFolder; ls -la /home/user/shared
+qubes-shared-folders-0.5.1-1.fc44.x86_64
+84c66b8d1e382757d718c3e2ddac5b52365b76446e115b4d404c52f9b9aeadbf  /etc/qubes-rpc/ruddo.ConnectToFolder
+total 20
+drwxr-xr-x.  4 user user 4096 Dec 12 11:30 .
+drwx------. 16 user user 4096 Dec 12 11:21 ..
+lrwxrwxrwx.  1 user user   18 Dec 12 11:21 link -> /home/user/outside
+drwxr-xr-x.  2 user user 4096 Dec 12 11:21 proj
+-rw-r--r--.  1 user user   11 Dec 12 11:30 root-stock.txt
+drwxr-xr-x.  2 user user 4096 Dec 12 11:30 sub
+  (rc=0)
+##### [patched] 1. request a folder through the symlink in the share: /home/user/shared/link/private (link -> /home/user/outside)
++ [e2e-k1b-sfcli] umount /mnt/x 2>/dev/null; timeout 60 qvm-mount-folder e2e-k1b-sfsrv /home/user/shared/link/private /mnt/x > /tmp/qmf.log 2>&1 < /dev/null; echo mount-rc=$?; cat /tmp/qmf.log; mount | grep ' /mnt/x '; cat /mnt/x/key.txt && echo written-by-client > /mnt/x/client-wrote.txt && echo write-ok
+mount-rc=126
+error: the folder to be shared /home/user/shared/link/private is reached through a symlink
+error: qrexec policy has denied the mount request to e2e-k1b-sfsrv for directory /home/user/shared/link/private
+cat: /mnt/x/key.txt: No such file or directory
+  (rc=1)
+open dom0 prompts after step 1: 0
++ [e2e-k1b-sfsrv] ls -la /home/user/outside/private
+total 12
+drwxr-xr-x. 2 user user 4096 Dec 12 11:30 .
+drwxr-xr-x. 3 user user 4096 Dec 12 11:21 ..
+-rw-r--r--. 1 user user   15 Dec 12 11:21 key.txt
+  (rc=0)
+##### [patched] 2. rename the existing symlink over a shared directory through the granted mount (clients cannot create symlinks, but can rename them), then ask for a folder below it
++ [e2e-k1b-sfcli] cd /mnt/a && mv proj proj.real && mv link proj && ls -la /mnt/a
+total 20
+drwxr-xr-x. 4 user user 4096 Dec 12 11:31 .
+drwxr-xr-x. 7 root root 4096 Dec 12 11:21 ..
+lrwxrwxrwx. 1 user user   18 Dec 12 11:21 proj -> /home/user/outside
+drwxr-xr-x. 2 user user 4096 Dec 12 11:21 proj.real
+-rw-r--r--. 1 user user   11 Dec 12 11:30 root-stock.txt
+drwxr-xr-x. 2 user user 4096 Dec 12 11:30 sub
+  (rc=0)
++ [e2e-k1b-sfcli] umount /mnt/y 2>/dev/null; timeout 60 qvm-mount-folder e2e-k1b-sfsrv /home/user/shared/proj/private /mnt/y > /tmp/qmf.log 2>&1 < /dev/null; echo mount-rc=$?; cat /tmp/qmf.log; mount | grep ' /mnt/y '; ls -la /mnt/y; cat /mnt/y/key.txt
+mount-rc=126
+error: the folder to be shared /home/user/shared/proj/private is reached through a symlink
+error: qrexec policy has denied the mount request to e2e-k1b-sfsrv for directory /home/user/shared/proj/private
+total 8
+drwxr-xr-x. 2 root root 4096 Dec 12 11:21 .
+drwxr-xr-x. 7 root root 4096 Dec 12 11:21 ..
+cat: /mnt/y/key.txt: No such file or directory
+  (rc=1)
+open dom0 prompts after step 2: 0
++ [e2e-k1b-sfcli] umount /mnt/y 2>/dev/null; cd /mnt/a && mv proj link && mv proj.real proj && ls /mnt/a
+link
+proj
+root-stock.txt
+sub
+  (rc=0)
+##### [patched] 3. regression: mount a real subfolder, read, write, unmount, remount
++ [e2e-k1b-sfcli] umount /mnt/s 2>/dev/null; timeout 60 qvm-mount-folder e2e-k1b-sfsrv /home/user/shared/sub /mnt/s > /tmp/qmf.log 2>&1 < /dev/null; echo mount-rc=$?; cat /tmp/qmf.log; cat /mnt/s/file.txt; echo patched-write > /mnt/s/new-patched.txt && cat /mnt/s/new-patched.txt; umount /mnt/s; echo umount-rc=$?; timeout 60 qvm-mount-folder e2e-k1b-sfsrv /home/user/shared/sub /mnt/s > /tmp/qmf.log 2>&1 < /dev/null; echo remount-rc=$?; cat /tmp/qmf.log; ls /mnt/s; umount /mnt/s
+mount-rc=0
+hello
+patched-write
+umount-rc=0
+remount-rc=0
+file.txt
+new-patched.txt
+new-stock.txt
+  (rc=0)
++ [e2e-k1b-sfsrv] cat /home/user/shared/sub/new-patched.txt
+patched-write
+  (rc=0)
+##### [patched] 4. regression: the granted root mount still lists and writes
++ [e2e-k1b-sfcli] ls /mnt/a; echo root-patched > /mnt/a/root-patched.txt && cat /mnt/a/root-patched.txt; umount /mnt/x 2>/dev/null; true
+link
+proj
+root-stock.txt
+sub
+root-patched
+  (rc=0)

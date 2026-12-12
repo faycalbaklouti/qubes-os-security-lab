@@ -1,0 +1,1 @@
+Whole dom0 screen (root window of :0, 1024x768) on the bare-metal test host, captured with Gdk without a pointer grab. Other windows on screen (named e2e-l2-*, k1a.kdbx, ...) belong to unrelated tests running on the same host at the time.
