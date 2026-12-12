@@ -1,0 +1,88 @@
+From ae150d68db5c2a21662c9ec5c4f135692230f849 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 05:32:26 +0000
+Subject: [RFC PATCH v2 4/4] usbip: stub_rx: reject negative lengths and SG on
+ control or ISO pipes
+
+stub_recv_cmd_submit() trusts two peer-controlled CMD_SUBMIT properties:
+
+1. transfer_buffer_length is a signed 32-bit wire field cast to unsigned
+   long long. A negative value becomes a multi-exabyte allocation
+   request and triggers WARN_ON_ONCE(order > MAX_PAGE_ORDER) in the page
+   allocator.
+2. USBIP_URB_DMA_MAP_SG is accepted for every endpoint type, whereas the
+   USB core supports scatterlists only for bulk and interrupt pipes. On
+   isochronous pipes usb_hcd_map_urb_for_dma() hits WARN_ON(1), and on a
+   host controller without SG support the SG-split fallback allocates
+   URBs with zero ISO descriptors before usbip_recv_iso() writes
+   number_of_packets descriptors past the end of urb->iso_frame_desc[].
+   On control pipes xhci_queue_ctrl_tx() ignores urb->sg and programs
+   the data stage with the uninitialized urb->transfer_dma (0).
+
+Reject negative buffer lengths and non-bulk/interrupt scatterlists
+before allocating stub_priv, and pass __GFP_NOWARN for the peer-sized
+buffer allocations whose failures are already handled.
+
+Found and fixed with an AI coding assistant.
+
+Fixes: 4d7b5c7f8ad4 ("Staging: USB/IP: add host driver")
+Fixes: ea44d190764b ("usbip: Implement SG support to vhci-hcd and stub driver")
+---
+Changes in v2:
+- Replace Fixes: c6688ef9f297 with 4d7b5c7f8ad4 (caught by sashiko-bot).
+
+Not signed off: I contribute anonymously, and the kernel requires a
+known identity for Signed-off-by. If the fix is useful, please take it
+over under your own name (see the cover letter).
+This patch and email were prepared with an AI coding assistant.
+
+ drivers/usb/usbip/stub_rx.c | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/usbip/stub_rx.c b/drivers/usb/usbip/stub_rx.c
+index c3f8baede516..2086eaab08f1 100644
+--- a/drivers/usb/usbip/stub_rx.c
++++ b/drivers/usb/usbip/stub_rx.c
+@@ -485,6 +485,20 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	if (pipe == -1)
+ 		return;
+ 
++	/*
++	 * transfer_buffer_length is signed on the wire, and the USB core
++	 * supports scatterlists only for bulk and interrupt transfers.
++	 */
++	if (pdu->u.cmd_submit.transfer_buffer_length < 0 ||
++	    (use_sg && !usb_pipebulk(pipe) && !usb_pipeint(pipe))) {
++		dev_err(&udev->dev,
++			"CMD_SUBMIT: invalid buffer (len %d, sg %d, pipe type %d)\n",
++			pdu->u.cmd_submit.transfer_buffer_length, !!use_sg,
++			usb_pipetype(pipe));
++		usbip_event_add(ud, SDEV_EVENT_ERROR_TCP);
++		return;
++	}
++
+ 	/*
+ 	 * Smatch reported the error case where use_sg is true and buf_len is 0.
+ 	 * In this case, It adds SDEV_EVENT_ERROR_MALLOC and stub_priv will be
+@@ -504,7 +518,8 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	/* allocate urb transfer buffer, if needed */
+ 	if (buf_len) {
+ 		if (use_sg) {
+-			sgl = sgl_alloc(buf_len, GFP_KERNEL, &nents);
++			sgl = sgl_alloc(buf_len, GFP_KERNEL | __GFP_NOWARN,
++					&nents);
+ 			if (!sgl)
+ 				goto err_malloc;
+ 
+@@ -530,7 +545,7 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 								~USBIP_URB_DMA_MAP_SG;
+ 			}
+ 		} else {
+-			buffer = kzalloc(buf_len, GFP_KERNEL);
++			buffer = kzalloc(buf_len, GFP_KERNEL | __GFP_NOWARN);
+ 			if (!buffer)
+ 				goto err_malloc;
+ 		}
+-- 
+2.43.0
+

@@ -1,0 +1,73 @@
+From ae150d68db5c2a21662c9ec5c4f135692230f849 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 05:32:26 +0000
+Subject: [RFC PATCH v2 0/4] usbip: fix residual wire length, ISO and flag checks
+
+These four patches close residual peer-input validation gaps across
+usbip_common, vhci_rx and stub_rx when the USB/IP client and server sit
+in different trust domains (for example, forwarding USB devices between
+virtual machines):
+
+1. usbip_recv_xbuff() narrows u32 actual_length to signed int before
+   bounds checking, skips actual_length checks on OUT completions, and
+   passes &urb->dev->dev to dev_err() even when urb->dev is NULL on
+   USBIP_VUDC.
+2. After commits 1897852293fa, 591c1d972d8f and 74a2287209a8,
+   usbip_recv_iso() can still wrap u32 total_length modulo 2^32 on
+   multi-megabyte ISO URBs, leaves server-side CMD_SUBMIT ISO offsets
+   unchecked, and dereferences &urb->dev->dev on USBIP_VUDC where
+   urb->dev is NULL, while usbip_pad_iso() returns void without failing
+   the URB and corrupts outgoing buffers on partial ISO OUT completions.
+3. usbip_pack_cmd_submit() and masking_bogus_flags() allow
+   URB_NO_TRANSFER_DMA_MAP and URB_FREE_BUFFER from the wire even though
+   the receiver allocates and maps its own buffer.
+4. stub_recv_cmd_submit() casts signed wire transfer_buffer_length to
+   unsigned long long and accepts USBIP_URB_DMA_MAP_SG on control and
+   isochronous endpoints.
+
+Changes in v2 (addressing sashiko-bot review on v1):
+- Guard all dev_err() calls in usbip_recv_xbuff(), usbip_recv_iso() and
+  usbip_pad_iso() with (urb->dev ? &urb->dev->dev : NULL) so USBIP_VUDC
+  (where alloc_urb_from_cmd() leaves urb->dev NULL) does not dereference
+  an invalid struct device pointer.
+- In usbip_recv_iso(), advance prev_end by off + len in the USBIP_STUB
+  and USBIP_VUDC CMD_SUBMIT branch (instead of off + act, which stayed
+  at off because actual_length is 0 on CMD_SUBMIT and allowed repeated
+  identical ISO ranges). Keep prev_end = off + act in the USBIP_VHCI
+  branch to match usbip_pad_iso().
+- Fix the Fixes: trailers across patches 1-4 to point to the commits
+  that introduced each bug.
+- Rebase onto current mainline (c7e6e95444f8; no usbip changes since
+  v1).
+
+Tested by compiling drivers/usb/usbip/ with W=1 KCFLAGS=-Werror on
+mainline (c7e6e95444f8, x86_64) at base and after each patch, running
+scripts/checkpatch.pl --strict --no-signoff, and running a userspace
+ASan/UBSan test harness driving the extracted usbip functions with
+crafted wire PDUs (including USBIP_VUDC with urb->dev == NULL and
+overlapping CMD_SUBMIT ISO frames). Not tested on a booted mainline
+kernel with live USB hardware.
+
+I cannot add a Signed-off-by line: I contribute anonymously, and the
+kernel requires a known identity. If these fixes look right to you,
+please take them over under your own name.
+
+The patches, commit messages, cover letter and test harnesses were
+prepared with an AI coding assistant.
+
+faycalbaklouti (4):
+  usbip: check unsigned actual_length bounds in usbip_recv_xbuff()
+  usbip: tighten ISO descriptor checks and pad_iso error handling
+  usbip: strip URB_NO_TRANSFER_DMA_MAP and URB_FREE_BUFFER on receive
+  usbip: stub_rx: reject negative lengths and SG on control or ISO pipes
+
+ drivers/usb/usbip/stub_rx.c      |  28 +++-
+ drivers/usb/usbip/usbip_common.c | 227 +++++++++++++++++++------------
+ drivers/usb/usbip/vhci_rx.c      |   1 +
+ 3 files changed, 161 insertions(+), 95 deletions(-)
+
+
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
+-- 
+2.43.0
+

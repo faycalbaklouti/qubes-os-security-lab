@@ -1,0 +1,82 @@
+From 850f6e01e1c02c55ec7f73c9418f567fdfdae414 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 05:32:25 +0000
+Subject: [RFC PATCH v2 3/4] usbip: strip URB_NO_TRANSFER_DMA_MAP and
+ URB_FREE_BUFFER on receive
+
+usbip_pack_cmd_submit() translates every USBIP_URB_* bit of a received
+CMD_SUBMIT into the matching URB_* flag, and masking_bogus_flags() in
+stub_rx.c keeps URB_NO_TRANSFER_DMA_MAP and URB_FREE_BUFFER.
+
+vhci_hcd strips URB_NO_TRANSFER_DMA_MAP before sending, but a peer that
+crafts the PDU directly can set USBIP_URB_NO_TRANSFER_DMA_MAP. The stub
+and vudc drivers allocate their own transfer buffers and leave
+urb->transfer_dma at 0, so honouring URB_NO_TRANSFER_DMA_MAP causes
+usb_hcd_map_urb_for_dma() to skip DMA mapping and lets the host
+controller transfer to or from bus address 0. Honouring URB_FREE_BUFFER
+on the non-SG fallback path in stub_rx.c makes urb_destroy() kfree() a
+page owned by priv->sgl.
+
+Strip both flags when unpacking CMD_SUBMIT and remove them from the
+stub_rx allowed mask.
+
+Found and fixed with an AI coding assistant.
+
+Fixes: 05a1f28e879e ("Staging: USB/IP: add common functions needed")
+Fixes: b7a937e90c36 ("Staging: usbip: Filtering illegal flags from remote driver")
+---
+Changes in v2:
+- Replace Fixes: 8f36b3b4e1b5 with 05a1f28e879e (caught by sashiko-bot).
+
+Not signed off: I contribute anonymously, and the kernel requires a
+known identity for Signed-off-by. If the fix is useful, please take it
+over under your own name (see the cover letter).
+This patch and email were prepared with an AI coding assistant.
+
+ drivers/usb/usbip/stub_rx.c      | 9 ++++++---
+ drivers/usb/usbip/usbip_common.c | 9 ++++++++-
+ 2 files changed, 14 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/usb/usbip/stub_rx.c b/drivers/usb/usbip/stub_rx.c
+index 1e9ae578810d..c3f8baede516 100644
+--- a/drivers/usb/usbip/stub_rx.c
++++ b/drivers/usb/usbip/stub_rx.c
+@@ -428,9 +428,12 @@ static void masking_bogus_flags(struct urb *urb)
+ 		is_out = usb_endpoint_dir_out(&ep->desc);
+ 	}
+ 
+-	/* enforce simple/standard policy */
+-	allowed = (URB_NO_TRANSFER_DMA_MAP | URB_NO_INTERRUPT |
+-		   URB_DIR_MASK | URB_FREE_BUFFER);
++	/*
++	 * Enforce simple/standard policy; the buffer is allocated and mapped
++	 * locally, so never accept URB_NO_TRANSFER_DMA_MAP or URB_FREE_BUFFER
++	 * from the wire.
++	 */
++	allowed = (URB_NO_INTERRUPT | URB_DIR_MASK);
+ 	switch (xfertype) {
+ 	case USB_ENDPOINT_XFER_BULK:
+ 		if (is_out)
+diff --git a/drivers/usb/usbip/usbip_common.c b/drivers/usb/usbip/usbip_common.c
+index 2031327b130b..c9647fe6394d 100644
+--- a/drivers/usb/usbip/usbip_common.c
++++ b/drivers/usb/usbip/usbip_common.c
+@@ -447,7 +447,14 @@ static void usbip_pack_cmd_submit(struct usbip_header *pdu, struct urb *urb,
+ 		spdu->number_of_packets		= urb->number_of_packets;
+ 		spdu->interval			= urb->interval;
+ 	} else  {
+-		urb->transfer_flags         = usbip_to_urb(spdu->transfer_flags);
++		/*
++		 * URB_NO_TRANSFER_DMA_MAP and URB_FREE_BUFFER describe how the
++		 * local submitter manages its own buffer and must never come
++		 * from the wire.
++		 */
++		urb->transfer_flags = usbip_to_urb(spdu->transfer_flags) &
++				      ~(URB_NO_TRANSFER_DMA_MAP |
++					URB_FREE_BUFFER);
+ 		urb->transfer_buffer_length = spdu->transfer_buffer_length;
+ 		urb->start_frame            = spdu->start_frame;
+ 		urb->number_of_packets      = spdu->number_of_packets;
+-- 
+2.43.0
+

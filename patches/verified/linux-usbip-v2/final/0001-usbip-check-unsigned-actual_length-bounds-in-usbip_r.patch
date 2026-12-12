@@ -1,0 +1,95 @@
+From 84c95046bb07c5207b3be4b658d8e6cebc48d3b7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 05:32:24 +0000
+Subject: [RFC PATCH v2 1/4] usbip: check unsigned actual_length bounds in
+ usbip_recv_xbuff()
+
+struct urb stores transfer_buffer_length and actual_length as u32,
+while usbip_recv_xbuff() copies them into a signed int before checking
+bounds.
+
+When a USB/IP server replies to an IN URB with status 0 and a negative
+32-bit wire actual_length (such as -1, unpacked as 0xffffffffU), size
+becomes negative and !(size > 0) returns 0 before comparing against
+transfer_buffer_length. Because usbip_recv_xbuff() returns 0,
+vhci_recv_ret_submit() skips its error path and hands back a completed
+URB with status 0 and actual_length >= 2 GiB on a small buffer. On OUT
+completions, usb_pipeout() also returns 0 before any actual_length
+check.
+
+In addition, the error path calls dev_err(&urb->dev->dev, ...), which
+computes a non-NULL invalid pointer and crashes in __dev_printk() when
+called from USBIP_VUDC because alloc_urb_from_cmd() leaves urb->dev as
+NULL.
+
+Compare actual_length and transfer_buffer_length against INT_MAX and
+against each other as u32 before narrowing to int or returning early on
+OUT URBs, clear urb->actual_length on the error path, and guard
+&urb->dev->dev against a NULL urb->dev.
+
+Found and fixed with an AI coding assistant.
+
+Fixes: 05a1f28e879e ("Staging: USB/IP: add common functions needed")
+Fixes: c7af4c221878 ("usbip: vudc: Make usbip_common vudc-aware")
+Fixes: b348d7dddb6c ("USB: usbip: fix potential out-of-bounds write")
+---
+Changes in v2:
+- Guard dev_err() against urb->dev == NULL on USBIP_VUDC.
+- Replace Fixes: f55a3f02ab41 with 05a1f28e879e and add c7af4c221878.
+
+Not signed off: I contribute anonymously, and the kernel requires a
+known identity for Signed-off-by. If the fix is useful, please take it
+over under your own name (see the cover letter).
+This patch and email were prepared with an AI coding assistant.
+
+ drivers/usb/usbip/usbip_common.c | 16 ++++++++++------
+ 1 file changed, 10 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/usb/usbip/usbip_common.c b/drivers/usb/usbip/usbip_common.c
+index 100f8920624b..3a62c8dc5caa 100644
+--- a/drivers/usb/usbip/usbip_common.c
++++ b/drivers/usb/usbip/usbip_common.c
+@@ -840,8 +840,15 @@ int usbip_recv_xbuff(struct usbip_device *ud, struct urb *urb)
+ 		if (usb_pipein(urb->pipe))
+ 			return 0;
+ 
++		if (urb->transfer_buffer_length > INT_MAX)
++			goto error;
++
+ 		size = urb->transfer_buffer_length;
+ 	} else {
++		if (urb->actual_length > urb->transfer_buffer_length ||
++		    urb->actual_length > INT_MAX)
++			goto error;
++
+ 		/* the direction of urb must be IN. */
+ 		if (usb_pipeout(urb->pipe))
+ 			return 0;
+@@ -850,13 +857,9 @@ int usbip_recv_xbuff(struct usbip_device *ud, struct urb *urb)
+ 	}
+ 
+ 	/* no need to recv xbuff */
+-	if (!(size > 0))
++	if (size == 0)
+ 		return 0;
+ 
+-	if (size > urb->transfer_buffer_length)
+-		/* should not happen, probably malicious packet */
+-		goto error;
+-
+ 	if (urb->num_sgs) {
+ 		copy = size;
+ 		for_each_sg(urb->sg, sg, urb->num_sgs, i) {
+@@ -891,7 +894,8 @@ int usbip_recv_xbuff(struct usbip_device *ud, struct urb *urb)
+ 	return ret;
+ 
+ error:
+-	dev_err(&urb->dev->dev, "recv xbuf, %d\n", ret);
++	urb->actual_length = 0;
++	dev_err(urb->dev ? &urb->dev->dev : NULL, "recv xbuf, %d\n", ret);
+ 	if (ud->side == USBIP_STUB || ud->side == USBIP_VUDC)
+ 		usbip_event_add(ud, SDEV_EVENT_ERROR_TCP);
+ 	else
+-- 
+2.43.0
+

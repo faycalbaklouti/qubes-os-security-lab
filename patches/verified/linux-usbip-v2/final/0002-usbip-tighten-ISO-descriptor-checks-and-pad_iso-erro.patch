@@ -1,0 +1,356 @@
+From 8a3b8ad41394830770f2338980677f30dbf0c948 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 05:32:25 +0000
+Subject: [RFC PATCH v2 2/4] usbip: tighten ISO descriptor checks and pad_iso
+ error handling
+
+Five ISO handling gaps remain after:
+- commit 1897852293fa ("usb: usbip: fix integer overflow in
+  usbip_recv_iso()")
+- commit 591c1d972d8f ("usb: usbip: validate iso frame actual_length in
+  usbip_recv_iso()")
+- commit 74a2287209a8 ("usb: usbip: fix OOB read/write in
+  usbip_pad_iso()"):
+
+1. usbip_recv_iso() sums per-frame actual_length in a 32-bit u32 and
+   overwrites urb->iso_frame_desc[] on the client from the server reply.
+   On an 8 MiB ISO IN URB (valid via usbfs) with 513 packets, 512 frames
+   of 8 MiB plus one 64-byte frame pass the per-frame check and wrap u32
+   total_length modulo 2^32 to 64. usbip_pad_iso() then returns void on
+   bounds failure without setting urb->status, completing the URB with
+   status 0 and out-of-bounds frame descriptors.
+2. usbip_pad_iso() runs on ISO OUT completions as well as ISO IN, so a
+   partial ISO OUT completion runs memmove() inside the caller's
+   outgoing transfer_buffer. It also skips packet 0 when packet 0 has a
+   non-zero offset.
+3. On USBIP_STUB and USBIP_VUDC CMD_SUBMIT requests, actual_length is 0
+   and usbip_pad_iso() does not run, leaving wire iso_frame_desc[]
+   offset and length unchecked against transfer_buffer_length (or
+   overlapping) before HCD DMA mapping.
+4. Early -EPROTO exits in usbip_recv_iso() neither reset the TCP
+   connection nor clear urb->actual_length after usbip_recv_xbuff() has
+   already succeeded.
+5. Error paths in usbip_recv_iso() call dev_err(&urb->dev->dev, ...),
+   which computes a non-NULL invalid pointer and crashes in
+   __dev_printk() on USBIP_VUDC where alloc_urb_from_cmd() leaves
+   urb->dev as NULL.
+
+Use a u64 accumulator and enforce monotonic, in-buffer descriptor ranges
+before writing urb->iso_frame_desc[] (advancing prev_end by off + len on
+CMD_SUBMIT where actual_length is 0, and by off + act on VHCI replies to
+match usbip_pad_iso()), require VHCI replies to match the submitted
+frame offsets and lengths, restrict usbip_pad_iso() to ISO IN URBs while
+failing the URB with -EPROTO on bounds errors, zero urb->actual_length
+on ISO receive failures, and guard all dev_err() calls against a NULL
+urb->dev.
+
+Found and fixed with an AI coding assistant.
+
+Fixes: c7af4c221878 ("usbip: vudc: Make usbip_common vudc-aware")
+Fixes: aabb5b833872 ("usbip: Fix error path of vhci_recv_ret_submit()")
+Fixes: 1897852293fa ("usb: usbip: fix integer overflow in usbip_recv_iso()")
+Fixes: 591c1d972d8f ("usb: usbip: validate iso frame actual_length in usbip_recv_iso()")
+Fixes: 74a2287209a8 ("usb: usbip: fix OOB read/write in usbip_pad_iso()")
+---
+Changes in v2:
+- Guard all dev_err() calls in usbip_recv_iso() and usbip_pad_iso()
+  with (urb->dev ? &urb->dev->dev : NULL) to avoid a NULL pointer
+  dereference on USBIP_VUDC (caught by sashiko-bot).
+- Advance prev_end = off + len in the USBIP_STUB / USBIP_VUDC branch of
+  usbip_recv_iso() so repeated identical ISO ranges with actual_length 0
+  are rejected (caught by sashiko-bot).
+- Replace Fixes: f55a3f02ab41 with aabb5b833872 and add c7af4c221878.
+
+Not signed off: I contribute anonymously, and the kernel requires a
+known identity for Signed-off-by. If the fix is useful, please take it
+over under your own name (see the cover letter).
+This patch and email were prepared with an AI coding assistant.
+
+ drivers/usb/usbip/usbip_common.c | 202 ++++++++++++++++++-------------
+ drivers/usb/usbip/vhci_rx.c      |   1 +
+ 2 files changed, 120 insertions(+), 83 deletions(-)
+
+diff --git a/drivers/usb/usbip/usbip_common.c b/drivers/usb/usbip/usbip_common.c
+index 3a62c8dc5caa..2031327b130b 100644
+--- a/drivers/usb/usbip/usbip_common.c
++++ b/drivers/usb/usbip/usbip_common.c
+@@ -671,27 +671,29 @@ EXPORT_SYMBOL_GPL(usbip_alloc_iso_desc_pdu);
+ /* some members of urb must be substituted before. */
+ int usbip_recv_iso(struct usbip_device *ud, struct urb *urb)
+ {
++	struct device *dev = urb->dev ? &urb->dev->dev : NULL;
+ 	void *buff;
+ 	struct usbip_iso_packet_descriptor *iso;
+ 	int np = urb->number_of_packets;
+ 	int size;
+ 	int i;
+ 	int ret;
+-	u32 total_length = 0;
++	u64 total_length = 0;
++	u32 prev_end = 0;
+ 
+ 	if (!usb_pipeisoc(urb->pipe))
+ 		return 0;
+ 
+ 	if (np <= 0 || np > USBIP_MAX_ISO_PACKETS) {
+-		dev_err(&urb->dev->dev,
+-			"recv iso: invalid number_of_packets %d\n", np);
++		dev_err(dev, "recv iso: invalid number_of_packets %d\n", np);
+ 		/*
+ 		 * usbip_pack_ret_submit() already set urb->number_of_packets
+ 		 * from the wire.  Zero it so processcompl() does not iterate
+ 		 * OOB descriptors on the way out.
+ 		 */
+ 		urb->number_of_packets = 0;
+-		return -EPROTO;
++		ret = -EPROTO;
++		goto err_event;
+ 	}
+ 
+ 	size = np * sizeof(*iso);
+@@ -702,49 +704,84 @@ int usbip_recv_iso(struct usbip_device *ud, struct urb *urb)
+ 
+ 	ret = usbip_recv(ud->tcp_socket, buff, size);
+ 	if (ret != size) {
+-		dev_err(&urb->dev->dev, "recv iso_frame_descriptor, %d\n",
+-			ret);
++		dev_err(dev, "recv iso_frame_descriptor, %d\n", ret);
+ 		kfree(buff);
+-
+-		if (ud->side == USBIP_STUB || ud->side == USBIP_VUDC)
+-			usbip_event_add(ud, SDEV_EVENT_ERROR_TCP);
+-		else
+-			usbip_event_add(ud, VDEV_EVENT_ERROR_TCP);
+-
+-		return -EPIPE;
++		ret = -EPIPE;
++		goto err_event;
+ 	}
+ 
+-	iso = (struct usbip_iso_packet_descriptor *) buff;
++	iso = (struct usbip_iso_packet_descriptor *)buff;
+ 	for (i = 0; i < np; i++) {
++		u32 off, len, act;
++
+ 		usbip_iso_packet_correct_endian(&iso[i], 0);
+-		usbip_pack_iso(&iso[i], &urb->iso_frame_desc[i], 0);
+-		if (urb->iso_frame_desc[i].actual_length >
+-				(unsigned int)urb->transfer_buffer_length) {
+-			dev_err(&urb->dev->dev,
+-				"recv iso: frame actual_length %u exceeds buffer %d\n",
+-				urb->iso_frame_desc[i].actual_length,
+-				urb->transfer_buffer_length);
+-			kfree(buff);
+-			return -EPROTO;
++		if (ud->side == USBIP_VHCI) {
++			off = urb->iso_frame_desc[i].offset;
++			len = urb->iso_frame_desc[i].length;
++			act = iso[i].actual_length;
++			if (iso[i].offset != off || iso[i].length != len ||
++			    act > len || off < prev_end ||
++			    off > urb->transfer_buffer_length ||
++			    act > urb->transfer_buffer_length - off) {
++				dev_err(dev,
++					"recv iso: bad vhci desc %d (off=%u len=%u act=%u prev=%u buf=%u)\n",
++					i, iso[i].offset, iso[i].length, act,
++					prev_end, urb->transfer_buffer_length);
++				kfree(buff);
++				ret = -EPROTO;
++				goto err_event;
++			}
++			prev_end = off + act;
++		} else {
++			off = iso[i].offset;
++			len = iso[i].length;
++			act = iso[i].actual_length;
++			if (off < prev_end ||
++			    off > urb->transfer_buffer_length ||
++			    len > urb->transfer_buffer_length - off ||
++			    act > len) {
++				dev_err(dev,
++					"recv iso: bad desc %d (off=%u len=%u act=%u prev=%u buf=%u)\n",
++					i, off, len, act, prev_end,
++					urb->transfer_buffer_length);
++				kfree(buff);
++				ret = -EPROTO;
++				goto err_event;
++			}
++			prev_end = off + len;
+ 		}
+-		total_length += urb->iso_frame_desc[i].actual_length;
++		total_length += act;
+ 	}
+ 
+-	kfree(buff);
+-
+-	if (total_length != (u32)urb->actual_length) {
+-		dev_err(&urb->dev->dev,
+-			"total length of iso packets %u not equal to actual length of buffer %d\n",
++	if (total_length != urb->actual_length) {
++		dev_err(dev,
++			"total length of iso packets %llu not equal to actual length of buffer %u\n",
+ 			total_length, urb->actual_length);
++		kfree(buff);
++		ret = -EPIPE;
++		goto err_event;
++	}
+ 
+-		if (ud->side == USBIP_STUB || ud->side == USBIP_VUDC)
+-			usbip_event_add(ud, SDEV_EVENT_ERROR_TCP);
+-		else
+-			usbip_event_add(ud, VDEV_EVENT_ERROR_TCP);
+-
+-		return -EPIPE;
++	for (i = 0; i < np; i++) {
++		if (ud->side == USBIP_VHCI) {
++			urb->iso_frame_desc[i].status = iso[i].status;
++			urb->iso_frame_desc[i].actual_length =
++				iso[i].actual_length;
++		} else {
++			usbip_pack_iso(&iso[i], &urb->iso_frame_desc[i], 0);
++		}
+ 	}
+ 
++	kfree(buff);
++	return ret;
++
++err_event:
++	urb->actual_length = 0;
++	if (ud->side == USBIP_STUB || ud->side == USBIP_VUDC)
++		usbip_event_add(ud, SDEV_EVENT_ERROR_TCP);
++	else
++		usbip_event_add(ud, VDEV_EVENT_ERROR_TCP);
++
+ 	return ret;
+ }
+ EXPORT_SYMBOL_GPL(usbip_recv_iso);
+@@ -760,67 +797,66 @@ void usbip_pad_iso(struct usbip_device *ud, struct urb *urb)
+ {
+ 	int np = urb->number_of_packets;
+ 	int i;
+-	int actualoffset = urb->actual_length;
++	u32 actualoffset = urb->actual_length;
++	u32 prev_end = 0;
++	u64 total = 0;
+ 
+-	if (!usb_pipeisoc(urb->pipe))
++	if (!usb_pipeisoc(urb->pipe) || !usb_pipein(urb->pipe))
+ 		return;
+ 
+ 	/* if no packets or length of data is 0, then nothing to unpack */
+-	if (np == 0 || urb->actual_length == 0)
++	if (np <= 0 || urb->actual_length == 0)
+ 		return;
+ 
+-	/*
+-	 * if actual_length is transfer_buffer_length then no padding is
+-	 * present.
+-	 */
+-	if (urb->actual_length == urb->transfer_buffer_length)
++	if (!urb->transfer_buffer ||
++	    urb->actual_length > urb->transfer_buffer_length) {
++		urb->actual_length = 0;
++		urb->status = -EPROTO;
++		usbip_event_add(ud, VDEV_EVENT_ERROR_TCP);
+ 		return;
++	}
+ 
+-	/*
+-	 * loop over all packets from last to first (to prevent overwriting
+-	 * memory when padding) and move them into the proper place
+-	 */
+-	for (i = np-1; i > 0; i--) {
+-		actualoffset -= urb->iso_frame_desc[i].actual_length;
+-
+-		/*
+-		 * Validate source range: actualoffset can go negative
+-		 * via crafted actual_length values from the wire.
+-		 */
+-		if (actualoffset < 0 ||
+-		    (unsigned int)actualoffset >
+-				(unsigned int)urb->transfer_buffer_length ||
+-		    urb->iso_frame_desc[i].actual_length >
+-				(unsigned int)urb->transfer_buffer_length -
+-				(unsigned int)actualoffset) {
+-			dev_err(&urb->dev->dev,
+-				"pad_iso: bad src off=%d len=%u bufsz=%d\n",
+-				actualoffset,
+-				urb->iso_frame_desc[i].actual_length,
++	for (i = 0; i < np; i++) {
++		u32 off = urb->iso_frame_desc[i].offset;
++		u32 len = urb->iso_frame_desc[i].actual_length;
++
++		if (off < prev_end || off > urb->transfer_buffer_length ||
++		    len > urb->transfer_buffer_length - off) {
++			dev_err(urb->dev ? &urb->dev->dev : NULL,
++				"pad_iso: bad bounds %d (off=%u len=%u prev=%u buf=%u)\n",
++				i, off, len, prev_end,
+ 				urb->transfer_buffer_length);
++			urb->actual_length = 0;
++			urb->status = -EPROTO;
++			usbip_event_add(ud, VDEV_EVENT_ERROR_TCP);
+ 			return;
+ 		}
++		prev_end = off + len;
++		total += len;
++	}
+ 
+-		/*
+-		 * Validate destination range: iso_frame_desc[i].offset
+-		 * is wire-supplied and must not exceed the buffer.
+-		 */
+-		if (urb->iso_frame_desc[i].offset >
+-				(unsigned int)urb->transfer_buffer_length ||
+-		    urb->iso_frame_desc[i].actual_length >
+-				(unsigned int)urb->transfer_buffer_length -
+-				urb->iso_frame_desc[i].offset) {
+-			dev_err(&urb->dev->dev,
+-				"pad_iso: bad dst off=%u len=%u bufsz=%d\n",
+-				urb->iso_frame_desc[i].offset,
+-				urb->iso_frame_desc[i].actual_length,
+-				urb->transfer_buffer_length);
+-			return;
+-		}
++	if (total != urb->actual_length) {
++		urb->actual_length = 0;
++		urb->status = -EPROTO;
++		usbip_event_add(ud, VDEV_EVENT_ERROR_TCP);
++		return;
++	}
++
++	if (urb->actual_length == urb->transfer_buffer_length)
++		return;
+ 
+-		memmove(urb->transfer_buffer + urb->iso_frame_desc[i].offset,
+-			urb->transfer_buffer + actualoffset,
+-			urb->iso_frame_desc[i].actual_length);
++	/*
++	 * loop over all packets from last to first (including packet 0 when
++	 * offset > 0) and move compacted payloads into place.
++	 */
++	for (i = np - 1; i >= 0; i--) {
++		u32 len = urb->iso_frame_desc[i].actual_length;
++		u32 off = urb->iso_frame_desc[i].offset;
++
++		actualoffset -= len;
++		if (len > 0 && off != actualoffset)
++			memmove(urb->transfer_buffer + off,
++				urb->transfer_buffer + actualoffset, len);
+ 	}
+ }
+ EXPORT_SYMBOL_GPL(usbip_pad_iso);
+diff --git a/drivers/usb/usbip/vhci_rx.c b/drivers/usb/usbip/vhci_rx.c
+index 741107a96466..b7d5ac5b0402 100644
+--- a/drivers/usb/usbip/vhci_rx.c
++++ b/drivers/usb/usbip/vhci_rx.c
+@@ -86,6 +86,7 @@ static void vhci_recv_ret_submit(struct vhci_device *vdev,
+ 	/* recv iso_packet_descriptor */
+ 	if (usbip_recv_iso(ud, urb) < 0) {
+ 		urb->status = -EPROTO;
++		urb->actual_length = 0;
+ 		goto error;
+ 	}
+ 
+-- 
+2.43.0
+
