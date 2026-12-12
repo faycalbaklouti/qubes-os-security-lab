@@ -13,6 +13,20 @@
 
 > **Corrected 12 Dec: upstream status per patch.** Which fixes on this page went upstream, which are in end-to-end tests, and why the others were not sent: [unsent patches, 12 Dec](../../docs/not-sent-accounting-2026-12-12.md#3-f-per-patch-status-for-advisories-that-share-a-repository-with-a-submission).
 
+> **Corrected 12 Dec (per finding).** The three findings on this page now have separate verdicts. Some lane notes
+> called the MapNotify leak `H03-02`; on this page it is `H03-03`, and `H03-02` is the `_NET_FRAME_EXTENTS` item.
+>
+> - **MapNotify leak (`H03-03`):** shown live on bare-metal Qubes OS 4.3.2 ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/be2b217d16c8034e13092e296e7d5425d28f157d/proofs/QubesOS__qubes-gui-daemon__mapnotify-map-info/README.md)). A `qubes-guid`
+>   built from upstream `main` (`4d8c2519`) sent `transient_for` = `0xbcb79b5a` in 5 of 5 tray-icon `MSG_MAP`
+>   messages; the one-line `= { 0 }` fix sent 0. The installed 4.3.20 package sent 0 in 10 of 10 runs, although its
+>   machine code has the same unwritten stack slot. The test binaries were built in a Fedora 41 container and run by
+>   hand next to the stock daemon; no rebuilt RPM was installed in dom0. Still unfixed on upstream `main`. The PR is
+>   ready but **not opened yet** (low impact, and nine of our `qubes-gui-daemon` PRs are still waiting for review).
+> - **Stale `_NET_FRAME_EXTENTS` (`H03-02`):** still present on `main`. **Not sent:** low impact (3 of 4 border sides
+>   stay visible), and upstream reworked this code on 5 December.
+> - **AudioVM microphone state (`H03-04`):** still present on `main` (`mic.py`). It needs its own review before
+>   anything is filed; the fix is a design change (trusted attach state in dom0).
+
 ## Plain-English summary
 
 Three non-QSB bugs in `qubes-gui-daemon` weaken `dom0` window-placement enforcement, leak 4 bytes of `dom0` stack memory per tray map event, and misplace trust in an AudioVM's QubesDB:
