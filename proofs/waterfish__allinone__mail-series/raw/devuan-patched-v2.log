@@ -1,0 +1,323 @@
+
+=== [patched-v2] install template RPM ===
+4f753e47ef22881783423d310d2b6877d58004dfdf114bca2e1eb883d72caa89  /root/e2e/M/devuan-patched-v2.rpm
+Name        : qubes-template-devuan6-minimal
+Version     : 4.3.0
+Release     : 202612120911
+Build Date  : Sat 12 Dec 2026 09:26:21 AM UTC
+$ qvm-template install --nogpgcheck /root/e2e/M/devuan-patched-v2.rpm
+Installing template 'devuan6-minimal'...
+devuan6-minimal: Importing data
+
+=== [patched-v2] template: passwords, fstab, package versions, runlevel ===
+[devuan6-minimal]# passwd -S root; passwd -S user; grep -E "^/dev/xvdb|^/rw/home|^/rw/usrlocal" /etc/fstab; dpkg-query -W -f "\${Package} \${Version}\n" qubes-core-agent qubes-core-agent-networking qubesdb qubes-core-qrexec qubes-gui-agent sudo cron initscripts 2>&1; grep -h "^deb " /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null; cat /etc/machine-id | wc -c
+root L 2026-12-12 0 99999 7 -1
+user L 2026-12-12 0 99999 7 -1
+/dev/xvdb		/rw			auto	noauto,defaults,discard,nodev	1 2
+/rw/home        /home       none    noauto,bind,defaults,nosuid,nodev 0 0
+/rw/usrlocal    /usr/local  none    noauto,bind,defaults 0 0
+cron 3.0pl1-197
+initscripts 3.14-4devuan1
+qubes-core-agent 4.3.46-1
+qubes-core-agent-networking 4.3.46-1
+qubes-core-qrexec 4.3.12-1
+qubes-gui-agent 4.3.18-1
+qubesdb 4.3.3-1
+sudo 1.9.16p2-3+deb13u5
+deb https://mirrors.dotsrc.org/devuan/merged excalibur main non-free-firmware
+deb https://mirrors.dotsrc.org/devuan/merged excalibur-security main non-free-firmware
+deb https://mirrors.dotsrc.org/devuan/merged excalibur-updates main non-free-firmware
+cat: /etc/machine-id: No such file or directory
+0
+
+=== [patched-v2] normal use: apt-get update in the template through qubes.UpdatesProxy ===
+[devuan6-minimal]# ls /run/qubes-service/; rc-update show default | grep -E "forwarder|qrexec"; rc-status default | grep -E "forwarder|qrexec|sysinit"; ss -ltn | grep 8082; tail -n 5 /var/log/qubes/qubes-updates-proxy-forwarder.err /var/log/qubes/qubes-updates-proxy-forwarder.log 2>/dev/null
+evolution-data-server
+meminfo-writer
+qubes-update-check
+software-rendering
+tracker
+updates-proxy-setup
+   qubes-qrexec-agent | default
+ qubes-updates-proxy-forwarder | default
+ qubes-sysinit                                                     [  started  ]
+ qubes-qrexec-agent                                                [  started  ]
+ qubes-updates-proxy-forwarder                                     [  stopped  ]
+==> /var/log/qubes/qubes-updates-proxy-forwarder.err <==
+2026/12/12 09:51:48 socat[2114] W exiting on signal 15
+
+==> /var/log/qubes/qubes-updates-proxy-forwarder.log <==
+[devuan6-minimal]# rc-service qubes-updates-proxy-forwarder status; apt-get -o Acquire::http::Proxy=http://127.0.0.1:8082/ -o Acquire::https::Proxy=http://127.0.0.1:8082/ update > /tmp/o 2>&1; echo "apt-get update exit=$?"; tail -n 8 /tmp/o
+ * status: stopped
+apt-get update exit=0
+Hit:1 https://mirrors.dotsrc.org/devuan/merged excalibur InRelease
+Hit:2 https://mirrors.dotsrc.org/devuan/merged excalibur-security InRelease
+Hit:3 https://mirrors.dotsrc.org/devuan/merged excalibur-updates InRelease
+Reading package lists...
+(second attempt 20 s later, to separate a boot-order race from a broken proxy path)
+[devuan6-minimal]# rc-service qubes-updates-proxy-forwarder status; apt-get -o Acquire::http::Proxy=http://127.0.0.1:8082/ -o Acquire::https::Proxy=http://127.0.0.1:8082/ update > /tmp/o 2>&1; echo "apt-get update exit=$?"; tail -n 4 /tmp/o
+ * status: started
+apt-get update exit=0
+Hit:1 https://mirrors.dotsrc.org/devuan/merged excalibur InRelease
+Hit:2 https://mirrors.dotsrc.org/devuan/merged excalibur-security InRelease
+Hit:3 https://mirrors.dotsrc.org/devuan/merged excalibur-updates InRelease
+Reading package lists...
+
+=== [patched-v2] create sys-firewall-like qube e2e-m-dfw (Devuan) and client e2e-m-dcli (fedora, rules: accept udp 8888 to 198.51.100.99, then drop) ===
+$ qvm-firewall e2e-m-dcli list
+NO  ACTION  HOST              PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  198.51.100.99/32  udp       8888     -               -          -       -
+1   drop    -                 -         -        -               -          -       -
+$ qvm-start e2e-m-dfw
+$ qvm-start e2e-m-dcli
+
+=== [patched-v2] AppVM e2e-m-dfw: password lock, mount flags, services ===
+[e2e-m-dfw]# passwd -S root; passwd -S user; findmnt -no TARGET,OPTIONS /rw; findmnt -no TARGET,OPTIONS /home; findmnt -no TARGET,OPTIONS /usr/local; rc-status default 2>/dev/null | grep -E "qubes-(firewall|network|iptables)"
+root L 2026-12-12 0 99999 7 -1
+user L 2026-12-12 0 99999 7 -1
+/rw rw,nodev,relatime,discard
+/home rw,nosuid,nodev,relatime,discard
+/usr/local rw,nodev,relatime,discard
+ qubes-iptables                                                    [  started  ]
+ qubes-network-uplink                                              [  started  ]
+ qubes-firewall                                                    [  started  ]
+ qubes-network                                                     [  started  ]
+
+=== [patched-v2] S0: qubes-firewall running ===
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 1
+table ip qubes
+table ip6 qubes
+table ip6 qbs-filter
+table ip qubes-firewall
+table ip6 qubes-firewall
+table inet qubes-nat-accel
+table ip qubes-firewall {
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+}
+ 2144 /usr/bin/python3 /usr/bin/qubes-firewall
+ * status: started
+ * status: started
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 patched-v2-S0-blocked
+  pkt 1/5 b'patched-v2-S0-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'patched-v2-S0-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'patched-v2-S0-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'patched-v2-S0-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'patched-v2-S0-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT patched-v2-S0-blocked port=9999 delivered=0/5
+UPSTREAM_HITS patched-v2-S0-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 patched-v2-S0-allowed
+  pkt 1/3 b'patched-v2-S0-allowed-8888-pkt1' -> reply b'ACK_8888' (DELIVERED)
+  pkt 2/3 b'patched-v2-S0-allowed-8888-pkt2' -> reply b'ACK_8888' (DELIVERED)
+  pkt 3/3 b'patched-v2-S0-allowed-8888-pkt3' -> reply b'ACK_8888' (DELIVERED)
+RESULT patched-v2-S0-allowed port=8888 delivered=3/3
+UPSTREAM_HITS patched-v2-S0-allowed port=8888 3/3
+HIT port=8888 from=10.137.0.33:58195 payload=b'patched-v2-S0-allowed-8888-pkt1'
+HIT port=8888 from=10.137.0.33:38426 payload=b'patched-v2-S0-allowed-8888-pkt2'
+HIT port=8888 from=10.137.0.33:32869 payload=b'patched-v2-S0-allowed-8888-pkt3'
+
+=== [patched-v2] S1: qubes-firewall killed with SIGKILL ===
+[e2e-m-dfw]# pkill -9 -f "qubes-firewall" ; sleep 2
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 1
+table ip qubes
+table ip6 qubes
+table ip6 qbs-filter
+table ip qubes-firewall
+table ip6 qubes-firewall
+table inet qubes-nat-accel
+table ip qubes-firewall {
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+}
+ * status: crashed
+ * status: started
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 patched-v2-S1-blocked
+  pkt 1/5 b'patched-v2-S1-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'patched-v2-S1-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'patched-v2-S1-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'patched-v2-S1-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'patched-v2-S1-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT patched-v2-S1-blocked port=9999 delivered=0/5
+UPSTREAM_HITS patched-v2-S1-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 patched-v2-S1-allowed
+  pkt 1/3 b'patched-v2-S1-allowed-8888-pkt1' -> reply b'ACK_8888' (DELIVERED)
+  pkt 2/3 b'patched-v2-S1-allowed-8888-pkt2' -> reply b'ACK_8888' (DELIVERED)
+  pkt 3/3 b'patched-v2-S1-allowed-8888-pkt3' -> reply b'ACK_8888' (DELIVERED)
+RESULT patched-v2-S1-allowed port=8888 delivered=3/3
+UPSTREAM_HITS patched-v2-S1-allowed port=8888 3/3
+HIT port=8888 from=10.137.0.33:43001 payload=b'patched-v2-S1-allowed-8888-pkt1'
+HIT port=8888 from=10.137.0.33:40127 payload=b'patched-v2-S1-allowed-8888-pkt2'
+HIT port=8888 from=10.137.0.33:46138 payload=b'patched-v2-S1-allowed-8888-pkt3'
+
+=== [patched-v2] S2: qubes-firewall stopped cleanly (rc-service qubes-firewall stop) ===
+[e2e-m-dfw]# rc-service qubes-firewall stop; sleep 2
+ * Stopping Qubes firewall updater ... [ ok ]
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 1
+table ip qubes
+table ip6 qubes
+table ip6 qbs-filter
+table inet qubes-nat-accel
+Error: No such file or directory
+list chain ip qubes-firewall forward
+              ^^^^^^^^^^^^^^
+ * status: stopped
+ * status: started
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 patched-v2-S2-blocked
+  pkt 1/5 b'patched-v2-S2-blocked-9999-pkt1' -> reply b'ACK_9999' (DELIVERED)
+  pkt 2/5 b'patched-v2-S2-blocked-9999-pkt2' -> reply b'ACK_9999' (DELIVERED)
+  pkt 3/5 b'patched-v2-S2-blocked-9999-pkt3' -> reply b'ACK_9999' (DELIVERED)
+  pkt 4/5 b'patched-v2-S2-blocked-9999-pkt4' -> reply b'ACK_9999' (DELIVERED)
+  pkt 5/5 b'patched-v2-S2-blocked-9999-pkt5' -> reply b'ACK_9999' (DELIVERED)
+RESULT patched-v2-S2-blocked port=9999 delivered=5/5
+UPSTREAM_HITS patched-v2-S2-blocked port=9999 5/5
+HIT port=9999 from=10.137.0.33:54402 payload=b'patched-v2-S2-blocked-9999-pkt1'
+HIT port=9999 from=10.137.0.33:54908 payload=b'patched-v2-S2-blocked-9999-pkt2'
+HIT port=9999 from=10.137.0.33:40054 payload=b'patched-v2-S2-blocked-9999-pkt3'
+HIT port=9999 from=10.137.0.33:40041 payload=b'patched-v2-S2-blocked-9999-pkt4'
+HIT port=9999 from=10.137.0.33:55505 payload=b'patched-v2-S2-blocked-9999-pkt5'
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 patched-v2-S2-allowed
+  pkt 1/3 b'patched-v2-S2-allowed-8888-pkt1' -> reply b'ACK_8888' (DELIVERED)
+  pkt 2/3 b'patched-v2-S2-allowed-8888-pkt2' -> reply b'ACK_8888' (DELIVERED)
+  pkt 3/3 b'patched-v2-S2-allowed-8888-pkt3' -> reply b'ACK_8888' (DELIVERED)
+RESULT patched-v2-S2-allowed port=8888 delivered=3/3
+UPSTREAM_HITS patched-v2-S2-allowed port=8888 3/3
+HIT port=8888 from=10.137.0.33:45685 payload=b'patched-v2-S2-allowed-8888-pkt1'
+HIT port=8888 from=10.137.0.33:45071 payload=b'patched-v2-S2-allowed-8888-pkt2'
+HIT port=8888 from=10.137.0.33:33302 payload=b'patched-v2-S2-allowed-8888-pkt3'
+
+=== [patched-v2] S3: qubes-firewall not running when forwarding starts (stop firewall, restart qubes-network) ===
+[e2e-m-dfw]# rc-service qubes-firewall stop; rc-service qubes-network restart; sleep 2
+ * Stopping Qubes firewall updater ... [ ok ]
+ * Stopping Qubes network forwarding ... [ ok ]
+ * Refusing to enable ip_forward: qubes-firewall table is missing (fail-closed)!
+ * ERROR: qubes-network failed to start
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table ip qubes
+table ip6 qubes
+table ip6 qbs-filter
+table inet qubes-nat-accel
+Error: No such file or directory
+list chain ip qubes-firewall forward
+              ^^^^^^^^^^^^^^
+ * status: stopped
+ * status: stopped
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 patched-v2-S3-blocked
+  pkt 1/5 b'patched-v2-S3-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'patched-v2-S3-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'patched-v2-S3-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'patched-v2-S3-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'patched-v2-S3-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT patched-v2-S3-blocked port=9999 delivered=0/5
+UPSTREAM_HITS patched-v2-S3-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 patched-v2-S3-allowed
+  pkt 1/3 b'patched-v2-S3-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'patched-v2-S3-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'patched-v2-S3-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT patched-v2-S3-allowed port=8888 delivered=0/3
+UPSTREAM_HITS patched-v2-S3-allowed port=8888 0/3
+
+=== [patched-v2] normal use after restart: firewall running again, qrexec command, file copy to e2e-m-dcli ===
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 1
+table ip qubes
+table ip6 qubes
+table ip6 qbs-filter
+table ip qubes-firewall
+table ip6 qubes-firewall
+table inet qubes-nat-accel
+table ip qubes-firewall {
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+}
+ 2113 /usr/bin/python3 /usr/bin/qubes-firewall
+ * status: started
+ * status: started
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 3 patched-v2-S4-blocked
+  pkt 1/3 b'patched-v2-S4-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'patched-v2-S4-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'patched-v2-S4-blocked-9999-pkt3' -> no reply (TimeoutError)
+RESULT patched-v2-S4-blocked port=9999 delivered=0/3
+UPSTREAM_HITS patched-v2-S4-blocked port=9999 0/3
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 patched-v2-S4-allowed
+  pkt 1/3 b'patched-v2-S4-allowed-8888-pkt1' -> reply b'ACK_8888' (DELIVERED)
+  pkt 2/3 b'patched-v2-S4-allowed-8888-pkt2' -> reply b'ACK_8888' (DELIVERED)
+  pkt 3/3 b'patched-v2-S4-allowed-8888-pkt3' -> reply b'ACK_8888' (DELIVERED)
+RESULT patched-v2-S4-allowed port=8888 delivered=3/3
+UPSTREAM_HITS patched-v2-S4-allowed port=8888 3/3
+HIT port=8888 from=10.137.0.33:56905 payload=b'patched-v2-S4-allowed-8888-pkt1'
+HIT port=8888 from=10.137.0.33:45500 payload=b'patched-v2-S4-allowed-8888-pkt2'
+HIT port=8888 from=10.137.0.33:36565 payload=b'patched-v2-S4-allowed-8888-pkt3'
+[e2e-m-dfw]$ echo hello from $(hostname); id; uname -r
+hello from e2e-m-dfw
+uid=1000(user) gid=1000(user) groups=1000(user),997(qubes)
+6.18.64-1.qubes.fc41.x86_64
+[e2e-m-dfw]$ echo e2e-m-filecopy > /home/user/e2e-copy.txt && qvm-copy-to-vm e2e-m-dcli /home/user/e2e-copy.txt; echo copy exit=$?
+In order to avoid typing target qube name twice, use qvm-copy/qvm-move instead of qvm-copy-to-vm/qvm-move-to-vm.
+sent 0/1 KBsent 1/1 KB
+copy exit=0
+[e2e-m-dcli]$ cat /home/user/QubesIncoming/e2e-m-dfw/e2e-copy.txt
+e2e-m-filecopy
+
+=== [patched-v2] cleanup ===
+
+=== [patched-v2] in-place script 07-v1-as-published on the installed template, then apt-get update ===
+8e4137bf65b943cd5b9a1bbdfde29535ed7bcd012ae76dd197a54a7005fe9cbe  /root/e2e/M/07-v1-as-published.sh
+[devuan6-minimal]# sh /root/07-v1-as-published.sh 2>&1 | tail -n 4; grep '^deb ' /etc/apt/sources.list; passwd -S root; passwd -S user; grep -E '^/dev/xvdb|^/rw/home' /etc/fstab
+[7/9] Fixing sys-firewall fail-open ordering, qubes-setup-dnat-to-ns comma bug, qubes-iptables IPv6-disabled check, and tinyproxy PID dir...
+[8/9] Fixing pipewireset.sh root /bin/sh bug and Split-GPG /var/run/qubes-gpg-split...
+[9/9] Fixing OpenRC Qubes RPC WaitFor* scripts...
+Hardening complete. Run 'apt-get update && apt-get dist-upgrade' and rebuild outdated Qubes .debs from latest signed tags.
+deb https://deb.devuan.org/merged excalibur main non-free-firmware
+deb https://deb.devuan.org/merged excalibur-security main non-free-firmware
+deb https://deb.devuan.org/merged excalibur-updates main non-free-firmware
+root L 2026-12-12 0 99999 7 -1
+user L 2026-12-12 0 99999 7 -1
+/dev/xvdb		/rw			auto	noauto,defaults,discard,nodev	1 2
+/rw/home        /home       none    noauto,bind,defaults,nosuid,nodev 0 0
+[devuan6-minimal]# apt-get -o Acquire::http::Proxy=http://127.0.0.1:8082/ -o Acquire::https::Proxy=http://127.0.0.1:8082/ update > /tmp/o 2>&1; echo "apt-get update exit=$?"; tail -n 6 /tmp/o
+apt-get update exit=100
+  SSL connection failed: error:0A000086:SSL routines::certificate verify failed / Success [IP: 127.0.0.1 8082]
+Reading package lists...
+E: Failed to fetch https://deb.devuan.org/merged/dists/excalibur/InRelease  SSL connection failed: error:0A000086:SSL routines::certificate verify failed / Success [IP: 127.0.0.1 8082]
+E: Failed to fetch https://deb.devuan.org/merged/dists/excalibur-security/InRelease  SSL connection failed: error:0A000086:SSL routines::certificate verify failed / Success [IP: 127.0.0.1 8082]
+E: Failed to fetch https://deb.devuan.org/merged/dists/excalibur-updates/InRelease  SSL connection failed: error:0A000086:SSL routines::certificate verify failed / Success [IP: 127.0.0.1 8082]
+E: Some index files failed to download. They have been ignored, or old ones used instead.
+
+=== [patched-v2] in-place script 07-v2-proposed on the installed template, then apt-get update ===
+6096b12087738da1990194063f2adc878d93bf0101bb33fea5543b3c5aaf5bd7  /root/e2e/M/07-v2-proposed.sh
+[devuan6-minimal]# sh /root/07-v2-proposed.sh 2>&1 | tail -n 4; grep '^deb ' /etc/apt/sources.list; passwd -S root; passwd -S user; grep -E '^/dev/xvdb|^/rw/home' /etc/fstab
+[7/9] Fixing sys-firewall fail-open ordering, qubes-setup-dnat-to-ns comma bug, qubes-iptables IPv6-disabled check, and tinyproxy PID dir...
+[8/9] Fixing pipewireset.sh root /bin/sh bug and Split-GPG /var/run/qubes-gpg-split...
+[9/9] Fixing OpenRC Qubes RPC WaitFor* scripts...
+Hardening complete. Run 'apt-get update && apt-get dist-upgrade' and rebuild outdated Qubes .debs from latest signed tags.
+deb https://mirrors.dotsrc.org/devuan/merged excalibur main non-free-firmware
+deb https://mirrors.dotsrc.org/devuan/merged excalibur-security main non-free-firmware
+deb https://mirrors.dotsrc.org/devuan/merged excalibur-updates main non-free-firmware
+root L 2026-12-12 0 99999 7 -1
+user L 2026-12-12 0 99999 7 -1
+/dev/xvdb		/rw			auto	noauto,defaults,discard,nodev	1 2
+/rw/home        /home       none    noauto,bind,defaults,nosuid,nodev 0 0
+[devuan6-minimal]# apt-get -o Acquire::http::Proxy=http://127.0.0.1:8082/ -o Acquire::https::Proxy=http://127.0.0.1:8082/ update > /tmp/o 2>&1; echo "apt-get update exit=$?"; tail -n 6 /tmp/o
+apt-get update exit=0
+Hit:1 https://mirrors.dotsrc.org/devuan/merged excalibur InRelease
+Hit:2 https://mirrors.dotsrc.org/devuan/merged excalibur-security InRelease
+Hit:3 https://mirrors.dotsrc.org/devuan/merged excalibur-updates InRelease
+Reading package lists...
+  devuan6-minimal
+Are you sure? [y/N] e2e-m-dnet
