@@ -327,7 +327,7 @@ This section covers the patch targets from before 11 December 2026 that never ha
 | `06-gizooyx-qubes-formulas-mullvad-ipv6-futureproof.diff` | Not sent: the claim was refuted live; future-proofing only (recorded 12 Dec 2026). |
 | `09-arkenoi-qubes-win-idd-driver-stage-openurl-v2.diff` | Not sent: copy of the upstream QWT PRs `qubes-core-agent-windows#20` and `#21`, which are already open. |
 | `18-trenchboot-landing-zone-pcr18-tag-v2.diff` | Pending decision (completion pass 12 Dec). (lane B i-13; issue [`TrenchBoot/landing-zone#78`](https://github.com/TrenchBoot/landing-zone/issues/78) exists, no PR) |
-| `08-mirage-shared-memory-ring-v2-prod-bounds.diff` | No reason recorded yet. Needs a decision: the advisory describes a user-visible effect. `mirage/shared-memory-ring` peer index bounds. |
+| `08-mirage-shared-memory-ring-v2-prod-bounds.diff` | Already contacted: issue [`mirage/shared-memory-ring#45`](https://github.com/mirage/shared-memory-ring/issues/45) (10 Dec 2026) and PR [`mirage/shared-memory-ring#46`](https://github.com/mirage/shared-memory-ring/pull/46) (11 Dec 2026), both open. |
 | `08-xenproject-xenvif-ring-response-bounds.diff` | Sent privately to `security@xenproject.org` on 10 Dec 2026; public win-pv-devel RFC Pending decision (completion pass 12 Dec). (lane B v-6) |
 | `09-xenproject-xeniface-wmi-bounds.diff` | Pending decision (completion pass 12 Dec). (lane B v-6) |
 | `fwupd-contrib-qubes-2.0.16-s5b.patch` | Same files as the merged [`fwupd/fwupd#11575`](https://github.com/fwupd/fwupd/pull/11575); any remaining hunks: Not sent: no user or security impact shown, so a `QubesOS/*` PR would waste review time (marmarek asked for no minor PRs on [`qubes-vmm-xen#230`](https://github.com/QubesOS/qubes-vmm-xen/pull/230)). |
