@@ -1,0 +1,92 @@
+host: <lab-host> boot_id: f5499e3c-8777-430a-b19c-e05bdad32330
++ gzip -dc xen-4.19.6.gz > xen-4.19.6
++ gcc -static -Os -DWHICH_DISK=\"ENCRYPTED_PRIMARY_DISK_MOUNTED\" init.c -o init-primary
++ gcc -static -Os -DWHICH_DISK=\"UNENCRYPTED_SECONDARY_DISK_MOUNTED\" init.c -o init-secondary
++ rm -f primary-luks.img && truncate -s 256M primary-luks.img
++ printf '%s' 'TestPassphraseL01!' | sudo cryptsetup luksFormat --type luks2 --uuid 40b2c296-9944-486c-b67c-261fef8c126e --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --batch-mode /dev/loop3 -
++ printf '%s' 'TestPassphraseL01!' | sudo cryptsetup open /dev/loop3 l01_crypt -
++ sudo pvcreate -ff -y --norestorefile --uuid s6wpbX-BH5x-KBB0-uo2Z-0kza-VPuA-IKTcIL /dev/mapper/l01_crypt
+  Physical volume "/dev/mapper/l01_crypt" successfully created.
++ sudo vgcreate qubes_dom0 /dev/mapper/l01_crypt
+  Volume group "qubes_dom0" successfully created
++ sudo lvcreate -L 128M -n root qubes_dom0
+  Logical volume "root" created.
++ sudo lvcreate -L 32M -n swap qubes_dom0
+  Logical volume "swap" created.
++ sudo mkfs.ext4 -q /dev/qubes_dom0/root
++ sudo mkswap /dev/qubes_dom0/swap >/dev/null
++ sudo mount /dev/qubes_dom0/root mnt1
++ sudo mkdir -p mnt1/sbin mnt1/usr/lib/systemd mnt1/dev mnt1/proc mnt1/sys mnt1/etc mnt1/run
++ sudo install -m 0755 init-primary mnt1/sbin/init
++ sudo ln -sf /sbin/init mnt1/usr/lib/systemd/systemd
++ printf 'NAME="Qubes OS"\nID=qubes\nVERSION_ID=4.3\n' | sudo tee mnt1/etc/os-release >/dev/null
++ sudo umount mnt1
+  0 logical volume(s) in volume group "qubes_dom0" now active
+PVID: s6wpbXBH5xKBB0uo2Z0kzaVPuAIKTcIL
++ rm -f secondary-unenc.img && truncate -s 256M secondary-unenc.img
++ sudo pvcreate -ff -y /dev/loop3
+  Physical volume "/dev/loop3" successfully created.
++ sudo vgcreate qubes_dom0 /dev/loop3
+  Volume group "qubes_dom0" successfully created
++ sudo lvcreate -L 128M -n root qubes_dom0
+  Logical volume "root" created.
++ sudo lvcreate -L 32M -n swap qubes_dom0
+  Logical volume "swap" created.
++ sudo mkfs.ext4 -q /dev/qubes_dom0/root
++ sudo mkswap /dev/qubes_dom0/swap >/dev/null
++ sudo mount /dev/qubes_dom0/root mnt2
++ sudo mkdir -p mnt2/sbin mnt2/usr/lib/systemd mnt2/dev mnt2/proc mnt2/sys mnt2/etc mnt2/run
++ sudo install -m 0755 init-secondary mnt2/sbin/init
++ sudo ln -sf /sbin/init mnt2/usr/lib/systemd/systemd
++ printf 'NAME="Qubes OS"\nID=qubes\nVERSION_ID=4.3\n' | sudo tee mnt2/etc/os-release >/dev/null
++ sudo umount mnt2
+  0 logical volume(s) in volume group "qubes_dom0" now active
+
+=== STARTING CASE: A-before-stock-two-disks ===
+[A-before-stock-two-disks] LUKS prompt seen at +8.3s; waiting 12.0s before entering passphrase...
+[A-before-stock-two-disks] Sending real LUKS passphrase...
+=== CASE A-before-stock-two-disks SUMMARY (elapsed 24.0s, pass_sent=True) ===
+   [    0.248623] Kernel command line: root=/dev/mapper/qubes_dom0-root ro rd.luks.uuid=luks-40b2c296-9944-486c-b67c-261fef8c126e rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap rd.plymouth=0 plymouth.enable=0 rd.info systemd.log_level=info console=hvc0 rd.qubes.hide_all_usb
+   Starting [0;1;39msystemd-cryptsetup@luks\x…[0mc296-9944-486c-b67c-261fef8c126e...
+   [0;1;39mPlease enter passphrase for disk QEMU_HARDDISK (luks-40b2c296-9944-486c-b67c-261fef8c126e): (press TAB for no echo) [0m                        ••••••••••••••••••
+   [[0;32m  OK  [0m] Finished [0;1;39msystemd-cryptsetup@luks\x…[0mb2c296-9944-486c-b67c-261fef8c126e.
+   [   17.612245] EXT4-fs (dm-0): mounted filesystem 8634598d-ed5a-4967-9be8-8c2e3e2e9d00 ro with ordered data mode. Quota mode: none.
+   === L01-INIT-RESULT: UNENCRYPTED_SECONDARY_DISK_MOUNTED ===
+   L01-MAPPER: luks-40b2c296-9944-486c-b67c-261fef8c126e
+   L01-MAPPER: qubes_dom0-swap
+   L01-MAPPER: qubes_dom0-root
+   L01-MAPPER: control
+
+=== STARTING CASE: B-after-patched-two-disks ===
+[B-after-patched-two-disks] LUKS prompt seen at +8.4s; waiting 12.0s before entering passphrase...
+[B-after-patched-two-disks] Sending real LUKS passphrase...
+=== CASE B-after-patched-two-disks SUMMARY (elapsed 24.0s, pass_sent=True) ===
+   [    0.249154] Kernel command line: root=/dev/mapper/qubes_dom0-root ro rd.luks.uuid=luks-40b2c296-9944-486c-b67c-261fef8c126e rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap rd.plymouth=0 plymouth.enable=0 rd.info systemd.log_level=info console=hvc0 rd.qubes.hide_all_usb
+   Starting [0;1;39msystemd-cryptsetup@luks\x…[0mc296-9944-486c-b67c-261fef8c126e...
+   [0;1;39mPlease enter passphrase for disk QEMU_HARDDISK (luks-40b2c296-9944-486c-b67c-261fef8c126e): (press TAB for no echo) [0m[    4.257920] dracut-initqueue[580]:   Please remove the lvm.conf filter, it is ignored with the devices file.
+   [    4.267280] dracut-initqueue[580]:   Volume group "qubes_dom0" not found
+   [    4.273728] dracut-initqueue[580]:   Cannot process volume group qubes_dom0
+   [[0;32m  OK  [0m] Finished [0;1;39msystemd-cryptsetup@luks\x…[0mb2c296-9944-486c-b67c-261fef8c126e.
+   [   16.545269] dracut-initqueue[948]:   Please remove the lvm.conf filter, it is ignored with the devices file.
+   [   17.899231] EXT4-fs (dm-1): mounted filesystem 568e64e8-ed0b-4345-8a46-04876d4b59e9 ro with ordered data mode. Quota mode: none.
+   === L01-INIT-RESULT: ENCRYPTED_PRIMARY_DISK_MOUNTED ===
+   L01-MAPPER: qubes_dom0-swap
+   L01-MAPPER: qubes_dom0-root
+   L01-MAPPER: luks-40b2c296-9944-486c-b67c-261fef8c126e
+   L01-MAPPER: control
+
+=== STARTING CASE: C-regression-patched-single-disk ===
+[C-regression-patched-single-disk] LUKS prompt seen at +8.3s; waiting 3.0s before entering passphrase...
+[C-regression-patched-single-disk] Sending real LUKS passphrase...
+=== CASE C-regression-patched-single-disk SUMMARY (elapsed 15.0s, pass_sent=True) ===
+   [    0.249025] Kernel command line: root=/dev/mapper/qubes_dom0-root ro rd.luks.uuid=luks-40b2c296-9944-486c-b67c-261fef8c126e rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap rd.plymouth=0 plymouth.enable=0 rd.info systemd.log_level=info console=hvc0 rd.qubes.hide_all_usb
+   Starting [0;1;39msystemd-cryptsetup@luks\x…[0mc296-9944-486c-b67c-261fef8c126e...
+   [0;1;39mPlease enter passphrase for disk QEMU_HARDDISK (luks-40b2c296-9944-486c-b67c-261fef8c126e): (press TAB for no echo) [0m                        ••••••••••••••••••
+   [[0;32m  OK  [0m] Finished [0;1;39msystemd-cryptsetup@luks\x…[0mb2c296-9944-486c-b67c-261fef8c126e.
+   [    7.571655] dracut-initqueue[648]:   Please remove the lvm.conf filter, it is ignored with the devices file.
+   [    8.866522] EXT4-fs (dm-1): mounted filesystem 568e64e8-ed0b-4345-8a46-04876d4b59e9 ro with ordered data mode. Quota mode: none.
+   === L01-INIT-RESULT: ENCRYPTED_PRIMARY_DISK_MOUNTED ===
+   L01-MAPPER: qubes_dom0-swap
+   L01-MAPPER: qubes_dom0-root
+   L01-MAPPER: luks-40b2c296-9944-486c-b67c-261fef8c126e
+   L01-MAPPER: control
