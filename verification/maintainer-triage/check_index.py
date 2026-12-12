@@ -29,7 +29,7 @@ CRITICAL_DOCS = (
     "reproducers/README.md",
     "traces/README.md",
     "verification/maintainer-triage/README.md",
-    "advisories/02-outside-threat-model-worth-fixing/27-HIGH-LOCAL-qubes-guid-setuid-heap-overflow.md",
+    "advisories/02-outside-threat-model-worth-fixing/27-LOW-LOCAL-qubes-guid-setuid-heap-overflow.md",
 )
 
 
@@ -278,7 +278,7 @@ def check():
     ):
         errors.append("23-repository read-only upstream ref snapshot is incomplete; re-verify before claiming ref freshness")
 
-    gui_advisory = (ROOT / "advisories/02-outside-threat-model-worth-fixing/27-HIGH-LOCAL-qubes-guid-setuid-heap-overflow.md").read_text()
+    gui_advisory = (ROOT / "advisories/02-outside-threat-model-worth-fixing/27-LOW-LOCAL-qubes-guid-setuid-heap-overflow.md").read_text()
     if "26-qubes-gui-daemon-cardinal-overflow.patch" not in gui_advisory:
         errors.append("M2-01 advisory is not linked to the actual xside.c fix")
     if "23-qubes-gui-daemon-setuid-prop-overflow-and-pacat.patch" in gui_advisory:

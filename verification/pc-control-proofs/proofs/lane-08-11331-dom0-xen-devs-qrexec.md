@@ -8,7 +8,7 @@
 
 ## 1. Plain-English Summary & Boundary Classification Matrix
 
-None of the defects in Advisories `28-HIGH-LOCAL`, `31-MEDIUM`, or `16-LOW` allow a compromised guest qube or stubdomain to hijack the Program Counter (`PC` / `RIP`) of `dom0` or another qube:
+None of the defects in Advisories `28-LOW-LOCAL`, `31-MEDIUM`, or `16-LOW` allow a compromised guest qube or stubdomain to hijack the Program Counter (`PC` / `RIP`) of `dom0` or another qube:
 
 | Finding | Component | Boundary Class | Cross-Qube Trust Boundary? | Why `PC` / `RIP` Control Was Not Observed on Tested Binaries & Paths | Verified Fix |
 |---|---|---|---|---|---|
