@@ -137,3 +137,6 @@
 - 2026-12-12 11:32 UTC force-pushed QubesOS/qubes-builder-gentoo#15 bc829d15 -> 5c2610a7 (L8: signed commit fixing greedy portage-*.tar.bz2 HTML href match caught by live distfiles.gentoo.org test)
 - 2026-12-12 11:34 UTC edited QubesOS/qubes-core-admin-client#544 body: removed the screen-recording GIF (no cursor/input overlay; screenshots suffice) (L2)
 - 2026-12-12 11:35 UTC edited QubesOS/qubes-gui-agent-linux#280 body: Tested paragraph (RPM rerun) + screenshots + traces at 52d6bc4 (L2)
+- 2026-12-12 11:37 UTC edited QubesOS/qubes-core-agent-linux#707 body: Tested paragraph + traces at 6c924e6 (L2)
+- 2026-12-12 11:39 UTC K3: edited QubesOS/qubes-issues#11395 in place: MP4 and GIF links moved from tracker f118f900 to 59a0e091 (videos regenerated with cursor, click and key overlay drawn from the run log); no other text changed
+- 2026-12-12 11:40 UTC CL-qi: edited QubesOS/qubes-issues#11318 body in place (clarity pass): added a visible verbatim excerpt (drop -> accept after qubesd restart, no firewall.xml, HTTP=200) and a one-line after result; trimmed the after fold to this issue's test; dropped duplicate blob/main log links

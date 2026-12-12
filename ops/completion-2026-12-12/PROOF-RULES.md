@@ -31,6 +31,12 @@ For each PR in your lane:
    anything else that spares reviewers a reproduction (pcaps, configs, generated files). (user rules, 12 Dec)
 5. Write `proof/<...>/tested-paragraph.md`: the 2-4 line "Tested" paragraph for the PR body (plain, versions,
    before/after, `<PROOF_URL>` placeholder for the public proof link).
+5c. Clarity judgement before every post or edit (user rule, 12 Dec; overrides any checklist): before you change a PR
+   body, write the planned body (or the add_traces spec plus the resulting body from a dry run) to your lane dir and
+   have it judged by a SEPARATE subagent (model ai-gateway-anthropic/anthropic/claude-opus-5-5) that follows
+   `/tmp/opencode/completion-20261212/CLARITY-RULES.md`: what a busy maintainer needs first, which verbatim lines prove
+   the claim (visible), at most a few folds worth opening, one link to the full logs, nothing included just to tick a
+   box. Apply its judgement, then post. Keep its note in `proof/<...>/clarity.md`.
 5b. Publish and link it yourself (12 Dec, removes the orchestrator bottleneck): when a PR's proof is complete run
    `python3 /tmp/opencode/completion-20261212/publish_and_push.py --src <proof dir on AWS> --name <owner>__<repo>__<n>
    --row "| <owner>/<repo>#<n> | <what ran> | <result> | LINK |" --msg

@@ -13,6 +13,10 @@ Unless the current agent is already running on **Claude Opus 5.5**, **always del
 
 ---
 
+## 0b. Independent Clarity Judgement (user rule, 2026-12-12)
+
+**Independent clarity judgement for every issue and PR (user rule, 2026-12-12):** before an issue or PR is posted, and again whenever one is edited, a reviewer who did not write it (a separate subagent) judges from a busy maintainer's point of view what would make that specific item clear and easy to review, and the author applies that judgement. The goal is less confusion for maintainers, not more material: every element (summary, table, trace block, screenshot, video, link) must earn its place by making the item easier to understand or verify. Decide per item what the reader needs to see first, which few verbatim lines prove the claim (shown in the visible text), what belongs folded in `<details>` or only behind a link, and what to leave out because it repeats, distracts or raises questions the item doesn't answer. The evidence rules above (full traces available, screenshots, videos, no size caps that cut important information) are tools for this goal, never quotas: full traces stay reachable (folded or linked), but nothing is included just to tick a box, and an item that has grown confusing is simplified.
+
 ## 1. Lead With the Point & Make Reviews Effortless
 
 The first 1–2 sentences must answer the reader's first question in plain English, **before** any file path, commit hash, or technical mechanism:
@@ -159,4 +163,5 @@ These targets keep the summary readable. They never justify leaving out importan
 4. **Sentence check:** Any sentence > 30–35 words or nested parentheses? Split it.
 5. **Freshness & scope check:** Any force-push diary, mutable branch SHAs, stale draft notes, or claims beyond what was tested? Remove or narrow them.
 6. **Policy check:** Required AI disclosure line present (`Written with AI assistance.` on `QubesOS/*`)? Zero secrets or internal IDs?
-7. **Evidence check (user rules, 2026-12-12):** Does a PR (or an issue claiming a live result) carry the full verbatim traces of every run in `<details>` blocks, plus the raw-log permalink? Are screenshots full-screen captures of the real display (a short video for sequences), not crops or simulated GUI? Was anything important (caveat, version, result, untested scope) cut to save space? Put it back.
+7. **Clarity judgement (user rule, 2026-12-12):** Has a separate reviewer judged what makes this item clearest, and was it applied? Does every element reduce confusion? Remove anything included only to satisfy a rule.
+8. **Evidence check (user rules, 2026-12-12):** Does a PR (or an issue claiming a live result) carry the full verbatim traces of every run in `<details>` blocks, plus the raw-log permalink? Are screenshots full-screen captures of the real display (a short video for sequences), not crops or simulated GUI? Was anything important (caveat, version, result, untested scope) cut to save space? Put it back.
