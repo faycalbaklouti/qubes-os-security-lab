@@ -2,6 +2,8 @@
 
 > **Scope & verification summary:** Live Qubes OS 4.3.2 testing demonstrated the Ring -1 page-lifetime failure, cross-domain HVM read/write (`sys-usb` ↔ `sys-net`), real `sys-usb-dm` trigger execution, and **lab-assisted** `dom0` userspace execution ([Trace 23](../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt); not an unassisted guest-to-`dom0` chain). The standalone Xen 4.19.6-6 fix ([`11325-xen-419-ioreq-p2m-uaf.patch`](../../patches/verified/xen-qemu/11325-xen-419-ioreq-p2m-uaf.patch)) was compiled into `xen.gz`, booted in an isolated CoW Qubes 4.3.2 VM, and live-verified from `dom0`, `sys-usb-dm`, and `sys-net-dm` (`PROBE_MAPPED=0`, [Trace 33](../../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt)).
 
+> **Upstream (12 December 2026):** not fixed by upstream `1c07278d90` ("xen/mm: refuse to deal with special pages in `guest_remove_page()`"). Legacy ioreq GFN pages are ordinary guest RAM, not special pages, so `guest_remove_page()` still accepts them. Still unfixed in `staging` `fd1959f8f6`. Source reading; see the [Xen re-check](../../verification/xen-recheck-2026-12-12/README.md).
+
 A compromised Qubes OS 4.3.2 HVM device-model stubdomain (`sys-net-dm` or `sys-usb-dm`) can force Xen 4.19.6-6 (and upstream Xen `staging`) to free a host physical RAM page back to Xen's global page allocator while keeping that page mapped read-write in its paired HVM qube's hardware EPT/NPT and IOMMU tables — live-demonstrated on Qubes OS 4.3.2 with cross-domain HVM read/write (`sys-usb` ↔ `sys-net`), real `sys-usb-dm` trigger execution, and lab-assisted dom0 userspace code execution.
 
 | | |

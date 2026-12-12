@@ -1,0 +1,36 @@
+# XSA-542..551 and related staging commits mapped to this audit's tracker
+
+Checked 12 December 2026 against `xen.git` `staging` `fd1959f8f6f5` and `stable-4.19` `43da705865`. All XSA texts were fetched from `xenbits.xen.org/xsa/advisory-N.txt`; the patch files used below match the sha256 sums printed in the advisories.
+
+Short version: XSA-548, 549, 550 and 551 describe the same defects as tracker patches `11327-04`, `p1-xen-419/0012` (advisory 45), `11327-03` and `11327-05`. XSA-542 and 543 were already recorded as `11327-06` and `11327-01`. None of these advisories credits this audit. XSA-542, 543 and 548-550 credit "an automated scan run by AMD"; 548-551 add "subsequently reported by Anthropic's OSS-Scanner service". This repository says "found independently, fixed upstream by XSA-N, not credited to this audit" and does not claim that our report caused any fix.
+
+## Per advisory
+
+| XSA (CVE) | Upstream fix (`staging` / `stable-4.19`) | Tracker item that describes the same defect | Is our patch equivalent? |
+|---|---|---|---|
+| XSA-542 (CVE-2026-142563) VCVTPS2PH missing `get_fpu()` | `6cae305818` / `4f277b418b` | `11327-06` (`W22-04`), retracted `00f` | Identical hunks (byte-for-byte diff body). Already marked superseded. |
+| XSA-543 (CVE-2026-142564) HVM grant unmap RO/RW type | `a1bb3efd35` / `e1ceabe19e` | `11327-01` (`M5-02`), retracted `00c` | Already marked superseded; Qubes ships it as `0510-xsa543.patch` (4.19.6-7, QSB-126). |
+| XSA-548 (CVE-2026-142565) soft-reset `shared_info` refcount underflow | `13bb384d4a` / `1d0012de0d` | `11327-04` (`W2-1-02`), retracted `00f` | Same defect, equivalent effect. Ours keeps the transient reference until the end of the function and returns `-EINVAL`; upstream drops it at once and returns `-EILSEQ`. Neither changes the root cause (see `1c07278d90` below). Already marked superseded. |
+| XSA-549 (CVE-2026-142566) HVM emulated MMIO access straddling the vIO-APIC window | `0822fd6794` / `37d0932fff` | Advisory 45 (`p1-xen-419/0012`, `xen-upstream-staging/staging-02` and `stable-4.19-02`, RFC kit-04-xen-02, Trace 40) | Fixes the same host crash, but not the same way. Upstream returns `false` from `hvm_mmio_accept()` instead of calling `domain_crash()`, so the straddling access is simply not claimed by the internal handler and the guest keeps running. Ours keeps `domain_crash()`, then returns `false`, and adds NULL checks in `vioapic_read()`/`vioapic_write()`. Upstream's commit message explains why it removed `domain_crash()`: Linux can map MMIO into user space, so a guest user could otherwise crash its own VM. Our version still has that guest-internal crash. Replace hunk 1 of `0012` with upstream; the vIO-APIC NULL checks are optional extra hardening. |
+| XSA-550 (CVE-2026-142567) compat `XENMEM_increase_reservation` stale xlat slot hits `BUG_ON` | `5bbc5247c3` / `272fc1e923` | `11327-03` (`W2-1-01`), retracted `00f`, `WORKAROUNDS.md` 0E | Same fix in substance: both skip the copy-out for translated domains. Small differences: ours looks up the domain only when the handle is non-NULL and continues if the lookup fails (the native call then fails with `-ESRCH`); upstream returns early. Ours also zeroes the xlat slice for non-translated callers, which upstream doesn't need. Mark as superseded. |
+| XSA-551 (CVE-2026-142568) PV emulation without `addr_size`/`cpu_policy` | `2bd1a40c2a` / `43da705865` | `11327-05` (`W22-02`), retracted `00f`, lane-17 M12 | Partial. Ours fixes `pv_emulate_sw_interrupt()` (the same two fields, set the same way). Upstream also sets `cpu_policy` in `pv_emulate_gate_op()` (PV32 only), rejects 64-bit code segments with both L and D/B set in `pv_emulate_privileged_op()`, `pv_emulate_sw_interrupt()` and `pv_ro_page_fault()`, and adds `ASSERT()`s in `x86emul_decode()`. Upstream's fix is a superset. Mark ours superseded. Note: the published XSA-551 text says "Only HVM and PVH guests can leverage the vulnerability" under VULNERABLE SYSTEMS, which contradicts its own title and IMPACT ("PV guest"). The code fix is PV-only. Quote IMPACT, not that line. |
+
+## Non-XSA staging commits
+
+| Commit | What it does | Tracker relation |
+|---|---|---|
+| `1c07278d90` "xen/mm: refuse to deal with special pages in `guest_remove_page()`" (staging only, not in `stable-4.19`) | Root-cause follow-up to XSA-548: a guest can no longer drop the allocation reference of `shared_info` or grant-table frames with `XENMEM_decrease_reservation`. It also turns the XSA-548 error path into `ASSERT_UNREACHABLE()`. | Not covered by any tracker patch; `11327-04` only fixes the symptom. It does **not** fix advisory `00a` (#11325, ioreq P2M UAF): `00a` step 4 removes a legacy ioreq GFN, which is an ordinary guest RAM page mapped by `prepare_ring_for_helper()`. `is_special_page()` is true only for Xen-heap and `PGC_extra` pages, so `guest_remove_page()` still accepts it (source reading, staging `fd1959f8f6`). |
+| `45e1a4bf06` "xen/domain: refuse soft reset on dying domains" (staging only) | `domain_soft_reset()` returns `-ESRCH` for a dying domain. Toolstack-triggered. | No tracker item. Not guest-reachable on its own. |
+
+Other staging commits since 1 December that overlap tracker patches (not XSAs, recorded for completeness):
+
+| Commit | Tracker patch | Relation |
+|---|---|---|
+| `fefe9682f9` "ioreq: avoid insufficiently set up servers" (10 Dec, `OSS-Scanner-ID: ANT-2026-TPWQV706`, Reported-by Roger Pau Monné; `stable-4.22` `00e7dfe520`, not in `stable-4.19`) | `11327-07` (`M5-03`/`W22-03`) | Same NULL `s->ioreq.va` dereference in `ioreq_send()`. Upstream adds the `!s->ioreq.va` check (as ours does) and an `enabled` check in `hvmemul_do_io()`. Ours also refuses to enable a server whose pages aren't mapped yet, which upstream doesn't do and which may break device models that enable before mapping. Prefer upstream. |
+| `867580e850` "x86emul: add get_fpu() to FEMMS handling" (9 Dec, non-XSA) | `saturation/s1-xen-boot/0006` | Same missing `get_fpu(X86EMUL_FPU_mmx)`. Ours also moves FEMMS to the stub path. 3DNow! exists only on old AMD CPUs. |
+| `ca76983599` "x86/PoD: replace p2m_is_ram() uses" (1 Dec, non-XSA) | `11327-08` (`W2-1-03`) | Upstream makes the same `p2m_is_ram()` → `p2m_is_pageable()` change in PoD (in more places than ours). Our extra L1-teardown accounting hunks in `p2m-ept.c`/`p2m-pt.c` have no upstream counterpart. |
+| `4565af2182` "x86/mm: prevent replacing special p2m entries" (26 Nov, non-XSA; `stable-4.22` `8d8d8662dd`, not in `stable-4.19`) | related class to `00a` | Different path (`XENMEM_acquire_resource` foreign entries overwritten by `add_to_physmap`). Doesn't touch the legacy-GFN path of `00a`. |
+
+## Applicability to Qubes 4.19.6-7 (verified)
+
+On a tree built from `RELEASE-4.19.6` plus the full `qubes-vmm-xen` `release4.3` `9a0e6ec` patch queue (`wt-4196-7`, commit `ba2bda2cb9`), `git apply --check` succeeds for `xsa542-4.22.patch`, `xsa548.patch`, `xsa549.patch`, `xsa550.patch`, `xsa551-4.20.patch`, and for the five `stable-4.19` commits. With all five xenbits patches applied, the hypervisor builds with the Qubes R4.3 `config` (release, `CONFIG_DEBUG` off): `make -j12` exit 0, `xen.gz` produced (`make` exit 0; not kept here). Evidence tier: apply check plus build only. Nothing was booted or exercised.
