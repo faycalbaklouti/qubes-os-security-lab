@@ -1,0 +1,179 @@
+## phase exdev  Sat Dec 12 09:10:46 AM UTC 2026
+## dom0: Qubes release 4.3.2 (R4.3); xen-hypervisor-4.19.6-7.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch 
+## client e2e-k2-pdfc template=e2e-k2-tpl default_dispvm=e2e-k2-pdfdvm; e2e-k2-pdfdvm template=e2e-k2-tpl template_for_dispvms=True
+## package in client (the disposable uses the same template e2e-k2-tpl):
+$ rpm -q qubes-pdf-converter poppler-utils python3; echo "/tmp: $(findmnt -n -o FSTYPE -T /tmp)  /home: $(findmnt -n -o FSTYPE,SOURCE -T /home/user)"
+qubes-pdf-converter-2.2.2-1.k2b.exdev.fc44.noarch
+poppler-utils-26.01.0-6.fc44.x86_64
+python3-3.14.10-2.fc44.x86_64
+/tmp: tmpfs  /home: ext4 /dev/xvdb[/home]
+$ sha256sum src-*.pdf
+7bc57620d221e21492f513e24d97b1556f3b2a0c5ac3688ebf0d07765ccf41b1  src-locked.pdf
+b1eca16ad96a19ca643888e69b2ddc0ff8e46d8db791e2d2390dfd21b8832f5e  src-plain.pdf
+5bb22962762fe4b443d8babd8b3aef19a46d5c4a7e8ea754c1eaf671209454d3  src-three.pdf
+20051a94f243076bbe976bb95ea743af855132ce77e8505623c7017fb91b9e28  src-titled.pdf
+/mnt/disk ext4 /dev/loop0
+
+### A1: PDF in /tmp (tmpfs)
+$ cp src-plain.pdf /tmp/doc.pdf; qvm-convert-pdf /tmp/doc.pdf; echo "exit code: $?"; echo "-- /tmp:"; ls -1 /tmp/doc*; echo "-- ~/QubesUntrustedPDFs:"; ls -1 ~/QubesUntrustedPDFs 2>&1
+Sending file to Disposable VM...
+ /tmp/doc.pdf...0/?
+ /tmp/doc.pdf...0/?
+ /tmp/doc.pdf...0/?
+ /tmp/doc.pdf...1/1
+ /tmp/doc.pdf...1/1
+ /tmp/doc.pdf...done
+ /tmp/doc.pdf...done
+ /tmp/doc.pdf...done
+Total Sanitized Files:  1/1
+exit code: 0
+-- /tmp:
+/tmp/doc.trusted.pdf
+-- ~/QubesUntrustedPDFs:
+doc.pdf
+
+### A2: PDF on another mounted filesystem (/mnt/disk, loop-mounted ext4)
+$ cp src-plain.pdf /mnt/disk/report.pdf; qvm-convert-pdf /mnt/disk/report.pdf; echo "exit code: $?"; echo "-- /mnt/disk:"; ls -1 /mnt/disk/*.pdf; echo "-- ~/QubesUntrustedPDFs:"; ls -1 ~/QubesUntrustedPDFs 2>&1
+Sending file to Disposable VM...
+ /mnt/disk/report.pdf...0/?
+ /mnt/disk/report.pdf...0/?
+ /mnt/disk/report.pdf...0/?
+ /mnt/disk/report.pdf...1/1
+ /mnt/disk/report.pdf...1/1
+ /mnt/disk/report.pdf...done
+ /mnt/disk/report.pdf...done
+ /mnt/disk/report.pdf...done
+Total Sanitized Files:  1/1
+exit code: 0
+-- /mnt/disk:
+/mnt/disk/report.trusted.pdf
+-- ~/QubesUntrustedPDFs:
+doc.pdf
+report.pdf
+
+### R1: PDF in the home directory
+$ cp src-plain.pdf ~/home.pdf; qvm-convert-pdf ~/home.pdf; echo "exit code: $?"; ls -1 ~/home*.pdf ~/QubesUntrustedPDFs/home.pdf
+Sending file to Disposable VM...
+ /home/user/home.pdf...0/?
+ /home/user/home.pdf...0/?
+ /home/user/home.pdf...0/?
+ /home/user/home.pdf...1/1
+ /home/user/home.pdf...1/1
+ /home/user/home.pdf...done
+ /home/user/home.pdf...done
+ /home/user/home.pdf...done
+Total Sanitized Files:  1/1
+exit code: 0
+/home/user/QubesUntrustedPDFs/home.pdf
+/home/user/home.trusted.pdf
+
+### R2: --in-place on a /tmp file
+$ cp src-plain.pdf /tmp/inplace.pdf; qvm-convert-pdf --in-place /tmp/inplace.pdf; echo "exit code: $?"; ls -1 /tmp/inplace*; ls ~/QubesUntrustedPDFs/inplace.pdf 2>&1 | head -1; pdfinfo /tmp/inplace.pdf | grep -E "^(Producer|Creator|Pages)"
+Sending file to Disposable VM...
+ /tmp/inplace.pdf...0/?
+ /tmp/inplace.pdf...0/?
+ /tmp/inplace.pdf...0/?
+ /tmp/inplace.pdf...1/1
+ /tmp/inplace.pdf...1/1
+ /tmp/inplace.pdf...done
+ /tmp/inplace.pdf...done
+ /tmp/inplace.pdf...done
+Total Sanitized Files:  1/1
+exit code: 0
+/tmp/inplace.trusted.pdf
+ls: cannot access '/home/user/QubesUntrustedPDFs/inplace.pdf': No such file or directory
+I/O Error: Couldn't open file '/tmp/inplace.pdf': No such file or directory.
+
+### R3: --archive to a custom directory, file in /tmp
+$ cp src-plain.pdf /tmp/custom.pdf; qvm-convert-pdf --archive ~/myarchive /tmp/custom.pdf; echo "exit code: $?"; ls -1 /tmp/custom*; ls -1 ~/myarchive
+Sending file to Disposable VM...
+ /tmp/custom.pdf...0/?
+ /tmp/custom.pdf...0/?
+ /tmp/custom.pdf...0/?
+ /tmp/custom.pdf...1/1
+ /tmp/custom.pdf...1/1
+ /tmp/custom.pdf...done
+ /tmp/custom.pdf...done
+ /tmp/custom.pdf...done
+Total Sanitized Files:  1/1
+exit code: 0
+/tmp/custom.trusted.pdf
+custom.pdf
+
+### R4: same name already in the archive (home file, then /tmp file)
+$ echo old > ~/QubesUntrustedPDFs/dup.pdf; cp src-plain.pdf ~/dup.pdf; qvm-convert-pdf ~/dup.pdf; echo "exit code: $?"; sha256sum ~/QubesUntrustedPDFs/dup.pdf; echo old > ~/QubesUntrustedPDFs/dup2.pdf; cp src-plain.pdf /tmp/dup2.pdf; qvm-convert-pdf /tmp/dup2.pdf; echo "exit code: $?"; sha256sum ~/QubesUntrustedPDFs/dup2.pdf; ls -1 /tmp/dup2*
+Sending file to Disposable VM...
+ /home/user/dup.pdf...0/?
+ /home/user/dup.pdf...0/?
+ /home/user/dup.pdf...0/?
+ /home/user/dup.pdf...1/1
+ /home/user/dup.pdf...1/1
+ /home/user/dup.pdf...done
+ /home/user/dup.pdf...done
+ /home/user/dup.pdf...done
+Total Sanitized Files:  1/1
+exit code: 0
+b1eca16ad96a19ca643888e69b2ddc0ff8e46d8db791e2d2390dfd21b8832f5e  /home/user/QubesUntrustedPDFs/dup.pdf
+Sending file to Disposable VM...
+ /tmp/dup2.pdf...0/?
+ /tmp/dup2.pdf...0/?
+ /tmp/dup2.pdf...0/?
+ /tmp/dup2.pdf...1/1
+ /tmp/dup2.pdf...1/1
+ /tmp/dup2.pdf...done
+ /tmp/dup2.pdf...done
+ /tmp/dup2.pdf...done
+Total Sanitized Files:  1/1
+exit code: 0
+b1eca16ad96a19ca643888e69b2ddc0ff8e46d8db791e2d2390dfd21b8832f5e  /home/user/QubesUntrustedPDFs/dup2.pdf
+/tmp/dup2.trusted.pdf
+
+### R5: two files and a directory in one call
+$ mkdir -p ~/dir && cp src-plain.pdf ~/dir/d1.pdf && cp src-three.pdf ~/dir/d2.pdf && cp src-plain.pdf ~/m1.pdf && cp src-plain.pdf /tmp/m2.pdf; qvm-convert-pdf ~/m1.pdf /tmp/m2.pdf ~/dir; echo "exit code: $?"; ls -1 ~/m1* /tmp/m2* ~/dir
+Sending files to Disposable VMs...
+ /home/user/m1.pdf...0/?
+ /tmp/m2.pdf...0/?[A
+ /home/user/dir/d1.pdf...0/?[A[A
+ /home/user/dir/d2.pdf...0/?[A[A[A
+ /home/user/dir/d2.pdf...0/?[A[A[A
+ /home/user/dir/d2.pdf...0/?[A[A[A
+ /home/user/dir/d2.pdf...1/3[A[A[A
+ /home/user/dir/d2.pdf...1/3[A[A[A
+ /home/user/dir/d2.pdf...1/3[A[A[A
+ /home/user/dir/d2.pdf...2/3[A[A[A
+ /home/user/dir/d2.pdf...2/3[A[A[A
+ /home/user/dir/d2.pdf...2/3[A[A[A
+ /home/user/dir/d2.pdf...3/3[A[A[A
+ /home/user/dir/d2.pdf...3/3[A[A[A
+ /home/user/dir/d2.pdf...done[A[A[A
+ /home/user/dir/d2.pdf...done[A[A[A
+ /home/user/m1.pdf...0/?
+ /home/user/dir/d1.pdf...0/?[A[A
+ /home/user/m1.pdf...0/?
+ /home/user/m1.pdf...1/1
+ /home/user/m1.pdf...1/1
+ /home/user/m1.pdf...done
+ /home/user/m1.pdf...done
+ /home/user/dir/d1.pdf...0/?[A[A
+ /home/user/dir/d1.pdf...1/1[A[A
+ /home/user/dir/d1.pdf...1/1[A[A
+ /home/user/dir/d1.pdf...done[A[A
+ /home/user/dir/d1.pdf...done[A[A
+ /tmp/m2.pdf...0/?[A
+ /tmp/m2.pdf...0/?[A
+ /tmp/m2.pdf...1/1[A
+ /tmp/m2.pdf...1/1[A
+ /tmp/m2.pdf...done[A
+ /tmp/m2.pdf...done[A
+ /home/user/m1.pdf...done
+ /tmp/m2.pdf...done
+ /home/user/dir/d1.pdf...done
+ /home/user/dir/d2.pdf...done
+Total Sanitized Files:  4/4
+exit code: 0
+/home/user/m1.trusted.pdf
+/tmp/m2.trusted.pdf
+/home/user/dir:
+d1.trusted.pdf
+d2.trusted.pdf
+## done Sat Dec 12 09:12:17 AM UTC 2026

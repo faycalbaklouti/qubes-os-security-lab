@@ -1,0 +1,147 @@
+## phase main  Sat Dec 12 09:36:09 AM UTC 2026
+## dom0: Qubes release 4.3.2 (R4.3); xen-hypervisor-4.19.6-7.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch 
+## dom0 policy /etc/qubes/policy.d/30-e2e-k2.policy:
+qubes.SshAgent +work e2e-k2-a e2e-k2-vault allow
+qubes.SshAgent +work e2e-k2-b e2e-k2-vault allow
+qubes.ConnectTCP +22 e2e-k2-a e2e-k2-sshd allow
+qubes.ConnectTCP +22 e2e-k2-b e2e-k2-sshd allow
+qubes.ConnectTCP +2022 e2e-k2-b e2e-k2-sshd allow
+## packages (all four qubes use e2e-k2-tpl):
+qubes-split-ssh-1.1.0-1.k2a.main.fc44.noarch
+openssh-clients-10.2p1-16.fc44.x86_64
+openssh-server-10.2p1-16.fc44.x86_64
+softhsm-2.7.0-0.1.rc1.fc44.1.x86_64
+socat-1.8.1.3-1.fc44.x86_64
+python3-3.14.10-2.fc44.x86_64
+/etc/qubes-rpc/qubes.SshAgent
+exec socat - "UNIX-CONNECT:$sock"
+sshd up: 4
+active
+[e2e-k2-vault]$ split-ssh list work
+256 SHA256:hOG5ORDXJ8R5Fj2swR3msEWbcbTCFTjGy7XjEtgZVmk vault-dest-constrained (ED25519)
+256 SHA256:U/a9QxbTe3zQXlw+JBNLA7dMMV/6bveupr7TcgygR6Q vault-ed25519 (ED25519)
+3072 SHA256:rt8ja3Cc1/ewfFCq4mOjvxJl48VRNP19uN+oIiS0Z9w vault-rsa (RSA)
+3 authorized keys
+active
+active
+
+### T1: client B lists the vault keys
+[e2e-k2-b]$ export SSH_AUTH_SOCK=$HOME/.split-ssh/work.sock; ssh-add -l
+256 SHA256:hOG5ORDXJ8R5Fj2swR3msEWbcbTCFTjGy7XjEtgZVmk vault-dest-constrained (ED25519)
+256 SHA256:U/a9QxbTe3zQXlw+JBNLA7dMMV/6bveupr7TcgygR6Q vault-ed25519 (ED25519)
+3072 SHA256:rt8ja3Cc1/ewfFCq4mOjvxJl48VRNP19uN+oIiS0Z9w vault-rsa (RSA)
+
+### T2: client B real ssh login, ed25519 key
+[e2e-k2-b]$ ssh target-ed "echo LOGIN-OK \$(hostname)" 2>&1; echo "ssh exit: $?"
+LOGIN-OK e2e-k2-sshd
+ssh exit: 0
+
+### T3: client B real ssh login, RSA key (loaded with -t 3600)
+[e2e-k2-b]$ ssh target-rsa "echo LOGIN-OK \$(hostname)" 2>&1; echo "ssh exit: $?"
+LOGIN-OK e2e-k2-sshd
+ssh exit: 0
+
+### T4: client B, destination-constrained key (ssh-add -h target), login to target
+[e2e-k2-b]$ ssh target-dest "echo LOGIN-OK \$(hostname)" 2>&1; echo "ssh exit: $?"
+LOGIN-OK e2e-k2-sshd
+ssh exit: 0
+
+### T5: client B, same constrained key, login to other (different host key) must be refused
+[e2e-k2-b]$ ssh other-dest "echo LOGIN-OK \$(hostname)" 2>&1; echo "ssh exit: $?"
+LOGIN-OK e2e-k2-sshd
+ssh exit: 0
+
+### T6: client B scp through the agent
+[e2e-k2-b]$ head -c 100000 /dev/urandom > /tmp/blob && scp -q /tmp/blob target-ed:/tmp/blob && ssh target-ed sha256sum /tmp/blob | cut -c1-16; sha256sum /tmp/blob | cut -c1-16
+4dfc06c5b4f903d9
+4dfc06c5b4f903d9
+
+### T7: client B, 20 parallel ssh logins
+[e2e-k2-b]$ for i in $(seq 20); do ssh target-ed true & done; ok=0; for j in $(jobs -p); do wait $j && ok=$((ok+1)); done; echo "$ok/20 logins ok"
+Connection closed by 127.0.0.1 port 2222
+Connection closed by 127.0.0.1 port 2222
+18/20 logins ok
+
+### T8: client A adds its own key to the shared agent
+[e2e-k2-a]$ export SSH_AUTH_SOCK=$HOME/.split-ssh/work.sock; ssh-keygen -q -t ed25519 -N '' -C key-from-client-A -f ~/own && ssh-add ~/own 2>&1; echo "ssh-add exit: $?"
+Identity added: /home/user/own (key-from-client-A)
+ssh-add exit: 0
+[e2e-k2-b]$ export SSH_AUTH_SOCK=$HOME/.split-ssh/work.sock; ssh-add -l
+256 SHA256:hOG5ORDXJ8R5Fj2swR3msEWbcbTCFTjGy7XjEtgZVmk vault-dest-constrained (ED25519)
+256 SHA256:U/a9QxbTe3zQXlw+JBNLA7dMMV/6bveupr7TcgygR6Q vault-ed25519 (ED25519)
+3072 SHA256:rt8ja3Cc1/ewfFCq4mOjvxJl48VRNP19uN+oIiS0Z9w vault-rsa (RSA)
+256 SHA256:nqswpm7XsmyyvlLiLR9H6o0OoY5ivgcJwuhhG2qhWCM key-from-client-A (ED25519)
+
+### T9: client A asks the vault agent to load a PKCS#11 library (vault's /usr/lib64/pkcs11/libsofthsm2.so)
+[e2e-k2-a]$ export SSH_AUTH_SOCK=$HOME/.split-ssh/work.sock; SSH_ASKPASS=$HOME/pin.sh SSH_ASKPASS_REQUIRE=force DISPLAY=:0 ssh-add -s /usr/lib64/pkcs11/libsofthsm2.so 2>&1; echo "ssh-add exit: $?"
+Could not add card "/usr/lib64/pkcs11/libsofthsm2.so": agent refused operation
+ssh-add exit: 1
+[e2e-k2-b]$ export SSH_AUTH_SOCK=$HOME/.split-ssh/work.sock; ssh-add -l
+256 SHA256:hOG5ORDXJ8R5Fj2swR3msEWbcbTCFTjGy7XjEtgZVmk vault-dest-constrained (ED25519)
+256 SHA256:U/a9QxbTe3zQXlw+JBNLA7dMMV/6bveupr7TcgygR6Q vault-ed25519 (ED25519)
+3072 SHA256:rt8ja3Cc1/ewfFCq4mOjvxJl48VRNP19uN+oIiS0Z9w vault-rsa (RSA)
+256 SHA256:nqswpm7XsmyyvlLiLR9H6o0OoY5ivgcJwuhhG2qhWCM key-from-client-A (ED25519)
+[e2e-k2-vault]$ pgrep -a ssh-pkcs11-help || echo "no ssh-pkcs11-helper running in the vault"
+1166 [ssh-pkcs11-help] <defunct>
+
+### T10: client A removes all keys (ssh-add -D); then client B
+[e2e-k2-a]$ export SSH_AUTH_SOCK=$HOME/.split-ssh/work.sock; ssh-add -D 2>&1; echo "ssh-add exit: $?"
+All identities removed.
+ssh-add exit: 0
+[e2e-k2-b]$ export SSH_AUTH_SOCK=$HOME/.split-ssh/work.sock; ssh-add -l 2>&1
+The agent has no identities.
+[e2e-k2-b]$ ssh target-ed "echo LOGIN-OK \$(hostname)" 2>&1; echo "ssh exit: $?"
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+Permissions 0644 for '/home/user/.ssh/id_ed.pub' are too open.
+It is required that your private key files are NOT accessible by others.
+This private key will be ignored.
+Load key "/home/user/.ssh/id_ed.pub": bad permissions
+user@127.0.0.1: Permission denied (publickey,gssapi-keyex,gssapi-with-mic,password).
+ssh exit: 255
+(vault: split-ssh-agent@work restarted)
+
+### T11: client A locks the agent (ssh-add -x); then client B
+[e2e-k2-a]$ export SSH_AUTH_SOCK=$HOME/.split-ssh/work.sock; SSH_ASKPASS=$HOME/lockpw.sh SSH_ASKPASS_REQUIRE=force DISPLAY=:0 ssh-add -x 2>&1; echo "ssh-add exit: $?"
+Agent locked.
+ssh-add exit: 0
+[e2e-k2-b]$ export SSH_AUTH_SOCK=$HOME/.split-ssh/work.sock; ssh-add -l 2>&1
+The agent has no identities.
+[e2e-k2-b]$ ssh target-ed "echo LOGIN-OK \$(hostname)" 2>&1; echo "ssh exit: $?"
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+Permissions 0644 for '/home/user/.ssh/id_ed.pub' are too open.
+It is required that your private key files are NOT accessible by others.
+This private key will be ignored.
+Load key "/home/user/.ssh/id_ed.pub": bad permissions
+user@127.0.0.1: Permission denied (publickey,gssapi-keyex,gssapi-with-mic,password).
+ssh exit: 255
+(vault: split-ssh-agent@work restarted)
+
+### T12: vault-side commands (direct socket, not through qubes.SshAgent)
+[e2e-k2-vault]$ split-ssh reload work 2>&1 | tail -3; split-ssh add work 2>&1 | tail -3; split-ssh list work
+Identity added: /home/user/.ssh/identities.d/work/id_ed (vault-ed25519)
+Identity added: /home/user/.ssh/identities.d/work/id_rsa (vault-rsa)
+Lifetime set to 01:00:00
+Identity added: /home/user/.ssh/identities.d/work/id_ed (vault-ed25519)
+Identity added: /home/user/.ssh/identities.d/work/id_rsa (vault-rsa)
+Lifetime set to 01:00:00
+256 SHA256:hOG5ORDXJ8R5Fj2swR3msEWbcbTCFTjGy7XjEtgZVmk vault-dest-constrained (ED25519)
+256 SHA256:U/a9QxbTe3zQXlw+JBNLA7dMMV/6bveupr7TcgygR6Q vault-ed25519 (ED25519)
+3072 SHA256:rt8ja3Cc1/ewfFCq4mOjvxJl48VRNP19uN+oIiS0Z9w vault-rsa (RSA)
+[e2e-k2-b]$ ssh target-ed "echo LOGIN-OK \$(hostname)" 2>&1; echo "ssh exit: $?"
+LOGIN-OK e2e-k2-sshd
+ssh exit: 0
+
+### T13: vault journal lines from qubes.SshAgent
+      3 Started split-ssh-agent@work.service - split-SSH agent for work.
+      2 Stopped split-ssh-agent@work.service - split-SSH agent for work.
+      2 Stopping split-ssh-agent@work.service - split-SSH agent for work...
+## done Sat Dec 12 09:37:19 AM UTC 2026
+
+## cleanup Sat Dec 12 09:37:19 AM UTC 2026
+ls: cannot access '/etc/qubes/policy.d/30-e2e-k2.policy': No such file or directory
+0
+CLEANUP_DONE

@@ -1,0 +1,73 @@
+
+### PHASE patched-2.0.89: versions
+Sat Dec 12 09:05:28 AM UTC 2026
+e2e-k1a-vault: qubes-gpg-split-2.0.89-1.e2epatched.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 54c3b301675d4a8f b0d5efe09755f15a 
+e2e-k1a-gpga: qubes-gpg-split-2.0.89-1.e2epatched.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 54c3b301675d4a8f b0d5efe09755f15a 
+e2e-k1a-gpgb: qubes-gpg-split-2.0.89-1.e2epatched.fc44.x86_64 gnupg2-2.4.9-16.fc44.x86_64 54c3b301675d4a8f b0d5efe09755f15a 
+
+### 1. fresh backend keyring (own key + third party's public key, no trust set)
+gpg: Total number processed: 1
+gpg:               imported: 1
+pub:-:-:
+uid:-::Third Party <third@e2e.test>
+pub:u:u:
+uid:u::Vault Owner <vault@e2e.test>
+own key: F053C257E13CE0B6A520F0320E6FFA10670863C5   third party key: 4235EAD2B9603E826202F6EC69352036C6DF41CB
+
+### 2. client B verifies the third party's signature
+$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] TRUST_UNDEFINED 0 pgp
+(exit 0)
+
+### 3. client A sends --trusted-key with a key listing
+$ [client A] qubes-gpg-client --trusted-key 4235EAD2B9603E826202F6EC69352036C6DF41CB -k >/dev/null; echo $?
+Forbidden option: --trusted-key
+exit 1
+
+### 4. client B verifies the same signature again
+$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] TRUST_UNDEFINED 0 pgp
+(exit 0)
+$ [vault] gpg --with-colons --list-keys 4235EAD2B9603E826202F6EC69352036C6DF41CB | grep ^pub   (field 2 = validity, field 9 = ownertrust)
+pub:-:255:22:69352036C6DF41CB:1797066199:::-:::scESC:::::ed25519:::0:
+$ [vault] gpg --export-ownertrust | grep -v '^#'
+F053C257E13CE0B6A520F0320E6FFA10670863C5:6:
+
+### 5. self-checks in the backend
+published check (tracker WORKAROUNDS.md section 11):
+(end of output)
+corrected check (selfcheck.sh):
+(end of output)
+
+### 7. regression: normal use through split-gpg (fresh backend keyring)
+--- sign in A, verify in A
+sign exit 0
+[GNUPG:] GOODSIG CF709527746A6840 Vault Owner <vault@e2e.test>
+[GNUPG:] TRUST_ULTIMATE 0 pgp
+--- encrypt to own key, decrypt
+encrypt exit 0
+secret text
+decrypt exit 0
+--- git commit -S / verify-commit through qubes-gpg-client-wrapper
+commit -S exit 0
+gpg: Good signature from "Vault Owner <vault@e2e.test>" [ultimate]
+verify-commit exit 0
+--- sops 3.13.3 through the wrapper, recipients: own key + third party key (not trusted)
+sops encrypt exit 0
+2
+password: hunter2
+sops decrypt exit 0
+
+### 8. after the sops run: did the backend keep trust in the third party key?
+$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
+[GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
+[GNUPG:] TRUST_UNDEFINED 0 pgp
+(exit 0)
+corrected check:
+(end of output)
+
+### 9. sops calling qubes-gpg-client directly (not the wrapper)
+sops encrypt exit 1
+Could not generate data key: [failed to encrypt new data key with master key "21B1013CCD413CC8ABCFE2C8CF709527746A6840": could not encrypt data key with PGP key: github.com/ProtonMail/go-crypto/openpgp error: key with fingerprint '21B1013CCD413CC8ABCFE2C8CF709527746A6840' is not available in keyring; GnuPG binary error: failed to encrypt sops data key with pgp: qubes-gpg-client: unrecognized option '--yes' failed to encrypt new data key with master key "4235EAD2B9603E826202F6EC69352036C6DF41CB": could not encrypt data key with PGP key: github.com/ProtonMail/go-crypto/openpgp error: key with fingerprint '4235EAD2B9603E826202F6EC69352036C6DF41CB' is not available in keyring; GnuPG binary error: failed to encrypt sops data key with pgp: qubes-gpg-client: unrecognized option '--yes']
