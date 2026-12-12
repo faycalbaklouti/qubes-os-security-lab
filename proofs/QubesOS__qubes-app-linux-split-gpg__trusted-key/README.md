@@ -11,6 +11,7 @@ A Split GPG client that sends `--trusted-key <fpr>` makes the backend store that
   - `2.0.89-1.e2estock` built from upstream `7cf7339` with `rpm_spec/gpg-split.spec.in` (`phase-main.log`)
   - `2.0.89-1.e2epatched` built from the patch commit, same tree as `507bee8` (`phase-patched.log`, `phase-patched-bypass.log`)
 - sops 3.13.3 upstream release binary (sha256 `e5bec334...`, matches the release checksums), git-core 2.56.1.
+- KSM: off in dom0 (`/sys/kernel/mm/ksm/run` = 0); nothing in this test depends on it.
 
 ## Result
 
@@ -36,3 +37,5 @@ The throwaway qubes, template and policy file were removed after the run (see th
 ## Files
 
 `setup-once.sh`, `lib.sh`, `phase.sh`, `swap.sh`, `bypass.sh`, `selfcheck.sh` (corrected check), `oldcheck.sh` (published check), the four `phase-*.log` files, and `tracker-correction.md`. `setup-attempts/phase-shipped-attempt1.log` is an earlier run in which git was missing (template not restarted after installing it) and the third-party key had no encryption subkey; its poisoning steps match the final run.
+
+`patch/0001-Disallow-trusted-key.patch`: the patch exactly as tested (applies with `git am`). `traces.md`: the full traces of the runs, as quoted in the submission.
