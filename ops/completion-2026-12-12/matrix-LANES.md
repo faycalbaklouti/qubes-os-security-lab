@@ -1,5 +1,5 @@
 Running now:
-- Title tags: adding the [kind:priority] suffix to all open issues and PRs, as marmarek asked (almost done).
+- Maintainer-view review of our open Mirage PRs (analysis only, per palainp's forum feedback).
 - Xen hypervisor fixes: booting the remaining Xen patches in nested Xen, before and after each fix, ahead of mailing them to xen-devel.
 - Linux Xen drivers: stock and patched kernels for the blkfront, blkback, netfront, netback and xen patches; each gets a two-VM test before it is mailed.
 - Windows tools: before/after runs for six QWT PRs on a bare-metal Qubes host, plus Whonix-Installer under VirtualBox.

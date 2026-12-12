@@ -40,7 +40,7 @@ Addresses are not published. Find them with the credentials in section 4.
 | `dom0-raw` | dom0 of the nested lab on `aws` (SSH over a virtio-serial socket) | ProxyCommand via `aws`, see `ops/ssh-config.example`; boot script `scripts/boot-qubes-vm.sh` |
 | `e2e1`, `e2e1-dom0`, `e2e1-lab3-dom0` | Second AWS host with more nested labs on one base image (KSM on) | `awsops.py status`; lab layout in `/srv/e2e/README.md` on that host |
 | `perf2bm` | Bare-metal Qubes OS 4.3.2 (OVH RISE-1), dom0 root over SSH, real Xorg `:0`; KSM off | OVH API (`ovh3` credential) `GET /dedicated/server`; notes `ops/tools/cloud/HOST.md`; push key on the lab host under `/srv/qubes-lab/runs/perf2-bm-20261210/install/secrets/` |
-| `perf3bm` | Second bare-metal Qubes host (OVH, `ovh4` account), being ordered 12 Dec | OVH API (`ovh4`); setup notes in lane INFRA2's `SUMMARY.md` on the lab host |
+| `perf3bm` | Second bare-metal Qubes OS 4.3.2 host (OVH RISE-1, London, `ovh3` account, up since 12 Dec 13:20 UTC), real Xorg `:0`, KSM off; preferred for dom0 package swaps | OVH API (`ovh3`) `GET /dedicated/server`; SSH key `~/.ssh/perf3bm-push`; host notes in lane INFRA2's `SUMMARY.md` on the lab host |
 
 Shared-host rules (locks, memory, cleanup) are in `BRIEF.md`.
 
@@ -53,7 +53,8 @@ Shared-host rules (locks, memory, cleanup) are in `BRIEF.md`.
 | `~/ovh3`, `~/ovh4` | OVH API (`key: ... app_secret=... consumer_key=... realm=...`) |
 | `~/.config/hydroxide/` (auth + `bridge.pass`) | Proton mail bridge for mailing-list sends and the mail watcher |
 | GPG key `C639016166787AC6` | Signing commits on `QubesOS/*` PRs (must stay on GitHub and keyserver.ubuntu.com) |
-| `~/.ssh/qubes-aws-ed25519` and the bare-metal push keys | SSH to the lab hosts |
+| `~/.ssh/qubes-aws-ed25519` and the bare-metal push keys (`~/.ssh/perf3bm-push`, ...) | SSH to the lab hosts |
+| `~/matrix-org-tok` | Matrix account `@burazicu:matrix.org` (the user's): status room and steer watcher |
 
 `ops/tools/gate_push.py` reads these files only to scan every push for their exact values.
 
@@ -82,3 +83,23 @@ not stored anywhere public. The Radicle key has its own passphrase (`RAD-PASSPHR
 credentials bundle; see `ops/radicle.md`). Decrypt a transcripts
 backup with `gpg --decrypt <file>.tar.zst.gpg | zstd -d | tar -x`. `ops/tools/backup_transcripts.py` makes a new
 one; `ops/tools/ops_sync.py` refreshes this folder and the credentials bundle.
+
+## 7. Restart the always-on parts after a restore
+
+1. Decrypt `ops/secrets/resume-secrets.tar.gpg` (see `ops/secrets/README.md`) and put the files back in `~`; import the
+   signing key from `gpg/`.
+2. Recreate the orchestration directory: `mkdir -p /tmp/opencode/completion-20261212/matrix`, copy `ops/tools/*` and
+   `ops/completion-2026-12-12/*` into `/tmp/opencode/completion-20261212/`, and copy `ops/tools/matrix/*`,
+   `ops/completion-2026-12-12/matrix-state.json`, `forum-state.json`, `matrix-LANES.md` (as `LANES.md`) and
+   `matrix-LEADS.md` (as `LEADS.md`) into `.../matrix/`. Copy `ops/agents/*` and `skills/*` back to
+   `~/.config/opencode/` and `~/AGENTS.md`.
+3. Start the two fast steer waiters as background commands and restart each one every time it returns:
+   `python3 matrix/matrix_bot.py wait 14000` (Matrix: the user or `@*:invisiblethingslab.com` wrote) and
+   `python3 matrix/forum_watch.py wait 14000` (new post in the audit forum thread).
+4. Recreate the automations from `ops/completion-2026-12-12/automations.json` (name, trigger and action of each:
+   transcripts backup, ops-sync with the Radicle mirrors, Matrix digest, Matrix and forum fallback watchers).
+5. Post an `[agent]` note in `#qubes-audit-status:matrix.org` that the orchestrator restarted, then read
+   `ORCH-NOTES.md` (bottom up) and `STATUS.md` for the lanes that were running; their work and `SUMMARY.md` files are in
+   the lane dirs on the lab host, so a new orchestrator picks them up from there.
+
+The rules for all of this are in `ops/agents/` (`AGENTS.md` rules 6a to 7f) and the two skills.

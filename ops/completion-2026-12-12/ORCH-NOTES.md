@@ -82,3 +82,9 @@
   ses_d958820ccffedVbMKfjsLy9Ubh (also re-judging today's suffixes, incl. #11398 sec vs bug). Fixed corrupted tracker AGENTS line.
 - K1a-sub done: QubesOS/qubes-app-yubikey#25, qubes-issues#11398 (minor template), nil0x42/qubes-screenshooter#4,
   codewhitesec/qubes-keepass#14. T5 done (752cf2d). LBL done (2 renames). SPLIT (#11331 as HW42 asked) ses_d958683fdffeEoYNz6tp5PtD7M.
+- Matrix: room #qubes-audit-status:matrix.org (!WEbdP6Yyie08Pd5RqYjfoi-mtpcHWh6ikJSxTSTHjF4), tool matrix/matrix_bot.py; fast
+  waiter `matrix_bot.py wait` (background; RESTART after each wake) + fallback automations matrix-watch/matrix-steer (1 min),
+  digest every 30 min. Forum: matrix/forum_watch.py wait (background; RESTART after each wake) + forum-watch/forum-steer (2 min).
+- Steer received: ben/marmarek (Matrix chat 13:21-13:36), palainp forum #101 (maintainer-view pre-review, calm replies, issue first
+  for Mirage). Rules 7d/7e/7f. MV lane (Mirage PRs maintainer-view review, analysis only) ses_d956c8ea1ffe4DjIOmQPho8GHL.
+- SFX done: 197 open items suffixed; #11398 -> [sec:low]; yubikey#25 -> [bug:mid].

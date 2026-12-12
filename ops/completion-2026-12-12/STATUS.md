@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-12 14:02 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-12 14:10 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -75,13 +75,14 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `L5-e2e-whonix` | 2026-12-12 11:44 | no |  |  |
 | `L6-e2e-mirage` | 2026-12-12 13:27 | yes | status.json | L6b: end-to-end proof for 5 MirageOS PRs |
 | `L7-e2e-windows` | 2026-12-12 13:10 | yes | status.json | L7: Windows / QWT PRs, end-to-end proof (status 2026-12-12 ~11:40 UTC) |
-| `L7b` | 2026-12-12 14:02 | no |  |  |
+| `L7b` | 2026-12-12 14:10 | no |  |  |
 | `L8-e2e-build-boot` | 2026-12-12 13:20 | no |  |  |
 | `LABMUX` | 2026-12-12 13:28 | yes |  | LABMUX: concurrent SSH access to the nested lab dom0s (12 Dec 2026) |
 | `LBL` | 2026-12-12 13:33 | no |  |  |
 | `M-mail-forges` | 2026-12-12 12:11 | yes |  | Lane M: mail kits for projects on forges without an account (2026-12-12) |
 | `M2` | 2026-12-12 12:14 | yes |  | Lane M2: correction mails for the Devuan and Alpine series (12 Dec 2026, ~12:13 UTC) |
 | `MF241` | 2026-12-12 12:28 | yes | status.json | Lane MF241: mirage/qubes-mirage-firewall#241, Randomconv change requested by palainp |
+| `MV` | 2026-12-12 14:07 | no |  |  |
 | `N1-xen-fresh` | 2026-12-12 12:17 | yes |  | Lane N1: Xen and kernel freshness (12 December 2026) |
 | `N2-core-fresh` | 2026-12-12 08:24 | yes | results.json | Lane N2 summary: fresh upstream Qubes core commits (12 December 2026) |
 | `N3-rust-vhost-fresh` | 2026-12-12 08:14 | yes | results.json | Lane N3 Summary: Fresh Upstream Review of Qubes Experimental Rust vhost/virtio Stack |
@@ -97,7 +98,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `QI-fix` | 2026-12-12 13:45 | no |  |  |
 | `R-pr-descriptions` | 2026-12-12 08:22 | yes | results.json | Lane R: PR description corrections (12 Dec 2026) |
 | `S-qubsd` | 2026-12-12 08:11 | yes | results.json | Lane S: quBSD PR #14 `.Xresources` race closed |
-| `SFX` | 2026-12-12 14:02 | no |  |  |
+| `SFX` | 2026-12-12 14:05 | no |  |  |
 | `SG` | 2026-12-12 13:25 | yes | status.json | Lane SG: unman/shaker git-qrexec stdin bug (12 Dec 2026) |
 | `SPLIT` | 2026-12-12 13:41 | no |  |  |
 | `T1-tracker` | 2026-12-12 13:34 | no |  |  |
@@ -110,7 +111,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `TR2b` | 2026-12-12 12:23 | no |  |  |
 | `TR2c` | 2026-12-12 12:11 | no |  |  |
 | `TR2d` | 2026-12-12 12:22 | no |  |  |
-| `XK-e2e` | 2026-12-12 14:02 | no |  |  |
+| `XK-e2e` | 2026-12-12 14:10 | no |  |  |
 | `XK-review-carbon` | 2026-12-12 08:49 | yes | verdicts.json | Lane XK-review-carbon: Hostile Review of Nine Anonymous Xen RFC Patch Kits |
 | `orch-grub` | 2026-12-12 08:26 | no |  |  |
 | `orch-wt` | 2026-12-12 08:00 | no |  |  |
@@ -202,3 +203,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
   ses_d958820ccffedVbMKfjsLy9Ubh (also re-judging today's suffixes, incl. #11398 sec vs bug). Fixed corrupted tracker AGENTS line.
 - K1a-sub done: QubesOS/qubes-app-yubikey#25, qubes-issues#11398 (minor template), nil0x42/qubes-screenshooter#4,
   codewhitesec/qubes-keepass#14. T5 done (752cf2d). LBL done (2 renames). SPLIT (#11331 as HW42 asked) ses_d958683fdffeEoYNz6tp5PtD7M.
+- Matrix: room #qubes-audit-status:matrix.org (!WEbdP6Yyie08Pd5RqYjfoi-mtpcHWh6ikJSxTSTHjF4), tool matrix/matrix_bot.py; fast
+  waiter `matrix_bot.py wait` (background; RESTART after each wake) + fallback automations matrix-watch/matrix-steer (1 min),
+  digest every 30 min. Forum: matrix/forum_watch.py wait (background; RESTART after each wake) + forum-watch/forum-steer (2 min).
+- Steer received: ben/marmarek (Matrix chat 13:21-13:36), palainp forum #101 (maintainer-view pre-review, calm replies, issue first
+  for Mirage). Rules 7d/7e/7f. MV lane (Mirage PRs maintainer-view review, analysis only) ses_d956c8ea1ffe4DjIOmQPho8GHL.
+- SFX done: 197 open items suffixed; #11398 -> [sec:low]; yubikey#25 -> [bug:mid].
