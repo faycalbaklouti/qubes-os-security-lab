@@ -1,0 +1,33 @@
+From b97b6d7db0699e0bbcfc55789d5c637aaef6d627 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 12:32:58 +0000
+Subject: [PATCH] git: keep git-qrexec's logging line off git's stdin
+
+git-qrexec logs each request with a background pipeline,
+"( echo ...; exec cat) | tee ... &". When job control is off, POSIX
+gives a background command /dev/null as stdin. dash does that, but
+bash doesn't for this pipeline, so its cat reads part of git's data
+before qrexec-client-vm gets it. Clone, pull and push then hang or
+fail on any client whose /bin/sh is bash, which includes every Fedora
+template.
+
+Give the logging pipeline /dev/null as stdin, as dash already does.
+The log gets the same request line as before on every shell.
+---
+ git/git-qrexec | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/git/git-qrexec b/git/git-qrexec
+index 22eb13e..dfbe455 100755
+--- a/git/git-qrexec
++++ b/git/git-qrexec
+@@ -2,5 +2,5 @@
+ 
+ VMNAME=$1
+ 
+-( echo $GIT_EXT_SERVICE $2 $3; exec cat)| tee -a  /home/user/log > /home/user/log2 &
++( echo $GIT_EXT_SERVICE $2 $3; exec cat) </dev/null | tee -a  /home/user/log > /home/user/log2 &
+ (echo $GIT_EXT_SERVICE $2 $3; exec cat) | qrexec-client-vm $VMNAME qubes.Git+$3
+-- 
+2.43.0
+
