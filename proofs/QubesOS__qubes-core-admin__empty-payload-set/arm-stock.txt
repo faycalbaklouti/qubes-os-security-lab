@@ -1,0 +1,76 @@
+[13:00:08] ##### ARM before: stock qubes-core-dom0 4.3.53
+[13:00:08] installing qubes-core-dom0-4.3.53-1.fc41.noarch.rpm
+Cleaning up / removing...
+qubes-core-dom0-4.3.53-1.fc41         ########################################
+[13:01:12] now: qubes-core-dom0-4.3.53-1.fc41.noarch; qubesd=active
+[13:01:12] uname -r: 6.18.64-1.qubes.fc41.x86_64; xen: 4.19.6; Qubes release 4.3.2 (R4.3); KSM run=0
+qubes-core-dom0-4.3.53-1.fc41.noarch python3-qubesadmin-4.3.36-1.fc41.noarch qubes-core-admin-client-4.3.36-1.fc41.noarch 
+1344e996d7a0f63da649912e8464c85812e08acf43b6df73f95bfc4eb3a327e3 /usr/lib/python3.13/site-packages/qubes/api/__init__.py
+3796312647b8c48af55c6224f731f3dcb5a1967aa66755d010b7a65de9bc9991 /usr/lib/python3.13/site-packages/qubes/api/admin.py
+ @qubes.api.method("admin.vm.firewall.Set", scope="local", write=True)
+ async def vm_firewall_set(self, untrusted_payload):
+ @qubes.api.method("admin.vm.notes.Set", scope="local", write=True)
+ async def vm_notes_set(self, untrusted_payload):
+ """Set qube notes"""
+--- 1. delete the only firewall rule (qusal qvm-wireguard does reset + del --rule-no 0)
+$ qvm-firewall e2e-fw44-a reset
+[exit 0]
+$ qvm-firewall e2e-fw44-a list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+[exit 0]
+$ qvm-firewall e2e-fw44-a del --rule-no 0
+[exit 0]
+$ qvm-firewall --raw e2e-fw44-a list
+[exit 0]
+--- 2. the same at the Admin API level: empty rule list
+$ qubesd-query -e dom0 admin.vm.firewall.Set e2e-fw44-a
+0 [exit 0]
+--- 3. regression: deleting a rule that is not the last one
+$ qvm-firewall e2e-fw44-a reset
+[exit 0]
+$ qvm-firewall e2e-fw44-a add drop
+[exit 0]
+$ qvm-firewall e2e-fw44-a del --rule-no 0
+[exit 0]
+$ qvm-firewall --raw e2e-fw44-a list
+action=drop
+[exit 0]
+--- 4. regression: invalid rules are still rejected
+$ printf 'action=accept\nbogus\n' | qubesd-query dom0 admin.vm.firewall.Set e2e-fw44-a
+[exit 0]
+$ qvm-firewall --raw e2e-fw44-a list
+action=drop
+[exit 0]
+--- 5. same root cause: clearing qube notes
+$ qvm-notes --set hello e2e-fw44-a
+[exit 0]
+$ qvm-notes --force --delete e2e-fw44-a
+[exit 0]
+$ qvm-notes --print e2e-fw44-a
+
+[exit 0]
+--- setup: leave e2e-fw44-a with an empty rule list and back it up (4.3 format)
+$ qvm-firewall e2e-fw44-a reset
+[exit 0]
+$ qvm-firewall e2e-fw44-a del --rule-no 0
+[exit 0]
+$ qvm-firewall --raw e2e-fw44-a list
+[exit 0]
+$ qvm-backup -y -p /root/e2e/fw44/bk.pass /root/e2e/fw44/bk e2e-fw44-a
+Making a backup... 140.84%Making a backup... 2000.00%Making a backup... 2005.35%Making a backup... 2009.52%Making a backup... 2012.60%Making a backup... 2100.00%------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+       e2e-fw44-a |           VM |      4.0 KiB |
+------------------+--------------+--------------+
+      Total size: |                     4.0 KiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+
+
+
+[exit 0]
+total 68
+drwxr-xr-x 2 root root  4096 Dec 12 13:01 .
+drwxr-xr-x 4 root root  4096 Dec 12 13:01 ..
+-rw-r--r-- 1 root root 61440 Dec 12 13:04 qubes-2026-12-12T130132
