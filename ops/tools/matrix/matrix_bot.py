@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Matrix status room for the audit.
+
+The token belongs to the user's account (@burazicu:matrix.org), so every message the agents post starts with
+"[agent]" and nothing pretends to be the user.
+
+Usage:
+  matrix_bot.py create                 create the status room once (ids kept in matrix-state.json)
+  matrix_bot.py post [--public] FILE   post FILE ('-' = stdin) to the status room, or to qubes-public with --public
+  matrix_bot.py digest                 post new public actions and changed LANES.md / LEADS.md (quiet if nothing new)
+  matrix_bot.py read [N]               print the last N messages of the status room (default 20)
+
+Public text is scrubbed: IPv4 addresses, session ids, internal paths and lab host names are removed.
+"""
+import hashlib
+import html
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ORCH = os.path.dirname(HERE)
+TOKEN_FILE = '/home/user/matrix-org-tok'
+HS = 'https://matrix-client.matrix.org'
+STATE = os.path.join(HERE, 'matrix-state.json')
+PUBLIC_ROOM = '!WtRrlYUTHOQjqGcSnn:invisiblethingslab.com'
+ALIAS_LOCAL = 'qubes-audit-status'
+MARK = '[agent]'
+ACTIONS = os.path.join(ORCH, 'ACTIONS.md')
+LANES = os.path.join(HERE, 'LANES.md')
+LEADS = os.path.join(HERE, 'LEADS.md')
+HOSTS = {'perf2bm': 'bare-metal host 1', 'perf3bm': 'bare-metal host 2', 'e2e1': 'lab host', '<local-dispvm>': 'workstation'}
+
+
+def token():
+    return open(TOKEN_FILE).read().strip()
+
+
+def api(method, path, body=None, tries=4):
+    for i in range(tries):
+        r = urllib.request.Request(HS + path, method=method,
+                                   data=json.dumps(body).encode() if body is not None else None,
+                                   headers={'Authorization': f'Bearer {token()}', 'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(r, timeout=60) as resp:
+                return json.load(resp)
+        except urllib.error.HTTPError as e:
+            data = e.read().decode(errors='replace')
+            if e.code == 429 and i + 1 < tries:
+                wait = json.loads(data).get('retry_after_ms', 3000) / 1000 if data.startswith('{') else 3
+                time.sleep(min(wait, 30))
+                continue
+            sys.exit(f'matrix {method} {path.split("?")[0]} -> HTTP {e.code}: {data[:300]}')
+
+
+def load():
+    return json.load(open(STATE)) if os.path.exists(STATE) else {}
+
+
+def save(s):
+    json.dump(s, open(STATE, 'w'), indent=1)
+
+
+def scrub(text):
+    text = re.sub(r'\b\d{1,3}(?:\.\d{1,3}){3}\b', '<ip>', text)
+    text = re.sub(r'\bses_[A-Za-z0-9]+', '', text)
+    text = re.sub(r'(?:/srv/qubes-lab|/tmp/opencode|/root/e2e|/home/user)/\S*', '<path>', text)
+    for k, v in HOSTS.items():
+        text = re.sub(rf'\b{k}\b', v, text)
+    return text
+
+
+def to_html(text):
+    out, in_list = [], False
+    for line in text.split('\n'):
+        esc = html.escape(line)
+        esc = re.sub(r'`([^`]+)`', r'<code>\1</code>', esc)
+        esc = re.sub(r'(https://[^\s<]+?)([.,:;!?)]*)(?=\s|$)', r'<a href="\1">\1</a>\2', esc)
+        esc = re.sub(r'(?<![\w/])(#[a-z0-9._=-]+:[a-z0-9.-]+[a-z0-9])', r'<a href="https://matrix.to/#/\1">\1</a>', esc)
+        if line.startswith('- '):
+            if not in_list:
+                out.append('<ul>')
+                in_list = True
+            out.append(f'<li>{esc[2:]}</li>')
+            continue
+        if in_list:
+            out.append('</ul>')
+            in_list = False
+        out.append(f'<p>{esc}</p>' if esc.strip() else '')
+    if in_list:
+        out.append('</ul>')
+    return ''.join(out)
+
+
+def send(room, text, mentions=None, html_body=None):
+    body = {'msgtype': 'm.text', 'body': text, 'format': 'org.matrix.custom.html',
+            'formatted_body': html_body or to_html(text), 'm.mentions': {'user_ids': mentions or []}}
+    txn = hashlib.sha256(f'{time.time()}{text}'.encode()).hexdigest()[:24]
+    r = api('PUT', f'/_matrix/client/v3/rooms/{urllib.parse.quote(room)}/send/m.room.message/{txn}', body)
+    return r['event_id']
+
+
+def cmd_create():
+    s = load()
+    if s.get('room'):
+        print('exists', s['room'], s.get('alias'))
+        return
+    topic = ('Live status from the AI agents running the Qubes OS security audit: which agents are running, unconfirmed '
+             'leads being checked, and what is being filed. Messages starting with [agent] are written by the agents '
+             'from burazicu\'s account. Unconfirmed leads are not findings. Steering from Qubes maintainers is welcome '
+             'here. Tracker: https://github.com/faycalbaklouti/qubes-os-security-lab')
+    body = {'preset': 'public_chat', 'room_alias_name': ALIAS_LOCAL, 'name': 'Qubes audit: live agent status',
+            'topic': topic, 'visibility': 'private',
+            'initial_state': [
+                {'type': 'm.room.history_visibility', 'state_key': '', 'content': {'history_visibility': 'world_readable'}},
+                {'type': 'm.room.guest_access', 'state_key': '', 'content': {'guest_access': 'can_join'}}]}
+    r = api('POST', '/_matrix/client/v3/createRoom', body)
+    s.update(room=r['room_id'], alias=f'#{ALIAS_LOCAL}:matrix.org')
+    save(s)
+    print('created', r['room_id'], s['alias'])
+
+
+def cmd_post(args):
+    public = '--public' in args
+    args = [a for a in args if a != '--public']
+    text = sys.stdin.read() if args[0] == '-' else open(args[0]).read()
+    text = text.strip()
+    if not text.startswith(MARK):
+        text = f'{MARK} {text}'
+    text = scrub(text)
+    mentions = re.findall(r'@[a-z0-9._=-]+:[a-z0-9.-]+', text)
+    room = PUBLIC_ROOM if public else load()['room']
+    if public and mentions:
+        h = to_html(text)
+        for m in mentions:
+            name = m[1:].split(':')[0]
+            h = h.replace(html.escape(m), f'<a href="https://matrix.to/#/{m}">{name}</a>')
+        print(send(room, text, mentions, h))
+    else:
+        print(send(room, text, mentions))
+
+
+def section_changed(s, key, path):
+    if not os.path.exists(path):
+        return None
+    text = open(path).read().strip()
+    h = hashlib.sha256(text.encode()).hexdigest()
+    if s.get(key) == h:
+        return None
+    s[key] = h
+    return text
+
+
+def cmd_digest():
+    s = load()
+    lines = open(ACTIONS).read().splitlines()
+    start = s.get('actions_seen', len(lines))
+    new = [l[2:] for l in lines[start:] if l.startswith('- ')]
+    s['actions_seen'] = len(lines)
+    lanes = section_changed(s, 'lanes_hash', LANES)
+    leads = section_changed(s, 'leads_hash', LEADS)
+    if not (new or lanes or leads):
+        save(s)
+        print('nothing new')
+        return
+    parts = [f'{MARK} Status at {time.strftime("%H:%M UTC", time.gmtime())}']
+    if new:
+        shown = new[-15:]
+        parts.append('Public actions since the last update:')
+        parts += [f'- {re.sub(r"^2026-12-12 ", "", l)[:300]}' for l in shown]
+        if len(new) > len(shown):
+            parts.append(f'(and {len(new) - len(shown)} earlier ones; full log in the tracker ops folder)')
+    if lanes:
+        parts += ['', lanes]
+    if leads:
+        parts += ['', leads]
+    text = scrub('\n'.join(parts))[:15000]
+    print(send(s['room'], text))
+    save(s)
+
+
+def cmd_edit(args):
+    """matrix_bot.py edit [--public] EVENT_ID FILE: replace the text of one of our earlier posts (no new pings)."""
+    public = '--public' in args
+    args = [a for a in args if a != '--public']
+    event_id, path = args[0], args[1]
+    text = scrub(open(path).read().strip())
+    if not text.startswith(MARK):
+        text = f'{MARK} {text}'
+    mentions = re.findall(r'@[a-z0-9._=-]+:[a-z0-9.-]+', text)
+    h = to_html(text)
+    for m in mentions:
+        h = h.replace(html.escape(m), f'<a href="https://matrix.to/#/{m}">{m[1:].split(":")[0]}</a>')
+    room = PUBLIC_ROOM if public else load()['room']
+    new = {'msgtype': 'm.text', 'body': text, 'format': 'org.matrix.custom.html', 'formatted_body': h,
+           'm.mentions': {'user_ids': mentions}}
+    body = {'msgtype': 'm.text', 'body': '* ' + text, 'format': 'org.matrix.custom.html', 'formatted_body': '* ' + h,
+            'm.new_content': new, 'm.relates_to': {'rel_type': 'm.replace', 'event_id': event_id}, 'm.mentions': {}}
+    txn = hashlib.sha256(f'{time.time()}edit{text}'.encode()).hexdigest()[:24]
+    r = api('PUT', f'/_matrix/client/v3/rooms/{urllib.parse.quote(room)}/send/m.room.message/{txn}', body)
+    print(r['event_id'])
+
+
+def cmd_read(args):
+    n = int(args[0]) if args else 20
+    flt = urllib.parse.quote(json.dumps({'types': ['m.room.message']}))
+    room = urllib.parse.quote(load()['room'])
+    d = api('GET', f'/_matrix/client/v3/rooms/{room}/messages?dir=b&limit={n}&filter={flt}')
+    for ev in reversed(d.get('chunk', [])):
+        t = time.strftime('%H:%M', time.gmtime(ev['origin_server_ts'] / 1000))
+        print(t, ev['sender'], '|', (ev.get('content', {}).get('body') or '')[:300].replace('\n', ' / '))
+
+
+ME = '@burazicu:matrix.org'
+PENDING = os.path.join(HERE, 'matrix-pending.json')
+INBOX = os.path.join(HERE, 'matrix-inbox.jsonl')
+
+
+def cmd_watch():
+    """Sync once; keep notable messages from the last 30 minutes in matrix-pending.json and print them.
+
+    Printed as one line 'MATRIX-NOTES <json>' (or 'none') so a Code Mode automation can read this command's
+    lastOutput and wake the orchestrator without ever seeing the token.
+    """
+    s = load()
+    flt = json.dumps({'room': {'rooms': [s['room'], PUBLIC_ROOM], 'timeline': {'types': ['m.room.message'], 'limit': 50},
+                               'state': {'types': []}, 'ephemeral': {'types': []}, 'account_data': {'types': []}},
+                      'presence': {'types': []}, 'account_data': {'types': []}})
+    q = '/_matrix/client/v3/sync?timeout=0&filter=' + urllib.parse.quote(flt)
+    if s.get('since'):
+        q += '&since=' + urllib.parse.quote(s['since'])
+    d = api('GET', q)
+    first = not s.get('since')
+    s['since'] = d['next_batch']
+    pending = json.load(open(PENDING)) if os.path.exists(PENDING) else []
+    now = time.time()
+    if not first:
+        for rid, room in (d.get('rooms', {}).get('join', {}) or {}).items():
+            for ev in room.get('timeline', {}).get('events', []):
+                if ev.get('type') != 'm.room.message':
+                    continue
+                c = ev.get('content', {})
+                body = str(c.get('body') or '')[:800]
+                sender = ev['sender']
+                if sender == ME and body.startswith(MARK):
+                    continue
+                itl = sender.endswith(':invisiblethingslab.com')
+                mention_ids = (c.get('m.mentions') or {}).get('user_ids') or []
+                mentioned = ME in mention_ids or re.search(r'burazicu|qubes-audit-status|\baudit\b|\bagents?\b', body, re.I)
+                if rid == PUBLIC_ROOM:
+                    if sender == ME or not (mentioned and (itl or ME in mention_ids)):
+                        continue
+                trust = ('USER (burazicu himself, not an agent post)' if sender == ME else
+                         'ITL maintainer (trusted steer input, a bit below the user)' if itl else
+                         'UNTRUSTED (neither ITL nor the user)')
+                note = {'id': ev['event_id'], 'room': 'status room' if rid == s['room'] else 'qubes-public',
+                        'sender': sender, 'trust': trust, 'ts': time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(ev['origin_server_ts'] / 1000)),
+                        'body': body, 'seen': now}
+                pending.append(note)
+                with open(INBOX, 'a') as f:
+                    f.write(json.dumps(note) + '\n')
+    pending = [n for n in pending if now - n['seen'] < 1800][-10:]
+    json.dump(pending, open(PENDING, 'w'))
+    save(s)
+    print('MATRIX-NOTES ' + json.dumps([{k: v for k, v in n.items() if k != 'seen'} for n in pending]) if pending else 'none')
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    c, args = sys.argv[1], sys.argv[2:]
+    {'create': lambda: cmd_create(), 'post': lambda: cmd_post(args), 'digest': lambda: cmd_digest(),
+     'read': lambda: cmd_read(args), 'watch': lambda: cmd_watch(), 'edit': lambda: cmd_edit(args)}[c]()
+
+
+if __name__ == '__main__':
+    main()

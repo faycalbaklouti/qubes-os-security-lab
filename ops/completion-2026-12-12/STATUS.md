@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-12 13:37 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-12 13:52 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -9,7 +9,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `C2-review-carbon` | 2026-12-12 07:51 | yes | verdicts.json | Lane C2 Independent Second Review Summary (Gemini 4 Carbon) |
 | `CJ-148` | 2026-12-12 12:20 | no |  |  |
 | `CJ-241` | 2026-12-12 12:37 | no |  |  |
+| `CJ-256` | 2026-12-12 13:43 | no |  |  |
 | `CJ-DH13` | 2026-12-12 13:29 | yes |  | CJ-DH13: palainp/qubes-mirage-dnshole#13 review reply |
+| `CJ-FW44` | 2026-12-12 13:47 | no |  |  |
 | `CJ-K1b` | 2026-12-12 11:46 | no |  |  |
 | `CJ-PX1` | 2026-12-12 12:19 | yes |  | CJ-PX1: clarity pass on four perf PR bodies (2026-12-12 12:19 UTC) |
 | `CJ-SG` | 2026-12-12 13:28 | no |  |  |
@@ -27,7 +29,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `D5-review-fable` | 2026-12-12 10:31 | yes | results.json | Lane D5: hostile review of the third onion-grater HS_DESC fix (`corrected-d3.diff`) |
 | `E-lab-freshness` | 2026-12-12 12:48 | yes |  | Lane E: lab freshness and new advisories (2026-12-12) |
 | `F-mail-ledger` | 2026-12-12 07:02 | yes |  | Lane F: mailing-list ledger (12 Dec 2026, ~07:00 UTC) |
-| `FW44` | 2026-12-12 12:43 | no |  |  |
+| `FW44` | 2026-12-12 13:41 | yes |  | FW44: empty firewall rule list rejected on core-admin `main` (Qubes 4.4) |
 | `G-e2e-usbip2` | 2026-12-12 10:17 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-12 11:06 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
 | `G-review-carbon` | 2026-12-12 08:41 | yes | verdicts.json | Lane G-review-carbon: Hostile Review of 6 Linux Kernel RFC Patch Series |
@@ -53,7 +55,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `J4-judge` | 2026-12-12 10:46 | yes | verdicts.json | J4: judge pass on K2's two side findings (nothing posted) |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
-| `K1a-sub` | 2026-12-12 13:36 | no |  |  |
+| `K1a-sub` | 2026-12-12 13:38 | no |  |  |
 | `K1b-e2e-community-kits` | 2026-12-12 11:38 | yes |  | K1b: end-to-end tests for five community submission kits (12 Dec 2026) |
 | `K1b-sub` | 2026-12-12 12:23 | yes |  | K1b-sub: five community PRs opened (12 Dec 2026) |
 | `K2-e2e-apps` | 2026-12-12 10:02 | yes | status.json | K2: end-to-end runs for three L1c kits (nothing posted) |
@@ -73,7 +75,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `L5-e2e-whonix` | 2026-12-12 11:44 | no |  |  |
 | `L6-e2e-mirage` | 2026-12-12 13:27 | yes | status.json | L6b: end-to-end proof for 5 MirageOS PRs |
 | `L7-e2e-windows` | 2026-12-12 13:10 | yes | status.json | L7: Windows / QWT PRs, end-to-end proof (status 2026-12-12 ~11:40 UTC) |
-| `L7b` | 2026-12-12 13:37 | no |  |  |
+| `L7b` | 2026-12-12 13:52 | no |  |  |
 | `L8-e2e-build-boot` | 2026-12-12 13:20 | no |  |  |
 | `LABMUX` | 2026-12-12 13:28 | yes |  | LABMUX: concurrent SSH access to the nested lab dom0s (12 Dec 2026) |
 | `LBL` | 2026-12-12 13:33 | no |  |  |
@@ -92,14 +94,15 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `PX1` | 2026-12-12 12:14 | yes | status.json | PX1: raw logs of the live lab runs behind four perf PRs |
 | `PX2` | 2026-12-12 12:28 | no |  |  |
 | `Q-mirage` | 2026-12-12 09:02 | yes |  | Lane Q: mirage/qubes-mirage-firewall #241 and #242 |
-| `QI-fix` | 2026-12-12 12:49 | no |  |  |
+| `QI-fix` | 2026-12-12 13:45 | no |  |  |
 | `R-pr-descriptions` | 2026-12-12 08:22 | yes | results.json | Lane R: PR description corrections (12 Dec 2026) |
 | `S-qubsd` | 2026-12-12 08:11 | yes | results.json | Lane S: quBSD PR #14 `.Xresources` race closed |
-| `SFX` | 2026-12-12 13:36 | no |  |  |
+| `SFX` | 2026-12-12 13:51 | no |  |  |
 | `SG` | 2026-12-12 13:25 | yes | status.json | Lane SG: unman/shaker git-qrexec stdin bug (12 Dec 2026) |
+| `SPLIT` | 2026-12-12 13:41 | no |  |  |
 | `T1-tracker` | 2026-12-12 13:34 | no |  |  |
 | `T2` | 2026-12-12 12:16 | yes |  | Lane T2: tracker corrections from qusal#148 review and lane M end-to-end runs (12 Dec) |
-| `T3` | 2026-12-12 13:34 | no |  |  |
+| `T3` | 2026-12-12 13:37 | no |  |  |
 | `T4` | 2026-12-12 12:38 | no |  |  |
 | `T5` | 2026-12-12 13:31 | no |  |  |
 | `TR-issues` | 2026-12-12 13:34 | no |  |  |
@@ -107,7 +110,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `TR2b` | 2026-12-12 12:23 | no |  |  |
 | `TR2c` | 2026-12-12 12:11 | no |  |  |
 | `TR2d` | 2026-12-12 12:22 | no |  |  |
-| `XK-e2e` | 2026-12-12 13:37 | no |  |  |
+| `XK-e2e` | 2026-12-12 13:52 | no |  |  |
 | `XK-review-carbon` | 2026-12-12 08:49 | yes | verdicts.json | Lane XK-review-carbon: Hostile Review of Nine Anonymous Xen RFC Patch Kits |
 | `orch-grub` | 2026-12-12 08:26 | no |  |  |
 | `orch-wt` | 2026-12-12 08:00 | no |  |  |
@@ -193,3 +196,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 - L6b done: 5 Mirage PRs FULL. CJ-DH13 (reply to palainp review on dnshole#13) ses_d958f20f0ffeOPJcfh3Ly0Drcu.
 - CJ-SG done: unman/shaker#38 opened (signed abb38d4). LBL lane (titles/types) ses_d958efa0affeu4LMi5lOZapbmB.
 - K1a done (4 kits READY) -> K1a-sub ses_d95900172ffeSdqiebyM0cr8uA; T5 (split-gpg self-check + QSB-129 notes) ses_d958fe32dffeeShWFCVMmn9dMq.
+- 13:28 UTC marmarek added qubes-issues "Minor bug report (Markdown template)" (P: minor) "Especially useful for minor issues
+  found by AI agents". Rules + tools updated (QI_TEMPLATE=minor). Title suffix convention [kind:prio] (user): rules everywhere,
+  tracker d7790e5 + docs/title-suffix.md (labeling workflow), ops 627548e; SFX lane retitling all open items
+  ses_d958820ccffedVbMKfjsLy9Ubh (also re-judging today's suffixes, incl. #11398 sec vs bug). Fixed corrupted tracker AGENTS line.
+- K1a-sub done: QubesOS/qubes-app-yubikey#25, qubes-issues#11398 (minor template), nil0x42/qubes-screenshooter#4,
+  codewhitesec/qubes-keepass#14. T5 done (752cf2d). LBL done (2 renames). SPLIT (#11331 as HW42 asked) ses_d958683fdffeEoYNz6tp5PtD7M.

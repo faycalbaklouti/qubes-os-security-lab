@@ -76,3 +76,9 @@
 - L6b done: 5 Mirage PRs FULL. CJ-DH13 (reply to palainp review on dnshole#13) ses_d958f20f0ffeOPJcfh3Ly0Drcu.
 - CJ-SG done: unman/shaker#38 opened (signed abb38d4). LBL lane (titles/types) ses_d958efa0affeu4LMi5lOZapbmB.
 - K1a done (4 kits READY) -> K1a-sub ses_d95900172ffeSdqiebyM0cr8uA; T5 (split-gpg self-check + QSB-129 notes) ses_d958fe32dffeeShWFCVMmn9dMq.
+- 13:28 UTC marmarek added qubes-issues "Minor bug report (Markdown template)" (P: minor) "Especially useful for minor issues
+  found by AI agents". Rules + tools updated (QI_TEMPLATE=minor). Title suffix convention [kind:prio] (user): rules everywhere,
+  tracker d7790e5 + docs/title-suffix.md (labeling workflow), ops 627548e; SFX lane retitling all open items
+  ses_d958820ccffedVbMKfjsLy9Ubh (also re-judging today's suffixes, incl. #11398 sec vs bug). Fixed corrupted tracker AGENTS line.
+- K1a-sub done: QubesOS/qubes-app-yubikey#25, qubes-issues#11398 (minor template), nil0x42/qubes-screenshooter#4,
+  codewhitesec/qubes-keepass#14. T5 done (752cf2d). LBL done (2 renames). SPLIT (#11331 as HW42 asked) ses_d958683fdffeEoYNz6tp5PtD7M.

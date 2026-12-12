@@ -1,0 +1,11 @@
+Running now:
+- Title tags: adding the [kind:priority] suffix to all open issues and PRs, as marmarek asked (almost done).
+- Xen hypervisor fixes: booting the remaining Xen patches in nested Xen, before and after each fix, ahead of mailing them to xen-devel.
+- Linux Xen drivers: stock and patched kernels for the blkfront, blkback, netfront, netback and xen patches; each gets a two-VM test before it is mailed.
+- Windows tools: before/after runs for six QWT PRs on a bare-metal Qubes host, plus Whonix-Installer under VirtualBox.
+- Whonix/Kicksecure: live run of eight PRs in a nested Qubes lab.
+- onion-grater#16: same test on real Qubes-Whonix (it already passed on KVM Whonix).
+- Performance PRs core-admin#1007, admin-client#540, desktop-linux-common#83: RPM builds and timing re-runs on bare metal with KSM off.
+- Builder and boot PRs: the last 5 of 16 end-to-end runs.
+- Remaining proof runs for core-admin, GUI and agent PRs.
+- anaconda first-boot fix: full Qubes install and first boot in a nested VM.
