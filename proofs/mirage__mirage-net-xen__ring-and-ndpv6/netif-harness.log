@@ -1,0 +1,52 @@
+# host: build-host boot_id: 03c1f25f-f96a-42fc-a8fb-568056a3ad7b date: 2026-12-12T16:36:22Z
+# ocaml: The OCaml toplevel, version 4.14.1 dune: 3.14.0
+# mirage-net-xen: 03d7ac1065c395f7a0e351ac5e2e0a64a0562d1c Merge pull request #127 from mirage/prepare-2.1.9
+# shared-memory-ring: 8278e6ea61c49438831ec1a18793eb9fc3d81c67 Merge pull request #44 from hannesm/add-maint
+
+## A. stock mirage-net-xen 2.1.9 + stock shared-memory-ring 3.2.1
+$ dune exec harness/test_f01.exe
+[FAIL] T1_ring_rsp_prod_overflow: nr_ents=256 consumed=512 rejected_second_unresponded_batch=false
+[FAIL] T2_uplink_dropped_no_async_crash: async_exceptions=1 (Failure("Netif: backend dropped our frame"))
+[FAIL] T3_uplink_unknown_status_listen_alive: listen_exn=Failure("Invalid TX.Response.status 2")
+Terminated
+EXIT_CODE=143
+
+## B. stock mirage-net-xen 2.1.9 + shared-memory-ring with PR #46 (7b0bbbc) applied
+patching file lib/ring.ml
+patching file lwt_test/lwt_test.ml
+$ dune exec harness/test_f01.exe
+[FAIL] T1_ring_rsp_prod_overflow: nr_ents=256 consumed=512 rejected_second_unresponded_batch=false
+[FAIL] T2_uplink_dropped_no_async_crash: async_exceptions=1 (Failure("Netif: backend dropped our frame"))
+[FAIL] T3_uplink_unknown_status_listen_alive: listen_exn=Failure("Invalid TX.Response.status 2")
+[FAIL] T4_client_corrupt_rx_ring_listen_alive: listen_exn=Failure("Ring.Rpc.Back.ack_requests: Netif.Backend.RX: impossible req_prod 9999 (req_cons 0, 256 slots)")
+[FAIL] T5_multifrag_bad_gref_tx_rsp_sync: req_prod=2 rsp_prod=1 delivered=0
+[FAIL] T6_regression_valid_multifrag_tx: req_prod=4 rsp_prod=3 payload="HELLO_WORLD_FRAG"
+TOTAL_FAILURES=6
+EXIT_CODE=1
+
+## C. proposed fix (shared-memory-ring + mirage-net-xen patches, not PR #46)
+patching file lib/ring.ml
+patching file lib/netif.ml
+patching file lib/tX.ml
+$ dune exec harness/test_f01.exe
+[PASS] T1_ring_rsp_prod_overflow: nr_ents=256 consumed=256 rejected_second_unresponded_batch=true
+[PASS] T2_uplink_dropped_no_async_crash: async_exceptions=0 ()
+[PASS] T3_uplink_unknown_status_listen_alive: listen_exn=None
+[PASS] T4_client_corrupt_rx_ring_listen_alive: listen_exn=None
+[PASS] T5_multifrag_bad_gref_tx_rsp_sync: req_prod=2 rsp_prod=2 delivered=0
+[PASS] T6_regression_valid_multifrag_tx: req_prod=4 rsp_prod=4 payload="HELLO_WORLD_FRAG"
+TOTAL_FAILURES=0
+EXIT_CODE=0
+$ dune runtest shared-memory-ring
+{ req_prod=0 rsp_prod=0 req_event=1 rsp_event=1 rsp_prod_pvt=0 req_cons=0 }
+{ req_prod=1 rsp_prod=0 req_event=1 rsp_event=1 rsp_prod_pvt=0 req_cons=0 }
+{ req_prod=1 rsp_prod=1 req_event=2 rsp_event=1 rsp_prod_pvt=1 req_cons=1 }
+.
+Ran: 1 tests in: 0.00 seconds.
+OK
+..............
+Ran: 14 tests in: 0.99 seconds.
+OK
+OCaml read(1024) write(1024): 1411.11 MiB/sec
+C read(1024) write(1024): 667.53 MiB/sec
+EXIT_CODE=0
