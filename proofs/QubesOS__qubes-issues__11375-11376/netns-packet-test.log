@@ -1,0 +1,37 @@
+
+=== PATCH 01 NETNS TEST [PRE-FIX (origin/main)] ===
+  loaded nft tables (IPv6 disabled): ['table ip qubes', 'table ip6 qubes']
+  uplink -> qube unsolicited ping6 fd00:10::2: ANSWERED (unsolicited IPv6 accepted)
+  nft add rule ip6 qubes custom-forward ...: rc=0
+  qube -> tunpeer outbound ping6: rc=0; tunpeer -> qube unsolicited ping6: rc=0
+  loaded nft tables after enabling IPv6: ['table ip qubes', 'table ip6 qubes']
+
+=== PATCH 01 NETNS TEST [POST-FIX (pr-01-ipv6-disabled)] ===
+  loaded nft tables (IPv6 disabled): ['table ip qubes', 'table ip6 qubes', 'table ip6 qbs-filter']
+  uplink -> qube unsolicited ping6 fd00:10::2: DROPPED (0 received)
+  nft add rule ip6 qubes custom-forward ...: rc=0
+  qube -> tunpeer outbound ping6: rc=0; tunpeer -> qube unsolicited ping6: rc=1
+  loaded nft tables after enabling IPv6: ['table ip qubes', 'table ip6 qubes']
+
+>>> PATCH 01 NETNS VERDICT: PRE-FIX FAIL -> POST-FIX PASS CONFIRMED <<<
+
+=== PATCH 02 NETNS TEST (WITH FLOWTABLE [OFFLOAD]) [PRE-FIX (origin/main)] ===
+  conntrack -L before DNS switch:
+    udp      17 src=10.137.0.2 dst=10.139.1.1 sport=49385 dport=53 src=198.51.100.1 dst=192.0.2.2 sport=53 dport=49385 [OFFLOAD] mark=0 use=2
+    tcp      6 src=10.137.0.2 dst=10.139.1.1 sport=41266 dport=53 src=198.51.100.1 dst=192.0.2.2 sport=53 dport=41266 [OFFLOAD] mark=0 use=2
+  conntrack -L immediately after DNS switch:
+    udp      17 src=10.137.0.2 dst=10.139.1.1 sport=49385 dport=53 src=198.51.100.1 dst=192.0.2.2 sport=53 dport=49385 [OFFLOAD] mark=0 use=2
+    tcp      6 src=10.137.0.2 dst=10.139.1.1 sport=41266 dport=53 src=198.51.100.1 dst=192.0.2.2 sport=53 dport=41266 [OFFLOAD] mark=0 use=2
+  after switch -> persistent UDP replies=['ANS_OLD:q_after_switch_0', 'ANS_OLD:q_after_switch_1'], counts={'udp_old': 2, 'udp_new': 0, 'tcp_old': 1, 'tcp_new': 0}, tcp_old_alive=True
+  after switch to drop -> persistent UDP answers_received=2, counts={'udp_old': 2, 'udp_new': 0, 'tcp_old': 0, 'tcp_new': 0}
+
+=== PATCH 02 NETNS TEST (WITH FLOWTABLE [OFFLOAD]) [POST-FIX (pr-02-dnat-conntrack)] ===
+  conntrack -L before DNS switch:
+    tcp      6 src=10.137.0.2 dst=10.139.1.1 sport=41280 dport=53 src=198.51.100.1 dst=192.0.2.2 sport=53 dport=41280 [OFFLOAD] mark=0 use=2
+    udp      17 src=10.137.0.2 dst=10.139.1.1 sport=33855 dport=53 src=198.51.100.1 dst=192.0.2.2 sport=53 dport=33855 [OFFLOAD] mark=0 use=2
+  conntrack -L immediately after DNS switch:
+    (empty - 0 stale entries)
+  after switch -> persistent UDP replies=['ANS_NEW:q_after_switch_0', 'ANS_NEW:q_after_switch_1'], counts={'udp_old': 0, 'udp_new': 2, 'tcp_old': 0, 'tcp_new': 0}, tcp_old_alive=False
+  after switch to drop -> persistent UDP answers_received=0, counts={'udp_old': 0, 'udp_new': 0, 'tcp_old': 0, 'tcp_new': 0}
+
+>>> PATCH 02 NETNS VERDICT: PRE-FIX FAIL -> POST-FIX PASS CONFIRMED <<<

@@ -1,0 +1,104 @@
+FFF                                                                      [100%]
+=================================== FAILURES ===================================
+________________________ test_stderr_len_bounds_checked ________________________
+
+    def test_stderr_len_bounds_checked():
+        q = load_qubes_conn()
+        conn = q.Connection(DummyPlayContext(), None, transport_cmd=["true"])
+        conn._connected = True
+        # Remote sends stdout_len=0, stderr_len=-1 (triggers read(-1) when line 411 checks stdout_len twice!)
+        conn._transport = DummyTransport(GuardedReadStream([b"Y\n", b"0\n", b"0\n", b"-1\n"], b"LEAK" * 100))
+        with pytest.raises(q.errors.AnsibleError):
+>           conn.exec_command(["true"])
+
+/srv/qubes-lab/runs/master-completion-20261211/sub-a4-mirage-and-community-dependents/tests/ansible_qubes_test/test_ansible_qubes_sec.py:116: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/srv/qubes-lab/runs/master-completion-20261211/sub-v9-adversarial-a4-qubsd-qusal-ansible/work/ansible-v0/connection_plugins/qubes.py:413: in exec_command
+    stderr = self._transport.stdout.read(stderr_len) if stderr_len != 0 else ''
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_ansible_qubes_sec.GuardedReadStream object at 0x7beacd649130>
+n = -1
+
+    def read(self, n=-1):
+        if n < 0 or n > 1024 * 1024 * 1024:
+>           raise AssertionError(f"UNBOUNDED_READ_CALLED: read({n})")
+E           AssertionError: UNBOUNDED_READ_CALLED: read(-1)
+
+/srv/qubes-lab/runs/master-completion-20261211/sub-a4-mirage-and-community-dependents/tests/ansible_qubes_test/test_ansible_qubes_sec.py:86: AssertionError
+_____________ test_decode_exception_uses_stdout_and_bounds_lengths _____________
+
+    def test_decode_exception_uses_stdout_and_bounds_lengths():
+        q = load_qubes_conn()
+        # 1. Negative length in decode_exception must not call stream.read(-1)
+        bad_stream = GuardedReadStream([b"-1\n"])
+        with pytest.raises((ValueError, q.errors.AnsibleError)):
+>           q.decode_exception(bad_stream)
+
+/srv/qubes-lab/runs/master-completion-20261211/sub-a4-mirage-and-community-dependents/tests/ansible_qubes_test/test_ansible_qubes_sec.py:128: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/srv/qubes-lab/runs/master-completion-20261211/sub-v9-adversarial-a4-qubsd-qusal-ansible/work/ansible-v0/connection_plugins/qubes.py:91: in decode_exception
+    name = stream.read(name_len)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <test_ansible_qubes_sec.GuardedReadStream object at 0x7beacd2a6db0>
+n = -1
+
+    def read(self, n=-1):
+        if n < 0 or n > 1024 * 1024 * 1024:
+>           raise AssertionError(f"UNBOUNDED_READ_CALLED: read({n})")
+E           AssertionError: UNBOUNDED_READ_CALLED: read(-1)
+
+/srv/qubes-lab/runs/master-completion-20261211/sub-a4-mirage-and-community-dependents/tests/ansible_qubes_test/test_ansible_qubes_sec.py:86: AssertionError
+______________ test_bombshell_master_rejects_oversized_mux_frame _______________
+
+    def test_bombshell_master_rejects_oversized_mux_frame():
+        """Compromised target VM sending 2GiB frame length header (!HbIx) must be rejected immediately, not buffered."""
+        with tempfile.TemporaryDirectory() as td:
+            fake_qrexec = os.path.join(td, "qrexec-client-vm")
+            marker = os.path.join(td, "read_second_chunk")
+            with open(fake_qrexec, "w") as f:
+                f.write(f"""#!/usr/bin/env python3
+    import os, struct, sys, time
+    sys.stdin.buffer.readline()  # consume helper bootstrap line
+    # Send valid confirmation (code=0, errmsg_len=0)
+    sys.stdout.buffer.write(struct.pack("!HI", 0, 0))
+    sys.stdout.buffer.flush()
+    # Send malicious multiplex frame claiming ln = 0x7FFFFFFF (2 GiB > MAX_MUX_READ=128KiB) + 1 KiB chunk
+    hdr = struct.pack("!HbIx", 0, 1, 0x7FFFFFFF)
+    sys.stdout.buffer.write(hdr + b"A" * 1024)
+    sys.stdout.buffer.flush()
+    time.sleep(0.3)
+    # Try writing a second chunk; if master did not reject the 2GiB header, this write succeeds!
+    try:
+        sys.stdout.buffer.write(b"B" * 65536)
+        sys.stdout.buffer.flush()
+        open({marker!r}, "w").write("buffered")
+    except BrokenPipeError:
+        pass
+    time.sleep(0.1)
+    """)
+            os.chmod(fake_qrexec, 0o755)
+            env = os.environ.copy()
+            env["PATH"] = td + ":" + env["PATH"]
+            bombshell = os.path.join(REPO, "bin", "bombshell-client")
+            p = subprocess.run([bombshell, "untrusted-vm", "true"], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+>           assert p.returncode != 0 and not os.path.exists(marker), (
+                f"bombshell-client buffered 2GiB frame instead of rejecting ln > MAX_MUX_READ (rc={p.returncode}, marker={os.path.exists(marker)})"
+            )
+E           AssertionError: bombshell-client buffered 2GiB frame instead of rejecting ln > MAX_MUX_READ (rc=0, marker=True)
+E           assert (0 != 0)
+E            +  where 0 = CompletedProcess(args=['/srv/qubes-lab/runs/master-completion-20261211/sub-v9-adversarial-a4-qubsd-qusal-ansible/work/ansible-v0/bin/bombshell-client', 'untrusted-vm', 'true'], returncode=0, stdout=b'', stderr=b'').returncode
+
+/srv/qubes-lab/runs/master-completion-20261211/sub-a4-mirage-and-community-dependents/tests/ansible_qubes_test/test_ansible_qubes_sec.py:181: AssertionError
+=============================== warnings summary ===============================
+test_ansible_qubes_sec.py::test_stderr_len_bounds_checked
+  /srv/qubes-lab/runs/master-completion-20261211/sub-v9-adversarial-a4-qubsd-qusal-ansible/work/ansible-v0/connection_plugins/qubes.py:42: DeprecationWarning: 'pipes' is deprecated and slated for removal in Python 3.13
+    import pipes
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED ../../srv/qubes-lab/runs/master-completion-20261211/sub-a4-mirage-and-community-dependents/tests/ansible_qubes_test/test_ansible_qubes_sec.py::test_stderr_len_bounds_checked
+FAILED ../../srv/qubes-lab/runs/master-completion-20261211/sub-a4-mirage-and-community-dependents/tests/ansible_qubes_test/test_ansible_qubes_sec.py::test_decode_exception_uses_stdout_and_bounds_lengths
+FAILED ../../srv/qubes-lab/runs/master-completion-20261211/sub-a4-mirage-and-community-dependents/tests/ansible_qubes_test/test_ansible_qubes_sec.py::test_bombshell_master_rejects_oversized_mux_frame
+3 failed, 1 warning in 0.89s

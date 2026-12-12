@@ -1,0 +1,61 @@
+/usr/lib/python3.13/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.F.F                                                                     [100%]
+=================================== FAILURES ===================================
+_______________ test_modprobe_conf_sorts_before_admin_overrides ________________
+
+    def test_modprobe_conf_sorts_before_admin_overrides():
+        # kmod concatenates "options" lines from all modprobe.d files in file
+        # name order and the kernel keeps the last value, so the shipped file
+        # must sort before any administrator file in /etc/modprobe.d.
+        for admin_name in ("gntalloc.conf", "local.conf", "xen.conf", "01-x.conf"):
+>           assert MODPROBE_CONF.name < admin_name
+E           AssertionError: assert 'qubes-xen-gntalloc.conf' < 'gntalloc.conf'
+E            +  where 'qubes-xen-gntalloc.conf' = PosixPath('/src/system-config/qubes-xen-gntalloc.conf').name
+
+vmupdate/tests/test_dom0_gntalloc.py:63: AssertionError
+________________ test_spec_installs_and_applies_gntalloc_limit _________________
+
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_spec_installs_and_applies0')
+
+    def test_spec_installs_and_applies_gntalloc_limit(tmp_path):
+        spec = SPEC_FILE.read_text(encoding="utf-8")
+        assert "/usr/lib/modprobe.d/qubes-xen-gntalloc.conf" in spec
+        assert "50-qubes-xen-gntalloc.rules" in spec
+    
+        match = re.search(
+            r"(# Raise xen_gntalloc limit.*?fi\n)",
+            spec,
+            re.DOTALL,
+        )
+        assert match is not None, "missing xen_gntalloc %post snippet in spec"
+        limit_file = tmp_path / "limit"
+        caps_file = tmp_path / "capabilities"
+        snippet = (
+            match.group(1)
+            .replace(
+                "/sys/module/xen_gntalloc/parameters/limit",
+                str(limit_file),
+            )
+            .replace("/proc/xen/capabilities", str(caps_file))
+        )
+        script = tmp_path / "post_snippet.sh"
+        script.write_text(f"set -eu\n{snippet}", encoding="utf-8")
+        subprocess.run(["sh", "-n", str(script)], check=True)
+    
+        # Outside dom0 (build host, chroot) the running kernel is left alone
+        limit_file.write_text("1024\n", encoding="utf-8")
+        subprocess.run(["sh", str(script)], check=True)
+>       assert limit_file.read_text(encoding="utf-8").strip() == "1024"
+E       AssertionError: assert '65536' == '1024'
+E         
+E         - 1024
+E         + 65536
+
+vmupdate/tests/test_dom0_gntalloc.py:119: AssertionError
+=========================== short test summary info ============================
+FAILED vmupdate/tests/test_dom0_gntalloc.py::test_modprobe_conf_sorts_before_admin_overrides
+FAILED vmupdate/tests/test_dom0_gntalloc.py::test_spec_installs_and_applies_gntalloc_limit
+2 failed, 2 passed in 0.39s

@@ -1,0 +1,53 @@
+F.F.                                                                     [100%]
+=================================== FAILURES ===================================
+________ test_unauthenticated_scrypt_parameters_are_rejected_before_kdf ________
+
+tmp_path = PosixPath('/tmp/pytest-of-ubuntu/pytest-416/test_unauthenticated_scrypt_pa0')
+
+    def test_unauthenticated_scrypt_parameters_are_rejected_before_kdf(tmp_path):
+        malicious = tmp_path / "backup-header.hmac"
+        make_scrypt_file(malicious, 30)  # N=2^30, r=8: about 1 TiB
+        output = tmp_path / "out"
+        child = r"""
+    import sys
+    sys.path.insert(0, sys.argv[1])
+    from qubesadmin.backup.restore import launch_scrypt
+    p = launch_scrypt("dec", sys.argv[2], sys.argv[3], "test")
+    _, stderr = p.communicate(timeout=10)
+    sys.stdout.buffer.write(stderr)
+    """
+        def limit_memory():
+            # Keep the pre-fix reproduction from touching host memory. The forced
+            # path reaches the allocator; the safe path rejects parameters first.
+            resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024,) * 2)
+    
+        result = subprocess.run(
+            [sys.executable, "-c", child, str(REPO), str(malicious), str(output)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            preexec_fn=limit_memory,
+            timeout=15,
+            check=True,
+        )
+>       assert b"too much memory" in result.stdout, result.stdout
+E       AssertionError: b'scrypt: Error computing derived key: Cannot allocate memory
+E         '
+E       assert b'too much memory' in b'scrypt: Error computing derived key: Cannot allocate memory\n'
+E        +  where b'scrypt: Error computing derived key: Cannot allocate memory\n' = CompletedProcess(args=['/usr/bin/python3', '-c', '\nimport sys\nsys.path.insert(0, sys.argv[1])\nfrom qubesadmin.backu...ed_scrypt_pa0/out'], returncode=0, stdout=b'scrypt: Error computing derived key: Cannot allocate memory\n', stderr=b'').stdout
+
+tests/test_backup_restore_security.py:73: AssertionError
+____________________ test_qubes_xml_size_limit_is_enforced _____________________
+
+tmp_path = PosixPath('/tmp/pytest-of-ubuntu/pytest-416/test_qubes_xml_size_limit_is_e0')
+
+    def test_qubes_xml_size_limit_is_enforced(tmp_path):
+        destination = tmp_path / "qubes-restored.xml"
+        stream = __import__("io").BytesIO(b"x" * (HEADER_QUBES_XML_MAX_SIZE + 1))
+>       with pytest.raises(QubesException, match="too large"):
+E       Failed: DID NOT RAISE <class 'qubesadmin.exc.QubesException'>
+
+tests/test_backup_restore_security.py:104: Failed
+=========================== short test summary info ============================
+FAILED tests/test_backup_restore_security.py::test_unauthenticated_scrypt_parameters_are_rejected_before_kdf
+FAILED tests/test_backup_restore_security.py::test_qubes_xml_size_limit_is_enforced
+2 failed, 2 passed in 3.76s
