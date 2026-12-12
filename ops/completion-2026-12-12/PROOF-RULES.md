@@ -28,8 +28,19 @@ For each PR in your lane:
    record a short video of the real screen (root-window frames at ~2 fps or x11grab; MP4 + an inline GIF). Add
    anything else that spares reviewers a reproduction (pcaps, configs, generated files). (user rules, 12 Dec)
 5. Write `proof/<...>/tested-paragraph.md`: the 2-4 line "Tested" paragraph for the PR body (plain, versions,
-   before/after, `<PROOF_URL>` placeholder for the public proof link). Do NOT edit PR bodies yourself; a link lane
-   will insert the paragraph with the permalink after the proofs are published.
+   before/after, `<PROOF_URL>` placeholder for the public proof link).
+5b. Publish and link it yourself (12 Dec, removes the orchestrator bottleneck): when a PR's proof is complete run
+   `python3 /tmp/opencode/completion-20261212/publish_and_push.py --src <proof dir on AWS> --name <owner>__<repo>__<n>
+   --row "| <owner>/<repo>#<n> | <what ran> | <result> | LINK |" --msg
+   "proofs: add the end-to-end record for <owner>/<repo>#<n>"`, where LINK is a Markdown link with the text README.md
+   pointing at `<owner>__<repo>__<n>/README.md` (tracker lock, scrubbing, secret scans, push; prints
+   TRACKER_SHA and the README permalink). Then update the PR body in place with
+   `python3 /tmp/opencode/completion-20261212/add_traces.py <spec.json>` (dry run) and `--post`: `insert_text` = the Tested
+   paragraph with the README permalink, `insert_marker` = its first words, `blocks` = your traces (files in the
+   tracker at TRACKER_SHA), `replace` = exact fixes of stale sentences (e.g. an old "not tested live" line); embed
+   full-screen screenshots or the GIF with `https://github.com/faycalbaklouti/qubes-os-security-lab/raw/<sha>/<path>`.
+   Re-read the PR's comments and reviews first, never change text a maintainer quoted, one edit per PR, and log it:
+   `/tmp/opencode/completion-20261212/log_action.sh "edited <owner>/<repo>#<n> body: Tested paragraph + traces at <sha>"`.
 5a. Also write `proof/<...>/traces.md` (user rule, 12 Dec): the full test traces ready to paste below the PR
    description, one collapsed block per run, e.g. `<details><summary>Before: main 1.2.3 RPM</summary>` + a fenced
    code block with every command and its verbatim output, then `</details>`; one each for before, after, the

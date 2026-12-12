@@ -31,6 +31,7 @@ FILES = {  # local path -> repo path
     f'{HOME}/.config/opencode/skills/qubes-maintainer-review/SKILL.md': 'skills/qubes-maintainer-review/SKILL.md',
     f'{HOME}/.omo/omo.jsonc': 'ops/omo/omo.jsonc',
     f'{ORCH}/ops/RESUME.md': 'ops/RESUME.md',
+    f'{ORCH}/ops/radicle.md': 'ops/radicle.md',
     f'{ORCH}/BRIEF.md': 'ops/completion-2026-12-12/BRIEF.md',
     f'{ORCH}/KIT-RULES.md': 'ops/completion-2026-12-12/KIT-RULES.md',
     f'{ORCH}/PROOF-RULES.md': 'ops/completion-2026-12-12/PROOF-RULES.md',
@@ -94,6 +95,7 @@ def secret_bundle():
     files += [f'{HOME}/.config/opencode/{n}' for n in ('opencode.json', 'cli.json', 'service.json')]
     files += sorted(p for p in glob.glob(f'{HOME}/.ssh/*') if os.path.isfile(p))
     files += sorted(p for p in glob.glob(f'{HOME}/.radicle-backup/**', recursive=True) if os.path.isfile(p))
+    extra = {os.path.join(ORCH, 'RAD-PASSPHRASE.txt'): 'radicle/RAD-PASSPHRASE.txt'}
     files = [p for p in files if os.path.isfile(p)]
     gpg_sec = subprocess.run(['gpg', '--batch', '--armor', '--export-secret-keys', 'C639016166787AC6'],
                              capture_output=True, check=True).stdout
@@ -104,13 +106,25 @@ def secret_bundle():
     with tarfile.open(fileobj=raw, mode='w') as tf:
         for p in files:
             tf.add(p, arcname='home/user/' + os.path.relpath(p, HOME))
+        for p, arc in extra.items():
+            if os.path.isfile(p):
+                tf.add(p, arcname=arc)
         for name, data in (('gpg/C639016166787AC6.secret.asc', gpg_sec), ('gpg/C639016166787AC6.public.asc', gpg_pub),
                            ('gpg/ownertrust.txt', trust)):
             ti = tarfile.TarInfo(name)
             ti.size = len(data)
-            ti.mtime = int(time.time())
+            ti.mtime = 0
             ti.mode = 0o600
             tf.addfile(ti, io.BytesIO(data))
+    import hashlib
+    digest = hashlib.sha256(raw.getvalue()).hexdigest()
+    cache = os.path.join(ORCH, 'secrets-bundle')
+    os.makedirs(cache, mode=0o700, exist_ok=True)
+    last = os.path.join(cache, 'last.sha256')
+    blob = os.path.join(cache, 'resume-secrets.tar.gpg')
+    names = tarfile.open(fileobj=io.BytesIO(raw.getvalue())).getnames()
+    if os.path.exists(last) and os.path.exists(blob) and open(last).read().strip() == digest:
+        return open(blob, 'rb').read(), names
     enc = subprocess.run(['gpg', '--batch', '--yes', '--pinentry-mode', 'loopback', '--passphrase-file', PASSFILE,
                           '--symmetric', '--cipher-algo', 'AES256', '--s2k-mode', '3', '--s2k-count', '65011712',
                           '--s2k-digest-algo', 'SHA512', '--compress-algo', 'none', '-o', '-'],
@@ -118,7 +132,8 @@ def secret_bundle():
     chk = subprocess.run(['gpg', '--batch', '--pinentry-mode', 'loopback', '--passphrase-file', PASSFILE, '--decrypt'],
                          input=enc, capture_output=True, check=True).stdout
     assert chk == raw.getvalue(), 'bundle round trip failed'
-    names = tarfile.open(fileobj=io.BytesIO(chk)).getnames()
+    open(blob, 'wb').write(enc)
+    open(last, 'w').write(digest)
     return enc, names
 
 
@@ -173,7 +188,12 @@ for d in sorted(os.listdir(base)):
     p = os.path.join(base, d)
     if not os.path.isdir(p) or d in ("ops-stage", "local-archive"):
         continue
-    mt = max((os.path.getmtime(os.path.join(r, f)) for r, _, fs in os.walk(p) for f in fs[:200]), default=os.path.getmtime(p))
+    def _mt(fp):
+        try:
+            return os.lstat(fp).st_mtime
+        except OSError:
+            return 0
+    mt = max((_mt(os.path.join(r, f)) for r, _, fs in os.walk(p) for f in fs[:200]), default=_mt(p))
     summ = os.path.join(p, "SUMMARY.md")
     first = ""
     if os.path.exists(summ):
@@ -199,11 +219,20 @@ for r in rows:
     notes = ''
     if os.path.exists(f'{ORCH}/ORCH-NOTES.md'):
         notes = open(f'{ORCH}/ORCH-NOTES.md', encoding='utf-8').read()
-    return (f'# Status of the 12 December completion pass (regenerated {time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())})\n\n'
+    body = (
             'Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes '
             '`SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; '
             'read their newest files to see where they were.\n\n' + table +
             '\n\n## Orchestrator notes\n\n' + (notes or '(none)\n'))
+    cache = os.path.join(ORCH, 'secrets-bundle', 'status-last.md')
+    if os.path.exists(cache):
+        prev = open(cache).read()
+        if prev.split('\n', 1)[1] == body:
+            return prev
+    out = f'# Status of the 12 December completion pass (regenerated {time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())})\n' + body
+    os.makedirs(os.path.dirname(cache), mode=0o700, exist_ok=True)
+    open(cache, 'w').write(out)
+    return out
 
 
 def main():

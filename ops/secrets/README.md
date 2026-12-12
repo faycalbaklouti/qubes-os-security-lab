@@ -61,6 +61,10 @@ Contents of the current bundle:
 - `home/user/.ssh/qubes-aws-ed25519.pub`
 - `home/user/.ssh/qubes-gpu-host-ed25519`
 - `home/user/.ssh/qubes-gpu-host-ed25519.pub`
+- `home/user/.radicle-backup/config.json`
+- `home/user/.radicle-backup/radicle`
+- `home/user/.radicle-backup/radicle.pub`
+- `radicle/RAD-PASSPHRASE.txt`
 - `gpg/C639016166787AC6.secret.asc`
 - `gpg/C639016166787AC6.public.asc`
 - `gpg/ownertrust.txt`

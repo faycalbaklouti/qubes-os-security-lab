@@ -65,7 +65,7 @@ except urllib.error.HTTPError as e:
                       "See ops/backups.md. The passphrase is not published."})
 name = os.path.basename(path)
 for a in rel.get("assets", []):
-    if a["name"] == name:
+    if a["name"].startswith("workstation-transcripts-"):
         api("DELETE", base + "/releases/assets/%d" % a["id"])
 size = os.path.getsize(path)
 with open(path, "rb") as fh:

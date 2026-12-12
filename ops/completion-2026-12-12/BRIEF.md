@@ -112,3 +112,10 @@ exact file paths of outputs, anything blocked). No padding.
 ## KSM (user, 12 Dec)
 - **KSM for capacity, KSM-free runs where it matters (user rule, 2026-12-12):** kernel samepage merging may be enabled everywhere for testing capacity (AWS and other KVM hosts, nested labs, even dom0s), although it weakens isolation (page-deduplication side channels) and changes timing and memory accounting. Any test that KSM can affect (performance or timing numbers, memory accounting such as RSS or qmemman behaviour, memory-deduplication or other side-channel questions) runs in an environment without it: the bare-metal hosts' dom0s stay KSM-free for that, and every proof states whether KSM was on where the test ran.
 - KSM is on at L0 on the AWS lab host and on e2e1 (nested labs). perf2bm (and perf3bm when it arrives) keep KSM off in dom0: use them for KSM-sensitive tests.
+
+## perf2bm locks, refined (12 Dec, to cut the queue)
+- `/root/e2e/LOCK`: dom0-global changes only (dom0 package install/swap, qubesd or qrexec-policy-daemon restarts, global prefs, policy that affects other lanes' qubes).
+- `/root/e2e/LOCK.display`: exclusive use of the dom0 screen (screenshots, videos, pointer/keyboard input, screensaver changes). A GUI run that also swaps dom0 packages takes `LOCK` first, then `LOCK.display`.
+- No lock: creating, starting, stopping or removing your own `e2e-<lane>-*` qubes; adding your own uniquely named `/var/lib/qubes/vm-kernels/<name>` dir; your own policy file `/etc/qubes/policy.d/29-e2e-<lane>.policy` that names only your qubes.
+- Hold a lock only around the steps that need it, never while sleeping, building or waiting for something else.
+- Nested labs are valid end-to-end environments for anything that doesn't need real hardware, a real screen or timing: prefer them for dom0 package tests so perf2bm stays free (labs on e2e1: see `INFRA-e2e1/SUMMARY.md`).
