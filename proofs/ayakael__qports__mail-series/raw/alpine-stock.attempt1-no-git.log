@@ -1,0 +1,318 @@
+
+=== [stock] install template RPM ===
+165e8d0783c60635939798cc76ba58e61a5fe0671ba34d7be6469368b22e55e8  /root/e2e/M/alpine-stock.rpm
+Name        : qubes-template-alpine325
+Version     : 4.3.0
+Release     : 202612042030
+Build Date  : Fri 04 Dec 2026 08:41:58 PM UTC
+$ qvm-template install --nogpgcheck /root/e2e/M/alpine-stock.rpm
+Installing template 'alpine325'...
+alpine325: Importing data
+alpine325: qubes.PostInstall service failed
+
+=== [stock] template: packages, repositories, fstab ===
+[alpine325]# cat /etc/alpine-release; apk info -v 2>/dev/null | grep -E "^(qubes-vm-core|qubes-vm-networking|qubes-input-proxy|git-remote-qubes|qubes-vm-qrexec)-[0-9]"; cat /etc/apk/repositories; ls /etc/apk/keys; grep -E "/rw|/home|/usr/local|/dev/shm" /etc/fstab
+3.25.0
+qubes-vm-core-4.3.48-r1
+qubes-vm-qrexec-4.3.15-r1
+https://dl-cdn.alpinelinux.org/alpine/v3.25/main
+https://dl-cdn.alpinelinux.org/alpine/v3.25/community
+https://ayakael.net/api/packages/forge/alpine/v3.25/qubes-r4.3
+alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub
+alpine-devel@lists.alpinelinux.org-5261cecb.rsa.pub
+alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub
+forge@b2ff21766c631a31bce7e92ff4d13ce0f6e2e106ed9595a4c4b7d42a597c2aad.rsa.pub
+/dev/xvdb		/rw			auto	noauto,defaults,discard	1 2
+/rw/home        /home       none    noauto,bind,defaults 0 0
+/rw/usrlocal    /usr/local  none    noauto,bind,defaults 0 0
+tmpfs                   /dev/shm                                    tmpfs   defaults,size=1G            0 0
+
+=== [stock] normal use: apk update in the template through qubes.UpdatesProxy ===
+[alpine325]# rc-service qubes-updates-proxy-forwarder status; ls /run/qubes-service/
+ * status: started
+evolution-data-server
+meminfo-writer
+qubes-update-check
+software-rendering
+tracker
+updates-proxy-setup
+[alpine325]# export http_proxy=http://127.0.0.1:8082/ https_proxy=http://127.0.0.1:8082/; apk update > /tmp/o 2>&1; echo apk-update-exit=$?; tail -n 4 /tmp/o
+apk-update-exit=0
+v3.25.0-145-g74d7fe08839 [https://dl-cdn.alpinelinux.org/alpine/v3.25/main]
+v3.25.0-148-g0f80aed54fc [https://dl-cdn.alpinelinux.org/alpine/v3.25/community]
+ [https://ayakael.net/api/packages/forge/alpine/v3.25/qubes-r4.3]
+OK: 28705 distinct packages available
+
+=== [stock] install git-remote-qubes and qubes-input-proxy ===
+[alpine325]# export http_proxy=http://127.0.0.1:8082/ https_proxy=http://127.0.0.1:8082/; apk add git-remote-qubes qubes-input-proxy qubes-input-proxy-openrc qubes-vm-networking 2>&1 | tail -n 5
+(24/24) Installing nftables-vim (0_git20200629-r1)
+Executing busybox-1.38.0-r9.trigger
+Executing dbus-1.16.4-r1.trigger
+Executing eudev-3.2.15-r0.trigger
+OK: 1265.0 MiB in 585 packages
+[alpine325]# apk info -v 2>/dev/null | grep -E "^(git-remote-qubes|qubes-input-proxy|qubes-vm-networking|git)-[0-9]"; ls -la /etc/qubes-rpc/ruddo.Git; cat /etc/qubes-rpc/ruddo.Git; ls /etc/init.d/ | grep -i input; ls /usr/lib/udev/rules.d /lib/udev/rules.d 2>/dev/null | grep -i input; rc-status -a 2>/dev/null | grep -iE "udev|mdev"
+git-remote-qubes-0.1.1-r5
+qubes-input-proxy-1.0.47-r1
+qubes-vm-networking-4.3.48-r1
+-rwxr-xr-x 1 root root 52 Nov 30 01:52 /etc/qubes-rpc/ruddo.Git
+#!/bin/sh
+/usr/lib/git-remote-qubes/git-local-qubes
+qubes-input-sender
+60-input-id.rules
+60-persistent-input.rules
+90-qubes-input-proxy.rules
+90-qubes-uinput.rules
+90-qubes-virtual-input-device.rules
+ mdev                                                              [  started  ]
+ udev                                                              [  started  ]
+ udev-trigger                                                      [  started  ]
+ udev-settle                                                       [  started  ]
+
+=== [stock] Alpine as a firewall qube (README: unsupported role; tests qubes-vm-core OpenRC firewall services) ===
+
+=== [alpine-stock] create sys-firewall-like qube e2e-m-dfw (Devuan) and client e2e-m-dcli (fedora, rules: accept udp 8888 to 198.51.100.99, then drop) ===
+$ qvm-firewall e2e-m-dcli list
+NO  ACTION  HOST              PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  198.51.100.99/32  udp       8888     -               -          -       -
+1   drop    -                 -         -        -               -          -       -
+$ qvm-start e2e-m-dfw
+$ qvm-start e2e-m-dcli
+
+=== [alpine-stock] AppVM e2e-m-dfw: password lock, mount flags, services ===
+[e2e-m-dfw]# passwd -S root; passwd -S user; findmnt -no TARGET,OPTIONS /rw; findmnt -no TARGET,OPTIONS /home; findmnt -no TARGET,OPTIONS /usr/local; rc-status default 2>/dev/null | grep -E "qubes-(firewall|network|iptables)"
+passwd: unrecognized option: S
+BusyBox v1.38.0 (2026-12-01 09:52:13 UTC) multi-call binary.
+
+Usage: passwd [-a ALG] [-dlu] [USER]
+
+Change USER's password (default: current user)
+
+	-a ALG	des,md5,sha256/512,yescrypt (default sha512)
+	-d	Set password to ''
+	-l	Lock (disable) account
+	-u	Unlock (enable) account
+passwd: unrecognized option: S
+BusyBox v1.38.0 (2026-12-01 09:52:13 UTC) multi-call binary.
+
+Usage: passwd [-a ALG] [-dlu] [USER]
+
+Change USER's password (default: current user)
+
+	-a ALG	des,md5,sha256/512,yescrypt (default sha512)
+	-d	Set password to ''
+	-l	Lock (disable) account
+	-u	Unlock (enable) account
+/bin/bash: line 1: findmnt: command not found
+/bin/bash: line 1: findmnt: command not found
+/bin/bash: line 1: findmnt: command not found
+
+=== [alpine-stock] S0: qubes-firewall running ===
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+Error: No such file or directory
+list chain ip qubes-firewall forward
+              ^^^^^^^^^^^^^^
+ * status: stopped
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 alpine-stock-S0-blocked
+  pkt 1/5 b'alpine-stock-S0-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'alpine-stock-S0-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'alpine-stock-S0-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'alpine-stock-S0-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'alpine-stock-S0-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT alpine-stock-S0-blocked port=9999 delivered=0/5
+UPSTREAM_HITS alpine-stock-S0-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-S0-allowed
+  pkt 1/3 b'alpine-stock-S0-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-S0-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-S0-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-S0-allowed port=8888 delivered=0/3
+UPSTREAM_HITS alpine-stock-S0-allowed port=8888 0/3
+
+=== [alpine-stock] S1: qubes-firewall killed with SIGKILL ===
+[e2e-m-dfw]# pkill -9 -f "qubes-firewall" ; sleep 2
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+Error: No such file or directory
+list chain ip qubes-firewall forward
+              ^^^^^^^^^^^^^^
+ * status: stopped
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 alpine-stock-S1-blocked
+  pkt 1/5 b'alpine-stock-S1-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'alpine-stock-S1-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'alpine-stock-S1-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'alpine-stock-S1-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'alpine-stock-S1-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT alpine-stock-S1-blocked port=9999 delivered=0/5
+UPSTREAM_HITS alpine-stock-S1-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-S1-allowed
+  pkt 1/3 b'alpine-stock-S1-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-S1-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-S1-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-S1-allowed port=8888 delivered=0/3
+UPSTREAM_HITS alpine-stock-S1-allowed port=8888 0/3
+
+=== [alpine-stock] S2: qubes-firewall stopped cleanly (rc-service qubes-firewall stop) ===
+[e2e-m-dfw]# rc-service qubes-firewall stop; sleep 2
+ * WARNING: qubes-firewall is already stopped
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+Error: No such file or directory
+list chain ip qubes-firewall forward
+              ^^^^^^^^^^^^^^
+ * status: stopped
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 alpine-stock-S2-blocked
+  pkt 1/5 b'alpine-stock-S2-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'alpine-stock-S2-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'alpine-stock-S2-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'alpine-stock-S2-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'alpine-stock-S2-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT alpine-stock-S2-blocked port=9999 delivered=0/5
+UPSTREAM_HITS alpine-stock-S2-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-S2-allowed
+  pkt 1/3 b'alpine-stock-S2-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-S2-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-S2-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-S2-allowed port=8888 delivered=0/3
+UPSTREAM_HITS alpine-stock-S2-allowed port=8888 0/3
+
+=== [alpine-stock] S3: qubes-firewall not running when forwarding starts (stop firewall, restart qubes-network) ===
+[e2e-m-dfw]# rc-service qubes-firewall stop; rc-service qubes-network restart; sleep 2
+ * WARNING: qubes-firewall is already stopped
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+Error: No such file or directory
+list chain ip qubes-firewall forward
+              ^^^^^^^^^^^^^^
+ * status: stopped
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 alpine-stock-S3-blocked
+  pkt 1/5 b'alpine-stock-S3-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'alpine-stock-S3-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'alpine-stock-S3-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'alpine-stock-S3-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'alpine-stock-S3-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT alpine-stock-S3-blocked port=9999 delivered=0/5
+UPSTREAM_HITS alpine-stock-S3-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-S3-allowed
+  pkt 1/3 b'alpine-stock-S3-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-S3-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-S3-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-S3-allowed port=8888 delivered=0/3
+UPSTREAM_HITS alpine-stock-S3-allowed port=8888 0/3
+
+=== [alpine-stock] normal use after restart: firewall running again, qrexec command, file copy to e2e-m-dcli ===
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+Error: No such file or directory
+list chain ip qubes-firewall forward
+              ^^^^^^^^^^^^^^
+ * status: stopped
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 3 alpine-stock-S4-blocked
+  pkt 1/3 b'alpine-stock-S4-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-S4-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-S4-blocked-9999-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-S4-blocked port=9999 delivered=0/3
+UPSTREAM_HITS alpine-stock-S4-blocked port=9999 0/3
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-S4-allowed
+  pkt 1/3 b'alpine-stock-S4-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-S4-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-S4-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-S4-allowed port=8888 delivered=0/3
+UPSTREAM_HITS alpine-stock-S4-allowed port=8888 0/3
+[e2e-m-dfw]$ echo hello from $(hostname); id; uname -r
+hello from e2e-m-dfw
+uid=1000(user) gid=1001(user) groups=1001(user),18(audio),1000(qubes)
+6.18.64-1.qubes.fc41.x86_64
+[e2e-m-dfw]$ echo e2e-m-filecopy > /home/user/e2e-copy.txt && qvm-copy-to-vm e2e-m-dcli /home/user/e2e-copy.txt; echo copy exit=$?
+In order to avoid typing target qube name twice, use qvm-copy/qvm-move instead of qvm-copy-to-vm/qvm-move-to-vm.
+sent 0/1 KBsent 1/1 KB
+copy exit=0
+[e2e-m-dcli]$ cat /home/user/QubesIncoming/e2e-m-dfw/e2e-copy.txt
+e2e-m-filecopy
+
+=== [stock] git-remote-qubes: server e2e-m-agit with two repositories, client e2e-m-acli allowed only repoA ===
+ruddo.Git +-home-user-git-repoA e2e-m-acli e2e-m-agit allow
+ruddo.Git * e2e-m-acli @anyvm deny
+qubes.InputMouse * e2e-m-ain @anyvm deny
+qubes.InputKeyboard * e2e-m-ain @anyvm deny
+qubes.InputTablet * e2e-m-ain @anyvm deny
+[e2e-m-agit]$ set -e; for r in repoA repoB; do mkdir -p /home/user/git/$r; cd /home/user/git/$r; git init -q -b main .; git config user.email e2e@lab; git config user.name e2e; echo "content of $r" > README; git add README; git commit -q -m "$r initial"; done; cd /home/user/git/repoA && git branch only-in-repoA; cd /home/user/git/repoB && git branch secret-in-repoB; for r in repoA repoB; do echo "$r: $(git -C /home/user/git/$r branch --format="%(refname:short)" | tr "\n" " ")"; done
+/bin/bash: line 1: git: command not found
+
+=== [stock] T1 normal use: git clone qubes://e2e-m-agit/home/user/git/repoA (allowed by policy) ===
+[e2e-m-acli]$ cd /tmp && rm -rf cloneA && timeout 60 git clone qubes://e2e-m-agit/home/user/git/repoA cloneA > /tmp/o 2>&1; echo clone-exit=$?; tail -n 3 /tmp/o; git -C /tmp/cloneA branch -r 2>&1; cat /tmp/cloneA/README 2>&1
+clone-exit=127
+timeout: failed to run command ‘git’: No such file or directory
+/bin/bash: line 1: git: command not found
+cat: /tmp/cloneA/README: No such file or directory
+
+=== [stock] T2 normal use: git clone qubes://e2e-m-agit/home/user/git/repoB (policy should refuse) ===
+[e2e-m-acli]$ cd /tmp && rm -rf cloneB && timeout 60 git clone qubes://e2e-m-agit/home/user/git/repoB cloneB > /tmp/o 2>&1; echo clone-exit=$?; tail -n 3 /tmp/o
+clone-exit=127
+timeout: failed to run command ‘git’: No such file or directory
+
+=== [stock] T3 attack: call ruddo.Git+-home-user-git-repoA (allowed) but ask for repoB on stdin ===
+[e2e-m-acli]$ timeout 60 python3 /home/user/git_attack.py e2e-m-agit -home-user-git-repoA /home/user/git/repoB
+Traceback (most recent call last):
+  File "/usr/lib/git-remote-qubes/git-local-qubes", line 8, in <module>
+    sys.exit(gitremotequbes.server.main())
+             ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/site-packages/gitremotequbes/server.py", line 53, in main
+    os.execvp("git", ["git", cmd[4:], git_dir])
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen os>", line 604, in execvp
+  File "<frozen os>", line 646, in _execvpe
+  File "<frozen os>", line 637, in _execvpe
+FileNotFoundError: [Errno 2] No such file or directory
+service=ruddo.Git+-home-user-git-repoA requested_path=/home/user/git/repoB server_said=b'confirmed\n'
+Traceback (most recent call last):
+  File "/home/user/git_attack.py", line 29, in <module>
+    p.stdin.write(b"0000")
+    ~~~~~~~~~~~~~^^^^^^^^^
+BrokenPipeError: [Errno 32] Broken pipe
+
+=== [stock] T4 control: call ruddo.Git+-home-user-git-repoB directly (policy should refuse) ===
+[e2e-m-acli]$ timeout 60 python3 /home/user/git_attack.py e2e-m-agit -home-user-git-repoB /home/user/git/repoB
+Request refused
+service=ruddo.Git+-home-user-git-repoB requested_path=/home/user/git/repoB server_said=b''
+RESULT refused
+dom0 qrexec log for ruddo.Git in this run:
+Dec 12 10:05:21 dom0 qrexec-policy-daemon[219878]: qrexec: ruddo.Git+-home-user-git-repoA: e2e-m-acli -> e2e-m-agit: allowed to e2e-m-agit
+Dec 12 10:05:21 dom0 qrexec-policy-daemon[219878]: qrexec: ruddo.Git+-home-user-git-repoB: e2e-m-acli -> e2e-m-agit: denied: denied by policy /etc/qubes/policy.d/30-e2e-m.policy:9
+
+=== [stock] input proxy: virtual uinput devices in e2e-m-ain; dom0 policy denies, the qrexec request name is what matters ===
+[e2e-m-ain]# modprobe uinput 2>&1; ls -la /dev/uinput; rc-status -a 2>/dev/null | grep -iE "udev|mdev|input"
+crw-rw---- 1 root qubes 10, 223 Dec 12 10:05 /dev/uinput
+ mdev                                                              [  started  ]
+ udev                                                              [  started  ]
+ udev-trigger                                                      [  started  ]
+ udev-settle                                                       [  started  ]
+[e2e-m-ain]# timeout 40 python3 /root/uinput_dev.py mouse e2e-m-mouse 15 & sleep 8; ls /etc/init.d/ | grep 'qubes-input-sender\.'; for s in /etc/init.d/qubes-input-sender.*; do [ -e "$s" ] && rc-service $(basename $s) status; done; cat /var/log/qubes/qubes-input-sender.*.err 2>/dev/null | tail -n 5; ps -eo args | grep '[q]ubes-input-sender'; wait
+created mouse device 'e2e-m-mouse'
+qubes-input-sender.mouse.event1
+ * status: crashed
+Request refused
+[e2e-m-ain]# timeout 40 python3 /root/uinput_dev.py keyboard-mouse e2e-m-keyboard-mouse 15 & sleep 8; ls /etc/init.d/ | grep 'qubes-input-sender\.'; for s in /etc/init.d/qubes-input-sender.*; do [ -e "$s" ] && rc-service $(basename $s) status; done; cat /var/log/qubes/qubes-input-sender.*.err 2>/dev/null | tail -n 5; ps -eo args | grep '[q]ubes-input-sender'; wait
+created keyboard-mouse device 'e2e-m-keyboard-mouse'
+qubes-input-sender.mouse.event1
+ * status: crashed
+Request refused
+Request refused
+dom0 qrexec log for input services from e2e-m-ain:
+Dec 12 10:05:29 dom0 qrexec-policy-daemon[219878]: qrexec: qubes.WindowIconUpdater+: e2e-m-ain -> dom0: allowed to dom0
+Dec 12 10:05:29 dom0 qrexec-policy-daemon[219878]: qrexec: qubes.InputMouse: e2e-m-ain -> dom0: denied: no matching rule found
+Dec 12 10:05:47 dom0 qrexec-policy-daemon[219878]: qrexec: qubes.InputMouse: e2e-m-ain -> dom0: denied: no matching rule found
+
+=== [stock] cleanup ===
+  alpine325
+Are you sure? [y/N] 

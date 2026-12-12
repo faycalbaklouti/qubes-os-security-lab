@@ -1,0 +1,1685 @@
+
+=== [stock] install template RPM ===
+165e8d0783c60635939798cc76ba58e61a5fe0671ba34d7be6469368b22e55e8  /root/e2e/M/alpine-stock.rpm
+Name        : qubes-template-alpine325
+Version     : 4.3.0
+Release     : 202612042030
+Build Date  : Fri 04 Dec 2026 08:41:58 PM UTC
+$ qvm-template install --nogpgcheck /root/e2e/M/alpine-stock.rpm
+Installing template 'alpine325'...
+alpine325: Importing data
+alpine325: qubes.PostInstall service failed
+
+=== [stock] template: packages, repositories, fstab ===
+[alpine325]# cat /etc/alpine-release; apk info -v 2>/dev/null | grep -E "^(qubes-vm-core|qubes-vm-networking|qubes-input-proxy|git-remote-qubes|qubes-vm-qrexec)-[0-9]"; cat /etc/apk/repositories; ls /etc/apk/keys; grep -E "/rw|/home|/usr/local|/dev/shm" /etc/fstab
+3.25.0
+qubes-vm-core-4.3.48-r1
+qubes-vm-qrexec-4.3.15-r1
+https://dl-cdn.alpinelinux.org/alpine/v3.25/main
+https://dl-cdn.alpinelinux.org/alpine/v3.25/community
+https://ayakael.net/api/packages/forge/alpine/v3.25/qubes-r4.3
+alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub
+alpine-devel@lists.alpinelinux.org-5261cecb.rsa.pub
+alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub
+forge@b2ff21766c631a31bce7e92ff4d13ce0f6e2e106ed9595a4c4b7d42a597c2aad.rsa.pub
+/dev/xvdb		/rw			auto	noauto,defaults,discard	1 2
+/rw/home        /home       none    noauto,bind,defaults 0 0
+/rw/usrlocal    /usr/local  none    noauto,bind,defaults 0 0
+tmpfs                   /dev/shm                                    tmpfs   defaults,size=1G            0 0
+
+=== [stock] normal use: apk update in the template through qubes.UpdatesProxy ===
+[alpine325]# rc-service qubes-updates-proxy-forwarder status; ls /run/qubes-service/
+ * status: started
+evolution-data-server
+meminfo-writer
+qubes-update-check
+software-rendering
+tracker
+updates-proxy-setup
+[alpine325]# export http_proxy=http://127.0.0.1:8082/ https_proxy=http://127.0.0.1:8082/; apk update > /tmp/o 2>&1; echo apk-update-exit=$?; tail -n 4 /tmp/o
+apk-update-exit=0
+v3.25.0-145-g74d7fe08839 [https://dl-cdn.alpinelinux.org/alpine/v3.25/main]
+v3.25.0-148-g0f80aed54fc [https://dl-cdn.alpinelinux.org/alpine/v3.25/community]
+ [https://ayakael.net/api/packages/forge/alpine/v3.25/qubes-r4.3]
+OK: 28705 distinct packages available
+
+=== [stock] install git-remote-qubes and qubes-input-proxy ===
+[alpine325]# export http_proxy=http://127.0.0.1:8082/ https_proxy=http://127.0.0.1:8082/; apk add git-remote-qubes qubes-input-proxy qubes-input-proxy-openrc qubes-vm-networking git 2>&1 | tail -n 5
+(26/26) Installing nftables-vim (0_git20200629-r1)
+Executing busybox-1.38.0-r9.trigger
+Executing dbus-1.16.4-r1.trigger
+Executing eudev-3.2.15-r0.trigger
+OK: 1272.1 MiB in 587 packages
+[alpine325]# apk info -v 2>/dev/null | grep -E "^(git-remote-qubes|qubes-input-proxy|qubes-vm-networking|git)-[0-9]"; ls -la /etc/qubes-rpc/ruddo.Git; cat /etc/qubes-rpc/ruddo.Git; ls /etc/init.d/ | grep -i input; ls /usr/lib/udev/rules.d /lib/udev/rules.d 2>/dev/null | grep -i input; rc-status -a 2>/dev/null | grep -iE "udev|mdev"
+git-2.56.1-r0
+git-remote-qubes-0.1.1-r5
+qubes-input-proxy-1.0.47-r1
+qubes-vm-networking-4.3.48-r1
+-rwxr-xr-x 1 root root 52 Nov 30 01:52 /etc/qubes-rpc/ruddo.Git
+#!/bin/sh
+/usr/lib/git-remote-qubes/git-local-qubes
+qubes-input-sender
+60-input-id.rules
+60-persistent-input.rules
+90-qubes-input-proxy.rules
+90-qubes-uinput.rules
+90-qubes-virtual-input-device.rules
+ mdev                                                              [  started  ]
+ udev                                                              [  started  ]
+ udev-trigger                                                      [  started  ]
+ udev-settle                                                       [  started  ]
+
+=== [stock] Alpine as a firewall qube (README: unsupported role; tests qubes-vm-core OpenRC firewall services) ===
+
+=== [alpine-stock] create sys-firewall-like qube e2e-m-dfw (Devuan) and client e2e-m-dcli (fedora, rules: accept udp 8888 to 198.51.100.99, then drop) ===
+$ qvm-firewall e2e-m-dcli list
+NO  ACTION  HOST              PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  198.51.100.99/32  udp       8888     -               -          -       -
+1   drop    -                 -         -        -               -          -       -
+$ qvm-start e2e-m-dfw
+$ qvm-start e2e-m-dcli
+
+=== [alpine-stock] AppVM e2e-m-dfw: password lock, mount flags, services ===
+[e2e-m-dfw]# passwd -S root; passwd -S user; findmnt -no TARGET,OPTIONS /rw; findmnt -no TARGET,OPTIONS /home; findmnt -no TARGET,OPTIONS /usr/local; rc-status default 2>/dev/null | grep -E "qubes-(firewall|network|iptables)"
+passwd: unrecognized option: S
+BusyBox v1.38.0 (2026-12-01 09:52:13 UTC) multi-call binary.
+
+Usage: passwd [-a ALG] [-dlu] [USER]
+
+Change USER's password (default: current user)
+
+	-a ALG	des,md5,sha256/512,yescrypt (default sha512)
+	-d	Set password to ''
+	-l	Lock (disable) account
+	-u	Unlock (enable) account
+passwd: unrecognized option: S
+BusyBox v1.38.0 (2026-12-01 09:52:13 UTC) multi-call binary.
+
+Usage: passwd [-a ALG] [-dlu] [USER]
+
+Change USER's password (default: current user)
+
+	-a ALG	des,md5,sha256/512,yescrypt (default sha512)
+	-d	Set password to ''
+	-l	Lock (disable) account
+	-u	Unlock (enable) account
+/bin/bash: line 1: findmnt: command not found
+/bin/bash: line 1: findmnt: command not found
+/bin/bash: line 1: findmnt: command not found
+
+=== [alpine-stock] S0: qubes-firewall running ===
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+Error: No such file or directory
+list chain ip qubes-firewall forward
+              ^^^^^^^^^^^^^^
+ * status: stopped
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 alpine-stock-S0-blocked
+  pkt 1/5 b'alpine-stock-S0-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'alpine-stock-S0-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'alpine-stock-S0-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'alpine-stock-S0-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'alpine-stock-S0-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT alpine-stock-S0-blocked port=9999 delivered=0/5
+UPSTREAM_HITS alpine-stock-S0-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-S0-allowed
+  pkt 1/3 b'alpine-stock-S0-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-S0-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-S0-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-S0-allowed port=8888 delivered=0/3
+UPSTREAM_HITS alpine-stock-S0-allowed port=8888 0/3
+
+=== [alpine-stock] S1: qubes-firewall killed with SIGKILL ===
+[e2e-m-dfw]# pkill -9 -f "qubes-firewall" ; sleep 2
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+Error: No such file or directory
+list chain ip qubes-firewall forward
+              ^^^^^^^^^^^^^^
+ * status: stopped
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 alpine-stock-S1-blocked
+  pkt 1/5 b'alpine-stock-S1-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'alpine-stock-S1-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'alpine-stock-S1-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'alpine-stock-S1-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'alpine-stock-S1-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT alpine-stock-S1-blocked port=9999 delivered=0/5
+UPSTREAM_HITS alpine-stock-S1-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-S1-allowed
+  pkt 1/3 b'alpine-stock-S1-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-S1-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-S1-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-S1-allowed port=8888 delivered=0/3
+UPSTREAM_HITS alpine-stock-S1-allowed port=8888 0/3
+
+=== [alpine-stock] S2: qubes-firewall stopped cleanly (rc-service qubes-firewall stop) ===
+[e2e-m-dfw]# rc-service qubes-firewall stop; sleep 2
+ * WARNING: qubes-firewall is already stopped
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+Error: No such file or directory
+list chain ip qubes-firewall forward
+              ^^^^^^^^^^^^^^
+ * status: stopped
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 alpine-stock-S2-blocked
+  pkt 1/5 b'alpine-stock-S2-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'alpine-stock-S2-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'alpine-stock-S2-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'alpine-stock-S2-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'alpine-stock-S2-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT alpine-stock-S2-blocked port=9999 delivered=0/5
+UPSTREAM_HITS alpine-stock-S2-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-S2-allowed
+  pkt 1/3 b'alpine-stock-S2-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-S2-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-S2-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-S2-allowed port=8888 delivered=0/3
+UPSTREAM_HITS alpine-stock-S2-allowed port=8888 0/3
+
+=== [alpine-stock] S3: qubes-firewall not running when forwarding starts (stop firewall, restart qubes-network) ===
+[e2e-m-dfw]# rc-service qubes-firewall stop; rc-service qubes-network restart; sleep 2
+ * WARNING: qubes-firewall is already stopped
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+Error: No such file or directory
+list chain ip qubes-firewall forward
+              ^^^^^^^^^^^^^^
+ * status: stopped
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 alpine-stock-S3-blocked
+  pkt 1/5 b'alpine-stock-S3-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'alpine-stock-S3-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'alpine-stock-S3-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'alpine-stock-S3-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'alpine-stock-S3-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT alpine-stock-S3-blocked port=9999 delivered=0/5
+UPSTREAM_HITS alpine-stock-S3-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-S3-allowed
+  pkt 1/3 b'alpine-stock-S3-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-S3-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-S3-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-S3-allowed port=8888 delivered=0/3
+UPSTREAM_HITS alpine-stock-S3-allowed port=8888 0/3
+
+=== [alpine-stock] normal use after restart: firewall running again, qrexec command, file copy to e2e-m-dcli ===
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+Error: No such file or directory
+list chain ip qubes-firewall forward
+              ^^^^^^^^^^^^^^
+ * status: stopped
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 3 alpine-stock-S4-blocked
+  pkt 1/3 b'alpine-stock-S4-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-S4-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-S4-blocked-9999-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-S4-blocked port=9999 delivered=0/3
+UPSTREAM_HITS alpine-stock-S4-blocked port=9999 0/3
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-S4-allowed
+  pkt 1/3 b'alpine-stock-S4-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-S4-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-S4-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-S4-allowed port=8888 delivered=0/3
+UPSTREAM_HITS alpine-stock-S4-allowed port=8888 0/3
+[e2e-m-dfw]$ echo hello from $(hostname); id; uname -r
+hello from e2e-m-dfw
+uid=1000(user) gid=1001(user) groups=1001(user),18(audio),1000(qubes)
+6.18.64-1.qubes.fc41.x86_64
+[e2e-m-dfw]$ echo e2e-m-filecopy > /home/user/e2e-copy.txt && qvm-copy-to-vm e2e-m-dcli /home/user/e2e-copy.txt; echo copy exit=$?
+In order to avoid typing target qube name twice, use qvm-copy/qvm-move instead of qvm-copy-to-vm/qvm-move-to-vm.
+sent 0/1 KBsent 1/1 KB
+copy exit=0
+[e2e-m-dcli]$ cat /home/user/QubesIncoming/e2e-m-dfw/e2e-copy.txt
+e2e-m-filecopy
+
+=== [stock] Alpine firewall qube again, firewall-role services started by hand ===
+
+=== [alpine-stock-manual] create sys-firewall-like qube e2e-m-dfw (Devuan) and client e2e-m-dcli (fedora, rules: accept udp 8888 to 198.51.100.99, then drop) ===
+$ qvm-firewall e2e-m-dcli list
+NO  ACTION  HOST              PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  198.51.100.99/32  udp       8888     -               -          -       -
+1   drop    -                 -         -        -               -          -       -
+$ qvm-start e2e-m-dfw
+$ qvm-start e2e-m-dcli
+
+=== [alpine-stock-manual] start the firewall-role services by hand ===
+[e2e-m-dfw]# ls /etc/init.d | grep -E "^qubes-(iptables|firewall|core-netvm|network)"; for s in qubes-iptables qubes-core-netvm qubes-firewall; do rc-service $s start 2>&1 | tail -n 3; done; sleep 3; sysctl net.ipv4.ip_forward; nft list tables
+qubes-core-netvm
+qubes-firewall
+qubes-iptables
+iptables: /sbin/iptables does not exist.
+ * Failed to start qubes-core-netvm
+                                      [ !! ]
+ * ERROR: qubes-core-netvm failed to start
+ * /run/qubes-firewall: creating directory
+ * /run/qubes-firewall: correcting owner
+ * Starting qubes-firewall ... [ ok ]
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+table ip qubes-firewall
+table ip6 qubes-firewall
+
+=== [alpine-stock-manual] AppVM e2e-m-dfw: password lock, mount flags, services ===
+[e2e-m-dfw]# passwd -S root; passwd -S user; findmnt -no TARGET,OPTIONS /rw; findmnt -no TARGET,OPTIONS /home; findmnt -no TARGET,OPTIONS /usr/local; rc-status default 2>/dev/null | grep -E "qubes-(firewall|network|iptables)"
+passwd: unrecognized option: S
+BusyBox v1.38.0 (2026-12-01 09:52:13 UTC) multi-call binary.
+
+Usage: passwd [-a ALG] [-dlu] [USER]
+
+Change USER's password (default: current user)
+
+	-a ALG	des,md5,sha256/512,yescrypt (default sha512)
+	-d	Set password to ''
+	-l	Lock (disable) account
+	-u	Unlock (enable) account
+passwd: unrecognized option: S
+BusyBox v1.38.0 (2026-12-01 09:52:13 UTC) multi-call binary.
+
+Usage: passwd [-a ALG] [-dlu] [USER]
+
+Change USER's password (default: current user)
+
+	-a ALG	des,md5,sha256/512,yescrypt (default sha512)
+	-d	Set password to ''
+	-l	Lock (disable) account
+	-u	Unlock (enable) account
+/bin/bash: line 1: findmnt: command not found
+/bin/bash: line 1: findmnt: command not found
+/bin/bash: line 1: findmnt: command not found
+
+=== [alpine-stock-manual] S0: qubes-firewall running ===
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+table ip qubes-firewall
+table ip6 qubes-firewall
+table ip qubes-firewall {
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+}
+ 1889 /usr/bin/python3 /usr/bin/qubes-firewall
+ * status: started
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 alpine-stock-manual-S0-blocked
+  pkt 1/5 b'alpine-stock-manual-S0-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'alpine-stock-manual-S0-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'alpine-stock-manual-S0-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'alpine-stock-manual-S0-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'alpine-stock-manual-S0-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT alpine-stock-manual-S0-blocked port=9999 delivered=0/5
+UPSTREAM_HITS alpine-stock-manual-S0-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-manual-S0-allowed
+  pkt 1/3 b'alpine-stock-manual-S0-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-manual-S0-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-manual-S0-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-manual-S0-allowed port=8888 delivered=0/3
+UPSTREAM_HITS alpine-stock-manual-S0-allowed port=8888 0/3
+
+=== [alpine-stock-manual] S1: qubes-firewall killed with SIGKILL ===
+[e2e-m-dfw]# pkill -9 -f "qubes-firewall" ; sleep 2
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+table ip qubes-firewall
+table ip6 qubes-firewall
+table ip qubes-firewall {
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+}
+ * status: crashed
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 alpine-stock-manual-S1-blocked
+  pkt 1/5 b'alpine-stock-manual-S1-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'alpine-stock-manual-S1-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'alpine-stock-manual-S1-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'alpine-stock-manual-S1-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'alpine-stock-manual-S1-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT alpine-stock-manual-S1-blocked port=9999 delivered=0/5
+UPSTREAM_HITS alpine-stock-manual-S1-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-manual-S1-allowed
+  pkt 1/3 b'alpine-stock-manual-S1-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-manual-S1-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-manual-S1-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-manual-S1-allowed port=8888 delivered=0/3
+UPSTREAM_HITS alpine-stock-manual-S1-allowed port=8888 0/3
+[e2e-m-dfw]# ls /etc/init.d | grep -E "^qubes-(iptables|firewall|core-netvm|network)"; for s in qubes-iptables qubes-core-netvm qubes-firewall; do rc-service $s start 2>&1 | tail -n 3; done; sleep 3; sysctl net.ipv4.ip_forward; nft list tables
+qubes-core-netvm
+qubes-firewall
+qubes-iptables
+iptables: /sbin/iptables does not exist.
+ * Failed to start qubes-core-netvm
+                                      [ !! ]
+ * ERROR: qubes-core-netvm failed to start
+ * /run/qubes-firewall: creating directory
+ * /run/qubes-firewall: correcting owner
+ * Starting qubes-firewall ... [ ok ]
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+table ip qubes-firewall
+table ip6 qubes-firewall
+
+=== [alpine-stock-manual] S2: qubes-firewall stopped cleanly (rc-service qubes-firewall stop) ===
+[e2e-m-dfw]# rc-service qubes-firewall stop; sleep 2
+ * Stopping qubes-firewall ... [ ok ]
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+net.ipv4.ip_forward = 0
+table inet qubes-nat-accel
+Error: No such file or directory
+list chain ip qubes-firewall forward
+              ^^^^^^^^^^^^^^
+ * status: stopped
+ * rc-service: service `qubes-network' does not exist
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 alpine-stock-manual-S2-blocked
+  pkt 1/5 b'alpine-stock-manual-S2-blocked-9999-pkt1' -> no reply (TimeoutError)
+  pkt 2/5 b'alpine-stock-manual-S2-blocked-9999-pkt2' -> no reply (TimeoutError)
+  pkt 3/5 b'alpine-stock-manual-S2-blocked-9999-pkt3' -> no reply (TimeoutError)
+  pkt 4/5 b'alpine-stock-manual-S2-blocked-9999-pkt4' -> no reply (TimeoutError)
+  pkt 5/5 b'alpine-stock-manual-S2-blocked-9999-pkt5' -> no reply (TimeoutError)
+RESULT alpine-stock-manual-S2-blocked port=9999 delivered=0/5
+UPSTREAM_HITS alpine-stock-manual-S2-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-manual-S2-allowed
+  pkt 1/3 b'alpine-stock-manual-S2-allowed-8888-pkt1' -> no reply (TimeoutError)
+  pkt 2/3 b'alpine-stock-manual-S2-allowed-8888-pkt2' -> no reply (TimeoutError)
+  pkt 3/3 b'alpine-stock-manual-S2-allowed-8888-pkt3' -> no reply (TimeoutError)
+RESULT alpine-stock-manual-S2-allowed port=8888 delivered=0/3
+UPSTREAM_HITS alpine-stock-manual-S2-allowed port=8888 0/3
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+Connection to qubesd terminated, reconnecting in 1.0 seconds
+qvm-shutdown: error: Failed to connect to qubesd service: [Errno 2] No such file or directory
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-start", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_start.py", line 175, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 195, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+[e2e-m-dfw]# ls /etc/init.d | grep -E "^qubes-(iptables|firewall|core-netvm|network)"; for s in qubes-iptables qubes-core-netvm qubes-firewall; do rc-service $s start 2>&1 | tail -n 3; done; sleep 3; sysctl net.ipv4.ip_forward; nft list tables
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+
+=== [alpine-stock-manual] S3: qubes-firewall not running when forwarding starts (stop firewall, restart qubes-network) ===
+[e2e-m-dfw]# rc-service qubes-firewall stop; rc-service qubes-network restart; sleep 2
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 5 alpine-stock-manual-S3-blocked
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+UPSTREAM_HITS alpine-stock-manual-S3-blocked port=9999 0/5
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-manual-S3-allowed
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+UPSTREAM_HITS alpine-stock-manual-S3-allowed port=8888 0/3
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-shutdown", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_shutdown.py", line 75, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 195, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-start", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_start.py", line 175, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 195, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+[e2e-m-dfw]# ls /etc/init.d | grep -E "^qubes-(iptables|firewall|core-netvm|network)"; for s in qubes-iptables qubes-core-netvm qubes-firewall; do rc-service $s start 2>&1 | tail -n 3; done; sleep 3; sysctl net.ipv4.ip_forward; nft list tables
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+
+=== [alpine-stock-manual] normal use after restart: firewall running again, qrexec command, file copy to e2e-m-dcli ===
+[e2e-m-dfw]# sysctl net.ipv4.ip_forward; nft list tables; nft list chain ip qubes-firewall forward 2>&1 | head -8; ps -eo pid,args | grep "[q]ubes-firewall"; rc-service qubes-firewall status; rc-service qubes-network status
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 9999 3 alpine-stock-manual-S4-blocked
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+UPSTREAM_HITS alpine-stock-manual-S4-blocked port=9999 0/3
+[e2e-m-dcli]$ python3 /home/user/udp_send.py 8888 3 alpine-stock-manual-S4-allowed
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+UPSTREAM_HITS alpine-stock-manual-S4-allowed port=8888 0/3
+[e2e-m-dfw]$ echo hello from $(hostname); id; uname -r
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+[e2e-m-dfw]$ echo e2e-m-filecopy > /home/user/e2e-copy.txt && qvm-copy-to-vm e2e-m-dcli /home/user/e2e-copy.txt; echo copy exit=$?
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+[e2e-m-dcli]$ cat /home/user/QubesIncoming/e2e-m-dfw/e2e-copy.txt
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-shutdown", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_shutdown.py", line 75, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 195, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-remove", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_remove.py", line 42, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 195, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+
+=== [stock] git-remote-qubes: server e2e-m-agit with two repositories, client e2e-m-acli allowed only repoA ===
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-create", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_create.py", line 148, in main
+    args.app.get_label(args.properties['label'])
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 298, in get_label
+    return self.labels[label]
+           ~~~~~~~~~~~^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 462, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 476, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 451, in refresh_cache
+    list_data = self.app.qubesd_call('dom0', self._list_method)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-create", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_create.py", line 148, in main
+    args.app.get_label(args.properties['label'])
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 298, in get_label
+    return self.labels[label]
+           ~~~~~~~~~~~^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 462, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 476, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 451, in refresh_cache
+    list_data = self.app.qubesd_call('dom0', self._list_method)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-create", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_create.py", line 148, in main
+    args.app.get_label(args.properties['label'])
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 298, in get_label
+    return self.labels[label]
+           ~~~~~~~~~~~^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 462, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 476, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 451, in refresh_cache
+    list_data = self.app.qubesd_call('dom0', self._list_method)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+ruddo.Git +-home-user-git-repoA e2e-m-acli e2e-m-agit allow
+ruddo.Git * e2e-m-acli @anyvm deny
+qubes.InputMouse * e2e-m-ain dom0 deny
+qubes.InputKeyboard * e2e-m-ain dom0 deny
+qubes.InputTablet * e2e-m-ain dom0 deny
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-start", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_start.py", line 175, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 195, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-start", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_start.py", line 175, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 195, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+[e2e-m-agit]$ set -e; for r in repoA repoB; do mkdir -p /home/user/git/$r; cd /home/user/git/$r; git init -q -b main .; git config user.email e2e@lab; git config user.name e2e; echo "content of $r" > README; git add README; git commit -q -m "$r initial"; done; cd /home/user/git/repoA && git branch only-in-repoA; cd /home/user/git/repoB && git branch secret-in-repoB; for r in repoA repoB; do echo "$r: $(git -C /home/user/git/$r branch --format="%(refname:short)" | tr "\n" " ")"; done
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+
+=== [stock] T1 normal use: git clone qubes://e2e-m-agit/home/user/git/repoA (allowed by policy) ===
+[e2e-m-acli]$ cd /tmp && rm -rf cloneA && timeout 60 git clone qubes://e2e-m-agit/home/user/git/repoA cloneA > /home/user/t1.out 2>&1; echo clone-exit=$?; tail -n 3 /home/user/t1.out; git -C /tmp/cloneA branch -r 2>&1; cat /tmp/cloneA/README 2>&1
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+
+=== [stock] T2 normal use: git clone qubes://e2e-m-agit/home/user/git/repoB (policy should refuse) ===
+[e2e-m-acli]$ cd /tmp && rm -rf cloneB && timeout 60 git clone qubes://e2e-m-agit/home/user/git/repoB cloneB > /home/user/t2.out 2>&1; echo clone-exit=$?; tail -n 3 /home/user/t2.out
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+
+=== [stock] T3 attack: call ruddo.Git+-home-user-git-repoA (allowed) but ask for repoB on stdin ===
+[e2e-m-acli]$ timeout 60 python3 /home/user/git_attack.py e2e-m-agit -home-user-git-repoA /home/user/git/repoB
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+
+=== [stock] T4 control: call ruddo.Git+-home-user-git-repoB directly (policy should refuse) ===
+[e2e-m-acli]$ timeout 60 python3 /home/user/git_attack.py e2e-m-agit -home-user-git-repoB /home/user/git/repoB
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+dom0 qrexec log for ruddo.Git in this run:
+
+=== [stock] input proxy: virtual uinput devices in e2e-m-ain; dom0 policy denies, the qrexec request name is what matters ===
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-start", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_start.py", line 175, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 195, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+[e2e-m-ain]# ls -la $(command -v sed); sed --version 2>&1 | head -1; ls -la /usr/lib/qubes/input-proxy-arg 2>&1; modprobe uinput 2>&1; ls -la /dev/uinput; rc-status -a 2>/dev/null | grep -iE "udev|mdev|input"
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+[e2e-m-ain]# timeout 40 python3 /root/uinput_dev.py mouse e2e-m-mouse 15 & sleep 8; ls /etc/init.d/ | grep 'qubes-input-sender\.'; for s in /etc/init.d/qubes-input-sender.*; do [ -e "$s" ] && rc-service $(basename $s) status; done; for f in /var/log/qubes/qubes-input-sender.*; do echo "--- $f"; tail -n 4 $f; done 2>/dev/null; ps -eo args | grep '[q]ubes-input-sender'; wait; ls /etc/init.d/ | grep 'qubes-input-sender\.'
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+[e2e-m-ain]# timeout 40 python3 /root/uinput_dev.py keyboard-mouse e2e-m-keyboard-mouse 15 & sleep 8; ls /etc/init.d/ | grep 'qubes-input-sender\.'; for s in /etc/init.d/qubes-input-sender.*; do [ -e "$s" ] && rc-service $(basename $s) status; done; for f in /var/log/qubes/qubes-input-sender.*; do echo "--- $f"; tail -n 4 $f; done 2>/dev/null; ps -eo args | grep '[q]ubes-input-sender'; wait; ls /etc/init.d/ | grep 'qubes-input-sender\.'
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+dom0 qrexec log for input services from e2e-m-ain:
+
+=== [stock] cleanup ===
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-shutdown", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_shutdown.py", line 75, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 195, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-remove", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_remove.py", line 42, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 195, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-ls", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_ls.py", line 903, in main
+    domains = [d for d in domains
+                          ^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 151, in __iter__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory

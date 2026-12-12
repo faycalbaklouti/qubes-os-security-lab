@@ -1,0 +1,85 @@
+Installing template 'alpine325'...
+alpine325: Importing data
+alpine325: qubes.PostInstall service failed
+[alpine325]# sed -i 's#^http://[^ ]*/v3.25/qubes-r4.3#https://ayakael.net/api/packages/forge/alpine/v3.25/qubes-r4.3#' /etc/apk/repositories
+[alpine325]# cp /root/*.rsa.pub /etc/apk/keys/; export http_proxy=http://127.0.0.1:8082/ https_proxy=http://127.0.0.1:8082/; apk update >/dev/null 2>&1; apk add /root/qubes-vm-networking-*.apk 2>&1 | tail -n 2
+Executing eudev-3.2.15-r0.trigger
+OK: 1265.3 MiB in 582 packages
+[e2e-m-dfw]# cat /var/log/qubes/qubes-iptables.log 2>&1 | tail -n 20; ls -la /usr/lib/qubes/init/qubes-iptables /etc/qubes/*.nft; head -60 /usr/lib/qubes/init/qubes-iptables
+cat: /var/log/qubes/qubes-iptables.log: No such file or directory
+-r-------- 1 root root  763 Dec 12 09:05 /etc/qubes/qubes-antispoof.nft
+-r-------- 1 root root  945 Dec 12 09:05 /etc/qubes/qubes-ipv4.nft
+-r-------- 1 root root  263 Dec 12 09:05 /etc/qubes/qubes-ipv6-disabled.nft
+-r-------- 1 root root 1115 Dec 12 09:05 /etc/qubes/qubes-ipv6.nft
+-rwxr-xr-x 1 root root 1467 Dec 12 09:05 /usr/lib/qubes/init/qubes-iptables
+#!/bin/bash
+#
+# qubes-iptables	Start Qubes base iptables firewall
+#
+# chkconfig: 2345 08 92
+# description:	Loads iptables firewall
+#
+# config: /etc/qubes/iptables.rules
+# config: /etc/qubes/ip6tables.rules
+#
+### BEGIN INIT INFO
+# Provides: iptables
+# Required-Start:
+# Required-Stop:
+# Default-Start: 2 3 4 5
+# Default-Stop: 0 1 6
+# Short-Description: Loads Qubes base iptables firewall
+# Description: Loads Qubes base iptables firewall
+### END INIT INFO
+
+IPTABLES=nft
+IPTABLES_DATA_DIR=/etc/qubes
+
+if [ ! -x "/sbin/$IPTABLES" ]; then
+    echo $"${IPTABLES}: /sbin/$IPTABLES does not exist."
+    exit 5
+fi
+
+start () {
+    ipt=$1
+    IPTABLES_DATA=$IPTABLES_DATA_DIR/qubes-${ipt}.nft
+    ipv6_enabled=
+    if qubesdb-read /qubes-ip6 >/dev/null 2>&1 || \
+        qubesdb-read /qubes-netvm-gateway6 >/dev/null 2>&1; then
+        ipv6_enabled=true
+    fi
+    # if IPv6 is disabled, load alternative rules file
+    if [ "$ipt" = "ip6tables" ] && [ -z "$ipv6_enabled" ]; then
+        IPTABLES_DATA=$IPTABLES_DATA_DIR/qubes-${ipt}-disabled.nft
+    fi
+    # Do not start if there is no config file.
+    [ ! -f "$IPTABLES_DATA" ] && return 6
+
+    echo -n "nft: Applying firewall rules: "
+
+    nft -f "$IPTABLES_DATA"
+    ret="$?"
+    if [ "$ret" -eq 0 ]; then
+        echo OK
+    else
+        echo FAIL; return 1
+    fi
+
+    return $ret
+}
+
+case "$1" in
+    start)
+	start ipv4 && start ipv6
+	RETVAL=$?
+[e2e-m-dfw]# /usr/lib/qubes/init/qubes-iptables start; echo "qubes-iptables start rc=$?"; for f in /etc/qubes/qubes-ipv4.nft /etc/qubes/qubes-ipv6.nft /etc/qubes/qubes-ipv6-disabled.nft /etc/qubes/qubes-antispoof.nft; do [ -f $f ] && { nft -c -f $f; echo "nft -c $f rc=$?"; }; done; nft list tables; command -v nft; ls -la /sbin/nft /usr/sbin/nft 2>&1
+nft: /sbin/nft does not exist.
+qubes-iptables start rc=5
+nft -c /etc/qubes/qubes-ipv4.nft rc=0
+nft -c /etc/qubes/qubes-ipv6.nft rc=0
+nft -c /etc/qubes/qubes-ipv6-disabled.nft rc=0
+nft -c /etc/qubes/qubes-antispoof.nft rc=0
+/usr/sbin/nft
+ls: cannot access '/sbin/nft': No such file or directory
+-rwxr-xr-x 1 root root 22576 Nov  1 15:48 /usr/sbin/nft
+Are you sure? [y/N] e2e-m-dnet

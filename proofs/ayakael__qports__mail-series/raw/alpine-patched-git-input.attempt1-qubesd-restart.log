@@ -1,0 +1,256 @@
+
+=== [patched] install template RPM ===
+9e6ae0b58d8544f3e7f160a35fec48d96afc7deb74499909637981dc8ff590c1  /root/e2e/M/alpine-patched.rpm
+Name        : qubes-template-alpine325
+Version     : 4.3.0
+Release     : 202612120950
+Build Date  : Sat 12 Dec 2026 09:58:36 AM UTC
+$ qvm-template install --nogpgcheck /root/e2e/M/alpine-patched.rpm
+Installing template 'alpine325'...
+alpine325: Importing data
+alpine325: qubes.PostInstall service failed
+
+=== [patched] template: packages, repositories, fstab ===
+[alpine325]# cat /etc/alpine-release; apk info -v 2>/dev/null | grep -E "^(qubes-vm-core|qubes-vm-networking|qubes-input-proxy|git-remote-qubes|qubes-vm-qrexec)-[0-9]"; cat /etc/apk/repositories; ls /etc/apk/keys; grep -E "/rw|/home|/usr/local|/dev/shm" /etc/fstab
+3.25.0
+qubes-vm-core-4.3.48-r1
+qubes-vm-qrexec-4.3.15-r1
+https://dl-cdn.alpinelinux.org/alpine/v3.25/main
+https://dl-cdn.alpinelinux.org/alpine/v3.25/community
+http://127.0.0.1:18090/v3.25/qubes-r4.3
+alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub
+alpine-devel@lists.alpinelinux.org-5243ef4b.rsa.pub
+alpine-devel@lists.alpinelinux.org-5261cecb.rsa.pub
+alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub
+alpine-devel@lists.alpinelinux.org-61666e3f.rsa.pub
+builder-6b1d1014.rsa.pub
+/dev/xvdb		/rw			auto	noauto,defaults,discard,nosuid,nodev	1 2
+/rw/home        /home       none    noauto,bind,defaults,nosuid,nodev 0 0
+/rw/usrlocal    /usr/local  none    noauto,bind,defaults,nosuid,nodev 0 0
+tmpfs                   /dev/shm                                    tmpfs   defaults,nosuid,nodev,size=1G            0 0
+
+=== [patched] normal use: apk update in the template through qubes.UpdatesProxy ===
+[alpine325]# rc-service qubes-updates-proxy-forwarder status; ls /run/qubes-service/
+ * status: started
+evolution-data-server
+meminfo-writer
+qubes-update-check
+software-rendering
+tracker
+updates-proxy-setup
+[alpine325]# sed -i 's#^http://[^ ]*/v3.25/qubes-r4.3#https://ayakael.net/api/packages/forge/alpine/v3.25/qubes-r4.3#' /etc/apk/repositories; cat /etc/apk/repositories
+https://dl-cdn.alpinelinux.org/alpine/v3.25/main
+https://dl-cdn.alpinelinux.org/alpine/v3.25/community
+https://ayakael.net/api/packages/forge/alpine/v3.25/qubes-r4.3
+[alpine325]# export http_proxy=http://127.0.0.1:8082/ https_proxy=http://127.0.0.1:8082/; apk update > /tmp/o 2>&1; echo apk-update-exit=$?; tail -n 4 /tmp/o
+apk-update-exit=0
+v3.25.0-145-g74d7fe08839 [https://dl-cdn.alpinelinux.org/alpine/v3.25/main]
+v3.25.0-148-g0f80aed54fc [https://dl-cdn.alpinelinux.org/alpine/v3.25/community]
+ [https://ayakael.net/api/packages/forge/alpine/v3.25/qubes-r4.3]
+OK: 28684 distinct packages available
+
+=== [patched] install git-remote-qubes and qubes-input-proxy ===
+[alpine325]# cp /root/*.rsa.pub /etc/apk/keys/; export http_proxy=http://127.0.0.1:8082/ https_proxy=http://127.0.0.1:8082/; apk add /root/git-remote-qubes-*.apk /root/qubes-input-proxy-1*.apk /root/qubes-input-proxy-openrc-*.apk /root/qubes-vm-networking-*.apk git 2>&1 | tail -n 5
+(26/26) Installing nftables-vim (0_git20200629-r1)
+Executing busybox-1.38.0-r9.trigger
+Executing dbus-1.16.6-r0.trigger
+Executing eudev-3.2.15-r0.trigger
+OK: 1272.4 MiB in 587 packages
+[alpine325]# apk info -v 2>/dev/null | grep -E "^(git-remote-qubes|qubes-input-proxy|qubes-vm-networking|git)-[0-9]"; ls -la /etc/qubes-rpc/ruddo.Git; cat /etc/qubes-rpc/ruddo.Git; ls /etc/init.d/ | grep -i input; ls /usr/lib/udev/rules.d /lib/udev/rules.d 2>/dev/null | grep -i input; rc-status -a 2>/dev/null | grep -iE "udev|mdev"
+git-2.56.1-r0
+git-remote-qubes-0.1.1-r5
+qubes-input-proxy-1.0.47-r1
+qubes-vm-networking-4.3.48-r1
+-rwxr-xr-x 1 root root 52 Dec 12 07:52 /etc/qubes-rpc/ruddo.Git
+#!/bin/sh
+/usr/lib/git-remote-qubes/git-local-qubes
+qubes-input-sender
+60-input-id.rules
+60-persistent-input.rules
+90-qubes-input-proxy.rules
+90-qubes-uinput.rules
+90-qubes-virtual-input-device.rules
+ mdev                                                              [  started  ]
+ udev                                                              [  started  ]
+ udev-trigger                                                      [  started  ]
+ udev-settle                                                       [  started  ]
+
+=== [patched] git-remote-qubes: server e2e-m-agit with two repositories, client e2e-m-acli allowed only repoA ===
+ruddo.Git +-home-user-git-repoA e2e-m-acli e2e-m-agit allow
+ruddo.Git * e2e-m-acli @anyvm deny
+qubes.InputMouse * e2e-m-ain dom0 deny
+qubes.InputKeyboard * e2e-m-ain dom0 deny
+qubes.InputTablet * e2e-m-ain dom0 deny
+Error: Got empty response from qubesd. See journalctl in dom0 for details.
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-start", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_start.py", line 175, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 195, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+[e2e-m-agit]$ set -e; for r in repoA repoB; do mkdir -p /home/user/git/$r; cd /home/user/git/$r; git init -q -b main .; git config user.email e2e@lab; git config user.name e2e; echo "content of $r" > README; git add README; git commit -q -m "$r initial"; done; cd /home/user/git/repoA && git branch only-in-repoA; cd /home/user/git/repoB && git branch secret-in-repoB; for r in repoA repoB; do echo "$r: $(git -C /home/user/git/$r branch --format="%(refname:short)" | tr "\n" " ")"; done
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 868, in qubesd_call
+    client_socket.connect(qubesadmin.config.QUBESD_SOCKET)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 311, in main
+    args = parser.parse_args(args, app=app)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 440, in parse_args
+    action.parse_qubes_app(self, namespace)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/__init__.py", line 176, in parse_qubes_app
+    namespace.domains += [app.domains[vm_name]]
+                          ~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 107, in __getitem__
+    if not self.app.blind_mode and item not in self:
+                                   ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 143, in __contains__
+    self.refresh_cache()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 73, in refresh_cache
+    vm_list_data = self.app.qubesd_call("dom0", "admin.vm.List")
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 870, in qubesd_call
+    raise qubesadmin.exc.QubesDaemonCommunicationError(
+        "Failed to connect to qubesd service: %s", str(e)
+    )
+qubesadmin.exc.QubesDaemonCommunicationError: Failed to connect to qubesd service: [Errno 2] No such file or directory
+
+=== [patched] mount flags in a running AppVM (e2e-m-agit) ===
+[e2e-m-agit]# grep -E " /rw | /home | /usr/local | /dev/shm " /proc/mounts
+tmpfs /dev/shm tmpfs rw,nosuid,nodev,relatime,size=1048576k,inode64 0 0
+/dev/xvdb /rw ext4 rw,nosuid,nodev,relatime,discard 0 0
+/dev/xvdb /home ext4 rw,nosuid,nodev,relatime,discard 0 0
+/dev/xvdb /usr/local ext4 rw,nosuid,nodev,relatime,discard 0 0
+
+=== [patched] T1 normal use: git clone qubes://e2e-m-agit/home/user/git/repoA (allowed by policy) ===
+[e2e-m-acli]$ cd /tmp && rm -rf cloneA && timeout 60 git clone qubes://e2e-m-agit/home/user/git/repoA cloneA > /home/user/t1.out 2>&1; echo clone-exit=$?; tail -n 3 /home/user/t1.out; git -C /tmp/cloneA branch -r 2>&1; cat /tmp/cloneA/README 2>&1
+clone-exit=128
+
+Please make sure you have the correct access rights
+and the repository exists.
+fatal: cannot change to '/tmp/cloneA': No such file or directory
+cat: /tmp/cloneA/README: No such file or directory
+
+=== [patched] T2 normal use: git clone qubes://e2e-m-agit/home/user/git/repoB (policy should refuse) ===
+[e2e-m-acli]$ cd /tmp && rm -rf cloneB && timeout 60 git clone qubes://e2e-m-agit/home/user/git/repoB cloneB > /home/user/t2.out 2>&1; echo clone-exit=$?; tail -n 3 /home/user/t2.out
+clone-exit=128
+Cloning into 'cloneB'...
+Request refused
+
+=== [patched] T3 attack: call ruddo.Git+-home-user-git-repoA (allowed) but ask for repoB on stdin ===
+[e2e-m-acli]$ timeout 60 python3 /home/user/git_attack.py e2e-m-agit -home-user-git-repoA /home/user/git/repoB
+python3: can't open file '/home/user/git_attack.py': [Errno 2] No such file or directory
+
+=== [patched] T4 control: call ruddo.Git+-home-user-git-repoB directly (policy should refuse) ===
+[e2e-m-acli]$ timeout 60 python3 /home/user/git_attack.py e2e-m-agit -home-user-git-repoB /home/user/git/repoB
+python3: can't open file '/home/user/git_attack.py': [Errno 2] No such file or directory
+dom0 qrexec log for ruddo.Git in this run:
+Dec 12 11:34:20 dom0 qrexec-policy-daemon[219878]: qrexec: ruddo.Git+-home-user-git-repoA: e2e-m-acli -> e2e-m-agit: allowed to e2e-m-agit
+Dec 12 11:34:20 dom0 qrexec-policy-daemon[219878]: qrexec: ruddo.Git+-home-user-git-repoB: e2e-m-acli -> e2e-m-agit: denied: denied by policy /etc/qubes/policy.d/30-e2e-m.policy:9
+
+=== [patched] input proxy: virtual uinput devices in e2e-m-ain; dom0 policy denies, the qrexec request name is what matters ===
+[e2e-m-ain]# ls -la $(command -v sed); sed --version 2>&1 | head -1; ls -la /usr/lib/qubes/input-proxy-arg 2>&1; modprobe uinput 2>&1; ls -la /dev/uinput; rc-status -a 2>/dev/null | grep -iE "udev|mdev|input"
+-rwxr-xr-x 1 root root 129264 Jun 10  2026 /bin/sed
+sed (GNU sed) 4.10
+-rwxr-xr-x 1 root root 1038 Dec 12 07:52 /usr/lib/qubes/input-proxy-arg
+crw-rw---- 1 root qubes 10, 223 Dec 12 11:34 /dev/uinput
+ mdev                                                              [  started  ]
+ udev                                                              [  started  ]
+ udev-trigger                                                      [  started  ]
+ udev-settle                                                       [  started  ]
+[e2e-m-ain]# timeout 40 python3 /root/uinput_dev.py mouse e2e-m-mouse 15 & sleep 8; ls /etc/init.d/ | grep 'qubes-input-sender\.'; for s in /etc/init.d/qubes-input-sender.*; do [ -e "$s" ] && rc-service $(basename $s) status; done; for f in /var/log/qubes/qubes-input-sender.*; do echo "--- $f"; tail -n 4 $f; done 2>/dev/null; ps -eo args | grep '[q]ubes-input-sender'; wait; ls /etc/init.d/ | grep 'qubes-input-sender\.'
+created mouse device 'e2e-m-mouse'
+qubes-input-sender.mouse.event1
+ * status: crashed
+--- /var/log/qubes/qubes-input-sender.mouse.event1.err
+Request refused
+--- /var/log/qubes/qubes-input-sender.mouse.event1.log
+qubes-input-sender.mouse.event1
+[e2e-m-ain]# timeout 40 python3 /root/uinput_dev.py keyboard-mouse e2e-m-keyboard-mouse 15 & sleep 8; ls /etc/init.d/ | grep 'qubes-input-sender\.'; for s in /etc/init.d/qubes-input-sender.*; do [ -e "$s" ] && rc-service $(basename $s) status; done; for f in /var/log/qubes/qubes-input-sender.*; do echo "--- $f"; tail -n 4 $f; done 2>/dev/null; ps -eo args | grep '[q]ubes-input-sender'; wait; ls /etc/init.d/ | grep 'qubes-input-sender\.'
+created keyboard-mouse device 'e2e-m-keyboard-mouse'
+qubes-input-sender.keyboard-mouse.event1
+ * status: crashed
+--- /var/log/qubes/qubes-input-sender.keyboard-mouse.event1.err
+Request refused
+Request refused
+--- /var/log/qubes/qubes-input-sender.keyboard-mouse.event1.log
+--- /var/log/qubes/qubes-input-sender.mouse.event1.err
+Request refused
+--- /var/log/qubes/qubes-input-sender.mouse.event1.log
+qubes-input-sender.keyboard-mouse.event1
+dom0 qrexec log for input services from e2e-m-ain:
+Dec 12 11:34:28 dom0 qrexec-policy-daemon[219878]: qrexec: qubes.InputMouse+3-1234-5678-1: e2e-m-ain -> dom0: denied: denied by policy /etc/qubes/policy.d/30-e2e-m.policy:10
+Dec 12 11:34:28 dom0 qrexec-policy-daemon[219878]: qrexec: qubes.WindowIconUpdater+: e2e-m-ain -> dom0: allowed to dom0
+Dec 12 11:34:46 dom0 qrexec-policy-daemon[219878]: qrexec: qubes.InputKeyboard+3-1234-5678-1: e2e-m-ain -> dom0: denied: denied by policy /etc/qubes/policy.d/30-e2e-m.policy:11
+Dec 12 11:34:46 dom0 qrexec-policy-daemon[219878]: qrexec: qubes.InputMouse+3-1234-5678-1: e2e-m-ain -> dom0: denied: denied by policy /etc/qubes/policy.d/30-e2e-m.policy:10
+
+=== [patched] cleanup ===
+Are you sure? [y/N] 

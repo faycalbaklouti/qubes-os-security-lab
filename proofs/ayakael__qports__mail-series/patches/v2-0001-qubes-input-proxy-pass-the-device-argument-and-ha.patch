@@ -1,0 +1,158 @@
+From ba867d221c0c19ba6401bcc8549476d3ded53148 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [PATCH qports main v2] qubes-input-proxy: pass the device argument
+ and handle keyboard+mouse devices
+
+qubes-input-sender.openrc never runs input-proxy-arg, so the sender
+calls qubes.InputMouse (or Keyboard/Tablet) without the device
+argument. dom0 policies scoped to one device, such as
+"qubes.InputMouse +3-1234-5678-1 sys-usb dom0 allow", never match.
+A device that is both keyboard and mouse is also only offered as
+qubes.InputMouse, so its keys never reach dom0.
+
+Map the service suffix to the RPC name with a case statement, accept
+only event* device names, run input-proxy-arg and append its argument,
+and for keyboard+mouse devices try qubes.InputKeyboard first and fall
+back to qubes.InputMouse, as the upstream systemd units do. The
+trigger patch is updated to start qubes-input-sender.keyboard-mouse.*.
+
+Tested end to end on Qubes OS 4.3.2 with the alpine325 template and
+virtual uinput devices; dom0 qrexec log:
+
+  before: qubes.InputMouse: e2e-m-ain -> dom0  (mouse)
+          qubes.InputMouse: e2e-m-ain -> dom0  (keyboard+mouse)
+  after:  qubes.InputMouse+3-1234-5678-1: e2e-m-ain -> dom0
+          qubes.InputKeyboard+3-1234-5678-1: e2e-m-ain -> dom0
+          qubes.InputMouse+3-1234-5678-1: e2e-m-ain -> dom0
+---
+ qubes-input-proxy/APKBUILD                    |  4 +-
+ qubes-input-proxy/qubes-input-sender.openrc   | 66 +++++++++++++++----
+ .../qubes-input-trigger_use-openrc.patch      |  4 +-
+ 3 files changed, 57 insertions(+), 17 deletions(-)
+
+diff --git a/qubes-input-proxy/APKBUILD b/qubes-input-proxy/APKBUILD
+index f53c224..c072afc 100644
+--- a/qubes-input-proxy/APKBUILD
++++ b/qubes-input-proxy/APKBUILD
+@@ -47,7 +47,7 @@ package() {
+ }
+ sha512sums="
+ 13e585b8afaba02ae313972028ce240147e44ef68c699dcc7aa349fcf4e96389dc4758d185c3126d0a7dc077fc5d557c31e2d2916fdacc1b53ff02922eaaf846  qubes-input-proxy-v1.0.47.tar.gz
+-e21e6ae680f98474cbb8b6213768ca1f8d5ffb0088173a387a309e1b40a9aabbb946f3201aa143088f144f13a5c85c3710b7ade1a1189655a08ed574e3d26df4  qubes-input-trigger_use-openrc.patch
++958f8b44d8e95e4069d3c89c41a7bfea554d5b2be714a795a85ec828db499bd943a8cce6173a6a8c8223c4f7d5769c2cc00209b98b361491c40495b9cbcc2df6  qubes-input-trigger_use-openrc.patch
+ d199c586e146c0846169a04419fcd72764c528f6d270388927bf79273bddd50a307b40db8be482847a93de473553c3cea00fc7b08b5f93f3d79e0a3f8e620f64  makefile_skip-systemd.patch
+-2d5cb4369bc4d4c83403bb3e7cd7bc784769950a8fbf581996074fe53cc65c56fe4039e2689b6fa34e51ce22e552fc145115c12e71601809767962a3682dd299  qubes-input-sender.openrc
++9dd402ae26a5ba5c2181de3368828fcd7e9b71f0e66bc605f858316348ea010565fbeda86bb789dee0427b310ba616f4783d90d565d7897f25631ac6f1cfe4f2  qubes-input-sender.openrc
+ "
+diff --git a/qubes-input-proxy/qubes-input-sender.openrc b/qubes-input-proxy/qubes-input-sender.openrc
+index 0f67937..7e45583 100755
+--- a/qubes-input-proxy/qubes-input-sender.openrc
++++ b/qubes-input-proxy/qubes-input-sender.openrc
+@@ -1,14 +1,51 @@
+ #!/sbin/openrc-run
+-  
++
+ name=$RC_SVCNAME
+ cfgfile="/etc/qubes/$RC_SVCNAME.conf"
+-input="${RC_SVCNAME/*.}"
+-svcname="${RC_SVCNAME/.*}."
+-type="${RC_SVCNAME%.*}"
+-type="${type/$svcname/}"
+-type="$(echo $type | sed 's/.*/\u&/')"
+-command="/usr/bin/qubes-input-sender"
+-command_args="qubes.Input$type /dev/input/$input dom0"
++input="${RC_SVCNAME##*.}"
++rest="${RC_SVCNAME%.*}"
++raw_type="${rest#*.}"
++
++case "$input" in
++    event[0-9]*) ;;
++    *)
++        eerror "Invalid input device name: $input"
++        exit 1
++        ;;
++esac
++
++case "$raw_type" in
++    keyboard) rpc_type="Keyboard" ;;
++    mouse) rpc_type="Mouse" ;;
++    tablet) rpc_type="Tablet" ;;
++    keyboard-mouse) rpc_type="KeyboardMouse" ;;
++    *)
++        eerror "Invalid input proxy type: $raw_type"
++        exit 1
++        ;;
++esac
++
++TARGET_DOMAIN="dom0"
++if [ -r /etc/qubes/input-proxy-target ]; then
++    . /etc/qubes/input-proxy-target
++fi
++
++QREXEC_ARG=""
++env_file="/run/qubes-input-proxy-env/$input"
++if [ -x /usr/lib/qubes/input-proxy-arg ]; then
++    /usr/lib/qubes/input-proxy-arg "/dev/input/$input" "$env_file"
++    if [ -r "$env_file" ]; then
++        . "$env_file"
++    fi
++fi
++
++command="/bin/sh"
++if [ "$rpc_type" = "KeyboardMouse" ]; then
++    command_args="-c '/usr/bin/qubes-input-sender "qubes.InputKeyboard${QREXEC_ARG}" "/dev/input/$input" "$TARGET_DOMAIN" || exec /usr/bin/qubes-input-sender "qubes.InputMouse${QREXEC_ARG}" "/dev/input/$input" "$TARGET_DOMAIN"'"
++else
++    command="/usr/bin/qubes-input-sender"
++    command_args="qubes.Input${rpc_type}${QREXEC_ARG} /dev/input/$input $TARGET_DOMAIN"
++fi
+ command_user="root"
+ pidfile="/run/qubes/$RC_SVCNAME.pid"
+ start_stop_daemon_args=""
+@@ -16,13 +53,16 @@ command_background="true"
+ output_log="/var/log/qubes/$RC_SVCNAME.log"
+ error_log="/var/log/qubes/$RC_SVCNAME.err"
+ 
++depend() {
++    need qubes-qrexec-agent
++}
++
+ start_pre() {
+-        checkpath --directory --owner $command_user:qubes --mode 0775 \
+-                /run/qubes \
+-		/var/log/qubes \
+-		/var/run/qubes
++    checkpath --directory --owner $command_user:qubes --mode 0775 \
++        /run/qubes /var/log/qubes /var/run/qubes
+ }
+ 
+ stop_post() {
+-	pkill -f "input-proxy-sender /dev/input/$input" || true
++    rm -f "/run/qubes-input-proxy-env/$input"
++    pkill -f "input-proxy-sender /dev/input/$input" || true
+ }
+diff --git a/qubes-input-proxy/qubes-input-trigger_use-openrc.patch b/qubes-input-proxy/qubes-input-trigger_use-openrc.patch
+index ca8683e..d98801b 100644
+--- a/qubes-input-proxy/qubes-input-trigger_use-openrc.patch
++++ b/qubes-input-proxy/qubes-input-trigger_use-openrc.patch
+@@ -21,7 +21,7 @@ index 264788e..edd40ec 100755
+ +        service = 'qubes-input-sender.keyboard'
+      elif 'ID_INPUT_MOUSE' in udevreturn and 'ID_INPUT_KEY' in udevreturn:
+ -        service = 'qubes-input-sender-keyboard-mouse'
+-+        service = 'qubes-input-sender.mouse'
+++        service = 'qubes-input-sender.keyboard-mouse'
+  
+      if service:
+ -        service = '{}@{}.service'.format(service, input_dev)
+@@ -45,7 +45,7 @@ index 264788e..edd40ec 100755
+ +        serviceFile = os.path.join("/etc/init.d", service)
+ +        if not os.path.exists(serviceFile):
+ +            subprocess.call(
+-+                ["/bin/ln", "-s", "/etc/init.d/qubes-input-sender", serviceFile])
+++                sudo + ["/bin/ln", "-s", "/etc/init.d/qubes-input-sender", serviceFile])
+ +
+          # Ignore if service is already started
+ +        retcode = subprocess.call(
+-- 
+2.43.0
+
