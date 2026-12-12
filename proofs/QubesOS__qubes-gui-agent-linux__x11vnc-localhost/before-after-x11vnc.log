@@ -1,0 +1,58 @@
+=== Fedora lightdm.service ===
+[Unit]
+Description=Light Display Manager
+Documentation=man:lightdm(1)
+
+# Replaces getty.
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+
+# Replaces plymouth-quit since it quits plymouth on its own.
+Conflicts=plymouth-quit.service
+After=plymouth-quit.service
+
+# We need all the dependencies of the services we are replacing.
+# Pulled from getty@.service and plymouth-quit.service (except
+# for plymouth-quit-wait.service since it waits until plymouth
+# is quit, which we do).
+# bug #2167386: Avoid X rejecting connections from processes started with a different host name
+# than the one X itself was started with.
+After=rc-local.service plymouth-start.service systemd-user-sessions.service livesys-late.service systemd-hostnamed.service
+
+# We need DBus to be present.
+Requires=dbus.service
+
+# We need the DBus socket and user slice to be present.
+Wants=dbus.socket user.slice
+After=dbus.socket user.slice
+
+# LighDM takes responsibility for stopping plymouth, so if it fails
+# for any reason, make sure plymouth still stops.
+OnFailure=plymouth-quit.service
+
+[Service]
+Type=dbus
+ExecStart=/usr/sbin/lightdm
+Restart=always
+IgnoreSIGPIPE=no
+BusName=org.freedesktop.DisplayManager
+LimitMEMLOCK=16777216
+
+[Install]
+Alias=display-manager.service
+x11vnc-0.9.17-1.fc41.x86_64
+xorg-x11-server-Xvfb-21.1.21-1.fc41.x86_64
+lightdm-1.32.0-11.fc41.x86_64
+NON_LO_IP=10.0.2.100
+=== BEFORE (stock 2ff799a) ===
+LISTEN 0      32           0.0.0.0:5900      0.0.0.0:*    users:(("x11vnc",pid=271,fd=8))
+LISTEN 0      32              [::]:5900         [::]:*    users:(("x11vnc",pid=271,fd=9))
+  connect(10.0.2.100:5900) -> OK banner=b'RFB 003.008\n' sec_types=[1, 1]
+  connect(127.0.0.1:5900) -> OK banner=b'RFB 003.008\n' sec_types=[1, 1]
+  restored xorg.conf line1: Section "Module"
+=== AFTER (patched minimal 2-line fix) ===
+LISTEN 0      32         127.0.0.1:5900      0.0.0.0:*    users:(("x11vnc",pid=314,fd=8))
+LISTEN 0      32             [::1]:5900         [::]:*    users:(("x11vnc",pid=314,fd=9))
+  connect(10.0.2.100:5900) -> ConnectionRefusedError: [Errno 111] Connection refused
+  connect(127.0.0.1:5900) -> OK banner=b'RFB 003.008\n' sec_types=[1, 1]
+  restored xorg.conf line1: CustomAdminXorgConf
