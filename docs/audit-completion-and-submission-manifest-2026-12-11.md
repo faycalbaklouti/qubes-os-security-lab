@@ -485,3 +485,17 @@ This last wave re-reviewed every open finding from the 11 December pass that sti
 | GNU GRUB | none | anonymous `[RFC PATCH]` to `grub-devel@gnu.org` without `Signed-off-by:` |
 
 Deliberately not sent: `03`, `04`, `06` and `20` to `23` (no user-visible or security impact, so no minor `QubesOS/*` PRs), the `arkenoi` copies of upstream QWT PRs #20 and #21, a duplicate `liteqube` report, and the optional `derivative-maker` hygiene fix.
+
+## Completion pass (12 December 2026)
+
+This pass looked for what the earlier waves had missed: coverage gaps, findings that were verified but never sent, claims that upstream had since disputed, open PRs with defects or red CI, and new upstream activity. Everything it sent is listed here, newest last.
+
+| Date (UTC) | What | Where | Reference |
+|---|---|---|---|
+| 12 Dec 07:05 | Accepted Tu Dinh's offer to rewrite xencrsh fix 2 himself; noted that the standalone "v2 1/2" mail only replaced `__CONST_RING_SIZE()` with a literal 32 for MSVC | win-pv-devel | `<179705914649.2751945.9377829837413061700@proton.me>` |
+| 12 Dec 07:12 | Told marmarek the evtchn kernel part was already on xen-devel as two separate patches (hardening first, then `IOCTL_EVTCHN_STATUS`) | [`QubesOS/qubes-issues#9717`](https://github.com/QubesOS/qubes-issues/issues/9717#issuecomment-7646967587) | comment |
+| 12 Dec 07:12 | Closed our duplicate `qubes-vmm-xen#228`: on `#227` marmarek said Qubes will take the official Xen patch | [`QubesOS/qubes-vmm-xen#228`](https://github.com/QubesOS/qubes-vmm-xen/pull/228#issuecomment-7646967866) | closed with a one-line apology |
+| 12 Dec 07:57 | Fixed the link to the retracted page in our closed issue | [`QubesOS/qubes-issues#11323`](https://github.com/QubesOS/qubes-issues/issues/11323) | body edited in place |
+| 12 Dec 07:59 | Our issue now says the `slrt.c` item is already fixed on TrenchBoot's maintained `tb-dev` branch (`d1abbef`) | [`TrenchBoot/grub#49`](https://github.com/TrenchBoot/grub/issues/49) | body edited in place |
+| 12 Dec 08:00 | Devuan 6 template: `sys-firewall` keeps forwarding when `qubes-firewall` stops ([Trace 64](../traces/64-baremetal-devuan6-sys-firewall-failopen-and-fix.txt)), unlocked passwords, `/rw` mount flags, no update channel; two patches against `R4.3-0.0.7` | e-mail to the address on the project's release-signing key (no Codeberg account) | `<179706232691.2821643.16917241167608985966@proton.me>` and 2 patch replies |
+| 12 Dec 08:00 | Alpine port: `git-remote-qubes` ignores the qrexec argument, unsigned HTTP bootstrap in `qubes-builder-alpine`, OpenRC firewall and proxy, input proxy; patches 38 to 42 (39 now `v3`, which adds the file `v2` forgot) | e-mail to the author address on every commit (no Forgejo account) | `<179706235706.2821853.11098308739323581918@proton.me>` and 5 patch replies |
