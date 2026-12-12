@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Encrypted backup of the opencode/OmO transcripts and agent state, so work can resume elsewhere.
+
+Usage: python3 backup_transcripts.py [--no-release]
+Streams a tar of the opencode database (consistent SQLite snapshot), opencode logs/tool output/shell output,
+the OmO agent sessions, projects, logs and memory, and the opencode/OmO config through zstd and GnuPG
+(AES-256, same passphrase as ops/secrets) straight to the main AWS lab host (nothing large is staged in /tmp),
+then uploads the encrypted file as an asset of a GitHub release on the tracker repository (prerelease tag
+ops-backup-<date>), keeping the newest three backups in both places. Transcripts can contain secrets and lab
+details, so they are only ever stored encrypted.
+"""
+import datetime
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+
+HOME = '/home/user'
+ORCH = '/tmp/opencode/completion-20261212'
+PASSFILE = os.path.join(ORCH, 'RESUME-PASSPHRASE.txt')
+SNAPDIR = os.path.join(HOME, '.cache', 'oc-backup')
+AWS = ['ssh', '-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', 'aws']
+REMOTE_DIR = '/srv/qubes-lab/backups/workstation'
+REPO = 'faycalbaklouti/qubes-os-security-lab'
+PATHS = [  # relative to /
+    'home/user/.cache/oc-backup/opencode.db',
+    'home/user/.local/share/opencode/log',
+    'home/user/.local/share/opencode/tool-output',
+    'home/user/.local/share/opencode/shell',
+    'home/user/.local/share/opencode/auth.json',
+    'home/user/.config/opencode',
+    'home/user/.omo/omo.jsonc',
+    'home/user/.omo/agent/sessions',
+    'home/user/.omo/agent/projects',
+    'home/user/.omo/agent/logs',
+    'home/user/.omo/agent/settings.json',
+    'home/user/.omo/agent/models.json',
+    'home/user/.omo/memory',
+    'home/user/sec',
+]
+
+UPLOAD = r'''
+import json, os, sys, urllib.request
+cfg = json.loads(sys.stdin.read())
+tok, repo, path, tag = cfg["tok"], cfg["repo"], cfg["path"], cfg["tag"]
+H = {"Authorization": "token " + tok, "Accept": "application/vnd.github+json"}
+def api(method, url, body=None, headers=None, data=None):
+    h = dict(H, **(headers or {}))
+    if body is not None:
+        data = json.dumps(body).encode()
+    req = urllib.request.Request(url, method=method, headers=h, data=data)
+    with urllib.request.urlopen(req, timeout=3600) as r:
+        raw = r.read()
+    return json.loads(raw) if raw else None
+base = "https://api.github.com/repos/" + repo
+try:
+    rel = api("GET", base + "/releases/tags/" + tag)
+except urllib.error.HTTPError as e:
+    if e.code != 404:
+        raise
+    rel = api("POST", base + "/releases", {"tag_name": tag, "target_commitish": "main", "prerelease": True,
+              "name": "Encrypted workstation backup " + tag[len("ops-backup-"):],
+              "body": "Encrypted (GnuPG AES-256) transcripts and agent state for resuming the audit. "
+                      "See ops/backups.md. The passphrase is not published."})
+name = os.path.basename(path)
+for a in rel.get("assets", []):
+    if a["name"] == name:
+        api("DELETE", base + "/releases/assets/%d" % a["id"])
+size = os.path.getsize(path)
+with open(path, "rb") as fh:
+    req = urllib.request.Request(rel["upload_url"].split("{")[0] + "?name=" + name, method="POST",
+                                 headers=dict(H, **{"Content-Type": "application/octet-stream",
+                                                    "Content-Length": str(size)}), data=fh)
+    with urllib.request.urlopen(req, timeout=7200) as r:
+        asset = json.loads(r.read())
+print("ASSET", asset["browser_download_url"], asset["size"])
+# keep the newest three ops-backup releases
+rels = api("GET", base + "/releases?per_page=100")
+backups = sorted([r for r in rels if r["tag_name"].startswith("ops-backup-")], key=lambda r: r["created_at"], reverse=True)
+for old in backups[3:]:
+    api("DELETE", base + "/releases/%d" % old["id"])
+    try:
+        api("DELETE", base + "/git/refs/tags/" + old["tag_name"])
+    except Exception:
+        pass
+    print("DELETED", old["tag_name"])
+'''
+
+
+def main():
+    if not os.path.exists(PASSFILE):
+        sys.exit(f'no passphrase file {PASSFILE}')
+    os.makedirs(SNAPDIR, exist_ok=True)
+    snap = os.path.join(SNAPDIR, 'opencode.db')
+    src = sqlite3.connect(f'file:{HOME}/.local/share/opencode/opencode.db?mode=ro', uri=True)
+    dst = sqlite3.connect(snap)
+    src.backup(dst)
+    dst.close()
+    src.close()
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H%MZ')
+    name = f'workstation-transcripts-{stamp}.tar.zst.gpg'
+    paths = [p for p in PATHS if os.path.exists('/' + p)]
+    tar = subprocess.Popen(['tar', '--warning=no-file-changed', '--ignore-failed-read', '-C', '/', '-cf', '-'] + paths,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    zst = subprocess.Popen(['zstd', '-T2', '-6', '-q', '-c'], stdin=tar.stdout, stdout=subprocess.PIPE)
+    gpg = subprocess.Popen(['gpg', '--batch', '--yes', '--pinentry-mode', 'loopback', '--passphrase-file', PASSFILE,
+                            '--symmetric', '--cipher-algo', 'AES256', '--s2k-mode', '3', '--s2k-count', '65011712',
+                            '--s2k-digest-algo', 'SHA512', '--compress-algo', 'none', '-o', '-'],
+                           stdin=zst.stdout, stdout=subprocess.PIPE)
+    ssh = subprocess.Popen(AWS + [f'mkdir -p {REMOTE_DIR} && cat > {REMOTE_DIR}/{name}.part && '
+                                  f'mv {REMOTE_DIR}/{name}.part {REMOTE_DIR}/{name} && '
+                                  f'sha256sum {REMOTE_DIR}/{name} && '
+                                  f'ls -1t {REMOTE_DIR}/workstation-transcripts-*.gpg | tail -n +4 | xargs -r rm -f'],
+                           stdin=gpg.stdout, stdout=subprocess.PIPE)
+    tar.stdout.close()
+    zst.stdout.close()
+    gpg.stdout.close()
+    out = ssh.communicate()[0].decode()
+    rc = [tar.wait(), zst.wait(), gpg.wait(), ssh.returncode]
+    os.remove(snap)
+    print('stream rcs (tar may be 1 for changed files):', rc)
+    print(out.strip())
+    if rc[1] or rc[2] or rc[3] or rc[0] not in (0, 1):
+        sys.exit('backup stream failed')
+    if '--no-release' in sys.argv:
+        return
+    cfg = json.dumps({'tok': open(f'{HOME}/ghub').read().strip(), 'repo': REPO, 'path': f'{REMOTE_DIR}/{name}',
+                      'tag': 'ops-backup-' + stamp[:10]})
+    # run the uploader with the script on argv and the config (with the token) on stdin
+    script_path = f'{REMOTE_DIR}/.upload.py'
+    subprocess.run(AWS + [f'cat > {script_path}'], input=UPLOAD.encode(), check=True)
+    up = subprocess.run(AWS + [f'python3 {script_path}'], input=cfg.encode(), capture_output=True, timeout=7200)
+    res = (up.stdout + up.stderr).decode(errors='replace')
+    print(res.replace(open(f'{HOME}/ghub').read().strip(), '[REDACTED]')[-1500:])
+
+
+if __name__ == '__main__':
+    main()

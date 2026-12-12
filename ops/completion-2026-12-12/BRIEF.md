@@ -1,0 +1,114 @@
+# Completion pass 2026-12-12: shared brief for every subagent
+
+You are a subagent of the orchestrator session `ses_d9702bdb3ffetMYTGO5bo10aRF`, which owns the goal
+"make the Qubes OS + sibling/dependent security audit 100% complete, verified, published, and reported upstream".
+The previous orchestrator considered the audit complete at tracker commit `ae09544` (12 Dec 2026 04:45 UTC).
+This pass looks for real remaining gaps and closes them. Do not redo work that is already done; find what is missing.
+
+## Machines and hygiene (hard rules)
+- Local machine = small Qubes dispVM: about 1.7 GiB free RAM, `/tmp` is a 1 GiB tmpfs. Never clone, build,
+  or write big files locally. Small local scratch only under `/tmp/opencode/completion-20261212/<lane>/`.
+- Heavy work goes to AWS: `ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws '<cmd>'`
+  (host `<host-ip>`, m8i.4xlarge, 16 vCPU, 61 GiB RAM, shared with other sessions, load is high).
+- AWS disk is 97% full (about 20 GB free). Run `df -h /srv` before any clone/build. Stay under 3 GB per lane.
+  Delete only files you created. Never `rm -rf` anything outside your own lane directory.
+- Lane directories: `/srv/qubes-lab/runs/completion-20261212/<lane>/` on AWS.
+- Read-only inputs on AWS: `/srv/qubes-lab/repos/` (204 audited repos), `/srv/qubes-lab/community-repos/` (34),
+  `/srv/qubes-lab/tracker/` (git checkout of the public repo `faycalbaklouti/qubes-os-security-lab`),
+  `/srv/qubes-lab/runs/master-completion-20261211/` (previous wave, incl. `submitted-*.json`).
+  In shared repos you may `git fetch` (it only updates remote refs). Do NOT checkout/reset/clean shared working
+  trees; use `git worktree add` or a clone inside your lane dir if you need files at another commit.
+- Never commit to or push `/srv/qubes-lab/tracker`; only the orchestrator stages and pushes it. Put proposed
+  tracker edits in your lane dir as files or diffs.
+- Live lab dom0 (Qubes OS 4.3.2 in KVM on AWS): `/srv/qubes-lab/scripts/dom0-exec-locked.sh "<cmd>" <timeout>`
+  (serialized with flock). The hvc1 lock is heavily contended; the second approved transport needs no lock:
+  from the LOCAL machine, `timeout <s> ssh -o BatchMode=yes dom0-raw '<command>'` (SSH over virtio-serial,
+  tunnelled through AWS). Keep commands bounded, keep output small, write logs in dom0 under
+  `/root/completion-20261212/<lane>/`. Do not reboot, update, or reconfigure dom0 or system qubes unless your lane says so.
+  Never panic dom0 or a system qube.
+- Run Python only through `python3` (`python3 - <<'PY'` or `python3 file.py`), never via bash/sh -c strings.
+  Wrap any X client in `timeout`; never run ImageMagick `import` without `-window`.
+- `/tmp/opencode` is shared by several sessions: no wildcard or recursive deletes there.
+- GitHub token: `/home/user/ghub` (local only). Never print it, copy it to AWS, or commit it. Use the API
+  read-only unless your lane explicitly allows posting. Never post comments/issues/PRs or send mail unless
+  your lane explicitly says so. Another session (the "GitHub comment monitor") answers maintainers and mail.
+- Models: only direct providers (Anthropic `ai-gateway-anthropic/...`, Google `ai-gateway-google/...` or
+  `ai-gateway/gemini/...`). Never OpenRouter or other aggregators. A refusal is not a verification.
+
+## Disclosure route (user standing rule, reconfirmed 12 Dec)
+- Everything is public: findings, PoCs, traces, patches, and refutations go into the public git repo
+  (`faycalbaklouti/qubes-os-security-lab`) and to public upstream channels (GitHub issues/PRs, public mailing
+  lists). No private-only reports and no embargoes. Where a project's security team should see a public post
+  at once (e.g. `security@xenproject.org` for issues Xen would class as security), put it in Cc of the public
+  mail instead of reporting privately.
+- The honesty bar does not change: only verified items go out; refuted items are published as refuted.
+
+## End-to-end proof before any submission (user rule, 12 Dec)
+- Nothing (PR, PR update, issue with a patch, mailed patch) goes out without an end-to-end test of the
+  patched component in its real environment: build it the way it ships (RPM/DEB, binary, Salt state, qrexec
+  service, unikernel, kernel/Xen) and run the real user scenario before and after on the live Qubes OS lab
+  (dom0 or throwaway qubes you create and delete), a real Tor/Whonix gateway, a real VM, or real hardware,
+  plus a normal-use regression check. Harness/unit/container runs are supporting evidence only.
+- Capture proof: exact commands, package/commit versions, before/after output, and real screenshots (visually
+  inspected, non-blank) for anything user-visible. Put it under your lane dir in `proof/` so it can be published
+  in the public repo and linked from the submission.
+- If something blocks an end-to-end run, FIX THE BLOCKER instead of stopping (user rule, 12 Dec): build the
+  missing environment and run the test: emulated TPM (`swtpm`, `swtpm_setup`, QEMU `tpm-tis`), virtual FIDO2
+  authenticators/virtual USB devices (uhid, `usbip`, QEMU `usb-host`/`canokey`), a FreeBSD/other OS VM under
+  KVM on AWS, a patched kernel or Xen booted in a throwaway nested VM, scratch qubes in the lab, containers with
+  the real service. Only a blocker that truly needs the user (credentials, physical hardware with no emulator)
+  is reported, with what stands in for it. PRs must be highly convincing that they work and are safe to merge.
+- A patch that still cannot be fully tested end to end is HELD, or submitted only as a DRAFT PR that names what
+  is untested (user rule, 12 Dec). The acceptable result is fully proven PRs, issues and mails.
+- Two live Qubes OS 4.3.2 environments exist:
+  1. Nested lab on AWS (slow, shared): dom0 via `dom0-raw` SSH (see above) or the hvc1 script.
+  2. BARE-METAL Qubes OS 4.3.2 host `perf2bm` (real Xen 4.19.6, 32 GB, usually idle): from the LOCAL machine
+     `timeout <s> ssh -o BatchMode=yes perf2bm '<command>'` gives a root shell in its dom0. Prefer it for
+     end-to-end runs. Rules there: throwaway qubes only (create, test, remove; name them `e2e-<lane>-*`),
+     never reboot it or change system qubes/global prefs without the orchestrator's approval, restore anything
+     you change, check `xl list` and `/root/e2e/LOCK` first (take the lock with `flock /root/e2e/LOCK` for
+     tests that need exclusive use), keep logs under `/root/e2e/<lane>/`.
+     APPROVED on perf2bm (orchestrator, 12 Dec): installing patched dom0 packages/files and restarting dom0
+     services (qubesd, qubes-guid of throwaway qubes, PAM test services) for a test, IF done inside
+     `flock /root/e2e/LOCK`, with the stock files backed up first and restored (and verified restored) right
+     after the run. Never touch the user login, `user` account password, lightdm, or networking of dom0.
+     perf2bm has no internet for qubes; build on AWS and copy artifacts over (`scp`/`ssh perf2bm 'cat > f'`),
+     then `qvm-copy-to-vm`/`qvm-run --pass-io` into qubes.
+  3. Second nested lab on a dedicated AWS host `qubes-lab-e2e-1` (m8i.2xlarge): being set up now; details will
+     be added here when ready.
+- AWS disk is limited (check `df -h /srv`; keep VM images in your lane dir, delete them when done) and the host
+  is shared: give throwaway VMs modest CPU/RAM and shut them down after the test.
+
+## Evidence discipline
+- Keep evidence tiers distinct: live (lab or bare metal) / harness (real code in a test harness, ASan/UBSan,
+  pytest) / container / source reading / model. Never call a model a PoC, a dry-run a tested fix, or a
+  baseline-only log a post-fix test.
+- A security claim needs a realistic attacker in a common Qubes setup and a demonstrated confidentiality,
+  integrity, or isolation break. Otherwise call it a functional, reliability, or hardening bug, honestly.
+- Things that are not security issues in Qubes: dom0 attacking dom0, root in a qube attacking that same qube,
+  dead/unreachable code, cosmetic lint.
+- Record exact upstream commit hashes for every claim.
+
+## Output
+Write results into your lane dir (machine-readable JSON + a short `SUMMARY.md` in plain English).
+Your final message to the orchestrator: a concise summary (what you found, verdicts, evidence tier,
+exact file paths of outputs, anything blocked). No padding.
+
+## Memory on the lab hosts (12 Dec, user: labs don't need much RAM; use KSM)
+- KSM is on (main AWS host and e2e1). The main AWS host has little free RAM (~9 GiB available): throwaway VMs there get at most 4-6 GiB each, `-smp` at most 4, and must be shut down when idle. Never let a lane's VM or build push the host into OOM (the shared lab must survive).
+- Nested labs on e2e1 run at 12 GiB / 4 vCPUs each (lab2, lab3, ...; see `/srv/qubes-lab/runs/completion-20261212/INFRA-e2e1/SUMMARY.md`). Inside a lab, keep throwaway qubes small (400-1500 MB) and shut them down when idle.
+
+## PR texts carry full traces; no arbitrary size caps (user, 12 Dec)
+- Every PR description includes, below its short summary, the full test traces of the end-to-end run: exact commands and verbatim output for the before run, the after run and the regression check (and unit/CI output), each in a collapsed `<details>` block, so reviewers can verify without reproducing. Raw-log links come in addition, never instead. Issues claiming a live result carry the observed trace the same way; mails carry the key verbatim before/after output.
+- Length targets guide only the visible prose. Never drop caveats, versions, results, untested scope or traces to meet a size; the old 2,200-byte cap is withdrawn.
+- **Include anything that helps a reviewer verify (user rule, 2026-12-12):** embed real, visually checked screenshots in issues and PRs whenever they show the behavior (before/after states, error dialogs, rendered output), add short screen recordings (GIF/MP4) or asciinema `.cast` recordings when the bug is about a sequence or timing, and attach any other evidence that spares reviewers from reproducing (packet captures, configs, generated files). Host them in the public audit repo at a commit permalink; images render inline from `https://github.com/<owner>/<repo>/raw/<sha>/<path>`.
+- **Screenshots and videos show the real, whole screen (user rule, 2026-12-12):** capture the full system display (dom0's root window on `:0`, or the whole framebuffer of a VM over VNC/QMP), not cropped window grabs, and never simulated, stub or mock GUI renderings; when the behavior is a sequence, prefer a short video of the real screen (frames from root-window captures or an x11grab recording, published as MP4 plus an inline GIF).
+
+## perf2bm load rules (12 Dec, after the host ran out of Xen memory with 29 qubes up)
+- Keep throwaway qubes running only while their test runs; shut them down (`qvm-shutdown --wait`) while waiting for `/root/e2e/LOCK` or doing AWS-side work.
+- Never restart qubesd while another lane may be running LVM operations without warning: a qubesd restart interrupted an lvm command on 12 Dec and left `vm-pool-tpool` suspended for 9 minutes. Hold the lock, check `dmsetup info -c -o name,attr | awk '$2 ~ /s/'` is empty before and after, and `dmsetup resume` anything you left suspended.
+- Don't start the base templates (`fedora-44-xfce`) for tests; use clones.
+
+## KSM (user, 12 Dec)
+- **KSM for capacity, KSM-free runs where it matters (user rule, 2026-12-12):** kernel samepage merging may be enabled everywhere for testing capacity (AWS and other KVM hosts, nested labs, even dom0s), although it weakens isolation (page-deduplication side channels) and changes timing and memory accounting. Any test that KSM can affect (performance or timing numbers, memory accounting such as RSS or qmemman behaviour, memory-deduplication or other side-channel questions) runs in an environment without it: the bare-metal hosts' dom0s stay KSM-free for that, and every proof states whether KSM was on where the test ran.
+- KSM is on at L0 on the AWS lab host and on e2e1 (nested labs). perf2bm (and perf3bm when it arrives) keep KSM off in dom0: use them for KSM-sensitive tests.

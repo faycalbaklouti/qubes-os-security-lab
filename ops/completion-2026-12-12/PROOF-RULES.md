@@ -1,0 +1,44 @@
+# End-to-end proof lanes for already-open PRs (L1..L8 and similar)
+
+Goal (user, 12 Dec): every open PR is FULLY PROVEN: its current head tested end to end in its real environment,
+with public raw proof linked from the PR body. Fix blockers instead of stopping. If a PR truly cannot be tested end
+to end, it becomes a draft that says exactly what is untested.
+
+Inputs: `/srv/qubes-lab/runs/completion-20261212/PX0-proof-inventory/` (`inventory.json`, `PLAN.md` with a per-PR
+plan; local copy `/tmp/opencode/completion-20261212/PX0/PLAN.md`). Read `/tmp/opencode/completion-20261212/BRIEF.md`
+first (environments: bare-metal `perf2bm`, nested lab `dom0-raw`, second lab `e2e1-dom0` when announced; perf2bm
+approvals and lock; hygiene). Load skills `clear-human-communication` and `qubes-maintainer-review`.
+
+For each PR in your lane:
+1. Re-read the PR live (head SHA, body, comments, reviews, CI). If a maintainer asked for changes, do not
+   contradict them; note it.
+2. Build the PR head the way it ships when feasible (RPM for dom0/Fedora, DEB for Debian/Whonix templates, the real
+   binary/script otherwise; Qubes builder or a matching distro container on AWS), and a stock build of the same base
+   for "before". Copying the changed files over an installed package is acceptable only when you also show the
+   installed version and file hashes before and after, and restore them.
+3. Run the real user-facing scenario before (stock) and after (PR head) on a live Qubes OS system, plus a normal-use
+   regression check. Use throwaway qubes named `e2e-<lane>-*` and remove them; back up and restore every dom0 file
+   you change, under `flock /root/e2e/LOCK` on perf2bm (or the lab's equivalent) for dom0-global steps.
+4. Capture proof in `/srv/qubes-lab/runs/completion-20261212/<lane>/proof/<owner>__<repo>__<number>/`:
+   `README.md` (PR head SHA tested; environment and versions (`rpm -q`/`dpkg -l`, `uname -r`, `xl info` xen_version);
+   exact commands; a 2-4 row before/after table; regression result; what was NOT covered and why), raw logs, and real
+   PNG screenshots for anything a user sees (visually inspect each one; non-blank; no secrets on screen). Screenshots
+   are full-screen captures of the real display (dom0 root window on `:0`, or the VM's whole framebuffer over
+   VNC/QMP), never cropped window grabs or simulated/stub GUI renderings; when the behavior is a sequence, also
+   record a short video of the real screen (root-window frames at ~2 fps or x11grab; MP4 + an inline GIF). Add
+   anything else that spares reviewers a reproduction (pcaps, configs, generated files). (user rules, 12 Dec)
+5. Write `proof/<...>/tested-paragraph.md`: the 2-4 line "Tested" paragraph for the PR body (plain, versions,
+   before/after, `<PROOF_URL>` placeholder for the public proof link). Do NOT edit PR bodies yourself; a link lane
+   will insert the paragraph with the permalink after the proofs are published.
+5a. Also write `proof/<...>/traces.md` (user rule, 12 Dec): the full test traces ready to paste below the PR
+   description, one collapsed block per run, e.g. `<details><summary>Before: main 1.2.3 RPM</summary>` + a fenced
+   code block with every command and its verbatim output, then `</details>`; one each for before, after, the
+   normal-use regression and unit/CI output. Scrub only secrets and lab host names. No size cap beyond GitHub's
+   65,536-character body limit; if a trace cannot fit, keep the complete relevant sections and say where the rest is.
+6. If the test shows the PR is wrong or incomplete: fix it with the smallest change, signed commit (local key, see
+   BRIEF), `--force-with-lease` push after re-reading the PR, rerun the test on the new head. If you cannot make
+   it pass, record it in SUMMARY.md as NEEDS_ATTENTION (do not push half-fixes).
+7. Status per PR in `SUMMARY.md` + `status.json`: FULL (proof ready), DRAFT_NEEDED (cannot be tested end to end even
+   after fixing blockers; state exactly why), NEEDS_ATTENTION, or SKIPPED (with reason, e.g. maintainer already
+   merged/closed).
+Never post comments; never mail. Keep AWS disk use modest and clean up builds. Final message: per-PR status table.

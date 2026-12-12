@@ -1,0 +1,2 @@
+- I3-e2e (session ses_d96605919ffeZcTqHVG3yiJ42t, unreachable for follow-ups; work dir e2e1:/srv/e2e/runs/i3): when it reports, check that (a) the sys-usb untick/leave/retick sequence was run stock vs patched, (b) J3 text changes (J3-judge/i-3-text-changes.md) are applied, (c) fix installed as RPM built from branch with hashes, (d) VNC screenshots of the real first-boot screen. Run a follow-up lane for anything missing.
+- K3 (i-8): ISSUE_ONLY [low priority], stock re-run with real clicks; no PR.

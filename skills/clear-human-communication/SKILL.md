@@ -1,0 +1,160 @@
+---
+name: clear-human-communication
+description: Use before drafting, editing, or reviewing any text written for human readers — GitHub issues, pull requests, code reviews, inline comments, forum posts, emails, advisories, commit messages, or summaries. Enforces natural human developer prose, bottom-line-up-front clarity, and strict removal of chatbot formatting and vocabulary tells.
+---
+
+# Clear Human Communication
+
+Open-source maintainers read dozens of threads a week. Raw chatbot output forces them to wade through bold bullet headers, filler transitions, and diff narration just to find the point. Write the way a concise, experienced developer writes on GitHub or a mailing list, so a tired reader gets the point in 15 seconds.
+
+## 0. Mandatory Prose Model (Opus 5.5 Subagent)
+
+Unless the current agent is already running on **Claude Opus 5.5**, **always delegate drafting or polishing user-facing prose to a dedicated Opus 5.5 subagent** (`anthropic/claude-opus-5-5` / OmO category `unspecified-high`, or `ai-gateway-anthropic/anthropic/claude-opus-5-5` in native OpenCode). Give the subagent the verified facts, exact commands/outputs, audience, length budget, and rules below, and use its output for all GitHub issues, PR descriptions, code reviews, replies, forum posts, mailing-list emails, advisories, and commit messages.
+
+---
+
+## 1. Lead With the Point & Make Reviews Effortless
+
+The first 1–2 sentences must answer the reader's first question in plain English, **before** any file path, commit hash, or technical mechanism:
+
+- **Bug report / issue:** What breaks and who is affected?
+- **Pull request:** What problem does this fix (or what does it add) and why?
+- **Comment / reply:** Direct answer, decision, or concession first; reasoning second.
+- **Code review:** What breaks, with a minimal example.
+
+Design every submission so a busy maintainer can understand and verify it in **30–60 seconds without deciphering anything**:
+- **Minimal, obvious diffs:** One logical change per PR, fewest lines possible, no unrelated reformatting, helper churn, or clever workarounds. When adding substantial tests, put tests that already pass on `main` in commit 1 and the fix + tests that fail without it in commit 2.
+- **Show, don't force reading:** Give a 1–3 command copy-pasteable reproducer, a 3-row before/after table, or a live before/after screenshot (for GUI changes) rather than paragraphs of explanation.
+- **Prove it works (user rule, 2026-12-12):** Every PR or mailed patch carries proof of an end-to-end test in the real environment: versions, the before/after result, the full verbatim traces in `<details>` blocks (mails: the key verbatim output), a permalink to the raw log, and full-screen screenshots or a short screen video for anything visible. The reader should be convinced it works and is safe to merge without having to take your word for it.
+- **State trade-offs and scope up front:** Spend 2–3 lines on *why* this approach was chosen, any edge-case behavior change, and what was or was not tested — never narrate the diff line by line.
+
+**Bad:**
+> On `release4.3`, `a91f44d4` reverted `148927e0` (`DispVM.start()` calling `cleanup(force=True)`) to prevent deleting named disposables (`auto_cleanup=False`, #11042). The replacement fix (`4a97c1bfe8` in #867) landed only on `main`, while `4b31035f` was cherry-picked to `release4.3`.
+
+**Good:**
+> On Qubes OS 4.3, an unnamed disposable that fails to start (for example, due to low memory) stays on disk and in `qubes.xml` as a halted `dispXXXX` qube instead of being deleted.
+>
+> `release4.3` reverted `148927e0` (`a91f44d4`) to protect named disposables (#11042), without backporting the replacement fix (`4a97c1bfe8` from #867).
+
+---
+
+## 2. Write Like a Developer, Not a Chatbot
+
+These patterns are empirically overrepresented in LLM output and immediately tire human readers. **Ban all of them:**
+
+### Structural & formatting tells
+- **No bold-headed bullet lists (`- **Label:** ...`)** in replies, comments, or short posts. Short replies (1–6 lines) should be plain prose paragraphs with no headings, no horizontal rules, and no bullet lists. Use plain bullets (`- item`) only in issues or PR descriptions when listing genuinely parallel items (reproduction steps, independent edge cases, verification commands).
+- **No em-dash chains (` — `).** Use periods, commas, or parentheses instead. Aim for zero em dashes in short replies and comments.
+- **No decorative emojis or fancy Unicode:** No `✅`, `🚀`, `⚠️`, `📌`, `🐛`, `→`, box-drawing lines, or mixed smart quotes.
+- **No `"In summary,"` / `"Overall,"` / `"Taken together,"` closing recaps.** Stop at the last point.
+- **No diff narration in PRs.** Don't walk through every file and function already visible in the diff. Explain *why* the change is needed, any non-obvious trade-off, and how you tested it.
+
+### Conversational & rhetorical tells
+- **No helpdesk openers or closers:** Cut `"Good catch!"`, `"Great question!"`, `"Excellent point!"`, `"Thanks for jumping in!"`, `"You're absolutely right!"`, `"That said, you raise a fair point..."`, `"I am happy to adjust/rework..."`, `"Please let me know how you'd like to proceed"`, `"Looking forward to..."`.
+  - If offering an alternative, say it like a peer: *"I can merge them behind a `strict=False` flag if you'd rather not add another helper."*
+- **No throat-clearing or process assurances:** Cut `"To clarify,"`, `"It is worth noting that"`, `"Here's the thing:"`, `"while preserving existing behavior"`, `"ensuring full compliance with"`, `"I have carefully reviewed"`.
+- **No filler `"concrete"`, rule-of-three padding, negative parallelisms, or trailing `-ing` commentary:**
+  - Cut `"Three concrete bugs..."`, `"clear, maintainable, and robust"`, `"It's not just X, it's Y"`, and `"...thereby ensuring long-term stability"`.
+- **No stock AI vocabulary:** Cut `delve`, `leverage`, `utilize`, `aligns with`, `underscore`, `showcase`, `foster`, `facilitate`, `enhance`, `bolster`, `streamline`, `robust`, `comprehensive`, `crucial`, `pivotal`, `seamless`, `holistic`, `actionable`, `surgical`, `crystal clear`, `100% green`, `massive`, and sentence-initial `Additionally,` / `Moreover,` / `Furthermore,`.
+
+### Natural developer habits (use these instead)
+- **Plain verbs and active voice:** Prefer `is`, `has`, `uses`, `breaks`, `returns`, `writes`, `skips`, `fixed`. Natural contractions (`don't`, `doesn't`, `won't`, `it's`) make replies read naturally.
+- **Show facts directly:** Paste the exact command, version/commit, and error line instead of narrating what you ran.
+- **Separate observation from hypothesis:** State what you observed, then what you think causes it, and state plainly what you did not test.
+
+---
+
+## 3. Bad vs. Good Examples
+
+### Code-review reply
+**Bad (chatbot template):**
+> Good catch! That said, you raise a fair point here. Three concrete reasons I kept `parse_header()` separate:
+> - **Backward Compatibility:** Keeping it unchanged ensures existing callers do not regress.
+> - **Bug Prevention:** Splitting out `parse_strict_header()` prevents trailing bytes from slipping past validation — underscoring safety for future parsers.
+> - **Clarity:** Separating the strict path keeps the diff clean, minimal, and maintainable.
+>
+> Overall, this provides a robust fix. I am happy to consolidate them if you prefer!
+
+**Good (human developer):**
+> Fair point on keeping the helper count down. I kept `parse_header()` separate because `legacy_loader.py` still passes unstripped lines that fail the strict check, and changing all callers felt out of scope here.
+>
+> I can fold them into one function with a `strict=False` flag if you'd rather not add a second helper.
+
+### PR description
+**Bad (diff-narrating AI essay):**
+> ## Overview
+> This PR introduces a comprehensive enhancement to clipboard handling, aligning `qubesmanager/clipboard.py` with `qui-clipboard` and ensuring seamless cross-qube pasting.
+>
+> ## Key Changes
+> - **Size Validation:** Rejects empty text and UTF-8 payloads over 256,000 bytes.
+> - **Metadata Sync:** Truncates `.image` and updates `.metadata` before writing `.source`.
+
+**Good (concise developer PR):**
+> Fix Log Viewer's "Copy to Qubes clipboard" button leaving stale image metadata and allowing oversized copies.
+>
+> `qubesmanager/clipboard.py` only writes `qubes-clipboard.bin` and `.source`, leaving `.metadata` and `.image` from earlier copies untouched. If an image from another qube was copied earlier, `qubes-guid` sees `data_type: 1` in `.metadata` and pastes that old image under `dom0`'s policy instead of the log text. `LogDialog` also displays up to 1 MiB, which exceeds the 256,000-byte limit enforced by `qubes-gui-agent-linux#278`.
+>
+> `copy_text_to_qubes_clipboard()` now rejects empty text or UTF-8 payloads over 256,000 bytes, truncates `.image`, writes `.xevent` and `.metadata` using `time.monotonic()` ms (matching Xorg's monotonic clock), and sets `umask(0o007)` before writing `.source`.
+>
+> Tested with `pytest qubesmanager/tests/test_clipboard.py` and `pylint qubesmanager` in a Fedora 41 container. Not tested in a live dom0 GUI session.
+
+---
+
+## 4. Current State Only — No Editing Diary
+
+- **Describe the code on the branch right now**, not a chronology of force-pushes (`Changes in 6ff20997`, `Changes in 855d2369`). Summarize changes since a review in a 1–2 sentence reply.
+- **Never narrate internal AI loops or name models** (`Claude`, `Gemini`, `Fable`, `Opus`, `GPT`).
+- **Keep AI disclosure to one plain line at the end** when required (`Written with AI assistance.` on `QubesOS/*`), never a defensive paragraph about human review.
+- **Remove stale claims** (`Draft`, `not PGP-signed`, old line numbers, mutable branch SHAs).
+- **Strip internal artifacts:** No audit IDs (`W2-5-01`, `M4-01`, `r27b`) or lab host/VM names (`<local-dispvm>`, `qdb-test`, `qperf`).
+
+---
+
+## 5. Sentence Length, Tables & Folding
+
+- **One idea per sentence (~15–30 words).** Split nested parentheses and long multi-clause sentences.
+- **Short paragraphs (2–4 lines max).**
+- **Use small tables instead of inline stat soup** (`Metric | Stock | With PR` instead of `406 -> 35 -> 359, 1956 -> 161 -> 1706`).
+- **Keep symbol noise low:** Don't stuff 10 backticked identifiers into one plain-English sentence.
+- **Fold deep detail, never drop it:** Put raw traces, long benchmark setups, or secondary tables in `<details><summary>...</summary>` blocks. A PR description always carries the full test traces of its end-to-end run in such blocks (exact commands and verbatim output for before, after and the regression check), so reviewers can verify without reproducing the experiment; a link to the raw log is in addition, never instead (user rule, 2026-12-12).
+- **Include anything that helps a reviewer verify (user rule, 2026-12-12):** embed real, visually checked screenshots in issues and PRs whenever they show the behavior (before/after states, error dialogs, rendered output), add short screen recordings (GIF/MP4) or asciinema `.cast` recordings when the bug is about a sequence or timing, and attach any other evidence that spares reviewers from reproducing (packet captures, configs, generated files). Host them in the public audit repo at a commit permalink; images render inline from `https://github.com/<owner>/<repo>/raw/<sha>/<path>`.
+- **Screenshots and videos show the real, whole screen (user rule, 2026-12-12):** capture the full system display (dom0's root window on `:0`, or the whole framebuffer of a VM over VNC/QMP), not cropped window grabs, and never simulated, stub or mock GUI renderings; when the behavior is a sequence, prefer a short video of the real screen (frames from root-window captures or an x11grab recording, published as MP4 plus an inline GIF).
+
+### Length Targets (guidance for the visible prose, not hard caps)
+
+| Artifact | Target length of the visible text |
+|---|---|
+| Issue / PR reply | 1–2 short paragraphs of plain prose (2–5 sentences) |
+| Inline code review comment | 2–6 lines (+ optional `suggestion` block) |
+| Bug-fix PR description | 8–20 lines above the first `<details>`; full traces below it |
+| Bug report / issue | 15–30 lines; the observed trace in `<details>` |
+| Feature PR description | 25–45 lines above the fold; collapse extended benchmarks |
+
+These targets keep the summary readable. They never justify leaving out important information: caveats, versions, results, the untested scope and the traces stay in, and long material goes into `<details>` (user rule, 2026-12-12: "don't put too arbitrary size limit that prevents from including important info").
+
+---
+
+## 6. Editing & Reply Hygiene
+
+- **Edit in place (`PATCH`)** to fix typos or tighten prose without email spam.
+- **Never rewrite text a human has already quoted**, and don't change the meaning of a thread after a reply.
+- **Don't reply when no reply is needed** (e.g., `Low priority` labels or "will look later").
+- **Don't fire instant 1-minute replies to long human posts.** Read carefully, verify against the code, and keep replies brief.
+- **If asked to write without AI assistance, questioned on non-live test scope, or told maintainers can talk to a chatbot themselves:** Reply once, in a few short plain-prose sentences (no bullet lists, no defensiveness, genuine empathy):
+  - Say sorry for the noise and that you are doing your best to write clearer, more readable prose.
+  - Explain honestly and factually that every PR is tested and verified correct before submission and we never submit changes that haven't been thoroughly verified — noting a PR wasn't live-tested on `dom0` is just transparency when deterministic unit/container tests already prove the fix works, not submitting untested or low-quality code (and if something is claimed broken or low quality, ask for the specific failure while also attaching live Qubes OS tests and screenshots to make review easier).
+  - Explain candidly that while maintainers can talk to chatbots themselves, funding sustained deep-audit and automated verification runs takes significant compute/API budget that small teams often don't have spare funds for, that opening PRs alongside the issues is meant purely as a service to ease resolution at as little cost to maintainers as possible given the volume, and that one already burned-out person juggling other work lacks the bandwidth to write and submit everything manually.
+  - Acknowledge that skepticism toward AI-assisted submissions is understandable, while asking calmly that verified, well-tested changes be judged on their actual code quality and test evidence rather than dismissed out of hand due to anti-AI sentiment.
+  - Make clear the goal is just getting verified findings and tested fixes out there: there is no urgency, please feel zero pressure to merge or change anything, and take all the time needed.
+
+---
+
+## 7. Pre-Send Checklist (Run Before Every Public Post or Edit)
+
+1. **15-second test:** Read the first 2 lines as a busy maintainer. Is the point obvious immediately?
+2. **Chatbot-tell scan:** Remove any `- **Bold:**` bullets in replies, em dashes (` — `), `"Good catch"`, `"That said"`, `"I am happy to"`, filler `"concrete"`, `"aligns with"`, `"robust"`, `"comprehensive"`, `"In summary"`, or decorative emojis.
+3. **Prose check:** Could a bullet list in a reply just be 2–4 plain sentences? Rewrite it as plain prose.
+4. **Sentence check:** Any sentence > 30–35 words or nested parentheses? Split it.
+5. **Freshness & scope check:** Any force-push diary, mutable branch SHAs, stale draft notes, or claims beyond what was tested? Remove or narrow them.
+6. **Policy check:** Required AI disclosure line present (`Written with AI assistance.` on `QubesOS/*`)? Zero secrets or internal IDs?
+7. **Evidence check (user rules, 2026-12-12):** Does a PR (or an issue claiming a live result) carry the full verbatim traces of every run in `<details>` blocks, plus the raw-log permalink? Are screenshots full-screen captures of the real display (a short video for sequences), not crops or simulated GUI? Was anything important (caveat, version, result, untested scope) cut to save space? Put it back.

@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Refresh ops/ and skills/ in the public tracker so work can resume from the repository alone.
+
+Usage: python3 ops_sync.py [--dry-run]
+Copies the current rules (AGENTS.md files), skills, orchestration notes, a regenerated STATUS.md and the
+tools into the tracker, scrubs host addresses and other lab identifiers, and pushes through gate_push.py
+under the tracker lock. Secrets are never copied: credential files, keys, state files with tokens and
+anything matching the scrubbers stays out, and gate_push.py scans every push for the exact secret values.
+"""
+import fcntl
+import io
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import time
+
+HOME = '/home/user'
+ORCH = '/tmp/opencode/completion-20261212'
+TRACKER_LOCK = os.path.join(ORCH, '.tracker.lock')
+AWS = ['ssh', '-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', 'aws']
+RUNS = '/srv/qubes-lab/runs/completion-20261212'
+TRK = '/srv/qubes-lab/tracker'
+STAGE = f'{RUNS}/ops-stage'
+
+FILES = {  # local path -> repo path
+    f'{HOME}/.config/opencode/AGENTS.md': 'ops/agents/global-AGENTS.md',
+    f'{HOME}/AGENTS.md': 'ops/agents/workspace-AGENTS.md',
+    f'{HOME}/.config/opencode/skills/clear-human-communication/SKILL.md': 'skills/clear-human-communication/SKILL.md',
+    f'{HOME}/.config/opencode/skills/qubes-maintainer-review/SKILL.md': 'skills/qubes-maintainer-review/SKILL.md',
+    f'{HOME}/.omo/omo.jsonc': 'ops/omo/omo.jsonc',
+    f'{ORCH}/ops/RESUME.md': 'ops/RESUME.md',
+    f'{ORCH}/BRIEF.md': 'ops/completion-2026-12-12/BRIEF.md',
+    f'{ORCH}/KIT-RULES.md': 'ops/completion-2026-12-12/KIT-RULES.md',
+    f'{ORCH}/PROOF-RULES.md': 'ops/completion-2026-12-12/PROOF-RULES.md',
+    f'{ORCH}/GX-SHARED.md': 'ops/completion-2026-12-12/GX-SHARED.md',
+    f'{ORCH}/ACTIONS.md': 'ops/completion-2026-12-12/ACTIONS.md',
+    f'{ORCH}/TRACKER-CORRECTIONS-PENDING.md': 'ops/completion-2026-12-12/TRACKER-CORRECTIONS-PENDING.md',
+    f'{ORCH}/ORCH-NOTES.md': 'ops/completion-2026-12-12/ORCH-NOTES.md',
+    f'{ORCH}/PX0/PLAN.md': 'ops/completion-2026-12-12/PX0-PLAN.md',
+    f'{ORCH}/gate_push.py': 'ops/tools/gate_push.py',
+    f'{ORCH}/publish_proof.py': 'ops/tools/publish_proof.py',
+    f'{ORCH}/publish_and_push.py': 'ops/tools/publish_and_push.py',
+    f'{ORCH}/add_traces.py': 'ops/tools/add_traces.py',
+    f'{ORCH}/log_action.sh': 'ops/tools/log_action.sh',
+    f'{ORCH}/ops_sync.py': 'ops/tools/ops_sync.py',
+    f'{ORCH}/backup_transcripts.py': 'ops/tools/backup_transcripts.py',
+    f'{ORCH}/K2sub/submit_k2.py': 'ops/tools/examples/submit_issue_pr_comment.py',
+    f'{ORCH}/traces-specs/pdf67.json': 'ops/tools/examples/traces-spec-pr.json',
+    f'{ORCH}/traces-specs/c1962.json': 'ops/tools/examples/traces-spec-comment.json',
+    f'{ORCH}/mail/send_reply.py': 'ops/tools/mail/send_reply.py',
+    f'{HOME}/perf2/mail/hsend.py': 'ops/tools/mail/hsend.py',
+    f'{HOME}/perf2/mail/hydroxide-serve.sh': 'ops/tools/mail/hydroxide-serve.sh',
+    f'{HOME}/perf2/mail/hydroxide-restore.sh': 'ops/tools/mail/hydroxide-restore.sh',
+    f'{HOME}/perf2/mail/nntp-stat.py': 'ops/tools/mail/nntp-stat.py',
+    f'{HOME}/perf2/mail/lore-wait.py': 'ops/tools/mail/lore-wait.py',
+    f'{HOME}/perf2/bm/cloud.py': 'ops/tools/cloud/cloud.py',
+    f'{HOME}/perf2/bm/ovh_order.py': 'ops/tools/cloud/ovh_order.py',
+    f'{HOME}/perf2/bm/ovh_ded.py': 'ops/tools/cloud/ovh_ded.py',
+    f'{HOME}/perf2/bm/ovh_fw.py': 'ops/tools/cloud/ovh_fw.py',
+    f'{HOME}/perf2/bm/ovh_delivery_wait.py': 'ops/tools/cloud/ovh_delivery_wait.py',
+    f'{HOME}/perf2/bm/deploy-image.sh': 'ops/tools/cloud/deploy-image.sh',
+    f'{HOME}/perf2/bm/HOST.md': 'ops/tools/cloud/HOST.md',
+    f'{HOME}/.venvs/awsops/awsops.py': 'ops/tools/cloud/awsops.py',
+    f'{HOME}/.venvs/awsops/awsinv.py': 'ops/tools/cloud/awsinv.py',
+    f'{HOME}/sec/watch_qubes.py': 'ops/tools/watchers/watch_qubes.py',
+    f'{HOME}/sec/watch_mail.py': 'ops/tools/watchers/watch_mail.py',
+}
+SSH_HOSTS = ('aws', 'dom0-raw', 'perf2bm', 'perf3bm', 'e2e1', 'e2e1-dom0', 'e2e1-lab3-dom0', 'e2e1-lab4-dom0')
+
+SCRUB_RE = [
+    (re.compile(r'\b(?:44\.255\.58\.149|16\.148\.201\.169|162\.19\.99\.30|63\.180\.9\.182|95\.173\.222\.23|54\.36\.174\.\d{1,3})\b'), '<host-ip>'),
+    (re.compile(r'\b172\.31\.\d{1,3}\.\d{1,3}\b'), '<private-ip>'),
+    (re.compile(r'\bip-172-(?:1[6-9]|2\d|3[01])-\d+-\d+\b'), '<lab-host>'),
+    (re.compile(r'\bi-0[0-9a-f]{8,17}\b'), '<aws-instance-id>'),
+    (re.compile(r'\bdisp4869\b'), '<local-dispvm>'),
+    (re.compile(r'\bns3\d{6}\.ip-[\d-]+\.eu\b'), '<ovh-server>'),
+    (re.compile(r'orderPassword=\w+'), 'orderPassword=<redacted>'),
+    (re.compile(r'LUKS passphrase (see the boot script on the lab host)]+`'), 'LUKS passphrase (see the boot script on the lab host)'),
+]
+
+
+PASSFILE = os.path.join(ORCH, 'RESUME-PASSPHRASE.txt')
+
+
+def secret_bundle():
+    """Encrypted tarball of the credentials, keys and signing key needed to resume (gpg AES256, strong s2k)."""
+    import glob
+    if not os.path.exists(PASSFILE):
+        return None
+    files = [f'{HOME}/{n}' for n in ('aws', 'ghub', 'hetzner', 'ovh', 'ovh2', 'ovh3', 'ovh4', 'vultr', '.proton', '.gitconfig')]
+    files += [f'{HOME}/.config/hydroxide/{n}' for n in ('auth.json', 'bridge.pass', 'endpoint.txt')]
+    files += [f'{HOME}/.config/opencode/{n}' for n in ('opencode.json', 'cli.json', 'service.json')]
+    files += sorted(p for p in glob.glob(f'{HOME}/.ssh/*') if os.path.isfile(p))
+    files += sorted(p for p in glob.glob(f'{HOME}/.radicle-backup/**', recursive=True) if os.path.isfile(p))
+    files = [p for p in files if os.path.isfile(p)]
+    gpg_sec = subprocess.run(['gpg', '--batch', '--armor', '--export-secret-keys', 'C639016166787AC6'],
+                             capture_output=True, check=True).stdout
+    gpg_pub = subprocess.run(['gpg', '--batch', '--armor', '--export', 'C639016166787AC6'],
+                             capture_output=True, check=True).stdout
+    trust = subprocess.run(['gpg', '--batch', '--export-ownertrust'], capture_output=True, check=True).stdout
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode='w') as tf:
+        for p in files:
+            tf.add(p, arcname='home/user/' + os.path.relpath(p, HOME))
+        for name, data in (('gpg/C639016166787AC6.secret.asc', gpg_sec), ('gpg/C639016166787AC6.public.asc', gpg_pub),
+                           ('gpg/ownertrust.txt', trust)):
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            ti.mtime = int(time.time())
+            ti.mode = 0o600
+            tf.addfile(ti, io.BytesIO(data))
+    enc = subprocess.run(['gpg', '--batch', '--yes', '--pinentry-mode', 'loopback', '--passphrase-file', PASSFILE,
+                          '--symmetric', '--cipher-algo', 'AES256', '--s2k-mode', '3', '--s2k-count', '65011712',
+                          '--s2k-digest-algo', 'SHA512', '--compress-algo', 'none', '-o', '-'],
+                         input=raw.getvalue(), capture_output=True, check=True).stdout
+    chk = subprocess.run(['gpg', '--batch', '--pinentry-mode', 'loopback', '--passphrase-file', PASSFILE, '--decrypt'],
+                         input=enc, capture_output=True, check=True).stdout
+    assert chk == raw.getvalue(), 'bundle round trip failed'
+    names = tarfile.open(fileobj=io.BytesIO(chk)).getnames()
+    return enc, names
+
+
+SECRETS_README = """# Encrypted credentials for resuming the work
+
+`resume-secrets.tar.gpg` holds the files a new workstation needs to continue: API credentials (AWS, GitHub, OVH,
+Hetzner, Vultr), the Proton mail bridge login, SSH keys and `~/.ssh/config`, `~/.gitconfig`, and the commit-signing
+GPG key with its owner trust. It is encrypted with GnuPG (AES-256, iterated and salted S2K, 65 M iterations) under a
+long random passphrase. The passphrase is NOT in this repository; the owner keeps it.
+
+Restore on a new machine:
+
+    gpg --pinentry-mode loopback --decrypt ops/secrets/resume-secrets.tar.gpg > /tmp/resume.tar   # asks for the passphrase
+    mkdir -p ~/restore && tar -xf /tmp/resume.tar -C ~/restore && shred -u /tmp/resume.tar
+    cp -a ~/restore/home/user/. ~/          # credential files, ~/.ssh, ~/.config/hydroxide, ~/.gitconfig
+    chmod 600 ~/aws ~/ghub ~/ovh* ~/hetzner ~/vultr ~/.proton ~/.ssh/*ed25519 ~/.ssh/perf3bm-push 2>/dev/null
+    gpg --import ~/restore/gpg/C639016166787AC6.secret.asc && gpg --import-ownertrust < ~/restore/gpg/ownertrust.txt
+
+Then follow `ops/RESUME.md`. The bundle is regenerated by `ops/tools/ops_sync.py` whenever it runs on the
+workstation that has the passphrase.
+
+Contents of the current bundle:
+
+"""
+
+def scrub(text):
+    for rx, rep in SCRUB_RE:
+        text = rx.sub(rep, text)
+    return text
+
+
+def ssh_example():
+    out, keep = [], False
+    for line in open(f'{HOME}/.ssh/config', encoding='utf-8'):
+        if line.startswith('Host '):
+            names = line.split()[1:]
+            keep = any(n in SSH_HOSTS for n in names)
+        if keep:
+            if line.strip().startswith('HostName ') and not line.strip().endswith(' dom0'):
+                line = re.sub(r'HostName\s+\S+', 'HostName <address: see ops/RESUME.md section 3>', line)
+            out.append(line)
+    return ('# Example ~/.ssh/config entries used by the audit (addresses removed).\n'
+            '# Fill in HostName from the AWS/OVH APIs (ops/RESUME.md section 3).\n\n' + ''.join(out))
+
+
+def status_md():
+    script = r'''
+import json, os, time
+base = "/srv/qubes-lab/runs/completion-20261212"
+rows = []
+for d in sorted(os.listdir(base)):
+    p = os.path.join(base, d)
+    if not os.path.isdir(p) or d in ("ops-stage", "local-archive"):
+        continue
+    mt = max((os.path.getmtime(os.path.join(r, f)) for r, _, fs in os.walk(p) for f in fs[:200]), default=os.path.getmtime(p))
+    summ = os.path.join(p, "SUMMARY.md")
+    first = ""
+    if os.path.exists(summ):
+        for line in open(summ, errors="replace"):
+            line = line.strip().lstrip("#").strip()
+            if line:
+                first = line[:160].replace("|", "/")
+                break
+    st = ""
+    for sf in ("status.json", "verdicts.json", "verdict.json", "results.json"):
+        sp = os.path.join(p, sf)
+        if os.path.exists(sp):
+            st = sf
+            break
+    rows.append((d, time.strftime("%Y-%m-%d %H:%M", time.gmtime(mt)), "yes" if os.path.exists(summ) else "no", st, first))
+print("| Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |")
+print("|---|---|---|---|---|")
+for r in rows:
+    print("| `%s` | %s | %s | %s | %s |" % r)
+'''
+    p = subprocess.run(AWS + ['python3 -'], input=script, capture_output=True, text=True, timeout=300)
+    table = p.stdout if p.returncode == 0 else f'(could not list lane dirs: {p.stderr[-300:]})'
+    notes = ''
+    if os.path.exists(f'{ORCH}/ORCH-NOTES.md'):
+        notes = open(f'{ORCH}/ORCH-NOTES.md', encoding='utf-8').read()
+    return (f'# Status of the 12 December completion pass (regenerated {time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())})\n\n'
+            'Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes '
+            '`SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; '
+            'read their newest files to see where they were.\n\n' + table +
+            '\n\n## Orchestrator notes\n\n' + (notes or '(none)\n'))
+
+
+def main():
+    dry = '--dry-run' in sys.argv
+    buf = io.BytesIO()
+    missing = []
+    with tarfile.open(fileobj=buf, mode='w:gz') as tf:
+        def add(repo_path, text):
+            data = scrub(text).encode('utf-8')
+            ti = tarfile.TarInfo(repo_path)
+            ti.size = len(data)
+            ti.mtime = int(time.time())
+            ti.mode = 0o755 if repo_path.endswith(('.py', '.sh')) else 0o644
+            tf.addfile(ti, io.BytesIO(data))
+        for src, dst in FILES.items():
+            if os.path.exists(src):
+                add(dst, open(src, encoding='utf-8', errors='replace').read())
+            else:
+                missing.append(src)
+        add('ops/ssh-config.example', ssh_example())
+        sb = secret_bundle()
+        if sb:
+            enc, names = sb
+            ti = tarfile.TarInfo('ops/secrets/resume-secrets.tar.gpg')
+            ti.size = len(enc)
+            ti.mtime = int(time.time())
+            ti.mode = 0o644
+            tf.addfile(ti, io.BytesIO(enc))
+            add('ops/secrets/README.md', SECRETS_README + ''.join(f'- `{n}`\n' for n in names))
+        add('ops/completion-2026-12-12/STATUS.md', status_md())
+    print(f'packed {len(FILES) - len(missing) + 2} files; missing: {missing}')
+    if dry:
+        return
+    lockf = open(TRACKER_LOCK, 'w')
+    fcntl.flock(lockf, fcntl.LOCK_EX)
+    try:
+        cmd = (f'set -e; rm -rf {STAGE}; mkdir -p {STAGE}; tar -xzf - -C {STAGE}; cd {TRK}; '
+               f'test -z "$(git status --short)" || {{ echo DIRTY; git status --short | head; exit 3; }}; '
+               f'git fetch -q origin; git merge -q --ff-only origin/main; '
+               f'mkdir -p ops skills; cp -r {STAGE}/ops/. ops/; cp -r {STAGE}/skills/. skills/; '
+               f'git status --short | head -50')
+        p = subprocess.run(AWS + [cmd], input=buf.getvalue(), capture_output=True, timeout=300)
+        print(p.stdout.decode(errors='replace')[-3000:], p.stderr.decode(errors='replace')[-1000:])
+        if p.returncode != 0:
+            raise SystemExit('staging failed')
+        env = dict(os.environ, TRACKER_LOCK_HELD='1')
+        g = subprocess.run(['python3', os.path.join(ORCH, 'gate_push.py'),
+                            'ops: sync rules, skills, orchestration notes and tools for resuming'],
+                           env=env, capture_output=True, text=True, timeout=1200)
+        print((g.stdout + g.stderr)[-1200:])
+    finally:
+        fcntl.flock(lockf, fcntl.LOCK_UN)
+
+
+if __name__ == '__main__':
+    main()
