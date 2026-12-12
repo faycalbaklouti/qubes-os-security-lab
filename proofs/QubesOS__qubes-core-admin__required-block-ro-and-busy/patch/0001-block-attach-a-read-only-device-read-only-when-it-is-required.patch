@@ -1,0 +1,57 @@
+From 5a27130c142c5ffadd2ff116b97b36d43aaea3b6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 17:56:15 +0100
+Subject: [PATCH] block: attach a read-only device read-only when it is
+ required
+
+A block device whose backend reports mode=r can only be attached
+read-only: pre_attachment_internal() sets read-only=yes for it and
+refuses read-only=no. A "required" assignment skips that function,
+because the device goes straight into the libvirt config at start, and
+the template only looked at the read-only option. The device was then
+attached writable. When the backend's read-only state is only the block
+layer flag (blockdev --setro), the qube's writes reach the device.
+
+Add <readonly /> to the template when the device mode is "r".
+---
+ qubes/tests/devices_block.py        | 10 ++++++++++
+ templates/libvirt/devices/block.xml |  2 +-
+ 2 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/tests/devices_block.py b/qubes/tests/devices_block.py
+index 0274f012..99c3105a 100644
+--- a/qubes/tests/devices_block.py
++++ b/qubes/tests/devices_block.py
+@@ -1389,6 +1389,16 @@ class TC_00_Block(qubes.tests.QubesTestCase):
+             loop.run_until_complete(self.ext.on_domain_start(front, None))
+         self.ext.attach_and_notify.assert_not_called()
+ 
++    def test_084_required_read_only_device_xml(self):
++        back_vm = TestVM(name="sys-usb", qdb=get_qdb(mode="r"))
++        vm = TestVM({}, running=False)
++        dev = qubes.ext.block.BlockDevice(Port(back_vm, "sda", "block"))
++        # the way templates/libvirt/xen.xml includes a required device
++        device_xml = vm.app.env.get_template(
++            "libvirt/devices/block.xml"
++        ).render(device=dev, vm=vm, options={"frontend-dev": "xvdi"})
++        self.assertIn("<readonly />", device_xml)
++
+     def test_090_on_domain_shutdown_frontend(self):
+         # a frontend that has a device attached is shutting down;
+         # the detach event is expected
+diff --git a/templates/libvirt/devices/block.xml b/templates/libvirt/devices/block.xml
+index 25295566..206300e5 100644
+--- a/templates/libvirt/devices/block.xml
++++ b/templates/libvirt/devices/block.xml
+@@ -11,7 +11,7 @@
+         {% if counter.update({'i': counter.i + 1}) %}{% endif %}
+     {%- endif %}
+ 
+-    {%- if options.get('read-only', 'no') == 'yes' %}
++    {%- if options.get('read-only', 'no') == 'yes' or device.mode == 'r' %}
+     <readonly />
+     {%- endif %}
+ 
+-- 
+2.56.1
+
