@@ -88,3 +88,27 @@
 - Steer received: ben/marmarek (Matrix chat 13:21-13:36), palainp forum #101 (maintainer-view pre-review, calm replies, issue first
   for Mirage). Rules 7d/7e/7f. MV lane (Mirage PRs maintainer-view review, analysis only) ses_d956c8ea1ffe4DjIOmQPho8GHL.
 - SFX done: 197 open items suffixed; #11398 -> [sec:low]; yubikey#25 -> [bug:mid].
+- 15:2x UTC: INFRA3 (aws2 compute host in another region) ses_d95678e4bffefHBcBMrGeAI71a; VS (completeness sweep: evidence
+  tiers, corrections, submission backlog, batches for fan-out) ses_d956784f8ffeYhrVnqQ6ORVSqP; SPLIT2 (one problem per issue)
+  ses_d956727f4ffeS7KEDsV4W4RcLI. When INFRA3 reports: move GX builds and XK nested-Xen runs to aws2, fan XK's remaining
+  patches and GX tests out to parallel lanes. When VS reports: launch one E2E lane per batch and one kit lane per project.
+- perf2bm dom0 still on kernel 6.18.64 (QSB-129 kernel 6.18.66-2 pending); update + reboot only in a quiet window (announce
+  in BRIEF + Matrix first). Main lab: reboot into 6.18.66-2 pending until L4 finishes.
+- Resume kit: automations.json + matrix/forum state + RESUME section 7 (ops 09c4bf9), tracker AGENTS resumable rule 7e0e5a1.
+- 15:15 UTC user: new AWS account credentials ~/aws2 (own quotas) -> INFRA3 told to launch KVM-capable m8i hosts there
+  (aws3/aws4). Host alias `aws2` (16 vCPU, no /dev/kvm) is build-only: GX-build and XK-e2e builds moved there.
+  ~/aws2 added to the encrypted resume bundle. Transcripts backup 14:10Z published (GitHub release + AWS + Radicle).
+- MV done (keep #241, miragevpn#25, smr#46; rework/simplify #242, dnshole#13, mirage-qubes#84 split, ssh-agent#20).
+  MV2 prepares + E2E-tests the smaller revisions (no posting) ses_d956158ceffeVuSynm77iN5hAs; automation
+  aut_26a9eb515001oWQj8yys124g3R fires 13 Dec 16:00 Paris to post them after a judge pass (rule 7e waiting period).
+- ~14:40 UTC: INFRA3 done: aws3 + aws4 = second AWS account (~/aws2), us-east-1, m8i.8xlarge, /dev/kvm nested=Y, ~USD 1.79/h
+  each; aws2 alias = Hetzner cpx62 Helsinki, build-only, EUR 0.177/h. No stop date set: review when lanes finish.
+  ~/vultr opens an unrelated third party's account (negative balance): NOT used; flagged to the user.
+  INFRA4 (nested Qubes labs on aws3/aws4) ses_d9559718fffeePAid6LNxBGm4E. GX-misc builds moved to aws3; XK-e2e told to fan
+  nested-Xen VMs out on aws3/aws4 and write REMAINING.md; L7b's Whonix-Installer KVM run on aws4.
+- SPLIT2 done: qubes-issues#11383 split -> #11401, #11402 (Minor template); core-admin-client#545 Fixes lines updated; all
+  other bundles kept with reasons (SPLIT2/ on AWS).
+- GX-kernels/READY written by the orchestrator 14:20Z (both kernels built; no smoke check yet; first lane appends one).
+  GX-privcmd: Opus refused twice (no lane dir) -> relaunched on Gemini Carbon ses_d9557fb1dffeHwMx2psW5fLdFr.
+- Matrix formatting: matrix_md.py (markdown-it-py, fallback simple renderer), intro post pinned and reformatted, digest
+  filtered to public actions; rule in all AGENTS/skills/BRIEF + tracker 431168f.

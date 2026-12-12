@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-12 14:10 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-12 14:33 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -26,6 +26,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `D3-review-carbon` | 2026-12-12 12:52 | yes | results.json | Lane D3: final hostile review of `2d7decca156d` for `Whonix/onion-grater#16` |
 | `D4-og-whonix-e2e` | 2026-12-12 13:16 | yes | results.json | Lane D4: onion-grater HS_DESC fix, end-to-end on a real Whonix gateway |
 | `D4-post` | 2026-12-12 13:19 | yes |  | D4-post: Whonix/onion-grater#16 |
+| `D4-qw` | 2026-12-12 14:17 | no |  |  |
 | `D5-review-fable` | 2026-12-12 10:31 | yes | results.json | Lane D5: hostile review of the third onion-grater HS_DESC fix (`corrected-d3.diff`) |
 | `E-lab-freshness` | 2026-12-12 12:48 | yes |  | Lane E: lab freshness and new advisories (2026-12-12) |
 | `F-mail-ledger` | 2026-12-12 07:02 | yes |  | Lane F: mailing-list ledger (12 Dec 2026, ~07:00 UTC) |
@@ -36,18 +37,20 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `GR-e2e` | 2026-12-12 12:16 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
 | `GR-send` | 2026-12-12 12:24 | no |  |  |
 | `GX-blk` | 2026-12-12 12:58 | no |  |  |
-| `GX-kernels` | 2026-12-12 13:02 | no |  |  |
-| `GX-misc` | 2026-12-12 11:36 | no |  |  |
-| `GX-net` | 2026-12-12 13:53 | no |  |  |
+| `GX-kernels` | 2026-12-12 14:24 | no |  |  |
+| `GX-misc` | 2026-12-12 14:32 | no |  |  |
+| `GX-net` | 2026-12-12 14:29 | no |  |  |
+| `GX-privcmd` | 2026-12-12 14:29 | no |  |  |
 | `H-xen-grub-winpv-rfc` | 2026-12-12 07:30 | no |  |  |
 | `H1-e2e` | 2026-12-12 10:56 | yes | results.json | Lane H1-e2e: end-to-end test of the two mailed xenstored fixes |
 | `H1-review-carbon` | 2026-12-12 08:14 | yes | verdict.json | Hostile Review of H1 C `xenstored` RFC Kit (`H1-review-carbon`) |
 | `H1-xenstored` | 2026-12-12 09:30 | yes | verdicts.json | Lane H1: C xenstored bundle 03 split, and the mailed patches 04..08 and 11 |
 | `H2-public-fixes` | 2026-12-12 09:49 | yes | verdicts.json | Lane H2: public bug-fix kits for Xen, GRUB and the Windows PV drivers |
-| `H3-xen-boundary` | 2026-12-12 07:56 | yes | verdicts.json | Lane H3: eight published Xen fixes checked against current Xen |
+| `H3-xen-boundary` | 2026-12-12 14:18 | yes | verdicts.json | Lane H3: eight published Xen fixes checked against current Xen |
 | `I-qusal148` | 2026-12-12 12:17 | yes |  | Lane I: ben-grande/qusal#148 review answers (2026-12-12) |
 | `INFRA-e2e1` | 2026-12-12 12:52 | yes |  | INFRA-e2e1: second nested Qubes OS 4.3.2 lab host |
 | `INFRA2` | 2026-12-12 13:27 | yes |  | perf3bm: second bare-metal Qubes OS 4.3.2 host (INFRA2, 12 Dec 2026) |
+| `INFRA3` | 2026-12-12 14:23 | yes |  | INFRA3: extra compute hosts (12 Dec 2026, ~14:20 UTC) |
 | `J-ci` | 2026-12-12 08:01 | yes |  | Lane J: red CI on our open upstream PRs (12 Dec 2026) |
 | `J1-judge` | 2026-12-12 08:42 | yes | verdicts.json | J1 judge: which of the 12 prepared submissions should go out (12 Dec 2026) |
 | `J2-judge` | 2026-12-12 08:50 | yes | verdicts.json | J2 judge: L1c kits (u2f, pdf-converter x2, split-ssh) |
@@ -65,7 +68,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `L1a-yubikey-remote-splitgpg` | 2026-12-12 08:27 | yes |  | Lane L1a: submission kits for yubikey (i-1), Split GPG trustdb (i-4), remote support sshd (i-7) |
 | `L1b-firewall-gui-builder` | 2026-12-12 10:16 | no |  |  |
 | `L1c-qubes-apps` | 2026-12-12 08:21 | yes |  | Lane L1c: QubesOS app repositories (input-proxy, pdf-converter, split-ssh, u2f) |
-| `L2-e2e-gui` | 2026-12-12 13:59 | no |  |  |
+| `L2-e2e-gui` | 2026-12-12 14:01 | no |  |  |
 | `L2-gui-installer` | 2026-12-12 09:48 | yes |  | Lane L2 (GUI and installer): submission kits, nothing posted |
 | `L3-e2e-ipc` | 2026-12-12 13:17 | yes | status.json | L3 (qrexec / vchan / QubesDB / file copy / split-gpg2): end-to-end proofs, 12 Dec 2026 |
 | `L3a-community-vpn` | 2026-12-12 07:39 | yes |  | L3a: community VPN / hardening / NixOS submission kits (12 Dec 2026) |
@@ -75,14 +78,15 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `L5-e2e-whonix` | 2026-12-12 11:44 | no |  |  |
 | `L6-e2e-mirage` | 2026-12-12 13:27 | yes | status.json | L6b: end-to-end proof for 5 MirageOS PRs |
 | `L7-e2e-windows` | 2026-12-12 13:10 | yes | status.json | L7: Windows / QWT PRs, end-to-end proof (status 2026-12-12 ~11:40 UTC) |
-| `L7b` | 2026-12-12 14:10 | no |  |  |
+| `L7b` | 2026-12-12 14:28 | no |  |  |
 | `L8-e2e-build-boot` | 2026-12-12 13:20 | no |  |  |
 | `LABMUX` | 2026-12-12 13:28 | yes |  | LABMUX: concurrent SSH access to the nested lab dom0s (12 Dec 2026) |
 | `LBL` | 2026-12-12 13:33 | no |  |  |
 | `M-mail-forges` | 2026-12-12 12:11 | yes |  | Lane M: mail kits for projects on forges without an account (2026-12-12) |
 | `M2` | 2026-12-12 12:14 | yes |  | Lane M2: correction mails for the Devuan and Alpine series (12 Dec 2026, ~12:13 UTC) |
 | `MF241` | 2026-12-12 12:28 | yes | status.json | Lane MF241: mirage/qubes-mirage-firewall#241, Randomconv change requested by palainp |
-| `MV` | 2026-12-12 14:07 | no |  |  |
+| `MV` | 2026-12-12 14:17 | no |  |  |
+| `MV2` | 2026-12-12 14:27 | no |  |  |
 | `N1-xen-fresh` | 2026-12-12 12:17 | yes |  | Lane N1: Xen and kernel freshness (12 December 2026) |
 | `N2-core-fresh` | 2026-12-12 08:24 | yes | results.json | Lane N2 summary: fresh upstream Qubes core commits (12 December 2026) |
 | `N3-rust-vhost-fresh` | 2026-12-12 08:14 | yes | results.json | Lane N3 Summary: Fresh Upstream Review of Qubes Experimental Rust vhost/virtio Stack |
@@ -95,12 +99,13 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `PX1` | 2026-12-12 12:14 | yes | status.json | PX1: raw logs of the live lab runs behind four perf PRs |
 | `PX2` | 2026-12-12 12:28 | no |  |  |
 | `Q-mirage` | 2026-12-12 09:02 | yes |  | Lane Q: mirage/qubes-mirage-firewall #241 and #242 |
-| `QI-fix` | 2026-12-12 13:45 | no |  |  |
+| `QI-fix` | 2026-12-12 14:32 | no |  |  |
 | `R-pr-descriptions` | 2026-12-12 08:22 | yes | results.json | Lane R: PR description corrections (12 Dec 2026) |
 | `S-qubsd` | 2026-12-12 08:11 | yes | results.json | Lane S: quBSD PR #14 `.Xresources` race closed |
-| `SFX` | 2026-12-12 14:05 | no |  |  |
+| `SFX` | 2026-12-12 14:31 | no |  |  |
 | `SG` | 2026-12-12 13:25 | yes | status.json | Lane SG: unman/shaker git-qrexec stdin bug (12 Dec 2026) |
 | `SPLIT` | 2026-12-12 13:41 | no |  |  |
+| `SPLIT2` | 2026-12-12 14:20 | yes |  | SPLIT2 summary (12 Dec) |
 | `T1-tracker` | 2026-12-12 13:34 | no |  |  |
 | `T2` | 2026-12-12 12:16 | yes |  | Lane T2: tracker corrections from qusal#148 review and lane M end-to-end runs (12 Dec) |
 | `T3` | 2026-12-12 13:53 | no |  |  |
@@ -111,7 +116,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `TR2b` | 2026-12-12 12:23 | no |  |  |
 | `TR2c` | 2026-12-12 12:11 | no |  |  |
 | `TR2d` | 2026-12-12 12:22 | no |  |  |
-| `XK-e2e` | 2026-12-12 14:10 | no |  |  |
+| `VS` | 2026-12-12 14:32 | no |  |  |
+| `XK-e2e` | 2026-12-12 14:29 | no |  |  |
 | `XK-review-carbon` | 2026-12-12 08:49 | yes | verdicts.json | Lane XK-review-carbon: Hostile Review of Nine Anonymous Xen RFC Patch Kits |
 | `orch-grub` | 2026-12-12 08:26 | no |  |  |
 | `orch-wt` | 2026-12-12 08:00 | no |  |  |
@@ -209,3 +215,27 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 - Steer received: ben/marmarek (Matrix chat 13:21-13:36), palainp forum #101 (maintainer-view pre-review, calm replies, issue first
   for Mirage). Rules 7d/7e/7f. MV lane (Mirage PRs maintainer-view review, analysis only) ses_d956c8ea1ffe4DjIOmQPho8GHL.
 - SFX done: 197 open items suffixed; #11398 -> [sec:low]; yubikey#25 -> [bug:mid].
+- 15:2x UTC: INFRA3 (aws2 compute host in another region) ses_d95678e4bffefHBcBMrGeAI71a; VS (completeness sweep: evidence
+  tiers, corrections, submission backlog, batches for fan-out) ses_d956784f8ffeYhrVnqQ6ORVSqP; SPLIT2 (one problem per issue)
+  ses_d956727f4ffeS7KEDsV4W4RcLI. When INFRA3 reports: move GX builds and XK nested-Xen runs to aws2, fan XK's remaining
+  patches and GX tests out to parallel lanes. When VS reports: launch one E2E lane per batch and one kit lane per project.
+- perf2bm dom0 still on kernel 6.18.64 (QSB-129 kernel 6.18.66-2 pending); update + reboot only in a quiet window (announce
+  in BRIEF + Matrix first). Main lab: reboot into 6.18.66-2 pending until L4 finishes.
+- Resume kit: automations.json + matrix/forum state + RESUME section 7 (ops 09c4bf9), tracker AGENTS resumable rule 7e0e5a1.
+- 15:15 UTC user: new AWS account credentials ~/aws2 (own quotas) -> INFRA3 told to launch KVM-capable m8i hosts there
+  (aws3/aws4). Host alias `aws2` (16 vCPU, no /dev/kvm) is build-only: GX-build and XK-e2e builds moved there.
+  ~/aws2 added to the encrypted resume bundle. Transcripts backup 14:10Z published (GitHub release + AWS + Radicle).
+- MV done (keep #241, miragevpn#25, smr#46; rework/simplify #242, dnshole#13, mirage-qubes#84 split, ssh-agent#20).
+  MV2 prepares + E2E-tests the smaller revisions (no posting) ses_d956158ceffeVuSynm77iN5hAs; automation
+  aut_26a9eb515001oWQj8yys124g3R fires 13 Dec 16:00 Paris to post them after a judge pass (rule 7e waiting period).
+- ~14:40 UTC: INFRA3 done: aws3 + aws4 = second AWS account (~/aws2), us-east-1, m8i.8xlarge, /dev/kvm nested=Y, ~USD 1.79/h
+  each; aws2 alias = Hetzner cpx62 Helsinki, build-only, EUR 0.177/h. No stop date set: review when lanes finish.
+  ~/vultr opens an unrelated third party's account (negative balance): NOT used; flagged to the user.
+  INFRA4 (nested Qubes labs on aws3/aws4) ses_d9559718fffeePAid6LNxBGm4E. GX-misc builds moved to aws3; XK-e2e told to fan
+  nested-Xen VMs out on aws3/aws4 and write REMAINING.md; L7b's Whonix-Installer KVM run on aws4.
+- SPLIT2 done: qubes-issues#11383 split -> #11401, #11402 (Minor template); core-admin-client#545 Fixes lines updated; all
+  other bundles kept with reasons (SPLIT2/ on AWS).
+- GX-kernels/READY written by the orchestrator 14:20Z (both kernels built; no smoke check yet; first lane appends one).
+  GX-privcmd: Opus refused twice (no lane dir) -> relaunched on Gemini Carbon ses_d9557fb1dffeHwMx2psW5fLdFr.
+- Matrix formatting: matrix_md.py (markdown-it-py, fallback simple renderer), intro post pinned and reformatted, digest
+  filtered to public actions; rule in all AGENTS/skills/BRIEF + tracker 431168f.

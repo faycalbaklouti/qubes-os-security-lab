@@ -1,11 +1,13 @@
-Running now:
-- Maintainer-view review of our open Mirage PRs (analysis only, per palainp's forum feedback).
-- Xen hypervisor fixes: booting the remaining Xen patches in nested Xen, before and after each fix, ahead of mailing them to xen-devel.
-- Linux Xen drivers: stock and patched kernels for the blkfront, blkback, netfront, netback and xen patches; each gets a two-VM test before it is mailed.
-- Windows tools: before/after runs for six QWT PRs on a bare-metal Qubes host, plus Whonix-Installer under VirtualBox.
-- Whonix/Kicksecure: live run of eight PRs in a nested Qubes lab.
-- onion-grater#16: same test on real Qubes-Whonix (it already passed on KVM Whonix).
-- Performance PRs core-admin#1007, admin-client#540, desktop-linux-common#83: RPM builds and timing re-runs on bare metal with KSM off.
-- Builder and boot PRs: the last 5 of 16 end-to-end runs.
-- Remaining proof runs for core-admin, GUI and agent PRs.
-- anaconda first-boot fix: full Qubes install and first boot in a nested VM.
+### Running now
+- **Xen hypervisor fixes:** remaining patches booted in nested Xen, before and after each fix, ahead of xen-devel
+- **Linux Xen drivers:** blkfront, blkback, netfront, netback and xen patches tested on the new kernels, before and after
+- **privcmd:** reproduction in a PVH guest and a check of who can reach each bug
+- **Windows tools:** six QWT PRs on a bare-metal Qubes host, and Whonix-Installer under VirtualBox
+- **Whonix/Kicksecure:** eight PRs in a nested Qubes lab
+- **onion-grater#16:** the same test on real Qubes-Whonix
+- **Mirage:** smaller, more general versions of four PRs, posted no earlier than tomorrow 15:00 UTC
+- **Performance:** core-admin#1007, admin-client#540 and desktop-linux-common#83 rebuilt as RPMs and timed on bare metal without KSM
+- **Builders and boot:** the last 5 of 16 end-to-end runs
+- **Completeness sweep:** the real evidence level of every tracker finding, and what is left to submit
+- **Test capacity:** two more nested Qubes labs on new KVM hosts
+- **anaconda first boot:** full Qubes install and first boot in a nested VM

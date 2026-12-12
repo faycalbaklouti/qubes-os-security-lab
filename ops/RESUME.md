@@ -41,6 +41,8 @@ Addresses are not published. Find them with the credentials in section 4.
 | `e2e1`, `e2e1-dom0`, `e2e1-lab3-dom0` | Second AWS host with more nested labs on one base image (KSM on) | `awsops.py status`; lab layout in `/srv/e2e/README.md` on that host |
 | `perf2bm` | Bare-metal Qubes OS 4.3.2 (OVH RISE-1), dom0 root over SSH, real Xorg `:0`; KSM off | OVH API (`ovh3` credential) `GET /dedicated/server`; notes `ops/tools/cloud/HOST.md`; push key on the lab host under `/srv/qubes-lab/runs/perf2-bm-20261210/install/secrets/` |
 | `perf3bm` | Second bare-metal Qubes OS 4.3.2 host (OVH RISE-1, London, `ovh3` account, up since 12 Dec 13:20 UTC), real Xorg `:0`, KSM off; preferred for dom0 package swaps | OVH API (`ovh3`) `GET /dedicated/server`; SSH key `~/.ssh/perf3bm-push`; host notes in lane INFRA2's `SUMMARY.md` on the lab host |
+| `aws2` | Build-only host (Hetzner Cloud cpx62, Helsinki, 16 vCPU, no `/dev/kvm`), SSH user root, KSM on | Hetzner Cloud API (`~/hetzner`) `GET /v1/servers` (name `qubes-lab-aws2`); key `~/.ssh/qubes-aws-ed25519`; notes `INFRA3/SUMMARY.md` on the lab host |
+| `aws3`, `aws4` | KVM hosts for nested Xen/KVM test VMs, Windows under KVM and builds (AWS m8i.8xlarge on-demand, us-east-1, second AWS account), user ubuntu, KSM on | boto3 with `~/aws2`, us-east-1, tag Name `qubes-lab-aws3` / `qubes-lab-aws4`; key `~/.ssh/qubes-aws-ed25519` |
 
 Shared-host rules (locks, memory, cleanup) are in `BRIEF.md`.
 
@@ -48,7 +50,9 @@ Shared-host rules (locks, memory, cleanup) are in `BRIEF.md`.
 
 | File on the workstation | Used for |
 |---|---|
-| `~/aws` | AWS API (EC2 instances, volumes) |
+| `~/aws` | AWS API (EC2 instances, volumes), first account |
+| `~/aws2` | AWS API, second account (own vCPU quotas; used for the extra KVM and build hosts from 12 Dec) |
+| `~/hetzner` | Hetzner Cloud API token (build host `aws2`) |
 | `~/ghub` | GitHub token of the publishing account (API, pushes) |
 | `~/ovh3`, `~/ovh4` | OVH API (`key: ... app_secret=... consumer_key=... realm=...`) |
 | `~/.config/hydroxide/` (auth + `bridge.pass`) | Proton mail bridge for mailing-list sends and the mail watcher |
@@ -93,6 +97,7 @@ one; `ops/tools/ops_sync.py` refreshes this folder and the credentials bundle.
    `ops/completion-2026-12-12/matrix-state.json`, `forum-state.json`, `matrix-LANES.md` (as `LANES.md`) and
    `matrix-LEADS.md` (as `LEADS.md`) into `.../matrix/`. Copy `ops/agents/*` and `skills/*` back to
    `~/.config/opencode/` and `~/AGENTS.md`.
+   `pip install --user markdown-it-py` gives Matrix posts full Markdown rendering (the bot works without it).
 3. Start the two fast steer waiters as background commands and restart each one every time it returns:
    `python3 matrix/matrix_bot.py wait 14000` (Matrix: the user or `@*:invisiblethingslab.com` wrote) and
    `python3 matrix/forum_watch.py wait 14000` (new post in the audit forum thread).

@@ -6,7 +6,7 @@ The token belongs to the user's account (@burazicu:matrix.org), so every message
 
 Usage:
   matrix_bot.py create                 create the status room once (ids kept in matrix-state.json)
-  matrix_bot.py post [--public] FILE   post FILE ('-' = stdin) to the status room, or to qubes-public with --public
+  matrix_bot.py post [--public] [--ping] FILE   post Markdown FILE ('-' = stdin) to the status room, or to qubes-public with --public
   matrix_bot.py digest                 post new public actions and changed LANES.md / LEADS.md (quiet if nothing new)
   matrix_bot.py read [N]               print the last N messages of the status room (default 20)
   matrix_bot.py note TEXT...           post a one-line [agent] note (lane started/finished)
@@ -27,6 +27,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import matrix_md  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ORCH = os.path.dirname(HERE)
 TOKEN_FILE = '/home/user/matrix-org-tok'
@@ -38,7 +41,11 @@ MARK = '[agent]'
 ACTIONS = os.path.join(ORCH, 'ACTIONS.md')
 LANES = os.path.join(HERE, 'LANES.md')
 LEADS = os.path.join(HERE, 'LEADS.md')
-HOSTS = {'perf2bm': 'bare-metal host 1', 'perf3bm': 'bare-metal host 2', 'e2e1': 'lab host', '<local-dispvm>': 'workstation'}
+HOSTS = {'perf2bm': 'bare-metal host 1', 'perf3bm': 'bare-metal host 2', 'e2e1': 'lab host', '<local-dispvm>': 'workstation',
+         'aws2': 'build host', 'aws3': 'KVM host 1', 'aws4': 'KVM host 2'}
+# The digest lists public actions only: lines that name a public artifact, and none about infrastructure or money.
+PUBLIC_ACTION = re.compile(r'github\.com/|[\w.-]+/[\w.-]+(?:#|__)\d+|\b[\w.-]+#\d+|Message-ID|@proton\.me>|\bmailed\b|\bsent\b|\btracker\b')
+INTERNAL = re.compile(r'\b(launched|ordered|order \d|instance|quota|USD|EUR|Hetzner|OVH|on-demand|podman image|lock)\b', re.I)
 
 
 def token():
@@ -156,6 +163,16 @@ def linkify(text):
 
 
 def to_html(text):
+    UNRESOLVED.clear()
+    h = matrix_md.render(text, linkify)
+    if h is None:
+        h = simple_html(text)
+    if UNRESOLVED:
+        print('warning: unlinked references: ' + ', '.join(sorted(set(UNRESOLVED))), file=sys.stderr)
+    return h
+
+
+def simple_html(text):
     out, in_list = [], False
     for line in text.split('\n'):
         esc = linkify(line)
@@ -171,9 +188,22 @@ def to_html(text):
         out.append(f'<p>{esc}</p>' if esc.strip() else '')
     if in_list:
         out.append('</ul>')
-    if UNRESOLVED:
-        print('warning: unlinked references: ' + ', '.join(sorted(set(UNRESOLVED))), file=sys.stderr)
     return ''.join(out)
+
+
+MXID = r'@[a-z0-9._=-]+:[a-z0-9.-]+[a-z0-9]'
+
+
+def with_mark(text):
+    """Start the plain body with [agent]; a leading '# Title' becomes a bold title line."""
+    text = text.strip()
+    if text.startswith(MARK):
+        return text
+    first, _, rest = text.partition('\n')
+    m = re.match(r'#{1,6}\s+(.*)$', first)
+    if m:
+        first = f'**{m.group(1).strip()}**'
+    return f'{MARK} {first}' + ('\n' + rest if rest else '')
 
 
 def send(room, text, mentions=None, html_body=None):
@@ -206,14 +236,12 @@ def cmd_create():
 
 
 def cmd_post(args):
-    public = '--public' in args
-    args = [a for a in args if a != '--public']
+    """post [--public] [--ping] FILE|-: Markdown text; user IDs ping only with --ping."""
+    public, ping = '--public' in args, '--ping' in args
+    args = [a for a in args if a not in ('--public', '--ping')]
     text = sys.stdin.read() if args[0] == '-' else open(args[0]).read()
-    text = text.strip()
-    if not text.startswith(MARK):
-        text = f'{MARK} {text}'
-    text = scrub(text)
-    mentions = re.findall(r'@[a-z0-9._=-]+:[a-z0-9.-]+', text)
+    text = scrub(with_mark(text))
+    mentions = re.findall(MXID, text) if ping else []
     room = PUBLIC_ROOM if public else load()['room']
     print(send(room, text, mentions))
 
@@ -234,6 +262,7 @@ def cmd_digest():
     lines = open(ACTIONS).read().splitlines()
     start = s.get('actions_seen', len(lines))
     new = [l[2:] for l in lines[start:] if l.startswith('- ')]
+    new = [l for l in new if PUBLIC_ACTION.search(l) and not INTERNAL.search(l)]
     s['actions_seen'] = len(lines)
     lanes = section_changed(s, 'lanes_hash', LANES)
     leads = section_changed(s, 'leads_hash', LEADS)
@@ -241,13 +270,19 @@ def cmd_digest():
         save(s)
         print('nothing new')
         return
-    parts = [f'{MARK} Status at {time.strftime("%H:%M UTC", time.gmtime())}']
+    parts = [f'{MARK} **Status at {time.strftime("%H:%M UTC", time.gmtime())}**']
     if new:
-        shown = new[-15:]
-        parts.append('Public actions since the last update:')
-        parts += [f'- {re.sub(r"^2026-12-12 ", "", l)[:300]}' for l in shown]
+        shown = new[-20:]
+        stripped = [re.sub(r'([\w.-]+/[\w.-]+)__(\d+)', r'\1#\2', re.sub(r'^\d{4}-\d{2}-\d{2} ', '', l))[:300]
+                    for l in shown]
+        items = ['- ' + l for l in stripped]
         if len(new) > len(shown):
-            parts.append(f'(and {len(new) - len(shown)} earlier ones; full log in the tracker ops folder)')
+            items.append(f'- and {len(new) - len(shown)} earlier ones (full log: ops/completion-2026-12-12/ACTIONS.md in the tracker)')
+        parts += ['', f'### Posted since the last update ({len(new)})', '']
+        if len(items) > 6:
+            parts += ['<details>', '', f'<summary>Show all {len(new)}</summary>', ''] + items + ['', '</details>']
+        else:
+            parts += items
     if lanes:
         parts += ['', lanes]
     if leads:
@@ -258,14 +293,12 @@ def cmd_digest():
 
 
 def cmd_edit(args):
-    """matrix_bot.py edit [--public] EVENT_ID FILE: replace the text of one of our earlier posts (no new pings)."""
-    public = '--public' in args
-    args = [a for a in args if a != '--public']
+    """edit [--public] [--ping] EVENT_ID FILE: replace the text of one of our earlier posts (never re-pings)."""
+    public, ping = '--public' in args, '--ping' in args
+    args = [a for a in args if a not in ('--public', '--ping')]
     event_id, path = args[0], args[1]
-    text = scrub(open(path).read().strip())
-    if not text.startswith(MARK):
-        text = f'{MARK} {text}'
-    mentions = re.findall(r'@[a-z0-9._=-]+:[a-z0-9.-]+', text)
+    text = scrub(with_mark(open(path).read()))
+    mentions = re.findall(MXID, text) if ping else []
     h = to_html(text)
     room = PUBLIC_ROOM if public else load()['room']
     new = {'msgtype': 'm.text', 'body': text, 'format': 'org.matrix.custom.html', 'formatted_body': h,
@@ -279,12 +312,14 @@ def cmd_edit(args):
 
 
 def cmd_note(args):
-    """matrix_bot.py note TEXT...: post a one-line [agent] note to the status room (lane started/finished, task status)."""
-    text = ' '.join(args).strip()
+    """note [--ping] TEXT...|-: post a short [agent] note (Markdown) when a lane or task starts or finishes."""
+    ping = '--ping' in args
+    args = [a for a in args if a != '--ping']
+    text = (sys.stdin.read() if args == ['-'] else ' '.join(args)).strip()
     if not text:
         sys.exit('note: empty')
-    text = scrub(text if text.startswith(MARK) else f'{MARK} {text}')
-    print(send(load()['room'], text, re.findall(r'@[a-z0-9._=-]+:[a-z0-9.-]+', text)))
+    text = scrub(with_mark(text))
+    print(send(load()['room'], text, re.findall(MXID, text) if ping else []))
 
 
 def cmd_read(args):
