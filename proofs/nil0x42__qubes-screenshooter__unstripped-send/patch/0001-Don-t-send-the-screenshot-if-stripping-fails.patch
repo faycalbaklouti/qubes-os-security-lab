@@ -1,0 +1,84 @@
+From 4e93ca415c02f693468254c89aa6fca87ec3e54c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 08:00:11 +0000
+Subject: [PATCH] Don't send the screenshot if stripping fails
+
+If xwininfo or ImageMagick is missing, or mogrify fails, the scripts
+still move the screenshot to the qube with the window border (qube
+name and label color) and metadata intact. Stop and show a
+notification instead.
+---
+ send-screenshot-to-active-vm | 13 +++++++++++--
+ send-screenshot-to-chosen-vm |  9 ++++++++-
+ 2 files changed, 19 insertions(+), 3 deletions(-)
+
+diff --git a/send-screenshot-to-active-vm b/send-screenshot-to-active-vm
+index 442482a..cb2e1d5 100755
+--- a/send-screenshot-to-active-vm
++++ b/send-screenshot-to-active-vm
+@@ -5,6 +5,12 @@
+ use strict;
+ use warnings;
+ 
++# tell the user why nothing was sent, then stop
++sub fail {
++    system 'notify-send', 'Qubes Screenshot', $_[0];
++    die "$_[0]\n";
++}
++
+ # - strip image's EXIF info
+ # - strip window borders from image
+ # - save screenshot on VM
+@@ -21,6 +27,7 @@ sub vm_screenshot {
+     /^_NET_ACTIVE_WINDOW: window id # (?<id>0x[0-9a-f]+), 0x0$/m
+         or die "unable to get active window\n";
+     $_ = `xwininfo -id "$+{id}" -stats`;
++    $? == 0 or fail 'Could not get window geometry, screenshot not sent';
+     /Relative.*X:\s+(?<x>[0-9]+)/m;
+     my $x = "$+{x}";
+     /Relative.*Y:\s+(?<y>[0-9]+)/m;
+@@ -31,10 +38,12 @@ sub vm_screenshot {
+     my $h = "$+{h}";
+ 
+     # prevent leaking VM name & border color, by stripping it
+-    system "mogrify -crop ${w}x${h}+${x}+${y} ${filepath}";
++    system('mogrify', '-crop', "${w}x${h}+${x}+${y}", $filepath) == 0
++        or fail 'Could not strip window border, screenshot not sent';
+ 
+     # strip EXIF infos from image (OPSEC)
+-    system "mogrify -strip ${filepath}";
++    system('mogrify', '-strip', $filepath) == 0
++        or fail 'Could not strip EXIF info, screenshot not sent';
+ 
+     # move image to VM
+     system 'qvm-move-to-vm', $vm, $filepath;
+diff --git a/send-screenshot-to-chosen-vm b/send-screenshot-to-chosen-vm
+index 846ae27..2ec63e1 100755
+--- a/send-screenshot-to-chosen-vm
++++ b/send-screenshot-to-chosen-vm
+@@ -5,6 +5,12 @@
+ use strict;
+ use warnings;
+ 
++# tell the user why nothing was sent, then stop
++sub fail {
++    system 'notify-send', 'Qubes Screenshot', $_[0];
++    die "$_[0]\n";
++}
++
+ # - strip image's EXIF info
+ # - save screenshot on VM
+ # - load screenshot in VM clipboard
+@@ -16,7 +22,8 @@ sub vm_screenshot {
+     my $remotepath = "~/QubesIncoming/dom0/${filename}";
+ 
+     # strip EXIF infos from image (OPSEC)
+-    system "mogrify -strip ${filepath}";
++    system('mogrify', '-strip', $filepath) == 0
++        or fail 'Could not strip EXIF info, screenshot not sent';
+ 
+     # move image to VM
+     system 'qvm-move-to-vm', $vm, $filepath;
+-- 
+2.43.0
+
