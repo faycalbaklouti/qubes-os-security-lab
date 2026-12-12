@@ -1,0 +1,117 @@
+++ hostname
+++ cat /proc/sys/kernel/random/boot_id
+host=xefi-test boot_id=12d9e04c-4425-40e5-aab8-af7cfc1e24df
++ echo 'host=xefi-test boot_id=12d9e04c-4425-40e5-aab8-af7cfc1e24df'
++ cat /proc/cmdline
+BOOT_IMAGE=(hd0,gpt3)/vmlinuz-6.11.4-301.fc41.x86_64 no_timer_check console=tty1 console=ttyS0,115200n8 systemd.firstboot=off root=UUID=815e66c2-6a8a-4984-a890-1a3c710bf933 rootflags=subvol=root
++ uname -r
+6.11.4-301.fc41.x86_64
++ findmnt /boot/efi
+TARGET    SOURCE    FSTYPE OPTIONS
+/boot/efi /dev/vda2 vfat   rw,relatime,fmask=0077,dmask=0077,codepage=437,iocharset=ascii,shortname=winnt,errors=remount-ro
++ dnf -y -q install dosfstools gdisk cpio libjcat openssl python3 xz
+Package "gdisk-1.0.10-2.fc41.x86_64" is already installed.
+Package "cpio-2.15-2.fc41.x86_64" is already installed.
+Package "openssl-1:3.2.2-9.fc41.x86_64" is already installed.
+Package "python3-3.13.0-1.fc41.x86_64" is already installed.
+Package "xz-1:5.6.2-2.fc41.x86_64" is already installed.
+
+Importing PGP key 0xE99D6AD1:
+ UserID     : "Fedora (41) <fedora-41-primary@fedoraproject.org>"
+ Fingerprint: 466CF2D8B60BC3057AA9453ED0622462E99D6AD1
+ From       : file:///etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-41-x86_64
+The key was successfully imported.
+[1/5] Verify package files              100% | 750.0   B/s |   3.0   B |  00m00s
+[2/5] Prepare transaction               100% |  83.0   B/s |   3.0   B |  00m00s
+[3/5] Installing json-glib-0:1.10.8-1.f 100% |   8.6 MiB/s | 583.2 KiB |  00m00s
+[4/5] Installing libjcat-0:0.2.5-1.fc41 100% |  11.5 MiB/s | 224.3 KiB |  00m00s
+warning: posix.fork(): .fork(), .exec(), .wait() and .redirect2null() are deprecated, use rpm.spawn() or rpm.execute() instead
+warning: posix.wait(): .fork(), .exec(), .wait() and .redirect2null() are deprecated, use rpm.spawn() or rpm.execute() instead
+warning: posix.exec(): .fork(), .exec(), .wait() and .redirect2null() are deprecated, use rpm.spawn() or rpm.execute() instead
+[5/5] Installing dosfstools-0:4.2-13.fc 100% |   1.0 MiB/s | 245.7 KiB |  00m00s+ sgdisk -Z /dev/vdb
++ sgdisk -n1:2048:0 -t1:ef00 '-c1:EFI System' /dev/vdb
+Creating new GPT entries in memory.
+The operation has completed successfully.
++ partprobe /dev/vdb
++ sleep 1
++ mkfs.vfat -F32 -n ESP /dev/vdb1
+mkfs.fat 4.2 (2021-01-31)
++ umount /boot/efi
++ sed -i 's|^\(UUID=[^ ]*[[:space:]]\+/boot/efi\)|#orig \1|' /etc/fstab
+++ blkid -s UUID -o value /dev/vdb1
++ echo 'UUID=A64C-2856 /boot/efi vfat umask=0077,shortname=winnt 0 2'
++ systemctl daemon-reload
++ mount /boot/efi
++ findmnt /boot/efi
+TARGET    SOURCE    FSTYPE OPTIONS
+/boot/efi /dev/vdb1 vfat   rw,relatime,fmask=0077,dmask=0077,codepage=437,iocharset=ascii,shortname=winnt,errors=remount-ro
++ mkdir -p /boot/efi/EFI/qubes /root/rpms
++ cd /root/rpms
++ rpm2cpio xen-hypervisor-4.19.6-5.fc41.x86_64.rpm
++ cpio -idm --quiet
++ find . -name '*.efi'
++ head
+./boot/efi/EFI/qubes/xen-4.19.6.efi
+./usr/lib64/efi/xen-4.19.6.efi
+++ find . -name 'xen-4.19.6*.efi' -o -name xen.efi
+++ head -1
++ cp ./boot/efi/EFI/qubes/xen-4.19.6.efi /boot/efi/EFI/qubes/xen.efi
++ rpm2cpio qubes-core-dom0-linux-kernel-install-4.3.26-1.fc41.x86_64.rpm
++ cpio -idm --quiet
++ find . -path '*install.d*' -type f
+./usr/lib/kernel/install.d/80-grub2.install
+./usr/lib/kernel/install.d/90-xen-efi.install
+./usr/lib/kernel/install.d/99-remove-bls.install
+++ uname -r
++ KV=6.11.4-301.fc41.x86_64
++ cp /boot/vmlinuz-6.11.4-301.fc41.x86_64 /boot/initramfs-6.11.4-301.fc41.x86_64.img /boot/efi/EFI/qubes/
+++ sed -e 's/^BOOT_IMAGE=[^ ]* //' -e 's/console=[^ ]*//g' /proc/cmdline
++ ARGS='no_timer_check   systemd.firstboot=off root=UUID=815e66c2-6a8a-4984-a890-1a3c710bf933 rootflags=subvol=root'
++ cat
++ cat /boot/efi/EFI/qubes/xen.cfg
+[global]
+default=6.11.4-301.fc41.x86_64
+
+[6.11.4-301.fc41.x86_64]
+options=loglvl=all dom0_mem=min:1024M dom0_mem=max:2048M console=com1 com1=115200,8n1 noreboot=0
+kernel=vmlinuz-6.11.4-301.fc41.x86_64 no_timer_check   systemd.firstboot=off root=UUID=815e66c2-6a8a-4984-a890-1a3c710bf933 rootflags=subvol=root console=hvc0
+ramdisk=initramfs-6.11.4-301.fc41.x86_64.img
++ efibootmgr -c -d /dev/vdb -p 1 -L 'Qubes OS' -l '\EFI\qubes\xen.efi'
+BootCurrent: 0001
+Timeout: 0 seconds
+BootOrder: 000A,0009,0000,0001,0002,0003,0004,0005,0006,0007,0008
+Boot0000* UiApp	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(462caa21-7614-4503-836e-8ab6f4662331)
+Boot0001* UEFI Misc Device	PciRoot(0x0)/Pci(0x3,0x0){auto_created_boot_option}
+Boot0002* UEFI Misc Device 2	PciRoot(0x0)/Pci(0x4,0x0){auto_created_boot_option}
+Boot0003* UEFI Misc Device 3	PciRoot(0x0)/Pci(0x5,0x0){auto_created_boot_option}
+Boot0004* UEFI PXEv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0){auto_created_boot_option}
+Boot0005* UEFI PXEv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64){auto_created_boot_option}
+Boot0006* UEFI HTTPv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)/Uri(){auto_created_boot_option}
+Boot0007* UEFI HTTPv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64)/Uri(){auto_created_boot_option}
+Boot0008* EFI Internal Shell	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(7c04a583-9e3e-4f1c-ad65-e05268d0b4d1)
+Boot0009* Fedora	HD(2,GPT,992db273-fa46-4b2b-aae3-41dfd3f3d021,0x1800,0x32000)/\EFI\fedora\shimx64.efi
+Boot000A* Qubes OS	HD(1,GPT,6d5d01db-ba1f-406d-b16e-da425e3d657d,0x800,0x1ff7df)/\EFI\qubes\xen.efi
++ grep -v '^ '
++ efibootmgr -v
+BootCurrent: 0001
+Timeout: 0 seconds
+BootOrder: 000A,0009,0000,0001,0002,0003,0004,0005,0006,0007,0008
+Boot0000* UiApp	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(462caa21-7614-4503-836e-8ab6f4662331)
+Boot0001* UEFI Misc Device	PciRoot(0x0)/Pci(0x3,0x0){auto_created_boot_option}
+Boot0002* UEFI Misc Device 2	PciRoot(0x0)/Pci(0x4,0x0){auto_created_boot_option}
+Boot0003* UEFI Misc Device 3	PciRoot(0x0)/Pci(0x5,0x0){auto_created_boot_option}
+Boot0004* UEFI PXEv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0){auto_created_boot_option}
+Boot0005* UEFI PXEv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64){auto_created_boot_option}
+Boot0006* UEFI HTTPv4 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv4(0.0.0.0,0,DHCP,0.0.0.0,0.0.0.0,0.0.0.0)/Uri(){auto_created_boot_option}
+Boot0007* UEFI HTTPv6 (MAC:525400123456)	PciRoot(0x0)/Pci(0x2,0x0)/MAC(525400123456,1)/IPv6([::],0,Static,[::],[::],64)/Uri(){auto_created_boot_option}
+Boot0008* EFI Internal Shell	FvVol(7cb8bdc9-f8eb-4f34-aaea-3ee4af6516a1)/FvFile(7c04a583-9e3e-4f1c-ad65-e05268d0b4d1)
+Boot0009* Fedora	HD(2,GPT,992db273-fa46-4b2b-aae3-41dfd3f3d021,0x1800,0x32000)/\EFI\fedora\shimx64.efi
+Boot000A* Qubes OS	HD(1,GPT,6d5d01db-ba1f-406d-b16e-da425e3d657d,0x800,0x1ff7df)/\EFI\qubes\xen.efi
++ ls -la /boot/efi/EFI/qubes
+total 83496
+drwx------. 2 root root     4096 Dec 12 16:46 .
+drwx------. 3 root root     4096 Dec 12 16:46 ..
+-rwx------. 1 root root 40301612 Dec 12 16:46 initramfs-6.11.4-301.fc41.x86_64.img
+-rwx------. 1 root root 16296296 Dec 12 16:46 vmlinuz-6.11.4-301.fc41.x86_64
+-rwx------. 1 root root      367 Dec 12 16:46 xen.cfg
+-rwx------. 1 root root 28881752 Dec 12 16:46 xen.efi

@@ -1,0 +1,59 @@
+
+######## PHASE 2 AFTER: patched 90-xen-efi.install, dnf reinstall kernel-core-6.17.10-100.fc41.x86_64 (same kernel-install add path)
+# host=xefi-test boot_id=8b1171b0-6d58-4a11-a094-b9c9110547e6 hypervisor=xen uname -r=6.11.4-301.fc41.x86_64 date=2026-12-12T16:54:18Z
+diff shipped -> patched:
+--- /root/t/shipped-90-xen-efi.install	2026-12-12 16:52:32.619581021 +0000
++++ /root/t/fixed-90-xen-efi.install	2026-12-12 16:54:18.097541836 +0000
+@@ -10,11 +10,12 @@
+ EFI_DIR=$(efibootmgr -v 2>/dev/null | awk '
+         /^BootCurrent:/ { current=$2; }
+         /^Boot....\* .*xen\.efi/ { 
+-            if ("Boot" current "*" == $1) {
+-                sub(".*File\\(", "");
+-                sub("\\\\xen.efi\\).*", "");
+-                gsub("\\\\", "/");
+-                print;
++            # efibootmgr < 18 prints File(\EFI\qubes\xen.efi),
++            # efibootmgr >= 18 prints .../\EFI\qubes\xen.efi
++            if ("Boot" current "*" == $1 && match($0, /\\[^()\t]*\\xen\.efi/)) {
++                path = substr($0, RSTART, RLENGTH - length("\\xen.efi"));
++                gsub("\\\\", "/", path);
++                print path;
+             }
+         }')
+ 
+installed /usr/lib/kernel/install.d/90-xen-efi.install <- fixed-90-xen-efi.install sha256=e59bc7336b6ab56e000588b905229aa39671e7d335e19cb939302f872024abe0
+BootCurrent: 000A
+BootOrder: 000A,0009,0000,0004,0005,0006,0007,0008,0001,0002,0003
+Boot0009* Fedora	HD(2,GPT,992db273-fa46-4b2b-aae3-41dfd3f3d021,0x1800,0x32000)/\EFI\fedora\shimx64.efi
+Boot000A* Qubes OS	HD(1,GPT,6d5d01db-ba1f-406d-b16e-da425e3d657d,0x800,0x1ff7df)/\EFI\qubes\xen.efi
++ dnf -y reinstall kernel-core-6.17.10-100.fc41.x86_64
+Reinstalling:
+ Reinstalling:       1 package
+[3/4] Reinstalling kernel-core-0:6.17.1 100% |  10.6 MiB/s |  28.4 MiB |  00m03s
+Complete!
+dnf exit=0
+--- ls /boot/efi/EFI/qubes
+initramfs-6.11.4-301.fc41.x86_64.img
+initramfs-6.17.10-100.fc41.x86_64.img
+vmlinuz-6.11.4-301.fc41.x86_64
+vmlinuz-6.17.10-100.fc41.x86_64
+xen.cfg
+xen.efi
+--- /boot/efi/EFI/qubes/xen.cfg
+[global]
+default=6.17.10-100.fc41.x86_64
+
+[6.11.4-301.fc41.x86_64]
+options=loglvl=all dom0_mem=min:1024M dom0_mem=max:2048M console=com1 com1=115200,8n1 noreboot=0
+kernel=vmlinuz-6.11.4-301.fc41.x86_64 no_timer_check   systemd.firstboot=off root=UUID=815e66c2-6a8a-4984-a890-1a3c710bf933 rootflags=subvol=root console=hvc0
+ramdisk=initramfs-6.11.4-301.fc41.x86_64.img
+[6.17.10-100.fc41.x86_64]
+options=loglvl=all dom0_mem=min:1024M dom0_mem=max:2048M console=com1 com1=115200,8n1 noreboot=0
+kernel=vmlinuz-6.17.10-100.fc41.x86_64 no_timer_check   systemd.firstboot=off root=UUID=815e66c2-6a8a-4984-a890-1a3c710bf933 rootflags=subvol=root console=hvc0
+ramdisk=initramfs-6.17.10-100.fc41.x86_64.img
+RESULT: xen.cfg HAS [6.17.10-100.fc41.x86_64], default=6.17.10-100.fc41.x86_64
++ EFI_DIR=/EFI/qubes
++ EFI_DIR=/boot/efi/EFI/qubes
+ESP vmlinuz-6.17.10-100.fc41.x86_64 identical to /boot copy
+ESP initramfs-6.17.10-100.fc41.x86_64.img identical to /boot copy
