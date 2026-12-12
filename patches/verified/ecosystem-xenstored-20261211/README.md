@@ -73,7 +73,7 @@ None of these patches was installed and run in a live Qubes qube, and none of th
 | [`50`](50-qubes-mirage-dnshole-anti-spoofing.diff) | `palainp/qubes-mirage-dnshole` `2ea93b74` | Client source-address check | Shim harness | |
 | [`51`](51-qubes-miragevpn-fragment-reassembly.diff) | `palainp/qubes-miragevpn` `10287804` | Use the reassembled packet | Shim harness | Functional |
 | [`52`](52-quBSD-host-command-and-clipboard-v2.diff) | `BawdyAnarchist/quBSD` `7e92efc6` | No host `eval` of jail data; `case` validation; `xrdb -nocpp`; paste gate | Shell suites; C ASan/UBSan | v2 |
-| [`53`](53-qusal-ssh-agent-wireguard-and-policy-v2.diff) | `ben-grande/qusal` `ec65bd82` | Agent opcode filter, `Endpoint` validation, DNS drop chain, audio policy events | 4 of 4 suites; network namespace | v2 |
+| [`53`](53-qusal-wireguard-endpoint-dns-and-audiovm-events-v3.patch) | `ben-grande/qusal` `ec65bd82` | `Endpoint` validation, DNS drop rules, `audiovm` policy events | pytest 11 of 11; qrexec policy parser; nftables in a network namespace; live event check on a 4.3 dom0 | v3, the head of [`ben-grande/qusal#148`](https://github.com/ben-grande/qusal/pull/148) (`5d329b7`). v2 is removed: its policy arguments used `:`, which qrexec rejects, and its agent filter was dropped because the maintainer prefers one upstream. |
 | [`54`](54-ansible-qubes-length-bounds.diff) | `Rudd-O/ansible-qubes` `0134e170` | Bound length fields from managed qubes | 3 of 3 new tests; 16 of 16 upstream probes | Accepted as is |
 
 ## What was left out
