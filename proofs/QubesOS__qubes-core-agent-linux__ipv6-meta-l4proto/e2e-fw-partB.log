@@ -1,0 +1,89 @@
+
+### environment
+host boot_id ef0697c8-6fe4-404b-a5cb-a2e10a927de9
+qubes-core-dom0-4.3.53-1.fc41.noarch
+xen-runtime-4.19.6-7.fc41.x86_64
+6.18.66-2.qubes.fc41.x86_64
+Sat Dec 12 03:14:11 PM UTC 2026
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+nftables-1.1.6-2.fc44.x86_64
+6.18.66-2.qubes.fc41.x86_64
+net qube firewall.py: /usr/lib/python3.14/site-packages/qubesagent/firewall.py md5 afb7ff8bb317bc5d9b07bda09a6d7b70
+(upstream main 573c5c0 and release4.3 firewall.py md5: afb7ff8bb317bc5d9b07bda09a6d7b70)
+client: 10.137.0.11 fd09:24ef:4179::a89:b  net qube: 10.137.0.10 fd09:24ef:4179::a89:a
+$ nft list table inet l1b  (in e2e-l1b-up)
+table inet l1b {
+	counter u4 {
+		packets 0 bytes 0
+	}
+
+	counter u6plain {
+		packets 0 bytes 0
+	}
+
+	counter u6ext {
+		packets 0 bytes 0
+	}
+
+	chain pre {
+		type filter hook prerouting priority -500; policy accept;
+		iifname "vif*" udp dport 9998 counter name "u4"
+		iifname "vif*" udp dport 9996 counter name "u6plain"
+		iifname "vif*" udp dport 9997 counter name "u6ext"
+	}
+}
+
+### B: IPv6 drop proto=udp vs a Destination Options header
+stock firewall.py restored: md5 afb7ff8bb317bc5d9b07bda09a6d7b70
+$ ip -6 addr show dev eth0; ip -6 route  (in e2e-l1b-cl)
+eth0             UP             fd09:24ef:4179::a89:b/128 fe80::216:3eff:fe5e:6c00/64 
+fd09:24ef:4179::a89:a dev eth0 metric 1024 pref medium
+fd09:24ef:4179::a89:b dev eth0 proto kernel metric 256 pref medium
+fe80::/64 dev eth0 proto kernel metric 256 pref medium
+default via fd09:24ef:4179::a89:a dev eth0 metric 1024 onlink pref medium
+$ qvm-firewall e2e-l1b-cl list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+RESULT [stock] rule accept                      plain UDP got out: 1, UDP with Destination Options got out: 1
+$ qvm-firewall e2e-l1b-cl list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     udp       -        -               -          -       -
+1   accept  -     -         -        -               -          -       -
+$ nft list table ip6 qubes-firewall | grep 'reject with'  (in e2e-l1b-fw)
+		ip6 nexthdr udp reject with icmpv6 admin-prohibited
+		reject with icmpv6 admin-prohibited
+$ nft --debug=netlink list table ip6 qubes-firewall | grep -B1 -A1 'cmp eq reg 1 0x00000011'  (in e2e-l1b-fw)
+ip6 qubes-firewall qbs-fd09-24ef-4179--a89-b 25
+  [ payload load 1b @ network header + 6 => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+RESULT [stock] rules drop proto=udp, accept     plain UDP got out: 0, UDP with Destination Options got out: 1
+$ diff -u firewall.py.stock firewall.py  (in e2e-l1b-fw)
+--- /root/firewall.py.stock	2026-12-12 15:14:35.952840215 +0000
++++ /usr/lib/python3.14/site-packages/qubesagent/firewall.py	2026-12-12 15:14:51.702203308 +0000
+@@ -546,7 +546,7 @@
+                 elif family == 6:
+                     proto = 'icmpv6' if rule['proto'] == 'icmp' \
+                         else rule['proto']
+-                    nft_rule += ' ip6 nexthdr {}'.format(proto)
++                    nft_rule += ' meta l4proto {}'.format(proto)
+ 
+             if 'dst4' in rule:
+                 nft_rule += ' ip daddr {}'.format(rule['dst4'])
+$ qvm-firewall e2e-l1b-cl list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+RESULT [fix] rule accept                        plain UDP got out: 1, UDP with Destination Options got out: 1
+$ qvm-firewall e2e-l1b-cl list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     udp       -        -               -          -       -
+1   accept  -     -         -        -               -          -       -
+$ nft list table ip6 qubes-firewall | grep 'reject with'  (in e2e-l1b-fw)
+		meta l4proto udp reject with icmpv6 admin-prohibited
+		reject with icmpv6 admin-prohibited
+$ nft --debug=netlink list table ip6 qubes-firewall | grep -B1 -A1 'cmp eq reg 1 0x00000011'  (in e2e-l1b-fw)
+ip6 qubes-firewall qbs-fd09-24ef-4179--a89-b 26
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+RESULT [fix] rules drop proto=udp, accept       plain UDP got out: 0, UDP with Destination Options got out: 0
+
+### done Sat Dec 12 03:15:06 PM UTC 2026
