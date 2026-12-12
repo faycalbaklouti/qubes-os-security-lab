@@ -1,0 +1,138 @@
+$ git -C src log -1 (stock base)
+d19b7de1a14db30e59918a16077499faa7c2bb16 2026-09-10 03:14:50 +0200 version 4.3.4
+
+#!/bin/bash
+# runs inside fedora:41: builds stock (d19b7de) and patched (d19b7de + kit patch) RPMs
+set -euxo pipefail
+dnf -y -q install rpm-build git python3 >/dev/null
+git config --global --add safe.directory "*"
+for v in stock patched; do
+  rm -rf /w/$v && mkdir -p /w/$v/{SOURCES,SPECS}
+  git -C /b/src worktree remove --force /w/wt-$v 2>/dev/null || true
+  git clone -q /b/src /w/wt-$v && git -C /w/wt-$v checkout -q d19b7de1a14db30e59918a16077499faa7c2bb16
+  if [ $v = patched ]; then git -C /w/wt-$v -c user.name=x -c user.email=x@x am -q /b/0001-Save-the-USB-keyboard-choice-in-initial-setup.patch; fi
+  git -C /w/wt-$v log -2 --format="%H %s"
+  ver=$(cat /w/wt-$v/version)
+  rel=1; [ $v = patched ] && rel=1.1.usbkbd
+  sed -e "s/@VERSION@/$ver/" -e "s/^Release:.*/Release:        $rel%{?dist}/" /w/wt-$v/qubes-anaconda-addon.spec.in > /w/$v/SPECS/qubes-anaconda-addon.spec
+  git -C /w/wt-$v archive --prefix=qubes-anaconda-addon-$ver/ -o /w/$v/SOURCES/qubes-anaconda-addon-$ver.tar.gz HEAD
+  rpmbuild -bb --define "_topdir /w/$v" --define "dist .fc41" /w/$v/SPECS/qubes-anaconda-addon.spec >/b/rpmbuild-$v.log 2>&1
+  mkdir -p /b/out/$v && cp /w/$v/RPMS/noarch/*.rpm /b/out/$v/
+done
+sha256sum /b/out/*/*.rpm
+
++ for v in stock patched
++ rm -rf /w/patched
++ mkdir -p /w/patched/SOURCES /w/patched/SPECS
++ git -C /b/src worktree remove --force /w/wt-patched
++ true
++ git clone -q /b/src /w/wt-patched
++ git -C /w/wt-patched checkout -q d19b7de1a14db30e59918a16077499faa7c2bb16
++ '[' patched = patched ']'
++ git -C /w/wt-patched -c user.name=x -c user.email=x@x am -q /b/0001-Save-the-USB-keyboard-choice-in-initial-setup.patch
++ git -C /w/wt-patched log -2 '--format=%H %s'
+ccdcd2f1cb28f616d00e4ada672d60ae525c6dce Save the USB keyboard choice in initial setup
+d19b7de1a14db30e59918a16077499faa7c2bb16 version 4.3.4
+++ cat /w/wt-patched/version
++ ver=4.3.4
++ rel=1
++ '[' patched = patched ']'
++ rel=1.1.usbkbd
++ sed -e s/@VERSION@/4.3.4/ -e 's/^Release:.*/Release:        1.1.usbkbd%{?dist}/' /w/wt-patched/qubes-anaconda-addon.spec.in
++ git -C /w/wt-patched archive --prefix=qubes-anaconda-addon-4.3.4/ -o /w/patched/SOURCES/qubes-anaconda-addon-4.3.4.tar.gz HEAD
++ rpmbuild -bb --define '_topdir /w/patched' --define 'dist .fc41' /w/patched/SPECS/qubes-anaconda-addon.spec
++ mkdir -p /b/out/patched
++ cp /w/patched/RPMS/noarch/qubes-anaconda-addon-4.3.4-1.1.usbkbd.fc41.noarch.rpm /b/out/patched/
++ sha256sum /b/out/patched/qubes-anaconda-addon-4.3.4-1.1.usbkbd.fc41.noarch.rpm /b/out/stock/qubes-anaconda-addon-4.3.4-1.fc41.noarch.rpm
+70d21832566297ce3cafe6c24744e0d92354c0534faa35d27dfffd285ed22db3  /b/out/patched/qubes-anaconda-addon-4.3.4-1.1.usbkbd.fc41.noarch.rpm
+fcb7e978b8ecc5daafa890388dc920f80ed1c15175e09802806afaec5d5c4029  /b/out/stock/qubes-anaconda-addon-4.3.4-1.fc41.noarch.rpm
+
+## file hashes inside the RPMs (ISO RPM / stock rebuild / patched)
+== build/x-iso-qubes-anaconda-addon-4.3.4-1.fc41.noarch.sums
+1285ceb2d306a80ed90527f934b596facb723d7aac590818a2c9537acdeb137e  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/__init__.py
+df71a0d6d508ee472f405c3f0984ec1250465eda3e818f9aa2c0b2778087c002  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/constants.py
+6c023510e0d26ccc8fef1c471d7be7a701fd929a87618280c5e041a35090177d  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/__init__.py
+9dcf3f1b6290da74dc8f9d63cb4a6281b8b1fd707c2349374507a6a855d94b59  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/spokes/__init__.py
+fc9d5bde2f3421c4ea5b00d5857472a397bc4f53625f9c86aef16156763b5577  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/spokes/qubes_os.glade
+7935a4e0b7a2a9c33d3e30ea0ea1c904922d1a15718b7569510fcfecbbaa4afd  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/spokes/qubes_os.py
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/__init__.py
+c0ba8a3e7d7d82f0b393d0fbc64bba26d9384e5c2bf35742aa9e4b8f6ba33de5  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/__main__.py
+38c8fb75aa01ac12287503898947316924e1cc69eedd248c2952001a3cf3e353  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/kickstart.py
+aa4cc57eed9500390c09bc79e793873c1cba1cd476316b4f432d33a2b3737599  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/qubes.py
+6b28c72024a8a551db0de45123a003880668a055b5b305d4976641257cb25315  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/qubes_interface.py
+3c43635cb665ef08858909bac27568fd8adef77c775d038769a7b3df38c8e9db  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/tasks.py
+52942bef90cd9c020faf5f0ea4629a30ea61ff8611fcd8188361dfbdbfc67e2c  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/tui/__init__.py
+9dcf3f1b6290da74dc8f9d63cb4a6281b8b1fd707c2349374507a6a855d94b59  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/tui/spokes/__init__.py
+a32712fabba9b3a2115957c6413ede9e7c1400d3a1c0e57cccb46d420687990a  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/tui/spokes/qubes_os.py
+20fbbdd300ff84f55a48520e3b969469885c5048f5c8d71b03bb490aae3a840b  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/utils.py
+1ea0c725ca0d19b4314020bb5f8c57666001778be96dff555ef2d6406ca745ec  ./usr/share/anaconda/dbus/confs/org_qubes_os_initial_setup.conf
+b22646ef9e464c9bf3700d395d9217e22b0c0d2c3ed18dc9b881851c33c74698  ./usr/share/anaconda/dbus/services/org_qubes_os_initial_setup.service
+8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643  ./usr/share/doc/qubes-anaconda-addon/LICENSE
+d60f198e133d055a190b0cf5342ae1f831187b5a61889574e694470252d211eb  ./usr/share/doc/qubes-anaconda-addon/README
+== build/x-qubes-anaconda-addon-4.3.4-1.1.usbkbd.fc41.noarch.sums
+1285ceb2d306a80ed90527f934b596facb723d7aac590818a2c9537acdeb137e  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/__init__.py
+df71a0d6d508ee472f405c3f0984ec1250465eda3e818f9aa2c0b2778087c002  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/constants.py
+6c023510e0d26ccc8fef1c471d7be7a701fd929a87618280c5e041a35090177d  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/__init__.py
+9dcf3f1b6290da74dc8f9d63cb4a6281b8b1fd707c2349374507a6a855d94b59  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/spokes/__init__.py
+fc9d5bde2f3421c4ea5b00d5857472a397bc4f53625f9c86aef16156763b5577  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/spokes/qubes_os.glade
+b47816b7a87e1bd7aeee0c43a06ea3c26a5d11c281f96fe2e9d8883bc9a7e12b  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/spokes/qubes_os.py
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/__init__.py
+c0ba8a3e7d7d82f0b393d0fbc64bba26d9384e5c2bf35742aa9e4b8f6ba33de5  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/__main__.py
+38c8fb75aa01ac12287503898947316924e1cc69eedd248c2952001a3cf3e353  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/kickstart.py
+aa4cc57eed9500390c09bc79e793873c1cba1cd476316b4f432d33a2b3737599  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/qubes.py
+6b28c72024a8a551db0de45123a003880668a055b5b305d4976641257cb25315  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/qubes_interface.py
+3c43635cb665ef08858909bac27568fd8adef77c775d038769a7b3df38c8e9db  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/tasks.py
+52942bef90cd9c020faf5f0ea4629a30ea61ff8611fcd8188361dfbdbfc67e2c  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/tui/__init__.py
+9dcf3f1b6290da74dc8f9d63cb4a6281b8b1fd707c2349374507a6a855d94b59  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/tui/spokes/__init__.py
+a32712fabba9b3a2115957c6413ede9e7c1400d3a1c0e57cccb46d420687990a  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/tui/spokes/qubes_os.py
+20fbbdd300ff84f55a48520e3b969469885c5048f5c8d71b03bb490aae3a840b  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/utils.py
+1ea0c725ca0d19b4314020bb5f8c57666001778be96dff555ef2d6406ca745ec  ./usr/share/anaconda/dbus/confs/org_qubes_os_initial_setup.conf
+b22646ef9e464c9bf3700d395d9217e22b0c0d2c3ed18dc9b881851c33c74698  ./usr/share/anaconda/dbus/services/org_qubes_os_initial_setup.service
+8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643  ./usr/share/doc/qubes-anaconda-addon/LICENSE
+d60f198e133d055a190b0cf5342ae1f831187b5a61889574e694470252d211eb  ./usr/share/doc/qubes-anaconda-addon/README
+== build/x-qubes-anaconda-addon-4.3.4-1.fc41.noarch.sums
+1285ceb2d306a80ed90527f934b596facb723d7aac590818a2c9537acdeb137e  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/__init__.py
+df71a0d6d508ee472f405c3f0984ec1250465eda3e818f9aa2c0b2778087c002  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/constants.py
+6c023510e0d26ccc8fef1c471d7be7a701fd929a87618280c5e041a35090177d  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/__init__.py
+9dcf3f1b6290da74dc8f9d63cb4a6281b8b1fd707c2349374507a6a855d94b59  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/spokes/__init__.py
+fc9d5bde2f3421c4ea5b00d5857472a397bc4f53625f9c86aef16156763b5577  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/spokes/qubes_os.glade
+7935a4e0b7a2a9c33d3e30ea0ea1c904922d1a15718b7569510fcfecbbaa4afd  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/spokes/qubes_os.py
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/__init__.py
+c0ba8a3e7d7d82f0b393d0fbc64bba26d9384e5c2bf35742aa9e4b8f6ba33de5  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/__main__.py
+38c8fb75aa01ac12287503898947316924e1cc69eedd248c2952001a3cf3e353  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/kickstart.py
+aa4cc57eed9500390c09bc79e793873c1cba1cd476316b4f432d33a2b3737599  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/qubes.py
+6b28c72024a8a551db0de45123a003880668a055b5b305d4976641257cb25315  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/qubes_interface.py
+3c43635cb665ef08858909bac27568fd8adef77c775d038769a7b3df38c8e9db  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/service/tasks.py
+52942bef90cd9c020faf5f0ea4629a30ea61ff8611fcd8188361dfbdbfc67e2c  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/tui/__init__.py
+9dcf3f1b6290da74dc8f9d63cb4a6281b8b1fd707c2349374507a6a855d94b59  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/tui/spokes/__init__.py
+a32712fabba9b3a2115957c6413ede9e7c1400d3a1c0e57cccb46d420687990a  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/tui/spokes/qubes_os.py
+20fbbdd300ff84f55a48520e3b969469885c5048f5c8d71b03bb490aae3a840b  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/utils.py
+1ea0c725ca0d19b4314020bb5f8c57666001778be96dff555ef2d6406ca745ec  ./usr/share/anaconda/dbus/confs/org_qubes_os_initial_setup.conf
+b22646ef9e464c9bf3700d395d9217e22b0c0d2c3ed18dc9b881851c33c74698  ./usr/share/anaconda/dbus/services/org_qubes_os_initial_setup.service
+8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643  ./usr/share/doc/qubes-anaconda-addon/LICENSE
+d60f198e133d055a190b0cf5342ae1f831187b5a61889574e694470252d211eb  ./usr/share/doc/qubes-anaconda-addon/README
+
+$ diff ISO-RPM stock-rebuild
+(identical)
+$ diff ISO-RPM patched
+6c6
+< 7935a4e0b7a2a9c33d3e30ea0ea1c904922d1a15718b7569510fcfecbbaa4afd  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/spokes/qubes_os.py
+---
+> b47816b7a87e1bd7aeee0c43a06ea3c26a5d11c281f96fe2e9d8883bc9a7e12b  ./usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/spokes/qubes_os.py
+$ diff -u spoke (ISO RPM vs patched RPM)
+--- build/x-iso-qubes-anaconda-addon-4.3.4-1.fc41.noarch/usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/spokes/qubes_os.py	2016-03-27 00:00:00.000000000 +0000
++++ build/x-qubes-anaconda-addon-4.3.4-1.1.usbkbd.fc41.noarch/usr/share/anaconda/addons/org_qubes_os_initial_setup/gui/spokes/qubes_os.py	2016-03-27 00:00:00.000000000 +0000
+@@ -754,6 +754,9 @@
+         self.qubes_data.usbvm = self.choice_usb.get_selected()
+         self.qubes_data.usbvm_with_netvm = self.choice_usb_with_netvm.get_selected()
+         self.qubes_data.allow_usb_mouse = self.choice_allow_usb_mouse.get_selected()
++        self.qubes_data.allow_usb_keyboard = (
++            self.choice_allow_usb_keyboard.get_selected()
++        )
+ 
+         self.qubes_data.whonix_vms = self.choice_whonix.get_selected()
+         self.qubes_data.whonix_default = self.choice_whonix_updates.get_selected()
+$ sha256sum *.rpm
+049e8861fb84c492df3b4fa8bacc6412765f416f0ee9d1b450732602dd3e3f92  build/out/iso-qubes-anaconda-addon-4.3.4-1.fc41.noarch.rpm
+70d21832566297ce3cafe6c24744e0d92354c0534faa35d27dfffd285ed22db3  build/out/patched/qubes-anaconda-addon-4.3.4-1.1.usbkbd.fc41.noarch.rpm
+fcb7e978b8ecc5daafa890388dc920f80ed1c15175e09802806afaec5d5c4029  build/out/stock/qubes-anaconda-addon-4.3.4-1.fc41.noarch.rpm
