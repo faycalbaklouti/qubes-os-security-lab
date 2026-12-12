@@ -17,7 +17,7 @@ Split-GPG keeps your private keys in an offline "vault" qube. Other qubes, such 
 
 Two things go wrong in classic Split-GPG (the `qubes.Gpg` service):
 
-1. **A client can change who the vault trusts, and the change sticks.** The vault lets a client pass `--trusted-key <key>`. GnuPG then treats that key as "ultimately trusted" and stores the result in the vault's trust database (`trustdb.gpg`). From then on, the vault reports signatures made with the attacker's key as fully valid, to every client qube, until the trust database is rebuilt.
+1. **A client can change who the vault trusts, and the change sticks.** The vault lets a client pass `--trusted-key <key>`. GnuPG then treats that key as "ultimately trusted" and stores the result in the vault's trust database (`trustdb.gpg`). From then on, the vault reports signatures made with the attacker's key as fully valid, to every client qube, until that key's ownertrust is reset.
 2. **A client can corrupt memory in the vault process.** If the 8-byte message header arrives in two pieces, the vault writes up to 49 bytes past the end of the 8-byte header buffer on its stack. On hardened Fedora builds this aborts the request. Nobody demonstrated code execution. Upstream fixed this in version 2.0.88 (commit `9502b1c`).
 
 Split-GPG2 (the `qubes.Gpg2` service) is a different program and contains none of this code.
@@ -37,7 +37,7 @@ You are affected only if you use classic Split-GPG, meaning you have a vault qub
 
 - **Who can attack:** any qube your dom0 policy allows to use the vault through `qubes.Gpg`. A typical case is a mail qube that was compromised by a malicious attachment.
 - **Trust change:** the attacker's key is treated as ultimately trusted in the vault, and that is stored on disk, so it survives reboots. Signature checks that any other qube runs through the vault then report the attacker's signatures as valid. A forged email or a tampered download can look correctly signed in a more trusted qube.
-- **How long it lasts:** in a test with GnuPG 2.4.4 the planted trust survived later normal use and an unrelated key import. It was cleared by rebuilding the trust database (`gpg --batch --update-trustdb`). It does **not** appear in `gpg --export-ownertrust`, so that command cannot be used to look for it.
+- **How long it lasts:** in a test with GnuPG 2.4.4 the planted trust survived later normal use and an unrelated key import. On GnuPG 2.4.5, 2.4.7 and 2.4.9 (tested 12 December 2026) rebuilding the trust database with `gpg --batch --update-trustdb` does **not** clear it. Resetting that key's ownertrust with `gpg --batch --import-ownertrust` does. The planted key does not appear in `gpg --export-ownertrust`, which is how the corrected check in WORKAROUNDS tells it apart from your own keys.
 - **Related trust settings:** the same client could also pass `--trust-model tofu` (which created a `tofu.db` in the vault) and `--trust-model classic` or `pgp` (which rewrite the trust model stored in `trustdb.gpg` for later requests).
 - **Memory bug:** the attacker can at least make the vault's `gpg-server` process fail for its own request. On builds without `_FORTIFY_SOURCE`, the stack is corrupted and the message stream goes out of step.
 - **Limits:** neither bug was shown to expose private keys, and no code execution was demonstrated.
@@ -101,9 +101,9 @@ Until a fixed package ships:
 
 1. Move client qubes to Split-GPG2 (`qubes.Gpg2`) where you can.
 2. In dom0, look at which qubes may call classic Split-GPG, and remove access you do not need. Only tighten rules. Do not add new `allow` rules.
-3. In the vault, run the check for keys that are treated as ultimately trusted although you never marked them so, and rebuild the trust database if it finds one.
+3. In the vault, run the check for keys that are treated as ultimately trusted although you never marked them so, and reset that key's ownertrust if it finds one.
 
-Exact commands: [WORKAROUNDS.md, section 11](../WORKAROUNDS.md#11-split-gpg-check-who-your-vault-trusts). The check and the clean-up were both tested against real GnuPG 2.4.4 while this page was written: the check flags a planted key and stays silent on a clean keyring, and the rebuild removes the planted trust while leaving your own keys ultimately trusted.
+Exact commands: [WORKAROUNDS.md, section 11](../WORKAROUNDS.md#11-split-gpg-check-who-your-vault-trusts). **Correction (12 December 2026):** the check and the clean-up this page pointed to before were wrong. The old check printed nothing after poisoning on GnuPG 2.4.5, 2.4.7 and 2.4.9, and `gpg --batch --update-trustdb` did not remove the planted trust. WORKAROUNDS section 11 now has a check that compares the ultimately trusted keys with `gpg --export-ownertrust`, and a clean-up that resets the key's ownertrust. Both were run end to end with GnuPG 2.4.9 and `qubes-gpg-split` 2.0.87 in throwaway qubes on a bare-metal Qubes OS 4.3 system, and the clean-up also with GnuPG 2.4.5 and 2.4.7 in containers.
 
 ## Technical details
 
