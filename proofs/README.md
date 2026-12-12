@@ -15,3 +15,34 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | Linux usbip (linux-usb RFC series, 4 patches): stub_rx use-after-free x2, URB array cleanup, vhci unsent unlinks | Unpatched and patched KASAN/UBSAN kernels from the same mainline commit, booted in two KVM guests (usbip server with dummy_hcd + g_zero, client with vhci_hcd) | Unpatched: three KASAN reports in usbip-host and a client hung forever in usb_kill_urb; patched: none, 500-2,000 iterations per case; attach/transfer/detach regression and a 1 MiB loopback check clean on both. Patch 3 uses failslab fault injection. | [README.md](linux__usbip__stub-rx-vhci-four-fixes/README.md) |
 | QubesOS/qubes-manager: OK after Apply starts a new "Allow full access" period (issue only) | Shipped qubes-manager 4.3.25-1 in dom0 on bare-metal Qubes OS 4.3.2, real Qube Settings window driven by pointer clicks, a throwaway qube behind a throwaway net qube | After the first period expired, OK saved a new 1-minute accept rule and the net qube applied it again; the reopened window shows the box ticked with 0 min. | [README.md](QubesOS__qubes-manager__fw-apply-ok/README.md) |
 | xen-devel RFC: tools/xenstored use-after-free after XS_RELEASE with a stubdomain (2 patches) | Xen staging fd1959f8f6f5 booted as a nested host; ASan xenstored stock / patch 1 / patch 2 / both; real libxl soft reset with the Qubes Linux stubdom, plus scripted runs | Stock: heap use-after-free write in handle_input and read in perm_allows_conn, xenstored dies; with both patches no ASan report and normal domain lifecycle works. Lab workarounds documented. | [README.md](xen__xenstored__release-stubdom-uaf/README.md) |
+| BawdyAnarchist/quBSD | quBSD harness runs behind BawdyAnarchist/quBSD#13 | see README | [README.md](BawdyAnarchist__quBSD__issue-13/README.md) |
+| Kicksecure/open-link-confirmation | open-link-confirmation option-injection runs behind Kicksecure/open-link-confirmation#5 | see README | [README.md](Kicksecure__open-link-confirmation__issue-5/README.md) |
+| Kicksecure/systemcheck | sudoers checks behind Kicksecure/systemcheck#7 | see README | [README.md](Kicksecure__systemcheck__issue-7/README.md) |
+| Kicksecure/tor-control-panel | tcp-write-torrc tests behind Kicksecure/tor-control-panel#6 | see README | [README.md](Kicksecure__tor-control-panel__issue-6/README.md) |
+| QubesOS/qubes-issues | qubes-core-admin unit tests behind qubes-issues#11371 and #11372 | see README | [README.md](QubesOS__qubes-issues__11371-11372/README.md) |
+| QubesOS/qubes-issues | qubes.GetDate and dom0 gntalloc unit tests behind qubes-issues#11373 | see README | [README.md](QubesOS__qubes-issues__11373/README.md) |
+| QubesOS/qubes-issues | qubes-core-admin CheckWithTemplate unit tests behind qubes-issues#11374 | see README | [README.md](QubesOS__qubes-issues__11374/README.md) |
+| QubesOS/qubes-issues | qubes-core-agent-linux network-namespace and CI runs behind qubes-issues#11375 and #11376 | see README | [README.md](QubesOS__qubes-issues__11375-11376/README.md) |
+| QubesOS/qubes-issues | qubes-core-qrexec harness and CI runs behind qubes-issues#11377 and #11378 | see README | [README.md](QubesOS__qubes-issues__11377-11378/README.md) |
+| QubesOS/qubes-issues | usb-proxy unit tests behind qubes-issues#11379 | see README | [README.md](QubesOS__qubes-issues__11379/README.md) |
+| QubesOS/qubes-issues | qubes-video-companion unit tests behind qubes-issues#11380 and #11381 | see README | [README.md](QubesOS__qubes-issues__11380-11381/README.md) |
+| QubesOS/qubes-issues | anti-evil-maid label harness behind qubes-issues#11382 | see README | [README.md](QubesOS__qubes-issues__11382/README.md) |
+| QubesOS/qubes-issues | qvm-backup-restore tests behind qubes-issues#11383 | see README | [README.md](QubesOS__qubes-issues__11383/README.md) |
+| QubesOS/qubes-issues | qui-devices markup unit tests behind qubes-issues#11384 | see README | [README.md](QubesOS__qubes-issues__11384/README.md) |
+| QubesOS/qubes-issues | google-chrome.repo checks behind qubes-issues#11385 | see README | [README.md](QubesOS__qubes-issues__11385/README.md) |
+| QubesOS/qubes-issues | Gentoo builder, qubes-gentoo eclass and Wayland agent harness runs behind qubes-issues#11386, #11387 and #11388 | see README | [README.md](QubesOS__qubes-issues__11386-11388/README.md) |
+| QubesOS/qubes-issues | sys-gui Salt pillar render and qubes-builderv2 checks behind qubes-issues#11389 and #11390 | see README | [README.md](QubesOS__qubes-issues__11389-11390/README.md) |
+| QubesOS/qubes-issues | ISO template-cache signature checks behind qubes-issues#11391 | see README | [README.md](QubesOS__qubes-issues__11391/README.md) |
+| QubesOS/qubes-issues | qvm-create-windows-qube install.sh checks behind qubes-issues#11392 | see README | [README.md](QubesOS__qubes-issues__11392/README.md) |
+| Rudd-O/ansible-qubes | ansible-qubes length-bound tests behind Rudd-O/ansible-qubes#22 | see README | [README.md](Rudd-O__ansible-qubes__issue-22/README.md) |
+| TrenchBoot/grub | GRUB multiboot ELF loader ASan harness behind TrenchBoot/grub#49 | see README | [README.md](TrenchBoot__grub__issue-49/README.md) |
+| TrenchBoot/landing-zone | landing-zone PCR18 harness behind TrenchBoot/landing-zone#78 | see README | [README.md](TrenchBoot__landing-zone__issue-78/README.md) |
+| Whonix/Whonix-Installer | Whonix-Installer build and unit tests behind Whonix/Whonix-Installer#4 | see README | [README.md](Whonix__Whonix-Installer__issue-4/README.md) |
+| Whonix/kloak | find_wl_compositor injection table and AppArmor check behind Whonix/kloak#59 | see README | [README.md](Whonix__kloak__issue-59/README.md) |
+| Whonix/qubes-whonix | replace-ips edge cases behind Whonix/qubes-whonix#10 | see README | [README.md](Whonix__qubes-whonix__issue-10/README.md) |
+| arkenoi/qubes-dispvm-fetch | dispvm-fetch extraction checks behind arkenoi/qubes-dispvm-fetch#1 | see README | [README.md](arkenoi__qubes-dispvm-fetch__issue-1/README.md) |
+| arkenoi/qubes-win-idd-driver | Testbed policy and screenshot-service checks behind arkenoi/qubes-win-idd-driver#10 | see README | [README.md](arkenoi__qubes-win-idd-driver__issue-10/README.md) |
+| freedomofpress/securedrop-workstation | copy_pub_key_to_usb tests behind freedomofpress/securedrop-workstation#2070 | see README | [README.md](freedomofpress__securedrop-workstation__issue-2070/README.md) |
+| linuxboot/heads | Heads boot-config parser, BusyBox cpio and ISO boot tests behind linuxboot/heads#2280 | see README | [README.md](linuxboot__heads__issue-2280/README.md) |
+| mirage-ocaml-harness/mirage-qubes-83 | OCaml shim-harness runs behind mirage/mirage-qubes#83 and reynir/qubes-mirage-ssh-agent#19 | see README | [README.md](mirage-ocaml-harness__mirage-qubes-83__qubes-mirage-ssh-agent-19/README.md) |
+| rust-vmm/rust-vmm | vm-memory lazy-grant tests behind rust-vmm/rust-vmm#221 | see README | [README.md](rust-vmm__rust-vmm__issue-221/README.md) |
