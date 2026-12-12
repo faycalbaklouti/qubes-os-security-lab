@@ -1,0 +1,74 @@
+From dcff14bd63e5f096f994a0c791eeb9d2658a4d76 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 08:11:08 +0000
+Subject: [PATCH 2/3] ssh-agent-filter: allow the session-bind extension
+
+ssh(1) sends the session-bind@openssh.com extension request to bind
+the agent connection to the server's host key. ssh-agent refuses to
+sign with a key added with destination constraints (ssh-add -h) on a
+connection that was not bound this way, so with only listing and
+signing allowed, such keys could no longer be used from client qubes.
+
+Forward SSH_AGENTC_EXTENSION requests for session-bind@openssh.com
+only. The binding only limits which hosts the keys may be used for on
+that connection; all other extensions are still refused.
+---
+ src/ssh-agent-filter | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/src/ssh-agent-filter b/src/ssh-agent-filter
+index d48f5d4..7273d04 100755
+--- a/src/ssh-agent-filter
++++ b/src/ssh-agent-filter
+@@ -16,7 +16,8 @@
+ # along with this program; if not, write to the Free Software
+ # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ """Forward ssh-agent requests from a client qube (stdin/stdout) to a local
+-ssh-agent socket, allowing only listing keys and signing with them.
++ssh-agent socket, allowing only listing keys, signing with them and binding
++the connection to an SSH session (so destination constraints keep working).
+ 
+ Every other request (adding, removing or locking keys, loading PKCS#11
+ providers, ...) is answered with SSH_AGENT_FAILURE without reaching the
+@@ -30,8 +31,12 @@ import sys
+ SSH_AGENT_FAILURE = 5
+ SSH2_AGENTC_REQUEST_IDENTITIES = 11
+ SSH2_AGENTC_SIGN_REQUEST = 13
++SSH_AGENTC_EXTENSION = 27
+ 
+ ALLOWED_REQUESTS = {SSH2_AGENTC_REQUEST_IDENTITIES, SSH2_AGENTC_SIGN_REQUEST}
++# session-bind only restricts which hosts the keys may be used for on
++# this connection; ssh-add -h destination constraints require it
++ALLOWED_EXTENSIONS = {b"session-bind@openssh.com"}
+ 
+ # Same limit as ssh-agent uses for requests and ssh-add for replies
+ MAX_MESSAGE_LEN = 256 * 1024
+@@ -66,6 +71,16 @@ def read_message(read, eof_ok=False):
+     return header + read_exact(read, length)
+ 
+ 
++def permitted(request):
++    if request[4] in ALLOWED_REQUESTS:
++        return True
++    if request[4] == SSH_AGENTC_EXTENSION and len(request) >= 9:
++        (name_len,) = struct.unpack(">I", request[5:9])
++        name = request[9:9 + name_len]
++        return len(name) == name_len and name in ALLOWED_EXTENSIONS
++    return False
++
++
+ def write_all(fd, data):
+     while data:
+         data = data[os.write(fd, data):]
+@@ -87,7 +102,7 @@ def main():
+             request = read_message(read_client, eof_ok=True)
+             if request is None:
+                 return 0
+-            if request[4] in ALLOWED_REQUESTS:
++            if permitted(request):
+                 agent.sendall(request)
+                 write_all(1, read_message(agent.recv))
+             else:
+-- 
+2.43.0
+

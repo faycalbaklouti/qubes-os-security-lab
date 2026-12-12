@@ -1,0 +1,46 @@
+From 09c766927843d34f23c8cc33177215d6e244f90e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 08:17:29 +0000
+Subject: [PATCH 3/3] ssh-agent-filter: report connection errors without a
+ traceback
+
+When the client closed its end of the connection early, or the agent
+socket could not be connected, the filter exited with a Python
+traceback on stderr, which ends up in the vault's journal. Print a
+one-line error and exit with status 1, as for protocol errors.
+---
+ src/ssh-agent-filter | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/src/ssh-agent-filter b/src/ssh-agent-filter
+index 7273d04..b0a5378 100755
+--- a/src/ssh-agent-filter
++++ b/src/ssh-agent-filter
+@@ -91,13 +91,12 @@ def main():
+         print("usage: {} <agent-socket>".format(sys.argv[0]), file=sys.stderr)
+         return 1
+ 
+-    agent = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+-    agent.connect(sys.argv[1])
+-
+     def read_client(size):
+         return os.read(0, size)
+ 
+     try:
++        agent = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
++        agent.connect(sys.argv[1])
+         while True:
+             request = read_message(read_client, eof_ok=True)
+             if request is None:
+@@ -109,7 +108,7 @@ def main():
+                 print("split-SSH: refused request type {}".format(request[4]),
+                       file=sys.stderr)
+                 write_all(1, FAILURE)
+-    except ProtocolError as e:
++    except (ProtocolError, OSError) as e:
+         print("split-SSH: {}".format(e), file=sys.stderr)
+         return 1
+ 
+-- 
+2.43.0
+

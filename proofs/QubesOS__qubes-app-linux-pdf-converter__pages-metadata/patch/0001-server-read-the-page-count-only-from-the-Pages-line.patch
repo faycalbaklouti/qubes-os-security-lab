@@ -1,0 +1,57 @@
+From e5d8cad9e33050ea52ad22605e7a4072afa5ff35 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 08:14:05 +0000
+Subject: [PATCH] server: read the page count only from the "Pages:" line
+
+page_count() parsed every pdfinfo line that contained "Pages:", so a
+PDF whose metadata contains that text, for example the title
+"Summary (Pages: 1-4)", failed with ValueError and could not be
+converted at all.
+
+Match only lines that start with "Pages:".
+
+Fixes QubesOS/qubes-issues#ISSUE
+---
+ qubespdfconverter/server.py              |  2 +-
+ qubespdfconverter/tests/test_password.py | 12 ++++++++++++
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/qubespdfconverter/server.py b/qubespdfconverter/server.py
+index addea4f..7b987ae 100644
+--- a/qubespdfconverter/server.py
++++ b/qubespdfconverter/server.py
+@@ -143,7 +143,7 @@ class PdfRenderer:
+         pages = 0
+ 
+         for line in output.stdout.decode().splitlines():
+-            if "Pages:" in line:
++            if line.startswith("Pages:"):
+                 pages = int(line.split(":")[1])
+ 
+         return pages
+diff --git a/qubespdfconverter/tests/test_password.py b/qubespdfconverter/tests/test_password.py
+index daf74aa..54a5066 100644
+--- a/qubespdfconverter/tests/test_password.py
++++ b/qubespdfconverter/tests/test_password.py
+@@ -606,6 +606,18 @@ class TC_ServerPassword(unittest.IsolatedAsyncioTestCase):
+             with mock.patch("subprocess.run", side_effect=fake_run):
+                 self.assertEqual(renderer.page_count(), 2)
+ 
++    def test_page_count_ignores_pages_in_metadata(self):
++        """A document title containing "Pages:" is not the page count."""
++        renderer = PdfRenderer(Path("/tmp/test.pdf"))
++        mock_result = mock.Mock()
++        mock_result.stdout = (
++            b"Title:           Summary (Pages: 1-4)\n"
++            b"Pages:           3\n"
++        )
++
++        with mock.patch("subprocess.run", return_value=mock_result):
++            self.assertEqual(renderer.page_count(), 3)
++
+ 
+ class TC_ServerBackwardCompat(unittest.TestCase):
+     """Tests for backward-compatible stdin parsing in main()."""
+-- 
+2.43.0
+
