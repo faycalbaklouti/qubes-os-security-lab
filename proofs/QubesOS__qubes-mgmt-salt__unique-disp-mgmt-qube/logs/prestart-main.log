@@ -1,0 +1,56 @@
+=== PRESTART main: a failure between creating and starting the management DispVM (simulated) ===
+# host=dom0 boot_id=74b58fe0-3bf1-45a2-bc6f-80bb65ccc583 date=2026-12-13T17:09:27Z
+# kernel=6.18.64-1.qubes.fc41.x86_64 xen=4.19.6; nested Qubes OS 4.3.2 lab, KSM on at L0
+--- remove disp-mgmt-e2e-u17r2-plain, left halted by an earlier arm's failed start (qubesd 4.3.53 keeps such a disposable)
+$ qvm-remove --force disp-mgmt-e2e-u17r2-plain
+[exit 0]
+qubes-mgmt-salt-admin-tools-4.2.4-2.u17r2main.fc41.noarch
+$ cat /root/completion-20261212/EXP-U17-REV2/prestart.py
+import sys
+
+import qubesadmin
+import qubessalt
+
+app = qubesadmin.Qubes()
+vm = app.domains[sys.argv[1]]
+real_qrexec_policy = qubessalt.qrexec_policy
+
+
+def failing_qrexec_policy(src, dst, allow):
+    if allow:
+        raise RuntimeError('simulated failure before the management DispVM starts')
+    return real_qrexec_policy(src, dst, allow)
+
+
+qubessalt.qrexec_policy = failing_qrexec_policy
+before = sorted(d.name for d in app.domains if d.name.startswith('disp-mgmt-'))
+try:
+    qubessalt.ManageVM(app, vm).salt_call('test.ping')
+except RuntimeError as err:
+    print('salt_call raised:', err)
+app.domains.clear_cache()
+after = sorted(d.name for d in app.domains if d.name.startswith('disp-mgmt-'))
+print('disp-mgmt qubes before:', before)
+print('disp-mgmt qubes after: ', after)
+[exit 0]
+$ python3 /root/completion-20261212/EXP-U17-REV2/prestart.py e2e-u17r2-plain
+salt_call raised: simulated failure before the management DispVM starts
+disp-mgmt qubes before: ['disp-mgmt-e2e-u17r2-victim']
+disp-mgmt qubes after:  ['disp-mgmt-e2e-u17r2-plain', 'disp-mgmt-e2e-u17r2-victim']
+[exit 0]
+$ journalctl -u qubesd --since '2026-12-13 17:09:28' --no-pager -o cat | grep -E 'disp-mgmt' | head -20
+INFO: vm.disp-mgmt-e2e-u17r2-plain: Removing volume root: qubes_dom0/vm-disp-mgmt-e2e-u17r2-plain-root
+INFO: vm.disp-mgmt-e2e-u17r2-plain: Removing volume private: qubes_dom0/vm-disp-mgmt-e2e-u17r2-plain-private
+INFO: vm.disp-mgmt-e2e-u17r2-plain: Removing volume volatile: qubes_dom0/vm-disp-mgmt-e2e-u17r2-plain-volatile
+INFO: vm.disp-mgmt-e2e-u17r2-plain: Removing volume kernel: 6.18.64-1.fc41
+INFO: vm.disp-mgmt-e2e-u17r2-plain: Creating directory: /var/lib/qubes/appvms/disp-mgmt-e2e-u17r2-plain
+INFO: Updating appmenus for 'disp-mgmt-e2e-u17r2-plain' in 'dom0'
+INFO: Removing appmenus for 'disp-mgmt-e2e-u17r2-plain' in 'dom0'
+INFO: Updating appmenus for 'disp-mgmt-e2e-u17r2-plain' in 'dom0'
+INFO: Removing appmenus for 'disp-mgmt-e2e-u17r2-plain' in 'dom0'
+[exit 0]
+$ qvm-ls --raw-list | grep '^disp-mgmt-'
+disp-mgmt-e2e-u17r2-plain
+disp-mgmt-e2e-u17r2-victim
+[exit 0]
+SCRIPT_DONE prestart-main

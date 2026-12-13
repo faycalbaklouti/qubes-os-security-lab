@@ -1,0 +1,148 @@
+=== MUST KEEP WORKING (fix) ===
+# host=dom0 boot_id=74b58fe0-3bf1-45a2-bc6f-80bb65ccc583 date=2026-12-13T16:38:57Z
+# kernel=6.18.64-1.qubes.fc41.x86_64 xen=4.19.6; nested Qubes OS 4.3.2 lab, KSM on at L0
+qubes-mgmt-salt-admin-tools-4.2.4-2.u17r2fix.fc41.noarch
+--- 1. an AppVM target: the management DispVM is created, used and removed
+$ qubesctl --skip-dom0 --targets=e2e-u17r2-plain --show-output test.ping
+e2e-u17r2-plain:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-1kjqcm5o'}
+    warnings.warn(
+[exit 0]
+$ journalctl -u qubesd --since '2026-12-13 16:38:58' --no-pager -o cat | grep -E 'vm\.disp-mgmt-[^:]*: (Creating directory|Starting qube)'
+INFO: vm.disp-mgmt-e2e-u17r2-pl-072a54bb: Creating directory: /var/lib/qubes/appvms/disp-mgmt-e2e-u17r2-pl-072a54bb
+INFO: vm.disp-mgmt-e2e-u17r2-pl-072a54bb: Starting qube disp-mgmt-e2e-u17r2-pl-072a54bb
+[exit 0]
+$ qvm-ls --raw-list | grep '^disp-mgmt-'
+disp-mgmt-e2e-u17r2-victim
+[exit 0]
+--- 2. state.highstate on an AppVM, with a user top file and pillar enabled by top.enable
+$ qubesctl top.enable e2e-u17r2 && qubesctl top.enable e2e-u17r2 pillar=true
+[0;36mlocal[0;0m:
+    [0;36m----------[0;0m
+    [0;36me2e-u17r2.top[0;0m:
+        [0;36m----------[0;0m
+        [0;36mstatus[0;0m:
+            [0;32menabled[0;0m
+[0;36mlocal[0;0m:
+    [0;36m----------[0;0m
+    [0;36me2e-u17r2.top[0;0m:
+        [0;36m----------[0;0m
+        [0;36mstatus[0;0m:
+            [0;32menabled[0;0m
+[exit 0]
+$ qubesctl --skip-dom0 --targets=e2e-u17r2-plain --show-output state.highstate
+e2e-u17r2-plain:
+  ----------
+            ID: /home/user/u17r2-state-ok
+      Function: file.managed
+        Result: True
+       Comment: File /home/user/u17r2-state-ok updated
+       Started: 16:43:48.616039
+      Duration: 299.475 ms
+       Changes:   
+                ----------
+                diff:
+                    New file
+                user:
+                    user
+  
+  Summary for e2e-u17r2-plain
+  ------------
+  Succeeded: 1 (changed=1)
+  Failed:    0
+  ------------
+  Total states run:     1
+  Total run time: 299.475 ms
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-nw0uw7yx'}
+    warnings.warn(
+[exit 0]
+$ qvm-run -p e2e-u17r2-plain 'cat /home/user/u17r2-state-ok'
+state applied, pillar token: pillar-ok-7741
+[exit 0]
+$ qvm-ls --raw-list | grep '^disp-mgmt-'
+disp-mgmt-e2e-u17r2-victim
+[exit 0]
+$ qubesctl top.disable e2e-u17r2 && qubesctl top.disable e2e-u17r2 pillar=true
+[0;36mlocal[0;0m:
+    [0;36m----------[0;0m
+    [0;36mdisabled[0;0m:
+        [0;32m- e2e-u17r2.top[0;0m
+[0;36mlocal[0;0m:
+    [0;36m----------[0;0m
+    [0;36mdisabled[0;0m:
+        [0;32m- e2e-u17r2.top[0;0m
+[exit 0]
+$ qvm-shutdown --wait e2e-u17r2-plain
+[exit 0]
+--- 3. a dom0-only run: no management DispVM is involved
+$ qubesctl --show-output state.sls e2e-u17r2-dom0
+[0;32mlocal:[0;0m
+[0;36m----------[0;0m
+    [0;36m      ID: /root/completion-20261212/EXP-U17-REV2/dom0-state-ok[0;0m
+    [0;36mFunction: file.managed[0;0m
+    [0;36m  Result: True[0;0m
+    [0;36m Comment: File /root/completion-20261212/EXP-U17-REV2/dom0-state-ok updated[0;0m
+    [0;36m Started: 16:45:32.794375[0;0m
+    [0;36mDuration: 11.709 ms[0;0m
+[0;36m     Changes:   
+              [0;36m----------[0;0m
+              [0;36mdiff[0;0m:
+                  [0;32mNew file[0;0m[0;0m
+[0;36m
+Summary for local
+------------[0;0m
+[0;32mSucceeded: 1[0;0m ([0;32mchanged=1[0;0m)
+[0;36mFailed:    0[0;0m
+[0;36m------------
+Total states run:     1[0;0m
+[0;36mTotal run time:  11.709 ms[0;0m
+[exit 0]
+$ cat /root/completion-20261212/EXP-U17-REV2/dom0-state-ok
+dom0 state applied
+[exit 0]
+$ journalctl -u qubesd --since '2026-12-13 16:45:29' --no-pager -o cat | grep -c 'disp-mgmt'
+0
+[exit 1]
+--- 4. two templates at once, Fedora and Debian
+$ qubesctl --skip-dom0 --max-concurrency 2 --targets=fedora-44-xfce,debian-13-xfce --show-output test.ping
+[exit 143]
+$ journalctl -u qubesd --since '2026-12-13 16:45:34' --no-pager -o cat | grep -E 'vm\.disp-mgmt-[^:]*: (Creating directory|Starting qube)'
+INFO: vm.disp-mgmt-debian-13-xf-854c371c: Creating directory: /var/lib/qubes/appvms/disp-mgmt-debian-13-xf-854c371c
+INFO: vm.disp-mgmt-fedora-44-xf-0fcda0b0: Creating directory: /var/lib/qubes/appvms/disp-mgmt-fedora-44-xf-0fcda0b0
+INFO: vm.disp-mgmt-fedora-44-xf-0fcda0b0: Starting qube disp-mgmt-fedora-44-xf-0fcda0b0
+INFO: vm.disp-mgmt-debian-13-xf-854c371c: Starting qube disp-mgmt-debian-13-xf-854c371c
+[exit 0]
+$ qvm-ls --raw-list | grep '^disp-mgmt-'
+disp-mgmt-e2e-u17r2-victim
+[exit 0]
+--- 5. a management DispVM template that can't be used: clear error, no qube left behind
+$ qvm-prefs default-mgmt-dvm template_for_dispvms False
+[exit 0]
+$ qubesctl --skip-dom0 --targets=e2e-u17r2-plain --show-output test.ping
+e2e-u17r2-plain: ERROR (exception template for disposable (default-mgmt-dvm) needs to be an AppVM with template_for_dispvms=True)
+[exit 1]
+$ qvm-ls --raw-list | grep '^disp-mgmt-'
+disp-mgmt-e2e-u17r2-victim
+[exit 0]
+$ qvm-prefs default-mgmt-dvm template_for_dispvms True
+[exit 0]
+$ qvm-shutdown --wait e2e-u17r2-plain
+[exit 0]
+SCRIPT_DONE mustkeep-fix

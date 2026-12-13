@@ -1,0 +1,39 @@
+=== STARTFAIL fix: the management DispVM can't start for lack of memory ===
+# host=dom0 boot_id=74b58fe0-3bf1-45a2-bc6f-80bb65ccc583 date=2026-12-13T16:37:47Z
+# kernel=6.18.64-1.qubes.fc41.x86_64 xen=4.19.6; nested Qubes OS 4.3.2 lab, KSM on at L0
+--- remove disp-mgmt-e2e-u17r2-plain, left halted by an earlier arm's failed start (qubesd 4.3.53 keeps such a disposable)
+$ qvm-remove --force disp-mgmt-e2e-u17r2-plain
+[exit 0]
+qubes-mgmt-salt-admin-tools-4.2.4-2.u17r2fix.fc41.noarch
+$ xl info | grep -E 'total_memory|free_memory'
+total_memory           : 14335
+free_memory            : 8614
+[exit 0]
+$ qvm-prefs default-mgmt-dvm maxmem 60000 && qvm-prefs default-mgmt-dvm memory 60000
+[exit 0]
+$ qubesctl --skip-dom0 --targets=e2e-u17r2-plain --show-output test.ping
+e2e-u17r2-plain: ERROR (exception Not enough memory to start domain 'disp-mgmt-e2e-u17r2-pl-321287cf')
+[exit 1]
+$ journalctl -u qubesd --since '2026-12-13 16:37:48' --no-pager -o cat | grep -E 'disp-mgmt|emory' | head -20
+INFO: vm.disp-mgmt-e2e-u17r2-pl-321287cf: Creating directory: /var/lib/qubes/appvms/disp-mgmt-e2e-u17r2-pl-321287cf
+INFO: Updating appmenus for 'disp-mgmt-e2e-u17r2-pl-321287cf' in 'dom0'
+INFO: Removing appmenus for 'disp-mgmt-e2e-u17r2-pl-321287cf' in 'dom0'
+INFO: Updating appmenus for 'disp-mgmt-e2e-u17r2-pl-321287cf' in 'dom0'
+INFO: Removing appmenus for 'disp-mgmt-e2e-u17r2-pl-321287cf' in 'dom0'
+INFO: vm.disp-mgmt-e2e-u17r2-pl-321287cf: Starting qube disp-mgmt-e2e-u17r2-pl-321287cf
+ERROR: vm.disp-mgmt-e2e-u17r2-pl-321287cf: Start failed: Not enough memory to start domain 'disp-mgmt-e2e-u17r2-pl-321287cf'
+INFO: Removing appmenus for 'disp-mgmt-e2e-u17r2-pl-321287cf' in 'dom0'
+INFO: vm.disp-mgmt-e2e-u17r2-pl-321287cf: Removing volume root: qubes_dom0/vm-disp-mgmt-e2e-u17r2-pl-321287cf-root
+INFO: vm.disp-mgmt-e2e-u17r2-pl-321287cf: Removing volume private: qubes_dom0/vm-disp-mgmt-e2e-u17r2-pl-321287cf-private
+INFO: vm.disp-mgmt-e2e-u17r2-pl-321287cf: Removing volume volatile: qubes_dom0/vm-disp-mgmt-e2e-u17r2-pl-321287cf-volatile
+INFO: vm.disp-mgmt-e2e-u17r2-pl-321287cf: Removing volume kernel: 6.18.64-1.fc41
+[exit 0]
+$ qvm-ls --raw-list | grep '^disp-mgmt-'
+disp-mgmt-e2e-u17r2-victim
+[exit 0]
+$ qvm-prefs default-mgmt-dvm memory 400 && qvm-prefs default-mgmt-dvm maxmem 4000 && echo restored: memory=$(qvm-prefs default-mgmt-dvm memory) maxmem=$(qvm-prefs default-mgmt-dvm maxmem)
+restored: memory=400 maxmem=4000
+[exit 0]
+$ qvm-shutdown --wait e2e-u17r2-plain
+[exit 0]
+SCRIPT_DONE startfail-fix

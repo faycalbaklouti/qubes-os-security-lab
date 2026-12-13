@@ -1,0 +1,38 @@
+=== REQREFUSED fix: the target qube can't start for lack of memory ===
+# host=dom0 boot_id=74b58fe0-3bf1-45a2-bc6f-80bb65ccc583 date=2026-12-13T16:37:52Z
+# kernel=6.18.64-1.qubes.fc41.x86_64 xen=4.19.6; nested Qubes OS 4.3.2 lab, KSM on at L0
+qubes-mgmt-salt-admin-tools-4.2.4-2.u17r2fix.fc41.noarch
+$ qvm-shutdown --wait e2e-u17r2-plain
+[exit 0]
+$ qvm-prefs e2e-u17r2-plain maxmem 60000 && qvm-prefs e2e-u17r2-plain memory 60000
+[exit 0]
+$ qubesctl --skip-dom0 --targets=e2e-u17r2-plain --show-output test.ping
+e2e-u17r2-plain:
+      ----------
+      _error:
+          The command resulted in a non-zero exit code
+      parsed:
+          None
+      retcode:
+          126
+      stderr:
+          Request refused
+      stdout:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-7upy80vm'}
+    warnings.warn(
+[exit 20]
+$ journalctl --since '2026-12-13 16:37:53' --no-pager -o cat | grep -E 'VMRootShell|emory' | head -20
+qrexec: qubes.VMRootShell+: disp-mgmt-e2e-u17r2-pl-4a143d15 -> e2e-u17r2-plain: allowed to e2e-u17r2-plain
+ERROR: vm.e2e-u17r2-plain: Start failed: Not enough memory to start domain 'e2e-u17r2-plain'
+[exit 0]
+$ qvm-ls --raw-list | grep '^disp-mgmt-'
+disp-mgmt-e2e-u17r2-victim
+[exit 0]
+$ qvm-prefs e2e-u17r2-plain memory 400 && qvm-prefs e2e-u17r2-plain maxmem 1500 && echo restored: memory=$(qvm-prefs e2e-u17r2-plain memory) maxmem=$(qvm-prefs e2e-u17r2-plain maxmem)
+restored: memory=400 maxmem=1500
+[exit 0]
+SCRIPT_DONE reqrefused-fix

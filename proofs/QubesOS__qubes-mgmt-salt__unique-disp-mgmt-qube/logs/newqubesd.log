@@ -1,0 +1,54 @@
+=== NEWQUBESD: start failure with qubesd that removes a disposable whose start failed ===
+# host=dom0 boot_id=74b58fe0-3bf1-45a2-bc6f-80bb65ccc583 date=2026-12-13T17:09:30Z
+# kernel=6.18.64-1.qubes.fc41.x86_64 xen=4.19.6; nested Qubes OS 4.3.2 lab, KSM on at L0
+$ diff -u /root/completion-20261212/EXP-U17-REV2/dispvm.py.orig /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py
+--- /root/completion-20261212/EXP-U17-REV2/dispvm.py.orig	2026-10-17 00:00:00.000000000 +0000
++++ /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py	2026-12-13 17:09:30.740377206 +0000
+@@ -997,7 +997,7 @@
+             await super().start(**kwargs)
+         except:
+             # Cleanup also on failed startup
+-            await self.cleanup()
++            await self.cleanup(force=True)
+             raise
+ 
+     def create_qdb_entries(self) -> None:
+[exit 1]
+$ systemctl restart qubesd && sleep 5 && systemctl is-active qubesd && qvm-ls --raw-list | grep -c .
+active
+29
+[exit 0]
+$ rpm -Uvh --oldpackage --replacepkgs /root/completion-20261212/EXP-U17-REV2/rpms/qubes-mgmt-salt-admin-tools-4.2.4-2.u17r2main.fc41.noarch.rpm
+Verifying...                          ########################################
+Preparing...                          ########################################
+Updating / installing...
+qubes-mgmt-salt-admin-tools-4.2.4-2.u1########################################
+Cleaning up / removing...
+qubes-mgmt-salt-admin-tools-4.2.4-2.u1########################################
+[exit 0]
+--- startfail main-newqubesd:
+e2e-u17r2-plain: ERROR (exception No such domain: 'disp-mgmt-e2e-u17r2-plain')
+ERROR: vm.disp-mgmt-e2e-u17r2-plain: Start failed: Not enough memory to start domain 'disp-mgmt-e2e-u17r2-plain'
+disp-mgmt-e2e-u17r2-victim
+SCRIPT_DONE startfail-main-newqubesd
+$ rpm -Uvh --oldpackage --replacepkgs /root/completion-20261212/EXP-U17-REV2/rpms/qubes-mgmt-salt-admin-tools-4.2.4-2.u17r2fix.fc41.noarch.rpm
+Verifying...                          ########################################
+Preparing...                          ########################################
+Updating / installing...
+qubes-mgmt-salt-admin-tools-4.2.4-2.u1########################################
+Cleaning up / removing...
+qubes-mgmt-salt-admin-tools-4.2.4-2.u1########################################
+[exit 0]
+--- startfail fix-newqubesd:
+e2e-u17r2-plain: ERROR (exception Not enough memory to start domain 'disp-mgmt-e2e-u17r2-pl-65aee8df')
+ERROR: vm.disp-mgmt-e2e-u17r2-pl-65aee8df: Start failed: Not enough memory to start domain 'disp-mgmt-e2e-u17r2-pl-65aee8df'
+disp-mgmt-e2e-u17r2-victim
+SCRIPT_DONE startfail-fix-newqubesd
+$ systemctl restart qubesd && sleep 5 && systemctl is-active qubesd
+active
+[exit 0]
+$ sha256sum /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py; rpm -V qubes-core-dom0 | grep dispvm.py || echo 'rpm -V: dispvm.py matches the package'
+1d04c19e0394866e4eb64d0c540cb64b1303a87ae1c486c674f784eca4d3857a  /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py
+rpm -V: dispvm.py matches the package
+[exit 0]
+SCRIPT_DONE newqubesd

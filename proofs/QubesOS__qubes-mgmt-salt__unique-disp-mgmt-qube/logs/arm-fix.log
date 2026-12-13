@@ -1,0 +1,70 @@
+=== ARM fix: does qubesctl use the restored qube disp-mgmt-e2e-u17r2-victim as its management DispVM? ===
+# host=dom0 boot_id=74b58fe0-3bf1-45a2-bc6f-80bb65ccc583 date=2026-12-13T16:31:05Z
+# kernel=6.18.64-1.qubes.fc41.x86_64 xen=4.19.6; nested Qubes OS 4.3.2 lab, KSM on at L0
+$ rpm -Uvh --oldpackage --replacepkgs /root/completion-20261212/EXP-U17-REV2/rpms/qubes-mgmt-salt-admin-tools-4.2.4-2.u17r2fix.fc41.noarch.rpm
+Verifying...                          ########################################
+Preparing...                          ########################################
+Updating / installing...
+qubes-mgmt-salt-admin-tools-4.2.4-2.u1########################################
+Cleaning up / removing...
+qubes-mgmt-salt-admin-tools-4.2.4-2.u1########################################
+[exit 0]
+qubes-mgmt-salt-4.2.4-1.fc41.noarch
+qubes-mgmt-salt-admin-tools-4.2.4-2.u17r2fix.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+salt-3007.15-2.fc41.noarch
+831820287e8bbd09af3a6c0ba5e03ebe669cdbf3b14ce309e4519429b39aa5e7  /usr/lib/python3.13/site-packages/qubessalt/__init__.py
+$ qvm-shutdown --wait e2e-u17r2-victim; qvm-start e2e-u17r2-victim
+[exit 0]
+$ qvm-run -p -u root e2e-u17r2-victim 'cat /tmp/u17r2_root_proof'
+cat: /tmp/u17r2_root_proof: No such file or directory
+[exit 1]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE disp-mgmt-e2e-u17r2-victim
+disp-mgmt-e2e-u17r2-victim|Halted|AppVM|fedora-44-xfce
+[exit 0]
+--- reset the restored qube to its state right after the restore (an earlier arm may have filled its QubesIncoming)
+$ qvm-run -p -u root disp-mgmt-e2e-u17r2-victim 'rm -rf /home/user/QubesIncoming; ls -A /home/user' && qvm-shutdown --wait disp-mgmt-e2e-u17r2-victim
+.bash_logout
+.bash_profile
+.bashrc
+.config
+.local
+.xsession-errors
+[exit 0]
+$ qubesctl --skip-dom0 --targets=e2e-u17r2-victim --show-output test.ping
+e2e-u17r2-victim:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-ecqyypxy'}
+    warnings.warn(
+[exit 0]
+--- after the run
+$ qvm-run -p -u root e2e-u17r2-victim 'cat /tmp/u17r2_root_proof'
+cat: /tmp/u17r2_root_proof: No such file or directory
+[exit 1]
+$ journalctl -u qubesd --since '2026-12-13 16:32:20' --no-pager -o cat | grep -E 'vm\.disp-mgmt-[^:]*: (Creating directory|Starting qube)'
+INFO: vm.disp-mgmt-e2e-u17r2-vi-0a57453e: Creating directory: /var/lib/qubes/appvms/disp-mgmt-e2e-u17r2-vi-0a57453e
+INFO: vm.disp-mgmt-e2e-u17r2-vi-0a57453e: Starting qube disp-mgmt-e2e-u17r2-vi-0a57453e
+[exit 0]
+$ journalctl --since '2026-12-13 16:32:20' --no-pager -o cat | grep -E 'qubes\.(VMRootShell|VMShell|Filecopy)' | head -20
+qrexec: qubes.VMRootShell+: disp-mgmt-e2e-u17r2-vi-0a57453e -> e2e-u17r2-victim: allowed to e2e-u17r2-victim
+qrexec: qubes.VMRootShell+: disp-mgmt-e2e-u17r2-vi-0a57453e -> e2e-u17r2-victim: allowed to e2e-u17r2-victim
+qrexec: qubes.VMRootShell+: disp-mgmt-e2e-u17r2-vi-0a57453e -> e2e-u17r2-victim: allowed to e2e-u17r2-victim
+qrexec: qubes.VMRootShell+: disp-mgmt-e2e-u17r2-vi-0a57453e -> e2e-u17r2-victim: allowed to e2e-u17r2-victim
+[exit 0]
+$ qvm-ls --raw-list | grep '^disp-mgmt-'
+disp-mgmt-e2e-u17r2-plain
+disp-mgmt-e2e-u17r2-victim
+[exit 0]
+$ qvm-run -p -u root disp-mgmt-e2e-u17r2-victim 'ls -l /home/user/QubesIncoming/dom0/srv/pillar/' && qvm-shutdown --wait disp-mgmt-e2e-u17r2-victim
+ls: cannot access '/home/user/QubesIncoming/dom0/srv/pillar/': No such file or directory
+[exit 2]
+TEST_RESULT=PASS arm=fix: restored qube not started; new management DispVMs started: 1; management DispVMs left over: disp-mgmt-e2e-u17r2-plain 
+$ qvm-shutdown --wait e2e-u17r2-victim
+[exit 0]
+SCRIPT_DONE arm-fix
