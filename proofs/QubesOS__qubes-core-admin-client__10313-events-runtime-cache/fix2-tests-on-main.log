@@ -1,0 +1,61 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0 -- /usr/bin/python3
+cachedir: .pytest_cache
+rootdir: /tmp/src
+configfile: pyproject.toml
+collecting ... collected 15 items / 13 deselected / 2 selected
+
+qubesadmin/tests/events.py::TC_10_FeatureTagEvents::test_non_lifecycle_power_events_keep_runtime_properties PASSED [ 50%]
+qubesadmin/tests/events.py::TC_10_FeatureTagEvents::test_power_events_invalidate_runtime_properties FAILED [100%]
+
+=================================== FAILURES ===================================
+____ TC_10_FeatureTagEvents.test_power_events_invalidate_runtime_properties ____
+
+self = <qubesadmin.tests.events.TC_10_FeatureTagEvents testMethod=test_power_events_invalidate_runtime_properties>
+
+    def test_power_events_invalidate_runtime_properties(self) -> None:
+        # pylint: disable=protected-access
+        runtime_props = ("xid", "stubdom_xid", "stubdom_uuid", "start_time")
+        observed: dict[str, object] = {}
+    
+        def record_xid(subject: QubesVM, _ev: str, **_kw) -> None:
+            observed["present"] = [
+                p for p in runtime_props if p in subject._properties_cache
+            ]
+            observed["audiovm"] = subject._properties_cache.get("audiovm")
+    
+        for event in (
+            "domain-pre-start",
+            "domain-spawn",
+            "domain-start",
+            "domain-start-failed",
+            "domain-stopped",
+            "domain-shutdown",
+        ):
+            with self.subTest(event=event):
+                observed.clear()
+                self.vm._properties_cache = {
+                    "xid": (True, -1),
+                    "stubdom_xid": (True, -1),
+                    "stubdom_uuid": (True, ""),
+                    "start_time": (True, ""),
+                    "audiovm": (False, self.other_vm),
+                }
+                dispatcher = qubesadmin.events.EventsDispatcher(self.app)
+                dispatcher.add_handler(event, record_xid)
+                dispatcher.handle("test-vm", event)
+>               self.assertEqual(observed["present"], [])
+E               AssertionError: Lists differ: ['xid', 'stubdom_xid', 'stubdom_uuid', 'start_time'] != []
+E               
+E               First list contains 4 additional elements.
+E               First extra element 0:
+E               'xid'
+E               
+E               - ['xid', 'stubdom_xid', 'stubdom_uuid', 'start_time']
+E               + []
+
+qubesadmin/tests/events.py:378: AssertionError
+=========================== short test summary info ============================
+FAILED qubesadmin/tests/events.py::TC_10_FeatureTagEvents::test_power_events_invalidate_runtime_properties
+================== 1 failed, 1 passed, 13 deselected in 0.10s ==================
+EXPECTED_FAIL_ON_MAIN_FIX2

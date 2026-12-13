@@ -1,0 +1,154 @@
+From dfa52512719ce8e4a8f4a7af384142cd3b9d3a85 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:31:30 +0000
+Subject: [PATCH] events: invalidate cached runtime domain properties on
+ lifecycle events
+
+When property caching is enabled, runtime Xen properties (xid,
+stubdom_xid, stubdom_uuid, start_time) are populated in
+_properties_cache (for example via admin.vm.property.GetAll while a
+qube is halted). Without receiving property-reset:* events, those
+cached values stay stale across domain start and stop transitions. This
+causes qvm-start-daemon in a least-privilege AudioVM to see xid=-1 on
+domain-start, and leaves stubdom_uuid stale everywhere because qubesd
+does not emit property-reset:stubdom_uuid.
+
+Clear xid, stubdom_xid, stubdom_uuid, and start_time from
+_properties_cache in _update_power_state_cache() on domain start and
+stop lifecycle events, and handle domain-spawn and domain-stopped in
+POWER_EVENTS.
+
+Fixes QubesOS/qubes-issues#10313
+---
+ qubesadmin/app.py             | 14 +++++++--
+ qubesadmin/events/__init__.py |  2 ++
+ qubesadmin/tests/events.py    | 57 +++++++++++++++++++++++++++++++++++
+ 3 files changed, 71 insertions(+), 2 deletions(-)
+
+diff --git a/qubesadmin/app.py b/qubesadmin/app.py
+index 76c4f7d..b1c650f 100644
+--- a/qubesadmin/app.py
++++ b/qubesadmin/app.py
+@@ -852,7 +852,7 @@ class QubesBase(qubesadmin.base.PropertyHolder):
+         if not self.app.cache_enabled:
+             return
+ 
+-        if event == "domain-pre-start":
++        if event in ("domain-pre-start", "domain-spawn"):
+             power_state = "Transient"
+         elif event == "domain-start-failed":
+             power_state = "Halted"
+@@ -872,7 +872,7 @@ class QubesBase(qubesadmin.base.PropertyHolder):
+             power_state = "Halting"
+         elif event == "domain-shutdown-failed":
+             power_state = "Running"
+-        elif event == "domain-shutdown":
++        elif event in ("domain-stopped", "domain-shutdown"):
+             power_state = "Halted"
+ 
+         else:
+@@ -881,6 +881,16 @@ class QubesBase(qubesadmin.base.PropertyHolder):
+ 
+         # pylint: disable=protected-access
+         subject._power_state_cache = power_state
++        if event in (
++            "domain-pre-start",
++            "domain-spawn",
++            "domain-start",
++            "domain-start-failed",
++            "domain-stopped",
++            "domain-shutdown",
++        ):
++            for prop in ("xid", "stubdom_xid", "stubdom_uuid", "start_time"):
++                subject._properties_cache.pop(prop, None)
+ 
+     def _invalidate_cache_all(self) -> None:
+         """Invalidate all cached data
+diff --git a/qubesadmin/events/__init__.py b/qubesadmin/events/__init__.py
+index b976162..b7f63f3 100644
+--- a/qubesadmin/events/__init__.py
++++ b/qubesadmin/events/__init__.py
+@@ -38,6 +38,7 @@ Handler: typing.TypeAlias\
+ 
+ POWER_EVENTS = [
+     "domain-pre-start",
++    "domain-spawn",
+     "domain-start-failed",
+     "domain-start",
+     "domain-paused",
+@@ -46,6 +47,7 @@ POWER_EVENTS = [
+     "domain-resumed",
+     "domain-pre-shutdown",
+     "domain-shutdown-failed",
++    "domain-stopped",
+     "domain-shutdown",
+ ]
+ 
+diff --git a/qubesadmin/tests/events.py b/qubesadmin/tests/events.py
+index 0fa3801..eb0ef92 100644
+--- a/qubesadmin/tests/events.py
++++ b/qubesadmin/tests/events.py
+@@ -343,3 +343,60 @@ class TC_10_FeatureTagEvents(qubesadmin.tests.QubesTestCase):
+                 side_effect=lambda: flow.append('invalidate')):
+             self.dispatcher.handle(None, 'connection-established')
+         self.assertEqual(flow, ['invalidate', 'callback'])
++
++    def test_power_events_invalidate_runtime_properties(self) -> None:
++        # pylint: disable=protected-access
++        runtime_props = ("xid", "stubdom_xid", "stubdom_uuid", "start_time")
++        observed: dict[str, object] = {}
++
++        def record_xid(subject: QubesVM, _ev: str, **_kw) -> None:
++            observed["present"] = [
++                p for p in runtime_props if p in subject._properties_cache
++            ]
++            observed["audiovm"] = subject._properties_cache.get("audiovm")
++
++        for event in (
++            "domain-pre-start",
++            "domain-spawn",
++            "domain-start",
++            "domain-start-failed",
++            "domain-stopped",
++            "domain-shutdown",
++        ):
++            with self.subTest(event=event):
++                observed.clear()
++                self.vm._properties_cache = {
++                    "xid": (True, -1),
++                    "stubdom_xid": (True, -1),
++                    "stubdom_uuid": (True, ""),
++                    "start_time": (True, ""),
++                    "audiovm": (False, self.other_vm),
++                }
++                dispatcher = qubesadmin.events.EventsDispatcher(self.app)
++                dispatcher.add_handler(event, record_xid)
++                dispatcher.handle("test-vm", event)
++                self.assertEqual(observed["present"], [])
++                self.assertEqual(observed["audiovm"], (False, self.other_vm))
++
++    def test_non_lifecycle_power_events_keep_runtime_properties(self) -> None:
++        # pylint: disable=protected-access
++        for event in (
++            "domain-paused",
++            "domain-unpaused",
++            "domain-suspended",
++            "domain-resumed",
++            "domain-pre-shutdown",
++            "domain-shutdown-failed",
++        ):
++            with self.subTest(event=event):
++                self.vm._properties_cache = {
++                    "xid": (True, 7),
++                    "stubdom_xid": (True, 8),
++                    "stubdom_uuid": (True, "uuid-1"),
++                    "start_time": (True, "12345"),
++                }
++                self.dispatcher.handle("test-vm", event)
++                self.assertEqual(self.vm._properties_cache["xid"], (True, 7))
++                self.assertEqual(
++                    self.vm._properties_cache["stubdom_uuid"], (True, "uuid-1")
++                )
+-- 
+2.43.0
+
