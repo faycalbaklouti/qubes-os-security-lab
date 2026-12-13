@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-13 18:58 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-13 21:06 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -43,7 +43,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U11` | 2026-12-12 16:39 | yes |  | EXP-U11: Qubes Windows Tools and Xen Windows PV drivers at upstream HEAD (12 Dec 2026) |
 | `EXP-U11-ver` | 2026-12-12 16:39 | yes | verdicts.json | EXP-U11-ver: Cross-provider sceptical verification of EXP-U11 (12 Dec 2026) |
 | `EXP-U12` | 2026-12-12 16:34 | yes |  | EXP-U12 Summary — Templates Runtime Hardening, `qubes-core-agent-linux` Desktop/MIME/Session Services, and `QubesOS-contrib` Packages (12 Dec 2026) |
-| `EXP-U12-ver` | 2026-12-12 18:05 | yes |  | EXP-U12-ver: verification of EXP-U12's 4 findings (12 Dec 2026) |
+| `EXP-U12-ver` | 2026-12-13 19:31 | yes |  | EXP-U12-ver: verification of EXP-U12's 4 findings (12 Dec 2026) |
 | `EXP-U13` | 2026-12-12 18:22 | yes |  | EXP-U13 Security & Reliability Audit Summary |
 | `EXP-U13-ver` | 2026-12-12 19:59 | yes |  | EXP-U13-ver Independent Skeptical Review & End-to-End Verification Summary |
 | `EXP-U14` | 2026-12-13 00:49 | yes |  | EXP-U14 Summary: Deep Defensive Audit of `QubesOS/qubes-manager` & `QubesOS/qubes-desktop-linux-manager` |
@@ -58,7 +58,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U17-rev` | 2026-12-13 02:57 | yes |  | EXP-U17 Patch Revision & Re-Verification Summary (`EXP-U17-rev`) |
 | `EXP-U17-sec2` | 2026-12-13 01:43 | yes |  | EXP-U17 Second Adversarial Review (EXP-U17-sec2) |
 | `EXP-U17-ver` | 2026-12-13 01:26 | yes |  | EXP-U17 Adversarial Verification Summary (`EXP-U17-ver`) |
-| `EXP-U18` | 2026-12-13 00:29 | yes |  | EXP-U18: live `qvm-pci detach` on running qubes (HVM stubdomain lead) and PCI/device code audit |
+| `EXP-U18` | 2026-12-13 19:31 | yes |  | EXP-U18: live `qvm-pci detach` on running qubes (HVM stubdomain lead) and PCI/device code audit |
 | `EXP-U19` | 2026-12-13 01:05 | yes |  | EXP-U19 Audit Summary: Xen 4.19 / `staging` `dm_op`, `ioreq`, HVM Emulation, Event-Channel, and Memory Interfaces |
 | `EXP-U19-ver` | 2026-12-13 02:04 | yes |  | EXP-U19-ver: Adversarial Verification Summary |
 | `EXP-U1b` | 2026-12-12 16:16 | yes |  | EXP-U1b: Pre-Signature Parsers, `qvm-template-postprocess`, `qubes-vm-update`, and UpdateVM Scripts (Qubes OS 4.3.2) |
@@ -73,9 +73,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U24` | 2026-12-13 00:52 | yes |  | EXP-U24: do the Xen and Linux kernels in Qubes OS 4.3.2 have every published Xen security fix? |
 | `EXP-U24-ver` | 2026-12-13 02:30 | yes |  | EXP-U24-ver: Adversarial Verification of EXP-U24 (XSA & Stubdomain Kernel Coverage) |
 | `EXP-U25` | 2026-12-13 04:13 | yes |  | EXP-U25: Btrfs installs and systems upgraded from R4.2 |
-| `EXP-U25-ver` | 2026-12-13 18:30 | no |  |  |
+| `EXP-U25-ver` | 2026-12-13 21:01 | yes |  | EXP-U25-ver: independent verification of EXP-U25 |
 | `EXP-U26` | 2026-12-13 01:53 | yes |  | EXP-U26: Xen PV hypercalls reachable from the Qubes device-model stubdomain (13 Dec 2026) |
-| `EXP-U27` | 2026-12-13 18:40 | no |  |  |
+| `EXP-U27` | 2026-12-13 20:51 | yes |  | EXP-U27: does a qube's network path fail closed while the system changes state? |
 | `EXP-U28` | 2026-12-13 17:47 | yes |  | EXP-U28: official Qubes OS documentation recipes, run on Qubes OS 4.3.2 |
 | `EXP-U29` | 2026-12-13 03:00 | yes |  | EXP-U29 Summary — `libxl` and `xl devd` XenStore Boundary Audit |
 | `EXP-U29-ver` | 2026-12-13 15:56 | yes |  | EXP-U29 Adversarial Verification Summary |
@@ -187,7 +187,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-12 15:42 | no |  |  |
 | `JQ8-1006` | 2026-12-12 15:47 | no |  |  |
 | `JQ9-T6live` | 2026-12-12 16:16 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-13 18:41 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-13 21:00 | no |  |  |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-12 13:38 | no |  |  |
