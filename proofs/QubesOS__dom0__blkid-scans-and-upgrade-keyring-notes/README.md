@@ -22,8 +22,9 @@ Measured on a fresh R4.3.2 install on Btrfs (ISO state, `util-linux-2.40.4-1`, `
 | `kernel-install add` again | 1, of the same volume | 3 |
 | `blkid -U` and `findfs` for dom0's root UUID | 0, and both answer dom0's device | 3 |
 | `blkid -U` for a UUID that no device has | 1 per volume | 3 |
+| `findfs` for a UUID that no device has | 1, of the qube's root volume | 3 |
 
-A full scan, that is plain `blkid` or a lookup that finds nothing, reads every qube volume once and caches what the qube wrote there. Once the cache holds an entry with dom0's own label and UUID, dracut and kernel-install read that one volume again on each run. Lookups for dom0's root kept answering dom0's device, `/dev/disk/by-uuid` pointed to it, and nothing was mounted or assembled from the qube's data.
+A full scan, that is plain `blkid` or `blkid -U` with a UUID that no device has, reads every qube volume once and caches what the qube wrote there. Once the cache holds an entry with dom0's own label and UUID, dracut and kernel-install read that one volume again on each run. Lookups for dom0's root kept answering dom0's device, `/dev/disk/by-uuid` pointed to it, and nothing was mounted or assembled from the qube's data.
 
 The audit's note said a dom0 kernel update makes blkid open every running qube's volume (17 blkid runs, 323 opens). That was not reproduced. With an empty cache, dracut, grub2-mkconfig and kernel-install opened none of the volumes; with a filled cache, one. A whole kernel package install was not run here, only these steps of it.
 
