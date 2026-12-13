@@ -1,0 +1,100 @@
+## TAG=VB-10-PARTITIONS-FOLLOW-PARENT start 2026-12-13T19:50:57Z host=dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c
+Qubes release 4.3.2 (R4.3)
+6.18.51-1.qubes.fc41.x86_64
+qubes-core-dom0-4.3.51-1.fc41.noarch qubes-core-dom0-linux-4.3.26-1.fc41.x86_64 qubes-utils-4.3.19-1.fc41.x86_64 systemd-udev-256.17-1.fc41.x86_64
+eb50504d53bc16307acd5d6785e66d0128602ddbbc9b459e17d84d2da285df07  /root/ver/qubes-core-dom0-linux-4.3.26-1.fc41.x86_64.rpm
+0ea87c972dbe4f455a9454d6fcba81a181b49427542ed141a4644cb22bfa7bf3  /root/ver/qubes-core-dom0-linux-4.3.26-1.5.pr246e.fc41.x86_64.rpm
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+  Success: 1   Fail:    0
+victim start rc=0
+VER-VICTIM-PRIVATE-MARKER
+reader start rc=0
+
+================ install draft #246 with the two tokens changed (1.5.pr246e) ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T19:52:21Z
+package: qubes-core-dom0-linux-4.3.26-1.fc41.x86_64   rules sha256: b6379866cb80c2ad   rpm -V: clean
+qubes-core-dom0-linux-4.3.26-1.5.pr246e.fc41.x86_64
+  Success: 1   Fail:    0
+21c21,29
+< ATTR{loop/backing_file}!="*/appvms/*/*.img*|*/vm-templates/*/*.img*", ENV{QUBES_EXPORT_BLOCK_DEVICE}="1"
+---
+> ATTRS{loop/backing_file}!="*/appvms/*/*.img*|*/vm-templates/*/*.img*", ENV{QUBES_EXPORT_BLOCK_DEVICE}="1"
+> 
+> # An ATTR{loop/backing_file}!="..." will never match when the attr does not
+> # exist. However, empty loop devices need to have ENV{QUBES_EXPORT_BLOCK_DEVICE}="1",
+> # so that they will be unexported.
+> ENV{.LOOP_SETUP}="$attr{loop/backing_file}"
+> # Only match on loop devices, just in case non-loop devices come through
+> # here in the future.
+> KERNEL=="loop*", ENV{DEVTYPE}=="disk", ENV{.LOOP_SETUP}=="", ENV{QUBES_EXPORT_BLOCK_DEVICE}="1"
+
+================ PoC with 1.5.pr246e ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T19:52:26Z
+package: qubes-core-dom0-linux-4.3.26-1.5.pr246e.fc41.x86_64   rules sha256: b80dcb57e7e43ee8   rpm -V: clean
+loops: /dev/loop4 /dev/loop5 /dev/loop6 /dev/loop7
+dom0:loop4  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+dom0:loop5  Block_Storage: hosted by dom0 /root/ver-img/photos-2.img  
+dom0:loop6  Block_Storage: hosted by dom0 /root/ver-img/photos-3.img  
+dom0:loop7  Block_Storage: hosted by dom0 /root/ver-img/photos-4.img  
+qvm-block list after losetup -d:
+(no matching entry)
+victim start rc=0
+/dev/loop4 /var/lib/qubes/appvms/e2e-u25v-victim/root-dirty.img
+/dev/loop5 /var/lib/qubes/appvms/e2e-u25v-victim/private-dirty.img
+/dev/loop6 /var/lib/qubes/appvms/e2e-u25v-victim/volatile-dirty.img
+qvm-block: error: backend vm dom0 doesn't expose block device 'loop5'
+RESULT [1.5.pr246e]: stale entries after losetup -d = 0 of 4; attach of dom0:loop5 (the victim's private volume) rc=1
+
+================ 1.5.pr246e: cases where the rules differ ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T19:53:09Z
+package: qubes-core-dom0-linux-4.3.26-1.5.pr246e.fc41.x86_64   rules sha256: b80dcb57e7e43ee8   rpm -V: clean
+-- D1 add event on a loop node that has no backing file: /dev/loop4
+   /dev/loop4: DEVTYPE=disk MAJOR=7 DM_UDEV_DISABLE_DISK_RULES_FLAG=1 QUBES_EXPORT_BLOCK_DEVICE=1
+-- D2 partitioned user image (losetup -P): /root/ver-img/part.img
+   /dev/loop4: DEVTYPE=disk MAJOR=7 DM_UDEV_DISABLE_DISK_RULES_FLAG=1 QUBES_EXPORT_BLOCK_DEVICE=1
+   /dev/loop4p1: DEVTYPE=partition MAJOR=259 DM_UDEV_DISABLE_DISK_RULES_FLAG=1 QUBES_EXPORT_BLOCK_DEVICE=1
+   qvm-block:
+dom0:loop4    Block_Storage: hosted by dom0 /root/ver-img/part.img  
+dom0:loop4p1  sub-device of dom0:loop4                              
+   after losetup -d:
+(no matching entry)
+-- D3 the same image in a directory marked .qubes-exclude-block-devices: /root/ver-excl/part.img
+   /dev/loop4: DEVTYPE=disk MAJOR=7 DM_UDEV_DISABLE_DISK_RULES_FLAG=1 QUBES_EXPORT_BLOCK_DEVICE=1
+   /dev/loop4p1: DEVTYPE=partition MAJOR=259 DM_UDEV_DISABLE_DISK_RULES_FLAG=1 QUBES_EXPORT_BLOCK_DEVICE=1
+   qvm-block:
+dom0:loop4p1  sub-device of dom0:loop4  
+   after losetup -d:
+(no matching entry)
+-- D4 the same image under a qube's directory (path matches */appvms/*/*.img*): /var/lib/qubes/appvms/e2e-u25v-victim/ver-part.img
+   /dev/loop4: DEVTYPE=disk MAJOR=7 DM_UDEV_DISABLE_DISK_RULES_FLAG=1
+   /dev/loop4p1: DEVTYPE=partition MAJOR=259 DM_UDEV_DISABLE_DISK_RULES_FLAG=1
+   qvm-block:
+(no matching entry)
+   after losetup -d:
+(no matching entry)
+
+================ 1.5.pr246e: dom0 list tests of draft qubes-core-admin#805 ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T19:53:22Z
+package: qubes-core-dom0-linux-4.3.26-1.5.pr246e.fc41.x86_64   rules sha256: b80dcb57e7e43ee8   rpm -V: clean
+   test_000_list_loop: OK (rc=0)
+   test_001_list_loop_mounted: OK (rc=0)
+   test_003_list_loop_detached: FAILED (failures=1) (rc=1)
+        AssertionError: Device dom0:loop0::0 (/tmp/test.img) should not be listed after detaching
+   test_010_list_dm: OK (rc=0)
+   test_011_list_dm_mounted: OK (rc=0)
+   test_012_list_dm_delayed: OK (rc=0)
+   test_013_list_dm_removed: OK (rc=0)
+   test_020_list_loop_partition: OK (rc=0)
+   test_021_list_loop_partition_mounted: OK (rc=0)
+   test_003_list_loop_detached (with udevadm settle after losetup -d): OK (rc=0)
+   qubesd: active
+
+## cleanup
+test copies removed: 0 left
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+  Success: 1   Fail:    0
+rpm -V qubes-core-dom0-linux clean
+/root/ver/qubes-core-dom0-linux-4.3.26-1.fc41.x86_64.rpm: digests signatures OK
+no test loop left bound
+qubes left: 
+VB-10 DONE 2026-12-13T19:53:44Z
