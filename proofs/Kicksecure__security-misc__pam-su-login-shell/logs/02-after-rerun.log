@@ -1,0 +1,47 @@
+
+##### [2026-12-13T02:07:49.704Z] finding 02, after, repeated with a 300 s limit per su call (the first after-run hit its 20 s limit on every call)
+dom0 boot_id=07079abe-d80c-4fdd-bd81-e60d4dc8d213 qubes-core-dom0-4.3.53-1.fc41.noarch  (nested Qubes OS lab under KVM, KSM on at L0)
+u15-kick|Running|StandaloneVM|-|-
+$ dpkg -i security-misc-shared_54.2-1+expu15f02_all.deb    (in u15-kick, as root)
+package file sha256: 0de890871197e71669221ca8e17553f8a95b222e34d56414a42669cc40173801
+dpkg -i exit 0
+dpkg: warning: downgrading security-misc-shared (3:54.2-1+expu15f04) to (3:54.2-1+expu15f02)
+installed: security-misc-shared 3:54.2-1+expu15f02 ii 
+load after the install has settled: 0.97 1.04 1.27 1/130 15202
+vm=host boot_id=3c461651-8b51-47b4-989d-a05bde957e6d date=2026-12-13T02:10:14Z debian=13.8
+libpam-modules 1.7.0-5
+security-misc-shared 3:54.2-1+expu15f02
+util-linux 2.41.5-0+deb13u1
+ec771578259641beded6454a16945b8c2336eefc88454a68426423071ac5a00e  /usr/libexec/security-misc/pam_only_if_su
+19:if [ "${PAM_SERVICE:-}" = "su" ] || [ "${PAM_SERVICE:-}" = "su-l" ]; then
+--- PAM configuration
+18:auth	[success=1 default=ignore]	pam_exec.so seteuid quiet quiet_log /usr/libexec/security-misc/pam_only_if_su
+19:auth	requisite	pam_wheel.so group=sudo debug
+/etc/pam.d/su-l: auth include su;account include su;password include su;session optional pam_keyinit.so force revoke;session include su
+--- the helper on its own (exit 1 = apply pam_wheel, exit 0 = skip it)
+PAM_SERVICE=su -> exit 1
+PAM_SERVICE=su-l -> exit 1
+PAM_SERVICE=login -> exit 0
+PAM_SERVICE=sudo -> exit 0
+--- accounts
+uid=1000(user) gid=1000(user) groups=1000(user),991(qubes),116(debian-tor)
+uid=1002(u15target) gid=1002(u15target) groups=1002(u15target)
+uid=1003(u15admin) gid=1003(u15admin) groups=1003(u15admin),27(sudo)
+--- su binary: -rwsr-xr-x 1 root root 84360 Jul 31 15:34 /usr/bin/su; statoverride: root root 4755 /usr/bin/su
+--- user (not in group sudo), knows u15target's password
+as user: su u15target -c id -> exit 1 after 8 s: su: Permission denied
+as user: su -l u15target -c id -> exit 1 after 7 s: su: Permission denied
+as user: su - u15target -c id -> exit 1 after 7 s: su: Permission denied
+--- u15admin (in group sudo): must keep working
+as u15admin: su u15target -c id -> exit 0 after 10 s: Password: uid=1002(u15target) gid=1002(u15target) groups=1002(u15target)
+as u15admin: su -l u15target -c id -> exit 0 after 8 s: Password: uid=1002(u15target) gid=1002(u15target) groups=1002(u15target)
+--- pam_wheel in the journal
+su[15276]: pam_wheel(su:auth): Access denied to 'user' for 'u15target'
+su[15857]: pam_wheel(su-l:auth): Access denied to 'user' for 'u15target'
+su[16438]: pam_wheel(su-l:auth): Access denied to 'user' for 'u15target'
+su[17019]: pam_wheel(su:auth): Ignoring access request 'u15admin' for 'u15target'
+su[17019]: pam_unix(su:session): session opened for user u15target(uid=1002) by (uid=1003)
+su[17019]: pam_unix(su:session): session closed for user u15target
+su[17633]: pam_wheel(su-l:auth): Ignoring access request 'u15admin' for 'u15target'
+su[17633]: pam_unix(su-l:session): session opened for user u15target(uid=1002) by (uid=1003)
+su[17633]: pam_unix(su-l:session): session closed for user u15target

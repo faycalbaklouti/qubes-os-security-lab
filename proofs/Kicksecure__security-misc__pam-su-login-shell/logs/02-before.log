@@ -1,0 +1,48 @@
+
+##### [2026-12-13T01:44:00.695Z] finding 02, before: security-misc-shared as updated from the stable repository
+dom0 boot_id=07079abe-d80c-4fdd-bd81-e60d4dc8d213 qubes-core-dom0-4.3.53-1.fc41.noarch  (nested Qubes OS lab under KVM, KSM on at L0)
+u15-kick|Running|StandaloneVM|-|-
+vm=host boot_id=3c461651-8b51-47b4-989d-a05bde957e6d date=2026-12-13T01:44:01Z debian=13.8
+libpam-modules 1.7.0-5
+security-misc-shared 3:54.2-1
+util-linux 2.41.5-0+deb13u1
+7805e813f212316fcb87017a2c355f96b0d2e8f651c6a1e7c496ce4ad9201fba  /usr/libexec/security-misc/pam_only_if_su
+19:if [ "${PAM_SERVICE:-}" = "su" ]; then
+--- PAM configuration
+18:auth	[success=1 default=ignore]	pam_exec.so seteuid quiet quiet_log /usr/libexec/security-misc/pam_only_if_su
+19:auth	requisite	pam_wheel.so group=sudo debug
+/etc/pam.d/su-l: auth include su;account include su;password include su;session optional pam_keyinit.so force revoke;session include su
+--- the helper on its own (exit 1 = apply pam_wheel, exit 0 = skip it)
+PAM_SERVICE=su -> exit 1
+PAM_SERVICE=su-l -> exit 0
+PAM_SERVICE=login -> exit 0
+PAM_SERVICE=sudo -> exit 0
+--- accounts
+uid=1000(user) gid=1000(user) groups=1000(user),991(qubes),116(debian-tor)
+uid=1002(u15target) gid=1002(u15target) groups=1002(u15target)
+uid=1003(u15admin) gid=1003(u15admin) groups=1003(u15admin),27(sudo)
+--- su binary: -rwxr--r-- 1 root root 84360 Jul 31 15:34 /usr/bin/su; statoverride: root root 744 /usr/bin/su
+--- default state: user cannot run su at all
+as user: su u15target -c id -> exit 1: runuser: failed to execute su: Permission denied
+as user: su -l u15target -c id -> exit 1: runuser: failed to execute su: Permission denied
+--- opt-in: allow su again, as /usr/lib/permission-hardener.d/30_default.conf suggests (exactwhitelist)
+permission-hardener enable: exit 0
+su binary now: -rwsr-xr-x 1 root root 84360 Jul 31 15:34 /usr/bin/su
+--- user (not in group sudo), knows u15target's password
+as user: su u15target -c id -> exit 1: su: Permission denied
+as user: su -l u15target -c id -> exit 0: Password: uid=1002(u15target) gid=1002(u15target) groups=1002(u15target)
+as user: su - u15target -c id -> exit 0: Password: uid=1002(u15target) gid=1002(u15target) groups=1002(u15target)
+--- u15admin (in group sudo): must keep working
+as u15admin: su u15target -c id -> exit 0: Password: uid=1002(u15target) gid=1002(u15target) groups=1002(u15target)
+as u15admin: su -l u15target -c id -> exit 0: Password: uid=1002(u15target) gid=1002(u15target) groups=1002(u15target)
+--- pam_wheel in the journal
+su[2627]: pam_wheel(su:auth): Access denied to 'user' for 'u15target'
+su[3215]: pam_unix(su-l:session): session opened for user u15target(uid=1002) by (uid=1000)
+su[3215]: pam_unix(su-l:session): session closed for user u15target
+su[3851]: pam_unix(su-l:session): session opened for user u15target(uid=1002) by (uid=1000)
+su[3851]: pam_unix(su-l:session): session closed for user u15target
+su[4486]: pam_wheel(su:auth): Ignoring access request 'u15admin' for 'u15target'
+su[4486]: pam_unix(su:session): session opened for user u15target(uid=1002) by (uid=1003)
+su[4486]: pam_unix(su:session): session closed for user u15target
+su[5100]: pam_unix(su-l:session): session opened for user u15target(uid=1002) by (uid=1003)
+su[5100]: pam_unix(su-l:session): session closed for user u15target
