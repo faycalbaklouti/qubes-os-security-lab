@@ -1,0 +1,124 @@
+boot_id adefbacc-da71-476b-beb7-59605ee60071 host dom0 date 2026-12-13T17:31:30Z
+qubes-core-qrexec-4.3.15-1.0adv20fix.fc41.x86_64
+qubes-core-qrexec-dom0-4.3.15-1.0adv20fix.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+e4cdd42fbacacffa470961cba336304688f566e1ef0bfd497cc6259ff6eb1091  /usr/lib/python3.13/site-packages/qrexec/policy/parser.py
+
+== Ordinary calls between local qubes
+### R1-local-allow
+  [a20-work]$ qrexec-client-vm a20-vault test.Where+local
+    ran-in=a20-vault source-seen=a20-work
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+local: a20-work -> a20-vault: allowed to a20-vault
+  relay qube executed:
+    (no transport call)
+
+### R2-local-deny
+  [a20-work]$ qrexec-client-vm a20-vault test.Where+localdeny
+    Request refused
+    exit code 126
+  dom0 policy daemon:
+    qrexec: test.Where+localdeny: a20-work -> a20-vault: denied: denied by policy /etc/qubes/policy.d/30-adv20.policy:65
+  relay qube executed:
+    (no transport call)
+
+### R3-local-redirect
+  [a20-work]$ qrexec-client-vm a20-vault test.Where+localredir
+    ran-in=a20-drop source-seen=a20-work
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+localredir: a20-work -> a20-vault: allowed to a20-drop
+  relay qube executed:
+    (no transport call)
+
+### R4-dom0-target
+  [a20-work]$ qrexec-client-vm dom0 test.WhoAmI+local
+    ran-in=dom0 source-seen=a20-work
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.WhoAmI+local: a20-work -> dom0: allowed to dom0
+  relay qube executed:
+    (no transport call)
+
+### R5-stock-default-target-to-dom0
+  [a20-work]$ qrexec-client-vm @default qubes.GetDate
+    2026-12-13T17:31:40+00:00
+    exit code 0
+  dom0 policy daemon:
+    qrexec: qubes.GetDate+: a20-work -> @default: allowed to dom0
+  relay qube executed:
+    (no transport call)
+
+### R6-stock-filecopy-local
+  [a20-work]$ qvm-copy-to-vm a20-drop /home/user/adv20-note.txt
+    In order to avoid typing target qube name twice, use qvm-copy/qvm-move instead of qvm-copy-to-vm/qvm-move-to-vm.
+    sent 0/1 KBsent 1/1 KB
+    exit code 0
+  dom0 policy daemon:
+    qrexec: qubes.Filecopy+: a20-work -> a20-drop: allowed to a20-drop
+  relay qube executed:
+    (no transport call)
+
+    [a20-vault]$ find /home/user/QubesIncoming -type f
+    [a20-drop]$ find /home/user/QubesIncoming -type f
+      /home/user/QubesIncoming/a20-work/adv20-note.txt
+
+== Default @dispvm behaviour
+### R7-default-dispvm
+  [a20-work]$ qrexec-client-vm @dispvm test.Where+dvm
+    ran-in=disp4248 source-seen=a20-work
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+dvm: a20-work -> @dispvm: allowed to @dispvm:a20-dvm
+    qrexec: qubes.GetDate+nanoseconds: disp4248 -> @default: allowed to dom0
+    qrexec: qubes.Notifications+: disp4248 -> @default: allowed to dom0
+  relay qube executed:
+    (no transport call)
+
+### R8-named-dispvm
+  [a20-work]$ qrexec-client-vm @dispvm:a20-dvm test.Where+dvmnamed
+    ran-in=disp2049 source-seen=a20-work
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+dvmnamed: a20-work -> @dispvm:a20-dvm: allowed to @dispvm:a20-dvm
+    qrexec: qubes.GetDate+nanoseconds: disp2049 -> @default: allowed to dom0
+    qrexec: qubes.Notifications+: disp2049 -> @default: allowed to dom0
+  relay qube executed:
+    (no transport call)
+
+== RemoteVM calls that already worked
+### R9-remotevm-direct
+  [a20-work]$ qrexec-client-vm a20-vault-remote test.Where+direct
+    ran-in=a20-vault source-seen=a20-work-remote
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+direct: a20-work -> a20-vault-remote: allowed to a20-vault-remote
+    qrexec: test.Where+direct: a20-work-remote -> a20-vault: allowed to a20-vault
+  relay qube executed:
+    executed: QUBESRPC test.Relay+a20-vault-remote+test.Where+direct a20-work
+
+### R10-remote-to-local
+  [a20-relay]$ qrexec-client-vm --source-qube=a20-work-remote a20-vault test.Where+b1
+    ran-in=a20-vault source-seen=a20-work-remote
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+b1: a20-work-remote -> a20-vault: allowed to a20-vault
+  relay qube executed:
+    (no transport call)
+
+### R11-stock-filecopy-to-remotevm
+  [a20-work]$ qvm-copy-to-vm a20-drop-remote /home/user/adv20-note.txt
+    In order to avoid typing target qube name twice, use qvm-copy/qvm-move instead of qvm-copy-to-vm/qvm-move-to-vm.
+    sent 0/1 KBsent 1/1 KB
+    exit code 0
+  dom0 policy daemon:
+    qrexec: qubes.Filecopy+: a20-work -> a20-drop-remote: allowed to a20-drop-remote
+    qrexec: qubes.Filecopy+: a20-work-remote -> a20-drop: allowed to a20-drop
+  relay qube executed:
+    executed: QUBESRPC test.Relay+a20-drop-remote+qubes.Filecopy+ a20-work
+
+    [a20-vault]$ find /home/user/QubesIncoming -type f
+    [a20-drop]$ find /home/user/QubesIncoming -type f
+      /home/user/QubesIncoming/a20-work-remote/adv20-note.txt
+

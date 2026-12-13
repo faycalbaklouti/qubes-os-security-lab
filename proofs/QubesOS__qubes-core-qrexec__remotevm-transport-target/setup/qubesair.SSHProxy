@@ -1,0 +1,28 @@
+#!/bin/bash
+
+set -euo pipefail
+
+if [[ -z "${1:-}" ]]; then
+    echo "Usage: $0 <target+service>"
+    exit 1
+fi
+
+# Extract target and service
+IFS='+' read -r target service <<< "$1"
+
+# Validate extracted values
+if [[ -z "$target" || -z "$service" ]]; then
+    echo "Error: Invalid input format. Expected 'target+service'."
+    exit 1
+fi
+
+# Retrieve the remote Qube identifier
+remote_qube="$(qubesdb-read "/remote/$target" 2>/dev/null || true)"
+
+if [[ -z "$remote_qube" ]]; then
+    echo "Error: Could not read remote qube for target '$target'."
+    exit 1
+fi
+
+# Forward the qrexec call via SSH
+ssh "$remote_qube" qrexec-client-vm --source-qube="$QREXEC_REMOTE_DOMAIN" "$remote_qube" "$service"
