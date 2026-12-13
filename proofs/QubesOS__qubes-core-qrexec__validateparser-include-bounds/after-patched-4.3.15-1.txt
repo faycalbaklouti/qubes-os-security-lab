@@ -1,11 +1,13 @@
-# host=dom0 boot_id=24496f04-737e-4e14-9bc8-e8e71ace04e5 date=2026-12-13T01:03:47Z
-# package: qubes-core-qrexec-4.3.15-1.fc41.x86_64
+# host=dom0 boot_id=501e4570-4dcf-4fbd-89b4-dc52cd64d32c date=2026-12-13T02:47:42Z
+# uname=6.18.64-1.qubes.fc41.x86_64 xen=4.19.6 ksm_L0=on
+qubes-core-qrexec-4.3.15-1.fc41.x86_64
 qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
-# stock sha256: 15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e  /usr/lib/python3.13/site-packages/qrexec/policy/parser.py
-# patched sha256: 2570e4bfa88ee2016e9d8336474cab9014edce2c20f77dd662aa5e9e21729e66  /usr/lib/python3.13/site-packages/qrexec/policy/parser.py
---- /root/completion-20261212/exp-u17-ver/backups/parser.py.stock	2026-09-19 00:00:00.000000000 +0000
-+++ /usr/lib/python3.13/site-packages/qrexec/policy/parser.py	2026-12-13 01:03:47.525803117 +0000
-@@ -2157,10 +2157,39 @@
+qubes-desktop-linux-manager-4.3.26-1.fc41.noarch
+# stock sha256:   15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e  /root/exp-u17-rev/backups/parser.py.stock
+# patched sha256: dab1c63dc4cb5400c6e8b39455dfc98cb35a5e0b5bb84a27510eecb11411e371  /usr/lib/python3.13/site-packages/qrexec/policy/parser.py
+--- /root/exp-u17-rev/backups/parser.py.stock	2026-09-19 00:00:00.000000000 +0000
++++ /usr/lib/python3.13/site-packages/qrexec/policy/parser.py	2026-12-13 02:47:42.040143131 +0000
+@@ -2157,10 +2157,35 @@
              if path.parent == dirpath and content is not None:
                  self.load_policy_file(io.StringIO(content), path)
  
@@ -16,21 +18,17 @@ qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
 +        *,
 +        filepath,
 +        lineno,
-+        is_dir: bool = False,
 +    ) -> None:
++        if filepath not in self.overrides:
++            return
 +        assert self.policy_path is not None
 +        base_path = pathlib.Path(self.policy_path).resolve()
-+        include_path = (base_path / "include").resolve()
-+        if is_dir:
-+            allowed = path == include_path
-+        else:
-+            allowed = path.parent in (base_path, include_path)
-+        if not allowed:
++        if base_path not in path.parents:
 +            raise exc.PolicySyntaxError(
 +                filepath,
 +                lineno,
-+                "invalid path {}, only paths inside the directories "
-+                "{policypath} and {policypath}/include are considered".format(
++                "invalid path {}, only paths inside {policypath} "
++                "are allowed".format(
 +                    included_path, policypath=self.policy_path
 +                ),
 +            )
@@ -45,7 +43,7 @@ qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
          if path in self.overrides:
              if self.overrides[path] is None:
                  raise exc.PolicySyntaxError(
-@@ -2173,6 +2202,17 @@
+@@ -2173,6 +2198,17 @@
              included_path, filepath=filepath, lineno=lineno
          )
  
@@ -53,25 +51,39 @@ qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
 +        self, included_path: pathlib.PurePosixPath, *, filepath, lineno
 +    ) -> pathlib.Path:
 +        path = self.resolve_path(included_path)
++        self._validate_included_path(
++            path, included_path, filepath=filepath, lineno=lineno
++        )
++        return super().resolve_dirpath(
++            included_path, filepath=filepath, lineno=lineno
++        )
++
+     def handle_rule(self, rule, *, filepath, lineno):
+         pass
+ 
 --- Test 2a AFTER: !include /home/user/u17_dom0_secret.txt ---
-Policy change validation failed: /etc/qubes/policy.d/include/e2e-u17-demo:1: invalid path /home/user/u17_dom0_secret.txt, only paths inside the directories /etc/qubes/policy.d and /etc/qubes/policy.d/include are considered
+Policy change validation failed: /etc/qubes/policy.d/include/e2e-u17-demo:1: invalid path /home/user/u17_dom0_secret.txt, only paths inside /etc/qubes/policy.d are allowed
 EXIT=1
 --- Test 2b AFTER: !include /var/lib/qubes/qubes.xml ---
-Policy change validation failed: /etc/qubes/policy.d/include/e2e-u17-demo:1: invalid path /var/lib/qubes/qubes.xml, only paths inside the directories /etc/qubes/policy.d and /etc/qubes/policy.d/include are considered
+Policy change validation failed: /etc/qubes/policy.d/include/e2e-u17-demo:1: invalid path /var/lib/qubes/qubes.xml, only paths inside /etc/qubes/policy.d are allowed
 EXIT=1
 --- Test 2c AFTER: !include /etc/fstab ---
-Policy change validation failed: /etc/qubes/policy.d/include/e2e-u17-demo:1: invalid path /etc/fstab, only paths inside the directories /etc/qubes/policy.d and /etc/qubes/policy.d/include are considered
+Policy change validation failed: /etc/qubes/policy.d/include/e2e-u17-demo:1: invalid path /etc/fstab, only paths inside /etc/qubes/policy.d are allowed
 EXIT=1
 --- Test 2d AFTER: !include-dir /tmp/e2e-u17-outside ---
-Policy change validation failed: /etc/qubes/policy.d/30-e2e-u17-dir.policy:1: invalid path /tmp/e2e-u17-outside, only paths inside the directories /etc/qubes/policy.d and /etc/qubes/policy.d/include are considered
+Policy change validation failed: /etc/qubes/policy.d/30-e2e-u17-dir.policy:1: invalid path /tmp/e2e-u17-outside, only paths inside /etc/qubes/policy.d are allowed
 EXIT=1
 ls: cannot access '/etc/qubes/policy.d/30-e2e-u17-dir.policy': No such file or directory
 CONFIRMED_NOT_CREATED
---- Test 2e AFTER: !include-dir . (self-cycle guard) ---
-Policy change validation failed: /etc/qubes/policy.d/30-e2e-u17-dir.policy:1: invalid path ., only paths inside the directories /etc/qubes/policy.d and /etc/qubes/policy.d/include are considered
+--- Test 2e AFTER: !include-dir . (policy directory including itself) ---
+Policy change validation failed: /etc/qubes/policy.d/30-e2e-u17-dir.policy:1: invalid path ., only paths inside /etc/qubes/policy.d are allowed
 EXIT=1
---- Test 2f REGRESSION: valid !include include/e2e-u17-demo2 ---
+ls: cannot access '/etc/qubes/policy.d/30-e2e-u17-dir.policy': No such file or directory
+CONFIRMED_NOT_CREATED
+--- Test 2f AFTER: symlink inside include/ pointing at /home/user/u17_dom0_secret.txt ---
+Policy change validation failed: /etc/qubes/policy.d/include/e2e-u17-demo:1: invalid path include/e2e-u17-symlink, only paths inside /etc/qubes/policy.d are allowed
+EXIT=1
+--- Test 2g AFTER (normal use): !include include/e2e-u17-demo2 ---
 EXIT=0
-!include include/e2e-u17-demo2
-qubes-policy-lint: OK
-S.5....T.    /usr/lib/python3.13/site-packages/qrexec/policy/__pycache__/parser.cpython-313.pyc
+include/e2e-u17-demo now contains: !include include/e2e-u17-demo2
+LINT_RC=0
