@@ -1,8 +1,11 @@
 // Re-run a turn that the model declined under its provider's usage policy on the next model of a configured
 // chain (default: Gemini 4 Neon at xhigh), then switch back to the model the turn started on. senpi itself
 // never moves a policy refusal to a fallback model; this extension does it for the sessions in its scope.
-// Config: <agent dir>/refusal-fallback.json {"enabled", "cwdPrefixes", "chain", "maxEpisodesPer30Min"};
-// REFUSAL_FALLBACK_CHAIN / REFUSAL_FALLBACK_SCOPE override chain and scope (comma / colon separated).
+// When the starting model declines stayAfterEpisodes turns within stayMinutes (its history likely holds what it
+// refuses), the session stays on the model that answered for stayMinutes before switching back, instead of
+// asking the declining model again each turn; senpi holds a session after two refusals in a row on one model.
+// Config: <agent dir>/refusal-fallback.json {"enabled", "cwdPrefixes", "chain", "stayAfterEpisodes", "stayMinutes"};
+// REFUSAL_FALLBACK_CHAIN / REFUSAL_FALLBACK_SCOPE / REFUSAL_FALLBACK_STAY ("<episodes>:<minutes>") override them.
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -17,9 +20,11 @@ type Msg = { role: string; content?: string | Part[]; stopReason?: string; stopD
   errorMessage?: string; failureSource?: string; provider?: string; model?: string };
 type Episode = { primary: Ref; primaryLevel: Level; refusedOn: Ref[]; rungs: Rung[]; rung?: Rung; setLevel?: Level;
   original: Part[]; toolCalls: string[]; started: boolean; answered: boolean };
-type Saved = { active: boolean; primary?: Ref; primaryLevel?: Level; rung?: Rung };
-type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; maxEpisodesPer30Min: number };
+type Saved = { active: boolean; primary?: Ref; primaryLevel?: Level; rung?: Rung; until?: number };
+type Stay = { primary: Ref; primaryLevel: Level; rung: Rung; setLevel?: Level; until: number };
+type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; stayAfterEpisodes: number; stayMinutes: number };
 
+const VERSION = "2026-12-13.2";
 const STATE_ENTRY = "refusal-fallback.state";
 const LOADED_ENTRY = "refusal-fallback.loaded";
 // senpi's isClassifierRefusal test (2026.12.x): typed refusal stops, or the policy notice as error text. Gemini's safety
@@ -49,14 +54,16 @@ function parseRung(selector: string): Rung | undefined {
 function loadConfig(): Config {
   const agentDir = process.env.SENPI_CODING_AGENT_DIR ?? process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".omo", "agent");
   const path = join(agentDir, "refusal-fallback.json");
-  const raw: { enabled?: boolean; cwdPrefixes?: string[]; chain?: string[]; maxEpisodesPer30Min?: number } =
+  const raw: { enabled?: boolean; cwdPrefixes?: string[]; chain?: string[]; stayAfterEpisodes?: number; stayMinutes?: number } =
     existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   const chain = process.env.REFUSAL_FALLBACK_CHAIN?.split(",") ?? raw.chain ?? [];
+  const [stayEpisodes, stayMinutes] = process.env.REFUSAL_FALLBACK_STAY?.split(":").map(Number) ?? [];
   return {
     enabled: raw.enabled ?? process.env.REFUSAL_FALLBACK_CHAIN !== undefined,
     cwdPrefixes: process.env.REFUSAL_FALLBACK_SCOPE?.split(":") ?? raw.cwdPrefixes ?? [],
     chain: chain.map(parseRung).filter((rung): rung is Rung => rung !== undefined),
-    maxEpisodesPer30Min: raw.maxEpisodesPer30Min ?? 6,
+    stayAfterEpisodes: stayEpisodes ?? raw.stayAfterEpisodes ?? 2,
+    stayMinutes: stayMinutes ?? raw.stayMinutes ?? 30,
   };
 }
 
@@ -110,24 +117,41 @@ export default function refusalFallback(pi: ExtensionAPI) {
 
   let runStart: { model: Ref; level: Level } | undefined;
   let episode: Episode | undefined;
-  let limitNoticeShown = false;
+  let stay: Stay | undefined;
   const episodeStarts: number[] = [];
+
+  function recentEpisodes(): number {
+    const cutoff = Date.now() - config.stayMinutes * 60_000;
+    while (episodeStarts.length > 0 && (episodeStarts[0] ?? cutoff) < cutoff) episodeStarts.shift();
+    return episodeStarts.length;
+  }
+
+  async function restore(ctx: ExtensionContext, back: { primary: Ref; primaryLevel: Level; rung?: Rung; setLevel?: Level }, reason: string) {
+    const current: Ref | undefined = ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined;
+    if (back.rung !== undefined && current?.id === back.rung.id) {
+      const primary = ctx.modelRegistry.find(back.primary.provider, back.primary.id);
+      if (primary) await pi.setModel(primary);
+      if (pi.getThinkingLevel() === back.setLevel) pi.setThinkingLevel(back.primaryLevel);
+      ctx.ui.notify(`Refusal fallback ${reason}: back on ${fmt(back.primary)} (${back.primaryLevel})`, "info");
+    } else if (back.rung !== undefined) {
+      ctx.ui.notify(`Refusal fallback ${reason}: the model was changed meanwhile, so it stays on ${current ? fmt(current) : "the current model"}`, "info");
+    }
+    pi.appendEntry(STATE_ENTRY, { active: false });
+  }
 
   async function finish(ctx: ExtensionContext, reason: string) {
     const ended = episode;
     episode = undefined;
     if (!ended) return;
-    const current: Ref | undefined = ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined;
-    const stillOnFallback = ended.rung !== undefined && current?.id === ended.rung.id;
-    if (stillOnFallback) {
-      const primary = ctx.modelRegistry.find(ended.primary.provider, ended.primary.id);
-      if (primary) await pi.setModel(primary);
-      if (pi.getThinkingLevel() === ended.setLevel) pi.setThinkingLevel(ended.primaryLevel);
-      ctx.ui.notify(`Refusal fallback ${reason}: back on ${fmt(ended.primary)} (${ended.primaryLevel})`, "info");
-    } else if (ended.rung !== undefined) {
-      ctx.ui.notify(`Refusal fallback ${reason}: the model was changed meanwhile, so it stays on ${current ? fmt(current) : "the current model"}`, "info");
+    const declines = recentEpisodes();
+    if (ended.answered && ended.rung !== undefined && ctx.model?.id === ended.rung.id && declines >= config.stayAfterEpisodes) {
+      stay = { primary: ended.primary, primaryLevel: ended.primaryLevel, rung: ended.rung, setLevel: ended.setLevel,
+        until: Date.now() + config.stayMinutes * 60_000 };
+      pi.appendEntry(STATE_ENTRY, { active: true, primary: stay.primary, primaryLevel: stay.primaryLevel, rung: stay.rung, until: stay.until });
+      ctx.ui.notify(`Refusal fallback: ${fmt(ended.primary)} declined ${declines} turns within ${config.stayMinutes} minutes, so the session stays on ${fmt(ended.rung)} until ${new Date(stay.until).toISOString().slice(11, 16)} UTC, then returns to ${fmt(ended.primary)}`, "warning");
+      return;
     }
-    pi.appendEntry(STATE_ENTRY, { active: false });
+    await restore(ctx, ended, reason);
   }
 
   async function advance(ctx: ExtensionContext, active: Episode) {
@@ -149,7 +173,8 @@ export default function refusalFallback(pi: ExtensionAPI) {
   }
 
   pi.on("session_start", async (_event, ctx) => {
-    pi.appendEntry(LOADED_ENTRY, { chain: config.chain.map(selector), cwdPrefixes: config.cwdPrefixes }, { startupBookkeeping: true });
+    pi.appendEntry(LOADED_ENTRY, { version: VERSION, chain: config.chain.map(selector), cwdPrefixes: config.cwdPrefixes,
+      stayAfterEpisodes: config.stayAfterEpisodes, stayMinutes: config.stayMinutes }, { startupBookkeeping: true });
     const saved: Saved | undefined = await ctx.sessionManager.reduceHistory(LATEST_STATE);
     if (!saved?.active || !saved.primary || !saved.rung || ctx.model?.id !== saved.rung.id) return;
     const primary = ctx.modelRegistry.find(saved.primary.provider, saved.primary.id);
@@ -171,28 +196,31 @@ export default function refusalFallback(pi: ExtensionAPI) {
       return;
     }
     if (!refused) return;
+    const declinedBy: Ref | undefined = lastAssistant?.provider && lastAssistant.model
+      ? { provider: lastAssistant.provider, id: lastAssistant.model } : episode?.rung ?? stay?.rung ?? runStart?.model;
     if (!episode) {
-      if (!runStart) return;
-      const now = Date.now();
-      while (episodeStarts.length > 0 && (episodeStarts[0] ?? now) < now - 30 * 60_000) episodeStarts.shift();
-      if (episodeStarts.length >= config.maxEpisodesPer30Min) {
-        if (!limitNoticeShown) ctx.ui.notify(`Refusal fallback paused: ${config.maxEpisodesPer30Min} fallbacks in 30 minutes`, "warning");
-        limitNoticeShown = true;
-        return;
-      }
-      episodeStarts.push(now);
-      const primary = runStart.model;
-      episode = { primary, primaryLevel: runStart.level, refusedOn: [], rungs: config.chain.filter((rung) => rung.id !== primary.id),
+      // A refusal while staying on a fallback still returns to the model the session came from; with no recorded
+      // run start (the extension loaded mid-run) the model that declined is the one to come back to.
+      const primary = stay?.primary ?? runStart?.model ?? declinedBy;
+      if (!primary) return;
+      episodeStarts.push(Date.now());
+      episode = { primary, primaryLevel: stay?.primaryLevel ?? runStart?.level ?? pi.getThinkingLevel(), refusedOn: [],
+        rungs: config.chain.filter((rung) => rung.id !== primary.id && rung.id !== declinedBy?.id),
         original: originalInput(event.messages), toolCalls: [], started: false, answered: false };
+      stay = undefined;
     }
-    const declinedBy = lastAssistant?.provider && lastAssistant.model ? { provider: lastAssistant.provider, id: lastAssistant.model }
-      : episode.rung ?? episode.primary;
-    episode.refusedOn.push(declinedBy);
+    episode.refusedOn.push(declinedBy ?? episode.primary);
     episode.toolCalls.push(...toolCallsSince(event.messages));
     await advance(ctx, episode);
   });
 
   pi.on("agent_settled", async (_event, ctx) => {
-    if (episode && (episode.answered || !episode.started)) await finish(ctx, episode.answered ? "done" : "not run");
+    if (episode) {
+      if (episode.answered || !episode.started) await finish(ctx, episode.answered ? "done" : "not run");
+    } else if (stay && Date.now() >= stay.until) {
+      const over = stay;
+      stay = undefined;
+      await restore(ctx, over, "stay over");
+    }
   });
 }

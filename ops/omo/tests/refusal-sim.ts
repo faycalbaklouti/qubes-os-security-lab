@@ -1,9 +1,11 @@
 // Test-only provider for the refusal-fallback end-to-end checks; never installed globally.
-// Models named refuser* always end with a typed usage-policy refusal; answerer replies with the last user text.
+// Models named refuser* always end with a typed usage-policy refusal; cyber ends with the untyped error Anthropic's
+// cyber safeguards returned on 2026-12-13; answerer replies with the last user text.
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 
-const MODELS = ["refuser", "refuser2", "refuser3", "answerer", "billing", "gsafety"];
+const MODELS = ["refuser", "refuser2", "refuser3", "answerer", "billing", "gsafety", "cyber"];
+const CYBER_ERROR = "Cyber safeguards flagged this message. If this is legitimate security work, you can apply for the Cyber Verification Program: https://support.claude.com/en/articles/14604842-cyber-verification-program";
 const BILLING_ERROR = JSON.stringify({ type: "error", error: { details: null, type: "invalid_request_error",
   message: "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits." } });
 
@@ -38,6 +40,10 @@ export default function refusalSim(pi: ExtensionAPI) {
         if (model.id === "gsafety") {
           output.stopReason = "error";
           output.errorMessage = "Provider stopped with: SAFETY";
+          stream.push({ type: "error", reason: "error", error: output });
+        } else if (model.id === "cyber") {
+          output.stopReason = "error";
+          output.errorMessage = CYBER_ERROR;
           stream.push({ type: "error", reason: "error", error: output });
         } else if (model.id === "billing") {
           output.stopReason = "error";
