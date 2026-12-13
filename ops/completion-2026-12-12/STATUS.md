@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-13 04:13 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-13 06:21 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -69,7 +69,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U23` | 2026-12-13 00:16 | no |  |  |
 | `EXP-U24` | 2026-12-13 00:52 | yes |  | EXP-U24: do the Xen and Linux kernels in Qubes OS 4.3.2 have every published Xen security fix? |
 | `EXP-U24-ver` | 2026-12-13 02:30 | yes |  | EXP-U24-ver: Adversarial Verification of EXP-U24 (XSA & Stubdomain Kernel Coverage) |
-| `EXP-U25` | 2026-12-13 04:12 | yes |  | EXP-U25: Btrfs installs and systems upgraded from R4.2 |
+| `EXP-U25` | 2026-12-13 04:13 | yes |  | EXP-U25: Btrfs installs and systems upgraded from R4.2 |
 | `EXP-U26` | 2026-12-13 01:53 | yes |  | EXP-U26: Xen PV hypercalls reachable from the Qubes device-model stubdomain (13 Dec 2026) |
 | `EXP-U29` | 2026-12-13 03:00 | yes |  | EXP-U29 Summary — `libxl` and `xl devd` XenStore Boundary Audit |
 | `EXP-U3` | 2026-12-12 16:01 | yes |  | EXP-U3 summary: fwupd-qubes, HVM firmware, dom0 initramfs/kernel-install (R4.3.2) |
