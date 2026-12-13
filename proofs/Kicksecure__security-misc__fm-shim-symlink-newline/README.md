@@ -59,11 +59,15 @@ opened.
   `qubes-core-dom0 4.3.53`). KSM is on at the outer host (L0). Nothing here depends on timing or memory accounting.
 - Before: the module as shipped in 3:54.2-1, sha256 `5f5d7fa5a2008484...`. The package installed at that moment was
   `3:54.2-1+expu15f02`, the test build for another finding; it differs from the official 3:54.2-1 only in
-  `pam_only_if_su` and the changelog (`build/build02.out`).
+  `pam_only_if_su` and the changelog (`package-build/build02.out`).
 - After: `security-misc-shared_54.2-1+expu15f04_all.deb` (sha256 `a374d343d64c59a4...`), built with
   `dpkg-buildpackage` from tag `54.2-1` plus the patch and installed with `dpkg -i`. It differs from a rebuild of
   the tag only in `fm_shim_frontend.py` and the changelog, and that rebuild has the same files as the official
-  package (`build/build02.out`).
+  package (`package-build/build02.out`).
+
+The package that ships in the Qubes OS 4.3.2 Whonix templates, 3:53.0-1, has the same order of checks: the newline
+test, then `resolve()`, and no second test (`logs/shipped-template-check.log`). It was not run through the
+before/after test.
 
 ## Commands
 
@@ -83,7 +87,7 @@ qvm-run -p -u user u15-kick 'bash /run/u15/t04.sh'                 # after
 to the existing ones in `ci/tests/fm_shim_frontend/test_property.py`.
 
 The test file was run the way upstream's workflow `local-python-lint.yml` runs it, in a Debian 13 container on
-master `3e4f1dae` (`build/unit04.out`):
+master `3e4f1dae` (`package-build/unit04.out`):
 
 | Tree | Result |
 |---|---|
