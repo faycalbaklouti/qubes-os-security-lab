@@ -10,7 +10,7 @@ One finding is a security problem in opt-in RemoteVM setups and has a fix. The o
 | H02-01 part B: a dom0 service sees the relay as the source of a RemoteVM's call | confirmed | no | stays here, with a patch |
 | H02-03: `@dispvm:...` in the source column never matches | confirmed | no | QubesOS/qubes-issues#11017 is the user's report; the maintainers chose a warning |
 | H02-04 (a): a deny for `@dispvm:uuid:<uuid>` does not stop a call to `@dispvm` | confirmed | no | stays here |
-| H02-04 (b): the ask prompt offers a target that a deny rule above excludes | confirmed for two rule shapes, not a bug for the third | no | stays here |
+| H02-04 (b): the ask prompt offers a target that a deny rule above excludes | confirmed for two rule shapes, not a bug for the third | no | one shape is covered by the open upstream pull request qubes-core-qrexec#250; the other stays here |
 
 Finding H02-02 (the GuiVM prompt) was closed as intended behaviour by the maintainer on 11 December and was not tested again.
 
@@ -76,6 +76,8 @@ For the two bug rows the denied target was picked in the real dom0 prompt and th
 ![dom0 prompt offering the denied disposable template](screenshots/ask-offers-denied-dispvm-template.png)
 
 The calling qube cannot choose the denied target; the user has to pick it in dom0. So no attacker controls the outcome. `[bug:low]`.
+
+The first row is already being fixed upstream by another contributor: QubesOS/qubes-core-qrexec#250 (open since October 2026, for the user report QubesOS/qubes-issues#9657) changes `collect_targets_for_ask()` so that a deny for the caller's default disposable template is no longer undone by `@dispvm`. Nothing is sent from here for that row. The `dom0` row and item (a) are not touched by that pull request.
 
 ## Files
 
