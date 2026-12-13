@@ -4,7 +4,7 @@ Independent check, 13 Dec 2026, on a fresh Qubes OS R4.3.2 install from the offi
 
 ## Result
 
-R4.3 relies on `/etc/lvm/devices/system.devices` to keep dom0's LVM away from disks that qubes write (QubesOS/qubes-issues#9421). The installer creates the file only when the install uses LVM. On a Btrfs install it is missing, and every running qube's volume is a dom0 loop device that LVM is willing to scan.
+R4.3 relies on `/etc/lvm/devices/system.devices` to keep dom0's LVM away from disks that qubes write. QubesOS/qubes-issues#9421 says how the file comes about: the installer fills it with the devices where LVM is used (`16-issue-9421.txt`). On a Btrfs install there is no such device and no file, and every running qube's volume is a dom0 loop device that LVM is willing to scan.
 
 Nothing uses LVM on such a system until the user adds an LVM thin pool on a second disk, as the secondary-storage guide describes. `pvcreate` then creates the devices file only if LVM sees no volume group at that moment. If it sees one, it prints `Not creating system devices file due to existing VGs.` and the system stays without the file. A qube on the Btrfs pool can then write a volume group with the same name as the user's. After that, qubes in the LVM pool don't start and can't be created or resized until that qube stops.
 
@@ -22,7 +22,7 @@ The volume group that keeps the file from being created can be one that a qube w
 
 This is setup (a) of QSB-078, an LVM pool together with a non-LVM pool, on a fresh R4.3.2 system. The effect shown is limited to the second pool and ends when the qube stops. Nothing here reads or changes another qube's data.
 
-Evidence tier: live runs in a nested Qubes lab (KVM, KSM on at the host).
+Evidence tier: live runs in a nested Qubes lab (KVM, KSM on at the host, `15-host-ksm.txt`).
 
 ## What it looks like
 
@@ -40,12 +40,12 @@ Error:   WARNING: VG name ver_secpool is used by VGs 681gVJ-nuVY-ZgrF-rzvr-arJ6-
 ARM1_TRY2 start rc=1
 ```
 
-In two of the three runs the first start after the qube's write still worked. LVM rewrote its hints file during that start (`# info: duplicate_vgnames`), and every later operation failed. In the third run the first start failed too. No script removes the hints file between the qube's write and these operations.
+In the runs where a qube's volume group had kept the file from being created, the first start after the qube's second write still worked. LVM rewrote its hints file during that start (`# info: duplicate_vgnames`), and every later operation failed. In the run with the attached disk the first start failed too. No script removes the hints file between the qube's write and these operations.
 
 ## Setup
 
 - R4.3.2 from the official ISO (sha256 `13bc750b4635939acf68e37994c57e200e2a0035e6ad43fc917d239fdc726776`, signature checked, `00-iso-dl-verify.txt`), installer layout Btrfs, default pool `varlibqubes` (`file-reflink`).
-- dom0: kernel 6.18.51-1.qubes.fc41, Xen 4.19.5, `lvm2-2.03.25-4.fc41`, `qubes-core-dom0-4.3.51-1` (`u25vb-vb01.txt`). This is the ISO state; dom0 was not updated. The upgrade labs of the same day, fully synced with the R4.3 repositories, had the same lvm2 build (`../QubesOS__qubes-dist-upgrade__r43-lvm-devices-file/u25vu-a1-vu12-facts.txt`).
+- dom0: kernel 6.18.51-1.qubes.fc41, Xen 4.19.5, `lvm2-2.03.25-4.fc41`, `qubes-core-dom0-4.3.51-1` (`u25vb-vb01.txt`). This is the ISO state; dom0 was not updated. The upgrade labs of the same day, synced with the R4.3 `current` repository, had the same lvm2 build (`../QubesOS__qubes-dist-upgrade__r43-lvm-devices-file/u25vu-a1-vu12-facts.txt`).
 - Baseline: `use_devicesfile=1`, `scan_lvs=0`, `global_filter` at its accept-all default, and `/etc/lvm/devices/` holds no `system.devices`.
 - The second disk is a LUKS volume on a file-backed loop device, set up with the guide's commands: `pvcreate`, `vgcreate`, `lvcreate -T`, `qvm-pool add … lvm_thin`.
 - The qube writes a prepared 2 MiB LVM header onto its own `/dev/xvdc`. This stands in for a compromised qube.
@@ -79,6 +79,6 @@ An empty file made with `touch` is not the same thing: `lvmdevices --check` then
 ## Files
 
 - `u25vb-vb01.txt`, `u25vb-vb03v2.txt`, `u25vb-vb03b.txt`, `u25vb-vb07.txt`, `u25vb-vb08.txt`, `u25vb-vb08-leftover-cleanup.txt`, `u25vb-vb06-stage5-btrfs.txt`
-- `00-iso-dl-verify.txt`
+- `00-iso-dl-verify.txt`, `15-host-ksm.txt`, `16-issue-9421.txt`
 - Scripts: `scripts/`
 - `traces.md`: the main runs in folded blocks
