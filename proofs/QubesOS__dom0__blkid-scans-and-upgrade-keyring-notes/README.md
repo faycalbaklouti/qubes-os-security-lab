@@ -1,6 +1,6 @@
 # Two hardening notes: blkid scans on file-backed pools, and package keys after an upgrade
 
-Independent check of two audit notes, 13 Dec 2026. Neither shows a security impact, and neither is meant for an upstream report. Nothing was posted upstream by this check.
+Independent check of two audit notes, 13 Dec 2026. Neither shows a security impact, and neither is meant for an upstream report. All runs were in nested Qubes labs (KVM, KSM on at the host, `15-host-ksm.txt`). Nothing was posted upstream by this check.
 
 ## 1. blkid and qube volumes on a Btrfs install
 
@@ -26,7 +26,7 @@ Measured on a fresh R4.3.2 install on Btrfs (ISO state, `util-linux-2.40.4-1`, `
 
 A full scan, that is plain `blkid` or `blkid -U` with a UUID that no device has, reads every qube volume once and caches what the qube wrote there. Once the cache holds an entry with dom0's own label and UUID, dracut and kernel-install read that one volume again on each run. Lookups for dom0's root kept answering dom0's device, `/dev/disk/by-uuid` pointed to it, and nothing was mounted or assembled from the qube's data.
 
-The audit's note said a dom0 kernel update makes blkid open every running qube's volume (17 blkid runs, 323 opens). That was not reproduced. With an empty cache, dracut, grub2-mkconfig and kernel-install opened none of the volumes; with a filled cache, one. A whole kernel package install was not run here, only these steps of it.
+The audit's note said a dom0 kernel update makes blkid open every running qube's volume (17 blkid runs, 323 opens). That was not reproduced. With an empty cache, dracut, grub2-mkconfig and kernel-install opened none of the volumes; with a filled cache, one. A whole kernel package install was not run here, only these steps of it. The audit counted with audit watches during a real `rpm -ivh` of a kernel package; this check counted with inotify during single steps.
 
 ## 2. Package keys after an upgrade from R4.2
 
@@ -50,7 +50,7 @@ Only the key lists were checked. Whether one of the old keys can be used for any
 
 ## Notes on the raw logs
 
-- `u25vb-vb09.txt` part 2 is an earlier run of the same count. Its first two `blkid` lines show 8 and 2 opens per volume. Those are not from blkid: LVM cleanup commands were run by hand in dom0 at that moment, and the counter sees opens by any process. `u25vb-vb11.txt` repeats the run with nothing else going on.
+- `u25vb-vb09.txt` part 2 is an earlier run of the same count. Its first two `blkid` lines show 8 and 2 opens per volume. They most likely came from LVM cleanup commands that were run by hand in dom0 at that moment; the counter sees opens by any process. `u25vb-vb11.txt` repeats the run with nothing else going on and counts 0 there.
 - `u25vb-vb07.txt` part 2 and `u25vb-vb08.txt` part C tried to count with audit watches. The counts there are empty or zero even for plain `blkid`, so that method did not work and those numbers mean nothing. The cache contents and the UUID lookups in `u25vb-vb08.txt` part C are valid.
 - `u25vb-vb03b.txt` part 2 is the first look at the copied UUID. Its plain `blkid` call is labelled as what dracut runs; that label is wrong, dracut passes a device.
 - The other parts of these logs belong to other checks made in the same lab.
@@ -58,5 +58,5 @@ Only the key lists were checked. Whether one of the old keys can be used for any
 ## Files
 
 - `u25vb-vb11.txt`, `u25vb-vb09.txt`, `u25vb-vb08.txt`, `u25vb-vb07.txt`, `u25vb-vb03b.txt`
-- `u25vu-a1-post-reboot.txt`, `u25vu-a2-post-reboot.txt`
+- `u25vu-a1-post-reboot.txt`, `u25vu-a2-post-reboot.txt`, `15-host-ksm.txt`
 - Scripts: `scripts/`
