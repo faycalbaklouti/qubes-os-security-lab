@@ -101,8 +101,11 @@ line parameter (`qvm-prefs u15-kick kernelopts`, then a restart of the qube).
   Debian 13 container from master `3e4f1dae` and installed with `dpkg -i`. This version is not in the stable
   repository. `remount-secure` sha256 `006d2a02095f1ca4...`.
 - After: `security-misc-shared_54.3-1+expu15f05_all.deb` (sha256 `8f5e94042b40ca51...`), the same tree plus the
-  patch. It differs from the master build only in `remount-secure` and the changelog (`build/build02.out`).
+  patch. It differs from the master build only in `remount-secure` and the changelog (`package-build/build02.out`).
   `remount-secure` sha256 `c3f96b3b9e9e007a...`.
+
+The shipped 3:53.0-1 was checked on a qube from the unmodified template: its `remount-secure` has no
+`level_to_mount_options` and the service is disabled (`logs/shipped-template-check.log`).
 
 ## Commands
 
