@@ -348,7 +348,7 @@ def strip_lane_ids(text):
     """Drop internal lane and judge names (JQ-IF6, IF3, R1, ...) from an ACTIONS line before it is posted:
     the user asked for room posts without internal shorthand."""
     text = re.sub(rf'^((?:\d{{2}}:\d{{2}} UTC )?){_LANE}(?: judge)?(?::\s+|\s+(?={_VERB}\b))', r'\1', text)
-    text = re.sub(rf',?\s*judged by {_LANE}', '', text)
+    text = re.sub(rf',?\s*(?:judged by|judge) {_LANE}', '', text)
     text = re.sub(r';\s*queue item [\w.-]+', '', text)
     text = re.sub(rf'\s*\((?:judge |lane )?{_LANE}[^()]*\)$', '', text)
     return re.sub(rf'\s*\[{_LANE}\]$', '', text)

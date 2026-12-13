@@ -436,3 +436,6 @@
 - 2026-12-13 00:55 UTC JQ-IF3: opened https://github.com/QubesOS/qubes-manager/pull/486 "Accept dots in the clone name and search fields [bug:low]" (Fixes QubesOS/qubes-issues#10433, signed 5dde992eb9de)
 - 2026-12-13 01:24 UTC opened QubesOS/qubes-desktop-linux-manager#368 (qui-updater details pane follows the selection; Fixes QubesOS/qubes-issues#10117) signed 2818fba, judged by JQ-IF6
 - 2026-12-13 01:33 UTC IF7-fix: published proofs/QubesOS__qubes-core-admin__zfs-remove-empty-parent at bf90caaf4158 (v2 record for QubesOS/qubes-issues#9855: corrected tests, TC_10_ZFSPool before/after on a real ZFS pool, mutants, release4.3 cherry-pick; new PR queued for the judge as IF7-9855-pr-v2, no upstream post)
+- 2026-12-13 01:56 UTC forked QubesOS/qubes-mgmt-salt-dom0-qvm to faycalbaklouti/qubes-mgmt-salt-dom0-qvm (for the qubes-issues#9279 test-mode PR)
+- 2026-12-13 01:56 UTC pushed signed commit 35d4876 to faycalbaklouti/qubes-mgmt-salt-dom0-qvm branch fix/prefs-devices-test-mode (qubes-issues#9279 test mode)
+- 2026-12-13 01:56 UTC opened QubesOS/qubes-mgmt-salt-dom0-qvm#43 (qvm: honor test mode in qvm.prefs and qvm.devices [bug:mid], related to qubes-issues#9279), judge JQ-EXP-U17-ver
