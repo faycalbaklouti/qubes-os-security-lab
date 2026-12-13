@@ -1,0 +1,94 @@
+From a63944867ea4bba9e7e62845b3aa10161df4fc2f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 16:05:46 +0000
+Subject: [PATCH] vm/net: refuse netvm change while an HVM's emulated NIC is in
+ use (applied to v4.3.53 for the live test)
+
+---
+ qubes/app.py        |  5 +++++
+ qubes/vm/mix/net.py | 49 ++++++++++++++++++++++++++++++++++-----------
+ 2 files changed, 42 insertions(+), 12 deletions(-)
+
+diff --git a/qubes/app.py b/qubes/app.py
+index 596b4db6..94fea420 100644
+--- a/qubes/app.py
++++ b/qubes/app.py
+@@ -1730,6 +1730,11 @@ class Qubes(qubes.PropertyHolder):
+         self, event, name, newvalue, oldvalue=None
+     ):
+         # pylint: disable=unused-argument,invalid-name
++        # check every qube before detaching the first one, so a refused
++        # change leaves all of them connected
++        for vm in self.domains:
++            if hasattr(vm, "netvm") and vm.property_is_default("netvm"):
++                vm.check_netvm_change(newvalue)
+         for vm in self.domains:
+             if hasattr(vm, "netvm") and vm.property_is_default("netvm"):
+                 # Use pre-set event instead of pre-reset, so it can get both
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 04a6ef31..98ce32e4 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -597,22 +597,47 @@ class NetVMMixin(qubes.events.Emitter):
+             oldvalue=oldvalue,
+         )
+ 
++    def check_netvm_change(self, newvalue):
++        """Check that netvm of this qube can be changed to *newvalue* now.
++
++        This changes nothing, so a change of the default netvm can check
++        all affected qubes before it detaches the first one.
++
++        :raises qubes.exc.QubesVMError: when the change is not possible
++        """
++        if self.app.vmm.offline_mode or not self.is_running():
++            return
++        if newvalue is not None and not newvalue.is_running():
++            raise qubes.exc.QubesVMNotStartedError(
++                newvalue,
++                "Cannot dynamically attach to stopped qube {!s}".format(
++                    newvalue
++                ),
++            )
++        # The emulated network card of an HVM is connected through its
++        # stubdomain's network interface, and that interface stays on the
++        # old netvm. The stubdomain removes it once the guest's PV drivers
++        # unplug the emulated card.
++        stubdom_xid = self.stubdom_xid
++        if (
++            newvalue is not self.netvm
++            and stubdom_xid > 0
++            and self.app.vmm.xs.ls(
++                "", "/local/domain/{}/device/vif".format(stubdom_xid)
++            )
++        ):
++            raise qubes.exc.QubesVMNotHaltedError(
++                self,
++                "Cannot change netvm of running qube {!s} until it is shut "
++                "down: its emulated network card would stay connected to "
++                "the old netvm".format(self),
++            )
++
+     @qubes.events.handler("property-pre-set:netvm")
+     def on_property_pre_set_netvm(self, event, name, newvalue, oldvalue=None):
+         """Run sanity checks before setting a new NetVM"""
+         # pylint: disable=unused-argument
+-        if newvalue is not None:
+-            if (
+-                not self.app.vmm.offline_mode
+-                and self.is_running()
+-                and not newvalue.is_running()
+-            ):
+-                raise qubes.exc.QubesVMNotStartedError(
+-                    newvalue,
+-                    "Cannot dynamically attach to stopped qube {!s}".format(
+-                        newvalue
+-                    ),
+-                )
++        self.check_netvm_change(newvalue)
+ 
+         deferred_from = self.features.get("deferred-netvm-original", None)
+         if self.is_paused():
+-- 
+2.52.0
+
