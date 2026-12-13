@@ -122,7 +122,7 @@ and sys-net. The fallback path of the fix was exercised at function level only (
   `cdcbf394165df479...`. The package was built with `dpkg-buildpackage` in a Debian 13 container from tag `19.5-1`
   plus the patch. A rebuild of the tag without the patch has the same files as the official package (sha256
   `4f412981225b8399...`), and the patched build differs from it only in `enable-firewall` and the changelog
-  (`build/build03.out`).
+  (`package-build/build03.out`).
 - The workstation template stayed as shipped. The workstation only sends probes and fetches a page through Tor.
 - Lab-only settings: segmentation offload turned off on the sys-net NIC (the nested virtio NIC needs it), longer
   qrexec timeouts, memory limits on the service qubes. During the fix run another idle test qube was running in the
@@ -188,6 +188,6 @@ refused the old commands still apply the lockdown.
 - `shipped-18.9-1/`, `stable-19.5-1/`, `fix-19.5-1/`: logs, `nft monitor` traces, probe counters and packet captures
   of each run. `*-probes.pcap` holds the probe packets seen on the gateway's link, `*-uplink.pcap` those seen on
   the sys-net uplink, `*-full.pcap` everything on the gateway's link (first 128 bytes of each packet).
-- `build/`: build scripts and logs, file checksums of the official, rebuilt and patched packages.
+- `package-build/`: build scripts and logs, file checksums of the official, rebuilt and patched packages.
 - `scripts/`: the dom0 scripts and the kit that runs inside the qubes.
 - `lab-host.txt`: host facts, including the KSM state.
