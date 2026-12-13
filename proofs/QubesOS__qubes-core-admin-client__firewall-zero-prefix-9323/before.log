@@ -1,0 +1,65 @@
+=== ENVIRONMENT (nested Qubes OS 4.3.2 lab on KVM, KSM on at L0) ===
+DATE_UTC=2026-12-13T00:33:15Z
+HOSTNAME=dom0 BOOT_ID=d9e207f4-f2f6-447d-bfee-1e5b4d2c7df7
+6.18.64-1.qubes.fc41.x86_64
+xen_version            : 4.19.6
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+python3-qubesadmin-4.3.36-1.fc41.noarch
+rpm -V qubes-core-admin-client python3-qubesadmin: []
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+nftables-1.1.6-2.fc44.x86_64
+tcpdump-4.99.6-3.fc44.x86_64
+e2e-if5-client: ip=10.137.0.26 ip6=fd09:24ef:4179::a89:1a
+
+=== BEFORE: STOCK 4.3.36-1.fc41 — ISSUE #9323 REPRODUCER (dst6=::/0) ===
+$ qvm-firewall e2e-if5-client add --before=0 accept proto=tcp dst6=::/0
+$ qvm-firewall e2e-if5-client list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     tcp       -        -               -          -       -
+1   drop    -     -         -        -               -          -       -
+$ qvm-firewall e2e-if5-client --raw list
+action=accept proto=tcp
+action=drop
+--- nftables rules loaded in e2e-if5-fw ---
+[ip qubes-firewall]
+	chain qbs-10-137-0-26 {
+		ip protocol tcp accept
+		reject with icmp admin-prohibited
+		reject with icmp admin-prohibited
+	}
+[ip6 qubes-firewall]
+	chain qbs-fd09-24ef-4179--a89-1a {
+		ip6 nexthdr tcp accept
+		reject with icmpv6 admin-prohibited
+		reject with icmpv6 admin-prohibited
+	}
+Running as unit: if5-td.service; invocation ID: cb3c8b4df3e54488983a73bb647ca603
+--- Traffic probes from e2e-if5-client ---
+IPv6 curl http://[2001:db8::10]:8080/ -> OK host=[2001:db8::10]:8080
+ [HTTP=200] rc=0
+IPv4 curl http://198.51.100.10:8080/  -> OK host=198.51.100.10:8080
+ [HTTP=200] rc=0
+--- tcpdump capture on e2e-if5-fw upstream eth0 (9323-before.pcap) ---
+00:33:21.984006 IP6 fd09:24ef:4179::a89:19.45182 > 2001:db8::10.8080: Flags [S], seq 3826051900, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
+00:33:21.987709 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45182: Flags [S.], seq 245980089, ack 3826051901, win 64800, options [mss 1440,nop,nop,sackOK,nop,wscale 7], length 0
+00:33:21.996072 IP6 fd09:24ef:4179::a89:19.45182 > 2001:db8::10.8080: Flags [.], ack 1, win 507, length 0
+00:33:21.996403 IP6 fd09:24ef:4179::a89:19.45182 > 2001:db8::10.8080: Flags [P.], seq 1:84, ack 1, win 507, length 83: HTTP: GET / HTTP/1.1
+00:33:22.006334 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45182: Flags [.], ack 84, win 506, length 0
+00:33:22.016997 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45182: Flags [P.], seq 1:114, ack 84, win 506, length 113: HTTP: HTTP/1.0 200 OK
+00:33:22.017004 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45182: Flags [FP.], seq 114:142, ack 84, win 506, length 28: HTTP
+00:33:22.018754 IP6 fd09:24ef:4179::a89:19.45182 > 2001:db8::10.8080: Flags [.], ack 114, win 507, length 0
+00:33:22.029370 IP6 fd09:24ef:4179::a89:19.45182 > 2001:db8::10.8080: Flags [F.], seq 84, ack 143, win 507, length 0
+00:33:22.041684 IP6 2001:db8::10.8080 > fd09:24ef:4179::a89:19.45182: Flags [.], ack 85, win 506, length 0
+00:33:22.065674 IP 10.137.0.25.42730 > 198.51.100.10.8080: Flags [S], seq 1629241224, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+00:33:22.068619 IP 198.51.100.10.8080 > 10.137.0.25.42730: Flags [S.], seq 2341763480, ack 1629241225, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+00:33:22.070915 IP 10.137.0.25.42730 > 198.51.100.10.8080: Flags [.], ack 1, win 502, length 0
+00:33:22.071765 IP 10.137.0.25.42730 > 198.51.100.10.8080: Flags [P.], seq 1:83, ack 1, win 502, length 82: HTTP: GET / HTTP/1.1
+00:33:22.078837 IP 198.51.100.10.8080 > 10.137.0.25.42730: Flags [.], ack 83, win 502, length 0
+00:33:22.079019 IP 198.51.100.10.8080 > 10.137.0.25.42730: Flags [P.], seq 1:114, ack 83, win 502, length 113: HTTP: HTTP/1.0 200 OK
+00:33:22.079021 IP 198.51.100.10.8080 > 10.137.0.25.42730: Flags [FP.], seq 114:141, ack 83, win 502, length 27: HTTP
+00:33:22.081361 IP 10.137.0.25.42730 > 198.51.100.10.8080: Flags [.], ack 114, win 502, length 0
+00:33:22.081893 IP 10.137.0.25.42730 > 198.51.100.10.8080: Flags [F.], seq 83, ack 142, win 502, length 0
+00:33:22.088446 IP 198.51.100.10.8080 > 10.137.0.25.42730: Flags [.], ack 84, win 502, length 0
+BEFORE_IPV4_TCP_PKTS_ON_ETH0=10
+BEFORE_IPV6_TCP_PKTS_ON_ETH0=10
