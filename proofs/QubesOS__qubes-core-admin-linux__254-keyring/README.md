@@ -69,6 +69,20 @@ Keys in `keyring.asc` while the revision's qubes-dom0-update runs: `7f3fada4` an
   upgraded tzdata `2024a-9` to `2025b-1`, exit 0 (`logs/e2e-revision-gui-update.log`).
 - `keyring.asc` was absent after every run.
 
+## Key selection, container check
+
+`scripts/test-export-repo-keys.sh` runs the revision's `export_repo_keys()` in a Fedora 41 container
+(`dnf5-5.2.17.0`, same as the lab dom0) against a test `/etc/yum.repos.d` with an enabled repository, a disabled one,
+one whose `gpgkey` is an https URL and one with two comma-separated keys, one of them missing
+(`logs/key-selection-container.log`):
+
+| Options | keyring.asc | Exit |
+|---|---|---|
+| none | keys of the enabled repositories (A, D1); warnings for the https and the missing key | 0 |
+| `--enablerepo=b` | A, B, D1 | 0 |
+| `--disablerepo=a --disablerepo=d` (only the https key left) | not written, `ERROR: cannot find signing keys of the enabled repositories` | 1 |
+| `--disablerepo=*` | not written, same error | 1 |
+
 ## Code checks
 
 shellcheck: 14 findings on main's qubes-dom0-update and 14 on the revision, none on the new lines. pyflakes: the same
@@ -79,6 +93,5 @@ single existing warning (unused `old_umask`) on both versions of qubes-receive-u
 - Real hardware (nested lab only; nothing in the change depends on timing).
 - The progress-reporting path for UpdateVMs with 4.4 agent packages (`qubes-download-dom0-updates-init.sh` and
   `-finish.sh` are not in 4.3 templates). The keyring is created before that path the same way.
-- A repository whose `gpgkey` is not a local `file://` path (read in the code, not run): it is skipped with a warning.
 - release4.3: the qubes-dom0-update hunk conflicts at its insertion point (release4.3 has no progress-reporting path);
   only main was built and tested.
