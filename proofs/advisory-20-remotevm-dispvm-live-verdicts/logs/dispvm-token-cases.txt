@@ -1,0 +1,159 @@
+boot_id adefbacc-da71-476b-beb7-59605ee60071 host dom0 date 2026-12-13T18:08:37Z
+qubes-core-qrexec-4.3.15-1.fc41.x86_64
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e  /usr/lib/python3.13/site-packages/qrexec/policy/parser.py
+
+== H02-03: @dispvm:... tokens in the source column
+  policy: 44:test.Where  +h0203deny   @dispvm:a20-dvm             @anyvm     deny
+  policy: 45:test.Where  +h0203deny   @anyvm                      a20-vault  allow
+  policy: 46:test.Where  +h0203tag    @dispvm:@tag:adv20-dvm-tag  @anyvm     deny
+  policy: 47:test.Where  +h0203tag    @anyvm                      a20-vault  allow
+  policy: 48:test.Where  +h0203allow  @dispvm:a20-dvm             @default   allow target=a20-vault
+  policy: 50:test.Where  +h0203ctl    a20-disp1                   @anyvm     deny
+  policy: 51:test.Where  +h0203ctl    @anyvm                      a20-vault  allow
+  qubes-policy-lint exit code 0
+  a20-disp1: klass=DispVM template=a20-dvm
+  a20-dvm tags: adv20-dvm-tag audiovm-dom0 created-by-dom0 guivm-dom0 
+
+### H0203-deny-by-template
+  [a20-disp1]$ qrexec-client-vm a20-vault test.Where+h0203deny
+    ran-in=a20-vault source-seen=a20-disp1
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+h0203deny: a20-disp1 -> a20-vault: allowed to a20-vault
+  relay qube executed:
+    (no transport call)
+
+### H0203-deny-by-tag
+  [a20-disp1]$ qrexec-client-vm a20-vault test.Where+h0203tag
+    ran-in=a20-vault source-seen=a20-disp1
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+h0203tag: a20-disp1 -> a20-vault: allowed to a20-vault
+  relay qube executed:
+    (no transport call)
+
+### H0203-allow-by-template
+  [a20-disp1]$ qrexec-client-vm @default test.Where+h0203allow
+    Request refused
+    exit code 126
+  dom0 policy daemon:
+    qrexec: test.Where+h0203allow: a20-disp1 -> @default: denied: no matching rule found
+  relay qube executed:
+    (no transport call)
+
+### H0203-control-literal-name
+  [a20-disp1]$ qrexec-client-vm a20-vault test.Where+h0203ctl
+    Request refused
+    exit code 126
+  dom0 policy daemon:
+    qrexec: test.Where+h0203ctl: a20-disp1 -> a20-vault: denied: denied by policy /etc/qubes/policy.d/30-adv20.policy:50
+  relay qube executed:
+    (no transport call)
+
+### H0203-unnamed-disposable
+  [dom0]$ qvm-run --dispvm=a20-dvm 'hostname; qrexec-client-vm a20-vault test.Where+h0203deny'
+    disp584
+    ran-in=a20-vault source-seen=disp584
+    exit code 0
+  dom0 policy daemon:
+    qrexec: qubes.GetDate+nanoseconds: disp584 -> @default: allowed to dom0
+    qrexec: qubes.Notifications+: disp584 -> @default: allowed to dom0
+    qrexec: test.Where+h0203deny: disp584 -> a20-vault: allowed to a20-vault
+  relay qube executed:
+    (no transport call)
+
+== H02-04 (a): deny rule that names the disposable template by UUID
+  policy: 54:test.Where  +h0204a     a20-work  @dispvm:uuid:ac0240d2-c644-416a-9492-1b008d4b55aa  deny
+  policy: 55:test.Where  +h0204a     a20-work  @dispvm                    allow
+  policy: 56:test.Where  +h0204a     a20-work  @dispvm:a20-dvm            allow
+  policy: 58:test.Where  +h0204actl  a20-work  @dispvm:a20-dvm            deny
+  policy: 59:test.Where  +h0204actl  a20-work  @dispvm                    allow
+  a20-work default_dispvm=a20-dvm, a20-dvm uuid=ac0240d2-c644-416a-9492-1b008d4b55aa
+
+### H0204a-uuid-deny-default-dispvm
+  [a20-work]$ qrexec-client-vm @dispvm test.Where+h0204a
+    ran-in=disp2254 source-seen=a20-work
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+h0204a: a20-work -> @dispvm: allowed to @dispvm:a20-dvm
+    qrexec: qubes.GetDate+nanoseconds: disp2254 -> @default: allowed to dom0
+    qrexec: qubes.Notifications+: disp2254 -> @default: allowed to dom0
+  relay qube executed:
+    (no transport call)
+
+### H0204a-uuid-deny-named-dispvm
+  [a20-work]$ qrexec-client-vm @dispvm:a20-dvm test.Where+h0204a
+    Request refused
+    exit code 126
+  dom0 policy daemon:
+    qrexec: test.Where+h0204a: a20-work -> @dispvm:a20-dvm: denied: denied by policy /etc/qubes/policy.d/30-adv20.policy:54
+  relay qube executed:
+    (no transport call)
+
+### H0204a-control-name-deny
+  [a20-work]$ qrexec-client-vm @dispvm test.Where+h0204actl
+    Request refused
+    exit code 126
+  dom0 policy daemon:
+    qrexec: test.Where+h0204actl: a20-work -> @dispvm: denied: denied by policy /etc/qubes/policy.d/30-adv20.policy:58
+  relay qube executed:
+    (no transport call)
+
+== H02-04 (b): what direct calls get, and which targets the ask rule offers
+  policy: 62:test.Where   +h0204b1  a20-work  @dispvm:a20-dvm  deny
+  policy: 63:test.Where   +h0204b1  a20-work  @anyvm           ask
+  policy: 64:test.Where   +h0204b2  a20-work  @dispvm          deny
+  policy: 65:test.Where   +h0204b2  a20-work  @anyvm           ask
+  policy: 66:test.WhoAmI  +h0204b3  a20-work  dom0             deny
+  policy: 67:test.WhoAmI  +h0204b3  @anyvm    @adminvm         ask
+  policy: 68:test.WhoAmI  +h0204b3  @anyvm    @anyvm           ask
+
+### H0204b1-direct-named-dispvm
+  [a20-work]$ qrexec-client-vm @dispvm:a20-dvm test.Where+h0204b1
+    Request refused
+    exit code 126
+  dom0 policy daemon:
+    qrexec: test.Where+h0204b1: a20-work -> @dispvm:a20-dvm: denied: denied by policy /etc/qubes/policy.d/30-adv20.policy:62
+  relay qube executed:
+    (no transport call)
+
+### H0204b1-direct-default-dispvm
+  [a20-work]$ qrexec-client-vm @dispvm test.Where+h0204b1
+    Request refused
+    exit code 126
+  dom0 policy daemon:
+    qrexec: test.Where+h0204b1: a20-work -> @dispvm: denied: denied by policy /etc/qubes/policy.d/30-adv20.policy:62
+  relay qube executed:
+    (no transport call)
+
+### H0204b2-direct-default-dispvm
+  [a20-work]$ qrexec-client-vm @dispvm test.Where+h0204b2
+    Request refused
+    exit code 126
+  dom0 policy daemon:
+    qrexec: test.Where+h0204b2: a20-work -> @dispvm: denied: denied by policy /etc/qubes/policy.d/30-adv20.policy:64
+  relay qube executed:
+    (no transport call)
+
+### H0204b3-direct-dom0
+  [a20-work]$ qrexec-client-vm dom0 test.WhoAmI+h0204b3
+    Request refused
+    exit code 126
+  dom0 policy daemon:
+    qrexec: test.WhoAmI+h0204b3: a20-work -> dom0: denied: denied by policy /etc/qubes/policy.d/30-adv20.policy:66
+  relay qube executed:
+    (no transport call)
+
+### targets offered by the ask rule (installed parser, live system info, installed policy)
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+  test.Where+h0204b1 a20-work -> a20-vault: AskResolution
+    offered: 35 targets; this lab's qubes among them: @dispvm:a20-dvm a20-disp1 a20-drop a20-drop-remote a20-dvm a20-relay a20-vault a20-vault-remote a20-work-remote air-drop air-other air-vault
+    dom0 and @dispvm:a20-dvm among the offered targets: ['@dispvm:a20-dvm']
+  test.Where+h0204b2 a20-work -> a20-vault: AskResolution
+    offered: 35 targets; this lab's qubes among them: @dispvm:a20-dvm a20-disp1 a20-drop a20-drop-remote a20-dvm a20-relay a20-vault a20-vault-remote a20-work-remote air-drop air-other air-vault
+    dom0 and @dispvm:a20-dvm among the offered targets: ['@dispvm:a20-dvm']
+  test.WhoAmI+h0204b3 a20-work -> a20-vault: AskResolution
+    offered: 36 targets; this lab's qubes among them: @dispvm:a20-dvm a20-disp1 a20-drop a20-drop-remote a20-dvm a20-relay a20-vault a20-vault-remote a20-work-remote air-drop air-other air-vault
+    dom0 and @dispvm:a20-dvm among the offered targets: ['@dispvm:a20-dvm', 'dom0']

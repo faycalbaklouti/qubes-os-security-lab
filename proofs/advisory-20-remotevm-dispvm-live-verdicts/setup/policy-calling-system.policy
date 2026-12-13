@@ -1,0 +1,80 @@
+# ADV20-REMOTEVM test policy (throwaway lab). It names only this lane's qubes.
+#
+# Roles (single system, same layout as qubes-core-admin's TC_10_RemoteVM test):
+#   a20-work           calling qube
+#   a20-relay          relay qube; transport RPC test.Relay (upstream test script)
+#   a20-vault-remote   RemoteVM standing for a20-vault on "the other system"
+#   a20-drop-remote    RemoteVM standing for a20-drop on "the other system"
+#   a20-work-remote    RemoteVM standing for a20-work as "the other system" sees it
+#   air-vault, air-drop  RemoteVMs on a second Qubes OS; transport qubesair.SSHProxy
+
+## H02-01 part A: what a20-work may do with RemoteVM targets ("local system" rules)
+# control: plain allow to a RemoteVM
+test.Where  +direct    a20-work  a20-vault-remote  allow
+# redirect: whatever target a20-work names, the call goes to a20-drop-remote
+test.Where  +redirect  a20-work  @anyvm            allow target=a20-drop-remote
+# redirect from the default target (the case in qubes-issues#10914)
+test.Where  +default   a20-work  @default          allow target=a20-drop-remote
+# ask: the user picks the target in dom0
+test.Where  +ask       a20-work  @anyvm            ask
+# same three shapes towards the second Qubes OS (SSH transport)
+test.Where  +airdirect    a20-work  air-vault  allow
+test.Where  +airredirect  a20-work  @anyvm     allow target=air-drop
+test.Where  +airask       a20-work  @anyvm     ask
+# redirect for a service the second Qubes OS refuses for air-vault
+test.Where  +airstrict    a20-work  @anyvm     allow target=air-drop
+
+## limits of the redirect problem
+# an explicit deny for the RemoteVM the caller names, above a redirect
+test.Where  +denyvault   a20-work  a20-vault-remote  deny
+test.Where  +denyvault   a20-work  @anyvm            allow target=a20-drop-remote
+# a redirect, with the caller naming a RemoteVM behind another relay qube, or a local qube
+test.Where  +otherrelay  a20-work  @anyvm            allow target=air-drop
+
+## "Remote system" rules: what the other side accepts from the calling qube
+test.Where      *  a20-work-remote  a20-vault  allow
+test.Where      *  a20-work-remote  a20-drop   allow
+qubes.Filecopy  *  a20-work-remote  a20-vault  allow
+qubes.Filecopy  *  a20-work-remote  a20-drop   allow
+
+## H02-01 part B: a call from a RemoteVM to dom0
+test.WhoAmI  +remote  a20-work-remote  dom0  allow
+
+## H02-03: @dispvm:... in the source column
+test.Where  +h0203deny   @dispvm:a20-dvm             @anyvm     deny
+test.Where  +h0203deny   @anyvm                      a20-vault  allow
+test.Where  +h0203tag    @dispvm:@tag:adv20-dvm-tag  @anyvm     deny
+test.Where  +h0203tag    @anyvm                      a20-vault  allow
+test.Where  +h0203allow  @dispvm:a20-dvm             @default   allow target=a20-vault
+# control: the disposable's literal name works as a source
+test.Where  +h0203ctl    a20-disp1                   @anyvm     deny
+test.Where  +h0203ctl    @anyvm                      a20-vault  allow
+
+## H02-04 (a): deny a disposable template by UUID
+test.Where  +h0204a     a20-work  @dispvm:uuid:ac0240d2-c644-416a-9492-1b008d4b55aa  deny
+test.Where  +h0204a     a20-work  @dispvm                    allow
+test.Where  +h0204a     a20-work  @dispvm:a20-dvm            allow
+# control: the same deny by name
+test.Where  +h0204actl  a20-work  @dispvm:a20-dvm            deny
+test.Where  +h0204actl  a20-work  @dispvm                    allow
+
+## H02-04 (b): targets offered by an ask rule below a deny rule
+test.Where   +h0204b1  a20-work  @dispvm:a20-dvm  deny
+test.Where   +h0204b1  a20-work  @anyvm           ask
+test.Where   +h0204b2  a20-work  @dispvm          deny
+test.Where   +h0204b2  a20-work  @anyvm           ask
+test.WhoAmI  +h0204b3  a20-work  dom0             deny
+test.WhoAmI  +h0204b3  @anyvm    @adminvm         ask
+test.WhoAmI  +h0204b3  @anyvm    @anyvm           ask
+
+## Must keep working: ordinary calls between local qubes, dom0 target, default @dispvm
+test.Where   +local       a20-work  a20-vault        allow
+test.Where   +localdeny   a20-work  @anyvm           deny
+test.Where   +localredir  a20-work  @anyvm           allow target=a20-drop
+test.Where   +localask    a20-work  @anyvm           ask
+test.Where   +dvm         a20-work  @dispvm          allow
+test.Where   +dvmnamed    a20-work  @dispvm:a20-dvm  allow
+test.WhoAmI  +local       a20-work  dom0             allow
+# stock file copy without a prompt: to a local qube, and to a RemoteVM as in upstream's TC_10 test
+qubes.Filecopy  *  a20-work  a20-drop         allow
+qubes.Filecopy  *  a20-work  a20-drop-remote  allow

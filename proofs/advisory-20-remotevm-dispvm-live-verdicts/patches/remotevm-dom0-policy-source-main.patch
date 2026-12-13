@@ -1,0 +1,73 @@
+From 0d8a6c6939667b8882ccb230c80362b72077553c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 17:31:24 +0000
+Subject: [PATCH] policy: tell dom0 services the RemoteVM a relayed call comes
+ from
+
+A call relayed for a RemoteVM is checked against the policy as that
+RemoteVM. For a qube target the answer carries policy_source=, so the
+service sees the RemoteVM as its source. The dom0 branch left the line
+out, so a dom0 service saw the relay qube instead.
+
+qrexec-daemon already uses policy_source for dom0 targets; only the
+policy answer was missing it.
+---
+ qrexec/policy/parser.py       |  2 ++
+ qrexec/tests/policy/parser.py | 28 ++++++++++++++++++++++++++++
+ 2 files changed, 30 insertions(+)
+
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 43d3e6e..9bf112d 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -802,6 +802,8 @@ class AllowResolution(AbstractResolution):
+                     f"requested_target={request.target}",
+                 ]
+             )
++            if request.requested_source:
++                lines.append(f"policy_source={request.source}")
+             return "\n".join(lines)
+ 
+         # DispVM case
+diff --git a/qrexec/tests/policy/parser.py b/qrexec/tests/policy/parser.py
+index a5343f3..04a7b43 100644
+--- a/qrexec/tests/policy/parser.py
++++ b/qrexec/tests/policy/parser.py
+@@ -2729,6 +2729,34 @@ requested_target=test-remotevm1
+ service=qubesair.SSHProxy+test-remotevm1+test.Service+argument""",
+         )
+ 
++    # A dom0 service called for a RemoteVM is told the RemoteVM's name, as a
++    # qube target is.
++    def test_138_execute_remotevm_to_dom0(self):
++        asyncio.run(self._test_138_execute_remotevm_to_dom0())
++
++    async def _test_138_execute_remotevm_to_dom0(self):
++        policy = parser.StringPolicy(policy="* * test-remotevm1 dom0 allow")
++        request = parser.Request(
++            "qubes.SomeService",
++            "+arg",
++            "test-relayvm1",
++            "dom0",
++            system_info=self.system_info,
++            requested_source="test-remotevm1",
++        )
++        resolution = policy.evaluate(request)
++        result = await resolution.execute()
++        self.assertEqual(
++            result,
++            """\
++user=DEFAULT
++result=allow
++target=dom0
++autostart=True
++requested_target=dom0
++policy_source=test-remotevm1""",
++        )
++
+ 
+ # class TC_30_Misc(qubes.tests.QubesTestCase):
+ class TC_50_Misc(ParserTestCase):
+-- 
+2.43.0
+
