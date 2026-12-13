@@ -71,13 +71,17 @@ real package before and after.
 - After: `security-misc-shared_54.2-1+expu15f02_all.deb` (sha256 `0de890871197e716...`), built with
   `dpkg-buildpackage` from tag `54.2-1` plus the patch and installed with `dpkg -i`. It differs from a rebuild of the
   tag only in `pam_only_if_su` and the changelog, and that rebuild has the same files as the official package
-  (`build/build02.out`). `pam_only_if_su` sha256 `ec771578259641be...`.
+  (`package-build/build02.out`). `pam_only_if_su` sha256 `ec771578259641be...`.
 - `su` was made executable for other users the documented way: a file in `/etc/permission-hardener.d/` with
   `/usr/bin/su exactwhitelist`, then `permission-hardener enable`. That is an opt-in, not the default.
 
 The first after-run (`logs/02-after.log`) is kept for completeness but proves nothing: each `su` call ran into the
 script's 20 s limit, because the PAM helpers of security-misc are slow in this nested lab right after a package
 install. The run was repeated with a 300 s limit once the qube was idle; each call then took 7 to 10 s.
+
+The package that ships in the Qubes OS 4.3.2 Whonix templates, 3:53.0-1, has the same helper logic (`su` exits 1,
+`su-l` exits 0) and the same default mode 0744 on `/usr/bin/su` (`logs/shipped-template-check.log`). It was not run
+through the before/after test.
 
 ## Commands
 
