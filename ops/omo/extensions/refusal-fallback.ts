@@ -22,11 +22,13 @@ type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; maxEpiso
 
 const STATE_ENTRY = "refusal-fallback.state";
 const LOADED_ENTRY = "refusal-fallback.loaded";
-// Same test as senpi's isClassifierRefusal (2026.12.x): typed refusal stops, or the policy notice as error text.
+// senpi's isClassifierRefusal test (2026.12.x): typed refusal stops, or the policy notice as error text. Gemini's safety
+// finish reasons are added: senpi reports them only as the plain error "Provider stopped with: <reason>".
 const POLICY_REFUSAL_PATTERNS = [
   /This request triggered restrictions on [\s\S]+? and was blocked under Anthropic's Usage Policy\b/i,
   /\bsafeguards flagged this (?:message|session)\b/i,
   /\bflagged for possible cybersecurity risk\b/i,
+  /^Provider stopped with: (?:SAFETY|PROHIBITED_CONTENT|BLOCKLIST|SPII|IMAGE_SAFETY|IMAGE_PROHIBITED_CONTENT)\b/,
 ];
 const LATEST_STATE = {
   initial: (): Saved | undefined => undefined,
@@ -94,7 +96,7 @@ function resendContent(episode: Episode, rung: Rung, level: Level): Part[] {
     `[refusal-fallback] ${episode.refusedOn.map(fmt).join(", then ")} declined the previous attempt at this turn under the provider's usage policy.`,
     `This turn now runs on ${fmt(rung)} (thinking ${level}); the session returns to ${fmt(episode.primary)} after it.`,
     `Report work from this turn as done by ${fmt(rung)}, not by ${fmt(episode.primary)}.`,
-    "Tool calls that already ran in the declined attempt (their results are no longer in context; check before repeating anything with side effects):",
+    "Tool calls that already ran in the declined attempt (their results may be missing from context; check before repeating anything with side effects):",
     ran, "", "Original message:",
   ].join("\n");
   return [{ type: "text", text: note }, ...episode.original];

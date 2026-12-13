@@ -3,7 +3,9 @@
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 
-const MODELS = ["refuser", "refuser2", "refuser3", "answerer"];
+const MODELS = ["refuser", "refuser2", "refuser3", "answerer", "billing", "gsafety"];
+const BILLING_ERROR = JSON.stringify({ type: "error", error: { details: null, type: "invalid_request_error",
+  message: "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits." } });
 
 function lastUserText(messages: { role: string; content?: unknown }[]): string {
   const last = [...messages].reverse().find((m) => m.role === "user");
@@ -33,7 +35,15 @@ export default function refusalSim(pi: ExtensionAPI) {
       } as any;
       queueMicrotask(() => {
         stream.push({ type: "start", partial: output });
-        if (model.id.startsWith("refuser")) {
+        if (model.id === "gsafety") {
+          output.stopReason = "error";
+          output.errorMessage = "Provider stopped with: SAFETY";
+          stream.push({ type: "error", reason: "error", error: output });
+        } else if (model.id === "billing") {
+          output.stopReason = "error";
+          output.errorMessage = BILLING_ERROR;
+          stream.push({ type: "error", reason: "error", error: output });
+        } else if (model.id.startsWith("refuser")) {
           const explanation = `refusal-sim/${model.id} declined this request (simulated usage-policy refusal)`;
           output.stopReason = "error";
           output.stopDetails = { type: "refusal", explanation };

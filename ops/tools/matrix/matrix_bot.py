@@ -90,7 +90,8 @@ def save(s):
 
 
 def scrub(text):
-    text = re.sub(r'\b\d{1,3}(?:\.\d{1,3}){3}\b', '<ip>', text)
+    # Hide host and lab addresses; keep the unspecified and loopback addresses, which identify nothing and carry meaning.
+    text = re.sub(r'\b\d{1,3}(?:\.\d{1,3}){3}\b', lambda m: m.group(0) if m.group(0) in ('0.0.0.0', '127.0.0.1') else '<ip>', text)
     text = re.sub(r'\bses_[A-Za-z0-9]+', '', text)
     text = re.sub(r'(?:/srv/qubes-lab|/tmp/opencode|/root/e2e|/home/user)/\S*', '<path>', text)
     for k, v in HOSTS.items():
@@ -339,6 +340,20 @@ def canon_refs(text):
     return refs
 
 
+_LANE = r'(?:[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+|[A-Z]{1,4}\d+[a-z]?)'
+_VERB = r'(?:opened|posted|published|re-published|pushed|replied|mailed|commented|filed|closed|withdrew|sent|answered|reopened)'
+
+
+def strip_lane_ids(text):
+    """Drop internal lane and judge names (JQ-IF6, IF3, R1, ...) from an ACTIONS line before it is posted:
+    the user asked for room posts without internal shorthand."""
+    text = re.sub(rf'^((?:\d{{2}}:\d{{2}} UTC )?){_LANE}(?: judge)?(?::\s+|\s+(?={_VERB}\b))', r'\1', text)
+    text = re.sub(rf',?\s*judged by {_LANE}', '', text)
+    text = re.sub(r';\s*queue item [\w.-]+', '', text)
+    text = re.sub(rf'\s*\((?:judge |lane )?{_LANE}[^()]*\)$', '', text)
+    return re.sub(rf'\s*\[{_LANE}\]$', '', text)
+
+
 def cmd_digest():
     require_orchestrator()
     s = load()
@@ -356,7 +371,7 @@ def cmd_digest():
             continue
         seen.add(k)
         if kind == 'posted':
-            text = re.sub(r'([\w.-]+/[\w.-]+)__(\d+)', r'\1#\2', re.sub(r'^\d{4}-\d{2}-\d{2} ', '', text))
+            text = strip_lane_ids(re.sub(r'([\w.-]+/[\w.-]+)__(\d+)', r'\1#\2', re.sub(r'^\d{4}-\d{2}-\d{2} ', '', text)))
         groups[kind].append(text)
     now = time.time()
     recent = {r: t for r, t in s.get('posted_refs', {}).items() if now - t < 6 * 3600}
@@ -499,7 +514,7 @@ def extract_notes(d, status_room):
             if rid == PUBLIC_ROOM:
                 if sender == ME or not (mentioned and (itl or ME in mention_ids)):
                     continue
-            trust = ('USER (burazicu himself, not an agent post)' if sender == ME else
+            trust = ('USER (burazicu, not an agent post)' if sender == ME else
                      'ITL maintainer (trusted steer input, a bit below the user)' if itl else
                      'UNTRUSTED (neither ITL nor the user)')
             note = {'id': ev['event_id'], 'room': 'status room' if rid == status_room else 'qubes-public',

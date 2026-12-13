@@ -114,6 +114,9 @@ def secret_bundle():
     files += [f'{HOME}/.config/opencode/{n}' for n in ('opencode.json', 'cli.json', 'service.json')]
     files += sorted(p for p in glob.glob(f'{HOME}/.ssh/*') if os.path.isfile(p))
     files += sorted(p for p in glob.glob(f'{HOME}/.radicle-backup/**', recursive=True) if os.path.isfile(p))
+    # verbatim user messages from before 9 Dec: only in the 8 Dec backup, so not regenerable from the transcript backups
+    files += [f'{HOME}/sec/ledger/{n}' for n in ('past-user-messages-pre-1209.md', 'past-user-messages-pre-1209.jsonl',
+                                                  'pre-1209-instructions-delta.md')]
     extra = {os.path.join(ORCH, 'RAD-PASSPHRASE.txt'): 'radicle/RAD-PASSPHRASE.txt'}
     files = [p for p in files if os.path.isfile(p)]
     gpg_sec = subprocess.run(['gpg', '--batch', '--armor', '--export-secret-keys', 'C639016166787AC6'],

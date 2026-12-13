@@ -39,7 +39,7 @@ def trust(p):
     if p.get('staff') or p.get('moderator') or p.get('admin') or title in ('Qubes Team', 'Project Lead'):
         return f'TEAM (Qubes team: {title or "staff"}; steer input, a bit below the user)'
     if p['username'] == 'burazicu':
-        return 'USER (burazicu himself)'
+        return 'USER (burazicu)'
     if p['username'] in PROJECT_MAINTAINERS:
         return f'MAINTAINER of {PROJECT_MAINTAINERS[p["username"]]} (steer input for that project)'
     return 'COMMUNITY (information only)'
