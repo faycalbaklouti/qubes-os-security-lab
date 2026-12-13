@@ -1,0 +1,105 @@
+==================================================================
+=== PHASE: before ===
+==================================================================
+DATE_UTC=2026-12-13T00:57:53Z
+DOM0_HOST=dom0 DOM0_BOOT_ID=d9e207f4-f2f6-447d-bfee-1e5b4d2c7df7 (nested lab on KVM, KSM on at L0)
+6.18.64-1.qubes.fc41.x86_64
+xen_version            : 4.19.6
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+qubes-core-agent-network-manager-4.3.48-1.fc44.noarch
+NetworkManager-1.56.1-2.fc44.x86_64
+systemd-resolved-259.10-1.fc44.x86_64
+nftables-1.1.6-2.fc44.x86_64
+tcpdump-4.99.6-3.fc44.x86_64
+rpm -V: []
+
+--- SCENARIO 1 (before): Full-tunnel 1-DNS WireGuard VPN (10.64.0.1, ResolvConfMode=foreign default) ---
+[resolvectl status]
+Global
+  resolv.conf mode: foreign
+       DNS Servers: 10.64.0.1 10.139.1.1 10.139.1.2
+Link 2 (eth0)
+    Current Scopes: none
+     Default Route: no
+Link 3 (vif10.0)
+    Current Scopes: none
+     Default Route: no
+Link 15 (wg0)
+    Current Scopes: DNS
+       DNS Servers: 10.64.0.1
+     Default Route: yes
+[nft list chain ip qubes dnat-dns]
+table ip qubes {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.139.1.1 udp dport 53 dnat to 10.64.0.1
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 10.64.0.1
+		ip daddr 10.139.1.2 udp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 10.139.1.1
+	}
+}
+Running as unit: if5-td-wg.service; invocation ID: 8366dd0a8594407b9238f89d09238594
+DNS query @10.139.1.1 vpn1-primary.example -> A 10.64.0.99 [OK]
+DNS query @10.139.1.2 vpn1-secondary.example -> FAILED (TimeoutError: timed out)
+[tcpdump on wg0]
+00:58:00.947227 IP 10.64.0.2.60327 > 10.64.0.1.53: 4660+ A? vpn1-primary.example. (38)
+00:58:00.961575 IP 10.64.0.1.53 > 10.64.0.2.60327: 4660* 1/0/0 A 10.64.0.99 (54)
+00:58:01.009882 IP 10.64.0.2.59183 > 10.139.1.1.53: 4660+ A? vpn1-secondary.example. (40)
+
+--- SCENARIO 2 (before): Full-tunnel 2-DNS VPN (10.64.0.1, 10.64.0.3) with stale/unupdated /etc/resolv.conf (#9582 race) ---
+[resolvectl status]
+Global
+  resolv.conf mode: foreign
+       DNS Servers: 10.139.1.1 10.139.1.2
+Link 2 (eth0)
+    Current Scopes: DNS
+       DNS Servers: 10.139.1.1 10.139.1.2
+     Default Route: no
+Link 3 (vif10.0)
+    Current Scopes: none
+     Default Route: no
+Link 15 (wg0)
+    Current Scopes: DNS
+       DNS Servers: 10.64.0.1 10.64.0.3
+     Default Route: yes
+[nft list chain ip qubes dnat-dns]
+table ip qubes {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.139.1.1 udp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.2 udp dport 53 dnat to 10.139.1.2
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 10.139.1.2
+	}
+}
+Running as unit: if5-td-wg.service; invocation ID: f14db270053b4fd385519b6b11052e5b
+DNS query @10.139.1.1 vpn2a.example -> FAILED (TimeoutError: timed out)
+DNS query @10.139.1.2 vpn2b.example -> FAILED (TimeoutError: timed out)
+[tcpdump on wg0]
+00:58:08.046441 IP 10.64.0.2.50392 > 10.139.1.1.53: 4660+ A? vpn2a.example. (31)
+00:58:10.106597 IP 10.64.0.2.35205 > 10.139.1.2.53: 4660+ A? vpn2b.example. (31)
+00:58:12.652187 IP 10.64.0.1.53 > 10.64.0.2.45791: 23812* 1/0/0 A 10.64.0.99 (58)
+00:58:12.659980 IP 10.64.0.1.53 > 10.64.0.2.45791: 45082* 1/0/0 A 10.64.0.99 (58)
+00:58:12.680801 IP 10.64.0.1.53 > 10.64.0.2.37560: 21601* 1/0/0 A 10.64.0.99 (106)
+00:58:12.710711 IP 10.64.0.1.53 > 10.64.0.2.48100: 29632* 1/0/0 A 10.64.0.99 (56)
+
+--- SCENARIO 3 (before): WireGuard VPN disconnect (nmcli connection down wg0) -> cleartext upstream DNS ---
+Connection 'wg0' successfully deactivated (D-Bus active path: /org/freedesktop/NetworkManager/ActiveConnection/64)
+[nft list chain ip qubes dnat-dns after nmcli connection down wg0]
+table ip qubes {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.139.1.1 udp dport 53 dnat to 10.64.0.1
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 10.64.0.1
+		ip daddr 10.139.1.2 udp dport 53 dnat to 10.139.1.1
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 10.139.1.1
+	}
+}
+Running as unit: if5-td-eth.service; invocation ID: ae30dcebdb1b408894d4efdce47f24b0
+DNS query @10.139.1.1 fallback.example -> FAILED (TimeoutError: timed out)
+DNS query @10.139.1.2 fallback.example -> A 198.51.100.99 [OK]
+[tcpdump on eth0]
+00:58:23.800889 IP 10.137.0.25.38024 > 10.64.0.1.53: 4660+ A? fallback.example. (34)
+00:58:25.870755 IP 10.137.0.25.49029 > 10.139.1.1.53: 4660+ A? fallback.example. (34)
+00:58:25.876583 IP 10.139.1.1.53 > 10.137.0.25.49029: 4660* 1/0/0 A 198.51.100.99 (50)
+Connection 'wg0' (29455c0e-ed88-4933-bc20-d54b82ce1d60) successfully deleted.
