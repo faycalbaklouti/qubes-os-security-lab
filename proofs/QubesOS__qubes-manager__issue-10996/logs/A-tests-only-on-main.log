@@ -1,0 +1,139 @@
+## host: <lab-host> boot_id=f5499e3c-8777-430a-b19c-e05bdad32330 2026-12-13T00:02:06Z
+## ci.sh origin/main A-tests.patch qubesmanager/tests/test_qube_manager.py::test_321_clear_threads_nested qubesmanager/tests/test_vm_settings.py::test_114_clear_threads_nested qubesmanager/tests/test_qube_manager.py::test_320_clear_threads
+core-admin-client 9bd168a0688eb48ff711a45994b393adcb1d9945 Mon Dec 7 20:40:39 2026 +0100
+linux-utils 3272160ced6ab83cdb43549c19b9e0c049f52e13 Wed Dec 9 08:48:39 2026 +0100
+qubes-manager 55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b Merge remote-tracking branch 'origin/pr/477'
+applied A-tests.patch
+ qubesmanager/tests/test_qube_manager.py | 27 +++++++++++++++++++++++++++
+ qubesmanager/tests/test_vm_settings.py  | 30 ++++++++++++++++++++++++++++++
+ 2 files changed, 57 insertions(+)
+Python 3.13.9
+PyQt6 6.8.1 Qt 6.8.3
+pytest 8.3.4
+/usr/lib/python3.13/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0 -- /usr/bin/python3
+PyQt6 6.8.1 -- Qt runtime 6.8.3 -- Qt compiled 6.8.3
+rootdir: /tmp/qm
+plugins: asyncio-0.24.0, xvfb-3.0.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, default_loop_scope=None
+collecting ... collected 3 items
+
+qubesmanager/tests/test_qube_manager.py::test_321_clear_threads_nested FAILED [ 33%]
+qubesmanager/tests/test_vm_settings.py::test_114_clear_threads_nested[test-vm-set] FAILED [ 66%]
+qubesmanager/tests/test_qube_manager.py::test_320_clear_threads PASSED   [100%]
+
+=================================== FAILURES ===================================
+________________________ test_321_clear_threads_nested _________________________
+
+mock_warning = <MagicMock name='warning' id='140137738741344'>
+qubes_manager = <qubesmanager.qube_manager.VmManagerWindow object at 0x7f745c1263f0>
+
+    @mock.patch('PyQt6.QtWidgets.QMessageBox.warning')
+    def test_321_clear_threads_nested(mock_warning, qubes_manager):
+        # a message box runs a nested event loop, which can deliver the finished
+        # signal of another thread and call clear_threads() again
+        mock_thread_1 = mock.Mock(
+            spec=['isFinished', 'msg', 'msg_is_success'],
+            msg=("Error", "First"), msg_is_success=False,
+            **{'isFinished.return_value': True})
+        mock_thread_2 = mock.Mock(
+            spec=['isFinished', 'msg', 'msg_is_success'],
+            msg=("Error", "Second"), msg_is_success=False,
+            **{'isFinished.return_value': True})
+    
+        def deliver_second_signal(*_args):
+            if mock_warning.call_count == 1:
+                qubes_manager.clear_threads()
+    
+        mock_warning.side_effect = deliver_second_signal
+        qubes_manager.threads_list = [mock_thread_1, mock_thread_2]
+    
+>       qubes_manager.clear_threads()
+
+qubesmanager/tests/test_qube_manager.py:1149: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <qubesmanager.qube_manager.VmManagerWindow object at 0x7f745c1263f0>
+
+    def clear_threads(self):
+        for thread in self.threads_list:
+            if thread.isFinished():
+                if self.progress:
+                    self.progress.hide()
+                    self.progress = None
+    
+                if thread.msg:
+                    (title, msg) = thread.msg
+                    if thread.msg_is_success:
+                        QMessageBox.information(
+                            self,
+                            title,
+                            msg)
+                    else:
+                        QMessageBox.warning(
+                            self,
+                            title,
+                            msg)
+    
+>               self.threads_list.remove(thread)
+E               ValueError: list.remove(x): x not in list
+
+qubesmanager/qube_manager.py:1280: ValueError
+__________________ test_114_clear_threads_nested[test-vm-set] __________________
+
+mock_warning = <MagicMock name='warning' id='140133353765056'>
+settings_fixture = (<qubesmanager.settings.VMSettingsWindow object at 0x7f73561def30>, 'basic', 'test-vm-set')
+
+    @mock.patch("PyQt6.QtWidgets.QMessageBox.warning")
+    @pytest.mark.parametrize("settings_fixture", ["test-vm-set"], indirect=True)
+    def test_114_clear_threads_nested(mock_warning, settings_fixture):
+        # a message box runs a nested event loop, which can deliver the finished
+        # signal of another thread and call clear_threads() again
+        settings_window, _, _ = settings_fixture
+    
+        def deliver_second_signal(*_args):
+            if mock_warning.call_count == 1:
+                settings_window.clear_threads()
+    
+        mock_warning.side_effect = deliver_second_signal
+        settings_window.threads_list = [
+            mock.Mock(
+                spec=["isFinished", "msg"],
+                msg=("Error", text),
+                **{"isFinished.return_value": True},
+            )
+            for text in ("First", "Second")
+        ]
+    
+>       settings_window.clear_threads()
+
+qubesmanager/tests/test_vm_settings.py:853: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <qubesmanager.settings.VMSettingsWindow object at 0x7f73561def30>
+
+    def clear_threads(self):
+        for thread in self.threads_list:
+            if thread.isFinished():
+                if self.progress:
+                    self.progress.hide()
+                    self.progress = None
+    
+                if thread.msg:
+                    (title, msg) = thread.msg
+                    QtWidgets.QMessageBox.warning(self, title, msg)
+    
+>               self.threads_list.remove(thread)
+E               ValueError: list.remove(x): x not in list
+
+qubesmanager/settings.py:344: ValueError
+=========================== short test summary info ============================
+FAILED qubesmanager/tests/test_qube_manager.py::test_321_clear_threads_nested - ValueError: list.remove(x): x not in list
+FAILED qubesmanager/tests/test_vm_settings.py::test_114_clear_threads_nested[test-vm-set] - ValueError: list.remove(x): x not in list
+========================= 2 failed, 1 passed in 0.63s ==========================
+PYTEST_RC=1
+## exit 0 2026-12-13T00:02:11Z
