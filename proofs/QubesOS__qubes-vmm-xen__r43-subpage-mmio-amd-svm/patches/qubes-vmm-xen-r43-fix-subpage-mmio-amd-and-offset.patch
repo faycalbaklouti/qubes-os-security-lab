@@ -1,0 +1,493 @@
+From 53e4bbe452cde88ed423b3b3bee9f48c1cdbf20b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:49:12 +0000
+Subject: [PATCH] hvm/mmio: fix AMD crash and offset bug on shared XHCI DbC
+ page
+
+Backport upstream Xen commit 8f36bde2b2a1 ("x86/hvm: fix handling of
+accesses to partial r/o MMIO pages") together with subpage_ro_active()
+and the missing '+ offset' in subpage_mmio_write_emulate().
+
+On AMD hosts, SVM #NPF VM exits pass gla = ~0UL, causing
+mmio_ro_emulated_write() to fail with X86EMUL_UNHANDLEABLE and crashing
+the HVM domain that owns a shared XHCI debug controller when it writes
+to writable registers on the DbC page.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ ...ling-of-accesses-to-partial-r-o-MMIO.patch | 450 ++++++++++++++++++
+ xen.spec.in                                   |   1 +
+ 2 files changed, 451 insertions(+)
+ create mode 100644 0308-x86-hvm-fix-handling-of-accesses-to-partial-r-o-MMIO.patch
+
+diff --git a/0308-x86-hvm-fix-handling-of-accesses-to-partial-r-o-MMIO.patch b/0308-x86-hvm-fix-handling-of-accesses-to-partial-r-o-MMIO.patch
+new file mode 100644
+index 0000000..f4446ea
+--- /dev/null
++++ b/0308-x86-hvm-fix-handling-of-accesses-to-partial-r-o-MMIO.patch
+@@ -0,0 +1,450 @@
++From 76af39e14b8a47b6871a18aa706725583e43b516 Mon Sep 17 00:00:00 2001
++From: Roger Pau Monne <roger.pau@citrix.com>
++Date: Sun, 13 Dec 2026 00:48:47 +0000
++Subject: [PATCH] x86/hvm: fix handling of accesses to partial r/o MMIO pages
++
++Backport upstream commit 8f36bde2b2a1 ("x86/hvm: fix handling of accesses
++to partial r/o MMIO pages"), together with the subpage_ro_active() guard
++and the missing '+ offset' in subpage_mmio_write_emulate().
++---
++ xen/arch/x86/hvm/Makefile              |   1 +
++ xen/arch/x86/hvm/emulate.c             |  59 ++---------
++ xen/arch/x86/hvm/hvm.c                 |  16 ++-
++ xen/arch/x86/hvm/mmio.c                | 131 +++++++++++++++++++++++++
++ xen/arch/x86/include/asm/hvm/emulate.h |   1 -
++ xen/arch/x86/include/asm/hvm/io.h      |   3 +
++ xen/arch/x86/include/asm/mm.h          |  14 ++-
++ xen/arch/x86/mm.c                      |  50 +++-------
++ 8 files changed, 176 insertions(+), 99 deletions(-)
++ create mode 100644 xen/arch/x86/hvm/mmio.c
++
++diff --git a/xen/arch/x86/hvm/Makefile b/xen/arch/x86/hvm/Makefile
++index 3464191..d0fe9c3 100644
++--- a/xen/arch/x86/hvm/Makefile
+++++ b/xen/arch/x86/hvm/Makefile
++@@ -15,6 +15,7 @@ obj-y += intercept.o
++ obj-y += io.o
++ obj-y += ioreq.o
++ obj-y += irq.o
+++obj-y += mmio.o
++ obj-y += monitor.o
++ obj-y += mtrr.o
++ obj-y += nestedhvm.o
++diff --git a/xen/arch/x86/hvm/emulate.c b/xen/arch/x86/hvm/emulate.c
++index a9c34bf..ac350a1 100644
++--- a/xen/arch/x86/hvm/emulate.c
+++++ b/xen/arch/x86/hvm/emulate.c
++@@ -369,7 +369,15 @@ static int hvmemul_do_io(
++         /* If there is no suitable backing DM, just ignore accesses */
++         if ( !s )
++         {
++-            if ( is_mmio && is_hardware_domain(currd) )
+++            if ( is_mmio && is_hardware_domain(currd) &&
+++                 /*
+++                  * Do not attempt to fixup write accesses to r/o MMIO regions,
+++                  * they are expected to be terminated by the null handler
+++                  * below.
+++                  */
+++                 (dir == IOREQ_READ ||
+++                  !rangeset_contains_singleton(mmio_ro_ranges,
+++                                               PFN_DOWN(addr))) )
++             {
++                 /*
++                  * PVH dom0 is likely missing MMIO mappings on the p2m, due to
++@@ -2869,55 +2877,6 @@ int hvm_emulate_one(
++     return _hvm_emulate_one(hvmemul_ctxt, &hvm_emulate_ops, completion);
++ }
++ 
++-int hvm_emulate_one_mmio(unsigned long mfn, unsigned long gla)
++-{
++-    static const struct x86_emulate_ops hvm_intercept_ops_mmcfg = {
++-        .read       = x86emul_unhandleable_rw,
++-        .insn_fetch = hvmemul_insn_fetch,
++-        .write      = mmcfg_intercept_write,
++-        .validate   = hvmemul_validate,
++-    };
++-    static const struct x86_emulate_ops hvm_ro_emulate_ops_mmio = {
++-        .read       = x86emul_unhandleable_rw,
++-        .insn_fetch = hvmemul_insn_fetch,
++-        .write      = mmio_ro_emulated_write,
++-        .validate   = hvmemul_validate,
++-    };
++-    struct mmio_ro_emulate_ctxt mmio_ro_ctxt = { .cr2 = gla, .mfn = _mfn(mfn) };
++-    struct hvm_emulate_ctxt ctxt;
++-    const struct x86_emulate_ops *ops;
++-    unsigned int seg, bdf;
++-    int rc;
++-
++-    if ( pci_ro_mmcfg_decode(mfn, &seg, &bdf) )
++-    {
++-        mmio_ro_ctxt.seg = seg;
++-        mmio_ro_ctxt.bdf = bdf;
++-        ops = &hvm_intercept_ops_mmcfg;
++-    }
++-    else
++-        ops = &hvm_ro_emulate_ops_mmio;
++-
++-    hvm_emulate_init_once(&ctxt, x86_insn_is_mem_write,
++-                          guest_cpu_user_regs());
++-    ctxt.ctxt.data = &mmio_ro_ctxt;
++-
++-    switch ( rc = _hvm_emulate_one(&ctxt, ops, VIO_no_completion) )
++-    {
++-    case X86EMUL_UNHANDLEABLE:
++-    case X86EMUL_UNIMPLEMENTED:
++-        hvm_dump_emulation_state(XENLOG_G_WARNING, "MMCFG", &ctxt, rc);
++-        break;
++-    case X86EMUL_EXCEPTION:
++-        hvm_inject_event(&ctxt.ctxt.event);
++-        /* fallthrough */
++-    default:
++-        hvm_emulate_writeback(&ctxt);
++-    }
++-
++-    return rc;
++-}
++-
++ void hvm_emulate_one_vm_event(enum emul_kind kind, unsigned int trapnr,
++     unsigned int errcode)
++ {
++diff --git a/xen/arch/x86/hvm/hvm.c b/xen/arch/x86/hvm/hvm.c
++index 1d34f99..609e1c3 100644
++--- a/xen/arch/x86/hvm/hvm.c
+++++ b/xen/arch/x86/hvm/hvm.c
++@@ -693,6 +693,9 @@ int hvm_domain_initialise(struct domain *d,
++ 
++     register_portio_handler(d, XEN_HVM_DEBUGCONS_IOPORT, 1, hvm_print_line);
++ 
+++    if ( subpage_ro_active() )
+++        register_subpage_ro_handler(d);
+++
++     if ( hvm_tsc_scaling_supported )
++         d->arch.hvm.tsc_scaling_ratio = hvm_default_tsc_scaling_ratio;
++ 
++@@ -1969,7 +1972,10 @@ int hvm_hap_nested_page_fault(paddr_t gpa, unsigned long gla,
++      */
++     if ( (p2mt == p2m_mmio_dm) ||
++          (npfec.write_access &&
++-          (p2m_is_discard_write(p2mt) || (p2mt == p2m_ioreq_server))) )
+++          (p2m_is_discard_write(p2mt) || (p2mt == p2m_ioreq_server) ||
+++           /* MMIO entries can be r/o if the target mfn is in mmio_ro_ranges. */
+++           (p2mt == p2m_mmio_direct &&
+++            rangeset_contains_singleton(mmio_ro_ranges, mfn_x(mfn))))) )
++     {
++         if ( !handle_mmio_with_translation(gla, gpa >> PAGE_SHIFT, npfec) )
++             hvm_inject_hw_exception(X86_EXC_GP, 0);
++@@ -2021,14 +2027,6 @@ int hvm_hap_nested_page_fault(paddr_t gpa, unsigned long gla,
++         goto out_put_gfn;
++     }
++ 
++-    if ( (p2mt == p2m_mmio_direct) && npfec.write_access && npfec.present &&
++-         (is_hardware_domain(currd) || subpage_mmio_write_accept(mfn, gla)) &&
++-         (hvm_emulate_one_mmio(mfn_x(mfn), gla) == X86EMUL_OKAY) )
++-    {
++-        rc = 1;
++-        goto out_put_gfn;
++-    }
++-
++     /* If we fell through, the vcpu will retry now that access restrictions have
++      * been removed. It may fault again if the p2m entry type still requires so.
++      * Otherwise, this is an error condition. */
++diff --git a/xen/arch/x86/hvm/mmio.c b/xen/arch/x86/hvm/mmio.c
++new file mode 100644
++index 0000000..cad493f
++--- /dev/null
+++++ b/xen/arch/x86/hvm/mmio.c
++@@ -0,0 +1,131 @@
+++/* SPDX-License-Identifier: GPL-2.0-only */
+++/*
+++ * MMIO related routines.
+++ *
+++ * Copyright (c) 2025 Cloud Software Group
+++ */
+++
+++#include <xen/mm.h>
+++#include <asm/io.h>
+++#include <asm/p2m.h>
+++
+++static unsigned long read_mmio(const volatile void __iomem *mem,
+++                               unsigned int size)
+++{
+++    switch ( size )
+++    {
+++    case 1:
+++        return readb(mem);
+++    case 2:
+++        return readw(mem);
+++    case 4:
+++        return readl(mem);
+++    case 8:
+++        return readq(mem);
+++    default:
+++        ASSERT_UNREACHABLE();
+++        return ~0UL;
+++    }
+++}
+++
+++static int cf_check subpage_mmio_accept(struct vcpu *v, unsigned long addr)
+++{
+++    p2m_type_t t;
+++    mfn_t mfn = get_gfn_query_unlocked(v->domain, PFN_DOWN(addr), &t);
+++
+++    return !mfn_eq(mfn, INVALID_MFN) && t == p2m_mmio_direct &&
+++           subpage_mmio_find_page(mfn);
+++}
+++
+++/*
+++ * The guest has read access to those regions, and consequently read accesses
+++ * shouldn't fault.  However read-modify-write operations may take this path,
+++ * so handling of reads is necessary.
+++ */
+++static int cf_check subpage_mmio_read(
+++    struct vcpu *v, unsigned long addr, unsigned int len, unsigned long *data)
+++{
+++    struct domain *d = v->domain;
+++    unsigned long gfn = PFN_DOWN(addr);
+++    p2m_type_t t;
+++    mfn_t mfn;
+++    struct subpage_ro_range *entry;
+++    volatile void __iomem *mem;
+++
+++    *data = ~0UL;
+++
+++    if ( !len || len > 8 || (len & (len - 1)) || !IS_ALIGNED(addr, len) )
+++    {
+++        gprintk(XENLOG_ERR, "ignoring read to r/o MMIO subpage %#lx size %u\n",
+++                addr, len);
+++        return X86EMUL_OKAY;
+++    }
+++
+++    mfn = get_gfn_query(d, gfn, &t);
+++    if ( mfn_eq(mfn, INVALID_MFN) || t != p2m_mmio_direct )
+++    {
+++        put_gfn(d, gfn);
+++        return X86EMUL_RETRY;
+++    }
+++
+++    entry = subpage_mmio_find_page(mfn);
+++    if ( !entry )
+++    {
+++        put_gfn(d, gfn);
+++        return X86EMUL_OKAY;
+++    }
+++
+++    mem = subpage_mmio_map_page(entry);
+++    if ( !mem )
+++    {
+++        put_gfn(d, gfn);
+++        gprintk(XENLOG_ERR,
+++                "Failed to map page for MMIO read at %#lx -> %#lx\n",
+++                addr, mfn_to_maddr(mfn) + PAGE_OFFSET(addr));
+++        return X86EMUL_OKAY;
+++    }
+++
+++    *data = read_mmio(mem + PAGE_OFFSET(addr), len);
+++
+++    put_gfn(d, gfn);
+++    return X86EMUL_OKAY;
+++}
+++
+++static int cf_check subpage_mmio_write(
+++    struct vcpu *v, unsigned long addr, unsigned int len, unsigned long data)
+++{
+++    struct domain *d = v->domain;
+++    unsigned long gfn = PFN_DOWN(addr);
+++    p2m_type_t t;
+++    mfn_t mfn;
+++
+++    if ( !len || len > 8 || (len & (len - 1)) || !IS_ALIGNED(addr, len) )
+++    {
+++        gprintk(XENLOG_ERR, "ignoring write to r/o MMIO subpage %#lx size %u\n",
+++                addr, len);
+++        return X86EMUL_OKAY;
+++    }
+++
+++    mfn = get_gfn_query(d, gfn, &t);
+++    if ( mfn_eq(mfn, INVALID_MFN) || t != p2m_mmio_direct )
+++    {
+++        put_gfn(d, gfn);
+++        return X86EMUL_RETRY;
+++    }
+++
+++    subpage_mmio_write_emulate(mfn, PAGE_OFFSET(addr), &data, len);
+++
+++    put_gfn(d, gfn);
+++    return X86EMUL_OKAY;
+++}
+++
+++void register_subpage_ro_handler(struct domain *d)
+++{
+++    static const struct hvm_mmio_ops subpage_mmio_ops = {
+++        .check = subpage_mmio_accept,
+++        .read = subpage_mmio_read,
+++        .write = subpage_mmio_write,
+++    };
+++
+++    register_mmio_handler(d, &subpage_mmio_ops);
+++}
++diff --git a/xen/arch/x86/include/asm/hvm/emulate.h b/xen/arch/x86/include/asm/hvm/emulate.h
++index 108472f..30eb4d5 100644
++--- a/xen/arch/x86/include/asm/hvm/emulate.h
+++++ b/xen/arch/x86/include/asm/hvm/emulate.h
++@@ -85,7 +85,6 @@ void hvmemul_cancel(struct vcpu *v);
++ struct segment_register *hvmemul_get_seg_reg(
++     enum x86_segment seg,
++     struct hvm_emulate_ctxt *hvmemul_ctxt);
++-int hvm_emulate_one_mmio(unsigned long mfn, unsigned long gla);
++ 
++ static inline bool handle_mmio(void)
++ {
++diff --git a/xen/arch/x86/include/asm/hvm/io.h b/xen/arch/x86/include/asm/hvm/io.h
++index 377c59a..74f0c01 100644
++--- a/xen/arch/x86/include/asm/hvm/io.h
+++++ b/xen/arch/x86/include/asm/hvm/io.h
++@@ -137,6 +137,9 @@ void destroy_vpci_mmcfg(struct domain *d);
++ /* Remove MMCFG regions from a domain ->iomem_caps. */
++ int vpci_mmcfg_deny_access(struct domain *d);
++ 
+++/* r/o MMIO subpage access handler. */
+++void register_subpage_ro_handler(struct domain *d);
+++
++ #endif /* __ASM_X86_HVM_IO_H__ */
++ 
++ 
++diff --git a/xen/arch/x86/include/asm/mm.h b/xen/arch/x86/include/asm/mm.h
++index a457f0d..9f869c5 100644
++--- a/xen/arch/x86/include/asm/mm.h
+++++ b/xen/arch/x86/include/asm/mm.h
++@@ -540,7 +540,6 @@ void memguard_unguard_stack(void *p);
++  */
++ #define MMIO_RO_SUBPAGE_GRAN 8
++ int subpage_mmio_ro_add(paddr_t start, size_t size);
++-bool subpage_mmio_write_accept(mfn_t mfn, unsigned long gla);
++ 
++ struct mmio_ro_emulate_ctxt {
++         unsigned long cr2;
++@@ -557,6 +556,19 @@ int cf_check mmcfg_intercept_write(
++     enum x86_segment seg, unsigned long offset, void *p_data,
++     unsigned int bytes, struct x86_emulate_ctxt *ctxt);
++ 
+++/* r/o MMIO subpage access handlers. */
+++struct subpage_ro_range {
+++    struct list_head list;
+++    mfn_t mfn;
+++    void __iomem *mapped;
+++    DECLARE_BITMAP(ro_elems, PAGE_SIZE / MMIO_RO_SUBPAGE_GRAN);
+++};
+++bool subpage_ro_active(void);
+++struct subpage_ro_range *subpage_mmio_find_page(mfn_t mfn);
+++void __iomem *subpage_mmio_map_page(struct subpage_ro_range *entry);
+++void subpage_mmio_write_emulate(
+++    mfn_t mfn, unsigned int offset, const void *data, unsigned int len);
+++
++ int audit_adjust_pgtables(struct domain *d, int dir, int noisy);
++ 
++ extern int pagefault_by_memadd(unsigned long addr, struct cpu_user_regs *regs);
++diff --git a/xen/arch/x86/mm.c b/xen/arch/x86/mm.c
++index 5b916f6..3eb0edd 100644
++--- a/xen/arch/x86/mm.c
+++++ b/xen/arch/x86/mm.c
++@@ -153,13 +153,6 @@ struct rangeset *__read_mostly mmio_ro_ranges;
++ static uint32_t base_disallow_mask;
++ 
++ /* Handling sub-page read-only MMIO regions */
++-struct subpage_ro_range {
++-    struct list_head list;
++-    mfn_t mfn;
++-    void __iomem *mapped;
++-    DECLARE_BITMAP(ro_elems, PAGE_SIZE / MMIO_RO_SUBPAGE_GRAN);
++-};
++-
++ static LIST_HEAD_RO_AFTER_INIT(subpage_ro_ranges);
++ static DEFINE_SPINLOCK(subpage_ro_lock);
++ 
++@@ -4983,7 +4976,12 @@ long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
++     return rc;
++ }
++ 
++-static struct subpage_ro_range *subpage_mmio_find_page(mfn_t mfn)
+++bool subpage_ro_active(void)
+++{
+++    return !list_empty(&subpage_ro_ranges);
+++}
+++
+++struct subpage_ro_range *subpage_mmio_find_page(mfn_t mfn)
++ {
++     struct subpage_ro_range *entry;
++ 
++@@ -5128,7 +5126,7 @@ int __init subpage_mmio_ro_add(
++     return rc;
++ }
++ 
++-static void __iomem *subpage_mmio_map_page(
+++void __iomem *subpage_mmio_map_page(
++     struct subpage_ro_range *entry)
++ {
++     void __iomem *mapped_page;
++@@ -5153,7 +5151,7 @@ static void __iomem *subpage_mmio_map_page(
++     return entry->mapped;
++ }
++ 
++-static void subpage_mmio_write_emulate(
+++void subpage_mmio_write_emulate(
++     mfn_t mfn,
++     unsigned int offset,
++     const void *data,
++@@ -5188,16 +5186,16 @@ static void subpage_mmio_write_emulate(
++     switch ( len )
++     {
++     case 1:
++-        writeb(*(const uint8_t*)data, addr);
+++        writeb(*(const uint8_t*)data, addr + offset);
++         break;
++     case 2:
++-        writew(*(const uint16_t*)data, addr);
+++        writew(*(const uint16_t*)data, addr + offset);
++         break;
++     case 4:
++-        writel(*(const uint32_t*)data, addr);
+++        writel(*(const uint32_t*)data, addr + offset);
++         break;
++     case 8:
++-        writeq(*(const uint64_t*)data, addr);
+++        writeq(*(const uint64_t*)data, addr + offset);
++         break;
++     default:
++         /* mmio_ro_emulated_write() already validated the size */
++@@ -5206,30 +5204,6 @@ static void subpage_mmio_write_emulate(
++     }
++ }
++ 
++-#ifdef CONFIG_HVM
++-bool subpage_mmio_write_accept(mfn_t mfn, unsigned long gla)
++-{
++-    unsigned int offset = PAGE_OFFSET(gla);
++-    const struct subpage_ro_range *entry;
++-
++-    entry = subpage_mmio_find_page(mfn);
++-    if ( !entry )
++-        return false;
++-
++-    if ( !test_bit(offset / MMIO_RO_SUBPAGE_GRAN, entry->ro_elems) )
++-    {
++-        /*
++-         * We don't know the write size at this point yet, so it could be
++-         * an unaligned write, but accept it here anyway and deal with it
++-         * later.
++-         */
++-        return true;
++-    }
++-
++-    return false;
++-}
++-#endif
++-
++ int cf_check mmio_ro_emulated_write(
++     enum x86_segment seg,
++     unsigned long offset,
++-- 
++2.43.0
++
+diff --git a/xen.spec.in b/xen.spec.in
+index 3152606..f7f8575 100644
+--- a/xen.spec.in
++++ b/xen.spec.in
+@@ -104,6 +104,7 @@ Patch0304: 0304-x86-time-do-not-kill-calibration-timer-on-suspend.patch
+ Patch0305: 0305-x86-time-use-native-TSC-scaling-factors-when-TSC-is-.patch
+ Patch0306: 0306-drivers-char-add-timeout-for-XHCI-console-cable.patch
+ Patch0307: 0307-drivers-char-Add-several-newer-PCI-IDs-for-Intel-LPS.patch
++Patch0308: 0308-x86-hvm-fix-handling-of-accesses-to-partial-r-o-MMIO.patch
+ 
+ # Security fixes (500+)
+ Patch0500: 0500-xsa515.patch
+-- 
+2.43.0
+
