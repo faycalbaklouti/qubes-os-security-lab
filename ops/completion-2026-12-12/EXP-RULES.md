@@ -37,3 +37,10 @@ cross-component compositions that earlier single-repo QubesOS passes did not cov
   `boundary`, `severity`, `evidence_tier`, `reproduced`, `poc_path`, `patch_path`, `upstream_repo`, `duplicate_check`).
 - `covered-clean.md`: audited surfaces that held up cleanly (with file/line/guard citations).
 - `finding-NN/`: `report.md`, `poc/` (runnable script + verbatim before/after output), `patch/` (if fixed).
+
+## qubes-devel steer (12 Dec, marmarek msg06016 and ben msg06014)
+- marmarek: "Please priority existing issues (things users reported as practical problems) over issues you (or your agent) find by code analysis. Ofc this criteria does not apply to security issues if you find any."
+- So a non-security bug found only by code analysis is written up with its proof but marked `tracker-only` in findings.json (field `upstream: "tracker-only (code analysis, no user report)"`), unless a user already reported the problem on qubes-issues or the project's tracker; then link that report and mark it `existing-issue`.
+- Security findings that meet the claim bar (realistic attacker, affected default or common configuration, demonstrated boundary break) are exempt and go through the normal verify, judge and submit path.
+- DoS-only findings are not security under the Qubes threat model unless they cross into another qube's confidentiality or integrity; treat them as non-security.
+- Commit author for any patch: `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`.

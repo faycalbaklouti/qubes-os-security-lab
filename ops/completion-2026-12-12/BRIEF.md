@@ -260,3 +260,9 @@ The `aws` host (16 vCPU, load ~30-50) and e2e1 are CPU-bound. Heavy work moves o
 ## Judge queue (12 Dec, removes the orchestrator bottleneck)
 - When a planned public text is ready (PR body, issue edit, new issue or PR, comment, reply, mail), don't post it and don't wait for the orchestrator: add a manifest to `/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/items/` on AWS as described in `JUDGE-QUEUE/README.md`, then stop. Standing judge workers review and post it.
 - Note on `perf3bm` GUI runs (learned 12 Dec): because its dom0 hostname is `perf3bm` (not `dom0`), `qvm-start-daemon` skips qubes unless invoked/configured appropriately (see `L1b` `start_gui.py`); prefer `perf2bm` (`LOCK=0` often) for GUI daemon runs that rely on stock `qvm-start-daemon`.
+
+## 12 Dec evening: qubes-devel steer and new lane families
+- Rule 7g (AGENTS.md): user-reported issues before code-analysis findings (security exempt); review responses on our open PRs before new PRs; every issue we open normally comes with its PR; commit author `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`.
+- Existing-issue fix lanes follow `ISSUE-FIX-RULES.md` (claims in `aws:/srv/qubes-lab/runs/completion-20261212/ISSUE-FIX-CLAIMS.txt`).
+- Review-response sweep lanes follow `REVIEW-RULES.md`.
+- Private nested labs: each lane boots its own 4.3.2 lab from `/srv/e2e/base/base-20261212.qcow2` with `/srv/e2e/scripts/boot-lab.sh` on aws3, aws4 or e2e1 (recipe in `ISSUE-FIX-RULES.md` section 3), so lanes don't queue behind shared dom0 locks.

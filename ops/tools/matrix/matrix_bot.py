@@ -49,20 +49,31 @@ NEW_ARTIFACT = re.compile(r'\b(created|opened|commented|replied|posted|sent|mail
 INTERNAL = re.compile(r'\b(launched|ordered|order \d|instance|quota|USD|EUR|Hetzner|OVH|on-demand|podman image|lock)\b', re.I)
 
 
+_refused_tokens = set()
+
+
 def token():
-    return open(TOKEN_FILE).read().strip()
+    """First access token in TOKEN_FILE (one per line) that the homeserver has not refused in this run."""
+    for line in open(TOKEN_FILE).read().splitlines():
+        if line.strip() and line.strip() not in _refused_tokens:
+            return line.strip()
+    sys.exit(f'matrix: the homeserver refused every token in {TOKEN_FILE} (M_UNKNOWN_TOKEN); put a working access token on a line of its own')
 
 
 def api(method, path, body=None, tries=4):
     for i in range(tries):
+        tok = token()
         r = urllib.request.Request(HS + path, method=method,
                                    data=json.dumps(body).encode() if body is not None else None,
-                                   headers={'Authorization': f'Bearer {token()}', 'Content-Type': 'application/json'})
+                                   headers={'Authorization': f'Bearer {tok}', 'Content-Type': 'application/json'})
         try:
             with urllib.request.urlopen(r, timeout=60) as resp:
                 return json.load(resp)
         except urllib.error.HTTPError as e:
             data = e.read().decode(errors='replace')
+            if e.code == 401 and 'M_UNKNOWN_TOKEN' in data and i + 1 < tries:
+                _refused_tokens.add(tok)  # expired or revoked: try the next line of the token file
+                continue
             if e.code == 429 and i + 1 < tries:
                 wait = json.loads(data).get('retry_after_ms', 3000) / 1000 if data.startswith('{') else 3
                 time.sleep(min(wait, 30))

@@ -109,3 +109,25 @@ one; `ops/tools/ops_sync.py` refreshes this folder and the credentials bundle.
    the lane dirs on the lab host, so a new orchestrator picks them up from there.
 
 The rules for all of this are in `ops/agents/` (`AGENTS.md` rules 6a to 7f) and the two skills.
+
+## 8. Running the orchestrator in omo (since 12 Dec, 22:07 UTC)
+
+The orchestrator and the GitHub/mail follow-up work now run in one omo session started in `~/sec` (Claude Opus 5.5).
+The OpenCode automations in `automations.json` are replaced by omo monitors and scheduled prompts:
+
+1. Start every entry of `ops/omo/omo-always-on.json` from an omo eval cell with
+   `tool.monitor({ description, command, filter, persistent: true })`. The four waiters exit when they report
+   something; handle the report, then start the same waiter again. Recreate the dated jobs listed there with
+   `schedule_prompt` (their full texts are in `automations.json`).
+2. Refusal fallback: copy `ops/omo/extensions/refusal-fallback.ts` to `~/.omo/agent/extensions/` and
+   `ops/omo/refusal-fallback.json` to `~/.omo/agent/`. A turn that a model declines under its provider's usage policy
+   then runs again on Gemini 4 Neon (xhigh), then Carbon, Opus, Fable and Kimi as the last resort, and the session
+   switches back to its own model afterwards. It acts only for sessions under the folders listed in the config.
+3. Availability fallback: copy the `retry` block of `ops/omo/settings.json` into `~/.omo/agent/settings.json`
+   (Opus 5.5, Fable 5.2 and Sonnet 5.5 fall back to Gemini 4 Neon xhigh; each next turn starts on the chosen model).
+4. Every instruction the user gave in past sessions is kept in the omo memory repo (`reference/past-user-instructions.md`
+   of the `sec-*` agent) and verbatim in `~/sec/ledger/past-user-messages.md`. Both are inside the encrypted
+   transcripts backup (`home/user/.omo/memory` and `home/user/sec`); read them before taking over.
+5. Interrupted lanes are restarted as omo workflow runs (mass-ulw). The prompts are built from
+   `~/sec/ledger/lanes-aborted-2026-12-12.md` plus one resume digest per lane in `~/sec/ledger/lane-resume/`.
+   This workstation has about 5 GB of RAM, so run lanes in waves of about ten.

@@ -15,6 +15,7 @@ TRACKER_LOCK = "/tmp/opencode/completion-20261212/.tracker.lock"
 SECRET_FILES = [
     "/home/user/aws", "/home/user/aws2", "/home/user/ghub", "/home/user/hetzner", "/home/user/ovh",
     "/home/user/ovh2", "/home/user/ovh3", "/home/user/ovh4", "/home/user/vultr", "/home/user/.proton",
+    "/home/user/matrix-org-tok",
     "/home/user/.config/hydroxide/bridge.pass", "/home/user/.config/hydroxide/auth.json",
     "/tmp/opencode/completion-20261212/RESUME-PASSPHRASE.txt", "/tmp/opencode/completion-20261212/RAD-PASSPHRASE.txt",
 ]

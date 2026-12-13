@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-12 22:01 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-13 00:01 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -38,7 +38,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U1-sub` | 2026-12-12 16:34 | yes |  | EXP-U1-sub: judge, maintainer-view review and submission of EXP-U1-01 and EXP-U1-02 |
 | `EXP-U1-ver` | 2026-12-12 16:11 | yes | verdicts.json | EXP-U1-ver: Hostile Adversarial Verification & Live Qubes 4.3.2 End-to-End Tests |
 | `EXP-U10` | 2026-12-12 16:30 | yes |  | EXP-U10 Summary: Qubes Modern GUI Stack Security Audit |
-| `EXP-U10-ver` | 2026-12-12 19:28 | yes | verdicts.json | EXP-U10-ver: Independent Skeptical Verification & Maintainer-View QA Summary |
+| `EXP-U10-ver` | 2026-12-12 23:44 | yes | verdicts.json | EXP-U10-ver: Independent Skeptical Verification & Maintainer-View QA Summary |
 | `EXP-U11` | 2026-12-12 16:39 | yes |  | EXP-U11: Qubes Windows Tools and Xen Windows PV drivers at upstream HEAD (12 Dec 2026) |
 | `EXP-U11-ver` | 2026-12-12 16:39 | yes | verdicts.json | EXP-U11-ver: Cross-provider sceptical verification of EXP-U11 (12 Dec 2026) |
 | `EXP-U12` | 2026-12-12 16:34 | yes |  | EXP-U12 Summary — Templates Runtime Hardening, `qubes-core-agent-linux` Desktop/MIME/Session Services, and `QubesOS-contrib` Packages (12 Dec 2026) |
@@ -46,12 +46,14 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U13` | 2026-12-12 18:22 | yes |  | EXP-U13 Security & Reliability Audit Summary |
 | `EXP-U13-ver` | 2026-12-12 19:59 | yes |  | EXP-U13-ver Independent Skeptical Review & End-to-End Verification Summary |
 | `EXP-U14` | 2026-12-12 21:53 | no |  |  |
-| `EXP-U18` | 2026-12-12 21:52 | no |  |  |
+| `EXP-U17` | 2026-12-12 23:59 | yes |  | EXP-U17 Audit Summary: `qubes-mgmt-salt*`, `qubes-core-admin-addon-kicksecure`, `qmemman`, `qubes-core-qrexec` Policy, and `qubes-linux-utils` |
+| `EXP-U18` | 2026-12-12 23:51 | no |  |  |
 | `EXP-U1b` | 2026-12-12 16:16 | yes |  | EXP-U1b: Pre-Signature Parsers, `qvm-template-postprocess`, `qubes-vm-update`, and UpdateVM Scripts (Qubes OS 4.3.2) |
 | `EXP-U1b-ver` | 2026-12-12 17:15 | yes | verdicts.json | EXP-U1b-ver: verification of EXP-U1b findings |
 | `EXP-U2` | 2026-12-12 15:29 | yes |  | EXP-U2 Summary: Dom0 Block/Storage Auto-Probing & R4.3 Device API v2 Audit |
 | `EXP-U2-sub` | 2026-12-12 17:00 | yes | status.json | EXP-U2-sub: clarity, maintainer-view and submission judge for EXP-U2-ver findings 01, 03, 05 |
 | `EXP-U2-ver` | 2026-12-12 16:52 | yes | verdicts.json | EXP-U2-ver: adversarial verification of the six EXP-U2 candidates |
+| `EXP-U24` | 2026-12-12 22:07 | no |  |  |
 | `EXP-U3` | 2026-12-12 16:01 | yes |  | EXP-U3 summary: fwupd-qubes, HVM firmware, dom0 initramfs/kernel-install (R4.3.2) |
 | `EXP-U3-ver` | 2026-12-12 17:22 | yes |  | EXP-U3-ver: verification of EXP-U3 findings 01 and 02 |
 | `EXP-U4` | 2026-12-12 15:28 | yes |  | EXP-U4 Security Audit Summary — dom0 `libvirt` (`src/libxl/`, `src/node_device/`, `qubes-core-libvirt`) & Unaudited Xen 4.19.6-7 / `staging` Subsystems |
@@ -93,6 +95,14 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `H3-xen-boundary` | 2026-12-12 14:18 | yes | verdicts.json | Lane H3: eight published Xen fixes checked against current Xen |
 | `I-qusal148` | 2026-12-12 12:17 | yes |  | Lane I: ben-grande/qusal#148 review answers (2026-12-12) |
 | `I3-e2e` | 2026-12-12 20:39 | yes | status.json | I3-e2e: qubes-anaconda-addon USB keyboard checkbox, real install + first boot |
+| `IF1` | 2026-12-12 22:05 | no |  |  |
+| `IF2` | 2026-12-12 22:05 | no |  |  |
+| `IF3` | 2026-12-12 22:06 | no |  |  |
+| `IF4` | 2026-12-12 23:56 | no |  |  |
+| `IF5` | 2026-12-12 22:06 | no |  |  |
+| `IF6` | 2026-12-12 23:59 | no |  |  |
+| `IF7` | 2026-12-12 23:52 | no |  |  |
+| `IF8` | 2026-12-12 22:06 | no |  |  |
 | `INFRA-e2e1` | 2026-12-12 12:52 | yes |  | INFRA-e2e1: second nested Qubes OS 4.3.2 lab host |
 | `INFRA2` | 2026-12-12 13:27 | yes |  | perf3bm: second bare-metal Qubes OS 4.3.2 host (INFRA2, 12 Dec 2026) |
 | `INFRA3` | 2026-12-12 14:23 | yes |  | INFRA3: extra compute hosts (12 Dec 2026, ~14:20 UTC) |
@@ -102,6 +112,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `J2-judge` | 2026-12-12 08:50 | yes | verdicts.json | J2 judge: L1c kits (u2f, pdf-converter x2, split-ssh) |
 | `J3-judge` | 2026-12-12 09:53 | yes | verdict.json | J3 judge: kits i-8 (qubes-manager) and i-3 (qubes-anaconda-addon), 12 Dec 2026 |
 | `J4-judge` | 2026-12-12 10:46 | yes | verdicts.json | J4: judge pass on K2's two side findings (nothing posted) |
+| `JQ-W1A` | 2026-12-12 23:57 | yes |  | JQ-W1A: judge worker for three judge-queue items (2026-12-12) |
 | `JQ10` | 2026-12-12 16:30 | no |  |  |
 | `JQ11-U11` | 2026-12-12 16:47 | no |  |  |
 | `JQ12-U1b` | 2026-12-12 17:00 | no |  |  |
@@ -126,7 +137,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-12 15:42 | no |  |  |
 | `JQ8-1006` | 2026-12-12 15:47 | no |  |  |
 | `JQ9-T6live` | 2026-12-12 16:16 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-12 21:18 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-12 23:56 | no |  |  |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-12 13:38 | no |  |  |
@@ -148,7 +159,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `L3c-community-13` | 2026-12-12 08:09 | yes |  | Lane L3c: 13 community projects never contacted upstream |
 | `L4-e2e-net` | 2026-12-12 20:07 | yes | status.json | L4 (NetVM / firewall / VPN / USB): end-to-end proofs, 12 Dec 2026 |
 | `L4-wg2` | 2026-12-12 20:45 | yes | status.json | L4-wg2: James333666999/qubes-core-wg#2 end-to-end proof (12 Dec 2026) |
-| `L5-e2e-whonix` | 2026-12-12 11:44 | no |  |  |
+| `L5-e2e-whonix` | 2026-12-12 23:46 | no |  |  |
+| `L5b` | 2026-12-13 00:00 | no |  |  |
 | `L6-e2e-mirage` | 2026-12-12 13:27 | yes | status.json | L6b: end-to-end proof for 5 MirageOS PRs |
 | `L7-e2e-windows` | 2026-12-12 13:10 | yes | status.json | L7: Windows / QWT PRs, end-to-end proof (status 2026-12-12 ~11:40 UTC) |
 | `L7b` | 2026-12-12 19:30 | yes | status.json | L7b: Windows PR end-to-end tests (takes over L7), 12 Dec 2026 |
@@ -165,6 +177,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `N3-rust-vhost-fresh` | 2026-12-12 08:14 | yes | results.json | Lane N3 Summary: Fresh Upstream Review of Qubes Experimental Rust vhost/virtio Stack |
 | `N3v-verify` | 2026-12-12 09:13 | yes | verdicts.json | Lane N3v: check of the new qubes-vhost-frontend bug reports |
 | `N4-builder-github-qubsd` | 2026-12-12 08:01 | yes | results.json | Lane N4: qubes-builder-github and quBSD PR #14 recheck |
+| `OPS-LAB-REBOOT` | 2026-12-12 23:54 | no |  |  |
 | `OPS-RAD` | 2026-12-12 12:06 | yes |  | Radicle mirror of the Qubes OS security audit |
 | `P-fix-prs` | 2026-12-12 11:58 | yes | results.json | Lane P: fixes to qubes-core-admin#1016 and qubes-antievilmaid#49 |
 | `P2` | 2026-12-12 12:07 | no |  |  |
@@ -176,7 +189,10 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `QI-fix` | 2026-12-12 15:37 | yes | status.json | QI-fix: make qubes-issues#11378 and #11387 match their evidence (12 Dec) |
 | `QUBSD-14` | 2026-12-12 16:25 | no |  |  |
 | `R-pr-descriptions` | 2026-12-12 08:22 | yes | results.json | Lane R: PR description corrections (12 Dec 2026) |
+| `R1` | 2026-12-12 23:55 | no |  |  |
 | `R11391` | 2026-12-12 14:41 | no |  |  |
+| `R2` | 2026-12-12 23:43 | no |  |  |
+| `R3` | 2026-12-12 23:39 | yes |  | Lane R3 Summary — Review-Response Sweep (Non-QubesOS PRs, All Open Issues, Mail Replies) |
 | `S-qubsd` | 2026-12-12 08:11 | yes | results.json | Lane S: quBSD PR #14 `.Xresources` race closed |
 | `SFX` | 2026-12-12 14:39 | no |  |  |
 | `SG` | 2026-12-12 13:25 | yes | status.json | Lane SG: unman/shaker git-qrexec stdin bug (12 Dec 2026) |
@@ -194,7 +210,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `TR2b` | 2026-12-12 12:23 | no |  |  |
 | `TR2c` | 2026-12-12 12:11 | no |  |  |
 | `TR2d` | 2026-12-12 12:22 | no |  |  |
-| `UNBLOCK-TRAY` | 2026-12-12 22:00 | no |  |  |
+| `UNBLOCK-TRAY` | 2026-12-12 23:44 | yes | results.json | UNBLOCK-TRAY: Bare-Metal XFCE Panel Live Verification Summary |
+| `UNBLOCK-VNC` | 2026-12-12 23:56 | yes |  | UNBLOCK-VNC: live sys-gui-vnc-style test of `qubes-run-x11vnc -localhost` |
 | `VS` | 2026-12-12 14:35 | no |  |  |
 | `XK-e2e` | 2026-12-12 17:17 | no |  |  |
 | `XK-e2e2` | 2026-12-12 17:11 | no |  |  |

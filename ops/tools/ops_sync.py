@@ -81,6 +81,11 @@ FILES = {  # local path -> repo path
     f'{HOME}/.venvs/awsops/awsinv.py': 'ops/tools/cloud/awsinv.py',
     f'{HOME}/sec/watch_qubes.py': 'ops/tools/watchers/watch_qubes.py',
     f'{HOME}/sec/watch_mail.py': 'ops/tools/watchers/watch_mail.py',
+    f'{ORCH}/ops/omo-always-on.json': 'ops/omo/omo-always-on.json',
+    f'{HOME}/.omo/agent/extensions/refusal-fallback.ts': 'ops/omo/extensions/refusal-fallback.ts',
+    f'{HOME}/.omo/agent/refusal-fallback.json': 'ops/omo/refusal-fallback.json',
+    f'{HOME}/.omo/agent/settings.json': 'ops/omo/settings.json',
+    f'{HOME}/sec/ledger/refusal-fallback-qa/refusal-sim.ts': 'ops/omo/tests/refusal-sim.ts',
 }
 SSH_HOSTS = ('aws', 'aws2', 'aws3', 'aws4', 'dom0-raw', 'perf2bm', 'perf3bm', 'e2e1', 'e2e1-dom0', 'e2e1-lab3-dom0', 'e2e1-lab4-dom0')
 

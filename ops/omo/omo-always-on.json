@@ -1,0 +1,76 @@
+{
+  "about": "Always-on parts of the audit orchestrator when it runs as an omo session (since 2026-12-12 22:07 UTC). Start each monitor from an omo eval cell with tool.monitor({ description, command, filter, persistent: true }). The four waiters exit when they report something: handle it, then start the same waiter again.",
+  "waiters_restart_after_each_wake": [
+    {
+      "description": "Matrix steer waiter: exits when the user or an ITL account writes",
+      "command": "cd /tmp/opencode/completion-20261212/matrix && python3 matrix_bot.py wait 14000",
+      "filter": "(?!)"
+    },
+    {
+      "description": "Forum thread waiter: exits on a new audit-thread post",
+      "command": "cd /tmp/opencode/completion-20261212/matrix && python3 forum_watch.py wait 14000",
+      "filter": "(?!)"
+    },
+    {
+      "description": "GitHub watcher watch_qubes.py: exits on PR/issue/review/CI activity",
+      "command": "python3 -u /home/user/sec/watch_qubes.py",
+      "filter": "(?!)"
+    },
+    {
+      "description": "Proton mail watcher watch_mail.py: exits on new INBOX mail",
+      "command": "python3 -u /home/user/sec/watch_mail.py",
+      "filter": "(?!)"
+    }
+  ],
+  "loops": [
+    {
+      "description": "Matrix digest every 5 min (posts new public actions); wakes only on failure",
+      "command": "cd /tmp/opencode/completion-20261212/matrix && while true; do MATRIX_ORCHESTRATOR=1 timeout 120 python3 matrix_bot.py digest >> digest.log 2>&1 || echo \"DIGEST-FAIL rc=$? $(date -u +%FT%TZ)\"; sleep 300; done",
+      "filter": "^DIGEST-FAIL"
+    },
+    {
+      "description": "Steer fallback: Matrix watch every 1 min, forum watch every 2 min; wakes on undelivered steer",
+      "command": "cd /tmp/opencode/completion-20261212/matrix && i=0; while true; do timeout 50 python3 matrix_bot.py watch 2>&1 | grep -E '^MATRIX-NOTES'; if [ $((i % 2)) -eq 0 ]; then timeout 90 python3 forum_watch.py watch 2>&1 | grep -E '^FORUM-NOTES'; fi; i=$((i+1)); sleep 60; done",
+      "filter": "^(MATRIX|FORUM)-NOTES"
+    },
+    {
+      "description": "ops_sync + Radicle mirrors every 2 h; wakes on a non-zero exit",
+      "command": "cd /tmp/opencode/completion-20261212 && while true; do timeout 1500 python3 ops_sync.py >> ops-sync.log 2>&1; r1=$?; timeout 900 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws /srv/qubes-lab/radicle/sync-tracker.sh < RAD-PASSPHRASE.txt >> ops-sync.log 2>&1; r2=$?; timeout 600 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws /srv/qubes-lab/radicle/sync-perf-review.sh < RAD-PASSPHRASE.txt >> ops-sync.log 2>&1; r3=$?; echo \"OPS-SYNC $(date -u +%FT%TZ) ops_sync=$r1 rad_tracker=$r2 rad_perf=$r3\"; sleep 7200; done",
+      "filter": "^OPS-SYNC .*=[1-9]"
+    },
+    {
+      "description": "Encrypted transcripts backup every 6 h; wakes on a non-zero exit",
+      "command": "cd /tmp/opencode/completion-20261212 && while true; do timeout 3600 python3 backup_transcripts.py >> backup-run.log 2>&1; r1=$?; timeout 3600 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws /srv/qubes-lab/radicle/sync-backups.sh < RAD-PASSPHRASE.txt >> backup-run.log 2>&1; r2=$?; echo \"BACKUP $(date -u +%FT%TZ) backup=$r1 rad=$r2\"; sleep 21600; done",
+      "filter": "^BACKUP .*=[1-9]"
+    },
+    {
+      "description": "Local RAM: MEMCRIT below 400 MB, MEMROOM above 1600 MB for 2 min",
+      "command": "see the orchestrator notes; awk MemAvailable from /proc/meminfo every 15 s with hysteresis",
+      "filter": "^MEM(CRIT|ROOM)"
+    }
+  ],
+  "scheduled_prompts_utc": [
+    {
+      "at": "2026-12-13T03:20:00Z",
+      "what": "mail drain JQ26-MAIL: VT-d RFC 2/2 threaded first, then the remaining ready mail kits (see automations.json rfc-mail-queue-drain-2026-12-13-0320z)"
+    },
+    {
+      "at": "2026-12-13T09:30:00Z",
+      "what": "follow-up mail drain slot"
+    },
+    {
+      "at": "2026-12-13T15:00:00Z",
+      "what": "MV2 Mirage revisions posting window (rule 7e), judge pass first"
+    },
+    {
+      "at": "2026-12-15T13:05:00Z",
+      "what": "XSA embargo check for the two XK-e2e2 Xen items"
+    }
+  ],
+  "refusal_fallback": {
+    "extension": "ops/omo/extensions/refusal-fallback.ts -> ~/.omo/agent/extensions/refusal-fallback.ts",
+    "config": "ops/omo/refusal-fallback.json -> ~/.omo/agent/refusal-fallback.json",
+    "availability_chains": "the retry block of ops/omo/settings.json -> ~/.omo/agent/settings.json",
+    "test_fixture": "ops/omo/tests/refusal-sim.ts (test-only provider; load with -e)"
+  }
+}
