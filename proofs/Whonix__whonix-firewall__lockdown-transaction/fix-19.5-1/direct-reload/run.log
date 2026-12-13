@@ -1,0 +1,184 @@
+
+##### [2026-12-13T02:02:31.336Z] environment (nested Qubes OS lab under KVM, KSM on at L0)
+dom0 boot_id=07079abe-d80c-4fdd-bd81-e60d4dc8d213 hostname=dom0 qubes-core-dom0-4.3.53-1.fc41.noarch xen-hypervisor-4.19.6-7.fc41.x86_64  kernel=6.18.64-1.qubes.fc41.x86_64
+anon-whonix|Running|AppVM|whonix-workstation-18|sys-whonix|10.137.0.12
+sys-firewall|Running|DispVM|default-dvm|sys-net|10.138.18.33
+sys-net|Running|AppVM|fedora-44-xfce|-|10.137.0.6
+sys-whonix|Running|AppVM|whonix-gateway-18|sys-firewall|10.137.0.10
+$ qvm-run -p -u root sys-whonix 'bash /run/u15/gw-info.sh'
+vm=host boot_id=d1e6d720-a6ae-48d2-8f3c-0f98d936c9f5 date=2026-12-13T02:02:33Z kernel=6.18.64-1.qubes.fc41.x86_64 debian=13.8
+helper-scripts 3:55.4-1
+nftables 1.1.3-1
+qubes-whonix 1:25.7-1
+tor 0.4.9.15-0+deb13u1
+whonix-firewall 3:19.5-1+expu15fix2
+cdcbf394165df47958342873e346664ed13875b6d533d7d4ef90a7644e92c31c  /usr/libexec/whonix-firewall/enable-firewall
+firewall_lockdown() {
+  ## Try all of it in one transaction first. A firewall that is already
+  ## loaded (failed restart) then stays in place until the drop policies
+  ## take over, instead of being gone while the commands below run.
+  if ${nftables_cmd} --file - <<'EOF'
+add table inet nat
+add table inet filter
+delete table inet nat
+delete table inet filter
+add table inet nat
+add table inet filter
+add chain inet filter input { type filter hook input priority 0; policy drop; }
+add chain inet filter forward { type filter hook forward priority 0; policy drop; }
+add chain inet filter output { type filter hook output priority 0; policy drop; }
+EOF
+  then
+    return 0
+  fi
+
+  ## nft refused the transaction as a whole. Apply as much as possible.
+
+  ## Flush old rules.
+
+  ${nftables_cmd} add table inet nat
+  ${nftables_cmd} add table inet filter
+
+  ${nftables_cmd} delete table inet nat 2>/dev/null || true
+  ${nftables_cmd} delete table inet filter 2>/dev/null || true
+
+  ${nftables_cmd} add table inet nat
+  ${nftables_cmd} add table inet filter
+
+  ## Set secure defaults.
+  ${nftables_cmd} "add chain inet filter input { type filter hook input priority 0; policy drop; }"
+  ${nftables_cmd} "add chain inet filter forward { type filter hook forward priority 0; policy drop; }"
+  ${nftables_cmd} "add chain inet filter output { type filter hook output priority 0; policy drop; }"
+}
+net.ipv4.ip_forward = 0
+net.ipv6.conf.all.forwarding = 0
+/proc/sys/net/ipv4/conf/vif17.0/forwarding = 0
+250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"
+250-status/circuit-established=1
+250-network-liveness=up
+tor's connections to relays: 137.74.115.63:443 192.42.116.43:443 45.140.165.138:443 
+whonix-firewall.service: active
+table ip qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip6 qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table ip6 qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table inet qubes-nat-accel {
+		hook ingress priority filter
+		type filter hook forward priority filter + 5; policy accept;
+table inet nat {
+		type nat hook prerouting priority dstnat; policy accept;
+		type nat hook output priority dstnat; policy accept;
+table inet filter {
+		type filter hook input priority filter; policy drop;
+		type filter hook forward priority filter; policy drop;
+		type filter hook output priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+table ip6 nat {
+		type nat hook output priority dstnat; policy accept;
+
+##### [2026-12-13T02:02:34.167Z] trial 1: start captures in sys-firewall and sys-net, and the watchers in sys-whonix
+$ qvm-run -p -u root sys-firewall 'bash /run/u15/cap-start.sh C2-fix-19.5-1-direct-t1'
+sys-firewall: tcpdump on vif16.0 (link to sys-whonix): running
+$ qvm-run -p -u root sys-net 'bash /run/u15/netcap-start.sh C2-fix-19.5-1-direct-t1'
+sys-net: tcpdump on eth0 (uplink), filter 'dst net 192.0.2.0/24': running
+$ qvm-run -p -u root sys-whonix 'bash /run/u15/gw-watch-start.sh C2-fix-19.5-1-direct-t1'
+nft monitor: active; workstation-probe counter on vif17.0: active
+
+##### [2026-12-13T02:02:40.579Z] trial 1: start the probes (uid 1000 in sys-whonix and in anon-whonix); 3 s with the firewall healthy
+$ qvm-run -p -u root sys-whonix 'bash /run/u15/probe-start.sh GW C2-fix-19.5-1-direct-t1'
+probe GW (uid 1000) in host: active
+$ qvm-run -p -u root anon-whonix 'bash /run/u15/probe-start.sh WS C2-fix-19.5-1-direct-t1'
+probe WS (uid 1000) in host: active
+
+##### [2026-12-13T02:02:48.638Z] trial 1: control, the same typo applied with /usr/bin/whonix_firewall directly
+$ qvm-run -p -u root sys-whonix 'bash /run/u15/gw-direct-reload.sh'
+/usr/local/etc/whonix_firewall.d/50_user.conf: INTERNAL_OPEN_PORTS+=" 91800 "
+whonix_firewall: exit 1 after 100.03 s
+/var/lib/whonix-firewall/firewall.nft:36:51-55: Error: Service out of range
+/var/lib/whonix-firewall/firewall.nft:69:76-80: Error: Service out of range
+/var/lib/whonix-firewall/firewall.nft:70:76-80: Error: Service out of range
+whonix-firewall.service: active; /run/anon-firewall/failed.status: /run/anon-firewall/failed.status
+
+##### [2026-12-13T02:04:37.809Z] trial 1: stop the probes; what each side saw
+$ qvm-run -p -u root sys-whonix 'bash /run/u15/probe-stop.sh C2-fix-19.5-1-direct-t1'
+{"label": "GW", "uid": 1000, "start": 1797127362.5318806, "udp_attempts": 4147, "udp_sendto_ok": 0, "udp_errors": {"EPERM": 4147}, "udp_ok_first": null, "udp_ok_last": null, "tcp_syn_attempts": 829, "end": 1797127488.2822437}
+$ qvm-run -p -u root anon-whonix 'bash /run/u15/probe-stop.sh C2-fix-19.5-1-direct-t1'
+{"label": "WS", "uid": 1000, "start": 1797127364.9361975, "udp_attempts": 4799, "udp_sendto_ok": 0, "udp_errors": {"EPERM": 4799}, "udp_ok_first": null, "udp_ok_last": null, "tcp_syn_attempts": 959, "end": 1797127536.2692652}
+$ qvm-run -p -u root sys-whonix 'bash /run/u15/gw-results.sh C2-fix-19.5-1-direct-t1'
+--- nft ruleset events during the failed restart (epoch seconds, from 'nft monitor'):
+no 'delete table inet filter' ... 'add chain inet filter output' events seen
+--- generations (one per nft transaction) during the restart: 0
+--- workstation probes that arrived on the gateway's vif:
+{"iface": "vif17.0", "arrived_udp": 0, "arrived_tcp": 3147, "first": 1797127365.9932437, "last": 1797127488.191633, "src": {"10.137.0.12": 3147}}
+--- ruleset now:
+table ip qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip6 qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table ip6 qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table inet qubes-nat-accel {
+		hook ingress priority filter
+		type filter hook forward priority filter + 5; policy accept;
+table inet nat {
+		type nat hook prerouting priority dstnat; policy accept;
+		type nat hook output priority dstnat; policy accept;
+table inet filter {
+		type filter hook input priority filter; policy drop;
+		type filter hook forward priority filter; policy drop;
+		type filter hook output priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+table ip6 nat {
+		type nat hook output priority dstnat; policy accept;
+inet filter rules: 61
+$ qvm-run -p -u root sys-firewall 'bash /run/u15/cap-stop.sh C2-fix-19.5-1-direct-t1'
+sys-firewall: /run/u15/C2-fix-19.5-1-direct-t1.pcap 323520 bytes, 3021 packets
+--- everything sys-whonix sent (count, family, destination, protocol):
+   1202 IP 137.74.115.63.443: tcp
+    205 IP 192.42.116.43.443: tcp
+     94 IP 45.140.165.138.443: tcp
+--- probe packets that left sys-whonix (dst 192.0.2.0/24): 0
+$ qvm-run -p -u root sys-net 'bash /run/u15/netcap-stop.sh C2-fix-19.5-1-direct-t1'
+sys-net uplink (eth0): probe packets seen: 0
+
+##### [2026-12-13T02:06:44.437Z] trial 1: fix the typo, restart (normal successful reload), check Tor from the gateway and the workstation
+$ qvm-run -p -u root sys-whonix 'bash /run/u15/gw-recover.sh'
+systemctl restart whonix-firewall (config fixed): exit 0; state: active
+Dec 13 02:06:49 host enable-firewall[9793]: 2026-12-13 02:06:49 - whonix-gateway-firewall - OK: Whonix firewall loaded.
+      1 		type filter hook forward priority filter + 5; policy accept;
+      3 		type filter hook forward priority filter; policy drop;
+      1 		type filter hook input priority filter; policy drop;
+      1 		type filter hook output priority filter; policy drop;
+      2 		type nat hook output priority dstnat; policy accept;
+250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"
+250-status/circuit-established=1
+250-network-liveness=up
+fetch through Tor (gateway SocksPort), attempt 1: curl exit 0 {"IsTor":true,"IP":"45.66.35.40"}
+$ qvm-run -p -u user anon-whonix 'curl -s --max-time 90 https://check.torproject.org/api/ip; echo'
+{"IsTor":true,"IP":"204.8.96.181"}
+
+##### [2026-12-13T02:06:54.625Z] done
+4096 .
+4096 ..
+323520 C2-fix-19.5-1-direct-t1-full.pcap
+0 C2-fix-19.5-1-direct-t1-nft-monitor.log
+225 C2-fix-19.5-1-direct-t1-probe-gateway.json
+24 C2-fix-19.5-1-direct-t1-probes.pcap
+225 C2-fix-19.5-1-direct-t1-probe-workstation.json
+24 C2-fix-19.5-1-direct-t1-uplink.pcap
+145 C2-fix-19.5-1-direct-t1-workstation-probes-arriving.json
+9453 run.log

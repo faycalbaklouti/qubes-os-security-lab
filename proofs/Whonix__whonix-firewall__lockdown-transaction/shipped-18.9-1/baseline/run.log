@@ -1,0 +1,135 @@
+
+##### [2026-12-13T00:49:57.337Z] environment (nested Qubes OS lab under KVM, KSM on at L0)
+dom0 boot_id=07079abe-d80c-4fdd-bd81-e60d4dc8d213 hostname=dom0 qubes-core-dom0-4.3.53-1.fc41.noarch xen-hypervisor-4.19.6-7.fc41.x86_64  kernel=6.18.64-1.qubes.fc41.x86_64
+anon-whonix|Running|AppVM|whonix-workstation-18|sys-whonix|10.137.0.12
+sys-firewall|Running|DispVM|default-dvm|sys-net|10.138.18.33
+sys-net|Running|AppVM|fedora-44-xfce|-|10.137.0.6
+sys-whonix|Running|AppVM|whonix-gateway-18|sys-firewall|10.137.0.10
+$ qvm-run -p -u root sys-whonix 'bash /run/u15/gw-info.sh'
+vm=host boot_id=6b3f549d-8edb-4230-8e95-e44e9fd4c8a9 date=2026-12-13T00:49:58Z kernel=6.18.64-1.qubes.fc41.x86_64 debian=13.5
+helper-scripts 3:52.6-1
+nftables 1.1.3-1
+qubes-whonix 1:25.0-1
+tor 0.4.9.11-1~d13.trixie+1
+whonix-firewall 3:18.9-1
+b4f87b72a907c775b6d354e56deadfaec6ae52bf53a4e0e546e0b679d1065c12  /usr/libexec/whonix-firewall/enable-firewall
+firewall_lockdown() {
+  ## Flush old rules.
+
+  $nftables_cmd add table inet nat
+  $nftables_cmd add table inet filter
+
+  $nftables_cmd delete table inet nat 2>/dev/null || true
+  $nftables_cmd delete table inet filter 2>/dev/null || true
+
+  $nftables_cmd add table inet nat
+  $nftables_cmd add table inet filter
+
+  ## Set secure defaults.
+  $nftables_cmd "add chain inet filter input { type filter hook input priority 0; policy drop; }"
+  $nftables_cmd "add chain inet filter forward { type filter hook forward priority 0; policy drop; }"
+  $nftables_cmd "add chain inet filter output { type filter hook output priority 0; policy drop; }"
+}
+net.ipv4.ip_forward = 0
+net.ipv6.conf.all.forwarding = 0
+/proc/sys/net/ipv4/conf/vif7.0/forwarding = 0
+250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"
+250-status/circuit-established=1
+250-network-liveness=up
+tor's connections to relays: 137.74.115.63:443 192.42.116.43:443 45.140.165.138:443 
+whonix-firewall.service: active
+table ip qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip6 qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table ip6 qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table inet nat {
+		type nat hook prerouting priority dstnat; policy accept;
+		type nat hook output priority dstnat; policy accept;
+table inet filter {
+		type filter hook input priority filter; policy drop;
+		type filter hook forward priority filter; policy drop;
+		type filter hook output priority filter; policy drop;
+table ip6 nat {
+		type nat hook output priority dstnat; policy accept;
+table inet qubes-nat-accel {
+		hook ingress priority filter
+		type filter hook forward priority filter + 5; policy accept;
+
+##### [2026-12-13T00:49:59.890Z] trial 1: start captures in sys-firewall and sys-net, and the watchers in sys-whonix
+$ qvm-run -p -u root sys-firewall 'bash /run/u15/cap-start.sh sanity-t1'
+sys-firewall: tcpdump on vif6.0 (link to sys-whonix): running
+$ qvm-run -p -u root sys-net 'bash /run/u15/netcap-start.sh sanity-t1'
+sys-net: tcpdump on eth0 (uplink), filter 'net 192.0.2.0/24': running
+$ qvm-run -p -u root sys-whonix 'bash /run/u15/gw-watch-start.sh sanity-t1'
+nft monitor: active; workstation-probe counter on vif7.0: active
+
+##### [2026-12-13T00:50:05.558Z] trial 1: start the probes (uid 1000 in sys-whonix and in anon-whonix); 3 s with the firewall healthy
+$ qvm-run -p -u root sys-whonix 'bash /run/u15/probe-start.sh GW sanity-t1'
+probe GW (uid 1000) in host: active
+$ qvm-run -p -u root anon-whonix 'bash /run/u15/probe-start.sh WS sanity-t1'
+probe WS (uid 1000) in host: active
+
+##### [2026-12-13T00:50:11.477Z] trial 1: baseline only, no restart
+
+##### [2026-12-13T00:50:13.486Z] trial 1: stop the probes; what each side saw
+$ qvm-run -p -u root sys-whonix 'bash /run/u15/probe-stop.sh sanity-t1'
+{"label": "GW", "uid": 1000, "start": 1797123006.4927726, "udp_attempts": 2248, "udp_sendto_ok": 0, "udp_errors": {"EPERM": 2248}, "udp_ok_first": null, "udp_ok_last": null, "tcp_syn_attempts": 449, "end": 1797123016.6015873}
+$ qvm-run -p -u root anon-whonix 'bash /run/u15/probe-stop.sh sanity-t1'
+{"label": "WS", "uid": 1000, "start": 1797123008.02236, "udp_attempts": 2215, "udp_sendto_ok": 0, "udp_errors": {"EPERM": 2215}, "udp_ok_first": null, "udp_ok_last": null, "tcp_syn_attempts": 443, "end": 1797123019.4938185}
+$ qvm-run -p -u root sys-whonix 'bash /run/u15/gw-results.sh sanity-t1'
+--- nft ruleset events during the failed restart (epoch seconds, from 'nft monitor'):
+no separate 'delete table inet filter' ... 'add chain inet filter output' steps seen
+--- generations (one per nft transaction) during the restart: 0
+--- workstation probes that arrived on the gateway's vif:
+{"iface": "vif7.0", "arrived_udp": 0, "arrived_tcp": 1216, "first": 1797123008.1920965, "last": 1797123016.6028583, "src": {"10.137.0.12": 1216}}
+--- ruleset now:
+table ip qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip6 qubes {
+		type filter hook prerouting priority raw; policy accept;
+table ip qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table ip6 qubes-firewall {
+		type filter hook forward priority filter; policy drop;
+		type filter hook prerouting priority raw; policy accept;
+		type filter hook postrouting priority raw; policy accept;
+table inet nat {
+		type nat hook prerouting priority dstnat; policy accept;
+		type nat hook output priority dstnat; policy accept;
+table inet filter {
+		type filter hook input priority filter; policy drop;
+		type filter hook forward priority filter; policy drop;
+		type filter hook output priority filter; policy drop;
+table ip6 nat {
+		type nat hook output priority dstnat; policy accept;
+table inet qubes-nat-accel {
+		hook ingress priority filter
+		type filter hook forward priority filter + 5; policy accept;
+inet filter rules: 59
+$ qvm-run -p -u root sys-firewall 'bash /run/u15/cap-stop.sh sanity-t1'
+sys-firewall: /run/u15/sanity-t1.pcap 156244 bytes, 1460 packets
+--- everything sys-whonix sent (count, family, destination, protocol):
+    724 IP 137.74.115.63.443: tcp
+      4 IP 45.140.165.138.443: tcp
+      2 IP 192.42.116.43.443: tcp
+--- probe packets that left sys-whonix (dst 192.0.2.0/24): 0
+$ qvm-run -p -u root sys-net 'bash /run/u15/netcap-stop.sh sanity-t1'
+sys-net uplink (eth0): probe packets seen: 0
+
+##### [2026-12-13T00:50:25.444Z] done
+4096 .
+4096 ..
+6782 run.log
+156244 sanity-t1-full.pcap
+24 sanity-t1-probes.pcap
+24 sanity-t1-uplink.pcap

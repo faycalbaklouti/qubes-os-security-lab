@@ -1,0 +1,163 @@
+
+##### [2026-12-13T02:07:14.140Z] environment (nested Qubes OS lab under KVM, KSM on at L0)
+dom0 boot_id=07079abe-d80c-4fdd-bd81-e60d4dc8d213 qubes-core-dom0-4.3.53-1.fc41.noarch 
+
+##### [2026-12-13T02:07:14.187Z] write the broken configuration into the gateway's persistent /usr/local, then shut the gateway down
+$ qvm-run -p -u root sys-whonix 'mkdir -p /usr/local/etc/whonix_firewall.d; printf '%s\n' 'INTERNAL_OPEN_PORTS+=" 91800 "' > /usr/local/etc/whonix_firewall.d/50_user.conf; cat /usr/local/etc/whonix_firewall.d/50_user.conf'
+INTERNAL_OPEN_PORTS+=" 91800 "
+sys-whonix shutdown: exit 0
+
+##### [2026-12-13T02:07:41.296Z] sys-firewall: capture everything from or to the gateway's address
+$ qvm-run -p -u root sys-firewall 'bash /run/u15/bootcap-start.sh C3-fix-19.5-1-boot'
+sys-firewall: tcpdump -i any 'host 10.137.0.10 or arp': running
+
+##### [2026-12-13T02:07:49.789Z] start the gateway and give it 60 s
+sys-whonix start: exit 0
+$ qvm-run -p -u root sys-whonix 'echo "vm boot_id=$(cat /proc/sys/kernel/random/boot_id) uptime=$(cut -d" " -f1 /proc/uptime) s"; dpkg-query -W -f="\${Package} \${Version}\n" whonix-firewall; sha256sum /usr/libexec/whonix-firewall/enable-firewall; echo "whonix-firewall.service: $(systemctl is-active whonix-firewall)"; ls /run/anon-firewall/failed.status; journalctl -b -u whonix-firewall --no-pager -q | grep -E "Error|ERROR|Failed|refus" | cut -c1-190 | tail -5; echo "eth0: $(ip -br addr show eth0)"; echo "--- ruleset:"; nft list ruleset'
+vm boot_id=6558ca32-a169-4b78-ae1c-2a9fd433e3d4 uptime=149.68 s
+whonix-firewall 3:19.5-1+expu15fix2
+cdcbf394165df47958342873e346664ed13875b6d533d7d4ef90a7644e92c31c  /usr/libexec/whonix-firewall/enable-firewall
+whonix-firewall.service: failed
+/run/anon-firewall/failed.status
+Dec 13 02:09:26 host enable-firewall[1608]: /var/lib/whonix-firewall/firewall.nft:76:84-88: Error: Service out of range
+Dec 13 02:09:26 host enable-firewall[1608]: /var/lib/whonix-firewall/firewall.nft:77:82-86: Error: Service out of range
+Dec 13 02:09:27 host enable-firewall[496]: whonix-gateway-firewall ERROR: Whonix firewall script failed!
+Dec 13 02:09:26 host systemd[1]: whonix-firewall.service: Failed with result 'exit-code'.
+Dec 13 02:09:26 host systemd[1]: Failed to start whonix-firewall.service - Whonix firewall loader.
+eth0: eth0             UP             10.137.0.10/32 fe80::216:3eff:fe5e:6c00/64 
+--- ruleset:
+table ip qubes {
+	set downstream {
+		type ipv4_addr
+	}
+
+	set allowed {
+		type ifname . ipv4_addr
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifgroup 2 goto antispoof
+		ip saddr @downstream counter packets 0 bytes 0 drop
+	}
+
+	chain antispoof {
+		iifname . ip saddr @allowed accept
+		counter packets 0 bytes 0 drop
+	}
+}
+table ip6 qubes {
+	set downstream {
+		type ipv6_addr
+	}
+
+	set allowed {
+		type ifname . ipv6_addr
+	}
+
+	chain antispoof {
+		iifname . ip6 saddr @allowed accept
+		counter packets 0 bytes 0 drop
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifgroup 2 goto antispoof
+		ip6 saddr @downstream counter packets 0 bytes 0 drop
+	}
+}
+table ip qubes-firewall {
+	set dns-addr {
+		type ipv4_addr
+	}
+
+	chain qubes-forward {
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname != "vif*" ip saddr { 10.137.0.11, 10.137.0.12 } drop
+	}
+
+	chain postrouting {
+		type filter hook postrouting priority raw; policy accept;
+		oifname != "vif*" ip daddr { 10.137.0.11, 10.137.0.12 } drop
+	}
+}
+table ip6 qubes-firewall {
+	set dns-addr {
+		type ipv6_addr
+	}
+
+	chain qubes-forward {
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+	}
+
+	chain postrouting {
+		type filter hook postrouting priority raw; policy accept;
+	}
+}
+table inet nat {
+}
+table inet filter {
+	chain input {
+		type filter hook input priority filter; policy drop;
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+	}
+
+	chain output {
+		type filter hook output priority filter; policy drop;
+	}
+}
+
+##### [2026-12-13T02:10:39.224Z] stop the capture: what the gateway sent while it booted locked down
+$ qvm-run -p -u root sys-firewall 'bash /run/u15/bootcap-stop.sh C3-fix-19.5-1-boot'
+sys-firewall: /run/u15/C3-fix-19.5-1-boot-boot.pcap 24 bytes, 0 frames in total
+IP packets sent by the gateway (src 10.137.0.10): 0
+IP packets sent to the gateway (dst 10.137.0.10): 0
+first packets from the gateway, if any:
+ARP frames (not IP; an inet table never filters them): 0
+
+##### [2026-12-13T02:10:41.687Z] fix the configuration and restart the service: the firewall loads and Tor connects
+$ qvm-run -p -u root sys-whonix 'bash /run/u15/gw-recover.sh'
+systemctl restart whonix-firewall (config fixed): exit 0; state: active
+Dec 13 02:10:47 host enable-firewall[2429]: 2026-12-13 02:10:47 - whonix-gateway-firewall - OK: Whonix firewall loaded.
+      3 		type filter hook forward priority filter; policy drop;
+      1 		type filter hook input priority filter; policy drop;
+      1 		type filter hook output priority filter; policy drop;
+      2 		type nat hook output priority dstnat; policy accept;
+250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"
+250-status/circuit-established=1
+250-network-liveness=up
+fetch through Tor (gateway SocksPort), attempt 1: curl exit 0 {"IsTor":true,"IP":"171.25.193.35"}
+
+##### [2026-12-13T02:10:57.286Z] control: the same capture for a few seconds now that Tor is connected (shows that the capture sees the gateway's traffic)
+$ qvm-run -p -u root sys-firewall 'bash /run/u15/bootcap-start.sh C3-fix-19.5-1-boot-control'
+sys-firewall: tcpdump -i any 'host 10.137.0.10 or arp': running
+$ qvm-run -p -u root sys-whonix 'curl.anondist-orig --disable -s --max-time 40 --socks5-hostname 127.0.0.1:9050 https://check.torproject.org/api/ip; echo'
+{"IsTor":true,"IP":"171.25.193.35"}
+sys-firewall: /run/u15/C3-fix-19.5-1-boot-control-boot.pcap 23088 bytes, 203 frames in total
+IP packets sent by the gateway (src 10.137.0.10): 84
+IP packets sent to the gateway (dst 10.137.0.10): 119
+
+##### [2026-12-13T02:11:07.102Z] done
