@@ -1,0 +1,74 @@
+=== Mutant M3 vs. fix: export, export_end, export (left open), remove(); scratch test ../scratch_m3.py outside the repo ===
+$ hostname
+<lab-host>
+[exit=0]
+$ cat /proc/sys/kernel/random/boot_id
+f5499e3c-8777-430a-b19c-e05bdad32330
+[exit=0]
+$ . /etc/os-release; echo $PRETTY_NAME
+Ubuntu 24.04.5 LTS
+$ uname -r
+7.0.0-1021-aws
+[exit=0]
+$ zfs version
+zfs-2.2.2-0ubuntu9.5
+zfs-kmod-2.4.1-1ubuntu5.1
+[exit=0]
+$ python3 --version
+Python 3.12.3
+[exit=0]
+$ python3 -m pytest --version
+pytest 7.4.4
+$ git log -1 --format='%H %s'
+6297f84978534a9072d7a5d750088f3c4a774cbf storage/zfs: don't leave empty VM datasets behind
+$ git status --short
+qubes-core-qrexec on PYTHONPATH (as in CI): main af10573
+
+##### M3
+applied M3-no-clone-cache-ack
+--- second export left open
+$ zfs list -t all -r -o name,origin,volsize testpool/vms
+NAME                                                                   ORIGIN                                                 VOLSIZE
+testpool/vms                                                           -                                                            -
+testpool/vms/.exported                                                 -                                                            -
+testpool/vms/.exported/testpool_vms_test-inst-appvm_032                -                                                            -
+testpool/vms/.exported/testpool_vms_test-inst-appvm_032/vkqinfon       testpool/vms/test-inst-appvm/032@qubes-clean-obxritpf       1M
+testpool/vms/test-inst-appvm                                           -                                                            -
+testpool/vms/test-inst-appvm/032                                       -                                                           1M
+testpool/vms/test-inst-appvm/032@qubes:after-create:1797125398.826076  -                                                           1M
+testpool/vms/test-inst-appvm/032@qubes-clean-obxritpf                  -                                                           1M
+--- after volume.remove()
+$ zfs list -t all -r -o name,origin,volsize testpool/vms
+NAME                                                                                                   ORIGIN  VOLSIZE
+testpool/vms                                                                                           -             -
+testpool/vms/.exported                                                                                 -             -
+testpool/vms/.exported/testpool_vms_test-inst-appvm_032                                                -             -
+testpool/vms/.exported/testpool_vms_test-inst-appvm_032/vkqinfon                                       -            1M
+testpool/vms/.exported/testpool_vms_test-inst-appvm_032/vkqinfon@qubes:after-create:1797125398.826076  -            1M
+testpool/vms/.exported/testpool_vms_test-inst-appvm_032/vkqinfon@qubes-clean-obxritpf                  -            1M
+.
+scratch_m3.py::Scratch::test_scratch_m3
+1 passed, 48 deselected, 1 warning in 0.87s
+
+##### fix
+--- second export left open
+$ zfs list -t all -r -o name,origin,volsize testpool/vms
+NAME                                                                   ORIGIN                                                 VOLSIZE
+testpool/vms                                                           -                                                            -
+testpool/vms/.exported                                                 -                                                            -
+testpool/vms/.exported/testpool_vms_test-inst-appvm_032                -                                                            -
+testpool/vms/.exported/testpool_vms_test-inst-appvm_032/ndfugais       testpool/vms/test-inst-appvm/032@qubes-clean-jjxiglbm       1M
+testpool/vms/test-inst-appvm                                           -                                                            -
+testpool/vms/test-inst-appvm/032                                       -                                                           1M
+testpool/vms/test-inst-appvm/032@qubes:after-create:1797125399.910158  -                                                           1M
+testpool/vms/test-inst-appvm/032@qubes-clean-jjxiglbm                  -                                                           1M
+--- after volume.remove()
+$ zfs list -t all -r -o name,origin,volsize testpool/vms
+NAME                    ORIGIN  VOLSIZE
+testpool/vms            -             -
+testpool/vms/.exported  -             -
+.
+scratch_m3.py::Scratch::test_scratch_m3
+1 passed, 48 deselected, 1 warning in 0.86s
+
+restored:
