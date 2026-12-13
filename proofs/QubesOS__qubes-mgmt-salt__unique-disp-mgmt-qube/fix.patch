@@ -1,6 +1,6 @@
-From 9748b2fd647a0b65e5280b2ce6cd4ae8446312e3 Mon Sep 17 00:00:00 2001
+From b3e0430f5e378bb9336c1ba5b0d37a60cb2fb22e Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
-Date: Sun, 13 Dec 2026 00:44:10 +0000
+Date: Sun, 13 Dec 2026 02:00:56 +0000
 Subject: [PATCH] qubessalt: create a fresh unique DispVM per salt_call()
 
 ManageVM.salt_call() previously looked up self.app.domains[name] for
@@ -13,15 +13,18 @@ qubes.VMRootShell (user=root) into the target VM and its rendered Salt
 pillars.
 
 Always create a new DispVM with a random suffix within the 31-character
-limit (retrying on name collision) instead of reusing an existing
-domain, and remove the DispVM in the cleanup path if it was never
-started.
+limit, retrying only when the candidate name already exists in
+self.app.domains (so both R4.3 QubesValueError and R4.4
+QubesVMAlreadyExistsError collisions retry while misconfigured-template
+errors propagate immediately). Configure the DispVM inside the try
+block and delete unstarted disposables in finally so failures before
+start do not leak a VM.
 ---
- qubessalt/__init__.py | 45 ++++++++++++++++++++++++++++---------------
- 1 file changed, 29 insertions(+), 16 deletions(-)
+ qubessalt/__init__.py | 44 ++++++++++++++++++++++++++++++-------------
+ 1 file changed, 31 insertions(+), 13 deletions(-)
 
 diff --git a/qubessalt/__init__.py b/qubessalt/__init__.py
-index 927f685..a178c2a 100644
+index 927f685..06fae7b 100644
 --- a/qubessalt/__init__.py
 +++ b/qubessalt/__init__.py
 @@ -23,6 +23,7 @@
@@ -32,7 +35,7 @@ index 927f685..a178c2a 100644
  import shlex
  import signal
  import tempfile
-@@ -142,21 +143,28 @@ class ManageVM(object):
+@@ -142,23 +143,35 @@ class ManageVM(object):
          self.log.info('calling \'%s\'...', command)
          appvmtpl = self.mgmt_template
  
@@ -40,21 +43,11 @@ index 927f685..a178c2a 100644
 -        # name is limited to 31 chars
 -        if len(name) > 31:
 -            name = name[:31]
--        try:
--            dispvm = self.app.domains[name]
--        except KeyError:
--            dispvm = self.app.add_new_vm('DispVM',
--                template=appvmtpl,
--                label=appvmtpl.label,
--                name=name)
--            dispvm.features['internal'] = True
--            dispvm.features['gui'] = False
--            dispvm.netvm = None
--            dispvm.auto_cleanup = True
 +        # name is limited to 31 chars; always allocate a fresh DispVM so a
 +        # pre-existing domain or a concurrent run sharing a prefix is never
 +        # reused
 +        prefix = 'disp-mgmt-{}'.format(self.vm.name)[:22].rstrip('-')
++        return_data = "NO RESULT"
 +        for _ in range(10):
 +            name = '{}-{}'.format(prefix, secrets.token_hex(4))
 +            try:
@@ -63,20 +56,34 @@ index 927f685..a178c2a 100644
 +                    label=appvmtpl.label,
 +                    name=name)
 +                break
-+            except qubesadmin.exc.QubesValueError:
-+                continue
++            except qubesadmin.exc.QubesDaemonCommunicationError:
++                raise
++            except qubesadmin.exc.QubesException:
++                self.app.domains.clear_cache()
++                if name in self.app.domains:
++                    continue
++                raise
 +        else:
 +            raise qubesadmin.exc.QubesException(
 +                'Failed to allocate unique management DispVM name for {}'
 +                .format(self.vm.name))
-+        dispvm.features['internal'] = True
-+        dispvm.features['gui'] = False
-+        dispvm.netvm = None
-+        dispvm.auto_cleanup = True
-         return_data = "NO RESULT"
          try:
+-            dispvm = self.app.domains[name]
+-        except KeyError:
+-            dispvm = self.app.add_new_vm('DispVM',
+-                template=appvmtpl,
+-                label=appvmtpl.label,
+-                name=name)
+             dispvm.features['internal'] = True
+             dispvm.features['gui'] = False
+             dispvm.netvm = None
+             dispvm.auto_cleanup = True
+-        return_data = "NO RESULT"
+-        try:
              qrexec_policy(dispvm.name, self.vm.name, True)
-@@ -242,7 +250,12 @@ fi
+             initially_running = self.vm.is_running()
+             if not dispvm.is_running():
+@@ -242,7 +255,12 @@ fi
                  qrexec_policy(dispvm.name, self.vm.name, False)
                  try:
                      dispvm.kill()
