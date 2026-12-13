@@ -1,0 +1,168 @@
+From 9b69c4a87e8c6e67a9458ead79a72936c1f6daa2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:08:55 +0000
+Subject: [PATCH] qvm-pool: list working pools when one pool fails to report
+ info
+
+If admin.pool.Info fails for one configured pool (for example, a ZFS
+pool on a detached disk or a pool denied by policy), qvm-pool ls used to
+abort before listing any working pools.
+
+Catch QubesException per pool in list_pools (both qvm_pool and
+qvm_pool_legacy), print a warning to stderr, and show '(error)' in the
+DRIVER column while continuing to list the remaining pools.
+
+Fixes QubesOS/qubes-issues#8188
+---
+ qubesadmin/tests/tools/qvm_pool.py        | 48 +++++++++++++++++++++++
+ qubesadmin/tests/tools/qvm_pool_legacy.py | 27 +++++++++++++
+ qubesadmin/tools/qvm_pool.py              | 12 +++++-
+ qubesadmin/tools/qvm_pool_legacy.py       | 12 +++++-
+ 4 files changed, 97 insertions(+), 2 deletions(-)
+
+diff --git a/qubesadmin/tests/tools/qvm_pool.py b/qubesadmin/tests/tools/qvm_pool.py
+index cce5e7a..43b5efd 100644
+--- a/qubesadmin/tests/tools/qvm_pool.py
++++ b/qubesadmin/tests/tools/qvm_pool.py
+@@ -44,6 +44,54 @@ class TC_00_qvm_pool(qubesadmin.tests.QubesTestCase):
+             'pool-lvm   lvm\n')
+         self.assertAllCalled()
+ 
++    def test_001_list_broken_pool(self):
++        self.app.expected_calls[('dom0', 'admin.pool.List', None, None)] = \
++            b'0\x00pool-file\npool-broken\npool-lvm\n'
++        self.app.expected_calls[
++            ('dom0', 'admin.pool.Info', 'pool-file', None)] = \
++            b'0\x00driver=file\ndir_path=/var/lib/qubes\n'
++        self.app.expected_calls[
++            ('dom0', 'admin.pool.Info', 'pool-broken', None)] = \
++            b"2\x00StoragePoolException\x00\x00cannot open 'testpool': " \
++            b"no such pool\n\x00"
++        self.app.expected_calls[
++            ('dom0', 'admin.pool.Info', 'pool-lvm', None)] = \
++            b'0\x00driver=lvm\nvolume_group=qubes_dom0\nthin_pool=pool00\n'
++        with qubesadmin.tests.tools.StdoutBuffer() as stdout, \
++                qubesadmin.tests.tools.StderrBuffer() as stderr:
++            self.assertEqual(0,
++                qubesadmin.tools.qvm_pool.main(['list'], app=self.app))
++        self.assertEqual(stdout.getvalue(),
++            'NAME         DRIVER\n'
++            'pool-file    file\n'
++            'pool-broken  (error)\n'
++            'pool-lvm     lvm\n')
++        self.assertEqual(stderr.getvalue(),
++            "Warning: cannot get info about pool 'pool-broken': "
++            "cannot open 'testpool': no such pool\n")
++        self.assertAllCalled()
++
++    def test_002_list_inaccessible_pool(self):
++        self.app.expected_calls[('dom0', 'admin.pool.List', None, None)] = \
++            b'0\x00pool-file\npool-denied\n'
++        self.app.expected_calls[
++            ('dom0', 'admin.pool.Info', 'pool-file', None)] = \
++            b'0\x00driver=file\ndir_path=/var/lib/qubes\n'
++        self.app.expected_calls[
++            ('dom0', 'admin.pool.Info', 'pool-denied', None)] = b''
++        with qubesadmin.tests.tools.StdoutBuffer() as stdout, \
++                qubesadmin.tests.tools.StderrBuffer() as stderr:
++            self.assertEqual(0,
++                qubesadmin.tools.qvm_pool.main(['list'], app=self.app))
++        self.assertEqual(stdout.getvalue(),
++            'NAME         DRIVER\n'
++            'pool-file    file\n'
++            'pool-denied  (error)\n')
++        self.assertEqual(stderr.getvalue(),
++            "Warning: cannot get info about pool 'pool-denied': "
++            "Failed to access 'config' property\n")
++        self.assertAllCalled()
++
+     def test_010_drivers(self):
+         self.app.expected_calls[
+             ('dom0', 'admin.pool.ListDrivers', None, None)] = \
+diff --git a/qubesadmin/tests/tools/qvm_pool_legacy.py b/qubesadmin/tests/tools/qvm_pool_legacy.py
+index ef6ed57..824a93c 100644
+--- a/qubesadmin/tests/tools/qvm_pool_legacy.py
++++ b/qubesadmin/tests/tools/qvm_pool_legacy.py
+@@ -44,6 +44,33 @@ class TC_00_qvm_pool_legacy(qubesadmin.tests.QubesTestCase):
+             'pool-lvm   lvm\n')
+         self.assertAllCalled()
+ 
++    def test_001_list_broken_pool(self):
++        self.app.expected_calls[('dom0', 'admin.pool.List', None, None)] = \
++            b'0\x00pool-file\npool-broken\npool-lvm\n'
++        self.app.expected_calls[
++            ('dom0', 'admin.pool.Info', 'pool-file', None)] = \
++            b'0\x00driver=file\ndir_path=/var/lib/qubes\n'
++        self.app.expected_calls[
++            ('dom0', 'admin.pool.Info', 'pool-broken', None)] = \
++            b"2\x00StoragePoolException\x00\x00cannot open 'testpool': " \
++            b"no such pool\n\x00"
++        self.app.expected_calls[
++            ('dom0', 'admin.pool.Info', 'pool-lvm', None)] = \
++            b'0\x00driver=lvm\nvolume_group=qubes_dom0\nthin_pool=pool00\n'
++        with qubesadmin.tests.tools.StdoutBuffer() as stdout, \
++                qubesadmin.tests.tools.StderrBuffer() as stderr:
++            self.assertEqual(0,
++                qubesadmin.tools.qvm_pool.main(['-l'], app=self.app))
++        self.assertEqual(stdout.getvalue(),
++            'NAME         DRIVER\n'
++            'pool-file    file\n'
++            'pool-broken  (error)\n'
++            'pool-lvm     lvm\n')
++        self.assertEqual(stderr.getvalue(),
++            "Warning: cannot get info about pool 'pool-broken': "
++            "cannot open 'testpool': no such pool\n")
++        self.assertAllCalled()
++
+     def test_010_list_drivers(self):
+         self.app.expected_calls[
+             ('dom0', 'admin.pool.ListDrivers', None, None)] = \
+diff --git a/qubesadmin/tools/qvm_pool.py b/qubesadmin/tools/qvm_pool.py
+index 04cad00..c5c98ee 100644
+--- a/qubesadmin/tools/qvm_pool.py
++++ b/qubesadmin/tools/qvm_pool.py
+@@ -43,7 +43,17 @@ def list_pools(args):
+     ''' Lists all available pools '''
+     result = [('NAME', 'DRIVER')]
+     for pool in args.app.pools.values():
+-        result += [(pool.name, pool.driver)]
++        try:
++            driver = pool.driver
++        except qubesadmin.exc.QubesException as e:
++            msg = str(e).strip()
++            detail = f': {msg}' if msg else ''
++            print(
++                f"Warning: cannot get info about pool '{pool.name}'{detail}",
++                file=sys.stderr,
++            )
++            driver = '(error)'
++        result += [(pool.name, driver)]
+     qubesadmin.tools.print_table(result)
+ 
+ 
+diff --git a/qubesadmin/tools/qvm_pool_legacy.py b/qubesadmin/tools/qvm_pool_legacy.py
+index 26950c2..3a6f0a3 100644
+--- a/qubesadmin/tools/qvm_pool_legacy.py
++++ b/qubesadmin/tools/qvm_pool_legacy.py
+@@ -52,7 +52,17 @@ def list_pools(app):
+     ''' Prints out all known pools and their drivers '''
+     result = [('NAME', 'DRIVER')]
+     for pool in app.pools.values():
+-        result += [(pool.name, pool.driver)]
++        try:
++            driver = pool.driver
++        except qubesadmin.exc.QubesException as e:
++            msg = str(e).strip()
++            detail = f': {msg}' if msg else ''
++            print(
++                f"Warning: cannot get info about pool '{pool.name}'{detail}",
++                file=sys.stderr,
++            )
++            driver = '(error)'
++        result += [(pool.name, driver)]
+     qubesadmin.tools.print_table(result)
+ 
+ 
+-- 
+2.43.0
+
