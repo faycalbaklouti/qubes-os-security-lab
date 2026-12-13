@@ -1,0 +1,99 @@
+=== EXP-U29-ver Finding 02 + Qubes F1 check 2026-12-13T15:45:03.581Z host=dom0 boot_id=24369552-52b9-4983-ba63-f0af6e10f775 ===
+Environment: private nested Qubes OS 4.3.2 lab (KSM on at L0)
+xen-libs-4.19.6-7.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+xen-runtime-4.19.6-7.fc41.x86_64
+libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+f381f71a5f0040002164596e2867621d3fb50213913af551e8ef0392b60dd1b9  /usr/lib64/libxenlight.so.4.19.0
+virtxend PID=2480
+--- [A] Confirm default Qubes virtxend/qubesd does NOT call libxl_evenable_disk_eject ---
+NO_DISK_EJECT_IMPORT_IN_LIBVIRT_DRIVER_LIBXL
+NO_DISK_EJECT_IN_QUBESD
+--- [B] Finding 02 live reproduction on fresh e2e-u29ver-app / e2e-u29ver-net ---
+FEID=8 NETID=7 BPATH=/local/domain/7/backend/vif/8/0
+# Before stall:
+Idx BE Mac Addr.         handle state evt-ch   tx-/rx-ring-ref BE-path                       
+0   7  00:16:3e:5e:6c:00     0     4     -1    -1/-1          /local/domain/7/backend/vif/8/0
+ Interface   Type       Source   Model   MAC
+------------------------------------------------------------
+ vif8.0      ethernet   -        -       00:16:3e:5e:6c:00
+e2e-u29ver-app|Running|e2e-u29ver-net
+e2e-u29ver-net|Running|-
+# Verify data-plane connectivity (ping NetVM gateway from AppVM) before detach:
+APP_GW=10.137.0.23
+
+--- 10.137.0.23 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1002ms
+rtt min/avg/max/mdev = 5.847/5.876/5.906/0.029 ms
+[2026-12-13T15:45:08.524Z] Step 1: e2e-u29ver-net stops xl devd and holds backend state=4 for 30s
+STALLER_STARTED
+[2026-12-13T15:45:10.040Z] Step 2: dom0 runs qvm-prefs e2e-u29ver-app netvm '' (attempt 1)
+qvm-prefs: error: Failed to access 'netvm' property
+attempt1 rc=1 elapsed=10.22s
+# After attempt 1:
+Idx BE Mac Addr.         handle state evt-ch   tx-/rx-ring-ref BE-path                       
+0   7  00:16:3e:5e:6c:00     0     6     -1    -1/-1          /local/domain/7/backend/vif/8/0
+ Interface   Type       Source   Model   MAC
+------------------------------------------------------------
+ vif8.0      ethernet   -        -       00:16:3e:5e:6c:00
+FE vif: 0 = ""
+ backend = "/local/domain/7/backend/vif/8/0"
+ backend-id = "7"
+ state = "6"
+ handle = "0"
+libxl vif: 0 = ""
+ frontend = "/local/domain/8/device/vif/0"
+ backend = "/local/domain/7/backend/vif/8/0"
+ frontend-id = "8"
+ online = "1"
+BE vif: 8 = ""
+ 0 = ""
+  frontend = "/local/domain/8/device/vif/0"
+  frontend-id = "8"
+  online = "0"
+[2026-12-13T15:45:20.371Z] Step 3: Wait for staller to finish, restart xl devd in NetVM, and retry qvm-prefs (attempt 2)
+3390 /usr/sbin/xl devd
+qvm-prefs: error: Failed to access 'netvm' property
+attempt2 rc=1 elapsed=20.13s
+# After attempt 2 (check XenStore wipe vs libvirt ghost NIC):
+Idx BE Mac Addr.         handle state evt-ch   tx-/rx-ring-ref BE-path                       
+ Interface   Type       Source   Model   MAC
+------------------------------------------------------------
+ vif8.0      ethernet   -        -       00:16:3e:5e:6c:00
+FE vif: xenstore-ls: xs_directory (/local/domain/8/device/vif): No such file or directory
+libxl vif: xenstore-ls: xs_directory (/libxl/8/device/vif): No such file or directory
+BE vif: xenstore-ls: xs_directory (/local/domain/7/backend/vif): No such file or directory
+e2e-u29ver-app|Running|e2e-u29ver-net
+e2e-u29ver-net|Running|-
+[2026-12-13T15:46:03.466Z] Step 4: Verify permanent wedge (attempt 3: netvm '' and netvm sys-usb/e2e-u29ver-net) & data-plane state
+qvm-prefs: error: Failed to access 'netvm' property
+attempt3 (netvm '') rc=1 elapsed=0.13s
+# Data-plane ping after XenStore wipe (proving data plane is disconnected, no confidentiality/integrity leak):
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+ping: connect: Network is unreachable
+# virtxend / qubesd journal tail:
+Dec 13 15:33:15.940770 dom0 root[6426]: /etc/xen/scripts/vif-bridge: vif3.0 not on bridge xenbr0
+Dec 13 15:33:15.945951 dom0 root[6429]: /etc/xen/scripts/vif-bridge: Successful vif-bridge offline for vif3.0, bridge xenbr0.
+Dec 13 15:45:20.212811 dom0 virtxend[2480]: libvirt version: 10.5.0, package: 3.fc41 (Unknown, 2026-04-29-04:23:46, )
+Dec 13 15:45:20.212882 dom0 virtxend[2480]: hostname: dom0
+Dec 13 15:45:20.212907 dom0 virtxend[2480]: internal error: libxenlight failed to detach network device
+Dec 13 15:46:03.206833 dom0 virtxend[2480]: internal error: libxenlight failed to detach network device
+Dec 13 15:46:03.578198 dom0 qubesd[2271]:     ~~~~~~~~~~~~~~~~~~~^^
+Dec 13 15:46:03.578854 dom0 qubesd[2271]:   File "/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py", line 491, in detach_network
+Dec 13 15:46:03.578854 dom0 qubesd[2271]:     self.libvirt_domain.detachDevice(lxml.etree.tostring(eth).decode())
+Dec 13 15:46:03.578854 dom0 qubesd[2271]:     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Dec 13 15:46:03.578854 dom0 qubesd[2271]:   File "/usr/lib/python3.13/site-packages/qubes/app.py", line 107, in wrapper
+Dec 13 15:46:03.578854 dom0 qubesd[2271]:     return getattr(self._vm, attrname)(*args, **kwargs)
+Dec 13 15:46:03.578854 dom0 qubesd[2271]:            ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+Dec 13 15:46:03.578854 dom0 qubesd[2271]:   File "/usr/lib64/python3.13/site-packages/libvirt.py", line 1503, in detachDevice
+Dec 13 15:46:03.578854 dom0 qubesd[2271]:     raise libvirtError('virDomainDetachDevice() failed')
+Dec 13 15:46:03.578854 dom0 qubesd[2271]: libvirt.libvirtError: An error occurred, but the cause is unknown
+[2026-12-13T15:46:06.381Z] Step 5: Verify clean recovery via AppVM shutdown and virtxend health
+shutdown rc=0
+virtxend PID now=2480 (was 2480)
+POST_SHUTDOWN_NETVM_CLEAR_OK
+e2e-u29ver-app|Halted|-
+e2e-u29ver-net|Running|-
+=== end 2026-12-13T15:46:13.098Z ===
