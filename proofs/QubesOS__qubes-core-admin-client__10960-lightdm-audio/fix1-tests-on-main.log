@@ -1,0 +1,122 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0 -- /usr/bin/python3
+cachedir: .pytest_cache
+rootdir: /tmp/src
+configfile: pyproject.toml
+collecting ... collected 30 items / 28 deselected / 2 selected
+
+qubesadmin/tests/tools/qvm_start_daemon.py::TC_00_qvm_start_gui::test_090_start_audio_stale_pidfile FAILED [ 50%]
+qubesadmin/tests/tools/qvm_start_daemon.py::TC_00_qvm_start_gui::test_091_cleanup_pacat_process_lock FAILED [100%]
+
+=================================== FAILURES ===================================
+____________ TC_00_qvm_start_gui.test_090_start_audio_stale_pidfile ____________
+
+self = <qubesadmin.tests.tools.qvm_start_daemon.TC_00_qvm_start_gui testMethod=test_090_start_audio_stale_pidfile>
+
+    def test_090_start_audio_stale_pidfile(self):
+        self.app.expected_calls[("dom0", "admin.vm.List", None, None)] = (
+            b"0\x00test-vm class=AppVM state=Running\n"
+        )
+        vm = self.app.domains["test-vm"]
+        self.app.expected_calls[
+            ("test-vm", "admin.vm.property.Get", "is_preload", None)
+        ] = b"2\x00QubesNoSuchPropertyError\x00\x00No such property\x00"
+        self.app.expected_calls[
+            ("test-vm", "admin.vm.property.Get", "audiovm", None)
+        ] = f"0\x00default=True type=vm {self.app.local_name}".encode()
+        self.app.expected_calls[
+            ("test-vm", "admin.vm.feature.CheckWithTemplate", "audio", None)
+        ] = b"0\x001"
+        self.app.expected_calls[
+            (
+                "test-vm",
+                "admin.vm.feature.CheckWithTemplate",
+                "audio-model",
+                None,
+            )
+        ] = b"2\x00QubesFeatureNotFoundError\x00\x00Feature not set\x00"
+        self.app.expected_calls[
+            ("test-vm", "admin.vm.property.Get", "xid", None)
+        ] = b"0\x00default=True type=int 42"
+    
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pidfile = os.path.join(tmpdir, "pacat.42")
+            with open(pidfile, "w", encoding="ascii") as fh:
+                fh.write("99999\n")
+    
+            with (
+                unittest.mock.patch.object(
+                    self.launcher, "pacat_pidfile", return_value=pidfile
+                ),
+                unittest.mock.patch.object(
+                    self.launcher,
+                    "start_audio_for_vm",
+                    new_callable=unittest.mock.AsyncMock,
+                ) as mock_start,
+            ):
+                # Unlocked stale pidfile (e.g. after lightdm restart) restarts audio
+                asyncio.run(self.launcher.start_audio(vm))
+>               mock_start.assert_awaited_once_with(vm)
+
+qubesadmin/tests/tools/qvm_start_daemon.py:1317: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <AsyncMock name='start_audio_for_vm' id='128298235910800'>
+args = (<qubesadmin.vm.QubesVM object at 0x74afc2c6d010>,), kwargs = {}
+msg = 'Expected start_audio_for_vm to have been awaited once. Awaited 0 times.'
+
+    def assert_awaited_once_with(self, /, *args, **kwargs):
+        """
+        Assert that the mock was awaited exactly once and with the specified
+        arguments.
+        """
+        if not self.await_count == 1:
+            msg = (f"Expected {self._mock_name or 'mock'} to have been awaited once."
+                   f" Awaited {self.await_count} times.")
+>           raise AssertionError(msg)
+E           AssertionError: Expected start_audio_for_vm to have been awaited once. Awaited 0 times.
+
+/usr/lib64/python3.13/unittest/mock.py:2392: AssertionError
+___________ TC_00_qvm_start_gui.test_091_cleanup_pacat_process_lock ____________
+
+self = <qubesadmin.tests.tools.qvm_start_daemon.TC_00_qvm_start_gui testMethod=test_091_cleanup_pacat_process_lock>
+
+    def test_091_cleanup_pacat_process_lock(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pidfile = os.path.join(tmpdir, "pacat.43")
+            with open(pidfile, "w", encoding="ascii") as fh:
+                fh.write("12345\n")
+    
+            with (
+                unittest.mock.patch.object(
+                    self.launcher, "pacat_pidfile", return_value=pidfile
+                ),
+                unittest.mock.patch("os.kill") as mock_kill,
+            ):
+                # Unlocked stale pidfile: unlink without signaling recycled PID
+                self.launcher.cleanup_pacat_process(43)
+>               mock_kill.assert_not_called()
+
+qubesadmin/tests/tools/qvm_start_daemon.py:1348: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <MagicMock name='kill' id='128298235912480'>
+
+    def assert_not_called(self):
+        """assert that the mock was never called.
+        """
+        if self.call_count != 0:
+            msg = ("Expected '%s' to not have been called. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'kill' to not have been called. Called 1 times.
+E           Calls: [call(12345, <Signals.SIGTERM: 15>)].
+
+/usr/lib64/python3.13/unittest/mock.py:940: AssertionError
+=========================== short test summary info ============================
+FAILED qubesadmin/tests/tools/qvm_start_daemon.py::TC_00_qvm_start_gui::test_090_start_audio_stale_pidfile
+FAILED qubesadmin/tests/tools/qvm_start_daemon.py::TC_00_qvm_start_gui::test_091_cleanup_pacat_process_lock
+======================= 2 failed, 28 deselected in 0.25s =======================
+EXPECTED_FAIL_ON_MAIN_FIX1
