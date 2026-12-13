@@ -1,0 +1,87 @@
+Name:		qubes-core-admin-client
+Version:    4.3.36
+Release:	1.if1klass%{?dist}
+Summary:	Qubes OS admin client tools
+
+Group:		Qubes
+License:	LGPLv2.1+
+URL:		https://www.qubes-os.org
+
+BuildRequires:	make
+BuildRequires:	python%{python3_pkgversion}-setuptools
+BuildRequires:	python%{python3_pkgversion}-devel
+BuildRequires:	python%{python3_pkgversion}-sphinx
+BuildRequires:	python%{python3_pkgversion}-dbus
+BuildRequires:	python%{python3_pkgversion}-lxml
+BuildRequires:	python%{python3_pkgversion}-xcffib
+BuildRequires:	python%{python3_pkgversion}-tqdm
+BuildRequires:	python%{python3_pkgversion}-yaml
+BuildRequires:	python%{python3_pkgversion}-pyxdg
+BuildRequires:  python%{python3_pkgversion}-rpm
+Requires:   python%{python3_pkgversion}-qubesadmin = %{version}
+Requires:   python%{python3_pkgversion}-yaml
+Requires:   qubes-repo-templates
+Requires:   scrypt
+Requires:   zstd
+Requires:   qubes-rpm-oxide >= 0.2.3
+Requires:   xrandr
+Requires:   qubes-core-qrexec >= 4.3.13
+BuildArch:  noarch
+Source0: %{name}-%{version}.tar.gz
+Conflicts:  qubes-core-agent < 4.1.9
+# qubes-guid -C option
+Conflicts:  qubes-gui-daemon < 4.1.7
+
+%description
+This package include management tools, like qvm-*.
+
+%package -n python%{python3_pkgversion}-qubesadmin
+Summary:    Python%{python3_pkgversion} module qubesadmin
+Requires:   python%{python3_pkgversion}-docutils
+Requires:   python%{python3_pkgversion}-lxml
+Requires:   python%{python3_pkgversion}-xcffib
+Requires:   python%{python3_pkgversion}-qubesdb
+Requires:   python%{python3_pkgversion}-rpm
+Requires:   python%{python3_pkgversion}-tqdm
+Requires:   python%{python3_pkgversion}-pyxdg
+Requires:   python%{python3_pkgversion}-xlib
+Conflicts:  qubes-core-dom0 < 4.3.39
+Conflicts:  qubes-manager < 4.3.7
+
+%description -n python%{python3_pkgversion}-qubesadmin
+Python3 module qubesadmin.
+
+%prep
+%setup -q
+
+
+%build
+make -C doc PYTHON=%{__python3} SPHINXBUILD=sphinx-build-%{python3_version} man
+
+
+%install
+rm -rf build
+%make_install PYTHON=%{__python3}
+
+make -C doc DESTDIR=$RPM_BUILD_ROOT \
+    PYTHON=%{__python3} SPHINXBUILD=sphinx-build-%{python3_version} \
+    install
+
+
+%files
+%defattr(-,root,root,-)
+%doc LICENSE
+%config /etc/xdg/autostart/qvm-start-daemon.desktop
+%config /etc/xdg/autostart/qvm-start-daemon-kde.desktop
+%{_bindir}/qubes-*
+%{_bindir}/qvm-*
+%{_mandir}/man1/qvm-*.1*
+%{_mandir}/man1/qubes*.1*
+
+%files -n python%{python3_pkgversion}-qubesadmin
+%{python3_sitelib}/qubesadmin-*egg-info
+%{python3_sitelib}/qubesadmin
+/etc/qubes/post-install.d/30-keyboard-layout-service.sh
+
+%changelog
+

@@ -1,0 +1,38 @@
+diff --git a/qubesadmin/tests/vm/properties.py b/qubesadmin/tests/vm/properties.py
+index 261aa93..06c569e 100644
+--- a/qubesadmin/tests/vm/properties.py
++++ b/qubesadmin/tests/vm/properties.py
+@@ -313,3 +313,12 @@ class TC_01_SpecialCases(qubesadmin.tests.vm.VMTestCase):
+             b"0\x00test-vm class=AppVM state=Running\n"
+         self.assertEqual(vm.klass, "AppVM")
+         self.assertAllCalled()
++
++    def test_021_klass_dom0(self):
++        vm = qubesadmin.vm.QubesVM(self.app, "dom0")
++        # on dom0, admin.vm.List lists all the qubes
++        self.app.expected_calls[("dom0", "admin.vm.List", None, None)] = \
++            b"0\x00dom0 class=AdminVM state=Running\n" \
++            b"test-vm class=AppVM state=Running\n"
++        self.assertEqual(vm.klass, "AdminVM")
++        self.assertAllCalled()
+diff --git a/qubesadmin/vm/__init__.py b/qubesadmin/vm/__init__.py
+index 5046bc2..10071f6 100644
+--- a/qubesadmin/vm/__init__.py
++++ b/qubesadmin/vm/__init__.py
+@@ -482,10 +482,12 @@ class QubesVM(qubesadmin.base.PropertyHolder):
+                 vm_list_data = self.qubesd_call(
+                     self._method_dest, "admin.vm.List"
+                 )
+-                assert vm_list_data.count(b"\n") == 1
+-                vm_name, props = vm_list_data.decode("ascii").split(" ", 1)
+-                assert vm_name == self.name
+-                props = props.split(" ")
++                # called on dom0, admin.vm.List lists all the qubes
++                vm_list = dict(
++                    vm_data.split(" ", 1)
++                    for vm_data in vm_list_data.decode("ascii").splitlines()
++                )
++                props = vm_list[self.name].split(" ")
+                 props_dict = dict([vm_prop.split("=", 1) for vm_prop in props])
+                 self._klass = props_dict["class"]
+             except qubesadmin.exc.QubesDaemonAccessError:
