@@ -16,15 +16,15 @@ Five builds of qubes-core-dom0-linux 4.3.26 went through the same steps:
 | #246 with `ENV{DEVTYPE}=="disk"` added to its rule | 0 | refused | 8 of 9 (test_020 fails) | not listed | not listed |
 | #246 with that, and `ATTRS` instead of `ATTR` in the existing rule | 0 | refused | 9 of 9 | not listed | listed |
 
-The test counts use one change to test_003 of #805: `udevadm settle` after `losetup -d`. As written, the test reads the device list before udev has handled the detach, and it fails with every build, fixed or not (`u25vb-vb08.txt` part B, `u25vb-vb09.txt` part 1).
+The test counts use one change to test_003 of #805: `udevadm settle` after `losetup -d`. As written, the test failed with every build, fixed or not (`u25vb-vb08.txt` part B, `u25vb-vb09.txt` part 1). The likely reason is that it reads the device list before udev has handled the detach.
 
 What follows from this:
 
-- #246 fixes #7000 and is the only build above that passes all nine tests unchanged apart from the `settle`. The audit's 3-line rule does the same job for #7000 but is a duplicate of #246, and it leaves test_020 failing like the official package.
-- #246 has one side effect. A loop partition has no `loop/backing_file` attribute of its own, so its rule exports every loop partition, also when the image is in a qube's directory or in a directory marked `.qubes-exclude-block-devices`. On the official package no loop partition is listed in dom0 at all.
+- #246 fixes #7000 and passes all nine tests once test_003 waits for udev. The audit's 3-line rule also fixes #7000, but it duplicates #246 and leaves test_020 failing like the official package.
+- #246 has one side effect. A loop partition has no `loop/backing_file` attribute of its own, so its rule marks every loop partition for export, also when the image is in a qube's directory or in a directory marked `.qubes-exclude-block-devices`. With the official package no loop partition was listed in dom0 in these runs.
 - The last row keeps the qube-directory exclusion for partitions and still passes all nine tests. The marker-file case stays open in every build that lists partitions, because the helper `udev-block-add-change` (qubes-linux-utils) reads `/sys/block/loopNp1/loop/backing_file`, which does not exist for a partition.
 
-Evidence tier: live runs in a nested Qubes lab (KVM, KSM on at the host), packages installed as RPMs in dom0.
+Evidence tier: live runs in a nested Qubes lab (KVM, KSM on at the host, `15-host-ksm.txt`), packages installed as RPMs in dom0.
 
 ## Setup
 
@@ -68,6 +68,7 @@ The same four steps for the other builds: 3-line rule and the official package a
 
 ```
 ================ draft #246 (1.3.pr246) ================
+[...]
    test_003_list_loop_detached, as in #805: FAILED (failures=1) (rc=1)
         AssertionError: Device dom0:loop0::0 (/tmp/test.img) should not be listed after detaching
    test_003_list_loop_detached, with udevadm settle after losetup -d: OK (rc=0)
@@ -89,7 +90,7 @@ This needs a partition scan of such an image in dom0, for example `losetup -P`. 
 
 ## Other checks
 
-- The audit's 3-line rule also passed a list of normal-use checks (`u25vb-vb02v2.txt`, "MUST KEEP WORKING"): a user image is listed, attaches, reads back and disappears after detach; an image mounted in dom0 is not offered; a loop under device-mapper is hidden and comes back; a device detached while still attached to a qube goes away once the qube lets go; volumes of running qubes, also in a second pool outside `/var/lib/qubes`, stay hidden; `udevadm verify` passes. These were not repeated for the #246 builds beyond the steps and tests above.
+- The audit's 3-line rule also passed a list of normal-use checks (`u25vb-vb02v2.txt`, "MUST KEEP WORKING"): a user image is listed, attaches, reads back and disappears after detach; an image mounted in dom0 is not offered; a loop under device-mapper is hidden and comes back; a device detached while still attached to a qube is no longer listed once the qube lets go; volumes of running qubes, also in a second pool outside `/var/lib/qubes`, stay hidden; `udevadm verify` passes. These were not repeated for the #246 builds beyond the steps and tests above.
 - If the freed loop number is bound to a qube's file before udev handles the detach, the stale entry stays with the 3-line rule and with #246, now pointing at that file (`u25vb-vb07.txt` part 3). This was forced by pausing udev's queue (`udevadm control --stop-exec-queue`) and was not seen otherwise.
 
 ## Not covered
@@ -110,6 +111,6 @@ This needs a partition scan of such an image in dom0, for example `losetup -P`. 
 - Steps and checks: `u25vb-vb01.txt`, `u25vb-vb02v2.txt`, `u25vb-vb05-pr246.txt`, `u25vb-vb07.txt`, `u25vb-vb08.txt`, `u25vb-vb09.txt`, `u25vb-vb10.txt`
 - Rules tested: `qubes-core-admin-linux-0001-udev-detached-loop.patch` (the audit's 3-line rule), `qubes-core-admin-linux-pr246-crass.patch` (draft #246 as fetched), `qubes-core-admin-linux-pr246-with-disk-check.diff`, `qubes-core-admin-linux-pr246-partitions-follow-parent.diff` (both against `v4.3.26`), `qubes-core-admin-linux-pr246-suggestion-on-top.diff` (the two changed tokens on top of #246)
 - Test file of #805 as run: `devices_block_pr805.py`
-- Builds and versions: `00-iso-dl-verify.txt`, `06-mkpatch-build.txt`, `08-build-al-pr246.txt`, `09-build-al-pr246d.txt`, `10-build-al-pr246e.txt`, `09-repo-versions.txt`
+- Builds and versions: `00-iso-dl-verify.txt`, `06-mkpatch-build.txt`, `08-build-al-pr246.txt`, `09-build-al-pr246d.txt`, `10-build-al-pr246e.txt`, `09-repo-versions.txt`, `15-host-ksm.txt`
 - Scripts: `scripts/`
 - `traces.md`: the main runs in folded blocks
