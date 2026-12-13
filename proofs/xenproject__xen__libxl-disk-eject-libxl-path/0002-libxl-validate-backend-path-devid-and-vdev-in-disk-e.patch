@@ -1,0 +1,105 @@
+From 86a3202936a7fb517aed2c34b95f09340303779e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sun, 13 Dec 2026 15:43:18 +0000
+Subject: [RFC PATCH 2/2] libxl: validate backend path, devid, and vdev in disk
+ eject path
+
+In disk_eject_xswatch_callback():
+- backend_type is uninitialized on the stack and sscanf()'s return value
+  is ignored, so a non-matching backend string causes strcmp() to read
+  uninitialized stack memory and still emit a malformed DISK_EJECT event.
+- The [a-z] scanset stops before the digit in "vbd3" and does not verify
+  that the trailing /<domid>/<devid> components actually matched.
+- NEW_EVENT() is allocated before reading evg->be_ptr_path, leaking the
+  event when the read fails or the device has already been removed.
+
+Move NEW_EVENT() after backend validation, parse into a local uint32_t
+and zero-initialized buffer with [a-z0-9] and %n end-of-string checking,
+and log an error and return without emitting an event on parse failure.
+
+In libxl_evenable_disk_eject(), reject an invalid vdev (devid < 0) and a
+missing configured_vdev (/libxl/<domid>/device/vbd/<devid>/dev) with
+ERROR_INVAL instead of installing a watch with evg->vdev == NULL.
+---
+ tools/libs/light/libxl_disk.c | 37 ++++++++++++++++++++++++++---------
+ 1 file changed, 28 insertions(+), 9 deletions(-)
+
+diff --git a/tools/libs/light/libxl_disk.c b/tools/libs/light/libxl_disk.c
+index d824904..357cea9 100644
+--- a/tools/libs/light/libxl_disk.c
++++ b/tools/libs/light/libxl_disk.c
+@@ -24,8 +24,9 @@ static void disk_eject_xswatch_callback(libxl__egc *egc, libxl__ev_xswatch *w,
+     libxl_evgen_disk_eject *evg = (void*)w;
+     const char *backend;
+     char *value;
+-    char backend_type[BACKEND_STRING_SIZE+1];
+-    int rc;
++    char backend_type[BACKEND_STRING_SIZE+1] = "";
++    uint32_t backend_domid;
++    int rc, n = 0;
+ 
+     value = libxl__xs_read(gc, XBT_NULL, wpath);
+ 
+@@ -38,9 +39,6 @@ static void disk_eject_xswatch_callback(libxl__egc *egc, libxl__ev_xswatch *w,
+         return;
+     }
+ 
+-    libxl_event *ev = NEW_EVENT(egc, DISK_EJECT, evg->domid, evg->user);
+-    libxl_device_disk *disk = &ev->u.disk_eject.disk;
+-
+     rc = libxl__xs_read_checked(gc, XBT_NULL, evg->be_ptr_path, &backend);
+     if (rc) {
+         LIBXL__EVENT_DISASTER(gc, "xs_read failed reading be_ptr_path",
+@@ -52,10 +50,19 @@ static void disk_eject_xswatch_callback(libxl__egc *egc, libxl__ev_xswatch *w,
+         return;
+     }
+ 
+-    sscanf(backend,
+-           "/local/domain/%d/backend/%" STR(BACKEND_STRING_SIZE)
+-           "[a-z]/%*d/%*d",
+-           &disk->backend_domid, backend_type);
++    if (sscanf(backend,
++               "/local/domain/%" SCNu32 "/backend/%" STR(BACKEND_STRING_SIZE)
++               "[a-z0-9]/%*u/%*u%n",
++               &backend_domid, backend_type, &n) != 2 ||
++        backend[n] != '\0') {
++        LOGD(ERROR, evg->domid, "failed to parse backend path '%s'", backend);
++        return;
++    }
++
++    libxl_event *ev = NEW_EVENT(egc, DISK_EJECT, evg->domid, evg->user);
++    libxl_device_disk *disk = &ev->u.disk_eject.disk;
++
++    disk->backend_domid = backend_domid;
+     if (!strcmp(backend_type, "tap") ||
+         !strcmp(backend_type, "vbd") ||
+         !strcmp(backend_type, "vbd3")) {
+@@ -98,6 +105,12 @@ int libxl_evenable_disk_eject(libxl_ctx *ctx, uint32_t guest_domid,
+         domid = guest_domid;
+ 
+     int devid = libxl__device_disk_dev_number(vdev, NULL, NULL);
++    if (devid < 0) {
++        LOGD(ERROR, guest_domid,
++             "Invalid or unsupported virtual disk identifier %s", vdev);
++        rc = ERROR_INVAL;
++        goto out;
++    }
+ 
+     path = GCSPRINTF("%s/eject",
+                     libxl__domain_device_frontend_path(gc, domid, devid,
+@@ -112,6 +125,12 @@ int libxl_evenable_disk_eject(libxl_ctx *ctx, uint32_t guest_domid,
+     rc = libxl__xs_read_checked(gc, XBT_NULL,
+             GCSPRINTF("%s/dev", libxl_path), &configured_vdev);
+     if (rc) goto out;
++    if (!configured_vdev) {
++        LOGD(ERROR, guest_domid,
++             "Configured vdev not found at %s/dev", libxl_path);
++        rc = ERROR_INVAL;
++        goto out;
++    }
+ 
+     evg->vdev = libxl__strdup(NOGC, configured_vdev);
+ 
+-- 
+2.43.0
+
