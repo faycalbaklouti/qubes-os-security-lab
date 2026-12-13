@@ -1,0 +1,125 @@
+=== Environment (nested Qubes OS 4.3.2 lab, KSM on at L0) ===
+$ hostname
+dom0
+[exit=0]
+$ cat /proc/sys/kernel/random/boot_id
+aee693a0-2753-4b96-8692-e8e67314f7e2
+[exit=0]
+$ uname -r
+6.18.64-1.qubes.fc41.x86_64
+[exit=0]
+$ rpm -q qubes-core-dom0 qubes-core-admin-client python3-qubesadmin
+qubes-core-dom0-4.3.55-2.if7.fc41.noarch
+qubes-core-admin-client-4.3.36-2.if7.fc41.noarch
+python3-qubesadmin-4.3.36-2.if7.fc41.noarch
+[exit=0]
+
+=== After: patched qubes-core-dom0-4.3.55-2.if7.fc41 on ZFS pool testpool/vms ===
+$ zfs list -t all -r testpool
+NAME           USED  AVAIL  REFER  MOUNTPOINT
+testpool       243K  18.9G    24K  /testpool
+testpool/vms    24K  18.9G    24K  none
+[exit=0]
+$ qubes-prefs default_pool test-zfs
+[exit=0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label red -P test-zfs e2e-if7-dvm
+[exit=0]
+$ qvm-prefs e2e-if7-dvm template_for_dispvms true
+[exit=0]
+$ qvm-prefs e2e-if7-dvm netvm 
+[exit=0]
+$ qvm-prefs e2e-if7-dvm memory 400
+[exit=0]
+$ qvm-prefs e2e-if7-dvm maxmem 800
+[exit=0]
+$ qvm-prefs e2e-if7-dvm vcpus 1
+[exit=0]
+$ qvm-prefs e2e-if7-dvm qrexec_timeout 180
+[exit=0]
+$ qvm-run --pass-io --dispvm=e2e-if7-dvm -- echo DISPVM_AFTER_1
+DISPVM_AFTER_1
+[exit=0]
+$ qvm-run --pass-io --dispvm=e2e-if7-dvm -- echo DISPVM_AFTER_2
+DISPVM_AFTER_2
+[exit=0]
+$ qvm-ls --raw-list | grep '^disp[0-9]' | wc -l
+0
+$ zfs list -t all -r testpool
+NAME                                                                    USED  AVAIL  REFER  MOUNTPOINT
+testpool                                                                346K  18.9G    24K  /testpool
+testpool/vms                                                             84K  18.9G    24K  none
+testpool/vms/.tmp                                                        24K  18.9G    24K  none
+testpool/vms/e2e-if7-dvm                                                 36K  18.9G    24K  none
+testpool/vms/e2e-if7-dvm/private                                         12K  18.9G    12K  -
+testpool/vms/e2e-if7-dvm/private@qubes:after-create:1797121009.295365     0B      -    12K  -
+testpool/vms/e2e-if7-dvm/private@qubes-clean-pcuwdohc                     0B      -    12K  -
+[exit=0]
+
+=== AppVM persistence and removal on ZFS ===
+$ qvm-create --class AppVM --template fedora-44-xfce --label red -P test-zfs e2e-if7-app
+[exit=0]
+$ qvm-prefs e2e-if7-app netvm 
+[exit=0]
+$ qvm-prefs e2e-if7-app memory 400
+[exit=0]
+$ qvm-prefs e2e-if7-app maxmem 800
+[exit=0]
+$ qvm-prefs e2e-if7-app vcpus 1
+[exit=0]
+$ qvm-prefs e2e-if7-app qrexec_timeout 180
+[exit=0]
+$ qvm-run --pass-io e2e-if7-app -- sh -c 'echo ZFS_PERSIST_OK > /home/user/persist.txt && sync'
+[exit=0]
+$ qvm-shutdown --wait e2e-if7-app
+[exit=0]
+$ qvm-run --pass-io e2e-if7-app -- cat /home/user/persist.txt
+ZFS_PERSIST_OK
+[exit=0]
+$ qvm-shutdown --wait e2e-if7-app
+[exit=0]
+$ qvm-remove -f e2e-if7-app
+[exit=0]
+$ zfs list -t all -r testpool
+NAME                                                                    USED  AVAIL  REFER  MOUNTPOINT
+testpool                                                                369K  18.9G    24K  /testpool
+testpool/vms                                                             84K  18.9G    24K  none
+testpool/vms/.tmp                                                        24K  18.9G    24K  none
+testpool/vms/e2e-if7-dvm                                                 36K  18.9G    24K  none
+testpool/vms/e2e-if7-dvm/private                                         12K  18.9G    12K  -
+testpool/vms/e2e-if7-dvm/private@qubes:after-create:1797121009.295365     0B      -    12K  -
+testpool/vms/e2e-if7-dvm/private@qubes-clean-pcuwdohc                     0B      -    12K  -
+[exit=0]
+
+=== Safety check: parent dataset with a user snapshot is preserved on qvm-remove ===
+$ qvm-create --class AppVM --template fedora-44-xfce --label red -P test-zfs e2e-if7-snap
+[exit=0]
+$ zfs snapshot testpool/vms/e2e-if7-snap@user-keep
+[exit=0]
+$ qvm-remove -f e2e-if7-snap
+[exit=0]
+$ zfs list -t all -r testpool
+NAME                                                                    USED  AVAIL  REFER  MOUNTPOINT
+testpool                                                                417K  18.9G    24K  /testpool
+testpool/vms                                                            108K  18.9G    24K  none
+testpool/vms/.tmp                                                        24K  18.9G    24K  none
+testpool/vms/e2e-if7-dvm                                                 36K  18.9G    24K  none
+testpool/vms/e2e-if7-dvm/private                                         12K  18.9G    12K  -
+testpool/vms/e2e-if7-dvm/private@qubes:after-create:1797121009.295365     0B      -    12K  -
+testpool/vms/e2e-if7-dvm/private@qubes-clean-pcuwdohc                     0B      -    12K  -
+testpool/vms/e2e-if7-snap                                                24K  18.9G    24K  none
+testpool/vms/e2e-if7-snap@user-keep                                       0B      -    24K  -
+[exit=0]
+$ zfs destroy -r testpool/vms/e2e-if7-snap
+[exit=0]
+
+=== Remove disposable template and verify clean ZFS pool ===
+$ qvm-remove -f e2e-if7-dvm
+[exit=0]
+$ qubes-prefs default_pool vm-pool
+[exit=0]
+$ zfs list -t all -r testpool
+NAME                USED  AVAIL  REFER  MOUNTPOINT
+testpool            320K  18.9G    24K  /testpool
+testpool/vms         48K  18.9G    24K  none
+testpool/vms/.tmp    24K  18.9G    24K  none
+[exit=0]
