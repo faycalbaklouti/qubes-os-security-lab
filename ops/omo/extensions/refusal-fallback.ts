@@ -5,6 +5,8 @@
 // the session stays on the model that answered (doubling the stay up to maxStayMinutes when the starting model refuses
 // again soon after one; an accepted compaction ends a stay early), when every model declines the whole chain is tried
 // again after each delay in retryDelaysMinutes, and a short written refusal is left out of later requests.
+// Switches use pi.setSessionModel and pi.setSessionThinkingLevel: in senpi 5.1.x pi.setModel also rewrites the global
+// defaultProvider/defaultModel in settings.json, so every fallback would change the model new sessions start on.
 // Config: <agent dir>/refusal-fallback.json {"enabled", "cwdPrefixes", "chain", "stayAfterEpisodes", "stayMinutes",
 // "maxStayMinutes", "retryDelaysMinutes", "softRefusals"}; environment overrides: REFUSAL_FALLBACK_CHAIN (comma list),
 // REFUSAL_FALLBACK_SCOPE (colon list), REFUSAL_FALLBACK_STAY ("<episodes>:<minutes>"), REFUSAL_FALLBACK_RETRY
@@ -30,7 +32,7 @@ type Saved = { active: boolean; primary?: Ref; primaryLevel?: Level; rung?: Rung
 type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; stayAfterEpisodes: number; stayMinutes: number;
   maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean };
 
-const VERSION = "2026-12-13.3";
+const VERSION = "2026-12-13.4";
 const STATE_ENTRY = "refusal-fallback.state";
 const LOADED_ENTRY = "refusal-fallback.loaded";
 const SOFT_ENTRY = "refusal-fallback.soft";
@@ -177,8 +179,8 @@ export default function refusalFallback(pi: ExtensionAPI) {
     const current: Ref | undefined = ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined;
     if (back.rung !== undefined && current?.id === back.rung.id) {
       const primary = ctx.modelRegistry.find(back.primary.provider, back.primary.id);
-      if (primary) await pi.setModel(primary);
-      if (pi.getThinkingLevel() === back.setLevel) pi.setThinkingLevel(back.primaryLevel);
+      if (primary) await pi.setSessionModel(primary);
+      if (pi.getThinkingLevel() === back.setLevel) pi.setSessionThinkingLevel(back.primaryLevel);
       ctx.ui.notify(`Refusal fallback ${reason}: back on ${fmt(back.primary)} (${back.primaryLevel})`, "info");
     } else if (back.rung !== undefined) {
       ctx.ui.notify(`Refusal fallback ${reason}: the model was changed meanwhile, so it stays on ${current ? fmt(current) : "the current model"}`, "info");
@@ -233,8 +235,8 @@ export default function refusalFallback(pi: ExtensionAPI) {
   async function advance(ctx: ExtensionContext, active: Episode) {
     for (let rung = active.rungs.shift(); rung !== undefined; rung = active.rungs.shift()) {
       const model = ctx.modelRegistry.find(rung.provider, rung.id);
-      if (!model || !(await pi.setModel(model))) continue;
-      if (rung.level) pi.setThinkingLevel(rung.level);
+      if (!model || !(await pi.setSessionModel(model))) continue;
+      if (rung.level) pi.setSessionThinkingLevel(rung.level);
       const level = pi.getThinkingLevel();
       active.rung = rung;
       active.setLevel = level;
@@ -280,7 +282,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
       return;
     }
     const primary = ctx.modelRegistry.find(saved.primary.provider, saved.primary.id);
-    if (primary && (await pi.setModel(primary)) && saved.primaryLevel) pi.setThinkingLevel(saved.primaryLevel);
+    if (primary && (await pi.setSessionModel(primary)) && saved.primaryLevel) pi.setSessionThinkingLevel(saved.primaryLevel);
     saveState({ active: false });
     ctx.ui.notify(`Refusal fallback: session reopened mid-fallback, back on ${fmt(saved.primary)}`, "info");
   });
