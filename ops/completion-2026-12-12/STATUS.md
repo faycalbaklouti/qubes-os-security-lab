@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-13 06:21 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-13 15:09 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -231,6 +231,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `R2` | 2026-12-13 00:14 | yes |  | Lane R2 summary: review-response sweep, other QubesOS repos |
 | `R3` | 2026-12-12 23:39 | yes |  | Lane R3 Summary — Review-Response Sweep (Non-QubesOS PRs, All Open Issues, Mail Replies) |
 | `S-qubsd` | 2026-12-12 08:11 | yes | results.json | Lane S: quBSD PR #14 `.Xresources` race closed |
+| `SEC-SEND` | 2026-12-13 15:09 | no |  |  |
 | `SFX` | 2026-12-12 14:39 | no |  |  |
 | `SG` | 2026-12-12 13:25 | yes | status.json | Lane SG: unman/shaker git-qrexec stdin bug (12 Dec 2026) |
 | `SPLIT` | 2026-12-12 13:41 | no |  |  |

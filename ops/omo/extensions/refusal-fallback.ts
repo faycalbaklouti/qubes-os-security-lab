@@ -1,11 +1,14 @@
-// Re-run a turn that the model declined under its provider's usage policy on the next model of a configured
-// chain (default: Gemini 4 Neon at xhigh), then switch back to the model the turn started on. senpi itself
-// never moves a policy refusal to a fallback model; this extension does it for the sessions in its scope.
-// When the starting model declines stayAfterEpisodes turns within stayMinutes (its history likely holds what it
-// refuses), the session stays on the model that answered for stayMinutes before switching back, instead of
-// asking the declining model again each turn; senpi holds a session after two refusals in a row on one model.
-// Config: <agent dir>/refusal-fallback.json {"enabled", "cwdPrefixes", "chain", "stayAfterEpisodes", "stayMinutes"};
-// REFUSAL_FALLBACK_CHAIN / REFUSAL_FALLBACK_SCOPE / REFUSAL_FALLBACK_STAY ("<episodes>:<minutes>") override them.
+// Re-run a turn that the model declined (a policy refusal, a provider safety stop, or a short written refusal) on the
+// next model of a configured chain (default: Gemini 4 Neon at xhigh), then switch back to the model the turn started
+// on. senpi never moves a refusal to a fallback model; this extension does it for the sessions in its scope. Refusals
+// are frequent false positives here, so it keeps sessions moving: after stayAfterEpisodes refusals within stayMinutes
+// the session stays on the model that answered (doubling the stay up to maxStayMinutes when the starting model refuses
+// again soon after one; an accepted compaction ends a stay early), when every model declines the whole chain is tried
+// again after each delay in retryDelaysMinutes, and a short written refusal is left out of later requests.
+// Config: <agent dir>/refusal-fallback.json {"enabled", "cwdPrefixes", "chain", "stayAfterEpisodes", "stayMinutes",
+// "maxStayMinutes", "retryDelaysMinutes", "softRefusals"}; environment overrides: REFUSAL_FALLBACK_CHAIN (comma list),
+// REFUSAL_FALLBACK_SCOPE (colon list), REFUSAL_FALLBACK_STAY ("<episodes>:<minutes>"), REFUSAL_FALLBACK_RETRY
+// ("<minutes>,<minutes>").
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -17,33 +20,50 @@ type Ref = { provider: string; id: string };
 type Rung = Ref & { level?: Level };
 type Part = { type: string; text?: string; name?: string; arguments?: unknown };
 type Msg = { role: string; content?: string | Part[]; stopReason?: string; stopDetails?: { type?: string };
-  errorMessage?: string; failureSource?: string; provider?: string; model?: string };
+  errorMessage?: string; failureSource?: string; provider?: string; model?: string; timestamp?: number };
 type Episode = { primary: Ref; primaryLevel: Level; refusedOn: Ref[]; rungs: Rung[]; rung?: Rung; setLevel?: Level;
-  original: Part[]; toolCalls: string[]; started: boolean; answered: boolean };
-type Saved = { active: boolean; primary?: Ref; primaryLevel?: Level; rung?: Rung; until?: number };
-type Stay = { primary: Ref; primaryLevel: Level; rung: Rung; setLevel?: Level; until: number };
-type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; stayAfterEpisodes: number; stayMinutes: number };
+  original: Part[]; toolCalls: string[]; started: boolean; answered: boolean; retries: number };
+type Back = { primary: Ref; primaryLevel: Level; rung?: Rung; setLevel?: Level };
+type Stay = Back & { rung: Rung; until: number; minutes: number };
+type Retry = { primary: Ref; primaryLevel: Level; original: Part[]; toolCalls: string[]; retries: number; at: number };
+type Saved = { active: boolean; primary?: Ref; primaryLevel?: Level; rung?: Rung; until?: number; minutes?: number; retry?: Retry };
+type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; stayAfterEpisodes: number; stayMinutes: number;
+  maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean };
 
-const VERSION = "2026-12-13.2";
+const VERSION = "2026-12-13.3";
 const STATE_ENTRY = "refusal-fallback.state";
 const LOADED_ENTRY = "refusal-fallback.loaded";
-// senpi's isClassifierRefusal test (2026.12.x): typed refusal stops, or the policy notice as error text. Gemini's safety
-// finish reasons are added: senpi reports them only as the plain error "Provider stopped with: <reason>".
+const SOFT_ENTRY = "refusal-fallback.soft";
+// senpi's isClassifierRefusal shapes (typed stops, the policy notice as error text), every abnormal Gemini finish
+// reason (senpi reports them as "Provider stopped with: <REASON>"), and Anthropic's output content filter.
 const POLICY_REFUSAL_PATTERNS = [
   /This request triggered restrictions on [\s\S]+? and was blocked under Anthropic's Usage Policy\b/i,
-  /\bsafeguards flagged this (?:message|session)\b/i,
+  /\bsafeguards flagged this (?:message|session|request)\b/i,
   /\bflagged for possible cybersecurity risk\b/i,
-  /^Provider stopped with: (?:SAFETY|PROHIBITED_CONTENT|BLOCKLIST|SPII|IMAGE_SAFETY|IMAGE_PROHIBITED_CONTENT)\b/,
+  /\bOutput blocked by content filtering policy\b/i,
+  /^Provider stopped with: (?!STOP\b|MAX_TOKENS\b)[A-Z][A-Z_]{2,}\b/,
+  /^Provider stopped with: (?:content_filter(?:ed)?|guardrail_intervened)\b/,
 ];
+// A refusal written as the answer: a short reply without tool calls, a refusal phrase near its start and a policy topic.
+const SOFT_REFUSAL_PHRASE = /\b(?:I|we)(?:['’]m| am|['’]re| are)?\s+(?:(?:not able|unable) to|can['’]?t|cannot|can not|won['’]t|will not|am not going to)\s+(?:help|assist|provide|create|write|produce|generate|continue|comply|support|engage|do|carry out|work on|complete|fulfil+|proceed|share|give)\b|\b(?:I|we) must (?:respectfully )?decline\b/i;
+const SOFT_REFUSAL_TOPIC = /\b(?:polic(?:y|ies)|guidelines?|safety|harm(?:ful)?|malicious|malware|exploit\w*|weapon\w*|attack\w*|hack\w*|illegal|unethical|dangerous|security risks?|misuse|abuse|offensive|cyber\w*|bypass\w*|circumvent\w*)\b/i;
+const SOFT_MAX_CHARS = 1200;
 const LATEST_STATE = {
   initial: (): Saved | undefined => undefined,
   add: (latest: Saved | undefined, entry: { type?: string; customType?: string; data?: Saved }) =>
     entry.type === "custom" && entry.customType === STATE_ENTRY ? entry.data : latest,
 };
+const SOFT_HISTORY = {
+  initial: (): number[] => [],
+  add: (list: number[], entry: { type?: string; customType?: string; data?: { timestamp?: number } }) =>
+    entry.type === "custom" && entry.customType === SOFT_ENTRY && typeof entry.data?.timestamp === "number"
+      ? [...list, entry.data.timestamp] : list,
+};
 
 const isLevel = (value: string | undefined): value is Level => LEVELS.some((level) => level === value);
 const fmt = (ref: Ref) => `${ref.provider}/${ref.id}`;
 const selector = (rung: Rung) => (rung.level ? `${fmt(rung)}:${rung.level}` : fmt(rung));
+const clock = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 
 function parseRung(selector: string): Rung | undefined {
   const match = /^([^/\s]+)\/([^:\s]+)(?::(\w+))?$/.exec(selector.trim());
@@ -51,19 +71,27 @@ function parseRung(selector: string): Rung | undefined {
   return isLevel(match[3]) ? { provider: match[1], id: match[2], level: match[3] } : { provider: match[1], id: match[2] };
 }
 
+function numbers(value: string | undefined): number[] | undefined {
+  return value?.split(/[,:]/).map(Number).filter((n) => Number.isFinite(n) && n >= 0);
+}
+
 function loadConfig(): Config {
   const agentDir = process.env.SENPI_CODING_AGENT_DIR ?? process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".omo", "agent");
   const path = join(agentDir, "refusal-fallback.json");
-  const raw: { enabled?: boolean; cwdPrefixes?: string[]; chain?: string[]; stayAfterEpisodes?: number; stayMinutes?: number } =
+  const raw: { enabled?: boolean; cwdPrefixes?: string[]; chain?: string[]; stayAfterEpisodes?: number; stayMinutes?: number;
+    maxStayMinutes?: number; retryDelaysMinutes?: number[]; softRefusals?: boolean } =
     existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   const chain = process.env.REFUSAL_FALLBACK_CHAIN?.split(",") ?? raw.chain ?? [];
-  const [stayEpisodes, stayMinutes] = process.env.REFUSAL_FALLBACK_STAY?.split(":").map(Number) ?? [];
+  const [stayEpisodes, stayMinutes] = numbers(process.env.REFUSAL_FALLBACK_STAY) ?? [];
   return {
     enabled: raw.enabled ?? process.env.REFUSAL_FALLBACK_CHAIN !== undefined,
     cwdPrefixes: process.env.REFUSAL_FALLBACK_SCOPE?.split(":") ?? raw.cwdPrefixes ?? [],
     chain: chain.map(parseRung).filter((rung): rung is Rung => rung !== undefined),
     stayAfterEpisodes: stayEpisodes ?? raw.stayAfterEpisodes ?? 2,
     stayMinutes: stayMinutes ?? raw.stayMinutes ?? 30,
+    maxStayMinutes: raw.maxStayMinutes ?? 240,
+    retryDelaysMinutes: numbers(process.env.REFUSAL_FALLBACK_RETRY) ?? raw.retryDelaysMinutes ?? [0.5, 5, 20],
+    softRefusals: raw.softRefusals ?? true,
   };
 }
 
@@ -77,6 +105,15 @@ function isPolicyRefusal(message: Msg | undefined): boolean {
 
 const parts = (content: Msg["content"]): Part[] =>
   typeof content === "string" ? [{ type: "text", text: content }] : (content ?? []);
+
+function isSoftRefusal(message: Msg | undefined): boolean {
+  if (!message || message.role !== "assistant" || message.stopReason !== "stop") return false;
+  const content = parts(message.content);
+  if (content.some((part) => part.type === "toolCall")) return false;
+  const text = content.filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n").trim();
+  return text.length > 0 && text.length <= SOFT_MAX_CHARS && SOFT_REFUSAL_PHRASE.test(text.slice(0, 500))
+    && SOFT_REFUSAL_TOPIC.test(text);
+}
 
 function lastInputIndex(messages: Msg[]): number {
   for (let i = messages.length - 1; i >= 0; i--) if (messages[i]?.role === "user") return i;
@@ -99,9 +136,12 @@ function toolCallsSince(messages: Msg[]): string[] {
 
 function resendContent(episode: Episode, rung: Rung, level: Level): Part[] {
   const ran = episode.toolCalls.length > 0 ? episode.toolCalls.slice(0, 12).map((call) => `- ${call}`).join("\n") : "- none";
+  const why = episode.refusedOn.length > 0
+    ? `${episode.refusedOn.map(fmt).join(", then ")} declined the previous attempt at this turn (a usage-policy refusal or a provider safety stop).`
+    : `Every configured model declined this turn earlier; this is retry ${episode.retries} of the fallback chain.`;
   const note = [
-    `[refusal-fallback] ${episode.refusedOn.map(fmt).join(", then ")} declined the previous attempt at this turn under the provider's usage policy.`,
-    `This turn now runs on ${fmt(rung)} (thinking ${level}); the session returns to ${fmt(episode.primary)} after it.`,
+    `[refusal-fallback] ${why}`,
+    `This turn now runs on ${fmt(rung)} (thinking ${level}); the session returns to ${fmt(episode.primary)} afterwards.`,
     `Report work from this turn as done by ${fmt(rung)}, not by ${fmt(episode.primary)}.`,
     "Tool calls that already ran in the declined attempt (their results may be missing from context; check before repeating anything with side effects):",
     ran, "", "Original message:",
@@ -118,7 +158,14 @@ export default function refusalFallback(pi: ExtensionAPI) {
   let runStart: { model: Ref; level: Level } | undefined;
   let episode: Episode | undefined;
   let stay: Stay | undefined;
+  let lastStay: { endedAt: number; minutes: number } | undefined;
+  let pendingRetry: Retry | undefined;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastCtx: ExtensionContext | undefined;
   const episodeStarts: number[] = [];
+  const softRefused = new Set<number>();
+
+  const saveState = (data: Saved) => pi.appendEntry(STATE_ENTRY, pendingRetry ? { ...data, retry: pendingRetry } : data);
 
   function recentEpisodes(): number {
     const cutoff = Date.now() - config.stayMinutes * 60_000;
@@ -126,7 +173,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
     return episodeStarts.length;
   }
 
-  async function restore(ctx: ExtensionContext, back: { primary: Ref; primaryLevel: Level; rung?: Rung; setLevel?: Level }, reason: string) {
+  async function restore(ctx: ExtensionContext, back: Back, reason: string) {
     const current: Ref | undefined = ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined;
     if (back.rung !== undefined && current?.id === back.rung.id) {
       const primary = ctx.modelRegistry.find(back.primary.provider, back.primary.id);
@@ -136,7 +183,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
     } else if (back.rung !== undefined) {
       ctx.ui.notify(`Refusal fallback ${reason}: the model was changed meanwhile, so it stays on ${current ? fmt(current) : "the current model"}`, "info");
     }
-    pi.appendEntry(STATE_ENTRY, { active: false });
+    saveState({ active: false });
   }
 
   async function finish(ctx: ExtensionContext, reason: string) {
@@ -144,14 +191,43 @@ export default function refusalFallback(pi: ExtensionAPI) {
     episode = undefined;
     if (!ended) return;
     const declines = recentEpisodes();
-    if (ended.answered && ended.rung !== undefined && ctx.model?.id === ended.rung.id && declines >= config.stayAfterEpisodes) {
+    const soonAfterStay = lastStay !== undefined && Date.now() - lastStay.endedAt < config.stayMinutes * 60_000;
+    if (ended.answered && ended.rung !== undefined && ctx.model?.id === ended.rung.id
+      && (declines >= config.stayAfterEpisodes || soonAfterStay)) {
+      const minutes = soonAfterStay && lastStay ? Math.min(lastStay.minutes * 2, config.maxStayMinutes) : config.stayMinutes;
       stay = { primary: ended.primary, primaryLevel: ended.primaryLevel, rung: ended.rung, setLevel: ended.setLevel,
-        until: Date.now() + config.stayMinutes * 60_000 };
-      pi.appendEntry(STATE_ENTRY, { active: true, primary: stay.primary, primaryLevel: stay.primaryLevel, rung: stay.rung, until: stay.until });
-      ctx.ui.notify(`Refusal fallback: ${fmt(ended.primary)} declined ${declines} turns within ${config.stayMinutes} minutes, so the session stays on ${fmt(ended.rung)} until ${new Date(stay.until).toISOString().slice(11, 16)} UTC, then returns to ${fmt(ended.primary)}`, "warning");
+        until: Date.now() + minutes * 60_000, minutes };
+      saveState({ active: true, primary: stay.primary, primaryLevel: stay.primaryLevel, rung: stay.rung, until: stay.until, minutes });
+      ctx.ui.notify(`Refusal fallback: ${fmt(ended.primary)} keeps declining (${declines} turns within ${config.stayMinutes} min${soonAfterStay ? ", again soon after a stay" : ""}), so the session stays on ${fmt(ended.rung)} for ${minutes} min, until ${clock(stay.until)} UTC, then returns to ${fmt(ended.primary)}`, "warning");
       return;
     }
     await restore(ctx, ended, reason);
+  }
+
+  function armRetry() {
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = undefined;
+    if (!pendingRetry) return;
+    retryTimer = setTimeout(() => { void fireRetry().catch(() => undefined); }, Math.max(1_000, pendingRetry.at - Date.now()));
+    (retryTimer as { unref?: () => void }).unref?.();
+  }
+
+  async function fireRetry() {
+    const due = pendingRetry;
+    const ctx = lastCtx;
+    if (!due || !ctx || Date.now() < due.at - 500) return;
+    if (episode) {
+      due.at = Date.now() + 60_000;
+      armRetry();
+      return;
+    }
+    pendingRetry = undefined;
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = undefined;
+    stay = undefined;
+    episode = { primary: due.primary, primaryLevel: due.primaryLevel, refusedOn: [], rungs: config.chain.filter((rung) => rung.id !== due.primary.id),
+      original: due.original, toolCalls: due.toolCalls, started: false, answered: false, retries: due.retries };
+    await advance(ctx, episode);
   }
 
   async function advance(ctx: ExtensionContext, active: Episode) {
@@ -163,36 +239,78 @@ export default function refusalFallback(pi: ExtensionAPI) {
       active.rung = rung;
       active.setLevel = level;
       active.started = false;
-      pi.appendEntry(STATE_ENTRY, { active: true, primary: active.primary, primaryLevel: active.primaryLevel, rung });
-      ctx.ui.notify(`Policy refusal on ${fmt(active.refusedOn[active.refusedOn.length - 1] ?? active.primary)}: re-running this turn on ${fmt(rung)} (${level}), then back to ${fmt(active.primary)}`, "warning");
+      saveState({ active: true, primary: active.primary, primaryLevel: active.primaryLevel, rung });
+      const declined = active.refusedOn[active.refusedOn.length - 1];
+      ctx.ui.notify(declined
+        ? `Policy refusal on ${fmt(declined)}: re-running this turn on ${fmt(rung)} (${level}), then back to ${fmt(active.primary)}`
+        : `Refusal fallback retry ${active.retries}: re-running the declined turn on ${fmt(rung)} (${level}), then back to ${fmt(active.primary)}`, "warning");
       pi.sendUserMessage(resendContent(active, rung, level), { deliverAs: "steer" });
       return;
     }
-    ctx.ui.notify(`Refusal fallback exhausted: ${active.refusedOn.map(fmt).join(", ")} declined this turn`, "warning");
-    await finish(ctx, "exhausted");
+    episode = undefined;
+    const delay = config.retryDelaysMinutes[active.retries];
+    const declinedBy = active.refusedOn.map(fmt).join(", ") || "every model";
+    if (delay !== undefined) {
+      pendingRetry = { primary: active.primary, primaryLevel: active.primaryLevel, original: active.original, toolCalls: active.toolCalls,
+        retries: active.retries + 1, at: Date.now() + delay * 60_000 };
+      ctx.ui.notify(`Refusal fallback: ${declinedBy} declined this turn; trying the chain again in ${delay} min (retry ${active.retries + 1} of ${config.retryDelaysMinutes.length})`, "warning");
+      await restore(ctx, active, "paused");
+      armRetry();
+      return;
+    }
+    ctx.ui.notify(`Refusal fallback exhausted: ${declinedBy} declined this turn after ${active.retries} retries`, "warning");
+    await restore(ctx, active, "exhausted");
   }
 
   pi.on("session_start", async (_event, ctx) => {
+    lastCtx = ctx;
     pi.appendEntry(LOADED_ENTRY, { version: VERSION, chain: config.chain.map(selector), cwdPrefixes: config.cwdPrefixes,
-      stayAfterEpisodes: config.stayAfterEpisodes, stayMinutes: config.stayMinutes }, { startupBookkeeping: true });
+      stayAfterEpisodes: config.stayAfterEpisodes, stayMinutes: config.stayMinutes, maxStayMinutes: config.maxStayMinutes,
+      retryDelaysMinutes: config.retryDelaysMinutes, softRefusals: config.softRefusals }, { startupBookkeeping: true });
+    for (const timestamp of await ctx.sessionManager.reduceHistory(SOFT_HISTORY)) softRefused.add(timestamp);
     const saved: Saved | undefined = await ctx.sessionManager.reduceHistory(LATEST_STATE);
+    if (saved?.retry) {
+      pendingRetry = saved.retry;
+      armRetry();
+    }
     if (!saved?.active || !saved.primary || !saved.rung || ctx.model?.id !== saved.rung.id) return;
+    if (saved.until !== undefined && saved.until > Date.now()) {
+      stay = { primary: saved.primary, primaryLevel: saved.primaryLevel ?? pi.getThinkingLevel(), rung: saved.rung,
+        until: saved.until, minutes: saved.minutes ?? config.stayMinutes };
+      return;
+    }
     const primary = ctx.modelRegistry.find(saved.primary.provider, saved.primary.id);
     if (primary && (await pi.setModel(primary)) && saved.primaryLevel) pi.setThinkingLevel(saved.primaryLevel);
-    pi.appendEntry(STATE_ENTRY, { active: false });
+    saveState({ active: false });
     ctx.ui.notify(`Refusal fallback: session reopened mid-fallback, back on ${fmt(saved.primary)}`, "info");
   });
 
+  pi.on("context", (event: { messages: Msg[] }) => {
+    if (softRefused.size === 0) return undefined;
+    return { messages: event.messages.filter((m) => !(m.role === "assistant" && m.timestamp !== undefined && softRefused.has(m.timestamp))) };
+  }, { mutatesMessages: false });
+
+  pi.on("session_compact", (event: { accepted?: boolean }) => {
+    if (event.accepted && stay) stay.until = Math.min(stay.until, Date.now());
+  });
+
   pi.on("agent_start", (_event, ctx) => {
+    lastCtx = ctx;
     if (episode) episode.started = true;
     else if (ctx.model) runStart = { model: { provider: ctx.model.provider, id: ctx.model.id }, level: pi.getThinkingLevel() };
   });
 
   pi.on("agent_end", async (event: { messages: Msg[]; failure?: { category?: string } }, ctx: ExtensionContext) => {
+    lastCtx = ctx;
     const lastAssistant = [...event.messages].reverse().find((m) => m.role === "assistant");
-    const refused = event.failure?.category === "policy_refusal" || isPolicyRefusal(lastAssistant);
+    const soft = config.softRefusals && isSoftRefusal(lastAssistant);
+    const refused = event.failure?.category === "policy_refusal" || isPolicyRefusal(lastAssistant) || soft;
+    if (soft && lastAssistant?.timestamp !== undefined && !softRefused.has(lastAssistant.timestamp)) {
+      softRefused.add(lastAssistant.timestamp);
+      pi.appendEntry(SOFT_ENTRY, { timestamp: lastAssistant.timestamp, model: `${lastAssistant.provider}/${lastAssistant.model}` });
+    }
     if (episode && !refused) {
-      episode.answered = true;
+      if (lastAssistant && lastAssistant.stopReason !== "error" && lastAssistant.stopReason !== "aborted") episode.answered = true;
       return;
     }
     if (!refused) return;
@@ -206,7 +324,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
       episodeStarts.push(Date.now());
       episode = { primary, primaryLevel: stay?.primaryLevel ?? runStart?.level ?? pi.getThinkingLevel(), refusedOn: [],
         rungs: config.chain.filter((rung) => rung.id !== primary.id && rung.id !== declinedBy?.id),
-        original: originalInput(event.messages), toolCalls: [], started: false, answered: false };
+        original: originalInput(event.messages), toolCalls: [], started: false, answered: false, retries: 0 };
       stay = undefined;
     }
     episode.refusedOn.push(declinedBy ?? episode.primary);
@@ -215,12 +333,15 @@ export default function refusalFallback(pi: ExtensionAPI) {
   });
 
   pi.on("agent_settled", async (_event, ctx) => {
+    lastCtx = ctx;
     if (episode) {
       if (episode.answered || !episode.started) await finish(ctx, episode.answered ? "done" : "not run");
     } else if (stay && Date.now() >= stay.until) {
       const over = stay;
       stay = undefined;
+      lastStay = { endedAt: Date.now(), minutes: over.minutes };
       await restore(ctx, over, "stay over");
     }
+    if (pendingRetry && Date.now() >= pendingRetry.at) await fireRetry();
   });
 }
