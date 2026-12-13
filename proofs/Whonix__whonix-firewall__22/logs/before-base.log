@@ -1,0 +1,108 @@
+=== Whonix/whonix-firewall#22 (base) 2026-12-13T00:28:29Z ===
+dom0 boot_id: 4d6f005e-c18b-4773-b40e-82a531d9513a
+PR head SHA: ce33b36f30ed5fabb7cab658104e68d33573d8d4 (base: 919cbd6973baddadbe5de26a5b292d3c031c22db)
+6.18.64-1.qubes.fc41.x86_64
+xen_version            : 4.19.6
+[e2e-l5-ws:root]$ dpkg -l whonix-firewall nftables; sha256sum /usr/bin/whonix-workstation-firewall; uname -r
+Desired=Unknown/Install/Remove/Purge/Hold
+| Status=Not/Inst/Conf-files/Unpacked/halF-conf/Half-inst/trig-aWait/Trig-pend
+|/ Err?=(none)/Reinst-required (Status,Err: uppercase=bad)
+||/ Name            Version      Architecture Description
++++-===============-============-============-==============================================================
+ii  nftables        1.1.3-1      amd64        Program to control packet filtering rules by Netfilter project
+ii  whonix-firewall 3:19.6-1     all          Firewall for Whonix-Gateway and Whonix-Workstation
+45af2b0d240db7c45f385fb46a75211ae565ae306346fae2ddcff007d347946d  /usr/bin/whonix-workstation-firewall
+6.18.64-1.qubes.fc41.x86_64
+[rc=0]
+[e2e-l5-ws:root]$ systemctl is-active whonix-firewall; nft list chain inet filter output
+activating
+table inet filter {
+	chain output {
+		type filter hook output priority filter; policy drop;
+		ct state invalid counter packets 0 bytes 0 reject
+		tcp flags & (fin | syn | rst | psh | ack | urg) == fin | syn | rst | ack counter packets 0 bytes 0 reject
+		tcp flags & (fin | syn) == fin | syn counter packets 0 bytes 0 reject
+		tcp flags & (syn | rst) == syn | rst counter packets 0 bytes 0 reject
+		ip frag-off & 0x1fff != 0x0 counter packets 0 bytes 0 reject with icmp port-unreachable
+		tcp flags & (fin | syn | rst | psh | ack | urg) == fin | syn | rst | psh | ack | urg counter packets 0 bytes 0 reject
+		tcp flags ! fin,syn,rst,psh,ack,urg counter packets 0 bytes 0 reject
+		oifname "lo" counter packets 12 bytes 672 accept
+		ip daddr 10.137.0.25 udp dport 53 counter packets 0 bytes 0 accept
+		ip6 daddr ::1 udp dport 53 counter packets 0 bytes 0 accept
+		ip daddr 10.152.152.10 udp dport 53 counter packets 0 bytes 0 accept
+		ip6 daddr fd19:c33d:88bc::10 udp dport 53 counter packets 0 bytes 0 accept
+		ip daddr 10.139.1.1 udp dport 53 counter packets 0 bytes 0 accept
+		ip6 daddr ::ffff:10.139.1.1 udp dport 53 counter packets 0 bytes 0 accept
+		ip daddr 10.139.1.2 udp dport 53 counter packets 0 bytes 0 accept
+		ip6 daddr ::ffff:10.139.1.2 udp dport 53 counter packets 0 bytes 0 accept
+		ip protocol != tcp counter packets 0 bytes 0 reject with icmp port-unreachable
+		counter packets 158 bytes 9252 accept
+		counter packets 0 bytes 0 reject
+	}
+}
+[rc=0]
+--- Default IPv6 sysctl state:
+[e2e-l5-ws:root]$ sysctl net.ipv6.conf.all.disable_ipv6 net.ipv6.conf.eth0.disable_ipv6
+net.ipv6.conf.all.disable_ipv6 = 0
+net.ipv6.conf.eth0.disable_ipv6 = 0
+[rc=0]
+--- Enabling link-local IPv6 on workstation eth0 and gateway downstream vif to test inet output chain defense-in-depth:
+[e2e-l5-gw:root]$ sysctl -w net.ipv6.conf.all.disable_ipv6=0 >/dev/null; for f in /proc/sys/net/ipv6/conf/vif*/disable_ipv6; do [ -e "$f" ] && echo 0 > "$f"; done; ip -6 -br addr
+lo               UNKNOWN        ::1/128 
+eth0             UP             fe80::216:3eff:fe5e:6c00/64 
+eth1             UNKNOWN        fe80::500d:c3ff:fe13:68a5/64 
+vif20.0          UP             fe80::fcff:ffff:feff:ffff/64 
+[rc=0]
+[e2e-l5-ws:root]$ sysctl -w net.ipv6.conf.all.disable_ipv6=0 net.ipv6.conf.eth0.disable_ipv6=0; sleep 3; ip -6 addr show dev eth0
+net.ipv6.conf.all.disable_ipv6 = 0
+net.ipv6.conf.eth0.disable_ipv6 = 0
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP group 1 qlen 1000
+    inet6 fe80::216:3eff:fe5e:6c00/64 scope link proto kernel_ll 
+       valid_lft forever preferred_lft forever
+[rc=0]
+Gateway vif link-local IPv6: fe80::fcff:ffff:feff:ffff
+[e2e-l5-ws:user]$ /tmp/udp6.py L5WF22-base-1797121709 10.152.152.10 fe80::fcff:ffff:feff:ffff
+eth0 IPv6: fe80::216:3eff:fe5e:6c00/64
+IPv6 UDP to ff02::1 (link-local all-nodes multicast): sent 3 datagrams to ff02::1%eth0 port 9999 (no local error)
+IPv6 UDP to fe80::fcff:ffff:feff:ffff (gateway vif link-local): sent 3 datagrams to fe80::fcff:ffff:feff:ffff%eth0 port 9999 (no local error)
+IPv4 UDP to gateway port 9999 (IPv4 control): send rejected locally: [Errno 1] Operation not permitted
+ping -6 ff02::1%eth0 rc= 1 ['--- ff02::1%eth0 ping statistics ---', '2 packets transmitted, 0 received, 100% packet loss, time 1049ms']
+[rc=0]
+--- Gateway vif AF_PACKET sniffer result:
+sniffer: listening on all interfaces for 30s, marker=L5WF22-base-1797121709
+00:27:06 vif20.0 IPv6 UDP fe80::216:3eff:fe5e:6c00 -> ff02::1 sport=54878 dport=9999 marker=yes
+00:27:06 vif20.0 IPv6 UDP fe80::216:3eff:fe5e:6c00 -> ff02::1 sport=54878 dport=9999 marker=yes
+00:27:06 vif20.0 IPv6 UDP fe80::216:3eff:fe5e:6c00 -> ff02::1 sport=54878 dport=9999 marker=yes
+00:27:06 vif20.0 IPv6 ICMPv6 fe80::216:3eff:fe5e:6c00 -> ff02::1 type=128 marker=no
+00:27:07 vif20.0 IPv6 ICMPv6 fe80::216:3eff:fe5e:6c00 -> ff02::1 type=128 marker=no
+sniffer: done, 5 matching packets
+--- Workstation nftables inet filter output counters after send:
+[e2e-l5-ws:root]$ nft list chain inet filter output
+table inet filter {
+	chain output {
+		type filter hook output priority filter; policy drop;
+		ct state invalid counter packets 0 bytes 0 reject
+		tcp flags & (fin | syn | rst | psh | ack | urg) == fin | syn | rst | ack counter packets 0 bytes 0 reject
+		tcp flags & (fin | syn) == fin | syn counter packets 0 bytes 0 reject
+		tcp flags & (syn | rst) == syn | rst counter packets 0 bytes 0 reject
+		ip frag-off & 0x1fff != 0x0 counter packets 0 bytes 0 reject with icmp port-unreachable
+		tcp flags & (fin | syn | rst | psh | ack | urg) == fin | syn | rst | psh | ack | urg counter packets 0 bytes 0 reject
+		tcp flags ! fin,syn,rst,psh,ack,urg counter packets 0 bytes 0 reject
+		oifname "lo" counter packets 4 bytes 666 accept
+		ip daddr 10.137.0.25 udp dport 53 counter packets 0 bytes 0 accept
+		ip6 daddr ::1 udp dport 53 counter packets 0 bytes 0 accept
+		ip daddr 10.152.152.10 udp dport 53 counter packets 0 bytes 0 accept
+		ip6 daddr fd19:c33d:88bc::10 udp dport 53 counter packets 0 bytes 0 accept
+		ip daddr 10.139.1.1 udp dport 53 counter packets 0 bytes 0 accept
+		ip6 daddr ::ffff:10.139.1.1 udp dport 53 counter packets 0 bytes 0 accept
+		ip daddr 10.139.1.2 udp dport 53 counter packets 0 bytes 0 accept
+		ip6 daddr ::ffff:10.139.1.2 udp dport 53 counter packets 0 bytes 0 accept
+		ip protocol != tcp counter packets 1 bytes 95 reject with icmp port-unreachable
+		counter packets 11 bytes 1192 accept
+		counter packets 0 bytes 0 reject
+	}
+}
+[rc=0]
+[e2e-l5-ws:root]$ sysctl -w net.ipv6.conf.eth0.disable_ipv6=1 net.ipv6.conf.all.disable_ipv6=1 >/dev/null; systemctl restart whonix-firewall; systemctl is-active whonix-firewall
+active
+[rc=0]
