@@ -1,0 +1,137 @@
+From 4ab1f6f7f504bb95744a631460d570144953fc23 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 23:52:01 +0000
+Subject: [PATCH] qmemman: guard stuck-balance fallback, uninitialized domains,
+ and max cap
+
+- Do not wait on free Xen memory before shrinking donors or shrink
+  acceptors below mem_actual when free Xen memory is below
+  XEN_FREE_MEM_LEFT.
+- Skip domains whose mem_actual or mem_max has not yet been populated by
+  xc.domain_getinfo().
+- Exclude domains already at target == mem_max from acceptors_count so
+  their share of mem_left is not left unassigned.
+---
+ qubes/qmemman/algo.py        | 23 +++++++++++++++++++----
+ qubes/qmemman/systemstate.py | 28 +++++++++++++++++++---------
+ 2 files changed, 38 insertions(+), 13 deletions(-)
+
+diff --git a/qubes/qmemman/algo.py b/qubes/qmemman/algo.py
+index 8289b922..693b97c9 100644
+--- a/qubes/qmemman/algo.py
++++ b/qubes/qmemman/algo.py
+@@ -78,7 +78,12 @@ def balloon(mem_size, dom_dict) -> list:
+     request = []
+     available = 0
+     for domid, dom in dom_dict.items():
+-        if dom.mem_used is None or dom.no_progress:
++        if (
++            dom.mem_used is None
++            or dom.mem_actual is None
++            or dom.mem_max is None
++            or dom.no_progress
++        ):
+             continue
+         need = needed_mem(dom)
+         if need < 0:
+@@ -121,7 +126,12 @@ def balance_when_enough_mem(
+     mem_left = 0
+     acceptors_count = 0
+     for domid, dom in dom_dict.items():
+-        if dom.mem_used is None or dom.no_progress:
++        if (
++            dom.mem_used is None
++            or dom.mem_actual is None
++            or dom.mem_max is None
++            or dom.no_progress
++        ):
+             continue
+         # Distribute total_available_mem proportionally to pref_mem.
+         scale = 1.0 * pref_mem(dom) / total_mem_pref
+@@ -129,7 +139,7 @@ def balance_when_enough_mem(
+         # Prevent rounding errors.
+         target = int(0.999 * target_nonint)
+         # Do not try to give more memory than static max.
+-        if target > dom.mem_max:
++        if target >= dom.mem_max:
+             mem_left += target - dom.mem_max
+             target = dom.mem_max
+         else:
+@@ -241,7 +251,12 @@ def mem_info(xen_free_mem, dom_dict) -> dict:
+     acceptors = []
+     # Pass 1: compute the above "total" values.
+     for domid, dom in dom_dict.items():
+-        if dom.mem_used is None or dom.no_progress:
++        if (
++            dom.mem_used is None
++            or dom.mem_actual is None
++            or dom.mem_max is None
++            or dom.no_progress
++        ):
+             continue
+         need = needed_mem(dom)
+         if need < 0 or dom.mem_actual >= dom.mem_max:
+diff --git a/qubes/qmemman/systemstate.py b/qubes/qmemman/systemstate.py
+index 8aa3f0cf..95f47a27 100644
+--- a/qubes/qmemman/systemstate.py
++++ b/qubes/qmemman/systemstate.py
+@@ -159,7 +159,12 @@ class SystemState:
+     def clear_outdated_error_markers(self) -> None:
+         # Clear outdated errors.
+         for dom in self.dom_dict.values():
+-            if dom.mem_used is None or dom.paused:
++            if (
++                dom.mem_used is None
++                or dom.mem_actual is None
++                or dom.mem_max is None
++                or dom.paused
++            ):
+                 continue
+             # Clear markers excluding VM from memory balance, if:
+             #  - VM have responded to previous request (with some safety margin)
+@@ -436,7 +441,11 @@ class SystemState:
+ 
+     def print_stats(self, xenfree, memset_reqs) -> None:
+         for domid, dom in self.dom_dict.items():
+-            if dom.mem_used is not None:
++            if (
++                dom.mem_used is not None
++                and dom.mem_actual is not None
++                and dom.mem_max is not None
++            ):
+                 self.log.info(
+                     "stat: dom {!r} act={} pref={} last_target={}"
+                     "{}{}{}".format(
+@@ -516,7 +525,8 @@ class SystemState:
+             # others have gave it back. If not, wait a little.
+             ntries = 5
+             while (
+-                self.get_free_xen_mem() - (mem - dom.mem_actual)
++                mem > dom.mem_actual
++                and self.get_free_xen_mem() - (mem - dom.mem_actual)
+                 < 0.9 * XEN_FREE_MEM_LEFT
+             ):
+                 self.log.debug(
+@@ -536,12 +546,12 @@ class SystemState:
+                         domid, memset_reqs, prev_mem_actual
+                     )
+                     assert isinstance(dom.mem_actual, int)
+-                    self.mem_set(
+-                        domid,
+-                        self.get_free_xen_mem()
+-                        + dom.mem_actual
+-                        - XEN_FREE_MEM_LEFT,
+-                    )
++                    avail = self.get_free_xen_mem() - XEN_FREE_MEM_LEFT
++                    if avail > 0:
++                        self.mem_set(
++                            domid,
++                            min(mem, dom.mem_actual + avail),
++                        )
+                     return
+ 
+             if dom.paused:
+-- 
+2.43.0
+
+
