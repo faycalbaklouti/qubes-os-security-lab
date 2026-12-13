@@ -1,0 +1,195 @@
+From 09bb4407ae79b02705032db84517a7dd8f019a25 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 23:45:59 +0000
+Subject: [PATCH 1/3] pci: fix detaching a PCI device from a running qube
+
+The device-pre-detach handler looked up the in-qube address of the
+device in `xl pci-list <xid>`, which is the wrong source:
+
+- An HVM qube gets PCI devices through its stubdomain, so libxl lists
+  nothing for the qube itself. The handler logged "already detached"
+  and returned, and qvm-pci detach exited 0 with the device still in
+  the qube.
+- For a PV qube the Vdev column is libxl's vdevfn, 0 for every device,
+  so qubes.DetachPciDevice unbound the driver of 00:00.0 instead of the
+  device being detached.
+
+The libvirt XML for the detach was also rendered without `options`,
+which the template needs, so the detach then failed with
+"'options' is undefined".
+
+Read the in-qube address from the xen-pciback record (vdev-N), which
+attached_devices() already uses, pass empty options to the template,
+and refuse the detach when xen-pciback has no record of the device:
+libxl cannot remove a PCI device from a running HVM qube either.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/ext/pci.py           | 47 ++++++++++++++++++++---------
+ qubes/tests/devices_pci.py | 60 +++++++++++++++++++++++++++++---------
+ 2 files changed, 79 insertions(+), 28 deletions(-)
+
+diff --git a/qubes/ext/pci.py b/qubes/ext/pci.py
+index 1186ad24..f133ca17 100644
+--- a/qubes/ext/pci.py
++++ b/qubes/ext/pci.py
+@@ -139,6 +139,28 @@ def attached_devices(app):
+     return devices
+ 
+ 
++def _vm_bdf(vm, sbdf):
++    """Return the address of a PCI device inside *vm*, as bus:slot.func
++
++    Read it from the xen-pciback record of the device in xenstore. Return
++    None when there is no such record, for example for an HVM qube, which
++    gets PCI devices through its stubdomain.
++    """
++    xs = vm.app.vmm.xs
++    devpath = "backend/pci/{}/0".format(vm.xid)
++    for dev in range(int(xs.read("", devpath + "/num_devs") or 0)):
++        if xs.read("", "{}/dev-{}".format(devpath, dev)) != sbdf.encode():
++            continue
++        # written by xen-pciback as segment:bus:slot.func
++        vdev = xs.read("", "{}/vdev-{}".format(devpath, dev))
++        if not vdev:
++            return None
++        _, bus, slot_func = vdev.decode().split(":")
++        slot, func = slot_func.split(".")
++        return "{}:{}.{:x}".format(bus, slot, int(func, 16))
++    return None
++
++
+ def _device_desc(hostdev_xml):
+     return "{devclass}: {vendor} {product}".format(
+         devclass=pcidev_class(hostdev_xml),
+@@ -499,29 +521,26 @@ class PCIDeviceExtension(qubes.ext.Extension):
+             raise qubes.exc.QubesException(
+                 "PCI device {!s} is missing, cannot detach".format(port)
+             )
+-        with subprocess.Popen(
+-            ["xl", "pci-list", str(vm.xid)], stdout=subprocess.PIPE
+-        ) as p:
+-            result = p.communicate()[0].decode()
+-        m = re.search(
+-            r"^(\d+.\d+)\s+{}$".format(device.data["sbdf"]),
+-            result,
+-            flags=re.MULTILINE,
+-        )
+-        if not m:
+-            vm.log.error("Device %s already detached", device.port_id)
+-            return
+-        vmdev = m.group(1)
++        vmdev = _vm_bdf(vm, device.data["sbdf"])
++        if vmdev is None:
++            # libvirt has the device, but xen-pciback has no record of it for
++            # this qube: an HVM qube gets PCI devices through its stubdomain,
++            # and libxl cannot remove them while the qube is running
++            raise qubes.exc.QubesException(
++                "Cannot detach PCI device {!s} from running qube {!s},"
++                " restart the qube instead".format(port, vm)
++            )
+         try:
+             await vm.run_service_for_stdio(
+                 "qubes.DetachPciDevice",
+                 user="root",
+-                input="00:{}".format(vmdev).encode(),
++                input=vmdev.encode(),
+             )
+             vm.libvirt_domain.detachDevice(
+                 vm.app.env.get_template("libvirt/devices/pci.xml").render(
+                     device=device,
+                     vm=vm,
++                    options={},
+                     power_mgmt=vm.app.domains[0].features.get(
+                         "suspend-s0ix", False
+                     ),
+diff --git a/qubes/tests/devices_pci.py b/qubes/tests/devices_pci.py
+index a8b5fe46..38dd4401 100644
+--- a/qubes/tests/devices_pci.py
++++ b/qubes/tests/devices_pci.py
+@@ -23,6 +23,7 @@ import os.path
+ from unittest import mock
+ 
+ import libvirt
++import lxml.etree
+ 
+ from qubes.vm.adminvm import AdminVM
+ from qubes.vm.appvm import AppVM
+@@ -550,22 +551,23 @@ class TC_10_PCI(qubes.tests.QubesTestCase):
+         pci.get_assigned_devices.assert_called_once_with()
+         bind.assert_not_called()
+ 
+-    @mock.patch("subprocess.Popen")
+-    def test_020_pre_detach_pci_executes_service(self, mock_popen):
++    def test_020_pre_detach_pci_executes_service(self):
+         vm = self.appvm
+-        vm._id = 5
+         vm.run_service_for_stdio = mock.AsyncMock()
+         vm._libvirt_domain = mock.Mock()
++        vm._libvirt_domain.ID.return_value = 5
+         self.app.vmm.offline_mode = False
+-        self.app.env = mock.Mock()
+-        self.app.env.get_template.return_value.render.return_value = "<device/>"
+-
+-        pci_list_output = b"00.0 0000:00:18.4\n"
+-        mock_proc = mock.MagicMock()
+-        mock_proc.communicate.return_value = (pci_list_output, b"")
+-        mock_proc.__enter__.return_value = mock_proc
+-        mock_proc.__exit__.return_value = None
+-        mock_popen.return_value = mock_proc
++        # xen-pciback record of a qube with two devices, the second one
++        # is detached
++        xs_data = {
++            "backend/pci/5/0/num_devs": b"2",
++            "backend/pci/5/0/dev-0": b"0000:00:18.3",
++            "backend/pci/5/0/vdev-0": b"0000:00:00.00",
++            "backend/pci/5/0/dev-1": b"0000:00:18.4",
++            "backend/pci/5/0/vdev-1": b"0000:00:01.00",
++        }
++        self.app.vmm.xs = mock.Mock()
++        self.app.vmm.xs.read.side_effect = lambda _tx, path: xs_data.get(path)
+ 
+         port = qubes.device_protocol.Port(
+             backend_domain=self.dom0,
+@@ -580,6 +582,36 @@ class TC_10_PCI(qubes.tests.QubesTestCase):
+         vm.run_service_for_stdio.assert_awaited_once_with(
+             "qubes.DetachPciDevice",
+             user="root",
+-            input=b"00:00.0",
++            input=b"00:01.0",
++        )
++        vm._libvirt_domain.detachDevice.assert_called_once()
++        hostdev = lxml.etree.fromstring(
++            vm._libvirt_domain.detachDevice.call_args[0][0]
+         )
+-        vm._libvirt_domain.detachDevice.assert_called_once_with("<device/>")
++        address = hostdev.find("source/address")
++        self.assertEqual(address.get("slot"), "0x18")
++        self.assertEqual(address.get("function"), "0x4")
++
++    def test_023_pre_detach_pci_no_pciback_record(self):
++        """Without a xen-pciback record (HVM qube) detaching fails."""
++        vm = self.appvm
++        vm.run_service_for_stdio = mock.AsyncMock()
++        vm._libvirt_domain = mock.Mock()
++        vm._libvirt_domain.ID.return_value = 5
++        self.app.vmm.offline_mode = False
++        self.app.vmm.xs = mock.Mock()
++        self.app.vmm.xs.read.return_value = None
++
++        port = qubes.device_protocol.Port(
++            backend_domain=self.dom0,
++            port_id="0000_00_18.4",
++            devclass="pci",
++        )
++        with self.assertRaises(qubes.exc.QubesException):
++            self.loop.run_until_complete(
++                self.ext.on_device_pre_detached_pci(
++                    vm, "device-pre-detach:pci", port
++                )
++            )
++        vm.run_service_for_stdio.assert_not_awaited()
++        vm._libvirt_domain.detachDevice.assert_not_called()
+-- 
+2.43.0
+

@@ -1,0 +1,63 @@
+boot_id=2c9cd599-70c1-4fa5-b6a1-1b61b3f50be6 host=dom0 date=2026-12-12T23:34:00Z
+nested Qubes OS 4.3.2 lab under KVM (intel-iommu, 4x emulated e1000e), KSM on at L0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+xen-libs-4.19.6-7.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64
+python3-libvirt-10.5.0-3.fc41.x86_64
+virt_caps              : pv hvm hvm_directio pv_directio hap iommu_hap_pt_share gnttab-v1
+xen_version            : 4.19.6
+
+### 23:34:00 00_06.0 is unassigned from e2e-u18-pv (HVM) but still attached to it after the no-op detach
+dom0:00_05.0  Network: Intel Corporation 82574L Gigabit Network Connection  e2e-u18-pv (attached)
+dom0:00_06.0  Network: Intel Corporation 82574L Gigabit Network Connection  e2e-u18-pv (attached)
+
+### 23:34:01 assign 00_06.0 to another qube (e2e-u18-hvm) and start it
+assign rc=0
+Error: Start failed: Requested operation is not valid: PCI device 0000:00:06.0 is in use by driver xenlight, domain e2e-u18-pv, see /var/log/libvirt/libxl/libxl-driver.log for details
+start e2e-u18-hvm rc=1
+qvm-check: None of qubes: running
+e2e-u18-hvm running? rc=1 (1 = not running)
+INFO: vm.e2e-u18-hvm: Starting qube e2e-u18-hvm
+ERROR: vm.e2e-u18-hvm: Start failed: Requested operation is not valid: PCI device 0000:00:06.0 is in use by driver xenlight, domain e2e-u18-pv
+2026-12-11 09:25:33.298+0000: libxl: libxl_device.c:1224:device_backend_callback: Domain 97:unable to remove device with path /local/domain/5/backend/vif/97/0 - rc -9
+2026-12-11 09:25:33.301+0000: libxl: libxl_domain.c:1585:devices_destroy_cb: Domain 97:libxl__devices_destroy failed
+2026-12-12 07:34:30.488+0000: libxl: libxl_device.c:1224:device_backend_callback: Domain 22:unable to add device with path /local/domain/0/backend/vbd/22/51760 - rc -9
+2026-12-12 07:34:31.011+0000: libxl: libxl_create.c:1785:domcreate_launch_dm: Domain 22:unable to add disk devices
+2026-12-12 07:34:31.316+0000: libxl: libxl_exec.c:117:libxl_report_child_exitstatus: /etc/xen/scripts/qubes-block remove [30113] exited with error status 1
+cleanup unassign rc=0
+
+### 23:34:01 S9b: disable the lab's openQA stub (forces HVM for qubes with PCI devices), run a real PV qube with two NICs
+shutdown e2e-u18-pv rc=0
+[qubes.ext]
+active
+stub loaded: False
+virt_mode=pv
+assign 06 rc=0
+dom0:00_03.0  any device  *sys-net (required: no-strict-reset=True)
+dom0:00_04.0  any device  *sys-net (required: no-strict-reset=True)
+dom0:00_05.0  any device  *e2e-u18-pv (required: no-strict-reset=True)
+dom0:00_06.0  any device  *e2e-u18-pv (required: no-strict-reset=True)
+start e2e-u18-pv rc=0
+domid=13 virt_mode=pv xl-type=                "type": "pv",
+
+### 23:34:38 xl pci-list e2e-u18-pv (what qubesd parses)
+Vdev Device
+00.0 0000:00:05.0
+00.0 0000:00:06.0
+
+### 23:34:38 pciback's own record: backend/pci/13/0
+dev-0 = "0000:00:05.0"
+num_devs = "2"
+vdev-0 = "0000:00:00.00"
+dev-1 = "0000:00:06.0"
+vdev-1 = "0000:00:01.00"
+
+### 23:34:38 guest view (PV, pcifront)
+0000:00:00.0 0x8086:0x10d3 driver=e1000e
+0000:00:01.0 0x8086:0x10d3 driver=e1000e
+eth0             DOWN           52:54:00:12:34:58 <BROADCAST,MULTICAST> 
+eth1             DOWN           52:54:00:12:34:59 <BROADCAST,MULTICAST> 
+eth0 -> 0000:00:00.0
+eth1 -> 0000:00:01.0

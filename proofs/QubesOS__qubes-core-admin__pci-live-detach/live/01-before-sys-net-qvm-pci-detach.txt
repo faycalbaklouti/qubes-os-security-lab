@@ -1,0 +1,62 @@
+boot_id=2c9cd599-70c1-4fa5-b6a1-1b61b3f50be6 host=dom0 date=2026-12-12T22:05:34Z
+nested Qubes OS 4.3.2 lab under KVM (intel-iommu, 4x emulated e1000e), KSM on at L0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+xen-libs-4.19.6-7.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64
+python3-libvirt-10.5.0-3.fc41.x86_64
+virt_caps              : pv hvm hvm_directio pv_directio hap iommu_hap_pt_share gnttab-v1
+xen_version            : 4.19.6
+
+### 22:05:34 libxl view: xl pci-list for the qube and for its stubdomain
+$ xl pci-list sys-net
+(rc=0)
+$ xl pci-list sys-net-dm
+Vdev Device
+00.0 0000:00:06.0
+00.0 0000:00:05.0
+00.0 0000:00:03.0
+00.0 0000:00:04.0
+domid sys-net=1 sys-net-dm=2
+$ xenstore-ls /local/domain/0/backend/pci/1
+xenstore-ls: xs_directory (/local/domain/0/backend/pci/1): No such file or directory
+$ xenstore-ls /local/domain/0/backend/pci/2 | grep -E 'dev-|vdevfn|num_devs'
+ dev-0 = "0000:00:06.0"
+ num_devs = "4"
+ dev-1 = "0000:00:05.0"
+ dev-2 = "0000:00:03.0"
+ dev-3 = "0000:00:04.0"
+
+### 22:05:34 guest view: PCI devices inside sys-net
+00:06.0 Ethernet controller [0200]: Intel Corporation 82574L Gigabit Network Connection [8086:10d3]
+00:07.0 Ethernet controller [0200]: Intel Corporation 82574L Gigabit Network Connection [8086:10d3]
+00:08.0 Ethernet controller [0200]: Intel Corporation 82574L Gigabit Network Connection [8086:10d3]
+00:09.0 Ethernet controller [0200]: Intel Corporation 82574L Gigabit Network Connection [8086:10d3]
+eth0 -> ../../devices/pci0000:00/0000:00:06.0/net/eth0
+eth1 -> ../../devices/pci0000:00/0000:00:07.0/net/eth1
+eth2 -> ../../devices/pci0000:00/0000:00:08.0/net/eth2
+eth3 -> ../../devices/pci0000:00/0000:00:09.0/net/eth3
+
+### 22:05:35 libxl directly: xl pci-detach sys-net 0000:00:06.0
+libxl: error: libxl_device.c:1530:device_addrm_aocomplete: unable to remove device
+xl pci-detach rc=1
+
+### 22:05:35 qvm-device pci unassign + detach (the documented way to hot-unplug)
+Unassigned. To detach you can now restart domain or run: 
+ 	qvm-pci detach sys-net dom0:00_06.0
+unassign rc=0
+detach rc=0
+-- qubesd journal since the detach:
+ERROR: vm.sys-net: Device 00_06.0 already detached
+-- libxl driver log lines since the detach:
+hostdevs in live libvirt XML: 4
+e1000e functions visible in the qube: 4
+dom0:00_03.0  Network: Intel Corporation 82574L Gigabit Network Connection  sys-net (attached)
+dom0:00_04.0  Network: Intel Corporation 82574L Gigabit Network Connection  sys-net (attached)
+dom0:00_05.0  Network: Intel Corporation 82574L Gigabit Network Connection  sys-net (attached)
+dom0:00_06.0  Network: Intel Corporation 82574L Gigabit Network Connection  sys-net (attached)
+
+### 22:05:39 restore the assignment
+assign rc=0
+dom0:00_06.0  Network: Intel Corporation 82574L Gigabit Network Connection  sys-net (attached)
