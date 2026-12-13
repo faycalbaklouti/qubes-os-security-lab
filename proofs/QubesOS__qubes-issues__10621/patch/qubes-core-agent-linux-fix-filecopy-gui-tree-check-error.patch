@@ -1,0 +1,61 @@
+From 6d3055a6ef3cadc9662b796e39548c8078950d56 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:00:49 +0000
+Subject: [PATCH] qvm-copy-to-vm.gnome: show qubes-fs-tree-check errors in a
+ dialog
+
+The graphical file copy runs qubes-fs-tree-check before it asks dom0
+for a target. When that check fails, for example on a symlink to
+/dev/null, the script exited and the message went only to stderr.
+Nobody sees stderr when the copy is started from a file manager, so
+the file was not copied and nothing on screen said so.
+
+Show the message with zenity, or with kdialog for the KDE entry point,
+and keep printing it to stderr.
+
+Fixes QubesOS/qubes-issues#10621
+---
+ qubes-rpc/qvm-copy-to-vm.gnome | 21 ++++++++++++++++++---
+ 1 file changed, 18 insertions(+), 3 deletions(-)
+
+diff --git a/qubes-rpc/qvm-copy-to-vm.gnome b/qubes-rpc/qvm-copy-to-vm.gnome
+index 38e1f6c9..1b5e729a 100755
+--- a/qubes-rpc/qvm-copy-to-vm.gnome
++++ b/qubes-rpc/qvm-copy-to-vm.gnome
+@@ -65,15 +65,30 @@ progress_zenity() {
+     done)
+ }
+ 
++error_dialog() {
++    if [[ $0 == *.kde ]] && type kdialog >/dev/null; then
++        kdialog --error "$1"
++    elif type zenity >/dev/null; then
++        zenity --error --no-markup --text="$1"
++    fi
++}
++
+ 
+-if size=$(/usr/lib/qubes/qubes-fs-tree-check \
+-    --allow-symlinks --allow-directories --machine -- "$@"); then
++# With --machine, qubes-fs-tree-check prints only the total size, or only an
++# error message if it fails, so one capture covers both cases.
++if output=$(/usr/lib/qubes/qubes-fs-tree-check \
++    --allow-symlinks --allow-directories --machine -- "$@" 2>&1); then
+     service=qubes.Filecopy
+ else
+     status=$?
+-    if [[ "$status" -ne 2 ]]; then exit "$status"; fi
++    if [[ "$status" -ne 2 ]]; then
++        printf '%s\n' "$output" >&2
++        error_dialog "$output" || :
++        exit "$status"
++    fi
+     service=qubes.Filecopy+allow-all-names
+ fi
++size=$output
+ 
+ if [[ ${0##*/} == qvm-move-to-vm.* ]]; then
+     description="Moving files..."
+-- 
+2.43.0
+
