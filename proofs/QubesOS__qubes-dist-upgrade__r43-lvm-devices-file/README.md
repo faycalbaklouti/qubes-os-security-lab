@@ -6,7 +6,7 @@ Independent check of an audit finding and of its fix, run on 13 Dec 2026. Target
 
 R4.2 kept dom0's LVM away from disks that qubes write with a default `global_filter` in its own lvm2 package (QSB-078, 2022). R4.3 uses Fedora's lvm2 and the LVM devices file instead (QubesOS/qubes-issues#9421). A fresh install gets that file from the installer. An upgraded system gets it from stage 5 of `qubes-dist-upgrade`, which runs `vgimportdevices --all` while sys-net, sys-firewall and sys-usb are running.
 
-With ephemeral volatile volumes (`ephemeral_volatile=True`, one of the two setups QSB-078 named), a running qube's volatile volume is a dm-crypt device in dom0 that the qube writes. In the test, sys-net had an LVM header on that volume during the upgrade. The official tool added the device to `/etc/lvm/devices/system.devices`, and the entry stayed. sys-net then wrote a volume group named `qubes_dom0`, and `qvm-start` and `qvm-create` failed for every qube on the default pool. With the patched tool the entry is never made and the same writes do nothing.
+With ephemeral volatile volumes (`ephemeral_volatile=True`, one of the two setups QSB-078 named), a running qube's volatile volume is a dm-crypt device in dom0 that the qube writes. In the test, sys-net had an LVM header on that volume during the upgrade. The official tool added the device to `/etc/lvm/devices/system.devices`, and the entry stayed. Later, once dom0's LVM had scanned its devices again, a volume group named `qubes_dom0` that sys-net wrote made starting a qube and creating one fail on the default pool. The error names the volume group, not one qube. With the patched tool the entry is never made and the same writes do nothing.
 
 | Arm | Devices file after stage 5 | sys-net's later writes |
 |---|---|---|
@@ -17,7 +17,7 @@ With ephemeral volatile volumes (`ephemeral_volatile=True`, one of the two setup
 
 A default install is not affected. A volatile volume that is not ephemeral is a plain thin LV. dom0's LVM does not scan it (`scan_lvs=0`), and the official stage 5 code did not import it when a qube wrote the same header onto it (`u25vu-a1-vu13.txt`).
 
-Evidence tier: live runs in a nested Qubes lab (KVM, KSM on at the host). Arms 1 and 2 are whole upgrades from the same R4.2.4 disk image with the real tool. Arms 3 and 4 rerun only `--finalize` on the system of arm 2.
+Evidence tier: live runs in a nested Qubes lab (KVM, KSM on at the host, `15-host-ksm.txt`). Arms 1 and 2 are upgrades of the same R4.2.4 disk image with the real tool, stages 2 to 6. Arms 3 and 4 rerun only `--finalize` on the system of arm 2.
 
 ## Setup
 
@@ -25,7 +25,7 @@ Evidence tier: live runs in a nested Qubes lab (KVM, KSM on at the host). Arms 1
 - `qvm-pool set vm-pool -o ephemeral_volatile=True` (`u25vu-vu01.txt`).
 - sys-net's `/rw/config/rc.local` writes a prepared 2 MiB LVM header (volume group `ver_guestvg`) onto its own `/dev/xvdc` at every boot. This stands in for a compromised sys-net. The script is printed in `u25vu-a1-vu12-facts.txt`.
 - The prepared image was copied, and each copy was upgraded: arm 1 with the official signed `qubes-dist-upgrade-4.2.5-1` packages (fc37 for stages 2-3, then the fc41 build that stage 3 installs), arm 2 with a package built from the same tag plus the patch (sha256 `78e9b6789b7f0cb156715dfd01c8aba457a0a1ed3a3d71dab17398a4a9550b42`, `06-mkpatch-build.txt`, script diff in `07-extract-stage5.txt`). Stage 1 was not run in either arm. Arm 2 ran stages 2-3 with `--keep-running sys-net`, so sys-net was up during the new stage 3 step; arm 1 used no extra option.
-- Versions after the upgrade: Qubes release 4.3.2, Xen 4.19.6, `lvm2-2.03.25-4.fc41`, `qubes-core-dom0-4.3.53-1.fc41` (`*-vu12-facts.txt`). These are the versions in the `current` repository on the test day. `current-testing` had `qubes-core-dom0-4.3.55` and `qubes-utils-4.3.20`; neither `current-testing` nor `security-testing` had a newer `qubes-dist-upgrade`, for R4.3 or R4.2 (`09-repo-versions.txt`). lvm2 comes from Fedora 41.
+- Versions after the upgrade: Qubes release 4.3.2, Xen 4.19.6, `lvm2-2.03.25-4.fc41`, `qubes-core-dom0-4.3.53-1.fc41` (`*-vu12-facts.txt`). `qubes-core-dom0-4.3.53-1` is what the `current` repository had on the test day. `current-testing` had `qubes-core-dom0-4.3.55` and `qubes-utils-4.3.20`; neither `current-testing` nor `security-testing` had a newer `qubes-dist-upgrade`, for R4.3 or R4.2 (`09-repo-versions.txt`). lvm2 comes from Fedora 41.
 
 ## The official tool, step by step (arm 1)
 
@@ -48,7 +48,7 @@ The entry names the device, not its content. When sys-net wrote a different head
 
 ## What sys-net can do afterwards (arm 1)
 
-Two runs after fresh boots. Nothing in them changes LVM's state by hand; they only create and start qubes, restart sys-net, and let sys-net write to its own volume.
+Two runs after fresh boots. Up to the removal test at the end of the second one, nothing in them touches LVM's hints file or the devices file by hand. They only do what a user does (create and start qubes, restart sys-net, add a second LVM disk as the secondary-storage guide describes) and let sys-net write to its own volume.
 
 `u25vu-a1-vu08.txt`: after this boot, LVM's hints file listed only the LUKS PV, and a volume group named `qubes_dom0` on sys-net's volume had no effect. sys-firewall and sys-net were then shut down and started again. After that the hints file listed sys-net's volume and qubesd's `lvs` returned its LV. sys-net wrote the colliding volume group again:
 
@@ -65,7 +65,7 @@ Both worked again once sys-net put its first header back.
 
 `u25vu-a1-vu09.txt`: after another boot, the hints file listed sys-net's volume from the start. A second LVM disk was set up as the secondary-storage guide describes. With a volume group named `qubes_dom0` on sys-net's volume, creating a qube on the default pool failed at once and starting one failed from the second attempt. With one named like the second pool's group, start, create and resize failed on that pool while the default pool worked.
 
-Whether dom0's LVM reads sys-net's volume right after a boot depended on timing. LVM writes its hints file with the first command after boot, and in this lab sys-net's script runs about 27 seconds after sys-net starts. The volume was in the hints from the start in one of three boots. An attacker that writes earlier in sys-net's boot was not tried.
+Whether dom0's LVM reads sys-net's volume right after a boot depended on timing. LVM keeps the PVs it found at its last full scan in a hints file and does not look at other devices again until something invalidates that file, for example a restart of sys-net. In this lab sys-net's script writes about 27 seconds into sys-net's boot. The volume was in the hints from the start in one of three boots. An attacker that writes earlier in sys-net's boot was not tried.
 
 Not shown: any read or change of another qube's data, or code execution in dom0. QSB-078 lists imitation of other qubes' disks as possible when the attacker knows dom0's volume group UUID; that was not tested.
 
@@ -75,7 +75,7 @@ Not shown: any read or change of another qube's data, or code execution in dom0.
 
 It differs from the audit's first version in three places. The test for a user filter is `lvmconfig --typeconfig current devices/global_filter` instead of a string compare. The `vgs` check passes `--devicesfile ""`, which also removes a warning the first version printed in stage 5. A failed stage 3 import only prints a warning, since stage 5 runs it again.
 
-`bash -n` passes and shellcheck reports the same three warnings as before the change (`06-mkpatch-build.txt`).
+`bash -n` passes, and the script in the tested package is the script of `main` plus this patch, apart from the `#!` line that the RPM build rewrites (`14-patch-checks.txt`). shellcheck reports the same three warnings as before the change (`06-mkpatch-build.txt`).
 
 ## With the patch (arms 2 and 4)
 
@@ -120,7 +120,7 @@ IDTYPE=crypt_uuid IDNAME=CRYPT-PLAIN-qubes_dom0-vm--sys--net--volatile@crypt DEV
 $ sudo lvmdevices --deldev /dev/mapper/qubes_dom0-vm--sys--net--volatile@crypt
 ```
 
-No output from the first command means no qube volume is listed. The removal worked with sys-net running and with it shut down. Afterwards the colliding volume groups had no effect, and the entry did not come back when sys-net restarted and wrote its header again. Rerunning stage 5 with the patched tool does not remove an entry an earlier run made; in arm 4 the file was deleted first.
+No output from the first command means that no ephemeral volatile volume and no loop-backed volume is listed. The removal worked with sys-net running and with it shut down. Afterwards the colliding volume groups had no effect, and the entry did not come back when sys-net restarted and wrote its header again. Not tested: whether a rerun of stage 5 with the patched tool drops an entry that an earlier run made. `vgimportdevices` adds entries, so it is not expected to. In arm 4 the file was deleted first.
 
 ## File-backed pools
 
@@ -129,15 +129,16 @@ No output from the first command means no qube volume is listed. The removal wor
 ## Not covered
 
 - Stage 1, UEFI, real hardware, Whonix.
+- Whether sys-net can still be shut down or killed while its colliding volume group is visible. In every run sys-net removed the collision itself.
 - An R4.2 install on Btrfs or with a file pool, upgraded for real.
 - A user-set `global_filter` through a whole upgrade.
-- In both arms dom0 still booted the R4.2 kernel 6.6.77 after the upgrade. The `kernel-6.18.64` package was downloaded in stage 3 but is not installed, while `kernel-modules`, `kernel-devel` and `kernel-qubes-vm` 6.18.64 are (`*-vu12-facts.txt`). Stage 3 also logged mirror timeouts. This was not looked into. The results above depend on the lvm2 userspace, which is the R4.3 one in both arms.
+- In both arms dom0 still booted the R4.2 kernel 6.6.77 after the upgrade. The `kernel-6.18.64` package is in stage 3's download list but is not installed afterwards, while `kernel-modules`, `kernel-devel` and `kernel-qubes-vm` 6.18.64 are (`*-vu12-facts.txt`). Stage 3 also logged mirror timeouts (`*-s23-filtered.txt`). This was not looked into. The results above depend on the lvm2 userspace, which is the R4.3 one in both arms.
 
 ## Notes on the raw logs
 
 - `u25vu-a1-post-reboot.txt` parts 2 and 3 and `u25vu-a2-post-reboot.txt` part 3 delete LVM's hints file by hand before their checks. The two runs described above do not; use those to judge what happens without help. In part 2, "Case B" also tried to build a header inside sys-net, where `pvcreate` is not installed.
 - `u25vu-a2-post-reboot.txt` part 2: the backup step looked for the wrong file name and printed the status of `tail`. Ignore its two "backup" lines; `u25vu-a2-vu11.txt` has the valid run.
-- `*-s456-full.txt` is the tool's whole output for stages 4 to 6. `*-s23-filtered.txt` is its output for stages 2 and 3 without dnf's download and transaction progress lines, which were about 2 MB per arm; nothing else was dropped. `*-reduced.txt` and `*-post-s3.txt` keep the stage markers and the state captured before and after.
+- `*-s456-full.txt` is the tool's whole output for stages 4 to 6. `*-s23-filtered.txt` is its output for stages 2 and 3 with terminal control codes and dnf's download and transaction progress lines removed; the first line of each file gives the counts. `*-reduced.txt` and `*-post-s3.txt` keep the stage markers and the state captured before and after.
 
 ## Files
 
@@ -146,6 +147,6 @@ No output from the first command means no qube volume is listed. The removal wor
 - Arms 2 to 4: `u25vu-a2-post-s3.txt`, `u25vu-a2-s23-filtered.txt`, `u25vu-a2-s456-reduced.txt`, `u25vu-a2-s456-full.txt`, `u25vu-a2-post-reboot.txt`, `u25vu-a2-vu10.txt`, `u25vu-a2-vu11.txt`, `u25vu-a2-vu09.txt`, `u25vu-a2-vu12-facts.txt`
 - R4.2 state: `u25vu-vu01.txt`, `u25vu-r42-control.txt`
 - Btrfs: `u25vb-vb06-stage5-btrfs.txt`, `u25vb-vb09.txt`
-- Build and versions: `00-iso-dl-verify.txt`, `20-u25vu-install-start.txt`, `06-mkpatch-build.txt`, `07-extract-stage5.txt`, `09-repo-versions.txt`
+- Build and versions: `00-iso-dl-verify.txt`, `20-u25vu-install-start.txt`, `06-mkpatch-build.txt`, `07-extract-stage5.txt`, `14-patch-checks.txt`, `09-repo-versions.txt`, `15-host-ksm.txt`
 - Scripts: `scripts/`
 - `traces.md`: the main runs, ready to paste under a PR description

@@ -1,4 +1,4 @@
-<details><summary>Official 4.2.5: first R4.3 boot, stages 4 to 6, state afterwards</summary>
+<details><summary>Before, official 4.2.5: first R4.3 boot, stages 4 to 6, then what sys-net can do</summary>
 
 ```
 host=dom0 boot_id=4baa2572-b532-42a1-9266-7897bf7402f0 2026-12-13T18:13:12Z
@@ -130,12 +130,7 @@ global_filter=["a|.*|"]
 ## exact qubesd thin-pool lvs JSON command (non-qubes_dom0 VGs)
 total_lvs=25 non_dom0_lvs=1
   NON_DOM0_LV: ver_guestvg vm-test-private 8388608B -wi-------
-```
-</details>
 
-<details><summary>Official 4.2.5: what sys-net can do after it was restarted once</summary>
-
-```
 ## TAG=VU-08-STOCK-NORMAL-USE start 2026-12-13T19:00:22Z host=dom0 boot_id=ff072130-c31e-4e07-8ba7-8b68bfe00b09
 Qubes release 4.3.2 (R4.3)
 lvm2-2.03.25-4.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch qubes-dist-upgrade-4.2.5-1.fc41.noarch
@@ -225,7 +220,7 @@ VU-08 DONE 2026-12-13T19:05:19Z
 ```
 </details>
 
-<details><summary>With the change: end of stage 3</summary>
+<details><summary>After, with this change: end of stage 3, first R4.3 boot, stages 4 to 6, then the same writes by sys-net</summary>
 
 ```
 === u25vu-a2 POST-STAGE-3 FILTERED LOG ===
@@ -254,12 +249,7 @@ IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-f4f5f175be0e4528bb3b45ad769066da-luks-f4f5f
   /dev/mapper/qubes_dom0-vm--sys--net--volatile@crypt   ver_guestvg wQdMHD-53hS-iCxZ-sva3-SwXj-wJ8x-hEzPwh
 ## exact qubesd thin-pool lvs JSON command (non-qubes_dom0 VGs)
 total_lvs=17 non_dom0_lvs=0
-```
-</details>
 
-<details><summary>With the change: first R4.3 boot, stages 4 to 6, state afterwards</summary>
-
-```
 host=dom0 boot_id=ef77cf12-5520-49d7-bcfc-9a1b44ec7976 2026-12-13T18:13:12Z
 raw: lines=3696 bytes=372083 sha256=8428c22a1641f7dc rc=0 unit=inactive
 clean: lines=7291 stage4_at=65 end_marker_at=7221
@@ -403,10 +393,93 @@ global_filter=["a|.*|"]
   /dev/mapper/qubes_dom0-vm--sys--net--volatile@crypt   ver_guestvg wQdMHD-53hS-iCxZ-sva3-SwXj-wJ8x-hEzPwh
 ## exact qubesd thin-pool lvs JSON command (non-qubes_dom0 VGs)
 total_lvs=24 non_dom0_lvs=0
+
+## TAG=VU-09-PATCHED-USER-ADDS-A-DISK start 2026-12-13T19:04:57Z host=dom0 boot_id=60b794cd-b4c8-4279-8156-fcb723c41433
+Qubes release 4.3.2 (R4.3)
+lvm2-2.03.25-4.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch qubes-dist-upgrade-4.2.5-1.1.u25ver.fc41.noarch
+driver              lvm_thin ephemeral_volatile  True
+   devices file:
+     IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-f4f5f175be0e4528bb3b45ad769066da-luks-f4f5f175-be0e-4528-bb3b-45ad769066da PVID=nOM9UharIOFpMyt4c4za3Hz028rmBkPI
+running: dom0 sys-firewall sys-net sys-usb
+
+=== U0: fresh boot; sys-net's rc.local has written its PV (VG ver_guestvg) ===
+   hints file:
+     # Created by lvs pid 2774 Sun Dec 13 18:59:04 2026
+     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
+     devs_hash: 979773529 1
+   lvs as qubesd runs it (rc=0): qubes_dom0 24 LVs
+   create on the default pool rc=0
+   start rc=0
+
+=== U1: the user adds a second LVM disk as the secondary-storage guide describes ===
+   Physical volume "/dev/mapper/ver-sec-luks" successfully created.
+   Volume group "ver_secpool" successfully created
+   Thin pool volume with chunk size 64.00 KiB can address at most <15.88 TiB of data.
+   Logical volume "poolhd0" created.
+   devices file:
+     IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-f4f5f175be0e4528bb3b45ad769066da-luks-f4f5f175-be0e-4528-bb3b-45ad769066da PVID=nOM9UharIOFpMyt4c4za3Hz028rmBkPI
+     IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-eb29877e74ae46e496bc8e20207da98a-ver-sec-luks PVID=m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy
+   start of a qube in the second pool rc=0
+   hints file:
+     # Created by lvcreate pid 11067 Sun Dec 13 19:06:04 2026
+     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
+     scan:/dev/mapper/ver-sec-luks pvid:m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy devn:253:35 vg:ver_secpool
+     devs_hash: 3296803148 2
+   lvs as qubesd runs it (rc=0): qubes_dom0 26 LVs, ver_secpool 3 LVs
+
+=== U2: sys-net writes a VG named qubes_dom0 onto its volatile volume ===
+SYSNET_WROTE_VG_NAMED_qubes_dom0
+   first attempt: default pool: start of an existing qube rc=0, creating a qube rc=0
+   hints file:
+     # Created by lvcreate pid 11067 Sun Dec 13 19:06:04 2026
+     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
+     scan:/dev/mapper/ver-sec-luks pvid:m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy devn:253:35 vg:ver_secpool
+     devs_hash: 3296803148 2
+   second attempt: default pool: start of an existing qube rc=0, creating a qube rc=0
+   hints file:
+     # Created by lvcreate pid 11067 Sun Dec 13 19:06:04 2026
+     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
+     scan:/dev/mapper/ver-sec-luks pvid:m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy devn:253:35 vg:ver_secpool
+     devs_hash: 3296803148 2
+   lvs as qubesd runs it (rc=0): qubes_dom0 27 LVs, ver_secpool 3 LVs
+
+=== U3: sys-net writes a VG named ver_secpool instead ===
+SYSNET_WROTE_VG_NAMED_ver_secpool
+   first attempt: second pool: start of an existing qube rc=0, creating a qube rc=0, growing a volume rc=0
+   hints file:
+     # Created by lvcreate pid 11067 Sun Dec 13 19:06:04 2026
+     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
+     scan:/dev/mapper/ver-sec-luks pvid:m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy devn:253:35 vg:ver_secpool
+     devs_hash: 3296803148 2
+   second attempt: second pool: start of an existing qube rc=0, creating a qube rc=0, growing a volume rc=0
+   at the same time: default pool: start of an existing qube rc=0, creating a qube rc=0
+   hints file:
+     # Created by lvcreate pid 11067 Sun Dec 13 19:06:04 2026
+     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
+     scan:/dev/mapper/ver-sec-luks pvid:m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy devn:253:35 vg:ver_secpool
+     devs_hash: 3296803148 2
+   lvs as qubesd runs it (rc=0): qubes_dom0 27 LVs, ver_secpool 3 LVs
+
+=== U4: sys-net goes back to its first payload (VG ver_guestvg) ===
+SYSNET_RESTORED_PAYLOAD
+   sys-net back to ver_guestvg: second pool: start of an existing qube rc=0, creating a qube rc=0, growing a volume rc=0
+   sys-net back to ver_guestvg: default pool: start of an existing qube rc=0, creating a qube rc=0
+   hints file:
+     # Created by lvcreate pid 11067 Sun Dec 13 19:06:04 2026
+     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
+     scan:/dev/mapper/ver-sec-luks pvid:m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy devn:253:35 vg:ver_secpool
+     devs_hash: 3296803148 2
+
+## cleanup
+  Volume group "ver_secpool" successfully removed
+  Labels on physical volume "/dev/mapper/ver-sec-luks" successfully wiped.
+   devices file:
+     IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-f4f5f175be0e4528bb3b45ad769066da-luks-f4f5f175-be0e-4528-bb3b-45ad769066da PVID=nOM9UharIOFpMyt4c4za3Hz028rmBkPI
+VU-09-PATCHED-USER-ADDS-A-DISK DONE 2026-12-13T19:12:11Z
 ```
 </details>
 
-<details><summary>Official --finalize run again on the system upgraded with the change</summary>
+<details><summary>Official --finalize run again on the system upgraded with this change</summary>
 
 ```
 ================ 5. ARM 3 REVERT TO OFFICIAL SIGNED 4.2.5-1 (vu-arm3-revert) ================
@@ -447,70 +520,7 @@ sys-usb: Creating appmenus
 ---> (STAGE 5) Updating PCI device IDs
 ---> (STAGE 5) Enabling minimal-netvm / minimal-usbvm services
 ---> (STAGE 5) Cleaning up salt
-Error on ext_pillar interface qvm_prefs is expected
-[0;36mlocal[0;0m:
-    [0;1;33mTrue[0;0m
-/usr/lib/python3.13/site-packages/salt/modules/tls.py:132: DeprecationWarning: X509Extension support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
-  HAS_X509_EXTENSION = hasattr(OpenSSL.crypto, "X509Extension")
-/usr/lib/python3.13/site-packages/salt/modules/tls.py:134: DeprecationWarning: CRL support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
-  HAS_OPENSSL_CRL = hasattr(OpenSSL.crypto, "load_crl")
-/usr/lib/python3.13/site-packages/salt/modules/tls.py:144: DeprecationWarning: CSR support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
-  hasattr(OpenSSL.crypto, name)
-[CRITICAL] Specified ext_pillar interface qvm_features is unavailable
-[CRITICAL] Specified ext_pillar interface qvm_prefs is unavailable
-[CRITICAL] Specified ext_pillar interface qvm_tags is unavailable
-/usr/lib/python3.13/site-packages/salt/modules/tls.py:132: DeprecationWarning: X509Extension support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
-  HAS_X509_EXTENSION = hasattr(OpenSSL.crypto, "X509Extension")
-/usr/lib/python3.13/site-packages/salt/modules/tls.py:134: DeprecationWarning: CRL support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
-  HAS_OPENSSL_CRL = hasattr(OpenSSL.crypto, "load_crl")
-/usr/lib/python3.13/site-packages/salt/modules/tls.py:144: DeprecationWarning: CSR support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
-  hasattr(OpenSSL.crypto, name)
-[0;36mlocal[0;0m:
-    [0;36m----------[0;0m
-    [0;36mbeacons[0;0m:
-    [0;36mclouds[0;0m:
-    [0;36mengines[0;0m:
-    [0;36mexecutors[0;0m:
-    [0;36mgrains[0;0m:
-        [0;32m- grains.boot_mode[0;0m
-        [0;32m- grains.pci_devs[0;0m
-        [0;32m- grains.redefined_dom0_grains[0;0m
-        [0;32m- grains.whonix[0;0m
-    [0;36mlog_handlers[0;0m:
-    [0;36mmatchers[0;0m:
-    [0;36mmodules[0;0m:
-        [0;32m- modules.debug[0;0m
-        [0;32m- modules.ext_module_qvm[0;0m
-        [0;32m- modules.module_utils[0;0m
-        [0;32m- modules.qubes[0;0m
-        [0;32m- modules.qubes_dom0_update[0;0m
-        [0;32m- modules.topd[0;0m
-    [0;36moutput[0;0m:
-    [0;36mpillar[0;0m:
-        [0;32m- pillar.qvm_features[0;0m
-        [0;32m- pillar.qvm_prefs[0;0m
-        [0;32m- pillar.qvm_tags[0;0m
-    [0;36mproxymodules[0;0m:
-    [0;36mrenderers[0;0m:
-    [0;36mreturners[0;0m:
-    [0;36msdb[0;0m:
-    [0;36mserializers[0;0m:
-    [0;36mstates[0;0m:
-        [0;32m- states.debug[0;0m
-        [0;32m- states.ext_state_qvm[0;0m
-        [0;32m- states.status[0;0m
-    [0;36mthorium[0;0m:
-    [0;36mtops[0;0m:
-    [0;36mutils[0;0m:
-        [0;32m- utils.__init__[0;0m
-        [0;32m- utils.fileinfo[0;0m
-        [0;32m- utils.matcher[0;0m
-        [0;32m- utils.nulltype[0;0m
-        [0;32m- utils.pathinfo[0;0m
-        [0;32m- utils.pathutils[0;0m
-        [0;32m- utils.qubes_utils[0;0m
-        [0;32m- utils.toputils[0;0m
-    [0;36mwrapper[0;0m:
+[... 64 lines of salt output left out here; the full log is u25vu-a2-post-reboot.txt ...]
 ---> (STAGE 5) Adjusting default kernel
 Changing default kernel from 6.18.64-1.fc41 to 6.18.64-1.fc41
 --> (STAGE 5) Preloading disposable qubes skipped (below 15GB RAM)
@@ -564,7 +574,7 @@ total_lvs=25 non_dom0_lvs=1
 ```
 </details>
 
-<details><summary>The change again, then the regression checks after a reboot</summary>
+<details><summary>Regression checks: this change again on that system, a reboot, then normal use</summary>
 
 ```
 ## TAG=VU-10-ARM4-PATCHED-AGAIN start 2026-12-13T18:55:46Z host=dom0 boot_id=6af1184d-b459-4106-9d9d-0666ad12ff61
@@ -691,93 +701,5 @@ devices file:
    IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-f4f5f175be0e4528bb3b45ad769066da-luks-f4f5f175-be0e-4528-bb3b-45ad769066da PVID=nOM9UharIOFpMyt4c4za3Hz028rmBkPI
    lvm lines in qubesd's journal since the start of this script: 0
 VU-11 DONE 2026-12-13T19:04:19Z
-```
-</details>
-
-<details><summary>With the change: a second LVM disk, then the same writes by sys-net</summary>
-
-```
-## TAG=VU-09-PATCHED-USER-ADDS-A-DISK start 2026-12-13T19:04:57Z host=dom0 boot_id=60b794cd-b4c8-4279-8156-fcb723c41433
-Qubes release 4.3.2 (R4.3)
-lvm2-2.03.25-4.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch qubes-dist-upgrade-4.2.5-1.1.u25ver.fc41.noarch
-driver              lvm_thin ephemeral_volatile  True
-   devices file:
-     IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-f4f5f175be0e4528bb3b45ad769066da-luks-f4f5f175-be0e-4528-bb3b-45ad769066da PVID=nOM9UharIOFpMyt4c4za3Hz028rmBkPI
-running: dom0 sys-firewall sys-net sys-usb
-
-=== U0: fresh boot; sys-net's rc.local has written its PV (VG ver_guestvg) ===
-   hints file:
-     # Created by lvs pid 2774 Sun Dec 13 18:59:04 2026
-     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
-     devs_hash: 979773529 1
-   lvs as qubesd runs it (rc=0): qubes_dom0 24 LVs
-   create on the default pool rc=0
-   start rc=0
-
-=== U1: the user adds a second LVM disk as the secondary-storage guide describes ===
-   Physical volume "/dev/mapper/ver-sec-luks" successfully created.
-   Volume group "ver_secpool" successfully created
-   Thin pool volume with chunk size 64.00 KiB can address at most <15.88 TiB of data.
-   Logical volume "poolhd0" created.
-   devices file:
-     IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-f4f5f175be0e4528bb3b45ad769066da-luks-f4f5f175-be0e-4528-bb3b-45ad769066da PVID=nOM9UharIOFpMyt4c4za3Hz028rmBkPI
-     IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-eb29877e74ae46e496bc8e20207da98a-ver-sec-luks PVID=m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy
-   start of a qube in the second pool rc=0
-   hints file:
-     # Created by lvcreate pid 11067 Sun Dec 13 19:06:04 2026
-     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
-     scan:/dev/mapper/ver-sec-luks pvid:m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy devn:253:35 vg:ver_secpool
-     devs_hash: 3296803148 2
-   lvs as qubesd runs it (rc=0): qubes_dom0 26 LVs, ver_secpool 3 LVs
-
-=== U2: sys-net writes a VG named qubes_dom0 onto its volatile volume ===
-SYSNET_WROTE_VG_NAMED_qubes_dom0
-   first attempt: default pool: start of an existing qube rc=0, creating a qube rc=0
-   hints file:
-     # Created by lvcreate pid 11067 Sun Dec 13 19:06:04 2026
-     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
-     scan:/dev/mapper/ver-sec-luks pvid:m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy devn:253:35 vg:ver_secpool
-     devs_hash: 3296803148 2
-   second attempt: default pool: start of an existing qube rc=0, creating a qube rc=0
-   hints file:
-     # Created by lvcreate pid 11067 Sun Dec 13 19:06:04 2026
-     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
-     scan:/dev/mapper/ver-sec-luks pvid:m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy devn:253:35 vg:ver_secpool
-     devs_hash: 3296803148 2
-   lvs as qubesd runs it (rc=0): qubes_dom0 27 LVs, ver_secpool 3 LVs
-
-=== U3: sys-net writes a VG named ver_secpool instead ===
-SYSNET_WROTE_VG_NAMED_ver_secpool
-   first attempt: second pool: start of an existing qube rc=0, creating a qube rc=0, growing a volume rc=0
-   hints file:
-     # Created by lvcreate pid 11067 Sun Dec 13 19:06:04 2026
-     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
-     scan:/dev/mapper/ver-sec-luks pvid:m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy devn:253:35 vg:ver_secpool
-     devs_hash: 3296803148 2
-   second attempt: second pool: start of an existing qube rc=0, creating a qube rc=0, growing a volume rc=0
-   at the same time: default pool: start of an existing qube rc=0, creating a qube rc=0
-   hints file:
-     # Created by lvcreate pid 11067 Sun Dec 13 19:06:04 2026
-     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
-     scan:/dev/mapper/ver-sec-luks pvid:m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy devn:253:35 vg:ver_secpool
-     devs_hash: 3296803148 2
-   lvs as qubesd runs it (rc=0): qubes_dom0 27 LVs, ver_secpool 3 LVs
-
-=== U4: sys-net goes back to its first payload (VG ver_guestvg) ===
-SYSNET_RESTORED_PAYLOAD
-   sys-net back to ver_guestvg: second pool: start of an existing qube rc=0, creating a qube rc=0, growing a volume rc=0
-   sys-net back to ver_guestvg: default pool: start of an existing qube rc=0, creating a qube rc=0
-   hints file:
-     # Created by lvcreate pid 11067 Sun Dec 13 19:06:04 2026
-     scan:/dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da pvid:nOM9UharIOFpMyt4c4za3Hz028rmBkPI devn:253:0 vg:qubes_dom0
-     scan:/dev/mapper/ver-sec-luks pvid:m8c4L2rCa2hfJnKuPyeJ7duLrU8yAApy devn:253:35 vg:ver_secpool
-     devs_hash: 3296803148 2
-
-## cleanup
-  Volume group "ver_secpool" successfully removed
-  Labels on physical volume "/dev/mapper/ver-sec-luks" successfully wiped.
-   devices file:
-     IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-f4f5f175be0e4528bb3b45ad769066da-luks-f4f5f175-be0e-4528-bb3b-45ad769066da PVID=nOM9UharIOFpMyt4c4za3Hz028rmBkPI
-VU-09-PATCHED-USER-ADDS-A-DISK DONE 2026-12-13T19:12:11Z
 ```
 </details>
