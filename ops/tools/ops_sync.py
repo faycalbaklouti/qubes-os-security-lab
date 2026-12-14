@@ -74,6 +74,7 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/run_chain2.sh': 'ops/tools/run_chain2.sh',
     f'{HOME}/sec/ledger/remote_resume.sh': 'ops/tools/remote_resume.sh',
     f'{HOME}/sec/ledger/lane_idle.sh': 'ops/tools/lane_idle.sh',
+    f'{HOME}/sec/ledger/lab-capacity.sh': 'ops/tools/lab-capacity.sh',
     f'{HOME}/sec/ledger/lane_exit_watch.sh': 'ops/tools/lane_exit_watch.sh',
     f'{HOME}/sec/ledger/briefs/GENERIC-RESUME.md': 'ops/tools/GENERIC-RESUME.md',
     f'{HOME}/sec/ledger/remote_chain.sh': 'ops/tools/remote_chain.sh',

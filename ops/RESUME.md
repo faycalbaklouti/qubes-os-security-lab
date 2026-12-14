@@ -165,7 +165,15 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    list) restarts a lane that exits without STATUS by itself, up to two attempts, with the model settings each launch
    writes to `/srv/lanes/<LANE>/lane.conf` and the note `ops/tools/GENERIC-RESUME.md`, and reports it after that. By
    hand: `ops/tools/remote_resume.sh LANE MODEL THINKING NOTE [VERIFIER_MODEL VERIFIER_THINKING]`, which keeps the
-   earlier attempt's files under `attempt-N/`. `/srv/lanes/run_lane.sh` is only a wrapper for `run_lane2.sh`.
+   earlier attempt's files under `attempt-N/`. It first runs `ops/tools/lane_idle.sh` on `aws2` (copy it to
+   `/srv/lanes/`): that refuses while an agent or driver still runs in the lane dir and otherwise stops leftover
+   helpers there (print-mode lanes leave an lsp-daemon behind, which once blocked a restart). `/srv/lanes/run_lane.sh`
+   is only a wrapper for `run_lane2.sh`. Lanes boot private nested labs only after `ops/tools/lab-capacity.sh` (installed as
+   `/srv/e2e/scripts/lab-capacity.sh` on aws3, aws4 and e2e1) prints `CAPACITY OK` (fewer than nproc/6 private labs,
+   load under 3/4 of the cores, 20 GB of RAM left after the lab on big hosts); `REMOTE-LANE-HEADER.md` tells them so and
+   moves CPU-heavy jobs off aws2, which hosts every lane agent. A lane that depends on another one is started by a
+   persistent monitor that waits for the other lane's STATUS and then runs `remote_chain.sh` (re-running it is safe:
+   the launcher refuses a lane that already started).
    For audit lanes use `ops/tools/remote_chain.sh LANE MODEL THINKING VERIFIER_MODEL VERIFIER_THINKING PROMPT`: it
    prepends `ops/tools/REMOTE-LANE-HEADER.md` (hosts, rule paths, no credentials) to the brief and starts
    `ops/tools/run_chain.sh` on `aws2` (copy it to `/srv/lanes/`, and `REMOTE-VERIFY-TEMPLATE.md` to
