@@ -24,7 +24,8 @@ while true; do
       echo "$done_list" | grep -qx "$lane" && continue
       key="$lane $started"
       grep -qxF "$key" "$S" && continue
-      case "$model" in *fable*) fable_down && continue ;; esac
+      # Verifiers write nothing that is submitted, and Opus is the same family as Fable, so they move to Opus instead of waiting.
+      case "$model" in *fable*) if fable_down; then case "$lane" in *-ver|*-XFAM) model=anthropic/claude-opus-5-5 think=max ;; *) continue ;; esac; fi ;; esac
       if [ -n "$model" ] && [ "$attempts" -lt "$MAX_ATTEMPTS" ]; then
         if out=$(LANE_HOST="$host" bash /home/user/sec/ledger/remote_resume.sh "$lane" "$model" "$think" "$NOTE" $vmodel $vthink 2>&1); then
           echo "$key" >> "$S"
