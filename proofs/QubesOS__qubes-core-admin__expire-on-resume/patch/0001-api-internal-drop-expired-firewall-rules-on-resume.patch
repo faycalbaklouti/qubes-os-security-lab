@@ -1,6 +1,6 @@
-From 0160c2c9cda40ce4dba151ac37875928119976b4 Mon Sep 17 00:00:00 2001
+From d66a54e6d4635a99bb9c6569f887b6e09ff10a4b Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
-Date: Mon, 14 Dec 2026 04:50:49 +0000
+Date: Mon, 14 Dec 2026 07:39:27 +0000
 Subject: [PATCH] api/internal: drop expired firewall rules on resume
 
 Temporary (expire=) firewall rules are removed by a timer on the event
@@ -16,15 +16,15 @@ again for the rules that are still valid.
 
 Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
- qubes/api/internal.py       | 14 ++++++++++++++
- qubes/tests/api_internal.py | 28 ++++++++++++++++++++++++++++
+ qubes/api/internal.py       | 15 +++++++++++++++
+ qubes/tests/api_internal.py | 27 +++++++++++++++++++++++++++
  2 files changed, 42 insertions(+)
 
 diff --git a/qubes/api/internal.py b/qubes/api/internal.py
-index 884a72a2..975ad96e 100644
+index 884a72a2..2035df8d 100644
 --- a/qubes/api/internal.py
 +++ b/qubes/api/internal.py
-@@ -403,6 +403,20 @@ class QubesInternalAPI(qubes.api.AbstractQubesAPI):
+@@ -403,6 +403,21 @@ class QubesInternalAPI(qubes.api.AbstractQubesAPI):
          except OSError:
              previously_paused = []
  
@@ -33,12 +33,13 @@ index 884a72a2..975ad96e 100644
 +        # rules that expired meanwhile; saving also re-arms the timer for
 +        # those still valid.
 +        for vm in self.app.domains:
++            if isinstance(vm, qubes.vm.adminvm.AdminVM):
++                continue
++            if not isinstance(vm, qubes.vm.LocalVM):
++                continue
 +            try:
-+                firewall = getattr(vm, "firewall", None)
-+                if firewall is not None and any(
-+                    rule.expire for rule in firewall.rules
-+                ):
-+                    firewall.save()
++                if any(rule.expire for rule in vm.firewall.rules):
++                    vm.firewall.save()
 +            except Exception as e:  # pylint: disable=broad-except
 +                vm.log.warning("Failed to expire firewall rules: %s", str(e))
 +
@@ -46,10 +47,18 @@ index 884a72a2..975ad96e 100644
          # first resume/unpause VMs
          for vm in self.app.domains:
 diff --git a/qubes/tests/api_internal.py b/qubes/tests/api_internal.py
-index 96ed4dd0..8d53dedd 100644
+index 96ed4dd0..f1ee2e6e 100644
 --- a/qubes/tests/api_internal.py
 +++ b/qubes/tests/api_internal.py
-@@ -218,6 +218,34 @@ class TC_00_API_Misc(qubes.tests.QubesTestCase):
+@@ -73,6 +73,7 @@ class TC_00_API_Misc(qubes.tests.QubesTestCase):
+             is_running=mock.Mock(),
+             get_power_state=mock.Mock(),
+             remove_preload_excess=mock.Mock(),
++            firewall=mock.Mock(rules=[]),
+         )
+         vm.features.check_with_template.side_effect = features.get
+         vm.features.get.side_effect = features.get
+@@ -218,6 +219,32 @@ class TC_00_API_Misc(qubes.tests.QubesTestCase):
          )
          self.assertNotIn(("resume", (), {}), paused_vm.mock_calls)
  
@@ -57,13 +66,11 @@ index 96ed4dd0..8d53dedd 100644
 +        expiring_vm = self.create_mockvm(features={"qrexec": True})
 +        expiring_vm.is_running.return_value = True
 +        expiring_vm.get_power_state.return_value = "Paused"
-+        expiring_vm.firewall = mock.Mock()
 +        expiring_vm.firewall.rules = [mock.Mock(expire=None), mock.Mock()]
 +
 +        plain_vm = self.create_mockvm(features={"qrexec": True})
 +        plain_vm.is_running.return_value = True
 +        plain_vm.get_power_state.return_value = "Paused"
-+        plain_vm.firewall = mock.Mock()
 +        plain_vm.firewall.rules = [mock.Mock(expire=None)]
 +
 +        self.domains.update({"expiring": expiring_vm, "plain": plain_vm})
