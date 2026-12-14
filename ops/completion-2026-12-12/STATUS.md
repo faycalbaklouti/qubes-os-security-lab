@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-14 22:24 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-14 22:32 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -31,7 +31,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `CLOSE-11414` | 2026-12-14 19:23 | yes |  | CLOSE-11414: summary |
 | `COMMENTS-20261214` | 2026-12-14 04:30 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-14 21:19 | no |  |  |
-| `COUNCIL` | 2026-12-14 22:22 | no |  |  |
+| `COUNCIL` | 2026-12-14 22:31 | no |  |  |
 | `COVERAGE-GAPS-20261214` | 2026-12-14 06:31 | no |  |  |
 | `D-onion-grater-hsdesc` | 2026-12-12 12:53 | yes | results.json | Lane D: onion-grater cross-workstation HS_DESC observation |
 | `D-review-fable` | 2026-12-12 08:14 | yes | results.json | Hostile review of the onion-grater HS_DESC fix (lane D) |
@@ -202,7 +202,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `FINDINGS-EXP-U38` | 2026-12-14 20:03 | no |  |  |
 | `FINDINGS-EXP-U40` | 2026-12-14 22:09 | no |  |  |
 | `FINDINGS-EXP-U41` | 2026-12-14 20:08 | no |  |  |
-| `FINDINGS-EXP-U42` | 2026-12-14 21:59 | no |  |  |
+| `FINDINGS-EXP-U42` | 2026-12-14 22:27 | no |  |  |
 | `FINDINGS-EXP-U43` | 2026-12-14 20:48 | no |  |  |
 | `FINDINGS-EXP-U44` | 2026-12-14 20:54 | no |  |  |
 | `FINDINGS-EXP-U46` | 2026-12-14 21:06 | no |  |  |
@@ -212,7 +212,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `G-e2e-usbip2` | 2026-12-12 10:17 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-12 11:06 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
 | `G-review-carbon` | 2026-12-12 08:41 | yes | verdicts.json | Lane G-review-carbon: Hostile Review of 6 Linux Kernel RFC Patch Series |
-| `GITHUB-SNAPSHOT` | 2026-12-14 21:26 | no |  |  |
+| `GITHUB-SNAPSHOT` | 2026-12-14 22:30 | no |  |  |
 | `GR-e2e` | 2026-12-12 12:16 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
 | `GR-send` | 2026-12-12 12:24 | no |  |  |
 | `GRUB-KIND-REJUDGE` | 2026-12-14 17:31 | yes |  | GRUB-KIND-REJUDGE summary |
@@ -319,7 +319,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-12 15:42 | no |  |  |
 | `JQ8-1006` | 2026-12-12 15:47 | no |  |  |
 | `JQ9-T6live` | 2026-12-12 16:16 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-14 22:24 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-14 22:28 | no |  |  |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-12 13:38 | no |  |  |

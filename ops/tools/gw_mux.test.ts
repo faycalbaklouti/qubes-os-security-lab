@@ -330,7 +330,7 @@ describe("gw_mux end-to-end", () => {
     });
     await new Promise<void>((resolve) => h2.listen(0, "127.0.0.1", () => resolve()));
     const port = (h2.address() as { port: number }).port;
-    const cli = createMuxClient({ port: 0, upstreams: [`http://127.0.0.1:${port}`], pingIntervalMs: 60_000 });
+    const cli = createMuxClient({ port: 0, upstreams: [`http://127.0.0.1:${port}`], pingIntervalMs: 60_000, transport: "h2" });
     try {
       const res = await fetch(`http://127.0.0.1:${cli.port}/v1/messages`, { method: "POST", body: "{}" });
       expect(res.status).toBe(200);

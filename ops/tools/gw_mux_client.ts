@@ -17,6 +17,9 @@ export interface MuxClientOptions {
   compressMinBytes?: number;
   pingIntervalMs?: number;
   pingTimeoutMs?: number;
+  // http1 (default): pooled HTTP/1.1 keep-alive per tunnel. h2: multiplexed HTTP/2 sessions, which hit HPACK
+  // desyncs (GOAWAY code 9, COMPRESSION_ERROR) between Bun's h2 client and Bun.serve under load (14 Dec).
+  transport?: "http1" | "h2";
 }
 
 interface TunnelSlot {
@@ -37,6 +40,7 @@ export function createMuxClient(opts: MuxClientOptions = {}) {
   const compressMinBytes = opts.compressMinBytes ?? 1024;
   const pingIntervalMs = opts.pingIntervalMs ?? 20_000;
   const pingTimeoutMs = opts.pingTimeoutMs ?? 5_000;
+  const transport = opts.transport ?? (process.env.GW_MUX_TRANSPORT === "h2" ? "h2" : "http1");
 
   const stats = {
     startedAt: Date.now(),
@@ -313,6 +317,72 @@ export function createMuxClient(opts: MuxClientOptions = {}) {
     });
   }
 
+  async function sendViaFetch(
+    slot: TunnelSlot,
+    method: string,
+    reqPath: string,
+    headers: Record<string, string>,
+    body: Uint8Array | undefined,
+    signal: AbortSignal,
+  ): Promise<Response> {
+    slot.active++;
+    let released = false;
+    const release = () => {
+      if (!released) {
+        released = true;
+        slot.active = Math.max(0, slot.active - 1);
+      }
+    };
+    const { "content-length": _length, ...sendHeaders } = headers;
+    let upstream: Response;
+    try {
+      upstream = await fetch(slot.url + reqPath, { method, headers: sendHeaders, body, signal, redirect: "manual" });
+    } catch (err) {
+      release();
+      if (!signal.aborted) {
+        slot.failures++;
+        slot.cooldownUntil = Date.now() + Math.min(10_000, 500 * Math.pow(2, Math.min(slot.failures - 1, 4)));
+      }
+      throw err;
+    }
+    slot.failures = 0;
+    slot.cooldownUntil = 0;
+    const decoded = upstream.headers.has("content-encoding");
+    const outHeaders = new Headers();
+    upstream.headers.forEach((v, k) => {
+      const lk = k.toLowerCase();
+      if (HOP_RES.has(lk)) return;
+      if (decoded && (lk === "content-encoding" || lk === "content-length")) return;
+      outHeaders.append(k, v);
+    });
+    if (!upstream.body) {
+      release();
+      return new Response(null, { status: upstream.status, headers: outHeaders });
+    }
+    const reader = upstream.body.getReader();
+    const stream = new ReadableStream<Uint8Array>({
+      async pull(ctrl) {
+        try {
+          const { value, done } = await reader.read();
+          if (done) {
+            release();
+            ctrl.close();
+            return;
+          }
+          ctrl.enqueue(value);
+        } catch (err) {
+          release();
+          ctrl.error(err);
+        }
+      },
+      cancel(reason) {
+        release();
+        return reader.cancel(reason).catch(() => {});
+      },
+    });
+    return new Response(stream, { status: upstream.status, headers: outHeaders });
+  }
+
   const server = Bun.serve({
     hostname,
     port,
@@ -324,9 +394,10 @@ export function createMuxClient(opts: MuxClientOptions = {}) {
           ...stats,
           uptimeSec: Math.round((Date.now() - stats.startedAt) / 1000),
           compressionRatio: stats.bytesWireOut > 0 ? Number((stats.bytesRawOut / stats.bytesWireOut).toFixed(2)) : 1,
+          transport,
           tunnels: slots.map((s) => ({
             url: s.url,
-            connected: Boolean(s.session && !s.session.closed && !s.session.destroyed),
+            connected: transport === "h2" ? Boolean(s.session && !s.session.closed && !s.session.destroyed) : s.cooldownUntil <= Date.now(),
             active: s.active,
             failures: s.failures,
           })),
@@ -372,7 +443,8 @@ export function createMuxClient(opts: MuxClientOptions = {}) {
         const slot = pickSlot(tried);
         tried.add(slot);
         try {
-          return await sendOnSlot(slot, req.method, url.pathname + url.search, fwdHeaders, wireBody, req.signal);
+          const send = transport === "h2" ? sendOnSlot : sendViaFetch;
+          return await send(slot, req.method, url.pathname + url.search, fwdHeaders, wireBody, req.signal);
         } catch (err) {
           lastErr = err;
           if (req.signal.aborted) {
@@ -401,7 +473,7 @@ export function createMuxClient(opts: MuxClientOptions = {}) {
 
 if (import.meta.main) {
   const client = createMuxClient();
-  console.log(`GW-MUX-CLIENT listening on http://127.0.0.1:${client.port} -> ${process.env.GW_MUX_UPSTREAMS ?? "4011..4014"}`);
+  console.log(`GW-MUX-CLIENT listening on http://127.0.0.1:${client.port} -> ${process.env.GW_MUX_UPSTREAMS ?? "4011..4014"} (${process.env.GW_MUX_TRANSPORT === "h2" ? "h2" : "http1"})`);
   const shutdown = () => { client.stop(); process.exit(0); };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
