@@ -121,13 +121,21 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    `schedule_prompt` (their full texts are in `automations.json`).
 2. Refusal fallback: copy `ops/omo/extensions/refusal-fallback.ts` to `~/.omo/agent/extensions/` and
    `ops/omo/refusal-fallback.json` to `~/.omo/agent/`. A turn that a model declines under its provider's usage policy
-   then runs again on Gemini 4 Neon (xhigh), then Carbon, Opus, Fable and Kimi as the last resort, and the session
+   then runs again on `ai-gateway/gemini/gemini-4-neon` (xhigh), then `ai-gateway/gemini/gemini-4-carbon`, Opus, Fable
+   and Kimi as the last resort (never native `google/gemini-4-neon`, which hung for 11 h on 13 Dec), and the session
    switches back to its own model afterwards. It acts only for sessions under the folders listed in the config.
-3. Availability fallback: copy the `retry` block of `ops/omo/settings.json` into `~/.omo/agent/settings.json`
-   (Opus 5.5, Fable 5.2 and Sonnet 5.5 fall back to Gemini 4 Neon xhigh; each next turn starts on the chosen model).
+3. Availability fallback and permissions: copy the `retry`, `permissionPreset` and `permission` blocks of
+   `ops/omo/settings.json` into `~/.omo/agent/settings.json` (Opus 5.5, Fable 5.2 and Sonnet 5.5 fall back to
+   `ai-gateway/gemini/gemini-4-neon:xhigh`; `full-access` plus allow rules keep tool calls, including paths outside the
+   working folder, from waiting on an approval prompt).
 4. Every instruction the user gave in past sessions is kept in the omo memory repo (`reference/past-user-instructions.md`
    of the `sec-*` agent) and verbatim in `~/sec/ledger/past-user-messages.md`. Both are inside the encrypted
    transcripts backup (`home/user/.omo/memory` and `home/user/sec`); read them before taking over.
 5. Interrupted lanes are restarted as omo workflow runs (mass-ulw). The prompts are built from
    `~/sec/ledger/lanes-aborted-2026-12-12.md` plus one resume digest per lane in `~/sec/ledger/lane-resume/`.
    This workstation has about 5 GB of RAM, so run lanes in waves of about ten.
+6. Upstream freshness: copy `ops/tools/refresh_repos.sh` to `/srv/qubes-lab/scripts/` on the lab host. The 6-hourly
+   loop in `omo-always-on.json` runs it to fetch every audited clone in `/srv/qubes-lab/repos` (fetch only, the
+   `fix/security-hardening` working branches stay as they are) and writes
+   `/srv/qubes-lab/runs/completion-20261212/UPSTREAM-DELTA/<time>/delta.tsv`; when upstream changed it wakes the
+   orchestrator, which starts a review lane for the new upstream commits.

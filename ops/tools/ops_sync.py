@@ -59,6 +59,7 @@ FILES = {  # local path -> repo path
     f'{ORCH}/matrix/LEADS.md': 'ops/completion-2026-12-12/matrix-LEADS.md',
     f'{ORCH}/MEDIA-STUDY.md': 'ops/completion-2026-12-12/MEDIA-STUDY.md',
     f'{ORCH}/log_action.sh': 'ops/tools/log_action.sh',
+    f'{ORCH}/refresh_repos.sh': 'ops/tools/refresh_repos.sh',
     f'{ORCH}/ops_sync.py': 'ops/tools/ops_sync.py',
     f'{ORCH}/backup_transcripts.py': 'ops/tools/backup_transcripts.py',
     f'{ORCH}/K2sub/submit_k2.py': 'ops/tools/examples/submit_issue_pr_comment.py',
