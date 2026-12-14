@@ -79,6 +79,21 @@ export function createMuxClient(opts: MuxClientOptions = {}) {
     }
   }
 
+  // GOAWAY: the server still finishes the streams it accepted, so close the session gracefully (no new
+  // streams, existing ones complete) and let the next request open a fresh session. Destroying it here
+  // cancelled every in-flight model call, and the resulting resets drew more GOAWAYs.
+  function retireSession(slot: TunnelSlot, s: http2.ClientHttp2Session) {
+    if (slot.session === s) {
+      if (slot.pingTimer) {
+        clearInterval(slot.pingTimer);
+        slot.pingTimer = null;
+      }
+      slot.session = null;
+      slot.connecting = null;
+    }
+    try { s.close(); } catch {}
+  }
+
   function ensureSession(slot: TunnelSlot): Promise<http2.ClientHttp2Session> {
     if (slot.session && !slot.session.closed && !slot.session.destroyed) {
       return Promise.resolve(slot.session);
@@ -133,7 +148,7 @@ export function createMuxClient(opts: MuxClientOptions = {}) {
           clearTimeout(timer);
           dropSlot(slot, true);
           reject(err);
-        } else {
+        } else if (slot.session === s) {
           dropSlot(slot, true);
         }
       });
@@ -144,13 +159,14 @@ export function createMuxClient(opts: MuxClientOptions = {}) {
           clearTimeout(timer);
           dropSlot(slot, true);
           reject(new Error(`h2 closed before connect to ${slot.url}`));
-        } else {
+        } else if (slot.session === s) {
           dropSlot(slot, false);
         }
       });
 
-      s.on("goaway", () => {
-        dropSlot(slot, false);
+      s.on("goaway", (code: number, lastStreamID: number) => {
+        console.error(`GOAWAY from ${slot.url} code=${code} lastStreamID=${lastStreamID}`);
+        retireSession(slot, s);
       });
     });
     return slot.connecting;
@@ -279,7 +295,13 @@ export function createMuxClient(opts: MuxClientOptions = {}) {
           reject(new Error("h2 stream closed before response headers"));
         } else if (!streamClosed && streamCtrl) {
           streamClosed = true;
-          try { streamCtrl.close(); } catch {}
+          const code = h2Req.rstCode ?? http2.constants.NGHTTP2_NO_ERROR;
+          if (code !== http2.constants.NGHTTP2_NO_ERROR) {
+            // A reset mid-response must reach the caller as an error, not as a short but complete body.
+            try { streamCtrl.error(new Error(`h2 stream reset mid-response (code ${code})`)); } catch {}
+          } else {
+            try { streamCtrl.close(); } catch {}
+          }
         }
       });
 

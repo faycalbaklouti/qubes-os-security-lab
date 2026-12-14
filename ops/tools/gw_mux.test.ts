@@ -317,6 +317,31 @@ describe("gw_mux end-to-end", () => {
     }
   });
 
+  test("a server GOAWAY lets the in-flight stream finish and is not retried", async () => {
+    const nodeHttp2 = await import("node:http2");
+    let requests = 0;
+    const h2 = nodeHttp2.createServer();
+    h2.on("stream", (stream) => {
+      requests++;
+      stream.respond({ ":status": 200, "content-type": "text/plain" });
+      stream.write("a");
+      stream.session?.goaway(nodeHttp2.constants.NGHTTP2_NO_ERROR, stream.id);
+      setImmediate(() => stream.end("b"));
+    });
+    await new Promise<void>((resolve) => h2.listen(0, "127.0.0.1", () => resolve()));
+    const port = (h2.address() as { port: number }).port;
+    const cli = createMuxClient({ port: 0, upstreams: [`http://127.0.0.1:${port}`], pingIntervalMs: 60_000 });
+    try {
+      const res = await fetch(`http://127.0.0.1:${cli.port}/v1/messages`, { method: "POST", body: "{}" });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe("ab");
+      expect(requests).toBe(1);
+    } finally {
+      cli.stop();
+      h2.close();
+    }
+  });
+
   test("POST /_mux/config raises maxInflight live and immediately drains queued waiters", async () => {
     const releases: Array<() => void> = [];
     let arrived = 0;

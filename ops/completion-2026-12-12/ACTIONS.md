@@ -564,3 +564,4 @@
 - 2026-12-14 21:06 UTC arkenoi/qubes-win-idd-driver#10: retitled  [bug:low] ->  [sec:low] and inserted the security-grounds first paragraph (text by Claude Opus 5.5, lane SEC-KIND-XFAM; judge JQ-SECKIND-CLOSE) https://github.com/arkenoi/qubes-win-idd-driver/issues/10
 - 2026-12-14 21:06 UTC arkenoi/qubes-win-idd-driver#11: retitled  [bug:low] ->  [sec:low] and inserted the security-grounds first paragraph (text by Claude Opus 5.5, lane SEC-KIND-XFAM; judge JQ-SECKIND-CLOSE) https://github.com/arkenoi/qubes-win-idd-driver/pull/11
 - 2026-12-14 21:06 UTC mirage/qubes-mirage-firewall#239: retitled  [bug:mid] ->  [sec:low] and inserted the security-grounds first paragraph (text by Claude Opus 5.5, lane SEC-KIND-XFAM; judge JQ-SECKIND-CLOSE) https://github.com/mirage/qubes-mirage-firewall/issues/239
+- 2026-12-14 22:02 UTC opened https://github.com/QubesOS/openqa-tests-qubesos/pull/70 (head 077adcd14c34, tree e407fbde02dd) (post_apply, verdict EXP-U46-FABLE-PR.json)

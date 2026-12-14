@@ -5,6 +5,7 @@ import fcntl
 import json
 import os
 import re
+import resource
 import shutil
 import signal
 import subprocess
@@ -23,6 +24,12 @@ CRITIC_SLOTS = int(os.environ.get('CRITIC_SLOTS', '32' if (os.cpu_count() or 16)
 BULK_RESERVE = int(os.environ.get('COUNCIL_BULK_RESERVE', '6'))
 BULK_PREFIXES = ('RESUBMIT', 'TIGHTEN')
 ITEM = ''
+# Critics only review: no file they or their tools write may exceed this (a runaway Gemini critic wrote 47.6 GB, 14 Dec).
+CRITIC_MAX_FILE = int(os.environ.get('COUNCIL_CRITIC_MAX_FILE', str(2 << 30)))
+
+
+def limit_critic_files():
+    resource.setrlimit(resource.RLIMIT_FSIZE, (CRITIC_MAX_FILE, CRITIC_MAX_FILE))
 POOL = [('openai/gpt-6.3-astra', 'high'), ('ai-gateway/gemini/gemini-4-neon', 'xhigh'), ('anthropic/claude-opus-5-5', 'high'),
         ('anthropic/claude-fable-5-2', 'high'), ('ai-gateway/gemini/gemini-4-carbon', 'high')]
 REFUSAL = re.compile(r"(?i)\b(can(no|')t|won't|unable to|not able to) (help|assist|comply|review|provide)|cyber safeguards|I'm sorry, but")
@@ -190,7 +197,7 @@ def critique(model, think, prompt_path, out):
         ask += ' You review only: describe each change in words and do not write replacement text or code.'
     proc = subprocess.Popen([OMO, '--mode', 'json', '-p', '--model', model, '--thinking', think, ask],
                             cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            text=True, start_new_session=True)
+                            text=True, start_new_session=True, preexec_fn=limit_critic_files)
     timer = threading.Timer(CRITIC_TIMEOUT, stop_group, args=(proc,))
     timer.start()
     text, code = '', None
