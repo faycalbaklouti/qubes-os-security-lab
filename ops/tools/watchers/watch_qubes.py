@@ -322,6 +322,8 @@ CI_QUERY = """query($after: String) {
 }"""
 
 NOISY_CHECKS = {"codecov/project"}
+# Repository owners of the account's separate graphics project, which another session handles.
+OTHER_PROJECT_OWNERS = {"boykopovar", "dfmbrollins", "flightlessmango"}
 
 
 def post_graphql(token, query, variables=None):
@@ -544,7 +546,7 @@ def fetch_snapshot(token):
         if not node or "repository" not in node:
             continue
         key = f"{node['repository']['nameWithOwner']}#{node['number']}"
-        if key in EXPLICIT_KEYS:
+        if key in EXPLICIT_KEYS or key.split("/", 1)[0] in OTHER_PROJECT_OWNERS:
             continue
         reviews = node.get("reviews") or {"totalCount": 0, "nodes": []}
         activity = [
@@ -591,6 +593,8 @@ def fetch_ci(token):
                 and (c.get("context") or c.get("name")) not in NOISY_CHECKS
             )
             key = f"{pr['repository']['nameWithOwner']}#{pr['number']}"
+            if key.split("/", 1)[0] in OTHER_PROJECT_OWNERS:
+                continue
             ci[key] = {"failing": failing, "conflict": pr["mergeable"] == "CONFLICTING"}
         if not page["pageInfo"]["hasNextPage"]:
             return ci

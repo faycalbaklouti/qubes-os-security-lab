@@ -157,11 +157,19 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    the same aliases as the workstation (`dom0`, `aws3-lab-dom0`, `aws4-lab-dom0`, `e2e1-lab2-dom0`, `e2e1-lab3-dom0`),
    defined in `aws2`'s `/root/.ssh/config` with the lane key, which is authorized on each lab dom0. They have no GitHub
    token: proof folders go in the lane dir under `proof-for-publish/` and the local judge publishes them.
+   Lanes run as omo RPC sessions under `ops/tools/run_lane_rpc.py` (started by `run_lane2.sh` / `run_chain2.sh`, all
+   in `/srv/lanes/`), never in print mode: `omo -p` exits as soon as the agent ends a turn to wait for a monitor or a
+   lab job, and before the refusal fallback can rerun a declined turn. The driver ends the session when the lane's
+   STATUS says done or blocked, and nudges an agent idle for 20 minutes without one. `lane_exit_watch.sh` (always-on
+   list) reports a lane that exits without STATUS; restart it with `ops/tools/remote_resume.sh LANE MODEL THINKING
+   NOTE [VERIFIER_MODEL VERIFIER_THINKING]`, which keeps the earlier attempt's files under `attempt-N/`.
    For audit lanes use `ops/tools/remote_chain.sh LANE MODEL THINKING VERIFIER_MODEL VERIFIER_THINKING PROMPT`: it
    prepends `ops/tools/REMOTE-LANE-HEADER.md` (hosts, rule paths, no credentials) to the brief and starts
    `ops/tools/run_chain.sh` on `aws2` (copy it to `/srv/lanes/`, and `REMOTE-VERIFY-TEMPLATE.md` to
    `/srv/lanes/verify-template.md`), which runs the lane and, when its STATUS says done, a `<LANE>-ver` verifier on
-   another model family. Judges for the queue items stay on the workstation.
+   another model family. Judges for the queue items stay on the workstation. To start many briefs at once, import
+   `ops/tools/launch_wave.mjs` in a js eval cell and call `launchBriefs([ids], { planDir })`: it reads each brief's
+   `Category:` line, maps it to a model, picks the verifier from the other family and skips lane names already used.
 8. Submissions page: `ops/tools/refresh_submissions_job.py` regenerates `docs/submissions.md` (every issue and PR the
    audit opened) in the lab host's tracker checkout under the tracker lock and pushes it through `gate_push.py`; the
    4-hourly loop in `omo-always-on.json` runs it and wakes the orchestrator only when it fails.

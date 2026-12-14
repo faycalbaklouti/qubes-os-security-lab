@@ -16,6 +16,6 @@ scp -q "${SSHO[@]}" "$PROMPT" "aws2:/srv/lanes/$LANE/prompt.md"
 for f in "$@"; do
   scp -q "${SSHO[@]}" "$f" "aws2:/srv/lanes/$LANE/$(basename "$f")"
 done
-ssh "${SSHO[@]}" aws2 "setsid nohup /srv/lanes/run_lane.sh '$LANE' '$MODEL' '$THINK' > /dev/null 2>&1 < /dev/null &"
+ssh "${SSHO[@]}" aws2 "setsid nohup /srv/lanes/run_lane2.sh '$LANE' '$MODEL' '$THINK' > /dev/null 2>&1 < /dev/null &"
 grep -qx "$LANE" /home/user/sec/ledger/lane_status.watch || echo "$LANE" >> /home/user/sec/ledger/lane_status.watch
 echo "REMOTE-LANE-STARTED $LANE $MODEL $THINK"

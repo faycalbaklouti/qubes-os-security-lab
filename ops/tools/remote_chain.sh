@@ -18,7 +18,7 @@ cat /home/user/sec/ledger/briefs/REMOTE-LANE-HEADER.md "$PROMPT" | ssh "${SSHO[@
 for f in "$@"; do
   scp -q "${SSHO[@]}" "$f" "aws2:/srv/lanes/$LANE/$(basename "$f")"
 done
-ssh "${SSHO[@]}" aws2 "setsid nohup /srv/lanes/run_chain.sh '$LANE' '$MODEL' '$THINK' '$VMODEL' '$VTHINK' > /srv/lanes/$LANE.chain.log 2>&1 < /dev/null &"
+ssh "${SSHO[@]}" aws2 "setsid nohup /srv/lanes/run_chain2.sh '$LANE' '$MODEL' '$THINK' '$VMODEL' '$VTHINK' > /srv/lanes/$LANE.chain.log 2>&1 < /dev/null &"
 for l in "$LANE" "$LANE-ver"; do
   grep -qx "$l" /home/user/sec/ledger/lane_status.watch || echo "$l" >> /home/user/sec/ledger/lane_status.watch
 done
