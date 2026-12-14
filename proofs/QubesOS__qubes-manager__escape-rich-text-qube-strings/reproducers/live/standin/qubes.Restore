@@ -1,0 +1,22 @@
+#!/bin/bash
+# Stand-in for a compromised backup qube. hostile-header: every read fails. hostile-data: the header
+# and qubes.xml are served by the real service, the data read fails. Its stderr carries markup.
+mode=$(cat /run/standin-mode 2>/dev/null)
+if [ "$mode" = hostile-header ]; then
+    cat /usr/local/share/standin/restore-stderr.txt >&2
+    exit 1
+fi
+if [ "$mode" = hostile-data ]; then
+    read -r args
+    IFS= read -r paths
+    case "$paths" in
+    *backup-header*|*qubes.xml*)
+        { printf '%s\n%s\n' "$args" "$paths"; cat; } | /etc/qubes-rpc/qubes.Restore.orig
+        exit "${PIPESTATUS[1]}"
+        ;;
+    esac
+    printf '\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377\377'
+    cat /usr/local/share/standin/restore-stderr.txt >&2
+    exit 1
+fi
+exec /etc/qubes-rpc/qubes.Restore.orig
