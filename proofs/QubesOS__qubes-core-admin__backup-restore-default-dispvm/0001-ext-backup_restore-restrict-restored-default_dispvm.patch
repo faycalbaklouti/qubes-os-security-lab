@@ -1,31 +1,34 @@
-From 2aed63d5ae62647fccd93cf0c4832267ccd3e08b Mon Sep 17 00:00:00 2001
+From 90386348bde9aaaff53fabd5f11452039dc172c1 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
 Date: Mon, 14 Dec 2026 06:41:20 +0000
 Subject: [PATCH] ext/backup_restore: restrict restored default_dispvm
 
-In paranoid mode, qvm-backup-restore runs inside a DisposableVM tagged
-backup-restore-mgmt, and 85-admin-backup-restore.policy lets it call
-admin.vm.property.Set on every restored qube. A crafted or untrusted
-backup can therefore set a restored qube's default_dispvm to an existing
-host disposable template that was not part of the backup. Because
-90-default.policy allows qubes.VMShell to @dispvm without prompting,
-starting that restored qube lets it launch a disposable from the
-targeted host disposable template and read its private volume.
+In paranoid mode, qvm-backup-restore runs in a DisposableVM tagged
+backup-restore-mgmt, which 85-admin-backup-restore.policy allows to set
+any property of the qubes being restored. A crafted backup can thus set
+a restored qube's default_dispvm to an existing disposable template
+that is not part of the backup. 90-default.policy allows qubes.VMShell
+to @dispvm, so once started, the restored qube can start a disposable
+of that template and read its private volume.
 
-Restrict admin.vm.property.Set+default_dispvm from callers tagged
-backup-restore-mgmt so only empty values (clearing default_dispvm) or
-targets tagged backup-restore-in-progress (disposable templates restored
-in the same operation) are allowed. Other callers and non-paranoid
-restores are unaffected.
+Let callers tagged backup-restore-mgmt set default_dispvm only to an
+empty value or to a qube tagged backup-restore-in-progress, that is a
+disposable template restored in the same run. Other callers, including
+dom0 and restores without --paranoid-mode, are unaffected.
+
+Fixes QubesOS/qubes-issues#11414
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  qubes/ext/backup_restore.py       | 24 ++++++++-
  qubes/tests/__init__.py           |  1 +
  qubes/tests/ext_backup_restore.py | 82 +++++++++++++++++++++++++++++++
- 3 files changed, 106 insertions(+), 1 deletion(-)
+ rpm_spec/core-dom0.spec.in        |  1 +
+ 4 files changed, 107 insertions(+), 1 deletion(-)
  create mode 100644 qubes/tests/ext_backup_restore.py
 
 diff --git a/qubes/ext/backup_restore.py b/qubes/ext/backup_restore.py
-index 7ed56306..76f40ff5 100644
+index 7ed5630..76f40ff 100644
 --- a/qubes/ext/backup_restore.py
 +++ b/qubes/ext/backup_restore.py
 @@ -21,6 +21,8 @@
@@ -71,7 +74,7 @@ index 7ed56306..76f40ff5 100644
 +                "default_dispvm of a restored domain must be a restored domain"
 +            )
 diff --git a/qubes/tests/__init__.py b/qubes/tests/__init__.py
-index ca9f9c7a..d7549b35 100644
+index ca9f9c7..d7549b3 100644
 --- a/qubes/tests/__init__.py
 +++ b/qubes/tests/__init__.py
 @@ -1894,6 +1894,7 @@ def load_tests(loader, tests, pattern):  # pylint: disable=unused-argument
@@ -84,7 +87,7 @@ index ca9f9c7a..d7549b35 100644
          "qubes.tests.ext_gui",
 diff --git a/qubes/tests/ext_backup_restore.py b/qubes/tests/ext_backup_restore.py
 new file mode 100644
-index 00000000..e891dbc8
+index 0000000..e891dbc
 --- /dev/null
 +++ b/qubes/tests/ext_backup_restore.py
 @@ -0,0 +1,82 @@
@@ -170,6 +173,18 @@ index 00000000..e891dbc8
 +                self.assertEqual(self.vm.default_dispvm.name, "work-dvm")
 +                self.set_default_dispvm(caller, b"")
 +                self.assertIsNone(self.vm.default_dispvm)
+diff --git a/rpm_spec/core-dom0.spec.in b/rpm_spec/core-dom0.spec.in
+index dd2438c..dcf3e12 100644
+--- a/rpm_spec/core-dom0.spec.in
++++ b/rpm_spec/core-dom0.spec.in
+@@ -456,6 +456,7 @@ done
+ %{python3_sitelib}/qubes/tests/events.py
+ %{python3_sitelib}/qubes/tests/ext_admin.py
+ %{python3_sitelib}/qubes/tests/ext_audio.py
++%{python3_sitelib}/qubes/tests/ext_backup_restore.py
+ %{python3_sitelib}/qubes/tests/ext_core_features.py
+ %{python3_sitelib}/qubes/tests/ext_custom_persist.py
+ %{python3_sitelib}/qubes/tests/ext_gui.py
 -- 
-2.43.0
+2.56.1
 
