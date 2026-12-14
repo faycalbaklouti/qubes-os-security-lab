@@ -1,0 +1,32 @@
+# Test policy for the RemoteVM transport-target check. Names only the @P@-* qubes.
+#
+# One system plays both sides, as in qubes-core-admin's TC_10_RemoteVM test:
+#   @P@-work           calling qube
+#   @P@-relay          relay qube, transport RPC test.Relay (that test's script)
+#   @P@-vault-remote   RemoteVM standing for @P@-vault on "the other system"
+#   @P@-drop-remote    RemoteVM standing for @P@-drop on "the other system"
+#   @P@-work-remote    how "the other system" sees the calling qube
+
+# what the calling qube may do (same five rules as the rerun kit)
+test.Where  +direct    @P@-work  @P@-vault-remote  allow
+test.Where  +redirect  @P@-work  @anyvm           allow target=@P@-drop-remote
+test.Where  +default   @P@-work  @default         allow target=@P@-drop-remote
+# the same redirect with the RemoteVM given by UUID (@P@-drop-remote)
+test.Where  +uuidredir  @P@-work  @anyvm          allow target=uuid:@DROPUUID@
+# what "the other system" accepts from the calling qube
+test.Where      *  @P@-work-remote  @P@-vault  allow
+test.Where      *  @P@-work-remote  @P@-drop   allow
+qubes.Filecopy  *  @P@-work-remote  @P@-vault  allow
+qubes.Filecopy  *  @P@-work-remote  @P@-drop   allow
+
+# must keep working: calls between local qubes, to dom0 and to disposables
+test.Where       +local       @P@-work  @P@-vault        allow
+test.Where       +localdeny   @P@-work  @anyvm           deny
+test.Where       +localredir  @P@-work  @anyvm           allow target=@P@-drop
+test.Where       +localask    @P@-work  @anyvm           ask
+test.Where       +dvm         @P@-work  @dispvm          allow
+test.Where       +dvmnamed    @P@-work  @dispvm:@P@-dvm  allow
+@WHO@  +local       @P@-work  dom0             allow
+# file copy without a prompt: to a local qube, and to a RemoteVM as in TC_10_RemoteVM
+qubes.Filecopy  *  @P@-work  @P@-drop         allow
+qubes.Filecopy  *  @P@-work  @P@-drop-remote  allow
