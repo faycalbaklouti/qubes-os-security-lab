@@ -40,34 +40,7 @@ for p in sorted(glob.glob(Q + "/items/*.json")):
 print(json.dumps(out))
 ''' % (Q, R, POST_KINDS)
 
-GEMINI_CHECK = r'''
-import glob, json, os, sys
-lane, mtime = sys.argv[1], float(sys.argv[2])
-cur_gem = 0
-last_gem_end = 0.0
-cur_path = f"/srv/lanes/{lane}/out.jsonl"
-for f in sorted(glob.glob(f"/srv/lanes/{lane}/attempt-*/out.jsonl")) + ([cur_path] if os.path.exists(cur_path) else []):
-    is_cur = (f == cur_path)
-    for line in open(f, "rb"):
-        if b"message_end" not in line or b"gemini" not in line:
-            continue
-        try:
-            m = json.loads(line).get("message") or {}
-        except ValueError:
-            continue
-        if m.get("role") == "assistant" and "gemini" in (m.get("model") or "") and m.get("stopReason") != "error":
-            ts = (m.get("timestamp") or 0) / 1000.0
-            if ts > last_gem_end:
-                last_gem_end = ts
-            if is_cur:
-                cur_gem += 1
-if cur_gem > 0:
-    print(f"FAIL final attempt has {cur_gem} Gemini turns")
-elif last_gem_end > 0 and mtime <= last_gem_end + 120:
-    print(f"FAIL file mtime {int(mtime)} is not after last Gemini turn {int(last_gem_end)}")
-else:
-    print("OK")
-'''
+GEMINI_TEXT_CHECK = open('/home/user/sec/ledger/gemini_text_check.py').read()
 
 REWRITE = r'''
 import hashlib, json, os, sys
@@ -113,17 +86,15 @@ def publish(i):
     if not m:
         return hold(i, 'proof names no proof-for-publish folder')
     folder, name = m.group(1), m.group(2)
-    readme_info = ssh('aws', f'stat -c %Y {folder}/README.md 2>/dev/null; head -n 5 {folder}/README.md 2>/dev/null').stdout
-    readme_lines = readme_info.splitlines()
-    if not readme_lines or not readme_lines[0].isdigit():
+    readme = ssh('aws', f'head -n 5 {folder}/README.md').stdout
+    if not readme:
         return hold(i, f'{folder}/README.md is missing')
-    readme_mtime, readme = readme_lines[0], '\n'.join(readme_lines[1:])
     lane = item.get('lane') or ''
     author_lane = item.get('proof_author_lane') or lane
     rhost = subprocess.run(['bash', '/home/user/sec/ledger/lane_host.sh', author_lane], capture_output=True, text=True).stdout.strip() or 'aws2'
-    gchk = ssh(rhost, f'python3 - {author_lane} {readme_mtime}', GEMINI_CHECK).stdout.strip()
+    gchk = ssh(rhost, f'python3 - {author_lane} {folder}/README.md', GEMINI_TEXT_CHECK).stdout.strip()
     if gchk != 'OK':
-        return hold(i, f'lane {author_lane} on {rhost}: {gchk}; its proof README needs a Claude pass '
+        return hold(i, f'lane {author_lane} on {rhost}: {gchk or "authorship check failed"}; its proof README needs a Claude pass '
                        f'(a Claude lane rewrites it and sets "proof_author_lane") before it is published')
     title = next((ln.lstrip('# ').strip() for ln in readme.splitlines() if ln.startswith('#')), name)
     target = str(item.get('target') or name).split(' ')[0]

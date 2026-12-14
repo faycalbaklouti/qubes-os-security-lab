@@ -90,6 +90,7 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/prejudge_launcher.py': 'ops/tools/prejudge_launcher.py',
     f'{HOME}/sec/ledger/resubmit_apply_loop.sh': 'ops/tools/resubmit_apply_loop.sh',
     f'{HOME}/sec/ledger/proof_step.py': 'ops/tools/proof_step.py',
+    f'{HOME}/sec/ledger/gemini_text_check.py': 'ops/tools/gemini_text_check.py',
     f'{HOME}/sec/ledger/model_path_watch.sh': 'ops/tools/model_path_watch.sh',
     f'{HOME}/sec/ledger/gw_mux_server.ts': 'ops/tools/gw_mux_server.ts',
     f'{HOME}/sec/ledger/gw_mux_client.ts': 'ops/tools/gw_mux_client.ts',

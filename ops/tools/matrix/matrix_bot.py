@@ -240,6 +240,40 @@ def require_orchestrator():
         sys.exit('matrix_bot: only the orchestrator posts to Matrix; lanes write their status to their lane dir')
 
 
+def require_claude_author():
+    """Refuse text written in a turn that runs on a non-Claude model.
+
+    The refusal fallback can keep the orchestrator on Gemini for a while (a stay), and Gemini writes no public prose
+    (user rule, 14 Dec). The writing model is the one of the newest assistant message in the calling omo session's
+    file (PI_SESSION_FILE), which already holds the turn that runs this command. Without PI_SESSION_FILE (not called
+    from an omo session) there is nothing to check."""
+    path = os.environ.get('PI_SESSION_FILE')
+    if not path:
+        return
+    try:
+        with open(path, 'rb') as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 4_000_000))
+            lines = f.read().splitlines()
+    except OSError as err:
+        sys.exit(f'matrix_bot: cannot read the session file to check the writing model ({err}); not posting')
+    for line in reversed(lines):
+        if b'"assistant"' not in line:
+            continue
+        try:
+            msg = json.loads(line).get('message') or {}
+        except ValueError:
+            continue
+        if msg.get('role') != 'assistant':
+            continue
+        model = msg.get('model') or ''
+        if 'claude' not in model:
+            sys.exit(f'matrix_bot: this turn runs on {model or "an unknown model"}; public text is written on Claude only '
+                     '(user rule, 14 Dec), so post it from a Claude turn')
+        return
+    sys.exit('matrix_bot: no assistant message in the session file, so the writing model is unknown; not posting')
+
+
 def norm_key(text):
     return hashlib.sha256(re.sub(r'\s+', ' ', re.sub(r'^\S+ UTC ', '', text.strip().lower())).encode()).hexdigest()[:16]
 
@@ -297,6 +331,7 @@ def cmd_create():
 def cmd_post(args):
     """post [--public] [--ping] FILE|-: post now (steer replies, urgent corrections). Routine status goes through note."""
     require_orchestrator()
+    require_claude_author()
     public, ping = '--public' in args, '--ping' in args
     args = [a for a in args if a not in ('--public', '--ping')]
     text = sys.stdin.read() if args[0] == '-' else open(args[0]).read()
@@ -418,6 +453,7 @@ def cmd_edit(args):
     """edit [--ping] EVENT_ID FILE: replace one of our posts in the status room. Never edit in other people's rooms:
     each edit reaches bridged and older clients there as a new message."""
     require_orchestrator()
+    require_claude_author()
     if '--public' in args:
         sys.exit('matrix_bot: no edits in other people\'s rooms (each edit shows up as a new message there)')
     ping = '--ping' in args
@@ -430,6 +466,7 @@ def cmd_note(args):
     """note [--started|--finished|--lead|--resolved] [--reply-to EVENT] TEXT...|-: post one short live note now.
     Only new information: an exact repeat is refused, and lists or tables already posted are never re-posted."""
     require_orchestrator()
+    require_claude_author()
     labels = {'--started': 'Started', '--finished': 'Finished', '--lead': 'Unconfirmed lead', '--resolved': 'Lead resolved'}
     label = next((v for k, v in labels.items() if k in args), None)
     reply = None

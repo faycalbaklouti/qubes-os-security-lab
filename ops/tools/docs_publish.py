@@ -8,34 +8,7 @@ R = '/srv/qubes-lab/runs/completion-20261212'
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
 LOCK = '/tmp/opencode/completion-20261212/.tracker.lock'
 GATE = '/tmp/opencode/completion-20261212/gate_push.py'
-GEMINI_CHECK = r'''
-import glob, json, os, sys
-lane, mtime = sys.argv[1], float(sys.argv[2])
-cur_gem = 0
-last_gem_end = 0.0
-cur_path = f"/srv/lanes/{lane}/out.jsonl"
-for f in sorted(glob.glob(f"/srv/lanes/{lane}/attempt-*/out.jsonl")) + ([cur_path] if os.path.exists(cur_path) else []):
-    is_cur = (f == cur_path)
-    for line in open(f, "rb"):
-        if b"message_end" not in line or b"gemini" not in line:
-            continue
-        try:
-            m = json.loads(line).get("message") or {}
-        except ValueError:
-            continue
-        if m.get("role") == "assistant" and "gemini" in (m.get("model") or "") and m.get("stopReason") != "error":
-            ts = (m.get("timestamp") or 0) / 1000.0
-            if ts > last_gem_end:
-                last_gem_end = ts
-            if is_cur:
-                cur_gem += 1
-if cur_gem > 0:
-    print(f"FAIL final attempt has {cur_gem} Gemini turns")
-elif last_gem_end > 0 and mtime <= last_gem_end + 120:
-    print(f"FAIL file mtime {int(mtime)} is not after last Gemini turn {int(last_gem_end)}")
-else:
-    print("OK")
-'''
+GEMINI_TEXT_CHECK = open('/home/user/sec/ledger/gemini_text_check.py').read()
 COUNCIL_CLEAN = r'''
 import glob, os, re
 rounds = []
@@ -65,17 +38,16 @@ def lane_host(lane):
 def main(lane):
     d = f'{R}/{lane}'
     rhost = lane_host(lane)
-    head = ssh('aws', f'head -n1 {d}/STATUS; test -f {d}/PUBLISHED.md && echo PUBLISHED; test -s {d}/docs.patch && stat -c "PATCHMTIME %Y" {d}/docs.patch').stdout.splitlines()
+    head = ssh('aws', f'head -n1 {d}/STATUS; test -f {d}/PUBLISHED.md && echo PUBLISHED; test -s {d}/docs.patch && echo HASPATCH').stdout.splitlines()
     if not head or not head[0].lower().startswith('done'):
         return fail(lane, f'STATUS is {head[:1]}')
     if 'PUBLISHED' in head:
         return 0
-    pm = next((ln.split()[1] for ln in head if ln.startswith('PATCHMTIME ')), '')
-    if not pm:
+    if 'HASPATCH' not in head:
         return fail(lane, 'no docs.patch')
-    gchk = ssh(rhost, f'python3 - {lane} {pm}', GEMINI_CHECK).stdout.strip()
+    gchk = ssh(rhost, f'python3 - {lane} {d}/docs.patch patch', GEMINI_TEXT_CHECK).stdout.strip()
     if gchk != 'OK':
-        return fail(lane, f'on {rhost}: {gchk}; needs a Claude rewrite first')
+        return fail(lane, f'on {rhost}: {gchk or "authorship check failed"}; needs a Claude rewrite first')
     council = ''
     for host in (rhost, 'aws2', 'aws'):
         council = ssh(host, 'python3 -', COUNCIL_CLEAN % {'lane': lane}).stdout.strip()

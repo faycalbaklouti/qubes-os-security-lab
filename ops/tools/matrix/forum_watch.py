@@ -26,7 +26,8 @@ LOG = os.path.join(HERE, 'forum-inbox.jsonl')
 UA = {'User-Agent': 'qubes-audit-monitor/1.0 (+https://github.com/faycalbaklouti/qubes-os-security-lab)',
       'Accept': 'application/json'}
 PROJECT_MAINTAINERS = {'palainp': 'qubes-mirage-firewall / mirage unikernels', 'hannesm': 'mirage / robur',
-                       'reynir': 'robur / qubes-mirage-ssh-agent', 'arkenoi': 'qubes-win-idd-driver, qubes-dispvm-fetch'}
+                       'reynir': 'robur / qubes-mirage-ssh-agent', 'arkenoi': 'qubes-win-idd-driver, qubes-dispvm-fetch',
+                       'UberFubar': 'Nio692001/qubes-bsd-guests'}
 
 
 def get(path):
