@@ -27,16 +27,31 @@ export interface MuxServerOptions {
 
 class Semaphore {
   private active = 0;
+  private limitVal: number;
   private waiters: Array<{ resolve: () => void; reject: (err: Error) => void; signal?: AbortSignal; onAbort?: () => void }> = [];
 
-  constructor(readonly limit: number) {}
+  constructor(limit: number) {
+    this.limitVal = limit;
+  }
 
+  get limit() { return this.limitVal; }
   get inFlight() { return this.active; }
   get queued() { return this.waiters.length; }
 
+  setLimit(nextLimit: number) {
+    this.limitVal = Math.max(1, Math.floor(nextLimit));
+    while (this.active < this.limitVal && this.waiters.length > 0) {
+      const next = this.waiters.shift()!;
+      if (next.signal && next.onAbort) next.signal.removeEventListener("abort", next.onAbort);
+      if (next.signal?.aborted) continue;
+      this.active++;
+      next.resolve();
+    }
+  }
+
   acquire(signal?: AbortSignal): Promise<void> {
     if (signal?.aborted) return Promise.reject(new Error("aborted while queued"));
-    if (this.active < this.limit) {
+    if (this.active < this.limitVal) {
       this.active++;
       return Promise.resolve();
     }
@@ -59,12 +74,14 @@ class Semaphore {
   }
 
   release() {
-    while (this.waiters.length > 0) {
-      const next = this.waiters.shift()!;
-      if (next.signal && next.onAbort) next.signal.removeEventListener("abort", next.onAbort);
-      if (next.signal?.aborted) continue;
-      next.resolve();
-      return;
+    if (this.active <= this.limitVal) {
+      while (this.waiters.length > 0) {
+        const next = this.waiters.shift()!;
+        if (next.signal && next.onAbort) next.signal.removeEventListener("abort", next.onAbort);
+        if (next.signal?.aborted) continue;
+        next.resolve();
+        return;
+      }
     }
     if (this.active > 0) this.active--;
   }
@@ -182,7 +199,7 @@ function startConnectBridge(sockPath: string, connectCmd: string[], stats: Recor
 export function createMuxServer(opts: MuxServerOptions = {}) {
   const port = opts.port ?? Number(process.env.GW_MUX_PORT ?? "4002");
   const hostname = opts.hostname ?? "127.0.0.1";
-  const maxInflight = opts.maxInflight ?? Number(process.env.GW_MAX_INFLIGHT ?? "48");
+  const maxInflight = opts.maxInflight ?? Number(process.env.GW_MAX_INFLIGHT ?? "96");
   const maxIdleSockets = opts.maxIdleSockets ?? maxInflight;
   const idleSocketTimeoutSec = opts.idleSocketTimeoutSec ?? 120;
   const connectCmd = opts.connectCmd ?? ["qrexec-client-vm", "", "qubes.ConnectTCP+4001"];
@@ -220,10 +237,17 @@ export function createMuxServer(opts: MuxServerOptions = {}) {
           ...stats,
           inFlight: sem.inFlight,
           queued: sem.queued,
-          maxInflight,
+          maxInflight: sem.limit,
           uptimeSec: Math.round((Date.now() - stats.startedAt) / 1000),
           compressionRatio: stats.bytesWireIn > 0 ? Number((stats.bytesRawIn / stats.bytesWireIn).toFixed(2)) : 1,
         });
+      }
+      if (url.pathname === "/_mux/config" && req.method === "POST") {
+        const cfg = await req.json().catch(() => ({})) as { maxInflight?: number };
+        if (typeof cfg.maxInflight === "number" && cfg.maxInflight >= 1 && cfg.maxInflight <= 256) {
+          sem.setLimit(cfg.maxInflight);
+        }
+        return Response.json({ maxInflight: sem.limit, inFlight: sem.inFlight, queued: sem.queued });
       }
 
       stats.requests++;
@@ -369,7 +393,7 @@ export function createMuxServer(opts: MuxServerOptions = {}) {
 if (import.meta.main) {
   process.on("SIGPIPE", () => {});
   const mux = createMuxServer();
-  console.log(`GW-MUX-SERVER listening on http://127.0.0.1:${mux.port} (http2+http1, maxInflight=${process.env.GW_MAX_INFLIGHT ?? "48"})`);
+  console.log(`GW-MUX-SERVER listening on http://127.0.0.1:${mux.port} (http2+http1, maxInflight=${process.env.GW_MAX_INFLIGHT ?? "96"})`);
   const shutdown = () => { mux.stop(); process.exit(0); };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);

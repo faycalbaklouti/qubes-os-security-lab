@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import fcntl
 import json
 import re
 import subprocess
@@ -7,6 +8,7 @@ import sys
 R = '/srv/qubes-lab/runs/completion-20261212'
 Q = f'{R}/JUDGE-QUEUE'
 PUBLISH = '/tmp/opencode/completion-20261212/publish_and_push.py'
+PROOF_LOCK = '/tmp/opencode/completion-20261212/.proof_step.lock'
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
 POST_KINDS = ('comment', 'reply', 'issue-edit', 'new-issue', 'new-pr', 'pr-revision', 'pr-keep', 'pr-body-edit')
 PLACEHOLDERS = ('<PROOF_URL>', 'PROOF_PERMALINK', 'TRACKER_PROOF_URL', 'PROOF_URL', '<PROOF>')
@@ -105,6 +107,8 @@ def hold(i, why):
 
 def publish(i):
     item = json.loads(ssh('aws', f'cat {Q}/items/{i}.json').stdout)
+    if str(item.get('proof') or '').startswith('http'):
+        return
     m = FOLDER_RE.search(str(item.get('proof')))
     if not m:
         return hold(i, 'proof names no proof-for-publish folder')
@@ -145,11 +149,13 @@ def shell_quote(s):
 
 
 def main():
-    for i in json.loads(ssh('aws', 'python3 -', LIST).stdout or '[]'):
-        try:
-            publish(i)
-        except Exception as err:
-            print(f'PROOF-FAIL {i}: {type(err).__name__}: {err}', flush=True)
+    with open(PROOF_LOCK, 'w') as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        for i in json.loads(ssh('aws', 'python3 -', LIST).stdout or '[]'):
+            try:
+                publish(i)
+            except Exception as err:
+                print(f'PROOF-FAIL {i}: {type(err).__name__}: {err}', flush=True)
 
 
 if __name__ == '__main__':

@@ -316,4 +316,59 @@ describe("gw_mux end-to-end", () => {
       abrupt.stop(true);
     }
   });
+
+  test("POST /_mux/config raises maxInflight live and immediately drains queued waiters", async () => {
+    const releases: Array<() => void> = [];
+    let arrived = 0;
+    let notifyArrived: (() => void) | null = null;
+    const waitArrived = (target: number) =>
+      arrived >= target
+        ? Promise.resolve()
+        : new Promise<void>((res) => {
+            const check = () => {
+              if (arrived >= target) res();
+              else notifyArrived = check;
+            };
+            notifyArrived = check;
+          });
+    const fakeGw = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: 0,
+      fetch() {
+        arrived++;
+        notifyArrived?.();
+        return new Promise((resolve) => {
+          releases.push(() => resolve(new Response("ok")));
+        });
+      },
+    });
+    const srv = createMuxServer({ port: 0, upstreamUrl: `http://127.0.0.1:${fakeGw.port}`, maxInflight: 1 });
+    try {
+      const p1 = fetch(`http://127.0.0.1:${srv.port}/r1`).then((r) => r.text());
+      await waitArrived(1);
+      const p2 = fetch(`http://127.0.0.1:${srv.port}/r2`).then((r) => r.text());
+      // Wait until p2 is observed in the server queue
+      while ((await (await fetch(`http://127.0.0.1:${srv.port}/_mux/stats`)).json()).queued < 1) {
+        await Bun.sleep(10);
+      }
+      const cfgRes = await (await fetch(`http://127.0.0.1:${srv.port}/_mux/config`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ maxInflight: 4 }),
+      })).json();
+      expect(cfgRes.maxInflight).toBe(4);
+      await waitArrived(2);
+      expect(arrived).toBe(2);
+      for (const r of releases) r();
+      expect(await Promise.all([p1, p2])).toEqual(["ok", "ok"]);
+      const sStats = await (await fetch(`http://127.0.0.1:${srv.port}/_mux/stats`)).json();
+      expect(sStats.inFlight).toBe(0);
+      expect(sStats.queued).toBe(0);
+    } finally {
+      for (const r of releases) r();
+      srv.stop();
+      fakeGw.stop(true);
+    }
+  });
 });
