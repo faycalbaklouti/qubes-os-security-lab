@@ -80,13 +80,14 @@ Shared-host rules (locks, memory, cleanup) are in `BRIEF.md`.
 | What | Where |
 |---|---|
 | Credentials, SSH keys, signing key, Radicle key (encrypted) | `ops/secrets/resume-secrets.tar.gpg` (see `ops/secrets/README.md`) |
-| Full opencode/OmO transcripts and agent state (encrypted) | GitHub releases of this repository tagged `ops-backup-<date>` (newest three kept), the lab host's `/srv/qubes-lab/backups/workstation/`, and the Radicle backup repository |
+| Full opencode/OmO transcripts and agent state (encrypted), including the remote lane host's omo sessions, memory and lane transcripts under `aws2/` | GitHub releases of this repository tagged `ops-backup-<date>` (newest three kept), the lab host's `/srv/qubes-lab/backups/workstation/`, and the Radicle backup repository |
 | This repository, mirrored peer to peer | Radicle (IDs and seed URLs in `ops/radicle.md`) |
 
 The credentials bundle and the transcripts backups use the same passphrase (`RESUME-PASSPHRASE.txt`), which is
 not stored anywhere public. The Radicle key has its own passphrase (`RAD-PASSPHRASE.txt`, kept inside the
 credentials bundle; see `ops/radicle.md`). Decrypt a transcripts
-backup with `gpg --decrypt <file>.tar.zst.gpg | zstd -d | tar -x`. `ops/tools/backup_transcripts.py` makes a new
+backup with `gpg --decrypt <file>.tar.zst.gpg | zstd -d | tar -xi` (the archive holds two tar parts, the workstation's and
+the remote lane host's under `aws2/`; without `-i` tar stops after the first). `ops/tools/backup_transcripts.py` makes a new
 one; `ops/tools/ops_sync.py` refreshes this folder and the credentials bundle.
 
 ## 7. Restart the always-on parts after a restore
@@ -161,8 +162,10 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    in `/srv/lanes/`), never in print mode: `omo -p` exits as soon as the agent ends a turn to wait for a monitor or a
    lab job, and before the refusal fallback can rerun a declined turn. The driver ends the session when the lane's
    STATUS says done or blocked, and nudges an agent idle for 20 minutes without one. `lane_exit_watch.sh` (always-on
-   list) reports a lane that exits without STATUS; restart it with `ops/tools/remote_resume.sh LANE MODEL THINKING
-   NOTE [VERIFIER_MODEL VERIFIER_THINKING]`, which keeps the earlier attempt's files under `attempt-N/`.
+   list) restarts a lane that exits without STATUS by itself, up to two attempts, with the model settings each launch
+   writes to `/srv/lanes/<LANE>/lane.conf` and the note `ops/tools/GENERIC-RESUME.md`, and reports it after that. By
+   hand: `ops/tools/remote_resume.sh LANE MODEL THINKING NOTE [VERIFIER_MODEL VERIFIER_THINKING]`, which keeps the
+   earlier attempt's files under `attempt-N/`. `/srv/lanes/run_lane.sh` is only a wrapper for `run_lane2.sh`.
    For audit lanes use `ops/tools/remote_chain.sh LANE MODEL THINKING VERIFIER_MODEL VERIFIER_THINKING PROMPT`: it
    prepends `ops/tools/REMOTE-LANE-HEADER.md` (hosts, rule paths, no credentials) to the brief and starts
    `ops/tools/run_chain.sh` on `aws2` (copy it to `/srv/lanes/`, and `REMOTE-VERIFY-TEMPLATE.md` to

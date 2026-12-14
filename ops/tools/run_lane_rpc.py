@@ -83,7 +83,18 @@ def main():
             proc.wait(timeout=120)
         except Exception:
             proc.kill()
+        stop_leftovers()
         return 0 if reason.startswith("STATUS") else 1
+
+
+def stop_leftovers():
+    keep = {os.getpid(), os.getppid()}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if int(pid) not in keep and os.readlink(f"/proc/{pid}/cwd") == LANE_DIR:
+                os.kill(int(pid), 15)
+        except (OSError, ProcessLookupError):
+            pass
 
 
 if __name__ == "__main__":
