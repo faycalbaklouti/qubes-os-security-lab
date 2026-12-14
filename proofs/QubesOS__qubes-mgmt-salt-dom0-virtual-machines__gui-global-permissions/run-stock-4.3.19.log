@@ -1,0 +1,1015 @@
+
+== Install the package ==
+$ rpm -K rpms/qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch.rpm
+rpms/qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch.rpm: digests signatures OK
+$ rpm -Uvh --oldpackage rpms/qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch.rpm
+Verifying...                          ########################################
+Preparing...                          ########################################
+Updating / installing...
+qubes-mgmt-salt-dom0-virtual-machines-########################################
+Cleaning up / removing...
+qubes-mgmt-salt-dom0-virtual-machines-########################################
+exit code: 0
+$ rpm -V qubes-mgmt-salt-dom0-virtual-machines; echo "exit code: $?"
+exit code: 0
+# the test builds share one changelog date, so their files have the same mtime, and Salt would keep rendering its cached copy of the previous build
+$ qubesctl saltutil.clear_cache > /dev/null; qubesctl saltutil.sync_all refresh=true > /dev/null; echo "exit code: $?"
+exit code: 0
+
+== Package under test ==
+$ date -u +%FT%TZ; cat /etc/qubes-release; uname -r; xl info xen_version
+2026-12-14T20:04:40Z
+Qubes release 4.3.2 (R4.3)
+6.18.64-1.qubes.fc41.x86_64
+4.19.6
+$ rpm -q qubes-mgmt-salt-dom0-virtual-machines qubes-mgmt-salt qubes-core-dom0 qubes-core-qrexec-dom0 qubes-core-admin-client salt
+qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch
+qubes-mgmt-salt-4.2.4-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+salt-3007.15-2.fc41.noarch
+# enabled dom0 package repositories
+$ awk '/^\[/{s=$0} /^enabled *= *1/{print s}' /etc/yum.repos.d/qubes-dom0.repo
+[qubes-dom0-current]
+$ sha256sum /srv/formulas/base/virtual-machines-formula/qvm/template-gui.jinja
+67dcc75207e9a3e7d6a8e5124f603c48493205752b104dc98fbc5bf109da6080  /srv/formulas/base/virtual-machines-formula/qvm/template-gui.jinja
+
+== Reset: no interface qube, policy and pillar as shipped ==
+$ grep -c sys-gui /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro /etc/qubes/policy.d/include/admin-local-rwx; ls /etc/qubes/policy.d/ | grep -c gui-sys-gui
+/etc/qubes/policy.d/include/admin-global-rwx:0
+/etc/qubes/policy.d/include/admin-global-ro:0
+/etc/qubes/policy.d/include/admin-local-rwx:0
+0
+$ stat -c '%U:%G %a %n' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+root:qubes 664 /etc/qubes/policy.d/include/admin-global-rwx
+root:qubes 664 /etc/qubes/policy.d/include/admin-global-ro
+
+== 1. Set up sys-gui with the shipped pillar (rwx) ==
+$ cat /srv/pillar/base/qvm/sys-gui.sls; echo
+qvm:
+    sys-gui:
+        admin-global-permissions: 'rwx'
+        dummy-modules:
+            - psu
+            - backlight
+$ qubesctl top.enable qvm.sys-gui > /dev/null; qubesctl top.enable qvm.sys-gui pillar=True > /dev/null
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/1-setup-rwx.log; echo "exit code: ${PIPESTATUS[0]}"
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:132: DeprecationWarning: X509Extension support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_X509_EXTENSION = hasattr(OpenSSL.crypto, "X509Extension")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:134: DeprecationWarning: CRL support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_OPENSSL_CRL = hasattr(OpenSSL.crypto, "load_crl")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:144: DeprecationWarning: CSR support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  hasattr(OpenSSL.crypto, name)
+local:
+----------
+          ID: /usr/share/xsessions/sys-gui.desktop
+    Function: file.managed
+      Result: True
+     Comment: File /usr/share/xsessions/sys-gui.desktop updated
+     Started: 20:04:49.537414
+    Duration: 2.34 ms
+     Changes:   
+              ----------
+              diff:
+                  New file
+----------
+          ID: sys-gui
+    Function: qvm.vm
+      Result: True
+     Comment: ====== ['present'] ======
+              /usr/bin/qvm-create sys-gui --class=AppVM --template=fedora-44-xfce --label=black 
+              
+              ====== ['prefs'] ======
+              
+              
+              ====== ['service'] ======
+              
+              
+              ====== ['features'] ======
+     Started: 20:04:49.539837
+    Duration: 2188.012 ms
+     Changes:   
+              ----------
+              qvm.features:
+                  ----------
+                  qvm.features:
+                      ----------
+                      gui-allow-fullscreen:
+                          ----------
+                          new:
+                              1
+                          old:
+                              None
+                      gui-secure-copy-sequence:
+                          ----------
+                          new:
+                              none
+                          old:
+                              None
+                      gui-secure-paste-sequence:
+                          ----------
+                          new:
+                              none
+                          old:
+                              None
+              qvm.prefs:
+                  ----------
+                  qvm.create:
+                      ----------
+                      audiovm:
+                          ----------
+                          new:
+                              dom0
+                          old:
+                              *default*
+                      autostart:
+                          ----------
+                          new:
+                              True
+                          old:
+                              *default*
+                      guivm:
+                          ----------
+                          new:
+                              dom0
+                          old:
+                              *default*
+                      netvm:
+                          ----------
+                          new:
+                              None
+                          old:
+                              *default*
+              qvm.service:
+                  ----------
+                  qvm.service:
+                      ----------
+                      dummy-backlight:
+                          ----------
+                          new:
+                              Enabled
+                          old:
+                              Missing
+                      dummy-psu:
+                          ----------
+                          new:
+                              Enabled
+                          old:
+                              Missing
+                      guivm:
+                          ----------
+                          new:
+                              Enabled
+                          old:
+                              Missing
+                      guivm-gui-agent:
+                          ----------
+                          new:
+                              Enabled
+                          old:
+                              Missing
+----------
+          ID: sys-gui-rpc
+    Function: file.managed
+        Name: /etc/qubes/policy.d/50-gui-sys-gui.policy
+      Result: True
+     Comment: File /etc/qubes/policy.d/50-gui-sys-gui.policy updated
+     Started: 20:04:51.728247
+    Duration: 4.05 ms
+     Changes:   
+              ----------
+              diff:
+                  New file
+----------
+          ID: sys-gui-admin-local-rwx
+    Function: file.append
+        Name: /etc/qubes/policy.d/include/admin-local-rwx
+      Result: True
+     Comment: Appended 2 lines
+     Started: 20:04:51.732422
+    Duration: 8.371 ms
+     Changes:   
+              ----------
+              diff:
+                  --- 
+                  
+                  +++ 
+                  
+                  @@ -8,3 +8,5 @@
+                  
+                   
+                   ## Add your entries here, make sure to append "target=dom0" to all allow/ask actions
+                   
+                  +sys-gui @tag:guivm-sys-gui allow target=dom0
+                  +sys-gui sys-gui allow target=dom0
+----------
+          ID: sys-gui-admin-global-rwx
+    Function: file.append
+        Name: /etc/qubes/policy.d/include/admin-global-rwx
+      Result: True
+     Comment: Appended 3 lines
+     Started: 20:04:51.740894
+    Duration: 7.011 ms
+     Changes:   
+              ----------
+              diff:
+                  --- 
+                  
+                  +++ 
+                  
+                  @@ -8,3 +8,6 @@
+                  
+                   
+                   ## Add your entries here, make sure to append "target=dom0" to all allow/ask actions
+                   
+                  +sys-gui @adminvm allow target=dom0
+                  +sys-gui @tag:guivm-sys-gui allow target=dom0
+                  +sys-gui sys-gui allow target=dom0
+
+Summary for local
+------------
+Succeeded: 7 (changed=5)
+Failed:    0
+------------
+Total states run:     7
+Total run time:   2.785 s
+exit code: 0
+$ qubesctl top.disable qvm.sys-gui > /dev/null
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 3, admin-global-ro 0, admin-local-rwx 2
+# added by hand, to see that later runs leave them alone: entries of a second interface qube, a rule of the user, a commented-out line
+$ tail -n 6 /etc/qubes/policy.d/include/admin-global-rwx
+sys-gui-gpu @adminvm allow target=dom0
+sys-gui-gpu @tag:guivm-sys-gui-gpu allow target=dom0
+sys-gui-gpu sys-gui-gpu allow target=dom0
+# my own rule
+mgmt @adminvm allow target=dom0
+#sys-gui @adminvm allow target=dom0
+# the qube work uses sys-gui for display and audio from here on
+$ qvm-prefs work guivm sys-gui; qvm-prefs work audiovm sys-gui; qvm-tags work | grep sys-gui
+audiovm-sys-gui
+guivm-sys-gui
+# this test system is itself a virtual machine: sys-gui gets qrexec_timeout 300, memory 600, maxmem 0
+$ qvm-start sys-gui
+$ printf '%s' 'name=created-from-gui label=red' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 exit code of the call: 0
+dom0: qube created-from-gui exists
+$ printf '%s' '6' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.property.Set+stats_interval' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 exit code of the call: 0
+dom0: stats_interval is 6 (was 3)
+$ python3 /root/gui-permissions-test/policy-decisions.py sys-gui dom0 sys-gui work vault > /root/gui-permissions-test/decisions-rwx.txt; grep -c ' allow$' /root/gui-permissions-test/decisions-rwx.txt
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+291
+
+== 2. Change the pillar from rwx to ro and apply again ==
+$ sed -i "s/admin-global-permissions: 'rwx'/admin-global-permissions: 'ro'/" /srv/pillar/base/qvm/sys-gui.sls; cat /srv/pillar/base/qvm/sys-gui.sls; echo
+qvm:
+    sys-gui:
+        admin-global-permissions: 'ro'
+        dummy-modules:
+            - psu
+            - backlight
+# dry run first
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.sls qvm.sys-gui test=True 2>&1 | tee /root/gui-permissions-test/2-dry-run.log; echo "exit code: ${PIPESTATUS[0]}"
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:132: DeprecationWarning: X509Extension support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_X509_EXTENSION = hasattr(OpenSSL.crypto, "X509Extension")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:134: DeprecationWarning: CRL support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_OPENSSL_CRL = hasattr(OpenSSL.crypto, "load_crl")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:144: DeprecationWarning: CSR support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  hasattr(OpenSSL.crypto, name)
+local:
+----------
+          ID: sys-gui
+    Function: qvm.exists
+      Result: None
+     Comment: /usr/bin/qvm-check sys-gui None
+     Started: 20:05:49.874066
+    Duration: 286.054 ms
+     Changes:   
+----------
+          ID: sys-gui-admin-global-ro
+    Function: file.append
+        Name: /etc/qubes/policy.d/include/admin-global-ro
+      Result: None
+     Comment: File /etc/qubes/policy.d/include/admin-global-ro is set to be updated
+     Started: 20:05:50.167122
+    Duration: 3.798 ms
+     Changes:   
+              ----------
+              diff:
+                  --- 
+                  
+                  +++ 
+                  
+                  @@ -11,3 +11,6 @@
+                  
+                   
+                   ## Add your entries here, make sure to append "target=dom0" to all allow/ask actions
+                   
+                  +sys-gui @adminvm allow target=dom0
+                  +sys-gui @tag:guivm-sys-gui allow target=dom0
+                  +sys-gui sys-gui allow target=dom0
+
+Summary for local
+------------
+Succeeded: 7 (unchanged=2, changed=1)
+Failed:    0
+------------
+Total states run:     7
+Total run time: 939.574 ms
+exit code: 0
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 3, admin-global-ro 0, admin-local-rwx 2
+$ qubesctl top.enable qvm.sys-gui > /dev/null; qubesctl top.enable qvm.sys-gui pillar=True > /dev/null
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/2-rwx-to-ro.log; echo "exit code: ${PIPESTATUS[0]}"
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:132: DeprecationWarning: X509Extension support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_X509_EXTENSION = hasattr(OpenSSL.crypto, "X509Extension")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:134: DeprecationWarning: CRL support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_OPENSSL_CRL = hasattr(OpenSSL.crypto, "load_crl")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:144: DeprecationWarning: CSR support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  hasattr(OpenSSL.crypto, name)
+local:
+----------
+          ID: sys-gui-admin-global-ro
+    Function: file.append
+        Name: /etc/qubes/policy.d/include/admin-global-ro
+      Result: True
+     Comment: Appended 3 lines
+     Started: 20:05:57.840050
+    Duration: 4.183 ms
+     Changes:   
+              ----------
+              diff:
+                  --- 
+                  
+                  +++ 
+                  
+                  @@ -11,3 +11,6 @@
+                  
+                   
+                   ## Add your entries here, make sure to append "target=dom0" to all allow/ask actions
+                   
+                  +sys-gui @adminvm allow target=dom0
+                  +sys-gui @tag:guivm-sys-gui allow target=dom0
+                  +sys-gui sys-gui allow target=dom0
+
+Summary for local
+------------
+Succeeded: 7 (changed=1)
+Failed:    0
+------------
+Total states run:     7
+Total run time: 883.291 ms
+exit code: 0
+$ qubesctl top.disable qvm.sys-gui > /dev/null
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:14:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:15:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:16:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 3, admin-global-ro 3, admin-local-rwx 2
+$ printf '%s' '' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.vm.List' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 dom0 class=AdminVM state=Running uuid=00000000-0000-0000-0000-000000000000
+exit code of the call: 0
+$ printf '%s' '' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.property.Get+default_kernel' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 default=False type=str 6.18.64-1.fc41exit code of the call: 0
+$ printf '%s' 'name=created-from-gui label=red' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 exit code of the call: 0
+dom0: qube created-from-gui exists
+$ printf '%s' '6' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.property.Set+stats_interval' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 exit code of the call: 0
+dom0: stats_interval is 6 (was 3)
+$ python3 /root/gui-permissions-test/policy-decisions.py sys-gui dom0 sys-gui work vault > /root/gui-permissions-test/decisions-ro.txt; grep -c ' allow$' /root/gui-permissions-test/decisions-ro.txt
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+291
+$ diff /root/gui-permissions-test/decisions-rwx.txt /root/gui-permissions-test/decisions-ro.txt | awk '/^</{print $3}' | sort | uniq -c
+
+== 3. Apply once more with the pillar unchanged ==
+$ qubesctl top.enable qvm.sys-gui > /dev/null; qubesctl top.enable qvm.sys-gui pillar=True > /dev/null
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/3-unchanged.log; echo "exit code: ${PIPESTATUS[0]}"
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:132: DeprecationWarning: X509Extension support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_X509_EXTENSION = hasattr(OpenSSL.crypto, "X509Extension")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:134: DeprecationWarning: CRL support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_OPENSSL_CRL = hasattr(OpenSSL.crypto, "load_crl")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:144: DeprecationWarning: CSR support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  hasattr(OpenSSL.crypto, name)
+local:
+
+Summary for local
+------------
+Succeeded: 7
+Failed:    0
+------------
+Total states run:     7
+Total run time: 874.033 ms
+exit code: 0
+$ qubesctl top.disable qvm.sys-gui > /dev/null
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:14:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:15:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:16:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 3, admin-global-ro 3, admin-local-rwx 2
+
+== 4. Remove admin-global-permissions from the pillar and apply ==
+$ sed -i '/admin-global-permissions/d' /srv/pillar/base/qvm/sys-gui.sls; cat /srv/pillar/base/qvm/sys-gui.sls; echo
+qvm:
+    sys-gui:
+        dummy-modules:
+            - psu
+            - backlight
+$ qubesctl top.enable qvm.sys-gui > /dev/null; qubesctl top.enable qvm.sys-gui pillar=True > /dev/null
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/4-ro-to-unset.log; echo "exit code: ${PIPESTATUS[0]}"
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:132: DeprecationWarning: X509Extension support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_X509_EXTENSION = hasattr(OpenSSL.crypto, "X509Extension")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:134: DeprecationWarning: CRL support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_OPENSSL_CRL = hasattr(OpenSSL.crypto, "load_crl")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:144: DeprecationWarning: CSR support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  hasattr(OpenSSL.crypto, name)
+local:
+
+Summary for local
+------------
+Succeeded: 6
+Failed:    0
+------------
+Total states run:     6
+Total run time: 848.178 ms
+exit code: 0
+$ qubesctl top.disable qvm.sys-gui > /dev/null
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:14:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:15:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:16:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 3, admin-global-ro 3, admin-local-rwx 2
+$ printf '%s' '' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.vm.List' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 dom0 class=AdminVM state=Running uuid=00000000-0000-0000-0000-000000000000
+exit code of the call: 0
+$ printf '%s' '' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.property.Get+default_kernel' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 default=False type=str 6.18.64-1.fc41exit code of the call: 0
+$ printf '%s' 'name=created-from-gui label=red' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 exit code of the call: 0
+dom0: qube created-from-gui exists
+$ printf '%s' '6' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.property.Set+stats_interval' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 exit code of the call: 0
+dom0: stats_interval is 6 (was 3)
+$ python3 /root/gui-permissions-test/policy-decisions.py sys-gui dom0 sys-gui work vault > /root/gui-permissions-test/decisions-unset.txt; grep -c ' allow$' /root/gui-permissions-test/decisions-unset.txt
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+291
+$ diff /root/gui-permissions-test/decisions-rwx.txt /root/gui-permissions-test/decisions-unset.txt | awk '/^</{print $3}' | sort | uniq -c
+
+== 5. Other entries and the files themselves ==
+$ diff /root/gui-permissions-test/orig/admin-global-rwx /etc/qubes/policy.d/include/admin-global-rwx
+10a11,19
+> sys-gui @adminvm allow target=dom0
+> sys-gui @tag:guivm-sys-gui allow target=dom0
+> sys-gui sys-gui allow target=dom0
+> sys-gui-gpu @adminvm allow target=dom0
+> sys-gui-gpu @tag:guivm-sys-gui-gpu allow target=dom0
+> sys-gui-gpu sys-gui-gpu allow target=dom0
+> # my own rule
+> mgmt @adminvm allow target=dom0
+> #sys-gui @adminvm allow target=dom0
+$ diff /root/gui-permissions-test/orig/admin-global-ro /etc/qubes/policy.d/include/admin-global-ro && echo 'admin-global-ro: identical to the shipped file'
+13a14,16
+> sys-gui @adminvm allow target=dom0
+> sys-gui @tag:guivm-sys-gui allow target=dom0
+> sys-gui sys-gui allow target=dom0
+$ stat -c '%U:%G %a %n' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro; ls -A /etc/qubes/policy.d/include
+root:qubes 664 /etc/qubes/policy.d/include/admin-global-rwx
+root:qubes 664 /etc/qubes/policy.d/include/admin-global-ro
+admin-global-ro
+admin-global-rwx
+admin-local-ro
+admin-local-rwx
+admin-policy-ro
+admin-policy-rwx
+$ qubes-policy-lint --include-service /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro; echo "exit code: $?"
+exit code: 0
+
+== 6. Set admin-global-permissions to rwx again and apply ==
+$ sed -i "/^    sys-gui:/a\        admin-global-permissions: 'rwx'" /srv/pillar/base/qvm/sys-gui.sls; cat /srv/pillar/base/qvm/sys-gui.sls; echo
+qvm:
+    sys-gui:
+        admin-global-permissions: 'rwx'
+        dummy-modules:
+            - psu
+            - backlight
+$ qubesctl top.enable qvm.sys-gui > /dev/null; qubesctl top.enable qvm.sys-gui pillar=True > /dev/null
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/6-back-to-rwx.log; echo "exit code: ${PIPESTATUS[0]}"
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:132: DeprecationWarning: X509Extension support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_X509_EXTENSION = hasattr(OpenSSL.crypto, "X509Extension")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:134: DeprecationWarning: CRL support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_OPENSSL_CRL = hasattr(OpenSSL.crypto, "load_crl")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:144: DeprecationWarning: CSR support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  hasattr(OpenSSL.crypto, name)
+local:
+
+Summary for local
+------------
+Succeeded: 7
+Failed:    0
+------------
+Total states run:     7
+Total run time: 861.004 ms
+exit code: 0
+$ qubesctl top.disable qvm.sys-gui > /dev/null
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:14:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:15:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:16:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 3, admin-global-ro 3, admin-local-rwx 2
+$ printf '%s' 'name=created-from-gui label=red' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 exit code of the call: 0
+dom0: qube created-from-gui exists
+$ printf '%s' '6' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.property.Set+stats_interval' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 exit code of the call: 0
+dom0: stats_interval is 6 (was 3)
+
+== 7. A value that is neither ro nor rwx ==
+$ sed -i "s/admin-global-permissions: 'rwx'/admin-global-permissions: 'rw'/" /srv/pillar/base/qvm/sys-gui.sls; cat /srv/pillar/base/qvm/sys-gui.sls; echo
+qvm:
+    sys-gui:
+        admin-global-permissions: 'rw'
+        dummy-modules:
+            - psu
+            - backlight
+$ qubesctl top.enable qvm.sys-gui > /dev/null; qubesctl top.enable qvm.sys-gui pillar=True > /dev/null
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/7-other-value.log; echo "exit code: ${PIPESTATUS[0]}"
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:132: DeprecationWarning: X509Extension support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_X509_EXTENSION = hasattr(OpenSSL.crypto, "X509Extension")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:134: DeprecationWarning: CRL support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_OPENSSL_CRL = hasattr(OpenSSL.crypto, "load_crl")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:144: DeprecationWarning: CSR support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  hasattr(OpenSSL.crypto, name)
+local:
+
+Summary for local
+------------
+Succeeded: 6
+Failed:    0
+------------
+Total states run:     6
+Total run time: 873.127 ms
+exit code: 0
+$ qubesctl top.disable qvm.sys-gui > /dev/null
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:14:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:15:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:16:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 3, admin-global-ro 3, admin-local-rwx 2
+
+== 8. The pillar says rwx, but its top is disabled ==
+$ cp -a /root/gui-permissions-test/orig/sys-gui.sls /srv/pillar/base/qvm/sys-gui.sls; cat /srv/pillar/base/qvm/sys-gui.sls; echo
+qvm:
+    sys-gui:
+        admin-global-permissions: 'rwx'
+        dummy-modules:
+            - psu
+            - backlight
+$ qubesctl top.enable qvm.sys-gui > /dev/null; qubesctl top.enable qvm.sys-gui pillar=True > /dev/null
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/8a-rwx-again.log; echo "exit code: ${PIPESTATUS[0]}"
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:132: DeprecationWarning: X509Extension support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_X509_EXTENSION = hasattr(OpenSSL.crypto, "X509Extension")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:134: DeprecationWarning: CRL support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_OPENSSL_CRL = hasattr(OpenSSL.crypto, "load_crl")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:144: DeprecationWarning: CSR support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  hasattr(OpenSSL.crypto, name)
+local:
+
+Summary for local
+------------
+Succeeded: 7
+Failed:    0
+------------
+Total states run:     7
+Total run time: 854.201 ms
+exit code: 0
+$ qubesctl top.disable qvm.sys-gui > /dev/null
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:14:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:15:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:16:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 3, admin-global-ro 3, admin-local-rwx 2
+$ qubesctl top.enable qvm.sys-gui > /dev/null; qubesctl top.disable qvm.sys-gui pillar=True > /dev/null
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/8b-pillar-top-disabled.log; echo "exit code: ${PIPESTATUS[0]}"
+local:
+----------
+          ID: sys-gui-rpc
+    Function: file.managed
+        Name: /etc/qubes/policy.d/50-gui-sys-gui.policy
+      Result: True
+     Comment: File /etc/qubes/policy.d/50-gui-sys-gui.policy updated
+     Started: 20:07:18.373371
+    Duration: 6.779 ms
+     Changes:   
+              ----------
+              diff:
+                  --- 
+                  +++ 
+                  @@ -12,8 +12,6 @@
+                   qubes.WindowIconUpdater             *   @tag:guivm-sys-gui  dom0                        allow   target=sys-gui
+                   qubes.Notifications                 *   @tag:guivm-sys-gui  @default                    allow   target=sys-gui autostart=no
+                   qubes.WaitForSession                *   sys-gui             @tag:guivm-sys-gui          allow
+                  -qubes.PowerSupply                   *   sys-gui             @default                         allow target=dom0
+                  -qubes.SetBrightness                 *   sys-gui             @default                         allow target=dom0
+                   
+                   # Parts of Admin API necessary for GUI-related tools to work
+                   admin.vm.List                       *   sys-gui             dom0                             allow
+
+Summary for local
+------------
+Succeeded: 5 (changed=1)
+Failed:    0
+------------
+Total states run:     5
+Total run time: 583.178 ms
+exit code: 0
+$ qubesctl top.disable qvm.sys-gui > /dev/null
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:14:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:15:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:16:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 3, admin-global-ro 3, admin-local-rwx 2
+
+== 9. Revert as documented (qvm-remove), then set up again with ro ==
+$ qubesctl top.enable qvm.sys-gui > /dev/null; qubesctl top.enable qvm.sys-gui pillar=True > /dev/null
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/9a-rwx-again.log; echo "exit code: ${PIPESTATUS[0]}"
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:132: DeprecationWarning: X509Extension support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_X509_EXTENSION = hasattr(OpenSSL.crypto, "X509Extension")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:134: DeprecationWarning: CRL support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_OPENSSL_CRL = hasattr(OpenSSL.crypto, "load_crl")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:144: DeprecationWarning: CSR support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  hasattr(OpenSSL.crypto, name)
+local:
+----------
+          ID: sys-gui-rpc
+    Function: file.managed
+        Name: /etc/qubes/policy.d/50-gui-sys-gui.policy
+      Result: True
+     Comment: File /etc/qubes/policy.d/50-gui-sys-gui.policy updated
+     Started: 20:07:29.367290
+    Duration: 4.559 ms
+     Changes:   
+              ----------
+              diff:
+                  --- 
+                  +++ 
+                  @@ -12,6 +12,8 @@
+                   qubes.WindowIconUpdater             *   @tag:guivm-sys-gui  dom0                        allow   target=sys-gui
+                   qubes.Notifications                 *   @tag:guivm-sys-gui  @default                    allow   target=sys-gui autostart=no
+                   qubes.WaitForSession                *   sys-gui             @tag:guivm-sys-gui          allow
+                  +qubes.PowerSupply                   *   sys-gui             @default                         allow target=dom0
+                  +qubes.SetBrightness                 *   sys-gui             @default                         allow target=dom0
+                   
+                   # Parts of Admin API necessary for GUI-related tools to work
+                   admin.vm.List                       *   sys-gui             dom0                             allow
+
+Summary for local
+------------
+Succeeded: 7 (changed=1)
+Failed:    0
+------------
+Total states run:     7
+Total run time:   1.560 s
+exit code: 0
+$ qubesctl top.disable qvm.sys-gui > /dev/null
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:14:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:15:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:16:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 3, admin-global-ro 3, admin-local-rwx 2
+$ qubes-prefs default_guivm dom0; qvm-prefs work guivm dom0; qvm-prefs --default work audiovm
+$ qvm-shutdown --wait sys-gui; qvm-remove -f sys-gui
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:14:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:15:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:16:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 3, admin-global-ro 3, admin-local-rwx 2
+$ sed -i "s/admin-global-permissions: 'rwx'/admin-global-permissions: 'ro'/" /srv/pillar/base/qvm/sys-gui.sls; cat /srv/pillar/base/qvm/sys-gui.sls; echo
+qvm:
+    sys-gui:
+        admin-global-permissions: 'ro'
+        dummy-modules:
+            - psu
+            - backlight
+$ qubesctl top.enable qvm.sys-gui > /dev/null; qubesctl top.enable qvm.sys-gui pillar=True > /dev/null
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/9b-revert-then-ro.log; echo "exit code: ${PIPESTATUS[0]}"
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:132: DeprecationWarning: X509Extension support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_X509_EXTENSION = hasattr(OpenSSL.crypto, "X509Extension")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:134: DeprecationWarning: CRL support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_OPENSSL_CRL = hasattr(OpenSSL.crypto, "load_crl")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:144: DeprecationWarning: CSR support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  hasattr(OpenSSL.crypto, name)
+local:
+----------
+          ID: sys-gui
+    Function: qvm.vm
+      Result: True
+     Comment: ====== ['present'] ======
+              /usr/bin/qvm-create sys-gui --class=AppVM --template=fedora-44-xfce --label=black 
+              
+              ====== ['prefs'] ======
+              
+              
+              ====== ['service'] ======
+              
+              
+              ====== ['features'] ======
+     Started: 20:07:56.223120
+    Duration: 2232.416 ms
+     Changes:   
+              ----------
+              qvm.features:
+                  ----------
+                  qvm.features:
+                      ----------
+                      gui-allow-fullscreen:
+                          ----------
+                          new:
+                              1
+                          old:
+                              None
+                      gui-secure-copy-sequence:
+                          ----------
+                          new:
+                              none
+                          old:
+                              None
+                      gui-secure-paste-sequence:
+                          ----------
+                          new:
+                              none
+                          old:
+                              None
+              qvm.prefs:
+                  ----------
+                  qvm.create:
+                      ----------
+                      audiovm:
+                          ----------
+                          new:
+                              dom0
+                          old:
+                              *default*
+                      autostart:
+                          ----------
+                          new:
+                              True
+                          old:
+                              *default*
+                      guivm:
+                          ----------
+                          new:
+                              dom0
+                          old:
+                              *default*
+                      netvm:
+                          ----------
+                          new:
+                              None
+                          old:
+                              *default*
+              qvm.service:
+                  ----------
+                  qvm.service:
+                      ----------
+                      dummy-backlight:
+                          ----------
+                          new:
+                              Enabled
+                          old:
+                              Missing
+                      dummy-psu:
+                          ----------
+                          new:
+                              Enabled
+                          old:
+                              Missing
+                      guivm:
+                          ----------
+                          new:
+                              Enabled
+                          old:
+                              Missing
+                      guivm-gui-agent:
+                          ----------
+                          new:
+                              Enabled
+                          old:
+                              Missing
+
+Summary for local
+------------
+Succeeded: 7 (changed=1)
+Failed:    0
+------------
+Total states run:     7
+Total run time:   2.814 s
+exit code: 0
+$ qubesctl top.disable qvm.sys-gui > /dev/null
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:14:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:15:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:16:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 3, admin-global-ro 3, admin-local-rwx 2
+# this test system is itself a virtual machine: sys-gui gets qrexec_timeout 300, memory 600, maxmem 0
+$ qvm-start sys-gui
+$ printf '%s' '' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.vm.List' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 dom0 class=AdminVM state=Running uuid=00000000-0000-0000-0000-000000000000
+exit code of the call: 0
+$ printf '%s' '' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.property.Get+default_kernel' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 default=False type=str 6.18.64-1.fc41exit code of the call: 0
+$ printf '%s' 'name=created-from-gui label=red' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 exit code of the call: 0
+dom0: qube created-from-gui exists
+$ printf '%s' '6' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.property.Set+stats_interval' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 exit code of the call: 0
+dom0: stats_interval is 6 (was 3)
+
+== 10. Change the pillar from ro to rwx and apply ==
+$ sed -i "s/admin-global-permissions: 'ro'/admin-global-permissions: 'rwx'/" /srv/pillar/base/qvm/sys-gui.sls; cat /srv/pillar/base/qvm/sys-gui.sls; echo
+qvm:
+    sys-gui:
+        admin-global-permissions: 'rwx'
+        dummy-modules:
+            - psu
+            - backlight
+$ qubesctl top.enable qvm.sys-gui > /dev/null; qubesctl top.enable qvm.sys-gui pillar=True > /dev/null
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.highstate 2>&1 | tee /root/gui-permissions-test/10-ro-to-rwx.log; echo "exit code: ${PIPESTATUS[0]}"
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:132: DeprecationWarning: X509Extension support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_X509_EXTENSION = hasattr(OpenSSL.crypto, "X509Extension")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:134: DeprecationWarning: CRL support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  HAS_OPENSSL_CRL = hasattr(OpenSSL.crypto, "load_crl")
+/usr/lib/python3.13/site-packages/salt/modules/tls.py:144: DeprecationWarning: CSR support in pyOpenSSL is deprecated. You should use the APIs in cryptography.
+  hasattr(OpenSSL.crypto, name)
+local:
+
+Summary for local
+------------
+Succeeded: 7
+Failed:    0
+------------
+Total states run:     7
+Total run time: 858.343 ms
+exit code: 0
+$ qubesctl top.disable qvm.sys-gui > /dev/null
+$ grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
+/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:14:sys-gui @adminvm allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:15:sys-gui @tag:guivm-sys-gui allow target=dom0
+/etc/qubes/policy.d/include/admin-global-ro:16:sys-gui sys-gui allow target=dom0
+entries for sys-gui: admin-global-rwx 3, admin-global-ro 3, admin-local-rwx 2
+$ printf '%s' 'name=created-from-gui label=red' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 exit code of the call: 0
+dom0: qube created-from-gui exists
+$ printf '%s' '6' | qvm-run -p --no-gui sys-gui 'qrexec-client-vm dom0 admin.property.Set+stats_interval' 2>&1 | tr '\0' ' ' | sed -n 1p
+0 exit code of the call: 0
+dom0: stats_interval is 6 (was 3)
+
+== 11. The three states that use the macro, rendered for each pillar value ==
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.show_sls qvm.sys-gui pillar='{"qvm": {"sys-gui": {"admin-global-permissions": "rwx"}}}'
+sys-gui-admin-global-rwx: append; 
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.show_sls qvm.sys-gui pillar='{"qvm": {"sys-gui": {"admin-global-permissions": "ro"}}}'
+sys-gui-admin-global-ro: append; 
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.show_sls qvm.sys-gui pillar='{"qvm": {"sys-gui": {"admin-global-permissions": ""}}}'
+(no state for admin-global-ro or admin-global-rwx)
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.show_sls qvm.sys-gui-gpu pillar='{"qvm": {"sys-gui-gpu": {"admin-global-permissions": "rwx"}}}'
+sys-gui-gpu-admin-global-rwx: append; 
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.show_sls qvm.sys-gui-gpu pillar='{"qvm": {"sys-gui-gpu": {"admin-global-permissions": "ro"}}}'
+sys-gui-gpu-admin-global-ro: append; 
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.show_sls qvm.sys-gui-gpu pillar='{"qvm": {"sys-gui-gpu": {"admin-global-permissions": ""}}}'
+(no state for admin-global-ro or admin-global-rwx)
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.show_sls qvm.sys-gui-vnc pillar='{"qvm": {"sys-gui-vnc": {"admin-global-permissions": "rwx"}}}'
+sys-gui-vnc-admin-global-rwx: append; 
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.show_sls qvm.sys-gui-vnc pillar='{"qvm": {"sys-gui-vnc": {"admin-global-permissions": "ro"}}}'
+sys-gui-vnc-admin-global-ro: append; 
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.show_sls qvm.sys-gui-vnc pillar='{"qvm": {"sys-gui-vnc": {"admin-global-permissions": ""}}}'
+(no state for admin-global-ro or admin-global-rwx)
+# the line above each result is the command; the result lists the state IDs for the two include files and the function each uses
+
+== 12. A qube name with a dot, set through pillar: only its own entries are removed ==
+# three entries of sys-gui and three of a qube named sys.gui, written by hand into a copy of the shipped file
+$ grep -n 'gui' /etc/qubes/policy.d/include/admin-global-rwx
+11:sys-gui @adminvm allow target=dom0
+12:sys-gui @tag:guivm-sys-gui allow target=dom0
+13:sys-gui sys-gui allow target=dom0
+14:sys.gui @adminvm allow target=dom0
+15:sys.gui @tag:guivm-sys.gui allow target=dom0
+16:sys.gui sys.gui allow target=dom0
+$ qubesctl --dom0-only --no-color --retcode-passthrough --state-verbose=false state.sls_id sys.gui-admin-global-rwx qvm.sys-gui pillar='{"qvm": {"sys-gui": {"name": "sys.gui"}}}' 2>&1 | tee /root/gui-permissions-test/12-name-with-dot.log; echo "exit code: ${PIPESTATUS[0]}"
+
+Passed invalid arguments: No matches for ID 'sys.gui-admin-global-rwx' found in SLS 'qvm.sys-gui' within saltenv 'base'.
+
+Usage:
+
+Call a single ID from the named module(s) and handle all requisites
+
+The state ID comes *before* the module ID(s) on the command line.
+
+id
+    ID to call
+
+mods
+    Comma-delimited list of modules to search for given id and its requisites
+
+.. versionadded:: 2014.7.0
+
+saltenv : base
+    Specify a salt fileserver environment to be used when applying states
+
+pillarenv
+    Specify a Pillar environment to be used when applying states. This
+    can also be set in the minion config file using the
+    :conf_minion:`pillarenv` option. When neither the
+    :conf_minion:`pillarenv` minion config option nor this CLI argument is
+    used, all Pillar environments will be merged together.
+
+pillar
+    Custom Pillar values, passed as a dictionary of key-value pairs
+
+    .. code-block:: bash
+
+        salt '*' state.sls_id my_state my_module pillar='{"foo": "bar"}'
+
+    .. note::
+        Values passed this way will override existing Pillar values set via
+        ``pillar_roots`` or an external Pillar source.  Pillar values that
+        are not included in the kwarg will not be overwritten.
+
+    .. versionadded:: 2018.3.0
+
+CLI Example:
+
+.. code-block:: bash
+
+    salt '*' state.sls_id my_state my_module
+
+    salt '*' state.sls_id my_state my_module,a_common_module
+
+exit code: 1
+$ grep -n 'gui' /etc/qubes/policy.d/include/admin-global-rwx
+11:sys-gui @adminvm allow target=dom0
+12:sys-gui @tag:guivm-sys-gui allow target=dom0
+13:sys-gui sys-gui allow target=dom0
+14:sys.gui @adminvm allow target=dom0
+15:sys.gui @tag:guivm-sys.gui allow target=dom0
+16:sys.gui sys.gui allow target=dom0
+
+== Cleanup ==
+sys-gui removed, policy and pillar restored
+
+== Results for qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch ==
+pass | 1 rwx setup: sys-gui may create a qube and set a global property | got: rwx=3 ro=0 local=2 create=0 created=yes set=0 | expected: rwx=3 ro=0 local=2 create=0 created=yes set=0
+pass | 2 dry run (test=True): nothing is written | got: rwx=3 ro=0 local=2 | expected: rwx=3 ro=0 local=2
+FAIL | 2 rwx to ro: read calls work, write calls are refused | got: rwx=3 ro=3 local=2 list=0 get=0 create=0 created=yes set=0 stats=6 | expected: rwx=0 ro=3 local=2 list=0 get=0 create=126 created=no set=126 stats=3
+FAIL | 2 rwx to ro: sys-gui loses the 22 global write services for dom0, itself and its client qube, and nothing else | got: lost= gained=0 | expected: lost= 66 admin-global-rwx  gained=0
+FAIL | 3 unchanged pillar: the global permission states change nothing | got: rwx=3 ro=3 changed=0 | expected: rwx=0 ro=3 changed=0
+FAIL | 4 key removed: only the calls every interface qube needs still work | got: rwx=3 ro=3 local=2 list=0 get=0 create=0 created=yes set=0 | expected: rwx=0 ro=0 local=2 list=0 get=126 create=126 created=no set=126
+FAIL | 4 key removed: sys-gui keeps what 50-gui-sys-gui.policy and admin-local-rwx grant, and loses the global services | got: lost= gained=0 | expected: lost= 48 admin-global-ro 66 admin-global-rwx  gained=0
+pass | 5 other entries, owner, mode and directory content are kept, the files pass the policy linter | got: other=6 attrs=root:qubes 664  files=admin-global-ro admin-global-rwx admin-local-ro admin-local-rwx admin-policy-ro admin-policy-rwx  lint=0 | expected: other=6 attrs=root:qubes 664  files=admin-global-ro admin-global-rwx admin-local-ro admin-local-rwx admin-policy-ro admin-policy-rwx  lint=0
+FAIL | 6 no key to rwx: sys-gui may create a qube and set a global property again | got: rwx=3 ro=3 local=2 create=0 created=yes set=0 | expected: rwx=3 ro=0 local=2 create=0 created=yes set=0
+FAIL | 7 another value grants nothing | got: rwx=3 ro=3 local=2 | expected: rwx=0 ro=0 local=2
+FAIL | 8 disabled pillar top grants nothing | got: rwx=3 ro=3 local=2 | expected: rwx=0 ro=0 local=2
+FAIL | 9 revert, then a new setup with ro: write calls are refused | got: rwx=3 ro=3 local=2 list=0 get=0 create=0 created=yes set=0 | expected: rwx=0 ro=3 local=2 list=0 get=0 create=126 created=no set=126
+FAIL | 10 ro to rwx: the ro entries go, write calls work | got: rwx=3 ro=3 local=2 create=0 created=yes set=0 | expected: rwx=3 ro=0 local=2 create=0 created=yes set=0
+pass | 11 sys-gui, sys-gui-gpu and sys-gui-vnc render the same states for rwx, ro and no key | got: same=yes | expected: same=yes
+FAIL | 12 name with a dot: the entries of sys.gui go, those of sys-gui stay | got: sys.gui=3 sys-gui=3 | expected: sys.gui=0 sys-gui=3
+checks: 15, failed: 11

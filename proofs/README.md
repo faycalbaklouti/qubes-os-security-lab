@@ -317,3 +317,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-admin#1000 | QubesOS/qubes-core-admin#1000: a disposable keeps the firewall rules of its disposable template after a qubesd restart | see README | [README.md](QubesOS__qubes-core-admin__1000-r2/README.md) |
 | QubesOS/qubes-core-admin#1029 | QubesOS/qubes-core-admin#1029: qubesd refuses a netvm change while an HVM uses its emulated network card | see README | [README.md](QubesOS__qubes-core-admin__1029-r2/README.md) |
 | QubesOS/qubes-core-admin#1032 | QubesOS/qubes-core-admin#1032: only dom0 can change `backup-restore-*` tags | see README | [README.md](QubesOS__qubes-core-admin__1032-r2/README.md) |
+| QubesOS/qubes-mgmt-salt-dom0-virtual-machines | Interface qube keeps global Admin API write access after its permissions are lowered | see README | [README.md](QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/README.md) |

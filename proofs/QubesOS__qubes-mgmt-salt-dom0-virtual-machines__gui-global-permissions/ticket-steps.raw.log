@@ -1,0 +1,39 @@
+$ cat /etc/qubes-release; rpm -q qubes-mgmt-salt-dom0-virtual-machines
+Qubes release 4.3.2 (R4.3)
+qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch
+
+# 1. Set up sys-gui with the shipped pillar
+$ grep admin-global-permissions /srv/pillar/base/qvm/sys-gui.sls
+        admin-global-permissions: 'rwx'
+$ sudo qubesctl top.enable qvm.sys-gui > /dev/null
+$ sudo qubesctl top.enable qvm.sys-gui pillar=True > /dev/null
+$ sudo qubesctl --dom0-only state.highstate > /dev/null 2>&1; echo "exit code: $?"
+exit code: 0
+$ sudo qubesctl top.disable qvm.sys-gui > /dev/null
+
+# 2. Lower the permission to ro and apply the state again
+$ sudo sed -i "s/admin-global-permissions: 'rwx'/admin-global-permissions: 'ro'/" /srv/pillar/base/qvm/sys-gui.sls
+$ sudo qubesctl top.enable qvm.sys-gui > /dev/null
+$ sudo qubesctl --dom0-only state.highstate 2> /dev/null | tail -n 8; echo "exit code: ${PIPESTATUS[0]}"
+[0;36m
+Summary for local
+------------[0;0m
+[0;32mSucceeded: 7[0;0m ([0;32mchanged=1[0;0m)
+[0;36mFailed:    0[0;0m
+[0;36m------------
+Total states run:     7[0;0m
+[0;36mTotal run time: 842.320 ms[0;0m
+exit code: 0
+$ grep '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx
+sys-gui @adminvm allow target=dom0
+sys-gui @tag:guivm-sys-gui allow target=dom0
+sys-gui sys-gui allow target=dom0
+
+# 3. Create a qube from sys-gui
+$ qvm-start sys-gui
+$ echo -n 'name=test label=red' | qvm-run -p sys-gui 'qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce' | tr '\0' ' '; rc=${PIPESTATUS[1]}; echo; echo "exit code: $rc"
+0 
+exit code: 0
+$ qvm-ls --no-spinner --fields NAME,CLASS,LABEL test
+NAME  CLASS  LABEL
+test  AppVM  red
