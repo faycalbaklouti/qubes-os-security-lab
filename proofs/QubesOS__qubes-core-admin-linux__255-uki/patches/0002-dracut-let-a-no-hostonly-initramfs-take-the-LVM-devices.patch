@@ -1,0 +1,144 @@
+From 7f5491d4135798337f46cd3dc3ddb3ede84544d9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 04:32:08 +0000
+Subject: [PATCH] dracut: let a no-hostonly initramfs take the LVM devices from
+ cmdline
+
+The previous commit copies the LVM devices file only into hostonly
+images. A generic image (dracut --no-hostonly), such as the one in the
+signed unified Xen image, still activates a qubes_dom0 volume group
+from any disk.
+
+Take the device list from the kernel command line instead:
+rd.qubes.lvm_device=<IDTYPE>:<PART>:<IDNAME>, one per PV, with the
+fields of the PV's entry in /etc/lvm/devices/system.devices. A cmdline
+hook writes them into the initramfs devices file, replacing a copied
+one. The entries carry no PVID, so LVM matches them by device ID only
+and never takes a copy of the PVID from another disk.
+
+dracut --print-cmdline now prints these options for the PVs of the
+volume groups the host boots from, next to rd.luks.uuid= and
+rd.lvm.lv=. It prints none if one of those PVs has no stable device
+ID, or a LUKS mapping isn't named luks-<UUID> (the name a no-hostonly
+initramfs gives it), since a partial list would hide part of the VG.
+
+Fixes QubesOS/qubes-issues#11407
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ dracut/modules.d/90qubes-udev/module-setup.sh | 49 +++++++++++++++++++
+ .../90qubes-udev/qubes-lvm-devices.sh         | 38 ++++++++++++++
+ 2 files changed, 87 insertions(+)
+ create mode 100755 dracut/modules.d/90qubes-udev/qubes-lvm-devices.sh
+
+diff --git a/dracut/modules.d/90qubes-udev/module-setup.sh b/dracut/modules.d/90qubes-udev/module-setup.sh
+index 481aca4..4656355 100644
+--- a/dracut/modules.d/90qubes-udev/module-setup.sh
++++ b/dracut/modules.d/90qubes-udev/module-setup.sh
+@@ -1,5 +1,53 @@
+ #!/bin/bash --
+ check () { :; }
++
++# called by dracut --print-cmdline: rd.qubes.lvm_device= options for the PVs of
++# the volume groups the host boots from, taken from the LVM devices file
++cmdline () {
++    local _devices_file="$dracutsysrootdir/etc/lvm/devices/system.devices"
++    local _dev _dm _vg _pvid _field _idtype _idname _part _crypt _name _out=''
++    local -a _fields
++    local -A _vgs=()
++
++    [[ -r $_devices_file ]] || return 0
++    for _dev in "${!host_fs_types[@]}"; do
++        _dm=/sys/block/${_dev#/dev/}/dm
++        [[ -e $_dm/uuid ]] || continue
++        [[ $(< "$_dm/uuid") == LVM-* ]] || continue
++        unset DM_VG_NAME
++        eval "$(dmsetup splitname --nameprefixes --noheadings --rows "$(< "$_dm/name")" 2> /dev/null)"
++        [[ $DM_VG_NAME ]] && _vgs[$DM_VG_NAME]=1
++    done
++    for _vg in "${!_vgs[@]}"; do
++        for _pvid in $(lvm pvs --noheadings -o pv_uuid -S "vg_name=$_vg" 2> /dev/null); do
++            _idtype='' _idname='' _part=''
++            read -r -a _fields < <(grep -m1 -E "(^|[[:space:]])PVID=${_pvid//-/}([[:space:]]|$)" "$_devices_file")
++            for _field in "${_fields[@]}"; do
++                case $_field in
++                    IDTYPE=*) _idtype=${_field#IDTYPE=} ;;
++                    IDNAME=*) _idname=${_field#IDNAME=} ;;
++                    PART=*) _part=${_field#PART=} ;;
++                esac
++            done
++            if [[ $_idtype == crypt_uuid ]]; then
++                # CRYPT-LUKS2-<hex UUID>-<mapping name>; a generic initramfs
++                # opens LUKS as luks-<UUID> (rd.luks.uuid=), so another
++                # mapping name would not match there
++                _crypt=${_idname#CRYPT-*-}
++                _name=${_crypt#*-}
++                [[ ${_name//-/} == "luks${_crypt%%-*}" ]] || _idname=''
++            fi
++            # all PVs or none: an incomplete list would hide part of the VG
++            if [[ ! $_idname ]] || [[ $_idtype == devname ]]; then
++                dwarn "qubes-udev: no stable LVM device ID for PV $_pvid of VG $_vg, not printing rd.qubes.lvm_device="
++                return 0
++            fi
++            _out+=" rd.qubes.lvm_device=$_idtype:$_part:$_idname"
++        done
++    done
++    printf '%s' "$_out"
++}
++
+ install () {
+     inst /usr/lib/udev/rules.d/00-qubes-ignore-devices.rules
+     inst /usr/lib/udev/rules.d/12-qubes-ignore-lvm-devices.rules
+@@ -7,4 +55,5 @@ install () {
+     if [[ $hostonly ]] && [[ -r "$dracutsysrootdir/etc/lvm/devices/system.devices" ]]; then
+         inst_simple -H /etc/lvm/devices/system.devices
+     fi
++    inst_hook cmdline 30 "$moddir/qubes-lvm-devices.sh"
+ }
+diff --git a/dracut/modules.d/90qubes-udev/qubes-lvm-devices.sh b/dracut/modules.d/90qubes-udev/qubes-lvm-devices.sh
+new file mode 100755
+index 0000000..034fceb
+--- /dev/null
++++ b/dracut/modules.d/90qubes-udev/qubes-lvm-devices.sh
+@@ -0,0 +1,38 @@
++#!/bin/sh
++# Restrict LVM in the initramfs to the devices given on the kernel command line
++# with rd.qubes.lvm_device=<IDTYPE>:<PART>:<IDNAME>, one per PV, using the
++# fields of the PV's entry in /etc/lvm/devices/system.devices (PART is empty
++# unless the PV is a partition). "dracut --print-cmdline" prints them.
++# A generic (--no-hostonly) initramfs has no copy of the devices file, so
++# without this its LVM activates a VG named like dom0's from any disk.
++#
++# The entries have no PVID on purpose: given a PVID, LVM can look for it on
++# other devices (search_for_devnames, device_ids_refresh) and use a copy.
++
++type getargs > /dev/null 2>&1 || . /lib/dracut-lib.sh
++
++qubes_lvm_entries=
++for qubes_lvm_arg in $(getargs rd.qubes.lvm_device=); do
++    qubes_lvm_idtype=${qubes_lvm_arg%%:*}
++    qubes_lvm_part=${qubes_lvm_arg#*:}
++    qubes_lvm_idname=${qubes_lvm_part#*:}
++    qubes_lvm_part=${qubes_lvm_part%%:*}
++    case "$qubes_lvm_arg" in
++        *:*:?*) ;;
++        *) qubes_lvm_idtype= ;;
++    esac
++    case "$qubes_lvm_idtype:$qubes_lvm_part" in
++        :* | *[!a-z0-9_]*:* | *:*[!0-9]*)
++            warn "Bogus rd.qubes.lvm_device=$qubes_lvm_arg option - fix your kernel command line!"
++            continue
++            ;;
++    esac
++    qubes_lvm_entries="${qubes_lvm_entries}IDTYPE=$qubes_lvm_idtype IDNAME=$qubes_lvm_idname${qubes_lvm_part:+ PART=$qubes_lvm_part}
++"
++done
++if [ -n "$qubes_lvm_entries" ]; then
++    mkdir -p /etc/lvm/devices
++    printf 'VERSION=1.1.1\n%s' "$qubes_lvm_entries" > /etc/lvm/devices/system.devices
++    info "LVM uses only the devices from rd.qubes.lvm_device="
++fi
++unset qubes_lvm_entries qubes_lvm_arg qubes_lvm_idtype qubes_lvm_part qubes_lvm_idname
+-- 
+2.43.0
+
