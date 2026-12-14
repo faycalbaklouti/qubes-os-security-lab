@@ -320,16 +320,9 @@ def test_activity_paginated_and_own_comments_ignored(env):
     assert sum(1 for r in env.stub.requests if r[1] == "/repos/QubesOS/r/issues/1/comments") == 2
 
 
-def test_revision_held_within_24h_of_a_person_but_not_a_bot(env):
-    seen = iso(-2)
+def test_revision_not_held_by_recent_review_already_seen(env):
+    seen = iso(-1)
     env.stub.reviews.append({"user": {"login": "marmarek", "type": "User"}, "submitted_at": seen})
-    env.write_item(last_other_activity_seen=seen)
-    assert ra.main(["T-1"]) == 1
-    assert "less than 24 hours old" in held_text(env)
-
-    os.remove(env.queue / "held" / "T-1.md")
-    env.stub.reviews[0]["submitted_at"] = iso(-30)
-    env.stub.comments.append({"user": {"login": "codecov[bot]", "type": "Bot"}, "created_at": seen, "updated_at": seen})
     env.write_item(last_other_activity_seen=seen)
     assert ra.main(["T-1"]) == 0
 
@@ -368,7 +361,6 @@ def test_mechanical_text_checks(env, body, title_ok, reason):
     ({"decision": "hold"}, "decision is 'hold'"),
     ({"body_sha256": "0" * 64}, "body sha256"),
     ({"title": "something else [bug:low]"}, "title file"),
-    ({"not_before": iso(5)}, "not_before"),
     ({"tree_hash": "1" * 40}, "verdict tree"),
 ])
 def test_step1_refusals_write_nothing(env, over, msg, capsys):

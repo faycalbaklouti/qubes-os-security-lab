@@ -92,7 +92,7 @@ SEC_ELEMENTS = [
 ]
 TEXT_TYPE = {"pr-body": "pr_description", "issue": "issue_body", "comment": "issue_comment", "reply": "pr_reply",
              "mail": None}
-LIMIT_SIZE, LIMIT_TEST_RATIO, LIMIT_TEST_LINES, LIMIT_TEST_LINES_FAIL, LIMIT_REVIEW_GAP_H = 30, 3.0, 60, 120, 24
+LIMIT_SIZE, LIMIT_TEST_RATIO, LIMIT_TEST_LINES, LIMIT_TEST_LINES_FAIL = 30, 3.0, 60, 120
 PRIVATE_RE = re.compile(r"(?<!self)\._[a-z]\w*")
 
 
@@ -572,12 +572,7 @@ def check_shape(args, repo, rep):
     if last:
         push = parse_time(args.push_time) if args.push_time else datetime.datetime.now(datetime.timezone.utc)
         gap = (push - last).total_seconds() / 3600.0
-        if gap < LIMIT_REVIEW_GAP_H:
-            rep.add("WARN" if args.speed_requested else "FAIL", "review-gap", "%.1f h after the last review by "
-                    "another person (limit %d h unless the maintainer asked for speed in words, C6.2)"
-                    % (gap, LIMIT_REVIEW_GAP_H))
-        else:
-            rep.add("INFO", "review-gap", "%.1f h after the last review by another person" % gap)
+        rep.add("INFO", "review-gap", "%.1f h after the last review by another person (no fixed wait, C6.2)" % gap)
     else:
         rep.add("INFO", "review-gap", "no review to wait for (pass --last-review or --pr for a revision)")
     if args.body:
@@ -607,7 +602,7 @@ def main(argv=None):
     ap.add_argument("--last-review", help="ISO time of the last review by another person")
     ap.add_argument("--pr", help="OWNER/NAME#N to read the last review from GitHub")
     ap.add_argument("--push-time", help="ISO time of the push (default: now)")
-    ap.add_argument("--speed-requested", action="store_true")
+    ap.add_argument("--speed-requested", action="store_true", help="accepted for older callers; no effect since fixed waits were dropped")
     ap.add_argument("--tests-requested", action="store_true")
     ap.add_argument("file", nargs="?")
     args = ap.parse_args(argv)

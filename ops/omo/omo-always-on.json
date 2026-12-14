@@ -65,7 +65,7 @@
     },
     {
       "description": "Reverse tunnel: aws2 127.0.0.1:4001 -> this workstation's model gateway (restarts itself)",
-      "command": "while true; do ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=no -o ControlPath=none -R 127.0.0.1:4001:127.0.0.1:4001 aws2; echo \"TUNNEL-DOWN $(date -u +%FT%TZ) rc=$?\"; sleep 5; done",
+      "command": "while true; do ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=no -o ControlPath=none -R 127.0.0.1:4001:127.0.0.1:4001 aws2; rc=$?; echo \"TUNNEL-DOWN $(date -u +%FT%TZ) rc=$rc\"; sleep 5; done",
       "filter": "^TUNNEL-DOWN"
     },
     {
@@ -127,9 +127,39 @@
       "filter": "^WRITER-GUARD"
     },
     {
-      "description": "Rework pipeline: launches remote pre-judge lanes for rework items with bodies, then posts post-verdicts with resubmit_apply.py (every 5 min)",
+      "description": "Rework and post pipeline: launches remote pre-judge lanes (rework items with bodies; new posts from writer lanes), then runs resubmit_apply.py or post_apply.py on each post verdict (every 5 min)",
       "command": "bash /home/user/sec/ledger/resubmit_apply_loop.sh",
-      "filter": "^(APPLY-|PREJUDGE-)"
+      "filter": "^(APPLY-|PREJUDGE-|PROOF-)"
+    },
+    {
+      "description": "Findings queue (Fable lanes that publish every finished audit in the tracker, max 3)",
+      "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/findings.queue 3",
+      "filter": "^QUEUE-(ERROR|DONE)"
+    },
+    {
+      "description": "Docs loop: publishes finished docs and findings lanes through the tracker gate; starts a Fable refresh every 6 h once the rewrite is done",
+      "command": "bash /home/user/sec/ledger/docs_loop.sh",
+      "filter": "^(DOCS-PUBLISHED|DOCS-PUBLISH-FAIL|DOCS-REFRESH-STARTED)"
+    },
+    {
+      "description": "Model path health: every 5 min counts successful vs stalled model calls of the aws2 lanes; wakes when stalls outnumber successes and on recovery",
+      "command": "bash /home/user/sec/ledger/model_path_watch.sh",
+      "filter": "^MODELPATH-"
+    },
+    {
+      "description": "GW-MUX server on 127.0.0.1:4002 (HTTP/2+zstd + pooled direct ConnectTCP vchans, max 48)",
+      "command": "while true; do GW_MUX_PORT=4002 GW_MAX_INFLIGHT=48 /home/user/.omo/agent/bundled-bun/82bb93e30ad60f95/bun /home/user/sec/ledger/gw_mux_server.ts; echo \"GW-MUX-SERVER-EXIT $(date -u +%FT%TZ) rc=$?\"; sleep 2; done",
+      "filter": "^(GW-MUX-SERVER)"
+    },
+    {
+      "description": "GW-MUX 4 parallel reverse tunnels: aws2 4011-4014 -> workstation 4002",
+      "command": "bash /home/user/sec/ledger/gw_mux_tunnels.sh aws2 \"4011 4012 4013 4014\" 4002",
+      "filter": "^MUX-TUNNEL-DOWN"
+    },
+    {
+      "description": "Docs rewrite queue (Fable writer lanes for the tracker documents, max 4, after OPS-RENDER)",
+      "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/docs.queue 4",
+      "filter": "^QUEUE-(ERROR|DONE)"
     }
   ],
   "scheduled_prompts_utc": [

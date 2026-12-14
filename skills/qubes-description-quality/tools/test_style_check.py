@@ -307,9 +307,7 @@ def test_shape_review_gap(branch):
     git(repo, "commit", "-q", "-am", "head")
     hour_ago = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)).isoformat()
     rc, out = shape(repo, base, "--last-review", hour_ago)
-    assert rc == 1 and failed(out, "review-gap"), out
-    rc, out = shape(repo, base, "--last-review", hour_ago, "--speed-requested")
-    assert rc == 0 and "WARN review-gap:" in out, out
+    assert rc == 0 and "INFO review-gap:" in out and not failed(out, "review-gap"), out
     two_days = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=48)).isoformat()
     rc, out = shape(repo, base, "--last-review", two_days)
     assert rc == 0, out

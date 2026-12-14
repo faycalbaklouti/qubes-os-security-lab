@@ -1,0 +1,386 @@
+import http2 from "node:http2";
+
+const HOP_REQ = new Set([
+  "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+  "te", "trailers", "transfer-encoding", "upgrade", "host", "http2-settings",
+  "content-length",
+]);
+const HOP_RES = new Set([
+  "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+  "te", "trailers", "transfer-encoding", "upgrade", "http2-settings",
+]);
+
+export interface MuxClientOptions {
+  port?: number;
+  hostname?: string;
+  upstreams?: string[];
+  compressMinBytes?: number;
+  pingIntervalMs?: number;
+  pingTimeoutMs?: number;
+}
+
+interface TunnelSlot {
+  url: string;
+  session: http2.ClientHttp2Session | null;
+  connecting: Promise<http2.ClientHttp2Session> | null;
+  active: number;
+  failures: number;
+  cooldownUntil: number;
+  pingTimer: ReturnType<typeof setInterval> | null;
+}
+
+export function createMuxClient(opts: MuxClientOptions = {}) {
+  const port = opts.port ?? Number(process.env.GW_MUX_CLIENT_PORT ?? "4002");
+  const hostname = opts.hostname ?? "127.0.0.1";
+  const upstreams = opts.upstreams ?? (process.env.GW_MUX_UPSTREAMS ?? "http://127.0.0.1:4011,http://127.0.0.1:4012,http://127.0.0.1:4013,http://127.0.0.1:4014")
+    .split(",").map((s) => s.trim()).filter(Boolean);
+  const compressMinBytes = opts.compressMinBytes ?? 1024;
+  const pingIntervalMs = opts.pingIntervalMs ?? 20_000;
+  const pingTimeoutMs = opts.pingTimeoutMs ?? 5_000;
+
+  const stats = {
+    startedAt: Date.now(),
+    requests: 0,
+    compressedRequests: 0,
+    bytesRawOut: 0,
+    bytesWireOut: 0,
+    retries: 0,
+    errors: 0,
+    aborted: 0,
+  };
+
+  let closed = false;
+  let rr = 0;
+
+  const slots: TunnelSlot[] = upstreams.map((url) => ({
+    url,
+    session: null,
+    connecting: null,
+    active: 0,
+    failures: 0,
+    cooldownUntil: 0,
+    pingTimer: null,
+  }));
+
+  function dropSlot(slot: TunnelSlot, markFailure: boolean) {
+    if (slot.pingTimer) {
+      clearInterval(slot.pingTimer);
+      slot.pingTimer = null;
+    }
+    const s = slot.session;
+    slot.session = null;
+    slot.connecting = null;
+    if (s && !s.destroyed) {
+      try { s.destroy(); } catch {}
+    }
+    if (markFailure) {
+      slot.failures++;
+      slot.cooldownUntil = Date.now() + Math.min(10_000, 500 * Math.pow(2, Math.min(slot.failures - 1, 4)));
+    }
+  }
+
+  function ensureSession(slot: TunnelSlot): Promise<http2.ClientHttp2Session> {
+    if (slot.session && !slot.session.closed && !slot.session.destroyed) {
+      return Promise.resolve(slot.session);
+    }
+    if (slot.connecting) return slot.connecting;
+    slot.connecting = new Promise((resolve, reject) => {
+      const s = http2.connect(slot.url, { peerMaxConcurrentStreams: 256 });
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          try { s.destroy(); } catch {}
+          dropSlot(slot, true);
+          reject(new Error(`h2 connect timeout to ${slot.url}`));
+        }
+      }, 10_000);
+
+      s.once("connect", () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        slot.session = s;
+        slot.connecting = null;
+        slot.failures = 0;
+        slot.cooldownUntil = 0;
+        slot.pingTimer = setInterval(() => {
+          if (closed || !slot.session || slot.session.closed || slot.session.destroyed) {
+            dropSlot(slot, false);
+            return;
+          }
+          let ponged = false;
+          const pt = setTimeout(() => {
+            if (!ponged) dropSlot(slot, true);
+          }, pingTimeoutMs);
+          try {
+            slot.session.ping((err) => {
+              ponged = true;
+              clearTimeout(pt);
+              if (err) dropSlot(slot, true);
+            });
+          } catch {
+            clearTimeout(pt);
+            dropSlot(slot, true);
+          }
+        }, pingIntervalMs);
+        resolve(s);
+      });
+
+      s.on("error", (err) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          dropSlot(slot, true);
+          reject(err);
+        } else {
+          dropSlot(slot, true);
+        }
+      });
+
+      s.on("close", () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          dropSlot(slot, true);
+          reject(new Error(`h2 closed before connect to ${slot.url}`));
+        } else {
+          dropSlot(slot, false);
+        }
+      });
+
+      s.on("goaway", () => {
+        dropSlot(slot, false);
+      });
+    });
+    return slot.connecting;
+  }
+
+  function pickSlot(exclude?: Set<TunnelSlot>): TunnelSlot {
+    const now = Date.now();
+    const candidates = slots.filter((s) => !exclude?.has(s));
+    const healthy = candidates.filter((s) => s.cooldownUntil <= now);
+    const list = healthy.length > 0 ? healthy : candidates;
+    let best = list[rr++ % list.length]!;
+    for (const s of list) {
+      if (s.active < best.active) best = s;
+    }
+    return best;
+  }
+
+  function sendOnSlot(
+    slot: TunnelSlot,
+    method: string,
+    reqPath: string,
+    headers: Record<string, string>,
+    body: Uint8Array | undefined,
+    signal: AbortSignal,
+  ): Promise<Response> {
+    return new Promise(async (resolve, reject) => {
+      let sess: http2.ClientHttp2Session;
+      try {
+        sess = await ensureSession(slot);
+      } catch (err) {
+        reject(err);
+        return;
+      }
+      if (signal.aborted) {
+        reject(new Error("client aborted"));
+        return;
+      }
+
+      slot.active++;
+      let decremented = false;
+      const doneSlot = () => {
+        if (!decremented) {
+          decremented = true;
+          slot.active = Math.max(0, slot.active - 1);
+        }
+      };
+
+      const h2Headers: http2.OutgoingHttpHeaders = {
+        ":method": method,
+        ":path": reqPath,
+        ...headers,
+      };
+      const h2Req = sess.request(h2Headers);
+      let headersReceived = false;
+
+      const onAbort = () => {
+        doneSlot();
+        try { h2Req.close(http2.constants.NGHTTP2_CANCEL); } catch {}
+        if (!headersReceived) reject(new Error("client aborted"));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+
+      let streamCtrl: ReadableStreamDefaultController<Uint8Array> | null = null;
+      let streamClosed = false;
+
+      const bodyStream = new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          streamCtrl = ctrl;
+        },
+        cancel() {
+          streamClosed = true;
+          signal.removeEventListener("abort", onAbort);
+          doneSlot();
+          try { h2Req.close(http2.constants.NGHTTP2_CANCEL); } catch {}
+        },
+      });
+
+      h2Req.on("response", (resHdrs) => {
+        headersReceived = true;
+        const status = Number(resHdrs[":status"] ?? 502);
+        const outHeaders = new Headers();
+        for (const [k, v] of Object.entries(resHdrs)) {
+          if (k.startsWith(":") || HOP_RES.has(k.toLowerCase()) || v === undefined) continue;
+          if (Array.isArray(v)) {
+            for (const item of v) outHeaders.append(k, item);
+          } else {
+            outHeaders.set(k, String(v));
+          }
+        }
+        resolve(new Response(status === 204 || status === 304 || method === "HEAD" ? null : bodyStream, {
+          status,
+          headers: outHeaders,
+        }));
+      });
+
+      h2Req.on("data", (chunk: Uint8Array) => {
+        if (!streamClosed && streamCtrl) {
+          try { streamCtrl.enqueue(new Uint8Array(chunk)); } catch {}
+        }
+      });
+
+      h2Req.on("end", () => {
+        signal.removeEventListener("abort", onAbort);
+        doneSlot();
+        if (!streamClosed && streamCtrl) {
+          streamClosed = true;
+          try { streamCtrl.close(); } catch {}
+        }
+      });
+
+      h2Req.on("error", (err) => {
+        signal.removeEventListener("abort", onAbort);
+        doneSlot();
+        if (!headersReceived) {
+          reject(err);
+        } else if (!streamClosed && streamCtrl) {
+          streamClosed = true;
+          try { streamCtrl.error(err); } catch {}
+        }
+      });
+
+      h2Req.on("close", () => {
+        signal.removeEventListener("abort", onAbort);
+        doneSlot();
+        if (!headersReceived) {
+          reject(new Error("h2 stream closed before response headers"));
+        } else if (!streamClosed && streamCtrl) {
+          streamClosed = true;
+          try { streamCtrl.close(); } catch {}
+        }
+      });
+
+      if (body && body.byteLength > 0) {
+        h2Req.end(body);
+      } else {
+        h2Req.end();
+      }
+    });
+  }
+
+  const server = Bun.serve({
+    hostname,
+    port,
+    idleTimeout: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname === "/_mux/stats") {
+        return Response.json({
+          ...stats,
+          uptimeSec: Math.round((Date.now() - stats.startedAt) / 1000),
+          compressionRatio: stats.bytesWireOut > 0 ? Number((stats.bytesRawOut / stats.bytesWireOut).toFixed(2)) : 1,
+          tunnels: slots.map((s) => ({
+            url: s.url,
+            connected: Boolean(s.session && !s.session.closed && !s.session.destroyed),
+            active: s.active,
+            failures: s.failures,
+          })),
+        });
+      }
+
+      stats.requests++;
+      const hasBody = req.method !== "GET" && req.method !== "HEAD";
+      let wireBody: Uint8Array | undefined;
+      const fwdHeaders: Record<string, string> = {};
+      req.headers.forEach((v, k) => {
+        const lk = k.toLowerCase();
+        if (!HOP_REQ.has(lk)) fwdHeaders[lk] = v;
+      });
+
+      if (hasBody) {
+        const raw = new Uint8Array(await req.arrayBuffer());
+        stats.bytesRawOut += raw.byteLength;
+        if (raw.byteLength >= compressMinBytes && !fwdHeaders["content-encoding"]) {
+          const z = Bun.zstdCompressSync(raw, { level: 1 });
+          if (z.byteLength < raw.byteLength) {
+            wireBody = z;
+            fwdHeaders["x-gw-zstd"] = "1";
+            stats.compressedRequests++;
+          } else {
+            wireBody = raw;
+          }
+        } else {
+          wireBody = raw;
+        }
+        stats.bytesWireOut += wireBody.byteLength;
+        fwdHeaders["content-length"] = String(wireBody.byteLength);
+      }
+
+      const tried = new Set<TunnelSlot>();
+      const maxAttempts = Math.min(slots.length, 3);
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        if (req.signal.aborted) {
+          stats.aborted++;
+          return new Response("aborted", { status: 499 });
+        }
+        const slot = pickSlot(tried);
+        tried.add(slot);
+        try {
+          return await sendOnSlot(slot, req.method, url.pathname + url.search, fwdHeaders, wireBody, req.signal);
+        } catch (err) {
+          lastErr = err;
+          if (req.signal.aborted) {
+            stats.aborted++;
+            return new Response("aborted", { status: 499 });
+          }
+          if (attempt + 1 < maxAttempts) stats.retries++;
+        }
+      }
+      stats.errors++;
+      return new Response(`all tunnels failed: ${String(lastErr)}`, { status: 502 });
+    },
+  });
+
+  return {
+    server,
+    port: server.port,
+    stats,
+    stop() {
+      closed = true;
+      for (const s of slots) dropSlot(s, false);
+      server.stop(true);
+    },
+  };
+}
+
+if (import.meta.main) {
+  const client = createMuxClient();
+  console.log(`GW-MUX-CLIENT listening on http://127.0.0.1:${client.port} -> ${process.env.GW_MUX_UPSTREAMS ?? "4011..4014"}`);
+  const shutdown = () => { client.stop(); process.exit(0); };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}

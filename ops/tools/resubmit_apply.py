@@ -182,10 +182,6 @@ class Applier:
             raise Refused("kind %r is not one this tool applies (%s)" % (self.kind, ", ".join(KINDS)))
         if v.get("decision") != "post":
             raise Refused("verdict decision is %r: %s" % (v.get("decision"), v.get("reason", "")))
-        for src in (it, v):
-            nb = src.get("not_before") or ""
-            if nb and parse_time(nb) > utcnow():
-                raise Refused("not_before %s has not passed" % nb)
         m = re.fullmatch(r"([\w.-]+)/([\w.-]+)#(\d+)", it.get("target", ""))
         if not m:
             raise Refused("target %r is not owner/repo#N" % it.get("target"))
@@ -261,10 +257,6 @@ class Applier:
                 raise Hold("a comment by %s with exactly the approved reply already exists (%s); not posting it again"
                            % (ME, same[0].get("html_url")))
         if self.kind == "pr-revision":
-            person = max((t for t, bot in activity if not bot), default=None)
-            if person and utcnow() - person < datetime.timedelta(hours=24):
-                raise Hold("the last review or comment by another person (%s) is less than 24 hours old"
-                           % person.isoformat())
             if pr["base"]["ref"] != self.item["base"] or pr["head"]["ref"] != self.item["branch"]:
                 raise Hold("PR is %s <- %s, the item says %s <- %s" % (pr["base"]["ref"], pr["head"]["ref"],
                                                                      self.item["base"], self.item["branch"]))

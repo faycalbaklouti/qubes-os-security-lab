@@ -8,7 +8,7 @@ WHERE (lab host `ssh aws`, R = /srv/qubes-lab/runs/completion-20261212)
 
 CHECKS PER ITEM (record each as pass or fail with a one-line note)
 1. The maintainers' latest word wins: read every comment and review; if anyone asked for something the change doesn't do, or the PR moved on, hold.
-2. Timing: nothing is pushed within 24 hours of a review or comment by another person; `not_before` must be in the past when you write the verdict.
+2. Timing: no fixed waiting period (user, 14 Dec: "no need for arbitrary delays like 24h for anything"); the change must still answer every review and comment you read.
 3. Council: the code's patch and shape rounds and the body's prose rounds are complete and clean, and the tree and text you approve are byte for byte the last round's.
 4. Authorship from the transcripts, not from summaries: submitted code by Claude Fable 5.2 (or kept code whose original author is stated honestly), submitted text by Claude Fable 5.2 or by Claude Opus 5.5 where Fable declined, never a Gemini model. A Gemini span that touched a submitted file means hold.
 5. Code (pr-revision): the bundle head's tree equals `tree_hash`; the diff against the base matches what the council reviewed and doesn't grow where a maintainer asked for less; one commit unless the repository's history shows otherwise; author faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>; no Co-authored-by trailer; run `style-check --kind commit-msg` and `--kind shape` (with `--last-review`) and save the output.

@@ -72,7 +72,7 @@ Good code for Qubes OS is the change a maintainer would have written: it fixes t
 ## 7. Review and revisions (C6)
 
 - **C6.1 Read everything first.** Before changing a reviewed PR, read its current head, live body and edit history, every review, inline comment and issue comment. The maintainer's latest word wins (AGENTS.md 7a).
-- **C6.2 A clock, not an adjective.** No push and no reply within 24 hours of a review by another person (1 hour for a question that needs no code change) unless the maintainer asked for speed in words. `style_check.py --kind shape --last-review` FAILs under 24 h. [DUP] [F101]
+- **C6.2 Considered, not timed.** No fixed waiting period (user, 14 Dec: "no need for arbitrary delays like 24h for anything"): push a revision or reply once the maintainer-view review, the council and the re-proof are done. `style_check.py --kind shape --last-review` reports the gap as INFO only. [DUP] [F101]
 - **C6.3 Do what was asked, and only that.** Write the comment in one sentence in the lane note, then two lists: asked for, not asked for. The revision holds only the first list; anything else is a question to the maintainer or its own PR. When a maintainer proposes another design ([#254], [#255], [#999], [#15], [#16], [#21]), implement theirs or withdraw. [DUP]
 - **C6.4 A revision that answers "too much" must not grow.** When the comment is about duplication, complexity or size, record `git diff --shortstat` against the base before and after; a larger revision stops and is planned again. The answer to "duplicates code" on [#999] added 55 lines. [DUP]
 - **C6.5 Clarify the code before explaining it,** and answer "Could you provide a reference?" [R19] with the link or permalinked line and one sentence. [GHC]
@@ -103,7 +103,7 @@ Remote lanes check every row except the signature before queueing; the judge run
 | 11 | `style_check.py --kind commit-msg` clean on every commit; clean history; no tool or model co-author trailer (C5.1-C5.3) | Checker output, `git log --format=%B` |
 | 12 | Shape review by another model family says `ship` for this tree hash, and `style_check.py --kind shape` has no FAIL and one sentence per WARN (C5.5) | Review file, tree hash, checker output |
 | 13 | Signed tree equals the shape-reviewed tree; author identity verified (C5.3, C5.4) | `git rev-parse HEAD^{tree}`, `git log --show-signature` |
-| 14 | Revisions: 24 h passed or speed asked in words, only what was asked, diff not larger after a "too much" comment (C6.2-C6.4) | Timeline, shortstat |
+| 14 | Revisions: only what was asked, diff not larger after a "too much" comment (C6.2-C6.4) | Timeline, shortstat |
 | 15 | Mailing-list patches: no Signed-off-by, RFC note, plain text, style checked, `get_maintainer.pl` recipients (C7) | Patch file |
 | 16 | The text passed `qubes-description-quality` D6 and `style_check.py` for its kind | Judge note |
 
