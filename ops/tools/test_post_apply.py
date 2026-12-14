@@ -420,6 +420,14 @@ def test_new_issue_on_qubes_issues_uses_create_issue(env, title, template, type_
     assert style_calls(env)[0][:6] == ["--kind", "issue", "--repo", "QubesOS/qubes-issues", "--title", title.split()[0]]
 
 
+def test_disposables_issue_with_ben_mention_posts(env):
+    title = "Preloaded disposables keep old tags [sec:mid]"
+    body = ISSUE_BODY.replace("1. x", "1. x (cc @ben-grande)", 1)
+    env.write_item("new-issue", body=body, item_over={"title": title}, title=title)
+    assert pa.main(["T-1"]) == 0
+    assert [i["title"] for (s, _n), i in env.gh.issues.items() if s == "QubesOS/qubes-issues"] == [title]
+
+
 def test_new_issue_elsewhere_uses_rest_without_disclosure(env):
     body = ISSUE_BODY.replace("\nWritten with AI assistance.\n", "\n")
     env.write_item("new-issue", body=body, item_over={"target": "someone/tool", "template": None},
@@ -606,6 +614,7 @@ def test_template_outside_qubes_issues_refused(env, capsys):
 
 @pytest.mark.parametrize("kind, body, over, reason", [
     ("new-issue", ISSUE_BODY.replace("Models used:", "Models:"), {}, "Models used:"),
+    ("new-issue", ISSUE_BODY, {"title": "Preloaded disposables keep old tags [sec:mid]"}, "@ben-grande"),
     ("new-pr", PR_BODY.replace("Written with AI assistance.\n", ""), {}, "the last line is not"),
     ("comment", COMMENT.replace("Written with AI assistance", "Thanks"), {}, "does not start with"),
     ("comment", COMMENT.replace("covered", "covered (PROOF_URL)"), {}, "placeholder (PROOF_URL)"),

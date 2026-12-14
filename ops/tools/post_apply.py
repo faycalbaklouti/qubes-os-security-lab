@@ -34,6 +34,8 @@ BUG_TEMPLATE = "Bug report (Markdown template)"
 MINOR_TEMPLATE = "Minor bug report (Markdown template)"
 FEATURE_TEMPLATE = "Feature request (Markdown template)"
 PLACEHOLDER = re.compile(r"\b(?:TRACKER_SHA|TRACKER_PROOF_URL|PROOF_URL)\b|<PROOF>")
+# ben-grande asked (status room, 14 Dec 21:22 UTC) to be mentioned on new qubes-issues issues about these topics.
+BEN_TOPICS = re.compile(r"\b(?:disposables?|dispvms?|preload(?:ed|s|ing)?|deferred[- ]templates?)\b", re.I)
 BRANCH_RE = re.compile(r"^(?![-/.])(?!.*\.\.)(?!.*//)[A-Za-z0-9._/-]+(?<![/.])$")
 CREATE_ISSUE = ("mutation($input: CreateIssueInput!) { createIssue(input: $input) { issue { number url } } }")
 
@@ -281,6 +283,10 @@ class Poster(Applier):
                 problems.append("the last line is not '%s'" % DISCLOSURE)
             if not TITLE_TAG.search(self.title):
                 problems.append("the title does not end with [kind:priority]")
+            if (self.kind == "new-issue" and self.slug.lower() == QUBES_ISSUES and BEN_TOPICS.search(self.title)
+                    and "@ben-grande" not in self.body):
+                problems.append("a qubes-issues issue about disposables or deferred templates must mention @ben-grande "
+                                "(his request in the status room, 14 Dec)")
         if problems:
             raise Hold("text check: " + "; ".join(problems))
 

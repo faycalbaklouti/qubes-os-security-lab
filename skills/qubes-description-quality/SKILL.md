@@ -88,6 +88,7 @@ Text level:
 - **D3.7 Additional information points, it doesn't narrate:** workaround, related issues, cause pointer (one permalink), fix link, affected releases, the one limitation, and the one fold with the observed trace when the issue claims a live result. [ISS] [U14]
 - **D3.8 One problem, current state.** One actionable problem per issue ([#11331]); no "Split on", "EDIT:" or "withdrawn" notes; never rewrite text a human has quoted. [QIT]
 - **D3.9 After filing,** answer what a maintainer asks, exactly, in a comment (the log, the package version, a retest). [ISS]
+- **D3.10 Mention ben on his areas.** A new qubes-issues issue about disposables (named, unnamed or preloaded disposables, disposable templates, management disposables), deferred templates, or code whose recent commits are mostly ben-grande's (`git log -n 20 --format=%an -- <file>` on the files it cites) mentions @ben-grande in the body, for example under Additional information. Only new issues filed on qubes-issues, never the ones already open (his request in the status room, 14 Dec). `post_apply.py` holds a qubes-issues issue whose title names disposables or deferred templates without the mention. [BEN]
 
 ## 4. Priority and security grounds (D4)
 
