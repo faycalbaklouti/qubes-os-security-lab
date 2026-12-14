@@ -1,29 +1,33 @@
-From ed82cb167dbf167796527159e85c9c57f58c8d03 Mon Sep 17 00:00:00 2001
+From 7b820853b6ca84bfd2667c3b28c3c27196770a41 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
 Date: Mon, 14 Dec 2026 05:45:29 +0000
 Subject: [PATCH] ext/admin: let only dom0 change backup-restore-* tags
 
-The backup-restore-* tags select /etc/qubes/policy.d/85-admin-backup-restore.policy:
-backup-restore-mgmt grants admin.vm.Create.*, admin.vm.CreateInPool.*,
-admin.vm.List on all qubes, and write access to qubes tagged
-backup-restore-in-progress; backup-restore-storage grants access to
-qubes.RestoreById. Only dom0 sets or removes these tags during
-qvm-backup-restore --paranoid-mode (restored qubes receive
-backup-restore-in-progress internally via tag-created-vm-with).
+The backup-restore-* tags select the rights in
+85-admin-backup-restore.policy: backup-restore-mgmt allows creating
+qubes, listing all qubes and configuring qubes tagged
+backup-restore-in-progress, and backup-restore-storage exposes
+qubes.RestoreById. qvm-backup-restore --paranoid-mode sets and removes
+them from dom0; restored qubes get backup-restore-in-progress through
+tag-created-vm-with, which does not go through admin.vm.tag.Set.
 
-Any non-dom0 qube allowed admin.vm.tag.Set on itself or on its own qubes
-(such as a GUI domain with the qvm.sys-gui formula's admin-local-rwx
-policy, or a compromised paranoid-restore DisposableVM tagging a restored
-qube) could add backup-restore-mgmt and gain those permissions. Protect
-the backup-restore- prefix alongside created-by-, guivm-, audiovm-, and
-relayvm-.
+A non-dom0 qube allowed to call admin.vm.tag.Set on itself or on a
+restored qube could add backup-restore-mgmt and get those rights, for
+example a GUI domain set up without global admin rights (the
+qvm.sys-gui formulas give it admin-local-rwx on itself), or a
+compromised paranoid-restore DisposableVM tagging a restored qube.
+Protect the prefix like created-by-, guivm-, audiovm- and relayvm-.
+
+Fixes QubesOS/qubes-issues#11358
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
 ---
  qubes/ext/admin.py       |  8 +++++++-
  qubes/tests/ext_admin.py | 21 +++++++++++++++++++++
  2 files changed, 28 insertions(+), 1 deletion(-)
 
 diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
-index 08047ca2..2c3b2436 100644
+index 08047ca..2c3b243 100644
 --- a/qubes/ext/admin.py
 +++ b/qubes/ext/admin.py
 @@ -50,7 +50,13 @@ class JustEvaluateAllowResolution(parser.AllowResolution):
@@ -42,7 +46,7 @@ index 08047ca2..2c3b2436 100644
  
  class AdminExtension(qubes.ext.Extension):
 diff --git a/qubes/tests/ext_admin.py b/qubes/tests/ext_admin.py
-index 9f80610c..2ced8c04 100644
+index 9f80610..2ced8c0 100644
 --- a/qubes/tests/ext_admin.py
 +++ b/qubes/tests/ext_admin.py
 @@ -84,3 +84,24 @@ class TC_50_Admin(qubes.tests.QubesTestCase):
@@ -71,5 +75,5 @@ index 9f80610c..2ced8c04 100644
 +            "test-vm1", "admin-permission:admin.vm.tag.Set", "backup"
 +        )
 -- 
-2.43.0
+2.56.1
 
