@@ -59,7 +59,7 @@ def linked_issue_numbers():
         if not raw:
             continue
         rel = raw.decode()
-        if rel.startswith("ops/") or rel in GENERATED:
+        if rel.startswith(("ops/", "skills/")) or rel in GENERATED:
             continue
         file = ROOT / rel
         if file.suffix not in (".md", ".log", ".txt") or not file.is_file():
