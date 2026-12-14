@@ -20,7 +20,7 @@ def parse(line):
 def states(lanes):
     statuses = subprocess.run(SSH + ['aws', 'for L in ' + ' '.join(lanes) + f'; do s=$(head -n1 {RUNS}/$L/STATUS 2>/dev/null | cut -d" " -f1 | tr -d ":"); echo "$L $s"; done'],
                               capture_output=True, text=True, timeout=120).stdout.split('\n')
-    status = dict(line.split(' ', 1) for line in statuses if ' ' in line)
+    status = {lane: value.lower() for lane, value in (line.split(' ', 1) for line in statuses if ' ' in line)}
     finished = [lane for lane in lanes if status.get(lane, '') in ('done', 'blocked')]
     DONE.clear()
     DONE.update(lane for lane in lanes if status.get(lane, '') == 'done')

@@ -10,7 +10,7 @@ while true; do
     while IFS= read -r line; do
       lane=${line%% *}
       status=${line#* }
-      case "$status" in done*|blocked*) ;; *) continue ;; esac
+      case "${status,,}" in done*|blocked*) ;; *) continue ;; esac
       if ! grep -q "^$lane " "$STATE"; then
         echo "LANE-STATUS $line"
         echo "$line" >> "$STATE"

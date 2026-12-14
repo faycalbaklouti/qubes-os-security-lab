@@ -6,7 +6,7 @@ THINK=$3
 VMODEL=$4
 VTHINK=$5
 RUNS=/srv/qubes-lab/runs/completion-20261212
-lane_done() { ssh -o BatchMode=yes -o ConnectTimeout=20 aws "head -n 1 $RUNS/$1/STATUS 2>/dev/null"; }
+lane_done() { ssh -o BatchMode=yes -o ConnectTimeout=20 aws "head -n 1 $RUNS/$1/STATUS 2>/dev/null" | tr A-Z a-z; }
 case "$(lane_done "$LANE")" in
   done*|blocked*) ;;
   *) /srv/lanes/run_lane2.sh "$LANE" "$MODEL" "$THINK" ;;

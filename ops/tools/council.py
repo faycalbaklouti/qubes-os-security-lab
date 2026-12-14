@@ -18,7 +18,7 @@ SKILLS = '/root/.omo/agent/skills'
 HOME = '/srv/lanes/council'
 SSH = ['ssh', '-n', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', 'aws']
 CRITIC_TIMEOUT = 2400
-CRITIC_SLOTS = 16
+CRITIC_SLOTS = 22
 POOL = [('openai/gpt-6.3-astra', 'high'), ('ai-gateway/gemini/gemini-4-neon', 'xhigh'), ('anthropic/claude-opus-5-5', 'high'),
         ('anthropic/claude-fable-5-2', 'high'), ('ai-gateway/gemini/gemini-4-carbon', 'high')]
 REFUSAL = re.compile(r"(?i)\b(can(no|')t|won't|unable to|not able to) (help|assist|comply|review|provide)|cyber safeguards|I'm sorry, but")

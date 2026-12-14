@@ -152,7 +152,10 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    (`ops/tools/run_lane.sh` goes to `/srv/lanes/` on `aws2`); `lane_status.sh` sees their STATUS on aws. Model calls
    from `aws2` go through the workstation's own model gateway (`models.json` points every provider at
    `http://localhost:4001`), so the reverse-tunnel loop in `omo-always-on.json` must be running before any remote lane
-   starts; without it every remote call fails with "Connection error.". `aws2` clears `/tmp` at boot, so the lane rule
+   starts; without it every remote call fails with "Connection error.". After copying `settings.json` to `aws2`, remove
+   every Gemini entry from the Claude keys of `retry.fallbackChains`: on 14 Dec two short Anthropic "out of credit"
+   errors (15:03 and 16:07 UTC) moved writer lanes onto Gemini through those chains, and Gemini never writes what we
+   submit; without a Gemini rung such an error fails the turn and the lane retries on Claude. `aws2` clears `/tmp` at boot, so the lane rule
    files (`BRIEF.md`, `*-RULES.md`) live in `/srv/lanes/rules/` and the workspace `AGENTS.md` is copied to
    `/srv/lanes/AGENTS.md`, where every lane under `/srv/lanes/` loads it. Remote lanes reach the standing labs through
    the same aliases as the workstation (`dom0`, `aws3-lab-dom0`, `aws4-lab-dom0`, `e2e1-lab2-dom0`, `e2e1-lab3-dom0`),
@@ -191,9 +194,21 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
 8. Submissions page: `ops/tools/refresh_submissions_job.py` regenerates `docs/submissions.md` (every issue and PR the
    audit opened) in the lab host's tracker checkout under the tracker lock and pushes it through `gate_push.py`; the
    4-hourly loop in `omo-always-on.json` runs it and wakes the orchestrator only when it fails.
+9. GitHub snapshot for the lanes: aws2 has no GitHub token and its lanes share one anonymous quota of 60 requests an
+   hour, so `ops/tools/gh_snapshot.py` (run here with our token) saves every open issue and PR of ours (body,
+   comments, reviews, commits, files, diff) and the hourly `ops/tools/gh_snapshot_loop.sh` in `omo-always-on.json`
+   replaces /srv/qubes-lab/runs/completion-20261212/GITHUB-SNAPSHOT/ on the lab host; the lane header tells lanes
+   to read it. The loop wakes the orchestrator only when a refresh fails.
+10. Writer guard: `ops/tools/writer_gemini_guard.sh` (always-on loop) runs `writer_gemini_guard.py` on `aws2` (copy it to
+   `/srv/lanes/`) every minute; a writer lane whose current model is Gemini (an Anthropic error moved it there through
+   a session that started before the Claude chains lost their Gemini rung) is stopped with `lane_stop.sh` and resumed
+   on its own model by `resume_when_idle.sh` with a note to redo everything written since the Gemini span began.
 
 ### RESUBMIT rework (14 Dec 2026)
 
 The user asked to apply the 14 Dec rules to every open submission. Three lane queues run under `ops/tools/lane_queue.py` (re-arm them from `omo-always-on.json`): wave 1 and wave 2 rework the code of all open PRs (Fable writer lanes RESUBMIT-CODE-*), and the prose queue writes new PR bodies, issue bodies and comment texts (RESUBMIT-PROSE-*, RESUBMIT-ISSUES-*, TIGHTEN-COMMENTS). The prose queue waits for the pseudo-lane STYLE-INSTALLED: after STYLE-SYNTH and STYLE-REVIEW finish, the orchestrator installs the merged skills and style checker locally and on aws2, then writes `done` into /srv/qubes-lab/runs/completion-20261212/STYLE-INSTALLED/STATUS on the lab host. Judges apply each code revision and its body in one action, at least 24 hours after any maintainer review.
+Posting the rework: `ops/tools/resubmit_apply_loop.sh` (always-on) runs every 5 minutes. It first starts remote pre-judge lanes (`prejudge_launcher.py`: up to 3 Opus lanes of up to 6 items from `ops/tools/RESUBMIT-PREJUDGE.template.md`, for items whose prose step set `body_file`; claim markers in JUDGE-QUEUE/prejudge/), which write JUDGE-QUEUE/verdicts/<id>.json. It then runs `ops/tools/resubmit_apply.py <id>` on the workstation for each `post` verdict: a mechanical executor that rechecks the live PR against the verdict, runs the style checker, rebuilds the approved tree as signed commits, pushes with force-with-lease, sets the approved body and title, reads both back and writes done/ or held/ (28 tests in `test_resubmit_apply.py`; `--dry-run` stops before any push or edit).
 
 Before posting, run `~/.omo/agent/skills/qubes-description-quality/tools/style-check` (see that skill's D6); on aws2 it uses the spaCy environment /root/venv-style, and the private denylist ~/.config/qubes-style-denylist (in the encrypted bundle) is applied automatically.
+
+Stop a remote lane only with `bash /srv/lanes/lane_stop.sh <LANE>` on aws2 (tools/lane_stop.sh): killing only the agent leaves a memory supervisor that can fork the session and keep running tools.

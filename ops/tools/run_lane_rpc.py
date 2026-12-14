@@ -91,7 +91,7 @@ def main():
             if busy or idle_since is None or time.time() - idle_since < 45:
                 continue
             status = lane_status()
-            if status.startswith(("done", "blocked")):
+            if status.lower().startswith(("done", "blocked")):
                 reason = f"STATUS {status[:60]}"
                 break
             if time.time() - idle_since >= NUDGE_AFTER:
