@@ -1,0 +1,129 @@
+
+### run stock  [2026-12-14T17:15:23Z]
+host dom0 boot_id 67a87fa9-1d40-4abe-a6a0-7488be1aa60a
+qubes-core-dom0-4.3.55-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+xen-runtime-4.19.6-7.fc41.x86_64
+6.18.66-2.qubes.fc41.x86_64
+installed qubes/vm/dispvm.py sha256 4f2c57d03b29e71fe2c1b693e8a3f01f3c81c014795a623c5836067e0d49ead8; domain-create-on-disk handler lines: 0
+Error: syntax error, unexpected icmp, expecting string or last
+add counter inet rcca icmp
+                      ^^^^
+Error: syntax error, unexpected newline
+add rule inet rcca post oifname eth0 icmp type echo-request counter name icmp
+                                                                             ^
+firewall qube test-fw: qubes-core-agent-networking-4.3.48-1.fc44.noarch; upstream address 10.137.0.23
+
+### side-effect check, started first: disposable template test-dvmx with a temporary rule (accept icmp, ends in 240 s), then drop  [2026-12-14T17:16:46Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     icmp      -        -               -          +239s   -
+1   drop    -     -         -        -               -          -       -
+    qvm-run --dispvm=test-dvmx true: exit 0 (the disposable is removed when the command ends)
+
+### disposable template test-dvm with the single rule drop  [2026-12-14T17:17:46Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+
+### named disposable test-named right after creation  [2026-12-14T17:17:48Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+    test-named: no firewall.xml
+
+### disposable started with qvm-run --dispvm=test-dvm  [2026-12-14T17:17:50Z]
+    disp8906 running
+    disp8906: no firewall.xml
+Error: syntax error, unexpected icmp, expecting string or last
+list counter inet rcca icmp
+                       ^^^^
+Error: syntax error, unexpected icmp, expecting string or last
+list counter inet rcca icmp
+                       ^^^^
+    PROBE disp8906 -> upstream 10.137.0.23: 0 received; echo requests that left the firewall qube: 0
+
+### restart qubesd  [2026-12-14T17:18:27Z]
+    qubesd active
+
+### after the qubesd restart  [2026-12-14T17:18:28Z]
+  test-named:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+  disp8906:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+
+### start test-named and check what its firewall qube enforces  [2026-12-14T17:18:29Z]
+    QubesDB of test-fw for test-named (/qubes-firewall/10.138.28.72/):
+      0000 = action=accept
+      policy = drop
+Error: syntax error, unexpected icmp, expecting string or last
+list counter inet rcca icmp
+                       ^^^^
+Error: syntax error, unexpected icmp, expecting string or last
+list counter inet rcca icmp
+                       ^^^^
+    PROBE test-named -> upstream 10.137.0.23: 3 received; echo requests that left the firewall qube: 0
+
+### must keep working: disposable template test-dvm0 with the default rules  [2026-12-14T17:19:11Z]
+    test-dvm0: no firewall.xml
+    test-named0: no firewall.xml
+    disp3118 running
+    disp3118: no firewall.xml
+Error: syntax error, unexpected icmp, expecting string or last
+list counter inet rcca icmp
+                       ^^^^
+Error: syntax error, unexpected icmp, expecting string or last
+list counter inet rcca icmp
+                       ^^^^
+    PROBE disp3118 -> upstream 10.137.0.23: 3 received; echo requests that left the firewall qube: 0
+Error: syntax error, unexpected icmp, expecting string or last
+list counter inet rcca icmp
+                       ^^^^
+Error: syntax error, unexpected icmp, expecting string or last
+list counter inet rcca icmp
+                       ^^^^
+    PROBE test-named0 -> upstream 10.137.0.23: 3 received; echo requests that left the firewall qube: 0
+
+### must keep working: a disposable's own rule changes are kept  [2026-12-14T17:20:38Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+1   accept  -     -         -        -               -          -       -
+    test-named0: firewall.xml present (278 bytes)
+Error: syntax error, unexpected icmp, expecting string or last
+list counter inet rcca icmp
+                       ^^^^
+Error: syntax error, unexpected icmp, expecting string or last
+list counter inet rcca icmp
+                       ^^^^
+    PROBE test-named0 -> upstream 10.137.0.23: 0 received; echo requests that left the firewall qube: 0
+
+### backup and restore of test-named, then a qubesd restart  [2026-12-14T17:20:41Z]
+
+
+    backup exit 0; firewall.xml in the backup: 0
+    removed: qvm-check: test-named: non-existent!
+                          [--location-is-service] [--paranoid-mode]
+                          backup_location [vms ...]
+qvm-backup-restore: error: unrecognized arguments: --yes
+    restore exit 2
+    test-named: no firewall.xml
+  test-named after the restore:
+usage: qvm-firewall [--verbose] [--quiet] [--help] [--version] [--reload]
+                    [--raw]
+                    VMNAME {add,del,list,reset} ...
+qvm-firewall: error: no such domain: 'test-named'
+
+### restart qubesd  [2026-12-14T17:21:01Z]
+    qubesd active
+  test-named after the restore and a qubesd restart:
+usage: qvm-firewall [--verbose] [--quiet] [--help] [--version] [--reload]
+                    [--raw]
+                    VMNAME {add,del,list,reset} ...
+qvm-firewall: error: no such domain: 'test-named'
+
+### side-effect check: qubesd log since the start of this run, after the temporary rule's end  [2026-12-14T17:21:02Z]
+    (lines found: 0)
+
+### cleanup of this run's disposables and templates  [2026-12-14T17:21:23Z]
+test-fw test-up 
+
+### end stock  [2026-12-14T17:21:55Z]

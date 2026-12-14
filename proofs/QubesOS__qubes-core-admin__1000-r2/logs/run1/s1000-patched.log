@@ -1,0 +1,128 @@
+
+### run patched  [2026-12-14T17:40:32Z]
+host dom0 boot_id 67a87fa9-1d40-4abe-a6a0-7488be1aa60a
+qubes-core-dom0-4.3.55-1.rcca1000.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+xen-runtime-4.19.6-7.fc41.x86_64
+6.18.66-2.qubes.fc41.x86_64
+installed qubes/vm/dispvm.py sha256 22d69d3159123c7d62a8a4ee5b4d3ff87399c7dfee32dc2842af1cd6f9c656fc; domain-create-on-disk handler lines: 1
+firewall qube test-fw: qubes-core-agent-networking-4.3.48-1.fc44.noarch; upstream address 10.137.0.23
+
+### side-effect check, started first: disposable template test-dvmx with a temporary rule (accept icmp, ends in 240 s), then drop  [2026-12-14T17:40:35Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     icmp      -        -               -          +239s   -
+1   drop    -     -         -        -               -          -       -
+    qvm-run --dispvm=test-dvmx true: exit 0 (the disposable is removed when the command ends)
+
+### disposable template test-dvm with the single rule drop  [2026-12-14T17:41:20Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+
+### named disposable test-named right after creation  [2026-12-14T17:41:22Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+    test-named: firewall.xml present (166 bytes)
+
+### disposable started with qvm-run --dispvm=test-dvm  [2026-12-14T17:41:24Z]
+    disp9443 running
+    disp9443: firewall.xml present (166 bytes)
+Error: No such file or directory
+list counter inet rcca pings
+                       ^^^^^
+Error: No such file or directory
+list counter inet rcca pings
+                       ^^^^^
+    PROBE disp9443 -> upstream 10.137.0.23: 0 received; echo requests that left the firewall qube: 0
+
+### restart qubesd  [2026-12-14T17:42:04Z]
+    qubesd active
+
+### after the qubesd restart  [2026-12-14T17:42:05Z]
+  test-named:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+  disp9443:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+
+### start test-named and check what its firewall qube enforces  [2026-12-14T17:42:05Z]
+    QubesDB of test-fw for test-named (/qubes-firewall/10.138.6.247/):
+      0000 = action=drop
+      policy = drop
+Error: No such file or directory
+list counter inet rcca pings
+                       ^^^^^
+Error: No such file or directory
+list counter inet rcca pings
+                       ^^^^^
+    PROBE test-named -> upstream 10.137.0.23: 0 received; echo requests that left the firewall qube: 0
+
+### must keep working: disposable template test-dvm0 with the default rules  [2026-12-14T17:42:44Z]
+    test-dvm0: no firewall.xml
+    test-named0: no firewall.xml
+     running
+    : no firewall.xml
+Error: No such file or directory
+list counter inet rcca pings
+                       ^^^^^
+usage: qvm-run [--verbose] [--quiet] [--help] [--version] [--user USER]
+               [--autostart] [--no-autostart] [--pass-io] [--localcmd COMMAND]
+               [--gui] [--no-gui] [--colour-output COLOUR]
+               [--colour-stderr COLOUR] [--no-colour-output]
+               [--no-colour-stderr] [--filter-escape-chars]
+               [--no-filter-escape-chars] [--service] [--no-shell]
+               [--dispvm [DISPOSABLE_TEMPLATE] | --all] [--exclude EXCLUDE]
+               [VMNAME] COMMAND ...
+qvm-run: error: no such domain: "ping -c 3 -i 0.5 -W 1 10.137.0.23 | grep -o '[0-9]* received'"
+Error: No such file or directory
+list counter inet rcca pings
+                       ^^^^^
+    PROBE  -> upstream 10.137.0.23: 0 received; echo requests that left the firewall qube: 0
+Error: No such file or directory
+list counter inet rcca pings
+                       ^^^^^
+Error: No such file or directory
+list counter inet rcca pings
+                       ^^^^^
+    PROBE test-named0 -> upstream 10.137.0.23: 3 received; echo requests that left the firewall qube: 0
+
+### must keep working: a disposable's own rule changes are kept  [2026-12-14T17:56:12Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+1   accept  -     -         -        -               -          -       -
+    test-named0: firewall.xml present (278 bytes)
+Error: No such file or directory
+list counter inet rcca pings
+                       ^^^^^
+Error: No such file or directory
+list counter inet rcca pings
+                       ^^^^^
+    PROBE test-named0 -> upstream 10.137.0.23: 0 received; echo requests that left the firewall qube: 0
+
+### backup and restore of test-named, then a qubesd restart  [2026-12-14T17:56:15Z]
+
+
+    backup exit 0; firewall.xml in the backup: 0
+    removed: qvm-check: test-named: non-existent!
+
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+    restore exit 0
+    test-named: firewall.xml present (166 bytes)
+  test-named after the restore:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+
+### restart qubesd  [2026-12-14T17:56:45Z]
+    qubesd active
+  test-named after the restore and a qubesd restart:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+
+### side-effect check: qubesd log since the start of this run, after the temporary rule's end  [2026-12-14T17:56:47Z]
+    (lines found: 0)
+
+### cleanup of this run's disposables and templates  [2026-12-14T17:56:47Z]
+test-fw test-mgmt test-store test-tgt test-up 
+
+### end patched  [2026-12-14T17:57:25Z]
