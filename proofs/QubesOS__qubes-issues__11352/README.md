@@ -1,5 +1,7 @@
 # qubes-firewall: stopping or restarting the service lets blocked qubes through (qubes-issues#11352), live before/after on bare-metal Qubes 4.3.2
 
+> **Corrected 14 December 2026:** no attacker is involved, since stopping or restarting the service takes root in the firewall qube. The issue is that the [firewall documentation](https://doc.qubes-os.org/en/latest/user/security-in-qubes/firewall.html#where-are-the-rules) says a stopped service fails closed and the service doesn't; whether the code or the documentation should change is the maintainers' call ([our reply on the issue](https://github.com/QubesOS/qubes-issues/issues/11352#issuecomment-7687829732), [advisory 05](../../advisories/02-outside-threat-model-worth-fixing/05-LOW-qubes-firewall-stop-and-restart-ip-leak.md)). The measurements below are unchanged.
+
 > **Restored 14 December 2026:** a second publish under the same folder name (`1bca169`, 12 December 15:33 UTC) replaced this record's files with another run's. This record is the one that [advisory 05](../../advisories/02-outside-threat-model-worth-fixing/05-LOW-qubes-firewall-stop-and-restart-ip-leak.md) and our comment on `QubesOS/qubes-issues#11352` cite, so its files are back. The other run is kept at the end of this page, and its files (`e2e-fw.sh`, `e2e-fw-partA.log`, `netns-*`, `unittest-*`) stay in this folder.
 
 Issue: `QubesOS/qubes-issues#11352` (filed by emanruse). Tracker advisory 05.

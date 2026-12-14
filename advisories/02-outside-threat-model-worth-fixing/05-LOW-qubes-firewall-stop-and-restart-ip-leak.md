@@ -1,24 +1,26 @@
-# Firewall: stopping or restarting `qubes-firewall` lets blocked qubes reach the network
+# Firewall: stopping or restarting `qubes-firewall` turns its rules off, while the docs say it fails closed
 
-> **Upstream (checked 12 December 2026):** `QubesOS/qubes-issues#11352` (open, filed by emanruse, same symptom). **Corrected 12 Dec 2026:** the live-tested stop/start patch was offered there in a comment on 12 December (`issuecomment-7654293522`).
+> **Corrected 14 December 2026: a mismatch between the documentation and the service, not a leak.** This page used to call the behaviour a leak, and that was wrong, as we agreed with the reporter on [QubesOS/qubes-issues#11352](https://github.com/QubesOS/qubes-issues/issues/11352#issuecomment-7687829732). No attacker is involved: stopping or restarting the service takes root, or an administrator, in the firewall qube, and nothing in a qube behind it can cause it. What remains is that the [Qubes firewall documentation](https://doc.qubes-os.org/en/latest/user/security-in-qubes/firewall.html#where-are-the-rules) says a stopped service fails closed, while the service turns its rules off when it is stopped or restarted. Whether to change the code (the tested patch below) or the documentation is the maintainers' call. If a stopped service is meant to leave traffic unfiltered, the documentation should say so and the patch can be dropped. This correction changed the title, the summary, the impact, severity and threat-model lines, and the wording of the fix and workaround sections. The measured results and traces are unchanged. The file name still says "leak" so that existing links keep working.
+
+> **Upstream (checked 14 December 2026):** `QubesOS/qubes-issues#11352` (open, `needs diagnosis`), opened by emanruse with the capture from this page's first-pass version. On 12 December we offered the live-tested stop/start patch there as one option (`issuecomment-7654293522`). On 14 December we agreed that the issue is the mismatch with the documentation (`issuecomment-7687829732`). We also said we are checking the start-up side of a question ryrona2 raised: whether a qube behind `sys-firewall` can send anything before its rules are loaded (`issuecomment-7688371138`). That check has no result yet.
 
 > **Second review pass (30 November 2026): moved out of the Qubes threat-model folder.** Shown live (first pass, [trace 01](../../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt)), but stopping or restarting the service needs root, or an administrator, in the firewall qube, and no outside trigger was found. **The firewall patches were repaired:** the change that could leak DNS when a tunnel goes down, and the change that broke existing user firewall scripts, were removed. The repaired [`qubes-core-agent-linux-firewall-leaks.patch`](../../patches/qubes-core-agent-linux-firewall-leaks.patch) passes the full upstream `qubesagent/test_firewall.py`, including `test_006_init`. Decisions and evidence for each claim: [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md).
 
 | | |
 |---|---|
-| **Severity** | LOW in the second pass (the first pass rated it MEDIUM) |
-| **Qubes threat model** | Outside, as decided in the second review pass: stopping or restarting the service needs root, or an administrator, in the firewall qube, and no outside trigger was found. Per-qube firewall rules set in dom0 stop being enforced while dom0 still shows them. |
-| **How it was proven** | Live on Qubes 4.3.2 with `tcpdump` on the outgoing interface of `sys-net`: leaked packets before the workaround, 0 packets after. |
+| **Severity** | No security impact: nothing in a qube can trigger it (corrected 14 December 2026). The second review pass rated it LOW and the first pass MEDIUM, both as a leak. |
+| **Qubes threat model** | Outside: stopping or restarting the service needs root, or an administrator, in the firewall qube, and nothing outside it can trigger it. While the service is stopped or restarting, the per-qube rules set in dom0 don't apply, although dom0 still shows them and the documentation says no traffic passes. |
+| **How it was proven** | Live on Qubes 4.3.2 with `tcpdump` on the outgoing interface of `sys-net`: packets from a qube whose only rule is `drop` passed while the service was stopped, and 0 passed with the workaround. Bare-metal re-run on 12 December: 6 of 6 after a stop and 8 during restarts with the released package, 0 and 0 with the patch. |
 | **Hostile review** | Second pass: the Claude lane confirmed the code path, and Gemini placed it outside the threat model (ledger rows QSB06-FW-STOP and QSB06-FW-RESTART). |
-| **Fix** | [`patches/qubes-core-agent-linux-firewall-leaks.patch`](../../patches/qubes-core-agent-linux-firewall-leaks.patch). Repaired in the second pass (2 commits); see [Verified fix](#verified-fix). **Strict-`git am`-verified successors (5 December 2026):** commit 1/2 = commit 10/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch) (identical `git patch-id`); commit 2/2 (IPv6-off rules) is superseded by commit 1/2 of [`p6-qubesd-net-whonix/qubes-core-agent-linux-main.patch`](../../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-agent-linux-main.patch) / [`-r43`](../../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-agent-linux-r43.patch), which keeps the forum VPN guides' IPv6 kill-switch chains ([Advisory 49 §3](49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md#3-the-ipv6-is-off-firewall-rules-are-never-loaded-inside-qubes-already-known-a-one-line-fix-breaks-vpn-set-ups)). |
+| **Fix** | Code or documentation, the maintainers' call. Code: [`patches/qubes-core-agent-linux-firewall-leaks.patch`](../../patches/qubes-core-agent-linux-firewall-leaks.patch). Repaired in the second pass (2 commits); see [Verified fix](#verified-fix). **Strict-`git am`-verified successors (5 December 2026):** commit 1/2 = commit 10/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch) (identical `git patch-id`); commit 2/2 (IPv6-off rules) is superseded by commit 1/2 of [`p6-qubesd-net-whonix/qubes-core-agent-linux-main.patch`](../../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-agent-linux-main.patch) / [`-r43`](../../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-agent-linux-r43.patch), which keeps the forum VPN guides' IPv6 kill-switch chains ([Advisory 49 §3](49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md#3-the-ipv6-is-off-firewall-rules-are-never-loaded-inside-qubes-already-known-a-one-line-fix-breaks-vpn-set-ups)). |
 
 ## Plain-English summary
 
 In Qubes you can limit what a qube may reach with `qvm-firewall`, or in the Firewall tab of its settings. Those rules are enforced one hop upstream, inside the firewall qube (`sys-firewall`, or a VPN qube that provides network), by a service called `qubes-firewall`.
 
-When that service stops, it deletes its own rule tables. The remaining base rules allow forwarding. So while the service is stopped, and for a moment during every restart, qubes behind it can send traffic that your rules forbid. dom0 keeps showing the rules as if nothing changed.
+When that service stops, it deletes its own rule tables, and the remaining base rules allow forwarding. So while the service is stopped, and for a moment during every restart, the per-qube rules don't apply: qubes behind it can reach destinations their rules block, and dom0 keeps showing the rules. The [firewall documentation](https://doc.qubes-os.org/en/latest/user/security-in-qubes/firewall.html#where-are-the-rules) says the opposite: if the service is stopped, the firewall fails closed and no traffic passes. Today that holds only when the service crashes, because a crash doesn't run the code that deletes the tables.
 
-This matters most to people who use `qvm-firewall` as a VPN kill switch, or to cut a qube off from the network entirely.
+No attacker is involved: only root, or an administrator, in the firewall qube can stop or restart the service. It matters to someone who stops or restarts the service, for example while troubleshooting, and relies on the documented behaviour to keep blocked qubes blocked. Either the code or the documentation is wrong, and which one is for the maintainers to decide.
 
 ## Affected shipped packages
 
@@ -29,13 +31,13 @@ Tested on Qubes OS 4.3.2 updated from the `current` and `security-testing` repos
 | Firewall qube (`fedora-44-xfce` template) | `qubes-core-agent-networking-4.3.48-1.fc44.noarch`, `nftables-1.1.6-2.fc44` |
 | dom0 | `qubes-core-dom0-4.3.53-1.fc41`, `xen-runtime-4.19.6-6.fc41` |
 
-## Real-world impact
+## What happens, and when
 
 - **What triggers it:** the `qubes-firewall` service inside the firewall qube is stopped or restarted. That can be you, a script, or a troubleshooting step from a guide. Nobody outside the firewall qube can trigger it.
-- **What leaks:** traffic from qubes behind that firewall qube which your rules should block. In the test, a qube whose only rule was `drop` reached the internet.
-- **How long:** for as long as the service is stopped. During a restart, the window is short but real: 9 test packets escaped while the service was being restarted.
+- **What gets through:** traffic from qubes behind that firewall qube that their rules block. In the test, a qube whose only rule was `drop` reached the internet.
+- **How long:** for as long as the service is stopped. During a restart the window is short: 9 test packets passed in the first-pass run, and 8 in the bare-metal re-run.
 - **What does not trigger it:** package upgrades do not restart the service (the first review checked the package scripts). The review also noted that a crash of the service does not appear to run the code that deletes the tables.
-- **Why LOW:** an attacker who can already run commands as root in the firewall qube controls forwarding anyway, and no outside trigger was found. The real problem is that a routine stop or restart silently opens the firewall.
+- **Why this is not a security issue:** whoever can stop the service is root in the firewall qube and controls forwarding anyway, and nothing in a qube behind it can stop it. The problem is only that the behaviour and the documentation disagree.
 
 ## Step-by-step verification
 
@@ -52,9 +54,11 @@ What the capture shows ([`traces/01-live-qubes-firewall-stop-and-restart-race-tc
 
 Two notes on reading the trace. The line `PING: BLOCKED` in the second step means the ping got no reply; the echo requests themselves did leave `sys-net`, as the capture shows. Lines 41-48 show a different, already established connection that also matched the broad `tcp port 80` filter. It is not one of the test requests.
 
-Run the same test on your own system in three terminals: [WORKAROUNDS.md, section 9](../WORKAROUNDS.md#9-firewall-service-stop-and-restart-leak-qubes-firewall).
+Run the same test on your own system in three terminals: [WORKAROUNDS.md, section 9](../WORKAROUNDS.md#9-firewall-rules-not-applied-while-qubes-firewall-is-stopped-or-restarting).
 
 ## Verified fix
+
+This change only makes sense if the maintainers want the documented behaviour, a stopped service that fails closed. If a stopped service is meant to leave traffic unfiltered, the documentation should say so instead and this patch can be dropped. Trade-off: with the patch, stopping the service blocks new connections from every qube behind the firewall qube (established ones keep working), which users may read as a network failure.
 
 > **Second review pass:** this section describes the first version. The repaired patch (2 commits on current upstream) removes the user-script and NetworkManager-hook changes listed under "Known problems" below, keeps the stop and start fix and the IPv6-disabled rules, changes the expected output of upstream's `test_006_init` and `test_007_cleanup` to the new start and stop behaviour, and passes the full upstream `qubesagent/test_firewall.py` ([evidence](../../verification/adversarial-review/second-pass/patch-evidence/qubes-core-agent-linux/summary.md)).
 
@@ -81,14 +85,14 @@ How it was tested:
 
 A maintainer who wants only the fix for this advisory should take the stop and start changes in `qubesagent/firewall.py` and discuss the rest separately.
 
-## Immediate workaround
+## Making a stopped service fail closed now
 
-A small systemd drop-in in the template of your firewall qubes loads a "drop everything forwarded from downstream qubes" rule whenever `qubes-firewall` stops, and removes it when the service starts.
+A small systemd drop-in in the template of your firewall qubes loads a "drop everything forwarded from downstream qubes" rule whenever `qubes-firewall` stops, and removes it when the service starts. It gives you the documented behaviour; use it only if that is what you want.
 
 - **Proven:** with the drop-in installed and the service stopped, the capture shows 0 packets.
-- **Not tested:** the short restart window. The drop-in removes its rule just before the service starts, so a brief gap during restart may remain. Until a fixed package ships, avoid restarting `qubes-firewall` while qubes that must stay blocked are running behind it.
+- **Not tested:** the short restart window. The drop-in removes its rule just before the service starts, so a brief gap during restart may remain.
 
-Commands and the before and after test: [WORKAROUNDS.md, section 9](../WORKAROUNDS.md#9-firewall-service-stop-and-restart-leak-qubes-firewall).
+Whatever the maintainers decide, if qubes behind the firewall qube must stay blocked, don't stop or restart `qubes-firewall` while they run. Commands and the before and after test: [WORKAROUNDS.md, section 9](../WORKAROUNDS.md#9-firewall-rules-not-applied-while-qubes-firewall-is-stopped-or-restarting).
 
 ## Technical details
 
@@ -100,7 +104,7 @@ Commands and the before and after test: [WORKAROUNDS.md, section 9](../WORKAROUN
 
 ## What the reviews said
 
-- First review ([`verification/01`](../../verification/01-fable-5-2-adversarial-qsb-review.md)): real, keep in the threat-model folder, MEDIUM instead of HIGH. It rejected an earlier claim that package upgrades trigger the leak, and it found a defect in the first version of the script-failure change, which was then reworked.
+- First review ([`verification/01`](../../verification/01-fable-5-2-adversarial-qsb-review.md)): real, keep in the threat-model folder, MEDIUM instead of HIGH. It rejected an earlier claim that package upgrades trigger it, and it found a defect in the first version of the script-failure change, which was then reworked.
 - Third review ([`verification/03`](../../verification/03-fable-5-2-adversarial-did-and-vpn-review.md), section 4, items 1-3): re-tested the reworked patch at `6de1b6a`; one earlier regression is fixed, two points remain open (listed above).
 - The second review did not cover this component.
 
