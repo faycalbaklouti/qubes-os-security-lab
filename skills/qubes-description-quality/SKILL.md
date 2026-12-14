@@ -39,12 +39,12 @@ This skill decides what goes in. `clear-human-communication` decides how each se
 | Cause and fix | 3 sentences, 60 words | cause, behaviour change, why this design |
 | Verification | 3 sentences, 60 words, or a table of 3 rows or fewer | release, before, after, test, proof link |
 | Whole visible text | target 150 words, limit 250 | everything outside folds and code blocks |
-| Folds | at most 2, 40 lines each | verbatim excerpts (D2.6) |
+| Folds | one per run (before, after, regression, unit/CI); not counted in the visible budget | full verbatim traces (D2.6) |
 
 - **D2.3 Facts a PR must carry,** each in at most one clause: the user-visible behaviour change, if there is one beyond the fix. The one case a reviewer would assume was tested but wasn't. Whether 4.3 is affected. The proof link. The issue reference. [MR] [FA]
 - **D2.4 Over budget means the PR or the point is wrong.** Split the PR (`qubes-code-quality` C1.5) or find the point. Never raise the budget. "If your description starts to get long, that's a sign that you probably need to split up your patch." [LSP]
 - **D2.5 Never in the visible text:** version strings beyond the release and the changed package. Host, lab, kernel or Xen versions and KSM state, unless the claim is about timing or memory. Numbers from other runs. Lists of untested items. "Merges cleanly with #a, #b, #c". Trade-off lists. How the bug was found. The PR's own history. A restated diff. More than 6 lines of tool output. Lab qube names and lane IDs, in folds too (`e2e-<lane>-victim`, `<lane>-work`, release tags like `4.3.36-1.<lane>`): name test qubes by role when you create them (`qubes-code-quality` C4.4), because verbatim traces can't be renamed afterwards. [FA] [MM14]
-- **D2.6 Folds.** At most two: one before/after excerpt and one test excerpt. Each `<summary>` says what the fold proves ("Before and after on Qubes OS 4.3.2: the netvm change is refused"). Commands are verbatim. Output is verbatim but trimmed to the decisive lines, with `[...]` marking cuts, 40 lines at most. The complete traces of every run live in the proof folder, linked once. That keeps them "reachable (folded or linked)" as the clarity rule asks (AGENTS.md 6b) without burying the point. [QIT] [MM14]
+- **D2.6 Folds.** The full traces stay in the PR body (the user's decision of 14 Dec, "Keep full traces"; AGENTS.md 6a): one collapsed `<details>` block each for the before run, the after run and the regression check, plus unit or CI output, with the exact commands and their complete verbatim output; links to the raw logs come in addition. Each `<summary>` says what the fold proves ("Before and after on Qubes OS 4.3.2: the netvm change is refused"). Folds don't count toward the visible budget, but the visible text must stand on its own: a reader who opens no fold still learns what broke, why this fix, and the result. Name test qubes by role so folded traces carry no lab names (D2.5). [U14] [QIT]
 - **D2.7 GUI changes.** One full-screen before/after screenshot pair, visually checked. Use video only for a sequence that stills can't show (AGENTS.md media rules). [#366]
 - **D2.8 Commit messages get the same filter.** The subject and body follow `qubes-code-quality` C5.1, usually 2-8 body lines of what and why. For a one-commit PR, the description may be the commit message plus the verification paragraph. [QS]
 - **D2.9 Revisions.** The description always describes the branch as it is now: no "Changes in v2" and no "EDIT:". The reply says what changed (D5.2). Edit in place, and run D6 again after every edit. [CHC]
@@ -63,12 +63,12 @@ This skill decides what goes in. `clear-human-communication` decides how each se
 | Steps to reproduce | 8 numbered steps from a default install; one script block of 15 lines or fewer |
 | Expected behavior | 1-2 sentences |
 | Actual behavior | 1-2 sentences and at most 6 verbatim output lines |
-| Additional information | 80 words: cause pointer (one permalink), fix or PR link, affected releases, the one limitation; at most 1 fold |
+| Additional information | 80 words: cause pointer (one permalink), fix or PR link, affected releases, the one limitation; at most 1 fold (the observed trace, when the issue claims a live result) |
 | Whole visible text | target 200 words, limit 300 |
 
 - **D3.5 Steps a maintainer can paste.** Start from a default install with generic qube names (`work`, `test-vm`). Each step is one action. Commands are verbatim. Use the smallest number of steps that still fails. Run the steps exactly as written on the release named before filing. [TAT] [MOZ]
 - **D3.6 Facts apart from guesses.** Expected and Actual are observations. A hypothesis goes in Additional information, marked as one ("Likely cause: ..."). State no impact beyond what was observed. ("make very clear what are actual facts", [TAT])
-- **D3.7 Additional information points, it doesn't narrate.** It holds the cause pointer, the fix link, affected releases and the one limitation. The investigation, other runs and source dumps stay in the proof folder. [QIT] [MM14]
+- **D3.7 Additional information points, it doesn't narrate.** It holds the cause pointer, the fix link, affected releases and the one limitation. The investigation, other runs and source dumps stay in the proof folder. An issue that claims a live result carries its observed trace in that one fold (AGENTS.md 6a). [QIT] [MM14] [U14]
 - **D3.8 One problem, current state.** One actionable problem per issue ("Please open separate issues for separate problems", [#11331]). No "Split on ...", "EDIT:" or "withdrawn" notes: they were a reason given for calling our tickets hard to follow. Edit in place, and never rewrite text a human has quoted. [QIT] [#11331]
 
 ## 4. Priority and security grounds (D4)
@@ -111,7 +111,7 @@ Links count by their path segments, which is one more reason to give a single pr
 | 5 | At most one limitation sentence and at most one untested item visible (D2.3, D2.5) |
 | 6 | One example: 6 output lines or a 3-row table or one screenshot pair (D1.3) |
 | 7 | PR body has no headings or bullets. Issue uses only the template headings, with numbered steps only under Steps (D2.1, D3.2) |
-| 8 | At most 2 folds of 40 lines each, each summary saying what it proves, and the full log linked once (D2.6) |
+| 8 | Full traces folded, one fold per run (before, after, regression, unit/CI), each summary saying what it proves, raw logs linked; the visible text stands without opening any fold (D2.6) |
 | 9 | No internal vocabulary anywhere in the item, folds included: lab or host names, lab qube names and lane IDs (`e2e-<lane>-*`), "nested lab" unless the result depends on it, KSM unless timing or memory, lanes, judges, arms, model names, audit IDs, our tool names (D2.5) |
 | 10 | No filler hedges or puffery (should, might, appears, robust, comprehensive, ensure) without a reason (D1.5) |
 | 11 | A `sec` item has the grounds paragraph with every slot backed by evidence. A `bug` item makes no security claim (D4.1) |
@@ -126,6 +126,7 @@ Full list with quotes: `RESEARCH.md` in the QUALITY-SKILLS-20261214 lane. Our da
 | Key | Source |
 |---|---|
 | MM14 | Marek Marczykowski-Górecki, Matrix `#qubes-audit-status:matrix.org`, 14 Dec 2026 09:45 UTC |
+| U14 | The user's decisions of 14 Dec 2026: keep the full traces folded in PR bodies, drop the co-author trailer, keep the title suffix in every project |
 | FA | FEEDBACK-ANALYSIS.md, sections 2-6 (counts and before/after rewrites) |
 | QIT | https://doc.qubes-os.org/en/latest/introduction/issue-tracking.html |
 | TPL | https://github.com/QubesOS/qubes-issues/tree/main/.github/ISSUE_TEMPLATE |

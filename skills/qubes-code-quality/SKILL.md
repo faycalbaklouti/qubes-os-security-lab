@@ -57,9 +57,9 @@ Each rule below ends with its source (keys in section 9). Workspace rules in AGE
 
 ## 6. Commits, signing, identity (C5)
 
-- **C5.1 Commit message in the repository's style.** Check `git log` (or `references/repos.md`). The subject is imperative, capitalised the way the repo does it, with no final period and at most about 60 characters (Qubes medians are 23-47). Use `component: summary` when the repo prefixes subjects (`xside:`, `vmupdate:`, `q-dev:`, `tests:`). Never put the `[kind:priority]` title tag in a commit subject: a squash merge copied it into mirage's history (`80bdb88`). The body is wrapped at 72 and says what was wrong and why this change, usually in 2-8 lines. It ends with the issue reference the repo uses (`Fixes QubesOS/qubes-issues#N`, or `QubesOS/qubes-issues#N` for related). [QS] [GCL]
+- **C5.1 Commit message in the repository's style.** Check `git log` (or `references/repos.md`). The subject is imperative, capitalised the way the repo does it, with no final period and at most about 60 characters (Qubes medians are 23-47). Use `component: summary` when the repo prefixes subjects (`xside:`, `vmupdate:`, `q-dev:`, `tests:`). The `[kind:priority]` tag belongs on every issue and PR title in every project (the user, 14 Dec), never in a commit subject: a squash merge copied it into mirage's history (`80bdb88`). The body is wrapped at 72 and says what was wrong and why this change, usually in 2-8 lines. It ends with the issue reference the repo uses (`Fixes QubesOS/qubes-issues#N`, or `QubesOS/qubes-issues#N` for related). [QS] [GCL]
 - **C5.2 Clean history.** No fixup or merge commits in a PR. After a review, follow `REVIEW-RULES.md`: add one revision on top, and force-push only when the maintainer asked or the PR is a single commit that must be replaced. [QSRC]
-- **C5.3 Identity.** Author and committer are `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`. Check every commit's author before signing, because prepared patches can carry a placeholder. Upstream commits carry no internal tool identities: `Co-authored-by: sisyphus-dev-ai` names a tool, not a person, and the PR's disclosure line already covers AI use. It showed up in 4 of 13 sampled commits. The tracker's own fix branch may keep it. [M06016] [FA]
+- **C5.3 Identity.** Author and committer are `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`. Check every commit's author before signing, because prepared patches can carry a placeholder. No `Co-authored-by: sisyphus-dev-ai` trailer on any commit, upstream or in the tracker (the user, 14 Dec: "its useless"); the PR's disclosure line covers AI use. [M06016] [U14]
 - **C5.4 Signed, and the tree you tested.** Every commit on QubesOS/* is OpenPGP-signed with a key on a recognised keyserver. Check that the signed tree equals the tested tree (`git diff <tested> <signed>` is empty). [QCS]
 
 ## 7. Review and revisions (C6)
@@ -117,6 +117,7 @@ Our own data is in `FEEDBACK-ANALYSIS.md` of the QUALITY-SKILLS-20261214 lane, a
 | FA | FEEDBACK-ANALYSIS.md and GAP-REPORT.md of the QUALITY-SKILLS-20261214 lane (our own submissions) |
 | CI | https://github.com/QubesOS/qubes-continuous-integration (`common.yml` `.lint`, `.shellcheck`) |
 | M06016 | marmarek, qubes-devel: http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html |
+| U14 | The user's decisions of 14 Dec 2026: keep the full traces folded in PR bodies, drop the co-author trailer, keep the title suffix in every project |
 | B06014 | ben, qubes-devel: http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06014.html |
 | F101 | palainp, forum: https://forum.qubes-os.org/t/ongoing-public-mass-llm-security-analysis-of-qubes-os/44428/101 |
 | #9 | https://github.com/QubesOS/qubes-vmm-xen-windows-pvdrivers/pull/9 (marmarek, upstreaming in progress) |
