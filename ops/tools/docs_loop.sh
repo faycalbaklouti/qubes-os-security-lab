@@ -22,7 +22,7 @@ while true; do
     lane="DOCS-REFRESH-$(date -u +%Y%m%d-%H%M)"
     since=$(date -u -d "@${last:-$(( now - 21600 ))}" +%Y-%m-%dT%H:%MZ)
     { cat "$B/REMOTE-LANE-HEADER.md"; sed -e "s/{LANE}/$lane/g" -e "s/{SINCE}/$since/g" "$B/DOCS-REFRESH.template.md"; } > "$B/$lane.remote.md"
-    res=$(WRITER_LANE=1 bash "$L/remote_lane.sh" "$lane" anthropic/claude-fable-5-2 max "$B/$lane.remote.md" "$B/DOCS-FABLE.template.md" 2>&1 | tail -n 1)
+    res=$(LANE_HOST=lanes4 WRITER_LANE=1 bash "$L/remote_lane.sh" "$lane" anthropic/claude-fable-5-2 max "$B/$lane.remote.md" "$B/DOCS-FABLE.template.md" 2>&1 | tail -n 1)
     echo "refresh $now $lane" >> "$STATE"
     echo "DOCS-REFRESH-STARTED $lane since $since: $res"
   fi

@@ -12,18 +12,19 @@ NOTE=$4
 VMODEL=${5:-}
 VTHINK=${6:-}
 SSHO=(-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none)
+HOST=${LANE_HOST:-$(bash /home/user/sec/ledger/lane_host.sh "$LANE")}
 case "$LANE" in *[!A-Za-z0-9._-]*|'') echo "bad lane name" >&2; exit 2 ;; esac
-if ! idle=$(ssh "${SSHO[@]}" aws2 "bash /srv/lanes/lane_idle.sh $LANE" 2>&1); then
+if ! idle=$(ssh "${SSHO[@]}" "$HOST" "bash /srv/lanes/lane_idle.sh $LANE" 2>&1); then
   echo "not resumed: ${idle:-lane dir missing}"
   exit 1
 fi
-ssh "${SSHO[@]}" aws2 "d=/srv/lanes/$LANE; n=\$(ls -d \$d/attempt-* 2>/dev/null | wc -l) && a=\$d/attempt-\$((n+1)) && mkdir \$a && for f in out.jsonl err.log started.at exit.code ended.at chain.note; do [ -e \$d/\$f ] && mv \$d/\$f \$a/; done; cp \$d/prompt.md \$a/prompt.md"
-{ cat "/home/user/sec/ledger/attempts/$LANE.prompt.md" 2>/dev/null || ssh "${SSHO[@]}" aws2 "cat /srv/lanes/$LANE/prompt.md"; printf '\n\nRESUME NOTE FROM THE ORCHESTRATOR\n'; cat "$NOTE"; } > "/tmp/resume-$LANE.md"
-ssh "${SSHO[@]}" aws2 "cat > /srv/lanes/$LANE/prompt.md" < "/tmp/resume-$LANE.md"
+ssh "${SSHO[@]}" "$HOST" "d=/srv/lanes/$LANE; n=\$(ls -d \$d/attempt-* 2>/dev/null | wc -l) && a=\$d/attempt-\$((n+1)) && mkdir \$a && for f in out.jsonl err.log started.at exit.code ended.at chain.note; do [ -e \$d/\$f ] && mv \$d/\$f \$a/; done; cp \$d/prompt.md \$a/prompt.md"
+{ cat "/home/user/sec/ledger/attempts/$LANE.prompt.md" 2>/dev/null || ssh "${SSHO[@]}" "$HOST" "cat /srv/lanes/$LANE/prompt.md"; printf '\n\nRESUME NOTE FROM THE ORCHESTRATOR\n'; cat "$NOTE"; } > "/tmp/resume-$LANE.md"
+ssh "${SSHO[@]}" "$HOST" "cat > /srv/lanes/$LANE/prompt.md" < "/tmp/resume-$LANE.md"
 rm -f "/tmp/resume-$LANE.md"
 if [ -n "$VMODEL" ]; then
-  ssh "${SSHO[@]}" aws2 "setsid nohup /srv/lanes/run_chain2.sh '$LANE' '$MODEL' '$THINK' '$VMODEL' '$VTHINK' > /srv/lanes/$LANE.chain.log 2>&1 < /dev/null &"
+  ssh "${SSHO[@]}" "$HOST" "setsid nohup /srv/lanes/run_chain2.sh '$LANE' '$MODEL' '$THINK' '$VMODEL' '$VTHINK' > /srv/lanes/$LANE.chain.log 2>&1 < /dev/null &"
 else
-  ssh "${SSHO[@]}" aws2 "setsid nohup /srv/lanes/run_lane2.sh '$LANE' '$MODEL' '$THINK' > /dev/null 2>&1 < /dev/null &"
+  ssh "${SSHO[@]}" "$HOST" "setsid nohup /srv/lanes/run_lane2.sh '$LANE' '$MODEL' '$THINK' > /dev/null 2>&1 < /dev/null &"
 fi
-echo "REMOTE-RESUMED $LANE ($MODEL $THINK)${VMODEL:+ then $LANE-ver ($VMODEL $VTHINK)}"
+echo "REMOTE-RESUMED $LANE ($HOST: $MODEL $THINK)${VMODEL:+ then $LANE-ver ($VMODEL $VTHINK)}"

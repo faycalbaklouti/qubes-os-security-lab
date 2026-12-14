@@ -23,16 +23,20 @@ ORCH = '/tmp/opencode/completion-20261212'
 PASSFILE = os.path.join(ORCH, 'RESUME-PASSPHRASE.txt')
 SNAPDIR = os.path.join(HOME, '.cache', 'oc-backup')
 AWS = ['ssh', '-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', 'aws']
-AWS2 = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', 'aws2']
-# Built completely on aws2 before it is sent, so a dropped connection can't append a cut-off part.
-AWS2_PART = r'''f=$(mktemp -p /srv/lanes .backup-XXXXXX) || exit 1
-cd / && { find root/.omo/agent/sessions root/.omo/agent/projects root/.omo/agent/logs root/.omo/memory -type f 2>/dev/null
-  find srv/lanes -maxdepth 3 -type f \( -name out.jsonl -o -name err.log -o -name prompt.md -o -name lane.conf -o -name '*.at' \
-    -o -name exit.code -o -name chain.note -o -name '*.chain.log' \) 2>/dev/null; } |
-  tar --warning=no-file-changed --ignore-failed-read --transform 's,^,aws2/,' -cf - -T - | zstd -T4 -6 -q -c > "$f"
-if [ -s "$f" ]; then cat "$f"; rc=$?; else rc=1; fi
-rm -f "$f"
-exit $rc'''
+REMOTE_RUNNERS = ['aws2', 'lanes4']
+SSH_BASE = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
+# Built completely on each remote runner host before it is sent, so a dropped connection can't append a cut-off part.
+def remote_part_cmd(host):
+    return (
+        f"f=$(mktemp -p /srv/lanes .backup-XXXXXX) || exit 1\n"
+        f"cd / && {{ find root/.omo/agent/sessions root/.omo/agent/projects root/.omo/agent/logs root/.omo/memory -type f 2>/dev/null\n"
+        f"  find srv/lanes -maxdepth 3 -type f \\( -name out.jsonl -o -name err.log -o -name prompt.md -o -name lane.conf -o -name '*.at' \\\n"
+        f"    -o -name exit.code -o -name chain.note -o -name '*.chain.log' \\) 2>/dev/null; }} |\n"
+        f"  tar --warning=no-file-changed --ignore-failed-read --transform 's,^,{host}/,' -cf - -T - | zstd -T4 -6 -q -c > \"$f\"\n"
+        f"if [ -s \"$f\" ]; then cat \"$f\"; rc=$?; else rc=1; fi\n"
+        f"rm -f \"$f\"\n"
+        f"exit $rc"
+    )
 REMOTE_DIR = '/srv/qubes-lab/backups/workstation'
 REPO = 'faycalbaklouti/qubes-os-security-lab'
 PATHS = [  # relative to /
@@ -136,15 +140,19 @@ def main():
     tar.stdout.close()
     gpg.stdout.close()
     pump(zst.stdout, gpg.stdin)
-    remote = subprocess.Popen(AWS2 + [AWS2_PART], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    remote_bytes = pump(remote.stdout, gpg.stdin)
-    remote_rc = remote.wait()
+    remote_results = []
+    for rhost in REMOTE_RUNNERS:
+        remote = subprocess.Popen(SSH_BASE + [rhost, remote_part_cmd(rhost)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        rbytes = pump(remote.stdout, gpg.stdin)
+        rrc = remote.wait()
+        remote_results.append((rhost, rrc, rbytes))
     gpg.stdin.close()
     out = ssh.communicate()[0].decode()
     rc = [tar.wait(), zst.wait(), gpg.wait(), ssh.returncode]
     os.remove(snap)
     print('stream rcs (tar may be 1 for changed files):', rc)
-    print(f'aws2 part: rc={remote_rc} bytes={remote_bytes}' + ('' if remote_rc == 0 and remote_bytes else ' (WARNING: aws2 transcripts missing from this backup)'))
+    for rhost, rrc, rbytes in remote_results:
+        print(f'{rhost} part: rc={rrc} bytes={rbytes}' + ('' if rrc == 0 and rbytes else f' (WARNING: {rhost} transcripts missing from this backup)'))
     print(out.strip())
     if rc[1] or rc[2] or rc[3] or rc[0] not in (0, 1):
         sys.exit('backup stream failed')

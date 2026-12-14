@@ -9,8 +9,10 @@ L = '/home/user/sec/ledger'
 B = f'{L}/briefs'
 R = '/srv/qubes-lab/runs/completion-20261212'
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
-MAX_LANES = int(os.environ.get('PREJUDGE_MAX_LANES', '3'))
+MAX_LANES = int(os.environ.get('PREJUDGE_MAX_LANES', '6'))
 BATCH = int(os.environ.get('PREJUDGE_BATCH', '6'))
+JUDGE_HOST = os.environ.get('PREJUDGE_HOST', 'lanes4')
+RUNNER_HOSTS = ('aws2', 'lanes4')
 FAMILIES = {
     'rework': {'kinds': ('pr-revision', 'pr-keep', 'pr-body-edit'), 'prefix': 'PREJUDGE',
                'template': f'{B}/RESUBMIT-PREJUDGE.template.md', 'needs_body': True, 'writer_only': False},
@@ -34,6 +36,9 @@ for p in sorted(glob.glob(f'{Q}/items/*.json')):
         continue
     if item.get('kind') not in kinds or (needs_body and not item.get('body_file')):
         continue
+    tgt = str(item.get('target') or '')
+    if '@' in tgt or tgt.startswith('<') or '/' not in tgt:
+        continue
     if '/proof-for-publish/' in str(item.get('proof') or '') and not str(item.get('proof')).startswith('http'):
         continue
     lane = item.get('lane') or ''
@@ -55,8 +60,11 @@ def ssh(host, cmd, inp=None):
 def writer_lanes(lanes):
     if not lanes:
         return set()
-    out = ssh('aws2', 'for L in ' + ' '.join(sorted(lanes)) + '; do [ -e /srv/lanes/$L/writer ] && echo $L; done').stdout
-    return set(out.split())
+    found = set()
+    for rhost in RUNNER_HOSTS:
+        out = ssh(rhost, 'for L in ' + ' '.join(sorted(lanes)) + '; do [ -e /srv/lanes/$L/writer ] && echo $L; done').stdout
+        found.update(out.split())
+    return found
 
 
 def launch(family, spec, header, stamp):
@@ -67,7 +75,9 @@ def launch(family, spec, header, stamp):
     ids = [i for i, _ in ready]
     if not ids:
         return
-    running = ssh('aws2', f"for d in /srv/lanes/{spec['prefix']}-*/; do [ -e $d/started.at ] && [ ! -e $d/exit.code ] && echo x; done").stdout.split()
+    running = []
+    for rhost in RUNNER_HOSTS:
+        running += ssh(rhost, f"for d in /srv/lanes/{spec['prefix']}-*/; do [ -e $d/started.at ] && [ ! -e $d/exit.code ] && echo x; done").stdout.split()
     template = open(spec['template']).read()
     for k in range(max(0, MAX_LANES - len(running))):
         batch = ids[k * BATCH:(k + 1) * BATCH]
@@ -80,7 +90,7 @@ def launch(family, spec, header, stamp):
         path = f'{B}/{lane}.remote.md'
         open(path, 'w').write(header + template.replace('{ITEMS}', ', '.join(claimed)).replace('{LANE}', lane))
         s = subprocess.run(['bash', f'{L}/remote_lane.sh', lane, 'anthropic/claude-opus-5-5', 'high', path],
-                           capture_output=True, text=True, timeout=240, env=dict(os.environ, WRITER_LANE='1'))
+                           capture_output=True, text=True, timeout=240, env=dict(os.environ, WRITER_LANE='1', LANE_HOST=JUDGE_HOST))
         last = (s.stdout.strip().splitlines() or [s.stderr.strip()[:200]])[-1]
         if 'REMOTE-LANE-STARTED' not in last:
             for i in claimed:

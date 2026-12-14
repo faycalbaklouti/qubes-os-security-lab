@@ -5,6 +5,8 @@ import sys
 import time
 
 queue_file, max_running = sys.argv[1], int(sys.argv[2])
+target_host = sys.argv[3] if len(sys.argv) > 3 else 'aws2'
+RUNNER_HOSTS = ('aws2', 'lanes4')
 RUNS = '/srv/qubes-lab/runs/completion-20261212'
 SSH = ['ssh', '-n', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
 DONE = set()
@@ -24,8 +26,11 @@ def states(lanes):
     finished = [lane for lane in lanes if status.get(lane, '') in ('done', 'blocked')]
     DONE.clear()
     DONE.update(lane for lane in lanes if status.get(lane, '') == 'done')
-    started = subprocess.run(SSH + ['aws2', 'for L in ' + ' '.join(lanes) + '; do [ -e /srv/lanes/$L/started.at ] && echo $L; done'],
-                             capture_output=True, text=True, timeout=120).stdout.split()
+    started = set()
+    for rhost in RUNNER_HOSTS:
+        out_s = subprocess.run(SSH + [rhost, 'for L in ' + ' '.join(lanes) + '; do [ -e /srv/lanes/$L/started.at ] && echo $L; done'],
+                               capture_output=True, text=True, timeout=120).stdout.split()
+        started.update(out_s)
     return {lane: 'finished' if lane in finished else 'running' if lane in started else 'waiting' for lane in lanes}
 
 
@@ -42,7 +47,9 @@ while True:
     waiting = [e for e in entries if state[e['lane']] == 'waiting']
     ready = [e for e in waiting if all(d in DONE for d in e['after'])]
     for entry in ready[:max(0, max_running - len(running))]:
-        env = dict(os.environ, WRITER_LANE='1') if entry['writer'] else dict(os.environ)
+        env = dict(os.environ, LANE_HOST=target_host)
+        if entry['writer']:
+            env['WRITER_LANE'] = '1'
         launch = subprocess.run(['bash', '/home/user/sec/ledger/remote_lane.sh', *entry['args']], capture_output=True, text=True, env=env, timeout=300)
         line = (launch.stdout.strip().splitlines() or [launch.stderr.strip()[:160]])[-1]
         print(f'QUEUE-{"LAUNCHED" if launch.returncode == 0 else "ERROR"} {entry["lane"]}: {line}', flush=True)
