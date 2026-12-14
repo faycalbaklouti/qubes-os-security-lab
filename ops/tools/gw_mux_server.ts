@@ -251,16 +251,41 @@ export function createMuxServer(opts: MuxServerOptions = {}) {
       }
 
       stats.requests++;
+      // Take the slot before reading the body: a queued request must not hold its conversation in memory
+      // (unbounded queues of buffered bodies ran the workstation out of memory, 14 Dec 23:13 UTC).
+      try {
+        await sem.acquire(req.signal);
+      } catch {
+        stats.aborted++;
+        return new Response("client aborted while queued", { status: 499 });
+      }
+
+      let released = false;
+      const releaseOnce = () => {
+        if (!released) {
+          released = true;
+          sem.release();
+        }
+      };
+
       const hasBody = req.method !== "GET" && req.method !== "HEAD";
       let bodyBytes: Uint8Array | undefined;
       if (hasBody) {
-        const wire = new Uint8Array(await req.arrayBuffer());
+        let wire: Uint8Array;
+        try {
+          wire = new Uint8Array(await req.arrayBuffer());
+        } catch {
+          releaseOnce();
+          stats.aborted++;
+          return new Response("client aborted while sending", { status: 499 });
+        }
         stats.bytesWireIn += wire.byteLength;
         if (req.headers.get("x-gw-zstd") === "1") {
           stats.zstdRequests++;
           try {
             bodyBytes = Bun.zstdDecompressSync(wire);
           } catch (err) {
+            releaseOnce();
             stats.errors++;
             return new Response(`zstd decompress failed: ${String(err)}`, { status: 400 });
           }
@@ -281,21 +306,6 @@ export function createMuxServer(opts: MuxServerOptions = {}) {
 
       const targetBase = upstreamUrl ?? "http://localhost";
       const targetUrl = `${targetBase}${url.pathname}${url.search}`;
-
-      try {
-        await sem.acquire(req.signal);
-      } catch {
-        stats.aborted++;
-        return new Response("client aborted while queued", { status: 499 });
-      }
-
-      let released = false;
-      const releaseOnce = () => {
-        if (!released) {
-          released = true;
-          sem.release();
-        }
-      };
 
       try {
         let upstream: Response | null = null;

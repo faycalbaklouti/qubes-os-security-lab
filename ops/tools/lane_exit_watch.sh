@@ -8,7 +8,7 @@ SSHO="-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=n
 MAX_ATTEMPTS=8
 # ledger/fable_gate.sh writes this; a Fable lane is not resumed while Fable is down (a state older than 30 min counts as unknown).
 GATE=/home/user/sec/ledger/fable.state
-fable_down() { local st ts; read -r st ts < "$GATE" 2>/dev/null || return 1; [ "$st" = down ] && [ $(( $(date +%s) - ${ts:-0} )) -lt 1800 ]; }
+fable_down() { local st ts; { read -r st ts < "$GATE"; } 2>/dev/null || return 1; [ "$st" = down ] && [ $(( $(date +%s) - ${ts:-0} )) -lt 1800 ]; }
 HOSTS="aws2 lanes4"
 touch "$S" "$F"
 while true; do

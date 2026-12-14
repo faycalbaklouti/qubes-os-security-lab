@@ -37,6 +37,12 @@ esac
 if [ -e writer ]; then
   export REFUSAL_FALLBACK_CHAIN=anthropic/claude-opus-5-5:max,anthropic/claude-fable-5-2:max,openai/gpt-6.3-astra:max
 fi
+# ledger/fable_gate.sh mirrors its state here; while Fable is down a refusal must not hop to it (state older than 30 min is ignored).
+if { read -r FST FTS < /srv/lanes/.fable.state; } 2>/dev/null && [ "$FST" = down ] && [ $(( $(date +%s) - ${FTS:-0} )) -lt 1800 ]; then
+  [ -n "${REFUSAL_FALLBACK_CHAIN:-}" ] || REFUSAL_FALLBACK_CHAIN=$(python3 -c 'import json; print(",".join(json.load(open("/root/.omo/agent/refusal-fallback.json"))["chain"]))')
+  export REFUSAL_FALLBACK_CHAIN=$(echo "$REFUSAL_FALLBACK_CHAIN" | tr ',' '\n' | grep -v fable | paste -sd, -)
+  echo "$(date -u +%FT%TZ) Fable down at start: refusal fallback chain without it: $REFUSAL_FALLBACK_CHAIN" >> family.note
+fi
 date -u +%FT%TZ > started.at
 /srv/lanes/run_lane_rpc.py "$LANE" "$MODEL" "$THINK"
 echo $? > exit.code

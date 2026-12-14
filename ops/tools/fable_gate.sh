@@ -9,6 +9,9 @@ while true; do
   out=$(timeout 150 ssh -n $SSHO aws2 "$PROBE")
   if echo "$out" | grep -qi pong; then st=up; else st=down; fi
   echo "$st $(date +%s)" > "$G.tmp" && mv "$G.tmp" "$G"
+  for h in aws2 lanes4; do
+    timeout 30 ssh -n $SSHO "$h" "echo '$st $(date +%s)' > /srv/lanes/.fable.state.tmp && mv /srv/lanes/.fable.state.tmp /srv/lanes/.fable.state" 2>/dev/null
+  done
   if [ "$st" != "$prev" ]; then
     echo "FABLE-$(echo "$st" | tr a-z A-Z) $(date -u +%FT%TZ)"
     prev=$st
