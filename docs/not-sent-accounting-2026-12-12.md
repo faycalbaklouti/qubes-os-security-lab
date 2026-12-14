@@ -113,9 +113,9 @@ The thirteen audits of previously uncovered areas and the installer USB keyboard
 |---|---|---|
 | fwupd `contrib/qubes` jcat check | Not sent (project rule) | fwupd's issue form requires confirming a human filed it, without AI tools. Not shipped in R4.3.2. |
 | libvirt libxl detach use-after-free, VPD parsing, VBD sector size | Not sent (project rule) | libvirt declines contributions derived from AI-generated content and wants a non-anonymous `Signed-off-by:`. The detach bug is not reachable through Qubes tools. |
-| Xen viridian timer, HPET race, PoD order RFCs | Queued | Run before and after on nested Xen `staging`; anonymous RFC mails not sent yet. |
-| Eight Xen `staging` RFC kits; xen-netfront and xen-netback RFCs | Queued | Tested; waiting in the mail queue. |
-| `xenvif.sys` GSO receive check RFC | Not sent, retry queued | The one attempt hit the mail provider's sending limit. |
+| Xen viridian timer, HPET race, PoD order RFCs | Sent | Run before and after on nested Xen `staging`. **14 Dec:** the viridian RFC went to xen-devel on 12 Dec, the HPET and PoD RFCs on 13 Dec ([manifest](audit-completion-and-submission-manifest-2026-12-11.md#late-12-december-to-14-december-2026)). |
+| Eight Xen `staging` RFC kits; xen-netfront and xen-netback RFCs | Partly sent | Tested. **14 Dec:** the xen-netfront and xen-netback RFCs and the VT-d cover letter with patch 1/2 went out on 12 Dec ([manifest](audit-completion-and-submission-manifest-2026-12-11.md#late-12-december-to-14-december-2026)). VT-d patch 2/2 hit the mail provider's sending limit, and it and the other seven Xen kits had not been sent by 14 Dec. |
+| `xenvif.sys` GSO receive check RFC | Sent | The first attempt hit the mail provider's sending limit; the retry went to win-pv-devel on 12 Dec ([manifest](audit-completion-and-submission-manifest-2026-12-11.md#late-12-december-to-14-december-2026)). |
 | `90-xen-efi.install` with efibootmgr 18 | Not sent (pacing) | Four of our PRs in that repository have no review yet; affects only direct `xen.efi` boot. |
 | `qubes-gui-daemon` window dump grant cap and tray icon pixmap | Not sent (pacing) | Nine of our PRs there have no review yet; the grant cap's headline impact was not shown. |
 | Wayland agent fixes | Not sent | Dormant, unshipped repository with our earlier PR unanswered; harness only. |
