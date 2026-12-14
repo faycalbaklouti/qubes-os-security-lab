@@ -1,0 +1,309 @@
+diff -ruN -x bin -x __pycache__ -x '*.o' -x '*.ko' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order -x build-base.sh -x build_variants.sh harness-orig/fake_usbip.py harness/fake_usbip.py
+--- harness-orig/fake_usbip.py	2026-12-14 11:47:35.591516055 +0000
++++ harness/fake_usbip.py	2026-12-14 11:56:23.415874431 +0000
+@@ -281,6 +281,7 @@
+     ap.add_argument('--at', type=int, default=4)
+     ap.add_argument('--delay', type=float, default=0.004)
+     ap.add_argument('--log', required=True)
++    ap.add_argument('--accept-timeout', type=float, default=150)
+     a = ap.parse_args()
+     logf = open(a.log, 'a')
+     plan = [(a.port, a.scenario)] + ([(a.port2, 'normal')] if a.port2 else [])
+@@ -290,7 +291,7 @@
+         ls.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+         ls.bind(('127.0.0.1', port))
+         ls.listen(1)
+-        ls.settimeout(150)
++        ls.settimeout(a.accept_timeout)
+         socks.append(ls)
+     for (port, scen), ls in zip(plan, socks):
+         d = Device(a.device, scen, a.at, logf)
+diff -ruN -x bin -x __pycache__ -x '*.o' -x '*.ko' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order -x build-base.sh -x build_variants.sh harness-orig/guest-init.sh harness/guest-init.sh
+--- harness-orig/guest-init.sh	2026-12-14 11:47:37.600475544 +0000
++++ harness/guest-init.sh	2026-12-14 11:54:54.294671053 +0000
+@@ -9,17 +9,18 @@
+ mount -t debugfs debugfs /sys/kernel/debug
+ mount -t tracefs tracefs /sys/kernel/tracing 2>/dev/null
+ echo "4 4 1 7" > /proc/sys/kernel/printk
+-TEST=none; PORT=0; PORT2=0
++TEST=none; PORT=0; PORT2=0; TMUL=1
+ for tok in $(cat /proc/cmdline); do
+   case "$tok" in
+     test=*) TEST="${tok#test=}" ;;
+     port=*) PORT="${tok#port=}" ;;
+     port2=*) PORT2="${tok#port2=}" ;;
++    tmul=*) TMUL="${tok#tmul=}" ;;
+   esac
+ done
+ log() { echo "GUEST: $*"; }
+-wait_for() { i=0; while [ ! -e "$1" ] && [ $i -lt "$2" ]; do sleep 0.2; i=$((i+1)); done; [ -e "$1" ]; }
+-log "START test=$TEST kernel=$(uname -r) boot_id=$(cat /proc/sys/kernel/random/boot_id)"
++wait_for() { i=0; while [ ! -e "$1" ] && [ $i -lt $(($2 * TMUL)) ]; do sleep 0.2; i=$((i+1)); done; [ -e "$1" ]; }
++log "START test=$TEST kernel=$(uname -r) boot_id=$(cat /proc/sys/kernel/random/boot_id) tmul=$TMUL"
+ ip link set lo up
+ ip link set eth0 up
+ ip addr add 10.0.2.15/24 dev eth0
+@@ -36,28 +37,28 @@
+   echo 1 > /sys/kernel/tracing/events/kprobes/enable 2>/dev/null || log "KPROBE_ENABLE_FAILED"
+   vattach 10.0.2.2 "$PORT" 0 3 0x10002
+   FR=12; [ "$TEST" = uvc-normal ] && FR=40
+-  if wait_for /dev/video0 150; then timeout 25 uvccap /dev/video0 $FR 12; else log "NO_VIDEO_DEVICE"; fi
++  if wait_for /dev/video0 150; then timeout $((25 * TMUL)) uvccap /dev/video0 $FR 12; else log "NO_VIDEO_DEVICE"; fi
+   echo 0 > /sys/kernel/tracing/events/kprobes/enable 2>/dev/null
+   if [ "$PORT2" != 0 ]; then
+-    i=0; while [ -e /dev/video0 ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done
++    i=0; while [ -e /dev/video0 ] && [ $i -lt $((50 * TMUL)) ]; do sleep 0.2; i=$((i+1)); done
+     if [ -e /dev/video0 ]; then
+       log "REATTACH_SKIPPED first device still present (connection not reset)"
+     else
+       log "REATTACH first device removed after the error; attaching a fresh normal device"
+       vattach 10.0.2.2 "$PORT2" 1 3 0x10003
+-      if wait_for /dev/video0 150; then timeout 25 uvccap /dev/video0 5 10 | sed 's/^UVCCAP/REATTACH_UVCCAP/'; else log "REATTACH_NO_VIDEO_DEVICE"; fi
++      if wait_for /dev/video0 150; then timeout $((25 * TMUL)) uvccap /dev/video0 5 10 | sed 's/^UVCCAP/REATTACH_UVCCAP/'; else log "REATTACH_NO_VIDEO_DEVICE"; fi
+     fi
+   fi
+   ;;
+ sg-*)
+   insmod /usr/local/lib/isosg_test.ko
+   vattach 10.0.2.2 "$PORT" 0 3 0x10002
+-  i=0; while ! dmesg | grep -q 'ISOSG round\|ISOSG submit\|ISOSG timeout' && [ $i -lt 75 ]; do sleep 0.2; i=$((i+1)); done
++  i=0; while ! dmesg | grep -q 'ISOSG round\|ISOSG submit\|ISOSG timeout' && [ $i -lt $((75 * TMUL)) ]; do sleep 0.2; i=$((i+1)); done
+   ;;
+ uac-*)
+   modprobe snd-usb-audio
+   vattach 10.0.2.2 "$PORT" 0 3 0x10002
+-  if wait_for /dev/snd/pcmC0D0c 150; then timeout 12 uaccap /dev/snd/pcmC0D0c 2; else log "NO_PCM_DEVICE"; fi
++  if wait_for /dev/snd/pcmC0D0c 150; then timeout $((12 * TMUL)) uaccap /dev/snd/pcmC0D0c 2; else log "NO_PCM_DEVICE"; fi
+   ;;
+ esac
+ sleep 1
+diff -ruN -x bin -x __pycache__ -x '*.o' -x '*.ko' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order -x build-base.sh -x build_variants.sh harness-orig/mk_initramfs.sh harness/mk_initramfs.sh
+--- harness-orig/mk_initramfs.sh	2026-12-14 11:47:40.279421523 +0000
++++ harness/mk_initramfs.sh	2026-12-14 11:48:53.397947068 +0000
+@@ -1,7 +1,7 @@
+ #!/bin/bash
+ # mk_initramfs.sh TAG: build the guest initramfs for kernel variant TAG
+ set -euo pipefail
+-W=/srv/e2e/usbip-yl
++W=/srv/lanes/USBIP-YL-V2/w
+ TAG=$1
+ K=$W/k/$TAG
+ KREL=$(cat $W/k/base/kernel.release)
+diff -ruN -x bin -x __pycache__ -x '*.o' -x '*.ko' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order -x build-base.sh -x build_variants.sh harness-orig/mk_table.py harness/mk_table.py
+--- harness-orig/mk_table.py	1970-01-01 00:00:00.000000000 +0000
++++ harness/mk_table.py	2026-12-14 12:13:30.896166516 +0000
+@@ -0,0 +1,100 @@
++#!/usr/bin/env python3
++import json
++import os
++import re
++import sys
++
++W = os.environ.get('W', '/srv/lanes/USBIP-YL-V2/w')
++res = json.load(open(f'{W}/logs/results.json'))
++REPS = [int(x) for x in (sys.argv[1] if len(sys.argv) > 1 else '1,2,3').split(',')]
++CASES = [
++    ('uvc-bad-f0', 'UVC reply, frame 0 at offset 4097 (1024-byte buffer)'),
++    ('uvc-bad-f1', 'UVC reply, frame 1 at offset 4097'),
++    ('uac-bad-end', 'UAC1 capture reply, frame 0 at offset 100 of a 100-byte buffer, 4 bytes'),
++    ('sg-ok', 'SG ISO IN, no padding (Yongjin\'s request)'),
++    ('sg-bad', 'SG ISO IN reply at offset 4097'),
++    ('uvc-normal', 'UVC streaming, full and short packets, 40 frames'),
++    ('uvc-ctl-f0', 'UVC 4-byte packet in frame 0 (control)'),
++    ('uvc-ctl-f1', 'UVC 4-byte packet in frame 1 (control)'),
++    ('uac-normal', 'UAC1 capture, normal'),
++    ('uac-ctl-end', 'UAC1 4-byte packet at its submitted offset (control)'),
++]
++
++
++def runs(tag, test):
++    return [res[f'{tag}__{test}__r{k}'] for k in REPS if f'{tag}__{test}__r{k}' in res]
++
++
++def frames_of(line):
++    m = re.search(r' C Z[io]:\S+ (-?\d+):\d+:\d+:\d+ (\d+) (.*?) (\d+) =', line)
++    if not m:
++        return None, None
++    return int(m.group(1)), m.group(3).split()
++
++
++def cell(tag, test):
++    rs = runs(tag, test)
++    n = len(rs)
++    if not n:
++        return 'not run'
++    bad = [r for r in rs if r.get('timed_out') or not r.get('guest_end') or r.get('error')]
++    kas = sum(1 for r in rs if r.get('kasan'))
++    kas_sites = sorted({re.sub(r'\+0x[0-9a-f]+/0x[0-9a-f]+', '', s.split(' in ', 1)[-1]).replace(' [', ' [') for r in rs for s in r.get('kasan', [])})
++    out = []
++    eproto = 0
++    zeroed = 0
++    descs = set()
++    for r in rs:
++        errs = r.get('iso_err_completions', [])
++        if errs:
++            st, fr = frames_of(errs[0])
++            if st == -71:
++                eproto += 1
++                descs.add(' '.join(fr))
++                if fr and all(f.split(':')[0] == '-71' and f.split(':')[2] == '0' for f in fr):
++                    zeroed += 1
++    if test.startswith('uvc'):
++        dec = sum(1 for r in rs if any(o not in ('0', '512') for o in r.get('decode_offsets', {})))
++        frames = [re.search(r'got=(\d+) good=(\d+)', ' '.join(r.get('uvccap', []))) for r in rs]
++        if eproto:
++            out.append(f'-EPROTO {eproto}/{n}, frames `{" | ".join(sorted(descs))}`')
++        if dec:
++            out.append(f'decoder at +4097 {dec}/{n}')
++        elif test.startswith('uvc-bad'):
++            out.append(f'decoder at +4097 0/{n}')
++        pad = sum(1 for r in rs if any('pad_iso: bad dst' in v for v in r.get('vhci_msgs', [])))
++        if pad:
++            out.append(f'`pad_iso: bad dst` {pad}/{n}')
++        ra = [re.search(r'REATTACH_UVCCAP_DONE got=(\d+) good=(\d+)', ' '.join(r.get('reattach', []))) for r in rs]
++        ok_ra = sum(1 for m in ra if m and m.group(1) == m.group(2) and int(m.group(1)) >= 5)
++        if test.startswith('uvc-bad') and eproto:
++            out.append(f'fresh attach 5/5 frames {ok_ra}/{n}')
++        if not test.startswith('uvc-bad'):
++            fr = sorted({f'{m.group(2)}/{m.group(1)}' for m in frames if m})
++            out.append('frames intact ' + ', '.join(fr))
++    elif test.startswith('sg'):
++        sts = [re.search(r'status=(-?\d+) actual_length=(\d+)', ' '.join(r.get('isosg', []))) for r in rs]
++        combos = sorted({f'status {m.group(1)}, {m.group(2)} bytes' for m in sts if m})
++        out.append('; '.join(combos) + f' {n}/{n}' if len(combos) == 1 else ' / '.join(combos))
++    elif test.startswith('uac'):
++        if eproto:
++            out.append(f'-EPROTO {eproto}/{n}, frame `{" | ".join(sorted(descs))}`')
++        caps = [re.search(r'bytes=(\d+) breaks=(\d+)', ' '.join(r.get('uaccap', []))) for r in rs]
++        if not test.endswith('bad-end') or not eproto:
++            brk = sorted({m.group(2) for m in caps if m})
++            out.append('capture continuous' if brk == ['0'] else f'capture breaks per run {",".join(str(int(m.group(2))) for m in caps if m)}')
++    tested = sum(1 for r in rs if any('vhci_urb_dequeue' not in k for k in r.get('kasan', [])))
++    deq = sum(1 for r in rs if any('vhci_urb_dequeue' in k for k in r.get('kasan', [])))
++    sites = sorted({x for x in kas_sites if 'vhci_urb_dequeue' not in x})
++    out.append(f'KASAN {tested}/{n}' + (f' ({", ".join(s.split(" [")[0] for s in sites)})' if tested else ''))
++    if deq:
++        out.append(f'dequeue UAF {deq}/{n}')
++    if bad:
++        out.append(f'INCOMPLETE {len(bad)}/{n}')
++    return '; '.join(out)
++
++
++lines = ['| Case | Mainline `09a36f3815fa` | With v2 |', '|---|---|---|']
++for test, label in CASES:
++    lines.append(f'| {label} | {cell("base", test)} | {cell("yl-v2", test)} |')
++print('\n'.join(lines))
+diff -ruN -x bin -x __pycache__ -x '*.o' -x '*.ko' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order -x build-base.sh -x build_variants.sh harness-orig/rebuild_results.py harness/rebuild_results.py
+--- harness-orig/rebuild_results.py	1970-01-01 00:00:00.000000000 +0000
++++ harness/rebuild_results.py	2026-12-14 12:11:53.005138447 +0000
+@@ -0,0 +1,9 @@
++
++import glob, json, os
++W = '/srv/lanes/USBIP-YL-V2/w'
++res = {}
++for p in sorted(glob.glob(f'{W}/logs/runs/*/result.json')):
++    r = json.load(open(p))
++    res[f"{r['tag']}__{r['test']}__r{r['rep']}"] = r
++json.dump(res, open(f'{W}/logs/results.json', 'w'), indent=1)
++print(len(res), 'runs in results.json')
+diff -ruN -x bin -x __pycache__ -x '*.o' -x '*.ko' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order -x build-base.sh -x build_variants.sh harness-orig/run_list.py harness/run_list.py
+--- harness-orig/run_list.py	1970-01-01 00:00:00.000000000 +0000
++++ harness/run_list.py	2026-12-14 11:56:23.416874411 +0000
+@@ -0,0 +1,27 @@
++#!/usr/bin/env python3
++import concurrent.futures as cf
++import json
++import os
++import sys
++
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++import run_matrix as rm
++
++jobs = int(sys.argv[1])
++triples = [t.split(':') for t in sys.argv[2].split(',')]
++path = f'{rm.W}/logs/results.json'
++allres = json.load(open(path)) if os.path.exists(path) else {}
++with cf.ThreadPoolExecutor(jobs) as ex:
++    futs = {ex.submit(rm.run_one, t, x, int(k)): (t, x, k) for t, x, k in triples}
++    for f in cf.as_completed(futs):
++        t, x, k = futs[f]
++        try:
++            r = f.result()
++        except Exception as e:
++            r = dict(tag=t, test=x, rep=int(k), error=repr(e))
++        allres[f'{t}__{x}__r{k}'] = r
++        print(f"{t:6s} {x:12s} r{k} kasan={len(r.get('kasan', []))} uvccap={r.get('uvccap')} "
++              f"isosg={[s[:70] for s in r.get('isosg', [])]} uaccap={r.get('uaccap')} "
++              f"vhci={[v[-70:] for v in r.get('vhci_msgs', [])][:2]} err_compl={r.get('iso_err_completions', [])[:1]} "
++              f"end={r.get('guest_end')} timed_out={r.get('timed_out')} t={r.get('seconds')} err={r.get('error')}", flush=True)
++        json.dump(allres, open(path, 'w'), indent=1)
+diff -ruN -x bin -x __pycache__ -x '*.o' -x '*.ko' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order -x build-base.sh -x build_variants.sh harness-orig/run_matrix.py harness/run_matrix.py
+--- harness-orig/run_matrix.py	2026-12-14 11:47:42.960367461 +0000
++++ harness/run_matrix.py	2026-12-14 11:56:23.416874411 +0000
+@@ -12,7 +12,7 @@
+ import sys
+ import time
+ 
+-W = '/srv/e2e/usbip-yl'
++W = '/srv/lanes/USBIP-YL-V2/w'
+ RUNS = f'{W}/logs/runs'
+ TESTS = {
+     'uvc-normal':  dict(dev='uvc', scen='normal'),
+@@ -97,15 +97,17 @@
+     p1 = free_port()
+     p2 = free_port() if spec.get('reattach') else 0
+     cmd = ['python3', f'{W}/harness/fake_usbip.py', '--port', str(p1), '--device', spec['dev'],
+-           '--scenario', spec['scen'], '--at', str(spec.get('at', 4)), '--log', f'{rd}/server.jsonl']
++           '--scenario', spec['scen'], '--at', str(spec.get('at', 4)), '--log', f'{rd}/server.jsonl',
++           '--accept-timeout', str(150 * int(os.environ.get('TMUL', '1')))]
+     if p2:
+         cmd += ['--port2', str(p2)]
+     srv = subprocess.Popen(cmd, stdout=open(f'{rd}/server.out', 'w'), stderr=subprocess.STDOUT)
+     time.sleep(0.5)
+     append = (f'console=ttyS0,115200n8 nokaslr kasan_multi_shot panic_on_warn=0 '
+-              f'test={test} port={p1} port2={p2}')
+-    q = subprocess.Popen(['qemu-system-x86_64', '-name', f'usbipyl-{tag}-{test}', '-machine', 'q35,accel=kvm',
+-                          '-cpu', 'host', '-smp', '2', '-m', '2048', '-no-reboot', '-display', 'none',
++              f'test={test} port={p1} port2={p2} tmul={os.environ.get("TMUL", "1")}')
++    accel = os.environ.get('ACCEL', 'kvm')
++    q = subprocess.Popen(['qemu-system-x86_64', '-name', f'usbipyl-{tag}-{test}', '-machine', f'q35,accel={accel}',
++                          '-cpu', 'host' if accel == 'kvm' else 'max', '-smp', '2', '-m', '2048', '-no-reboot', '-display', 'none',
+                           '-kernel', f'{W}/k/base/bzImage', '-initrd', f'{W}/k/{tag}/initramfs.cpio.gz',
+                           '-append', append, '-netdev', 'user,id=n0', '-device', 'virtio-net-pci,netdev=n0',
+                           '-serial', f'file:{rd}/serial.log', '-monitor', 'none'],
+@@ -113,7 +115,7 @@
+     t0 = time.time()
+     timed_out = False
+     try:
+-        q.wait(timeout=240)
++        q.wait(timeout=int(os.environ.get('QTIMEOUT', '240')))
+     except subprocess.TimeoutExpired:
+         q.kill()
+         timed_out = True
+diff -ruN -x bin -x __pycache__ -x '*.o' -x '*.ko' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order -x build-base.sh -x build_variants.sh harness-orig/summarize.py harness/summarize.py
+--- harness-orig/summarize.py	2026-12-14 11:47:40.949408012 +0000
++++ harness/summarize.py	2026-12-14 12:13:30.894166556 +0000
+@@ -3,10 +3,11 @@
+ import collections
+ import glob
+ import json
++import os
+ import re
+ 
+-W = '/srv/e2e/usbip-yl'
+-TAGS = ['base', 'v2', 'yl', 'yl-revert', 'v2-revert']
++W = os.environ.get('W', '/srv/lanes/USBIP-YL-V2/w')
++TAGS = ['base', 'yl-v2']
+ TESTS = ['uvc-normal', 'uvc-ctl-f0', 'uvc-ctl-f1', 'uvc-bad-f0', 'uvc-bad-f1',
+          'sg-ok', 'sg-bad', 'uac-normal', 'uac-ctl-end', 'uac-bad-end']
+ runs = collections.defaultdict(list)
+@@ -48,6 +49,9 @@
+                 bits.append(f'capture {m.group(1)} B, {m.group(2)} breaks')
+             if any('read error' in u for u in r.get('uaccap', [])):
+                 bits.append('read EIO (device reset)')
++        bad = [re.sub(r'^.* C Z', 'Z', e) for e in r.get('iso_err_completions', [])]
++        if bad:
++            bits.append('usbmon ' + bad[0][:60])
+         vm = [re.sub(r'^\[\s*[\d.]+\]\s*', '', v) for v in r.get('vhci_msgs', [])]
+         if vm:
+             bits.append('vhci: ' + vm[0][:70])
