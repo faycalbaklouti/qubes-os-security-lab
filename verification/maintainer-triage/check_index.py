@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 ISSUE_URL = re.compile(r"https://github\.com/QubesOS/qubes-issues/issues/(\d+)")
 MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)]+)\)")
 HISTORICAL_20261202 = {9084, *range(11315, 11332)}
-EXPECTED = {9084, 9717, 11308, *range(11315, 11332), 11348, 11350, 11351, 1962, 11310, *range(11354, 11370), *range(11371, 11401), 11403, *range(11404, 11409), 11412, 11413, 3437, 10558, 11050, 11352, 11402}
+EXPECTED = {9084, 9717, 11308, *range(11315, 11332), 11348, 11350, 11351, 1962, 11310, *range(11354, 11370), *range(11371, 11401), 11403, *range(11404, 11409), 11412, 11413, 3437, 10558, 11050, 11352, 11402, 5554, 8753, 10618, 10754, 10896}
 # tools/refresh_submissions.py rewrites this page with every issue the audit opened, so it can't
 # be held to the hand-kept inventory above.
 GENERATED = {"docs/submissions.md"}
