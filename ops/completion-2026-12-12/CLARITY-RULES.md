@@ -17,7 +17,10 @@ For each item:
    (not only inside a fold)? Are the trace blocks helping or burying the point (too many blocks, repeated runs, runs of
    older versions, 60 KB of logs)? Do screenshots/videos show something the text doesn't? Is anything confusing,
    redundant, stale (old SHAs, "not tested" lines that are no longer true), or raising questions the item doesn't answer?
-   Is the claim still exactly what the evidence shows?
+   Is the claim still exactly what the evidence shows? For a `[sec:...]` item: do the first lines say on what grounds it
+   is a security issue (who the attacker is and what they control, which boundary they cross, the precondition, what was
+   shown)? A maintainer must see why from the description alone; if not, add two or three plain sentences there (user,
+   14 Dec: "Always clarify under what grounds you're labeling things as a security issue").
 3. Apply it with one careful in-place edit: put the decisive evidence where it is seen, keep at most a few folded blocks
    that a reviewer would actually open (one per distinct run that matters: before, after, regression), replace the rest
    by a single link to the full logs, remove media that adds nothing, fix stale or confusing sentences. Keep every caveat,

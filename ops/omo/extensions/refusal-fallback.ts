@@ -35,7 +35,7 @@ type Saved = { active: boolean; primary?: Ref; primaryLevel?: Level; rung?: Rung
 type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; stayAfterEpisodes: number; stayMinutes: number;
   maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean };
 
-const VERSION = "2026-12-14.1";
+const VERSION = "2026-12-14.2";
 const STATE_ENTRY = "refusal-fallback.state";
 const LOADED_ENTRY = "refusal-fallback.loaded";
 const SOFT_ENTRY = "refusal-fallback.soft";
@@ -46,8 +46,8 @@ const POLICY_REFUSAL_PATTERNS = [
   /\bsafeguards flagged this (?:message|session|request)\b/i,
   /\bflagged for possible cybersecurity risk\b/i,
   /\bOutput blocked by content filtering policy\b/i,
-  /^Provider stopped with: (?!STOP\b|MAX_TOKENS\b)[A-Z][A-Z_]{2,}\b/,
-  /^Provider stopped with: (?:content_filter(?:ed)?|guardrail_intervened)\b/,
+  /^Provider (?:stopped with|finish_reason): (?!STOP\b|MAX_TOKENS\b)[A-Z][A-Z_]{2,}\b/,
+  /^Provider (?:stopped with|finish_reason): (?:content_filter(?:ed)?|guardrail_intervened|safety|recitation|prohibited_content|blocklist|spii)\b/i,
 ];
 // A refusal written as the answer: a short reply without tool calls, a refusal phrase near its start and a policy topic.
 const SOFT_REFUSAL_PHRASE = /\b(?:I|we)(?:['’]m| am|['’]re| are)?\s+(?:(?:not able|unable) to|can['’]?t|cannot|can not|won['’]t|will not|am not going to)\s+(?:help|assist|provide|create|write|produce|generate|continue|comply|support|engage|do|carry out|work on|complete|fulfil+|proceed|share|give)\b|\b(?:I|we) must (?:respectfully )?decline\b/i;
