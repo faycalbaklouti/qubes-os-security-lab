@@ -19,6 +19,10 @@ HOME = '/srv/lanes/council'
 SSH = ['ssh', '-n', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', 'aws']
 CRITIC_TIMEOUT = 2400
 CRITIC_SLOTS = int(os.environ.get('CRITIC_SLOTS', '32' if (os.cpu_count() or 16) >= 24 else '24'))
+# Bulk rework items leave this many slots free for security writers and owed replies.
+BULK_RESERVE = int(os.environ.get('COUNCIL_BULK_RESERVE', '6'))
+BULK_PREFIXES = ('RESUBMIT', 'TIGHTEN')
+ITEM = ''
 POOL = [('openai/gpt-6.3-astra', 'high'), ('ai-gateway/gemini/gemini-4-neon', 'xhigh'), ('anthropic/claude-opus-5-5', 'high'),
         ('anthropic/claude-fable-5-2', 'high'), ('ai-gateway/gemini/gemini-4-carbon', 'high')]
 REFUSAL = re.compile(r"(?i)\b(can(no|')t|won't|unable to|not able to) (help|assist|comply|review|provide)|cyber safeguards|I'm sorry, but")
@@ -160,7 +164,7 @@ def acquire_slot():
             except OSError:
                 fh.close()
                 continue
-            if running_critics() < CRITIC_SLOTS:
+            if running_critics() < CRITIC_SLOTS - (BULK_RESERVE if ITEM.startswith(BULK_PREFIXES) else 0):
                 return fh
             fh.close()
             break
@@ -241,6 +245,8 @@ def main():
     ap.add_argument('--context', action='append', default=[], help='extra file (aws:/path for the lab host)')
     ap.add_argument('artifacts', nargs='+', help='files to judge (aws:/path for the lab host)')
     args = ap.parse_args()
+    global ITEM
+    ITEM = args.item
     if not re.fullmatch(r'[A-Za-z0-9._-]+', args.item):
         sys.exit('bad item id')
     out = os.path.join(HOME, args.item, f'round-{args.round}')
