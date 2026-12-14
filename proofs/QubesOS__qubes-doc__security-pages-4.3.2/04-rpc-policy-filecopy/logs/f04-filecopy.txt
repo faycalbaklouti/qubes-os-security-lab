@@ -1,0 +1,121 @@
+== bare-metal dom0 hostname=dom0 boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da 2026-12-14T06:29:47Z
+Qubes release 4.3.2 (R4.3)
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+KSM run flag: 0
+start e2e-doc-w1 rc=0 06:29:56
+start e2e-doc-w2 rc=0 06:30:04
+start e2e-doc-other rc=0 06:30:13
+qubes tagged docwork: e2e-doc-w1, e2e-doc-w2; not tagged: e2e-doc-other
+
+######## 0. what Qubes OS 4.3.2 ships
+--- default rule:
+31:qubes.Filecopy          *           @anyvm          @anyvm      ask
+--- /etc/qubes-rpc/policy:
+include
+--- service name the file-copy tools in a qube call, and the service file in the target:
+          8 qubes.Filecopy
+    qubes.Filecopy
+--- decisions with no user policy:
+    qubes.Filecopy+  e2e-doc-w1 -> e2e-doc-w2                ASK    choices=@dispvm:default-dvm,@dispvm:other-lab-qube,debian-13-xfce,default-dvm,disp2915,disp5237,other-lab-qube,e2e-doc-other,e2e-doc-w2,fedora-44-xfce  [/etc/qubes/policy.d/90-default.policy:31]
+    qubes.Filecopy+  e2e-doc-w1 -> e2e-doc-other             ASK    choices=@dispvm:default-dvm,@dispvm:other-lab-qube,debian-13-xfce,default-dvm,disp2915,disp5237,other-lab-qube,e2e-doc-other,e2e-doc-w2,fedora-44-xfce  [/etc/qubes/policy.d/90-default.policy:31]
+    qubes.Filecopy+  e2e-doc-other -> e2e-doc-w1             ASK    choices=@dispvm:default-dvm,@dispvm:other-lab-qube,debian-13-xfce,default-dvm,disp2915,disp5237,other-lab-qube,e2e-doc-w1,e2e-doc-w2,fedora-44-xfce  [/etc/qubes/policy.d/90-default.policy:31]
+    qubes.Filecopy+  e2e-doc-w1 -> @default                   ASK    choices=@dispvm:default-dvm,@dispvm:other-lab-qube,debian-13-xfce,default-dvm,disp2915,disp5237,other-lab-qube,e2e-doc-other,e2e-doc-w2,fedora-44-xfce  [/etc/qubes/policy.d/90-default.policy:31]
+
+######## ARM A: the page's file as written, /etc/qubes-rpc/policy/qubes.FileCopy
+--- /etc/qubes-rpc/policy/qubes.FileCopy:
+    @tag:docwork   @default    ask
+    @tag:docwork   @tag:docwork   allow
+    @tag:docwork   @anyvm      deny
+    @anyvm      @tag:docwork   deny
+    @anyvm      @anyvm      ask
+    (policy still loads: an unrelated request evaluates normally)
+--- decisions for the service the tools call (qubes.Filecopy); the page says: allow, deny, deny, ask with only tagged qubes offered
+    qubes.Filecopy+  e2e-doc-w1 -> e2e-doc-w2                ASK    choices=@dispvm:default-dvm,@dispvm:other-lab-qube,debian-13-xfce,default-dvm,disp2915,disp5237,other-lab-qube,e2e-doc-other,e2e-doc-w2,fedora-44-xfce  [/etc/qubes/policy.d/90-default.policy:31]
+    qubes.Filecopy+  e2e-doc-w1 -> e2e-doc-other             ASK    choices=@dispvm:default-dvm,@dispvm:other-lab-qube,debian-13-xfce,default-dvm,disp2915,disp5237,other-lab-qube,e2e-doc-other,e2e-doc-w2,fedora-44-xfce  [/etc/qubes/policy.d/90-default.policy:31]
+    qubes.Filecopy+  e2e-doc-other -> e2e-doc-w1             ASK    choices=@dispvm:default-dvm,@dispvm:other-lab-qube,debian-13-xfce,default-dvm,disp2915,disp5237,other-lab-qube,e2e-doc-w1,e2e-doc-w2,fedora-44-xfce  [/etc/qubes/policy.d/90-default.policy:31]
+    qubes.Filecopy+  e2e-doc-w1 -> @default                   ASK    choices=@dispvm:default-dvm,@dispvm:other-lab-qube,debian-13-xfce,default-dvm,disp2915,disp5237,other-lab-qube,e2e-doc-other,e2e-doc-w2,fedora-44-xfce  [/etc/qubes/policy.d/90-default.policy:31]
+--- the file is read, but only for a service with exactly that name (qubes.FileCopy):
+    qubes.FileCopy+  e2e-doc-w1 -> e2e-doc-w2                ALLOW  target=e2e-doc-w2  [/etc/qubes-rpc/policy/qubes.FileCopy:2]
+    qubes.FileCopy+  e2e-doc-w1 -> e2e-doc-other             DENY   (denied by policy /etc/qubes-rpc/policy/qubes.FileCopy:3)
+    qubes.FileCopy+  e2e-doc-other -> e2e-doc-w1             DENY   (denied by policy /etc/qubes-rpc/policy/qubes.FileCopy:4)
+    qubes.FileCopy+  e2e-doc-w1 -> @default                   ASK    choices=e2e-doc-w2  [/etc/qubes-rpc/policy/qubes.FileCopy:1]
+
+######## ARM B: the patched page's rules in /etc/qubes/policy.d/29-e2e-doc.policy (R4.1+ format, qubes.Filecopy)
+--- /etc/qubes/policy.d/29-e2e-doc.policy:
+    qubes.Filecopy  *  @tag:docwork  @default   ask
+    qubes.Filecopy  *  @tag:docwork  @tag:docwork  allow
+    qubes.Filecopy  *  @tag:docwork  @anyvm     deny
+    qubes.Filecopy  *  @anyvm     @tag:docwork  deny
+[qubes-policy-lint exit 0]
+    (policy still loads: an unrelated request evaluates normally)
+    qubes.Filecopy+  e2e-doc-w1 -> e2e-doc-w2                ALLOW  target=e2e-doc-w2  [/etc/qubes/policy.d/29-e2e-doc.policy:2]
+    qubes.Filecopy+  e2e-doc-w1 -> e2e-doc-other             DENY   (denied by policy /etc/qubes/policy.d/29-e2e-doc.policy:3)
+    qubes.Filecopy+  e2e-doc-other -> e2e-doc-w1             DENY   (denied by policy /etc/qubes/policy.d/29-e2e-doc.policy:4)
+    qubes.Filecopy+  e2e-doc-w1 -> @default                   ASK    choices=e2e-doc-w2  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+--- [user@e2e-doc-w1]$ qvm-copy-to-vm e2e-doc-w2 f04-28908.txt
+    In order to avoid typing target qube name twice, use qvm-copy/qvm-move instead of qvm-copy-to-vm/qvm-move-to-vm.
+    sent 0/1 KBsent 1/1 KB
+    [exit 0]
+    in e2e-doc-w2: file arrived
+--- [user@e2e-doc-w1]$ qvm-copy-to-vm e2e-doc-other f04-29814.txt
+    In order to avoid typing target qube name twice, use qvm-copy/qvm-move instead of qvm-copy-to-vm/qvm-move-to-vm.
+    Request refused
+    [exit 126]
+    in e2e-doc-other: file not there
+--- [user@e2e-doc-other]$ qvm-copy-to-vm e2e-doc-w1 f04-3224.txt
+    In order to avoid typing target qube name twice, use qvm-copy/qvm-move instead of qvm-copy-to-vm/qvm-move-to-vm.
+    Request refused
+    [exit 126]
+    in e2e-doc-w1: file not there
+    dom0 journal: qrexec: qubes.Filecopy+: e2e-doc-w1 -> e2e-doc-w2: allowed to e2e-doc-w2
+    dom0 journal: qrexec: qubes.Filecopy: e2e-doc-w1 -> e2e-doc-other: denied: denied by policy /etc/qubes/policy.d/29-e2e-doc.policy:3
+    dom0 journal: qrexec: qubes.Filecopy: e2e-doc-other -> e2e-doc-w1: denied: denied by policy /etc/qubes/policy.d/29-e2e-doc.policy:4
+--- the page's remark: with the first row commented out, a copy without a target is refused
+    qubes.Filecopy+  e2e-doc-w1 -> @default                   DENY   (denied by policy /etc/qubes/policy.d/29-e2e-doc.policy:3)
+
+######## ARM C: patch reverted, the page's file again
+--- /etc/qubes-rpc/policy/qubes.FileCopy:
+    @tag:docwork   @default    ask
+    @tag:docwork   @tag:docwork   allow
+    @tag:docwork   @anyvm      deny
+    @anyvm      @tag:docwork   deny
+    @anyvm      @anyvm      ask
+    (policy still loads: an unrelated request evaluates normally)
+    qubes.Filecopy+  e2e-doc-w1 -> e2e-doc-w2                ASK    choices=@dispvm:default-dvm,@dispvm:other-lab-qube,debian-13-xfce,default-dvm,disp2915,disp5237,other-lab-qube,e2e-doc-other,e2e-doc-w2,fedora-44-xfce  [/etc/qubes/policy.d/90-default.policy:31]
+    qubes.Filecopy+  e2e-doc-w1 -> e2e-doc-other             ASK    choices=@dispvm:default-dvm,@dispvm:other-lab-qube,debian-13-xfce,default-dvm,disp2915,disp5237,other-lab-qube,e2e-doc-other,e2e-doc-w2,fedora-44-xfce  [/etc/qubes/policy.d/90-default.policy:31]
+    qubes.Filecopy+  e2e-doc-other -> e2e-doc-w1             ASK    choices=@dispvm:default-dvm,@dispvm:other-lab-qube,debian-13-xfce,default-dvm,disp2915,disp5237,other-lab-qube,e2e-doc-w1,e2e-doc-w2,fedora-44-xfce  [/etc/qubes/policy.d/90-default.policy:31]
+    qubes.Filecopy+  e2e-doc-w1 -> @default                   ASK    choices=@dispvm:default-dvm,@dispvm:other-lab-qube,debian-13-xfce,default-dvm,disp2915,disp5237,other-lab-qube,e2e-doc-other,e2e-doc-w2,fedora-44-xfce  [/etc/qubes/policy.d/90-default.policy:31]
+
+######## ARM D: only the name corrected, same file format and place: /etc/qubes-rpc/policy/qubes.Filecopy
+--- /etc/qubes-rpc/policy/qubes.Filecopy:
+    @tag:docwork   @default    ask
+    @tag:docwork   @tag:docwork   allow
+    @tag:docwork   @anyvm      deny
+    @anyvm      @tag:docwork   deny
+    @anyvm      @anyvm      ask
+    (policy still loads: an unrelated request evaluates normally)
+    qubes.Filecopy+  e2e-doc-w1 -> e2e-doc-w2                ALLOW  target=e2e-doc-w2  [/etc/qubes-rpc/policy/qubes.Filecopy:2]
+    qubes.Filecopy+  e2e-doc-w1 -> e2e-doc-other             DENY   (denied by policy /etc/qubes-rpc/policy/qubes.Filecopy:3)
+    qubes.Filecopy+  e2e-doc-other -> e2e-doc-w1             DENY   (denied by policy /etc/qubes-rpc/policy/qubes.Filecopy:4)
+    qubes.Filecopy+  e2e-doc-w1 -> @default                   ASK    choices=e2e-doc-w2  [/etc/qubes-rpc/policy/qubes.Filecopy:1]
+--- [user@e2e-doc-w1]$ qvm-copy-to-vm e2e-doc-w2 f04-22651.txt
+    In order to avoid typing target qube name twice, use qvm-copy/qvm-move instead of qvm-copy-to-vm/qvm-move-to-vm.
+    sent 0/1 KBsent 1/1 KB
+    [exit 0]
+    in e2e-doc-w2: file arrived
+--- [user@e2e-doc-w1]$ qvm-copy-to-vm e2e-doc-other f04-1647.txt
+    In order to avoid typing target qube name twice, use qvm-copy/qvm-move instead of qvm-copy-to-vm/qvm-move-to-vm.
+    Request refused
+    [exit 126]
+    in e2e-doc-other: file not there
+    dom0 journal: qrexec: qubes.Filecopy+: e2e-doc-w1 -> e2e-doc-w2: allowed to e2e-doc-w2
+    dom0 journal: qrexec: qubes.Filecopy: e2e-doc-w1 -> e2e-doc-other: denied: denied by policy /etc/qubes-rpc/policy/qubes.Filecopy:3
+
+######## cleanup
+removed e2e-doc-w1 rc=0
+removed e2e-doc-w2 rc=0
+removed e2e-doc-other rc=0
+left: 0 legacy file(s), 0 policy file(s), 0 qube(s)
+    (policy still loads: an unrelated request evaluates normally)
+[[F04-END 2026-12-14T06:30:45Z]]
+[[exit 0]]

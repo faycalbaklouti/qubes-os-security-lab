@@ -1,0 +1,100 @@
+== dom0 hostname=dom0 boot_id=bc0c5942-3438-4f30-a797-90a308f0e0b7 2026-12-14T06:53:20Z
+Qubes release 4.3.2 (R4.3)
+qubes-manager-4.3.25-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+python3-qubesadmin-4.3.36-1.fc41.noarch
+6.18.66-2.qubes.fc41.x86_64
+--- the note the Firewall rules tab itself shows (ui_settingsdlg.py):
+NOTE:  To block all network access, set the net qube to '(none)' on the Basic settings tab. This tab provides a very simplified firewall configuration. All DNS requests and ICMP (pings) will be allowed. For more granular control, use the command line tool 'qvm-firewall
+--- what the tab adds when connections are limited (firewall.py, write_firewall_conf):
+    341-                None, action='accept', specialtarget='dns'))
+    345-                None, action='accept', proto='icmp'))
+    349-                None, action='accept'))
+    352-                None, action='drop'))
+start e2e-doc-fw rc=0 06:53:52
+qubes-core-agent-4.3.48-1.fc44.x86_64
+2: eth0    inet 10.137.0.22/32 scope global eth0\       valid_lft fore
+nameserver 10.139.1.1
+nameserver 10.139.1.2
+qubes-core-agent-4.3.48-1.fc44.x86_64
+2: eth0    inet 10.0.2.17/24 brd 10.0.2.255 scope global dynamic nopre
+
+######## 0. control: default rules (allow all)
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+--- [allow all] in the qube (the firewall qube resolves example.com to 104.20.23.154):
+https://example.com/ (the allowed address)   -> HTTP 200
+https://www.fsf.org/ (not in the list)        -> HTTP 200
+lookup of doc-a4282.example.org through the qube's resolver   -> exit 2
+query to 9.9.9.9 for doc-b4282.example.org: answered (rcode 0)
+ping -c 2 192.0.2.77                              -> exit 1
+--- [allow all] seen leaving sys-net on its uplink (tcpdump -n -i eth0 'icmp or port 53'):
+    06:54:02.295838 IP 10.0.2.17.51041 > 10.0.2.3.domain: 44662+ [1au] A? doc-a4282.example.org. (50)
+    06:54:02.296315 IP 10.0.2.17.42794 > 10.0.2.3.domain: 30101+ [1au] A? doc-a4282.example.org. (50)
+    06:54:02.375234 IP 10.0.2.17.40139 > 9.9.9.9.domain: 1077+ A? doc-b4282.example.org. (39)
+    06:54:02.516805 IP 10.0.2.17 > 192.0.2.77: ICMP echo request, id 28877, seq 1, length 64
+    06:54:03.558925 IP 10.0.2.17 > 192.0.2.77: ICMP echo request, id 28877, seq 2, length 64
+    [4 query packet(s) for doc-a4282.example.org, 1 for doc-b4282.example.org, 2 ICMP echo request(s)]
+
+######## 1. Settings > Firewall rules: 'Limit outgoing connections to ...' with one address, example.com (as in issue 8892)
+applied through /usr/lib/python3.13/site-packages/qubesmanager/firewall.py QubesFirewallRulesModel.apply_rules(allow=False)
+NO  ACTION  HOST         PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  example.com  -         -        -               -          -       -
+1   accept  -            -         -        dns             -          -       -
+2   accept  -            icmp      -        -               -          -       -
+3   drop    -            -         -        -               -          -       -
+--- [limited in the Settings tab] in the qube (the firewall qube resolves example.com to 104.20.23.154):
+https://example.com/ (the allowed address)   -> HTTP 200
+https://www.fsf.org/ (not in the list)        -> HTTP 000
+lookup of doc-a27964.example.org through the qube's resolver   -> exit 2
+query to 9.9.9.9 for doc-b27964.example.org: no answer in 4 s
+ping -c 2 192.0.2.77                              -> exit 1
+--- [limited in the Settings tab] seen leaving sys-net on its uplink (tcpdump -n -i eth0 'icmp or port 53'):
+    06:54:27.744619 IP 10.0.2.17.41989 > 10.0.2.3.domain: 44047+ [1au] A? doc-a27964.example.org. (51)
+    06:54:27.744911 IP 10.0.2.17.36903 > 10.0.2.3.domain: 541+ [1au] A? doc-a27964.example.org. (51)
+    06:54:31.823112 IP 10.0.2.17 > 192.0.2.77: ICMP echo request, id 28878, seq 1, length 64
+    06:54:32.871067 IP 10.0.2.17 > 192.0.2.77: ICMP echo request, id 28878, seq 2, length 64
+    [4 query packet(s) for doc-a27964.example.org, 0 for doc-b27964.example.org, 2 ICMP echo request(s)]
+
+######## 2. the two extra rules removed with qvm-firewall
+[del dns rc=0]
+[del icmp rc=0]
+NO  ACTION  HOST         PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  example.com  -         -        -               -          -       -
+1   drop    -            -         -        -               -          -       -
+--- [DNS and ICMP rules removed] in the qube (the firewall qube resolves example.com to 172.66.147.243):
+https://example.com/ (the allowed address)   -> HTTP 200
+https://www.fsf.org/ (not in the list)        -> HTTP 000
+lookup of doc-a27151.example.org through the qube's resolver   -> exit 2
+query to 9.9.9.9 for doc-b27151.example.org: no answer in 4 s
+ping -c 2 192.0.2.77                              -> exit 1
+--- [DNS and ICMP rules removed] seen leaving sys-net on its uplink (tcpdump -n -i eth0 'icmp or port 53'):
+    [0 query packet(s) for doc-a27151.example.org, 0 for doc-b27151.example.org, 0 ICMP echo request(s)]
+--- what the Settings tab's model says about the edited rule set (the page: 'Firewall has been modified manually'):
+    FirewallModifiedOutsideError: ICMP must be allowed.
+
+######## 3. rules put back the way the Settings tab writes them (extra rules present again)
+applied through /usr/lib/python3.13/site-packages/qubesmanager/firewall.py QubesFirewallRulesModel.apply_rules(allow=False)
+NO  ACTION  HOST         PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  example.com  -         -        -               -          -       -
+1   accept  -            -         -        dns             -          -       -
+2   accept  -            icmp      -        -               -          -       -
+3   drop    -            -         -        -               -          -       -
+--- [limited in the Settings tab, again] in the qube (the firewall qube resolves example.com to 172.66.147.243):
+https://example.com/ (the allowed address)   -> HTTP 200
+https://www.fsf.org/ (not in the list)        -> HTTP 000
+lookup of doc-a28968.example.org through the qube's resolver   -> exit 2
+query to 9.9.9.9 for doc-b28968.example.org: no answer in 4 s
+ping -c 2 192.0.2.77                              -> exit 1
+--- [limited in the Settings tab, again] seen leaving sys-net on its uplink (tcpdump -n -i eth0 'icmp or port 53'):
+    06:55:29.694210 IP 10.0.2.17.39373 > 10.0.2.3.domain: 52026+ A? doc-a28968.example.org. (40)
+    06:55:29.694805 IP 10.0.2.17.47717 > 10.0.2.3.domain: 35456+ [1au] A? doc-a28968.example.org. (51)
+    06:55:33.762253 IP 10.0.2.17 > 192.0.2.77: ICMP echo request, id 28880, seq 1, length 64
+    06:55:34.824961 IP 10.0.2.17 > 192.0.2.77: ICMP echo request, id 28880, seq 2, length 64
+    [4 query packet(s) for doc-a28968.example.org, 0 for doc-b28968.example.org, 2 ICMP echo request(s)]
+
+######## cleanup
+[removed e2e-doc-fw rc=0]
+left: 0 qube(s)
+[[F05-END 2026-12-14T06:55:51Z]]
+[[exit 0]]

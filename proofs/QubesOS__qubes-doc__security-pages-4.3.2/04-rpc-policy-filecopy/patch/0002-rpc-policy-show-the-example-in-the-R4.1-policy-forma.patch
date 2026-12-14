@@ -1,0 +1,67 @@
+From 06accdb991bef7d310f0e3ff94a4a7ce0c0196aa Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 16:30:38 +0000
+Subject: [PATCH] rpc-policy: show the example in the R4.1+ policy format, for
+ qubes.Filecopy
+
+The example policy is shown as /etc/qubes-rpc/policy/qubes.FileCopy in the
+R4.0 format. The service that qvm-copy and qvm-move use is qubes.Filecopy
+(lower-case "c"), and service names are case-sensitive, so a file with the
+name from the page applies to no request: none of its allow or deny rules
+take effect and every copy still gets the default "ask" prompt.
+
+Write the same rules in the R4.1+ format that the rest of the documentation
+uses (see "How to edit a policy"), and update the column numbers in the text.
+---
+ user/advanced-topics/rpc-policy.rst | 23 ++++++++++++-----------
+ 1 file changed, 12 insertions(+), 11 deletions(-)
+
+diff --git a/user/advanced-topics/rpc-policy.rst b/user/advanced-topics/rpc-policy.rst
+index 1906cda..892a282 100644
+--- a/user/advanced-topics/rpc-policy.rst
++++ b/user/advanced-topics/rpc-policy.rst
+@@ -10,21 +10,22 @@ RPC policies
+ 
+ This document explains the basics of RPC policies in Qubes. For more information, see :doc:`Qrexec: command execution in VMs </developer/services/qrexec>`.
+ 
+-Here’s an example of an RPC policy file in dom0:
++Here’s an example of RPC policy rules in dom0 (see :doc:`/user/how-to-guides/how-to-edit-a-policy`):
+ 
+-.. code:: console
++.. code:: text
+ 
+-      [user@dom0 user ~]$ cat /etc/qubes-rpc/policy/qubes.FileCopy
+-      (...)
+-      @tag:work   @default    ask
+-      @tag:work   @tag:work   allow
+-      @tag:work   @anyvm      deny
+-      @anyvm      @tag:work   deny
+-      @anyvm      @anyvm      ask
++      # added by the user, e.g. in /etc/qubes/policy.d/30-user.policy
++      qubes.Filecopy  *  @tag:work  @default   ask
++      qubes.Filecopy  *  @tag:work  @tag:work  allow
++      qubes.Filecopy  *  @tag:work  @anyvm     deny
++      qubes.Filecopy  *  @anyvm     @tag:work  deny
+ 
++      # already in the default policy, /etc/qubes/policy.d/90-default.policy
++      qubes.Filecopy  *  @anyvm     @anyvm     ask
+ 
+ 
+-It has three columns (from left to right): source, destination, and permission. Each row is a rule. For example, the second row says that we’re **allowed** (third column) to copy a file (since this is the policy file for ``qubes.FileCopy``) **from** (first column) any VM tagged with “work” **to** (second column) any VM tagged with “work”. In other words, all the VMs tagged with “work” are allowed to copy files to each other without any prompts. (If the third column were “ask” instead of “allow”, there would be prompts. I.e., we would be **asked** to approve the action, instead of it always being **allowed**.)
++
++It has five columns (from left to right): service, argument, source, destination, and action. Each row is a rule. For example, the second row says that we’re **allowed** (fifth column) to copy a file (``qubes.Filecopy`` is the service that :program:`qvm-copy` uses) **from** (third column) any VM tagged with “work” **to** (fourth column) any VM tagged with “work”. In other words, all the VMs tagged with “work” are allowed to copy files to each other without any prompts. (If the fifth column were “ask” instead of “allow”, there would be prompts. I.e., we would be **asked** to approve the action, instead of it always being **allowed**.)
+ 
+ Now, the whole policy file is parsed from top to bottom. As soon as a rule is found that matches the action being evaluated, parsing stops. We can see what this means by looking at the third row. It says that we’re **denied** from attempting to copy a file **from** any VM tagged with “work” **to** any VM whatsoever. (That’s what the ``@anyvm`` keyword means – literally any VM in the system, except for dom0). But, wait a minute, didn’t we just say (in the second row) that all the VMs tagged with work are **allowed** to copy files to each other? That’s exactly right. The second and third rows contradict each other, but that’s intentional. Since we know that parsing goes from top to bottom (and stops at the first match), we intentionally put the second row above the third row so that it would take precedence. This is how we create a policy that says: “VMs tagged with ‘work’ are allowed to copy files to each other but not to any *other* VMs (i.e., not to VMs that *aren’t* tagged with ‘work’).”
+ 
+@@ -32,7 +33,7 @@ When an operation is initiated with a specific target, e.g. ``qvm-copy-to-vm ot
+ 
+ The fourth row says that we’re **denied** from copying files **from** any VM in the system **to** any VM tagged with “work”. Again, since parsing goes from top to bottom, this doesn’t mean that no files can ever be copied from *any* VM to a VM tagged with “work”. Rather, it means that only VMs that match an earlier rule can do so (in this case, only VMs tagged with “work”).
+ 
+-The fifth and final row says that we’re **asked** (i.e., prompted) to copy files **from** any VM in the system **to** any VM in the system. (This rule was already in the policy file by default. We added the first four.) Note that it wouldn’t make sense to add any rules after this one, since every possible pair of VMs will match the ``@anyvm  @anyvm`` pattern. Therefore, parsing will always stop at this rule, and no rules below it will ever be evaluated.
++The fifth and final row says that we’re **asked** (i.e., prompted) to copy files **from** any VM in the system **to** any VM in the system. (This rule is part of the default policy. We added the first four.) Note that it wouldn’t make sense to add any rules after this one, since every possible pair of VMs will match the ``@anyvm  @anyvm`` pattern. Therefore, parsing will always stop at this rule, and no rules below it will ever be evaluated.
+ 
+ All together, the four rules we added say that all VMs tagged with “work” are allowed to copy files to each other; however, they’re denied from copying files to other VMs (without the “work” tag), and other VMs (without the “work” tag) are denied from copying files to them. The fifth rule means that the user gets prompted for any situation not already covered.
+ 
+-- 
+2.43.0
+

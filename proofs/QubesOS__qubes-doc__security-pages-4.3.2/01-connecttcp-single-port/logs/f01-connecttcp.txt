@@ -1,0 +1,295 @@
+== bare-metal dom0 hostname=bare-metal host 2 boot_id=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d 2026-12-14T06:19:08Z
+Qubes release 4.3.2 (R4.3)
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+xen_extra              : .6 xen_version            : 4.19.6 
+KSM run flag: 0
+--- shipped default for this service (90-default.policy):
+17-# WARNING: The qubes.ConnectTCP service is dangerous and allows any
+18-# qube to access any other qube TCP port. It should be restricted
+19-# only to restricted qubes. This is why the default policy is 'deny'
+20-
+21-# Example of policy: qubes.ConnectTCP +22 mytcp-client @default allow target=mytcp-server
+22:qubes.ConnectTCP        *           @anyvm          @anyvm      deny
+
+######## qubes
+start e2e-doc-untrusted rc=0 06:19:15
+start e2e-doc-mytcp-service rc=0 06:19:23
+start e2e-doc-mytcp-service-bis rc=0 06:19:31
+e2e-doc-mytcp-service|Running|AppVM|fedora-44-xfce|-
+e2e-doc-mytcp-service-bis|Running|AppVM|fedora-44-xfce|-
+e2e-doc-untrusted|Running|AppVM|fedora-44-xfce|-
+
+######## versions in the qubes, the qubes.ConnectTCP service file
+qubes-core-agent-4.3.48-1.fc44.x86_64
+qubes-core-qrexec-4.3.15-1.fc44.x86_64
+socat-1.8.1.3-1.fc44.x86_64
+lrwxrwxrwx. 1 root root 18 Sep 15 00:00 /etc/qubes-rpc/qubes.ConnectTCP -> /dev/tcp/127.0.0.1
+
+######## TCP listeners in the stock target qube before the test adds any (ss -Hltnp, as root)
+LISTEN 0      4096      127.0.0.54:53 0.0.0.0:* users:(("systemd-resolve",pid=291,fd=17))
+LISTEN 0      4096   127.0.0.53%lo:53 0.0.0.0:* users:(("systemd-resolve",pid=291,fd=15))
+[rc=0]
+
+######## test services (python3 -m http.server, all bound to 127.0.0.1)
+LISTEN 0      5          127.0.0.1:444 0.0.0.0:*
+LISTEN 0      5          127.0.0.1:8443 0.0.0.0:*
+LISTEN 0      5          127.0.0.1:445  0.0.0.0:*
+LISTEN 0      5          127.0.0.1:445 0.0.0.0:*
+
+######## ARM A1: page as written, example 1
+--- /etc/qubes/policy.d/29-e2e-doc.policy now contains:
+qubes.ConnectTCP * e2e-doc-untrusted @default allow target=e2e-doc-mytcp-service
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp 444:@default:444 ; curl http://localhost:444/
+Binding TCP '@default:444' to 'localhost:444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:19:40 socat[727] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp ::444 ; curl http://localhost:444/
+Binding TCP '@default:444' to 'localhost:444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:19:41 socat[787] W exiting on signal 15
+[qvm-run rc=0]
+--- now a port the page never mentions:
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp 8443:@default:8443 ; curl http://localhost:8443/
+Binding TCP '@default:8443' to 'localhost:8443'...
+OTHER-8443 on mytcp-service (second service, 127.0.0.1 only, not mentioned in any policy line)
+[curl exit 0]
+2026/12/14 06:19:41 socat[841] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ printf 'GET / HTTP/1.0\r\n\r\n' | qrexec-client-vm @default qubes.ConnectTCP+8443
+OTHER-8443 on mytcp-service (second service, 127.0.0.1 only, not mentioned in any policy line)
+[qrexec-client-vm exit 0]
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ printf 'GET / HTTP/1.0\r\n\r\n' | qrexec-client-vm @default qubes.ConnectTCP+22
+[qrexec-client-vm exit 125]
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:19:36 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+444: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+444: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+8443: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+8443: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+22: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+--- installed policy code, same requests (pol.py):
+    qubes.ConnectTCP+444  e2e-doc-untrusted -> @default       ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+    qubes.ConnectTCP+8443  e2e-doc-untrusted -> @default      ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+    qubes.ConnectTCP+22  e2e-doc-untrusted -> @default        ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+    qubes.ConnectTCP+65535  e2e-doc-untrusted -> @default     ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+
+######## ARM A2: page as written, example 2 (instead of the previous line)
+--- /etc/qubes/policy.d/29-e2e-doc.policy now contains:
+qubes.ConnectTCP * e2e-doc-untrusted e2e-doc-mytcp-service allow
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp 10444:e2e-doc-mytcp-service:444 ; curl http://localhost:10444/
+Binding TCP 'e2e-doc-mytcp-service:444' to 'localhost:10444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:19:45 socat[968] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp 18443:e2e-doc-mytcp-service:8443 ; curl http://localhost:18443/
+Binding TCP 'e2e-doc-mytcp-service:8443' to 'localhost:18443'...
+OTHER-8443 on mytcp-service (second service, 127.0.0.1 only, not mentioned in any policy line)
+[curl exit 0]
+2026/12/14 06:19:46 socat[1026] W exiting on signal 15
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:19:42 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+8443: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+8443: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+22: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+444: e2e-doc-untrusted -> e2e-doc-mytcp-service: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+8443: e2e-doc-untrusted -> e2e-doc-mytcp-service: allowed to e2e-doc-mytcp-service
+--- installed policy code, same requests (pol.py):
+    qubes.ConnectTCP+444  e2e-doc-untrusted -> e2e-doc-mytcp-service ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+    qubes.ConnectTCP+8443  e2e-doc-untrusted -> e2e-doc-mytcp-service ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+
+######## ARM A3: page as written, example 3 (its +445 line added to the file after example 1's line)
+--- /etc/qubes/policy.d/29-e2e-doc.policy now contains:
+qubes.ConnectTCP * e2e-doc-untrusted @default allow target=e2e-doc-mytcp-service
+qubes.ConnectTCP +445 e2e-doc-untrusted @default allow target=e2e-doc-mytcp-service-bis
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp ::445 ; curl http://localhost:445/
+Binding TCP '@default:445' to 'localhost:445'...
+SERVICE-445 on mytcp-service (not the qube example 3 names for port 445)
+[curl exit 0]
+2026/12/14 06:19:50 socat[1090] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp ::444 ; curl http://localhost:444/
+Binding TCP '@default:444' to 'localhost:444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:19:51 socat[1150] W exiting on signal 15
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:19:47 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+445: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+444: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+--- installed policy code, same requests (pol.py):
+    qubes.ConnectTCP+445  e2e-doc-untrusted -> @default       ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+    qubes.ConnectTCP+444  e2e-doc-untrusted -> @default       ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+
+######## ARM A3b: the same two page lines with the +445 line first
+--- /etc/qubes/policy.d/29-e2e-doc.policy now contains:
+qubes.ConnectTCP +445 e2e-doc-untrusted @default allow target=e2e-doc-mytcp-service-bis
+qubes.ConnectTCP * e2e-doc-untrusted @default allow target=e2e-doc-mytcp-service
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp ::445 ; curl http://localhost:445/
+Binding TCP '@default:445' to 'localhost:445'...
+SERVICE-445 on mytcp-service-bis (the qube example 3 names for port 445)
+[curl exit 0]
+2026/12/14 06:19:54 socat[1210] W exiting on signal 15
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:19:51 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+444: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+445: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service-bis
+--- installed policy code, same requests (pol.py):
+    qubes.ConnectTCP+445  e2e-doc-untrusted -> @default       ALLOW  target=e2e-doc-mytcp-service-bis  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+    qubes.ConnectTCP+444  e2e-doc-untrusted -> @default       ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:2]
+
+######## ARM B1: patched example 1 (+444)
+--- /etc/qubes/policy.d/29-e2e-doc.policy now contains:
+qubes.ConnectTCP +444 e2e-doc-untrusted @default allow target=e2e-doc-mytcp-service
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp 444:@default:444 ; curl http://localhost:444/
+Binding TCP '@default:444' to 'localhost:444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:19:58 socat[1271] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp ::444 ; curl http://localhost:444/
+Binding TCP '@default:444' to 'localhost:444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:19:59 socat[1331] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp 8443:@default:8443 ; curl http://localhost:8443/
+Binding TCP '@default:8443' to 'localhost:8443'...
+Request refused
+2026/12/14 06:20:00 socat[1390] W waitpid(): child 1391 exited with status 126
+2026/12/14 06:20:00 socat[1390] E read(5, 0x5567667e2000, 8192): Connection reset by peer
+curl: (52) Empty reply from server
+[curl exit 52]
+2026/12/14 06:20:00 socat[1385] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ printf 'GET / HTTP/1.0\r\n\r\n' | qrexec-client-vm @default qubes.ConnectTCP+8443
+Request refused
+[qrexec-client-vm exit 126]
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ printf 'GET / HTTP/1.0\r\n\r\n' | qrexec-client-vm @default qubes.ConnectTCP+22
+Request refused
+[qrexec-client-vm exit 126]
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:19:55 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+444: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+444: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+8443: e2e-doc-untrusted -> @default: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22
+    qrexec: qubes.ConnectTCP+8443: e2e-doc-untrusted -> @default: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22
+    qrexec: qubes.ConnectTCP+22: e2e-doc-untrusted -> @default: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22
+--- installed policy code, same requests (pol.py):
+    qubes.ConnectTCP+444  e2e-doc-untrusted -> @default       ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+    qubes.ConnectTCP+8443  e2e-doc-untrusted -> @default      DENY   (denied by policy /etc/qubes/policy.d/90-default.policy:22)
+    qubes.ConnectTCP+22  e2e-doc-untrusted -> @default        DENY   (denied by policy /etc/qubes/policy.d/90-default.policy:22)
+    qubes.ConnectTCP+65535  e2e-doc-untrusted -> @default     DENY   (denied by policy /etc/qubes/policy.d/90-default.policy:22)
+
+######## ARM B2: patched example 2 (+444)
+--- /etc/qubes/policy.d/29-e2e-doc.policy now contains:
+qubes.ConnectTCP +444 e2e-doc-untrusted e2e-doc-mytcp-service allow
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp 10444:e2e-doc-mytcp-service:444 ; curl http://localhost:10444/
+Binding TCP 'e2e-doc-mytcp-service:444' to 'localhost:10444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:20:02 socat[1512] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp 18443:e2e-doc-mytcp-service:8443 ; curl http://localhost:18443/
+Binding TCP 'e2e-doc-mytcp-service:8443' to 'localhost:18443'...
+Request refused
+2026/12/14 06:20:03 socat[1575] E read(5, 0x60f598f72000, 8192): Connection reset by peer
+2026/12/14 06:20:03 socat[1575] W waitpid(): child 1576 exited with status 126
+curl: (52) Empty reply from server
+[curl exit 52]
+2026/12/14 06:20:03 socat[1567] W exiting on signal 15
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:20:00 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+444: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+8443: e2e-doc-untrusted -> @default: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22
+    qrexec: qubes.ConnectTCP+8443: e2e-doc-untrusted -> @default: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22
+    qrexec: qubes.ConnectTCP+22: e2e-doc-untrusted -> @default: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22
+    qrexec: qubes.ConnectTCP+444: e2e-doc-untrusted -> e2e-doc-mytcp-service: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+8443: e2e-doc-untrusted -> e2e-doc-mytcp-service: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22
+--- installed policy code, same requests (pol.py):
+    qubes.ConnectTCP+444  e2e-doc-untrusted -> e2e-doc-mytcp-service ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+    qubes.ConnectTCP+8443  e2e-doc-untrusted -> e2e-doc-mytcp-service DENY   (denied by policy /etc/qubes/policy.d/90-default.policy:22)
+
+######## ARM B3: patched example 1, then example 3's +445 line added after it
+--- /etc/qubes/policy.d/29-e2e-doc.policy now contains:
+qubes.ConnectTCP +444 e2e-doc-untrusted @default allow target=e2e-doc-mytcp-service
+qubes.ConnectTCP +445 e2e-doc-untrusted @default allow target=e2e-doc-mytcp-service-bis
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp ::445 ; curl http://localhost:445/
+Binding TCP '@default:445' to 'localhost:445'...
+SERVICE-445 on mytcp-service-bis (the qube example 3 names for port 445)
+[curl exit 0]
+2026/12/14 06:20:07 socat[1631] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp ::444 ; curl http://localhost:444/
+Binding TCP '@default:444' to 'localhost:444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:20:08 socat[1691] W exiting on signal 15
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:20:04 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+8443: e2e-doc-untrusted -> e2e-doc-mytcp-service: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22
+    qrexec: qubes.ConnectTCP+445: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service-bis
+    qrexec: qubes.ConnectTCP+444: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+--- installed policy code, same requests (pol.py):
+    qubes.ConnectTCP+445  e2e-doc-untrusted -> @default       ALLOW  target=e2e-doc-mytcp-service-bis  [/etc/qubes/policy.d/29-e2e-doc.policy:2]
+    qubes.ConnectTCP+444  e2e-doc-untrusted -> @default       ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+    qubes.ConnectTCP+8443  e2e-doc-untrusted -> @default      DENY   (denied by policy /etc/qubes/policy.d/90-default.policy:22)
+
+######## ARM B4: example 4 (permanent binding with systemd) under the patched example 1 policy
+--- /etc/qubes/policy.d/29-e2e-doc.policy now contains:
+qubes.ConnectTCP +444 e2e-doc-untrusted @default allow target=e2e-doc-mytcp-service
+[wrote /rw/config/my-tcp-service.socket rc=0]
+[wrote /rw/config/my-tcp-service@.service rc=0]
+--- the page's rc.local lines, run by hand as root in the client qube:
+active
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ curl http://localhost:444/
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+[qvm-run rc=0]
+units-removed
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:20:08 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+444: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+444: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+
+######## ARM C: fix reverted, the page's example 1 line again
+--- /etc/qubes/policy.d/29-e2e-doc.policy now contains:
+qubes.ConnectTCP * e2e-doc-untrusted @default allow target=e2e-doc-mytcp-service
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp 444:@default:444 ; curl http://localhost:444/
+Binding TCP '@default:444' to 'localhost:444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:20:15 socat[2039] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ qvm-connect-tcp 8443:@default:8443 ; curl http://localhost:8443/
+Binding TCP '@default:8443' to 'localhost:8443'...
+OTHER-8443 on mytcp-service (second service, 127.0.0.1 only, not mentioned in any policy line)
+[curl exit 0]
+2026/12/14 06:20:15 socat[2093] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@e2e-doc-untrusted]$ printf 'GET / HTTP/1.0\r\n\r\n' | qrexec-client-vm @default qubes.ConnectTCP+8443
+OTHER-8443 on mytcp-service (second service, 127.0.0.1 only, not mentioned in any policy line)
+[qrexec-client-vm exit 0]
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:20:12 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+444: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+8443: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+    qrexec: qubes.ConnectTCP+8443: e2e-doc-untrusted -> @default: allowed to e2e-doc-mytcp-service
+--- installed policy code, same requests (pol.py):
+    qubes.ConnectTCP+444  e2e-doc-untrusted -> @default       ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+    qubes.ConnectTCP+8443  e2e-doc-untrusted -> @default      ALLOW  target=e2e-doc-mytcp-service  [/etc/qubes/policy.d/29-e2e-doc.policy:1]
+
+######## cleanup
+removed e2e-doc-untrusted rc=0
+removed e2e-doc-mytcp-service rc=0
+removed e2e-doc-mytcp-service-bis rc=0
+left: 0 policy file(s), 0 qube(s)
+[[F01-END 2026-12-14T06:20:24Z]]
+[[exit 0]]

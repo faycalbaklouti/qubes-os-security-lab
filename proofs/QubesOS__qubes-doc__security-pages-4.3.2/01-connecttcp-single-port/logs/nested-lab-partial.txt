@@ -1,0 +1,277 @@
+== F01 dom0 hostname=dom0 boot_id=b59c3789-28a1-493c-87ab-7e3f3e9b54c9 2026-12-14T05:58:51Z
+Qubes release 4.3.2 (R4.3)
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+--- shipped default for this service (90-default.policy):
+17-# WARNING: The qubes.ConnectTCP service is dangerous and allows any
+18-# qube to access any other qube TCP port. It should be restricted
+19-# only to restricted qubes. This is why the default policy is 'deny'
+20-
+21-# Example of policy: qubes.ConnectTCP +22 mytcp-client @default allow target=mytcp-server
+22:qubes.ConnectTCP        *           @anyvm          @anyvm      deny
+--- lab note: untrusted's netvm is set to none for this run only to shorten its boot in the nested lab (qrexec does not use it)
+
+######## start qubes, one at a time (05:58:51)
+ready: mytcp-service (attempt 2, 05:59:34)
+ready: mytcp-service-bis (attempt 2, 06:00:25)
+ready: untrusted (attempt 2, 06:01:31)
+mytcp-service|Running|AppVM|fedora-44-xfce|-
+mytcp-service-bis|Running|AppVM|fedora-44-xfce|-
+untrusted|Running|AppVM|fedora-44-xfce|-
+
+######## versions in the qubes, the qubes.ConnectTCP service file, qvm-connect-tcp
+qubes-core-agent-4.3.48-1.fc44.x86_64
+qubes-core-qrexec-4.3.15-1.fc44.x86_64
+socat-1.8.1.3-1.fc44.x86_64
+lrwxrwxrwx. 1 root root 18 Sep 15 00:00 /etc/qubes-rpc/qubes.ConnectTCP -> /dev/tcp/127.0.0.1
+--- /usr/bin/qvm-connect-tcp (comments removed, last lines):
+    print_usage
+    exit 1
+fi
+[[ -z "$PORT" ]] && { echo "Please provide PORT"; exit 1; };
+[[ -z "$LOCALPORT" ]] && LOCALPORT="$PORT"
+if check_port "$PORT" && check_port "$LOCALPORT"; then
+    if [ -n "$DOMAIN" ]; then
+        msg="Binding TCP '$DOMAIN:$PORT' to 'localhost:$LOCALPORT'..."
+    else
+        msg="Binding TCP '@default:$PORT' to 'localhost:$LOCALPORT'..."
+    fi
+    echo "$msg"
+    su=""
+    if test "$LOCALPORT" -le 1023; then
+        su="sudo"
+    fi
+    ${su} socat TCP-LISTEN:"$LOCALPORT",reuseaddr,fork EXEC:"qrexec-client-vm \'$DOMAIN\' qubes.ConnectTCP+$PORT" &
+else
+    echo "Invalid port provided"
+    print_usage
+    exit 1
+fi
+
+######## TCP listeners in a stock mytcp-service before the test adds any (ss -Hltnp, as root)
+LISTEN 0      4096   127.0.0.53%lo:53 0.0.0.0:* users:(("systemd-resolve",pid=270,fd=15))
+LISTEN 0      4096      127.0.0.54:53 0.0.0.0:* users:(("systemd-resolve",pid=270,fd=17))
+[rc=0]
+
+######## test services (python3 -m http.server, all bound to 127.0.0.1)
+LISTEN 0      5          127.0.0.1:444 0.0.0.0:*
+LISTEN 0      5          127.0.0.1:8443 0.0.0.0:*
+LISTEN 0      5          127.0.0.1:445  0.0.0.0:*
+LISTEN 0      5          127.0.0.1:445 0.0.0.0:*
+
+######## ARM A1: page as written, example 1
+--- /etc/qubes/policy.d/30-user-networking.policy now contains:
+qubes.ConnectTCP * untrusted @default allow target=mytcp-service
+--- [user@untrusted]$ qvm-connect-tcp 444:@default:444 ; curl http://localhost:444/
+Binding TCP '@default:444' to 'localhost:444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:02:10 socat[802] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@untrusted]$ qvm-connect-tcp ::444 ; curl http://localhost:444/
+Binding TCP '@default:444' to 'localhost:444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:02:15 socat[862] W exiting on signal 15
+[qvm-run rc=0]
+--- now a port the page never mentions:
+--- [user@untrusted]$ qvm-connect-tcp 8443:@default:8443 ; curl http://localhost:8443/
+Binding TCP '@default:8443' to 'localhost:8443'...
+OTHER-8443 on mytcp-service (second service, 127.0.0.1 only, not mentioned in any policy line)
+[curl exit 0]
+2026/12/14 06:02:19 socat[915] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@untrusted]$ printf 'GET / HTTP/1.0\r\n\r\n' | qrexec-client-vm @default qubes.ConnectTCP+8443
+OTHER-8443 on mytcp-service (second service, 127.0.0.1 only, not mentioned in any policy line)
+[qrexec-client-vm exit 0]
+[qvm-run rc=0]
+--- [user@untrusted]$ printf 'GET / HTTP/1.0\r\n\r\n' | qrexec-client-vm @default qubes.ConnectTCP+22
+[qrexec-client-vm exit 125]
+[qvm-run rc=0]
+--- [user@untrusted]$ printf 'GET / HTTP/1.0\r\n\r\n' | qrexec-client-vm @default qubes.ConnectTCP+631
+[qrexec-client-vm exit 125]
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:01:58 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+444: untrusted -> @default: allowed to mytcp-service
+    qrexec: qubes.ConnectTCP+444: untrusted -> @default: allowed to mytcp-service
+    qrexec: qubes.ConnectTCP+8443: untrusted -> @default: allowed to mytcp-service
+    qrexec: qubes.ConnectTCP+8443: untrusted -> @default: allowed to mytcp-service
+    qrexec: qubes.ConnectTCP+22: untrusted -> @default: allowed to mytcp-service
+    qrexec: qubes.ConnectTCP+631: untrusted -> @default: allowed to mytcp-service
+--- installed policy code, same requests (pol.py):
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+    qubes.ConnectTCP+444  untrusted -> @default                ALLOW  target=mytcp-service  [/etc/qubes/policy.d/30-user-networking.policy:1]
+    qubes.ConnectTCP+8443  untrusted -> @default               ALLOW  target=mytcp-service  [/etc/qubes/policy.d/30-user-networking.policy:1]
+    qubes.ConnectTCP+22  untrusted -> @default                 ALLOW  target=mytcp-service  [/etc/qubes/policy.d/30-user-networking.policy:1]
+    qubes.ConnectTCP+65535  untrusted -> @default              ALLOW  target=mytcp-service  [/etc/qubes/policy.d/30-user-networking.policy:1]
+    qubes.ConnectTCP+444  work -> @default                     DENY   (denied by policy /etc/qubes/policy.d/90-default.policy:22)
+
+######## ARM A2: page as written, example 2 (instead of the previous line)
+--- /etc/qubes/policy.d/30-user-networking.policy now contains:
+qubes.ConnectTCP * untrusted mytcp-service allow
+--- [user@untrusted]$ qvm-connect-tcp 10444:mytcp-service:444 ; curl http://localhost:10444/
+Binding TCP 'mytcp-service:444' to 'localhost:10444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:02:35 socat[1081] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@untrusted]$ qvm-connect-tcp 18443:mytcp-service:8443 ; curl http://localhost:18443/
+Binding TCP 'mytcp-service:8443' to 'localhost:18443'...
+OTHER-8443 on mytcp-service (second service, 127.0.0.1 only, not mentioned in any policy line)
+[curl exit 0]
+2026/12/14 06:02:41 socat[1135] W exiting on signal 15
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:02:23 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+444: untrusted -> mytcp-service: allowed to mytcp-service
+    qrexec: qubes.ConnectTCP+8443: untrusted -> mytcp-service: allowed to mytcp-service
+--- installed policy code, same requests (pol.py):
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+    qubes.ConnectTCP+444  untrusted -> mytcp-service           ALLOW  target=mytcp-service  [/etc/qubes/policy.d/30-user-networking.policy:1]
+    qubes.ConnectTCP+8443  untrusted -> mytcp-service          ALLOW  target=mytcp-service  [/etc/qubes/policy.d/30-user-networking.policy:1]
+    qubes.ConnectTCP+444  untrusted -> mytcp-service-bis       DENY   (denied by policy /etc/qubes/policy.d/90-default.policy:22)
+
+######## ARM A3: page as written, example 3 (the +445 line added to the file after example 1's line)
+--- /etc/qubes/policy.d/30-user-networking.policy now contains:
+qubes.ConnectTCP * untrusted @default allow target=mytcp-service
+qubes.ConnectTCP +445 untrusted @default allow target=mytcp-service-bis
+--- [user@untrusted]$ qvm-connect-tcp ::445 ; curl http://localhost:445/
+Binding TCP '@default:445' to 'localhost:445'...
+SERVICE-445 on mytcp-service (not the qube example 3 names for port 445)
+[curl exit 0]
+2026/12/14 06:02:49 socat[1189] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@untrusted]$ qvm-connect-tcp ::444 ; curl http://localhost:444/
+Binding TCP '@default:444' to 'localhost:444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:02:54 socat[1245] W exiting on signal 15
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:02:41 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+445: untrusted -> @default: allowed to mytcp-service
+    qrexec: qubes.ConnectTCP+444: untrusted -> @default: allowed to mytcp-service
+--- installed policy code, same requests (pol.py):
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+    qubes.ConnectTCP+445  untrusted -> @default                ALLOW  target=mytcp-service  [/etc/qubes/policy.d/30-user-networking.policy:1]
+    qubes.ConnectTCP+444  untrusted -> @default                ALLOW  target=mytcp-service  [/etc/qubes/policy.d/30-user-networking.policy:1]
+
+######## ARM A3b: same two page lines, +445 line placed first
+--- /etc/qubes/policy.d/30-user-networking.policy now contains:
+qubes.ConnectTCP +445 untrusted @default allow target=mytcp-service-bis
+qubes.ConnectTCP * untrusted @default allow target=mytcp-service
+--- [user@untrusted]$ qvm-connect-tcp ::445 ; curl http://localhost:445/
+Binding TCP '@default:445' to 'localhost:445'...
+SERVICE-445 on mytcp-service-bis (the qube example 3 names for port 445)
+[curl exit 0]
+2026/12/14 06:03:03 socat[1297] W exiting on signal 15
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:02:54 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+445: untrusted -> @default: allowed to mytcp-service-bis
+--- installed policy code, same requests (pol.py):
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+    qubes.ConnectTCP+445  untrusted -> @default                ALLOW  target=mytcp-service-bis  [/etc/qubes/policy.d/30-user-networking.policy:1]
+    qubes.ConnectTCP+444  untrusted -> @default                ALLOW  target=mytcp-service  [/etc/qubes/policy.d/30-user-networking.policy:2]
+
+######## ARM B1: patched example 1 (+444)
+--- /etc/qubes/policy.d/30-user-networking.policy now contains:
+qubes.ConnectTCP +444 untrusted @default allow target=mytcp-service
+--- [user@untrusted]$ qvm-connect-tcp 444:@default:444 ; curl http://localhost:444/
+Binding TCP '@default:444' to 'localhost:444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:03:14 socat[1353] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@untrusted]$ qvm-connect-tcp ::444 ; curl http://localhost:444/
+Binding TCP '@default:444' to 'localhost:444'...
+curl: (7) Failed to connect to localhost port 444 after 28 ms: Could not connect to server
+[curl exit 7]
+2026/12/14 06:03:38 socat[1413] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@untrusted]$ qvm-connect-tcp 8443:@default:8443 ; curl http://localhost:8443/
+Binding TCP '@default:8443' to 'localhost:8443'...
+Request refused
+[curl exit 52]
+2026/12/14 06:03:47 socat[1460] E read(5, 0x6529ed246000, 8192): Connection reset by peer
+curl: (52) Empty reply from server
+2026/12/14 06:03:49 socat[1457] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@untrusted]$ printf 'GET / HTTP/1.0\r\n\r\n' | qrexec-client-vm @default qubes.ConnectTCP+8443
+Request refused
+[qrexec-client-vm exit 126]
+[qvm-run rc=0]
+--- [user@untrusted]$ printf 'GET / HTTP/1.0\r\n\r\n' | qrexec-client-vm @default qubes.ConnectTCP+22
+Request refused
+[qrexec-client-vm exit 126]
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:03:04 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+444: untrusted -> @default: allowed to mytcp-service
+    qrexec: qubes.ConnectTCP+8443: untrusted -> @default: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22
+    qrexec: qubes.ConnectTCP+8443: untrusted -> @default: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22
+    qrexec: qubes.ConnectTCP+22: untrusted -> @default: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22
+--- installed policy code, same requests (pol.py):
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+    qubes.ConnectTCP+444  untrusted -> @default                ALLOW  target=mytcp-service  [/etc/qubes/policy.d/30-user-networking.policy:1]
+    qubes.ConnectTCP+8443  untrusted -> @default               DENY   (denied by policy /etc/qubes/policy.d/90-default.policy:22)
+    qubes.ConnectTCP+22  untrusted -> @default                 DENY   (denied by policy /etc/qubes/policy.d/90-default.policy:22)
+    qubes.ConnectTCP+65535  untrusted -> @default              DENY   (denied by policy /etc/qubes/policy.d/90-default.policy:22)
+
+######## ARM B2: patched example 2 (+444)
+--- /etc/qubes/policy.d/30-user-networking.policy now contains:
+qubes.ConnectTCP +444 untrusted mytcp-service allow
+--- [user@untrusted]$ qvm-connect-tcp 10444:mytcp-service:444 ; curl http://localhost:10444/
+Binding TCP 'mytcp-service:444' to 'localhost:10444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:04:10 socat[1584] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@untrusted]$ qvm-connect-tcp 18443:mytcp-service:8443 ; curl http://localhost:18443/
+Binding TCP 'mytcp-service:8443' to 'localhost:18443'...
+Request refused
+2026/12/14 06:04:16 socat[1637] E read(5, 0x5b816e249000, 8192): Connection reset by peer
+curl: (52) Empty reply from server
+[curl exit 52]
+2026/12/14 06:04:29 socat[1634] W exiting on signal 15
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:03:57 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+444: untrusted -> mytcp-service: allowed to mytcp-service
+    qrexec: qubes.ConnectTCP+8443: untrusted -> mytcp-service: denied: denied by policy /etc/qubes/policy.d/90-default.policy:22
+--- installed policy code, same requests (pol.py):
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+    qubes.ConnectTCP+444  untrusted -> mytcp-service           ALLOW  target=mytcp-service  [/etc/qubes/policy.d/30-user-networking.policy:1]
+    qubes.ConnectTCP+8443  untrusted -> mytcp-service          DENY   (denied by policy /etc/qubes/policy.d/90-default.policy:22)
+
+######## ARM B3: patched example 1, then example 3's +445 line added after it
+--- /etc/qubes/policy.d/30-user-networking.policy now contains:
+qubes.ConnectTCP +444 untrusted @default allow target=mytcp-service
+qubes.ConnectTCP +445 untrusted @default allow target=mytcp-service-bis
+--- [user@untrusted]$ qvm-connect-tcp ::445 ; curl http://localhost:445/
+Binding TCP '@default:445' to 'localhost:445'...
+SERVICE-445 on mytcp-service-bis (the qube example 3 names for port 445)
+[curl exit 0]
+2026/12/14 06:04:41 socat[1693] W exiting on signal 15
+2026/12/14 06:04:41 socat[1693] W exiting on signal 15
+[qvm-run rc=0]
+--- [user@untrusted]$ qvm-connect-tcp ::444 ; curl http://localhost:444/
+Binding TCP '@default:444' to 'localhost:444'...
+SERVICE-444 on mytcp-service (the service the page opens)
+[curl exit 0]
+2026/12/14 06:05:00 socat[1748] W exiting on signal 15
+[qvm-run rc=0]
+--- dom0 journal since 2026-12-14 06:04:31 (qrexec policy decisions):
+    qrexec: qubes.ConnectTCP+445: untrusted -> @default: allowed to mytcp-service-bis
+    qrexec: qubes.ConnectTCP+444: untrusted -> @default: allowed to mytcp-service
+--- installed policy code, same requests (pol.py):
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+    qubes.ConnectTCP+445  untrusted -> @default                ALLOW  target=mytcp-service-bis  [/etc/qubes/policy.d/30-user-networking.policy:2]
+    qubes.ConnectTCP+444  untrusted -> @default                ALLOW  target=mytcp-service  [/etc/qubes/policy.d/30-user-networking.policy:1]
+    qubes.ConnectTCP+8443  untrusted -> @default               DENY   (denied by policy /etc/qubes/policy.d/90-default.policy:22)
+
+######## ARM B4: example 4 (permanent binding with systemd) under the patched example 1 policy
+qubes.ConnectTCP +444 untrusted @default allow target=mytcp-service
+[qvm-run rc=124]
+
+######## ARM C: fix reverted, page's example 1 line again
+--- /etc/qubes/policy.d/30-user-networking.policy now contains:
+qubes.ConnectTCP * untrusted @default allow target=mytcp-service
+--- [user@untrusted]$ qvm-connect-tcp 444:@default:444 ; curl http://localhost:444/
+[qvm-run rc=124]
+--- [user@untrusted]$ qvm-connect-tcp 8443:@default:8443 ; curl http://localhost:8443/
