@@ -315,3 +315,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-manager | qubes-manager: show text from other qubes as plain text | see README | [README.md](QubesOS__qubes-manager__escape-rich-text-qube-strings/README.md) |
 | QubesOS/openqa-tests-qubesos | openqa-tests-qubesos: symlinks in a repo artifact reach files of the openQA server | see README | [README.md](QubesOS__openqa-tests-qubesos__repo-artifact-symlinks/README.md) |
 | QubesOS/qubes-core-admin#1000 | QubesOS/qubes-core-admin#1000: a disposable keeps the firewall rules of its disposable template after a qubesd restart | see README | [README.md](QubesOS__qubes-core-admin__1000-r2/README.md) |
+| QubesOS/qubes-core-admin#1029 | QubesOS/qubes-core-admin#1029: qubesd refuses a netvm change while an HVM uses its emulated network card | see README | [README.md](QubesOS__qubes-core-admin__1029-r2/README.md) |
