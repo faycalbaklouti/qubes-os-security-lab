@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-14 11:41 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-14 13:00 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -94,13 +94,13 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U3` | 2026-12-12 16:01 | yes |  | EXP-U3 summary: fwupd-qubes, HVM firmware, dom0 initramfs/kernel-install (R4.3.2) |
 | `EXP-U3-ver` | 2026-12-12 17:22 | yes |  | EXP-U3-ver: verification of EXP-U3 findings 01 and 02 |
 | `EXP-U30` | 2026-12-13 17:02 | yes |  | EXP-U30: the most-viewed Qubes Forum guides that change dom0, Xen, the stubdomain or qrexec policy |
-| `EXP-U32` | 2026-12-14 10:54 | no |  |  |
-| `EXP-U33` | 2026-12-14 11:06 | no |  |  |
-| `EXP-U34` | 2026-12-14 11:05 | no |  |  |
-| `EXP-U35` | 2026-12-14 11:35 | no |  |  |
+| `EXP-U32` | 2026-12-14 12:18 | yes |  | EXP-U32: cards and devices that land in dom0 (PCI SD readers, PCIe hot-add, FireWire) |
+| `EXP-U33` | 2026-12-14 12:59 | yes |  | EXP-U33 Summary — Windows PV Drivers under a Hostile Backend, vchan, QWT & QWT-NG |
+| `EXP-U34` | 2026-12-14 12:46 | no |  |  |
+| `EXP-U35` | 2026-12-14 12:37 | no |  |  |
 | `EXP-U37` | 2026-12-14 10:55 | no |  |  |
 | `EXP-U38` | 2026-12-14 10:50 | yes |  | EXP-U38: dom0's Fedora 41 base, which third-party packages see qube data, and which fixes they lack |
-| `EXP-U38-ver` | 2026-12-14 11:39 | no |  |  |
+| `EXP-U38-ver` | 2026-12-14 12:09 | yes |  | EXP-U38-ver: Adversarial Verification of EXP-U38 (dom0 Fedora 41 Third-Party Fix Gaps) |
 | `EXP-U39` | 2026-12-14 06:37 | no |  |  |
 | `EXP-U4` | 2026-12-12 15:28 | yes |  | EXP-U4 Security Audit Summary — dom0 `libvirt` (`src/libxl/`, `src/node_device/`, `qubes-core-libvirt`) & Unaudited Xen 4.19.6-7 / `staging` Subsystems |
 | `EXP-U4-lv-e2e` | 2026-12-12 17:53 | yes |  | EXP-U4-lv-e2e: live dom0 check of the libvirt findings from EXP-U4-ver |
@@ -108,14 +108,22 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U4-xen-e2e` | 2026-12-12 17:47 | yes |  | EXP-U4-xen-e2e Summary |
 | `EXP-U40` | 2026-12-14 10:55 | no |  |  |
 | `EXP-U41` | 2026-12-14 11:32 | no |  |  |
-| `EXP-U42` | 2026-12-14 11:35 | no |  |  |
-| `EXP-U43` | 2026-12-14 10:56 | no |  |  |
+| `EXP-U42` | 2026-12-14 12:46 | no |  |  |
+| `EXP-U43` | 2026-12-14 12:32 | yes |  | EXP-U43 Summary — Deep Security Audit of `alex-schose/qubes-mcp` v1.2.0 on Qubes OS 4.3.2 |
+| `EXP-U43-ver` | 2026-12-14 13:03 | yes |  | EXP-U43-ver: Independent Adversarial Verification of EXP-U43 (`alex-schose/qubes-mcp` v1.2.0) |
+| `EXP-U44` | 2026-12-14 11:54 | yes |  | EXP-U44: End-to-End Audit of the Qubes OS CTAP and U2F Proxy |
+| `EXP-U44-ver` | 2026-12-14 12:18 | yes | verdicts.json | EXP-U44-ver: Independent Adversarial Verification of EXP-U44 (CTAP/U2F Proxy) |
 | `EXP-U45` | 2026-12-14 10:56 | no |  |  |
 | `EXP-U46` | 2026-12-14 11:26 | yes |  | EXP-U46 summary: qubes-builderv2 job graph and caches, CI templates |
+| `EXP-U46-PR-REVIEW` | 2026-12-14 12:59 | yes |  | EXP-U46-PR-REVIEW: second-family review of the openqa-tests-qubesos repo-artifact PR |
+| `EXP-U46-ver` | 2026-12-14 12:02 | yes |  | EXP-U46-ver: adversarial verification of EXP-U46 |
+| `EXP-U47` | 2026-12-14 12:38 | no |  |  |
+| `EXP-U49` | 2026-12-14 12:57 | yes |  | EXP-U49: Qubes OS 4.3.2 ZFS Storage Pool Defensive Audit |
 | `EXP-U5` | 2026-12-12 16:52 | yes |  | EXP-U5: dom0 Desktop, Lock-Screen, Icon Parsing & PipeWire Audio Boundary (Qubes OS 4.3.2) |
 | `EXP-U5-ver` | 2026-12-12 19:16 | yes |  | EXP-U5-ver summary (12 Dec) |
-| `EXP-U52` | 2026-12-14 10:57 | no |  |  |
-| `EXP-U53` | 2026-12-14 11:05 | no |  |  |
+| `EXP-U52` | 2026-12-14 12:19 | yes |  | EXP-U52: Community Tools and Template Recipes Audit (RF Swift, `qubes-terraform-poc`, `qubes-air`, `qubes-task`, Kali) |
+| `EXP-U52-ver` | 2026-12-14 12:58 | yes | verdicts.json | EXP-U52-ver: Independent Adversarial Verification of EXP-U52 |
+| `EXP-U53` | 2026-12-14 12:01 | no |  |  |
 | `EXP-U54-BSD-GUESTS` | 2026-12-14 11:19 | no |  |  |
 | `EXP-U6` | 2026-12-12 19:01 | yes |  | EXP-U6 — Qubes OS 4.3.2 networking, firewall, updates-proxy and USB-proxy configuration review |
 | `EXP-U7` | 2026-12-12 16:27 | yes |  | EXP-U7: cross-component chains, the shipped policy and RPC matrix, and R4.3 features |
@@ -175,6 +183,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ-11352-EDIT` | 2026-12-14 11:41 | yes |  | JQ-11352-EDIT: summary |
 | `JQ-11369` | 2026-12-14 07:04 | yes |  | JQ-11369 Judge Summary |
 | `JQ-11412-CLARITY` | 2026-12-14 04:29 | yes |  | JQ-11412-CLARITY: attacker and boundary up front in qubes-issues#11412 and qubes-mgmt-salt#50 |
+| `JQ-810-NOTE` | 2026-12-14 12:35 | yes |  | JQ-810-NOTE: held, nothing posted |
 | `JQ-ADV20-REMOTEVM` | 2026-12-14 04:17 | yes |  | JQ-ADV20-REMOTEVM: judge for ADV20-REMOTEVM-10914-pr |
 | `JQ-COMMENTS-20261214` | 2026-12-14 04:45 | yes |  | JQ-COMMENTS-20261214: judge for the COMMENTS-20261214 queue items |
 | `JQ-EXP-U14-VER-R2` | 2026-12-14 07:27 | yes |  | JQ-EXP-U14-VER-R2: judge for the three EXP-U14-VER-R2 queue items |
@@ -186,7 +195,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ-EXP-U25-ver` | 2026-12-14 03:59 | yes |  | JQ-EXP-U25-ver: judge of the three EXP-U25-ver items |
 | `JQ-EXP-U27-PR-POST` | 2026-12-14 11:00 | yes |  | JQ-EXP-U27-PR-POST: summary |
 | `JQ-EXP-U27-ver` | 2026-12-14 10:34 | yes |  | JQ-EXP-U27-ver: judge for two EXP-U27-ver queue items |
-| `JQ-EXP-U28-DOC` | 2026-12-14 11:43 | no |  |  |
+| `JQ-EXP-U28-DOC` | 2026-12-14 12:17 | yes |  | JQ-EXP-U28-DOC: judge for the three EXP-U28 qubes-doc items |
 | `JQ-IF1` | 2026-12-13 00:40 | yes |  | Lane JQ-IF1: judge for IF1-10926-pr and IF1-9890-pr |
 | `JQ-IF10` | 2026-12-13 02:33 | yes |  | JQ-IF10: judge for the IF10 queue items |
 | `JQ-IF10-6829-REWORK` | 2026-12-14 03:57 | yes |  | JQ-IF10-6829-REWORK: judge for IF10-6829-pr-v2 |
@@ -233,7 +242,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-12 15:42 | no |  |  |
 | `JQ8-1006` | 2026-12-12 15:47 | no |  |  |
 | `JQ9-T6live` | 2026-12-12 16:16 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-14 11:41 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-14 13:02 | no |  |  |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-12 13:38 | no |  |  |
@@ -281,6 +290,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `P2` | 2026-12-12 12:07 | no |  |  |
 | `PJ` | 2026-12-12 14:43 | no |  |  |
 | `PRIO-PARANOID` | 2026-12-14 04:39 | yes |  | PRIO-PARANOID: priority of qubes-issues#11412 and qubes-mgmt-salt#50 |
+| `PROSE-AB-20261214` | 2026-12-14 12:04 | no |  |  |
+| `PROSE-AB-FABLE` | 2026-12-14 12:48 | no |  |  |
+| `PROSE-AB-OPUS` | 2026-12-14 12:37 | no |  |  |
 | `PX0-proof-inventory` | 2026-12-12 08:51 | yes |  | PX0 summary: end-to-end proof inventory of 106 open PRs (12 Dec 2026) |
 | `PX1` | 2026-12-12 12:14 | yes | status.json | PX1: raw logs of the live lab runs behind four perf PRs |
 | `PX2` | 2026-12-12 15:09 | yes | status.json | PX2: bare-metal RPM runs for core-admin#1007, core-admin-client#540, desktop-linux-common#83 |
@@ -296,10 +308,11 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `R11391` | 2026-12-12 14:41 | no |  |  |
 | `R2` | 2026-12-13 00:14 | yes |  | Lane R2 summary: review-response sweep, other QubesOS repos |
 | `R3` | 2026-12-12 23:39 | yes |  | Lane R3 Summary — Review-Response Sweep (Non-QubesOS PRs, All Open Issues, Mail Replies) |
-| `REBASE-1006` | 2026-12-14 11:44 | no |  |  |
+| `REBASE-1006` | 2026-12-14 11:48 | yes |  | REBASE-1006: QubesOS/qubes-core-admin#1006 rebased onto main |
 | `REMOTE-SMOKE-20261214` | 2026-12-14 05:41 | no |  |  |
 | `REPLY-8867` | 2026-12-14 05:30 | yes |  | REPLY-8867: answer to ben-grande on QubesOS/qubes-issues#8867 (dom0 backup chown) |
 | `REV-255-UKI` | 2026-12-14 08:57 | yes |  | REV-255-UKI: revision of QubesOS/qubes-core-admin-linux#255 for the no-hostonly (signed UKI) initramfs |
+| `REV-999-DEDUP` | 2026-12-14 12:37 | no |  |  |
 | `REYNIR-19-REPLY` | 2026-12-14 10:34 | yes |  | REYNIR-19-REPLY: summary (14 Dec 2026) |
 | `RPC-SMOKE-20261214` | 2026-12-14 06:41 | no |  |  |
 | `S-qubsd` | 2026-12-12 08:11 | yes | results.json | Lane S: quBSD PR #14 `.Xresources` race closed |
@@ -310,9 +323,23 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `SG` | 2026-12-12 13:25 | yes | status.json | Lane SG: unman/shaker git-qrexec stdin bug (12 Dec 2026) |
 | `SPLIT` | 2026-12-12 13:41 | no |  |  |
 | `SPLIT2` | 2026-12-12 14:20 | yes |  | SPLIT2 summary (12 Dec) |
-| `STYLE-CORE-ADMIN` | 2026-12-14 11:41 | no |  |  |
-| `STYLE-DATA-20261214` | 2026-12-14 11:44 | no |  |  |
-| `STYLE-GUI` | 2026-12-14 11:41 | no |  |  |
+| `STYLE-AGENT-DOM0` | 2026-12-14 12:27 | yes |  | Agent and dom0 tools style guides: summary |
+| `STYLE-APPS` | 2026-12-14 12:30 | yes |  | Style guides for the qubes-app-* repositories: summary |
+| `STYLE-BUILD-CI` | 2026-12-14 12:25 | yes |  | STYLE-BUILD-CI summary |
+| `STYLE-CORE-ADMIN` | 2026-12-14 12:21 | yes |  | STYLE-CORE-ADMIN summary |
+| `STYLE-DATA-20261214` | 2026-12-14 12:09 | no |  |  |
+| `STYLE-DESKTOP-UI` | 2026-12-14 12:22 | yes |  | STYLE-DESKTOP-UI summary |
+| `STYLE-GUI` | 2026-12-14 12:10 | yes |  | STYLE-GUI Coverage Summary |
+| `STYLE-INSTALLER` | 2026-12-14 12:10 | yes |  | STYLE-INSTALLER Summary |
+| `STYLE-PACKAGING-SYSTEM` | 2026-12-14 12:11 | yes |  | Summary: System Packaging Style Guides |
+| `STYLE-PACKAGING-USERLAND` | 2026-12-14 12:12 | yes |  | STYLE-PACKAGING-USERLAND Summary |
+| `STYLE-PROSE-DOCS-SEC` | 2026-12-14 12:07 | yes |  | STYLE-PROSE-DOCS-SEC: writing norms for Qubes doc changes and security text |
+| `STYLE-PROSE-ISSUES` | 2026-12-14 12:09 | yes |  | STYLE-PROSE-ISSUES: summary |
+| `STYLE-PROSE-PRS` | 2026-12-14 12:17 | yes |  | STYLE-PROSE-PRS: summary |
+| `STYLE-QREXEC-IPC` | 2026-12-14 12:25 | yes |  | STYLE-QREXEC-IPC: summary |
+| `STYLE-SALT` | 2026-12-14 12:07 | yes |  | STYLE-SALT Coverage Summary |
+| `STYLE-TOOLS-MISC` | 2026-12-14 12:12 | yes |  | Summary: Tools, Packaging, Rust VMM, and Xen Forks Style Guides |
+| `STYLE-WINDOWS` | 2026-12-14 12:12 | yes |  | STYLE-WINDOWS Coverage Summary |
 | `T1-tracker` | 2026-12-14 08:41 | no |  |  |
 | `T2` | 2026-12-12 12:16 | yes |  | Lane T2: tracker corrections from qusal#148 review and lane M end-to-end runs (12 Dec) |
 | `T3` | 2026-12-14 08:41 | no |  |  |
@@ -320,6 +347,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `T5` | 2026-12-12 13:31 | no |  |  |
 | `T6` | 2026-12-12 14:55 | yes |  | Lane T6: sweep section 3 bookkeeping |
 | `T6-live` | 2026-12-12 16:08 | yes | status.json | Lane T6-live: live checks of the three T6 open items |
+| `TIGHTEN-POSTS-20261214` | 2026-12-14 12:06 | yes |  | TIGHTEN-POSTS-20261214: tightened in-place edits of our posts from the last 24 hours |
 | `TR-issues` | 2026-12-14 08:41 | no |  |  |
 | `TR2a` | 2026-12-12 13:19 | yes |  | TR2a summary (12 Dec 2026) |
 | `TR2b` | 2026-12-12 12:23 | no |  |  |
@@ -330,8 +358,10 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `UNBLOCK-VNC` | 2026-12-12 23:56 | yes |  | UNBLOCK-VNC: live sys-gui-vnc-style test of `qubes-run-x11vnc -localhost` |
 | `UPSTREAM-DELTA` | 2026-12-14 04:45 | no |  |  |
 | `UPSTREAM-DELTA-REVIEW-20261214` | 2026-12-14 05:58 | yes |  | Upstream delta review, 14 Dec 2026 |
+| `UPSTREAM-DELTA-REVIEW-20261214-ver` | 2026-12-14 12:24 | yes |  | Adversarial Verification: UPSTREAM-DELTA-REVIEW-20261214 |
 | `USBIP-YL` | 2026-12-14 07:46 | yes |  | USBIP-YL: Yongjin Lee's usbip mails (14 Dec 2026) |
-| `VCHAN-49-REV` | 2026-12-14 06:42 | no |  |  |
+| `USBIP-YL-V2` | 2026-12-14 12:25 | yes |  | USBIP-YL-V2: Yongjin Lee's [PATCH v2] tested, queued reply rewritten for v2 (14 Dec 2026) |
+| `VCHAN-49-REV` | 2026-12-14 12:07 | yes |  | VCHAN-49-REV: QubesOS/qubes-core-vchan-xen#49 revised on top of #48 |
 | `VS` | 2026-12-12 14:35 | no |  |  |
 | `XEN-VTD-REPLY-20261214` | 2026-12-14 10:37 | yes |  | XEN-VTD-REPLY-20261214: reply to Jan Beulich on the VT-d RFC thread |
 | `XK-e2e` | 2026-12-12 17:17 | no |  |  |
