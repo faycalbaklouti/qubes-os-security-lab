@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-14 17:36 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-14 17:44 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -31,7 +31,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `CLOSE-11414` | 2026-12-14 17:14 | no |  |  |
 | `COMMENTS-20261214` | 2026-12-14 04:30 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-14 17:08 | no |  |  |
-| `COUNCIL` | 2026-12-14 17:34 | no |  |  |
+| `COUNCIL` | 2026-12-14 17:42 | no |  |  |
 | `COVERAGE-GAPS-20261214` | 2026-12-14 06:31 | no |  |  |
 | `D-onion-grater-hsdesc` | 2026-12-12 12:53 | yes | results.json | Lane D: onion-grater cross-workstation HS_DESC observation |
 | `D-review-fable` | 2026-12-12 08:14 | yes | results.json | Hostile review of the onion-grater HS_DESC fix (lane D) |
@@ -104,7 +104,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U32-11407-FABLE` | 2026-12-14 17:34 | no |  |  |
 | `EXP-U32-ver` | 2026-12-14 15:49 | yes | verdicts.json | EXP-U32-ver: Independent Adversarial Verification of EXP-U32 |
 | `EXP-U33` | 2026-12-14 12:59 | yes |  | EXP-U33 Summary — Windows PV Drivers under a Hostile Backend, vchan, QWT & QWT-NG |
-| `EXP-U33-F01-FABLE` | 2026-12-14 17:35 | no |  |  |
+| `EXP-U33-F01-FABLE` | 2026-12-14 17:43 | no |  |  |
 | `EXP-U33-XFAM` | 2026-12-14 15:10 | yes |  | EXP-U33-XFAM summary |
 | `EXP-U33-ver` | 2026-12-14 14:41 | yes |  | EXP-U33-ver — Independent Adversarial Verification of EXP-U33 |
 | `EXP-U34` | 2026-12-14 17:10 | yes |  | EXP-U34: a nested lab running the R4.4 development packages, and the regression set on it |
@@ -112,7 +112,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U35-F07-FABLE` | 2026-12-14 16:47 | no |  |  |
 | `EXP-U35-XFAM` | 2026-12-14 14:49 | yes |  | EXP-U35-XFAM: independent review of EXP-U35 and EXP-U35-ver |
 | `EXP-U35-ver` | 2026-12-14 14:24 | yes | verdicts.json | EXP-U35-ver: Independent Adversarial Verification of EXP-U35 (`qubes-virtgpu-host`, `rutabaga_gfx`, `virglrenderer`) |
-| `EXP-U36` | 2026-12-14 17:33 | no |  |  |
+| `EXP-U36` | 2026-12-14 17:38 | no |  |  |
 | `EXP-U37` | 2026-12-14 15:29 | no |  |  |
 | `EXP-U38` | 2026-12-14 10:50 | yes |  | EXP-U38: dom0's Fedora 41 base, which third-party packages see qube data, and which fixes they lack |
 | `EXP-U38-FABLE-PATCH` | 2026-12-14 12:09 | no |  |  |
@@ -128,7 +128,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U41-01-FABLE` | 2026-12-14 17:20 | no |  |  |
 | `EXP-U41-02-FABLE` | 2026-12-14 17:17 | no |  |  |
 | `EXP-U41-ver` | 2026-12-14 16:19 | yes |  | EXP-U41-ver: adversarial verification of EXP-U41 (SR-IOV: igb, qubes-core-admin#1013, xe, Xen) |
-| `EXP-U42` | 2026-12-14 17:35 | no |  |  |
+| `EXP-U42` | 2026-12-14 17:42 | no |  |  |
 | `EXP-U43` | 2026-12-14 12:32 | yes |  | EXP-U43 Summary — Deep Security Audit of `alex-schose/qubes-mcp` v1.2.0 on Qubes OS 4.3.2 |
 | `EXP-U43-XFAM` | 2026-12-14 13:23 | yes |  | EXP-U43-XFAM: cross-family review of the qubes-mcp findings |
 | `EXP-U43-ver` | 2026-12-14 13:03 | yes |  | EXP-U43-ver: Independent Adversarial Verification of EXP-U43 (`alex-schose/qubes-mcp` v1.2.0) |
@@ -368,7 +368,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-CODE-core-admin-w2d` | 2026-12-14 17:08 | no |  |  |
 | `RESUBMIT-CODE-core-agent-linux-w2b` | 2026-12-14 16:20 | no |  |  |
 | `RESUBMIT-CODE-core-qrexec` | 2026-12-14 16:19 | yes |  | RESUBMIT-CODE-core-qrexec summary (blocked on Anthropic credit fallback before final handoff files) |
-| `RESUBMIT-CODE-dist-upgrade` | 2026-12-14 15:49 | no |  |  |
+| `RESUBMIT-CODE-dist-upgrade` | 2026-12-14 17:37 | no |  |  |
 | `RESUBMIT-CODE-doc` | 2026-12-14 17:31 | yes |  | RESUBMIT-CODE-doc: summary (14 Dec 2026) |
 | `RESUBMIT-CODE-gui-daemon` | 2026-12-14 17:29 | no |  |  |
 | `RESUBMIT-CODE-mgmt-salt` | 2026-12-14 16:11 | no |  |  |
@@ -384,7 +384,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `SDW-2070` | 2026-12-14 04:46 | no |  |  |
 | `SEC-GROUNDS-20261214` | 2026-12-14 04:41 | yes |  | SEC-GROUNDS-20261214: security grounds in our open [sec:...] items |
 | `SEC-KIND-SWEEP-20261214` | 2026-12-14 13:06 | yes |  | SEC-KIND-SWEEP-20261214: Summary |
-| `SEC-KIND-XFAM` | 2026-12-14 17:35 | yes |  | SEC-KIND-XFAM summary |
+| `SEC-KIND-XFAM` | 2026-12-14 17:36 | yes |  | SEC-KIND-XFAM summary |
 | `SEC-SEND` | 2026-12-13 15:36 | yes |  | SEC-SEND: where every verified security fix stands (13 Dec 2026) |
 | `SFX` | 2026-12-12 14:39 | no |  |  |
 | `SG` | 2026-12-12 13:25 | yes | status.json | Lane SG: unman/shaker git-qrexec stdin bug (12 Dec 2026) |
