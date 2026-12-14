@@ -148,4 +148,7 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    owner and locked root out of SSH until a Hetzner rescue boot). `aws2` has its own key (`/root/.ssh/lanes_ed25519`,
    comment `qubes-audit-lanes-aws2`) authorized on aws, aws3, aws4 and e2e1, plus one SSH rule for its address in the
    aws security group. Start lanes with `ops/tools/remote_lane.sh LANE MODEL THINKING PROMPT [INPUTS]`
-   (`ops/tools/run_lane.sh` goes to `/srv/lanes/` on `aws2`); `lane_status.sh` sees their STATUS on aws.
+   (`ops/tools/run_lane.sh` goes to `/srv/lanes/` on `aws2`); `lane_status.sh` sees their STATUS on aws. Model calls
+   from `aws2` go through the workstation's own model gateway (`models.json` points every provider at
+   `http://localhost:4001`), so the reverse-tunnel loop in `omo-always-on.json` must be running before any remote lane
+   starts; without it every remote call fails with "Connection error.".
