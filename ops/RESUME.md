@@ -139,3 +139,13 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    `fix/security-hardening` working branches stay as they are) and writes
    `/srv/qubes-lab/runs/completion-20261212/UPSTREAM-DELTA/<time>/delta.tsv`; when upstream changed it wakes the
    orchestrator, which starts a review lane for the new upstream commits.
+7. Remote lane runner on `aws2` (since 14 Dec; local RAM was the limit on lanes): analysis and verification lanes run
+   there as print-mode omo processes, while judges and every public action stay on the workstation. To rebuild it:
+   copy `~/.omo/binary-runtime/<version>/` to `/root/.omo/binary-runtime/` on `aws2`, then `omo.jsonc`, the agent
+   `settings.json`, `models.json`, `refusal-fallback.json` (add `/srv/lanes` to `cwdPrefixes`), the extension, the
+   skills (links resolved) and the AGENTS.md files; copy `auth.json` last with `umask 077`. Copy only leaf subtrees and
+   never extract an archive at `/` that carries its own top-level directories (on 14 Dec that set `/root` to another
+   owner and locked root out of SSH until a Hetzner rescue boot). `aws2` has its own key (`/root/.ssh/lanes_ed25519`,
+   comment `qubes-audit-lanes-aws2`) authorized on aws, aws3, aws4 and e2e1, plus one SSH rule for its address in the
+   aws security group. Start lanes with `ops/tools/remote_lane.sh LANE MODEL THINKING PROMPT [INPUTS]`
+   (`ops/tools/run_lane.sh` goes to `/srv/lanes/` on `aws2`); `lane_status.sh` sees their STATUS on aws.

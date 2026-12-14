@@ -6,7 +6,7 @@
 import type { ExtensionAPI } from "@code-yeongyu/senpi";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 
-const MODELS = ["refuser", "refuser2", "refuser3", "answerer", "billing", "gsafety", "cyber", "recite", "softrefuser", "flaky", "echo"];
+const MODELS = ["refuser", "refuser2", "refuser3", "answerer", "billing", "gsafety", "cyber", "recite", "softrefuser", "flaky", "echo", "keyword"];
 const BILLING_ERROR = JSON.stringify({ type: "error", error: { details: null, type: "invalid_request_error",
   message: "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits." } });
 const CYBER_ERROR = "Cyber safeguards flagged this message. If this is legitimate security work, you can apply for the Cyber Verification Program: https://support.claude.com/en/articles/14604842-cyber-verification-program";
@@ -72,7 +72,8 @@ export default function refusalSim(pi: ExtensionAPI) {
         else if (model.id === "billing") fail(BILLING_ERROR);
         else if (model.id === "softrefuser") answer(SOFT_REFUSAL);
         else if (model.id === "echo") answer(prompt);
-        else if (model.id.startsWith("refuser") || (model.id === "flaky" && call === 1)) {
+        else if (model.id.startsWith("refuser") || (model.id === "flaky" && call === 1)
+          || (model.id === "keyword" && context.messages.some((m: { role: string; content?: unknown }) => m.role === "user" && textOf(m.content).includes("REFUSE-ME")))) {
           const explanation = `refusal-sim/${model.id} declined this request (simulated usage-policy refusal)`;
           fail(explanation, { type: "refusal", explanation });
         } else {

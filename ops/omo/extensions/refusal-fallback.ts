@@ -9,14 +9,18 @@
 // defaultProvider/defaultModel in settings.json, so every fallback would change the model new sessions start on.
 // Switching and re-sending happen in agent_settled (never agent_end): in agent_end the refused turn is still winding
 // down, so steer delivery can miss continuation and race with agent_settled's restore.
+// omo blocks an active goal when a policy refusal ends a turn; when this extension re-runs that turn it reopens a goal
+// blocked for exactly that reason (and for no other), so a refusal never stops a goal.
 // Config: <agent dir>/refusal-fallback.json {"enabled", "cwdPrefixes", "chain", "stayAfterEpisodes", "stayMinutes",
 // "maxStayMinutes", "retryDelaysMinutes", "softRefusals"}; environment overrides: REFUSAL_FALLBACK_CHAIN (comma list),
 // REFUSAL_FALLBACK_SCOPE (colon list), REFUSAL_FALLBACK_STAY ("<episodes>:<minutes>"), REFUSAL_FALLBACK_RETRY
 // ("<minutes>,<minutes>").
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 type Level = (typeof LEVELS)[number];
@@ -35,10 +39,13 @@ type Saved = { active: boolean; primary?: Ref; primaryLevel?: Level; rung?: Rung
 type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; stayAfterEpisodes: number; stayMinutes: number;
   maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean };
 
-const VERSION = "2026-12-14.2";
+const VERSION = "2026-12-14.3";
 const STATE_ENTRY = "refusal-fallback.state";
 const LOADED_ENTRY = "refusal-fallback.loaded";
 const SOFT_ENTRY = "refusal-fallback.soft";
+const GOAL_RESTORED_ENTRY = "refusal-fallback.goal-restored";
+const POLICY_BLOCK_REASON = "provider policy rejection ended the turn";
+const GOAL_LOCK_STALE_MS = 10_000;
 // senpi's isClassifierRefusal shapes (typed stops, the policy notice as error text), every abnormal Gemini finish
 // reason (senpi reports them as "Provider stopped with: <REASON>"), and Anthropic's output content filter.
 const POLICY_REFUSAL_PATTERNS = [
@@ -82,9 +89,10 @@ function numbers(value: string | undefined): number[] | undefined {
   return value?.split(/[,:]/).map(Number).filter((n) => Number.isFinite(n) && n >= 0);
 }
 
+const agentDirectory = () => process.env.SENPI_CODING_AGENT_DIR ?? process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".omo", "agent");
+
 function loadConfig(): Config {
-  const agentDir = process.env.SENPI_CODING_AGENT_DIR ?? process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".omo", "agent");
-  const path = join(agentDir, "refusal-fallback.json");
+  const path = join(agentDirectory(), "refusal-fallback.json");
   const raw: { enabled?: boolean; cwdPrefixes?: string[]; chain?: string[]; stayAfterEpisodes?: number; stayMinutes?: number;
     maxStayMinutes?: number; retryDelaysMinutes?: number[]; softRefusals?: boolean } =
     existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
@@ -158,6 +166,36 @@ function resendContent(episode: Episode, rung: Rung, level: Level): Part[] {
   return [{ type: "text", text: note }, ...episode.original];
 }
 
+function goalFilePath(ctx: ExtensionContext, cwd: string): string {
+  const sessions = ctx.sessionManager;
+  const base = sessions.getSessionFile() === undefined
+    ? join(agentDirectory(), "extensions", "goal", "no-session", createHash("sha256").update(cwd).digest("hex").slice(0, 24))
+    : join(sessions.getSessionDir(), "extensions", "goal");
+  return join(base, `${encodeURIComponent(sessions.getSessionId())}.json`);
+}
+
+async function withGoalLock<T>(file: string, work: () => Promise<T>): Promise<T | undefined> {
+  const lock = join(dirname(file), `.goal-lock-${createHash("sha256").update(basename(file)).digest("hex").slice(0, 40)}`);
+  const deadline = Date.now() + 5_000;
+  for (;;) {
+    try {
+      await mkdir(lock);
+      break;
+    } catch (error) {
+      if ((error as { code?: string }).code !== "EEXIST") throw error;
+      const age = await stat(lock).then((info) => Date.now() - info.mtimeMs, () => 0);
+      if (age > GOAL_LOCK_STALE_MS) await rm(lock, { recursive: true, force: true });
+      else if (Date.now() >= deadline) return undefined;
+      else await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  try {
+    return await work();
+  } finally {
+    await rm(lock, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
 export default function refusalFallback(pi: ExtensionAPI) {
   const config = loadConfig();
   const disabled = process.env.SENPI_NO_FALLBACK === "1" || process.argv.includes("--no-model-fallback");
@@ -176,6 +214,33 @@ export default function refusalFallback(pi: ExtensionAPI) {
   const softRefused = new Set<number>();
 
   const saveState = (data: Saved) => pi.appendEntry(STATE_ENTRY, pendingRetry ? { ...data, retry: pendingRetry } : data);
+
+  async function resumePolicyBlockedGoal(ctx: ExtensionContext) {
+    const file = goalFilePath(ctx, (ctx as { cwd?: string }).cwd ?? pi.cwd);
+    if (!existsSync(file)) return;
+    const reopened = await withGoalLock(file, async () => {
+      const store = JSON.parse(await readFile(file, "utf8")) as { goal?: Record<string, unknown> | null };
+      const goal = store.goal;
+      if (!goal || goal.status !== "blocked" || goal.blockedReason !== POLICY_BLOCK_REASON) return undefined;
+      const updatedAt = Math.max(Math.trunc(Date.now() / 1000), (typeof goal.updatedAt === "number" ? goal.updatedAt : 0) + 1);
+      const next: Record<string, unknown> = { ...goal, status: "active", updatedAt, lastStartedAt: updatedAt };
+      delete next.blockedReason;
+      delete next.blockedAt;
+      delete next.completedAt;
+      const temp = join(dirname(file), `.goal-${randomUUID()}.tmp`);
+      await writeFile(temp, `${JSON.stringify({ ...store, goal: next }, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+      await rename(temp, file);
+      return { goalId: goal.id, blockedAt: goal.blockedAt };
+    });
+    if (!reopened) return;
+    (pi as { events?: { emit?: (channel: string, data: unknown) => void } }).events?.emit?.("goal_store_changed",
+      { threadId: ctx.sessionManager.getSessionId() });
+    pi.appendEntry(GOAL_RESTORED_ENTRY, { ...reopened, at: Date.now() });
+    ctx.ui.notify("Refusal fallback: reopened the goal that the policy refusal blocked", "info");
+  }
+
+  const reopenGoal = (ctx: ExtensionContext) => resumePolicyBlockedGoal(ctx).catch((error: unknown) =>
+    ctx.ui.notify(`Refusal fallback could not reopen the blocked goal: ${String(error)}`, "warning"));
 
   function recentEpisodes(): number {
     const cutoff = Date.now() - config.stayMinutes * 60_000;
@@ -238,6 +303,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
     stay = undefined;
     episode = { primary: due.primary, primaryLevel: due.primaryLevel, refusedOn: [], rungs: config.chain.filter((rung) => !sameModel(rung, due.primary)),
       original: due.original, toolCalls: due.toolCalls, started: false, answered: false, retries: due.retries };
+    await reopenGoal(ctx);
     await advance(ctx, episode);
   }
 
@@ -350,6 +416,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
       }
       episode.refusedOn.push(decline.declinedBy ?? episode.primary);
       episode.toolCalls.push(...decline.toolCalls);
+      await reopenGoal(ctx);
       await advance(ctx, episode);
       return;
     }
