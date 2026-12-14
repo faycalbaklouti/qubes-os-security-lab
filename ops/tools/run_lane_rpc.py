@@ -18,6 +18,9 @@ OMO = "/root/.omo/binary-runtime/5.1.107/omo"
 NUDGE_AFTER = int(os.environ.get("LANE_NUDGE_AFTER", "1800"))
 MAX_NUDGES = int(os.environ.get("LANE_MAX_NUDGES", "16"))
 MAX_HOURS = float(os.environ.get("LANE_MAX_HOURS", "20"))
+# Each route of the availability chain gets 10 retries and every retry ends a turn in an error, so 20 covers both
+# routes of the lane's own model and stops a lane before it falls to the next model (Fable lanes would go on writing
+# patches on Opus). A stopped lane waits for the Fable gate (ledger/fable_gate.sh) and lane_exit_watch.sh resumes it.
 MAX_ERROR_STREAK = int(os.environ.get("LANE_MAX_ERROR_STREAK", "20"))
 NUDGE = ("Orchestrator check: your one-line STATUS file is not written yet. If you are waiting on a job, a lab or a "
          "monitor, check its state directly now (a monitor you started may have died), then continue the work until "

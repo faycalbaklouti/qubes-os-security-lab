@@ -1,10 +1,16 @@
 #!/bin/bash
 S=/home/user/sec/ledger/lane_exit.state
+# Resumes that failed (host full, unreachable): retried every pass, reported once.
+F=/home/user/sec/ledger/lane_exit.failed
 NOTE=/home/user/sec/ledger/briefs/GENERIC-RESUME.md
 SSHO="-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none"
-MAX_ATTEMPTS=4
+# Infrastructure outages (provider 503s, a full disk, the bridge) cost attempts too, so the budget is generous.
+MAX_ATTEMPTS=8
+# ledger/fable_gate.sh writes this; a Fable lane is not resumed while Fable is down (a state older than 30 min counts as unknown).
+GATE=/home/user/sec/ledger/fable.state
+fable_down() { local st ts; read -r st ts < "$GATE" 2>/dev/null || return 1; [ "$st" = down ] && [ $(( $(date +%s) - ${ts:-0} )) -lt 1800 ]; }
 HOSTS="aws2 lanes4"
-touch "$S"
+touch "$S" "$F"
 while true; do
   for host in $HOSTS; do
     cur=$(timeout 120 ssh $SSHO "$host" \
@@ -18,14 +24,17 @@ while true; do
       echo "$done_list" | grep -qx "$lane" && continue
       key="$lane $started"
       grep -qxF "$key" "$S" && continue
-      echo "$key" >> "$S"
+      case "$model" in *fable*) fable_down && continue ;; esac
       if [ -n "$model" ] && [ "$attempts" -lt "$MAX_ATTEMPTS" ]; then
         if out=$(LANE_HOST="$host" bash /home/user/sec/ledger/remote_resume.sh "$lane" "$model" "$think" "$NOTE" $vmodel $vthink 2>&1); then
+          echo "$key" >> "$S"
           echo "LANE-AUTO-RESUMED $lane ($host) attempt=$((attempts + 1)) previous_exit=$code"
-        else
-          echo "LANE-EXIT-NO-STATUS $lane ($host) exit=$code started=$started auto-resume failed: $(echo "$out" | tail -n 1 | cut -c1-160)"
+        elif ! grep -qxF "$key" "$F"; then
+          echo "$key" >> "$F"
+          echo "LANE-EXIT-NO-STATUS $lane ($host) exit=$code started=$started auto-resume failed (retrying every pass): $(echo "$out" | tail -n 1 | cut -c1-160)"
         fi
       else
+        echo "$key" >> "$S"
         echo "LANE-EXIT-NO-STATUS $lane ($host) exit=$code started=$started attempts=$attempts conf=${model:-none}"
       fi
     done <<< "$cur"

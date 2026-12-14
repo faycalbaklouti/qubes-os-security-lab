@@ -10,6 +10,16 @@ RUNNER_HOSTS = ('aws2', 'lanes4')
 RUNS = '/srv/qubes-lab/runs/completion-20261212'
 SSH = ['ssh', '-n', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
 DONE = set()
+GATE = '/home/user/sec/ledger/fable.state'
+
+
+def fable_down():
+    """True while ledger/fable_gate.sh reports Fable down; a state older than 30 minutes counts as unknown."""
+    try:
+        st, ts = open(GATE).read().split()[:2]
+        return st == 'down' and time.time() - float(ts) < 1800
+    except (OSError, ValueError):
+        return False
 
 
 def parse(line):
@@ -46,6 +56,8 @@ while True:
     running = [lane for lane in lanes if state[lane] == 'running']
     waiting = [e for e in entries if state[e['lane']] == 'waiting']
     ready = [e for e in waiting if all(d in DONE for d in e['after'])]
+    if fable_down():
+        ready = [e for e in ready if 'fable' not in e['args'][1]]
     for entry in ready[:max(0, max_running - len(running))]:
         env = dict(os.environ, LANE_HOST=target_host)
         if entry['writer']:
