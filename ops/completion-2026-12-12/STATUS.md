@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-13 21:06 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-14 04:09 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -12,6 +12,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `B2F` | 2026-12-12 15:36 | no |  |  |
 | `C1-review-fable` | 2026-12-12 08:05 | yes | verdicts.json | Lane C1: second review of nine submitted pull requests |
 | `C2-review-carbon` | 2026-12-12 07:51 | yes | verdicts.json | Lane C2 Independent Second Review Summary (Gemini 4 Carbon) |
+| `CI-TRIAGE-20261214` | 2026-12-14 04:07 | no |  |  |
 | `CJ-148` | 2026-12-12 12:20 | no |  |  |
 | `CJ-241` | 2026-12-12 12:37 | no |  |  |
 | `CJ-256` | 2026-12-12 13:43 | no |  |  |
@@ -25,6 +26,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `CJ-TR2d` | 2026-12-12 12:26 | no |  |  |
 | `CL-other` | 2026-12-12 11:57 | no |  |  |
 | `CL-qi` | 2026-12-12 12:04 | yes |  | CL-qi: clarity pass over open qubes-issues by faycalbaklouti (12 Dec) |
+| `COMMENTS-20261214` | 2026-12-14 04:04 | no |  |  |
 | `D-onion-grater-hsdesc` | 2026-12-12 12:53 | yes | results.json | Lane D: onion-grater cross-workstation HS_DESC observation |
 | `D-review-fable` | 2026-12-12 08:14 | yes | results.json | Hostile review of the onion-grater HS_DESC fix (lane D) |
 | `D2-onion-grater-final` | 2026-12-12 12:52 | yes | results.json | Lane D2: final HS_DESC commit for Whonix/onion-grater#16 |
@@ -58,7 +60,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U17-rev` | 2026-12-13 02:57 | yes |  | EXP-U17 Patch Revision & Re-Verification Summary (`EXP-U17-rev`) |
 | `EXP-U17-sec2` | 2026-12-13 01:43 | yes |  | EXP-U17 Second Adversarial Review (EXP-U17-sec2) |
 | `EXP-U17-ver` | 2026-12-13 01:26 | yes |  | EXP-U17 Adversarial Verification Summary (`EXP-U17-ver`) |
-| `EXP-U18` | 2026-12-13 19:31 | yes |  | EXP-U18: live `qvm-pci detach` on running qubes (HVM stubdomain lead) and PCI/device code audit |
+| `EXP-U18` | 2026-12-14 03:50 | yes |  | EXP-U18: live `qvm-pci detach` on running qubes (HVM stubdomain lead) and PCI/device code audit |
 | `EXP-U19` | 2026-12-13 01:05 | yes |  | EXP-U19 Audit Summary: Xen 4.19 / `staging` `dm_op`, `ioreq`, HVM Emulation, Event-Channel, and Memory Interfaces |
 | `EXP-U19-ver` | 2026-12-13 02:04 | yes |  | EXP-U19-ver: Adversarial Verification Summary |
 | `EXP-U1b` | 2026-12-12 16:16 | yes |  | EXP-U1b: Pre-Signature Parsers, `qvm-template-postprocess`, `qubes-vm-update`, and UpdateVM Scripts (Qubes OS 4.3.2) |
@@ -70,12 +72,14 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U21` | 2026-12-13 01:36 | yes |  | EXP-U21: robustness fuzzing of the qrexec, qubesdb and libvchan parsers |
 | `EXP-U22` | 2026-12-13 16:47 | yes |  | EXP-U22 Summary: GUI Daemon and GUI Agent Protocol Robustness Campaign |
 | `EXP-U23` | 2026-12-13 17:25 | yes |  | EXP-U23 Summary: Qubes Admin API Exposure to Management and GUI Qubes |
+| `EXP-U23-ver` | 2026-12-14 03:45 | no |  |  |
 | `EXP-U24` | 2026-12-13 00:52 | yes |  | EXP-U24: do the Xen and Linux kernels in Qubes OS 4.3.2 have every published Xen security fix? |
 | `EXP-U24-ver` | 2026-12-13 02:30 | yes |  | EXP-U24-ver: Adversarial Verification of EXP-U24 (XSA & Stubdomain Kernel Coverage) |
 | `EXP-U25` | 2026-12-13 04:13 | yes |  | EXP-U25: Btrfs installs and systems upgraded from R4.2 |
 | `EXP-U25-ver` | 2026-12-13 21:01 | yes |  | EXP-U25-ver: independent verification of EXP-U25 |
 | `EXP-U26` | 2026-12-13 01:53 | yes |  | EXP-U26: Xen PV hypercalls reachable from the Qubes device-model stubdomain (13 Dec 2026) |
 | `EXP-U27` | 2026-12-13 20:51 | yes |  | EXP-U27: does a qube's network path fail closed while the system changes state? |
+| `EXP-U27-ver` | 2026-12-14 04:06 | no |  |  |
 | `EXP-U28` | 2026-12-13 17:47 | yes |  | EXP-U28: official Qubes OS documentation recipes, run on Qubes OS 4.3.2 |
 | `EXP-U29` | 2026-12-13 03:00 | yes |  | EXP-U29 Summary — `libxl` and `xl devd` XenStore Boundary Audit |
 | `EXP-U29-ver` | 2026-12-13 15:56 | yes |  | EXP-U29 Adversarial Verification Summary |
@@ -143,11 +147,15 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `J2-judge` | 2026-12-12 08:50 | yes | verdicts.json | J2 judge: L1c kits (u2f, pdf-converter x2, split-ssh) |
 | `J3-judge` | 2026-12-12 09:53 | yes | verdict.json | J3 judge: kits i-8 (qubes-manager) and i-3 (qubes-anaconda-addon), 12 Dec 2026 |
 | `J4-judge` | 2026-12-12 10:46 | yes | verdicts.json | J4: judge pass on K2's two side findings (nothing posted) |
+| `JQ-ADV20-REMOTEVM` | 2026-12-14 04:06 | no |  |  |
 | `JQ-EXP-U15-ver` | 2026-12-13 15:52 | yes |  | JQ-EXP-U15-ver: judge for EXP-U15-ver-01-whonix-firewall-lockdown-pr |
+| `JQ-EXP-U17-REV2` | 2026-12-14 03:58 | yes |  | JQ-EXP-U17-REV2: judge for EXP-U17-rev2-01-qubes-mgmt-salt |
 | `JQ-EXP-U17-rev` | 2026-12-13 03:56 | yes |  | JQ-EXP-U17-rev: judge summary |
 | `JQ-EXP-U17-ver` | 2026-12-13 02:03 | yes |  | JQ-EXP-U17-ver: judge results for lane EXP-U17-ver |
+| `JQ-EXP-U25-ver` | 2026-12-14 03:59 | yes |  | JQ-EXP-U25-ver: judge of the three EXP-U25-ver items |
 | `JQ-IF1` | 2026-12-13 00:40 | yes |  | Lane JQ-IF1: judge for IF1-10926-pr and IF1-9890-pr |
 | `JQ-IF10` | 2026-12-13 02:33 | yes |  | JQ-IF10: judge for the IF10 queue items |
+| `JQ-IF10-6829-REWORK` | 2026-12-14 03:57 | yes |  | JQ-IF10-6829-REWORK: judge for IF10-6829-pr-v2 |
 | `JQ-IF2` | 2026-12-13 00:53 | yes |  | JQ-IF2 summary: judge for lane IF2's two queued PRs |
 | `JQ-IF3` | 2026-12-13 00:58 | yes |  | Lane JQ-IF3: judge for IF3's two Qube Manager PRs (2026-12-13, 00:41-00:58 UTC) |
 | `JQ-IF4` | 2026-12-13 01:36 | yes |  | JQ-IF4: independent judge for lane IF4 (2026-12-13, 01:03-01:31 UTC) |
@@ -187,7 +195,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-12 15:42 | no |  |  |
 | `JQ8-1006` | 2026-12-12 15:47 | no |  |  |
 | `JQ9-T6live` | 2026-12-12 16:16 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-13 21:00 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-14 04:02 | no |  |  |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-12 13:38 | no |  |  |
@@ -246,6 +254,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `R11391` | 2026-12-12 14:41 | no |  |  |
 | `R2` | 2026-12-13 00:14 | yes |  | Lane R2 summary: review-response sweep, other QubesOS repos |
 | `R3` | 2026-12-12 23:39 | yes |  | Lane R3 Summary — Review-Response Sweep (Non-QubesOS PRs, All Open Issues, Mail Replies) |
+| `REV-255-UKI` | 2026-12-14 04:05 | no |  |  |
 | `S-qubsd` | 2026-12-12 08:11 | yes | results.json | Lane S: quBSD PR #14 `.Xresources` race closed |
 | `SEC-SEND` | 2026-12-13 15:36 | yes |  | SEC-SEND: where every verified security fix stands (13 Dec 2026) |
 | `SFX` | 2026-12-12 14:39 | no |  |  |

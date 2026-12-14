@@ -5,11 +5,14 @@ Polls every 45s using a single batched GraphQL query (checking rateLimit cost).
 Exits 0 and prints a concise event report the moment any maintainer comment,
 review, inline thread, maintainer push, PR merge/close/draft change, merge
 conflict, label/milestone change, issue update, security-lab repo comment/issue/PR,
-newly discovered QubesOS thread involving @faycalbaklouti, or CI/Codecov/signing
-failure occurs so the OpenCode session wakes up immediately via
+comment, review or new thread by someone else on any GitHub thread involving
+@faycalbaklouti (any owner, not only QubesOS), or CI/Codecov/signing
+failure or merge conflict on any open PR we authored (swept every few polls)
+occurs so the OpenCode session wakes up immediately via
 <background-result kind="shell">.
 """
 
+import calendar
 import http.client
 import json
 import os
@@ -22,6 +25,7 @@ import urllib.request
 STATE_PATH = "/home/user/sec/state.json"
 TOKEN_PATH = "/home/user/ghub"
 POLL_SECONDS = 60
+CI_SWEEP_EVERY_POLLS = 5
 
 OUR_PRS = [
     ("qubes-app-linux-split-gpg2", 43),
@@ -152,6 +156,12 @@ ISSUES = [
 IGNORED_COMMENT_AUTHORS = {"faycalbaklouti", "codecov", "codecov[bot]", "codecov-commenter"}
 
 
+def is_external(actor):
+    """True for a comment or review author who is neither us nor a bot."""
+    actor = actor or {}
+    return actor.get("__typename") != "Bot" and actor.get("login", "") not in IGNORED_COMMENT_AUTHORS
+
+
 def all_pr_specs():
     return (
         [("our", "QubesOS", repo, num) for repo, num in OUR_PRS]
@@ -265,19 +275,19 @@ def build_query():
       }
     }
   }
-  dynamic_qubes: search(query: "org:QubesOS involves:faycalbaklouti", type: ISSUE, first: 50) {
+  involved: search(query: "involves:faycalbaklouti sort:updated-desc", type: ISSUE, first: 50) {
     nodes {
       __typename
       ... on PullRequest {
         repository { nameWithOwner }
-        number title state merged updatedAt
-        comments { totalCount }
-        reviews { totalCount }
+        number title state merged createdAt updatedAt author { login }
+        comments(last: 5) { totalCount nodes { databaseId createdAt body author { login __typename } } }
+        reviews(last: 5) { totalCount nodes { databaseId state submittedAt body author { login __typename } } }
       }
       ... on Issue {
         repository { nameWithOwner }
-        number title state updatedAt
-        comments { totalCount }
+        number title state createdAt updatedAt author { login }
+        comments(last: 5) { totalCount nodes { databaseId createdAt body author { login __typename } } }
       }
     }
   }
@@ -293,9 +303,29 @@ EXPLICIT_KEYS = (
     | {f"QubesOS/qubes-issues#{num}" for num in ISSUES}
 )
 
+CI_QUERY = """query($after: String) {
+  search(query: "is:pr is:open author:faycalbaklouti", type: ISSUE, first: 100, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on PullRequest {
+        number
+        repository { nameWithOwner }
+        mergeable
+        commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 15) { nodes {
+          __typename
+          ... on StatusContext { context state }
+          ... on CheckRun { name conclusion }
+        } } } } } }
+      }
+    }
+  }
+}"""
 
-def fetch_snapshot(token):
-    body = json.dumps({"query": QUERY}).encode("utf-8")
+NOISY_CHECKS = {"codecov/project"}
+
+
+def post_graphql(token, query, variables=None):
+    body = json.dumps({"query": query, "variables": variables or {}}).encode("utf-8")
     req = urllib.request.Request(
         "https://api.github.com/graphql",
         data=body,
@@ -310,9 +340,14 @@ def fetch_snapshot(token):
         payload = json.loads(resp.read().decode("utf-8"))
     if "errors" in payload:
         raise RuntimeError(f"GraphQL errors: {payload['errors']}")
-    data = payload["data"]
+    return payload["data"]
+
+
+def fetch_snapshot(token):
+    data = post_graphql(token, QUERY)
 
     snap = {
+        "polledAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "rateLimit": data.get("rateLimit"),
         "prs": {},
         "issues": {},
@@ -505,23 +540,77 @@ def fetch_snapshot(token):
             "reviews": sreviews,
         }
 
-    for node in (data.get("dynamic_qubes") or {}).get("nodes", []):
+    for node in (data.get("involved") or {}).get("nodes", []):
         if not node or "repository" not in node:
             continue
         key = f"{node['repository']['nameWithOwner']}#{node['number']}"
         if key in EXPLICIT_KEYS:
             continue
+        reviews = node.get("reviews") or {"totalCount": 0, "nodes": []}
+        activity = [
+            {"id": c["databaseId"], "author": (c["author"] or {}).get("login", ""), "at": c["createdAt"],
+             "kind": "comment", "body": (c["body"] or "")[:300]}
+            for c in node["comments"]["nodes"]
+            if is_external(c["author"])
+        ] + [
+            {"id": r["databaseId"], "author": (r["author"] or {}).get("login", ""), "at": r["submittedAt"],
+             "kind": f"review {r['state']}", "body": (r["body"] or "")[:300]}
+            for r in reviews["nodes"]
+            if r["submittedAt"] and is_external(r["author"])
+        ]
         snap["dynamic"][key] = {
             "type": node["__typename"],
             "title": node["title"],
+            "author": (node["author"] or {}).get("login", ""),
             "state": node["state"],
             "merged": node.get("merged"),
+            "createdAt": node["createdAt"],
             "updatedAt": node["updatedAt"],
             "commentCount": node["comments"]["totalCount"],
-            "reviewCount": (node.get("reviews") or {}).get("totalCount", 0),
+            "reviewCount": reviews["totalCount"],
+            "activity": activity,
         }
 
     return snap
+
+
+def fetch_ci(token):
+    """Failing checks and merge conflicts on every open PR we authored, any owner."""
+    ci, after = {}, None
+    while True:
+        page = post_graphql(token, CI_QUERY, {"after": after})["search"]
+        for pr in page["nodes"]:
+            if not pr:
+                continue
+            commit = (pr["commits"]["nodes"] or [{}])[0].get("commit") or {}
+            contexts = ((commit.get("statusCheckRollup") or {}).get("contexts") or {}).get("nodes", [])
+            failing = sorted(
+                c.get("context") or c.get("name")
+                for c in contexts
+                if (c.get("state") in ("FAILURE", "ERROR") or c.get("conclusion") in ("FAILURE", "TIMED_OUT", "STARTUP_FAILURE"))
+                and (c.get("context") or c.get("name")) not in NOISY_CHECKS
+            )
+            key = f"{pr['repository']['nameWithOwner']}#{pr['number']}"
+            ci[key] = {"failing": failing, "conflict": pr["mergeable"] == "CONFLICTING"}
+        if not page["pageInfo"]["hasNextPage"]:
+            return ci
+        after = page["pageInfo"]["endCursor"]
+
+
+def diff_ci(old, cur):
+    """New failing checks or conflicts on PRs that the explicit lists don't already watch."""
+    if old is None or cur is None:
+        return []
+    events = []
+    for key, val in cur.items():
+        if key in EXPLICIT_KEYS or key not in old:
+            continue
+        newly_failing = sorted(set(val["failing"]) - set(old[key]["failing"]))
+        if newly_failing:
+            events.append(f"CI FAILING on {key}: {', '.join(newly_failing)}")
+        if val["conflict"] and not old[key]["conflict"]:
+            events.append(f"MERGE CONFLICT DETECTED on {key}")
+    return events
 
 
 def diff_snapshots(old, cur):
@@ -682,28 +771,52 @@ def diff_snapshots(old, cur):
             if (r["id"], r["state"], r["submittedAt"]) not in orr:
                 events.append(f"NEW SECURITY-LAB PR REVIEW {skey} by @{r['author']} [{r['state']}]: {r['body']!r}")
 
-    # Dynamically discovered QubesOS PRs/issues involving @faycalbaklouti
+    # Any GitHub thread involving @faycalbaklouti (any owner): state changes, and
+    # comments, reviews or new threads by someone other than us or a bot.
     old_dyn = old.get("dynamic") or {}
+    since = old.get("polledAt")
     for dkey, dval in cur.get("dynamic", {}).items():
         od = old_dyn.get(dkey)
-        if not od:
+        label = f"{dkey} [{dval['type']} {dval['state']}] {dval['title']!r}"
+        if od and (dval["state"] != od["state"] or dval.get("merged") != od.get("merged")):
             events.append(
-                f"NEW DYNAMIC QUBESOS THREAD {dkey} [{dval['type']} {dval['state']}]: {dval['title']!r}"
+                f"THREAD STATE CHANGE {dkey}: {od['state']}(merged={od.get('merged')}) "
+                f"-> {dval['state']}(merged={dval.get('merged')}): {dval['title']!r}"
             )
-            continue
-        if (
-            dval["state"] != od["state"]
-            or dval.get("merged") != od.get("merged")
-            or dval["commentCount"] != od["commentCount"]
-            or dval["reviewCount"] != od["reviewCount"]
-        ):
-            events.append(
-                f"DYNAMIC QUBESOS UPDATE {dkey}: state={od['state']}->{dval['state']} "
-                f"comments={od['commentCount']}->{dval['commentCount']} "
-                f"reviews={od['reviewCount']}->{dval['reviewCount']}"
-            )
+        if od:
+            floor = od["updatedAt"]
+        elif since:
+            # Not seen before: allow for search-index lag behind the last poll.
+            floor = iso_shift(since, -1800)
+            if dval["createdAt"] > floor and dval["author"] not in IGNORED_COMMENT_AUTHORS:
+                events.append(f"NEW THREAD involving us {label} by @{dval['author']}")
+        else:
+            continue  # first poll after an upgrade: seed the baseline quietly
+        known = {a["id"] for a in (od or {}).get("activity", [])}
+        for a in dval.get("activity", []):
+            if a["id"] not in known and a["at"] > floor:
+                events.append(f"NEW ACTIVITY on {label}: @{a['author']} {a['kind']} at {a['at']}: {a['body']!r}")
 
+    events += diff_ci(old.get("ci_all"), cur.get("ci_all"))
     return events
+
+
+def iso_shift(ts, seconds):
+    t = calendar.timegm(time.strptime(ts, "%Y-%m-%dT%H:%M:%SZ")) + seconds
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def carry_over_dynamic(old, cur):
+    """Keep threads that left the search window, so their baseline survives."""
+    for key, val in (old.get("dynamic") or {}).items():
+        cur["dynamic"].setdefault(key, val)
+
+
+def sweep_ci(token, baseline):
+    try:
+        return fetch_ci(token)
+    except TRANSIENT_ERRORS:
+        return baseline.get("ci_all")
 
 
 def save_state(snap):
@@ -752,7 +865,9 @@ def main():
 
     baseline = json.load(open(STATE_PATH, encoding="utf-8"))
     # Check immediately against saved baseline before sleeping so zero gap exists!
+    snap["ci_all"] = sweep_ci(token, baseline)
     events = diff_snapshots(baseline, snap)
+    carry_over_dynamic(baseline, snap)
     if events:
         save_state(snap)
         print("QUBES_WATCHER_TRIGGERED")
@@ -764,13 +879,20 @@ def main():
     save_state(snap)
     baseline = snap
 
+    polls = 0
     while True:
         time.sleep(POLL_SECONDS)
         try:
             cur = fetch_snapshot(token)
         except TRANSIENT_ERRORS:
             continue
+        polls += 1
+        if polls % CI_SWEEP_EVERY_POLLS == 0:
+            cur["ci_all"] = sweep_ci(token, baseline)
+        else:
+            cur["ci_all"] = baseline.get("ci_all")
         events = diff_snapshots(baseline, cur)
+        carry_over_dynamic(baseline, cur)
         save_state(cur)
         if events:
             print("QUBES_WATCHER_TRIGGERED")
