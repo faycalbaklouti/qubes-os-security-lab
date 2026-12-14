@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-14 05:43 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-14 06:04 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -12,6 +12,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `B2F` | 2026-12-12 15:36 | no |  |  |
 | `C1-review-fable` | 2026-12-12 08:05 | yes | verdicts.json | Lane C1: second review of nine submitted pull requests |
 | `C2-review-carbon` | 2026-12-12 07:51 | yes | verdicts.json | Lane C2 Independent Second Review Summary (Gemini 4 Carbon) |
+| `CHAIN-SMOKE-20261214` | 2026-12-14 05:57 | yes |  | CHAIN-SMOKE-20261214 |
+| `CHAIN-SMOKE-20261214-ver` | 2026-12-14 05:57 | yes |  | CHAIN-SMOKE-20261214-ver |
 | `CI-TRIAGE-20261214` | 2026-12-14 04:46 | yes |  | CI-TRIAGE-20261214: summary |
 | `CJ-148` | 2026-12-12 12:20 | no |  |  |
 | `CJ-241` | 2026-12-12 12:37 | no |  |  |
@@ -80,9 +82,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U25-ver` | 2026-12-13 21:01 | yes |  | EXP-U25-ver: independent verification of EXP-U25 |
 | `EXP-U26` | 2026-12-13 01:53 | yes |  | EXP-U26: Xen PV hypercalls reachable from the Qubes device-model stubdomain (13 Dec 2026) |
 | `EXP-U27` | 2026-12-13 20:51 | yes |  | EXP-U27: does a qube's network path fail closed while the system changes state? |
-| `EXP-U27-ver` | 2026-12-14 05:42 | no |  |  |
+| `EXP-U27-ver` | 2026-12-14 05:53 | no |  |  |
 | `EXP-U28` | 2026-12-13 17:47 | yes |  | EXP-U28: official Qubes OS documentation recipes, run on Qubes OS 4.3.2 |
-| `EXP-U28-ver` | 2026-12-14 05:35 | no |  |  |
+| `EXP-U28-ver` | 2026-12-14 05:49 | no |  |  |
 | `EXP-U29` | 2026-12-13 03:00 | yes |  | EXP-U29 Summary — `libxl` and `xl devd` XenStore Boundary Audit |
 | `EXP-U29-ver` | 2026-12-13 15:56 | yes |  | EXP-U29 Adversarial Verification Summary |
 | `EXP-U3` | 2026-12-12 16:01 | yes |  | EXP-U3 summary: fwupd-qubes, HVM firmware, dom0 initramfs/kernel-install (R4.3.2) |
@@ -258,7 +260,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `QUBSD-14` | 2026-12-12 16:25 | no |  |  |
 | `R-pr-descriptions` | 2026-12-12 08:22 | yes | results.json | Lane R: PR description corrections (12 Dec 2026) |
 | `R1` | 2026-12-13 00:18 | yes |  | R1: review-response sweep, QubesOS core repos |
-| `R1-254-REWORK` | 2026-12-14 05:36 | no |  |  |
+| `R1-254-REWORK` | 2026-12-14 05:48 | no |  |  |
 | `R11391` | 2026-12-12 14:41 | no |  |  |
 | `R2` | 2026-12-13 00:14 | yes |  | Lane R2 summary: review-response sweep, other QubesOS repos |
 | `R3` | 2026-12-12 23:39 | yes |  | Lane R3 Summary — Review-Response Sweep (Non-QubesOS PRs, All Open Issues, Mail Replies) |
@@ -289,7 +291,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `UNBLOCK-TRAY` | 2026-12-12 23:44 | yes | results.json | UNBLOCK-TRAY: Bare-Metal XFCE Panel Live Verification Summary |
 | `UNBLOCK-VNC` | 2026-12-12 23:56 | yes |  | UNBLOCK-VNC: live sys-gui-vnc-style test of `qubes-run-x11vnc -localhost` |
 | `UPSTREAM-DELTA` | 2026-12-14 04:45 | no |  |  |
-| `UPSTREAM-DELTA-REVIEW-20261214` | 2026-12-14 05:42 | no |  |  |
+| `UPSTREAM-DELTA-REVIEW-20261214` | 2026-12-14 05:58 | yes |  | Upstream delta review, 14 Dec 2026 |
 | `USBIP-YL` | 2026-12-14 04:09 | no |  |  |
 | `VS` | 2026-12-12 14:35 | no |  |  |
 | `XK-e2e` | 2026-12-12 17:17 | no |  |  |

@@ -1,0 +1,9 @@
+REMOTE LANE CONTEXT (read this first; it overrides any path or host note below that conflicts with it)
+- You run on the remote lane host aws2 (Ubuntu, root, 16 shared vCPU, no KVM). It is also a build host, so builds may run here.
+- `ssh aws` is the lab host: lane dirs /srv/qubes-lab/runs/completion-20261212/<LANE>/, the audited upstream clones /srv/qubes-lab/repos (fetched every 6 h), the public tracker checkout /srv/qubes-lab/tracker (read only for you) and the JUDGE-QUEUE with its README.md. Write your lane dir there with ssh/scp; keep only scratch under /srv/lanes/<LANE>/ on aws2.
+- `ssh aws3`, `ssh aws4`: KVM hosts for your own nested Qubes OS 4.3.2 VMs (scripts in /srv/e2e/scripts). `ssh aws3-lab-dom0`, `ssh aws4-lab-dom0`, `ssh e2e1-lab2-dom0`, `ssh e2e1-lab3-dom0`, `ssh dom0`: standing nested labs shared with other lanes. `ssh perf3bm`, `ssh perf2bm`: KSM-free bare-metal Qubes OS 4.3.2 dom0s (package swaps take /root/e2e/LOCK, are logged in /root/e2e/SWAP.log and end with rpm -V clean). Remove every VM you start before you stop.
+- Rules: /srv/lanes/AGENTS.md (workspace rules) and /root/.omo/agent/AGENTS.md (communication rules) are in your context; lane rules are in /srv/lanes/rules/{BRIEF,EXP-RULES,PROOF-RULES,CLARITY-RULES,ISSUE-FIX-RULES,KIT-RULES,REVIEW-RULES}.md. Any path under /tmp/opencode/completion-20261212/ in a brief means /srv/lanes/rules/ here.
+- You have no GitHub or mail credentials: never push, post, comment or mail. Proof folders that should be published go under <your lane dir on aws>/proof-for-publish/<name>/ and are listed in your SUMMARY.md; the orchestrator's judge publishes them. Do not start subagents. Never post on Matrix.
+- Defensive audit only, no weaponized PoC. The claim bar, the Qubes threat model and distinct evidence tiers apply to every claim.
+- Print `WORKING: <LANE> - <phase>` before long passes. Write your one-line STATUS (`done` or `blocked: <reason>`) last.
+

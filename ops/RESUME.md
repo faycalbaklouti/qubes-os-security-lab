@@ -151,4 +151,17 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    (`ops/tools/run_lane.sh` goes to `/srv/lanes/` on `aws2`); `lane_status.sh` sees their STATUS on aws. Model calls
    from `aws2` go through the workstation's own model gateway (`models.json` points every provider at
    `http://localhost:4001`), so the reverse-tunnel loop in `omo-always-on.json` must be running before any remote lane
-   starts; without it every remote call fails with "Connection error.".
+   starts; without it every remote call fails with "Connection error.". `aws2` clears `/tmp` at boot, so the lane rule
+   files (`BRIEF.md`, `*-RULES.md`) live in `/srv/lanes/rules/` and the workspace `AGENTS.md` is copied to
+   `/srv/lanes/AGENTS.md`, where every lane under `/srv/lanes/` loads it. Remote lanes reach the standing labs through
+   the same aliases as the workstation (`dom0`, `aws3-lab-dom0`, `aws4-lab-dom0`, `e2e1-lab2-dom0`, `e2e1-lab3-dom0`),
+   defined in `aws2`'s `/root/.ssh/config` with the lane key, which is authorized on each lab dom0. They have no GitHub
+   token: proof folders go in the lane dir under `proof-for-publish/` and the local judge publishes them.
+   For audit lanes use `ops/tools/remote_chain.sh LANE MODEL THINKING VERIFIER_MODEL VERIFIER_THINKING PROMPT`: it
+   prepends `ops/tools/REMOTE-LANE-HEADER.md` (hosts, rule paths, no credentials) to the brief and starts
+   `ops/tools/run_chain.sh` on `aws2` (copy it to `/srv/lanes/`, and `REMOTE-VERIFY-TEMPLATE.md` to
+   `/srv/lanes/verify-template.md`), which runs the lane and, when its STATUS says done, a `<LANE>-ver` verifier on
+   another model family. Judges for the queue items stay on the workstation.
+8. Submissions page: `ops/tools/refresh_submissions_job.py` regenerates `docs/submissions.md` (every issue and PR the
+   audit opened) in the lab host's tracker checkout under the tracker lock and pushes it through `gate_push.py`; the
+   4-hourly loop in `omo-always-on.json` runs it and wakes the orchestrator only when it fails.
