@@ -1,0 +1,37 @@
+From 2aaa6386ed8deb3d3ad5d7b5d91c3075321ce70f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 08:26:12 +0000
+Subject: [RFC PATCH 1/2] loader/multiboot_elfxx: Reject p_filesz > p_memsz and
+ wrapping segments
+
+grub_multiboot_load_elf() sizes the load area of each PT_LOAD segment
+from p_paddr + p_memsz, but then reads p_filesz bytes into it. It does
+not check that p_filesz <= p_memsz, or that p_paddr + p_memsz does not
+wrap around in a 32-bit ELF header. A malformed Multiboot ELF image with
+either property makes grub_file_read() write past the end of the
+allocated buffer.
+
+Reject such segments before anything is allocated.
+---
+ grub-core/loader/multiboot_elfxx.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/grub-core/loader/multiboot_elfxx.c b/grub-core/loader/multiboot_elfxx.c
+index 1edad0594..72f6b509e 100644
+--- a/grub-core/loader/multiboot_elfxx.c
++++ b/grub-core/loader/multiboot_elfxx.c
+@@ -114,6 +114,11 @@ CONCAT(grub_multiboot_load_elf, XX) (mbi_load_data_t *mld)
+   for (i = 0; i < phnum; i++)
+     if (phdr(i)->p_type == PT_LOAD)
+       {
++	/* Segment data must fit in the segment and the segment must not wrap. */
++	if (phdr(i)->p_filesz > phdr(i)->p_memsz
++	    || phdr(i)->p_paddr + phdr(i)->p_memsz < phdr(i)->p_paddr)
++	  return grub_error (GRUB_ERR_BAD_OS, "invalid ELF segment size");
++
+ 	mld->link_base_addr = grub_min (mld->link_base_addr, phdr(i)->p_paddr);
+ 	highest_load = grub_max (highest_load, phdr(i)->p_paddr + phdr(i)->p_memsz);
+       }
+-- 
+2.43.0
+
