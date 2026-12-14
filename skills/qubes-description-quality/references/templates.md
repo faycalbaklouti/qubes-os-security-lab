@@ -66,4 +66,4 @@ Where the Markdown templates are blank, the forms describe each field. These des
 
 ## Other repositories
 
-Use the repository's own template when it has one (`.github/ISSUE_TEMPLATE/`). Without a template, write the same parts as short paragraphs in this order: what breaks, how to see it, what was expected, what happened, pointer and fix. Keep the 300-word limit. The title suffix goes only where the maintainers asked for it (SUMMARY.md of the QUALITY-SKILLS lane explains why).
+Use the repository's own template when it has one (`.github/ISSUE_TEMPLATE/`). Without a template, write the same parts as short paragraphs in this order: what breaks, how to see it, what was expected, what happened, pointer and fix. Keep the 300-word limit. The `[<kind>:<priority>]` title suffix belongs on every issue and PR title in every project (AGENTS.md 7b, `qubes-code-quality` C5.1), never in commit subjects.

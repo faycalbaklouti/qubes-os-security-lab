@@ -7,7 +7,7 @@ description: Use before writing, editing or judging any PR description, issue, c
 
 ## 0. What a good description is
 
-A good description is one a maintainer can act on after reading it once. It says what breaks and for whom, why this change is the right fix, and how it was verified, in that order, in the fewest words that stay correct. It explains a complex problem by picking the one example that shows it, not by covering every case. Everything else (full traces, other runs, edge cases that don't change the decision, the story of how we found it) goes into the linked proof or nowhere. Marek's words for what to avoid: "AI-assisted is one thing, but unfiltered LLM output is another" [MM14]. Other projects say the same: "AI is very good at being overly verbose and including noise that distracts from the main point" [GHO], and "Do not lazily paste massive, AI-generated explanations" [CURL].
+A good description is one a maintainer can act on after reading it once. It says what breaks and for whom, why this change is the right fix, and how it was verified, in that order, in the fewest words that stay correct. It explains a complex problem by picking the one example that shows it, not by covering every case. Full run traces stay folded below the visible text (D2.6) and linked in the proof folder; other runs, edge cases that don't change the decision, and the story of how we found it go into the linked proof or nowhere. Marek's words for what to avoid: "AI-assisted is one thing, but unfiltered LLM output is another" [MM14]. Other projects say the same: "AI is very good at being overly verbose and including noise that distracts from the main point" [GHO], and "Do not lazily paste massive, AI-generated explanations" [CURL].
 
 Our own numbers [FA]: merged QubesOS PRs have a median of 190 visible words and no folds. Another AI-assisted contributor's merged Qubes PRs have a median of 177. Our open QubesOS PRs have a median of 394 visible words plus 10 KB of folds. Six threads called our text hard to read. None asked for more detail.
 
@@ -17,10 +17,10 @@ This skill decides what goes in. `clear-human-communication` decides how each se
 
 - **D1.1 Start from a fact list, not from prose.** Before writing any sentence, list one line each for: symptom, who hits it and when, cause, what the change does, why this change rather than another (only if a maintainer would ask), verification (where, before, after, test name), limitations, and references. [GCL] [FA]
 - **D1.2 Place every fact.** Mark each line V (visible), F (fold), P (proof folder only) or X (drop). A fact may be V only with one of these reasons: [S] symptom, [C] cause, [W] why this fix, [T] verification result, [L] a limitation that changes the merge decision, [R] a required reference. Facts that support the proof are F or P. Facts that help no decision are X. [MM14] [FA]
-- **D1.3 One example.** Explain the complexity with a single example: one command with its decisive output (at most 6 lines), or one table of at most 3 rows and 3 columns, or one before/after screenshot pair for GUI changes. Pick the case a maintainer would test first. [TAT] [MM14]
+- **D1.3 One example.** Explain the complexity with a single example: one command with its decisive output (at most 6 lines), or one table of at most 3 rows and 3 columns, or one before/after screenshot pair for GUI changes. Pick the case a maintainer would test first. [MM14] [FA]
 - **D1.4 Write only the V facts,** in the order of D2.1 (PR) or D3.4 (issue), inside the budgets. [FA]
 - **D1.5 Cut pass, sentence by sentence.** Delete any sentence that restates the title or the diff, or explains Qubes basics to Qubes maintainers. Delete hedges ("should", "might", "as far as we can tell") that have no reason behind them. Delete a second example, numbers that support no claim, and environment details the claim doesn't depend on. Delete the history of the investigation, praise, apology, and "This PR...", "This change ensures...". [GHO] [CHC]
-- **D1.6 Compare with the repository.** Open the last five merged PRs (or answered issues) in the same repository. Our visible text is not longer than the longest of them, a security-grounds paragraph excepted. [FA]
+- **D1.6 Calibrate against the repository.** Check recent merged PRs (or answered issues) in the same repository when API access allows, to match their tone and structure. If ours is noticeably longer, re-run D1.5 to cut filler — but do not drop facts required by D2.3 (such as verification, proof link, or disclosure) just to match a 30-word maintainer PR. [GCL]
 
 ## 2. Pull request descriptions (D2)
 
@@ -29,7 +29,7 @@ This skill decides what goes in. `clear-human-communication` decides how each se
   2. Security grounds (only for a `sec` item), right after paragraph 1 (D4.1).
   3. Cause and fix: the cause in one sentence, what the change does in behaviour terms, and why this design when a maintainer would ask.
   4. Verification: where it ran (release, built as shipped), the before and after result, the test that covers it, one proof link.
-  5. Trailer lines: `Fixes ...` or `Related to ...`, a clause on whether 4.3 is affected and the change cherry-picks, then `Written with AI assistance.` last on QubesOS/*.
+  5. Trailer lines: `Fixes ...` or `Related to ...`, a clause on whether 4.3 is affected and the change cherry-picks, then `Written with AI assistance.` last on `QubesOS/*`, `Whonix/*`, `Kicksecure/*`, and any other project whose policy requires AI disclosure (`qubes-code-quality` C0.5).
 - **D2.2 Budgets (hard limits).** Set from the merged descriptions in our data (median 190 words, no folds). [FA] [MM14]
 
 | Part | Limit | Holds |
@@ -43,17 +43,17 @@ This skill decides what goes in. `clear-human-communication` decides how each se
 
 - **D2.3 Facts a PR must carry,** each in at most one clause: the user-visible behaviour change, if there is one beyond the fix. The one case a reviewer would assume was tested but wasn't. Whether 4.3 is affected. The proof link. The issue reference. [MR] [FA]
 - **D2.4 Over budget means the PR or the point is wrong.** Split the PR (`qubes-code-quality` C1.5) or find the point. Never raise the budget. "If your description starts to get long, that's a sign that you probably need to split up your patch." [LSP]
-- **D2.5 Never in the visible text:** version strings beyond the release and the changed package. Host, lab, kernel or Xen versions and KSM state, unless the claim is about timing or memory. Numbers from other runs. Lists of untested items. "Merges cleanly with #a, #b, #c". Trade-off lists. How the bug was found. The PR's own history. A restated diff. More than 6 lines of tool output. Lab qube names and lane IDs, in folds too (`e2e-<lane>-victim`, `<lane>-work`, release tags like `4.3.36-1.<lane>`): name test qubes by role when you create them (`qubes-code-quality` C4.4), because verbatim traces can't be renamed afterwards. [FA] [MM14]
-- **D2.6 Folds.** The full traces stay in the PR body (the user's decision of 14 Dec, "Keep full traces"; AGENTS.md 6a): one collapsed `<details>` block each for the before run, the after run and the regression check, plus unit or CI output, with the exact commands and their complete verbatim output; links to the raw logs come in addition. Each `<summary>` says what the fold proves ("Before and after on Qubes OS 4.3.2: the netvm change is refused"). Folds don't count toward the visible budget, but the visible text must stand on its own: a reader who opens no fold still learns what broke, why this fix, and the result. Name test qubes by role so folded traces carry no lab names (D2.5). [U14] [QIT]
+- **D2.5 Never in the visible text:** version strings beyond the release and the changed package. Host, lab, kernel or Xen versions and KSM state, unless the claim is about timing or memory. Numbers from other runs. Lists of untested items. "Merges cleanly with #a, #b, #c". Trade-off lists. How the bug was found. The PR's own history. A restated diff. More than 6 lines of tool output. Lab qube names and lane IDs, in folds too (`e2e-<lane>-victim`, `<lane>-work`, release tags like `4.3.36-1.<lane>`): in private labs name test qubes by role when you create them (`qubes-code-quality` C4.4); on shared hosts keep unique per-lane names during the run and map them consistently to role names in public excerpts (recording the mapping in the proof README). [FA] [MM14]
+- **D2.6 Folds.** The full traces stay in the PR body (the user's decision of 14 Dec, "Keep full traces"; AGENTS.md 6a): one collapsed `<details>` block each for the before run, the after run and the regression check, plus unit or CI output, with the exact commands and their complete verbatim output; links to the raw logs come in addition. Each `<summary>` says what that fold proves ("After (patched 4.3.53-1 on Qubes OS 4.3.2): netvm change is refused"). Folds don't count toward the visible budget, but the visible text must stand on its own: a reader who opens no fold still learns what broke, why this fix, and the result. Use role-named qubes in private labs (or consistent role mapping from shared hosts, D2.5) so folded traces carry no lab names. [U14]
 - **D2.7 GUI changes.** One full-screen before/after screenshot pair, visually checked. Use video only for a sequence that stills can't show (AGENTS.md media rules). [#366]
 - **D2.8 Commit messages get the same filter.** The subject and body follow `qubes-code-quality` C5.1, usually 2-8 body lines of what and why. For a one-commit PR, the description may be the commit message plus the verification paragraph. [QS]
 - **D2.9 Revisions.** The description always describes the branch as it is now: no "Changes in v2" and no "EDIT:". The reply says what changed (D5.2). Edit in place, and run D6 again after every edit. [CHC]
 
 ## 3. Issues (D3)
 
-- **D3.1 Decide whether to file at all.** File only a problem users report or can hit, or a demonstrated security issue (`qubes-code-quality` C0.2). Check that it isn't intended: read the documentation and the maintainers' earlier answers. [#11367], [#11323] and [#11365] were by design. Check that it isn't a duplicate, open or closed (AGENTS.md). When our PR fixes it, the PR carries the explanation and the issue stays at a few lines that point to it. [QIT] [B12] [M06016]
+- **D3.1 Decide whether to file at all.** File only a problem users report or can hit, or a demonstrated security issue (`qubes-code-quality` C0.2; active operational stops in AGENTS.md or lane briefs take precedence over filing non-security issues). Check that it isn't intended: read the documentation and the maintainers' earlier answers. [#11367], [#11323] and [#11365] were by design. Check that it isn't a duplicate, open or closed (AGENTS.md). When we have a verified fix for a repo that accepts PRs (and hasn't asked for issue-first per C0.6), open the PR rather than pasting an inline patch in an issue comment; the PR carries the explanation and any companion issue stays at a few lines pointing to it. [QIT] [B12] [M06016]
 - **D3.2 Template.** On QubesOS/qubes-issues use the exact template headings (`references/templates.md`). Use the Minor bug template for bugs the priority judge rates minor and the Feature template for features. Create the issue through GraphQL as `qubes-maintainer-review` 0b.13 describes. On other repositories use their template, or the same five parts as short paragraphs. [QIT] [TPL]
-- **D3.3 Title.** State the bug as the user sees it, not the fix ("Foo crashes when clicking Bar", not "Fix Bar"). Use `component: symptom` and keep it to about 70 characters before the suffix. A `sec` title may run longer so that it names where the attacker comes from ("from an untrusted backup"). Use Qubes terms (qube, disposable, net qube, manually set IP). The suffix comes last on QubesOS/*. [QIT] [MOZ] [#11365]
+- **D3.3 Title.** State the bug as the user sees it, not the fix ("Foo crashes when clicking Bar", not "Fix Bar"). Use `component: symptom` and keep it to `<= 70` characters before the suffix. A `sec` title may run longer so that it names where the attacker comes from ("from an untrusted backup"). Use Qubes terms (qube, disposable, net qube, manually set IP). The `[<kind>:<priority>]` suffix comes last on every issue and PR title in every project (AGENTS.md 7b, [U14]), never in commit subjects (`qubes-code-quality` C5.1). [QIT] [MOZ] [#11365] [U14]
 - **D3.4 Budgets per heading (hard limits).** The form's own hint for the summary is "Please briefly describe the problem." [TPL] [QIT] [FA]
 
 | Heading | Limit |
@@ -73,55 +73,58 @@ This skill decides what goes in. `clear-human-communication` decides how each se
 
 ## 4. Priority and security grounds (D4)
 
-- **D4.1 Security grounds, in the first lines.** A `sec` item carries this paragraph right after the summary, with every slot filled from demonstrated facts. [QSEC] [SL]
+- **D4.1 Security grounds, in the first lines.** A `sec` item carries this paragraph right after the summary, with every slot filled from demonstrated facts. [QSEC]
   `Security grounds: <attacker> who controls <what> can <effect across which boundary> when <precondition, and how common it is>. Shown: <what was demonstrated, on what>.`
-  If a slot can't be filled from evidence, the item is `bug`, not `sec`. The security team address is only for demonstrated vulnerabilities ("Please do not attempt to contact the Qubes security team unless you can demonstrate" one, [QSEC]). The user asked for this on 14 Dec after a title and lead hid who the attacker was (AGENTS.md title-suffix rule).
+  If a slot can't be filled from evidence, the item is `bug`, not `sec`. DoS-only bugs (without crossing into another qube's confidentiality or integrity), dom0-on-dom0, and intra-VM root-on-root are not `sec` under the Qubes threat model (`EXP-RULES.md`); label them `bug`. The security team address is only for demonstrated vulnerabilities ("Please do not attempt to contact the Qubes security team unless you can demonstrate" one, [QSEC]). The user asked for this on 14 Dec after a title and lead hid who the attacker was (AGENTS.md title-suffix rule).
 - **D4.2 Priority comes from the skeptical judge.** Its inputs: how many users can hit it (default setup or opt-in feature), the damage (isolation break, data loss, crash, annoyance), whether a workaround exists, and what maintainers said about similar items ("does not appear to be something that hit any real user", [#363]). The title suffix and the template follow from it (AGENTS.md 7b). [#363]
 - **D4.3 Intended design and terms.** When the documented or previously stated design covers the behaviour, it isn't a bug. At most, file a feature request naming the use case. Use the project's terms. [#11367] [#11323] [#11365]
 
 ## 5. Replies, review answers, cover letters (D5)
 
-- **D5.1 Replies.** Put the answer or decision first. At most 80 words, one reference (link or permalinked line), and no recap of the thread. Wait a while after a long human post rather than replying within minutes ([#11350]). For criticism of AI use, give the one reply AGENTS.md describes, once. [CHC] [#11350]
-- **D5.2 Revision replies.** At most two sentences: what changed and where ("Moved the check into `HandleKeypress()` and dropped the caller-side one."). Nothing else. [F101]
-- **D5.3 Answers to questions.** Give the reference first, then one sentence ("Could you provide a reference to documentation for this?" [R19] gets the link). [R19]
+- **D5.1 Replies.** Put the answer or decision first. At most 80 words, one reference (link or permalinked line), and no recap of the thread. Wait at least an hour after a long human post rather than replying within minutes ([#11350]; 24 h for PR code reviews per `qubes-code-quality` C6.2). End with `Written with AI assistance.` on `QubesOS/*`, `Whonix/*`, `Kicksecure/*`, and any other project that requires disclosure (`qubes-maintainer-review` 0b.1). For criticism of AI use, give the one reply AGENTS.md describes, once. [CHC] [#11350]
+- **D5.2 Revision replies.** At most two sentences: what changed and where ("Moved the check into `HandleKeypress()` and dropped the caller-side one."). Nothing else before the required disclosure line (`Written with AI assistance.` on `QubesOS/*` and other disclosure-requiring projects). [F101]
+- **D5.3 Answers to questions.** Give the reference first, then one sentence ("Could you provide a reference to documentation for this?" [R19] gets the link), followed by the required disclosure line where the project requires it. [R19]
 - **D5.4 Mailing-list cover letters.** At most 200 words above `---`: problem, impact, fix, how it was tested, and why there is no Signed-off-by (`qubes-code-quality` C7). The per-version change log goes below `---`. [LSP] [XSP]
 
 ## 6. The hard filter (D6): run it last, every time
 
-Count visible words the same way the analysis did:
+Count visible words (excluding `<details>` blocks, fenced code blocks, and URL destinations so required permalinks and inline screenshots do not inflate the prose count):
 
 ```
 python3 - body.md <<'PY'
 import re, sys
 t = open(sys.argv[1]).read()
-t = re.sub(r'<details>.*?</details>', '', t, flags=re.S | re.I)
+t = re.sub(r'<details\b[^>]*>.*?</details>', '', t, flags=re.S | re.I)
 t = re.sub(r'```.*?```', '', t, flags=re.S)
+t = re.sub(r'\]\([^)]+\)', ']', t)
+t = re.sub(r'https?://\S+', 'URL', t)
 print(len(re.findall(r"\b\w[\w'-]*\b", t)))
 PY
 ```
 
-Links count by their path segments, which is one more reason to give a single proof link. Every answer must be yes. Fix and run the list again after any change. Never post with a known "no".
+Every applicable answer must be yes (mark PR- or issue-only rows n/a on replies). Fix and run the list again after any change. Never post with a known "no".
 
 | # | Check |
 |---|---|
-| 1 | Visible words within the limit (PR 250, issue 300, reply 80, cover letter 200), and each part within its budget (D2.2, D3.4) |
-| 2 | Sentence 1 states the user-visible problem, with no path, function or identifier in it (D2.1) |
+| 1 | Visible words within the limit (PR 250, issue 300, reply 80, cover letter 200), and each part within its budget (D2.2, D3.4, D5) |
+| 2 | Sentence 1 (for issues, Sentence 1 of Brief summary; n/a for replies) states the user-visible problem, with no file path, function or variable name in it (D2.1) |
 | 3 | Each visible sentence has one reason (S, C, W, T, L, R). Sentences without one are gone (D1.2) |
 | 4 | No sentence restates the diff ("`foo()` now does X" without why) (D1.5) |
 | 5 | At most one limitation sentence and at most one untested item visible (D2.3, D2.5) |
-| 6 | One example: 6 output lines or a 3-row table or one screenshot pair (D1.3) |
-| 7 | PR body has no headings or bullets. Issue uses only the template headings, with numbered steps only under Steps (D2.1, D3.2) |
-| 8 | Full traces folded, one fold per run (before, after, regression, unit/CI), each summary saying what it proves, raw logs linked; the visible text stands without opening any fold (D2.6) |
-| 9 | No internal vocabulary anywhere in the item, folds included: lab or host names, lab qube names and lane IDs (`e2e-<lane>-*`), "nested lab" unless the result depends on it, KSM unless timing or memory, lanes, judges, arms, model names, audit IDs, our tool names (D2.5) |
+| 6 | One example: 6 output lines or a 3-row table or one screenshot pair (D1.3, D2.7) |
+| 7 | PR body has no headings or bullets (unless required by an external repo's PR template). Issue uses only the repo's template headings (with numbered steps only under Steps on `qubes-issues`) (D2.1, D3.2) |
+| 8 | Full traces folded, one fold per run (before, after, regression, unit/CI; 1 fold on an issue with a live claim), each summary saying what it proves, raw logs linked; the visible text stands without opening any fold (D2.6, D3.4) |
+| 9 | No internal vocabulary anywhere in the item, folds included: lab or host names, lab qube names and lane IDs (`e2e-<lane>-*`, `L3*`), "nested lab" unless the result depends on it, KSM unless timing or memory, lanes, judges, arms, model names, audit IDs, our tool names (D2.5) |
+| 9a | Every number and factual claim in the visible text appears on the page it links: link the exact file or line that shows it (a #11352 reply cited run counts that only a lane log held, while its link went to another table; the user caught it, 14 Dec) |
 | 10 | No filler hedges or puffery (should, might, appears, robust, comprehensive, ensure) without a reason (D1.5) |
-| 11 | A `sec` item has the grounds paragraph with every slot backed by evidence. A `bug` item makes no security claim (D4.1) |
-| 12 | Required lines present: issue reference, 4.3 or backport clause where relevant, disclosure last on QubesOS/* (D2.1) |
-| 13 | Repository comparison done. Not longer than the longest of the last five merged (D1.6) |
-| 14 | 30-second test: from the visible text alone, a reader can say what breaks, why this fix, and how it was verified (D0) |
+| 11 | A `sec` item has the grounds paragraph with every slot backed by evidence (and is not DoS-only / same-domain). A `bug` item makes no security claim (D4.1) |
+| 12 | Title, template, and required lines valid: symptom-not-fix title (`<= 70` chars before suffix, Qubes terms, `[<kind>:<priority>]` suffix per AGENTS.md 7b, matching GraphQL template `Minor bug report` for `:low` on `qubes-issues`), accurate `Fixes` vs `Related to` (MR 0b.6), 4.3/cherry-pick clause where relevant, and `Written with AI assistance.` last on every PR, issue, and reply on `QubesOS/*`, `Whonix/*`, `Kicksecure/*`, and other disclosure-requiring projects (D2.1, D3.2, D3.3, D5) |
+| 13 | Repository tone check done (D1.6), and no maintainer-quoted text rewritten (D2.9, D3.8) |
+| 14 | 30-second test: from the visible text alone, a reader can say what breaks, why this fix (if a PR), and how it was verified (section 0) |
 
 ## 7. Sources
 
-Full list with quotes: `RESEARCH.md` in the QUALITY-SKILLS-20261214 lane. Our data: `FEEDBACK-ANALYSIS.md` (FA).
+Full list with quotes: `/srv/qubes-lab/runs/completion-20261212/QUALITY-SKILLS-20261214/RESEARCH.md`. Our data: `FEEDBACK-ANALYSIS.md` (FA) in the same directory.
 
 | Key | Source |
 |---|---|
@@ -146,4 +149,3 @@ Full list with quotes: `RESEARCH.md` in the QUALITY-SKILLS-20261214 lane. Our da
 | CURL | https://curl.se/dev/vuln-disclosure.html |
 | TAT | https://www.chiark.greenend.org.uk/~sgtatham/bugs.html |
 | MOZ | https://bugzilla.mozilla.org/page.cgi?id=bug-writing.html |
-| SL | https://sethmlarson.dev/slop-security-reports |

@@ -168,7 +168,12 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    earlier attempt's files under `attempt-N/`. It first runs `ops/tools/lane_idle.sh` on `aws2` (copy it to
    `/srv/lanes/`): that refuses while an agent or driver still runs in the lane dir and otherwise stops leftover
    helpers there (print-mode lanes leave an lsp-daemon behind, which once blocked a restart). `/srv/lanes/run_lane.sh`
-   is only a wrapper for `run_lane2.sh`. Lanes boot private nested labs only after `ops/tools/lab-capacity.sh` (installed as
+   is only a wrapper for `run_lane2.sh`.
+   Style-guide round (14 Dec): `ops/tools/style_collect.py` pulls the latest PRs of every active QubesOS
+   repository and the latest qubes-issues issues with the GitHub token into the lab host's STYLE-DATA-20261214/
+   (resumable: it skips repositories with a .done marker; re-run it if COLLECT.done is missing). 16 STYLE-* lanes build
+   per-repository guides; `ops/tools/style_gate.py` monitors (listed in omo-always-on.json) start STYLE-SYNTH and then
+   STYLE-REVIEW when their inputs are finished. Lanes boot private nested labs only after `ops/tools/lab-capacity.sh` (installed as
    `/srv/e2e/scripts/lab-capacity.sh` on aws3, aws4 and e2e1) prints `CAPACITY OK` (fewer than nproc/6 private labs,
    load under 3/4 of the cores, 20 GB of RAM left after the lab on big hosts); `REMOTE-LANE-HEADER.md` tells them so and
    moves CPU-heavy jobs off aws2, which hosts every lane agent. A lane that depends on another one is started by a

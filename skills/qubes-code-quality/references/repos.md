@@ -28,12 +28,12 @@ Run the same tools locally on the branch and on `main`, with the versions Fedora
 | qubes-gui-daemon | builds only | black on `qubesguidaemon/` | 80 | `qubesguidaemon/tests/` | 36 / 58; `xside:`, `q-dev:`, `pulse:` |
 | qubes-gui-agent-linux | builds, openQA | none in repo CI | 80 (C) | none | 37 / 61; `vmside:`, `pipewire:`, `rpm:` |
 | qubes-linux-utils | unittest on `imgconverter`, `make -C qrexec-lib check`, `gptfixer/test.sh` | none | 80 | `imgconverter/`, `qrexec-lib/` | 34 / 55; `debian:`, `initramfs:`, `qrexec-lib/pack:` |
-| qubes-desktop-linux-manager | `xvfb-run ./run-tests.sh` (pytest) | `checks:black` `-l88`, pylint `--rcfile=.pylintrc`, mypy | 88 | `qubes_config/tests/`, `qui/tests/` | 40 / 55; `updater:`, `q-dev:` |
-| qubes-manager | `make ui res`, `xvfb-run ./run-tests.sh`, screenshot job | pylint (`.pylintrc` max 88) | 88 | `qubesmanager/tests/` | 40 / 56; mostly plain sentences |
-| qubes-desktop-linux-common | `python3 -m pylint qubesappmenus`, unittest | pylint | 80 | `qubesappmenus/tests` | 34 / 62; `appmenus:`, `tests:` |
+| qubes-desktop-linux-manager | `xvfb-run ./run-tests.sh` (pytest) | `checks:black` `-l88`, pylint `--rcfile=.pylintrc`, mypy | 88 | `qubes_config/tests/`, `qui/tests/`, `qui/updater/tests/` | 40 / 55; `updater:`, `q-dev:` |
+| qubes-manager | `make ui res`, `xvfb-run ./run-tests.sh`, screenshot job | pylint (`.pylintrc` max 88; no black in CI) | 88 | `qubesmanager/tests/` | 40 / 56; mostly plain sentences |
+| qubes-desktop-linux-common | `python3 -m pylint qubesappmenus`, unittest | pylint | 80 | `qubesappmenus/tests.py` | 34 / 62; `appmenus:`, `tests:` |
 | qubes-app-linux-usb-proxy | builds, openQA | mypy on `qubesusbproxy` | 80 | `qubesusbproxy/tests.py` | 30 / 55; `q-dev:` |
-| qubes-mgmt-salt | builds only | none in repo CI | 80 | none | 38 / 70; `qubesctl:`, `components:` |
-| qubes-builderv2 | `pytest-3` jobs, component builds | black config `line-length = 80`, mypy.ini | 80 | `tests/` | the lab clone is shallow (1 commit), so check upstream `git log` |
+| qubes-mgmt-salt | builds only | none in repo CI | 80 | `tests/` (repo scripts; `tests/tests-salt-call` in `dom0-qvm`) | 38 / 70; `qubesctl:`, `components:` |
+| qubes-builderv2 | `./run-tests.sh`, `pytest-3` jobs, component builds | `lint` (black `-l80` on `qubesbuilder`), mypy, `shellcheck -x -e SC1117` | 80 | `tests/` | the lab clone is shallow (1 commit), so check upstream `git log` |
 | qubes-vmm-xen | builds, openQA | none | n/a (patches) | none | 23 / 47; `rpm:`, `archlinux:`, "Apply XSA-N patches" (maintainer) |
 | qubes-linux-kernel | builds, openQA | none | n/a (patches) | none | 23 / 52; "Apply XSA-N patch", "version X" |
 | qubes-core-agent-windows, qubes-gui-agent-windows | Windows builds (`gitlab-host-qwt.yml`) | none | 80, CRLF | `test/` (gui) | 33-37 / 50-57; `qrexec-agent:`, `gui-agent:`, Signed-off-by common |
@@ -52,7 +52,7 @@ Run the same tools locally on the branch and on `main`, with the versions Fedora
 
 ### qubes-core-admin-client (qvm-* tools, qubesadmin)
 - CI: `pip3 install --group=dev .`; `PYTHONPATH=test-packages pylint --extension-pkg-whitelist=rpm,lxml qubesadmin`; `python3 -m build --no-isolation`; `xvfb-run ./run-tests` (unittest discover in `qubesadmin/tests`, `ENABLE_SLOW_TESTS=1`).
-- `pyproject.toml` has `[tool.ruff] line-length = 80` and black in the dev group. Tests mock the Admin API by filling `self.app.expected_calls[...]` on the test app from `qubesadmin/tests/__init__.py`.
+- `pyproject.toml` has `[tool.ruff] line-length = 80` (with `[tool.ruff.lint] select = ["ANN", "RUF045", "E501"]`, requiring type annotations on non-test `qubesadmin/` functions) and black in the dev group. Tests mock the Admin API by filling `self.app.expected_calls[...]` on the test app from `qubesadmin/tests/__init__.py`.
 - Tool manpages live in `doc/manpages/*.rst`; a changed option changes its manpage in the same commit.
 
 ### qubes-core-admin-linux (qubes-dom0-update, vmupdate)
@@ -68,7 +68,7 @@ Run the same tools locally on the branch and on `main`, with the versions Fedora
 - Wire structs and limits live in `libqrexec/qrexec.h`; reuse them. Policy behaviour changes get tests next to `qrexec/tests/policy/parser.py`. Keep within known limits (about 20 parallel calls per qube in tests).
 
 ### qubes-core-qubesdb (QubesDB daemon and client)
-- CI builds only (r4.3 host, VM and Windows). Build locally with `make all` and `make -C fuzz` where a fuzz target exists.
+- CI builds only (r4.3 host, VM and Windows). Build locally with `make all`; to build the fuzz target, pass `CC=clang CXX=clang++ LIB_FUZZING_ENGINE=-fsanitize=fuzzer make -C fuzz` (plain `make -C fuzz` fails to link because `db-daemon_fuzzer.c` has no `main()`).
 - marmarek: initializer at the declaration instead of `memset` (#86). The daemon reconnect logic has prior art in core-qubesdb#84.
 
 ### qubes-gui-daemon (dom0 GUI)
@@ -79,19 +79,19 @@ Run the same tools locally on the branch and on `main`, with the versions Fedora
 - CI: builds and openQA (`gitlab-host-vm-openqa.yml`). Test in a Fedora and a Debian template. Prefixes `vmside:`, `pipewire:`, `rpm:`.
 
 ### qubes-linux-utils (qrexec-lib, udev, initramfs, imgconverter)
-- CI: `python3 -m coverage run -m unittest discover -v imgconverter -p test.py`; `CFLAGS="--coverage -DCOVERAGE" make -C qrexec-lib check NO_REBUILD_TABLE=1`; `gptfixer/test.sh`.
+- CI: `python3 -m coverage run -m unittest discover -v imgconverter -p test.py`; `CFLAGS="--coverage -DCOVERAGE" LDFLAGS="--coverage" make -C qrexec-lib check NO_REBUILD_TABLE=1` (or `make -C qrexec-lib check NO_REBUILD_TABLE=1` without coverage; omitting `LDFLAGS="--coverage"` fails to link with `-Wl,--no-undefined`); `gptfixer/test.sh`.
 - A new `libqubes-pure` symbol may need the Debian dependency generator adjusted too (commit `caf6beb`).
 
 ### qubes-desktop-linux-manager (qui widgets, Global Config, updater)
-- CI: `PYTHONPATH=~/core-admin-client:~/core-qrexec xvfb-run ./run-tests.sh`; `python3 -m pylint --rcfile=.pylintrc qui qubes_config`; `mypy`; `checks:black` with `-l88 -v --diff --color --check`; screenshot job.
+- CI: `PYTHONPATH=~/core-admin-client:~/core-qrexec xvfb-run ./run-tests.sh`; `PYTHONPATH=~/core-admin-client:~/core-qrexec python3 -m pylint --rcfile=.pylintrc qui qubes_config`; `mypy`; `checks:black` with `-l88 -v --diff --color --check`; screenshot job.
 - marmarta reviews: test on a real Qubes OS system with a screenshot, check that existing notifications still work (#362), look for the one-line fix first, and no micro-optimisations (#364).
 
 ### qubes-manager (Qube Manager, settings, backup GUI)
 - CI: `PYTHONPATH=~/core-admin-client python3 -m pylint qubesmanager`; `make ui && make res && PYTHONPATH=~/core-admin-client:~/manager:. xvfb-run ./run-tests.sh`; `python3 -m pytest -vv qubesmanager/tests/test_screenshots.py` (screenshot artifacts).
-- `.pylintrc` sets `max-line-length=88`; format with `black -l88` like the code around it. No `ctypes` (#484).
+- `.pylintrc` sets `max-line-length=88`. CI does not run `black` (`BLACK_ARGS` in `checks:tests` is unused and `common.yml` is not included), and many files use single-quoted style; keep lines `<= 88` and match surrounding style instead of reformatting untouched lines with `black`. No `ctypes` (#484).
 
 ### qubes-desktop-linux-common (appmenus)
-- CI: `python3 -m pylint qubesappmenus`; `python3 -m coverage run -m unittest -v qubesappmenus.tests`.
+- CI: `PYTHONPATH=~/core-admin-client:~/linux-utils/imgconverter python3 -m pylint qubesappmenus`; `PYTHONPATH=~/core-admin-client:~/linux-utils/imgconverter python3 -m coverage run -m unittest -v qubesappmenus.tests`.
 
 ### qubes-app-linux-usb-proxy
 - CI: `mypy --install-types --non-interactive --ignore-missing-imports --junit-xml mypy.xml qubesusbproxy`, builds, openQA. Subjects `q-dev: ...`.
@@ -100,7 +100,7 @@ Run the same tools locally on the branch and on `main`, with the versions Fedora
 - CI builds only. Test a state with `sudo qubesctl --show-output state.sls <state>` (and `test=True`) in a scratch dom0. `.pylintrc` exists for the Python parts.
 
 ### qubes-builderv2
-- CI: `pytest-3 $PYTEST_ARGS $PYTEST_TARGETS` (tests in `tests/`, `tests/builder-ci.yml`), component builds with `./qb ... package all`. `pyproject.toml` sets black `line-length = 80`.
+- CI: `lint` (`black -l80` on `qubesbuilder`), `mypy --install-types --non-interactive --junit-xml mypy.xml qubesbuilder`, `shellcheck -x -e SC1117 $(grep -l '^#!/bin/\(ba\)\?sh' $(git ls-files))`, `pytest-3 $PYTEST_ARGS $PYTEST_TARGETS` (local runner `./run-tests.sh`, tests in `tests/`, `tests/builder-ci.yml`), and component builds with `./qb ... package all`. `pyproject.toml` sets black `line-length = 80`.
 
 ### qubes-vmm-xen, qubes-linux-kernel (packaging)
 - These carry patch files and spec changes. marmarek applies XSA patches himself, DoS-only XSAs go through stable updates, and unsupported features (xenstore live update) are out (#227, #229, #1427). PRs here are for packaging bugs that users hit (for example linux-kernel#1422).
@@ -109,10 +109,12 @@ Run the same tools locally on the branch and on `main`, with the versions Fedora
 - Reviewer: omeg (Rafał Wojdyła). CRLF line endings, Hungarian notation, `win_perror()` for errors, constants from the protocol headers (`NUM_PAGES`), checks where input enters (`HandleKeypress()`), explicit tools over extension blocklists (#15, #16, #20, #21). Commits often carry `Signed-off-by:` from omeg; ours don't need one.
 - Build: Visual Studio 2022 via `vs2022/` solutions; CI uses `gitlab-host-qwt.yml`.
 
-### mirage/qubes-mirage-firewall (and palainp's unikernels)
-- CI (GitHub Actions): `./build-with.sh docker` and `./build-with.sh podman` must reproduce `qubes-firewall.sha256`; `git ls-files '*.ml' '*.mli' | xargs opam exec -- ocamlformat --inplace` must leave no diff (version from `.ocamlformat`).
+### mirage/qubes-mirage-firewall (and Mirage OCaml libraries / palainp's unikernels)
+- CI (GitHub Actions): `./build-with.sh docker` and `./build-with.sh podman` check that `dist/qubes-firewall.xen` matches `qubes-firewall.sha256`, so a code-changing PR must update `qubes-firewall.sha256` to its new deterministic hash (and verify both builds reproduce it). `.github/workflows/format.yml` auto-formats on `push` (not `pull_request`), so run `git ls-files '*.ml' '*.mli' | xargs opam exec -- ocamlformat --inplace` locally with the exact version pinned in `.ocamlformat` (`0.27.0`) and verify no diff remains. Integration harness lives in `test/test.sh`.
+- Standard Mirage OCaml libraries (`mirage-qubes`, `mirage-net-xen`) build and test with `dune build` and `dune runtest`; fix library bugs in the owning library instead of working around them in `qubes-mirage-firewall`.
 - palainp: issue first, wait for a reaction, and look for the existing ecosystem helper (Randomconv in mirage-tcpip, mnet's fix) before writing our own (#241). Keep unresolved TODOs. No behaviour changes outside the issue (#13).
-- Squash merges use the PR title as the commit subject, so the PR title must read as a clean subject.
+- Squash merges use the PR title as the commit subject, so keep the summary before `[<kind>:<priority>]` (AGENTS.md 7b, C5.1) clean and imperative, and never put the tag in commit messages.
 
 ### Whonix/whonix-firewall (and other Whonix/Kicksecure repos)
-- CI (GitHub Actions): `sudo --preserve-env=CI ./tests/test_firewall_dry_run.sh ./test-output`. Whonix accepts disclosed AI-assisted work (its own repos have AI-authored commits) under the same policy text as Qubes. Larger changes are discussed on the forum first.
+- CI (GitHub Actions): `sudo --preserve-env=CI ./tests/test_firewall_dry_run.sh ./test-output` (note `local-firewall-tests.yml` is gated by `vars.CI_ENABLED_ORG_AI_ASSISTED == 'true'`, so run it locally and test live in a Whonix qube; also check `tests/test_reloadfirewall_errexit.sh` and `usr/share/whonix-ws-firewall/unit_tests/stream_isolation_test`).
+- Whonix/Kicksecure mandates AI disclosure under the same policy text as Qubes (`Policy_On_Artificial_Intelligence`; non-disclosure risks deprioritization or a ban) and requires agreement to `CONTRIBUTING.md`. Shared packages live in `Kicksecure/*` rather than `Whonix/*`; patch the owning upstream repo. Discuss major changes on the forums first.
