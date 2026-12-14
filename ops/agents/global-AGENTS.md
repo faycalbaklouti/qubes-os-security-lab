@@ -6,6 +6,7 @@ The user (burazicu on Matrix and the forum, faycalbaklouti on GitHub) uses **the
 
 ## Required Skills & Prose Subagent
 - Before writing, editing, or reviewing any public GitHub issue, PR, review, comment, advisory, or forum post, load the **`clear-human-communication`** skill.
+- Before writing, revising or judging any patch, PR or issue, also load **`qubes-code-quality`** (the change) and **`qubes-description-quality`** (the text; its D6 filter runs last). Until the user rules on trace limits (asked 14 Dec ~11:15Z), the 6a rule that PR bodies carry the full traces folded still applies; the skills' budgets govern the visible text.
 - For any interaction on `QubesOS/*` repositories, also load the **`qubes-maintainer-review`** skill.
 - **Always delegate user-facing prose to an Opus 5.5 subagent (user standing rule, 2026-12-12):** Whenever drafting or rewriting text for human readers (GitHub issues, PR bodies, code reviews, comments, mailing-list emails, forum posts, advisories, commit messages, or user-facing summaries), run a dedicated subagent on **Claude Opus 5.5** (`anthropic/claude-opus-5-5` / OmO category `unspecified-high`, or `ai-gateway-anthropic/anthropic/claude-opus-5-5` in native OpenCode) to write or polish the prose, passing it all verified facts, commands, and constraints. Never skip Opus 5.5 for public human-facing text unless the current agent is already running on Opus 5.5.
 

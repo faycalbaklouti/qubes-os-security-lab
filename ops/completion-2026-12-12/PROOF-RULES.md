@@ -8,6 +8,7 @@ Inputs: `/srv/qubes-lab/runs/completion-20261212/PX0-proof-inventory/` (`invento
 plan; local copy `/tmp/opencode/completion-20261212/PX0/PLAN.md`). Read `/tmp/opencode/completion-20261212/BRIEF.md`
 first (environments: bare-metal `perf2bm`, nested lab `dom0-raw`, second lab `e2e1-dom0` when announced; perf2bm
 approvals and lock; hygiene). Load skills `clear-human-communication` and `qubes-maintainer-review`.
+Also load `qubes-code-quality` (C4: three arms, built as shipped) and `qubes-description-quality` (D2.6: at most two folded excerpts, full traces linked).
 
 For each PR in your lane:
 1. Re-read the PR live (head SHA, body, comments, reviews, CI). If a maintainer asked for changes, do not
@@ -17,7 +18,7 @@ For each PR in your lane:
    for "before". Copying the changed files over an installed package is acceptable only when you also show the
    installed version and file hashes before and after, and restore them.
 3. Run the real user-facing scenario before (stock) and after (PR head) on a live Qubes OS system, plus a normal-use
-   regression check. Use throwaway qubes named `e2e-<lane>-*` and remove them; back up and restore every dom0 file
+   regression check. Use throwaway qubes and remove them: in your own private lab give them role names (`work`, `vault`, `test-hvm`) so public traces carry no lab names; on shared hosts keep the unique `e2e-<lane>-*` names, and map them to role names in any excerpt meant for publication (say so in the proof README); back up and restore every dom0 file
    you change, under `flock /root/e2e/LOCK` on perf2bm (or the lab's equivalent) for dom0-global steps.
 4. Capture proof in `/srv/qubes-lab/runs/completion-20261212/<lane>/proof/<owner>__<repo>__<number>/`:
    `README.md` (PR head SHA tested; environment and versions (`rpm -q`/`dpkg -l`, `uname -r`, `xl info` xen_version);

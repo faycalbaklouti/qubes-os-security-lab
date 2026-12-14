@@ -4,6 +4,7 @@ These lanes PREPARE upstream submissions for verified findings that were never s
 anything (no issues, PRs, comments, mails, pushes). A separate skeptical judge decides what goes out.
 Read `/tmp/opencode/completion-20261212/BRIEF.md` first (hard rules). Load and follow the skills
 `clear-human-communication` and, for QubesOS/* targets, `qubes-maintainer-review`.
+Also load `qubes-code-quality` for every patch and `qubes-description-quality` for every planned text; run their final checks (C8, D6) before queueing.
 
 Context you must respect:
 - On 11 Dec 2026 marmarek (Qubes lead) wrote on `QubesOS/qubes-vmm-xen#230`: "please do not open minor pull

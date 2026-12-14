@@ -9,6 +9,8 @@ Read first: rule 6b in `~/.config/opencode/AGENTS.md`, the skills `clear-human-c
 `/home/user/ghub` (API). Tools: `/tmp/opencode/completion-20261212/add_traces.py` (re-reads the live body before an edit),
 `log_action.sh` (log every edit).
 
+Also load `qubes-description-quality` and run its D6 filter on every item (and `qubes-code-quality` C8 on PRs): its budgets decide what stays visible.
+
 For each item:
 1. Read the live item: body, every comment and review, the diff (PRs), and the linked proof. Note anything a maintainer
    asked for, quoted or reacted to; that text stays as it is.
