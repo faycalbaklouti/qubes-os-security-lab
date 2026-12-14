@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-14 11:04 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-14 11:14 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -87,6 +87,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U27-PR-GEMINI-REVIEW` | 2026-12-14 10:39 | yes |  | EXP-U27-PR-GEMINI-REVIEW: second-model-family adversarial review of expire-on-resume PR |
 | `EXP-U27-ver` | 2026-12-14 08:40 | yes |  | EXP-U27-ver: independent verification of EXP-U27's two findings |
 | `EXP-U28` | 2026-12-13 17:47 | yes |  | EXP-U28: official Qubes OS documentation recipes, run on Qubes OS 4.3.2 |
+| `EXP-U28-DOC-GEMINI-REVIEW` | 2026-12-14 11:15 | yes |  | EXP-U28-DOC-GEMINI-REVIEW — Summary |
 | `EXP-U28-ver` | 2026-12-14 11:04 | yes |  | EXP-U28-ver: independent verification of the six EXP-U28 documentation findings |
 | `EXP-U29` | 2026-12-13 03:00 | yes |  | EXP-U29 Summary — `libxl` and `xl devd` XenStore Boundary Audit |
 | `EXP-U29-ver` | 2026-12-13 15:56 | yes |  | EXP-U29 Adversarial Verification Summary |
@@ -96,7 +97,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U32` | 2026-12-14 10:54 | no |  |  |
 | `EXP-U33` | 2026-12-14 11:06 | no |  |  |
 | `EXP-U34` | 2026-12-14 11:05 | no |  |  |
-| `EXP-U35` | 2026-12-14 11:05 | no |  |  |
+| `EXP-U35` | 2026-12-14 11:17 | no |  |  |
 | `EXP-U37` | 2026-12-14 10:55 | no |  |  |
 | `EXP-U38` | 2026-12-14 10:50 | yes |  | EXP-U38: dom0's Fedora 41 base, which third-party packages see qube data, and which fixes they lack |
 | `EXP-U39` | 2026-12-14 06:37 | no |  |  |
@@ -105,7 +106,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U4-ver` | 2026-12-12 17:06 | yes | verdicts.json | EXP-U4-ver: Independent Verification & Defensive Regression Review of EXP-U4 |
 | `EXP-U4-xen-e2e` | 2026-12-12 17:47 | yes |  | EXP-U4-xen-e2e Summary |
 | `EXP-U40` | 2026-12-14 10:55 | no |  |  |
-| `EXP-U41` | 2026-12-14 11:04 | no |  |  |
+| `EXP-U41` | 2026-12-14 11:17 | no |  |  |
 | `EXP-U43` | 2026-12-14 10:56 | no |  |  |
 | `EXP-U45` | 2026-12-14 10:56 | no |  |  |
 | `EXP-U46` | 2026-12-14 10:56 | no |  |  |
@@ -113,6 +114,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U5-ver` | 2026-12-12 19:16 | yes |  | EXP-U5-ver summary (12 Dec) |
 | `EXP-U52` | 2026-12-14 10:57 | no |  |  |
 | `EXP-U53` | 2026-12-14 11:05 | no |  |  |
+| `EXP-U54-BSD-GUESTS` | 2026-12-14 11:09 | no |  |  |
 | `EXP-U6` | 2026-12-12 19:01 | yes |  | EXP-U6 — Qubes OS 4.3.2 networking, firewall, updates-proxy and USB-proxy configuration review |
 | `EXP-U7` | 2026-12-12 16:27 | yes |  | EXP-U7: cross-component chains, the shipped policy and RPC matrix, and R4.3 features |
 | `EXP-U7-ver` | 2026-12-12 19:21 | yes | verdicts.json | EXP-U7-ver: Cross-Provider Sceptical Verification & Built-RPM E2E Summary |

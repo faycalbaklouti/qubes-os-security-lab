@@ -2,7 +2,7 @@
 S=/home/user/sec/ledger/lane_exit.state
 NOTE=/home/user/sec/ledger/briefs/GENERIC-RESUME.md
 SSHO="-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none"
-MAX_ATTEMPTS=2
+MAX_ATTEMPTS=4
 touch "$S"
 while true; do
   cur=$(timeout 120 ssh $SSHO aws2 \
