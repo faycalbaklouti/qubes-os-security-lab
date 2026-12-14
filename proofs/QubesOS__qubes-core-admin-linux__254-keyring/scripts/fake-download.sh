@@ -1,8 +1,8 @@
 #!/bin/sh
 # Test stand-in for a compromised UpdateVM, bind-mounted over
 # /usr/lib/qubes/qubes-download-dom0-updates.sh: instead of running dnf it
-# sends what /tmp/r1/mode names.
-mode=$(cat /tmp/r1/mode)
+# sends what /tmp/r2/mode names.
+mode=$(cat /tmp/r2/mode)
 case "$mode" in
     fail)
         echo "fake download: failing on purpose" >&2
@@ -10,7 +10,7 @@ case "$mode" in
     parallel)
         for i in 1 2 3 4; do
             /usr/lib/qubes/qrexec-client-vm dom0 qubes.ReceiveUpdates \
-                /usr/bin/python3 /tmp/r1/sender.py "pkg$i.rpm" 16 8 2>/dev/null &
+                /usr/bin/python3 /tmp/r2/sender.py "pkg$i.rpm" 16 8 2>/dev/null &
             sleep 0.4
         done
         wait
@@ -18,5 +18,5 @@ case "$mode" in
     *)
         sleep 3
         exec /usr/lib/qubes/qrexec-client-vm dom0 qubes.ReceiveUpdates \
-            /usr/lib/qubes/qfile-agent "/tmp/r1/$mode" ;;
+            /usr/lib/qubes/qfile-agent "/tmp/r2/$mode" ;;
 esac

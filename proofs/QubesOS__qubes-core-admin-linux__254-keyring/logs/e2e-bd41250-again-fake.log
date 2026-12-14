@@ -1,0 +1,206 @@
+
+=== [bd41250-again] environment
+hostname: dom0  boot_id: dc06f715-8bb8-4f57-afd0-fb617ae0ad11  date: 2026-12-14T06:01:22Z
+private nested Qubes OS 4.3.2 lab (QEMU/KVM on an AWS host), KSM on at L0
+Qubes release 4.3.2 (R4.3)
+updatevm: sys-firewall, template default-dvm
+qubes-core-dom0-linux-4.4.1-1.r2bd.fc41.x86_64
+qubes-core-dom0-linux-kernel-install-4.4.1-1.r2bd.fc41.x86_64
+qubes-release-4.3-6.fc41.noarch
+qubes-utils-libs-4.3.20-1.fc41.x86_64
+rpm-4.20.1-1.fc41.x86_64
+dnf5-5.2.17.0-1.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+qubes-rpm-oxide-0.2.9-1.fc41.x86_64
+tzdata-2025b-1.fc41.noarch
+keys in dom0's RPM database:
+  1cbe626c  Qubes OS Devel Host Packages Signing Key public key
+  7f3fada4  Qubes OS Release 4.3 Signing Key public key
+  93717b0f  Test key standing in for the Qubes OS 4.4 release key (lab only) <lab-test@invalid> public key
+  9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
+  b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
+  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+7c0074ba3134b38243a34144055f0528e04bc44123d3e6eeecd4b08610d0d150  /usr/bin/qubes-dom0-update
+d636c68f61634a8da9f0d547093e51606626b653887f5a44725bae15269a054d  /usr/libexec/qubes/qubes-receive-updates
+/usr/lib/qubes/qubes-export-repo-keys: not installed
+rpm -V qubes-core-dom0-linux: clean
+  updatevm: a4f0dcfb9317a2ef3539e1991bb54691e1b437d39ba7352bc3e53113b850e180  kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm
+  updatevm: 3e27c54f88cb51a0ac8a7176a59cd8f1beadfc5bf5882b59cab1e2a1b1ed667a  qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm
+  updatevm: fe1aaf60fa0882b36d6139d6a1fe9ba4ebf4a1291f73cc07e85109f9321937ff  qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm
+  updatevm: b38c820783ce6a0b226cf1a366be66dd31581235cbee44e724d584ed6dd3cf8b  r44/qubes-release-4.3-6.fc41.noarch.rpm
+  updatevm: dc85ca170f007406e1a7e15afddbd8518ce8ada7187dd1645eec760fec8605ae  sender.py
+  updatevm: 752f312e50590606a033141ede009dbe148240fe5fabb0d5fdb7e206e459680e  fake-download.sh
+
+=== [bd41250-again] S1 (no update running): the UpdateVM sends the R4.3-signed package while no qubes-dom0-update runs
+  updatevm$ qrexec-client-vm dom0 qubes.ReceiveUpdates qfile-agent qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm
+EOF
+  sender exit: 1
+  /var/lib/qubes/updates/rpm: 
+  /var/lib/qubes/updates/repodata/repomd.xml: absent
+  /var/lib/qubes/updates/keyring.asc: absent
+    qrexec log | No dom0 update in progress
+
+=== [bd41250-again] S2: during qubes-dom0-update the UpdateVM sends a devel-signed package (that repository is not enabled)
+  $ qubes-dom0-update --clean --downloadonly -y
+  keyring.asc while qubes-dom0-update runs: mode 644, keys:
+    7f3fada4  Qubes OS Release 4.3 Signing Key public key
+    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    | Using sys-firewall as UpdateVM for Dom0
+    | Downloading updates. This may take a while...
+    | [0;31m[0m
+  exit: 1
+  /var/lib/qubes/updates/rpm: 
+  /var/lib/qubes/updates/repodata/repomd.xml: absent
+  /var/lib/qubes/updates/keyring.asc: absent
+    qrexec log | Error while verifying qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm signature: b'/var/lib/qubes/updates/rpm/qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm: digests SIGNATURES NOT OK\n'
+
+=== [bd41250-again] S3: during qubes-dom0-update the UpdateVM opens 4 transfers at once (16 MiB each, held open 8 s)
+  qfile-dom0-unpacker processes 2.5 s after the first transfer started: 1
+    | Using sys-firewall as UpdateVM for Dom0
+    | Downloading updates. This may take a while...
+    | [0;31m[0m*** ERROR while receiving updates:
+    | Command '['/usr/libexec/qubes/qfile-dom0-unpacker', '1000', '/var/tmp/qubes-updates-tmppy3oc4vd.UNTRUSTED', '--only-regular-files']' returned non-zero exit status 121.
+    | --> if you want to use packages that were downloaded correctly, use dnf directly now
+    | --> otherwise, you can use --clean to remove left-over packages
+  exit: 1
+  /var/lib/qubes/updates/rpm: 
+  /var/lib/qubes/updates/repodata/repomd.xml: absent
+  /var/lib/qubes/updates/keyring.asc: absent
+    qrexec log | Another update transfer is in progress
+    qrexec log | Another update transfer is in progress
+    qrexec log | Another update transfer is in progress
+    qrexec log | EOF
+    qrexec log | Command '['/usr/libexec/qubes/qfile-dom0-unpacker', '1000', '/var/tmp/qubes-updates-tmppy3oc4vd.UNTRUSTED', '--only-regular-files']' returned non-zero exit status 121.
+
+=== [bd41250-again] S4: during qubes-dom0-update the UpdateVM sends an unstable-signed package
+  -- without --enablerepo
+  $ qubes-dom0-update --clean --downloadonly -y
+  keyring.asc while qubes-dom0-update runs: mode 644, keys:
+    7f3fada4  Qubes OS Release 4.3 Signing Key public key
+    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    | Using sys-firewall as UpdateVM for Dom0
+    | Downloading updates. This may take a while...
+    | [0;31m[0m
+  exit: 1
+  /var/lib/qubes/updates/rpm: 
+  /var/lib/qubes/updates/repodata/repomd.xml: absent
+  /var/lib/qubes/updates/keyring.asc: absent
+    qrexec log | Error while verifying kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm signature: b'/var/lib/qubes/updates/rpm/kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm: digests SIGNATURES NOT OK\n'
+  -- with --enablerepo=qubes-dom0-unstable
+  $ qubes-dom0-update --clean --downloadonly -y --enablerepo=qubes-dom0-unstable
+  keyring.asc while qubes-dom0-update runs: mode 644, keys:
+    7f3fada4  Qubes OS Release 4.3 Signing Key public key
+    9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
+    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    | Using sys-firewall as UpdateVM for Dom0
+    | Downloading updates. This may take a while...
+    | [0;31m[0mUpdating and loading repositories:
+    |  Qubes OS Repository for Dom0           100% |   0.0   B/s |   1.5 KiB |  00m00s
+    | Repositories loaded.
+  exit: 0
+  /var/lib/qubes/updates/rpm: kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm 
+  /var/lib/qubes/updates/repodata/repomd.xml: present
+  /var/lib/qubes/updates/keyring.asc: absent
+  kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm: Signature   : EdDSA/SHA256, Fri Jan 30 17:43:44 2026, Key ID 4baabfdb9baef944
+
+=== [bd41250-again] J1: release change as qubes-dist-upgrade STAGE 2 does it, with --releasever=4.4; the UpdateVM sends qubes-release signed with the stand-in R4.4 key
+  $ qubes-dom0-update --clean --best --allowerasing -y --action=update --releasever=4.4 qubes-release
+  keyring.asc while qubes-dom0-update runs: mode 644, keys:
+    7f3fada4  Qubes OS Release 4.3 Signing Key public key
+    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    | Using sys-firewall as UpdateVM for Dom0
+    | Performing update. This may take a while...
+    | [0;31m[0m
+  exit: 1
+  /var/lib/qubes/updates/rpm: 
+  /var/lib/qubes/updates/repodata/repomd.xml: absent
+  /var/lib/qubes/updates/keyring.asc: absent
+    qrexec log | Error while verifying qubes-release-4.3-6.fc41.noarch.rpm signature: b'/var/lib/qubes/updates/rpm/qubes-release-4.3-6.fc41.noarch.rpm: digests SIGNATURES NOT OK\n'
+qubes-release-4.3-6.fc41.noarch
+
+=== [bd41250-again] J1b: the same package (stand-in R4.4 key, imported in dom0's RPM database) during a plain update
+  $ qubes-dom0-update --clean --downloadonly -y
+  keyring.asc while qubes-dom0-update runs: mode 644, keys:
+    7f3fada4  Qubes OS Release 4.3 Signing Key public key
+    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    | Using sys-firewall as UpdateVM for Dom0
+    | Downloading updates. This may take a while...
+    | [0;31m[0m
+  exit: 1
+  /var/lib/qubes/updates/rpm: 
+  /var/lib/qubes/updates/repodata/repomd.xml: absent
+  /var/lib/qubes/updates/keyring.asc: absent
+    qrexec log | Error while verifying qubes-release-4.3-6.fc41.noarch.rpm signature: b'/var/lib/qubes/updates/rpm/qubes-release-4.3-6.fc41.noarch.rpm: digests SIGNATURES NOT OK\n'
+
+=== [bd41250-again] J2: --repo=qubes-dom0-unstable, the UpdateVM sends the unstable-signed package
+  $ qubes-dom0-update --clean --downloadonly -y --repo=qubes-dom0-unstable
+  keyring.asc while qubes-dom0-update runs: mode 644, keys:
+    7f3fada4  Qubes OS Release 4.3 Signing Key public key
+    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    | Using sys-firewall as UpdateVM for Dom0
+    | Downloading updates. This may take a while...
+    | [0;31m[0m
+  exit: 1
+  /var/lib/qubes/updates/rpm: 
+  /var/lib/qubes/updates/repodata/repomd.xml: absent
+  /var/lib/qubes/updates/keyring.asc: absent
+    qrexec log | Error while verifying kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm signature: b'/var/lib/qubes/updates/rpm/kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm: digests SIGNATURES NOT OK\n'
+
+=== [bd41250-again] J3: --setopt=qubes-dom0-unstable.enabled=1, the UpdateVM sends the unstable-signed package
+  $ qubes-dom0-update --clean --downloadonly -y --setopt=qubes-dom0-unstable.enabled=1
+  keyring.asc while qubes-dom0-update runs: mode 644, keys:
+    7f3fada4  Qubes OS Release 4.3 Signing Key public key
+    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    | Using sys-firewall as UpdateVM for Dom0
+    | Downloading updates. This may take a while...
+    | [0;31m[0m
+  exit: 1
+  /var/lib/qubes/updates/rpm: 
+  /var/lib/qubes/updates/repodata/repomd.xml: absent
+  /var/lib/qubes/updates/keyring.asc: absent
+    qrexec log | Error while verifying kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm signature: b'/var/lib/qubes/updates/rpm/kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm: digests SIGNATURES NOT OK\n'
+
+=== [bd41250-again] J4: --repoid=qubes-dom0-unstable, the UpdateVM sends the unstable-signed package
+  $ qubes-dom0-update --clean --downloadonly -y --repoid=qubes-dom0-unstable
+  keyring.asc while qubes-dom0-update runs: mode 644, keys:
+    7f3fada4  Qubes OS Release 4.3 Signing Key public key
+    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    | Using sys-firewall as UpdateVM for Dom0
+    | Downloading updates. This may take a while...
+    | [0;31m[0m
+  exit: 1
+  /var/lib/qubes/updates/rpm: 
+  /var/lib/qubes/updates/repodata/repomd.xml: absent
+  /var/lib/qubes/updates/keyring.asc: absent
+    qrexec log | Error while verifying kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm signature: b'/var/lib/qubes/updates/rpm/kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm: digests SIGNATURES NOT OK\n'
+
+=== [bd41250-again] U: qubes-dom0-update run with umask 077, the UpdateVM sends the R4.3-signed package
+  $ umask 077; qubes-dom0-update --clean --downloadonly -y
+  keyring.asc while qubes-dom0-update runs: mode 600, keys:
+    7f3fada4  Qubes OS Release 4.3 Signing Key public key
+    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+    | Using sys-firewall as UpdateVM for Dom0
+    | Downloading updates. This may take a while...
+    | [0;31mEOF
+    | [0m
+  exit: 1
+  /var/lib/qubes/updates/rpm: 
+  /var/lib/qubes/updates/repodata/repomd.xml: absent
+  /var/lib/qubes/updates/keyring.asc: absent
+    qrexec log | Traceback (most recent call last):
+    qrexec log |   File "/etc/qubes-rpc/qubes.ReceiveUpdates", line 173, in <module>
+    qrexec log |     main()
+    qrexec log |     ~~~~^^
+    qrexec log |   File "/etc/qubes-rpc/qubes.ReceiveUpdates", line 169, in main
+    qrexec log |     handle_dom0updates(updatevm)
+    qrexec log |     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+    qrexec log |   File "/etc/qubes-rpc/qubes.ReceiveUpdates", line 73, in handle_dom0updates
+    qrexec log |     keyring_fd = os.open(updates_keyring, os.O_RDONLY)
+    qrexec log | PermissionError: [Errno 13] Permission denied: '/var/lib/qubes/updates/keyring.asc'
+
+=== [bd41250-again] S6: the UpdateVM side fails before sending anything
+  $ qubes-dom0-update --clean --downloadonly -y
+  keyring.asc while qubes-dom0-update runs: mode 644, keys:
+    7f3fada4  Qubes OS Release 4.3 Signing Key public key
+    e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+2026-12-14T06:13:20Z stopped bd41250-again at S6 by hand: the UpdateVM sys-firewall stopped answering qrexec calls (qvm-run timeout; memory 3984 of 4000 MB)
