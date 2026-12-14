@@ -1,0 +1,58 @@
+
+### run patched  [2026-12-14T17:57:38Z]
+host dom0 boot_id 67a87fa9-1d40-4abe-a6a0-7488be1aa60a
+qubes-core-dom0-4.3.55-1.rcca1032.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+python3-qubesadmin-4.3.36-1.fc41.noarch
+6.18.66-2.qubes.fc41.x86_64
+installed qubes/ext/admin.py sha256 734277c743d472418eca72cbd9bad6865f2868c1f999f7cad183960f48473e3a: PROTECTED_TAG_PREFIXES=("created-by-","guivm-","audiovm-","relayvm-","backup-restore-",)
+management_dispvm=default-mgmt-dvm, its template fedora-44-xfce
+
+### A. tag calls from test-mgmt, a qube tagged backup-restore-mgmt like the restore disposable, on test-tgt (tagged backup-restore-in-progress)  [2026-12-14T17:57:40Z]
+    test-mgmt: qvm-tags test-tgt add backup-restore-mgmt -> qvm-tags: error: Got empty response from qubesd. See journalctl in dom0 for details. exit=1 
+    test-mgmt: qvm-tags test-tgt add backup-restore-storage -> qvm-tags: error: Got empty response from qubesd. See journalctl in dom0 for details. exit=1 
+    test-mgmt: qvm-tags test-tgt add work -> exit=0 
+    test-mgmt: qvm-tags test-tgt add backup -> exit=0 
+    tags of test-tgt now: audiovm-dom0 backup backup-restore-in-progress created-by-dom0 guivm-dom0 work 
+    test-mgmt: qvm-tags test-tgt del backup-restore-in-progress -> qvm-tags: error: Service call error: Request refused  exit=1 
+    dom0 removes the added tags:
+      dom0 removed backup-restore-mgmt
+      dom0 removed backup-restore-storage
+      dom0 removed work
+      dom0 removed backup
+    tags of test-tgt after cleanup: audiovm-dom0 backup-restore-in-progress created-by-dom0 guivm-dom0 
+
+### B. qubes-issues#11358: a backup whose qube carries backup-restore-mgmt, restored with --paranoid-mode from dom0  [2026-12-14T17:57:50Z]
+    tags of test-src before the backup: audiovm-dom0 backup-restore-mgmt created-by-dom0 guivm-dom0 work 
+
+
+    backup exit 0
+    backup file in test-store: qubes-backup-2026-12-14T175800
+    removed: qvm-check: test-src: non-existent!
+    qvm-backup-restore --paranoid-mode --auto-close -p <passphrase file> -d test-store /home/user/bk/qubes-backup-2026-12-14T175800
+    lab only: the dom0 X server runs only the login greeter, so start the GUI daemon for disp-backup-restore (qubes.WaitForSession needs it)
+      app: Starting restore process in a DisposableVM...
+      app: When operation completes, close its window manually.
+      qubesadmin.backup.dispvm: Restored domain test-src was not tagged with restored-from-backup-* tag
+      qvm-backup-restore: error: qvm-backup-restore failed with 1
+      app: Checking backup content...
+      app: The above VMs will be copied and added to your system.
+      app: Existing VMs will NOT be removed.
+      qubesadmin.backup: -> Restoring test-src...
+      qvm-backup-restore: error: Service call error: Request refused
+      The following VMs are included in the backup:
+      --------------+-------+----------------+-------+-------+
+               name |  type |       template | netvm | label |
+      --------------+-------+----------------+-------+-------+
+       test-src | AppVM | fedora-44-xfce |     - |   red |
+      exit code: 1
+    restore exit 1
+    tags of the restored test-src: audiovm-dom0 created-by-disp-backup-restore guivm-dom0 restored-from-backup-at-2026-12-14 work 
+    qubes tagged backup-restore-mgmt now: 
+
+### C. what the restored test-src may do through the Admin API  [2026-12-14T18:00:56Z]
+    test-src: qvm-ls --raw-list -> Traceback (most recent call last):   File "/usr/bin/qvm-ls", line 5, in <module> qubes listed: 0 
+    test-src: admin.vm.Create.AppVM test-made (Python Admin API) -> exit=1  
+    in dom0: qvm-check: test-made: non-existent! 
+
+### end patched  [2026-12-14T18:01:49Z]
