@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 import argparse
 import concurrent.futures
-import glob
+import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 
 OMO = '/root/.omo/binary-runtime/5.1.107/omo'
@@ -14,16 +16,25 @@ RUNS = '/srv/qubes-lab/runs/completion-20261212'
 SKILLS = '/root/.omo/agent/skills'
 HOME = '/srv/lanes/council'
 SSH = ['ssh', '-n', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', 'aws']
+CRITIC_TIMEOUT = 2400
 POOL = [('openai/gpt-6.3-astra', 'max'), ('ai-gateway/gemini/gemini-4-neon', 'xhigh'), ('anthropic/claude-opus-5-5', 'max'),
         ('anthropic/claude-fable-5-2', 'max'), ('ai-gateway/gemini/gemini-4-carbon', 'high')]
 REFUSAL = re.compile(r"(?i)\b(can(no|')t|won't|unable to|not able to) (help|assist|comply|review|provide)|cyber safeguards|I'm sorry, but")
 KINDS = {
     'plan': 'a plan for a change or a text, with its options and trade-offs, written before any code or prose',
     'patch': 'a patch (diff and commit message) meant for the repository',
+    'shape': "the final tree of a patch that would ship, reviewed as this repository's maintainer who may only remove",
     'prose': 'a PR description or an issue meant for the repository',
     'reply': 'a comment or a review reply meant for a thread in the repository',
     'mail': 'a mailing-list mail (patch, cover letter or reply)',
 }
+SHAPE_QUESTIONS = [
+    'In one sentence, the smallest change that fixes the reported symptom. Does the diff do only that?',
+    'Which function owns the state? List every place in the diff that computes, filters or schedules the same thing, with file and line.',
+    'Which existing helper, constant or test fixture in the repository already does part of this? Name what you searched.',
+    'Which hunks, branches and tests would you delete? Which tests exercise a guard instead of a behaviour?',
+    'What changes beyond the bug: operators, defaults, public behaviour, existing tests?',
+]
 
 
 def family(model):
@@ -50,8 +61,7 @@ def guides(repo, dest):
     else:
         listing = subprocess.run(SSH + [f'ls {RUNS}/STYLE-*/repos/{name}.md {RUNS}/STYLE-*/FAMILY.md 2>/dev/null'],
                                  capture_output=True, text=True, timeout=120).stdout.split()
-        own = [p for p in listing if p.endswith(f'/repos/{name}.md')]
-        for p in own:
+        for p in [p for p in listing if p.endswith(f'/repos/{name}.md')]:
             lane = p.split('/')[-3]
             found.append(fetch('aws:' + p, dest))
             fam = f'{RUNS}/{lane}/FAMILY.md'
@@ -80,29 +90,48 @@ def prompt(args, artifacts, context, guide_files, out):
     ]
     if args.question:
         lines += ['', f'The author asks: {args.question}']
-    lines += [
-        '',
-        'Do this:',
-        '1. List every decision the artifact makes: for code, where the change goes, how it is done, what it reuses or duplicates, what it leaves out, how it is tested; for text, what it says first, what it includes, folds, links or leaves out.',
-        '2. For each decision, say whether this repository\'s maintainers would agree, citing the norms file, a maintainer comment or a merged PR. Where a better option exists, name it.',
-        '3. Check the style of the code or the prose against the norms and the skills. Judge prose in linguistic terms at word, sentence and text level (the D0 checks W1-W10, S1-S11 and T1-T7 of qubes-description-quality), never by counting words; quote each construction you object to with its check code and the rewrite.',
-        '4. Name each trade-off and which side the maintainers would choose.',
-        '5. If the artifact offers options, choose the one the maintainers would prefer, and say why.',
-        '',
-        'Answer with exactly these sections and nothing else:',
-        'BLOCKING:',
-        '- <point> | <why, with the evidence> | <the change that resolves it>',
-        '(write "BLOCKING: none" if nothing blocks submission)',
-        'NON-BLOCKING:',
-        '- <point> | <change>',
-        'CHOICE: <the option you choose and why, or n/a>',
-        'VERDICT: <blocks submission | ready after the non-blocking changes | ready>',
-        '',
-        'Be concrete. Don\'t praise, don\'t restate the artifact, and don\'t rewrite it beyond short replacement lines.',
-    ]
+    if args.kind == 'shape':
+        lines += ['', 'You may only remove: add no code and propose no new branch. A maintainer\'s preference counts only with a link to their comment or merged code. Answer in writing:',
+                  *[f'{i}. {q}' for i, q in enumerate(SHAPE_QUESTIONS, 1)],
+                  '', 'Then answer with exactly these sections:',
+                  'BLOCKING:', '- <hunk, branch or test to delete or shrink, with file and line> | <why, with the evidence> | <what remains>',
+                  '(write "BLOCKING: none" if nothing should go)', 'NON-BLOCKING:', '- <point> | <change>', 'CHOICE: n/a', 'VERDICT: <ship | shrink>']
+    else:
+        lines += [
+            '',
+            'Do this:',
+            '1. List every decision the artifact makes: for code, where the change goes, how it is done, what it reuses or duplicates, what it leaves out, how it is tested; for text, what it says first, what it includes, folds, links or leaves out.',
+            '2. For each decision, say whether this repository\'s maintainers would agree, citing the norms file, a maintainer comment or a merged PR. Where a better option exists, name it. A maintainer\'s preference counts only with a link.',
+            '3. Check the style of the code or the prose against the norms and the skills. Judge prose in linguistic terms at word, sentence and text level (the D0 checks W1-W10, S1-S11 and T1-T7 of qubes-description-quality), never by counting words; quote each construction you object to with its check code and the rewrite.',
+            '4. Name each trade-off and which side the maintainers would choose.',
+            '5. If the artifact offers options, choose the one the maintainers would prefer, and say why.',
+            '',
+            'Answer with exactly these sections and nothing else:',
+            'BLOCKING:',
+            '- <point> | <why, with the evidence> | <the change that resolves it>',
+            '(write "BLOCKING: none" if nothing blocks submission)',
+            'NON-BLOCKING:',
+            '- <point> | <change>',
+            'CHOICE: <the option you choose and why, or n/a>',
+            'VERDICT: <blocks submission | ready after the non-blocking changes | ready>',
+        ]
+    lines += ['', 'Be concrete. Don\'t praise, don\'t restate the artifact, and don\'t rewrite it beyond short replacement lines.']
     path = os.path.join(out, 'PROMPT.md')
     open(path, 'w').write('\n'.join(lines) + '\n')
     return path
+
+
+def stop_group(proc):
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            return
+        try:
+            proc.wait(timeout=10)
+            return
+        except subprocess.TimeoutExpired:
+            continue
 
 
 def run_critic(model, think, prompt_path, out):
@@ -111,16 +140,37 @@ def run_critic(model, think, prompt_path, out):
     os.makedirs(os.path.join(work, 'tmp'), exist_ok=True)
     env = {**os.environ, 'TMPDIR': os.path.join(work, 'tmp')}
     started = time.time()
+    proc = subprocess.Popen([OMO, '--mode', 'json', '-p', '--model', model, '--thinking', think,
+                             f'Read {prompt_path} and follow it exactly. Your final message must contain only the sections it asks for.'],
+                            cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            text=True, start_new_session=True)
+    timer = threading.Timer(CRITIC_TIMEOUT, stop_group, args=(proc,))
+    timer.start()
+    text, code = '', None
     try:
-        r = subprocess.run([OMO, '-p', '--model', model, '--thinking', think,
-                            f'Read {prompt_path} and follow it exactly. Your final message must contain only the sections it asks for.'],
-                           cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=2400)
-        text, code = r.stdout.strip(), r.returncode
-    except subprocess.TimeoutExpired:
-        text, code = '', 'timeout'
+        for line in proc.stdout:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            kind = ev.get('type')
+            if kind == 'message_end':
+                msg = ev.get('message') or {}
+                if msg.get('role') == 'assistant':
+                    parts = [c.get('text', '') for c in msg.get('content') or [] if isinstance(c, dict) and c.get('type') == 'text']
+                    if any(p.strip() for p in parts):
+                        text = '\n'.join(parts).strip()
+            elif kind == 'agent_end':
+                code = 0
+                break
+    finally:
+        timer.cancel()
+        stop_group(proc)
+    if code is None:
+        code = 'timeout' if time.time() - started >= CRITIC_TIMEOUT else 'no agent_end'
     open(os.path.join(out, f'{tag}.md'), 'w').write(text + '\n')
     shutil.rmtree(work, ignore_errors=True)
-    ok = bool(text) and 'VERDICT:' in text and not (len(text) < 400 and REFUSAL.search(text))
+    ok = code == 0 and bool(text) and 'VERDICT:' in text and not (len(text) < 400 and REFUSAL.search(text))
     return {'model': model, 'ok': ok, 'code': code, 'seconds': int(time.time() - started), 'text': text}
 
 
@@ -155,7 +205,6 @@ def main():
     first = [m for m in queue if family(m[0]) != author_family][:2]
     first += [m for m in queue if family(m[0]) == 'anthropic' and m not in first][:1]
     spare = [m for m in queue if m not in first]
-    results = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
         results = list(ex.map(lambda m: run_critic(m[0], m[1], prompt_path, out), first))
     while sum(r['ok'] for r in results) < 3 and spare:
@@ -175,7 +224,7 @@ def main():
                '| critic | state | blocking points | verdict | time |', '|---|---|---|---|---|', *rows, '',
                f'RESULT: {result} ({len(valid)} valid critiques, {total} blocking points)', '',
                'Next step for the author: answer every BLOCKING and NON-BLOCKING point in RESPONSES.md in this folder '
-               '(accepted, with the change, or rejected, with the reason and its evidence), revise, and run the next round.']
+               '(fixed in the owner, fixed with a new branch only if reproduced, out of scope as its own tracker item, or rejected with the reason and its evidence), revise, and run the next round.']
     open(os.path.join(out, 'SUMMARY.md'), 'w').write('\n'.join(summary) + '\n')
     subprocess.run(f'tar cf - -C {HOME} {args.item}/round-{args.round} | ' + ' '.join(x for x in SSH if x != '-n') + f' "mkdir -p {RUNS}/COUNCIL && tar xf - -C {RUNS}/COUNCIL"',
                    shell=True, timeout=300)
