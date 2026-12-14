@@ -20,6 +20,9 @@ ISSUE_URL = re.compile(r"https://github\.com/QubesOS/qubes-issues/issues/(\d+)")
 MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)]+)\)")
 HISTORICAL_20261202 = {9084, *range(11315, 11332)}
 EXPECTED = {9084, 9717, 11308, *range(11315, 11332), 11348, 11350, 11351, 1962, 11310, *range(11354, 11370), *range(11371, 11401), 11403, *range(11404, 11409)}
+# tools/refresh_submissions.py rewrites this page with every issue the audit opened, so it can't
+# be held to the hand-kept inventory above.
+GENERATED = {"docs/submissions.md"}
 CRITICAL_DOCS = (
     "README.md",
     "advisories/README.md",
@@ -55,7 +58,7 @@ def linked_issue_numbers():
         if not raw:
             continue
         rel = raw.decode()
-        if rel.startswith("ops/"):
+        if rel.startswith("ops/") or rel in GENERATED:
             continue
         file = ROOT / rel
         if file.suffix not in (".md", ".log", ".txt") or not file.is_file():
