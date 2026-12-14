@@ -1,0 +1,161 @@
+diff -ruN -x bin -x __pycache__ -x '*.o' -x '*.ko' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order -x build-base.sh -x build_variants.sh -x rebuild_results.py srv/lanes/USBIP-YL-V2/w/harness/fake_usbip.py srv/lanes/USBIP-YL-V3/w/harness/fake_usbip.py
+--- srv/lanes/USBIP-YL-V2/w/harness/fake_usbip.py	2026-12-14 11:56:23.415874431 +0000
++++ srv/lanes/USBIP-YL-V3/w/harness/fake_usbip.py	2026-12-14 13:09:53.005223189 +0000
+@@ -193,6 +193,12 @@
+                     descs.append((off, ln, len(p), 0))
+                     data += p
+                 return descs, data, False
++            if self.scenario == 'np-less':
++                for off, ln in sub[:-1]:
++                    p = self.uvc_packet()
++                    descs.append((off, ln, len(p), 0))
++                    data += p
++                return descs, data, True
+             short = bytes([2, 0x80 | self.fid]) + b'\xAA\xBB'
+             descs = [(off, ln, 0, 0) for off, ln in sub]
+             idx = 1 if self.scenario.endswith('f1') else 0
+@@ -241,7 +247,7 @@
+                                  submitted=[[d[0], d[1]] for d in iso], replied=descs,
+                                  actual=len(data), special=special)
+                     self.pace(len(iso), delay)
+-                    self.send_ret(conn, seq, 0, len(data), len(iso), data, descs)
++                    self.send_ret(conn, seq, 0, len(data), len(descs), data, descs)
+                 else:
+                     self.log(ev='unexpected_submit', ep=epn, dir=direction, tbl=tbl, np=npk)
+                     self.send_ret(conn, seq, EPIPE, 0, 0, b'', [])
+diff -ruN -x bin -x __pycache__ -x '*.o' -x '*.ko' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order -x build-base.sh -x build_variants.sh -x rebuild_results.py srv/lanes/USBIP-YL-V2/w/harness/mk_initramfs.sh srv/lanes/USBIP-YL-V3/w/harness/mk_initramfs.sh
+--- srv/lanes/USBIP-YL-V2/w/harness/mk_initramfs.sh	2026-12-14 11:48:53.397947068 +0000
++++ srv/lanes/USBIP-YL-V3/w/harness/mk_initramfs.sh	2026-12-14 13:06:55.779773497 +0000
+@@ -1,7 +1,7 @@
+ #!/bin/bash
+ # mk_initramfs.sh TAG: build the guest initramfs for kernel variant TAG
+ set -euo pipefail
+-W=/srv/lanes/USBIP-YL-V2/w
++W=/srv/lanes/USBIP-YL-V3/w
+ TAG=$1
+ K=$W/k/$TAG
+ KREL=$(cat $W/k/base/kernel.release)
+diff -ruN -x bin -x __pycache__ -x '*.o' -x '*.ko' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order -x build-base.sh -x build_variants.sh -x rebuild_results.py srv/lanes/USBIP-YL-V2/w/harness/mk_table.py srv/lanes/USBIP-YL-V3/w/harness/mk_table.py
+--- srv/lanes/USBIP-YL-V2/w/harness/mk_table.py	2026-12-14 12:13:30.896166516 +0000
++++ srv/lanes/USBIP-YL-V3/w/harness/mk_table.py	2026-12-14 13:12:10.438470028 +0000
+@@ -4,7 +4,7 @@
+ import re
+ import sys
+ 
+-W = os.environ.get('W', '/srv/lanes/USBIP-YL-V2/w')
++W = os.environ.get('W', '/srv/lanes/USBIP-YL-V3/w')
+ res = json.load(open(f'{W}/logs/results.json'))
+ REPS = [int(x) for x in (sys.argv[1] if len(sys.argv) > 1 else '1,2,3').split(',')]
+ CASES = [
+@@ -13,6 +13,7 @@
+     ('uac-bad-end', 'UAC1 capture reply, frame 0 at offset 100 of a 100-byte buffer, 4 bytes'),
+     ('sg-ok', 'SG ISO IN, no padding (Yongjin\'s request)'),
+     ('sg-bad', 'SG ISO IN reply at offset 4097'),
++    ('uvc-np-less', 'UVC reply carrying 1 of the 2 submitted packets (new for v3)'),
+     ('uvc-normal', 'UVC streaming, full and short packets, 40 frames'),
+     ('uvc-ctl-f0', 'UVC 4-byte packet in frame 0 (control)'),
+     ('uvc-ctl-f1', 'UVC 4-byte packet in frame 1 (control)'),
+@@ -53,7 +54,23 @@
+                 descs.add(' '.join(fr))
+                 if fr and all(f.split(':')[0] == '-71' and f.split(':')[2] == '0' for f in fr):
+                     zeroed += 1
+-    if test.startswith('uvc'):
++    if test == 'uvc-np-less':
++        dc = [r.get('iso_desc_counts', {}) for r in rs]
++        one_c = sum(1 for d in dc if d.get('C:0:0:1'))
++        one_s = sum(1 for d in dc if d.get('S:-115::1'))
++        ecs = sorted({k.split(':')[2] for d in dc for k in d if k.startswith('C:-71:')})
++        kept = sum(1 for r in rs if 'SKIPPED' in ' '.join(r.get('reattach', [])))
++        ra = [re.search(r'REATTACH_UVCCAP_DONE got=(\d+) good=(\d+)', ' '.join(r.get('reattach', []))) for r in rs]
++        ok_ra = sum(1 for m in ra if m and m.group(1) == m.group(2) and int(m.group(1)) >= 5)
++        frames = [re.search(r'got=(\d+) good=(\d+)', ' '.join(r.get('uvccap', []))) for r in rs]
++        if one_c:
++            fr = sorted({f'{m.group(2)}/{m.group(1)}' for m in frames if m})
++            out.append(f'status 0 with 1 packet {one_c}/{n}, URB resubmitted with 1 packet {one_s}/{n}, '
++                       f'connection kept {kept}/{n}, frames intact ' + ', '.join(fr))
++        if eproto:
++            out.append(f'-EPROTO {eproto}/{n}, frames `{" | ".join(sorted(descs))}`, error_count {",".join(ecs)}, '
++                       f'fresh attach 5/5 frames {ok_ra}/{n}')
++    elif test.startswith('uvc'):
+         dec = sum(1 for r in rs if any(o not in ('0', '512') for o in r.get('decode_offsets', {})))
+         frames = [re.search(r'got=(\d+) good=(\d+)', ' '.join(r.get('uvccap', []))) for r in rs]
+         if eproto:
+@@ -94,7 +111,7 @@
+     return '; '.join(out)
+ 
+ 
+-lines = ['| Case | Mainline `09a36f3815fa` | With v2 |', '|---|---|---|']
++lines = ['| Case | Mainline `09a36f3815fa` | With v3 |', '|---|---|---|']
+ for test, label in CASES:
+-    lines.append(f'| {label} | {cell("base", test)} | {cell("yl-v2", test)} |')
++    lines.append(f'| {label} | {cell("base", test)} | {cell("yl-v3", test)} |')
+ print('\n'.join(lines))
+diff -ruN -x bin -x __pycache__ -x '*.o' -x '*.ko' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order -x build-base.sh -x build_variants.sh -x rebuild_results.py srv/lanes/USBIP-YL-V2/w/harness/run_matrix.py srv/lanes/USBIP-YL-V3/w/harness/run_matrix.py
+--- srv/lanes/USBIP-YL-V2/w/harness/run_matrix.py	2026-12-14 11:56:23.416874411 +0000
++++ srv/lanes/USBIP-YL-V3/w/harness/run_matrix.py	2026-12-14 13:09:53.005223189 +0000
+@@ -12,7 +12,7 @@
+ import sys
+ import time
+ 
+-W = '/srv/lanes/USBIP-YL-V2/w'
++W = '/srv/lanes/USBIP-YL-V3/w'
+ RUNS = f'{W}/logs/runs'
+ TESTS = {
+     'uvc-normal':  dict(dev='uvc', scen='normal'),
+@@ -25,6 +25,7 @@
+     'uac-normal':  dict(dev='uac', scen='normal'),
+     'uac-ctl-end': dict(dev='uac', scen='ctl-end', at=6),
+     'uac-bad-end': dict(dev='uac', scen='bad-end', at=6),
++    'uvc-np-less': dict(dev='uvc', scen='np-less', at=4, reattach=True),
+ }
+ 
+ 
+@@ -46,6 +47,14 @@
+     return counts
+ 
+ 
++def desc_counts(mon):
++    counts = {}
++    for m in re.finditer(r' ([SC]) Z[io]:\S+ (-?\d+):\d+:-?\d+(?::(\d+))? (\d+) ', mon):
++        key = ':'.join(g or '' for g in m.groups())
++        counts[key] = counts.get(key, 0) + 1
++    return counts
++
++
+ def decode_offsets(kp):
+     """Offsets of each uvc_video_decode_start() data pointer from its URB buffer."""
+     offs, buf = {}, None
+@@ -71,7 +80,7 @@
+         'kasan': re.findall(r'BUG: KASAN: [^\n]*', dm),
+         'ubsan': re.findall(r'UBSAN: [^\n]*', dm),
+         'oops': re.findall(r'(?:Oops|general protection fault|BUG: unable to handle)[^\n]*', dm),
+-        'vhci_msgs': re.findall(r'[^\n]*(?:recv iso|pad_iso|recv xbuf|total length of iso)[^\n]*', dm),
++        'vhci_msgs': re.findall(r'[^\n]*(?:recv iso|pad_iso|recv xbuf|total length of iso|ISO packets returned)[^\n]*', dm),
+         'uvc_status': re.findall(r'Non-zero status \(-?\d+\) in video completion handler', dm),
+         'uvccap': re.findall(r'^UVCCAP_DONE[^\n]*', serial, re.M),
+         'reattach': re.findall(r'^(?:REATTACH_UVCCAP_DONE[^\n]*|GUEST: REATTACH[^\n]*)', serial, re.M),
+@@ -80,6 +89,7 @@
+         'iso_err_completions': [l for l in mon.splitlines()
+                                 if re.search(r' C Z[io]:\S+ -(?!2:|104:|108:)\d+', l)][:20],
+         'iso_status_counts': status_counts(mon),
++        'iso_desc_counts': desc_counts(mon),
+         'decode_offsets': decode_offsets(section(serial, 'KPROBE')),
+         'vattach': re.findall(r'^VATTACH[^\n]*', serial, re.M),
+         'md5': re.findall(r'^[0-9a-f]{32}  \S+usbip/\S+\.ko', serial, re.M),
+diff -ruN -x bin -x __pycache__ -x '*.o' -x '*.ko' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order -x build-base.sh -x build_variants.sh -x rebuild_results.py srv/lanes/USBIP-YL-V2/w/harness/summarize.py srv/lanes/USBIP-YL-V3/w/harness/summarize.py
+--- srv/lanes/USBIP-YL-V2/w/harness/summarize.py	2026-12-14 12:13:30.894166556 +0000
++++ srv/lanes/USBIP-YL-V3/w/harness/summarize.py	2026-12-14 13:09:53.077221747 +0000
+@@ -6,10 +6,10 @@
+ import os
+ import re
+ 
+-W = os.environ.get('W', '/srv/lanes/USBIP-YL-V2/w')
+-TAGS = ['base', 'yl-v2']
++W = os.environ.get('W', '/srv/lanes/USBIP-YL-V3/w')
++TAGS = ['base', 'yl-v3']
+ TESTS = ['uvc-normal', 'uvc-ctl-f0', 'uvc-ctl-f1', 'uvc-bad-f0', 'uvc-bad-f1',
+-         'sg-ok', 'sg-bad', 'uac-normal', 'uac-ctl-end', 'uac-bad-end']
++         'sg-ok', 'sg-bad', 'uac-normal', 'uac-ctl-end', 'uac-bad-end', 'uvc-np-less']
+ runs = collections.defaultdict(list)
+ for p in sorted(glob.glob(f'{W}/logs/runs/*/result.json')):
+     r = json.load(open(p))
