@@ -18,7 +18,7 @@ SKILLS = '/root/.omo/agent/skills'
 HOME = '/srv/lanes/council'
 SSH = ['ssh', '-n', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', 'aws']
 CRITIC_TIMEOUT = 2400
-CRITIC_SLOTS = 16
+CRITIC_SLOTS = int(os.environ.get('CRITIC_SLOTS', '32' if (os.cpu_count() or 16) >= 24 else '24'))
 POOL = [('openai/gpt-6.3-astra', 'high'), ('ai-gateway/gemini/gemini-4-neon', 'xhigh'), ('anthropic/claude-opus-5-5', 'high'),
         ('anthropic/claude-fable-5-2', 'high'), ('ai-gateway/gemini/gemini-4-carbon', 'high')]
 REFUSAL = re.compile(r"(?i)\b(can(no|')t|won't|unable to|not able to) (help|assist|comply|review|provide)|cyber safeguards|I'm sorry, but")
@@ -190,6 +190,7 @@ def critique(model, think, prompt_path, out):
     timer = threading.Timer(CRITIC_TIMEOUT, stop_group, args=(proc,))
     timer.start()
     text, code = '', None
+    seen_models = []
     try:
         for line in proc.stdout:
             try:
@@ -199,11 +200,16 @@ def critique(model, think, prompt_path, out):
             kind = ev.get('type')
             if kind == 'message_end':
                 msg = ev.get('message') or {}
-                if msg.get('role') == 'assistant':
+                if msg.get('role') == 'assistant' and msg.get('stopReason') != 'error':
+                    mname = msg.get('model')
+                    if mname and mname not in seen_models:
+                        seen_models.append(mname)
                     parts = [c.get('text', '') for c in msg.get('content') or [] if isinstance(c, dict) and c.get('type') == 'text']
                     if any(p.strip() for p in parts):
                         text = '\n'.join(parts).strip()
             elif kind == 'agent_end':
+                if ev.get('willRetry'):
+                    continue
                 code = 0
                 break
     finally:
@@ -214,7 +220,7 @@ def critique(model, think, prompt_path, out):
     open(os.path.join(out, f'{tag}.md'), 'w').write(text + '\n')
     shutil.rmtree(work, ignore_errors=True)
     ok = code == 0 and bool(text) and 'VERDICT:' in text and not (len(text) < 400 and REFUSAL.search(text))
-    return {'model': model, 'ok': ok, 'code': code, 'seconds': int(time.time() - started), 'text': text}
+    return {'model': model, 'actual_models': seen_models, 'ok': ok, 'code': code, 'seconds': int(time.time() - started), 'text': text}
 
 
 def blocking(text):
@@ -261,7 +267,8 @@ def main():
         b = blocking(r['text']) if r['ok'] else []
         total += len(b)
         verdict = re.search(r'VERDICT:\s*(.+)', r['text'])
-        rows.append(f"| {r['model']} | {'ok' if r['ok'] else 'failed or refused (' + str(r['code']) + ')'} | {len(b)} | {verdict.group(1).strip() if verdict else '-'} | {r['seconds']} s |")
+        am = ', '.join(r.get('actual_models') or []) or '-'
+        rows.append(f"| {r['model']} (actual: {am}) | {'ok' if r['ok'] else 'failed or refused (' + str(r['code']) + ')'} | {len(b)} | {verdict.group(1).strip() if verdict else '-'} | {r['seconds']} s |")
     result = 'incomplete' if len(valid) < 2 or len(families) < 1 else 'blocking' if total else 'clean'
     summary = [f'# Council {args.item}, round {args.round} ({args.kind}, {args.repo}), author {args.author}', '',
                '| critic | state | blocking points | verdict | time |', '|---|---|---|---|---|', *rows, '',

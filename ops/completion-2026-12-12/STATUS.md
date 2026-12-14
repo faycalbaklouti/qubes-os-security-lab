@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-14 21:05 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-14 21:22 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -30,8 +30,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `CL-qi` | 2026-12-12 12:04 | yes |  | CL-qi: clarity pass over open qubes-issues by faycalbaklouti (12 Dec) |
 | `CLOSE-11414` | 2026-12-14 19:23 | yes |  | CLOSE-11414: summary |
 | `COMMENTS-20261214` | 2026-12-14 04:30 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
-| `COMMUNITY-SEC-DRAFT` | 2026-12-14 20:17 | no |  |  |
-| `COUNCIL` | 2026-12-14 21:05 | no |  |  |
+| `COMMUNITY-SEC-DRAFT` | 2026-12-14 21:19 | no |  |  |
+| `COUNCIL` | 2026-12-14 21:22 | no |  |  |
 | `COVERAGE-GAPS-20261214` | 2026-12-14 06:31 | no |  |  |
 | `D-onion-grater-hsdesc` | 2026-12-12 12:53 | yes | results.json | Lane D: onion-grater cross-workstation HS_DESC observation |
 | `D-review-fable` | 2026-12-12 08:14 | yes | results.json | Hostile review of the onion-grater HS_DESC fix (lane D) |
@@ -44,9 +44,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DEEP-ATTRIB` | 2026-12-14 15:44 | no |  |  |
 | `DOCS-ADV-01` | 2026-12-14 19:41 | no |  |  |
 | `DOCS-ADV-02-1` | 2026-12-14 19:30 | no |  |  |
-| `DOCS-ADV-02-2` | 2026-12-14 20:25 | no |  |  |
+| `DOCS-ADV-02-2` | 2026-12-14 21:07 | no |  |  |
 | `DOCS-ADV-02-3` | 2026-12-14 19:47 | no |  |  |
-| `DOCS-FRONT` | 2026-12-14 19:30 | no |  |  |
+| `DOCS-FRONT` | 2026-12-14 21:20 | no |  |  |
 | `DOCS-PAGES` | 2026-12-14 20:09 | no |  |  |
 | `DOCS-PROOFS-01` | 2026-12-14 20:23 | no |  |  |
 | `DOCS-PROOFS-02` | 2026-12-14 20:41 | no |  |  |
@@ -134,7 +134,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U36-ver` | 2026-12-14 20:29 | yes |  | EXP-U36 verification, 14 December 2026 |
 | `EXP-U37` | 2026-12-14 15:29 | no |  |  |
 | `EXP-U38` | 2026-12-14 10:50 | yes |  | EXP-U38: dom0's Fedora 41 base, which third-party packages see qube data, and which fixes they lack |
+| `EXP-U38-FABLE-BODY` | 2026-12-14 21:22 | no |  |  |
 | `EXP-U38-FABLE-PATCH` | 2026-12-14 20:39 | yes |  | EXP-U38-FABLE-PATCH: final patch for EXP-U38-01 in QubesOS/qubes-manager |
+| `EXP-U38-PR-TEXT` | 2026-12-14 21:17 | no |  |  |
 | `EXP-U38-ver` | 2026-12-14 12:09 | yes |  | EXP-U38-ver: Adversarial Verification of EXP-U38 (dom0 Fedora 41 Third-Party Fix Gaps) |
 | `EXP-U39` | 2026-12-14 16:37 | yes |  | EXP-U39 Summary: Xen 4.19.6-7 MSI, MSI-X, and IOMMU Teardown Audit |
 | `EXP-U39-XEN-FABLE` | 2026-12-14 21:05 | no |  |  |
@@ -146,7 +148,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U40` | 2026-12-14 14:59 | yes |  | EXP-U40: Debian, minimal and GNOME templates compared with fedora-44-xfce, plus Flatpak and GNOME Software |
 | `EXP-U40-ver` | 2026-12-14 15:45 | yes |  | EXP-U40-ver: Independent Adversarial Verification of Audit Lane EXP-U40 |
 | `EXP-U41` | 2026-12-14 15:18 | yes |  | EXP-U41: SR-IOV Virtual Functions for Qubes — Audit Summary |
-| `EXP-U41-01-FABLE` | 2026-12-14 21:01 | no |  |  |
+| `EXP-U41-01-FABLE` | 2026-12-14 21:07 | no |  |  |
 | `EXP-U41-02-FABLE` | 2026-12-14 20:19 | no |  |  |
 | `EXP-U41-ver` | 2026-12-14 16:19 | yes |  | EXP-U41-ver: adversarial verification of EXP-U41 (SR-IOV: igb, qubes-core-admin#1013, xe, Xen) |
 | `EXP-U42` | 2026-12-14 17:50 | yes |  | EXP-U42 summary: UEFI-booted R4.3.2 install, xen.efi and unified-image paths |
@@ -194,17 +196,17 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U9` | 2026-12-12 16:33 | yes |  | EXP-U9 summary: installer, first boot, LUKS, dracut and repository trust (Qubes OS 4.3.2) |
 | `EXP-U9-ver` | 2026-12-12 17:29 | yes |  | EXP-U9-ver Summary: Cross-Provider Adversarial & End-to-End Verification |
 | `F-mail-ledger` | 2026-12-12 07:02 | yes |  | Lane F: mailing-list ledger (12 Dec 2026, ~07:00 UTC) |
-| `FINDINGS-EXP-U32` | 2026-12-14 20:24 | no |  |  |
+| `FINDINGS-EXP-U32` | 2026-12-14 21:20 | no |  |  |
 | `FINDINGS-EXP-U33` | 2026-12-14 20:08 | no |  |  |
 | `FINDINGS-EXP-U35` | 2026-12-14 20:20 | no |  |  |
 | `FINDINGS-EXP-U38` | 2026-12-14 20:03 | no |  |  |
 | `FINDINGS-EXP-U40` | 2026-12-14 19:46 | no |  |  |
 | `FINDINGS-EXP-U41` | 2026-12-14 20:08 | no |  |  |
-| `FINDINGS-EXP-U42` | 2026-12-14 19:46 | no |  |  |
+| `FINDINGS-EXP-U42` | 2026-12-14 21:18 | no |  |  |
 | `FINDINGS-EXP-U43` | 2026-12-14 20:48 | no |  |  |
 | `FINDINGS-EXP-U44` | 2026-12-14 20:54 | no |  |  |
-| `FINDINGS-EXP-U46` | 2026-12-14 20:27 | no |  |  |
-| `FINDINGS-EXP-U49` | 2026-12-14 20:38 | no |  |  |
+| `FINDINGS-EXP-U46` | 2026-12-14 21:06 | no |  |  |
+| `FINDINGS-EXP-U49` | 2026-12-14 21:22 | no |  |  |
 | `FINDINGS-SWEEP` | 2026-12-14 19:06 | yes |  | FINDINGS-SWEEP |
 | `FW44` | 2026-12-12 13:41 | yes |  | FW44: empty firewall rule list rejected on core-admin `main` (Qubes 4.4) |
 | `G-e2e-usbip2` | 2026-12-12 10:17 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
@@ -317,7 +319,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-12 15:42 | no |  |  |
 | `JQ8-1006` | 2026-12-12 15:47 | no |  |  |
 | `JQ9-T6live` | 2026-12-12 16:16 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-14 20:47 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-14 21:09 | no |  |  |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-12 13:38 | no |  |  |
@@ -404,27 +406,27 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-20261214` | 2026-12-14 14:07 | no |  |  |
 | `RESUBMIT-ATTRIB` | 2026-12-14 15:41 | yes |  | RESUBMIT-ATTRIB: which models did each step of our 240 open issues and PRs |
 | `RESUBMIT-CODE-anaconda` | 2026-12-14 20:50 | yes |  | RESUBMIT-CODE-anaconda: summary |
-| `RESUBMIT-CODE-core-admin` | 2026-12-14 21:04 | yes |  | RESUBMIT-CODE-core-admin: summary |
+| `RESUBMIT-CODE-core-admin` | 2026-12-14 21:08 | yes |  | RESUBMIT-CODE-core-admin: summary |
 | `RESUBMIT-CODE-core-admin-w2a` | 2026-12-14 20:41 | no |  |  |
 | `RESUBMIT-CODE-core-admin-w2b` | 2026-12-14 20:12 | yes |  | RESUBMIT-CODE-core-admin-w2b Summary |
 | `RESUBMIT-CODE-core-admin-w2c` | 2026-12-14 20:53 | no |  |  |
-| `RESUBMIT-CODE-core-admin-w2d` | 2026-12-14 21:05 | no |  |  |
+| `RESUBMIT-CODE-core-admin-w2d` | 2026-12-14 21:20 | no |  |  |
 | `RESUBMIT-CODE-core-agent-linux-w2b` | 2026-12-14 16:20 | no |  |  |
 | `RESUBMIT-CODE-core-qrexec` | 2026-12-14 19:52 | yes |  | RESUBMIT-CODE-core-qrexec: summary |
-| `RESUBMIT-CODE-dist-upgrade` | 2026-12-14 21:00 | no |  |  |
+| `RESUBMIT-CODE-dist-upgrade` | 2026-12-14 21:19 | no |  |  |
 | `RESUBMIT-CODE-doc` | 2026-12-14 18:23 | yes |  | RESUBMIT-CODE-doc: summary (14 Dec 2026) |
 | `RESUBMIT-CODE-gui-daemon` | 2026-12-14 20:53 | no |  |  |
 | `RESUBMIT-CODE-mgmt-salt` | 2026-12-14 21:00 | no |  |  |
 | `RESUBMIT-ISSUES-qi-1` | 2026-12-14 17:55 | yes |  | RESUBMIT-ISSUES-qi-1: summary (interim, council round 1 running) |
-| `RESUBMIT-ISSUES-qi-2` | 2026-12-14 21:04 | no |  |  |
-| `RESUBMIT-ISSUES-qi-3` | 2026-12-14 21:03 | no |  |  |
+| `RESUBMIT-ISSUES-qi-2` | 2026-12-14 21:16 | no |  |  |
+| `RESUBMIT-ISSUES-qi-3` | 2026-12-14 21:15 | no |  |  |
 | `RESUBMIT-ISSUES-qi-4` | 2026-12-14 20:44 | no |  |  |
 | `RESUBMIT-ISSUES-qi-5` | 2026-12-14 20:59 | no |  |  |
-| `RESUBMIT-ISSUES-qi-7` | 2026-12-14 20:23 | yes |  | RESUBMIT-ISSUES-qi-7: summary (interim, council round 1 running) |
+| `RESUBMIT-ISSUES-qi-7` | 2026-12-14 21:11 | yes |  | RESUBMIT-ISSUES-qi-7: summary (interim, council round 1 running) |
 | `RESUBMIT-ISSUES-qi-8` | 2026-12-14 20:00 | no |  |  |
-| `RESUBMIT-PROSE-core-qrexec` | 2026-12-14 21:01 | no |  |  |
-| `RESUBMIT-PROSE-doc` | 2026-12-14 20:52 | no |  |  |
-| `REV-255-FABLE` | 2026-12-14 21:00 | yes |  | REV-255-FABLE: final revision of QubesOS/qubes-core-admin-linux#255 (dracut and the LVM devices file) |
+| `RESUBMIT-PROSE-core-qrexec` | 2026-12-14 21:08 | no |  |  |
+| `RESUBMIT-PROSE-doc` | 2026-12-14 21:18 | no |  |  |
+| `REV-255-FABLE` | 2026-12-14 21:19 | yes |  | REV-255-FABLE: final revision of QubesOS/qubes-core-admin-linux#255 (dracut and the LVM devices file) |
 | `REV-255-UKI` | 2026-12-14 08:57 | yes |  | REV-255-UKI: revision of QubesOS/qubes-core-admin-linux#255 for the no-hostonly (signed UKI) initramfs |
 | `REV-999-DEDUP` | 2026-12-14 16:36 | yes |  | REV-999-DEDUP: QubesOS/qubes-core-admin#999 rewritten without the duplication |
 | `REYNIR-19-REPLY` | 2026-12-14 10:34 | yes |  | REYNIR-19-REPLY: summary (14 Dec 2026) |
@@ -468,7 +470,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `T5` | 2026-12-12 13:31 | no |  |  |
 | `T6` | 2026-12-12 14:55 | yes |  | Lane T6: sweep section 3 bookkeeping |
 | `T6-live` | 2026-12-12 16:08 | yes | status.json | Lane T6-live: live checks of the three T6 open items |
-| `TIGHTEN-COMMENTS` | 2026-12-14 20:48 | no |  |  |
+| `TIGHTEN-COMMENTS` | 2026-12-14 21:06 | yes |  | TIGHTEN-COMMENTS: rewrites of eleven posted comments and reviews (14 Dec 2026) |
 | `TIGHTEN-POSTS-20261214` | 2026-12-14 12:06 | yes |  | TIGHTEN-POSTS-20261214: tightened in-place edits of our posts from the last 24 hours |
 | `TR-issues` | 2026-12-14 08:41 | no |  |  |
 | `TR2a` | 2026-12-12 13:19 | yes |  | TR2a summary (12 Dec 2026) |

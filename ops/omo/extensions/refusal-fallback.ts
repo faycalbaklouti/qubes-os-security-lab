@@ -11,8 +11,11 @@
 // down, so steer delivery can miss continuation and race with agent_settled's restore.
 // omo blocks an active goal when a policy refusal ends a turn; when this extension re-runs that turn it reopens a goal
 // blocked for exactly that reason (and for no other), so a refusal never stops a goal.
+// Goal-driven sessions rarely settle, so turn_end (after every model step) also ends an expired stay and, after
+// returnAfterMinutes on a non-Claude model chosen by the availability fallback, returns a session that started on
+// Claude to its first model (at homeLevel when set); a model that still fails just falls back again.
 // Config: <agent dir>/refusal-fallback.json {"enabled", "cwdPrefixes", "chain", "stayAfterEpisodes", "stayMinutes",
-// "maxStayMinutes", "retryDelaysMinutes", "softRefusals"}; environment overrides: REFUSAL_FALLBACK_CHAIN (comma list),
+// "maxStayMinutes", "retryDelaysMinutes", "softRefusals", "returnAfterMinutes", "homeLevel"}; environment overrides: REFUSAL_FALLBACK_CHAIN (comma list),
 // REFUSAL_FALLBACK_SCOPE (colon list), REFUSAL_FALLBACK_STAY ("<episodes>:<minutes>"), REFUSAL_FALLBACK_RETRY
 // ("<minutes>,<minutes>").
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
@@ -37,9 +40,9 @@ type Retry = { primary: Ref; primaryLevel: Level; original: Part[]; toolCalls: s
 type PendingDecline = { declinedBy?: Ref; original: Part[]; toolCalls: string[] };
 type Saved = { active: boolean; primary?: Ref; primaryLevel?: Level; rung?: Rung; until?: number; minutes?: number; retry?: Retry };
 type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; stayAfterEpisodes: number; stayMinutes: number;
-  maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean };
+  maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean; returnAfterMinutes: number; homeLevel?: Level };
 
-const VERSION = "2026-12-14.3";
+const VERSION = "2026-12-14.4";
 const STATE_ENTRY = "refusal-fallback.state";
 const LOADED_ENTRY = "refusal-fallback.loaded";
 const SOFT_ENTRY = "refusal-fallback.soft";
@@ -71,6 +74,11 @@ const SOFT_HISTORY = {
     entry.type === "custom" && entry.customType === SOFT_ENTRY && typeof entry.data?.timestamp === "number"
       ? [...list, entry.data.timestamp] : list,
 };
+const FIRST_MODEL = {
+  initial: (): Ref | undefined => undefined,
+  add: (first: Ref | undefined, entry: { type?: string; provider?: string; modelId?: string }) =>
+    first ?? (entry.type === "model_change" && entry.provider && entry.modelId ? { provider: entry.provider, id: entry.modelId } : undefined),
+};
 
 const isLevel = (value: string | undefined): value is Level => LEVELS.some((level) => level === value);
 const fmt = (ref: Ref) => `${ref.provider}/${ref.id}`;
@@ -94,7 +102,7 @@ const agentDirectory = () => process.env.SENPI_CODING_AGENT_DIR ?? process.env.P
 function loadConfig(): Config {
   const path = join(agentDirectory(), "refusal-fallback.json");
   const raw: { enabled?: boolean; cwdPrefixes?: string[]; chain?: string[]; stayAfterEpisodes?: number; stayMinutes?: number;
-    maxStayMinutes?: number; retryDelaysMinutes?: number[]; softRefusals?: boolean } =
+    maxStayMinutes?: number; retryDelaysMinutes?: number[]; softRefusals?: boolean; returnAfterMinutes?: number; homeLevel?: string } =
     existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   const chain = process.env.REFUSAL_FALLBACK_CHAIN?.split(",") ?? raw.chain ?? [];
   const [stayEpisodes, stayMinutes] = numbers(process.env.REFUSAL_FALLBACK_STAY) ?? [];
@@ -107,6 +115,8 @@ function loadConfig(): Config {
     maxStayMinutes: raw.maxStayMinutes ?? 240,
     retryDelaysMinutes: numbers(process.env.REFUSAL_FALLBACK_RETRY) ?? raw.retryDelaysMinutes ?? [0.5, 5, 20],
     softRefusals: raw.softRefusals ?? true,
+    returnAfterMinutes: raw.returnAfterMinutes ?? 10,
+    homeLevel: isLevel(raw.homeLevel) ? raw.homeLevel : undefined,
   };
 }
 
@@ -210,6 +220,8 @@ export default function refusalFallback(pi: ExtensionAPI) {
   let pendingRetry: Retry | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let lastCtx: ExtensionContext | undefined;
+  let homeModel: Ref | undefined;
+  let offHomeSince: number | undefined;
   const episodeStarts: number[] = [];
   const softRefused = new Set<number>();
 
@@ -345,6 +357,9 @@ export default function refusalFallback(pi: ExtensionAPI) {
       stayAfterEpisodes: config.stayAfterEpisodes, stayMinutes: config.stayMinutes, maxStayMinutes: config.maxStayMinutes,
       retryDelaysMinutes: config.retryDelaysMinutes, softRefusals: config.softRefusals }, { startupBookkeeping: true });
     for (const timestamp of await ctx.sessionManager.reduceHistory(SOFT_HISTORY)) softRefused.add(timestamp);
+    const first: Ref | undefined = await ctx.sessionManager.reduceHistory(FIRST_MODEL);
+    const startModel: Ref | undefined = first ?? (ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined);
+    homeModel = startModel?.id.includes("claude") ? startModel : undefined;
     const saved: Saved | undefined = await ctx.sessionManager.reduceHistory(LATEST_STATE);
     if (saved?.retry) {
       pendingRetry = saved.retry;
@@ -429,5 +444,31 @@ export default function refusalFallback(pi: ExtensionAPI) {
       await restore(ctx, over, "stay over");
     }
     if (pendingRetry && Date.now() >= pendingRetry.at) await fireRetry();
+  });
+
+  pi.on("turn_end", async (_event, ctx: ExtensionContext) => {
+    lastCtx = ctx;
+    if (episode || pendingDecline) return;
+    if (stay) {
+      if (Date.now() < stay.until) return;
+      const over = stay;
+      stay = undefined;
+      lastStay = { endedAt: Date.now(), minutes: over.minutes };
+      await restore(ctx, over, "stay over");
+      return;
+    }
+    const current: Ref | undefined = ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined;
+    if (!homeModel || config.returnAfterMinutes <= 0 || !current || current.id.includes("claude")) {
+      offHomeSince = undefined;
+      return;
+    }
+    offHomeSince ??= Date.now();
+    const minutes = (Date.now() - offHomeSince) / 60_000;
+    if (minutes < config.returnAfterMinutes) return;
+    const home = ctx.modelRegistry.find(homeModel.provider, homeModel.id);
+    if (!home || !(await pi.setSessionModel(home))) return;
+    if (config.homeLevel) pi.setSessionThinkingLevel(config.homeLevel);
+    offHomeSince = undefined;
+    ctx.ui.notify(`Refusal fallback: back on ${fmt(homeModel)} after ${Math.round(minutes)} min on ${fmt(current)} (availability fallback)`, "info");
   });
 }
