@@ -8,7 +8,7 @@ Inputs: `/srv/qubes-lab/runs/completion-20261212/PX0-proof-inventory/` (`invento
 plan; local copy `/tmp/opencode/completion-20261212/PX0/PLAN.md`). Read `/tmp/opencode/completion-20261212/BRIEF.md`
 first (environments: bare-metal `perf2bm`, nested lab `dom0-raw`, second lab `e2e1-dom0` when announced; perf2bm
 approvals and lock; hygiene). Load skills `clear-human-communication` and `qubes-maintainer-review`.
-Also load `qubes-code-quality` (C4: three arms, built as shipped) and `qubes-description-quality` (D2.6: the full traces stay folded in the PR, per the user's 14 Dec decision; the visible text stays within budget).
+Also load `qubes-code-quality` (C4: three arms, built as shipped) and `qubes-description-quality` (D2.6: the full traces stay folded in the PR, per the user's 14 Dec decision; the visible text passes D0 and its length is reference data; run `~/.omo/agent/skills/qubes-description-quality/tools/style-check` `--kind pr-body` after every body edit and `--kind issue` on every proof README and advisory before publishing).
 
 For each PR in your lane:
 1. Re-read the PR live (head SHA, body, comments, reviews, CI). If a maintainer asked for changes, do not

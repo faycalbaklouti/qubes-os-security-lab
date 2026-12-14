@@ -4,6 +4,7 @@ Goal: protect Qubes OS security at every boundary by auditing the real shipped d
 cross-component compositions that earlier single-repo QubesOS passes did not cover.
 
 Write-ups meant for upstream follow `qubes-description-quality` (D3 issues, D4 security grounds); patches follow `qubes-code-quality`.
+Run `~/.omo/agent/skills/qubes-description-quality/tools/style-check` with `--kind issue` (or `pr-body`, or `mail` for list mail) on each write-up and `--kind commit-msg` on each commit before queueing.
 
 ## Hard rules
 1. **Real shipped R4.3.2 code first:** check the exact RPM/package versions installed on `perf3bm` (`ssh perf3bm`, read-only

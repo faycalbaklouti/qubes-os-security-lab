@@ -1,120 +1,186 @@
-# Per-repository practice: the commands CI runs, test layout, commit style
+# Repository index
 
-Read from the lab clones (`/srv/qubes-lab/repos/<repo>` on the lab host, upstream default branch `origin/main` or `origin/master`, 14 Dec 2026 10:14 UTC) and from the shared CI templates in https://github.com/QubesOS/qubes-continuous-integration. Before you rely on a line here, check it against the repository's current `.gitlab-ci.yml`. Templates change.
+Read `repos/<repo>.md` of the repository you are changing before you write any code there (SKILL.md C0.0), and its
+family guide in `families/`. Each guide gives, in a table at its top, the exact test and lint commands, the helpers a
+change must reuse and the test fixtures a new test goes into; below it, the repository's code style, commit and PR
+habits and what its reviewers ask for, each measured on its own history (commits by people since Dec 2024, the 200
+most recently updated PRs, as of 14 Dec 2026).
 
-Commit statistics cover the last 300 non-merge commits of the default branch. "Prefixed" counts subjects shaped like `component: summary`.
+Commands below are the ones CI runs, or the build that stands in for tests where a repository has none. "none in CI"
+means no lint job exists: then run nothing that reformats files, and match the file you edit. Lengths and counts in
+the guides are reference data for judging a draft, never a pass or fail line.
 
-## Shared CI jobs (QubesOS/*)
-
-The `.lint` job (`common.yml`) runs black on `${DIR:-.}` and, when a `.pylintrc` exists and `SKIP_PYLINT` isn't 1, pylint:
-
-    black -l80 -v --diff --color --check --extend-exclude artifacts/ ${DIR:-.}
-    pylint-3 $PYLINT_ARGS --ignore=artifacts ${DIR:-.}
-
-`BLACK_ARGS` defaults to `-l80`. A repository's `lint:` or `checks:black:` job may override it. The `.shellcheck` job runs `shellcheck -x -e SC1117` on every shell script git tracks. Build and openQA jobs come from `r4.3/` or `devel/` `gitlab-*.yml`. A red `checks:*` job on `main` with the same messages isn't caused by your change (see SKILL C4.6).
-
-Run the same tools locally on the branch and on `main`, with the versions Fedora ships (CI installs pylint unpinned).
-
-## Summary
-
-| Repository | Tests (CI command) | Lint / format | Line length | Tests live in | Subject style (median / p90 chars) |
+| Repository | Family | Languages | Test | Lint | Guide |
 |---|---|---|---|---|---|
-| qubes-core-admin | `./run-tests` | black on `qubes/`, pylint, mypy | 80 | `qubes/tests/` (+ `tests/`) | 47 / 62; prefix in half (`tests:`, `vm:`, `storage/reflink:`, `api/admin:`) |
-| qubes-core-admin-client | `python3 -m build --no-isolation`, `xvfb-run ./run-tests` | pylint, ruff config | 80 | `qubesadmin/tests/` | 38 / 58; `doc:`, `tests:`, `qvm-template:` |
-| qubes-core-admin-linux | `./run-tests.sh` | black + pylint on `vmupdate/`, mypy | 80 | `vmupdate/tests/` | 37 / 60; mostly prefixed (`vmupdate:`, `qubes-vm-update:`) |
-| qubes-core-agent-linux | `./run-tests`, `shellcheck -e SC1117` | shellcheck | 80 | `qubesagent/test_*.py` | 44 / 67; `archlinux:`, `rpm:`, `network:` |
-| qubes-core-qrexec | `xvfb-run ./run-tests`, `./run-vim-tests`, `make -C fuzz test` | black + pylint on `qrexec/` | 80 | `qrexec/tests/`, `fuzz/` | 43 / 57; `tests:`, `qrexec-client:`, `daemon:` |
-| qubes-core-qubesdb | builds only | none | 80 (C) | `fuzz/` | 32 / 55; `daemon:`, `client:`, `windows:` |
-| qubes-gui-daemon | builds only | black on `qubesguidaemon/` | 80 | `qubesguidaemon/tests/` | 36 / 58; `xside:`, `q-dev:`, `pulse:` |
-| qubes-gui-agent-linux | builds, openQA | none in repo CI | 80 (C) | none | 37 / 61; `vmside:`, `pipewire:`, `rpm:` |
-| qubes-linux-utils | unittest on `imgconverter`, `make -C qrexec-lib check`, `gptfixer/test.sh` | none | 80 | `imgconverter/`, `qrexec-lib/` | 34 / 55; `debian:`, `initramfs:`, `qrexec-lib/pack:` |
-| qubes-desktop-linux-manager | `xvfb-run ./run-tests.sh` (pytest) | `checks:black` `-l88`, pylint `--rcfile=.pylintrc`, mypy | 88 | `qubes_config/tests/`, `qui/tests/`, `qui/updater/tests/` | 40 / 55; `updater:`, `q-dev:` |
-| qubes-manager | `make ui res`, `xvfb-run ./run-tests.sh`, screenshot job | pylint (`.pylintrc` max 88; no black in CI) | 88 | `qubesmanager/tests/` | 40 / 56; mostly plain sentences |
-| qubes-desktop-linux-common | `python3 -m pylint qubesappmenus`, unittest | pylint | 80 | `qubesappmenus/tests.py` | 34 / 62; `appmenus:`, `tests:` |
-| qubes-app-linux-usb-proxy | builds, openQA | mypy on `qubesusbproxy` | 80 | `qubesusbproxy/tests.py` | 30 / 55; `q-dev:` |
-| qubes-mgmt-salt | builds only | none in repo CI | 80 | `tests/` (repo scripts; `tests/tests-salt-call` in `dom0-qvm`) | 38 / 70; `qubesctl:`, `components:` |
-| qubes-builderv2 | `./run-tests.sh`, `pytest-3` jobs, component builds | `lint` (black `-l80` on `qubesbuilder`), mypy, `shellcheck -x -e SC1117` | 80 | `tests/` | the lab clone is shallow (1 commit), so check upstream `git log` |
-| qubes-vmm-xen | builds, openQA | none | n/a (patches) | none | 23 / 47; `rpm:`, `archlinux:`, "Apply XSA-N patches" (maintainer) |
-| qubes-linux-kernel | builds, openQA | none | n/a (patches) | none | 23 / 52; "Apply XSA-N patch", "version X" |
-| qubes-core-agent-windows, qubes-gui-agent-windows | Windows builds (`gitlab-host-qwt.yml`) | none | 80, CRLF | `test/` (gui) | 33-37 / 50-57; `qrexec-agent:`, `gui-agent:`, Signed-off-by common |
-| qubes-anaconda-addon | builds only | none | 80 | none | 34 / 53; plain sentences |
-| mirage/qubes-mirage-firewall | GitHub: reproducible Docker/Podman build hash, `ocamlformat` | `ocamlformat` version from `.ocamlformat` (0.27.0, `profile = conventional`) | ocamlformat | `test/` | squash merges use the PR title |
-| Whonix/whonix-firewall | GitHub: `tests/test_firewall_dry_run.sh` | none | n/a | `tests/` | 24 / 61; `ci:`, `whonix-firewall-restarter:` |
+| openqa-tests-qubesos | build-ci | Perl, Python | the affected openQA job (an `openQArun` comment on the PR, or a private openQA instance) | none in CI | [repos/openqa-tests-qubesos.md](repos/openqa-tests-qubesos.md) |
+| panic_report | tools-misc | JavaScript | `python3 -m http.server -d src 8000`, then open the sample URL from `README.md` in a browser | none in CI | [repos/panic_report.md](repos/panic_report.md) |
+| qubes-anaconda | installer | packaging (spec, Debian, Makefile) | `./qb -c anaconda -d host-fc41 package fetch prep build`, then an installer run (or `inst.updates=`) | none in CI (`python3 -m py_compile` on touched files) | [repos/qubes-anaconda.md](repos/qubes-anaconda.md) |
+| qubes-anaconda-addon | installer | Python | `./qb -c anaconda-addon -d host-fc41 package fetch prep build`, then a first-boot `initial-setup` run (GUI and TUI) | none in CI (formatted with black's default 88 columns; `python3 -m py_compile` on touched files) | [repos/qubes-anaconda-addon.md](repos/qubes-anaconda-addon.md) |
+| qubes-ansible | management | Python, Shell | `pytest -vvv tests/qubes/` in dom0 or the management qube (CI wraps it in `coverage run`) | `black -l80 -v --diff --color --check --extend-exclude artifacts/ .`; `antsibull-docs` for the docs | [repos/qubes-ansible.md](repos/qubes-ansible.md) |
+| qubes-ansible-collections | management | YAML (Ansible), Jinja2 | `sudo ansible-playbook -vvvv tests/test.yml -e test_template=fedora-44-xfce -e test_prefix=ci`, then `tests/cleanup.yml` | `yamllint .`; `ansible-lint`; `shellcheck -x -e SC1117` on shell scripts | [repos/qubes-ansible-collections.md](repos/qubes-ansible-collections.md) |
+| qubes-antievilmaid | agent-dom0 | Shell | none in the repository; boot real hardware with a TPM and TXT | `cd sbin/ && shellcheck -s bash * ../etc/anti-evil-maid.conf`; `cd 90anti-evil-maid/ && shellcheck -s bash anti-evil-maid-unseal ../sbin/anti-evil-maid-lib*` | [repos/qubes-antievilmaid.md](repos/qubes-antievilmaid.md) |
+| qubes-app-linux-gpg-sign | apps | C | none; build with `make clean all`, then `printf data \| /etc/qubes-rpc/qubes.GpgArmorSign <FPR>` in a key qube | none in CI | [repos/qubes-app-linux-gpg-sign.md](repos/qubes-app-linux-gpg-sign.md) |
+| qubes-app-linux-img-converter | apps | Python | none here; the library's tests run in qubes-linux-utils (`python3 -m coverage run -m unittest discover -v imgconverter -p test.py`) | none in CI | [repos/qubes-app-linux-img-converter.md](repos/qubes-app-linux-img-converter.md) |
+| qubes-app-linux-input-proxy | apps | C, Python | integration tests `qubesinputproxy/tests.py` (`TC_00_InputProxy`, `TC_01_InputProxyExclude`, `qubes.tests.extra`); build `make -C src` | none in CI | [repos/qubes-app-linux-input-proxy.md](repos/qubes-app-linux-input-proxy.md) |
+| qubes-app-linux-pdf-converter | apps | Python | `python3 -m coverage run -m unittest discover -p test_\*.py -v -s qubespdfconverter -t .` | `python3 -m pylint --rcfile=.pylintrc qubespdfconverter` | [repos/qubes-app-linux-pdf-converter.md](repos/qubes-app-linux-pdf-converter.md) |
+| qubes-app-linux-snapd-helper | apps | Shell | none; by hand in a Fedora and a Debian template-based qube | none in CI | [repos/qubes-app-linux-snapd-helper.md](repos/qubes-app-linux-snapd-helper.md) |
+| qubes-app-linux-split-gpg | apps | Python, C | integration tests `tests/splitgpg/tests.py` in a disposable test dom0: `sudo -E python3 -m qubes.tests.run -v splitgpg.tests/TC_00_Direct_<template>`; build `make -C src` (`-Werror`) | none in CI | [repos/qubes-app-linux-split-gpg.md](repos/qubes-app-linux-split-gpg.md) |
+| qubes-app-linux-split-gpg2 | apps | Python | `./run-tests.sh --coverage` (`python3 -m unittest discover -p test_\*.py -v -s splitgpg2 -t .`) | `pylint splitgpg2`; `mypy --strict splitgpg2` | [repos/qubes-app-linux-split-gpg2.md](repos/qubes-app-linux-split-gpg2.md) |
+| qubes-app-linux-split-ssh | apps | Python | integration tests `tests/splitssh/tests.py` (`TC_00_Direct`, `qubes.tests.extra`) | none in CI (`shellcheck -x src/* qubes-rpc/qubes.SshAgent` locally, no new findings) | [repos/qubes-app-linux-split-ssh.md](repos/qubes-app-linux-split-ssh.md) |
+| qubes-app-linux-usb-proxy | apps | Python | `sudo -E python3 -m qubes.tests.run -v qubesusbproxy.tests/TC_30_USBProxy_core3` in a test dom0 (needs qubes-core-admin on `PYTHONPATH` elsewhere) | `mypy --install-types --non-interactive --ignore-missing-imports --junit-xml mypy.xml qubesusbproxy` | [repos/qubes-app-linux-usb-proxy.md](repos/qubes-app-linux-usb-proxy.md) |
+| qubes-app-shutdown-idle | apps | Python | `xvfb-run python3 -m coverage run -m unittest discover -v` | none in CI | [repos/qubes-app-shutdown-idle.md](repos/qubes-app-shutdown-idle.md) |
+| qubes-app-thunderbird | apps | JavaScript | none; install the built package in a template and use it in Thunderbird | none in CI | [repos/qubes-app-thunderbird.md](repos/qubes-app-thunderbird.md) |
+| qubes-app-u2f | apps | Python | `./run-tests.sh` (`python3 -m coverage run -m pytest -vv qubesctap/tests`; needs pytest-asyncio) | `python3 -m pylint --rcfile=.pylintrc qubesctap`; `mypy qubesctap` | [repos/qubes-app-u2f.md](repos/qubes-app-u2f.md) |
+| qubes-app-yubikey | apps | Shell | none; by hand in dom0 with the package installed | `shellcheck bin/yk-auth` | [repos/qubes-app-yubikey.md](repos/qubes-app-yubikey.md) |
+| qubes-artwork | desktop-ui | packaging (spec, Debian, Makefile) | none; build with the Makefiles and check the images by eye on Qubes OS | none in CI | [repos/qubes-artwork.md](repos/qubes-artwork.md) |
+| qubes-blivet | installer | packaging (spec, Debian, Makefile) | `./qb -c blivet -d host-fc41 package fetch prep build`; upstream unit tests from `blivet-3.10.1-tests.tar.gz` | none in CI | [repos/qubes-blivet.md](repos/qubes-blivet.md) |
+| qubes-builder | build-ci | Make, Shell | retired: the legacy builder is no longer used | none in CI | [repos/qubes-builder.md](repos/qubes-builder.md) |
+| qubes-builder-archlinux | build-ci | Shell | `./qb -c builder-archlinux -t archlinux template all` (template build), then boot the template | none in CI | [repos/qubes-builder-archlinux.md](repos/qubes-builder-archlinux.md) |
+| qubes-builder-debian | build-ci | Shell | a builderv2 template build (`./qb -c builder-debian -t debian-13-xfce template all`), then boot the template | none in CI | [repos/qubes-builder-debian.md](repos/qubes-builder-debian.md) |
+| qubes-builder-rpm | build-ci | Shell | `./qb -c builder-rpm -t fedora-44-xfce template all`, then boot the template | `shellcheck -e SC1117 $(grep -l '^#!/bin/\(ba\)\?sh' $(git ls-files))` | [repos/qubes-builder-rpm.md](repos/qubes-builder-rpm.md) |
+| qubes-builderv2 | build-ci | Python, Shell | `./run-tests.sh tests/test_functions.py` (pytest-3 with CI's flags); a new module goes into a job's `PYTEST_TARGETS` | `black -l80 --check --diff qubesbuilder`; `mypy --install-types --non-interactive qubesbuilder`; `shellcheck -x -e SC1117 $(grep -l '^#!/bin/\(ba\)\?sh' $(git ls-files))` | [repos/qubes-builderv2.md](repos/qubes-builderv2.md) |
+| qubes-builderv2-github | build-ci | Python | `./run-tests.sh "tests/test_command.py"` | `black -l80 --check --diff .` (shared `.lint`); mypy with qubes-builderv2 on `PYTHONPATH` and `MYPYPATH` | [repos/qubes-builderv2-github.md](repos/qubes-builderv2-github.md) |
+| qubes-continuous-integration | build-ci | Shell | run a component pipeline with `CI_BRANCH_REF` set to the branch (maintainer-run repository) | none in CI | [repos/qubes-continuous-integration.md](repos/qubes-continuous-integration.md) |
+| qubes-core-admin | core-admin | Python | `./run-tests qubes/tests/<module>.py -k <name>` (pytest; needs a qubes-core-qrexec checkout beside it) | `black -l80 --check --diff qubes`; `PYTHONPATH=test-packages:../qubes-core-qrexec python3 -m pylint qubes`; `mypy --install-types --non-interactive --ignore-missing-imports --exclude tests/ qubes` | [repos/qubes-core-admin.md](repos/qubes-core-admin.md) |
+| qubes-core-admin-addon-kicksecure | core-admin | Python | none; install the RPM in dom0, restart qubesd, create or retemplate a qube and check its tags | `PYTHONPATH=test-packages python3 -m pylint qubeskicksecure` | [repos/qubes-core-admin-addon-kicksecure.md](repos/qubes-core-admin-addon-kicksecure.md) |
+| qubes-core-admin-addon-whonix | core-admin | Python | none; install the RPM in dom0, restart qubesd, create or retemplate a qube and check its tags and properties | `PYTHONPATH=test-packages python3 -m pylint qubeswhonix` | [repos/qubes-core-admin-addon-whonix.md](repos/qubes-core-admin-addon-whonix.md) |
+| qubes-core-admin-client | core-admin | Python | `xvfb-run ./run-tests` (unittest discover in `qubesadmin/tests`), or `PYTHONPATH=test-packages python3 -m unittest -v qubesadmin.tests.tools.<module>`; `make -C doc man` for option changes | `PYTHONPATH=test-packages python3 -m pylint --extension-pkg-whitelist=rpm,lxml qubesadmin` | [repos/qubes-core-admin-client.md](repos/qubes-core-admin-client.md) |
+| qubes-core-admin-linux | agent-dom0 | Python, C | `PYTHONPATH=~/core-admin-client ./run-tests.sh` (pytest on `vmupdate/tests`) | `black -l80 --check --diff vmupdate`; `pylint-3 vmupdate`; `mypy --install-types --non-interactive --ignore-missing-imports vmupdate` | [repos/qubes-core-admin-linux.md](repos/qubes-core-admin-linux.md) |
+| qubes-core-agent-linux | agent-dom0 | Shell, Python, C | `./run-tests` (builds `qubes-rpc`, then `python3 -m coverage run -m unittest discover -p 'test_*.py' -v`) | `shellcheck -e SC1117 $(grep -l '^#!/bin/\(ba\)\?sh' $(git ls-files))` | [repos/qubes-core-agent-linux.md](repos/qubes-core-agent-linux.md) |
+| qubes-core-agent-windows | windows | C, PowerShell | `build.cmd Release` with the EWDK, then install QWT in a Windows qube | MSVC `/W4 /WX` (`stdc17`) in the project files | [repos/qubes-core-agent-windows.md](repos/qubes-core-agent-windows.md) |
+| qubes-core-libvirt | core-admin | Ruby | the RPM build runs libvirt's `%meson_test`; locally `git am` the queue on tag `v<version>`, then `meson setup build && ninja -C build test` | none (libvirt style inside the patches) | [repos/qubes-core-libvirt.md](repos/qubes-core-libvirt.md) |
+| qubes-core-qrexec | qrexec-ipc | Python, C | `xvfb-run ./run-tests` (`USE_ASAN=1` for ASan/UBSan); `env TERM=dumb ./run-vim-tests`; `make -C fuzz test` | `black -l80 --check --diff qrexec`; `pylint qrexec` (shared `.lint`); C builds with `-Werror` | [repos/qubes-core-qrexec.md](repos/qubes-core-qrexec.md) |
+| qubes-core-qubesdb | qrexec-ipc | C | `make all`; fuzz target `CC=clang CXX=clang++ LIB_FUZZING_ENGINE=-fsanitize=fuzzer make -C fuzz db-daemon_fuzzer` | none (C `-Werror`) | [repos/qubes-core-qubesdb.md](repos/qubes-core-qubesdb.md) |
+| qubes-core-vchan-socket | qrexec-ipc | C, Python | `./run-tests` (no working CI) | none (C `-Werror`) | [repos/qubes-core-vchan-socket.md](repos/qubes-core-vchan-socket.md) |
+| qubes-core-vchan-xen | qrexec-ipc | C | `make all && make -C test`; `test/node` and `test/node-select` for a manual run | none (C `-Werror`) | [repos/qubes-core-vchan-xen.md](repos/qubes-core-vchan-xen.md) |
+| qubes-desktop-linux-awesome | desktop-ui | packaging (spec, Debian, Makefile) | none; build with qubes-builderv2 and run an awesome session in dom0 (CI builds R4.2 only) | none in CI | [repos/qubes-desktop-linux-awesome.md](repos/qubes-desktop-linux-awesome.md) |
+| qubes-desktop-linux-common | desktop-ui | Python | `PYTHONPATH=~/core-admin-client:~/linux-utils/imgconverter python3 -m coverage run -m unittest -v qubesappmenus.tests` | `PYTHONPATH=~/core-admin-client:~/linux-utils/imgconverter python3 -m pylint qubesappmenus` | [repos/qubes-desktop-linux-common.md](repos/qubes-desktop-linux-common.md) |
+| qubes-desktop-linux-i3 | desktop-ui | packaging (spec, Debian, Makefile) | none; run i3 in dom0 with the built package | none in CI | [repos/qubes-desktop-linux-i3.md](repos/qubes-desktop-linux-i3.md) |
+| qubes-desktop-linux-i3-settings-qubes | desktop-ui | Python | none; `make rpms`, then run the bar in an i3 session | none in CI | [repos/qubes-desktop-linux-i3-settings-qubes.md](repos/qubes-desktop-linux-i3-settings-qubes.md) |
+| qubes-desktop-linux-kde | desktop-ui | JavaScript, packaging (spec, Debian, Makefile) | none; check in a Plasma session on a new and an existing profile | none in CI | [repos/qubes-desktop-linux-kde.md](repos/qubes-desktop-linux-kde.md) |
+| qubes-desktop-linux-manager | desktop-ui | Python, Shell | `PYTHONPATH=~/core-admin-client:~/core-qrexec xvfb-run ./run-tests.sh` (pytest) | `black -l88 -v --diff --color --check .`; `PYTHONPATH=~/core-admin-client:~/core-qrexec python3 -m pylint --rcfile=.pylintrc qui qubes_config`; mypy on `qubes_config` | [repos/qubes-desktop-linux-manager.md](repos/qubes-desktop-linux-manager.md) |
+| qubes-desktop-linux-menu | desktop-ui | Python | `PYTHONPATH=~/core-admin-client:~/desktop-linux-manager:~/core-qrexec:. xvfb-run ./run-tests.sh` | `black -l80 --check --diff .`; `pylint-3` (shared `.lint`); mypy on `qubes_menu` | [repos/qubes-desktop-linux-menu.md](repos/qubes-desktop-linux-menu.md) |
+| qubes-desktop-linux-xfce4 | desktop-ui | Shell | none; check in an Xfce session on a new and an existing profile | none in CI | [repos/qubes-desktop-linux-xfce4.md](repos/qubes-desktop-linux-xfce4.md) |
+| qubes-desktop-linux-xfce4-xfwm4 | desktop-ui | packaging (spec, Debian, Makefile) | none; build and run xfwm4 in dom0 | none in CI | [repos/qubes-desktop-linux-xfce4-xfwm4.md](repos/qubes-desktop-linux-xfce4-xfwm4.md) |
+| qubes-disk-password-gui | desktop-ui | Python | `xvfb-run pytest -v disk_password_gui` (CI builds R4.1 and R4.2 only) | `pylint --rcfile=.pylintrc disk_password_gui`; mypy | [repos/qubes-disk-password-gui.md](repos/qubes-disk-password-gui.md) |
+| qubes-dist-upgrade | agent-dom0 | Shell | none in CI; the openQA `release_upgrade` job is the real test | none in CI (`shellcheck qubes-dist-upgrade.sh scripts/*.sh` locally; 8 findings exist on `main`) | [repos/qubes-dist-upgrade.md](repos/qubes-dist-upgrade.md) |
+| qubes-dnf | packaging-system | packaging (spec, Debian, Makefile) | the Debian package build (`dh_auto_test`); frozen on R4.1, no `.qubesbuilder` | none in CI | [repos/qubes-dnf.md](repos/qubes-dnf.md) |
+| qubes-doc | docs | reStructuredText (Sphinx), Python (`conf.py`, `_ext/`) | `python -m pip install -r requirements.txt`, then `python -m sphinx -T -W --keep-going -b html -d _build/doctrees -D language=en . _build/html` (the Read the Docs PR build; any warning fails) | none beyond the Sphinx build; locally `sphinx-lint` on the changed files and `sphinx-build -b linkcheck . _build/linkcheck` when links change | [repos/qubes-doc.md](repos/qubes-doc.md) |
+| qubes-dracut | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c dracut -d host-fc37 package fetch prep build` | none in CI | [repos/qubes-dracut.md](repos/qubes-dracut.md) |
+| qubes-dummy-backlight | tools-misc | C, Shell | none; `make module` | none in CI (`clang-format --dry-run --Werror module/dummy_backlight.c`; `shellcheck -x -e SC1117 dom0/qubes.SetBrightness vm/qubes-set-backlight.sh vm/20-dummy-backlight.sh`) | [repos/qubes-dummy-backlight.md](repos/qubes-dummy-backlight.md) |
+| qubes-dummy-psu | tools-misc | C | `make test` (builds the module and client and loads the module; manual) | none in CI (`clang-format --dry-run --Werror module/dummy_psu.c module/dummy_psu.h receiver/qubes-psu-client.c`; `shellcheck -x -e SC1117 receiver/20-dummy-psu.sh`) | [repos/qubes-dummy-psu.md](repos/qubes-dummy-psu.md) |
+| qubes-flashrom | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c flashrom -d host-fc41 package fetch prep build` | none in CI | [repos/qubes-flashrom.md](repos/qubes-flashrom.md) |
+| qubes-fwupd | agent-dom0 | Python, packaging (spec, Debian, Makefile) | `cd contrib/qubes && python3 -m unittest -v test.test_qubes_fwupdmgr` (not run in CI) | none in CI | [repos/qubes-fwupd.md](repos/qubes-fwupd.md) |
+| qubes-g2g-report | tools-misc | Python | `python3 -m py_compile g2g-report.py qubes_g2g_report/*.py qubes_g2g_report/enums/*.py`, then a report run | none in CI | [repos/qubes-g2g-report.md](repos/qubes-g2g-report.md) |
+| qubes-gentoo | build-ci | packaging (spec, Debian, Makefile) | build and run the package in a Gentoo template (no CI) | none in CI | [repos/qubes-gentoo.md](repos/qubes-gentoo.md) |
+| qubes-gnome-software-plugin | desktop-ui | C | none; `meson setup build && meson compile -C build` | none in CI | [repos/qubes-gnome-software-plugin.md](repos/qubes-gnome-software-plugin.md) |
+| qubes-grub2 | packaging-system | Shell, C | `./qb -c grub2 -d host-fc41 package fetch prep build` | none in CI | [repos/qubes-grub2.md](repos/qubes-grub2.md) |
+| qubes-grub2-theme | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c grub2-theme -d host-fc41 package fetch prep build` | none in CI | [repos/qubes-grub2-theme.md](repos/qubes-grub2-theme.md) |
+| qubes-grubby-dummy | packaging-system | Ruby | `./qb -c grubby-dummy -d vm-fc41 package fetch prep build` (no CI in the repository) | none in CI | [repos/qubes-grubby-dummy.md](repos/qubes-grubby-dummy.md) |
+| qubes-gui-agent-linux | gui | C | build (`make appvm`, `-Werror`) and openQA; no unit tests in the repository | none in CI (`shellcheck -x -e SC1117` on edited scripts) | [repos/qubes-gui-agent-linux.md](repos/qubes-gui-agent-linux.md) |
+| qubes-gui-agent-windows | windows | C | `build.cmd Release` with the EWDK, then a Windows qube with the agent | MSVC `/W4 /WX` | [repos/qubes-gui-agent-windows.md](repos/qubes-gui-agent-windows.md) |
+| qubes-gui-agent-xen-hvm-stubdom | gui | C | none here; built and tested through qubes-vmm-xen-stubdom-linux | none in CI | [repos/qubes-gui-agent-xen-hvm-stubdom.md](repos/qubes-gui-agent-xen-hvm-stubdom.md) |
+| qubes-gui-common | qrexec-ipc | C | none here; build and run the consumers (qubes-gui-daemon, qubes-gui-agent-linux, the Windows GUI agent) | none in CI | [repos/qubes-gui-common.md](repos/qubes-gui-common.md) |
+| qubes-gui-daemon | gui | C, Python | `PYTHONPATH=/path/to/qubes-core-admin:. python3 -m unittest discover -s qubesguidaemon/tests -v` (not run in CI); the C daemon is checked by building (`-Werror`) and a live dom0 run | `black -l80 --check --diff qubesguidaemon` | [repos/qubes-gui-daemon.md](repos/qubes-gui-daemon.md) |
+| qubes-gui-rust | gui | Rust | `cargo test --workspace` (no CI; dormant since 2023) | `cargo clippy` under `#![forbid(clippy::all, missing_docs)]`; rustfmt | [repos/qubes-gui-rust.md](repos/qubes-gui-rust.md) |
+| qubes-infrastructure | build-ci | Salt | the README's `qubesctl` steps on a disposable test system (maintainer-run repository) | none in CI | [repos/qubes-infrastructure.md](repos/qubes-infrastructure.md) |
+| qubes-infrastructure-mirrors | build-ci | Python | run `mkmetalink` or the checker against a real repository directory | `black -l80 --check --diff qubesmirror` (shared `.lint`) | [repos/qubes-infrastructure-mirrors.md](repos/qubes-infrastructure-mirrors.md) |
+| qubes-initial-setup | installer | packaging (spec, Debian, Makefile) | `./qb -c initial-setup -d host-fc41 package fetch prep build`, then a first-boot run on Qubes OS | none in CI | [repos/qubes-initial-setup.md](repos/qubes-initial-setup.md) |
+| qubes-installer-qubes-os-windows-tools | windows | C, PowerShell | `build.cmd` with the EWDK, then install the ISO in a Windows qube | none in CI | [repos/qubes-installer-qubes-os-windows-tools.md](repos/qubes-installer-qubes-os-windows-tools.md) |
+| qubes-intel-microcode | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c intel-microcode -d host-fc41 package fetch prep build` | none in CI | [repos/qubes-intel-microcode.md](repos/qubes-intel-microcode.md) |
+| qubes-libcomps | packaging-system | packaging (spec, Debian, Makefile) | the Debian package build (`dh_auto_test`); frozen on R4.1, no `.qubesbuilder` | none in CI | [repos/qubes-libcomps.md](repos/qubes-libcomps.md) |
+| qubes-libdnf | packaging-system | packaging (spec, Debian, Makefile) | the Debian package build (`dh_auto_test`); frozen on R4.1, no `.qubesbuilder` | none in CI | [repos/qubes-libdnf.md](repos/qubes-libdnf.md) |
+| qubes-librepo | packaging-system | packaging (spec, Debian, Makefile) | the Debian package build (`dh_auto_test`); frozen on R4.1, no `.qubesbuilder` | none in CI | [repos/qubes-librepo.md](repos/qubes-librepo.md) |
+| qubes-libsolv | packaging-system | packaging (spec, Debian, Makefile) | the Debian package build (`dh_auto_test`); frozen on R4.1, no `.qubesbuilder` | none in CI | [repos/qubes-libsolv.md](repos/qubes-libsolv.md) |
+| qubes-libwnck3 | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c libwnck3 -d host-fc41 -d vm-fc44 package fetch prep build` | none in CI | [repos/qubes-libwnck3.md](repos/qubes-libwnck3.md) |
+| qubes-linux-firmware | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c linux-firmware -d host-fc41 package fetch prep build` | none in CI | [repos/qubes-linux-firmware.md](repos/qubes-linux-firmware.md) |
+| qubes-linux-gbulb | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c linux-gbulb -d host-fc41 -d vm-bookworm -d vm-trixie package fetch prep build` | none in CI | [repos/qubes-linux-gbulb.md](repos/qubes-linux-gbulb.md) |
+| qubes-linux-kernel | packaging-system | Shell | `./qb -c linux-kernel -d host-fc41 package fetch prep build`; `./gen-config config-base config-qubes` for Kconfig changes | none in CI | [repos/qubes-linux-kernel.md](repos/qubes-linux-kernel.md) |
+| qubes-linux-pvgrub2 | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c linux-pvgrub2 -d host-fc41 package fetch prep build` | none in CI | [repos/qubes-linux-pvgrub2.md](repos/qubes-linux-pvgrub2.md) |
+| qubes-linux-scrypt | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c linux-scrypt -d host-fc41 -d vm-fc44 package fetch prep build` | none in CI | [repos/qubes-linux-scrypt.md](repos/qubes-linux-scrypt.md) |
+| qubes-linux-template-builder | build-ci | Shell | retired: no current release uses it | none in CI | [repos/qubes-linux-template-builder.md](repos/qubes-linux-template-builder.md) |
+| qubes-linux-utils | qrexec-ipc | C, Shell, Python | `python3 -m coverage run -m unittest discover -v imgconverter -p test.py`; `make -C qrexec-lib check NO_REBUILD_TABLE=1`; `gptfixer/test.sh` | none (C `-Werror`) | [repos/qubes-linux-utils.md](repos/qubes-linux-utils.md) |
+| qubes-lorax | installer | packaging (spec, Debian, Makefile) | `./qb -c lorax -d host-fc37 package fetch prep build` (R4.2 only; R4.3 uses Fedora's lorax) | none in CI | [repos/qubes-lorax.md](repos/qubes-lorax.md) |
+| qubes-lorax-templates | installer | packaging (spec, Debian, Makefile) | `./qb -c lorax-templates -d host-fc41 package fetch prep build`, then build an ISO and boot the BIOS and UEFI menus | none in CI | [repos/qubes-lorax-templates.md](repos/qubes-lorax-templates.md) |
+| qubes-lvm2 | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c lvm2 -d host-fc41 package fetch prep build` | none in CI | [repos/qubes-lvm2.md](repos/qubes-lvm2.md) |
+| qubes-manager | desktop-ui | Python | `make ui res && PYTHONPATH=~/core-admin-client:~/manager:. xvfb-run ./run-tests.sh` | `PYTHONPATH=~/core-admin-client python3 -m pylint qubesmanager` (no black in CI) | [repos/qubes-manager.md](repos/qubes-manager.md) |
+| qubes-meta-packages | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c meta-packages -d host-fc41 -d vm-fc41 -d vm-bookworm -d vm-archlinux package fetch prep build` | none in CI | [repos/qubes-meta-packages.md](repos/qubes-meta-packages.md) |
+| qubes-mgmt-salt | management | Python | none in CI; `sudo qubesctl --show-output state.sls <state> test=True` in a scratch dom0 | none in CI (`pylint --rcfile=.pylintrc qubessalt qubesctl ssh-wrapper` and `shellcheck -x -e SC1117 qubes.SaltLinuxVM` locally) | [repos/qubes-mgmt-salt.md](repos/qubes-mgmt-salt.md) |
+| qubes-mgmt-salt-base | management | Python | none in CI; `sudo qubesctl saltutil.clear_cache && sudo qubesctl saltutil.sync_all refresh=true`, then the state | none in CI (`pylint --rcfile=.pylintrc _grains _modules _pillar _states _utils` locally) | [repos/qubes-mgmt-salt-base.md](repos/qubes-mgmt-salt-base.md) |
+| qubes-mgmt-salt-base-config | management | Salt, packaging (spec, Debian, Makefile) | `sudo qubesctl --dom0-only state.sls qubes.directories test=True` in a scratch dom0 (CI targets R4.1/R4.2) | none in CI | [repos/qubes-mgmt-salt-base-config.md](repos/qubes-mgmt-salt-base-config.md) |
+| qubes-mgmt-salt-base-topd | management | Python | clear the cache and `sync_all`, then `sudo qubesctl --dom0-only top.status` and `top.enabled` | none in CI | [repos/qubes-mgmt-salt-base-topd.md](repos/qubes-mgmt-salt-base-topd.md) |
+| qubes-mgmt-salt-dom0-qvm | management | Python | `tests/tests-salt-call`; `sudo qubesctl --dom0-only state.single qvm.prefs <test-vm> memory=500 test=True` | none in CI | [repos/qubes-mgmt-salt-dom0-qvm.md](repos/qubes-mgmt-salt-dom0-qvm.md) |
+| qubes-mgmt-salt-dom0-update | management | Python, Salt | clear the cache and `sync_all`, then `sudo qubesctl --dom0-only pkg.list_upgrades` | none in CI (`shellcheck -x -e SC1117 update/dnf-cleancache update/dnf-makecache update/dsa-6607-update` locally) | [repos/qubes-mgmt-salt-dom0-update.md](repos/qubes-mgmt-salt-dom0-update.md) |
+| qubes-mgmt-salt-dom0-virtual-machines | management | Salt, packaging (spec, Debian, Makefile) | `sudo qubesctl --dom0-only state.sls qvm.<state> test=True`, then without `test=True`, in a scratch dom0 | none in CI | [repos/qubes-mgmt-salt-dom0-virtual-machines.md](repos/qubes-mgmt-salt-dom0-virtual-machines.md) |
+| qubes-notification-proxy | qrexec-ipc | Rust | `cargo test` (run in the RPM, Debian and Arch package builds) | none (not rustfmt-clean; format only the lines you add) | [repos/qubes-notification-proxy.md](repos/qubes-notification-proxy.md) |
+| qubes-openssh | packaging-userland | Shell | `./qb -c openssh -d host-fc37 package fetch prep build` | none in CI | [repos/qubes-openssh.md](repos/qubes-openssh.md) |
+| qubes-pecheck | windows | C | `make check` with GCC and with Clang (branch `for-review`) | the Makefile's `-Wall -Wextra -pedantic-errors`; Clang `-Weverything` | [repos/qubes-pecheck.md](repos/qubes-pecheck.md) |
+| qubes-plymouth | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c plymouth -d host-fc37 package fetch prep build` | none in CI | [repos/qubes-plymouth.md](repos/qubes-plymouth.md) |
+| qubes-posts | docs | Markdown with Jekyll front matter | the shared `.website` job (the post is built inside the website); locally, copy the post into a qubesos.github.io checkout and run `make` there | none separate; the website build checks links | [repos/qubes-posts.md](repos/qubes-posts.md) |
+| qubes-pykickstart | installer | packaging (spec, Debian, Makefile) | `./qb -c pykickstart -d host-fc41 package fetch prep build`; `rpmbuild -ba --with runtests pykickstart.spec` runs upstream's tests | none in CI | [repos/qubes-pykickstart.md](repos/qubes-pykickstart.md) |
+| qubes-python-cffi | packaging-userland | Python | none: `.qubesbuilder` is `{}`, so builderv2 builds nothing | none in CI | [repos/qubes-python-cffi.md](repos/qubes-python-cffi.md) |
+| qubes-python-daemon | packaging-userland | packaging (spec, Debian, Makefile) | retired (Travis-only, R4.0/R4.1 era) | none in CI | [repos/qubes-python-daemon.md](repos/qubes-python-daemon.md) |
+| qubes-python-fido2 | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c python-fido2 -d vm-bookworm -d vm-trixie package fetch prep build` | none in CI | [repos/qubes-python-fido2.md](repos/qubes-python-fido2.md) |
+| qubes-python-hid | packaging-userland | C | none: `.qubesbuilder` is `{}`, so builderv2 builds nothing | none in CI | [repos/qubes-python-hid.md](repos/qubes-python-hid.md) |
+| qubes-python-lockfile | packaging-userland | packaging (spec, Debian, Makefile) | retired (Travis-only, R4.0/R4.1 era) | none in CI | [repos/qubes-python-lockfile.md](repos/qubes-python-lockfile.md) |
+| qubes-python-looseversion | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c python-looseversion -d vm-bookworm -d vm-trixie package fetch prep build` | none in CI | [repos/qubes-python-looseversion.md](repos/qubes-python-looseversion.md) |
+| qubes-python-objgraph | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c python-objgraph -d host-fc41 -d vm-fc44 package fetch prep build` | none in CI | [repos/qubes-python-objgraph.md](repos/qubes-python-objgraph.md) |
+| qubes-python-panflute | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c python-panflute -d host-fc41 -d vm-fc44 package fetch prep build` | none in CI | [repos/qubes-python-panflute.md](repos/qubes-python-panflute.md) |
+| qubes-python-qasync | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c python-qasync -d host-fc41 -d vm-trixie package fetch prep build` | none in CI | [repos/qubes-python-qasync.md](repos/qubes-python-qasync.md) |
+| qubes-python-quamash | packaging-userland | Ruby | retired (Travis-only, R4.0/R4.1 era) | none in CI | [repos/qubes-python-quamash.md](repos/qubes-python-quamash.md) |
+| qubes-python-u2flib-host | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c python-u2flib-host -d host-fc37 package fetch prep build` | none in CI | [repos/qubes-python-u2flib-host.md](repos/qubes-python-u2flib-host.md) |
+| qubes-python-xcffib | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c python-xcffib -d vm-buster package fetch prep build` | none in CI | [repos/qubes-python-xcffib.md](repos/qubes-python-xcffib.md) |
+| qubes-qubes-release | packaging-system | Ruby | `./qb -c qubes-release -d host-fc41 package fetch prep build` | none in CI | [repos/qubes-qubes-release.md](repos/qubes-qubes-release.md) |
+| qubes-release-configs | build-ci | packaging (spec, Debian, Makefile) | `./qb --builder-conf R4.3/qubes-os-r4.3-templates-itl.yml config get-templates` (maintainer-run repository) | none in CI | [repos/qubes-release-configs.md](repos/qubes-release-configs.md) |
+| qubes-remote-support | tools-misc | Shell, Python | none (CI targets R4.1/R4.2) | none in CI (`bash -n` and `shellcheck -x -e SC1117 qubes-remote-support-receiver-*`; `python3 -m pylint remote_gui`) | [repos/qubes-remote-support.md](repos/qubes-remote-support.md) |
+| qubes-repo-templates | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c repo-templates -d host-fc41 -d vm-fc41 -d vm-bookworm -d vm-archlinux package fetch prep build` | none in CI | [repos/qubes-repo-templates.md](repos/qubes-repo-templates.md) |
+| qubes-rpm | build-ci | Python | the `smoke-test` job on the `release4.x` branches (old releases only) | none in CI | [repos/qubes-rpm.md](repos/qubes-rpm.md) |
+| qubes-rpm-oxide | qrexec-ipc | Rust | `cargo test --all-features --release` (run in the package builds) | none in CI (rustfmt-clean) | [repos/qubes-rpm-oxide.md](repos/qubes-rpm-oxide.md) |
+| qubes-salt | packaging-userland | Shell | `./qb -c salt -d host-fc41 -d vm-fc44 -d vm-trixie package fetch prep build` | none in CI | [repos/qubes-salt.md](repos/qubes-salt.md) |
+| qubes-sbsigntools | packaging-system | Shell | `./qb -c sbsigntools -d host-fc37 package fetch prep build` (its `%check` runs `make check`) | none in CI | [repos/qubes-sbsigntools.md](repos/qubes-sbsigntools.md) |
+| qubes-screenshot-helper | tools-misc | Shell | none | none in CI (`sh -n qvm-move-to-chosen-vm`; `shellcheck -x -e SC1117 qvm-move-to-chosen-vm`; `desktop-file-validate qubes-save-image-in-vm.desktop`) | [repos/qubes-screenshot-helper.md](repos/qubes-screenshot-helper.md) |
+| qubes-seabios | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c seabios -d host-fc41 package fetch prep build` | none in CI | [repos/qubes-seabios.md](repos/qubes-seabios.md) |
+| qubes-secpack | docs | plain text (QSBs, canaries), OpenPGP signatures, shell and Python helpers (`utils/`) | none in CI; `gpg --verify` on each signed file, `git tag -v` on tags | none | [repos/qubes-secpack.md](repos/qubes-secpack.md) |
+| qubes-system76-firmware | tools-misc | Rust | `cargo test` (upstream fork; the Qubes RPM packaging is on branch `main`) | `cargo fmt --all -- --check`; `cargo clippy --all-targets` | [repos/qubes-system76-firmware.md](repos/qubes-system76-firmware.md) |
+| qubes-template-configs | build-ci | packaging (spec, Debian, Makefile) | retired (builder v1) | none in CI | [repos/qubes-template-configs.md](repos/qubes-template-configs.md) |
+| qubes-template-kicksecure | build-ci | Shell | none here; builderv2's template job builds `kicksecure-18`, and changes go to Kicksecure/qubes-template-kicksecure (branch `trixie`) | none in CI | [repos/qubes-template-kicksecure.md](repos/qubes-template-kicksecure.md) |
+| qubes-template-whonix | build-ci | Shell | none here; builderv2's template jobs build the Whonix templates from Whonix/qubes-template-whonix (branch `trixie`) | none in CI | [repos/qubes-template-whonix.md](repos/qubes-template-whonix.md) |
+| qubes-tpm-extra | agent-dom0 | C | none; test on hardware with the matching TPM | none in CI | [repos/qubes-tpm-extra.md](repos/qubes-tpm-extra.md) |
+| qubes-trousers-changer | agent-dom0 | Shell | none; on hardware: identify, migrate, then seal and unseal | none in CI | [repos/qubes-trousers-changer.md](repos/qubes-trousers-changer.md) |
+| qubes-vhost-frontend | tools-misc | Rust | no tests yet; `cargo check --all-targets` | `cargo fmt --all -- --check`; `cargo clippy --all-targets -- -D warnings` | [repos/qubes-vhost-frontend.md](repos/qubes-vhost-frontend.md) |
+| qubes-video-companion | agent-dom0 | Python | integration tests `tests/qvctests/integ.py` (`qubes.tests.extra` entry point, run by openQA) | `shellcheck -x -e SC1117 $(grep -l '^#!/bin/\(ba\)\?sh' $(git ls-files))`; `PYTHONPATH=ci/test-packages pylint-3 sender receiver scripts` | [repos/qubes-video-companion.md](repos/qubes-video-companion.md) |
+| qubes-virtgpu-host | gui | Rust | `cargo test` (no CI; work in progress, not yet used in Qubes) | `cargo fmt --check` with `rustfmt.toml` (nightly); the workspace lints in `Cargo.toml` | [repos/qubes-virtgpu-host.md](repos/qubes-virtgpu-host.md) |
+| qubes-vmm-xen | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c vmm-xen -d host-fc41 package fetch prep build`; openQA (`openQArun`) | none in CI | [repos/qubes-vmm-xen.md](repos/qubes-vmm-xen.md) |
+| qubes-vmm-xen-guest | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c vmm-xen-guest -d vm-bookworm package fetch prep build` | none in CI | [repos/qubes-vmm-xen-guest.md](repos/qubes-vmm-xen-guest.md) |
+| qubes-vmm-xen-stubdom-legacy | packaging-system | C | `./qb -c vmm-xen-stubdom-legacy -d host-fc37 package fetch prep build` | none in CI | [repos/qubes-vmm-xen-stubdom-legacy.md](repos/qubes-vmm-xen-stubdom-legacy.md) |
+| qubes-vmm-xen-stubdom-linux | packaging-system | C | `./qb -c vmm-xen-stubdom-linux -d host-fc41 package fetch prep build`; `make get-sources && make -f Makefile.stubdom` | none in CI | [repos/qubes-vmm-xen-stubdom-linux.md](repos/qubes-vmm-xen-stubdom-linux.md) |
+| qubes-vmm-xen-unified | packaging-system | Shell | `./qb -c vmm-xen-unified -d host-fc41 package fetch prep build`; needs a `pesign`-tagged runner | none in CI | [repos/qubes-vmm-xen-unified.md](repos/qubes-vmm-xen-unified.md) |
+| qubes-vmm-xen-windows-pvdrivers | windows | C, PowerShell | the QWT build (`build.cmd`) and openQA | none in CI | [repos/qubes-vmm-xen-windows-pvdrivers.md](repos/qubes-vmm-xen-windows-pvdrivers.md) |
+| qubes-windows-tools-cross | windows | C | deprecated (R4.1/R4.2 placeholder) | none in CI | [repos/qubes-windows-tools-cross.md](repos/qubes-windows-tools-cross.md) |
+| qubes-windows-utils | windows | C | `build.cmd Release` with the EWDK | MSVC `/W4 /WX` | [repos/qubes-windows-utils.md](repos/qubes-windows-utils.md) |
+| qubes-xfce4-screensaver | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c xfce4-screensaver -d host-fc41 package fetch prep build` | none in CI | [repos/qubes-xfce4-screensaver.md](repos/qubes-xfce4-screensaver.md) |
+| qubes-xfdesktop | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c xfdesktop -d host-fc41 -d vm-fc44 package fetch prep build` | none in CI | [repos/qubes-xfdesktop.md](repos/qubes-xfdesktop.md) |
+| qubes-xorg-x11-drv-amdgpu | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c xorg-x11-drv-amdgpu -d host-fc37 package fetch prep build` | none in CI | [repos/qubes-xorg-x11-drv-amdgpu.md](repos/qubes-xorg-x11-drv-amdgpu.md) |
+| qubes-xorg-x11-drv-intel | packaging-userland | Shell | `./qb -c xorg-x11-drv-intel -d host-fc37 package fetch prep build` | none in CI | [repos/qubes-xorg-x11-drv-intel.md](repos/qubes-xorg-x11-drv-intel.md) |
+| qubes-xorg-x11-drv-libinput | packaging-userland | packaging (spec, Debian, Makefile) | `./qb -c xorg-x11-drv-libinput -d host-fc41 package fetch prep build` | none in CI | [repos/qubes-xorg-x11-drv-libinput.md](repos/qubes-xorg-x11-drv-libinput.md) |
+| qubes-xorg-x11-server | packaging-userland | Shell | `./qb -c xorg-x11-server -d host-fc41 -d vm-fc44 package fetch prep build` | none in CI | [repos/qubes-xorg-x11-server.md](repos/qubes-xorg-x11-server.md) |
+| qubes-xscreensaver | tools-misc | Shell | none (`%define build_tests 0`) | none in CI (`sh -n xscreensaver-autostart`; `bash -n xscreensaver-newlogin-wrapper update-xscreensaver-hacks`; `shellcheck -x -e SC1117` on them) | [repos/qubes-xscreensaver.md](repos/qubes-xscreensaver.md) |
+| qubes-zfs | packaging-system | packaging (spec, Debian, Makefile) | `./qb -c zfs -d host-fc41 package fetch prep build` | none in CI | [repos/qubes-zfs.md](repos/qubes-zfs.md) |
+| qubes-zfs-dkms | tools-misc | packaging (spec, Debian, Makefile) | `./qb -c zfs-dkms -d host-fc41 package fetch prep build` | none in CI | [repos/qubes-zfs-dkms.md](repos/qubes-zfs-dkms.md) |
+| qubesos.github.io | docs | Markdown and HTML with Liquid (Jekyll), Ruby (`Gemfile`), JavaScript and CSS | `make` (podman-compose with `jekyll serve`) or `make rootless`; CI runs the shared `.website` job (`_utils/gitlabci.sh`: a github-pages build plus html-proofer) | none separate; the CI build fails on broken links (html-proofer) | [repos/qubesos.github.io.md](repos/qubesos.github.io.md) |
+| qvm-create-windows-qube | windows | Shell, PowerShell | create a Windows qube end to end with the changed script | `bash -c 'shopt -s globstar nullglob; shellcheck --external-sources --source-path=SCRIPTDIR **/*.sh'` | [repos/qvm-create-windows-qube.md](repos/qvm-create-windows-qube.md) |
+| rust-vmm | tools-misc | Rust | `cargo all-features test` (upstream fork; Qubes work is on branch `os-handle`) | `cargo fmt --all -- --check --config format_code_in_doc_comments=true`; `cargo all-features clippy --all-targets -- -D warnings -D clippy::undocumented_unsafe_blocks` | [repos/rust-vmm.md](repos/rust-vmm.md) |
+| rust-vmm-xen | tools-misc | Rust | `cargo test --workspace` (branch `virtio-pvh`) | `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` | [repos/rust-vmm-xen.md](repos/rust-vmm-xen.md) |
+| tests-hw-setup | build-ci | Python, Salt | applied to the test lab with salt-ssh (maintainer-run repository) | none in CI | [repos/tests-hw-setup.md](repos/tests-hw-setup.md) |
+| vhost | tools-misc | Rust | `cargo all-features test` (upstream fork; Qubes work is on branch `xen-frontend`) | `cargo fmt --all -- --check --config format_code_in_doc_comments=true`; `cargo all-features clippy --all-targets -- -D warnings -D clippy::undocumented_unsafe_blocks` | [repos/vhost.md](repos/vhost.md) |
+| xen | tools-misc | C | `make -C tools/tests/<suite> run`; Xen's own GitLab CI (the Qubes branch `dev-qubes` is the patch queue of qubes-vmm-xen) | Xen `CODING_STYLE` and MISRA C (`docs/misra/rules.rst`); `./scripts/get_maintainer.pl -f <file>` for recipients | [repos/xen.md](repos/xen.md) |
 
-## Details and maintainer notes
+## Shared CI jobs
 
-### qubes-core-admin (dom0 qubesd)
-- CI: `PYTHONPATH=test-packages:~/qubes-core-qrexec python3 -m pylint qubes`; `PYTHONPATH=test-packages:~/qubes-core-qrexec ./run-tests` (needs a qubes-core-qrexec checkout and `libqubes-pure` from qubes-linux-utils); `mypy --install-types --non-interactive --ignore-missing-imports --exclude tests/ --junit-xml mypy.xml qubes`; `lint` (black `-l80` on `qubes`, pylint skipped there).
-- In dom0: `sudo -E python3 -m qubes.tests.run -v qubes.tests.<module>` (integration tests only on a test machine: they remove `test-*` qubes).
-- Tests: one module per area (`qubes/tests/vm/qubesvm.py`, `api_admin.py`, `devices_pci.py`, `firewall.py`, `backup.py`); integration tests under `qubes/tests/integ/`. Extend the existing test helpers and mocks instead of adding workarounds to production code (marmarek).
-- Reviewers: marmarek, ben-grande. ben asked for tests-first commit splits (#1006) and to keep his commits intact (#1005); marmarek prefers one function that does the job over extra passes (#999), `qubes.exc.*` exceptions, and loading code without micro-optimisations.
-- Commit body ends with `Fixes QubesOS/qubes-issues#N` (21 of 300) or `For: <url>` (ben).
-
-### qubes-core-admin-client (qvm-* tools, qubesadmin)
-- CI: `pip3 install --group=dev .`; `PYTHONPATH=test-packages pylint --extension-pkg-whitelist=rpm,lxml qubesadmin`; `python3 -m build --no-isolation`; `xvfb-run ./run-tests` (unittest discover in `qubesadmin/tests`, `ENABLE_SLOW_TESTS=1`).
-- `pyproject.toml` has `[tool.ruff] line-length = 80` (with `[tool.ruff.lint] select = ["ANN", "RUF045", "E501"]`, requiring type annotations on non-test `qubesadmin/` functions) and black in the dev group. Tests mock the Admin API by filling `self.app.expected_calls[...]` on the test app from `qubesadmin/tests/__init__.py`.
-- Tool manpages live in `doc/manpages/*.rst`; a changed option changes its manpage in the same commit.
-
-### qubes-core-admin-linux (qubes-dom0-update, vmupdate)
-- CI: `lint` (black + pylint on `vmupdate`); `mypy ... vmupdate`; `PYTHONPATH=~/core-admin-client ./run-tests.sh` (pytest, `vmupdate/tests/`).
-- marmarek wants one design for the dom0-update signature issues (export the enabled repos' keys to a keyring that `qubes-receive-updates` uses and that is removed afterwards, #254) and initramfs changes that also work for the signed UKI no-hostonly build (#255).
-
-### qubes-core-agent-linux (qrexec services and agent scripts in qubes)
-- CI: `./run-tests` (builds `qubes-rpc`, then `python3 -m coverage run -m unittest discover -p 'test_*.py' -v`), and `shellcheck -e SC1117 $(grep -l '^#!/bin/\(ba\)\?sh' $(git ls-files))`.
-- Many scripts are shell: keep POSIX `sh` where the file uses it, and keep both `rpm_spec/*.spec.in` and `debian/*.install` in step when adding files. Code here runs in every template (Fedora, Debian, Arch): test on at least one Fedora and one Debian template.
-
-### qubes-core-qrexec (qrexec daemon, agent, policy)
-- CI: `xvfb-run ./run-tests` (pytest plus C tests; `USE_ASAN=1 ./run-tests` builds the C parts with `-fsanitize=address,undefined`), `env TERM=dumb ./run-vim-tests`, `make -C fuzz test`, `lint` (black `-l80` + pylint on `qrexec`).
-- Wire structs and limits live in `libqrexec/qrexec.h`; reuse them. Policy behaviour changes get tests next to `qrexec/tests/policy/parser.py`. Keep within known limits (about 20 parallel calls per qube in tests).
-
-### qubes-core-qubesdb (QubesDB daemon and client)
-- CI builds only (r4.3 host, VM and Windows). Build locally with `make all`; to build the fuzz target, pass `CC=clang CXX=clang++ LIB_FUZZING_ENGINE=-fsanitize=fuzzer make -C fuzz` (plain `make -C fuzz` fails to link because `db-daemon_fuzzer.c` has no `main()`).
-- marmarek: initializer at the declaration instead of `memset` (#86). The daemon reconnect logic has prior art in core-qubesdb#84.
-
-### qubes-gui-daemon (dom0 GUI)
-- CI: `lint` with `DIR=qubesguidaemon` (black `-l80`); the C daemon is checked by building. Its Makefiles already compile with `-Wall -Wextra -Werror`, so a local `make` must stay warning-free.
-- Subjects use `xside:` for `gui-daemon/xside.c`. GUI changes need a real full-screen dom0 screenshot.
-
-### qubes-gui-agent-linux (GUI agent in qubes)
-- CI: builds and openQA (`gitlab-host-vm-openqa.yml`). Test in a Fedora and a Debian template. Prefixes `vmside:`, `pipewire:`, `rpm:`.
-
-### qubes-linux-utils (qrexec-lib, udev, initramfs, imgconverter)
-- CI: `python3 -m coverage run -m unittest discover -v imgconverter -p test.py`; `CFLAGS="--coverage -DCOVERAGE" LDFLAGS="--coverage" make -C qrexec-lib check NO_REBUILD_TABLE=1` (or `make -C qrexec-lib check NO_REBUILD_TABLE=1` without coverage; omitting `LDFLAGS="--coverage"` fails to link with `-Wl,--no-undefined`); `gptfixer/test.sh`.
-- A new `libqubes-pure` symbol may need the Debian dependency generator adjusted too (commit `caf6beb`).
-
-### qubes-desktop-linux-manager (qui widgets, Global Config, updater)
-- CI: `PYTHONPATH=~/core-admin-client:~/core-qrexec xvfb-run ./run-tests.sh`; `PYTHONPATH=~/core-admin-client:~/core-qrexec python3 -m pylint --rcfile=.pylintrc qui qubes_config`; `mypy`; `checks:black` with `-l88 -v --diff --color --check`; screenshot job.
-- marmarta reviews: test on a real Qubes OS system with a screenshot, check that existing notifications still work (#362), look for the one-line fix first, and no micro-optimisations (#364).
-
-### qubes-manager (Qube Manager, settings, backup GUI)
-- CI: `PYTHONPATH=~/core-admin-client python3 -m pylint qubesmanager`; `make ui && make res && PYTHONPATH=~/core-admin-client:~/manager:. xvfb-run ./run-tests.sh`; `python3 -m pytest -vv qubesmanager/tests/test_screenshots.py` (screenshot artifacts).
-- `.pylintrc` sets `max-line-length=88`. CI does not run `black` (`BLACK_ARGS` in `checks:tests` is unused and `common.yml` is not included), and many files use single-quoted style; keep lines `<= 88` and match surrounding style instead of reformatting untouched lines with `black`. No `ctypes` (#484).
-
-### qubes-desktop-linux-common (appmenus)
-- CI: `PYTHONPATH=~/core-admin-client:~/linux-utils/imgconverter python3 -m pylint qubesappmenus`; `PYTHONPATH=~/core-admin-client:~/linux-utils/imgconverter python3 -m coverage run -m unittest -v qubesappmenus.tests`.
-
-### qubes-app-linux-usb-proxy
-- CI: `mypy --install-types --non-interactive --ignore-missing-imports --junit-xml mypy.xml qubesusbproxy`, builds, openQA. Subjects `q-dev: ...`.
-
-### qubes-mgmt-salt, qubes-mgmt-salt-dom0-qvm (Salt)
-- CI builds only. Test a state with `sudo qubesctl --show-output state.sls <state>` (and `test=True`) in a scratch dom0. `.pylintrc` exists for the Python parts.
-
-### qubes-builderv2
-- CI: `lint` (`black -l80` on `qubesbuilder`), `mypy --install-types --non-interactive --junit-xml mypy.xml qubesbuilder`, `shellcheck -x -e SC1117 $(grep -l '^#!/bin/\(ba\)\?sh' $(git ls-files))`, `pytest-3 $PYTEST_ARGS $PYTEST_TARGETS` (local runner `./run-tests.sh`, tests in `tests/`, `tests/builder-ci.yml`), and component builds with `./qb ... package all`. `pyproject.toml` sets black `line-length = 80`.
-
-### qubes-vmm-xen, qubes-linux-kernel (packaging)
-- These carry patch files and spec changes. marmarek applies XSA patches himself, DoS-only XSAs go through stable updates, and unsupported features (xenstore live update) are out (#227, #229, #1427). PRs here are for packaging bugs that users hit (for example linux-kernel#1422).
-
-### qubes-core-agent-windows, qubes-gui-agent-windows (Qubes Windows Tools)
-- Reviewer: omeg (Rafał Wojdyła). CRLF line endings, Hungarian notation, `win_perror()` for errors, constants from the protocol headers (`NUM_PAGES`), checks where input enters (`HandleKeypress()`), explicit tools over extension blocklists (#15, #16, #20, #21). Commits often carry `Signed-off-by:` from omeg; ours don't need one.
-- Build: Visual Studio 2022 via `vs2022/` solutions; CI uses `gitlab-host-qwt.yml`.
-
-### mirage/qubes-mirage-firewall (and Mirage OCaml libraries / palainp's unikernels)
-- CI (GitHub Actions): `./build-with.sh docker` and `./build-with.sh podman` check that `dist/qubes-firewall.xen` matches `qubes-firewall.sha256`, so a code-changing PR must update `qubes-firewall.sha256` to its new deterministic hash (and verify both builds reproduce it). `.github/workflows/format.yml` auto-formats on `push` (not `pull_request`), so run `git ls-files '*.ml' '*.mli' | xargs opam exec -- ocamlformat --inplace` locally with the exact version pinned in `.ocamlformat` (`0.27.0`) and verify no diff remains. Integration harness lives in `test/test.sh`.
-- Standard Mirage OCaml libraries (`mirage-qubes`, `mirage-net-xen`) build and test with `dune build` and `dune runtest`; fix library bugs in the owning library instead of working around them in `qubes-mirage-firewall`.
-- palainp: issue first, wait for a reaction, and look for the existing ecosystem helper (Randomconv in mirage-tcpip, mnet's fix) before writing our own (#241). Keep unresolved TODOs. No behaviour changes outside the issue (#13).
-- Squash merges use the PR title as the commit subject, so keep the summary before `[<kind>:<priority>]` (AGENTS.md 7b, C5.1) clean and imperative, and never put the tag in commit messages.
-
-### Whonix/whonix-firewall (and other Whonix/Kicksecure repos)
-- CI (GitHub Actions): `sudo --preserve-env=CI ./tests/test_firewall_dry_run.sh ./test-output` (note `local-firewall-tests.yml` is gated by `vars.CI_ENABLED_ORG_AI_ASSISTED == 'true'`, so run it locally and test live in a Whonix qube; also check `tests/test_reloadfirewall_errexit.sh` and `usr/share/whonix-ws-firewall/unit_tests/stream_isolation_test`).
-- Whonix/Kicksecure mandates AI disclosure under the same policy text as Qubes (`Policy_On_Artificial_Intelligence`; non-disclosure risks deprioritization or a ban) and requires agreement to `CONTRIBUTING.md`. Shared packages live in `Kicksecure/*` rather than `Whonix/*`; patch the owning upstream repo. Discuss major changes on the forums first.
+Most repositories include templates from QubesOS/qubes-continuous-integration (`r4.3/gitlab-*.yml` builds and
+openQA, `common.yml` lint jobs). A repository runs the lint jobs only if its `.gitlab-ci.yml` extends `.lint` or
+`.shellcheck`. `.lint` runs `black -l80 -v --diff --color --check --extend-exclude artifacts/ <DIR>` and, when a
+`.pylintrc` exists, `pylint-3 --ignore=artifacts <DIR>`, with Fedora's current black. `.shellcheck` runs
+`shellcheck -x -e SC1117` on tracked files that `file --mime-type` reports as shell scripts, skipping `.j2`, `.tpl`
+and `.jinja` templates. Packaging-only repositories are checked by building with qubes-builderv2:
+`./qb -c <component> -d <distribution> package fetch prep build` for every distribution in `.qubesbuilder`.

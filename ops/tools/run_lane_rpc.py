@@ -18,6 +18,7 @@ OMO = "/root/.omo/binary-runtime/5.1.107/omo"
 NUDGE_AFTER = int(os.environ.get("LANE_NUDGE_AFTER", "1800"))
 MAX_NUDGES = int(os.environ.get("LANE_MAX_NUDGES", "16"))
 MAX_HOURS = float(os.environ.get("LANE_MAX_HOURS", "20"))
+MAX_ERROR_STREAK = int(os.environ.get("LANE_MAX_ERROR_STREAK", "20"))
 NUDGE = ("Orchestrator check: your one-line STATUS file is not written yet. If you are waiting on a job, a lab or a "
          "monitor, check its state directly now (a monitor you started may have died), then continue the work until "
          "SUMMARY.md and STATUS are written in your lane dir on aws.")
@@ -34,10 +35,11 @@ def main():
     prompt = open(f"{LANE_DIR}/prompt.md", encoding="utf-8").read()
     env = {**os.environ, "TMPDIR": f"{LANE_DIR}/tmp"}
     lock = threading.Lock()
-    state = {"busy": True, "idle_since": None, "eof": False}
+    state = {"busy": True, "idle_since": None, "eof": False, "errors": 0}
     with open(f"{LANE_DIR}/out.jsonl", "a") as log, open(f"{LANE_DIR}/err.log", "a") as err:
         proc = subprocess.Popen([OMO, "--mode", "rpc", "--model", MODEL, "--thinking", THINK], cwd=LANE_DIR, env=env,
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True, bufsize=1)
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True, encoding="utf-8",
+                                errors="replace", bufsize=1)
 
         def write_log(text):
             with lock:
@@ -53,10 +55,16 @@ def main():
             for line in proc.stdout:
                 write_log(line)
                 try:
-                    kind = json.loads(line).get("type")
+                    event = json.loads(line)
                 except ValueError:
                     continue
+                if not isinstance(event, dict):
+                    continue
+                kind = event.get("type")
+                message = event.get("message") if kind == "message_end" else None
                 with lock:
+                    if isinstance(message, dict) and message.get("role") == "assistant":
+                        state["errors"] = state["errors"] + 1 if message.get("stopReason") == "error" else 0
                     if kind == "agent_start":
                         state["busy"], state["idle_since"] = True, None
                     elif kind == "agent_settled":
@@ -70,9 +78,12 @@ def main():
         while True:
             time.sleep(15)
             with lock:
-                busy, idle_since, eof = state["busy"], state["idle_since"], state["eof"]
-            if eof:
+                busy, idle_since, eof, errors = state["busy"], state["idle_since"], state["eof"], state["errors"]
+            if eof or proc.poll() is not None:
                 reason = "omo exited"
+                break
+            if errors >= MAX_ERROR_STREAK:
+                reason = f"{errors} assistant turns in a row ended in an error"
                 break
             if time.time() - started > MAX_HOURS * 3600:
                 reason = "max hours"

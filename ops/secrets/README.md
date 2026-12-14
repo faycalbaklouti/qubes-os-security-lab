@@ -33,6 +33,7 @@ Contents of the current bundle:
 - `home/user/.config/hydroxide/auth.json`
 - `home/user/.config/hydroxide/bridge.pass`
 - `home/user/.config/hydroxide/endpoint.txt`
+- `home/user/.config/qubes-style-denylist`
 - `home/user/.config/opencode/opencode.json`
 - `home/user/.config/opencode/cli.json`
 - `home/user/.config/opencode/service.json`

@@ -12,7 +12,7 @@ This skill is the process. `qubes-code-quality` and `qubes-description-quality` 
 ## Who writes
 
 - Patches and commits: Claude Fable 5.2 (user, 14 Dec). Another model may prototype a fix to test a finding, but the code that is sent is Fable's.
-- Prose (PR descriptions, issues, replies, mails): the model the PROSE-AB-20261214 comparison chose; until its result, Claude Opus 5.5.
+- Prose (PR descriptions, issues, replies, mails): Claude Fable 5.2, the winner of the blind comparison PROSE-AB-20261214 (12 votes to 2 against Opus 5.5, fewer factual errors); Claude Opus 5.5 when Fable declines; never Gemini. Texts are written in remote writer lanes and posted by judges, who don't write.
 - The critics are always models other than the author, from at least two other families where possible (the tool picks them).
 
 ## The steps
@@ -23,7 +23,7 @@ This skill is the process. `qubes-code-quality` and `qubes-description-quality` 
 4. Write the code or text as decided.
 5. Council on the result: the next round with `--kind patch`, `prose`, `reply` or `mail` and the files (a patch's diff and commit message; a text exactly as it would be posted). Answer every point in that round's `RESPONSES.md` with one of four outcomes: fixed in the code that owns the state (no new branch); fixed with a new branch, only when the failure was reproduced on the built package; out of scope, recorded as its own tracker item and never folded in; or rejected, with the reason and its evidence. Record `git diff --shortstat` before and after each round; a diff that grew needs a reason. Revise and run the next round. Stop when `RESULT: clean`, at most four rounds in all. If blocking points are still open after round four, run one arbiter round with `--question` asking which side the maintainers would take on each open point, and follow it; record that.
 5a. For a patch, the last round is `--kind shape` on the exact tree that will ship, by another model family than the one that wrote the code: the critics may only remove, and answer the five questions (the smallest change, the owner of the state and every place that duplicates it, existing helpers, what to delete, changes beyond the bug). Record `git rev-parse HEAD^{tree}` in the round folder; any later edit needs a new shape round. A critic's own diff is new code: it goes back to the implementation lane.
-6. Mechanical checks last: the skills' final checks (code C8, text D6) and, once it exists, `style_check.py`.
+6. Mechanical checks last: the skills' final checks (code C8, text D6) and, `~/.omo/agent/skills/qubes-description-quality/tools/style-check`.
 
 `RESULT: incomplete` (fewer than two valid critiques, for example after refusals) is never enough: run the round again or with `--context` that frames it as a code-correctness or writing review.
 

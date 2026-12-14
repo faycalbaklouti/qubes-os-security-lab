@@ -5,6 +5,7 @@ anything (no issues, PRs, comments, mails, pushes). A separate skeptical judge d
 Read `/tmp/opencode/completion-20261212/BRIEF.md` first (hard rules). Load and follow the skills
 `clear-human-communication` and, for QubesOS/* targets, `qubes-maintainer-review`.
 Also load `qubes-code-quality` for every patch and `qubes-description-quality` for every planned text; run their final checks (C8, D6) before queueing.
+Read the repository's guide in `qubes-code-quality/references/repos/` first, and run `~/.omo/agent/skills/qubes-description-quality/tools/style-check` on every planned text (`--kind mail` for list mail) and commit message before queueing.
 
 Context you must respect:
 - On 11 Dec 2026 marmarek (Qubes lead) wrote on `QubesOS/qubes-vmm-xen#230`: "please do not open minor pull

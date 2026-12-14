@@ -1,4 +1,4 @@
-# qubes-issues templates, verbatim, with the budget for each part
+# qubes-issues templates, verbatim, with the typical size of each part
 
 Source: https://github.com/QubesOS/qubes-issues/tree/main/.github/ISSUE_TEMPLATE (read 14 Dec 2026). Create issues through GraphQL `createIssue` with `issueTemplate` set to the template's `name` (see `qubes-maintainer-review` 0b.13), so GitHub applies the labels and type below. The body we send replaces the template text, so it starts directly with the first heading. The template's first line is a link, "How to file a helpful issue", which may be left out.
 
@@ -52,18 +52,20 @@ Where the Markdown templates are blank, the forms describe each field. These des
 | Additional information | "any additional information you believe will help us diagnose and fix this bug" |
 | Feature: value | "Who would benefit from this, and how would they benefit?" |
 
-## Budget per heading (from SKILL D3.4)
+## Typical size per heading (reference, not a gate)
 
-| Heading | Limit | Typical content |
-|---|---|---|
-| Qubes OS release | 1 line | `Qubes OS 4.3.2 (qubes-core-dom0 4.3.53-1)`. The code is the same on `main`. |
-| Brief summary | 3 sentences, 60 words, plus the security-grounds paragraph (70 words) for `sec` | What breaks, for whom, when |
-| Steps to reproduce | 8 numbered steps, one script of 15 lines or fewer | From a default install, generic qube names |
-| Expected behavior | 1-2 sentences | The observable a user expects |
-| Actual behavior | 1-2 sentences, 6 verbatim lines | The observable we saw, verbatim |
-| Additional information | 80 words, 1 fold | Cause pointer (permalink), PR link, affected releases, the one limitation |
-| Whole visible text | target 200, limit 300 | |
+Human bug reports since the Markdown template (20 Mar 2025), median words with the 75th percentile in brackets, and the same for human reports fixed within 30 days ([issues-qubes.md](issues-qubes.md) section 4). A draft well past these gets a second D0 pass.
+
+| Heading | Human reports | Fixed within 30 days | Typical content |
+|---|---|---|---|
+| Qubes OS release | 4 words | 4 | `R4.3` plus the package version the bug lives in (`qubes-core-dom0 4.3.53-1`) |
+| Brief summary | 36 (64) | 33 (50) | What the user sees, for whom, when; a `sec` item opens with its security grounds (D4.1) |
+| Steps to reproduce | 24 (40) | 22 (35) | Numbered, one action each, from something the reader can create |
+| Expected behavior | 9 (17) | 6 (14) | One observable; a design rule names its source |
+| Actual behavior | 11 (25) | 8 (21) | One or two sentences plus the decisive verbatim lines |
+| Additional information | 33 (64) | 32 (69) | Cause pointer (permalink), PR link, affected releases, the one limitation; one fold for the observed trace |
+| Whole visible text | 144 (225) | 133 | |
 
 ## Other repositories
 
-Use the repository's own template when it has one (`.github/ISSUE_TEMPLATE/`). Without a template, write the same parts as short paragraphs in this order: what breaks, how to see it, what was expected, what happened, pointer and fix. Keep the 300-word limit. The `[<kind>:<priority>]` title suffix belongs on every issue and PR title in every project (AGENTS.md 7b, `qubes-code-quality` C5.1), never in commit subjects.
+Use the repository's own template when it has one (`.github/ISSUE_TEMPLATE/`). Without a template, write the same parts as short paragraphs in this order: what breaks, how to see it, what was expected, what happened, pointer and fix. Aim at the sizes above. The `[<kind>:<priority>]` title suffix belongs on every issue and PR title in every project (AGENTS.md 7b, `qubes-code-quality` C5.1), never in commit subjects. Every issue body ends with the `Models used:` line and, on QubesOS, Whonix and Kicksecure, `Written with AI assistance.` (SKILL.md D2.1).

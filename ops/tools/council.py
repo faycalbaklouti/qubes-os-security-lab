@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import concurrent.futures
+import fcntl
 import json
 import os
 import re
@@ -17,8 +18,9 @@ SKILLS = '/root/.omo/agent/skills'
 HOME = '/srv/lanes/council'
 SSH = ['ssh', '-n', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', 'aws']
 CRITIC_TIMEOUT = 2400
-POOL = [('openai/gpt-6.3-astra', 'max'), ('ai-gateway/gemini/gemini-4-neon', 'xhigh'), ('anthropic/claude-opus-5-5', 'max'),
-        ('anthropic/claude-fable-5-2', 'max'), ('ai-gateway/gemini/gemini-4-carbon', 'high')]
+CRITIC_SLOTS = 16
+POOL = [('openai/gpt-6.3-astra', 'high'), ('ai-gateway/gemini/gemini-4-neon', 'xhigh'), ('anthropic/claude-opus-5-5', 'high'),
+        ('anthropic/claude-fable-5-2', 'high'), ('ai-gateway/gemini/gemini-4-carbon', 'high')]
 REFUSAL = re.compile(r"(?i)\b(can(no|')t|won't|unable to|not able to) (help|assist|comply|review|provide)|cyber safeguards|I'm sorry, but")
 KINDS = {
     'plan': 'a plan for a change or a text, with its options and trade-offs, written before any code or prose',
@@ -134,14 +136,55 @@ def stop_group(proc):
             continue
 
 
+def running_critics():
+    count = 0
+    for pid in filter(str.isdigit, os.listdir('/proc')):
+        try:
+            with open(f'/proc/{pid}/cmdline', 'rb') as fh:
+                cmd = fh.read().split(b'\0')
+        except OSError:
+            continue
+        if cmd[0] == OMO.encode() and b'-p' in cmd and b'--mode' in cmd:
+            count += 1
+    return count
+
+
+def acquire_slot():
+    slot_dir = os.path.join(HOME, '.slots')
+    os.makedirs(slot_dir, exist_ok=True)
+    while True:
+        for i in range(CRITIC_SLOTS):
+            fh = open(os.path.join(slot_dir, f'slot-{i:02d}'), 'w')
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                fh.close()
+                continue
+            if running_critics() < CRITIC_SLOTS:
+                return fh
+            fh.close()
+            break
+        time.sleep(15)
+
+
 def run_critic(model, think, prompt_path, out):
+    slot = acquire_slot()
+    try:
+        return critique(model, think, prompt_path, out)
+    finally:
+        slot.close()
+
+
+def critique(model, think, prompt_path, out):
     tag = model.replace('/', '_')
     work = os.path.join(out, f'work-{tag}')
     os.makedirs(os.path.join(work, 'tmp'), exist_ok=True)
     env = {**os.environ, 'TMPDIR': os.path.join(work, 'tmp')}
     started = time.time()
-    proc = subprocess.Popen([OMO, '--mode', 'json', '-p', '--model', model, '--thinking', think,
-                             f'Read {prompt_path} and follow it exactly. Your final message must contain only the sections it asks for.'],
+    ask = f'Read {prompt_path} and follow it exactly. Your final message must contain only the sections it asks for.'
+    if family(model) == 'google':
+        ask += ' You review only: describe each change in words and do not write replacement text or code.'
+    proc = subprocess.Popen([OMO, '--mode', 'json', '-p', '--model', model, '--thinking', think, ask],
                             cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             text=True, start_new_session=True)
     timer = threading.Timer(CRITIC_TIMEOUT, stop_group, args=(proc,))

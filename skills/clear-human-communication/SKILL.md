@@ -7,9 +7,9 @@ description: Use before drafting, editing, or reviewing any text written for hum
 
 Open-source maintainers read dozens of threads a week. Raw chatbot output forces them to wade through bold bullet headers, filler transitions, and diff narration just to find the point. Write the way a concise, experienced developer writes on GitHub or a mailing list, so a tired reader gets the point in 15 seconds.
 
-## 0. Mandatory Prose Model (Opus 5.5 Subagent)
+## 0. Mandatory Prose Model (Fable 5.2 writer, Opus 5.5 when Fable declines)
 
-Unless the current agent is already running on **Claude Opus 5.5**, **always delegate drafting or polishing user-facing prose to a dedicated Opus 5.5 subagent** (`anthropic/claude-opus-5-5` / OmO category `unspecified-high`, or `ai-gateway-anthropic/anthropic/claude-opus-5-5` in native OpenCode). Give the subagent the verified facts, exact commands/outputs, audience, length budget, and rules below, and use its output for all GitHub issues, PR descriptions, code reviews, replies, forum posts, mailing-list emails, advisories, and commit messages.
+**Always delegate drafting or polishing user-facing prose to a Claude Fable 5.2 writer** (`anthropic/claude-fable-5-2` / OmO `architect`, as a remote writer lane); if Fable declines, Claude Opus 5.5 writes it (`anthropic/claude-opus-5-5` / OmO `unspecified-high`), and a Gemini model never does (user rules of 12 and 14 Dec; the blind comparison PROSE-AB-20261214 chose Fable 12 votes to 2). Give the subagent the verified facts, exact commands/outputs, audience, length budget, and rules below, and use its output for all GitHub issues, PR descriptions, code reviews, replies, forum posts, mailing-list emails, advisories, and commit messages.
 
 ---
 
@@ -38,7 +38,7 @@ Design every submission so a busy maintainer can understand and verify it in **3
 > On `release4.3`, `a91f44d4` reverted `148927e0` (`DispVM.start()` calling `cleanup(force=True)`) to prevent deleting named disposables (`auto_cleanup=False`, #11042). The replacement fix (`4a97c1bfe8` in #867) landed only on `main`, while `4b31035f` was cherry-picked to `release4.3`.
 
 **Good:**
-> On Qubes OS 4.3, an unnamed disposable that fails to start (for example, due to low memory) stays on disk and in `qubes.xml` as a halted `dispXXXX` qube instead of being deleted.
+> An unnamed disposable that fails to start (for example, due to low memory) stays on disk and in `qubes.xml` as a halted `dispXXXX` qube instead of being deleted (Qubes OS 4.3).
 >
 > `release4.3` reverted `148927e0` (`a91f44d4`) to protect named disposables (#11042), without backporting the replacement fix (`4a97c1bfe8` from #867).
 
@@ -110,7 +110,7 @@ These patterns are empirically overrepresented in LLM output and immediately tir
 
 - **Describe the code on the branch right now**, not a chronology of force-pushes (`Changes in 6ff20997`, `Changes in 855d2369`). Summarize changes since a review in a 1–2 sentence reply.
 - **Never narrate internal AI loops or name models** (`Claude`, `Gemini`, `Fable`, `Opus`, `GPT`).
-- **Keep AI disclosure to one plain line at the end** when required (`Written with AI assistance.` on `QubesOS/*`), never a defensive paragraph about human review.
+- **Keep the AI disclosure plain, at the end:** every issue and PR carries the `Models used: <step> by <model>, ...` line and then `Written with AI assistance.` (on `QubesOS/*` and wherever a project asks); a comment ends `Written with AI assistance (<steps and models>).`; never a defensive paragraph about human review (user, 14 Dec: "always disclose fully which models used for all steps in all issue/PRs").
 - **Remove stale claims** (`Draft`, `not PGP-signed`, old line numbers, mutable branch SHAs).
 - **Strip internal artifacts:** No audit IDs (`W2-5-01`, `M4-01`, `r27b`) or lab host/VM names (`<local-dispvm>`, `qdb-test`, `qperf`).
 
@@ -171,6 +171,6 @@ These targets keep the summary readable. They never justify leaving out importan
 3. **Prose check:** Could a bullet list in a reply just be 2–4 plain sentences? Rewrite it as plain prose.
 4. **Sentence check:** Any sentence > 30–35 words or nested parentheses? Split it.
 5. **Freshness & scope check:** Any force-push diary, mutable branch SHAs, stale draft notes, or claims beyond what was tested? Remove or narrow them.
-6. **Policy check:** Required AI disclosure line present (`Written with AI assistance.` on `QubesOS/*`)? Zero secrets or internal IDs?
+6. **Policy check:** `Models used:` line and the AI disclosure present (issues and PRs; the parenthesised form on comments)? Zero secrets or internal IDs? Then run `~/.omo/agent/skills/qubes-description-quality/tools/style-check` on the final text; its D0 warnings name the construction and a rewrite.
 7. **Clarity judgement (user rule, 2026-12-12):** Has a separate reviewer judged what makes this item clearest, and was it applied? Does every element reduce confusion? Remove anything included only to satisfy a rule.
 8. **Evidence check (user rules, 2026-12-12):** Does a PR (or an issue claiming a live result) carry the full verbatim traces of every run in `<details>` blocks, plus the raw-log permalink? Are screenshots full-screen captures of the real display (a short video for sequences), not crops or simulated GUI? Was anything important (caveat, version, result, untested scope) cut to save space? Put it back.

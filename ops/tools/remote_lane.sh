@@ -12,6 +12,7 @@ shift 4
 SSHO=(-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none)
 case "$LANE" in *[!A-Za-z0-9._-]*|'') echo "bad lane name" >&2; exit 2 ;; esac
 ssh "${SSHO[@]}" aws2 "test ! -e /srv/lanes/$LANE/started.at && mkdir -p /srv/lanes/$LANE && echo '$MODEL $THINK' > /srv/lanes/$LANE/lane.conf"
+if [ "${WRITER_LANE:-0}" = 1 ]; then ssh "${SSHO[@]}" aws2 "touch /srv/lanes/$LANE/writer"; fi
 scp -q "${SSHO[@]}" "$PROMPT" "aws2:/srv/lanes/$LANE/prompt.md"
 for f in "$@"; do
   scp -q "${SSHO[@]}" "$f" "aws2:/srv/lanes/$LANE/$(basename "$f")"

@@ -77,6 +77,14 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/run_lane_rpc.py': 'ops/tools/run_lane_rpc.py',
     f'{HOME}/sec/ledger/run_lane2.sh': 'ops/tools/run_lane2.sh',
     f'{HOME}/sec/ledger/briefs/XFAM-REVIEW.template.md': 'ops/tools/XFAM-REVIEW.template.md',
+    f'{HOME}/sec/ledger/lane_queue.py': 'ops/tools/lane_queue.py',
+    f'{HOME}/sec/ledger/resubmit-wave1.queue': 'ops/state/resubmit-wave1.queue',
+    f'{HOME}/sec/ledger/resubmit-wave2.queue': 'ops/state/resubmit-wave2.queue',
+    f'{HOME}/sec/ledger/resubmit-prose.queue': 'ops/state/resubmit-prose.queue',
+    f'{HOME}/sec/ledger/briefs/RESUBMIT-CODE.template.md': 'ops/tools/RESUBMIT-CODE.template.md',
+    f'{HOME}/sec/ledger/briefs/RESUBMIT-PROSE-PR.template.md': 'ops/tools/RESUBMIT-PROSE-PR.template.md',
+    f'{HOME}/sec/ledger/briefs/RESUBMIT-PROSE-ISSUES.template.md': 'ops/tools/RESUBMIT-PROSE-ISSUES.template.md',
+    f'{HOME}/sec/ledger/briefs/TIGHTEN-COMMENTS.prompt.md': 'ops/tools/TIGHTEN-COMMENTS.prompt.md',
     f'{HOME}/sec/ledger/run_chain2.sh': 'ops/tools/run_chain2.sh',
     f'{HOME}/sec/ledger/remote_resume.sh': 'ops/tools/remote_resume.sh',
     f'{HOME}/sec/ledger/lane_idle.sh': 'ops/tools/lane_idle.sh',
@@ -121,6 +129,13 @@ FILES = {  # local path -> repo path
     f'{HOME}/.omo/agent/settings.json': 'ops/omo/settings.json',
     f'{HOME}/sec/ledger/refusal-fallback-qa/refusal-sim.ts': 'ops/omo/tests/refusal-sim.ts',
 }
+for _skill in ('qubes-code-quality', 'qubes-description-quality'):
+    _root = f'{HOME}/.omo/agent/skills/{_skill}'
+    for _dir, _subdirs, _names in os.walk(_root):
+        _subdirs[:] = [d for d in _subdirs if d not in ('__pycache__', '.pytest_cache')]
+        for _name in _names:
+            _path = os.path.join(_dir, _name)
+            FILES.setdefault(_path, 'skills/' + os.path.relpath(_path, f'{HOME}/.omo/agent/skills'))
 SSH_HOSTS = ('aws', 'aws2', 'aws3', 'aws4', 'dom0-raw', 'perf2bm', 'perf3bm', 'e2e1', 'e2e1-dom0', 'e2e1-lab3-dom0', 'e2e1-lab4-dom0')
 
 SCRUB_RE = [
@@ -145,6 +160,7 @@ def secret_bundle():
         return None
     files = [f'{HOME}/{n}' for n in ('aws', 'aws2', 'ghub', 'hetzner', 'ovh', 'ovh2', 'ovh3', 'ovh4', 'vultr', 'matrix-org-tok', '.proton', '.gitconfig')]
     files += [f'{HOME}/.config/hydroxide/{n}' for n in ('auth.json', 'bridge.pass', 'endpoint.txt')]
+    files += [f'{HOME}/.config/qubes-style-denylist']
     files += [f'{HOME}/.config/opencode/{n}' for n in ('opencode.json', 'cli.json', 'service.json')]
     files += sorted(p for p in glob.glob(f'{HOME}/.ssh/*') if os.path.isfile(p))
     files += sorted(p for p in glob.glob(f'{HOME}/.radicle-backup/**', recursive=True) if os.path.isfile(p))

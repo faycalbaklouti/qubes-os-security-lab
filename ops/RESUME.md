@@ -191,3 +191,9 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
 8. Submissions page: `ops/tools/refresh_submissions_job.py` regenerates `docs/submissions.md` (every issue and PR the
    audit opened) in the lab host's tracker checkout under the tracker lock and pushes it through `gate_push.py`; the
    4-hourly loop in `omo-always-on.json` runs it and wakes the orchestrator only when it fails.
+
+### RESUBMIT rework (14 Dec 2026)
+
+The user asked to apply the 14 Dec rules to every open submission. Three lane queues run under `ops/tools/lane_queue.py` (re-arm them from `omo-always-on.json`): wave 1 and wave 2 rework the code of all open PRs (Fable writer lanes RESUBMIT-CODE-*), and the prose queue writes new PR bodies, issue bodies and comment texts (RESUBMIT-PROSE-*, RESUBMIT-ISSUES-*, TIGHTEN-COMMENTS). The prose queue waits for the pseudo-lane STYLE-INSTALLED: after STYLE-SYNTH and STYLE-REVIEW finish, the orchestrator installs the merged skills and style checker locally and on aws2, then writes `done` into /srv/qubes-lab/runs/completion-20261212/STYLE-INSTALLED/STATUS on the lab host. Judges apply each code revision and its body in one action, at least 24 hours after any maintainer review.
+
+Before posting, run `~/.omo/agent/skills/qubes-description-quality/tools/style-check` (see that skill's D6); on aws2 it uses the spaCy environment /root/venv-style, and the private denylist ~/.config/qubes-style-denylist (in the encrypted bundle) is applied automatically.
