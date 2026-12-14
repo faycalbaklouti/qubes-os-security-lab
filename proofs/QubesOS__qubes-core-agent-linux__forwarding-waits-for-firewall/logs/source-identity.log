@@ -1,0 +1,117 @@
+== 2026-12-14T03:58:41Z <lab-host>
+qubes-core-admin origin/main e4f81ba169bc5cd467c26ab9cf7f2970497a07af; tag v4.3.53 16d5a7333423497c0dcfd4ced50a69e958b0743b; tag v4.3.55 d092db8bd99f77b08eefa6e63e39b3313c26db34
+qubes/firewall.py: v4.3.53 49120a2659001a636d62ad43a5e1b4987f3d2b20 main 6995427604d0fff8347622ef0ec47c18bd2937b8 f66106528523ce9bda09f9bb30fceb8c4a204209b1773f66b44ffaeb448287f3 6cf45d217d7b8d5b0c8e5e67f4303acc111ffb1e50bdfee45cc217d0ebdb21fe
+qubes/api/internal.py: v4.3.53 573ed6544de686e7d9c3a0add7811b9cdfb4231f main 884a72a2b162b4c6f298bef28a70fd6539d46ba3 397d61035935f246d58edfdf4d59a9ee305535b33a3fd7fec13e382968879308 ebf3ba2290c8daca9c98164a1ac642b71bd0e0c0fabdd78d23bf5c06e48d82b0
+qubes/vm/mix/net.py: v4.3.53 04a6ef3155ec68022bebb33cdb4019ba8f8e8867 main 8fabb070969e910d5c5fec0658fde908a6930d14 9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5 2ba0af6a946a5e12588490b98aee52d6551dc8c3311c1345eef424ddd25c51c0
+ qubes/api/internal.py | 69 +++++++++++++++++++++++++++++--------
+ qubes/firewall.py     | 94 ++++-----------------------------------------------
+ qubes/vm/mix/net.py   | 17 +++-------
+ 3 files changed, 66 insertions(+), 114 deletions(-)
+--- internal.py diff v4.3.53..main (if any)
+diff --git a/qubes/api/internal.py b/qubes/api/internal.py
+index 573ed654..884a72a2 100644
+--- a/qubes/api/internal.py
++++ b/qubes/api/internal.py
+@@ -133,8 +133,18 @@ class SystemInfoCache:
+                         if getattr(domain, "default_dispvm", None)
+                         else None
+                     ),
+-                    "icon": str(domain.label.icon),
+-                    "label": str(domain.label.color),
++                    # a qube without a label must not break policy
++                    # evaluation for all qubes
++                    "icon": (
++                        str(domain.label.icon)
++                        if hasattr(domain, "label")
++                        else ""
++                    ),
++                    "label": (
++                        str(domain.label.color)
++                        if hasattr(domain, "label")
++                        else ""
++                    ),
+                     "guivm": (
+                         domain.guivm.name
+                         if getattr(domain, "guivm", None)
+@@ -167,17 +177,23 @@ class QubesInternalAPI(qubes.api.AbstractQubesAPI):
+ 
+     SOCKNAME = "/var/run/qubesd.internal.sock"
+ 
+-    @qubes.api.method("internal.GetSystemInfo", no_payload=True)
++    @qubes.api.method(
++        "internal.GetSystemInfo",
++        dest_adminvm=True,
++        wants_arg=False,
++        wants_payload=False,
++    )
+     async def getsysteminfo(self):
+-        self.enforce(self.dest.name == "dom0")
+-        self.enforce(not self.arg)
+-
+         system_info = SystemInfoCache.get_system_info(self.app)
+-
+         return json.dumps(system_info)
+ 
+     @qubes.api.method(
+-        "internal.vm.volume.ImportBegin", scope="local", write=True
++        "internal.vm.volume.ImportBegin",
++        wants_arg=True,
++        wants_payload=None,
++        dest_adminvm=None,
++        scope="local",
++        write=True,
+     )
+     async def vm_volume_import(self, untrusted_payload):
+         """Begin importing volume data. Payload is either size of new data
+@@ -192,7 +208,10 @@ class QubesInternalAPI(qubes.api.AbstractQubesAPI):
+         payload) and response from that call will be actually send to the
+         caller.
+         """
+-        self.enforce(self.arg in self.dest.volumes.keys())
++        if self.arg not in self.dest.volumes.keys():
++            raise qubes.exc.ProtocolError(
++                "Argument not in {}".format(self.EXC_ARG_NOT_IN_DEST_VOLUMES)
++            )
+ 
+         if untrusted_payload:
+             original_method = "admin.vm.volume.ImportWithSize"
+@@ -209,12 +228,14 @@ class QubesInternalAPI(qubes.api.AbstractQubesAPI):
+             raise qubes.exc.QubesVMNotHaltedError(self.dest)
+ 
+         requested_size = (
+-            self.validate_size(untrusted_payload) if untrusted_payload else None
++            self.validate_number(untrusted_payload, name="size of new data")
++            if untrusted_payload
++            else None
+         )
+         del untrusted_payload
+ 
+         path = await self.dest.storage.import_data(self.arg, requested_size)
+-        self.enforce(" " not in path)
+qubes-core-agent-linux origin/main 573c5c057134b6966c2d507e671d7f55dfbd5e1b; tag v4.3.48 e1cf5585c03149ec9e331983515b0431779f2da0
+vm-systemd/qubes-network.service: v4.3.48 5281bf1fbf0b9da5ecbf574b22dfd10d7a14aa73 main 5281bf1fbf0b9da5ecbf574b22dfd10d7a14aa73 sha256(main) bfeab72b5b342c45d71156ba6c5566f733abfc45bb0b8c45c6e78e5005c26cee
+vm-systemd/qubes-firewall.service: v4.3.48 218defa8050e3d97948c25196a5b075b45a83287 main 218defa8050e3d97948c25196a5b075b45a83287 sha256(main) 6f98f9ef9396bba35973ab90a2f463de97d2163c01d68263475b822b6da6a7ad
+vm-systemd/network-proxy-setup.sh: v4.3.48 1b6a89510078cab23a7f1c0da392b5ed1673284a main 1b6a89510078cab23a7f1c0da392b5ed1673284a sha256(main) 5648a5969bf5259ec46213e722d58d1124000420dbdd617536a383329726b824
+vm-systemd/network-proxy-stop.sh: v4.3.48 4ef924e5c90039824697106592f8a28681167bcc main 4ef924e5c90039824697106592f8a28681167bcc sha256(main) 294ece9b3018be1ae3a17d08d0292aed63c011e68c66a917718c20352fbdbadd
+qubesagent/firewall.py: v4.3.48 b7b8c013501d69f8da0440049879ca18a9d30fee main b7b8c013501d69f8da0440049879ca18a9d30fee sha256(main) 1c7f00bc60cbb5b6d240e46fa70815665607ccc0cb4e8f8f96eb90005c75396d
+network/qubes-ipv4.nft: v4.3.48 0866c966440b70a273b799ecf7a526c41c1e1459 main 0866c966440b70a273b799ecf7a526c41c1e1459 sha256(main) 25b2d7e5a6ddcab417eeea207e0adbfef32d03d7f255a1cae978fa87e95f3ca3
+573c5c05 Merge remote-tracking branch 'origin/pr/683'
+88bc4d07 Merge branch 'dnf-no-color'
+f6d0d570 Enable qubes-dmroot-udev.service
+23bb99a0 Disable (in updatevm) dnf ANSI coloring of output
+4e42de1e Merge remote-tracking branch 'origin/pr/685'
+1389e5a1 Merge remote-tracking branch 'origin/pr/696'
+8c5ab219 Merge remote-tracking branch 'origin/pr/695'
+d06b5044 Start evolution-alarm-notify only if evolution-data-server is enabled
+3fb415bb Let minimal-usbvm mount drives as user
+7f031e53 Merge remote-tracking branch 'origin/pr/691'
+66e3216c Merge branch 'gpu-software-render'
+d7d951d8 Merge remote-tracking branch 'origin/pr/692'
+7b59a5db Add README
+42617335 Merge remote-tracking branch 'origin/pr/687'
+52f1205a Enable software-rendering "service" only if no GPU is attached
+58ca1807 qvm-template-repo-query: fix random "dnf command is missing"
+3623b437 use oo7-daemon instead of gnome-keyring on F45+
+ff419e71 Support ephemeral-storage disposables
+8ed03cd3 qubes.Backup: send invalid destination errors to stderr
+f4143f8c Merge remote-tracking branch 'origin/pr/682'

@@ -1,0 +1,104 @@
+QubesOS/qubes-core-agent-linux main 573c5c057134b6966c2d507e671d7f55dfbd5e1b, qubesagent/firewall.py: what runs before READY=1 (excerpt made by EXP-U27-ver)
+
+   344	    def main(self):
+   345	        self.terminate_requested = False
+   346	        self.reload_requested = False
+   347	        # Block SIGHUP and SIGTERM during all qdb operations to prevent interrupting request-response pairs which corrupts protocol state.
+   348	        # Signals are only unblocked during read_watch() which is safe to interrupt as it's just waiting, not mid-operation.
+   349	        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGHUP, signal.SIGTERM})
+   350	        self.init()
+   351	        self.run_firewall_dir()
+   352	        if not self.is_custom_persist_enabled():
+   353	            self.run_user_script()
+   354	        self.sd_notify('READY=1')
+   355	        self.qdb.watch('/qubes-firewall/')
+   356	        self.qdb.watch('/connected-ips')
+   357	        self.qdb.watch('/connected-ips6')
+   358	        # initial load
+   359	        for source_addr in self.list_targets():
+   360	            self.handle_addr(source_addr)
+   361	        self.update_connected_ips(4)
+   362	        self.update_connected_ips(6)
+   363	        while not self.terminate_requested:
+   364	            if self.reload_requested:
+
+--- run_firewall_dir / run_user_script (exit status ignored)
+    94	    def run_firewall_dir(self):
+    95	        """Run scripts dir contents, before user script"""
+    96	        script_dir_paths = ['/etc/qubes/qubes-firewall.d']
+    97	        if not self.is_custom_persist_enabled():
+    98	            script_dir_paths.append('/rw/config/qubes-firewall.d')
+    99	        for script_dir_path in script_dir_paths:
+   100	            if not os.path.isdir(script_dir_path):
+   101	                continue
+   102	            for d_script in sorted(os.listdir(script_dir_path)):
+   103	                d_script_path = os.path.join(script_dir_path, d_script)
+   104	                if os.path.isfile(d_script_path) and \
+   105	                        os.access(d_script_path, os.X_OK):
+   106	                    subprocess.call([d_script_path])
+   107	
+   108	    def run_user_script(self):
+   109	        """Run user script in /rw/config"""
+   110	        user_script_path = '/rw/config/qubes-firewall-user-script'
+   111	        if os.path.isfile(user_script_path) and \
+   112	                os.access(user_script_path, os.X_OK):
+   113	            subprocess.call([user_script_path])
+   114	
+
+--- imports at the top of the file (a failing import ends the process before main())
+23:import logging
+24:import os
+25:import socket
+26:import ipaddress
+27:import subprocess
+28:import pwd
+29:import shutil
+30:import time
+32:import qubesdb
+33:import sys
+35:import signal
+
+--- same lines in tag v4.3.48 (the package in the test template): 1c7f00bc60cbb5b6 vs main 1c7f00bc60cbb5b6
+
+--- init() of the nftables worker (last definition in the file), main 573c5c057134b6966c2d507e671d7f55dfbd5e1b
+   650	    def init(self):
+   651	        nft_init = (
+   652	            'table {family} qubes-firewall {{\n'
+   653	            '  set dns-addr {{\n'
+   654	            '    type ipv{family_num}_addr\n'
+   655	            '  }}\n'
+   656	            '  chain qubes-forward {{\n'
+   657	            '  }}\n'
+   658	            '  chain forward {{\n'
+   659	            '    type filter hook forward priority 0;\n'
+   660	            '    policy drop;\n'
+   661	            '    ct state established,related accept\n'
+   662	            '    meta iifname != "vif*" accept\n'
+   663	            '    jump qubes-forward\n'
+   664	            '  }}\n'
+   665	            '  chain prerouting {{\n'
+   666	            '    type filter hook prerouting priority -300;\n'
+   667	            '    policy accept;\n'
+   668	            '  }}\n'
+   669	            '  chain postrouting {{\n'
+   670	            '    type filter hook postrouting priority -300;\n'
+   671	            '    policy accept;\n'
+   672	            '  }}\n'
+   673	            '}}\n'
+   674	        )
+   675	        nft_init = ''.join(
+   676	            nft_init.format(
+   677	                family_num=family_num,
+   678	                family='ip6' if family_num == 6 else 'ip')
+   679	            for family_num in (4, 6))
+   680	        self.run_nft(nft_init)
+   681	
+   682	    def cleanup(self):
+   683	        nft_cleanup = (
+   684	            'delete table ip qubes-firewall\n'
+   685	            'delete table ip6 qubes-firewall\n'
+   686	        )
+   687	        self.run_nft(nft_cleanup)
+   688	
+   689	
+   690	def main():

@@ -1,0 +1,80 @@
+== 2026-12-14T07:03:59Z <lab-host>
+origin/main 573c5c057134b6966c2d507e671d7f55dfbd5e1b
+applied
+final fix: ad4c56c43ed4db734d789750bda6d5b937aa40ec
+faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+network: keep forwarding off when qubes-firewall failed to start
+
+ vm-systemd/network-proxy-setup.sh | 11 +++++++++++
+ vm-systemd/qubes-network.service  |  2 ++
+ 2 files changed, 13 insertions(+)
+diff --git a/vm-systemd/network-proxy-setup.sh b/vm-systemd/network-proxy-setup.sh
+index 1b6a8951..972eef56 100755
+--- a/vm-systemd/network-proxy-setup.sh
++++ b/vm-systemd/network-proxy-setup.sh
+@@ -8,6 +8,17 @@
+ network=$(qubesdb-read /qubes-netvm-network 2>/dev/null)
+ if [ -n "${network}" ]; then
+ 
++    # qubes-firewall is ordered before this service. If its start failed,
++    # forwarding would let connected qubes bypass their firewall rules, so
++    # leave it off; the unit retries until the firewall is up.
++    case "$(systemctl is-active qubes-firewall.service)" in
++        failed|activating)
++            echo "qubes-firewall has failed," \
++                "not enabling IP forwarding" >&2
++            exit 1
++            ;;
++    esac
++
+     if [ -e /proc/sys/kernel ] && ! [ -e /proc/sys/kernel/modules_disabled ]; then
+         readonly modprobe_fail_cmd='true'
+     else
+diff --git a/vm-systemd/qubes-network.service b/vm-systemd/qubes-network.service
+index 5281bf1f..709fc6c4 100644
+--- a/vm-systemd/qubes-network.service
++++ b/vm-systemd/qubes-network.service
+@@ -9,6 +9,8 @@ Type=oneshot
+ RemainAfterExit=yes
+ ExecStart=/usr/lib/qubes/init/network-proxy-setup.sh
+ ExecStop=/usr/lib/qubes/init/network-proxy-stop.sh
++Restart=on-failure
++RestartSec=5s
+ 
+ [Install]
+ WantedBy=multi-user.target
+--- stock install-form vs final install-form:
+--- /srv/qubes-lab/runs/completion-20261212/EXP-U27-ver/f2/stock/network-proxy-setup.sh	2026-12-14 05:53:50.000000000 +0000
++++ /srv/qubes-lab/runs/completion-20261212/EXP-U27-ver/f2/final/network-proxy-setup.sh	2026-12-14 07:03:59.726850758 +0000
+@@ -8,6 +8,17 @@
+ network=$(qubesdb-read /qubes-netvm-network 2>/dev/null)
+ if [ -n "${network}" ]; then
+ 
++    # qubes-firewall is ordered before this service. If its start failed,
++    # forwarding would let connected qubes bypass their firewall rules, so
++    # leave it off; the unit retries until the firewall is up.
++    case "$(systemctl is-active qubes-firewall.service)" in
++        failed|activating)
++            echo "qubes-firewall has failed," \
++                "not enabling IP forwarding" >&2
++            exit 1
++            ;;
++    esac
++
+     if [ -e /proc/sys/kernel ] && ! [ -e /proc/sys/kernel/modules_disabled ]; then
+         readonly modprobe_fail_cmd='true'
+     else
+--- hunk identical to the commit's hunk:
+SAME_HUNK
+--- unit: final vs the earlier variant:
+UNIT_SAME_AS_EARLIER_VARIANT
+ad4c56c43ed4db734d789750bda6d5b937aa40ec refs/heads/u27v-f2-final
+8a881c9ec71247235a5b3ac835ba5b1ec1efb664be5f5f835663f85cee898c0a  /srv/qubes-lab/runs/completion-20261212/EXP-U27-ver/f2/final/network-proxy-setup.sh
+71b960aafd94e162da44fc0f8622f80478fcbfb39595a7801e112b590b399365  /srv/qubes-lab/runs/completion-20261212/EXP-U27-ver/f2/final/qubes-network.service
+e0f0e138163d6d7e4d26928c64f71928291b4bc4503b0bfef66ede1ed7b15ed2  /srv/qubes-lab/runs/completion-20261212/EXP-U27-ver/f2/repo-form/final-network-proxy-setup.sh
+36c775acf6253194eede5914e2373f068017a68f73c6d82af9fead52b59b9ec8  /srv/qubes-lab/runs/completion-20261212/EXP-U27-ver/f2/patch-final/0001-network-keep-forwarding-off-when-qubes-firewall-fail.patch
+--- shellcheck
+/usr/bin/shellcheck
+shellcheck rc=0
+SH_SYNTAX_OK
+systemd-analyze done

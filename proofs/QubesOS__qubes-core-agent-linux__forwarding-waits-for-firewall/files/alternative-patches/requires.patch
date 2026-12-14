@@ -1,0 +1,42 @@
+From 3380dd276d8ad0d3330ab7edbfeb3f7043d625b7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 19:31:05 +0000
+Subject: [PATCH] network: enable forwarding only after qubes-firewall started
+
+qubes-network.service turns on IP forwarding, and qubes-firewall.service
+is ordered before it, but nothing makes qubes-network depend on it. When
+qubes-firewall fails to start (nft fails, a Python dependency is missing
+as in QubesOS/qubes-issues#9238, or it exits before READY=1),
+qubes-network still turns forwarding on. The qubes-firewall tables do
+not exist then, the forward chain of the base "qubes" table has policy
+accept, and connected qubes reach the network without their firewall
+rules, while dom0 still lists the rules.
+
+Make qubes-network require qubes-firewall, so a failed start leaves
+forwarding off. Qubes that do not run qubes-firewall are not affected:
+a unit skipped because of its ConditionPathExists= does not fail the
+units that require it. An explicit stop or restart of qubes-firewall
+now also stops or restarts qubes-network, so forwarding is off while
+the firewall tables are gone (QubesOS/qubes-issues#11352).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ vm-systemd/qubes-network.service | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/vm-systemd/qubes-network.service b/vm-systemd/qubes-network.service
+index 5281bf1f..5dd48d56 100644
+--- a/vm-systemd/qubes-network.service
++++ b/vm-systemd/qubes-network.service
+@@ -3,6 +3,8 @@ Description=Qubes network forwarding setup
+ ConditionPathExists=/var/run/qubes-service/qubes-network
+ Before=network.target
+ After=network-pre.target qubes-iptables.service
++# Forward traffic from connected qubes only while their firewall rules apply
++Requires=qubes-firewall.service
+ 
+ [Service]
+ Type=oneshot
+-- 
+2.43.0
+

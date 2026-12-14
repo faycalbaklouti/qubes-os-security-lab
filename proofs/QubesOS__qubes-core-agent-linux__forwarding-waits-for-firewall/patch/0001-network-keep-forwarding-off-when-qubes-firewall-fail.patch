@@ -1,0 +1,64 @@
+From ad4c56c43ed4db734d789750bda6d5b937aa40ec Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 07:03:59 +0000
+Subject: [PATCH] network: keep forwarding off when qubes-firewall failed to
+ start
+
+qubes-firewall.service is ordered before qubes-network.service so that
+firewall rules are in place before IP forwarding is enabled. That is an
+ordering only: when qubes-firewall fails to start (for example a
+missing Python module, or nft failing), qubes-network still enables
+forwarding. The qubes-firewall tables with their drop policy do not
+exist then, so connected qubes reach the network without their firewall
+rules.
+
+Do not enable forwarding while qubes-firewall is failed or waiting to
+be restarted, and retry like qubes-firewall itself does, so forwarding
+comes up once the firewall has started. A qube with the service turned
+off, a unit that was never started and a service stopped by hand behave
+as before.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ vm-systemd/network-proxy-setup.sh | 11 +++++++++++
+ vm-systemd/qubes-network.service  |  2 ++
+ 2 files changed, 13 insertions(+)
+
+diff --git a/vm-systemd/network-proxy-setup.sh b/vm-systemd/network-proxy-setup.sh
+index 1b6a8951..972eef56 100755
+--- a/vm-systemd/network-proxy-setup.sh
++++ b/vm-systemd/network-proxy-setup.sh
+@@ -8,6 +8,17 @@
+ network=$(qubesdb-read /qubes-netvm-network 2>/dev/null)
+ if [ -n "${network}" ]; then
+ 
++    # qubes-firewall is ordered before this service. If its start failed,
++    # forwarding would let connected qubes bypass their firewall rules, so
++    # leave it off; the unit retries until the firewall is up.
++    case "$(systemctl is-active qubes-firewall.service)" in
++        failed|activating)
++            echo "qubes-firewall has failed," \
++                "not enabling IP forwarding" >&2
++            exit 1
++            ;;
++    esac
++
+     if [ -e /proc/sys/kernel ] && ! [ -e /proc/sys/kernel/modules_disabled ]; then
+         readonly modprobe_fail_cmd='true'
+     else
+diff --git a/vm-systemd/qubes-network.service b/vm-systemd/qubes-network.service
+index 5281bf1f..709fc6c4 100644
+--- a/vm-systemd/qubes-network.service
++++ b/vm-systemd/qubes-network.service
+@@ -9,6 +9,8 @@ Type=oneshot
+ RemainAfterExit=yes
+ ExecStart=/usr/lib/qubes/init/network-proxy-setup.sh
+ ExecStop=/usr/lib/qubes/init/network-proxy-stop.sh
++Restart=on-failure
++RestartSec=5s
+ 
+ [Install]
+ WantedBy=multi-user.target
+-- 
+2.43.0
+
