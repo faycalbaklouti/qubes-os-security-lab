@@ -17,6 +17,10 @@
 | [18.2 A qube hiding its name and three sides of its window frame (`P4-01`)](#182-a-qube-hiding-its-name-and-three-sides-of-its-window-frame-p4-01) | Any GUI qube whose `gui-override-redirect` is not `disabled` (the default), with `qubes-gui-daemon` 4.3.18 or 4.3.20 on the default Xfce desktop | **Yes (tested live, lab-assisted, with the installed 4.3.18 in [Trace 42](../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt), run 5, and with the signed 4.3.20 binary in [Trace 43](../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt), part B: 0 of 5 faulty in each):** `qvm-features <qube> gui-override-redirect disabled`, then restart the qube (the test restarted only the qube's GUI daemon with `qvm-start-daemon`; a full restart was not tested); its menus and tooltips become ordinary windows. Permanent fix: commit 1/2 of [`p4-gui-x11/`](../patches/verified/post-saturation/p4-gui-x11/README.md) (live before/after in Trace 42, lab-assisted, on 4.3.18 and 4.3.20 builds; upstream [#11351](https://github.com/QubesOS/qubes-issues/issues/11351) / PR [`qubes-gui-daemon#193`](https://github.com/QubesOS/qubes-gui-daemon/pull/193)). [`08-MEDIUM`](01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md). |
 | [9. Firewall service stop and restart leak (`qubes-firewall`)](#9-firewall-service-stop-and-restart-leak-qubes-firewall) | You rely on `qvm-firewall` rules when `qubes-firewall.service` stops in a NetVM | **Yes (tested live in [Trace 01](../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt)):** `ExecStopPost` `iifgroup 2 drop` drop-in (`0` packets while stopped). Permanent fix: [`qubes-core-agent-linux-firewall-leaks.patch`](../patches/qubes-core-agent-linux-firewall-leaks.patch); its stop/start commit is now strict-`git am`-verified on current upstream as commit 10/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch) (identical `git patch-id`), and its IPv6-off commit is superseded by commit 1/2 of [`p6-qubesd-net-whonix/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-agent-linux-r43.patch). |
 | [10. Preloaded disposables keeping old firewall, and `qubes.StartApp`](#10-preloaded-disposables-keeping-old-firewall-and-qubesstartapp-long-app-ids) | You tighten `default-dvm`'s firewall while disposables are preloaded | **Yes (tested live in [Trace 09](../traces/09-live-preloaded-disposables-keep-old-firewall.txt)):** cycle `preload-dispvm-max` to `0` and back (`0/3` leaked requests). Permanent fix (unit-tested; live-tested on stock 4.3.53 (adapted: one `firewall.py` hunk left out, see Advisory 49) in [Trace 41](../traces/41-live-preload-dispvm-p602-firewall-expire-and-tags-pre-and-post.txt)): commit 1 of [`p6-qubesd-net-whonix/qubes-core-admin-main.patch`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-main.patch) / [`-r43`](../patches/verified/post-saturation/p6-qubesd-net-whonix/qubes-core-admin-r43.patch) (replaces commit 2/4 of the older [`qubes-core-admin.patch`](../patches/qubes-core-admin.patch); Fable + Gemini reviewed, [Advisory 49](02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md)); `qubes.StartApp`: commit 11/12 of [`pass2-unified/qubes-core-agent-linux-main.patch`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-main.patch) / [`-r43`](../patches/verified/post-saturation/pass2-unified/qubes-core-agent-linux-r43.patch). |
+| [25.1 `qubesctl` and a restored `disp-mgmt` qube (`#11412`)](#251-qubesctl-and-a-restored-disp-mgmt-qube) | You restored an untrusted backup with `--paranoid-mode` and use `qubesctl` | **Yes (tested live in a nested lab):** remove any `disp-mgmt-*` qube that exists while `qubesctl` isn't running. Fix: PR [`qubes-mgmt-salt#50`](https://github.com/QubesOS/qubes-mgmt-salt/pull/50). |
+| [25.2 LVM devices file on upgraded and Btrfs installs (`#11413`)](#252-lvm-devices-file-on-upgraded-and-btrfs-installs) | You upgraded in place from R4.2 with ephemeral volatile volumes or a file pool, or installed on Btrfs and added an LVM pool later | **Yes (tested live in a nested lab):** remove listed qube volumes with `lvmdevices --deldev`, or add your pool's volume with `lvmdevices --adddev`. Fix for upgrades: PR [`qubes-dist-upgrade#26`](https://github.com/QubesOS/qubes-dist-upgrade/pull/26); none yet for new Btrfs installs. |
+| [25.3 Changing the net qube of a running HVM (`#6829`)](#253-changing-the-net-qube-of-a-running-hvm) | You run HVM qubes without a Xen PV network driver, such as Windows without the QWT network driver | **Yes (tested live in a nested lab):** shut the qube down before you change its net qube. Fix: PR [`qubes-core-admin#1029`](https://github.com/QubesOS/qubes-core-admin/pull/1029). |
+| [25.4 RemoteVM calls sent to another RemoteVM (`#10914`)](#254-remotevm-calls-sent-to-another-remotevm) | You set up RemoteVMs by hand and one relay qube serves several | **Yes (checked live in a nested lab):** explicit `deny` rules for the RemoteVMs a qube must not reach. Fix: PR [`qubes-core-qrexec#263`](https://github.com/QubesOS/qubes-core-qrexec/pull/263). |
 | [16. Early-boot `rd.qubes.hide_pci=`, Whonix `40_bisq`, & Qube Settings firewall edits](#16-frontier-self-checks-multiple-rdqubeshide_pci-flags-whonix-40_bisq-and-qubes-manager-firewall-edits) | Multiple `rd.qubes.hide_pci=` flags on `dom0` kernel cmdline, opt-in Whonix `40_bisq`, or Qube Settings `/0` / `icmp` / `expire=` edits | **Yes:** comma-join `rd.qubes.hide_pci=BDF1,BDF2` ([Trace 37](../traces/37-live-dom0-qubes-pciback-multi-hide-pci-and-vmd.txt)), isolate optional `40_bisq` gateways, and verify `qvm-firewall <vm> list` after GUI edits. Permanent fixes: [`patches/verified/frontiers/`](../patches/verified/frontiers/README.md). |
 | [17. Saturation checks: PCI `permissive=False` trap, `@dispvm` `domid` limit, `yubikey` PAM, & QWT](#17-saturation-self-checks-pci-permissivefalse-trap-dispvm-domid-limit-qubes-app-yubikey-pam-and-qwt) | Attaching PCI devices in `dom0`, untrusted `@dispvm` callers, opt-in `qubes-yubikey-dom0`, or opt-in Windows QWT | **Yes:** omit `-o permissive=False` (passing `"False"` evaluates truthy!), restrict `* * untrusted @dispvm ask`, verify that `yk-secret-key.hex` holds exactly 40 hex characters (an empty or malformed key unlocks `dom0` without the YubiKey), and set `OpenURL`/`OpenInVM` -> Windows to `deny` (or `ask`) and keep Windows disposables out of `default_dispvm`. |
 | [3. Paranoid backup restore hardening & duplicate-IP check (`#11317`)](#3-paranoid-backup-restore-leftover-tags-and-duplicate-ip-h05b-02-and-h05b-01) | You run `qvm-backup-restore --paranoid-mode` or untrusted Admin API callers (non-QSB defense-in-depth) | **Yes:** drop-in `/etc/qubes/policy.d/30-hardened-backup-restore.policy` (`qubes-policy-lint` clean) + read-only tag/IP audit. Permanent fixes: [`11317a`–`11317d` (`main`/`r43`)](../patches/verified/core-python/README.md) ([Trace 31](../traces/31-live-admin-restore-appicons-11317-11324-pre-and-post-fix.txt)). |
@@ -260,6 +264,8 @@ grep override_redirect "/var/run/qubes/guid-conf.$(qvm-prefs untrusted xid)"
 ---
 
 ## 3. Paranoid backup restore leftover tags and duplicate IP (`H05B-02` and `H05B-01`)
+
+> **See also [25.1](#251-qubesctl-and-a-restored-disp-mgmt-qube) (14 December 2026):** a qube named `disp-mgmt-<target>` in a backup restored this way gets root in `<target>` on the next `qubesctl` run.
 
 **Bounded status (2 December 2026):** `RestoreInDisposableVM` (`qubesadmin/backup/dispvm.py:170-176, 321, 368-380`) adds `backup-restore-mgmt` and `tag-created-vm-with` **only to `disp-backup-restore`**, **never** to benign restored VMs, and [Trace 14](../traces/14-live-paranoid-restore-tag-escalation-and-dup-ip.txt) manually staged those privileges on `untrusted` and manually removed `backup-restore-in-progress` in `dom0` ([bounded note](../verification/maintainer-triage/11317-bounded-restore-observation.md)). However, **three narrower upstream defense-in-depth bugs are verified in source**: (1) `85-admin-backup-restore.policy:18,21` + `finalize_tags()` (`dispvm.py:251-268`) do not block or strip `backup-restore-mgmt` / `tag-created-vm-with` if a compromised restore DispVM or crafted archive sets them onto a restored VM; (2) `AdminExtension.on_tag_add()` (`qubes/ext/admin.py:212-220`) stamps `tag-created-vm-with` tokens without checking `PROTECTED_TAG_PREFIXES`; and (3) `NetVMMixin.ip` (`qubes/vm/mix/net.py:133-145, 503-523`) allows duplicate IPs that overwrite `/qubes-firewall/<victim_ip>/` in `sys-firewall` when started. Details: [retracted QSB notice](retracted/RETRACTED-03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md) and [non-QSB `net.fake-ip` note](02-outside-threat-model-worth-fixing/02-MEDIUM-paranoid-backup-restore-and-net-fake-ip-validation.md).
 
@@ -1441,3 +1447,88 @@ Encrypted archives show a non-zero cipher code (such as `ci = 35` or `ci = 32` b
 5. Forum "Audio qube" (`sys-audio`) `qrexec` policy & OpenBSD 7.6 `unbound.conf` ([`docs/community-forum-audio-qube-policy-audit.md`](../docs/community-forum-audio-qube-policy-audit.md), [`docs/mirage-firewall-openbsd-flip-audit.md`](../docs/mirage-firewall-openbsd-flip-audit.md)).
 
    For `sys-audio`, confirm `qvm-prefs sys-audio netvm ''`, clear `audiovm` on `sys-net`, `sys-firewall`, `sys-whonix`, `sys-usb`, and `vault`, and deploy `/etc/qubes/policy.d/30-sys-audio.policy` (`+` instead of `*` on `@adminvm`, `+domain-spawn` omitted, `GetAll` denied). For OpenBSD 7.6 in the Mirage OpenBSD-flip topology ([Trace 61](../traces/61-baremetal-mirage-v2full-idle-cpu-and-openbsd-flip-239.txt)), add `access-control: <mirage_ip>/32 allow` to `/var/unbound/etc/unbound.conf` so `rdr-to 127.0.0.1` DNS queries from Mirage are not answered `REFUSED`.
+
+## 25. Self-checks for the 14 December findings
+
+Each finding below was tested in a nested Qubes OS 4.3.2 lab under KVM (KSM on at the host) before the fix, with it, and with it removed again, and the workarounds were run there too. The fixes are open pull requests, so until they ship, these checks and workarounds are what you can do. Commands run in **dom0** unless the text names another qube. The findings are summarised in [README section 1c](../README.md#1c-new-security-findings-sent-on-14-december).
+
+### 25.1 qubesctl and a restored disp-mgmt qube
+
+Applies to you if you restored a backup you don't fully trust with `qvm-backup-restore --paranoid-mode` and you use `qubesctl` (Salt) for your qubes. Before the fix, `qubesctl` uses any existing qube named `disp-mgmt-<target>` as the management disposable for `<target>` and gives it root there ([qubes-issues#11412](https://github.com/QubesOS/qubes-issues/issues/11412), PR [qubes-mgmt-salt#50](https://github.com/QubesOS/qubes-mgmt-salt/pull/50), [proof](../proofs/QubesOS__qubes-mgmt-salt__unique-disp-mgmt-qube/README.md)).
+
+Am I affected? `qubesctl` creates its management disposable for one run and removes it afterwards, so no qube with such a name should exist while `qubesctl` isn't running:
+
+```sh
+qvm-ls --raw-list | grep '^disp-mgmt-'
+```
+
+Workaround: if this prints a name and no `qubesctl` run is in progress, look at that qube and remove it before the next `qubesctl` run:
+
+```sh
+qvm-remove <name>
+```
+
+Verify: the check prints nothing. With the fix installed, every run creates a disposable named `disp-mgmt-` plus the first 12 characters of the target and 8 random hex digits, and removes it when the run ends; `journalctl -u qubesd | grep disp-mgmt` shows the names it used.
+
+### 25.2 LVM devices file on upgraded and Btrfs installs
+
+Applies to you if your system was upgraded in place from R4.2 with `qubes-dist-upgrade` and uses ephemeral volatile volumes (a pool option that is off by default) or a file-backed pool, or if you installed R4.3 on Btrfs and later added an LVM pool on another disk ([qubes-issues#11413](https://github.com/QubesOS/qubes-issues/issues/11413), PR [qubes-dist-upgrade#26](https://github.com/QubesOS/qubes-dist-upgrade/pull/26), proofs for [upgrades](../proofs/QubesOS__qubes-dist-upgrade__r43-lvm-devices-file/README.md) and [Btrfs installs](../proofs/QubesOS__qubes-issues__btrfs-lvm-devices-file/README.md)). R4.3 keeps dom0's LVM away from disks that qubes write with the devices file `/etc/lvm/devices/system.devices`. In both cases the tests showed a compromised qube stopping dom0 from starting or creating qubes in an LVM pool; nothing beyond that denial of service was shown. For file-backed pools on upgraded systems only the upgrade's import code was run, not a whole upgrade.
+
+Am I affected, on a system upgraded from R4.2?
+
+```sh
+sudo grep -E "@crypt|IDTYPE=loop_file" /etc/lvm/devices/system.devices
+```
+
+No output means that no qube's ephemeral volatile volume and no loop-backed volume is listed. Workaround: remove each listed entry with `lvmdevices --deldev` and the `DEVNAME=` value of its line, for example:
+
+```sh
+sudo lvmdevices --deldev /dev/mapper/qubes_dom0-vm--sys--net--volatile@crypt
+```
+
+This was tested with the qube running and with it shut down. Afterwards the qube's volume groups had no effect, and the entry didn't come back when the qube restarted and wrote its header again. Verify: the check above prints nothing.
+
+Am I affected, on a Btrfs install (or any install without LVM) that later got an LVM pool?
+
+```sh
+ls -l /etc/lvm/devices/system.devices
+sudo pvs
+```
+
+If the file doesn't exist and `pvs` lists the physical volume of your added pool, add that volume to a new devices file. This was tested as a repair on a system that already had the pool, and right before and right after `pvcreate` when adding a pool:
+
+```sh
+sudo lvmdevices --adddev /dev/mapper/luks-<uuid>
+```
+
+Verify: `sudo cat /etc/lvm/devices/system.devices` lists only that volume, and qubes in the pool start again. Don't create the file with `touch`: `lvmdevices --check` then reports `Updates needed for devices file` and returns 5.
+
+### 25.3 Changing the net qube of a running HVM
+
+Applies to you if you run HVM qubes whose OS has no Xen PV network driver, most commonly Windows without the Qubes Windows Tools network driver (PR [qubes-core-admin#1029](https://github.com/QubesOS/qubes-core-admin/pull/1029), user report `qubes-issues#6829`, [proof](../proofs/QubesOS__qubes-core-admin__hvm-stubdom-netvm-change-v2/README.md)). After you change such a running qube's `netvm`, even to none, its traffic keeps going through the old net qube while Qubes shows the new value. The same happens when you change `default_netvm` while such a qube runs on the default net qube.
+
+Workaround: shut the qube down before you change its net qube, and start it again afterwards. In the test, its packets then arrived only in the new net qube:
+
+```sh
+qvm-shutdown --wait <qube>
+qvm-prefs <qube> netvm <new-net-qube>
+qvm-start <qube>
+```
+
+Shut such qubes down before you change `default_netvm` too; that order was not run as a separate test. Verify: `qvm-prefs <qube> ip` in dom0 gives the qube's address, and in the old net qube `sudo tcpdump -ni any src host <address>` shows no packets from it after the restart.
+
+### 25.4 RemoteVM calls sent to another RemoteVM
+
+Applies to you only if you set up RemoteVMs by hand and one relay qube serves two or more of them (PR [qubes-core-qrexec#263](https://github.com/QubesOS/qubes-core-qrexec/pull/263), user report `qubes-issues#10914`, [proof](../proofs/QubesOS__qubes-core-qrexec__remotevm-transport-target/README.md), [live verdicts](../proofs/advisory-20-remotevm-dispvm-live-verdicts/README.md)). A qube that may reach one RemoteVM through an `ask` prompt or an `allow target=` redirect can name another RemoteVM behind the same relay, and the call goes there.
+
+Am I affected?
+
+```sh
+qvm-ls --raw-data --fields NAME,CLASS | grep RemoteVM
+```
+
+No output means no RemoteVM exists and nothing here applies.
+
+Workaround (both parts were checked live on the official package): on the calling system, add an explicit `deny` rule for each RemoteVM that a qube must not reach, in a policy file that comes before the stock rules, for example `qubes.Filecopy * work other-remote deny` in `/etc/qubes/policy.d/30-user.policy`. A deny for the target the caller names is honoured. On the receiving system, allow each remote caller only for the qubes it may reach.
+
+Verify: once the fix is installed, the proof folder's `rerun-kit/repro-run.sh` prints `RESULT: PASS`. Run `repro-setup.sh` before it and `repro-cleanup.sh` after it; the kit creates and removes its own `rvtest-*` qubes and policy file.

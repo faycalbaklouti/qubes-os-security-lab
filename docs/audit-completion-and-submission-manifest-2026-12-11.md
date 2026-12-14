@@ -535,3 +535,43 @@ This pass looked for what the earlier waves had missed: coverage gaps, findings 
 | 12 Dec 13:46 | `qubesd` on `main` rejects an empty firewall rule list and empty notes ([proof](../proofs/QubesOS__qubes-core-admin__empty-payload-set/README.md)); marmarek replied that he hit it himself | [`QubesOS/qubes-issues#11400`](https://github.com/QubesOS/qubes-issues/issues/11400), [`QubesOS/qubes-core-admin#1019`](https://github.com/QubesOS/qubes-core-admin/pull/1019) | issue and PR |
 
 Corrected 12 Dec: the last 13 rows were added by a completeness sweep; these actions had been sent but were not listed here yet.
+
+## Late 12 December to 14 December 2026
+
+Every issue and pull request the audit opened, with its current state, is now on the generated [submissions page](submissions.md). This section lists what that page doesn't: patches sent to mailing lists, and comments, reviews and test results on existing threads. Proof records published in this period are indexed in [`proofs/README.md`](../proofs/README.md).
+
+### Patches mailed to mailing lists
+
+All are anonymous `[RFC PATCH]` mails without `Signed-off-by:` that ask a maintainer to take the patch over, like the earlier ones in this file.
+
+| Date (UTC) | Patch | To and Cc | Message-ID |
+|---|---|---|---|
+| 12 Dec 21:06 | `xen/privcmd: forbid relocating privcmd VMAs with mremap()` | Juergen Gross, Stefano Stabellini; Cc Oleksandr Tyshchenko, Jan Beulich, `security@xenproject.org`, xen-devel, LKML | `<179710951130.3730541.16511326580612760178@proton.me>` |
+| 12 Dec 21:07 | `xen/privcmd: validate the VMA in privcmd_ioctl_mmap_resource()` | the same | `<179710958040.3731173.1329525945302665159@proton.me>` |
+| 12 Dec 21:10 | `x86/viridian: prevent overflow and zero interval in start_stimer()` | xen-devel; Cc Paul Durrant, Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie, `security@xenproject.org` | `<179710976338.3732406.5946460840315570186@proton.me>` |
+| 12 Dec 21:12 | `[net] xen-netback: check the control ring producer index` | Wei Liu, Paul Durrant, the netdev maintainers; Cc `security@xenproject.org`, Juergen Gross, xen-devel, netdev | `<179710989817.3733247.18008165618947494723@proton.me>` |
+| 12 Dec 21:13 | `[net] xen-netfront: do not read RX responses twice` | Juergen Gross, Stefano Stabellini, the netdev maintainers; Cc `security@xenproject.org`, Oleksandr Tyshchenko, Jan Beulich, xen-devel, netdev | `<179710996930.3733725.12311529091625463099@proton.me>` |
+| 12 Dec 21:15 | `xenvif: Validate GSO packet headers and length before segmenting` | win-pv-devel; Cc Owen Smith, Tu Dinh, Cesaire Mounah | `<179711007295.3734553.2199098032049235609@proton.me>` |
+| 12 Dec 21:18 | `[0/2] VT-d: walk all fault registers and stop RMRR scope walks at the end`, and patch 1/2 | xen-devel; Cc Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie | `<179711021235.3735659.5086459426218107048@proton.me>`, `<179711021235.3735659.13639715847617383918@proton.me>`. Patch 2/2 was refused by the mail provider's sending limit and had not been sent by 14 December. |
+| 13 Dec 15:37 | `x86/vhpet: handle concurrent re-arming of level-triggered timers` ([proof](../proofs/xenproject__xen__hpet-isr-race/README.md)) | xen-devel; Cc Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie | `<179717625169.142450.15517976683774617437@proton.me>` |
+| 13 Dec 15:38 | `x86/PoD: restrict MAX_ORDER bypass to control domain and coalesce chunks` ([proof](../proofs/xenproject__xen__pod-order-and-chunk/README.md)) | xen-devel; Cc Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie, Anthony PERARD, Michal Orzel, Julien Grall, Stefano Stabellini | `<179717629095.143140.6931142555598883112@proton.me>` |
+
+### Comments, reviews and test results
+
+| Date (UTC) | What | Where |
+|---|---|---|
+| 12 Dec 23:55 | Answered a reviewer's question on our PR: the parentheses stay because `black` re-wraps the long line | [`QubesOS/qubes-anaconda-addon#30`](https://github.com/QubesOS/qubes-anaconda-addon/pull/30#discussion_r4901337759) |
+| 12 Dec 23:55 | Answered ben-grande's invitation: PRs for user reports (`qubes-core-admin#1024`, `#1025`, `#1026`) and diagnoses on `#10558` and `#8867` | [`QubesOS/qubes-issues#11402`](https://github.com/QubesOS/qubes-issues/issues/11402#issuecomment-7662363461) |
+| 13 Dec 02:12 to 02:38 | Replaced the test sections of eight of our PRs with live before and after traces from Qubes-Whonix 18 (and, for `qubes-core-admin-addon-whonix#32`, from Qubes OS 4.3.2 with the built RPMs) | `Whonix/anon-gw-anonymizer-config#11`, `Kicksecure/open-link-confirmation#6`, `Kicksecure/privleap#12`, `QubesOS/qubes-core-admin-addon-whonix#32`, `Whonix/qubes-whonix#11`, `Kicksecure/systemcheck#8`, `Kicksecure/tor-control-panel#7`, `Whonix/whonix-firewall#22` |
+| 13 Dec 02:31 | Confirmed that the issue affects 4.3, with a live loop-device reproduction | [`QubesOS/qubes-issues#3437`](https://github.com/QubesOS/qubes-issues/issues/3437#issuecomment-7664436710) |
+| 13 Dec 15:23 to 15:25 | Split our PR into four commits and moved its design questions to a new issue; pushed a smaller revision of our ssh-agent PR and asked whether its length check belongs in `ocaml-ssh-agent` | [`mirage/mirage-qubes#84`](https://github.com/mirage/mirage-qubes/pull/84#issuecomment-7674964247), [`#85`](https://github.com/mirage/mirage-qubes/issues/85), [`reynir/qubes-mirage-ssh-agent#20`](https://github.com/reynir/qubes-mirage-ssh-agent/pull/20#issuecomment-7674977406) |
+| 13 Dec 15:34 | Diagnosis comment | [`QubesOS/qubes-issues#11050`](https://github.com/QubesOS/qubes-issues/issues/11050#issuecomment-7675106112) |
+| 13 Dec 16:55 | Test results for palainp's fixes, as palainp asked: bare-metal Qubes OS 4.3.2, before and after ([proof](../proofs/mirage__qubes-mirage-firewall__243-244/README.md), [proof](../proofs/palainp__qubes-mirage-dnshole__14/README.md)) | [`mirage/qubes-mirage-firewall#243`](https://github.com/mirage/qubes-mirage-firewall/pull/243#issuecomment-7676363623), [`#244`](https://github.com/mirage/qubes-mirage-firewall/pull/244#issuecomment-7676366459), [`palainp/qubes-mirage-dnshole#14`](https://github.com/palainp/qubes-mirage-dnshole/pull/14#issuecomment-7676368626) |
+| 13 Dec 16:56 | Closed our PRs in favour of those fixes | [`mirage/qubes-mirage-firewall#242`](https://github.com/mirage/qubes-mirage-firewall/pull/242#issuecomment-7676372402), [`palainp/qubes-mirage-dnshole#13`](https://github.com/palainp/qubes-mirage-dnshole/pull/13#issuecomment-7676373326) |
+| 14 Dec 03:57 | Review of crass's draft for `qubes-issues#7000`: test results and one inline suggestion ([proof](../proofs/QubesOS__qubes-core-admin-linux__7000-stale-loop-export/README.md)) | [`QubesOS/qubes-core-admin-linux#246`](https://github.com/QubesOS/qubes-core-admin-linux/pull/246#pullrequestreview-6324499544) |
+| 14 Dec 04:23 to 04:37 | The first paragraph of 17 open security items now says on what grounds each is a security issue (edited in place) | issues `#11318`, `#11319`, `#11321`, `#11325`, `#11351`, `#11408`, `#11412`, `#11413`; PRs `qubes-core-admin#999`, `#1000`, `#1029`, `qubes-core-agent-linux#704`, `qubes-gui-daemon#193`, `qubes-anaconda-addon#30`, `qubes-core-qrexec#263`, `qubes-mgmt-salt#50`, `Gizooyx/qubes-os-helper#2` |
+| 14 Dec 04:41 | Renamed our issue: "static-IP" became "manually set IP", as unman asked on 11 Dec | `QubesOS/qubes-issues#11365` |
+| 14 Dec 04:41 | Replied to the reporter: no attacker is involved, the leak framing is conceded, and documentation versus a patch is left to the maintainers | [`QubesOS/qubes-issues#11352`](https://github.com/QubesOS/qubes-issues/issues/11352#issuecomment-7687829732) |
+| 14 Dec 04:42 | Replied to marmarek: agreed that the restore summary should say why, and that the command line tool should stop early as ben suggested | [`QubesOS/qubes-issues#10558`](https://github.com/QubesOS/qubes-issues/issues/10558#issuecomment-7687833015) |
+| 14 Dec 04:42 | Explained the red CI on our approved PR: a Windows builder timeout before this component was built | [`QubesOS/qubes-gui-agent-windows#16`](https://github.com/QubesOS/qubes-gui-agent-windows/pull/16#issuecomment-7687836398) |
+| 14 Dec 04:42 | Closed our PR unmerged: a Kicksecure developer already has the same change on their own branch | [`Kicksecure/privleap#12`](https://github.com/Kicksecure/privleap/pull/12#issuecomment-7687840078) |
