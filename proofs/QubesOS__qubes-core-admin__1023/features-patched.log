@@ -1,0 +1,70 @@
+===== qubes.FeaturesRequest scenarios, package under test: pr1023f
+host=dom0 boot_id=c9003412-a75d-4e74-b4a9-3f31cef0422d date=2026-12-14T19:50:52Z xen=4.19.6 dom0_kernel=6.18.64-1.qubes.fc41.x86_64 dom0_KSM_run=0
+qubes-core-dom0-4.4.1-1.pr1023f.fc41.noarch
+python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+88c5947a00b5b13ee8d6afa59ae9324eee615c04ab134c3b963563ab5bc169eb  /usr/lib/python3.13/site-packages/qubes/backup.py
+6c5848ee1a004ed666ff646f0a586aaedad707b9278171cb372687213c0c4c6f  /usr/share/qubes/templates/libvirt/xen.xml
+4cc408310bd6145346e3845433022ea3c3f65b59159899964e26c6efce852af4  /usr/share/qubes/templates/libvirt/devices/block.xml
+$ sha256sum /usr/lib/python3.13/site-packages/qubes/api/misc.py
+bb512bf88d66d7f74f537363ff7b0d65c645a5c9fa4cb56bfe6086f696fccc5e  /usr/lib/python3.13/site-packages/qubes/api/misc.py
+[exit 0]
+$ grep -n FeaturesRequest /etc/qubes/policy.d/90-default.policy
+25:qubes.FeaturesRequest   *           @anyvm	        dom0	    allow
+[exit 0]
+[reset: test features stored for the qube: 0; qubes.xml: 77438 bytes]
+
+===== F1. the request of the qube's own post-install scripts, with every service of the template announced
+[small-qube]# run the feature scripts of /etc/qubes/post-install.d, then qvm-features-request --commit
+entries under /features-request/: 70, supported-rpc among them: 42
+[qvm-features-request --commit: exit 0]
+[exit 0]
+[supported-rpc features stored for the qube: 42; all features of the qube: 43]
+[reset: test features stored for the qube: 0; qubes.xml: 77438 bytes]
+
+===== F2. a request with 1024 entries
+[before: test features stored for the qube: 0; qubes.xml: 77438 bytes]
+[small-qube]$ write 1024 entries named supported-rpc.test-N with value 1 under /features-request/ in the qube's own QubesDB (as user)
+entries under /features-request/ in the qube's QubesDB: 1024
+[exit 0 after 1.43 s]
+[small-qube]$ qrexec-client-vm dom0 qubes.FeaturesRequest
+[exit 0 after 1.27 s]
+[qvm-ls --raw-list in dom0 during the request: 14 calls, median 121 ms, slowest 896 ms, failed 0]
+[after: test features stored for the qube: 1024; qubes.xml: 136744 bytes]
+$ journalctl -u qubesd --since '2026-12-14 19:51:05' | grep FeaturesRequest
+2026-12-14T19:51:08+00:00 dom0 qubesd[751933]: WARNING vm.AppVM.small-qube[751933]: Ignoring qubes.FeaturesRequest from template-based VM
+2026-12-14T19:51:08+00:00 dom0 qubesd[751933]: WARNING vm.AppVM.small-qube[751933]: Ignoring qubes.FeaturesRequest from template-based VM
+[reset: test features stored for the qube: 0; qubes.xml: 77438 bytes]
+
+===== F3. a request with 1025 entries
+[before: test features stored for the qube: 0; qubes.xml: 77438 bytes]
+[small-qube]$ write 1025 entries named supported-rpc.test-N with value 1 under /features-request/ in the qube's own QubesDB (as user)
+entries under /features-request/ in the qube's QubesDB: 1025
+[exit 0 after 1.52 s]
+[small-qube]$ qrexec-client-vm dom0 qubes.FeaturesRequest
+[exit 2 after 0.98 s]
+[qvm-ls --raw-list in dom0 during the request: 13 calls, median 125 ms, slowest 489 ms, failed 0]
+[after: test features stored for the qube: 0; qubes.xml: 77438 bytes]
+$ journalctl -u qubesd --since '2026-12-14 19:51:15' | grep FeaturesRequest
+2026-12-14T19:51:17+00:00 dom0 qubesd[751933]: WARNING app[751933]: failed call b'qubes.FeaturesRequest'+b'' (b'small-qube' → b'dom0') with payload of 0 bytes due to ProtocolError('Too many features requested')
+2026-12-14T19:51:17+00:00 dom0 qubesd[751933]:         reason="Too many features requested",
+2026-12-14T19:51:17+00:00 dom0 qubesd[751933]: qubes.exc.ProtocolError: Too many features requested
+[reset: test features stored for the qube: 0; qubes.xml: 77438 bytes]
+
+===== F4. a request with 20000 entries
+[before: test features stored for the qube: 0; qubes.xml: 77438 bytes]
+[small-qube]$ write 20000 entries named supported-rpc.test-N with value 1 under /features-request/ in the qube's own QubesDB (as user)
+entries under /features-request/ in the qube's QubesDB: 20000
+[exit 0 after 40.65 s]
+[small-qube]$ qrexec-client-vm dom0 qubes.FeaturesRequest
+[exit 2 after 0.52 s]
+[qvm-ls --raw-list in dom0 during the request: 13 calls, median 123 ms, slowest 141 ms, failed 0]
+[after: test features stored for the qube: 0; qubes.xml: 77438 bytes]
+$ journalctl -u qubesd --since '2026-12-14 19:52:02' | grep FeaturesRequest
+2026-12-14T19:52:04+00:00 dom0 qubesd[751933]: WARNING app[751933]: failed call b'qubes.FeaturesRequest'+b'' (b'small-qube' → b'dom0') with payload of 0 bytes due to ProtocolError('Too many features requested')
+2026-12-14T19:52:04+00:00 dom0 qubesd[751933]:         reason="Too many features requested",
+2026-12-14T19:52:04+00:00 dom0 qubesd[751933]: qubes.exc.ProtocolError: Too many features requested
+[reset: test features stored for the qube: 0; qubes.xml: 77438 bytes]
+
+[end of run pr1023f: small-qube|Running ; features of the qube: 1; qubes.xml: 77438 bytes]
+FEATURES-DONE-pr1023f
