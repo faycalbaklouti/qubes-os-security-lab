@@ -1,0 +1,362 @@
+### 07-inspect-rules 2026-12-14T11:39:38Z host=dom0 boot_id=ebcde5a3-e346-4404-83e4-7813705abd8e kernel=6.18.66-2.qubes.fc41.x86_64 env=nested-lab KSM=on-at-L0
+=== udev rules ===
+--- /usr/lib/udev/rules.d/11-qubes-ignore-zvol-devices.rules ---
+# Determine if a zvol is a Qubes volume, then ignore it.
+# If we cannot determine if a zvol is a Qubes volume, assume it is a Qubes volume.
+KERNEL=="zd[0-9]*", SUBSYSTEM=="block", ACTION=="add|change", ENV{QUBES_IS_PART_OF_QVM_POOL}="1"
+KERNEL=="zd[0-9]*", SUBSYSTEM=="block", ACTION=="add|change", PROGRAM=="/usr/lib/udev/zvol_is_qubes_volume $devnode", ENV{QUBES_IS_PART_OF_QVM_POOL}="%c"
+SUBSYSTEM=="block", ACTION=="add|change", ENV{QUBES_IS_PART_OF_QVM_POOL}=="1", ENV{DM_UDEV_DISABLE_DISK_RULES_FLAG}="1", ENV{UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG}="1"
+--- /usr/lib/udev/rules.d/60-zvol.rules ---
+# Persistent links for zvol
+#
+# persistent disk links: /dev/zvol/dataset_name
+#
+# NOTE: We used to also create an additional tree of zvol symlinks located at
+#       /dev/dataset_name (i.e. without the 'zvol' path component) for
+#       compatibility reasons. These are no longer created anymore, and should
+#       not be relied upon.
+#       
+
+KERNEL=="zd*", SUBSYSTEM=="block", ACTION=="add|change", PROGRAM=="/usr/lib/udev/zvol_id $devnode", SYMLINK+="zvol/%c"
+--- /usr/lib/udev/rules.d/69-vdev.rules ---
+#
+# /usr/lib/udev/rules.d/69-vdev.rules
+#
+
+ENV{DEVTYPE}=="disk", IMPORT{program}="/usr/lib/udev/vdev_id -d %k"
+ENV{DEVTYPE}=="partition", IMPORT{program}="/usr/lib/udev/vdev_id -d %k"
+
+KERNEL=="*[!0-9]", ENV{SUBSYSTEM}=="block", ENV{ID_VDEV}=="?*", SYMLINK+="$env{ID_VDEV_PATH}"
+KERNEL=="nvme*[0-9]n*[0-9]", ENV{SUBSYSTEM}=="block", ENV{DEVTYPE}=="disk", ENV{ID_VDEV}=="?*", SYMLINK+="$env{ID_VDEV_PATH}"
+KERNEL=="md*[0-9]", ENV{SUBSYSTEM}=="block", ENV{DEVTYPE}=="disk", ENV{ID_VDEV}=="?*", SYMLINK+="$env{ID_VDEV_PATH}"
+KERNEL=="*[0-9]", ENV{SUBSYSTEM}=="block", ENV{DEVTYPE}=="partition", ENV{ID_VDEV}=="?*", SYMLINK+="$env{ID_VDEV_PATH}-part%n"
+KERNEL=="dm-[0-9]*", ENV{SUBSYSTEM}=="block", ENV{ID_VDEV}=="?*", SYMLINK+="$env{ID_VDEV_PATH}"
+
+# Enclosure device symlink rules
+ENV{SUBSYSTEM}=="scsi_generic", IMPORT{program}="/usr/lib/udev/vdev_id -e"
+ENV{SUBSYSTEM}=="scsi_generic", ENV{ID_ENCLOSURE}=="?*", SYMLINK+="$env{ID_ENCLOSURE_PATH}"
+--- /usr/lib/udev/rules.d/90-zfs.rules ---
+SUBSYSTEM!="block|misc", GOTO="zfs_end"
+ACTION!="add|change", GOTO="zfs_end"
+
+ENV{ID_FS_TYPE}=="zfs", RUN+="/sbin/modprobe zfs"
+ENV{ID_FS_TYPE}=="zfs_member", RUN+="/sbin/modprobe zfs"
+
+KERNEL=="null", SYMLINK+="root"
+SYMLINK=="null", SYMLINK+="root"
+
+KERNEL=="zfs", MODE="0666", OPTIONS+="static_node=zfs"
+
+LABEL="zfs_end"
+--- /usr/lib/udev/rules.d/99-qubes-block.rules ---
+# Expose all (except xen-frontend) block devices via Qubes DB
+
+# Only block devices are interesting
+SUBSYSTEM!="block", GOTO="qubes_block_end"
+
+# Skip devices hidden from udisks by other rules
+ENV{UDISKS_IGNORE}=="1", GOTO="qubes_block_end"
+
+# Hide qubes-internal drives from udisks, so file selection dialogs
+ENV{MAJOR}=="7", ENV{UDISKS_IGNORE}="1"
+KERNEL=="xvda|xvdb|xvdc*|xvdd", ENV{UDISKS_IGNORE}="1"
+
+# Skip xen-blkfront devices
+ENV{MAJOR}=="202", GOTO="qubes_block_end"
+
+# skip devices excluded elsewhere
+ENV{DM_UDEV_DISABLE_DISK_RULES_FLAG}=="1", ENV{QUBES_EXPORT_BLOCK_DEVICE}!="1", GOTO="qubes_block_end"
+ENV{QUBES_EXPORT_BLOCK_DEVICE}=="0", GOTO="qubes_block_end"
+
+# Skip device-mapper devices
+KERNEL=="dm-*", ENV{DM_NAME}=="snapshot-*", GOTO="qubes_block_end"
+KERNEL=="dm-*", ENV{DM_NAME}=="origin-*", GOTO="qubes_block_end"
+KERNEL=="dm-*", ENV{DM_NAME}=="", GOTO="qubes_block_end"
+
+# Skip zram devices
+KERNEL=="zram*", GOTO="qubes_block_end"
+
+ACTION=="add", RUN+="/usr/lib/qubes/udev-block-add-change"
+ACTION=="change", RUN+="/usr/lib/qubes/udev-block-add-change"
+ACTION=="remove", RUN+="/usr/lib/qubes/udev-block-remove"
+
+LABEL="qubes_block_end"
+
+# vim: set ft=udevrules ff=unix fenc=UTF-8 eol:
+--- /usr/lib/udev/rules.d/99z-qubes-mark-ready.rules ---
+SUBSYSTEM!="block", GOTO="qubes-rule-end"
+ACTION=="remove", GOTO="qubes-rule-end"
+
+# Skip devices that might contain untrusted data.  We won’t be doing any other
+# processing on them (and rightly so).
+KERNEL=="loop*", ATTR{loop/backing_file}!="/var/lib/qubes/vm-kernels/*", ENV{SYSTEMD_READY}="1"
+ENV{DM_LV_NAME}=="vm-*", ENV{SYSTEMD_READY}="1"
+ENV{DM_UUID}=="CRYPT-*", ENV{DM_NAME}!="swap|luks-*", ENV{SYSTEMD_READY}="1"
+
+# Tell udev that zvols are ready.
+KERNEL=="zd[0-9]*", SUBSYSTEM=="block", ACTION=="add|change", ENV{SYSTEMD_READY}="1"
+
+LABEL="qubes-rule-end"
+
+# vim: set ft=udevrules ff=unix fenc=utf-8:
+=== 69-dm-lvm / 64-btrfs / 64-md / 60-persistent-storage ===
+--- /usr/lib/udev/rules.d/69-dm-lvm.rules ---
+5:# This rule requires blkid to be called on block devices before so only devices
+6:# used as LVM PVs are processed (ID_FS_TYPE="LVM2_member").
+8:SUBSYSTEM!="block", GOTO="lvm_end"
+11:ENV{DM_UDEV_DISABLE_OTHER_RULES_FLAG}=="1", GOTO="lvm_end"
+15:# image, where the guest is using lvm.  The host should
+16:# ignore lvm data from the guest and not attempt to scan or
+20:ENV{ID_FS_TYPE}=="LVM2_member", ENV{DM_UUID}=="LVM-?*", ENV{LVM_PVSCAN_ON_LVS}!="1", GOTO="lvm_end"
+22:# Only process devices already marked as a PV - this requires blkid to be called before.
+23:ENV{ID_FS_TYPE}!="LVM2_member", GOTO="lvm_end"
+24:ENV{DM_MULTIPATH_DEVICE_PATH}=="1", GOTO="lvm_end"
+25:ACTION=="remove", GOTO="lvm_end"
+27:# Create /dev/disk/by-id/lvm-pv-uuid-<PV_UUID> symlink for each PV
+28:ENV{ID_FS_UUID_ENC}=="?*", SYMLINK+="disk/by-id/lvm-pv-uuid-$env{ID_FS_UUID_ENC}"
+39:KERNEL!="dm-[0-9]*", GOTO="next"
+40:ENV{DM_UDEV_PRIMARY_SOURCE_FLAG}=="1", ENV{DM_ACTIVATION}=="1", GOTO="lvm_scan"
+41:GOTO="lvm_end"
+44:LABEL="next"
+45:KERNEL!="md[0-9]*", GOTO="next"
+47:ACTION=="add", ENV{LVM_MD_PV_ACTIVATED}=="1", GOTO="lvm_scan"
+48:ACTION=="change", ENV{LVM_MD_PV_ACTIVATED}!="1", TEST=="md/array_state", ENV{LVM_MD_PV_ACTIVATED}="1", GOTO="lvm_scan"
+49:ACTION=="add", KERNEL=="md[0-9]*p[0-9]*", GOTO="lvm_scan"
+50:GOTO="lvm_end"
+53:LABEL="next"
+54:KERNEL!="loop[0-9]*", GOTO="next"
+55:ACTION=="add", ENV{LVM_LOOP_PV_ACTIVATED}=="1", GOTO="lvm_scan"
+56:ACTION=="change", ENV{LVM_LOOP_PV_ACTIVATED}!="1", TEST=="loop/backing_file", ENV{LVM_LOOP_PV_ACTIVATED}="1", GOTO="lvm_scan"
+57:GOTO="lvm_end"
+59:LABEL="next"
+60:ACTION!="add", GOTO="lvm_end"
+62:LABEL="lvm_scan"
+77:# and uses temp files under /run/lvm to check if
+80:# If event_activation=0 in lvm.conf, this pvscan
+87:IMPORT{program}="/usr/sbin/lvm pvscan --cache --listvg --checkcomplete --vgonline --autoactivation event --udevoutput --journal=output $env{DEVNAME}"
+88:ENV{LVM_VG_NAME_COMPLETE}=="?*", RUN+="/usr/bin/systemd-run --no-block --property DefaultDependencies=no --unit lvm-activate-$env{LVM_VG_NAME_COMPLETE} /usr/sbin/lvm vgchange -aay --autoactivation event $env{LVM_VG_NAME_COMPLETE}"
+89:GOTO="lvm_end"
+91:LABEL="lvm_end"
+--- /usr/lib/udev/rules.d/64-btrfs.rules ---
+3:SUBSYSTEM!="block", GOTO="btrfs_end"
+4:ACTION=="remove", GOTO="btrfs_end"
+5:ENV{ID_FS_TYPE}!="btrfs", GOTO="btrfs_end"
+6:ENV{SYSTEMD_READY}=="0", GOTO="btrfs_end"
+8:# let the kernel know about this btrfs filesystem, and check if it is complete
+9:IMPORT{builtin}="btrfs ready $devnode"
+12:ENV{ID_BTRFS_READY}=="0", ENV{SYSTEMD_READY}="0"
+15:ENV{ID_BTRFS_READY}=="1", RUN+="/usr/bin/udevadm trigger -s block -p ID_BTRFS_READY=0"
+17:LABEL="btrfs_end"
+--- /usr/lib/udev/rules.d/64-md-raid-assembly.rules ---
+5:ENV{ANACONDA}=="?*", GOTO="md_inc_end"
+9:ENV{DM_MULTIPATH_DEVICE_PATH}=="1", GOTO="md_inc_end"
+11:SUBSYSTEM!="block", GOTO="md_inc_end"
+14:ENV{SYSTEMD_READY}=="0", GOTO="md_inc_end"
+20:# When adding md/dm devices, ID_FS_TYPE can only be linux_raid_member
+22:ENV{ID_FS_TYPE}=="linux_raid_member", GOTO="md_inc"
+24:# "noiswmd" on kernel command line stops mdadm from handling
+26:# "nodmraid" on kernel command line stops mdadm from handling
+31:ENV{nodmraid}=="?*", GOTO="md_inc_end"
+32:ENV{ID_FS_TYPE}=="ddf_raid_member", GOTO="md_inc"
+33:ENV{noiswmd}=="?*", GOTO="md_inc_end"
+34:ENV{ID_FS_TYPE}=="isw_raid_member", ACTION!="change", GOTO="md_inc"
+35:GOTO="md_inc_end"
+37:LABEL="md_inc"
+42:KERNEL=="dm-*", ENV{DM_UDEV_RULES_VSN}!="?*", GOTO="md_inc_end"
+43:KERNEL=="dm-*", ENV{DM_UDEV_DISABLE_OTHER_RULES_FLAG}=="1", GOTO="md_inc_end"
+44:KERNEL=="dm-*", ENV{DM_SUSPENDED}=="1", GOTO="md_inc_end"
+47:ACTION=="change", KERNEL!="dm-*|md*", GOTO="md_inc_end"
+50:# mdadm.conf(5)'s 'AUTO' and selectively whitelist using 'ARRAY'
+51:ACTION!="remove", IMPORT{program}="/usr/sbin/mdadm --incremental --export $devnode --offroot $env{DEVLINKS}"
+52:ACTION!="remove", ENV{MD_STARTED}=="*unsafe*", ENV{MD_FOREIGN}=="no", ENV{SYSTEMD_WANTS}+="mdadm-last-resort@$env{MD_DEVICE}.timer"
+54:ACTION=="remove", ENV{ID_PATH}=="?*", RUN+="/usr/sbin/mdadm -If $name --path $env{ID_PATH}"
+55:ACTION=="remove", ENV{ID_PATH}!="?*", RUN+="/usr/sbin/mdadm -If $name"
+57:LABEL="md_inc_end"
+--- /usr/lib/udev/rules.d/60-persistent-storage.rules ---
+6:ACTION=="remove", GOTO="persistent_storage_end"
+7:ENV{UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG}=="1", GOTO="persistent_storage_end"
+9:SUBSYSTEM!="block|ubi", GOTO="persistent_storage_end"
+10:KERNEL!="loop*|mmcblk*[0-9]|msblk*[0-9]|mspblk*[0-9]|nvme*|sd*|sr*|vd*|xvd*|bcache*|cciss*|dasd*|ubd*|ubi*|scm*|pmem*|nbd*|zd*", GOTO="persistent_storage_end"
+13:TEST=="whole_disk", GOTO="persistent_storage_end"
+15:# For partitions import parent disk ID_* information, except ID_FS_*.
+22:# was detected on the parent disk, the ID_FS_* information is already
+25:# filesystem, merging the parent ID_FS_ properties would lead to
+27:ENV{DEVTYPE}=="partition", \
+32:ENV{DEVTYPE}=="partition", ENV{.PART_SUFFIX}="-part%n"
+33:ENV{DEVTYPE}!="partition", ENV{.PART_SUFFIX}=""
+36:KERNEL!="nvme*[0-9]n*[0-9]|nvme*[0-9]n*[0-9]p*[0-9]", GOTO="nvme_end"
+38:ATTRS{serial}=="?*",       ENV{ID_SERIAL_SHORT}="$attr{serial}"
+39:ATTRS{wwid}=="?*",         ENV{ID_WWN}="$attr{wwid}"
+40:ATTRS{model}=="?*",        ENV{ID_MODEL}="$attr{model}"
+41:ATTRS{firmware_rev}=="?*", ENV{ID_REVISION}="$attr{firmware_rev}"
+42:ATTRS{nsid}=="?*",         ENV{ID_NSID}="$attr{nsid}"
+44:ENV{ID_WWN}=="?*", SYMLINK+="disk/by-id/nvme-$env{ID_WWN}$env{.PART_SUFFIX}"
+47:ENV{ID_MODEL}=="?*", ENV{ID_SERIAL_SHORT}=="?*", ENV{ID_MODEL}!="*/*", ENV{ID_SERIAL_SHORT}!="*/*", \
+48:  ENV{ID_SERIAL}="$env{ID_MODEL}_$env{ID_SERIAL_SHORT}", SYMLINK+="disk/by-id/nvme-$env{ID_SERIAL}$env{.PART_SUFFIX}"
+50:ENV{ID_MODEL}=="?*", ENV{ID_SERIAL_SHORT}=="?*", OPTIONS="string_escape=replace", \
+51:  ENV{ID_SERIAL}="$env{ID_MODEL}_$env{ID_SERIAL_SHORT}", SYMLINK+="disk/by-id/nvme-$env{ID_SERIAL}$env{.PART_SUFFIX}"
+52:ENV{ID_MODEL}=="?*", ENV{ID_SERIAL_SHORT}=="?*", ENV{ID_NSID}=="?*", OPTIONS="string_escape=replace", \
+53:  ENV{ID_SERIAL}="$env{ID_MODEL}_$env{ID_SERIAL_SHORT}_$env{ID_NSID}", SYMLINK+="disk/by-id/nvme-$env{ID_SERIAL}$env{.PART_SUFFIX}"
+55:LABEL="nvme_end"
+58:KERNEL=="vd*", ATTRS{serial}=="?*", ENV{ID_SERIAL}="$attr{serial}", SYMLINK+="disk/by-id/virtio-$env{ID_SERIAL}$env{.PART_SUFFIX}"
+61:KERNEL=="sd*[!0-9]|sr*", ENV{ID_SERIAL}!="?*", SUBSYSTEMS=="scsi", ATTRS{vendor}=="ATA", IMPORT{program}="ata_id --export $devnode"
+62:KERNEL=="sd*[!0-9]|sr*", ENV{ID_BUS}=="ata", ENV{ID_ATA_PERIPHERAL_DEVICE_TYPE}=="20", PROGRAM="scsi_id -u -g $devnode", \
+66:KERNEL=="sd*[!0-9]|sr*", ENV{ID_SERIAL}!="?*", SUBSYSTEMS=="scsi", ATTRS{type}=="5", ATTRS{scsi_level}=="[6-9]*", IMPORT{program}="ata_id --export $devnode"
+69:KERNEL=="sd*[!0-9]|sr*", ENV{ID_SERIAL}!="?*", ATTR{removable}=="0", SUBSYSTEMS=="usb", IMPORT{program}="ata_id --export $devnode"
+75:KERNEL=="sd*[!0-9]|sr*", ENV{ID_SERIAL}!="?*", IMPORT{program}="scsi_id --export --allowlisted -d $devnode", ENV{ID_BUS}="scsi"
+76:KERNEL=="cciss*", ENV{DEVTYPE}=="disk", ENV{ID_SERIAL}!="?*", IMPORT{program}="scsi_id --export --allowlisted -d $devnode", ENV{ID_BUS}="cciss"
+78:KERNEL=="sd*|sr*|cciss*", ENV{ID_SERIAL}=="?*", SYMLINK+="disk/by-id/$env{ID_BUS}-$env{ID_SERIAL}$env{.PART_SUFFIX}"
+83:KERNEL=="sd*|sr*|cciss*", ENV{ID_USB_SERIAL}=="?*", SYMLINK+="disk/by-id/usb-$env{ID_USB_SERIAL}$env{.PART_SUFFIX}"
+92:KERNEL=="mmcblk[0-9]|mmcblk[0-9]p[0-9]*", SUBSYSTEMS=="mmc", GOTO="mmc_start"
+93:GOTO="mmc_end"
+94:LABEL="mmc_start"
+95:ATTRS{name}=="?*", ENV{ID_NAME}="$attr{name}"
+96:ATTRS{serial}=="?*", ENV{ID_SERIAL}="$attr{serial}"
+97:ENV{ID_NAME}=="?*", ENV{ID_SERIAL}=="?*", SYMLINK+="disk/by-id/mmc-$env{ID_NAME}_$env{ID_SERIAL}$env{.PART_SUFFIX}"
+98:LABEL="mmc_end"
+101:KERNEL=="msblk[0-9]|mspblk[0-9]|msblk[0-9]p[0-9]|mspblk[0-9]p[0-9]", SUBSYSTEMS=="memstick", GOTO="memstick_start"
+102:GOTO="memstick_end"
+103:LABEL="memstick_start"
+104:ATTRS{name}=="?*", ENV{ID_NAME}="$attr{name}"
+=== 90qubes-udev dracut ===
+#!/bin/bash --
+check () { :; }
+install () {
+    inst /usr/lib/udev/rules.d/00-qubes-ignore-devices.rules
+    inst /usr/lib/udev/rules.d/12-qubes-ignore-lvm-devices.rules
+    inst /usr/lib/udev/rules.d/99z-qubes-mark-ready.rules
+}
+=== /etc/zfs/zed.d ===
+total 40
+drwxr-xr-x 2 root root  4096 Dec 14 11:34 .
+drwxr-xr-x 4 root root  4096 Dec 14 11:37 ..
+lrwxrwxrwx 1 root root    36 Aug 22 00:00 all-syslog.sh -> /usr/libexec/zfs/zed.d/all-syslog.sh
+lrwxrwxrwx 1 root root    37 Aug 22 00:00 data-notify.sh -> /usr/libexec/zfs/zed.d/data-notify.sh
+lrwxrwxrwx 1 root root    47 Aug 22 00:00 deadman-sync-slot_off.sh -> /usr/libexec/zfs/zed.d/deadman-sync-slot_off.sh
+lrwxrwxrwx 1 root root    55 Aug 22 00:00 history_event-zfs-list-cacher.sh -> /usr/libexec/zfs/zed.d/history_event-zfs-list-cacher.sh
+lrwxrwxrwx 1 root root    46 Aug 22 00:00 pool_import-sync-led.sh -> /usr/libexec/zfs/zed.d/pool_import-sync-led.sh
+lrwxrwxrwx 1 root root    48 Aug 22 00:00 resilver_finish-notify.sh -> /usr/libexec/zfs/zed.d/resilver_finish-notify.sh
+lrwxrwxrwx 1 root root    53 Aug 22 00:00 resilver_finish-start-scrub.sh -> /usr/libexec/zfs/zed.d/resilver_finish-start-scrub.sh
+lrwxrwxrwx 1 root root    45 Aug 22 00:00 scrub_finish-notify.sh -> /usr/libexec/zfs/zed.d/scrub_finish-notify.sh
+lrwxrwxrwx 1 root root    44 Aug 22 00:00 statechange-notify.sh -> /usr/libexec/zfs/zed.d/statechange-notify.sh
+lrwxrwxrwx 1 root root    46 Aug 22 00:00 statechange-sync-led.sh -> /usr/libexec/zfs/zed.d/statechange-sync-led.sh
+lrwxrwxrwx 1 root root    51 Aug 22 00:00 statechange-sync-slot_off.sh -> /usr/libexec/zfs/zed.d/statechange-sync-slot_off.sh
+lrwxrwxrwx 1 root root    46 Aug 22 00:00 vdev_attach-sync-led.sh -> /usr/libexec/zfs/zed.d/vdev_attach-sync-led.sh
+lrwxrwxrwx 1 root root    45 Aug 22 00:00 vdev_clear-sync-led.sh -> /usr/libexec/zfs/zed.d/vdev_clear-sync-led.sh
+-rw-r--r-- 1 root root 22085 Aug 22 00:00 zed-functions.sh
+-rw-r--r-- 1 root root  6118 Aug 22 00:00 zed.rc
+=== zfs systemd units ===
+--- zfs-import-cache.service ---
+[Unit]
+Description=Import ZFS pools by cache file
+Documentation=man:zpool(8)
+DefaultDependencies=no
+Wants=systemd-udev-settle.service
+After=systemd-udev-settle.service
+After=systemd-udev-trigger.service
+After=systemd-modules-load.service
+After=cryptsetup.target
+After=multipathd.service
+After=systemd-remount-fs.service
+Before=zfs-import.target
+ConditionFileNotEmpty=/etc/zfs/zpool.cache
+ConditionPathIsDirectory=/sys/module/zfs
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/sysconfig/zfs
+ExecStart=/sbin/zpool import -c /etc/zfs/zpool.cache -aN $ZPOOL_IMPORT_OPTS
+
+[Install]
+WantedBy=zfs-import.target
+--- zfs-import-scan.service ---
+[Unit]
+Description=Import ZFS pools by device scanning
+Documentation=man:zpool(8)
+DefaultDependencies=no
+Wants=systemd-udev-settle.service
+After=systemd-udev-settle.service
+After=systemd-udev-trigger.service
+After=systemd-modules-load.service
+After=cryptsetup.target
+After=multipathd.service
+Before=zfs-import.target
+ConditionFileNotEmpty=!/etc/zfs/zpool.cache
+ConditionPathIsDirectory=/sys/module/zfs
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/sysconfig/zfs
+ExecStart=/sbin/zpool import -aN -o cachefile=none $ZPOOL_IMPORT_OPTS
+
+[Install]
+WantedBy=zfs-import.target
+--- zfs-mount.service ---
+[Unit]
+Description=Mount ZFS filesystems
+Documentation=man:zfs(8)
+DefaultDependencies=no
+After=zfs-import.target
+After=systemd-remount-fs.service
+Before=local-fs.target
+ConditionPathIsDirectory=/sys/module/zfs
+
+# This merely tells the service manager
+# that unmounting everything undoes the
+# effect of this service. No extra logic
+# is ran as a result of these settings.
+Conflicts=umount.target
+Before=umount.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/sysconfig/zfs
+ExecStart=/sbin/zfs mount -a
+
+[Install]
+WantedBy=zfs.target
+--- zfs-zed.service ---
+[Unit]
+Description=ZFS Event Daemon (zed)
+Documentation=man:zed(8)
+ConditionPathIsDirectory=/sys/module/zfs
+
+[Service]
+EnvironmentFile=-/etc/sysconfig/zfs
+ExecStart=/sbin/zed -F
+Restart=always
+
+[Install]
+Alias=zed.service
+WantedBy=zfs.target
+--- zfs-volume-wait.service ---
+[Unit]
+Description=Wait for ZFS Volume (zvol) links in /dev
+DefaultDependencies=no
+After=zfs-import.target
+ConditionPathIsDirectory=/sys/module/zfs
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/sysconfig/zfs
+ExecStart=/usr/bin/zvol_wait
+
+[Install]
+WantedBy=zfs-volumes.target
+=== lvm.conf and system.devices ===
+-rw------- 1 root root 363 Dec  3 00:47 /etc/lvm/devices/system.devices
+# LVM uses devices listed in this file.
+# Created by LVM command lvs pid 3961 at Thu Dec  3 00:47:57 2026
+# HASH=300533520
+HOSTNAME=dom0
+VERSION=1.1.5
+IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-40b2c2969944486cb67c261fef8c126e-luks-40b2c296-9944-486c-b67c-261fef8c126e DEVNAME=/dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e PVID=s6wpbXBH5xKBB0uo2Z0kzaVPuAIKTcIL
+  Configuration node devices/use_devicesfile not found
+  Configuration node devices/scan_lvs not found
+  Configuration node devices/global_filter not found
+  Configuration node devices/filter not found
+  Configuration node devices/obtain_device_list_from_udev not found

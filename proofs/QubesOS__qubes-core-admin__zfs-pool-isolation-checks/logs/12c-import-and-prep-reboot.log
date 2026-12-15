@@ -1,0 +1,77 @@
+### 12c-import-and-prep-reboot 2026-12-14T12:15:09Z host=dom0 boot_id=ebcde5a3-e346-4404-83e4-7813705abd8e kernel=6.18.66-2.qubes.fc41.x86_64 env=nested-lab KSM=on-at-L0
+=== Check /dev/disk/by-id and by-partuuid for sdb / luks ===
+/dev/disk/by-id/:
+total 0
+drwxr-xr-x 2 root root 320 Dec 14 12:06 .
+drwxr-xr-x 9 root root 180 Dec 14 11:37 ..
+lrwxrwxrwx 1 root root  10 Dec 14 11:15 dm-name-luks-40b2c296-9944-486c-b67c-261fef8c126e -> ../../dm-0
+lrwxrwxrwx 1 root root  10 Dec 14 11:15 dm-name-qubes_dom0-root -> ../../dm-4
+lrwxrwxrwx 1 root root  10 Dec 14 11:15 dm-name-qubes_dom0-swap -> ../../dm-5
+lrwxrwxrwx 1 root root  10 Dec 14 11:15 dm-uuid-CRYPT-LUKS2-40b2c2969944486cb67c261fef8c126e-luks-40b2c296-9944-486c-b67c-261fef8c126e -> ../../dm-0
+lrwxrwxrwx 1 root root  10 Dec 14 11:15 dm-uuid-LVM-j7Fqo7GatyTgMGavaWSekb2v6rAjfvc90uC4wpFxM4uFSW2kmcg7fLj28qiSmGNE -> ../../dm-5
+lrwxrwxrwx 1 root root  10 Dec 14 11:15 dm-uuid-LVM-j7Fqo7GatyTgMGavaWSekb2v6rAjfvc9rDlS9WgNdRq82XXtLW1zhV0iq6CmWbwC -> ../../dm-4
+lrwxrwxrwx 1 root root  10 Dec 14 11:15 lvm-pv-uuid-s6wpbX-BH5x-KBB0-uo2Z-0kza-VPuA-IKTcIL -> ../../dm-0
+lrwxrwxrwx 1 root root   9 Dec 14 11:15 scsi-0QEMU_QEMU_HARDDISK_EXPTSTZDISK -> ../../sdb
+lrwxrwxrwx 1 root root  10 Dec 14 11:37 scsi-0QEMU_QEMU_HARDDISK_EXPTSTZDISK-part1 -> ../../sdb1
+lrwxrwxrwx 1 root root  10 Dec 14 11:37 scsi-0QEMU_QEMU_HARDDISK_EXPTSTZDISK-part9 -> ../../sdb9
+lrwxrwxrwx 1 root root   9 Dec 14 11:15 scsi-0QEMU_QEMU_HARDDISK_hd0 -> ../../sda
+lrwxrwxrwx 1 root root  10 Dec 14 11:15 scsi-0QEMU_QEMU_HARDDISK_hd0-part1 -> ../../sda1
+lrwxrwxrwx 1 root root  10 Dec 14 11:15 scsi-0QEMU_QEMU_HARDDISK_hd0-part2 -> ../../sda2
+lrwxrwxrwx 1 root root  10 Dec 14 11:15 scsi-0QEMU_QEMU_HARDDISK_hd0-part3 -> ../../sda3
+
+/dev/disk/by-partuuid/:
+total 0
+drwxr-xr-x 2 root root 140 Dec 14 12:07 .
+drwxr-xr-x 9 root root 180 Dec 14 11:37 ..
+lrwxrwxrwx 1 root root  10 Dec 14 11:37 154555eb-75e8-c34a-a04e-c2cce73a050b -> ../../sdb1
+lrwxrwxrwx 1 root root  10 Dec 14 11:15 2b133ecd-20d1-47e4-ac32-5f8c1bc7f883 -> ../../sda3
+lrwxrwxrwx 1 root root  10 Dec 14 11:15 50f52628-9474-4aed-b62b-c93ecb39b625 -> ../../sda2
+lrwxrwxrwx 1 root root  10 Dec 14 11:15 5e1f7033-a960-42be-aaf3-c670b064fdd3 -> ../../sda1
+lrwxrwxrwx 1 root root  10 Dec 14 11:37 a643bb84-bf4e-b143-aeaf-3eac7cb9cc16 -> ../../sdb9
+=== Re-import zp (with 44 zvols inside!) using zpool import -d /dev/disk/by-id zp ===
+44-zvol import leaked count (default 1000ms): 0
+qvm-block dom0:zd count after 44-zvol import: 0
+=== Test ZPOOL_IMPORT_PATH=/dev/disk/by-id:/dev/disk/by-partuuid vs bare zpool import while 4 halted qubes hold payloads ===
+--- bare zpool import ---
+  pool: tstguestpool
+    id: 14738222793094104874
+ state: ONLINE
+action: The pool can be imported using its name or numeric identifier.
+config:
+
+	tstguestpool  ONLINE
+	  zd656       ONLINE
+blkid.tab zd lines after bare zpool import: 4
+--- ZPOOL_IMPORT_PATH=/dev/disk/by-id:/dev/disk/by-partuuid zpool import ---
+no pools available to import
+blkid.tab exists after ZPOOL_IMPORT_PATH zpool import: ls: cannot access '/run/blkid/blkid.tab': No such file or directory
+=== Clean up burst dataset and refresh /etc/zfs/zpool.cache ===
+-rw-r--r-- 1 root root 1728 Dec 14 12:15 /etc/zfs/zpool.cache
+NAME                  GUID   SIZE    HEALTH  CACHEFILE
+zp    17081545238258041500  23.5G    ONLINE  -
+NAME                                                             TYPE        VOLMODE  ORG.QUBES-OS:PART-OF-QVM-POOL
+zp                                                               filesystem  default  -
+zp/qubes                                                         filesystem  dev      true
+zp/qubes/.exported                                               filesystem  dev      true
+zp/qubes/.exported/zp_qubes_tst-att_private                      filesystem  dev      true
+zp/qubes/.tmp                                                    filesystem  dev      true
+zp/qubes/tst-att                                                 filesystem  dev      true
+zp/qubes/tst-att/private                                         volume      dev      true
+zp/qubes/tst-att/private@qubes-clean-atptzhzx                    snapshot    -        true
+zp/qubes/tst-btrfs                                               filesystem  dev      true
+zp/qubes/tst-btrfs/private                                       volume      dev      true
+zp/qubes/tst-btrfs/private@qubes:after-create:1797250416.061727  snapshot    -        true
+zp/qubes/tst-btrfs/private@qubes:before-start:1797250417.607105  snapshot    -        true
+zp/qubes/tst-btrfs/private@qubes-clean-bdswipam                  snapshot    -        true
+zp/qubes/tst-clone                                               filesystem  dev      true
+zp/qubes/tst-lvm                                                 filesystem  dev      true
+zp/qubes/tst-lvm/private                                         volume      dev      true
+zp/qubes/tst-lvm/private@qubes:after-create:1797250255.998348    snapshot    -        true
+zp/qubes/tst-lvm/private@qubes:before-start:1797250257.929783    snapshot    -        true
+zp/qubes/tst-lvm/private@qubes-clean-xwtqtndb                    snapshot    -        true
+zp/qubes/tst-md                                                  filesystem  dev      true
+zp/qubes/tst-md/private                                          volume      dev      true
+zp/qubes/tst-md/private@qubes:after-create:1797250324.469901     snapshot    -        true
+zp/qubes/tst-md/private@qubes:before-start:1797250331.216615     snapshot    -        true
+zp/qubes/tst-md/private@qubes-clean-haoyxfjk                     snapshot    -        true
+READY_FOR_REBOOT_1

@@ -1,0 +1,87 @@
+### 10c-pool-edge-cases 2026-12-14T12:03:36Z host=dom0 boot_id=ebcde5a3-e346-4404-83e4-7813705abd8e kernel=6.18.66-2.qubes.fc41.x86_64 env=nested-lab KSM=on-at-L0
+--- 7a-mounted: Pre-existing dataset with non-none mountpoint (/tmp/tst-prepool-mnt) ---
+zp/prepool	mountpoint	/tmp/tst-prepool-mnt	local
+zp/prepool	volmode	dev	local
+zp/prepool	org.qubes-os:part-of-qvm-pool	true	local
+NAME                          TYPE        MOUNTPOINT                      MOUNTED  VOLMODE  ORG.QUBES-OS:PART-OF-QVM-POOL
+zp/prepool                    filesystem  /tmp/tst-prepool-mnt            yes      dev      true
+zp/prepool/tst-prevm          filesystem  /tmp/tst-prepool-mnt/tst-prevm  yes      dev      true
+zp/prepool/tst-prevm/private  volume      -                               -        dev      true
+TARGET                           SOURCE               FSTYPE OPTIONS
+/tmp/tst-prepool-mnt             zp/prepool           zfs    rw,relatime,xattr,noacl,casesensitive
+└─/tmp/tst-prepool-mnt/tst-prevm zp/prepool/tst-prevm zfs    rw,relatime,xattr,noacl,casesensitive
+--- 7c: ZFSPool.destroy() on root zpool (DESTROY_ROOT_POOLS=False) stripping volmode=dev and org.qubes-os:part-of-qvm-pool ---
+zproot	mountpoint	none	local
+zproot	volmode	dev	local
+zproot	org.qubes-os:part-of-qvm-pool	true	local
+Sector 2048 already used.
+Failed to add #1 partition: Numerical result out of range
+Before qvm-pool remove zfs-rootp:
+brw-rw---- 1 root disk 230,  0 Dec 14 11:57 /dev/zd0
+brw-rw---- 1 root disk 230, 16 Dec 14 12:03 /dev/zd16
+After qvm-pool remove zfs-rootp (DESTROY_ROOT_POOLS=False kept zproot/leftover-vol, stripped volmode=dev & pool flag):
+zproot	mountpoint	none	local
+zproot	volmode	dev	local
+zproot	org.qubes-os:part-of-qvm-pool	true	local
+zproot/leftover-vol	mountpoint	-	-
+zproot/leftover-vol	volmode	dev	inherited from zproot
+zproot/leftover-vol	org.qubes-os:part-of-qvm-pool	true	inherited from zproot
+brw-rw---- 1 root disk 230,  0 Dec 14 11:57 /dev/zd0
+brw-rw---- 1 root disk 230, 16 Dec 14 12:03 /dev/zd16
+After partprobe (or re-import) following qvm-pool remove zfs-rootp:
+brw-rw---- 1 root disk 230,  0 Dec 14 11:57 /dev/zd0
+brw-rw---- 1 root disk 230, 16 Dec 14 12:03 /dev/zd16
+## where: host=dom0 boot_id=ebcde5a3-e346-4404-83e4-7813705abd8e 2026-12-14T12:03:52Z kernel=6.18.66-2.qubes.fc41.x86_64 tag=t10c-after-rootpool-remove env=nested-lab KSM=on-at-L0
+## versions: zfs-2.4.4-1.fc41.x86_64 zfs-dkms-2.4.4-1.fc41.noarch qubes-core-dom0-4.3.53-1.fc41.noarch qubes-core-dom0-linux-4.3.26-1.fc41.x86_64 systemd-udev-256.17-1.fc41.x86_64 lvm2-2.03.25-4.fc41.x86_64 util-linux-2.40.4-1.fc41.x86_64 zfs-kmod=2.4.4-1
+## running qubes: dom0
+## zpool list
+NAME                    GUID   SIZE    HEALTH  CACHEFILE
+zp      17081545238258041500  23.5G    ONLINE  -
+zproot   6144303442272103875   480M    ONLINE  none
+## zvols: device, dataset, volmode, pool flag, partitions, udev properties, first bytes as dom0 sees them
+-- /dev/zd0 dataset=zp/qubes/tst-att/private volmode=dev flag=[true	inherited from zp/qubes] size=2147483648 ro=0 partitions=[]
+   udev: QUBES_IS_PART_OF_QVM_POOL=1 DM_UDEV_DISABLE_DISK_RULES_FLAG=1 UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG=1 SYSTEMD_READY=1 DEVLINKS=/dev/zvol/zp/qubes/tst-att/private
+   bytes: lvm@512=........ md@4096=00000000 gpt@512=........ ext@1080=0000 btrfs@65600=........ zfslabel=
+-- /dev/zd16 dataset=zproot/leftover-vol volmode=dev flag=[true	inherited from zproot] size=167772160 ro=0 partitions=[]
+   udev: QUBES_IS_PART_OF_QVM_POOL=1 DM_UDEV_DISABLE_DISK_RULES_FLAG=1 UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG=1 SYSTEMD_READY=1 DEVLINKS=/dev/zvol/zproot/leftover-vol
+   bytes: lvm@512=........ md@4096=00000000 gpt@512=........ ext@1080=0000 btrfs@65600=........ zfslabel=
+## lsblk -f (zd only)
+NAME                                                                        FSTYPE      LABEL UUID
+zd0                                                                                           
+zd16                                                                                          
+## /dev/disk links that point at zvols
+## qvm-block ls (dom0 zd entries) and QubesDB
+qvm-block dom0:zd count: 0
+## lvm: devices file /etc/lvm/devices/system.devices
+# pvs (default config)
+  PV                                                    VG         PV UUID                               
+  /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e qubes_dom0 s6wpbX-BH5x-KBB0-uo2Z-0kza-VPuA-IKTcIL
+# vgs (default config)
+  VG         VG UUID                                #PV #LV
+  qubes_dom0 j7Fqo7-Gaty-TgMG-avaW-Sekb-2v6r-Ajfvc9   1  63
+# pvs with the devices file switched off for this one command (what an install without the file sees)
+  PV                                                    VG         PV UUID                               
+  /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e qubes_dom0 s6wpbX-BH5x-KBB0-uo2Z-0kza-VPuA-IKTcIL
+# guest LVs active in dom0
+  VG         LV                                               Active
+## lvm online state
+/run/lvm/pvs_online:
+s6wpbXBH5xKBB0uo2Z0kzaVPuAIKTcIL
+
+/run/lvm/vgs_online:
+qubes_dom0
+## /proc/mdstat
+Personalities : 
+unused devices: <none>
+## btrfs devices registered in the kernel
+/sys/fs/btrfs/a744994b-8a45-409a-a434-3e11ad186099/devices/loop0 -> /sys/devices/virtual/block/loop0
+a744994b-8a45-409a-a434-3e11ad186099 features
+## blkid cache file
+-rw-r--r-- 1 root root 9223 Dec 14 12:03 /run/blkid/blkid.tab
+47
+<device DEVNO="0xe600" TIME="1797249423.304387" LABEL="tstguestpool" UUID="14738222793094104874" UUID_SUB="10668106665779524771" BLOCK_SIZE="512" TYPE="zfs_member">/dev/zd0</device>
+## mounts of type zfs
+## journal since 2026-12-14 12:03:48: zed, zfs, lvm, md, btrfs
+--- 7d: snap_on_start_forensics pool setting vs init_volume ---
+qvm-pool: error: Setting option snap_on_start_forensics is not supported for pool zfs-pool
+

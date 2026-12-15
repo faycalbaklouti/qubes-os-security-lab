@@ -1,0 +1,46 @@
+### 14-f01-injected 2026-12-14T15:10:42Z host=dom0 boot_id=92c8b1c0-b616-4ea0-966d-f3e8a8a7f8b8 kernel=6.18.66-2.qubes.fc41.x86_64 env=nested-lab KSM=on-at-L0
+untrusted-label private volume: /dev/zd1024 (holds the ext4 the qube wrote, label QUBE-WRITTE)
+=== 0. stock helper, zvol_id works
+  [stock-ok] QUBES_IS_PART_OF_QVM_POOL=1 DM_UDEV_DISABLE_DISK_RULES_FLAG=1 ID_FS_TYPE= ID_FS_LABEL=
+  [stock-ok] /dev/disk/by-label/QUBE-WRITTE -> none
+  [stock-ok] qvm-block: no dom0 entry
+=== 1. stock helper, zvol_id fails (exit 1, as on an open that times out)
+  helper output: [0] rc=0
+  [stock-fail] QUBES_IS_PART_OF_QVM_POOL=0 DM_UDEV_DISABLE_DISK_RULES_FLAG= ID_FS_TYPE=ext4 ID_FS_LABEL=QUBE-WRITTE
+  [stock-fail] /dev/disk/by-label/QUBE-WRITTE -> ../../zd1024
+  [stock-fail] qvm-block: dom0:zd1024  Block_Storage: hosted by dom0 QUBE-WRITTE           
+  [stock-ok-again] QUBES_IS_PART_OF_QVM_POOL=1 DM_UDEV_DISABLE_DISK_RULES_FLAG=1 ID_FS_TYPE= ID_FS_LABEL=
+  [stock-ok-again] /dev/disk/by-label/QUBE-WRITTE -> none
+  [stock-ok-again] qvm-block: dom0:zd1024  Block_Storage: hosted by dom0 QUBE-WRITTE           
+=== 2. patched helper, zvol_id fails
+  --- /root/test/zvol_is_qubes_volume.stock	2026-11-06 00:00:00.000000000 +0000
+  +++ /usr/lib/udev/zvol_is_qubes_volume	2026-12-14 15:10:43.395513203 +0000
+  @@ -17,10 +17,10 @@
+   ret=0
+   dataset=$("$zvol_id" "$1") || ret=$?
+   # Unclean exit from zvol_id.  Not a zvol.
+  -if [ "$ret" != "0" ] ; then echo 0 ; exit ; fi
+  +if [ "$ret" != "0" ] ; then exit 1 ; fi
+   
+   # No dataset corresponding to alleged volume device node.
+  -if [ -z "$dataset" ] ; then echo 0 ; exit ; fi
+  +if [ -z "$dataset" ] ; then exit 1 ; fi
+   
+   # Get the property that qvm-pool sets when creating root pool dataset.
+   propval=$("$zfs" list -o org.qubes-os:part-of-qvm-pool -Hp "$dataset")
+  helper output: [] rc=1
+  [patched-fail] QUBES_IS_PART_OF_QVM_POOL=1 DM_UDEV_DISABLE_DISK_RULES_FLAG=1 ID_FS_TYPE= ID_FS_LABEL=
+  [patched-fail] /dev/disk/by-label/QUBE-WRITTE -> none
+  [patched-fail] qvm-block: dom0:zd1024  Block_Storage: hosted by dom0 QUBE-WRITTE           
+  [patched-ok] QUBES_IS_PART_OF_QVM_POOL=1 DM_UDEV_DISABLE_DISK_RULES_FLAG=1 ID_FS_TYPE= ID_FS_LABEL=
+  [patched-ok] /dev/disk/by-label/QUBE-WRITTE -> none
+  [patched-ok] qvm-block: dom0:zd1024  Block_Storage: hosted by dom0 QUBE-WRITTE           
+=== 3. stock helper restored, zvol_id fails again
+  rpm -V qubes-core-dom0-linux: clean
+  [reverted-fail] QUBES_IS_PART_OF_QVM_POOL=0 DM_UDEV_DISABLE_DISK_RULES_FLAG= ID_FS_TYPE=ext4 ID_FS_LABEL=QUBE-WRITTE
+  [reverted-fail] /dev/disk/by-label/QUBE-WRITTE -> ../../zd1024
+  [reverted-fail] qvm-block: dom0:zd1024  Block_Storage: hosted by dom0 QUBE-WRITTE           
+  [reverted-ok] QUBES_IS_PART_OF_QVM_POOL=1 DM_UDEV_DISABLE_DISK_RULES_FLAG=1 ID_FS_TYPE= ID_FS_LABEL=
+  [reverted-ok] /dev/disk/by-label/QUBE-WRITTE -> none
+  [reverted-ok] qvm-block: dom0:zd1024  Block_Storage: hosted by dom0 QUBE-WRITTE           
+zvol_id restored

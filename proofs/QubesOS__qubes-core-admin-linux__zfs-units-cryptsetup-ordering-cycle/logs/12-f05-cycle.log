@@ -1,0 +1,43 @@
+### 12-f05-cycle 2026-12-14T14:42:15Z host=dom0 boot_id=3d59634a-eca0-4303-93c6-c74eaf1e85d8 kernel=6.18.66-2.qubes.fc41.x86_64 env=nested-lab KSM=on-at-L0
+zfs-2.4.4-1.fc41.x86_64
+systemd-256.17-1.fc41.x86_64
+2026-12-14T14:41:06+00:00 dom0 systemd[1]: local-fs.target: Found ordering cycle on zfs-mount.service/start
+2026-12-14T14:41:06+00:00 dom0 systemd[1]: local-fs.target: Found dependency on zfs-import.target/start
+2026-12-14T14:41:06+00:00 dom0 systemd[1]: local-fs.target: Found dependency on zfs-import-cache.service/start
+2026-12-14T14:41:06+00:00 dom0 systemd[1]: local-fs.target: Found dependency on cryptsetup.target/start
+2026-12-14T14:41:06+00:00 dom0 systemd[1]: local-fs.target: Found dependency on systemd-ask-password-wall.path/start
+2026-12-14T14:41:06+00:00 dom0 systemd[1]: local-fs.target: Found dependency on usbguard.service/start
+2026-12-14T14:41:06+00:00 dom0 systemd[1]: local-fs.target: Found dependency on systemd-tmpfiles-setup.service/start
+2026-12-14T14:41:06+00:00 dom0 systemd[1]: local-fs.target: Found dependency on systemd-confext.service/start
+2026-12-14T14:41:06+00:00 dom0 systemd[1]: local-fs.target: Found dependency on local-fs.target/start
+2026-12-14T14:41:06+00:00 dom0 systemd[1]: local-fs.target: Job zfs-mount.service/start deleted to break ordering cycle starting with local-fs.target/start
+--- zfs-import-cache.service
+  Before=zfs-import.target
+  After=multipathd.service cryptsetup.target system.slice systemd-journald.socket systemd-udev-trigger.service systemd-udev-settle.service systemd-modules-load.service systemd-remount-fs.service
+  DefaultDependencies=no
+--- zfs-mount.service
+  Before=local-fs.target umount.target zfs-share.service
+  After=system.slice zfs-import.target systemd-journald.socket systemd-remount-fs.service
+  DefaultDependencies=no
+--- cryptsetup.target
+  Before=dracut-pre-mount.service zfs-import-cache.service sysinit.target shutdown.target
+  After=systemd-ask-password-wall.path systemd-ask-password-console.path "systemd-cryptsetup@luks\\x2d40b2c296\\x2d9944\\x2d486c\\x2db67c\\x2d261fef8c126e.service" systemd-pcrphase-initrd.service cryptsetup-pre.target
+  DefaultDependencies=yes
+--- systemd-ask-password-wall.path
+  Before=systemd-ask-password-wall.service shutdown.target cryptsetup.target paths.target emergency.service
+  After=usbguard.service -.mount
+  DefaultDependencies=no
+[Unit]
+Description=Forward Password Requests to Wall Directory Watch
+Documentation=man:systemd-ask-password-wall.path(8)
+DefaultDependencies=no
+Before=paths.target cryptsetup.target
+Conflicts=emergency.service
+Before=emergency.service
+Conflicts=shutdown.target
+Before=shutdown.target
+[Path]
+DirectoryNotEmpty=/run/systemd/ask-password
+MakeDirectory=yes
+crypttab: luks-40b2c296-9944-486c-b67c-261fef8c126e UUID=40b2c296-9944-486c-b67c-261fef8c126e none discard
+inactive active active
