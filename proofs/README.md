@@ -340,3 +340,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-admin#1011 | QubesOS/qubes-core-admin#1011, revised commit: refuse to start a qube with an IP address in use (live test) | see README | [README.md](QubesOS__qubes-core-admin__1011-revision/README.md) |
 | QubesOS/qubes-core-admin#997 | QubesOS/qubes-core-admin#997, revised commit: default deny for qubes.ConnectUDP (live test) | see README | [README.md](QubesOS__qubes-core-admin__997-revision/README.md) |
 | gitlab.freedesktop.org/virgl/virglrenderer: | The amdgpu native context in virglrenderer accepts a blob of the wrong size for a GEM buffer | see README | [README.md](virgl__virglrenderer__amdgpu-gem-blob-size/README.md) |
+| QubesOS/qubes-issues#11369 | Re-check of the measurements for QubesOS/qubes-issues#11369 | see README | [README.md](QubesOS__qubes-issues__11369-recheck/README.md) |
