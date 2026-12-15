@@ -6,6 +6,13 @@ THINK=${3:-high}
 D=/srv/lanes/$LANE
 cd "$D" || exit 1
 fam() { case "$1" in *claude*) echo anthropic;; *gemini*) echo google;; *gpt*) echo openai;; *) echo other;; esac; }
+chain_without() {
+  local c="" r
+  for r in ai-gateway/gemini/gemini-4-neon:xhigh ai-gateway/gemini/gemini-4-carbon:high anthropic/claude-opus-5-5:max anthropic/claude-fable-5-2:max openai/gpt-6.3-astra:max; do
+    [ "$(fam "$r")" = "$1" ] || c="${c:+$c,}$r"
+  done
+  echo "$c"
+}
 case "$LANE" in
   *-ver|*-XFAM)
     case "$LANE" in *-ver) BASE=${LANE%-ver} ;; *) BASE=${LANE%-XFAM} ;; esac
@@ -14,12 +21,8 @@ case "$LANE" in
       DOM=$(cat "$FINDER" /srv/lanes/$BASE/attempt-*/out.jsonl 2>/dev/null | grep -o '"model":"[^"]*"' | cut -d'"' -f4 | while read -r m; do fam "$m"; done | sort | uniq -c | sort -rn | awk 'NR==1{print $2}')
       [ -s exclude_family ] && DOM=$(head -n1 exclude_family)
       if [ -n "$DOM" ]; then
-        CHAIN=""
-        for r in ai-gateway/gemini/gemini-4-neon:xhigh ai-gateway/gemini/gemini-4-carbon:high anthropic/claude-opus-5-5:max anthropic/claude-fable-5-2:max openai/gpt-6.3-astra:max; do
-          [ "$(fam "$r")" = "$DOM" ] || CHAIN="${CHAIN:+$CHAIN,}$r"
-        done
-        export REFUSAL_FALLBACK_CHAIN=$CHAIN
-        echo "$(date -u +%FT%TZ) refusal fallback chain without $DOM (finder $BASE ran mostly on $DOM): $CHAIN" >> family.note
+        export REFUSAL_FALLBACK_CHAIN=$(chain_without "$DOM")
+        echo "$(date -u +%FT%TZ) refusal fallback chain without $DOM (finder $BASE ran mostly on $DOM): $REFUSAL_FALLBACK_CHAIN" >> family.note
       fi
       if [ "$LANE" != "${LANE%-ver}" ] && [ -n "$DOM" ] && [ "$(fam "$MODEL")" = "$DOM" ]; then
         case "$DOM" in
@@ -31,6 +34,14 @@ case "$LANE" in
         THINK=$NT
         echo "$MODEL $THINK" > lane.conf
       fi
+    fi
+    ;;
+  *)
+    # a verification lane named after its own brief (EXP-U57 checks EXP-11369-SIDECHAN) names the finder's family here
+    if [ -s exclude_family ]; then
+      DOM=$(head -n1 exclude_family)
+      export REFUSAL_FALLBACK_CHAIN=$(chain_without "$DOM")
+      echo "$(date -u +%FT%TZ) refusal fallback chain without $DOM (exclude_family): $REFUSAL_FALLBACK_CHAIN" >> family.note
     fi
     ;;
 esac
