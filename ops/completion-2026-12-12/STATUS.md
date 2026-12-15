@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-15 04:58 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-15 05:49 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -32,7 +32,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `CLOSE-11414` | 2026-12-14 19:23 | yes |  | CLOSE-11414: summary |
 | `COMMENTS-20261214` | 2026-12-14 04:30 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-14 21:19 | no |  |  |
-| `COUNCIL` | 2026-12-15 04:06 | no |  |  |
+| `COUNCIL` | 2026-12-15 05:48 | no |  |  |
 | `COVERAGE-GAPS-20261214` | 2026-12-14 06:31 | no |  |  |
 | `COVERAGE-GAPS-20261215` | 2026-12-15 02:18 | yes |  | COVERAGE-GAPS-20261215: summary |
 | `D-onion-grater-hsdesc` | 2026-12-12 12:53 | yes | results.json | Lane D: onion-grater cross-workstation HS_DESC observation |
@@ -93,7 +93,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U19` | 2026-12-13 01:05 | yes |  | EXP-U19 Audit Summary: Xen 4.19 / `staging` `dm_op`, `ioreq`, HVM Emulation, Event-Channel, and Memory Interfaces |
 | `EXP-U19-ver` | 2026-12-13 02:04 | yes |  | EXP-U19-ver: Adversarial Verification Summary |
 | `EXP-U1b` | 2026-12-12 16:16 | yes |  | EXP-U1b: Pre-Signature Parsers, `qvm-template-postprocess`, `qubes-vm-update`, and UpdateVM Scripts (Qubes OS 4.3.2) |
-| `EXP-U1b-ver` | 2026-12-14 16:49 | yes | verdicts.json | EXP-U1b-ver: verification of EXP-U1b findings |
+| `EXP-U1b-ver` | 2026-12-15 05:20 | yes | verdicts.json | EXP-U1b-ver: verification of EXP-U1b findings |
 | `EXP-U2` | 2026-12-12 15:29 | yes |  | EXP-U2 Summary: Dom0 Block/Storage Auto-Probing & R4.3 Device API v2 Audit |
 | `EXP-U2-sub` | 2026-12-12 17:00 | yes | status.json | EXP-U2-sub: clarity, maintainer-view and submission judge for EXP-U2-ver findings 01, 03, 05 |
 | `EXP-U2-ver` | 2026-12-12 16:52 | yes | verdicts.json | EXP-U2-ver: adversarial verification of the six EXP-U2 candidates |
@@ -193,16 +193,18 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U54-BSD-GUESTS-ver` | 2026-12-14 14:10 | yes | verdicts.json | EXP-U54-BSD-GUESTS-ver: Independent Adversarial Verification of EXP-U54-BSD-GUESTS |
 | `EXP-U55` | 2026-12-15 04:36 | yes |  | EXP-U55: Xen MSI-X descriptor lifetime (`EXP-U39-08`) and stale table entry (`EXP-U39-09`) |
 | `EXP-U56` | 2026-12-15 02:34 | no |  |  |
-| `EXP-U57` | 2026-12-15 04:06 | no |  |  |
+| `EXP-U57` | 2026-12-15 05:41 | no |  |  |
 | `EXP-U58` | 2026-12-15 02:33 | no |  |  |
 | `EXP-U59` | 2026-12-15 03:48 | yes |  | EXP-U59: Net and Firewall Qubes on Minimal and Whonix Templates |
+| `EXP-U59-ver` | 2026-12-15 05:14 | yes | verdicts.json | EXP-U59-ver: independent verification of EXP-U59 (net and firewall qubes on minimal and Whonix templates) |
 | `EXP-U6` | 2026-12-12 19:01 | yes |  | EXP-U6 — Qubes OS 4.3.2 networking, firewall, updates-proxy and USB-proxy configuration review |
 | `EXP-U62` | 2026-12-15 03:09 | yes |  | EXP-U62 Summary: `qubes-vm-update` and Qubes Update Output Handling |
 | `EXP-U62-ver` | 2026-12-15 04:09 | yes | verdicts.json | EXP-U62-ver: verification of EXP-U62 (qubes-vm-update and Qubes Update output handling) |
-| `EXP-U63` | 2026-12-15 04:33 | no |  |  |
+| `EXP-U63` | 2026-12-15 05:15 | no |  |  |
 | `EXP-U64` | 2026-12-15 03:26 | no |  |  |
-| `EXP-U65` | 2026-12-15 03:24 | no |  |  |
-| `EXP-U66` | 2026-12-15 03:41 | no |  |  |
+| `EXP-U65` | 2026-12-15 05:33 | yes |  | EXP-U65 summary: KDE Plasma in dom0 with qube windows |
+| `EXP-U65-ver` | 2026-12-15 05:46 | no |  |  |
+| `EXP-U66` | 2026-12-15 05:09 | yes |  | EXP-U66: `Nio692001/qubes-bsd-guests` beyond OpenBSD drop 1 (Redox check, OpenBSD drop 2, and live clipboard, audio, and USB paths) |
 | `EXP-U7` | 2026-12-12 16:27 | yes |  | EXP-U7: cross-component chains, the shipped policy and RPC matrix, and R4.3 features |
 | `EXP-U7-ver` | 2026-12-12 19:21 | yes | verdicts.json | EXP-U7-ver: Cross-Provider Sceptical Verification & Built-RPM E2E Summary |
 | `EXP-U8` | 2026-12-12 15:59 | yes |  | Lane EXP-U8 — Deep Security Audit Summary (12 Dec 2026) |
@@ -229,7 +231,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `G-e2e-usbip2` | 2026-12-12 10:17 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-12 11:06 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
 | `G-review-carbon` | 2026-12-12 08:41 | yes | verdicts.json | Lane G-review-carbon: Hostile Review of 6 Linux Kernel RFC Patch Series |
-| `GITHUB-SNAPSHOT` | 2026-12-15 04:42 | no |  |  |
+| `GITHUB-SNAPSHOT` | 2026-12-15 05:46 | no |  |  |
 | `GR-e2e` | 2026-12-12 12:16 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
 | `GR-send` | 2026-12-12 12:24 | no |  |  |
 | `GRUB-KIND-REJUDGE` | 2026-12-14 17:31 | yes |  | GRUB-KIND-REJUDGE summary |
@@ -514,7 +516,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `TRACKER-DOCS-20261214` | 2026-12-14 05:37 | yes |  | TRACKER-DOCS-20261214: tracker brought up to date (12 Dec 21:15 to 14 Dec 05:20 UTC) |
 | `UNBLOCK-TRAY` | 2026-12-12 23:44 | yes | results.json | UNBLOCK-TRAY: Bare-Metal XFCE Panel Live Verification Summary |
 | `UNBLOCK-VNC` | 2026-12-12 23:56 | yes |  | UNBLOCK-VNC: live sys-gui-vnc-style test of `qubes-run-x11vnc -localhost` |
-| `UPSTREAM-DELTA` | 2026-12-14 21:47 | no |  |  |
+| `UPSTREAM-DELTA` | 2026-12-15 05:24 | no |  |  |
 | `UPSTREAM-DELTA-REVIEW-20261214` | 2026-12-14 05:58 | yes |  | Upstream delta review, 14 Dec 2026 |
 | `UPSTREAM-DELTA-REVIEW-20261214-ver` | 2026-12-14 12:24 | yes |  | Adversarial Verification: UPSTREAM-DELTA-REVIEW-20261214 |
 | `USBIP-YL` | 2026-12-14 07:46 | yes |  | USBIP-YL: Yongjin Lee's usbip mails (14 Dec 2026) |
