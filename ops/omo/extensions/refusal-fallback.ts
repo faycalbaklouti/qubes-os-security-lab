@@ -9,8 +9,10 @@
 // defaultProvider/defaultModel in settings.json, so every fallback would change the model new sessions start on.
 // Switching and re-sending happen in agent_settled (never agent_end): in agent_end the refused turn is still winding
 // down, so steer delivery can miss continuation and race with agent_settled's restore.
-// omo blocks an active goal when a policy refusal ends a turn; when this extension re-runs that turn it reopens a goal
-// blocked for exactly that reason (and for no other), so a refusal never stops a goal.
+// omo blocks an active goal when a policy refusal ends a turn; this extension reopens a goal blocked for exactly that
+// reason (and for no other), so a refusal never stops a goal. It watches the goal store for the block instead of waiting
+// for the session to settle: in a goal-driven session the next run often starts first (15 Dec 10:20 UTC), which drops the
+// pending refusal before agent_settled could re-run it and reopen the goal.
 // Goal-driven sessions rarely settle, so turn_end (after every model step) also ends an expired stay and, after
 // returnAfterMinutes on a non-Claude model chosen by the availability fallback, returns a session that started on
 // Claude to its first model (at homeLevel when set); a model that still fails just falls back again.
@@ -20,7 +22,7 @@
 // ("<minutes>,<minutes>").
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -42,17 +44,22 @@ type Saved = { active: boolean; primary?: Ref; primaryLevel?: Level; rung?: Rung
 type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; stayAfterEpisodes: number; stayMinutes: number;
   maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean; returnAfterMinutes: number; homeLevel?: Level };
 
-const VERSION = "2026-12-14.4";
+const VERSION = "2026-12-15.1";
 const STATE_ENTRY = "refusal-fallback.state";
 const LOADED_ENTRY = "refusal-fallback.loaded";
 const SOFT_ENTRY = "refusal-fallback.soft";
 const GOAL_RESTORED_ENTRY = "refusal-fallback.goal-restored";
 const POLICY_BLOCK_REASON = "provider policy rejection ended the turn";
 const GOAL_LOCK_STALE_MS = 10_000;
+// Seconds before reopening a policy-blocked goal again, by the number of reopens in the last 30 minutes, so a model that
+// keeps refusing the goal's continuation can't spin; the goal is never left blocked.
+const GOAL_REOPEN_BACKOFF_S = numbers(process.env.REFUSAL_FALLBACK_GOAL_BACKOFF) ?? [0, 30, 120, 300, 600];
+const GOAL_REOPEN_WINDOW_MS = 30 * 60_000;
 // senpi's isClassifierRefusal shapes (typed stops, the policy notice as error text), every abnormal Gemini finish
 // reason (senpi reports them as "Provider stopped with: <REASON>"), and Anthropic's output content filter.
 const POLICY_REFUSAL_PATTERNS = [
   /This request triggered restrictions on [\s\S]+? and was blocked under Anthropic's Usage Policy\b/i,
+  /This request was blocked as it seems to violate Anthropic's Terms of Service\b/i,
   /\bsafeguards flagged this (?:message|session|request)\b/i,
   /\bflagged for possible cybersecurity risk\b/i,
   /\bOutput blocked by content filtering policy\b/i,
@@ -224,16 +231,25 @@ export default function refusalFallback(pi: ExtensionAPI) {
   let offHomeSince: number | undefined;
   const episodeStarts: number[] = [];
   const softRefused = new Set<number>();
+  const goalReopens: number[] = [];
+  let goalCheckTimer: ReturnType<typeof setTimeout> | undefined;
+  let goalPoll: ReturnType<typeof setInterval> | undefined;
+  let goalWatcher: FSWatcher | undefined;
 
   const saveState = (data: Saved) => pi.appendEntry(STATE_ENTRY, pendingRetry ? { ...data, retry: pendingRetry } : data);
 
   async function resumePolicyBlockedGoal(ctx: ExtensionContext) {
     const file = goalFilePath(ctx, (ctx as { cwd?: string }).cwd ?? pi.cwd);
     if (!existsSync(file)) return;
+    const now = Date.now();
+    const recent = goalReopens.filter((at) => now - at < GOAL_REOPEN_WINDOW_MS);
+    const waitMs = (GOAL_REOPEN_BACKOFF_S[Math.min(recent.length, GOAL_REOPEN_BACKOFF_S.length - 1)] ?? 0) * 1000;
+    const dueAt = recent.length > 0 ? recent[recent.length - 1]! + waitMs : now;
     const reopened = await withGoalLock(file, async () => {
       const store = JSON.parse(await readFile(file, "utf8")) as { goal?: Record<string, unknown> | null };
       const goal = store.goal;
       if (!goal || goal.status !== "blocked" || goal.blockedReason !== POLICY_BLOCK_REASON) return undefined;
+      if (Date.now() < dueAt) return { dueAt };
       const updatedAt = Math.max(Math.trunc(Date.now() / 1000), (typeof goal.updatedAt === "number" ? goal.updatedAt : 0) + 1);
       const next: Record<string, unknown> = { ...goal, status: "active", updatedAt, lastStartedAt: updatedAt };
       delete next.blockedReason;
@@ -245,14 +261,53 @@ export default function refusalFallback(pi: ExtensionAPI) {
       return { goalId: goal.id, blockedAt: goal.blockedAt };
     });
     if (!reopened) return;
+    if ("dueAt" in reopened) {
+      scheduleGoalCheck(reopened.dueAt - Date.now());
+      return;
+    }
+    goalReopens.push(Date.now());
     (pi as { events?: { emit?: (channel: string, data: unknown) => void } }).events?.emit?.("goal_store_changed",
       { threadId: ctx.sessionManager.getSessionId() });
-    pi.appendEntry(GOAL_RESTORED_ENTRY, { ...reopened, at: Date.now() });
+    pi.appendEntry(GOAL_RESTORED_ENTRY, { ...reopened, reopensInWindow: recent.length + 1, at: Date.now() });
     ctx.ui.notify("Refusal fallback: reopened the goal that the policy refusal blocked", "info");
   }
 
   const reopenGoal = (ctx: ExtensionContext) => resumePolicyBlockedGoal(ctx).catch((error: unknown) =>
     ctx.ui.notify(`Refusal fallback could not reopen the blocked goal: ${String(error)}`, "warning"));
+
+  function scheduleGoalCheck(delayMs: number) {
+    if (goalCheckTimer) clearTimeout(goalCheckTimer);
+    goalCheckTimer = setTimeout(() => {
+      goalCheckTimer = undefined;
+      if (lastCtx) void reopenGoal(lastCtx);
+    }, Math.max(0, delayMs));
+    goalCheckTimer.unref?.();
+  }
+
+  function watchGoalStore(ctx: ExtensionContext) {
+    const file = goalFilePath(ctx, (ctx as { cwd?: string }).cwd ?? pi.cwd);
+    goalWatcher?.close();
+    goalWatcher = undefined;
+    if (existsSync(dirname(file))) {
+      try {
+        goalWatcher = watch(dirname(file), (_event, name) => {
+          if (name === null || name === basename(file)) scheduleGoalCheck(500);
+        });
+        goalWatcher.unref?.();
+      } catch (error) {
+        ctx.ui.notify(`Refusal fallback can't watch the goal store (${String(error)}); it checks it every minute instead`, "warning");
+      }
+    }
+    goalPoll ??= setInterval(() => {
+      if (!lastCtx) return;
+      if (!goalWatcher) {
+        const f = goalFilePath(lastCtx, (lastCtx as { cwd?: string }).cwd ?? pi.cwd);
+        if (existsSync(dirname(f))) watchGoalStore(lastCtx);
+      }
+      void reopenGoal(lastCtx);
+    }, 60_000);
+    goalPoll.unref?.();
+  }
 
   function recentEpisodes(): number {
     const cutoff = Date.now() - config.stayMinutes * 60_000;
@@ -353,6 +408,8 @@ export default function refusalFallback(pi: ExtensionAPI) {
 
   pi.on("session_start", async (_event, ctx) => {
     lastCtx = ctx;
+    watchGoalStore(ctx);
+    scheduleGoalCheck(0);
     pi.appendEntry(LOADED_ENTRY, { version: VERSION, chain: config.chain.map(selector), cwdPrefixes: config.cwdPrefixes,
       stayAfterEpisodes: config.stayAfterEpisodes, stayMinutes: config.stayMinutes, maxStayMinutes: config.maxStayMinutes,
       retryDelaysMinutes: config.retryDelaysMinutes, softRefusals: config.softRefusals }, { startupBookkeeping: true });
@@ -411,6 +468,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
     const declinedBy: Ref | undefined = lastAssistant?.provider && lastAssistant.model
       ? { provider: lastAssistant.provider, id: lastAssistant.model } : episode?.rung ?? stay?.rung ?? runStart?.model;
     pendingDecline = { declinedBy, original: originalInput(event.messages), toolCalls: toolCallsSince(event.messages) };
+    scheduleGoalCheck(1500);
   });
 
   pi.on("agent_settled", async (_event, ctx) => {

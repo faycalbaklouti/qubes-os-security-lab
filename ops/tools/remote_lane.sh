@@ -12,7 +12,15 @@ shift 4
 SSHO=(-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none)
 HOST=${LANE_HOST:-aws2}
 case "$LANE" in *[!A-Za-z0-9._-]*|'') echo "bad lane name" >&2; exit 2 ;; esac
-if ! ssh "${SSHO[@]}" "$HOST" "test ! -e /srv/lanes/$LANE/started.at && mkdir -p /srv/lanes/$LANE && echo '$MODEL $THINK' > /srv/lanes/$LANE/lane.conf"; then
+# A lane exists once across both runners: a second copy on the other runner wrote into the same lab-host lane dir (15 Dec).
+for h in aws2 lanes4; do
+  [ "$h" = "$HOST" ] && continue
+  if ! ssh -n "${SSHO[@]}" "$h" "test ! -e /srv/lanes/$LANE/prompt.md && test ! -e /srv/lanes/$LANE/started.at"; then
+    echo "NOT-STARTED $LANE: it already exists on $h (or $h is unreachable); nothing changed"
+    exit 1
+  fi
+done
+if ! ssh "${SSHO[@]}" "$HOST" "test ! -e /srv/lanes/$LANE/started.at && test ! -e /srv/lanes/$LANE/prompt.md && mkdir -p /srv/lanes/$LANE && echo '$MODEL $THINK' > /srv/lanes/$LANE/lane.conf"; then
   echo "NOT-STARTED $LANE: already started (or $HOST unreachable); nothing changed"
   exit 1
 fi

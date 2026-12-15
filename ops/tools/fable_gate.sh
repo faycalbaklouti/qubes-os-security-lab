@@ -11,12 +11,23 @@ probe() {
   timeout 150 ssh -n $SSHO aws2 "cd /tmp && timeout 120 /root/.omo/binary-runtime/5.1.107/omo -p --no-model-fallback --model $1 --thinking low 'Reply with the single word pong.' 2>/dev/null | tail -n 3" | grep -qi pong
 }
 { read -r prev _ prevm < "$G"; } 2>/dev/null || true
+# After a fall-back, the first writer must answer STICKY probes in a row (about 9 minutes) before lanes start on it again:
+# Fable 5.1 on Bedrock flapped on 15 Dec, and each short up-window sent fresh lanes into its next outage.
+STICKY=3
+first=${WRITERS%% *}
+ok=0
 while true; do
   st=down
   m=${prevm:--}
-  for w in $WRITERS; do
-    if probe "$w"; then st=up; m=$w; break; fi
-  done
+  if probe "$first"; then ok=$((ok + 1)); else ok=0; fi
+  if [ "$ok" -gt 0 ] && { [ "${prevm:-}" = "$first" ] || [ "$ok" -ge "$STICKY" ]; }; then
+    st=up; m=$first
+  else
+    for w in ${WRITERS#* }; do
+      if probe "$w"; then st=up; m=$w; break; fi
+    done
+    if [ "$st" = down ] && [ "$ok" -gt 0 ]; then st=up; m=$first; fi
+  fi
   echo "$st $(date +%s) $m" > "$G.tmp" && mv "$G.tmp" "$G"
   for h in aws2 lanes4; do
     timeout 30 ssh -n $SSHO "$h" "echo '$st $(date +%s) $m' > /srv/lanes/.fable.state.tmp && mv /srv/lanes/.fable.state.tmp /srv/lanes/.fable.state" 2>/dev/null

@@ -38,7 +38,7 @@ def states(lanes):
     DONE.update(lane for lane in lanes if status.get(lane, '') == 'done')
     started = set()
     for rhost in RUNNER_HOSTS:
-        out_s = subprocess.run(SSH + [rhost, 'for L in ' + ' '.join(lanes) + '; do [ -e /srv/lanes/$L/started.at ] && echo $L; done'],
+        out_s = subprocess.run(SSH + [rhost, 'for L in ' + ' '.join(lanes) + '; do { [ -e /srv/lanes/$L/started.at ] || [ -e /srv/lanes/$L/prompt.md ]; } && echo $L; done'],
                                capture_output=True, text=True, timeout=120).stdout.split()
         started.update(out_s)
     return {lane: 'finished' if lane in finished else 'running' if lane in started else 'waiting' for lane in lanes}

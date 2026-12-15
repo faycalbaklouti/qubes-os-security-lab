@@ -618,7 +618,7 @@ def cmd_wait(args):
     while time.time() < deadline:
         try:
             d = api('GET', base + '&timeout=30000&since=' + urllib.parse.quote(st['since']))
-        except SystemExit as e:
+        except (SystemExit, OSError) as e:
             print(f'wait: sync failed ({e}); retrying in 10 s', file=sys.stderr)
             time.sleep(10)
             continue
