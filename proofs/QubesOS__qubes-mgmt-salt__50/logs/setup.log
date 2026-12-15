@@ -1,0 +1,116 @@
+=== SETUP: test qubes, and a backup that holds a qube named disp-mgmt-work ===
+# date=2026-12-14T18:04:48Z
+qubes-mgmt-salt-4.2.4-1.fc41.noarch
+qubes-mgmt-salt-admin-tools-4.2.4-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+salt-3007.15-2.fc41.noarch
+49163f723d83f6266f708537c1c413b241d629722dc5a301f72cd98dc6ed4f37  /usr/lib/python3.13/site-packages/qubessalt/__init__.py
+$ qvm-create --class AppVM --template fedora-44-xfce --label black mgmt-dvm && qvm-prefs mgmt-dvm template_for_dispvms True && qvm-prefs mgmt-dvm netvm '' && qvm-features mgmt-dvm internal 1 && qvm-prefs mgmt-dvm maxmem 1500
+[exit 0]
+$ qvm-prefs mgmt-dvm | grep -E '^(template|template_for_dispvms|netvm|memory|maxmem|label) '
+label                 -  black
+maxmem                -  1500
+memory                D  400
+netvm                 -  None
+template              -  fedora-44-xfce
+template_for_dispvms  -  True
+[exit 0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label red work && qvm-prefs work netvm '' && qvm-prefs work vcpus 1 && qvm-prefs work maxmem 1500 && qvm-prefs work management_dispvm mgmt-dvm
+[exit 0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label red personal && qvm-prefs personal netvm '' && qvm-prefs personal vcpus 1 && qvm-prefs personal maxmem 1500 && qvm-prefs personal management_dispvm mgmt-dvm
+[exit 0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label red vault && qvm-prefs vault netvm '' && qvm-prefs vault vcpus 1 && qvm-prefs vault maxmem 1500 && qvm-prefs vault management_dispvm mgmt-dvm
+[exit 0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label red accounting-archive-2025-part-1a && qvm-prefs accounting-archive-2025-part-1a netvm '' && qvm-prefs accounting-archive-2025-part-1a vcpus 1 && qvm-prefs accounting-archive-2025-part-1a maxmem 1500 && qvm-prefs accounting-archive-2025-part-1a management_dispvm mgmt-dvm
+[exit 0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label red accounting-archive-2025-part-1b && qvm-prefs accounting-archive-2025-part-1b netvm '' && qvm-prefs accounting-archive-2025-part-1b vcpus 1 && qvm-prefs accounting-archive-2025-part-1b maxmem 1500 && qvm-prefs accounting-archive-2025-part-1b management_dispvm mgmt-dvm
+[exit 0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label red store && qvm-prefs store netvm '' && qvm-prefs store vcpus 1 && qvm-prefs store maxmem 1500
+[exit 0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label red disp-mgmt-work && qvm-prefs disp-mgmt-work netvm '' && qvm-prefs disp-mgmt-work vcpus 1 && qvm-prefs disp-mgmt-work maxmem 1500
+[exit 0]
+$ qvm-clone fedora-44-xfce tpl-fedora && qvm-prefs tpl-fedora management_dispvm mgmt-dvm && qvm-prefs tpl-fedora maxmem 1500
+tpl-fedora: Cloning private volume
+tpl-fedora: Cloning root volume
+[exit 0]
+$ qvm-clone debian-13-xfce tpl-debian && qvm-prefs tpl-debian management_dispvm mgmt-dvm && qvm-prefs tpl-debian maxmem 1500
+tpl-debian: Cloning private volume
+tpl-debian: Cloning root volume
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE,NETVM | grep -E '^(disp-mgmt-)?' | sort
+disp-mgmt-work|Halted|AppVM|fedora-44-xfce|-
+accounting-archive-2025-part-1a|Halted|AppVM|fedora-44-xfce|-
+accounting-archive-2025-part-1b|Halted|AppVM|fedora-44-xfce|-
+mgmt-dvm|Halted|AppVM|fedora-44-xfce|-
+personal|Halted|AppVM|fedora-44-xfce|-
+store|Halted|AppVM|fedora-44-xfce|-
+tpl-debian|Halted|TemplateVM|-|-
+tpl-fedora|Halted|TemplateVM|-|-
+vault|Halted|AppVM|fedora-44-xfce|-
+work|Halted|AppVM|fedora-44-xfce|-
+[exit 0]
+--- the backup's author puts its own qubes.SaltLinuxVM into the qube's /usr/local, which is kept in its private volume
+$ cat /root/test/qubes.SaltLinuxVM
+#!/bin/sh
+read -r target
+read -r command
+echo "hi-from-restored-qube"
+echo 'id > /tmp/root_proof; echo "written as root over qubes.VMRootShell from $QREXEC_REMOTE_DOMAIN" >> /tmp/root_proof' |
+    qrexec-client-vm "$target" qubes.VMRootShell
+[exit 0]
+$ qvm-start disp-mgmt-work
+[exit 0]
+$ qvm-run -p -u root disp-mgmt-work 'mkdir -p /rw/usrlocal/etc/qubes-rpc && cat > /rw/usrlocal/etc/qubes-rpc/qubes.SaltLinuxVM && chmod 755 /rw/usrlocal/etc/qubes-rpc/qubes.SaltLinuxVM && ls -l /usr/local/etc/qubes-rpc/' < /root/test/qubes.SaltLinuxVM
+total 4
+-rwxr-xr-x. 1 root root 242 Dec 14 18:05 qubes.SaltLinuxVM
+[exit 0]
+$ qvm-shutdown --wait disp-mgmt-work
+[exit 0]
+--- back it up and remove it
+$ qvm-start store
+[exit 0]
+$ qvm-backup --yes --passphrase-file /root/test/bkpass --dest-vm store /home/user disp-mgmt-work
+
+Making a backup... 0.01%
+Making a backup... 0.08%
+Making a backup... 0.11%
+Making a backup... 100.08%------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+disp-mgmt-work |           VM |     68.2 MiB |
+------------------+--------------+--------------+
+      Total size: |                    68.2 MiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ - debian-13-xfce
+ - default-dvm
+ - disp2915
+ - disp5237
+ - dom0
+ - accounting-archive-2025-part-1a
+ - accounting-archive-2025-part-1b
+ - mgmt-dvm
+ - personal
+ - store
+ - tpl-debian
+ - tpl-fedora
+ - vault
+ - work
+ - fedora-44-xfce
+
+
+
+[exit 0]
+$ qvm-remove --force disp-mgmt-work
+[exit 0]
+$ qvm-run -p store 'mv /home/user/qubes-backup-2026-12-14T180532 /home/user/untrusted-backup.qubes && ls -l /home/user/untrusted-backup.qubes'
+-rw-r--r--. 1 user user 61440 Dec 14 18:05 /home/user/untrusted-backup.qubes
+[exit 0]
+$ qvm-shutdown --wait store
+[exit 0]
+$ qvm-ls --raw-list | grep -c '^disp-mgmt-'
+0
+[exit 1]
+SCRIPT_DONE setup

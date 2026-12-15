@@ -1,0 +1,54 @@
+=== INTERRUPT fix (while-the-DispVM-is-created): Ctrl-C on qubesctl while-the-DispVM-is-created, then a normal run ===
+# date=2026-12-14T22:15:04Z
+qubes-mgmt-salt-admin-tools-4.2.4-2.pr50fix.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+$ qvm-start --skip-if-running personal
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'
+disp-mgmt-work|Halted|AppVM
+[exit 0]
+sending SIGINT to the qubesctl process group at 22:15:13.760
+$ qubesctl --skip-dom0 --targets=personal --show-output test.ping   (interrupted)
+[exit 130]
+$ journalctl -u qubesd --since '2026-12-14 22:15:12' --no-pager -o cat | grep -E 'disp-mgmt-' | grep -v appmenus | head -20
+INFO: vm.disp-mgmt-personal: Creating directory: /var/lib/qubes/appvms/disp-mgmt-personal
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; qvm-prefs disp-mgmt-personal auto_cleanup; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-personal|Halted|DispVM
+disp-mgmt-work|Halted|AppVM
+False
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+--- a normal run afterwards
+$ qubesctl --skip-dom0 --targets=personal --show-output test.ping
+personal: ERROR (exception VM disp-mgmt-personal already exists)
+[exit 1]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-personal|Halted|DispVM
+disp-mgmt-work|Halted|AppVM
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+--- remove what is left, and run once more
+$ qvm-kill disp-mgmt-personal; sleep 5; qvm-check -q disp-mgmt-personal && qvm-remove --force disp-mgmt-personal; qvm-ls --raw-list | grep -c -x disp-mgmt-personal
+0
+[exit 1]
+$ qubesctl --skip-dom0 --targets=personal --show-output test.ping
+personal:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-ayb4hmff'}
+    warnings.warn(
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-work|Halted|AppVM
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+$ qvm-shutdown --wait personal
+[exit 0]
+SCRIPT_DONE interrupt-fix-while-the-DispVM-is-created

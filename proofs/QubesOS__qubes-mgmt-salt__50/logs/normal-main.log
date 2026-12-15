@@ -1,0 +1,245 @@
+=== NORMAL USE (main) ===
+# date=2026-12-14T19:56:09Z
+qubes-mgmt-salt-admin-tools-4.2.4-2.pr50main.fc41.noarch
+--- 1. a halted AppVM target, twice in a row: the management DispVM is created, used and removed each time, and the target is shut down again
+$ qvm-shutdown --wait personal; qvm-ls --raw-data --fields NAME,STATE personal
+personal|Halted
+[exit 0]
+$ qubesctl --skip-dom0 --targets=personal --show-output test.ping
+personal:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-zzttxau6'}
+    warnings.warn(
+[exit 0]
+$ journalctl -u qubesd --since '2026-12-14 19:56:09' --no-pager -o cat | grep -E 'vm\.disp-mgmt-[^:]*: (Creating directory|Starting qube|Removing volume private)'
+INFO: vm.disp-mgmt-personal: Creating directory: /var/lib/qubes/appvms/disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Starting qube disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Removing volume private: qubes_dom0/vm-disp-mgmt-personal-private
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; qvm-ls --raw-data --fields NAME,STATE personal
+disp-mgmt-work|Halted|AppVM
+personal|Halted
+[exit 0]
+$ qubesctl --skip-dom0 --targets=personal --show-output test.ping
+personal:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-2c14q95f'}
+    warnings.warn(
+[exit 0]
+$ journalctl -u qubesd --since '2026-12-14 19:56:37' --no-pager -o cat | grep -E 'vm\.disp-mgmt-[^:]*: (Creating directory|Starting qube|Removing volume private)'
+INFO: vm.disp-mgmt-personal: Removing volume private: qubes_dom0/vm-disp-mgmt-personal-private
+INFO: vm.disp-mgmt-personal: Creating directory: /var/lib/qubes/appvms/disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Starting qube disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Removing volume private: qubes_dom0/vm-disp-mgmt-personal-private
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; qvm-ls --raw-data --fields NAME,STATE personal
+disp-mgmt-work|Halted|AppVM
+personal|Halted
+[exit 0]
+--- 2. a running AppVM target stays running
+$ qvm-start personal; qvm-ls --raw-data --fields NAME,STATE personal
+personal|Running
+[exit 0]
+$ qubesctl --skip-dom0 --targets=personal --show-output test.ping
+personal:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-c2yd2sl6'}
+    warnings.warn(
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; qvm-ls --raw-data --fields NAME,STATE personal
+disp-mgmt-work|Halted|AppVM
+personal|Running
+[exit 0]
+--- 3. state.highstate on an AppVM, with a user top file and pillar
+$ qubesctl top.enable test && qubesctl top.enable test pillar=true
+[0;36mlocal[0;0m:
+    [0;36m----------[0;0m
+    [0;36mtest.top[0;0m:
+        [0;36m----------[0;0m
+        [0;36mstatus[0;0m:
+            [0;32menabled[0;0m
+[0;36mlocal[0;0m:
+    [0;36m----------[0;0m
+    [0;36mtest.top[0;0m:
+        [0;36m----------[0;0m
+        [0;36mstatus[0;0m:
+            [0;32menabled[0;0m
+[exit 0]
+$ qubesctl --skip-dom0 --targets=personal --show-output state.highstate
+personal:
+  ----------
+            ID: /home/user/state-ok
+      Function: file.managed
+        Result: True
+       Comment: File /home/user/state-ok updated
+       Started: 19:57:54.459020
+      Duration: 31.901 ms
+       Changes:
+                ----------
+                diff:
+                    New file
+                user:
+                    user
+
+  Summary for personal
+  ------------
+  Succeeded: 1 (changed=1)
+  Failed:    0
+  ------------
+  Total states run:     1
+  Total run time:  31.901 ms
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-xvsv7i16'}
+    warnings.warn(
+[exit 0]
+$ qvm-run -p personal 'cat /home/user/state-ok'
+state applied, pillar token: pillar-ok-7741
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'
+disp-mgmt-work|Halted|AppVM
+[exit 0]
+$ qubesctl top.disable test && qubesctl top.disable test pillar=true
+[0;36mlocal[0;0m:
+    [0;36m----------[0;0m
+    [0;36mdisabled[0;0m:
+        [0;32m- test.top[0;0m
+[0;36mlocal[0;0m:
+    [0;36m----------[0;0m
+    [0;36mdisabled[0;0m:
+        [0;32m- test.top[0;0m
+[exit 0]
+$ qvm-shutdown --wait personal
+[exit 0]
+--- 4. a dom0-only run: no management DispVM is involved
+$ qubesctl --show-output state.sls test-dom0 test=True
+[0;1;33mlocal:[0;0m
+[0;1;33m----------[0;0m
+    [0;1;33m      ID: /root/test/dom0-state-ok[0;0m
+    [0;1;33mFunction: file.managed[0;0m
+    [0;1;33m  Result: None[0;0m
+    [0;1;33m Comment: The file /root/test/dom0-state-ok is set to be changed
+              Note: No changes made, actual changes may
+              be different due to other states.[0;0m
+    [0;1;33m Started: 19:58:07.912135[0;0m
+    [0;1;33mDuration: 4.37 ms[0;0m
+[0;1;33m     Changes:
+              [0;36m----------[0;0m
+              [0;36mnewfile[0;0m:
+                  [0;32m/root/test/dom0-state-ok[0;0m[0;0m
+[0;36m
+Summary for local
+------------[0;0m
+[0;32mSucceeded: 1[0;0m ([0;1;33munchanged=1[0;0m, [0;32mchanged=1[0;0m)
+[0;36mFailed:    0[0;0m
+[0;36m------------
+Total states run:     1[0;0m
+[0;36mTotal run time:   4.370 ms[0;0m
+[exit 0]
+$ qubesctl --show-output state.sls test-dom0
+[0;32mlocal:[0;0m
+[0;36m----------[0;0m
+    [0;36m      ID: /root/test/dom0-state-ok[0;0m
+    [0;36mFunction: file.managed[0;0m
+    [0;36m  Result: True[0;0m
+    [0;36m Comment: File /root/test/dom0-state-ok updated[0;0m
+    [0;36m Started: 19:58:10.621406[0;0m
+    [0;36mDuration: 14.532 ms[0;0m
+[0;36m     Changes:
+              [0;36m----------[0;0m
+              [0;36mdiff[0;0m:
+                  [0;32mNew file[0;0m[0;0m
+[0;36m
+Summary for local
+------------[0;0m
+[0;32mSucceeded: 1[0;0m ([0;32mchanged=1[0;0m)
+[0;36mFailed:    0[0;0m
+[0;36m------------
+Total states run:     1[0;0m
+[0;36mTotal run time:  14.532 ms[0;0m
+[exit 0]
+$ cat /root/test/dom0-state-ok
+dom0 state applied
+[exit 0]
+$ qubesctl --dom0-only state.show_top
+[0;36mlocal[0;0m:
+    [0;36m----------[0;0m
+[exit 0]
+$ journalctl -u qubesd --since '2026-12-14 19:58:05' --no-pager -o cat | grep -c 'disp-mgmt-'
+0
+[exit 1]
+--- 5. two AppVMs at once
+$ qubesctl --skip-dom0 --max-concurrency 2 --targets=personal,vault --show-output test.ping
+personal:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-d1jljphb'}
+    warnings.warn(
+vault:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-3o7dwdvl'}
+    warnings.warn(
+[exit 0]
+$ journalctl -u qubesd --since '2026-12-14 19:58:13' --no-pager -o cat | grep -E 'vm\.disp-mgmt-[^:]*: (Creating directory|Starting qube)'
+INFO: vm.disp-mgmt-personal: Creating directory: /var/lib/qubes/appvms/disp-mgmt-personal
+INFO: vm.disp-mgmt-vault: Creating directory: /var/lib/qubes/appvms/disp-mgmt-vault
+INFO: vm.disp-mgmt-personal: Starting qube disp-mgmt-personal
+INFO: vm.disp-mgmt-vault: Starting qube disp-mgmt-vault
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-work|Halted|AppVM
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+$ qvm-shutdown --wait personal vault
+[exit 0]
+--- 6. a target whose name is longer than 21 characters
+$ qubesctl --skip-dom0 --targets=accounting-archive-2025-part-1a --show-output test.ping
+accounting-archive-2025-part-1a:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-6wcdc6j4'}
+    warnings.warn(
+[exit 0]
+$ journalctl -u qubesd --since '2026-12-14 19:58:43' --no-pager -o cat | grep -E 'vm\.disp-mgmt-[^:]*: (Creating directory|Starting qube)'
+INFO: vm.disp-mgmt-accounting-archive-20: Creating directory: /var/lib/qubes/appvms/disp-mgmt-accounting-archive-20
+INFO: vm.disp-mgmt-accounting-archive-20: Starting qube disp-mgmt-accounting-archive-20
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'
+disp-mgmt-work|Halted|AppVM
+[exit 0]
+$ qvm-shutdown --wait accounting-archive-2025-part-1a
+[exit 0]
+SCRIPT_DONE normal-main

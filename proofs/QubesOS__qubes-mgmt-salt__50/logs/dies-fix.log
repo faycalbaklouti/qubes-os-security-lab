@@ -1,0 +1,47 @@
+=== DIES fix: the management DispVM is killed while salt runs in it, then a normal run ===
+# date=2026-12-14T22:03:00Z
+qubes-mgmt-salt-admin-tools-4.2.4-2.pr50fix.fc41.noarch
+$ qvm-start --skip-if-running personal
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS disp-mgmt-personal; qvm-kill disp-mgmt-personal
+disp-mgmt-personal|Running|DispVM
+[exit 0]
+$ qubesctl --skip-dom0 --targets=personal --show-output test.ping   (started before the kill)
+personal: ERROR (exception No such domain: 'disp-mgmt-personal')
+[exit 1]
+$ journalctl -u qubesd --since '2026-12-14 22:03:08' --no-pager -o cat | grep -E 'disp-mgmt-' | grep -v appmenus | head -20
+INFO: vm.disp-mgmt-personal: Creating directory: /var/lib/qubes/appvms/disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Starting qube disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Setting Qubes DB info for the qube
+INFO: vm.disp-mgmt-personal: Starting Qubes DB
+INFO: vm.disp-mgmt-personal: Activating qube
+WARNING: protocol error for call b'admin.vm.device.webcam.Attached'+b'' (b'dom0' → b'disp-mgmt-personal') with payload of 0 bytes
+INFO: vm.disp-mgmt-personal: Removing volume root: qubes_dom0/vm-disp-mgmt-personal-root
+INFO: vm.disp-mgmt-personal: Removing volume private: qubes_dom0/vm-disp-mgmt-personal-private
+INFO: vm.disp-mgmt-personal: Removing volume volatile: qubes_dom0/vm-disp-mgmt-personal-volatile
+INFO: vm.disp-mgmt-personal: Removing volume kernel: 6.18.64-1.fc41
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-work|Halted|AppVM
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+--- a normal run afterwards
+$ qubesctl --skip-dom0 --targets=personal --show-output test.ping
+personal:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-gjbuglwx'}
+    warnings.warn(
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-work|Halted|AppVM
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+$ qvm-shutdown --wait personal
+[exit 0]
+SCRIPT_DONE dies-fix

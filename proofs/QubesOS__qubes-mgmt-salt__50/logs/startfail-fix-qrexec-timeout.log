@@ -1,0 +1,60 @@
+=== STARTFAIL fix (qrexec-timeout): the management DispVM can't start, then a second run after the cause is gone ===
+# date=2026-12-14T22:02:21Z
+qubes-mgmt-salt-admin-tools-4.2.4-2.pr50fix.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'
+disp-mgmt-work|Halted|AppVM
+[exit 0]
+$ qvm-prefs mgmt-dvm qrexec_timeout 3
+[exit 0]
+$ qubesctl --skip-dom0 --targets=personal --show-output test.ping
+personal: ERROR (exception No such domain: 'disp-mgmt-personal')
+[exit 1]
+$ journalctl -u qubesd --since '2026-12-14 22:02:21' --no-pager -o cat | grep -E 'disp-mgmt-' | grep -v appmenus | head -20
+INFO: vm.disp-mgmt-personal: Creating directory: /var/lib/qubes/appvms/disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Starting qube disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Setting Qubes DB info for the qube
+INFO: vm.disp-mgmt-personal: Starting Qubes DB
+INFO: vm.disp-mgmt-personal: Activating qube
+ERROR: vm.disp-mgmt-personal: Start failed: Cannot connect to qrexec agent for 3 seconds, see /var/log/xen/console/guest-disp-mgmt-personal.log for details
+INFO: vm.disp-mgmt-personal: Removing volume root: qubes_dom0/vm-disp-mgmt-personal-root
+INFO: vm.disp-mgmt-personal: Removing volume private: qubes_dom0/vm-disp-mgmt-personal-private
+INFO: vm.disp-mgmt-personal: Removing volume volatile: qubes_dom0/vm-disp-mgmt-personal-volatile
+INFO: vm.disp-mgmt-personal: Removing volume kernel: 6.18.64-1.fc41
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; qvm-prefs disp-mgmt-personal auto_cleanup; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-work|Halted|AppVM
+usage: qvm-prefs [--verbose] [--quiet] [--help] [--version]
+                 [--help-properties] [--hide-default] [--get] [--set]
+                 [--default]
+                 VMNAME [PROPERTY] [VALUE]
+qvm-prefs: error: no such domain: 'disp-mgmt-personal'
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+$ qvm-prefs --default mgmt-dvm qrexec_timeout; qvm-prefs mgmt-dvm qrexec_timeout
+60
+[exit 0]
+--- second run
+$ qubesctl --skip-dom0 --targets=personal --show-output test.ping
+personal:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-nvc1jpiv'}
+    warnings.warn(
+[exit 0]
+$ journalctl -u qubesd --since '2026-12-14 22:02:30' --no-pager -o cat | grep -E 'vm\.disp-mgmt-[^:]*: (Creating directory|Starting qube)'
+INFO: vm.disp-mgmt-personal: Creating directory: /var/lib/qubes/appvms/disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Starting qube disp-mgmt-personal
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-work|Halted|AppVM
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+$ qvm-shutdown --wait personal
+[exit 0]
+SCRIPT_DONE startfail-fix-qrexec-timeout

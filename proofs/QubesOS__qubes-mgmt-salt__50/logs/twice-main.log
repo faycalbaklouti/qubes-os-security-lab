@@ -1,0 +1,43 @@
+=== TWICE main: three salt_call() calls for the running qube personal, each with a new qubesadmin.Qubes() as in qubesctl's workers, with no delay between them ===
+# date=2026-12-14T20:00:37Z
+qubes-mgmt-salt-admin-tools-4.2.4-2.pr50main.fc41.noarch
+$ cat /root/test/twice.py
+import sys
+import time
+
+import qubesadmin
+import qubessalt
+
+for call in (1, 2, 3):
+    app = qubesadmin.Qubes()
+    manage = qubessalt.ManageVM(app, app.domains[sys.argv[1]])
+    started = time.time()
+    result = manage.salt_call('test.ping', return_output=True)
+    print('call %d: %r in %.1f s' % (call, result, time.time() - started))
+[exit 0]
+$ qvm-start --skip-if-running personal
+[exit 0]
+$ python3 /root/test/twice.py personal
+call 1: (0, ['    True', '/usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.', '  with codecs.open(template, encoding=SLS_ENCODING) as ifile:', '/usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.', '  with codecs.open(template, encoding=SLS_ENCODING) as ifile:', "/usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-ua9zz6_3'}", '  warnings.warn(']) in 16.8 s
+call 2: (0, ['    True', '/usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.', '  with codecs.open(template, encoding=SLS_ENCODING) as ifile:', '/usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.', '  with codecs.open(template, encoding=SLS_ENCODING) as ifile:', "/usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-8lwl6qb8'}", '  warnings.warn(']) in 16.7 s
+call 3: (0, ['    True', '/usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.', '  with codecs.open(template, encoding=SLS_ENCODING) as ifile:', '/usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.', '  with codecs.open(template, encoding=SLS_ENCODING) as ifile:', "/usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-hu0uailm'}", '  warnings.warn(']) in 16.7 s
+[exit 0]
+$ journalctl -u qubesd --since '2026-12-14 20:00:44' --no-pager -o cat | grep -E 'vm\.disp-mgmt-[^:]*: (Creating directory|Starting qube|Removing volume private)'
+INFO: vm.disp-mgmt-personal: Creating directory: /var/lib/qubes/appvms/disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Starting qube disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Removing volume private: qubes_dom0/vm-disp-mgmt-personal-private
+INFO: vm.disp-mgmt-personal: Creating directory: /var/lib/qubes/appvms/disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Starting qube disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Removing volume private: qubes_dom0/vm-disp-mgmt-personal-private
+INFO: vm.disp-mgmt-personal: Creating directory: /var/lib/qubes/appvms/disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Starting qube disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Removing volume private: qubes_dom0/vm-disp-mgmt-personal-private
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-work|Halted|AppVM
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+$ qvm-shutdown --wait personal
+[exit 0]
+SCRIPT_DONE twice-main

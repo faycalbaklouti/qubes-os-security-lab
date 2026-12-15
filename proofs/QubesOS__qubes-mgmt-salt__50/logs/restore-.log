@@ -1,0 +1,55 @@
+=== RESTORE: qvm-backup-restore --paranoid-mode of the backup that holds disp-mgmt-work ===
+# date=2026-12-14T21:30:29Z
+$ loginctl list-sessions --no-legend | grep seat0
+   1 1000 user seat0 2008    user          tty1 yes 3h 20min ago
+[exit 0]
+$ qvm-start --skip-if-running store
+[exit 0]
+$ qvm-run -p store 'ls -l /home/user/untrusted-backup.qubes' < /dev/null
+-rw-r--r--. 1 user user 61440 Dec 14 18:05 /home/user/untrusted-backup.qubes
+[exit 0]
+--- lab setting: the global management_dispvm is unset on this host; it points to restore-dvm for this command only
+$ qubes-prefs | grep -E '^(management_dispvm|default_dispvm) '
+default_dispvm            -  default-dvm
+management_dispvm         D  None
+[exit 0]
+$ qubes-prefs management_dispvm restore-dvm; qubes-prefs | grep '^management_dispvm '
+management_dispvm         -  restore-dvm
+[exit 0]
+$ qvm-backup-restore --paranoid-mode --auto-close -d store -p /root/test/bkpass /home/user/untrusted-backup.qubes < /dev/null
+app: Starting restore process in a DisposableVM...
+app: When operation completes, close its window manually.
+qubesadmin.backup.dispvm: Restored domain disp-mgmt-work was not tagged with restored-from-backup-* tag
+app: Checking backup content...
+app: The above VMs will be copied and added to your system.
+app: Existing VMs will NOT be removed.
+qubesadmin.backup: -> Restoring disp-mgmt-work...
+qubesadmin.backup: Extracting data: 68.2 MiB to restore
+The following VMs are included in the backup:
+
+-------------------------+-------+----------------+-------+-------+
+                    name |  type |       template | netvm | label |
+-------------------------+-------+----------------+-------+-------+
+ disp-mgmt-work | AppVM | fedora-44-xfce |     - |   red |
+
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+exit code: 0
+[exit 0]
+$ qubes-prefs | grep -E '^(management_dispvm|default_dispvm) '
+default_dispvm            -  default-dvm
+management_dispvm         D  None
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE,NETVM disp-mgmt-work; qvm-features disp-mgmt-work; qvm-tags disp-mgmt-work
+disp-mgmt-work|Halted|AppVM|fedora-44-xfce|-
+menu-items  qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop
+audiovm-dom0
+created-by-disp-backup-restore
+guivm-dom0
+restored-from-backup-at-2026-12-14
+[exit 0]
+$ qvm-shutdown --wait store
+[exit 0]
+$ qvm-ls --raw-list | grep -x disp-backup-restore
+[exit 1]
+SCRIPT_DONE restore

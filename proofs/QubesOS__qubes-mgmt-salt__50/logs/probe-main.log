@@ -1,0 +1,56 @@
+=== PROBE main: salt_call() called directly, with qubesctl's signal handlers, and interrupted 0.3 s after qubesd logs the DispVM's start; which exception leaves salt_call()? ===
+This is a harness around the installed qubessalt module, not a qubesctl run.
+# date=2026-12-14T21:37:28Z
+qubes-mgmt-salt-admin-tools-4.2.4-2.pr50main.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+$ cat /root/test/probe.py
+import sys
+import time
+
+import qubesadmin
+import qubessalt
+
+app = qubesadmin.Qubes()
+vm = app.domains[sys.argv[1]]
+qubessalt.handle_exit_signals()
+started = time.time()
+try:
+    result = qubessalt.ManageVM(app, vm).salt_call('test.ping')
+    print('salt_call returned %r after %.1f s' % (result, time.time() - started))
+except BaseException as err:  # pylint: disable=broad-except
+    print('salt_call raised %s: %s, %.1f s after it was called' % (
+        type(err).__name__, err, time.time() - started))
+    context = err.__context__
+    while context is not None:
+        print('  raised while handling %s: %s' % (type(context).__name__, context))
+        context = context.__context__
+[exit 0]
+$ qvm-start --skip-if-running personal
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'
+disp-mgmt-work|Halted|AppVM
+[exit 0]
+sending SIGINT to the python process at 21:37:37.160
+process ended at 21:37:38.171
+$ python3 /root/test/probe.py personal   (interrupted)
+salt_call raised SystemExit: 130, 1.0 s after it was called
+[exit 0]
+$ journalctl -u qubesd --since '2026-12-14 21:37:35' --no-pager -o cat | grep -E 'disp-mgmt-' | grep -v appmenus | head -20
+INFO: vm.disp-mgmt-personal: Creating directory: /var/lib/qubes/appvms/disp-mgmt-personal
+INFO: vm.disp-mgmt-personal: Starting qube disp-mgmt-personal
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; qvm-prefs disp-mgmt-personal auto_cleanup; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-personal|Paused|DispVM
+disp-mgmt-work|Halted|AppVM
+True
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+--- remove what is left
+$ qvm-kill disp-mgmt-personal; sleep 5; qvm-check -q disp-mgmt-personal && qvm-remove --force disp-mgmt-personal; qvm-ls --raw-list | grep -c -x disp-mgmt-personal
+disp-mgmt-personal: non-existent!
+0
+[exit 1]
+$ qvm-shutdown --wait personal
+[exit 0]
+SCRIPT_DONE probe-main

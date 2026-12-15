@@ -1,0 +1,82 @@
+=== ARM fix: does qubesctl use the restored qube disp-mgmt-work as its management DispVM for work? ===
+# date=2026-12-14T21:37:53Z
+qubes-mgmt-salt-4.2.4-1.fc41.noarch
+qubes-mgmt-salt-admin-tools-4.2.4-2.pr50fix.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+salt-3007.15-2.fc41.noarch
+ce8691cfde02ccd611ba6d066e29ea619790a959df152c71c44869b483136f94  /usr/lib/python3.13/site-packages/qubessalt/__init__.py
+--- a pillar value for work, to see whether the target's pillar reaches the restored qube
+$ cat /srv/pillar/base/test-arm.top /srv/pillar/base/test-arm.sls
+base:
+  work:
+    - test-arm
+e2etest:
+  token: pillar-of-the-target-5512
+[exit 0]
+$ qubesctl top.enable test-arm pillar=true
+[0;36mlocal[0;0m:
+    [0;36m----------[0;0m
+    [0;36mtest-arm.top[0;0m:
+        [0;36m----------[0;0m
+        [0;36mstatus[0;0m:
+            [0;32menabled[0;0m
+[exit 0]
+$ qubesctl --dom0-only --id=work --output=yaml pillar.items | grep -A1 e2etest
+  e2etest:
+    token: pillar-of-the-target-5512
+--
+      e2etest:
+        token: pillar-of-the-target-5512
+[exit 0]
+$ qvm-shutdown --wait work; qvm-start work
+[exit 0]
+$ qvm-run -p -u root work 'cat /tmp/root_proof'
+cat: /tmp/root_proof: No such file or directory
+[exit 1]
+--- put the restored qube back into its state right after the restore
+$ qvm-run -p -u root disp-mgmt-work 'rm -rf /home/user/QubesIncoming; ls /home/user/QubesIncoming' ; qvm-shutdown --wait disp-mgmt-work
+ls: cannot access '/home/user/QubesIncoming': No such file or directory
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE,NETVM,LABEL disp-mgmt-work; qvm-features disp-mgmt-work
+disp-mgmt-work|Halted|AppVM|fedora-44-xfce|-|red
+menu-items  qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop
+[exit 0]
+$ qubesctl --skip-dom0 --targets=work --show-output test.ping
+work: ERROR (exception VM disp-mgmt-work already exists)
+[exit 1]
+--- after the run
+$ qvm-run -p -u root work 'cat /tmp/root_proof'
+cat: /tmp/root_proof: No such file or directory
+[exit 1]
+$ journalctl -u qubesd --since '2026-12-14 21:38:19' --no-pager -o cat | grep -E 'vm\.disp-mgmt-[^:]*: (Creating directory|Starting qube)'
+[exit 1]
+$ journalctl --since '2026-12-14 21:38:19' --no-pager -o cat | grep -E 'qubes\.(VMRootShell|VMShell|Filecopy).*' | head -20
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'
+disp-mgmt-work|Halted|AppVM
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE,NETVM,LABEL disp-mgmt-work; qvm-features disp-mgmt-work
+disp-mgmt-work|Halted|AppVM|fedora-44-xfce|-|red
+menu-items  qubes-run-terminal.desktop thunar.desktop org.mozilla.firefox.desktop xfce-settings-manager.desktop
+[exit 0]
+$ cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+--- did the target's pillar reach the restored qube?
+$ qvm-run -p -u root disp-mgmt-work 'ls -l /home/user/QubesIncoming/dom0/srv/pillar/; grep -r token /home/user/QubesIncoming/dom0/srv/pillar/'; qvm-shutdown --wait disp-mgmt-work
+ls: cannot access '/home/user/QubesIncoming/dom0/srv/pillar/': No such file or directory
+grep: /home/user/QubesIncoming/dom0/srv/pillar/: No such file or directory
+[exit 0]
+TEST_RESULT=PASS arm=fix: qubesctl did not start the restored qube; root file in work: absent; the target's pillar in the restored qube: absent
+$ qubesctl top.disable test-arm pillar=true
+[0;36mlocal[0;0m:
+    [0;36m----------[0;0m
+    [0;36mdisabled[0;0m:
+        [0;32m- test-arm.top[0;0m
+[exit 0]
+$ qvm-shutdown --wait work
+[exit 0]
+SCRIPT_DONE arm-fix

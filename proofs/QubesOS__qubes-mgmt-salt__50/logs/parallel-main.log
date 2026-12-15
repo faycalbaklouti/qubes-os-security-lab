@@ -1,0 +1,60 @@
+=== PARALLEL main: accounting-archive-2025-part-1a and accounting-archive-2025-part-1b at once; both map to disp-mgmt-accounting-archive-20 ===
+# date=2026-12-14T21:33:22Z
+qubes-mgmt-salt-admin-tools-4.2.4-2.pr50main.fc41.noarch
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'
+disp-mgmt-work|Halted|AppVM
+[exit 0]
+$ qubesctl --skip-dom0 --max-concurrency 2 --targets=accounting-archive-2025-part-1a,accounting-archive-2025-part-1b --show-output test.ping
+accounting-archive-2025-part-1a: ERROR (exception VM disp-mgmt-accounting-archive-20 already exists)
+accounting-archive-2025-part-1b:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-71aoe1im'}
+    warnings.warn(
+[exit 1]
+$ journalctl -u qubesd --since '2026-12-14 21:33:22' --no-pager -o cat | grep -E 'vm\.disp-mgmt-[^:]*: (Creating directory|Starting qube|Removing volume private)|already exists'
+INFO: vm.disp-mgmt-accounting-archive-20: Creating directory: /var/lib/qubes/appvms/disp-mgmt-accounting-archive-20
+INFO: vm.disp-mgmt-accounting-archive-20: Starting qube disp-mgmt-accounting-archive-20
+INFO: vm.disp-mgmt-accounting-archive-20: Removing volume private: qubes_dom0/vm-disp-mgmt-accounting-archive-20-private
+[exit 0]
+$ journalctl --since '2026-12-14 21:33:22' --no-pager -o cat | grep -E 'qubes\.(VMRootShell|VMShell|Filecopy).*' | head -20
+qrexec: qubes.VMRootShell+: disp-mgmt-accounting-archive-20 -> accounting-archive-2025-part-1b: allowed to accounting-archive-2025-part-1b
+qrexec: qubes.VMRootShell+: disp-mgmt-accounting-archive-20 -> accounting-archive-2025-part-1b: allowed to accounting-archive-2025-part-1b
+qrexec: qubes.VMRootShell+: disp-mgmt-accounting-archive-20 -> accounting-archive-2025-part-1b: allowed to accounting-archive-2025-part-1b
+qrexec: qubes.VMRootShell+: disp-mgmt-accounting-archive-20 -> accounting-archive-2025-part-1b: allowed to accounting-archive-2025-part-1b
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-work|Halted|AppVM
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+--- one after the other
+$ qubesctl --skip-dom0 --max-concurrency 1 --targets=accounting-archive-2025-part-1a,accounting-archive-2025-part-1b --show-output test.ping
+accounting-archive-2025-part-1a:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-qztb04vo'}
+    warnings.warn(
+accounting-archive-2025-part-1b:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-kilw08wc'}
+    warnings.warn(
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-work|Halted|AppVM
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+$ qvm-shutdown --wait accounting-archive-2025-part-1a accounting-archive-2025-part-1b
+[exit 0]
+SCRIPT_DONE parallel-main

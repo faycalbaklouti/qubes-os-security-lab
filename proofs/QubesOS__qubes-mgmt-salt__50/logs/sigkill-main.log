@@ -1,0 +1,55 @@
+=== SIGKILL main: qubesctl is killed with SIGKILL while salt runs, so it cannot clean up; then the next runs ===
+# date=2026-12-14T20:05:02Z
+qubes-mgmt-salt-admin-tools-4.2.4-2.pr50main.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+$ qvm-start --skip-if-running personal
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'
+disp-mgmt-work|Halted|AppVM
+[exit 0]
+sending SIGKILL to the qubesctl process group at 20:05:24.081
+/root/test/sigkill.sh: line 20: 2242080 Killed                  setsid qubesctl --skip-dom0 --targets=$PLAIN --show-output test.ping > $L/logs/sigkill-$ARM.out 2>&1
+$ qubesctl --skip-dom0 --targets=personal --show-output test.ping   (killed)
+[exit 137]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; qvm-prefs disp-mgmt-personal auto_cleanup; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-personal|Running|DispVM
+disp-mgmt-work|Halted|AppVM
+True
+# DO NOT EDIT: automatically generated file
+# This file is managed by qubesctl tool
+qubes.Filecopy * disp-mgmt-personal personal allow user=root
+qubes.VMShell * disp-mgmt-personal personal allow user=root
+qubes.VMRootShell * disp-mgmt-personal personal allow user=root
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+--- the next run
+$ qubesctl --skip-dom0 --targets=personal --show-output test.ping
+personal:
+      True
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib/python3.14/site-packages/salt/template.py:74: DeprecationWarning: codecs.open() is deprecated. Use open() instead.
+    with codecs.open(template, encoding=SLS_ENCODING) as ifile:
+  /usr/lib64/python3.14/multiprocessing/resource_tracker.py:475: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-i3endqor'}
+    warnings.warn(
+[exit 0]
+$ journalctl -u qubesd --since '2026-12-14 20:05:34' --no-pager -o cat | grep -E 'vm\.disp-mgmt-[^:]*: (Creating directory|Starting qube|Removing volume private)'
+INFO: vm.disp-mgmt-personal: Removing volume private: qubes_dom0/vm-disp-mgmt-personal-private
+[exit 0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS | grep '^disp-mgmt-'; cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+disp-mgmt-work|Halted|AppVM
+# DO NOT EDIT: automatically generated file
+# This file is managed by qubesctl tool
+qubes.Filecopy * disp-mgmt-personal personal allow user=root
+qubes.VMShell * disp-mgmt-personal personal allow user=root
+qubes.VMRootShell * disp-mgmt-personal personal allow user=root
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+--- rules the killed run left in the policy file are removed here with qubesctl's own function, so the next step starts clean
+$ cat /run/qubes/policy.d/30-qubesctl-salt.policy /etc/qubes/policy.d/30-qubesctl-salt.policy
+cat: /run/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+cat: /etc/qubes/policy.d/30-qubesctl-salt.policy: No such file or directory
+[exit 1]
+$ qvm-shutdown --wait personal
+[exit 0]
+SCRIPT_DONE sigkill-main
