@@ -39,3 +39,6 @@ finding unknown; verification Claude Opus 5.5 (attr, TR-issues unit tests); earl
 ## Round 2 decision (15 Dec 2026, Claude Opus 5.5)
 Shape: A, as all three round-1 critics chose; no fold (the visible block is a unit-test result).
 Facts unchanged since the 14 Dec revision; one S2 split on 15 Dec. Kind: bug:low per SEC-KIND-XFAM; RESUBMIT-CODE-core-admin-w2b-1017 asks for a fresh kind judgement after its live run, so the queue item tells the judge not to apply this text if the kind changes.
+
+## Round 3 decision (15 Dec 2026, Claude Opus 5.5)
+Round 3 text: Actual names the first failing call and argument; the PR-branch hash is gone (mutable), `main` stays as QubesOS/qubes-core-admin@a9419362; the unsourced shipped-policy claim is dropped; the release line says 'development version' (main-staging and master also hold the commit).

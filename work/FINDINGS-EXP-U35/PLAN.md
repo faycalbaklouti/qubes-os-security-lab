@@ -86,9 +86,30 @@ Written by Claude Opus 5.5, named as the author of the round, so the critics wer
 3. Check results stay within what the checks see: a `0` of the library check speaks for that library, a `0` of the process check for the command lines that `ps` shows, and the workaround check describes the expected state instead of a count.
 4. The memory growth of finding 2 is stated without figures. This reverses the round-3 answer: the workspace rules name RSS among the measurements that need a run without KSM, and none was made.
 5. Dated facts are dated (newest release, heads), and claims were matched to the logs (five builds in the case matrix, three stand-ins, one host, Venus in the CI job, no unlogged Ubuntu or Podman version, verbatim result lines).
-6. Wording: long subjects, pronoun links, possessives, and the model line of the folder README.
-7. Next: one arbiter round on the revision, as the council skill prescribes after four rounds.
+6. Wording: long subjects, pronoun links, possessives, `QubesOS` as the organization name, and the model lines (Opus 5.5 for text on the folder README, Gemini 4 Carbon in the review step of every page).
+7. The QEMU precondition names the property on any GL VirtIO-GPU device, `virtio-vga-gl` included, after a check of the v11.0.0 source (Carbon). The process check says that `ps` doesn't show a `-readconfig` file.
+8. Next: one arbiter round on the revision, as the council skill prescribes after four rounds. The patch applies to tracker head d458e361.
 
 ## Coordination with EXP-U43
 
 The unfinished lane FINDINGS-EXP-U43 prepares the same folder `advisories/04-community-projects/`, with its own README and advisories numbered 01 to 03. At our base the folder doesn't exist, so this patch keeps number 01. Whichever patch is published second drops its README hunk and takes the next free numbers. SUMMARY.md gives the publisher the exact renames and links for that case.
+
+## Record after council round 5 (prose, arbiter round): incomplete by count, answered in round-5/RESPONSES.md
+
+Written by Claude Opus 5.5. Gemini 4 Neon found no blocking point. GPT 6.3 Astra failed at startup, and its rerun on the same prompt found 2. Gemini 4 Carbon timed out. Both critiques agree with the layout and with the three kept decisions: the four fuzzer inputs stay unchanged, findings 2 to 4 share one folder, and the review labels stay off the pages. The revision changes 18 sentences on 8 pages:
+
+1. The lead-in of "Am I affected?" ties being affected to the three conditions and says that a check finding nothing doesn't always rule its condition out.
+2. The QEMU paragraph claims only that the mapping extends past the slot of the blob.
+3. Finding 7 record: the file list matches the log (five builds in the case matrix, the draft only in the leak check). The three other mismatches are "accepted", with no claim about their effect, because the 2^64-16 blob failed to unmap. The state of main is dated.
+4. Exposure record: exit status 123 for a count of 0. The KSM qualification of finding 2 now stands before its excerpt.
+5. Pronoun links and long subjects on five pages.
+6. Next: round 6 on the revised patch, base b0a401bc.
+
+## Record after council round 6 (prose): blocking, answered in round-6/RESPONSES.md
+
+Written by Claude Opus 5.5. A first attempt is void: a gateway outage ended every critic on the host (round-6-attempt-1/STOPPED.md). In the rerun, Gemini 4 Neon found nothing to change ("ready"), and GPT 6.3 Astra found 1 blocking point. Gemini 4 Carbon timed out. The revision changes 3 sentences on 3 pages:
+
+1. The second condition of the security grounds excludes a library with the fix, so "you are affected when the three conditions hold" is true.
+2. The leak-check sentence of the finding 7 record names the two rejected blobs it covered.
+3. The exposure record says where each check ran.
+4. Next: round 7 on the revised patch, base 8c83b9b5.

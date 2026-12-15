@@ -1,0 +1,1 @@
+I read this as a council review request - read `PROMPT.md` and inspect all referenced artifacts and rules before delivering the exact review sections requested. I'll stop when the review is verified against the files and delivered in the exact required format.

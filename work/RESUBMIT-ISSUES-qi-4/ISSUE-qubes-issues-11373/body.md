@@ -4,7 +4,7 @@ R4.3 (`qubes-core-dom0` 4.3.53)
 
 ### Brief summary
 
-dom0 keeps a qrexec connection to the clock qube open for every time request that the clock qube accepts but doesn't answer. It waits for the answer with no timeout, so the connections stay open after the calling qubes give up.
+dom0 keeps a qrexec connection to the clock qube open for every time request that the clock qube accepts but doesn't answer. dom0 waits for those answers with no timeout, even after the calling qubes give up.
 
 ### Steps to reproduce
 
@@ -18,14 +18,14 @@ In dom0:
    qvm-start clock caller
    ```
 
-2. Make the time service in `clock` hang, and make `clock` the clock qube:
+2. Note the current value of `qubes-prefs clockvm`. Then make the time service in `clock` hang, and make `clock` the clock qube:
 
    ```sh
    qvm-run -u root -p clock 'mkdir -p /usr/local/etc/qubes-rpc && printf "#!/bin/sh\nexec sleep 100000\n" > /usr/local/etc/qubes-rpc/qubes.GetDate && chmod 755 /usr/local/etc/qubes-rpc/qubes.GetDate'
    qubes-prefs clockvm clock
    ```
 
-3. In `caller`, start five time requests at once, each giving up after 60 s:
+3. Start five time requests at once in `caller`, each giving up after 60 s:
 
    ```sh
    qvm-run -p caller 'for i in 1 2 3 4 5; do (timeout 60 qrexec-client-vm @default qubes.GetDate; echo "exit=$?") & done; wait'
@@ -38,15 +38,15 @@ In dom0:
    sleep 60; pgrep -fc 'qrexec-client .*-d clock .*qubes.GetDate'
    ```
 
-Afterwards, run `qvm-kill clock caller`, set `clockvm` back to its earlier value and remove the two qubes.
+Afterwards, run `qvm-kill clock caller`, set `clockvm` back to the value from step 2 and remove the two qubes.
 
 ### Expected behavior
 
-dom0 doesn't keep a connection to `clock` for a request whose caller gave up a minute ago, so the second count in step 4 is `0`.
+The second count in step 4 is `0`.
 
 ### Actual behavior
 
-All five requests time out in `caller`, and dom0 still holds all five connections a minute later:
+All five requests time out in `caller`. A minute later, all five `qrexec-client` processes are still running in dom0:
 
 ```
 $ pgrep -fc 'qrexec-client .*-d clock .*qubes.GetDate'
@@ -59,7 +59,7 @@ $ sleep 60; pgrep -fc 'qrexec-client .*-d clock .*qubes.GetDate'
 
 In dom0, the `qubes.GetDate` service passes each request to a running clock qube and waits for the answer with no timeout ([source](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes-rpc/qubes.GetDate#L42-L50)). QubesOS/qubes-core-admin#1016 adds a timeout.
 
-Each waiting connection also holds 33 of the 1024 grant pages that dom0 has by default (figures from QubesOS/qubes-core-admin-linux#253, which raises the limit). So about 31 waiting requests would fill the pool, or fewer when many qubes are running. New qubes and new calls from dom0 to qubes would then fail. I didn't test running out of grant pages.
+Each waiting connection also holds 33 of the 1024 grant pages that dom0 has by default (figures from QubesOS/qubes-core-admin-linux#253, which raises the limit). So about 31 waiting requests would fill the pool, or fewer when many qubes are running. New qubes would then fail to start, and calls from dom0 to qubes could fail. I didn't test running out of grant pages.
 
 <details><summary>Log of my run of the steps</summary>
 
@@ -101,7 +101,7 @@ $ qvm-remove -f clock caller
 # 2026-12-15T14:03:30Z end
 ```
 
-The log, the step file and the script that ran it are in [this folder](PROOF_URL).
+[This folder](PROOF_URL) holds the log, the step file and the script that ran it.
 
 </details>
 

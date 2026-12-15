@@ -39,3 +39,6 @@ finding unknown; verification Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Car
 Shape: pointer plus one fold with my own run as written (15 Dec 10:26 UTC; only sys-firewall and sys-net, no lab names). Neon chose A, Fable A; D3.7 decides, as on #11377.
 Facts: the live result of #710 once, in Additional information; downstream traffic untested, stated as such.
 Model line: review = Gemini 4 Neon and Claude Fable 5.2 (round 1, ok) plus unknown (attr).
+
+## Round 3 decision (15 Dec 2026, Claude Opus 5.5)
+Round 3 text: the summary separates the default from the cause; the live-test paragraph names the two net qubes of the proof (stock and fixed) and both observables; GPT 6.3 Astra added to the review list.

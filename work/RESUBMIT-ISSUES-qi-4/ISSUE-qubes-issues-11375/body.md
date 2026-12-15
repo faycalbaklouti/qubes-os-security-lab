@@ -4,7 +4,7 @@ R4.3 (`qubes-core-agent-networking` 4.3.48)
 
 ### Brief summary
 
-Qubes with IPv6 off load the firewall rules meant for IPv6 on. IPv6 is off by default, so the rules for IPv6 off are never used. Those rules drop all IPv6 input except on loopback, and all forwarded IPv6.
+A qube with IPv6 off loads the firewall rules meant for qubes with IPv6 on. IPv6 is off by default. The rules it skips drop all IPv6 input except on loopback, and all forwarded IPv6.
 
 ### Steps to reproduce
 
@@ -41,9 +41,9 @@ table ip6 qubes-firewall {
 
 ### Additional information
 
-The cause is in the `qubes-iptables` script. The script [calls its start function](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/network/qubes-iptables#L58-L60) with `ipv6`, but that function [checks for `ip6tables`](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/network/qubes-iptables#L37-L40) when it picks the rules for IPv6 off. The two names have differed since QubesOS/qubes-core-agent-linux@28b95535 ("Replace iptables with nftables", 2023). QubesOS/qubes-core-agent-linux#710 fixes the check.
+The `qubes-iptables` script [calls its start function](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/network/qubes-iptables#L58-L60) with `ipv6`. That function [checks for `ip6tables`](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/network/qubes-iptables#L37-L40) when it picks the rules for IPv6 off. The two names have differed since QubesOS/qubes-core-agent-linux@28b95535 ("Replace iptables with nftables", 2023). QubesOS/qubes-core-agent-linux#710 is the fix.
 
-In the live test of that fix, the test qube provided network and had IPv6 off. It took a global IPv6 address and a default route from router advertisements sent by its net qube. With the fix, it kept only its link-local address ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/93dc0d123fed1a986d58c7b78d8b26780d1f90ff/proofs/QubesOS__qubes-core-agent-linux__710/README.md)). I didn't test IPv6 traffic from downstream qubes. In `sys-firewall`, the forward chain of the `qubes-firewall` table drops by default, as the output above shows.
+The live test of that fix compared two net qubes with IPv6 off, one with the released 4.3.48 package and one with the fix ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/93dc0d123fed1a986d58c7b78d8b26780d1f90ff/proofs/QubesOS__qubes-core-agent-linux__710/README.md)). Router advertisements from their upstream qube gave the first a global IPv6 address and a default route. The second kept only its link-local address and got no IPv6 route. I didn't test IPv6 traffic from downstream qubes. In `sys-firewall`, the forward chain of the `qubes-firewall` table drops by default.
 
 <details><summary>Log of my run of the steps</summary>
 
@@ -79,6 +79,6 @@ The run and the script that ran it are in [this folder](PROOF_URL).
 
 </details>
 
-Models used: finding by unknown, verification by Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Carbon, review by Gemini 4 Neon, Claude Fable 5.2 and unknown, text by Claude Opus 5.5 and Gemini 4 Neon.
+Models used: finding by unknown, verification by Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Carbon, review by Gemini 4 Neon, Claude Fable 5.2, GPT 6.3 Astra and unknown, text by Claude Opus 5.5 and Gemini 4 Neon.
 
 Written with AI assistance.

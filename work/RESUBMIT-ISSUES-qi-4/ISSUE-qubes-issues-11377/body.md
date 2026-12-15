@@ -4,11 +4,11 @@ R4.3 (tested on 4.3.2 with `qubes-core-qrexec-dom0` 4.3.15-1)
 
 ### Brief summary
 
-A qube loses qrexec when it calls a service whose name and argument together are longer than about 4 KiB. The call is refused, and the `qrexec-daemon` for that qube exits in dom0. After that, `qvm-run` to the qube fails until the qube is restarted.
+A qube loses qrexec when it calls a service whose name and argument together are longer than about 4 KiB. The client reports `Request refused`, and the `qrexec-daemon` for that qube exits in dom0. After that, `qvm-run` to the qube fails until the qube is restarted.
 
 ### Steps to reproduce
 
-In dom0:
+Run these in dom0. The qube names `caller` and `target` and the policy file of step 2 must not be in use yet.
 
 1. Create two qubes and start them:
 
@@ -46,16 +46,18 @@ The second call in step 3 prints `arglen=4500` and `exit=0`. Step 4 prints `ok`.
 
 ### Actual behavior
 
-The short call works. The long call is refused, and step 4 fails because the daemon for `caller` is gone. Steps 3 and 4 printed this in my run:
+Step 3 prints this, the short call first:
 
 ```
-$ qvm-run -p caller 'qrexec-client-vm target test.Count+short; echo exit=$?'
 arglen=5
 exit=0
-$ qvm-run -p caller 'qrexec-client-vm target test.Count+$(head -c 4500 /dev/zero | tr "\0" a); echo exit=$?'
 exit=126
 Request refused
-$ qvm-run -p caller 'echo ok'
+```
+
+Step 4 fails, because the daemon for `caller` is gone:
+
+```
 2026-12-14 21:52:02.130 qrexec-client[17212]: qrexec-daemon-common.c:268:connect_unix_socket: connect /var/run/qubes/qrexec.caller: No such file or directory
 ```
 
@@ -69,7 +71,7 @@ After I restarted `caller`, step 4 printed `ok` again.
 
 ### Additional information
 
-The control vchan between a qube and its daemon has [4096-byte rings](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/agent/qrexec-agent.c#L411). The daemon reads a whole service request with [one `libvchan_recv()` call](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/daemon/qrexec-daemon.c#L1545-L1555) and exits when that call fails. Version 4.3.15 already includes QubesOS/qubes-core-qrexec#244, which makes the agent send such a request in pieces, but the daemon still reads it all at once. The agent reads commands from dom0 [the same way](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/agent/qrexec-agent.c#L603-L607). I didn't test that direction. QubesOS/qubes-core-qrexec#261 makes both sides transfer such payloads in chunks. The log below and the rest of my run are in [this folder](PROOF_URL).
+The control vchan between a qube and its daemon has [4096-byte rings](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/agent/qrexec-agent.c#L411). In 4.3.15 the agent already sends a large request in pieces (QubesOS/qubes-core-qrexec#244). The daemon still reads the whole request with [one `libvchan_recv()` call](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/daemon/qrexec-daemon.c#L1545-L1555) and exits when that call fails. The agent reads commands from dom0 [the same way](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/agent/qrexec-agent.c#L603-L607), but I didn't test commands longer than 4 KiB from dom0 to a qube. QubesOS/qubes-core-qrexec#261 makes both sides transfer such payloads in chunks. The log below and the rest of my run are in [this folder](PROOF_URL).
 
 <details><summary>Log of my run of the steps</summary>
 

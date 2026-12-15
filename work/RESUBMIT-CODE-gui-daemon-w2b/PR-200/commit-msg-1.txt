@@ -1,12 +1,13 @@
 pulse: avoid abort on cork commands without playback stream
 
-When the qube closes its playback vchan, pacat-simple-vchan drains and
-frees the playback stream, then starts over to wait for the qube's
-agent again. A CORK or UNCORK command that arrives before it starts
-over makes libpulse abort, because pa_stream_is_corked() and
-pa_stream_cork() don't accept a NULL stream. Then pacat-simple-vchan
-doesn't start over, and the qube stays without audio.
+pacat-simple-vchan aborts if the qube sends CORK or UNCORK after the
+playback stream is freed but before pacat-simple-vchan stops watching
+the record vchan. It frees the playback stream when the drain that
+follows the end of the playback vchan is done. It watches the record
+vchan until its connection to the audio server is closed. In between,
+pa_stream_is_corked() and pa_stream_cork() get a NULL stream, and
+libpulse aborts.
 
-Skip the libpulse call while there is no playback stream. The
-requested state is still stored in u->play_corked, as for a stream
-that isn't connected yet.
+Skip the libpulse call while there is no playback stream. Keep storing
+the requested state in u->play_corked, as for a stream that isn't
+connected yet.

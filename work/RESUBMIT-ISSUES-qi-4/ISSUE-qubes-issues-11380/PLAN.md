@@ -37,3 +37,6 @@ finding Gemini 4 Carbon (attr); verification Claude Opus 5.5 (attr; the #48 proo
 ## Round 2 decision (15 Dec 2026, Claude Opus 5.5)
 Shape: B (pointer plus one fold with the two result lines), as GPT 6.3 Astra chose; the lines carry no lab qube names and their labels are explained. Neon and Carbon chose A; D3.7 decides.
 Facts: step 1 gives the vivid parameters the test used; Actual says I ran the same call from a test script.
+
+## Round 3 decision (15 Dec 2026, Claude Opus 5.5)
+Round 3 text: cleanup step for the policy file and /tmp/video; the test-record link goes to the folder, the fold links t48.sh and t48.log.

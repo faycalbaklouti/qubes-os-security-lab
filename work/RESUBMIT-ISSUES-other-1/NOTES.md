@@ -30,3 +30,8 @@ attempt-1 (11:55-12:06Z) ended after 21 turns of provider 503 errors, attempt-2 
 - systemcheck#7, sdwdate#60: one WARN S6 long_sentence on the "Models used:" line. The line has the format D2.1 requires and lists every step, so it stays one sentence.
 - privleap#11: WARN lead, S11 and W11 are all on the first sentence, which ArrayBolt3 quoted on 13 Dec. It stays word for word (D3.8, task rule). The fourth WARN, S6, is on the "Models used:" line, as above.
 - Visible words (information only): quBSD#13 348, sdwdate#60 403 (standalone report with no PR, so it carries the explanation), qubes-os-helper#1 301, open-link-confirmation#5 192, systemcheck#7 182, privleap#11 130.
+
+## Council runs
+- 14:21Z first plan rounds started under a monitor with a 45 min deadline; stopped at 14:47Z before any critic started (host saturated: about 49 critics for non-bulk items, RESUBMIT items wait below 42). Nothing was critiqued.
+- 15:05Z all twelve rounds (1 plan, 2 prose) restarted detached on the final inputs. The #60 plan and fact list had a wrong version claim (3:29.6-1 has the grace), and other fact lists had changed since 14:21Z. #1 round 2 restarted again at 15:08Z after "home directory by default". No critic had started, so nothing was lost. Inputs checked against the lane files by sha256 (all OK).
+- Queue kind: the brief says body-edit and every sibling RESUBMIT-ISSUES item uses it; post_apply.py applies issue-edit. Each item carries the issue-edit keys too (target owner/repo#N, title, old body and title sha256 as seen, target_state_seen, last_other_activity_seen).

@@ -1,0 +1,62 @@
+From 681f5f3a8e46c76c53be988213ce45b9a6e7e6fe Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 11:51:41 +0000
+Subject: [PATCH] shmoverride: keep mapping grant refs without privcmd
+
+shmoverride.so turns itself off when it can't open /dev/xen/privcmd,
+for example when the X server doesn't run as root and privcmd is
+root-only. Then qubes-guid can't show any qube window on that X
+server. But shmoverride needs privcmd only to map MFNs. qubes-guid
+accepts MFN dumps only in dom0, and window contents shared with grant
+references go through /dev/xen/gntdev.
+
+So keep going when xc_interface_open() fails, and let only MFN
+mappings fail, with EINVAL. A GUI domain such as sys-gui can then show
+qube windows without giving its X server access to privcmd.
+
+QubesOS/qubes-issues#9717
+---
+ shmoverride/shmoverride.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/shmoverride/shmoverride.c b/shmoverride/shmoverride.c
+index ce71a29..dbabd8f 100644
+--- a/shmoverride/shmoverride.c
++++ b/shmoverride/shmoverride.c
+@@ -95,6 +95,15 @@ static uint8_t *mmap_mfns(struct shm_args_hdr *shm_args) {
+     struct shm_args_mfns *shm_args_mfns = (struct shm_args_mfns *) (
+             ((uint8_t *) shm_args) + sizeof(struct shm_args_hdr));
+ 
++#ifdef XENCTRL_HAS_XC_INTERFACE
++    if (!xc_hnd) {
++#else
++    if (xc_hnd < 0) {
++#endif
++        errno = EINVAL;
++        return NULL;
++    }
++
+     pfntable = calloc(shm_args_mfns->count, sizeof(xen_pfn_t));
+     if (!pfntable)
+         return NULL;
+@@ -508,6 +517,7 @@ static int try_init(void)
+         fprintf(stderr, "/dev/xen/gntdev is not a character special file");
+         goto cleanup;
+     }
++    /* privcmd is needed only to map MFNs, grant refs go through gntdev */
+ #ifdef XENCTRL_HAS_XC_INTERFACE
+     xc_hnd = xc_interface_open(NULL, NULL, 0);
+     if (!xc_hnd) {
+@@ -515,8 +525,7 @@ static int try_init(void)
+     xc_hnd = xc_interface_open();
+     if (xc_hnd < 0) {
+ #endif
+-        perror("shmoverride xc_interface_open");
+-        goto cleanup;  //allow it to run when not under Xen
++        perror("shmoverride xc_interface_open (MFN mappings disabled)");
+     }
+ 
+     xgt = xengnttab_open(NULL, 0);
+-- 
+2.43.0
+

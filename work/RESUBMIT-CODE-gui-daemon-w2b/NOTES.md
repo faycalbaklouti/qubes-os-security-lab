@@ -33,3 +33,11 @@ State of the PRs (GitHub snapshot taken 2026-12-15T11:00:23Z): unchanged since a
 
 ## 2026-12-15T11:34:16Z model route
 The harness moved this session from anthropic/claude-opus-5-5 to ai-gateway-anthropic/claude-opus-5-5 (same model, Claude Opus 5.5, another route). Host of this session: <lab-host> boot_id f5499e3c-8777-430a-b19c-e05bdad32330 (32 CPUs, /dev/kvm present; ssh aws4 answers from this same host).
+
+## 2026-12-15T13:20:28Z model route
+The session was back on anthropic/claude-opus-5-5 for a while and then moved to ai-gateway-anthropic/claude-opus-5-5 again (same model, Claude Opus 5.5, another route).
+
+## 2026-12-15T14:19:32Z lab run t200w: test program hung in the UNCORK-only post-drain case of the revision
+- Revision build w2b200 (pacat-simple-vchan sha256 f108853dabcc5546): the daemon logged "Stream uncork" for commands after "Playback stream drained.", then "pulseaudio connection terminated", then started over ("mic allowed: initial value read from Qubes DB '0'" at 1797342961.513154) and waited for a new connection from the qube: pid 401189 state Sl in poll_schedule_timeout, 22 min, no core dump.
+- The qube-side test program (/tmp/l2pa_guest postdrain uncork, pid 1216 in the qube) was blocked in evtchn_read inside a blocking vchan send after the daemon had closed the record vchan; qvm-run in dom0 never returned, so t200w.sh waited in "wait \$GP" from 13:56 to 2026-12-15T14:19:32Z.
+- Action: stopped only the test program in the qube (pkill -f l2pa_guest in test-guiaudio) at 2026-12-15T14:19:32Z; the daemon and the script were left alone. This is a harness defect (no timeout on its sends), not a daemon one: in the CORK-only case the program finished its 4 s loop because the daemon exited (exit 1, libvchan_client_init_async_finish: Invalid argument) instead of waiting.

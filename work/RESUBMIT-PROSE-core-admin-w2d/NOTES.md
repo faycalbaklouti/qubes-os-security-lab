@@ -101,9 +101,12 @@ and trailer unchanged); body.md stays the round-1 artifact until then.
 - All three unit folds: the summary says "CI's lint and test modules". The lint commands are the CI jobs'
   apart from output options (`-v --diff --color` for black, `--junit-xml` for mypy, the PYTHONPATH prefix),
   but the test run covers the four touched modules with the loop-device pools unavailable, while CI's
-  `checks:tests` runs the whole suite (guide section 3). New summary: "black, pylint, mypy and the four
-  touched test modules". Earlier core-admin prose rounds (#1000 round 3, #1029 round 3) blocked on the same
-  overstatement.
+  `checks:tests` runs the whole suite (guide section 3). New summary: "black, pylint, mypy and four unit
+  test modules" (not "touched": #1026's commits don't touch those four modules). Earlier core-admin prose
+  rounds (#1000 round 3, #1029 round 3) blocked on the same overstatement.
+- Staged at 15:16 UTC by Claude Opus 5.5 (transcript: claude-opus-5-5, ai-gateway-anthropic) as
+  PR-<n>/body-next.md, the base for round 2: the new fold summary in all three, and for 1030 also the 15
+  restored lines. body.md stays the round-1 artifact until the round-1 answers are in.
 - Other blocking points seen on #1000, #1029 and #1032: claims beyond the runs (T7), repeated facts across
   paragraphs, trailer order, and model names without a source. Re-read each draft for these against FACTS.md
   before round 2.

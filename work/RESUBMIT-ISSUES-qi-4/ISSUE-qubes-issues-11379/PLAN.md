@@ -39,3 +39,6 @@ finding unknown; verification Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Car
 Shape: A, as all three round-1 critics chose. No fold: no own run exists, and the published trace has lab qube names.
 Facts changed: Marek reverted fbe494a2 on main (9d4e53d7, 15 Dec), so the release line says no release and no branch has the bug now, and the body says #65 isn't needed. Step 4 uses the argumentless detach (same error on 4.3.53 in the trace; works on 4.3.6). Recommendation to close #65 and the issue goes to SUMMARY.md, not into this text.
 Correction: the evidence line above that says "no human issue uses folds" misquotes issues-qubes.md; the 0% figure is for PRs, and rule 8 allows one folded trace (Claude Fable 5.2, round 1).
+
+## Round 3 decision (15 Dec 2026, Claude Opus 5.5)
+Round 3 text: past tense for the 10-15 Dec period; step 5 uses the explicit detach that both traces ran; one fold with both traces, qube names mapped to the step names and the mapping stated (AGENTS.md 6a, D3.7, qi-1 precedent); GPT 6.3 Astra added to the review list.

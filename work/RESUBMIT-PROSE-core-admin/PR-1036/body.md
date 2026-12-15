@@ -1,25 +1,25 @@
-The net qube keeps allowing traffic under a temporary firewall rule after the rule has ended, if the system was suspended while the rule was active. It does so for as long as the system slept, at most for the time the rule had left, while dom0 already lists the rule as ended.
+The net qube can keep allowing traffic after a temporary firewall rule ends, if the system suspends while the rule is active. After the wake-up, `qvm-firewall list` in dom0 no longer shows the rule.
 
-Security grounds: software in a compromised qube controls what the qube sends, and the user restricts that qube with firewall rules. After the wake-up the software can reach destinations that those rules forbid, through the net qube, although dom0 shows the temporary rule as ended. The attack needs a temporary rule to be active when the system suspends, such as the one Qube Settings adds for "Allow full access for N min", with default settings otherwise. The qube gets no more network time than the user granted, because the timer counts only the time the system was awake, but it gets the rest after the deadline. I reproduced the problem on Qubes OS 4.3.2 with the unmodified `qubes-core-dom0` 4.3.53-1. After about four minutes of sleep, packets that only the ended rule allowed kept reaching the upstream qube for over three minutes after the wake-up.
+Security grounds: after a temporary rule has ended, a compromised qube can send traffic through its net qube to destinations that its firewall rules block. The attack needs such a rule to be active when the system suspends, for example the one Qube Settings adds for "Allow full access for N min", with default settings otherwise. qubesd counts the time of the rule only while the system is awake, so the rule can stay in effect past its deadline. I reproduced the problem on Qubes OS 4.3.2 with the unmodified `qubes-core-dom0` 4.3.53-1. After about four minutes of sleep, packets that only the ended rule allowed kept reaching the upstream qube for over three minutes after the wake-up.
 
-The timer that ends a temporary rule runs on the event loop of qubesd, whose clock stops while the system is suspended. Before the qubes resume, qubesd now saves the firewall of every qube that has a rule with an end time. Saving drops the expired rules, updates the QubesDB of the net qube and schedules the next expiry, so qubesd needs no new expiry logic.
+qubesd uses an event-loop timer to end temporary rules, and its clock stops during suspend. Before resuming the qubes, qubesd now saves the firewall of each local qube other than dom0 that has a rule with an end time. Saving drops the expired rules, updates the QubesDB of the net qube and schedules the next expiry.
 
-I ran the same suspend with the unmodified package, with a package built from v4.3.53 plus this change, and with the unmodified package installed again:
+I tested three suspends of about four minutes on Qubes OS 4.3.2 under KVM, with KSM on in the host, so the timing is what this test system showed. The runs with this change and with the package installed again used the same test system and the same rule lengths. The first run used a second instance of that system and a shorter rule.
 
-| `qubes-core-dom0` | The rule left the QubesDB of the net qube | Packets that only the rule allowed, after its end |
-|---|---|---|
-| 4.3.53-1, unmodified | 191.4 s after the wake-up | 1829 UDP, 366 TCP SYN |
-| v4.3.53 plus this change | 0.9 s after the wake-up | 17 UDP, 4 TCP SYN |
-| 4.3.53-1, installed again | 187.1 s after the wake-up | 417 UDP, 83 TCP SYN |
+| `qubes-core-dom0` | The rule left the QubesDB of the net qube | The net qube removed it from nftables | Packets that only the rule allowed, after its end |
+|---|---|---|---|
+| 4.3.53-1, unmodified | 191.4 s after the wake-up | 191.5 s after the wake-up | 1829 UDP, 366 TCP SYN |
+| v4.3.53 plus this change | 0.9 s after the wake-up | 29.6 s after the wake-up | 17 UDP, 4 TCP SYN |
+| 4.3.53-1, installed again | 187.1 s after the wake-up | 217.0 s after the wake-up | 417 UDP, 83 TCP SYN |
 
-The second row isn't zero, because the net qube applied the update only 29.6 s after the wake-up. qubesd doesn't wait for that step, which was slow on this test system, and I didn't measure it on real hardware.
+With this change some packets still passed, because the net qube applied the update only 29.6 s after the wake-up. qubesd doesn't wait for that step, which was slow on this test system, and I didn't measure it on real hardware.
 
-The new unit test fails without the change and passes with it. Qubes OS 4.3 is affected, and the commit cherry-picks onto `release4.3` without conflict. The capture files, watcher logs and scripts are in the [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/README.md).
+The new unit test fails without the change and passes with it. Qubes OS 4.3 is affected, and the commit cherry-picks onto `release4.3` without conflict. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/README.md) has the logs, the scripts and the capture files that survived.
 
 <details>
 <summary>Unmodified 4.3.53-1: the rule stays in the QubesDB of the net qube for 191.4 s after the wake-up</summary>
 
-The files of [this run](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/baseline-stock-labA/), made in dom0 by [f1-run.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/tools/f1-run.sh) and summarized by [analyze-f1.py](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/tools/analyze-f1.py). Rule A is what Qube Settings writes for "Allow full access for N min": `accept` with an end time. Rule B is `accept dst4=198.51.100.78/32` with a later end time. Both sit on top of the client's permanent rules `accept udp 203.0.113.10:9999` and `drop`. Ten times per second the client sends one UDP packet each to the allowed address, to 198.51.100.77 (allowed only by rule A) and to 198.51.100.78 (allowed by A or B), and every fifth round a TCP SYN to 198.51.100.77:80. The upstream qube captures them. dom0 records every change of its rule list (`fwlistwatch.log`), of the entries in the QubesDB of the net qube (`qdbwatch.log`) and of the nftables chain in the net qube (`nftwatch.log`). `tick.log` has the sleep that the dom0 kernel booked. The test system ran Qubes OS 4.3.2 under KVM, with KSM on in the host, so its timing within seconds can differ from real hardware. The results that carry the claim differ by minutes. The first three lines of the summary name the run, the test system and the installed packages, so they are left out here. This run lost its capture file, and [pcap-check.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/baseline-stock-labA/pcap-check.txt) compares the packet count of tcpdump with the decoded log.
+I ran `bash f1-run.sh f1-s3-stock-1 240 345 40 45 260 0` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/tools/f1-run.sh)) on the host of the test system. It drives dom0, which recorded the logs in [this run folder](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/baseline-stock-labA/), and [analyze-f1.py](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/tools/analyze-f1.py) wrote the summary from the capture. Rule A is what Qube Settings writes for "Allow full access for N min": `accept` with an end time. Rule B is `accept dst4=198.51.100.78/32` with a later end time. Both sit on top of the permanent rules `accept udp 203.0.113.10:9999` and `drop` of the client. Ten times per second the client sends one UDP packet each to the allowed address, to 198.51.100.77 (allowed only by rule A) and to 198.51.100.78 (allowed by A or B), and every fifth round a TCP SYN to 198.51.100.77:80. The upstream qube captures them. dom0 records every change of its rule list (`fwlistwatch.log`), of the entries in the QubesDB of the net qube (`qdbwatch.log`) and of the nftables chain in the net qube (`nftwatch.log`). `tick.log` has the sleep that the dom0 kernel recorded. The first three lines of each summary name the run and the test system and list the packages, with internal names of the test setup, so they are left out here. Each summary is linked whole. This run lost its capture file. [pcap-check.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/baseline-stock-labA/pcap-check.txt) compares the packet count of tcpdump with the decoded log of the upstream qube.
 
 ```
 events.log:
@@ -92,7 +92,7 @@ packets from the client that reached the upstream qube (tcpdump there: 8199 pack
 <details>
 <summary>With this change: the rule leaves the QubesDB of the net qube 0.9 s after the wake-up</summary>
 
-The files of [this run](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/final-patched-labB/), made by `bash f1-run3.sh f1-s3-final 300 405 40 45 300 0` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/tools/final-run/f1-run3.sh)) after the package swap in [package-swaps.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/logs/package-swaps.txt). The package is v4.3.53 plus this change to `qubes/api/internal.py` ([patch on v4.3.53](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/patch/on-v4.3.53-0001-api-internal-drop-expired-firewall-rules-on-resume.patch), [build log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/checks/build.log)). On `main` the change gives that file the blob 2035df8d, in the [patch](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/patch/0001-api-internal-drop-expired-firewall-rules-on-resume.patch) of the test record and in this commit. Rule B, which ended 57 s after the wake-up, kept working until its end, and the permanent rules held after the resume (in the summary). In the same run a halted qube with a truncated `firewall.xml` made qubesd log `Failed to expire firewall rules: Premature end of data in tag rule` ([journal line](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/final-patched-labB/journal-qubesd-firewall.txt)), and the resume went on ([states after the resume](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/final-patched-labB/states-after-resume.txt)).
+I ran `bash f1-run3.sh f1-s3-final 300 405 40 45 300 0` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/tools/final-run/f1-run3.sh)) after the package swap in [package-swaps.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/logs/package-swaps.txt). The logs are in [this run folder](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/final-patched-labB/). The package is v4.3.53 plus this change to `qubes/api/internal.py`, as the [patch on v4.3.53](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/patch/on-v4.3.53-0001-api-internal-drop-expired-firewall-rules-on-resume.patch) and the [build log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/checks/build.log) show. On `main` the change gives that file the blob 2035df8d, in the [patch](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/patch/0001-api-internal-drop-expired-firewall-rules-on-resume.patch) of the test record and in this commit. Rule B remained usable until its end, 57 s after the wake-up. Its QubesDB entry disappeared on time, and nftables removed it 3.7 s later. The permanent rules held after the resume, as the summary shows. In the same run a halted qube with a truncated `firewall.xml` made qubesd log `Failed to expire firewall rules: Premature end of data in tag rule` ([journal line](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/final-patched-labB/journal-qubesd-firewall.txt)), and the resume went on ([states after the resume](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/final-patched-labB/states-after-resume.txt)).
 
 ```
 events.log:
@@ -170,7 +170,7 @@ packets from the client that reached the upstream qube (tcpdump there: 3499 pack
 <details>
 <summary>Unmodified 4.3.53-1 installed again: the rule stays for 187.1 s after the wake-up</summary>
 
-The files of [this run](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/final-reverted-stock-labB/), made by `bash f1-run3.sh f1-s3-reverted2 300 405 40 45 300 0` after the signed package was installed again ([package-swaps.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/logs/package-swaps.txt): `rpm -K` digests and signatures OK, `rpm -V` clean).
+I ran `bash f1-run3.sh f1-s3-reverted2 300 405 40 45 300 0` after the signed package was installed again, as [package-swaps.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/logs/package-swaps.txt) shows (`rpm -K` digests and signatures OK, `rpm -V` clean). The logs are in [this run folder](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/final-reverted-stock-labB/). Here the net qube applied the removal 30 s after the QubesDB change, so packets passed until 214.9 s after the wake-up.
 
 ```
 events.log:
@@ -243,9 +243,43 @@ packets from the client that reached the upstream qube (tcpdump there: 4544 pack
 </details>
 
 <details>
-<summary>Earlier runs with a first form of the commit: rules that end without a suspend, and a client with 82 rules</summary>
+<summary>Earlier run with a first form of the commit: rules of 40 s and 70 s end on time without a suspend</summary>
 
-The first form of the commit selected the qubes with a `getattr` test instead of the two `isinstance` lines, and it made the same two calls. [plain-patched](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/plain-patched-labB/) and [plain-stock](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/plain-stock-labB/) end rules of 40 s and 70 s without any suspend, with that form and with the unmodified package. [patched-long-rule-list](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/) is a suspend run for a client with 82 rules, whose update for the still-suspended net qube is larger than the QubesDB ring and has to queue in dom0. Each summary is shown from its fourth line, as above.
+I ran `bash f1-plain.sh f1-plain-patched2 40 70` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/tools/f1-plain.sh)). The logs are in [this run folder](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/plain-patched-labB/). The first form of the commit selected the qubes with a `getattr` test instead of the two `isinstance` lines, and it made the same two calls.
+
+```
+events.log:
+1797226351.962 05:32:31.967 baseline: permanent rules only (accept udp 203.0.113.10:9999, then drop)
+1797226367.618 05:32:47.621 temporary rules added: A = accept (everything) until 1797226407, B = accept 198.51.100.78 until 1797226437; planned wake-up at 1797226407
+1797226462.653 05:34:22.657 observation end
+1797226466.760 05:34:26.764 collected
+
+tick.log:
+1797226351.985 start boottime-monotonic=-0.000
+
+fwlistwatch.log:
+1797226352.133 action=accept proto=udp dst4=203.0.113.10/32 dstports=9999-9999;action=drop;
+1797226367.596 action=accept expire=1797226407;action=accept dst4=198.51.100.78/32 expire=1797226437;action=accept proto=udp dst4=203.0.113.10/32 dstports=9999-9999;action=drop;
+1797226408.588 action=accept dst4=198.51.100.78/32 expire=1797226437;action=accept proto=udp dst4=203.0.113.10/32 dstports=9999-9999;action=drop;
+1797226439.750 action=accept proto=udp dst4=203.0.113.10/32 dstports=9999-9999;action=drop;
+
+qdbwatch.log:
+1797226351.972 0000 = action=accept dst4=203.0.113.10/32 proto=udp dstports=9999-9999;0001 = action=drop;policy = drop;
+1797226367.160 0000 = action=accept dst4=198.51.100.78/32;0001 = action=accept dst4=203.0.113.10/32 proto=udp dstports=9999-9999;0002 = action=drop;policy = drop;
+1797226367.260 0000 = action=accept;0001 = action=accept dst4=198.51.100.78/32;0002 = action=accept dst4=203.0.113.10/32 proto=udp dstports=9999-9999;0003 = action=drop;policy = drop;
+1797226407.039 0001 = action=accept dst4=198.51.100.78/32;0002 = action=accept dst4=203.0.113.10/32 proto=udp dstports=9999-9999;0003 = action=drop;policy = drop;
+1797226437.083 0000 = action=accept dst4=203.0.113.10/32 proto=udp dstports=9999-9999;0001 = action=drop;policy = drop;
+
+nftwatch.log:
+1797226353.502 ip daddr 203.0.113.10 udp dport 9999 accept|reject with icmp admin-prohibited|reject with icmp admin-prohibited
+1797226367.154 ip daddr 198.51.100.78 accept|handle 29 ip daddr 203.0.113.10 udp dport 9999 accept|handle 30 reject with icmp admin-prohibited|reject with icmp admin-prohibited
+1797226367.307 accept|handle 33 ip daddr 198.51.100.78 accept|handle 34 ip daddr 203.0.113.10 udp dport 9999 accept|handle 35 reject with icmp admin-prohibited|reject with icmp admin-prohibited
+1797226407.045 ip daddr 198.51.100.78 accept|handle 38 ip daddr 203.0.113.10 udp dport 9999 accept|handle 39 reject with icmp admin-prohibited|reject with icmp admin-prohibited
+1797226437.066 ip daddr 203.0.113.10 udp dport 9999 accept|handle 42 reject with icmp admin-prohibited|reject with icmp admin-prohibited
+1797226437.121 ip daddr 203.0.113.10 udp dport 9999 accept|handle 45 reject with icmp admin-prohibited|reject with icmp admin-prohibited
+```
+
+[summary.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/plain-patched-labB/summary.txt) from its fourth line:
 
 ```
   internal.py sha256 96805d4899938007010d9b914b1da48ac099c5be5ab67c04a054f7226326c4c6
@@ -273,6 +307,48 @@ packets from the client that reached the upstream qube (tcpdump there: 2207 pack
   forbidden kinds from 5 s after both temporary rules left the firewall qube's nftables to the end of the run (21 s): 0
 ```
 
+</details>
+
+<details>
+<summary>Earlier run with the unmodified package: the same rules without a suspend, for comparison</summary>
+
+I ran `bash f1-plain.sh f1-plain-reverted 40 70`. The logs are in [this run folder](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/plain-stock-labB/).
+
+```
+events.log:
+1797227579.096 05:52:59.102 baseline: permanent rules only (accept udp 203.0.113.10:9999, then drop)
+1797227594.776 05:53:14.779 temporary rules added: A = accept (everything) until 1797227634, B = accept 198.51.100.78 until 1797227664; planned wake-up at 1797227634
+1797227689.811 05:54:49.815 observation end
+1797227693.785 05:54:53.788 collected
+
+tick.log:
+1797227579.112 start boottime-monotonic=-0.000
+
+fwlistwatch.log:
+1797227579.267 action=accept proto=udp dst4=203.0.113.10/32 dstports=9999-9999;action=drop;
+1797227594.636 action=accept expire=1797227634;action=accept dst4=198.51.100.78/32 expire=1797227664;action=accept proto=udp dst4=203.0.113.10/32 dstports=9999-9999;action=drop;
+1797227635.571 action=accept dst4=198.51.100.78/32 expire=1797227664;action=accept proto=udp dst4=203.0.113.10/32 dstports=9999-9999;action=drop;
+1797227666.427 action=accept proto=udp dst4=203.0.113.10/32 dstports=9999-9999;action=drop;
+
+qdbwatch.log:
+1797227579.116 0000 = action=accept dst4=203.0.113.10/32 proto=udp dstports=9999-9999;0001 = action=drop;policy = drop;
+1797227594.287 0000 = action=accept dst4=198.51.100.78/32;0001 = action=accept dst4=203.0.113.10/32 proto=udp dstports=9999-9999;0002 = action=drop;policy = drop;
+1797227594.388 0000 = action=accept;0001 = action=accept dst4=198.51.100.78/32;0002 = action=accept dst4=203.0.113.10/32 proto=udp dstports=9999-9999;0003 = action=drop;policy = drop;
+1797227634.078 0001 = action=accept dst4=198.51.100.78/32;0002 = action=accept dst4=203.0.113.10/32 proto=udp dstports=9999-9999;0003 = action=drop;policy = drop;
+1797227664.054 0001 = action=accept dst4=203.0.113.10/32 proto=udp dstports=9999-9999;0002 = action=drop;policy = drop;
+1797227664.157 0000 = action=accept dst4=203.0.113.10/32 proto=udp dstports=9999-9999;0001 = action=drop;policy = drop;
+
+nftwatch.log:
+1797227580.178 ip daddr 203.0.113.10 udp dport 9999 accept|reject with icmp admin-prohibited|reject with icmp admin-prohibited
+1797227594.311 ip daddr 198.51.100.78 accept|handle 29 ip daddr 203.0.113.10 udp dport 9999 accept|handle 30 reject with icmp admin-prohibited|reject with icmp admin-prohibited
+1797227594.434 accept|handle 33 ip daddr 198.51.100.78 accept|handle 34 ip daddr 203.0.113.10 udp dport 9999 accept|handle 35 reject with icmp admin-prohibited|reject with icmp admin-prohibited
+1797227634.046 ip daddr 198.51.100.78 accept|handle 38 ip daddr 203.0.113.10 udp dport 9999 accept|handle 39 reject with icmp admin-prohibited|reject with icmp admin-prohibited
+1797227664.093 ip daddr 203.0.113.10 udp dport 9999 accept|handle 42 reject with icmp admin-prohibited|reject with icmp admin-prohibited
+1797227664.143 ip daddr 203.0.113.10 udp dport 9999 accept|handle 45 reject with icmp admin-prohibited|reject with icmp admin-prohibited
+```
+
+[summary.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/plain-stock-labB/summary.txt) from its fourth line:
+
 ```
   internal.py sha256 397d61035935f246d58edfdf4d59a9ee305535b33a3fd7fec13e382968879308
 
@@ -298,6 +374,29 @@ packets from the client that reached the upstream qube (tcpdump there: 2223 pack
   allowed flow (UDP 203.0.113.10:9999) in the whole run: 1102
   forbidden kinds from 5 s after both temporary rules left the firewall qube's nftables to the end of the run (21 s): 0
 ```
+
+</details>
+
+<details>
+<summary>Earlier run with a first form of the commit: a client with 82 rules</summary>
+
+I ran `bash f1-run2.sh f1-s3-patched3 300 405 40 45 300 0` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/tools/extra-run/f1-run2.sh)). The logs are in [this run folder](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/). The first form of the commit selected the qubes with a `getattr` test instead of the two `isinstance` lines, and it made the same two calls. The update of this client for the still-suspended net qube is larger than the QubesDB ring, so it has to queue in dom0. Its three watcher logs list all 82 rules on every line, about 90 KB together, so they are linked and not pasted: [fwlistwatch.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/fwlistwatch.log), [qdbwatch.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/qdbwatch.log) and [nftwatch.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/nftwatch.log).
+
+```
+events.log:
+1797232002.356 07:06:42.364 baseline: permanent rules only (accept udp 203.0.113.10:9999, 80 more accept rules, then drop)
+1797232018.103 07:06:58.105 temporary rules added: A = accept (everything) until 1797232317, B = accept 198.51.100.78 until 1797232422; planned wake-up at 1797232362
+1797232067.181 07:07:47.184 suspend requested (systemctl suspend), RTC alarm set for 1797232362
+1797232365.006 07:12:45.010 dom0 reachable after resume
+1797232860.415 07:21:00.418 observation end
+1797232866.340 07:21:06.344 collected
+
+tick.log:
+1797232002.383 start boottime-monotonic=-0.000
+1797232364.050 RESUMED slept=211.742 last_tick_before_sleep=1797232151.676 wall_step=212.374
+```
+
+[summary.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/summary.txt) from its fourth line:
 
 ```
   internal.py sha256 96805d4899938007010d9b914b1da48ac099c5be5ab67c04a054f7226326c4c6
@@ -334,7 +433,7 @@ packets from the client that reached the upstream qube (tcpdump there: 4541 pack
 </details>
 
 <details>
-<summary>Unit test and the CI commands of the repository, on this commit</summary>
+<summary>Unit test, and tests and lint in a Fedora 41 container, on this commit</summary>
 
 These checks ran on this commit (tree `dbab1ff6`) with the [arms.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/scripts/arms.sh) and [ci-run.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/scripts/ci-run.sh) published with the test record of QubesOS/qubes-core-admin#1000. They are not in the test record of this PR, so their output is below. `arm1` is the base with only the new test added, `arm2` is this commit, and `arm3` is this commit with `qubes/api/internal.py` reverted. The `losetup` lines come from the container, which has no loop devices.
 
@@ -370,7 +469,7 @@ FAILED qubes/tests/api_internal.py::TC_00_API_Misc::test_002_suspend_post_expire
 1 failed, 4 passed, 1 warning in 0.41s
 ```
 
-These are the commands of the CI jobs of the repository, run in a Fedora 41 container:
+I ran these commands on this commit and on `main` 54618967 in a Fedora 41 container:
 
 ```
 QUBES_TEST_SKIP_DEP=1 PYTHONPATH=test-packages:/opt/qubes-core-qrexec ./run-tests -q -p no:cacheprovider
@@ -396,7 +495,7 @@ All done! ✨ 🍰 ✨
 134 files would be left unchanged.
 ```
 
-On `main` 54618967, the same container run that the test record of QubesOS/qubes-core-admin#1000 keeps ([exit codes](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/exit-codes.txt), [last line](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/summary-line.txt)):
+On `main` 54618967, the same container run that the test record of QubesOS/qubes-core-admin#1000 keeps, from [exit-codes.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/exit-codes.txt) and [summary-line.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/summary-line.txt):
 
 ```
 TESTS exit=1
@@ -407,7 +506,7 @@ podman exit=0
 14 failed, 1072 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 367.94s (0:06:07)
 ```
 
-The 14 failed and 36 erroring tests are storage and pool tests that the container can't run. Their ids are the same on this commit and on `main`, byte for byte (sha256 bcf38f7c, [main](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/failed-ids.txt)):
+The 14 failed and 36 erroring tests are storage and pool tests that the container can't run. Their ids are the same on this commit and on `main`, byte for byte (sha256 bcf38f7c, and [the list for main](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/failed-ids.txt)). The complete output of the test-suite run isn't published.
 
 ```
 ERROR qubes/tests/storage_reflink.py::TC_00_ReflinkOnBtrfs::test_000_copy_file
@@ -462,14 +561,14 @@ FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_111_remove_stale_
 FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_120_private_snapshots_disabled
 ```
 
-The test record has the earlier unit checks of the first form ([build.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/checks/build.log)): the test fails without the change on `main` and on the head of QubesOS/qubes-core-admin#999, and passes with it on both. So either PR can be merged first.
+The test record has earlier unit checks with the first form of the commit ([build.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/checks/build.log)): the test fails without the change on `main` e4f81ba1 and on the head of QubesOS/qubes-core-admin#999 (cbb0d313), and passes with it on both.
 
 </details>
 
 <details>
 <summary>Other effects and limits</summary>
 
-A step of the wall clock while a temporary rule is active, for example a clock correction, isn't covered. The timer has the same blind spot there, and this change acts only on resume. `SuspendPost` now loads the `firewall.xml` of halted qubes too, so a broken file in a halted qube logs one warning per resume. The timer set before the suspend isn't cancelled: it saves the same rules once more when it fires, as every expiry already does.
+This change handles only resume. It doesn't handle a clock correction while a rule is active. `SuspendPost` now loads the `firewall.xml` of halted qubes too, so a broken file in a halted qube logs one warning per resume. The timer set before the suspend isn't cancelled: it saves the same rules once more when it fires, as every expiry already does.
 
 </details>
 

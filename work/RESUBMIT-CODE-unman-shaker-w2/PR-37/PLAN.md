@@ -45,3 +45,23 @@ The repository has no CI and no unit tests (Salt formulas packaged by `qubes-doc
 Must keep working: the caching-proxy branch of `install.sls` (it rewrites `baseurl` only, so it is unaffected); the formulas' other packages; `rpm --import` exit 0 (it warns about the expired certificate that GitHub's file still carries).
 
 Diff size: `4 files changed, 160 insertions(+), 108 deletions(-)` before and after.
+
+## Decision after round 1 (15 Dec 2026)
+
+Code: option A, kept unchanged (tree a01e116d5559090dd364cc82c81855f51ef7b334). Commit message: option 2, reworded after the critics' D0 points (commit 77d9a251, same tree):
+
+```
+Doc, Qubes-builder - update GitHub CLI signing key
+
+Installing gh fails in both formulas because the bundled key has
+expired. gh.asc holds only GitHub CLI key 23F3D4EA75716059, which
+expired on 2026-09-05. GitHub now signs gh packages with key
+5612B36462313325, so dnf rejects them. The gpgkey line in
+gh-cli.repo also names the expired key.
+
+Ship the current GitHub CLI keyring as gh.asc and set gpgkey to its
+URL, as the gh-cli.repo published by GitHub does:
+https://cli.github.com/packages/githubcli-archive-keyring.asc
+```
+
+Corrected precedent: 7223795 copied the gh-cli.repo that GitHub published at the time; GitHub's file now differs from main's only in the gpgkey line. Evidence added in round 1: reverted arm and no-import fallback runs in Fedora 42, 43 and 44 containers; RPM payloads equal the tree files; every name in both package lists resolves on 42, 43 and 44 (the nodejs and pacman-key reports come from Salt's check by name, see TRACKER-NOTES.md); the live run on fresh clones of fedora-42 and fedora-43-minimal is in progress. Answers to every point: COUNCIL round-1/RESPONSES.md.

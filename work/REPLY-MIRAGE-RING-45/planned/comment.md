@@ -1,8 +1,8 @@
 Yes, the other end controls the shared producer index, so it doesn't need a wrap. In the live runs in #46, a client qube crashed the firewall on main with one impossible `req_prod`, and the net qube did the same with `rsp_prod`. With #46, the firewall logged an error for the impossible index and kept running.
 
-An honest peer only wraps the shared index after 2^32 requests on one ring. That many requests take about 50 days at a steady 1,000 per second, or 5 days at 10,000. The counters also restart at 0 on every reconnect. I was wrong about `Int32` and 2^31. `Ring.Rpc` uses OCaml ints, which hold the full unsigned 32-bit range on 64-bit builds, so nothing happens at 2^31.
+An honest peer only wraps the shared index after 2^32 requests on one ring. That many requests take about 50 days at a steady 1,000 per second, or 5 days at 10,000. The counters also restart at 0 on every reconnect. I was wrong about `Int32` and 2^31. `Ring.Rpc` uses OCaml ints, which hold the full unsigned 32-bit range on 64-bit builds, so its comparisons still work at 2^31.
 
-I was also wrong, here and in #46, to say the unit tests covered the wraparound. No test takes `Ring.Rpc` across 2^32, neither in the repository nor in #46. The two new tests in #46 only check that the ring rejects impossible indices. I've since run a separate test that pushed just over 2^32 requests through `Ring.Rpc.Front` and `Ring.Rpc.Back` in one process, without Xen. At the wrap, the backend on main read past the 200 queued requests. With #46, every request and response arrived once and in order.
+I was also wrong, here and in #46, to say the unit tests covered the wraparound. The existing tests don't take `Ring.Rpc` across 2^32, and the two new tests in #46 only check that the ring rejects impossible indices. I've since run a separate test that pushed just over 2^32 requests through `Ring.Rpc.Front` and `Ring.Rpc.Back` in one process, without Xen. At the wrap, the backend on main called the handler 201 times for 200 queued requests. With #46, every request and response arrived once and in order.
 
 <details><summary>Test program, commands and output on main and with #46</summary>
 

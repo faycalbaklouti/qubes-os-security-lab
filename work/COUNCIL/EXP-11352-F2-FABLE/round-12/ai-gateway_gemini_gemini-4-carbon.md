@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md`, load any required skills and context files, inspect the submission artifacts, and produce the review strictly in the requested format. I'll stop when the complete review matching every section required by `PROMPT.md` is delivered.

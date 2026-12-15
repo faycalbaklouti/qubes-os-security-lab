@@ -1,77 +1,99 @@
 # EXP-U39 Xen MSI, MSI-X and IOMMU bugs under Xen's own security policy
 
-Two of the seven bugs are security issues under Xen's own rules, and both were shown live on the shipped Qubes OS 4.3.2 hypervisor: the MSI-X descriptor freed without RCU (08) and the stale MSI-X table entry after a forced detach (09). The other five need either the privileges of a device model or stub domain over its guest (01, 03, 04, 05), which Xen's rules explicitly class as ordinary bugs, or show no effect outside the guest's own device (02). They stay in our tracker.
+Three of the seven bugs are security issues under Xen's own rules. All three were reproduced on the shipped Qubes OS 4.3.2 hypervisor and on a rebuild of the same source, and went away with a test change:
 
-Texts read on 2026-12-15:
+- 08: an HVM guest with an assigned MSI-X device can crash the host.
+- 02: a guest can leave its device's MSI-X bookkeeping in Xen broken, so the device's next owner gets no MSI-X interrupts.
+- 09: after a forced detach, the old owner can mask the new owner's interrupts.
 
-- xen.git `staging` at `3ddf525d3708` (2026-12-15 09:06 +01:00): `AGENTS.md` (section 1 rule 1, section 5.1) and `SUPPORT.md`.
-- The security policy page, https://xenproject.org/developers/security-policy/ (v3.30, 12 Nov 2026).
+The other four (01, 03, 04, 05) need the privileges of a device model over its own guest, which Xen's `AGENTS.md` names as an ordinary bug. They stay in our tracker.
+
+Texts read on 2026-12-15: xen.git `staging` at `217b999d4264` (12:16 UTC; `AGENTS.md` and `SUPPORT.md` unchanged since `3ddf525d3708`), and the security policy page https://xenproject.org/developers/security-policy/ (v3.30, 12 Nov 2026). Line numbers below are at `217b999d4264`.
 
 ## Result
 
-| Bug | Least privileged party that triggers it | Effect | Under Xen's policy | Goes to |
+| Bug | Least privileged party that triggers it | Effect shown | Under Xen's policy | Goes to |
 |---|---|---|---|---|
-| 08 `msi_free_irq()` frees MSI-X descriptors while `msixtbl_addr_to_desc()` walks them | the kernel of an HVM guest with an assigned MSI-X device, two vCPUs racing (MMIO reads of its MSI-X table against MSI-X disable) | host crash, shown 2 of 2 runs from default `sys-usb` and `sys-net` on shipped `xen-hypervisor-4.19.6-7` (EXP-U55-ver) | security | report to xen-devel, Cc security@ |
-| 09 `deassign_device()` leaves the old owner's MSI-X table entry; `msixtbl_find_entry()` matches by address only | the kernel of the old owner, after an administrator ran `xl pci-detach -f` while one of its vectors was still bound | masks and unmasks the next owner's interrupts for the device and reads its mask bits; shown with dom0 as next owner, negative control without a bound vector (EXP-U55-ver) | security, low priority | report to xen-devel, Cc security@ |
-| 01 VT-d `alloc_remap_entry()` returns the end of the free block for multi-vector MSI | device model or stub domain privileges (raw `PHYSDEVOP_map_pirq` with `MAP_PIRQ_TYPE_MULTI_MSI`) | other devices' interrupts lost | not security (step 1) | tracker |
-| 03 `MAP_PIRQ_TYPE_MULTI_MSI` with an explicit pirq skips the count check | same | host crash | not security (step 1) | tracker |
-| 04 `PT_IRQ_TYPE_MSI` bind on a GSI pirq | device model privileges (raw `XEN_DOMCTL_bind_pt_irq`) | host crash | not security (step 1) | tracker |
-| 05 `msixtbl_pt_register()` on an MSI-only device | same | host crash | not security (step 1) | tracker |
-| 02 an MSI enable while MSI-X vectors are mapped drops the MSI-X table and PBA from `mmio_ro_ranges` | shown with device model rights plus I/O memory access; possibly an unprivileged guest through the stock device model (source reading only, see below) | the guest's own device loses Xen's write protection on its MSI-X table; no effect beyond that device shown | not security on current evidence (step 3) | tracker, open point recorded |
+| 08 `msi_free_irq()` frees an MSI-X descriptor that `msixtbl_addr_to_desc()` may be walking | the kernel of an HVM guest with an assigned MSI-X device and two vCPUs | host crash on release builds: shipped package, 3 of 3 runs (2 by EXP-U55-ver, 1 here) | security, sec:mid | report to xen-devel, Cc security@ |
+| 02 `__pci_enable_msi()` takes MSI-X away from an entry that stays set up | the kernel of an HVM guest with an assigned device that has both MSI and MSI-X, through the stock device model | after the guest shuts down, the device's next owner gets no MSI-X interrupts; every MSI-X map returns `-ENODATA` | security, sec:low | report to xen-devel, Cc security@ |
+| 09 `deassign_device()` leaves the old owner's MSI-X state; `msixtbl_find_entry()` matches by address only | the kernel of the old owner, after an administrator ran `xl pci-detach -f` while one of its vectors was bound | the old owner masks and unmasks the new owner's MSI-X vectors and reads their mask bits (dom0 as new owner) | security, sec:low | report to xen-devel, Cc security@ |
+| 01 VT-d `alloc_remap_entry()` returns the end of the free block for a multi-vector MSI | the privileges of a device model over its target (`PHYSDEVOP_map_pirq`, `MAP_PIRQ_TYPE_MULTI_MSI`) | dom0's AHCI remapping entry overwritten | ordinary bug (step 1) | tracker |
+| 03 `MAP_PIRQ_TYPE_MULTI_MSI` with an explicit pirq skips the count check | same | host crash, `GENERAL PROTECTION FAULT` in `pci_enable_msi()` | ordinary bug (step 1) | tracker |
+| 04 `PT_IRQ_TYPE_MSI` bind on a GSI pirq | same (`XEN_DOMCTL_bind_pt_irq`) | not reproduced here: the bind stops at `-EBUSY` because dom0's pciback still has the GSI bound | ordinary bug (step 1) | tracker |
+| 05 `msixtbl_pt_register()` on an MSI-only device | same | host crash, `FATAL PAGE FAULT` in `msixtbl_pt_register()` | ordinary bug (step 1) | tracker |
 
-Where the brief said 09 stays in the tracker, that was for lack of a shown effect. The orchestrator's note of 15 Dec asks to fold EXP-U55's stale-entry evidence into the matching item. EXP-U55-ver's own table names it "EXP-U55-02 (EXP-U39-09)", so the matching item is 09, not 02.
+02 changed since EXP-U39-ver rated it "no effect beyond the guest's own device": the cross-domain effect above was found and run in this lane on 15 Dec. 09 was in the brief's tracker list for lack of an effect; EXP-U55-ver (15 Dec) showed one, and the orchestrator asked to fold that evidence in.
 
 ## The policy texts
 
-### Security policy page
+`AGENTS.md`, rules for AI assistants, section 5.1:
 
-The page defines the reporting and embargo process. For which bugs count, it points to `SUPPORT.md`: "Specific information about features with security support can be found in ... SUPPORT.md in the releases' tar ball and its xen.git tree".
+- Step 1, security when the party is "an unprivileged guest: the kernel of a PV, HVM or PVH guest on x86 ... through hypercalls, emulated instructions and devices, MMIO and port I/O ... or several vCPUs racing each other" (297-300), "a guest attacking another guest" (302), or "a driver domain or a passed-through device, within the limits `SUPPORT.md` states for PCI passthrough" (303-304).
+- Step 1, not security when triggering it needs "the control domain (dom0), the hardware domain or the host administrator: they are trusted" (309-310), or "the privileges of a device-model or stub domain over its target domain. A stub domain is considered secure until it has been compromised, so the attacker would first have to gain control of it. Fixing such a defect is defence in depth: worth doing, in public, as a bug" (313-317).
+- Step 3, security when the effect is "denial of service of the host or of another domain: a crash, a reachable `BUG()`, `panic()` or fatal fault ..." (342-344). "An effect that stays inside the domain that caused it ... is a bug, not a security issue" (347-348). "If steps 1 to 3 all say yes, or you cannot rule one of them out, treat it as a security issue" (350-351).
+- Line 22: where `AGENTS.md` and `SUPPORT.md` disagree, `SUPPORT.md` wins.
 
-### SUPPORT.md at 3ddf525d3708
+`SUPPORT.md`:
 
-- `IOMMU`, lines 90-93: "Status, Intel VT-d: Supported".
-- `x86/PCI Device Passthrough`, lines 890-911: "Status, x86 HVM: Supported, with caveats". "Only systems using IOMMUs are supported." (895). "Passing through of devices sharing resources with another device is not security supported. Such sharing could e.g. be the same line interrupt being used by multiple devices, one of which is to be passed through, or two such devices having memory BARs within the same 4k page." (897-900). "Because of hardware limitations (affecting any operating system or hypervisor), it is generally not safe to use this feature to expose a physical device to completely untrusted guests. However, this feature can still confer significant security benefit when used to remove drivers and backends from domain 0 (i.e., Driver Domains)." (904-911).
-- `Linux device model stubdomains`, lines 259-266: "Status: Supported, with caveats. Any issue in the stubdomain affecting only the guest it is servicing or itself will not be regarded a security issue."
-- `Device Model Stub Domains`, lines 766-771: "Status: Supported, with caveats. Vulnerabilities of a device model stub domain to a hostile driver domain (either compromised or untrusted) are excluded from security support."
-- `Security supported`, lines 1208-1248: "Supported, with caveats: This feature is security supported only under certain conditions, or support is given only for certain aspects of the feature".
-- There is no x86 MSI or MSI-X entry (the only `MSI` match is the Arm GICv3 ITS, line 108), so MSI and MSI-X handling for assigned devices falls under PCI passthrough and the IOMMU.
+- "Status, Intel VT-d: Supported" (93).
+- x86/PCI Device Passthrough: "Status, x86 HVM: Supported, with caveats" (893); "Only systems using IOMMUs are supported" (895); devices sharing an interrupt line or a 4k BAR page with another device are "not security supported" (897-900); "Because of hardware limitations ... it is generally not safe to use this feature to expose a physical device to completely untrusted guests" (905-908).
+- Linux device model stubdomains: "Supported, with caveats. Any issue in the stubdomain affecting only the guest it is servicing or itself will not be regarded a security issue" (259-266).
+- Device Model Stub Domains: "Supported, with caveats. Vulnerabilities of a device model stub domain to a hostile driver domain (either compromised or untrusted) are excluded from security support" (766-771).
+- There is no x86 MSI or MSI-X entry, so MSI and MSI-X handling for assigned devices falls under PCI passthrough and the IOMMU.
 
-### AGENTS.md at 3ddf525d3708, section 5.1 (lines 290-351)
-
-Line 22 says that where `AGENTS.md` and `SUPPORT.md` disagree, `SUPPORT.md` wins. They don't disagree on the points used here: the `SUPPORT.md` stub domain entries cover issues inside a stub domain and hostile driver domains, and neither says that a compromised stub domain's use of its own privileges over its guest is security supported.
-
-Step 1, who can trigger it. Security when the party is "an unprivileged guest: the kernel of a PV, HVM or PVH guest on x86 ... through hypercalls, emulated instructions and devices, MMIO and port I/O ... or several vCPUs racing each other" (297-300), "a guest attacking another guest" (302), or "a driver domain or a passed-through device, within the limits `SUPPORT.md` states for PCI passthrough" (303-304). Not security when triggering it needs "the control domain (dom0), the hardware domain or the host administrator: they are trusted" (309-310), or "the privileges of a device-model or stub domain over its target domain. A stub domain is considered secure until it has been compromised, so the attacker would first have to gain control of it. Fixing such a defect is defence in depth: worth doing, in public, as a bug" (313-317). The same step excludes debug or verbose options (`iommu=verbose`, `iommu=debug`, `DEBUG` builds) and debug key handlers.
-
-Step 2, is the feature security supported (327-335): "Supported" is covered; a defect that exists in no released version is fixed in public.
-
-Step 3, the effect (336-351): security when it is "denial of service of the host or of another domain: a crash, a reachable `BUG()`, `panic()` or fatal fault ..." (342-344) or "disclosure of hypervisor or other-domain data". "An effect that stays inside the domain that caused it (a guest that can crash or confuse only itself) is a bug, not a security issue." (347-348). "If steps 1 to 3 all say yes, or you cannot rule one of them out, treat it as a security issue." (350-351).
+The policy page defines the reporting and embargo process and points to `SUPPORT.md` for which features have security support.
 
 ## Question 1: is the attacker position inside Xen's security support?
 
-A compromised stub domain or device model of an HVM guest with an assigned device (01, 03, 04, 05, and 02 as shown): no. Lines 313-317 name exactly this position as not a security issue, and `SUPPORT.md` line 265 adds that an issue in the stub domain affecting only its guest or itself is not one either. EXP-U39-ver established that each of these needs a raw `PHYSDEVOP_map_pirq` or `XEN_DOMCTL_bind_pt_irq` call that the shipped device model never makes: libxc and QEMU never use `MAP_PIRQ_TYPE_MULTI_MSI` (01, 03), QEMU binds INTx first (04), and QEMU passes a table address only for MSI-X (05). One older precedent points the other way: XSA-238 (2017) said "Malicious or buggy stub domain kernels or tool stacks otherwise living outside of Domain0 can mount a denial of service attack which, if successful, can affect the whole system." The 2026 `AGENTS.md` text is newer and names this case directly, so it decides here.
+01, 03, 04, 05: no. Each needs a raw `PHYSDEVOP_map_pirq` or `XEN_DOMCTL_bind_pt_irq` call that the stock device model never makes. EXP-U39-ver read libxc and QEMU: neither uses `MAP_PIRQ_TYPE_MULTI_MSI` (01, 03), QEMU binds INTx first (04), and QEMU passes a table address only for MSI-X (05). So the least privileged party is a compromised device model in its stub domain, acting on its own target. `AGENTS.md` 313-317 names exactly this position as an ordinary bug. `SUPPORT.md` doesn't say otherwise: its two stub domain entries are about vulnerabilities of the stub domain itself (an issue in the stub domain that reaches only its guest; attacks by a hostile driver domain), not about hypervisor bugs that a compromised stub domain can reach. So line 22 doesn't come into play.
 
-The kernel of an unprivileged HVM guest with an assigned device (08, 09): yes. 08 is "the kernel of a ... HVM guest ... through ... MMIO ... or several vCPUs racing each other", and 09 is "a guest attacking another guest". The PCI passthrough caveats were checked against EXP-U55-ver's runs. The VT-d IOMMU was on with interrupt remapping, and neither test device shared an interrupt line or a 4k BAR page with another device. The hardware-limitation caveat is about what a device can do on its own, not about Xen's own MSI-X emulation code; XSA-237 (2017) is a precedent for MSI bugs with assigned devices being treated as security issues. No debug option was involved: EXP-U55-ver ran the shipped release build with the Qubes default options plus a serial console.
+Two older advisories went the other way: XSA-238 (2017) and XSA-276 (2018) treated a stub domain crashing the host as a security issue. `AGENTS.md` (December 2026) is the maintainers' current written rule, and Xen's security team hasn't answered our private report of 10 Dec, a similar stub domain bug in `pt_irq_create_bind()`, so there is no newer answer either way. Our lane XEN-KITS-PUBLIC reads the same texts as "security, step 1 disputed" for its ioreq kit (a page freed while still mapped). That disagreement is recorded for the orchestrator in SUMMARY.md. If Xen answers the ioreq report that this attacker is in scope, these four become security reports.
 
-09 needs an administrator to run `xl pci-detach -f` while the old owner still has a vector bound. The administrator performs a documented operation and is not the attacker; the old owner keeps using the state that the operation leaves behind. XSA-302 (2019) treated deassignment as a valid precondition for a security issue. If this is read as needing the host administrator, step 3's last sentence still applies: the administrator exclusion can't be ruled in with confidence, so it is treated as security, at low priority because the forced detach is opt-in and Qubes OS tools never reach it.
+08: yes. It is "the kernel of a ... HVM guest ... through ... MMIO ... or several vCPUs racing each other": one vCPU reads the guest's own MSI-X table while the other enables and disables MSI-X.
 
-## Question 2: is the effect a security issue under Xen's policy?
+02: yes. The guest kernel writes its device's MSI control register. The stock device model passes the enable on as `PHYSDEVOP_map_pirq` with `MAP_PIRQ_TYPE_MSI`, which it does for every guest (QEMU `xen_pt_msgctrl_reg_write()`, no check for active MSI-X). That is "emulated ... devices", and the effect reaches the device's next owner, "a guest attacking another guest".
 
-- Host crash (08): yes, "denial of service of the host ... a crash ... fatal fault". The crash is a fatal page fault in `msixtbl_addr_to_desc()` on list poison, on the release build.
-- Another domain's interrupts masked (09): yes, "denial of service ... of another domain". dom0 didn't see a USB tablet until the old owner unmasked the vector. The old owner also reads one mask bit per vector of the new owner, which is a small disclosure of other-domain state.
-- Host crash caused through a stub domain (03, 04, 05) and another device's interrupts lost (01): these effects would qualify, but step 1 already excludes the trigger.
-- Write protection dropped (02): no effect outside the guest's own device was shown. With interrupt remapping on, MSIs sent from rewritten table entries pass the same source-ID check as before. The assigned device can already send any MSI message by DMA, so a writable table gives the guest no new reach. Line 347 classes an effect that stays inside the causing domain as a bug.
+09: yes, with one condition. The old owner's kernel writes through its old MSI-X table address; that is "a guest attacking another guest". It needs an administrator to have run `xl pci-detach -f` while one of the guest's vectors was still bound. The administrator performs a documented operation and isn't the attacker; the guest uses state that the operation leaves behind. XSA-302 (2019) is a precedent for deassignment as the setting of a security issue. If this reads as "needs the host administrator", line 350 still applies, since that can't be ruled in with confidence. The forced detach is opt-in and the Qubes OS tools never use it, hence low priority.
 
-Open point on 02, recorded for the tracker note and not claimed anywhere: in QEMU 9.0.2, `xen_pt_msgctrl_reg_write()` maps an MSI pirq when the guest sets MSI enable, without checking whether MSI-X is active, and the Qubes stub domain patches don't touch that path. Xen's `__pci_enable_msi()` (`msi.c` 1014-1019) then calls `__pci_disable_msix()`, and `_pci_cleanup_msix()` (1080-1107) drops the table and PBA from `mmio_ro_ranges` once `used_entries` reaches 0. So an unprivileged guest might reach 02 without device model rights. This was read, not run. If a later run shows an effect beyond the guest's own device, 02 must be judged again.
+Passthrough caveats, for 08, 02 and 09: the IOMMU was on with interrupt remapping, and no test device shared an interrupt line or a 4k BAR page with another device. The hardware-limitation caveat is about what a device can do on its own. Here the broken state is Xen's own (its MSI-X emulation and its per-device MSI-X bookkeeping). No debug option was involved: all runs used release builds with the Qubes OS default Xen options plus a serial console.
 
-## Code and versions for the two security bugs
+## Question 2: is the effect a security issue there?
 
-- 08: `xen/arch/x86/msi.c` `msi_free_irq()` lines 545-567, `list_del()` and `xfree()` at 564-565. `xen/arch/x86/hvm/vmsi.c` `msixtbl_addr_to_desc()` lines 201-222 walks `entry->pdev->msi_list` at 216, and its callers take only `msixtbl_rcu_lock` (`msixtbl_read()` 341, `msixtbl_write()` 414, `msixtbl_range()` 519). This RCU lock covers the per-domain list of table entries, not `pdev->msi_list`.
-- 09: `xen/drivers/passthrough/pci.c` `deassign_device()` lines 894-959 reassigns the device without touching the old owner's MSI-X table entry or bound vectors. `xen/arch/x86/hvm/vmsi.c` `msixtbl_find_entry()` lines 187-199 matches the guest address only, with no check that the domain still owns `entry->pdev`.
-- Affected versions: the same code is in every release from RELEASE-4.19.0 to RELEASE-4.22.1, on `stable-4.19` and `stable-4.22`, and on `staging` `3ddf525d3708`. The list walk has its current form since `43147e03e8` ("x86/MSI-X: cleanup", June 2015, first in RELEASE-4.6.0). Only x86 is affected.
+- 08, host crash: yes, "a crash ... fatal fault". `FATAL PAGE FAULT` in `msixtbl_addr_to_desc()` on list poison, release build.
+- 02, the next owner loses MSI-X for the device: yes, "denial of service ... of another domain". The next owner (an HVM qube in the test) saw its device model fail every MSI-X mapping with `-ENODATA` and got no interrupts from the device. Limits: only the device the attacking guest had; the device needs both MSI and MSI-X (most NICs, USB and NVMe controllers do); the state stays in Xen until the device's PCI state is rebuilt (a host reboot in these runs; nothing else was tried).
+- 09, the new owner's vectors masked: yes, "denial of service ... of another domain". dom0 didn't see a USB tablet until the old owner unmasked. The old owner also reads one mask bit per vector of the new owner, a small disclosure of other-domain state.
+- 01, 03, 04, 05: the effects (host crash, another device's interrupts lost) would qualify, but step 1 already excludes the trigger.
 
-## Duplicate search (2026-12-15, before 10:00 UTC)
+## Reproduction in this lane: three arms
 
-- xen.git: no fix on `staging` `3ddf525d3708`, `master` `e1b61f9f54f7`, `stable-4.19` `43da705865`, `stable-4.20` `363053a414`, `stable-4.21` `ae2d744193` or `stable-4.22` `0de4c39a86`. Commits since 2026-09-01 touching `msi.c`, `vmsi.c`, `pci.c`, `intremap.c`, `irq.c`, `physdev.c` and `passthrough/x86/hvm.c` are in `in/dup/git.txt`; none addresses these bugs.
-- XSAs: the published titles up to XSA-551 don't match (the closest are XSA-549, an IO-APIC MMIO crash; XSA-476, libxl leaving BAR permissions after unplug; and XSA-237, MSI mapping in 2017). XSA-533, 534 and 536-541 were embargoed until 2026-12-15 12:00 UTC. They must be read before anything is queued.
-- xen-devel: lore.kernel.org refused scripted queries (403, then a bot check), and aws2 has no browser. The lists.xenproject.org thread indexes for 2026-09 to 2026-12 have no report of either bug. The only MSI-X series there is the vPCI refactoring (`xen/drivers/vpci/msix.c`), which is different code.
-- Ours: no Xen MSI item in `tracker/docs/submissions.md`. The judge queue holds only EXP-U55-ver's two items (held, never sent), and the orchestrator asked this lane to send one report per bug in their place. Tracker patch 0013 (published 5 Dec) and the H3 and XK kit `04-msix-desc-rcu` (held) cover the race and were never sent to Xen. XEN-KITS-PUBLIC judges ten other kits, with no overlap.
+Private nested lab, Qubes OS 4.3.2 under KVM with emulated VT-d and interrupt remapping (KSM on at L0), Qubes OS default Xen options plus `console=vga,com1 com1=115200,8n1 noreboot`. A spare e1000e is attached to sys-net and an xHCI with MSI and MSI-X to sys-usb; for 01, 03, 04 and 05 an MSI-only AHCI is attached to sys-net, and a test program was added to the stub domain images (originals restored at the end). The arms:
+
+1. shipped `xen-hypervisor-4.19.6-7.fc41` (`rpm -V` clean), sha256 `03dbf51f...`;
+2. my release build of the same source (4.19.6 plus the 80 Qubes patches and config, gcc 13.3) with seven test changes, one per bug, sha256 `5cc46915...`;
+3. the same build without the changes, sha256 `b026ff7d...`.
+
+| Bug | Arm 1, shipped | Arm 2, with the test changes | Arm 3, changes reverted |
+|---|---|---|---|
+| 08 | crash after 675 s (sys-net) | no crash in 1,200 s, 19,437 toggles | pending, 1,800 s budget |
+| 02 | attack: next owner's USB broken; control: works | attack and control: work | attack: broken |
+| 09 | tablet not seen while masked, seen after unmask | the stale write doesn't reach dom0's vector | tablet not seen while masked |
+| 01 | dom0's AHCI entry overwritten | kept | overwritten |
+| 03 | crash, `GENERAL PROTECTION FAULT` | `-EDOM`, host up | crash |
+| 05 | crash, `FATAL PAGE FAULT` | `-EINVAL`, host up | pending |
+| 04 | `-EBUSY`, host up (not reproduced) | `-EINVAL` | pending |
+
+The test changes are internal, never sent: 08 unlinks with `list_del_rcu()` and frees after an RCU grace period; 02 makes `__pci_enable_msi()` return `-EBUSY` while MSI-X entries exist; 09 unbinds and unmaps the old owner's MSI pirqs in `deassign_device()`. Arm 2 is one build with all seven, so each arm-2 result shows only that the combined build fixes it.
+
+## Code and versions for the three security bugs
+
+- 08: `xen/arch/x86/msi.c` `msi_free_irq()` 545-567 unlinks with `list_del()` and frees with `xfree()` (564-565). `xen/arch/x86/hvm/vmsi.c` `msixtbl_addr_to_desc()` 201-222 walks `entry->pdev->msi_list` (216). Its callers hold only `msixtbl_rcu_lock` (`msixtbl_read()` 341, `msixtbl_write()` 414, `msixtbl_range()` 519, `msix_write_completion()` 767), which covers the domain's table entries, not `pdev->msi_list`. The walk has its current form since `43147e03e8` ("x86/MSI-X: cleanup", June 2015, first in RELEASE-4.6.0).
+- 02: `xen/arch/x86/msi.c` `__pci_enable_msi()` 1014-1019 calls `__pci_disable_msix()` on an MSI-X entry that stays mapped. That ends in `_pci_cleanup_msix()` (1142), which decrements `used_entries` (1082) and, at zero, drops the table and PBA from `mmio_ro_ranges` and zeroes `table.first` (1084-1105). When the entry is torn down later, `pci_disable_msi()` (1193-1198) runs the same cleanup again and `used_entries` wraps. `msix_capability_init()` then skips the table set-up (800) and returns `-ENODATA` because `table.first` is 0 (853-857). The `MSI-X already in use` path has its current form since `236e13ce60` (June 2015, RELEASE-4.6.0).
+- 09: `xen/drivers/passthrough/pci.c` `deassign_device()` 894-959 moves the device without undoing the old owner's MSI pirqs or its MSI-X table entry. `xen/arch/x86/hvm/vmsi.c` `msixtbl_find_entry()` 187-199 matches the guest address only, since `34097f0d30` (March 2009, RELEASE-4.0.0).
+- The same code is on `stable-4.19` `43da705865dd`, `stable-4.20` `539665a2a21a`, `stable-4.21` `2e40b1f2c8e3`, `stable-4.22` `1d52afd7cac4` and `staging` `217b999d4264` (checked by reading). Only x86 is affected. None of the 80 Qubes patches touches these files.
+
+## Duplicate search (2026-12-15, 15:00 UTC)
+
+- xen.git: no fix on the branches above or on `master` (`217b999d4264`). The eight `staging` commits after `3ddf525d3708` are today's XSA fixes and touch none of these files.
+- XSAs: none of the titles up to XSA-551 matches, including XSA-533, 534 and 536-541 released today at 12:00 UTC. The nearest are XSA-537 (IOMMU flushing in `XENMEM_add_to_physmap`) and XSA-549 (IO-APIC MMIO crash).
+- xen-devel, December index up to msg01163: no report of these bugs. Nearby but different: "x86/irq: Return -EEXIST from map_domain_pirq()" (msg00643, Jason Andryuk), our "x86/passthrough: validate PCI device and intx bounds in pt_irq" (msg00879) and the vPCI MSI-X refactoring.
+- Ours: no Xen MSI item in `tracker/docs/submissions.md`. The judge queue holds EXP-U55-ver's two items for 08 and 09 (`items/` and `held/`, never sent); these reports replace them. Tracker patch 0013 (5 Dec) and the H3 kit `04-msix-desc-rcu` (held) cover 08 and were never sent to Xen.

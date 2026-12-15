@@ -1,0 +1,10 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Double negation under D0 check S8 in paragraph 3 ("No test takes `Ring.Rpc` across 2^32, neither in the repository nor in #46.") | Remove the double negation so the sentence negates only once, either by keeping the negated subject and joining the two locations with an ordinary coordinating conjunction, or by placing both locations in a single correlative negative subject with an affirmative verb.
+- Unintroduced definite count under D2.6, W8, and T2 in paragraph 3 ("At the wrap, the backend on main read past the 200 queued requests.") because the 200-request batch size appears only inside the collapsed fold, leaving the visible text dependent on the fold | Either mention the per-round batch size in the preceding sentence or drop the unintroduced number from this sentence and refer to the queued batch in general terms so the visible prose stands on its own.
+- Disclosure trailer accuracy under AGENTS.md rule 4 and D5.1 ("Written with AI assistance (numbers, test and reply by Claude Opus 5.5, reviewed by GPT 6.3 Astra and Gemini 4 Neon).") | Before posting, check the final round 3 council record and include any additional reviewer model that completes a critique in this round.
+
+CHOICE: Option B from PLAN.md (implemented by this draft: answer palainp's newest comment 7736234122 first with the live #46 results, give neutral wraparound rates, correct both earlier misstatements, and include the standalone in-process 2^32 test in a fold without changing #46). This matches Mirage maintainers' expectation that claims be directly checkable (https://github.com/reynir/qubes-mirage-ssh-agent/issues/19) while avoiding extra issue-shaped code churn on #46 (palainp, https://forum.qubes-os.org/t/ongoing-public-mass-llm-security-analysis-of-qubes-os/44428/101), and follows D5.1 and D2.6 by putting the direct answer first and folding the reproducer. Option A leaves the wraparound claim unverified after retracting the unit-test claim, and Option C leaves both palainp's first comment and the quoted false test claim uncorrected.
+
+VERDICT: ready after the non-blocking changes

@@ -50,3 +50,23 @@ The repository has no CI and no unit tests: Salt formulas packaged by spec files
 Must keep working: Debian (dash) clients, `~/log` with one request line per call, the remote format `add-remote` writes, and the server side (unchanged).
 
 Diff size: `1 file changed, 1 insertion(+), 1 deletion(-)` before and after.
+
+## Decision after round 1 (15 Dec 2026)
+
+Code: option B (commit 2020c198, tree 3ba53389a23e0e600bc0a2d3478c5cec0d2cb3c7): the logging line becomes `echo $GIT_EXT_SERVICE $2 $3 | tee -a  /home/user/log > /home/user/log2 &`, a removal of the subshell and `exec cat` only. The trailing `&` stays (beyond the bug). Commit message: option 2, reworded:
+
+```
+Sys-git - fix git hanging on clients where /bin/sh is bash
+
+Clone, pull and push through sys-git often hang or fail on clients
+whose /bin/sh is bash, such as Fedora templates. git-qrexec logs
+each request in a background pipeline that also runs cat. Under
+bash, that cat reads part of the data from git, and
+qrexec-client-vm never gets it. dash gives the background job
+/dev/null as input, so Debian clients work.
+
+The log only needs the request line, so drop cat from the logging
+pipeline. Both log files still get the request line.
+```
+
+Evidence for B: shell syntax checks; the container check on Fedora 42, 43, 44 and Debian 13 with both logs verified (20 of 20 runs forwarded every byte and left only the request line in every shell); the RPM payload; the live run on Qubes OS 4.3.2 (bare metal) is queued. Answers to every point: COUNCIL round-1/RESPONSES.md.

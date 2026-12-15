@@ -1,15 +1,17 @@
-From 374b19e61ccad0470126fe544861999536248850 Mon Sep 17 00:00:00 2001
+From d36d6e2ef8f76018ca7962062d3a82eac98d2674 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 11:52:10 +0000
 Subject: [PATCH 2/2] pulse: unref the operation returned by pa_stream_cork()
 
 pa_stream_cork() returns a pa_operation with a reference for the
-caller, and pacat-simple-vchan never drops it. So every cork request
-leaks one, and a qube that keeps sending cork commands makes the
-process in dom0 keep growing.
+caller, and pacat-simple-vchan never drops it. So each successful call
+leaks one operation. A qube that keeps sending UNCORK commands makes
+the audio daemon keep growing.
 
-Drop the reference right away, as is already done for the drain
-operations.
+Drop the reference right away, as the callers of pa_stream_drain()
+already do. pa_stream_cork() returns NULL for a stream that isn't
+ready. pa_operation_unref() doesn't accept NULL, so the helper checks
+for it.
 ---
  pulse/pacat-simple-vchan.c | 19 +++++++++++++------
  1 file changed, 13 insertions(+), 6 deletions(-)

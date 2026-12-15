@@ -1,0 +1,32 @@
+From 2020c19892fa49b936ca4208a515b368ac9d416f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 14:42:55 +0000
+Subject: [PATCH] Sys-git - fix git hanging on clients where /bin/sh is bash
+
+Clone, pull and push through sys-git often hang or fail on clients
+whose /bin/sh is bash, such as Fedora templates. git-qrexec logs
+each request in a background pipeline that also runs cat. Under
+bash, that cat reads part of the data from git, and
+qrexec-client-vm never gets it. dash gives the background job
+/dev/null as input, so Debian clients work.
+
+The log only needs the request line, so drop cat from the logging
+pipeline. Both log files still get the request line.
+---
+ git/git-qrexec | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/git/git-qrexec b/git/git-qrexec
+index 22eb13e..c9cef16 100755
+--- a/git/git-qrexec
++++ b/git/git-qrexec
+@@ -2,5 +2,5 @@
+ 
+ VMNAME=$1
+ 
+-( echo $GIT_EXT_SERVICE $2 $3; exec cat)| tee -a  /home/user/log > /home/user/log2 &
++echo $GIT_EXT_SERVICE $2 $3 | tee -a  /home/user/log > /home/user/log2 &
+ (echo $GIT_EXT_SERVICE $2 $3; exec cat) | qrexec-client-vm $VMNAME qubes.Git+$3
+-- 
+2.43.0
+

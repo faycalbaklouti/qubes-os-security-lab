@@ -36,3 +36,6 @@ finding unknown; verification Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Car
 ## Round 2 decision (15 Dec 2026, Claude Opus 5.5)
 Shape: pointer plus one fold with my own clean run (decided in round 1).
 Facts: one sentence on qrexec#244 (dbc3ac8; cherry-pick 0a3835f in v4.3.15) added on 15 Dec; S2 split.
+
+## Round 3 decision (15 Dec 2026, Claude Opus 5.5)
+Round 3 text: GPT's five non-blocking points applied; Actual shows output lines without the commands; the starting state is stated.

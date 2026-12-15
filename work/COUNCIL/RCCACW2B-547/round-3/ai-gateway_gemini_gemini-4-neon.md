@@ -1,0 +1,1 @@
+I read this as a review task - I will read PROMPT.md and all referenced files, perform the requested review thoroughly, and return a final message containing only the sections PROMPT.md specifies. I'll stop when the review is complete and formatted strictly per PROMPT.md.

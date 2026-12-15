@@ -1,0 +1,1 @@
+I read this as a council review task - I will read the prompt instructions and the referenced artifacts, evaluate them thoroughly against the review criteria, and return a review-only response containing only the requested sections. I'll stop when the review verdict and all required sections are delivered.

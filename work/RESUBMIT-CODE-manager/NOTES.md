@@ -33,3 +33,7 @@ Mechanical warnings for the draft:
 - Test build: the test spec has no changelog entry for RPM's source date. The build exited zero. The production module and test SHA-256 values match the draft.
 
 Round 2 began waiting at 14:17 UTC. At 14:41 UTC all 48 critic slots were occupied, with 79 councils in progress. The scheduler reserves 6 slots for other work. No capacity settings were changed.
+
+skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-submission-council qubes-maintainer-review qubes-manager guide desktop-ui bun github omo-relay coding-agent-sessions git programming 2026-12-15T15:10Z
+
+Recovery by openai/gpt-6.3-astra. The 14:13 UTC snapshot still matches the saved thread and diff byte for byte. At 15:09 UTC round 2 had a prompt and no verdict. The lab service was waiting on the shared package lock with an empty log and the stock Manager RPM installed.

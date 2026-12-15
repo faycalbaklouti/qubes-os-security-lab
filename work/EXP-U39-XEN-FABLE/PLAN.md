@@ -1,35 +1,50 @@
-# PLAN: EXP-U39 Xen MSI-X reports under Xen's own policy
+# PLAN: three patchless Xen reports from EXP-U39 (08, 02, 09)
 
-Problem: two EXP-U39 bugs are security issues under Xen's own rules (CLASSIFY.md). The first, 08, lets an HVM guest with an assigned MSI-X device crash the host. The second, 09, lets the old owner of a force-detached device mask the next owner's interrupts. Xen can't take our patches (no person can sign off, Stefano Stabellini, xen-devel, 15 Dec), so each bug gets a patchless public report to xen-devel with security@xenproject.org in Cc. The other five (01-05) stay in our tracker.
+Problem: three EXP-U39 bugs are security issues under Xen's own rules (CLASSIFY.md). A guest with an assigned MSI-X device can crash the host (08), a guest can break MSI-X on its device for every later owner (02), and after a forced detach the old owner can mask the new owner's interrupts (09). Xen can't take our patches, because no person can sign off under the DCO (Stefano Stabellini, xen-devel msg01088, 15 Dec), so each bug gets a bug report without a patch. 01, 03, 04 and 05 are ordinary bugs under Xen's rules and stay in our tracker.
 
 ## What goes where
 
-| Bug | Kind:priority for Xen | Goes to | Text |
+| Bug | Kind:priority | Goes to | Text |
 |---|---|---|---|
-| 08 MSI-X descriptor freed while being walked | sec:mid | new thread to xen-devel, Cc security@ and get_maintainer.pl for `msi.c` and `vmsi.c` | `mail-1-msix-desc-free-race.txt` |
-| 09 stale MSI-X table entry after forced detach | sec:low | new thread to xen-devel, Cc security@ and get_maintainer.pl for `pci.c` and `vmsi.c` | `mail-2-msix-stale-entry.txt` |
-| 01, 03, 04, 05 | bug:low | tracker only (EXP-U39-ver `tracker-notes.md`) | none new |
-| 02 | bug:low | tracker only, with the open point that the stock device model may let a guest reach it | none new |
+| 08 MSI-X descriptor freed while being walked | sec:mid | new thread to xen-devel, Cc security@ and the `get_maintainer.pl` names for `msi.c` and `vmsi.c` | `mail-08-msix-desc-free-race.txt` |
+| 02 MSI enable while MSI-X is in use | sec:low | same, `msi.c` | `mail-02-msi-enable-breaks-msix.txt` |
+| 09 stale MSI-X table entry after forced detach | sec:low | same, `pci.c` and `vmsi.c` | `mail-09-msix-stale-entry.txt` |
+| 01, 03, 04, 05 | bug:low | tracker only (EXP-U39-ver `tracker-notes.md` plus this lane's runs) | none |
 
-EXP-U55-ver's two held items carry the same two bugs. Per the orchestrator, they are folded into these two mails and not sent separately. Their live runs are cited with the date and run number.
+EXP-U55-ver's two held items cover 08 and 09. These reports replace them, and their runs are folded into the proof folders.
 
 ## Decisions and options
 
-1. Channel. (a) xen-devel with Cc security@, saying the bug is already public and where. (b) security@ alone, as rule 1 of Xen's `AGENTS.md` asks for AI-prepared security reports. Chosen: (a), settled by the orchestrator under the user's standing rule that our research is public from the start. 08 has been public in our tracker since 5 Dec (patch 0013, commit d43756b868). 09 becomes public when its proof folder is published, which happens before the mail goes out. The mail says this in one sentence and doesn't argue about the policy. The security team still gets the mail first-hand through the Cc.
-2. One mail per bug or one combined mail. Chosen: one per bug. The triggers, preconditions, priorities and code owners differ (`msi.c` and `vmsi.c` for 08, `pci.c` and `vmsi.c` for 09), and Xen's `AGENTS.md` 5.4 describes one defect per report. 09 refers to 08 only where the code is shared.
-3. Content, following Stefano's "a short description and a reproducer" and the report contents in `AGENTS.md` 5.4. Visible, in this order: what breaks and for whom; the security grounds (attacker, what they control, boundary, precondition and how common it is, what was shown on what); that it is public and where; a short reproducer as numbered steps; file, function and line at staging `3ddf525d3708`; what a fix has to do, in words; what was run (shipped binary, then my build with a test change, then the same tree with the change reverted) and what wasn't shown; affected versions. Linked only: the proof page with full logs, the reproducer source and the scripts. Left out: any diff, how the bug was found, and other runs that don't change the decision.
-4. Questions (Jan Beulich, 14 Dec: our RFCs had "no specific questions"). 08 asks nothing. 09 asks one question, because two fixes are plausible: should `deassign_device()` drop the old owner's MSI-X state, or should `msixtbl_find_entry()` skip entries whose device the domain no longer owns? Only the second was tested.
-5. Subject. Xen list style is `<area>: <symptom>`, for example `x86/vMSI-X: an HVM guest with an assigned MSI-X device can crash Xen`. The `[kind:priority]` suffix is our label for GitHub issues and PRs, and Xen doesn't label mail by title. Chosen: no suffix in the subject. The kind and priority are recorded in the queue item. Open to the council.
-6. Recipients. To xen-devel. Cc security@xenproject.org plus everyone `get_maintainer.pl` names at `3ddf525d3708` (Jan Beulich `jan@xenproject.org`, Andrew Cooper, Roger Pau Monné, Teddy Astie, Daniel P. Smith). Daniel is listed for XSM/FLASK hooks in those files. The brief says to Cc everyone the tool names, so he stays.
-7. Disclosure. No Signed-off-by, because there is no patch. The last lines are `Models used: ...` and then `Written with AI assistance.`, with each step and model taken from the lane records.
+1. Route. (a) xen-devel with Cc security@, saying where the bug is already public. (b) security@ alone, as rule 1 of Xen's `AGENTS.md` asks for AI-prepared security reports. (a) was set by the orchestrator under the user's rule that our research is public from the start, so it isn't the author's choice. Our lane XEN-KITS-PUBLIC chose (b) after its council, and that difference goes to the mail judge. The body works under either route: only the header block and one sentence change. Under (a) the security team still gets every report first-hand through the Cc.
+2. One mail per bug. The triggers, preconditions, priorities, code owners and fixes differ. Separate reports let Xen assess each defect on its own. Each mail stands alone and doesn't rely on another being read, since list mail from non-subscribers waits for moderation.
+3. Content, following Stefano's "a short description and a reproducer" and `AGENTS.md` 5.4. Visible, in this order:
+   - What breaks and for whom, in one or two sentences.
+   - The security grounds: attacker, what they control, the boundary, the precondition and how common it is, and what was shown on what.
+   - That it is public, with the proof link.
+   - A short reproducer as numbered steps.
+   - Where: file, function and lines at `staging` `217b999d4264`.
+   - What a fix has to do, invariant first, in words.
+   - What was run and what was only read.
+   - Affected versions, with the commit that has the code in its current form.
+   Linked only: the proof page with full logs, the reproducer sources and scripts. Left out: any diff, how the bug was found, and runs that don't change the decision.
+4. Test changes. A patchless report can't show the change, so the mail says in one sentence what the test build changed and what that showed. The proof README describes each change in words, and no file in the proof folder is a diff. Otherwise a reader couldn't tell what arm 2 was.
+5. Questions (Jan Beulich, msg00976: our RFCs had "no specific questions"). 08 asks nothing, because the fix shape follows the existing pattern (`del_msixtbl_entry()` frees table entries after an RCU grace period). 09 asks whether `deassign_device()` should undo the old owner's bindings (what my test build did) or refuse with `-EBUSY` while bindings remain, so the toolstack cleans up first. 02 asks whether `__pci_enable_msi()` should refuse while MSI-X entries exist (what my test build did) or tear them all down.
+6. Subject: Xen list style `<area>: <symptom>`, with prefixes from the files' own history (`x86/msi` is the most common since 2019 for `msi.c`, `x86/vmsi` for `vmsi.c`). No `[kind:priority]` suffix: that is our GitHub label, and Xen doesn't label mail by title. Kind and priority go in the queue item.
+7. Recipients: To xen-devel. Cc security@xenproject.org and everyone `get_maintainer.pl` names at `217b999d4264`: Jan Beulich `jan@xenproject.org`, Andrew Cooper, Roger Pau Monné, Teddy Astie, and Daniel P. Smith for the XSM hooks in `msi.c` and `pci.c`.
+8. Claims. Each mail claims only what was shown, naming the tree and the build type, and says once that the runs were nested under KVM. A race claim says the window was hit, and how often. Affected versions are stated as "same code, checked by reading"; only 4.19.6 was run.
+9. Disclosure. No Signed-off-by, because there is no patch. The last lines are `Models used: ...` from the lane records and then `Written with AI assistance.`
 
-## Reproduction (three arms, private lab on aws3)
+## Reproduction status (CLASSIFY.md has the table)
 
-The lab is nested Qubes OS 4.3.2 (KVM with emulated VT-d and interrupt remapping, KSM on at L0). It boots EXP-U55-ver's scripts with a spare e1000e and xHCI assigned to the default sys-net and sys-usb, the Qubes default Xen options plus a serial console, and `noreboot`. The arms are: (1) the shipped `xen-hypervisor-4.19.6-7.fc41`, with `rpm -V` clean; (2) my release build of 4.19.6 plus the Qubes 4.19.6-7 patch queue and config, with a test change; (3) the same tree with the change reverted, rebuilt. For 08 the test is EXP-U55-ver's race program in sys-net, run to a crash on arms 1 and 3 and for 20 minutes on arm 2. For 09 it is EXP-U55-ver's run 02 sequence (sys-usb is the old owner, dom0 the new one): the stale mask write must reach dom0's vector on arms 1 and 3 and must not on arm 2. The test changes are internal. They show the mechanism, are described in words, and are neither sent nor linked from a mail.
+All three arms are done for 02, 09, 01 and 03. Still running: the reverted arm of 08 (1,800 s budget), 05 and 04, then a shipped re-run of 04. One more run of 02 on the shipped build with the original stub domain images, `rpm -V` clean, so the 02 proof doesn't depend on the test program added for 01 to 05.
 
 ## Final checks before queueing
 
-- Repeat the duplicate search right before writing. Read XSA-533, 534 and 536-541 after their 12:00 UTC release.
-- Council rounds on both mails until clean, then `style-check --kind mail`.
-- Publish-ready proof folder per bug, scrubbed of lab hosts, qube names other than the default system qubes, addresses and lane IDs.
-- One `kind: mail` queue item per mail.
+- Duplicate search once more right before queueing (XSA list, xen-devel index, judge queue).
+- Council rounds on each mail until clean, then `style-check --kind mail --repo xen-project/xen`.
+- One publish-ready proof folder per bug, with no lab host names, no qube names other than the default system qubes and the role "next owner", no addresses and no lane IDs.
+- One `kind: mail` queue item per mail. Its notes say it replaces EXP-U55-ver's items and give the route conflict.
+
+## Decision after council round 1 (plan of 10:11 UTC)
+
+Two valid critiques, eight blocking points; answers in `council/EXP-U39-XEN-FABLE-plan/round-1/RESPONSES.md`. Changes: 02 re-opened and run live (now security); affected versions split into what was run and what was read; race claims limited to the observed hit rate; 09's fix described as cleanup at deassignment, with the design choice asked as a question; arm-2 results named as the combined test build. Rejected, with reasons in RESPONSES.md: route (b) (set by the orchestrator), and treating 01, 03, 04 and 05 as security (`AGENTS.md` 313-317 names this attacker; `SUPPORT.md` doesn't disagree).

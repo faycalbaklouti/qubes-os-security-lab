@@ -1,0 +1,1 @@
+I read this as a council review ask — read `PROMPT.md`, load the relevant Qubes review/prose skills and referenced artifacts, and evaluate the submission. I'll stop when I deliver the exact review sections requested by `PROMPT.md`.
