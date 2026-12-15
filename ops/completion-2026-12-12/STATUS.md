@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-15 07:27 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-15 07:40 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -194,16 +194,16 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U54-BSD-GUESTS-ver` | 2026-12-14 14:10 | yes | verdicts.json | EXP-U54-BSD-GUESTS-ver: Independent Adversarial Verification of EXP-U54-BSD-GUESTS |
 | `EXP-U55` | 2026-12-15 04:36 | yes |  | EXP-U55: Xen MSI-X descriptor lifetime (`EXP-U39-08`) and stale table entry (`EXP-U39-09`) |
 | `EXP-U55-ver` | 2026-12-15 05:53 | yes | verdicts.json | EXP-U55-ver: verification of EXP-U55 (Xen MSI-X descriptor race, stale MSI-X table entry) |
-| `EXP-U56` | 2026-12-15 07:01 | no |  |  |
+| `EXP-U56` | 2026-12-15 07:30 | no |  |  |
 | `EXP-U57` | 2026-12-15 07:14 | yes |  | EXP-U57: independent check of the numbers we posted on QubesOS/qubes-issues#11369 |
-| `EXP-U58` | 2026-12-15 02:33 | no |  |  |
+| `EXP-U58` | 2026-12-15 07:39 | yes |  | EXP-U58: SecureDrop Workstation data paths under a hostile server, submission, or USB device |
 | `EXP-U59` | 2026-12-15 03:48 | yes |  | EXP-U59: Net and Firewall Qubes on Minimal and Whonix Templates |
 | `EXP-U59-ver` | 2026-12-15 05:14 | yes | verdicts.json | EXP-U59-ver: independent verification of EXP-U59 (net and firewall qubes on minimal and Whonix templates) |
 | `EXP-U6` | 2026-12-12 19:01 | yes |  | EXP-U6 — Qubes OS 4.3.2 networking, firewall, updates-proxy and USB-proxy configuration review |
 | `EXP-U62` | 2026-12-15 03:09 | yes |  | EXP-U62 Summary: `qubes-vm-update` and Qubes Update Output Handling |
 | `EXP-U62-ver` | 2026-12-15 04:09 | yes | verdicts.json | EXP-U62-ver: verification of EXP-U62 (qubes-vm-update and Qubes Update output handling) |
 | `EXP-U63` | 2026-12-15 07:12 | yes |  | EXP-U63 summary: independent live re-run of EXP-U36's R4.4 findings (15 Dec 2026) |
-| `EXP-U63-ver` | 2026-12-15 07:20 | no |  |  |
+| `EXP-U63-ver` | 2026-12-15 07:33 | no |  |  |
 | `EXP-U64` | 2026-12-15 06:52 | yes |  | EXP-U64 Summary: coreboot and Dasharo on Emulated q35 with swtpm (Measured Boot, Verified Boot, Setup Options, Updates, and Qubes R4.3.2 AEM) |
 | `EXP-U65` | 2026-12-15 05:33 | yes |  | EXP-U65 summary: KDE Plasma in dom0 with qube windows |
 | `EXP-U65-ver` | 2026-12-15 06:15 | yes | verdicts.json | EXP-U65-ver: Independent Adversarial Verification Summary |

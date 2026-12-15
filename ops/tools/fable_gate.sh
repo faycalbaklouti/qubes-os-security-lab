@@ -16,5 +16,6 @@ while true; do
     echo "FABLE-$(echo "$st" | tr a-z A-Z) $(date -u +%FT%TZ)"
     prev=$st
   fi
-  if [ "$st" = up ]; then sleep 600; else sleep 180; fi
+  # Every 3 minutes in both states: with 10 minutes while up, lanes were resumed into an outage that had already begun (15 Dec 07:2x).
+  sleep 180
 done

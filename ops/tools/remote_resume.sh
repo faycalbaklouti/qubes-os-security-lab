@@ -22,7 +22,7 @@ fi
 # check, and the exit watcher skips lanes that have one, so a stale STATUS would hide the resumed run.
 ssh "${SSHO[@]}" aws "S=/srv/qubes-lab/runs/completion-20261212/$LANE/STATUS; [ ! -e \$S ] || mv \$S \$S.prev-\$(date -u +%Y%m%dT%H%M%SZ)" \
   || { echo "not resumed: could not move the old STATUS aside on aws"; exit 1; }
-ssh "${SSHO[@]}" "$HOST" "d=/srv/lanes/$LANE; n=\$(ls -d \$d/attempt-* 2>/dev/null | wc -l) && a=\$d/attempt-\$((n+1)) && mkdir \$a && for f in out.jsonl err.log started.at exit.code ended.at chain.note; do [ -e \$d/\$f ] && mv \$d/\$f \$a/; done; cp \$d/prompt.md \$a/prompt.md"
+ssh "${SSHO[@]}" "$HOST" "d=/srv/lanes/$LANE; [ -e \$d/end.reason ] || grep -a '^## driver end: ' \$d/out.jsonl 2>/dev/null | tail -n 1 | sed 's/^## driver end: //' > \$d/end.reason; n=\$(ls -d \$d/attempt-* 2>/dev/null | wc -l) && a=\$d/attempt-\$((n+1)) && mkdir \$a && for f in out.jsonl err.log started.at exit.code ended.at end.reason chain.note; do [ -e \$d/\$f ] && mv \$d/\$f \$a/; done; cp \$d/prompt.md \$a/prompt.md"
 { cat "/home/user/sec/ledger/attempts/$LANE.prompt.md" 2>/dev/null || ssh "${SSHO[@]}" "$HOST" "cat /srv/lanes/$LANE/prompt.md"; printf '\n\nRESUME NOTE FROM THE ORCHESTRATOR\n'; cat "$NOTE"; } > "/tmp/resume-$LANE.md"
 ssh "${SSHO[@]}" "$HOST" "cat > /srv/lanes/$LANE/prompt.md" < "/tmp/resume-$LANE.md"
 rm -f "/tmp/resume-$LANE.md"
