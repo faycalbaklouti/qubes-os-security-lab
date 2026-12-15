@@ -1,0 +1,96 @@
+Evidence for qubes-issues#11403, round 3 (gathered by Claude Opus 5.5 on 2026-12-15T21:51:32Z).
+
+======== 1. QEMU version of xen-hvm-stubdom-linux 4.3.4, and the Qubes patches that touch xen_pt_config_init.c (read on the lab host)
+host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-15T21:51:32Z
+QEMU_VERSION := 9.0.2
+-- patches at v4.3.4 (45b6b86) that touch xen_pt_config_init.c, with their hunk headers:
+== qemu/patches/0007-Conditionally-disable-MSI-X-cap.patch
++++ b/hw/xen/xen_pt_config_init.c
+@@ -54,6 +54,14 @@ static int xen_pt_hide_dev_cap(const XenHostPCIDevice *d, uint8_t grp_id)
+== qemu/patches/power_mgmt.patch
++++ qemu/hw/xen/xen_pt.c
+@@ -960,6 +960,7 @@ static void xen_pt_unregister_device(PCI
++++ qemu/hw/xen/xen_pt_config_init.c
+@@ -1020,6 +1020,28 @@ static XenPTRegInfo xen_pt_emu_reg_pcie[
+@@ -1044,7 +1066,7 @@ static XenPTRegInfo xen_pt_emu_reg_pm[]
+@@ -1053,7 +1075,20 @@ static XenPTRegInfo xen_pt_emu_reg_pm[]
++++ qemu/hw/xen/xen_pt.h
+@@ -245,6 +245,7 @@ struct XenPCIPassthroughState {
+
+Neither patch has a hunk inside xen_pt_bar_reg_write (lines 472-543 of the upstream file): 0007 adds lines after line 54, power_mgmt.patch changes the register tables after line 1020.
+
+======== 2. QEMU v9.0.2 hw/xen/xen_pt_config_init.c, lines 472-543 (xen_pt_bar_reg_write), from https://raw.githubusercontent.com/qemu/qemu/v9.0.2/hw/xen/xen_pt_config_init.c
+472	static int xen_pt_bar_reg_write(XenPCIPassthroughState *s, XenPTReg *cfg_entry,
+473	                                uint32_t *val, uint32_t dev_value,
+474	                                uint32_t valid_mask)
+475	{
+476	    XenPTRegInfo *reg = cfg_entry->reg;
+477	    XenPTRegion *base = NULL;
+478	    PCIDevice *d = PCI_DEVICE(s);
+479	    const PCIIORegion *r;
+480	    uint32_t writable_mask = 0;
+481	    uint32_t bar_emu_mask = 0;
+482	    uint32_t bar_ro_mask = 0;
+483	    uint32_t r_size = 0;
+484	    int index = 0;
+485	    uint32_t *data = cfg_entry->ptr.word;
+486	
+487	    index = xen_pt_bar_offset_to_index(reg->offset);
+488	    if (index < 0 || index >= PCI_NUM_REGIONS) {
+489	        XEN_PT_ERR(d, "Internal error: Invalid BAR index [%d].\n", index);
+490	        return -1;
+491	    }
+492	
+493	    r = &d->io_regions[index];
+494	    base = &s->bases[index];
+495	    r_size = xen_pt_get_emul_size(base->bar_flag, r->size);
+496	
+497	    /* set emulate mask and read-only mask values depend on the BAR flag */
+498	    switch (s->bases[index].bar_flag) {
+499	    case XEN_PT_BAR_FLAG_MEM:
+500	        bar_emu_mask = XEN_PT_BAR_MEM_EMU_MASK;
+501	        if (!r_size) {
+502	            /* low 32 bits mask for 64 bit bars */
+503	            bar_ro_mask = XEN_PT_BAR_ALLF;
+504	        } else {
+505	            bar_ro_mask = XEN_PT_BAR_MEM_RO_MASK | (r_size - 1);
+506	        }
+507	        break;
+508	    case XEN_PT_BAR_FLAG_IO:
+509	        bar_emu_mask = XEN_PT_BAR_IO_EMU_MASK;
+510	        bar_ro_mask = XEN_PT_BAR_IO_RO_MASK | (r_size - 1);
+511	        break;
+512	    case XEN_PT_BAR_FLAG_UPPER:
+513	        assert(index > 0);
+514	        r_size = d->io_regions[index - 1].size >> 32;
+515	        bar_emu_mask = XEN_PT_BAR_ALLF;
+516	        bar_ro_mask = r_size ? r_size - 1 : 0;
+517	        break;
+518	    default:
+519	        break;
+520	    }
+521	
+522	    /* modify emulate register */
+523	    writable_mask = bar_emu_mask & ~bar_ro_mask & valid_mask;
+524	    *data = XEN_PT_MERGE_VALUE(*val, *data, writable_mask);
+525	
+526	    /* check whether we need to update the virtual region address or not */
+527	    switch (s->bases[index].bar_flag) {
+528	    case XEN_PT_BAR_FLAG_UPPER:
+529	    case XEN_PT_BAR_FLAG_MEM:
+530	        /* nothing to do */
+531	        break;
+532	    case XEN_PT_BAR_FLAG_IO:
+533	        /* nothing to do */
+534	        break;
+535	    default:
+536	        break;
+537	    }
+538	
+539	    /* create value for writing to I/O device register */
+540	    *val = XEN_PT_MERGE_VALUE(*val, dev_value, 0);
+541	
+542	    return 0;
+543	}
+
+Line 540: the value for the device register is the device's own value (throughable mask 0), so for a BAR the save-back loop of patch 0005 (write_val = val) would store the host BAR value in the emulated config if the mask covered the BAR.

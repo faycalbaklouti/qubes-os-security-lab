@@ -1,0 +1,23 @@
+proxy: always create a new management DispVM
+
+The qubes_proxy strategy uses an existing qube named
+disp-mgmt-<target> as the management disposable without checking what
+that qube is. When a play runs from dom0, that qube gets qrexec rules
+to run commands as root in the target and receives the play with the
+target's variables. An attacker who prepares a backup can include a
+qube with that name, and a restore keeps the name, also in the
+paranoid mode of qvm-backup-restore. The qube from the backup then
+gets these rights over the target, an existing qube that was not in
+the backup, the next time dom0 runs a play for the target.
+
+Create a new disposable on every run, named disp-mgmt- plus up to 12
+characters of the target name, a hyphen and 8 random hex digits (31
+characters at most). If a qube with that name exists anyway, qubesd
+refuses to create the disposable and the play fails for that host.
+
+After the disposable starts, undo every completed setup step in
+reverse order, even if a later step fails. Before, a failure while
+adding the qrexec rules left the disposable running. With a new
+disposable per run, each such failure would leave another one running.
+
+QubesOS/qubes-issues#11412

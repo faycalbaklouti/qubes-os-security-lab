@@ -1,23 +1,26 @@
-# Context for the review of the OpenBSD template pages (round 8)
+# Context for the review of the OpenBSD template pages (round 12)
 
 ## What you are judging
 
-Thirteen new Markdown pages for our own public audit tracker, `faycalbaklouti/qubes-os-security-lab`. They are tracker documents, not a pull request or an issue for another project, and nothing in them is sent to the audited project. The pages are one advisory (`advisories/04-community-projects/01-MEDIUM-...md`), the README of that new folder, one audit notes page (`docs/audits/openbsd-drop1-2026-12-14.md`), nine proof READMEs for tester drop 1 and one proof README for tester drop 2.
+Twelve new Markdown pages for our own public audit tracker, `faycalbaklouti/qubes-os-security-lab`. They are tracker documents, not a pull request or an issue for another project, and nothing in them is sent to the audited project. The pages are one advisory (`advisories/04-community-projects/01-MEDIUM-...md`), one audit notes page (`docs/audits/openbsd-drop1-2026-12-14.md`), nine proof READMEs for tester drop 1 and one proof README for tester drop 2.
 
-In this round the artifact is `pages-delta-since-round5.diff`: a word diff of all 13 pages between the text that round 5 judged and the text as it will be published. `{+...+}` marks added words and `[-...-]` removed ones, and each hunk shows its whole paragraph. Rounds 1, 2 and 5 judged all 13 pages in full with critics from two model families, and rounds 6 and 7 had GPT 6.3 Astra judge the full current set; every point of every round is answered. So this round judges every change since round 5. The full current pages are in the evidence directory below, for the text around a change.
+Earlier rounds also judged a README for the folder `advisories/04-community-projects/`. That page is no longer part of the change: another lane has since created the folder with its own README for three qubes-mcp advisories, numbered 02 to 04, and existing index pages are not edited by this change. The advisory keeps the number 01, so the one MEDIUM page sorts above the three LOW ones. Please don't judge the other lane's README.
+
+Round 11 judged every change since round 5 and was clean, with three valid critiques (GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon) and no blocking point. In this round the artifact is `pages-delta-since-round11.diff`: a word diff of the 12 pages between the text that round 11 judged and the text as it will be published. It adds Gemini 4 Carbon to the review list of every `Models used:` line, because Carbon gave its first valid critique in round 11, and it applies four non-blocking points of round 11. `RESPONSES-round-11.md` gives every answer. The context file `pages-delta-since-round5.diff` is the word diff since round 5, which round 11 judged. `{+...+}` marks added words and `[-...-]` removed ones, and each hunk shows its whole paragraph. Rounds 1, 2 and 5 judged all pages in full with critics from two model families, rounds 6 and 7 had GPT 6.3 Astra judge the full set, and rounds 8 to 11 judged every change since round 5. So this round judges only what changed after the clean round 11.
 
 ## Where the evidence is
 
-- The 13 pages with their 58 logs and scripts, laid out as in the tracker: `/srv/lanes/council/FINDINGS-EXP-U54/evidence/` (for example `/srv/lanes/council/FINDINGS-EXP-U54/evidence/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-base-errata/logs/`). Open the logs and scripts that a claim needs; you don't need to read all of them. Please don't write in that directory.
-- The same files as one patch: `/srv/lanes/FINDINGS-EXP-U54/docs.patch` (550 KB), and the 13 pages alone as `/srv/lanes/FINDINGS-EXP-U54/docs-pages.patch`.
+- The 12 pages with their 58 logs and scripts, laid out as in the tracker: `/srv/lanes/council/FINDINGS-EXP-U54/evidence/` (for example `/srv/lanes/council/FINDINGS-EXP-U54/evidence/proofs/Nio692001__qubes-bsd-guests__openbsd-drop1-checks-that-held/scripts/`). Open the logs and scripts that a claim needs; you don't need to read all of them. Please don't write in that directory.
+- The same files as one patch: `/srv/lanes/FINDINGS-EXP-U54/docs.patch` (550 KB), and the 12 pages alone as `/srv/lanes/FINDINGS-EXP-U54/docs-pages.patch`.
 - The project's source at both tags: the git clone `/srv/lanes/FINDINGS-EXP-U54/upstream-clone`, for example `git -C /srv/lanes/FINDINGS-EXP-U54/upstream-clone show openbsd-drop2:<path>`. Read only.
 - `SOURCE-EXCERPTS.md`: the source lines behind two drop 2 claims that the logs show only in part.
-- `PLAN.md`: the decisions behind the pages and the options that were weighed.
-- `RESPONSES-round-7.md`: the answer to every point of round 7, with the log lines behind each fix, and the three points that stay rejected. The answers to the earlier rounds are in `/srv/lanes/FINDINGS-EXP-U54/` (`RESPONSES.md`, `RESPONSES-round-3.md`, `RESPONSES-round-5.md`, `RESPONSES-round-6.md`), and `REDO-NOTES.md` there says why round 5 replaced rounds 3 and 4.
+- `PLAN.md`: the decisions behind the pages and the options that were weighed. Decisions 1 and 6 carry notes of rounds 8 and 9.
+- The project's image recipe at the drop 1 tag, `openbsd/template/mkimg-tmplx-openbsd-rel.sh` line 56, removes the build-only service file and the helper directory that the leftovers rows name (see `RESPONSES-round-10.md`).
+- The answers to the earlier rounds are in `/srv/lanes/FINDINGS-EXP-U54/` (`RESPONSES.md`, `RESPONSES-round-3.md`, `RESPONSES-round-5.md` to `RESPONSES-round-8.md`), and `REDO-NOTES.md` there says why round 5 replaced rounds 3 and 4.
 
 ## The rounds so far
 
-Rounds 1 and 2 judged the text of Claude Fable 5.2. Rounds 3 and 4 judged text that Claude Opus 5.5 wrote while Fable 5.2 was down; that text was redone by Claude Fable 5.1 and Claude Opus 5.5, and round 5 replaced rounds 3 and 4. Round 5 had two valid critiques with 14 blocking points. Rounds 6 and 7 had one valid critique each, GPT 6.3 Astra, with 7 and 5 blocking points, because both Gemini critics ran out of their 900 seconds on the full set of pages. Every point was answered and the pages revised. `git diff --shortstat`: 71 files changed, 9321 insertions.
+Rounds 1 and 2 judged the text of Claude Fable 5.2. Rounds 3 and 4 judged text that Claude Opus 5.5 wrote while Fable 5.2 was down; that text was redone by Claude Fable 5.1 and Claude Opus 5.5, and round 5 replaced rounds 3 and 4. Round 5 had two valid critiques with 14 blocking points. Rounds 6 and 7 had one valid critique each, GPT 6.3 Astra, with 7 and 5 blocking points, because both Gemini critics ran out of their 900 seconds on the full set of pages. Round 8 had two valid critiques, GPT 6.3 Astra and Gemini 4 Neon, with 8 blocking points between them, two of them the same. Round 9 had the same two critics: Astra raised 1 blocking point, and Neon raised none ("ready after the non-blocking changes"). Round 10 had the same two critics again, with one blocking point each. Round 11 was clean. Every point was answered. `git diff --shortstat`: 70 files changed, 9313 insertions.
 
 ## What the pages must contain
 
@@ -35,9 +38,9 @@ These pages are closer to documentation and advisories than to a PR description,
 ## Checked mechanically
 
 - `style-check --kind issue` on each page: no FAIL. The remaining WARNs are S6 on the `Models used:` lines, which is the required disclosure form, and W11 on two lines of the drop 2 page that name the subdirectories its first script deletes and the log lines a reader must look for.
-- `render_md.py --check`: no error on any page, including the anchors `#workaround` and `#verify`.
-- A scan of all 71 files against the addresses of the lab hosts and this host, host names, instance IDs, lane names and internal paths: no match.
-- `docs.patch` applies with `git apply --check` to the tracker head `9f1cb76a`.
+- `render_md.py --check`: no error on any page, including the anchors `#workaround`, `#verify`, `#how-the-logs-were-prepared` and `#8-source-against-image`. Phone renders of the changed tables and code blocks show no sideways scroll outside the code blocks.
+- A scan of all 70 files against the nine addresses of the lab hosts and this host, host names, instance IDs, lane names and internal paths: no match.
+- `docs.patch` applies with `git apply --check` to a clean index of the tracker head `45fe6205`, and none of its 70 paths exists there.
 
 ## Points kept as they are
 

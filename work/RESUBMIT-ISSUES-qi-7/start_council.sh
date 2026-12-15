@@ -12,5 +12,8 @@ sc="$d/style-check.round-$round.txt"
 } > "$sc" 2>&1
 grep -q '^exit 0$' "$sc" || { echo "style check failed for $n, not starting"; cat "$sc"; exit 1; }
 [ -f "$d/question-round-$round.txt" ] || { echo "no question-round-$round.txt for $n"; exit 1; }
-cd /srv/lanes/council && setsid nohup bash "$L/run_council.sh" "$n" "$round" </dev/null >/dev/null 2>&1 &
+# Only the setsid command goes to the background: backgrounding a whole "cd && ..." list leaves a
+# subshell that keeps the caller's stdout open until the round ends.
+cd /srv/lanes/council || exit 1
+setsid nohup bash "$L/run_council.sh" "$n" "$round" </dev/null >/dev/null 2>&1 &
 echo "started council for $n round $round"

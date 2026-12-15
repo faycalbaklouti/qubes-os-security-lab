@@ -1,32 +1,32 @@
-The split GPG playbook lets each client it configures add public keys to the vault's keyring without a prompt in dom0, although the default Qubes OS policy denies such imports. Now dom0 asks before each import.
+The split GPG playbook lets each client it configures add public keys to the vault's keyring without a prompt in dom0, although the default Qubes OS policy denies such imports. After the updated playbook runs, dom0 asks before each import.
 
-Security grounds: an attacker who controls one configured client qube can put their own key into the keyring of the vault, and the other client qubes of that vault then accept signatures made with it. Shown on Qubes OS 4.3.2: `git verify-commit` in another client accepted a commit signed with that key, while gpg warned that the key isn't certified. The attack needs the optional playbook, set up with two or more clients on one vault.
+Security grounds: an attacker controlling one of these clients can put their own key into that keyring. Shown on Qubes OS 4.3.2: in another client, `git verify-commit` then accepted a commit signed with that key, while gpg warned that no trusted signature certified the key. Only users of the optional playbook are affected, and the effect on another client needs a shared vault.
 
 The vault runs `qubes.GpgImportKey` without asking, so the confirmation has to come from dom0, as [qubes-gpg-import-key(1)](https://github.com/QubesOS/qubes-app-linux-split-gpg/blob/7cf73390709f547cfa5065d74b3c7849183d10ae/doc/qubes-gpg-import-key.rst) describes. Keeping `target=` limits the prompt to the vault. The rule has no `default_target=`, because the [split GPG documentation](https://doc.qubes-os.org/en/latest/user/security-in-qubes/split-gpg.html#advanced-configuration) warns that a preselected target makes these prompts easier to accept by mistake. `qubes.Gpg` keeps its `allow` rule, because the vault handles client approval itself.
 
 <details>
 <summary><strong>Testing and verification</strong></summary>
 
-I built `qubes-ansible-setup` from `main` and from this branch with the spec in the repository, installed each package in dom0 on Qubes OS 4.3.2, and ran the playbook as the README shows, with a vault and two clients. In each run, one client imported a key of its own with `qubes-gpg-import-key`, and the other checked data signed with that key.
+I built `qubes-ansible-setup` from `main` and from this branch and installed each package in dom0 on Qubes OS 4.3.2. Then I ran the playbook as the README shows, with a vault and two clients. One client tried to import a key of its own, and the other then checked data signed with that key.
 
-With the package from `main`, the import went through with no prompt, and `git verify-commit` in the other client went from 1 to 0. The same happened after going back to `main`. With no rule for the call, as Qubes OS ships, dom0 refused the import.
+With the package from `main`, the import went through with no prompt, and the exit code of `git verify-commit` in the other client went from 1 to 0. The same happened after going back to `main`. With no rule for the call, as Qubes OS ships, dom0 refused the import.
 
-With this branch, dom0 asked before each import. Cancelling the prompt kept the key out, and selecting the vault and clicking OK imported it. Listing keys, signing and verifying still worked, with no dom0 prompt for `qubes.Gpg`. The qrexec policy evaluation denies a call that names the vault instead of `@default`, before and after, since the playbook writes no rule for it.
+With this branch, dom0 asked before each import. Canceling the prompt kept the key out, and selecting the vault and clicking OK imported it. Listing keys, signing and verifying still worked, with no dom0 prompt for `qubes.Gpg`. The qrexec policy evaluation denies calls that name the vault instead of `@default`, before and after.
 
-The new check in `tests/verify-split-gpg.yml` failed on `main` plus the check, which is the same tree as this branch with the fix reverted, and passed on this branch. The whole `tests/test.yml` failed on this machine on `main` and on this branch alike, because qubes didn't start within the qrexec timeout in the split SSH steps. In the branch run that got furthest, both split GPG policy checks passed. CI's lint commands passed on both trees, with the same six existing `ansible-lint` warnings. Only Fedora 44 qubes were tested, and a dom0 rule doesn't depend on the template.
+The new check in `tests/verify-split-gpg.yml` failed with the old rule and passed with the new one. The whole `tests/test.yml` failed here on `main` and on this branch alike, because qubes didn't start within the qrexec timeout in the split SSH steps. In the branch run that got furthest, both split GPG policy checks passed. `yamllint` passed on both trees, `ansible-lint` with the same six existing warnings, and no file matched the shellcheck selection of the CI job. Only Fedora 44 qubes were tested, and a dom0 rule doesn't depend on the template.
 
-![dom0 prompt for qubes.GpgImportKey from personal, with the Target list open](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/TRACKER_SHA/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/02-prompt-target-list.png)
+![dom0 prompt with the Target list open](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/TRACKER_SHA/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/02-prompt-target-list.png)
 
 Only `vault-gpg` is listed, and dom0 preselects no target.
 
-Logs, scripts and all three screenshots: PROOF_URL
+Logs, scripts and screenshots: PROOF_URL
 
 </details>
 
 <details>
 <summary>Setup, and the same import with no rule in dom0 (the Qubes OS default)</summary>
 
-Log: [setup.log](PROOF_BASE/logs/setup.log).
+Logs in [logs/](PROOF_BASE/logs): `setup.log` and `no-collection.log`.
 
 ```
 $ bash /root/proof/scripts/setup.sh   # dom0
@@ -288,7 +288,7 @@ RUN_ARM_END stock rc=0
 <details>
 <summary>After: package built from this branch (prompt, cancel, OK, then normal use from work)</summary>
 
-Log: [arm-patched.log](PROOF_BASE/logs/arm-patched.log).
+Logs in [logs/](PROOF_BASE/logs): `arm-patched.log` up to the import, `prompt-*.out` for the prompt, then `arm-patched-cancel.log`, `arm-patched-accept.log` and `arm-patched-normal-use.log`.
 
 ```
 $ bash /root/proof/scripts/arm-prepare.sh patched /root/proof/rpms/patched/qubes-ansible-setup-0.2.0-1.ga86acc0.fc41.noarch.rpm   # dom0
@@ -785,7 +785,7 @@ ok: [localhost] => {
 <details>
 <summary>The whole tests/test.yml, as the CI job runs it, on main and on this branch</summary>
 
-Complete logs: [main](PROOF_BASE/logs/full-main-test.log), [run 1](PROOF_BASE/logs/full-branch-run1-test.log), [run 2](PROOF_BASE/logs/full-branch-run2-test.log), [run 3](PROOF_BASE/logs/full-branch-run3-test.log).
+Complete logs in [logs/](PROOF_BASE/logs): `full-main-test.log`, `full-branch-run1-test.log` to `full-branch-run3-test.log`, and `full-runs-journal.log` for the journal excerpt.
 
 ```
 # dom0's qube start errors during each whole run:
@@ -990,7 +990,7 @@ ok: [localhost] => {
 <details>
 <summary>Lint: yamllint, ansible-lint and shellcheck on main and on this branch</summary>
 
-Complete outputs: [main](PROOF_BASE/lint/lint-main.txt), [this branch](PROOF_BASE/lint/lint-branch.txt).
+Complete outputs in [lint/](PROOF_BASE/lint): `lint-main.txt` and `lint-branch.txt`.
 
 ```
 # CI's lint commands on main and on this branch:

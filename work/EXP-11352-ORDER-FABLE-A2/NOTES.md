@@ -28,3 +28,13 @@ Raw copies: tmp/issue-11352.json, tmp/comments-11352.json, tmp/timeline-11352.js
 The reply still adds what no one else has said: the correction of our unshown sentence, the answer to ryrona2's
 restatement, and which orders dom0 guarantees. Its form predates the 15 Dec rule for short replies with testing
 folded, so the plan puts K0, KS and H to the council (PLAN.md, section A2).
+
+## Council and queue (21:42-22:33 UTC)
+- Round A2-1 (plan with the KS draft): blocking, Astra and Neon valid, Carbon timed out; both chose KS, N and K.
+- Round A2-2 (reply): blocking, 3 valid; first-try condition and the fold's crash and kill scope.
+- Round A2-3 (reply, the planned bytes 0fedc191...): clean, 3 valid, all "ready".
+- Thread re-read at 22:30:59Z: unchanged (14 comments, 7739812232 last, five pinned bodies equal).
+- Queue checked at 22:31Z: the stranded lane queued nothing new; EXP-11352-F2-FABLE's two new items target
+  QubesOS/qubes-core-admin and QubesOS/qubes-issues#6733, not #11352.
+- Item written: JUDGE-QUEUE/items/EXP-11352-ORDER-FABLE-A2-comment-7695607994-edit.json (hashes checked after
+  writing).

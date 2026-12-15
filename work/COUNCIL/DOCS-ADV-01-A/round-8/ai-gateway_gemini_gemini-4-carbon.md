@@ -1,0 +1,1 @@
+I read this as a council review ask - read `/srv/lanes/council/DOCS-ADV-01-A/round-8/PROMPT.md` and inspect all referenced files and rules to produce the exact review sections requested without writing replacement text or code. I'll stop when the complete, verified review matching the prompt's required sections is delivered.

@@ -4,11 +4,11 @@ R4.3.2 (`qubes-core-admin-client` 4.3.36)
 
 ### Brief summary
 
-A qube restored from a backup can come back without part of its data, for example with the default firewall rule instead of the rule in the backup. `qvm-backup-restore` prints the tar error for that archive, but it ends with `-> Done.` and exits 0, so scripts that check its exit status miss the failure.
+A qube restored from a backup can come back without part of its data, for example with the default firewall rule instead of the rule in the backup. When tar can't extract one of the qube's archives, `qvm-backup-restore` shows the error but still prints `-> Done.` and exits 0. Scripts that check only its exit status miss the failure.
 
 ### Steps to reproduce
 
-Run these in an empty directory in dom0, with a copy of [craft545.py](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/62208869ab45a66dab3aa808c10ffb7f7e4495b7/proofs/QubesOS__qubes-core-admin-client__545/raw/craft545.py) in it.
+Run these in an empty directory in dom0, with a copy of [craft545.py](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/62208869ab45a66dab3aa808c10ffb7f7e4495b7/proofs/QubesOS__qubes-core-admin-client__545/raw/craft545.py) in it. The names `test-qube` and `test-qube-1` must be unused.
 
 1. Create a qube whose firewall has a single `drop` rule instead of the default rule, and back it up:
 
@@ -21,7 +21,7 @@ mkdir bk
 qvm-backup --yes --passphrase-file pass "$PWD/bk" test-qube
 ```
 
-2. Write a broken copy of the backup with the script. In that copy the `firewall.xml` archive of the qube isn't a tar file, and the script encrypts it with the same passphrase. The copy is `out/tar-error.bk`:
+2. Run the script to create a broken copy of the backup, `out/tar-error.bk`. In this copy, the qube's `firewall.xml` archive is a non-tar file encrypted with the backup passphrase:
 
 ```
 python3 craft545.py bk/qubes-* pass out
@@ -54,7 +54,7 @@ qubesadmin.backup.extract: ERROR: unable to extract files for /root/QubesIncomin
   tar: This does not look like a tar archive
 ...
 qubesadmin.backup: -> Done.
-qubesadmin.backup: -> Please install updates for all the restored templates.
+...
 [exit 0]
 $ qvm-firewall --raw test-qube-1 list
 action=accept
@@ -62,17 +62,17 @@ action=accept
 
 ### Additional information
 
-The extraction worker only logs the tar error and goes on: [`cleanup_tar2()`](https://github.com/QubesOS/qubes-core-admin-client/blob/57a4b6c6baff05217abf071452da141e5a800f33/qubesadmin/backup/restore.py#L529-L534) in 4.3.36, and `main` has the same branch. A unit test without the fix shows that the worker then exits with code 0 ([test log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11383/v2-regression-base.log#L258-L268)). Since QubesOS/qubes-core-admin-client#520, `main` fails a restore when the worker reports an error. 4.3.36 lacks that change, so it logs any extraction error and still ends with `-> Done.`
-
-I used the backup passphrase to make the broken archive. A separate test of an uncompressed backup took the same path without it. There a qube whose private volume had lost its second chunk got the same extraction error, and the restore exited 0 with an empty private volume ([test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aa0b025e1ce3728b2f1efa4a5002fe2eeed6b34e/proofs/QubesOS__qubes-core-admin-client__545-truncated-chunks/README.md)). Removing a chunk from the outer archive needs no passphrase.
+In both 4.3.36 and `main`, [`cleanup_tar2()`](https://github.com/QubesOS/qubes-core-admin-client/blob/57a4b6c6baff05217abf071452da141e5a800f33/qubesadmin/backup/restore.py#L529-L534) logs the tar error and goes on. A unit test shows that the extraction worker then exits with code 0 ([test log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11383/v2-regression-base.log#L258-L268)), so the restore sees a successful worker exit. In 4.3.36 a normal restore also logs a `QubesException` from `_restore_vm_data()` and continues. Since QubesOS/qubes-core-admin-client#520, `main` reports that exception as a failure.
 
 Fix: QubesOS/qubes-core-admin-client#545.
+
+I used the backup passphrase to make the broken archive, but removing a chunk from the outer archive needs no passphrase. In a separate test, an uncompressed backup lacked the second chunk of a qube's private volume. The restore logged `unable to extract files`, exited 0 and left the volume empty ([test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aa0b025e1ce3728b2f1efa4a5002fe2eeed6b34e/proofs/QubesOS__qubes-core-admin-client__545-truncated-chunks/README.md)).
 
 The [test record of this run](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/TRACKER_SHA/proofs/QubesOS__qubes-issues__11402) holds its script and full log.
 
 <details><summary>Restoring the broken copy, then a repacked copy with the original contents (qube renamed test-qube, paths replaced, the list of other qubes cut)</summary>
 
-This excerpt leaves out steps 4 and 5 of the run, the two `--verify-only` runs: `--verify-only` checks and decrypts the qube archives but doesn't unpack them, so it can't see this failure. The script removed the first restored qube before step 7, so the control restore uses the same name.
+This excerpt leaves out steps 4 and 5, the two `--verify-only` runs. That option checks and decrypts the qube archives but doesn't unpack them, so it can't see this failure. The script removed the first restored qube before step 7, so the control restore used the same name.
 
 ```
 Qubes release 4.3.2 (R4.3)
@@ -187,6 +187,6 @@ action=drop
 
 </details>
 
-Models used: finding by unknown, verification by Claude Opus 5.5 and Claude Fable 5.2, review by Gemini 4 Neon and GPT 6.3 Astra, text by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: finding by unknown, verification by Claude Opus 5.5 and Claude Fable 5.2, review by Gemini 4 Neon, GPT 6.3 Astra and Gemini 4 Carbon, text by Claude Fable 5.2 and Claude Opus 5.5.
 
 Written with AI assistance.

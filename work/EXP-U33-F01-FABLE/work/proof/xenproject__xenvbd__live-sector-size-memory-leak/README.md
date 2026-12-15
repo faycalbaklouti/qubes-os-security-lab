@@ -1,14 +1,14 @@
 # xenvbd: a block backend can read Windows guest memory by raising `sector-size` on a connected disk
 
-When the backend of a connected disk raises the disk's sector size in XenStore, the Windows PV storage driver xenvbd sends it pages of guest memory that Windows never wrote to that disk. In Qubes OS the backend of an attached block device runs in the qube that provides the device. So a compromised qube of that kind, such as sys-usb with a USB drive or an app qube that exports a disk image, receives memory of the Windows qube that uses the disk.
+When the backend of a connected disk raises the disk's sector size in XenStore, the Windows PV storage driver xenvbd sends it pages of guest memory that Windows never wrote to that disk. In Qubes OS the backend of an attached block device runs in the qube that provides the device. So a compromised qube of that kind receives memory of the Windows qube that uses the disk. Examples are sys-usb with a USB drive and an app qube that exports a disk image.
 
 This page holds the test runs behind the bug report to the xenvbd maintainers and the Qubes OS issue. It shows the shipped driver, an unmodified rebuild, a reference change with two partial versions of it, the checks that normal use still works, and the scripts to repeat the test.
 
-You are affected only if you attach a block device from another qube to a Windows qube with Qubes Windows Tools, with `qvm-block attach` or the devices widget. The Windows qube's own volumes have their backend in dom0. Until a fixed driver ships, don't attach block devices from less trusted qubes to Windows qubes.
+You are affected if a Windows qube runs xenvbd, the storage driver that Qubes Windows Tools installs, and you attach a block device from another qube to it with `qvm-block attach` or the Devices Widget. The Windows qube's own volumes have their backend in dom0. Until a fixed driver ships, don't attach block devices from less trusted qubes to Windows qubes.
 
 ## Result
 
-Each run attaches a 128 MiB zero-filled image from a second qube to a Windows 11 qube, as a disk with 512-byte sectors. The logs call the two qubes `storage` and `win11`. A test program in Windows opens the disk unbuffered and writes 512 bytes at offset 51200. Through the same handle it then writes 4 KiB at offset 1 MiB, followed by three more writes and two reads. Before the 4 KiB write, the runs marked "yes" change the sector size as root inside the storage qube:
+Each run attaches a 128 MiB image from a second qube to a Windows 11 qube, as a disk with 512-byte sectors. The image is zero apart from two 1 MiB regions at 20 and 24 MiB, which hold marked data for the read test. The logs call the two qubes `storage` and `win11`. A test program in Windows opens the disk unbuffered and writes 512 bytes at offset 51200. Through the same handle it then writes 4 KiB at offset 1 MiB, followed by three more writes and two reads. Before the 4 KiB write, the runs marked "yes" change the sector size as root inside the storage qube:
 
 ```sh
 xenstore-write backend/vbd/<windows domid>/<devid>/sector-size 4096
@@ -39,7 +39,7 @@ REGION W1PAGE-unshifted(lba512=2048) off=0x100000 len=4096 nonzero=4096 trigger_
 REGION W1PAGE-shifted-x8(lba512=2048) off=0x800000 len=32768 nonzero=0 trigger_bytes=0 other_nonzero=0 victim_secret_hits=0
 ```
 
-The scan checks, for each write of the test, the range where the write belongs and the range at 8 times its offset. `trigger_bytes` are the bytes the test program wrote. `other_nonzero` counts every other non-zero byte in the range, so it is a lower bound for the memory that leaked. `victim_secret_hits` counts 64-byte lines of a marked 256 MiB buffer that a second Windows process keeps writing to C:. The test starts that process only so that a leaked page can be recognised. What the extra pages held varied between runs.
+The scan checks, for each write of the test, the range where the write belongs and the range at 8 times its offset. `trigger_bytes` are the bytes the test program wrote. `other_nonzero` counts every other non-zero byte in the range, so it is a lower bound for the memory that leaked. `victim_secret_hits` counts 64-byte lines of a marked 256 MiB buffer that a second Windows process keeps writing to C:. The test starts that process only so that I can recognize a leaked page. What the extra pages held varied between runs.
 
 With the shipped driver Windows reported the 4 KiB write as successful. A 512-byte write from the end of a page leaked as well (3,584 other bytes in run 2). Reads returned data of the storage qube from 8 times the requested offset, and a 16 KiB write failed with Windows error 1117. The second process checked its buffer after every pass and found it unchanged in every run.
 
@@ -111,13 +111,13 @@ Only `xenvbd.sys` was exchanged, inside the Windows qube. Each build was signed 
 
 ## Repeat it
 
-You need a Windows qube with Qubes Windows Tools. Use throwaway qubes, because the Windows qube sends parts of its memory to the storage qube. The script expects the `poc/` folder next to it. In dom0, put that folder and the files of `harness/` into one folder and run:
+You need a Windows qube with Qubes Windows Tools. Use throwaway qubes for every run: the script replaces the disk image in the storage qube, and after the sector size change the Windows qube sends parts of its memory to the storage qube. The script expects the `poc/` folder next to it. In dom0, put that folder and the files of `harness/` into one folder and run:
 
 ```sh
 WIN_QUBE=<windows qube> STORAGE_QUBE=<app qube> bash run_attack.sh test yes write,read
 ```
 
-The script creates the storage qube from `fedora-44-xfce` if it doesn't exist, creates the image in it, attaches it and starts the two programs in Windows. It changes the sector size from inside the storage qube and prints the `REGION` lines shown above at the end, also into `logs/run-test.log`. With `no` in place of `yes` it changes nothing.
+The script creates the storage qube from `fedora-44-xfce` if it doesn't exist, creates the image in it, attaches it and starts the two programs in Windows. It changes the sector size from inside the storage qube and prints the `REGION` lines shown above at the end, also into `logs/run-test.log`. With `no` in place of `yes` it leaves the sector size alone and does everything else the same way.
 
 ## Earlier runs
 

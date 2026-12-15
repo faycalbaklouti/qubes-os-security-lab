@@ -1,0 +1,21 @@
+xside: do not change override-redirect of a managed window
+
+A malicious VM can cover the frame borders of its own window and the
+title bar that shows the qube name. qubes-guid allows changing
+override-redirect of a window that the VM has unmapped, but the window
+manager can still hold that window in a frame. For example, xfwm4
+keeps a minimized window in its frame. If the VM unmaps the window
+before the window manager handles the MapRequest, XUnmapWindow() has
+no effect. The window manager can still frame and map the window
+later. Moves of an override-redirect window bypass the window manager,
+so the VM can then move its window within the frame.
+
+Fix this by keeping override-redirect unchanged also while the window
+is in a frame, or while the window manager may still handle a
+MapRequest from qubes-guid. Such a window is mapped as a managed window
+instead. After XMapWindow() of a window without override-redirect,
+treat the map as pending until a MapNotify with the serial of that
+request or a later one arrives. An older MapNotify may still be queued,
+so compare request serials.
+
+Fixes QubesOS/qubes-issues#11351

@@ -45,6 +45,13 @@ Testing finished for all seven bugs with the build of all seven test changes, an
 - One publish-ready proof folder per bug, with no lab host names, no qube names other than the default system qubes and the role "next owner", no addresses and no lane IDs.
 - One `kind: mail` queue item per mail. The notes of the 08 and 09 items say they replace EXP-U55-ver's two items, and every item's notes give the route conflict.
 
+## Outcome of the mail rounds (22:40 UTC)
+
+- 08: clean in round 4 (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon). The four harness times were taken out of the mail on GPT's point that they are neither fault nor detection times; the proof README labels them `wall_sec`.
+- 02: clean in round 6. Rounds 1 to 5 stayed incomplete because GPT 6.3 Astra ended without a review, so round 5 was the arbiter round; the critics found and the lane fixed one wrong commit (the `-ENODATA` path came with `beb54596cfda`, part of XSA-337) and one misstated guard (the hardware domain sets the table up only while it owns the device, so a device model in dom0 gets `-ENODATA` too, by reading). The model line names GPT 6.3 Astra as the plan's reviewer.
+- 09: Carbon's reading of libxl was right: a forced detach from a guest with a stub domain sends no unplug request in upstream libxl either, so step 2 and the proof README were corrected. See SUMMARY.md for the last round.
+- The route stayed as the orchestrator set it; every critic recorded it as an owner decision for the mail judge.
+
 ## Decision after council round 3 and the final checks (21:26 UTC)
 
 Round 3 had one valid critique (GPT 6.3 Astra); both Gemini critics failed or timed out. Its route and sender points are owner decisions again, and its two other blocking points are fixed in PLAN.md and CLASSIFY.md (answers in `council/EXP-U39-XEN-FABLE-plan/round-3/RESPONSES.md`). No fourth plan round: the only open points are the route and the sender, which no text change can resolve, and the mail rounds judge the same decisions on the final texts.

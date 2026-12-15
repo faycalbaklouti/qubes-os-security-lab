@@ -1,0 +1,162 @@
+Evidence for qubes-issues#11405, round 4 (gathered by Claude Opus 5.5 on 2026-12-15T22:05:09Z, read on the lab host).
+
+host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-15T22:05:08Z
+
+======== 1. Send To shortcut: qubes-installer-qubes-os-windows-tools c9bf9ee vs2022/installer/CoreComponents.wxs lines 246-253
+  246         <File Source="$(env.QUBES_REPO)\core-agent-windows\bin\qrexec-client-vm.exe" KeyPath="yes" >
+  247           <!-- TODO: these shortcuts are only installed for the current user.
+  248              It seems impossible to do for all users in the installer. -->
+  249           <Shortcut
+  250             Name="!(loc.SendToCopyToVm)"
+  251             Advertise="yes"
+  252             Directory="SendToFolder"
+  253             Arguments="@default|qubes.Filecopy|%USERNAME%|[RPC_HANDLERS_DIR]\file-sender.exe" />
+
+======== 2. qrexec-client-vm.c at R4.3.0 (f79d290ae62ab9ed0f361680331cf805cc611752), lines 85-117: sends the request to the agent pipe and returns
+   85     argumentUtf8 = NULL;
+   86 
+   87     LogDebug("Connecting to qrexec-agent");
+   88 
+   89     if (ERROR_SUCCESS != QpsConnect(pipeName, &readPipe, &writePipe))
+   90         return (int)win_perror("open agent pipe");
+   91 
+   92     CloseHandle(readPipe);
+   93     LogDebug("Sending the parameters to qrexec-agent");
+   94 
+   95     if (!QioWriteBuffer(writePipe, &triggerParams, sizeof(triggerParams)))
+   96         return win_perror("write trigger params to agent");
+   97 
+   98     size = (wcslen(userName) + 1) * sizeof(WCHAR);
+   99     if (!QioWriteBuffer(writePipe, &size, sizeof(size)))
+  100         return win_perror("write user name size to agent");
+  101 
+  102     if (!QioWriteBuffer(writePipe, userName, (DWORD)size))
+  103         return win_perror("write user name to agent");
+  104 
+  105     size = (wcslen(commandLine) + 1) * sizeof(WCHAR);
+  106     if (!QioWriteBuffer(writePipe, &size, sizeof(size)))
+  107         return win_perror("write command size to agent");
+  108 
+  109     if (!QioWriteBuffer(writePipe, commandLine, (DWORD)size))
+  110         return win_perror("write command to agent");
+  111 
+  112     CloseHandle(writePipe);
+  113 
+  114     LogVerbose("exiting");
+  115 
+  116     return ERROR_SUCCESS;
+  117 }
+
+======== 3. file-receiver.c at R4.3.0, lines 77-117: the sending qube's folder is added only without a destination argument
+   77     WCHAR* arg = GetArgument();
+   78     if (arg)
+   79     {
+   80         if (FAILED(status = StringCchPrintf(incomingDir, MAX_PATH_LONG, L"%s", arg)))
+   81             return win_perror2(status, "formatting incoming dir path");
+   82     }
+   83     else
+   84     {
+   85         WCHAR* documentsPath = NULL;
+   86         status = SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_CREATE, NULL, &documentsPath);
+   87         if (FAILED(status))
+   88             return win_perror2(status, "getting Documents path");
+   89 
+   90         LogDebug("Documents: %s", documentsPath);
+   91 
+   92         if (FAILED(status = StringCchCopy(incomingDir, MAX_PATH_LONG, documentsPath)))
+   93             return win_perror2(status, "formatting incoming dir path");
+   94 
+   95         CoTaskMemFree(documentsPath);
+   96 
+   97         if (FAILED(status = PathCchAppendEx(incomingDir, MAX_PATH_LONG, INCOMING_DIR_ROOT, PATHCCH_ALLOW_LONG_PATHS)))
+   98             return win_perror2(status, "formatting incoming dir path");
+   99     }
+  100 
+  101     LogDebug("Incoming dir: '%s'", incomingDir);
+  102     BOOL success = CreateDirectory(incomingDir, NULL);
+  103     status = GetLastError();
+  104     if (!success && status != ERROR_ALREADY_EXISTS)
+  105         return win_perror2(status, "creating incoming directory");
+  106 
+  107     // add the remote domain name subdir if using the default incoming dir
+  108     if (!arg)
+  109     {
+  110         if (FAILED(status = PathCchAppendEx(incomingDir, MAX_PATH_LONG, remoteDomainName, PATHCCH_ALLOW_LONG_PATHS)))
+  111             return win_perror2(status, "Formatting incoming dir path");
+  112 
+  113         success = CreateDirectory(incomingDir, NULL);
+  114         status = GetLastError();
+  115         if (!success && status != ERROR_ALREADY_EXISTS)
+  116             return win_perror2(status, "creating incoming directory");
+  117     }
+
+======== 4. unpack.c at R4.3.0, lines 268-290 (prefix check) and 365-377 (a directory symlink only if the target is a directory)
+  268     WCHAR* trustedPath = (WCHAR*)malloc(MAX_PATH_LONG_WSIZE);
+  269     if (!trustedPath)
+  270         SendStatusAndExit(ENOMEM, untrustedPathUtf8);
+  271 
+  272     // slashes must be converted to backslashes already
+  273     hresult = PathCchCanonicalizeEx(trustedPath, MAX_PATH_LONG, localPath, PATHCCH_ALLOW_LONG_PATHS);
+  274     if (FAILED(hresult))
+  275     {
+  276         win_perror2(hresult, "canonicalizing trusted path");
+  277         SendStatusAndExit(EINVAL, untrustedPathUtf8);
+  278     }
+  279 
+  280     free(localPath);
+  281     // we know canonicalFilePath is absolute, check if it really starts with incomingDir
+  282     if (!PathIsPrefix(incomingDir, trustedPath))
+  283     {
+  284         LogError("canonical path '%s' is not within incoming dir '%s'", trustedPath, incomingDir);
+  285         SendStatusAndExit(EINVAL, untrustedPathUtf8);
+  286     }
+  287 
+  288     LogDebug("trusted path: '%s'", trustedPath);
+  289     LogVerbose("end");
+  290     return trustedPath;
+  365     untrustedLinkTargetPathUtf8[linkTargetSize] = 0;
+  366 
+  367     WCHAR* trustedLinkTargetPath = SanitizePath(incomingDir, untrustedLinkTargetPathUtf8, trustedLinkPath);
+  368 
+  369     free(untrustedLinkTargetPathUtf8);
+  370     LogInfo("target: '%s'", trustedLinkTargetPath);
+  371 
+  372     DWORD linkFlags = SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
+  373     if (PathIsDirectory(trustedLinkTargetPath))
+  374         linkFlags |= SYMBOLIC_LINK_FLAG_DIRECTORY;
+  375 
+  376     LogInfo("creating link: '%s' -> '%s'", trustedLinkPath, trustedLinkTargetPath);
+  377     BOOL success = CreateSymbolicLink(trustedLinkPath, trustedLinkTargetPath, linkFlags);
+
+======== 5. the process-check helper of the run (tracker 28c8ea2c, work/EXP-U11/live/lib.sh) and the lane notes on the early shutdown
+wps() { # wps < script.ps1 : run PowerShell in the Windows qube (script delivered through qubes.Filecopy from snd)
+  local n="u11-$(date +%s%N).ps1"
+  $Q qvm-run -q --pass-io $S "mkdir -p ~/wps && cat > ~/wps/$n && qvm-copy-to-vm $W ~/wps/$n >/dev/null 2>&1; rm -f ~/wps/$n"
+  $Q qvm-run --pass-io $W "powershell -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\\Documents\\QubesIncoming\\$S\\$n & del %USERPROFILE%\\Documents\\QubesIncoming\\$S\\$n" 2>&1 | sed "1,4d"
+}
+2026-12-12T16:04:16Z qubes e2e-u11-win and e2e-u11-snd shut down (kept halted for the verifier lane; policy /etc/qubes/policy.d/29-e2e-u11.policy names only these two qubes) [written too early: only e2e-u11-snd had stopped at that time]
+2026-12-12T16:05:07Z T5: scenario no-links-regression was interrupted (the lane shut e2e-u11-snd down while t5.sh was still running); it is re-run as t5b
+
+======== 6. the separate regression run (tracker b19c7e83), first and last lines
+=== T5b (regression scenario, run separately: the first run of this scenario in T5 was interrupted by an early shutdown of the test qubes) 2026-12-12T16:12:11Z dom0 boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da qubes-windows-tools-4.3.0-1.fc41.noarch; KSM in dom0: 0
+--- scenario no-links-regression, sender build: installed
+    sender has exited
+--- scenario no-links-regression, sender build: stock
+    sender has exited
+--- scenario no-links-regression, sender build: patched
+    sender has exited
+=== end 2026-12-12T16:13:10Z
+
+======== 7. the test change (tracker b19c7e83, proofs/QubesOS__qubes-core-agent-windows__file-sender-symlinks/reference-skip-reparse-links.patch), added lines
++++ b/src/qubes-rpc-services/file-sender/file-sender.c
++        // symlinks and junctions are not sent as links (see the TODO in ProcessSingleFile),
++        // and following them would send files from outside the selected directory
++        if ((findData.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && IsReparseTagNameSurrogate(findData.dwReserved0))
++        {
++            LogWarning("skipping link '%s' in '%s'", findData.cFileName, directoryPath);
++            continue;
++        }
++
+
+======== 8. the fold against t5-filesender-before-after.log
+After replacing e2e-u11-snd with linux-test, e2e-u11-win with win-test and C:\Users\Public\u11\ with C:\Users\Public\test\, removing "T5 " after "=== " and "; KSM in dom0: 0" from line 1, the fold and the log differ in 0 lines (fold 45 lines, log 45 lines).

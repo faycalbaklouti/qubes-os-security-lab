@@ -57,3 +57,20 @@ Round 3: incomplete, one valid critique (GPT 6.3 Astra 2 blocking, both on the p
 
 ## Decision after round 4, first attempt (Claude Opus 5.5, 15 Dec)
 Round 4 was incomplete (one valid critique, GPT 6.3 Astra 2 blocking); answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-4-attempt-1/RESPONSES.md. The summary no longer claims a read order, the README describes the test file as invalid on purpose and warns before the invocation. Round 4 runs again on this text.
+
+## Decision after round 4 (Claude Opus 5.5, 15 Dec)
+Round 4: blocking (3 valid critiques; GPT 6.3 Astra 1 blocking point, on the proof README). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-4/RESPONSES.md.
+- The README tells readers not to run the script, because its cleanup can delete unrelated files, and to use the issue's steps; the script and the log stay unchanged as the record.
+- Body: one claim per sentence in the summary; scrypt's refusal is told without a timing the run didn't measure; the link to line 316 carries only the launcher; the 2^18 estimate says it wasn't tested.
+- Four rounds are done, so round 5 is the arbiter round. Points still open from my side: "Fix:" against "Proposed fix:" (GPT) and the verification attribution (Neon).
+
+## Decision after round 5, the arbiter round (Claude Opus 5.5, 15 Dec)
+Round 5: blocking (3 valid critiques; Gemini 4 Neon and Gemini 4 Carbon 1 blocking point each, the same one). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-5/RESPONSES.md.
+- The arbiters rule that maintainers would keep "Fix:" and the verification attribution; both stay.
+- Their one blocking point, the README's KSM sentence that fails the style check, is fixed as they ask; the style check now runs on the README and the body before each round.
+- Round 6 is a confirmation round on these three README edits and one body sentence.
+
+## Decision after round 6, the confirmation round (Claude Opus 5.5, 15 Dec)
+Round 6: clean (3 valid critiques, 0 blocking points; GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon all "ready"). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-6/RESPONSES.md; no point applied, so body.md and the proof README are the round 6 artifacts byte for byte.
+- Final. The judge publishes proof-for-publish/QubesOS__qubes-issues__11401 and replaces TRACKER_SHA in body.md with that tracker commit; nothing else changes.
+- The body keeps its own steps although our PR #545 is open: the PR fixes three issues (#11383, #11401, #11402), so each issue keeps the run that shows its own symptom, and the cause and fix stay in the PR.

@@ -237,3 +237,12 @@ names the restart apart. The fold holds the run details, the crash and kill resu
 machine, the IPv6 state check and the untested system shutdown. The reply already carries the published README
 permalink (43e92464), so round A2-2 reviews the exact bytes to post. The judge holds if any comment follows
 7739812232, if a pinned comment body changed, or if the issue is closed or locked.
+
+## Rounds A2-2 and A2-3 (22:02 to 22:29 UTC)
+
+Round A2-2 blocked on three points, all on scope: "On a successful start" dropped the first-try condition (row 8),
+and the fold's crash and kill sentence hid that the crash was induced and that the tables already existed. The
+fold now covers only the injected start failure and the restart by hand; crashes and kills stay on the README. The
+first paragraph opens with its main clause, gives the answer before the retraction, and no longer implies that dom0
+started the connected qube after the failure. Round A2-3 was clean: three valid critiques, all "ready", all KS with
+N and K. Its input is the reply.md to post (sha256 0fedc191...).

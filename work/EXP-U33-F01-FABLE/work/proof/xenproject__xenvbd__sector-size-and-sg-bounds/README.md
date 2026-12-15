@@ -48,5 +48,5 @@ The main page adds two runs of the reference change with Driver Verifier on `xen
 - `driver-verifier-run.log`: the parts of the run log that belong to this test.
 - `bugcheck-after-restart.log`: the system log of the Windows qube after the restart in arm 2.
 
-Models used: finding and these runs by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, text by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: finding and these runs by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, text by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
 Written with AI assistance.

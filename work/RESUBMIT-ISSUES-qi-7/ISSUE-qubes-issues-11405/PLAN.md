@@ -47,3 +47,17 @@ Round 1: blocking (Gemini 4 Neon 4, Claude Opus 5.5 1). Answers in /srv/lanes/co
 - Step 2 uses the Send To menu; the note under the steps says what the test did instead. Two contiguous log excerpts replace the spliced block.
 - The Linux comparison is "sends a symlink as a symlink", with its permalink; the question no longer says "relative".
 
+
+## Decision after round 2 (Claude Opus 5.5, 15 Dec)
+Round 2: blocking (GPT 6.3 Astra 4, Gemini 4 Neon 4; Gemini 4 Carbon timed out). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11405/round-2/RESPONSES.md.
+- A stays. The steps are the commands that ran (the packer, then the command of the Send To entry), checked against the 12 Dec driver script; the packer goes into the proof folder for the judge to publish.
+- The summary names links that point outside the folder; "still running after 15 seconds" stays an observation, with the untested error-dialog case in Actual.
+- The whole test log is in one fold; the test build's parent run is described with its `vchan connection closed early` line.
+- Pointers: `ProcessDirectory()` from the attribute check (lines 271-326), `pack.c` 188-218 at v4.3.20, tags named per repository.
+
+## Decision after round 3 (Claude Opus 5.5, 15 Dec)
+Round 3: blocking (3 valid critiques; GPT 6.3 Astra 3, Gemini 4 Neon 4, Gemini 4 Carbon 3). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11405/round-3/RESPONSES.md.
+- The steps now follow the driver: empty incoming folders at the start, the packer saved first, the command run as the account `user` with its differences from the menu entry, a 15-second wait, the recursive listing and the process check, then only the test folders removed.
+- The `vchan` line belongs to the harness's process check during an early shutdown of the test qubes, not to the test build; the fold explains the cut-off last case and links its separate run.
+- The fold drops the test label and the test folder name, which are internal.
+- Round 4 is the last regular round.

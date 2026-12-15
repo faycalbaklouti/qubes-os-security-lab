@@ -50,3 +50,19 @@ Round 2: blocking (GPT 6.3 Astra 3, Gemini 4 Neon 4). Answers in /srv/lanes/coun
 - The summary leads with what the user meets; the cause separates the code (the worker only logs) from the published unit test (exit code 0) and the 4.3.36/main difference; #10558 is gone.
 - The missing-chunk example is narrowed to what its record shows; the fold lead no longer cites #3498 or #11383.
 - The title clause is gone from the model line; the review list names the critics with valid critiques.
+
+## Decision after round 3 (Claude Opus 5.5, 15 Dec)
+Round 3: blocking (2 valid critiques; GPT 6.3 Astra 2 blocking points; Gemini 4 Carbon timed out). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11402/round-3/RESPONSES.md.
+- The cause follows the run: the worker logs the tar error and exits 0 on both 4.3.36 and `main`, so the restore gets no error; 4.3.36 also only logs an exception from the data extraction, which #520 turned into a failure on `main`.
+- The missing-chunk example says only what its record shows: an uncompressed backup without the second chunk of a private volume, `unable to extract files`, exit 0, an empty volume.
+- Round 4 is the last regular round.
+
+## Decision after round 4 (Claude Opus 5.5, 15 Dec)
+Round 4: clean (3 valid critiques, 0 blocking points). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11402/round-4/RESPONSES.md.
+- Gemini 4 Carbon reviewed this text for the first time in round 4, so the model line names it now; that change needs a confirmation round, so the wording points all three critics share are applied with it (step 2, the exit-status sentence, `QubesException`, the fix link after the cause, the fold lead-in).
+- Round 5 is a confirmation round on these changes only.
+
+## Decision after round 5, the confirmation round (Claude Opus 5.5, 15 Dec)
+Round 5: clean (3 valid critiques, 0 blocking points; GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon all "ready"). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11402/round-5/RESPONSES.md; no point applied, so body.md and the proof README are the round 5 artifacts byte for byte.
+- Final. The judge publishes proof-for-publish/QubesOS__qubes-issues__11402 and replaces TRACKER_SHA in body.md with that tracker commit; nothing else changes.
+- The body keeps its own steps although our PR #545 is open: the PR fixes three issues (#11383, #11401, #11402), so each issue keeps the run that shows its own symptom, and the cause and fix stay in the PR.

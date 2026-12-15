@@ -33,3 +33,14 @@ Author: anthropic/claude-opus-5-5 (writer gate: Fable 5.2 unavailable). This lan
 ## Texts and queue
 
 PR title `proxy: always create a new management DispVM [sec:mid]`. The body is rewritten from an updated FACTS.md after the run, and the commit message changes as in point 2. Prose rounds then run until clean. Queue item `EXP-U45-01-FABLE-A2` (new-pr) supersedes the finder's held item `EXP-U45-qubes-ansible-unique-mgmt-dispvm-pr`.
+
+## Decision (after round 1)
+
+All three critics chose 1(a) and 3(a) and kept tree 556e3130. Changes to the plan, with every point answered in council/round-1/RESPONSES.md:
+
+- Point 2: sentence 1 of the commit message stays general, because the lookup runs for every caller. The dom0 scope moves to sentence 2 (when the rules are granted). "That qube" stays the referent throughout, the consequence names dom0 and the target outside the backup, and the body says "disposable".
+- Proof: the backup's service stays benign. In its own qube it logs the dummy inventory value it finds in the archive and the output of `id -u`, run in the target through the root-shell rule the proxy granted; then it runs the template's service. No file in the target changes. The arms run in this order: 1.4.3 as shipped, main, the fix, then main again after the revert. Both the end-to-end run and the two new tests use that order, and each arm logs the package NVR and the sha256 of the imported file.
+- Added runs: a failed start on qubesd 4.3.53 with the fix, and one normal play from a management qube set up as `ci/install_mgmtvm.sh` does, on main and on the fix.
+- Not run and not claimed: the CLI suites (one test detaches a dom0 PCI device) and qubesd 4.3.55, which is a source check only.
+- Host: one lock for the whole session; `rpm -Va` and `rpm -qa` equal to the baseline at the end; `/etc/ansible` and the policy files, including `include/`, back to the baseline; `management_dispvm` reset by a trap.
+- Facts: FACTS.md is rewritten with a T tier. Only the what and why, the grounds with one clause of what was shown, and the one limitation stay visible.

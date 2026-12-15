@@ -2,11 +2,13 @@
 
 Issue: https://github.com/QubesOS/qubes-issues/issues/11401. Fix: https://github.com/QubesOS/qubes-core-admin-client/pull/545.
 
-`qvm-backup-restore --verify-only` checks the backup header with `scrypt dec -f`. A header can ask for a large scrypt cost, and the verification then keeps a dom0 core busy until scrypt is done. Only then does it reject the header. This run shows it with the steps of the issue, run as written in dom0, and times the same steps for three values of `p`.
+`qvm-backup-restore --verify-only` checks the backup header with `scrypt dec -f`. The scrypt header of `backup-header.hmac` can ask for a large cost, and the verification then keeps a dom0 core busy until scrypt finishes. Only then does the tool reject the backup.
 
 ## What was run
 
-Don't run this script on a shared system: its cleanup deletes every `/var/tmp/restore*` path that appeared during the run, whoever created it. It is kept as the record of what ran. Script: `restore-steps.sh`, started as `restore-steps.sh 14 10 12`. Output: `restore-steps.raw.log`, unedited. Its last line comes from the launcher. The script works in a scratch directory. For each value of `p` it builds a backup that holds only a header and a deliberately invalid HMAC file. The scrypt header of that file asks for `logN=14 r=8` and the given `p`. Then it times `qvm-backup-restore --verify-only` on that backup. After the first value it also runs scrypt without `-f` on the same file.
+Don't run this script. Its cleanup can delete unrelated files. Use the steps in the issue instead. The script `restore-steps.sh` is kept as the record of what ran, and it was started as `restore-steps.sh 14 10 12`. Its output is `restore-steps.raw.log`, unedited. The last line of that log, `script rc=0`, was added by the command that started the script.
+
+The script works in a scratch directory. For each value of `p` it builds a backup that holds only a plain header and a deliberately invalid HMAC file, `backup-header.hmac`. The scrypt header of that file asks for `logN=14 r=8` and the given `p`. Then the script times `qvm-backup-restore --verify-only` on that backup. After the first value it also runs scrypt without `-f` on `backup-header.hmac`.
 
 ## Result
 
@@ -16,14 +18,14 @@ Don't run this script on a shared system: its cleanup deletes every `/var/tmp/re
 | 2^12 | 1 min 24.9 s | the same |
 | 2^14 | 5 min 34.6 s | the same |
 
-On the 2^14 file, `scrypt dec` without `-f` stops at once with "Decrypting file would take too much CPU time" (rc=1).
+Each time is wall-clock time, and 97 to 99 % of it was user CPU time. Without `-f`, scrypt refused the 2^14 `backup-header.hmac` with "Decrypting file would take too much CPU time" (rc=1).
 
 ## Environment
 
-The machine ran Qubes OS 4.3.2 on bare metal with an Intel Xeon E-2386G. Dom0 reported 3875 MiB of RAM, and KSM was off, since the result is a time. The admin client was at 4.3.36 (`qubes-core-admin-client` and its Python library). `rpm -V python3-qubesadmin` reported no changes before or after the run. scrypt was at 1.3.3. Date: 14 Dec 2026. The script removed its scratch directory at the end.
+The machine ran Qubes OS 4.3.2 on bare metal with an Intel Xeon E-2386G, and dom0 had 3875 MiB of RAM with KSM off. The admin client was at 4.3.36 (`qubes-core-admin-client` and its Python library). `rpm -V python3-qubesadmin` reported no changes before or after the run. scrypt was at 1.3.3. The run was on 14 Dec 2026. The script removed its scratch directory at the end.
 
-Not covered: a full restore, and a backup read from a qube.
+The run doesn't cover a full restore or a backup read from a qube.
 
-Models used: verification by Claude Fable 5.2 and Claude Opus 5.5, text by Claude Opus 5.5.
+Models used: verification by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
 
 Written with AI assistance.

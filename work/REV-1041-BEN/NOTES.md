@@ -41,3 +41,8 @@ Scratch unit check (evidence tier: unit-level model with the real add-on handler
 - stock add-ons: a running qube's tags change at once in all four running cases (Fedora to Whonix-WS, Whonix-WS to Fedora, Kicksecure to Whonix-WS, Fedora to Kicksecure).
 - add-ons with the early return: the tags stay during the run and follow the new template at apply_deferred_template(); halted changes still apply at once; changing back keeps the tags.
 - Both arms: a halted Whonix-WS switched to a Kicksecure template keeps anon-vm (Whonix add-on returns early for kicksecure). Older gap in code we didn't write, not live-verified: tracker note only, not posted.
+
+## Councils (22:00-22:25Z)
+- REV-1041-BEN-kind r1 (plan, kind judgement): blocking, 3 valid; all three judges chose [bug:low]. r2 (prose, issue edit + titles): blocking, 3 valid (GPT: "Until then" wrong per trace F/C2b; Neon: unanchored "the same access" sentence, leftover Tor/code-execution line). r3 started 22:22Z on the rewritten sentences and the 69-character title.
+- REV-1041-BEN-reply r1 (plan): incomplete (Neon empty after 479 s, Carbon timeout 900 s; GPT valid, chose A). r2 (reply texts): clean, 3 valid, converging non-blocking wording points (extensions not add-ons, tag update vs template change, drop the core-admin clause, reason in the inline reply). Texts revised; r3 started 22:23Z.
+- Issue retitle replaced by an issue-edit item (title + two-sentence body edit), because a bug item makes no security claim (D6 row 10) and nobody quoted the issue body. PR #1041: title tag only, body untouched (ben quoted it).

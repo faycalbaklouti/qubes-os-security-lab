@@ -1,0 +1,65 @@
+Evidence for qubes-issues#11401, round 5 (gathered by Claude Opus 5.5 on 2026-12-15T21:39:38Z; sections 1 and 2 read on the lab host, section 3 computed from proof-for-publish/QubesOS__qubes-issues__11401/restore-steps.raw.log).
+
+host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-15T21:39:38Z
+v4.3.36 = 57a4b6c6baff05217abf071452da141e5a800f33
+
+======== 1. restore.py at v4.3.36, lines 1136-1160 (_verify_hmac: for scrypt, the header check calls _verify_and_decrypt)
+  1136	            return hmac_text
+  1137	        if algorithm is None:
+  1138	            algorithm = self.header_data.hmac_algorithm
+  1139	        passphrase = <redacted>'utf-8')
+  1140	        self.log.debug("Verifying file %s", filename)
+  1141	
+  1142	        if os.stat(os.path.join(self.tmpdir, hmacfile)).st_size > \
+  1143	                HMAC_MAX_SIZE:
+  1144	            raise QubesException('HMAC file {} too large'.format(
+  1145	                hmacfile))
+  1146	
+  1147	        if hmacfile != filename + ".hmac":
+  1148	            raise QubesException(
+  1149	                "ERROR: expected hmac for {}, but got {}".
+  1150	                format(filename, hmacfile))
+  1151	
+  1152	        if algorithm == 'scrypt':
+  1153	            # in case of 'scrypt' _verify_hmac is only used for backup header
+  1154	            assert filename == HEADER_FILENAME
+  1155	            self._verify_and_decrypt(hmacfile, HEADER_FILENAME + '.dec')
+  1156	            f_name = os.path.join(self.tmpdir, filename)
+  1157	            with open(f_name, 'rb') as f_one:
+  1158	                with open(f_name + '.dec', 'rb') as f_two:
+  1159	                    if f_one.read() != f_two.read():
+  1160	                        raise QubesException(
+
+======== 2. restore.py at v4.3.36, lines 1200-1226 (_verify_and_decrypt starts scrypt through launch_scrypt, which adds -f at line 316)
+  1200	        needs to have `.enc` or `.hmac` extension
+  1201	        :param output: Output file name (relative to :py:attr:`tmpdir`),
+  1202	        use :py:obj:`None` to use *filename* without extension
+  1203	        :return: *filename* without extension
+  1204	        '''
+  1205	        assert filename.endswith('.enc') or filename.endswith('.hmac')
+  1206	        fullname = os.path.join(self.tmpdir, filename)
+  1207	        (origname, _) = os.path.splitext(filename)
+  1208	        if output:
+  1209	            fulloutput = os.path.join(self.tmpdir, output)
+  1210	        else:
+  1211	            fulloutput = os.path.join(self.tmpdir, origname)
+  1212	        if origname == HEADER_FILENAME:
+  1213	            passphrase = '{filename}!{passphrase}'.format(
+  1214	                filename=origname,
+  1215	                passphrase=<redacted>)
+  1216	        else:
+  1217	            passphrase = '{backup_id}!{filename}!{passphrase}'.format(
+  1218	                backup_id=self.header_data.backup_id,
+  1219	                filename=origname,
+  1220	                passphrase=<redacted>)
+  1221	        try:
+  1222	            p = launch_scrypt('dec', fullname, fulloutput, passphrase)
+  1223	        except OSError as err:
+  1224	            raise QubesException('failed to decrypt {}: {!s}'.format(
+  1225	                fullname, err))
+  1226	        (_, stderr) = p.communicate()
+
+======== 3. timing in restore-steps.raw.log (the run the body cites)
+real times of the three qvm-backup-restore checks: 334.614, 21.379, 84.915 s; sum 440.908 s
+user CPU times: 331.696, 20.793, 83.74 s; user/real: 99.1 %, 97.3 %, 98.6 %
+run stamps: 2026-12-14T22:21:17Z to 2026-12-14T22:28:38Z = 441 s (whole seconds), so every other command in the run, scrypt without -f included, took about 0.1 s, at most about 2 s with the rounding of the stamps.

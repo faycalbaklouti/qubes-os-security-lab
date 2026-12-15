@@ -19,3 +19,31 @@ attempt-1 of this lane (21:26-21:36Z) ran no council and wrote nothing on aws (n
 - xen.git (xenbits, ls-remote and a shallow fetch since 2026-11-20 in tmp/xen on aws2): staging 63ff34b475b8 (was 217b999d4264) line 2552 still copies the guest frame's event data onto the fault frame; stable-4.22 59e7e3917930 (was 0de4c39a865c) line 2578, same; stable-4.21 5304bfb1577b (was ae2d74419311) line 2576, same. New commits are XSA backports (x86/time, guest physical areas, gnttab, p2m bounds, IOMMU flush, xpti GDT/LDT, tools); since 217b999d4264 only two staging commits touch traps.c, entry-fred.S, x86/domain.c or current.h, and neither changes handle_eretu_event().
 - JUDGE-QUEUE items, claimed, done, held, held-archive, held-released, prejudge, verdicts, verdicts-superseded: no U56, FRED or ERETU match. EXP-U56-F01-WRITER queued nothing.
 - Tracker 3c948deb (21:47Z): docs/submissions.md has no FRED or ERETU entry. The tracker's work/ mirror (commit "work: mirror lab working data") already carries EXP-U56-F01-WRITER's notes and council records, so the research is public in our tracker.
+
+## Model attribution checked (22:05Z), unique assistant messages from message_end events on aws2
+
+- EXP-U56 (finder): Claude Opus 5.5 584 (562 with tool calls, 21 errors); Gemini 4 Neon 13 (12 with tool calls, the log recheck); ai-gateway Opus 5.5 10 and Fable 5.2 1, all 502 connection errors in attempt-1 with no content.
+- EXP-U56-ver (verifier): Gemini 4 Neon 55 (46 with tool calls); Gemini 4 Carbon 31 (19 with tool calls); Opus 5.5 2, both declined by cyber safeguards, no content.
+- EXP-U56-F01-WRITER-A2 attempt-1: Opus 5.5 8 (reads only: todo, eval, read), GPT 6.3 Astra 3, all errors with no tool calls: it wrote nothing.
+- So the Models used line stands: finding, tests and emulator runs by Claude Opus 5.5, log recheck by Gemini 4 Neon, verification and the dom0 test by Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon. Finder and verifier are different families (Anthropic, Google).
+
+## Facts rechecked for the revised texts (22:00-22:10Z)
+
+- handle_eretu_event() sha256 prefix d2f2756579005f04 at 3ddf525d3708, 217b999d4264, staging 63ff34b475b8 and stable-4.22 59e7e3917930.
+- RELEASE-4.22.0 (d45d5687f144): traps.c 1804 pv_inject_page_fault, 2358 handle_PF(regs, fi->edata), 2552 recover = entry_FRED_R3, 2578 the reversed copy, 2637 handle_eretu_event(regs); entry-fred.S 17 call entry_from_pv, 53 eretu, 69 call entry_from_xen; domain.c 2111 and 2127 the two CTXT_SWITCH_STACK_BYTES copies. On stable-4.22 the traps.c and entry-fred.S lines are the same, but the XSA backports moved the domain.c lines, so the mail names RELEASE-4.22.0 there.
+- Boot lines in all 66 serial logs of the proof folder: the 50 fred1 runs print "Using FRED event delivery", the 16 fred0 runs "Using IDT event delivery".
+- Proof folder scrub (298 files, 2.2 MB): no lab host name, IP, lane ID, lab path, boot ID value or instance ID (every meta.txt has "host emulation-host boot_id <removed> ksm_run 1"; scripts only contain the $(hostname) and boot_id commands); no .diff, .patch or corrected line; no binaries; the only prose file is README.md.
+
+## Council in this lane
+
+- Old items answered: COUNCIL/EXP-U56-F01-WRITER/round-5/RESPONSES.md (arbiter, clean, all non-blocking points applied) and COUNCIL/EXP-U56-F01-WRITER-README/round-5/RESPONSES.md (arbiter, 4 blocking points; the author followed the arbiter on each).
+- EXP-U56-F01-WRITER-A2 round 1 (mail, sha256 8b3f61534e3c45de215d32ac9d73af256e2593133df36da736f86bdf960fe97a): clean, 3 valid, 0 blocking; answered in its RESPONSES.md; revised to 8c822aa93bcda99d7b742db45393166e856411da930eed40e70c3342dc711dbd.
+- EXP-U56-F01-WRITER-A2-README round 1 (README, sha256 c7b370f77503af677f31805768af7bb36149078f2a5f5fb443dab31693f5cc33): clean, 3 valid, 0 blocking; answered; revised to 86b8afa114ad70760dd4df6f51ccacaa3c2832baa8d840049a295a5ced1ec7fc.
+- Round 2 on both started 22:31Z.
+
+## Style warnings on the final texts (one sentence each)
+
+- Mail, S6 on the Models used line: it stays one physical line because the mail checker fails model names on any other line.
+- README, S6 on the Models used line: same reason.
+- Mail run without --title: the Xen subject follows Xen's component: summary form and carries no [kind:priority] tag by plan decision 2, so --title would fail on the missing tag.
+- render_md: run without its browser table-width measurement (no playwright on aws2); all other checks 0 errors, 0 warnings.

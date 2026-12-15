@@ -1,0 +1,13 @@
+# Responses to round 7 (shape review of tree d0e84af4)
+
+Round 7 is incomplete (INTERRUPTED.md): only GPT 6.3 Astra answered, verdict shrink. The new tree is d4cc5022 (commit 17a6ad8c, written by Claude Opus 5.5); `qubes/vm/mix/net.py` is unchanged, the test file lost two lines and changed one. `git diff --shortstat origin/main`: 138 insertions(+), 5 deletions(-) before; 137 insertions(+), 5 deletions(-) after. Round 9 is the shape review of the new tree.
+
+## openai/gpt-6.3-astra (verdict: shrink)
+
+- BLOCKING 2, `test_181` creates a fifth qube and puts it into `_dict` although `setup_netvms()` registers `self.nonetvm` on the same default netvm: accepted, fixed in the test. `test_181` now uses `other = self.nonetvm`; the shared-address assertion is unchanged. Three arms and the ten one-change mutants were run again on the new tree (work/arms-r8.json): both new tests fail on `main`'s `net.py` (A0) and with the production change reverted (A2), all 15 pass with the fix (A1), and each mutant fails test_147 or test_181 as before (M4 and M10, the shared-address mutants, still fail test_181).
+- BLOCKING 1, the paused branch blocks the current netvm when the assignment changes nothing (`vm.netvm = vm.netvm` while paused): rejected, with evidence; no code change.
+  - What happens: `property-set:netvm` follows the pre-set event for every assignment, and for a running qube, paused ones included, it fires `net-domain-connect` on the new netvm (`on_property_set_netvm`, net.py L681-688 of this tree), which calls `reload_firewall_for_vm()`. For a no-op assignment that is the same netvm, so the drop-all set is replaced by the qube's rules in the same call of the property setter.
+  - Checked on this tree with a throwaway test in `TC_00_NetVMMixin` (not committed; output in work/r8/paused-noop-check.txt): after `vm.netvm = vm.netvm` while paused, netvm1's QubesDB holds the qube's rules (writes in order: drop-all and its signal, then the rules and their signal), and again after `apply_deferred_netvm()` on unpause. A change to netvm2 and back while paused ends the same way, with drop-all in netvm2.
+  - So the only effect is one extra drop-all write and signal while the qube is paused and can't send. The comparison the critic proposes would be a new branch, which a shape review can't ask for (the shape prompt: "add no code and propose no new branch"), for a case with no observable failure (qubes-code-quality C3.8 (d)).
+  - Round 8 puts this point to the arbiter question, as the council skill asks for points still open after round four.
+- Non-blocking, the smallest fix, state ownership, existing helpers, the guard test at L382-384, scope: all "keep" points; kept.

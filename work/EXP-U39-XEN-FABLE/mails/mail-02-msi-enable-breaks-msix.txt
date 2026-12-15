@@ -16,9 +16,9 @@ driver of the next guest stayed on MSI-X and got no interrupts from
 the device, so one guest denied service to another domain. dom0
 wasn't affected when it took the device. After dom0 had handed the
 device back to pciback, an HVM guest had working MSI-X again. By
-reading, the rebinding to pciback is what sets the table up again, so
-the effect probably lasts until an administrator rebinds the device or
-reboots the host.
+reading, rebinding the device to pciback sets the table up again, so
+the effect probably lasts until an administrator rebinds it or reboots
+the host.
 
 I showed the effect with xen-hypervisor-4.19.6-7.fc41, the release
 build that Qubes OS 4.3.2 ships. The reproducer and the test logs are
@@ -45,7 +45,7 @@ ENODATA):
 
   msi_msix_setup: Error: Mapping of MSI-X (err: 61, vec: 0xef, entry 0x0)
 
-In B, /proc/interrupts shows no interrupts for the device, even after
+In B, /proc/interrupts showed no interrupts for the device, even after
 I plugged in a USB tablet:
 
   69:          0          0 PCI-MSIX-0000:00:06.0   0-edge      xhci_hcd
@@ -67,19 +67,18 @@ PBA from mmio_ro_ranges (lines 1082-1105).
 
 The table can be set up again only through PHYSDEVOP_prepare_msix, or
 by the hardware domain while the device belongs to it or to dom_io
-(lines 800-803). The device now belongs to B, so every MSI-X map from
-the device model of B returns -ENODATA (lines 853-857). By reading,
-that also holds for a device model in dom0. When dom0 takes the
-device, pciback fails to drop its reference too, with -EBUSY because
-the count is already 0:
+(lines 800-803). The device now belongs to B, so Xen answers every
+MSI-X map from the device model of B with -ENODATA (lines 853-857).
+By reading, that also holds for a device model in dom0. When dom0
+takes the device, pciback fails to drop its reference too, with
+-EBUSY because the count is already 0:
 
   pciback 0000:00:11.0: xen_pciback: MSI-X release failed (-16)
 
 By reading only: if A repeats step 2 while the entry is still mapped,
-the count drops to 0 at once. That drops the table protection while
-the entry is still mapped, and the teardown would then wrap the count.
-After that, rebinding the device to pciback wouldn't recover it
-either.
+the count would drop to 0 at once. Xen would then remove the table
+protection early, and the teardown would wrap the count. After that,
+rebinding the device to pciback wouldn't recover it either.
 
 A fix has to pair every drop of used_entries with a reference that is
 really released. Either refuse MSI while MSI-X entries are mapped, or
@@ -109,5 +108,5 @@ of XSA-337. The code involved is x86-only.
 AI models found and tested this bug and wrote this report. No person
 reviewed it before it was sent.
 
-Models used: finding by Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5 and Claude Fable 5.2, verification and tests by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
+Models used: finding by Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5 and Claude Fable 5.2, verification and tests by Claude Opus 5.5 and Claude Fable 5.2, review of this text by Gemini 4 Neon and Gemini 4 Carbon and of the plan by GPT 6.3 Astra, text by Claude Opus 5.5.
 Written with AI assistance.

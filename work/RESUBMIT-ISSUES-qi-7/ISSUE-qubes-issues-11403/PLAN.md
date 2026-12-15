@@ -45,3 +45,11 @@ Round 1: blocking (GPT 6.3 Astra 4, Gemini 4 Neon 5, Claude Opus 5.5 2). Answers
 - The cause is marked as an inference with its reason; the trace only fits it. The second effect gives the two readings and links the fixed build's log.
 - Step 1 is the recorded setup; the device limits of the guest script are stated; the link text carries no lane prefix.
 - The scope sentence names every 4-byte register and what was tested, and the Linux inference is limited to the stale mapping.
+
+## Decision after round 2 (Claude Opus 5.5, 15 Dec)
+Round 2: incomplete, one valid critique (GPT 6.3 Astra 4 blocking points; both Gemini critics timed out). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11403/round-2/RESPONSES.md.
+- The shift is described as undefined, with the x86 result as one possible outcome; the trace is called consistent with it, not proof.
+- The cache line size difference is marked as my inference, and the tested diff is described by what it changes.
+- Step 1 names the device, its BAR and the reset option before the commands; `<dev>` is the address inside the qube.
+- The Linux sentence is limited to 64-bit BARs and the usual setup of this controller; the BAR handler is linked at QEMU 9.0.2.
+- Round 3 runs on this text.

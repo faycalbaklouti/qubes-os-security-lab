@@ -4,11 +4,11 @@ Qubes OS 4.3.2 (`qubes-core-admin-client` 4.3.36)
 
 ### Brief summary
 
-Verifying a crafted backup can keep one dom0 CPU core busy at "Checking backup content..." for minutes before the restore tool rejects its header. Anyone who can change the backup, including a qube that stores it, can set the scrypt cost in its header, and that cost sets how long the check takes. The verification fails in the end, and the only effect I observed was a denial of service.
+Verifying a crafted backup can keep one dom0 CPU core busy at "Checking backup content..." for minutes before the restore tool rejects its header. Anyone who can modify the backup can choose the scrypt cost of that check, including a qube that stores the backup. The only effect I observed was a denial of service.
 
 ### Steps to reproduce
 
-1. In an empty directory in dom0, create a backup that holds only a header and a `backup-header.hmac` whose scrypt parameters are `logN=14 r=8 p=2^14`:
+1. In an empty directory in dom0, create a backup that holds only a plain header and a `backup-header.hmac` whose scrypt parameters are `logN=14 r=8 p=2^14`:
    ```
    echo version=4 > backup-header
    python3 - <<'PY'
@@ -29,7 +29,7 @@ The verification rejects such a header right away, as scrypt itself does in step
 
 ### Actual behavior
 
-In my run, step 2 showed "Checking backup content..." and kept one core busy for five and a half minutes before it reported that the header failed verification. In step 3 scrypt refuses the file at once, because of the CPU time it would need. I ran both commands in dom0 on bare-metal R4.3.2 (Intel Xeon E-2386G, KSM off):
+In my run, step 2 showed "Checking backup content..." and kept one core busy for five and a half minutes before it reported that the header failed verification. In step 3 scrypt refused the file because decrypting it would take too much CPU time. I ran both commands in dom0 on bare-metal R4.3.2 (Intel Xeon E-2386G):
 
 ```
 $ time qvm-backup-restore --verify-only --passphrase-file passphrase backup.tar
@@ -46,9 +46,9 @@ rc=1
 
 ### Additional information
 
-`qvm-backup-restore` checks the header with `scrypt dec -f`, as [line 316 of restore.py](https://github.com/QubesOS/qubes-core-admin-client/blob/57a4b6c6baff05217abf071452da141e5a800f33/qubesadmin/backup/restore.py#L316) in 4.3.36 shows. That option turns off the limits that refuse the file in step 3. The option keeps restores working when scrypt expects them to need much more time or memory than the backup took, for example on other hardware or under load (#4683). So the fix can't just drop it.
+In 4.3.36 the restore tool starts scrypt with `-f` ([restore.py line 316](https://github.com/QubesOS/qubes-core-admin-client/blob/57a4b6c6baff05217abf071452da141e5a800f33/qubesadmin/backup/restore.py#L316)), also for the header check. That option turns off the limits that refuse the file in step 3. It lets a restore go through on slower hardware or under more load than when the backup was made (#4683), so the fix can't just drop it.
 
-In the same run the check took 21 seconds with `p` at 2^10, 85 seconds at 2^12 and 335 seconds at 2^14. The time was roughly proportional to `p` in these three runs. If that holds for larger values, `p` at 2^18 would keep the check busy for about an hour and a half. I tested only `--verify-only`, on a local file in dom0, not a full restore or a backup read from a qube.
+In the same run the check took 21 seconds with `p` at 2^10, 85 seconds at 2^12 and 335 seconds at 2^14. The time was roughly proportional to `p` in these three checks. If that holds for larger values, `p` at 2^18 would keep the check busy for about an hour and a half. I didn't test that value. I tested only `--verify-only`, on a local file in dom0, not a full restore or a backup read from a qube.
 
 Fix: QubesOS/qubes-core-admin-client#545. It also covers #11383 and #11402.
 

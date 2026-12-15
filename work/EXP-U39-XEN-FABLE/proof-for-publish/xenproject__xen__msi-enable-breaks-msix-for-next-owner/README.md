@@ -8,14 +8,14 @@ Under Xen's own security rules this is a guest denying service to another domain
 
 | Hypervisor | What it is | Control (no MSI enable) | Attack (MSI enable in the first guest) | Logs |
 |---|---|---|---|---|
-| shipped | `xen-hypervisor-4.19.6-7.fc41` from Qubes OS 4.3.2, `rpm -V` clean, sha256 `03dbf51f24df...` | next guest works | next guest: `err: 61` for every vector, no interrupts, tablet not seen | `logs/shipped-build-*.log`, `logs/shipped-build-stock-stubdom-*.log` |
+| shipped | the hypervisor of `xen-hypervisor-4.19.6-7.fc41` from Qubes OS 4.3.2, sha256 `03dbf51f24df...` | next guest works | next guest: `err: 61` for every vector, no interrupts, tablet not seen | `logs/shipped-build-*.log`, `logs/shipped-build-stock-stubdom-*.log` |
 | 02 only | the same source with one change: `__pci_enable_msi()` returns `-EBUSY` while MSI-X entries are mapped; sha256 `c82f87228246...` | next guest works | next guest works | `logs/test-build-02-only-*.log` |
 | all seven | the 02 change plus six test changes for other bugs; sha256 `5cc46915c939...` | next guest works | next guest works | `logs/test-build-all-seven-*.log` |
 | reverted | the same source without any change, same compiler; sha256 `b026ff7dab26...` | not run | next guest: no interrupts, tablet not seen | `logs/reverted-build-*.log` |
 
 Two more runs on the shipped package, after an attack:
 
-- dom0 as the next owner: dom0 bound `xhci_hcd`, got MSI-X interrupts and saw the tablet. When dom0 took the device, pciback logged `MSI-X release failed (-16)` (`logs/dom0-as-next-owner.log`).
+- dom0 as the next owner: dom0 bound `xhci_hcd`, got MSI-X interrupts and saw the tablet (`logs/dom0-as-next-owner.log`). When dom0 took the device, pciback logged `MSI-X release failed (-16)`, which shows in the dom0 kernel log printed in `logs/recovery-through-pciback.log`.
 - Recovery: after dom0 unbound its driver and handed the device back to pciback, `sys-usb` started with the device, got MSI-X interrupts and saw the tablet (`logs/recovery-through-pciback.log`).
 
 ## Why it happens
@@ -26,8 +26,9 @@ Xen counts the MSI-X users of a device: one reference that pciback takes when it
 
 - Qubes OS 4.3.2 nested under KVM with emulated Intel VT-d and interrupt remapping. KSM was on in the outer host, which can change timing. Bare metal wasn't tested.
 - Xen with the Qubes OS default options plus `console=vga,com1 com1=115200,8n1 noreboot`. All four hypervisors are release builds (`debug=n`) of Xen 4.19.6 with the 80 Qubes patches and the Qubes configuration. The three rebuilds used gcc 13.3.
-- The first guest is the default `sys-usb` (HVM, two vCPUs). The next guest is a test qube called `next-owner` in the logs (HVM, two vCPUs). Both have the device model QEMU 9.0.2 in a Linux stub domain. The device is the emulated NEC uPD720200 xHCI of the outer host (MSI and 16 MSI-X vectors). It has no reset method, so it is assigned with `no-strict-reset`.
-- Stub domain images: the runs with `stock-stubdom` in the log name and the 02-only runs used the original images, with `rpm -V` clean. The other runs used images with an added test program for other bugs, which stayed idle in these runs.
+- The run logs of the companion report on the MSI-X table race show this package with `rpm -V` clean and the same hash ([`run01-sys-usb.log`](../xenproject__xen__msix-desc-free-race/earlier-runs/logs/run01-sys-usb.log)). They also name the stub domain package, `xen-hvm-stubdom-linux-4.3.4-1.fc41`. Its source tag builds QEMU 9.0.2 ([`.qubesbuilder` at v4.3.4, line 11](https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/blob/v4.3.4/.qubesbuilder#L11)).
+- The first guest is the default `sys-usb` (HVM, two vCPUs). The next guest is a test qube called `next-owner` in the logs (HVM, two vCPUs). Both have their device model in a Linux stub domain. The device is the emulated NEC uPD720200 xHCI of the outer host (MSI and 16 MSI-X vectors). It has no reset method, so it is assigned with `no-strict-reset`.
+- Stub domain images: the runs with `stock-stubdom` in the log name and the 02-only runs used the original images, which `scripts/restore-stubdom.sh` put back from the copies kept at setup. That script also runs `rpm -V`, but its output isn't in these logs. The other runs used images with an added test program for other bugs, which stayed idle in these runs.
 
 ## Reproduce
 

@@ -1,0 +1,17 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- W4, T7: “on a machine with FRED” conflates hardware support with enablement. The preceding paragraph distinguishes the two. [SECURITY-WRITING.md §3](inputs/prose/SECURITY-WRITING.md#3-affected-systems-releases-and-configurations) | Replace it with “when Xen uses FRED.”
+- S6, T3: “In that function, `regs` is the fault frame, the frame of the fault that Xen took on the ERETU.” The second clause repeats the first. [DOCS.md §7](inputs/prose/DOCS.md#7-accuracy-and-tone) | “`regs` is the frame for the fault Xen took on ERETU.”
+- W4, T7: “But the three Xen 4.22.0 builds differ only in that assignment” makes a stronger claim about the binaries than the comparison requires. The stock and swapped-back builds also have the same assignment. [SECURITY-WRITING.md §4](inputs/prose/SECURITY-WRITING.md#4-impact-scaled-to-severity) | “The only intentional source change was that assignment. The tests passed in Bochs when it was reversed and failed again when it was restored.”
+- Opening, security grounds and affected systems: retain the effect-first title, the distinction between the attacking guest and its operator, the emulator limitation, the release comparison and the separation of documented support from observed results. The extra scope information prevents a Xen result from being mistaken for a demonstrated compromise of an installed Qubes system. [qubes-secpack#87](https://github.com/QubesOS/qubes-secpack/pull/87) | No change.
+- Stub-domain revision: retain the distinction between direct HVM behavior, the device model's execution context and the untested user-space case. The replacement removes the unsupported negative claim without asserting the opposite. [SECURITY-WRITING.md §§2–4](inputs/prose/SECURITY-WRITING.md#2-attacker-what-they-control-and-the-boundary) | No change.
+- Exposure check and workaround: retain the explicit PV qualification on both sides, the inconclusive empty result, the version check and the post-reboot confirmation. These distinctions matter more than a shorter answer. [SECURITY-WRITING.md §6](inputs/prose/SECURITY-WRITING.md#6-user-action-and-mitigation) | No change.
+- Technical explanation: retain the source references, the existing-code excerpt, the conditional “can still hold” and “can get,” and the explicit limit on the unexplained observation. Keep the functional consequence separate from the confidentiality claim. [SECURITY-WRITING.md §§1–4](inputs/prose/SECURITY-WRITING.md#1-shape) | No change.
+- Evidence and exclusions: retain the comparison table, separate run sets, regression results, timing qualification, recording limit, image provenance, exclusions and redaction notice. “Those two runs” resolves the ambiguous antecedent. The extra detail belongs on the proof page. [DOCS.md §7](inputs/prose/DOCS.md#7-accuracy-and-tone) | No change.
+- Page structure: retain the early workaround, visible results, individually folded excerpts, links to complete records, separate verification criteria and file index. D2.6 governs PR descriptions, not a standalone proof README. [DOCS.md §§2–4](inputs/prose/DOCS.md#2-page-structure) | No change.
+- Terminology and disclosure: retain “three configurations” instead of internal shorthand. Keep the model attribution on one physical line despite the reported S6 warning, followed by the disclosure. [PRS.md §7](inputs/prose/PRS.md#7-ai-assisted-prs-from-other-contributors) and the explicit round constraint. | No change.
+
+CHOICE: n/a
+
+VERDICT: ready after the non-blocking changes

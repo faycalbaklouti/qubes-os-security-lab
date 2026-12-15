@@ -1,12 +1,12 @@
 # Xen 4.22 with FRED: a PV guest can receive other domains' page-fault addresses
 
-Xen can give a 64-bit PV guest a stale page-fault address when FRED is in use and the return to that guest faults. With control of the kernel of an unprivileged PV guest, an attacker can use this to receive page-fault addresses of other PV domains on the same CPU. These include kernel and user-space addresses of dom0. The tests ran in an emulator, and no real FRED hardware was tested.
+Xen can give a 64-bit PV guest a stale page-fault address when FRED is in use and the return to that guest takes a page fault. With control of the kernel of an unprivileged PV guest, an attacker can use this to receive page-fault addresses of other PV domains on the same CPU. These include kernel and user-space addresses of dom0. The tests ran in an emulator, and no real FRED hardware was tested.
 
-**Security grounds.** The attacker needs one vCPU, its own LDT and the iret hypercall, and no privileges in Xen. If the return to the guest takes a page fault, Xen reflects that fault to the guest with stale event data as the fault address. The data comes from the last ring-3 entry into Xen by a PV vCPU on that physical CPU, and 64-bit PV kernels run in ring 3 too. That entry usually belongs to the guest itself. When another PV vCPU entered Xen from ring 3 on that CPU more recently, for example while the guest was descheduled, the guest gets the event data of that vCPU instead.
+**Security grounds.** The attacking PV guest needs one vCPU, its own LDT and the iret hypercall, and no privileges in Xen. When Xen reflects a page fault on the return to the guest, it gives the guest stale event data as the fault address. The data comes from an earlier ring-3 entry into Xen by a PV vCPU on that physical CPU, and 64-bit PV kernels run in ring 3 too. That entry usually belongs to the guest itself. When another PV vCPU entered Xen from ring 3 on that CPU more recently, for example while the guest was descheduled, the guest can get the event data of that vCPU instead.
 
 In Xen 4.22, FRED is on by default on AMD CPUs that have it (Zen 6), and the [Xen documentation](https://github.com/xen-project/xen/blob/0de4c39a865c09a6d3abaefcd7424434cd238065/docs/misc/xen-command-line.pandoc#L1259-L1268) calls it fully supported there. On Intel it is opt-in with `fred=1` and documented as tech preview, not security supported. In 4.21 it is off by default. The runs used an emulated Intel CPU with `fred=1`. Reading the code suggests the same path on AMD, but AMD wasn't tested. In the emulator, an unprivileged PV guest received 12 page-fault addresses of dom0 in 250,000 returns. Among them were dom0 kernel addresses and an address in a randomized mapping of a dom0 process. The cause is one assignment that copies the event data in the wrong direction. With that assignment reversed in a test-only build, or with `fred=0`, the guest received none.
 
-**Qubes OS.** Qubes OS R4.4, still in development, runs Xen 4.22 with dom0 and the stub domains in PV mode. Its qubes run in PVH or HVM mode unless a user switches one to PV. With control of the kernel of a PV qube or of a stub domain, an attacker could receive page-fault addresses of dom0 this way on a machine with FRED. From an HVM qube, an attacker would first have to compromise its device model, which runs in the stub domain, and then take control of the stub domain kernel. The emulator showed the leak with the R4.4 development hypervisor, with the R4.4 dom0 kernel as the victim. The tests did not cover an installed Qubes OS system with FRED hardware. Qubes OS R4.3 runs Xen 4.19.6, which doesn't have this code.
+**Qubes OS.** Qubes OS R4.4, still in development, runs Xen 4.22 with dom0 and the stub domains in PV mode. Its qubes run in PVH or HVM mode unless a user switches one to PV. With control of the kernel of a PV qube or of a stub domain, an attacker could receive page-fault addresses of dom0 this way on a machine with FRED. An HVM qube can't trigger the path directly. Its device model runs as a user-space process in the stub domain. The tests triggered the path only from a PV guest kernel. They didn't check whether user space in a PV guest, such as that device model, can reach it through LDT support in the guest kernel. The emulator showed the leak with the R4.4 development hypervisor, with the R4.4 dom0 kernel as the victim. The tests did not cover an installed Qubes OS system with FRED hardware. Qubes OS R4.3 runs Xen 4.19.6, which doesn't have this code.
 
 | Scope | Details |
 |---|---|
@@ -22,11 +22,11 @@ Run in dom0:
 sudo xl dmesg | grep 'event delivery'
 ```
 
-If your Xen is one of the affected versions in the table and prints `Using FRED event delivery`, it takes the affected path whenever a return to a PV domain faults. `Using IDT event delivery` means it doesn't. No output means a Xen older than 4.21, such as 4.19 in Qubes OS R4.3, or a boot log that has left the buffer. In that case `sudo xl info | grep xen_version` shows the version. Only PV domains take part, on either side: dom0, stub domains and PV guests. HVM and PVH guests exit to Xen through VM exits and never write the per-CPU slot involved.
+If your Xen is one of the affected versions in the table and prints `Using FRED event delivery`, it takes the affected path whenever a return to a PV domain faults. `Using IDT event delivery` means it doesn't. No output is inconclusive: Xen may be older than 4.21, such as 4.19 in Qubes OS R4.3, or the boot message may have left the buffer. In that case `sudo xl info | grep xen_version` shows the version. Only PV domains take part, on either side: a PV dom0, PV stub domains and PV guests. HVM and PVH domains exit to Xen through VM exits and never write the per-CPU slot involved.
 
 ## Workaround
 
-Add `fred=0` to the Xen command line and reboot. Xen then uses IDT delivery, which takes the fault address from `%cr2`. After the reboot the command above prints `Using IDT event delivery`. All four tests in the results table below passed with `fred=0` on the emulated CPU.
+Add `fred=0` to the Xen command line and reboot. Xen then uses IDT delivery, which takes the fault address from `%cr2`. After rebooting, repeat the `xl dmesg` check. It should print `Using IDT event delivery`. With `fred=0`, stock Xen passed all four tests in the results table below on the emulated CPU.
 
 ## What goes wrong
 
@@ -42,9 +42,9 @@ gregs->error_code   = regs->error_code;
 gregs->entry_vector = regs->entry_vector;
 ```
 
-The event data of the guest frame lives in the per-CPU `struct cpu_info`, and FRED writes it on every ring-3 entry of a PV vCPU into Xen. `entry_from_pv()` reads that slot and passes it to `handle_PF()` as the fault address. A context switch saves only the register frame, so the slot still holds the event data of whichever PV vCPU last entered Xen from ring 3 on this CPU.
+The event data of the guest frame lives in the per-CPU `struct cpu_info`, and FRED writes it on ring-3 entries of PV vCPUs into Xen. `entry_from_pv()` reads that slot and passes it to `handle_PF()` as the fault address. A context switch saves and restores only the register frame, not this slot. So after a context switch the slot can still hold event data that another PV vCPU left there when it entered Xen from ring 3 on this CPU.
 
-For a page fault, event data is the fault address. Other events carry other values, for example the pending debug bits of a debug exception, as the [comment on the event-data structure](https://github.com/xen-project/xen/blob/0de4c39a865c09a6d3abaefcd7424434cd238065/xen/arch/x86/include/asm/cpu-user-regs.h#L103-L113) lists. The tests saw only page-fault addresses and didn't check whether other kinds of event data can reach that slot.
+For a page fault, event data is the fault address. Other events carry other values, for example the pending debug bits of a debug exception, as the [comment on the event-data structure](https://github.com/xen-project/xen/blob/0de4c39a865c09a6d3abaefcd7424434cd238065/xen/arch/x86/include/asm/cpu-user-regs.h#L103-L113) lists. The leaked values the tests identified were page-fault addresses. One value in an R4.4 run, 0x22f59000, stays unexplained, and the tests didn't check whether other kinds of event data can reach that slot.
 
 A fix has to copy the event data from the fault frame to the guest frame, like the four assignments after it. In the code, `entry_from_pv()` is reached only through `entry_FRED_R3`: after an event from ring 3, for which the CPU writes the event data itself, or after this redirect. The IDT path reads `%cr2` and isn't affected.
 
@@ -54,7 +54,7 @@ The same bug breaks PV guests that run code from LDT segments. Such a guest gets
 
 All tests ran in Bochs, which emulates FRED with its `wildcat_lake` CPU model, here with one CPU (commit [1a795b1c94c3](https://github.com/bochs-emu/Bochs/commit/1a795b1c94c38f9a3404b539eacf23264bf4d2f4)). With `fred=1`, Xen printed `Using FRED event delivery`. With `fred=0`, it printed `Using IDT event delivery`. There are two separate sets of runs. Each built Xen 4.22.0 three times from one tree: stock, with the two sides of that one assignment exchanged (a test-only change, called "swapped" below), and swapped back. The second set used fresh builds of Xen and the XTF tests, but reused the dom0 kernel and tools of the first. The second set also included a staging build and the dom0 test. The emulation host had KSM on.
 
-The tests are [XTF](https://xenbits.xen.org/gitweb/?p=xtf.git) tests (sources in [`tests/`](tests/)):
+The tests are [XTF](https://xenbits.xen.org/gitweb/?p=xtf.git) tests, and the dom0 test adds a small Linux program for dom0 (sources in [`tests/`](tests/)):
 
 - The one-vCPU test, `pv-ldt-return`, loads its LDT with `MMUEXT_SET_LDT` and returns to a user code segment in it before Xen has mapped the LDT page. With a writable LDT page Xen must reflect a `#PF` at the LDT address (0x110000). With a read-only page the return must succeed with no fault.
 - The two-vCPU test, `pv-ldt-return-2vcpu`, makes the same return 20,000 times on vCPU0 with a read-only LDT page. Meanwhile vCPU1, on the same physical CPU, spins on a `#PF` at 0x5ec7e7000000 and never makes a hypercall.
@@ -78,7 +78,7 @@ The R4.4 development hypervisor failed all four tests with FRED. In the two-vCPU
 
 The first set ran the first three tests with the same outcomes as the second. It got 375 of 20,000 in the two-vCPU test, and 272 and 430 of 50,000 in the two-guest test on stock and on the build swapped back.
 
-The fault address the guest receives is usually 0, the event data of the SYSCALL that the guest makes for the iret hypercall. It is an address of another domain when the returning vCPU was descheduled between that hypercall and the ERETU, and another PV vCPU took a page fault from ring 3 meanwhile. So the counts depend on timing. Bochs calls its FRED emulation experimental. But the three Xen 4.22.0 builds differ only in that assignment, so that line decides the result.
+The fault address the guest receives is usually 0, the event data of the SYSCALL that the guest makes for the iret hypercall. The fault address belongs to another domain when the returning vCPU is descheduled between that hypercall and the ERETU, and another PV vCPU takes a page fault from ring 3 meanwhile. So the counts depend on timing. Bochs calls its FRED emulation experimental. But the three Xen 4.22.0 builds differ only in that assignment, and changing it decided whether the tests passed in Bochs.
 
 On the swapped build with FRED, the XTF `example` and `selftest` tests passed in both sets. In the second set, both variants of `pv-iopl` passed, and so did `xsa-296` on two vCPUs.
 
@@ -307,7 +307,7 @@ Each run folder holds the full serial log, the Bochs configuration and the metad
 
 [`verification/dom0/`](verification/dom0/) holds the dom0 init and the guest configuration from the record of the second set. They are the last versions written there before the image of its `dom0v2-*` runs was built. The dom0 rerun below used them unchanged. [`verification/build/SHA256SUMS`](verification/build/SHA256SUMS) lists the images of the second set, but it predates the rebuild of the dom0 image for the `dom0v2-*` runs. Each `meta.txt` of those runs records the hash of the rebuilt dom0 image, which contains the rebuilt probe.
 
-The results exclude seven runs from the second set. The five `dom0v-4.22.0-*` runs used a first version of the dom0 program and an earlier probe with 40,000 returns. The signal handling of that dom0 program made system calls that rewrote the slot, so these runs show no dom0 addresses. In the two `*-staging-stock-fred1` runs of the two-guest and dom0 tests, the Xen 4.22 tools couldn't set up dom0 on the 4.23 development hypervisor (`Permission denied` from libxl). So they have no result. `dom0v-staging-stock-fred1` also has no end time and is missing from the summary files.
+The results exclude seven runs from the second set. The five `dom0v-4.22.0-*` runs used a first version of the dom0 program and an earlier probe with 40,000 returns. The signal handling of that dom0 program made system calls that rewrote the slot, so these runs show no dom0 addresses. In the two `*-staging-stock-fred1` runs of the two-guest and dom0 tests, the Xen 4.22 tools couldn't set up dom0 on the 4.23 development hypervisor (`Permission denied` from libxl). So those two runs have no result. `dom0v-staging-stock-fred1` also has no end time and is missing from the summary files.
 
 Some names were replaced in the metadata, configurations and scripts: lab host names, boot IDs and working-directory paths. In the serial logs and scripts, the run labels `XDOM` and `DOM0V` replace two labels that named internal work items. Nothing else was changed.
 
@@ -328,7 +328,7 @@ sh scripts/bochs-run.sh fixed test-pv64-pv-ldt-return-2vcpu 1 600 2
 sh scripts/bochs-run.sh stock test-pv64-pv-ldt-return-2vcpu 0 600 2
 ```
 
-The script boots Xen with `fred=<0|1>` and the test as dom0 from a GRUB image, waits for `Test result:` on the serial port and prints the result lines. `scripts/bochs-batch.sh` and `scripts/bochs-batch-2vcpu.sh` run all the arms. The other XTF tests in the results run the same way, and `verification/scripts/run_all_matrix.sh` lists their arguments.
+The script boots Xen with `fred=<0|1>` and the test as dom0 from a GRUB image, waits for `Test result:` on the serial port and prints the result lines. `scripts/bochs-batch.sh` and `scripts/bochs-batch-2vcpu.sh` run all the configurations. The other XTF tests in the results run the same way, and `verification/scripts/run_all_matrix.sh` lists their arguments.
 
 5. For the two-guest test, run `sh scripts/collect-dom0-bundle.sh` as root in a dom0 with Xen 4.22 tools (here the Qubes OS R4.4 development build). Copy the resulting `/root/xdom-bundle.tgz` into this directory and unpack it there. Then `sh scripts/mk-xdom-initramfs.sh xdom-bundle $XTF/tests` writes the dom0 kernel and the initramfs into `xdom/`. Each run took under two minutes here.
 
@@ -351,7 +351,7 @@ cp $XTF/tests/pv-fred-leak-probe/test-pv64-pv-fred-leak-probe xdom/dom0v/tests/
 cp xdom/vmlinuz xdom/vmlinuz-r44
 ```
 
-Set `D` on line 3 of `verification/scripts/bochs_run_multidom.sh` to this directory, then run the arms. Each run took under two minutes here.
+Set `D` on line 3 of `verification/scripts/bochs_run_multidom.sh` to this directory, then run the three configurations. Each run took under two minutes here.
 
 ```sh
 sh verification/scripts/bochs_run_multidom.sh dom0v2 4.22.0-stock 1 900 dom0v-initramfs.cpio.gz DOM0V-END
@@ -365,7 +365,7 @@ The counts vary with timing. In the two-guest test, the leak shows as a return w
 
 ## Check a fix
 
-Build the candidate as another arm, for example `arms/xen-4.22.0-candidate.gz`. Then run the commands above with `candidate` in place of `stock` in steps 4 and 5. In step 6, use `4.22.0-candidate` instead. With FRED, a fixed Xen passes the one-vCPU test with `%cr2` 0x110000 in phase 1. It passes the two-vCPU, two-guest and dom0 tests with 0 faults. The XTF `example`, `selftest`, `pv-iopl` and `xsa-296` tests still pass. The swapped build met these criteria in the runs described above.
+Build the candidate as another Xen image, for example `arms/xen-4.22.0-candidate.gz`. Then run the commands above with `candidate` in place of `stock` in steps 4 and 5. In step 6, use `4.22.0-candidate` instead. With FRED, a fixed Xen passes the one-vCPU test with `%cr2` 0x110000 in phase 1. It passes the two-vCPU, two-guest and dom0 tests with 0 faults. The XTF `example` and `selftest` tests still pass. So do `pv-iopl` and `xsa-296`. The swapped build met these criteria in the runs described above.
 
 ## Files
 

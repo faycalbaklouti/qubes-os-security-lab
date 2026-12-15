@@ -6,14 +6,14 @@ Subject: [BUG] x86/vmsi: old owner keeps MSI-X mask access after forced detach [
 An HVM guest can still read and set the MSI-X mask bits of its former
 device after a forced PCI detach, even once another domain owns it.
 
-This requires an administrator to force the detach (xl pci-detach -f)
-while the guest still has an MSI-X vector bound. After that, the old
-guest needs only to read and write its old MSI-X table address. In my
-test dom0 took the device, and the old guest masked the interrupt
-that dom0 used. While the interrupt was masked, dom0 got no interrupts
-from the device and didn't see a USB tablet that I plugged in. After
-the old guest unmasked the interrupt, dom0 saw the tablet. The old
-guest also read the mask state of dom0's entries.
+The stale access requires an administrator to force the detach (xl
+pci-detach -f) while the guest still has an MSI-X vector bound. After
+that, the old guest needs only to read and write its old MSI-X table
+address. In my test dom0 took the device, and the old guest masked the
+interrupt that dom0 used. While the old guest held it masked, dom0 got
+no interrupts from the device and didn't see a USB tablet that I
+plugged in. After the old guest unmasked the interrupt, dom0 saw the
+tablet. The old guest also read the mask state of dom0's entries.
 
 I showed the effect with xen-hypervisor-4.19.6-7.fc41, the release
 build that Qubes OS 4.3.2 ships. The reproducer and the test logs are
@@ -32,9 +32,9 @@ in a Linux stub domain:
    later.
 2. In dom0, force the detach while A keeps running:
    xl pci-detach -f A <SBDF>, with <SBDF> as dom0 sees the device. In
-   my runs xl went straight to the deassignment. By reading libxl,
-   it does that for any guest with a stub domain, because the PCI
-   backend entry belongs to the stub domain and not to A itself. "xl
+   my runs xl went straight to the deassignment. By my reading of
+   libxl, xl does that for any guest with a stub domain, because the
+   PCI backend entry belongs to the stub domain and not to A itself. "xl
    debug-key Q" still lists A's IRQ on the device, and "xl debug-key
    i" shows it bound to A.
 3. In dom0, run xl pci-assignable-remove <SBDF>, then bind xhci_hcd.
@@ -46,7 +46,8 @@ in a Linux stub domain:
 5. In A, set them: msix-stale write <BDF> 0 0x3000 0 3 1. In "xl
    debug-key M", dom0's IRQ for entry 0 changes from "mask=1/  /0" to
    "mask=1/ G/1". dom0 then doesn't see a USB device that you plug
-   in. Writing 0 unmasks the interrupt, and dom0 sees the device.
+   in. The same command with 0 as the last argument unmasks the
+   interrupt, and dom0 sees the device.
 
 libxl logged twice that it couldn't reset this device ("The kernel
 doesn't support reset from sysfs"), and the detach still succeeded.
@@ -82,12 +83,12 @@ All runs were in a Qubes OS 4.3.2 system nested under KVM, with
 emulated VT-d and interrupt remapping, and the device was the NEC xHCI
 that QEMU emulates. I didn't test physical hardware, and I tried only
 dom0 as the new owner. I also didn't try a guest with its device model
-in dom0. By reading, libxl then asks that device model to unplug the
-device from the guest, and -f goes on after the QMP timeout. So the
-vector stays bound only if the guest doesn't finish the unplug in
-time. Xen ran with the Qubes OS default options
-plus a serial console and noreboot, and none of the Qubes patches
-touches vmsi.c or passthrough/pci.c.
+in dom0. By my reading of the code, libxl then asks that device model
+to unplug the device from the guest, and -f goes on after the QMP
+timeout. So the vector stays bound only if the guest doesn't finish
+the unplug in time. Xen ran with the Qubes OS default options plus a
+serial console and noreboot, and none of the Qubes patches touches
+vmsi.c or passthrough/pci.c.
 
 I ran only Xen 4.19.6. I checked stable-4.19 through stable-4.22 and
 staging by reading only, and the functions involved are the same

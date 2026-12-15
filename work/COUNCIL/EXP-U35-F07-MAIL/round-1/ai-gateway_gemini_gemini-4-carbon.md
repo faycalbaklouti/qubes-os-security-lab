@@ -1,0 +1,1 @@
+I read this as a council review task - I will read `PROMPT.md` and the required quality skills, inspect all referenced artifacts and upstream sources, and deliver the critique. I'll stop when I have verified every claim and produced a final response containing strictly the requested sections without replacement text or code.

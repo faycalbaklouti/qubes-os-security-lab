@@ -27,7 +27,7 @@ Until then, the README could give the kernel and userland patch levels separatel
 
 The test logs, scripts and file comparisons are on this page, which holds no exploit:
 
-https://github.com/faycalbaklouti/qubes-os-security-lab/blob/TRACKER_SHA/proofs/Nio692001__qubes-bsd-guests__openbsd-base-errata/README.md
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3aedc61d844cff164b077d468ce34458675c3e24/proofs/Nio692001__qubes-bsd-guests__openbsd-base-errata/README.md
 
 <details>
 <summary>Nested Qubes OS 4.3.2, drop 2 as shipped: syspatch -l, the update check, syspatch -c, and dom0 afterwards</summary>

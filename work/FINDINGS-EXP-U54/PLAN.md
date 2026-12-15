@@ -10,6 +10,7 @@ The publishing brief fixes the layout: one advisory page per security finding, o
    - `advisories/01-in-qubes-threat-model-qsb/`: rejected. The template is not part of Qubes OS, and the finding is OpenBSD's own public errata.
    - `advisories/02-outside-threat-model-worth-fixing/`: rejected. That folder is for Qubes components.
    - A new `advisories/04-community-projects/` with a short README: chosen. The brief names it for third-party projects.
+   - Update of 15 December, 21:30 UTC: another lane has since created that folder with its own README (tracker commit `ae831e67`, three qubes-mcp advisories numbered 02 to 04). That README is now an existing index page, which the brief says not to edit, so this change adds only the advisory. It keeps the free number 01, which puts the one MEDIUM page above the three LOW ones, as the tracker's most-critical-first rule asks. The documentation lanes add its row to that README.
 2. Which findings are `sec`.
    - Only the missing base patches: chosen. Attacker, boundary, precondition and what was shown can each be filled from the logs.
    - The SSH listener and the open packet filter too: rejected. No login is possible as shipped, so no break was shown. It stays `bug:mid`, and the page says why.
@@ -27,7 +28,7 @@ The publishing brief fixes the layout: one advisory page per security finding, o
    - Short proposals marked as not built or tested: chosen. No patch is published, because none was built.
 6. Shared logs.
    - A copy in every folder that cites them: rejected.
-   - One home per log, linked from the other folders: chosen. The image inspection and update logs live in the base-errata folder. The logs that several findings share and the scripts of both runs live in the folder of checks that held.
+   - One home per log, linked from the other folders: chosen. The image inspection and update logs live in the base-errata folder. The logs that several findings share, their scripts and the second run's three scripts live in the folder of checks that held. The scripts behind the logs of one finding stay in that finding's folder, apart from the small converter that made the errata list of the base patches folder.
 7. Page shape.
    - Tables of two or three narrow columns, full hashes in code blocks, role names for qubes, and the KSM state on every proof page: chosen, because the tracker's proof rule asks for the KSM state and the pages must read on a phone.
 8. Tester drop 2, released on 15 December 2026, after round 2.
@@ -37,7 +38,7 @@ The publishing brief fixes the layout: one advisory page per security finding, o
 
 ## Trade-offs
 
-- Thirteen pages are more to read than one. The audit notes page is the entry point and links every folder, so a reader can stop there.
+- Twelve pages are more to read than one. The audit notes page is the entry point and links every folder, so a reader can stop there.
 - The advisory repeats a few lines of its proof folder. It has to stand alone for a tester who only wants the check and the workaround.
 - Proposals that were not built can be wrong. Each one says so, and none is offered as a patch.
 

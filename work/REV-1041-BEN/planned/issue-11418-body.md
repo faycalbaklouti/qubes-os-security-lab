@@ -4,7 +4,7 @@ Qubes OS 4.4 (development), `qubes-core-dom0` 4.4.1-1.96
 
 ### Brief summary
 
-The Whonix and Kicksecure extensions update the tags of a running qube at once when an administrator first switches it to or from a Whonix or Kicksecure template. The qube still runs the old system until it shuts down. Until then, qrexec policy for those tags treats it as if it already ran the new template. I reproduced it on Qubes OS 4.4.1 (development). Right after a running Whonix-Workstation was switched to a Fedora template, it could read the dom0 clock with `qubes.GetDate`, which policy refuses for Whonix-Workstations.
+The Whonix and Kicksecure extensions update the tags of a running qube at once when an administrator first switches it to or from a Whonix or Kicksecure template. The qube still runs the old system until it shuts down. The qrexec policy already uses the updated tags for calls from the old system. I reproduced it on Qubes OS 4.4.1 (development). Right after a running Whonix-Workstation was switched to a Fedora template, it could read the dom0 clock with `qubes.GetDate`, which policy refuses for Whonix-Workstations.
 
 ### Steps to reproduce
 
@@ -37,7 +37,7 @@ $ qvm-run --pass-io --no-gui anon-whonix 'qrexec-client-vm @default qubes.GetDat
 
 The extensions update the tags in their `property-set:template` handlers, which run before the qube class records the old template as `active_template` ([appvm.py](https://github.com/QubesOS/qubes-core-admin/blob/fb2b66d8a11b8d11ded97decce978ce9b18c6f28/qubes/vm/appvm.py#L61-L76)). The trace below also shows the reverse change and the Kicksecure tag.
 
-Workaround: shut the qube down before changing its template. Qubes OS 4.3 refuses to change the template of a running qube, so it isn't affected. The qube gets the same access at its next start, so this is mostly a usability problem. The test showed no Tor bypass, IP address leak or code execution.
+Workaround: shut the qube down before changing its template. Qubes OS 4.3 refuses to change the template of a running qube, so it isn't affected. The early tag update isn't a security issue: only the administrator can change the template, and the same policy decisions will apply when the qube starts with that template.
 
 QubesOS/qubes-issues#11372 is related but covers another code path (preloaded disposables). cc @ben-grande, since this is about deferred template changes.
 

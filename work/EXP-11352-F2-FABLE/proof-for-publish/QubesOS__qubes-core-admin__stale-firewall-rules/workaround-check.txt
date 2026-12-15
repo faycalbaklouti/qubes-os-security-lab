@@ -1,0 +1,40 @@
+host=dom0 boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da 2026-12-15T13:39:17Z pkg=qubes-core-dom0-4.3.53-1.fc41.noarch ksm=0
+client ip 10.137.0.9
+== 1. client running with the default rules:
+0000 = action=accept
+policy = drop
+== client rules now (qvm-firewall list):
+NO  ACTION  HOST             PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  203.0.113.10/32  udp       9999     -               -          -       -
+1   drop    -                -         -        -               -          -       -
+== 2. client halted, rules tightened: the net qube's QubesDB (dom0: qubesdb-multiread -d <net qube> /qubes-firewall/<ip>/):
+0000 = action=accept
+policy = drop
+== 2b. the chain in the net qube:
+table ip qubes-firewall {
+	chain qbs-10-137-0-9 {
+		accept
+		reject with icmp admin-prohibited
+	}
+}
+== 3. workaround: restart the net qube
+== 4. after the restart, QubesDB:
+multiread rc=0
+== 4b. after the restart, the chain:
+Error: No such file or directory
+list chain ip qubes-firewall qbs-10-137-0-9
+                             ^^^^^^^^^^^^^^
+nft rc=1
+== 5. start the client again: its new rules
+0000 = action=accept dst4=203.0.113.10/32 proto=udp dstports=9999-9999
+0001 = action=drop
+policy = drop
+table ip qubes-firewall {
+	chain qbs-10-137-0-9 {
+		ip daddr 203.0.113.10 udp dport 9999 accept
+		reject with icmp admin-prohibited
+		reject with icmp admin-prohibited
+	}
+}
+WA-DONE
+== left on the host: nothing

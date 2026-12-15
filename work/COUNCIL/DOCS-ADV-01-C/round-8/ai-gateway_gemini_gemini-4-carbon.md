@@ -1,0 +1,1 @@
+I read this as a council review task - read `/srv/lanes/council/DOCS-ADV-01-C/round-8/PROMPT.md`, load any required skills and artifacts, verify every detail, and produce a review containing strictly the requested sections without replacement text or code. I'll stop when the complete, verified review is delivered in the exact format requested.

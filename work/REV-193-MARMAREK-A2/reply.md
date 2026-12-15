@@ -1,0 +1,5 @@
+Yes, that's enough. I added your condition to `validate_override_redirect()`, next to the `is_mapped` check, so changing override-redirect no longer needs an extra X server query. The pending flag keeps the request serial, so a MapNotify generated before the XMapWindow() request can't clear it.
+
+Two cases now get a managed window where main gives a popup. One is a window that the qube withdraws and maps again with override-redirect at once, while the window manager still holds it. The other follows a restore: if the qube unmaps a minimized window and the user then restores it from the taskbar, the next MSG_MAP maps a window that is already mapped. Such a map gives no MapNotify, so the window comes up managed the next time the qube maps it with override-redirect. In both cases the remap after that was a popup again (5 of 5 tries each).
+
+Written with AI assistance (patch revised by Claude Opus 5.5 from a first version by Gemini 4 Carbon, tests and reply by Claude Opus 5.5, reviewed by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon).
