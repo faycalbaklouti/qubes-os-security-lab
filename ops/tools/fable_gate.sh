@@ -6,9 +6,9 @@
 # Opus 5.5 or Fable 5.1"); put anthropic/claude-fable-5-2 back in front when the user says it is back.
 G=/home/user/sec/ledger/fable.state
 SSHO="-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none"
-WRITERS="anthropic/claude-fable-5-1 anthropic/claude-opus-5-5"
+WRITERS="anthropic/claude-fable-5-1 anthropic/claude-opus-5-5 ai-gateway-anthropic/claude-opus-5-5"
 probe() {
-  timeout 150 ssh -n $SSHO aws2 "cd /tmp && timeout 120 /root/.omo/binary-runtime/5.1.107/omo -p --no-model-fallback --model $1 --thinking low 'Reply with the single word pong.' 2>/dev/null | tail -n 3" | grep -qi pong
+  timeout 75 ssh -n $SSHO aws2 "cd /tmp && OMO_REFUSAL_FALLBACK=0 timeout 60 /root/.omo/binary-runtime/5.1.107/omo -p --no-session --no-tools --no-model-fallback --model $1 --thinking low 'Reply with the single word pong.' 2>/dev/null | tail -n 10" | grep -qi pong
 }
 { read -r prev _ prevm < "$G"; } 2>/dev/null || true
 # After a fall-back, the first writer must answer STICKY probes in a row (about 9 minutes) before lanes start on it again:

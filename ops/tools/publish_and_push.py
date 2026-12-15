@@ -67,7 +67,10 @@ def main():
         tail = (p.stdout + p.stderr)[-1500:]
         print(tail)
         if 'PUSHED_COMMIT' not in tail:
-            raise SystemExit('push failed; the tracker checkout may hold staged files: tell the orchestrator')
+            if 'COMMITTED_HEAD' not in tail:
+                aws(f'cd {TRK} && git reset -q HEAD -- proofs/{a.name} proofs/README.md 2>/dev/null || true; '
+                    f'git checkout -q -- proofs/README.md 2>/dev/null || true; rm -rf proofs/{a.name}')
+            raise SystemExit('push failed; uncommitted proof staging rolled back (or tell the orchestrator if a local commit exists)')
         sha = subprocess.run(['git', 'ls-remote', 'https://github.com/faycalbaklouti/qubes-os-security-lab.git',
                               'refs/heads/main'], capture_output=True, text=True, timeout=60).stdout.split()[0]
         print(f'TRACKER_SHA={sha}')

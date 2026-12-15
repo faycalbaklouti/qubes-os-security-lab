@@ -42,9 +42,9 @@ type Retry = { primary: Ref; primaryLevel: Level; original: Part[]; toolCalls: s
 type PendingDecline = { declinedBy?: Ref; original: Part[]; toolCalls: string[] };
 type Saved = { active: boolean; primary?: Ref; primaryLevel?: Level; rung?: Rung; until?: number; minutes?: number; retry?: Retry };
 type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; stayAfterEpisodes: number; stayMinutes: number;
-  maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean; returnAfterMinutes: number; homeLevel?: Level };
+  maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean; returnAfterMinutes: number; homeModel?: Rung; homeLevel?: Level };
 
-const VERSION = "2026-12-15.1";
+const VERSION = "2026-12-15.2";
 const STATE_ENTRY = "refusal-fallback.state";
 const LOADED_ENTRY = "refusal-fallback.loaded";
 const SOFT_ENTRY = "refusal-fallback.soft";
@@ -62,6 +62,9 @@ const POLICY_REFUSAL_PATTERNS = [
   /This request was blocked as it seems to violate Anthropic's Terms of Service\b/i,
   /\bsafeguards flagged this (?:message|session|request)\b/i,
   /\bflagged for possible cybersecurity risk\b/i,
+  /\bviolates? OpenAI['’]?s usage policies\b/i,
+  /\bflagged as potentially violating our usage policy\b/i,
+  /\bInvalid prompt: we['’]?ve limited access to this content for safety reasons\b/i,
   /\bOutput blocked by content filtering policy\b/i,
   /^Provider (?:stopped with|finish_reason): (?!STOP\b|MAX_TOKENS\b)[A-Z][A-Z_]{2,}\b/,
   /^Provider (?:stopped with|finish_reason): (?:content_filter(?:ed)?|guardrail_intervened|safety|recitation|prohibited_content|blocklist|spii)\b/i,
@@ -109,10 +112,11 @@ const agentDirectory = () => process.env.SENPI_CODING_AGENT_DIR ?? process.env.P
 function loadConfig(): Config {
   const path = join(agentDirectory(), "refusal-fallback.json");
   const raw: { enabled?: boolean; cwdPrefixes?: string[]; chain?: string[]; stayAfterEpisodes?: number; stayMinutes?: number;
-    maxStayMinutes?: number; retryDelaysMinutes?: number[]; softRefusals?: boolean; returnAfterMinutes?: number; homeLevel?: string } =
+    maxStayMinutes?: number; retryDelaysMinutes?: number[]; softRefusals?: boolean; returnAfterMinutes?: number; homeModel?: string; homeLevel?: string } =
     existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   const chain = process.env.REFUSAL_FALLBACK_CHAIN?.split(",") ?? raw.chain ?? [];
   const [stayEpisodes, stayMinutes] = numbers(process.env.REFUSAL_FALLBACK_STAY) ?? [];
+  const parsedHome = raw.homeModel ? parseRung(raw.homeModel) : undefined;
   return {
     enabled: raw.enabled ?? process.env.REFUSAL_FALLBACK_CHAIN !== undefined,
     cwdPrefixes: process.env.REFUSAL_FALLBACK_SCOPE?.split(":") ?? raw.cwdPrefixes ?? [],
@@ -123,7 +127,8 @@ function loadConfig(): Config {
     retryDelaysMinutes: numbers(process.env.REFUSAL_FALLBACK_RETRY) ?? raw.retryDelaysMinutes ?? [0.5, 5, 20],
     softRefusals: raw.softRefusals ?? true,
     returnAfterMinutes: raw.returnAfterMinutes ?? 10,
-    homeLevel: isLevel(raw.homeLevel) ? raw.homeLevel : undefined,
+    homeModel: parsedHome,
+    homeLevel: isLevel(raw.homeLevel) ? raw.homeLevel : parsedHome?.level,
   };
 }
 
@@ -416,14 +421,25 @@ export default function refusalFallback(pi: ExtensionAPI) {
     for (const timestamp of await ctx.sessionManager.reduceHistory(SOFT_HISTORY)) softRefused.add(timestamp);
     const first: Ref | undefined = await ctx.sessionManager.reduceHistory(FIRST_MODEL);
     const startModel: Ref | undefined = first ?? (ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined);
-    homeModel = startModel?.id.includes("claude") ? startModel : undefined;
+    homeModel = config.homeModel ?? (startModel && (startModel.id.includes("claude") || startModel.id.includes("gpt-6.3-astra")) ? startModel : undefined);
     const saved: Saved | undefined = await ctx.sessionManager.reduceHistory(LATEST_STATE);
     if (saved?.retry) {
       pendingRetry = saved.retry;
       armRetry();
     }
     const current: Ref | undefined = ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined;
-    if (!saved?.active || !saved.primary || !saved.rung || !sameRef(current, saved.rung)) return;
+    if (!saved?.active || !saved.primary || !saved.rung || !sameRef(current, saved.rung)) {
+      if (config.homeModel && !sameModel(current, config.homeModel)) {
+        const home = ctx.modelRegistry.find(config.homeModel.provider, config.homeModel.id);
+        if (home && (await pi.setSessionModel(home))) {
+          if (config.homeLevel) pi.setSessionThinkingLevel(config.homeLevel);
+          ctx.ui.notify(`Refusal fallback: switched session to configured home model ${fmt(config.homeModel)} (${config.homeLevel ?? pi.getThinkingLevel()})`, "info");
+        }
+      } else if (config.homeModel && sameModel(current, config.homeModel) && config.homeLevel && pi.getThinkingLevel() !== config.homeLevel) {
+        pi.setSessionThinkingLevel(config.homeLevel);
+      }
+      return;
+    }
     if (saved.until !== undefined && saved.until > Date.now()) {
       stay = { primary: saved.primary, primaryLevel: saved.primaryLevel ?? pi.getThinkingLevel(), rung: saved.rung,
         until: saved.until, minutes: saved.minutes ?? config.stayMinutes };
@@ -516,7 +532,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
       return;
     }
     const current: Ref | undefined = ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined;
-    if (!homeModel || config.returnAfterMinutes <= 0 || !current || current.id.includes("claude")) {
+    if (!homeModel || config.returnAfterMinutes <= 0 || !current || sameModel(current, homeModel)) {
       offHomeSince = undefined;
       return;
     }

@@ -3,7 +3,7 @@ TASK: Judge these rework queue items independently and write one verdict per ite
 WHERE (lab host `ssh aws`, R = /srv/qubes-lab/runs/completion-20261212)
 - Each item: R/JUDGE-QUEUE/items/<id>.json, the code lane's folder R/<lane>/PR-<n>/ (DECISION.md, FACTS.md, push.md, the bundle, logs), the council and shape records it names, the prose lane's body_file, title_file and body_council, R/RESUBMIT-ATTRIB/attribution.json, R/SEC-KIND-XFAM/final/ (confirmed kind changes).
 - The live PR: R/GITHUB-SNAPSHOT/ (INDEX.json `taken_at` says how old it is), then a final anonymous API read of the PR, its comments and reviews just before you write the verdict.
-- Transcripts on aws2: /srv/lanes/<lane>/out.jsonl (and attempt-*/), the model of every assistant message.
+- Transcripts on both runner hosts (`aws2` and `lanes4`): check local `/srv/lanes/<lane>/out.jsonl` (and `attempt-*/out.jsonl`) AND `ssh aws2` / `ssh lanes4` `/srv/lanes/<lane>/out.jsonl` (plus `body_lane` and `proof_author_lane` when set), the model of every assistant message. Never hold an item for a missing transcript without checking both `aws2` and `lanes4`.
 - Rules: the JUDGE-QUEUE README step 3 checks, the AGENTS.md files in your context, the skills qubes-code-quality (C8 and the repository guide), qubes-description-quality (D0, D2, D4, D6) and qubes-submission-council.
 
 CHECKS PER ITEM (record each as pass or fail with a one-line note)

@@ -10,7 +10,7 @@ Q = f'{R}/JUDGE-QUEUE'
 PUBLISH = '/tmp/opencode/completion-20261212/publish_and_push.py'
 PROOF_LOCK = '/tmp/opencode/completion-20261212/.proof_step.lock'
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
-POST_KINDS = ('comment', 'reply', 'issue-edit', 'new-issue', 'new-pr', 'pr-revision', 'pr-keep', 'pr-body-edit')
+POST_KINDS = ('comment', 'reply', 'issue-edit', 'body-edit', 'new-issue', 'new-pr', 'pr-revision', 'pr-keep', 'pr-body-edit', 'mail')
 PLACEHOLDERS = ('<PROOF_URL>', 'PROOF_PERMALINK', 'TRACKER_PROOF_URL', 'PROOF_URL', '<PROOF>')
 FOLDER_RE = re.compile(r'(/srv/qubes-lab/runs/completion-20261212/[A-Za-z0-9._-]+/proof-for-publish/([A-Za-z0-9._-]+))/?')
 
@@ -32,7 +32,7 @@ for p in sorted(glob.glob(Q + "/items/*.json")):
     if d.get("kind") not in %r or "/proof-for-publish/" not in proof or proof.startswith("http"):
         continue
     try:
-        if not open(R + "/" + lane + "/STATUS").readline().strip().lower().startswith("done"):
+        if not open(R + "/" + lane + "/STATUS").readline().strip().lower().startswith(("done", "blocked")):
             continue
     except OSError:
         continue
@@ -45,15 +45,17 @@ GEMINI_TEXT_CHECK = open('/home/user/sec/ledger/gemini_text_check.py').read()
 REWRITE = r'''
 import hashlib, json, os, sys
 args = json.load(sys.stdin)
-item_path, url, sha, files, placeholders, lane_dir = (args[k] for k in ("item", "url", "sha", "files", "placeholders", "lane_dir"))
+item_path, url, sha, files, placeholders, runs_dir = (args[k] for k in ("item", "url", "sha", "files", "placeholders", "runs_dir"))
+base_url = url[:-len("/README.md")] if url.endswith("/README.md") else url.rsplit("/", 1)[0]
 changed = []
 for f in files:
-    if not f.startswith(lane_dir + "/") or not os.path.isfile(f) or not f.endswith((".md", ".txt")):
+    if not f.startswith(runs_dir + "/") or "/../" in f or not os.path.isfile(f) or not f.endswith((".md", ".txt")):
         continue
     t = open(f, encoding="utf-8").read()
     n = t
     for ph in placeholders:
         n = n.replace(ph, url)
+    n = n.replace("<PROOF_BASE>", base_url).replace("PROOF_BASE", base_url)
     n = n.replace("TRACKER_SHA", sha)
     if n != t:
         open(f + ".tmp", "w", encoding="utf-8").write(n)
@@ -108,7 +110,7 @@ def publish(i):
         return hold(i, 'publish_and_push.py failed: ' + out.strip()[-300:].replace('\n', ' | '))
     files = [f for f in (item.get('planned') or []) if isinstance(f, str)] + [item.get(k) for k in ('body_file', 'reply_file', 'title_file') if item.get(k)]
     args = {'item': f'{Q}/items/{i}.json', 'url': url, 'sha': sha, 'files': files,
-            'placeholders': list(PLACEHOLDERS), 'lane_dir': f'{R}/{lane}'}
+            'placeholders': list(PLACEHOLDERS), 'runs_dir': R}
     rw = ssh('aws', f'python3 -c {shell_quote(REWRITE)}', inp=json.dumps(args))
     if rw.returncode != 0:
         return hold(i, 'published, but updating the item failed: ' + rw.stderr.strip()[-300:])

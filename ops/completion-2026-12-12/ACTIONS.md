@@ -567,3 +567,5 @@
 - 2026-12-14 22:02 UTC opened https://github.com/QubesOS/openqa-tests-qubesos/pull/70 (head 077adcd14c34, tree e407fbde02dd) (post_apply, verdict EXP-U46-FABLE-PR.json)
 - 2026-12-14 23:40 UTC set the body and title of https://github.com/QubesOS/qubes-issues/issues/11407 (post_apply, verdict EXP-U32-11407-FABLE.json)
 - 2026-12-15 10:11 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1013#issuecomment-7731236730 (post_apply, verdict EXP-U41-01-FABLE.json)
+- 2026-12-15 11:09 UTC https://github.com/QubesOS/qubes-core-admin-linux/pull/255: pushed signed 42fdf2290ee5 (tree f35a6e23e755) and set the body and title (resubmit_apply, verdict REV-255-UKI-revision.json)
+- 2026-12-15 11:09 UTC https://github.com/QubesOS/qubes-core-admin-linux/pull/255: posted the reply https://github.com/QubesOS/qubes-core-admin-linux/pull/255#issuecomment-7732835584 (resubmit_apply, verdict REV-255-UKI-revision.json)

@@ -74,6 +74,8 @@ class Poster(Applier):
         except (Hold, ValueError) as err:
             raise Refused("cannot read the item or its verdict: %s" % err)
         self.kind = it.get("kind")
+        if self.kind == "body-edit":
+            self.kind = "issue-edit"
         if self.kind == "mail":
             raise Refused("mail items stay with the mail judge")
         if self.kind not in KINDS:

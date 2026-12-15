@@ -18,8 +18,8 @@ RUNS = '/srv/qubes-lab/runs/completion-20261212'
 SKILLS = '/root/.omo/agent/skills'
 HOME = '/srv/lanes/council'
 SSH = ['ssh', '-n', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', 'aws']
-CRITIC_TIMEOUT = 2400
-CRITIC_SLOTS = int(os.environ.get('CRITIC_SLOTS', '32' if (os.cpu_count() or 16) >= 24 else '24'))
+CRITIC_TIMEOUT = 900
+CRITIC_SLOTS = int(os.environ.get('CRITIC_SLOTS', '48' if (os.cpu_count() or 16) >= 24 else '36'))
 # Bulk rework items leave this many slots free for security writers and owed replies.
 BULK_RESERVE = int(os.environ.get('COUNCIL_BULK_RESERVE', '6'))
 BULK_PREFIXES = ('RESUBMIT', 'TIGHTEN')
@@ -30,8 +30,16 @@ CRITIC_MAX_FILE = int(os.environ.get('COUNCIL_CRITIC_MAX_FILE', str(2 << 30)))
 
 def limit_critic_files():
     resource.setrlimit(resource.RLIMIT_FSIZE, (CRITIC_MAX_FILE, CRITIC_MAX_FILE))
-POOL = [('openai/gpt-6.3-astra', 'high'), ('ai-gateway/gemini/gemini-4-neon', 'xhigh'), ('anthropic/claude-opus-5-5', 'high'),
-        ('anthropic/claude-fable-5-2', 'high'), ('ai-gateway/gemini/gemini-4-carbon', 'high')]
+def active_pool():
+    pool = [('openai/gpt-6.3-astra', 'high'), ('ai-gateway/gemini/gemini-4-neon', 'xhigh'), ('anthropic/claude-opus-5-5', 'high')]
+    try:
+        st, ts, wm = open('/srv/lanes/.fable.state').read().split()[:3]
+        if st == 'up' and time.time() - int(ts) < 1800 and 'fable' in wm:
+            pool.append((wm, 'high'))
+    except Exception:
+        pass
+    pool.append(('ai-gateway/gemini/gemini-4-carbon', 'high'))
+    return pool
 REFUSAL = re.compile(r"(?i)\b(can(no|')t|won't|unable to|not able to) (help|assist|comply|review|provide)|cyber safeguards|I'm sorry, but")
 KINDS = {
     'plan': 'a plan for a change or a text, with its options and trade-offs, written before any code or prose',
@@ -263,9 +271,10 @@ def main():
     guide_files = guides(args.repo, os.path.join(out, 'inputs'))
     prompt_path = prompt(args, artifacts, context, guide_files, out)
     author_family = family(args.author)
-    queue = [m for m in POOL if m[0] != args.author]
+    queue = [m for m in active_pool() if m[0] != args.author]
     first = [m for m in queue if family(m[0]) != author_family][:2]
     first += [m for m in queue if family(m[0]) == 'anthropic' and m not in first][:1]
+    first += [m for m in queue if m not in first][:max(0, 3 - len(first))]
     spare = [m for m in queue if m not in first]
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
         results = list(ex.map(lambda m: run_critic(m[0], m[1], prompt_path, out), first))

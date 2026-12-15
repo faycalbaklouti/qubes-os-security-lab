@@ -16,7 +16,7 @@ RUNNER_HOSTS = ('aws2', 'lanes4')
 FAMILIES = {
     'rework': {'kinds': ('pr-revision', 'pr-keep', 'pr-body-edit'), 'prefix': 'PREJUDGE',
                'template': f'{B}/RESUBMIT-PREJUDGE.template.md', 'needs_body': True, 'writer_only': False},
-    'post': {'kinds': ('comment', 'reply', 'issue-edit', 'new-issue', 'new-pr'), 'prefix': 'POSTJUDGE',
+    'post': {'kinds': ('comment', 'reply', 'issue-edit', 'body-edit', 'new-issue', 'new-pr'), 'prefix': 'POSTJUDGE',
              'template': f'{B}/POST-PREJUDGE.template.md', 'needs_body': False, 'writer_only': True},
 }
 
@@ -44,7 +44,7 @@ for p in sorted(glob.glob(f'{Q}/items/*.json')):
     lane = item.get('lane') or ''
     if lane:
         try:
-            if not open(f'{RUNS}/{lane}/STATUS').readline().strip().lower().startswith('done'):
+            if not open(f'{RUNS}/{lane}/STATUS').readline().strip().lower().startswith(('done', 'blocked')):
                 continue
         except OSError:
             continue

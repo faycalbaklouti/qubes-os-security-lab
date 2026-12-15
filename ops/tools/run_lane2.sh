@@ -46,14 +46,14 @@ case "$LANE" in
     ;;
 esac
 if [ -e writer ]; then
-  export REFUSAL_FALLBACK_CHAIN=anthropic/claude-opus-5-5:max,anthropic/claude-fable-5-1:max,openai/gpt-6.3-astra:max
+  export REFUSAL_FALLBACK_CHAIN=anthropic/claude-opus-5-5:max,anthropic/claude-fable-5-1:max,openai/gpt-6.3-astra:high
 fi
-# ledger/fable_gate.sh mirrors its state here ("up|down <epoch> <writer model>"); while no writer model answers a refusal
-# must not hop to Fable (state older than 30 min is ignored).
-if { read -r FST FTS FWM < /srv/lanes/.fable.state; } 2>/dev/null && [ "$FST" = down ] && [ $(( $(date +%s) - ${FTS:-0} )) -lt 1800 ]; then
+# ledger/fable_gate.sh mirrors its state here ("up|down <epoch> <writer model>"); while no Fable model answers (either
+# the gate is down or it fell back to claude-opus-5-5), a refusal must not hop to dead Fable (state older than 30 min is ignored).
+if { read -r FST FTS FWM < /srv/lanes/.fable.state; } 2>/dev/null && { [ "$FST" = down ] || [ "${FWM#*fable}" = "$FWM" ]; } && [ $(( $(date +%s) - ${FTS:-0} )) -lt 1800 ]; then
   [ -n "${REFUSAL_FALLBACK_CHAIN:-}" ] || REFUSAL_FALLBACK_CHAIN=$(python3 -c 'import json; print(",".join(json.load(open("/root/.omo/agent/refusal-fallback.json"))["chain"]))')
   export REFUSAL_FALLBACK_CHAIN=$(echo "$REFUSAL_FALLBACK_CHAIN" | tr ',' '\n' | grep -v fable | paste -sd, -)
-  echo "$(date -u +%FT%TZ) Fable down at start: refusal fallback chain without it: $REFUSAL_FALLBACK_CHAIN" >> family.note
+  echo "$(date -u +%FT%TZ) Fable unavailable at start (state=$FST writer=${FWM:--}): refusal fallback chain without it: $REFUSAL_FALLBACK_CHAIN" >> family.note
 fi
 # A lane queued on Fable starts on the writer model the gate last found answering: Fable 5.1, else Opus 5.5, while Fable 5.2
 # access is constrained (user, 15 Dec); lane.conf keeps the queued model, so each resume asks the gate again.
