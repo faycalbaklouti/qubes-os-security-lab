@@ -335,3 +335,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-admin-linux#251 | qubes-core-admin-linux#251: repeated rd.qubes.hide_pci options in a no-hostonly initramfs | see README | [README.md](QubesOS__qubes-core-admin-linux__251-nohostonly/README.md) |
 | QubesOS/qubes-antievilmaid | Anti Evil Maid: GRUB deprecation warnings during updates on R4.4 (QubesOS/qubes-issues#11415) | see README | [README.md](QubesOS__qubes-antievilmaid__grub-version-sort/README.md) |
 | QubesOS/qubes-issues#11352 | Do firewall rules apply while sys-firewall starts up or shuts down? (Qubes OS 4.3.2) | see README | [README.md](QubesOS__qubes-issues__11352__start-up-and-shutdown/README.md) |
+| QubesOS/qubes-desktop-linux-manager#363 | qubes-desktop-linux-manager#363: infinite progress in the update GUI, tested on Qubes OS 4.3.2 | see README | [README.md](QubesOS__qubes-desktop-linux-manager__363-r2/README.md) |
