@@ -94,11 +94,6 @@
    "filter": "^MUX-TUNNEL-DOWN"
   },
   {
-   "description": "RESUBMIT prose queue on lanes4 (gated Fable body/comment lanes, max 16)",
-   "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/resubmit-prose.queue 16 lanes4",
-   "filter": "^QUEUE-(ERROR|DONE)"
-  },
-  {
    "description": "Writer guard (aws2 + lanes4): stops any writer lane moved onto Gemini and queues Claude resume",
    "command": "bash /home/user/sec/ledger/writer_gemini_guard.sh",
    "filter": "^WRITER-GUARD"
@@ -109,34 +104,9 @@
    "filter": "^LANE-(AUTO-RESUMED|EXIT-NO-STATUS)"
   },
   {
-   "description": "GW-MUX tunnels lanes4 4011-4014 -> :4002 (systemd unit gw-mux-tunnels-lanes4, Restart=always; this monitor follows its journal)",
-   "command": "U=gw-mux-tunnels-lanes4; systemctl --user is-active --quiet $U || systemd-run --user --quiet --unit=$U -p Restart=always -p RestartSec=5 /bin/bash /home/user/sec/ledger/gw_mux_tunnels.sh lanes4 '4011 4012 4013 4014' 4002; exec journalctl --user -fu $U -o cat -n 0",
-   "filter": "^MUX-TUNNEL-DOWN"
-  },
-  {
    "description": "GW-MUX server :4002 (systemd unit gw-mux-server-4002, restarts on failure; this monitor follows its journal and wakes on a server (re)start)",
    "command": "U=gw-mux-server-4002; systemctl --user is-active --quiet $U || systemd-run --user --quiet --unit=$U -p Restart=always -p RestartSec=2 --setenv=GW_MAX_INFLIGHT=96 $(command -v bun) run /home/user/sec/ledger/gw_mux_server.ts; exec journalctl --user -fu $U -o cat -n 0",
    "filter": "^GW-MUX-SERVER"
-  },
-  {
-   "description": "Findings queue on lanes4 (Fable lanes publishing every audit in the tracker, max 16)",
-   "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/findings.queue 16 lanes4",
-   "filter": "^QUEUE-(ERROR|DONE)"
-  },
-  {
-   "description": "Docs rewrite queue on lanes4 (Fable writer lanes for tracker docs, max 14, after OPS-RENDER)",
-   "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/docs.queue 14 lanes4",
-   "filter": "^QUEUE-(ERROR|DONE)"
-  },
-  {
-   "description": "RESUBMIT code wave 2 on lanes4 (all other open PRs, Fable code lanes; counts lanes on both hosts, max 20)",
-   "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/resubmit-wave2.queue 20 lanes4",
-   "filter": "^QUEUE-(ERROR|DONE)"
-  },
-  {
-   "description": "RESUBMIT code wave 1 on lanes4 (security and maintainer-engaged PRs, Fable code lanes; counts lanes on both hosts, max 14)",
-   "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/resubmit-wave1.queue 14 lanes4",
-   "filter": "^QUEUE-(ERROR|DONE)"
   },
   {
    "description": "Writer gate: probes Fable 5.1, then Opus 5.5, on aws2 (fallback off); lanes queued on Fable start on the first that answers; FABLE-UP/DOWN/MODEL on change",
@@ -149,11 +119,6 @@
    "filter": "^EXP-U60-TRIGGER"
   },
   {
-   "description": "Security writers and owed replies on lanes4 (own runner, max 10, so they never wait behind RESUBMIT rework lanes); restarts itself after QUEUE-DONE so items added later still launch",
-   "command": "cd /home/user/sec/ledger && while true; do python3 -u lane_queue.py /home/user/sec/ledger/security-writers.queue 10 lanes4; sleep 300; done",
-   "filter": "^QUEUE-(ERROR|LAUNCHED)"
-  },
-  {
    "description": "Disk watcher every 5 min (aws2, lanes4/aws4, aws3, e2e1, lab host): wakes once when free space drops below the host threshold, once on recovery",
    "command": "declare -A st; while true; do for s in aws2:/srv/lanes:20 lanes4:/srv/lanes:30 aws3:/srv/e2e:25 e2e1:/srv/e2e:8 aws:/srv/qubes-lab:25; do h=${s%%:*}; r=${s#*:}; p=${r%%:*}; min=${r##*:}; f=$(timeout 30 ssh -n -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none $h \"df -BG --output=avail $p | tail -n 1 | tr -dc 0-9\" 2>/dev/null); [ -n \"$f\" ] || continue; if [ \"$f\" -lt \"$min\" ]; then [ \"${st[$h]:-ok}\" = ok ] && echo \"DISKLOW host=$h path=$p free=${f}G min=${min}G $(date -u +%FT%TZ)\"; st[$h]=low; else [ \"${st[$h]:-ok}\" = low ] && echo \"DISKOK host=$h free=${f}G $(date -u +%FT%TZ)\"; st[$h]=ok; fi; done; sleep 300; done",
    "filter": "^DISK(LOW|OK)"
@@ -162,6 +127,21 @@
    "description": "Working-data mirror every 30 min (ops/tools/work_sync.py): lane outputs into the tracker's work/ folder; wakes only on failure",
    "command": "cd /home/user/sec/ledger && while true; do timeout 3600 python3 -u work_sync.py 2>&1 | grep -E '^WORK-SYNC-(FAIL|SKIP:)|Traceback'; sleep 1800; done",
    "filter": "^WORK-SYNC-(FAIL|SKIP:)|Traceback"
+  },
+  {
+   "description": "Hold watcher: holds every new JUDGE-QUEUE item for the repositories Marta maintains until the user decides (every 2 min)",
+   "command": "while true; do ssh -o BatchMode=yes -o ConnectTimeout=15 aws 'bash -s' < /home/user/sec/ledger/hold_marta_repos.sh 2>&1 | grep -E '^HELD-MARTA-REPO|rror'; sleep 120; done",
+   "filter": "^HELD-MARTA-REPO|rror"
+  },
+  {
+   "description": "Findings queue on aws2 while lanes4 is down (max 4)",
+   "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/findings.queue 4 aws2",
+   "filter": "^QUEUE-(LAUNCHED|DONE)"
+  },
+  {
+   "description": "Security writers and owed replies on aws2 while lanes4 is down (max 3); restarts itself after QUEUE-DONE",
+   "command": "cd /home/user/sec/ledger && while true; do python3 -u lane_queue.py /home/user/sec/ledger/security-writers.queue 3 aws2; sleep 300; done",
+   "filter": "^QUEUE-LAUNCHED"
   }
  ],
  "scheduled_prompts_utc": [
@@ -191,5 +171,46 @@
   "config": "ops/omo/refusal-fallback.json -> ~/.omo/agent/refusal-fallback.json",
   "availability_chains": "the retry block of ops/omo/settings.json -> ~/.omo/agent/settings.json",
   "test_fixture": "ops/omo/tests/refusal-sim.ts (test-only provider; load with -e)"
+ },
+ "paused_while_lanes4_down": {
+  "since": "2026-12-15T19:59Z",
+  "note": "second cloud account key refused (EC2 AuthFailure), aws3/aws4 unreachable; restart these unchanged and stop the two aws2 replacement queue loops once lanes4 answers again (ops/RESUME.md item 14)",
+  "loops": [
+   {
+    "description": "RESUBMIT prose queue on lanes4 (gated Fable body/comment lanes, max 16)",
+    "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/resubmit-prose.queue 16 lanes4",
+    "filter": "^QUEUE-(ERROR|DONE)"
+   },
+   {
+    "description": "GW-MUX tunnels lanes4 4011-4014 -> :4002 (systemd unit gw-mux-tunnels-lanes4, Restart=always; this monitor follows its journal)",
+    "command": "U=gw-mux-tunnels-lanes4; systemctl --user is-active --quiet $U || systemd-run --user --quiet --unit=$U -p Restart=always -p RestartSec=5 /bin/bash /home/user/sec/ledger/gw_mux_tunnels.sh lanes4 '4011 4012 4013 4014' 4002; exec journalctl --user -fu $U -o cat -n 0",
+    "filter": "^MUX-TUNNEL-DOWN"
+   },
+   {
+    "description": "Findings queue on lanes4 (Fable lanes publishing every audit in the tracker, max 16)",
+    "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/findings.queue 16 lanes4",
+    "filter": "^QUEUE-(ERROR|DONE)"
+   },
+   {
+    "description": "Docs rewrite queue on lanes4 (Fable writer lanes for tracker docs, max 14, after OPS-RENDER)",
+    "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/docs.queue 14 lanes4",
+    "filter": "^QUEUE-(ERROR|DONE)"
+   },
+   {
+    "description": "RESUBMIT code wave 2 on lanes4 (all other open PRs, Fable code lanes; counts lanes on both hosts, max 20)",
+    "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/resubmit-wave2.queue 20 lanes4",
+    "filter": "^QUEUE-(ERROR|DONE)"
+   },
+   {
+    "description": "RESUBMIT code wave 1 on lanes4 (security and maintainer-engaged PRs, Fable code lanes; counts lanes on both hosts, max 14)",
+    "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/resubmit-wave1.queue 14 lanes4",
+    "filter": "^QUEUE-(ERROR|DONE)"
+   },
+   {
+    "description": "Security writers and owed replies on lanes4 (own runner, max 10, so they never wait behind RESUBMIT rework lanes); restarts itself after QUEUE-DONE so items added later still launch",
+    "command": "cd /home/user/sec/ledger && while true; do python3 -u lane_queue.py /home/user/sec/ledger/security-writers.queue 10 lanes4; sleep 300; done",
+    "filter": "^QUEUE-(ERROR|LAUNCHED)"
+   }
+  ]
  }
 }

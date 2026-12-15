@@ -101,6 +101,8 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/gw_mux_tunnels.sh': 'ops/tools/gw_mux_tunnels.sh',
     f'{HOME}/sec/ledger/lane_host.sh': 'ops/tools/lane_host.sh',
     f'{HOME}/sec/ledger/lane_hosts.map': 'ops/state/lane_hosts.map',
+    f'{HOME}/sec/ledger/lanes4-paused-monitors.json': 'ops/state/lanes4-paused-monitors.json',
+    f'{HOME}/sec/ledger/hold_marta_repos.sh': 'ops/tools/hold_marta_repos.sh',
     f'{HOME}/sec/ledger/post_apply.py': 'ops/tools/post_apply.py',
     f'{HOME}/sec/ledger/test_post_apply.py': 'ops/tools/test_post_apply.py',
     f'{HOME}/sec/ledger/briefs/POST-PREJUDGE.template.md': 'ops/tools/POST-PREJUDGE.template.md',

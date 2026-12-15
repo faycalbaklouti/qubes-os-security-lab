@@ -92,3 +92,27 @@ def test_a_failed_apply_is_undone_so_the_next_push_cannot_commit_it(tracker):
     assert docs_publish.main("DOCS-PAGES") == 1
     applied = next(n for n, cmd in enumerate(tracker["calls"]) if "git apply" in cmd)
     assert any("git reset -q --hard HEAD && git clean -q -fd" in cmd for cmd in tracker["calls"][applied + 1:])
+
+
+
+def test_machine_ids_are_redacted_only_in_the_text_files_the_patch_changed(tmp_path):
+    mid = "65dc728a66bd4c0497f97e5429e710fd"
+    line = f"cmdline=systemd.machine_id={mid} root=/dev/mapper/dmroot ro\n"
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t.invalid"]
+    subprocess.run(git + ["init", "-q"], check=True)
+    (tmp_path / "README.md").write_text("title\n")
+    (tmp_path / "old.log").write_text(line)
+    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(git + ["commit", "-q", "-m", "base"], check=True)
+    (tmp_path / "README.md").write_text("title\n" + line)
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "boot.log").write_text(line)
+    (tmp_path / "shot.png").write_bytes(line.encode())
+    out = subprocess.run(["bash", "-c", docs_publish.SCRUB.replace(docs_publish.TRACKER, str(tmp_path))],
+                         capture_output=True, text=True, check=True).stdout.split("\n")
+    assert sorted(o for o in out if o) == ["scrubbed README.md", "scrubbed logs/boot.log"]
+    for changed in ("README.md", "logs/boot.log"):
+        text = (tmp_path / changed).read_text()
+        assert mid not in text and "systemd.machine_id=<redacted> root=" in text
+    assert (tmp_path / "old.log").read_text() == line
+    assert (tmp_path / "shot.png").read_bytes() == line.encode()

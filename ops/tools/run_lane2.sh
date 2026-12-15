@@ -46,7 +46,9 @@ case "$LANE" in
     ;;
 esac
 if [ -e writer ]; then
-  export REFUSAL_FALLBACK_CHAIN=anthropic/claude-opus-5-5:max,anthropic/claude-fable-5-1:max,openai/gpt-6.3-astra:high
+  # Only Claude writes what we submit (15 Dec), so a writer's refusal retries on the other Claude routes and never on
+  # another family; an exhausted chain returns the session to its own model.
+  export REFUSAL_FALLBACK_CHAIN=anthropic/claude-opus-5-5:max,ai-gateway-anthropic/claude-opus-5-5:max,anthropic/claude-fable-5-1:max,ai-gateway-anthropic/claude-fable-5-1:max
 fi
 # ledger/fable_gate.sh mirrors its state here ("up|down <epoch> <writer model>"); while no Fable model answers (either
 # the gate is down or it fell back to claude-opus-5-5), a refusal must not hop to dead Fable (state older than 30 min is ignored).
