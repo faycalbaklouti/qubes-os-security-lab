@@ -1,0 +1,34 @@
+=== verification run: Upstream & Qubes Patch-Queue Source Spot-Check ===
+Date: 2026-12-14 UTC
+Host: build-host-1 (boot_id=e8ad5338-df7d-4ce8-b79d-67546ebeb636, clang 18.1.3)
+Verified trees:
+  1. Upstream QEMU master: 20c0565dea3cafee2ac9f1e9e28b4ee2b1df7746 (v11.2.0-rc4, 2026-12-11)
+  2. Qubes R4.4 stubdom: qubes-vmm-xen-stubdom-linux origin/main 33cfacfd50a1b22b1b72a77acc82c3218b1ee1b8 (QEMU 11.1.3, SHA-512 verified)
+  3. Qubes R4.3.2 stubdom: qubes-vmm-xen-stubdom-linux origin/release4.3 45b6b8687b080947b2643910c5897ad3d95ddc50 (QEMU 9.0.2, SHA-512 verified)
+  4. Qubes core-admin: origin/main a9419362d5b9acfb72f855c8037f8d7323180505, origin/release4.3 d092db8bd99f77b08eefa6e63e39b3313c26db34
+  5. Qubes secpack: QSB-003 through QSB-116 audited for stubdomain QEMU precedent
+
+1. Qubes threat-model & stubdomain isolation checks:
+   - qubes-core-admin templates/libvirt/xen.xml:
+     * Every HVM uses <emulator type="stubdom-linux" .../> (or type="stubdom" if linux-stubdom feature is False); PV/PVH have no <emulator>.
+     * <on_poweroff>destroy</on_poweroff>, <on_reboot>destroy</on_reboot>, <on_crash>destroy</on_crash>: guest reboot destroys domain + stubdomain.
+     * Block devices use <driver name="phy"/> (kernel blkback), never dom0 qdisk QEMU.
+   - qubes-secpack QSB-003..QSB-116 (incl. QSB-080, QSB-088, QSB-105, QSB-115, QSB-116):
+     * Zero QSBs ever issued for a standalone QEMU device-emulation bug inside a PV stubdomain; QSBs explicitly state an adversary must first exploit an independent QEMU bug to gain stubdomain execution before attempting a Stage-2 Xen/dom0 vulnerability.
+
+2. Clean-surface verification of audit/covered-clean.md (12/12 held up):
+   - xen-platform IDE unplug (hw/i386/xen/xen_platform.c:177-226): ide_dev_unplug() drains, detaches, sets idebus->ifs[unit].blk = NULL and idedev->conf.blk = NULL before object_unparent(). Grep across hw/ide/ and include/hw/ide/ on 9.0.2 and master confirms IDEBus.master/slave are read after realize only in ide_identify() (hw/ide/core.c:144) and ide_issue_trim() (hw/ide/core.c:523), both unreachable when s->blk == NULL.
+   - Qubes Patch 0005 (hw/xen/xen_pt.c xen_pt_pci_write_config()): xen_pci_passthrough_instance_init() unconditionally sets PCI_DEVICE(obj)->cap_present |= QEMU_PCI_CAP_EXPRESS (9.0.2:972, 11.1.3:1032, master:1004), so d->config is always 4096 bytes. Functional save-back defects are already tracked in QubesOS/qubes-issues#11403.
+   - Qubes Patch 0007 (hw/xen/xen_pt_config_init.c:58 #ifdef CONFIG_STUBDOM): grep across qubes-vmm-xen-stubdom-linux (main and release4.3, incl. Makefile.stubdom) and all three QEMU trees finds zero definitions of CONFIG_STUBDOM. Confirmed dead code; harmless on R4.3/R4.4 (Xen 4.19 reports XENFEAT_dm_msix_all_writes, so Patch 0006 skips /dev/mem).
+   - xen_pt MSI-X table/PBA (hw/xen/xen_pt_msi.c:450-618 + Patch 0006): entry_nr bounded by total_entries; PBA reads return 0xFFFFFFFF when phys_iomem_base == NULL; min_access_size = 4 + pci_msix_accepts enforce 4-byte aligned accesses; bar_index = table_off & 7 reads host-only sysfs config during realize (not guest-controlled).
+   - XenPTRegInfo alignment & error returns (hw/xen/xen_pt_config_init.c): programmatic check of all 45 sized register entries across all 8 XenPTRegInfo tables against include/standard-headers/linux/pci_regs.h found 0 misaligned entries; runtime -1 returns in write handlers are unreachable because PCI_MSI_FLAGS_64BIT is in ro_mask and BAR callbacks bind only to BAR0..5/ROM.
+   - xen_pt ACPI hot-unplug teardown (hw/xen/xen_pt.c:990-1080, qom/object.c:671-684): xen_pt_unregister_device() -> xen_pt_destroy() calls xen_pt_msix_unmap() (removing subregion), while xen_pt_msix_delete() (g_free(s->msix)) runs in .instance_finalize = xen_pci_passthrough_finalize inside object_deinit(), strictly after object_property_del_all() unparents &msix->mmio.
+   - IDE shared bus->dma->aiocb unit-switch check (hw/ide/core.c:1303, 2196): ide_ioport_write() ignores all writes with reg_num != 7 while BUSY_STAT|DRQ_STAT is set, blocking unit selection (reg_num == 6) while DMA is active; ide_bus_exec_cmd() rejects all commands except ATAPI WIN_DEVICE_RESET (which cancels DMA synchronously).
+
+3. Adversarial patch finding on audit trim-reset prototype fix:
+   - audit's 0001-ide-drain-again-for-TRIM-passes-started-during-cancel.diff bounds its drain loop in ide_cancel_dma_sync() by:
+       int passes = s->bus->ifs[0].sg.nsg + s->bus->ifs[1].sg.nsg;
+   - In hw/ide/pci.c:246-267 (bmdma_prepare_buf), a single PRD entry can span up to 65,536 bytes (prd.size = 0x80000000 -> len = 0x10000, sg.nsg = 1).
+   - In system/physmem.c (flatview_translate / address_space_map, DEFAULT_MAX_BOUNCE_BUFFER_SIZE = 4096 in include/system/memory.h:894) and system/dma-helpers.c:134-167 (dma_blk_cb), an unmapped 16 KiB or 64 KiB single SG entry is mapped 4096 bytes per pass via dbs->sg_cur_byte += 4096 (4 or 16 passes) while sg.nsg == 1.
+   - With passes == 1, audit's do/while loop drains only twice and then aborts on assert(s->bus->dma->aiocb == NULL) across all three patched trees (master-patched, r44-11.1.3-patched, r43-9.0.2+0019+fixes).
+   - Diagnostic verification with a byte-aware bound ((ifs[0].sg.size + ifs[1].sg.size) / BDRV_SECTOR_SIZE + ifs[0].sg.nsg + ifs[1].sg.nsg, valid because dbs->align == 512 forces >= 512 bytes per TRIM pass) passes 40prd-srst, 1prd-16k-srst, and 1prd-64k-srst (rc=0).
