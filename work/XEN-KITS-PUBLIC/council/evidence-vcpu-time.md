@@ -74,3 +74,35 @@ Serial log logs/w3/time_stocky_pin-serial.log lines 1046-1049:
   (XEN) Faulting linear address: ffff82c000265000
 The 2 December mail to security@xenproject.org: its body isn't available to this lane; the mail says so
 conditionally ("If it named a vcpu_time race, ...") and the queue item makes the judge check the Sent copy.
+
+## Added for round 4 (checked 15 Dec 2026)
+
+Commit identifiers checked in xen.git (git log -1 on 15 Dec 2026):
+- 00a70f44a68c762a "[HVM] Update VPIC device model for new interrupt delivery code. ..." (2006-11-26)
+- fd1291a826e17108 "X86: Prefer TSC-deadline timer in Xen" (2010-10-29)
+- 6e387461ed6d8952 "x86/hvm/ioreq: add a new mappable resource type..." (2018-04-03)
+- f6b6ae78679b363f "x86/hvm/ioreq: fix page referencing" (2018-11-20, "This is part of XSA-276")
+- fefe9682f9c3b72b "ioreq: avoid insufficiently set up servers" (2026-12-10)
+- 60e544a8c58fdc72 "x86: introduce GADDR based secondary time area registration alternative" (2023-10-05)
+- c2e285ea0e6dea9c "x86: update GADDR based secondary time area" (2023-10-05)
+- e4dccc73a36f06f2 "libxl: Do not trust frontend for disk eject event" (2016-06-02, XSA-175)
+- c69871a2fb26de79 "libxl: Do not trust backend for disk eject vdev" (2016-06-02, XSA-178)
+- 62b4d4769ca3 "libxl: Fix NULL pointer due to XSA-178 fix wrong XS nodename" (2016-06-08)
+- 43a858403e9d0ce8 "libxl: use libxl__device_kind to get device XS entry" (2018-01-25)
+Hypercall tables (xen/include/hypercall-defs.c:234 and 264 at 217b999d4264): vcpu_op is in the tables of pv32
+(compat), pv64 (do), hvm32 (compat) and hvm64 (do) guests. PVH guests are HVM domains and use the HVM tables.
+
+Order in map_guest_area() after unlocking (common/domain.c:1960-1963): unmap_domain_page_global(), which returns at
+once for a directmap address, then put_page_and_type(pg). A write through the old pointer after line 1963 reaches a
+page that Xen no longer holds a reference to.
+
+Runs on e1b61f9f54f7, one line each (logs in the proof folder):
+- debug build, QEMU threads pinned to two host CPUs (logs/w3/time_stocky_pin-*): the 32-bit guest crashed Xen
+  (FATAL PAGE FAULT); the 64-bit guest finished first with "post_unmap_writes=0".
+- debug build, pinned again (logs/w4/time_stocky_pin2-*): both guests finished, "post_unmap_writes=0", no fault.
+- debug build, unpinned (logs/w2/time_stocky-*, "pin=none"): both guests finished, "Success: 0 post-unmap writes
+  across 200000 map/unmap iterations", no fault.
+- release build, pinned (logs/w3/time_stockn_pin-*) and unpinned (logs/w2/time_stockn-*): both guests finished,
+  "post_unmap_writes=0", no fault.
+- debug build with the domain lock taken in update_secondary_system_time() for a vCPU other than current, around
+  reading and writing the mapped area, pinned (logs/w4/time_fixy_pin-*): both guests finished, "post_unmap_writes=0".

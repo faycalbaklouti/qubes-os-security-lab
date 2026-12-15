@@ -1,0 +1,102 @@
+From: faycalbaklouti <uugzozefng@proton.me>
+To: xen-devel@lists.xenproject.org
+Cc: security@xenproject.org, Jan Beulich <jan@xenproject.org>, Andrew Cooper <andrew.cooper3@citrix.com>, "Roger Pau Monné" <roger.pau@amd.com>, Teddy Astie <teddy.astie@vates.tech>, "Daniel P. Smith" <dpsmith@apertussolutions.com>
+Subject: [BUG] x86/vmsi: HVM guest can crash Xen through an MSI-X table race [sec:mid]
+
+An HVM guest can crash Xen, and with it every domain on the host. One
+vCPU of the guest reads the MSI-X table of its passed-through device
+while another vCPU turns MSI-X off and on. Xen should keep running.
+
+The guest kernel only needs an assigned MSI-X device and two vCPUs.
+It needs no compromised device model and no unusual hypercall: the
+stock device model handles its MSI-X enable and disable as usual.
+This affects x86 hosts that pass MSI-X devices through to HVM guests,
+for example sys-net and sys-usb in a default Qubes OS install.
+
+I crashed Xen this way in 3 of 3 runs with xen-hypervisor-4.19.6-7.fc41,
+the release build that Qubes OS 4.3.2 ships. Only a crash was
+observed. A description of this race has been public in my tracker
+since 5 December. The reproducer and all logs are public here:
+
+PROOF_URL
+
+To reproduce:
+
+1. Assign an MSI-X device to an HVM guest with two vCPUs. In my runs
+   the device model was QEMU 9.0.2 in a Linux stub domain, the Qubes
+   OS default.
+2. In the guest, as root, unbind the driver of the device.
+3. Build msix-race from that page and run it as root in the guest:
+   msix-race <BDF> 900 1. One thread sets and clears MSI-X Enable in a
+   loop, so the device model maps and unmaps every vector each time.
+   The other thread reads the vector control word of the last table
+   entry in a loop.
+
+The runs lasted 15, 143 and 675 seconds before Xen crashed, with an
+Intel 82574L (5 vectors) in sys-net and an NEC xHCI (16 vectors) in
+sys-usb. These are console lines of the 143-second run, without the
+line numbers that my harness added. "..." marks lines left out. d1v1
+is vCPU 1 of domain 1 (sys-usb), which ran the reading thread.
+
+  (XEN) ----[ Xen-4.19.6  x86_64  debug=n  Not tainted ]----
+  (XEN) RIP:    e008:[<ffff82d0402c87ad>] vmsi.c#msixtbl_addr_to_desc+0x4d/0x70
+  (XEN) RFLAGS: 0000000000010286   CONTEXT: hypervisor (d1v1)
+  (XEN) rax: 01001001001000f0   rbx: 00000000f20130fc   rcx: ffff83046ddff730
+  (XEN) rdx: 0100100100100100   rsi: 000000000000000f   rdi: ffff83047c93ada0
+  ...
+  (XEN)    [<ffff82d0402c9180>] S vmsi.c#msixtbl_range+0x100/0x1c0
+  (XEN)    [<ffff82d0402bdf23>] S intercept.c#hvm_find_io_handler+0x63/0x90
+  (XEN)    [<ffff82d0402be546>] S hvm_mmio_internal+0x36/0x70
+  ...
+  (XEN) Panic on CPU 5:
+  (XEN) GENERAL PROTECTION FAULT
+
+rdx holds LIST_POISON1. rax, the descriptor Xen was reading, is that
+value minus the offset of the list member. So Xen followed a list node
+that had already been unlinked. rbx is the guest address of the vector
+control word of entry 15, and rsi is 15.
+
+The cause, at staging commit 217b999d4264: msixtbl_addr_to_desc()
+walks the MSI descriptor list of the device without a lock
+(xen/arch/x86/hvm/vmsi.c:201-222). Its callers, the MSI-X table read,
+write and range handlers and msix_write_completion(), hold only
+msixtbl_rcu_lock. That lock
+protects the list of MSI-X table entries of the domain, not the
+descriptor list of the device. On the other side, PHYSDEVOP_unmap_pirq
+ends in msi_free_irq(), which unlinks the descriptor and frees it at
+once (xen/arch/x86/msi.c:564-565). The device model makes that call for
+each vector when the guest clears MSI-X Enable.
+
+A fix has to keep a descriptor alive while these readers can still
+reach it. One way is to use the RCU list helpers on both sides and to
+free descriptors after a grace period, as del_msixtbl_entry() already
+does for table entries. A reader can then still find a descriptor
+whose IRQ was destroyed and reused. So msixtbl_write() would also need
+a run-time check where it only asserts today (vmsi.c:479). It also
+reads msi_desc->irq twice (vmsi.c:467 and 470).
+
+I repeated the test on a build with only one change: the descriptor
+list uses the RCU list helpers, and msi_free_irq() frees descriptors
+after an RCU grace period. In sys-net the reproducer then ran for
+1,200 seconds, setting and clearing MSI-X Enable 18,937 times, and Xen
+didn't crash. The same source without the change crashed after 38
+seconds. A run without a crash doesn't prove that the race is gone,
+and that build didn't have the msixtbl_write() check.
+
+All runs were in a Qubes OS 4.3.2 system nested under KVM with emulated
+VT-d and interrupt remapping. KSM was on in the outer host, so the times
+only show that the window is easy to hit there, and I didn't test bare
+metal. No test device shared an interrupt line or a 4K page with
+another device. Xen ran with the Qubes OS default options plus a serial
+console, and none of the Qubes patches touches these files.
+
+I ran only 4.19.6. I checked stable-4.19 through stable-4.22 and
+staging by reading only, and the code is the same. The unlocked walk
+dates from a35137373aa9 (2013, first in 4.4). It has its current form
+since 43147e03e8f4 from 2015. The code involved is x86-only.
+
+AI models found and tested this bug and wrote this report. No person
+reviewed it before it was sent.
+
+Models used: finding by Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5 and Claude Fable 5.2, verification and tests by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
+Written with AI assistance.

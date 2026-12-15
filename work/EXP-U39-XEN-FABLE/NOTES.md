@@ -35,3 +35,6 @@ guide read: xen 2026-12-15T14:55:25Z
 - A duplicate start of the stock-stub-domain runs happened (shell grouping slip plus a d0 call reading the script's stdin). Both copies were stopped, the state was reset and one locked copy (flock stockdm.lock) ran; the aborted logs are kept as aborted-*.log and are not used.
 - 16:20 onward: single-change builds run in one locked sequence: fix02 control and attack (next guest works), fix09 (stale write doesn't reach dom0), reverted with stock stub domains (02 attack breaks the next guest), fix08 1,200 s (running), then back to shipped.
 - Council: plan rounds 1-3 (round 1 complete; rounds 2 and 3 incomplete, Gemini timeouts). Mail round 1: 08 complete and blocking, 02 and 09 incomplete. Round 2 for 02 and 09 started 16:55; 08 waits for the fix08 run.
+
+skills loaded: qubes-submission-council, qubes-code-quality, qubes-description-quality, clear-human-communication 2026-12-15T21:12:50Z (session 12, Claude Opus 5.5 as writer while Fable 5.2 is constrained)
+guide read: xen 2026-12-15T21:12:50Z

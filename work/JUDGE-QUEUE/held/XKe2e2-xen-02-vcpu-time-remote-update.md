@@ -12,3 +12,12 @@ Duplicate gate: Not sent before. No message in our Sent folder (128 messages, al
 Why held: security impact not demonstrated on a security-supported build, so it can't go as a security fix and falls under the stop on non-security submissions; it also needs a Fable patch pass.
 
 What would unblock it: release-build evidence of the stale write landing after the page's references are dropped (then it becomes a security kit: Fable patch pass, the LESSONS question and wording, council, and the channel rule in `done/XEN-VTD-REPLY-20261214.md`). Without that: Stays in the tracker under the user's stop on new non-security submissions (14 Dec ~10:15 UTC, "stop non security only"). It unblocks only if the user lifts that stop and Xen answers Jan's question (patches, bug reports without a patch, or neither); then a Fable 5.2 patch pass (or a plain report if Xen prefers that), the per-kit question from `XEN-VTD-REPLY-20261214/LESSONS-FOR-XEN-KITS.md`, Jan's new address, and a council round on the exact mail.
+
+## Superseded: Xen published this bug as XSA-552 (2026-12-15, lane XEN-KITS-PUBLIC, Claude Opus 5.5)
+
+Do not send this kit or any report on it. Xen published this race as XSA-552 v1 on 15 December 2026 at 19:21 UTC
+("x86: race between update and replacement of a vCPU's time area", xen-devel archive msg01167), with the fix in
+xen.git staging commits 0f55dac2b9 and 63ff34b475. The patchless report `XEN-KITS-PUBLIC/vcpu-time/mail.txt` is
+withdrawn and has no queue item (`XEN-KITS-PUBLIC/vcpu-time/WITHDRAWN.md`). Verdict and grounds:
+`XEN-KITS-PUBLIC/VERDICTS.md`. The claim in `JUDGE-QUEUE/claimed/XKe2e2-xen-02-vcpu-time-remote-update` can stay;
+no judge should process `items/XKe2e2-xen-02-vcpu-time-remote-update.json`.

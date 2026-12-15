@@ -14,3 +14,11 @@ Why held: needs a Fable patch pass (orchestrator rule of 14 Dec: every mailed pa
 What would unblock it: a Fable 5.2 patch pass on current staging (patch and commit message; keep or re-run the XK-e2e2 before/after proof), the LESSONS changes (its two questions first, Jan's address `jan@xenproject.org`, no take-over line, security grounds in the first lines), a prose pass by the current prose writer, a council round on the exact mail, and the channel decision below.
 
 Channel, if it goes out after the Fable pass: BRIEF.md's disclosure route (user standing rule, reconfirmed 12 Dec; "ignore xen embargo", 14 Dec ~10:4x UTC) sends it in public to xen-devel with security@xenproject.org in Cc. Xen's `AGENTS.md` rule 1 (lines 26-29) asks that a possible security issue prepared with an AI assistant go to security@xenproject.org first and nowhere else; LESSONS item 8 left the conflict to the orchestrator. Whatever the reply to Jan says about security fixes binds this kit: read `done/XEN-VTD-REPLY-20261214.md` (or its held record) first.
+
+## Superseded (2026-12-15, lane XEN-KITS-PUBLIC, Claude Opus 5.5)
+
+Do not send this kit. Xen can't take patches without a real person's Signed-off-by (Stefano Stabellini, xen-devel
+15 Dec 01:30 +0100, archive msg01088), so nothing we send to a Xen list carries a patch. This kit is replaced by
+the patchless security report in queue item `XEN-KITS-vpic` (`XEN-KITS-PUBLIC/vpic/mail.txt`, to
+security@xenproject.org, saying the finding is public). Verdict and grounds: `XEN-KITS-PUBLIC/VERDICTS.md`.
+The claim in `JUDGE-QUEUE/claimed/XKe2e2-xen-01-vpic-poll-lock` can stay; no judge should process `items/XKe2e2-xen-01-vpic-poll-lock.json`.

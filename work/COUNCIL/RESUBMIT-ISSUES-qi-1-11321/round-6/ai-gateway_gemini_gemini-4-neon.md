@@ -1,0 +1,11 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Line 99 matches `pr-QubesOS__qubes-core-agent-linux__704.txt` (lines 25, 36-41, 98-100, 165-167) and `round-5/RESPONSES.md`: moving the stock-version qualifier to the stock-results sentence accurately covers both runs measured between five seconds after tightening and rule reset, past tense on the patched-run result matches D0 S4, and the earlier `S2` detector note on line 99 is gone | No prose change needed.
+- Line 184 matches `round-5/SUMMARY.md` (Gemini 4 Carbon recorded `ok`, 0 blocking points, verdict `ready`, 408 s) and the full-disclosure requirement in D2.1; `style-check` exits 0 with 0 failures (the `WARN S6` on line 184 is unavoidable under the required single-line attribution format, and the `[low]` `INFO S3` on line 64 is acceptable because the service is the sentence topic and `#4141` is cited as the design source) | No prose change needed.
+- Line 182 retains the `TRACKER_SHA` token in the raw-log URL, and the proof folder has not been published yet | Have the judge replace only that token with the commit hash that publishes `proofs/QubesOS__qubes-issues__11321__stock-4.3.48/` before applying the in-place body update.
+- `title.current.txt` retains a `qubesagent/firewall.py:` component prefix and runs 118 characters before the tag (`style-check` `WARN title`, `ISSUES.md` s. 3, `qubes-description-quality` D3.3), which is outside this body-only revision's brief | Keep recorded as a separate follow-up outside this revision.
+
+CHOICE: Option A amended (the current draft). Maintainers prefer concise issue bodies using the exact six template headings, security grounds first with the attacker as subject, copy-pasteable commands from a clean state, decisive verbatim output in Actual, a pointer to the open PR for full fix details, and one folded trace of the observed live run (`ISSUES.md` s. 4 and s. 7; `qubes-description-quality` D3.1 `[B12]`, D3.2, D3.5, D3.7, and D4.1). Option B keeps legacy folds containing lab vocabulary (breaking D6 check 8), and Option C keeps code names in the opening summary and outdated notes (breaking D3.8 and D4.1). All 14 step commands, all 20 lines in the Actual excerpt (modulo the single `[...]` elision), and the byte-identical fold match `run.txt`, and `#11321` has no human comments that could have quoted prior wording.
+
+VERDICT: ready

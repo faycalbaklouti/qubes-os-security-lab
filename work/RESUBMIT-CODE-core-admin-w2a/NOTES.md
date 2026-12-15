@@ -446,3 +446,74 @@ files, one man page and 250 compiled files differ).
   PR-1011/earlier-39d53465/ on both hosts.
 - #1011 council: round 5 (patch) and round 6 (shape, tree 6ac87370) run detached from the session; both wait
   for critic slots on aws2. A monitor with no deadline watches them.
+
+
+## Ninth session, from 21:11 UTC 15 Dec (written 2026-12-15T21:17Z)
+
+This session runs on Claude Opus 5.5 (PI_MODEL=claude-opus-5-5, PI_PROVIDER=anthropic; family.note: writer gate
+Fable 5.2 -> Opus 5.5 at 21:11:05 UTC). What this session writes is written by Claude Opus 5.5.
+
+skills loaded: qubes-code-quality 89ff5616, qubes-submission-council c4bf7894, qubes-description-quality 96ef182e, clear-human-communication ce0062ea 2026-12-15T21:33Z (new session, loaded before the first read of the repository and before any edit; the description skill changed since 13:33 UTC)
+guide read: qubes-core-admin 2026-12-15T21:33Z (references/repos/qubes-core-admin.md e20b9509 and references/families/core-admin.md 657e667a)
+
+What attempt 11 did after the "State at 16:33 UTC" entry above (model field of each assistant message in
+attempt-11/out.jsonl: every turn on anthropic/claude-opus-5-5 or ai-gateway-anthropic/claude-opus-5-5, 123
+answered and 30 provider errors, no Gemini or GPT turn; its calls from 16:33 are copied to
+read/attempt11-calls-from-1633.txt on aws2):
+
+- #1011, round 5 (patch, 93780d03): answered (round-5/RESPONSES.md); two sentences of the commit message changed,
+  new commit e5169248 with the same tree 6ac87370.
+- #1011, round 6 (shape, tree 6ac87370), result 17:01 UTC: blocking, 3 valid critiques, 2 blocking points (GPT 6.3
+  Astra: reuse the fixture's `self.nonetvm` in the test instead of building a new qube; Gemini 4 Neon: delete the
+  two-line comment in the handler, which contrasts `is_halted()` with `is_running()` wrongly). Gemini 4 Carbon:
+  ship. Both removals were made at 17:04 UTC and amended into commit 1f6843f5458b47e92507bd8658e406ee0364c9f3, tree
+  1639582a813d90a49a97c4634d232844aa784698 (`git diff --shortstat a9419362`: 51 insertions before, 45 after).
+- Checks of 1f6843f5, 17:10 to 17:15 UTC: unit arms and seven mutations as before
+  (PR-1011/logs/unit-arms-and-mutations-r6.txt); CI's suite 1073 passed with the same 50 failing or erroring
+  container storage tests as main (the two sorted lists are equal); black, pylint 10.00, mypy clean;
+  `ast.dump` of qubes/vm/mix/net.py equal to that of e5169248, and of the v4.3.53 backport equal to that of the
+  backport that ran live (2351c039); clean cherry-picks onto v4.3.53 and release4.3
+  (PR-1011/logs/ast-equivalence-r6.txt). Then the provider failed (403, then 503s) until the attempt ended at 17:17.
+- Not done in attempt 11: round-6 RESPONSES.md, a new shape round on tree 1639582a, the new bundle and patch, the
+  records and the #1011 queue item, SUMMARY.md and STATUS.
+
+State checked at 21:15 to 21:35 UTC:
+- perf3bm (boot_id 7824a2b8-eb42-41a8-83e8-a7c58072aefd): no `e2e-w2a-*` qube; signed
+  qubes-core-dom0-4.3.53-1.fc41; `rpm -V qubes-core-dom0` prints only `.M.......    /var/run/qubes` as before.
+  Attempt 11 found nothing of this lane on perf2bm, aws3, aws4 or the standing labs at 16:48 UTC, and this lane
+  started nothing after that.
+- No council job or check of this lane runs; the monitors of attempt 11 died with it.
+- Judge queue: RESUBMIT-CODE-core-admin-w2a-997, -1007-withdraw and -1010-withdraw in items/, unclaimed; nothing
+  for #1011 yet; REBASE-1006-revision still held.
+- GitHub, anonymous API at 21:30 UTC: all five PRs open with the heads of 14 Dec (6a5c0d0a, 8b194aea, 5ba01b24,
+  a25d39c9, a64b06fa); the last comment or review by another person on any of them is ben-grande's on #1006 of
+  10 Dec 18:46 UTC. Upstream main is still fb2b66d8, one commit after a9419362 (one line in
+  qubes/tests/integ/misc.py).
+- Test container w2a-fc41 on aws2: up.
+- Lab copy of this lane dir: equal to the aws2 mirror except the three files attempt 11 wrote after its last sync
+  (16:47 UTC); synced in this session.
+
+### #1011 after shape round 6, and the end of the lane (21:15 to 21:33 UTC)
+
+- Round 6 answered (/srv/lanes/council/RESUBMIT-w2a-PR1011/round-6/RESPONSES.md), code skill C3.8: both blocking
+  points fixed in the owner (a), the test reuses `self.nonetvm` and the wrong comment is gone (main's own
+  `is_running()` docstring: "it only means the qube has a libvirt ID"); Neon's non-blocking point on the last test
+  call rejected, because the mutation without the early return fails exactly there (net qubes would not start).
+  `git diff --shortstat a9419362`: 51 insertions before, 45 after. Duplication count unchanged: a pass over
+  `self.netvm.connected_vms` with an address comparison, 0 places on base, 1 on head.
+- Checks of 1f6843f5 (tree 1639582a): `style-check --kind commit-msg` 0 failures, 0 warnings (two [low] INFO
+  passives whose subject is the topic); `--kind shape` 0 failures, 0 warnings (22 changed non-test code lines, 19
+  test code lines for 13 non-test lines). Touched functions were read in full after attempt 11's last edit
+  (`on_domain_pre_start_net`, `test_190_start_with_ip_in_use`, the `setup_netvms` fixture).
+- Shape round 7 on tree 1639582a, 21:20 to 21:27 UTC: clean, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon all
+  "ship" (round-7/RESPONSES.md, TREE.txt). The reviewed patch equals the queued patch byte for byte.
+- Bundle and patch rebuilt (sha256 079b687b... and 97ea0390...); bundle fetch and `git am` onto a9419362 both give
+  tree 1639582a; author and committer faycalbaklouti, no trailer.
+- Proof folder refreshed with tools/mkproof.py (patch, unit, CI and AST logs, arms spec, ast-eq.py); the unit and CI
+  folds of traces.md rebuilt from the copied logs; README says the package was built from e5169248 and why that
+  is the final code. `style-check --kind issue` on it: 0 failures, 4 warnings, the same four explained above.
+- FACTS.md of #1011 rewritten with the placements of the 15 Dec rule (testing facts in the bold Testing and
+  verification spoiler, T); fact 1 narrowed to the observed rule replacement.
+- Queue item JSON 1011 placed in JUDGE-QUEUE/items/ at 21:30 UTC; every file it names exists on the lab host and
+  the checksums and the tree match.
+- Test container w2a-fc41 removed at 21:31 UTC. No VM, qube, council job or check of this lane is left anywhere.

@@ -25,15 +25,21 @@ qvm-start exit code: 1
 ## What was tested
 
 ```
-commit    e51692485d422679e2ef08e8e1caf94aca1392b7 (one commit: 24 lines in qubes/vm/mix/net.py, 27 in its test file)
-tree      6ac8737048fed14eda851b9e87b47ac9f9fced37
+commit    1f6843f5458b47e92507bd8658e406ee0364c9f3 (one commit: 22 lines in qubes/vm/mix/net.py, 23 in its test file)
+tree      1639582a813d90a49a97c4634d232844aa784698
 base      qubes-core-admin main a9419362d5b9acfb72f855c8037f8d7323180505
-package   qubes-core-dom0 4.3.53, rebuilt from tag v4.3.53 plus the same change
+package   qubes-core-dom0 4.3.53, rebuilt from tag v4.3.53 plus the change as of commit e5169248
 ```
 
-The commit applies to v4.3.53 without conflict, and the added lines are the same
-(`logs/backport-equivalence.txt`). That file names the commit ac9afc58, which has the same tree and differs from
-e5169248 only in its message. The build used the repository's own spec in a Fedora 41 container. Against the
+The package ran with the change as it was in commit e5169248. The final commit differs from it in two places: it
+drops a two-line comment from the new handler, and its unit test uses a qube of the test fixture instead of
+creating one. Python's ast module, which ignores comments, gives the same result for the changed source file in
+both commits and in their two backports (`logs/ast-equivalence.txt`). So the code that ran is the code of the
+final commit.
+
+The change applies to v4.3.53 without conflict, and the added lines are the same
+(`logs/backport-equivalence.txt`). That file names the commit ac9afc58, which has the same tree as e5169248 and
+differs from it only in its message. The build used the repository's own spec in a Fedora 41 container. Against the
 signed package, the rebuilt one differs in the two changed files, in one regenerated man page and in the compiled
 Python files. Both packages have the same 625 paths (`logs/package-compare.txt`).
 
@@ -117,6 +123,7 @@ scripts here use these names instead. I changed nothing else.
 - `logs/setup.log`: how the test qubes were created.
 - `logs/backport-equivalence.txt`, `logs/package-compare.txt`: the package against the commit and against the
   signed package.
+- `logs/ast-equivalence.txt`: the final commit against the commit the package was built from.
 - `logs/unit-arms-and-mutations.txt`: the unit test on main, with the commit, with the commit reverted, and with
   single conditions of the check removed.
 - `logs/ci-commands.txt`: CI's test and lint commands on main and on the branch.

@@ -117,3 +117,40 @@ timer only reaches the hardware when no nearer timer is pending there. In the te
 periodic timer and blocked, and dom0 was pinned to CPUs 0, 2 and 3. Only CPU 1 was tested.
 logs/w2/far_stockn-dom0.log: the selftest guest pinned to CPU 1 exited 124 after the 40 s limit, and xl list showed
 it with 0.0 s of CPU time ("test-pv64-selftest 3 128 1 ------ 0.0").
+
+## Added for round 4 (checked 15 Dec 2026)
+
+Commit identifiers checked in xen.git (git log -1 on 15 Dec 2026):
+- 00a70f44a68c762a "[HVM] Update VPIC device model for new interrupt delivery code. ..." (2006-11-26)
+- fd1291a826e17108 "X86: Prefer TSC-deadline timer in Xen" (2010-10-29)
+- 6e387461ed6d8952 "x86/hvm/ioreq: add a new mappable resource type..." (2018-04-03)
+- f6b6ae78679b363f "x86/hvm/ioreq: fix page referencing" (2018-11-20, "This is part of XSA-276")
+- fefe9682f9c3b72b "ioreq: avoid insufficiently set up servers" (2026-12-10)
+- 60e544a8c58fdc72 "x86: introduce GADDR based secondary time area registration alternative" (2023-10-05)
+- c2e285ea0e6dea9c "x86: update GADDR based secondary time area" (2023-10-05)
+- e4dccc73a36f06f2 "libxl: Do not trust frontend for disk eject event" (2016-06-02, XSA-175)
+- c69871a2fb26de79 "libxl: Do not trust backend for disk eject vdev" (2016-06-02, XSA-178)
+- 62b4d4769ca3 "libxl: Fix NULL pointer due to XSA-178 fix wrong XS nodename" (2016-06-08)
+- 43a858403e9d0ce8 "libxl: use libxl__device_kind to get device XS entry" (2018-01-25)
+Hypercall tables (xen/include/hypercall-defs.c:234 and 264 at 217b999d4264): vcpu_op is in the tables of pv32
+(compat), pv64 (do), hvm32 (compat) and hvm64 (do) guests. PVH guests are HVM domains and use the HVM tables.
+
+Live test host (logs/w2/far_stockn-serial.log and -dom0.log): "Detected 2700.056 MHz processor.", "TSC deadline
+timer enabled", and in the guest "system time 19936602452 ns, tsc_shift -1, tsc_to_system_mul 0xbda02da7". The XTF
+test uses 2^(63 + tsc_shift) ns + 1.5 s, which was 2^62 ns + 1.5 s there, and skips when 63 + tsc_shift >= 63
+(source comment: "Skip: no time info, or a TSC below 2 GHz (no timeout overflows)").
+Unit test of the conversion (logs/2026-12-13/stime2tsc/conversion-unit-test.log): shift +2 with the boundary
+0x4000000000000000 (2^62 ns) at 2.10, 2.70 and 3.50 GHz; shift +3 with 0x2000000000000000 (2^61 ns) at 4.50 and
+6.00 GHz; the unmodified conversion wraps past the boundary, the saturating one returns 0xffffffffffffffff.
+The 'd' key output is one sample of the CPU 1 stack; the selftest guest exited with 124 at the 40 s limit and
+xl list showed 0.0 for its CPU time.
+
+Other guest paths that set a Xen timer from a guest-chosen time, at 217b999d4264 (every Xen timer is programmed
+through reprogram_timer() and so stime2tsc() when it is the nearest on its CPU):
+- SCHEDOP_poll: set_timer(&v->poll_timer, sched_poll->timeout) (xen/common/sched/core.c:1551-1552).
+- Viridian synthetic timers: set_timer(&vs->timer, timeout + NOW()) (xen/arch/x86/hvm/viridian/time.c:223).
+- vLAPIC TSC-deadline MSR: the guest's deadline becomes delta = gtsc_to_gtime(value - guest_tsc)
+  (xen/arch/x86/hvm/vlapic.c:1226-1239), then create_periodic_time() calls set_timer(&pt->timer, pt->scheduled)
+  (xen/arch/x86/hvm/vpt.c:554). Not tested, and how far ahead this path lets a guest go wasn't checked.
+
+Added for round 4, 15 Dec 21:30 UTC: staging moved to 63ff34b475b8 (19:24 UTC, XSA-552). There `case VCPUOP_set_singleshot_timer:` is at xen/common/domain.c:2263 (2262 at 217b999d4264), and the case body is identical (diff of 39 lines). timer.c, apic.c, time.c, softirq.c, sched/core.c, viridian/time.c and vlapic.c are the same as at e1b61f9f54f7, so the other cited lines hold (checked with git show and git diff --stat).

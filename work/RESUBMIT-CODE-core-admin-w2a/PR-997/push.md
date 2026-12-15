@@ -41,7 +41,7 @@ Steps:
 5. `git push --force-with-lease=fix/security-hardening:6a5c0d0a9a247e40810b5b4cd419fe9123070edd <fork remote> HEAD:fix/security-hardening`
 6. Publish `proof-for-publish/QubesOS__qubes-core-admin__997-revision/` as
    `proofs/QubesOS__qubes-core-admin__997-revision/` and put the permalink of its `README.md` where FACTS.md
-   says `<PROOF_URL>`.
+   says `https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13df56b31d1a276b37c2f84d8f671a3e16030b96/proofs/QubesOS__qubes-core-admin__997-revision/README.md`.
 7. Have the PR description written again from FACTS.md by the prose step, with the folds from the proof
    folder's `traces.md`, check it (`style-check --kind pr-body` with the title, D6), and replace the body in one
    in-place edit. No comment is needed: nobody has commented on the PR.

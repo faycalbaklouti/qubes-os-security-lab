@@ -1,0 +1,14 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Line 99, measurement interval and results | Keep the revised wording. [PR #704](https://github.com/QubesOS/qubes-core-agent-linux/pull/704) lines 36–41 support 3300 bytes and 33 replies on stock 4.3.48, both zero with the fix, measured from five seconds after tightening until reset. The separate 15-second sample reports 3100 bytes. Naming the interval prevents confusion (W8, S4, T7).
+- Line 184, reviewer attribution | Keep Gemini 4 Carbon. `round-5/SUMMARY.md` records a valid review with zero blocking points. The S6 warning on “Models used: finding by Gemini 4 Carbon, verification by Kimi K3…” concerns the required disclosure format. Keep it intact under D2.1 rather than splitting the attribution.
+- Opening and scope | Keep the compromised qube, enforcement boundary, precondition and observed effect first. The Linux package qualification limits the default-service claim. “Some ports” and the explicitly untested UDP inference distinguish observations from predictions (W4, T1, T7; `SECURITY-WRITING.md` §§2–4; [#9044](https://github.com/QubesOS/qubes-issues/issues/9044)).
+- Release, template and reproduction | Keep the six headings, owning package, default template, unused-name precaution and cleanup. All 14 commands match `run.txt` in order. Reproducibility warrants the additional setup over a shorter example that assumes existing qubes (`ISSUES.md` §4; [#11042](https://github.com/QubesOS/qubes-issues/issues/11042), [#10711](https://github.com/QubesOS/qubes-issues/issues/10711)).
+- Expected and Actual | Keep the observable outcomes and the [#4141](https://github.com/QubesOS/qubes-issues/issues/4141) design reference. The S3 note on “is meant to close” needs no rewrite: the service is the subject and the reference establishes intent. Both visible output excerpts match the stock log, with the omission marked (`ISSUES.md` §§4, 6; `DOCS.md` §4).
+- Cause, links and evidence | Keep the source permalink, proposed-fix reference and single stock trace. The fold matches `run.txt` byte for byte. Leave the separate before-and-after traces in #704 rather than duplicating them. D3.7 governs this issue; the D2.6 bold verification spoiler applies to PRs. The publishing judge must replace `TRACKER_SHA` with the proof commit.
+- Title and editing hygiene | The existing component prefix triggers the D3.3 warning, but the brief excludes title changes. The issue snapshot has no comments, and the PR has only a Codecov comment. No human quotation was changed. The style checker returned zero failures and two warnings.
+
+CHOICE: A amended. Keep the issue independently reproducible with its own stock trace and link to #704 for the fix and comparative evidence. B duplicates superseded evidence; C retains the old explanation and unsupported TCP control. The amended version follows `ISSUES.md` §§4, 7 and the reproduction requirement in [#11042](https://github.com/QubesOS/qubes-issues/issues/11042).
+
+VERDICT: ready

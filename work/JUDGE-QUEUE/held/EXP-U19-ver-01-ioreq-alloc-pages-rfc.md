@@ -12,3 +12,11 @@ Duplicate gate: Not sent before. No message in our Sent folder (128 messages, al
 Why held: not security under Xen's policy, so the stop on non-security submissions applies; it also needs a Fable patch pass and a non-Gemini text.
 
 What would unblock it: Stays in the tracker under the user's stop on new non-security submissions (14 Dec ~10:15 UTC, "stop non security only"). It unblocks only if the user lifts that stop and Xen answers Jan's question (patches, bug reports without a patch, or neither); then a Fable 5.2 patch pass (or a plain report if Xen prefers that), the per-kit question from `XEN-VTD-REPLY-20261214/LESSONS-FOR-XEN-KITS.md`, Jan's new address, and a council round on the exact mail. If the orchestrator wants the Qubes-model rating acted on, that goes to the Qubes side (its security process), not to xen-devel.
+
+## Superseded (2026-12-15, lane XEN-KITS-PUBLIC, Claude Opus 5.5)
+
+Do not send this kit. Xen can't take patches without a real person's Signed-off-by (Stefano Stabellini, xen-devel
+15 Dec 01:30 +0100, archive msg01088), so nothing we send to a Xen list carries a patch. This kit is replaced by
+the patchless security report in queue item `XEN-KITS-ioreq` (`XEN-KITS-PUBLIC/ioreq/mail.txt`, to
+security@xenproject.org, saying the finding is public). Verdict and grounds: `XEN-KITS-PUBLIC/VERDICTS.md`.
+The claim in `JUDGE-QUEUE/claimed/EXP-U19-ver-01-ioreq-alloc-pages-rfc` can stay; no judge should process `items/EXP-U19-ver-01-ioreq-alloc-pages-rfc.json`.

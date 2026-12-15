@@ -56,3 +56,22 @@ Test flow (tests/expu19v-ioreq-check/main.c lines 150-205):
   mem_type=0)" (logs/w2/ioreq_fixn-dom0.log line 18).
 SUPPORT.md wording (Linux device model stubdomains): "Any issue in the stubdomain affecting only the guest it is
 servicing or itself will not be regarded a security issue".
+
+## Added for round 4 (checked 15 Dec 2026)
+
+Commit identifiers checked in xen.git (git log -1 on 15 Dec 2026):
+- 00a70f44a68c762a "[HVM] Update VPIC device model for new interrupt delivery code. ..." (2006-11-26)
+- fd1291a826e17108 "X86: Prefer TSC-deadline timer in Xen" (2010-10-29)
+- 6e387461ed6d8952 "x86/hvm/ioreq: add a new mappable resource type..." (2018-04-03)
+- f6b6ae78679b363f "x86/hvm/ioreq: fix page referencing" (2018-11-20, "This is part of XSA-276")
+- fefe9682f9c3b72b "ioreq: avoid insufficiently set up servers" (2026-12-10)
+- 60e544a8c58fdc72 "x86: introduce GADDR based secondary time area registration alternative" (2023-10-05)
+- c2e285ea0e6dea9c "x86: update GADDR based secondary time area" (2023-10-05)
+- e4dccc73a36f06f2 "libxl: Do not trust frontend for disk eject event" (2016-06-02, XSA-175)
+- c69871a2fb26de79 "libxl: Do not trust backend for disk eject vdev" (2016-06-02, XSA-178)
+- 62b4d4769ca3 "libxl: Fix NULL pointer due to XSA-178 fix wrong XS nodename" (2016-06-08)
+- 43a858403e9d0ce8 "libxl: use libxl__device_kind to get device XS entry" (2018-01-25)
+Hypercall tables (xen/include/hypercall-defs.c:234 and 264 at 217b999d4264): vcpu_op is in the tables of pv32
+(compat), pv64 (do), hvm32 (compat) and hvm64 (do) guests. PVH guests are HVM domains and use the HVM tables.
+
+Added for round 4, 15 Dec 21:30 UTC: staging moved to 63ff34b475b8 (19:24 UTC, XSA-552). ioreq.c is the same there as at e1b61f9f54f7; memory.c differs from e1b61f9f54f7 only by XSA-537 above prepare_ring_for_helper(), whose body is identical. The cited lines memory.c:2118-2122 and ioreq.c:273-274, 322-323, 471-477 and 812 hold at 63ff34b475b8 (checked with git show).

@@ -60,3 +60,6 @@ Round 3: blocking (GPT 6.3 Astra 1; Gemini 4 Neon 0). Answers in /srv/lanes/coun
 - The template sentence says only how qvm-template checks signatures.
 - Step 3 makes the script executable; step 4 lists the build, step 5 shows it; the fold summary names the tail of 12 lines; the systems are named by fresh install and second dom0.
 - Round 4 is the last regular round; open blocking points after it go to one arbiter round.
+
+## Decision after round 4 (Claude Opus 5.5, 15 Dec)
+Round 4: clean (GPT 6.3 Astra 0, Gemini 4 Carbon 0; Gemini 4 Neon empty). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11404/round-4/RESPONSES.md. No point applied: round 4 is the last regular round and both valid critics accept the text as written. The text of round 4 is final.

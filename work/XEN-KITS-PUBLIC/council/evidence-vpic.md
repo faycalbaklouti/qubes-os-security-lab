@@ -67,3 +67,32 @@ The two test builds (no patch is linked from the mail; these are lane notes):
 IRQ4 comes from the UART that QEMU emulates (serial = "pty"); QEMU raises ISA IRQ levels through
 XEN_DMOP_set_isa_irq_level. The guest kernel needs no privilege beyond its own, and the device model and the toolstack
 behave normally.
+
+## Added for round 4 (checked 15 Dec 2026)
+
+Commit identifiers checked in xen.git (git log -1 on 15 Dec 2026):
+- 00a70f44a68c762a "[HVM] Update VPIC device model for new interrupt delivery code. ..." (2006-11-26)
+- fd1291a826e17108 "X86: Prefer TSC-deadline timer in Xen" (2010-10-29)
+- 6e387461ed6d8952 "x86/hvm/ioreq: add a new mappable resource type..." (2018-04-03)
+- f6b6ae78679b363f "x86/hvm/ioreq: fix page referencing" (2018-11-20, "This is part of XSA-276")
+- fefe9682f9c3b72b "ioreq: avoid insufficiently set up servers" (2026-12-10)
+- 60e544a8c58fdc72 "x86: introduce GADDR based secondary time area registration alternative" (2023-10-05)
+- c2e285ea0e6dea9c "x86: update GADDR based secondary time area" (2023-10-05)
+- e4dccc73a36f06f2 "libxl: Do not trust frontend for disk eject event" (2016-06-02, XSA-175)
+- c69871a2fb26de79 "libxl: Do not trust backend for disk eject vdev" (2016-06-02, XSA-178)
+- 62b4d4769ca3 "libxl: Fix NULL pointer due to XSA-178 fix wrong XS nodename" (2016-06-08)
+- 43a858403e9d0ce8 "libxl: use libxl__device_kind to get device XS entry" (2018-01-25)
+Hypercall tables (xen/include/hypercall-defs.c:234 and 264 at 217b999d4264): vcpu_op is in the tables of pv32
+(compat), pv64 (do), hvm32 (compat) and hvm64 (do) guests. PVH guests are HVM domains and use the HVM tables.
+
+Line numbers at staging 217b999d4264 (git show 217b999d4264:xen/arch/x86/hvm/vpic.c | grep -n): vpic_intack() starts at
+159 and has BUG_ON(irq < 0) at 169; vpic_ioport_read() starts at 334, with `if ( vpic->poll )` at 336,
+`vpic->poll = 0;` at 338 and `return vpic_intack(vpic);` at 339; vpic_intercept_pic_io() starts at 348 and calls
+vpic_ioport_read() at 365.
+Test steps (tests/xke2e-vpic-race2/main.c): IRQ0 from the PIT is put in service, then `outb(0xef, 0x21)` masks IRQ0
+and unmasks IRQ4 (IMR=0xef); the UART THRE interrupt keeps IRQ4 pending (lines 98-112). vCPU 1 writes OCW3 0x68 and
+0x48 in a loop (lines 18-19). vCPU 0 loops on OCW3 0x0c and a read of port 0x20 (line 132); after each acknowledged
+interrupt v it sends `outb(0x60 | (v & 7), 0x20)`, a specific EOI that leaves ISR bit 0 set, and raises IRQ4 again
+(lines 137-139). The 15 Dec fixed build calls vpic_intack() only when the poll value it read under the lock was set.
+
+Added for round 4, 15 Dec 21:30 UTC: staging moved to 63ff34b475b8 (19:24 UTC, XSA-552). vpic.c is the same there as at e1b61f9f54f7 and 217b999d4264, so the cited lines 169, 336-339 and 365 hold at 63ff34b475b8 (checked with git show).

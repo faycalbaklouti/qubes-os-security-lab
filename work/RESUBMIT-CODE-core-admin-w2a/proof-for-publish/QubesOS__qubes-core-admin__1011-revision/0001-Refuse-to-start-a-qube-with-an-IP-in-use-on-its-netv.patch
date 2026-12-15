@@ -1,4 +1,4 @@
-From e51692485d422679e2ef08e8e1caf94aca1392b7 Mon Sep 17 00:00:00 2001
+From 1f6843f5458b47e92507bd8658e406ee0364c9f3 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 11:40:31 +0000
 Subject: [PATCH] Refuse to start a qube with an IP in use on its netvm
@@ -16,15 +16,15 @@ started at the same moment can still both pass the check.
 
 Fixes QubesOS/qubes-issues#11365
 ---
- qubes/tests/vm/mix/net.py | 27 +++++++++++++++++++++++++++
- qubes/vm/mix/net.py       | 24 ++++++++++++++++++++++++
- 2 files changed, 51 insertions(+)
+ qubes/tests/vm/mix/net.py | 23 +++++++++++++++++++++++
+ qubes/vm/mix/net.py       | 22 ++++++++++++++++++++++
+ 2 files changed, 45 insertions(+)
 
 diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
-index 9b1f8916..39ece713 100644
+index 9b1f8916..ecb8baf2 100644
 --- a/qubes/tests/vm/mix/net.py
 +++ b/qubes/tests/vm/mix/net.py
-@@ -405,6 +405,33 @@ class TC_00_NetVMMixin(
+@@ -405,6 +405,29 @@ class TC_00_NetVMMixin(
                  mock_vmm.is_xen = True
                  self.loop.run_until_complete(vm.netvm.shutdown())
  
@@ -32,11 +32,7 @@ index 9b1f8916..39ece713 100644
 +    def test_190_start_with_ip_in_use(self, mock_halted):
 +        vm = self.get_vm()
 +        self.setup_netvms(vm)
-+        other = qubes.vm.qubesvm.QubesVM(
-+            self.app, None, qid=5, name=qubes.tests.VMPREFIX + "other"
-+        )
-+        self.addCleanup(other.close)
-+        self.app.domains._dict[other.qid] = other
++        other = self.nonetvm
 +        vm.fire_event("domain-pre-start", pre_event=True)
 +        other.ip = vm.ip
 +        with self.assertRaises(qubes.exc.QubesVMError):
@@ -59,10 +55,10 @@ index 9b1f8916..39ece713 100644
          testcases = (
              (1, "0.1"),
 diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
-index 8fabb070..2cb3a97c 100644
+index 8fabb070..bdf00d6c 100644
 --- a/qubes/vm/mix/net.py
 +++ b/qubes/vm/mix/net.py
-@@ -761,6 +761,30 @@ class NetVMMixin(qubes.events.Emitter):
+@@ -761,6 +761,28 @@ class NetVMMixin(qubes.events.Emitter):
          if self.is_running() and self.netvm:
              self.netvm.reload_firewall_for_vm(self)  # pylint: disable=no-member
  
@@ -78,8 +74,6 @@ index 8fabb070..2cb3a97c 100644
 +            return
 +        addrs = {self.ip, self.ip6} - {None}
 +        for vm in self.netvm.connected_vms:
-+            # is_halted(), not is_running(): a paused or halting qube still
-+            # has its address
 +            if (
 +                vm is not self
 +                and addrs & {vm.ip, vm.ip6}

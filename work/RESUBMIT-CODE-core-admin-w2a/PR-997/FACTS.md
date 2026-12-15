@@ -61,7 +61,7 @@ the push it is no longer on the branch, so the line describes the code that is t
 - PR: https://github.com/QubesOS/qubes-core-admin/pull/997, head to replace 6a5c0d0a9a247e40810b5b4cd419fe9123070edd.
 - Companion: https://github.com/QubesOS/qubes-core-agent-linux/pull/703 (open, head 47c7d183, read at 18:10 UTC).
 - Issue: https://github.com/QubesOS/qubes-issues/issues/11335.
-- Proof: `<PROOF_URL>` = the permalink of `README.md` in the proof folder once the judge has published it as
+- Proof: `https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13df56b31d1a276b37c2f84d8f671a3e16030b96/proofs/QubesOS__qubes-core-admin__997-revision/README.md` = the permalink of `README.md` in the proof folder once the judge has published it as
   `proofs/QubesOS__qubes-core-admin__997-revision/`. The page now linked from the PR body describes the old head.
 - The form of the warning line: https://github.com/QubesOS/qubes-core-admin/commit/9cc6050e7caaab96079ec9e1fa3b78c2650f3a14.
 

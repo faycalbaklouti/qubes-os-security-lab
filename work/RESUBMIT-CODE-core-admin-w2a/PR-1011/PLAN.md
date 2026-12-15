@@ -150,4 +150,7 @@ Claude Opus 5.5) blocked on two points of GPT 6.3 Astra, answered in the code an
 test with sequential asserts and two more cases, the error message names only the netvm, and the message claims
 no more than the check does (round-3/RESPONSES.md). Rounds 4 and 5 (patch) were incomplete: both Gemini critics
 timed out, and GPT 6.3 Astra found no blocking point and chose B both times; only the commit message changed
-(round-4 and round-5 RESPONSES.md). Round 6 is the shape round on commit e5169248, tree 6ac87370.
+(round-4 and round-5 RESPONSES.md). Round 6 (shape, tree 6ac87370; GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon) asked
+for two removals, both made: the test reuses the fixture's `self.nonetvm`, and a wrong comment in the handler is
+gone (commit 1f6843f5, tree 1639582a, 45 added lines instead of 51; round-6/RESPONSES.md). Round 7 (shape, tree
+1639582a, the same three critics) is clean: three times "ship", 0 blocking points. B ships as commit 1f6843f5.

@@ -1,15 +1,21 @@
 # Five Xen bugs re-run on staging e1b61f9f54f7 (15 December 2026)
 
-These are the runs behind five bug reports to the Xen security team. Each report says what breaks, who can trigger
-it and what a fix has to do. This folder holds the logs, the XTF test sources and the run scripts. It holds no
-patch.
+The runs below showed four bugs on unmodified Xen. A malicious HVM guest kernel crashed the host by writing to
+the emulated PIC from two vCPUs. A malicious guest kernel set a far single-shot timer, and the host CPU that held
+it ran no other guest in the 40 seconds the test waited. A compromised device model made Xen free a page that its guest still maps. A malicious HVM guest kernel
+crashed the `xl` process in dom0 that monitors it, by writing an eject request for its CD-ROM drive.
+
+These are the runs behind four bug reports to the Xen security team. Each report says what breaks, who can trigger
+it and what a fix has to do. The runs of a fifth bug, the remote time-area update, are here too: Xen published that
+bug as XSA-552 on 15 December 2026. This folder holds the logs, the XTF test sources and the run scripts. It holds
+no patch.
 
 | Bug | Who triggers it | What happened on unmodified Xen |
 |---|---|---|
 | vPIC poll race | HVM guest kernel, 2 vCPUs | `Xen BUG at arch/x86/hvm/vpic.c:169`, host panic (release build) |
-| Far single-shot timer | any guest kernel | the host CPU that held the timer never scheduled again (release build) |
+| Far single-shot timer | guest kernel (PV tested) | a guest pinned to the CPU that held the timer got no CPU time in 40 s (release build) |
 | ioreq page rollback | the device model of an HVM guest | the guest lost a page that its p2m still maps (release build) |
-| Remote time-area update | HVM guest kernel, 2 vCPUs | `FATAL PAGE FAULT` in `update_secondary_system_time()` (debug build only) |
+| Remote time-area update | HVM guest kernel, 2 vCPUs | `FATAL PAGE FAULT` in `update_secondary_system_time()` (debug build only), now XSA-552 |
 | `libxl` eject watch | HVM guest kernel with a CD-ROM, under `xl` | the `xl` monitor process of that guest died with `SIGSEGV` |
 
 Copies of the earlier runs that the reports cite are under `logs/2026-12-12` and `logs/2026-12-13`, listed in
@@ -17,8 +23,9 @@ Copies of the earlier runs that the reports cite are under `logs/2026-12-12` and
 
 ## Setup
 
-- Xen is staging `e1b61f9f54f7` (14 December 2026). Staging `217b999d4264` (15 December, with that day's XSA
-  fixes) changes none of the functions these bugs go through, so these runs hold for it too.
+- Xen is staging `e1b61f9f54f7` (14 December 2026). Staging `63ff34b475b8` (15 December, with that day's XSA
+  fixes) fixes the remote time-area update. It changes none of the functions the other four bugs go through. I
+  compared those functions in the source but didn't boot that revision.
 - Run names ending in `stockn` used an unmodified release build, and names ending in `stocky` an unmodified debug
   build. Names ending in `fixn` or `fixy` used a build with a small local change, to check what a fix has to do.
   The reports describe each change in words.
@@ -75,6 +82,9 @@ conversion saturated instead of wrapping. There the selftest finished in 2 secon
 
 The first run didn't pin dom0, which had a vCPU on CPU 1. After the timer was set, dom0 stopped answering ssh.
 
+Our RFC of 12 December on xen-devel, "x86/viridian: prevent overflow and zero interval in start_stimer()"
+(https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00923.html), covers only the Viridian timer path.
+
 Logs: `logs/w2/far_stockn-*`, `logs/w2/far_fixn-*` and, for the first run, `logs/w1/sshot_pv_stockn-*`.
 
 ## ioreq page rollback
@@ -96,6 +106,9 @@ call had allocated, and the count stayed at 32752.
 Logs: `logs/w1/ioreq_stockn-*` and `logs/w2/ioreq_fixn-*`.
 
 ## Remote time-area update
+
+Xen published this race as XSA-552 on 15 December 2026, with the fix in staging commits `0f55dac2b9` and
+`63ff34b475`. The runs below used the tree before that fix.
 
 In `tests/xke2e-vcpu-time-uaf/main.c`, vCPU 1 registers and unregisters its secondary time area by physical
 address, 200,000 times. Meanwhile vCPU 0 keeps registering a time area for vCPU 1 by virtual address. The script
@@ -125,7 +138,7 @@ Logs: `logs/w3/time_stocky_pin-*`, `logs/w3/time_stockn_pin-*`, `logs/w4/*`, `lo
 
 `scripts/libxl_run.sh` creates a paused HVM guest with a CD-ROM (`disk = [ "file:/tmp/cd1.iso,hdc:cdrom,r" ]`), so
 that `xl` keeps its monitor process with the eject watch. It then writes the nodes of the guest's frontend from
-dom0. The guest owns those nodes (`n1,r0`), so the guest can make the same writes. The first case writes only
+dom0. The guest owns those nodes (`n1,r0` for domain 1, `n2,r0` for domain 2), so the guest can make the same writes. The first case writes only
 `eject`. The second also points the `backend` node at a made-up domain first.
 
 ```
@@ -137,8 +150,10 @@ XL_MONITOR=DEAD
 [   29.760553] xl[1041]: segfault at 0 ip 000070ade5b9b436 sp 00007ffd61a207c8 error 4 in libc.so.6[70ade5a28000+189000] likely on CPU 2 (core 0, socket 0)
 ```
 
-Both cases killed the monitor. The frontend has no `dev` node, unlike the `/libxl` path. The `xl` and `libxl` in
-this dom0 image were built from staging `fd1959f8f6f5`, and `libxl_disk.c` is the same at `217b999d4264`.
+Both cases killed the monitor. The frontend has no `dev` node, unlike the `/libxl` path. The libxl driver of
+libvirt doesn't enable this event: at libvirt master `f7f2bbab75b9` (14 December 2026), its `src/libxl` code enables
+only the domain death event. The `xl` and `libxl` in
+this dom0 image were built from staging `fd1959f8f6f5`, and `libxl_disk.c` is the same at `63ff34b475b8`.
 
 Log: `logs/w5/libxl_stockn-*`.
 
@@ -150,7 +165,7 @@ that first published each one.
 | Copy | Run | First published |
 |---|---|---|
 | `logs/2026-12-12/vpic/stock-1-*`, `stock-2-*` | vPIC test on an unmodified release build of staging `fd1959f8f6f5`: `Xen BUG at arch/x86/hvm/vpic.c:169` in both runs | `9c59367ef779` |
-| `logs/2026-12-12/vpic/fixed-*` | the same test with poll tested and cleared under the vPIC lock: 1,000,000 iterations without a crash | `9c59367ef779` |
+| `logs/2026-12-12/vpic/fixed-*` | the same test on a build that tests and clears poll under the vPIC lock and also reads the other PIC registers with the lock held: 1,000,000 iterations without a crash | `9c59367ef779` |
 | `logs/2026-12-12/vcpu-time/stock-debug-1-*`, `stock-debug-2-*` | time-area test on an unmodified debug build of `fd1959f8f6f5`, QEMU threads pinned: `FATAL PAGE FAULT` in both runs | `9c59367ef779` |
 | `logs/2026-12-13/ioreq/stock-release-dom0.log` | the first ioreq run, unmodified release build of `fd1959f8f6f5` | `c40f8c49fbfd` |
 | `logs/2026-12-13/stime2tsc/conversion-unit-test.log` | the conversion at 2.1 to 6.0 GHz, unmodified and saturating | `6c56d05b5e2e` |

@@ -408,31 +408,31 @@ dom0, qvm-firewall work list: 0 drop - - - - - - -;
 <details><summary>Unit test on main: with the commit, without it, and with single conditions removed</summary>
 
 ```text
-commit under test: ac9afc583c9d0ae9637887c1c3939777b2c6447f (tree 6ac8737048fed14eda851b9e87b47ac9f9fced37) on a9419362d5b9acfb72f855c8037f8d7323180505 a9419362
+commit under test: 1f6843f5458b47e92507bd8658e406ee0364c9f3 (tree 1639582a813d90a49a97c4634d232844aa784698) on a9419362d5b9acfb72f855c8037f8d7323180505 a9419362
 --- arm 2, fix: the branch
-    14 passed, 1 skipped, 1 warning in 0.56s
+    14 passed, 1 skipped, 1 warning in 0.84s
 --- arm 1, base: the tests of the branch on a9419362d5b9acfb72f855c8037f8d7323180505's qubes/vm/mix/net.py
     >       with self.assertRaises(qubes.exc.QubesVMError):
     E       AssertionError: QubesVMError not raised
     FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_190_start_with_ip_in_use
-    1 failed, 13 passed, 1 skipped, 1 warning in 0.69s
+    1 failed, 13 passed, 1 skipped, 1 warning in 0.65s
 --- arm 3, reverted: git revert of the commit, tests kept
     >       with self.assertRaises(qubes.exc.QubesVMError):
     E       AssertionError: QubesVMError not raised
     FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_190_start_with_ip_in_use
-    1 failed, 13 passed, 1 skipped, 1 warning in 0.65s
+    1 failed, 13 passed, 1 skipped, 1 warning in 0.64s
 --- mutation: the qube being started is not skipped
     >       vm.fire_event("domain-pre-start", pre_event=True)
     >               raise qubes.exc.QubesVMError(
     E               qubes.exc.QubesVMError: IP address already in use on test-inst-netvm1
     FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_190_start_with_ip_in_use
-    1 failed, 13 passed, 1 skipped, 1 warning in 0.76s
+    1 failed, 13 passed, 1 skipped, 1 warning in 0.82s
 --- mutation: an unset IPv6 address is not ignored
     >       vm.fire_event("domain-pre-start", pre_event=True)
     >               raise qubes.exc.QubesVMError(
     E               qubes.exc.QubesVMError: IP address already in use on test-inst-netvm1
     FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_190_start_with_ip_in_use
-    1 failed, 13 passed, 1 skipped, 1 warning in 0.85s
+    1 failed, 13 passed, 1 skipped, 1 warning in 0.66s
 --- mutation: IPv4 only
     >       with self.assertRaises(qubes.exc.QubesVMError):
     E       AssertionError: QubesVMError not raised
@@ -442,27 +442,27 @@ commit under test: ac9afc583c9d0ae9637887c1c3939777b2c6447f (tree 6ac8737048fed1
     >       with self.assertRaises(qubes.exc.QubesVMError):
     E       AssertionError: QubesVMError not raised
     FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_190_start_with_ip_in_use
-    1 failed, 13 passed, 1 skipped, 1 warning in 0.61s
+    1 failed, 13 passed, 1 skipped, 1 warning in 0.71s
 --- mutation: halted qubes refused too
     >       vm.fire_event("domain-pre-start", pre_event=True)
     >               raise qubes.exc.QubesVMError(
     E               qubes.exc.QubesVMError: IP address already in use on test-inst-netvm1
     FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_190_start_with_ip_in_use
-    1 failed, 13 passed, 1 skipped, 1 warning in 0.65s
+    1 failed, 13 passed, 1 skipped, 1 warning in 0.70s
 --- mutation: a qube without a netvm is not skipped
     >       self.netvm1.fire_event("domain-pre-start", pre_event=True)
     >       for vm in self.netvm.connected_vms:
     E       AttributeError: 'NoneType' object has no attribute 'connected_vms'
     FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_190_start_with_ip_in_use
-    1 failed, 13 passed, 1 skipped, 1 warning in 0.71s
+    1 failed, 13 passed, 1 skipped, 1 warning in 0.91s
 --- mutation: qubes behind other netvms count too
     >       vm.fire_event("domain-pre-start", pre_event=True)
     >               raise qubes.exc.QubesVMError(
     E               qubes.exc.QubesVMError: IP address already in use on test-inst-netvm1
     FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_190_start_with_ip_in_use
-    1 failed, 13 passed, 1 skipped, 1 warning in 0.55s
+    1 failed, 13 passed, 1 skipped, 1 warning in 0.72s
 --- the branch again, unchanged
-    14 passed, 1 skipped, 1 warning in 0.63s
+    14 passed, 1 skipped, 1 warning in 0.72s
 ```
 
 </details>
@@ -470,10 +470,10 @@ commit under test: ac9afc583c9d0ae9637887c1c3939777b2c6447f (tree 6ac8737048fed1
 <details><summary>CI's test and lint commands on main and on the branch</summary>
 
 ```text
-# CI's commands, run on main (a9419362) and on the revised branch of QubesOS/qubes-core-admin#1011 (ac9afc58)
+# CI's commands, run on main (a9419362) and on the revised branch of QubesOS/qubes-core-admin#1011 (1f6843f5)
 # Container test-fc41: Fedora 41, Python 3.13.9, pytest 8.3.4, black 26.12.0, pylint 4.2.0, mypy 1.16.0.
-# main: 14 Dec 2026, 21:51 to 22:01 UTC (scratch run 4). Branch ac9afc58, tree 6ac8737048fed14eda851b9e87b47ac9f9fced37:
-# 15 Dec 2026, 11:44 to 11:49 UTC (scratch run 5). Both runs use the same container and the same commands.
+# main: 14 Dec 2026, 21:51 to 22:01 UTC (scratch run 4). Branch 1f6843f5, tree 1639582a813d90a49a97c4634d232844aa784698:
+# 15 Dec 2026, 17:10 to 17:15 UTC (scratch run 6). Both runs use the same container and the same commands.
 # Commands, from .gitlab-ci.yml and the repository guide:
 #   PYTHONPATH=test-packages:<qubes-core-qrexec> ./run-tests            (checks:tests)
 #   black -l80 --check --diff --extend-exclude artifacts/ qubes         (lint)
@@ -487,8 +487,8 @@ commit under test: ac9afc583c9d0ae9637887c1c3939777b2c6447f (tree 6ac8737048fed1
 ===== main (a9419362) 2026-12-14T21:51:02Z
 exit=1 14 failed, 1072 passed, 126 skipped, 3 xfailed, 1 warning, 36 errors in 264.48s (0:04:24)
 failed or errored: 50
-===== pr1011 (ac9afc58) 2026-12-15T11:44:11Z
-exit=1 14 failed, 1073 passed, 126 skipped, 3 xfailed, 1 warning, 36 errors in 264.83s (0:04:24)
+===== pr1011 (1f6843f5) 2026-12-15T17:10:36Z
+exit=1 14 failed, 1073 passed, 126 skipped, 3 xfailed, 1 warning, 36 errors in 258.25s (0:04:18)
 failed or errored: 50
 ===== only on pr1011 (not on main):
 ===== only on main (not on pr1011):
@@ -498,10 +498,10 @@ failed or errored: 50
 black exit=0 134 files would be left unchanged.
 pylint exit=0 Your code has been rated at 10.00/10 messages: 0
 mypy exit=0: qubes/api/admin.py:1846: note: By default the bodies of untyped functions are not checked ... / Success: no issues found in 63 source files
-===== pr1011 (ac9afc58) 2026-12-15T11:48:37Z
+===== pr1011 (1f6843f5) 2026-12-15T17:14:56Z
 black exit=0 134 files would be left unchanged.
 pylint exit=0 Your code has been rated at 10.00/10 messages: 0
-mypy exit=0: Success: no issues found in 63 source files / qubes/api/admin.py:1846: note: By default the bodies of untyped functions are not checked ... (the same two lines as on main, printed in the other order)
+mypy exit=0: qubes/api/admin.py:1846: note: By default the bodies of untyped functions are not checked ... / Success: no issues found in 63 source files (the same two lines as on main)
 ```
 
 </details>

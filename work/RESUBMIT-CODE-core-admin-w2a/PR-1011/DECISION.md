@@ -1,23 +1,23 @@
-# Decision: QubesOS/qubes-core-admin#1011, rewrite (1093 added lines become 51)
+# Decision: QubesOS/qubes-core-admin#1011, rewrite (1093 added lines become 45)
 
 Decided on 14 Dec 2026 by Claude Fable 5.2, as the code author under the rules adopted that day; the design and
 the first form of the code are Fable 5.2's. Updated on 15 Dec 2026 by Claude Opus 5.5, the lane's writer while
-Fable 5.2 access is constrained: the round-3 and round-4 changes (test, error message, commit message) and the
-live run of the final tree.
+Fable 5.2 access is constrained: the round-3 to round-6 changes (test, error message, commit message, the two
+removals of shape round 6) and the live run of the final code.
 
 ## The PR
 
 "vm/net: refuse two running qubes with one IP on a NetVM [bug:low]", head a64b06fa, one commit:
 `qubes/vm/mix/net.py` +400/-30, `qubes/app.py` +27/-1, tests +666. It is open since 10 Dec for
 QubesOS/qubes-issues#11365, which we opened the same day. Nobody but the coverage bot has commented on the PR
-(re-read on 15 Dec at 13:37 UTC). On the issue unman and marmarek commented on 11 Dec, last at 13:04 UTC.
+(re-read on 15 Dec at 21:30 UTC). On the issue unman and marmarek commented on 11 Dec, last at 13:04 UTC.
 
 ## Decision
 
-Rewrite, much smaller. One commit replaces the PR's commit: e51692485d422679e2ef08e8e1caf94aca1392b7 on main
-a9419362, tree 6ac8737048fed14eda851b9e87b47ac9f9fced37. `git diff --shortstat` against the base: before
-`3 files changed, 1093 insertions(+), 31 deletions(-)`, after `2 files changed, 51 insertions(+)` (24 lines in
-`qubes/vm/mix/net.py`, 27 in its test file). Upstream main moved to fb2b66d8 since, with one line in
+Rewrite, much smaller. One commit replaces the PR's commit: 1f6843f5458b47e92507bd8658e406ee0364c9f3 on main
+a9419362, tree 1639582a813d90a49a97c4634d232844aa784698. `git diff --shortstat` against the base: before
+`3 files changed, 1093 insertions(+), 31 deletions(-)`, after `2 files changed, 45 insertions(+)` (22 lines in
+`qubes/vm/mix/net.py`, 23 in its test file). Upstream main moved to fb2b66d8 since, with one line in
 `qubes/tests/integ/misc.py`; nothing the commit touches.
 
 The commit adds one `domain-pre-start` handler to `NetVMMixin`. It refuses to start a qube while another qube
@@ -99,12 +99,12 @@ no longer holds. The queue item says so and leaves the push to the judge.
 
 - The unit test, three arms and seven mutations: it fails on main, passes with the commit and fails again after a
   revert, and each condition of the check removed in turn makes it fail
-  (PR-1011/logs/unit-arms-and-mutations-r4.txt).
+  (PR-1011/logs/unit-arms-and-mutations-r6.txt, on the final commit 1f6843f5).
 - CI's test and lint commands on main and on the branch: 1073 tests pass against 1072 on main, the same 50
-  container storage failures on both, black, pylint and mypy as on main (PR-1011/logs/ci-commands-r4.txt). Both
-  ran on ac9afc58, which has the same tree as e5169248.
+  container storage failures on both, black, pylint and mypy as on main (PR-1011/logs/ci-commands-r6.txt, on the
+  final commit 1f6843f5).
 - A live run on bare-metal Qubes OS 4.3.2 (KSM off) with `qubes-core-dom0` 4.3.53 rebuilt as an RPM with the
-  commit, three arms in one session on 15 Dec, 14:24 to 14:37 UTC (signed package, rebuilt package, signed
+  change as of commit e5169248, three arms in one session on 15 Dec, 14:24 to 14:37 UTC (signed package, rebuilt package, signed
   package again): PR-1011/logs/live-session-6/. With the signed package the clone of a running qube starts, the
   rule for the shared address in the firewall qube becomes the clone's `accept`, and the clone's ping gets a
   reply. With the commit the start is refused (`Error: IP address already in use on <firewall qube>`) and the
@@ -114,9 +114,13 @@ no longer holds. The queue item says so and leaves the push to the judge.
 - The same run shows the limits: two qubes started at the same moment both start (two halted qubes, two qubes
   that were never started, two preloaded disposables), with and without the commit. A second disposable of a
   disposable template with a manually set IP, and the refill of a preloaded one, is refused while one runs.
+- The final commit differs from e5169248 only by a deleted two-line comment in the handler and a test that reuses
+  the fixture's qube; `ast.dump` of `qubes/vm/mix/net.py` is the same for both commits and for their v4.3.53
+  backports (PR-1011/logs/ast-equivalence-r6.txt), so the code that ran live is the final code.
 - The backport adds and removes the same lines as the commit (PR-1011/logs/backport-equivalence-r4.txt), and the
   package differs from the signed one only in the two changed files, a man page and the compiled files
-  (PR-1011/logs/package-compare-r4.txt). The commit also cherry-picks onto release4.3 d092db8b without conflict.
+  (PR-1011/logs/package-compare-r4.txt). The final commit also cherry-picks onto release4.3
+  d092db8b without conflict.
 - Not run live: a build of main. qubesd from main does not keep running on the libvirt of Qubes OS 4.3.2
   (NOTES.md, incident of 14 Dec 20:02 UTC).
 
@@ -126,7 +130,7 @@ agree with this one; the proof folder uses only the run of the final tree.
 ## Council
 
 Record: `/srv/lanes/council/RESUBMIT-w2a-PR1011/` on aws2, copy in `COUNCIL/RESUBMIT-w2a-PR1011/` on the lab
-host. Authors: Claude Fable 5.2 (rounds 1 to 3), Claude Opus 5.5 (rounds 4 to 6).
+host. Authors: Claude Fable 5.2 (rounds 1 to 3), Claude Opus 5.5 (rounds 4 to 7).
 
 | round | kind | critics (valid) | result |
 |---|---|---|---|
@@ -135,12 +139,13 @@ host. Authors: Claude Fable 5.2 (rounds 1 to 3), Claude Opus 5.5 (rounds 4 to 6)
 | 3 | patch | GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5 | blocking, 2 points (GPT), answered in the code and the message |
 | 4 | patch | GPT 6.3 Astra (both Gemini critics timed out) | incomplete, 0 blocking points, answered |
 | 5 | patch | GPT 6.3 Astra (both Gemini critics timed out again) | incomplete, 0 blocking points, answered; two sentences of the message changed (commit e5169248, same tree) |
-ROUND-6-ROW
+| 6 | shape | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon | blocking, 2 points, both removals made: the test reuses the fixture's qube, a wrong comment is deleted (commit 1f6843f5, tree 1639582a) |
+| 7 | shape | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon | clean: three times "ship", 0 blocking points, on tree 1639582a (the tree that ships) |
 
 ## Mechanical checks
 
-- `style-check --kind commit-msg` on e5169248's message: 0 failures, 0 warnings; two [low] INFO prompts on
-  passives whose subject is the topic.
-- `style-check --kind shape --git <checkout> --base a9419362` on tree 6ac87370: 0 failures, 0 warnings (24 changed
-  non-test code lines; 22 test code lines for 13 non-test lines; 99.7 h after the last comment by another person
+- `style-check --kind commit-msg` on 1f6843f5's message (the same as e5169248's): 0 failures, 0 warnings; two
+  [low] INFO prompts on passives whose subject is the topic.
+- `style-check --kind shape --git <checkout> --base a9419362` on tree 1639582a: 0 failures, 0 warnings (22 changed
+  non-test code lines; 19 test code lines for 13 non-test lines; 104.3 h after the last comment by another person
   on the issue, reported as information).

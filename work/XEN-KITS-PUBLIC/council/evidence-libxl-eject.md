@@ -79,3 +79,33 @@ Path not run, from the code at 217b999d4264:
 This path was not run. What a guest could achieve with those writes was not established.
 The tested fixed build of 13 December also added checks: event-fields.log shows it rejecting an invalid vdev and a
 missing /libxl dev node, and logging an error without an event for a malformed /libxl backend path.
+
+## Added for round 4 (checked 15 Dec 2026)
+
+Commit identifiers checked in xen.git (git log -1 on 15 Dec 2026):
+- 00a70f44a68c762a "[HVM] Update VPIC device model for new interrupt delivery code. ..." (2006-11-26)
+- fd1291a826e17108 "X86: Prefer TSC-deadline timer in Xen" (2010-10-29)
+- 6e387461ed6d8952 "x86/hvm/ioreq: add a new mappable resource type..." (2018-04-03)
+- f6b6ae78679b363f "x86/hvm/ioreq: fix page referencing" (2018-11-20, "This is part of XSA-276")
+- fefe9682f9c3b72b "ioreq: avoid insufficiently set up servers" (2026-12-10)
+- 60e544a8c58fdc72 "x86: introduce GADDR based secondary time area registration alternative" (2023-10-05)
+- c2e285ea0e6dea9c "x86: update GADDR based secondary time area" (2023-10-05)
+- e4dccc73a36f06f2 "libxl: Do not trust frontend for disk eject event" (2016-06-02, XSA-175)
+- c69871a2fb26de79 "libxl: Do not trust backend for disk eject vdev" (2016-06-02, XSA-178)
+- 62b4d4769ca3 "libxl: Fix NULL pointer due to XSA-178 fix wrong XS nodename" (2016-06-08)
+- 43a858403e9d0ce8 "libxl: use libxl__device_kind to get device XS entry" (2018-01-25)
+Hypercall tables (xen/include/hypercall-defs.c:234 and 264 at 217b999d4264): vcpu_op is in the tables of pv32
+(compat), pv64 (do), hvm32 (compat) and hvm64 (do) guests. PVH guests are HVM domains and use the HVM tables.
+
+Stub-domain case (libxl_disk.c:95-98): libxl_evenable_disk_eject() takes the domid of the stub domain when the guest
+has one, so it watches the frontend directory of the stub domain instead of the guest's. Not run.
+Node permissions in logs/w5/libxl_stockn-dom0.log: "(n1,r0)" for domain 1 and "(n2,r0)" for domain 2, so each
+guest owns its own frontend nodes.
+
+Added for round 4, 15 Dec 21:30 UTC: staging moved to 63ff34b475b8 (19:24 UTC, XSA-552). libxl_disk.c and xl_vmcontrol.c are the same there as at fd1959f8f6f5, so the cited lines hold at 63ff34b475b8 (checked with git show and git diff --stat).
+
+Added for round 5, 15 Dec 21:40 UTC (answers to the round-4 blocking points):
+- Read timing, at staging 63ff34b475b8 (git show): libxl_evenable_disk_eject() picks domid = libxl_get_stubdom_id(ctx, guest_domid), falling back to the guest's domid (libxl_disk.c:95-98). It builds the eject watch path from that domid's frontend directory (102-104), sets evg->be_ptr_path to "<frontend>/backend" (107-109) and reads "<frontend>/dev" once at setup (111-116). disk_eject_xswatch_callback() reads evg->be_ptr_path each time the watch fires (line 44). So "dev" is read when xl enables the event, and the backend pointer at each eject.
+- libvirt: git clone --depth 1 --sparse https://gitlab.com/libvirt/libvirt.git, master f7f2bbab75b9f8f6faa2865d8fda1d11e4ed4c90 (2026-12-14T13:26:16+01:00, "libvirt-domain: virDomainDelThrottleGroup: Add missing read-only check"). git grep -n libxl_evenable -- src/libxl finds only libxl_evenable_domain_death() (libxl_domain.c:589 and 1402, libxl_driver.c:431 and 1519); git grep -i disk_eject -- src/libxl finds nothing. The proof README says this in its libxl section. The mail no longer mentions qubesd: qubesd manages Xen through libvirt and doesn't call libxl itself, and no qubesd check is recorded.
+- 13 Dec event check (logs/2026-12-13/libxl/event-fields.log): a test program in dom0 created a paused HVM guest (domid 10, frontend nodes n10,r0), enabled the event, rewrote the guest-owned backend node and wrote eject; the unmodified build delivered "backend_domid=99 backend=qdisk vdev=(null)", the fixed build "backend_domid=0 ... vdev=hdc".
+- Helper for the fix text: libxl__domain_device_libxl_path() is defined at libxl_device.c:78 and already used in libxl_disk.c at lines 802 and 1645.

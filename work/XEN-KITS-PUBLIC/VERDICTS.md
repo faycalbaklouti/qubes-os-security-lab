@@ -28,8 +28,16 @@ Read at xen.git staging `3ddf525d3708` (15 Dec 2026, still the head at 10:35 UTC
 Trees: the live runs of this lane used staging `e1b61f9f54f7` (14 Dec). Between it and `3ddf525d3708` only
 `x86_emulate.c`, `xmalloc_tlsf.c` and two other unrelated files changed. Between the audited `fd1959f8f6f5` and
 `3ddf525d3708` the only change to the files of these bugs is two lines of XSM hooks in `common/domain.c`
-(`94873e1406`), outside the code involved. stable-4.19, 4.20, 4.21 and 4.22 (xenbits refs of 11 Dec) carry the
-same code for all five bugs.
+(`94873e1406`), outside the code involved. Staging `217b999d4264` (15 Dec, with that day's XSA fixes) changes none of
+the functions involved (only `arch/x86/domain.c` after the cited lines and `common/memory.c` above
+`prepare_ring_for_helper()`).
+
+Stable branches, compared by source on 15 Dec against `217b999d4264` (heads stable-4.17 `8c9ebf3f31`, 4.18
+`f1e71090c5`, 4.19 `43da705865`, 4.20 `539665a2a2`, 4.21 `2e40b1f2c8`, 4.22 `1d52afd7ca`; stable-4.17 is security
+supported until 2027-12-12): the vPIC, ioreq and libxl code is the same on stable-4.17 to 4.22; `stime2tsc()` and
+`scale_delta()` are the same on 4.22, and 4.17 to 4.21 have older versions with the same unchecked shift; the
+time-area code is the same on 4.18 to 4.22 and absent from 4.17. This replaces the earlier note based on the refs of
+11 Dec, which covered 4.19 to 4.22 only.
 
 ## Result
 
@@ -38,7 +46,7 @@ same code for all five bugs.
 | XKe2e2-xen-01-vpic-poll-lock | security: a guest crashes the host | yes, `e1b61f9f54f7` and `fd1959f8f6f5` | XEN-KITS-vpic |
 | EXP-U19-ver-02-stime2tsc-saturate-rfc | security: a guest livelocks a host CPU | yes, `e1b61f9f54f7` (PV guest, single-shot timer) | XEN-KITS-stime2tsc |
 | EXP-U19-ver-01-ioreq-alloc-pages-rfc | security (disputed step 1): a compromised stub domain frees its target's page while it stays mapped | yes, `e1b61f9f54f7` and `fd1959f8f6f5` | XEN-KITS-ioreq |
-| XKe2e2-xen-02-vcpu-time-remote-update | possible security: write through a stale mapping; host crash shown on debug builds only | no (debug only) | XEN-KITS-vcpu-time |
+| XKe2e2-xen-02-vcpu-time-remote-update | possible security: write through a stale mapping; host crash shown on debug builds only | no (debug only) | none: Xen published it as XSA-552 (15 Dec) |
 | EXP-U29-xen-libxl-disk-eject | possible security: regression of the XSA-175 fix; the shown crash hits only the guest's own `xl` monitor | yes, `fd1959f8f6f5` tools | XEN-KITS-libxl-eject |
 | XKe2e2-xen-03-gnttab-eperm | not security: debug-build `ASSERT()` only | - | none, stays held |
 | XKe2e2-xen-xen-hvm-mtrr-save | not security: effect stays inside the guest | - | none, stays held |
@@ -138,6 +146,11 @@ user's second option and Xen's `AGENTS.md` rule 1) is decided in `PLAN.md` and i
   freed while a mapping of it remains, use after free", section 5.2).
 - Under our own claim bar the report claims only the debug-build crash and the code path, and says in its first
   lines that no release-build effect was shown.
+- Update, 15 Dec 21:30 UTC: Xen published this race as XSA-552 v1 (xenbits 19:21 UTC, xen-devel msg01167, "x86:
+  race between update and replacement of a vCPU's time area"), with the fix in staging `0f55dac2b9` and
+  `63ff34b475`. Its impact text: "A malicious guest may be able to crash Xen ... Privilege escalation and
+  information leaks cannot be ruled out." That agrees with the verdict above. No report goes out for it: the
+  XEN-KITS-vcpu-time text is withdrawn and gets no queue item.
 - Where: `xen/arch/x86/time.c`, `update_secondary_system_time()` reads `v->arch.time_guest_area.map` of a vCPU
   that is not `current` without the domain lock; `unmap_guest_area()` (`common/domain.c`) clears the pointer under
   that lock, then unmaps the page and drops its reference after unlocking.

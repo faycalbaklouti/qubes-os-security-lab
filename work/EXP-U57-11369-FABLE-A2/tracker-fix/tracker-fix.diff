@@ -1,0 +1,124 @@
+diff --git a/proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md b/proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md
+index 884bbc3..ff5c166 100644
+--- a/proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md
++++ b/proofs/QubesOS__qubes-issues__11369-xen-mitigations/README.md
+@@ -1,8 +1,15 @@
+ # qubes-issues#11369: measurements of the default Xen mitigations on Qubes OS 4.3.2
+ 
++A re-check on machine B on 15 Dec 2026 changed two conclusions of this page and found two inferences that the runs don't support. The [re-check record](../QubesOS__qubes-issues__11369-recheck/README.md) has its runs and the Xen source reading.
++
++- The HWP `performance` preset (`EPP=0`) doesn't close the clock channel. The receiver on this page keeps its core busy through a 150 ms window per bit and decodes at chance under that preset. A receiver that sleeps between short reads still got 59 to 64 of 64 bits right. With a fixed `desired:35`, neither receiver decoded the payload.
++- The lock-hardening figures under Item 3 can't be told apart from differences between two stock boots. With four threads under the `performance` preset, the dom0 `sched_yield` loop was 2.7 to 2.9% slower with lock hardening than on both stock boots.
++- The shared-L3 run says nothing about E-cores that share an L2 cache, so it isn't a lower bound for them.
++- The nested `xen-cpuid -p` listing says nothing about leaf `0x1F`, and neither does the single Credit2 runqueue. Xen keeps no basic leaf above `0xd` in its CPUID policy, and Credit2 makes one runqueue per socket by default. In the Xen source, topology detection reads leaf `0xB`, not `0x1F`.
++
+ Two qubes that share a CPU core passed bits to each other through the FPU state when eager FPU switching was off, on physical hardware with Qubes OS 4.3.2. Xen 4.19.6 turns eager FPU off by default on AMD CPUs and on Intel CPUs that are not Family 6. The nested runs confirm that boot setting, and on Intel Family 15 they showed the channel too.
+ 
+-Two qubes on separate cores passed bits through the clock speed under the default HWP setting. With eager FPU on, the runs detected no FPU channel. With `EPP=0` or a fixed `desired` target they detected no clock channel, but turning off HDC alone left it intact. The logs are in [`logs/`](logs/), and the probes are in [`src/`](src/).
++Two qubes on separate cores passed bits through the clock speed under the default HWP setting. With eager FPU on, the runs detected no FPU channel. With `EPP=0` or a fixed `desired` target, the receiver used here decoded at chance, but turning off HDC alone left the channel intact. The logs are in [`logs/`](logs/), and the probes are in [`src/`](src/).
+ 
+ These measurements back up [QubesOS/qubes-issues#11369](https://github.com/QubesOS/qubes-issues/issues/11369), which asks to evaluate the default Xen mitigations on modern x86 CPUs. The cross-qube tests ran between two throwaway PVH qubes that took part on purpose, on the `fedora-44-xfce` template with 1 vCPU, 600 MiB and `netvm=none`. One qube sent a harmless 64-bit ASCII bitstring (`"QUBES432"`), or alternated benign AVX2 or OpenSSL SHA-512 bursts with idle windows. The other qube measured. No memory content or secret keys are read.
+ 
+@@ -11,9 +18,9 @@ These measurements back up [QubesOS/qubes-issues#11369](https://github.com/Qubes
+ | Item of the issue | Result on physical hardware | Setting tested |
+ |---|---|---|
+ | 2. Lazy FPU | a channel between qubes on one core with eager FPU off, none detected with it on | eager FPU, the default on these Intel CPUs |
+-| 4. HWP and HDC | a channel across separate cores with the default `EPP=128`, none detected with the tested settings | `EPP=0` or a fixed `desired` target |
++| 4. HWP and HDC | a channel across separate cores with the default `EPP=128`, none detected by this receiver with the tested settings (see the note at the top) | `EPP=0` or a fixed `desired` target |
+ | 3. Lock hardening | overhead only | the `lock-harden` boot option |
+-| 1. Hybrid E-core topology | no hybrid CPU here, so the shared L3 was measured instead | none |
++| 1. Hybrid E-core topology | no hybrid CPU here; a shared-L3 run between P-cores only | none |
+ 
+ ## Environment
+ 
+@@ -29,7 +36,7 @@ These are timing measurements, so kernel samepage merging (KSM) matters. It was
+   - `spec-ctrl=eager-fpu=0`
+ - Nested, AMD Family 25: Qubes OS 4.3.2 inside QEMU with `-cpu host,+vmx,+invtsc,vendor=AuthenticAMD,family=25,model=17,stepping=1`, on an Intel Xeon 6975P-C. The dom0 kernel is `6.18.64-1.qubes.fc41`. KSM was on in the outer host, L0. QEMU had `mem-merge=off`, and KSM was off in dom0 (`0`). This run confirms that the stock Qubes 4.3.2 command line turns `EAGER_FPU` off on AMD Family 25, with boot_id `947c943f-c204-46cc-a903-5aee1e7e4593`.
+ - Nested, Intel Family 15: QEMU with `-cpu host,+vmx,+invtsc,vendor=GenuineIntel,family=15,model=6,stepping=4,-pku`, so `CR4.PKE=0`. The kernel and the KSM state are the same as above. It takes the stock path where `should_use_eager_fpu() == false` (`spec_ctrl.c:970-972`), with PVH qubes.
+-- Nested, leaf `0x1F` topology: QEMU with `-cpu host,+vmx,+invtsc -smp 8,sockets=1,dies=2,cores=4,threads=1`, with the same kernel and KSM state. It shows that Xen 4.19.6 skips leaf `0x1F` and puts all 8 cores in one flat Credit2 runqueue, with boot_id `a7427693-25fd-495b-8d42-c6f64d8562b7`.
++- Nested, leaf `0x1F` topology: QEMU with `-cpu host,+vmx,+invtsc -smp 8,sockets=1,dies=2,cores=4,threads=1`, with the same kernel and KSM state. It shows the `xen-cpuid -p` listing and the single flat Credit2 runqueue of Xen 4.19.6 on a multi-die topology, with boot_id `a7427693-25fd-495b-8d42-c6f64d8562b7`.
+ 
+ ## Item 2: lazy FPU, `XGETBV(ECX=1)` and `XINUSE`
+ 
+@@ -109,7 +116,7 @@ Two unprivileged PVH qubes ran on separate physical cores, pCPU 2 and pCPU 6, wi
+ | machine B, `hdc=no`, `EPP=0` | -6.75 MHz | 33/64 (51.56%) |
+ | machine B, `hdc=no`, desired:35 | +5.80 MHz | 32/64 (50.00%) |
+ 
+-In the last three rows the receiver decodes at chance level, so these runs show no channel.
++In the last three rows this receiver decodes at chance level, so it shows no channel in these runs.
+ 
+ The settings in the table:
+ 
+@@ -129,13 +136,13 @@ The idle and busy means in MHz, with the log of each row:
+ 6. machine B, HDC off, `EPP=0`: 4691.51 / 4684.77, in [`logs/bare-metal-b/bootc-hdc-no-epp0-synced-slot200.log`](logs/bare-metal-b/bootc-hdc-no-epp0-synced-slot200.log)
+ 7. machine B, HDC off, desired:35: 3450.17 / 3455.97, in [`logs/bare-metal-b/bootc-hdc-no-desired35-synced-slot200.log`](logs/bare-metal-b/bootc-hdc-no-desired35-synced-slot200.log)
+ 
+-On the Rocket Lake Xeon E-2386G, in the 200 ms runs with turbo on and the default energy setting, the clock jump across cores was +359 to +389 MHz. The runs point to HWP autonomous P-state scaling under the default `EPP=128` (`balance`) as its cause, not to HDC alone or to package turbo throttling. Turning off HDC alone (`cpufreq=hwp:hdc=no`) left the 100% channel at 5 bps intact. With `EPP=0`, which is `performance`, the runs showed no channel. This probably costs power: on machine B with `hdc=no`, the idle clock rose from 4261.15 to 4691.51 MHz. With a fixed `desired` target the runs showed no channel either.
++On the Rocket Lake Xeon E-2386G, in the 200 ms runs with turbo on and the default energy setting, the clock jump across cores was +359 to +389 MHz. The runs point to HWP autonomous P-state scaling under the default `EPP=128` (`balance`) as its cause, not to HDC alone or to package turbo throttling. Turning off HDC alone (`cpufreq=hwp:hdc=no`) left the 100% channel at 5 bps intact. With `EPP=0`, which is `performance`, this receiver showed no channel. This probably costs power: on machine B with `hdc=no`, the idle clock rose from 4261.15 to 4691.51 MHz. With a fixed `desired` target it showed no channel either. In the re-check, a receiver that sleeps between short reads still decoded 59 to 64 of 64 bits under `performance`, and with `desired:35` neither receiver decoded the payload.
+ 
+ ## Item 3: `spec-ctrl=lock-harden` (XSA-453)
+ 
+ In stock `xl dmesg`, `HARDEN_LOCK` is compiled in. But `LOCK_HARDEN` is absent from `Xen settings:`. With `spec-ctrl=lock-harden`, `LOCK_HARDEN` is present there.
+ 
+-On machine B, `lock-harden` cost +0.9% to +1.4% against stock on tight dom0 hypercalls that take the Credit2 scheduler lock. That is +24 to +31 ns on `sched_yield` 1T, and the 4T minimum went from 615.3 to 623.7 ns. The option cost +0.5% on 30x `qrexec`, from 136.41 to 137.09 ms, and +1.2% on 3x qube boot, from 6.925 to 7.008 s. On guest syscalls, context switches and hackbench the cost was about 0%.
++On machine B, `lock-harden` cost +0.9% to +1.4% against stock on tight dom0 hypercalls that take the Credit2 scheduler lock. That is +24 to +31 ns on `sched_yield` 1T, and the 4T minimum went from 615.3 to 623.7 ns. The option cost +0.5% on 30x `qrexec`, from 136.41 to 137.09 ms, and +1.2% on 3x qube boot, from 6.925 to 7.008 s. On guest syscalls, context switches and hackbench the cost was about 0%. The re-check couldn't separate the hypercall figures from differences between two stock boots (see the note at the top).
+ 
+ ## Overhead on machine B
+ 
+@@ -180,7 +187,7 @@ The values are minimum / median in ns. Boot A is a second stock boot.
+ 
+ `evtchn_status` takes `event_lock`. `sched_yield` takes the Credit2 runqueue lock.
+ 
+-Against stock, lock hardening adds +1.2% to the minimum of `sched_yield` 1T. On the means of the five runs it adds +0.94% against boot A: 2541.6 against 2518.0 ns, from [`bootd-lock-harden-overhead.log`](logs/bare-metal-b/bootd-lock-harden-overhead.log) and [`stock-overhead.log`](logs/bare-metal-b/stock-overhead.log). It adds +1.4% to the minimum of `sched_yield` 4T.
++Against stock, lock hardening adds +1.2% to the minimum of `sched_yield` 1T. On the means of the five runs it adds +0.94% against boot A: 2541.6 against 2518.0 ns, from [`bootd-lock-harden-overhead.log`](logs/bare-metal-b/bootd-lock-harden-overhead.log) and [`stock-overhead.log`](logs/bare-metal-b/stock-overhead.log). It adds +1.4% to the minimum of `sched_yield` 4T. The re-check couldn't separate these figures from differences between two stock boots.
+ 
+ ### Guest microbenchmarks
+ 
+@@ -234,7 +241,7 @@ These tests had no physical Intel 12th-15th Gen hybrid CPU with E-cores, so they
+ 
+ ### Topology in Xen 4.19.6
+ 
+-The log is [`logs/nested-topo-leaf1f/nested-topo-leaf1f-proof.log`](logs/nested-topo-leaf1f/nested-topo-leaf1f-proof.log). Shipped Xen 4.19.6 booted under QEMU with `-smp 8,sockets=1,dies=2,cores=4,threads=1`, which exposes `Max Basic Leaf = 0x24`. But the raw policy from `xen-cpuid -p` jumps from 0000000d straight to 80000000. Leaf `0x1F` is never parsed, because `detect_extended_topology()` reads only leaf 0x0B. The code is `xen/arch/x86/cpu/common.c:660-717`.
++The log is [`logs/nested-topo-leaf1f/nested-topo-leaf1f-proof.log`](logs/nested-topo-leaf1f/nested-topo-leaf1f-proof.log). Shipped Xen 4.19.6 booted under QEMU with `-smp 8,sockets=1,dies=2,cores=4,threads=1`, which exposes `Max Basic Leaf = 0x24`. The raw policy from `xen-cpuid -p` goes from 0000000d straight to 80000000, as on any CPU, because Xen keeps no basic leaf above `0xd` in its CPUID policy. The source shows the topology point instead: `detect_extended_topology()` reads only leaf 0x0B. The code is `xen/arch/x86/cpu/common.c:660-717`.
+ 
+ Under `smt=off`, three tools show all 8 cores flattened into one unit:
+ 
+@@ -242,6 +249,8 @@ Under `smt=off`, three tools show all 8 cores flattened into one unit:
+ - `xl cpupool-list -c`: one `Pool-0`.
+ - `xl debug-keys r`: one `Runqueue 0`.
+ 
++Credit2 makes one runqueue per socket by default, so the single runqueue says nothing about leaf `0x1F` either.
++
+ ### Shared L3 on physical machine A
+ 
+ The logs are `logs/bare-metal-a/llc-*.log`, in [this folder](logs/bare-metal-a/). The test ran on the Xeon E-2386G with KSM off and `smt=off`, from pCPU 2 to pCPU 6, over the 12 MiB shared L3.
+@@ -255,7 +264,7 @@ The logs are `logs/bare-metal-a/llc-*.log`, in [this folder](logs/bare-metal-a/)
+ 
+ The 100 ms and 50 ms runs are preamble-calibrated.
+ 
+-On Intel hybrid CPUs, a cluster of 4 E-cores shares 2-4 MiB of L2. That cache is smaller, faster and lower-noise than a 12 MiB L3. So this L3 channel is probably a conservative lower bound for E-core clusters, an inference from the cache sizes and not a measurement on a hybrid CPU.
++This run shows an L3 channel between separate P-cores. It says nothing about E-cores that share an L2 cache, and no hybrid CPU was tested.
+ 
+ Separating the cores would take manual `xl cpupool` setup or core pinning. Another way is Xen support for the `Module` level of leaf `0x1F`. Neither is patched here, and this item is an evaluation measurement with no overhead number.
+ 
+@@ -290,6 +299,6 @@ gcc -O2 -Wall -Wextra -static -o xen_overhead_bench src/xen_overhead_bench.c -lp
+ - [`logs/nested-topo-leaf1f/`](logs/nested-topo-leaf1f/): the nested topology run.
+ - [`src/`](src/): the probes and benchmarks.
+ 
+-Models used: tests by Gemini 4 Neon, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
++Models used: tests by Gemini 4 Neon, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, the re-check notes of 15 Dec by Claude Opus 5.5.
+ 
+ Written with AI assistance.
+diff --git a/proofs/README.md b/proofs/README.md
+index 0a4811c..aa37bd2 100644
+--- a/proofs/README.md
++++ b/proofs/README.md
+@@ -291,7 +291,7 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
+ | Hardening notes, tracker only: blkid scans on Btrfs installs, package keys after an upgrade from R4.2 | Fresh R4.3.2 Btrfs install and two systems upgraded from R4.2.4, nested lab (KSM on at the host); opens of a running qube's loop devices counted with inotify while blkid, dracut, grub2-mkconfig and kernel-install run | A full blkid scan reads and caches qube volumes; dracut and kernel-install read none with an empty cache and one when the cache holds a copy of dom0's root UUID; lookups still answer dom0's device. Upgraded systems keep the R4.2 and Fedora 37 package keys. No security impact shown | [README.md](QubesOS__dom0__blkid-scans-and-upgrade-keyring-notes/README.md) |
+ | QubesOS/qubes-issues#8867 (qubes-core-admin: backup chown of dom0 home) | nested 4.3.2 lab, stock 4.3.53 / 4.3.53 + fix / stock again: qvm-backup, Qubes Backup wizard summary, qvm-backup-restore, new integration tests, restore mutant | fails / passes / fails again | [README.md](QubesOS__qubes-core-admin__dom0-home-chown/README.md) |
+ | QubesOS/qubes-core-admin: temporary firewall rules after a suspend (fix not sent yet) | Stock, patched RPM and stock again; S3 in a nested Qubes OS 4.3.2 lab, tcpdump in the qube upstream of the firewall qube | Stock keeps an expired temporary rule in the firewall qube for the time asleep (191 s after the wake-up); the patched package removes it 1.0 s after the wake-up; after the revert it stays again | [README.md](QubesOS__qubes-core-admin__expire-on-resume/README.md) |
+-| QubesOS/qubes-issues#11369 | Bare-metal (KSM OFF) + nested Xen 4.19.6 measurements for all 4 items | Lazy FPU 100% -> 0% (~0% cost); HWP EPP=128 100% (hdc=no alone doesn't close, EPP=0 closes); lock-harden ~0.5-1.2% cost; leaf 0x1F ignored + 100% LLC lower bound | [README.md](QubesOS__qubes-issues__11369-xen-mitigations/README.md) |
++| QubesOS/qubes-issues#11369 | Bare-metal (KSM OFF) + nested Xen 4.19.6 measurements; no hybrid CPU tested | AVX activity in the other qube visible with lazy FPU switching, absent with eager switching (no measurable cost); frequency channel open with the default HWP request and with hdc=no; the performance preset brings a receiver that keeps its core busy through 150 ms windows to chance, not one that sleeps between short reads; lock-harden cost not separable from differences between boots with the default HWP request, and 2.7-2.9% in the four-thread dom0 sched_yield loop under the performance preset; topology detection in Xen reads leaf 0xB, not 0x1F (source). Corrected by the [re-check](QubesOS__qubes-issues__11369-recheck/README.md) | [README.md](QubesOS__qubes-issues__11369-xen-mitigations/README.md) |
+ | QubesOS/qubes-core-admin (ext/backup_restore default_dispvm) | Bare-metal Qubes 4.3.2 3-arm paranoid restore + 3 regressions + 3-arm unit tests | Stock leaked host dvm secret; patched denied & kept host default; reverted leaked again; regressions pass | [README.md](QubesOS__qubes-core-admin__backup-restore-default-dispvm/README.md) |
+ | QubesOS/qubes-core-admin (ext/admin backup-restore-* tags) | Bare-metal Qubes 4.3.2 3-arm ro GUI domain escalation + 5 regressions + 3-arm unit tests | Stock allowed self-tag & global VM create/list/write; patched denied all 4 vectors; reverted reproduced; regressions pass | [README.md](QubesOS__qubes-core-admin__protect-backup-restore-tags/README.md) |
+ | QubesOS/qubes-doc: six security-related pages followed as written (five documentation changes to send, one kept here; QubesOS/qubes-issues#8701 and QubesOS/qubes-issues#8892 among them) | Bare-metal Qubes OS 4.3.2 for the two qrexec policy pages; real 4.3.2 backups restored with the page's commands on a system without Qubes tools; a nested 4.3.2 lab (KSM on at the host) for the Firewall tab and for a restored R4.2 template; GnuPG with the published 4.3.2 ISO. Page as written, patched, page again | The "single TCP port" ConnectTCP examples allow every port; the emergency restore steps extract data before scrypt has verified it (exit 0 when the modified part is the last one); a restored R4.2 template keeps the r4.2 repositories and the updater says nothing; the ISO check accepts a key that only has the right name; two wording fixes. All patches build with Sphinx in strict mode | [README.md](QubesOS__qubes-doc__security-pages-4.3.2/README.md) |

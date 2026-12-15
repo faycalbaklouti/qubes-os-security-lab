@@ -14,3 +14,11 @@ Why held: needs a Fable patch pass, and its text needs a non-Gemini rewrite (use
 What would unblock it: a Fable 5.2 patch pass; a first paragraph scoped to what was shown (release-build lockup only through the Viridian entry; default-guest entries reachable, lockup not re-run); its two LESSONS questions first; sent as a reply in the viridian thread; Jan's new address; a council round; and the channel decision below.
 
 Channel, if it goes out after the Fable pass: BRIEF.md's disclosure route (user standing rule, reconfirmed 12 Dec; "ignore xen embargo", 14 Dec ~10:4x UTC) sends it in public to xen-devel with security@xenproject.org in Cc. Xen's `AGENTS.md` rule 1 (lines 26-29) asks that a possible security issue prepared with an AI assistant go to security@xenproject.org first and nowhere else; LESSONS item 8 left the conflict to the orchestrator. Whatever the reply to Jan says about security fixes binds this kit: read `done/XEN-VTD-REPLY-20261214.md` (or its held record) first.
+
+## Superseded (2026-12-15, lane XEN-KITS-PUBLIC, Claude Opus 5.5)
+
+Do not send this kit. Xen can't take patches without a real person's Signed-off-by (Stefano Stabellini, xen-devel
+15 Dec 01:30 +0100, archive msg01088), so nothing we send to a Xen list carries a patch. This kit is replaced by
+the patchless security report in queue item `XEN-KITS-stime2tsc` (`XEN-KITS-PUBLIC/stime2tsc/mail.txt`, to
+security@xenproject.org, saying the finding is public). Verdict and grounds: `XEN-KITS-PUBLIC/VERDICTS.md`.
+The claim in `JUDGE-QUEUE/claimed/EXP-U19-ver-02-stime2tsc-saturate-rfc` can stay; no judge should process `items/EXP-U19-ver-02-stime2tsc-saturate-rfc.json`.
