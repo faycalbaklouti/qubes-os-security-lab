@@ -43,7 +43,6 @@ FILES = {  # local path -> repo path
     f'{ORCH}/GX-SHARED.md': 'ops/completion-2026-12-12/GX-SHARED.md',
     f'{ORCH}/CLARITY-RULES.md': 'ops/completion-2026-12-12/CLARITY-RULES.md',
     f'{ORCH}/EXP-RULES.md': 'ops/completion-2026-12-12/EXP-RULES.md',
-    f'{ORCH}/JQ/README.md': 'ops/completion-2026-12-12/JUDGE-QUEUE-README.md',
     f'{ORCH}/ACTIONS.md': 'ops/completion-2026-12-12/ACTIONS.md',
     f'{ORCH}/TRACKER-CORRECTIONS-PENDING.md': 'ops/completion-2026-12-12/TRACKER-CORRECTIONS-PENDING.md',
     f'{ORCH}/ORCH-NOTES.md': 'ops/completion-2026-12-12/ORCH-NOTES.md',
@@ -163,6 +162,10 @@ FILES = {  # local path -> repo path
     f'{HOME}/.omo/agent/refusal-fallback.json': 'ops/omo/refusal-fallback.json',
     f'{HOME}/.omo/agent/settings.json': 'ops/omo/settings.json',
     f'{HOME}/sec/ledger/refusal-fallback-qa/refusal-sim.ts': 'ops/omo/tests/refusal-sim.ts',
+}
+# Files whose live copy is on the lab host, where judges and the orchestrator edit them.
+LIVE_ON_AWS = {
+    '/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/README.md': 'ops/completion-2026-12-12/JUDGE-QUEUE-README.md',
 }
 for _skill in ('qubes-code-quality', 'qubes-description-quality'):
     _root = f'{HOME}/.omo/agent/skills/{_skill}'
@@ -359,6 +362,12 @@ def main():
                 add(dst, open(src, encoding='utf-8', errors='replace').read())
             else:
                 missing.append(src)
+        for src, dst in LIVE_ON_AWS.items():
+            p = subprocess.run(AWS + [f'cat {src}'], capture_output=True, text=True, timeout=60)
+            if p.returncode == 0 and p.stdout:
+                add(dst, p.stdout)
+            else:
+                missing.append('aws:' + src)
         add('ops/ssh-config.example', ssh_example())
         sb = secret_bundle()
         if sb:
