@@ -1,0 +1,102 @@
+== 2026-12-14T16:12:50Z host=dom0 boot_id=d8fb6da3-e4e7-4b07-b7b4-7b2107b82a6d
+UPIP=10.137.0.17 CLIP=10.137.0.19
+LISTEN 0      16           0.0.0.0:18080      0.0.0.0:*   
+/bin/bash: line 20: warning: here-document at line 10 delimited by end-of-file (wanted `EOF')
+=== 1. BEFORE TIGHTEN (no active flow) ===
+OPENED sport 46224
+=== 2. START LONG FLOW + PING ===
+HOLD sport 46226
+[conntrack before]
+tcp      6 src=10.137.0.19 dst=10.137.0.17 sport=46226 dport=18080 src=10.137.0.17 dst=10.137.0.18 sport=18080 dport=46226 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+icmp     1 29 src=10.137.0.19 dst=10.137.0.17 type=8 code=0 id=275 src=10.137.0.17 dst=10.137.0.18 type=0 code=0 id=275 mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=1
+tcp      6 src=10.137.0.19 dst=10.137.0.17 sport=46224 dport=18080 src=10.137.0.17 dst=10.137.0.18 sport=18080 dport=46224 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+=== 3. TIGHTEN ===
+NO  ACTION  HOST  PROTOCOL  PORT(S)     SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     tcp       2000-20000  -               -          -       -
+1   drop    -     icmp      -           -               -          -       -
+2   accept  -     -         -           -               -          -       -
+=== 4. INSPECT FW RIGHT AFTER TIGHTEN ===
+[qdb]
+10.137.0.19 = 
+10.137.0.19/0000 = action=drop proto=tcp dstports=2000-20000
+10.137.0.19/0001 = action=drop proto=icmp
+10.137.0.19/0002 = action=accept
+10.137.0.19/policy = drop
+[handled]
+10.137.0.19 = 5
+[nft qubes-firewall]
+table ip qubes-firewall { # handle 3
+	set dns-addr { # handle 5
+		type ipv4_addr
+		elements = { 10.139.1.1, 10.139.1.2 }
+	}
+
+	chain qubes-forward { # handle 1
+		ip saddr 10.137.0.19 jump qbs-10-137-0-19 # handle 14
+	}
+
+	chain forward { # handle 2
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept # handle 6
+		iifname != "vif*" accept # handle 7
+		jump qubes-forward # handle 8
+	}
+
+	chain prerouting { # handle 3
+		type filter hook prerouting priority raw; policy accept;
+		iifname != "vif*" ip saddr 10.137.0.19 drop # handle 11
+	}
+
+	chain postrouting { # handle 4
+		type filter hook postrouting priority raw; policy accept;
+		oifname != "vif*" ip daddr 10.137.0.19 drop # handle 12
+	}
+
+	chain qbs-10-137-0-19 { # handle 13
+		tcp dport 2000-20000 reject with icmp admin-prohibited # handle 24
+		ip protocol icmp reject with icmp admin-prohibited # handle 25
+		accept # handle 26
+		reject with icmp admin-prohibited # handle 27
+	}
+}
+[conntrack after]
+tcp      6 src=10.137.0.19 dst=10.137.0.17 sport=46226 dport=18080 src=10.137.0.17 dst=10.137.0.18 sport=18080 dport=46226 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+icmp     1 29 src=10.137.0.19 dst=10.137.0.17 type=8 code=0 id=275 src=10.137.0.17 dst=10.137.0.18 type=0 code=0 id=275 mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=1
+tcp      6 src=10.137.0.19 dst=10.137.0.17 sport=46224 dport=18080 src=10.137.0.17 dst=10.137.0.18 sport=18080 dport=46224 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+[journal]
+Starting qubes-firewall.service - Qubes firewall updater...
+Started qubes-firewall.service - Qubes firewall updater.
+Reloading qubes-firewall.service - Qubes firewall updater...
+Reloaded qubes-firewall.service - Qubes firewall updater.
+=== 5. PROBE NEW TCP + NEW PING AFTER TIGHTEN ===
+BLOCKED OSError [Errno 113] No route to host
+2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 1002ms
+
+=== 6. CHECK COUNTERS + RULE MATCH ===
+table ip qubes-firewall {
+	chain qbs-10-137-0-19 { # handle 13
+		tcp dport 2000-20000 reject with icmp admin-prohibited # handle 24
+		ip protocol icmp reject with icmp admin-prohibited # handle 25
+		accept # handle 26
+		reject with icmp admin-prohibited # handle 27
+	}
+}
+table inet qubes-nat-accel {
+	flowtable qubes-accel {
+		hook ingress priority filter
+		devices = { "eth0", "lo", "vif47.0" }
+	}
+
+	chain qubes-accel {
+		type filter hook forward priority filter + 5; policy accept;
+		meta l4proto { tcp, udp } iifgroup 2 oifgroup 1 flow add @qubes-accel
+		counter packets 86 bytes 7008
+	}
+}
+=== 7. WAIT 20s AND RE-CHECK ===
+HOLD sport 46226
+80 packets transmitted, 80 received, 0% packet loss, time 39747ms
+rtt min/avg/max/mdev = 5.483/15.623/78.449/14.974 ms
+BLOCKED OSError [Errno 113] No route to host
+=== CLEANUP ===
+DIAG_C_DONE 2026-12-14T16:16:49Z leftover=0

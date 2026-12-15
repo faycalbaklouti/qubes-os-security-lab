@@ -1,0 +1,79 @@
+
+=== environment
+hostname: dom0  boot_id: d8fb6da3-e4e7-4b07-b7b4-7b2107b82a6d  date: 2026-12-14T14:32:46Z
+private nested lab r44 (Qubes OS R4.4 development, QEMU/KVM on lab host), KSM on at L0
+Qubes release 4.4.1 (Rdevel)
+updatevm: sys-firewall, template default-dvm
+qubes-core-dom0-linux-4.4.1-1.30.fc41.x86_64
+qubes-release-4.4-0.1.9.fc41.noarch
+rpm-4.20.1-1.fc41.x86_64
+dnf5-5.2.17.0-1.fc41.x86_64
+xen-hypervisor-4.22.0-1.18.fc41.x86_64
+qubes-utils-libs-4.4.0-1.20.fc41.x86_64
+keys in dom0's RPM database:
+  1cbe626c  Qubes OS Devel Host Packages Signing Key public key
+  7f3fada4  Qubes OS Release 4.3 Signing Key public key
+  9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
+  9f30ddd4  Qubes OS Release Devel Community Templates Signing Key public key
+  b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
+  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+repositories and keys a normal update uses:
+  [qubes-dom0-current]	enabled = 1	gpgkey = file:///etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$releasever-primary
+  [qubes-dom0-current-testing]	enabled = 0	gpgkey = file:///etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$releasever-primary
+  [qubes-dom0-security-testing]	enabled = 0	gpgkey = file:///etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$releasever-primary
+  [qubes-dom0-unstable]	enabled = 0	gpgkey = file:///etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$releasever-unstable
+0b216784ed439e6a5ef7b4d49a0dff7fefeba07883b042cae33bab9b7c01a924  /usr/bin/qubes-dom0-update
+7f251b8b99a390a9e8e82aed98f3815215fb9549715c189c653668469a4517c5  /usr/libexec/qubes/qubes-receive-updates
+(main f2120f6: qubes-dom0-update 0ea4b821, qubes-receive-updates 7f251b8b)
+rpm -V qubes-core-dom0-linux: clean
+
+=== setup: test packages and the stand-in download script in sys-firewall
+  lab: sys-net (HVM) does not boot under the current host load; the stand-in cases need no network, so sys-firewall runs without a NetVM for them (restored at the end)
+  updatevm: a4f0dcfb9317a2ef3539e1991bb54691e1b437d39ba7352bc3e53113b850e180  kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm
+  updatevm: 6b68052cc3c8e8b6dc33275aeec0bd8f75c08f02d81517975f376d50ad3e3b7b  qubes-utils-libs-4.3.19-1.fc41.x86_64.rpm
+  updatevm: db89d86eca364292a9861c98be5bed4bc64e6fc71ee7f9c9312b4f89ebb3529e  qubes-utils-libs-4.4.0-1.20.fc41.x86_64.rpm
+  updatevm: 752f312e50590606a033141ede009dbe148240fe5fabb0d5fdb7e206e459680e  fake-download.sh
+
+=== A (control): during qubes-dom0-update the UpdateVM sends a devel-signed package (the enabled repository's key)
+  $ qubes-dom0-update --clean --downloadonly -y
+    | Using sys-firewall as UpdateVM for Dom0
+    | Downloading updates. This may take a while...
+    | [0;31m[0mUpdating and loading repositories:
+    |  Qubes OS Repository for Dom0           100% |   0.0   B/s |   1.5 KiB |  00m00s
+    | Repositories loaded.
+  exit: 0
+  /var/lib/qubes/updates/rpm: qubes-utils-libs-4.4.0-1.20.fc41.x86_64.rpm 
+  /var/lib/qubes/updates/repodata/repomd.xml: present
+  qubes-utils-libs-4.4.0-1.20.fc41.x86_64.rpm: Signature   : EdDSA/SHA256, Fri Dec 11 16:03:36 2026, Key ID c7abbe591cbe626c
+    qrexec log | running
+
+=== B: during qubes-dom0-update the UpdateVM sends an older R4.3-signed package (no enabled repository uses the R4.3 key)
+  $ qubes-dom0-update --clean --downloadonly -y
+    | Using sys-firewall as UpdateVM for Dom0
+    | Downloading updates. This may take a while...
+    | [0;31m[0mUpdating and loading repositories:
+    |  Qubes OS Repository for Dom0           100% |   0.0   B/s |   1.5 KiB |  00m00s
+    | Repositories loaded.
+  exit: 0
+  /var/lib/qubes/updates/rpm: qubes-utils-libs-4.3.19-1.fc41.x86_64.rpm 
+  /var/lib/qubes/updates/repodata/repomd.xml: present
+  qubes-utils-libs-4.3.19-1.fc41.x86_64.rpm: Signature   : RSA/SHA256, Sat Jul 25 11:49:45 2026, Key ID 1c3d9b627f3fada4
+
+=== C: during qubes-dom0-update the UpdateVM sends an R4.3 unstable-signed package (no enabled repository uses that key)
+  $ qubes-dom0-update --clean --downloadonly -y
+    | Using sys-firewall as UpdateVM for Dom0
+    | Downloading updates. This may take a while...
+    | [0;31m[0mUpdating and loading repositories:
+    |  Qubes OS Repository for Dom0           100% |   0.0   B/s |   1.5 KiB |  00m00s
+    | Repositories loaded.
+  exit: 0
+  /var/lib/qubes/updates/rpm: kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm 
+  /var/lib/qubes/updates/repodata/repomd.xml: present
+  kernel-latest-devel-6.18.4-1.qubes.2.fc41.x86_64.rpm: Signature   : EdDSA/SHA256, Fri Jan 30 17:43:44 2026, Key ID 4baabfdb9baef944
+
+=== regression: normal download with the real UpdateVM script (reinstall of qubes-utils-libs, download only)
+  skipped: no network in the lab during this run (sys-firewall has no NetVM)
+  sys-firewall netvm restored: sys-net
+  installed: qubes-utils-libs-4.4.0-1.20.fc41.x86_64
+  installed: package kernel-latest-devel is not installed
+=== done 2026-12-14T14:38:53Z

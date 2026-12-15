@@ -1,0 +1,69 @@
+host=dom0 boot_id=d8fb6da3-e4e7-4b07-b7b4-7b2107b82a6d date=2026-12-14T15:46:18Z nested lab r44 on lab host, KSM on at L0
+qubes-core-dom0-4.4.1-1.96.fc41.noarch
+qubes-core-admin-client-4.4.3-1.64.fc41.noarch
+xen-hypervisor-4.22.0-1.18.fc41.x86_64
+kernel-qubes-vm-6.18.66-1.qubes.32.fc41.x86_64
+kernel-qubes-vm-6.18.66-2.qubes.33.fc41.x86_64
+$ bash /root/completion-20261212/r44-audit/agent/s705.sh r44-stock fedora-44-xfce
+
+### run r44-stock: NetVM template fedora-44-xfce  [2026-12-14T15:46:28Z]
+qubes-core-dom0-4.4.1-1.96.fc41.noarch
+xen-runtime-4.22.0-1.18.fc41.x86_64
+xen_version            : 4.22.0
+
+### package and files under test  [2026-12-14T15:48:31Z]
+qubes-core-agent-networking-4.4.2-1.42.fc44.noarch
+qubes-core-agent-network-manager-4.4.2-1.42.fc44.noarch
+NetworkManager-1.56.1-2.fc44.x86_64
+nftables-1.1.6-2.fc44.x86_64
+dnsmasq-2.92rel2-9.fc44.x86_64
+6.18.66-2.qubes.33.fc41.x86_64
+25b2d7e5a6ddcab417eeea207e0adbfef32d03d7f255a1cae978fa87e95f3ca3  /etc/qubes/qubes-ipv4.nft
+3228a04c3d56aa773a332d2c8eeb1456104d580d6f3763a4af0316fac3d476c3  /etc/qubes/qubes-ipv6.nft
+25b2d7e5a6ddcab417eeea207e0adbfef32d03d7f255a1cae978fa87e95f3ca3  /etc/qubes/qubes-ipv4.nft
+3228a04c3d56aa773a332d2c8eeb1456104d580d6f3763a4af0316fac3d476c3  /etc/qubes/qubes-ipv6.nft
+b720c772abed4b9bd2ee6d5270c04307239613304a288d12fb31076137763310  /etc/NetworkManager/dispatcher.d/qubes-nmhook
+table ip qubes {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+	}
+}
+
+### set up emulated interfaces inside test-net  [2026-12-14T15:48:50Z]
+net.ipv4.ip_forward = 1
+isp0 group 0
+wl0 group 0
+tun9 group 0
+br-l4 group 0
+
+### unsolicited forwarding from uplinks (attack side)  [2026-12-14T15:49:17Z]
+uplink(isp0) -> VPN/inner iface 10.200.0.2:                    4 packets transmitted, 4 received, 0% packet loss, time 1523ms requests seen at destination: 4 
+uplink(isp0) -> second NIC (wifi) 198.51.100.2:                4 packets transmitted, 4 received, 0% packet loss, time 1519ms requests seen at destination: 4 
+uplink(isp0) -> docker bridge 10.88.0.2:                       4 packets transmitted, 4 received, 0% packet loss, time 1514ms requests seen at destination: 4 
+
+### regression: allowed forwarding  [2026-12-14T15:50:07Z]
+docker bridge container -> uplink 192.0.2.2:                   4 packets transmitted, 4 received, 0% packet loss, time 1515ms requests seen at destination: 4 
+downstream qube 10.137.0.21 -> uplink 192.0.2.2:               4 packets transmitted, 4 received, 0% packet loss, time 1509ms
+custom-forward rule uplink -> 10.200.0.2 (explicit allow):     4 packets transmitted, 4 received, 0% packet loss, time 1508ms requests seen at destination: 4 
+
+### regression: NetworkManager shared (hotspot) connection on a veth  [2026-12-14T15:50:19Z]
+GENERAL.STATE:100 (connected)
+IP4.ADDRESS[1]:10.42.9.1/24
+hs0 group after up: 0
+hotspot client 10.42.9.2 -> uplink 192.0.2.2:                  4 packets transmitted, 4 received, 0% packet loss, time 1510ms requests seen at destination: 4 
+hs0 group after down: 0
+[forward chain counters]
+		type filter hook forward priority filter; policy accept;
+		ct state invalid counter packets 0 bytes 0 drop
+		oifgroup 2 counter packets 0 bytes 0 drop
+active
+active
+active
+(journal errors end)
+
+### end r44-stock  [2026-12-14T15:50:53Z]
+[script exit 0]

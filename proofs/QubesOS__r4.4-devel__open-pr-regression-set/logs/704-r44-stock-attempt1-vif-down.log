@@ -1,0 +1,80 @@
+host=dom0 boot_id=d8fb6da3-e4e7-4b07-b7b4-7b2107b82a6d date=2026-12-14T15:39:13Z nested lab r44 on lab host, KSM on at L0
+qubes-core-dom0-4.4.1-1.96.fc41.noarch
+qubes-core-admin-client-4.4.3-1.64.fc41.noarch
+xen-hypervisor-4.22.0-1.18.fc41.x86_64
+kernel-qubes-vm-6.18.66-1.qubes.32.fc41.x86_64
+kernel-qubes-vm-6.18.66-2.qubes.33.fc41.x86_64
+$ bash /root/completion-20261212/r44-audit/agent/s704.sh r44-stock fedora-44-xfce test-fws
+
+### run r44-stock: fw test-fws template fedora-44-xfce  [2026-12-14T15:39:13Z]
+qubes-core-dom0-4.4.1-1.96.fc41.noarch
+xen-runtime-4.22.0-1.18.fc41.x86_64
+xen_version            : 4.22.0
+6.18.66-2.qubes.33.fc41.x86_64
+server (test-up as seen by fw) ip: 10.137.0.17; client ip 10.137.0.19
+
+### fw package and file under test  [2026-12-14T15:40:42Z]
+qubes-core-agent-4.4.2-1.42.fc44.x86_64
+qubes-core-agent-networking-4.4.2-1.42.fc44.noarch
+conntrack-tools-1.4.8-12.fc44.x86_64
+nftables-1.1.6-2.fc44.x86_64
+6.18.66-2.qubes.33.fc41.x86_64
+1c7f00bc60cbb5b6d240e46fa70815665607ccc0cb4e8f8f96eb90005c75396d  /usr/lib/python3.14/site-packages/qubesagent/firewall.py
+active
+LISTEN 0      8            0.0.0.0:18080      0.0.0.0:*   
+4
+
+### rules before (default: accept all)  [2026-12-14T15:40:54Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+
+### phase 1: before tightening (8 s)  [2026-12-14T15:41:05Z]
+server bytes: 0  fw out tcp/18080 pkts: 5  fw out icmp pkts: 24
+tcp      6 107 SYN_SENT src=10.137.0.19 dst=10.137.0.17 sport=45502 dport=18080 [UNREPLIED] src=10.137.0.17 dst=10.137.0.18 sport=18080 dport=45502 mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=6
+icmp     1 29 src=10.137.0.19 dst=10.137.0.17 type=8 code=0 id=44430 [UNREPLIED] src=10.137.0.17 dst=10.137.0.18 type=0 code=0 id=44430 mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=27
+
+### tighten: drop tcp 2000-20000 and drop icmp, at the top of the list  [2026-12-14T15:41:09Z]
+tighten time (epoch): 1797262869.822
+NO  ACTION  HOST  PROTOCOL  PORT(S)     SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     tcp       2000-20000  -               -          -       -
+1   drop    -     icmp      -           -               -          -       -
+2   accept  -     -         -           -               -          -       -
+
+### phase 2: 15 s window starting 4 s after tightening  [2026-12-14T15:41:35Z]
+server bytes received in window: 0
+tcp/18080 packets leaving fw in window: 0
+icmp echo-requests leaving fw in window: 0
+[conntrack in fw for the old flows]
+tcp      6 79 SYN_SENT src=10.137.0.19 dst=10.137.0.17 sport=45502 dport=18080 [UNREPLIED] src=10.137.0.17 dst=10.137.0.18 sport=18080 dport=45502 mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=6
+icmp     1 2 src=10.137.0.19 dst=10.137.0.17 type=8 code=0 id=44430 [UNREPLIED] src=10.137.0.17 dst=10.137.0.18 type=0 code=0 id=44430 mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=27
+(end)
+
+### new connection after tightening (expect refused/timeout on both stock and patched)  [2026-12-14T15:41:37Z]
+OSError: [Errno 113] No route to host
+
+### regression: reset rules -> a new connection works again  [2026-12-14T15:41:40Z]
+reset time (epoch): 1797262900.874
+TimeoutError: timed out
+2 packets transmitted, 0 received, 100% packet loss, time 1013ms
+
+### after the rules were tightened: from 1797262869.822 + 5 s to the reset at 1797262900.874  [2026-12-14T15:42:12Z]
+awk: fatal: cannot open file `/root/srv.events' for reading: No such file or directory
+client: ping replies between tighten+5s and reset: 0
+
+### client side results  [2026-12-14T15:42:15Z]
+Traceback (most recent call last):
+  File "/root/cl.py", line 2, in <module>
+    s = socket.create_connection(('10.137.0.17', 18080), timeout=5)
+  File "/usr/lib/python3.13/socket.py", line 864, in create_connection
+    raise exceptions[0]
+  File "/usr/lib/python3.13/socket.py", line 849, in create_connection
+    sock.connect(sa)
+    ~~~~~~~~~~~~^^^^
+TimeoutError: timed out
+27 packets transmitted, 0 received, +1 errors, 100% packet loss, time 13133ms
+
+active
+(journal errors end)
+
+### end r44-stock  [2026-12-14T15:42:17Z]
+[script exit 0]

@@ -1,0 +1,85 @@
+host=dom0 boot_id=d8fb6da3-e4e7-4b07-b7b4-7b2107b82a6d date=2026-12-14T16:26:46Z nested lab r44 on lab host, KSM on at L0
+
+### run r44-stock-verify: fw test-fws template fedora-44-xfce  [2026-12-14T16:26:46Z]
+qubes-core-dom0-4.4.1-1.96.fc41.noarch
+xen-runtime-4.22.0-1.18.fc41.x86_64
+xen_version            : 4.22.0
+6.18.66-2.qubes.33.fc41.x86_64
+server (test-up as seen by fw) ip: 10.137.0.17; client ip 10.137.0.19
+
+### fw package and file under test  [2026-12-14T16:29:48Z]
+qubes-core-agent-4.4.2-1.42.fc44.x86_64
+qubes-core-agent-networking-4.4.2-1.42.fc44.noarch
+conntrack-tools-1.4.8-12.fc44.x86_64
+nftables-1.1.6-2.fc44.x86_64
+6.18.66-2.qubes.33.fc41.x86_64
+1c7f00bc60cbb5b6d240e46fa70815665607ccc0cb4e8f8f96eb90005c75396d  /usr/lib/python3.14/site-packages/qubesagent/firewall.py
+active
+LISTEN 0      8            0.0.0.0:18080      0.0.0.0:*   
+4
+
+### rules before (default: accept all)  [2026-12-14T16:29:57Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+connected sport 38490
+
+### phase 1: before tightening (8 s)  [2026-12-14T16:30:10Z]
+server bytes: 1800  fw out tcp/18080 pkts: 2  fw out icmp pkts: 23
+tcp      6 src=10.137.0.19 dst=10.137.0.17 sport=38490 dport=18080 src=10.137.0.17 dst=10.137.0.18 sport=18080 dport=38490 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+icmp     1 29 src=10.137.0.19 dst=10.137.0.17 type=8 code=0 id=38272 src=10.137.0.17 dst=10.137.0.18 type=0 code=0 id=38272 mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=1
+
+### tighten: drop tcp 2000-20000 and drop icmp, at the top of the list  [2026-12-14T16:30:14Z]
+tighten time (epoch): 1797265814.284
+NO  ACTION  HOST  PROTOCOL  PORT(S)     SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     tcp       2000-20000  -               -          -       -
+1   drop    -     icmp      -           -               -          -       -
+2   accept  -     -         -           -               -          -       -
+
+### phase 2: 15 s window starting 4 s after tightening  [2026-12-14T16:30:39Z]
+server bytes received in window: 3700
+tcp/18080 packets leaving fw in window: 0
+icmp echo-requests leaving fw in window: 36
+[conntrack in fw for the old flows]
+tcp      6 src=10.137.0.19 dst=10.137.0.17 sport=38490 dport=18080 src=10.137.0.17 dst=10.137.0.18 sport=18080 dport=38490 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+icmp     1 29 src=10.137.0.19 dst=10.137.0.17 type=8 code=0 id=38272 src=10.137.0.17 dst=10.137.0.18 type=0 code=0 id=38272 mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=1
+(end)
+
+### new connection after tightening (expect refused/timeout on both stock and patched)  [2026-12-14T16:30:40Z]
+[qdb]
+10.137.0.19 = 
+10.137.0.19/0000 = action=drop proto=tcp dstports=2000-20000
+10.137.0.19/0001 = action=drop proto=icmp
+10.137.0.19/0002 = action=accept
+10.137.0.19/policy = drop
+[handled]
+10.137.0.19 = 5
+[nft]
+table ip qubes-firewall {
+	chain qbs-10-137-0-19 {
+		tcp dport 2000-20000 reject with icmp admin-prohibited
+		ip protocol icmp reject with icmp admin-prohibited
+		accept
+		reject with icmp admin-prohibited
+	}
+}
+OSError: [Errno 113] No route to host
+
+### regression: reset rules -> a new connection works again  [2026-12-14T16:30:41Z]
+reset time (epoch): 1797265841.964
+NEW CONNECTION OPENED
+2 packets transmitted, 2 received, 0% packet loss, time 1003ms
+
+### after the rules were tightened: from 1797265814.284 + 5 s to the reset at 1797265841.964  [2026-12-14T16:31:06Z]
+server: receives between tighten+5s and reset: 45 bytes: 4500
+client: ping replies between tighten+5s and reset: 45
+
+### client side results  [2026-12-14T16:31:08Z]
+connected sport 38490
+sends 90 error None
+90 packets transmitted, 90 received, 0% packet loss, time 44765ms
+rtt min/avg/max/mdev = 4.137/11.662/43.920/7.731 ms
+active
+(journal errors end)
+
+### end r44-stock-verify  [2026-12-14T16:31:09Z]
+S704_VERIFY_DONE 2026-12-14T16:31:35Z leftover=0

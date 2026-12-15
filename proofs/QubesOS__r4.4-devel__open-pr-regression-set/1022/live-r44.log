@@ -1,0 +1,104 @@
+
+### host / versions
+dom0
+boot_id d8fb6da3-e4e7-4b07-b7b4-7b2107b82a6d
+Mon Dec 14 02:51:56 PM UTC 2026
+nested lab r44, KSM on at L0; X display :0, XAUTHORITY /run/lightdm/user/xauthority
+$ rpm -q qubes-core-dom0 python3-qubesadmin qubes-core-admin-client qubes-desktop-linux-manager
+qubes-core-dom0-4.4.1-1.96.fc41.noarch
+python3-qubesadmin-4.4.3-1.64.fc41.noarch
+qubes-core-admin-client-4.4.3-1.64.fc41.noarch
+qubes-desktop-linux-manager-4.4.0-1.45.fc41.noarch
+c89eefce7fb2c8b17b323a43a5418d63e96c41fbc88352b3d7237c200b4d1774  /usr/lib/python3.13/site-packages/qubes/api/admin.py
+(main e4f81ba api/admin.py: c89eefce7fb2c8b1)
+25:qubes.FeaturesRequest   *           @anyvm	        dom0	    allow
+
+### create throwaway qube
+$ qvm-create -t debian-13-xfce -l red --prop netvm= --prop memory=400 --prop maxmem=400 test-atk
+$ qvm-start test-atk
+
+### [r44-stock] start qvm-start-daemon --watch (same event loop as the session autostart --all --watch, limited to the test qube) and an admin.Events listener (as user)
+qvm-start-daemon pid 39516, listener pid 39519
+
+### [r44-stock] attack: inside test-atk as the normal user, 24 QubesDB values of 3000 bytes + qubes.FeaturesRequest
+$ qvm-run -p test-atk 'bash -s' < attack.sh
+keys: 24, bytes: 72288
+qubes.FeaturesRequest exit 0
+
+### [r44-stock] are the dom0 event clients still running?
+qvm-start-daemon (39516): RUNNING
+admin.Events listener (39519): EXITED
+
+### [r44-stock] normal use: restart the qube, set a feature, send a normal features request
+$ qvm-shutdown --wait --timeout 120 test-atk
+/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_shutdown.py:97: FutureWarning: Call to deprecated --timeout option, use --wait instead
+  warn(
+Error: Retrying shutdown of qubes that timed out: test-atk
+Error: Killing timed out qubes: test-atk
+$ qvm-start test-atk
+Error: Starting qube failed: test-atk: Domain is already running
+$ qvm-features test-atk u5v-regression-r44-stock 1
+$ qvm-run -p test-atk 'bash -s' < valid.sh
+2026-12-14 14:54:13.023 qrexec-client[41106]: qrexec-daemon-common.c:268:connect_unix_socket: connect /var/run/qubes/qrexec.test-atk: No such file or directory
+$ qvm-features test-atk supported-service.u5vtest
+$ qvm-ls --raw-data --fields name,state test-atk
+test-atk|Running
+qubes-guid for test-atk (started by qvm-start-daemon): 
+
+### [r44-stock] clients after normal use
+qvm-start-daemon (39516): EXITED
+admin.Events listener (39519): EXITED
+
+### [r44-stock] qvm-start-daemon log
+test-atk: Starting GUI
+test-atk: AUDIO process exists. Skipping.
+test-atk: Sending monitor layout
+Traceback (most recent call last):
+  File "/usr/bin/qvm-start-daemon", line 8, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_start_daemon.py", line 1205, in main
+    loop.run_until_complete(events_listener)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.13/asyncio/base_events.py", line 725, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/events/__init__.py", line 167, in listen_for_events
+    await self._reader_task
+  File "/usr/lib/python3.13/site-packages/qubesadmin/events/__init__.py", line 215, in _listen_for_events
+    value = (await reader.readuntil(b'\0'))[:-1].\
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.13/asyncio/streams.py", line 680, in readuntil
+    raise exceptions.LimitOverrunError(
+        'Separator is found, but chunk is longer than limit', match_start)
+asyncio.exceptions.LimitOverrunError: Separator is found, but chunk is longer than limit
+
+### [r44-stock] admin.Events listener log
+14:52:49 EVENT None connection-established {}
+14:53:05 LISTENER DIED: LimitOverrunError Separator is found, but chunk is longer than limit
+Traceback (most recent call last):
+  File "/tmp/r44-1022/printer.py", line 12, in <module>
+    asyncio.run(d.listen_for_events())
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.13/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ~~~~~~~~~~^^^^^^
+  File "/usr/lib64/python3.13/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/usr/lib64/python3.13/asyncio/base_events.py", line 725, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/events/__init__.py", line 167, in listen_for_events
+    await self._reader_task
+  File "/usr/lib/python3.13/site-packages/qubesadmin/events/__init__.py", line 215, in _listen_for_events
+    value = (await reader.readuntil(b'\0'))[:-1].\
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.13/asyncio/streams.py", line 680, in readuntil
+    raise exceptions.LimitOverrunError(
+        'Separator is found, but chunk is longer than limit', match_start)
+asyncio.exceptions.LimitOverrunError: Separator is found, but chunk is longer than limit
+
+### cleanup
+test-atk exists: yes
+done 2026-12-14T14:54:22Z

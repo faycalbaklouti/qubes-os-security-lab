@@ -1,0 +1,87 @@
+date=2026-12-15T13:28:08Z
+### qubes-anaconda-addon origin/main d19b7de1a14db30e59918a16077499faa7c2bb16
+d19b7de 2026-09-10 version 4.3.4
+dfbcdaf 2026-09-10 Merge remote-tracking branch 'origin/pr/26'
+2e0429e 2026-09-07 Skip preload feature post installation
+1b1d43a 2026-08-07 version 4.3.3
+035998e 2026-08-04 Set default disposable template at the end
+### service/tasks.py: a failing command raises (lines 36-66)
+  1:    def run_command(self, command, stdin=None, ignore_failure=False):
+  2:        process_error = None
+  19:            if not ignore_failure and cmd.returncode != 0:
+  20:                process_error = '{} failed:\nstdout: "{}"\nstderr: "{}"'.format(
+  25:            process_error = str(e)
+  29:            raise Exception(process_error)
+### service/tasks.py: the two tasks (lines 306-349)
+class CreateDefaultDVMTask(BaseQubesTask):
+    def __init__(self, default_template):
+        super().__init__()
+        self.default_template = default_template
+
+    @property
+    def name(self):
+        return "Create default DisposableVM"
+
+    def run(self):
+        if self.default_template:
+            dispvm_name = "default-dvm"
+            self.run_command(["/usr/bin/qubes-prefs", "default-dispvm", dispvm_name])
+
+
+class ConfigureNetworkTask(BaseQubesTask):
+    def __init__(self, whonix_default, start_usb, start_whonix):
+        super().__init__()
+        self.whonix_default = whonix_default
+        # should sys-usb be started too?
+        self.start_usb = start_usb
+        self.start_whonix = start_whonix
+
+    @property
+    def name(self):
+        return "Setup networking"
+
+    def run(self):
+        default_netvm = "sys-firewall"
+        updatevm = default_netvm
+        if self.whonix_default:
+            updatevm = "sys-whonix"
+
+        self.run_command(["/usr/bin/qvm-prefs", "sys-firewall", "netvm", "sys-net"])
+        self.run_command(["/usr/bin/qubes-prefs", "default-netvm", default_netvm])
+        self.run_command(["/usr/bin/qubes-prefs", "updatevm", updatevm])
+        self.run_command(["/usr/bin/qubes-prefs", "clockvm", "sys-net"])
+        self.run_command(["/usr/bin/qvm-start", default_netvm])
+        if self.start_usb:
+            # Workaround for #1464 (so qvm.start from salt can't be used)
+            self.run_command(["systemctl", "start", "qubes-vm@sys-usb.service"])
+        if self.start_whonix:
+            # Workaround for #1464 (so qvm.start from salt can't be used)
+            self.run_command(["systemctl", "start", "qubes-vm@sys-whonix.service"])
+### service/qubes.py: order in which the tasks are queued (lines 222-261)
+  2:        tasks.append(DefaultKernelTask())
+  4:            tasks.append(
+  5:                DefaultPoolTask(
+  11:            tasks.append(InstallTemplateTask(template=template))
+  12:        tasks.append(CleanTemplatePkgsTask())
+  13:        tasks.append(ConfigureDom0Task())
+  15:            tasks.append(SetDefaultTemplateTask(default_template=default_template))
+  16:        tasks.append(
+  17:            ConfigureDefaultQubesTask(
+  31:        tasks.append(
+  32:            ConfigureNetworkTask(
+  39:            tasks.append(CreateDefaultDVMTask(default_template=default_template))
+### qubes-core-admin origin/main fb2b66d8a11b: default_qrexec_timeout
+1296:    default_qrexec_timeout = qubes.property(
+1297-        "default_qrexec_timeout",
+1298-        load_stage=3,
+1299-        default=60,
+1300-        type=int,
+1301-        doc="""Default time in seconds after which qrexec connection attempt
+1302-        is deemed failed""",
+### qubes-core-admin origin/main fb2b66d8a11b: default_dispvm
+1236:    default_dispvm = qubes.VMProperty(
+1237-        "default_dispvm",
+1238-        load_stage=3,
+1239-        default=None,
+1240-        setter=qubes.vm.setter_disposable_template,
+1241-        allow_none=True,

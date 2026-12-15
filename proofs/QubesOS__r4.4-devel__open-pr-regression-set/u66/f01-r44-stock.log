@@ -1,0 +1,144 @@
+host=dom0 boot_id=d8fb6da3-e4e7-4b07-b7b4-7b2107b82a6d date=2026-12-14T14:47:24Z xen=4.22.0 dom0_kernel=6.18.66-2.qubes.33.fc41.x86_64 nested lab r44, KSM on at L0
+qubes-core-dom0-4.4.1-1.96.fc41.noarch
+qubes-usb-proxy-dom0-4.3.8-1.13.fc41.noarch
+python3-qubesadmin-4.4.3-1.64.fc41.noarch
+qubes-core-admin-client-4.4.3-1.64.fc41.noarch
+9a69714d96bd1e94c3e8d5dac7a76d5c626a46e4edb27197a9027aa25c97cd6e  /usr/lib/python3.13/site-packages/qubesusbproxy/core3ext.py
+(main 4591e95 core3ext.py: 9a69714d96bd1e94)
+##### malformed /qubes-usb-devices/<port>/interfaces from a USB backend qube
+### 1. well-formed interfaces value: device listed, qube with an auto-attach assignment starts (normal use)
+[test-usb]# qubesdb-write /qubes-usb-devices/1-1/interfaces ':030101:'   (desc '1234:5678 Manuf Name Serial1')
+$ qvm-usb list test-usb
+test-usb:1-1  Keyboard: Manuf Name  
+[exit 0]
+$ qvm-usb assign test-fe test-usb:1-1
+[exit 0]
+$ qvm-start test-fe
+[exit 0]
+$ qvm-ls --raw-data --fields name,state test-fe
+test-fe|Running
+[exit 0]
+### 2. backend writes a non-hex interfaces value
+[test-usb]# qubesdb-write /qubes-usb-devices/1-1/interfaces ':zz0101:'   (desc '1234:5678 Manuf Name Serial1')
+$ qvm-usb list
+Traceback (most recent call last):
+  File "/usr/bin/qvm-usb", line 8, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_device.py", line 791, in main
+    args.func(args)
+    ~~~~~~~~~^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_device.py", line 114, in list_devices
+    lines = _load_lines(args.app, domains, args.devclass, actual_devices=True)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_device.py", line 132, in _load_lines
+    devices = _load_devices(app, domains, devclass, actual_devices)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_device.py", line 161, in _load_devices
+    for dev in vm.devices[devclass].get_exposed_devices():
+               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/devices.py", line 287, in get_exposed_devices
+    devices: bytes = self._vm.qubesd_call(
+                     ~~~~~~~~~~~~~~~~~~~~^
+        None, "admin.vm.device.{}.Available".format(self._class)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 107, in qubesd_call
+    return self.app.qubesd_call(dest, method, arg, payload,
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        payload_stream)
+        ^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 985, in qubesd_call
+    return self._parse_qubesd_response(return_data)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 141, in _parse_qubesd_response
+    raise exc_class(format_string, *args)
+qubesadmin.exc.ProtocolError: Invalid characters in interface encoding
+[exit 1]
+$ qvm-usb list test-usb
+Traceback (most recent call last):
+  File "/usr/bin/qvm-usb", line 8, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_device.py", line 791, in main
+    args.func(args)
+    ~~~~~~~~~^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_device.py", line 114, in list_devices
+    lines = _load_lines(args.app, domains, args.devclass, actual_devices=True)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_device.py", line 132, in _load_lines
+    devices = _load_devices(app, domains, devclass, actual_devices)
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_device.py", line 161, in _load_devices
+    for dev in vm.devices[devclass].get_exposed_devices():
+               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/devices.py", line 287, in get_exposed_devices
+    devices: bytes = self._vm.qubesd_call(
+                     ~~~~~~~~~~~~~~~~~~~~^
+        None, "admin.vm.device.{}.Available".format(self._class)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 107, in qubesd_call
+    return self.app.qubesd_call(dest, method, arg, payload,
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        payload_stream)
+        ^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 985, in qubesd_call
+    return self._parse_qubesd_response(return_data)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 141, in _parse_qubesd_response
+    raise exc_class(format_string, *args)
+qubesadmin.exc.ProtocolError: Invalid characters in interface encoding
+[exit 1]
+$ qvm-start test-fe
+Error: Starting qube failed: test-fe: Invalid characters in interface encoding
+[exit 1]
+$ qvm-ls --raw-data --fields name,state test-fe
+test-fe|Running
+[exit 0]
+### 3. upper-case and over-long values (listing only)
+[test-usb]# qubesdb-write /qubes-usb-devices/1-1/interfaces ':E00101:'   (desc '1234:5678 Manuf Name Serial1')
+$ qvm-usb list test-usb
+test-usb:1-1  USB device: Manuf Name  
+[exit 0]
+[test-usb]# qubesdb-write /qubes-usb-devices/1-1/interfaces ':03010100:'   (desc '1234:5678 Manuf Name Serial1')
+$ qvm-usb list test-usb
+Invalid length of interfaces='u03010100' (is 9, expected multiple of 7)
+test-usb:1-1  ?******: unknown vendor unknown usb device  
+[exit 0]
+### qubesd journal for this test
+    Dec 14 14:49:42 dom0 qubesd[1773]: Traceback (most recent call last):
+    Dec 14 14:49:42 dom0 qubesd[1773]: Traceback (most recent call last):
+    Dec 14 14:49:47 dom0 qubesd[1773]: WARNING app[1773]: failed call b'admin.vm.device.usb.Available'+b'' (b'dom0' → b'test-usb') with payload of 0 bytes due to ProtocolError('Invalid characters in interface encoding')
+    Dec 14 14:49:47 dom0 qubesd[1773]: Traceback (most recent call last):
+    Dec 14 14:49:47 dom0 qubesd[1773]:     raise ProtocolError("Invalid characters in interface encoding")
+    Dec 14 14:49:47 dom0 qubesd[1773]: qubes.exc.ProtocolError: Invalid characters in interface encoding
+    Dec 14 14:49:49 dom0 qubesd[1773]: WARNING app[1773]: failed call b'admin.vm.device.usb.Available'+b'' (b'dom0' → b'test-usb') with payload of 0 bytes due to ProtocolError('Invalid characters in interface encoding')
+    Dec 14 14:49:49 dom0 qubesd[1773]: Traceback (most recent call last):
+    Dec 14 14:49:49 dom0 qubesd[1773]:     raise ProtocolError("Invalid characters in interface encoding")
+    Dec 14 14:49:49 dom0 qubesd[1773]: qubes.exc.ProtocolError: Invalid characters in interface encoding
+    Dec 14 14:49:49 dom0 qubesd[1773]: WARNING app[1773]: failed call b'admin.vm.device.usb.Available'+b'' (b'dom0' → b'test-usb') with payload of 0 bytes due to ProtocolError('Invalid characters in interface encoding')
+    Dec 14 14:49:49 dom0 qubesd[1773]: Traceback (most recent call last):
+    Dec 14 14:49:49 dom0 qubesd[1773]:     raise ProtocolError("Invalid characters in interface encoding")
+    Dec 14 14:49:49 dom0 qubesd[1773]: qubes.exc.ProtocolError: Invalid characters in interface encoding
+    Dec 14 14:50:19 dom0 qubesd[1773]: future: <Task finished name='Task-21443' coro=<QubesVM._domain_stopped_coro() done, defined at /usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py:1939> exception=ProtocolError('Inval
+    Dec 14 14:50:19 dom0 qubesd[1773]: Traceback (most recent call last):
+    Dec 14 14:50:19 dom0 qubesd[1773]:     raise ProtocolError("Invalid characters in interface encoding")
+    Dec 14 14:50:19 dom0 qubesd[1773]: qubes.exc.ProtocolError: Invalid characters in interface encoding
+    Dec 14 14:50:19 dom0 qubesd[1773]: WARNING app[1773]: failed call b'admin.vm.Kill'+b'' (b'dom0' → b'disp801') with payload of 0 bytes due to ProtocolError('Invalid characters in interface encoding')
+    Dec 14 14:50:19 dom0 qubesd[1773]: Traceback (most recent call last):
+    Dec 14 14:50:19 dom0 qubesd[1773]:     raise ProtocolError("Invalid characters in interface encoding")
+    Dec 14 14:50:19 dom0 qubesd[1773]: qubes.exc.ProtocolError: Invalid characters in interface encoding
+    Dec 14 14:50:32 dom0 qubesd[1773]: ERROR vm.AppVM.test-fe[1773]: Start failed: Invalid characters in interface encoding
+    Dec 14 14:50:32 dom0 qubesd[1773]: WARNING app[1773]: failed call b'admin.vm.Start'+b'' (b'dom0' → b'test-fe') with payload of 0 bytes due to ProtocolError('Invalid characters in interface encoding')
+    Dec 14 14:50:32 dom0 qubesd[1773]: Traceback (most recent call last):
+    Dec 14 14:50:32 dom0 qubesd[1773]:     raise ProtocolError("Invalid characters in interface encoding")
+    Dec 14 14:50:32 dom0 qubesd[1773]: qubes.exc.ProtocolError: Invalid characters in interface encoding
+    Dec 14 14:50:32 dom0 qubesd[1773]: future: <Task finished name='Task-21516' coro=<QubesVM.kill() done, defined at /usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py:2109> exception=ProtocolError('Invalid characters in
+    Dec 14 14:50:32 dom0 qubesd[1773]: Traceback (most recent call last):
+    Dec 14 14:50:32 dom0 qubesd[1773]: qubes.exc.ProtocolError: Invalid characters in interface encoding
+    Dec 14 14:50:44 dom0 qubesd[1773]: interface_encoding='03010100' is too long (is 8, expected max. 6) for given devclass='usb'
+    Dec 14 14:50:46 dom0 qubesd[1773]: interface_encoding='03010100' is too long (is 8, expected max. 6) for given devclass='usb'
+### cleanup
+[test-usb]# qubesdb-write /qubes-usb-devices/1-1/interfaces ':030101:'   (desc '1234:5678 Manuf Name Serial1')
+$ qvm-usb list test-usb
+[exit 0]
+done 2026-12-14T14:51:11Z
